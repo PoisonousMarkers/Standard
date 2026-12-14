@@ -207,6 +207,7 @@ int Application::run() {
                 while (m_timestep.step()) {
                     m_scene->world().snapshotTransforms();
                     m_scene->fixedUpdate(fixedDt);
+                    m_scene->physics().step(fixedDt); // after gameplay set velocities and forces
                     m_input.consumeStepEdges();
                     m_timing.fixedSteps++;
                 }
@@ -220,6 +221,7 @@ int Application::run() {
             if (m_stepOnce) {
                 SD_PROFILE_SCOPE("Fixed steps");
                 m_scene->fixedUpdate(fixedDt);
+                m_scene->physics().step(fixedDt); // after gameplay set velocities and forces
                 m_input.consumeStepEdges();
                 m_timing.fixedSteps++;
             }
