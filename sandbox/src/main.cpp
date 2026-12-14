@@ -5,8 +5,10 @@
 //   - follow camera, F1 free-fly camera, F3 debug overlay, Tab switches scenes
 //   - key 2: first-person walk room (colliders, raycast interaction); 1 goes back
 //   - tweens (pulsing lights, T pops the player) and music crossfades (C)
+//   - key 3 (from the walk room) or SD_SANDBOX_SCENE=gfx: graphics showcase (GraphicsScene.cpp)
 #include <Standard.h>
 #include <SDL3/SDL_main.h> // provides WinMain on Windows
+#include "GraphicsScene.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -379,6 +381,7 @@ public:
         Input& in = app().input();
         if (in.pressed(SDL_SCANCODE_ESCAPE)) app().quit();
         if (in.pressed(SDL_SCANCODE_1)) app().setScene(std::make_unique<ShowcaseScene>());
+        if (in.pressed(SDL_SCANCODE_3)) app().setScene(std::make_unique<sandbox::GraphicsScene>());
         if (in.pressed(SDL_SCANCODE_L)) m_player.setLocked(!m_player.locked());
 
         m_player.update(in, app().window(), dt);
@@ -459,7 +462,9 @@ int main(int argc, char** argv) {
         // SD_SANDBOX_SCENE picks the starting scene (default: the showcase).
         const char* sceneEnv = SDL_getenv("SD_SANDBOX_SCENE");
         const std::string startScene = sceneEnv ? sceneEnv : "";
-        if (startScene == "walk") {
+        if (startScene == "gfx") {
+            app.setScene(std::make_unique<sandbox::GraphicsScene>());
+        } else if (startScene == "walk") {
             app.setScene(std::make_unique<WalkScene>());
         } else if (startScene == "title") {
             app.setScene(std::make_unique<TitleScene>());

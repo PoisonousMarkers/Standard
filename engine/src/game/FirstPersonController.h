@@ -52,6 +52,10 @@ public:
     // decays to zero, still colliding.
     void setLocked(bool locked) { m_locked = locked; }
     bool locked() const { return m_locked; }
+    // Movement-only lock: WASD is ignored but mouse look keeps working (cutscenes
+    // where the player may look around). Independent of setLocked().
+    void setMovementLocked(bool locked) { m_movementLocked = locked; }
+    bool movementLocked() const { return m_movementLocked; }
 
     const vec3& feet() const { return m_feet; }
     const vec3& velocity() const { return m_velocity; }
@@ -94,6 +98,7 @@ private:
     float m_yaw = 0.0f;
     float m_pitch = 0.0f;
     bool m_locked = false;
+    bool m_movementLocked = false;
     std::vector<Obstacle> m_obstacles; // scratch, rebuilt every fixed step
 };
 

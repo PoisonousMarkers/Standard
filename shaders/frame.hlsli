@@ -1,0 +1,38 @@
+// Per-frame constants shared by the lit passes (mesh lighting, SSAO, fog, TAA, camera FX).
+// Must match FrameConstants in engine/src/render/RendererPasses.cpp.
+#ifndef SD_FRAME_HLSLI
+#define SD_FRAME_HLSLI
+#include "common.hlsli"
+
+cbuffer FrameFS : register(b0, space3) {
+    float4x4 ViewProj;        // jittered (what was rasterised)
+    float4x4 InvViewProj;     // inverse of the jittered matrix
+    float4x4 PrevViewProj;    // last frame, unjittered
+    float4x4 ViewProjNoJitter;
+    float4x4 View;
+    float4 CameraPos;         // xyz, w = time in seconds
+    float4 RenderSize;        // width, height, 1/width, 1/height (internal resolution)
+    float4 Ambient;           // rgb linear * intensity, w = falloff mode (0 physical, 1 smooth)
+    float4 FogColor;          // rgb linear, w = extinction per metre
+    float4 FogParams;         // x start, y end, z mode (0 off, 1 analytic, 2 volumetric), w light count
+    float4 FogParams2;        // x anisotropy g, y height falloff, z base height, w light scattering
+    float4 FogNoise;          // xyz wind * time, w noise strength
+    float4 Options;           // x ssao, y ssr, z shadows, w ssr steps
+    float4 Options2;          // x shadow softness, y frame index, z debug view, w volumetric steps
+    float4 Options3;          // x shadow resolution, y fog noise scale, z volumetric shadows, w ssao samples
+    float4 Jitter;            // xy current jitter (uv), zw camera near/far
+    float4 Temporal;          // x history valid (0 after a reset), y TAA on, z motion blur strength, w motion blur on
+    float4 DepthOfField;      // x focus distance, y CoC scale (px per 1/m), z max CoC (px), w DoF on
+    Light Lights[MAX_POINT_LIGHTS];
+};
+
+float frameIndex() { return Options2.y; }
+float timeSeconds() { return CameraPos.w; }
+
+float linearDepth(float depth) {
+    // View-space distance along -Z from a 0..1 perspective depth (RH, zero-to-one).
+    float n = Jitter.z, f = Jitter.w;
+    return n * f / (f - depth * (f - n));
+}
+
+#endif

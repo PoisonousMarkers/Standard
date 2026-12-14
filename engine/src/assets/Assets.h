@@ -11,6 +11,11 @@ namespace sd::assets {
 // Absolute path for a path relative to the assets folder, e.g. "levels/cave.txt".
 std::string path(const std::string& relative);
 
+// Use another assets folder (absolute, e.g. the project's source folder in the
+// editor). "" restores the default <exe dir>/assets/.
+void setRoot(const std::string& absoluteDir);
+std::string root(); // with a trailing separator
+
 // Folder that holds the executable (with a trailing separator).
 std::string baseDir();
 

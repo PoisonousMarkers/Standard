@@ -4,7 +4,7 @@ add_library(standard_engine STATIC ${SD_ENGINE_SOURCES})
 add_library(Standard::Engine ALIAS standard_engine)
 
 target_include_directories(standard_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(standard_engine PUBLIC SDL3::SDL3 glm::glm EnTT::EnTT spdlog::spdlog PRIVATE stb fastgltf::fastgltf)
+target_link_libraries(standard_engine PUBLIC SDL3::SDL3 glm::glm EnTT::EnTT spdlog::spdlog nlohmann_json::nlohmann_json PRIVATE stb fastgltf::fastgltf)
 target_compile_definitions(standard_engine PUBLIC
   GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS GLM_ENABLE_EXPERIMENTAL
   SD_HAVE_DXIL=$<BOOL:${SD_HAVE_DXIL}>)
@@ -16,5 +16,8 @@ else()
   target_compile_options(standard_engine PRIVATE -Wall -Wextra)
 endif()
 
-sd_add_shaders(standard_shaders mesh overlay)
+sd_add_shaders(standard_shaders
+  mesh prepass shadow overlay fullscreen
+  ssao ssao_blur fog taa camerafx
+  bloom_down bloom_up lum lum_down exposure composite)
 add_dependencies(standard_engine standard_shaders)

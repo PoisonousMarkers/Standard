@@ -6,6 +6,7 @@
 #include "render/Mesh.h"
 #include "render/Model.h"
 #include "render/Renderer.h"
+#include <entt/entity/entity.hpp>
 #include <string>
 
 namespace sd {
@@ -20,6 +21,13 @@ struct PreviousTransform {
 
 struct Name {
     std::string value;
+};
+
+// Makes this entity a child of another: its Transform is then relative to the
+// parent's. Set it with World::setParent so cycles are refused. (Entity is
+// entt::entity; this header can't include World.h, so the type is spelled out.)
+struct Parent {
+    entt::entity value = entt::null;
 };
 
 struct MeshRenderer {
@@ -41,6 +49,13 @@ struct PointLightComponent {
     float radius = 10.0f;
     vec3 offset{0.0f}; // relative to the entity position
     bool enabled = true;
+    bool castShadows = true;   // eligible for a shadow map
+    float volumetric = 1.0f;   // glow in volumetric fog (0 = none)
+    float sourceRadius = 0.03f; // emitter size in metres (softer highlights)
+    // Spot light when spotAngle > 0 (full cone angle, degrees): shines along the
+    // entity's forward (-Z) direction.
+    float spotAngle = 0.0f;
+    float spotSoftness = 0.25f;
 };
 
 // Collision layers are bit flags; queries take a mask of the layers they care about.

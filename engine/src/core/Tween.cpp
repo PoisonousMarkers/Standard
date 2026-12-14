@@ -89,6 +89,8 @@ TweenHandle Tweens::addValue(T& target, const T& end, float duration, EaseFn eas
     e.easing = easing ? easing : ease::linear;
     e.begin = [start, ptr] { *start = *ptr; };
     e.apply = [start, ptr, end, mix](float t) { *ptr = mix(*start, end, t); };
+    e.target = ptr;
+    cancelTarget(ptr);
     return add(std::move(e));
 }
 
@@ -157,9 +159,17 @@ size_t Tweens::size() const {
                                std::count_if(m_pending.begin(), m_pending.end(), alive));
 }
 
+void Tweens::cancelTarget(const void* target) {
+    if (!target) return;
+    for (Entry& e : m_active)
+        if (e.target == target) e.dead = true;
+    for (Entry& e : m_pending)
+        if (e.target == target) e.dead = true;
+}
+
 void Tweens::update(float dt) {
-    if (m_updating) return; // no re-entrant updates from callbacks
-    dt = std::max(0.0f, dt);
+    if (m_updating || paused) return; // no re-entrant updates from callbacks
+    dt = std::max(0.0f, dt * timeScale);
 
     // Tweens added since the last update join now. While iterating, additions go to
     // m_pending and removals only set `dead`, so m_active never changes underneath us.

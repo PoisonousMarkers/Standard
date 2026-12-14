@@ -33,6 +33,9 @@ private:
 
 using SoundRef = Ref<Sound>;
 
+using VoiceId = u64;
+inline constexpr VoiceId kNoVoice = 0;
+
 class Audio {
 public:
     static constexpr int kMaxVoices = 32;
@@ -52,8 +55,13 @@ public:
     static SoundRef fromPcm(const SDL_AudioSpec& spec, std::vector<u8> data);
 
     // One-shot. volume 0..1 (can go above 1), pitch 1 = normal (also changes speed).
-    // When all voices are busy, the oldest one is cut.
-    void play(const SoundRef& sound, float volume = 1.0f, float pitch = 1.0f);
+    // When all voices are busy, the oldest one is cut. Returns an id for stop() /
+    // playing(), or kNoVoice if nothing was played. Ids are never reused.
+    VoiceId play(const SoundRef& sound, float volume = 1.0f, float pitch = 1.0f);
+    // Stop one voice (e.g. a voice line when dialogue is skipped). Unknown or
+    // finished ids are ignored.
+    void stop(VoiceId voice);
+    bool playing(VoiceId voice) const;
     void stopAllSounds();
 
     // One looping music track. Starting a new track replaces the current one.
@@ -86,6 +94,7 @@ public:
 
 private:
     struct Voice {
+        VoiceId id = kNoVoice;
         SDL_AudioStream* stream = nullptr;
         SoundRef sound; // keeps the data alive while playing
     };
@@ -117,6 +126,7 @@ private:
     SDL_AudioDeviceID m_device = 0;
     SDL_AudioSpec m_deviceSpec{};
     std::vector<Voice> m_voices;
+    VoiceId m_nextVoice = 1;
     LoopChannel m_music;
     LoopChannel m_ambience;
     PendingMusic m_pendingMusic; // valid while m_pendingMusic.next is set

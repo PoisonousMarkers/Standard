@@ -16,6 +16,9 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
+
+union SDL_Event;
 
 namespace sd {
 
@@ -23,12 +26,38 @@ class GpuDevice;
 class Renderer;
 class Scene;
 class Audio;
+class Application;
+
+// A tool that runs alongside the active scene, such as the editor. Attach with
+// Application::attachLayer. All hooks are optional.
+class AppLayer {
+public:
+    virtual ~AppLayer() = default;
+    virtual void onAttach(Application& app) { (void)app; }
+    virtual void onDetach() {}
+    // Sees every SDL event first and may rewrite it (e.g. mouse coordinates into
+    // a viewport). Return true to keep it from Input. Key and mouse-button
+    // releases always reach Input anyway, so nothing gets stuck held.
+    virtual bool onEvent(SDL_Event& event) { (void)event; return false; }
+    // Once per frame after the scene's update and before rendering.
+    virtual void onFrame(float dt) { (void)dt; }
+    // Return true if the layer rendered the frame itself (Scene::render is
+    // then skipped). It must call renderer.beginFrame / draw / leave endFrame
+    // to the app.
+    virtual bool onRender(Renderer& renderer, float alpha) { (void)renderer; (void)alpha; return false; }
+    // Application::quit() was called (e.g. a game's Esc key). Return true to
+    // refuse; the editor uses this to stop Play instead of closing.
+    virtual bool onQuitRequested() { return false; }
+};
 
 struct AppConfig {
     WindowDesc window;
     double fixedHz = 60.0;
     bool vsync = true;
     bool gpuDebug = false;
+    // Use an sRGB swapchain when the platform has one. Tools that draw their
+    // own UI straight to the swapchain (the editor) turn this off.
+    bool srgbSwapchain = true;
     // Command line options override these:
     //   --frames N        quit after N rendered frames (for tests)
     //   --capture FILE    save the last frame as PNG (with --frames)
@@ -54,7 +83,7 @@ public:
     Application& operator=(const Application&) = delete;
 
     int run();
-    void quit() { m_running = false; }
+    void quit();
 
     // Switches at the end of the current frame (onExit old, onEnter new).
     void setScene(std::unique_ptr<Scene> scene);
@@ -71,6 +100,18 @@ public:
     Tweens& tweens() { return m_tweens; }
     const FrameTiming& timing() const { return m_timing; }
     double fixedStep() const { return m_timestep.stepSeconds(); }
+
+    // Tools: attach a layer (the editor). Layers are detached before shutdown.
+    AppLayer* attachLayer(std::unique_ptr<AppLayer> layer);
+    // While paused, fixed updates and Scene::update don't run (editor edit mode).
+    // Transforms are kept snapshotted so rendering shows exactly what was edited.
+    void setSimulationPaused(bool paused) { m_paused = paused; }
+    bool simulationPaused() const { return m_paused; }
+    // Run exactly one fixed step on the next frame even while paused.
+    void stepOnce() { m_stepOnce = true; }
+    // Switch scenes now instead of at the end of the frame (tools only; not from
+    // inside the scene's own callbacks). Returns the old scene.
+    std::unique_ptr<Scene> replaceSceneNow(std::unique_ptr<Scene> scene);
 
     // F3 toggles it; it shows FPS and renderer stats.
     bool debugOverlayVisible() const { return m_showDebug; }
@@ -90,6 +131,10 @@ private:
     FixedTimestep m_timestep;
     FrameTiming m_timing;
     Tweens m_tweens;
+
+    std::vector<std::unique_ptr<AppLayer>> m_layers;
+    bool m_paused = false;
+    bool m_stepOnce = false;
 
     std::unique_ptr<Scene> m_scene;
     std::unique_ptr<Scene> m_pendingScene;

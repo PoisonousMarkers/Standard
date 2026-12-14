@@ -99,7 +99,7 @@ void FirstPersonController::fixedUpdate(World& world, const Input& input, float 
     m_prevFeet = m_feet;
 
     vec3 target{0.0f};
-    if (!m_locked) {
+    if (!m_locked && !m_movementLocked) {
         float strafe = input.axis(SDL_SCANCODE_A, SDL_SCANCODE_D);
         float ahead = input.axis(SDL_SCANCODE_S, SDL_SCANCODE_W);
         vec3 fwd{-std::sin(m_yaw), 0.0f, -std::cos(m_yaw)};
