@@ -1,6 +1,7 @@
 #pragma once
 // A scene is one game state (menu, level, game over...). The Application runs
 // exactly one active scene and can switch to another at the end of a frame.
+#include "core/Tween.h"
 #include "scene/World.h"
 
 namespace sd {
@@ -29,6 +30,10 @@ public:
 
     Camera camera;
     Environment environment;
+    // Tweens and timers that die with this scene (recommended for gameplay). The
+    // Application updates them once per rendered frame with the real frame time,
+    // right after update() and before render(); then it updates Application::tweens().
+    Tweens tweens;
 
 private:
     friend class Application;

@@ -4,3 +4,4 @@ target_compile_definitions(engine_tests PRIVATE SD_TEST_DATA_DIR="${CMAKE_CURREN
 add_test(NAME engine_tests COMMAND engine_tests)
 target_sources(engine_tests PRIVATE test_physics.cpp)
 target_sources(engine_tests PRIVATE test_text.cpp)
+target_sources(engine_tests PRIVATE test_tween.cpp)

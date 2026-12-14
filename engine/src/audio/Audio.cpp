@@ -30,7 +30,9 @@ Audio::Audio() {
 
 Audio::~Audio() {
     stopAllSounds();
-    destroyMusic();
+    m_pendingMusic = PendingMusic{};
+    destroyLoop(m_music);
+    destroyLoop(m_ambience);
     if (m_device) SDL_CloseAudioDevice(m_device);
     if (SDL_WasInit(SDL_INIT_AUDIO)) SDL_QuitSubSystem(SDL_INIT_AUDIO);
 }
@@ -94,60 +96,119 @@ void SDLCALL Audio::loopCallback(void* userdata, SDL_AudioStream* stream, int ad
     }
 }
 
-void Audio::playMusic(const SoundRef& sound, float volume, float fadeInSeconds) {
+void Audio::startLoop(LoopChannel& ch, const SoundRef& sound, float volume, float fadeInSeconds) {
     if (!m_device || !sound || sound->data().empty()) return;
-    destroyMusic();
+    destroyLoop(ch);
     SDL_AudioStream* stream = SDL_CreateAudioStream(&sound->spec(), &m_deviceSpec);
     if (!stream) {
         SD_WARN("SDL_CreateAudioStream failed: {}", SDL_GetError());
         return;
     }
-    m_music.stream = stream;
-    m_music.sound = sound;
-    m_music.stopAfterFade = false;
+    volume = std::max(0.0f, volume);
+    ch.stream = stream;
+    ch.sound = sound; // owned by the channel for as long as the stream (and its callback) lives
+    ch.stopAfterFade = false;
     if (fadeInSeconds > 0.0f) {
-        m_music.volume = 0.0f;
-        m_music.target = volume;
-        m_music.fadeRate = volume / fadeInSeconds;
+        ch.volume = 0.0f;
+        ch.target = volume;
+        ch.fadeRate = volume / fadeInSeconds;
     } else {
-        m_music.volume = m_music.target = volume;
-        m_music.fadeRate = 0.0f;
+        ch.volume = ch.target = volume;
+        ch.fadeRate = 0.0f;
     }
-    applyMusicGain();
-    SDL_SetAudioStreamGetCallback(stream, &Audio::loopCallback, sound.get());
-    SDL_BindAudioStream(m_device, stream);
+    applyGain(ch);
+    SDL_SetAudioStreamGetCallback(stream, &Audio::loopCallback, ch.sound.get());
+    if (!SDL_BindAudioStream(m_device, stream)) {
+        SD_WARN("SDL_BindAudioStream failed: {}", SDL_GetError());
+        destroyLoop(ch);
+    }
 }
 
-void Audio::fadeMusicTo(float volume, float seconds) {
-    if (!m_music.stream) return;
-    m_music.target = std::max(0.0f, volume);
+void Audio::fadeLoopTo(LoopChannel& ch, float volume, float seconds) {
+    if (!ch.stream) return;
+    ch.target = std::max(0.0f, volume);
     if (seconds <= 0.0f) {
-        m_music.volume = m_music.target;
-        m_music.fadeRate = 0.0f;
-        applyMusicGain();
+        ch.volume = ch.target;
+        ch.fadeRate = 0.0f;
+        applyGain(ch);
     } else {
-        m_music.fadeRate = std::abs(m_music.target - m_music.volume) / seconds;
+        ch.fadeRate = std::abs(ch.target - ch.volume) / seconds;
     }
 }
 
-void Audio::stopMusic(float fadeOutSeconds) {
-    if (!m_music.stream) return;
+void Audio::stopLoop(LoopChannel& ch, float fadeOutSeconds) {
+    if (!ch.stream) return;
     if (fadeOutSeconds <= 0.0f) {
-        destroyMusic();
+        destroyLoop(ch);
         return;
     }
-    fadeMusicTo(0.0f, fadeOutSeconds);
-    m_music.stopAfterFade = true;
+    fadeLoopTo(ch, 0.0f, fadeOutSeconds);
+    ch.stopAfterFade = true;
 }
 
-void Audio::destroyMusic() {
-    if (m_music.stream) SDL_DestroyAudioStream(m_music.stream); // also unbinds and stops callbacks
-    m_music = Music{};
+void Audio::updateLoop(LoopChannel& ch, float dt) {
+    if (!ch.stream) return;
+    if (ch.fadeRate > 0.0f) {
+        float step = ch.fadeRate * dt;
+        if (std::abs(ch.target - ch.volume) <= step) {
+            ch.volume = ch.target;
+            ch.fadeRate = 0.0f;
+        } else {
+            ch.volume += ch.target > ch.volume ? step : -step;
+        }
+        applyGain(ch);
+    }
+    // Also covers a fade-out requested when the volume was already at 0.
+    if (ch.fadeRate == 0.0f && ch.stopAfterFade) destroyLoop(ch);
 }
 
-void Audio::applyMusicGain() {
-    if (m_music.stream) SDL_SetAudioStreamGain(m_music.stream, m_music.volume * m_master);
+void Audio::destroyLoop(LoopChannel& ch) {
+    // Destroying the stream unbinds it and waits out any running get-callback, so
+    // only after that is it safe to release the Sound the callback reads.
+    if (ch.stream) SDL_DestroyAudioStream(ch.stream);
+    ch.stream = nullptr;
+    ch = LoopChannel{};
 }
+
+void Audio::applyGain(LoopChannel& ch) const {
+    if (ch.stream) SDL_SetAudioStreamGain(ch.stream, ch.volume * m_master);
+}
+
+void Audio::playMusic(const SoundRef& sound, float volume, float fadeInSeconds) {
+    m_pendingMusic = PendingMusic{};
+    startLoop(m_music, sound, volume, fadeInSeconds);
+}
+
+void Audio::fadeMusicTo(float volume, float seconds) { fadeLoopTo(m_music, volume, seconds); }
+
+void Audio::stopMusic(float fadeOutSeconds) {
+    m_pendingMusic = PendingMusic{};
+    stopLoop(m_music, fadeOutSeconds);
+}
+
+void Audio::crossfadeMusic(const SoundRef& next, float volume, float fadeOutSeconds, float fadeInSeconds,
+                           float gapSeconds) {
+    if (!m_device) return;
+    if (!next || next->data().empty()) {
+        stopMusic(fadeOutSeconds);
+        return;
+    }
+    m_pendingMusic = PendingMusic{next, std::max(0.0f, volume), std::max(0.0f, fadeInSeconds), std::max(0.0f, gapSeconds)};
+    stopLoop(m_music, fadeOutSeconds); // no-op when nothing plays; destroys at once for fadeOut <= 0
+    if (!m_music.stream && m_pendingMusic.gapLeft <= 0.0f) {
+        PendingMusic p = std::move(m_pendingMusic);
+        m_pendingMusic = PendingMusic{};
+        startLoop(m_music, p.next, p.volume, p.fadeIn);
+    }
+}
+
+void Audio::playAmbience(const SoundRef& sound, float volume, float fadeInSeconds) {
+    startLoop(m_ambience, sound, volume, fadeInSeconds);
+}
+
+void Audio::stopAmbience(float fadeOutSeconds) { stopLoop(m_ambience, fadeOutSeconds); }
+
+void Audio::fadeAmbienceTo(float volume, float seconds) { fadeLoopTo(m_ambience, volume, seconds); }
 
 void Audio::setMasterVolume(float volume) {
     float old = m_master;
@@ -156,7 +217,8 @@ void Audio::setMasterVolume(float volume) {
         float g = SDL_GetAudioStreamGain(v.stream);
         SDL_SetAudioStreamGain(v.stream, old > 0.0f ? g / old * m_master : m_master);
     }
-    applyMusicGain();
+    applyGain(m_music);
+    applyGain(m_ambience);
 }
 
 void Audio::update(float dt) {
@@ -170,16 +232,18 @@ void Audio::update(float dt) {
                                   }),
                    m_voices.end());
 
-    if (m_music.stream && m_music.fadeRate > 0.0f) {
-        float step = m_music.fadeRate * dt;
-        if (std::abs(m_music.target - m_music.volume) <= step) {
-            m_music.volume = m_music.target;
-            m_music.fadeRate = 0.0f;
-        } else {
-            m_music.volume += m_music.target > m_music.volume ? step : -step;
+    bool musicWasGone = m_music.stream == nullptr;
+    updateLoop(m_music, dt);
+    updateLoop(m_ambience, dt);
+
+    // Pending crossfade: once the old track has faded out, count down the gap, then start.
+    if (m_pendingMusic.next && !m_music.stream) {
+        if (musicWasGone) m_pendingMusic.gapLeft -= dt;
+        if (m_pendingMusic.gapLeft <= 0.0f) {
+            PendingMusic p = std::move(m_pendingMusic);
+            m_pendingMusic = PendingMusic{};
+            startLoop(m_music, p.next, p.volume, p.fadeIn);
         }
-        applyMusicGain();
-        if (m_music.fadeRate == 0.0f && m_music.stopAfterFade) destroyMusic();
     }
 }
 
