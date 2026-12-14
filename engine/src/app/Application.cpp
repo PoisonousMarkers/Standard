@@ -6,7 +6,6 @@
 #include "rhi/GpuDevice.h"
 #include <SDL3/SDL.h>
 #include <cstdlib>
-#include <cstdio>
 #include <cstring>
 #include <stdexcept>
 
@@ -35,10 +34,12 @@ Application::Application(AppConfig config, int argc, char** argv)
         else if (!std::strcmp(argv[i], "--novsync")) m_config.vsync = false;
         else if (!std::strcmp(argv[i], "--size") && i + 1 < argc) {
             // --size 1920x1080: window size in pixels (benchmarks at a fixed resolution).
-            int w = 0, h = 0;
-            if (std::sscanf(argv[++i], "%dx%d", &w, &h) == 2 && w > 0 && h > 0) {
-                m_config.window.width = w;
-                m_config.window.height = h;
+            char* end = nullptr;
+            const long w = std::strtol(argv[++i], &end, 10);
+            const long h = (end && *end == 'x') ? std::strtol(end + 1, nullptr, 10) : 0;
+            if (w > 0 && h > 0 && w <= 16384 && h <= 16384) {
+                m_config.window.width = static_cast<int>(w);
+                m_config.window.height = static_cast<int>(h);
             }
         }
         else if (!std::strcmp(argv[i], "--gpu-debug")) m_config.gpuDebug = true;
