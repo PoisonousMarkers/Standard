@@ -46,7 +46,7 @@ if ($Desktop) {
     $configPath = Join-Path $env:APPDATA "Claude\claude_desktop_config.json"
     if (Test-Path $configPath) {
         Copy-Item $configPath "$configPath.bak" -Force
-        $json = Get-Content $configPath -Raw | ConvertFrom-Json
+        $json = Get-Content $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
         if ($null -eq $json) { $json = [pscustomobject]@{} }
     } else {
         New-Item -ItemType Directory -Force -Path (Split-Path $configPath) | Out-Null
