@@ -1,4 +1,5 @@
 #include "Editor.h"
+#include "RemoteControl.h"
 #include "gameplay/GameplayComponents.h"
 #include "rhi/GpuDevice.h"
 #include "scene/SceneRegistry.h"
@@ -101,11 +102,13 @@ void Editor::onAttach(Application& app) {
         doNew();
     }
     if (m_options.onStart) m_options.onStart(*this);
+    if (m_options.remotePort > 0) m_remote = std::make_unique<RemoteControl>(*this, m_options.remotePort);
     updateTitle();
 }
 
 void Editor::onDetach() {
     if (!m_app) return;
+    m_remote.reset();
     m_app->renderer().setUiPass({});
     SDL_WaitForGPUIdle(m_app->gpu().handle());
     if (m_imguiBackendsReady) {
@@ -666,6 +669,7 @@ void Editor::onFrame(float dt) {
         stop();
     }
     if (!m_options.inputScript.empty()) runInputScript(m_options.inputScript, m_frames, m_app->window().handle());
+    if (m_remote) m_remote->poll();
     ImGui_ImplSDLGPU3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
@@ -810,7 +814,9 @@ void Editor::captureUi(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain, u32
 void Editor::finishCapture() {
     if (!m_capture.buf) return;
     SDL_WaitForGPUIdle(m_capture.dev);
-    std::string path = m_options.capturePath.empty() ? std::string("editor.png") : m_options.capturePath;
+    const bool remoteCapture = !m_uiCapturePath.empty();
+    std::string path = remoteCapture ? m_uiCapturePath : m_options.capturePath.empty() ? std::string("editor.png") : m_options.capturePath;
+    m_uiCapturePath.clear();
     if (auto* px = static_cast<u8*>(SDL_MapGPUTransferBuffer(m_capture.dev, m_capture.buf, false))) {
         for (u32 i = 0; i < m_capture.w * m_capture.h; ++i) {
             if (m_capture.bgra) std::swap(px[i * 4 + 0], px[i * 4 + 2]);
@@ -826,7 +832,7 @@ void Editor::finishCapture() {
     SDL_ReleaseGPUTransferBuffer(m_capture.dev, m_capture.buf);
     SDL_ReleaseGPUTexture(m_capture.dev, m_capture.tex);
     m_capture = {};
-    m_exitRequested = true;
+    if (!remoteCapture) m_exitRequested = true;
 }
 
 void Editor::updateTitle() {

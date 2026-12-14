@@ -25,6 +25,8 @@ struct ImGuiContext;
 
 namespace sd::editor {
 
+class RemoteControl;
+
 enum class Mode { Edit, Play, Paused };
 
 struct EditorOptions {
@@ -44,6 +46,9 @@ struct EditorOptions {
     std::string inputScript;
     // Windows to bring to the front after the first frames ("Game Data,Inspector"), for captures.
     std::string focusWindow;
+    // Remote control port on 127.0.0.1 (RemoteControl.h; tools/mcp connects Claude
+    // to it). 0 turns it off.
+    int remotePort = 47321;
     // Called once after the first scene is open (e.g. to build a sample scene).
     std::function<void(class Editor&)> onStart;
 };
@@ -194,6 +199,13 @@ public:
     void clearLog();
     void requestExit() { m_exitRequested = true; }
 
+    // --- Remote control (RemoteControl.cpp) ---
+    // Save the whole editor window to a PNG on the next frame (the editor keeps running).
+    void requestUiCapture(const std::string& path) { m_uiCapturePath = path; m_captureNow = true; }
+    // Forget unsaved changes, so the next open / new scene doesn't ask first.
+    void discardChanges() { m_dirty = false; }
+    RemoteControl* remote() { return m_remote.get(); }
+
     // --- Viewport (Viewport.cpp) ---
     struct ViewportState {
         Camera camera;            // the editor's own fly camera (not saved with the scene)
@@ -306,6 +318,8 @@ private:
     bool m_firstLayout = true;
     u64 m_frames = 0;
     std::string m_lastTitle;
+    std::string m_uiCapturePath; // requestUiCapture: save here instead of capturePath, and keep running
+    std::unique_ptr<RemoteControl> m_remote;
 };
 
 // A plain coloured material (brace-initialising Material warns now that it has texture members).
