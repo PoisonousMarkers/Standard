@@ -137,6 +137,10 @@ struct ParticleEmitter {
     bool alive() const { return m_playing || m_count > 0 || m_pendingEmit > 0; }
     size_t particleCount() const { return m_count; }
     float cycleTime() const { return m_time; } // seconds into the current cycle
+    // Save games: jump within the current cycle (clamped to [0, duration]).
+    void setCycleTime(float seconds);
+    // The first update has run (autoPlay has been applied).
+    bool started() const { return m_started; }
 
     // A built-in look: "fire", "smoke", "sparks", "dust", "rain", "magic". An unknown name
     // logs a warning and returns the default emitter.
@@ -187,6 +191,7 @@ private:
     bool m_stopRequested = false;
     int m_pendingEmit = 0;
     float m_time = 0.0f;         // in the current cycle
+    float m_resumeTime = -1.0f;  // setCycleTime before the first update (save games)
     double m_emitAccumulator = 0.0;
     mat4 m_lastWorld{1.0f};
     bool m_haveLastWorld = false;

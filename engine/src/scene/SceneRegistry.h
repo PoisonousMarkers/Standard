@@ -22,7 +22,7 @@ template <typename T> void registerScene(const std::string& name) {
     registerScene(name, [] { return std::unique_ptr<Scene>(std::make_unique<T>()); });
 }
 
-// A new instance, or nullptr if nothing is registered under that name.
+// A new instance (with Scene::name set), or nullptr if nothing is registered under that name.
 std::unique_ptr<Scene> createScene(const std::string& name);
 
 bool isSceneRegistered(const std::string& name);

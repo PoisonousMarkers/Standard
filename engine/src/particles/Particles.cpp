@@ -80,6 +80,11 @@ void ParticleEmitter::stop(bool clearParticles) {
     if (clearParticles) clear();
 }
 
+void ParticleEmitter::setCycleTime(float seconds) {
+    m_time = std::clamp(seconds, 0.0f, std::max(duration, 0.0f));
+    if (!m_started) m_resumeTime = m_time; // start() would reset it
+}
+
 void ParticleEmitter::emit(int count) {
     if (count > 0) m_pendingEmit += count;
 }
@@ -119,7 +124,8 @@ void ParticleEmitter::start(u32 entitySeed, const mat4& emitterWorld) {
     m_rng = s * 2654435761u + 0x9e3779b9u;
     nextRandom();
     m_playing = (autoPlay || m_playRequested) && !m_stopRequested;
-    m_time = 0.0f;
+    m_time = m_resumeTime >= 0.0f ? m_resumeTime : 0.0f;
+    m_resumeTime = -1.0f;
     m_emitAccumulator = 0.0;
     m_lastWorld = emitterWorld;
     m_haveLastWorld = true;

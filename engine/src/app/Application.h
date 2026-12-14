@@ -28,6 +28,7 @@ class Renderer;
 class Scene;
 class Audio;
 class Application;
+class SaveSystem;
 
 // A tool that runs alongside the active scene, such as the editor. Attach with
 // Application::attachLayer. All hooks are optional.
@@ -66,6 +67,10 @@ struct AppConfig {
     //   --novsync
     int maxFrames = 0;
     std::string capturePath;
+    // Save games go to SDL_GetPrefPath(orgName, appName)/saves (Application::saves()).
+    // An empty appName uses the window title.
+    std::string orgName = "Standard";
+    std::string appName;
     // Asset hot reload (see assets/AssetWatcher.h): on in Debug builds, off in
     // Release. Toggle at runtime with assetWatcher().setEnabled().
 #ifdef NDEBUG
@@ -111,6 +116,9 @@ public:
     // their own files with watch(path, callback). Updated once per frame, first.
     AssetWatcher& assetWatcher() { return m_assetWatcher; }
     double fixedStep() const { return m_timestep.stepSeconds(); }
+    // Save slots, quicksave / quickload, autosave and the globals store
+    // (save/SaveSystem.h). Requested saves and loads run at the end of the frame.
+    SaveSystem& saves() { return *m_saves; }
 
     // Tools: attach a layer (the editor). Layers are detached before shutdown.
     AppLayer* attachLayer(std::unique_ptr<AppLayer> layer);
@@ -143,6 +151,7 @@ private:
     FrameTiming m_timing;
     Tweens m_tweens;
     AssetWatcher m_assetWatcher;
+    std::unique_ptr<SaveSystem> m_saves;
 
     std::vector<std::unique_ptr<AppLayer>> m_layers;
     bool m_paused = false;

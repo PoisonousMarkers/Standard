@@ -6,12 +6,14 @@
 #include "physics/PhysicsWorld.h"
 #include "scene/World.h"
 #include <memory>
+#include <string>
 
 namespace sd {
 
 class Application;
 class Renderer;
 class ScriptEngine;
+struct SaveData;
 
 class Scene {
 public:
@@ -32,6 +34,11 @@ public:
     virtual void render(Renderer& renderer, float alpha);
     // Optional HUD on top of the default render.
     virtual void renderOverlay(Renderer& renderer) { (void)renderer; }
+    // Save games (save/SaveGame.h): write game state that isn't in the World (the
+    // player controller, timers, ...) into data.game, and read it back in onLoad,
+    // which runs after the world, physics and script data have been restored.
+    virtual void onSave(SaveData& data) { (void)data; }
+    virtual void onLoad(const SaveData& data) { (void)data; }
 
     World& world() { return m_world; }
     // Rigid-body physics for this scene's world (physics/PhysicsWorld.h). The
@@ -60,6 +67,9 @@ public:
     void scriptUpdate(float dt);
     void scriptCollectDestroyed();
 
+    // Registered name (SceneRegistry.h), set by createScene; saves record it so that
+    // loading one can switch to the right scene. Empty for scenes made directly.
+    std::string name;
     Camera camera;
     Environment environment;
     // Tweens and timers that die with this scene (recommended for gameplay). The
