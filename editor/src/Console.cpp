@@ -4,6 +4,7 @@
 // user looks further up, multi-selection with copy, and a details pane for the selected
 // line. The status bar shows the warning / error counts (EditorUi.cpp).
 #include "Editor.h"
+#include "ScriptTools.h"
 #include "Theme.h"
 #include <imgui.h>
 #include <imgui_stdlib.h>
@@ -14,6 +15,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 #include <string_view>
 #include <unordered_map>
@@ -69,6 +71,32 @@ std::string sourceOf(std::string_view file, const std::string& logger) {
     return "Game";
 }
 
+constexpr const char* kScriptPrefix = "[script] ";
+
+// "scripts/door.luau:12: message" -> scripts/door.luau, 12. Also "path: message" (line 0).
+void parseScriptLocation(const std::string& text, std::string& path, int& line) {
+    path.clear();
+    line = 0;
+    for (const char* ext : {".luau:", ".lua:"}) {
+        const size_t at = text.find(ext);
+        if (at == std::string::npos) continue;
+        const size_t end = at + std::strlen(ext) - 1; // the colon
+        const std::string candidate = text.substr(0, end);
+        if (candidate.empty() || candidate.find_first_of(" \t\n\"'") != std::string::npos) return;
+        path = candidate;
+        size_t i = end + 1;
+        int n = 0;
+        bool digits = false;
+        while (i < text.size() && std::isdigit(static_cast<unsigned char>(text[i]))) {
+            n = n * 10 + (text[i] - '0');
+            digits = true;
+            ++i;
+        }
+        if (digits && i < text.size() && text[i] == ':') line = n;
+        return;
+    }
+}
+
 std::string formatTime(std::chrono::system_clock::time_point t) {
     const std::time_t secs = std::chrono::system_clock::to_time_t(t);
     std::tm tm{};
@@ -97,6 +125,14 @@ protected:
         std::string_view file = msg.source.filename ? std::string_view(msg.source.filename) : std::string_view();
         line.source = sourceOf(file, line.logger);
         if (!file.empty()) line.file = std::string(baseName(file)) + ":" + std::to_string(msg.source.line);
+        // Luau scripts (ScriptEngine logs "[script] ..."): the source is "Script", and the
+        // file is the script and line the message names, which the console links.
+        if (line.text.rfind(kScriptPrefix, 0) == 0) {
+            line.text.erase(0, std::strlen(kScriptPrefix));
+            line.source = "Script";
+            parseScriptLocation(line.text, line.scriptPath, line.scriptLine);
+            line.file = line.scriptPath.empty() ? std::string() : line.scriptPath + (line.scriptLine > 0 ? ":" + std::to_string(line.scriptLine) : "");
+        }
 
         std::lock_guard lock(capturedLogMutex());
         CaptureState& st = capture();
@@ -539,6 +575,8 @@ void drawConsole(Editor& ed) {
                     }
                     st.active = row.seq;
                 }
+                if (!first->scriptPath.empty() && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                    openInExternalEditor(ed, first->scriptPath, first->scriptLine);
                 ImGui::PopStyleVar();
                 if (ImGui::IsItemClicked(ImGuiMouseButton_Right) && !isSelected) {
                     st.selected.clear();
@@ -564,7 +602,15 @@ void drawConsole(Editor& ed) {
 
                 ImGui::TableSetColumnIndex(3);
                 bool more = false;
-                const std::string head = firstLine(first->text, &more);
+                std::string head = firstLine(first->text, &more);
+                // A script message starts with its file and line: a link that opens it in the
+                // script editor (double-clicking the row does too).
+                if (!first->scriptPath.empty() && head.rfind(first->file, 0) == 0) {
+                    if (ImGui::TextLink(first->file.c_str())) openInExternalEditor(ed, first->scriptPath, first->scriptLine);
+                    ImGui::SetItemTooltip("Open %s in the script editor", first->file.c_str());
+                    head.erase(0, first->file.size());
+                    ImGui::SameLine(0.0f, 0.0f);
+                }
                 ImGui::PushStyleColor(ImGuiCol_Text, group > 0 ? levelColor(first->level) : pal.text);
                 ImGui::TextUnformatted(head.c_str());
                 ImGui::PopStyleColor();
@@ -703,6 +749,12 @@ void drawConsole(Editor& ed) {
             if (repeats > 1) meta += "   logged " + std::to_string(repeats) + " times";
             ImGui::SameLine(0.0f, 12.0f * s);
             ImGui::TextDisabled("%s", meta.c_str());
+            if (!line.scriptPath.empty()) {
+                ImGui::SameLine(0.0f, 12.0f * s);
+                const std::string open = std::string(icons ? ICON_FA_ARROW_UP_RIGHT_FROM_SQUARE "  " : "") + "Open " + line.file;
+                if (ImGui::TextLink(open.c_str())) openInExternalEditor(ed, line.scriptPath, line.scriptLine);
+                ImGui::SetItemTooltip("Open the script at this line (Preferences > Script editor)");
+            }
             // Copy button on the right of the header line.
             const char* copyLabel = icons ? ICON_FA_COPY "##copy_details" : "Copy##copy_details";
             ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowContentRegionMax().x - ImGui::GetFrameHeight()));

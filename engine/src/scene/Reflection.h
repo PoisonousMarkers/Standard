@@ -150,6 +150,9 @@ struct SerializeContext {
     // Loads a model by asset path for ModelRenderer (e.g. Renderer::loadModel).
     // Without it models are saved by path but not loaded.
     std::function<Ref<struct Model>(const std::string&)> loadModel = {};
+    // Loads a texture by asset path for material maps (e.g. Renderer::loadTexture).
+    // Without it texture maps are saved by path but not loaded.
+    std::function<Ref<class Texture>(const std::string&, bool srgb)> loadTexture = {};
 
     // Set by the scene loader: turns an entity id from the file into the entity
     // that was created for it. Custom fromJson functions call resolve().

@@ -1686,6 +1686,23 @@ void Editor::drawPreferences() {
         ImGui::TextDisabled("%s", fs::path(autosavePath()).filename().string().c_str());
         ImGui::TextDisabled("Written next to the scene; the scene file itself is never overwritten. Removed after a successful save.");
         ImGui::PopTextWrapPos();
+        row("Script editor", "Command that opens a script; {file} and {line} are replaced. Empty: the system's default app.");
+        {
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            ImGui::InputTextWithHint("##exteditor", "System default (e.g. code -g {file}:{line})", &m_prefs.externalEditor);
+            if (ImGui::IsItemDeactivatedAfterEdit()) changed = true;
+            const char* presets[][2] = {{"VS Code", "code -g {file}:{line}"}, {"Sublime", "subl {file}:{line}"}, {"Default", ""}};
+            for (int i = 0; i < 3; ++i) {
+                if (i) ImGui::SameLine(0, 4.0f * s);
+                if (ImGui::SmallButton(presets[i][0])) {
+                    m_prefs.externalEditor = presets[i][1];
+                    changed = true;
+                }
+            }
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextDisabled("Opens .luau files (Open in the Script inspector, double-click in Assets, file:line links in the Console).");
+            ImGui::PopTextWrapPos();
+        }
         row("Recent scenes");
         ImGui::Text("%zu", m_prefs.recentScenes.size());
         ImGui::SameLine();

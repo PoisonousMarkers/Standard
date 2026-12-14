@@ -1,6 +1,7 @@
 // Viewport: shows the rendered scene, flies the editor camera, picks entities,
 // and draws the grid, light icons, selection box and the transform gizmo.
 #include "Editor.h"
+#include "AnimationPreview.h"
 #include "GameplayWidgets.h"
 #include "ParticleWidgets.h"
 #include "physics/PhysicsComponents.h"
@@ -720,6 +721,11 @@ void drawViewport(Editor& ed) {
     if (editing && avail.x > 320.0f && avail.y > 200.0f &&
         drawParticlePreviewPanel(ed, ImVec2(pos.x + avail.x - 10.0f * ui, pos.y + avail.y - 10.0f * ui)))
         overOverlay = true;
+    // The animation preview's panel, above the particle one when both show.
+    if (editing && avail.x > 340.0f && avail.y > 260.0f &&
+        drawAnimationPreviewPanel(ed, ImVec2(pos.x + avail.x - 10.0f * ui,
+                                             pos.y + avail.y - 10.0f * ui - (previewEmitters(ed).empty() && !v.simulateParticles ? 0.0f : 100.0f * ui))))
+        overOverlay = true;
     dl->ChannelsSetCurrent(0);
     if (overOverlay) v.hovered = false;
 
@@ -773,6 +779,21 @@ void drawViewport(Editor& ed) {
         for (Entity e : ed.selection())
             if (w.valid(e) && !w.pendingDestroy(e) && w.has<Transform>(e))
                 if (const PhysicsJoint* j = w.tryGet<PhysicsJoint>(e)) drawJointGizmo(pj, dl, ed, e, *j, ui);
+
+    // Bones of the selected skinned models (and the animation preview's), over everything.
+    if (editing && v.showBones) {
+        std::vector<std::pair<vec3, vec3>> bones;
+        skeletonSegments(ed, bones);
+        const ImU32 boneColor = rgba(0.55f, 0.95f, 1.0f, 0.9f), jointColor = rgba(1.0f, 1.0f, 1.0f, 0.95f);
+        for (const auto& [a, b] : bones) {
+            if (a != b) pj.line(dl, a, b, boneColor, 2.0f * ui);
+            ImVec2 sp;
+            if (pj.project(b, sp)) {
+                dl->AddCircleFilled(sp, 3.0f * ui, rgba(0.05f, 0.06f, 0.08f, 0.85f), 10);
+                dl->AddCircleFilled(sp, 2.0f * ui, jointColor, 10);
+            }
+        }
+    }
 
     // The scene's game camera: frustum and icon (click the icon to move it with the gizmo).
     ImVec2 gameCamIcon(-1e9f, -1e9f);

@@ -1,6 +1,7 @@
 // Viewport overlays: the compact toolbar in the top-left corner of the viewport (in
 // the style of Godot's and Unreal's viewport menus), the view-axis gizmo and stats.
 #include "ViewportOverlay.h"
+#include "AnimationPreview.h"
 #include "ParticleWidgets.h"
 #include "Theme.h"
 #include <algorithm>
@@ -176,6 +177,8 @@ bool drawViewportToolbar(Editor& ed, ImVec2 pos, ImVec2 size) {
             ImGui::MenuItem(ICON_FA_CUBES "  Trigger / Area Boxes", nullptr, &v.showVolumes);
             ImGui::MenuItem(ICON_FA_LINK "  Joints", nullptr, &v.showJoints);
             ImGui::SetItemTooltip("Anchor, axis and limits of the selected PhysicsJoints");
+            ImGui::MenuItem(ICON_FA_BONE "  Bones", nullptr, &v.showBones);
+            ImGui::SetItemTooltip("Skeletons of the selected skinned models, in the pose shown (animation preview included)");
             ImGui::MenuItem(ICON_FA_EXPAND "  Selection Outline", nullptr, &v.showOutline);
             ImGui::SetNextItemWidth(150.0f * s);
             ImGui::SliderFloat("Icon size", &v.iconScale, 0.5f, 2.0f, "x%.2g", ImGuiSliderFlags_AlwaysClamp);
@@ -427,6 +430,102 @@ bool drawParticlePreviewPanel(Editor& ed, ImVec2 bottomRight) {
 
     char info[96];
     std::snprintf(info, sizeof(info), "Time %.2f s     Particles %zu", v.simulateTime, particles);
+    dl->AddText(ImVec2(a.x + pad.x, b.y - pad.y - lh), rgba(0.85f, 0.87f, 0.9f, 0.95f), info);
+    ImGui::PopStyleVar(4);
+
+    const ImVec2 m = ImGui::GetMousePos();
+    return overWidgets || (m.x >= a.x && m.y >= a.y && m.x <= b.x && m.y <= b.y);
+}
+
+bool drawAnimationPreviewPanel(Editor& ed, ImVec2 bottomRight) {
+    if (ed.playing()) return false;
+    const AnimationPreviewState& st = animationPreview();
+    const Entity e = st.active ? st.entity : ed.selected();
+    const Model* model = animatedModel(ed, e);
+    if (!model || model->animations.empty()) return false;
+
+    const float s = scale();
+    const ImVec2 pad(10.0f * s, 8.0f * s);
+    const float width = std::round(300.0f * s);
+    const float lh = ImGui::GetTextLineHeight();
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f * s, 4.0f * s));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5.0f * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f * s, 4.0f * s));
+    const float frame = ImGui::GetFrameHeight();
+    const float barH = std::round(10.0f * s);
+    const float height = pad.y * 2.0f + lh + 6.0f * s + frame + 8.0f * s + barH + 6.0f * s + lh;
+    const ImVec2 a(bottomRight.x - width, bottomRight.y - height), b = bottomRight;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(a, b, rgba(0.06f, 0.07f, 0.085f, 0.86f), 6.0f * s);
+    dl->AddRect(a, b, rgba(1.0f, 1.0f, 1.0f, 0.07f), 6.0f * s);
+
+    char title[96];
+    std::snprintf(title, sizeof(title), ICON_FA_PERSON_RUNNING "  %s", ed.entityLabel(e).c_str());
+    ImGui::PushFont(theme::fonts().bold, 0.0f);
+    dl->AddText(ImVec2(a.x + pad.x, a.y + pad.y), rgba(0.55f, 0.95f, 1.0f, 1.0f), title);
+    ImGui::PopFont();
+    const char* tag = st.active ? (st.playing ? "PREVIEW" : "PAUSED") : "REST POSE";
+    const ImVec2 ts = ImGui::CalcTextSize(tag);
+    dl->AddText(ImVec2(b.x - pad.x - ts.x, a.y + pad.y), st.active && st.playing ? rgba(0.45f, 0.9f, 0.45f, 1.0f) : rgba(0.7f, 0.72f, 0.76f, 0.9f), tag);
+
+    // Play / pause, restart, stop, clip.
+    ImGui::SetCursorScreenPos(ImVec2(a.x + pad.x, a.y + pad.y + lh + 6.0f * s));
+    const bool running = st.active && st.playing;
+    if (overlayButton(running ? ICON_FA_PAUSE "##animplay" : ICON_FA_PLAY "##animplay", running,
+                      running ? "Pause the preview" : "Preview the clip without entering Play (not saved)")) {
+        if (!st.active) startAnimationPreview(ed, e, model->animations.front().name);
+        else if (!st.playing && !st.loop && st.time >= animationPreviewDuration(ed) - 1e-4f) {
+            setAnimationPreviewTime(ed, 0.0f);
+            pauseAnimationPreview(false);
+        } else pauseAnimationPreview(st.playing);
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!st.active);
+    if (overlayButton(ICON_FA_BACKWARD_STEP "##animstart", false, "Back to the start")) setAnimationPreviewTime(ed, 0.0f);
+    ImGui::SameLine();
+    if (overlayButton(ICON_FA_STOP "##animstop", false, "Stop (back to the rest pose)")) stopAnimationPreview(ed);
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (overlayButton(ICON_FA_REPEAT "##animloop", st.loop, st.loop ? "Looping" : "Playing once")) setAnimationPreviewLoop(!st.loop);
+    ImGui::SameLine(0.0f, 8.0f * s);
+    ImGui::SetNextItemWidth(b.x - pad.x - ImGui::GetCursorScreenPos().x);
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.12f, 0.13f, 0.16f, 0.9f));
+    const std::string current = st.active ? st.clip : std::string("(pick a clip)");
+    bool overWidgets = false;
+    if (ImGui::BeginCombo("##animclip", current.c_str())) {
+        overWidgets = true;
+        for (const AnimationClip& c : model->animations)
+            if (ImGui::Selectable(c.name.c_str(), st.active && c.name == st.clip)) startAnimationPreview(ed, e, c.name);
+        ImGui::EndCombo();
+    }
+    ImGui::PopStyleColor();
+
+    // Scrub bar.
+    const float duration = st.active ? animationPreviewDuration(ed) : 0.0f;
+    const ImVec2 ba(a.x + pad.x, ImGui::GetCursorScreenPos().y + 4.0f * s), bb(b.x - pad.x, ba.y + barH);
+    ImGui::SetCursorScreenPos(ba);
+    ImGui::InvisibleButton("##animscrub", ImVec2(bb.x - ba.x, barH));
+    static bool resume = false;
+    if (ImGui::IsItemActivated()) resume = st.playing;
+    if (ImGui::IsItemActive() && st.active && duration > 0.0f) {
+        pauseAnimationPreview(true);
+        setAnimationPreviewTime(ed, std::clamp((ImGui::GetIO().MousePos.x - ba.x) / (bb.x - ba.x), 0.0f, 1.0f) * duration);
+        overWidgets = true;
+    }
+    if (ImGui::IsItemDeactivated() && resume) pauseAnimationPreview(false);
+    if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+    const theme::Palette& p = theme::palette();
+    dl->AddRectFilled(ba, bb, rgba(0.12f, 0.13f, 0.16f, 0.95f), barH * 0.5f);
+    if (duration > 0.0f) {
+        const float x = ba.x + (bb.x - ba.x) * std::clamp(st.time / duration, 0.0f, 1.0f);
+        dl->AddRectFilled(ba, ImVec2(x, bb.y), theme::u32(p.accent, 0.8f), barH * 0.5f);
+        dl->AddCircleFilled(ImVec2(x, (ba.y + bb.y) * 0.5f), barH * 0.7f, rgba(0.95f, 0.96f, 0.98f, 1.0f), 16);
+    }
+
+    char info[96];
+    if (st.active) std::snprintf(info, sizeof(info), "%.2f / %.2f s     x%.2g speed", st.time, duration, st.speed);
+    else std::snprintf(info, sizeof(info), "%zu clips", model->animations.size());
     dl->AddText(ImVec2(a.x + pad.x, b.y - pad.y - lh), rgba(0.85f, 0.87f, 0.9f, 0.95f), info);
     ImGui::PopStyleVar(4);
 

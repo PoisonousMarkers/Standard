@@ -413,7 +413,31 @@ void registerBuiltinComponents() {
                {.min = 0, .max = 1, .speed = 0.005f, .tooltip = "0 mirror .. 1 matte"})
         .field("Cast Shadows", [](MeshRenderer& m) -> bool& { return m.material.castShadows; })
         .field("Unlit", [](MeshRenderer& m) -> bool& { return m.material.unlit; })
-        .field("Visible", &MeshRenderer::visible);
+        .field("Visible", &MeshRenderer::visible)
+        // The fields, plus the material's texture maps by asset path ("" = none), loaded
+        // through ctx.loadTexture.
+        .json(
+            [](const MeshRenderer& m, Json& out, const SerializeContext& ctx) {
+                fieldsToJson(*components().find<MeshRenderer>(), &m, out, ctx);
+                for (const MaterialMap& map : materialMaps()) {
+                    const TextureRef& tex = m.material.*map.member;
+                    out[map.key] = tex ? tex->path() : std::string();
+                }
+            },
+            [](MeshRenderer& m, const Json& in, const SerializeContext& ctx) {
+                fieldsFromJson(*components().find<MeshRenderer>(), &m, in, ctx);
+                for (const MaterialMap& map : materialMaps()) {
+                    auto it = in.find(map.key);
+                    if (it == in.end() || !it->is_string()) continue;
+                    const std::string path = it->get<std::string>();
+                    TextureRef& tex = m.material.*map.member;
+                    if (path.empty()) tex = nullptr;
+                    else if (!tex || tex->path() != path) {
+                        tex = ctx.loadTexture ? ctx.loadTexture(path, map.srgb) : nullptr;
+                        if (!tex && ctx.loadTexture) SD_WARN("MeshRenderer: could not load texture '{}'", path);
+                    }
+                }
+            });
 
     reflect<PointLightComponent>("PointLight")
         .category("Rendering")

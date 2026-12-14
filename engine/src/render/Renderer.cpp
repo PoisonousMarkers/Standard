@@ -487,6 +487,17 @@ TextureRef Renderer::createTexture(const Image& image, bool srgb, bool mipmaps) 
     return tex->handle() ? tex : nullptr;
 }
 
+const std::vector<MaterialMap>& materialMaps() {
+    static const std::vector<MaterialMap> maps{
+        {"Albedo Map", &Material::albedo, true},
+        {"Normal Map", &Material::normalMap, false},
+        {"Metal Rough Map", &Material::metallicRoughness, false},
+        {"Occlusion Map", &Material::occlusion, false},
+        {"Emissive Map", &Material::emissiveMap, true},
+    };
+    return maps;
+}
+
 TextureRef Renderer::loadTexture(const std::string& assetPath, bool srgb) {
     std::string key = assetPath + (srgb ? "|srgb" : "|linear");
     if (auto it = m_textureCache.find(key); it != m_textureCache.end()) {
@@ -501,6 +512,7 @@ TextureRef Renderer::loadTexture(const std::string& assetPath, bool srgb) {
         return nullptr;
     }
     TextureRef tex = createTexture(*image, srgb, true);
+    if (tex) tex->setPath(assetPath);
     if (tex) m_textureCache[key] = tex;
     if (tex) RendererHotReload::watchTexture(*this, assetPath, srgb, tex);
     return tex;

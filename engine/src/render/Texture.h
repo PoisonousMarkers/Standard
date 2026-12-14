@@ -3,6 +3,7 @@
 #include "core/Types.h"
 #include <SDL3/SDL_gpu.h>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace sd {
@@ -37,11 +38,17 @@ public:
     // same device, and neither may be in use by a frame being recorded.
     void swap(Texture& other) noexcept;
 
+    // Asset path it was loaded from (Renderer::loadTexture), "" for created textures.
+    // Scene files save texture references by it.
+    const std::string& path() const { return m_path; }
+    void setPath(std::string path) { m_path = std::move(path); }
+
 private:
     SDL_GPUDevice* m_device = nullptr;
     SDL_GPUTexture* m_texture = nullptr;
     u32 m_width = 0;
     u32 m_height = 0;
+    std::string m_path;
 };
 
 using TextureRef = Ref<Texture>;

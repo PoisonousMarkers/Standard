@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 #include "render/MeshLibrary.h"
+#include "render/Renderer.h"
 #include "scene/SceneFile.h"
 #include <cstdio>
 #include <filesystem>
@@ -501,4 +502,38 @@ TEST_CASE("prefab instance parts and overrides round trip through scene files") 
     CHECK(oldLink.source == "a.prefab.json");
     CHECK(oldLink.parts.empty());
     CHECK(oldLink.overrides.empty());
+}
+
+TEST_CASE("MeshRenderer saves its texture maps by path and loads them through the context") {
+    World world;
+    Entity e = world.create("Wall");
+    world.add<MeshRenderer>(e);
+    const ComponentInfo* info = components().find<MeshRenderer>();
+    REQUIRE(info);
+    Json out = Json::object();
+    info->toJson(&world.get<MeshRenderer>(e), out, SerializeContext{});
+    for (const MaterialMap& map : materialMaps()) {
+        REQUIRE(out.contains(map.key));
+        CHECK(out[map.key] == ""); // no texture: an empty path
+    }
+    CHECK(out.contains("Roughness")); // the fields are still there
+
+    // Loading asks the context for each named map, as colour (sRGB) or data.
+    std::vector<std::pair<std::string, bool>> asked;
+    SerializeContext ctx;
+    ctx.loadTexture = [&](const std::string& path, bool srgb) {
+        asked.push_back({path, srgb});
+        return TextureRef{};
+    };
+    Json in = out;
+    in["Albedo Map"] = "textures/bricks.png";
+    in["Normal Map"] = "textures/bricks_normal.png";
+    in["Roughness"] = 0.25f;
+    MeshRenderer loaded;
+    info->fromJson(&loaded, in, ctx);
+    CHECK(loaded.material.roughness == doctest::Approx(0.25f));
+    REQUIRE(asked.size() == 2);
+    CHECK(asked[0] == std::pair<std::string, bool>{"textures/bricks.png", true});
+    CHECK(asked[1] == std::pair<std::string, bool>{"textures/bricks_normal.png", false});
+    CHECK(!loaded.material.albedo); // the loader found nothing: no texture
 }
