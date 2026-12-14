@@ -38,6 +38,14 @@ struct SiblingIndex {
     int value = 0;
 };
 
+// Marks the root of a prefab instance: an entity subtree that was created from a
+// prefab file (<name>.prefab.json, an entitiesToJson subtree; path relative to the
+// assets folder). The editor uses it to refresh instances when the prefab changes
+// (Apply / Revert / opening a scene). Games can ignore it.
+struct PrefabInstance {
+    std::string source;
+};
+
 struct MeshRenderer {
     MeshRef mesh;
     Material material;

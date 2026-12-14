@@ -702,6 +702,7 @@ void drawInspector(Editor& ed) {
         if (multi) ImGui::SetItemTooltip("Typing here names every selected entity");
     }
     ImGui::Separator();
+    if (!multi) drawPrefabHeader(ed, e); // prefab instances: source, Select / Apply / Revert / Unpack
 
     // Transform first, then the rest in registration order. Name is edited above;
     // the sibling order belongs to the hierarchy panel.
@@ -709,10 +710,11 @@ void drawInspector(Editor& ed) {
     const ComponentInfo* nameInfo = components().find<Name>();
     const ComponentInfo* orderInfo = components().find<SiblingIndex>();
     const ComponentInfo* parentInfo = components().find<Parent>();
+    const ComponentInfo* prefabInfo = components().find<PrefabInstance>(); // shown as the prefab header above
     std::vector<const ComponentInfo*> order;
     if (transformInfo) order.push_back(transformInfo);
     for (const ComponentInfo& c : components())
-        if (&c != transformInfo && &c != nameInfo && &c != orderInfo) order.push_back(&c);
+        if (&c != transformInfo && &c != nameInfo && &c != orderInfo && &c != prefabInfo) order.push_back(&c);
 
     // With several entities: only the components they all have.
     const ComponentInfo* toRemove = nullptr;

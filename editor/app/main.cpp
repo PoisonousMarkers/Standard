@@ -24,6 +24,7 @@
 #include "Editor.h"
 #include "RemoteControl.h"
 #include "Theme.h"
+#include "Thumbnails.h"
 #include "scene/SceneRegistry.h"
 #include <SDL3/SDL_main.h>
 #include <cmath>
@@ -661,6 +662,177 @@ void runSelfTest(editor::Editor& ed) {
     check(editor::theme::fonts().loaded && editor::theme::fonts().icons && ImGui::GetIO().Fonts->Fonts[0]->IsGlyphInFont(0xf04b),
           "UI and icon fonts load");
 
+    // --- Prefabs, placing models, thumbnails ---
+    {
+        namespace fs = std::filesystem;
+        auto worldPos = [&](Entity e) { return vec3(ed.world().worldMatrix(e)[3]); };
+        auto near = [](const vec3& a, const vec3& b) { return glm::length(a - b) < 1e-3f; };
+        auto kids = [&](Entity e) { return ed.world().children(e).size(); };
+        const std::string folder = ed.projectDir() + "selftest-prefabs/";
+        fs::remove_all(folder);
+        const size_t before = count();
+        const Entity pillars = ed.world().findByName("Pillars"), walls = ed.world().findByName("Walls");
+
+        check(editor::assetKind("a.prefab.json") == editor::AssetKind::Prefab && editor::assetKind("a.scene.json") == editor::AssetKind::Scene &&
+                  editor::assetKind("a.GLB") == editor::AssetKind::Model && editor::assetKind("a.png") == editor::AssetKind::Texture &&
+                  editor::assetKind("a.wav") == editor::AssetKind::Sound && editor::assetKind("a.json") == editor::AssetKind::Data,
+              "asset kinds by file name");
+        check(ed.assetRelative(ed.projectDir() + "models/crate.glb") == "models/crate.glb" && ed.assetRelative("/somewhere/else.glb").empty(),
+              "project-relative asset paths");
+
+        // Create: the file is written, the entity becomes an instance of it.
+        const std::string rel = ed.createPrefab(pillars, "selftest-prefabs/Pillars");
+        const std::string file = ed.projectDir() + rel;
+        check(rel == "selftest-prefabs/Pillars.prefab.json" && fs::exists(file) && ed.world().has<PrefabInstance>(pillars) &&
+                  ed.world().get<PrefabInstance>(pillars).source == rel && count() == before,
+              "create prefab: file written, the entity is linked to it");
+        check(fileHas(file, "standard.entities") && fileHas(file, "\"Pillar\"") && !fileHas(file, "PrefabInstance"),
+              "prefab file is an entity list without the instance link");
+        ed.undo();
+        check(!ed.world().has<PrefabInstance>(pillars) && fs::exists(file), "undo create prefab removes the link (the file stays)");
+        ed.redo();
+        check(ed.world().has<PrefabInstance>(pillars), "redo create prefab");
+
+        // Instantiate twice: at a point, and as a child.
+        const vec3 at{3.0f, 0.0f, 3.5f};
+        const Entity a = ed.instantiatePrefab(rel, kNullEntity, &at);
+        check(a != kNullEntity && count() == before + 5 && kids(a) == 4 && ed.world().has<PrefabInstance>(a) && near(worldPos(a), at) &&
+                  ed.selected() == a && ed.world().get<Name>(a).value == "Pillars",
+              "instantiate prefab at a point");
+        const Entity b = ed.instantiatePrefab(rel, walls);
+        check(b != kNullEntity && count() == before + 10 && ed.world().parent(b) == walls && near(ed.world().get<Transform>(b).position, vec3(0.0f)),
+              "instantiate prefab as a child");
+        ed.undo();
+        ed.world().flushDestroyed();
+        check(count() == before + 5 && !ed.world().valid(b), "undo instantiate");
+        ed.redo();
+        check(count() == before + 10 && ed.world().valid(b) && ed.world().parent(b) == walls, "redo instantiate");
+
+        // Edit one instance and apply: the file and the other instances follow; roots keep their place.
+        ed.world().get<Transform>(b).position = {1.0f, 0.0f, -2.0f};
+        ed.world().get<Name>(b).value = "Second";
+        ed.recordUndo("Edit instance");
+        ed.world().get<MeshRenderer>(ed.world().children(a).front()).material.color = vec4(1.0f, 0.0f, 0.0f, 1.0f);
+        const Entity extra = ed.createEntity("sphere", a);
+        ed.world().get<Name>(extra).value = "Finial";
+        check(ed.applyPrefab(a) && fileHas(file, "\"Finial\""), "apply writes the instance to the prefab file");
+        check(ed.world().valid(b) && kids(b) == 5 && kids(pillars) == 5 && ed.world().parent(b) == walls && ed.world().get<Name>(b).value == "Second" &&
+                  near(ed.world().get<Transform>(b).position, vec3(1.0f, 0.0f, -2.0f)) && ed.world().has<PrefabInstance>(b),
+              "apply updates the other instances (root transform, name and parent kept)");
+        bool red = false;
+        for (Entity c : ed.world().children(b))
+            if (auto* mr = ed.world().tryGet<MeshRenderer>(c); mr && near(vec3(mr->material.color), vec3(1.0f, 0.0f, 0.0f))) red = true;
+        check(red && kids(a) == 5 && ed.world().valid(extra), "apply carries component values; the applied instance is untouched");
+        ed.undo();
+        ed.world().flushDestroyed();
+        check(kids(b) == 4 && kids(pillars) == 4 && kids(a) == 5 && fileHas(file, "\"Finial\""),
+              "undo apply restores the other instances (the file is not rolled back)");
+        ed.redo();
+        check(kids(b) == 5 && kids(pillars) == 5, "redo apply");
+
+        // Revert: contents come back from the file; the root keeps its transform and name.
+        ed.destroy(ed.world().children(b).front());
+        ed.world().flushDestroyed();
+        ed.world().add<PointLightComponent>(b);
+        check(kids(b) == 4 && ed.revertPrefab(b) && kids(b) == 5 && !ed.world().has<PointLightComponent>(b) && ed.world().get<Name>(b).value == "Second" &&
+                  near(ed.world().get<Transform>(b).position, vec3(1.0f, 0.0f, -2.0f)) && ed.world().parent(b) == walls,
+              "revert reloads the instance and keeps the root's transform and name");
+        ed.undo();
+        ed.world().flushDestroyed();
+        check(kids(b) == 4 && ed.world().has<PointLightComponent>(b), "undo revert");
+        ed.redo();
+        check(kids(b) == 5, "redo revert");
+
+        // Unpack.
+        check(ed.unpackPrefab(b) && !ed.world().has<PrefabInstance>(b) && kids(b) == 5 && ed.prefabInstanceRoot(ed.world().children(b).front()) == kNullEntity,
+              "unpack removes the link and keeps the entities");
+        check(!ed.applyPrefab(b) && !ed.revertPrefab(b), "apply / revert need an instance");
+        ed.undo();
+        check(ed.world().has<PrefabInstance>(b) && ed.prefabInstanceRoot(ed.world().children(b).front()) == b, "undo unpack");
+
+        // A renamed prefab file keeps its instances.
+        ed.retargetPrefabInstances(rel, "selftest-prefabs/Columns.prefab.json");
+        check(ed.world().get<PrefabInstance>(a).source == "selftest-prefabs/Columns.prefab.json", "instances follow a renamed prefab");
+        ed.retargetPrefabInstances("selftest-prefabs/Columns.prefab.json", rel);
+
+        // Opening a scene refreshes its instances from the files as they are then.
+        const std::string prefabScene = ed.projectDir() + "selftest-prefabs/scene.scene.json";
+        check(ed.saveSceneAs(prefabScene), "save a scene with prefab instances");
+        const Entity more = ed.createEntity("cube", a);
+        ed.world().get<Name>(more).value = "Plinth";
+        check(ed.applyPrefab(a) && kids(b) == 6, "apply again (the saved scene still has the old contents)");
+        ed.discardChanges();
+        check(ed.openScene(prefabScene) && ed.world().valid(b) && kids(b) == 6 && kids(a) == 6 && kids(pillars) == 6 &&
+                  ed.world().get<Name>(b).value == "Second" && near(ed.world().get<Transform>(b).position, vec3(1.0f, 0.0f, -2.0f)) && !ed.dirty(),
+              "reopening a scene refreshes its prefab instances");
+        // A missing prefab leaves the instance alone.
+        fs::rename(file, file + ".gone");
+        ed.discardChanges();
+        check(ed.openScene(prefabScene) && ed.world().valid(b) && kids(b) == 5 && ed.world().has<PrefabInstance>(b), "a missing prefab file leaves instances as saved");
+        fs::rename(file + ".gone", file);
+
+        // Drop points and models.
+        const vec3 ground = ed.dropPoint(Ray{{30.0f, 10.0f, 30.0f}, {0.0f, -1.0f, 0.0f}});
+        const Entity relicNow = ed.world().findByName("Relic");
+        const vec3 onRelic = ed.dropPoint(Ray{worldPos(relicNow) + vec3(0.0f, 10.0f, 0.0f), {0.0f, -1.0f, 0.0f}});
+        check(near(ground, vec3(30.0f, 0.0f, 30.0f)) && onRelic.y > worldPos(relicNow).y && std::abs(onRelic.x - worldPos(relicNow).x) < 1e-3f,
+              "drop point: on the surface under the ray, else on the ground plane");
+        const vec3 spot{-3.0f, 0.0f, 2.0f};
+        const Entity crate = ed.placeModel("models/crate.glb", kNullEntity, &spot);
+        AABB crateBounds;
+        check(crate != kNullEntity && ed.world().has<ModelRenderer>(crate) && ed.world().get<ModelRenderer>(crate).model && ed.entityWorldBounds(crate, crateBounds) &&
+                  std::abs(crateBounds.min.y - spot.y) < 1e-3f && std::abs(crateBounds.center().x - spot.x) < 0.6f,
+              "place a model: it rests on the drop point");
+        check(ed.placeAsset("models/crate.glb") != kNullEntity && ed.placeAsset(rel) != kNullEntity &&
+                  ed.placeAsset("sounds/blip.wav") == kNullEntity && ed.instantiatePrefab("selftest-prefabs/none.prefab.json") == kNullEntity,
+              "place by file kind; other files and missing prefabs are refused");
+        check(ed.commands().find("prefab.create") && ed.commands().find("prefab.place") && ed.commands().find("prefab.apply") &&
+                  ed.commands().find("prefab.revert") && ed.commands().find("prefab.unpack"),
+              "prefab commands are registered");
+        ed.select(b);
+        check(ed.runCommand("prefab.unpack") && !ed.world().has<PrefabInstance>(b) && !ed.runCommand("prefab.unpack"), "unpack by command id");
+
+        // Thumbnails: rendered previews for models and prefabs, cached on disk.
+        editor::Thumbnails& thumbs = ed.thumbnails();
+        auto covered = [](const Image& img) {
+            size_t solid = 0, colours = 0;
+            u32 last = 0;
+            for (size_t i = 0; i + 3 < img.pixels.size(); i += 4) {
+                if (img.pixels[i + 3] > 128) ++solid;
+                const u32 c = static_cast<u32>(img.pixels[i] >> 4) << 8 | static_cast<u32>(img.pixels[i + 1] >> 4) << 4 | (img.pixels[i + 2] >> 4);
+                if (img.pixels[i + 3] > 128 && c != last) ++colours, last = c;
+            }
+            const size_t total = img.pixels.size() / 4;
+            return total > 0 && solid > total / 50 && solid < total * 9 / 10 && colours > 50;
+        };
+        const std::string crateFile = ed.projectDir() + "models/crate.glb";
+        const Image modelThumb = thumbs.render(crateFile);
+        check(modelThumb.width == editor::Thumbnails::kSize && modelThumb.height == editor::Thumbnails::kSize && covered(modelThumb),
+              "model thumbnail: a rendered image with a transparent background");
+        const Image prefabThumb = thumbs.render(file);
+        check(prefabThumb.width == editor::Thumbnails::kSize && covered(prefabThumb), "prefab thumbnail renders the prefab's meshes");
+        check(thumbs.render(ed.projectDir() + "sounds/blip.wav").width == 0 && !editor::Thumbnails::supports("blip.wav") &&
+                  editor::Thumbnails::supports("crate.glb") && editor::Thumbnails::supports("a.prefab.json"),
+              "files without a preview have no thumbnail");
+        const std::string cached = thumbs.cacheDir() + thumbs.cacheFile(crateFile);
+        std::remove(cached.c_str());
+        thumbs.clear();
+        check(thumbs.get(crateFile) == nullptr && thumbs.pending(crateFile), "a thumbnail is queued, not made, when first asked for");
+        for (int i = 0; i < 200 && thumbs.pending(crateFile); ++i) thumbs.update();
+        const Texture* tex = thumbs.get(crateFile);
+        check(tex && tex->width() == editor::Thumbnails::kSize && fs::exists(cached) && fs::file_size(cached) > 500,
+              "the thumbnail cache makes the image and stores it in .thumbs");
+        thumbs.clear();
+        thumbs.get(crateFile);
+        for (int i = 0; i < 200 && thumbs.pending(crateFile); ++i) thumbs.update();
+        check(thumbs.get(crateFile) != nullptr, "a cached thumbnail loads from disk");
+        for (int i = 0; i < 4; ++i) thumbs.update(); // let replaced textures go
+
+        ed.discardChanges();
+        std::remove((prefabScene.substr(0, prefabScene.size() - 5) + ".autosave.json").c_str());
+        fs::remove_all(folder);
+    }
+
     check(ed.openScene(tmp) && count() == start, "reopen");
     std::remove(tmp.c_str());
     SD_INFO("self-test {} ({} failures)", failures ? "FAILED" : "passed", failures);
@@ -695,6 +867,8 @@ int main(int argc, char** argv) {
         if (!std::strcmp(argv[i], "--self-test")) selfTest = true;
     std::string selectName, selectMany, hideNames, lockNames, gameDataTab, palette, paletteQuery, theme, notifyText, menu;
     bool rebuildExample = false, gizmoCenter = false, showPrefs = false, showShortcuts = false;
+    editor::AssetBrowserView assetView;
+    std::vector<std::string> makePrefabs, placeFiles;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--select") && i + 1 < argc) selectName = argv[++i];
         else if (!std::strcmp(argv[i], "--palette") && i + 1 < argc) palette = argv[++i];
@@ -715,6 +889,19 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--lock") && i + 1 < argc) lockNames = argv[++i];
         else if (!std::strcmp(argv[i], "--gizmo-center")) gizmoCenter = true;
         else if (!std::strcmp(argv[i], "--ui-input") && i + 1 < argc) options.inputScript = argv[++i]; // see editor/src/UiScript.cpp
+        // Asset browser, for captures: "--assets-folder models", "--assets-kind prefabs", "--assets-search lamp",
+        // "--assets-select models/crate.glb", "--assets-list", "--assets-size 96".
+        else if (!std::strcmp(argv[i], "--assets-folder") && i + 1 < argc) assetView.folder = argv[++i];
+        else if (!std::strcmp(argv[i], "--assets-kind") && i + 1 < argc) assetView.kind = argv[++i];
+        else if (!std::strcmp(argv[i], "--assets-search") && i + 1 < argc) assetView.search = argv[++i];
+        else if (!std::strcmp(argv[i], "--assets-select") && i + 1 < argc) assetView.select = argv[++i];
+        else if (!std::strcmp(argv[i], "--assets-list")) assetView.list = 1;
+        else if (!std::strcmp(argv[i], "--assets-grid")) assetView.list = 0;
+        else if (!std::strcmp(argv[i], "--assets-size") && i + 1 < argc) assetView.tileSize = static_cast<float>(std::atof(argv[++i]));
+        // Prefabs, for captures: "--make-prefab Pillars" saves the named entity as a prefab (in prefabs/),
+        // "--place models/crate.glb" (repeatable) puts a prefab or model in the scene, side by side.
+        else if (!std::strcmp(argv[i], "--make-prefab") && i + 1 < argc) makePrefabs.push_back(argv[++i]);
+        else if (!std::strcmp(argv[i], "--place") && i + 1 < argc) placeFiles.push_back(argv[++i]);
     }
     // The self-test must not touch the user's preferences (recent scenes etc.).
     if (selfTest && options.prefsPath.empty())
@@ -737,6 +924,14 @@ int main(int argc, char** argv) {
         // First run: the example scene doesn't exist yet, so build and save it.
         if (rebuildExample || (!sceneGiven && ed.scenePath().empty())) buildExampleScene(ed, rebuildExample);
         if (!gameDataTab.empty()) editor::requestGameDataTab(gameDataTab);
+        for (const std::string& name : makePrefabs)
+            if (Entity e = ed.world().findByName(name); e != kNullEntity) ed.createPrefab(e);
+        for (size_t i = 0; i < placeFiles.size(); ++i) {
+            const vec3 at{-3.0f + 2.5f * static_cast<float>(i), 0.0f, 3.0f};
+            ed.placeAsset(placeFiles[i], kNullEntity, &at);
+        }
+        if (!makePrefabs.empty() || !placeFiles.empty()) ed.clearSelection();
+        editor::setAssetBrowserView(ed, assetView);
         if (!selectName.empty()) ed.select(ed.world().findByName(selectName));
         if (!selectMany.empty()) ed.setSelection(named(ed, selectMany));
         for (Entity e : named(ed, hideNames)) ed.setHidden(e, true);
@@ -750,6 +945,7 @@ int main(int argc, char** argv) {
         if (showShortcuts) ed.showShortcuts(true);
         if (!palette.empty())
             ed.openCommandPalette(palette == "goto" ? editor::PaletteMode::GoTo
+                                  : palette == "place" ? editor::PaletteMode::Place
                                   : palette == "scenes" ? editor::PaletteMode::Scenes
                                                         : editor::PaletteMode::Commands,
                                   paletteQuery);

@@ -273,6 +273,30 @@ void Editor::registerCommands() {
     r.add({.id = "entity.create.child", .label = "Create Empty Child", .category = "Entity", .icon = ICON_FA_SITEMAP,
            .run = [](Editor& ed) { ed.createEntity("empty", ed.selected()); }, .enabled = hasSelection});
 
+    // Prefabs (Prefabs.cpp)
+    auto onInstance = [](Editor& ed) { return !ed.playing() && ed.isSelectedValid() && ed.prefabInstanceRoot(ed.selected()) != kNullEntity; };
+    r.add({.id = "prefab.create", .label = "Create Prefab from Selection", .category = "Prefab", .icon = ICON_FA_CUBES,
+           .run = [](Editor& ed) {
+               const std::string rel = ed.createPrefab(ed.selected());
+               if (!rel.empty()) ed.revealAsset(rel);
+           },
+           .enabled = [](Editor& ed) { return !ed.playing() && ed.isSelectedValid(); }});
+    r.add({.id = "prefab.place", .label = "Place Prefab or Model...", .category = "Prefab", .icon = ICON_FA_CUBE,
+           .shortcut = "Ctrl+Shift+A", .chord = ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_A,
+           .run = [](Editor& ed) { ed.openCommandPalette(PaletteMode::Place); }, .enabled = editing});
+    r.add({.id = "prefab.apply", .label = "Apply Instance to Prefab", .category = "Prefab", .icon = ICON_FA_FILE_EXPORT,
+           .run = [](Editor& ed) { ed.applyPrefab(ed.prefabInstanceRoot(ed.selected())); }, .enabled = onInstance});
+    r.add({.id = "prefab.revert", .label = "Revert Instance to Prefab", .category = "Prefab", .icon = ICON_FA_ROTATE_LEFT,
+           .run = [](Editor& ed) { ed.revertPrefab(ed.prefabInstanceRoot(ed.selected())); }, .enabled = onInstance});
+    r.add({.id = "prefab.unpack", .label = "Unpack Prefab Instance", .category = "Prefab", .icon = ICON_FA_LINK_SLASH,
+           .run = [](Editor& ed) { ed.unpackPrefab(ed.prefabInstanceRoot(ed.selected())); }, .enabled = onInstance});
+    r.add({.id = "prefab.select", .label = "Select Prefab Asset", .category = "Prefab", .icon = ICON_FA_MAGNIFYING_GLASS,
+           .run = [](Editor& ed) {
+               const Entity root = ed.prefabInstanceRoot(ed.selected());
+               if (root != kNullEntity) ed.revealAsset(ed.world().get<PrefabInstance>(root).source);
+           },
+           .enabled = [](Editor& ed) { return ed.isSelectedValid() && ed.prefabInstanceRoot(ed.selected()) != kNullEntity; }});
+
     // Play
     r.add({.id = "play.toggle", .label = "Play / Stop", .category = "Play", .icon = ICON_FA_PLAY, .shortcut = "F5 / Alt+P",
            .chord = ImGuiKey_F5, .chord2 = ImGuiMod_Alt | ImGuiKey_P, .whileGameHasKeys = true,
@@ -581,6 +605,12 @@ void Editor::drawMenuBar() {
         item("entity.create.light", "Point Light");
         ImGui::Separator();
         item("entity.create.child", "Empty Child of Selection");
+        ImGui::Separator();
+        item("prefab.place");
+        item("prefab.create", "Create Prefab");
+        item("prefab.apply", "Apply to Prefab");
+        item("prefab.revert", "Revert to Prefab");
+        item("prefab.unpack", "Unpack Prefab");
         endMenu();
     }
     if (beginMenu("View")) {
@@ -976,7 +1006,7 @@ void Editor::drawNotifications() {
 
 namespace {
 struct PaletteItem {
-    enum Kind { Cmd, Ent, SceneFile } kind = Cmd;
+    enum Kind { Cmd, Ent, SceneFile, Place } kind = Cmd;
     std::string label, detail, shortcut, id;
     const char* icon = "";
     Entity entity = kNullEntity;
@@ -1006,14 +1036,21 @@ void Editor::drawCommandPalette() {
         st.scrollToSelected = true;
         // Scene files in the project (relative paths).
         st.scenes.clear();
+        st.placeable.clear();
         std::error_code ec;
         fs::recursive_directory_iterator itDir(m_options.projectDir, fs::directory_options::skip_permission_denied, ec), end;
         for (; !ec && itDir != end && st.scenes.size() < 1000; itDir.increment(ec)) {
             if (!itDir->is_regular_file(ec)) continue;
             const std::string name = itDir->path().filename().string();
-            if (isSceneFile(name)) st.scenes.push_back(itDir->path().lexically_relative(m_options.projectDir).generic_string());
+            if (!name.empty() && name[0] == '.') continue;
+            const std::string rel = itDir->path().lexically_relative(m_options.projectDir).generic_string();
+            if (rel.empty() || rel[0] == '.' || rel.find("/.") != std::string::npos) continue; // .trash, .thumbs
+            if (isSceneFile(name)) st.scenes.push_back(rel);
+            const AssetKind kind = assetKind(name);
+            if (kind == AssetKind::Prefab || kind == AssetKind::Model) st.placeable.push_back(rel);
         }
         std::sort(st.scenes.begin(), st.scenes.end());
+        std::sort(st.placeable.begin(), st.placeable.end());
         ImGui::OpenPopup("##CommandPalette");
     }
 
@@ -1038,6 +1075,7 @@ void Editor::drawCommandPalette() {
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5.0f * s);
     ImGui::PushStyleColor(ImGuiCol_FrameBg, ImGui::GetStyleColorVec4(ImGuiCol_WindowBg));
     const char* hint = st.mode == PaletteMode::Commands ? "Type a command..."
+                       : st.mode == PaletteMode::Place  ? "Place a prefab or model in the scene..."
                        : st.mode == PaletteMode::Scenes ? "Open a scene by name..."
                                                         : "Go to an entity or scene  (type > for commands)";
     ImVec2 fieldPos = ImGui::GetCursorScreenPos();
@@ -1110,6 +1148,20 @@ void Editor::drawCommandPalette() {
             it.enabled = m_commands.isEnabled(*this, *c);
             if (c->checked && c->checked(*this)) it.detail += "  (on)";
             consider(std::move(it), c->category + " " + c->label);
+        }
+    } else if (mode == PaletteMode::Place) {
+        for (const std::string& rel : st.placeable) {
+            PaletteItem it;
+            it.kind = PaletteItem::Place;
+            fs::path p(rel);
+            const bool prefab = assetKind(p.filename().string()) == AssetKind::Prefab;
+            it.label = p.filename().string();
+            if (prefab && it.label.size() > std::strlen(kPrefabExtension)) it.label.resize(it.label.size() - std::strlen(kPrefabExtension));
+            it.detail = (prefab ? "Prefab" : "Model") + std::string(p.has_parent_path() ? "  " + p.parent_path().generic_string() : "");
+            it.id = rel;
+            it.icon = prefab ? ICON_FA_CUBES : ICON_FA_CUBE;
+            it.enabled = !playing();
+            consider(std::move(it), rel);
         }
     } else {
         if (mode == PaletteMode::GoTo) {
@@ -1246,7 +1298,10 @@ void Editor::drawCommandPalette() {
         hintItem("Up / Down", "navigate");
         hintItem("Enter", "run");
         hintItem("Esc", "close");
-        const char* modeName = mode == PaletteMode::Commands ? "Commands" : mode == PaletteMode::Scenes ? "Scenes" : "Go to";
+        const char* modeName = mode == PaletteMode::Commands ? "Commands"
+                               : mode == PaletteMode::Scenes ? "Scenes"
+                               : mode == PaletteMode::Place  ? "Place"
+                                                             : "Go to";
         char buf[64];
         std::snprintf(buf, sizeof(buf), "%s  %d", modeName, count);
         const float fsz = ImGui::GetFontSize() * kCapScale;
@@ -1260,13 +1315,14 @@ void Editor::drawCommandPalette() {
     bool close = ImGui::IsKeyPressed(ImGuiKey_Escape);
     std::string runId;
     Entity goTo = kNullEntity;
-    std::string openPath;
+    std::string openPath, placePath;
     if (chosen >= 0 && chosen < count) {
         const PaletteItem& it = items[static_cast<size_t>(chosen)];
         if (it.enabled) {
             close = true;
             if (it.kind == PaletteItem::Cmd) runId = it.id;
             else if (it.kind == PaletteItem::Ent) goTo = it.entity;
+            else if (it.kind == PaletteItem::Place) placePath = it.id;
             else openPath = it.id;
         } else {
             st.focusInput = true;
@@ -1290,6 +1346,9 @@ void Editor::drawCommandPalette() {
         focus(goTo);
     }
     if (!openPath.empty()) openScene(openPath);
+    if (!placePath.empty()) {
+        if (const Entity placed = placeAsset(placePath); placed != kNullEntity) focus(placed);
+    }
 }
 
 // ---------------------------------------------------------------------------

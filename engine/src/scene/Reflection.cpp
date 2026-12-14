@@ -274,6 +274,9 @@ void registerBuiltinComponents() {
     // Set by reordering in the hierarchy panel (World::setSiblingIndex).
     reflect<SiblingIndex>("SiblingIndex").hidden().field("Value", &SiblingIndex::value);
 
+    // Set by the editor's prefab commands; shown as the prefab header in the inspector.
+    reflect<PrefabInstance>("PrefabInstance").hidden().field("Source", &PrefabInstance::source);
+
     reflect<MeshRenderer>("MeshRenderer")
         .category("Rendering")
         .field("Mesh", &MeshRenderer::mesh)

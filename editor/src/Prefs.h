@@ -20,6 +20,10 @@ struct EditorPrefs {
     float autosaveMinutes = 5.0f;                    // 0 = off; writes <scene>.autosave.json
     float flySpeed = 8.0f;                           // viewport camera default, m/s
 
+    // Asset browser
+    float assetTileSize = 84.0f;                     // thumbnail size in the grid (before UI scale)
+    bool assetListView = false;                      // details list instead of the grid
+
     // Recent scenes, most recent first (absolute paths).
     std::vector<std::string> recentScenes;
 

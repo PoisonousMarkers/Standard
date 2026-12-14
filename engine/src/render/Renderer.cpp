@@ -143,6 +143,9 @@ Renderer::~Renderer() {
     releaseTarget(m_probe);
     releaseTarget(m_probeDepth);
     releaseTarget(m_cascades);
+    releaseTarget(m_previewColor);
+    releaseTarget(m_previewDepth);
+    if (m_previewInstances) SDL_ReleaseGPUBuffer(dev, m_previewInstances);
     if (m_instanceBuffer) SDL_ReleaseGPUBuffer(dev, m_instanceBuffer);
     if (m_overlayBuffer) SDL_ReleaseGPUBuffer(dev, m_overlayBuffer);
     if (m_uploadBuffer) SDL_ReleaseGPUTransferBuffer(dev, m_uploadBuffer);
@@ -686,8 +689,7 @@ void Renderer::beginFrame(const Camera& camera, const Environment& env) {
     m_overlay.clear();
 }
 
-void Renderer::drawMesh(const Mesh& mesh, const mat4& model, const Material& material) {
-    SD_ASSERT(m_inFrame, "drawMesh outside beginFrame/endFrame");
+Renderer::InstanceData Renderer::makeInstance(const mat4& model, const Material& material) {
     InstanceData inst;
     inst.model = model;
     inst.normalMatrix = glm::transpose(glm::inverse(model));
@@ -701,6 +703,12 @@ void Renderer::drawMesh(const Mesh& mesh, const mat4& model, const Material& mat
                           std::max(material.detailScale, 0.0f), std::clamp(material.detailStrength, 0.0f, 2.0f));
     inst.wet = vec4(std::clamp(material.wetness, 0.0f, 1.0f), std::clamp(material.puddles, 0.0f, 1.0f),
                     std::max(material.puddleScale, 0.01f), 0.0f);
+    return inst;
+}
+
+void Renderer::drawMesh(const Mesh& mesh, const mat4& model, const Material& material) {
+    SD_ASSERT(m_inFrame, "drawMesh outside beginFrame/endFrame");
+    const InstanceData inst = makeInstance(model, material);
     u32 index = static_cast<u32>(m_instances.size());
     m_instances.push_back(inst);
     m_instanceBounds.push_back(transformBounds(mesh.bounds(), model));

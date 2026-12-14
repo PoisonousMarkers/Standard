@@ -7,6 +7,7 @@
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstring>
 
 namespace sd {
@@ -680,6 +681,227 @@ void Renderer::passOverlay(SDL_GPUCommandBuffer* cmd, u32 overlayVertexCount) {
     SDL_DrawGPUPrimitives(pass, overlayVertexCount, 1, 0, 0);
     SDL_EndGPURenderPass(pass);
     m_stats.drawCalls++;
+}
+
+// --- Previews (asset thumbnails) --------------------------------------------------------
+
+namespace {
+
+float halfToFloat(u16 h) {
+    const u32 sign = (h & 0x8000u) << 16, mant = h & 0x3ffu;
+    u32 exp = (h >> 10) & 0x1fu, bits;
+    if (exp == 0) {
+        if (mant == 0) {
+            bits = sign;
+        } else { // subnormal: renormalise
+            u32 m = mant;
+            int e = -1;
+            do {
+                ++e;
+                m <<= 1;
+            } while (!(m & 0x400u));
+            bits = sign | static_cast<u32>(127 - 15 - e) << 23 | (m & 0x3ffu) << 13;
+        }
+    } else if (exp == 31) {
+        bits = sign | 0x7f800000u | mant << 13;
+    } else {
+        bits = sign | (exp + 127 - 15) << 23 | mant << 13;
+    }
+    float f;
+    std::memcpy(&f, &bits, sizeof(f));
+    return f;
+}
+
+// ACES filmic fit (Narkowicz), then the sRGB transfer curve.
+float previewTonemap(float x) {
+    x = std::max(x, 0.0f);
+    x = std::clamp((x * (2.51f * x + 0.03f)) / (x * (2.43f * x + 0.59f) + 0.14f), 0.0f, 1.0f);
+    return x <= 0.0031308f ? x * 12.92f : 1.055f * std::pow(x, 1.0f / 2.4f) - 0.055f;
+}
+
+} // namespace
+
+Image Renderer::renderPreview(const PreviewScene& scene, u32 size) {
+    SD_PROFILE_SCOPE("Renderer::renderPreview");
+    Image out;
+    size = std::clamp(size, 16u, 1024u);
+    std::vector<const PreviewDraw*> draws;
+    for (const PreviewDraw& d : scene.draws)
+        if (d.mesh && d.mesh->indexCount() > 0) draws.push_back(&d);
+    if (draws.empty() || !m_probePipeline) return out;
+
+    SDL_GPUDevice* dev = m_device.handle();
+    // The forward shader samples these even when the features are off; before the first
+    // frame they don't exist yet.
+    if (!m_shadowMaps.texture) ensureShadowMaps();
+    if (!m_probe.texture) ensureProbe();
+    if (!m_cascades.texture) ensureCascades();
+    if (!m_shadowMaps.texture || !m_probe.texture || !m_cascades.texture) return out;
+
+    // Twice the size in each direction: the 2x2 box filter below is the anti-aliasing.
+    const u32 res = size * 2;
+    if (m_previewColor.width != res) {
+        SDL_WaitForGPUIdle(dev);
+        releaseTarget(m_previewColor);
+        releaseTarget(m_previewDepth);
+        m_previewColor = makeTarget(res, res, m_hdrFormat, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
+        m_previewDepth = makeTarget(res, res, m_device.depthFormat(), SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET);
+    }
+    if (!m_previewColor.texture || !m_previewDepth.texture) return out;
+
+    // Instances: one per draw, opaque ones first, then transparent ones far to near (the
+    // pipeline doesn't blend, but this keeps glass in front of what is behind it).
+    const vec3 eye = scene.camera.position;
+    auto viewDistance = [&](const PreviewDraw* d) {
+        const vec3 c = vec3(d->model * vec4(d->mesh->bounds().center(), 1.0f)) - eye;
+        return glm::dot(c, c);
+    };
+    std::stable_sort(draws.begin(), draws.end(), [&](const PreviewDraw* a, const PreviewDraw* b) {
+        const bool ta = a->material.color.a < 0.999f, tb = b->material.color.a < 0.999f;
+        if (ta != tb) return tb;
+        return ta && viewDistance(a) > viewDistance(b);
+    });
+    std::vector<InstanceData> instances;
+    std::vector<Batch> batches;
+    instances.reserve(draws.size());
+    for (const PreviewDraw* d : draws) {
+        const Material& m = d->material;
+        const TextureSet tex{m.albedo.get(), m.normalMap.get(), m.metallicRoughness.get(), m.occlusion.get(), m.emissiveMap.get()};
+        batches.push_back({d->mesh, tex, static_cast<u32>(instances.size()), 1, AABB{}, false});
+        instances.push_back(makeInstance(d->model, m));
+        instances.back().color.a = 1.0f; // alpha is the thumbnail's coverage
+    }
+    const u32 instanceBytes = static_cast<u32>(instances.size() * sizeof(InstanceData));
+    ensureBuffer(m_previewInstances, m_previewInstanceCapacity, instanceBytes, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
+    SDL_GPUTransferBufferCreateInfo up{};
+    up.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+    up.size = instanceBytes;
+    SDL_GPUTransferBuffer* upload = SDL_CreateGPUTransferBuffer(dev, &up);
+    SDL_GPUTransferBufferCreateInfo dl{};
+    dl.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
+    dl.size = res * res * 8; // RGBA16F
+    SDL_GPUTransferBuffer* download = SDL_CreateGPUTransferBuffer(dev, &dl);
+    SDL_GPUCommandBuffer* cmd = upload && download && m_previewInstances ? SDL_AcquireGPUCommandBuffer(dev) : nullptr;
+    if (!cmd) {
+        SD_ERROR("renderPreview: could not create GPU resources: {}", SDL_GetError());
+        if (upload) SDL_ReleaseGPUTransferBuffer(dev, upload);
+        if (download) SDL_ReleaseGPUTransferBuffer(dev, download);
+        return out;
+    }
+    std::memcpy(SDL_MapGPUTransferBuffer(dev, upload, false), instances.data(), instanceBytes);
+    SDL_UnmapGPUTransferBuffer(dev, upload);
+    {
+        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+        SDL_GPUTransferBufferLocation src{upload, 0};
+        SDL_GPUBufferRegion dst{m_previewInstances, 0, instanceBytes};
+        SDL_UploadToGPUBuffer(copy, &src, &dst, true);
+        SDL_EndGPUCopyPass(copy);
+    }
+
+    // Frame constants of the preview's own: everything screen-space, shadowed or
+    // probe-lit is switched off (zero), which leaves ambient + sun + point lights.
+    FrameConstants fc{};
+    const mat4 view = scene.camera.view();
+    const mat4 vp = scene.camera.projection(1.0f) * view;
+    const float fres = static_cast<float>(res);
+    const Environment& env = scene.environment;
+    fc.viewProj = fc.viewProjNoJitter = fc.prevViewProj = vp;
+    fc.invViewProj = glm::inverse(vp);
+    fc.view = view;
+    fc.cameraPos = vec4(eye, 0.0f);
+    fc.renderSize = vec4(fres, fres, 1.0f / fres, 1.0f / fres);
+    fc.ambient = vec4(color::toLinear(env.ambient) * env.ambientIntensity, env.falloff == LightFalloff::Smooth ? 1.0f : 0.0f);
+    fc.jitter = vec4(0.0f, 0.0f, scene.camera.nearPlane, scene.camera.farPlane);
+    fc.options3 = vec4(static_cast<float>(m_shadowRes), 1.0f, 0.0f, 2.0f);
+    if (env.sun && env.sunIntensity > 0.0f && glm::length(env.sunDirection) > 1e-5f) {
+        fc.sunDirection = vec4(-glm::normalize(env.sunDirection), 1.0f);
+        fc.sunColor = vec4(color::toLinear(env.sunColor) * env.sunIntensity * math::kPi, 0.0f);
+    }
+    fc.sunParams = vec4(0.0f, 1.0f, math::radians(std::max(env.sunAngle, 0.0f)) * 0.5f, 0.0f);
+    const size_t lightCount = std::min<size_t>(scene.lights.size(), kMaxPointLights);
+    fc.fogParams.w = static_cast<float>(lightCount);
+    for (size_t i = 0; i < lightCount; ++i) {
+        const PointLight& l = scene.lights[i];
+        LightGPU& g = fc.lights[i];
+        g.positionRadius = vec4(l.position, l.radius);
+        g.colorIntensity = vec4(color::toLinear(l.color), l.intensity);
+        g.directionCos = vec4(0.0f, -1.0f, 0.0f, -2.0f);     // omni
+        g.params = vec4(1.0f, -1.0f, 0.0f, std::max(l.sourceRadius, 0.0f)); // no shadow slot
+    }
+
+    SDL_GPUColorTargetInfo ci{};
+    ci.texture = m_previewColor.texture;
+    ci.clear_color = {0.0f, 0.0f, 0.0f, 0.0f};
+    ci.load_op = SDL_GPU_LOADOP_CLEAR;
+    ci.store_op = SDL_GPU_STOREOP_STORE;
+    SDL_GPUDepthStencilTargetInfo d{};
+    d.texture = m_previewDepth.texture;
+    d.clear_depth = 1.0f;
+    d.load_op = SDL_GPU_LOADOP_CLEAR;
+    d.store_op = SDL_GPU_STOREOP_DONT_CARE;
+    d.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+    d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+    const RenderStats stats = m_stats; // drawBatches counts into the frame's statistics
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &ci, 1, &d);
+    SDL_BindGPUGraphicsPipeline(pass, m_probePipeline);
+    SDL_BindGPUVertexStorageBuffers(pass, 0, &m_previewInstances, 1);
+    SDL_PushGPUFragmentUniformData(cmd, 0, &fc, sizeof(fc));
+    SDL_GPUTextureSamplerBinding shared[3] = {{m_shadowMaps.texture, m_pointClamp},
+                                              {m_probe.texture, m_trilinearClamp},
+                                              {m_cascades.texture, m_pointClamp}};
+    SDL_BindGPUFragmentSamplers(pass, 5, shared, 3);
+    drawBatches(pass, cmd, batches, vp, true, 0);
+    SDL_EndGPURenderPass(pass);
+    m_stats = stats;
+
+    {
+        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+        SDL_GPUTextureRegion region{};
+        region.texture = m_previewColor.texture;
+        region.w = res;
+        region.h = res;
+        region.d = 1;
+        SDL_GPUTextureTransferInfo dst{};
+        dst.transfer_buffer = download;
+        SDL_DownloadFromGPUTexture(copy, &region, &dst);
+        SDL_EndGPUCopyPass(copy);
+    }
+    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+    if (fence) {
+        SDL_WaitForGPUFences(dev, true, &fence, 1);
+        SDL_ReleaseGPUFence(dev, fence);
+    }
+
+    // Resolve: average each 2x2 block (premultiplied by coverage), tonemap, encode.
+    if (const auto* hdr = fence ? static_cast<const u16*>(SDL_MapGPUTransferBuffer(dev, download, false)) : nullptr) {
+        out.width = out.height = size;
+        out.pixels.resize(static_cast<size_t>(size) * size * 4);
+        const float exposure = std::max(scene.exposure, 0.0f);
+        for (u32 y = 0; y < size; ++y) {
+            for (u32 x = 0; x < size; ++x) {
+                float rgb[3] = {0.0f, 0.0f, 0.0f}, coverage = 0.0f;
+                for (u32 s = 0; s < 4; ++s) {
+                    const u16* px = hdr + (static_cast<size_t>(y * 2 + (s >> 1)) * res + (x * 2 + (s & 1))) * 4;
+                    const float a = halfToFloat(px[3]) > 0.0f ? 1.0f : 0.0f;
+                    for (int c = 0; c < 3; ++c) {
+                        const float v = halfToFloat(px[c]);
+                        rgb[c] += (std::isfinite(v) ? previewTonemap(v * exposure) : 1.0f) * a;
+                    }
+                    coverage += a;
+                }
+                u8* o = &out.pixels[(static_cast<size_t>(y) * size + x) * 4];
+                for (int c = 0; c < 3; ++c)
+                    o[c] = static_cast<u8>(coverage > 0.0f ? std::lround(rgb[c] / coverage * 255.0f) : 0);
+                o[3] = static_cast<u8>(std::lround(coverage * 0.25f * 255.0f));
+            }
+        }
+        SDL_UnmapGPUTransferBuffer(dev, download);
+    } else {
+        SD_ERROR("renderPreview: readback failed: {}", SDL_GetError());
+    }
+    SDL_ReleaseGPUTransferBuffer(dev, upload);
+    SDL_ReleaseGPUTransferBuffer(dev, download);
+    return out;
 }
 
 } // namespace sd
