@@ -395,6 +395,7 @@ void Renderer::endFrame() {
     m_stats.instances = static_cast<u32>(ordered.size());
     m_stats.lights = static_cast<u32>(m_lights.size());
 
+    m_overlay.finalize(vec2(static_cast<float>(width), static_cast<float>(height))); // fades go last
     const auto& overlayVerts = m_overlay.vertices();
     const u32 instanceBytes = static_cast<u32>(ordered.size() * sizeof(InstanceData));
     const u32 overlayBytes = static_cast<u32>(overlayVerts.size() * sizeof(OverlayVertex));

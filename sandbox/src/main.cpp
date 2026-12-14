@@ -6,6 +6,7 @@
 //   - key 2: first-person walk room (colliders, raycast interaction); 1 goes back
 #include <Standard.h>
 #include <SDL3/SDL_main.h> // provides WinMain on Windows
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <memory>
@@ -204,15 +205,23 @@ public:
         world().add<PointLightComponent>(world().create(Transform{{2, 2, 3}}), PointLightComponent{vec3(1.0f), 2.0f, 12.0f});
         camera.position = {0, 0.5f, 4};
         camera.lookAt({0, 0, 0});
+        m_typewriter.start(kDialogue);
     }
     void fixedUpdate(float dt) override {
         auto& t = world().get<Transform>(m_spinner);
         t.rotation = glm::angleAxis(dt * 1.2f, glm::normalize(vec3(0.3f, 1.0f, 0.2f))) * t.rotation;
     }
-    void update(float) override {
+    void update(float dt) override {
         if (app().input().pressed(SDL_SCANCODE_TAB) || app().input().pressed(SDL_SCANCODE_RETURN))
             app().setScene(std::make_unique<ShowcaseScene>());
         if (app().input().pressed(SDL_SCANCODE_ESCAPE)) app().quit();
+        // Space skips the reveal, or replays it once the text is complete.
+        if (app().input().pressed(SDL_SCANCODE_SPACE)) {
+            if (m_typewriter.done()) m_typewriter.start(kDialogue);
+            else m_typewriter.skip();
+        }
+        m_typewriter.update(dt);
+        m_time += dt;
     }
     void renderOverlay(Renderer& r) override {
         Overlay2D& ov = r.overlay();
@@ -220,14 +229,46 @@ public:
         const char* title = "STANDARD ENGINE";
         vec2 ts = ov.measureText(title, 5.0f);
         ov.text({(s.x - ts.x) * 0.5f, s.y * 0.18f}, title, vec4(1.0f), 5.0f);
-        const char* sub = "Press Enter or Tab to start";
-        vec2 ss = ov.measureText(sub, 2.0f);
-        ov.text({(s.x - ss.x) * 0.5f, s.y * 0.78f}, sub, {1, 1, 1, 0.7f}, 2.0f);
+
+        // Slow pulsing fade, recorded first but drawn above everything else.
+        float pulse = 0.125f * (1.0f - std::cos(m_time * 2.0f * 3.14159265f / 4.0f));
+        ov.fullscreenFade({0.02f, 0.03f, 0.08f, pulse});
+
+        TextStyle centred;
+        centred.color = {1, 1, 1, 0.7f};
+        ov.textCentered({s.x * 0.5f, s.y * 0.64f}, "Press Enter or Tab to start", centred);
+
+        // Dialogue box near the bottom, text revealed by the typewriter.
+        const float margin = 40.0f, pad = 18.0f;
+        const float boxW = std::min(900.0f, static_cast<float>(s.x) - 2.0f * margin);
+        const float boxH = 170.0f;
+        const vec2 boxPos{(s.x - boxW) * 0.5f, s.y - boxH - margin};
+        ov.rect(boxPos, {boxW, boxH}, {0.05f, 0.06f, 0.12f, 0.78f});
+        ov.rectOutline(boxPos, {boxW, boxH}, {1.0f, 0.76f, 0.48f, 0.9f}, 2.0f);
+        TextStyle speaker;
+        speaker.color = color::hex(0xffc27a, 1.0f);
+        ov.textBlock(boxPos + vec2(pad, pad), "LANTERN KEEPER", 0.0f, speaker);
+        TextStyle body;
+        body.lineSpacing = 1.25f;
+        body.shadowColor = {0, 0, 0, 0.8f};
+        ov.textBlock(boxPos + vec2(pad, pad + 30.0f), m_typewriter.text(), boxW - 2.0f * pad, body,
+                     m_typewriter.visibleChars());
+        TextStyle hint;
+        hint.color = {1, 1, 1, 0.5f};
+        hint.align = TextAlign::Right;
+        ov.textBlock(boxPos + vec2(boxW - pad, boxH - pad - 14.0f),
+                     m_typewriter.done() ? "Space: replay" : "Space: skip >", 0.0f, hint);
     }
 
 private:
+    static constexpr const char* kDialogue =
+        "Welcome, traveller. The lanterns along this road were lit long before the engine was "
+        "written, and they will burn long after it ships. Mind the bubbles - they pop when you "
+        "least expect it.";
     MeshRef m_cube;
     Entity m_spinner = kNullEntity;
+    Typewriter m_typewriter;
+    float m_time = 0.0f;
 };
 
 // First-person room: walk with WASD + mouse, collide with walls and props,
@@ -361,10 +402,12 @@ int main(int argc, char** argv) {
         cfg.window.height = 720;
         Application app(cfg, argc, argv);
         // SD_SANDBOX_SCENE picks the starting scene (default: the showcase).
-        const char* sceneEnv = std::getenv("SD_SANDBOX_SCENE");
-        std::string startScene = sceneEnv ? sceneEnv : "";
+        const char* sceneEnv = SDL_getenv("SD_SANDBOX_SCENE");
+        const std::string startScene = sceneEnv ? sceneEnv : "";
         if (startScene == "walk") {
             app.setScene(std::make_unique<WalkScene>());
+        } else if (startScene == "title") {
+            app.setScene(std::make_unique<TitleScene>());
         } else {
             app.setScene(std::make_unique<ShowcaseScene>());
         }

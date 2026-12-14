@@ -18,5 +18,6 @@
 #include "render/Mesh.h"
 #include "render/Model.h"
 #include "render/Renderer.h"
+#include "render/Typewriter.h"
 #include "scene/Components.h"
 #include "scene/World.h"
