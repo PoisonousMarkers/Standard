@@ -1,3 +1,4 @@
+#include <ostream> // doctest prints values with operator<<; MSVC needs this for shared_ptr
 #include <doctest/doctest.h>
 #include "audio/Audio.h"
 #include <SDL3/SDL.h>
@@ -43,5 +44,5 @@ TEST_CASE("audio plays one-shots, frees finished voices and fades music out") {
     for (int i = 0; i < 20; ++i) audio.update(0.01f);
     CHECK_FALSE(audio.musicPlaying());
 
-    CHECK(audio.load("does/not/exist.wav") == nullptr);
+    CHECK_FALSE(audio.load("does/not/exist.wav"));
 }

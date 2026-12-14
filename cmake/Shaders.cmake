@@ -5,7 +5,13 @@
 # Output goes to <bin>/shaders/<name>.<stage>.{dxil,spv}.
 
 set(SD_SHADER_SOURCE_DIR ${CMAKE_SOURCE_DIR}/shaders)
-set(SD_SHADER_OUTPUT_DIR ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders)
+# Multi-config generators (Visual Studio) put executables in bin/<Config>/.
+get_property(_sd_multi GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(_sd_multi)
+  set(SD_SHADER_OUTPUT_DIR ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/shaders)
+else()
+  set(SD_SHADER_OUTPUT_DIR ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders)
+endif()
 
 # Windows SDK ships dxc.exe under "Windows Kits/10/bin/<version>/x64".
 set(_sd_dxc_hints)
@@ -21,11 +27,17 @@ endif()
 find_program(SD_DXC NAMES dxc HINTS ${_sd_dxc_hints})
 find_program(SD_GLSLANG NAMES glslangValidator glslang HINTS "$ENV{VULKAN_SDK}/Bin" "$ENV{VULKAN_SDK}/bin")
 
-# Does this dxc know how to emit SPIR-V? (the Windows SDK build does not)
+# Does this dxc know how to emit SPIR-V? (the Windows SDK build does not, although
+# it lists -spirv in --help). Find out by compiling a tiny shader.
 set(SD_DXC_SPIRV OFF)
 if(SD_DXC)
-  execute_process(COMMAND ${SD_DXC} --help OUTPUT_VARIABLE _sd_dxc_help ERROR_QUIET)
-  if(_sd_dxc_help MATCHES "-spirv")
+  set(_sd_probe_dir ${CMAKE_BINARY_DIR}/shader_probe)
+  file(MAKE_DIRECTORY ${_sd_probe_dir})
+  file(WRITE ${_sd_probe_dir}/probe.hlsl "float4 main() : SV_Target0 { return 1.0; }\n")
+  execute_process(
+    COMMAND ${SD_DXC} -spirv -T ps_6_0 -E main -Fo ${_sd_probe_dir}/probe.spv ${_sd_probe_dir}/probe.hlsl
+    RESULT_VARIABLE _sd_probe_result OUTPUT_QUIET ERROR_QUIET)
+  if(_sd_probe_result EQUAL 0 AND EXISTS ${_sd_probe_dir}/probe.spv)
     set(SD_DXC_SPIRV ON)
   endif()
 endif()
