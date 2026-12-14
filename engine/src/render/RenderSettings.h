@@ -46,6 +46,10 @@ struct RenderSettings {
     // Screen-space reflections on smooth and metallic surfaces.
     bool ssr = true;
     u32 ssrSteps = 32;
+    // Reflection probe: the scene captured into a cube map around the camera (one face per
+    // frame), blurred by roughness. Reflections where SSR has no data, and bounce light.
+    bool reflectionProbe = true;
+    u32 probeResolution = 128;     // per cube face
 
     bool bloom = true;
     bool autoExposure = true;
@@ -57,7 +61,7 @@ struct RenderSettings {
     bool colorGrading = true;
 
     // Debug view of an intermediate buffer.
-    enum class Debug : u8 { None, Albedo, Normals, Roughness, Metallic, AO, Shadows };
+    enum class Debug : u8 { None, Albedo, Normals, Roughness, Metallic, AO, Shadows, Reflections };
     Debug debugView = Debug::None;
 
     static RenderSettings forQuality(Quality q) {
@@ -72,6 +76,7 @@ struct RenderSettings {
             s.volumetricShadows = false;
             s.ssaoSamples = 6;
             s.ssr = false;
+            s.probeResolution = 64;
             s.chromaticAberration = false;
             s.renderScale = 0.75f;
             break;
@@ -91,6 +96,7 @@ struct RenderSettings {
             s.volumetricSteps = 48;
             s.ssaoSamples = 16;
             s.ssrSteps = 48;
+            s.probeResolution = 256;
             break;
         }
         return s;

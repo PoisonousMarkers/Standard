@@ -23,6 +23,10 @@ cbuffer FrameFS : register(b0, space3) {
     float4 Jitter;            // xy current jitter (uv), zw camera near/far
     float4 Temporal;          // x history valid (0 after a reset), y TAA on, z motion blur strength, w motion blur on
     float4 DepthOfField;      // x focus distance, y CoC scale (px per 1/m), z max CoC (px), w DoF on
+    float4 Probe;             // xyz capture position, w highest mip (0 = no probe)
+    float4 ProbeBoxMin;       // xyz room box for parallax correction, w 1 = box on
+    float4 ProbeBoxMax;       // xyz, w unused
+    float4 ProbeParams;       // x reflection intensity, y bounce light
     Light Lights[MAX_POINT_LIGHTS];
 };
 

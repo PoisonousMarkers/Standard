@@ -8,11 +8,17 @@ SD_TEXTURE2D(NormalMap, 1);
 SD_TEXTURE2D(MetalRoughMap, 2);
 SD_TEXTURE2D(OcclusionMap, 3);
 SD_TEXTURE2D(EmissiveMap, 4);
-#ifndef PREPASS
+#if defined(PROBE)
+// Reflection probe capture (probe.frag.hlsl): no screen-space inputs.
+SD_TEXTURECUBEARRAY(ShadowMaps, 5);
+SD_TEXTURECUBE(EnvProbe, 6);
+#include "shadows.hlsli"
+#elif !defined(PREPASS)
 SD_TEXTURE2D(SsaoTex, 5);
 SD_TEXTURECUBEARRAY(ShadowMaps, 6);
 SD_TEXTURE2D(SceneDepth, 7);
 SD_TEXTURE2D(PrevColor, 8);
+SD_TEXTURECUBE(EnvProbe, 9);
 #include "shadows.hlsli"
 #endif
 
@@ -63,7 +69,12 @@ Surface readSurface(PSInput input) {
     s.emissive = input.emissive.rgb;
 
     float3 n = normalize(input.normal);
+#ifdef PROBE
+    // Cube face projections mirror the image, which swaps front and back faces.
+    if (input.frontFace) n = -n;
+#else
     if (!input.frontFace) n = -n;
+#endif
     if (input.flags.x > 0.5) {
         float3 tn = SAMPLE(NormalMap, input.uv).xyz * 2.0 - 1.0;
         tn.xy *= input.surface.z;
@@ -129,6 +140,27 @@ float2 envBRDFApprox(float roughness, float NoV) {
     return float2(-1.04, 1.04) * a004 + r.zw;
 }
 
+// --- Reflection probe ---
+// Parallax correction: intersect the ray with the room box and look up the probe in the
+// direction of that hit point, so reflections of walls line up with the walls.
+float3 probeDirection(float3 P, float3 R) {
+    if (ProbeBoxMin.w < 0.5 || any(P < ProbeBoxMin.xyz) || any(P > ProbeBoxMax.xyz)) return R;
+    float3 safeR = R;
+    if (abs(safeR.x) < 1e-5) safeR.x = 1e-5;
+    if (abs(safeR.y) < 1e-5) safeR.y = 1e-5;
+    if (abs(safeR.z) < 1e-5) safeR.z = 1e-5;
+    float3 t1 = (ProbeBoxMax.xyz - P) / safeR;
+    float3 t2 = (ProbeBoxMin.xyz - P) / safeR;
+    float3 tFar = max(t1, t2);
+    float t = min(min(tFar.x, tFar.y), tFar.z);
+    return P + R * t - Probe.xyz;
+}
+
+float3 sampleProbe(float3 P, float3 dir, float lod) {
+    return EnvProbe.SampleLevel(EnvProbeSampler, probeDirection(P, dir), lod).rgb;
+}
+
+#ifndef PROBE
 // --- Screen-space reflections: march the depth buffer, read last frame's image ---
 float3 traceReflection(float3 P, float3 N, float3 V, float roughness, float noise, out float confidence) {
     confidence = 0.0;
@@ -179,6 +211,7 @@ float3 traceReflection(float3 P, float3 N, float3 V, float roughness, float nois
     float3 c = PrevColor.SampleLevel(PrevColorSampler, prevUv, 0).rgb;
     return min(c, 64.0);  // tame fireflies
 }
+#endif
 
 float4 main(PSInput input) : SV_Target0 {
     Surface s = readSurface(input);
@@ -187,6 +220,7 @@ float4 main(PSInput input) : SV_Target0 {
     float noise = ign(pixel, frameIndex());
     float3 result;
     float debugShadow = 1.0;
+    float3 debugReflection = 0.0;
 
     if (input.emissive.w > 0.5) {
         result = s.albedo + s.emissive;  // unlit
@@ -202,7 +236,11 @@ float4 main(PSInput input) : SV_Target0 {
         // Energy compensation for multiple scattering on rough metals.
         float3 energy = 1.0 + f0 * (1.0 / max(ab.x + ab.y, 1e-3) - 1.0);
 
+#ifdef PROBE
+        float ssao = 1.0;
+#else
         float ssao = Options.x > 0.5 ? SsaoTex.SampleLevel(SsaoTexSampler, screenUv, 0).r : 1.0;
+#endif
         float ao = min(ssao, s.occlusion);
 
         float3 direct = 0.0;
@@ -238,20 +276,35 @@ float4 main(PSInput input) : SV_Target0 {
             direct += (diff + spec) * radiance * NoL;
         }
 
-        // Ambient: hemisphere-tinted constant light, occluded.
+        // Ambient: hemisphere-tinted constant light, plus what the reflection probe saw
+        // around us: the blurriest mip approximates the light bounced onto this surface,
+        // the mip matching the roughness gives the reflection.
         float3 ambient = Ambient.rgb * (0.8 + 0.2 * n.y);
-        float3 ambientDiffuse = ambient * diffuseColor * ao;
-
+        float3 bounce = 0.0;
         float3 reflection = ambient;
+        if (Probe.w > 0.0) {
+            bounce = sampleProbe(input.worldPos, n, Probe.w) * ProbeParams.y;
+            // Rough lobes lean towards the normal (Frostbite's dominant direction).
+            float3 r = reflect(-v, n);
+            r = normalize(lerp(n, r, (1.0 - a) * (sqrt(1.0 - a) + a)));
+            // The probe already contains the ambient light falling on the surroundings, so it
+            // replaces the constant term (which would wash every reflection out evenly).
+            reflection = sampleProbe(input.worldPos, r, s.roughness * Probe.w) * ProbeParams.x;
+        }
+        float3 ambientDiffuse = (ambient + bounce) * diffuseColor * ao;
+
+#ifndef PROBE
         if (Options.y > 0.5 && s.roughness < 0.6) {
             float conf;
             float3 ssr = traceReflection(input.worldPos, n, v, s.roughness, noise, conf);
             reflection = lerp(reflection, ssr, conf);
         }
+#endif
         float specAO = saturate(pow(NoV + ao, exp2(-16.0 * a - 1.0)) - 1.0 + ao);
         float3 ambientSpec = reflection * specWeight * energy * specAO;
 
         result = direct + ambientDiffuse + ambientSpec + s.emissive;
+        debugReflection = ambientSpec;
     }
 
     if (FogParams.z > 0.5 && FogParams.z < 1.5) {
@@ -265,8 +318,11 @@ float4 main(PSInput input) : SV_Target0 {
     else if (dbg == 2) result = s.normal * 0.5 + 0.5;
     else if (dbg == 3) result = s.roughness;
     else if (dbg == 4) result = s.metallic;
+#ifndef PROBE
     else if (dbg == 5) result = (Options.x > 0.5 ? SsaoTex.SampleLevel(SsaoTexSampler, screenUv, 0).r : 1.0) * s.occlusion;
+#endif
     else if (dbg == 6) result = debugShadow;
+    else if (dbg == 7) result = debugReflection;
 
     return float4(max(result, 0.0), s.alpha);
 }

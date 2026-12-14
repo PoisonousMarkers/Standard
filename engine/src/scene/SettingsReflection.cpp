@@ -31,7 +31,14 @@ const ComponentInfo& environmentInfo() {
             .field("Fog Noise", &Environment::fogNoise, {.min = 0, .max = 1, .speed = 0.005f, .tooltip = "0 uniform .. 1 thick drifting wisps"})
             .field("Fog Noise Scale", &Environment::fogNoiseScale, {.min = 0, .max = 10, .speed = 0.005f, .tooltip = "Wisps per metre"})
             .field("Fog Wind", &Environment::fogWind, {.speed = 0.01f, .tooltip = "Drift of the wisps, m/s"})
-            .field("Fog Light Scattering", &Environment::fogLightScattering, {.min = 0, .max = 10, .speed = 0.01f, .tooltip = "Light glow in the fog"});
+            .field("Fog Light Scattering", &Environment::fogLightScattering, {.min = 0, .max = 10, .speed = 0.01f, .tooltip = "Light glow in the fog"})
+            .field("Reflections", &Environment::reflections, {.tooltip = "Reflection probe captured around the camera"})
+            .field("Probe Follows Camera", &Environment::probeFollowsCamera)
+            .field("Probe Position", &Environment::probePosition, {.speed = 0.05f, .tooltip = "Used when the probe does not follow the camera"})
+            .field("Probe Box Min", &Environment::probeBoxMin, {.speed = 0.05f, .tooltip = "Room bounds for parallax-correct reflections (off when max <= min)"})
+            .field("Probe Box Max", &Environment::probeBoxMax, {.speed = 0.05f})
+            .field("Reflection Intensity", &Environment::reflectionIntensity, {.min = 0, .max = 4, .speed = 0.01f})
+            .field("Bounce Light", &Environment::bounceLight, {.min = 0, .max = 4, .speed = 0.01f, .tooltip = "Diffuse light bounced off the surroundings"});
         return i;
     }();
     return info;
@@ -91,6 +98,8 @@ const ComponentInfo& renderSettingsInfo() {
             .field("SSAO Samples", asInt(&RenderSettings::ssaoSamples), {.min = 2, .max = 64, .speed = 0.1f})
             .field("SSR", &RenderSettings::ssr)
             .field("SSR Steps", asInt(&RenderSettings::ssrSteps), {.min = 4, .max = 128, .speed = 0.2f})
+            .field("Reflection Probe", &RenderSettings::reflectionProbe)
+            .field("Probe Resolution", asInt(&RenderSettings::probeResolution), {.min = 16, .max = 512, .speed = 1, .tooltip = "Per cube face"})
             .field("Bloom", &RenderSettings::bloom)
             .field("Auto Exposure", &RenderSettings::autoExposure)
             .field("Motion Blur", &RenderSettings::motionBlur)
@@ -100,7 +109,7 @@ const ComponentInfo& renderSettingsInfo() {
             .field("Chromatic Aberration", &RenderSettings::chromaticAberration)
             .field("Color Grading", &RenderSettings::colorGrading)
             .field("Debug View", &RenderSettings::debugView,
-                   enumNames({"None", "Albedo", "Normals", "Roughness", "Metallic", "AO", "Shadows"}));
+                   enumNames({"None", "Albedo", "Normals", "Roughness", "Metallic", "AO", "Shadows", "Reflections"}));
         return i;
     }();
     return info;
