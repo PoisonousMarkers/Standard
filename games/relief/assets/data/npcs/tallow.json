@@ -1,0 +1,185 @@
+{
+  "id": "tallow",
+  "name": "TALLOW",
+  "color": [0.8784314, 0.627451, 0.1882353],
+  "blip": "blip_tallow",
+  "charsPerSecond": 40,
+  "talk": [
+    {
+      "id": "T_INTRO",
+      "when": "!met_tallow",
+      "lines": [
+        "Relief. They do keep sending relief.",
+        "It knocks in threes, you'll notice. Nobody answers.",
+        "It would be rude to answer, wouldn't it.",
+        "Nobody's used Flint. I only mention it."
+      ],
+      "actions": [
+        {"type": "SetFlag", "target": "met_tallow", "value": 1}
+      ]
+    },
+    {
+      "id": "T_SEATED",
+      "when": "seq >= 9",
+      "mode": "Cycle",
+      "lines": [
+        "There. Doesn't that sit better.",
+        "Snuff has been so tired, dear.",
+        "I'm oldest now. Somebody will be thorough for me. Somebody always is."
+      ]
+    },
+    {
+      "id": "T_HATCH",
+      "when": "seq >= 6",
+      "mode": "Once",
+      "lines": [
+        "There's the draught. Somebody rang the long way round.",
+        "Snuff will want to see you. Snuff hasn't had company since before the causeway was stone.",
+        "It's dark for company. Take your light."
+      ]
+    },
+    {
+      "id": "T_LITTALK",
+      "when": "seq >= 5",
+      "mode": "Once",
+      "lines": [
+        "I can smell it on you. Black burns sweet, doesn't it.",
+        "Wick never could stand the smell. He holds his breath when he passes the Row."
+      ]
+    },
+    {
+      "id": "T_FLINT",
+      "when": "seq >= 3",
+      "mode": "Once",
+      "lines": [
+        "There you are, Flint.",
+        "I heard the book. Sounds like a cat at a door, doesn't it.",
+        "I always liked Flint. Hard little name. Makes sparks."
+      ]
+    },
+    {
+      "id": "T_ANSWERED",
+      "when": "seq >= 1",
+      "mode": "Once",
+      "lines": [
+        "Did you knock back? Oh, you did. I felt it in the pots.",
+        "That's manners.",
+        "The dormitory's through the hall, dear, if you're tired. You will be tired."
+      ]
+    },
+    {
+      "id": "T_DAWN",
+      "when": "rung_out && seq < 9",
+      "mode": "Once",
+      "lines": ["Six already. You could go. Most do.", "Most."]
+    },
+    {
+      "id": "T_LATE",
+      "when": "seq >= 5",
+      "mode": "Cycle",
+      "lines": [
+        "Seven knots on that rope. Somebody tied the last one dark.",
+        "Six is for the door, dear. I only mention it.",
+        "I'll be next, you know. After Snuff.",
+        "Somebody will have to be kind to me too."
+      ]
+    },
+    {
+      "id": "T_MID",
+      "when": "seq >= 3",
+      "mode": "Cycle",
+      "lines": [
+        "The big Lamp drinks pale. The little ones are fussy.",
+        "Six marks on the black cask. I keep the tally. I'm good with tallies.",
+        "I can't tell you a thing. It doesn't count if I tell you."
+      ]
+    },
+    {
+      "id": "T_IDLE",
+      "mode": "Cycle",
+      "lines": [
+        "It's not for you, dear. It's not soup.",
+        "Wick still counts his nights. Sweet. I stopped at three thousand.",
+        "I can't tell you a thing. It doesn't count if I tell you.",
+        "It knocks in threes. Nobody answers.",
+        "Wick says it's the pipes. Bless him."
+      ]
+    }
+  ],
+  "show": [
+    {
+      "items": ["papers"],
+      "id": "T_PAPERS9",
+      "when": "seq >= 9",
+      "lines": ["Keeper. Oh, that's lovely. Somebody frame that."]
+    },
+    {"items": ["papers"], "id": "T_PAPERS", "lines": ["One night. Yes. They all say one."]},
+    {
+      "items": ["can_empty", "can_full"],
+      "id": "T_CAN",
+      "lines": ["Pale drum for the big one. Not the black. The black isn't for the Lamp."]
+    },
+    {
+      "items": ["charcoal"],
+      "id": "T_CHAR",
+      "when": "seq < 3",
+      "lines": ["Writes lovely, charcoal.", "The book's got a line spare. I only mention it."]
+    },
+    {
+      "items": ["lantern_unlit"],
+      "id": "T_UNLIT",
+      "lines": [
+        "Blank tag. Poor thing doesn't know who it is.",
+        "Wick won't lend his pen. Stove's full of charcoal, though.",
+        "Charcoal writes."
+      ],
+      "actions": [
+        {
+          "type": "Hook",
+          "target": "playIf",
+          "text": "seq == 2 && !charcoal_given",
+          "lines": ["tallow_charcoal"]
+        }
+      ]
+    },
+    {
+      "items": ["lantern_named", "lantern_pale"],
+      "id": "T_NAMED",
+      "lines": [
+        "Flint. Suits.",
+        "The big Lamp drinks pale. The little ones never would.",
+        "Don't ask what's in the black cask. I render it. I don't name it."
+      ]
+    },
+    {
+      "items": ["lantern_dark"],
+      "id": "T_DARK",
+      "lines": ["Heavy, isn't it. For what it is.", "They were all lit the same place, dear."]
+    },
+    {
+      "items": ["lantern_lit"],
+      "id": "T_LIT",
+      "lines": [
+        "Look at you. All lit up.",
+        "Wick rings six and thinks that's all the bell knows.",
+        "Six is for the door, dear."
+      ]
+    },
+    {
+      "items": ["snuff_tag"],
+      "id": "T_TAG",
+      "lines": [
+        "Oh, it let go. Good for Snuff.",
+        "Nothing leaves the Row without its tag. I tried once.",
+        "I used to have two of these."
+      ]
+    },
+    {
+      "items": ["snuff_lantern"],
+      "id": "T_SNUFFL",
+      "lines": ["Careful. That's a person, more or less.", "Less."]
+    }
+  ],
+  "fallback": "That's yours, dear.",
+  "fallbackId": "T_FALLBACK"
+}

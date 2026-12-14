@@ -1,0 +1,31 @@
+{
+  "id": "seq_1",
+  "notes": "Step 1, the knock is answered: the seventh bed is made up and Snuff's lantern flares on the Row.",
+  "actions": [
+    {
+      "type": "TweenEmissive",
+      "target": "row_flame_1",
+      "color": [0.627451, 0.09411765, 0.03137255],
+      "amount": 0.46
+    },
+    {"type": "Show", "target": "bed7_mattress"},
+    {"type": "Show", "target": "bed7_pillow"},
+    {"type": "Show", "target": "bed7_cloth"},
+    {"type": "Show", "target": "bed7_lump"},
+    {
+      "type": "TweenEmissive",
+      "target": "row_flame_1",
+      "color": [0.627451, 0.09411765, 0.03137255],
+      "amount": 1.5,
+      "duration": 0.2
+    },
+    {
+      "type": "TweenEmissive",
+      "target": "row_flame_1",
+      "color": [0.627451, 0.09411765, 0.03137255],
+      "amount": 0.46,
+      "at": 0.2,
+      "duration": 0.8
+    }
+  ]
+}

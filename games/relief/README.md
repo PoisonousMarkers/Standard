@@ -32,6 +32,17 @@ simulation steps run per frame in a self test (default 4).
 
 ## Files
 
-- `src/main.cpp`: the game (world, rules, dialogue, UI, self test).
+- `src/Relief.cpp`, `src/Relief.h`: the game as a library (`relief_game`): the player, UI,
+  the people's bodies, doors, hatch, Lamp, bell, endings and the self tests. `src/main.cpp`
+  only reads the command line.
+- `assets/scenes/house.scene.json`: the house (scene type `Relief`): geometry, lights,
+  colliders, the things you click with their use rules (`Interactable`), `Trigger`s, `Area`s.
+  The game loads it at start and finds what its code moves by entity name.
+  `relief --export-scene assets/scenes/house.scene.json` rebuilds it from the generator in
+  `Relief.cpp` (this overwrites edits made in the editor).
+- `assets/data/items.json`, `assets/data/npcs/*.json`, `assets/data/sequences/*.json`: the
+  items, every line of dialogue with its conditions, and what each step of the night changes
+  (`seq_1` .. `seq_11`). The engine's gameplay module runs them; anything bespoke is a `Hook`
+  action handled in `ReliefScene::registerHooks`.
 - `assets/sounds/`: every sound and music loop, synthesized by `tools/gen_sounds.py`
   (`python3 tools/gen_sounds.py assets/sounds`).

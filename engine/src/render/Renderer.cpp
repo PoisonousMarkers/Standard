@@ -8,6 +8,7 @@
 #include "rhi/GpuDevice.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
+#include <bit>
 #include <cstring>
 #include <stdexcept>
 
@@ -112,6 +113,11 @@ Renderer::Renderer(GpuDevice& device)
     clamp.min_filter = SDL_GPU_FILTER_NEAREST;
     clamp.mag_filter = SDL_GPU_FILTER_NEAREST;
     m_pointClamp = SDL_CreateGPUSampler(dev, &clamp);
+    clamp.min_filter = SDL_GPU_FILTER_LINEAR;
+    clamp.mag_filter = SDL_GPU_FILTER_LINEAR;
+    clamp.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
+    clamp.max_lod = 16.0f;
+    m_trilinearClamp = SDL_CreateGPUSampler(dev, &clamp);
 
     m_white = createTexture(Image::solid(255, 255, 255), true, false);
     m_flatNormal = createTexture(Image::solid(128, 128, 255), false, false);
@@ -127,9 +133,14 @@ Renderer::~Renderer() {
     if (m_sampler) SDL_ReleaseGPUSampler(dev, m_sampler);
     if (m_linearClamp) SDL_ReleaseGPUSampler(dev, m_linearClamp);
     if (m_pointClamp) SDL_ReleaseGPUSampler(dev, m_pointClamp);
+    if (m_trilinearClamp) SDL_ReleaseGPUSampler(dev, m_trilinearClamp);
     releasePipelines();
     releaseTargets();
     releaseTarget(m_shadowMaps);
+    releaseTarget(m_probeRaw);
+    releaseTarget(m_probe);
+    releaseTarget(m_probeDepth);
+    releaseTarget(m_cascades);
     if (m_instanceBuffer) SDL_ReleaseGPUBuffer(dev, m_instanceBuffer);
     if (m_overlayBuffer) SDL_ReleaseGPUBuffer(dev, m_overlayBuffer);
     if (m_uploadBuffer) SDL_ReleaseGPUTransferBuffer(dev, m_uploadBuffer);
@@ -139,12 +150,14 @@ void Renderer::createPipelines() {
     SDL_GPUDevice* dev = m_device.handle();
 
     SDL_GPUShader* meshVS = m_device.loadShader({"mesh", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 1, 0});
-    SDL_GPUShader* meshFS = m_device.loadShader({"mesh", SDL_GPU_SHADERSTAGE_FRAGMENT, 9, 1, 0, 0});
+    SDL_GPUShader* meshFS = m_device.loadShader({"mesh", SDL_GPU_SHADERSTAGE_FRAGMENT, 11, 1, 0, 0});
     SDL_GPUShader* prepassFS = m_device.loadShader({"prepass", SDL_GPU_SHADERSTAGE_FRAGMENT, 5, 0, 0, 0});
     SDL_GPUShader* shadowFS = m_device.loadShader({"shadow", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1, 0, 0});
+    SDL_GPUShader* probeFS = m_device.loadShader({"probe", SDL_GPU_SHADERSTAGE_FRAGMENT, 8, 1, 0, 0});
+    SDL_GPUShader* sunShadowFS = m_device.loadShader({"sun_shadow", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0, 0, 0});
     SDL_GPUShader* ovVS = m_device.loadShader({"overlay", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 0, 0});
     SDL_GPUShader* ovFS = m_device.loadShader({"overlay", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1, 0, 0});
-    if (!meshVS || !meshFS || !prepassFS || !shadowFS || !ovVS || !ovFS)
+    if (!meshVS || !meshFS || !prepassFS || !shadowFS || !probeFS || !sunShadowFS || !ovVS || !ovFS)
         throw std::runtime_error("Failed to load engine shaders");
 
     SDL_GPUVertexBufferDescription meshVB{};
@@ -207,6 +220,27 @@ void Renderer::createPipelines() {
     sh.target_info.depth_stencil_format = m_shadowFormat;
     m_shadowPipeline = SDL_CreateGPUGraphicsPipeline(dev, &sh);
 
+    // Sun cascades: plain depth with a slope-scaled bias; no culling so thin walls still cast.
+    SDL_GPUGraphicsPipelineCreateInfo sun = sh;
+    sun.fragment_shader = sunShadowFS;
+    sun.rasterizer_state.enable_depth_bias = true;
+    sun.rasterizer_state.depth_bias_slope_factor = 1.5f;
+    sun.rasterizer_state.depth_bias_constant_factor = 0.0f;
+    sun.rasterizer_state.enable_depth_clip = false; // casters beyond the box still land on its near plane
+    m_sunShadowPipeline = SDL_CreateGPUGraphicsPipeline(dev, &sun);
+
+    // Reflection probe faces: lit, own depth buffer, mirrored like the shadow faces.
+    SDL_GPUColorTargetDescription probeTarget{};
+    probeTarget.format = m_hdrFormat;
+    SDL_GPUGraphicsPipelineCreateInfo pr = info;
+    pr.fragment_shader = probeFS;
+    pr.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+    pr.depth_stencil_state.enable_depth_write = true;
+    pr.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS;
+    pr.target_info.color_target_descriptions = &probeTarget;
+    pr.target_info.num_color_targets = 1;
+    m_probePipeline = SDL_CreateGPUGraphicsPipeline(dev, &pr);
+
     // Overlay (2D HUD, drawn on the final LDR image).
     SDL_GPUVertexBufferDescription ovVB{};
     ovVB.slot = 0;
@@ -235,6 +269,8 @@ void Renderer::createPipelines() {
     SDL_ReleaseGPUShader(dev, meshFS);
     SDL_ReleaseGPUShader(dev, prepassFS);
     SDL_ReleaseGPUShader(dev, shadowFS);
+    SDL_ReleaseGPUShader(dev, probeFS);
+    SDL_ReleaseGPUShader(dev, sunShadowFS);
     SDL_ReleaseGPUShader(dev, ovVS);
     SDL_ReleaseGPUShader(dev, ovFS);
 
@@ -242,7 +278,9 @@ void Renderer::createPipelines() {
     const auto hdr = m_hdrFormat;
     m_ssaoPipeline = makeFullscreenPipeline("ssao", 2, SDL_GPU_TEXTUREFORMAT_R8_UNORM);
     m_ssaoBlurPipeline = makeFullscreenPipeline("ssao_blur", 2, SDL_GPU_TEXTUREFORMAT_R8_UNORM);
-    m_fogPipeline = makeFullscreenPipeline("fog", 2, hdr);
+    m_fogPipeline = makeFullscreenPipeline("fog", 3, hdr);
+    m_fogBlurPipeline = makeFullscreenPipeline("fog_blur", 2, hdr);
+    m_probeFilterPipeline = makeFullscreenPipeline("probe_filter", 1, hdr);
     m_taaPipeline = makeFullscreenPipeline("taa", 4, hdr);
     m_cameraFxPipeline = makeFullscreenPipeline("camerafx", 2, hdr);
     m_bloomDownPipeline = makeFullscreenPipeline("bloom_down", 1, hdr);
@@ -253,7 +291,7 @@ void Renderer::createPipelines() {
     m_compositePipeline = makeFullscreenPipeline("composite", 3, m_ldrFormat);
 
     SDL_GPUGraphicsPipeline* all[] = {m_opaquePipeline,   m_transparentPipeline, m_prepassPipeline, m_shadowPipeline,
-                                      m_overlayPipeline,  m_ssaoPipeline,        m_ssaoBlurPipeline, m_fogPipeline,
+                                      m_overlayPipeline,  m_ssaoPipeline,        m_ssaoBlurPipeline, m_fogPipeline, m_fogBlurPipeline, m_probePipeline, m_probeFilterPipeline, m_sunShadowPipeline,
                                       m_taaPipeline,      m_cameraFxPipeline,    m_bloomDownPipeline, m_bloomUpPipeline,
                                       m_lumPipeline,      m_lumDownPipeline,     m_exposurePipeline, m_compositePipeline};
     for (auto* p : all) {
@@ -295,7 +333,7 @@ SDL_GPUGraphicsPipeline* Renderer::makeFullscreenPipeline(const char* fragName, 
 void Renderer::releasePipelines() {
     SDL_GPUDevice* dev = m_device.handle();
     SDL_GPUGraphicsPipeline** all[] = {&m_opaquePipeline,  &m_transparentPipeline, &m_prepassPipeline,  &m_shadowPipeline,
-                                       &m_overlayPipeline, &m_ssaoPipeline,        &m_ssaoBlurPipeline, &m_fogPipeline,
+                                       &m_overlayPipeline, &m_ssaoPipeline,        &m_ssaoBlurPipeline, &m_fogPipeline, &m_fogBlurPipeline, &m_probePipeline, &m_probeFilterPipeline, &m_sunShadowPipeline,
                                        &m_taaPipeline,     &m_cameraFxPipeline,    &m_bloomDownPipeline, &m_bloomUpPipeline,
                                        &m_lumPipeline,     &m_lumDownPipeline,     &m_exposurePipeline, &m_compositePipeline};
     for (auto** p : all) {
@@ -403,7 +441,7 @@ void Renderer::releaseTarget(Target& t) {
 }
 
 void Renderer::releaseTargets() {
-    for (Target* t : {&m_depth, &m_sceneDepth, &m_normals, &m_ssao, &m_ssaoBlur, &m_hdr, &m_fog, &m_history[0],
+    for (Target* t : {&m_depth, &m_sceneDepth, &m_normals, &m_ssao, &m_ssaoBlur, &m_hdr, &m_fog, &m_fogBlur, &m_history[0],
                       &m_history[1], &m_post, &m_exposure[0], &m_exposure[1], &m_ldr})
         releaseTarget(*t);
     for (Target& t : m_bloom) releaseTarget(t);
@@ -424,7 +462,7 @@ void Renderer::ensureTargets(u32 width, u32 height) {
         if (t.texture) m_retired.push_back({t.texture, m_frameIndex});
         t = {};
     };
-    for (Target* t : {&m_depth, &m_sceneDepth, &m_normals, &m_ssao, &m_ssaoBlur, &m_hdr, &m_fog, &m_history[0],
+    for (Target* t : {&m_depth, &m_sceneDepth, &m_normals, &m_ssao, &m_ssaoBlur, &m_hdr, &m_fog, &m_fogBlur, &m_history[0],
                       &m_history[1], &m_post, &m_exposure[0], &m_exposure[1], &m_ldr})
         retire(*t);
     for (Target& t : m_bloom) retire(t);
@@ -445,6 +483,7 @@ void Renderer::ensureTargets(u32 width, u32 height) {
     m_ssaoBlur = makeTarget(hw, hh, SDL_GPU_TEXTUREFORMAT_R8_UNORM, rt);
     m_hdr = makeTarget(rw, rh, m_hdrFormat, rt);
     m_fog = makeTarget(hw, hh, m_hdrFormat, rt);
+    m_fogBlur = makeTarget(hw, hh, m_hdrFormat, rt);
     m_history[0] = makeTarget(rw, rh, m_hdrFormat, rt);
     m_history[1] = makeTarget(rw, rh, m_hdrFormat, rt);
     m_post = makeTarget(rw, rh, m_hdrFormat, rt);
@@ -461,12 +500,12 @@ void Renderer::ensureTargets(u32 width, u32 height) {
 
     // Clear everything that is read before it is written (history, exposure, AO).
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(m_device.handle());
-    for (Target* t : {&m_history[0], &m_history[1], &m_exposure[0], &m_exposure[1], &m_ssao, &m_ssaoBlur, &m_fog}) {
+    for (Target* t : {&m_history[0], &m_history[1], &m_exposure[0], &m_exposure[1], &m_ssao, &m_ssaoBlur, &m_fog, &m_fogBlur}) {
         SDL_GPUColorTargetInfo ci{};
         ci.texture = t->texture;
         ci.load_op = SDL_GPU_LOADOP_CLEAR;
         ci.store_op = SDL_GPU_STOREOP_STORE;
-        ci.clear_color = t == &m_fog ? SDL_FColor{0, 0, 0, 1} : (t == &m_ssao || t == &m_ssaoBlur ? SDL_FColor{1, 1, 1, 1} : SDL_FColor{0, 0, 0, 0});
+        ci.clear_color = (t == &m_fog || t == &m_fogBlur) ? SDL_FColor{0, 0, 0, 1} : (t == &m_ssao || t == &m_ssaoBlur ? SDL_FColor{1, 1, 1, 1} : SDL_FColor{0, 0, 0, 0});
         SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, &ci, 1, nullptr));
     }
     SDL_SubmitGPUCommandBuffer(cmd);
@@ -507,6 +546,92 @@ void Renderer::ensureShadowMaps() {
         d.layer = static_cast<Uint8>(layer);
         SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, nullptr, 0, &d));
     }
+    SDL_SubmitGPUCommandBuffer(cmd);
+}
+
+void Renderer::ensureCascades() {
+    const bool on = m_settings.shadows && m_settings.sunShadows && m_env.sun && m_env.sunShadows;
+    const u32 layers = on ? std::clamp(m_settings.cascadeCount, 1u, kMaxCascades) : 1u;
+    const u32 res = on ? std::clamp(m_settings.cascadeResolution, 128u, 4096u) : 16u;
+    if (m_cascades.texture && layers == m_cascadeLayers && res == m_cascadeRes) return;
+    SDL_GPUDevice* dev = m_device.handle();
+    SDL_WaitForGPUIdle(dev);
+    releaseTarget(m_cascades);
+    SDL_GPUTextureCreateInfo info{};
+    info.type = SDL_GPU_TEXTURETYPE_2D_ARRAY;
+    info.format = m_shadowFormat;
+    info.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    info.width = info.height = res;
+    info.layer_count_or_depth = layers;
+    info.num_levels = 1;
+    m_cascades.texture = SDL_CreateGPUTexture(dev, &info);
+    if (!m_cascades.texture) SD_ERROR("Sun shadow map creation failed: {}", SDL_GetError());
+    m_cascades.width = m_cascades.height = res;
+    m_cascades.format = m_shadowFormat;
+    m_cascadeLayers = layers;
+    m_cascadeRes = res;
+    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(dev);
+    for (u32 layer = 0; layer < layers; ++layer) {
+        SDL_GPUDepthStencilTargetInfo d{};
+        d.texture = m_cascades.texture;
+        d.clear_depth = 1.0f;
+        d.load_op = SDL_GPU_LOADOP_CLEAR;
+        d.store_op = SDL_GPU_STOREOP_STORE;
+        d.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+        d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+        d.layer = static_cast<Uint8>(layer);
+        SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, nullptr, 0, &d));
+    }
+    SDL_SubmitGPUCommandBuffer(cmd);
+}
+
+void Renderer::ensureProbe() {
+    // Always keep a (tiny, black) probe so the lighting shader has something bound.
+    const bool on = m_settings.reflectionProbe && m_env.reflections;
+    const u32 res = on ? std::bit_floor(std::clamp(m_settings.probeResolution, 16u, 512u)) : 4u;
+    if (m_probe.texture && res == m_probeRes) return;
+    SDL_GPUDevice* dev = m_device.handle();
+    SDL_WaitForGPUIdle(dev);
+    releaseTarget(m_probeRaw);
+    releaseTarget(m_probe);
+    releaseTarget(m_probeDepth);
+    auto makeCube = [&](u32 levels) {
+        Target t;
+        SDL_GPUTextureCreateInfo ci{};
+        ci.type = SDL_GPU_TEXTURETYPE_CUBE;
+        ci.format = m_hdrFormat;
+        ci.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        ci.width = ci.height = res;
+        ci.layer_count_or_depth = 6;
+        ci.num_levels = levels;
+        t.texture = SDL_CreateGPUTexture(dev, &ci);
+        if (!t.texture) SD_ERROR("Reflection probe creation failed: {}", SDL_GetError());
+        t.width = t.height = res;
+        t.format = m_hdrFormat;
+        return t;
+    };
+    const u32 fullChain = static_cast<u32>(std::bit_width(res));
+    // Prefiltered mips stop at 8x8 texels: smaller faces show their seams.
+    m_probeMips = std::max(1u, std::min(fullChain, fullChain > 3 ? fullChain - 3 : 1u));
+    m_probeRaw = makeCube(fullChain);
+    m_probe = makeCube(m_probeMips);
+    m_probeDepth = makeTarget(res, res, m_device.depthFormat(), SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET);
+    m_probeRes = res;
+    m_probeFace = 0;
+    m_probeReady = false;
+
+    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(dev);
+    for (u32 level = 0; level < m_probeMips; ++level)
+        for (u32 face = 0; face < 6; ++face) {
+            SDL_GPUColorTargetInfo ci{};
+            ci.texture = m_probe.texture;
+            ci.mip_level = level;
+            ci.layer_or_depth_plane = face;
+            ci.load_op = SDL_GPU_LOADOP_CLEAR;
+            ci.store_op = SDL_GPU_STOREOP_STORE;
+            ci.clear_color = {0, 0, 0, 1};
+            SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, &ci, 1, nullptr));
+        }
     SDL_SubmitGPUCommandBuffer(cmd);
 }
 
@@ -704,6 +829,8 @@ void Renderer::endFrame() {
     const u32 height = offscreen ? static_cast<u32>(m_viewportSize.y) : swapHeight;
     ensureTargets(width, height);
     ensureShadowMaps();
+    ensureProbe();
+    ensureCascades();
     m_stats.renderSize = {static_cast<int>(m_rw), static_cast<int>(m_rh)};
 
     // --- Camera matrices (TAA jitter: Halton 2,3 over 8 frames) ---
@@ -774,8 +901,11 @@ void Renderer::endFrame() {
     }
 
     // --- The frame ---
+    setupCascades(opaqueBatches);
     updateFrameConstants();
     passShadows(cmd, opaqueBatches);
+    passSunShadows(cmd, opaqueBatches);
+    passProbe(cmd, opaqueBatches);
     passPrepass(cmd, opaqueBatches);
     passSSAO(cmd);
     passLighting(cmd, opaqueBatches, transparentBatches);

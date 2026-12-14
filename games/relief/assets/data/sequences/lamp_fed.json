@@ -1,0 +1,14 @@
+{
+  "id": "lamp_fed",
+  "notes": "The Lamp is fed (a chore): it burns up bright.",
+  "actions": [
+    {
+      "type": "Hook",
+      "target": "setLamp",
+      "amount": 2.2,
+      "vec": [0.03, 1.2, 0],
+      "color": [1, 0.8156863, 0.4392157, 1],
+      "duration": 2
+    }
+  ]
+}

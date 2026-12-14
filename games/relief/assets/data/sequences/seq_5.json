@@ -1,0 +1,21 @@
+{
+  "id": "seq_5",
+  "notes": "Step 5, the lantern is lit from the Lamp: the Lamp pales and the hall fog draws in.",
+  "actions": [
+    {
+      "type": "TweenEmissive",
+      "target": "row_flame_1",
+      "color": [0.627451, 0.09411765, 0.03137255],
+      "amount": 0.3
+    },
+    {
+      "type": "Hook",
+      "target": "setLamp",
+      "amount": 1.6,
+      "vec": [0.03, 1, 0],
+      "color": [0.84705883, 0.8156863, 0.3764706, 1],
+      "duration": 2
+    },
+    {"type": "Hook", "target": "hallFog", "amount": 20, "duration": 5}
+  ]
+}

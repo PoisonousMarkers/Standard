@@ -1,0 +1,66 @@
+[
+  {"id": "papers", "name": "Relief papers", "color": [0.84705883, 0.8156863, 0.72156864]},
+  {
+    "id": "can_empty",
+    "name": "Oil can",
+    "examine": "An oil can. Empty. Dented.",
+    "color": [0.47843137, 0.47843137, 0.4392157]
+  },
+  {
+    "id": "can_full",
+    "name": "Oil can (full)",
+    "examine": "Pale oil. It smells of nothing.",
+    "color": [0.72156864, 0.7058824, 0.6039216]
+  },
+  {
+    "id": "charcoal",
+    "name": "Charcoal stub",
+    "examine": "Charcoal from the stove. Still warm.",
+    "color": [0.101960786, 0.101960786, 0.101960786]
+  },
+  {
+    "id": "lantern_unlit",
+    "name": "Lantern",
+    "examine": "A small lantern. Cold. The brass tag is blank.",
+    "color": [0.22745098, 0.1882353, 0.1254902]
+  },
+  {
+    "id": "lantern_named",
+    "name": "Lantern",
+    "examine": "A small lantern. Cold. The tag says FLINT.",
+    "color": [0.22745098, 0.1882353, 0.1254902]
+  },
+  {
+    "id": "lantern_pale",
+    "name": "Lantern",
+    "examine": "Full of pale oil. The wick will not take it.",
+    "color": [0.22745098, 0.1882353, 0.1254902],
+    "dot": [0.72156864, 0.7058824, 0.6039216]
+  },
+  {
+    "id": "lantern_dark",
+    "name": "Lantern",
+    "examine": "Full of something dark. It is warmer than it should be.",
+    "color": [0.22745098, 0.1882353, 0.1254902],
+    "dot": [0.1882353, 0.0627451, 0.03137255]
+  },
+  {
+    "id": "lantern_lit",
+    "name": "Lantern (lit)",
+    "examine": "It burns without flickering. You feel slightly less cold. Slightly less.",
+    "color": [0.22745098, 0.1882353, 0.1254902],
+    "dot": [1, 0.8509804, 0.627451]
+  },
+  {
+    "id": "snuff_tag",
+    "name": "Brass tag",
+    "examine": "SNUFF. It pulls, very gently, toward the stair.",
+    "color": [0.6901961, 0.5647059, 0.2509804]
+  },
+  {
+    "id": "snuff_lantern",
+    "name": "Old lantern",
+    "examine": "The flame is the size of a seed. It leans away from you.",
+    "color": [0.627451, 0.09411765, 0.03137255]
+  }
+]

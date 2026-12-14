@@ -1,0 +1,24 @@
+{
+  "id": "seq_9",
+  "notes": "Step 9, the point of no return: the door bars, dawn drains away, the clock goes back to 5:40, a seventh coat hangs.",
+  "actions": [
+    {"type": "SetFlag", "target": "door_barred", "value": 1},
+    {"type": "Hook", "target": "shutFrontDoor", "duration": 0.3},
+    {"type": "Sound", "target": "door_slam", "at": 0.3},
+    {"type": "PlaySequence", "target": "drop_bar"},
+    {"type": "Hook", "target": "dawn", "amount": 0, "duration": 4},
+    {"type": "SetFlag", "target": "clock_min", "value": 340},
+    {"type": "Hook", "target": "clockHands"},
+    {"type": "Hook", "target": "hallFog", "amount": 12, "duration": 4},
+    {
+      "type": "Hook",
+      "target": "setLamp",
+      "amount": 1.2,
+      "vec": [0.03, 0.8, 0],
+      "color": [0.84705883, 0.8156863, 0.3764706, 1],
+      "duration": 4
+    },
+    {"type": "Show", "target": "coat_7"},
+    {"type": "Hook", "target": "playIf", "text": "wick_to_row", "lines": ["wick_to_row"]}
+  ]
+}

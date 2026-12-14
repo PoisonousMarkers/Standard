@@ -99,6 +99,26 @@ struct Environment {
     vec3 fogWind{0.25f, 0.02f, 0.1f}; // m/s drift of the wisps
     float fogLightScattering = 0.4f; // multiplier for light glow in the fog
 
+    // Sun (or moon): one directional light, with cascaded shadows and light shafts in the fog.
+    bool sun = false;
+    vec3 sunDirection{-0.4f, -0.8f, -0.3f}; // the direction the light travels
+    vec3 sunColor{1.0f, 0.95f, 0.85f};       // sRGB
+    float sunIntensity = 3.0f;               // 1 lights a white surface facing the sun to white
+    float sunAngle = 0.53f;                  // apparent diameter in degrees: softer shadows, wider highlights
+    bool sunShadows = true;
+    float sunVolumetric = 1.0f;              // light shafts in the fog (0 = none)
+
+    // Reflection probe (also needs RenderSettings::reflectionProbe). The scene is captured
+    // around probePosition, or around the camera when probeFollowsCamera is set. For a room,
+    // set the box to its walls: reflections then line up with the room (parallax correction).
+    bool reflections = true;
+    bool probeFollowsCamera = true;
+    vec3 probePosition{0.0f};
+    vec3 probeBoxMin{0.0f};          // box used when max > min on every axis
+    vec3 probeBoxMax{0.0f};
+    float reflectionIntensity = 1.0f;
+    float bounceLight = 1.0f;        // diffuse light bounced off the surroundings (0 = off)
+
     PostProcess post;
 };
 
@@ -109,6 +129,7 @@ struct RenderStats {
     u32 lights = 0;
     u32 shadowedLights = 0;
     u32 shadowDraws = 0;
+    u32 probeDraws = 0;
     ivec2 renderSize{0};      // internal 3D resolution
 };
 
@@ -228,6 +249,7 @@ private:
     void ensureTargets(u32 width, u32 height);
     void releaseTargets();
     void ensureShadowMaps();
+    void ensureProbe();
     Target makeTarget(u32 w, u32 h, SDL_GPUTextureFormat fmt, SDL_GPUTextureUsageFlags usage, u32 levels = 1);
     void releaseTarget(Target& t);
     void ensureBuffer(SDL_GPUBuffer*& buffer, u32& capacity, u32 needed, SDL_GPUBufferUsageFlags usage);
@@ -241,9 +263,14 @@ private:
 
     // Passes (RendererPasses.cpp)
     void passShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
+    void setupCascades(const std::vector<Batch>& opaque);
+    void passSunShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
+    void ensureCascades();
     void passPrepass(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
     void passSSAO(SDL_GPUCommandBuffer* cmd);
     void passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque, const std::vector<Batch>& transparent);
+    void passProbe(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
+    void writeProbeConstants(void* frameConstants) const;
     void passFog(SDL_GPUCommandBuffer* cmd);
     void passTemporal(SDL_GPUCommandBuffer* cmd);
     void passCameraEffects(SDL_GPUCommandBuffer* cmd);
@@ -269,6 +296,10 @@ private:
     SDL_GPUGraphicsPipeline* m_ssaoPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_ssaoBlurPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_fogPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_fogBlurPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_probePipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_sunShadowPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_probeFilterPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_taaPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_cameraFxPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_bloomDownPipeline = nullptr;
@@ -281,6 +312,7 @@ private:
     SDL_GPUSampler* m_sampler = nullptr;      // trilinear, anisotropic, repeat (materials)
     SDL_GPUSampler* m_linearClamp = nullptr;  // post-processing
     SDL_GPUSampler* m_pointClamp = nullptr;   // depth, exact texel reads
+    SDL_GPUSampler* m_trilinearClamp = nullptr; // blends mips (reflection probe roughness)
     TextureRef m_white;
     TextureRef m_flatNormal;
     std::unordered_map<std::string, std::weak_ptr<Texture>> m_textureCache;
@@ -298,6 +330,7 @@ private:
     Target m_ssao, m_ssaoBlur;       // half res AO
     Target m_hdr;                    // lit scene (render res)
     Target m_fog;                    // half res: rgb in-scatter, a transmittance
+    Target m_fogBlur;                // half res: m_fog after the depth-aware denoise
     Target m_history[2];             // TAA output / history (render res, HDR)
     Target m_post;                   // after motion blur / DoF (render res, HDR)
     std::vector<Target> m_bloom;     // mip chain, half res and down
@@ -305,7 +338,24 @@ private:
     Target m_exposure[2];            // 1x1 adapted exposure, ping-pong
     Target m_ldr;                    // final image (window res), overlay drawn here
     Target m_shadowMaps;             // cube array, 6 * maxShadowedLights layers
+    // Sun shadows: one depth layer per cascade.
+    static constexpr u32 kMaxCascades = 4;
+    Target m_cascades;
+    u32 m_cascadeRes = 0, m_cascadeLayers = 0;
+    u32 m_activeCascades = 0;        // cascades rendered this frame (0 = no sun shadows)
+    mat4 m_cascadeMatrices[kMaxCascades]{};
+    vec4 m_cascadeSplits{0.0f}, m_cascadeTexel{0.0f}, m_cascadeDepth{0.0f};
     u32 m_shadowRes = 0, m_shadowCount = 0;
+    // Reflection probe: the scene is rendered into m_probeRaw one face per frame; when all six
+    // are done it is prefiltered by roughness into m_probe, which the lighting reads.
+    Target m_probeRaw;               // cube, full mip chain
+    Target m_probe;                  // cube, mip i = GGX roughness i / (mips - 1)
+    Target m_probeDepth;
+    u32 m_probeRes = 0, m_probeMips = 0;
+    int m_probeFace = 0;             // next face to capture
+    bool m_probeReady = false;       // m_probe holds a complete capture
+    vec3 m_probeCapturePos{0.0f};    // where the faces in flight are captured from
+    vec3 m_probePos{0.0f};           // where the faces in m_probe were captured from
 
     SDL_GPUBuffer* m_instanceBuffer = nullptr;
     u32 m_instanceCapacity = 0;
