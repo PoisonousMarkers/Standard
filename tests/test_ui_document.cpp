@@ -195,7 +195,8 @@ TEST_CASE("UI documents: errors and node order") {
 
 TEST_CASE("UI documents: ui.load from Luau") {
     DocUi u;
-    const std::string path = (std::filesystem::temp_directory_path() / "sd_test_script_menu.ui.json").string();
+    // Forward slashes: the path goes into a Luau string literal, where backslashes are escapes.
+    const std::string path = (std::filesystem::temp_directory_path() / "sd_test_script_menu.ui.json").generic_string();
     {
         DocUi tmp;
         UiNode* root = ui::loadDocument(ui::Json::parse(kMenu), tmp.ctx.root());
