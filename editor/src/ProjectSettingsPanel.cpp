@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <map>
 
 namespace fs = std::filesystem;
 
@@ -57,13 +58,15 @@ void addBinding(Editor& ed, const std::string& action, InputBinding b) {
     SD_INFO("Input: bound {} to '{}'", b.toString(), action);
 }
 
-constexpr const char* kSections[] = {"General", "Input", "Physics", "Rendering"};
-constexpr const char* kSectionIcons[] = {ICON_FA_GEAR, ICON_FA_GAMEPAD, ICON_FA_WEIGHT_HANGING, ICON_FA_IMAGE};
+constexpr const char* kSections[] = {"General", "Input", "Physics", "Tags", "Rendering"};
+constexpr const char* kSectionIcons[] = {ICON_FA_GEAR, ICON_FA_GAMEPAD, ICON_FA_WEIGHT_HANGING, ICON_FA_TAGS, ICON_FA_IMAGE};
 constexpr const char* kSectionNotes[] = {
     "The project's name and the scene a built game opens first.",
     ("Named actions bound to keys, mouse buttons and gamepad buttons. Game code asks "
      "app().inputMap().pressed(\"jump\", app().input()) instead of checking keys."),
     "Gravity, the fixed simulation rate and which physics layers collide (RigidBody / CharacterController layer bits).",
+    ("The tags the inspector offers for entities (any text works as a tag). Games find tagged "
+     "entities with world().findAllByTag(\"Enemy\"). An entity's Layer is one of the physics layers."),
     "The render settings a built game starts with. The editor's Render panel stays per machine.",
 };
 
@@ -464,6 +467,69 @@ void sectionPhysics(Editor& ed) {
     ImGui::PopStyleVar();
 }
 
+void sectionTags(Editor& ed) {
+    ProjectSettings& p = ed.project();
+    const float s = uiScale();
+    int remove = -1, up = -1;
+    if (ImGui::BeginTable("##tags", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+        ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("buttons", ImGuiTableColumnFlags_WidthFixed, std::round(64.0f * s));
+        for (int i = 0; i < static_cast<int>(p.tags.size()); ++i) {
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::PushID(i);
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            std::string name = p.tags[static_cast<size_t>(i)];
+            // Renaming here doesn't touch the entities that use the old name.
+            if (ImGui::InputText("##tag", &name, ImGuiInputTextFlags_EnterReturnsTrue) && !name.empty()) {
+                p.tags[static_cast<size_t>(i)] = name;
+                ed.projectChanged();
+            }
+            ImGui::TableSetColumnIndex(1);
+            ImGui::BeginDisabled(i == 0);
+            if (ImGui::SmallButton(theme::fonts().icons ? ICON_FA_ARROW_UP : "^")) up = i;
+            ImGui::EndDisabled();
+            ImGui::SetItemTooltip("Move up");
+            ImGui::SameLine();
+            if (ImGui::SmallButton(theme::fonts().icons ? ICON_FA_XMARK : "x")) remove = i;
+            ImGui::SetItemTooltip("Remove from the list (entities keep their tag)");
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    if (remove >= 0) {
+        p.tags.erase(p.tags.begin() + remove);
+        ed.projectChanged();
+    } else if (up > 0) {
+        std::swap(p.tags[static_cast<size_t>(up)], p.tags[static_cast<size_t>(up - 1)]);
+        ed.projectChanged();
+    }
+    static std::string newTag;
+    ImGui::SetNextItemWidth(std::round(220.0f * s));
+    const bool enter = ImGui::InputTextWithHint("##newtag", "New tag", &newTag, ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::SameLine();
+    if ((ImGui::Button(theme::label(ICON_FA_PLUS, "Add Tag").c_str()) || enter) && !newTag.empty()) {
+        if (std::find(p.tags.begin(), p.tags.end(), newTag) == p.tags.end()) {
+            p.tags.push_back(newTag);
+            ed.projectChanged();
+        }
+        newTag.clear();
+    }
+    // How many entities of the open scene use each tag, for a quick overview.
+    ImGui::Spacing();
+    ImGui::SeparatorText("In this scene");
+    std::map<std::string, int> used;
+    for (auto [e, t] : ed.world().view<EntityTag>().each()) {
+        (void)e;
+        ++used[t.value];
+    }
+    if (used.empty()) ImGui::TextDisabled("No tagged entities.");
+    for (const auto& [name, count] : used) {
+        const bool listed = std::find(p.tags.begin(), p.tags.end(), name) != p.tags.end();
+        ImGui::BulletText("%s: %d entit%s%s", name.c_str(), count, count == 1 ? "y" : "ies", listed ? "" : "  (not in the list)");
+    }
+}
+
 void sectionRendering(Editor& ed) {
     ProjectSettings& p = ed.project();
     const float s = uiScale();
@@ -514,13 +580,13 @@ void drawProjectSettings(Editor& ed) {
         return;
     }
     int section = 0;
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 5; ++i)
         if (ed.projectSection() == kSections[i]) section = i;
 
     // Navigation
     ImGui::BeginChild("##nav", ImVec2(std::round(170.0f * s), 0), ImGuiChildFlags_None);
     ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.0f, 0.5f));
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 5; ++i) {
         const std::string label = icons ? std::string(kSectionIcons[i]) + "   " + kSections[i] : kSections[i];
         if (ImGui::Selectable(label.c_str(), section == i, 0, ImVec2(0, std::round(30.0f * s)))) ed.setProjectSection(kSections[i]);
     }
@@ -548,6 +614,7 @@ void drawProjectSettings(Editor& ed) {
     case 0: sectionGeneral(ed); break;
     case 1: sectionInput(ed); break;
     case 2: sectionPhysics(ed); break;
+    case 3: sectionTags(ed); break;
     default: sectionRendering(ed); break;
     }
     ImGui::EndChild();

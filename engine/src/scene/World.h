@@ -62,6 +62,8 @@ public:
     template <typename... T> auto view() const { return m_registry.view<T...>(); }
 
     Entity findByName(const std::string& name);
+    // Every entity whose EntityTag is `tag` (exact match), in no particular order.
+    std::vector<Entity> findAllByTag(const std::string& tag);
 
     // --- Hierarchy (Parent component) ---
     // Returns false (and changes nothing) if it would make a cycle.

@@ -42,6 +42,10 @@ struct ProjectSettings {
     // Bit j of layerCollisions[i]: bodies on layer i and layer j may collide (kept symmetric).
     std::array<u32, kLayerCount> layerCollisions = defaultCollisions();
 
+    // Tags the editor offers for entities (EntityTag). Any text works as a tag; this is
+    // the project's list, like Unity's Tag Manager.
+    std::vector<std::string> tags{"Player", "Enemy", "Pickup", "MainCamera"};
+
     // Rendering defaults for the game (the editor's Render panel stays per machine).
     RenderSettings render;
 

@@ -45,6 +45,7 @@ const PanelInfo kPanels[] = {
     {kHistoryWindow, "History", ICON_FA_CLOCK_ROTATE_LEFT, &PanelVisibility::history},
     {kAudioMixerWindow, "Audio Mixer", ICON_FA_SLIDERS, &PanelVisibility::audioMixer},
     {kNavigationWindow, "Navigation", ICON_FA_ROUTE, &PanelVisibility::navigation},
+    {kProfilerWindow, "Profiler", ICON_FA_STOPWATCH, &PanelVisibility::profiler},
 };
 
 std::string lowerCopy(std::string s) {
@@ -230,6 +231,20 @@ void Editor::registerCommands() {
     r.add({.id = "file.saveAs", .label = "Save Scene As...", .category = "File", .icon = ICON_FA_FILE_EXPORT,
            .shortcut = "Ctrl+Shift+S", .chord = ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S,
            .run = [](Editor& ed) { ed.requestSaveAs(); }});
+    // Scene tabs (SceneTabs.cpp)
+    r.add({.id = "file.closeScene", .label = "Close Scene", .category = "File", .icon = ICON_FA_XMARK, .shortcut = "Ctrl+W",
+           .chord = ImGuiMod_Ctrl | ImGuiKey_W, .run = [](Editor& ed) { ed.closeTab(ed.activeTab()); }, .enabled = editing});
+    r.add({.id = "file.reopenClosed", .label = "Reopen Closed Scene", .category = "File", .icon = ICON_FA_ROTATE_LEFT,
+           .shortcut = "Ctrl+Shift+T", .chord = ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_T, .run = [](Editor& ed) { ed.reopenClosedTab(); },
+           .enabled = [](Editor& ed) { return !ed.playing() && ed.canReopenClosedTab(); }});
+    r.add({.id = "scene.nextTab", .label = "Next Scene Tab", .category = "Scene", .icon = ICON_FA_ARROW_RIGHT, .shortcut = "Ctrl+PgDn",
+           .chord = ImGuiMod_Ctrl | ImGuiKey_PageDown,
+           .run = [](Editor& ed) { ed.switchTab((ed.activeTab() + 1) % ed.tabCount()); },
+           .enabled = [](Editor& ed) { return !ed.playing() && ed.tabCount() > 1; }});
+    r.add({.id = "scene.prevTab", .label = "Previous Scene Tab", .category = "Scene", .icon = ICON_FA_ARROW_LEFT, .shortcut = "Ctrl+PgUp",
+           .chord = ImGuiMod_Ctrl | ImGuiKey_PageUp,
+           .run = [](Editor& ed) { ed.switchTab((ed.activeTab() + ed.tabCount() - 1) % ed.tabCount()); },
+           .enabled = [](Editor& ed) { return !ed.playing() && ed.tabCount() > 1; }});
     r.add({.id = "file.autosave", .label = "Write Autosave Backup Now", .category = "File", .icon = ICON_FA_CLOCK_ROTATE_LEFT,
            .run = [](Editor& ed) { ed.writeAutosave(); }, .enabled = editing});
     r.add({.id = "file.exit", .label = "Exit", .category = "File", .icon = ICON_FA_RIGHT_FROM_BRACKET,
@@ -415,6 +430,29 @@ void Editor::registerCommands() {
     r.add({.id = "view.commandPalette", .label = "Command Palette", .category = "View", .icon = ICON_FA_MAGNIFYING_GLASS,
            .shortcut = "Ctrl+Shift+P", .chord = ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_P, .inPalette = false,
            .run = [](Editor& ed) { ed.openCommandPalette(PaletteMode::Commands); }});
+    r.add({.id = "edit.findEntity", .label = "Find Entity...", .category = "Edit", .icon = ICON_FA_MAGNIFYING_GLASS,
+           .shortcut = "Ctrl+Shift+F", .chord = ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_F,
+           .run = [](Editor& ed) { ed.openCommandPalette(PaletteMode::FindEntity); }});
+    r.add({.id = "hierarchy.search", .label = "Search Hierarchy", .category = "Edit", .icon = ICON_FA_FILTER, .shortcut = "Ctrl+F",
+           .run = [](Editor& ed) {
+               panels().hierarchy = true;
+               ImGui::SetWindowFocus(kHierarchyWindow);
+               ed.focusHierarchySearch();
+           }});
+    r.add({.id = "hierarchy.selectMatches", .label = "Select All Search Matches", .category = "Edit", .icon = ICON_FA_SQUARE_CHECK,
+           .run = [](Editor& ed) { ed.selectSearchMatches(); },
+           .enabled = [](Editor& ed) { return !parseEntitySearch(ed.hierarchySearch()).empty(); }});
+    r.add({.id = "window.tags", .label = "Project Settings: Tags", .category = "Window", .icon = ICON_FA_TAGS,
+           .run = [](Editor& ed) { ed.showProjectSettings(true, "Tags"); }});
+    r.add({.id = "window.profiler", .label = "Show Profiler", .category = "Window", .icon = ICON_FA_STOPWATCH, .shortcut = "Ctrl+Alt+P",
+           .chord = ImGuiMod_Ctrl | ImGuiMod_Alt | ImGuiKey_P, .run = [](Editor&) {
+               panels().profiler = true;
+               ImGui::SetWindowFocus(kProfilerWindow);
+           },
+           .checked = [](Editor&) { return panels().profiler; }});
+    r.add({.id = "profiler.pause", .label = "Pause / Resume Profiler Recording", .category = "Profiler", .icon = ICON_FA_PAUSE,
+           .run = [](Editor&) { setProfilerPaused(!profilerPaused()); }, .enabled = [](Editor&) { return panels().profiler; },
+           .checked = [](Editor&) { return profilerPaused(); }});
     r.add({.id = "view.goTo", .label = "Go to Entity or Scene", .category = "View", .icon = ICON_FA_ARROW_POINTER,
            .shortcut = "Ctrl+P", .chord = ImGuiMod_Ctrl | ImGuiKey_P,
            .run = [](Editor& ed) { ed.openCommandPalette(PaletteMode::GoTo); }});
@@ -740,6 +778,7 @@ void Editor::drawMenuBar() {
     if (beginMenu("File")) {
         item("file.new");
         item("file.open");
+        item("file.reopenClosed");
         if (ImGui::BeginMenuEx("Open Recent", theme::fonts().icons ? ICON_FA_CLOCK_ROTATE_LEFT : nullptr,
                                !m_prefs.recentScenes.empty())) {
             std::string open;
@@ -768,6 +807,7 @@ void Editor::drawMenuBar() {
         ImGui::Separator();
         item("file.save");
         item("file.saveAs");
+        item("file.closeScene");
         ImGui::Separator();
         item("window.projectSettings");
         item("build.dialog");
@@ -799,6 +839,8 @@ void Editor::drawMenuBar() {
         ImGui::Separator();
         item("view.commandPalette");
         item("view.goTo");
+        item("edit.findEntity");
+        item("hierarchy.search");
         ImGui::Separator();
         item("edit.preferences");
         endMenu();
@@ -1462,6 +1504,7 @@ void Editor::drawCommandPalette() {
     const char* hint = st.mode == PaletteMode::Commands ? "Type a command..."
                        : st.mode == PaletteMode::Place  ? "Place a prefab or model in the scene..."
                        : st.mode == PaletteMode::Scenes ? "Open a scene by name..."
+                       : st.mode == PaletteMode::FindEntity ? "Find an entity: name, t:Type, tag:Tag, layer:Layer"
                                                         : "Go to an entity or scene  (type > for commands)";
     ImVec2 fieldPos = ImGui::GetCursorScreenPos();
     const float iconPad = icons ? ImGui::GetFontSize() + 12.0f * s : 0.0f;
@@ -1534,6 +1577,26 @@ void Editor::drawCommandPalette() {
             if (c->checked && c->checked(*this)) it.detail += "  (on)";
             consider(std::move(it), c->category + " " + c->label);
         }
+    } else if (mode == PaletteMode::FindEntity) {
+        // The hierarchy's search syntax, over the whole scene, in hierarchy order.
+        World& w = world();
+        const EntitySearchQuery q = parseEntitySearch(query);
+        for (Entity e : hierarchyOrder()) {
+            if (!q.empty() && !entityMatches(*this, e, q)) continue;
+            PaletteItem it;
+            it.kind = PaletteItem::Ent;
+            it.entity = e;
+            it.label = entityLabel(e);
+            it.matched = searchHighlight(q, it.label);
+            std::string path;
+            for (Entity p = w.parent(e); p != kNullEntity; p = w.parent(p)) path = entityLabel(p) + (path.empty() ? "" : " / ") + path;
+            it.detail = path;
+            if (const std::string tag = tagOf(e); !tag.empty()) it.detail += (it.detail.empty() ? "" : "   ") + std::string("#") + tag;
+            if (const int layer = layerOf(e); layer != 0) it.detail += (it.detail.empty() ? "" : "   ") + std::string("layer ") + layerName(layer);
+            it.icon = w.has<PointLightComponent>(e) ? ICON_FA_LIGHTBULB : w.has<MeshRenderer>(e) ? ICON_FA_CUBE : ICON_FA_CIRCLE_DOT;
+            it.order = order++;
+            items.push_back(std::move(it));
+        }
     } else if (mode == PaletteMode::Place) {
         for (const std::string& rel : st.placeable) {
             PaletteItem it;
@@ -1584,7 +1647,7 @@ void Editor::drawCommandPalette() {
             consider(std::move(it), rel);
         }
     }
-    if (!query.empty())
+    if (!query.empty() && mode != PaletteMode::FindEntity)
         std::stable_sort(items.begin(), items.end(), [](const PaletteItem& a, const PaletteItem& b) {
             if (a.enabled != b.enabled) return a.enabled;
             return a.score > b.score;
@@ -1681,12 +1744,14 @@ void Editor::drawCommandPalette() {
             x += ImGui::GetFont()->CalcTextSizeA(fsz, FLT_MAX, 0, what).x + 16.0f * s;
         };
         hintItem("Up / Down", "navigate");
-        hintItem("Enter", "run");
+        hintItem("Enter", mode == PaletteMode::FindEntity ? "select" : "run");
+        if (mode == PaletteMode::FindEntity) hintItem("Ctrl+Enter", "select all");
         hintItem("Esc", "close");
-        const char* modeName = mode == PaletteMode::Commands ? "Commands"
-                               : mode == PaletteMode::Scenes ? "Scenes"
-                               : mode == PaletteMode::Place  ? "Place"
-                                                             : "Go to";
+        const char* modeName = mode == PaletteMode::Commands     ? "Commands"
+                               : mode == PaletteMode::Scenes     ? "Scenes"
+                               : mode == PaletteMode::Place      ? "Place"
+                               : mode == PaletteMode::FindEntity ? "Entities"
+                                                                 : "Go to";
         char buf[64];
         std::snprintf(buf, sizeof(buf), "%s  %d", modeName, count);
         const float fsz = ImGui::GetFontSize() * kCapScale;
@@ -1698,6 +1763,15 @@ void Editor::drawCommandPalette() {
 
     if (enter || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)) chosen = st.selected;
     bool close = ImGui::IsKeyPressed(ImGuiKey_Escape);
+    if (mode == PaletteMode::FindEntity && chosen >= 0 && ImGui::GetIO().KeyCtrl && count > 0) {
+        // Ctrl+Enter: every entity listed.
+        std::vector<Entity> all;
+        for (const PaletteItem& it : items) all.push_back(it.entity);
+        setSelection(all, items[static_cast<size_t>(std::clamp(st.selected, 0, count - 1))].entity);
+        focusSelection();
+        chosen = -1;
+        close = true;
+    }
     std::string runId;
     Entity goTo = kNullEntity;
     std::string openPath, placePath;
@@ -2013,6 +2087,11 @@ void Editor::drawShortcuts() {
         {"Hierarchy", "Select a range", "Shift + LMB"},
         {"Hierarchy", "Rename", "F2"},
         {"Hierarchy", "Parent / reorder", "Drag and drop"},
+        {"Hierarchy", "Search (name, t:Type, tag:, layer:)", "Ctrl+F"},
+        {"Hierarchy", "Select every search match", "Ctrl+A"},
+        {"Scene Tabs", "Close a tab", "MMB on the tab"},
+        {"Scene Tabs", "Reorder tabs", "Drag a tab"},
+        {"Profiler", "Previous / next frame", "Left / Right"},
         {"Viewport", "Invert snapping while dragging", "Ctrl"},
         {"Play", "Give the mouse back to the editor", "Shift+F1"},
     };

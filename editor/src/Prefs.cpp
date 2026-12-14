@@ -58,6 +58,8 @@ bool EditorPrefs::save(const std::string& path) const {
     j["mixerSaveToProject"] = mixerSaveToProject;
     j["externalEditor"] = externalEditor;
     j["recentScenes"] = recentScenes;
+    j["openScenes"] = openScenes;
+    j["activeScene"] = activeScene;
     j["layoutVersion"] = layoutVersion;
     json marks = json::object();
     for (const auto& [scene, list] : bookmarks) {
@@ -109,6 +111,8 @@ bool EditorPrefs::load(const std::string& path) {
     read(j, "externalEditor", externalEditor);
     read(j, "recentScenes", recentScenes);
     if (recentScenes.size() > kMaxRecent) recentScenes.resize(kMaxRecent);
+    read(j, "openScenes", openScenes);
+    read(j, "activeScene", activeScene);
     read(j, "layoutVersion", layoutVersion);
     if (auto it = j.find("cameraBookmarks"); it != j.end() && it->is_object()) {
         bookmarks.clear();

@@ -125,10 +125,21 @@ void Editor::onAttach(Application& app) {
     // The editor edits a plain scene of its own; whatever was running is replaced.
     app.replaceSceneNow(std::make_unique<Scene>());
 
-    if (!m_options.openScene.empty()) {
-        if (!openScene(m_options.openScene)) doNew();
-    } else {
-        doNew();
+    m_tabs[0].id = 1;
+    bool restored = false;
+    if (m_options.restoreTabs && !m_prefs.openScenes.empty()) {
+        // The tabs that were open last time (those whose files still exist), in order.
+        const std::vector<std::string> open = m_prefs.openScenes;
+        const int active = m_prefs.activeScene;
+        std::error_code exists;
+        for (const std::string& path : open)
+            if (fs::exists(path, exists) && openScene(path)) restored = true;
+        if (restored && active >= 0 && active < static_cast<int>(open.size()))
+            if (const int tab = findTab(open[static_cast<size_t>(active)]); tab >= 0) switchTab(tab);
+        if (restored) SD_INFO("Reopened {} scene tab(s)", tabCount());
+    }
+    if (!restored) {
+        if (m_options.openScene.empty() || !openScene(m_options.openScene)) doNew();
     }
     if (m_options.onStart) m_options.onStart(*this);
     updateAudioTools(*this); // Edit mode is silent from the first frame
@@ -203,14 +214,7 @@ std::string Editor::resolvePath(const std::string& path) const {
 // Scene files
 // ---------------------------------------------------------------------------
 
-void Editor::newScene() {
-    if (m_dirty) {
-        m_pendingNew = true;
-        m_askDiscard = true;
-        return;
-    }
-    doNew();
-}
+void Editor::newScene() { newSceneTab(); }
 
 void Editor::doNew() {
     if (playing()) stop();
@@ -254,6 +258,13 @@ void Editor::doNew() {
 }
 
 bool Editor::openScene(const std::string& path) {
+    // Scene tabs (SceneTabs.cpp): a scene that is open already gets its tab back; a new one
+    // gets a new tab, unless this tab is an untouched untitled scene (the one at start).
+    const std::string full = resolvePath(path);
+    const int open = findTab(full);
+    if (open >= 0 && open != m_activeTab) return switchTab(open);
+    const bool reuse = open == m_activeTab || (m_scenePath.empty() && !m_dirty && m_undo.empty() && m_redo.empty());
+    if (!reuse) return openSceneInNewTab(full);
     if (m_dirty) {
         m_pendingOpen = path;
         m_askDiscard = true;
@@ -338,6 +349,7 @@ bool Editor::saveSceneAs(const std::string& path) {
     notify("Saved " + fs::path(full).filename().string(), NotifyKind::Success);
     m_savedState = snapshot();
     m_savedStep = historyPosition();
+    saveOpenTabsToPrefs(); // the tab may have a new path
     return true;
 }
 
@@ -708,6 +720,7 @@ void Editor::updatePlayMouse() {
 }
 
 void Editor::onFrame(float dt) {
+    SD_PROFILE_SCOPE("Editor UI");
     restoreViewRender(); // the viewport's shading overrides were for last frame's draw only
     finishCapture();
     if (m_stopRequested) {
@@ -736,19 +749,35 @@ void Editor::onFrame(float dt) {
     updateAnimationPreview(*this, dt); // edit-mode clip preview (AnimationPreview.cpp); stops itself while playing
     updateScriptTools(*this);          // script checks on save, hot reload toasts (ScriptTools.cpp)
     drawDockspace();
-    drawViewport(*this);
+    {
+        SD_PROFILE_SCOPE("Viewport panel");
+        drawViewport(*this);
+    }
     updateViewportCamera(dt);
     updatePlayMouse();
-    if (panels().hierarchy) drawHierarchy(*this);
-    if (panels().inspector) drawInspector(*this);
+    if (panels().hierarchy) {
+        SD_PROFILE_SCOPE("Hierarchy panel");
+        drawHierarchy(*this);
+    }
+    if (panels().inspector) {
+        SD_PROFILE_SCOPE("Inspector panel");
+        drawInspector(*this);
+    }
     if (panels().scene) drawSceneSettings(*this);
-    if (panels().assets) drawAssets(*this);
-    if (panels().console) drawConsole(*this);
+    if (panels().assets) {
+        SD_PROFILE_SCOPE("Assets panel");
+        drawAssets(*this);
+    }
+    if (panels().console) {
+        SD_PROFILE_SCOPE("Console panel");
+        drawConsole(*this);
+    }
     if (panels().stats) drawStats(*this);
     if (panels().render) drawRenderSettings(*this);
     if (panels().gameData) drawGameData(*this);
     if (panels().flags) drawFlags(*this);
     if (panels().history) drawHistory(*this);
+    drawProfiler(*this); // records while open (ProfilerPanel.cpp)
     if (panels().audioMixer) drawAudioMixer(*this);
     updateNavigationTools(*this, dt); // background navmesh bake, loading the scene's baked navmesh
     if (panels().navigation) drawNavigationPanel(*this);
@@ -771,6 +800,7 @@ void Editor::onFrame(float dt) {
     if (m_showDemo) ImGui::ShowDemoWindow(&m_showDemo);
     drawSaveAsPopup();
     drawDiscardPopup();
+    drawCloseTabPopup();
     drawPreferences();
     drawShortcuts();
     drawCommandPalette();
@@ -790,7 +820,10 @@ void Editor::onFrame(float dt) {
              static_cast<int>(m_view.size.y * io.DisplayFramebufferScale.y)};
     m_app->renderer().setViewportSize({std::max(px.x, 8), std::max(px.y, 8)});
 
-    ImGui::Render();
+    {
+        SD_PROFILE_SCOPE("ImGui::Render");
+        ImGui::Render();
+    }
     updateTitle();
 
     ++m_frames;

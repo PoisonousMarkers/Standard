@@ -32,6 +32,10 @@
 // Audio, navigation and snapping: --audio-demo (a speaker and a reverb zone, the Audio Mixer with sounds
 // playing; a dummy audio device), --preview-sound FILE, --nav-demo (bake the scene, show the Navigation
 // panel and a test path) [--nav-path-tool], --snap-per-axis X,Y,Z (per-axis move increments).
+// Tabs, search, tags and profiler: --tabs-demo (two more scene tabs, one with unsaved changes; saved to a
+// temp folder), --close-prompt (also asks to close the unsaved one), --tag-demo (tags and layers on a few
+// entities, the Keeper selected), --hierarchy-search TEXT, --palette find (the Find Entity palette),
+// --profiler (the Profiler panel) [--profiler-select N: inspect an older frame at editor frame N].
 //
 // This app also registers a tiny example game so Play does something: entities
 // with Spin rotate, Bob makes them float, and the entity named "Player" moves
@@ -1879,6 +1883,171 @@ void runSelfTest(editor::Editor& ed) {
         ed.destroy(b);
     }
 
+    // --- Scene tabs: two scenes, per-tab selection / undo / camera / dirty, the close prompt, reopen ---
+    {
+        namespace fs = std::filesystem;
+        const std::string dir = (fs::temp_directory_path() / "sd_editor_tabs").generic_string() + "/";
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        const std::string pathA = dir + "tab_a.scene.json", pathB = dir + "tab_b.scene.json";
+        const int startTabs = ed.tabCount(), home = ed.activeTab();
+        const std::string homePath = ed.scenePath();
+        const bool homeDirty = ed.dirty();
+        auto has = [&](const char* name) { return ed.world().findByName(name) != kNullEntity; };
+
+        ed.newSceneTab();
+        check(ed.tabCount() == startTabs + 1 && ed.activeTab() == startTabs && ed.scenePath().empty() && !ed.canUndo(),
+              "tabs: a new scene opens in a new tab");
+        Entity cubeA = ed.createEntity("cube");
+        ed.world().get<Name>(cubeA).value = "Tab A Cube";
+        check(ed.saveSceneAs(pathA) && ed.sceneTabs()[static_cast<size_t>(ed.activeTab())].title == "tab_a", "tabs: save the first scene");
+        ed.newSceneTab();
+        Entity sphereB = ed.createEntity("sphere");
+        ed.world().get<Name>(sphereB).value = "Tab B Sphere";
+        const vec3 sphereAt = ed.world().get<Transform>(sphereB).position;
+        check(ed.saveSceneAs(pathB) && ed.tabCount() == startTabs + 2, "tabs: a second scene in a second tab");
+        const int tabA = ed.findTab(pathA), tabB = ed.findTab(pathB);
+        check(tabA == startTabs && tabB == startTabs + 1 && ed.findTab("no/such.scene.json") < 0, "tabs: find a tab by path");
+
+        // Tab B: a move (one undo step), a camera, a selection; unsaved.
+        ed.recordUndo("Move Sphere");
+        ed.world().get<Transform>(sphereB).position = {5.0f, 0.5f, 0.0f};
+        ed.markDirty();
+        ed.select(sphereB);
+        ed.viewport().camera.position = {11.0f, 12.0f, 13.0f};
+        check(ed.dirty() && ed.sceneTabs()[static_cast<size_t>(tabB)].dirty, "tabs: the edited tab is dirty");
+
+        check(ed.switchTab(tabA) && has("Tab A Cube") && !has("Tab B Sphere") && !ed.dirty() &&
+                  ed.isSelectedValid() && ed.entityLabel(ed.selected()) == "Tab A Cube" && ed.historyLabel(ed.historyPosition()) == "Create cube",
+              "tabs: switching shows the other scene with its own selection, history and dirty state");
+        check(glm::length(ed.viewport().camera.position - vec3(11.0f, 12.0f, 13.0f)) > 0.1f, "tabs: each tab keeps its own camera");
+        ed.undo();
+        check(!has("Tab A Cube") && ed.dirty() && ed.sceneTabs()[static_cast<size_t>(tabB)].dirty, "tabs: undo in one tab");
+        check(ed.switchTab(tabB) && has("Tab B Sphere") && ed.historyLabel(ed.historyPosition()) == "Move Sphere" &&
+                  glm::length(ed.world().get<Transform>(ed.world().findByName("Tab B Sphere")).position - vec3(5.0f, 0.5f, 0.0f)) < 1e-4f &&
+                  glm::length(ed.viewport().camera.position - vec3(11.0f, 12.0f, 13.0f)) < 1e-4f && ed.isSelectedValid() &&
+                  ed.entityLabel(ed.selected()) == "Tab B Sphere",
+              "tabs: switching back restores the scene, selection, camera and history");
+        ed.undo();
+        check(glm::length(ed.world().get<Transform>(ed.world().findByName("Tab B Sphere")).position - sphereAt) < 1e-4f && !ed.dirty(),
+              "tabs: undo in the other tab is its own");
+        ed.redo();
+        check(ed.switchTab(tabA) && !has("Tab A Cube") && ed.canRedo(), "tabs: the first tab's undo stayed undone");
+        ed.redo();
+        check(has("Tab A Cube") && !ed.dirty(), "tabs: redo there brings it back (and it matches the file again)");
+
+        check(ed.openScene(pathB) && ed.activeTab() == tabB && ed.tabCount() == startTabs + 2, "tabs: opening an open scene switches to its tab");
+        ed.play();
+        check(ed.playing() && has("Tab B Sphere") && !has("Tab A Cube"), "tabs: Play plays the active tab");
+        check(!ed.switchTab(tabA) && ed.activeTab() == tabB, "tabs: no switching while playing");
+        ed.stop();
+
+        // Closing a tab with unsaved changes asks first.
+        check(ed.dirty() && !ed.closeTab(tabB) && ed.closeTabPending() && ed.tabCount() == startTabs + 2, "tabs: close asks about unsaved changes");
+        ed.resolveCloseTab(editor::Editor::CloseChoice::Cancel);
+        check(!ed.closeTabPending() && ed.tabCount() == startTabs + 2 && ed.activeTab() == tabB, "tabs: Cancel keeps the tab");
+        ed.closeTab(tabB);
+        ed.resolveCloseTab(editor::Editor::CloseChoice::Discard);
+        check(ed.tabCount() == startTabs + 1 && ed.findTab(pathB) < 0 && ed.activeTab() == tabA && has("Tab A Cube"),
+              "tabs: Discard closes it; the neighbour becomes active");
+        check(ed.canReopenClosedTab() && ed.reopenClosedTab() && ed.scenePath() == pathB && !ed.dirty() &&
+                  glm::length(ed.world().get<Transform>(ed.world().findByName("Tab B Sphere")).position - sphereAt) < 1e-4f,
+              "tabs: reopen the closed tab (Ctrl+Shift+T) from the file");
+        check(ed.runCommand("scene.prevTab") && ed.findTab(pathA) == ed.activeTab() && ed.runCommand("scene.nextTab") &&
+                  ed.findTab(pathB) == ed.activeTab(),
+              "tabs: next / previous tab commands");
+
+        // Save from the prompt.
+        ed.switchTab(ed.findTab(pathA));
+        Entity extra = ed.createEntity("empty");
+        ed.world().get<Name>(extra).value = "Saved On Close";
+        ed.closeTab(ed.activeTab());
+        ed.resolveCloseTab(editor::Editor::CloseChoice::Save);
+        check(ed.findTab(pathA) < 0 && fileHas(pathA, "Saved On Close") && ed.tabCount() == startTabs + 1, "tabs: Save writes the scene, then closes");
+
+        // Order and preferences.
+        check(ed.openScene(pathA) && ed.tabCount() == startTabs + 2, "tabs: open again");
+        const int a = ed.findTab(pathA), b = ed.findTab(pathB);
+        ed.moveTab(a, b);
+        check(ed.findTab(pathA) == b && ed.findTab(pathB) == a && ed.scenePath() == pathA, "tabs: reorder keeps the active scene");
+        editor::EditorPrefs saved;
+        check(saved.load(ed.prefsPath()) && std::find(saved.openScenes.begin(), saved.openScenes.end(), pathA) != saved.openScenes.end() &&
+                  std::find(saved.openScenes.begin(), saved.openScenes.end(), pathB) != saved.openScenes.end() &&
+                  saved.openScenes[static_cast<size_t>(saved.activeScene)] == pathA,
+              "tabs: the open tabs are saved in the preferences");
+        check(ed.commands().find("file.closeScene") && ed.commands().find("file.reopenClosed"), "tabs: commands");
+
+        while (ed.tabCount() > startTabs) ed.closeTab(ed.tabCount() - 1, true);
+        ed.switchTab(home);
+        check(ed.activeTab() == home && ed.scenePath() == homePath && ed.dirty() == homeDirty, "tabs: back to the first tab as it was");
+        fs::remove_all(dir);
+    }
+
+    // --- Tags and layers, hierarchy search and filters ---
+    {
+        World& w = ed.world();
+        const Entity player = w.findByName("Player"), keeper = w.findByName("Keeper");
+        const int before = ed.historyPosition();
+        check(ed.tagOf(player).empty() && ed.layerOf(player) == 0 && ed.layerName(1) == "Wall", "tags: none by default; layer names from the project");
+        ed.setTag({player}, "Player");
+        check(ed.tagOf(player) == "Player" && ed.historyLabel(ed.historyPosition()) == "Set Tag Player" && ed.dirty(), "tags: set a tag (one undo step)");
+        ed.setTag({keeper}, "Enemy");
+        ed.setLayer({player, keeper}, 2);
+        check(ed.layerOf(player) == 2 && ed.layerOf(keeper) == 2 && ed.historyPosition() == before + 3, "layers: one step for several entities");
+        ed.undo();
+        check(ed.layerOf(player) == 0 && ed.layerOf(keeper) == 0 && ed.tagOf(keeper) == "Enemy", "layers: undo");
+        ed.redo();
+        check(ed.layerOf(keeper) == 2 && w.findAllByTag("Enemy") == std::vector<Entity>{keeper}, "layers: redo; findAllByTag");
+
+        // Saved with the scene and read back.
+        const std::string file = (std::filesystem::temp_directory_path() / "sd_editor_tags.scene.json").generic_string();
+        check(static_cast<bool>(saveSceneFile(file, w, ed.settings(), ed.serializeContext())), "tags: save");
+        World loaded;
+        check(static_cast<bool>(loadSceneFile(file, loaded, nullptr, ed.serializeContext())) && loaded.findAllByTag("Enemy").size() == 1 &&
+                  loaded.get<EntityLayer>(loaded.findByName("Keeper")).index == 2 &&
+                  loaded.get<EntityTag>(loaded.findByName("Player")).value == "Player",
+              "tags: save / load round trip");
+        std::filesystem::remove(file);
+
+        auto names = [&](const std::string& q) {
+            std::vector<std::string> out;
+            for (Entity e : ed.searchEntities(q)) out.push_back(ed.entityLabel(e));
+            return out;
+        };
+        size_t pillars = 0, lights = 0;
+        for (auto [e, n] : w.view<Name>().each())
+            if (n.value == "Pillar" && !w.pendingDestroy(e)) ++pillars;
+        for (auto [e, l] : w.view<PointLightComponent>().each()) {
+            (void)l;
+            if (!w.pendingDestroy(e)) ++lights;
+        }
+        check(pillars == 4 && names("pillar").size() == 5 && names("PILLAR t:MeshRenderer").size() == 4, "search: by name (any case), with a type");
+        check(names("t:PointLight").size() == lights && lights > 0, "search: t:Component");
+        check(names("tag:enemy") == std::vector<std::string>{"Keeper"} && names("tag:Player") == std::vector<std::string>{"Player"},
+              "search: tag:");
+        check(names("layer:Interactable").size() == 2 && names("layer:2").size() == 2 && names("layer:interactable keep") == std::vector<std::string>{"Keeper"},
+              "search: layer: by name or number, with a name word");
+        check(names("").empty() && names("zzz-no-such").empty(), "search: an empty query or no match finds nothing");
+        const std::vector<Entity> order = ed.hierarchyOrder();
+        const std::vector<Entity> found = ed.searchEntities("pillar");
+        check(std::is_sorted(found.begin(), found.end(),
+                             [&](Entity x, Entity y) {
+                                 return std::find(order.begin(), order.end(), x) < std::find(order.begin(), order.end(), y);
+                             }),
+              "search: matches in hierarchy order");
+        ed.hierarchySearch() = "tag:enemy layer:interactable";
+        check(ed.selectSearchMatches() == 1 && ed.selection() == std::vector<Entity>{keeper}, "search: select all matches");
+        ed.hierarchySearch() = "t:PointLight";
+        check(ed.runCommand("hierarchy.selectMatches") && ed.selection().size() == lights, "search: the select-matches command");
+        ed.hierarchySearch().clear();
+        check(!ed.runCommand("hierarchy.selectMatches") && ed.commands().find("edit.findEntity"), "search: nothing to select without a search");
+        check(editor::searchHighlight(editor::parseEntitySearch("lar t:Mesh"), "Pillar") == std::vector<int>{3, 4, 5},
+              "search: highlight the matched letters");
+        ed.jumpToHistory(before);
+        check(ed.tagOf(player).empty() && ed.layerOf(keeper) == 0 && ed.historyPosition() == before, "tags: undo everything");
+        ed.clearSelection();
+    }
+
     std::remove(tmp.c_str());
     // The rest needs frames to pass (a step, a build's output): runSelfTestFrames.
     runSelfTestFrames(ed);
@@ -1962,7 +2131,63 @@ void runSelfTestFrames(editor::Editor& ed) {
                       std::chrono::steady_clock::now() - st->cancelAt < std::chrono::seconds(10),
                   "build: Cancel stops the process");
             check(!editor::buildTargets(editor::buildConfig().buildDir).empty(), "build: lists the build folder's targets");
+            // Profiler: the panel records while it is open.
+            editor::panels().profiler = true;
+            editor::setProfilerPaused(false);
+            ProfileRecorder::global().clear();
+            st->startedAt = st->frame;
+            st->phase = 6;
+            return true;
+        case 6: {
+            if (st->frame - st->startedAt < 8) return true;
+            const ProfileRecorder& rec = ProfileRecorder::global();
+            const ProfileRecorder::Frame* f = rec.latest();
+            auto findZone = [](const ProfileRecorder::Frame* fr, const char* name) -> const ProfileRecorder::Zone* {
+                if (fr)
+                    for (const ProfileRecorder::Zone& z : fr->zones)
+                        if (std::strcmp(z.name, name) == 0) return &z;
+                return nullptr;
+            };
+            const ProfileRecorder::Zone* ui = findZone(f, "Editor UI");
+            const ProfileRecorder::Zone* hier = findZone(f, "Hierarchy panel");
+            check(rec.enabled() && rec.frameCount() >= 5 && f && f->ms > 0.0f, "profiler: records frames while open");
+            check(ui && hier && findZone(f, "Scene render") && hier->depth > ui->depth && f->zones[static_cast<size_t>(hier->parent)].name == ui->name,
+                  "profiler: named scopes, nested (Hierarchy panel inside Editor UI)");
+            editor::setProfilerPaused(true);
+            st->stepFrame = rec.latest()->index;
+            st->startedAt = st->frame;
+            st->phase = 7;
+            return true;
+        }
+        case 7: {
+            if (st->frame - st->startedAt < 3) return true;
+            const ProfileRecorder& rec = ProfileRecorder::global();
+            check(!rec.enabled() && rec.latest()->index == st->stepFrame, "profiler: pause keeps the frames as they are");
+            editor::setProfilerPaused(false);
+            editor::selectProfilerFrame(0); // clicking a frame: inspect it, recording pauses
+            st->phase = 9;
+            return true;
+        }
+        case 9:
+            check(editor::profilerPaused() && !ProfileRecorder::global().enabled(), "profiler: selecting a frame pauses recording");
+            ed.play();
+            editor::setProfilerPaused(false);
+            st->startedAt = st->frame;
+            st->phase = 8;
+            return true;
+        case 8: {
+            if (st->frame - st->startedAt < 8) return true;
+            bool fixed = false;
+            const ProfileRecorder& rec = ProfileRecorder::global();
+            for (size_t i = 0; i < rec.frameCount(); ++i)
+                for (const ProfileRecorder::Zone& z : rec.frame(i).zones) fixed = fixed || std::strcmp(z.name, "Fixed steps") == 0;
+            check(ed.playing() && fixed && rec.latest()->index > st->stepFrame, "profiler: records in play mode (fixed steps)");
+            ed.stop();
+            editor::panels().profiler = false;
+            editor::drawProfiler(ed); // closed: recording stops
+            check(!rec.enabled() && ed.commands().find("window.profiler"), "profiler: closing the panel stops recording");
             break;
+        }
         }
         const int failures = g_selfTestFailures;
         SD_INFO("self-test {} ({} failures)", failures ? "FAILED" : "passed", failures);
@@ -2009,6 +2234,18 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--snap-per-axis") && i + 1 < argc) snapPerAxis = argv[++i];
     }
     // Play tools, history, project settings and build captures (see the comment at the top).
+    // Scene tabs, search, tags / layers and profiler captures (see the comment at the top).
+    bool tabsDemo = false, closePrompt = false, tagDemo = false, profiler = false;
+    std::string hierarchySearch;
+    int profilerSelect = 0;
+    for (int i = 1; i < argc; ++i) {
+        if (!std::strcmp(argv[i], "--tabs-demo")) tabsDemo = true;
+        else if (!std::strcmp(argv[i], "--close-prompt")) closePrompt = tabsDemo = true;
+        else if (!std::strcmp(argv[i], "--tag-demo")) tagDemo = true;
+        else if (!std::strcmp(argv[i], "--profiler")) profiler = true;
+        else if (!std::strcmp(argv[i], "--profiler-select") && i + 1 < argc) profiler = (profilerSelect = std::atoi(argv[++i])) > 0;
+        else if (!std::strcmp(argv[i], "--hierarchy-search") && i + 1 < argc) hierarchySearch = argv[++i];
+    }
     bool historyDemo = false, buildDemo = false, buildDialog = false, buildNow = false;
     std::string buildTarget, buildOut;
     std::string projectSection, keepNames, bindCapture;
@@ -2109,6 +2346,8 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--keep") && i + 1 < argc) keepNames = argv[++i];
         else if (!std::strcmp(argv[i], "--time-scale") && i + 1 < argc) timeScale = static_cast<float>(std::atof(argv[++i]));
     }
+    // A normal start reopens the scene tabs of the last session.
+    options.restoreTabs = !sceneGiven && !selfTest && options.capturePath.empty();
     // The self-test must not touch the user's preferences (recent scenes etc.).
     if (selfTest && options.prefsPath.empty())
         options.prefsPath = (std::filesystem::temp_directory_path() / "sd_editor_selftest_prefs.json").string();
@@ -2297,8 +2536,48 @@ int main(int argc, char** argv) {
         }
         if (showPrefs) ed.showPreferences(true);
         if (showShortcuts) ed.showShortcuts(true);
+        if (tagDemo || tabsDemo) {
+            // Tags and layers on a few entities (the Keeper selected: the inspector header shows them).
+            World& w = ed.world();
+            const Entity keeper = w.findByName("Keeper"), player = w.findByName("Player"), relic = w.findByName("Relic");
+            ed.setTag({player}, "Player");
+            ed.setTag({keeper}, "Enemy");
+            ed.setLayer({keeper, relic}, 2);
+            ed.setTag({relic}, "Pickup");
+            ed.select(keeper);
+        }
+        if (tabsDemo) {
+            // Two more scenes in tabs (saved to a temp folder, not the project), the example one active and edited.
+            const std::string dir = (std::filesystem::temp_directory_path() / "sd_tabs_demo").generic_string() + "/";
+            std::filesystem::create_directories(dir);
+            const int example = ed.activeTab();
+            ed.newSceneTab();
+            for (int i = 0; i < 6; ++i) {
+                const Entity c = ed.createEntity(i % 2 ? "sphere" : "cube");
+                ed.world().get<Transform>(c).position = {static_cast<float>(i) * 1.5f - 4.0f, 0.5f, 0.0f};
+                ed.world().get<Name>(c).value = "Crate " + std::to_string(i + 1);
+            }
+            ed.saveSceneAs(dir + "dungeon.scene.json");
+            ed.createEntity("light"); // unsaved: the tab shows a dot
+            ed.newSceneTab();
+            ed.saveSceneAs(dir + "main_menu.scene.json");
+            ed.switchTab(example);
+            if (closePrompt) ed.closeTab(ed.findTab(dir + "dungeon.scene.json"));
+        }
+        if (!hierarchySearch.empty()) ed.hierarchySearch() = hierarchySearch;
+        if (profiler) {
+            editor::panels().profiler = true;
+            if (profilerSelect > 0)
+                ed.setFrameHook([profilerSelect, frame = 0](editor::Editor&) mutable {
+                    if (++frame != profilerSelect) return true;
+                    const size_t n = ProfileRecorder::global().frameCount();
+                    editor::selectProfilerFrame(n > 12 ? static_cast<int>(n - 12) : 0);
+                    return false;
+                });
+        }
         if (!palette.empty())
             ed.openCommandPalette(palette == "goto" ? editor::PaletteMode::GoTo
+                                  : palette == "find" ? editor::PaletteMode::FindEntity
                                   : palette == "place" ? editor::PaletteMode::Place
                                   : palette == "scenes" ? editor::PaletteMode::Scenes
                                                         : editor::PaletteMode::Commands,

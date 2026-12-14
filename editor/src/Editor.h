@@ -39,7 +39,8 @@ enum class NotifyKind { Info, Success, Warning, Error };
 // What the command palette lists: editor commands (Ctrl+Shift+P), entities and
 // scenes (Ctrl+P), or only scene files (Ctrl+O).
 // ... or the project's prefabs and models, to place one in the scene.
-enum class PaletteMode { Commands, GoTo, Scenes, Place };
+// ... or every entity of the open scene, with the hierarchy's search syntax (Ctrl+Shift+F).
+enum class PaletteMode { Commands, GoTo, Scenes, Place, FindEntity };
 
 // What a project file is to the editor (by its name).
 enum class AssetKind { Folder, Scene, Prefab, Model, Texture, Sound, Data, Script, Material, Other };
@@ -77,6 +78,9 @@ struct EditorOptions {
     // Remote control port on 127.0.0.1 (RemoteControl.h; tools/mcp connects Claude
     // to it). 0 turns it off.
     int remotePort = 47321;
+    // Reopen the scene tabs that were open when the editor last closed (EditorPrefs::openScenes)
+    // instead of openScene. Off for tests and captures.
+    bool restoreTabs = false;
     // Called once after the first scene is open (e.g. to build a sample scene).
     std::function<void(class Editor&)> onStart;
 };
@@ -156,6 +160,31 @@ public:
     std::vector<Entity> selectionRoots();
     // Every entity as the hierarchy shows it: roots in sibling order, children below their parent.
     std::vector<Entity> hierarchyOrder();
+    // --- Tags, layers and entity search (SceneSearch.cpp) ---
+    // Tag (EntityTag, free text; the project's list is ProjectSettings::tags) and layer
+    // (EntityLayer, one of the project's eight physics layers). Each call is one undo step
+    // over all the entities given; "" / layer 0 remove the component.
+    std::string tagOf(Entity e);
+    int layerOf(Entity e); // 0 (Default) without an EntityLayer
+    std::string layerName(int layer) const; // the project's name, or "Layer N"
+    void setTag(const std::vector<Entity>& entities, const std::string& tag);
+    void setLayer(const std::vector<Entity>& entities, int layer);
+    // Entities matching a hierarchy search, in hierarchy order. Words match the name
+    // (case-insensitive); "t:PointLight" needs a component whose name contains it,
+    // "tag:Enemy" the tag (exact, case-insensitive), "layer:Wall" the layer (name or number).
+    // Every term must match. An empty query matches nothing.
+    std::vector<Entity> searchEntities(const std::string& query);
+    // The hierarchy panel's search box (for captures and tests; Ctrl+F focuses it).
+    std::string& hierarchySearch() { return m_hierarchySearch; }
+    void focusHierarchySearch() { m_focusHierarchySearch = true; }
+    bool takeHierarchySearchFocus() {
+        const bool f = m_focusHierarchySearch;
+        m_focusHierarchySearch = false;
+        return f;
+    }
+    // Selects every entity the hierarchy search matches (its "Select all" button). Returns how many.
+    size_t selectSearchMatches();
+
     // Goes up whenever the selection changes (the hierarchy scrolls to the active entity).
     u64 selectionSerial() const { return m_selectionSerial; }
     // World-space bounds of the selection (render bounds; a small box around empties). False if empty.
@@ -191,6 +220,38 @@ public:
     bool saveScene();                        // to scenePath(); asks for a name if unsaved
     bool saveSceneAs(const std::string& path);
     void requestSaveAs() { m_showSaveAs = true; }
+
+    // --- Scene tabs (SceneTabs.cpp) ---
+    // Several scenes can be open at once, one tab each (above the viewport). Each tab keeps
+    // its own world, settings, selection, undo history, hidden / locked flags, editor camera
+    // and dirty state; only the active tab's scene runs in the app (Play plays it). The game
+    // data and the clipboard are shared. openScene() switches to a scene that is already
+    // open, reloads the active one, fills an untouched untitled tab, or opens a new tab.
+    struct SceneTabInfo {
+        u64 id = 0;
+        std::string path;  // absolute, "" if unsaved
+        std::string title; // file name without ".scene.json", or "Untitled"
+        bool dirty = false;
+        bool active = false;
+    };
+    std::vector<SceneTabInfo> sceneTabs() const;
+    int activeTab() const { return m_activeTab; }
+    int tabCount() const { return static_cast<int>(m_tabs.size()); }
+    int findTab(const std::string& path) const; // by absolute or project-relative path; -1 if not open
+    bool switchTab(int index);                  // false while playing or out of range
+    void newSceneTab();                          // a new untitled scene in a new tab (Ctrl+N)
+    bool openSceneInNewTab(const std::string& path);
+    // Closes a tab. With unsaved changes (and !force) it asks first: Save / Discard / Cancel
+    // (closeTabPending; resolveCloseTab answers without the dialog). Closing the last tab
+    // leaves a new untitled scene. Returns true if the tab was closed now.
+    bool closeTab(int index, bool force = false);
+    enum class CloseChoice { Save, Discard, Cancel };
+    bool closeTabPending() const { return m_closeTabId != 0; }
+    void resolveCloseTab(CloseChoice choice);
+    // Ctrl+Shift+T: reopens the most recently closed saved scene. False if there is none.
+    bool reopenClosedTab();
+    bool canReopenClosedTab() const { return !m_closedTabs.empty(); }
+    void moveTab(int from, int to); // reorders (the tab bar shows the new order)
 
     // --- Project game data (<project>/data: items, npcs, sequences) ---
     // Loaded when the editor starts, saved with the scene (when it changed), and
@@ -551,6 +612,45 @@ private:
     std::string bookmarkKey() const;
     void updatePlayMouse();
     void drawDiscardPopup();
+    void drawCloseTabPopup();
+    // Scene tabs (SceneTabs.cpp): the active tab's state lives in the members below; the
+    // other tabs keep theirs (and their parked Scene) in SceneTab.
+    struct SceneTab {
+        u64 id = 0;
+        std::unique_ptr<Scene> scene; // inactive tabs only (the active scene is the app's)
+        SceneSettings settings;
+        std::string path;
+        bool dirty = false;
+        Entity selected = kNullEntity, rangeAnchor = kNullEntity;
+        std::vector<Entity> selection;
+        std::unordered_set<Entity> hidden, locked;
+        std::vector<std::string> undo, redo, undoLabels, redoLabels;
+        std::string savedState;
+        int savedStep = 0;
+        Camera camera;
+        float yaw = 0.0f, pitch = 0.0f;
+        ViewAxis viewAxis = ViewAxis::Perspective;
+        bool gameCamera = false;
+        float autosaveTimer = 0.0f;
+    };
+    void stashActiveTab();          // the editor's state -> m_tabs[m_activeTab]
+    void loadTab(SceneTab& tab);    // m_tabs[i] -> the editor's state (not the scene)
+    void activateTab(int index);    // swaps scenes and state; no checks
+    int addTabSlot();               // parks the active scene, adds an empty tab and makes it active
+    void dropActiveTabSlot(int back); // undoes addTabSlot (an open that failed)
+    void afterTabChange();          // serials, previews, prefs
+    void saveOpenTabsToPrefs();
+    std::vector<SceneTab> m_tabs{1};
+    int m_activeTab = 0;
+    u64 m_nextTabId = 2;
+    u64 m_closeTabId = 0;           // the tab whose close waits for Save / Discard / Cancel
+    bool m_askCloseTab = false;
+    std::vector<std::string> m_closedTabs; // Ctrl+Shift+T, most recent last
+    u64 m_tabBarGeneration = 0;     // a programmatic reorder rebuilds the tab bar
+    u64 m_tabSelectSerial = 0;      // the tab bar selects the active tab when this changes
+    friend void drawSceneTabs(Editor& ed);
+    std::string m_hierarchySearch;
+    bool m_focusHierarchySearch = false;
     void doOpen(const std::string& path);
     void doNew();
     void captureUi(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain, u32 width, u32 height);
@@ -682,6 +782,18 @@ inline Material solidMaterial(const vec4& color, const vec3& emissive = vec3(0.0
     return m;
 }
 
+// A hierarchy / Find Entity search, split into its terms (SceneSearch.cpp): plain words
+// match the name, "t:" a component type, "tag:" the tag, "layer:" the layer (name or
+// number). Terms are lower case.
+struct EntitySearchQuery {
+    std::vector<std::string> words, types, tags, layers;
+    bool empty() const { return words.empty() && types.empty() && tags.empty() && layers.empty(); }
+};
+EntitySearchQuery parseEntitySearch(const std::string& query);
+bool entityMatches(Editor& ed, Entity e, const EntitySearchQuery& q);
+// Where the query's words appear in `label` (byte offsets, for highlighting).
+std::vector<int> searchHighlight(const EntitySearchQuery& q, const std::string& label);
+
 // Panels. Each draws one ImGui window (Begin/End inside).
 void drawViewport(Editor& ed);
 void drawHierarchy(Editor& ed);
@@ -709,6 +821,13 @@ void clearPrefabCache();    // forgets the prefab files loaded for comparing ins
 void viewportAssetDrop(Editor& ed, const Ray* ray = nullptr);
 void drawConsole(Editor& ed);
 void drawHistory(Editor& ed);          // HistoryPanel.cpp
+void drawProfiler(Editor& ed);         // ProfilerPanel.cpp
+// Profiler (ProfilerPanel.cpp): recording runs while the panel is open and not paused.
+void setProfilerPaused(bool paused);
+bool profilerPaused();
+void selectProfilerFrame(int index); // index into ProfileRecorder's frames; -1 = follow the newest
+// Scene tabs above the viewport (SceneTabs.cpp); called by drawViewport.
+void drawSceneTabs(Editor& ed);
 void drawProjectSettings(Editor& ed);  // ProjectSettingsPanel.cpp
 void drawBuildDialog(Editor& ed);      // BuildDialog.cpp
 void drawSceneSettings(Editor& ed);
@@ -770,6 +889,7 @@ inline constexpr const char* kProjectWindow = ICON_FA_SLIDERS " Project Settings
 inline constexpr const char* kBuildWindow = ICON_FA_HAMMER " Build###Build";
 inline constexpr const char* kAudioMixerWindow = ICON_FA_SLIDERS " Audio Mixer###Audio Mixer";
 inline constexpr const char* kNavigationWindow = ICON_FA_ROUTE " Navigation###Navigation";
+inline constexpr const char* kProfilerWindow = ICON_FA_STOPWATCH " Profiler###Profiler";
 // The window constant for a plain panel name ("Game Data", "Inspector"), or the name itself.
 const char* panelWindow(const std::string& name);
 
@@ -807,7 +927,7 @@ std::string formatLogLines(const std::vector<u64>& seqs);
 // Visibility toggles for the View menu.
 struct PanelVisibility {
     bool hierarchy = true, inspector = true, assets = true, console = true, scene = true, stats = false, render = true, gameData = true, flags = true,
-         history = false, audioMixer = false, navigation = false;
+         history = false, audioMixer = false, navigation = false, profiler = false;
 };
 PanelVisibility& panels();
 

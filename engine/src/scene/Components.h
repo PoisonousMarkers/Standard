@@ -24,6 +24,21 @@ struct Name {
     std::string value;
 };
 
+// A free-text label for gameplay lookups ("Player", "Enemy"): World::findAllByTag. The
+// project's tag list (ProjectSettings::tags) is what the editor offers; any text works.
+// Saved as the "Tag" component.
+struct EntityTag {
+    std::string value;
+};
+
+// The entity's layer: one of the project's eight named physics layers
+// (ProjectSettings::layerNames, 0 = Default). A RigidBody left on the Default layer bit
+// is put on this layer instead (PhysicsWorld). Saved as the "Layer" component.
+struct EntityLayer {
+    int index = 0;
+    u32 bit() const { return index >= 0 && index < 32 ? 1u << index : 1u; }
+};
+
 // Makes this entity a child of another: its Transform is then relative to the
 // parent's. Set it with World::setParent so cycles are refused. (Entity is
 // entt::entity; this header can't include World.h, so the type is spelled out.)

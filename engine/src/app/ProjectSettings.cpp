@@ -59,6 +59,7 @@ void ProjectSettings::toJson(OJson& out) const {
     }
     physics["layers"] = std::move(layers);
     out["physics"] = std::move(physics);
+    out["tags"] = tags;
     OJson render = OJson::object();
     render["Quality"] = kQualityNames[static_cast<int>(this->render.quality) & 3];
     Json fields;
@@ -108,6 +109,15 @@ void ProjectSettings::fromJson(const OJson& in, std::vector<std::string>* errors
             // Rows not in the file collide with everything.
             for (size_t i = it->size(); i < static_cast<size_t>(kLayerCount); ++i)
                 for (int j = 0; j < kLayerCount; ++j) setLayersCollide(static_cast<int>(i), j, true);
+        }
+    }
+    if (auto it = in.find("tags"); it != in.end()) {
+        if (it->is_array()) {
+            tags.clear();
+            for (const OJson& t : *it)
+                if (t.is_string() && !t.get<std::string>().empty()) tags.push_back(t.get<std::string>());
+        } else {
+            error("tags: expected a list of names");
         }
     }
     if (auto rit = in.find("render"); rit != in.end() && rit->is_object()) {

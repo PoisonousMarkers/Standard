@@ -55,6 +55,11 @@ struct EditorPrefs {
     // Recent scenes, most recent first (absolute paths).
     std::vector<std::string> recentScenes;
 
+    // Scene tabs open when the editor last ran (absolute paths, in tab order; unsaved
+    // scenes are left out) and which one was active. Reopened at start.
+    std::vector<std::string> openScenes;
+    int activeScene = 0;
+
     // Viewport camera bookmarks per scene (absolute scene path; "" = unsaved scene).
     std::map<std::string, CameraBookmarks> bookmarks;
 

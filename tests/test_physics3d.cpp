@@ -540,3 +540,24 @@ TEST_CASE("physics: a character pushes dynamic bodies and can outlive stepping o
     p.reset();
     body.reset();
 }
+
+TEST_CASE("physics: a body on the Default layer takes the entity's Layer") {
+    World w;
+    PhysicsWorld p(w);
+    Entity crate = addCrate(w, {0, 1, -5}, vec3(1.0f), RigidBody::fixed());
+    w.add<EntityLayer>(crate, EntityLayer{2}); // Interactable
+    Entity wall = addCrate(w, {0, 1, -10}, vec3(1.0f), RigidBody::fixed(kLayerWall));
+    w.add<EntityLayer>(wall, EntityLayer{2}); // the body's own layer wins: it isn't Default
+    const Ray ray{{0, 1, 0}, {0, 0, -1}};
+    RayHit hit = p.raycast(ray, 100.0f, kLayerInteractable);
+    REQUIRE(hit);
+    CHECK(hit.entity == crate);
+    CHECK(hit.layer == kLayerInteractable);
+    CHECK(p.raycast(ray, 100.0f, kLayerWall).entity == wall);
+    CHECK_FALSE(p.raycast(ray, 100.0f, kLayerDefault));
+
+    // Changing the Layer moves the body at the next step.
+    w.get<EntityLayer>(crate).index = 0;
+    run(p, 1);
+    CHECK(p.raycast(ray, 100.0f, kLayerDefault).entity == crate);
+}
