@@ -3,7 +3,9 @@
 #include "core/Log.h"
 #include "platform/Window.h"
 #include "render/Color.h"
+#include "render/Model.h"
 #include "rhi/GpuDevice.h"
+#include "assets/Assets.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <cstring>
@@ -66,6 +68,19 @@ Renderer::Renderer(GpuDevice& device)
     m_colorFormat = device.linearSwapchain() ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB
                                              : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
     createPipelines();
+
+    SDL_GPUSamplerCreateInfo sampler{};
+    sampler.min_filter = SDL_GPU_FILTER_LINEAR;
+    sampler.mag_filter = SDL_GPU_FILTER_LINEAR;
+    sampler.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
+    sampler.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
+    sampler.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
+    sampler.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
+    sampler.max_lod = 1000.0f;
+    sampler.enable_anisotropy = true;
+    sampler.max_anisotropy = 8.0f;
+    m_sampler = SDL_CreateGPUSampler(device.handle(), &sampler);
+    m_white = createTexture(Image::solid(255, 255, 255), true, false);
 }
 
 Renderer::~Renderer() {
@@ -73,6 +88,8 @@ Renderer::~Renderer() {
     SDL_WaitForGPUIdle(dev);
     m_meshes.clear();
     for (const Retired& r : m_retired) SDL_ReleaseGPUTexture(dev, r.texture);
+    m_white.reset();
+    if (m_sampler) SDL_ReleaseGPUSampler(dev, m_sampler);
     if (m_opaquePipeline) SDL_ReleaseGPUGraphicsPipeline(dev, m_opaquePipeline);
     if (m_transparentPipeline) SDL_ReleaseGPUGraphicsPipeline(dev, m_transparentPipeline);
     if (m_overlayPipeline) SDL_ReleaseGPUGraphicsPipeline(dev, m_overlayPipeline);
@@ -88,7 +105,7 @@ void Renderer::createPipelines() {
 
     // --- Mesh pipelines (opaque + transparent) ---
     SDL_GPUShader* meshVS = m_device.loadShader({"mesh", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 1, 0});
-    SDL_GPUShader* meshFS = m_device.loadShader({"mesh", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1, 0, 0});
+    SDL_GPUShader* meshFS = m_device.loadShader({"mesh", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1, 0, 0});
     SDL_GPUShader* ovVS = m_device.loadShader({"overlay", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 0, 0});
     SDL_GPUShader* ovFS = m_device.loadShader({"overlay", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1, 0, 0});
     if (!meshVS || !meshFS || !ovVS || !ovFS) throw std::runtime_error("Failed to load engine shaders");
@@ -167,6 +184,72 @@ void Renderer::createPipelines() {
 
 MeshRef Renderer::createMesh(const MeshData& data) { return std::make_shared<Mesh>(m_device, data); }
 
+TextureRef Renderer::createTexture(const Image& image, bool srgb, bool mipmaps) {
+    if (image.width == 0 || image.height == 0 || image.pixels.size() < size_t(image.width) * image.height * 4) return nullptr;
+    auto tex = std::make_shared<Texture>(m_device, image, srgb, mipmaps);
+    return tex->handle() ? tex : nullptr;
+}
+
+TextureRef Renderer::loadTexture(const std::string& assetPath, bool srgb) {
+    std::string key = assetPath + (srgb ? "|srgb" : "|linear");
+    if (auto it = m_textureCache.find(key); it != m_textureCache.end()) {
+        if (auto tex = it->second.lock()) return tex;
+    }
+    auto bytes = assets::readBytes(assetPath);
+    if (!bytes) return nullptr;
+    auto image = Image::decode(bytes->data(), bytes->size());
+    if (!image) {
+        SD_WARN("Could not decode texture '{}'", assetPath);
+        return nullptr;
+    }
+    TextureRef tex = createTexture(*image, srgb, true);
+    if (tex) m_textureCache[key] = tex;
+    return tex;
+}
+
+Ref<Model> Renderer::loadModel(const std::string& assetPath) {
+    if (auto it = m_modelCache.find(assetPath); it != m_modelCache.end()) {
+        if (auto model = it->second.lock()) return model;
+    }
+    auto data = gltf::parseFile(assets::path(assetPath));
+    if (!data) return nullptr;
+
+    std::vector<TextureRef> textures;
+    textures.reserve(data->images.size());
+    for (const Image& img : data->images) textures.push_back(createTexture(img, true, true));
+
+    auto model = std::make_shared<Model>();
+    model->name = assetPath;
+    bool first = true;
+    for (auto& part : data->parts) {
+        if (part.mesh.vertices.empty() || part.mesh.indices.empty()) continue;
+        ModelPart out;
+        out.name = part.name;
+        out.mesh = createMesh(part.mesh);
+        out.material = part.material;
+        if (part.albedoImage >= 0 && part.albedoImage < static_cast<int>(textures.size()))
+            out.material.albedo = textures[part.albedoImage];
+        out.transform = part.transform;
+
+        // Grow the model bounds by the part's transformed box corners.
+        AABB b = part.mesh.bounds();
+        for (int i = 0; i < 8; ++i) {
+            vec3 c{(i & 1) ? b.max.x : b.min.x, (i & 2) ? b.max.y : b.min.y, (i & 4) ? b.max.z : b.min.z};
+            vec3 w = vec3(part.transform * vec4(c, 1.0f));
+            if (first) {
+                model->bounds = {w, w};
+                first = false;
+            }
+            model->bounds.min = glm::min(model->bounds.min, w);
+            model->bounds.max = glm::max(model->bounds.max, w);
+        }
+        model->parts.push_back(std::move(out));
+    }
+    SD_INFO("Loaded model '{}': {} parts, {} textures", assetPath, model->parts.size(), textures.size());
+    m_modelCache[assetPath] = model;
+    return model;
+}
+
 void Renderer::ensureTargets(u32 width, u32 height) {
     if (m_colorTarget && width == m_width && height == m_height) return;
     SDL_GPUDevice* dev = m_device.handle();
@@ -229,9 +312,9 @@ void Renderer::drawMesh(const Mesh& mesh, const mat4& model, const Material& mat
     if (material.color.a < 0.999f) {
         vec3 center = vec3(model * vec4(mesh.bounds().center(), 1.0f));
         vec3 d = center - m_camera.position;
-        m_transparent.push_back({&mesh, index, glm::dot(d, d)});
+        m_transparent.push_back({&mesh, material.albedo.get(), index, glm::dot(d, d)});
     } else {
-        m_opaque.push_back({&mesh, index, 0.0f});
+        m_opaque.push_back({&mesh, material.albedo.get(), index, 0.0f});
     }
 }
 
@@ -250,15 +333,18 @@ void Renderer::buildBatches(std::vector<DrawItem>& items, bool sortByDistance, s
     if (sortByDistance) {
         std::stable_sort(items.begin(), items.end(), [](const DrawItem& a, const DrawItem& b) { return a.sortKey > b.sortKey; });
     } else {
-        std::stable_sort(items.begin(), items.end(), [](const DrawItem& a, const DrawItem& b) { return a.mesh < b.mesh; });
+        std::stable_sort(items.begin(), items.end(), [](const DrawItem& a, const DrawItem& b) {
+            return a.mesh != b.mesh ? a.mesh < b.mesh : a.texture < b.texture;
+        });
     }
     for (const DrawItem& item : items) {
         u32 slot = static_cast<u32>(out.size());
         out.push_back(m_instances[item.instance]);
-        if (!batches.empty() && batches.back().mesh == item.mesh && batches.back().firstInstance + batches.back().count == slot) {
+        if (!batches.empty() && batches.back().mesh == item.mesh && batches.back().texture == item.texture &&
+            batches.back().firstInstance + batches.back().count == slot) {
             batches.back().count++;
         } else {
-            batches.push_back({item.mesh, slot, 1});
+            batches.push_back({item.mesh, item.texture, slot, 1});
         }
     }
 }
@@ -269,6 +355,8 @@ void Renderer::drawBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, c
         if (b.mesh->indexCount() == 0) continue;
         FrameVS frame{viewProj, glm::uvec4(b.firstInstance, 0, 0, 0)};
         SDL_PushGPUVertexUniformData(cmd, 0, &frame, sizeof(frame));
+        SDL_GPUTextureSamplerBinding tsb{b.texture ? b.texture->handle() : m_white->handle(), m_sampler};
+        SDL_BindGPUFragmentSamplers(pass, 0, &tsb, 1);
         SDL_GPUBufferBinding vb{b.mesh->vertexBuffer(), 0};
         SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
         SDL_GPUBufferBinding ib{b.mesh->indexBuffer(), 0};
@@ -326,6 +414,7 @@ void Renderer::endFrame() {
     m_stats.instances = static_cast<u32>(ordered.size());
     m_stats.lights = static_cast<u32>(m_lights.size());
 
+    m_overlay.finalize(vec2(static_cast<float>(width), static_cast<float>(height))); // fades go last
     const auto& overlayVerts = m_overlay.vertices();
     const u32 instanceBytes = static_cast<u32>(ordered.size() * sizeof(InstanceData));
     const u32 overlayBytes = static_cast<u32>(overlayVerts.size() * sizeof(OverlayVertex));

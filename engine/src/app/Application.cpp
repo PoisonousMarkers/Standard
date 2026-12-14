@@ -55,6 +55,7 @@ Application::~Application() {
     if (m_scene) m_scene->onExit();
     m_scene.reset();          // scenes own meshes, release them before the renderer
     m_pendingScene.reset();
+    m_tweens.cancelAll();     // drop callbacks (and anything they captured) before the subsystems go
     m_audio.reset();
     m_renderer.reset();
     m_gpu.reset();
@@ -181,6 +182,7 @@ int Application::run() {
                 m_timing.fixedSteps++;
             }
             m_scene->update(static_cast<float>(frame));
+            m_scene->tweens.update(static_cast<float>(frame));
         } else {
             // Paused: no simulation, and no interpolation smear on edited transforms.
             m_scene->world().snapshotTransforms();
@@ -191,6 +193,7 @@ int Application::run() {
             }
         }
         m_stepOnce = false;
+        m_tweens.update(static_cast<float>(frame));
         m_audio->update(static_cast<float>(frame));
 
         for (auto& layer : m_layers) layer->onFrame(static_cast<float>(frame));

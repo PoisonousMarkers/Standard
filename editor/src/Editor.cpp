@@ -168,6 +168,8 @@ MeshLibrary& Editor::meshes() { return m_app->renderer().meshes(); }
 SerializeContext Editor::serializeContext() {
     SerializeContext ctx;
     ctx.meshes = &meshes();
+    Renderer* r = &m_app->renderer();
+    ctx.loadModel = [r](const std::string& path) { return r->loadModel(path); };
     return ctx;
 }
 

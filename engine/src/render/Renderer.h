@@ -13,20 +13,24 @@
 #include "render/Mesh.h"
 #include "render/MeshLibrary.h"
 #include "render/Overlay2D.h"
+#include "render/Texture.h"
 #include <SDL3/SDL_gpu.h>
 #include <functional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace sd {
 
 class GpuDevice;
+struct Model;
 
 // Colors are sRGB. Alpha < 1 draws the mesh as transparent (sorted, no depth write).
 struct Material {
     vec4 color{1.0f};
     vec3 emissive{0.0f};
     bool unlit = false;
+    TextureRef albedo;  // optional; multiplied with color (sRGB texture)
 };
 
 struct PointLight {
@@ -64,6 +68,13 @@ public:
     MeshRef createMesh(const MeshData& data);
     // Named meshes ("cube", "sphere", "plane" built in) for scene files and the editor.
     MeshLibrary& meshes() { return m_meshes; }
+    TextureRef createTexture(const Image& image, bool srgb = true, bool mipmaps = true);
+    // Load a PNG/JPG from the assets folder. Cached by path; nullptr on failure.
+    TextureRef loadTexture(const std::string& assetPath, bool srgb = true);
+    const TextureRef& whiteTexture() const { return m_white; }
+    // Load a glTF 2.0 model (.glb / .gltf, e.g. exported from Blender) from the assets folder.
+    // Cached by path; nullptr on failure.
+    Ref<Model> loadModel(const std::string& assetPath);
 
     void beginFrame(const Camera& camera, const Environment& env = {});
     void drawMesh(const Mesh& mesh, const mat4& model, const Material& material);
@@ -105,12 +116,14 @@ private:
 
     struct DrawItem {
         const Mesh* mesh;
+        const Texture* texture;
         u32 instance;   // index into m_instances (submission order)
         float sortKey;  // view distance, for transparent sorting
     };
 
     struct Batch {
         const Mesh* mesh;
+        const Texture* texture;
         u32 firstInstance;
         u32 count;
     };
@@ -128,6 +141,11 @@ private:
     SDL_GPUGraphicsPipeline* m_opaquePipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_transparentPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_overlayPipeline = nullptr;
+
+    SDL_GPUSampler* m_sampler = nullptr;
+    TextureRef m_white;
+    std::unordered_map<std::string, std::weak_ptr<Texture>> m_textureCache;
+    std::unordered_map<std::string, std::weak_ptr<Model>> m_modelCache;
 
     SDL_GPUTexture* m_colorTarget = nullptr;
     SDL_GPUTexture* m_depthTarget = nullptr;

@@ -46,7 +46,14 @@ FetchContent_Declare(nlohmann_json
   GIT_TAG v3.12.0
   GIT_SHALLOW TRUE)
 
-FetchContent_MakeAvailable(SDL3 glm EnTT spdlog stb nlohmann_json)
+# --- fastgltf: glTF 2.0 / GLB model loading (Blender exports) -------------------
+set(FASTGLTF_COMPILE_AS_CPP20 ON CACHE BOOL "" FORCE)
+FetchContent_Declare(fastgltf
+  GIT_REPOSITORY https://github.com/spnda/fastgltf.git
+  GIT_TAG v1.0.2
+  GIT_SHALLOW TRUE)
+
+FetchContent_MakeAvailable(SDL3 glm EnTT spdlog stb fastgltf nlohmann_json)
 
 add_library(stb INTERFACE)
 target_include_directories(stb SYSTEM INTERFACE ${stb_SOURCE_DIR})

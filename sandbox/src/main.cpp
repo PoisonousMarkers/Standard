@@ -3,10 +3,16 @@
 //   - orbiting point lights plus a "lantern" light that follows the player sphere
 //   - fixed-step movement with interpolation, runtime spawn/despawn
 //   - follow camera, F1 free-fly camera, F3 debug overlay, Tab switches scenes
+//   - key 2: first-person walk room (colliders, raycast interaction); 1 goes back
+//   - tweens (pulsing lights, T pops the player) and music crossfades (C)
 #include <Standard.h>
 #include <SDL3/SDL_main.h> // provides WinMain on Windows
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <memory>
+#include <string>
+#include <vector>
 
 using namespace sd;
 
@@ -48,7 +54,7 @@ public:
         }
 
         // Player: a glowing sphere carrying the lantern light.
-        m_player = w.create(Transform{{0.0f, 0.6f, 0.0f}, quat(1, 0, 0, 0), vec3(0.6f)}, "Player");
+        m_player = w.create(Transform{{0.0f, 0.6f, 0.0f}, quat(1, 0, 0, 0), vec3(kPlayerScale)}, "Player");
         w.add<MeshRenderer>(m_player, m_sphere, Material{vec4(1.0f, 0.85f, 0.5f, 1.0f), vec3(1.0f, 0.7f, 0.3f), false});
         w.add<PointLightComponent>(m_player, PointLightComponent{color::hex(0xffc27a), 2.5f, 9.0f, {0, 0.8f, 0}});
 
@@ -58,6 +64,22 @@ public:
             m_orbiters[i] = w.create(Transform{{0, 2, 0}, quat(1, 0, 0, 0), vec3(0.25f)});
             w.add<MeshRenderer>(m_orbiters[i], m_sphere, Material{vec4(colors[i], 1.0f), vec3(0.0f), true});
             w.add<PointLightComponent>(m_orbiters[i], PointLightComponent{colors[i], 2.0f, 8.0f});
+            // Pulse each light's intensity forever, back and forth, each at its own pace.
+            // Components are looked up by entity: never hold a raw reference into the World.
+            const float periods[3] = {0.9f, 1.4f, 2.2f};
+            Entity orbiter = m_orbiters[i];
+            tweens.custom(periods[i], [this, orbiter](float t) {
+                if (auto* light = world().tryGet<PointLightComponent>(orbiter)) light->intensity = math::lerp(0.6f, 3.4f, t);
+            }, ease::inOutSine).loops(-1).yoyo(true);
+        }
+
+        // Models loaded from glTF (crate.glb stands in for a Blender export).
+        if (ModelRef crate = app().renderer().loadModel("models/crate.glb")) {
+            const vec3 spots[3] = {{-3.0f, 0.5f, 2.0f}, {-4.2f, 0.5f, 2.6f}, {-3.6f, 1.5f, 2.3f}};
+            for (int i = 0; i < 3; ++i) {
+                Transform t{spots[i], glm::angleAxis(0.4f * i, math::kUp), vec3(1.0f)};
+                world().add<ModelRenderer>(world().create(t, "Crate"), ModelRenderer{crate});
+            }
         }
 
         // A transparent cube to show blending.
@@ -68,7 +90,9 @@ public:
         camera.lookAt({0, 0, 0});
 
         m_blip = app().audio().load("sounds/blip.wav");
-        app().audio().playMusic(app().audio().load("sounds/drone_loop.wav"), 0.35f, 2.0f);
+        m_drone = app().audio().load("sounds/drone_loop.wav");
+        m_chord = makeChordLoop();
+        app().audio().playMusic(m_drone, 0.35f, 2.0f);
     }
 
     void onExit() override { app().audio().stopMusic(); }
@@ -114,10 +138,21 @@ public:
         Input& in = app().input();
         if (in.pressed(SDL_SCANCODE_ESCAPE)) app().quit();
         if (in.pressed(SDL_SCANCODE_TAB)) app().setScene(makeTitle());
+        if (in.pressed(SDL_SCANCODE_2)) {
+            app().window().setRelativeMouse(false);
+            app().setScene(makeWalk());
+        }
         if (in.pressed(SDL_SCANCODE_M)) {
             m_musicOn = !m_musicOn;
             app().audio().fadeMusicTo(m_musicOn ? 0.35f : 0.0f, 1.0f);
         }
+        if (in.pressed(SDL_SCANCODE_C)) {
+            // Toggle between the drone and the generated chord loop.
+            m_droneCurrent = !m_droneCurrent;
+            m_musicOn = true;
+            app().audio().crossfadeMusic(m_droneCurrent ? m_drone : m_chord, 0.35f, 1.5f, 1.5f, 0.2f);
+        }
+        if (in.pressed(SDL_SCANCODE_T)) popPlayer();
         if (in.pressed(SDL_SCANCODE_F1)) {
             m_freeCam = !m_freeCam;
             if (m_freeCam) m_freeController.syncFrom(camera);
@@ -139,7 +174,7 @@ public:
         Overlay2D& ov = r.overlay();
         ivec2 size = r.frameSize();
         const char* help = m_freeCam ? "FREE CAMERA  RMB look, WASD/QE move, Shift fast, F1 exit"
-                                     : "WASD move  Z/X lantern radius  Space spawn  M music  F1 free cam  F3 stats  Tab scene  Esc quit";
+                                     : "WASD move  Z/X lantern  Space spawn  T pop  M music  C track  F1 cam  F3 stats  2 walk  Tab title  Esc";
         vec2 ts = ov.measureText(help, 2.0f);
         ov.rect({0, size.y - ts.y - 16.0f}, {static_cast<float>(size.x), ts.y + 16.0f}, {0, 0, 0, 0.5f});
         ov.text({12, size.y - ts.y - 8.0f}, help, {1, 1, 1, 0.9f}, 2.0f);
@@ -164,11 +199,49 @@ private:
         world().add<Bubble>(e);
     }
 
-    std::unique_ptr<Scene> makeTitle();
+    // T: grow the player sphere with an overshoot, then settle back (two chained tweens).
+    void popPlayer() {
+        tweens.cancel(m_popTween);
+        auto setScale = [this](float s) {
+            if (auto* t = world().tryGet<Transform>(m_player)) t->scale = vec3(s);
+        };
+        m_popTween = tweens.custom(0.35f, [setScale](float t) { setScale(math::lerp(kPlayerScale, 1.1f, t)); }, ease::outBack)
+                         .onComplete([this, setScale] {
+                             m_popTween = tweens.custom(0.5f, [setScale](float t) { setScale(math::lerp(1.1f, kPlayerScale, t)); },
+                                                        ease::outBack);
+                         });
+    }
 
+    // A 4 s seamless loop: every partial completes a whole number of cycles in 4 s
+    // (frequencies are multiples of 0.25 Hz), so the end meets the start exactly.
+    static SoundRef makeChordLoop() {
+        SDL_AudioSpec spec{SDL_AUDIO_F32, 1, 44100};
+        const int n = spec.freq * 4;
+        const float freqs[4] = {146.75f, 174.5f, 220.0f, 261.75f}; // D minor 7 (D3 F3 A3 C4)
+        std::vector<u8> bytes(static_cast<size_t>(n) * sizeof(float));
+        auto* out = reinterpret_cast<float*>(bytes.data());
+        for (int i = 0; i < n; ++i) {
+            float t = static_cast<float>(i) / static_cast<float>(spec.freq);
+            float v = 0.0f;
+            for (int k = 0; k < 4; ++k) {
+                // Each voice swells at 0.25 Hz or 0.5 Hz, staggered in phase.
+                float swell = 0.6f + 0.4f * std::sin(math::kTau * (0.25f * static_cast<float>(1 + k % 2)) * t + static_cast<float>(k));
+                v += swell * std::sin(math::kTau * freqs[k] * t);
+            }
+            out[i] = 0.12f * v;
+        }
+        return Audio::fromPcm(spec, std::move(bytes));
+    }
+
+    std::unique_ptr<Scene> makeTitle();
+    std::unique_ptr<Scene> makeWalk();
+
+    static constexpr float kPlayerScale = 0.6f;
     MeshRef m_cube, m_sphere, m_floor;
-    SoundRef m_blip;
+    SoundRef m_blip, m_drone, m_chord;
     bool m_musicOn = true;
+    bool m_droneCurrent = true;
+    TweenId m_popTween = kNullTween;
     Entity m_player = kNullEntity;
     Entity m_orbiters[3]{};
     float m_time = 0.0f;
@@ -187,15 +260,23 @@ public:
         world().add<PointLightComponent>(world().create(Transform{{2, 2, 3}}), PointLightComponent{vec3(1.0f), 2.0f, 12.0f});
         camera.position = {0, 0.5f, 4};
         camera.lookAt({0, 0, 0});
+        m_typewriter.start(kDialogue);
     }
     void fixedUpdate(float dt) override {
         auto& t = world().get<Transform>(m_spinner);
         t.rotation = glm::angleAxis(dt * 1.2f, glm::normalize(vec3(0.3f, 1.0f, 0.2f))) * t.rotation;
     }
-    void update(float) override {
+    void update(float dt) override {
         if (app().input().pressed(SDL_SCANCODE_TAB) || app().input().pressed(SDL_SCANCODE_RETURN))
             app().setScene(std::make_unique<ShowcaseScene>());
         if (app().input().pressed(SDL_SCANCODE_ESCAPE)) app().quit();
+        // Space skips the reveal, or replays it once the text is complete.
+        if (app().input().pressed(SDL_SCANCODE_SPACE)) {
+            if (m_typewriter.done()) m_typewriter.start(kDialogue);
+            else m_typewriter.skip();
+        }
+        m_typewriter.update(dt);
+        m_time += dt;
     }
     void renderOverlay(Renderer& r) override {
         Overlay2D& ov = r.overlay();
@@ -203,17 +284,168 @@ public:
         const char* title = "STANDARD ENGINE";
         vec2 ts = ov.measureText(title, 5.0f);
         ov.text({(s.x - ts.x) * 0.5f, s.y * 0.18f}, title, vec4(1.0f), 5.0f);
-        const char* sub = "Press Enter or Tab to start";
-        vec2 ss = ov.measureText(sub, 2.0f);
-        ov.text({(s.x - ss.x) * 0.5f, s.y * 0.78f}, sub, {1, 1, 1, 0.7f}, 2.0f);
+
+        // Slow pulsing fade, recorded first but drawn above everything else.
+        float pulse = 0.125f * (1.0f - std::cos(m_time * 2.0f * 3.14159265f / 4.0f));
+        ov.fullscreenFade({0.02f, 0.03f, 0.08f, pulse});
+
+        TextStyle centred;
+        centred.color = {1, 1, 1, 0.7f};
+        ov.textCentered({s.x * 0.5f, s.y * 0.64f}, "Press Enter or Tab to start", centred);
+
+        // Dialogue box near the bottom, text revealed by the typewriter.
+        const float margin = 40.0f, pad = 18.0f;
+        const float boxW = std::min(900.0f, static_cast<float>(s.x) - 2.0f * margin);
+        const float boxH = 170.0f;
+        const vec2 boxPos{(s.x - boxW) * 0.5f, s.y - boxH - margin};
+        ov.rect(boxPos, {boxW, boxH}, {0.05f, 0.06f, 0.12f, 0.78f});
+        ov.rectOutline(boxPos, {boxW, boxH}, {1.0f, 0.76f, 0.48f, 0.9f}, 2.0f);
+        TextStyle speaker;
+        speaker.color = color::hex(0xffc27a, 1.0f);
+        ov.textBlock(boxPos + vec2(pad, pad), "LANTERN KEEPER", 0.0f, speaker);
+        TextStyle body;
+        body.lineSpacing = 1.25f;
+        body.shadowColor = {0, 0, 0, 0.8f};
+        ov.textBlock(boxPos + vec2(pad, pad + 30.0f), m_typewriter.text(), boxW - 2.0f * pad, body,
+                     m_typewriter.visibleChars());
+        TextStyle hint;
+        hint.color = {1, 1, 1, 0.5f};
+        hint.align = TextAlign::Right;
+        ov.textBlock(boxPos + vec2(boxW - pad, boxH - pad - 14.0f),
+                     m_typewriter.done() ? "Space: replay" : "Space: skip >", 0.0f, hint);
     }
 
 private:
+    static constexpr const char* kDialogue =
+        "Welcome, traveller. The lanterns along this road were lit long before the engine was "
+        "written, and they will burn long after it ships. Mind the bubbles - they pop when you "
+        "least expect it.";
     MeshRef m_cube;
     Entity m_spinner = kNullEntity;
+    Typewriter m_typewriter;
+    float m_time = 0.0f;
+};
+
+// First-person room: walk with WASD + mouse, collide with walls and props,
+// look at the cube and press E. Key 1 returns to the showcase.
+class WalkScene : public Scene {
+public:
+    void onEnter() override {
+        auto& r = app().renderer();
+        m_cube = r.createMesh(primitives::cube());
+        m_sphere = r.createMesh(primitives::sphere(0.5f, 32, 16));
+        m_floor = r.createMesh(primitives::plane(kRoomX, kRoomZ, 1));
+
+        environment.clearColor = color::hex(0x05060a);
+        environment.ambient = color::hex(0x20222c);
+
+        World& w = world();
+        w.add<MeshRenderer>(w.create("Floor"), m_floor, Material{color::hex(0x4a4640, 1.0f)});
+
+        const vec4 wallColor = color::hex(0x8a8474, 1.0f);
+        const float hx = kRoomX * 0.5f, hz = kRoomZ * 0.5f, t = 0.3f;
+        addBox("Wall N", {0.0f, kWallH * 0.5f, -hz - t * 0.5f}, {kRoomX + 2 * t, kWallH, t}, wallColor, kLayerWall);
+        addBox("Wall S", {0.0f, kWallH * 0.5f, hz + t * 0.5f}, {kRoomX + 2 * t, kWallH, t}, wallColor, kLayerWall);
+        addBox("Wall W", {-hx - t * 0.5f, kWallH * 0.5f, 0.0f}, {t, kWallH, kRoomZ}, wallColor, kLayerWall);
+        addBox("Wall E", {hx + t * 0.5f, kWallH * 0.5f, 0.0f}, {t, kWallH, kRoomZ}, wallColor, kLayerWall);
+        // Thin 0.1 m partition: the controller must not tunnel through it.
+        addBox("Partition", {-2.0f, kWallH * 0.5f, -1.0f}, {0.1f, kWallH, 3.0f}, color::hex(0x6f7f8a, 1.0f), kLayerWall);
+
+        const vec3 pillars[3] = {{2.5f, 0.0f, -2.0f}, {2.5f, 0.0f, 1.5f}, {-3.5f, 0.0f, 2.0f}};
+        for (const vec3& p : pillars)
+            addBox("Pillar", p + vec3(0.0f, kWallH * 0.5f, 0.0f), {0.5f, kWallH, 0.5f}, color::hex(0x9a7f62, 1.0f), kLayerWall);
+
+        Entity ball = w.create(Transform{{1.4f, 0.6f, -2.8f}, quat(1, 0, 0, 0), vec3(1.2f)}, "Ball");
+        w.add<MeshRenderer>(ball, m_sphere, Material{color::hex(0x5f8fd0, 1.0f)});
+        w.add<Collider>(ball, Collider::sphere(0.5f)); // radius scales with the entity: 0.6 m
+
+        m_prop = addBox("Strange Cube", {0.0f, 0.9f, -3.4f}, vec3(0.5f), kPropColors[0], kLayerInteractable);
+        // A pedestal under it, so the cube sits at eye level-ish.
+        addBox("Pedestal", {0.0f, 0.325f, -3.4f}, {0.6f, 0.65f, 0.6f}, color::hex(0x55504a, 1.0f), kLayerWall);
+
+        w.add<PointLightComponent>(w.create(Transform{{-2.5f, 2.4f, 2.0f}}), PointLightComponent{color::hex(0xffc27a), 2.2f, 9.0f});
+        w.add<PointLightComponent>(w.create(Transform{{2.0f, 2.4f, -2.5f}}), PointLightComponent{color::hex(0x9fc4ff), 2.0f, 9.0f});
+
+        m_player.setPosition({0.0f, 0.0f, 2.5f});
+        m_player.lookAt({0.0f, 1.0f, -3.4f});
+        m_player.applyToCamera(camera, 1.0f);
+    }
+
+    void onExit() override { app().window().setRelativeMouse(false); }
+
+    void fixedUpdate(float dt) override { m_player.fixedUpdate(world(), app().input(), dt); }
+
+    void update(float dt) override {
+        Input& in = app().input();
+        if (in.pressed(SDL_SCANCODE_ESCAPE)) app().quit();
+        if (in.pressed(SDL_SCANCODE_1)) app().setScene(std::make_unique<ShowcaseScene>());
+        if (in.pressed(SDL_SCANCODE_L)) m_player.setLocked(!m_player.locked());
+
+        m_player.update(in, app().window(), dt);
+
+        m_hover = m_player.probe(world()).entity;
+        if (m_hover != kNullEntity && !m_player.locked() && in.pressed(SDL_SCANCODE_E)) {
+            m_propColor = (m_propColor + 1) % 2;
+            world().get<MeshRenderer>(m_prop).material.color = kPropColors[m_propColor];
+        }
+    }
+
+    void render(Renderer& renderer, float alpha) override {
+        m_player.applyToCamera(camera, alpha);
+        Scene::render(renderer, alpha);
+    }
+
+    void renderOverlay(Renderer& r) override {
+        Overlay2D& ov = r.overlay();
+        vec2 size = vec2(r.frameSize());
+        vec2 centre = size * 0.5f;
+
+        // Crosshair dot; brighter when something can be used.
+        bool hot = m_hover != kNullEntity;
+        ov.rect(centre - vec2(3.0f), vec2(6.0f), {0, 0, 0, 0.5f});
+        ov.rect(centre - vec2(2.0f), vec2(4.0f), hot ? color::hex(0xffc27a, 1.0f) : vec4(1, 1, 1, 0.8f));
+
+        if (hot) {
+            std::string label = "E: ";
+            if (const Name* n = world().tryGet<Name>(m_hover)) label += n->value;
+            vec2 ls = ov.measureText(label, 2.0f);
+            ov.text({centre.x - ls.x * 0.5f, centre.y + 24.0f}, label, vec4(1.0f), 2.0f);
+        }
+        if (m_player.locked()) {
+            const char* locked = "LOCKED";
+            vec2 ls = ov.measureText(locked, 3.0f);
+            ov.text({centre.x - ls.x * 0.5f, 48.0f}, locked, color::hex(0xff6a6a, 1.0f), 3.0f);
+        }
+
+        const char* help = "WASD walk  Shift run  Mouse look  E use  L lock  1 showcase  Esc quit";
+        vec2 ts = ov.measureText(help, 2.0f);
+        ov.rect({0, size.y - ts.y - 16.0f}, {size.x, ts.y + 16.0f}, {0, 0, 0, 0.5f});
+        ov.text({12, size.y - ts.y - 8.0f}, help, {1, 1, 1, 0.9f}, 2.0f);
+    }
+
+private:
+    static constexpr float kRoomX = 10.0f;
+    static constexpr float kRoomZ = 8.0f;
+    static constexpr float kWallH = 3.0f;
+    static inline const vec4 kPropColors[2] = {color::hex(0xd05f5f, 1.0f), color::hex(0x5fd08a, 1.0f)};
+
+    // Unit cube scaled to `size`, with a matching box collider on `layer`.
+    Entity addBox(const char* name, const vec3& centre, const vec3& size, const vec4& tint, u32 layer) {
+        Entity e = world().create(Transform{centre, quat(1, 0, 0, 0), size}, name);
+        world().add<MeshRenderer>(e, m_cube, Material{tint});
+        world().add<Collider>(e, Collider::box(vec3(0.5f), layer));
+        return e;
+    }
+
+    MeshRef m_cube, m_sphere, m_floor;
+    FirstPersonController m_player;
+    Entity m_prop = kNullEntity;
+    Entity m_hover = kNullEntity;
+    int m_propColor = 0;
 };
 
 std::unique_ptr<Scene> ShowcaseScene::makeTitle() { return std::make_unique<TitleScene>(); }
+std::unique_ptr<Scene> ShowcaseScene::makeWalk() { return std::make_unique<WalkScene>(); }
 
 } // namespace
 
@@ -224,7 +456,16 @@ int main(int argc, char** argv) {
         cfg.window.width = 1280;
         cfg.window.height = 720;
         Application app(cfg, argc, argv);
-        app.setScene(std::make_unique<ShowcaseScene>());
+        // SD_SANDBOX_SCENE picks the starting scene (default: the showcase).
+        const char* sceneEnv = SDL_getenv("SD_SANDBOX_SCENE");
+        const std::string startScene = sceneEnv ? sceneEnv : "";
+        if (startScene == "walk") {
+            app.setScene(std::make_unique<WalkScene>());
+        } else if (startScene == "title") {
+            app.setScene(std::make_unique<TitleScene>());
+        } else {
+            app.setScene(std::make_unique<ShowcaseScene>());
+        }
         return app.run();
     } catch (const std::exception& e) {
         SD_ERROR("Fatal: {}", e.what());

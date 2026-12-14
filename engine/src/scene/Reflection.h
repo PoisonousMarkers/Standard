@@ -147,6 +147,9 @@ struct Field {
 struct SerializeContext {
     // MeshRef fields are saved as their name in this library and looked up in it on load.
     MeshLibrary* meshes = nullptr;
+    // Loads a model by asset path for ModelRenderer (e.g. Renderer::loadModel).
+    // Without it models are saved by path but not loaded.
+    std::function<Ref<struct Model>(const std::string&)> loadModel = {};
 
     // Set by the scene loader: turns an entity id from the file into the entity
     // that was created for it. Custom fromJson functions call resolve().
@@ -203,7 +206,7 @@ private:
 // The global registry. The built-in components are registered on first use.
 ComponentRegistry& components();
 
-// Name, Transform, Parent, MeshRenderer, PointLight. Safe to call more than once.
+// Name, Transform, Parent, MeshRenderer, ModelRenderer, PointLight, Collider. Safe to call more than once.
 void registerBuiltinComponents();
 
 // Building blocks for custom json() functions (the built-in field types use them

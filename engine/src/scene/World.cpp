@@ -1,8 +1,56 @@
 #include "scene/World.h"
 #include "render/Renderer.h"
 #include <algorithm>
+#include <cmath>
+#include <limits>
 
 namespace sd {
+
+namespace {
+
+vec3 colliderCenter(const Transform& t, const Collider& c) { return t.position + c.offset; }
+
+AABB colliderBox(const Transform& t, const Collider& c) {
+    return AABB::fromCenterHalf(colliderCenter(t, c), c.halfExtents * glm::abs(t.scale));
+}
+
+Sphere colliderSphere(const Transform& t, const Collider& c) {
+    vec3 s = glm::abs(t.scale);
+    return Sphere{colliderCenter(t, c), c.radius * std::max(s.x, std::max(s.y, s.z))};
+}
+
+// Slab test that also reports the face of entry. Starting inside gives t = 0.
+bool rayBox(const Ray& ray, const AABB& box, float& tOut, vec3& normalOut) {
+    float tmin = 0.0f;
+    float tmax = std::numeric_limits<float>::max();
+    int axis = -1;
+    for (int i = 0; i < 3; ++i) {
+        if (std::abs(ray.direction[i]) < 1e-8f) {
+            if (ray.origin[i] < box.min[i] || ray.origin[i] > box.max[i]) return false;
+            continue;
+        }
+        float inv = 1.0f / ray.direction[i];
+        float t1 = (box.min[i] - ray.origin[i]) * inv;
+        float t2 = (box.max[i] - ray.origin[i]) * inv;
+        if (t1 > t2) std::swap(t1, t2);
+        if (t1 > tmin) {
+            tmin = t1;
+            axis = i;
+        }
+        tmax = std::min(tmax, t2);
+        if (tmin > tmax) return false;
+    }
+    tOut = tmin;
+    if (axis < 0) {
+        normalOut = -ray.direction; // origin inside the box
+    } else {
+        normalOut = vec3(0.0f);
+        normalOut[axis] = ray.direction[axis] > 0.0f ? -1.0f : 1.0f;
+    }
+    return true;
+}
+
+} // namespace
 
 Entity World::create(const std::string& name) { return create(Transform{}, name); }
 
@@ -145,6 +193,83 @@ void World::render(Renderer& renderer, float alpha) {
         if (!mr.visible || !mr.mesh || pendingDestroy(e)) continue;
         renderer.drawMesh(*mr.mesh, interpolatedWorldMatrix(e, alpha), mr.material);
     }
+
+    for (auto [e, t, mr] : m_registry.view<Transform, ModelRenderer>().each()) {
+        if (!mr.visible || !mr.model || pendingDestroy(e)) continue;
+        mat4 world = interpolatedWorldMatrix(e, alpha);
+        for (const ModelPart& part : mr.model->parts) {
+            Material m = part.material;
+            m.color *= mr.tint;
+            renderer.drawMesh(*part.mesh, world * part.transform, m);
+        }
+    }
+}
+
+void World::setActive(Entity e, bool active) {
+    if (!valid(e)) return;
+    if (auto* mr = m_registry.try_get<MeshRenderer>(e)) mr->visible = active;
+    if (auto* model = m_registry.try_get<ModelRenderer>(e)) model->visible = active;
+    if (auto* light = m_registry.try_get<PointLightComponent>(e)) light->enabled = active;
+    if (auto* col = m_registry.try_get<Collider>(e)) col->enabled = active;
+}
+
+RayHit World::raycast(const Ray& ray, float maxDistance, u32 layerMask, Entity ignore, bool includeTriggers) const {
+    RayHit best;
+    float bestDistance = maxDistance;
+    for (auto [e, local, c] : m_registry.view<const Transform, const Collider>().each()) {
+        if (!c.enabled || (c.layer & layerMask) == 0 || e == ignore) continue;
+        if (c.isTrigger && !includeTriggers) continue;
+        if (pendingDestroy(e)) continue;
+        const Transform t = colliderTransform(e, local);
+
+        float distance = 0.0f;
+        vec3 normal{0.0f};
+        if (c.shape == Collider::Shape::Box) {
+            if (!rayBox(ray, colliderBox(t, c), distance, normal)) continue;
+        } else {
+            Sphere s = colliderSphere(t, c);
+            auto hit = geom::raycast(ray, s);
+            if (!hit) continue;
+            distance = *hit;
+            normal = distance > 0.0f ? (ray.origin + ray.direction * distance - s.center) / s.radius : -ray.direction;
+        }
+        if (distance > bestDistance || (best && distance >= bestDistance)) continue;
+        bestDistance = distance;
+        best.entity = e;
+        best.distance = distance;
+        best.point = ray.origin + ray.direction * distance;
+        best.normal = normal;
+    }
+    return best;
+}
+
+std::vector<Entity> World::overlapSphere(const Sphere& s, u32 layerMask, bool includeTriggers) const {
+    std::vector<Entity> result;
+    for (auto [e, local, c] : m_registry.view<const Transform, const Collider>().each()) {
+        if (!c.enabled || (c.layer & layerMask) == 0) continue;
+        if (c.isTrigger && !includeTriggers) continue;
+        if (pendingDestroy(e)) continue;
+        const Transform t = colliderTransform(e, local);
+        bool hit = c.shape == Collider::Shape::Box ? geom::overlaps(s, colliderBox(t, c))
+                                                   : geom::overlaps(s, colliderSphere(t, c));
+        if (hit) result.push_back(e);
+    }
+    return result;
+}
+
+Transform World::colliderTransform(Entity e, const Transform& local) const {
+    // Children of other entities collide where they are in the world.
+    return parent(e) == kNullEntity ? local : Transform::fromMatrix(worldMatrix(e));
+}
+
+AABB World::colliderBounds(Entity e) const {
+    if (!valid(e)) return {};
+    const Collider* c = m_registry.try_get<Collider>(e);
+    if (!c) return {};
+    const Transform t = colliderTransform(e, m_registry.get<Transform>(e));
+    if (c->shape == Collider::Shape::Box) return colliderBox(t, *c);
+    Sphere s = colliderSphere(t, *c);
+    return AABB::fromCenterHalf(s.center, vec3(s.radius));
 }
 
 } // namespace sd

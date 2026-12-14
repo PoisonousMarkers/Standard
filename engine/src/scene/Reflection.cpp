@@ -1,4 +1,5 @@
 #include "scene/Reflection.h"
+#include "render/Model.h"
 #include "core/Log.h"
 #include "render/MeshLibrary.h"
 #include "scene/Components.h"
@@ -283,6 +284,39 @@ void registerBuiltinComponents() {
         .field("Radius", &PointLightComponent::radius, {.min = 0, .max = 1000, .speed = 0.1f})
         .field("Offset", &PointLightComponent::offset, {.speed = 0.05f, .tooltip = "Relative to the entity"})
         .field("Enabled", &PointLightComponent::enabled);
+
+    // The model is saved by its asset path and loaded through ctx.loadModel.
+    reflect<ModelRenderer>("ModelRenderer")
+        .category("Rendering")
+        .field("Tint", &ModelRenderer::tint, {.hint = Hint::Color})
+        .field("Visible", &ModelRenderer::visible)
+        .json(
+            [](const ModelRenderer& m, Json& out, const SerializeContext&) {
+                out["Model"] = m.model ? m.model->name : std::string();
+                out["Tint"] = toJson(m.tint);
+                out["Visible"] = m.visible;
+            },
+            [](ModelRenderer& m, const Json& in, const SerializeContext& ctx) {
+                if (auto it = in.find("Model"); it != in.end() && it->is_string() && !it->get<std::string>().empty()) {
+                    std::string path = it->get<std::string>();
+                    if (ctx.loadModel) m.model = ctx.loadModel(path);
+                    if (!m.model) SD_WARN("ModelRenderer: could not load model '{}'", path);
+                }
+                if (auto it = in.find("Tint"); it != in.end()) fromJson(*it, m.tint);
+                if (auto it = in.find("Visible"); it != in.end() && it->is_boolean()) m.visible = it->get<bool>();
+            });
+
+    reflect<Collider>("Collider")
+        .category("Physics")
+        .field("Shape", &Collider::shape, enumNames({"Box", "Sphere"}))
+        .field("Half Extents", &Collider::halfExtents, {.min = 0, .max = 1000, .speed = 0.01f, .tooltip = "Box only; multiplied by the entity scale"})
+        .field("Radius", &Collider::radius, {.min = 0, .max = 1000, .speed = 0.01f, .tooltip = "Sphere only"})
+        .field("Offset", &Collider::offset, {.speed = 0.01f})
+        // Layer bits (u32) edited as an int: same bits, and int/unsigned may alias.
+        .field("Layer", [](Collider& c) -> int& { return reinterpret_cast<int&>(c.layer); },
+               {.tooltip = "Bit flags: 1 default, 2 wall, 4 interactable, 8 trigger"})
+        .field("Enabled", &Collider::enabled)
+        .field("Is Trigger", &Collider::isTrigger);
 }
 
 } // namespace sd

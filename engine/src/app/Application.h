@@ -9,6 +9,7 @@
 //       return app.run();
 //   }
 #include "core/FixedTimestep.h"
+#include "core/Tween.h"
 #include "core/Types.h"
 #include "input/Input.h"
 #include "platform/Window.h"
@@ -93,6 +94,10 @@ public:
     Renderer& renderer() { return *m_renderer; }
     GpuDevice& gpu() { return *m_gpu; }
     Audio& audio() { return *m_audio; }
+    // Tweens and timers that outlive scenes (e.g. a screen fade across a scene
+    // switch). Per frame: Scene::update, then the scene's tweens, then these, then
+    // render. Cleared at shutdown after the last scene exits.
+    Tweens& tweens() { return m_tweens; }
     const FrameTiming& timing() const { return m_timing; }
     double fixedStep() const { return m_timestep.stepSeconds(); }
 
@@ -125,6 +130,7 @@ private:
     Input m_input;
     FixedTimestep m_timestep;
     FrameTiming m_timing;
+    Tweens m_tweens;
 
     std::vector<std::unique_ptr<AppLayer>> m_layers;
     bool m_paused = false;
