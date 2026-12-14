@@ -1,10 +1,25 @@
 name: CI
 
+# Actions minutes are metered on this private repository (Windows minutes count double), so only
+# the cheap job runs automatically:
+#   pull request (not draft)  -> Linux GCC Debug unit tests
+#   push to main              -> the same, plus the render and gameplay tests
+#   Run workflow (manual)     -> pick "full" for everything: Windows, Clang Release, ASan, benchmarks
+# Changes that only touch Markdown or docs/ start nothing.
 on:
   push:
-    branches: [main, 'game/**', 'demo/**']
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE', '.gitignore']
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE', '.gitignore']
   workflow_dispatch:
+    inputs:
+      suite:
+        description: "quick = Linux unit + render tests; full = every job"
+        type: choice
+        options: [quick, full]
+        default: full
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -25,7 +40,9 @@ env:
 jobs:
   windows:
     name: Windows MSVC (${{ matrix.config }})
+    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'full'
     runs-on: windows-2025 # Visual Studio 2026, matches the "windows" preset
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -45,18 +62,55 @@ jobs:
           name: tests-windows-${{ matrix.config }}
           path: build/windows/junit.xml
           if-no-files-found: ignore
+          retention-days: 7
+
+  unit:
+    name: Linux GCC Debug
+    # The one job that runs on every pull request (drafts excepted) and every push to main.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install packages
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq $LINUX_PACKAGES
+      - name: Compiler cache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ninja-debug
+          max-size: 400M
+          # Only main writes the cache; branches read main's, so they don't fill the 10 GB quota.
+          save: ${{ github.ref == 'refs/heads/main' }}
+      - name: Configure
+        run: cmake --preset ninja-debug -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+      - name: Build
+        run: cmake --build --preset ninja-debug
+      - name: Unit tests
+        run: ctest --preset ninja-debug -L unit --output-junit junit.xml
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tests-linux-ninja-debug
+          path: build/*/junit.xml
+          if-no-files-found: ignore
+          retention-days: 7
 
   linux:
     name: Linux ${{ matrix.name }}
+    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'full'
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: GCC Debug
-            preset: ninja-debug
-            cc: gcc
-            cxx: g++
           - name: Clang Release
             preset: ninja-release
             cc: clang
@@ -69,6 +123,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install packages
         run: sudo apt-get update -qq && sudo apt-get install -y -qq $LINUX_PACKAGES
+      - name: Compiler cache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ${{ matrix.preset }}
+          max-size: 400M
+          # Only main writes the cache; branches read main's, so they don't fill the 10 GB quota.
+          save: ${{ github.ref == 'refs/heads/main' }}
       - name: Configure
         run: cmake --preset ${{ matrix.preset }} -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
       - name: Build
@@ -82,14 +143,27 @@ jobs:
           name: tests-linux-${{ matrix.preset }}
           path: build/*/junit.xml
           if-no-files-found: ignore
+          retention-days: 7
 
   render:
     name: Render and gameplay tests (lavapipe)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
       - uses: actions/checkout@v4
       - name: Install packages
         run: sudo apt-get update -qq && sudo apt-get install -y -qq $LINUX_PACKAGES mesa-vulkan-drivers xvfb
+      - name: Compiler cache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ninja-render
+          max-size: 400M
+          # Only main writes the cache; branches read main's, so they don't fill the 10 GB quota.
+          save: ${{ github.ref == 'refs/heads/main' }}
       - name: Configure
         run: cmake --preset ninja-render
       - name: Build
@@ -105,14 +179,27 @@ jobs:
           name: render-captures
           path: build/render/render_out/
           if-no-files-found: ignore
+          retention-days: 7
 
   bench:
     name: Benchmarks (Linux Release)
+    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'full'
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
       - uses: actions/checkout@v4
       - name: Install packages
         run: sudo apt-get update -qq && sudo apt-get install -y -qq $LINUX_PACKAGES
+      - name: Compiler cache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: bench
+          max-size: 400M
+          # Only main writes the cache; branches read main's, so they don't fill the 10 GB quota.
+          save: ${{ github.ref == 'refs/heads/main' }}
       - name: Configure
         run: cmake --preset ninja-release -DSD_BUILD_SANDBOX=OFF -DSD_BUILD_EDITOR=OFF -DSD_BUILD_TESTS=OFF -DSD_BUILD_GAMES=OFF
       - name: Build
@@ -128,3 +215,4 @@ jobs:
           path: |
             bench.json
             bench.md
+          retention-days: 7
