@@ -47,6 +47,9 @@ constexpr float kWallT = 0.2f;
 constexpr float kDoorH = 2.2f;
 constexpr float kCellarY = -4.0f;
 constexpr float kCellarH = 2.2f;
+// The PBR renderer's lights fall off inverse-square: every LightCtl base is scaled by this.
+constexpr float kLightGain = 2.6f;
+constexpr float kFlameGlow = 12.0f; // emissiveIntensity for small flames (they bloom)
 
 // Yaw (radians, 0 faces -Z) that turns a model's front toward a direction on XZ.
 float yawToward(vec3 d) { return std::atan2(-d.x, -d.z); }
@@ -219,9 +222,13 @@ struct Options {
     bool selftest = false; // --selftest / --selftest-a play the game by script and save screenshots
     char path = 'B';       // which ending the self test drives
     int speed = 1;         // simulation steps per frame (self tests default to 4)
+    bool captureTitle = false; // --capture-title: save relief_title.png from the title screen and quit
 };
 Options g_options;
 int g_exitCode = 0;
+bool g_finishedOnce = false;  // an ending has been seen this session (the title then gets Wick's line)
+bool g_titleMusicOn = false;  // the title screen left mus_dusk playing for the porch to pick up
+std::unique_ptr<Scene> makeTitleScene();
 
 // ---------------------------------------------------------------------------
 // The game scene
@@ -258,6 +265,15 @@ public:
 
         m_carriedLight = light({0, 0, 0}, 0xFFD9A0, 1.2f, 7.0f, 0.02f, 5.0f);
         world().get<PointLightComponent>(m_carriedLight).enabled = false;
+        world().get<PointLightComponent>(m_carriedLight).volumetric = 0.3f; // do not haze your own view
+        world().get<PointLightComponent>(m_carriedLight).castShadows = false;
+        // Small fill lights on the people: no shadow maps, a little glow in the fog.
+        for (Entity e : {m_wickLight, m_tallowLight, m_snuffLight, m_newcomerLight}) {
+            auto& pl = world().get<PointLightComponent>(e);
+            pl.castShadows = false;
+            pl.volumetric = 0.5f;
+        }
+        setupLook();
 
         m_state.give("papers");
         m_state.set("clock_min", 340);
@@ -268,19 +284,36 @@ public:
         applyAreaImmediate(areaAt(m_player.feet()));
 
         m_musicId = "mus_dusk";
-        app().audio().playMusic(sound("mus_dusk"), currentMusicVolume(), 3.0f);
+        if (g_titleMusicOn && app().audio().musicPlaying()) app().audio().fadeMusicTo(currentMusicVolume(), 2.0f);
+        else app().audio().playMusic(sound("mus_dusk"), currentMusicVolume(), 3.0f);
+        g_titleMusicOn = false;
         m_ambienceId = "amb_wind";
         app().audio().playAmbience(sound("amb_wind"), ambienceVolume(), 3.0f);
 
         m_fade = 1.0f;
-        drive(m_fadeTween, m_fade, 0.0f, 2.5f);
-        m_titleTimer = 6.0f;
+        drive(m_fade, 0.0f, 2.5f);
+        m_titleTimer = g_options.selftest ? 6.0f : 0.0f; // the title screen has already said it
 
         if (g_options.selftest) buildSelftest();
         else {
             app().window().setRelativeMouse(true);
             m_skipLook = 2;
         }
+    }
+
+    // The look of the house under the HDR renderer: dark, cold shadows, warm flames.
+    void setupLook() {
+        environment.fogLightScattering = 0.25f;
+        environment.fogNoise = 0.3f;
+        auto& post = environment.post;
+        post.exposureTarget = 0.1f;
+        post.maxExposure = 1.5f; // a black room stays black instead of adapting up to grey haze
+        post.shadowTint = vec3(-0.01f, 0.0f, 0.025f);
+        post.highlightTint = vec3(0.03f, 0.012f, -0.015f);
+        post.filmGrain = 0.045f;
+        post.vignette = 0.45f;
+        post.chromaticAberration = 0.15f;
+        post.bloomIntensity = 0.07f;
     }
 
     void onExit() override {
@@ -293,7 +326,7 @@ public:
         if (m_paused) return;
         for (int i = 0; i < g_options.speed; ++i) {
             if (g_options.selftest) driveWalker();
-            m_player.walkSpeed = canMove() ? kWalkSpeed : 0.0f;
+            m_player.setMovementLocked(!canMove());
             vec3 before = m_player.feet();
             m_player.fixedUpdate(world(), app().input(), dt);
             m_stepDistance += glm::length(m_player.feet() - before);
@@ -378,10 +411,12 @@ private:
         app().audio().fadeMusicTo(m_paused ? 0.25f * currentMusicVolume() : currentMusicVolume(), 0.3f);
     }
 
+    // After an end card: back to the title screen.
     void restart() {
+        g_finishedOnce = true;
         app().audio().stopAllSounds();
         app().audio().stopMusic(0.5f);
-        app().setScene(std::make_unique<ReliefScene>());
+        app().setScene(makeTitleScene());
     }
 
     // One step of everything that is not walking: timers, rules, dialogue, world, lights.
@@ -407,17 +442,19 @@ private:
         apply(0.0f);
         return m_tw.custom(std::max(duration, 1e-3f), std::move(apply));
     }
-    // Animate a member float, replacing whatever tween was driving it before.
-    void drive(TweenId& slot, float& value, float target, float seconds) {
-        m_tw.cancel(slot);
-        slot = m_tw.to(value, target, seconds);
-    }
+    // Animate a member float. Tweens::to replaces whatever tween was driving it before.
+    void drive(float& value, float target, float seconds) { m_tw.to(value, target, seconds); }
     void after(float seconds, std::function<void()> fn) { m_tw.after(seconds, std::move(fn)); }
 
     // ----- construction helpers ------------------------------------------------
 
     Material mat(unsigned hex, float a = 1.0f) { return Material{rgba(hex, a)}; }
-    Material glow(unsigned hex, float strength = 1.0f) { return Material{rgba(hex), rgb(hex) * strength}; }
+    Material glow(unsigned hex, float strength = 1.0f, float intensity = 1.0f) {
+        Material m{rgba(hex), rgb(hex) * strength};
+        m.emissiveIntensity = intensity;
+        m.castShadows = false; // emitters sit around their own light
+        return m;
+    }
 
     // A visible box. `layer` != 0 also makes it a collider on that layer.
     Entity block(vec3 center, vec3 size, const Material& m, u32 layer = 0) {
@@ -588,7 +625,7 @@ private:
         // The post lamp.
         vec3 post{-1.7f, 0.0f, 10.3f};
         block(post + vec3(0, 1.2f, 0), {0.15f, 2.4f, 0.15f}, mat(0x2A2620), kLayerDefault);
-        ball(post + vec3(0, 2.5f, 0), 0.15f, glow(0xFFC47A, 1.4f));
+        ball(post + vec3(0, 2.5f, 0), 0.15f, glow(0xFFC47A, 1.4f, kFlameGlow));
         light(post + vec3(0, 2.5f, 0), 0xFFC47A, 1.2f, 8.0f, 0.05f, 0.7f);
         addInteractable("post_lamp", post + vec3(0, 1.4f, 0), {0.4f, 2.8f, 0.4f}, [this](const std::string& sel) {
             if (!sel.empty()) return tap();
@@ -630,6 +667,7 @@ private:
         m_lampDoorSolid = solid({0, 1.1f, -5.0f}, {1.2f, 2.2f, 0.16f}, kLayerWall);
         addInteractable("lamp_door", {0, 1.1f, -5.0f}, {1.2f, 2.2f, 0.36f}, [this](const std::string&) {
             if (m_lampDoorMoving) return;
+            if (m_lampDoorOpen && playerInLampDoorway()) return sfx("clunk"); // the leaf would close on you
             sfx("door_creak", 0.8f);
             bool open = !m_lampDoorOpen;
             m_lampDoorOpen = open;
@@ -722,7 +760,7 @@ private:
             const RowDef& d = defs[n - 1];
             // Lanterns face the room (+X) so their tag plates show.
             Entity body = prop("lantern", base, -math::kPi * 0.5f, {0, 0.1f, 0}, {0.12f, 0.2f, 0.12f}, 0x3A3020);
-            Entity flame = block(base + vec3(0, 0.075f, 0), vec3(d.flameSize), glow(d.flame, d.strength));
+            Entity flame = block(base + vec3(0, 0.075f, 0), vec3(d.flameSize), glow(d.flame, d.strength, kFlameGlow));
             m_rowBody[n - 1] = body;
             m_rowFlame[n - 1] = flame;
             std::string id = n <= 6 ? "row_" + std::to_string(n) : "row_slot_7";
@@ -733,8 +771,9 @@ private:
         setVisible(m_rowFlame[6], false);
 
         light({0, 2.7f, 0}, 0xFFB070, 0.8f, 9.0f, 0.04f, 0.6f);
-        light({-3.5f, 1.4f, 2.2f}, 0xFFD9A0, 0.5f, 3.0f, 0.08f, 2.0f);
+        Entity rowGlowA = light({-3.5f, 1.4f, 2.2f}, 0xFFD9A0, 0.5f, 3.0f, 0.08f, 2.0f);
         m_rowGlowB = light({-3.5f, 1.4f, -1.2f}, 0xA01808, 0.4f, 3.0f, 0.12f, 1.3f);
+        for (Entity e : {rowGlowA, m_rowGlowB}) world().get<PointLightComponent>(e).castShadows = false; // accents: save shadow maps
     }
 
     void buildKitchen() {
@@ -759,7 +798,8 @@ private:
         prop("table", {-6.5f, 0.0f, -2.0f}, 0.0f, {0, 0.375f, 0}, {1.8f, 0.75f, 0.9f}, 0x3E3022);
         solid({-6.5f, 0.375f, -2.0f}, {1.8f, 0.75f, 0.9f});
         block({-6.9f, 0.8f, -2.1f}, {0.25f, 0.1f, 0.25f}, mat(0x5A5048)); // a bowl
-        light({-8.95f, 0.6f, -3.0f}, 0xFF6A20, 1.4f, 6.0f, 0.15f, 7.0f);
+        // The firebox glow sits inside the range: it must not be shadowed by it.
+        world().get<PointLightComponent>(light({-8.95f, 0.6f, -3.0f}, 0xFF6A20, 1.4f, 6.0f, 0.15f, 7.0f)).castShadows = false;
     }
 
     void buildPantry() {
@@ -815,7 +855,7 @@ private:
         world().get<Collider>(m_hatchLidSolid).enabled = false;
         addInteractable("hatch", {-8.5f, 0.08f, 3.5f}, {1.2f, 0.2f, 1.2f}, [this](const std::string&) { useHatch(); });
 
-        light({-8.5f, 2.6f, 3.0f}, 0x8090A0, 0.5f, 4.0f, 0.03f, 0.4f);
+        light({-8.5f, 2.6f, 3.0f}, 0x8090A0, 0.75f, 4.5f, 0.03f, 0.4f);
     }
 
     void buildDormitory() {
@@ -854,7 +894,7 @@ private:
                 addInteractable("bed7_blanket", c + vec3(0, 0.4f, 0), {1.9f, 0.7f, 0.8f}, [this](const std::string& sel) { useBed7(sel); });
             }
         }
-        m_dormLight = light({7.0f, 2.7f, 0.0f}, 0x6070A0, 0.6f, 8.0f, 0.02f, 0.3f);
+        m_dormLight = light({7.0f, 2.7f, 0.0f}, 0x6070A0, 0.85f, 8.0f, 0.02f, 0.3f);
     }
 
     void buildLampRoom() {
@@ -877,10 +917,17 @@ private:
         prop("plinth", {0, 0.0f, -8.0f}, 0.0f, {0, 0.5f, 0}, {1.2f, 1.0f, 1.2f}, 0x3A3A3A);
         solid({0, 0.5f, -8.0f}, {1.2f, 1.0f, 1.2f});
         prop("lamp_cage", {0, 1.0f, -8.0f}, 0.0f, {0, 1.0f, 0}, {0.1f, 2.0f, 0.1f}, 0x24221F);
-        m_lampSphere = ball({0, 2.2f, -8.0f}, 0.7f, glow(0xFFD070, 0.6f));
+        m_lampSphere = ball({0, 2.2f, -8.0f}, 0.7f, glow(0xFFD070, 0.6f, 2.0f));
         m_canOnPlinth = prop("oil_can", {0.43f, 1.0f, -7.52f}, math::radians(140.0f), {0, 0.12f, 0}, {0.15f, 0.24f, 0.1f}, 0x7A7A70);
         setVisible(m_canOnPlinth, false);
         m_lampLight = light({0, 2.2f, -8.0f}, 0xFFD070, 0.6f, 14.0f, 0.3f, 0.5f);
+        {
+            // The cage bars throw shafts across the room and through the fog.
+            auto& pl = world().get<PointLightComponent>(m_lampLight);
+            pl.castShadows = true;
+            pl.volumetric = 1.4f;
+            pl.sourceRadius = 0.05f;
+        }
         addInteractableSphere("lamp", {0, 2.2f, -8.0f}, 0.9f, [this](const std::string& sel) { useLamp(sel); });
     }
 
@@ -1003,10 +1050,14 @@ private:
         m_snuff.position = c1 + vec3(0, 0.45f, 0);
         m_snuff.yaw = yawToward(m_cellarCentre - c1);
         addModelPart(m_snuff, "snuff", {0, 0, 0}, {0, 0.18f, 0}, {0.4f, 0.36f, 0.4f}, 0x141210);
-        // Snuff is soot: its smoke takes no light (the engine's specular would make it glint like stone).
+        // Snuff is soot: lit by the PBR shader now, but matte, so the smoke never glints like stone.
         if (auto* mr = world().tryGet<ModelRenderer>(m_snuff.parts[0].e))
             for (ModelPart& part : mr->model->parts)
-                if (part.material.color.a < 0.99f) part.material.unlit = true;
+                if (part.material.color.a < 0.99f) {
+                    part.material.roughness = 1.0f;
+                    part.material.metallic = 0.0f;
+                    part.material.castShadows = false;
+                }
         applyRig(m_snuff);
         m_snuffLight = light(m_snuff.position + vec3(0, 0.2f, 0) + glm::normalize(m_cellarCentre - c1) * 0.25f, 0xA01808, 0.3f, 2.5f, 0.2f, 0.35f);
         addInteractableSphere("snuff", m_snuff.position + vec3(0, 0.25f, 0), 0.5f, [this](const std::string& sel) { talkTo(m_snuffDef, sel); });
@@ -1045,6 +1096,14 @@ private:
         m_wickDef.fallback = "Keep that.";
         m_wickDef.fallbackId = "W_FALLBACK";
         m_wickDef.talk = {
+            node("W_INTRO", [](const GameState& s) { return !s.get("met_wick"); }, NodeMode::Normal,
+                 {"You're the relief? Good.", "Fill the Lamp. Wind the clock. Ring out at six.", "Touch nothing else."},
+                 [this] {
+                     m_state.give("can_empty");
+                     m_state.set("met_wick", 1);
+                     sfx("take");
+                     m_invTimer = 3.0f;
+                 }),
             node("W_SEATED", seqAtLeast(9), NodeMode::Cycle,
                  {"That's it, then.", "Flint.", "I would have stopped you. It doesn't count if I stop you.", "Go down. Your chair is cold. It warms."}),
             node("W_HATCH", seqAtLeast(6), NodeMode::Once,
@@ -1057,14 +1116,6 @@ private:
             node("W_ANSWERED", seqAtLeast(1), NodeMode::Once,
                  {"You answered it.", "Why would you answer it.", "Somebody has made up the seventh bed. I didn't make it up."}),
             node("W_DAWN", dawn, NodeMode::Once, {"Six. Door's open. Go on.", "Don't turn round on the causeway. Not for knocking."}),
-            node("W_INTRO", [](const GameState& s) { return !s.get("met_wick"); }, NodeMode::Normal,
-                 {"You're the relief? Good.", "Fill the Lamp. Wind the clock. Ring out at six.", "Touch nothing else."},
-                 [this] {
-                     m_state.give("can_empty");
-                     m_state.set("met_wick", 1);
-                     sfx("take");
-                     m_invTimer = 3.0f;
-                 }),
             node("W_LATE", seqAtLeast(6), NodeMode::Cycle,
                  {"I'm not guarding it. I'm only standing here.", "Two hundred and twelve. I'm going to keep counting.",
                   "Ring out. Go home. That's all the bell is for. That's all it is for.", "Don't touch them. They feel it."}),
@@ -1095,6 +1146,10 @@ private:
         m_tallowDef.fallback = "That's yours, dear.";
         m_tallowDef.fallbackId = "T_FALLBACK";
         m_tallowDef.talk = {
+            node("T_INTRO", [](const GameState& s) { return !s.get("met_tallow"); }, NodeMode::Normal,
+                 {"Relief. They do keep sending relief.", "It knocks in threes, you'll notice. Nobody answers.",
+                  "It would be rude to answer, wouldn't it.", "Nobody's used Flint. I only mention it."},
+                 [this] { m_state.set("met_tallow", 1); }),
             node("T_SEATED", seqAtLeast(9), NodeMode::Cycle,
                  {"There. Doesn't that sit better.", "Snuff has been so tired, dear.",
                   "I'm oldest now. Somebody will be thorough for me. Somebody always is."}),
@@ -1112,10 +1167,6 @@ private:
                  {"Did you knock back? Oh, you did. I felt it in the pots.", "That's manners.",
                   "The dormitory's through the hall, dear, if you're tired. You will be tired."}),
             node("T_DAWN", dawn, NodeMode::Once, {"Six already. You could go. Most do.", "Most."}),
-            node("T_INTRO", [](const GameState& s) { return !s.get("met_tallow"); }, NodeMode::Normal,
-                 {"Relief. They do keep sending relief.", "It knocks in threes, you'll notice. Nobody answers.",
-                  "It would be rude to answer, wouldn't it.", "Nobody's used Flint. I only mention it."},
-                 [this] { m_state.set("met_tallow", 1); }),
             node("T_LATE", seqAtLeast(5), NodeMode::Cycle,
                  {"Seven knots on that rope. Somebody tied the last one dark.", "Six is for the door, dear. I only mention it.",
                   "I'll be next, you know. After Snuff.", "Somebody will have to be kind to me too."}),
@@ -1207,6 +1258,16 @@ private:
     void interact(Interactable& it) {
         if (!world().get<Collider>(it.collider).enabled) return;
         it.use(m_state.selectedItem());
+    }
+
+    // The player's body overlaps the Lamp Room door, shut or swinging (hinge at x -0.6, leaf 1.2 m, swings to -Z).
+    bool playerInLampDoorway() const {
+        vec3 p = m_player.feet();
+        float r = m_player.radius + 0.05f;
+        bool inFrame = std::abs(p.x) < 0.6f + r && std::abs(p.z + 5.0f) < 0.08f + r;
+        vec2 fromHinge{p.x + 0.6f, p.z + 5.0f};
+        bool inSwing = fromHinge.y < 0.0f && fromHinge.x > -r && glm::length(fromHinge) < 1.2f + r;
+        return inFrame || inSwing;
     }
 
     void setFrontDoor(bool open, float seconds) {
@@ -1304,7 +1365,7 @@ private:
         if (m_mode != Mode::Play) return;
         m_mode = Mode::Cutscene;
         sfx("step_wood_2", 0.5f, 0.8f);
-        drive(m_fadeTween, m_fade, 1.0f, 0.6f);
+        drive(m_fade, 1.0f, 0.6f);
         after(0.3f, [this] { sfx("step_wood_3", 0.5f, 0.75f); });
         after(0.65f, [this, feet, yaw, pitch] {
             m_player.setPosition(feet);
@@ -1312,7 +1373,7 @@ private:
             applyAreaImmediate(areaAt(feet));
             onAreaChanged();
             sfx("step_wood_1", 0.5f, 0.7f);
-            drive(m_fadeTween, m_fade, 0.0f, 0.6f);
+            drive(m_fade, 0.0f, 0.6f);
             m_mode = Mode::Play;
         });
     }
@@ -1529,12 +1590,17 @@ private:
             sfx("bar_lift");
             setVisible(m_doorBar, false);
         });
-        drive(m_dawnTween, m_dawn, 1.0f, 20.0f);
+        drive(m_dawn, 1.0f, 20.0f);
         refreshMusic();
     }
 
     // advance n: set seq, play the "right" cue, fire on_seq n (section 11.1, 11.7).
     void advance(int n) {
+        // Steps only go forward one at a time: a delayed advance that lands late (or twice) is ignored.
+        if (m_state.seq() != n - 1) {
+            SD_WARN("RELIEF: advance({}) ignored at seq {}", n, m_state.seq());
+            return;
+        }
         m_state.set("seq", n);
         sfx("knock1");
         m_dipTimer = 0.4f;
@@ -1561,7 +1627,7 @@ private:
         }
         case 5:
             setLamp(2.0f, 1.6f, 0.03f, 1.0f, 0xD8D060);
-            drive(m_fogTween, m_hallFogEnd, 20.0f, 5.0f);
+            drive(m_hallFogEnd, 20.0f, 5.0f);
             break;
         case 6: m_wickMovePending = true; break; // he moves while you are in another room
         case 8: {
@@ -1576,10 +1642,10 @@ private:
             if (m_frontDoorOpen) setFrontDoor(false, 0.3f);
             after(0.3f, [this] { sfx("door_slam"); });
             dropBar();
-            drive(m_dawnTween, m_dawn, 0.0f, 4.0f);
+            drive(m_dawn, 0.0f, 4.0f);
             m_state.set("clock_min", 340);
             setClockHands(340);
-            drive(m_fogTween, m_hallFogEnd, 12.0f, 4.0f);
+            drive(m_hallFogEnd, 12.0f, 4.0f);
             setLamp(4.0f, 1.2f, 0.03f, 0.8f, 0xD8D060);
             setVisible(m_coat7, true);
             if (m_wickMovePending) moveWickToRow();
@@ -1719,7 +1785,7 @@ private:
             world().get<PointLightComponent>(m_chair7Light).radius = math::lerp(3.0f, 7.5f, t);
         });
         // Fade to black. The clock ticks faster, then stops.
-        after(7.5f, [this] { drive(m_fadeTween, m_fade, 1.0f, 4.0f); });
+        after(7.5f, [this] { drive(m_fade, 1.0f, 4.0f); });
         float tick = 7.5f, gap = 0.8f;
         for (int i = 0; i < 12; ++i) {
             after(tick, [this, i] { sfx("clock_tick", 0.7f, i % 2 ? 1.0f : 0.94f); });
@@ -1746,7 +1812,7 @@ private:
         m_wick.yaw = math::kPi * 0.5f;
         placeWick();
 
-        after(1.0f, [this] { drive(m_fadeTween, m_fade, 0.0f, 2.5f); });
+        after(1.0f, [this] { drive(m_fade, 0.0f, 2.5f); });
         after(5.5f, [this] { sfx("knock3", 1.0f); });
         after(8.0f, [this] {
             sfx("bar_lift");
@@ -1757,8 +1823,8 @@ private:
             sfx("gust", 0.8f);
             setFrontDoor(true, 1.6f);
             // Fog rolls in.
-            drive(m_fogTween, m_hallFogEnd, 6.0f, 2.0f);
-            after(4.0f, [this] { drive(m_fogTween, m_hallFogEnd, 9.0f, 4.0f); });
+            drive(m_hallFogEnd, 6.0f, 2.0f);
+            after(4.0f, [this] { drive(m_hallFogEnd, 9.0f, 4.0f); });
         });
         after(10.2f, [this] {
             // The newcomer: crisp, pale, more of a person than anyone in the house.
@@ -1769,7 +1835,7 @@ private:
         });
         after(15.2f, [this] {
             playLines(m_flintDef, {"You're the relief? Good.", "Fill the Lamp. Wind the clock. Ring out at six.", "Touch nothing else."},
-                      [this] { endBCard(); }, "END_FLINT", 0, true);
+                      [this] { endBCard(); }, "F_END", 0, true);
         });
     }
 
@@ -1843,6 +1909,9 @@ private:
     }
 
     void startLineVoice() {
+        // A skipped or advanced line takes its voice with it, so lines never overlap.
+        if (m_lineVoiceId != kNoVoice) app().audio().stop(m_lineVoiceId);
+        m_lineVoiceId = kNoVoice;
         m_lineVoiced = false;
         m_lineTime = 0.0f;
         m_lineVoiceLength = 0.0f;
@@ -1851,7 +1920,7 @@ private:
         if (v.empty()) return;
         SoundRef s = voice(v);
         if (s) {
-            app().audio().play(s, 1.0f);
+            m_lineVoiceId = app().audio().play(s, 1.0f);
             m_lineVoiced = true;
             m_lineVoiceLength = s->durationSeconds();
         }
@@ -2087,7 +2156,7 @@ private:
         for (auto [e, light, ctl] : world().view<PointLightComponent, LightCtl>().each()) {
             float t = m_time * ctl.hz + ctl.phase;
             float noise = 0.6f * std::sin(t * 6.283f) + 0.3f * std::sin(t * 13.7f + 1.3f) + 0.1f * std::sin(t * 29.1f + 0.4f);
-            light.intensity = ctl.base * (1.0f + ctl.flicker * noise) * dip;
+            light.intensity = ctl.base * kLightGain * (1.0f + ctl.flicker * noise) * dip;
         }
     }
 
@@ -2538,7 +2607,7 @@ private:
             for (auto& r : npc->show) check(r.node.id, r.node.lines.size());
             check(npc->fallbackId, 1);
         }
-        check("END_FLINT", 3);
+        check("F_END", 3);
         SD_INFO("selftest: voice lines present {}, not recorded yet:{}", present, missing.empty() ? " none" : missing);
     }
 
@@ -2772,9 +2841,9 @@ private:
         tShot("17_endB_hall");
         tUntil("Flint speaks", [this] { return dialogueActive(); }, 30.0f);
         tCheck("the last lines are Wick's first lines", [this] {
-            return m_dialogue.size() == 3 && m_dialogue[0].speaker == "FLINT" && m_dialogue[0].text == m_wickDef.talk[6].lines[0] &&
-                   m_dialogue[1].text == m_wickDef.talk[6].lines[1] && m_dialogue[2].text == m_wickDef.talk[6].lines[2] &&
-                   m_dialogue[0].voice == "END_FLINT_1";
+            return m_dialogue.size() == 3 && m_dialogue[0].speaker == "FLINT" && m_dialogue[0].text == m_wickDef.talk[0].lines[0] &&
+                   m_dialogue[1].text == m_wickDef.talk[0].lines[1] && m_dialogue[2].text == m_wickDef.talk[0].lines[2] &&
+                   m_dialogue[0].voice == "F_END_1";
         });
         tWait(1.0f);
         tShot("18_endB_newcomer");
@@ -2957,8 +3026,8 @@ private:
     GameState m_state;
     FirstPersonController m_player;
     Tweens m_tw; // engine tweens on the game's own clock (pausable; the self tests run it fast)
-    TweenId m_frontDoorTween = kNullTween, m_frontDoorTimer = kNullTween, m_hatchTween = kNullTween, m_dawnTween = kNullTween,
-            m_fogTween = kNullTween, m_fadeTween = kNullTween, m_lampTween = kNullTween;
+    // Custom (callback) tweens have no target to replace by, so these keep their ids.
+    TweenId m_frontDoorTween = kNullTween, m_frontDoorTimer = kNullTween, m_hatchTween = kNullTween, m_lampTween = kNullTween;
 
     std::vector<std::unique_ptr<Interactable>> m_interactables;
     std::vector<Area> m_areas;
@@ -2988,6 +3057,7 @@ private:
     std::function<void(size_t)> m_dialogueOnLine;
     bool m_dialogueAuto = false, m_lineVoiced = false;
     float m_lineTime = 0.0f, m_lineVoiceLength = 0.0f;
+    VoiceId m_lineVoiceId = kNoVoice;
     bool m_panelOpen = false;
     std::function<std::vector<std::string>()> m_panel;
     std::string m_lookText;
@@ -3046,6 +3116,118 @@ private:
     bool m_testStarted = false, m_testFailed = false, m_testDone = false, m_frameBreak = false;
 };
 
+// ---------------------------------------------------------------------------
+// The title screen: a light far out on the flat, the name, and a prompt.
+// ---------------------------------------------------------------------------
+
+class TitleScene : public Scene {
+public:
+    void onEnter() override {
+        auto& r = app().renderer();
+        MeshRef cube = r.createMesh(primitives::cube());
+        MeshRef sphere = r.createMesh(primitives::sphere(0.5f, 24, 12));
+
+        camera.fovY = math::radians(60.0f);
+        camera.position = {0.0f, 1.6f, 0.0f};
+        camera.rotation = math::fromYawPitch(0.0f, -0.02f);
+        environment.clearColor = rgb(0x0B0C10);
+        environment.ambient = rgb(0x101218);
+        environment.fog = true;
+        environment.fogColor = rgb(0x14161C);
+        environment.fogStart = 2.0f;
+        environment.fogEnd = 40.0f;
+        environment.fogLightScattering = 0.5f;
+        environment.post.exposureTarget = 0.08f;
+        environment.post.maxExposure = 1.0f;
+        environment.post.vignette = 0.55f;
+        environment.post.filmGrain = 0.05f;
+        environment.post.shadowTint = vec3(-0.01f, 0.0f, 0.025f);
+
+        // The flat and the causeway, running out to the house's one light.
+        auto box = [&](vec3 c, vec3 size, unsigned hex) {
+            Entity e = world().create(Transform{c, quat(1, 0, 0, 0), size});
+            world().add<MeshRenderer>(e, cube, Material{rgba(hex)});
+        };
+        box({0, -0.1f, -40.0f}, {200.0f, 0.2f, 100.0f}, 0x1A1C20);
+        box({0, 0.0f, -20.0f}, {2.0f, 0.2f, 40.0f}, 0x2A2C30);
+        Entity lamp = world().create(Transform{{1.6f, 1.9f, -18.0f}, quat(1, 0, 0, 0), vec3(0.22f)});
+        Material flame{rgba(0xFFC47A), rgb(0xFFC47A)};
+        flame.emissiveIntensity = 14.0f;
+        flame.castShadows = false; // the light sits inside it
+        world().add<MeshRenderer>(lamp, sphere, flame);
+        world().add<PointLightComponent>(lamp, PointLightComponent{rgb(0xFFC47A), 8.0f, 14.0f});
+        world().get<PointLightComponent>(lamp).volumetric = 1.0f;
+
+        app().window().setRelativeMouse(false);
+        app().audio().playMusic(app().audio().load("sounds/mus_dusk.wav"), 0.8f, 4.0f);
+        app().audio().playAmbience(app().audio().load("sounds/amb_wind.wav"), 0.4f, 4.0f);
+
+        // After an ending, Wick has one more thing to say (script 2.1, W_TITLE).
+        std::error_code ec;
+        if (g_finishedOnce && std::filesystem::exists(assets::path("voice/W_TITLE_1.wav"), ec)) {
+            m_lineText = "There was one before you called Flint. Thorough.";
+            m_line = app().audio().load("voice/W_TITLE_1.wav");
+        }
+    }
+
+    void update(float dt) override {
+        m_t += std::min(dt, 0.1f);
+        Input& in = app().input();
+        if (m_line && !m_lineStarted && m_t > 4.0f) {
+            m_lineStarted = true;
+            m_lineVoice = app().audio().play(m_line, 1.0f);
+        }
+        if (g_options.captureTitle) {
+            if (m_t > 6.5f && !m_captured) {
+                app().renderer().requestCapture("relief_title.png");
+                m_captured = true;
+            } else if (m_captured && m_t > 7.0f) {
+                app().quit();
+            }
+            return;
+        }
+        if (in.pressed(SDL_SCANCODE_ESCAPE)) return app().quit();
+        if (m_leaving < 0.0f && m_t > 1.0f && (in.pressed(SDL_SCANCODE_E) || in.pressed(MouseButton::Left))) m_leaving = 0.0f;
+        if (m_leaving >= 0.0f) {
+            m_leaving += dt;
+            if (m_leaving > 1.2f) {
+                if (m_lineVoice != kNoVoice) app().audio().stop(m_lineVoice);
+                g_titleMusicOn = true;
+                app().setScene(std::make_unique<ReliefScene>());
+            }
+        }
+    }
+
+    void renderOverlay(Renderer& r) override {
+        Overlay2D& ov = r.overlay();
+        ivec2 size = r.frameSize();
+        float w = static_cast<float>(size.x), h = static_cast<float>(size.y);
+        float ui = std::max(1.0f, h / 720.0f);
+        auto fade = [this](float start, float len) { return math::saturate((m_t - start) / len); };
+        ov.fullscreenFade({0, 0, 0, 1.0f - fade(0.0f, 3.5f)});
+        ov.textCentered({w * 0.5f, h * 0.3f}, "RELIEF", TextStyle{{0.85f, 0.8f, 0.7f, 0.92f * fade(1.0f, 3.0f)}, 8.0f * ui, TextAlign::Center});
+        ov.textCentered({w * 0.5f, h * 0.3f + 58.0f * ui}, "Sallow Reach Wayhouse. Relief keeper, one night.",
+                        TextStyle{{0.7f, 0.66f, 0.58f, 0.45f * fade(2.5f, 3.0f)}, 1.8f * ui, TextAlign::Center});
+        if (!m_lineText.empty() && m_t > 4.0f)
+            ov.textCentered({w * 0.5f, h * 0.62f}, m_lineText,
+                            TextStyle{{1.0f, 0.88f, 0.69f, 0.6f * fade(4.0f, 1.5f) * (1.0f - fade(11.0f, 2.0f))}, 2.0f * ui, TextAlign::Center});
+        float pulse = 0.55f + 0.45f * std::sin(m_t * 2.2f);
+        ov.textCentered({w * 0.5f, h * 0.85f}, "Press E or click to begin",
+                        TextStyle{{0.85f, 0.83f, 0.78f, 0.5f * pulse * fade(4.5f, 1.5f)}, 1.8f * ui, TextAlign::Center});
+        ov.textCentered({w * 0.5f, h * 0.85f + 26.0f * ui}, "Esc quits", TextStyle{{0.7f, 0.68f, 0.64f, 0.22f * fade(4.5f, 1.5f)}, 1.4f * ui, TextAlign::Center});
+        if (m_leaving >= 0.0f) ov.fullscreenFade({0, 0, 0, math::saturate(m_leaving / 1.1f)});
+    }
+
+private:
+    float m_t = 0.0f, m_leaving = -1.0f;
+    bool m_captured = false, m_lineStarted = false;
+    SoundRef m_line;
+    std::string m_lineText;
+    VoiceId m_lineVoice = kNoVoice;
+};
+
+std::unique_ptr<Scene> makeTitleScene() { return std::make_unique<TitleScene>(); }
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -3053,6 +3235,7 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--selftest") || !std::strcmp(argv[i], "--selftest-b")) g_options.selftest = true, g_options.path = 'B';
         else if (!std::strcmp(argv[i], "--selftest-a")) g_options.selftest = true, g_options.path = 'A';
+        else if (!std::strcmp(argv[i], "--capture-title")) g_options.captureTitle = true;
         else if (!std::strcmp(argv[i], "--speed") && i + 1 < argc) g_options.speed = std::clamp(std::atoi(argv[++i]), 1, 16), speedGiven = true;
     }
     if (g_options.selftest && !speedGiven) g_options.speed = 4; // the script plays faster than real time
@@ -3062,7 +3245,9 @@ int main(int argc, char** argv) {
     config.window.title = "RELIEF";
     Application app(config, argc, argv);
     app.setDebugOverlayVisible(false);
-    app.setScene(std::make_unique<ReliefScene>());
+    // Self tests go straight to play; everyone else starts at the title screen.
+    if (g_options.selftest) app.setScene(std::make_unique<ReliefScene>());
+    else app.setScene(makeTitleScene());
     int result = app.run();
     return g_exitCode ? g_exitCode : result;
 }
