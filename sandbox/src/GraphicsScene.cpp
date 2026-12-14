@@ -414,6 +414,12 @@ void GraphicsScene::onEnter() {
         if (auto p = o.find(",view="); p != std::string::npos)
             s.debugView = static_cast<RenderSettings::Debug>(std::atoi(o.c_str() + p + 6));
         if (has("spin")) m_spin = true;
+        if (has("bench")) {
+            // Time each quality preset (run with --novsync), log the averages, quit.
+            m_bench = true;
+            m_spin = true;
+            s = RenderSettings::forQuality(Quality::Low);
+        }
     }
     m_player.applyToCamera(camera, 1.0f);
     app().renderer().resetHistory();
@@ -459,6 +465,7 @@ void GraphicsScene::update(float dt) {
     if (in.pressed(SDL_SCANCODE_T)) pp.tonemapper = static_cast<Tonemapper>((static_cast<int>(pp.tonemapper) + 1) % 4);
     if (in.pressed(SDL_SCANCODE_H)) m_showHelp = !m_showHelp;
 
+    if (m_bench) updateBench();
     if (!m_fixedShot) m_player.update(in, app().window(), dt);
     if (m_spin) m_player.setYawPitch(m_player.yaw() + dt * 1.5f, m_player.pitch()); // camera motion for blur tests
 
@@ -468,6 +475,25 @@ void GraphicsScene::update(float dt) {
                     0.05f * std::sin(m_time * 31.0f);
     world().get<PointLightComponent>(m_lanternLight).intensity = 3.0f * flicker;
     world().get<MeshRenderer>(m_flame).material.emissiveIntensity = 30.0f * flicker;
+}
+
+void GraphicsScene::updateBench() {
+    static const char* kNames[] = {"Low", "Medium", "High", "Ultra"};
+    const u64 now = SDL_GetTicksNS();
+    ++m_benchFrames;
+    if (m_benchFrames == 60) m_benchStart = now; // skip warm-up (target and pipeline creation)
+    if (m_benchFrames == 360) {
+        double ms = (now - m_benchStart) * 1e-6 / 300.0;
+        const RenderStats& st = app().renderer().stats();
+        SD_INFO("BENCH {} ({}x{}): {:.2f} ms/frame ({:.0f} fps), {} draws, {} shadowed lights", kNames[m_benchPreset],
+                st.renderSize.x, st.renderSize.y, ms, 1000.0 / ms, st.drawCalls, st.shadowedLights);
+        m_benchFrames = 0;
+        if (++m_benchPreset == 4) {
+            app().quit();
+            return;
+        }
+        app().renderer().settings() = RenderSettings::forQuality(static_cast<Quality>(m_benchPreset));
+    }
 }
 
 void GraphicsScene::render(Renderer& renderer, float alpha) {

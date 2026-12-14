@@ -17,6 +17,7 @@ private:
     void makeMaterial(Material& out, const char* kind);
     MeshRef tiledBox(vec3 size, float tile);
     void applyShot(int shot);
+    void updateBench();
 
     FirstPersonController m_player;
     RenderSettings m_baseSettings;
@@ -26,6 +27,10 @@ private:
     bool m_fixedShot = false;
     bool m_showHelp = true;
     bool m_spin = false;
+    bool m_bench = false;
+    int m_benchPreset = 0;
+    int m_benchFrames = 0;
+    u64 m_benchStart = 0;
 };
 
 } // namespace sd::sandbox
