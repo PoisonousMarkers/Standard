@@ -14,6 +14,8 @@
 // focus back). Typing in the search box, or picking a type, lists everything below
 // the current folder. Thumbnails come from Thumbnails.h.
 #include "Editor.h"
+#include "MaterialEditor.h"
+#include "ScriptTools.h"
 #include "Theme.h"
 #include "Thumbnails.h"
 #include <SDL3/SDL.h>
@@ -72,6 +74,8 @@ const KindInfo& kindInfo(AssetKind kind) {
         {"Texture", "Textures", ICON_FA_IMAGE, ImVec4(0.80f, 0.50f, 0.86f, 1.0f)},
         {"Sound", "Sounds", ICON_FA_VOLUME_HIGH, ImVec4(0.93f, 0.45f, 0.52f, 1.0f)},
         {"Data", "Data", ICON_FA_FILE_CODE, ImVec4(0.55f, 0.80f, 0.84f, 1.0f)},
+        {"Script", "Scripts", ICON_FA_CODE, ImVec4(0.98f, 0.82f, 0.36f, 1.0f)},
+        {"Material", "Materials", ICON_FA_PALETTE, ImVec4(0.95f, 0.52f, 0.78f, 1.0f)},
         {"File", "Files", ICON_FA_FILE, ImVec4(0.62f, 0.64f, 0.68f, 1.0f)},
     };
     return kInfo[static_cast<int>(kind)];
@@ -152,7 +156,7 @@ void splitName(const std::string& name, bool isDir, std::string& stem, std::stri
     ext.clear();
     if (isDir) return;
     const std::string low = lowerCopy(name);
-    for (const char* compound : {".scene.json", ".prefab.json", ".autosave.json"})
+    for (const char* compound : {".scene.json", ".prefab.json", ".material.json", ".autosave.json"})
         if (endsWith(low, compound) && name.size() > std::strlen(compound)) {
             stem = name.substr(0, name.size() - std::strlen(compound));
             ext = name.substr(stem.size());
@@ -507,6 +511,35 @@ void newScene(Editor& ed) {
     startRename(path);
 }
 
+// A script from the template, in the current folder, then rename it in place.
+void newScriptFile(Editor& ed) {
+    BrowserState& st = state();
+    const std::string rel = createScript(ed, writableFolder(st), "NewScript");
+    if (rel.empty()) return;
+    const std::string path = ed.assetAbsolute(rel);
+    if (st.current == kMeshesFolder) goTo(st.root);
+    st.search.clear();
+    st.kindFilter = -1;
+    invalidateListings();
+    selectOnly(path);
+    st.scrollTo = path;
+    startRename(path);
+}
+
+void newMaterialFile(Editor& ed) {
+    BrowserState& st = state();
+    const std::string rel = createMaterialAsset(ed, writableFolder(st), "New Material");
+    if (rel.empty()) return;
+    const std::string path = ed.assetAbsolute(rel);
+    if (st.current == kMeshesFolder) goTo(st.root);
+    st.search.clear();
+    st.kindFilter = -1;
+    invalidateListings();
+    selectOnly(path);
+    st.scrollTo = path;
+    startRename(path);
+}
+
 bool renameFile(Editor& ed, const std::string& path, const std::string& newStem) {
     std::error_code ec;
     const bool isDir = fs::is_directory(path, ec);
@@ -649,6 +682,16 @@ void openItem(Editor& ed, const Item& item) {
             if (sound) ed.app().audio().play(sound);
         }
         break;
+    case AssetKind::Script: openInExternalEditor(ed, item.path, 1); break;
+    case AssetKind::Material: {
+        // Onto the selected renderers (values are copied in).
+        std::vector<Entity> targets;
+        for (Entity e : ed.selection())
+            if (ed.world().valid(e) && ed.world().has<MeshRenderer>(e)) targets.push_back(e);
+        if (targets.empty() || ed.playing()) ed.notify("Select entities with a MeshRenderer to apply " + item.name, NotifyKind::Info);
+        else applyMaterialAsset(ed, targets, item.path);
+        break;
+    }
     case AssetKind::Data:
         // Items, NPCs and sequences are edited in the Game Data window.
         if (isInside(item.path, st.root + "/data")) {
@@ -758,6 +801,8 @@ void itemTooltip(Editor& ed, const Item& item) {
                        : item.kind == AssetKind::Model   ? "Drag into the viewport or the hierarchy to place it"
                        : item.kind == AssetKind::Scene   ? "Double-click to open"
                        : item.kind == AssetKind::Sound   ? "Double-click to play"
+                       : item.kind == AssetKind::Script  ? "Double-click to open in the script editor; drag onto a Script field"
+                       : item.kind == AssetKind::Material ? "Double-click to apply to the selection; drag onto a material preview"
                                                          : nullptr;
     if (hint) ImGui::TextDisabled("%s", hint);
     ImGui::EndTooltip();
@@ -865,6 +910,17 @@ void itemContextMenu(Editor& ed, const Item& item, ItemEvents& events) {
     case AssetKind::Sound:
         if (entry(ICON_FA_PLAY, "Play", "Enter", !many)) events.open = &item;
         break;
+    case AssetKind::Script:
+        if (entry(ICON_FA_ARROW_UP_RIGHT_FROM_SQUARE, "Open in Script Editor", "Enter", !many)) events.open = &item;
+        if (entry(ICON_FA_CIRCLE_CHECK, "Check for Errors", nullptr, !many)) {
+            std::string error;
+            if (checkScript(ed, ed.assetRelative(item.path), &error)) ed.notify("No errors in " + item.name, NotifyKind::Success);
+            else ed.notify(error, NotifyKind::Error);
+        }
+        break;
+    case AssetKind::Material:
+        if (entry(ICON_FA_PALETTE, "Apply to Selection", "Enter", !many && editing)) events.open = &item;
+        break;
     default: break;
     }
     if (recursiveView(st) || item.kind == AssetKind::Folder) {
@@ -889,6 +945,8 @@ void createMenuItems(Editor& ed) {
     const bool icons = theme::fonts().icons;
     if (ImGui::MenuItemEx("New Folder", icons ? ICON_FA_FOLDER_PLUS : nullptr)) newFolder();
     if (ImGui::MenuItemEx("New Scene", icons ? ICON_FA_MOUNTAIN_SUN : nullptr)) newScene(ed);
+    if (ImGui::MenuItemEx("New Script", icons ? ICON_FA_CODE : nullptr)) newScriptFile(ed);
+    if (ImGui::MenuItemEx("New Material", icons ? ICON_FA_PALETTE : nullptr)) newMaterialFile(ed);
     const Entity selected = ed.isSelectedValid() ? ed.selected() : kNullEntity;
     const std::string label = selected != kNullEntity ? "Prefab from '" + ed.entityLabel(selected) + "'" : std::string("Prefab from Selection");
     if (ImGui::MenuItemEx(label.c_str(), icons ? ICON_FA_CUBES : nullptr, nullptr, false, selected != kNullEntity && !ed.playing())) {
@@ -1427,7 +1485,8 @@ void toolbar(Editor& ed) {
         ImGui::SameLine();
     };
     chip("All", nullptr, pal.accent, -1);
-    for (AssetKind kind : {AssetKind::Model, AssetKind::Texture, AssetKind::Scene, AssetKind::Prefab, AssetKind::Sound, AssetKind::Data}) {
+    for (AssetKind kind : {AssetKind::Model, AssetKind::Texture, AssetKind::Material, AssetKind::Scene, AssetKind::Prefab,
+                           AssetKind::Script, AssetKind::Sound, AssetKind::Data}) {
         const KindInfo& info = kindInfo(kind);
         // Stop adding chips when they would run into the sort control.
         if (ImGui::GetCursorScreenPos().x + ImGui::CalcTextSize(info.plural).x + 60.0f * s > right - 150.0f * s) break;
@@ -1635,7 +1694,7 @@ void setAssetBrowserView(Editor& ed, const AssetBrowserView& view) {
     }
     st.search = view.search;
     st.kindFilter = -1;
-    for (int k = 1; k < 8; ++k)
+    for (int k = 1; k <= static_cast<int>(AssetKind::Other); ++k)
         if (!view.kind.empty() && lowerCopy(kindInfo(static_cast<AssetKind>(k)).plural) == lowerCopy(view.kind)) st.kindFilter = k;
     if (view.list >= 0) ed.prefs().assetListView = view.list != 0;
     if (view.tileSize > 0.0f) ed.prefs().assetTileSize = std::clamp(view.tileSize, 40.0f, 200.0f);

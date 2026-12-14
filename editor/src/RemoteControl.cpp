@@ -839,7 +839,7 @@ const std::map<std::string, Handler>& commands() {
                  for (auto it = log.rbegin(); it != log.rend() && lines.size() < count; ++it) {
                      if (it->level < minLevel) continue;
                      if (!contains.empty() && it->text.find(contains) == std::string::npos) continue;
-                     lines.push_back(Json{{"level", levelName(it->level)}, {"text", it->text}});
+                     lines.push_back(Json{{"level", levelName(it->level)}, {"time", it->time}, {"source", it->source}, {"text", it->text}});
                  }
              }
              std::reverse(lines.begin(), lines.end());

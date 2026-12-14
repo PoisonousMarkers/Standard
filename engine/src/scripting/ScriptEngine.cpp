@@ -11,6 +11,7 @@
 #include "physics/PhysicsComponents.h"
 #include "physics/PhysicsWorld.h"
 #include "render/MeshLibrary.h"
+#include "save/SaveSystem.h"
 #include "scene/Components.h"
 #include <SDL3/SDL_keyboard.h>
 #include <algorithm>
@@ -21,7 +22,9 @@
 #include <lua.h>
 #include <luacode.h>
 #include <lualib.h>
+#include <type_traits>
 #include <unordered_map>
+#include <variant>
 #include <vector>
 
 namespace sd {
@@ -44,6 +47,8 @@ struct Module {
     bool hasFixedUpdate = false;
     bool hasContact = false;
     bool hasDestroy = false;
+    bool hasSave = false;
+    bool hasLoad = false;
 };
 
 // One entity's running script.
@@ -67,6 +72,7 @@ struct ScriptEngine::Impl {
     MeshLibrary* meshes = nullptr;
     AssetWatcher* watcher = nullptr;
     Navigation* nav = nullptr;
+    SaveSystem* saves = nullptr;
 
     lua_State* L = nullptr;
     int quatMetaRef = LUA_NOREF;
@@ -107,6 +113,7 @@ struct ScriptEngine::Impl {
     int newSelf(Entity e, const Module& m);
     bool alive(const Instance& inst) const;
     void reap();
+    void createInstances();
     void sync();
     template <typename PushArgs> void call(Instance& inst, const char* hook, int nargs, PushArgs&& pushArgs);
     void call(Instance& inst, const char* hook) {
@@ -1129,6 +1136,202 @@ int l_logError(lua_State* L) {
     return 0;
 }
 
+// --- save ---------------------------------------------------------------------------
+
+SaveSystem& checkSaves(lua_State* L) {
+    Impl& s = state(L);
+    if (!s.saves) luaL_error(L, "save: no save system (the scene is not running in an Application)");
+    return *s.saves;
+}
+
+// save.set(key, value): boolean, number (whole numbers are stored as int), string or vec3.
+int l_saveSet(lua_State* L) {
+    SaveGlobals& g = checkSaves(L).globals();
+    const std::string key = luaL_checkstring(L, 1);
+    switch (lua_type(L, 2)) {
+    case LUA_TBOOLEAN: g.setBool(key, lua_toboolean(L, 2) != 0); break;
+    case LUA_TNUMBER: {
+        const double v = lua_tonumber(L, 2);
+        if (std::floor(v) == v && std::abs(v) <= 2147483647.0) g.setInt(key, static_cast<int>(v));
+        else g.setFloat(key, static_cast<float>(v));
+        break;
+    }
+    case LUA_TSTRING: g.setString(key, lua_tostring(L, 2)); break;
+    case LUA_TVECTOR: g.setVec3(key, checkVec3(L, 2)); break;
+    case LUA_TNIL: g.erase(key); break;
+    default: luaL_error(L, "save.set: a value must be a boolean, number, string or vec3 (got %s)", luaL_typename(L, 2));
+    }
+    return 0;
+}
+
+// save.get(key, default = nil)
+int l_saveGet(lua_State* L) {
+    const SaveGlobals& g = checkSaves(L).globals();
+    const SaveGlobals::Value* v = g.find(luaL_checkstring(L, 1));
+    if (!v) {
+        lua_settop(L, 2);
+        return 1;
+    }
+    std::visit(
+        [L](const auto& x) {
+            using T = std::decay_t<decltype(x)>;
+            if constexpr (std::is_same_v<T, bool>) lua_pushboolean(L, x);
+            else if constexpr (std::is_same_v<T, int> || std::is_same_v<T, float>) lua_pushnumber(L, static_cast<double>(x));
+            else if constexpr (std::is_same_v<T, std::string>) lua_pushlstring(L, x.data(), x.size());
+            else pushVec3(L, x);
+        },
+        *v);
+    return 1;
+}
+
+// Both happen at the end of the frame (never in the middle of a script call).
+int l_saveQuicksave(lua_State* L) {
+    checkSaves(L).requestSave(SaveSystem::kQuickSlot);
+    return 0;
+}
+
+int l_saveQuickload(lua_State* L) {
+    checkSaves(L).requestLoad(SaveSystem::kQuickSlot);
+    return 0;
+}
+
+// --- self <-> JSON (save games) ------------------------------------------------------------
+// Plain values map to JSON; vec3, quat and entities to {"$vec3": [..]}, {"$quat": [x, y, z, w]},
+// {"$entity": id}; arrays (keys 1..n) to arrays; tables with string keys to objects;
+// other tables to {"$table": [[key, value], ...]}. Functions, coroutines and userdata
+// are left out, and so is a table met a second time on the way down (cycles).
+
+constexpr int kMaxSaveDepth = 32;
+
+bool luaToJson(lua_State* L, int idx, Json& out, std::vector<const void*>& path);
+
+bool tableToJson(lua_State* L, int idx, Json& out, std::vector<const void*>& path) {
+    const void* id = lua_topointer(L, idx);
+    if (path.size() >= kMaxSaveDepth || std::find(path.begin(), path.end(), id) != path.end()) return false;
+    if (lua_getmetatable(L, idx)) {
+        lua_getref(L, state(L).quatMetaRef);
+        const bool isQuat = lua_rawequal(L, -1, -2) != 0;
+        lua_pop(L, 2);
+        if (isQuat) {
+            const quat q = checkQuat(L, idx);
+            out = Json::object({{"$quat", Json::array({toJson(q.x), toJson(q.y), toJson(q.z), toJson(q.w)})}});
+            return true;
+        }
+    }
+    path.push_back(id);
+    Json pairs = Json::array();
+    bool allStrings = true;
+    const int n = lua_objlen(L, idx);
+    int count = 0;
+    lua_pushnil(L);
+    while (lua_next(L, idx) != 0) {
+        Json key, value;
+        const int top = lua_gettop(L);
+        if (luaToJson(L, top - 1, key, path) && luaToJson(L, top, value, path)) {
+            if (!key.is_string()) allStrings = false;
+            pairs.push_back(Json::array({std::move(key), std::move(value)}));
+            count++;
+        }
+        lua_pop(L, 1);
+    }
+    path.pop_back();
+    bool isArray = !allStrings && n > 0 && count == n;
+    if (isArray) {
+        std::vector<Json> items(static_cast<size_t>(n));
+        for (Json& p : pairs) {
+            const Json& k = p[0];
+            if (!k.is_number() || k.get<double>() != std::floor(k.get<double>()) || k.get<double>() < 1 ||
+                k.get<double>() > n) {
+                isArray = false;
+                break;
+            }
+            items[static_cast<size_t>(k.get<double>()) - 1] = std::move(p[1]);
+        }
+        if (isArray) {
+            out = Json::array();
+            for (Json& item : items) out.push_back(std::move(item));
+            return true;
+        }
+    }
+    if (allStrings) {
+        out = Json::object();
+        for (Json& p : pairs) out[p[0].get<std::string>()] = std::move(p[1]);
+    } else {
+        out = Json::object({{"$table", std::move(pairs)}});
+    }
+    return true;
+}
+
+bool luaToJson(lua_State* L, int idx, Json& out, std::vector<const void*>& path) {
+    switch (lua_type(L, idx)) {
+    case LUA_TBOOLEAN: out = lua_toboolean(L, idx) != 0; return true;
+    case LUA_TNUMBER: {
+        const double v = lua_tonumber(L, idx);
+        if (!std::isfinite(v)) return false;
+        out = v;
+        return true;
+    }
+    case LUA_TSTRING: {
+        size_t len = 0;
+        const char* str = lua_tolstring(L, idx, &len);
+        out = std::string(str, len);
+        return true;
+    }
+    case LUA_TVECTOR: out = Json::object({{"$vec3", toJson(checkVec3(L, idx))}}); return true;
+    case LUA_TLIGHTUSERDATA:
+        if (!isEntity(L, idx)) return false;
+        out = Json::object({{"$entity", entt::to_integral(toEntity(L, idx))}});
+        return true;
+    case LUA_TTABLE: return tableToJson(L, idx, out, path);
+    default: return false; // nil, functions, coroutines, userdata, buffers
+    }
+}
+
+void pushJson(lua_State* L, const Json& j, int depth = 0) {
+    if (depth > kMaxSaveDepth) {
+        lua_pushnil(L);
+        return;
+    }
+    if (j.is_boolean()) lua_pushboolean(L, j.get<bool>());
+    else if (j.is_number()) lua_pushnumber(L, j.get<double>());
+    else if (j.is_string()) {
+        const std::string& str = j.get_ref<const std::string&>();
+        lua_pushlstring(L, str.data(), str.size());
+    } else if (j.is_array()) {
+        lua_createtable(L, static_cast<int>(j.size()), 0);
+        int i = 1;
+        for (const Json& item : j) {
+            pushJson(L, item, depth + 1);
+            lua_rawseti(L, -2, i++);
+        }
+    } else if (j.is_object()) {
+        vec3 v;
+        quat q;
+        if (j.size() == 1 && j.contains("$vec3") && fromJson(j["$vec3"], v)) pushVec3(L, v);
+        else if (j.size() == 1 && j.contains("$quat") && fromJson(j["$quat"], q)) pushQuat(L, q);
+        else if (j.size() == 1 && j.contains("$entity") && j["$entity"].is_number_unsigned())
+            pushEntity(L, static_cast<Entity>(j["$entity"].get<std::underlying_type_t<Entity>>()));
+        else if (j.size() == 1 && j.contains("$table") && j["$table"].is_array()) {
+            lua_newtable(L);
+            for (const Json& p : j["$table"]) {
+                if (!p.is_array() || p.size() != 2) continue;
+                pushJson(L, p[0], depth + 1);
+                pushJson(L, p[1], depth + 1);
+                if (lua_isnil(L, -2)) lua_pop(L, 2);
+                else lua_rawset(L, -3);
+            }
+        } else {
+            lua_createtable(L, 0, static_cast<int>(j.size()));
+            for (auto it = j.begin(); it != j.end(); ++it) {
+                pushJson(L, it.value(), depth + 1);
+                lua_rawsetfield(L, -2, it.key().c_str());
+            }
+        }
+    } else {
+        lua_pushnil(L);
+    }
+}
+
 // --- Budget -----------------------------------------------------------------------
 
 // Luau calls this at loop back edges and function calls: stop a call that has run
@@ -1242,6 +1445,11 @@ void ScriptEngine::Impl::open() {
     static const luaL_Reg kParticles[] = {{"emit", l_particlesEmit},   {"play", l_particlesPlay},
                                           {"stop", l_particlesStop},   {"count", l_particlesCount},
                                           {"playing", l_particlesPlaying}, {nullptr, nullptr}};
+    static const luaL_Reg kSave[] = {{"set", l_saveSet},
+                                     {"get", l_saveGet},
+                                     {"quicksave", l_saveQuicksave},
+                                     {"quickload", l_saveQuickload},
+                                     {nullptr, nullptr}};
     static const luaL_Reg kLog[] = {{"info", l_logInfo}, {"warn", l_logWarn}, {"error", l_logError}, {nullptr, nullptr}};
 
     // Entity handles: one metatable for the light userdata type.
@@ -1283,7 +1491,8 @@ void ScriptEngine::Impl::open() {
     luaL_register(L, "log", kLog);
     luaL_register(L, "particles", kParticles);
     luaL_register(L, "nav", kNav);
-    lua_pop(L, 9);
+    luaL_register(L, "save", kSave);
+    lua_pop(L, 10);
 
     lua_pushcfunction(L, l_vec3, "vec3");
     lua_setglobal(L, "vec3");
@@ -1391,6 +1600,8 @@ bool ScriptEngine::Impl::load(Module& m) {
     m.hasFixedUpdate = has("fixedUpdate");
     m.hasContact = has("onContact");
     m.hasDestroy = has("destroy");
+    m.hasSave = has("onSave");
+    m.hasLoad = has("onLoad");
 
     if (m.ref != LUA_NOREF) lua_unref(L, m.ref);
     if (m.metaRef != LUA_NOREF) lua_unref(L, m.metaRef);
@@ -1488,9 +1699,7 @@ void ScriptEngine::Impl::reap() {
     }
 }
 
-void ScriptEngine::Impl::sync() {
-    reap();
-
+void ScriptEngine::Impl::createInstances() {
     std::vector<Entity> fresh;
     for (auto [e, script] : world.view<Script>().each()) {
         if (script.path.empty() || world.pendingDestroy(e) || byEntity.count(e)) continue;
@@ -1505,7 +1714,11 @@ void ScriptEngine::Impl::sync() {
         byEntity[e] = inst.get();
         instances.push_back(std::move(inst));
     }
+}
 
+void ScriptEngine::Impl::sync() {
+    reap();
+    createInstances();
     for (size_t i = 0; i < instances.size(); ++i) {
         Instance& inst = *instances[i];
         if (inst.started || inst.failed || inst.module->ref == LUA_NOREF) continue;
@@ -1556,6 +1769,7 @@ void ScriptEngine::setAudio(Audio* audio) {
 
 void ScriptEngine::setMeshLibrary(MeshLibrary* meshes) { m_impl->meshes = meshes; }
 void ScriptEngine::setNavigation(Navigation* navigation) { m_impl->nav = navigation; }
+void ScriptEngine::setSaveSystem(SaveSystem* saves) { m_impl->saves = saves; }
 
 void ScriptEngine::setAssetWatcher(AssetWatcher* watcher) {
     Impl& s = *m_impl;
@@ -1638,6 +1852,58 @@ bool ScriptEngine::run(std::string_view source, const std::string& chunkName) {
 bool ScriptEngine::reload(const std::string& path) {
     auto it = m_impl->modules.find(path);
     return it != m_impl->modules.end() && m_impl->reload(*it->second);
+}
+
+Json ScriptEngine::saveState() {
+    Impl& s = *m_impl;
+    Json out = Json::object();
+    for (size_t i = 0; i < s.instances.size(); ++i) {
+        Instance& inst = *s.instances[i];
+        if (!inst.started || inst.failed || !s.alive(inst)) continue;
+        if (inst.module->hasSave) s.call(inst, "onSave");
+        lua_State* L = s.L;
+        lua_getref(L, inst.selfRef);
+        const int self = lua_gettop(L);
+        Json fields = Json::object();
+        std::vector<const void*> path{lua_topointer(L, self)};
+        lua_pushnil(L);
+        while (lua_next(L, self) != 0) {
+            Json value;
+            if (lua_type(L, -2) == LUA_TSTRING && std::strcmp(lua_tostring(L, -2), "entity") != 0 &&
+                luaToJson(L, lua_gettop(L), value, path))
+                fields[lua_tostring(L, -2)] = std::move(value);
+            lua_pop(L, 1);
+        }
+        lua_pop(L, 1);
+        out[std::to_string(entt::to_integral(inst.entity))] = std::move(fields);
+    }
+    return out;
+}
+
+void ScriptEngine::loadState(const Json& state) {
+    Impl& s = *m_impl;
+    lua_State* L = s.L;
+    for (auto& inst : s.instances) lua_unref(L, inst->selfRef);
+    s.instances.clear();
+    s.byEntity.clear();
+    s.createInstances();
+    std::vector<Instance*> restored;
+    for (auto& inst : s.instances) {
+        if (!state.is_object()) break;
+        auto it = state.find(std::to_string(entt::to_integral(inst->entity)));
+        if (it == state.end() || !it->is_object() || inst->module->ref == LUA_NOREF) continue;
+        lua_getref(L, inst->selfRef);
+        for (auto f = it->begin(); f != it->end(); ++f) {
+            if (f.key() == "entity") continue;
+            pushJson(L, f.value());
+            lua_rawsetfield(L, -2, f.key().c_str());
+        }
+        lua_pop(L, 1);
+        inst->started = true;
+        restored.push_back(inst.get());
+    }
+    for (Instance* inst : restored)
+        if (inst->module->hasLoad) s.call(*inst, "onLoad");
 }
 
 size_t ScriptEngine::instanceCount() const { return m_impl->instances.size(); }

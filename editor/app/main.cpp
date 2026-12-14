@@ -14,9 +14,17 @@
 // --prefs-file FILE (editor preferences to use instead of editor_prefs.json).
 // Selection captures: --select-many A,B,C (the last is active), --hide NAMES, --lock NAMES,
 // --gizmo-center, --ui-input SCRIPT (scripted mouse / keys, see editor/src/UiScript.cpp).
+// Console captures: --console (sample lines), --console-search TEXT, --console-collapse, --console-hide LEVELS,
+// --console-select TEXT. Prefab override captures: --prefab-overrides-demo, --prefab-overrides-list, --select-child N.
 // Viewport captures: --view persp|top|bottom|front|back|left|right, --ortho, --shading NAME
 // (lit, unlit, wireframe, lighting, normals, depth...), --stats, --overlay-menu View|Shading|Gizmos|Camera,
 // --select-game-camera, --work-light, --camera-pos X,Y,Z --camera-look X,Y,Z.
+// Particles and physics captures: --particles-demo (a campfire with smoke and sparks, selected),
+// --simulate (start the edit-mode particle preview), --physics-demo (bodies and joints; the door is
+// selected), --physics-debug (physics wireframes on), --inspector-scroll PIXELS.
+// Scripts, animation and materials: --script-demo (a scripted entity selected, script errors in the
+// console), --anim-demo CLIP [--anim-time SECONDS] (the figure previews a clip; with a time, paused
+// there), --material-demo (a textured sphere selected).
 //
 // This app also registers a tiny example game so Play does something: entities
 // with Spin rotate, Bob makes them float, and the entity named "Player" moves
@@ -25,11 +33,16 @@
 // type the same way (see registerExampleGame) and attaches the Editor.
 #include <Standard.h>
 #include "Editor.h"
+#include "AnimationPreview.h"
+#include "MaterialEditor.h"
+#include "ParticleWidgets.h"
+#include "ScriptTools.h"
 #include "RemoteControl.h"
 #include "Theme.h"
 #include "Thumbnails.h"
 #include "scene/SceneRegistry.h"
 #include <SDL3/SDL_main.h>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -38,6 +51,7 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <thread>
 
 using namespace sd;
 
@@ -394,6 +408,50 @@ void buildExampleScene(editor::Editor& ed, bool forceData) {
     ed.viewport().yaw = std::atan2(-f.x, -f.z);
     ed.viewport().pitch = std::asin(math::clamp(f.y, -1.0f, 1.0f));
     ed.saveSceneAs("scenes/example.scene.json");
+}
+
+// For captures: a campfire (fire with a smoke child) and sparks next to the relic; the campfire is selected.
+void buildParticlesDemo(editor::Editor& ed) {
+    World& w = ed.world();
+    Entity fire = w.create(Transform{{2.2f, 0.05f, 1.6f}}, "Campfire");
+    w.add<ParticleEmitter>(fire, ParticleEmitter::preset("fire"));
+    Entity smoke = w.create(Transform{{0.0f, 0.9f, 0.0f}}, "Smoke");
+    w.add<ParticleEmitter>(smoke, ParticleEmitter::preset("smoke"));
+    w.setParent(smoke, fire, false);
+    Entity sparks = w.create(Transform{{-2.4f, 0.4f, 1.8f}}, "Sparks");
+    w.add<ParticleEmitter>(sparks, ParticleEmitter::preset("sparks"));
+    ed.markDirty();
+    ed.select(fire);
+}
+
+// For captures: a few bodies and joints (a hinged door, a hanging lamp on a rope, a crate, a ball).
+void buildPhysicsDemo(editor::Editor& ed) {
+    World& w = ed.world();
+    MeshLibrary& lib = ed.meshes();
+    auto body = [&](const char* name, vec3 pos, vec3 scale, const char* mesh, RigidBody rb, CollisionShape shape, u32 hex) {
+        Entity e = w.create(Transform{pos, quat(1, 0, 0, 0), scale}, name);
+        w.add<MeshRenderer>(e, lib.get(mesh), editor::solidMaterial(color::hex(hex, 1.0f)));
+        w.add<RigidBody>(e, rb);
+        w.add<CollisionShape>(e, shape);
+        return e;
+    };
+    Entity ground = w.create(Transform{{0.0f, -0.25f, 0.0f}}, "Ground Body");
+    w.add<RigidBody>(ground, RigidBody::fixed());
+    w.add<CollisionShape>(ground, CollisionShape::box({12.0f, 0.25f, 12.0f}));
+    Entity door = body("Door", {2.5f, 1.1f, 2.0f}, {1.2f, 2.2f, 0.12f}, "cube", RigidBody::dynamic(8.0f), CollisionShape::box(vec3(0.5f)), 0x8a5a3c);
+    PhysicsJoint hinge = PhysicsJoint::hinge(kNullEntity, {-0.5f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f});
+    hinge.limited = true;
+    hinge.minLimit = -100.0f;
+    hinge.maxLimit = 100.0f;
+    w.add<PhysicsJoint>(door, hinge);
+    Entity beam = body("Beam", {-2.5f, 3.2f, 2.0f}, {2.0f, 0.2f, 0.2f}, "cube", RigidBody::fixed(), CollisionShape::box(vec3(0.5f)), 0x59606f);
+    Entity lamp = body("Hanging Lamp", {-2.5f, 1.8f, 2.0f}, vec3(0.4f), "sphere", RigidBody::dynamic(2.0f), CollisionShape::sphere(0.5f), 0xffc46b);
+    w.add<PhysicsJoint>(lamp, PhysicsJoint::distance(beam, 0.0f, 1.3f, {0.0f, 0.5f, 0.0f}, {0.0f, -0.5f, 0.0f}));
+    body("Crate", {0.0f, 0.4f, 3.0f}, vec3(0.8f), "cube", RigidBody::dynamic(4.0f), CollisionShape::box(vec3(0.5f)), 0xa07850);
+    body("Ball", {1.0f, 0.35f, 4.0f}, vec3(0.7f), "sphere", RigidBody::dynamic(1.0f), CollisionShape::sphere(0.5f), 0x6fa8ff);
+    body("Platform", {-1.0f, 0.15f, 4.2f}, {1.5f, 0.3f, 1.0f}, "cube", RigidBody::kinematic(), CollisionShape::box(vec3(0.5f)), 0xc9a46b);
+    ed.markDirty();
+    ed.select(door);
 }
 
 // Scripted checks of the editor's commands (run with --self-test; exits 1 on failure).
@@ -940,8 +998,543 @@ void runSelfTest(editor::Editor& ed) {
     }
 
     check(ed.openScene(tmp) && count() == start, "reopen");
+
+    // --- Prefab overrides: detect, save / load, refresh, revert / apply one, added entities, revert all, undo ---
+    {
+        namespace fs = std::filesystem;
+        World* wp = &ed.world();
+        auto W = [&]() -> World& { return (wp = &ed.world(), *wp); };
+        auto near = [](const vec3& a, const vec3& b) { return glm::length(a - b) < 1e-3f; };
+        auto kid = [&](Entity e, size_t i) { auto k = W().children(e); return i < k.size() ? k[i] : kNullEntity; };
+        auto findOverride = [&](Entity inst, const std::string& target, const std::string& component, const std::string& key) {
+            for (const PrefabOverride& o : ed.prefabOverrides(inst))
+                if (o.target == target && o.component == component && o.key == key) return o;
+            return PrefabOverride{};
+        };
+        const std::string folder = ed.projectDir() + "selftest-overrides/";
+        fs::remove_all(folder);
+        const std::string rel = ed.createPrefab(W().findByName("Walls"), "selftest-overrides/Walls");
+        const std::string file = ed.projectDir() + rel;
+        const vec3 at{0.0f, 0.0f, 20.0f}, at2{0.0f, 0.0f, -20.0f};
+        Entity a = ed.instantiatePrefab(rel, kNullEntity, &at);
+        Entity b = ed.instantiatePrefab(rel, kNullEntity, &at2);
+        W().get<Name>(a).value = "Instance A";
+        W().get<Name>(b).value = "Instance B";
+        check(a != kNullEntity && b != kNullEntity && W().children(a).size() == 4 && ed.prefabOverrides(a).empty() &&
+                  ed.prefabAddedObjects(a).empty() && W().get<PrefabInstance>(a).parts.size() == 5,
+              "overrides: a new instance has none (root name and transform are the instance's own)");
+
+        // Detect: a field, a child's transform, an added component, an added entity.
+        const vec4 red{1.0f, 0.0f, 0.0f, 1.0f};
+        const Entity a0 = kid(a, 0), a1 = kid(a, 1), a2 = kid(a, 2);
+        ed.recordUndo("Edit");
+        W().get<MeshRenderer>(a1).material.color = red;
+        W().get<Transform>(a0).position = {1.0f, 2.0f, 3.0f};
+        W().add<PointLightComponent>(a2);
+        ed.markDirty();
+        const Entity extra = ed.createEntity("sphere", a);
+        W().get<Name>(extra).value = "Lamp Post";
+        std::string path;
+        check(ed.prefabOverrides(a).size() == 3 && !findOverride(a, "1", "MeshRenderer", "Color").component.empty() &&
+                  !findOverride(a, "0", "Transform", "Position").component.empty() &&
+                  findOverride(a, "2", "PointLight", "").value != "null" && !findOverride(a, "2", "PointLight", "").component.empty() &&
+                  ed.prefabOverrides(b).empty(),
+              "overrides: detected per entity and field by comparing with the prefab file");
+        check(ed.prefabAddedObjects(a) == std::vector<Entity>{extra} && !ed.prefabPartPath(extra, path) && ed.prefabPartPath(a1, path) && path == "1",
+              "overrides: an entity created under an instance is an added object");
+        check(ed.prefabOverrideLabel(a, findOverride(a, "1", "MeshRenderer", "Color")).find("MeshRenderer") != std::string::npos,
+              "overrides: readable labels");
+
+        // Save / load round trip.
+        const std::string scene = folder + "overrides.scene.json";
+        check(ed.saveSceneAs(scene) && fileHas(scene, "\"Overrides\"") && fileHas(scene, "\"Parts\""), "overrides: saved with the scene");
+        ed.discardChanges();
+        check(ed.openScene(scene), "overrides: reopen the scene");
+        a = W().findByName("Instance A");
+        b = W().findByName("Instance B");
+        check(a != kNullEntity && W().children(a).size() == 5 && ed.prefabOverrides(a).size() == 3 && ed.prefabAddedObjects(a).size() == 1 &&
+                  near(vec3(W().get<MeshRenderer>(kid(a, 1)).material.color), vec3(red)) &&
+                  near(W().get<Transform>(kid(a, 0)).position, {1.0f, 2.0f, 3.0f}) && W().has<PointLightComponent>(kid(a, 2)) &&
+                  ed.prefabOverrides(b).empty(),
+              "overrides: refreshed on open, the overrides and the added entity are kept");
+
+        // Apply one value from B: the file and A follow, A keeps its own overrides.
+        const Entity b3 = kid(b, 3);
+        ed.recordUndo("Edit");
+        W().get<Transform>(b3).scale = vec3(2.0f);
+        ed.markDirty();
+        const Entity a3 = kid(a, 3), a1Before = kid(a, 1);
+        check(ed.applyPrefabOverride(b, findOverride(b, "3", "Transform", "Scale")) && ed.prefabOverrides(b).empty() &&
+                  near(W().get<Transform>(a3).scale, vec3(2.0f)) && ed.prefabOverrides(a).size() == 3 &&
+                  near(vec3(W().get<MeshRenderer>(kid(a, 1)).material.color), vec3(red)) && kid(a, 1) == a1Before && W().children(a).size() == 5,
+              "overrides: apply one value; other instances refresh, keep their overrides and their entity ids");
+        ed.undo();
+        check(!near(W().get<Transform>(kid(a, 3)).scale, vec3(2.0f)) && near(W().get<Transform>(kid(b, 3)).scale, vec3(2.0f)),
+              "overrides: undo apply restores the other instances");
+        ed.redo();
+
+        // Revert one value.
+        const vec4 fileColor = W().get<MeshRenderer>(kid(b, 1)).material.color;
+        check(ed.revertPrefabOverride(a, findOverride(a, "1", "MeshRenderer", "Color")) &&
+                  near(vec3(W().get<MeshRenderer>(kid(a, 1)).material.color), vec3(fileColor)) && ed.prefabOverrides(a).size() == 2 &&
+                  kid(a, 1) == a1Before,
+              "overrides: revert one value to the prefab's");
+        ed.undo();
+        check(near(vec3(W().get<MeshRenderer>(kid(a, 1)).material.color), vec3(red)) && ed.prefabOverrides(a).size() == 3, "overrides: undo revert");
+        ed.redo();
+
+        // Apply one value from A: B gets it, A has one override less.
+        check(ed.applyPrefabOverride(a, findOverride(a, "0", "Transform", "Position")) && near(W().get<Transform>(kid(b, 0)).position, {1.0f, 2.0f, 3.0f}) &&
+                  ed.prefabOverrides(a).size() == 1 && fileHas(file, "\"Position\": [1, 2, 3]"),
+              "overrides: apply one value to the prefab file");
+
+        // Added entity: apply it to the file, the other instance gets it, A doesn't get it twice.
+        const Entity post = ed.prefabAddedObjects(a).front();
+        check(ed.applyAddedObject(post) && W().children(a).size() == 5 && W().children(b).size() == 5 && ed.prefabAddedObjects(a).empty() &&
+                  ed.prefabPartPath(post, path) && fileHas(file, "Lamp Post"),
+              "overrides: apply an added entity to the prefab");
+
+        // Revert all: the added component goes; undo brings it back.
+        const Entity spare = ed.createEntity("cube", kid(a, 0));
+        check(ed.prefabAddedObjects(a).size() == 1 && ed.revertPrefab(a) && ed.prefabOverrides(a).empty() && ed.prefabAddedObjects(a).empty() &&
+                  !W().has<PointLightComponent>(kid(a, 2)) && (W().flushDestroyed(), !W().valid(spare)),
+              "overrides: revert all drops overrides and added entities");
+        ed.undo();
+        check(W().has<PointLightComponent>(kid(a, 2)) && ed.prefabOverrides(a).size() == 1 && ed.prefabAddedObjects(a).size() == 1,
+              "overrides: undo revert all");
+        ed.redo();
+
+        // Revert an added entity, and the stored list follows undo steps.
+        const Entity gone = ed.createEntity("cube", a);
+        check(ed.revertAddedObject(gone) && (W().flushDestroyed(), !W().valid(gone)), "overrides: revert an added entity");
+        ed.undo();
+        check(ed.prefabAddedObjects(a).size() == 1, "overrides: undo revert of an added entity");
+
+        ed.discardChanges();
+        check(ed.openScene(tmp), "overrides: back to the test scene");
+        fs::remove_all(folder);
+    }
+
+    // --- Console: capture, counts, filter, collapse, ring buffer, threads, clear on play ---
+    {
+        ed.clearLog();
+        const editor::LogCounts zero = editor::logCounts();
+        const bool emptied = zero.info == 0 && zero.warn == 0 && zero.error == 0;
+        SD_INFO("console-test alpha");
+        SD_WARN("console-test beta");
+        SD_ERROR("console-test gamma\nwith a second line");
+        for (int i = 0; i < 3; ++i) SD_WARN("console-test repeated");
+        const editor::LogCounts counts = editor::logCounts();
+        editor::ConsoleFilter f;
+        f.search = "CONSOLE-TEST";
+        const auto all = editor::filterLog(f);
+        f.collapse = true;
+        const auto collapsed = editor::filterLog(f);
+        f.collapse = false;
+        f.warn = false;
+        const auto noWarn = editor::filterLog(f);
+        f = {};
+        f.search = "gamma";
+        const auto gamma = editor::filterLog(f);
+        check(emptied && counts.info == 1 && counts.warn == 4 && counts.error == 1, "console: counts per level, cleared by Clear");
+        check(all.size() == 6 && collapsed.size() == 4 && collapsed.back().count == 3 && collapsed.back().lastSeq > collapsed.back().seq &&
+                  noWarn.size() == 2 && gamma.size() == 1,
+              "console: text search, level filter and collapse of repeated messages");
+        editor::LogLine line;
+        {
+            std::lock_guard lock(editor::capturedLogMutex()); // (nothing may log while it is held)
+            for (const editor::LogLine& l : editor::capturedLog())
+                if (!gamma.empty() && l.seq == gamma.front().seq) line = l;
+        }
+        check(line.text == "console-test gamma\nwith a second line" && line.level == spdlog::level::err && line.source == "Editor" &&
+                  line.file.rfind("main.cpp:", 0) == 0 && line.time.size() == 12,
+              "console: lines keep time, level, source, file and the whole message");
+        check(editor::formatLogLines({gamma.front().seq}).find("[error] Editor: console-test gamma") != std::string::npos,
+              "console: copy format");
+
+        // A second logger through the same sink, from several threads, past the ring size.
+        auto sink = spdlog::default_logger()->sinks().back();
+        auto quiet = std::make_shared<spdlog::logger>("quiet", sink);
+        std::vector<std::thread> threads;
+        for (int t = 0; t < 4; ++t)
+            threads.emplace_back([quiet, t] {
+                for (int i = 0; i < 1300; ++i) quiet->info("thread {} line {}", t, i);
+            });
+        for (std::thread& t : threads) t.join();
+        size_t size;
+        bool fromQuiet;
+        {
+            std::lock_guard lock(editor::capturedLogMutex());
+            size = editor::capturedLog().size();
+            fromQuiet = editor::capturedLog().back().logger == "quiet" && editor::capturedLog().back().source == "quiet";
+        }
+        const editor::LogCounts many = editor::logCounts();
+        check(size == editor::kMaxLogLines && many.info + many.warn + many.error == static_cast<int>(editor::kMaxLogLines) && fromQuiet,
+              "console: a ring of the last 5000 lines, filled from several threads");
+
+        ed.prefs().consoleClearOnPlay = true;
+        ed.play();
+        f = {};
+        f.search = "thread 3 line";
+        const bool clearedOnPlay = editor::filterLog(f).empty();
+        ed.stop();
+        ed.prefs().consoleClearOnPlay = false;
+        check(clearedOnPlay, "console: clear on play");
+        check(ed.commands().find("window.console") && ed.commands().find("console.clear") && ed.commands().find("console.collapse") &&
+                  ed.commands().find("console.clearOnPlay") && ed.commands().find("window.console")->chord == (ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_C),
+              "console: commands are registered (Ctrl+Shift+C)");
+        SD_WARN("console-test after");
+        check(ed.runCommand("console.clear") && editor::logCounts().warn == 0, "console: clear by command id");
+    }
+    {
+        // Particle widgets: key edits land in the reflected fields, a drag is one undo step,
+        // the edit-mode preview simulates; the physics debug toggle.
+        World& w = ed.world();
+        const ComponentInfo* pe = components().find("ParticleEmitter");
+        auto fieldF = [&](Entity e, const char* name) { return pe->findField(name)->as<float>(pe->get(w, e)); };
+        auto fieldI = [&](Entity e, const char* name) { return pe->findField(name)->as<int>(pe->get(w, e)); };
+        auto field2 = [&](Entity e, const char* name) { return pe->findField(name)->as<vec2>(pe->get(w, e)); };
+        auto field4 = [&](Entity e, const char* name) { return pe->findField(name)->as<vec4>(pe->get(w, e)); };
+        auto close = [](float a, float b) { return std::abs(a - b) < 1e-4f; };
+        Entity fx = ed.createEntity("empty");
+        Entity fx2 = ed.createEntity("empty");
+        w.add<ParticleEmitter>(fx);
+        w.add<ParticleEmitter>(fx2);
+        const std::vector<Entity> both{fx, fx2};
+        auto apply = [&](const ColorGradient& g, const std::string& key) {
+            editor::editEmitters(ed, both, "Edit gradient", key, [&](ParticleEmitter& em) { em.colorOverLife = g; });
+        };
+        check(pe && pe->findField("Color 2 Time") && pe->findField("Size 3"), "particles: key fields are reflected");
+
+        ColorGradient g = w.get<ParticleEmitter>(fx).colorOverLife; // white at 0, transparent at 1
+        const int added = editor::gradientAddKey(g, 0.5f);
+        ed.endUndoMerge();
+        apply(g, "selftest/add");
+        check(added == 1 && fieldI(fx, "Color Keys") == 3 && close(fieldF(fx, "Color 2 Time"), 0.5f) &&
+                  close(field4(fx, "Color 2").a, 0.5f) && close(fieldF(fx, "Color 3 Time"), 1.0f) && fieldI(fx2, "Color Keys") == 3,
+              "gradient: a key added at 50% lands in Color 2 / Color 2 Time (on every selected emitter)");
+        // A drag: three frames of moves past the first key, then release.
+        ed.endUndoMerge();
+        const ColorGradient beforeDrag = g;
+        int dragged = 0;
+        for (float t : {0.3f, 0.1f, 0.0f}) {
+            dragged = editor::gradientMoveKey(g, dragged, t);
+            apply(g, "selftest/drag");
+        }
+        ed.endUndoMerge();
+        g.colors[0] = vec4(1.0f, 0.0f, 0.0f, 1.0f);
+        dragged = editor::gradientMoveKey(g, 0, 0.75f); // past the 0.5 key: the keys swap slots
+        apply(g, "selftest/move");
+        ed.endUndoMerge();
+        check(dragged == 1 && close(fieldF(fx, "Color 1 Time"), 0.5f) && close(fieldF(fx, "Color 2 Time"), 0.75f) &&
+                  close(field4(fx, "Color 2").r, 1.0f) && close(field4(fx, "Color 2").g, 0.0f),
+              "gradient: moving a key past another re-sorts the Color N fields");
+        ed.undo(); // the move
+        ed.undo(); // the whole drag
+        const ColorGradient& now = w.get<ParticleEmitter>(fx).colorOverLife;
+        check(now.count == beforeDrag.count && close(now.times[0], beforeDrag.times[0]) && close(now.times[1], beforeDrag.times[1]) &&
+                  close(w.get<ParticleEmitter>(fx2).colorOverLife.times[1], beforeDrag.times[1]),
+              "gradient: a drag over several frames is one undo step");
+        ed.undo(); // the add
+        check(w.get<ParticleEmitter>(fx).colorOverLife.count == 2, "gradient: undo the added key");
+        g = w.get<ParticleEmitter>(fx).colorOverLife;
+        check(editor::gradientRemoveKey(g, 0) && g.count == 1 && !editor::gradientRemoveKey(g, 0), "gradient: remove a key; the last one stays");
+        for (int i = 0; i < 3; ++i) editor::gradientAddKey(g, 0.2f * static_cast<float>(i + 1));
+        check(g.count == ColorGradient::kMaxKeys && editor::gradientAddKey(g, 0.9f) == -1, "gradient: no more keys than slots");
+        apply(g, "selftest/remove");
+        ed.endUndoMerge();
+        check(fieldI(fx, "Color Keys") == 4 && close(fieldF(fx, "Color 4 Time"), 1.0f) && close(fieldF(fx, "Color 1 Time"), 0.2f),
+              "gradient: removed and added keys map to the fields");
+
+        FloatCurve c = w.get<ParticleEmitter>(fx).sizeOverLife; // one key (0, 1)
+        editor::curveAddKey(c, 1.0f, 0.0f);
+        const int moved = editor::curveMoveKey(c, 0, {0.8f, 2.5f}); // still before the key at 1
+        editor::editEmitters(ed, {fx}, "Edit curve", "selftest/curve", [&](ParticleEmitter& em) { em.sizeOverLife = c; });
+        ed.endUndoMerge();
+        check(moved == 0 && fieldI(fx, "Size Keys") == 2 && field2(fx, "Size 1") == vec2(0.8f, 2.5f) && field2(fx, "Size 2") == vec2(1.0f, 0.0f) &&
+                  w.get<ParticleEmitter>(fx2).sizeOverLife.count == 1,
+              "curve: key edits map to Size Keys / Size N (only the targets change)");
+        editor::curveAddKey(c, 0.1f, 0.5f);
+        check(c.count == 3 && c.keys[0] == vec2(0.1f, 0.5f) && editor::curveRemoveKey(c, 2) && c.count == 2 && c.keys[1] == vec2(0.8f, 2.5f),
+              "curve: add sorts by time, remove shifts the rest down");
+
+        // Edit-mode preview: only the selection simulates, and it changes nothing that is saved.
+        ed.select(fx);
+        const u64 serial = ed.changeSerial();
+        check(ed.runCommand("particles.simulate") && ed.viewport().simulateParticles, "particles: simulate command starts the preview");
+        for (int i = 0; i < 10; ++i) editor::updateParticleSimulation(ed, 0.05f);
+        check(w.get<ParticleEmitter>(fx).particleCount() > 0 && w.get<ParticleEmitter>(fx2).particleCount() == 0 &&
+                  ed.viewport().simulateTime > 0.4f && ed.changeSerial() == serial && editor::particleCount(w) > 0,
+              "particles: edit-mode simulate advances the selected emitter only");
+        ed.viewport().simulatePaused = true;
+        const size_t paused = w.get<ParticleEmitter>(fx).particleCount();
+        editor::updateParticleSimulation(ed, 0.05f);
+        check(w.get<ParticleEmitter>(fx).particleCount() == paused, "particles: paused preview holds still");
+        ed.select(fx2);
+        ed.viewport().simulatePaused = false;
+        editor::updateParticleSimulation(ed, 0.05f);
+        check(w.get<ParticleEmitter>(fx).particleCount() == 0 && w.get<ParticleEmitter>(fx2).particleCount() > 0,
+              "particles: the preview follows the selection");
+        check(ed.runCommand("particles.simulate") && !ed.viewport().simulateParticles && editor::particleCount(w) == 0,
+              "particles: stopping the preview clears the particles");
+
+        // Physics debug draw: a preferences toggle, and edit-mode wireframes from the components.
+        const bool debugBefore = ed.prefs().physicsDebug;
+        check(ed.commands().find("view.physicsDebug") && !ed.commands().find("view.physicsDebug")->shortcut.empty() &&
+                  ed.runCommand("view.physicsDebug") && ed.prefs().physicsDebug != debugBefore &&
+                  ed.commands().find("view.physicsDebug")->checked(ed) == ed.prefs().physicsDebug,
+              "physics debug: the command flips the setting");
+        editor::EditorPrefs savedPrefs;
+        check(savedPrefs.load(ed.prefsPath()) && savedPrefs.physicsDebug == ed.prefs().physicsDebug, "physics debug: saved in the preferences");
+        ed.runCommand("view.physicsDebug");
+        check(ed.prefs().physicsDebug == debugBefore, "physics debug: toggles back");
+        w.add<RigidBody>(fx, RigidBody::fixed());
+        w.add<CollisionShape>(fx, CollisionShape::box(vec3(0.5f)));
+        w.add<PhysicsJoint>(fx2, PhysicsJoint::hinge(fx, vec3(0.0f), vec3(0, 1, 0)));
+        std::vector<DebugLine> lines;
+        editor::physicsShapeLines(w, lines);
+        check(lines.size() >= 12 + 3, "physics debug: edit-mode wireframes for shapes and joints");
+        ed.destroy(fx);
+        ed.destroy(fx2);
+        w.flushDestroyed();
+    }
+    {
+        // --- Scripts: new script from the template, assignment, external editor, errors in the console ---
+        namespace fs = std::filesystem;
+        World& w = ed.world();
+        editor::setExternalEditorDryRun(true);
+        const std::string scriptDir = "selftest-scripts";
+        fs::create_directories(ed.projectDir() + scriptDir);
+        Entity holder = ed.createEntity("empty");
+        Entity holder2 = ed.createEntity("empty");
+        ed.recordUndo("Add Script");
+        w.add<Script>(holder);
+        w.add<Script>(holder2);
+        const std::string rel = editor::createScript(ed, scriptDir, "self test mover");
+        std::string text;
+        {
+            std::ifstream in(ed.assetAbsolute(rel));
+            text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        }
+        const std::vector<std::string> fns = editor::scriptFunctions(text);
+        check(rel == scriptDir + "/SelfTestMover.luau" && text.find("local SelfTestMover = {}") != std::string::npos &&
+                  text.find("return SelfTestMover") != std::string::npos && fns.size() == 5 && fns.front() == "start",
+              "scripts: a new script from the template (an identifier, five hook stubs)");
+        check(editor::createScript(ed, scriptDir, "self test mover") == scriptDir + "/SelfTestMover1.luau", "scripts: new script names are made unique");
+        check(editor::checkScript(ed, rel), "scripts: the template compiles and loads");
+        ed.endUndoMerge();
+        ed.recordUndo("Set Script");
+        for (Entity e : {holder, holder2}) w.get<Script>(e).path = rel;
+        ed.markDirty();
+        check(w.get<Script>(holder).path == rel && w.get<Script>(holder2).path == rel, "scripts: assigned to every selected Script");
+        ed.undo();
+        check(w.get<Script>(holder).path.empty() && w.get<Script>(holder2).path.empty(), "scripts: assignment is one undo step");
+        ed.redo();
+        check(w.get<Script>(holder).path == rel, "scripts: redo the assignment");
+        const std::string viaInspector = editor::newScriptFor(ed, {holder}, "Door Opener");
+        check(!viaInspector.empty() && w.get<Script>(holder).path == viaInspector && fs::exists(ed.assetAbsolute(viaInspector)),
+              "scripts: New Script... creates the file in scripts/ and assigns it");
+        ed.undo();
+        check(w.get<Script>(holder).path == rel, "scripts: undo New Script's assignment");
+        fs::remove(ed.assetAbsolute(viaInspector));
+
+        const std::string savedEditor = ed.prefs().externalEditor;
+        ed.prefs().externalEditor = "code -g {file}:{line}";
+        check(editor::openInExternalEditor(ed, rel, 7) &&
+                  editor::lastExternalCommand() == "code -g \"" + fs::absolute(ed.assetAbsolute(rel)).make_preferred().string() + "\":7",
+              "scripts: the external editor command gets the file and the line");
+        ed.prefs().externalEditor.clear();
+        check(editor::openInExternalEditor(ed, rel) && editor::lastExternalCommand().rfind("open file://", 0) == 0 &&
+                  !editor::openInExternalEditor(ed, scriptDir + "/missing.luau"),
+              "scripts: without a command the system opens the file; missing files are refused");
+        ed.prefs().externalEditor = savedEditor;
+
+        // A script with a compile error on line 3 and one that fails at run time on line 2.
+        const std::string broken = scriptDir + "/Broken.luau", throws = scriptDir + "/Throws.luau";
+        std::ofstream(ed.assetAbsolute(broken)) << "local Broken = {}\n\nlocal x = = 1\nreturn Broken\n";
+        std::ofstream(ed.assetAbsolute(throws)) << "local Throws = {}\nlocal y = nil + 1\nreturn Throws\n";
+        auto scriptLine = [&](const std::string& path, int line) {
+            std::lock_guard lock(editor::capturedLogMutex());
+            for (const editor::LogLine& l : editor::capturedLog())
+                if (l.source == "Script" && l.scriptPath == path && l.scriptLine == line && l.level >= 4 && l.file == path + ":" + std::to_string(line))
+                    return true;
+            return false;
+        };
+        std::string error;
+        check(!editor::checkScript(ed, broken, &error) && error.rfind(broken + ":3:", 0) == 0 && scriptLine(broken, 3),
+              "scripts: a compile error reaches the console as Script, with its file and line");
+        check(!editor::checkScript(ed, throws, &error) && scriptLine(throws, 2), "scripts: a run-time error reaches the console with its file and line");
+        {
+            editor::ConsoleFilter f;
+            f.search = "Broken.luau:3";
+            check(!editor::filterLog(f).empty(), "scripts: the console's search finds the script location");
+        }
+        // While playing: an error in start() of an entity's script.
+        std::ofstream(ed.assetAbsolute(scriptDir + "/StartFails.luau")) << "local S = {}\nfunction S.start(self)\n    self.entity:nope()\nend\nreturn S\n";
+        ed.recordUndo("Set Script");
+        w.get<Script>(holder2).path = scriptDir + "/StartFails.luau";
+        ed.play();
+        ed.app().scene()->scriptFixedUpdate(1.0f / 60.0f);
+        const bool failedInPlay = ed.app().scene()->scripts().failed(holder2);
+        ed.stop();
+        check(failedInPlay && scriptLine(scriptDir + "/StartFails.luau", 3), "scripts: a run-time error while playing is linked to its line");
+        ed.undo();
+        ed.destroy(holder);
+        ed.destroy(holder2);
+        w.flushDestroyed();
+        fs::remove_all(ed.projectDir() + scriptDir);
+        check(editor::Thumbnails::supports("a.material.json") && editor::assetKind("door.luau") == editor::AssetKind::Script &&
+                  editor::assetKind("brick.material.json") == editor::AssetKind::Material,
+              "assets: scripts and materials are their own kinds");
+    }
+    {
+        // --- Animation preview: edit mode only, never saved, cleared on Play and when deselected ---
+        World& w = ed.world();
+        const vec3 at{4.0f, 0.0f, -2.0f};
+        Entity fig = ed.placeModel("models/figure.glb", kNullEntity, &at);
+        const Model* model = editor::animatedModel(ed, fig);
+        check(model && model->animations.size() >= 3 && model->findAnimation("walk"), "animation: the figure's clips are listed");
+        if (model) {
+            const u64 serial = ed.changeSerial();
+            const std::string before = ed.world().has<Animator>(fig) ? "?" : "none";
+            ed.select(fig);
+            check(editor::startAnimationPreview(ed, fig, "walk") && editor::animationPreview().active && editor::animationPreview().time == 0.0f,
+                  "animation: preview starts at 0");
+            for (int i = 0; i < 4; ++i) editor::updateAnimationPreview(ed, 0.05f);
+            const float duration = editor::animationPreviewDuration(ed);
+            check(duration > 0.3f && std::abs(editor::animationPreview().time - 0.2f) < 1e-3f, "animation: preview advances with the frame time");
+            auto skin = [&] {
+                editor::applyAnimationPreview(ed, true);
+                std::vector<mat4> out;
+                if (const Animator* a = w.tryGet<Animator>(fig)) out.assign(a->skinMatrices().begin(), a->skinMatrices().end());
+                editor::applyAnimationPreview(ed, false);
+                return out;
+            };
+            const std::vector<mat4> at02 = skin();
+            check(!at02.empty() && !w.has<Animator>(fig), "animation: the pose is swapped in only for the draw");
+            editor::setAnimationPreviewTime(ed, duration * 0.5f);
+            const std::vector<mat4> mid = skin();
+            check(std::abs(editor::animationPreview().time - duration * 0.5f) < 1e-4f && mid.size() == at02.size() && mid != at02,
+                  "animation: scrubbing moves the pose");
+            editor::pauseAnimationPreview(true);
+            editor::updateAnimationPreview(ed, 0.1f);
+            check(std::abs(editor::animationPreview().time - duration * 0.5f) < 1e-4f, "animation: a paused preview holds still");
+            editor::setAnimationPreviewLoop(false);
+            editor::pauseAnimationPreview(false);
+            for (int i = 0; i < 40; ++i) editor::updateAnimationPreview(ed, 0.1f);
+            check(!editor::animationPreview().playing && std::abs(editor::animationPreview().time - duration) < 1e-4f,
+                  "animation: a one-shot preview stops on its last frame");
+            editor::setAnimationPreviewLoop(true);
+            std::vector<std::pair<vec3, vec3>> bones;
+            editor::skeletonSegments(ed, bones);
+            check(bones.size() == model->skeleton.joints.size(), "animation: bones of the selected skinned model");
+            check(ed.changeSerial() == serial && before == "none", "animation: previewing changes nothing in the scene");
+
+            // An Animator's saved clip stays as it was while another clip is previewed.
+            ed.recordUndo("Add Animator");
+            Animator& anim = w.add<Animator>(fig);
+            anim.play("idle", 0.0f, true);
+            check(editor::startAnimationPreview(ed, fig, "wave"), "animation: preview another clip than the Animator's");
+            editor::applyAnimationPreview(ed, true);
+            const std::string shown = w.get<Animator>(fig).clip();
+            editor::applyAnimationPreview(ed, false);
+            check(shown == "wave" && w.get<Animator>(fig).clip() == "idle", "animation: the Animator keeps its own clip");
+            Json saved = Json::object();
+            components().find<Animator>()->toJson(&w.get<Animator>(fig), saved, ed.serializeContext());
+            check(saved["Clip"] == "idle", "animation: the saved clip is the Animator's, not the preview's");
+
+            ed.play();
+            check(!editor::animationPreview().active, "animation: Play clears the preview");
+            ed.stop();
+            editor::startAnimationPreview(ed, fig, "walk");
+            ed.clearSelection();
+            editor::updateAnimationPreview(ed, 0.05f);
+            check(!editor::animationPreview().active, "animation: deselecting clears the preview");
+            ed.undo(); // the Animator
+        }
+        ed.destroy(fig);
+        w.flushDestroyed();
+    }
+    {
+        // --- Material editor: grouped edits on every selected renderer, undo, texture maps, preview, assets ---
+        namespace fs = std::filesystem;
+        World& w = ed.world();
+        Entity a = ed.createEntity("sphere");
+        Entity b = ed.createEntity("cube");
+        const float rough0 = w.get<MeshRenderer>(a).material.roughness;
+        const std::vector<Entity> both{a, b};
+        ed.endUndoMerge();
+        for (float r : {0.5f, 0.3f, 0.15f}) editor::editMaterials(ed, both, "Edit Material.Roughness", "selftest/mat/rough", [&](Material& m) { m.roughness = r; });
+        ed.endUndoMerge();
+        check(w.get<MeshRenderer>(a).material.roughness == 0.15f && w.get<MeshRenderer>(b).material.roughness == 0.15f,
+              "material: an edit applies to every selected renderer");
+        ed.undo();
+        check(w.get<MeshRenderer>(a).material.roughness == rough0 && w.get<MeshRenderer>(b).material.roughness != 0.15f,
+              "material: a drag is one undo step");
+        ed.redo();
+        TextureRef bricks = ed.app().renderer().loadTexture("textures/bricks.png", true);
+        editor::editMaterials(ed, {a}, "Set Albedo Map", {}, [&](Material& m) { m.albedo = bricks; });
+        Json mrJson = Json::object();
+        components().find<MeshRenderer>()->toJson(&w.get<MeshRenderer>(a), mrJson, ed.serializeContext());
+        check(bricks && mrJson.value("Albedo Map", std::string()) == "textures/bricks.png" && mrJson.value("Normal Map", std::string("?")).empty(),
+              "material: texture maps are saved by path");
+        ed.undo();
+        check(!w.get<MeshRenderer>(a).material.albedo, "material: undo removes the texture");
+        ed.redo();
+        check(w.get<MeshRenderer>(a).material.albedo && w.get<MeshRenderer>(a).material.albedo->path() == "textures/bricks.png",
+              "material: redo loads it back from the snapshot");
+
+        // Live preview: rendered, cached while nothing changes, throttled while values change.
+        Material m = w.get<MeshRenderer>(a).material;
+        const u64 renders = editor::materialPreviewRenders();
+        Texture* first = editor::materialPreview(ed, "selftest", m);
+        Texture* again = editor::materialPreview(ed, "selftest", m);
+        m.color = vec4(0.2f, 0.6f, 1.0f, 1.0f);
+        editor::materialPreview(ed, "selftest", m);
+        const u64 throttled = editor::materialPreviewRenders();
+        std::this_thread::sleep_for(std::chrono::milliseconds(static_cast<int>(editor::kPreviewInterval * 1000.0) + 20));
+        editor::materialPreview(ed, "selftest", m);
+        check(first && first == again && throttled == renders + 1 && editor::materialPreviewRenders() == renders + 2,
+              "material: the preview renders once, then again after a change (throttled)");
+        const Image sphere = ed.thumbnails().renderMaterial(m);
+        size_t lit = 0;
+        for (size_t i = 3; i < sphere.pixels.size(); i += 4) lit += sphere.pixels[i] > 128 ? 1 : 0;
+        check(sphere.width == editor::Thumbnails::kSize && lit > sphere.pixels.size() / 4 / 4, "material: the preview sphere is drawn");
+
+        // Material assets: save, thumbnail, apply (values are copied, one undo step).
+        const std::string folder = "selftest-materials";
+        const std::string asset = editor::createMaterialAsset(ed, folder, "Glossy Bricks", &w.get<MeshRenderer>(a).material);
+        Material loaded;
+        check(asset == folder + "/Glossy Bricks.material.json" && editor::loadMaterialAsset(ed, asset, loaded) && loaded.roughness == 0.15f &&
+                  loaded.albedo == bricks,
+              "material: save and load a material asset");
+        check(ed.thumbnails().render(ed.assetAbsolute(asset)).width == editor::Thumbnails::kSize, "material: material assets have a thumbnail");
+        check(editor::applyMaterialAsset(ed, {b}, asset) && w.get<MeshRenderer>(b).material.albedo == bricks, "material: apply an asset");
+        ed.undo();
+        check(!w.get<MeshRenderer>(b).material.albedo, "material: undo the applied asset");
+        fs::remove_all(ed.projectDir() + folder);
+
+        // Prefab overrides see texture maps like any field.
+        const std::string prefab = ed.createPrefab(a, "selftest-materials/MatPrefab");
+        editor::editMaterials(ed, {a}, "Set Normal Map", {}, [&](Material& mm) { mm.normalMap = ed.app().renderer().loadTexture("textures/bricks_normal.png", false); });
+        bool marked = false;
+        for (const PrefabOverride& o : ed.prefabOverrides(a)) marked = marked || (o.component == "MeshRenderer" && o.key == "Normal Map");
+        PrefabOverride normal{"", "MeshRenderer", "Normal Map", ""};
+        for (const PrefabOverride& o : ed.prefabOverrides(a))
+            if (o.key == "Normal Map") normal = o;
+        check(!prefab.empty() && marked && ed.revertPrefabOverride(a, normal) && !w.get<MeshRenderer>(a).material.normalMap,
+              "material: a texture map is a prefab override and reverts");
+        ed.discardChanges();
+        fs::remove_all(ed.projectDir() + "selftest-materials");
+        ed.destroy(a);
+        ed.destroy(b);
+        w.flushDestroyed();
+    }
     std::remove(tmp.c_str());
     SD_INFO("self-test {} ({} failures)", failures ? "FAILED" : "passed", failures);
+    editor::clearPrefabCache();
+    editor::clearMaterialPreviews();
+    editor::stopAnimationPreview(ed);
     std::exit(failures ? 1 : 0);
 }
 
@@ -973,10 +1566,18 @@ int main(int argc, char** argv) {
         if (!std::strcmp(argv[i], "--self-test")) selfTest = true;
     std::string selectName, selectMany, hideNames, lockNames, gameDataTab, palette, paletteQuery, theme, notifyText, menu;
     bool rebuildExample = false, gizmoCenter = false, showPrefs = false, showShortcuts = false;
-    std::string viewName, shadingName, overlayMenu, cameraPos, cameraLook;
-    bool orthoView = false, showStats = false, selectGameCamera = false, workLight = false;
     editor::AssetBrowserView assetView;
     std::vector<std::string> makePrefabs, placeFiles;
+    std::string viewName, shadingName, overlayMenu, cameraPos, cameraLook;
+    bool orthoView = false, showStats = false, selectGameCamera = false, workLight = false;
+    bool consoleDemo = false, consoleCollapse = false, overridesDemo = false, overridesList = false;
+    std::string consoleSearch, consoleHide, consoleSelectText;
+    int selectChild = -1;
+    bool particlesDemo = false, simulate = false, physicsDemo = false, physicsDebug = false;
+    float inspectorScroll = -1.0f;
+    bool scriptDemo = false, materialDemo = false;
+    std::string animDemo;
+    float animTime = -1.0f;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--select") && i + 1 < argc) selectName = argv[++i];
         else if (!std::strcmp(argv[i], "--palette") && i + 1 < argc) palette = argv[++i];
@@ -997,15 +1598,6 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--lock") && i + 1 < argc) lockNames = argv[++i];
         else if (!std::strcmp(argv[i], "--gizmo-center")) gizmoCenter = true;
         else if (!std::strcmp(argv[i], "--ui-input") && i + 1 < argc) options.inputScript = argv[++i]; // see editor/src/UiScript.cpp
-        else if (!std::strcmp(argv[i], "--view") && i + 1 < argc) viewName = argv[++i];
-        else if (!std::strcmp(argv[i], "--ortho")) orthoView = true;
-        else if (!std::strcmp(argv[i], "--shading") && i + 1 < argc) shadingName = argv[++i];
-        else if (!std::strcmp(argv[i], "--stats")) showStats = true;
-        else if (!std::strcmp(argv[i], "--overlay-menu") && i + 1 < argc) overlayMenu = argv[++i];
-        else if (!std::strcmp(argv[i], "--select-game-camera")) selectGameCamera = true;
-        else if (!std::strcmp(argv[i], "--work-light")) workLight = true;
-        else if (!std::strcmp(argv[i], "--camera-pos") && i + 1 < argc) cameraPos = argv[++i];
-        else if (!std::strcmp(argv[i], "--camera-look") && i + 1 < argc) cameraLook = argv[++i];
         // Asset browser, for captures: "--assets-folder models", "--assets-kind prefabs", "--assets-search lamp",
         // "--assets-select models/crate.glb", "--assets-list", "--assets-size 96".
         else if (!std::strcmp(argv[i], "--assets-folder") && i + 1 < argc) assetView.folder = argv[++i];
@@ -1019,6 +1611,39 @@ int main(int argc, char** argv) {
         // "--place models/crate.glb" (repeatable) puts a prefab or model in the scene, side by side.
         else if (!std::strcmp(argv[i], "--make-prefab") && i + 1 < argc) makePrefabs.push_back(argv[++i]);
         else if (!std::strcmp(argv[i], "--place") && i + 1 < argc) placeFiles.push_back(argv[++i]);
+        else if (!std::strcmp(argv[i], "--view") && i + 1 < argc) viewName = argv[++i];
+        else if (!std::strcmp(argv[i], "--ortho")) orthoView = true;
+        else if (!std::strcmp(argv[i], "--shading") && i + 1 < argc) shadingName = argv[++i];
+        else if (!std::strcmp(argv[i], "--stats")) showStats = true;
+        else if (!std::strcmp(argv[i], "--overlay-menu") && i + 1 < argc) overlayMenu = argv[++i];
+        else if (!std::strcmp(argv[i], "--select-game-camera")) selectGameCamera = true;
+        else if (!std::strcmp(argv[i], "--work-light")) workLight = true;
+        else if (!std::strcmp(argv[i], "--camera-pos") && i + 1 < argc) cameraPos = argv[++i];
+        else if (!std::strcmp(argv[i], "--camera-look") && i + 1 < argc) cameraLook = argv[++i];
+        // Console, for captures: "--console" shows it with a few sample lines, "--console-search TEXT",
+        // "--console-collapse", "--console-hide info,warn,error", "--console-select TEXT" (the newest line containing TEXT).
+        else if (!std::strcmp(argv[i], "--console")) consoleDemo = true;
+        else if (!std::strcmp(argv[i], "--console-search") && i + 1 < argc) consoleSearch = argv[++i];
+        else if (!std::strcmp(argv[i], "--console-collapse")) consoleCollapse = true;
+        else if (!std::strcmp(argv[i], "--console-hide") && i + 1 < argc) consoleHide = argv[++i];
+        else if (!std::strcmp(argv[i], "--console-select") && i + 1 < argc) consoleSelectText = argv[++i];
+        // Prefab overrides, for captures: "--prefab-overrides-demo" makes Pillars a prefab with two instances and
+        // gives one of them overrides (then --select "Pillar Override Demo" or a part of it), "--prefab-overrides-list"
+        // opens the instance's list of overrides. Writes into the project: use a copy (--project).
+        else if (!std::strcmp(argv[i], "--prefab-overrides-demo")) overridesDemo = true;
+        else if (!std::strcmp(argv[i], "--prefab-overrides-list")) overridesList = true;
+        else if (!std::strcmp(argv[i], "--select-child") && i + 1 < argc) selectChild = std::atoi(argv[++i]);
+        else if (!std::strcmp(argv[i], "--particles-demo")) particlesDemo = true;
+        else if (!std::strcmp(argv[i], "--simulate")) simulate = true;
+        else if (!std::strcmp(argv[i], "--physics-demo")) physicsDemo = true;
+        else if (!std::strcmp(argv[i], "--physics-debug")) physicsDebug = true;
+        else if (!std::strcmp(argv[i], "--inspector-scroll") && i + 1 < argc) inspectorScroll = static_cast<float>(std::atof(argv[++i]));
+        // Script / animation / material captures: a scripted entity selected and a script error in
+        // the console; the figure previewing a clip ("--anim-demo walk"); a textured sphere selected.
+        else if (!std::strcmp(argv[i], "--script-demo")) scriptDemo = true;
+        else if (!std::strcmp(argv[i], "--anim-demo") && i + 1 < argc) animDemo = argv[++i];
+        else if (!std::strcmp(argv[i], "--anim-time") && i + 1 < argc) animTime = static_cast<float>(std::atof(argv[++i]));
+        else if (!std::strcmp(argv[i], "--material-demo")) materialDemo = true;
     }
     // The self-test must not touch the user's preferences (recent scenes etc.).
     if (selfTest && options.prefsPath.empty())
@@ -1041,6 +1666,8 @@ int main(int argc, char** argv) {
         // First run: the example scene doesn't exist yet, so build and save it.
         if (rebuildExample || (!sceneGiven && ed.scenePath().empty())) buildExampleScene(ed, rebuildExample);
         if (!gameDataTab.empty()) editor::requestGameDataTab(gameDataTab);
+        if (particlesDemo) buildParticlesDemo(ed);
+        if (physicsDemo) buildPhysicsDemo(ed);
         for (const std::string& name : makePrefabs)
             if (Entity e = ed.world().findByName(name); e != kNullEntity) ed.createPrefab(e);
         for (size_t i = 0; i < placeFiles.size(); ++i) {
@@ -1048,8 +1675,120 @@ int main(int argc, char** argv) {
             ed.placeAsset(placeFiles[i], kNullEntity, &at);
         }
         if (!makePrefabs.empty() || !placeFiles.empty()) ed.clearSelection();
+        if (overridesDemo) {
+            // Pillars becomes a prefab; a second instance gets a red pillar, a tall pillar, a light and a new entity.
+            const std::string rel = ed.createPrefab(ed.world().findByName("Pillars"), "prefabs/Pillars");
+            const vec3 at{0.0f, 0.0f, 0.0f};
+            const Entity inst = ed.instantiatePrefab(rel, kNullEntity, &at);
+            if (inst != kNullEntity) {
+                World& w = ed.world();
+                w.get<Name>(inst).value = "Pillar Override Demo";
+                w.get<Transform>(inst).scale = vec3(0.6f);
+                const std::vector<Entity> kids = w.children(inst);
+                w.get<MeshRenderer>(kids[1]).material.color = vec4(0.85f, 0.25f, 0.2f, 1.0f);
+                w.get<MeshRenderer>(kids[1]).material.roughness = 0.25f;
+                w.get<Transform>(kids[2]).scale.y = 4.0f;
+                w.add<PointLightComponent>(kids[3], PointLightComponent{vec3(1.0f, 0.6f, 0.3f), 2.0f, 6.0f});
+                const Entity crown = ed.createEntity("sphere", inst);
+                w.get<Name>(crown).value = "Crown";
+                w.get<Transform>(crown).position = {0.0f, 3.2f, 0.0f};
+                ed.markDirty();
+            }
+            ed.clearSelection();
+        }
+        if (scriptDemo || !animDemo.empty() || materialDemo) editor::setExternalEditorDryRun(true);
+        if (scriptDemo) {
+            World& w = ed.world();
+            Entity e = ed.createEntity("cube");
+            w.get<Name>(e).value = "Spinning Crate";
+            w.get<Transform>(e).position = {2.5f, 0.6f, 1.5f};
+            w.add<Script>(e, "scripts/spinner.luau");
+            ed.prefs().externalEditor = "code -g {file}:{line}";
+            // A real error from the script engine, as a game in development produces them.
+            Scene scratch;
+            scratch.scripts().run("local Enemy = {}\nfunction Enemy.start(self)\n    self.target = nil\nend\nlocal speed = = 4\nreturn Enemy\n",
+                                  "scripts/enemy.luau");
+            scratch.scripts().run("local Door = {}\nlocal open = nil\nprint('door ready')\nlocal t = open.angle\nreturn Door\n", "scripts/door.luau");
+            ed.markDirty();
+            ed.select(e);
+            u64 seq = 0;
+            {
+                std::lock_guard lock(editor::capturedLogMutex());
+                for (const editor::LogLine& l : editor::capturedLog())
+                    if (l.source == "Script" && l.level >= 4 && seq == 0) seq = l.seq;
+            }
+            editor::consoleSelect(seq);
+        }
+        if (!animDemo.empty()) {
+            const vec3 at{0.0f, 0.0f, 0.0f};
+            Entity fig = ed.placeModel("models/figure.glb", kNullEntity, &at);
+            if (fig != kNullEntity) {
+                ed.world().get<Name>(fig).value = "Figure";
+                ed.world().add<Animator>(fig).play("idle", 0.0f, true);
+                ed.select(fig);
+                if (cameraPos.empty()) ed.focus(fig);
+                editor::startAnimationPreview(ed, fig, animDemo);
+                if (animTime >= 0.0f) {
+                    editor::setAnimationPreviewTime(ed, animTime);
+                    editor::pauseAnimationPreview(true);
+                }
+            }
+        }
+        if (materialDemo) {
+            World& w = ed.world();
+            Entity e = ed.createEntity("sphere");
+            w.get<Name>(e).value = "Brick Ball";
+            w.get<Transform>(e).position = {0.0f, 1.0f, 2.0f};
+            Material& m = w.get<MeshRenderer>(e).material;
+            m.color = vec4(1.0f, 0.93f, 0.88f, 1.0f);
+            m.roughness = 0.75f;
+            m.albedo = ed.app().renderer().loadTexture("textures/bricks.png", true);
+            m.normalMap = ed.app().renderer().loadTexture("textures/bricks_normal.png", false);
+            ed.markDirty();
+            ed.select(e);
+            ed.focus(e);
+        }
+        if (physicsDebug) ed.prefs().physicsDebug = true; // not saved: a capture doesn't change the preferences
+        if (inspectorScroll >= 0.0f) editor::requestInspectorScroll(inspectorScroll);
         editor::setAssetBrowserView(ed, assetView);
         if (!selectName.empty()) ed.select(ed.world().findByName(selectName));
+        if (selectChild >= 0 && ed.isSelectedValid()) {
+            const std::vector<Entity> kids = ed.world().children(ed.selected());
+            if (static_cast<size_t>(selectChild) < kids.size()) ed.select(kids[static_cast<size_t>(selectChild)]);
+        }
+        if (overridesList) editor::openPrefabOverrides();
+        if (consoleDemo) {
+            // Sample lines as a game in development logs them: repeats, a script error with a traceback.
+            auto sink = spdlog::default_logger()->sinks().back();
+            auto script = std::make_shared<spdlog::logger>("Scripts", sink);
+            SD_INFO("Loaded 3 prefabs, 2 models, 14 textures");
+            for (int i = 0; i < 4; ++i) SD_WARN("Scene load: unknown mesh 'barrel_lod2', keeping the default");
+            SD_DEBUG("Thumbnail cache: 12 hits, 2 misses");
+            script->info("scripts/door.luau: started on 'North Door'");
+            script->error("scripts/door.luau:12: attempt to index nil with 'position'\nstack traceback:\n  scripts/door.luau:12 function fixedUpdate\n  [C] function pcall\n  scripts/door.luau:3");
+            SD_WARN("Interactable 'Relic': rule 2 gives 'key', which no item defines");
+            for (int i = 0; i < 3; ++i) script->info("scripts/door.luau: opened (wanted = 1)");
+            SD_INFO("Saved scene scenes/example.scene.json");
+            SD_ERROR("Could not load the model models/statue.glb: file not found");
+            SD_INFO("Autosaved a backup to scenes/example.scene.autosave.json");
+        }
+        if (consoleCollapse) editor::consoleFilter().collapse = ed.prefs().consoleCollapse = true;
+        editor::consoleFilter().search = consoleSearch;
+        for (const char* level : {"info", "warn", "error"})
+            if (consoleHide.find(level) != std::string::npos) {
+                if (!std::strcmp(level, "info")) editor::consoleFilter().info = false;
+                if (!std::strcmp(level, "warn")) editor::consoleFilter().warn = false;
+                if (!std::strcmp(level, "error")) editor::consoleFilter().error = false;
+            }
+        if (!consoleSelectText.empty()) {
+            u64 seq = 0;
+            {
+                std::lock_guard lock(editor::capturedLogMutex());
+                for (const editor::LogLine& l : editor::capturedLog())
+                    if (l.text.find(consoleSelectText) != std::string::npos) seq = l.seq;
+            }
+            editor::consoleSelect(seq);
+        }
         if (!selectMany.empty()) ed.setSelection(named(ed, selectMany));
         for (Entity e : named(ed, hideNames)) ed.setHidden(e, true);
         for (Entity e : named(ed, lockNames)) ed.setLocked(e, true);
@@ -1102,6 +1841,7 @@ int main(int argc, char** argv) {
                                   paletteQuery);
         if (!notifyText.empty()) ed.notify(notifyText, editor::NotifyKind::Success);
         if (!menu.empty()) ed.openMenu(menu);
+        if (simulate) editor::setParticleSimulation(ed, true);
         if (selfTest) runSelfTest(ed);
     };
 

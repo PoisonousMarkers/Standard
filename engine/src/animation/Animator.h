@@ -52,6 +52,23 @@ struct Animator {
     float fadeWeight() const;
     std::vector<std::string> clipNames() const;
 
+    // Playback state for save games: the clip, where it is, and a cross-fade in
+    // progress. A fade that started from a blend (fading while already fading) is
+    // restored as a fade from the rest pose.
+    struct State {
+        std::string clip;      // empty = rest pose
+        float time = 0.0f;
+        bool loop = true;
+        std::string fromClip;  // the clip being faded out, while fading
+        float fromTime = 0.0f;
+        bool fromLoop = true;
+        float fadeTime = 0.0f;
+        float fadeDuration = 0.0f; // 0 = not fading
+    };
+    State state() const;
+    // Clips are looked up by name, now or once the model is known.
+    void setState(const State& state);
+
     // Advance by dt seconds (scaled by `speed`) and recompute the pose and matrices.
     // The Application calls this through updateAnimators(); call it yourself only for
     // an Animator that is not in a World.

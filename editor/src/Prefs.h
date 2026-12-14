@@ -38,6 +38,17 @@ struct EditorPrefs {
     float assetTileSize = 84.0f;                     // thumbnail size in the grid (before UI scale)
     bool assetListView = false;                      // details list instead of the grid
 
+    // Console
+    bool consoleClearOnPlay = false;                 // clear the console when Play starts
+    bool consoleCollapse = false;                    // one row per distinct message
+
+    // Scripts: command that opens a file in a text editor; {file} and {line} are
+    // replaced ("code -g {file}:{line}", "subl {file}:{line}"). "" = the system's default app.
+    std::string externalEditor;
+
+    // Viewport
+    bool physicsDebug = false;                       // physics shapes and joints as wireframes (editor view only)
+
     // Recent scenes, most recent first (absolute paths).
     std::vector<std::string> recentScenes;
 

@@ -1,0 +1,281 @@
+#include "save/SaveSystem.h"
+#include "app/Application.h"
+#include "app/Scene.h"
+#include "core/Log.h"
+#include "scene/SceneRegistry.h"
+#include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_stdinc.h>
+#include <algorithm>
+#include <cctype>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+
+namespace sd {
+
+namespace fs = std::filesystem;
+
+namespace {
+constexpr const char* kExtension = ".save";
+
+bool readFile(const std::string& path, std::string& out) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file) return false;
+    std::stringstream text;
+    text << file.rdbuf();
+    out = text.str();
+    return static_cast<bool>(file) || file.eof();
+}
+} // namespace
+
+SaveSystem::SaveSystem(std::string organization, std::string application)
+    : m_org(std::move(organization)), m_app(std::move(application)) {}
+
+SaveSystem::SaveSystem(std::string directory) : m_dir(std::move(directory)), m_dirResolved(true) {
+    if (!m_dir.empty() && m_dir.back() != '/' && m_dir.back() != '\\') m_dir += '/';
+}
+
+std::string SaveSystem::resolveDirectory() const {
+    if (m_dirResolved) return m_dir;
+    m_dirResolved = true;
+    if (char* pref = SDL_GetPrefPath(m_org.c_str(), m_app.c_str())) {
+        m_dir = std::string(pref) + "saves/";
+        SDL_free(pref);
+    } else {
+        SD_ERROR("Saves: no preferences folder for '{}/{}': {}", m_org, m_app, SDL_GetError());
+    }
+    return m_dir;
+}
+
+const std::string& SaveSystem::directory() const {
+    resolveDirectory();
+    return m_dir;
+}
+
+void SaveSystem::setGameVersion(int version, int oldestLoadable) {
+    m_gameVersion = version;
+    m_oldestLoadable = std::min(oldestLoadable, version);
+}
+
+bool SaveSystem::validSlotName(const std::string& slot) {
+    if (slot.empty() || slot.size() > 64) return false;
+    return std::all_of(slot.begin(), slot.end(),
+                       [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_'; });
+}
+
+std::string SaveSystem::pathOf(const std::string& slot) const { return resolveDirectory() + slot + kExtension; }
+
+void SaveSystem::note(std::string message) {
+    m_lastMessage = std::move(message);
+    m_messageSerial++;
+}
+
+SaveResult SaveSystem::check(const SaveData& data) const {
+    SaveResult r;
+    if (data.meta.gameVersion > m_gameVersion)
+        r.error = "the save is from a newer version of the game (" + std::to_string(data.meta.gameVersion) + " > " +
+                  std::to_string(m_gameVersion) + ")";
+    else if (data.meta.gameVersion < m_oldestLoadable)
+        r.error = "the save is from an old version of the game that can no longer be loaded (" +
+                  std::to_string(data.meta.gameVersion) + " < " + std::to_string(m_oldestLoadable) + ")";
+    return r;
+}
+
+// --- Writing and reading ------------------------------------------------------------
+
+SaveResult SaveSystem::write(const std::string& slot, SaveData data) {
+    SaveResult r;
+    if (!validSlotName(slot)) {
+        r.error = "invalid slot name '" + slot + "' (use letters, digits, '-' and '_')";
+        return r;
+    }
+    const std::string dir = resolveDirectory();
+    if (dir.empty()) {
+        r.error = "no folder to save in";
+        return r;
+    }
+    data.meta.slot = slot;
+    if (data.meta.timestamp == 0) data.meta.timestamp = static_cast<i64>(std::time(nullptr));
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+
+    const std::string path = pathOf(slot);
+    const std::string temp = path + ".tmp";
+    std::string text;
+    try {
+        text = saveDataToString(data);
+    } catch (const std::exception& ex) {
+        r.error = std::string("can't encode the save: ") + ex.what();
+        return r;
+    }
+    // Write next to the target and rename over it: the old save survives any failure.
+    {
+        std::ofstream file(temp, std::ios::binary | std::ios::trunc);
+        if (file) file.write(text.data(), static_cast<std::streamsize>(text.size()));
+        file.close();
+        if (!file) {
+            r.error = "can't write '" + temp + "'";
+            fs::remove(temp, ec);
+            return r;
+        }
+    }
+    fs::rename(temp, path, ec);
+    if (ec) {
+        r.error = "can't replace '" + path + "': " + ec.message();
+        fs::remove(temp, ec);
+    }
+    return r;
+}
+
+SaveResult SaveSystem::read(const std::string& slot, SaveData& out) const {
+    SaveResult r;
+    if (!validSlotName(slot)) {
+        r.error = "invalid slot name '" + slot + "'";
+        return r;
+    }
+    std::string text;
+    if (!readFile(pathOf(slot), text)) {
+        r.error = "no save in slot '" + slot + "'";
+        return r;
+    }
+    SaveData data;
+    if (r = saveDataFromString(text, data); !r) {
+        r.error = slot + ": " + r.error;
+        return r;
+    }
+    if (r = check(data); !r) {
+        r.error = slot + ": " + r.error;
+        return r;
+    }
+    out = std::move(data);
+    return r;
+}
+
+bool SaveSystem::exists(const std::string& slot) const {
+    std::error_code ec;
+    return validSlotName(slot) && fs::is_regular_file(pathOf(slot), ec);
+}
+
+bool SaveSystem::remove(const std::string& slot) {
+    if (!validSlotName(slot)) return false;
+    std::error_code ec;
+    const bool removed = fs::remove(pathOf(slot), ec);
+    fs::remove(resolveDirectory() + slot + ".png", ec);
+    return removed;
+}
+
+std::vector<SaveMeta> SaveSystem::list(std::vector<std::string>* problems) const {
+    std::vector<SaveMeta> out;
+    const std::string dir = resolveDirectory();
+    std::error_code ec;
+    if (dir.empty() || !fs::is_directory(dir, ec)) return out;
+    for (const fs::directory_entry& entry : fs::directory_iterator(dir, ec)) {
+        const fs::path& p = entry.path();
+        if (p.extension() != kExtension || !entry.is_regular_file(ec)) continue;
+        const std::string slot = p.stem().string();
+        if (!validSlotName(slot)) continue;
+        std::string text, error;
+        SaveMeta meta;
+        if (!readFile(p.string(), text)) {
+            error = "can't read the file";
+        } else {
+            const Json j = Json::parse(text, nullptr, false);
+            if (j.is_discarded()) error = "the save is not valid JSON (damaged file?)";
+            else if (SaveResult r = saveMetaFromJson(j, meta); !r) error = r.error;
+            else {
+                SaveData probe;
+                probe.meta = meta;
+                if (SaveResult c = check(probe); !c) error = c.error;
+            }
+        }
+        if (!error.empty()) {
+            SD_WARN("Saves: skipping slot '{}': {}", slot, error);
+            if (problems) problems->push_back(slot + ": " + error);
+            continue;
+        }
+        meta.slot = slot; // the file name wins over what is inside
+        out.push_back(std::move(meta));
+    }
+    std::sort(out.begin(), out.end(), [](const SaveMeta& a, const SaveMeta& b) {
+        if (a.timestamp != b.timestamp) return a.timestamp > b.timestamp;
+        return a.slot < b.slot;
+    });
+    return out;
+}
+
+// --- Scenes -------------------------------------------------------------------------
+
+SaveResult SaveSystem::save(const std::string& slot, Scene& scene, const std::string& summary) {
+    SaveResult r;
+    if (!validSlotName(slot)) {
+        r.error = "invalid slot name '" + slot + "'";
+    } else {
+        SaveData data = captureScene(scene, m_ctx);
+        data.meta.gameVersion = m_gameVersion;
+        data.meta.playTime = m_playTime;
+        if (!summary.empty()) data.meta.summary = summary;
+        data.globals = m_globals;
+        if (m_thumbnail) data.meta.thumbnail = slot + ".png";
+        r = write(slot, std::move(data));
+        if (r && m_thumbnail) m_thumbnail(resolveDirectory() + slot + ".png");
+    }
+    if (r) SD_INFO("Saved slot '{}'", slot);
+    else SD_ERROR("Save to slot '{}' failed: {}", slot, r.error);
+    note(r ? "Saved " + slot : "Save failed: " + r.error);
+    return r;
+}
+
+SaveResult SaveSystem::load(const std::string& slot, Scene& scene) {
+    SaveData data;
+    SaveResult r = read(slot, data);
+    if (r) r = restoreScene(scene, data, m_ctx);
+    if (r) {
+        m_globals = data.globals;
+        m_playTime = data.meta.playTime;
+        m_lastAutosave = m_playTime;
+        SD_INFO("Loaded slot '{}'", slot);
+    } else {
+        SD_ERROR("Load of slot '{}' failed: {}", slot, r.error);
+    }
+    note(r ? "Loaded " + slot : "Load failed: " + r.error);
+    return r;
+}
+
+bool SaveSystem::autosave(Scene& scene, double minIntervalSeconds, const std::string& summary) {
+    if (m_lastAutosave && m_playTime - *m_lastAutosave < minIntervalSeconds) return false;
+    m_lastAutosave = m_playTime;
+    return save(kAutoSlot, scene, summary).ok();
+}
+
+// --- Deferred -----------------------------------------------------------------------
+
+void SaveSystem::requestSave(const std::string& slot, const std::string& summary) { m_pendingSave.emplace(slot, summary); }
+
+void SaveSystem::requestLoad(const std::string& slot) { m_pendingLoad = slot; }
+
+void SaveSystem::processRequests(Application& app) {
+    if (!hasRequests() || !app.scene()) return;
+    if (m_pendingSave) {
+        const auto [slot, summary] = *m_pendingSave;
+        m_pendingSave.reset();
+        save(slot, *app.scene(), summary);
+    }
+    if (m_pendingLoad) {
+        const std::string slot = *m_pendingLoad;
+        m_pendingLoad.reset();
+        // A save from another (registered) scene switches to that scene first.
+        SaveData data;
+        if (SaveResult r = read(slot, data); !r) {
+            SD_ERROR("Load of slot '{}' failed: {}", slot, r.error);
+            note("Load failed: " + r.error);
+            return;
+        }
+        const std::string& wanted = data.meta.sceneName;
+        if (!wanted.empty() && wanted != app.scene()->name && isSceneRegistered(wanted))
+            app.replaceSceneNow(createScene(wanted));
+        load(slot, *app.scene());
+    }
+}
+
+} // namespace sd

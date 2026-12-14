@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 #include "render/MeshLibrary.h"
+#include "render/Renderer.h"
 #include "scene/SceneFile.h"
 #include <cstdio>
 #include <filesystem>
@@ -432,4 +433,107 @@ TEST_CASE("the prefab link of an instance root is saved with the scene") {
     REQUIRE(copy.ok());
     REQUIRE(copy.roots.size() == 1);
     CHECK(loaded.get<PrefabInstance>(copy.roots[0]).source == "prefabs/crate.prefab.json");
+}
+
+TEST_CASE("prefab instance parts and overrides round trip through scene files") {
+    World world;
+    Entity other = world.create("Door");
+    Entity instance = world.create(Transform{{1, 0, 0}}, "Crate");
+    Entity lid = world.create("Lid");
+    Entity hinge = world.create("Hinge");
+    world.setParent(lid, instance, false);
+    world.setParent(hinge, lid, false);
+    PrefabInstance link;
+    link.source = "prefabs/crate.prefab.json";
+    link.parts = {{"0", lid}, {"0/0", hinge}};
+    link.overrides = {
+        {"0", "MeshRenderer", "Color", "[1,0,0,1]"},
+        {"0/0", "Transform", "Position", "[0,2,0]"},
+        {"", "PointLight", "", "null"},
+        {"0", "Door", "Target", "{\"$entity\":" + std::to_string(entt::to_integral(other)) + "}"},
+        {"0", "Door", "Other", "{\"$part\":\"0/0\"}"},
+    };
+    world.add<PrefabInstance>(instance, link);
+
+    const std::string text = sceneToString(world);
+    CHECK(text.find("\"Overrides\"") != std::string::npos);
+    CHECK(text.find("\"Parts\"") != std::string::npos);
+
+    // Into an empty world: same ids, same values.
+    World loaded;
+    REQUIRE(sceneFromString(text, loaded).ok());
+    Entity root = loaded.findByName("Crate");
+    REQUIRE(root != kNullEntity);
+    const PrefabInstance& got = loaded.get<PrefabInstance>(root);
+    CHECK(got.source == link.source);
+    REQUIRE(got.parts.size() == 2);
+    CHECK(got.parts[0].path == "0");
+    CHECK(got.parts[0].entity == loaded.findByName("Lid"));
+    CHECK(got.parts[1].path == "0/0");
+    CHECK(got.parts[1].entity == loaded.findByName("Hinge"));
+    REQUIRE(got.overrides.size() == link.overrides.size());
+    for (size_t i = 0; i < link.overrides.size(); ++i) {
+        CHECK(got.overrides[i].target == link.overrides[i].target);
+        CHECK(got.overrides[i].component == link.overrides[i].component);
+        CHECK(got.overrides[i].key == link.overrides[i].key);
+        CHECK(Json::parse(got.overrides[i].value) == Json::parse(link.overrides[i].value));
+    }
+
+    // Saving again gives the same text.
+    CHECK(sceneToString(loaded) == text);
+
+    // A copy (paste / duplicate) points its parts at the copies; outside references are kept.
+    SceneResult copy = instantiate(loaded, entitiesToJson(loaded, {root}));
+    REQUIRE(copy.ok());
+    REQUIRE(copy.roots.size() == 1);
+    const PrefabInstance& copied = loaded.get<PrefabInstance>(copy.roots[0]);
+    REQUIRE(copied.parts.size() == 2);
+    CHECK(copied.parts[0].entity != got.parts[0].entity);
+    CHECK(loaded.parent(copied.parts[0].entity) == copy.roots[0]);
+    CHECK(loaded.parent(copied.parts[1].entity) == copied.parts[0].entity);
+    REQUIRE(copied.overrides.size() == link.overrides.size());
+    CHECK(Json::parse(copied.overrides[3].value)["$entity"].get<u32>() == entt::to_integral(loaded.findByName("Door")));
+    CHECK(copied.overrides[4].value == got.overrides[4].value);
+
+    // Scenes written before overrides existed still load (no parts, no overrides).
+    World old;
+    REQUIRE(sceneFromString(R"({"format":"standard.scene","version":1,"entities":[{"id":0,"components":{"Name":{"Value":"Old"},"PrefabInstance":{"Source":"a.prefab.json"}}}]})", old).ok());
+    const PrefabInstance& oldLink = old.get<PrefabInstance>(old.findByName("Old"));
+    CHECK(oldLink.source == "a.prefab.json");
+    CHECK(oldLink.parts.empty());
+    CHECK(oldLink.overrides.empty());
+}
+
+TEST_CASE("MeshRenderer saves its texture maps by path and loads them through the context") {
+    World world;
+    Entity e = world.create("Wall");
+    world.add<MeshRenderer>(e);
+    const ComponentInfo* info = components().find<MeshRenderer>();
+    REQUIRE(info);
+    Json out = Json::object();
+    info->toJson(&world.get<MeshRenderer>(e), out, SerializeContext{});
+    for (const MaterialMap& map : materialMaps()) {
+        REQUIRE(out.contains(map.key));
+        CHECK(out[map.key] == ""); // no texture: an empty path
+    }
+    CHECK(out.contains("Roughness")); // the fields are still there
+
+    // Loading asks the context for each named map, as colour (sRGB) or data.
+    std::vector<std::pair<std::string, bool>> asked;
+    SerializeContext ctx;
+    ctx.loadTexture = [&](const std::string& path, bool srgb) {
+        asked.push_back({path, srgb});
+        return TextureRef{};
+    };
+    Json in = out;
+    in["Albedo Map"] = "textures/bricks.png";
+    in["Normal Map"] = "textures/bricks_normal.png";
+    in["Roughness"] = 0.25f;
+    MeshRenderer loaded;
+    info->fromJson(&loaded, in, ctx);
+    CHECK(loaded.material.roughness == doctest::Approx(0.25f));
+    REQUIRE(asked.size() == 2);
+    CHECK(asked[0] == std::pair<std::string, bool>{"textures/bricks.png", true});
+    CHECK(asked[1] == std::pair<std::string, bool>{"textures/bricks_normal.png", false});
+    CHECK(!loaded.material.albedo); // the loader found nothing: no texture
 }

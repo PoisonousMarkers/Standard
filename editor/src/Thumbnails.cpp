@@ -1,6 +1,7 @@
 // Asset thumbnails: see Thumbnails.h.
 #include "Thumbnails.h"
 #include "Editor.h"
+#include "MaterialEditor.h"
 #include <nlohmann/json.hpp>
 #include <stb_image_write.h>
 #include <algorithm>
@@ -77,7 +78,7 @@ Image fitImage(const Image& src, u32 size) {
 bool Thumbnails::supports(const std::string& fileName) {
     if (isMeshKey(fileName)) return true;
     const AssetKind kind = assetKind(fileName);
-    return kind == AssetKind::Model || kind == AssetKind::Prefab || kind == AssetKind::Texture;
+    return kind == AssetKind::Model || kind == AssetKind::Prefab || kind == AssetKind::Texture || kind == AssetKind::Material;
 }
 
 std::string Thumbnails::cacheDir() const { return m_editor.projectDir() + ".thumbs/"; }
@@ -101,7 +102,7 @@ std::string Thumbnails::cacheFile(const std::string& absolutePath) const {
 
 // --- Rendering ---------------------------------------------------------------------------
 
-Image Thumbnails::renderDraws(std::vector<PreviewDraw> draws) {
+Image Thumbnails::renderDraws(std::vector<PreviewDraw> draws, u32 size, float zoom, bool materialLook) {
     // Bounds of everything, from the corners of each mesh's box.
     bool any = false;
     AABB bounds;
@@ -135,7 +136,7 @@ Image Thumbnails::renderDraws(std::vector<PreviewDraw> draws) {
     // the shapes honest.
     const vec3 toCamera = glm::normalize(vec3(0.72f, 0.52f, 1.0f));
     scene.camera.fovY = math::radians(26.0f);
-    const float distance = 1.04f / std::sin(scene.camera.fovY * 0.5f);
+    const float distance = 1.04f / std::sin(scene.camera.fovY * 0.5f) / std::max(zoom, 0.1f);
     scene.camera.position = toCamera * distance;
     scene.camera.lookAt(vec3(0.0f));
     scene.camera.nearPlane = std::max(distance - 1.5f, 0.05f);
@@ -165,7 +166,21 @@ Image Thumbnails::renderDraws(std::vector<PreviewDraw> draws) {
     rim.sourceRadius = 0.5f;
     scene.lights = {fill, rim};
     scene.exposure = 1.7f; // game art is often dark; a thumbnail has to read at a glance
-    return m_editor.app().renderer().renderPreview(scene, kSize);
+    if (materialLook) {
+        // Material swatches: true to the values (less fill, no exposure boost), so a red
+        // stays red and a metal shows its highlight against a darker body.
+        env.ambient = vec3(0.32f, 0.34f, 0.38f);
+        env.sunIntensity = 1.6f;
+        scene.exposure = 1.0f;
+    }
+    return m_editor.app().renderer().renderPreview(scene, size);
+}
+
+Image Thumbnails::renderMaterial(const Material& material, u32 size) {
+    MeshRef sphere = m_editor.meshes().get("sphere");
+    if (!sphere) return {};
+    // The bounds' sphere is the box's corners: a sphere fills only 1/sqrt(3) of it, so come closer.
+    return renderDraws({{sphere.get(), mat4(1.0f), material}}, size, 1.62f, true);
 }
 
 Image Thumbnails::renderModel(const std::string& relativePath) {
@@ -223,6 +238,10 @@ Image Thumbnails::render(const std::string& absolutePath) {
     }
     case AssetKind::Prefab: return renderPrefab(absolutePath);
     case AssetKind::Texture: return renderImage(absolutePath);
+    case AssetKind::Material: {
+        Material material;
+        return loadMaterialAsset(m_editor, absolutePath, material) ? renderMaterial(material) : Image{};
+    }
     default: return {};
     }
 }

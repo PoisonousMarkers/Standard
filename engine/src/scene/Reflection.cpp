@@ -346,7 +346,61 @@ void registerBuiltinComponents() {
     reflect<SiblingIndex>("SiblingIndex").hidden().field("Value", &SiblingIndex::value);
 
     // Set by the editor's prefab commands; shown as the prefab header in the inspector.
-    reflect<PrefabInstance>("PrefabInstance").hidden().field("Source", &PrefabInstance::source);
+    // Parts and overrides are saved as lists; their entity ids are fixed up like any other.
+    reflect<PrefabInstance>("PrefabInstance")
+        .hidden()
+        .field("Source", &PrefabInstance::source)
+        .json(
+            [](const PrefabInstance& p, Json& out, const SerializeContext&) {
+                out["Source"] = p.source;
+                if (!p.parts.empty()) {
+                    Json parts = Json::array();
+                    for (const PrefabPart& part : p.parts)
+                        parts.push_back(Json{{"Path", part.path},
+                                             {"Entity", part.entity == entt::null ? Json(nullptr) : Json(entt::to_integral(part.entity))}});
+                    out["Parts"] = std::move(parts);
+                }
+                if (!p.overrides.empty()) {
+                    Json list = Json::array();
+                    for (const PrefabOverride& o : p.overrides) {
+                        Json value = Json::parse(o.value, nullptr, false);
+                        if (value.is_discarded()) value = o.value;
+                        list.push_back(Json{{"Target", o.target}, {"Component", o.component}, {"Key", o.key}, {"Value", std::move(value)}});
+                    }
+                    out["Overrides"] = std::move(list);
+                }
+            },
+            [](PrefabInstance& p, const Json& in, const SerializeContext& ctx) {
+                if (!in.is_object()) return;
+                if (auto it = in.find("Source"); it != in.end() && it->is_string()) p.source = it->get<std::string>();
+                p.parts.clear();
+                if (auto it = in.find("Parts"); it != in.end() && it->is_array())
+                    for (const Json& j : *it) {
+                        if (!j.is_object()) continue;
+                        PrefabPart part;
+                        part.path = j.value("Path", std::string());
+                        if (auto e = j.find("Entity"); e != j.end() && e->is_number_unsigned())
+                            part.entity = ctx.resolve(static_cast<Entity>(e->get<std::underlying_type_t<Entity>>()));
+                        if (part.entity != entt::null) p.parts.push_back(std::move(part));
+                    }
+                p.overrides.clear();
+                if (auto it = in.find("Overrides"); it != in.end() && it->is_array())
+                    for (const Json& j : *it) {
+                        if (!j.is_object()) continue;
+                        PrefabOverride o;
+                        o.target = j.value("Target", std::string());
+                        o.component = j.value("Component", std::string());
+                        o.key = j.value("Key", std::string());
+                        Json value = j.contains("Value") ? j["Value"] : Json(nullptr);
+                        // A reference to an entity outside the instance follows the scene's ids.
+                        if (value.is_object() && value.contains("$entity") && value["$entity"].is_number_unsigned()) {
+                            const Entity mapped = ctx.resolve(static_cast<Entity>(value["$entity"].get<std::underlying_type_t<Entity>>()));
+                            value = mapped == entt::null ? Json(nullptr) : Json{{"$entity", entt::to_integral(mapped)}};
+                        }
+                        o.value = value.dump();
+                        if (!o.component.empty()) p.overrides.push_back(std::move(o));
+                    }
+            });
 
     reflect<MeshRenderer>("MeshRenderer")
         .category("Rendering")
@@ -360,7 +414,31 @@ void registerBuiltinComponents() {
                {.min = 0, .max = 1, .speed = 0.005f, .tooltip = "0 mirror .. 1 matte"})
         .field("Cast Shadows", [](MeshRenderer& m) -> bool& { return m.material.castShadows; })
         .field("Unlit", [](MeshRenderer& m) -> bool& { return m.material.unlit; })
-        .field("Visible", &MeshRenderer::visible);
+        .field("Visible", &MeshRenderer::visible)
+        // The fields, plus the material's texture maps by asset path ("" = none), loaded
+        // through ctx.loadTexture.
+        .json(
+            [](const MeshRenderer& m, Json& out, const SerializeContext& ctx) {
+                fieldsToJson(*components().find<MeshRenderer>(), &m, out, ctx);
+                for (const MaterialMap& map : materialMaps()) {
+                    const TextureRef& tex = m.material.*map.member;
+                    out[map.key] = tex ? tex->path() : std::string();
+                }
+            },
+            [](MeshRenderer& m, const Json& in, const SerializeContext& ctx) {
+                fieldsFromJson(*components().find<MeshRenderer>(), &m, in, ctx);
+                for (const MaterialMap& map : materialMaps()) {
+                    auto it = in.find(map.key);
+                    if (it == in.end() || !it->is_string()) continue;
+                    const std::string path = it->get<std::string>();
+                    TextureRef& tex = m.material.*map.member;
+                    if (path.empty()) tex = nullptr;
+                    else if (!tex || tex->path() != path) {
+                        tex = ctx.loadTexture ? ctx.loadTexture(path, map.srgb) : nullptr;
+                        if (!tex && ctx.loadTexture) SD_WARN("MeshRenderer: could not load texture '{}'", path);
+                    }
+                }
+            });
 
     reflect<PointLightComponent>("PointLight")
         .category("Rendering")

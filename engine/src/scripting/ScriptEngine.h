@@ -21,6 +21,9 @@
 //   onContact(self, other, event)  a physics contact of this entity began or ended;
 //                                  event = {type = "begin" | "end", point, normal, speed}
 //   destroy(self)                  the entity was destroyed or lost its Script
+//   onSave(self)                   a save game is about to capture self (save/SaveGame.h)
+//   onLoad(self)                   self was restored from a save game (start is not
+//                                  called again for it)
 // `self` is a table that belongs to one entity (self.entity is its handle); store
 // state in it. Functions of the returned table can be called as self:name(). The
 // file itself runs once and is shared by every entity that uses it.
@@ -50,12 +53,17 @@
 // `self.speed = self.speed or 2` in start for values that should survive a reload.
 // destroy(self) is not called on reload.
 //
+// Save games keep the same data fields of every `self` (numbers, strings, booleans,
+// vec3, quat, entity handles and tables of those; not functions, coroutines or
+// module-level locals) and call onLoad(self) after restoring them.
+//
 // The script API (vec3, quat, world, entity methods, input, time, physics, nav,
-// audio, log) is listed in the README, section "Scripting".
+// audio, save, log) is listed in the README, section "Scripting".
 #include "core/Types.h"
 #include "scene/World.h"
 #include "scripting/Script.h"
 #include <memory>
+#include <nlohmann/json_fwd.hpp>
 #include <string>
 #include <string_view>
 
@@ -67,6 +75,8 @@ class Input;
 class MeshLibrary;
 class Navigation;
 class PhysicsWorld;
+class SaveSystem;
+using Json = nlohmann::ordered_json; // as in scene/Reflection.h
 
 class ScriptEngine {
 public:
@@ -86,6 +96,9 @@ public:
     void setNavigation(Navigation* navigation);
     // Watches every loaded script file for hot reload. nullptr stops watching.
     void setAssetWatcher(AssetWatcher* watcher);
+    // Behind the `save` library (save.get / set / quicksave / quickload); without
+    // one those calls raise a script error.
+    void setSaveSystem(SaveSystem* saves);
 
     // Longest time one call into a script may take before it is stopped with an
     // error. Default 0.1 s; 0 = no limit (e.g. while stepping through bindings in a
@@ -112,6 +125,16 @@ public:
     // False if the file is not in use, cannot be read or does not compile; the old
     // version then keeps running.
     bool reload(const std::string& path);
+
+    // --- Save games (save/SaveGame.h) ---
+    // Calls onSave(self) on every started instance, then returns their data fields:
+    // {"<entity id>": {field: value, ...}, ...}.
+    Json saveState();
+    // Forgets every instance (without destroy(self)), creates instances for the
+    // Script components the world has now, fills the `self` of those named in
+    // `state` (marked started, so start(self) is skipped) and calls their
+    // onLoad(self). Instances without saved data start normally at the next update.
+    void loadState(const Json& state);
 
     // --- Introspection ---
     size_t instanceCount() const;

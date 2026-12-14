@@ -36,6 +36,39 @@ std::unique_ptr<Scene> makeParticleScene();  // likewise
 std::unique_ptr<Scene> makeNavScene();       // likewise
 std::unique_ptr<Scene> makeAudioScene();     // likewise
 
+// F5 quicksave / F9 quickload (save/SaveSystem.h) with a short toast. The save and
+// load themselves run at the end of the frame (requestSave / requestLoad).
+class QuickSaveKeys {
+public:
+    void update(Application& app, float dt) {
+        SaveSystem& saves = app.saves();
+        if (!m_init) m_seen = saves.messageSerial(); // no toast for what happened before this scene
+        m_init = true;
+        if (app.input().pressed(SDL_SCANCODE_F5)) saves.requestSave(SaveSystem::kQuickSlot);
+        if (app.input().pressed(SDL_SCANCODE_F9)) saves.requestLoad(SaveSystem::kQuickSlot);
+        if (saves.messageSerial() != m_seen) {
+            m_seen = saves.messageSerial();
+            m_text = saves.lastMessage();
+            m_timer = 2.5f;
+        }
+        m_timer -= dt;
+    }
+    void draw(Overlay2D& ov, const vec2& screen) const {
+        if (m_timer <= 0.0f || m_text.empty()) return;
+        const float a = std::min(1.0f, m_timer / 0.4f);
+        const vec2 ts = ov.measureText(m_text, 2.5f);
+        const vec2 pos{(screen.x - ts.x) * 0.5f, 70.0f};
+        ov.rect(pos - vec2(14.0f, 10.0f), ts + vec2(28.0f, 20.0f), {0.05f, 0.06f, 0.1f, 0.75f * a});
+        ov.text(pos, m_text, vec4(1.0f, 0.86f, 0.6f, a), 2.5f);
+    }
+
+private:
+    u64 m_seen = 0;
+    bool m_init = false;
+    float m_timer = 0.0f;
+    std::string m_text;
+};
+
 class ShowcaseScene : public Scene {
 public:
     void onEnter() override {
@@ -377,6 +410,10 @@ public:
         m_cube = r.createMesh(primitives::cube());
         m_sphere = r.createMesh(primitives::sphere(0.5f, 32, 16));
         m_floor = r.createMesh(primitives::plane(kRoomX, kRoomZ, 1));
+        // Named, so entities that a quickload brings back find their meshes.
+        r.meshes().add("walk.cube", m_cube);
+        r.meshes().add("walk.sphere", m_sphere);
+        r.meshes().add("walk.floor", m_floor);
 
         environment.clearColor = color::hex(0x05060a);
         environment.ambient = color::hex(0x20222c);
@@ -423,6 +460,7 @@ public:
         if (in.pressed(SDL_SCANCODE_1)) app().setScene(std::make_unique<ShowcaseScene>());
         if (in.pressed(SDL_SCANCODE_3)) app().setScene(std::make_unique<sandbox::GraphicsScene>());
         if (in.pressed(SDL_SCANCODE_L)) m_player.setLocked(!m_player.locked());
+        m_quickSave.update(app(), dt);
 
         m_player.update(in, app().window(), dt);
 
@@ -460,10 +498,25 @@ public:
             ov.text({centre.x - ls.x * 0.5f, 48.0f}, locked, color::hex(0xff6a6a, 1.0f), 3.0f);
         }
 
-        const char* help = "WASD walk  Shift run  Mouse look  E use  L lock  1 showcase  Esc quit";
+        m_quickSave.draw(ov, size);
+        const char* help = "WASD walk  Shift run  Mouse look  E use  L lock  F5 save  F9 load  1 showcase  Esc quit";
         vec2 ts = ov.measureText(help, 2.0f);
         ov.rect({0, size.y - ts.y - 16.0f}, {size.x, ts.y + 16.0f}, {0, 0, 0, 0.5f});
         ov.text({12, size.y - ts.y - 8.0f}, help, {1, 1, 1, 0.9f}, 2.0f);
+    }
+
+    void onSave(SaveData& data) override {
+        data.game["feet"] = toJson(m_player.feet());
+        data.game["yaw"] = m_player.yaw();
+        data.game["pitch"] = m_player.pitch();
+        data.game["propColor"] = m_propColor;
+    }
+    void onLoad(const SaveData& data) override {
+        vec3 feet = m_player.feet();
+        if (data.game.contains("feet")) fromJson(data.game["feet"], feet);
+        m_player.setPosition(feet);
+        m_player.setYawPitch(data.game.value("yaw", m_player.yaw()), data.game.value("pitch", m_player.pitch()));
+        m_propColor = data.game.value("propColor", 0) % 2;
     }
 
 private:
@@ -485,6 +538,7 @@ private:
     Entity m_prop = kNullEntity;
     Entity m_hover = kNullEntity;
     int m_propColor = 0;
+    QuickSaveKeys m_quickSave;
 };
 
 // Physics playground (Jolt behind sd::PhysicsWorld): walk around with a
@@ -497,6 +551,8 @@ public:
         auto& r = app().renderer();
         m_cube = r.createMesh(primitives::cube());
         m_sphere = r.createMesh(primitives::sphere(0.5f, 24, 12));
+        r.meshes().add("physics.cube", m_cube); // named: quickload brings thrown balls back with them
+        r.meshes().add("physics.sphere", m_sphere);
         m_blip = app().audio().load("sounds/blip.wav");
 
         environment.clearColor = color::hex(0x9db8d6);
@@ -605,6 +661,7 @@ public:
         if (in.pressed(SDL_SCANCODE_1)) app().setScene(makeShowcase());
         if (in.pressed(SDL_SCANCODE_R)) app().setScene(std::make_unique<PhysicsScene>());
         if (in.pressed(SDL_SCANCODE_F2)) physics().setDebugDraw(!physics().debugDraw());
+        m_quickSave.update(app(), dt);
         if (in.pressed(SDL_SCANCODE_F1)) {
             m_freeCam = !m_freeCam;
             if (m_freeCam) m_freeController.syncFrom(camera);
@@ -644,11 +701,31 @@ public:
         ov.rect({size.x - bs.x - 20.0f, 6.0f}, {bs.x + 16.0f, bs.y + 12.0f}, {0, 0, 0, 0.45f});
         ov.text({size.x - bs.x - 12.0f, 12.0f}, buf, color::hex(0xffc27a, 1.0f), 2.0f);
 
-        const char* help = m_freeCam ? "FREE CAMERA  RMB look, WASD/QE move, Shift fast, F1 walk  Space/LMB throw  E grab  F2 shapes  R reset  1 showcase"
-                                     : "WASD walk  Shift run  Mouse look  F/RMB jump  Space/LMB throw  E hold to grab  F2 shapes  R reset  F1 free cam  1 showcase";
+        m_quickSave.draw(ov, size);
+        const char* help = m_freeCam ? "FREE CAMERA  RMB look, WASD/QE move, Shift fast, F1 walk  Space/LMB throw  E grab  F2 shapes  F5/F9 save/load  R reset  1 showcase"
+                                     : "WASD walk  Shift run  Mouse look  F/RMB jump  Space/LMB throw  E hold to grab  F2 shapes  F5/F9 save/load  R reset  F1 free cam  1 showcase";
         vec2 ts = ov.measureText(help, 2.0f);
         ov.rect({0, size.y - ts.y - 16.0f}, {size.x, ts.y + 16.0f}, {0, 0, 0, 0.5f});
         ov.text({12, size.y - ts.y - 8.0f}, help, {1, 1, 1, 0.9f}, 2.0f);
+    }
+
+    // Quicksave: the world is saved by the engine; the player and the lift clock here.
+    void onSave(SaveData& data) override {
+        data.game["feet"] = toJson(m_player->feet());
+        data.game["yaw"] = m_yaw;
+        data.game["pitch"] = m_pitch;
+        data.game["time"] = m_time;
+    }
+    void onLoad(const SaveData& data) override {
+        vec3 feet = m_player->feet();
+        if (data.game.contains("feet")) fromJson(data.game["feet"], feet);
+        m_player->setFeet(feet);
+        m_yaw = data.game.value("yaw", m_yaw);
+        m_pitch = data.game.value("pitch", m_pitch);
+        m_time = data.game.value("time", m_time);
+        // Entity handles kept here may name entities the load removed.
+        std::erase_if(m_thrown, [this](Entity e) { return !world().valid(e); });
+        if (!world().valid(m_grabAnchor)) m_grabAnchor = kNullEntity;
     }
 
 private:
@@ -805,6 +882,7 @@ private:
     bool m_jumpQueued = false;
     bool m_freeCam = false;
     FreeCameraController m_freeController;
+    QuickSaveKeys m_quickSave;
 };
 
 // Luau scripting: everything that moves here is driven by a .luau file in

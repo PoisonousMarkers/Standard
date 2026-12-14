@@ -8,6 +8,7 @@
 #include "core/Profile.h"
 #include "render/Renderer.h"
 #include "rhi/GpuDevice.h"
+#include "save/SaveSystem.h"
 #include <SDL3/SDL.h>
 #include <cstdlib>
 #include <cstring>
@@ -63,6 +64,11 @@ Application::Application(AppConfig config, int argc, char** argv)
     m_renderer->setAssetWatcher(&m_assetWatcher);
     m_assetWatcher.setEnabled(m_config.hotReload);
     m_audio = std::make_unique<Audio>();
+    m_saves = std::make_unique<SaveSystem>(m_config.orgName,
+                                           m_config.appName.empty() ? m_config.window.title : m_config.appName);
+    m_saves->setSerializeContext({.meshes = &m_renderer->meshes(),
+                                  .loadModel = [this](const std::string& path) { return m_renderer->loadModel(path); }});
+    m_saves->setThumbnailWriter([this](const std::string& path) { m_renderer->requestCapture(path, 256); });
 }
 
 Application::~Application() {
@@ -70,6 +76,7 @@ Application::~Application() {
     m_layers.clear();
     if (m_scene) m_scene->onExit();
     m_scene.reset();          // scenes own meshes, release them before the renderer
+    m_saves.reset();
     m_pendingScene.reset();
     m_tweens.cancelAll();     // drop callbacks (and anything they captured) before the subsystems go
     m_audio.reset();
@@ -226,6 +233,7 @@ int Application::run() {
             m_scene->update(static_cast<float>(frame));
             m_scene->scriptUpdate(static_cast<float>(frame));
             m_scene->tweens.update(static_cast<float>(frame));
+            m_saves->addPlayTime(frame);
         } else {
             // Paused: no simulation, and no interpolation smear on edited transforms.
             m_scene->world().snapshotTransforms();
@@ -272,6 +280,7 @@ int Application::run() {
 
         m_scene->scriptCollectDestroyed(); // destroy(self) while the entities are still valid
         m_scene->world().flushDestroyed();
+        m_saves->processRequests(*this); // save.quicksave() / quickload() from scripts, requestSave / requestLoad
         applyPendingScene();
 
         m_timing.frameIndex++;

@@ -1,7 +1,10 @@
 // Viewport: shows the rendered scene, flies the editor camera, picks entities,
 // and draws the grid, light icons, selection box and the transform gizmo.
 #include "Editor.h"
+#include "AnimationPreview.h"
 #include "GameplayWidgets.h"
+#include "ParticleWidgets.h"
+#include "physics/PhysicsComponents.h"
 #include "ViewportOverlay.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -140,6 +143,134 @@ void drawCircle(const Projector& pj, ImDrawList* dl, const vec3& center, float r
     }
 }
 
+vec3 anyPerpendicular(const vec3& v) {
+    return std::abs(v.x) < 0.9f ? glm::normalize(glm::cross(v, vec3(1, 0, 0))) : glm::normalize(glm::cross(v, vec3(0, 1, 0)));
+}
+
+// The colour an emitter's icon gets: its early-life colour, brightened.
+vec3 emitterIconColor(const ParticleEmitter& em) {
+    vec3 c = vec3(em.colorOverLife.evaluate(0.15f));
+    const float m = std::max(c.r, std::max(c.g, c.b));
+    c = m > 0.05f ? c / m : vec3(1.0f, 0.62f, 0.25f);
+    return glm::mix(c, vec3(1.0f), 0.15f);
+}
+
+// Where a selected emitter spawns particles (ParticleEmitter::shape) and which way they go.
+void drawEmitterShape(const Projector& pj, ImDrawList* dl, World& w, Entity e, const ParticleEmitter& em) {
+    const mat4 m = w.worldMatrix(e);
+    const Transform wt = Transform::fromMatrix(m);
+    const float scale = std::max({std::abs(wt.scale.x), std::abs(wt.scale.y), std::abs(wt.scale.z), 1e-4f});
+    const vec3 origin = wt.position;
+    const vec3 dir = glm::length(em.direction) > 1e-6f ? glm::normalize(wt.rotation * em.direction) : wt.rotation * vec3(0, 1, 0);
+    const vec3 u = anyPerpendicular(dir), v = glm::cross(dir, u);
+    const vec3 ic = emitterIconColor(em);
+    const ImU32 color = rgba(ic.r, ic.g, ic.b, 0.7f), faint = rgba(ic.r, ic.g, ic.b, 0.35f);
+    const float angle = math::radians(std::clamp(em.angle, 0.0f, 89.0f));
+    const float len = 1.0f * scale;
+    auto spread = [&](float baseRadius) { // cone of directions from a base disc
+        const float top = baseRadius + std::tan(angle) * len;
+        if (baseRadius > 1e-4f) drawCircle(pj, dl, origin, baseRadius, u, v, color);
+        drawCircle(pj, dl, origin + dir * len, top, u, v, faint);
+        for (int i = 0; i < 4; ++i) {
+            const float a = static_cast<float>(i) * math::kPi * 0.5f;
+            const vec3 side = u * std::cos(a) + v * std::sin(a);
+            pj.line(dl, origin + side * baseRadius, origin + dir * len + side * top, faint);
+        }
+    };
+    switch (em.shape) {
+    case EmitterShape::Point:
+        if (em.angle >= 179.0f) {
+            drawCircle(pj, dl, origin, 0.25f * scale, u, v, faint);
+            drawCircle(pj, dl, origin, 0.25f * scale, dir, u, faint);
+        } else {
+            spread(0.0f);
+        }
+        break;
+    case EmitterShape::Sphere: {
+        const float r = std::max(em.radius, 0.0f) * scale;
+        drawCircle(pj, dl, origin, r, u, v, color);
+        drawCircle(pj, dl, origin, r, dir, u, color);
+        drawCircle(pj, dl, origin, r, dir, v, color);
+        break;
+    }
+    case EmitterShape::Box: {
+        const vec3 h = glm::abs(em.boxSize) * 0.5f;
+        drawBox(pj, dl, m, AABB{-h, h}, color);
+        break;
+    }
+    case EmitterShape::Cone: spread(std::max(em.radius, 0.0f) * scale); break;
+    }
+    // Direction arrow.
+    const vec3 tip = origin + dir * len * 0.6f;
+    pj.line(dl, origin, tip, color, 1.5f);
+    pj.line(dl, tip, tip - dir * 0.12f * scale + u * 0.06f * scale, color, 1.5f);
+    pj.line(dl, tip, tip - dir * 0.12f * scale - u * 0.06f * scale, color, 1.5f);
+}
+
+// A selected entity's PhysicsJoint: anchor, axis, limits and what it connects to.
+void drawJointGizmo(const Projector& pj, ImDrawList* dl, Editor& ed, Entity e, const PhysicsJoint& j, float ui) {
+    World& w = ed.world();
+    const mat4 m = w.worldMatrix(e);
+    const quat rot = Transform::fromMatrix(m).rotation;
+    const vec3 anchor = vec3(m * vec4(j.anchor, 1.0f));
+    const ImU32 orange = rgba(1.0f, 0.55f, 0.1f, 0.95f), cyan = rgba(0.2f, 0.95f, 1.0f, 0.95f), cyanFaint = rgba(0.2f, 0.95f, 1.0f, 0.4f);
+    const bool otherValid = j.other != kNullEntity && w.valid(j.other) && w.has<Transform>(j.other);
+
+    // What it is attached to: the other anchor (Distance) or the other body, dashed.
+    vec3 other = anchor;
+    if (j.type == PhysicsJoint::Type::Distance) other = otherValid ? vec3(w.worldMatrix(j.other) * vec4(j.otherAnchor, 1.0f)) : j.otherAnchor;
+    else if (otherValid) other = vec3(w.worldMatrix(j.other)[3]);
+    if (glm::length(other - anchor) > 1e-3f) {
+        const int dashes = 12;
+        for (int i = 0; i < dashes; i += 2)
+            pj.line(dl, glm::mix(anchor, other, static_cast<float>(i) / dashes), glm::mix(anchor, other, static_cast<float>(i + 1) / dashes), orange, 1.5f);
+        if (ImVec2 so; pj.project(other, so)) dl->AddCircle(so, 4.0f * ui, orange, 12, 1.5f);
+    }
+
+    const bool hasAxis = j.type == PhysicsJoint::Type::Hinge || j.type == PhysicsJoint::Type::Slider || j.type == PhysicsJoint::Type::Cone;
+    if (hasAxis) {
+        const vec3 axis = rot * (glm::length(j.axis) > 1e-6f ? glm::normalize(j.axis) : vec3(0, 1, 0));
+        const vec3 u = anyPerpendicular(axis), v = glm::cross(axis, u);
+        const vec3 tip = anchor + axis * 0.7f;
+        pj.line(dl, anchor - axis * 0.4f, anchor, cyanFaint, 2.0f);
+        pj.line(dl, anchor, tip, cyan, 2.0f);
+        pj.line(dl, tip, tip - axis * 0.14f + u * 0.07f, cyan, 2.0f);
+        pj.line(dl, tip, tip - axis * 0.14f - u * 0.07f, cyan, 2.0f);
+        if (j.type == PhysicsJoint::Type::Hinge) {
+            drawCircle(pj, dl, anchor, 0.3f, u, v, cyanFaint);
+        } else if (j.type == PhysicsJoint::Type::Cone) {
+            const float a = math::radians(std::clamp(j.coneAngle, 0.0f, 89.0f));
+            const float r = std::tan(a) * 0.5f;
+            drawCircle(pj, dl, anchor + axis * 0.5f, r, u, v, cyanFaint);
+            for (int i = 0; i < 4; ++i) {
+                const float t = static_cast<float>(i) * math::kPi * 0.5f;
+                pj.line(dl, anchor, anchor + axis * 0.5f + (u * std::cos(t) + v * std::sin(t)) * r, cyanFaint);
+            }
+        } else if (j.type == PhysicsJoint::Type::Slider && j.limited) {
+            const ImU32 yellow = rgba(1.0f, 0.85f, 0.2f, 0.9f);
+            const vec3 lo = anchor + axis * std::min(j.minLimit, 0.0f), hi = anchor + axis * std::max(j.maxLimit, 0.0f);
+            pj.line(dl, lo, hi, yellow, 2.0f);
+            for (const vec3& p : {lo, hi}) pj.line(dl, p - u * 0.08f, p + u * 0.08f, yellow, 2.0f);
+        }
+    }
+
+    // The anchor itself, and a label.
+    ImVec2 sa;
+    if (!pj.project(anchor, sa)) return;
+    const float r = 5.5f * ui;
+    const ImVec2 diamond[4] = {ImVec2(sa.x, sa.y - r), ImVec2(sa.x + r, sa.y), ImVec2(sa.x, sa.y + r), ImVec2(sa.x - r, sa.y)};
+    dl->AddConvexPolyFilled(diamond, 4, orange);
+    dl->AddPolyline(diamond, 4, rgba(0.05f, 0.05f, 0.06f, 0.9f), ImDrawFlags_Closed, 1.0f);
+    static const char* kTypes[] = {"Fixed", "Hinge", "Slider", "Distance", "Point", "Cone"};
+    const int ti = std::clamp(static_cast<int>(j.type), 0, 5);
+    char text[96];
+    std::snprintf(text, sizeof(text), ICON_FA_LINK " %s %s %s%s", kTypes[ti], "\xe2\x86\x92",
+                  otherValid ? ed.entityLabel(j.other).c_str() : "world", j.broken ? " (broken)" : "");
+    const ImVec2 tp(sa.x - ImGui::CalcTextSize(text).x - 9.0f * ui, sa.y + 6.0f * ui); // below left: clear of the gizmo's arrows
+    dl->AddText(ImVec2(tp.x + 1, tp.y + 1), rgba(0, 0, 0, 0.8f), text);
+    dl->AddText(tp, orange, text);
+}
+
 struct Hit {
     Entity entity;
     float distance;
@@ -184,7 +315,8 @@ std::vector<Hit> pickAll(Editor& ed, const Projector& pj, vec2 mouse, bool selec
     }
     for (auto [e, t] : w.view<Transform>().each()) {
         (void)t;
-        if (skip(e) || w.has<MeshRenderer>(e) || w.has<ModelRenderer>(e)) continue;
+        // Empties, lights and particle emitters (even one on a mesh) are picked by their icon.
+        if (skip(e) || ((w.has<MeshRenderer>(e) || w.has<ModelRenderer>(e)) && !w.has<ParticleEmitter>(e))) continue;
         vec3 p = vec3(w.worldMatrix(e)[3]);
         ImVec2 s;
         if (!pj.project(p, s)) continue;
@@ -586,6 +718,14 @@ void drawViewport(Editor& ed) {
         statsTop = center.y + radius + 18.0f * ui;
     }
     if (v.showStats && avail.x > 200.0f) drawViewportStats(ed, dl, ImVec2(pos.x + avail.x - 10.0f * ui, statsTop));
+    if (editing && avail.x > 320.0f && avail.y > 200.0f &&
+        drawParticlePreviewPanel(ed, ImVec2(pos.x + avail.x - 10.0f * ui, pos.y + avail.y - 10.0f * ui)))
+        overOverlay = true;
+    // The animation preview's panel, above the particle one when both show.
+    if (editing && avail.x > 340.0f && avail.y > 260.0f &&
+        drawAnimationPreviewPanel(ed, ImVec2(pos.x + avail.x - 10.0f * ui,
+                                             pos.y + avail.y - 10.0f * ui - (previewEmitters(ed).empty() && !v.simulateParticles ? 0.0f : 100.0f * ui))))
+        overOverlay = true;
     dl->ChannelsSetCurrent(0);
     if (overOverlay) v.hovered = false;
 
@@ -609,6 +749,49 @@ void drawViewport(Editor& ed) {
             const ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, ICON_FA_LIGHTBULB);
             dl->AddText(font, fs, ImVec2(s.x - ts.x * 0.5f, s.y - ts.y * 0.5f), rgba(light.color.r, light.color.g, light.color.b, a),
                         ICON_FA_LIGHTBULB);
+        }
+    }
+
+    // Particle emitters: an icon (clickable, like lights) in the colour of their particles.
+    if (editing && v.showEmitterIcons) {
+        const float r = 9.0f * v.iconScale * ui;
+        for (auto [e, t, em] : w.view<Transform, ParticleEmitter>().each()) {
+            (void)t;
+            if (w.pendingDestroy(e) || ed.isHidden(e)) continue;
+            ImVec2 s;
+            if (!pj.project(vec3(w.worldMatrix(e)[3]), s)) continue;
+            if (v.showIcons && w.has<PointLightComponent>(e)) s.x += r * 2.3f; // beside the light's icon
+            const vec3 c = emitterIconColor(em);
+            const float a = em.autoPlay || ed.isSelected(e) ? 1.0f : 0.55f;
+            dl->AddCircleFilled(s, r, rgba(0.07f, 0.08f, 0.10f, 0.8f * a), 20);
+            dl->AddCircle(s, r, rgba(c.r, c.g, c.b, 0.9f * a), 20, 1.5f);
+            ImFont* font = ImGui::GetFont();
+            const float fs = r * 1.2f;
+            const ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, ICON_FA_FIRE_FLAME_CURVED);
+            dl->AddText(font, fs, ImVec2(s.x - ts.x * 0.5f, s.y - ts.y * 0.5f), rgba(c.r, c.g, c.b, a), ICON_FA_FIRE_FLAME_CURVED);
+        }
+        for (Entity e : ed.selection())
+            if (w.valid(e) && !w.pendingDestroy(e) && !ed.isHidden(e))
+                if (const ParticleEmitter* em = w.tryGet<ParticleEmitter>(e)) drawEmitterShape(pj, dl, w, e, *em);
+    }
+    // Joints of the selection.
+    if (v.showJoints)
+        for (Entity e : ed.selection())
+            if (w.valid(e) && !w.pendingDestroy(e) && w.has<Transform>(e))
+                if (const PhysicsJoint* j = w.tryGet<PhysicsJoint>(e)) drawJointGizmo(pj, dl, ed, e, *j, ui);
+
+    // Bones of the selected skinned models (and the animation preview's), over everything.
+    if (editing && v.showBones) {
+        std::vector<std::pair<vec3, vec3>> bones;
+        skeletonSegments(ed, bones);
+        const ImU32 boneColor = rgba(0.55f, 0.95f, 1.0f, 0.9f), jointColor = rgba(1.0f, 1.0f, 1.0f, 0.95f);
+        for (const auto& [a, b] : bones) {
+            if (a != b) pj.line(dl, a, b, boneColor, 2.0f * ui);
+            ImVec2 sp;
+            if (pj.project(b, sp)) {
+                dl->AddCircleFilled(sp, 3.0f * ui, rgba(0.05f, 0.06f, 0.08f, 0.85f), 10);
+                dl->AddCircleFilled(sp, 2.0f * ui, jointColor, 10);
+            }
         }
     }
 

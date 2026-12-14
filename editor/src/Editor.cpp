@@ -1,4 +1,8 @@
 #include "Editor.h"
+#include "AnimationPreview.h"
+#include "MaterialEditor.h"
+#include "ScriptTools.h"
+#include "ParticleWidgets.h"
 #include "RemoteControl.h"
 #include "Theme.h"
 #include "Thumbnails.h"
@@ -65,6 +69,10 @@ void Editor::onAttach(Application& app) {
     SD_INFO("Editor project folder: {}", m_options.projectDir);
     registerGameplayComponents();
     registerGameplayInspectors();
+    registerParticleInspectors();
+    registerScriptInspector();
+    registerAnimationInspectors();
+    registerMaterialInspector();
     reloadGameData();
 
     IMGUI_CHECKVERSION();
@@ -129,6 +137,9 @@ void Editor::onDetach() {
     SDL_WaitForGPUIdle(m_app->gpu().handle());
     m_thumbs.reset();       // GPU textures
     shutdownAssetBrowser(); // cached sounds
+    clearPrefabCache();     // prefab files loaded for comparing (their meshes)
+    clearMaterialPreviews();  // preview textures
+    stopAnimationPreview(*this); // the preview Animator holds a model
     if (m_imguiBackendsReady) {
         ImGui_ImplSDLGPU3_Shutdown();
         ImGui_ImplSDL3_Shutdown();
@@ -161,6 +172,7 @@ SerializeContext Editor::serializeContext() {
     ctx.meshes = &meshes();
     Renderer* r = &m_app->renderer();
     ctx.loadModel = [r](const std::string& path) { return r->loadModel(path); };
+    ctx.loadTexture = [r](const std::string& path, bool srgb) { return r->loadTexture(path, srgb); };
     return ctx;
 }
 
@@ -175,10 +187,6 @@ std::string Editor::resolvePath(const std::string& path) const {
     return p.lexically_normal().generic_string();
 }
 
-void Editor::clearLog() {
-    std::lock_guard lock(capturedLogMutex());
-    capturedLog().clear();
-}
 
 // ---------------------------------------------------------------------------
 // Scene files
@@ -221,6 +229,7 @@ void Editor::doNew() {
     m_hidden.clear();
     m_locked.clear();
     m_dirty = false;
+    ++m_changeSerial;
     m_savedState = snapshot();
     m_view.camera = m_settings.camera;
     m_view.camera.position = {4.0f, 4.0f, 7.0f};
@@ -266,6 +275,7 @@ void Editor::doOpen(const std::string& path) {
     // (each keeps its root's Transform and Name).
     if (const int refreshed = refreshPrefabInstances(); refreshed > 0) SD_INFO("Refreshed {} prefab instance(s)", refreshed);
     m_dirty = false;
+    ++m_changeSerial;
     m_savedState = snapshot();
     m_view.camera = m_settings.camera;
     vec3 f = m_view.camera.forward();
@@ -292,6 +302,7 @@ bool Editor::saveSceneAs(const std::string& path) {
     fs::create_directories(fs::path(full).parent_path(), ec);
     // Always save the edit world, even while playing.
     World& editWorld = m_editScene ? m_editScene->world() : world();
+    capturePrefabOverrides(editWorld);
     SceneResult r = saveSceneFile(full, editWorld, m_settings, serializeContext());
     if (!r) {
         SD_ERROR("Could not save scene {}: {}", full, r.error);
@@ -356,6 +367,7 @@ bool Editor::saveGameData() {
 
 std::string Editor::snapshot() {
     World& editWorld = m_editScene ? m_editScene->world() : world();
+    capturePrefabOverrides(editWorld); // so the step (and a saved scene) has the overrides as they are
     Json j = Json::object();
     j["scene"] = sceneToJson(editWorld, m_settings, serializeContext());
     Json data;
@@ -374,6 +386,7 @@ void Editor::restoreSnapshot(const std::string& text) {
     }
     SceneResult r = sceneFromJson(json["scene"], w, &m_settings, serializeContext());
     if (!r) SD_ERROR("Undo failed: {}", r.error);
+    ++m_changeSerial;
     if (auto it = json.find("data"); it != json.end()) {
         std::vector<std::string> errors;
         GameData data;
@@ -522,6 +535,8 @@ void Editor::play() {
         return;
     }
     if (playing()) return;
+    stopAnimationPreview(*this); // editor-only previews never reach the game
+    if (m_prefs.consoleClearOnPlay) clearLog();
     std::unique_ptr<Scene> scene;
     if (!m_settings.sceneType.empty()) {
         scene = createScene(m_settings.sceneType);
@@ -684,6 +699,12 @@ void Editor::onFrame(float dt) {
     pruneSelection();
     m_thumbs->update(); // makes a few asset thumbnails; before anything draws one
     handleShortcuts();
+    // Edit mode: the particle preview of the selected emitters (ParticleWidgets.cpp).
+    // Playing: the game's own physics shows its debug wireframes when the view asks for them.
+    if (m_mode == Mode::Edit) updateParticleSimulation(*this, dt);
+    else if (m_prefs.physicsDebug) m_app->scene()->physics().setDebugDraw(true);
+    updateAnimationPreview(*this, dt); // edit-mode clip preview (AnimationPreview.cpp); stops itself while playing
+    updateScriptTools(*this);          // script checks on save, hot reload toasts (ScriptTools.cpp)
     drawDockspace();
     drawViewport(*this);
     updateViewportCamera(dt);
@@ -748,8 +769,16 @@ bool Editor::onRender(Renderer& renderer, float alpha) {
     applyViewRender(renderer, env); // shading mode and view toggles, undone next frame
     renderer.beginFrame(cam, env);
     applyHidden(true); // editor-only visibility: switched off just for this draw
+    applyAnimationPreview(*this, true); // the previewed clip's pose, for this draw only
     world().render(renderer, 1.0f);
+    applyAnimationPreview(*this, false);
     applyHidden(false);
+    if (m_prefs.physicsDebug) {
+        // The edit world has no physics bodies: draw the shapes from the components.
+        std::vector<DebugLine> lines;
+        physicsShapeLines(world(), lines);
+        if (!lines.empty()) renderer.drawLines(lines);
+    }
     return true;
 }
 

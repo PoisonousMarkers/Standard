@@ -156,6 +156,8 @@ public:
     void teleport(Entity e, const Transform& t);
     // A resting body sleeps until touched; wake it after changing the world around it.
     void wake(Entity e);
+    // Put a body to sleep now (save games restore sleeping bodies this way).
+    void sleep(Entity e);
     bool sleeping(Entity e) const;
 
     // --- Geometry (navmesh building, tools) ---

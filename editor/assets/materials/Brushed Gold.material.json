@@ -1,0 +1,23 @@
+{
+  "Color": [
+    1,
+    0.78,
+    0.34,
+    1
+  ],
+  "Emissive": [
+    0,
+    0,
+    0
+  ],
+  "Emissive Intensity": 1,
+  "Metallic": 1,
+  "Roughness": 0.32,
+  "Cast Shadows": true,
+  "Unlit": false,
+  "Albedo Map": "",
+  "Normal Map": "",
+  "Metal Rough Map": "",
+  "Occlusion Map": "",
+  "Emissive Map": ""
+}

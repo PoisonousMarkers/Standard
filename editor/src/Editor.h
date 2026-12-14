@@ -42,9 +42,11 @@ enum class NotifyKind { Info, Success, Warning, Error };
 enum class PaletteMode { Commands, GoTo, Scenes, Place };
 
 // What a project file is to the editor (by its name).
-enum class AssetKind { Folder, Scene, Prefab, Model, Texture, Sound, Data, Other };
+enum class AssetKind { Folder, Scene, Prefab, Model, Texture, Sound, Data, Script, Material, Other };
 AssetKind assetKind(const std::string& fileName); // never Folder
 inline constexpr const char* kPrefabExtension = ".prefab.json";
+inline constexpr const char* kMaterialExtension = ".material.json"; // MaterialEditor.h
+inline constexpr const char* kScriptExtension = ".luau";
 // Drag and drop payload of a project file: its path relative to the project, NUL-terminated.
 inline constexpr const char* kAssetPayload = "SD_ASSET";
 
@@ -88,10 +90,19 @@ const char* viewAxisName(ViewAxis axis);
 enum class ViewShading { Lit, Unlit, Wireframe, LightingOnly, Normals, Depth, Roughness, Metallic, AO, Shadows, Reflections, Count };
 const char* viewShadingName(ViewShading shading);
 
-// One line in the console panel.
+// One line in the console panel (captured from spdlog by installLogCapture).
 struct LogLine {
-    int level = 2; // spdlog::level (0 trace .. 5 critical)
-    std::string text;
+    u64 seq = 0;        // 1, 2, 3... in the order logged; never reused (Clear doesn't reset it)
+    int level = 2;      // spdlog::level (0 trace .. 5 critical)
+    std::string time;   // local time, "14:03:07.125"
+    std::string source; // where it came from: "Editor", "Scene", "Render"... (engine folder), "Game"
+    std::string logger; // spdlog logger name
+    std::string file;   // source file name and line ("Prefabs.cpp:120"), "" if unknown
+    std::string text;   // the message (may have several lines)
+    // Script messages (source "Script"): the script file and line the message is about,
+    // from "scripts/door.luau:12: ..." ("" / 0 if it names none). The console links them.
+    std::string scriptPath;
+    int scriptLine = 0;
 };
 
 class Editor : public AppLayer {
@@ -241,10 +252,16 @@ public:
     // --- Prefabs (Prefabs.cpp) ---
     // A prefab is an entity with its children saved to <name>.prefab.json (the
     // entitiesToJson format, the root at position 0). Its instances carry a
-    // PrefabInstance component on their root with the file's project-relative path.
-    // Only the root's Transform and Name belong to an instance: everything else is
-    // replaced from the file on Revert, on Apply of another instance, and when a
-    // scene is opened. All of these record one undo step (file writes aren't undone).
+    // PrefabInstance component on their root with the file's project-relative path,
+    // which of the instance's entities come from the file (parts, by child-index path)
+    // and the instance's overrides. An instance owns its root's Transform and Name and
+    // its place in the hierarchy; every other value that differs from the file is an
+    // override (per component field), and entities added below its parts are "added
+    // objects". When the file changes (Apply of another instance, a scene is opened)
+    // instances are refreshed from it and keep their overrides and added objects.
+    // Overrides are found by comparing the instance with the file; they are recorded in
+    // the PrefabInstance with every undo step and when the scene is saved.
+    // All of these record one undo step (file writes aren't undone).
     //
     // Saves `root` and its children as a prefab and makes `root` an instance of it.
     // path: project-relative or absolute; "" = prefabs/<entity name>.prefab.json, made
@@ -259,10 +276,29 @@ public:
     Entity placeAsset(const std::string& path, Entity parent = kNullEntity, const vec3* worldPosition = nullptr);
     // The instance root that `e` is, or is inside of (kNullEntity if none).
     Entity prefabInstanceRoot(Entity e);
-    // Writes the instance back to its prefab file and updates every other instance in the scene.
+    // Apply All: writes the instance (overrides and added objects included) to its prefab
+    // file and refreshes every other instance in the scene.
     bool applyPrefab(Entity instance);
-    // Reloads the instance from its file, keeping the root's Transform, Name and place in the hierarchy.
+    // Revert All: drops every override and added object; the instance is the file again
+    // (its root keeps its Transform, Name and place in the hierarchy).
     bool revertPrefab(Entity instance);
+    // The instance's overrides as of now (compared with the file; cached per change).
+    std::vector<PrefabOverride> prefabOverrides(Entity instance);
+    // Roots of the entities added to the instance (not from the file).
+    std::vector<Entity> prefabAddedObjects(Entity instance);
+    // The path of `e` inside its prefab instance (a part of it); false if it isn't one.
+    bool prefabPartPath(Entity e, std::string& path);
+    // "Pillar > MeshRenderer > Color".
+    std::string prefabOverrideLabel(Entity instance, const PrefabOverride& o);
+    // One override: back to the file's value, or written to the file (other instances refresh).
+    bool revertPrefabOverride(Entity instance, const PrefabOverride& o);
+    bool applyPrefabOverride(Entity instance, const PrefabOverride& o);
+    // One added object: removed, or written to the file under its parent's part.
+    bool revertAddedObject(Entity added);
+    bool applyAddedObject(Entity added);
+    // Records the current overrides of every instance in `w` in their PrefabInstance
+    // (done before each undo snapshot and save).
+    void capturePrefabOverrides(World& w);
     // Removes the link; the entities stay as they are.
     bool unpackPrefab(Entity instance);
     // Reloads instances from their files without recording undo (doOpen does this).
@@ -282,8 +318,9 @@ public:
     void stop();
     void step();
 
-    // --- Console ---
+    // --- Console (Console.cpp) ---
     void clearLog();
+    void showConsole(); // opens the Console window and brings it to the front
     void requestExit() { m_exitRequested = true; }
 
     // --- Commands, preferences, notifications (EditorUi.cpp) ---
@@ -384,6 +421,16 @@ public:
         bool surfaceAlign = false; // also turn the entity's up axis to the surface normal
         quat surfaceStartRotation{1.0f, 0.0f, 0.0f, 0.0f};
         std::string openMenu;     // overlay menu to open next frame ("View", "Shading", ...), for captures
+
+        // Particle preview in edit mode (ParticleWidgets.cpp): the selected emitters (and
+        // those below the selection) simulate without entering Play. Editor-only state.
+        bool simulateParticles = false;
+        bool simulatePaused = false;
+        float simulateSpeed = 1.0f;
+        float simulateTime = 0.0f;      // seconds since the preview (re)started
+        bool showEmitterIcons = true;   // Gizmos menu: particle emitter icons and shapes
+        bool showJoints = true;         // Gizmos menu: PhysicsJoint anchors and axes of the selection
+        bool showBones = true;          // Gizmos menu: skeletons of the selected skinned models
     };
     ViewportState& viewport() { return m_view; }
     // View direction and projection (ViewportCamera.cpp). animate = false jumps there at once.
@@ -424,6 +471,8 @@ private:
     void handleShortcuts();
     void renderUi(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain, u32 width, u32 height);
     void restoreSnapshot(const std::string& json);
+    void dropLastUndo(); // forgets the last recordUndo (an action that failed after it)
+    bool writePrefabFrom(World& scratch, Entity scratchRoot, const std::string& source, Entity except);
     std::string snapshot();
     void updateTitle();
     std::string resolvePath(const std::string& path) const;
@@ -557,8 +606,11 @@ struct AssetBrowserView {
 };
 void setAssetBrowserView(Editor& ed, const AssetBrowserView& view);
 void shutdownAssetBrowser();     // releases cached sounds (before the audio device goes)
-// Inspector header of a prefab instance (Prefabs.cpp): source, Select / Apply / Revert / Unpack.
+// Inspector header of a prefab instance (Prefabs.cpp): source, the overrides list,
+// Select / Apply All / Revert All / Unpack.
 void drawPrefabHeader(Editor& ed, Entity e);
+void openPrefabOverrides(); // opens the overrides list of the next header drawn (for captures)
+void clearPrefabCache();    // forgets the prefab files loaded for comparing instances (before the GPU goes)
 // Call between BeginDragDropTarget / EndDragDropTarget of the viewport image: accepts
 // project files (kAssetPayload) and places prefabs / models where the mouse points.
 // ray: the pick ray under the mouse, if the caller has one (else the editor camera's).
@@ -580,6 +632,25 @@ void registerComponentInspector(const std::string& componentName, ComponentInspe
 // Inspectors for the engine's gameplay components (GameplayWidgets.cpp).
 void registerGameplayInspectors();
 
+// A widget that stands in for several reflected fields of a component in the inspector
+// (a gradient editor for "Color 1".."Color 4" and their times, say): those fields are
+// hidden and one row labelled `label` is drawn where the first of them would be. `draw`
+// fills the row's value column; it edits every entity in `targets` (the active one
+// first, `component` is its data) and records its own undo. The inspector draws the
+// prefab override marker (and its revert / apply menu on the label) and a note when the
+// selected entities differ, both over the listed fields together.
+struct FieldGroupWidget {
+    std::string label;
+    std::string tooltip = {};
+    std::vector<std::string> fields = {};
+    std::function<void(Editor&, const std::vector<Entity>& targets, void* component)> draw = {};
+};
+void registerFieldGroupWidget(const std::string& componentName, FieldGroupWidget widget);
+// ParticleEmitter gradient / curve widgets (ParticleWidgets.cpp).
+void registerParticleInspectors();
+// Scrolls the inspector to `pixels` from the top over the next frames (for captures).
+void requestInspectorScroll(float pixels);
+
 // Runs the steps of an input script that are due this frame (UiScript.cpp).
 void runInputScript(const std::string& script, u64 frame, SDL_Window* window);
 
@@ -599,11 +670,36 @@ inline constexpr const char* kFlagsWindow = ICON_FA_FLAG " Flags###Flags";
 // The window constant for a plain panel name ("Game Data", "Inspector"), or the name itself.
 const char* panelWindow(const std::string& name);
 
-// Console log capture (Panels.cpp): installs an spdlog sink that keeps the last
-// few thousand lines.
+// Console log capture (Console.cpp): an spdlog sink that keeps the last kMaxLogLines
+// lines of every logger (engine, editor, game, scripts) from any thread.
+inline constexpr size_t kMaxLogLines = 5000;
 void installLogCapture();
 std::deque<LogLine>& capturedLog();
 std::mutex& capturedLogMutex(); // hold while reading capturedLog()
+// Lines per level group since the last Clear (debug and trace count as info).
+struct LogCounts {
+    int info = 0, warn = 0, error = 0;
+};
+LogCounts logCounts();
+// What the console lists. Rows are in log order; with collapse, identical messages
+// (same level and text) make one row at their first occurrence with a repeat count.
+struct ConsoleFilter {
+    bool info = true, warn = true, error = true;
+    std::string search; // case-insensitive, matched against the message, source and file
+    bool collapse = false;
+};
+struct ConsoleRow {
+    u64 seq = 0;     // the first line
+    u64 lastSeq = 0; // the newest line with the same text (== seq unless collapsed)
+    int count = 1;
+};
+std::vector<ConsoleRow> filterLog(const ConsoleFilter& filter);
+// The console panel's own filter and selection (for captures and tests).
+ConsoleFilter& consoleFilter();
+void consoleSelect(u64 seq); // 0 clears the selection
+bool consoleHasFocus();      // the console's list has the keyboard (Ctrl+C copies lines, not entities)
+// Lines as the console copies them: "[14:03:07.125] [warning] Editor: text", one per line.
+std::string formatLogLines(const std::vector<u64>& seqs);
 
 // Visibility toggles for the View menu.
 struct PanelVisibility {
