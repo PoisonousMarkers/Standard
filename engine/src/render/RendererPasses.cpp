@@ -537,6 +537,7 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
     d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &ci, 1, &d);
     drawSky(pass, cmd, m_frameData, m_frameDataSize);
+    const bool wireframe = m_settings.wireframe && m_wireframePipeline && m_skinnedWireframePipeline;
     if (!opaque.empty() || !transparent.empty()) {
         SDL_PushGPUFragmentUniformData(cmd, 0, m_frameData, m_frameDataSize);
         const auto planes = frustumPlanes(m_viewProj);
@@ -555,17 +556,20 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
             std::vector<Batch> visible;
             for (const Batch& b : opaque)
                 if (boxInFrustum(planes, b.worldBounds)) visible.push_back(b);
-            SDL_BindGPUGraphicsPipeline(pass, m_opaquePipeline);
+            SDL_BindGPUGraphicsPipeline(pass, wireframe ? m_wireframePipeline : m_opaquePipeline);
             SDL_BindGPUVertexStorageBuffers(pass, 0, &m_instanceBuffer, 1);
             bindShared();
-            drawBatches(pass, cmd, visible, m_viewProj, true, 0, {m_opaquePipeline, m_skinnedOpaquePipeline});
+            drawBatches(pass, cmd, visible, m_viewProj, true, 0,
+                        wireframe ? MeshPipelines{m_wireframePipeline, m_skinnedWireframePipeline}
+                                  : MeshPipelines{m_opaquePipeline, m_skinnedOpaquePipeline});
         }
         if (!transparent.empty()) {
-            SDL_BindGPUGraphicsPipeline(pass, m_transparentPipeline);
+            SDL_BindGPUGraphicsPipeline(pass, wireframe ? m_wireframePipeline : m_transparentPipeline);
             SDL_BindGPUVertexStorageBuffers(pass, 0, &m_instanceBuffer, 1);
             bindShared();
             drawBatches(pass, cmd, transparent, m_viewProj, true, 0,
-                        {m_transparentPipeline, m_skinnedTransparentPipeline});
+                        wireframe ? MeshPipelines{m_wireframePipeline, m_skinnedWireframePipeline}
+                                  : MeshPipelines{m_transparentPipeline, m_skinnedTransparentPipeline});
         }
     }
     SDL_EndGPURenderPass(pass);
@@ -643,7 +647,8 @@ void Renderer::passExposure(SDL_GPUCommandBuffer* cmd) {
 void Renderer::passComposite(SDL_GPUCommandBuffer* cmd) {
     const PostProcess& pp = m_env.post;
     const RenderSettings& rs = m_settings;
-    const bool debug = rs.debugView != RenderSettings::Debug::None;
+    // Raw buffer views skip exposure and tonemapping; the lighting view is graded like the real image.
+    const bool debug = rs.debugView != RenderSettings::Debug::None && rs.debugView != RenderSettings::Debug::Lighting;
     struct {
         vec4 exposure, grade, lift, gamma, gain, shadowTint, highlightTint, output, flags;
     } u;

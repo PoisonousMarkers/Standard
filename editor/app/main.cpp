@@ -14,6 +14,9 @@
 // --prefs-file FILE (editor preferences to use instead of editor_prefs.json).
 // Selection captures: --select-many A,B,C (the last is active), --hide NAMES, --lock NAMES,
 // --gizmo-center, --ui-input SCRIPT (scripted mouse / keys, see editor/src/UiScript.cpp).
+// Viewport captures: --view persp|top|bottom|front|back|left|right, --ortho, --shading NAME
+// (lit, unlit, wireframe, lighting, normals, depth...), --stats, --overlay-menu View|Shading|Gizmos|Camera,
+// --select-game-camera, --work-light, --camera-pos X,Y,Z --camera-look X,Y,Z.
 //
 // This app also registers a tiny example game so Play does something: entities
 // with Spin rotate, Bob makes them float, and the entity named "Player" moves
@@ -31,6 +34,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <cstdlib>
+#include <cctype>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -538,6 +542,108 @@ void runSelfTest(editor::Editor& ed) {
         ed.clearSelection();
     }
 
+    // --- Viewport: orthographic views, view switching, bookmarks, drop to floor, game camera ---
+    {
+        World& w = ed.world();
+        editor::Editor::ViewportState& v = ed.viewport();
+        auto near = [](const vec3& a, const vec3& b, float eps = 1e-3f) { return glm::length(a - b) < eps; };
+        auto clip = [](const mat4& m, const vec3& p) {
+            vec4 c = m * vec4(p, 1.0f);
+            return vec3(c) / c.w;
+        };
+        Camera ortho;
+        ortho.orthographic = true;
+        ortho.orthoSize = 4.0f;
+        const mat4 op = ortho.projection(2.0f);
+        check(near(clip(op, {8, 4, -10}), vec3(1, 1, clip(op, {8, 4, -10}).z)) && near(clip(op, {8, 4, -300}), vec3(1, 1, clip(op, {8, 4, -300}).z)) &&
+                  std::abs((op * vec4(1, 2, -50, 1)).w - 1.0f) < 1e-5f,
+              "orthographic projection: orthoSize is the half height at every depth, aspect widens it");
+
+        ed.clearSelection();
+        const vec3 startPos = v.camera.position;
+        const quat startRot = v.camera.rotation;
+        const float startYaw = v.yaw, startPitch = v.pitch;
+        check(ed.runCommand("view.top") && v.move.active, "view switch starts a smooth camera move");
+        ed.finishCameraMove();
+        check(v.camera.orthographic && v.viewAxis == editor::ViewAxis::Top && near(v.camera.forward(), {0, -1, 0}) &&
+                  near(v.camera.up(), {0, 0, -1}),
+              "top view: orthographic, looking down with -Z up the screen");
+        ed.runCommand("view.front");
+        ed.finishCameraMove();
+        check(v.camera.orthographic && near(v.camera.forward(), {0, 0, -1}), "front view looks along -Z");
+        const float frontSize = v.camera.orthoSize;
+        ed.runCommand("view.right");
+        ed.finishCameraMove();
+        check(v.camera.orthographic && near(v.camera.forward(), {-1, 0, 0}) && std::abs(v.camera.orthoSize - frontSize) < 1e-3f,
+              "right view looks along -X and keeps the view size");
+        ed.setViewAxis(editor::ViewAxis::Bottom, false);
+        check(near(v.camera.forward(), {0, 1, 0}) && !v.move.active, "bottom view (no animation)");
+        ed.setOrthographic(false, false);
+        check(!v.camera.orthographic && near(v.camera.forward(), {0, 1, 0}) && v.viewAxis == editor::ViewAxis::Perspective,
+              "orthographic off keeps the direction");
+        ed.runCommand("view.orthographic");
+        ed.finishCameraMove();
+        check(v.camera.orthographic && ed.commands().find("view.orthographic")->checked(ed), "orthographic toggle command");
+        ed.setViewAxis(editor::ViewAxis::Perspective, false);
+        check(!v.camera.orthographic && std::abs(v.pitch) < 1.5f, "back to a perspective view");
+
+        // Bookmarks: stored per scene in the preferences, recalled exactly.
+        v.camera.position = {3, 4, 5};
+        v.yaw = 0.7f;
+        v.pitch = -0.3f;
+        v.camera.rotation = math::fromYawPitch(v.yaw, v.pitch);
+        const vec3 markPos = v.camera.position, markFwd = v.camera.forward();
+        ed.storeBookmark(3);
+        editor::EditorPrefs saved;
+        check(ed.hasBookmark(3) && saved.load(ed.prefsPath()) && saved.bookmarks[ed.scenePath()][2].set &&
+                  std::abs(saved.bookmarks[ed.scenePath()][2].yaw - 0.7f) < 1e-5f,
+              "store a camera bookmark (saved in the preferences)");
+        ed.setViewAxis(editor::ViewAxis::Top, false);
+        check(ed.recallBookmark(3, false) && near(v.camera.position, markPos) && near(v.camera.forward(), markFwd) && !v.camera.orthographic,
+              "recall a camera bookmark");
+        check(!ed.hasBookmark(9) && !ed.recallBookmark(9) && ed.runCommand("view.bookmark.recall3"), "empty bookmarks are refused");
+        ed.finishCameraMove();
+
+        // Drop to floor: a cube in the air lands on the floor (y = 0) in an empty corner.
+        const Entity cube = ed.createEntity("cube");
+        Transform t = w.get<Transform>(cube);
+        t.position = {10.0f, 5.0f, -10.0f};
+        w.setTransformImmediate(cube, t);
+        ed.select(cube);
+        AABB before, after;
+        ed.entityWorldBounds(cube, before);
+        check(before.min.y > 4.0f && ed.runCommand("edit.dropToFloor") && ed.entityWorldBounds(cube, after) && std::abs(after.min.y) < 0.02f &&
+                  near(vec3(after.center().x, 0, after.center().z), vec3(before.center().x, 0, before.center().z)),
+              "drop to floor puts the cube on the floor");
+        const RayHit under = ed.raycastScene(Ray{vec3(10.0f, 3.0f, -10.0f), vec3(0, -1, 0)}, {});
+        check(under && under.entity == cube && std::abs(under.point.y - after.max.y) < 0.02f && near(under.normal, {0, 1, 0}),
+              "scene raycast hits the dropped cube's top face");
+        check(!ed.dropSelectionToFloor(), "drop to floor again does nothing");
+        ed.undo();
+        check(std::abs(w.get<Transform>(cube).position.y - 5.0f) < 1e-4f, "undo drop to floor");
+        ed.undo(); // the cube
+        w.flushDestroyed();
+
+        // Game camera and view.
+        ed.alignViewWithGameCamera(false);
+        check(near(v.camera.position, ed.settings().camera.position) && near(v.camera.forward(), ed.settings().camera.forward()),
+              "align view with game camera");
+        const Camera gameBefore = ed.settings().camera;
+        v.camera.position = {1, 2, 3};
+        v.yaw = -0.4f;
+        v.pitch = -0.2f;
+        v.camera.rotation = math::fromYawPitch(v.yaw, v.pitch);
+        check(ed.runCommand("view.alignGameCamera") && near(ed.settings().camera.position, {1, 2, 3}) &&
+                  near(ed.settings().camera.forward(), v.camera.forward()) && ed.dirty(),
+              "align game camera with view");
+        ed.undo();
+        check(near(ed.settings().camera.position, gameBefore.position) && !ed.canUndo(), "undo align game camera");
+        v.camera.position = startPos;
+        v.camera.rotation = startRot;
+        v.yaw = startYaw;
+        v.pitch = startPitch;
+    }
+
     // Game data.
     GameData& data = ed.gameData();
     check(data.findItem("coin") && data.findItem("key") && data.findNpc("keeper") && data.findSequence("relic_wake") &&
@@ -869,6 +975,8 @@ int main(int argc, char** argv) {
     bool rebuildExample = false, gizmoCenter = false, showPrefs = false, showShortcuts = false;
     editor::AssetBrowserView assetView;
     std::vector<std::string> makePrefabs, placeFiles;
+    std::string viewName, shadingName, overlayMenu, cameraPos, cameraLook;
+    bool orthoView = false, showStats = false, selectGameCamera = false, workLight = false;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--select") && i + 1 < argc) selectName = argv[++i];
         else if (!std::strcmp(argv[i], "--palette") && i + 1 < argc) palette = argv[++i];
@@ -902,6 +1010,15 @@ int main(int argc, char** argv) {
         // "--place models/crate.glb" (repeatable) puts a prefab or model in the scene, side by side.
         else if (!std::strcmp(argv[i], "--make-prefab") && i + 1 < argc) makePrefabs.push_back(argv[++i]);
         else if (!std::strcmp(argv[i], "--place") && i + 1 < argc) placeFiles.push_back(argv[++i]);
+        else if (!std::strcmp(argv[i], "--view") && i + 1 < argc) viewName = argv[++i];
+        else if (!std::strcmp(argv[i], "--ortho")) orthoView = true;
+        else if (!std::strcmp(argv[i], "--shading") && i + 1 < argc) shadingName = argv[++i];
+        else if (!std::strcmp(argv[i], "--stats")) showStats = true;
+        else if (!std::strcmp(argv[i], "--overlay-menu") && i + 1 < argc) overlayMenu = argv[++i];
+        else if (!std::strcmp(argv[i], "--select-game-camera")) selectGameCamera = true;
+        else if (!std::strcmp(argv[i], "--work-light")) workLight = true;
+        else if (!std::strcmp(argv[i], "--camera-pos") && i + 1 < argc) cameraPos = argv[++i];
+        else if (!std::strcmp(argv[i], "--camera-look") && i + 1 < argc) cameraLook = argv[++i];
     }
     // The self-test must not touch the user's preferences (recent scenes etc.).
     if (selfTest && options.prefsPath.empty())
@@ -937,6 +1054,40 @@ int main(int argc, char** argv) {
         for (Entity e : named(ed, hideNames)) ed.setHidden(e, true);
         for (Entity e : named(ed, lockNames)) ed.setLocked(e, true);
         if (gizmoCenter) ed.viewport().gizmoCenter = true;
+        editor::Editor::ViewportState& vp = ed.viewport();
+        auto vec3Arg = [](const std::string& text, vec3& out) {
+            return std::sscanf(text.c_str(), "%f,%f,%f", &out.x, &out.y, &out.z) == 3;
+        };
+        if (vec3 p; vec3Arg(cameraPos, p)) {
+            vp.camera.position = p;
+            vec3 target;
+            if (!vec3Arg(cameraLook, target)) target = p + vp.camera.forward();
+            vp.camera.lookAt(target);
+            const vec3 f = vp.camera.forward();
+            vp.yaw = std::atan2(-f.x, -f.z);
+            vp.pitch = std::asin(math::clamp(f.y, -1.0f, 1.0f));
+            vp.camera.rotation = math::fromYawPitch(vp.yaw, vp.pitch);
+        }
+        const char* viewNames[] = {"persp", "top", "bottom", "front", "back", "left", "right"};
+        for (int i = 0; i < 7; ++i)
+            if (viewName == viewNames[i]) ed.setViewAxis(static_cast<editor::ViewAxis>(i), false);
+        if (orthoView && !vp.camera.orthographic) ed.setOrthographic(true, false);
+        for (int i = 0; i < static_cast<int>(editor::ViewShading::Count); ++i) {
+            std::string name = editor::viewShadingName(static_cast<editor::ViewShading>(i));
+            std::string lower;
+            for (char c : name) lower += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (!shadingName.empty() && lower.rfind(shadingName, 0) == 0) {
+                vp.shading = static_cast<editor::ViewShading>(i);
+                break;
+            }
+        }
+        if (showStats) vp.showStats = true;
+        if (workLight) vp.workLight = true;
+        if (selectGameCamera) {
+            ed.clearSelection();
+            vp.gameCameraSelected = true;
+        }
+        if (!overlayMenu.empty()) vp.openMenu = overlayMenu;
         if (!theme.empty()) {
             ed.prefs().theme = theme == "light" ? editor::ThemeKind::Light : editor::ThemeKind::Dark;
             ed.applyPrefs();

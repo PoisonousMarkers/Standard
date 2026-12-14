@@ -1,12 +1,26 @@
 #pragma once
 // Editor preferences: per-user settings that are not part of a scene (theme, UI
 // scale, recent scenes...). Saved as JSON next to editor_layout.ini.
+#include <array>
+#include <map>
 #include <string>
 #include <vector>
 
 namespace sd::editor {
 
 enum class ThemeKind { Dark = 0, Light = 1 };
+
+// A saved viewport camera (Ctrl+1..9 in the viewport stores one, 1..9 recalls it).
+struct CameraBookmark {
+    bool set = false;
+    float position[3] = {0.0f, 0.0f, 0.0f};
+    float yaw = 0.0f, pitch = 0.0f; // radians
+    bool orthographic = false;
+    float orthoSize = 10.0f;
+    int viewAxis = 0;               // ViewAxis
+    bool operator==(const CameraBookmark&) const = default;
+};
+using CameraBookmarks = std::array<CameraBookmark, 9>;
 
 struct EditorPrefs {
     // Interface
@@ -26,6 +40,9 @@ struct EditorPrefs {
 
     // Recent scenes, most recent first (absolute paths).
     std::vector<std::string> recentScenes;
+
+    // Viewport camera bookmarks per scene (absolute scene path; "" = unsaved scene).
+    std::map<std::string, CameraBookmarks> bookmarks;
 
     // Bumped when the dock layout's window ids change: an older layout is reset.
     int layoutVersion = 0;
