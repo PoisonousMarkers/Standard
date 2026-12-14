@@ -23,6 +23,7 @@
 #include "math/Geometry.h"
 #include "math/Math.h"
 #include "math/Transform.h"
+#include "particles/Particles.h"
 #include "physics/CharacterController.h"
 #include "physics/PhysicsComponents.h"
 #include "physics/PhysicsWorld.h"

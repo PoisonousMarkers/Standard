@@ -206,8 +206,8 @@ private:
 // The global registry. The built-in components are registered on first use.
 ComponentRegistry& components();
 
-// Name, Transform, Parent, MeshRenderer, ModelRenderer, Animator, PointLight, Collider, RigidBody,
-// CollisionShape, Script. Safe to call more than once.
+// Name, Transform, Parent, MeshRenderer, ModelRenderer, Animator, PointLight, ParticleEmitter,
+// Collider, RigidBody, CollisionShape, Script. Safe to call more than once.
 void registerBuiltinComponents();
 
 // Building blocks for custom json() functions (the built-in field types use them

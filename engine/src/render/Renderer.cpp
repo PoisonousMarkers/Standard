@@ -40,6 +40,21 @@ SDL_GPUColorTargetBlendState alphaBlend() {
     return b;
 }
 
+// Particles (the shader premultiplies by alpha). Colour: additive adds, the others cover
+// by alpha. Alpha: the HDR alpha (1 after the meshes) keeps the share of the pixel the
+// particles leave uncovered, which the fog composite in taa.frag uses.
+SDL_GPUColorTargetBlendState particleBlend(bool additive) {
+    SDL_GPUColorTargetBlendState b{};
+    b.enable_blend = true;
+    b.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+    b.dst_color_blendfactor = additive ? SDL_GPU_BLENDFACTOR_ONE : SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    b.color_blend_op = SDL_GPU_BLENDOP_ADD;
+    b.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+    b.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    b.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+    return b;
+}
+
 // dst = dst * (1 - srcAlpha) + src  (shader premultiplies)
 SDL_GPUColorTargetBlendState lerpBlend() {
     SDL_GPUColorTargetBlendState b{};
@@ -146,6 +161,7 @@ Renderer::~Renderer() {
     if (m_instanceBuffer) SDL_ReleaseGPUBuffer(dev, m_instanceBuffer);
     if (m_jointBuffer) SDL_ReleaseGPUBuffer(dev, m_jointBuffer);
     if (m_overlayBuffer) SDL_ReleaseGPUBuffer(dev, m_overlayBuffer);
+    if (m_particleBuffer) SDL_ReleaseGPUBuffer(dev, m_particleBuffer);
     if (m_uploadBuffer) SDL_ReleaseGPUTransferBuffer(dev, m_uploadBuffer);
 }
 
@@ -220,9 +236,13 @@ void Renderer::createPipelines() {
     m_prepassPipeline = SDL_CreateGPUGraphicsPipeline(dev, &info);
     m_skinnedPrepassPipeline = skinnedVariant(info);
 
-    // Lit opaque: depth already laid down by the prepass.
+    // Lit opaque: depth already laid down by the prepass. Meshes leave the HDR alpha
+    // alone (cleared to 1): particles use it to tell the fog composite how much of the
+    // pixel they cover (see particleBlend and shaders/taa.frag.hlsl).
     SDL_GPUColorTargetDescription hdrTarget{};
     hdrTarget.format = m_hdrFormat;
+    hdrTarget.blend_state.enable_color_write_mask = true;
+    hdrTarget.blend_state.color_write_mask = SDL_GPU_COLORCOMPONENT_R | SDL_GPU_COLORCOMPONENT_G | SDL_GPU_COLORCOMPONENT_B;
     info.fragment_shader = meshFS;
     info.depth_stencil_state.enable_depth_write = false;
     info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
@@ -233,6 +253,8 @@ void Renderer::createPipelines() {
 
     // Transparent: blended, sorted, no depth write.
     hdrTarget.blend_state = alphaBlend();
+    hdrTarget.blend_state.enable_color_write_mask = true;
+    hdrTarget.blend_state.color_write_mask = SDL_GPU_COLORCOMPONENT_R | SDL_GPU_COLORCOMPONENT_G | SDL_GPU_COLORCOMPONENT_B;
     info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS;
     m_transparentPipeline = SDL_CreateGPUGraphicsPipeline(dev, &info);
     m_skinnedTransparentPipeline = skinnedVariant(info);
@@ -306,6 +328,36 @@ void Renderer::createPipelines() {
     SDL_ReleaseGPUShader(dev, ovVS);
     SDL_ReleaseGPUShader(dev, ovFS);
 
+    // Particles: quads built in the vertex shader from the instance buffer (no vertex
+    // buffers), blended into the HDR target, depth-tested against the scene without
+    // writing depth.
+    {
+        SDL_GPUShader* vs = m_device.loadShader({"particle", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 1, 0});
+        SDL_GPUShader* fs = m_device.loadShader({"particle", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 2, 0, 0});
+        if (vs && fs) {
+            SDL_GPUColorTargetDescription target{};
+            target.format = m_hdrFormat;
+            SDL_GPUGraphicsPipelineCreateInfo pi{};
+            pi.vertex_shader = vs;
+            pi.fragment_shader = fs;
+            pi.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+            pi.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+            pi.depth_stencil_state.enable_depth_test = true;
+            pi.depth_stencil_state.enable_depth_write = false;
+            pi.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
+            pi.target_info.color_target_descriptions = &target;
+            pi.target_info.num_color_targets = 1;
+            pi.target_info.depth_stencil_format = m_device.depthFormat();
+            pi.target_info.has_depth_stencil_target = true;
+            target.blend_state = particleBlend(true);
+            m_particleAddPipeline = SDL_CreateGPUGraphicsPipeline(dev, &pi);
+            target.blend_state = particleBlend(false);
+            m_particleOverPipeline = SDL_CreateGPUGraphicsPipeline(dev, &pi);
+        }
+        if (vs) SDL_ReleaseGPUShader(dev, vs);
+        if (fs) SDL_ReleaseGPUShader(dev, fs);
+    }
+
     // Fullscreen passes.
     const auto hdr = m_hdrFormat;
     m_ssaoPipeline = makeFullscreenPipeline("ssao", 2, SDL_GPU_TEXTUREFORMAT_R8_UNORM);
@@ -320,6 +372,8 @@ void Renderer::createPipelines() {
         if (vs && fs) {
             SDL_GPUColorTargetDescription target{};
             target.format = hdr;
+            target.blend_state.enable_color_write_mask = true; // alpha stays 1, like the meshes
+            target.blend_state.color_write_mask = SDL_GPU_COLORCOMPONENT_R | SDL_GPU_COLORCOMPONENT_G | SDL_GPU_COLORCOMPONENT_B;
             SDL_GPUGraphicsPipelineCreateInfo skyInfo{};
             skyInfo.vertex_shader = vs;
             skyInfo.fragment_shader = fs;
@@ -348,7 +402,8 @@ void Renderer::createPipelines() {
                                       m_taaPipeline,      m_cameraFxPipeline,    m_bloomDownPipeline, m_bloomUpPipeline,
                                       m_lumPipeline,      m_lumDownPipeline,     m_exposurePipeline, m_compositePipeline,
                                       m_skinnedOpaquePipeline, m_skinnedTransparentPipeline, m_skinnedPrepassPipeline,
-                                      m_skinnedShadowPipeline, m_skinnedSunShadowPipeline, m_skinnedProbePipeline};
+                                      m_skinnedShadowPipeline, m_skinnedSunShadowPipeline, m_skinnedProbePipeline,
+                                      m_particleAddPipeline, m_particleOverPipeline};
     for (auto* p : all) {
         if (!p) {
             SD_ERROR("Pipeline creation failed: {}", SDL_GetError());
@@ -392,7 +447,8 @@ void Renderer::releasePipelines() {
                                        &m_taaPipeline,     &m_cameraFxPipeline,    &m_bloomDownPipeline, &m_bloomUpPipeline,
                                        &m_lumPipeline,     &m_lumDownPipeline,     &m_exposurePipeline, &m_compositePipeline,
                                        &m_skinnedOpaquePipeline, &m_skinnedTransparentPipeline, &m_skinnedPrepassPipeline,
-                                       &m_skinnedShadowPipeline, &m_skinnedSunShadowPipeline, &m_skinnedProbePipeline};
+                                       &m_skinnedShadowPipeline, &m_skinnedSunShadowPipeline, &m_skinnedProbePipeline,
+                                       &m_particleAddPipeline, &m_particleOverPipeline};
     for (auto** p : all) {
         if (*p) SDL_ReleaseGPUGraphicsPipeline(dev, *p);
         *p = nullptr;
@@ -732,6 +788,8 @@ void Renderer::beginFrame(const Camera& camera, const Environment& env) {
     m_opaque.clear();
     m_transparent.clear();
     m_lights.clear();
+    m_particles.clear();
+    m_particleBatches.clear();
     m_overlay.clear();
 }
 
@@ -801,6 +859,36 @@ void Renderer::drawSkinnedMesh(const Mesh& mesh, const mat4& model, const Materi
         const vec3 d = bounds.center() - m_camera.position;
         item.sortKey = glm::dot(d, d);
     }
+}
+
+void Renderer::drawParticles(std::span<const ParticleInstance> particles, const ParticleDrawParams& params) {
+    SD_ASSERT(m_inFrame, "drawParticles outside beginFrame/endFrame");
+    if (particles.empty()) return;
+    ParticleBatch batch;
+    batch.params = params;
+    batch.first = static_cast<u32>(m_particles.size());
+    batch.count = static_cast<u32>(particles.size());
+    const vec3 d = params.bounds.center() - m_camera.position;
+    batch.sortKey = glm::dot(d, d);
+    m_particles.insert(m_particles.end(), particles.begin(), particles.end());
+    m_particleBatches.push_back(std::move(batch));
+}
+
+bool Renderer::inView(const AABB& bounds) const {
+    // The frame's aspect is only known in endFrame; the last one is close enough.
+    float aspect = 16.0f / 9.0f;
+    if (m_rw > 0 && m_rh > 0) aspect = static_cast<float>(m_rw) / static_cast<float>(m_rh);
+    else if (m_device.window().width() > 0 && m_device.window().height() > 0)
+        aspect = static_cast<float>(m_device.window().width()) / static_cast<float>(m_device.window().height());
+    const mat4 m = m_camera.viewProjection(aspect);
+    auto row = [&](int i) { return vec4(m[0][i], m[1][i], m[2][i], m[3][i]); };
+    const vec4 planes[6] = {row(3) + row(0), row(3) - row(0), row(3) + row(1), row(3) - row(1), row(2), row(3) - row(2)};
+    for (const vec4& pl : planes) {
+        const vec3 v{pl.x >= 0 ? bounds.max.x : bounds.min.x, pl.y >= 0 ? bounds.max.y : bounds.min.y,
+                     pl.z >= 0 ? bounds.max.z : bounds.min.z};
+        if (pl.x * v.x + pl.y * v.y + pl.z * v.z + pl.w < 0.0f) return false;
+    }
+    return true;
 }
 
 void Renderer::addPointLight(const PointLight& light) {
@@ -1006,13 +1094,16 @@ void Renderer::endFrame() {
     const u32 instanceBytes = static_cast<u32>(ordered.size() * sizeof(InstanceData));
     const u32 overlayBytes = static_cast<u32>(overlayVerts.size() * sizeof(OverlayVertex));
     const u32 jointBytes = static_cast<u32>(m_joints.size() * sizeof(mat4));
+    const u32 particleBytes = static_cast<u32>(m_particles.size() * sizeof(ParticleInstance));
+    m_stats.particles = static_cast<u32>(m_particles.size());
 
     // --- Upload per-frame data ---
-    if (instanceBytes + overlayBytes + jointBytes > 0) {
+    if (instanceBytes + overlayBytes + jointBytes + particleBytes > 0) {
         if (instanceBytes) ensureBuffer(m_instanceBuffer, m_instanceCapacity, instanceBytes, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
         if (overlayBytes) ensureBuffer(m_overlayBuffer, m_overlayCapacity, overlayBytes, SDL_GPU_BUFFERUSAGE_VERTEX);
         if (jointBytes) ensureBuffer(m_jointBuffer, m_jointCapacity, jointBytes, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
-        const u32 total = instanceBytes + overlayBytes + jointBytes;
+        if (particleBytes) ensureBuffer(m_particleBuffer, m_particleCapacity, particleBytes, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
+        const u32 total = instanceBytes + overlayBytes + jointBytes + particleBytes;
         if (total > m_uploadCapacity || !m_uploadBuffer) {
             if (m_uploadBuffer) SDL_ReleaseGPUTransferBuffer(dev, m_uploadBuffer);
             u32 cap = std::max<u32>(m_uploadCapacity, 64 * 1024);
@@ -1027,6 +1118,7 @@ void Renderer::endFrame() {
         if (instanceBytes) std::memcpy(mapped, ordered.data(), instanceBytes);
         if (overlayBytes) std::memcpy(mapped + instanceBytes, overlayVerts.data(), overlayBytes);
         if (jointBytes) std::memcpy(mapped + instanceBytes + overlayBytes, m_joints.data(), jointBytes);
+        if (particleBytes) std::memcpy(mapped + instanceBytes + overlayBytes + jointBytes, m_particles.data(), particleBytes);
         SDL_UnmapGPUTransferBuffer(dev, m_uploadBuffer);
 
         SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
@@ -1043,6 +1135,11 @@ void Renderer::endFrame() {
         if (jointBytes) {
             SDL_GPUTransferBufferLocation src{m_uploadBuffer, instanceBytes + overlayBytes};
             SDL_GPUBufferRegion dst{m_jointBuffer, 0, jointBytes};
+            SDL_UploadToGPUBuffer(copy, &src, &dst, true);
+        }
+        if (particleBytes) {
+            SDL_GPUTransferBufferLocation src{m_uploadBuffer, instanceBytes + overlayBytes + jointBytes};
+            SDL_GPUBufferRegion dst{m_particleBuffer, 0, particleBytes};
             SDL_UploadToGPUBuffer(copy, &src, &dst, true);
         }
         SDL_EndGPUCopyPass(copy);
