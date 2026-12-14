@@ -68,11 +68,12 @@ TEST_CASE("glTF: .gltf with external buffer/image and node hierarchy") {
     CHECK(px.x == doctest::Approx(10.0f));
     CHECK(px.z == doctest::Approx(-1.0f));
 
-    // BLEND keeps alpha; emissive 0.25 * strength 2 = 0.5 linear -> ~0.735 sRGB.
+    // BLEND keeps alpha; emissive 0.25 linear -> ~0.537 sRGB, strength 2 -> emissiveIntensity.
     CHECK(tetra.material.color.r == doctest::Approx(1.0f));
     CHECK(tetra.material.color.g == doctest::Approx(0.0f));
     CHECK(tetra.material.color.a == doctest::Approx(0.5f));
-    CHECK(tetra.material.emissive.r == doctest::Approx(0.7354f).epsilon(0.001));
+    CHECK(tetra.material.emissive.r == doctest::Approx(0.5371f).epsilon(0.001));
+    CHECK(tetra.material.emissiveIntensity == doctest::Approx(2.0f));
 
     REQUIRE(tetra.albedoImage == 0);
     REQUIRE(model->images.size() == 1);

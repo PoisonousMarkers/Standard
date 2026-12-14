@@ -32,12 +32,16 @@ struct ModelData {
     struct Part {
         std::string name;
         MeshData mesh;
-        Material material;          // albedo left empty; see albedoImage
-        int albedoImage = -1;       // index into images, or -1
+        Material material;          // textures left empty; see the *Image indices
+        int albedoImage = -1;       // index into images, or -1 (sRGB)
+        int normalImage = -1;       // tangent-space normal map (linear)
+        int metallicRoughnessImage = -1; // G = roughness, B = metallic (linear)
+        int occlusionImage = -1;    // R = occlusion (linear)
+        int emissiveImage = -1;     // sRGB
         mat4 transform{1.0f};
     };
     std::vector<Part> parts;
-    std::vector<Image> images;      // decoded base color textures (sRGB)
+    std::vector<Image> images;      // decoded textures; colour space depends on use
 };
 
 namespace gltf {

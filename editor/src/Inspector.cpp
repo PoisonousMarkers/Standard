@@ -1,0 +1,620 @@
+// Inspector and Scene settings panels: generic component editing driven by the
+// reflection registry (scene/Reflection.h), with undo recorded before each change.
+#include "Editor.h"
+#include "render/RenderSettings.h"
+#include "scene/SettingsReflection.h"
+#include <imgui.h>
+#include <imgui_internal.h> // FindWindowByName, DockId
+#include <imgui_stdlib.h>
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstring>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace sd::editor {
+
+namespace {
+
+// Drag-drop payload types, shared with Panels.cpp (hierarchy, assets).
+constexpr const char* kEntityPayload = "SD_ENTITY"; // u32 entity id
+constexpr const char* kMeshPayload = "SD_MESH";     // mesh name, NUL-terminated
+
+u32 entityId(Entity e) { return static_cast<u32>(entt::to_integral(e)); }
+
+// --- Undo helpers ----------------------------------------------------------------
+// The widget edits a copy, so the real value is still the old one when
+// recordUndo() takes its snapshot; then the new value is applied.
+//   editValue(ed, t.position, "Edit Transform.Position", key, [](vec3& v) { return ImGui::DragFloat3("##p", &v.x); });
+// Set while drawing settings that aren't part of the scene (render settings):
+// no undo step and the scene isn't marked unsaved.
+bool g_untracked = false;
+
+template <typename T, typename Widget, typename Apply>
+bool editWith(Editor& ed, const T& current, const std::string& label, const std::string& mergeKey, Widget&& widget,
+              Apply&& apply) {
+    T value = current;
+    bool changed = widget(value);
+    if (changed) {
+        if (!g_untracked) ed.recordUndo(label, mergeKey);
+        apply(value);
+        if (!g_untracked) ed.markDirty();
+    }
+    if (ImGui::IsItemDeactivated()) ed.endUndoMerge();
+    return changed;
+}
+
+template <typename T, typename Widget>
+bool editValue(Editor& ed, T& target, const std::string& label, const std::string& mergeKey, Widget&& widget) {
+    return editWith(ed, target, label, mergeKey, std::forward<Widget>(widget), [&](const T& v) { target = v; });
+}
+
+void tooltip(const std::string& text) {
+    if (!text.empty()) ImGui::SetItemTooltip("%s", text.c_str());
+}
+
+bool containsNoCase(const std::string& text, const std::string& needle) {
+    if (needle.empty()) return true;
+    auto it = std::search(text.begin(), text.end(), needle.begin(), needle.end(), [](char a, char b) {
+        return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
+    });
+    return it != text.end();
+}
+
+// --- Quaternions as Euler degrees ---------------------------------------------------
+// Converting quat -> euler every frame flips between equivalent angle sets while
+// dragging, so the last euler shown is cached per widget and only recomputed when
+// the quat changes from elsewhere (gizmo, undo, game code).
+struct EulerCache {
+    quat q{1.0f, 0.0f, 0.0f, 0.0f};
+    vec3 degrees{0.0f};
+};
+std::unordered_map<std::string, EulerCache>& eulerCaches() {
+    static std::unordered_map<std::string, EulerCache> caches;
+    return caches;
+}
+
+bool sameRotation(const quat& a, const quat& b) { return std::abs(glm::dot(a, b)) > 1.0f - 1e-6f; }
+
+vec3 toDegrees(const vec3& r) { return {math::degrees(r.x), math::degrees(r.y), math::degrees(r.z)}; }
+vec3 toRadians(const vec3& d) { return {math::radians(d.x), math::radians(d.y), math::radians(d.z)}; }
+
+bool editQuat(Editor& ed, quat& target, const std::string& label, const std::string& key) {
+    EulerCache& cache = eulerCaches()[key];
+    if (!sameRotation(cache.q, target)) {
+        cache.q = target;
+        cache.degrees = toDegrees(glm::eulerAngles(target));
+    }
+    vec3 deg = cache.degrees;
+    bool changed = editWith(
+        ed, deg, label, key, [](vec3& v) { return ImGui::DragFloat3("##quat", &v.x, 0.5f, 0.0f, 0.0f, "%.1f\xc2\xb0"); },
+        [&](const vec3& v) {
+            target = glm::normalize(math::fromEuler(toRadians(v)));
+            cache.q = target;
+            cache.degrees = v;
+        });
+    return changed;
+}
+
+// --- Two-column property rows -------------------------------------------------------
+bool beginProps(const char* id) {
+    if (!ImGui::BeginTable(id, 2, ImGuiTableFlags_SizingStretchProp)) return false;
+    ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 10.0f);
+    ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
+    return true;
+}
+
+void propLabel(const std::string& name, const std::string& tip = {}) {
+    ImGui::TableNextRow();
+    ImGui::TableSetColumnIndex(0);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(name.c_str());
+    tooltip(tip);
+    ImGui::TableSetColumnIndex(1);
+    ImGui::SetNextItemWidth(-FLT_MIN);
+}
+
+// --- Entity references ------------------------------------------------------------
+std::vector<Entity> sortedEntities(World& world) {
+    std::vector<Entity> out;
+    for (Entity e : world.view<Transform>())
+        if (!world.pendingDestroy(e)) out.push_back(e);
+    std::sort(out.begin(), out.end(), [](Entity a, Entity b) { return entityId(a) < entityId(b); });
+    return out;
+}
+
+// Combo + drop target. Returns true and sets `out` when the user picks one.
+bool entityPicker(Editor& ed, Entity current, Entity self, Entity& out) {
+    World& world = ed.world();
+    bool valid = current != kNullEntity && world.valid(current);
+    std::string preview = valid ? ed.entityLabel(current) : std::string("(none)");
+    bool picked = false;
+    if (ImGui::BeginCombo("##entity", preview.c_str(), ImGuiComboFlags_HeightLarge)) {
+        if (ImGui::Selectable("(none)", !valid)) {
+            out = kNullEntity;
+            picked = true;
+        }
+        for (Entity e : sortedEntities(world)) {
+            if (e == self) continue;
+            ImGui::PushID(static_cast<int>(entityId(e)));
+            if (ImGui::Selectable(ed.entityLabel(e).c_str(), e == current)) {
+                out = e;
+                picked = true;
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+    }
+    if (ImGui::BeginDragDropTarget()) {
+        if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload(kEntityPayload)) {
+            u32 id = 0;
+            std::memcpy(&id, p->Data, sizeof(id));
+            Entity e = static_cast<Entity>(id);
+            if (world.valid(e) && e != self) {
+                out = e;
+                picked = true;
+            }
+        }
+        ImGui::EndDragDropTarget();
+    }
+    return picked;
+}
+
+// --- One reflected field ------------------------------------------------------------
+void drawField(Editor& ed, Entity entity, const ComponentInfo& info, const Field& f, void* data) {
+    const std::string key = std::to_string(entityId(entity)) + "/" + info.name + "/" + f.name;
+    const std::string label = "Edit " + info.name + "." + f.name;
+    const bool range = f.hasRange();
+    const bool angle = f.hint == Hint::Angle;
+    const ImGuiSliderFlags clamp = range ? ImGuiSliderFlags_AlwaysClamp : ImGuiSliderFlags_None;
+
+    switch (f.type) {
+    case FieldType::Bool:
+        editValue(ed, f.as<bool>(data), label, {}, [](bool& v) { return ImGui::Checkbox("##v", &v); });
+        break;
+    case FieldType::Int: {
+        float speed = f.speed > 0.0f ? f.speed : 0.2f;
+        int lo = range ? static_cast<int>(f.min) : 0, hi = range ? static_cast<int>(f.max) : 0;
+        editValue(ed, f.as<int>(data), label, key,
+                  [&](int& v) { return ImGui::DragInt("##v", &v, speed, lo, hi, "%d", clamp); });
+        break;
+    }
+    case FieldType::Float: {
+        float& target = f.as<float>(data);
+        if (angle) {
+            float speed = f.speed > 0.0f ? math::degrees(f.speed) : 0.5f;
+            float lo = range ? math::degrees(f.min) : 0.0f, hi = range ? math::degrees(f.max) : 0.0f;
+            editWith(
+                ed, math::degrees(target), label, key,
+                [&](float& v) { return ImGui::DragFloat("##v", &v, speed, lo, hi, "%.1f\xc2\xb0", clamp); },
+                [&](float v) { target = math::radians(v); });
+        } else {
+            float speed = f.speed > 0.0f ? f.speed : 0.02f;
+            editValue(ed, target, label, key,
+                      [&](float& v) { return ImGui::DragFloat("##v", &v, speed, f.min, f.max, "%.3f", clamp); });
+        }
+        break;
+    }
+    case FieldType::String:
+        if (f.hint == Hint::Multiline)
+            editValue(ed, f.as<std::string>(data), label, key, [](std::string& v) {
+                return ImGui::InputTextMultiline("##v", &v, ImVec2(-FLT_MIN, ImGui::GetTextLineHeight() * 5.0f));
+            });
+        else
+            editValue(ed, f.as<std::string>(data), label, key,
+                      [](std::string& v) { return ImGui::InputText("##v", &v); });
+        break;
+    case FieldType::Vec2: {
+        float speed = f.speed > 0.0f ? f.speed : 0.02f;
+        editValue(ed, f.as<vec2>(data), label, key,
+                  [&](vec2& v) { return ImGui::DragFloat2("##v", &v.x, speed, f.min, f.max, "%.3f", clamp); });
+        break;
+    }
+    case FieldType::Vec3: {
+        vec3& target = f.as<vec3>(data);
+        if (f.hint == Hint::Color) {
+            editValue(ed, target, label, key, [](vec3& v) { return ImGui::ColorEdit3("##v", &v.x, ImGuiColorEditFlags_Float); });
+        } else if (angle) {
+            editWith(
+                ed, toDegrees(target), label, key,
+                [](vec3& v) { return ImGui::DragFloat3("##v", &v.x, 0.5f, 0.0f, 0.0f, "%.1f\xc2\xb0"); },
+                [&](const vec3& v) { target = toRadians(v); });
+        } else {
+            float speed = f.speed > 0.0f ? f.speed : 0.02f;
+            editValue(ed, target, label, key,
+                      [&](vec3& v) { return ImGui::DragFloat3("##v", &v.x, speed, f.min, f.max, "%.3f", clamp); });
+        }
+        break;
+    }
+    case FieldType::Vec4:
+        if (f.hint == Hint::Color) {
+            editValue(ed, f.as<vec4>(data), label, key,
+                      [](vec4& v) { return ImGui::ColorEdit4("##v", &v.x, ImGuiColorEditFlags_Float | ImGuiColorEditFlags_AlphaBar); });
+        } else {
+            float speed = f.speed > 0.0f ? f.speed : 0.02f;
+            editValue(ed, f.as<vec4>(data), label, key,
+                      [&](vec4& v) { return ImGui::DragFloat4("##v", &v.x, speed, f.min, f.max, "%.3f", clamp); });
+        }
+        break;
+    case FieldType::Quat:
+        editQuat(ed, f.as<quat>(data), label, key);
+        break;
+    case FieldType::Entity: {
+        Entity& target = f.as<Entity>(data);
+        Entity picked = kNullEntity;
+        if (entityPicker(ed, target, entity, picked)) {
+            if (info.typeId == entt::type_hash<Parent>::value()) {
+                ed.reparent(entity, picked); // refuses cycles, keeps the world position, records undo
+            } else {
+                ed.recordUndo(label);
+                target = picked;
+                ed.markDirty();
+            }
+        }
+        break;
+    }
+    case FieldType::Mesh: {
+        MeshRef& target = f.as<MeshRef>(data);
+        std::string name = target ? ed.meshes().nameOf(target.get()) : std::string();
+        std::string preview = !target ? std::string("(none)") : name.empty() ? std::string("(unnamed mesh)") : name;
+        auto setMesh = [&](MeshRef mesh) {
+            ed.recordUndo(label);
+            target = std::move(mesh);
+            ed.markDirty();
+        };
+        if (ImGui::BeginCombo("##mesh", preview.c_str())) {
+            if (ImGui::Selectable("(none)", !target)) setMesh(nullptr);
+            for (const std::string& n : ed.meshes().names())
+                if (ImGui::Selectable(n.c_str(), n == name)) setMesh(ed.meshes().get(n));
+            ImGui::EndCombo();
+        }
+        if (ImGui::BeginDragDropTarget()) {
+            if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload(kMeshPayload)) {
+                std::string n(static_cast<const char*>(p->Data), static_cast<size_t>(p->DataSize));
+                n.resize(std::strlen(n.c_str()));
+                if (MeshRef mesh = ed.meshes().get(n)) setMesh(std::move(mesh));
+            }
+            ImGui::EndDragDropTarget();
+        }
+        break;
+    }
+    case FieldType::Enum: {
+        int current = f.enumValue(data);
+        auto apply = [&](int v) { f.setEnumValue(data, v); };
+        if (f.enumNames.empty()) {
+            editWith(ed, current, label, key, [](int& v) { return ImGui::DragInt("##v", &v, 0.1f); }, apply);
+        } else {
+            const int count = static_cast<int>(f.enumNames.size());
+            std::string preview = current >= 0 && current < count ? f.enumNames[static_cast<size_t>(current)]
+                                                                  : std::to_string(current);
+            editWith(
+                ed, current, label, {},
+                [&](int& v) {
+                    bool changed = false;
+                    if (ImGui::BeginCombo("##v", preview.c_str())) {
+                        for (int i = 0; i < count; ++i)
+                            if (ImGui::Selectable(f.enumNames[static_cast<size_t>(i)].c_str(), i == v) && i != v) {
+                                v = i;
+                                changed = true;
+                            }
+                        ImGui::EndCombo();
+                    }
+                    return changed;
+                },
+                apply);
+        }
+        break;
+    }
+    case FieldType::StringList: {
+        auto& list = f.as<std::vector<std::string>>(data);
+        int removeAt = -1;
+        for (size_t i = 0; i < list.size(); ++i) {
+            ImGui::PushID(static_cast<int>(i));
+            float buttonW = ImGui::GetFrameHeight();
+            ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - buttonW - ImGui::GetStyle().ItemSpacing.x);
+            editWith(
+                ed, list[i], label, key + "/" + std::to_string(i),
+                [](std::string& v) { return ImGui::InputText("##item", &v); },
+                [&](const std::string& v) { list[i] = v; });
+            ImGui::SameLine();
+            if (ImGui::Button("x", ImVec2(buttonW, 0))) removeAt = static_cast<int>(i);
+            ImGui::SetItemTooltip("Remove");
+            ImGui::PopID();
+        }
+        if (removeAt >= 0) {
+            ed.recordUndo(label);
+            list.erase(list.begin() + removeAt);
+            ed.markDirty();
+        }
+        if (ImGui::SmallButton("+ Add")) {
+            ed.recordUndo(label);
+            list.emplace_back();
+            ed.markDirty();
+        }
+        break;
+    }
+    }
+    if (f.type != FieldType::StringList) tooltip(f.tooltip);
+}
+
+// --- Add Component popup ---------------------------------------------------------
+void addComponentPopup(Editor& ed, Entity entity) {
+    static std::string search;
+    if (ImGui::IsWindowAppearing()) {
+        search.clear();
+        ImGui::SetKeyboardFocusHere();
+    }
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14.0f);
+    ImGui::InputTextWithHint("##search", "Search...", &search);
+
+    World& world = ed.world();
+    auto offered = [&](const ComponentInfo& c) { return c.inAddMenu && !c.has(world, entity); };
+    auto item = [&](const ComponentInfo& c) {
+        if (ImGui::MenuItem(c.name.c_str())) {
+            ed.recordUndo("Add " + c.name);
+            c.add(world, entity);
+            ed.markDirty();
+            ImGui::CloseCurrentPopup();
+        }
+    };
+
+    bool any = false;
+    if (!search.empty()) {
+        for (const ComponentInfo& c : components())
+            if (offered(c) && (containsNoCase(c.name, search) || containsNoCase(c.category, search))) {
+                item(c);
+                any = true;
+            }
+    } else {
+        std::vector<std::string> categories;
+        for (const ComponentInfo& c : components()) {
+            if (!offered(c)) continue;
+            any = true;
+            if (!c.category.empty() && std::find(categories.begin(), categories.end(), c.category) == categories.end())
+                categories.push_back(c.category);
+        }
+        for (const std::string& cat : categories) {
+            if (ImGui::BeginMenu(cat.c_str())) {
+                for (const ComponentInfo& c : components())
+                    if (offered(c) && c.category == cat) item(c);
+                ImGui::EndMenu();
+            }
+        }
+        for (const ComponentInfo& c : components())
+            if (offered(c) && c.category.empty()) item(c);
+    }
+    if (!any) ImGui::TextDisabled("Nothing to add");
+}
+
+// Draws one component; returns true if the user asked to remove it.
+bool drawComponent(Editor& ed, Entity entity, const ComponentInfo& info, void* data) {
+    ImGui::PushID(info.name.c_str());
+    // Remember the right edge before the header so the remove button lines up.
+    float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+    bool open = ImGui::CollapsingHeader(info.name.c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap);
+    bool remove = false;
+    if (info.removable) {
+        if (ImGui::BeginPopupContextItem("component_ctx")) {
+            if (ImGui::MenuItem("Remove")) remove = true;
+            ImGui::EndPopup();
+        }
+        float w = ImGui::GetFrameHeight();
+        ImGui::SameLine(right - w);
+        if (ImGui::SmallButton("x")) remove = true;
+        ImGui::SetItemTooltip("Remove %s", info.name.c_str());
+    }
+    if (open && !remove) {
+        if (info.fields.empty()) {
+            ImGui::TextDisabled("(no fields)");
+        } else if (beginProps("fields")) {
+            for (const Field& f : info.fields) {
+                ImGui::PushID(f.name.c_str());
+                propLabel(f.name, f.tooltip);
+                drawField(ed, entity, info, f, data);
+                ImGui::PopID();
+            }
+            ImGui::EndTable();
+        }
+        ImGui::Spacing();
+    }
+    ImGui::PopID();
+    return remove;
+}
+
+} // namespace
+
+// --- Inspector --------------------------------------------------------------------
+void drawInspector(Editor& ed) {
+    if (!panels().inspector) return;
+    if (!ImGui::Begin(kInspectorWindow, &panels().inspector)) {
+        ImGui::End();
+        return;
+    }
+    World& world = ed.world();
+    Entity e = ed.selected();
+    if (e == kNullEntity || !world.valid(e) || world.pendingDestroy(e)) {
+        ImGui::TextDisabled("Nothing selected");
+        ImGui::End();
+        return;
+    }
+
+    ImGui::PushID(static_cast<int>(entityId(e)));
+
+    // Name (the Name component is added on the first keystroke).
+    {
+        const Name* name = world.tryGet<Name>(e);
+        std::string current = name ? name->value : std::string();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("#%u", entityId(e));
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        editWith(
+            ed, current, "Rename", std::to_string(entityId(e)) + "/Name",
+            [](std::string& v) { return ImGui::InputTextWithHint("##name", "Name", &v); },
+            [&](const std::string& v) {
+                Name* n = world.tryGet<Name>(e);
+                if (!n) n = &world.add<Name>(e);
+                n->value = v;
+            });
+    }
+    ImGui::Separator();
+
+    // Transform first, then the rest in registration order. Name is edited above.
+    const ComponentInfo* transformInfo = components().find<Transform>();
+    const ComponentInfo* nameInfo = components().find<Name>();
+    std::vector<const ComponentInfo*> order;
+    if (transformInfo) order.push_back(transformInfo);
+    for (const ComponentInfo& c : components())
+        if (&c != transformInfo && &c != nameInfo) order.push_back(&c);
+
+    const ComponentInfo* toRemove = nullptr;
+    for (const ComponentInfo* info : order) {
+        void* data = info->get(world, e);
+        if (!data) continue;
+        if (drawComponent(ed, e, *info, data)) toRemove = info;
+    }
+    if (toRemove) {
+        if (toRemove->typeId == entt::type_hash<Parent>::value()) {
+            ed.reparent(e, kNullEntity);
+        } else {
+            ed.recordUndo("Remove " + toRemove->name);
+            toRemove->remove(world, e);
+            ed.markDirty();
+        }
+    }
+
+    ImGui::Spacing();
+    float w = std::min(ImGui::GetContentRegionAvail().x, ImGui::GetFontSize() * 14.0f);
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (ImGui::GetContentRegionAvail().x - w) * 0.5f);
+    if (ImGui::Button("Add Component", ImVec2(w, 0))) ImGui::OpenPopup("add_component");
+    if (ImGui::BeginPopup("add_component")) {
+        addComponentPopup(ed, e);
+        ImGui::EndPopup();
+    }
+
+    ImGui::PopID();
+    ImGui::End();
+}
+
+// --- Scene settings ------------------------------------------------------------------
+void drawSceneSettings(Editor& ed) {
+    if (!panels().scene) return;
+    if (!ImGui::Begin(kSceneWindow, &panels().scene)) {
+        ImGui::End();
+        return;
+    }
+    SceneSettings& s = ed.settings();
+
+    ImGui::SeparatorText("Game scene");
+    if (beginProps("scene")) {
+        propLabel("Scene type", "Registered scene class that runs this scene in Play mode");
+        const char* none = "(none: plain scene)";
+        std::vector<std::string> names = sceneNames();
+        std::string preview = s.sceneType.empty() ? std::string(none) : s.sceneType;
+        if (!s.sceneType.empty() && std::find(names.begin(), names.end(), s.sceneType) == names.end())
+            preview += " (not registered)";
+        std::string picked = s.sceneType;
+        if (ImGui::BeginCombo("##type", preview.c_str())) {
+            if (ImGui::Selectable(none, s.sceneType.empty())) picked.clear();
+            for (const std::string& n : names)
+                if (ImGui::Selectable(n.c_str(), n == s.sceneType)) picked = n;
+            ImGui::EndCombo();
+        }
+        if (picked != s.sceneType) {
+            ed.recordUndo("Edit Scene type");
+            s.sceneType = picked;
+            ed.markDirty();
+        }
+        ImGui::EndTable();
+    }
+
+    // Environment and post-processing: saved with the scene.
+    Environment& env = ed.environment();
+    auto drawStruct = [&](const ComponentInfo& info, void* data, const char* id) {
+        if (!beginProps(id)) return;
+        for (const Field& f : info.fields) {
+            ImGui::PushID(f.name.c_str());
+            propLabel(f.name, f.tooltip);
+            drawField(ed, kNullEntity, info, f, data);
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    };
+    if (ImGui::CollapsingHeader("Environment", ImGuiTreeNodeFlags_DefaultOpen)) drawStruct(environmentInfo(), &env, "env");
+    if (ImGui::CollapsingHeader("Post Processing")) drawStruct(postProcessInfo(), &env.post, "post");
+
+    ImGui::SeparatorText("Game camera");
+    Camera& cam = s.camera;
+    if (beginProps("camera")) {
+        propLabel("Position");
+        editValue(ed, cam.position, "Edit Camera.Position", "cam/position",
+                  [](vec3& v) { return ImGui::DragFloat3("##pos", &v.x, 0.05f); });
+        propLabel("Rotation", "Euler angles in degrees (X pitch, Y yaw, Z roll)");
+        editQuat(ed, cam.rotation, "Edit Camera.Rotation", "cam/rotation");
+        propLabel("Field of view", "Vertical, in degrees");
+        editWith(
+            ed, math::degrees(cam.fovY), "Edit Camera.FOV", "cam/fov",
+            [](float& v) { return ImGui::DragFloat("##fov", &v, 0.2f, 5.0f, 170.0f, "%.1f\xc2\xb0", ImGuiSliderFlags_AlwaysClamp); },
+            [&](float v) { cam.fovY = math::radians(v); });
+        propLabel("Near");
+        editValue(ed, cam.nearPlane, "Edit Camera.Near", "cam/near", [&](float& v) {
+            return ImGui::DragFloat("##near", &v, 0.005f, 0.001f, std::max(0.002f, cam.farPlane - 0.001f), "%.3f",
+                                    ImGuiSliderFlags_AlwaysClamp);
+        });
+        propLabel("Far");
+        editValue(ed, cam.farPlane, "Edit Camera.Far", "cam/far", [&](float& v) {
+            return ImGui::DragFloat("##far", &v, 1.0f, cam.nearPlane + 0.001f, 100000.0f, "%.1f",
+                                    ImGuiSliderFlags_AlwaysClamp);
+        });
+        ImGui::EndTable();
+    }
+    if (ImGui::Button("Set from editor view")) {
+        ed.recordUndo("Set game camera from view");
+        cam = ed.viewport().camera;
+        ed.markDirty();
+    }
+    ImGui::SameLine();
+    ImGui::Checkbox("Preview in viewport", &ed.viewport().gameCamera);
+
+    ImGui::End();
+}
+
+} // namespace sd::editor
+
+namespace sd::editor {
+
+// --- Render settings (per machine, not saved with the scene) -----------------------
+void drawRenderSettings(Editor& ed) {
+    if (!panels().render) return;
+    // Layouts saved before this panel existed: put it in a tab next to Scene.
+    if (ImGuiWindow* scene = ImGui::FindWindowByName(kSceneWindow); scene && scene->DockId)
+        ImGui::SetNextWindowDockID(scene->DockId, ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin(kRenderWindow, &panels().render)) {
+        ImGui::End();
+        return;
+    }
+    RenderSettings& rs = ed.app().renderer().settings();
+    ImGui::TextDisabled("Quality settings for this machine. Not saved with the scene.");
+    const char* presets[] = {"Low", "Medium", "High", "Ultra"};
+    int q = static_cast<int>(rs.quality);
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::Combo("##quality", &q, presets, 4)) rs = RenderSettings::forQuality(static_cast<Quality>(q));
+    ImGui::SetItemTooltip("Quality preset: resets the options below");
+    g_untracked = true;
+    if (beginProps("render")) {
+        const ComponentInfo& info = renderSettingsInfo();
+        for (const Field& f : info.fields) {
+            ImGui::PushID(f.name.c_str());
+            propLabel(f.name, f.tooltip);
+            drawField(ed, kNullEntity, info, f, &rs);
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    g_untracked = false;
+    ImGui::End();
+}
+
+} // namespace sd::editor

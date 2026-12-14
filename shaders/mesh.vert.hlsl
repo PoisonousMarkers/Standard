@@ -4,7 +4,9 @@ struct Instance {
     float4x4 model;
     float4x4 normalMatrix;
     float4 color;     // linear rgb + alpha
-    float4 emissive;  // linear rgb, w = 1 for unlit
+    float4 emissive;  // linear rgb * intensity, w = 1 for unlit
+    float4 surface;   // metallic, roughness, normalScale, occlusionStrength
+    float4 flags;     // has normal / metal-rough / occlusion / emissive map
 };
 
 StructuredBuffer<Instance> Instances : register(t0, space0);
@@ -28,6 +30,8 @@ struct VSOutput {
     float2 uv : TEXCOORD2;
     float4 color : TEXCOORD3;
     float4 emissive : TEXCOORD4;
+    nointerpolation float4 surface : TEXCOORD5;
+    nointerpolation float4 flags : TEXCOORD6;
 };
 
 VSOutput main(VSInput input) {
@@ -41,5 +45,7 @@ VSOutput main(VSInput input) {
     o.uv = input.uv;
     o.color = inst.color;
     o.emissive = inst.emissive;
+    o.surface = inst.surface;
+    o.flags = inst.flags;
     return o;
 }

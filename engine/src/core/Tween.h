@@ -110,6 +110,15 @@ public:
     // tweens started during update begin advancing on the next update.
     void update(float dt);
 
+    // Pause or slow down every tween and timer in this set (e.g. a pause menu or
+    // slow motion). paused freezes time; timeScale multiplies dt (1 = normal).
+    bool paused = false;
+    float timeScale = 1.0f;
+
+    // to() replaces any tween already running on the same target variable, so
+    // two tweens never fight over one value. cancelTarget does that by hand.
+    void cancelTarget(const void* target);
+
 private:
     friend class TweenHandle;
     struct Entry {
@@ -123,6 +132,7 @@ private:
         bool started = false;
         bool dead = false;
         EaseFn easing = ease::linear;
+        const void* target = nullptr;       // set by to(); used to replace older tweens
         std::function<void()> begin;        // captures start values (optional)
         std::function<void(float)> apply;   // eased progress (optional)
         std::function<void()> onCycle;      // end of every play (timers)

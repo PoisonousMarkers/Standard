@@ -49,33 +49,40 @@ endif()
 
 message(STATUS "Shaders: dxc=${SD_DXC} (spirv=${SD_DXC_SPIRV}) glslang=${SD_GLSLANG} dxil=${SD_HAVE_DXIL}")
 
-# sd_add_shaders(<target> <name> ...) where each name has <name>.vert.hlsl and <name>.frag.hlsl
+# sd_add_shaders(<target> <name> ...): each name has <name>.vert.hlsl and/or <name>.frag.hlsl;
+# whichever stages exist are compiled. Every shader is rebuilt when any .hlsli include changes.
 function(sd_add_shaders target)
   set(outputs)
+  file(GLOB _sd_includes ${SD_SHADER_SOURCE_DIR}/*.hlsli)
   foreach(name IN LISTS ARGN)
+    set(_found OFF)
     foreach(stage vert frag)
       set(src ${SD_SHADER_SOURCE_DIR}/${name}.${stage}.hlsl)
+      if(NOT EXISTS ${src})
+        continue()
+      endif()
+      set(_found ON)
       if(stage STREQUAL "vert")
         set(profile vs_6_0)
-        set(gstage vert)
       else()
         set(profile ps_6_0)
-        set(gstage frag)
       endif()
       set(spv ${SD_SHADER_OUTPUT_DIR}/${name}.${stage}.spv)
       set(dxil ${SD_SHADER_OUTPUT_DIR}/${name}.${stage}.dxil)
-      set(common ${SD_SHADER_SOURCE_DIR}/common.hlsli)
+      # Shaders may include a sibling .hlsl (variants), so depend on every source.
+      file(GLOB _sd_sources ${SD_SHADER_SOURCE_DIR}/*.hlsl)
+      set(deps ${src} ${_sd_includes} ${_sd_sources})
 
       if(SD_GLSLANG)
         add_custom_command(OUTPUT ${spv}
           COMMAND ${CMAKE_COMMAND} -E make_directory ${SD_SHADER_OUTPUT_DIR}
-          COMMAND ${SD_GLSLANG} -D -V -S ${gstage} -e main --target-env vulkan1.0 --auto-sampled-textures -o ${spv} ${src}
-          DEPENDS ${src} ${common} VERBATIM)
+          COMMAND ${SD_GLSLANG} -D -V -S ${stage} -e main --target-env vulkan1.0 --auto-sampled-textures -o ${spv} ${src}
+          DEPENDS ${deps} VERBATIM)
       elseif(SD_DXC_SPIRV)
         add_custom_command(OUTPUT ${spv}
           COMMAND ${CMAKE_COMMAND} -E make_directory ${SD_SHADER_OUTPUT_DIR}
-          COMMAND ${SD_DXC} -spirv -T ${profile} -E main -fspv-preserve-bindings -DSD_DXC_SPIRV=1 -Fo ${spv} ${src}
-          DEPENDS ${src} ${common} VERBATIM)
+          COMMAND ${SD_DXC} -spirv -T ${profile} -E main -O3 -fspv-preserve-bindings -DSD_DXC_SPIRV=1 -Fo ${spv} ${src}
+          DEPENDS ${deps} VERBATIM)
       else()
         add_custom_command(OUTPUT ${spv}
           COMMAND ${CMAKE_COMMAND} -E copy ${SD_SHADER_SOURCE_DIR}/prebuilt/${name}.${stage}.spv ${spv}
@@ -86,11 +93,14 @@ function(sd_add_shaders target)
       if(SD_HAVE_DXIL)
         add_custom_command(OUTPUT ${dxil}
           COMMAND ${CMAKE_COMMAND} -E make_directory ${SD_SHADER_OUTPUT_DIR}
-          COMMAND ${SD_DXC} -T ${profile} -E main -Fo ${dxil} ${src}
-          DEPENDS ${src} ${common} VERBATIM)
+          COMMAND ${SD_DXC} -T ${profile} -E main -O3 -Fo ${dxil} ${src}
+          DEPENDS ${deps} VERBATIM)
         list(APPEND outputs ${dxil})
       endif()
     endforeach()
+    if(NOT _found)
+      message(FATAL_ERROR "sd_add_shaders: no ${name}.vert.hlsl or ${name}.frag.hlsl in ${SD_SHADER_SOURCE_DIR}")
+    endif()
   endforeach()
   add_custom_target(${target} ALL DEPENDS ${outputs})
 endfunction()

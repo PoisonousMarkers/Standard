@@ -9,7 +9,22 @@ std::string baseDir() {
     return base ? std::string(base) : std::string("./");
 }
 
-std::string path(const std::string& relative) { return baseDir() + "assets/" + relative; }
+namespace {
+std::string& rootOverride() {
+    static std::string dir;
+    return dir;
+}
+} // namespace
+
+void setRoot(const std::string& absoluteDir) {
+    std::string dir = absoluteDir;
+    if (!dir.empty() && dir.back() != '/' && dir.back() != '\\') dir += '/';
+    rootOverride() = dir;
+}
+
+std::string root() { return rootOverride().empty() ? baseDir() + "assets/" : rootOverride(); }
+
+std::string path(const std::string& relative) { return root() + relative; }
 
 std::optional<std::vector<u8>> readFileBytes(const std::string& fullPath) {
     size_t size = 0;

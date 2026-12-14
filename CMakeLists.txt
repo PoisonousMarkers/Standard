@@ -13,6 +13,17 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 option(SD_BUILD_SANDBOX "Build the sandbox app" ON)
 option(SD_BUILD_TESTS "Build unit tests" ON)
 option(SD_BUILD_GAMES "Build the games" ON)
+option(SD_BUILD_EDITOR "Build the editor" ON)
+set(SD_SANITIZE "" CACHE STRING "Sanitizers for engine, sandbox and tests, e.g. address,undefined (GCC/Clang) or address (MSVC)")
+
+if(SD_SANITIZE)
+  if(MSVC)
+    add_compile_options(/fsanitize=${SD_SANITIZE} /Zi)
+  else()
+    add_compile_options(-fsanitize=${SD_SANITIZE} -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
+    add_link_options(-fsanitize=${SD_SANITIZE})
+  endif()
+endif()
 
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 include(Dependencies)
@@ -26,6 +37,10 @@ endif()
 
 if(SD_BUILD_GAMES)
   add_subdirectory(games/relief)
+endif()
+
+if(SD_BUILD_EDITOR)
+  add_subdirectory(editor)
 endif()
 
 if(SD_BUILD_TESTS)

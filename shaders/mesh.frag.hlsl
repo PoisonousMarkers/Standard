@@ -1,27 +1,20 @@
-#include "common.hlsli"
+// Physically based forward lighting (metal/roughness, GGX), HDR output.
+// Compiled twice: as the lit shader, and with PREPASS defined (prepass.frag.hlsl) to write
+// normals + roughness + metallic for SSAO and SSR.
+#include "frame.hlsli"
 
-struct PointLight {
-    float4 positionRadius;  // xyz = world position, w = radius (light reaches zero here)
-    float4 colorIntensity;  // rgb = linear color, a = intensity
-};
-
-cbuffer LightingFS : register(b0, space3) {
-    float4 CameraPos;     // xyz
-    float4 Ambient;       // rgb
-    float4 FogColor;      // rgb
-    float4 FogParams;     // x = start, y = end, z = enabled, w = light count
-    float4 Output;        // x = 1 when the shader must apply gamma (non-sRGB target)
-    PointLight Lights[MAX_POINT_LIGHTS];
-};
-
-#ifdef SD_DXC_SPIRV
-[[vk::combinedImageSampler]]
+SD_TEXTURE2D(AlbedoMap, 0);
+SD_TEXTURE2D(NormalMap, 1);
+SD_TEXTURE2D(MetalRoughMap, 2);
+SD_TEXTURE2D(OcclusionMap, 3);
+SD_TEXTURE2D(EmissiveMap, 4);
+#ifndef PREPASS
+SD_TEXTURE2D(SsaoTex, 5);
+SD_TEXTURECUBEARRAY(ShadowMaps, 6);
+SD_TEXTURE2D(SceneDepth, 7);
+SD_TEXTURE2D(PrevColor, 8);
+#include "shadows.hlsli"
 #endif
-Texture2D<float4> AlbedoTexture : register(t0, space2);
-#ifdef SD_DXC_SPIRV
-[[vk::combinedImageSampler]]
-#endif
-SamplerState AlbedoSampler : register(s0, space2);
 
 struct PSInput {
     float4 position : SV_Position;
@@ -30,50 +23,252 @@ struct PSInput {
     float2 uv : TEXCOORD2;
     float4 color : TEXCOORD3;
     float4 emissive : TEXCOORD4;
+    nointerpolation float4 surface : TEXCOORD5;
+    nointerpolation float4 flags : TEXCOORD6;
+    bool frontFace : SV_IsFrontFace;
 };
 
+struct Surface {
+    float3 albedo;
+    float alpha;
+    float3 normal;
+    float metallic;
+    float roughness;
+    float occlusion;
+    float3 emissive;
+};
+
+// Tangent frame from screen-space derivatives (Schueler 2013), so meshes need no tangents.
+float3 perturbNormal(float3 n, float3 p, float2 uv, float3 tangentNormal) {
+    float3 dp1 = ddx(p), dp2 = ddy(p);
+    float2 duv1 = ddx(uv), duv2 = ddy(uv);
+    float3 dp2perp = cross(dp2, n);
+    float3 dp1perp = cross(n, dp1);
+    float3 t = dp2perp * duv1.x + dp1perp * duv2.x;
+    float3 b = dp2perp * duv1.y + dp1perp * duv2.y;
+    float invmax = rsqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
+    // glTF UVs run top-down while normal maps are +Y up, hence -b.
+    float3 r = t * invmax * tangentNormal.x - b * invmax * tangentNormal.y + n * tangentNormal.z;
+    return normalize(r);
+}
+
+Surface readSurface(PSInput input) {
+    Surface s;
+    float4 texel = SAMPLE(AlbedoMap, input.uv);
+    s.albedo = input.color.rgb * texel.rgb;
+    s.alpha = input.color.a * texel.a;
+    s.metallic = input.surface.x;
+    s.roughness = input.surface.y;
+    s.occlusion = 1.0;
+    s.emissive = input.emissive.rgb;
+
+    float3 n = normalize(input.normal);
+    if (!input.frontFace) n = -n;
+    if (input.flags.x > 0.5) {
+        float3 tn = SAMPLE(NormalMap, input.uv).xyz * 2.0 - 1.0;
+        tn.xy *= input.surface.z;
+        n = perturbNormal(n, input.worldPos, input.uv, normalize(tn));
+    }
+    s.normal = n;
+    if (input.flags.y > 0.5) {
+        float4 mr = SAMPLE(MetalRoughMap, input.uv);
+        s.roughness *= mr.g;
+        s.metallic *= mr.b;
+    }
+    if (input.flags.z > 0.5) {
+        float ao = SAMPLE(OcclusionMap, input.uv).r;
+        s.occlusion = lerp(1.0, ao, input.surface.w);
+    }
+    if (input.flags.w > 0.5) s.emissive *= SAMPLE(EmissiveMap, input.uv).rgb;
+
+    // Specular anti-aliasing (Kaplanyan): widen roughness where the normal varies fast.
+    float3 dndu = ddx(n), dndv = ddy(n);
+    float variance = 0.25 * (dot(dndu, dndu) + dot(dndv, dndv));
+    float a2 = saturate(pow2(s.roughness * s.roughness) + min(2.0 * variance, 0.18));
+    s.roughness = clamp(sqrt(sqrt(a2)), 0.045, 1.0);
+    return s;
+}
+
+#ifdef PREPASS
+
+struct PrepassOutput {
+    float4 normals : SV_Target0;  // oct normal xy, roughness, metallic
+    float depth : SV_Target1;     // device depth, readable by later passes
+};
+
+PrepassOutput main(PSInput input) {
+    Surface s = readSurface(input);
+    PrepassOutput o;
+    o.normals = float4(encodeNormal(s.normal), s.roughness, s.metallic);
+    o.depth = input.position.z;
+    return o;
+}
+
+#else
+
+// --- BRDF ---
+float D_GGX(float NoH, float a) {
+    float a2 = a * a;
+    float d = (NoH * a2 - NoH) * NoH + 1.0;
+    return a2 / (PI * d * d + 1e-7);
+}
+float V_SmithGGXCorrelated(float NoV, float NoL, float a) {
+    float a2 = a * a;
+    float gv = NoL * sqrt(NoV * NoV * (1.0 - a2) + a2);
+    float gl = NoV * sqrt(NoL * NoL * (1.0 - a2) + a2);
+    return 0.5 / max(gv + gl, 1e-5);
+}
+float3 F_Schlick(float3 f0, float VoH) { return f0 + (1.0 - f0) * pow5(1.0 - VoH); }
+
+// Split-sum environment BRDF, analytic fit (Karis, "Physically Based Shading on Mobile").
+float2 envBRDFApprox(float roughness, float NoV) {
+    const float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022);
+    const float4 c1 = float4(1.0, 0.0425, 1.04, -0.04);
+    float4 r = roughness * c0 + c1;
+    float a004 = min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y;
+    return float2(-1.04, 1.04) * a004 + r.zw;
+}
+
+// --- Screen-space reflections: march the depth buffer, read last frame's image ---
+float3 traceReflection(float3 P, float3 N, float3 V, float roughness, float noise, out float confidence) {
+    confidence = 0.0;
+    float3 R = reflect(-V, N);
+    float steps = Options.w;
+    float maxDist = 14.0;
+    float3 prevRay = P;
+    float prevDiff = -1.0;
+    float2 hitUv = 0.0;
+    bool hit = false;
+
+    [loop] for (float i = 0.0; i < steps; i += 1.0) {
+        float t = (i + noise) / steps;
+        float dist = maxDist * t * t + 0.02;
+        float3 ray = P + R * dist;
+        float3 proj = projectToUv(ray, ViewProj);
+        if (any(proj.xy < 0.0) || any(proj.xy > 1.0) || proj.z <= 0.0 || proj.z >= 1.0) break;
+        float sceneZ = linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, proj.xy, 0).r);
+        float rayZ = linearDepth(proj.z);
+        float diff = rayZ - sceneZ;
+        float thickness = 0.15 + dist * 0.08;
+        if (diff > 0.0 && diff < thickness) {
+            // Refine between the last two samples.
+            float3 a = prevRay, b = ray;
+            [unroll] for (int k = 0; k < 5; ++k) {
+                float3 m = (a + b) * 0.5;
+                float3 mp = projectToUv(m, ViewProj);
+                float mz = linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, mp.xy, 0).r);
+                if (linearDepth(mp.z) > mz) b = m; else a = m;
+            }
+            hitUv = projectToUv(b, ViewProj).xy;
+            hit = true;
+            break;
+        }
+        prevRay = ray;
+        prevDiff = diff;
+    }
+    if (!hit) return 0.0;
+
+    float3 hitWorld = worldFromDepth(hitUv, SceneDepth.SampleLevel(SceneDepthSampler, hitUv, 0).r, InvViewProj);
+    float2 prevUv = projectToUv(hitWorld, PrevViewProj).xy;
+    if (any(prevUv < 0.0) || any(prevUv > 1.0)) return 0.0;
+
+    float2 edge = saturate(min(hitUv, 1.0 - hitUv) * 8.0);
+    confidence = edge.x * edge.y;
+    confidence *= saturate(1.0 - (roughness - 0.25) / 0.35);  // fade out on rough surfaces
+    confidence *= saturate(dot(R, -normalize(CameraPos.xyz - hitWorld)) * 4.0 + 1.0);
+    float3 c = PrevColor.SampleLevel(PrevColorSampler, prevUv, 0).rgb;
+    return min(c, 64.0);  // tame fireflies
+}
+
 float4 main(PSInput input) : SV_Target0 {
-    float4 texel = AlbedoTexture.Sample(AlbedoSampler, input.uv);
-    float3 albedo = input.color.rgb * texel.rgb;
-    float alpha = input.color.a * texel.a;
+    Surface s = readSurface(input);
+    float2 pixel = input.position.xy;
+    float2 screenUv = pixel * RenderSize.zw;
+    float noise = ign(pixel, frameIndex());
     float3 result;
+    float debugShadow = 1.0;
 
     if (input.emissive.w > 0.5) {
-        result = albedo + input.emissive.rgb;  // unlit
+        result = s.albedo + s.emissive;  // unlit
     } else {
-        float3 n = normalize(input.normal);
+        float3 n = s.normal;
         float3 v = normalize(CameraPos.xyz - input.worldPos);
-        float3 diffuse = Ambient.rgb;
-        float3 specular = 0.0;
+        float NoV = max(dot(n, v), 1e-4);
+        float a = s.roughness * s.roughness;
+        float3 diffuseColor = s.albedo * (1.0 - s.metallic);
+        float3 f0 = lerp(0.04, s.albedo, s.metallic);
+        float2 ab = envBRDFApprox(s.roughness, NoV);
+        float3 specWeight = f0 * ab.x + ab.y;
+        // Energy compensation for multiple scattering on rough metals.
+        float3 energy = 1.0 + f0 * (1.0 / max(ab.x + ab.y, 1e-3) - 1.0);
 
+        float ssao = Options.x > 0.5 ? SsaoTex.SampleLevel(SsaoTexSampler, screenUv, 0).r : 1.0;
+        float ao = min(ssao, s.occlusion);
+
+        float3 direct = 0.0;
         int count = (int)FogParams.w;
-        for (int i = 0; i < MAX_POINT_LIGHTS; ++i) {
+        [loop] for (int i = 0; i < MAX_POINT_LIGHTS; ++i) {
             if (i >= count) break;
-            float3 toLight = Lights[i].positionRadius.xyz - input.worldPos;
+            Light light = Lights[i];
+            float3 toLight = light.positionRadius.xyz - input.worldPos;
             float dist = length(toLight);
-            float radius = max(Lights[i].positionRadius.w, 0.001);
-            float3 l = toLight / max(dist, 0.0001);
+            if (dist >= light.positionRadius.w) continue;
+            float3 l = toLight / max(dist, 1e-4);
+            float NoL = dot(n, l);
+            if (NoL <= 0.0) continue;
 
-            // Smooth falloff that reaches exactly zero at the radius.
-            float x = saturate(dist / radius);
-            float atten = (1.0 - x * x);
-            atten *= atten;
+            float atten = lightFalloff(dist, light.positionRadius.w, Ambient.w) * spotFactor(light, l);
+            if (atten <= 0.0) continue;
+            float shadow = sampleShadow(light, input.worldPos, normalize(input.normal), noise, 16);
+            debugShadow = min(debugShadow, shadow);
+            if (shadow <= 0.0) continue;
 
-            float3 radiance = Lights[i].colorIntensity.rgb * Lights[i].colorIntensity.a * atten;
-            diffuse += radiance * saturate(dot(n, l));
+            // pi * intensity keeps "intensity 1 lights a white wall at 1 m to white".
+            float3 radiance = light.colorIntensity.rgb * light.colorIntensity.a * PI * atten * shadow;
 
             float3 h = normalize(l + v);
-            specular += radiance * pow(saturate(dot(n, h)), 32.0) * 0.25;
+            float NoH = saturate(dot(n, h));
+            float VoH = saturate(dot(v, h));
+            // Sphere light: widen the lobe by the emitter's angular size.
+            float aLight = saturate(a + light.params.w / (2.0 * max(dist, 0.05)));
+            float normalization = pow2(a / max(aLight, 1e-4));
+            float3 F = F_Schlick(f0, VoH);
+            float3 spec = D_GGX(NoH, aLight) * normalization * V_SmithGGXCorrelated(NoV, NoL, a) * F * energy;
+            float3 diff = diffuseColor * INV_PI * (1.0 - F);
+            direct += (diff + spec) * radiance * NoL;
         }
-        result = albedo * diffuse + specular + input.emissive.rgb;
+
+        // Ambient: hemisphere-tinted constant light, occluded.
+        float3 ambient = Ambient.rgb * (0.8 + 0.2 * n.y);
+        float3 ambientDiffuse = ambient * diffuseColor * ao;
+
+        float3 reflection = ambient;
+        if (Options.y > 0.5 && s.roughness < 0.6) {
+            float conf;
+            float3 ssr = traceReflection(input.worldPos, n, v, s.roughness, noise, conf);
+            reflection = lerp(reflection, ssr, conf);
+        }
+        float specAO = saturate(pow(NoV + ao, exp2(-16.0 * a - 1.0)) - 1.0 + ao);
+        float3 ambientSpec = reflection * specWeight * energy * specAO;
+
+        result = direct + ambientDiffuse + ambientSpec + s.emissive;
     }
 
-    if (FogParams.z > 0.5) {
+    if (FogParams.z > 0.5 && FogParams.z < 1.5) {
         float dist = length(CameraPos.xyz - input.worldPos);
-        float f = saturate((dist - FogParams.x) / max(FogParams.y - FogParams.x, 0.0001));
-        result = lerp(result, FogColor.rgb, f);
+        float t = exp(-FogColor.w * max(dist - FogParams.x, 0.0));
+        result = result * t + FogColor.rgb * (1.0 - t);
     }
 
-    if (Output.x > 0.5) result = linearToSrgb(result);
-    return float4(result, alpha);
+    int dbg = (int)Options2.z;
+    if (dbg == 1) result = s.albedo;
+    else if (dbg == 2) result = s.normal * 0.5 + 0.5;
+    else if (dbg == 3) result = s.roughness;
+    else if (dbg == 4) result = s.metallic;
+    else if (dbg == 5) result = (Options.x > 0.5 ? SsaoTex.SampleLevel(SsaoTexSampler, screenUv, 0).r : 1.0) * s.occlusion;
+    else if (dbg == 6) result = debugShadow;
+
+    return float4(max(result, 0.0), s.alpha);
 }
+
+#endif

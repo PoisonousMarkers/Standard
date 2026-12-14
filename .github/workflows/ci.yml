@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # SDL3 needs these to build its X11/Wayland/audio backends on Linux. Mesa's lavapipe
+  # (software Vulkan) and Xvfb let the render tests run without a GPU or a screen.
+  LINUX_PACKAGES: >-
+    ninja-build glslang-tools
+    libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev
+    libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev libgl-dev libdrm-dev libgbm-dev
+    libasound2-dev libpulse-dev libudev-dev libdbus-1-dev libvulkan-dev libclang-rt-18-dev
+
+jobs:
+  windows:
+    name: Windows MSVC (${{ matrix.config }})
+    runs-on: windows-2025 # Visual Studio 2026, matches the "windows" preset
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [Debug, RelWithDebInfo]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake --preset windows
+      - name: Build
+        run: cmake --build build/windows --config ${{ matrix.config }} --parallel
+      - name: Unit tests
+        run: ctest --test-dir build/windows -C ${{ matrix.config }} -L unit --output-on-failure --output-junit junit.xml
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tests-windows-${{ matrix.config }}
+          path: build/windows/junit.xml
+          if-no-files-found: ignore
+
+  linux:
+    name: Linux ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: GCC Debug
+            preset: ninja-debug
+            cc: gcc
+            cxx: g++
+          - name: Clang Release
+            preset: ninja-release
+            cc: clang
+            cxx: clang++
+          - name: Clang ASan+UBSan
+            preset: ninja-asan
+            cc: clang
+            cxx: clang++
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install packages
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq $LINUX_PACKAGES
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }} -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+      - name: Unit tests
+        run: ctest --preset ${{ matrix.preset }} -L unit --output-junit junit.xml
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tests-linux-${{ matrix.preset }}
+          path: build/*/junit.xml
+          if-no-files-found: ignore
+
+  render:
+    name: Render tests (lavapipe)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install packages
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq $LINUX_PACKAGES mesa-vulkan-drivers xvfb
+      - name: Configure
+        run: cmake --preset ninja-render
+      - name: Build
+        run: cmake --build --preset ninja-render
+      - name: Render tests
+        env:
+          SD_GPU_DRIVER: vulkan
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" ctest --preset ninja-render -L render
+      - name: Upload captures and diffs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: render-captures
+          path: build/render/render_out/
+          if-no-files-found: ignore
