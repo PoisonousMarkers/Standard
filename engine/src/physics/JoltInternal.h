@@ -2,6 +2,7 @@
 // Engine-private: the Jolt side of PhysicsWorld, shared by the files in physics/.
 // Game code must not include this (Jolt is not on its include path).
 #include "physics/PhysicsWorld.h"
+#include <array>
 
 #ifdef _MSC_VER
 #pragma warning(disable : 4324) // structure was padded due to alignment specifier (SIMD members)
@@ -55,11 +56,19 @@ inline constexpr JPH::ObjectLayer kMovingLayer = 1;
 
 // Collision group = {layer bits, collidesWith mask}. Bodies without a group
 // (none in practice) collide with everything.
+// On top of the bodies' own masks, the world's layer collision matrix (project
+// settings) must let some layer of one meet some layer of the other.
 class LayerMaskFilter final : public JPH::GroupFilter {
 public:
+    LayerMaskFilter() { matrix.fill(~0u); }
     bool CanCollide(const JPH::CollisionGroup& a, const JPH::CollisionGroup& b) const override {
-        return (a.GetGroupID() & b.GetSubGroupID()) != 0 && (b.GetGroupID() & a.GetSubGroupID()) != 0;
+        if ((a.GetGroupID() & b.GetSubGroupID()) == 0 || (b.GetGroupID() & a.GetSubGroupID()) == 0) return false;
+        u32 allowed = 0;
+        for (u32 bits = a.GetGroupID(), i = 0; bits != 0 && i < 32; bits >>= 1, ++i)
+            if (bits & 1u) allowed |= matrix[i];
+        return (allowed & b.GetGroupID()) != 0;
     }
+    std::array<u32, 32> matrix; // bit j of [i]: layer i meets layer j
 };
 
 // Process-wide Jolt setup (allocator, type registry, worker threads), shared by

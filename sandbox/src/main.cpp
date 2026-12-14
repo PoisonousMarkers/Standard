@@ -1035,6 +1035,8 @@ int main(int argc, char** argv) {
         cfg.window.width = 1280;
         cfg.window.height = 720;
         Application app(cfg, argc, argv);
+        // project.json next to the assets (input map, physics, render defaults), if the game ships one.
+        app.loadProjectSettings(assets::root());
         // SD_SANDBOX_SCENE picks the starting scene (default: the showcase).
         const char* sceneEnv = SDL_getenv("SD_SANDBOX_SCENE");
         const std::string startScene = sceneEnv ? sceneEnv : "";

@@ -22,6 +22,7 @@ public:
     void onMouseButton(MouseButton button, bool down);
     void onMouseMove(vec2 position, vec2 delta);
     void onMouseWheel(float dy);
+    void onGamepadButton(int button, bool down); // SDL_GamepadButton (any connected pad)
     void onFocusLost();
 
     // Queries. "pressed" and "released" are true only on the frame the change happened.
@@ -32,6 +33,11 @@ public:
     bool held(MouseButton b) const { return m_mouse[idx(b)]; }
     bool pressed(MouseButton b) const { return m_mouse[idx(b)] && !m_prevMouse[idx(b)]; }
     bool released(MouseButton b) const { return !m_mouse[idx(b)] && m_prevMouse[idx(b)]; }
+
+    // Gamepad buttons (SDL_GamepadButton, e.g. SDL_GAMEPAD_BUTTON_SOUTH), from any connected pad.
+    bool gamepadHeld(int button) const { return validPad(button) && m_pad[button]; }
+    bool gamepadPressed(int button) const { return validPad(button) && m_pad[button] && !m_prevPad[button]; }
+    bool gamepadReleased(int button) const { return validPad(button) && !m_pad[button] && m_prevPad[button]; }
 
     vec2 mousePosition() const { return m_mousePos; }
     vec2 mouseDelta() const { return m_mouseDelta; }
@@ -51,12 +57,16 @@ private:
     static constexpr int kKeyCount = SDL_SCANCODE_COUNT;
     static bool valid(Key k) { return k > SDL_SCANCODE_UNKNOWN && k < kKeyCount; }
     static int idx(MouseButton b) { return static_cast<int>(b); }
+    static constexpr int kPadButtons = 32;
+    static bool validPad(int b) { return b >= 0 && b < kPadButtons; }
 
     std::array<bool, kKeyCount> m_keys{};
     std::array<bool, kKeyCount> m_prevKeys{};
     std::array<bool, kKeyCount> m_latchedPressed{};
     std::array<bool, 5> m_mouse{};
     std::array<bool, 5> m_prevMouse{};
+    std::array<bool, kPadButtons> m_pad{};
+    std::array<bool, kPadButtons> m_prevPad{};
     vec2 m_mousePos{0.0f};
     vec2 m_mouseDelta{0.0f};
     float m_wheel = 0.0f;

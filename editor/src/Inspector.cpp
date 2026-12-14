@@ -1110,6 +1110,26 @@ void drawSceneSettings(Editor& ed) {
 namespace sd::editor {
 
 // --- Render settings (per machine, not saved with the scene) -----------------------
+bool drawSettingsFields(Editor& ed, const ComponentInfo& info, void* object, const char* tableId) {
+    Json before;
+    fieldsToJson(info, object, before, {});
+    const bool wasUntracked = g_untracked;
+    g_untracked = true;
+    if (beginProps(tableId)) {
+        for (const Field& f : info.fields) {
+            ImGui::PushID(f.name.c_str());
+            propLabel(f.name, f.tooltip);
+            drawField(ed, kNullEntity, info, f, object);
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    g_untracked = wasUntracked;
+    Json after;
+    fieldsToJson(info, object, after, {});
+    return before != after;
+}
+
 void drawRenderSettings(Editor& ed) {
     if (!panels().render) return;
     // Layouts saved before this panel existed: put it in a tab next to Scene.
