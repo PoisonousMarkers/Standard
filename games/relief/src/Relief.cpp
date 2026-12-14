@@ -3220,7 +3220,8 @@ private:
             walk = true;
             break;
         }
-        if (walk != m_walkKey) {
+        // Compare with the live key state too: losing window focus clears held keys (#23).
+        if (walk != m_walkKey || walk != in.held(SDL_SCANCODE_W)) {
             in.onKey(SDL_SCANCODE_W, walk);
             m_walkKey = walk;
         }
