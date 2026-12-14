@@ -1,9 +1,14 @@
 // Viewport: shows the rendered scene, flies the editor camera, picks entities,
 // and draws the grid, light icons, selection box and the transform gizmo.
 #include "Editor.h"
+#include "GameplayWidgets.h"
+#include <SDL3/SDL.h>
+#include <algorithm>
 #include <imgui.h>
 #include <ImGuizmo.h> // after imgui.h
 #include <limits>
+#include <optional>
+#include <cstdio>
 
 namespace sd::editor {
 
@@ -81,53 +86,74 @@ void drawCircle(const Projector& pj, ImDrawList* dl, const vec3& center, float r
     }
 }
 
-Entity pick(Editor& ed, const Projector& pj, vec2 mouse) {
+struct Hit {
+    Entity entity;
+    float distance;
+};
+
+// Ray test against one entity's local bounds; returns the world-space distance.
+std::optional<float> hitBounds(const mat4& m, AABB b, const Ray& ray) {
+    mat4 inv = glm::inverse(m);
+    vec3 o = vec3(inv * vec4(ray.origin, 1.0f));
+    vec3 d = vec3(inv * vec4(ray.direction, 0.0f));
+    float len = glm::length(d);
+    if (len < 1e-8f) return std::nullopt;
+    // Flat meshes (planes) get a little thickness so they can be clicked.
+    for (int i = 0; i < 3; ++i)
+        if (b.max[i] - b.min[i] < 0.02f) {
+            b.min[i] -= 0.01f;
+            b.max[i] += 0.01f;
+        }
+    auto hit = geom::raycast(Ray{o, d / len}, b);
+    if (!hit) return std::nullopt;
+    vec3 local = o + d / len * *hit;
+    return glm::length(vec3(m * vec4(local, 1.0f)) - ray.origin);
+}
+
+// Everything under the mouse, nearest first: meshes and models by their bounds,
+// lights and empties by their icon.
+std::vector<Hit> pickAll(Editor& ed, const Projector& pj, vec2 mouse) {
     World& w = ed.world();
     Ray ray = pj.ray(mouse);
-    Entity best = kNullEntity;
-    float bestT = std::numeric_limits<float>::max();
+    std::vector<Hit> hits;
     for (auto [e, t, mr] : w.view<Transform, MeshRenderer>().each()) {
         (void)t;
         if (!mr.visible || !mr.mesh || w.pendingDestroy(e)) continue;
-        mat4 m = w.worldMatrix(e);
-        mat4 inv = glm::inverse(m);
-        vec3 o = vec3(inv * vec4(ray.origin, 1.0f));
-        vec3 d = vec3(inv * vec4(ray.direction, 0.0f));
-        float len = glm::length(d);
-        if (len < 1e-8f) continue;
-        AABB b = mr.mesh->bounds();
-        // Flat meshes (planes) get a little thickness so they can be clicked.
-        for (int i = 0; i < 3; ++i)
-            if (b.max[i] - b.min[i] < 0.02f) {
-                b.min[i] -= 0.01f;
-                b.max[i] += 0.01f;
-            }
-        if (auto hit = geom::raycast(Ray{o, d / len}, b)) {
-            vec3 local = o + d / len * *hit;
-            float worldT = glm::length(vec3(m * vec4(local, 1.0f)) - ray.origin);
-            if (worldT < bestT) {
-                bestT = worldT;
-                best = e;
-            }
-        }
+        if (auto d = hitBounds(w.worldMatrix(e), mr.mesh->bounds(), ray)) hits.push_back({e, *d});
     }
-    // Lights and empties: click near their icon.
+    for (auto [e, t, mr] : w.view<Transform, ModelRenderer>().each()) {
+        (void)t;
+        if (!mr.visible || !mr.model || w.pendingDestroy(e)) continue;
+        if (auto d = hitBounds(w.worldMatrix(e), mr.model->bounds, ray)) hits.push_back({e, *d});
+    }
     for (auto [e, t] : w.view<Transform>().each()) {
         (void)t;
-        if (w.pendingDestroy(e) || w.has<MeshRenderer>(e)) continue;
+        if (w.pendingDestroy(e) || w.has<MeshRenderer>(e) || w.has<ModelRenderer>(e)) continue;
         vec3 p = vec3(w.worldMatrix(e)[3]);
         ImVec2 s;
         if (!pj.project(p, s)) continue;
         float dx = s.x - mouse.x, dy = s.y - mouse.y;
-        if (dx * dx + dy * dy < 12.0f * 12.0f) {
-            float dist = glm::length(p - ray.origin);
-            if (dist < bestT) {
-                bestT = dist;
-                best = e;
-            }
-        }
+        if (dx * dx + dy * dy < 12.0f * 12.0f) hits.push_back({e, glm::length(p - ray.origin) - 0.01f}); // icons win ties
     }
-    return best;
+    std::sort(hits.begin(), hits.end(), [](const Hit& a, const Hit& b) { return a.distance < b.distance; });
+    // An entity can be hit twice (mesh and model); keep the nearest.
+    std::vector<Hit> unique;
+    for (const Hit& h : hits)
+        if (std::none_of(unique.begin(), unique.end(), [&](const Hit& u) { return u.entity == h.entity; })) unique.push_back(h);
+    return unique;
+}
+
+// World-space bounds of an entity for framing and outlines (unit box around empties).
+bool entityBounds(World& w, Entity e, AABB& out) {
+    if (auto* mr = w.tryGet<MeshRenderer>(e); mr && mr->mesh) {
+        out = mr->mesh->bounds();
+        return true;
+    }
+    if (auto* mr = w.tryGet<ModelRenderer>(e); mr && mr->model) {
+        out = mr->model->bounds;
+        return true;
+    }
+    return false;
 }
 
 } // namespace
@@ -136,6 +162,10 @@ void Editor::updateViewportCamera(float dt) {
     ViewportState& v = m_view;
     ImGuiIO& io = ImGui::GetIO();
     Camera& cam = v.camera;
+    Window& win = m_app->window();
+    const vec2 delta = v.rawDelta;
+    v.rawDelta = vec2(0.0f);
+    if (v.speedToast > 0.0f) v.speedToast -= dt;
 
     if (m_focusRequest != kNullEntity) {
         World& w = world();
@@ -143,32 +173,71 @@ void Editor::updateViewportCamera(float dt) {
             mat4 m = w.worldMatrix(m_focusRequest);
             vec3 center = vec3(m[3]);
             float radius = 1.0f;
-            if (auto* mr = w.tryGet<MeshRenderer>(m_focusRequest); mr && mr->mesh) {
-                AABB b = mr->mesh->bounds();
+            AABB b;
+            if (entityBounds(w, m_focusRequest, b)) {
                 center = vec3(m * vec4(b.center(), 1.0f));
                 vec3 ext = vec3(m * vec4(b.halfExtents(), 0.0f));
                 radius = std::max(0.5f, glm::length(ext));
             }
             cam.position = center - cam.forward() * (radius * 2.5f + 1.0f);
+            v.pivot = center;
         }
         m_focusRequest = kNullEntity;
     }
 
+    // Capture the mouse (hidden, raw deltas) while flying or orbiting so it can't
+    // run off the window edge; put the cursor back where it was afterwards.
+    auto setCaptured = [&](bool on) {
+        if (on == v.captured) return;
+        v.captured = on;
+        if (on) {
+            v.flyRestore = {io.MousePos.x, io.MousePos.y};
+            win.setRelativeMouse(true);
+        } else {
+            win.setRelativeMouse(false);
+            SDL_WarpMouseInWindow(win.handle(), v.flyRestore.x, v.flyRestore.y);
+        }
+    };
+
     // Playing: the game's camera drives the view.
     if (playing()) {
-        v.flying = false;
+        v.flying = v.orbiting = false;
+        setCaptured(false);
         return;
     }
 
-    if (v.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) v.flying = true;
-    if (!ImGui::IsMouseDown(ImGuiMouseButton_Right)) v.flying = false;
+    // The point the camera orbits and zooms toward: the selection, else 10 m ahead.
+    auto updatePivot = [&] {
+        if (isSelectedValid()) {
+            World& w = world();
+            mat4 m = w.worldMatrix(m_selected);
+            AABB b;
+            v.pivot = entityBounds(w, m_selected, b) ? vec3(m * vec4(b.center(), 1.0f)) : vec3(m[3]);
+        } else {
+            v.pivot = cam.position + cam.forward() * 10.0f;
+        }
+    };
 
+    const bool canStart = v.hovered && !ImGuizmo::IsOver() && !ImGuizmo::IsUsing();
+    if (canStart && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) v.flying = true;
+    if (canStart && io.KeyAlt && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        v.orbiting = true;
+        updatePivot();
+    }
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Right)) v.flying = false;
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) v.orbiting = false;
+    setCaptured(v.flying || v.orbiting);
+    if (v.flying || v.orbiting) ImGui::SetWindowFocus(kViewportWindow);
+
+    const float sensitivity = 0.0035f;
     if (v.flying) {
-        ImGui::SetWindowFocus(kViewportWindow);
-        v.yaw -= io.MouseDelta.x * 0.0035f;
-        v.pitch -= io.MouseDelta.y * 0.0035f;
+        v.yaw -= delta.x * sensitivity;
+        v.pitch -= delta.y * sensitivity;
         v.pitch = math::clamp(v.pitch, -1.55f, 1.55f);
-        if (io.MouseWheel != 0.0f) v.moveSpeed = math::clamp(v.moveSpeed * (io.MouseWheel > 0 ? 1.2f : 1.0f / 1.2f), 0.5f, 200.0f);
+        if (io.MouseWheel != 0.0f) {
+            v.moveSpeed = math::clamp(v.moveSpeed * (io.MouseWheel > 0 ? 1.25f : 1.0f / 1.25f), 0.25f, 200.0f);
+            v.speedToast = 1.2f;
+        }
         vec3 move{0.0f};
         if (ImGui::IsKeyDown(ImGuiKey_W)) move.z += 1;
         if (ImGui::IsKeyDown(ImGuiKey_S)) move.z -= 1;
@@ -178,16 +247,41 @@ void Editor::updateViewportCamera(float dt) {
         if (ImGui::IsKeyDown(ImGuiKey_Q)) move.y -= 1;
         cam.rotation = math::fromYawPitch(v.yaw, v.pitch);
         if (glm::dot(move, move) > 0.0f) {
-            float speed = v.moveSpeed * (io.KeyShift ? 4.0f : 1.0f);
+            float speed = v.moveSpeed * (io.KeyShift ? 4.0f : io.KeyCtrl ? 0.25f : 1.0f);
             vec3 dir = cam.right() * move.x + math::kUp * move.y + cam.forward() * move.z;
             cam.position += glm::normalize(dir) * speed * dt;
         }
+    } else if (v.orbiting) {
+        float dist = std::max(0.1f, glm::length(v.pivot - cam.position));
+        v.yaw -= delta.x * sensitivity;
+        v.pitch -= delta.y * sensitivity;
+        v.pitch = math::clamp(v.pitch, -1.55f, 1.55f);
+        cam.rotation = math::fromYawPitch(v.yaw, v.pitch);
+        cam.position = v.pivot - cam.forward() * dist;
     } else if (v.hovered) {
         cam.rotation = math::fromYawPitch(v.yaw, v.pitch);
-        // Wheel dollies, middle mouse pans.
-        if (io.MouseWheel != 0.0f) cam.position += cam.forward() * io.MouseWheel * std::max(1.0f, v.moveSpeed * 0.15f);
-        if (ImGui::IsMouseDragging(ImGuiMouseButton_Middle)) {
-            float k = 0.01f * std::max(1.0f, v.moveSpeed * 0.25f);
+        // Wheel zooms toward what's under the cursor, by a share of the distance to it,
+        // so it is fine near small props and still quick across a big level.
+        if (io.MouseWheel != 0.0f) {
+            Projector pj;
+            pj.view = cam.view();
+            pj.proj = cam.projection(v.size.x / std::max(v.size.y, 1.0f));
+            pj.viewProj = pj.proj * pj.view;
+            pj.origin = v.origin;
+            pj.size = v.size;
+            Ray ray = pj.ray({io.MousePos.x, io.MousePos.y});
+            std::vector<Hit> hits = pickAll(*this, pj, {io.MousePos.x, io.MousePos.y});
+            float dist = hits.empty() ? glm::length(v.pivot - cam.position) : hits.front().distance;
+            dist = math::clamp(dist, 0.5f, 500.0f);
+            float step = std::min(dist * 0.2f, dist - 0.2f) * (io.KeyShift ? 3.0f : 1.0f);
+            cam.position += ray.direction * io.MouseWheel * std::max(step, 0.05f);
+        }
+        // Middle mouse pans; the speed matches the distance to the pivot so the
+        // scene stays under the cursor.
+        if (ImGui::IsMouseDragging(ImGuiMouseButton_Middle, 0.0f)) {
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Middle)) updatePivot();
+            float dist = math::clamp(glm::length(v.pivot - cam.position), 1.0f, 500.0f);
+            float k = 2.0f * dist * std::tan(cam.fovY * 0.5f) / std::max(v.size.y, 1.0f);
             cam.position += (-cam.right() * io.MouseDelta.x + cam.up() * io.MouseDelta.y) * k;
         }
     }
@@ -238,7 +332,7 @@ void drawViewport(Editor& ed) {
     const bool editing = !ed.playing();
     if (editing && v.showGrid) drawGrid(pj, dl, cam.position);
 
-    if (v.showIcons) {
+    if (editing && v.showIcons) {
         for (auto [e, t, light] : w.view<Transform, PointLightComponent>().each()) {
             (void)t;
             if (w.pendingDestroy(e)) continue;
@@ -250,11 +344,29 @@ void drawViewport(Editor& ed) {
         }
     }
 
+    if (editing) {
+        drawGameplayGizmos(ed, dl,
+                           {[&](const vec3& p, ImVec2& out) { return pj.project(p, out); },
+                            [&](const vec3& a, const vec3& b, ImU32 c, float t) { pj.line(dl, a, b, c, t); }});
+    }
+
+    // Hover: a faint box around what a click would select.
+    v.hoverEntity = kNullEntity;
+    if (editing && v.hovered && !v.flying && !v.orbiting && !ImGuizmo::IsUsing()) {
+        ImVec2 m = ImGui::GetMousePos();
+        std::vector<Hit> hits = pickAll(ed, pj, {m.x, m.y});
+        if (!hits.empty()) v.hoverEntity = hits.front().entity;
+        AABB b;
+        if (v.hoverEntity != ed.selected() && v.hoverEntity != kNullEntity && entityBounds(w, v.hoverEntity, b))
+            drawBox(pj, dl, w.worldMatrix(v.hoverEntity), b, rgba(1.0f, 1.0f, 1.0f, 0.25f));
+    }
+
     // Selection outline, light radius and gizmo.
     if (ed.isSelectedValid()) {
         Entity sel = ed.selected();
         mat4 model = w.worldMatrix(sel);
-        if (auto* mr = w.tryGet<MeshRenderer>(sel); mr && mr->mesh) drawBox(pj, dl, model, mr->mesh->bounds(), rgba(1.0f, 0.62f, 0.2f, 0.9f));
+        AABB selBounds;
+        if (entityBounds(w, sel, selBounds)) drawBox(pj, dl, model, selBounds, rgba(1.0f, 0.62f, 0.2f, 0.9f));
         if (auto* light = w.tryGet<PointLightComponent>(sel)) {
             Transform wt = Transform::fromMatrix(model);
             vec3 p = wt.position + wt.rotation * light->offset;
@@ -291,10 +403,34 @@ void drawViewport(Editor& ed) {
         v.gizmoWasUsing = false;
     }
 
-    // Click to select (not when the click lands on the gizmo).
-    if (editing && v.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGuizmo::IsOver() && !ImGuizmo::IsUsing()) {
+    // Click to select: on release, and only if the mouse didn't drag (so a click that
+    // starts a camera move or misses the gizmo doesn't change the selection). Clicking
+    // the same spot again cycles through everything under it, nearest first.
+    if (editing && v.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::GetIO().KeyAlt && !ImGuizmo::IsOver() &&
+        !ImGuizmo::IsUsing()) {
         ImVec2 m = ImGui::GetMousePos();
-        ed.select(pick(ed, pj, {m.x, m.y}));
+        v.pressed = true;
+        v.pressPos = {m.x, m.y};
+    }
+    if (v.pressed && (!editing || ImGuizmo::IsUsing() || v.orbiting)) v.pressed = false;
+    if (v.pressed && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+        v.pressed = false;
+        ImVec2 m = ImGui::GetMousePos();
+        vec2 mouse{m.x, m.y};
+        if (glm::length(mouse - v.pressPos) < 5.0f) {
+            std::vector<Hit> hits = pickAll(ed, pj, mouse);
+            std::vector<Entity> stack;
+            for (const Hit& h : hits) stack.push_back(h.entity);
+            Entity next = stack.empty() ? kNullEntity : stack.front();
+            const bool sameSpot = glm::length(mouse - v.pickStackPos) < 4.0f && stack == v.pickStack;
+            if (sameSpot && !stack.empty()) {
+                auto it = std::find(stack.begin(), stack.end(), ed.selected());
+                if (it != stack.end()) next = (it + 1 == stack.end()) ? stack.front() : *(it + 1);
+            }
+            v.pickStack = std::move(stack);
+            v.pickStackPos = mouse;
+            ed.select(next);
+        }
     }
 
     // Keyboard: W/E/R gizmo, F focus, Delete.
@@ -307,12 +443,20 @@ void drawViewport(Editor& ed) {
     }
 
     // Corner hint.
-    const char* hint = ed.playing() ? (ed.mode() == Mode::Paused ? "PAUSED  (F5 stop)" : "PLAYING  (click to focus, F5 stop)")
+    const char* hint = ed.playing() ? (ed.mode() == Mode::Paused ? "PAUSED  (F5 stop)" : "PLAYING  (click to focus, Shift+F1 release mouse, F5 stop)")
                        : v.gameCamera ? "Game camera preview"
-                                      : "RMB + WASD/QE fly, wheel zoom, MMB pan, F focus, W/E/R gizmo";
+                                      : "RMB + WASD/QE fly (wheel: speed), Alt+LMB orbit, wheel zoom, MMB pan, F focus, W/E/R gizmo";
     ImVec2 tp(pos.x + 10, pos.y + 8);
     dl->AddText(ImVec2(tp.x + 1, tp.y + 1), rgba(0, 0, 0, 0.8f), hint);
     dl->AddText(tp, ed.playing() ? rgba(1.0f, 0.75f, 0.35f, 1.0f) : rgba(1, 1, 1, 0.6f), hint);
+    if (editing && v.speedToast > 0.0f) {
+        char buf[48];
+        std::snprintf(buf, sizeof(buf), "Fly speed %.1f m/s", v.moveSpeed);
+        ImVec2 ts = ImGui::CalcTextSize(buf);
+        ImVec2 c(pos.x + avail.x * 0.5f - ts.x * 0.5f, pos.y + avail.y - ts.y - 16.0f);
+        dl->AddRectFilled(ImVec2(c.x - 8, c.y - 4), ImVec2(c.x + ts.x + 8, c.y + ts.y + 4), rgba(0, 0, 0, 0.6f), 4.0f);
+        dl->AddText(c, rgba(1, 1, 1, std::min(1.0f, v.speedToast * 2.0f)), buf);
+    }
     if (ed.playing()) dl->AddRect(pos, ImVec2(pos.x + avail.x, pos.y + avail.y), rgba(1.0f, 0.6f, 0.2f, 0.8f), 0, 0, 2.0f);
     dl->PopClipRect();
 

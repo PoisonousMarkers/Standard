@@ -1,0 +1,15 @@
+[
+  {
+    "id": "coin",
+    "name": "Old coin",
+    "examine": "Worn smooth. Warm, somehow.",
+    "color": [0.85, 0.7, 0.3]
+  },
+  {
+    "id": "key",
+    "name": "Brass key",
+    "examine": "It hums faintly.",
+    "color": [0.7, 0.55, 0.25],
+    "dot": [1, 0.6, 0.2]
+  }
+]
