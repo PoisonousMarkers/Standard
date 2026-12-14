@@ -20,6 +20,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -64,6 +65,15 @@ struct EditorOptions {
     // Called once after the first scene is open (e.g. to build a sample scene).
     std::function<void(class Editor&)> onStart;
 };
+
+// Viewport view directions: the overlay's View menu, numpad 1 / 3 / 7 (Ctrl: the
+// opposite side), the axis gizmo. The fixed directions switch to an orthographic view.
+enum class ViewAxis { Perspective, Top, Bottom, Front, Back, Left, Right, User };
+const char* viewAxisName(ViewAxis axis);
+
+// Viewport shading (edit mode only; never saved with the scene).
+enum class ViewShading { Lit, Unlit, Wireframe, LightingOnly, Normals, Depth, Roughness, Metallic, AO, Shadows, Reflections, Count };
+const char* viewShadingName(ViewShading shading);
 
 // One line in the console panel.
 struct LogLine {
@@ -271,8 +281,65 @@ public:
         vec2 pickStackPos{-1.0f};
         float speedToast = 0.0f;  // seconds left to show the fly speed
         bool releaseGame = false; // Shift+F1 while playing: give the mouse back to the editor
+
+        // View direction and projection (ViewportCamera.cpp). camera.orthographic is the
+        // projection; viewAxis names the fixed direction it looks along, if any.
+        ViewAxis viewAxis = ViewAxis::Perspective;
+        // Smooth camera moves (view switches, bookmarks, framing): the camera goes from one
+        // focus point / distance / direction to another over `duration` seconds. dist is the
+        // perspective distance to the focus; orthographic views show the same size there.
+        struct CameraMove {
+            bool active = false;
+            float time = 0.0f, duration = 0.25f;
+            vec3 fromFocus{0.0f}, toFocus{0.0f};
+            float fromDist = 10.0f, toDist = 10.0f;
+            float fromYaw = 0.0f, toYaw = 0.0f, fromPitch = 0.0f, toPitch = 0.0f;
+            bool fromOrtho = false, toOrtho = false;
+        } move;
+
+        // Shading and render toggles (edit mode only, not saved).
+        ViewShading shading = ViewShading::Lit;
+        bool workLight = false;   // a light that follows the camera, for dark scenes
+        bool showFog = true;
+        bool showPost = true;     // bloom, grading, vignette, grain...
+        bool showShadows = true;
+
+        // Gizmos menu
+        float gridSize = 1.0f;    // smallest cell (metres); the grid coarsens by 10x as the camera rises
+        float gridFade = 1.0f;    // fade distance multiplier
+        bool showCameraIcons = true;
+        bool showVolumes = true;  // trigger / area boxes
+        bool showOutline = true;  // selection boxes
+        float iconScale = 1.0f;
+        bool showStats = false;   // fps / draw calls / triangles in the corner
+        bool gameCameraSelected = false; // the scene's game camera was clicked (it gets the gizmo)
+
+        // Surface snapping while moving with the gizmo (also Ctrl+Shift while dragging).
+        bool surfaceSnap = false;
+        bool surfaceAlign = false; // also turn the entity's up axis to the surface normal
+        quat surfaceStartRotation{1.0f, 0.0f, 0.0f, 0.0f};
+        std::string openMenu;     // overlay menu to open next frame ("View", "Shading", ...), for captures
     };
     ViewportState& viewport() { return m_view; }
+    // View direction and projection (ViewportCamera.cpp). animate = false jumps there at once.
+    void setViewAxis(ViewAxis axis, bool animate = true);
+    void setOrthographic(bool ortho, bool animate = true);
+    void finishCameraMove();              // jump to the end of a running camera move
+    vec3 viewFocus();                     // what view switches turn around: the selection, or what is ahead
+    // Bookmarks (Ctrl+1..9 store, 1..9 recall), saved per scene in the editor preferences.
+    void storeBookmark(int slot);         // 1..9
+    bool recallBookmark(int slot, bool animate = true);
+    bool hasBookmark(int slot) const;
+    // The scene's game camera (SceneSettings::camera) and the view.
+    void alignGameCameraWithView();       // one undo step
+    void alignViewWithGameCamera(bool animate = true);
+    // Moves each selected root down until its bounds rest on the first surface below it
+    // (render bounds or colliders of other entities; the grid plane y = 0 if there is
+    // none). One undo step. Returns false if nothing moved.
+    bool dropSelectionToFloor();
+    // Nearest hit of a world-space ray against what the viewport shows: render bounds of
+    // meshes / models and colliders, leaving out `ignore` and their children.
+    RayHit raycastScene(const Ray& ray, const std::vector<Entity>& ignore, float maxDistance = 1000.0f);
 
 private:
     friend void drawViewport(Editor& ed);
@@ -296,6 +363,11 @@ private:
     void updateTitle();
     std::string resolvePath(const std::string& path) const;
     void updateViewportCamera(float dt);
+    void updateCameraMove(float dt);
+    void startCameraMove(const vec3& focus, float dist, float yaw, float pitch, bool ortho, bool animate);
+    void applyViewRender(Renderer& renderer, Environment& env); // shading / toggles for the editor's draw
+    void restoreViewRender();
+    std::string bookmarkKey() const;
     void updatePlayMouse();
     void drawDiscardPopup();
     void doOpen(const std::string& path);
@@ -342,6 +414,7 @@ private:
     std::string m_undoMergeKey;
 
     ViewportState m_view;
+    std::optional<RenderSettings> m_userRenderSettings; // the user's settings while the view's overrides are applied
     bool m_gameMouseCaptured = false; // the game had relative mouse on when the editor took it back
     bool m_showSaveAs = false;
     bool m_exitRequested = false;

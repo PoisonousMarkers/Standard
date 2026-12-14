@@ -319,6 +319,12 @@ float contactShadow(float3 P, float3 N, float3 L, float noise) {
 
 float4 main(PSInput input) : SV_Target0 {
     Surface s = readSurface(input);
+    int dbg = (int)Options2.z;
+    if (dbg == 8) {  // lighting only: every surface a neutral grey clay
+        s.albedo = 0.6;
+        s.metallic = 0.0;
+        s.emissive = 0.0;
+    }
     float2 pixel = input.position.xy;
     float2 screenUv = pixel * RenderSize.zw;
     float noise = ign(pixel, frameIndex());
@@ -440,7 +446,6 @@ float4 main(PSInput input) : SV_Target0 {
         result = result * t + FogColor.rgb * (1.0 - t);
     }
 
-    int dbg = (int)Options2.z;
     if (dbg == 1) result = s.albedo;
     else if (dbg == 2) result = s.normal * 0.5 + 0.5;
     else if (dbg == 3) result = s.roughness;
@@ -450,6 +455,11 @@ float4 main(PSInput input) : SV_Target0 {
 #endif
     else if (dbg == 6) result = debugShadow;
     else if (dbg == 7) result = debugReflection;
+    else if (dbg == 9) {  // depth: white near the camera, fading to black with distance
+        float d = length(CameraPos.xyz - input.worldPos);
+        float x = 1.0 - saturate(log2(1.0 + d) / log2(1.0 + min(max(Jitter.w, 1.0), 100.0)));  // 0..100 m
+        result = pow(x, 2.2);  // shown as sRGB: an even grey ramp
+    }
 
     return float4(max(result, 0.0), s.alpha);
 }

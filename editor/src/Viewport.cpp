@@ -2,10 +2,12 @@
 // and draws the grid, light icons, selection box and the transform gizmo.
 #include "Editor.h"
 #include "GameplayWidgets.h"
+#include "ViewportOverlay.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <imgui.h>
 #include <ImGuizmo.h> // after imgui.h
+#include <cfloat>
 #include <limits>
 #include <optional>
 #include <cstdio>
@@ -50,17 +52,69 @@ struct Projector {
 
 ImU32 rgba(float r, float g, float b, float a) { return ImGui::ColorConvertFloat4ToU32(ImVec4(r, g, b, a)); }
 
-void drawGrid(const Projector& pj, ImDrawList* dl, const vec3& camPos) {
-    // 1 m lines near the camera, 10 m lines further out.
-    const int half = 40;
-    vec3 c = glm::floor(camPos);
-    for (int i = -half; i <= half; ++i) {
-        float x = c.x + static_cast<float>(i), z = c.z + static_cast<float>(i);
-        bool majorX = static_cast<int>(x) % 10 == 0, majorZ = static_cast<int>(z) % 10 == 0;
-        ImU32 colX = x == 0.0f ? rgba(0.35f, 0.45f, 0.9f, 0.8f) : rgba(1, 1, 1, majorX ? 0.16f : 0.06f);
-        ImU32 colZ = z == 0.0f ? rgba(0.9f, 0.35f, 0.35f, 0.8f) : rgba(1, 1, 1, majorZ ? 0.16f : 0.06f);
-        pj.line(dl, {x, 0, c.z - half}, {x, 0, c.z + half}, colX); // along Z (the x = 0 line is the Z axis, blue)
-        pj.line(dl, {c.x - half, 0, z}, {c.x + half, 0, z}, colZ); // along X (red)
+// The grid: on the ground (y = 0) in perspective views, in the plane facing the camera
+// in orthographic ones. Its spacing follows the camera height (or the orthographic view
+// size): 1 m cells close up, then 10 m, then 100 m, cross-fading between them; every
+// tenth line is stronger and the lines through the origin show the axis colours.
+// In perspective it fades out with distance, so it never ends in a hard edge.
+void drawGrid(const Projector& pj, ImDrawList* dl, const Camera& cam, float cellSize, float fadeScale, float aspect) {
+    const vec3 fwd = cam.forward();
+    int k = 1; // plane normal axis
+    if (cam.orthographic) {
+        const vec3 a = glm::abs(fwd);
+        k = a.x > a.y && a.x > a.z ? 0 : (a.y >= a.z ? 1 : 2);
+    }
+    const int u = (k + 1) % 3, w = (k + 2) % 3;
+    const float base = std::max(cellSize, 0.001f);
+
+    float scale, extent;
+    vec3 center = cam.position;
+    if (cam.orthographic) {
+        scale = cam.orthoSize / (base * 8.0f);
+        extent = cam.orthoSize * std::max(aspect, 1.0f) * 1.6f / std::max(std::abs(fwd[k]), 0.2f);
+        if (std::abs(fwd[k]) > 1e-4f) center = cam.position - fwd * (cam.position[k] / fwd[k]);
+    } else {
+        scale = std::max(std::abs(cam.position[k]), 0.5f) / (base * 3.0f);
+        extent = 0.0f; // set below from the step
+    }
+    const float lv = std::max(0.0f, std::log10(std::max(scale, 1e-6f)));
+    const float level = std::floor(lv), frac = lv - level;
+    const float step = base * std::pow(10.0f, level), major = step * 10.0f;
+    const float fadeDist = (std::abs(cam.position[k]) * 6.0f + step * 30.0f) * std::max(fadeScale, 0.05f);
+    if (!cam.orthographic) extent = fadeDist;
+    const int n = std::min(250, static_cast<int>(std::ceil(extent / step)));
+    center[k] = 0.0f;
+    const float cu = std::floor(center[u] / major) * major, cw = std::floor(center[w] / major) * major;
+    const vec3 axisColor[3] = {{0.92f, 0.33f, 0.33f}, {0.45f, 0.82f, 0.32f}, {0.35f, 0.52f, 0.95f}};
+
+    // One grid line along axis `along` at coordinate `at` on the other plane axis.
+    auto gridLine = [&](int along, int across, float at, float alongCenter) {
+        const bool axis = std::abs(at) < step * 0.01f;
+        const bool isMajor = std::abs(std::remainder(at, major)) < step * 0.01f;
+        float alpha = axis ? 0.75f : isMajor ? 0.17f : 0.075f * (1.0f - frac);
+        if (alpha < 0.004f) return;
+        vec3 color = axis ? axisColor[along] : vec3(1.0f);
+        vec3 a{0.0f}, b{0.0f};
+        a[across] = b[across] = at;
+        a[along] = alongCenter - extent;
+        b[along] = alongCenter + extent;
+        if (cam.orthographic) {
+            pj.line(dl, a, b, rgba(color.r, color.g, color.b, alpha), axis ? 1.5f : 1.0f);
+            return;
+        }
+        // Perspective: short pieces, each faded by its distance from the camera.
+        const int pieces = 16;
+        for (int i = 0; i < pieces; ++i) {
+            const vec3 p0 = glm::mix(a, b, static_cast<float>(i) / pieces), p1 = glm::mix(a, b, static_cast<float>(i + 1) / pieces);
+            const float d = glm::length((p0 + p1) * 0.5f - cam.position);
+            const float fade = 1.0f - glm::smoothstep(fadeDist * 0.3f, fadeDist, d);
+            if (fade <= 0.01f) continue;
+            pj.line(dl, p0, p1, rgba(color.r, color.g, color.b, alpha * fade), axis ? 1.5f : 1.0f);
+        }
+    };
+    for (int i = -n; i <= n; ++i) {
+        gridLine(w, u, cu + static_cast<float>(i) * step, cw); // lines along w, spaced along u
+        gridLine(u, w, cw + static_cast<float>(i) * step, cu); // lines along u, spaced along w
     }
 }
 
@@ -269,15 +323,16 @@ void Editor::updateViewportCamera(float dt) {
     const vec2 delta = v.rawDelta;
     v.rawDelta = vec2(0.0f);
     if (v.speedToast > 0.0f) v.speedToast -= dt;
+    const float tanHalf = std::tan(cam.fovY * 0.5f);
 
-    // Frame one entity (focus) or everything selected (focusSelection).
+    // Frame one entity (focus) or everything selected (focusSelection), smoothly.
     if (m_focusRequest != kNullEntity || m_focusSelection) {
         AABB b;
         if (m_focusRequest != kNullEntity ? entityWorldBounds(m_focusRequest, b) : selectionBounds(b)) {
-            const vec3 center = b.center();
             const float radius = std::max(0.75f, glm::length(b.halfExtents()));
-            cam.position = center - cam.forward() * (radius * 2.0f + 1.0f);
-            v.pivot = center;
+            const float dist = cam.orthographic ? radius * 1.3f / tanHalf : radius * 2.0f + 1.0f;
+            finishCameraMove();
+            startCameraMove(b.center(), dist, v.yaw, v.pitch, cam.orthographic, !playing());
         }
         m_focusRequest = kNullEntity;
         m_focusSelection = false;
@@ -304,21 +359,38 @@ void Editor::updateViewportCamera(float dt) {
         return;
     }
 
-    // The point the camera orbits and zooms toward: the selection, else 10 m ahead.
+    // A view switch, bookmark or framing in progress owns the camera.
+    if (v.move.active) {
+        updateCameraMove(dt);
+        v.flying = v.orbiting = false;
+        setCaptured(false);
+        return;
+    }
+
+    // The point the camera orbits and zooms toward: the selection, else what is ahead.
     auto updatePivot = [&] {
         AABB b;
-        if (selectionBounds(b)) {
-            v.pivot = b.center();
-        } else {
-            v.pivot = cam.position + cam.forward() * 10.0f;
-        }
+        if (selectionBounds(b)) v.pivot = b.center();
+        else v.pivot = cam.position + cam.forward() * (cam.orthographic ? 200.0f : 10.0f);
     };
 
     const bool canStart = v.hovered && !ImGuizmo::IsOver() && !ImGuizmo::IsUsing();
-    if (canStart && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) v.flying = true;
+    if (canStart && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+        v.flying = true;
+        // Flying is a perspective thing (like Blender's auto-perspective): leave the
+        // orthographic view where it is, seen in perspective.
+        if (cam.orthographic) {
+            const vec3 focus = cam.position + cam.forward() * 200.0f;
+            const float dist = cam.orthoSize / tanHalf;
+            cam.orthographic = false;
+            cam.position = focus - cam.forward() * dist;
+            v.viewAxis = ViewAxis::Perspective;
+        }
+    }
     if (canStart && io.KeyAlt && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
         v.orbiting = true;
         updatePivot();
+        if (v.viewAxis != ViewAxis::Perspective) v.viewAxis = cam.orthographic ? ViewAxis::User : ViewAxis::Perspective;
     }
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Right)) v.flying = false;
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) v.orbiting = false;
@@ -351,20 +423,28 @@ void Editor::updateViewportCamera(float dt) {
         float dist = std::max(0.1f, glm::length(v.pivot - cam.position));
         v.yaw -= delta.x * sensitivity;
         v.pitch -= delta.y * sensitivity;
-        v.pitch = math::clamp(v.pitch, -1.55f, 1.55f);
+        v.pitch = math::clamp(v.pitch, -1.5707f, 1.5707f);
         cam.rotation = math::fromYawPitch(v.yaw, v.pitch);
         cam.position = v.pivot - cam.forward() * dist;
     } else if (v.hovered) {
         cam.rotation = math::fromYawPitch(v.yaw, v.pitch);
-        // Wheel zooms toward what's under the cursor, by a share of the distance to it,
-        // so it is fine near small props and still quick across a big level.
-        if (io.MouseWheel != 0.0f) {
-            Projector pj;
-            pj.view = cam.view();
-            pj.proj = cam.projection(v.size.x / std::max(v.size.y, 1.0f));
-            pj.viewProj = pj.proj * pj.view;
-            pj.origin = v.origin;
-            pj.size = v.size;
+        Projector pj;
+        pj.view = cam.view();
+        pj.proj = cam.projection(v.size.x / std::max(v.size.y, 1.0f));
+        pj.viewProj = pj.proj * pj.view;
+        pj.origin = v.origin;
+        pj.size = v.size;
+        if (io.MouseWheel != 0.0f && cam.orthographic) {
+            // Orthographic zoom changes the view size, keeping the point under the cursor in place.
+            const float factor = std::pow(0.85f, io.MouseWheel * (io.KeyShift ? 3.0f : 1.0f));
+            const float size = math::clamp(cam.orthoSize * factor, 0.05f, 2000.0f);
+            const Ray ray = pj.ray({io.MousePos.x, io.MousePos.y});
+            const vec3 center = pj.ray(v.origin + v.size * 0.5f).origin;
+            cam.position += (ray.origin - center) * (1.0f - size / cam.orthoSize);
+            cam.orthoSize = size;
+        } else if (io.MouseWheel != 0.0f) {
+            // Wheel zooms toward what's under the cursor, by a share of the distance to it,
+            // so it is fine near small props and still quick across a big level.
             Ray ray = pj.ray({io.MousePos.x, io.MousePos.y});
             std::vector<Hit> hits = pickAll(*this, pj, {io.MousePos.x, io.MousePos.y}, false);
             float dist = hits.empty() ? glm::length(v.pivot - cam.position) : hits.front().distance;
@@ -372,12 +452,17 @@ void Editor::updateViewportCamera(float dt) {
             float step = std::min(dist * 0.2f, dist - 0.2f) * (io.KeyShift ? 3.0f : 1.0f);
             cam.position += ray.direction * io.MouseWheel * std::max(step, 0.05f);
         }
-        // Middle mouse pans; the speed matches the distance to the pivot so the
-        // scene stays under the cursor.
+        // Middle mouse pans; the speed matches the distance to the pivot (or the
+        // orthographic view size) so the scene stays under the cursor.
         if (ImGui::IsMouseDragging(ImGuiMouseButton_Middle, 0.0f)) {
             if (ImGui::IsMouseClicked(ImGuiMouseButton_Middle)) updatePivot();
-            float dist = math::clamp(glm::length(v.pivot - cam.position), 1.0f, 500.0f);
-            float k = 2.0f * dist * std::tan(cam.fovY * 0.5f) / std::max(v.size.y, 1.0f);
+            float k;
+            if (cam.orthographic) {
+                k = 2.0f * cam.orthoSize / std::max(v.size.y, 1.0f);
+            } else {
+                float dist = math::clamp(glm::length(v.pivot - cam.position), 1.0f, 500.0f);
+                k = 2.0f * dist * tanHalf / std::max(v.size.y, 1.0f);
+            }
             cam.position += (-cam.right() * io.MouseDelta.x + cam.up() * io.MouseDelta.y) * k;
         }
     }
@@ -421,50 +506,95 @@ void drawViewport(Editor& ed) {
         ImGui::EndDragDropTarget();
     }
 
-    // Overlay, top right: where the gizmo sits when several entities are selected.
-    if (editing && avail.x > 160.0f) {
-        const char* label = v.gizmoCenter ? "Center" : "Pivot";
-        const ImGuiStyle& style = ImGui::GetStyle();
-        float bw = std::max(ImGui::CalcTextSize("Center").x, ImGui::CalcTextSize("Pivot").x) + style.FramePadding.x * 2.0f;
-        ImGui::SetCursorScreenPos(ImVec2(pos.x + avail.x - bw - 10.0f, pos.y + 8.0f));
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.10f, 0.11f, 0.13f, 0.80f));
-        if (ImGui::Button(label, ImVec2(bw, 0))) v.gizmoCenter = !v.gizmoCenter;
-        ImGui::PopStyleColor();
-        ImGui::SetItemTooltip("Gizmo position: the active entity's pivot, or the centre of the selection.\nClick to switch.");
-        if (ImGui::IsItemHovered()) v.hovered = false; // clicks on the button aren't viewport clicks
-    }
     // In play mode a click into the viewport gives the game the keyboard.
     if (ed.playing() && v.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) ImGui::SetWindowFocus();
-
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->PushClipRect(pos, ImVec2(pos.x + avail.x, pos.y + avail.y), true);
+    if (!ed.selection().empty() || !editing) v.gameCameraSelected = false;
 
     // The camera the image was rendered with.
     const Scene* scene = ed.app().scene();
     const Camera& cam = ed.playing() ? scene->camera : (v.gameCamera ? ed.settings().camera : v.camera);
+    const float aspect = v.size.x / v.size.y;
     Projector pj;
     pj.view = cam.view();
-    pj.proj = cam.projection(v.size.x / v.size.y);
+    pj.proj = cam.projection(aspect);
     pj.viewProj = pj.proj * pj.view;
     pj.origin = v.origin;
     pj.size = v.size;
+    const float ui = ImGui::GetStyle().FontScaleDpi * ImGui::GetStyle().FontScaleMain;
+
+    // Overlays (toolbar, axis gizmo, stats) go on a second draw channel, above the
+    // scene helpers drawn below; the mouse over them isn't the viewport's.
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->ChannelsSplit(2);
+    dl->ChannelsSetCurrent(1);
+    bool overOverlay = false;
+    float statsTop = pos.y + 8.0f * ui;
+    if (editing && avail.x > 200.0f && avail.y > 120.0f) {
+        overOverlay = drawViewportToolbar(ed, pos, avail);
+        const float radius = std::round(34.0f * ui);
+        const ImVec2 center(pos.x + avail.x - radius - 20.0f * ui, pos.y + radius + 20.0f * ui);
+        if (drawAxisGizmo(ed, dl, center, radius, pj.view)) overOverlay = true;
+        statsTop = center.y + radius + 18.0f * ui;
+    }
+    if (v.showStats && avail.x > 200.0f) drawViewportStats(ed, dl, ImVec2(pos.x + avail.x - 10.0f * ui, statsTop));
+    dl->ChannelsSetCurrent(0);
+    if (overOverlay) v.hovered = false;
+
+    dl->PushClipRect(pos, ImVec2(pos.x + avail.x, pos.y + avail.y), true);
 
     World& w = ed.world();
-    if (editing && v.showGrid) drawGrid(pj, dl, cam.position);
+    if (editing && v.showGrid) drawGrid(pj, dl, cam, v.gridSize, v.gridFade, aspect);
 
     if (editing && v.showIcons) {
+        const float r = 9.0f * v.iconScale * ui;
         for (auto [e, t, light] : w.view<Transform, PointLightComponent>().each()) {
             (void)t;
             if (w.pendingDestroy(e) || ed.isHidden(e)) continue;
             ImVec2 s;
             if (!pj.project(vec3(w.worldMatrix(e)[3]), s)) continue;
-            ImU32 c = rgba(light.color.r, light.color.g, light.color.b, light.enabled ? 1.0f : 0.35f);
-            dl->AddCircleFilled(s, 6.0f, c);
-            dl->AddCircle(s, 8.0f, rgba(0, 0, 0, 0.7f), 0, 1.5f);
+            const float a = light.enabled ? 1.0f : 0.4f;
+            dl->AddCircleFilled(s, r, rgba(0.07f, 0.08f, 0.10f, 0.78f * a), 20);
+            dl->AddCircle(s, r, rgba(light.color.r, light.color.g, light.color.b, 0.9f * a), 20, 1.5f);
+            ImFont* font = ImGui::GetFont();
+            const float fs = r * 1.25f;
+            const ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, ICON_FA_LIGHTBULB);
+            dl->AddText(font, fs, ImVec2(s.x - ts.x * 0.5f, s.y - ts.y * 0.5f), rgba(light.color.r, light.color.g, light.color.b, a),
+                        ICON_FA_LIGHTBULB);
         }
     }
 
-    if (editing) {
+    // The scene's game camera: frustum and icon (click the icon to move it with the gizmo).
+    ImVec2 gameCamIcon(-1e9f, -1e9f);
+    if (editing && v.showCameraIcons && !v.gameCamera) {
+        const Camera& gc = ed.settings().camera;
+        const ImU32 color = v.gameCameraSelected ? rgba(1.0f, 0.62f, 0.2f, 0.95f) : rgba(0.85f, 0.88f, 0.95f, 0.65f);
+        const float len = 1.4f;
+        const float hh = gc.orthographic ? gc.orthoSize * 0.15f : std::tan(gc.fovY * 0.5f) * len, hw = hh * aspect;
+        const vec3 p = gc.position, f = gc.forward(), rt = gc.right(), up = gc.up();
+        const vec3 c = p + f * len;
+        const vec3 corners[4] = {c - rt * hw - up * hh, c + rt * hw - up * hh, c + rt * hw + up * hh, c - rt * hw + up * hh};
+        const float th = v.gameCameraSelected ? 2.0f : 1.25f;
+        for (int i = 0; i < 4; ++i) {
+            pj.line(dl, gc.orthographic ? p + (corners[i] - c) : p, corners[i], color, th);
+            pj.line(dl, corners[i], corners[(i + 1) % 4], color, th);
+        }
+        // "Up" marker over the top edge, as cameras are drawn in Unity / Godot.
+        pj.line(dl, corners[3] + rt * (hw * 0.4f), c + up * (hh * 1.5f), color, th);
+        pj.line(dl, corners[2] - rt * (hw * 0.4f), c + up * (hh * 1.5f), color, th);
+        ImVec2 s;
+        if (pj.project(p, s)) {
+            const float r = 10.0f * v.iconScale * ui;
+            dl->AddCircleFilled(s, r, rgba(0.07f, 0.08f, 0.10f, 0.82f), 20);
+            dl->AddCircle(s, r, color, 20, v.gameCameraSelected ? 2.0f : 1.5f);
+            ImFont* font = ImGui::GetFont();
+            const float fs = r * 1.0f;
+            const ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, ICON_FA_VIDEO);
+            dl->AddText(font, fs, ImVec2(s.x - ts.x * 0.5f, s.y - ts.y * 0.5f), color, ICON_FA_VIDEO);
+            gameCamIcon = s;
+        }
+    }
+
+    if (editing && v.showVolumes) {
         drawGameplayGizmos(ed, dl,
                            {[&](const vec3& p, ImVec2& out) { return pj.project(p, out); },
                             [&](const vec3& a, const vec3& b, ImU32 c, float t) { pj.line(dl, a, b, c, t); }});
@@ -477,12 +607,13 @@ void drawViewport(Editor& ed) {
         std::vector<Hit> hits = pickAll(ed, pj, {m.x, m.y});
         if (!hits.empty()) v.hoverEntity = hits.front().entity;
         AABB b;
-        if (v.hoverEntity != kNullEntity && !ed.isSelected(v.hoverEntity) && entityBounds(w, v.hoverEntity, b))
+        if (v.showOutline && v.hoverEntity != kNullEntity && !ed.isSelected(v.hoverEntity) && entityBounds(w, v.hoverEntity, b))
             drawBox(pj, dl, w.worldMatrix(v.hoverEntity), b, rgba(1.0f, 1.0f, 1.0f, 0.25f));
     }
 
     // Selection outlines: the active entity brighter than the rest.
     for (Entity e : ed.selection()) {
+        if (!v.showOutline) break;
         if (!w.valid(e) || w.pendingDestroy(e) || ed.isHidden(e)) continue;
         const bool active = e == ed.selected();
         const ImU32 color = active ? rgba(1.0f, 0.62f, 0.2f, 0.95f) : rgba(1.0f, 0.74f, 0.42f, 0.55f);
@@ -491,9 +622,14 @@ void drawViewport(Editor& ed) {
         if (entityBounds(w, e, b)) {
             drawBox(pj, dl, model, b, color);
         } else if (ImVec2 s; pj.project(vec3(model[3]), s)) {
-            dl->AddCircle(s, 11.0f, color, 0, active ? 2.0f : 1.5f); // lights and empties: a ring around the icon
+            dl->AddCircle(s, 12.0f * v.iconScale * ui, color, 0, active ? 2.0f : 1.5f); // lights and empties: a ring around the icon
         }
     }
+
+    ImGuiIO& io = ImGui::GetIO();
+    ImGuizmo::SetOrthographic(cam.orthographic);
+    ImGuizmo::SetDrawlist(dl);
+    ImGuizmo::SetRect(pos.x, pos.y, avail.x, avail.y);
 
     // Light radius and gizmo.
     bool gizmoShown = false;
@@ -509,13 +645,10 @@ void drawViewport(Editor& ed) {
             drawCircle(pj, dl, p, light->radius, vec3(0, 0, 1), math::kUp, c);
         }
 
-        ImGuizmo::SetOrthographic(false);
-        ImGuizmo::SetDrawlist(dl);
-        ImGuizmo::SetRect(pos.x, pos.y, avail.x, avail.y);
         ImGuizmo::OPERATION op = v.gizmoOperation == 0 ? ImGuizmo::TRANSLATE : v.gizmoOperation == 1 ? ImGuizmo::ROTATE : ImGuizmo::SCALE;
         ImGuizmo::MODE mode = (v.gizmoLocal || op == ImGuizmo::SCALE) ? ImGuizmo::LOCAL : ImGuizmo::WORLD;
         vec3 snap{0.0f};
-        if (v.snap != ImGui::GetIO().KeyCtrl) { // Ctrl inverts the snap toggle while dragging
+        if (v.snap != io.KeyCtrl) { // Ctrl inverts the snap toggle while dragging
             float s = op == ImGuizmo::TRANSLATE ? v.snapTranslate : op == ImGuizmo::ROTATE ? v.snapRotateDeg : v.snapScale;
             snap = vec3(s);
         }
@@ -536,8 +669,42 @@ void drawViewport(Editor& ed) {
         if (v.gizmoWasUsing && !single) gizmo = v.gizmoMatrix;
         mat4 edited = gizmo;
         bool snapping = snap.x > 0.0f;
-        if (ImGuizmo::Manipulate(glm::value_ptr(pj.view), glm::value_ptr(pj.proj), op, mode, glm::value_ptr(edited), nullptr,
-                                 snapping ? glm::value_ptr(snap) : nullptr)) {
+        const bool changed = ImGuizmo::Manipulate(glm::value_ptr(pj.view), glm::value_ptr(pj.proj), op, mode, glm::value_ptr(edited),
+                                                  nullptr, snapping ? glm::value_ptr(snap) : nullptr);
+        const bool usingNow = ImGuizmo::IsUsing();
+        if (usingNow && !v.gizmoWasUsing) v.surfaceStartRotation = Transform::fromMatrix(model).rotation;
+        // Snap to surface (toggle, or Ctrl+Shift while dragging): the selection follows the
+        // cursor over other entities' surfaces, its bounds resting on them.
+        const bool surface = op == ImGuizmo::TRANSLATE && usingNow && (v.surfaceSnap || (io.KeyCtrl && io.KeyShift));
+        if (surface) {
+            edited = gizmo;
+            const ImVec2 m = ImGui::GetMousePos();
+            const RayHit hit = ed.raycastScene(pj.ray({m.x, m.y}), roots);
+            AABB b;
+            if (hit && ed.selectionBounds(b)) {
+                const vec3 at = vec3(gizmo[3]);
+                const vec3 n = glm::normalize(hit.normal);
+                // How far the gizmo sits in front of the selection's side that faces the surface.
+                const float lift = glm::dot(at - b.center(), n) + glm::dot(glm::abs(n), b.halfExtents());
+                const vec3 target = hit.point + n * std::max(lift, 0.0f);
+                ed.recordUndo("Move", "gizmo");
+                if (single) {
+                    Transform wt = Transform::fromMatrix(model);
+                    wt.position = target;
+                    if (v.surfaceAlign) wt.rotation = glm::normalize(glm::rotation(math::kUp, n) * v.surfaceStartRotation);
+                    Entity parent = w.parent(sel);
+                    mat4 parentWorld = parent != kNullEntity ? w.worldMatrix(parent) : mat4(1.0f);
+                    Transform local = Transform::fromMatrix(glm::inverse(parentWorld) * wt.matrix());
+                    local.scale = w.get<Transform>(sel).scale;
+                    w.setTransformImmediate(sel, local);
+                    edited = wt.matrix();
+                } else {
+                    edited = glm::translate(mat4(1.0f), target - at) * gizmo;
+                    applyGizmo(w, roots, ImGuizmo::TRANSLATE, gizmo, edited);
+                }
+                ed.markDirty();
+            }
+        } else if (changed) {
             if (!v.gizmoWasUsing) ed.recordUndo(op == ImGuizmo::TRANSLATE ? "Move" : op == ImGuizmo::ROTATE ? "Rotate" : "Scale", "gizmo");
             if (single) {
                 Entity parent = w.parent(sel);
@@ -549,10 +716,25 @@ void drawViewport(Editor& ed) {
             ed.markDirty();
         }
         gizmoShown = true;
-        bool using_ = ImGuizmo::IsUsing();
-        if (v.gizmoWasUsing && !using_) ed.endUndoMerge();
-        v.gizmoWasUsing = using_;
+        if (v.gizmoWasUsing && !usingNow) ed.endUndoMerge();
+        v.gizmoWasUsing = usingNow;
         v.gizmoMatrix = edited;
+    } else if (editing && v.gameCameraSelected) {
+        // The game camera has the gizmo (move / rotate; scale doesn't apply).
+        Camera& gc = ed.settings().camera;
+        ImGuizmo::OPERATION op = v.gizmoOperation == 1 ? ImGuizmo::ROTATE : ImGuizmo::TRANSLATE;
+        mat4 m = glm::translate(mat4(1.0f), gc.position) * glm::mat4_cast(gc.rotation);
+        if (ImGuizmo::Manipulate(glm::value_ptr(pj.view), glm::value_ptr(pj.proj), op, v.gizmoLocal ? ImGuizmo::LOCAL : ImGuizmo::WORLD,
+                                 glm::value_ptr(m))) {
+            ed.recordUndo(op == ImGuizmo::ROTATE ? "Rotate Game Camera" : "Move Game Camera", "gizmo");
+            gc.position = vec3(m[3]);
+            gc.rotation = glm::normalize(glm::quat_cast(mat3(glm::normalize(vec3(m[0])), glm::normalize(vec3(m[1])), glm::normalize(vec3(m[2])))));
+            ed.markDirty();
+        }
+        gizmoShown = true;
+        const bool usingNow = ImGuizmo::IsUsing();
+        if (v.gizmoWasUsing && !usingNow) ed.endUndoMerge();
+        v.gizmoWasUsing = usingNow;
     } else {
         v.gizmoWasUsing = false;
     }
@@ -561,7 +743,6 @@ void drawViewport(Editor& ed) {
     // clicking the same spot again cycles through everything under it, nearest
     // first; empty space clears). A drag draws a box and selects what it touches
     // (Ctrl / Shift adds). Alt+drag orbits and a press on the gizmo belongs to it.
-    ImGuiIO& io = ImGui::GetIO();
     const bool onGizmo = gizmoShown && (ImGuizmo::IsOver() || ImGuizmo::IsUsing());
     if (editing && v.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt && !onGizmo) {
         ImVec2 m = ImGui::GetMousePos();
@@ -592,6 +773,8 @@ void drawViewport(Editor& ed) {
             dl->AddRect(ImVec2(rmin.x, rmin.y), ImVec2(rmax.x, rmax.y), rgba(0.50f, 0.72f, 1.0f, 0.90f));
         }
         if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+            const float iconDx = mouse.x - gameCamIcon.x, iconDy = mouse.y - gameCamIcon.y;
+            const float iconR = 12.0f * v.iconScale * ui;
             if (v.marquee) {
                 if (additive) {
                     std::vector<Entity> next = ed.selection();
@@ -600,6 +783,9 @@ void drawViewport(Editor& ed) {
                 } else {
                     ed.setSelection(boxed);
                 }
+            } else if (!additive && iconDx * iconDx + iconDy * iconDy <= iconR * iconR) {
+                ed.clearSelection();
+                v.gameCameraSelected = true; // the game camera's icon
             } else {
                 std::vector<Hit> hits = pickAll(ed, pj, mouse);
                 std::vector<Entity> stack;
@@ -614,6 +800,7 @@ void drawViewport(Editor& ed) {
                         if (it != stack.end()) next = (it + 1 == stack.end()) ? stack.front() : *(it + 1);
                     }
                     ed.select(next);
+                    v.gameCameraSelected = false;
                 }
                 v.pickStack = std::move(stack);
                 v.pickStackPos = mouse;
@@ -622,7 +809,7 @@ void drawViewport(Editor& ed) {
         }
     }
 
-    // Keyboard: W/E/R gizmo, F focus, Delete, Ctrl+A, Esc.
+    // Keyboard: W/E/R gizmo, F focus, Delete, Ctrl+A, Esc, numpad views, bookmarks.
     if (editing && (v.hovered || v.focused) && !v.flying && !io.WantTextInput) {
         if (!io.KeyCtrl) {
             if (ImGui::IsKeyPressed(ImGuiKey_W, false)) v.gizmoOperation = 0;
@@ -630,27 +817,46 @@ void drawViewport(Editor& ed) {
             if (ImGui::IsKeyPressed(ImGuiKey_R, false)) v.gizmoOperation = 2;
             if (ImGui::IsKeyPressed(ImGuiKey_F, false) && ed.isSelectedValid()) ed.focusSelection();
             if (v.focused && ImGui::IsKeyPressed(ImGuiKey_Delete, false)) ed.deleteSelection();
-            if (v.focused && !v.pressed && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ed.clearSelection();
+            if (v.focused && !v.pressed && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+                ed.clearSelection();
+                v.gameCameraSelected = false;
+            }
         } else if (v.focused && ImGui::IsKeyPressed(ImGuiKey_A, false)) {
             ed.selectAll();
         }
+        // Numpad views (Blender / Godot): 1 front, 3 right, 7 top; Ctrl for the opposite side; 5 orthographic.
+        const bool opposite = io.KeyCtrl;
+        if (ImGui::IsKeyPressed(ImGuiKey_Keypad1, false)) ed.setViewAxis(opposite ? ViewAxis::Back : ViewAxis::Front);
+        if (ImGui::IsKeyPressed(ImGuiKey_Keypad3, false)) ed.setViewAxis(opposite ? ViewAxis::Left : ViewAxis::Right);
+        if (ImGui::IsKeyPressed(ImGuiKey_Keypad7, false)) ed.setViewAxis(opposite ? ViewAxis::Bottom : ViewAxis::Top);
+        if (ImGui::IsKeyPressed(ImGuiKey_Keypad5, false)) ed.setOrthographic(!v.camera.orthographic);
+        // Camera bookmarks on the top-row digits: Ctrl+N stores, N recalls.
+        if (!io.KeyAlt && !io.KeyShift) {
+            for (int i = 1; i <= 9; ++i) {
+                if (!ImGui::IsKeyPressed(static_cast<ImGuiKey>(ImGuiKey_1 + (i - 1)), false)) continue;
+                if (io.KeyCtrl) ed.storeBookmark(i);
+                else if (!ed.recallBookmark(i)) ed.notify("Camera bookmark " + std::to_string(i) + " is empty (Ctrl+" + std::to_string(i) + " saves one)");
+            }
+        }
     }
 
-    // Corner hint.
+    // Status text: play mode, game camera preview, selection count.
     const char* hint = ed.playing() ? (ed.mode() == Mode::Paused ? "PAUSED  (F5 stop)" : "PLAYING  (click to focus, Shift+F1 release mouse, F5 stop)")
-                       : v.gameCamera ? "Game camera preview"
-                                      : "RMB + WASD/QE fly (wheel: speed), Alt+LMB orbit, wheel zoom, MMB pan, F focus, W/E/R gizmo";
-    ImVec2 tp(pos.x + 10, pos.y + 8);
-    dl->AddText(ImVec2(tp.x + 1, tp.y + 1), rgba(0, 0, 0, 0.8f), hint);
-    dl->AddText(tp, ed.playing() ? rgba(1.0f, 0.75f, 0.35f, 1.0f) : rgba(1, 1, 1, 0.6f), hint);
-    if (editing && !v.gameCamera) {
-        char hint2[128];
-        const size_t count = ed.selection().size();
-        if (count > 1) std::snprintf(hint2, sizeof(hint2), "%zu selected  -  Ctrl+G group, Ctrl+D duplicate, Del delete, Esc deselect", count);
-        else std::snprintf(hint2, sizeof(hint2), "Drag: box select, Ctrl/Shift+click: add or remove, Ctrl+A: all");
-        ImVec2 tp2(tp.x, tp.y + ImGui::GetTextLineHeightWithSpacing());
-        dl->AddText(ImVec2(tp2.x + 1, tp2.y + 1), rgba(0, 0, 0, 0.8f), hint2);
-        dl->AddText(tp2, count > 1 ? rgba(1.0f, 0.74f, 0.42f, 0.9f) : rgba(1, 1, 1, 0.45f), hint2);
+                       : v.gameCamera ? ICON_FA_VIDEO "  Game camera preview"
+                                      : nullptr;
+    if (hint) {
+        ImVec2 tp(pos.x + 10, editing ? pos.y + avail.y - ImGui::GetTextLineHeight() - 10.0f : pos.y + 8);
+        dl->AddText(ImVec2(tp.x + 1, tp.y + 1), rgba(0, 0, 0, 0.8f), hint);
+        dl->AddText(tp, ed.playing() ? rgba(1.0f, 0.75f, 0.35f, 1.0f) : rgba(1, 1, 1, 0.75f), hint);
+    } else if (editing && (ed.selection().size() > 1 || v.gameCameraSelected)) {
+        char text[64];
+        if (v.gameCameraSelected) std::snprintf(text, sizeof(text), ICON_FA_VIDEO "  Game camera");
+        else std::snprintf(text, sizeof(text), "%zu selected", ed.selection().size());
+        const ImVec2 ts = ImGui::CalcTextSize(text);
+        const ImVec2 a(pos.x + 10.0f * ui, pos.y + avail.y - ts.y - 16.0f * ui);
+        dl->AddRectFilled(ImVec2(a.x - 6.0f * ui, a.y - 3.0f * ui), ImVec2(a.x + ts.x + 6.0f * ui, a.y + ts.y + 3.0f * ui),
+                          rgba(0.05f, 0.06f, 0.07f, 0.7f), 4.0f * ui);
+        dl->AddText(a, rgba(1.0f, 0.74f, 0.42f, 0.95f), text);
     }
     if (editing && v.speedToast > 0.0f) {
         char buf[48];
@@ -662,6 +868,7 @@ void drawViewport(Editor& ed) {
     }
     if (ed.playing()) dl->AddRect(pos, ImVec2(pos.x + avail.x, pos.y + avail.y), rgba(1.0f, 0.6f, 0.2f, 0.8f), 0, 0, 2.0f);
     dl->PopClipRect();
+    dl->ChannelsMerge();
     ImGui::End();
 }
 

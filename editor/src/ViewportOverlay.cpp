@@ -1,0 +1,386 @@
+// Viewport overlays: the compact toolbar in the top-left corner of the viewport (in
+// the style of Godot's and Unreal's viewport menus), the view-axis gizmo and stats.
+#include "ViewportOverlay.h"
+#include "Theme.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <string>
+
+namespace sd::editor {
+
+namespace {
+
+float scale() { return ImGui::GetStyle().FontScaleDpi * ImGui::GetStyle().FontScaleMain; }
+
+ImU32 rgba(float r, float g, float b, float a) { return ImGui::ColorConvertFloat4ToU32(ImVec4(r, g, b, a)); }
+
+// Translucent overlay button. `active` tints it with the accent colour.
+bool overlayButton(const char* label, bool active, const char* tip, const char* shortcut = nullptr) {
+    const theme::Palette& p = theme::palette();
+    const ImVec4 bg(0.08f, 0.09f, 0.11f, 0.78f);
+    ImGui::PushStyleColor(ImGuiCol_Button, active ? ImVec4(p.accent.x, p.accent.y, p.accent.z, 0.55f) : bg);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, active ? ImVec4(p.accent.x, p.accent.y, p.accent.z, 0.7f) : ImVec4(0.20f, 0.22f, 0.26f, 0.92f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(p.accent.x, p.accent.y, p.accent.z, 0.8f));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.92f, 0.93f, 0.95f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.0f, 1.0f, 1.0f, 0.07f));
+    const bool clicked = ImGui::Button(label);
+    ImGui::PopStyleColor(5);
+    if (tip && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip) && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
+        if (ImGui::BeginTooltip()) {
+            ImGui::TextUnformatted(tip);
+            if (shortcut && *shortcut) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("%s", shortcut);
+            }
+            ImGui::EndTooltip();
+        }
+    }
+    return clicked;
+}
+
+// A dropdown button: opens popup `id` just below itself. Returns true while the popup is
+// open (then call ImGui::EndPopup()).
+bool dropdown(Editor& ed, const char* id, const std::string& label, const char* tip, bool active = false) {
+    const float s = scale();
+    const std::string text = label + "  " ICON_FA_ANGLE_DOWN "###" + id;
+    if (overlayButton(text.c_str(), active, tip)) ImGui::OpenPopup(id);
+    if (ed.viewport().openMenu == id && ImGui::GetFrameCount() > 10) { // after the first layout frames (they close popups)
+        ImGui::OpenPopup(id);
+        ed.viewport().openMenu.clear();
+    }
+    ImGui::SetNextWindowPos(ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + 4.0f * s));
+    ImGui::SetNextWindowBgAlpha(0.97f);
+    return ImGui::BeginPopup(id);
+}
+
+void menuHeader(const char* text) {
+    ImGui::PushFont(theme::fonts().bold, 0.0f);
+    ImGui::TextDisabled("%s", text);
+    ImGui::PopFont();
+}
+
+const char* shadingIcon(ViewShading s) {
+    switch (s) {
+    case ViewShading::Lit: return ICON_FA_SUN;
+    case ViewShading::Unlit: return ICON_FA_PALETTE;
+    case ViewShading::Wireframe: return ICON_FA_DRAW_POLYGON;
+    case ViewShading::LightingOnly: return ICON_FA_LIGHTBULB;
+    case ViewShading::Normals: return ICON_FA_COMPASS;
+    case ViewShading::Depth: return ICON_FA_LAYER_GROUP;
+    default: return ICON_FA_FLASK;
+    }
+}
+
+const char* viewIcon(ViewAxis a, bool ortho) {
+    if (a == ViewAxis::Perspective || (a == ViewAxis::User && !ortho)) return ICON_FA_CUBE;
+    return ICON_FA_VECTOR_SQUARE;
+}
+
+} // namespace
+
+bool drawViewportToolbar(Editor& ed, ImVec2 pos, ImVec2 size) {
+    Editor::ViewportState& v = ed.viewport();
+    Camera& cam = v.camera;
+    const float s = scale();
+    (void)size;
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f * s, 4.0f * s));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5.0f * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f * s, 4.0f * s));
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 6.0f * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f * s, 8.0f * s));
+    ImGui::SetCursorScreenPos(ImVec2(pos.x + 8.0f * s, pos.y + 8.0f * s));
+    const ImVec2 start = ImGui::GetCursorScreenPos();
+    bool menuOpen = false;
+
+    // --- View ---
+    {
+        std::string label = std::string(viewIcon(v.viewAxis, cam.orthographic)) + "  " +
+                            (v.viewAxis == ViewAxis::User ? (cam.orthographic ? "Orthographic" : "Perspective") : viewAxisName(v.viewAxis));
+        if (dropdown(ed, "View", label, "View direction and projection")) {
+            menuOpen = true;
+            menuHeader("View");
+            struct Item {
+                ViewAxis axis;
+                const char* keys;
+            };
+            const Item items[] = {{ViewAxis::Perspective, ""},       {ViewAxis::Top, "Num 7"},   {ViewAxis::Bottom, "Ctrl+Num 7"},
+                                  {ViewAxis::Front, "Num 1"},        {ViewAxis::Back, "Ctrl+Num 1"}, {ViewAxis::Right, "Num 3"},
+                                  {ViewAxis::Left, "Ctrl+Num 3"}};
+            for (const Item& it : items) {
+                const bool sel = v.viewAxis == it.axis;
+                if (ImGui::MenuItem(viewAxisName(it.axis), it.keys, sel)) ed.setViewAxis(it.axis);
+                if (it.axis == ViewAxis::Perspective) ImGui::Separator();
+            }
+            ImGui::Separator();
+            if (ImGui::MenuItem("Orthographic", "Num 5", cam.orthographic)) ed.setOrthographic(!cam.orthographic);
+            if (ImGui::MenuItem("Frame Selected", "F", false, ed.isSelectedValid())) ed.focusSelection();
+            ImGui::EndPopup();
+        }
+    }
+    ImGui::SameLine();
+
+    // --- Shading ---
+    {
+        const std::string label = std::string(shadingIcon(v.shading)) + "  " + viewShadingName(v.shading);
+        if (dropdown(ed, "Shading", label, "Shading mode and render toggles (editor only, not saved)")) {
+            menuOpen = true;
+            menuHeader("Shading");
+            auto mode = [&](ViewShading m, bool enabled = true, const char* why = nullptr) {
+                std::string text = std::string(shadingIcon(m)) + "  " + viewShadingName(m);
+                if (ImGui::MenuItem(text.c_str(), nullptr, v.shading == m, enabled)) v.shading = m;
+                if (!enabled && why) ImGui::SetItemTooltip("%s", why);
+            };
+            mode(ViewShading::Lit);
+            mode(ViewShading::Unlit);
+            mode(ViewShading::Wireframe, ed.app().renderer().supportsWireframe(), "This GPU has no line fill mode");
+            mode(ViewShading::LightingOnly);
+            mode(ViewShading::Normals);
+            mode(ViewShading::Depth, !cam.orthographic || v.gameCamera, "Perspective views only");
+            if (ImGui::BeginMenu(ICON_FA_FLASK "  Buffers")) {
+                for (ViewShading m : {ViewShading::Roughness, ViewShading::Metallic, ViewShading::AO, ViewShading::Shadows, ViewShading::Reflections})
+                    if (ImGui::MenuItem(viewShadingName(m), nullptr, v.shading == m)) v.shading = m;
+                ImGui::EndMenu();
+            }
+            ImGui::Separator();
+            menuHeader("Show");
+            ImGui::MenuItem(ICON_FA_LIGHTBULB "  Work Light", nullptr, &v.workLight);
+            ImGui::SetItemTooltip("A light that follows the view, for dark scenes");
+            ImGui::MenuItem(ICON_FA_SMOG "  Fog", nullptr, &v.showFog);
+            ImGui::MenuItem(ICON_FA_WAND_MAGIC_SPARKLES "  Post-Processing", nullptr, &v.showPost);
+            ImGui::MenuItem(ICON_FA_CIRCLE_HALF_STROKE "  Shadows", nullptr, &v.showShadows);
+            ImGui::EndPopup();
+        }
+    }
+    ImGui::SameLine();
+
+    // --- Gizmos ---
+    {
+        if (dropdown(ed, "Gizmos", ICON_FA_EYE, "Grid, icons and helpers drawn over the scene")) {
+            menuOpen = true;
+            menuHeader("Gizmos");
+            ImGui::MenuItem(ICON_FA_BORDER_ALL "  Grid", nullptr, &v.showGrid);
+            ImGui::BeginDisabled(!v.showGrid);
+            ImGui::SetNextItemWidth(150.0f * s);
+            ImGui::SliderFloat("Cell size", &v.gridSize, 0.1f, 10.0f, "%.2g m", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SetNextItemWidth(150.0f * s);
+            ImGui::SliderFloat("Fade distance", &v.gridFade, 0.25f, 4.0f, "x%.2g", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+            ImGui::EndDisabled();
+            ImGui::Separator();
+            ImGui::MenuItem(ICON_FA_LIGHTBULB "  Light Icons", nullptr, &v.showIcons);
+            ImGui::MenuItem(ICON_FA_VIDEO "  Camera", nullptr, &v.showCameraIcons);
+            ImGui::MenuItem(ICON_FA_CUBES "  Trigger / Area Boxes", nullptr, &v.showVolumes);
+            ImGui::MenuItem(ICON_FA_EXPAND "  Selection Outline", nullptr, &v.showOutline);
+            ImGui::SetNextItemWidth(150.0f * s);
+            ImGui::SliderFloat("Icon size", &v.iconScale, 0.5f, 2.0f, "x%.2g", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::EndPopup();
+        }
+    }
+    ImGui::SameLine();
+
+    // --- Camera ---
+    {
+        char speed[32];
+        std::snprintf(speed, sizeof(speed), "%.3g m/s", v.moveSpeed);
+        if (dropdown(ed, "Camera", std::string(ICON_FA_VIDEO "  ") + speed, "Camera speed, field of view, game camera and bookmarks")) {
+            menuOpen = true;
+            menuHeader("Camera");
+            ImGui::SetNextItemWidth(170.0f * s);
+            ImGui::SliderFloat("Speed", &v.moveSpeed, 0.25f, 200.0f, "%.3g m/s", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+            float fov = math::degrees(cam.fovY);
+            ImGui::BeginDisabled(cam.orthographic);
+            ImGui::SetNextItemWidth(170.0f * s);
+            if (ImGui::SliderFloat("Field of view", &fov, 20.0f, 120.0f, "%.0f deg", ImGuiSliderFlags_AlwaysClamp)) cam.fovY = math::radians(fov);
+            ImGui::EndDisabled();
+            if (cam.orthographic) {
+                ImGui::SetNextItemWidth(170.0f * s);
+                ImGui::SliderFloat("View size", &cam.orthoSize, 0.1f, 1000.0f, "%.3g m", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+            }
+            ImGui::Separator();
+            menuHeader("Game Camera");
+            if (ImGui::MenuItem(ICON_FA_VIDEO "  Preview Game Camera", nullptr, v.gameCamera)) v.gameCamera = !v.gameCamera;
+            if (ImGui::MenuItem(ICON_FA_CAMERA "  Align Game Camera with View", nullptr, false, !ed.playing())) ed.alignGameCameraWithView();
+            if (ImGui::MenuItem(ICON_FA_EYE "  Align View with Game Camera")) ed.alignViewWithGameCamera();
+            ImGui::Separator();
+            menuHeader("Bookmarks");
+            bool anyMark = false;
+            for (int i = 1; i <= 9; ++i) {
+                if (!ed.hasBookmark(i)) continue;
+                anyMark = true;
+                char label[48], keys[8];
+                std::snprintf(label, sizeof(label), ICON_FA_BOOKMARK "  Bookmark %d", i);
+                std::snprintf(keys, sizeof(keys), "%d", i);
+                if (ImGui::MenuItem(label, keys)) ed.recallBookmark(i);
+            }
+            if (!anyMark) ImGui::TextDisabled("None yet: Ctrl+1..9 saves the view");
+            if (ImGui::BeginMenu(ICON_FA_FLOPPY_DISK "  Save View as Bookmark")) {
+                for (int i = 1; i <= 9; ++i) {
+                    char label[32], keys[16];
+                    std::snprintf(label, sizeof(label), "Bookmark %d", i);
+                    std::snprintf(keys, sizeof(keys), "Ctrl+%d", i);
+                    if (ImGui::MenuItem(label, keys, ed.hasBookmark(i))) ed.storeBookmark(i);
+                }
+                ImGui::EndMenu();
+            }
+            ImGui::EndPopup();
+        }
+    }
+
+    // --- Toggles ---
+    ImGui::SameLine(0, 10.0f * s);
+    if (!ed.playing()) {
+        if (overlayButton(v.gizmoCenter ? ICON_FA_CROSSHAIRS "  Center" : ICON_FA_CROSSHAIRS "  Pivot", v.gizmoCenter,
+                          "Gizmo position: the active entity's pivot, or the centre of the selection"))
+            v.gizmoCenter = !v.gizmoCenter;
+        ImGui::SameLine();
+        if (overlayButton(ICON_FA_ARROWS_DOWN_TO_LINE "##surface", v.surfaceSnap,
+                          "Snap to surface: moving with the gizmo drops the selection onto what is under the cursor\n"
+                          "(hold Ctrl+Shift while dragging for the same). Drop to floor: End"))
+            v.surfaceSnap = !v.surfaceSnap;
+        ImGui::SameLine();
+    }
+    if (overlayButton(ICON_FA_GAUGE_HIGH "##stats", v.showStats, "Frame stats: FPS, draw calls, triangles")) v.showStats = !v.showStats;
+    ImGui::SameLine();
+    overlayButton(ICON_FA_CIRCLE_QUESTION "##help", false, nullptr);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip) && ImGui::BeginTooltip()) {
+        menuHeader("Viewport controls");
+        const char* rows[][2] = {{"Right mouse + WASD / QE", "Fly (wheel: speed, Shift: fast)"},
+                                 {"Alt + left mouse", "Orbit"},
+                                 {"Middle mouse", "Pan"},
+                                 {"Wheel", "Zoom (toward the cursor)"},
+                                 {"F", "Frame selected"},
+                                 {"W / E / R", "Move / rotate / scale gizmo"},
+                                 {"Left drag", "Box select (Ctrl / Shift adds)"},
+                                 {"Ctrl / Shift + click", "Add or remove"},
+                                 {"Num 1 / 3 / 7 (+Ctrl)", "Front / right / top view (opposite)"},
+                                 {"Num 5", "Orthographic on / off"},
+                                 {"Ctrl+1..9 / 1..9", "Save / recall a camera bookmark"},
+                                 {"End", "Drop the selection to the floor"},
+                                 {"Ctrl+Shift + drag gizmo", "Snap to surface"}};
+        if (ImGui::BeginTable("##keys", 2, ImGuiTableFlags_SizingFixedFit)) {
+            for (auto& r : rows) {
+                ImGui::TableNextRow();
+                ImGui::TableSetColumnIndex(0);
+                ImGui::TextUnformatted(r[0]);
+                ImGui::TableSetColumnIndex(1);
+                ImGui::TextDisabled("%s", r[1]);
+            }
+            ImGui::EndTable();
+        }
+        ImGui::EndTooltip();
+    }
+    const ImVec2 end = ImGui::GetItemRectMax();
+    ImGui::PopStyleVar(6);
+
+    const ImVec2 m = ImGui::GetMousePos();
+    const bool over = m.x >= start.x - 4.0f && m.y >= start.y - 4.0f && m.x <= end.x + 4.0f && m.y <= end.y + 4.0f;
+    return over || menuOpen;
+}
+
+bool drawAxisGizmo(Editor& ed, ImDrawList* dl, ImVec2 center, float radius, const mat4& view) {
+    Editor::ViewportState& v = ed.viewport();
+    const ImVec2 mouse = ImGui::GetMousePos();
+    const float dx = mouse.x - center.x, dy = mouse.y - center.y;
+    const bool hovered = v.hovered && dx * dx + dy * dy <= (radius + 8.0f) * (radius + 8.0f);
+    if (hovered) dl->AddCircleFilled(center, radius + 8.0f, rgba(1, 1, 1, 0.08f), 48);
+
+    struct Handle {
+        int axis;     // 0 x, 1 y, 2 z
+        bool positive;
+        ImVec2 at;
+        float depth;  // view-space z (larger = nearer the viewer)
+    };
+    const mat3 rot(view);
+    Handle handles[6];
+    int n = 0;
+    for (int i = 0; i < 3; ++i) {
+        vec3 axis{0.0f};
+        axis[i] = 1.0f;
+        const vec3 d = rot * axis;
+        for (int sign = 0; sign < 2; ++sign) {
+            const float k = sign == 0 ? 1.0f : -1.0f;
+            handles[n++] = {i, sign == 0, ImVec2(center.x + d.x * k * radius, center.y - d.y * k * radius), d.z * k};
+        }
+    }
+    std::sort(handles, handles + 6, [](const Handle& a, const Handle& b) { return a.depth < b.depth; });
+    const vec3 colors[3] = {{0.93f, 0.30f, 0.33f}, {0.45f, 0.80f, 0.25f}, {0.27f, 0.52f, 0.95f}};
+    const float r = std::max(7.0f, radius * 0.24f);
+
+    // Which handle the mouse is on (the nearest one wins).
+    int hot = -1;
+    if (hovered) {
+        for (int i = 5; i >= 0; --i) {
+            const float hx = mouse.x - handles[i].at.x, hy = mouse.y - handles[i].at.y;
+            if (hx * hx + hy * hy <= r * r * 1.3f) {
+                hot = i;
+                break;
+            }
+        }
+    }
+    for (int i = 0; i < 6; ++i) {
+        const Handle& h = handles[i];
+        const vec3 c = colors[h.axis];
+        const float fade = 0.55f + 0.45f * math::saturate(h.depth * 0.5f + 0.5f);
+        if (h.positive) {
+            dl->AddLine(center, h.at, rgba(c.r, c.g, c.b, 0.9f * fade), 2.0f);
+            dl->AddCircleFilled(h.at, r, rgba(c.r * fade, c.g * fade, c.b * fade, 1.0f), 24);
+            if (i == hot) dl->AddCircle(h.at, r + 1.0f, rgba(1, 1, 1, 0.95f), 24, 2.0f);
+            const char label[2] = {static_cast<char>('X' + h.axis), 0};
+            const ImVec2 ts = ImGui::CalcTextSize(label);
+            dl->AddText(ImVec2(h.at.x - ts.x * 0.5f, h.at.y - ts.y * 0.5f), rgba(0.05f, 0.05f, 0.06f, 1.0f), label);
+        } else {
+            dl->AddCircleFilled(h.at, r * 0.8f, rgba(c.r, c.g, c.b, 0.25f * fade), 24);
+            dl->AddCircle(h.at, r * 0.8f, rgba(c.r, c.g, c.b, 0.85f * fade), 24, 1.5f);
+            if (i == hot) dl->AddCircleFilled(h.at, r * 0.8f, rgba(c.r, c.g, c.b, 0.6f), 24);
+        }
+    }
+    // Centre: orthographic toggle.
+    const float cr = r * 0.75f;
+    const bool centerHot = hovered && hot < 0 && dx * dx + dy * dy <= cr * cr * 1.5f;
+    if (hovered) dl->AddCircleFilled(center, cr, rgba(1, 1, 1, centerHot ? 0.35f : 0.12f), 24);
+    if (centerHot) ImGui::SetTooltip(v.camera.orthographic ? "Switch to perspective (Num 5)" : "Switch to orthographic (Num 5)");
+    else if (hot >= 0) {
+        static const char* names[3][2] = {{"Left", "Right"}, {"Bottom", "Top"}, {"Back", "Front"}};
+        ImGui::SetTooltip("%s view", names[handles[hot].axis][handles[hot].positive ? 1 : 0]);
+    }
+
+    if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ed.playing()) {
+        if (centerHot) {
+            ed.setOrthographic(!v.camera.orthographic);
+        } else if (hot >= 0) {
+            // Clicking an axis looks along it from that side, e.g. +Y = from above.
+            static const ViewAxis views[3][2] = {{ViewAxis::Left, ViewAxis::Right}, {ViewAxis::Bottom, ViewAxis::Top}, {ViewAxis::Back, ViewAxis::Front}};
+            ed.setViewAxis(views[handles[hot].axis][handles[hot].positive ? 1 : 0]);
+        }
+    }
+    return hovered;
+}
+
+void drawViewportStats(Editor& ed, ImDrawList* dl, ImVec2 topRight) {
+    const FrameTiming& t = ed.app().timing();
+    const RenderStats& r = ed.app().renderer().stats();
+    char lines[8][64];
+    int n = 0;
+    const double ms = t.fps > 0.0 ? 1000.0 / t.fps : t.frameSeconds * 1000.0; // smoothed, like the status bar
+    std::snprintf(lines[n++], 64, "%.0f FPS  %.2f ms", t.fps, ms);
+    std::snprintf(lines[n++], 64, "Draw calls  %u", r.drawCalls);
+    std::snprintf(lines[n++], 64, "Triangles  %u", r.triangles);
+    std::snprintf(lines[n++], 64, "Instances  %u", r.instances);
+    std::snprintf(lines[n++], 64, "Lights  %u  (%u shadowed)", r.lights, r.shadowedLights);
+    std::snprintf(lines[n++], 64, "Render  %d x %d", r.renderSize.x, r.renderSize.y);
+    std::snprintf(lines[n++], 64, "Entities  %zu", ed.world().size());
+    const float s = scale();
+    const float lh = ImGui::GetTextLineHeight() + 1.0f * s;
+    float w = 0.0f;
+    for (int i = 0; i < n; ++i) w = std::max(w, ImGui::CalcTextSize(lines[i]).x);
+    const ImVec2 a(topRight.x - w - 16.0f * s, topRight.y), b(topRight.x, topRight.y + lh * n + 10.0f * s);
+    dl->AddRectFilled(a, b, rgba(0.05f, 0.06f, 0.07f, 0.72f), 5.0f * s);
+    const ImU32 fpsColor = ms < 17.0 ? rgba(0.45f, 0.9f, 0.45f, 1.0f) : ms < 34.0 ? rgba(1.0f, 0.8f, 0.3f, 1.0f) : rgba(1.0f, 0.4f, 0.35f, 1.0f);
+    for (int i = 0; i < n; ++i) {
+        const float tw = ImGui::CalcTextSize(lines[i]).x;
+        dl->AddText(ImVec2(b.x - 8.0f * s - tw, a.y + 5.0f * s + lh * i), i == 0 ? fpsColor : rgba(0.85f, 0.87f, 0.9f, 0.95f), lines[i]);
+    }
+}
+
+} // namespace sd::editor

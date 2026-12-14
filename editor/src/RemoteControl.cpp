@@ -278,6 +278,8 @@ Json cameraJson(const Camera& cam) {
     j["fovYDegrees"] = math::degrees(cam.fovY);
     j["near"] = cam.nearPlane;
     j["far"] = cam.farPlane;
+    j["orthographic"] = cam.orthographic;
+    if (cam.orthographic) j["orthoSize"] = cam.orthoSize;
     return j;
 }
 
@@ -293,6 +295,8 @@ void applyCamera(Camera& cam, const Json& p) {
     if (auto it = p.find("fovYDegrees"); it != p.end() && it->is_number()) cam.fovY = math::radians(it->get<float>());
     if (auto it = p.find("near"); it != p.end() && it->is_number()) cam.nearPlane = it->get<float>();
     if (auto it = p.find("far"); it != p.end() && it->is_number()) cam.farPlane = it->get<float>();
+    if (auto it = p.find("orthographic"); it != p.end() && it->is_boolean()) cam.orthographic = it->get<bool>();
+    if (auto it = p.find("orthoSize"); it != p.end() && it->is_number()) cam.orthoSize = std::max(0.01f, it->get<float>());
 }
 
 int levelFromName(const std::string& s) {
@@ -642,8 +646,20 @@ const std::map<std::string, Handler>& commands() {
         {"set_view_camera",
          [](Call& c) {
              auto& v = c.ed.viewport();
+             c.ed.finishCameraMove();
              if (c.has("throughGameCamera")) v.gameCamera = c.get<bool>("throughGameCamera", false);
+             if (c.has("view")) {
+                 const std::string name = c.str("view");
+                 bool known = false;
+                 for (int i = 0; i <= static_cast<int>(ViewAxis::Right); ++i)
+                     if (name == viewAxisName(static_cast<ViewAxis>(i)) || (i == 0 && name == "persp")) {
+                         c.ed.setViewAxis(static_cast<ViewAxis>(i), false);
+                         known = true;
+                     }
+                 if (!known) throw CommandError("'view' must be Perspective, Top, Bottom, Front, Back, Left or Right");
+             }
              applyCamera(v.camera, c.params);
+             if (!v.camera.orthographic && v.viewAxis != ViewAxis::Perspective) v.viewAxis = ViewAxis::Perspective;
              vec3 f = v.camera.forward();
              v.yaw = std::atan2(-f.x, -f.z);
              v.pitch = std::asin(math::clamp(f.y, -1.0f, 1.0f));

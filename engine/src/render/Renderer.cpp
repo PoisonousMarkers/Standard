@@ -206,6 +206,17 @@ void Renderer::createPipelines() {
     info.target_info.num_color_targets = 1;
     m_opaquePipeline = SDL_CreateGPUGraphicsPipeline(dev, &info);
 
+    // Wireframe (RenderSettings::wireframe): the lit pass as see-through triangle edges.
+    // Optional: devices without a line fill mode just don't get it.
+    {
+        SDL_GPUGraphicsPipelineCreateInfo wf = info;
+        wf.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_LINE;
+        wf.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+        wf.depth_stencil_state.enable_depth_test = false;
+        m_wireframePipeline = SDL_CreateGPUGraphicsPipeline(dev, &wf);
+        if (!m_wireframePipeline) SD_WARN("No wireframe pipeline on this device: {}", SDL_GetError());
+    }
+
     // Transparent: blended, sorted, no depth write.
     hdrTarget.blend_state = alphaBlend();
     info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS;
@@ -363,6 +374,8 @@ void Renderer::releasePipelines() {
         if (*p) SDL_ReleaseGPUGraphicsPipeline(dev, *p);
         *p = nullptr;
     }
+    if (m_wireframePipeline) SDL_ReleaseGPUGraphicsPipeline(dev, m_wireframePipeline);
+    m_wireframePipeline = nullptr;
 }
 
 // --- Resources ---------------------------------------------------------------------------

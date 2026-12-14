@@ -121,6 +121,7 @@ void Editor::onAttach(Application& app) {
 
 void Editor::onDetach() {
     if (!m_app) return;
+    restoreViewRender();
     m_remote.reset();
     m_app->renderer().setUiPass({});
     SDL_WaitForGPUIdle(m_app->gpu().handle());
@@ -651,6 +652,7 @@ void Editor::updatePlayMouse() {
 }
 
 void Editor::onFrame(float dt) {
+    restoreViewRender(); // the viewport's shading overrides were for last frame's draw only
     finishCapture();
     if (m_stopRequested) {
         m_stopRequested = false;
@@ -730,7 +732,9 @@ bool Editor::onRender(Renderer& renderer, float alpha) {
     (void)alpha;
     if (m_mode != Mode::Edit) return false; // the game renders itself (into the viewport texture)
     const Camera& cam = m_view.gameCamera ? m_settings.camera : m_view.camera;
-    renderer.beginFrame(cam, m_settings.environment);
+    Environment env = m_settings.environment;
+    applyViewRender(renderer, env); // shading mode and view toggles, undone next frame
+    renderer.beginFrame(cam, env);
     applyHidden(true); // editor-only visibility: switched off just for this draw
     world().render(renderer, 1.0f);
     applyHidden(false);

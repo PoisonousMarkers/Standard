@@ -93,10 +93,11 @@ R"JSON([
  "inputSchema":{"type":"object","properties":{}}},
 {"name":"get_view_camera","editor":true,"description":"The editor viewport's camera (not saved with the scene).",
  "inputSchema":{"type":"object","properties":{}}},
-{"name":"set_view_camera","editor":true,"description":"Move the editor viewport camera, e.g. before a screenshot: position, lookAt, rotationEuler (degrees), fovYDegrees; throughGameCamera shows the scene's game camera instead.",
+{"name":"set_view_camera","editor":true,"description":"Move the editor viewport camera, e.g. before a screenshot: view (Perspective, Top, Bottom, Front, Back, Left, Right; the fixed views are orthographic), position, lookAt, rotationEuler (degrees), fovYDegrees, orthographic, orthoSize (half the view height in metres); throughGameCamera shows the scene's game camera instead.",
  "inputSchema":{"type":"object","properties":{
    "position":{"type":"array","items":{"type":"number"}},"lookAt":{"type":"array","items":{"type":"number"}},
-   "rotationEuler":{"type":"array","items":{"type":"number"}},"fovYDegrees":{"type":"number"},"throughGameCamera":{"type":"boolean"}}}},
+   "rotationEuler":{"type":"array","items":{"type":"number"}},"fovYDegrees":{"type":"number"},"throughGameCamera":{"type":"boolean"},
+   "view":{"type":"string","enum":["Perspective","Top","Bottom","Front","Back","Left","Right"]},"orthographic":{"type":"boolean"},"orthoSize":{"type":"number"}}}},
 {"name":"focus_entity","editor":true,"description":"Select an entity and frame it in the viewport.",
  "inputSchema":{"type":"object","properties":{"entity":{"type":["integer","string"]}}}},
 

@@ -215,6 +215,7 @@ public:
     void setUiPass(UiPass pass) { m_uiPass = std::move(pass); }
 
     const RenderStats& stats() const { return m_stats; } // from the last finished frame
+    bool supportsWireframe() const { return m_wireframePipeline != nullptr; }
     ivec2 frameSize() const { return {static_cast<int>(m_width), static_cast<int>(m_height)}; }
     GpuDevice& device() const { return m_device; }
     // Hot reload: loadTexture / loadModel register their files here (the Application sets it).
@@ -292,7 +293,7 @@ private:
     void ensureCascades();
     bool skyVisible() const {
         return m_env.sky && m_env.sun && glm::length(m_env.sunDirection) > 1e-5f &&
-               m_settings.debugView == RenderSettings::Debug::None;
+               (m_settings.debugView == RenderSettings::Debug::None || m_settings.debugView == RenderSettings::Debug::Lighting);
     }
     void drawSky(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const void* frameConstants, u32 size);
     void passPrepass(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
@@ -318,6 +319,7 @@ private:
 
     // Pipelines
     SDL_GPUGraphicsPipeline* m_opaquePipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_wireframePipeline = nullptr; // optional (line fill mode)
     SDL_GPUGraphicsPipeline* m_transparentPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_prepassPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_shadowPipeline = nullptr;
