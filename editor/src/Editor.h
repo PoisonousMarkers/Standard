@@ -13,6 +13,9 @@
 #include "gameplay/GameData.h"
 #include "scene/Reflection.h"
 #include "scene/SceneFile.h"
+#include "Commands.h"
+#include "EditorIcons.h"
+#include "Prefs.h"
 #include <deque>
 #include <functional>
 #include <memory>
@@ -25,6 +28,13 @@ struct ImGuiContext;
 namespace sd::editor {
 
 enum class Mode { Edit, Play, Paused };
+
+// Transient message in the corner of the editor (see Editor::notify).
+enum class NotifyKind { Info, Success, Warning, Error };
+
+// What the command palette lists: editor commands (Ctrl+Shift+P), entities and
+// scenes (Ctrl+P), or only scene files (Ctrl+O).
+enum class PaletteMode { Commands, GoTo, Scenes };
 
 struct EditorOptions {
     // Folder that holds the project's assets (scenes, sounds...). Scenes are
@@ -40,6 +50,8 @@ struct EditorOptions {
     int autoPlayAfterFrames = 0;
     // Windows to bring to the front after the first frames ("Game Data,Inspector"), for captures.
     std::string focusWindow;
+    // Editor preferences file; "" = editor_prefs.json next to the executable.
+    std::string prefsPath;
     // Called once after the first scene is open (e.g. to build a sample scene).
     std::function<void(class Editor&)> onStart;
 };
@@ -137,6 +149,25 @@ public:
     void clearLog();
     void requestExit() { m_exitRequested = true; }
 
+    // --- Commands, preferences, notifications (EditorUi.cpp) ---
+    CommandRegistry& commands() { return m_commands; }
+    bool runCommand(const std::string& id) { return m_commands.run(*this, id); }
+    // Shows a short message in the corner (and logs it). Call on save / open / errors.
+    void notify(const std::string& text, NotifyKind kind = NotifyKind::Info);
+    EditorPrefs& prefs() { return m_prefs; }
+    const std::string& prefsPath() const { return m_prefsPath; }
+    bool savePrefs();
+    void applyPrefs() { m_styleDirty = true; } // re-applies theme / scale before the next frame
+    void openCommandPalette(PaletteMode mode, const std::string& query = {});
+    void showPreferences(bool show = true) { m_showPrefs = show; }
+    void openMenu(const std::string& name) { m_openMenu = name; } // e.g. "File" (for captures)
+    void showShortcuts(bool show = true) { m_showShortcuts = show; }
+    void resetLayout();
+    // Backup written while the scene has unsaved changes: <scene>.autosave.json next
+    // to the scene (never the scene itself). Removed after a successful save.
+    std::string autosavePath() const;
+    bool writeAutosave();
+
     // --- Viewport (Viewport.cpp) ---
     struct ViewportState {
         Camera camera;            // the editor's own fly camera (not saved with the scene)
@@ -175,6 +206,12 @@ private:
     friend void drawViewport(Editor& ed);
 
     void setupStyle();
+    void registerCommands();
+    void drawCommandPalette();
+    void drawPreferences();
+    void drawShortcuts();
+    void drawNotifications();
+    void updateAutosave(float dt);
     void drawDockspace();
     void drawMenuBar();
     void drawToolbar();
@@ -238,6 +275,35 @@ private:
     bool m_firstLayout = true;
     u64 m_frames = 0;
     std::string m_lastTitle;
+
+    // Look, commands and preferences (EditorUi.cpp)
+    CommandRegistry m_commands;
+    EditorPrefs m_prefs;
+    std::string m_prefsPath;
+    float m_dpiScale = 1.0f;
+    bool m_styleDirty = false;
+    bool m_showPrefs = false;
+    bool m_showShortcuts = false;
+    std::string m_openMenu;
+    float m_autosaveTimer = 0.0f;
+    struct Toast {
+        std::string text;
+        NotifyKind kind = NotifyKind::Info;
+        double time = 0.0; // seconds shown so far
+        int id = 0;
+    };
+    std::deque<Toast> m_toasts;
+    int m_toastCounter = 0;
+    struct PaletteState {
+        bool request = false;
+        bool focusInput = false;
+        PaletteMode mode = PaletteMode::Commands;
+        std::string query;
+        int selected = 0;
+        bool scrollToSelected = false;
+        std::vector<std::string> scenes;      // project scene files (relative), refreshed on open
+        std::vector<std::string> recentCommands; // most recent first
+    } m_palette;
 };
 
 // A plain coloured material (brace-initialising Material warns now that it has texture members).
@@ -271,17 +337,21 @@ void registerComponentInspector(const std::string& componentName, ComponentInspe
 // Inspectors for the engine's gameplay components (GameplayWidgets.cpp).
 void registerGameplayInspectors();
 
-// Window names, shared by the dock layout and the View menu.
-inline constexpr const char* kViewportWindow = "Viewport";
-inline constexpr const char* kHierarchyWindow = "Hierarchy";
-inline constexpr const char* kInspectorWindow = "Inspector";
-inline constexpr const char* kAssetsWindow = "Assets";
-inline constexpr const char* kConsoleWindow = "Console";
-inline constexpr const char* kSceneWindow = "Scene";
-inline constexpr const char* kStatsWindow = "Stats";
-inline constexpr const char* kRenderWindow = "Render";
-inline constexpr const char* kGameDataWindow = "Game Data";
-inline constexpr const char* kFlagsWindow = "Flags";
+// Window names, shared by the dock layout and the View menu. "Label###Id": the part
+// after ### is the window's stable id (dock layout, SetWindowFocus, FindWindowByName),
+// the part before it is the tab title (with its icon).
+inline constexpr const char* kViewportWindow = ICON_FA_CUBES " Viewport###Viewport";
+inline constexpr const char* kHierarchyWindow = ICON_FA_LIST " Hierarchy###Hierarchy";
+inline constexpr const char* kInspectorWindow = ICON_FA_CIRCLE_INFO " Inspector###Inspector";
+inline constexpr const char* kAssetsWindow = ICON_FA_FOLDER_OPEN " Assets###Assets";
+inline constexpr const char* kConsoleWindow = ICON_FA_TERMINAL " Console###Console";
+inline constexpr const char* kSceneWindow = ICON_FA_MOUNTAIN_SUN " Scene###Scene";
+inline constexpr const char* kStatsWindow = ICON_FA_CHART_LINE " Stats###Stats";
+inline constexpr const char* kRenderWindow = ICON_FA_SLIDERS " Render###Render";
+inline constexpr const char* kGameDataWindow = ICON_FA_DATABASE " Game Data###Game Data";
+inline constexpr const char* kFlagsWindow = ICON_FA_FLAG " Flags###Flags";
+// The window constant for a plain panel name ("Game Data", "Inspector"), or the name itself.
+const char* panelWindow(const std::string& name);
 
 // Console log capture (Panels.cpp): installs an spdlog sink that keeps the last
 // few thousand lines.

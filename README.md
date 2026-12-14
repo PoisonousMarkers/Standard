@@ -50,8 +50,12 @@ cmake --build --preset windows-debug --target editor
 - **Inspector:** every component on the selected entity, with Add Component.
 - **Assets:** project files (double-click a scene to open it, play .wav files) and the mesh list (drag a mesh into the viewport or onto a Mesh field).
 - **Scene:** which game scene runs on Play, the environment (colours, fog) and the game camera.
-- **Play (F5 or Ctrl+P):** copies the scene into the game's registered scene class and runs it in the viewport (click it to give the game the keyboard). Stop throws away everything that happened while playing. Esc in a game ends Play instead of closing the editor.
+- **Play (F5 or Alt+P; F6 pause, F7 step, Shift+F5 stop):** copies the scene into the game's registered scene class and runs it in the viewport (click it to give the game the keyboard). Stop throws away everything that happened while playing; the editor's frame is tinted while playing (Preferences). Esc in a game ends Play instead of closing the editor.
+- **Command palette (Ctrl+Shift+P):** fuzzy search over every editor command. **Ctrl+P** goes to an entity (selects and frames it) or opens a scene; **Ctrl+O** lists the project's scenes. Help > Keyboard Shortcuts (F1) lists everything.
+- **Preferences (Edit > Preferences, Ctrl+,):** dark / light theme, accent colour, UI scale, play-mode tint, autosave interval (a `<scene>.autosave.json` backup next to the scene, never the scene itself) and the default fly speed. Saved with the recent scenes in `editor_prefs.json` next to `editor_layout.ini`.
 - Ctrl+S save, Ctrl+Shift+S save as, Ctrl+N new, Ctrl+Z / Ctrl+Y undo and redo, Ctrl+D duplicate, Ctrl+C / Ctrl+V copy and paste, Delete.
+- Commands are registered in `ed.commands()` (id, label, icon, shortcut, action), so a game can add its own to the command palette: `ed.commands().add({.id = "game.bake", .label = "Bake", .run = [](sd::editor::Editor& ed) { ... }}); ed.runCommand("game.bake");`
+- UI fonts: [Inter](https://github.com/rsms/inter) and [Font Awesome 6 Free](https://fontawesome.com) Solid icons (both SIL OFL 1.1, in `editor/fonts` with their licences; icon names from [IconFontCppHeaders](https://github.com/juliettef/IconFontCppHeaders), zlib). Without them the editor falls back to ImGui's built-in font.
 
 ### Making a game editable
 

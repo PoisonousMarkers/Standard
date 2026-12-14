@@ -1,6 +1,7 @@
 // Inspector and Scene settings panels: generic component editing driven by the
 // reflection registry (scene/Reflection.h), with undo recorded before each change.
 #include "Editor.h"
+#include "Theme.h"
 #include "render/RenderSettings.h"
 #include "scene/SettingsReflection.h"
 #include <imgui.h>
@@ -399,7 +400,10 @@ bool drawComponent(Editor& ed, Entity entity, const ComponentInfo& info, void* d
     ImGui::PushID(info.name.c_str());
     // Remember the right edge before the header so the remove button lines up.
     float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
-    bool open = ImGui::CollapsingHeader(info.name.c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap);
+    theme::pushHeaderColors();
+    bool open = ImGui::CollapsingHeader(theme::componentHeaderLabel(info.name).c_str(),
+                                        ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap);
+    theme::popHeaderColors();
     bool remove = false;
     if (info.removable) {
         if (ImGui::BeginPopupContextItem("component_ctx")) {
@@ -408,7 +412,9 @@ bool drawComponent(Editor& ed, Entity entity, const ComponentInfo& info, void* d
         }
         float w = ImGui::GetFrameHeight();
         ImGui::SameLine(right - w);
-        if (ImGui::SmallButton("x")) remove = true;
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+        if (ImGui::SmallButton(theme::fonts().icons ? ICON_FA_XMARK : "x")) remove = true;
+        ImGui::PopStyleColor();
         ImGui::SetItemTooltip("Remove %s", info.name.c_str());
     }
     if (open && !remove) {
@@ -555,8 +561,15 @@ void drawSceneSettings(Editor& ed) {
         }
         ImGui::EndTable();
     };
-    if (ImGui::CollapsingHeader("Environment", ImGuiTreeNodeFlags_DefaultOpen)) drawStruct(environmentInfo(), &env, "env");
-    if (ImGui::CollapsingHeader("Post Processing")) drawStruct(postProcessInfo(), &env.post, "post");
+    theme::pushHeaderColors();
+    const bool envOpen = ImGui::CollapsingHeader(theme::label(ICON_FA_SUN, "Environment").append("###Environment").c_str(),
+                                                 ImGuiTreeNodeFlags_DefaultOpen);
+    theme::popHeaderColors();
+    if (envOpen) drawStruct(environmentInfo(), &env, "env");
+    theme::pushHeaderColors();
+    const bool postOpen = ImGui::CollapsingHeader(theme::label(ICON_FA_WAND_MAGIC_SPARKLES, "Post Processing").append("###Post Processing").c_str());
+    theme::popHeaderColors();
+    if (postOpen) drawStruct(postProcessInfo(), &env.post, "post");
 
     ImGui::SeparatorText("Game camera");
     Camera& cam = s.camera;

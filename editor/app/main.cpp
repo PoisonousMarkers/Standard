@@ -7,7 +7,10 @@
 // Test options: --capture-ui FILE --ui-frames N (save the whole editor window after
 // N frames, then quit), --autoplay N (press Play after N frames), --self-test,
 // --focus WINDOW (e.g. "Game Data"), --game-data-tab TAB (Items, NPCs, Sequences),
-// --select NAME, --rebuild-example (rebuild and save the example scene and data).
+// --select NAME, --rebuild-example (rebuild and save the example scene and data),
+// --palette commands|goto|scenes [--palette-query TEXT] (open the command palette),
+// --preferences, --shortcuts (open those windows), --theme dark|light, --notify TEXT, --menu NAME,
+// --prefs-file FILE (editor preferences to use instead of editor_prefs.json).
 //
 // This app also registers a tiny example game so Play does something: entities
 // with Spin rotate, Bob makes them float, and the entity named "Player" moves
@@ -16,6 +19,7 @@
 // type the same way (see registerExampleGame) and attaches the Editor.
 #include <Standard.h>
 #include "Editor.h"
+#include "Theme.h"
 #include "scene/SceneRegistry.h"
 #include <SDL3/SDL_main.h>
 #include <cmath>
@@ -481,6 +485,63 @@ void runSelfTest(editor::Editor& ed) {
     check(activeGameplay() == nullptr, "stop ends the GameplaySystem");
     std::string tmp = ed.projectDir() + "selftest.scene.json";
     check(ed.saveSceneAs(tmp), "save");
+    check(!ed.prefs().recentScenes.empty() && ed.prefs().recentScenes.front() == ed.scenePath(), "save adds the scene to recent scenes");
+
+    // Command registry: built-in commands run by id, custom ones can be added.
+    check(ed.commands().find("file.save") && ed.commands().find("edit.undo") && ed.commands().find("play.toggle") &&
+              ed.commands().find("view.commandPalette") && ed.commands().find("view.resetLayout"),
+          "command registry has the built-in commands");
+    const size_t beforeCommand = count();
+    check(ed.runCommand("entity.create.cube") && count() == beforeCommand + 1, "run a command by id (create cube)");
+    check(ed.runCommand("edit.undo") && count() == beforeCommand, "run undo by id");
+    check(!ed.runCommand("no.such.command"), "an unknown command id is refused");
+    bool customRan = false;
+    ed.commands().add({.id = "selftest.custom", .label = "Self-test", .run = [&](editor::Editor&) { customRan = true; }});
+    ed.commands().add({.id = "selftest.disabled", .label = "Disabled", .run = [&](editor::Editor&) { customRan = false; },
+                       .enabled = [](editor::Editor&) { return false; }});
+    check(ed.runCommand("selftest.custom") && customRan && !ed.runCommand("selftest.disabled") && customRan,
+          "custom commands run; disabled ones don't");
+    check(ed.runCommand("play.toggle") && ed.playing() && ed.runCommand("play.toggle") && !ed.playing(), "play toggle by id");
+    check(editor::fuzzyScore("svs", "Save Scene As") > 0 && editor::fuzzyScore("xyz", "Save Scene") < 0 &&
+              editor::fuzzyScore("rel", "Relic") > editor::fuzzyScore("rel", "Point Light Relay"),
+          "fuzzy matching");
+
+    // Preferences round trip.
+    {
+        editor::EditorPrefs p;
+        p.uiScale = 1.25f;
+        p.theme = editor::ThemeKind::Light;
+        p.accent[0] = 0.5f;
+        p.playModeTint = false;
+        p.autosaveMinutes = 3.0f;
+        p.flySpeed = 12.5f;
+        p.addRecent("/a.scene.json");
+        p.addRecent("/b.scene.json");
+        p.addRecent("/a.scene.json");
+        std::string prefsFile = ed.projectDir() + "selftest-prefs.json";
+        editor::EditorPrefs q;
+        check(p.save(prefsFile) && q.load(prefsFile) && q == p && q.recentScenes.size() == 2 && q.recentScenes.front() == "/a.scene.json",
+              "preferences save and load");
+        std::remove(prefsFile.c_str());
+    }
+
+    // Autosave writes a backup next to the scene and never the scene itself; saving removes it.
+    {
+        ed.createEntity("sphere");
+        const std::string backup = ed.autosavePath();
+        std::ifstream sceneBefore(ed.scenePath());
+        std::string before((std::istreambuf_iterator<char>(sceneBefore)), std::istreambuf_iterator<char>());
+        check(backup != ed.scenePath() && ed.writeAutosave() && std::filesystem::exists(backup) && fileHas(ed.scenePath(), before) &&
+                  !fileHas(ed.scenePath(), "\"Sphere\"") && fileHas(backup, "\"Sphere\""),
+              "autosave writes a backup next to the scene");
+        ed.undo();
+        check(ed.saveScene() && !std::filesystem::exists(backup), "saving removes the autosave backup");
+    }
+
+    // Fonts: Inter with the icon font merged in.
+    check(editor::theme::fonts().loaded && editor::theme::fonts().icons && ImGui::GetIO().Fonts->Fonts[0]->IsGlyphInFont(0xf04b),
+          "UI and icon fonts load");
+
     check(ed.openScene(tmp) && count() == start, "reopen");
     std::remove(tmp.c_str());
     SD_INFO("self-test {} ({} failures)", failures ? "FAILED" : "passed", failures);
@@ -508,20 +569,44 @@ int main(int argc, char** argv) {
     bool selfTest = false;
     for (int i = 1; i < argc; ++i)
         if (!std::strcmp(argv[i], "--self-test")) selfTest = true;
-    std::string selectName, gameDataTab;
-    bool rebuildExample = false;
+    std::string selectName, gameDataTab, palette, paletteQuery, theme, notifyText, menu;
+    bool rebuildExample = false, showPrefs = false, showShortcuts = false;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--select") && i + 1 < argc) selectName = argv[++i];
+        else if (!std::strcmp(argv[i], "--palette") && i + 1 < argc) palette = argv[++i];
+        else if (!std::strcmp(argv[i], "--palette-query") && i + 1 < argc) paletteQuery = argv[++i];
+        else if (!std::strcmp(argv[i], "--preferences")) showPrefs = true;
+        else if (!std::strcmp(argv[i], "--shortcuts")) showShortcuts = true;
+        else if (!std::strcmp(argv[i], "--theme") && i + 1 < argc) theme = argv[++i];
+        else if (!std::strcmp(argv[i], "--notify") && i + 1 < argc) notifyText = argv[++i];
+        else if (!std::strcmp(argv[i], "--menu") && i + 1 < argc) menu = argv[++i];
+        else if (!std::strcmp(argv[i], "--prefs-file") && i + 1 < argc) options.prefsPath = argv[++i];
         else if (!std::strcmp(argv[i], "--focus") && i + 1 < argc) options.focusWindow = argv[++i];
         else if (!std::strcmp(argv[i], "--game-data-tab") && i + 1 < argc) gameDataTab = argv[++i];
         else if (!std::strcmp(argv[i], "--rebuild-example")) rebuildExample = true;
     }
-    options.onStart = [sceneGiven, selectName, selfTest, gameDataTab, rebuildExample](editor::Editor& ed) {
+    // The self-test must not touch the user's preferences (recent scenes etc.).
+    if (selfTest && options.prefsPath.empty())
+        options.prefsPath = (std::filesystem::temp_directory_path() / "sd_editor_selftest_prefs.json").string();
+    options.onStart = [=](editor::Editor& ed) {
         g_editorData = &ed.gameData();
         // First run: the example scene doesn't exist yet, so build and save it.
         if (rebuildExample || (!sceneGiven && ed.scenePath().empty())) buildExampleScene(ed, rebuildExample);
         if (!gameDataTab.empty()) editor::requestGameDataTab(gameDataTab);
         if (!selectName.empty()) ed.select(ed.world().findByName(selectName));
+        if (!theme.empty()) {
+            ed.prefs().theme = theme == "light" ? editor::ThemeKind::Light : editor::ThemeKind::Dark;
+            ed.applyPrefs();
+        }
+        if (showPrefs) ed.showPreferences(true);
+        if (showShortcuts) ed.showShortcuts(true);
+        if (!palette.empty())
+            ed.openCommandPalette(palette == "goto" ? editor::PaletteMode::GoTo
+                                  : palette == "scenes" ? editor::PaletteMode::Scenes
+                                                        : editor::PaletteMode::Commands,
+                                  paletteQuery);
+        if (!notifyText.empty()) ed.notify(notifyText, editor::NotifyKind::Success);
+        if (!menu.empty()) ed.openMenu(menu);
         if (selfTest) runSelfTest(ed);
     };
 
