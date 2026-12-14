@@ -1,6 +1,7 @@
 #include "render/Mesh.h"
 #include "rhi/GpuDevice.h"
 #include <SDL3/SDL_gpu.h>
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -106,6 +107,46 @@ MeshData sphere(float radius, int segments, int rings) {
 
 } // namespace primitives
 
+std::vector<AABB> computeJointBounds(const MeshData& data) {
+    std::vector<AABB> bounds;
+    if (!data.skinned()) return bounds;
+    const AABB none{vec3(std::numeric_limits<float>::max()), vec3(std::numeric_limits<float>::lowest())};
+    for (size_t i = 0; i < data.vertices.size(); ++i) {
+        const SkinVertex& sv = data.skin[i];
+        for (int k = 0; k < 4; ++k) {
+            if (sv.weights[k] <= 0.0f) continue;
+            if (sv.joints[k] >= bounds.size()) bounds.resize(static_cast<size_t>(sv.joints[k]) + 1, none);
+            AABB& b = bounds[sv.joints[k]];
+            b.min = glm::min(b.min, data.vertices[i].position);
+            b.max = glm::max(b.max, data.vertices[i].position);
+        }
+    }
+    return bounds;
+}
+
+AABB skinnedBounds(const std::vector<AABB>& jointBounds, std::span<const mat4> skinMatrices, const mat4& model,
+                   const AABB& fallback) {
+    AABB out{vec3(std::numeric_limits<float>::max()), vec3(std::numeric_limits<float>::lowest())};
+    bool any = false;
+    const size_t count = std::min(jointBounds.size(), skinMatrices.size());
+    for (size_t j = 0; j < count; ++j) {
+        const AABB& b = jointBounds[j];
+        if (b.min.x > b.max.x) continue;
+        // A skinned vertex is a weighted average of where each of its joints would put it,
+        // so it stays inside the union of the joints' transformed boxes.
+        const mat4 m = model * skinMatrices[j];
+        const vec3 c = vec3(m * vec4((b.min + b.max) * 0.5f, 1.0f));
+        const vec3 e = (b.max - b.min) * 0.5f;
+        vec3 r(0.0f);
+        for (int i = 0; i < 3; ++i)
+            for (int a = 0; a < 3; ++a) r[i] += std::abs(m[a][i]) * e[a];
+        out.min = glm::min(out.min, c - r);
+        out.max = glm::max(out.max, c + r);
+        any = true;
+    }
+    return any ? out : fallback;
+}
+
 Mesh::Mesh(GpuDevice& device, const MeshData& data) : m_device(device.handle()) {
     m_indexCount = static_cast<u32>(data.indices.size());
     m_bounds = data.bounds();
@@ -115,11 +156,18 @@ Mesh::Mesh(GpuDevice& device, const MeshData& data) : m_device(device.handle()) 
     m_indexBuffer = device.createBuffer(SDL_GPU_BUFFERUSAGE_INDEX, ibytes);
     device.uploadBuffer(m_vertexBuffer, data.vertices.data(), vbytes);
     device.uploadBuffer(m_indexBuffer, data.indices.data(), ibytes);
+    if (data.skinned()) {
+        const u32 sbytes = static_cast<u32>(data.skin.size() * sizeof(SkinVertex));
+        m_skinBuffer = device.createBuffer(SDL_GPU_BUFFERUSAGE_VERTEX, sbytes);
+        device.uploadBuffer(m_skinBuffer, data.skin.data(), sbytes);
+        m_jointBounds = computeJointBounds(data);
+    }
 }
 
 Mesh::~Mesh() {
     if (m_vertexBuffer) SDL_ReleaseGPUBuffer(m_device, m_vertexBuffer);
     if (m_indexBuffer) SDL_ReleaseGPUBuffer(m_device, m_indexBuffer);
+    if (m_skinBuffer) SDL_ReleaseGPUBuffer(m_device, m_skinBuffer);
 }
 
 } // namespace sd

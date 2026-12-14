@@ -84,7 +84,25 @@ FetchContent_Declare(JoltPhysics
   SOURCE_SUBDIR Build
   SYSTEM)
 
-FetchContent_MakeAvailable(SDL3 glm EnTT spdlog stb fastgltf nlohmann_json JoltPhysics)
+# --- Luau: gameplay scripting (MIT). Only the VM, compiler and AST libraries -------
+# Luau's own CMake project also defines the analyzer, native codegen, CLI and tests.
+# It is added EXCLUDE_FROM_ALL, so only what the engine links (Luau.VM, Luau.Compiler
+# and their dependencies Luau.Ast / Luau.Common) is ever built, and SYSTEM, so its
+# headers raise no warnings in our code.
+set(LUAU_BUILD_CLI OFF CACHE BOOL "" FORCE)
+set(LUAU_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(LUAU_BUILD_WEB OFF CACHE BOOL "" FORCE)
+set(LUAU_WERROR OFF CACHE BOOL "" FORCE)      # no warnings-as-errors on a dependency
+set(LUAU_STATIC_CRT OFF CACHE BOOL "" FORCE)  # /MD like every other target
+set(LUAU_EXTERN_C OFF CACHE BOOL "" FORCE)    # C++ linkage: script errors are C++ exceptions
+FetchContent_Declare(luau
+  GIT_REPOSITORY https://github.com/luau-lang/luau.git
+  GIT_TAG 0.750
+  GIT_SHALLOW TRUE
+  SOURCE_SUBDIR no-cmake) # added by hand below, to pass EXCLUDE_FROM_ALL
+
+FetchContent_MakeAvailable(SDL3 glm EnTT spdlog stb fastgltf nlohmann_json JoltPhysics luau)
+add_subdirectory(${luau_SOURCE_DIR} ${luau_BINARY_DIR} EXCLUDE_FROM_ALL SYSTEM)
 
 add_library(stb INTERFACE)
 target_include_directories(stb SYSTEM INTERFACE ${stb_SOURCE_DIR})

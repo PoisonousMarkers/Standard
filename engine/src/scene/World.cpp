@@ -1,5 +1,6 @@
 #include "scene/World.h"
 #include "core/Profile.h"
+#include "animation/Animator.h"
 #include "render/Renderer.h"
 #include <algorithm>
 #include <cmath>
@@ -247,10 +248,20 @@ void World::render(Renderer& renderer, float alpha) {
     for (auto [e, t, mr] : m_registry.view<Transform, ModelRenderer>().each()) {
         if (!mr.visible || !mr.model || pendingDestroy(e)) continue;
         mat4 world = interpolatedWorldMatrix(e, alpha);
+        // Skinned parts take the pose of the entity's Animator, or the rest pose without one
+        // (also until its first update, or if it plays another model).
+        std::span<const mat4> skin;
+        if (mr.model->skinned()) {
+            skin = mr.model->restSkinMatrices;
+            const Animator* animator = m_registry.try_get<Animator>(e);
+            if (animator && animator->model == mr.model && animator->skinMatrices().size() == skin.size())
+                skin = animator->skinMatrices();
+        }
         for (const ModelPart& part : mr.model->parts) {
             Material m = part.material;
             m.color *= mr.tint;
-            renderer.drawMesh(*part.mesh, world * part.transform, m);
+            if (part.mesh->skinned()) renderer.drawSkinnedMesh(*part.mesh, world * part.transform, m, skin);
+            else renderer.drawMesh(*part.mesh, world * part.transform, m);
         }
     }
 }

@@ -6,18 +6,19 @@ R"JSON([
  "description":"Is the Standard editor running and reachable? Returns its mode (edit/playing/paused), open scene, unsaved changes, project folder, entity count, selection and registered game scene types. Also shows the build and repo folders this server uses.",
  "inputSchema":{"type":"object","properties":{}}},
 {"name":"editor_launch","host":true,
- "description":"Start the editor (if it isn't running) and wait until it answers. Optionally open a scene or another project folder.",
+ "description":"Start the editor (if it isn't running) and wait until it answers. Optionally open a scene or another project folder. A game's own editor (app, e.g. relief_editor) has the game's components and scene type built in, so play runs the real game; editor_status lists the ones that are built.",
  "inputSchema":{"type":"object","properties":{
+   "app":{"type":"string","description":"Which editor to start: editor (default) or a game's own, e.g. relief_editor. Build it first with build target <app>"},
    "scene":{"type":"string","description":"Scene file to open, relative to the project folder (e.g. scenes/example.scene.json)"},
    "project":{"type":"string","description":"Project assets folder (default: the editor's own example project)"},
    "args":{"type":"array","items":{"type":"string"},"description":"Extra command line arguments"}}}},
 {"name":"build","host":true,
  "description":"Build the engine with CMake (cmake --build). Returns the end of the output and whether it succeeded. On Windows the editor can't be rebuilt while it is running: call quit_editor first.",
  "inputSchema":{"type":"object","properties":{
-   "target":{"type":"string","description":"CMake target, e.g. editor, sandbox, engine_tests. Default: everything"},
+   "target":{"type":"string","description":"CMake target, e.g. editor, relief_editor, sandbox, engine_tests. Default: everything"},
    "config":{"type":"string","description":"Debug, Release or RelWithDebInfo (multi-config generators). Default: the config this server was built in"}}}},
 {"name":"run_tests","host":true,
- "description":"Run the engine's tests with CTest and return the summary (and output of failures).",
+ "description":"Run the engine's tests with CTest and return the summary (and output of failures). Build target engine_tests first after changing code.",
  "inputSchema":{"type":"object","properties":{
    "regex":{"type":"string","description":"Only tests whose name matches (ctest -R), e.g. \"unit: .*camera\""},
    "label":{"type":"string","description":"Only tests with this label (ctest -L), e.g. unit, render, gameplay. Default: unit"},

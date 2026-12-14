@@ -284,15 +284,33 @@ Json textResult(const std::string& text, bool isError = false) {
 
 Json jsonResult(const Json& value) { return textResult(value.dump(2)); }
 
-std::string editorPath() {
-    if (!g_cfg.editor.empty()) return g_cfg.editor;
-    return {};
+// The default editor, or a game's own editor (e.g. "relief_editor"), which is built next to it.
+std::string editorPath(const std::string& app = {}) {
+    if (app.empty() || g_cfg.editor.empty()) return g_cfg.editor;
+    fs::path def(g_cfg.editor);
+    if (app == def.stem().string()) return g_cfg.editor;
+    return (def.parent_path() / (app + def.extension().string())).string();
+}
+
+// The editors that are built: the default one and every *_editor next to it.
+Json builtEditors() {
+    Json names = Json::array();
+    if (g_cfg.editor.empty()) return names;
+    fs::path def(g_cfg.editor);
+    std::error_code ec;
+    if (fs::exists(def, ec)) names.push_back(def.stem().string());
+    for (auto it = fs::directory_iterator(def.parent_path(), ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+        const fs::path& p = it->path();
+        if (p.extension() == def.extension() && p.stem().string().ends_with("_editor") && p.stem() != def.stem())
+            names.push_back(p.stem().string());
+    }
+    return names;
 }
 
 Json toolEditorStatus() {
     Json out;
     out["server"] = {{"version", kServerVersion}, {"port", g_cfg.port}, {"repo", g_cfg.repo}, {"buildDir", g_cfg.buildDir},
-                     {"config", g_cfg.config}, {"editor", editorPath()}};
+                     {"config", g_cfg.config}, {"editor", editorPath()}, {"builtEditors", builtEditors()}};
     Json status;
     std::string error;
     if (editorCall("get_status", {}, status, error, 5000)) {
@@ -308,7 +326,12 @@ Json toolEditorStatus() {
 Json toolEditorLaunch(const Json& args) {
     Json status;
     std::string error;
+    const std::string app = args.value("app", std::string());
+    if (app.find_first_of("/\\:.") != std::string::npos) return textResult("'app' is a name such as relief_editor, not a path", true);
     if (editorCall("get_status", {}, status, error, 3000)) {
+        const std::string running = status.value("app", std::string("editor"));
+        if (!app.empty() && app != running)
+            return textResult("'" + running + "' is already running: call quit_editor first, then launch '" + app + "'.", true);
         if (args.contains("scene")) {
             Json r;
             if (!editorCall("open_scene", {{"path", args["scene"]}}, r, error)) return textResult("The editor is already running, but opening the scene failed: " + error, true);
@@ -316,10 +339,10 @@ Json toolEditorLaunch(const Json& args) {
         }
         return jsonResult(Json{{"alreadyRunning", true}, {"editor", status}});
     }
-    std::string exe = editorPath();
+    std::string exe = editorPath(app);
     std::error_code ec;
     if (exe.empty() || !fs::exists(exe, ec))
-        return textResult("Can't find the editor executable ('" + exe + "'). Build it (build with target editor) or start standard_mcp with --editor PATH.", true);
+        return textResult("Can't find the editor executable ('" + exe + "'). Build it (build with target " + (app.empty() ? std::string("editor") : app) + ") or start standard_mcp with --editor PATH.", true);
     std::vector<std::string> argv;
     if (args.contains("project")) { argv.push_back("--project"); argv.push_back(args["project"].get<std::string>()); }
     if (args.contains("scene")) { argv.push_back("--scene"); argv.push_back(args["scene"].get<std::string>()); }
@@ -377,6 +400,10 @@ Json toolRunTests(const Json& args) {
     if (args.contains("regex")) cmd += " -R " + quote(args["regex"].get<std::string>());
     std::string output;
     int code = runCommand(cmd, output);
+    if (code != 0 && output.find("No tests were found") != std::string::npos)
+        return textResult("No tests matched. If the test program isn't built yet, call build with target engine_tests, then run_tests again.\n$ " +
+                              cmd + "\n\n" + tailLines(output, 20),
+                          true);
     return textResult((code == 0 ? "Tests passed.\n" : "Tests FAILED (exit code " + std::to_string(code) + ").\n") + "$ " + cmd + "\n\n" +
                           tailLines(output, 120),
                       code != 0);

@@ -10,7 +10,10 @@ Claude ──stdio (MCP)── standard_mcp ──127.0.0.1:47321 (JSON lines)�
 ```
 
 The editor listens on 127.0.0.1:47321 whenever it runs (`--remote-port N` picks
-another port, `--no-remote` turns it off). `standard_mcp` is started by Claude, and
+another port, `--no-remote` turns it off). A game's own editor (an app that links
+`Standard::Editor` and the game, such as `relief_editor`) listens the same way; start it
+with `editor_launch` `app: "relief_editor"` so Play runs the real game. One editor runs
+at a time per port. `standard_mcp` is started by Claude, and
 forwards editor tools to it. It can also start the editor itself (`editor_launch`).
 
 ## Install (Windows)
@@ -21,7 +24,7 @@ In a Developer PowerShell for VS 2026, in the repository folder (after `cmake --
 powershell -ExecutionPolicy Bypass -File tools\mcp\install.ps1
 ```
 
-It builds `standard_mcp` and the editor, copies `standard_mcp.exe` to
+It builds `standard_mcp`, the editor, the unit tests and any game's own editor, copies `standard_mcp.exe` to
 `%LOCALAPPDATA%\StandardMCP` (`-Destination DIR` for another folder) and registers it
 with Claude Code for every folder (`claude mcp add --scope user standard-editor`).
 Add `-Desktop` to also add it to Claude Desktop's `claude_desktop_config.json`

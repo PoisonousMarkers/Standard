@@ -1,9 +1,11 @@
 #include "scene/Reflection.h"
+#include "animation/Animator.h"
 #include "render/Model.h"
 #include "core/Log.h"
 #include "physics/PhysicsComponents.h"
 #include "render/MeshLibrary.h"
 #include "scene/Components.h"
+#include "scripting/Script.h"
 #include <charconv>
 #include <cmath>
 #include <nlohmann/json.hpp>
@@ -323,6 +325,30 @@ void registerBuiltinComponents() {
                 if (auto it = in.find("Visible"); it != in.end() && it->is_boolean()) m.visible = it->get<bool>();
             });
 
+    // Plays clips of the entity's ModelRenderer model (taken on the first update).
+    reflect<Animator>("Animator")
+        .category("Rendering")
+        .field("Speed", &Animator::speed, {.min = -4, .max = 4, .speed = 0.01f, .tooltip = "Playback rate; negative plays backwards"})
+        .field("Paused", &Animator::paused)
+        .json(
+            [](const Animator& a, Json& out, const SerializeContext&) {
+                out["Clip"] = a.clip();
+                out["Loop"] = a.looping();
+                out["Speed"] = toJson(a.speed);
+                out["Paused"] = a.paused;
+            },
+            [](Animator& a, const Json& in, const SerializeContext&) {
+                if (auto it = in.find("Speed"); it != in.end()) fromJson(*it, a.speed);
+                if (auto it = in.find("Paused"); it != in.end() && it->is_boolean()) a.paused = it->get<bool>();
+                bool loop = true;
+                if (auto it = in.find("Loop"); it != in.end() && it->is_boolean()) loop = it->get<bool>();
+                if (auto it = in.find("Clip"); it != in.end() && it->is_string()) {
+                    const std::string clip = it->get<std::string>();
+                    if (clip.empty()) a.stop(0.0f);
+                    else if (!a.play(clip, 0.0f, loop)) SD_WARN("Animator: the model has no clip '{}'", clip);
+                }
+            });
+
     reflect<Collider>("Collider")
         .category("Physics")
         .field("Shape", &Collider::shape, enumNames({"Box", "Sphere"}))
@@ -362,6 +388,10 @@ void registerBuiltinComponents() {
         .field("Radius", &CollisionShape::radius, {.min = 0, .max = 1000, .speed = 0.01f, .tooltip = "Sphere and capsule"})
         .field("Half Height", &CollisionShape::halfHeight, {.min = 0, .max = 1000, .speed = 0.01f, .tooltip = "Capsule: half the cylinder part"})
         .field("Offset", &CollisionShape::offset, {.speed = 0.01f});
+
+    // Luau script run on the entity (scripting/ScriptEngine.h).
+    reflect<Script>("Script").category("Gameplay").field(
+        "Path", &Script::path, {.tooltip = "Luau file relative to the assets folder, e.g. scripts/door.luau"});
 }
 
 } // namespace sd
