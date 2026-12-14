@@ -4,7 +4,17 @@ A 3D game engine in C++20, built on SDL3 and the SDL GPU API (Direct3D 12 and Vu
 
 ## Build (Windows)
 
-You need Visual Studio 2026 with the "Desktop development with C++" workload (it includes CMake and the Windows SDK, which provides `dxc` for shaders) and Git.
+### One-time setup
+
+1. Install **Visual Studio 2026** (Community is free) with the **Desktop development with C++** workload. That workload includes CMake, the MSVC compiler and the Windows SDK (which provides `dxc` for shaders). From PowerShell:
+   ```powershell
+   winget install Microsoft.VisualStudio.Community --override "--add Microsoft.VisualStudio.Workload.NativeDesktop --includeRecommended --passive"
+   ```
+2. Install Git if you don't have it: `winget install Git.Git`.
+
+CMake from Visual Studio is only on PATH inside **Developer PowerShell for VS 2026** (Start menu). Use that window for the commands below, or install a standalone CMake 4.2+ (`winget install Kitware.CMake`) and reopen your terminal.
+
+### Build and run
 
 ```powershell
 cmake --preset windows
@@ -13,7 +23,7 @@ ctest --preset windows-debug
 build\windows\bin\Debug\sandbox.exe
 ```
 
-Or open the folder in Visual Studio and pick the `windows` preset. All libraries (SDL3, GLM, EnTT, spdlog, stb, doctest) are downloaded by CMake on first configure.
+Or open the folder in Visual Studio (File > Open > Folder), pick the `windows` preset, choose `sandbox.exe` as the startup item and press F5. All libraries (SDL3, GLM, EnTT, spdlog, stb, doctest) are downloaded by CMake on the first configure, which takes a few minutes.
 
 ## Build (Linux)
 
