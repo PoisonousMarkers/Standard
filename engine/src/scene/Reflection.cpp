@@ -1,5 +1,6 @@
 #include "scene/Reflection.h"
 #include "animation/Animator.h"
+#include "audio/AudioComponents.h"
 #include "render/Model.h"
 #include "core/Log.h"
 #include "navigation/Navigation.h"
@@ -520,6 +521,8 @@ void registerBuiltinComponents() {
     // Luau script run on the entity (scripting/ScriptEngine.h).
     reflect<Script>("Script").category("Gameplay").field(
         "Path", &Script::path, {.tooltip = "Luau file relative to the assets folder, e.g. scripts/door.luau"});
+
+    registerAudioComponents(); // AudioListener, AudioSource, ReverbZone (audio/AudioComponents.cpp)
 }
 
 } // namespace sd
