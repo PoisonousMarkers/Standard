@@ -49,6 +49,13 @@ struct PointLightComponent {
     float radius = 10.0f;
     vec3 offset{0.0f}; // relative to the entity position
     bool enabled = true;
+    bool castShadows = true;   // eligible for a shadow map
+    float volumetric = 1.0f;   // glow in volumetric fog (0 = none)
+    float sourceRadius = 0.03f; // emitter size in metres (softer highlights)
+    // Spot light when spotAngle > 0 (full cone angle, degrees): shines along the
+    // entity's forward (-Z) direction.
+    float spotAngle = 0.0f;
+    float spotSoftness = 0.25f;
 };
 
 // Collision layers are bit flags; queries take a mask of the layers they care about.

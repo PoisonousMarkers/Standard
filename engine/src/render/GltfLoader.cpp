@@ -117,9 +117,12 @@ Material convertMaterial(const fastgltf::Material& m) {
     float alpha = m.alphaMode == fastgltf::AlphaMode::Blend ? static_cast<float>(f[3]) : 1.0f;
     out.color = vec4(linearToSrgb(static_cast<float>(f[0])), linearToSrgb(static_cast<float>(f[1])),
                      linearToSrgb(static_cast<float>(f[2])), alpha);
-    float strength = static_cast<float>(m.emissiveStrength);
-    for (int i = 0; i < 3; ++i)
-        out.emissive[i] = linearToSrgb(static_cast<float>(m.emissiveFactor[i]) * strength);
+    for (int i = 0; i < 3; ++i) out.emissive[i] = linearToSrgb(static_cast<float>(m.emissiveFactor[i]));
+    out.emissiveIntensity = static_cast<float>(m.emissiveStrength);
+    out.metallic = static_cast<float>(m.pbrData.metallicFactor);
+    out.roughness = static_cast<float>(m.pbrData.roughnessFactor);
+    if (m.normalTexture) out.normalScale = static_cast<float>(m.normalTexture->scale);
+    if (m.occlusionTexture) out.occlusionStrength = static_cast<float>(m.occlusionTexture->strength);
     out.unlit = m.unlit;
     return out;
 }
@@ -209,6 +212,11 @@ private:
             part.material = convertMaterial(mat);
             if (mat.pbrData.baseColorTexture)
                 part.albedoImage = imageForTexture(mat.pbrData.baseColorTexture->textureIndex);
+            if (mat.pbrData.metallicRoughnessTexture)
+                part.metallicRoughnessImage = imageForTexture(mat.pbrData.metallicRoughnessTexture->textureIndex);
+            if (mat.normalTexture) part.normalImage = imageForTexture(mat.normalTexture->textureIndex);
+            if (mat.occlusionTexture) part.occlusionImage = imageForTexture(mat.occlusionTexture->textureIndex);
+            if (mat.emissiveTexture) part.emissiveImage = imageForTexture(mat.emissiveTexture->textureIndex);
         }
         return true;
     }
