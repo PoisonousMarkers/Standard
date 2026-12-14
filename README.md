@@ -60,6 +60,7 @@ engine/src/
   Standard.h one include for games
 shaders/     HLSL sources, compiled to DXIL and SPIR-V at build time
 sandbox/     test app
+demos/       demo games (lantern_drift)
 tests/       unit tests (doctest)
 ```
 

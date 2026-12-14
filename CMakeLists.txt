@@ -12,6 +12,7 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 option(SD_BUILD_SANDBOX "Build the sandbox app" ON)
 option(SD_BUILD_TESTS "Build unit tests" ON)
+option(SD_BUILD_DEMOS "Build the demo games" ON)
 
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 include(Dependencies)
@@ -21,6 +22,10 @@ add_subdirectory(engine)
 
 if(SD_BUILD_SANDBOX)
   add_subdirectory(sandbox)
+endif()
+
+if(SD_BUILD_DEMOS)
+  add_subdirectory(demos/lantern_drift)
 endif()
 
 if(SD_BUILD_TESTS)
