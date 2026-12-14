@@ -3541,6 +3541,8 @@ int main(int argc, char** argv) {
 
     AppConfig config;
     config.window.title = "RELIEF";
+    for (int i = 1; i + 1 < argc; ++i)
+        if (!std::strcmp(argv[i], "--size")) std::sscanf(argv[i + 1], "%dx%d", &config.window.width, &config.window.height); // QA: e.g. --size 3440x1440
     Application app(config, argc, argv);
     app.setDebugOverlayVisible(false);
     // Self tests go straight to play; everyone else starts at the title screen.
