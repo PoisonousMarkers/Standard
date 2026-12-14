@@ -44,12 +44,14 @@ Application::Application(AppConfig config, int argc, char** argv)
             SDL_VERSIONNUM_MICRO(v), SDL_GetPlatform());
 
     m_window = std::make_unique<Window>(m_config.window);
-    m_gpu = std::make_unique<GpuDevice>(*m_window, m_config.vsync, m_config.gpuDebug);
+    m_gpu = std::make_unique<GpuDevice>(*m_window, m_config.vsync, m_config.gpuDebug, m_config.srgbSwapchain);
     m_renderer = std::make_unique<Renderer>(*m_gpu);
     m_audio = std::make_unique<Audio>();
 }
 
 Application::~Application() {
+    for (auto it = m_layers.rbegin(); it != m_layers.rend(); ++it) (*it)->onDetach();
+    m_layers.clear();
     if (m_scene) m_scene->onExit();
     m_scene.reset();          // scenes own meshes, release them before the renderer
     m_pendingScene.reset();
@@ -72,6 +74,31 @@ void Application::setScene(std::unique_ptr<Scene> scene) {
     }
 }
 
+void Application::quit() {
+    for (auto& layer : m_layers)
+        if (layer->onQuitRequested()) return;
+    m_running = false;
+}
+
+AppLayer* Application::attachLayer(std::unique_ptr<AppLayer> layer) {
+    AppLayer* raw = layer.get();
+    m_layers.push_back(std::move(layer));
+    raw->onAttach(*this);
+    return raw;
+}
+
+std::unique_ptr<Scene> Application::replaceSceneNow(std::unique_ptr<Scene> scene) {
+    m_pendingScene.reset();
+    if (m_scene) m_scene->onExit();
+    std::unique_ptr<Scene> old = std::move(m_scene);
+    m_scene = std::move(scene);
+    if (m_scene) {
+        m_scene->m_app = this;
+        m_scene->onEnter();
+    }
+    return old;
+}
+
 void Application::applyPendingScene() {
     if (!m_pendingScene) return;
     if (m_scene) m_scene->onExit();
@@ -83,6 +110,10 @@ void Application::pumpEvents() {
     m_input.beginFrame();
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
+        bool consumed = false;
+        for (auto& layer : m_layers) consumed = layer->onEvent(ev) || consumed;
+        const bool isRelease = ev.type == SDL_EVENT_KEY_UP || ev.type == SDL_EVENT_MOUSE_BUTTON_UP;
+        if (consumed && !isRelease && ev.type != SDL_EVENT_QUIT && ev.type != SDL_EVENT_WINDOW_FOCUS_LOST) continue;
         switch (ev.type) {
         case SDL_EVENT_QUIT: m_running = false; break;
         case SDL_EVENT_KEY_DOWN:
@@ -142,23 +173,40 @@ int Application::run() {
         if (!m_running) break;
         if (m_input.pressed(SDL_SCANCODE_F3)) m_showDebug = !m_showDebug;
 
-        m_timestep.advance(frame);
-        while (m_timestep.step()) {
+        if (!m_paused) {
+            m_timestep.advance(frame);
+            while (m_timestep.step()) {
+                m_scene->world().snapshotTransforms();
+                m_scene->fixedUpdate(fixedDt);
+                m_input.consumeStepEdges();
+                m_timing.fixedSteps++;
+            }
+            m_scene->update(static_cast<float>(frame));
+            m_scene->tweens.update(static_cast<float>(frame));
+        } else {
+            // Paused: no simulation, and no interpolation smear on edited transforms.
             m_scene->world().snapshotTransforms();
-            m_scene->fixedUpdate(fixedDt);
-            m_input.consumeStepEdges();
-            m_timing.fixedSteps++;
+            if (m_stepOnce) {
+                m_scene->fixedUpdate(fixedDt);
+                m_input.consumeStepEdges();
+                m_timing.fixedSteps++;
+            }
         }
-
-        m_scene->update(static_cast<float>(frame));
-        m_scene->tweens.update(static_cast<float>(frame));
+        m_stepOnce = false;
         m_tweens.update(static_cast<float>(frame));
         m_audio->update(static_cast<float>(frame));
+
+        for (auto& layer : m_layers) layer->onFrame(static_cast<float>(frame));
 
         if (!m_window->minimized()) {
             bool lastFrame = m_config.maxFrames > 0 && m_timing.frameIndex + 1 >= static_cast<u64>(m_config.maxFrames);
             if (lastFrame && !m_config.capturePath.empty()) m_renderer->requestCapture(m_config.capturePath);
-            m_scene->render(*m_renderer, static_cast<float>(m_timestep.alpha()));
+            const float alpha = m_paused ? 1.0f : static_cast<float>(m_timestep.alpha());
+            bool drawn = false;
+            for (auto& layer : m_layers) {
+                if (!drawn) drawn = layer->onRender(*m_renderer, alpha);
+            }
+            if (!drawn) m_scene->render(*m_renderer, alpha);
             if (m_showDebug) drawDebugOverlay();
             m_renderer->endFrame();
         } else {

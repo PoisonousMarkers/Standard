@@ -12,6 +12,7 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 option(SD_BUILD_SANDBOX "Build the sandbox app" ON)
 option(SD_BUILD_TESTS "Build unit tests" ON)
+option(SD_BUILD_EDITOR "Build the editor" ON)
 set(SD_SANITIZE "" CACHE STRING "Sanitizers for engine, sandbox and tests, e.g. address,undefined (GCC/Clang) or address (MSVC)")
 
 if(SD_SANITIZE)
@@ -31,6 +32,10 @@ add_subdirectory(engine)
 
 if(SD_BUILD_SANDBOX)
   add_subdirectory(sandbox)
+endif()
+
+if(SD_BUILD_EDITOR)
+  add_subdirectory(editor)
 endif()
 
 if(SD_BUILD_TESTS)

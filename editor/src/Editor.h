@@ -1,0 +1,242 @@
+#pragma once
+// The Standard editor: a Dear ImGui tool layer that runs on top of the engine's
+// Application. It edits a scene file (entities + components + scene settings),
+// shows it in a dockable viewport, and can Play it with a registered game scene.
+//
+//   sd::Application app(cfg, argc, argv);
+//   app.setScene(std::make_unique<sd::Scene>());
+//   app.attachLayer(std::make_unique<sd::editor::Editor>(options));
+//   return app.run();
+//
+// Panels (Panels.cpp, Viewport.cpp) get the Editor& and use the public API below.
+#include <Standard.h>
+#include "scene/Reflection.h"
+#include "scene/SceneFile.h"
+#include <deque>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+struct ImGuiContext;
+
+namespace sd::editor {
+
+enum class Mode { Edit, Play, Paused };
+
+struct EditorOptions {
+    // Folder that holds the project's assets (scenes, sounds...). Scenes are
+    // opened from and saved to here. Defaults to the engine's assets folder.
+    std::string projectDir;
+    // Scene file to open at start (relative to projectDir or absolute).
+    std::string openScene;
+    // Headless test support: write the whole editor window to a PNG after
+    // this many frames, then quit (0 = off).
+    int captureAfterFrames = 0;
+    std::string capturePath;
+    // Simulated clicks for automated tests: press Play after N frames (0 = off).
+    int autoPlayAfterFrames = 0;
+    // Called once after the first scene is open (e.g. to build a sample scene).
+    std::function<void(class Editor&)> onStart;
+};
+
+// One line in the console panel.
+struct LogLine {
+    int level = 2; // spdlog::level (0 trace .. 5 critical)
+    std::string text;
+};
+
+class Editor : public AppLayer {
+public:
+    explicit Editor(EditorOptions options = {});
+    ~Editor() override;
+
+    // --- AppLayer ---
+    void onAttach(Application& app) override;
+    void onDetach() override;
+    bool onEvent(SDL_Event& event) override;
+    void onFrame(float dt) override;
+    bool onRender(Renderer& renderer, float alpha) override;
+    bool onQuitRequested() override;
+
+    // --- State ---
+    Application& app() { return *m_app; }
+    Mode mode() const { return m_mode; }
+    bool playing() const { return m_mode != Mode::Edit; }
+
+    // The world being shown: the edit world in Edit mode, the running game's
+    // world while playing. Edits while playing are thrown away on Stop.
+    World& world();
+    // Settings saved with the scene: game scene type, environment, game camera.
+    SceneSettings& settings() { return m_settings; }
+    Environment& environment();
+
+    SerializeContext serializeContext();
+    MeshLibrary& meshes();
+
+    Entity selected() const { return m_selected; }
+    void select(Entity e) { m_selected = e; }
+    bool isSelectedValid();
+
+    // --- Scene files ---
+    const std::string& scenePath() const { return m_scenePath; } // absolute, "" if unsaved
+    const std::string& projectDir() const { return m_options.projectDir; }
+    bool dirty() const { return m_dirty; }
+    void markDirty() { m_dirty = true; }
+    void newScene();
+    bool openScene(const std::string& path); // absolute or relative to projectDir
+    bool saveScene();                        // to scenePath(); asks for a name if unsaved
+    bool saveSceneAs(const std::string& path);
+    void requestSaveAs() { m_showSaveAs = true; }
+
+    // --- Undo ---
+    // Call BEFORE changing the world or settings. It records the current state
+    // as one undo step. Consecutive calls with the same non-empty mergeKey
+    // inside one interaction collapse into a single step (pass e.g. the widget id
+    // while dragging). While playing, undo is not recorded.
+    void recordUndo(const std::string& label, const std::string& mergeKey = {});
+    // Ends a merge run (call when a drag/edit is released).
+    void endUndoMerge() { m_undoMergeKey.clear(); }
+    void undo();
+    void redo();
+    bool canUndo() const { return !m_undo.empty(); }
+    bool canRedo() const { return !m_redo.empty(); }
+
+    // --- Entity commands (all record undo and mark dirty) ---
+    // preset: "empty", "cube", "sphere", "plane", "light"
+    Entity createEntity(const std::string& preset, Entity parent = kNullEntity);
+    Entity duplicate(Entity e); // with children, placed next to the original
+    void destroy(Entity e);     // with children
+    void copySelection();
+    void paste();
+    bool reparent(Entity child, Entity newParent); // keeps the world position
+    std::string entityLabel(Entity e);             // name, or "Entity 12"
+    // Frame the entity in the viewport camera.
+    void focus(Entity e) { m_focusRequest = e; }
+
+    // --- Play ---
+    void play();
+    void pause(bool paused);
+    void stop();
+    void step();
+
+    // --- Console ---
+    void clearLog();
+    void requestExit() { m_exitRequested = true; }
+
+    // --- Viewport (Viewport.cpp) ---
+    struct ViewportState {
+        Camera camera;            // the editor's own fly camera (not saved with the scene)
+        float yaw = 0.0f, pitch = -0.5f;
+        float moveSpeed = 8.0f;
+        bool flying = false;      // right mouse held
+        bool hovered = false;
+        bool focused = false;
+        vec2 origin{0.0f};        // viewport image top-left, window pixels
+        vec2 size{0.0f};          // viewport image size, pixels
+        int gizmoOperation = 0;   // 0 translate, 1 rotate, 2 scale
+        bool gizmoLocal = false;
+        bool snap = false;
+        float snapTranslate = 0.5f, snapRotateDeg = 15.0f, snapScale = 0.1f;
+        bool showGrid = true;
+        bool showIcons = true;
+        bool gameCamera = false;  // edit mode: preview through the scene's game camera
+        bool gizmoWasUsing = false;
+    };
+    ViewportState& viewport() { return m_view; }
+
+private:
+    friend void drawViewport(Editor& ed);
+
+    void setupStyle();
+    void drawDockspace();
+    void drawMenuBar();
+    void drawToolbar();
+    void drawSaveAsPopup();
+    void drawStatusBar();
+    void handleShortcuts();
+    void renderUi(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain, u32 width, u32 height);
+    void restoreSnapshot(const std::string& json);
+    std::string snapshot();
+    void updateTitle();
+    std::string resolvePath(const std::string& path) const;
+    void updateViewportCamera(float dt);
+    void drawDiscardPopup();
+    void doOpen(const std::string& path);
+    void doNew();
+    void captureUi(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain, u32 width, u32 height);
+    void finishCapture();
+    struct PendingCapture {
+        SDL_GPUDevice* dev = nullptr;
+        SDL_GPUTexture* tex = nullptr;
+        SDL_GPUTransferBuffer* buf = nullptr;
+        u32 w = 0, h = 0;
+        bool bgra = false;
+    } m_capture;
+
+    EditorOptions m_options;
+    Application* m_app = nullptr;
+    ImGuiContext* m_imgui = nullptr;
+    bool m_imguiBackendsReady = false;
+    std::string m_iniPath;
+
+    Mode m_mode = Mode::Edit;
+    std::unique_ptr<Scene> m_editScene; // parked here while a play scene runs
+    SceneSettings m_settings;
+    std::string m_scenePath;
+    bool m_dirty = false;
+    Entity m_selected = kNullEntity;
+    Entity m_focusRequest = kNullEntity;
+    std::string m_clipboard;
+
+    std::vector<std::string> m_undo, m_redo; // JSON snapshots
+    std::vector<std::string> m_undoLabels, m_redoLabels;
+    std::string m_undoMergeKey;
+
+    ViewportState m_view;
+    bool m_showSaveAs = false;
+    bool m_exitRequested = false;
+    bool m_stopRequested = false;
+    std::string m_pendingOpen;   // waits for "discard changes?" confirmation
+    bool m_pendingNew = false;
+    bool m_askDiscard = false;
+    std::string m_saveAsBuffer;
+    bool m_captureNow = false;
+    bool m_showDemo = false;
+    bool m_firstLayout = true;
+    u64 m_frames = 0;
+    std::string m_lastTitle;
+};
+
+// Panels. Each draws one ImGui window (Begin/End inside).
+void drawViewport(Editor& ed);
+void drawHierarchy(Editor& ed);
+void drawInspector(Editor& ed);
+void drawAssets(Editor& ed);
+void drawConsole(Editor& ed);
+void drawSceneSettings(Editor& ed);
+void drawStats(Editor& ed);
+
+// Window names, shared by the dock layout and the View menu.
+inline constexpr const char* kViewportWindow = "Viewport";
+inline constexpr const char* kHierarchyWindow = "Hierarchy";
+inline constexpr const char* kInspectorWindow = "Inspector";
+inline constexpr const char* kAssetsWindow = "Assets";
+inline constexpr const char* kConsoleWindow = "Console";
+inline constexpr const char* kSceneWindow = "Scene";
+inline constexpr const char* kStatsWindow = "Stats";
+
+// Console log capture (Panels.cpp): installs an spdlog sink that keeps the last
+// few thousand lines.
+void installLogCapture();
+std::deque<LogLine>& capturedLog();
+std::mutex& capturedLogMutex(); // hold while reading capturedLog()
+
+// Visibility toggles for the View menu.
+struct PanelVisibility {
+    bool hierarchy = true, inspector = true, assets = true, console = true, scene = true, stats = false;
+};
+PanelVisibility& panels();
+
+} // namespace sd::editor

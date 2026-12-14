@@ -11,9 +11,11 @@
 #include "math/Math.h"
 #include "render/Camera.h"
 #include "render/Mesh.h"
+#include "render/MeshLibrary.h"
 #include "render/Overlay2D.h"
 #include "render/Texture.h"
 #include <SDL3/SDL_gpu.h>
+#include <functional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -64,6 +66,8 @@ public:
     Renderer& operator=(const Renderer&) = delete;
 
     MeshRef createMesh(const MeshData& data);
+    // Named meshes ("cube", "sphere", "plane" built in) for scene files and the editor.
+    MeshLibrary& meshes() { return m_meshes; }
     TextureRef createTexture(const Image& image, bool srgb = true, bool mipmaps = true);
     // Load a PNG/JPG from the assets folder. Cached by path; nullptr on failure.
     TextureRef loadTexture(const std::string& assetPath, bool srgb = true);
@@ -80,6 +84,22 @@ public:
 
     // Save the next frame to a PNG file (path relative to the working directory).
     void requestCapture(std::string path) { m_capturePath = std::move(path); }
+
+    // --- Tools (editor) ---
+    // Render the scene into an offscreen texture of this size instead of the
+    // window. {0, 0} (the default) follows the window. While a size is set the
+    // scene is not copied to the window; a UI pass is expected to show it.
+    void setViewportSize(ivec2 size) { m_viewportSize = size; }
+    ivec2 viewportSize() const { return m_viewportSize; }
+    // The texture the scene was last rendered into (sampleable). It can change
+    // when the size changes; old ones stay alive for a couple of frames.
+    SDL_GPUTexture* sceneTexture() const { return m_colorTarget; }
+
+    // Called every frame after the scene has been drawn (and copied to the
+    // window unless a viewport size is set), before the frame is submitted.
+    // The callback records its own passes onto the swapchain texture.
+    using UiPass = std::function<void(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain, u32 width, u32 height)>;
+    void setUiPass(UiPass pass) { m_uiPass = std::move(pass); }
 
     const RenderStats& stats() const { return m_stats; } // from the last finished frame
     ivec2 frameSize() const { return {static_cast<int>(m_width), static_cast<int>(m_height)}; }
@@ -153,6 +173,16 @@ private:
 
     std::string m_capturePath;
     RenderStats m_stats;
+
+    MeshLibrary m_meshes;
+    ivec2 m_viewportSize{0, 0};
+    UiPass m_uiPass;
+    struct Retired {
+        SDL_GPUTexture* texture;
+        u64 frame;
+    };
+    std::vector<Retired> m_retired; // resized targets, released a few frames later
+    u64 m_frameCounter = 0;
 };
 
 } // namespace sd
