@@ -21,8 +21,10 @@
 #include <Jolt/Physics/Collision/GroupFilter.h>
 #include <Jolt/Physics/Collision/ObjectLayerPairFilterTable.h>
 #include <Jolt/Physics/Collision/Shape/Shape.h>
+#include <Jolt/Physics/Constraints/TwoBodyConstraint.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -75,11 +77,25 @@ class ContactCollector final : public JPH::ContactListener {
 public:
     void OnContactAdded(const JPH::Body& body1, const JPH::Body& body2, const JPH::ContactManifold& manifold,
                         JPH::ContactSettings& settings) override;
+    void OnContactPersisted(const JPH::Body& body1, const JPH::Body& body2, const JPH::ContactManifold& manifold,
+                            JPH::ContactSettings& settings) override;
     void OnContactRemoved(const JPH::SubShapeIDPair& pair) override;
+    // Rejects pairs joined by a PhysicsJoint that doesn't collideConnected.
+    JPH::ValidateResult OnContactValidate(const JPH::Body& body1, const JPH::Body& body2, JPH::RVec3Arg baseOffset,
+                                          const JPH::CollideShapeResult& result) override;
 
     // Moves the events gathered since the last call into `out`, sorted.
     void drain(std::vector<ContactEvent>& out);
     bool touching(Entity a, Entity b) const;
+
+    // Body pairs that must not collide (count per pair: several joints may join two
+    // bodies). Changed on the main thread only, between steps.
+    void ignorePair(const JPH::BodyID& a, const JPH::BodyID& b, bool ignore);
+    // Debug draw: collect every contact point of the next steps into `points`.
+    std::atomic<bool> recordPoints{false};
+    void drainPoints(std::vector<vec3>& out);
+
+    static u64 key(const JPH::BodyID& a, const JPH::BodyID& b);
 
 private:
     struct Pair {
@@ -87,11 +103,13 @@ private:
         Entity a = kNullEntity;
         Entity b = kNullEntity;
     };
-    static u64 key(const JPH::BodyID& a, const JPH::BodyID& b);
+    void recordManifold(const JPH::ContactManifold& manifold);
 
     mutable std::mutex m_mutex;
     std::unordered_map<u64, Pair> m_pairs;
     std::vector<ContactEvent> m_pending;
+    std::unordered_map<u64, int> m_ignored;
+    std::vector<vec3> m_points;
 };
 
 // Remembers which bodies fell asleep during a step, so their final pose is still
@@ -123,6 +141,20 @@ struct BodyRecord {
     vec3 position{0.0f}; // Transform values the body last agreed with
     quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
     bool kinematicMoving = false; // swept toward its Transform in the last step
+    bool parented = false;        // follows a hierarchy pose; never written back
+};
+
+// A built PhysicsJoint.
+struct JointRecord {
+    JPH::Ref<JPH::TwoBodyConstraint> constraint;
+    PhysicsJoint joint;            // what it was built from
+    JPH::BodyID self;              // body 2 of the constraint
+    JPH::BodyID other;             // body 1; invalid = the world
+    Entity otherEntity = kNullEntity;
+    vec3 localAnchor{0.0f};        // in self's body space (scaled), for debug drawing
+    vec3 otherAnchor{0.0f};        // in other's body space, or world space without one
+    vec3 localAxis{0.0f, 1.0f, 0.0f};
+    float lastForce = 0.0f;        // N, last step
 };
 
 } // namespace sd::jolt
@@ -149,6 +181,13 @@ struct PhysicsWorld::Impl {
     JPH::CollisionGroup group(u32 layer, u32 mask) const { return JPH::CollisionGroup(groupFilter, layer, mask); }
     bool createBody(Entity e, const Transform& t, const RigidBody& rb, const CollisionShape& shape);
     void removeBody(Entity e);
+    bool createJoint(Entity e, const PhysicsJoint& joint, World& world);
+    void removeJoint(Entity e);
+    void removeJointsOf(Entity body); // joints on or to this entity
+    jolt::JointRecord* findJoint(Entity e) {
+        auto it = joints.find(e);
+        return it == joints.end() ? nullptr : &it->second;
+    }
     void applySettings(jolt::BodyRecord& rec, const RigidBody& rb);
 
     std::shared_ptr<jolt::Runtime> runtime; // first: everything below needs it alive
@@ -161,6 +200,8 @@ struct PhysicsWorld::Impl {
     jolt::SleepCollector sleepers;
     JPH::PhysicsSystem system;
     std::unordered_map<Entity, jolt::BodyRecord> bodies;
+    std::unordered_map<Entity, jolt::JointRecord> joints;
+    std::vector<vec3> contactPoints; // last step, while debug drawing
     // Hull and mesh shapes are costly to build: one per geometry, shared by its bodies.
     std::unordered_map<std::shared_ptr<const CollisionGeometry>, JPH::RefConst<JPH::Shape>> hullCache;
     std::unordered_map<std::shared_ptr<const CollisionGeometry>, JPH::RefConst<JPH::Shape>> meshCache;

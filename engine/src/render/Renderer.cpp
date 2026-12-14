@@ -147,6 +147,7 @@ Renderer::~Renderer() {
     if (m_jointBuffer) SDL_ReleaseGPUBuffer(dev, m_jointBuffer);
     if (m_overlayBuffer) SDL_ReleaseGPUBuffer(dev, m_overlayBuffer);
     if (m_uploadBuffer) SDL_ReleaseGPUTransferBuffer(dev, m_uploadBuffer);
+    releaseLines();
 }
 
 void Renderer::createPipelines() {
@@ -342,13 +343,15 @@ void Renderer::createPipelines() {
     m_lumDownPipeline = makeFullscreenPipeline("lum_down", 1, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT);
     m_exposurePipeline = makeFullscreenPipeline("exposure", 2, SDL_GPU_TEXTUREFORMAT_R32_FLOAT);
     m_compositePipeline = makeFullscreenPipeline("composite", 3, m_ldrFormat);
+    createLinePipeline();
 
     SDL_GPUGraphicsPipeline* all[] = {m_opaquePipeline,   m_transparentPipeline, m_prepassPipeline, m_shadowPipeline,
                                       m_overlayPipeline,  m_ssaoPipeline,        m_ssaoBlurPipeline, m_fogPipeline, m_fogBlurPipeline, m_probePipeline, m_probeFilterPipeline, m_sunShadowPipeline, m_skyPipeline,
                                       m_taaPipeline,      m_cameraFxPipeline,    m_bloomDownPipeline, m_bloomUpPipeline,
                                       m_lumPipeline,      m_lumDownPipeline,     m_exposurePipeline, m_compositePipeline,
                                       m_skinnedOpaquePipeline, m_skinnedTransparentPipeline, m_skinnedPrepassPipeline,
-                                      m_skinnedShadowPipeline, m_skinnedSunShadowPipeline, m_skinnedProbePipeline};
+                                      m_skinnedShadowPipeline, m_skinnedSunShadowPipeline, m_skinnedProbePipeline,
+                                      m_linePipeline};
     for (auto* p : all) {
         if (!p) {
             SD_ERROR("Pipeline creation failed: {}", SDL_GetError());
@@ -392,7 +395,8 @@ void Renderer::releasePipelines() {
                                        &m_taaPipeline,     &m_cameraFxPipeline,    &m_bloomDownPipeline, &m_bloomUpPipeline,
                                        &m_lumPipeline,     &m_lumDownPipeline,     &m_exposurePipeline, &m_compositePipeline,
                                        &m_skinnedOpaquePipeline, &m_skinnedTransparentPipeline, &m_skinnedPrepassPipeline,
-                                       &m_skinnedShadowPipeline, &m_skinnedSunShadowPipeline, &m_skinnedProbePipeline};
+                                       &m_skinnedShadowPipeline, &m_skinnedSunShadowPipeline, &m_skinnedProbePipeline,
+                                       &m_linePipeline};
     for (auto** p : all) {
         if (*p) SDL_ReleaseGPUGraphicsPipeline(dev, *p);
         *p = nullptr;
@@ -733,6 +737,7 @@ void Renderer::beginFrame(const Camera& camera, const Environment& env) {
     m_transparent.clear();
     m_lights.clear();
     m_overlay.clear();
+    m_lineVertices.clear();
 }
 
 void Renderer::drawMesh(const Mesh& mesh, const mat4& model, const Material& material) {
@@ -1063,6 +1068,7 @@ void Renderer::endFrame() {
     passBloom(cmd);
     passExposure(cmd);
     passComposite(cmd);
+    passLines(cmd);
     passOverlay(cmd, static_cast<u32>(overlayVerts.size()));
 
     // --- Present ---

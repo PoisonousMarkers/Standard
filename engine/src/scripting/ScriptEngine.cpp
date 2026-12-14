@@ -528,6 +528,8 @@ int l_timeDt(lua_State* L) {
 
 // --- physics --------------------------------------------------------------------
 
+int pushHitOrNil(lua_State* L, const RayHit& hit);
+
 // physics.raycast(origin, direction, maxDistance = 1000, ignore?) -> hit table or nil
 int l_physicsRaycast(lua_State* L) {
     Impl& s = state(L);
@@ -538,10 +540,11 @@ int l_physicsRaycast(lua_State* L) {
     const float len = glm::length(dir);
     if (len < 1e-6f) luaL_argerror(L, 2, "direction must not be zero");
     const RayHit hit = s.physics.raycast(Ray{origin, dir / len}, maxDistance, kLayerAll, ignore);
-    if (!hit) {
-        lua_pushnil(L);
-        return 1;
-    }
+    return pushHitOrNil(L, hit);
+}
+
+// Hit table for a RayHit (raycast, raycastAll, shape casts).
+void pushHit(lua_State* L, const RayHit& hit) {
     lua_createtable(L, 0, 4);
     pushEntity(L, hit.entity);
     lua_rawsetfield(L, -2, "entity");
@@ -551,6 +554,205 @@ int l_physicsRaycast(lua_State* L) {
     lua_rawsetfield(L, -2, "normal");
     lua_pushnumber(L, hit.distance);
     lua_rawsetfield(L, -2, "distance");
+}
+
+vec3 checkDirection(lua_State* L, int idx) {
+    const vec3 dir = checkVec3(L, idx);
+    const float len = glm::length(dir);
+    if (len < 1e-6f) luaL_argerror(L, idx, "direction must not be zero");
+    return dir / len;
+}
+
+Entity optEntity(lua_State* L, int idx) { return lua_isnoneornil(L, idx) ? kNullEntity : toEntity(L, idx); }
+
+u32 optMask(lua_State* L, int idx) {
+    return lua_isnoneornil(L, idx) ? kLayerAll : static_cast<u32>(static_cast<long long>(luaL_checknumber(L, idx)));
+}
+
+int pushHitOrNil(lua_State* L, const RayHit& hit) {
+    if (hit) pushHit(L, hit);
+    else lua_pushnil(L);
+    return 1;
+}
+
+int pushEntityList(lua_State* L, const std::vector<Entity>& list) {
+    lua_createtable(L, static_cast<int>(list.size()), 0);
+    for (size_t i = 0; i < list.size(); ++i) {
+        pushEntity(L, list[i]);
+        lua_rawseti(L, -2, static_cast<int>(i + 1));
+    }
+    return 1;
+}
+
+// physics.raycastAll(origin, direction, maxDistance = 1000, ignore?) -> array of hits, nearest first
+int l_physicsRaycastAll(lua_State* L) {
+    const vec3 origin = checkVec3(L, 1);
+    const vec3 dir = checkDirection(L, 2);
+    const float maxDistance = static_cast<float>(luaL_optnumber(L, 3, 1000.0));
+    const std::vector<RayHit> hits = state(L).physics.raycastAll(Ray{origin, dir}, maxDistance, kLayerAll, optEntity(L, 4));
+    lua_createtable(L, static_cast<int>(hits.size()), 0);
+    for (size_t i = 0; i < hits.size(); ++i) {
+        pushHit(L, hits[i]);
+        lua_rawseti(L, -2, static_cast<int>(i + 1));
+    }
+    return 1;
+}
+
+// physics.sphereCast(origin, radius, direction, maxDistance = 1000, ignore?) -> hit or nil
+int l_physicsSphereCast(lua_State* L) {
+    const vec3 origin = checkVec3(L, 1);
+    const float radius = static_cast<float>(luaL_checknumber(L, 2));
+    const vec3 dir = checkDirection(L, 3);
+    const float maxDistance = static_cast<float>(luaL_optnumber(L, 4, 1000.0));
+    return pushHitOrNil(L, state(L).physics.sphereCast(origin, radius, dir, maxDistance, kLayerAll, optEntity(L, 5)));
+}
+
+// physics.boxCast(origin, halfExtents, direction, maxDistance = 1000, ignore?, rotation?) -> hit or nil
+int l_physicsBoxCast(lua_State* L) {
+    const vec3 origin = checkVec3(L, 1);
+    const vec3 half = checkVec3(L, 2);
+    const vec3 dir = checkDirection(L, 3);
+    const float maxDistance = static_cast<float>(luaL_optnumber(L, 4, 1000.0));
+    const Entity ignore = optEntity(L, 5);
+    const quat rotation = lua_isnoneornil(L, 6) ? quat(1, 0, 0, 0) : checkQuat(L, 6);
+    return pushHitOrNil(L, state(L).physics.boxCast(origin, half, rotation, dir, maxDistance, kLayerAll, ignore));
+}
+
+// physics.capsuleCast(origin, radius, halfHeight, direction, maxDistance = 1000, ignore?) -> hit or nil
+int l_physicsCapsuleCast(lua_State* L) {
+    const vec3 origin = checkVec3(L, 1);
+    const float radius = static_cast<float>(luaL_checknumber(L, 2));
+    const float halfHeight = static_cast<float>(luaL_checknumber(L, 3));
+    const vec3 dir = checkDirection(L, 4);
+    const float maxDistance = static_cast<float>(luaL_optnumber(L, 5, 1000.0));
+    return pushHitOrNil(L, state(L).physics.capsuleCast(origin, radius, halfHeight, quat(1, 0, 0, 0), dir, maxDistance,
+                                                        kLayerAll, optEntity(L, 6)));
+}
+
+// physics.overlapSphere(centre, radius, layerMask?) -> array of entities
+int l_physicsOverlapSphere(lua_State* L) {
+    const vec3 centre = checkVec3(L, 1);
+    const float radius = static_cast<float>(luaL_checknumber(L, 2));
+    return pushEntityList(L, state(L).physics.overlapSphere(centre, radius, optMask(L, 3)));
+}
+
+// physics.overlapBox(centre, halfExtents, layerMask?, rotation?) -> array of entities
+int l_physicsOverlapBox(lua_State* L) {
+    const vec3 centre = checkVec3(L, 1);
+    const vec3 half = checkVec3(L, 2);
+    const u32 mask = optMask(L, 3);
+    const quat rotation = lua_isnoneornil(L, 4) ? quat(1, 0, 0, 0) : checkQuat(L, 4);
+    return pushEntityList(L, state(L).physics.overlapBox(centre, half, rotation, mask));
+}
+
+// Options shared by the joint constructors (all optional):
+//   anchor, axis, otherAnchor (vectors), min, max (limits; setting either turns them on),
+//   motorSpeed (turns the motor on), motorForce, minDistance, maxDistance, spring, damping,
+//   coneAngle, breakForce, collide
+void readJointOptions(lua_State* L, int idx, PhysicsJoint& j) {
+    if (!lua_istable(L, idx)) return;
+    auto vecField = [&](const char* name, vec3& out) {
+        lua_rawgetfield(L, idx, name);
+        if (lua_isvector(L, -1)) {
+            const float* v = lua_tovector(L, -1);
+            out = vec3(v[0], v[1], v[2]);
+        }
+        lua_pop(L, 1);
+    };
+    auto has = [&](const char* name) {
+        lua_rawgetfield(L, idx, name);
+        const bool present = !lua_isnil(L, -1);
+        lua_pop(L, 1);
+        return present;
+    };
+    vecField("anchor", j.anchor);
+    vecField("axis", j.axis);
+    vecField("otherAnchor", j.otherAnchor);
+    if (has("min") || has("max")) j.limited = true;
+    j.minLimit = optField(L, idx, "min", j.minLimit);
+    j.maxLimit = optField(L, idx, "max", j.maxLimit);
+    if (has("motorSpeed")) j.motor = true;
+    j.motorSpeed = optField(L, idx, "motorSpeed", j.motorSpeed);
+    j.motorForce = optField(L, idx, "motorForce", j.motorForce);
+    j.minDistance = optField(L, idx, "minDistance", j.minDistance);
+    j.maxDistance = optField(L, idx, "maxDistance", j.maxDistance);
+    j.springFrequency = optField(L, idx, "spring", j.springFrequency);
+    j.springDamping = optField(L, idx, "damping", j.springDamping);
+    j.coneAngle = optField(L, idx, "coneAngle", j.coneAngle);
+    j.breakForce = optField(L, idx, "breakForce", j.breakForce);
+    j.collideConnected = optField(L, idx, "collide", j.collideConnected);
+}
+
+void setJoint(lua_State* L, Entity e, Entity other, PhysicsJoint j, int optionsIdx) {
+    if (other != kNullEntity && !state(L).world.valid(other)) luaL_error(L, "invalid entity handle (the entity was destroyed)");
+    j.other = other;
+    readJointOptions(L, optionsIdx, j);
+    state(L).world.add<PhysicsJoint>(e, j);
+}
+
+// physics.joint(kind, entity, other|nil, options?) with kind "fixed", "hinge", "slider",
+// "distance", "point" or "cone". Replaces the entity's joint.
+int l_physicsJoint(lua_State* L) {
+    static const char* const kKinds[] = {"fixed", "hinge", "slider", "distance", "point", "cone", nullptr};
+    const int kind = luaL_checkoption(L, 1, nullptr, kKinds);
+    const Entity e = checkEntity(L, 2);
+    PhysicsJoint j;
+    j.type = static_cast<PhysicsJoint::Type>(kind);
+    setJoint(L, e, optEntity(L, 3), j, 4);
+    return 0;
+}
+
+// physics.hinge(entity, other|nil, anchor, axis, options?)
+int l_physicsHinge(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    setJoint(L, e, optEntity(L, 2), PhysicsJoint::hinge(kNullEntity, checkVec3(L, 3), checkVec3(L, 4)), 5);
+    return 0;
+}
+
+// physics.fixed(entity, other|nil, options?)
+int l_physicsFixed(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    setJoint(L, e, optEntity(L, 2), PhysicsJoint::fixed(), 3);
+    return 0;
+}
+
+// physics.distance(entity, other|nil, min = current, max = current, options?)
+int l_physicsDistance(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    const float mn = static_cast<float>(luaL_optnumber(L, 3, -1.0));
+    const float mx = static_cast<float>(luaL_optnumber(L, 4, -1.0));
+    setJoint(L, e, optEntity(L, 2), PhysicsJoint::distance(kNullEntity, mn, mx), 5);
+    return 0;
+}
+
+// physics.setMotor(entity, speed|nil, maxForce = 0): speed in degrees/s (hinge) or m/s
+// (slider); nil turns the motor off. maxForce 0 = unlimited.
+int l_physicsSetMotor(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    PhysicsJoint* j = state(L).world.tryGet<PhysicsJoint>(e);
+    if (!j) luaL_error(L, "entity has no joint");
+    j->motor = !lua_isnoneornil(L, 2);
+    if (j->motor) j->motorSpeed = static_cast<float>(luaL_checknumber(L, 2));
+    j->motorForce = static_cast<float>(luaL_optnumber(L, 3, 0.0));
+    return 0;
+}
+
+int l_physicsRemoveJoint(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    state(L).world.remove<PhysicsJoint>(e);
+    return 0;
+}
+
+// physics.jointBroken(entity) -> true once the joint broke (breakForce)
+int l_physicsJointBroken(lua_State* L) {
+    const PhysicsJoint* j = state(L).world.tryGet<PhysicsJoint>(checkEntity(L, 1));
+    lua_pushboolean(L, j && j->broken);
+    return 1;
+}
+
+// physics.jointPosition(entity) -> hinge angle (degrees) or slider position (metres)
+int l_physicsJointPosition(lua_State* L) {
+    lua_pushnumber(L, state(L).physics.jointPosition(checkEntity(L, 1)));
     return 1;
 }
 
@@ -681,6 +883,20 @@ void ScriptEngine::Impl::open() {
                                         {"addImpulse", l_physicsAddImpulse},
                                         {"setLinearVelocity", l_physicsSetLinearVelocity},
                                         {"linearVelocity", l_physicsLinearVelocity},
+                                        {"raycastAll", l_physicsRaycastAll},
+                                        {"sphereCast", l_physicsSphereCast},
+                                        {"boxCast", l_physicsBoxCast},
+                                        {"capsuleCast", l_physicsCapsuleCast},
+                                        {"overlapSphere", l_physicsOverlapSphere},
+                                        {"overlapBox", l_physicsOverlapBox},
+                                        {"joint", l_physicsJoint},
+                                        {"hinge", l_physicsHinge},
+                                        {"fixed", l_physicsFixed},
+                                        {"distance", l_physicsDistance},
+                                        {"setMotor", l_physicsSetMotor},
+                                        {"removeJoint", l_physicsRemoveJoint},
+                                        {"jointBroken", l_physicsJointBroken},
+                                        {"jointPosition", l_physicsJointPosition},
                                         {nullptr, nullptr}};
     static const luaL_Reg kAudio[] = {{"play", l_audioPlay}, {nullptr, nullptr}};
     static const luaL_Reg kLog[] = {{"info", l_logInfo}, {"warn", l_logWarn}, {"error", l_logError}, {nullptr, nullptr}};

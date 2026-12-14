@@ -253,6 +253,7 @@ int Application::run() {
                     if (!drawn) drawn = layer->onRender(*m_renderer, alpha);
                 }
                 if (!drawn) m_scene->render(*m_renderer, alpha);
+                if (m_scene->physics().debugDraw()) m_scene->physics().drawDebug(*m_renderer); // PhysicsWorld::setDebugDraw
                 if (m_showDebug) drawDebugOverlay();
             }
             m_renderer->setFrameTime(static_cast<float>(frame)); // drives fog drift, grain, eye adaptation
