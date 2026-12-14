@@ -220,4 +220,27 @@ TEST_CASE("Camera viewProjection equals projection times view") {
     CHECK(closeMat(cam.viewProjection(1.5f), cam.projection(1.5f) * cam.view()));
 }
 
+TEST_CASE("Orthographic camera keeps sizes independent of distance") {
+    Camera cam;
+    cam.orthographic = true;
+    cam.orthoSize = 5.0f;
+    cam.nearPlane = 0.1f;
+    cam.farPlane = 100.0f;
+    mat4 p = cam.projection(2.0f);
+    // orthoSize metres above the centre is the top edge, at any depth; aspect widens x.
+    CHECK(project(p, {0, 5, -1}).y == doctest::Approx(1.0f));
+    CHECK(project(p, {0, 5, -80}).y == doctest::Approx(1.0f));
+    CHECK(project(p, {10, 0, -30}).x == doctest::Approx(1.0f));
+    CHECK(project(p, {-10, -5, -3}).x == doctest::Approx(-1.0f));
+    // Depth is linear and zero-to-one between the planes; w stays 1.
+    CHECK(project(p, {0, 0, -0.1f}).z == doctest::Approx(0.0f).epsilon(1e-4));
+    CHECK(project(p, {0, 0, -100.0f}).z == doctest::Approx(1.0f));
+    CHECK(project(p, {0, 0, -50.05f}).z == doctest::Approx(0.5f));
+    vec4 c = p * vec4(3, 2, -40, 1);
+    CHECK(c.w == doctest::Approx(1.0f));
+    // Switching back gives the perspective matrix again.
+    cam.orthographic = false;
+    CHECK(closeMat(cam.projection(2.0f), math::perspective(cam.fovY, 2.0f, cam.nearPlane, cam.farPlane)));
+}
+
 } // TEST_SUITE

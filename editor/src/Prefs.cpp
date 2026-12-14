@@ -25,6 +25,13 @@ void readColor(const json& j, const char* key, float (&out)[3]) {
     for (size_t i = 0; i < 3; ++i)
         if ((*it)[i].is_number()) out[i] = std::clamp((*it)[i].get<float>(), 0.0f, 1.0f);
 }
+// Three numbers, unclamped.
+void readVec3(const json& j, const char* key, float (&out)[3]) {
+    auto it = j.find(key);
+    if (it == j.end() || !it->is_array() || it->size() != 3) return;
+    for (size_t i = 0; i < 3; ++i)
+        if ((*it)[i].is_number()) out[i] = (*it)[i].get<float>();
+}
 } // namespace
 
 void EditorPrefs::addRecent(const std::string& path) {
@@ -47,6 +54,23 @@ bool EditorPrefs::save(const std::string& path) const {
     j["assetListView"] = assetListView;
     j["recentScenes"] = recentScenes;
     j["layoutVersion"] = layoutVersion;
+    json marks = json::object();
+    for (const auto& [scene, list] : bookmarks) {
+        json slots = json::array();
+        for (size_t i = 0; i < list.size(); ++i) {
+            const CameraBookmark& b = list[i];
+            if (!b.set) continue;
+            slots.push_back({{"slot", i + 1},
+                             {"position", {b.position[0], b.position[1], b.position[2]}},
+                             {"yaw", b.yaw},
+                             {"pitch", b.pitch},
+                             {"orthographic", b.orthographic},
+                             {"orthoSize", b.orthoSize},
+                             {"viewAxis", b.viewAxis}});
+        }
+        if (!slots.empty()) marks[scene] = std::move(slots);
+    }
+    j["cameraBookmarks"] = std::move(marks);
     std::ofstream f(path, std::ios::binary | std::ios::trunc);
     if (!f) return false;
     f << j.dump(2) << '\n';
@@ -76,6 +100,28 @@ bool EditorPrefs::load(const std::string& path) {
     read(j, "recentScenes", recentScenes);
     if (recentScenes.size() > kMaxRecent) recentScenes.resize(kMaxRecent);
     read(j, "layoutVersion", layoutVersion);
+    if (auto it = j.find("cameraBookmarks"); it != j.end() && it->is_object()) {
+        bookmarks.clear();
+        for (auto scene = it->begin(); scene != it->end(); ++scene) {
+            if (!scene->is_array()) continue;
+            CameraBookmarks list{};
+            for (const json& m : *scene) {
+                if (!m.is_object()) continue;
+                int slot = 0;
+                read(m, "slot", slot);
+                if (slot < 1 || slot > static_cast<int>(list.size())) continue;
+                CameraBookmark& b = list[static_cast<size_t>(slot - 1)];
+                b.set = true;
+                readVec3(m, "position", b.position);
+                read(m, "yaw", b.yaw);
+                read(m, "pitch", b.pitch);
+                read(m, "orthographic", b.orthographic);
+                read(m, "orthoSize", b.orthoSize);
+                read(m, "viewAxis", b.viewAxis);
+            }
+            bookmarks[scene.key()] = list;
+        }
+    }
     return true;
 }
 

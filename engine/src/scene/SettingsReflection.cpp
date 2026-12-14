@@ -126,7 +126,8 @@ const ComponentInfo& renderSettingsInfo() {
             .field("Chromatic Aberration", &RenderSettings::chromaticAberration)
             .field("Color Grading", &RenderSettings::colorGrading)
             .field("Debug View", &RenderSettings::debugView,
-                   enumNames({"None", "Albedo", "Normals", "Roughness", "Metallic", "AO", "Shadows", "Reflections"}));
+                   enumNames({"None", "Albedo", "Normals", "Roughness", "Metallic", "AO", "Shadows", "Reflections", "Lighting", "Depth"}))
+            .field("Wireframe", &RenderSettings::wireframe);
         return i;
     }();
     return info;

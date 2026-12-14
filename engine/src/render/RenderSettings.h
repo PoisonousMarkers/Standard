@@ -69,9 +69,13 @@ struct RenderSettings {
     bool chromaticAberration = true;
     bool colorGrading = true;
 
-    // Debug view of an intermediate buffer.
-    enum class Debug : u8 { None, Albedo, Normals, Roughness, Metallic, AO, Shadows, Reflections };
+    // Debug view of an intermediate buffer. Lighting: the lighting on grey clay (no
+    // textures), tonemapped as usual. Depth: distance from the camera (white = near, black at 100 m).
+    enum class Debug : u8 { None, Albedo, Normals, Roughness, Metallic, AO, Shadows, Reflections, Lighting, Depth };
     Debug debugView = Debug::None;
+    // Draw meshes as see-through triangle edges (editor wireframe view). Needs the GPU's
+    // line fill mode; ignored where the device has none.
+    bool wireframe = false;
 
     static RenderSettings forQuality(Quality q) {
         RenderSettings s;

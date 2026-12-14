@@ -8,6 +8,7 @@
 #include <imgui_internal.h> // DockBuilder, MenuItemEx
 #include <imgui_stdlib.h>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -324,6 +325,12 @@ void Editor::registerCommands() {
     r.add({.id = "gizmo.space", .label = "Toggle World / Local Space", .category = "Tools", .icon = ICON_FA_GLOBE,
            .run = [](Editor& ed) { ed.viewport().gizmoLocal = !ed.viewport().gizmoLocal; },
            .checked = [](Editor& ed) { return ed.viewport().gizmoLocal; }});
+    r.add({.id = "gizmo.surfaceSnap", .label = "Toggle Snap to Surface", .category = "Tools", .icon = ICON_FA_MAGNET,
+           .shortcut = "Ctrl+Shift+drag", .run = [](Editor& ed) { ed.viewport().surfaceSnap = !ed.viewport().surfaceSnap; },
+           .checked = [](Editor& ed) { return ed.viewport().surfaceSnap; }});
+    r.add({.id = "edit.dropToFloor", .label = "Drop to Floor", .category = "Edit", .icon = ICON_FA_ARROWS_DOWN_TO_LINE,
+           .shortcut = "End", .chord = ImGuiKey_End, .run = [](Editor& ed) { ed.dropSelectionToFloor(); },
+           .enabled = [](Editor& ed) { return !ed.playing() && ed.isSelectedValid(); }});
     r.add({.id = "gizmo.snap", .label = "Toggle Snapping", .category = "Tools", .icon = ICON_FA_MAGNET,
            .run = [](Editor& ed) { ed.viewport().snap = !ed.viewport().snap; },
            .checked = [](Editor& ed) { return ed.viewport().snap; }});
@@ -350,6 +357,57 @@ void Editor::registerCommands() {
     r.add({.id = "view.gameCamera", .label = "Preview Game Camera", .category = "View", .icon = ICON_FA_VIDEO,
            .run = [](Editor& ed) { ed.viewport().gameCamera = !ed.viewport().gameCamera; },
            .checked = [](Editor& ed) { return ed.viewport().gameCamera; }});
+    // Viewport views (ViewportCamera.cpp). The numpad keys and bookmark digits are handled by
+    // the viewport while it is hovered or focused; the shortcut text is for menus and the palette.
+    struct ViewCmd {
+        const char* id;
+        const char* label;
+        ViewAxis axis;
+        const char* keys;
+    };
+    const ViewCmd views[] = {{"view.perspective", "Perspective View", ViewAxis::Perspective, ""},
+                             {"view.top", "Top View", ViewAxis::Top, "Num 7"},
+                             {"view.bottom", "Bottom View", ViewAxis::Bottom, "Ctrl+Num 7"},
+                             {"view.front", "Front View", ViewAxis::Front, "Num 1"},
+                             {"view.back", "Back View", ViewAxis::Back, "Ctrl+Num 1"},
+                             {"view.right", "Right View", ViewAxis::Right, "Num 3"},
+                             {"view.left", "Left View", ViewAxis::Left, "Ctrl+Num 3"}};
+    for (const ViewCmd& vc : views) {
+        const ViewAxis axis = vc.axis;
+        r.add({.id = vc.id, .label = vc.label, .category = "View", .icon = axis == ViewAxis::Perspective ? ICON_FA_CUBE : ICON_FA_VECTOR_SQUARE,
+               .shortcut = vc.keys, .run = [axis](Editor& ed) { ed.setViewAxis(axis); },
+               .checked = [axis](Editor& ed) { return ed.viewport().viewAxis == axis; }});
+    }
+    r.add({.id = "view.orthographic", .label = "Toggle Orthographic", .category = "View", .icon = ICON_FA_RULER_COMBINED,
+           .shortcut = "Num 5", .run = [](Editor& ed) { ed.setOrthographic(!ed.viewport().camera.orthographic); },
+           .checked = [](Editor& ed) { return ed.viewport().camera.orthographic; }});
+    r.add({.id = "view.alignGameCamera", .label = "Align Game Camera with View", .category = "View", .icon = ICON_FA_CAMERA,
+           .run = [](Editor& ed) { ed.alignGameCameraWithView(); }, .enabled = editing});
+    r.add({.id = "view.alignToGameCamera", .label = "Align View with Game Camera", .category = "View", .icon = ICON_FA_EYE,
+           .run = [](Editor& ed) { ed.alignViewWithGameCamera(); }});
+    r.add({.id = "view.stats", .label = "Toggle Viewport Stats", .category = "View", .icon = ICON_FA_GAUGE_HIGH,
+           .run = [](Editor& ed) { ed.viewport().showStats = !ed.viewport().showStats; },
+           .checked = [](Editor& ed) { return ed.viewport().showStats; }});
+    r.add({.id = "view.workLight", .label = "Toggle Work Light", .category = "View", .icon = ICON_FA_LIGHTBULB,
+           .run = [](Editor& ed) { ed.viewport().workLight = !ed.viewport().workLight; },
+           .checked = [](Editor& ed) { return ed.viewport().workLight; }});
+    for (int i = 0; i < static_cast<int>(ViewShading::Count); ++i) {
+        const ViewShading mode = static_cast<ViewShading>(i);
+        std::string name = viewShadingName(mode), id;
+        for (char c : name)
+            if (c != ' ') id += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        r.add({.id = "view.shading." + id, .label = "Shading: " + name, .category = "View", .icon = ICON_FA_SUN,
+               .run = [mode](Editor& ed) { ed.viewport().shading = mode; },
+               .checked = [mode](Editor& ed) { return ed.viewport().shading == mode; }});
+    }
+    for (int i = 1; i <= 9; ++i) {
+        const std::string n = std::to_string(i);
+        r.add({.id = "view.bookmark.save" + n, .label = "Save Camera Bookmark " + n, .category = "View", .icon = ICON_FA_BOOKMARK,
+               .shortcut = "Ctrl+" + n, .inPalette = i == 1, .run = [i](Editor& ed) { ed.storeBookmark(i); }});
+        r.add({.id = "view.bookmark.recall" + n, .label = "Go to Camera Bookmark " + n, .category = "View", .icon = ICON_FA_BOOKMARK,
+               .shortcut = n, .inPalette = i == 1, .run = [i](Editor& ed) { ed.recallBookmark(i); },
+               .enabled = [i](Editor& ed) { return ed.hasBookmark(i); }});
+    }
     r.add({.id = "view.resetLayout", .label = "Reset Layout", .category = "View", .icon = ICON_FA_TABLE_COLUMNS,
            .run = [](Editor& ed) { ed.resetLayout(); }});
     r.add({.id = "view.theme.dark", .label = "Dark Theme", .category = "Theme", .icon = ICON_FA_MOON,
@@ -584,6 +642,7 @@ void Editor::drawMenuBar() {
         item("edit.group");
         ImGui::Separator();
         item("edit.focus");
+        item("edit.dropToFloor");
         ImGui::Separator();
         item("edit.selectAll");
         item("edit.selectChildren");
@@ -623,6 +682,16 @@ void Editor::drawMenuBar() {
         item("view.grid", "Grid");
         item("view.icons", "Light Icons");
         item("view.gameCamera");
+        item("view.stats", "Viewport Stats");
+        if (ImGui::BeginMenuEx("Camera View", theme::fonts().icons ? ICON_FA_VECTOR_SQUARE : nullptr)) {
+            for (const char* id : {"view.perspective", "view.top", "view.bottom", "view.front", "view.back", "view.right", "view.left"}) item(id);
+            ImGui::Separator();
+            item("view.orthographic", "Orthographic");
+            ImGui::Separator();
+            item("view.alignGameCamera");
+            item("view.alignToGameCamera");
+            ImGui::EndMenu();
+        }
         ImGui::Separator();
         if (ImGui::BeginMenuEx("Theme", theme::fonts().icons ? ICON_FA_PALETTE : nullptr)) {
             item("view.theme.dark", "Dark");
@@ -732,6 +801,10 @@ void Editor::drawToolbar() {
             ImGui::PopFont();
             ImGui::Separator();
             ImGui::Checkbox("Snapping enabled", &m_view.snap);
+            ImGui::Checkbox("Snap to surface", &m_view.surfaceSnap);
+            ImGui::SetItemTooltip("Moving with the gizmo drops the selection onto the surface under the cursor.\n"
+                                  "Hold Ctrl+Shift while dragging to do it once. End drops the selection to the floor.");
+            ImGui::Checkbox("Align to surface normal", &m_view.surfaceAlign);
             if (ImGui::BeginTable("snap", 2, ImGuiTableFlags_SizingFixedFit)) {
                 auto row = [&](const char* icon, const char* name, float* v, float speed, float lo, float hi, const char* fmt) {
                     ImGui::TableNextRow();
@@ -1601,6 +1674,11 @@ void Editor::drawShortcuts() {
         {"Viewport", "Select / cycle overlapping", "LMB"},
         {"Viewport", "Add to / remove from selection", "Ctrl / Shift + LMB"},
         {"Viewport", "Box select", "LMB drag"},
+        {"Viewport", "Front / right / top view", "Num 1 / Num 3 / Num 7"},
+        {"Viewport", "Back / left / bottom view", "Ctrl + Num 1 / 3 / 7"},
+        {"Viewport", "Orthographic on / off", "Num 5"},
+        {"Viewport", "Save / go to camera bookmark", "Ctrl+1..9 / 1..9"},
+        {"Viewport", "Snap to surface while moving", "Ctrl+Shift + drag"},
         {"Hierarchy", "Select a range", "Shift + LMB"},
         {"Hierarchy", "Rename", "F2"},
         {"Hierarchy", "Parent / reorder", "Drag and drop"},
