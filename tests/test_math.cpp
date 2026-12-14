@@ -71,3 +71,13 @@ TEST_CASE("damp converges toward the target and is frame-rate independent") {
     CHECK(a > 0.0f);
     CHECK(a < 10.0f);
 }
+
+TEST_CASE("lookAt straight up or down still gives a unit rotation facing the target") {
+    Camera cam;
+    cam.position = {0, 0, 0};
+    for (vec3 target : {vec3(0, 5, 0), vec3(0, -5, 0)}) {
+        cam.lookAt(target);
+        CHECK(glm::length(cam.rotation) == doctest::Approx(1.0f).epsilon(1e-4));
+        CHECK(near(cam.forward(), glm::normalize(target)));
+    }
+}
