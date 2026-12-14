@@ -406,3 +406,30 @@ TEST_CASE("scene files keep the sibling order") {
     for (Entity e : loaded.children(loaded.findByName("parent"))) names.push_back(loaded.get<Name>(e).value);
     CHECK(names == std::vector<std::string>{"c", "a", "b"});
 }
+
+TEST_CASE("the prefab link of an instance root is saved with the scene") {
+    World world;
+    Entity instance = world.create(Transform{{4, 0, 2}}, "Crate");
+    world.add<PrefabInstance>(instance, PrefabInstance{"prefabs/crate.prefab.json"});
+    Entity part = world.create("Lid");
+    world.setParent(part, instance, false);
+
+    const ComponentInfo* info = components().find<PrefabInstance>();
+    REQUIRE(info != nullptr);
+    CHECK(info->name == "PrefabInstance");
+    CHECK_FALSE(info->inAddMenu); // set by the editor's prefab commands, not by hand
+
+    World loaded;
+    REQUIRE(sceneFromString(sceneToString(world), loaded).ok());
+    Entity root = loaded.findByName("Crate");
+    REQUIRE(root != kNullEntity);
+    REQUIRE(loaded.has<PrefabInstance>(root));
+    CHECK(loaded.get<PrefabInstance>(root).source == "prefabs/crate.prefab.json");
+    CHECK_FALSE(loaded.has<PrefabInstance>(loaded.findByName("Lid")));
+
+    // A copy of the instance (duplicate, paste) is an instance of the same prefab.
+    SceneResult copy = instantiate(loaded, entitiesToJson(loaded, {root}));
+    REQUIRE(copy.ok());
+    REQUIRE(copy.roots.size() == 1);
+    CHECK(loaded.get<PrefabInstance>(copy.roots[0]).source == "prefabs/crate.prefab.json");
+}

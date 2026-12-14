@@ -37,7 +37,17 @@ enum class NotifyKind { Info, Success, Warning, Error };
 
 // What the command palette lists: editor commands (Ctrl+Shift+P), entities and
 // scenes (Ctrl+P), or only scene files (Ctrl+O).
-enum class PaletteMode { Commands, GoTo, Scenes };
+// ... or the project's prefabs and models, to place one in the scene.
+enum class PaletteMode { Commands, GoTo, Scenes, Place };
+
+// What a project file is to the editor (by its name).
+enum class AssetKind { Folder, Scene, Prefab, Model, Texture, Sound, Data, Other };
+AssetKind assetKind(const std::string& fileName); // never Folder
+inline constexpr const char* kPrefabExtension = ".prefab.json";
+// Drag and drop payload of a project file: its path relative to the project, NUL-terminated.
+inline constexpr const char* kAssetPayload = "SD_ASSET";
+
+class Thumbnails;
 
 struct EditorOptions {
     // Folder that holds the project's assets (scenes, sounds...). Scenes are
@@ -207,6 +217,54 @@ public:
     // Moves `cam` to frame the entity and returns the point it looks at. Keeps the view
     // direction, but comes closer or turns when a collider (a wall) would be in the way.
     vec3 frameEntity(Entity e, Camera& cam);
+
+    // --- Project files ---
+    // Path relative to the project folder with forward slashes ("prefabs/crate.prefab.json");
+    // "" if the path is outside the project. Takes absolute or project-relative paths.
+    std::string assetRelative(const std::string& path) const;
+    std::string assetAbsolute(const std::string& path) const { return resolvePath(path); }
+    // Asset browser (AssetBrowser.cpp): show the folder of this file and select it.
+    void revealAsset(const std::string& path);
+    // Preview images of project files (Thumbnails.h).
+    Thumbnails& thumbnails() { return *m_thumbs; }
+
+    // --- Prefabs (Prefabs.cpp) ---
+    // A prefab is an entity with its children saved to <name>.prefab.json (the
+    // entitiesToJson format, the root at position 0). Its instances carry a
+    // PrefabInstance component on their root with the file's project-relative path.
+    // Only the root's Transform and Name belong to an instance: everything else is
+    // replaced from the file on Revert, on Apply of another instance, and when a
+    // scene is opened. All of these record one undo step (file writes aren't undone).
+    //
+    // Saves `root` and its children as a prefab and makes `root` an instance of it.
+    // path: project-relative or absolute; "" = prefabs/<entity name>.prefab.json, made
+    // unique. Returns the project-relative path, "" on failure.
+    std::string createPrefab(Entity root, const std::string& path = {});
+    // New instance, selected. worldPosition: where the root goes (default: in front of
+    // the camera). Returns kNullEntity if the file can't be read.
+    Entity instantiatePrefab(const std::string& path, Entity parent = kNullEntity, const vec3* worldPosition = nullptr);
+    // New entity with a ModelRenderer for a .glb / .gltf file, selected.
+    Entity placeModel(const std::string& path, Entity parent = kNullEntity, const vec3* worldPosition = nullptr);
+    // instantiatePrefab or placeModel, by the file's kind (kNullEntity for anything else).
+    Entity placeAsset(const std::string& path, Entity parent = kNullEntity, const vec3* worldPosition = nullptr);
+    // The instance root that `e` is, or is inside of (kNullEntity if none).
+    Entity prefabInstanceRoot(Entity e);
+    // Writes the instance back to its prefab file and updates every other instance in the scene.
+    bool applyPrefab(Entity instance);
+    // Reloads the instance from its file, keeping the root's Transform, Name and place in the hierarchy.
+    bool revertPrefab(Entity instance);
+    // Removes the link; the entities stay as they are.
+    bool unpackPrefab(Entity instance);
+    // Reloads instances from their files without recording undo (doOpen does this).
+    // source: only instances of this prefab ("" = all); except: left alone. Returns how many were reloaded.
+    int refreshPrefabInstances(const std::string& source = {}, Entity except = kNullEntity);
+    // A prefab file was renamed or moved: point its instances at the new path.
+    void retargetPrefabInstances(const std::string& oldPath, const std::string& newPath);
+    // Where something dropped at this ray lands: the nearest mesh / model bounds, else
+    // the ground plane (y = 0), else a few metres along the ray.
+    vec3 dropPoint(const Ray& ray);
+    // The ray under a window-space position in the viewport (perspective editor camera).
+    Ray viewportRay(vec2 windowPos) const;
 
     // --- Play ---
     void play();
@@ -390,12 +448,15 @@ private:
         int selected = 0;
         bool scrollToSelected = false;
         std::vector<std::string> scenes;      // project scene files (relative), refreshed on open
+        std::vector<std::string> placeable;   // prefabs and models (relative), refreshed on open
         std::vector<std::string> recentCommands; // most recent first
     } m_palette;
 
     // Remote control (RemoteControl.cpp)
     std::string m_uiCapturePath; // requestUiCapture: save here instead of capturePath, and keep running
     std::unique_ptr<RemoteControl> m_remote;
+
+    std::unique_ptr<Thumbnails> m_thumbs; // Thumbnails.cpp
 };
 
 // A plain coloured material (brace-initialising Material warns now that it has texture members).
@@ -411,7 +472,24 @@ inline Material solidMaterial(const vec4& color, const vec3& emissive = vec3(0.0
 void drawViewport(Editor& ed);
 void drawHierarchy(Editor& ed);
 void drawInspector(Editor& ed);
-void drawAssets(Editor& ed);
+void drawAssets(Editor& ed);     // AssetBrowser.cpp
+// What the asset browser shows, for captures and tests. Empty / negative fields are left alone.
+struct AssetBrowserView {
+    std::string folder = {}; // relative to the project; "meshes" = the built-in meshes
+    std::string search = {};
+    std::string kind = {};   // type chip: "models", "textures", "scenes", "prefabs", "sounds", "data"
+    std::string select = {}; // file to select (relative to the project)
+    int list = -1;           // 1 details list, 0 tiles
+    float tileSize = 0.0f;
+};
+void setAssetBrowserView(Editor& ed, const AssetBrowserView& view);
+void shutdownAssetBrowser();     // releases cached sounds (before the audio device goes)
+// Inspector header of a prefab instance (Prefabs.cpp): source, Select / Apply / Revert / Unpack.
+void drawPrefabHeader(Editor& ed, Entity e);
+// Call between BeginDragDropTarget / EndDragDropTarget of the viewport image: accepts
+// project files (kAssetPayload) and places prefabs / models where the mouse points.
+// ray: the pick ray under the mouse, if the caller has one (else the editor camera's).
+void viewportAssetDrop(Editor& ed, const Ray* ray = nullptr);
 void drawConsole(Editor& ed);
 void drawSceneSettings(Editor& ed);
 void drawStats(Editor& ed);

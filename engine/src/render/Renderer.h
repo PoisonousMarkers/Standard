@@ -192,6 +192,25 @@ struct RenderStats {
     ivec2 renderSize{0};      // internal 3D resolution
 };
 
+// One mesh of a preview scene (Renderer::renderPreview).
+struct PreviewDraw {
+    const Mesh* mesh = nullptr;
+    mat4 model{1.0f};
+    Material material;
+};
+
+// A small scene of its own for asset thumbnails: nothing in it comes from, or leaks
+// into, the frame being drawn. Lit by `ambient`, the sun fields of `environment`
+// (direction, colour, intensity; no shadows) and `lights`. Fog, sky, shadows,
+// reflections and all post-processing are off.
+struct PreviewScene {
+    std::vector<PreviewDraw> draws;
+    Camera camera;
+    Environment environment;
+    std::vector<PointLight> lights; // at most Renderer::kMaxPointLights
+    float exposure = 1.0f;          // linear multiplier before tonemapping
+};
+
 class Renderer {
 public:
     static constexpr u32 kMaxPointLights = 16;
@@ -266,6 +285,19 @@ public:
     // The callback records its own passes onto the swapchain texture.
     using UiPass = std::function<void(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain, u32 width, u32 height)>;
     void setUiPass(UiPass pass) { m_uiPass = std::move(pass); }
+
+    // Renders a preview scene into a size x size RGBA8 image (sRGB, alpha = coverage, so
+    // the background is transparent) and returns it. For asset thumbnails in tools.
+    //
+    // It is a separate, self-contained pass: its own command buffer, colour / depth
+    // targets and instance buffer, drawn with the reflection probe's forward pipeline
+    // (lit PBR without screen-space effects) at twice the size, read back, then
+    // tonemapped and downsampled on the CPU. It doesn't touch the frame graph, the
+    // temporal history or the draw lists, so it can be called at any time on the
+    // render thread, also between beginFrame() and endFrame(). It waits for the GPU
+    // (a few milliseconds for a small image), so do a few per frame at most.
+    // Returns an empty image (width 0) if the scene has nothing to draw or on failure.
+    Image renderPreview(const PreviewScene& scene, u32 size = 128);
 
     const RenderStats& stats() const { return m_stats; } // from the last finished frame
     ivec2 frameSize() const { return {static_cast<int>(m_width), static_cast<int>(m_height)}; }
@@ -377,6 +409,7 @@ private:
                     std::initializer_list<SDL_GPUTexture*> textures, const void* uniforms, u32 uniformSize,
                     u32 dstLevel = 0, bool load = false, std::initializer_list<SDL_GPUSampler*> samplers = {});
     void writeCapture(SDL_GPUTransferBuffer* download, u32 width, u32 height);
+    static InstanceData makeInstance(const mat4& model, const Material& material);
 
     GpuDevice& m_device;
     RenderSettings m_settings;
@@ -473,6 +506,10 @@ private:
     u32 m_particleCapacity = 0;
     SDL_GPUTransferBuffer* m_uploadBuffer = nullptr;
     u32 m_uploadCapacity = 0;
+    // renderPreview's own resources (created on first use).
+    Target m_previewColor, m_previewDepth;
+    SDL_GPUBuffer* m_previewInstances = nullptr;
+    u32 m_previewInstanceCapacity = 0;
 
     // Frame state
     Camera m_camera;

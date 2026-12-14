@@ -1,6 +1,8 @@
-// Editor panels: Hierarchy, Assets, Console (+ log capture), Stats.
-// The Inspector and Scene settings live in Inspector.cpp; the Viewport in Viewport.cpp.
+// Editor panels: Hierarchy, Console (+ log capture), Stats.
+// The Inspector and Scene settings live in Inspector.cpp, the Viewport in Viewport.cpp,
+// the Assets window in AssetBrowser.cpp.
 #include "Editor.h"
+#include "Theme.h"
 #include <imgui.h>
 #include <imgui_stdlib.h>
 #include <spdlog/sinks/base_sink.h>
@@ -69,10 +71,13 @@ struct HierarchyState {
     bool renameFocus = false;
     bool renameEnded = false; // this frame (so the Esc that cancels a rename doesn't also deselect)
     HierarchyAction action;
+    std::pair<int, Entity> prefabAction{0, kNullEntity}; // 1 apply, 2 revert, 3 unpack: run after the tree is drawn
+    std::pair<std::string, Entity> assetDrop;            // a project file dropped on a row: placed after the tree is drawn
 
     // Built at the start of each frame.
     std::vector<Entity> roots;
     std::unordered_map<Entity, std::vector<Entity>> kids;
+    int prefabDepth = 0;    // > 0 while drawing the children of a prefab instance
     float rightEdge = 0.0f; // screen x where rows end (the eye / lock buttons sit against it)
     ImVec2 itemSpacing{8.0f, 4.0f}; // the style's, for popups (rows are drawn with none)
     bool reveal = false;    // expand to and scroll to the active entity next frame
@@ -207,6 +212,18 @@ void entityContextMenu(Editor& ed, Entity e) {
             if (world.valid(s) && world.valid(world.parent(s))) st.action.entities.push_back(s);
     }
     ImGui::Separator();
+    // Prefabs (Prefabs.cpp). These don't change the tree's structure, so they run right away.
+    if (ImGui::MenuItem("Create Prefab", nullptr, false, count == 1 && !ed.playing())) {
+        const std::string rel = ed.createPrefab(e);
+        if (!rel.empty()) ed.revealAsset(rel);
+    }
+    if (const Entity instance = ed.prefabInstanceRoot(e); instance != kNullEntity) {
+        if (ImGui::MenuItem("Select Prefab Asset")) ed.revealAsset(world.get<PrefabInstance>(instance).source);
+        if (ImGui::MenuItem("Apply to Prefab", nullptr, false, !ed.playing())) st.prefabAction = {1, instance};
+        if (ImGui::MenuItem("Revert to Prefab", nullptr, false, !ed.playing())) st.prefabAction = {2, instance};
+        if (ImGui::MenuItem("Unpack Prefab", nullptr, false, !ed.playing())) st.prefabAction = {3, instance};
+    }
+    ImGui::Separator();
     // Editor-only flags (not saved with the scene).
     const bool hidden = ed.hiddenSelf(e), locked = ed.lockedSelf(e);
     if (ImGui::MenuItem(hidden ? "Show" : "Hide"))
@@ -281,9 +298,21 @@ void drawEntityNode(Editor& ed, Entity e, bool tree) {
     const bool hidden = ed.isHidden(e), locked = ed.isLocked(e);
     std::string label = renaming ? std::string() : ed.entityLabel(e);
     if (tree && st.forceOpen.count(e)) ImGui::SetNextItemOpen(true);
-    if (hidden) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    // Prefab instances: the root in blue with the prefab icon, what is inside it in a paler blue.
+    const bool prefabRoot = world.has<PrefabInstance>(e);
+    const bool inPrefab = prefabRoot || st.prefabDepth > 0;
+    if (prefabRoot && !renaming && theme::fonts().icons) label = std::string(ICON_FA_CUBES " ") + label;
+    ImVec4 textColor = ImGui::GetStyleColorVec4(hidden ? ImGuiCol_TextDisabled : ImGuiCol_Text);
+    if (inPrefab) {
+        const ImVec4 blue = theme::mix(theme::palette().accent, ImVec4(0.45f, 0.7f, 1.0f, 1.0f), 0.6f);
+        textColor = theme::mix(textColor, blue, prefabRoot ? 0.9f : 0.4f);
+        if (hidden) textColor.w *= 0.55f;
+    }
+    ImGui::PushStyleColor(ImGuiCol_Text, textColor);
     bool open = ImGui::TreeNodeEx("##node", flags, "%s", label.c_str());
-    if (hidden) ImGui::PopStyleColor();
+    ImGui::PopStyleColor();
+    if (prefabRoot && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip) && !ImGui::GetDragDropPayload())
+        ImGui::SetTooltip("Prefab instance: %s", world.get<PrefabInstance>(e).source.c_str());
     const ImVec2 rmin = ImGui::GetItemRectMin(), rmax = ImGui::GetItemRectMax();
     const bool toggled = ImGui::IsItemToggledOpen();
     st.rows.push_back(e);
@@ -388,6 +417,9 @@ void drawEntityNode(Editor& ed, Entity e, bool tree) {
                 }
             }
         }
+        // A prefab or model from the asset browser: placed as a child of this row.
+        if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload(kAssetPayload); p && p->Data)
+            st.assetDrop = {std::string(static_cast<const char*>(p->Data)), e};
         ImGui::EndDragDropTarget();
     }
     entityContextMenu(ed, e);
@@ -433,7 +465,9 @@ void drawEntityNode(Editor& ed, Entity e, bool tree) {
     }
 
     if (open && !kids.empty()) {
+        if (prefabRoot) ++st.prefabDepth;
         for (Entity c : kids) drawEntityNode(ed, c, true);
+        if (prefabRoot) --st.prefabDepth;
         ImGui::TreePop();
     }
     ImGui::PopID();
@@ -586,6 +620,8 @@ void drawHierarchy(Editor& ed) {
             st.action.kind = HierarchyAction::Move;
             st.action.entities = ed.isSelected(dropped) ? ed.selection() : std::vector<Entity>{dropped};
         }
+        if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload(kAssetPayload); p && p->Data)
+            st.assetDrop = {std::string(static_cast<const char*>(p->Data)), kNullEntity};
         ImGui::EndDragDropTarget();
     }
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, st.itemSpacing);
@@ -628,241 +664,19 @@ void drawHierarchy(Editor& ed) {
     ImGui::End();
 
     applyHierarchyAction(ed);
-}
-
-// =====================================================================================
-// Assets
-// =====================================================================================
-
-namespace {
-
-struct DirEntry {
-    fs::path path;
-    std::string name;
-    bool isDir = false;
-    uintmax_t size = 0;
-};
-
-struct AssetsState {
-    fs::path current; // folder shown on the right
-    std::map<fs::path, std::vector<DirEntry>> cache;
-    double cacheTime = -1.0;
-    std::unordered_map<std::string, SoundRef> sounds;
-    std::string meshFilter;
-};
-
-AssetsState& assetsState() {
-    static AssetsState state;
-    return state;
-}
-
-double nowSeconds() {
-    using namespace std::chrono;
-    return duration<double>(steady_clock::now().time_since_epoch()).count();
-}
-
-const std::vector<DirEntry>& listDir(const fs::path& dir) {
-    AssetsState& st = assetsState();
-    auto it = st.cache.find(dir);
-    if (it != st.cache.end()) return it->second;
-    std::vector<DirEntry> out;
-    std::error_code ec;
-    for (fs::directory_iterator i(dir, fs::directory_options::skip_permission_denied, ec), end; !ec && i != end;
-         i.increment(ec)) {
-        DirEntry d;
-        d.path = i->path();
-        d.name = d.path.filename().string();
-        if (d.name.empty() || d.name[0] == '.') continue; // hidden files
-        std::error_code e2;
-        d.isDir = i->is_directory(e2);
-        if (!d.isDir) d.size = i->file_size(e2);
-        out.push_back(std::move(d));
+    if (st.prefabAction.first != 0) {
+        const auto [what, instance] = st.prefabAction;
+        st.prefabAction = {0, kNullEntity};
+        if (what == 1) ed.applyPrefab(instance);
+        else if (what == 2) ed.revertPrefab(instance);
+        else ed.unpackPrefab(instance);
     }
-    std::sort(out.begin(), out.end(), [](const DirEntry& a, const DirEntry& b) {
-        if (a.isDir != b.isDir) return a.isDir;
-        return lower(a.name) < lower(b.name);
-    });
-    return st.cache.emplace(dir, std::move(out)).first->second;
-}
-
-bool endsWith(const std::string& s, const std::string& suffix) {
-    return s.size() >= suffix.size() && s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0;
-}
-
-bool isScene(const std::string& name) {
-    std::string n = lower(name);
-    return endsWith(n, ".scene.json") || endsWith(n, ".scene");
-}
-bool isWav(const std::string& name) { return endsWith(lower(name), ".wav"); }
-
-void folderTree(const fs::path& dir, const std::string& label) {
-    AssetsState& st = assetsState();
-    bool hasSubdirs = false;
-    for (const DirEntry& d : listDir(dir))
-        if (d.isDir) {
-            hasSubdirs = true;
-            break;
-        }
-    ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick |
-                               ImGuiTreeNodeFlags_SpanAvailWidth;
-    if (!hasSubdirs) flags |= ImGuiTreeNodeFlags_Leaf;
-    if (st.current == dir) flags |= ImGuiTreeNodeFlags_Selected;
-    // A folder on the way to the current one starts open.
-    std::string cur = st.current.generic_string(), here = dir.generic_string();
-    if (cur.size() > here.size() && cur.compare(0, here.size(), here) == 0) ImGui::SetNextItemOpen(true, ImGuiCond_Once);
-    bool open = ImGui::TreeNodeEx(here.c_str(), flags, "%s", label.c_str());
-    if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) st.current = dir;
-    if (open) {
-        for (const DirEntry& d : listDir(dir))
-            if (d.isDir) folderTree(d.path, d.name);
-        ImGui::TreePop();
+    if (!st.assetDrop.first.empty()) {
+        const std::string path = std::move(st.assetDrop.first);
+        const Entity parent = st.assetDrop.second;
+        st.assetDrop = {};
+        ed.placeAsset(path, parent != kNullEntity && ed.world().valid(parent) ? parent : kNullEntity);
     }
-}
-
-std::string sizeText(uintmax_t bytes) {
-    char buf[32];
-    if (bytes < 1024) std::snprintf(buf, sizeof(buf), "%u B", static_cast<unsigned>(bytes));
-    else if (bytes < 1024 * 1024) std::snprintf(buf, sizeof(buf), "%.1f KB", static_cast<double>(bytes) / 1024.0);
-    else std::snprintf(buf, sizeof(buf), "%.1f MB", static_cast<double>(bytes) / (1024.0 * 1024.0));
-    return buf;
-}
-
-void filesTab(Editor& ed) {
-    AssetsState& st = assetsState();
-    std::error_code ec;
-    fs::path root = ed.projectDir().empty() ? fs::current_path(ec) : fs::absolute(ed.projectDir(), ec);
-    root = root.lexically_normal();
-    if (!root.has_filename() && root.has_relative_path()) root = root.parent_path(); // drop a trailing separator
-    if (st.current.empty() || st.current.generic_string().rfind(root.generic_string(), 0) != 0 ||
-        !fs::is_directory(st.current, ec))
-        st.current = root;
-
-    // Refresh the cached listings every ~2 s, or on demand.
-    double now = nowSeconds();
-    bool refresh = ImGui::Button("Refresh");
-    if (refresh || now - st.cacheTime > 2.0) {
-        st.cache.clear();
-        st.cacheTime = now;
-    }
-
-    // Breadcrumb: root > sub > sub
-    ImGui::SameLine();
-    fs::path rel = st.current.lexically_relative(root);
-    fs::path walk = root;
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.0f, ImGui::GetStyle().ItemSpacing.y));
-    if (ImGui::SmallButton(root.filename().string().empty() ? root.string().c_str() : root.filename().string().c_str()))
-        st.current = root;
-    int depth = 0;
-    for (const fs::path& part : rel) {
-        if (part == ".") continue;
-        walk /= part;
-        ImGui::SameLine();
-        ImGui::TextDisabled(">");
-        ImGui::SameLine();
-        ImGui::PushID(depth++);
-        if (ImGui::SmallButton(part.string().c_str())) st.current = walk;
-        ImGui::PopID();
-    }
-    ImGui::PopStyleVar();
-    ImGui::Separator();
-
-    // Left: folder tree. Right: contents of the current folder.
-    ImGui::BeginChild("folders", ImVec2(ImGui::GetFontSize() * 12.0f, 0),
-                      ImGuiChildFlags_ResizeX | ImGuiChildFlags_Borders);
-    folderTree(root, root.filename().string().empty() ? root.string() : root.filename().string());
-    ImGui::EndChild();
-    ImGui::SameLine();
-
-    ImGui::BeginChild("files", ImVec2(0, 0));
-    if (st.current != root && ImGui::Selectable("..", false, ImGuiSelectableFlags_AllowDoubleClick) &&
-        ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-        st.current = st.current.parent_path();
-
-    fs::path next; // folder to enter (applied after the loop: the listing may be invalidated)
-    if (ImGui::BeginTable("files_table", 3, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
-        ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("action", ImGuiTableColumnFlags_WidthFixed);
-        ImGui::TableSetupColumn("size", ImGuiTableColumnFlags_WidthFixed);
-        int row = 0;
-        for (const DirEntry& d : listDir(st.current)) {
-            ImGui::PushID(row++);
-            ImGui::TableNextRow();
-            ImGui::TableSetColumnIndex(0);
-            const bool scene = !d.isDir && isScene(d.name);
-            std::string label = d.isDir ? "[" + d.name + "]" : d.name;
-            if (scene) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.55f, 0.8f, 1.0f, 1.0f));
-            bool clicked = ImGui::Selectable(label.c_str(), false, ImGuiSelectableFlags_AllowDoubleClick);
-            if (scene) ImGui::PopStyleColor();
-            if (clicked && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-                if (d.isDir) next = d.path;
-                else if (scene) ed.openScene(d.path.string());
-            }
-            if (scene) ImGui::SetItemTooltip("Double-click to open");
-            if (ImGui::BeginPopupContextItem("file_ctx")) {
-                if (scene && ImGui::MenuItem("Open scene")) ed.openScene(d.path.string());
-                if (ImGui::MenuItem("Copy path")) ImGui::SetClipboardText(d.path.generic_string().c_str());
-                ImGui::EndPopup();
-            }
-
-            ImGui::TableSetColumnIndex(1);
-            if (!d.isDir && isWav(d.name) && ed.app().audio().available()) {
-                if (ImGui::SmallButton("Play")) {
-                    std::string key = d.path.string();
-                    SoundRef& sound = st.sounds[key];
-                    if (!sound) sound = ed.app().audio().loadFile(key);
-                    if (sound) ed.app().audio().play(sound);
-                }
-            }
-            ImGui::TableSetColumnIndex(2);
-            if (!d.isDir) ImGui::TextDisabled("%s", sizeText(d.size).c_str());
-            ImGui::PopID();
-        }
-        ImGui::EndTable();
-    }
-    ImGui::EndChild();
-    if (!next.empty()) st.current = next;
-    if (refresh) st.sounds.clear(); // pick up re-exported sounds
-}
-
-void meshesTab(Editor& ed) {
-    AssetsState& st = assetsState();
-    ImGui::SetNextItemWidth(-FLT_MIN);
-    ImGui::InputTextWithHint("##meshfilter", "Search", &st.meshFilter);
-    ImGui::TextDisabled("Drag a mesh onto a Mesh field in the Inspector.");
-    ImGui::BeginChild("mesh_list");
-    std::string needle = lower(st.meshFilter);
-    for (const std::string& name : ed.meshes().names()) {
-        if (!needle.empty() && lower(name).find(needle) == std::string::npos) continue;
-        ImGui::Selectable(name.c_str());
-        if (ImGui::BeginDragDropSource()) {
-            ImGui::SetDragDropPayload(kMeshPayload, name.c_str(), name.size() + 1);
-            ImGui::Text("Mesh: %s", name.c_str());
-            ImGui::EndDragDropSource();
-        }
-    }
-    ImGui::EndChild();
-}
-
-} // namespace
-
-void drawAssets(Editor& ed) {
-    if (!panels().assets) return;
-    if (!ImGui::Begin(kAssetsWindow, &panels().assets)) {
-        ImGui::End();
-        return;
-    }
-    if (ImGui::BeginTabBar("assets_tabs")) {
-        if (ImGui::BeginTabItem("Files")) {
-            filesTab(ed);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Meshes")) {
-            meshesTab(ed);
-            ImGui::EndTabItem();
-        }
-        ImGui::EndTabBar();
-    }
-    ImGui::End();
 }
 
 // =====================================================================================

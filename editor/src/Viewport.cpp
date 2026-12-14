@@ -471,6 +471,7 @@ void drawViewport(Editor& ed) {
             ed.world().add<MeshRenderer>(e, ed.meshes().get(name), solidMaterial(vec4(0.8f, 0.8f, 0.8f, 1.0f)));
             ed.world().get<Name>(e).value = name;
         }
+        viewportAssetDrop(ed); // prefabs and models from the asset browser (Prefabs.cpp)
         ImGui::EndDragDropTarget();
     }
 
