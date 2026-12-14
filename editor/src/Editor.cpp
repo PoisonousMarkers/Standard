@@ -1,4 +1,5 @@
 #include "Editor.h"
+#include "ParticleWidgets.h"
 #include "RemoteControl.h"
 #include "Theme.h"
 #include "Thumbnails.h"
@@ -65,6 +66,7 @@ void Editor::onAttach(Application& app) {
     SD_INFO("Editor project folder: {}", m_options.projectDir);
     registerGameplayComponents();
     registerGameplayInspectors();
+    registerParticleInspectors();
     reloadGameData();
 
     IMGUI_CHECKVERSION();
@@ -687,6 +689,10 @@ void Editor::onFrame(float dt) {
     pruneSelection();
     m_thumbs->update(); // makes a few asset thumbnails; before anything draws one
     handleShortcuts();
+    // Edit mode: the particle preview of the selected emitters (ParticleWidgets.cpp).
+    // Playing: the game's own physics shows its debug wireframes when the view asks for them.
+    if (m_mode == Mode::Edit) updateParticleSimulation(*this, dt);
+    else if (m_prefs.physicsDebug) m_app->scene()->physics().setDebugDraw(true);
     drawDockspace();
     drawViewport(*this);
     updateViewportCamera(dt);
@@ -753,6 +759,12 @@ bool Editor::onRender(Renderer& renderer, float alpha) {
     applyHidden(true); // editor-only visibility: switched off just for this draw
     world().render(renderer, 1.0f);
     applyHidden(false);
+    if (m_prefs.physicsDebug) {
+        // The edit world has no physics bodies: draw the shapes from the components.
+        std::vector<DebugLine> lines;
+        physicsShapeLines(world(), lines);
+        if (!lines.empty()) renderer.drawLines(lines);
+    }
     return true;
 }
 

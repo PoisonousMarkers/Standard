@@ -54,6 +54,7 @@ bool EditorPrefs::save(const std::string& path) const {
     j["assetListView"] = assetListView;
     j["consoleClearOnPlay"] = consoleClearOnPlay;
     j["consoleCollapse"] = consoleCollapse;
+    j["physicsDebug"] = physicsDebug;
     j["recentScenes"] = recentScenes;
     j["layoutVersion"] = layoutVersion;
     json marks = json::object();
@@ -101,6 +102,7 @@ bool EditorPrefs::load(const std::string& path) {
     read(j, "assetListView", assetListView);
     read(j, "consoleClearOnPlay", consoleClearOnPlay);
     read(j, "consoleCollapse", consoleCollapse);
+    read(j, "physicsDebug", physicsDebug);
     read(j, "recentScenes", recentScenes);
     if (recentScenes.size() > kMaxRecent) recentScenes.resize(kMaxRecent);
     read(j, "layoutVersion", layoutVersion);

@@ -19,6 +19,9 @@
 // Viewport captures: --view persp|top|bottom|front|back|left|right, --ortho, --shading NAME
 // (lit, unlit, wireframe, lighting, normals, depth...), --stats, --overlay-menu View|Shading|Gizmos|Camera,
 // --select-game-camera, --work-light, --camera-pos X,Y,Z --camera-look X,Y,Z.
+// Particles and physics captures: --particles-demo (a campfire with smoke and sparks, selected),
+// --simulate (start the edit-mode particle preview), --physics-demo (bodies and joints; the door is
+// selected), --physics-debug (physics wireframes on), --inspector-scroll PIXELS.
 //
 // This app also registers a tiny example game so Play does something: entities
 // with Spin rotate, Bob makes them float, and the entity named "Player" moves
@@ -27,6 +30,7 @@
 // type the same way (see registerExampleGame) and attaches the Editor.
 #include <Standard.h>
 #include "Editor.h"
+#include "ParticleWidgets.h"
 #include "RemoteControl.h"
 #include "Theme.h"
 #include "Thumbnails.h"
@@ -397,6 +401,50 @@ void buildExampleScene(editor::Editor& ed, bool forceData) {
     ed.viewport().yaw = std::atan2(-f.x, -f.z);
     ed.viewport().pitch = std::asin(math::clamp(f.y, -1.0f, 1.0f));
     ed.saveSceneAs("scenes/example.scene.json");
+}
+
+// For captures: a campfire (fire with a smoke child) and sparks next to the relic; the campfire is selected.
+void buildParticlesDemo(editor::Editor& ed) {
+    World& w = ed.world();
+    Entity fire = w.create(Transform{{2.2f, 0.05f, 1.6f}}, "Campfire");
+    w.add<ParticleEmitter>(fire, ParticleEmitter::preset("fire"));
+    Entity smoke = w.create(Transform{{0.0f, 0.9f, 0.0f}}, "Smoke");
+    w.add<ParticleEmitter>(smoke, ParticleEmitter::preset("smoke"));
+    w.setParent(smoke, fire, false);
+    Entity sparks = w.create(Transform{{-2.4f, 0.4f, 1.8f}}, "Sparks");
+    w.add<ParticleEmitter>(sparks, ParticleEmitter::preset("sparks"));
+    ed.markDirty();
+    ed.select(fire);
+}
+
+// For captures: a few bodies and joints (a hinged door, a hanging lamp on a rope, a crate, a ball).
+void buildPhysicsDemo(editor::Editor& ed) {
+    World& w = ed.world();
+    MeshLibrary& lib = ed.meshes();
+    auto body = [&](const char* name, vec3 pos, vec3 scale, const char* mesh, RigidBody rb, CollisionShape shape, u32 hex) {
+        Entity e = w.create(Transform{pos, quat(1, 0, 0, 0), scale}, name);
+        w.add<MeshRenderer>(e, lib.get(mesh), editor::solidMaterial(color::hex(hex, 1.0f)));
+        w.add<RigidBody>(e, rb);
+        w.add<CollisionShape>(e, shape);
+        return e;
+    };
+    Entity ground = w.create(Transform{{0.0f, -0.25f, 0.0f}}, "Ground Body");
+    w.add<RigidBody>(ground, RigidBody::fixed());
+    w.add<CollisionShape>(ground, CollisionShape::box({12.0f, 0.25f, 12.0f}));
+    Entity door = body("Door", {2.5f, 1.1f, 2.0f}, {1.2f, 2.2f, 0.12f}, "cube", RigidBody::dynamic(8.0f), CollisionShape::box(vec3(0.5f)), 0x8a5a3c);
+    PhysicsJoint hinge = PhysicsJoint::hinge(kNullEntity, {-0.5f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f});
+    hinge.limited = true;
+    hinge.minLimit = -100.0f;
+    hinge.maxLimit = 100.0f;
+    w.add<PhysicsJoint>(door, hinge);
+    Entity beam = body("Beam", {-2.5f, 3.2f, 2.0f}, {2.0f, 0.2f, 0.2f}, "cube", RigidBody::fixed(), CollisionShape::box(vec3(0.5f)), 0x59606f);
+    Entity lamp = body("Hanging Lamp", {-2.5f, 1.8f, 2.0f}, vec3(0.4f), "sphere", RigidBody::dynamic(2.0f), CollisionShape::sphere(0.5f), 0xffc46b);
+    w.add<PhysicsJoint>(lamp, PhysicsJoint::distance(beam, 0.0f, 1.3f, {0.0f, 0.5f, 0.0f}, {0.0f, -0.5f, 0.0f}));
+    body("Crate", {0.0f, 0.4f, 3.0f}, vec3(0.8f), "cube", RigidBody::dynamic(4.0f), CollisionShape::box(vec3(0.5f)), 0xa07850);
+    body("Ball", {1.0f, 0.35f, 4.0f}, vec3(0.7f), "sphere", RigidBody::dynamic(1.0f), CollisionShape::sphere(0.5f), 0x6fa8ff);
+    body("Platform", {-1.0f, 0.15f, 4.2f}, {1.5f, 0.3f, 1.0f}, "cube", RigidBody::kinematic(), CollisionShape::box(vec3(0.5f)), 0xc9a46b);
+    ed.markDirty();
+    ed.select(door);
 }
 
 // Scripted checks of the editor's commands (run with --self-test; exits 1 on failure).
@@ -1131,6 +1179,118 @@ void runSelfTest(editor::Editor& ed) {
         SD_WARN("console-test after");
         check(ed.runCommand("console.clear") && editor::logCounts().warn == 0, "console: clear by command id");
     }
+    {
+        // Particle widgets: key edits land in the reflected fields, a drag is one undo step,
+        // the edit-mode preview simulates; the physics debug toggle.
+        World& w = ed.world();
+        const ComponentInfo* pe = components().find("ParticleEmitter");
+        auto fieldF = [&](Entity e, const char* name) { return pe->findField(name)->as<float>(pe->get(w, e)); };
+        auto fieldI = [&](Entity e, const char* name) { return pe->findField(name)->as<int>(pe->get(w, e)); };
+        auto field2 = [&](Entity e, const char* name) { return pe->findField(name)->as<vec2>(pe->get(w, e)); };
+        auto field4 = [&](Entity e, const char* name) { return pe->findField(name)->as<vec4>(pe->get(w, e)); };
+        auto close = [](float a, float b) { return std::abs(a - b) < 1e-4f; };
+        Entity fx = ed.createEntity("empty");
+        Entity fx2 = ed.createEntity("empty");
+        w.add<ParticleEmitter>(fx);
+        w.add<ParticleEmitter>(fx2);
+        const std::vector<Entity> both{fx, fx2};
+        auto apply = [&](const ColorGradient& g, const std::string& key) {
+            editor::editEmitters(ed, both, "Edit gradient", key, [&](ParticleEmitter& em) { em.colorOverLife = g; });
+        };
+        check(pe && pe->findField("Color 2 Time") && pe->findField("Size 3"), "particles: key fields are reflected");
+
+        ColorGradient g = w.get<ParticleEmitter>(fx).colorOverLife; // white at 0, transparent at 1
+        const int added = editor::gradientAddKey(g, 0.5f);
+        ed.endUndoMerge();
+        apply(g, "selftest/add");
+        check(added == 1 && fieldI(fx, "Color Keys") == 3 && close(fieldF(fx, "Color 2 Time"), 0.5f) &&
+                  close(field4(fx, "Color 2").a, 0.5f) && close(fieldF(fx, "Color 3 Time"), 1.0f) && fieldI(fx2, "Color Keys") == 3,
+              "gradient: a key added at 50% lands in Color 2 / Color 2 Time (on every selected emitter)");
+        // A drag: three frames of moves past the first key, then release.
+        ed.endUndoMerge();
+        const ColorGradient beforeDrag = g;
+        int dragged = 0;
+        for (float t : {0.3f, 0.1f, 0.0f}) {
+            dragged = editor::gradientMoveKey(g, dragged, t);
+            apply(g, "selftest/drag");
+        }
+        ed.endUndoMerge();
+        g.colors[0] = vec4(1.0f, 0.0f, 0.0f, 1.0f);
+        dragged = editor::gradientMoveKey(g, 0, 0.75f); // past the 0.5 key: the keys swap slots
+        apply(g, "selftest/move");
+        ed.endUndoMerge();
+        check(dragged == 1 && close(fieldF(fx, "Color 1 Time"), 0.5f) && close(fieldF(fx, "Color 2 Time"), 0.75f) &&
+                  close(field4(fx, "Color 2").r, 1.0f) && close(field4(fx, "Color 2").g, 0.0f),
+              "gradient: moving a key past another re-sorts the Color N fields");
+        ed.undo(); // the move
+        ed.undo(); // the whole drag
+        const ColorGradient& now = w.get<ParticleEmitter>(fx).colorOverLife;
+        check(now.count == beforeDrag.count && close(now.times[0], beforeDrag.times[0]) && close(now.times[1], beforeDrag.times[1]) &&
+                  close(w.get<ParticleEmitter>(fx2).colorOverLife.times[1], beforeDrag.times[1]),
+              "gradient: a drag over several frames is one undo step");
+        ed.undo(); // the add
+        check(w.get<ParticleEmitter>(fx).colorOverLife.count == 2, "gradient: undo the added key");
+        g = w.get<ParticleEmitter>(fx).colorOverLife;
+        check(editor::gradientRemoveKey(g, 0) && g.count == 1 && !editor::gradientRemoveKey(g, 0), "gradient: remove a key; the last one stays");
+        for (int i = 0; i < 3; ++i) editor::gradientAddKey(g, 0.2f * static_cast<float>(i + 1));
+        check(g.count == ColorGradient::kMaxKeys && editor::gradientAddKey(g, 0.9f) == -1, "gradient: no more keys than slots");
+        apply(g, "selftest/remove");
+        ed.endUndoMerge();
+        check(fieldI(fx, "Color Keys") == 4 && close(fieldF(fx, "Color 4 Time"), 1.0f) && close(fieldF(fx, "Color 1 Time"), 0.2f),
+              "gradient: removed and added keys map to the fields");
+
+        FloatCurve c = w.get<ParticleEmitter>(fx).sizeOverLife; // one key (0, 1)
+        editor::curveAddKey(c, 1.0f, 0.0f);
+        const int moved = editor::curveMoveKey(c, 0, {0.8f, 2.5f}); // still before the key at 1
+        editor::editEmitters(ed, {fx}, "Edit curve", "selftest/curve", [&](ParticleEmitter& em) { em.sizeOverLife = c; });
+        ed.endUndoMerge();
+        check(moved == 0 && fieldI(fx, "Size Keys") == 2 && field2(fx, "Size 1") == vec2(0.8f, 2.5f) && field2(fx, "Size 2") == vec2(1.0f, 0.0f) &&
+                  w.get<ParticleEmitter>(fx2).sizeOverLife.count == 1,
+              "curve: key edits map to Size Keys / Size N (only the targets change)");
+        editor::curveAddKey(c, 0.1f, 0.5f);
+        check(c.count == 3 && c.keys[0] == vec2(0.1f, 0.5f) && editor::curveRemoveKey(c, 2) && c.count == 2 && c.keys[1] == vec2(0.8f, 2.5f),
+              "curve: add sorts by time, remove shifts the rest down");
+
+        // Edit-mode preview: only the selection simulates, and it changes nothing that is saved.
+        ed.select(fx);
+        const u64 serial = ed.changeSerial();
+        check(ed.runCommand("particles.simulate") && ed.viewport().simulateParticles, "particles: simulate command starts the preview");
+        for (int i = 0; i < 10; ++i) editor::updateParticleSimulation(ed, 0.05f);
+        check(w.get<ParticleEmitter>(fx).particleCount() > 0 && w.get<ParticleEmitter>(fx2).particleCount() == 0 &&
+                  ed.viewport().simulateTime > 0.4f && ed.changeSerial() == serial && editor::particleCount(w) > 0,
+              "particles: edit-mode simulate advances the selected emitter only");
+        ed.viewport().simulatePaused = true;
+        const size_t paused = w.get<ParticleEmitter>(fx).particleCount();
+        editor::updateParticleSimulation(ed, 0.05f);
+        check(w.get<ParticleEmitter>(fx).particleCount() == paused, "particles: paused preview holds still");
+        ed.select(fx2);
+        ed.viewport().simulatePaused = false;
+        editor::updateParticleSimulation(ed, 0.05f);
+        check(w.get<ParticleEmitter>(fx).particleCount() == 0 && w.get<ParticleEmitter>(fx2).particleCount() > 0,
+              "particles: the preview follows the selection");
+        check(ed.runCommand("particles.simulate") && !ed.viewport().simulateParticles && editor::particleCount(w) == 0,
+              "particles: stopping the preview clears the particles");
+
+        // Physics debug draw: a preferences toggle, and edit-mode wireframes from the components.
+        const bool debugBefore = ed.prefs().physicsDebug;
+        check(ed.commands().find("view.physicsDebug") && !ed.commands().find("view.physicsDebug")->shortcut.empty() &&
+                  ed.runCommand("view.physicsDebug") && ed.prefs().physicsDebug != debugBefore &&
+                  ed.commands().find("view.physicsDebug")->checked(ed) == ed.prefs().physicsDebug,
+              "physics debug: the command flips the setting");
+        editor::EditorPrefs savedPrefs;
+        check(savedPrefs.load(ed.prefsPath()) && savedPrefs.physicsDebug == ed.prefs().physicsDebug, "physics debug: saved in the preferences");
+        ed.runCommand("view.physicsDebug");
+        check(ed.prefs().physicsDebug == debugBefore, "physics debug: toggles back");
+        w.add<RigidBody>(fx, RigidBody::fixed());
+        w.add<CollisionShape>(fx, CollisionShape::box(vec3(0.5f)));
+        w.add<PhysicsJoint>(fx2, PhysicsJoint::hinge(fx, vec3(0.0f), vec3(0, 1, 0)));
+        std::vector<DebugLine> lines;
+        editor::physicsShapeLines(w, lines);
+        check(lines.size() >= 12 + 3, "physics debug: edit-mode wireframes for shapes and joints");
+        ed.destroy(fx);
+        ed.destroy(fx2);
+        w.flushDestroyed();
+    }
     std::remove(tmp.c_str());
     SD_INFO("self-test {} ({} failures)", failures ? "FAILED" : "passed", failures);
     editor::clearPrefabCache();
@@ -1172,6 +1332,8 @@ int main(int argc, char** argv) {
     bool consoleDemo = false, consoleCollapse = false, overridesDemo = false, overridesList = false;
     std::string consoleSearch, consoleHide, consoleSelectText;
     int selectChild = -1;
+    bool particlesDemo = false, simulate = false, physicsDemo = false, physicsDebug = false;
+    float inspectorScroll = -1.0f;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--select") && i + 1 < argc) selectName = argv[++i];
         else if (!std::strcmp(argv[i], "--palette") && i + 1 < argc) palette = argv[++i];
@@ -1227,6 +1389,11 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--prefab-overrides-demo")) overridesDemo = true;
         else if (!std::strcmp(argv[i], "--prefab-overrides-list")) overridesList = true;
         else if (!std::strcmp(argv[i], "--select-child") && i + 1 < argc) selectChild = std::atoi(argv[++i]);
+        else if (!std::strcmp(argv[i], "--particles-demo")) particlesDemo = true;
+        else if (!std::strcmp(argv[i], "--simulate")) simulate = true;
+        else if (!std::strcmp(argv[i], "--physics-demo")) physicsDemo = true;
+        else if (!std::strcmp(argv[i], "--physics-debug")) physicsDebug = true;
+        else if (!std::strcmp(argv[i], "--inspector-scroll") && i + 1 < argc) inspectorScroll = static_cast<float>(std::atof(argv[++i]));
     }
     // The self-test must not touch the user's preferences (recent scenes etc.).
     if (selfTest && options.prefsPath.empty())
@@ -1249,6 +1416,8 @@ int main(int argc, char** argv) {
         // First run: the example scene doesn't exist yet, so build and save it.
         if (rebuildExample || (!sceneGiven && ed.scenePath().empty())) buildExampleScene(ed, rebuildExample);
         if (!gameDataTab.empty()) editor::requestGameDataTab(gameDataTab);
+        if (particlesDemo) buildParticlesDemo(ed);
+        if (physicsDemo) buildPhysicsDemo(ed);
         for (const std::string& name : makePrefabs)
             if (Entity e = ed.world().findByName(name); e != kNullEntity) ed.createPrefab(e);
         for (size_t i = 0; i < placeFiles.size(); ++i) {
@@ -1277,6 +1446,8 @@ int main(int argc, char** argv) {
             }
             ed.clearSelection();
         }
+        if (physicsDebug) ed.prefs().physicsDebug = true; // not saved: a capture doesn't change the preferences
+        if (inspectorScroll >= 0.0f) editor::requestInspectorScroll(inspectorScroll);
         editor::setAssetBrowserView(ed, assetView);
         if (!selectName.empty()) ed.select(ed.world().findByName(selectName));
         if (selectChild >= 0 && ed.isSelectedValid()) {
@@ -1368,6 +1539,7 @@ int main(int argc, char** argv) {
                                   paletteQuery);
         if (!notifyText.empty()) ed.notify(notifyText, editor::NotifyKind::Success);
         if (!menu.empty()) ed.openMenu(menu);
+        if (simulate) editor::setParticleSimulation(ed, true);
         if (selfTest) runSelfTest(ed);
     };
 

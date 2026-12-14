@@ -42,6 +42,9 @@ struct EditorPrefs {
     bool consoleClearOnPlay = false;                 // clear the console when Play starts
     bool consoleCollapse = false;                    // one row per distinct message
 
+    // Viewport
+    bool physicsDebug = false;                       // physics shapes and joints as wireframes (editor view only)
+
     // Recent scenes, most recent first (absolute paths).
     std::vector<std::string> recentScenes;
 

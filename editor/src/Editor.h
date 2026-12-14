@@ -415,6 +415,15 @@ public:
         bool surfaceAlign = false; // also turn the entity's up axis to the surface normal
         quat surfaceStartRotation{1.0f, 0.0f, 0.0f, 0.0f};
         std::string openMenu;     // overlay menu to open next frame ("View", "Shading", ...), for captures
+
+        // Particle preview in edit mode (ParticleWidgets.cpp): the selected emitters (and
+        // those below the selection) simulate without entering Play. Editor-only state.
+        bool simulateParticles = false;
+        bool simulatePaused = false;
+        float simulateSpeed = 1.0f;
+        float simulateTime = 0.0f;      // seconds since the preview (re)started
+        bool showEmitterIcons = true;   // Gizmos menu: particle emitter icons and shapes
+        bool showJoints = true;         // Gizmos menu: PhysicsJoint anchors and axes of the selection
     };
     ViewportState& viewport() { return m_view; }
     // View direction and projection (ViewportCamera.cpp). animate = false jumps there at once.
@@ -615,6 +624,25 @@ using ComponentInspectorFn = std::function<void(Editor&, Entity, void* component
 void registerComponentInspector(const std::string& componentName, ComponentInspectorFn fn);
 // Inspectors for the engine's gameplay components (GameplayWidgets.cpp).
 void registerGameplayInspectors();
+
+// A widget that stands in for several reflected fields of a component in the inspector
+// (a gradient editor for "Color 1".."Color 4" and their times, say): those fields are
+// hidden and one row labelled `label` is drawn where the first of them would be. `draw`
+// fills the row's value column; it edits every entity in `targets` (the active one
+// first, `component` is its data) and records its own undo. The inspector draws the
+// prefab override marker (and its revert / apply menu on the label) and a note when the
+// selected entities differ, both over the listed fields together.
+struct FieldGroupWidget {
+    std::string label;
+    std::string tooltip = {};
+    std::vector<std::string> fields = {};
+    std::function<void(Editor&, const std::vector<Entity>& targets, void* component)> draw = {};
+};
+void registerFieldGroupWidget(const std::string& componentName, FieldGroupWidget widget);
+// ParticleEmitter gradient / curve widgets (ParticleWidgets.cpp).
+void registerParticleInspectors();
+// Scrolls the inspector to `pixels` from the top over the next frames (for captures).
+void requestInspectorScroll(float pixels);
 
 // Runs the steps of an input script that are due this frame (UiScript.cpp).
 void runInputScript(const std::string& script, u64 frame, SDL_Window* window);

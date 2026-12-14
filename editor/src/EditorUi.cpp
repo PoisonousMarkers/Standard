@@ -1,6 +1,7 @@
 // Editor chrome: dockspace, menu bar, toolbar, status bar, the command registry and
 // palette, the Preferences and Keyboard Shortcuts windows, notifications and autosave.
 #include "Editor.h"
+#include "ParticleWidgets.h"
 #include "Theme.h"
 #include "rhi/GpuDevice.h"
 #include <SDL3/SDL.h>
@@ -389,6 +390,29 @@ void Editor::registerCommands() {
     r.add({.id = "view.stats", .label = "Toggle Viewport Stats", .category = "View", .icon = ICON_FA_GAUGE_HIGH,
            .run = [](Editor& ed) { ed.viewport().showStats = !ed.viewport().showStats; },
            .checked = [](Editor& ed) { return ed.viewport().showStats; }});
+    r.add({.id = "view.physicsDebug", .label = "Toggle Physics Debug Draw", .category = "View", .icon = ICON_FA_SHAPES,
+           .shortcut = "Alt+C", .chord = ImGuiMod_Alt | ImGuiKey_C,
+           .run =
+               [](Editor& ed) {
+                   ed.prefs().physicsDebug = !ed.prefs().physicsDebug;
+                   if (ed.playing()) ed.app().scene()->physics().setDebugDraw(ed.prefs().physicsDebug);
+                   ed.savePrefs();
+               },
+           .checked = [](Editor& ed) { return ed.prefs().physicsDebug; }});
+    // Particle preview in edit mode (ParticleWidgets.cpp).
+    auto hasEmitters = [](Editor& ed) { return !ed.playing() && !previewEmitters(ed).empty(); };
+    r.add({.id = "particles.simulate", .label = "Simulate Selected Particles", .category = "Particles", .icon = ICON_FA_FIRE_FLAME_CURVED,
+           .shortcut = "Alt+S", .chord = ImGuiMod_Alt | ImGuiKey_S,
+           .run = [](Editor& ed) { setParticleSimulation(ed, !ed.viewport().simulateParticles); },
+           .enabled = [](Editor& ed) { return !ed.playing() && (ed.viewport().simulateParticles || !previewEmitters(ed).empty()); },
+           .checked = [](Editor& ed) { return ed.viewport().simulateParticles; }});
+    r.add({.id = "particles.pause", .label = "Pause Particle Preview", .category = "Particles", .icon = ICON_FA_PAUSE,
+           .run = [](Editor& ed) { ed.viewport().simulatePaused = !ed.viewport().simulatePaused; },
+           .enabled = [](Editor& ed) { return !ed.playing() && ed.viewport().simulateParticles; },
+           .checked = [](Editor& ed) { return ed.viewport().simulatePaused; }});
+    r.add({.id = "particles.restart", .label = "Restart Particle Preview", .category = "Particles", .icon = ICON_FA_ROTATE_RIGHT,
+           .shortcut = "Alt+R", .chord = ImGuiMod_Alt | ImGuiKey_R, .run = [](Editor& ed) { restartParticleSimulation(ed); },
+           .enabled = hasEmitters});
     r.add({.id = "view.workLight", .label = "Toggle Work Light", .category = "View", .icon = ICON_FA_LIGHTBULB,
            .run = [](Editor& ed) { ed.viewport().workLight = !ed.viewport().workLight; },
            .checked = [](Editor& ed) { return ed.viewport().workLight; }});
@@ -719,6 +743,8 @@ void Editor::drawMenuBar() {
         item("view.icons", "Light Icons");
         item("view.gameCamera");
         item("view.stats", "Viewport Stats");
+        item("view.physicsDebug", "Physics Debug Draw");
+        item("particles.simulate");
         if (ImGui::BeginMenuEx("Camera View", theme::fonts().icons ? ICON_FA_VECTOR_SQUARE : nullptr)) {
             for (const char* id : {"view.perspective", "view.top", "view.bottom", "view.front", "view.back", "view.right", "view.left"}) item(id);
             ImGui::Separator();

@@ -154,6 +154,7 @@ struct PrefabAction {
     PrefabOverride target;
 };
 PrefabAction g_prefabAction;
+std::vector<PrefabAction> g_prefabActions; // several at once (a field group's Revert All / Apply All)
 
 ImVec4 overrideColor() { return theme::mix(theme::palette().accent, ImVec4(0.45f, 0.7f, 1.0f, 1.0f), 0.6f); }
 
@@ -532,6 +533,98 @@ std::unordered_map<std::string, ComponentInspectorFn>& componentInspectors() {
     return fns;
 }
 
+// --- Field group widgets (registerFieldGroupWidget) -------------------------------
+std::unordered_map<std::string, std::vector<FieldGroupWidget>>& fieldGroups() {
+    static std::unordered_map<std::string, std::vector<FieldGroupWidget>> groups;
+    return groups;
+}
+
+// The group widget that covers `field` of the component, or nullptr.
+const FieldGroupWidget* fieldGroup(const ComponentInfo& info, const std::string& field) {
+    auto it = fieldGroups().find(info.name);
+    if (it == fieldGroups().end()) return nullptr;
+    for (const FieldGroupWidget& g : it->second)
+        if (std::find(g.fields.begin(), g.fields.end(), field) != g.fields.end()) return &g;
+    return nullptr;
+}
+
+// The group's row goes where its first field (in registration order) would be.
+bool isGroupAnchor(const ComponentInfo& info, const FieldGroupWidget& g, const std::string& field) {
+    for (const Field& f : info.fields)
+        if (std::find(g.fields.begin(), g.fields.end(), f.name) != g.fields.end()) return f.name == field;
+    return false;
+}
+
+// A group widget takes the whole width of the inspector (curves and gradients need the
+// room): its name on one line, the widget below, between two halves of the fields table.
+void drawGroupRow(Editor& ed, const std::vector<Entity>& targets, const ComponentInfo& info, const FieldGroupWidget& g, void* data,
+                  bool marks) {
+    std::vector<PrefabOverride> overs;
+    if (marks)
+        for (const std::string& name : g.fields)
+            if (const PrefabOverride* o = g_marks.find(info.name, name)) overs.push_back(*o);
+    std::string tip = g.tooltip;
+    if (!overs.empty()) tip += (tip.empty() ? "" : "\n") + std::string("Overrides the prefab (right-click the name to revert or apply)");
+
+    // Do the selected entities agree on every field of the group?
+    bool mixed = false;
+    if (targets.size() > 1)
+        for (size_t i = 1; i < targets.size() && !mixed; ++i)
+            if (void* other = info.get(ed.world(), targets[i]))
+                for (const std::string& name : g.fields)
+                    if (const Field* f = info.findField(name); f && fieldDifference(*f, data, other)) mixed = true;
+
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float top = ImGui::GetCursorScreenPos().y;
+    ImGui::AlignTextToFramePadding();
+    if (!overs.empty()) ImGui::PushFont(theme::fonts().bold ? theme::fonts().bold : ImGui::GetFont(), 0.0f);
+    ImGui::TextUnformatted(g.label.c_str());
+    if (!overs.empty()) ImGui::PopFont();
+    tooltip(tip);
+    if (mixed) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("(differs)");
+        ImGui::SetItemTooltip("The selected entities differ here. Shown: %s; an edit sets them all to it.",
+                              ed.entityLabel(targets.front()).c_str());
+    }
+    const float labelBottom = ImGui::GetItemRectMax().y;
+    ImGui::PushItemWidth(-FLT_MIN);
+    ImGui::BeginGroup();
+    g.draw(ed, targets, data);
+    ImGui::EndGroup();
+    ImGui::PopItemWidth();
+    const float bottom = ImGui::GetItemRectMax().y;
+    ImGui::Dummy(ImVec2(0.0f, style.ItemSpacing.y * 0.5f));
+
+    if (overs.empty()) return;
+    overrideBar(top, bottom);
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
+        ImGui::IsMouseHoveringRect(ImVec2(window->InnerRect.Min.x, top), ImVec2(window->InnerRect.Max.x, labelBottom)) &&
+        ImGui::IsMouseClicked(ImGuiMouseButton_Right))
+        ImGui::OpenPopup("prefab_group");
+    if (ImGui::BeginPopup("prefab_group")) {
+        ImGui::TextUnformatted((info.name + "." + g.label).c_str());
+        ImGui::Separator();
+        const bool icons = theme::fonts().icons;
+        if (ImGui::MenuItem(icons ? ICON_FA_ROTATE_LEFT "  Revert All to Prefab" : "Revert All to Prefab"))
+            for (const PrefabOverride& o : overs) g_prefabActions.push_back({false, true, o});
+        if (ImGui::MenuItem(icons ? ICON_FA_FILE_EXPORT "  Apply All to Prefab" : "Apply All to Prefab"))
+            for (const PrefabOverride& o : overs) g_prefabActions.push_back({true, true, o});
+        if (overs.size() > 1) {
+            ImGui::Separator();
+            ImGui::TextDisabled("One value");
+            for (const PrefabOverride& o : overs) {
+                if (ImGui::BeginMenu(o.key.c_str())) {
+                    overrideMenuItems(o);
+                    ImGui::EndMenu();
+                }
+            }
+        }
+        ImGui::EndPopup();
+    }
+}
+
 // --- Add Component popup ---------------------------------------------------------
 void addComponentPopup(Editor& ed, const std::vector<Entity>& targets) {
     static std::string search;
@@ -715,7 +808,18 @@ bool drawComponent(Editor& ed, const std::vector<Entity>& targets, const Compone
         if (info.fields.empty()) {
             if (!hasCustom) ImGui::TextDisabled("(no fields)");
         } else if (beginProps("fields")) {
+            bool inTable = true;
             for (const Field& f : info.fields) {
+                if (const FieldGroupWidget* group = fieldGroup(info, f.name)) {
+                    if (!isGroupAnchor(info, *group, f.name)) continue; // hidden: the group's row stands in for it
+                    ImGui::EndTable(); // full width, between two halves of the table
+                    ImGui::PushID(f.name.c_str());
+                    drawGroupRow(ed, targets, info, *group, data, marks);
+                    ImGui::PopID();
+                    inTable = beginProps("fields");
+                    if (!inTable) break;
+                    continue;
+                }
                 ImGui::PushID(f.name.c_str());
                 const PrefabOverride* over = marks ? g_marks.find(info.name, f.name) : nullptr;
                 const float top = propLabel(f.name, over ? f.tooltip + (f.tooltip.empty() ? "" : "\n") + "Overrides the prefab (right-click to revert or apply)" : f.tooltip,
@@ -737,7 +841,7 @@ bool drawComponent(Editor& ed, const std::vector<Entity>& targets, const Compone
                 }
                 ImGui::PopID();
             }
-            ImGui::EndTable();
+            if (inTable) ImGui::EndTable();
         }
         if (hasCustom) {
             if (targets.size() > 1) ImGui::TextDisabled("Below: %s only", ed.entityLabel(entity).c_str());
@@ -755,12 +859,36 @@ void registerComponentInspector(const std::string& componentName, ComponentInspe
     componentInspectors()[componentName] = std::move(fn);
 }
 
+void registerFieldGroupWidget(const std::string& componentName, FieldGroupWidget widget) {
+    std::vector<FieldGroupWidget>& list = fieldGroups()[componentName];
+    for (FieldGroupWidget& g : list)
+        if (g.label == widget.label) {
+            g = std::move(widget);
+            return;
+        }
+    list.push_back(std::move(widget));
+}
+
+namespace {
+float g_inspectorScroll = -1.0f;
+int g_inspectorScrollFrames = 0;
+} // namespace
+
+void requestInspectorScroll(float pixels) {
+    g_inspectorScroll = pixels;
+    g_inspectorScrollFrames = 6; // the first layout frames may not have the content height yet
+}
+
 // --- Inspector --------------------------------------------------------------------
 void drawInspector(Editor& ed) {
     if (!panels().inspector) return;
     if (!ImGui::Begin(kInspectorWindow, &panels().inspector)) {
         ImGui::End();
         return;
+    }
+    if (g_inspectorScrollFrames > 0) {
+        --g_inspectorScrollFrames;
+        ImGui::SetScrollY(g_inspectorScroll);
     }
     World& world = ed.world();
     Entity e = ed.selected();
@@ -860,11 +988,14 @@ void drawInspector(Editor& ed) {
     }
     if (g_prefabAction.pending) {
         g_prefabAction.pending = false;
-        if (g_marks.root != kNullEntity) {
-            if (g_prefabAction.apply) ed.applyPrefabOverride(g_marks.root, g_prefabAction.target);
-            else ed.revertPrefabOverride(g_marks.root, g_prefabAction.target);
-        }
+        g_prefabActions.push_back(g_prefabAction);
     }
+    for (const PrefabAction& a : g_prefabActions) {
+        if (g_marks.root == kNullEntity) break;
+        if (a.apply) ed.applyPrefabOverride(g_marks.root, a.target);
+        else ed.revertPrefabOverride(g_marks.root, a.target);
+    }
+    g_prefabActions.clear();
     if (notShared > 0) {
         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
         ImGui::TextWrapped("Not shown: %d component type%s that only some of them have.", notShared, notShared == 1 ? "" : "s");
