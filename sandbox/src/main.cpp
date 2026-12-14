@@ -60,6 +60,15 @@ public:
             w.add<PointLightComponent>(m_orbiters[i], PointLightComponent{colors[i], 2.0f, 8.0f});
         }
 
+        // Models loaded from glTF (crate.glb stands in for a Blender export).
+        if (ModelRef crate = app().renderer().loadModel("models/crate.glb")) {
+            const vec3 spots[3] = {{-3.0f, 0.5f, 2.0f}, {-4.2f, 0.5f, 2.6f}, {-3.6f, 1.5f, 2.3f}};
+            for (int i = 0; i < 3; ++i) {
+                Transform t{spots[i], glm::angleAxis(0.4f * i, math::kUp), vec3(1.0f)};
+                world().add<ModelRenderer>(world().create(t, "Crate"), ModelRenderer{crate});
+            }
+        }
+
         // A transparent cube to show blending.
         Entity glass = w.create(Transform{{3.0f, 1.0f, 3.0f}, quat(1, 0, 0, 0), vec3(1.5f)}, "Glass");
         w.add<MeshRenderer>(glass, m_cube, Material{vec4(0.5f, 0.8f, 1.0f, 0.35f)});

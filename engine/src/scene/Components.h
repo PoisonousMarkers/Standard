@@ -3,6 +3,7 @@
 //   world.add<MyComponent>(entity, ...);
 #include "math/Transform.h"
 #include "render/Mesh.h"
+#include "render/Model.h"
 #include "render/Renderer.h"
 #include <string>
 
@@ -23,6 +24,13 @@ struct Name {
 struct MeshRenderer {
     MeshRef mesh;
     Material material;
+    bool visible = true;
+};
+
+// Draws every part of a loaded model at the entity's transform.
+struct ModelRenderer {
+    ModelRef model;
+    vec4 tint{1.0f};   // multiplied with each part's color (sRGB)
     bool visible = true;
 };
 

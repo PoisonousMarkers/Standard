@@ -82,6 +82,16 @@ void World::render(Renderer& renderer, float alpha) {
         if (!mr.visible || !mr.mesh || pendingDestroy(e)) continue;
         renderer.drawMesh(*mr.mesh, blended(e, t).matrix(), mr.material);
     }
+
+    for (auto [e, t, mr] : m_registry.view<Transform, ModelRenderer>().each()) {
+        if (!mr.visible || !mr.model || pendingDestroy(e)) continue;
+        mat4 world = blended(e, t).matrix();
+        for (const ModelPart& part : mr.model->parts) {
+            Material m = part.material;
+            m.color *= mr.tint;
+            renderer.drawMesh(*part.mesh, world * part.transform, m);
+        }
+    }
 }
 
 } // namespace sd

@@ -3,6 +3,7 @@
 #include "core/Log.h"
 #include "platform/Window.h"
 #include "render/Color.h"
+#include "render/Model.h"
 #include "rhi/GpuDevice.h"
 #include "assets/Assets.h"
 #include <SDL3/SDL.h>
@@ -201,6 +202,49 @@ TextureRef Renderer::loadTexture(const std::string& assetPath, bool srgb) {
     TextureRef tex = createTexture(*image, srgb, true);
     if (tex) m_textureCache[key] = tex;
     return tex;
+}
+
+Ref<Model> Renderer::loadModel(const std::string& assetPath) {
+    if (auto it = m_modelCache.find(assetPath); it != m_modelCache.end()) {
+        if (auto model = it->second.lock()) return model;
+    }
+    auto data = gltf::parseFile(assets::path(assetPath));
+    if (!data) return nullptr;
+
+    std::vector<TextureRef> textures;
+    textures.reserve(data->images.size());
+    for (const Image& img : data->images) textures.push_back(createTexture(img, true, true));
+
+    auto model = std::make_shared<Model>();
+    model->name = assetPath;
+    bool first = true;
+    for (auto& part : data->parts) {
+        if (part.mesh.vertices.empty() || part.mesh.indices.empty()) continue;
+        ModelPart out;
+        out.name = part.name;
+        out.mesh = createMesh(part.mesh);
+        out.material = part.material;
+        if (part.albedoImage >= 0 && part.albedoImage < static_cast<int>(textures.size()))
+            out.material.albedo = textures[part.albedoImage];
+        out.transform = part.transform;
+
+        // Grow the model bounds by the part's transformed box corners.
+        AABB b = part.mesh.bounds();
+        for (int i = 0; i < 8; ++i) {
+            vec3 c{(i & 1) ? b.max.x : b.min.x, (i & 2) ? b.max.y : b.min.y, (i & 4) ? b.max.z : b.min.z};
+            vec3 w = vec3(part.transform * vec4(c, 1.0f));
+            if (first) {
+                model->bounds = {w, w};
+                first = false;
+            }
+            model->bounds.min = glm::min(model->bounds.min, w);
+            model->bounds.max = glm::max(model->bounds.max, w);
+        }
+        model->parts.push_back(std::move(out));
+    }
+    SD_INFO("Loaded model '{}': {} parts, {} textures", assetPath, model->parts.size(), textures.size());
+    m_modelCache[assetPath] = model;
+    return model;
 }
 
 void Renderer::ensureTargets(u32 width, u32 height) {

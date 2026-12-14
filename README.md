@@ -23,7 +23,7 @@ ctest --preset windows-debug
 .\build\windows\bin\Debug\sandbox.exe
 ```
 
-Or open the folder in Visual Studio (File > Open > Folder), pick the `windows` preset, choose `sandbox.exe` as the startup item and press F5. All libraries (SDL3, GLM, EnTT, spdlog, stb, doctest) are downloaded by CMake on the first configure, which takes a few minutes.
+Or open the folder in Visual Studio (File > Open > Folder), pick the `windows` preset, choose `sandbox.exe` as the startup item and press F5. All libraries (SDL3, GLM, EnTT, spdlog, stb, fastgltf, doctest) are downloaded by CMake on the first configure, which takes a few minutes.
 
 ## Build (Linux)
 
@@ -51,7 +51,7 @@ engine/src/
   platform/  window (SDL3)
   input/     keyboard and mouse: pressed / held / released, fixed-step latching
   rhi/       GPU device: SDL GPU setup, shader loading, buffers
-  render/    meshes and primitives, camera, materials, point lights, fog, 2D overlay with text
+  render/    meshes and primitives, textures, glTF models, camera, materials, point lights, fog, 2D overlay with text
   scene/     World (EnTT registry), built-in components, interpolated rendering
   app/       Application main loop and Scene base class
   debug/     free-fly camera
@@ -104,5 +104,21 @@ app().audio().playMusic(app().audio().load("music/cave.wav"), 0.5f, 2.0f); // lo
 app().audio().fadeMusicTo(0.2f, 0.5f);    // duck
 app().audio().stopMusic(1.5f);            // 1.5 s fade out
 ```
+
+## Models from Blender
+
+1. In Blender: File > Export > glTF 2.0. Format **glTF Binary (.glb)**, keep **+Y Up** checked (the default), and under Include tick **Selected Objects** if you only want part of the scene. Apply modifiers if you use any.
+2. Put the .glb in your game's `assets/models/` folder.
+3. Load and place it:
+
+```cpp
+ModelRef crate = app().renderer().loadModel("models/crate.glb");   // cached by path
+Entity e = world().create(Transform{{0, 0, 0}});
+world().add<ModelRenderer>(e, ModelRenderer{crate});
+```
+
+Supported: meshes (triangles), node hierarchy transforms, base color (factor and texture, PNG/JPG embedded or external), emissive (with emissive strength), alpha blend, unlit. Not yet: animation, skinning, normal/roughness maps, KTX2 textures, Draco compression. Blender units are metres, matching the engine. `tools/make_sandbox_models.py` generates the sandbox's crate.glb.
+
+Textures on their own: `Material{color, emissive, unlit, app().renderer().loadTexture("textures/stone.png")}`.
 
 Conventions: right-handed, +Y up, cameras look down -Z, colors are sRGB, gameplay runs in `fixedUpdate` at a fixed 60 Hz and rendering interpolates between steps.

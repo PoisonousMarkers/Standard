@@ -21,6 +21,7 @@
 namespace sd {
 
 class GpuDevice;
+struct Model;
 
 // Colors are sRGB. Alpha < 1 draws the mesh as transparent (sorted, no depth write).
 struct Material {
@@ -67,6 +68,9 @@ public:
     // Load a PNG/JPG from the assets folder. Cached by path; nullptr on failure.
     TextureRef loadTexture(const std::string& assetPath, bool srgb = true);
     const TextureRef& whiteTexture() const { return m_white; }
+    // Load a glTF 2.0 model (.glb / .gltf, e.g. exported from Blender) from the assets folder.
+    // Cached by path; nullptr on failure.
+    Ref<Model> loadModel(const std::string& assetPath);
 
     void beginFrame(const Camera& camera, const Environment& env = {});
     void drawMesh(const Mesh& mesh, const mat4& model, const Material& material);
@@ -121,6 +125,7 @@ private:
     SDL_GPUSampler* m_sampler = nullptr;
     TextureRef m_white;
     std::unordered_map<std::string, std::weak_ptr<Texture>> m_textureCache;
+    std::unordered_map<std::string, std::weak_ptr<Model>> m_modelCache;
 
     SDL_GPUTexture* m_colorTarget = nullptr;
     SDL_GPUTexture* m_depthTarget = nullptr;
