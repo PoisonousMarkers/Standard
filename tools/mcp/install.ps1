@@ -17,8 +17,19 @@ $ErrorActionPreference = "Stop"
 $repo = Resolve-Path (Join-Path $PSScriptRoot "..\..")
 if (-not $BuildDir) { $BuildDir = Join-Path $repo "build\windows" }
 
-Write-Host "Building standard_mcp and the editor ($Config)..."
-cmake --build $BuildDir --config $Config --target standard_mcp editor --parallel
+# Also the unit tests (the run_tests tool needs them) and each game's own editor
+# (games/<name>/editor -> target <name>_editor), where this checkout has them.
+$targets = @("standard_mcp", "editor")
+$cache = Join-Path $BuildDir "CMakeCache.txt"
+function Test-Option($name) { -not (Select-String -Path $cache -Pattern "^${name}:BOOL=(OFF|0|FALSE|NO)$" -Quiet) }
+if (Test-Option "SD_BUILD_TESTS") { $targets += "engine_tests" }
+$games = Join-Path $repo "games"
+if ((Test-Path $games) -and (Test-Option "SD_BUILD_GAMES")) {
+    Get-ChildItem $games -Directory | Where-Object { Test-Path (Join-Path $_.FullName "editor\main.cpp") } |
+        ForEach-Object { $targets += "$($_.Name)_editor" }
+}
+Write-Host "Building $($targets -join ', ') ($Config)..."
+cmake --build $BuildDir --config $Config --target $targets --parallel
 if ($LASTEXITCODE -ne 0) { throw "Build failed" }
 
 $exe = Join-Path $BuildDir "bin\$Config\standard_mcp.exe"
