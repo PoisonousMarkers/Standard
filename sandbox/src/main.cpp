@@ -7,8 +7,10 @@
 //   - tweens (pulsing lights, T pops the player) and music crossfades (C)
 //   - key 3 (from the walk room) or SD_SANDBOX_SCENE=gfx: graphics showcase (GraphicsScene.cpp)
 //   - key 3 (from the showcase) or SD_SANDBOX_SCENE=physics: rigid-body playground (PhysicsScene below)
+//   - key 4 (from the showcase) or SD_SANDBOX_SCENE=anim: skeletal animation (AnimationScene.cpp)
 #include <Standard.h>
 #include <SDL3/SDL_main.h> // provides WinMain on Windows
+#include "AnimationScene.h"
 #include "GraphicsScene.h"
 #include <algorithm>
 #include <cmath>
@@ -22,6 +24,7 @@ using namespace sd;
 namespace {
 
 class TitleScene;
+std::unique_ptr<Scene> makeAnimationScene(); // key 1 in it comes back to the showcase
 
 class ShowcaseScene : public Scene {
 public:
@@ -148,6 +151,10 @@ public:
         if (in.pressed(SDL_SCANCODE_3)) {
             app().window().setRelativeMouse(false);
             app().setScene(makePhysics());
+        }
+        if (in.pressed(SDL_SCANCODE_4)) {
+            app().window().setRelativeMouse(false);
+            app().setScene(makeAnimationScene());
         }
         if (in.pressed(SDL_SCANCODE_M)) {
             m_musicOn = !m_musicOn;
@@ -677,6 +684,11 @@ std::unique_ptr<Scene> ShowcaseScene::makeTitle() { return std::make_unique<Titl
 std::unique_ptr<Scene> ShowcaseScene::makeWalk() { return std::make_unique<WalkScene>(); }
 std::unique_ptr<Scene> ShowcaseScene::makePhysics() { return std::make_unique<PhysicsScene>(); }
 std::unique_ptr<Scene> PhysicsScene::makeShowcase() { return std::make_unique<ShowcaseScene>(); }
+std::unique_ptr<Scene> makeAnimationScene() {
+    auto scene = std::make_unique<sandbox::AnimationScene>();
+    scene->makeShowcase = [] { return std::unique_ptr<Scene>(std::make_unique<ShowcaseScene>()); };
+    return scene;
+}
 
 } // namespace
 
@@ -692,6 +704,8 @@ int main(int argc, char** argv) {
         const std::string startScene = sceneEnv ? sceneEnv : "";
         if (startScene == "gfx") {
             app.setScene(std::make_unique<sandbox::GraphicsScene>());
+        } else if (startScene == "anim") {
+            app.setScene(makeAnimationScene());
         } else if (startScene == "physics") {
             app.setScene(std::make_unique<PhysicsScene>());
         } else if (startScene == "walk") {

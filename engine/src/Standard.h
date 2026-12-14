@@ -1,5 +1,7 @@
 #pragma once
 // Convenience header: everything a game needs from the engine.
+#include "animation/Animator.h"
+#include "animation/Skeleton.h"
 #include "app/Application.h"
 #include "app/Scene.h"
 #include "assets/AssetWatcher.h"

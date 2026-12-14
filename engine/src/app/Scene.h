@@ -20,6 +20,7 @@ public:
     // physics() is stepped right after it, so velocities and forces set here apply at once.
     virtual void fixedUpdate(float dt) { (void)dt; }
     // Once per rendered frame with the real frame time. Cameras, UI, effects.
+    // Animators have already been advanced for this frame when it runs.
     virtual void update(float dt) { (void)dt; }
     // Draw. alpha in [0,1) blends between the last two fixed steps.
     // The default draws every entity in the world with the scene camera.

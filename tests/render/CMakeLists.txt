@@ -16,7 +16,8 @@ set(SD_RENDER_OUT_DIR ${CMAKE_BINARY_DIR}/render_out)
 set(SD_RENDER_CASES
   "showcase:default:60"
   "walk:walk:60"
-  "title:title:90")
+  "title:title:90"
+  "anim:anim:75")
 
 foreach(case IN LISTS SD_RENDER_CASES)
   string(REPLACE ":" ";" _c "${case}")
