@@ -12,14 +12,16 @@ SD_TEXTURE2D(EmissiveMap, 4);
 // Reflection probe capture (probe.frag.hlsl): no screen-space inputs.
 SD_TEXTURECUBEARRAY(ShadowMaps, 5);
 SD_TEXTURECUBE(EnvProbe, 6);
-#include "shadows.hlsli"
+SD_TEXTURE2DARRAY(SunShadow, 7);
+#include "sun.hlsli"
 #elif !defined(PREPASS)
 SD_TEXTURE2D(SsaoTex, 5);
 SD_TEXTURECUBEARRAY(ShadowMaps, 6);
 SD_TEXTURE2D(SceneDepth, 7);
 SD_TEXTURE2D(PrevColor, 8);
 SD_TEXTURECUBE(EnvProbe, 9);
-#include "shadows.hlsli"
+SD_TEXTURE2DARRAY(SunShadow, 10);
+#include "sun.hlsli"
 #endif
 
 struct PSInput {
@@ -274,6 +276,27 @@ float4 main(PSInput input) : SV_Target0 {
             float3 spec = D_GGX(NoH, aLight) * normalization * V_SmithGGXCorrelated(NoV, NoL, a) * F * energy;
             float3 diff = diffuseColor * INV_PI * (1.0 - F);
             direct += (diff + spec) * radiance * NoL;
+        }
+
+        // Sun: a directional light with a small angular size.
+        if (SunDirection.w > 0.5) {
+            float3 l = SunDirection.xyz;
+            float NoL = dot(n, l);
+            if (NoL > 0.0) {
+                float shadow = sampleSunShadow(input.worldPos, normalize(input.normal), noise, 16);
+                debugShadow = min(debugShadow, shadow);
+                if (shadow > 0.0) {
+                    float3 h = normalize(l + v);
+                    float NoH = saturate(dot(n, h));
+                    float VoH = saturate(dot(v, h));
+                    float aLight = saturate(a + SunParams.z * 0.5);
+                    float normalization = pow2(a / max(aLight, 1e-4));
+                    float3 F = F_Schlick(f0, VoH);
+                    float3 spec = D_GGX(NoH, aLight) * normalization * V_SmithGGXCorrelated(NoV, NoL, a) * F * energy;
+                    float3 diff = diffuseColor * INV_PI * (1.0 - F);
+                    direct += (diff + spec) * SunColor.rgb * shadow * NoL;
+                }
+            }
         }
 
         // Ambient: hemisphere-tinted constant light, plus what the reflection probe saw

@@ -43,6 +43,13 @@ struct FrameConstants {
     vec4 probeBoxMin;
     vec4 probeBoxMax;
     vec4 probeParams;
+    vec4 sunDirection;
+    vec4 sunColor;
+    vec4 sunParams;
+    vec4 cascadeSplits;
+    vec4 cascadeTexel;
+    vec4 cascadeDepth;
+    mat4 cascadeMatrices[4];
     LightGPU lights[Renderer::kMaxPointLights];
 };
 static_assert(sizeof(FrameConstants) <= 2048);
@@ -141,6 +148,17 @@ void Renderer::updateFrameConstants() {
     fc.depthOfField = vec4(s, cocScale, 12.0f * m_rh / 1080.0f, m_settings.depthOfField ? 1.0f : 0.0f);
     writeProbeConstants(&fc);
 
+    if (m_env.sun && m_env.sunIntensity > 0.0f && glm::length(m_env.sunDirection) > 1e-5f) {
+        fc.sunDirection = vec4(-glm::normalize(m_env.sunDirection), 1.0f);
+        fc.sunColor = vec4(color::toLinear(m_env.sunColor) * m_env.sunIntensity * math::kPi, std::max(m_env.sunVolumetric, 0.0f));
+    }
+    fc.sunParams = vec4(static_cast<float>(m_activeCascades), static_cast<float>(m_cascadeRes),
+                        math::radians(std::max(m_env.sunAngle, 0.0f)) * 0.5f, m_settings.shadowSoftness);
+    fc.cascadeSplits = m_cascadeSplits;
+    fc.cascadeTexel = m_cascadeTexel;
+    fc.cascadeDepth = m_cascadeDepth;
+    for (u32 i = 0; i < kMaxCascades; ++i) fc.cascadeMatrices[i] = m_cascadeMatrices[i];
+
     for (size_t i = 0; i < m_lights.size(); ++i) {
         const PointLight& l = m_lights[i];
         LightGPU& g = fc.lights[i];
@@ -229,6 +247,113 @@ void Renderer::passShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& 
     }
 }
 
+// Sun cascades: split the view into ranges (practical split scheme), wrap each range in a
+// sphere, and fit a light-space ortho box around it. The box is snapped to whole shadow
+// texels and its size depends only on the sphere, so shadows don't shimmer as the camera
+// turns or moves. The box reaches back to the farthest shadow caster up-sun.
+void Renderer::setupCascades(const std::vector<Batch>& opaque) {
+    m_activeCascades = 0;
+    m_cascadeSplits = vec4(0.0f);
+    if (!m_env.sun || !m_env.sunShadows || !m_settings.sunShadows || !m_settings.shadows || m_env.sunIntensity <= 0.0f ||
+        glm::length(m_env.sunDirection) < 1e-5f)
+        return;
+    const u32 count = std::min(m_cascadeLayers, kMaxCascades);
+    const vec3 dir = glm::normalize(m_env.sunDirection);
+    const vec3 up = std::abs(dir.y) > 0.99f ? vec3(1, 0, 0) : vec3(0, 1, 0);
+
+    // Extent of the casters along the light, to pull each box's near plane back far enough.
+    float casterMin = 0.0f;
+    bool anyCaster = false;
+    for (const Batch& b : opaque) {
+        if (!b.castShadows) continue;
+        const vec3 c = (b.worldBounds.min + b.worldBounds.max) * 0.5f;
+        const vec3 e = (b.worldBounds.max - b.worldBounds.min) * 0.5f;
+        const float d = glm::dot(c, dir);
+        const float r = std::abs(e.x * dir.x) + std::abs(e.y * dir.y) + std::abs(e.z * dir.z);
+        casterMin = anyCaster ? std::min(casterMin, d - r) : d - r;
+        anyCaster = true;
+    }
+    if (!anyCaster) return;
+
+    const float nearPlane = m_camera.nearPlane;
+    const float farPlane = std::min(std::max(m_settings.shadowDistance, nearPlane + 1.0f), m_camera.farPlane);
+    const float aspect = static_cast<float>(m_rw) / static_cast<float>(m_rh);
+    const float tanY = std::tan(m_camera.fovY * 0.5f), tanX = tanY * aspect;
+    const vec3 camF = m_camera.forward(), camR = m_camera.right(), camU = m_camera.up();
+    const float res = static_cast<float>(m_cascadeRes);
+
+    float splitNear = nearPlane;
+    for (u32 i = 0; i < count; ++i) {
+        const float t = static_cast<float>(i + 1) / static_cast<float>(count);
+        const float logSplit = nearPlane * std::pow(farPlane / nearPlane, t);
+        const float linSplit = nearPlane + (farPlane - nearPlane) * t;
+        const float splitFar = glm::mix(linSplit, logSplit, 0.8f);
+
+        // Bounding sphere of the slice of the view frustum.
+        vec3 corners[8];
+        int k = 0;
+        for (float z : {splitNear, splitFar})
+            for (float sy : {-1.0f, 1.0f})
+                for (float sx : {-1.0f, 1.0f})
+                    corners[k++] = m_camera.position + camF * z + camR * (sx * tanX * z) + camU * (sy * tanY * z);
+        vec3 center(0.0f);
+        for (const vec3& c : corners) center += c;
+        center /= 8.0f;
+        float radius = 0.0f;
+        for (const vec3& c : corners) radius = std::max(radius, glm::length(c - center));
+        radius = std::ceil(radius * 16.0f) / 16.0f;
+
+        // Snap the centre to the texel grid in light space.
+        const mat4 lightRot = math::lookAt(vec3(0.0f), dir, up);
+        const float texel = 2.0f * radius / res;
+        vec3 lc = vec3(lightRot * vec4(center, 1.0f));
+        lc.x = std::floor(lc.x / texel) * texel;
+        lc.y = std::floor(lc.y / texel) * texel;
+        center = vec3(glm::inverse(lightRot) * vec4(lc, 1.0f));
+
+        // Depth range: from the farthest caster up-sun to the far side of the sphere.
+        const float cd = glm::dot(center, dir);
+        const float back = std::max(cd - casterMin, radius) + 1.0f;
+        const float front = radius;
+        const vec3 eye = center - dir * back;
+        const mat4 view = math::lookAt(eye, center, up);
+        const mat4 proj = glm::orthoRH_ZO(-radius, radius, -radius, radius, 0.0f, back + front);
+        m_cascadeMatrices[i] = proj * view;
+        m_cascadeSplits[static_cast<int>(i)] = splitFar;
+        m_cascadeTexel[static_cast<int>(i)] = texel;
+        m_cascadeDepth[static_cast<int>(i)] = 1.0f / (back + front);
+        splitNear = splitFar;
+    }
+    m_activeCascades = count;
+}
+
+// 1a. Sun cascades: depth only.
+void Renderer::passSunShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque) {
+    for (u32 i = 0; i < m_activeCascades; ++i) {
+        const mat4& vp = m_cascadeMatrices[i];
+        const auto planes = frustumPlanes(vp);
+        std::vector<Batch> visible;
+        for (const Batch& b : opaque)
+            if (b.castShadows && boxInFrustum(planes, b.worldBounds)) visible.push_back(b);
+        SDL_GPUDepthStencilTargetInfo d{};
+        d.texture = m_cascades.texture;
+        d.clear_depth = 1.0f;
+        d.load_op = SDL_GPU_LOADOP_CLEAR;
+        d.store_op = SDL_GPU_STOREOP_STORE;
+        d.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+        d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+        d.layer = static_cast<Uint8>(i);
+        SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, nullptr, 0, &d);
+        if (!visible.empty()) {
+            SDL_BindGPUGraphicsPipeline(pass, m_sunShadowPipeline);
+            SDL_BindGPUVertexStorageBuffers(pass, 0, &m_instanceBuffer, 1);
+            drawBatches(pass, cmd, visible, vp, false);
+            m_stats.shadowDraws += static_cast<u32>(visible.size());
+        }
+        SDL_EndGPURenderPass(pass);
+    }
+}
+
 // 1b. Reflection probe: render the scene around the probe into a cube, one face per frame
 // (all six at once when there is no usable capture), then prefilter it by roughness.
 void Renderer::passProbe(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque) {
@@ -288,9 +413,10 @@ void Renderer::passProbe(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& op
             SDL_BindGPUVertexStorageBuffers(pass, 0, &m_instanceBuffer, 1);
             SDL_PushGPUFragmentUniformData(cmd, 0, &fc, sizeof(fc));
             // The previous capture lights this one: bounce light builds up over a few cycles.
-            SDL_GPUTextureSamplerBinding shared[2] = {{m_shadowMaps.texture, m_pointClamp},
-                                                      {m_probe.texture, m_trilinearClamp}};
-            SDL_BindGPUFragmentSamplers(pass, 5, shared, 2);
+            SDL_GPUTextureSamplerBinding shared[3] = {{m_shadowMaps.texture, m_pointClamp},
+                                                      {m_probe.texture, m_trilinearClamp},
+                                                      {m_cascades.texture, m_pointClamp}};
+            SDL_BindGPUFragmentSamplers(pass, 5, shared, 3);
             drawBatches(pass, cmd, visible, vp, true, 0);
             m_stats.probeDraws += static_cast<u32>(visible.size());
         }
@@ -328,6 +454,17 @@ void Renderer::passProbe(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& op
     FrameConstants fc;
     std::memcpy(&fc, m_frameData, sizeof(fc));
     writeProbeConstants(&fc);
+
+    if (m_env.sun && m_env.sunIntensity > 0.0f && glm::length(m_env.sunDirection) > 1e-5f) {
+        fc.sunDirection = vec4(-glm::normalize(m_env.sunDirection), 1.0f);
+        fc.sunColor = vec4(color::toLinear(m_env.sunColor) * m_env.sunIntensity * math::kPi, std::max(m_env.sunVolumetric, 0.0f));
+    }
+    fc.sunParams = vec4(static_cast<float>(m_activeCascades), static_cast<float>(m_cascadeRes),
+                        math::radians(std::max(m_env.sunAngle, 0.0f)) * 0.5f, m_settings.shadowSoftness);
+    fc.cascadeSplits = m_cascadeSplits;
+    fc.cascadeTexel = m_cascadeTexel;
+    fc.cascadeDepth = m_cascadeDepth;
+    for (u32 i = 0; i < kMaxCascades; ++i) fc.cascadeMatrices[i] = m_cascadeMatrices[i];
     std::memcpy(m_frameData, &fc, sizeof(fc));
 }
 
@@ -391,14 +528,15 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
         SDL_PushGPUFragmentUniformData(cmd, 0, m_frameData, m_frameDataSize);
         const auto planes = frustumPlanes(m_viewProj);
         auto bindShared = [&]() {
-            SDL_GPUTextureSamplerBinding shared[5] = {
+            SDL_GPUTextureSamplerBinding shared[6] = {
                 {m_ssaoBlur.texture, m_linearClamp},
                 {m_shadowMaps.texture, m_pointClamp},
                 {m_sceneDepth.texture, m_pointClamp},
                 {m_history[m_historyIndex ^ 1u].texture, m_linearClamp},
                 {m_probe.texture, m_trilinearClamp},
+                {m_cascades.texture, m_pointClamp},
             };
-            SDL_BindGPUFragmentSamplers(pass, 5, shared, 5);
+            SDL_BindGPUFragmentSamplers(pass, 5, shared, 6);
         };
         if (!opaque.empty()) {
             std::vector<Batch> visible;
@@ -422,8 +560,8 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
 // 5. Volumetric fog (half resolution).
 void Renderer::passFog(SDL_GPUCommandBuffer* cmd) {
     if (!m_env.fog || !m_settings.volumetricFog || m_settings.debugView != RenderSettings::Debug::None) return;
-    fullscreen(cmd, m_fogPipeline, m_fog, {m_sceneDepth.texture, m_shadowMaps.texture}, m_frameData, m_frameDataSize, 0,
-               false, {m_pointClamp, m_pointClamp});
+    fullscreen(cmd, m_fogPipeline, m_fog, {m_sceneDepth.texture, m_shadowMaps.texture, m_cascades.texture}, m_frameData,
+               m_frameDataSize, 0, false, {m_pointClamp, m_pointClamp, m_pointClamp});
     fullscreen(cmd, m_fogBlurPipeline, m_fogBlur, {m_fog.texture, m_sceneDepth.texture}, m_frameData, m_frameDataSize,
                0, false, {m_pointClamp, m_pointClamp});
 }

@@ -7,7 +7,8 @@
 
 SD_TEXTURE2D(SceneDepth, 0);
 SD_TEXTURECUBEARRAY(ShadowMaps, 1);
-#include "shadows.hlsli"
+SD_TEXTURE2DARRAY(SunShadow, 2);
+#include "sun.hlsli"
 
 float phaseHG(float cosTheta, float g) {
     float g2 = g * g;
@@ -74,6 +75,11 @@ float4 main(PSInput input) : SV_Target0 {
             float shadow = shafts ? sampleShadow(light, p, 0.0, 0.0, 1) : 1.0;
             float3 radiance = light.colorIntensity.rgb * light.colorIntensity.a * PI * atten;
             inscatter += radiance * phaseHG(dot(dir, l), g) * shadow * vol * FogParams2.w;
+        }
+
+        if (SunDirection.w > 0.5 && SunColor.w > 0.0) {
+            float shadow = shafts ? sampleSunShadow(p, 0.0, 0.0, 1) : 1.0;
+            inscatter += SunColor.rgb * phaseHG(dot(dir, SunDirection.xyz), g) * shadow * SunColor.w * FogParams2.w;
         }
 
         // Energy-conserving integration over the step (Hillaire 2015).
