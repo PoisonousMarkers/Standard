@@ -140,10 +140,9 @@ TEST_CASE("Camera lookAt at its own position leaves the rotation unchanged") {
     CHECK(cam.rotation.z == doctest::Approx(before.z));
 }
 
-TEST_CASE("Camera lookAt straight up along world up gives a finite rotation" * doctest::skip()) {
-    // Suspected engine bug (skipped): Camera::lookAt only guards a zero-length direction.
-    // A direction parallel to worldUp makes glm::quatLookAtRH build a degenerate basis
-    // (cross(up, dir) = 0), giving a non-unit quaternion and forward = (0, 0.5, -0.5).
+TEST_CASE("Camera lookAt straight up along world up gives a finite rotation") {
+    // Regression: a direction parallel to worldUp used to give a degenerate basis
+    // (non-unit quaternion, forward = (0, 0.5, -0.5)). Fixed in math::lookRotation.
     Camera cam;
     cam.position = {0, 0, 0};
     cam.lookAt({0, 10, 0});
