@@ -266,6 +266,18 @@ void drawField(Editor& ed, Entity entity, const ComponentInfo& info, const Field
         else
             editValue(ed, f.as<std::string>(data), label, key,
                       [](std::string& v) { return ImGui::InputText("##v", &v); });
+        // A project file dropped from the asset browser sets its path (sounds, scenes, data...).
+        if (f.hint != Hint::Multiline && !ed.playing() && ImGui::BeginDragDropTarget()) {
+            if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload(kAssetPayload)) {
+                const std::string path(static_cast<const char*>(p->Data));
+                if (path != f.as<std::string>(data)) {
+                    ed.recordUndo(label);
+                    f.as<std::string>(data) = path;
+                    ed.markDirty();
+                }
+            }
+            ImGui::EndDragDropTarget();
+        }
         break;
     case FieldType::Vec2: {
         float speed = f.speed > 0.0f ? f.speed : 0.02f;

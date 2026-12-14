@@ -142,6 +142,9 @@ void Application::applyProjectSettings(const ProjectSettings& settings) {
     m_inputMap = settings.input;
     m_timestep.setStepSeconds(1.0 / (settings.fixedHz > 0.0 ? settings.fixedHz : 60.0));
     if (m_renderer) m_renderer->setSettings(settings.render);
+    if (m_audio)
+        for (size_t i = 0; i < settings.busVolumes.size() && i < static_cast<size_t>(kBusCount); ++i)
+            m_audio->setBusVolume(static_cast<Bus>(i), settings.busVolumes[i]);
     if (m_scene) applyScenePhysics(*m_scene);
 }
 

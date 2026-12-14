@@ -200,11 +200,18 @@ void Mixer::renderBlock(float* out, int n) {
         const float* src = m_busBuffers[b].data();
         float g = m_busCurrent[b];
         const float step = (m_busTarget[b] - g) * inv;
+        float busPeak = m_meterPeak[b];
+        double sum = 0.0;
         for (int i = 0; i < n; ++i) {
             g += step;
-            master[2 * i] += src[2 * i] * g;
-            master[2 * i + 1] += src[2 * i + 1] * g;
+            const float l = src[2 * i] * g, r = src[2 * i + 1] * g;
+            master[2 * i] += l;
+            master[2 * i + 1] += r;
+            busPeak = std::max(busPeak, std::max(std::abs(l), std::abs(r)));
+            sum += 0.5 * (static_cast<double>(l) * l + static_cast<double>(r) * r);
         }
+        m_meterPeak[b] = busPeak;
+        m_meterSum[b] += sum;
         m_busCurrent[b] = m_busTarget[b];
     }
 
@@ -227,8 +234,28 @@ void Mixer::renderBlock(float* out, int n) {
     m_busCurrent[0] = m_busTarget[0];
     m_limiter.process(out, n);
     float peak = 0.0f;
-    for (int i = 0; i < 2 * n; ++i) peak = std::max(peak, std::abs(out[i]));
+    double sum = 0.0;
+    for (int i = 0; i < 2 * n; ++i) {
+        peak = std::max(peak, std::abs(out[i]));
+        sum += 0.5 * static_cast<double>(out[i]) * out[i];
+    }
     m_peak = peak;
+    m_meterPeak[0] = std::max(m_meterPeak[0], peak);
+    m_meterSum[0] += sum;
+    m_meterFrames += n;
+}
+
+Mixer::BusLevels Mixer::takeBusLevels() {
+    BusLevels levels;
+    levels.frames = m_meterFrames;
+    for (size_t b = 0; b < static_cast<size_t>(kBusCount); ++b) {
+        levels.peak[b] = m_meterPeak[b];
+        levels.meanSquare[b] = m_meterFrames > 0 ? static_cast<float>(m_meterSum[b] / static_cast<double>(m_meterFrames)) : 0.0f;
+    }
+    m_meterPeak.fill(0.0f);
+    m_meterSum.fill(0.0);
+    m_meterFrames = 0;
+    return levels;
 }
 
 } // namespace sd

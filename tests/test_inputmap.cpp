@@ -105,6 +105,7 @@ TEST_CASE("project settings: save / load round trip and partial files") {
     p.setLayersCollide(4, 3, false);
     p.render = RenderSettings::forQuality(Quality::Low);
     p.render.renderScale = 0.75f;
+    p.busVolumes[1] = 0.4f; // music
 
     const std::string path = (std::filesystem::temp_directory_path() / "sd_test_project" / "project.json").string();
     REQUIRE(p.save(path));
@@ -119,6 +120,8 @@ TEST_CASE("project settings: save / load round trip and partial files") {
     CHECK(back.render.quality == Quality::Low);
     CHECK(back.render.renderScale == doctest::Approx(0.75f));
     CHECK(back.input.find("jump")->bindings.size() == 2);
+    CHECK(back.busVolumes[1] == doctest::Approx(0.4f));
+    CHECK(back.busVolumes[0] == doctest::Approx(1.0f));
     std::filesystem::remove_all(std::filesystem::path(path).parent_path());
 
     // Missing fields keep the defaults; a missing file loads nothing.

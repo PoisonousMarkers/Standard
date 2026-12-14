@@ -29,6 +29,9 @@
 // Changes once playing), --time-scale X. --history (a few undo steps, two undone, History panel shown),
 // --project-settings General|Input|Physics|Rendering [--bind-capture ACTION], --build-dialog, --build-demo
 // (the dialog streams a build), --build-now [--build-target T] [--build-out DIR] (a real build + copy).
+// Audio, navigation and snapping: --audio-demo (a speaker and a reverb zone, the Audio Mixer with sounds
+// playing; a dummy audio device), --preview-sound FILE, --nav-demo (bake the scene, show the Navigation
+// panel and a test path) [--nav-path-tool], --snap-per-axis X,Y,Z (per-axis move increments).
 //
 // This app also registers a tiny example game so Play does something: entities
 // with Spin rotate, Bob makes them float, and the entity named "Player" moves
@@ -38,6 +41,9 @@
 #include <Standard.h>
 #include "Editor.h"
 #include "AnimationPreview.h"
+#include "AudioTools.h"
+#include "NavigationTools.h"
+#include "SnapTools.h"
 #include "BuildDialog.h"
 #include "ProjectSettingsPanel.h"
 #include "MaterialEditor.h"
@@ -47,6 +53,7 @@
 #include "Theme.h"
 #include "Thumbnails.h"
 #include "scene/SceneRegistry.h"
+#include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <chrono>
 #include <cmath>
@@ -999,7 +1006,8 @@ void runSelfTest(editor::Editor& ed) {
               "model thumbnail: a rendered image with a transparent background");
         const Image prefabThumb = thumbs.render(file);
         check(prefabThumb.width == editor::Thumbnails::kSize && covered(prefabThumb), "prefab thumbnail renders the prefab's meshes");
-        check(thumbs.render(ed.projectDir() + "sounds/blip.wav").width == 0 && !editor::Thumbnails::supports("blip.wav") &&
+        check(thumbs.render(ed.projectDir() + "project.json").width == 0 && !editor::Thumbnails::supports("theme.ogg") &&
+                  !editor::Thumbnails::supports("notes.txt") &&
                   editor::Thumbnails::supports("crate.glb") && editor::Thumbnails::supports("a.prefab.json"),
               "files without a preview have no thumbnail");
         const std::string cached = thumbs.cacheDir() + thumbs.cacheFile(crateFile);
@@ -1725,6 +1733,152 @@ void runSelfTest(editor::Editor& ed) {
         check(!ed.project().input.find("selftest_jump") && std::abs(ed.app().scene()->physics().gravity().y + 9.81f) < 1e-3f,
               "project: reloaded from disk");
     }
+    // --- Audio: mixer faders, mute / solo, sound preview, silent Edit mode, waveforms ---
+    {
+        Audio& audio = ed.app().audio();
+        check(audio.available(), "audio: a (dummy) device for the self-test");
+        const float music = audio.busVolume(Bus::Music);
+        editor::setMixerVolume(ed, Bus::Music, editor::dbToVolume(-6.0f));
+        check(std::abs(audio.busVolume(Bus::Music) - 0.501f) < 0.005f, "mixer: the fader sets the bus volume (-6 dB)");
+        editor::setMixerVolume(ed, Bus::Music, editor::dbToVolume(-80.0f));
+        check(audio.busVolume(Bus::Music) == 0.0f, "mixer: the fader's bottom is silence");
+        audio.setBusVolume(Bus::Music, music);
+        editor::setMixerMute(ed, Bus::Sfx, true);
+        check(audio.busMuted(Bus::Sfx) && editor::mixerMute(Bus::Sfx) && !audio.busMuted(Bus::Music), "mixer: mute");
+        editor::setMixerMute(ed, Bus::Sfx, false);
+        check(!audio.busMuted(Bus::Sfx), "mixer: unmute");
+        editor::setMixerSolo(ed, Bus::Music, true);
+        check(audio.busMuted(Bus::Sfx) && audio.busMuted(Bus::Voice) && !audio.busMuted(Bus::Music) && !audio.busMuted(Bus::Master),
+              "mixer: solo mutes the other buses");
+        editor::setMixerSolo(ed, Bus::Music, false);
+        check(!audio.busMuted(Bus::Sfx) && !audio.busMuted(Bus::Voice), "mixer: solo off");
+        check(ed.commands().find("window.audioMixer") && ed.commands().find("audio.stopPreview"), "mixer: commands");
+
+        check(editor::startSoundPreview(ed, "sounds/blip.wav") && editor::soundPreviewPlaying(ed, "sounds/blip.wav") &&
+                  !editor::soundPreviewPlaying(ed, "sounds/drone_loop.wav"),
+              "sound preview: starts");
+        check(editor::startSoundPreview(ed, "sounds/drone_loop.wav", 0.5f, 1.0f, Bus::Ambience, true) &&
+                  editor::soundPreviewPlaying(ed, "sounds/drone_loop.wav") && !editor::soundPreviewPlaying(ed, "sounds/blip.wav") &&
+                  audio.stats().voices >= 1,
+              "sound preview: a new preview replaces the old one");
+        editor::stopSoundPreview(ed);
+        check(!editor::soundPreviewPlaying(ed), "sound preview: stops");
+        check(!editor::startSoundPreview(ed, "sounds/no_such_sound.wav") && !editor::soundPreviewPlaying(ed), "sound preview: a missing file plays nothing");
+
+        // Edit mode stays silent: an auto-playing source doesn't start until Play.
+        Entity speaker = ed.createEntity("empty");
+        AudioSource src;
+        src.sound = "sounds/drone_loop.wav";
+        src.loop = true;
+        ed.world().add<AudioSource>(speaker, src);
+        editor::updateAudioTools(ed);
+        updateAudio(audio, ed.world(), ed.app().scene()->camera, nullptr, 0.016f);
+        check(ed.world().get<AudioSource>(speaker).voice() == kNoVoice, "audio: Edit mode doesn't auto-play AudioSources");
+        ed.undo();
+        check(!ed.world().valid(speaker), "audio: undo the speaker");
+
+        SoundRef blip = editor::editorSound(ed, "sounds/blip.wav");
+        bool drawn = false;
+        if (blip) {
+            const Image img = editor::soundWaveformImage(*blip, 64, 32, vec4(1.0f));
+            for (size_t i = 3; i < img.pixels.size(); i += 4) drawn = drawn || img.pixels[i] > 200;
+            check(img.width == 64 && img.height == 32 && drawn, "sound thumbnails: a waveform image");
+        } else {
+            check(false, "sound thumbnails: a waveform image");
+        }
+        check(editor::Thumbnails::supports("blip.wav") && !editor::Thumbnails::supports("theme.ogg"), "sound thumbnails: WAV files get one");
+    }
+
+    // --- Navigation: background bake, polygons, a path around a wall, Play gets the navmesh ---
+    {
+        World& w = ed.world();
+        editor::updateNavigationTools(ed, 0.016f); // takes note of the open scene
+        // A 12 x 12 m floor far from the example, split by a wall with a gap at its east end.
+        Entity floor = ed.createEntity("plane");
+        w.get<Transform>(floor).position = {100.0f, 0.0f, 0.0f};
+        w.get<Transform>(floor).scale = {12.0f, 1.0f, 12.0f};
+        Entity wall = ed.createEntity("cube");
+        w.get<Transform>(wall).position = {98.5f, 1.0f, 0.0f};
+        w.get<Transform>(wall).scale = {9.0f, 2.0f, 0.4f};
+        NavMeshSettings& set = editor::navBakeSettings();
+        set = NavMeshSettings{};
+        set.includeAllMeshes = true;
+        set.tileSize = 32;
+        const bool started = editor::startNavBake(ed);
+        check(started && editor::navBaking(ed) && editor::navBakeProgress(ed) < 1.0f, "navmesh: the bake starts in the background");
+        int frames = 0;
+        while (editor::navBaking(ed) && frames < 10000) {
+            editor::updateNavigationTools(ed, 0.016f); // what each editor frame does
+            ++frames;
+        }
+        Navigation& nav = editor::editorNavigation(ed);
+        SD_INFO("self-test: navmesh baked over {} frames: {} polygons", frames, nav.polygonCount());
+        check(!editor::navBaking(ed) && nav.hasNavMesh() && nav.polygonCount() > 0 && frames >= 1, "navmesh: the bake produces polygons");
+        std::vector<vec3> tris;
+        nav.debugTriangles(tris);
+        check(!tris.empty(), "navmesh: triangles for the viewport");
+        editor::setNavTestPoint(ed, 0, {98.0f, 0.0f, 3.0f});
+        editor::setNavTestPoint(ed, 1, {98.0f, 0.0f, -3.0f});
+        std::vector<vec3> path;
+        const bool found = editor::navTestPath(ed, path);
+        float east = -1e9f;
+        for (const vec3& c : path) east = std::max(east, c.x);
+        check(found && path.size() >= 3 && east > 103.0f, "navmesh: the test path goes around the wall through the gap");
+        vec3 hit;
+        check(editor::raycastNavMesh(ed, Ray{{101.0f, 5.0f, 3.0f}, {0.0f, -1.0f, 0.0f}}, hit) && std::abs(hit.y) < 0.3f,
+              "navmesh: clicks hit the navmesh surface");
+        check(!editor::navMeshFile(ed).empty() && std::filesystem::exists(editor::navMeshFile(ed)), "navmesh: saved next to the scene");
+        ed.play();
+        check(ed.app().scene()->navigation().hasNavMesh() && !ed.app().scene()->navigation().findPath({98.0f, 0.0f, 3.0f}, {98.0f, 0.0f, -3.0f}).empty(),
+              "navmesh: Play gets the baked navmesh");
+        ed.stop();
+        editor::clearNavMesh(ed);
+        check(!nav.hasNavMesh() && !std::filesystem::exists(Navigation::pathForScene(ed.scenePath())), "navmesh: Clear removes it and its file");
+        editor::clearNavTestPath();
+        check(ed.commands().find("nav.bake") && ed.commands().find("window.navigation") && ed.commands().find("nav.testPath"), "navmesh: commands");
+        ed.undo();
+        ed.undo();
+    }
+
+    // --- Vertex snapping and grid placement ---
+    {
+        World& w = ed.world();
+        Entity a = ed.createEntity("cube");
+        Entity b = ed.createEntity("cube");
+        const vec3 pa{50.0f, 0.5f, 50.0f}, pb{53.0f, 0.7f, 51.0f};
+        w.get<Transform>(a).position = pa;
+        w.get<Transform>(b).position = pb;
+        ed.select(a);
+        // a's corner (+x, +y, +z) onto b's corner (-x, +y, -z).
+        const vec3 expected = (pb + vec3(-0.5f, 0.5f, -0.5f)) - (pa + vec3(0.5f, 0.5f, 0.5f)); // (2, 0.2, 0)
+        const std::optional<vec3> off = editor::snapSelectionVertex(ed, pa + vec3(0.6f, 0.6f, 0.6f), pb + vec3(-0.6f, 0.6f, -0.6f));
+        check(off && glm::length(*off - expected) < 1e-4f && glm::length(w.get<Transform>(a).position - (pa + expected)) < 1e-4f &&
+                  w.get<Transform>(b).position == pb,
+              "vertex snap: moves the selection by the vertex offset");
+        ed.undo();
+        check(glm::length(w.get<Transform>(a).position - pa) < 1e-5f, "vertex snap: undo");
+        check(editor::snapVertices(ed, a).size() == 8, "vertex snap: a cube has 8 distinct vertices");
+
+        editor::Editor::ViewportState& v = ed.viewport();
+        const bool perAxis = v.snapPerAxis;
+        const vec3 axis = v.snapAxis;
+        v.snapPerAxis = true;
+        v.snapAxis = {0.5f, 0.25f, 1.0f};
+        w.get<Transform>(a).position = {1.26f, 0.6f, -2.74f};
+        const int moved = editor::snapSelectionToGrid(ed);
+        check(moved == 1 && glm::length(w.get<Transform>(a).position - vec3(1.5f, 0.5f, -3.0f)) < 1e-5f, "snap to grid: per-axis increments");
+        check(ed.historyLabel(ed.historyPosition()) == "Snap to Grid", "snap to grid: one undo step");
+        ed.undo();
+        check(glm::length(w.get<Transform>(a).position - vec3(1.26f, 0.6f, -2.74f)) < 1e-5f, "snap to grid: undo");
+        check(ed.runCommand("edit.snapToGrid") && glm::length(w.get<Transform>(a).position - vec3(1.5f, 0.5f, -3.0f)) < 1e-5f,
+              "snap to grid: the edit.snapToGrid command");
+        check(editor::snapSelectionToGrid(ed) == 0, "snap to grid: nothing to do when already on the grid");
+        v.snapPerAxis = perAxis;
+        v.snapAxis = axis;
+        ed.destroy(a);
+        ed.destroy(b);
+    }
+
     std::remove(tmp.c_str());
     // The rest needs frames to pass (a step, a build's output): runSelfTestFrames.
     runSelfTestFrames(ed);
@@ -1844,6 +1998,16 @@ int main(int argc, char** argv) {
     // First run: there is no example scene yet; onStart builds it.
     if (!sceneGiven && !std::filesystem::exists(std::filesystem::path(options.projectDir) / options.openScene)) options.openScene.clear();
     bool selfTest = false;
+    // Audio, navigation and snapping captures (see the comment at the top).
+    bool audioDemo = false, navDemo = false, navPathTool = false;
+    std::string previewSound, snapPerAxis;
+    for (int i = 1; i < argc; ++i) {
+        if (!std::strcmp(argv[i], "--audio-demo")) audioDemo = true;
+        else if (!std::strcmp(argv[i], "--nav-demo")) navDemo = true;
+        else if (!std::strcmp(argv[i], "--nav-path-tool")) navPathTool = true;
+        else if (!std::strcmp(argv[i], "--preview-sound") && i + 1 < argc) previewSound = argv[++i];
+        else if (!std::strcmp(argv[i], "--snap-per-axis") && i + 1 < argc) snapPerAxis = argv[++i];
+    }
     // Play tools, history, project settings and build captures (see the comment at the top).
     bool historyDemo = false, buildDemo = false, buildDialog = false, buildNow = false;
     std::string buildTarget, buildOut;
@@ -2186,10 +2350,64 @@ int main(int argc, char** argv) {
                 return true;
             });
         }
+        if (audioDemo) {
+            // A looping speaker by the relic (selected: its ranges show), a reverb zone, the mixer open
+            // and sounds playing on three buses so the meters move.
+            World& w = ed.world();
+            Entity speaker = w.create(Transform{{2.5f, 1.0f, 1.0f}}, "Drone Speaker");
+            AudioSource src;
+            src.sound = "sounds/drone_loop.wav";
+            src.loop = true;
+            src.bus = Bus::Ambience;
+            src.minDistance = 1.5f;
+            src.maxDistance = 6.0f;
+            w.add<AudioSource>(speaker, src);
+            Entity cave = w.create(Transform{{-3.0f, 1.5f, -1.5f}}, "Cave Reverb");
+            w.add<ReverbZone>(cave, ReverbZone{.size = {4.0f, 3.0f, 3.5f}, .blendDistance = 1.0f, .decay = 3.5f, .wet = 0.45f});
+            ed.markDirty();
+            ed.select(speaker);
+            editor::panels().audioMixer = true;
+            editor::startSoundPreview(ed, src.sound, 0.8f, 1.0f, Bus::Ambience, true);
+            Audio& audio = ed.app().audio();
+            if (SoundRef blip = editor::editorSound(ed, "sounds/blip.wav")) {
+                PlayParams p;
+                p.loop = true;
+                p.spatial = false;
+                p.volume = 0.5f;
+                audio.play(blip, p);
+                audio.playMusic(editor::editorSound(ed, "sounds/drone_loop.wav"), 0.35f);
+            }
+            editor::setMixerVolume(ed, Bus::Music, editor::dbToVolume(-9.0f));
+            editor::setMixerSolo(ed, Bus::Voice, false);
+            editor::setMixerMute(ed, Bus::Voice, true);
+        }
+        if (!previewSound.empty()) editor::startSoundPreview(ed, previewSound, 1.0f, 1.0f, Bus::Sfx, true);
+        if (!snapPerAxis.empty()) {
+            vec3 inc{0.5f};
+            if (std::sscanf(snapPerAxis.c_str(), "%f,%f,%f", &inc.x, &inc.y, &inc.z) == 3) {
+                ed.viewport().snapPerAxis = true;
+                ed.viewport().snapAxis = inc;
+                ed.viewport().snap = true;
+            }
+        }
+        if (navDemo) {
+            // Bake the example scene (its meshes), show the Navigation panel and a test path.
+            editor::updateNavigationTools(ed, 0.0f);
+            editor::panels().navigation = true;
+            editor::navBakeSettings().includeAllMeshes = true;
+            if (editor::bakeNavMeshNow(ed)) {
+                editor::setNavTestPoint(ed, 0, {-6.0f, 0.0f, 4.5f});
+                editor::setNavTestPoint(ed, 1, {5.5f, 0.0f, -5.0f});
+            }
+            ed.viewport().navPathTool = navPathTool;
+        }
         if (selfTest) runSelfTest(ed);
     };
 
     registerExampleGame();
+    // Self-test (and audio captures): a silent dummy audio device, so sound previews and meters
+    // run without speakers (an SDL_AUDIO_DRIVER from the environment wins).
+    if ((selfTest || audioDemo) && !SDL_getenv("SDL_AUDIO_DRIVER")) SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
 
     AppConfig cfg;
     cfg.window.title = "Standard Editor";

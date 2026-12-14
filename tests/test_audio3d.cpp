@@ -835,3 +835,40 @@ TEST_CASE("the device mixer runs on the dummy driver") {
     }
     CHECK_FALSE(audio.playing(v)); // mixed to the end by the callback
 }
+
+TEST_CASE("bus meters: peak and RMS per bus, after its volume") {
+    Audio audio(offline());
+    SoundRef dc = makeSound(1.0f, 0.5f);
+    PlayParams p;
+    p.loop = true;
+    REQUIRE(audio.play(dc, p) != kNoVoice); // SFX bus
+    audio.update(kDt);
+    renderMean(audio, 2048);
+    audio.update(kDt);
+    const BusMeter sfx = audio.busMeter(Bus::Sfx);
+    CHECK(sfx.peak == doctest::Approx(0.5f).epsilon(0.02));
+    CHECK(sfx.rms > 0.01f); // smoothed toward 0.5
+    CHECK(audio.busMeter(Bus::Music).peak == 0.0f);
+    CHECK(audio.busMeter(Bus::Master).peak == doctest::Approx(0.5f).epsilon(0.05));
+    for (int i = 0; i < 60; ++i) {
+        renderMean(audio, 800);
+        audio.update(kDt);
+    }
+    CHECK(audio.busMeter(Bus::Sfx).rms == doctest::Approx(0.5f).epsilon(0.02));
+    // Half the volume: half the level once the old peak has fallen away.
+    audio.setBusVolume(Bus::Sfx, 0.5f);
+    for (int i = 0; i < 180; ++i) {
+        renderMean(audio, 800);
+        audio.update(kDt);
+    }
+    CHECK(audio.busMeter(Bus::Sfx).peak == doctest::Approx(0.25f).epsilon(0.02));
+    CHECK(audio.busMeter(Bus::Sfx).rms == doctest::Approx(0.25f).epsilon(0.02));
+    // Muted: silent.
+    audio.setBusMuted(Bus::Sfx, true);
+    for (int i = 0; i < 240; ++i) {
+        renderMean(audio, 800);
+        audio.update(kDt);
+    }
+    CHECK(audio.busMeter(Bus::Sfx).peak < 0.01f);
+    CHECK(audio.busMeter(Bus::Sfx).rms < 0.01f);
+}

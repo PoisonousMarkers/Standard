@@ -74,6 +74,16 @@ public:
     float peak() const { return m_peak; }           // largest output sample of the last render
     float limiterGain() const { return m_limiter.gain(); }
 
+    // Level meters: the largest sample and the mean square of each bus's output (after
+    // its gain; Master = the final output) since the last call, which resets them.
+    // frames = 0 when nothing was rendered since then.
+    struct BusLevels {
+        std::array<float, kBusCount> peak{};
+        std::array<float, kBusCount> meanSquare{};
+        i64 frames = 0;
+    };
+    BusLevels takeBusLevels();
+
 private:
     enum class SlotState : u8 { Free, Playing, Releasing };
     struct Slot {
@@ -103,6 +113,9 @@ private:
     dsp::Reverb m_reverb;
     dsp::Limiter m_limiter;
     float m_peak = 0.0f;
+    std::array<float, kBusCount> m_meterPeak{};
+    std::array<double, kBusCount> m_meterSum{};
+    i64 m_meterFrames = 0;
 };
 
 } // namespace sd

@@ -55,6 +55,7 @@ bool EditorPrefs::save(const std::string& path) const {
     j["consoleClearOnPlay"] = consoleClearOnPlay;
     j["consoleCollapse"] = consoleCollapse;
     j["physicsDebug"] = physicsDebug;
+    j["mixerSaveToProject"] = mixerSaveToProject;
     j["externalEditor"] = externalEditor;
     j["recentScenes"] = recentScenes;
     j["layoutVersion"] = layoutVersion;
@@ -104,6 +105,7 @@ bool EditorPrefs::load(const std::string& path) {
     read(j, "consoleClearOnPlay", consoleClearOnPlay);
     read(j, "consoleCollapse", consoleCollapse);
     read(j, "physicsDebug", physicsDebug);
+    read(j, "mixerSaveToProject", mixerSaveToProject);
     read(j, "externalEditor", externalEditor);
     read(j, "recentScenes", recentScenes);
     if (recentScenes.size() > kMaxRecent) recentScenes.resize(kMaxRecent);

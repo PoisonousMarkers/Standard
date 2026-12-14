@@ -2,6 +2,9 @@
 // and draws the grid, light icons, selection box and the transform gizmo.
 #include "Editor.h"
 #include "AnimationPreview.h"
+#include "AudioTools.h"
+#include "NavigationTools.h"
+#include "SnapTools.h"
 #include "GameplayWidgets.h"
 #include "ParticleWidgets.h"
 #include "physics/PhysicsComponents.h"
@@ -316,8 +319,8 @@ std::vector<Hit> pickAll(Editor& ed, const Projector& pj, vec2 mouse, bool selec
     }
     for (auto [e, t] : w.view<Transform>().each()) {
         (void)t;
-        // Empties, lights and particle emitters (even one on a mesh) are picked by their icon.
-        if (skip(e) || ((w.has<MeshRenderer>(e) || w.has<ModelRenderer>(e)) && !w.has<ParticleEmitter>(e))) continue;
+        // Empties, lights, particle emitters and audio sources (even on a mesh) are picked by their icon.
+        if (skip(e) || ((w.has<MeshRenderer>(e) || w.has<ModelRenderer>(e)) && !w.has<ParticleEmitter>(e) && !w.has<AudioSource>(e))) continue;
         vec3 p = vec3(w.worldMatrix(e)[3]);
         ImVec2 s;
         if (!pj.project(p, s)) continue;
@@ -781,6 +784,12 @@ void drawViewport(Editor& ed) {
             if (w.valid(e) && !w.pendingDestroy(e) && w.has<Transform>(e))
                 if (const PhysicsJoint* j = w.tryGet<PhysicsJoint>(e)) drawJointGizmo(pj, dl, ed, e, *j, ui);
 
+    // Audio sources, listeners and reverb zones (AudioTools.cpp); the navmesh test path's markers.
+    const GizmoProjector gp{[&](const vec3& p, ImVec2& out) { return pj.project(p, out); },
+                            [&](const vec3& a, const vec3& b, ImU32 c, float t) { pj.line(dl, a, b, c, t); }};
+    if (editing && v.showAudio) drawAudioGizmos(ed, dl, gp, 9.0f * v.iconScale * ui);
+    if (editing) drawNavPathOverlay(ed, dl, gp, pos);
+
     // Bones of the selected skinned models (and the animation preview's), over everything.
     if (editing && v.showBones) {
         std::vector<std::pair<vec3, vec3>> bones;
@@ -884,6 +893,7 @@ void drawViewport(Editor& ed) {
         if (v.snap != io.KeyCtrl) { // Ctrl inverts the snap toggle while dragging
             float s = op == ImGuizmo::TRANSLATE ? v.snapTranslate : op == ImGuizmo::ROTATE ? v.snapRotateDeg : v.snapScale;
             snap = vec3(s);
+            if (op == ImGuizmo::TRANSLATE && v.snapPerAxis) snap = v.snapAxis; // ImGuizmo snaps each axis by its own step
         }
 
         // The gizmo moves every selected entity that has no selected ancestor (children
@@ -909,7 +919,33 @@ void drawViewport(Editor& ed) {
         // Snap to surface (toggle, or Ctrl+Shift while dragging): the selection follows the
         // cursor over other entities' surfaces, its bounds resting on them.
         const bool surface = op == ImGuizmo::TRANSLATE && usingNow && (v.surfaceSnap || (io.KeyCtrl && io.KeyShift));
-        if (surface) {
+        // Vertex snap (hold V while moving): the selection's vertex nearest the cursor when the
+        // snap starts is carried onto the vertex under the cursor (SnapTools.cpp).
+        const bool vertexSnap = editing && op == ImGuizmo::TRANSLATE && usingNow && !surface && ImGui::IsKeyDown(ImGuiKey_V) && !io.WantTextInput;
+        const ProjectFn projectFn = [&](const vec3& p, ImVec2& out) { return pj.project(p, out); };
+        if (!vertexSnap) v.vertexSnapHasSource = v.vertexSnapHasTarget = false;
+        if (vertexSnap) {
+            edited = gizmo;
+            const ImVec2 m = ImGui::GetMousePos();
+            if (!v.vertexSnapHasSource) {
+                vec3 src;
+                if (nearestOnScreen(snapVerticesOf(ed, roots), projectFn, m, src)) {
+                    v.vertexSnapSource = vec3(glm::inverse(model) * vec4(src, 1.0f)); // kept relative to the active entity
+                    v.vertexSnapHasSource = true;
+                }
+            }
+            vec3 target;
+            v.vertexSnapHasTarget = v.vertexSnapHasSource && vertexUnderCursor(ed, projectFn, m, 60.0f * ui, roots, target);
+            if (v.vertexSnapHasTarget) {
+                v.vertexSnapTarget = target;
+                const vec3 source = vec3(model * vec4(v.vertexSnapSource, 1.0f));
+                const vec3 offset = target - source;
+                if (glm::length(offset) > 1e-6f) {
+                    moveSelectionBy(ed, offset, "Move", "gizmo");
+                    edited = glm::translate(mat4(1.0f), offset) * gizmo;
+                }
+            }
+        } else if (surface) {
             edited = gizmo;
             const ImVec2 m = ImGui::GetMousePos();
             const RayHit hit = ed.raycastScene(pj.ray({m.x, m.y}), roots);
@@ -972,12 +1008,57 @@ void drawViewport(Editor& ed) {
         v.gizmoWasUsing = false;
     }
 
+    // Vertex snap feedback: with V held, the selection's vertex nearest the cursor (or the one
+    // being snapped) as a square, and the target vertex under the cursor.
+    if (editing && ed.isSelectedValid() && (v.hovered || v.vertexSnapHasSource) && ImGui::IsKeyDown(ImGuiKey_V) && !io.WantTextInput &&
+        v.gizmoOperation == 0) {
+        const ProjectFn projectFn = [&](const vec3& p, ImVec2& out) { return pj.project(p, out); };
+        const ImVec2 m = ImGui::GetMousePos();
+        vec3 src;
+        bool haveSrc = false;
+        if (v.vertexSnapHasSource) {
+            src = vec3(w.worldMatrix(ed.selected()) * vec4(v.vertexSnapSource, 1.0f));
+            haveSrc = true;
+        } else {
+            haveSrc = nearestOnScreen(snapVerticesOf(ed, ed.selectionRoots()), projectFn, m, src);
+        }
+        const float r = 5.0f * ui;
+        if (ImVec2 sp; haveSrc && pj.project(src, sp)) {
+            dl->AddRectFilled(ImVec2(sp.x - r, sp.y - r), ImVec2(sp.x + r, sp.y + r), rgba(1.0f, 0.62f, 0.2f, 0.35f));
+            dl->AddRect(ImVec2(sp.x - r, sp.y - r), ImVec2(sp.x + r, sp.y + r), rgba(1.0f, 0.62f, 0.2f, 1.0f), 0.0f, 0, 2.0f * ui);
+        }
+        if (ImVec2 tp; v.vertexSnapHasTarget && pj.project(v.vertexSnapTarget, tp)) {
+            dl->AddCircle(tp, r * 1.8f, rgba(0.35f, 0.95f, 0.55f, 1.0f), 16, 2.0f * ui);
+            dl->AddCircleFilled(tp, 2.5f * ui, rgba(0.35f, 0.95f, 0.55f, 1.0f), 10);
+        }
+        const char* tip = v.vertexSnapHasSource ? "Vertex snap" : "Vertex snap: drag the move gizmo";
+        const ImVec2 ts = ImGui::CalcTextSize(tip);
+        // Above the cursor: the gizmo's own drag readout sits below it.
+        const ImVec2 tl(m.x + 14.0f * ui, m.y - 18.0f * ui - ts.y);
+        dl->AddRectFilled(tl, ImVec2(tl.x + 8.0f * ui + ts.x, tl.y + 4.0f * ui + ts.y), rgba(0.05f, 0.06f, 0.07f, 0.75f), 3.0f * ui);
+        dl->AddText(ImVec2(tl.x + 4.0f * ui, tl.y + 2.0f * ui), rgba(1.0f, 0.85f, 0.6f, 1.0f), tip);
+    }
+
+    // Navmesh test path tool: clicks place the path's ends instead of selecting.
+    bool pathClick = false, pathEsc = false;
+    if (editing && v.navPathTool) {
+        if (v.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt && !(gizmoShown && (ImGuizmo::IsOver() || ImGuizmo::IsUsing()))) {
+            const ImVec2 m = ImGui::GetMousePos();
+            navPathToolClick(ed, pj.ray({m.x, m.y}), io.KeyShift);
+            pathClick = true;
+        }
+        if ((v.hovered || v.focused) && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            v.navPathTool = false;
+            pathEsc = true;
+        }
+    }
+
     // Left mouse on the viewport. A click selects on release (Ctrl / Shift toggles;
     // clicking the same spot again cycles through everything under it, nearest
     // first; empty space clears). A drag draws a box and selects what it touches
     // (Ctrl / Shift adds). Alt+drag orbits and a press on the gizmo belongs to it.
     const bool onGizmo = gizmoShown && (ImGuizmo::IsOver() || ImGuizmo::IsUsing());
-    if (editing && v.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt && !onGizmo) {
+    if (editing && v.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt && !onGizmo && !pathClick) {
         ImVec2 m = ImGui::GetMousePos();
         v.pressed = true;
         v.marquee = false;
@@ -1050,7 +1131,7 @@ void drawViewport(Editor& ed) {
             if (ImGui::IsKeyPressed(ImGuiKey_R, false)) v.gizmoOperation = 2;
             if (ImGui::IsKeyPressed(ImGuiKey_F, false) && ed.isSelectedValid()) ed.focusSelection();
             if (v.focused && ImGui::IsKeyPressed(ImGuiKey_Delete, false)) ed.deleteSelection();
-            if (v.focused && !v.pressed && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            if (v.focused && !v.pressed && !pathEsc && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
                 ed.clearSelection();
                 v.gameCameraSelected = false;
             }

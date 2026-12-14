@@ -14,6 +14,7 @@
 // focus back). Typing in the search box, or picking a type, lists everything below
 // the current folder. Thumbnails come from Thumbnails.h.
 #include "Editor.h"
+#include "AudioTools.h"
 #include "MaterialEditor.h"
 #include "ScriptTools.h"
 #include "Theme.h"
@@ -675,12 +676,9 @@ void openItem(Editor& ed, const Item& item) {
     case AssetKind::Scene: ed.openScene(item.path); break; // asks first if there are unsaved changes
     case AssetKind::Prefab:
     case AssetKind::Model: ed.placeAsset(item.path); break;
-    case AssetKind::Sound:
-        if (ed.app().audio().available()) {
-            SoundRef& sound = st.sounds[item.path];
-            if (!sound) sound = ed.app().audio().loadFile(item.path);
-            if (sound) ed.app().audio().play(sound);
-        }
+    case AssetKind::Sound: // play / stop the preview (AudioTools.cpp)
+        if (soundPreviewPlaying(ed, item.path)) stopSoundPreview(ed);
+        else startSoundPreview(ed, item.path);
         break;
     case AssetKind::Script: openInExternalEditor(ed, item.path, 1); break;
     case AssetKind::Material: {
@@ -800,7 +798,7 @@ void itemTooltip(Editor& ed, const Item& item) {
                        : item.kind == AssetKind::Prefab  ? "Drag into the viewport or the hierarchy to place an instance"
                        : item.kind == AssetKind::Model   ? "Drag into the viewport or the hierarchy to place it"
                        : item.kind == AssetKind::Scene   ? "Double-click to open"
-                       : item.kind == AssetKind::Sound   ? "Double-click to play"
+                       : item.kind == AssetKind::Sound   ? "Click the play button or double-click to preview; drag onto a Sound field"
                        : item.kind == AssetKind::Script  ? "Double-click to open in the script editor; drag onto a Script field"
                        : item.kind == AssetKind::Material ? "Double-click to apply to the selection; drag onto a material preview"
                                                          : nullptr;
@@ -1027,6 +1025,40 @@ void drawTile(Editor& ed, const Item& item, ImVec2 pos, float thumb, float tileW
             const ImVec2 bmin(tmin.x + 3.0f * s, tmax.y - b - 5.0f * s), bmax(bmin.x + b, bmin.y + b);
             dl->AddRectFilled(bmin, bmax, IM_COL32(16, 18, 22, 200), 4.0f * s);
             centeredIcon(dl, bmin, bmax, info.icon, b * 0.62f, theme::u32(info.color));
+        }
+    }
+
+    // Sounds: a play / stop button on the picture while hovered or playing (a click on it
+    // previews the sound instead of only selecting the tile).
+    if (item.kind == AssetKind::Sound && !item.mesh) {
+        const bool playingThis = soundPreviewPlaying(ed, item.path);
+        if (hovered || playingThis) {
+            const float r = std::round(std::max(10.0f * s, thumb * 0.16f));
+            const ImVec2 c(std::round(tmin.x + r + 5.0f * s), std::round(tmax.y - r - 7.0f * s));
+            const ImVec2 m = ImGui::GetMousePos();
+            const bool overButton = hovered && (m.x - c.x) * (m.x - c.x) + (m.y - c.y) * (m.y - c.y) <= (r + 2.0f) * (r + 2.0f);
+            dl->AddCircleFilled(c, r, overButton ? theme::u32(info.color) : IM_COL32(16, 18, 22, 215), 24);
+            dl->AddCircle(c, r, theme::u32(info.color, 0.95f), 24, 1.5f * s);
+            const char* glyph = playingThis ? ICON_FA_STOP : ICON_FA_PLAY;
+            ImFont* font = ImGui::GetFont();
+            const float fs = r * 0.95f;
+            const ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, glyph);
+            dl->AddText(font, fs, ImVec2(c.x - ts.x * 0.5f + (playingThis ? 0.0f : 1.0f * s), c.y - ts.y * 0.5f),
+                        overButton ? IM_COL32(16, 18, 22, 255) : theme::u32(info.color), glyph);
+            if (playingThis) {
+                // Progress around the button.
+                SoundRef snd = editorSound(ed, item.path);
+                const float dur = snd ? snd->durationSeconds() : 0.0f;
+                if (dur > 0.0f) {
+                    const float t = std::fmod(soundPreviewTime(ed), dur) / dur;
+                    dl->PathArcTo(c, r + 3.0f * s, -IM_PI * 0.5f, -IM_PI * 0.5f + t * 2.0f * IM_PI, 24);
+                    dl->PathStroke(theme::u32(info.color), 0, 2.0f * s);
+                }
+            }
+            if (overButton && clicked && !ImGui::GetIO().KeyCtrl && !ImGui::GetIO().KeyShift) {
+                if (playingThis) stopSoundPreview(ed);
+                else startSoundPreview(ed, item.path);
+            }
         }
     }
 

@@ -398,6 +398,8 @@ public:
     // Forget unsaved changes, so the next open / new scene doesn't ask first.
     void discardChanges() { m_dirty = false; }
     RemoteControl* remote() { return m_remote.get(); }
+    // Goes up whenever a scene is opened or a new one is made (the Scene object is replaced).
+    u64 sceneSerial() const { return m_sceneSerial; }
     // Called at the end of every frame until it returns false: scripted tests and captures
     // that need frames to pass (a step to run, a build to stream its output).
     void setFrameHook(std::function<bool(Editor&)> hook) { m_frameHook = std::move(hook); }
@@ -484,6 +486,18 @@ public:
         bool showEmitterIcons = true;   // Gizmos menu: particle emitter icons and shapes
         bool showJoints = true;         // Gizmos menu: PhysicsJoint anchors and axes of the selection
         bool showBones = true;          // Gizmos menu: skeletons of the selected skinned models
+
+        // Audio, navigation and snapping tools (AudioTools.cpp, NavigationTools.cpp, SnapTools.cpp).
+        bool showAudio = true;          // Gizmos menu: AudioSource / ReverbZone icons, ranges and zones
+        bool showNavMesh = true;        // Gizmos menu: the scene's navmesh (filled polygons and edges)
+        bool navPathTool = false;       // clicks on the navmesh place the test path's start and end
+        bool snapPerAxis = false;       // move snapping uses snapAxis (x, y, z) instead of snapTranslate
+        vec3 snapAxis{0.5f};            // move increments per world axis (metres)
+        bool vertexSnapping = false;    // V held while moving with the gizmo (this frame)
+        bool vertexSnapHasSource = false;
+        vec3 vertexSnapSource{0.0f};    // the selection's vertex that is being snapped (world space)
+        bool vertexSnapHasTarget = false;
+        vec3 vertexSnapTarget{0.0f};    // the vertex under the cursor it snaps to
     };
     ViewportState& viewport() { return m_view; }
     // View direction and projection (ViewportCamera.cpp). animate = false jumps there at once.
@@ -565,6 +579,7 @@ private:
     Entity m_rangeAnchor = kNullEntity;
     u64 m_selectionSerial = 0;
     u64 m_changeSerial = 0;
+    u64 m_sceneSerial = 0;
     std::unordered_set<Entity> m_hidden, m_locked;
     std::vector<std::pair<Entity, int>> m_hiddenApplied; // what applyHidden(true) switched off (bit 1 mesh, 2 model, 4 light)
     void pruneSelection(); // drops destroyed entities from the selection and the hidden / locked sets
@@ -753,6 +768,8 @@ inline constexpr const char* kFlagsWindow = ICON_FA_FLAG " Flags###Flags";
 inline constexpr const char* kHistoryWindow = ICON_FA_CLOCK_ROTATE_LEFT " History###History";
 inline constexpr const char* kProjectWindow = ICON_FA_SLIDERS " Project Settings###Project Settings";
 inline constexpr const char* kBuildWindow = ICON_FA_HAMMER " Build###Build";
+inline constexpr const char* kAudioMixerWindow = ICON_FA_SLIDERS " Audio Mixer###Audio Mixer";
+inline constexpr const char* kNavigationWindow = ICON_FA_ROUTE " Navigation###Navigation";
 // The window constant for a plain panel name ("Game Data", "Inspector"), or the name itself.
 const char* panelWindow(const std::string& name);
 
@@ -790,7 +807,7 @@ std::string formatLogLines(const std::vector<u64>& seqs);
 // Visibility toggles for the View menu.
 struct PanelVisibility {
     bool hierarchy = true, inspector = true, assets = true, console = true, scene = true, stats = false, render = true, gameData = true, flags = true,
-         history = false;
+         history = false, audioMixer = false, navigation = false;
 };
 PanelVisibility& panels();
 

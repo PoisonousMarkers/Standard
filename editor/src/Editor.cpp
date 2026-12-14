@@ -1,4 +1,6 @@
 #include "Editor.h"
+#include "AudioTools.h"
+#include "NavigationTools.h"
 #include "AnimationPreview.h"
 #include "BuildDialog.h"
 #include "ProjectSettingsPanel.h"
@@ -75,6 +77,7 @@ void Editor::onAttach(Application& app) {
     registerScriptInspector();
     registerAnimationInspectors();
     registerMaterialInspector();
+    registerAudioInspectors();
     reloadGameData();
     reloadProject(); // project.json: input map, physics, render defaults (applied to the app)
 
@@ -128,6 +131,7 @@ void Editor::onAttach(Application& app) {
         doNew();
     }
     if (m_options.onStart) m_options.onStart(*this);
+    updateAudioTools(*this); // Edit mode is silent from the first frame
     if (m_options.remotePort > 0) m_remote = std::make_unique<RemoteControl>(*this, m_options.remotePort);
     updateTitle();
 }
@@ -142,6 +146,8 @@ void Editor::onDetach() {
     SDL_WaitForGPUIdle(m_app->gpu().handle());
     m_thumbs.reset();       // GPU textures
     shutdownAssetBrowser(); // cached sounds
+    shutdownAudioTools(*this); // sound preview, cached sounds
+    shutdownNavigationTools(*this); // navmesh preview mesh
     clearPrefabCache();     // prefab files loaded for comparing (their meshes)
     clearMaterialPreviews();  // preview textures
     stopAnimationPreview(*this); // the preview Animator holds a model
@@ -208,6 +214,7 @@ void Editor::newScene() {
 
 void Editor::doNew() {
     if (playing()) stop();
+    ++m_sceneSerial;
     m_app->replaceSceneNow(std::make_unique<Scene>());
     m_settings = SceneSettings{};
     m_settings.environment.clearColor = color::hex(0x15171d);
@@ -268,6 +275,7 @@ void Editor::doOpen(const std::string& path) {
     }
     if (playing()) stop();
     m_app->replaceSceneNow(std::move(scene));
+    ++m_sceneSerial;
     m_settings = settings;
     m_scenePath = full;
     m_undo.clear();
@@ -566,6 +574,7 @@ void Editor::play() {
     scene->environment = settings.environment;
     scene->camera = settings.camera;
     if (m_playFromHere) preparePlayFromHere(*scene); // camera and PlayerStart at the view, before onEnter
+    carryNavMeshIntoPlay(*this, *scene); // the baked navmesh (NavigationTools.cpp), before onEnter
 
     m_mode = Mode::Play;
     m_undoMergeKey.clear();
@@ -740,6 +749,9 @@ void Editor::onFrame(float dt) {
     if (panels().gameData) drawGameData(*this);
     if (panels().flags) drawFlags(*this);
     if (panels().history) drawHistory(*this);
+    if (panels().audioMixer) drawAudioMixer(*this);
+    updateNavigationTools(*this, dt); // background navmesh bake, loading the scene's baked navmesh
+    if (panels().navigation) drawNavigationPanel(*this);
     drawProjectSettings(*this);
     updateBuild(*this); // streams a running build's output (the dialog may be closed)
     drawBuildDialog(*this);
@@ -787,6 +799,7 @@ void Editor::onFrame(float dt) {
         m_frameHook = nullptr;
         if (hook(*this) && !m_frameHook) m_frameHook = std::move(hook);
     }
+    updateAudioTools(*this); // after everything that may have added AudioSources this frame
     if (m_options.autoPlayAfterFrames > 0 && m_frames == static_cast<u64>(m_options.autoPlayAfterFrames)) play();
     if (m_options.captureAfterFrames > 0 && m_frames == static_cast<u64>(m_options.captureAfterFrames)) m_captureNow = true;
     if (m_exitRequested) m_app->quit();
@@ -804,6 +817,7 @@ bool Editor::onRender(Renderer& renderer, float alpha) {
     world().render(renderer, 1.0f);
     applyAnimationPreview(*this, false);
     applyHidden(false);
+    drawNavMeshPreview(*this, renderer); // NavigationTools.cpp: the navmesh and the test path
     if (m_prefs.physicsDebug) {
         // The edit world has no physics bodies: draw the shapes from the components.
         std::vector<DebugLine> lines;
