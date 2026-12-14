@@ -1,5 +1,6 @@
 // The render passes of one frame, in order. See Renderer.h for the overview.
 #include "core/Log.h"
+#include "core/Profile.h"
 #include "render/Color.h"
 #include "render/Renderer.h"
 #include "rhi/GpuDevice.h"
@@ -218,6 +219,7 @@ void Renderer::fullscreen(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pi
 
 // 1. Shadow cube maps for the selected lights.
 void Renderer::passShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque) {
+    SD_PROFILE_SCOPE("Point shadows");
     if (m_shadowSlots.empty()) return;
     const mat4 proj = math::perspective(math::radians(90.0f), 1.0f, 0.02f, 1.0f);
     for (size_t s = 0; s < m_shadowSlots.size(); ++s) {
@@ -336,6 +338,7 @@ void Renderer::setupCascades(const std::vector<Batch>& opaque) {
 
 // 1a. Sun cascades: depth only.
 void Renderer::passSunShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque) {
+    SD_PROFILE_SCOPE("Sun shadows");
     for (u32 i = 0; i < m_activeCascades; ++i) {
         const mat4& vp = m_cascadeMatrices[i];
         const auto planes = frustumPlanes(vp);
@@ -364,6 +367,7 @@ void Renderer::passSunShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch
 // 1b. Reflection probe: render the scene around the probe into a cube, one face per frame
 // (all six at once when there is no usable capture), then prefilter it by roughness.
 void Renderer::passProbe(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque) {
+    SD_PROFILE_SCOPE("Probe");
     if (!m_settings.reflectionProbe || !m_env.reflections || m_probeMips <= 1) return;
     const vec3 target = m_env.probeFollowsCamera ? m_camera.position : m_env.probePosition;
     int faces = 1;
@@ -467,6 +471,7 @@ void Renderer::passProbe(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& op
 
 // 2. Depth + normals (+ readable depth copy).
 void Renderer::passPrepass(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque) {
+    SD_PROFILE_SCOPE("Prepass");
     SDL_GPUColorTargetInfo ci[2]{};
     ci[0].texture = m_normals.texture;
     ci[0].clear_color = {0, 0, 1, 0};
@@ -516,6 +521,7 @@ void Renderer::drawSky(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const
 // 4. Forward PBR lighting into the HDR target.
 void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque,
                             const std::vector<Batch>& transparent) {
+    SD_PROFILE_SCOPE("Lighting");
     vec3 clear = color::toLinear(m_env.clearColor);
     SDL_GPUColorTargetInfo ci{};
     ci.texture = m_hdr.texture;
@@ -591,6 +597,7 @@ void Renderer::passCameraEffects(SDL_GPUCommandBuffer* cmd) {
 
 // 8. Bloom: downsample chain (also feeds auto exposure), then upsample.
 void Renderer::passBloom(SDL_GPUCommandBuffer* cmd) {
+    SD_PROFILE_SCOPE("Bloom");
     if (m_bloom.empty()) return;
     const Target* src = m_resolved;
     for (size_t i = 0; i < m_bloom.size(); ++i) {

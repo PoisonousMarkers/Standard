@@ -11,6 +11,10 @@ target_compile_definitions(standard_engine PUBLIC
 if(WIN32)
   target_link_libraries(standard_engine PUBLIC ws2_32) # net/LocalSocket
 endif()
+if(SD_PROFILE)
+  target_link_libraries(standard_engine PUBLIC Tracy::TracyClient) # brings TRACY_ENABLE
+  target_compile_definitions(standard_engine PUBLIC SD_PROFILE_TRACY=1)
+endif()
 
 if(MSVC)
   target_compile_options(standard_engine PRIVATE /W4 /permissive- /utf-8)

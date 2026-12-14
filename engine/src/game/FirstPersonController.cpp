@@ -1,4 +1,5 @@
 #include "game/FirstPersonController.h"
+#include "core/Profile.h"
 #include "platform/Window.h"
 #include <algorithm>
 #include <cmath>
@@ -96,6 +97,7 @@ void FirstPersonController::resolveCollisions() {
 }
 
 void FirstPersonController::fixedUpdate(World& world, const Input& input, float dt) {
+    SD_PROFILE_SCOPE("FPS controller");
     m_prevFeet = m_feet;
 
     vec3 target{0.0f};

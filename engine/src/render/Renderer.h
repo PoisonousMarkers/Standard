@@ -32,6 +32,7 @@ namespace sd {
 
 class GpuDevice;
 struct Model;
+class AssetWatcher;
 class RenderPipeline;
 
 // Metal/roughness PBR material (glTF 2.0 model). Colours are sRGB.
@@ -60,6 +61,12 @@ struct Material {
     float macroVariation = 0.0f;    // 0 off .. 1: large-scale world-space blotches in colour and roughness
     float detailScale = 0.0f;       // > 0: the normal map again at this many times the frequency, for close-up grain
     float detailStrength = 0.5f;
+
+    // Wet surfaces: darker and glossier (porous materials soak water up), with optional
+    // puddles in world space on upward-facing parts, which are nearly mirror-flat.
+    float wetness = 0.0f;           // 0 dry .. 1 soaked
+    float puddles = 0.0f;           // 0 none .. 1: how much of the upward surface pools water
+    float puddleScale = 0.6f;       // puddles per metre (smaller = larger puddles)
 };
 
 enum class LightFalloff : u8 {
@@ -210,8 +217,11 @@ public:
     const RenderStats& stats() const { return m_stats; } // from the last finished frame
     ivec2 frameSize() const { return {static_cast<int>(m_width), static_cast<int>(m_height)}; }
     GpuDevice& device() const { return m_device; }
+    // Hot reload: loadTexture / loadModel register their files here (the Application sets it).
+    void setAssetWatcher(AssetWatcher* watcher) { m_assetWatcher = watcher; }
 
 private:
+    friend struct RendererHotReload; // render/AssetReload.cpp
     struct InstanceData {
         mat4 model;
         mat4 normalMatrix;
@@ -220,8 +230,9 @@ private:
         vec4 surface;   // metallic, roughness, normalScale, occlusionStrength
         vec4 flags;     // x = has normal map, y = has metal/rough map, z = has AO map, w = has emissive map
         vec4 variation; // anti-tiling, macro variation, detail scale, detail strength
+        vec4 wet;       // wetness, puddles, puddle scale, unused
     };
-    static_assert(sizeof(InstanceData) == 208);
+    static_assert(sizeof(InstanceData) == 224);
 
     // Textures bound for a draw: albedo, normal, metallicRoughness, occlusion, emissive.
     using TextureSet = std::array<const Texture*, 5>;
@@ -336,6 +347,7 @@ private:
     TextureRef m_flatNormal;
     std::unordered_map<std::string, std::weak_ptr<Texture>> m_textureCache;
     std::unordered_map<std::string, std::weak_ptr<Model>> m_modelCache;
+    AssetWatcher* m_assetWatcher = nullptr;
 
     // Render targets
     SDL_GPUTextureFormat m_ldrFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;

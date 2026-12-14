@@ -8,6 +8,7 @@ struct Instance {
     float4 surface;   // metallic, roughness, normalScale, occlusionStrength
     float4 flags;     // has normal / metal-rough / occlusion / emissive map
     float4 variation; // anti-tiling, macro variation, detail scale, detail strength
+    float4 wet;       // wetness, puddles, puddle scale
 };
 
 StructuredBuffer<Instance> Instances : register(t0, space0);
@@ -34,6 +35,7 @@ struct VSOutput {
     nointerpolation float4 surface : TEXCOORD5;
     nointerpolation float4 flags : TEXCOORD6;
     nointerpolation float4 variation : TEXCOORD7;
+    nointerpolation float4 wet : TEXCOORD8;
 };
 
 VSOutput main(VSInput input) {
@@ -50,5 +52,6 @@ VSOutput main(VSInput input) {
     o.surface = inst.surface;
     o.flags = inst.flags;
     o.variation = inst.variation;
+    o.wet = inst.wet;
     return o;
 }

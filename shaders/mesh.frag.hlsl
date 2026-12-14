@@ -34,6 +34,7 @@ struct PSInput {
     nointerpolation float4 surface : TEXCOORD5;
     nointerpolation float4 flags : TEXCOORD6;
     nointerpolation float4 variation : TEXCOORD7;
+    nointerpolation float4 wet : TEXCOORD8;
     bool frontFace : SV_IsFrontFace;
 };
 
@@ -140,6 +141,31 @@ Surface readSurface(PSInput input) {
         float k = input.variation.y;
         s.albedo *= lerp(1.0, 0.72 + 0.56 * m, k);
         s.roughness = saturate(s.roughness * lerp(1.0, 1.15 - 0.3 * m, k));
+    }
+
+    // Wetness (after Lagarde, "Water drop 2b"): water fills the pores, so porous albedo
+    // darkens and the surface turns glossy; in puddles the water's flat top hides the
+    // surface relief.
+    if (input.wet.x > 0.0 || input.wet.y > 0.0) {
+        float3 geomN = normalize(input.normal);
+        if (!input.frontFace) geomN = -geomN;
+        float upward = saturate((geomN.y - 0.75) * 4.0);
+        float puddle = 0.0;
+        if (input.wet.y > 0.0 && upward > 0.0) {
+            float2 q = input.worldPos.xz * input.wet.z;
+            float m = valueNoise(float3(q, 1.7)) * 0.7 + valueNoise(float3(q * 3.1, 4.2)) * 0.3;
+            // Lower parts of the surface (darker albedo: gaps, cracks) fill first.
+            float cavity = 1.0 - saturate(luminance(s.albedo / max(input.color.rgb, 1e-3)) * 1.5);
+            float level = 1.0 - input.wet.y * 0.6;
+            puddle = smoothstep(level - 0.05, level + 0.05, m + cavity * 0.15) * upward;
+        }
+        float wet = saturate(input.wet.x * lerp(0.6, 1.0, upward) + puddle);
+        float porosity = 1.0 - s.metallic;
+        s.albedo *= lerp(1.0, lerp(1.0, 0.45, porosity), wet);
+        s.roughness = lerp(s.roughness, 0.12, wet * 0.85);
+        s.roughness = lerp(s.roughness, 0.02, puddle);
+        s.normal = normalize(lerp(s.normal, geomN, puddle));
+        s.occlusion = lerp(s.occlusion, 1.0, puddle);
     }
 
     // Specular anti-aliasing (Kaplanyan): widen roughness where the normal varies fast.

@@ -101,6 +101,9 @@ float4 main(PSInput input) : SV_Target0 {
     // Sun disk with limb darkening, kept within a range bloom can handle.
     float cosR = cos(max(SunParams.z, 0.002));
     float mu = dot(dir, sunDir);
+    // Glare: forward scattering in the eye and lens, a tight core and a wider halo.
+    float halo = pow(saturate(mu), 3000.0) * 6.0 + pow(saturate(mu), 300.0) * 0.6;
+    sky += viewT * sunLight * halo * 24.0 * saturate(SkyParams.z * 4.0);  // less glare in crisp air
     if (mu > cosR) {
         float r = saturate((1.0 - mu) / (1.0 - cosR));
         float limb = 1.0 - 0.6 * (1.0 - sqrt(1.0 - r * r));

@@ -1,4 +1,5 @@
 #include "scene/World.h"
+#include "core/Profile.h"
 #include "render/Renderer.h"
 #include <algorithm>
 #include <cmath>
@@ -181,6 +182,7 @@ mat4 World::interpolatedWorldMatrix(Entity e, float alpha) const {
 }
 
 void World::render(Renderer& renderer, float alpha) {
+    SD_PROFILE_SCOPE("World::render");
     // Interpolate each local transform, then apply the parent chain.
     for (auto [e, t, light] : m_registry.view<Transform, PointLightComponent>().each()) {
         if (!light.enabled || pendingDestroy(e)) continue;
@@ -227,6 +229,7 @@ void World::setActive(Entity e, bool active) {
 }
 
 RayHit World::raycast(const Ray& ray, float maxDistance, u32 layerMask, Entity ignore, bool includeTriggers) const {
+    SD_PROFILE_SCOPE("Raycast");
     RayHit best;
     float bestDistance = maxDistance;
     forEachCollider([&](Entity e, const Collider& c) {
@@ -258,6 +261,7 @@ RayHit World::raycast(const Ray& ray, float maxDistance, u32 layerMask, Entity i
 }
 
 std::vector<Entity> World::overlapSphere(const Sphere& s, u32 layerMask, bool includeTriggers) const {
+    SD_PROFILE_SCOPE("Overlap sphere");
     std::vector<Entity> result;
     forEachCollider([&](Entity e, const Collider& c) {
         if (!c.enabled || (c.layer & layerMask) == 0) return;
