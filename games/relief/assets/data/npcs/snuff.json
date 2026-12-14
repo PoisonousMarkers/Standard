@@ -1,0 +1,62 @@
+{
+  "id": "snuff",
+  "name": "SNUFF",
+  "color": [0.7529412, 0.15686275, 0.09411765],
+  "blip": "blip_snuff",
+  "charsPerSecond": 12,
+  "talk": [
+    {
+      "id": "S_FIRST",
+      "when": "seq == 6 && has(lantern_lit)",
+      "lines": ["...relief.", "...six. always six.", "...take. mine."],
+      "actions": [
+        {"type": "Give", "target": "snuff_tag"},
+        {"type": "Sound", "target": "take"},
+        {"type": "Hook", "target": "showInventory"},
+        {"type": "Hook", "target": "advance", "value": 7}
+      ]
+    },
+    {
+      "id": "S_WAIT",
+      "when": "seq >= 7",
+      "mode": "Cycle",
+      "lines": ["...tired.", "...count them.", "...six.", "...marsh.", "...was. marsh."]
+    },
+    {
+      "id": "S_SILENT",
+      "lines": [],
+      "actions": [
+        {"type": "Say", "target": "snuff", "text": "S_FALLBACK", "lines": ["..."]}
+      ]
+    }
+  ],
+  "show": [
+    {
+      "items": ["lantern_lit"],
+      "id": "S_FIRST_LIT",
+      "when": "seq == 6",
+      "lines": [],
+      "actions": [
+        {"type": "Talk", "target": "snuff"}
+      ]
+    },
+    {
+      "items": ["snuff_lantern"],
+      "id": "S_RELIEVED",
+      "when": "seq == 9",
+      "lines": ["...relieved."],
+      "actions": [
+        {"type": "Hook", "target": "cutSnuffLeaves"},
+        {"type": "Hook", "target": "advance", "value": 10}
+      ]
+    },
+    {
+      "items": ["snuff_lantern"],
+      "id": "S_NOTYET",
+      "when": "seq == 8",
+      "lines": ["...not yet. six. always six."]
+    }
+  ],
+  "fallback": "...",
+  "fallbackId": "S_FALLBACK"
+}

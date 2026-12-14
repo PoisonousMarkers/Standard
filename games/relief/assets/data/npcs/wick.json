@@ -1,0 +1,167 @@
+{
+  "id": "wick",
+  "name": "WICK",
+  "color": [1, 0.8784314, 0.6901961],
+  "blip": "blip_wick",
+  "charsPerSecond": 40,
+  "talk": [
+    {
+      "id": "W_INTRO",
+      "when": "!met_wick",
+      "lines": [
+        "You're the relief? Good.",
+        "Fill the Lamp. Wind the clock. Ring out at six.",
+        "Touch nothing else."
+      ],
+      "actions": [
+        {"type": "Give", "target": "can_empty"},
+        {"type": "SetFlag", "target": "met_wick", "value": 1},
+        {"type": "Sound", "target": "take"},
+        {"type": "Hook", "target": "showInventory"}
+      ]
+    },
+    {
+      "id": "W_SEATED",
+      "when": "seq >= 9",
+      "mode": "Cycle",
+      "lines": [
+        "That's it, then.",
+        "Flint.",
+        "I would have stopped you. It doesn't count if I stop you.",
+        "Go down. Your chair is cold. It warms."
+      ]
+    },
+    {
+      "id": "W_HATCH",
+      "when": "seq >= 6",
+      "mode": "Once",
+      "lines": [
+        "The hatch is open. I can feel the cold of it from here.",
+        "My chair is down there. I have never sat in it."
+      ]
+    },
+    {
+      "id": "W_LITTALK",
+      "when": "seq >= 5",
+      "mode": "Once",
+      "lines": [
+        "You're warmer. I can see it on you from across the hall.",
+        "Put it out.",
+        "...No. They don't go out. I'm sorry. I should have said that before you lit it.",
+        "I couldn't have said that before you lit it."
+      ]
+    },
+    {
+      "id": "W_FLINT",
+      "when": "seq >= 3",
+      "mode": "Once",
+      "lines": [
+        "I heard the book write. You can hear it from anywhere in the house.",
+        "I'm not going to call you that.",
+        "Ring out at six."
+      ]
+    },
+    {
+      "id": "W_ANSWERED",
+      "when": "seq >= 1",
+      "mode": "Once",
+      "lines": [
+        "You answered it.",
+        "Why would you answer it.",
+        "Somebody has made up the seventh bed. I didn't make it up."
+      ]
+    },
+    {
+      "id": "W_DAWN",
+      "when": "rung_out && seq < 9",
+      "mode": "Once",
+      "lines": ["Six. Door's open. Go on.", "Don't turn round on the causeway. Not for knocking."]
+    },
+    {
+      "id": "W_LATE",
+      "when": "seq >= 6",
+      "mode": "Cycle",
+      "lines": [
+        "I'm not guarding it. I'm only standing here.",
+        "Two hundred and twelve. I'm going to keep counting.",
+        "Ring out. Go home. That's all the bell is for. That's all it is for.",
+        "Don't touch them. They feel it."
+      ]
+    },
+    {
+      "id": "W_MID",
+      "when": "seq >= 3",
+      "mode": "Cycle",
+      "lines": [
+        "I had a name before Wick. I kept it. Mostly.",
+        "Peter. It's Peter.",
+        "The rope has seven knots. Don't count them.",
+        "I can't tell you anything. So I'm telling you nothing. Go home at six."
+      ]
+    },
+    {
+      "id": "W_IDLE",
+      "mode": "Cycle",
+      "lines": [
+        "Pale drum. In the pantry. The pale one.",
+        "Two hundred and twelve nights. I keep a count. The others stopped.",
+        "If you hear knocking, it's the pipes.",
+        "We don't have pipes.",
+        "I can't tell you anything. It doesn't count if you're told."
+      ]
+    }
+  ],
+  "show": [
+    {
+      "items": ["papers"],
+      "id": "W_PAPERS9",
+      "when": "seq >= 9",
+      "lines": ["Relieving Snuff.", "Mine says Relieving: nobody. Still."]
+    },
+    {"items": ["papers"], "id": "W_PAPERS", "lines": ["One night. That is what mine said."]},
+    {
+      "items": ["can_empty", "can_full"],
+      "id": "W_CAN",
+      "lines": ["Pale drum, then the Lamp. Then leave it alone."]
+    },
+    {"items": ["charcoal"], "id": "W_CHAR", "lines": ["She gave you that. Of course she did."]},
+    {
+      "items": ["lantern_unlit"],
+      "id": "W_UNLIT",
+      "lines": [
+        "Where did you -- that was under a blanket.",
+        "Put it back. Make the bed over it. Ring out at six."
+      ]
+    },
+    {
+      "items": ["lantern_named", "lantern_pale", "lantern_dark"],
+      "id": "W_NAMED",
+      "lines": [
+        "Flint. Who told you Flint?",
+        "Nobody tells. That's the rule.",
+        "Leave it cold. A cold lantern is only brass."
+      ]
+    },
+    {
+      "items": ["lantern_lit"],
+      "id": "W_LIT",
+      "lines": [
+        "It took.",
+        "They were all lit off the big one. Every one of us.",
+        "Them. Every one of them."
+      ]
+    },
+    {
+      "items": ["snuff_tag"],
+      "id": "W_TAG",
+      "lines": ["It gave you its tag.", "Put it back.", "No. You can't, can you."]
+    },
+    {
+      "items": ["snuff_lantern"],
+      "id": "W_SNUFFL",
+      "lines": ["Don't hold that up to me.", "That is all of it. That is the whole of Snuff, in there."]
+    }
+  ],
+  "fallback": "Keep that.",
+  "fallbackId": "W_FALLBACK"
+}

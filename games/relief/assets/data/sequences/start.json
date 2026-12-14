@@ -1,0 +1,9 @@
+{
+  "id": "start",
+  "notes": "Played once when the night begins: what you arrive with.",
+  "actions": [
+    {"type": "Give", "target": "papers"},
+    {"type": "SetFlag", "target": "clock_min", "value": 340},
+    {"type": "Hook", "target": "clockHands"}
+  ]
+}

@@ -1,5 +1,10 @@
+# The game as a library (everything but main), so an editor build can link it too.
+add_library(relief_game STATIC src/Relief.cpp src/Relief.h)
+target_include_directories(relief_game PUBLIC src)
+target_link_libraries(relief_game PUBLIC Standard::Engine)
+
 add_executable(relief src/main.cpp)
-target_link_libraries(relief PRIVATE Standard::Engine)
+target_link_libraries(relief PRIVATE relief_game)
 if(WIN32)
   set_target_properties(relief PROPERTIES WIN32_EXECUTABLE $<CONFIG:Release>)
 endif()

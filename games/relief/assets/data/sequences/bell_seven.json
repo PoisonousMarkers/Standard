@@ -1,0 +1,13 @@
+{
+  "id": "bell_seven",
+  "notes": "Seven on the bell, carrying the light: the bolt slides and the hatch swings open (step 6).",
+  "actions": [
+    {"type": "SetFlag", "target": "bell_busy", "value": 1},
+    {"type": "Sound", "target": "bell_seven"},
+    {"type": "Sound", "target": "bolt", "at": 2},
+    {"type": "Sound", "target": "hatch_open", "at": 2.6},
+    {"type": "Hook", "target": "setHatch", "value": 1, "at": 2.6, "duration": 1.5},
+    {"type": "SetFlag", "target": "bell_busy", "value": 0, "at": 3},
+    {"type": "Hook", "target": "advance", "value": 6, "at": 3}
+  ]
+}
