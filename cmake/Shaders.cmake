@@ -66,15 +66,15 @@ function(sd_add_shaders target)
       set(dxil ${SD_SHADER_OUTPUT_DIR}/${name}.${stage}.dxil)
       set(common ${SD_SHADER_SOURCE_DIR}/common.hlsli)
 
-      if(SD_DXC_SPIRV)
+      if(SD_GLSLANG)
         add_custom_command(OUTPUT ${spv}
           COMMAND ${CMAKE_COMMAND} -E make_directory ${SD_SHADER_OUTPUT_DIR}
-          COMMAND ${SD_DXC} -spirv -T ${profile} -E main -fspv-preserve-bindings -Fo ${spv} ${src}
+          COMMAND ${SD_GLSLANG} -D -V -S ${gstage} -e main --target-env vulkan1.0 --auto-sampled-textures -o ${spv} ${src}
           DEPENDS ${src} ${common} VERBATIM)
-      elseif(SD_GLSLANG)
+      elseif(SD_DXC_SPIRV)
         add_custom_command(OUTPUT ${spv}
           COMMAND ${CMAKE_COMMAND} -E make_directory ${SD_SHADER_OUTPUT_DIR}
-          COMMAND ${SD_GLSLANG} -D -V -S ${gstage} -e main --target-env vulkan1.0 -o ${spv} ${src}
+          COMMAND ${SD_DXC} -spirv -T ${profile} -E main -fspv-preserve-bindings -DSD_DXC_SPIRV=1 -Fo ${spv} ${src}
           DEPENDS ${src} ${common} VERBATIM)
       else()
         add_custom_command(OUTPUT ${spv}

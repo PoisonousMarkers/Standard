@@ -14,6 +14,15 @@ cbuffer LightingFS : register(b0, space3) {
     PointLight Lights[MAX_POINT_LIGHTS];
 };
 
+#ifdef SD_DXC_SPIRV
+[[vk::combinedImageSampler]]
+#endif
+Texture2D<float4> AlbedoTexture : register(t0, space2);
+#ifdef SD_DXC_SPIRV
+[[vk::combinedImageSampler]]
+#endif
+SamplerState AlbedoSampler : register(s0, space2);
+
 struct PSInput {
     float4 position : SV_Position;
     float3 worldPos : TEXCOORD0;
@@ -24,7 +33,9 @@ struct PSInput {
 };
 
 float4 main(PSInput input) : SV_Target0 {
-    float3 albedo = input.color.rgb;
+    float4 texel = AlbedoTexture.Sample(AlbedoSampler, input.uv);
+    float3 albedo = input.color.rgb * texel.rgb;
+    float alpha = input.color.a * texel.a;
     float3 result;
 
     if (input.emissive.w > 0.5) {
@@ -64,5 +75,5 @@ float4 main(PSInput input) : SV_Target0 {
     }
 
     if (Output.x > 0.5) result = linearToSrgb(result);
-    return float4(result, input.color.a);
+    return float4(result, alpha);
 }
