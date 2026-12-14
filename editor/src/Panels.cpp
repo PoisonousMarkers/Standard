@@ -13,6 +13,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace sd::editor {
@@ -53,10 +54,12 @@ bool acceptEntityDrop(Entity& out) {
 // Changes to the world are collected while drawing and applied afterwards, so the
 // tree being iterated never changes under us.
 struct HierarchyAction {
-    enum Kind { None, Create, Duplicate, Delete, Reparent, Rename } kind = None;
-    Entity entity = kNullEntity; // subject / parent for Create
-    Entity target = kNullEntity; // Reparent: new parent (null = root)
-    std::string text;            // Create: preset, Rename: new name
+    enum Kind { None, Create, Duplicate, Delete, Move, Rename, Group, Copy, Paste, Focus, SelectChildren, SelectAll } kind = None;
+    Entity entity = kNullEntity;  // Create: parent, Rename: subject
+    Entity target = kNullEntity;  // Move: new parent (null = root)
+    Entity before = kNullEntity;  // Move: sibling to insert in front of (null = at the end)
+    std::vector<Entity> entities; // Move: what is moved
+    std::string text;             // Create: preset, Rename: new name
 };
 
 struct HierarchyState {
@@ -64,13 +67,32 @@ struct HierarchyState {
     Entity renaming = kNullEntity;
     std::string renameBuffer;
     bool renameFocus = false;
+    bool renameEnded = false; // this frame (so the Esc that cancels a rename doesn't also deselect)
     HierarchyAction action;
+
+    // Built at the start of each frame.
+    std::vector<Entity> roots;
+    std::unordered_map<Entity, std::vector<Entity>> kids;
+    float rightEdge = 0.0f; // screen x where rows end (the eye / lock buttons sit against it)
+    ImVec2 itemSpacing{8.0f, 4.0f}; // the style's, for popups (rows are drawn with none)
+    bool reveal = false;    // expand to and scroll to the active entity next frame
+
+    std::vector<Entity> rows, lastRows; // rows drawn this / last frame, top to bottom (Shift+click ranges)
+    Entity pendingClick = kNullEntity;  // pressed on a row of a multi-selection: selects just it on release, unless dragged
+    Entity navFocus = kNullEntity;      // row that has keyboard focus (arrow keys move the selection)
+    int navKeyFrame = -100;             // frame an arrow key was last pressed in the panel
+    u64 seenSerial = 0;                 // Editor::selectionSerial() that was last scrolled to
+    Entity scrollTo = kNullEntity;
+    std::unordered_set<Entity> forceOpen; // ancestors to expand so scrollTo is on screen
 };
 
 HierarchyState& hierarchyState() {
     static HierarchyState state;
     return state;
 }
+
+// Call after the hierarchy itself changed the selection: nothing to scroll to.
+void selectionSeen(Editor& ed) { hierarchyState().seenSerial = ed.selectionSerial(); }
 
 void startRename(Editor& ed, Entity e) {
     HierarchyState& st = hierarchyState();
@@ -84,68 +106,288 @@ void createMenuItems(HierarchyAction& action, Entity parent) {
     static const char* const kPresets[][2] = {
         {"Empty", "empty"}, {"Cube", "cube"}, {"Sphere", "sphere"}, {"Plane", "plane"}, {"Light", "light"}};
     for (const auto& p : kPresets)
-        if (ImGui::MenuItem(p[0])) action = {HierarchyAction::Create, parent, kNullEntity, p[1]};
+        if (ImGui::MenuItem(p[0])) {
+            action = {};
+            action.kind = HierarchyAction::Create;
+            action.entity = parent;
+            action.text = p[1];
+        }
+}
+
+void setAction(HierarchyAction::Kind kind) {
+    HierarchyState& st = hierarchyState();
+    st.action = {};
+    st.action.kind = kind;
+}
+
+// The search box: words match the name, "t:light" matches a component type. All must match.
+struct FilterToken {
+    bool type = false;
+    std::string text;
+};
+
+std::vector<FilterToken> parseFilter(const std::string& filter) {
+    std::vector<FilterToken> out;
+    size_t i = 0;
+    while (i < filter.size()) {
+        while (i < filter.size() && filter[i] == ' ') ++i;
+        size_t end = filter.find(' ', i);
+        if (end == std::string::npos) end = filter.size();
+        if (end > i) {
+            FilterToken t;
+            t.text = lower(filter.substr(i, end - i));
+            if (t.text.rfind("t:", 0) == 0) {
+                t.type = true;
+                t.text.erase(0, 2);
+            }
+            out.push_back(std::move(t));
+        }
+        i = end;
+    }
+    return out;
+}
+
+bool matchesFilter(Editor& ed, Entity e, const std::vector<FilterToken>& tokens) {
+    World& world = ed.world();
+    const std::string name = lower(ed.entityLabel(e));
+    for (const FilterToken& t : tokens) {
+        if (!t.type) {
+            if (name.find(t.text) == std::string::npos) return false;
+            continue;
+        }
+        bool any = false;
+        for (const ComponentInfo& c : components())
+            if (c.has(world, e) && lower(c.name).find(t.text) != std::string::npos) {
+                any = true;
+                break;
+            }
+        if (!any) return false;
+    }
+    return true;
 }
 
 void entityContextMenu(Editor& ed, Entity e) {
     HierarchyState& st = hierarchyState();
-    if (ImGui::BeginPopupContextItem("entity_ctx")) {
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, st.itemSpacing);
+    const bool menuOpen = ImGui::BeginPopupContextItem("entity_ctx");
+    ImGui::PopStyleVar();
+    if (!menuOpen) return;
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, st.itemSpacing);
+    World& world = ed.world();
+    // Right-click on a row outside the selection selects it; inside, the menu is for all of them.
+    if (ImGui::IsWindowAppearing() && !ed.isSelected(e)) {
         ed.select(e);
-        if (ImGui::BeginMenu("Create Child")) {
-            createMenuItems(st.action, e);
-            ImGui::EndMenu();
-        }
-        if (ImGui::MenuItem("Duplicate", "Ctrl+D")) st.action = {HierarchyAction::Duplicate, e, kNullEntity, {}};
-        if (ImGui::MenuItem("Rename", "F2")) startRename(ed, e);
-        if (ed.world().valid(ed.world().parent(e)) && ImGui::MenuItem("Unparent"))
-            st.action = {HierarchyAction::Reparent, e, kNullEntity, {}};
-        ImGui::Separator();
-        if (ImGui::MenuItem("Delete", "Del")) st.action = {HierarchyAction::Delete, e, kNullEntity, {}};
-        ImGui::EndPopup();
+        selectionSeen(ed);
     }
+    const size_t count = ed.selection().size();
+    if (count > 1) {
+        ImGui::TextDisabled("%zu entities", count);
+        ImGui::Separator();
+    }
+    if (ImGui::BeginMenu("Create Child")) {
+        createMenuItems(st.action, e);
+        ImGui::EndMenu();
+    }
+    if (ImGui::MenuItem("Rename", "F2")) startRename(ed, e);
+    if (ImGui::MenuItem("Duplicate", "Ctrl+D")) setAction(HierarchyAction::Duplicate);
+    if (ImGui::MenuItem("Delete", "Del")) setAction(HierarchyAction::Delete);
+    if (ImGui::MenuItem("Group", "Ctrl+G")) setAction(HierarchyAction::Group);
+    ImGui::Separator();
+    if (ImGui::MenuItem("Copy", "Ctrl+C")) setAction(HierarchyAction::Copy);
+    if (ImGui::MenuItem("Paste", "Ctrl+V")) setAction(HierarchyAction::Paste);
+    ImGui::Separator();
+    if (ImGui::MenuItem("Focus", "F")) setAction(HierarchyAction::Focus);
+    if (ImGui::MenuItem("Select Children")) setAction(HierarchyAction::SelectChildren);
+    bool anyParented = false;
+    for (Entity s : ed.selection())
+        if (world.valid(s) && world.valid(world.parent(s))) anyParented = true;
+    if (ImGui::MenuItem("Unparent", nullptr, false, anyParented)) {
+        setAction(HierarchyAction::Move);
+        for (Entity s : ed.selection())
+            if (world.valid(s) && world.valid(world.parent(s))) st.action.entities.push_back(s);
+    }
+    ImGui::Separator();
+    // Editor-only flags (not saved with the scene).
+    const bool hidden = ed.hiddenSelf(e), locked = ed.lockedSelf(e);
+    if (ImGui::MenuItem(hidden ? "Show" : "Hide"))
+        for (Entity s : std::vector<Entity>(ed.selection())) ed.setHidden(s, !hidden);
+    if (ImGui::MenuItem(locked ? "Unlock" : "Lock"))
+        for (Entity s : std::vector<Entity>(ed.selection())) ed.setLocked(s, !locked);
+    ImGui::PopStyleVar();
+    ImGui::EndPopup();
 }
 
 // Small text markers after the label for lights and meshes.
 void entityMarkers(World& world, Entity e) {
     const bool light = world.has<PointLightComponent>(e);
-    const bool mesh = world.has<MeshRenderer>(e);
+    const bool mesh = world.has<MeshRenderer>(e) || world.has<ModelRenderer>(e);
     if (!light && !mesh) return;
     ImGui::SameLine();
     ImGui::TextDisabled("%s%s", mesh ? "[M]" : "", light ? "[L]" : "");
 }
 
-void drawEntityNode(Editor& ed, Entity e, bool recurse) {
+// A row button drawn with lines (no icon font needed): the eye or the padlock.
+// `on` = hidden / locked; `inherited` = a parent is. Shown faintly on the hovered row
+// when off, always when on.
+bool rowToggle(const char* id, ImVec2 at, float size, bool eye, bool on, bool inherited, bool rowHovered) {
+    ImGui::SetCursorScreenPos(at);
+    bool clicked = ImGui::InvisibleButton(id, ImVec2(size, size));
+    const bool hovered = ImGui::IsItemHovered();
+    if (!on && !inherited && !rowHovered && !hovered) return clicked;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec4 base = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+    base.w = hovered ? 1.0f : on ? 0.85f : inherited ? 0.45f : 0.30f;
+    const ImU32 col = ImGui::ColorConvertFloat4ToU32(base);
+    const ImVec2 c(at.x + size * 0.5f, at.y + size * 0.5f);
+    const float r = size * 0.26f;
+    if (eye) {
+        dl->AddEllipse(c, ImVec2(r * 1.55f, r), col, 0.0f, 0, 1.3f);
+        if (on || inherited) dl->AddLine(ImVec2(c.x - r * 1.4f, c.y + r * 1.2f), ImVec2(c.x + r * 1.4f, c.y - r * 1.2f), col, 1.5f);
+        else dl->AddCircleFilled(c, r * 0.5f, col);
+    } else {
+        const bool closed = on || inherited;
+        const float shift = closed ? 0.0f : r * 0.9f; // an open padlock has its shackle swung aside
+        dl->AddRectFilled(ImVec2(c.x - r, c.y - r * 0.1f), ImVec2(c.x + r, c.y + r * 1.1f), col, 1.5f);
+        dl->PathArcTo(ImVec2(c.x + shift, c.y - r * 0.1f), r * 0.62f, 3.14159265f, 6.2831853f, 8);
+        dl->PathStroke(col, 0, 1.4f);
+    }
+    return clicked;
+}
+
+const std::vector<Entity>& siblingsOf(World& world, Entity e) {
+    HierarchyState& st = hierarchyState();
+    Entity p = world.parent(e);
+    if (p == kNullEntity) return st.roots;
+    return st.kids[p];
+}
+
+void drawEntityNode(Editor& ed, Entity e, bool tree) {
     World& world = ed.world();
     HierarchyState& st = hierarchyState();
+    ImGuiIO& io = ImGui::GetIO();
 
-    std::vector<Entity> kids;
-    if (recurse)
-        for (Entity c : world.children(e))
-            if (!world.pendingDestroy(c)) kids.push_back(c);
+    static const std::vector<Entity> kNone;
+    auto kidsIt = tree ? st.kids.find(e) : st.kids.end();
+    const std::vector<Entity>& kids = kidsIt != st.kids.end() ? kidsIt->second : kNone;
 
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth |
-                               ImGuiTreeNodeFlags_FramePadding | ImGuiTreeNodeFlags_DrawLinesToNodes;
+                               ImGuiTreeNodeFlags_FramePadding | ImGuiTreeNodeFlags_DrawLinesToNodes |
+                               ImGuiTreeNodeFlags_AllowOverlap;
     if (kids.empty()) flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
-    if (ed.selected() == e) flags |= ImGuiTreeNodeFlags_Selected;
+    if (ed.isSelected(e)) flags |= ImGuiTreeNodeFlags_Selected;
 
     ImGui::PushID(static_cast<int>(entityId(e)));
     const bool renaming = st.renaming == e;
+    const bool hidden = ed.isHidden(e), locked = ed.isLocked(e);
     std::string label = renaming ? std::string() : ed.entityLabel(e);
-    bool open = ImGui::TreeNodeEx("##node", flags | (renaming ? ImGuiTreeNodeFlags_AllowOverlap : 0), "%s", label.c_str());
+    if (tree && st.forceOpen.count(e)) ImGui::SetNextItemOpen(true);
+    if (hidden) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    bool open = ImGui::TreeNodeEx("##node", flags, "%s", label.c_str());
+    if (hidden) ImGui::PopStyleColor();
+    const ImVec2 rmin = ImGui::GetItemRectMin(), rmax = ImGui::GetItemRectMax();
+    const bool toggled = ImGui::IsItemToggledOpen();
+    st.rows.push_back(e);
+    // A closed parent with something selected inside gets a small bar, so the selection isn't lost from view.
+    if (!open && !kids.empty() && !ed.isSelected(e) &&
+        std::any_of(ed.selection().begin(), ed.selection().end(), [&](Entity s) { return world.valid(s) && world.isAncestor(e, s); }))
+        ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(rmin.x, rmin.y + 3.0f), ImVec2(rmin.x + 3.0f, rmax.y - 3.0f),
+                                                  ImGui::GetColorU32(ImGuiCol_HeaderActive), 1.5f);
 
-    if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen()) ed.select(e);
-    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) ed.focus(e);
+    if (st.scrollTo == e) {
+        if (!ImGui::IsItemVisible()) ImGui::SetScrollHereY(0.5f);
+        st.scrollTo = kNullEntity;
+    }
 
+    // Click: plain selects, Ctrl toggles, Shift selects the range from the last click.
+    // A press on a row of a multi-selection waits for the release, so the group can be dragged.
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !toggled) {
+        if (io.KeyCtrl) ed.toggleSelect(e);
+        else if (io.KeyShift) ed.selectRange(e, &st.lastRows);
+        else if (!ed.isSelected(e) || ed.selection().size() == 1) ed.select(e);
+        else st.pendingClick = e;
+        selectionSeen(ed);
+    }
+    if (st.pendingClick == e && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+        if (ImGui::IsItemHovered()) {
+            ed.select(e);
+            selectionSeen(ed);
+        }
+        st.pendingClick = kNullEntity;
+    }
+    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !toggled && !io.KeyCtrl && !io.KeyShift)
+        startRename(ed, e);
+    // Arrow keys: the selection follows the keyboard focus.
+    if (ImGui::IsItemFocused()) {
+        if (io.NavVisible && st.navFocus != e && !renaming && ImGui::GetFrameCount() - st.navKeyFrame <= 2) {
+            if (io.KeyShift) ed.selectRange(e, &st.lastRows);
+            else ed.select(e);
+            selectionSeen(ed);
+        }
+        st.navFocus = e;
+    }
+
+    // Drag: the whole selection if this row is part of it, else just this entity.
     if (ImGui::BeginDragDropSource()) {
+        st.pendingClick = kNullEntity;
         u32 id = entityId(e);
         ImGui::SetDragDropPayload(kEntityPayload, &id, sizeof(id));
-        ImGui::TextUnformatted(ed.entityLabel(e).c_str());
+        const size_t count = ed.isSelected(e) ? ed.selection().size() : 1;
+        if (count > 1) ImGui::Text("%s  + %zu more", ed.entityLabel(e).c_str(), count - 1);
+        else ImGui::TextUnformatted(ed.entityLabel(e).c_str());
         ImGui::EndDragDropSource();
     }
+    // Drop: onto the middle of a row makes a child; near its top / bottom edge inserts
+    // above / below it (a line shows where).
     if (ImGui::BeginDragDropTarget()) {
-        Entity dropped = kNullEntity;
-        if (acceptEntityDrop(dropped) && dropped != e && world.valid(dropped))
-            st.action = {HierarchyAction::Reparent, dropped, e, {}};
+        if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload(
+                kEntityPayload, ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect)) {
+            u32 id = 0;
+            std::memcpy(&id, p->Data, sizeof(id));
+            const Entity dropped = static_cast<Entity>(id);
+            const float h = rmax.y - rmin.y;
+            int zone = 0; // -1 above, 0 onto, 1 below
+            if (tree && io.MousePos.y < rmin.y + h * 0.28f) zone = -1;
+            else if (tree && io.MousePos.y > rmax.y - h * 0.28f) zone = 1;
+            const bool intoOpen = zone == 1 && open && !kids.empty(); // below an open parent = its first child
+
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const ImU32 accent = ImGui::GetColorU32(ImGuiCol_DragDropTarget);
+            if (zone == 0) {
+                dl->AddRect(rmin, rmax, accent, 3.0f, 0, 1.5f);
+            } else {
+                const float y = zone < 0 ? rmin.y : rmax.y;
+                // Starts where the row's label does (one level deeper when it will become the first child).
+                const float x = rmin.x + ImGui::GetTreeNodeToLabelSpacing() * (intoOpen ? 2.0f : 1.0f) - 5.0f;
+                dl->AddCircleFilled(ImVec2(x, y), 3.0f, accent);
+                dl->AddLine(ImVec2(x, y), ImVec2(rmax.x, y), accent, 2.0f);
+            }
+
+            std::vector<Entity> moving = ed.isSelected(dropped) ? ed.selection() : std::vector<Entity>{dropped};
+            const bool onItself = std::find(moving.begin(), moving.end(), e) != moving.end();
+            if (p->IsDelivery() && world.valid(dropped) && !onItself) {
+                st.action = {};
+                st.action.kind = HierarchyAction::Move;
+                st.action.entities = std::move(moving);
+                if (zone == 0) {
+                    st.action.target = e;
+                } else if (zone < 0) {
+                    st.action.target = world.parent(e);
+                    st.action.before = e;
+                } else if (intoOpen) {
+                    st.action.target = e;
+                    st.action.before = kids.front();
+                } else {
+                    st.action.target = world.parent(e);
+                    const std::vector<Entity>& sibs = siblingsOf(world, e);
+                    auto it = std::find(sibs.begin(), sibs.end(), e);
+                    // The next sibling that isn't being moved itself.
+                    while (it != sibs.end() && (*it == e || std::find(st.action.entities.begin(), st.action.entities.end(), *it) !=
+                                                                 st.action.entities.end()))
+                        ++it;
+                    st.action.before = it != sibs.end() ? *it : kNullEntity;
+                }
+            }
+        }
         ImGui::EndDragDropTarget();
     }
     entityContextMenu(ed, e);
@@ -161,12 +403,33 @@ void drawEntityNode(Editor& ed, Entity e, bool recurse) {
                                       ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
         if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             st.renaming = kNullEntity;
+            st.renameEnded = true;
         } else if (enter || ImGui::IsItemDeactivated()) {
-            st.action = {HierarchyAction::Rename, e, kNullEntity, st.renameBuffer};
+            st.action = {};
+            st.action.kind = HierarchyAction::Rename;
+            st.action.entity = e;
+            st.action.text = st.renameBuffer;
             st.renaming = kNullEntity;
+            st.renameEnded = true;
         }
     } else {
         entityMarkers(world, e);
+        // Eye (hide in the editor) and padlock (not pickable in the viewport), against the right edge.
+        const float size = rmax.y - rmin.y;
+        const bool rowHovered = ImGui::IsWindowHovered() && io.MousePos.y >= rmin.y && io.MousePos.y < rmax.y &&
+                                !ImGui::GetDragDropPayload();
+        ImGui::SameLine();
+        if (rowToggle("##eye", ImVec2(st.rightEdge - size * 2.0f, rmin.y), size, true, ed.hiddenSelf(e), hidden, rowHovered))
+            ed.setHidden(e, !ed.hiddenSelf(e));
+        ImGui::SetItemTooltip(ed.hiddenSelf(e) ? "Hidden in the editor (not saved). Click to show."
+                              : hidden         ? "Hidden because a parent is hidden"
+                                               : "Hide in the editor (not saved with the scene)");
+        ImGui::SameLine();
+        if (rowToggle("##lock", ImVec2(st.rightEdge - size, rmin.y), size, false, ed.lockedSelf(e), locked, rowHovered))
+            ed.setLocked(e, !ed.lockedSelf(e));
+        ImGui::SetItemTooltip(ed.lockedSelf(e) ? "Locked: can't be picked in the viewport. Click to unlock."
+                              : locked         ? "Locked because a parent is locked"
+                                               : "Lock: can't be picked in the viewport");
     }
 
     if (open && !kids.empty()) {
@@ -184,27 +447,36 @@ void applyHierarchyAction(Editor& ed) {
     switch (a.kind) {
     case HierarchyAction::None:
         break;
-    case HierarchyAction::Create: {
-        Entity parent = world.valid(a.entity) ? a.entity : kNullEntity;
-        Entity created = ed.createEntity(a.text, parent);
-        if (world.valid(created)) ed.select(created);
+    case HierarchyAction::Create:
+        ed.createEntity(a.text, world.valid(a.entity) ? a.entity : kNullEntity);
         break;
-    }
     case HierarchyAction::Duplicate:
-        if (world.valid(a.entity)) {
-            Entity copy = ed.duplicate(a.entity);
-            if (world.valid(copy)) ed.select(copy);
-        }
+        ed.duplicateSelection();
         break;
     case HierarchyAction::Delete:
-        if (world.valid(a.entity)) {
-            bool wasSelected = ed.selected() == a.entity;
-            ed.destroy(a.entity);
-            if (wasSelected) ed.select(kNullEntity);
-        }
+        ed.deleteSelection();
         break;
-    case HierarchyAction::Reparent:
-        if (world.valid(a.entity) && world.parent(a.entity) != a.target) ed.reparent(a.entity, a.target);
+    case HierarchyAction::Group:
+        ed.groupSelection();
+        break;
+    case HierarchyAction::Copy:
+        ed.copySelection();
+        break;
+    case HierarchyAction::Paste:
+        ed.paste();
+        break;
+    case HierarchyAction::Focus:
+        ed.focusSelection();
+        break;
+    case HierarchyAction::SelectChildren:
+        ed.selectChildren();
+        break;
+    case HierarchyAction::SelectAll:
+        ed.selectAll();
+        selectionSeen(ed);
+        break;
+    case HierarchyAction::Move:
+        if (ed.moveEntities(a.entities, a.target, a.before)) st.reveal = true; // open the new parent
         break;
     case HierarchyAction::Rename:
         if (world.valid(a.entity)) {
@@ -229,7 +501,9 @@ void drawHierarchy(Editor& ed) {
     }
     World& world = ed.world();
     HierarchyState& st = hierarchyState();
+    ImGuiIO& io = ImGui::GetIO();
     if (st.renaming != kNullEntity && !world.valid(st.renaming)) st.renaming = kNullEntity;
+    st.renameEnded = false;
 
     // Toolbar: create button + search box.
     if (ImGui::Button("+")) ImGui::OpenPopup("create_popup");
@@ -240,59 +514,116 @@ void drawHierarchy(Editor& ed) {
     }
     ImGui::SameLine();
     ImGui::SetNextItemWidth(-FLT_MIN);
-    ImGui::InputTextWithHint("##filter", "Search", &st.filter);
+    ImGui::InputTextWithHint("##filter", "Search name, or t:Type", &st.filter);
+    ImGui::SetItemTooltip("Words match the name; t:light matches entities with a component whose\ntype contains \"light\". Everything typed must match.");
 
     ImGui::BeginChild("tree", ImVec2(0, 0), ImGuiChildFlags_None);
+    // Rows touch each other, so a drag always has a row (and a drop line) under it.
+    st.itemSpacing = ImGui::GetStyle().ItemSpacing;
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 0.0f));
+    st.rightEdge = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
 
-    std::vector<Entity> all;
-    for (Entity e : world.view<Transform>())
-        if (!world.pendingDestroy(e)) all.push_back(e);
-    std::sort(all.begin(), all.end(), [](Entity a, Entity b) { return entityId(a) < entityId(b); });
-
-    if (!st.filter.empty()) {
-        // Flat list of matches.
-        std::string needle = lower(st.filter);
-        for (Entity e : all)
-            if (lower(ed.entityLabel(e)).find(needle) != std::string::npos) drawEntityNode(ed, e, false);
-    } else {
-        for (Entity e : all)
-            if (!world.valid(world.parent(e))) drawEntityNode(ed, e, true);
+    // The tree, in sibling order.
+    std::vector<Entity> order = ed.hierarchyOrder();
+    st.roots.clear();
+    st.kids.clear();
+    for (Entity e : order) {
+        Entity p = world.parent(e);
+        if (p == kNullEntity) st.roots.push_back(e);
+        else st.kids[p].push_back(e);
     }
 
-    // The rest of the panel: drop here to unparent, right-click to create.
+    // The selection changed somewhere else (viewport click, a command): bring the active entity into view.
+    st.forceOpen.clear();
+    if (st.seenSerial != ed.selectionSerial() || st.reveal) {
+        st.seenSerial = ed.selectionSerial();
+        st.reveal = false;
+        st.scrollTo = ed.isSelectedValid() ? ed.selected() : kNullEntity;
+        Entity p = st.scrollTo;
+        for (int depth = 0; depth < 1024 && p != kNullEntity; ++depth) {
+            p = world.parent(p);
+            if (p != kNullEntity) st.forceOpen.insert(p);
+        }
+    }
+
+    st.lastRows = std::move(st.rows);
+    st.rows.clear();
+    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
+        for (ImGuiKey key : {ImGuiKey_UpArrow, ImGuiKey_DownArrow, ImGuiKey_PageUp, ImGuiKey_PageDown, ImGuiKey_Home, ImGuiKey_End})
+            if (ImGui::IsKeyPressed(key)) st.navKeyFrame = ImGui::GetFrameCount();
+    const std::vector<FilterToken> tokens = parseFilter(st.filter);
+    if (!tokens.empty()) {
+        // Flat list of matches.
+        for (Entity e : order)
+            if (matchesFilter(ed, e, tokens)) drawEntityNode(ed, e, false);
+        if (st.rows.empty()) ImGui::TextDisabled("No matches");
+    } else {
+        // Copy: a row may not change the list, but be safe against it anyway.
+        for (Entity e : std::vector<Entity>(st.roots)) drawEntityNode(ed, e, true);
+    }
+    st.scrollTo = kNullEntity; // its row wasn't drawn (filtered out)
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsMouseReleased(ImGuiMouseButton_Left)) st.pendingClick = kNullEntity;
+
+    // The rest of the panel: click to deselect, drop here to move to the top level
+    // (at the end), right-click to create.
     ImVec2 avail = ImGui::GetContentRegionAvail();
     float h = std::max(avail.y, ImGui::GetFrameHeight() * 2.0f);
     ImVec2 dropPos = ImGui::GetCursorScreenPos();
     ImGui::InvisibleButton("##empty", ImVec2(std::max(avail.x, 1.0f), h));
-    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) ed.select(kNullEntity);
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
+        ed.clearSelection();
+        selectionSeen(ed);
+    }
     ImGui::OpenPopupOnItemClick("empty_ctx", ImGuiPopupFlags_MouseButtonRight);
     if (ImGui::GetDragDropPayload() && ImGui::GetDragDropPayload()->IsDataType(kEntityPayload)) {
-        ImGui::GetWindowDrawList()->AddText(ImVec2(dropPos.x + 4.0f, dropPos.y + 4.0f),
-                                            ImGui::GetColorU32(ImGuiCol_TextDisabled), "Drop here to unparent");
+        ImGui::GetWindowDrawList()->AddText(ImVec2(dropPos.x + 4.0f, dropPos.y + 6.0f),
+                                            ImGui::GetColorU32(ImGuiCol_TextDisabled), "Drop here: top level, at the end");
     }
     if (ImGui::BeginDragDropTarget()) {
         Entity dropped = kNullEntity;
-        if (acceptEntityDrop(dropped) && world.valid(dropped))
-            st.action = {HierarchyAction::Reparent, dropped, kNullEntity, {}};
+        if (acceptEntityDrop(dropped) && world.valid(dropped)) {
+            st.action = {};
+            st.action.kind = HierarchyAction::Move;
+            st.action.entities = ed.isSelected(dropped) ? ed.selection() : std::vector<Entity>{dropped};
+        }
         ImGui::EndDragDropTarget();
     }
-    if (ImGui::BeginPopup("empty_ctx")) {
-        ImGui::TextDisabled("Create");
-        ImGui::Separator();
-        createMenuItems(st.action, kNullEntity);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, st.itemSpacing);
+    const bool emptyMenu = ImGui::BeginPopup("empty_ctx");
+    ImGui::PopStyleVar();
+    if (emptyMenu) {
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, st.itemSpacing);
+        if (ImGui::BeginMenu("Create")) {
+            createMenuItems(st.action, kNullEntity);
+            ImGui::EndMenu();
+        }
+        if (ImGui::MenuItem("Paste", "Ctrl+V")) setAction(HierarchyAction::Paste);
+        if (ImGui::MenuItem("Select All", "Ctrl+A")) setAction(HierarchyAction::SelectAll);
+        ImGui::PopStyleVar();
         ImGui::EndPopup();
     }
 
-    // Keys while the hierarchy has focus (Ctrl+D / C / V are global).
-    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput &&
-        st.renaming == kNullEntity) {
-        Entity sel = ed.selected();
-        if (sel != kNullEntity && world.valid(sel)) {
-            if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) st.action = {HierarchyAction::Delete, sel, kNullEntity, {}};
-            if (ImGui::IsKeyPressed(ImGuiKey_F2, false)) startRename(ed, sel);
+    // Keys while the hierarchy has focus (Ctrl+D / G / C / V are global).
+    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !io.WantTextInput && st.renaming == kNullEntity &&
+        !st.renameEnded) {
+        if (ed.isSelectedValid()) {
+            if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) setAction(HierarchyAction::Delete);
+            if (ImGui::IsKeyPressed(ImGuiKey_F2, false)) startRename(ed, ed.selected());
+            if (!io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_F, false)) setAction(HierarchyAction::Focus);
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+                ed.clearSelection();
+                selectionSeen(ed);
+            }
+        }
+        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_A, false)) {
+            // With a search typed, "all" is what the list shows.
+            if (!tokens.empty()) ed.setSelection(st.rows, ed.selected());
+            else ed.selectAll();
+            selectionSeen(ed);
         }
     }
 
+    ImGui::PopStyleVar();
     ImGui::EndChild();
     ImGui::End();
 

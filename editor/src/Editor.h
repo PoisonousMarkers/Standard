@@ -13,11 +13,15 @@
 #include "gameplay/GameData.h"
 #include "scene/Reflection.h"
 #include "scene/SceneFile.h"
+#include "Commands.h"
+#include "EditorIcons.h"
+#include "Prefs.h"
 #include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 struct ImGuiContext;
@@ -27,6 +31,13 @@ namespace sd::editor {
 class RemoteControl;
 
 enum class Mode { Edit, Play, Paused };
+
+// Transient message in the corner of the editor (see Editor::notify).
+enum class NotifyKind { Info, Success, Warning, Error };
+
+// What the command palette lists: editor commands (Ctrl+Shift+P), entities and
+// scenes (Ctrl+P), or only scene files (Ctrl+O).
+enum class PaletteMode { Commands, GoTo, Scenes };
 
 struct EditorOptions {
     // Folder that holds the project's assets (scenes, sounds...). Scenes are
@@ -43,8 +54,13 @@ struct EditorOptions {
     std::string capturePath;
     // Simulated clicks for automated tests: press Play after N frames (0 = off).
     int autoPlayAfterFrames = 0;
+    // Scripted mouse / keyboard input for UI tests and captures (see UiScript.cpp):
+    // "10:move:600,300; 12:down; 14:move:900,520; 30:up".
+    std::string inputScript;
     // Windows to bring to the front after the first frames ("Game Data,Inspector"), for captures.
     std::string focusWindow;
+    // Editor preferences file; "" = editor_prefs.json next to the executable.
+    std::string prefsPath;
     // Remote control port on 127.0.0.1 (RemoteControl.h; tools/mcp connects Claude
     // to it). 0 turns it off.
     int remotePort = 47321;
@@ -86,16 +102,59 @@ public:
     SerializeContext serializeContext();
     MeshLibrary& meshes();
 
-    Entity selected() const { return m_selected; }
-    void select(Entity e) { m_selected = e; }
-    bool isSelectedValid();
+    // --- Selection (Selection.cpp) ---
+    // An ordered set of entities plus the "active" one (the last one clicked): the
+    // inspector shows it, the gizmo sits on it. Selection changes are not undo steps.
+    Entity selected() const { return m_selected; } // the active entity, or kNullEntity
+    bool isSelectedValid();                        // the active entity exists
+    const std::vector<Entity>& selection() const { return m_selection; } // in the order they were selected
+    bool isSelected(Entity e) const;
+    void select(Entity e);                 // replace the selection (kNullEntity clears it)
+    void setSelection(const std::vector<Entity>& entities, Entity active = kNullEntity); // active defaults to the last
+    void addToSelection(Entity e);         // and make it the active one
+    void removeFromSelection(Entity e);
+    void toggleSelect(Entity e);           // Ctrl+click
+    // Shift+click: everything between the range anchor (the last plain / Ctrl click)
+    // and `to` in `order`, which defaults to hierarchyOrder(). additive keeps the rest.
+    void selectRange(Entity to, const std::vector<Entity>* order = nullptr, bool additive = false);
+    void clearSelection();
+    void selectAll();
+    void selectChildren();                 // adds every descendant of the selection
+    // The selected entities that have no selected ancestor: what a command acts on
+    // (their children come along). In hierarchy order.
+    std::vector<Entity> selectionRoots();
+    // Every entity as the hierarchy shows it: roots in sibling order, children below their parent.
+    std::vector<Entity> hierarchyOrder();
+    // Goes up whenever the selection changes (the hierarchy scrolls to the active entity).
+    u64 selectionSerial() const { return m_selectionSerial; }
+    // World-space bounds of the selection (render bounds; a small box around empties). False if empty.
+    bool selectionBounds(AABB& out);
+    bool entityWorldBounds(Entity e, AABB& out); // same for one entity
+
+    // --- Editor-only visibility and picking (never saved, not part of undo) ---
+    // Hidden entities (and their children) aren't drawn in Edit mode and can't be
+    // picked; locked ones (and their children) can't be picked in the viewport.
+    bool hiddenSelf(Entity e) const { return m_hidden.count(e) != 0; }
+    bool lockedSelf(Entity e) const { return m_locked.count(e) != 0; }
+    bool isHidden(Entity e); // itself or an ancestor
+    bool isLocked(Entity e);
+    void setHidden(Entity e, bool hidden);
+    void setLocked(Entity e, bool locked);
+    // Hiding works by switching renderers and lights off just for the editor's draw:
+    // applyHidden(true) before world().render(), applyHidden(false) right after.
+    void applyHidden(bool hide);
 
     // --- Scene files ---
     const std::string& scenePath() const { return m_scenePath; } // absolute, "" if unsaved
     const std::string& appName() const { return m_options.appName; }
     const std::string& projectDir() const { return m_options.projectDir; }
     bool dirty() const { return m_dirty; }
-    void markDirty() { m_dirty = true; }
+    void markDirty() {
+        m_dirty = true;
+        ++m_changeSerial;
+    }
+    // Goes up with every markDirty(): lets a panel see that a widget changed something.
+    u64 changeSerial() const { return m_changeSerial; }
     void newScene();
     bool openScene(const std::string& path); // absolute or relative to projectDir
     bool saveScene();                        // to scenePath(); asks for a name if unsaved
@@ -129,9 +188,19 @@ public:
     Entity createEntity(const std::string& preset, Entity parent = kNullEntity);
     Entity duplicate(Entity e); // with children, placed next to the original
     void destroy(Entity e);     // with children
-    void copySelection();
-    void paste();
+    void copySelection();       // every selected entity, with children
+    void paste();               // selects what was pasted
     bool reparent(Entity child, Entity newParent); // keeps the world position
+    // Whole-selection commands (Selection.cpp), one undo step each.
+    std::vector<Entity> duplicateSelection(); // Ctrl+D: copies keep their layout and become the selection
+    void deleteSelection();
+    Entity groupSelection();                  // Ctrl+G: new parent at the selection's centre
+    // Hierarchy drag and drop: makes `entities` (those without a moved ancestor)
+    // children of newParent (kNullEntity = roots), keeping their world transforms,
+    // and places them before the sibling `before` (kNullEntity = at the end).
+    // Returns false if nothing could be moved (e.g. it would make a cycle).
+    bool moveEntities(const std::vector<Entity>& entities, Entity newParent, Entity before = kNullEntity);
+    void focusSelection() { m_focusSelection = true; } // frame everything selected
     std::string entityLabel(Entity e);             // name, or "Entity 12"
     // Frame the entity in the viewport camera.
     void focus(Entity e) { m_focusRequest = e; }
@@ -148,6 +217,25 @@ public:
     // --- Console ---
     void clearLog();
     void requestExit() { m_exitRequested = true; }
+
+    // --- Commands, preferences, notifications (EditorUi.cpp) ---
+    CommandRegistry& commands() { return m_commands; }
+    bool runCommand(const std::string& id) { return m_commands.run(*this, id); }
+    // Shows a short message in the corner (and logs it). Call on save / open / errors.
+    void notify(const std::string& text, NotifyKind kind = NotifyKind::Info);
+    EditorPrefs& prefs() { return m_prefs; }
+    const std::string& prefsPath() const { return m_prefsPath; }
+    bool savePrefs();
+    void applyPrefs() { m_styleDirty = true; } // re-applies theme / scale before the next frame
+    void openCommandPalette(PaletteMode mode, const std::string& query = {});
+    void showPreferences(bool show = true) { m_showPrefs = show; }
+    void openMenu(const std::string& name) { m_openMenu = name; } // e.g. "File" (for captures)
+    void showShortcuts(bool show = true) { m_showShortcuts = show; }
+    void resetLayout();
+    // Backup written while the scene has unsaved changes: <scene>.autosave.json next
+    // to the scene (never the scene itself). Removed after a successful save.
+    std::string autosavePath() const;
+    bool writeAutosave();
 
     // --- Remote control (RemoteControl.cpp) ---
     // Save the whole editor window to a PNG on the next frame (the editor keeps running).
@@ -174,6 +262,9 @@ public:
         bool showIcons = true;
         bool gameCamera = false;  // edit mode: preview through the scene's game camera
         bool gizmoWasUsing = false;
+        bool gizmoCenter = false; // gizmo at the selection's centre instead of the active entity's pivot
+        mat4 gizmoMatrix{1.0f};   // the gizmo's matrix while it is being dragged
+        bool marquee = false;     // box select in progress (left drag that didn't start on the gizmo)
         // Mouse polish (Viewport.cpp)
         vec2 rawDelta{0.0f};      // relative mouse motion this frame (valid while the cursor is captured)
         vec2 flyRestore{0.0f};    // cursor position to put back when flying ends
@@ -194,6 +285,12 @@ private:
     friend void drawViewport(Editor& ed);
 
     void setupStyle();
+    void registerCommands();
+    void drawCommandPalette();
+    void drawPreferences();
+    void drawShortcuts();
+    void drawNotifications();
+    void updateAutosave(float dt);
     void drawDockspace();
     void drawMenuBar();
     void drawToolbar();
@@ -231,8 +328,16 @@ private:
     SceneSettings m_settings;
     std::string m_scenePath;
     bool m_dirty = false;
-    Entity m_selected = kNullEntity;
+    Entity m_selected = kNullEntity;   // the active entity; always in m_selection (or null)
+    std::vector<Entity> m_selection;
+    Entity m_rangeAnchor = kNullEntity;
+    u64 m_selectionSerial = 0;
+    u64 m_changeSerial = 0;
+    std::unordered_set<Entity> m_hidden, m_locked;
+    std::vector<std::pair<Entity, int>> m_hiddenApplied; // what applyHidden(true) switched off (bit 1 mesh, 2 model, 4 light)
+    void pruneSelection(); // drops destroyed entities from the selection and the hidden / locked sets
     Entity m_focusRequest = kNullEntity;
+    bool m_focusSelection = false;
     std::string m_clipboard;
 
     GameData m_data;
@@ -258,6 +363,37 @@ private:
     bool m_firstLayout = true;
     u64 m_frames = 0;
     std::string m_lastTitle;
+
+    // Look, commands and preferences (EditorUi.cpp)
+    CommandRegistry m_commands;
+    EditorPrefs m_prefs;
+    std::string m_prefsPath;
+    float m_dpiScale = 1.0f;
+    bool m_styleDirty = false;
+    bool m_showPrefs = false;
+    bool m_showShortcuts = false;
+    std::string m_openMenu;
+    float m_autosaveTimer = 0.0f;
+    struct Toast {
+        std::string text;
+        NotifyKind kind = NotifyKind::Info;
+        double time = 0.0; // seconds shown so far
+        int id = 0;
+    };
+    std::deque<Toast> m_toasts;
+    int m_toastCounter = 0;
+    struct PaletteState {
+        bool request = false;
+        bool focusInput = false;
+        PaletteMode mode = PaletteMode::Commands;
+        std::string query;
+        int selected = 0;
+        bool scrollToSelected = false;
+        std::vector<std::string> scenes;      // project scene files (relative), refreshed on open
+        std::vector<std::string> recentCommands; // most recent first
+    } m_palette;
+
+    // Remote control (RemoteControl.cpp)
     std::string m_uiCapturePath; // requestUiCapture: save here instead of capturePath, and keep running
     std::unique_ptr<RemoteControl> m_remote;
 };
@@ -293,17 +429,24 @@ void registerComponentInspector(const std::string& componentName, ComponentInspe
 // Inspectors for the engine's gameplay components (GameplayWidgets.cpp).
 void registerGameplayInspectors();
 
-// Window names, shared by the dock layout and the View menu.
-inline constexpr const char* kViewportWindow = "Viewport";
-inline constexpr const char* kHierarchyWindow = "Hierarchy";
-inline constexpr const char* kInspectorWindow = "Inspector";
-inline constexpr const char* kAssetsWindow = "Assets";
-inline constexpr const char* kConsoleWindow = "Console";
-inline constexpr const char* kSceneWindow = "Scene";
-inline constexpr const char* kStatsWindow = "Stats";
-inline constexpr const char* kRenderWindow = "Render";
-inline constexpr const char* kGameDataWindow = "Game Data";
-inline constexpr const char* kFlagsWindow = "Flags";
+// Runs the steps of an input script that are due this frame (UiScript.cpp).
+void runInputScript(const std::string& script, u64 frame, SDL_Window* window);
+
+// Window names, shared by the dock layout and the View menu. "Label###Id": the part
+// after ### is the window's stable id (dock layout, SetWindowFocus, FindWindowByName),
+// the part before it is the tab title (with its icon).
+inline constexpr const char* kViewportWindow = ICON_FA_CUBES " Viewport###Viewport";
+inline constexpr const char* kHierarchyWindow = ICON_FA_LIST " Hierarchy###Hierarchy";
+inline constexpr const char* kInspectorWindow = ICON_FA_CIRCLE_INFO " Inspector###Inspector";
+inline constexpr const char* kAssetsWindow = ICON_FA_FOLDER_OPEN " Assets###Assets";
+inline constexpr const char* kConsoleWindow = ICON_FA_TERMINAL " Console###Console";
+inline constexpr const char* kSceneWindow = ICON_FA_MOUNTAIN_SUN " Scene###Scene";
+inline constexpr const char* kStatsWindow = ICON_FA_CHART_LINE " Stats###Stats";
+inline constexpr const char* kRenderWindow = ICON_FA_SLIDERS " Render###Render";
+inline constexpr const char* kGameDataWindow = ICON_FA_DATABASE " Game Data###Game Data";
+inline constexpr const char* kFlagsWindow = ICON_FA_FLAG " Flags###Flags";
+// The window constant for a plain panel name ("Game Data", "Inspector"), or the name itself.
+const char* panelWindow(const std::string& name);
 
 // Console log capture (Panels.cpp): installs an spdlog sink that keeps the last
 // few thousand lines.

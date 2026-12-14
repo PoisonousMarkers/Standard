@@ -1,5 +1,6 @@
 #include "Editor.h"
 #include "RemoteControl.h"
+#include "Theme.h"
 #include "gameplay/GameplayComponents.h"
 #include "rhi/GpuDevice.h"
 #include "scene/SceneRegistry.h"
@@ -73,12 +74,24 @@ void Editor::onAttach(Application& app) {
     io.IniFilename = m_iniPath.c_str();
     m_firstLayout = !fs::exists(m_iniPath, ec);
 
-    // Scale the UI with the display's content scale (high-DPI laptops).
+    // Preferences (theme, scale, recent scenes...) live next to the layout.
+    m_prefsPath = m_options.prefsPath.empty() ? assets::baseDir() + "editor_prefs.json" : m_options.prefsPath;
+    m_prefs.load(m_prefsPath);
+    if (m_prefs.layoutVersion != EditorPrefs::kCurrentLayoutVersion) {
+        // Window ids changed since this layout was saved: start from the default layout.
+        m_firstLayout = true;
+        m_prefs.layoutVersion = EditorPrefs::kCurrentLayoutVersion;
+        savePrefs();
+    }
+    m_view.moveSpeed = m_prefs.flySpeed;
+
+    // Scale the UI with the display's content scale (high-DPI laptops), times the user's UI scale.
     float scale = SDL_GetWindowDisplayScale(app.window().handle());
     if (scale <= 0.0f) scale = 1.0f;
+    m_dpiScale = scale;
+    theme::loadFonts();
     setupStyle();
-    ImGui::GetStyle().ScaleAllSizes(scale);
-    ImGui::GetStyle().FontScaleDpi = scale;
+    registerCommands();
 
     ImGui_ImplSDL3_InitForSDLGPU(app.window().handle());
     ImGui_ImplSDLGPU3_InitInfo info{};
@@ -121,41 +134,7 @@ void Editor::onDetach() {
     m_editScene.reset();
 }
 
-void Editor::setupStyle() {
-    ImGui::StyleColorsDark();
-    ImGuiStyle& s = ImGui::GetStyle();
-    s.WindowRounding = 4.0f;
-    s.FrameRounding = 3.0f;
-    s.GrabRounding = 3.0f;
-    s.TabRounding = 3.0f;
-    s.WindowBorderSize = 1.0f;
-    s.FramePadding = ImVec2(6, 4);
-    s.ItemSpacing = ImVec2(8, 5);
-    ImVec4* c = s.Colors;
-    c[ImGuiCol_WindowBg] = ImVec4(0.11f, 0.115f, 0.13f, 1.0f);
-    c[ImGuiCol_ChildBg] = ImVec4(0.10f, 0.105f, 0.12f, 1.0f);
-    c[ImGuiCol_PopupBg] = ImVec4(0.12f, 0.125f, 0.145f, 0.98f);
-    c[ImGuiCol_FrameBg] = ImVec4(0.17f, 0.18f, 0.21f, 1.0f);
-    c[ImGuiCol_FrameBgHovered] = ImVec4(0.22f, 0.24f, 0.28f, 1.0f);
-    c[ImGuiCol_FrameBgActive] = ImVec4(0.26f, 0.28f, 0.33f, 1.0f);
-    c[ImGuiCol_TitleBg] = ImVec4(0.09f, 0.095f, 0.11f, 1.0f);
-    c[ImGuiCol_TitleBgActive] = ImVec4(0.12f, 0.13f, 0.155f, 1.0f);
-    c[ImGuiCol_MenuBarBg] = ImVec4(0.09f, 0.095f, 0.11f, 1.0f);
-    c[ImGuiCol_Header] = ImVec4(0.20f, 0.25f, 0.34f, 1.0f);
-    c[ImGuiCol_HeaderHovered] = ImVec4(0.26f, 0.33f, 0.46f, 1.0f);
-    c[ImGuiCol_HeaderActive] = ImVec4(0.30f, 0.39f, 0.55f, 1.0f);
-    c[ImGuiCol_Button] = ImVec4(0.19f, 0.21f, 0.25f, 1.0f);
-    c[ImGuiCol_ButtonHovered] = ImVec4(0.27f, 0.32f, 0.42f, 1.0f);
-    c[ImGuiCol_ButtonActive] = ImVec4(0.32f, 0.40f, 0.55f, 1.0f);
-    c[ImGuiCol_Tab] = ImVec4(0.12f, 0.13f, 0.155f, 1.0f);
-    c[ImGuiCol_TabHovered] = ImVec4(0.27f, 0.33f, 0.46f, 1.0f);
-    c[ImGuiCol_TabSelected] = ImVec4(0.19f, 0.22f, 0.29f, 1.0f);
-    c[ImGuiCol_TabDimmed] = ImVec4(0.10f, 0.105f, 0.12f, 1.0f);
-    c[ImGuiCol_TabDimmedSelected] = ImVec4(0.15f, 0.165f, 0.20f, 1.0f);
-    c[ImGuiCol_DockingPreview] = ImVec4(0.35f, 0.55f, 0.95f, 0.6f);
-    c[ImGuiCol_CheckMark] = ImVec4(0.55f, 0.75f, 1.0f, 1.0f);
-    c[ImGuiCol_SliderGrab] = ImVec4(0.45f, 0.6f, 0.9f, 1.0f);
-}
+void Editor::setupStyle() { theme::apply(m_prefs, m_dpiScale); }
 
 // ---------------------------------------------------------------------------
 // Accessors
@@ -178,10 +157,6 @@ SerializeContext Editor::serializeContext() {
     Renderer* r = &m_app->renderer();
     ctx.loadModel = [r](const std::string& path) { return r->loadModel(path); };
     return ctx;
-}
-
-bool Editor::isSelectedValid() {
-    return m_selected != kNullEntity && world().valid(m_selected) && !world().pendingDestroy(m_selected);
 }
 
 std::string Editor::entityLabel(Entity e) {
@@ -237,7 +212,9 @@ void Editor::doNew() {
     m_redo.clear();
     m_undoLabels.clear();
     m_redoLabels.clear();
-    m_selected = kNullEntity;
+    clearSelection();
+    m_hidden.clear();
+    m_locked.clear();
     m_dirty = false;
     m_savedState = snapshot();
     m_view.camera = m_settings.camera;
@@ -266,6 +243,7 @@ void Editor::doOpen(const std::string& path) {
     SceneResult r = loadSceneFile(full, scene->world(), &settings, serializeContext());
     if (!r) {
         SD_ERROR("Could not open scene {}: {}", full, r.error);
+        notify("Could not open " + fs::path(full).filename().string() + ": " + r.error, NotifyKind::Error);
         return;
     }
     if (playing()) stop();
@@ -276,7 +254,9 @@ void Editor::doOpen(const std::string& path) {
     m_redo.clear();
     m_undoLabels.clear();
     m_redoLabels.clear();
-    m_selected = kNullEntity;
+    clearSelection();
+    m_hidden.clear();
+    m_locked.clear();
     m_dirty = false;
     m_savedState = snapshot();
     m_view.camera = m_settings.camera;
@@ -284,6 +264,10 @@ void Editor::doOpen(const std::string& path) {
     m_view.yaw = std::atan2(-f.x, -f.z);
     m_view.pitch = std::asin(math::clamp(f.y, -1.0f, 1.0f));
     SD_INFO("Opened scene {} ({} entities)", full, r.entities.size());
+    m_autosaveTimer = 0.0f;
+    m_prefs.addRecent(full);
+    savePrefs();
+    notify("Opened " + fs::path(full).filename().string(), NotifyKind::Info);
 }
 
 bool Editor::saveScene() {
@@ -303,12 +287,21 @@ bool Editor::saveSceneAs(const std::string& path) {
     SceneResult r = saveSceneFile(full, editWorld, m_settings, serializeContext());
     if (!r) {
         SD_ERROR("Could not save scene {}: {}", full, r.error);
+        notify("Could not save " + fs::path(full).filename().string() + ": " + r.error, NotifyKind::Error);
         return false;
     }
     m_scenePath = full;
     SD_INFO("Saved scene {}", full);
-    if (!saveGameData()) return false; // stays dirty: the data still needs saving
+    if (!saveGameData()) { // stays dirty: the data still needs saving
+        notify("Saved the scene, but the game data could not be written", NotifyKind::Error);
+        return false;
+    }
     m_dirty = false;
+    m_autosaveTimer = 0.0f;
+    fs::remove(autosavePath(), ec); // the backup is older than what was just saved
+    m_prefs.addRecent(full);
+    savePrefs();
+    notify("Saved " + fs::path(full).filename().string(), NotifyKind::Success);
     m_savedState = snapshot();
     return true;
 }
@@ -380,7 +373,7 @@ void Editor::restoreSnapshot(const std::string& text) {
         for (const std::string& e : errors) SD_WARN("Undo: game data: {}", e);
         m_data = std::move(data);
     }
-    if (!isSelectedValid()) m_selected = kNullEntity;
+    pruneSelection();
     // Undoing (or redoing) back to what is on disk leaves nothing to save.
     m_dirty = text != m_savedState || gameDataChanged();
 }
@@ -452,7 +445,7 @@ Entity Editor::createEntity(const std::string& preset, Entity parent) {
         w.add<PointLightComponent>(e, PointLightComponent{vec3(1.0f, 0.9f, 0.75f), 2.0f, 10.0f});
     }
     if (parent != kNullEntity && w.valid(parent)) w.setParent(e, parent, false);
-    m_selected = e;
+    select(e);
     markDirty();
     return e;
 }
@@ -469,7 +462,7 @@ Entity Editor::duplicate(Entity e) {
     }
     Entity copy = r.roots.front();
     if (auto* n = w.tryGet<Name>(copy)) n->value += " (copy)";
-    m_selected = copy;
+    select(copy);
     markDirty();
     return copy;
 }
@@ -479,14 +472,8 @@ void Editor::destroy(Entity e) {
     if (!w.valid(e)) return;
     recordUndo("Delete " + entityLabel(e));
     w.destroyWithChildren(e);
-    if (m_selected == e || (m_selected != kNullEntity && w.isAncestor(e, m_selected))) m_selected = kNullEntity;
+    pruneSelection(); // the entity and its children are pending destroy now
     markDirty();
-}
-
-void Editor::copySelection() {
-    if (!isSelectedValid()) return;
-    m_clipboard = entitiesToString(world(), {m_selected}, serializeContext());
-    SDL_SetClipboardText(m_clipboard.c_str());
 }
 
 void Editor::paste() {
@@ -502,7 +489,7 @@ void Editor::paste() {
         SD_WARN("Paste failed: {}", r.error);
         return;
     }
-    if (!r.roots.empty()) m_selected = r.roots.front();
+    if (!r.roots.empty()) setSelection(r.roots, r.roots.front());
     markDirty();
 }
 
@@ -540,6 +527,7 @@ void Editor::play() {
     SceneResult r = sceneFromJson(sceneToJson(world(), m_settings, ctx), scene->world(), &settings, ctx);
     if (!r) {
         SD_ERROR("Play failed: {}", r.error);
+        notify("Play failed: " + r.error, NotifyKind::Error);
         return;
     }
     scene->environment = settings.environment;
@@ -573,7 +561,7 @@ void Editor::stop() {
     m_app->replaceSceneNow(std::move(m_editScene)); // runs the game's onExit
     m_mode = Mode::Edit;
     m_app->setSimulationPaused(true);
-    if (!isSelectedValid()) m_selected = kNullEntity;
+    pruneSelection();
     SD_INFO("Stop");
 }
 
@@ -605,9 +593,10 @@ bool Editor::onEvent(SDL_Event& ev) {
             m_view.releaseGame = true; // hand the mouse back to the editor (handled in onFrame)
             return true;
         }
-        if (ev.type == SDL_EVENT_KEY_DOWN && (ev.key.scancode == SDL_SCANCODE_F5 ||
-                                              (ev.key.scancode == SDL_SCANCODE_P && (ev.key.mod & SDL_KMOD_CTRL)))) {
-            return true; // editor shortcut, not for the game
+        if (ev.type == SDL_EVENT_KEY_DOWN &&
+            (ev.key.scancode == SDL_SCANCODE_F5 || ev.key.scancode == SDL_SCANCODE_F6 || ev.key.scancode == SDL_SCANCODE_F7 ||
+             (ev.key.scancode == SDL_SCANCODE_P && (ev.key.mod & SDL_KMOD_ALT)))) {
+            return true; // editor shortcut (play / pause / step), not for the game
         }
         if (ev.type == SDL_EVENT_MOUSE_MOTION) {
             ev.motion.x -= m_view.origin.x;
@@ -625,25 +614,19 @@ bool Editor::onEvent(SDL_Event& ev) {
 void Editor::handleShortcuts() {
     ImGuiIO& io = ImGui::GetIO();
     if (io.WantTextInput) return;
-    const bool ctrl = io.KeyCtrl;
-    const bool shift = io.KeyShift;
     const bool gameHasKeys = playing() && m_view.focused;
-
-    if (ImGui::IsKeyPressed(ImGuiKey_F5, false)) {
-        if (playing() && !shift) stop();
-        else if (!playing()) play();
-        else stop();
+    auto pressed = [&](ImGuiKeyChord chord, bool repeat) {
+        if (chord == 0) return false;
+        const ImGuiKey key = static_cast<ImGuiKey>(chord & ~ImGuiMod_Mask_);
+        return (io.KeyMods & ImGuiMod_Mask_) == (chord & ImGuiMod_Mask_) && ImGui::IsKeyPressed(key, repeat);
+    };
+    // Collect first: a command may add commands while it runs.
+    std::vector<std::string> fire;
+    for (const Command& c : m_commands.all()) {
+        if (gameHasKeys && !c.whileGameHasKeys) continue;
+        if (pressed(c.chord, c.repeat) || pressed(c.chord2, c.repeat)) fire.push_back(c.id);
     }
-    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_P, false)) playing() ? stop() : play();
-    if (gameHasKeys) return;
-
-    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_S, false)) shift ? requestSaveAs() : (void)saveScene();
-    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_N, false)) newScene();
-    if (ctrl && !shift && ImGui::IsKeyPressed(ImGuiKey_Z)) undo();
-    if ((ctrl && ImGui::IsKeyPressed(ImGuiKey_Y)) || (ctrl && shift && ImGui::IsKeyPressed(ImGuiKey_Z))) redo();
-    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_D, false) && isSelectedValid()) duplicate(m_selected);
-    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_C, false)) copySelection();
-    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_V, false)) paste();
+    for (const std::string& id : fire) runCommand(id);
 }
 
 // While playing, a game may capture the mouse (relative mode) for mouse look. The editor
@@ -677,12 +660,19 @@ void Editor::onFrame(float dt) {
         m_stopRequested = false;
         stop();
     }
+    if (m_styleDirty) {
+        m_styleDirty = false;
+        setupStyle();
+    }
+    theme::setPlayTint(m_prefs, playing());
+    if (!m_options.inputScript.empty()) runInputScript(m_options.inputScript, m_frames, m_app->window().handle());
     if (m_remote) m_remote->poll();
     ImGui_ImplSDLGPU3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
     ImGuizmo::BeginFrame();
 
+    pruneSelection();
     handleShortcuts();
     drawDockspace();
     drawViewport(*this);
@@ -707,12 +697,17 @@ void Editor::onFrame(float dt) {
         if (start != std::string::npos) {
             size_t comma = m_options.focusWindow.find(',', start);
             std::string name = m_options.focusWindow.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
-            if (!name.empty()) ImGui::SetWindowFocus(name.c_str());
+            if (!name.empty()) ImGui::SetWindowFocus(panelWindow(name));
         }
     }
     if (m_showDemo) ImGui::ShowDemoWindow(&m_showDemo);
     drawSaveAsPopup();
     drawDiscardPopup();
+    drawPreferences();
+    drawShortcuts();
+    drawCommandPalette();
+    drawNotifications();
+    updateAutosave(dt);
 
     // Edit mode renders with the saved settings; keep the scene in step so
     // anything reading scene->environment sees the same.
@@ -740,7 +735,9 @@ bool Editor::onRender(Renderer& renderer, float alpha) {
     if (m_mode != Mode::Edit) return false; // the game renders itself (into the viewport texture)
     const Camera& cam = m_view.gameCamera ? m_settings.camera : m_view.camera;
     renderer.beginFrame(cam, m_settings.environment);
+    applyHidden(true); // editor-only visibility: switched off just for this draw
     world().render(renderer, 1.0f);
+    applyHidden(false);
     return true;
 }
 
@@ -848,174 +845,6 @@ void Editor::updateTitle() {
         m_app->window().setTitle(title);
         m_lastTitle = title;
     }
-}
-
-// ---------------------------------------------------------------------------
-// Main window chrome
-// ---------------------------------------------------------------------------
-
-void Editor::drawDockspace() {
-    const ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(vp->WorkPos);
-    ImGui::SetNextWindowSize(vp->WorkSize);
-    ImGui::SetNextWindowViewport(vp->ID);
-    ImGuiWindowFlags flags = ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse |
-                             ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus |
-                             ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_MenuBar | ImGuiWindowFlags_NoScrollbar |
-                             ImGuiWindowFlags_NoScrollWithMouse;
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    ImGui::Begin("##EditorRoot", nullptr, flags);
-    ImGui::PopStyleVar(3);
-
-    drawMenuBar();
-    drawToolbar();
-
-    ImGuiID dockId = ImGui::GetID("EditorDockspace");
-    float statusHeight = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y;
-    ImVec2 avail = ImGui::GetContentRegionAvail();
-    if (m_firstLayout || ImGui::DockBuilderGetNode(dockId) == nullptr) {
-        m_firstLayout = false;
-        ImGui::DockBuilderRemoveNode(dockId);
-        ImGui::DockBuilderAddNode(dockId, ImGuiDockNodeFlags_DockSpace);
-        ImGui::DockBuilderSetNodeSize(dockId, ImVec2(avail.x, avail.y - statusHeight));
-        ImGuiID main = dockId;
-        ImGuiID left = ImGui::DockBuilderSplitNode(main, ImGuiDir_Left, 0.18f, nullptr, &main);
-        ImGuiID right = ImGui::DockBuilderSplitNode(main, ImGuiDir_Right, 0.26f, nullptr, &main);
-        ImGuiID bottom = ImGui::DockBuilderSplitNode(main, ImGuiDir_Down, 0.32f, nullptr, &main);
-        ImGui::DockBuilderDockWindow(kHierarchyWindow, left);
-        ImGui::DockBuilderDockWindow(kInspectorWindow, right);
-        ImGui::DockBuilderDockWindow(kSceneWindow, right);
-        ImGui::DockBuilderDockWindow(kRenderWindow, right);
-        ImGui::DockBuilderDockWindow(kAssetsWindow, bottom);
-        ImGui::DockBuilderDockWindow(kConsoleWindow, bottom);
-        ImGui::DockBuilderDockWindow(kStatsWindow, bottom);
-        ImGui::DockBuilderDockWindow(kGameDataWindow, bottom);
-        ImGui::DockBuilderDockWindow(kFlagsWindow, right);
-        ImGui::DockBuilderDockWindow(kViewportWindow, main);
-        // Open with Inspector and Assets as the visible tabs (the node shows its last docked window otherwise).
-        if (ImGuiDockNode* n = ImGui::DockBuilderGetNode(right)) n->SelectedTabId = ImHashStr(kInspectorWindow);
-        if (ImGuiDockNode* n = ImGui::DockBuilderGetNode(bottom)) n->SelectedTabId = ImHashStr(kAssetsWindow);
-        ImGui::DockBuilderFinish(dockId);
-    }
-    ImGui::DockSpace(dockId, ImVec2(0, avail.y - statusHeight), ImGuiDockNodeFlags_None);
-    drawStatusBar();
-    ImGui::End();
-}
-
-void Editor::drawMenuBar() {
-    if (!ImGui::BeginMenuBar()) return;
-    if (ImGui::BeginMenu("File")) {
-        if (ImGui::MenuItem("New Scene", "Ctrl+N")) newScene();
-        if (ImGui::MenuItem("Save", "Ctrl+S")) saveScene();
-        if (ImGui::MenuItem("Save As...", "Ctrl+Shift+S")) requestSaveAs();
-        ImGui::Separator();
-        ImGui::TextDisabled("Open scenes from the Assets panel");
-        ImGui::Separator();
-        if (ImGui::MenuItem("Exit")) requestExit();
-        ImGui::EndMenu();
-    }
-    if (ImGui::BeginMenu("Edit")) {
-        std::string undoLabel = m_undoLabels.empty() ? "Undo" : "Undo " + m_undoLabels.back();
-        std::string redoLabel = m_redoLabels.empty() ? "Redo" : "Redo " + m_redoLabels.back();
-        if (ImGui::MenuItem(undoLabel.c_str(), "Ctrl+Z", false, canUndo() && !playing())) undo();
-        if (ImGui::MenuItem(redoLabel.c_str(), "Ctrl+Y", false, canRedo() && !playing())) redo();
-        ImGui::Separator();
-        bool sel = isSelectedValid();
-        if (ImGui::MenuItem("Copy", "Ctrl+C", false, sel)) copySelection();
-        if (ImGui::MenuItem("Paste", "Ctrl+V")) paste();
-        if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, sel)) duplicate(m_selected);
-        if (ImGui::MenuItem("Delete", "Del", false, sel)) destroy(m_selected);
-        if (ImGui::MenuItem("Focus", "F", false, sel)) focus(m_selected);
-        ImGui::EndMenu();
-    }
-    if (ImGui::BeginMenu("Entity")) {
-        Entity parent = isSelectedValid() ? m_selected : kNullEntity;
-        if (ImGui::MenuItem("Empty")) createEntity("empty");
-        if (ImGui::MenuItem("Cube")) createEntity("cube");
-        if (ImGui::MenuItem("Sphere")) createEntity("sphere");
-        if (ImGui::MenuItem("Plane")) createEntity("plane");
-        if (ImGui::MenuItem("Point Light")) createEntity("light");
-        ImGui::Separator();
-        if (ImGui::MenuItem("Empty Child of Selection", nullptr, false, parent != kNullEntity)) createEntity("empty", parent);
-        ImGui::EndMenu();
-    }
-    if (ImGui::BeginMenu("View")) {
-        PanelVisibility& p = panels();
-        ImGui::MenuItem(kHierarchyWindow, nullptr, &p.hierarchy);
-        ImGui::MenuItem(kInspectorWindow, nullptr, &p.inspector);
-        ImGui::MenuItem(kSceneWindow, nullptr, &p.scene);
-        ImGui::MenuItem(kAssetsWindow, nullptr, &p.assets);
-        ImGui::MenuItem(kConsoleWindow, nullptr, &p.console);
-        ImGui::MenuItem(kStatsWindow, nullptr, &p.stats);
-        ImGui::MenuItem(kRenderWindow, nullptr, &p.render);
-        ImGui::MenuItem(kGameDataWindow, nullptr, &p.gameData);
-        ImGui::MenuItem(kFlagsWindow, nullptr, &p.flags);
-        ImGui::Separator();
-        ImGui::MenuItem("Grid", nullptr, &m_view.showGrid);
-        ImGui::MenuItem("Light Icons", nullptr, &m_view.showIcons);
-        ImGui::MenuItem("Preview Game Camera", nullptr, &m_view.gameCamera);
-        ImGui::Separator();
-        if (ImGui::MenuItem("Reset Layout")) {
-            m_firstLayout = true;
-            p = PanelVisibility{};
-        }
-        ImGui::MenuItem("ImGui Demo", nullptr, &m_showDemo);
-        ImGui::EndMenu();
-    }
-    if (ImGui::BeginMenu("Play")) {
-        if (ImGui::MenuItem(playing() ? "Stop" : "Play", "F5 / Ctrl+P")) playing() ? stop() : play();
-        if (ImGui::MenuItem("Pause", nullptr, m_mode == Mode::Paused, playing())) pause(m_mode != Mode::Paused);
-        if (ImGui::MenuItem("Step", nullptr, false, playing())) step();
-        ImGui::EndMenu();
-    }
-    ImGui::EndMenuBar();
-}
-
-void Editor::drawToolbar() {
-    ImGuiStyle& style = ImGui::GetStyle();
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10, 4));
-    ImGui::Dummy(ImVec2(0, 2));
-    ImGui::SetCursorPosX(style.WindowPadding.x + 8);
-
-    // Gizmo mode
-    const char* ops[] = {"Move (W)", "Rotate (E)", "Scale (R)"};
-    for (int i = 0; i < 3; ++i) {
-        bool on = m_view.gizmoOperation == i;
-        if (on) ImGui::PushStyleColor(ImGuiCol_Button, style.Colors[ImGuiCol_HeaderActive]);
-        if (ImGui::Button(ops[i])) m_view.gizmoOperation = i;
-        if (on) ImGui::PopStyleColor();
-        ImGui::SameLine();
-    }
-    if (ImGui::Button(m_view.gizmoLocal ? "Local" : "World")) m_view.gizmoLocal = !m_view.gizmoLocal;
-    ImGui::SameLine();
-    ImGui::Checkbox("Snap", &m_view.snap);
-
-    // Play controls, centred
-    float width = ImGui::CalcTextSize("Play").x + ImGui::CalcTextSize("Pause").x + ImGui::CalcTextSize("Step").x + 6 * 10 + 2 * style.ItemSpacing.x;
-    ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 20.0f, (ImGui::GetWindowWidth() - width) * 0.5f));
-    ImVec4 playColor = playing() ? ImVec4(0.75f, 0.28f, 0.25f, 1.0f) : ImVec4(0.22f, 0.55f, 0.32f, 1.0f);
-    ImGui::PushStyleColor(ImGuiCol_Button, playColor);
-    if (ImGui::Button(playing() ? "Stop" : "Play")) playing() ? stop() : play();
-    ImGui::PopStyleColor();
-    ImGui::SameLine();
-    ImGui::BeginDisabled(!playing());
-    if (ImGui::Button(m_mode == Mode::Paused ? "Resume" : "Pause")) pause(m_mode != Mode::Paused);
-    ImGui::SameLine();
-    if (ImGui::Button("Step")) step();
-    ImGui::EndDisabled();
-    ImGui::PopStyleVar();
-    ImGui::Dummy(ImVec2(0, 2));
-}
-
-void Editor::drawStatusBar() {
-    ImGui::SetCursorPosX(ImGui::GetStyle().WindowPadding.x + 8);
-    const char* mode = m_mode == Mode::Edit ? "Edit" : m_mode == Mode::Play ? "Playing" : "Paused";
-    std::string scene = m_scenePath.empty() ? "Untitled scene" : m_scenePath;
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("%s  |  %s%s  |  %zu entities  |  %.0f fps  |  %s", mode, scene.c_str(), m_dirty ? " (unsaved)" : "",
-                        world().size(), m_app->timing().fps, m_app->gpu().backendName());
 }
 
 void Editor::drawSaveAsPopup() {

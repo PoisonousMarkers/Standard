@@ -273,6 +273,9 @@ void registerBuiltinComponents() {
     // Set by dragging in the hierarchy panel (World::setParent refuses cycles).
     reflect<Parent>("Parent").hidden().field("Entity", &Parent::value);
 
+    // Set by reordering in the hierarchy panel (World::setSiblingIndex).
+    reflect<SiblingIndex>("SiblingIndex").hidden().field("Value", &SiblingIndex::value);
+
     reflect<MeshRenderer>("MeshRenderer")
         .category("Rendering")
         .field("Mesh", &MeshRenderer::mesh)

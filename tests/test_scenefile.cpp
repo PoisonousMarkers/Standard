@@ -391,3 +391,18 @@ TEST_CASE("environment and post-processing round trip; old camelCase keys still 
     CHECK(old.environment.fog);
     CHECK(old.environment.fogEnd == doctest::Approx(42.0f));
 }
+
+TEST_CASE("scene files keep the sibling order") {
+    World w;
+    Entity parent = w.create("parent");
+    Entity a = w.create("a"), b = w.create("b"), c = w.create("c");
+    for (Entity e : {a, b, c}) w.setParent(e, parent, false);
+    w.setSiblingIndex(c, 0);
+    w.setSiblingIndex(parent, 0);
+
+    World loaded;
+    REQUIRE(sceneFromString(sceneToString(w), loaded));
+    std::vector<std::string> names;
+    for (Entity e : loaded.children(loaded.findByName("parent"))) names.push_back(loaded.get<Name>(e).value);
+    CHECK(names == std::vector<std::string>{"c", "a", "b"});
+}

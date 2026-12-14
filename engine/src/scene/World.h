@@ -68,7 +68,15 @@ public:
     // keepWorldTransform: adjust the local Transform so the entity doesn't move.
     bool setParent(Entity child, Entity parent, bool keepWorldTransform = true);
     Entity parent(Entity e) const;          // kNullEntity if none
-    std::vector<Entity> children(Entity e); // direct children, in id order
+    // Direct children in sibling order: by SiblingIndex where set, then the rest by id.
+    std::vector<Entity> children(Entity e);
+    // Entities without a (valid) parent, in sibling order. Pending destroys are included.
+    std::vector<Entity> roots();
+    // Position of e in children(parent(e)) / roots(); -1 if e isn't valid.
+    int siblingIndex(Entity e);
+    // Moves e to position `index` (clamped) among its siblings and numbers them all
+    // 0..n-1 with a SiblingIndex component, so the order is saved with the scene.
+    void setSiblingIndex(Entity e, int index);
     bool isAncestor(Entity ancestor, Entity e) const;
     // Local-to-world matrix including all parents (current transforms, no interpolation).
     mat4 worldMatrix(Entity e) const;
