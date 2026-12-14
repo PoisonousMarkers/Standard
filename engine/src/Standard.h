@@ -36,3 +36,5 @@
 #include "scene/SceneFile.h"
 #include "scene/SceneRegistry.h"
 #include "scene/World.h"
+#include "scripting/Script.h"
+#include "scripting/ScriptEngine.h"

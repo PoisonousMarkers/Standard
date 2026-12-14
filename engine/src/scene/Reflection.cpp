@@ -4,6 +4,7 @@
 #include "physics/PhysicsComponents.h"
 #include "render/MeshLibrary.h"
 #include "scene/Components.h"
+#include "scripting/Script.h"
 #include <charconv>
 #include <cmath>
 #include <nlohmann/json.hpp>
@@ -359,6 +360,10 @@ void registerBuiltinComponents() {
         .field("Radius", &CollisionShape::radius, {.min = 0, .max = 1000, .speed = 0.01f, .tooltip = "Sphere and capsule"})
         .field("Half Height", &CollisionShape::halfHeight, {.min = 0, .max = 1000, .speed = 0.01f, .tooltip = "Capsule: half the cylinder part"})
         .field("Offset", &CollisionShape::offset, {.speed = 0.01f});
+
+    // Luau script run on the entity (scripting/ScriptEngine.h).
+    reflect<Script>("Script").category("Gameplay").field(
+        "Path", &Script::path, {.tooltip = "Luau file relative to the assets folder, e.g. scripts/door.luau"});
 }
 
 } // namespace sd

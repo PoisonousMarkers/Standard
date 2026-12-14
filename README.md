@@ -23,7 +23,7 @@ ctest --preset windows-debug
 .\build\windows\bin\Debug\sandbox.exe
 ```
 
-Or open the folder in Visual Studio (File > Open > Folder), pick the `windows` preset, choose `sandbox.exe` as the startup item and press F5. All libraries (SDL3, GLM, EnTT, spdlog, stb, fastgltf, Jolt Physics, doctest) are downloaded by CMake on the first configure, which takes a few minutes.
+Or open the folder in Visual Studio (File > Open > Folder), pick the `windows` preset, choose `sandbox.exe` as the startup item and press F5. All libraries (SDL3, GLM, EnTT, spdlog, stb, fastgltf, Jolt Physics, Luau, doctest) are downloaded by CMake on the first configure, which takes a few minutes.
 
 ## Build (Linux)
 
@@ -129,13 +129,14 @@ Download the Tracy GUI (`tracy-profiler`, version 0.15.0 to match the client) fr
 In Debug builds the engine watches the files of loaded assets and reloads them when they change on disk (checked about twice a second):
 
 - textures from `Renderer::loadTexture` and models from `Renderer::loadModel` are rebuilt and swapped into the existing objects, so every `TextureRef` / `ModelRef` (and every `ModelRenderer`) shows the new version; a file that fails to load keeps the old one;
+- Luau scripts (`Script` components) are recompiled and their instances restarted with their data kept; a script with an error keeps the old version running (see Scripting);
 - your own files: `app().assetWatcher().watch("levels/cave.txt", [this] { reloadLevel(); });` (paths relative to the assets folder, or absolute). `watch` returns an id for `unwatch`.
 
 Reloads run at the start of a frame and are logged at info level. Games read assets from the copy next to the executable (`build/.../bin/assets`), so edit that copy or point the game at its source folder with `assets::setRoot` (the editor already uses the project folder). Turn it on or off with `AppConfig::hotReload` (default: on in Debug, off in Release) or at runtime with `app().assetWatcher().setEnabled(...)`.
 
 ## Sandbox controls
 
-WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), T pop the player (tween), M fade music, C crossfade between two music loops, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, 1 back), 3 physics playground (WASD + mouse, Shift run, F or right mouse jump, Space or left mouse throw a ball, R reset, F1 free camera, 1 back), Esc quit. `SD_SANDBOX_SCENE=walk`, `physics` or `title` picks the starting scene.
+WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), T pop the player (tween), M fade music, C crossfade between two music loops, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, 1 back), 3 physics playground (WASD + mouse, Shift run, F or right mouse jump, Space or left mouse throw a ball, R reset, F1 free camera, 1 back), 5 Luau scripts (Space throw a ball, R reset, 1 back; the scripts are in `sandbox/assets/scripts/`), Esc quit. `SD_SANDBOX_SCENE=walk`, `physics`, `script` or `title` picks the starting scene.
 
 Command line: `--frames N` quits after N frames, `--capture out.png` saves the last frame, `--novsync`, `--hidden`, `--gpu-debug`. Set `SD_GPU_DRIVER=vulkan` or `direct3d12` to force a backend.
 
@@ -153,6 +154,7 @@ engine/src/
   app/       Application main loop and Scene base class
   debug/     free-fly camera
   physics/   rigid bodies, raycasts, contact events and a walking character controller (Jolt Physics, hidden behind sd:: types)
+  scripting/ Luau scripts on entities: Script component, ScriptEngine (sandbox, bindings, hot reload)
   audio/     WAV loading, one-shot sounds, looping music with fades and crossfades, ambience (SDL3 audio streams)
   assets/    asset paths and file loading, hot reload (AssetWatcher)
   scene/     also Reflection (component registry), SceneFile (JSON scenes), SceneRegistry (scene types for Play)
@@ -258,6 +260,71 @@ void fixedUpdate(float dt) override {
 - `Collider`, `World::raycast` and `FirstPersonController` are unchanged and independent of the physics world.
 
 Jolt is compiled for SSE4.2 by default; configure with `-DSD_PHYSICS_AVX2=ON` if every target machine has AVX2.
+
+## Scripting
+
+Gameplay can be written in [Luau](https://luau.org) (MIT; the VM and compiler are built into the engine, game code never sees a Luau header). Give an entity a `Script` component with the path of a `.luau` file in the assets folder:
+
+```cpp
+Entity door = world().create("Door");
+world().add<Script>(door, Script{"scripts/door.luau"});   // or add a Script in the editor's inspector
+```
+
+```lua
+-- assets/scripts/door.luau
+local Door = {}
+
+function Door.start(self)                 -- once, before the first update
+    self.closed = self.entity:position()
+    self.open = 0                         -- 0 closed .. 1 open
+    self.wanted = 0
+end
+
+function Door.fixedUpdate(self, dt)       -- every fixed step (60 Hz)
+    if input.pressed("E") then self.wanted = 1 - self.wanted end
+    self.open = math.clamp(self.open + (self.wanted * 2 - 1) * dt, 0, 1)
+    self.entity:setPosition(self.closed + vec3(0, 2.5 * self.open, 0))
+end
+
+function Door.onContact(self, other, event)   -- needs a RigidBody + CollisionShape
+    if event.type == "begin" then log.info(`{other:name()} hit the door at {event.speed} m/s`) end
+end
+
+return Door
+```
+
+A script file returns a table with any of `start(self)`, `fixedUpdate(self, dt)`, `update(self, dt)` (every rendered frame), `onContact(self, other, event)` and `destroy(self)`. `self` is a table that belongs to one entity: keep state in it; `self.entity` is the entity, and the other functions of the returned table can be called as `self:name()`. The file itself runs once and is shared by all entities that use it, and every file has its own globals.
+
+**Order.** In each fixed step: `Scene::fixedUpdate` (C++), then the scripts' `fixedUpdate`, then the physics step, then `onContact` for that step's contacts. Scripts therefore see what the C++ gameplay did, and the velocities and impulses they set are simulated in the same step. Per frame: `Scene::update`, then the scripts' `update`. `destroy(self)` runs at the end of the frame in which the entity was destroyed, while the entity is still valid. Nothing runs while the simulation is paused (the editor's edit mode). A `Scene` creates its `ScriptEngine` (`scene.scripts()`) when the first `Script` component shows up; scenes without scripts pay nothing.
+
+**Errors and safety.** Compile and runtime errors go to the log as `scripts/door.luau:12: message` and never take the engine down. The instance that raised a runtime error is stopped until its file is reloaded; other instances keep running. Each call into a script has a time budget (`scripts().setCallBudget(seconds)`, default 0.1 s, 0 = no limit), so an endless loop becomes an error instead of a hang. Scripts are sandboxed: there is no `io`, `os.execute`, `loadstring` or `require`, the libraries are read-only, and `print` writes to the log. Calling anything on a destroyed entity raises a script error (`entity:valid()` asks first).
+
+**Hot reload.** Script files are watched like other assets (see Hot reload). A changed file is recompiled; if it has an error, the error is logged and the old version keeps running. Otherwise every instance gets a new `self` that keeps the old one's data fields (everything except functions and coroutines), and `start(self)` runs again with the new code, so write `self.speed = self.speed or 2` in `start` for values that should survive. `destroy(self)` is not called on reload.
+
+**API.** Angles are in degrees, colours are sRGB, vectors are Luau's native `vector` type.
+
+| | |
+|---|---|
+| `vec3(x, y, z)` | a vector; `v.x`, `v.y`, `v.z`, `+ - * /`, and Luau's `vector` library (`vector.magnitude`, `normalize`, `dot`, `cross`, ...) |
+| `quat.identity()`, `quat.euler(pitch, yaw, roll)` or `quat.euler(v)`, `quat.angleAxis(degrees, axis)`, `quat.look(direction, up?)` | make a rotation (a table `{x, y, z, w}`); `look` turns forward (-Z) to `direction` |
+| `q * q`, `q * v`, `quat.mul(a, b)`, `quat.rotate(q, v)`, `quat.inverse(q)`, `quat.slerp(a, b, t)`, `quat.toEuler(q)` | combine, rotate a vector, convert back |
+| `e:position()`, `e:setPosition(v)`, `e:rotation()`, `e:setRotation(q)`, `e:euler()`, `e:setEuler(v)`, `e:scale()`, `e:setScale(v or number)` | the entity's Transform. `euler()` may return other angles than were set for the same rotation (yaw stays within ±90) |
+| `e:name()`, `e:setName(s)`, `e:valid()`, `e:destroy()` | `destroy` is deferred to the end of the frame, like `World::destroy` |
+| `e:addMesh(name, color?)`, `e:setColor(color)` | a `MeshRenderer` with a mesh from the renderer's `MeshLibrary` (`"cube"`, `"sphere"`, `"plane"`, or one the game added) |
+| `e:addRigidBody(kind?, options?)` | `kind`: `"dynamic"` (default), `"static"`, `"kinematic"`, `"sensor"`; `options`: `mass`, `friction`, `restitution`, `linearDamping`, `angularDamping`, `gravityScale`, `sensor`, `continuous`, `lockRotation` |
+| `e:addBoxShape(halfExtents?)`, `e:addSphereShape(radius?)`, `e:addCapsuleShape(radius?, halfHeight?)` | the body's `CollisionShape` |
+| `e:addScript(path)` | attach a script; it starts at the next update |
+| `world.find(name)`, `world.create(name?, position?)`, `world.destroy(e)` | `find` returns `nil` if no entity has that `Name` |
+| `input.down(key)`, `input.pressed(key)` | keys by SDL name: `"W"`, `"Space"`, `"Left Shift"`, `"Return"`, `"Up"`, `"F1"`. In `fixedUpdate`, `pressed` is true in exactly one step per tap |
+| `input.mouseDown("left" / "middle" / "right")`, `input.mouseDelta()` | `local dx, dy = input.mouseDelta()` (pixels this frame) |
+| `time.now()`, `time.dt()` | simulated seconds since the scene's scripts started; `dt` of the current call |
+| `physics.raycast(origin, direction, maxDistance?, ignore?)` | `nil`, or `{entity, point, normal, distance}` of the nearest body |
+| `physics.addImpulse(e, v)`, `physics.setLinearVelocity(e, v)`, `physics.linearVelocity(e)` | body control (see Physics) |
+| `audio.play(path, volume?, pitch?)` | one-shot WAV from the assets folder; `true` if it started |
+| `log.info(...)`, `log.warn(...)`, `log.error(...)`, `print(...)` | to the engine log, prefixed `[script]` |
+| `onContact(self, other, event)` | `event.type` is `"begin"` or `"end"`; `point`, `normal` (from this entity toward `other`) and `speed` are set on `"begin"`. On `"end"`, `other` may already be destroyed |
+
+From C++, `scene.scripts().run("print(world.find('Door'):position())")` runs a line of Luau in the same sandbox (a console, tests), and `errorCount()` / `lastError()` report what went wrong. The sandbox's script scene (key 5) shows spinning objects, a spawner that throws balls and a trigger zone, all in `sandbox/assets/scripts/`.
 
 ## Models from Blender
 
