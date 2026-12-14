@@ -255,6 +255,13 @@ void GraphicsScene::onEnter() {
     makeMaterial(bricks, "bricks");
     makeMaterial(wood, "wood");
     makeMaterial(brass, "brass");
+    // Break up the tiling: shifted cobbles, and large-scale blotches on everything.
+    cobbles.antiTiling = 1.0f;
+    cobbles.macroVariation = 0.7f;
+    cobbles.detailScale = 3.7f;
+    cobbles.detailStrength = 0.35f;
+    bricks.macroVariation = 0.8f;   // offsets would misalign the courses, so blotches only
+    wood.macroVariation = 0.5f;
 
     environment.clearColor = color::hex(0x0a0d14);
     environment.ambient = color::hex(0x161b26);
@@ -288,7 +295,7 @@ void GraphicsScene::onEnter() {
     };
 
     box("Floor", {0, -0.1f, 0}, {W, 0.2f, D}, cobbles, 2.5f);
-    box("Ground", {0, -0.3f, 0}, {80.0f, 0.2f, 80.0f}, cobbles, 2.5f); // outside, for daylight shots
+    box("Ground", {0, -0.105f, 0}, {80.0f, 0.2f, 80.0f}, cobbles, 2.5f); // outside, just under the cellar floor
     box("Ceiling", {0, H + 0.1f, 0}, {W, 0.2f, D}, wood, 3.0f);
     box("Wall E", {W * 0.5f + t * 0.5f, H * 0.5f, 0}, {t, H, D}, bricks, 2.0f);
     box("Wall N", {0, H * 0.5f, -D * 0.5f - t * 0.5f}, {W + 2 * t, H, t}, bricks, 2.0f);
@@ -452,8 +459,8 @@ void GraphicsScene::applyShot(int shot) {
     case 1: m_player.setPosition({2.6f, 0.0f, 0.4f}); m_player.lookAt({-4.8f, 2.0f, -1.2f}); break;      // window shafts
     case 2: m_player.setPosition({0.2f, -0.6f, 5.0f}); m_player.lookAt({0.0f, 0.3f, 2.5f}); break;      // spheres + puddles
     case 3: m_player.setPosition({2.2f, -0.6f, -0.9f}); m_player.lookAt({1.4f, 0.9f, -2.4f}); break;    // lantern close-up
-    case 4: m_player.setPosition({-17.0f, -0.2f, 10.0f}); m_player.lookAt({-5.0f, 3.0f, -1.0f}); break;  // outside, sky
-    case 5: m_player.setPosition({12.0f, -0.2f, 14.0f}); m_player.lookAt({-6.0f, 7.0f, -4.0f}); break;  // outside, towards the sun
+    case 4: m_player.setPosition({-17.0f, 0.0f, 10.0f}); m_player.lookAt({-5.0f, 3.0f, -1.0f}); break;  // outside, sky
+    case 5: m_player.setPosition({12.0f, 0.0f, 14.0f}); m_player.lookAt({-6.0f, 7.0f, -4.0f}); break;  // outside, towards the sun
     }
 }
 
