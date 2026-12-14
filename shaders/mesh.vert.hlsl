@@ -1,3 +1,5 @@
+// Mesh vertex shader. mesh_skinned.vert.hlsl compiles this file again with SD_SKINNED
+// defined, for meshes deformed by a skeleton.
 #include "common.hlsli"
 
 struct Instance {
@@ -13,15 +15,27 @@ struct Instance {
 
 StructuredBuffer<Instance> Instances : register(t0, space0);
 
+#ifdef SD_SKINNED
+// Skin matrices (joint * inverse bind, model space) of every skinned draw of the frame.
+struct JointMatrix {
+    float4x4 m;
+};
+StructuredBuffer<JointMatrix> Joints : register(t1, space0);
+#endif
+
 cbuffer FrameVS : register(b0, space1) {
     float4x4 ViewProj;
-    uint4 Batch; // x = first instance of this draw in Instances
+    uint4 Batch; // x = first instance of this draw in Instances, y = its first matrix in Joints (skinned)
 };
 
 struct VSInput {
     float3 position : TEXCOORD0;
     float3 normal : TEXCOORD1;
     float2 uv : TEXCOORD2;
+#ifdef SD_SKINNED
+    uint4 joints : TEXCOORD3;   // indices into this draw's skin matrices
+    float4 weights : TEXCOORD4; // sum to 1
+#endif
     uint instanceId : SV_InstanceID;
 };
 
@@ -40,12 +54,23 @@ struct VSOutput {
 
 VSOutput main(VSInput input) {
     Instance inst = Instances[Batch.x + input.instanceId];
-    float4 world = mul(inst.model, float4(input.position, 1.0));
+#ifdef SD_SKINNED
+    float4x4 skin = Joints[Batch.y + input.joints.x].m * input.weights.x +
+                    Joints[Batch.y + input.joints.y].m * input.weights.y +
+                    Joints[Batch.y + input.joints.z].m * input.weights.z +
+                    Joints[Batch.y + input.joints.w].m * input.weights.w;
+    float3 localPosition = mul(skin, float4(input.position, 1.0)).xyz;
+    float3 localNormal = mul((float3x3)skin, input.normal);
+#else
+    float3 localPosition = input.position;
+    float3 localNormal = input.normal;
+#endif
+    float4 world = mul(inst.model, float4(localPosition, 1.0));
 
     VSOutput o;
     o.position = mul(ViewProj, world);
     o.worldPos = world.xyz;
-    o.normal = mul((float3x3)inst.normalMatrix, input.normal);
+    o.normal = mul((float3x3)inst.normalMatrix, localNormal);
     o.uv = input.uv;
     o.color = inst.color;
     o.emissive = inst.emissive;

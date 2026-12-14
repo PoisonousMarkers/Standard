@@ -44,6 +44,9 @@ struct EditorOptions {
     // Folder that holds the project's assets (scenes, sounds...). Scenes are
     // opened from and saved to here. Defaults to the engine's assets folder.
     std::string projectDir;
+    // Name of this program, so a remote client can tell editor builds apart (a game's
+    // own editor, e.g. "relief_editor").
+    std::string appName = "editor";
     // Scene file to open at start (relative to projectDir or absolute).
     std::string openScene;
     // Headless test support: write the whole editor window to a PNG after
@@ -153,6 +156,7 @@ public:
 
     // --- Scene files ---
     const std::string& scenePath() const { return m_scenePath; } // absolute, "" if unsaved
+    const std::string& appName() const { return m_options.appName; }
     const std::string& projectDir() const { return m_options.projectDir; }
     bool dirty() const { return m_dirty; }
     void markDirty() {
@@ -210,6 +214,9 @@ public:
     std::string entityLabel(Entity e);             // name, or "Entity 12"
     // Frame the entity in the viewport camera.
     void focus(Entity e) { m_focusRequest = e; }
+    // Moves `cam` to frame the entity and returns the point it looks at. Keeps the view
+    // direction, but comes closer or turns when a collider (a wall) would be in the way.
+    vec3 frameEntity(Entity e, Camera& cam);
 
     // --- Play ---
     void play();
@@ -412,6 +419,7 @@ private:
     std::vector<std::string> m_undo, m_redo; // JSON snapshots {"scene":..., "data":...}
     std::vector<std::string> m_undoLabels, m_redoLabels;
     std::string m_undoMergeKey;
+    std::string m_savedState; // snapshot() when the scene was last opened, created or saved
 
     ViewportState m_view;
     std::optional<RenderSettings> m_userRenderSettings; // the user's settings while the view's overrides are applied

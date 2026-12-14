@@ -24,6 +24,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -145,6 +146,8 @@ struct RenderStats {
     u32 drawCalls = 0;
     u32 instances = 0;
     u32 triangles = 0;
+    u32 skinnedDraws = 0;     // skinned meshes submitted
+    u32 joints = 0;           // joint matrices uploaded
     u32 lights = 0;
     u32 shadowedLights = 0;
     u32 shadowDraws = 0;
@@ -182,6 +185,12 @@ public:
 
     void beginFrame(const Camera& camera, const Environment& env = {});
     void drawMesh(const Mesh& mesh, const mat4& model, const Material& material);
+    // Draw a skinned mesh (Mesh::skinned()) in a pose: skinMatrices holds one matrix per
+    // skeleton joint (Animator::skinMatrices() or Model::restSkinMatrices) and deforms the
+    // mesh before `model` places it. Skinned meshes are never instanced. With an unskinned
+    // mesh or no matrices this is drawMesh.
+    void drawSkinnedMesh(const Mesh& mesh, const mat4& model, const Material& material,
+                         std::span<const mat4> skinMatrices);
     void addPointLight(const PointLight& light);
     Overlay2D& overlay() { return m_overlay; }
     void endFrame();
@@ -215,7 +224,7 @@ public:
     void setUiPass(UiPass pass) { m_uiPass = std::move(pass); }
 
     const RenderStats& stats() const { return m_stats; } // from the last finished frame
-    bool supportsWireframe() const { return m_wireframePipeline != nullptr; }
+    bool supportsWireframe() const { return m_wireframePipeline && m_skinnedWireframePipeline; }
     ivec2 frameSize() const { return {static_cast<int>(m_width), static_cast<int>(m_height)}; }
     GpuDevice& device() const { return m_device; }
     // Hot reload: loadTexture / loadModel register their files here (the Application sets it).
@@ -238,12 +247,15 @@ private:
     // Textures bound for a draw: albedo, normal, metallicRoughness, occlusion, emissive.
     using TextureSet = std::array<const Texture*, 5>;
 
+    static constexpr u32 kNotSkinned = ~0u;
+
     struct DrawItem {
         const Mesh* mesh;
         TextureSet textures;
         u32 instance;     // index into m_instances (submission order)
         float sortKey;    // view distance, for transparent sorting
         bool castShadows;
+        u32 firstJoint = kNotSkinned; // index into m_joints of this draw's first skin matrix
     };
 
     struct Batch {
@@ -253,6 +265,13 @@ private:
         u32 count;
         AABB worldBounds; // union of instance bounds, for shadow culling
         bool castShadows;
+        u32 firstJoint = kNotSkinned; // skinned batches hold exactly one instance
+    };
+
+    // The static and the skinned variant of one mesh pipeline (same state, other vertex shader).
+    struct MeshPipelines {
+        SDL_GPUGraphicsPipeline* base = nullptr;
+        SDL_GPUGraphicsPipeline* skinned = nullptr;
     };
 
     struct Target {
@@ -281,8 +300,10 @@ private:
     void buildBatches(std::vector<DrawItem>& items, bool sortByDistance, std::vector<InstanceData>& out,
                       std::vector<Batch>& batches);
     void bindMaterialTextures(SDL_GPURenderPass* pass, const TextureSet& textures, u32 firstSlot);
+    // Draws with pipelines.base, which the caller has bound together with the instance
+    // buffer; switches to pipelines.skinned (and back) for skinned batches.
     void drawBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& batches,
-                     const mat4& viewProj, bool bindMaterials, u32 materialSlot = 0);
+                     const mat4& viewProj, bool bindMaterials, u32 materialSlot, const MeshPipelines& pipelines);
     void selectShadowLights();
     void updateFrameConstants();
 
@@ -320,9 +341,17 @@ private:
     // Pipelines
     SDL_GPUGraphicsPipeline* m_opaquePipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_wireframePipeline = nullptr; // optional (line fill mode)
+    SDL_GPUGraphicsPipeline* m_skinnedWireframePipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_transparentPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_prepassPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_shadowPipeline = nullptr;
+    // Skinned variants of the six mesh pipelines above (mesh_skinned.vert).
+    SDL_GPUGraphicsPipeline* m_skinnedOpaquePipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_skinnedTransparentPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_skinnedPrepassPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_skinnedShadowPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_skinnedSunShadowPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_skinnedProbePipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_overlayPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_ssaoPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_ssaoBlurPipeline = nullptr;
@@ -392,6 +421,8 @@ private:
 
     SDL_GPUBuffer* m_instanceBuffer = nullptr;
     u32 m_instanceCapacity = 0;
+    SDL_GPUBuffer* m_jointBuffer = nullptr; // skin matrices of every skinned draw this frame
+    u32 m_jointCapacity = 0;
     SDL_GPUBuffer* m_overlayBuffer = nullptr;
     u32 m_overlayCapacity = 0;
     SDL_GPUTransferBuffer* m_uploadBuffer = nullptr;
@@ -402,6 +433,9 @@ private:
     Environment m_env;
     std::vector<InstanceData> m_instances;
     std::vector<AABB> m_instanceBounds;
+    std::vector<mat4> m_joints;
+    size_t m_lastJointCount = 0; // where the previous drawSkinnedMesh put its matrices, to share
+    u32 m_lastJointOffset = 0;   // one copy between the parts of a model
     std::vector<DrawItem> m_opaque;
     std::vector<DrawItem> m_transparent;
     std::vector<PointLight> m_lights;

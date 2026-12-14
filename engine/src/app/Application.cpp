@@ -1,4 +1,5 @@
 #include "app/Application.h"
+#include "animation/Animator.h"
 #include "app/Scene.h"
 #include "audio/Audio.h"
 #include "core/Log.h"
@@ -207,13 +208,18 @@ int Application::run() {
                 while (m_timestep.step()) {
                     m_scene->world().snapshotTransforms();
                     m_scene->fixedUpdate(fixedDt);
-                    m_scene->physics().step(fixedDt); // after gameplay set velocities and forces
+                    m_scene->scriptFixedUpdate(fixedDt); // scripts see the C++ gameplay's results...
+                    m_scene->physics().step(fixedDt);    // ...and physics the velocities and forces of both
+                    m_scene->scriptContacts();           // onContact for this step's contact events
                     m_input.consumeStepEdges();
                     m_timing.fixedSteps++;
                 }
             }
+            // Before Scene::update, so it can read this frame's joints (jointWorldMatrix).
+            updateAnimators(m_scene->world(), static_cast<float>(frame)); // profiled as "Animation"
             SD_PROFILE_SCOPE("Scene update");
             m_scene->update(static_cast<float>(frame));
+            m_scene->scriptUpdate(static_cast<float>(frame));
             m_scene->tweens.update(static_cast<float>(frame));
         } else {
             // Paused: no simulation, and no interpolation smear on edited transforms.
@@ -221,7 +227,9 @@ int Application::run() {
             if (m_stepOnce) {
                 SD_PROFILE_SCOPE("Fixed steps");
                 m_scene->fixedUpdate(fixedDt);
+                m_scene->scriptFixedUpdate(fixedDt);
                 m_scene->physics().step(fixedDt); // after gameplay set velocities and forces
+                m_scene->scriptContacts();
                 m_input.consumeStepEdges();
                 m_timing.fixedSteps++;
             }
@@ -253,6 +261,7 @@ int Application::run() {
             SDL_Delay(16);
         }
 
+        m_scene->scriptCollectDestroyed(); // destroy(self) while the entities are still valid
         m_scene->world().flushDestroyed();
         applyPendingScene();
 

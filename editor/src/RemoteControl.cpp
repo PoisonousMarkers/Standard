@@ -253,6 +253,17 @@ Json patchComponent(Editor& ed, Entity e, const std::string& name, Json patch, b
     return componentJson(*info, info->get(w, e), ctx);
 }
 
+// Refuses misspelled settings, which fieldsFromJson would skip without a word.
+void requireKnownFields(const ComponentInfo& info, const Json& patch, const std::string& what, const char* alsoAllowed = nullptr) {
+    if (!patch.is_object()) throw CommandError(what + " must be an object of field name -> value");
+    for (auto it = patch.begin(); it != patch.end(); ++it) {
+        if (info.findField(it.key()) || (alsoAllowed && it.key() == alsoAllowed)) continue;
+        std::string known;
+        for (const Field& f : info.fields) known += (known.empty() ? "" : ", ") + f.name;
+        throw CommandError(what + " has no field '" + it.key() + "'. Fields: " + known);
+    }
+}
+
 Json environmentJson(const Environment& env) {
     Json j;
     fieldsToJson(environmentInfo(), &env, j, {});
@@ -263,7 +274,8 @@ Json environmentJson(const Environment& env) {
 }
 
 void applyEnvironment(Environment& env, const Json& patch) {
-    if (!patch.is_object()) throw CommandError("'environment' must be an object");
+    requireKnownFields(environmentInfo(), patch, "environment", "Post");
+    if (auto it = patch.find("Post"); it != patch.end()) requireKnownFields(postProcessInfo(), *it, "environment.Post");
     Json cur = environmentJson(env);
     cur.merge_patch(patch);
     fieldsFromJson(environmentInfo(), &env, cur, {});
@@ -315,6 +327,7 @@ const char* levelName(int level) {
 Json statusJson(Editor& ed) {
     Json j;
     j["mode"] = ed.mode() == Mode::Edit ? "edit" : ed.mode() == Mode::Play ? "playing" : "paused";
+    j["app"] = ed.appName();
     j["scene"] = ed.scenePath();
     j["dirty"] = ed.dirty();
     j["projectDir"] = ed.projectDir();
@@ -622,6 +635,7 @@ const std::map<std::string, Handler>& commands() {
              RenderSettings& rs = c.ed.app().renderer().settings();
              Json cur;
              fieldsToJson(renderSettingsInfo(), &rs, cur, {});
+             requireKnownFields(renderSettingsInfo(), c.object("settings"), "settings");
              cur.merge_patch(c.object("settings"));
              fieldsFromJson(renderSettingsInfo(), &rs, cur, {});
              Json j;
@@ -837,9 +851,12 @@ const std::map<std::string, Handler>& commands() {
              std::string path = c.str("path");
              std::string kind = c.get<std::string>("kind", "viewport");
              int delay = std::max(0, c.get<int>("waitFrames", 0));
-             std::error_code ec;
-             fs::remove(path, ec);
              if (kind != "viewport" && kind != "editor") throw CommandError("kind must be viewport or editor");
+             std::error_code ec;
+             fs::path folder = fs::path(path).parent_path();
+             if (!folder.empty()) fs::create_directories(folder, ec);
+             if (!folder.empty() && !fs::is_directory(folder, ec)) throw CommandError("can't create the folder " + folder.string());
+             fs::remove(path, ec);
              auto frames = std::make_shared<int>(0);
              auto waiting = std::make_shared<Step>();
              Editor* ed = &c.ed;
@@ -1043,6 +1060,39 @@ int runRemoteControlChecks(Editor& ed) {
               ok(call("get_game_data")) && ok(call("get_log", {{"count", 5}})),
           "read-only commands");
     check(call("no_such_method").contains("error"), "unknown method is an error");
+    check(call("set_render_settings", {{"settings", {{"No Such Setting", 1}}}}).contains("error") &&
+              call("set_scene_settings", {{"environment", {{"Fgo", true}}}}).contains("error") &&
+              call("set_scene_settings", {{"environment", {{"Post", {{"Exposre", 1}}}}}}).contains("error"),
+          "misspelled settings are errors");
+    ed.world().flushDestroyed();
+    {
+        std::error_code ec;
+        fs::path dir = fs::temp_directory_path(ec) / "standard_remote_selftest";
+        fs::remove_all(dir, ec);
+        r = call("screenshot", {{"path", (dir / "new" / "shot.png").string()}});
+        check(r.contains("deferred") && fs::is_directory(dir / "new", ec), "screenshot creates the folder it saves to");
+        fs::remove_all(dir, ec);
+    }
+    {
+        // A box with a wall 1 m behind where the camera would go: framing must stay on the near side.
+        World& w = ed.world();
+        Entity box = w.create(Transform{{500, 0, 500}, quat(1, 0, 0, 0), vec3(1.0f)}, "Framed");
+        Entity wall = w.create(Transform{{500, 0, 502.5f}, quat(1, 0, 0, 0), vec3(1.0f)}, "Blocker");
+        w.add<Collider>(wall, Collider::box({5.0f, 5.0f, 0.1f}));
+        Camera cam;
+        cam.position = {500, 0, 510};
+        cam.lookAt({500, 0, 500});
+        ed.frameEntity(box, cam);
+        check(cam.position.z < 502.4f && cam.position.z > 501.0f, "framing comes closer than a wall in the way");
+        w.get<Transform>(wall).position.z = 500.9f;
+        cam.position = {500, 0, 510};
+        cam.lookAt({500, 0, 500});
+        ed.frameEntity(box, cam);
+        check(cam.position.z < 500.8f && glm::length(cam.position - vec3(500, 0, 500)) > 1.5f, "framing turns away from a wall right behind");
+        w.destroy(box);
+        w.destroy(wall);
+        w.flushDestroyed();
+    }
     r = call("play");
     check(ok(r) && r["result"]["mode"] == "playing", "play");
     r = call("set_game_state", {{"flags", {{"remote_test", 2}}}});
@@ -1051,6 +1101,13 @@ int runRemoteControlChecks(Editor& ed) {
     check(ok(r) && r["result"]["mode"] == "edit", "stop");
     check(call("get_game_state").contains("error"), "get_game_state needs play");
     while (ed.canUndo()) ed.undo();
+    ed.world().flushDestroyed();
+    const bool wasDirty = ed.dirty();
+    call("create_entity", {{"preset", "cube"}});
+    const bool dirtyAfterEdit = ed.dirty();
+    call("undo");
+    ed.world().flushDestroyed();
+    check(!wasDirty && dirtyAfterEdit && !ed.dirty(), "undoing every change leaves nothing to save");
     return failures;
 }
 
