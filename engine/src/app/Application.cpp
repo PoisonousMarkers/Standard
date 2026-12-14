@@ -1,0 +1,170 @@
+#include "app/Application.h"
+#include "app/Scene.h"
+#include "core/Log.h"
+#include "render/Renderer.h"
+#include "rhi/GpuDevice.h"
+#include <SDL3/SDL.h>
+#include <cstdlib>
+#include <cstring>
+#include <stdexcept>
+
+namespace sd {
+
+namespace {
+MouseButton toMouseButton(Uint8 b) {
+    switch (b) {
+    case SDL_BUTTON_LEFT: return MouseButton::Left;
+    case SDL_BUTTON_MIDDLE: return MouseButton::Middle;
+    case SDL_BUTTON_RIGHT: return MouseButton::Right;
+    case SDL_BUTTON_X1: return MouseButton::X1;
+    default: return MouseButton::X2;
+    }
+}
+} // namespace
+
+Application::Application(AppConfig config, int argc, char** argv)
+    : m_config(std::move(config)), m_timestep(1.0 / m_config.fixedHz) {
+    log::init();
+
+    for (int i = 1; i < argc; ++i) {
+        if (!std::strcmp(argv[i], "--frames") && i + 1 < argc) m_config.maxFrames = std::atoi(argv[++i]);
+        else if (!std::strcmp(argv[i], "--capture") && i + 1 < argc) m_config.capturePath = argv[++i];
+        else if (!std::strcmp(argv[i], "--hidden")) m_config.window.hidden = true;
+        else if (!std::strcmp(argv[i], "--novsync")) m_config.vsync = false;
+        else if (!std::strcmp(argv[i], "--gpu-debug")) m_config.gpuDebug = true;
+    }
+
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
+        SD_ERROR("SDL_Init failed: {}", SDL_GetError());
+        throw std::runtime_error("SDL_Init failed");
+    }
+    int v = SDL_GetVersion();
+    SD_INFO("Standard engine starting (SDL {}.{}.{}, platform {})", SDL_VERSIONNUM_MAJOR(v), SDL_VERSIONNUM_MINOR(v),
+            SDL_VERSIONNUM_MICRO(v), SDL_GetPlatform());
+
+    m_window = std::make_unique<Window>(m_config.window);
+    m_gpu = std::make_unique<GpuDevice>(*m_window, m_config.vsync, m_config.gpuDebug);
+    m_renderer = std::make_unique<Renderer>(*m_gpu);
+}
+
+Application::~Application() {
+    if (m_scene) m_scene->onExit();
+    m_scene.reset();          // scenes own meshes, release them before the renderer
+    m_pendingScene.reset();
+    m_renderer.reset();
+    m_gpu.reset();
+    m_window.reset();
+    SDL_Quit();
+    SD_INFO("Shutdown complete");
+}
+
+void Application::setScene(std::unique_ptr<Scene> scene) {
+    if (scene) scene->m_app = this;
+    if (!m_running && !m_scene) {
+        m_scene = std::move(scene);
+        if (m_scene) m_scene->onEnter();
+    } else {
+        m_pendingScene = std::move(scene);
+    }
+}
+
+void Application::applyPendingScene() {
+    if (!m_pendingScene) return;
+    if (m_scene) m_scene->onExit();
+    m_scene = std::move(m_pendingScene);
+    m_scene->onEnter();
+}
+
+void Application::pumpEvents() {
+    m_input.beginFrame();
+    SDL_Event ev;
+    while (SDL_PollEvent(&ev)) {
+        switch (ev.type) {
+        case SDL_EVENT_QUIT: m_running = false; break;
+        case SDL_EVENT_KEY_DOWN:
+        case SDL_EVENT_KEY_UP:
+            if (!ev.key.repeat) m_input.onKey(ev.key.scancode, ev.type == SDL_EVENT_KEY_DOWN);
+            break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+            m_input.onMouseButton(toMouseButton(ev.button.button), ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
+            break;
+        case SDL_EVENT_MOUSE_MOTION:
+            m_input.onMouseMove({ev.motion.x, ev.motion.y}, {ev.motion.xrel, ev.motion.yrel});
+            break;
+        case SDL_EVENT_MOUSE_WHEEL: m_input.onMouseWheel(ev.wheel.y); break;
+        case SDL_EVENT_WINDOW_FOCUS_LOST: m_input.onFocusLost(); break;
+        default: break;
+        }
+    }
+}
+
+void Application::drawDebugOverlay() {
+    Overlay2D& ov = m_renderer->overlay();
+    const RenderStats& s = m_renderer->stats();
+    char buf[256];
+    std::snprintf(buf, sizeof(buf), "%.0f fps  %.2f ms\ndraws %u  instances %u  tris %u  lights %u\n%s",
+                  m_timing.fps, m_timing.frameSeconds * 1000.0, s.drawCalls, s.instances, s.triangles, s.lights,
+                  m_gpu->backendName());
+    vec2 size = ov.measureText(buf, 2.0f);
+    ov.rect({8, 8}, size + vec2(12, 8), {0, 0, 0, 0.55f});
+    ov.text({14, 12}, buf, {0.9f, 1.0f, 0.9f, 1.0f}, 2.0f);
+}
+
+int Application::run() {
+    if (!m_scene && !m_pendingScene) {
+        SD_ERROR("Application::run called without a scene");
+        return 1;
+    }
+    m_running = true;
+    applyPendingScene();
+
+    const u64 freq = SDL_GetPerformanceFrequency();
+    u64 last = SDL_GetPerformanceCounter();
+    const float fixedDt = static_cast<float>(m_timestep.stepSeconds());
+
+    while (m_running) {
+        u64 now = SDL_GetPerformanceCounter();
+        double frame = static_cast<double>(now - last) / static_cast<double>(freq);
+        last = now;
+        // Headless test runs step at exactly the fixed rate so output is reproducible.
+        if (m_config.maxFrames > 0) frame = m_timestep.stepSeconds();
+
+        m_timing.frameSeconds = frame;
+        m_timing.timeSeconds += frame;
+        if (frame > 0.0) m_timing.fps = m_timing.fps * 0.95 + (1.0 / frame) * 0.05;
+
+        pumpEvents();
+        if (!m_running) break;
+        if (m_input.pressed(SDL_SCANCODE_F3)) m_showDebug = !m_showDebug;
+
+        m_timestep.advance(frame);
+        while (m_timestep.step()) {
+            m_scene->world().snapshotTransforms();
+            m_scene->fixedUpdate(fixedDt);
+            m_input.consumeStepEdges();
+            m_timing.fixedSteps++;
+        }
+
+        m_scene->update(static_cast<float>(frame));
+
+        if (!m_window->minimized()) {
+            bool lastFrame = m_config.maxFrames > 0 && m_timing.frameIndex + 1 >= static_cast<u64>(m_config.maxFrames);
+            if (lastFrame && !m_config.capturePath.empty()) m_renderer->requestCapture(m_config.capturePath);
+            m_scene->render(*m_renderer, static_cast<float>(m_timestep.alpha()));
+            if (m_showDebug) drawDebugOverlay();
+            m_renderer->endFrame();
+        } else {
+            SDL_Delay(16);
+        }
+
+        m_scene->world().flushDestroyed();
+        applyPendingScene();
+
+        m_timing.frameIndex++;
+        if (m_config.maxFrames > 0 && m_timing.frameIndex >= static_cast<u64>(m_config.maxFrames)) m_running = false;
+    }
+    return 0;
+}
+
+} // namespace sd

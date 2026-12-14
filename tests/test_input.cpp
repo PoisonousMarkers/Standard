@@ -1,0 +1,45 @@
+#include <doctest/doctest.h>
+#include "input/Input.h"
+
+using namespace sd;
+
+TEST_CASE("key edges: pressed and released last exactly one frame") {
+    Input in;
+    in.beginFrame();
+    in.onKey(SDL_SCANCODE_W, true);
+    CHECK(in.pressed(SDL_SCANCODE_W));
+    CHECK(in.held(SDL_SCANCODE_W));
+
+    in.beginFrame();
+    CHECK_FALSE(in.pressed(SDL_SCANCODE_W));
+    CHECK(in.held(SDL_SCANCODE_W));
+
+    in.beginFrame();
+    in.onKey(SDL_SCANCODE_W, false);
+    CHECK(in.released(SDL_SCANCODE_W));
+    CHECK_FALSE(in.held(SDL_SCANCODE_W));
+
+    in.beginFrame();
+    CHECK_FALSE(in.released(SDL_SCANCODE_W));
+}
+
+TEST_CASE("a tap between fixed steps is latched until consumed") {
+    Input in;
+    in.beginFrame();
+    in.onKey(SDL_SCANCODE_SPACE, true);
+    in.beginFrame();
+    in.onKey(SDL_SCANCODE_SPACE, false);
+    CHECK(in.pressedSinceLastStep(SDL_SCANCODE_SPACE));
+    in.consumeStepEdges();
+    CHECK_FALSE(in.pressedSinceLastStep(SDL_SCANCODE_SPACE));
+}
+
+TEST_CASE("axis combines two keys") {
+    Input in;
+    in.onKey(SDL_SCANCODE_D, true);
+    CHECK(in.axis(SDL_SCANCODE_A, SDL_SCANCODE_D) == 1.0f);
+    in.onKey(SDL_SCANCODE_A, true);
+    CHECK(in.axis(SDL_SCANCODE_A, SDL_SCANCODE_D) == 0.0f);
+    in.onFocusLost();
+    CHECK_FALSE(in.held(SDL_SCANCODE_D));
+}

@@ -1,0 +1,86 @@
+# Standard
+
+A 3D game engine in C++20, built on SDL3 and the SDL GPU API (Direct3D 12 and Vulkan on Windows, Vulkan on Linux, Metal later).
+
+## Build (Windows)
+
+You need Visual Studio 2026 with the "Desktop development with C++" workload (it includes CMake and the Windows SDK, which provides `dxc` for shaders) and Git.
+
+```powershell
+cmake --preset windows
+cmake --build --preset windows-debug
+ctest --preset windows-debug
+build\windows\bin\Debug\sandbox.exe
+```
+
+Or open the folder in Visual Studio and pick the `windows` preset. All libraries (SDL3, GLM, EnTT, spdlog, stb, doctest) are downloaded by CMake on first configure.
+
+## Build (Linux)
+
+```bash
+cmake --preset ninja-debug
+cmake --build --preset ninja-debug
+ctest --preset ninja-debug
+./build/debug/bin/sandbox
+```
+
+Needs CMake 3.25+, a C++20 compiler, `glslangValidator` (or the prebuilt SPIR-V in `shaders/prebuilt` is used) and the usual SDL3 X11/Wayland dev packages.
+
+## Sandbox controls
+
+WASD move, Z/X lantern radius, Space spawn bubbles, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, Esc quit.
+
+Command line: `--frames N` quits after N frames, `--capture out.png` saves the last frame, `--novsync`, `--hidden`, `--gpu-debug`. Set `SD_GPU_DRIVER=vulkan` or `direct3d12` to force a backend.
+
+## Layout
+
+```
+engine/src/
+  core/      logging, asserts, fixed-timestep accumulator
+  math/      GLM setup, Transform, AABB/Sphere/Ray, contacts, raycasts, slide
+  platform/  window (SDL3)
+  input/     keyboard and mouse: pressed / held / released, fixed-step latching
+  rhi/       GPU device: SDL GPU setup, shader loading, buffers
+  render/    meshes and primitives, camera, materials, point lights, fog, 2D overlay with text
+  scene/     World (EnTT registry), built-in components, interpolated rendering
+  app/       Application main loop and Scene base class
+  debug/     free-fly camera
+  assets/    asset paths and file loading
+  Standard.h one include for games
+shaders/     HLSL sources, compiled to DXIL and SPIR-V at build time
+sandbox/     test app
+tests/       unit tests (doctest)
+```
+
+## Writing a game
+
+```cpp
+#include <Standard.h>
+#include <SDL3/SDL_main.h>
+using namespace sd;
+
+class Level : public Scene {
+    MeshRef cube;
+    Entity player;
+    void onEnter() override {
+        cube = app().renderer().createMesh(primitives::cube());
+        player = world().create("Player");
+        world().add<MeshRenderer>(player, cube, Material{{1, 0.8f, 0.4f, 1}});
+        world().add<PointLightComponent>(player, PointLightComponent{{1, 0.8f, 0.5f}, 2.0f, 8.0f});
+        camera.position = {0, 5, 8};
+        camera.lookAt({0, 0, 0});
+    }
+    void fixedUpdate(float dt) override {   // 60 Hz
+        auto& t = world().get<Transform>(player);
+        t.position.x += app().input().axis(SDL_SCANCODE_A, SDL_SCANCODE_D) * 4.0f * dt;
+    }
+};
+
+int main(int argc, char** argv) {
+    Application app(AppConfig{}, argc, argv);
+    app.setScene(std::make_unique<Level>());
+    return app.run();
+}
+```
+
+Conventions: right-handed, +Y up, cameras look down -Z, colors are sRGB, gameplay runs in `fixedUpdate` at a fixed 60 Hz and rendering interpolates between steps.
