@@ -1,6 +1,7 @@
 // Viewport overlays: the compact toolbar in the top-left corner of the viewport (in
 // the style of Godot's and Unreal's viewport menus), the view-axis gizmo and stats.
 #include "ViewportOverlay.h"
+#include "ParticleWidgets.h"
 #include "Theme.h"
 #include <algorithm>
 #include <cmath>
@@ -170,10 +171,20 @@ bool drawViewportToolbar(Editor& ed, ImVec2 pos, ImVec2 size) {
             ImGui::Separator();
             ImGui::MenuItem(ICON_FA_LIGHTBULB "  Light Icons", nullptr, &v.showIcons);
             ImGui::MenuItem(ICON_FA_VIDEO "  Camera", nullptr, &v.showCameraIcons);
+            ImGui::MenuItem(ICON_FA_FIRE_FLAME_CURVED "  Particle Emitters", nullptr, &v.showEmitterIcons);
+            ImGui::SetItemTooltip("Emitter icons (click to select) and the selected emitter's shape");
             ImGui::MenuItem(ICON_FA_CUBES "  Trigger / Area Boxes", nullptr, &v.showVolumes);
+            ImGui::MenuItem(ICON_FA_LINK "  Joints", nullptr, &v.showJoints);
+            ImGui::SetItemTooltip("Anchor, axis and limits of the selected PhysicsJoints");
             ImGui::MenuItem(ICON_FA_EXPAND "  Selection Outline", nullptr, &v.showOutline);
             ImGui::SetNextItemWidth(150.0f * s);
             ImGui::SliderFloat("Icon size", &v.iconScale, 0.5f, 2.0f, "x%.2g", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::Separator();
+            menuHeader("Physics");
+            if (const Command* c = ed.commands().find("view.physicsDebug");
+                c && ImGui::MenuItem(ICON_FA_SHAPES "  Physics Debug Draw", c->shortcut.c_str(), ed.prefs().physicsDebug))
+                ed.runCommand(c->id);
+            ImGui::SetItemTooltip("Collision shapes and joints as wireframes (editor view only, saved in the preferences)");
             ImGui::EndPopup();
         }
     }
@@ -357,10 +368,76 @@ bool drawAxisGizmo(Editor& ed, ImDrawList* dl, ImVec2 center, float radius, cons
     return hovered;
 }
 
+bool drawParticlePreviewPanel(Editor& ed, ImVec2 bottomRight) {
+    Editor::ViewportState& v = ed.viewport();
+    const std::vector<Entity> emitters = previewEmitters(ed);
+    if (emitters.empty() && !v.simulateParticles) return false;
+    World& w = ed.world();
+    size_t particles = 0;
+    for (Entity e : emitters)
+        if (const ParticleEmitter* em = w.tryGet<ParticleEmitter>(e)) particles += em->particleCount();
+
+    const float s = scale();
+    const ImVec2 pad(10.0f * s, 8.0f * s);
+    const float width = std::round(268.0f * s);
+    const float lh = ImGui::GetTextLineHeight();
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f * s, 4.0f * s));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5.0f * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f * s, 4.0f * s));
+    const float frame = ImGui::GetFrameHeight();
+    const float height = pad.y * 2.0f + lh + 6.0f * s + frame + 6.0f * s + lh;
+    const ImVec2 a(bottomRight.x - width, bottomRight.y - height), b = bottomRight;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(a, b, rgba(0.06f, 0.07f, 0.085f, 0.86f), 6.0f * s);
+    dl->AddRect(a, b, rgba(1.0f, 1.0f, 1.0f, 0.07f), 6.0f * s);
+
+    // Title: what is previewed.
+    char title[96];
+    if (emitters.size() == 1) std::snprintf(title, sizeof(title), ICON_FA_FIRE_FLAME_CURVED "  %s", ed.entityLabel(emitters.front()).c_str());
+    else std::snprintf(title, sizeof(title), ICON_FA_FIRE_FLAME_CURVED "  %zu particle emitters", emitters.size());
+    ImGui::PushFont(theme::fonts().bold, 0.0f);
+    dl->AddText(ImVec2(a.x + pad.x, a.y + pad.y), rgba(1.0f, 0.74f, 0.42f, 1.0f), title);
+    ImGui::PopFont();
+    const char* tag = v.simulateParticles ? (v.simulatePaused ? "PAUSED" : "SIMULATING") : "EDIT";
+    const ImVec2 ts = ImGui::CalcTextSize(tag);
+    dl->AddText(ImVec2(b.x - pad.x - ts.x, a.y + pad.y), v.simulateParticles && !v.simulatePaused ? rgba(0.45f, 0.9f, 0.45f, 1.0f) : rgba(0.7f, 0.72f, 0.76f, 0.9f), tag);
+
+    // Play / pause, restart, stop, speed.
+    ImGui::SetCursorScreenPos(ImVec2(a.x + pad.x, a.y + pad.y + lh + 6.0f * s));
+    const bool running = v.simulateParticles && !v.simulatePaused;
+    if (overlayButton(running ? ICON_FA_PAUSE "##simulate" : ICON_FA_PLAY "##simulate", running,
+                      running ? "Pause the preview" : "Simulate the selected emitters without entering Play", "Alt+S")) {
+        if (!v.simulateParticles) setParticleSimulation(ed, true);
+        else v.simulatePaused = !v.simulatePaused;
+    }
+    ImGui::SameLine();
+    if (overlayButton(ICON_FA_ROTATE_RIGHT "##restart", false, "Restart from the beginning", "Alt+R")) restartParticleSimulation(ed);
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!v.simulateParticles);
+    if (overlayButton(ICON_FA_STOP "##stopsim", false, "Stop and clear the particles")) setParticleSimulation(ed, false);
+    ImGui::EndDisabled();
+    ImGui::SameLine(0.0f, 8.0f * s);
+    ImGui::SetNextItemWidth(b.x - pad.x - ImGui::GetCursorScreenPos().x);
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.12f, 0.13f, 0.16f, 0.9f));
+    ImGui::DragFloat("##simspeed", &v.simulateSpeed, 0.01f, 0.05f, 4.0f, "Speed x%.2g", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+    ImGui::PopStyleColor();
+    ImGui::SetItemTooltip("Preview speed: drag, or double-click to type");
+    const bool overWidgets = ImGui::IsItemActive();
+
+    char info[96];
+    std::snprintf(info, sizeof(info), "Time %.2f s     Particles %zu", v.simulateTime, particles);
+    dl->AddText(ImVec2(a.x + pad.x, b.y - pad.y - lh), rgba(0.85f, 0.87f, 0.9f, 0.95f), info);
+    ImGui::PopStyleVar(4);
+
+    const ImVec2 m = ImGui::GetMousePos();
+    return overWidgets || (m.x >= a.x && m.y >= a.y && m.x <= b.x && m.y <= b.y);
+}
+
 void drawViewportStats(Editor& ed, ImDrawList* dl, ImVec2 topRight) {
     const FrameTiming& t = ed.app().timing();
     const RenderStats& r = ed.app().renderer().stats();
-    char lines[8][64];
+    char lines[9][64];
     int n = 0;
     const double ms = t.fps > 0.0 ? 1000.0 / t.fps : t.frameSeconds * 1000.0; // smoothed, like the status bar
     std::snprintf(lines[n++], 64, "%.0f FPS  %.2f ms", t.fps, ms);
@@ -370,6 +447,7 @@ void drawViewportStats(Editor& ed, ImDrawList* dl, ImVec2 topRight) {
     std::snprintf(lines[n++], 64, "Lights  %u  (%u shadowed)", r.lights, r.shadowedLights);
     std::snprintf(lines[n++], 64, "Render  %d x %d", r.renderSize.x, r.renderSize.y);
     std::snprintf(lines[n++], 64, "Entities  %zu", ed.world().size());
+    std::snprintf(lines[n++], 64, "Particles  %zu", particleCount(ed.world()));
     const float s = scale();
     const float lh = ImGui::GetTextLineHeight() + 1.0f * s;
     float w = 0.0f;

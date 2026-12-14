@@ -1,6 +1,7 @@
 // Editor chrome: dockspace, menu bar, toolbar, status bar, the command registry and
 // palette, the Preferences and Keyboard Shortcuts windows, notifications and autosave.
 #include "Editor.h"
+#include "ParticleWidgets.h"
 #include "Theme.h"
 #include "rhi/GpuDevice.h"
 #include <SDL3/SDL.h>
@@ -237,7 +238,8 @@ void Editor::registerCommands() {
     // hovered / focused (so Esc still closes popups and Ctrl+A in the hierarchy can take
     // the search filter into account); the shortcut text is for menus and the palette.
     r.add({.id = "edit.copy", .label = "Copy", .category = "Edit", .icon = ICON_FA_COPY, .shortcut = "Ctrl+C",
-           .chord = ImGuiMod_Ctrl | ImGuiKey_C, .run = [](Editor& ed) { ed.copySelection(); }, .enabled = hasSelection});
+           .chord = ImGuiMod_Ctrl | ImGuiKey_C, .run = [](Editor& ed) { ed.copySelection(); },
+           .enabled = [](Editor& ed) { return ed.isSelectedValid() && !consoleHasFocus(); }});
     r.add({.id = "edit.paste", .label = "Paste", .category = "Edit", .icon = ICON_FA_PASTE, .shortcut = "Ctrl+V",
            .chord = ImGuiMod_Ctrl | ImGuiKey_V, .run = [](Editor& ed) { ed.paste(); }});
     r.add({.id = "edit.duplicate", .label = "Duplicate", .category = "Edit", .icon = ICON_FA_CLONE, .shortcut = "Ctrl+D",
@@ -388,6 +390,29 @@ void Editor::registerCommands() {
     r.add({.id = "view.stats", .label = "Toggle Viewport Stats", .category = "View", .icon = ICON_FA_GAUGE_HIGH,
            .run = [](Editor& ed) { ed.viewport().showStats = !ed.viewport().showStats; },
            .checked = [](Editor& ed) { return ed.viewport().showStats; }});
+    r.add({.id = "view.physicsDebug", .label = "Toggle Physics Debug Draw", .category = "View", .icon = ICON_FA_SHAPES,
+           .shortcut = "Alt+C", .chord = ImGuiMod_Alt | ImGuiKey_C,
+           .run =
+               [](Editor& ed) {
+                   ed.prefs().physicsDebug = !ed.prefs().physicsDebug;
+                   if (ed.playing()) ed.app().scene()->physics().setDebugDraw(ed.prefs().physicsDebug);
+                   ed.savePrefs();
+               },
+           .checked = [](Editor& ed) { return ed.prefs().physicsDebug; }});
+    // Particle preview in edit mode (ParticleWidgets.cpp).
+    auto hasEmitters = [](Editor& ed) { return !ed.playing() && !previewEmitters(ed).empty(); };
+    r.add({.id = "particles.simulate", .label = "Simulate Selected Particles", .category = "Particles", .icon = ICON_FA_FIRE_FLAME_CURVED,
+           .shortcut = "Alt+S", .chord = ImGuiMod_Alt | ImGuiKey_S,
+           .run = [](Editor& ed) { setParticleSimulation(ed, !ed.viewport().simulateParticles); },
+           .enabled = [](Editor& ed) { return !ed.playing() && (ed.viewport().simulateParticles || !previewEmitters(ed).empty()); },
+           .checked = [](Editor& ed) { return ed.viewport().simulateParticles; }});
+    r.add({.id = "particles.pause", .label = "Pause Particle Preview", .category = "Particles", .icon = ICON_FA_PAUSE,
+           .run = [](Editor& ed) { ed.viewport().simulatePaused = !ed.viewport().simulatePaused; },
+           .enabled = [](Editor& ed) { return !ed.playing() && ed.viewport().simulateParticles; },
+           .checked = [](Editor& ed) { return ed.viewport().simulatePaused; }});
+    r.add({.id = "particles.restart", .label = "Restart Particle Preview", .category = "Particles", .icon = ICON_FA_ROTATE_RIGHT,
+           .shortcut = "Alt+R", .chord = ImGuiMod_Alt | ImGuiKey_R, .run = [](Editor& ed) { restartParticleSimulation(ed); },
+           .enabled = hasEmitters});
     r.add({.id = "view.workLight", .label = "Toggle Work Light", .category = "View", .icon = ICON_FA_LIGHTBULB,
            .run = [](Editor& ed) { ed.viewport().workLight = !ed.viewport().workLight; },
            .checked = [](Editor& ed) { return ed.viewport().workLight; }});
@@ -422,6 +447,27 @@ void Editor::registerCommands() {
                ed.applyPrefs();
                ed.savePrefs();
            }});
+    // Console
+    r.add({.id = "window.console", .label = "Show Console", .category = "Window", .icon = ICON_FA_TERMINAL, .shortcut = "Ctrl+Shift+C",
+           .chord = ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_C, .run = [](Editor& ed) { ed.showConsole(); }});
+    r.add({.id = "console.clear", .label = "Clear Console", .category = "Console", .icon = ICON_FA_BAN,
+           .run = [](Editor& ed) { ed.clearLog(); }});
+    r.add({.id = "console.collapse", .label = "Collapse Repeated Messages", .category = "Console", .icon = ICON_FA_LAYER_GROUP,
+           .run =
+               [](Editor& ed) {
+                   consoleFilter().collapse = !consoleFilter().collapse;
+                   ed.prefs().consoleCollapse = consoleFilter().collapse;
+                   ed.savePrefs();
+               },
+           .checked = [](Editor&) { return consoleFilter().collapse; }});
+    r.add({.id = "console.clearOnPlay", .label = "Clear Console on Play", .category = "Console", .icon = ICON_FA_CIRCLE_PLAY,
+           .run =
+               [](Editor& ed) {
+                   ed.prefs().consoleClearOnPlay = !ed.prefs().consoleClearOnPlay;
+                   ed.savePrefs();
+               },
+           .checked = [](Editor& ed) { return ed.prefs().consoleClearOnPlay; }});
+
     r.add({.id = "view.imguiDemo", .label = "ImGui Demo Window", .category = "Help", .icon = ICON_FA_WAND_MAGIC_SPARKLES,
            .run = [](Editor& ed) { ed.m_showDemo = !ed.m_showDemo; }, .checked = [](Editor& ed) { return ed.m_showDemo; }});
 
@@ -475,6 +521,7 @@ bool Editor::writeAutosave() {
     if (playing() && !m_editScene) return false;
     World& editWorld = m_editScene ? m_editScene->world() : world();
     const std::string path = autosavePath();
+    capturePrefabOverrides(editWorld);
     SceneResult r = saveSceneFile(path, editWorld, m_settings, serializeContext());
     if (!r) {
         SD_WARN("Autosave to {} failed: {}", path, r.error);
@@ -676,13 +723,28 @@ void Editor::drawMenuBar() {
         PanelVisibility& p = panels();
         for (const PanelInfo& info : kPanels) {
             bool& flag = p.*(info.flag);
-            if (ImGui::MenuItemEx(info.name, theme::fonts().icons ? info.icon : nullptr, nullptr, flag)) flag = !flag;
+            const bool console = info.flag == &PanelVisibility::console;
+            if (ImGui::MenuItemEx(info.name, theme::fonts().icons ? info.icon : nullptr, console ? "Ctrl+Shift+C" : nullptr, flag)) {
+                if (console && !flag) showConsole();
+                else flag = !flag;
+            }
+        }
+        ImGui::Separator();
+        if (ImGui::BeginMenuEx("Console", theme::fonts().icons ? ICON_FA_TERMINAL : nullptr)) {
+            item("window.console");
+            item("console.clear");
+            ImGui::Separator();
+            item("console.collapse");
+            item("console.clearOnPlay");
+            ImGui::EndMenu();
         }
         ImGui::Separator();
         item("view.grid", "Grid");
         item("view.icons", "Light Icons");
         item("view.gameCamera");
         item("view.stats", "Viewport Stats");
+        item("view.physicsDebug", "Physics Debug Draw");
+        item("particles.simulate");
         if (ImGui::BeginMenuEx("Camera View", theme::fonts().icons ? ICON_FA_VECTOR_SQUARE : nullptr)) {
             for (const char* id : {"view.perspective", "view.top", "view.bottom", "view.front", "view.back", "view.right", "view.left"}) item(id);
             ImGui::Separator();
@@ -988,6 +1050,39 @@ void Editor::drawStatusBar() {
         dl->AddLine(ImVec2(rx, cy - h * 0.25f), ImVec2(rx, cy + h * 0.25f), ImGui::GetColorU32(ImGuiCol_Separator));
         rx -= 10.0f * s;
     };
+    // Console counts: warnings and errors since the last Clear; click to open the Console.
+    {
+        const LogCounts lc = logCounts();
+        const float fs = ImGui::GetFontSize();
+        char wbuf[32], ebuf[32];
+        std::snprintf(wbuf, sizeof(wbuf), "%d", lc.warn);
+        std::snprintf(ebuf, sizeof(ebuf), "%d", lc.error);
+        const char* wIcon = icons ? ICON_FA_TRIANGLE_EXCLAMATION : "W";
+        const char* eIcon = icons ? ICON_FA_CIRCLE_EXCLAMATION : "E";
+        const float gap = 5.0f * s, between = 12.0f * s, padX = 7.0f * s;
+        const float wW = ImGui::CalcTextSize(wIcon).x + gap + ImGui::CalcTextSize(wbuf).x;
+        const float eW = ImGui::CalcTextSize(eIcon).x + gap + ImGui::CalcTextSize(ebuf).x;
+        const float x1 = rx + 4.0f * s, x0 = rx - wW - between - eW - padX;
+        const ImVec2 a(x0, cy - fs * 0.5f - 3.0f * s), b(x1, cy + fs * 0.5f + 3.0f * s);
+        const bool hovered = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(a, b);
+        if (hovered) dl->AddRectFilled(a, b, ImGui::GetColorU32(ImGuiCol_ButtonHovered), 4.0f * s);
+        const ImVec4 eCol = lc.error > 0 ? p.error : p.textFaint, wCol = lc.warn > 0 ? p.warn : p.textFaint;
+        float cx = x0 + padX * 0.5f;
+        dl->AddText(ImVec2(cx, ty), theme::u32(wCol), wIcon);
+        cx += ImGui::CalcTextSize(wIcon).x + gap;
+        dl->AddText(ImVec2(cx, ty), theme::u32(lc.warn > 0 ? p.text : p.textFaint), wbuf);
+        cx += ImGui::CalcTextSize(wbuf).x + between;
+        dl->AddText(ImVec2(cx, ty), theme::u32(eCol), eIcon);
+        cx += ImGui::CalcTextSize(eIcon).x + gap;
+        dl->AddText(ImVec2(cx, ty), theme::u32(lc.error > 0 ? p.text : p.textFaint), ebuf);
+        if (hovered) {
+            ImGui::SetTooltip("%d warning%s, %d error%s in the console\nClick to open the Console  (Ctrl+Shift+C)", lc.warn,
+                              lc.warn == 1 ? "" : "s", lc.error, lc.error == 1 ? "" : "s");
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) showConsole();
+        }
+        rx = x0;
+    }
+    rsep();
     rtext(m_app->gpu().backendName(), p.textDim);
     if (icons) rtext(std::string(ICON_FA_DISPLAY) + "  ", p.textFaint);
     rsep();
