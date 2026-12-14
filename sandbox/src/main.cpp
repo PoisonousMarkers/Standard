@@ -8,6 +8,7 @@
 //   - key 3 (from the walk room) or SD_SANDBOX_SCENE=gfx: graphics showcase (GraphicsScene.cpp)
 //   - key 3 (from the showcase) or SD_SANDBOX_SCENE=physics: rigid-body playground (PhysicsScene below)
 //   - key 4 (from the showcase) or SD_SANDBOX_SCENE=anim: skeletal animation (AnimationScene.cpp)
+//   - key 5 (from the showcase) or SD_SANDBOX_SCENE=script: Luau scripts (ScriptScene below, assets/scripts/)
 #include <Standard.h>
 #include <SDL3/SDL_main.h> // provides WinMain on Windows
 #include "AnimationScene.h"
@@ -156,6 +157,10 @@ public:
             app().window().setRelativeMouse(false);
             app().setScene(makeAnimationScene());
         }
+        if (in.pressed(SDL_SCANCODE_5)) {
+            app().audio().stopMusic(0.5f);
+            app().setScene(makeScripts());
+        }
         if (in.pressed(SDL_SCANCODE_M)) {
             m_musicOn = !m_musicOn;
             app().audio().fadeMusicTo(m_musicOn ? 0.35f : 0.0f, 1.0f);
@@ -250,6 +255,7 @@ private:
     std::unique_ptr<Scene> makeTitle();
     std::unique_ptr<Scene> makeWalk();
     std::unique_ptr<Scene> makePhysics();
+    std::unique_ptr<Scene> makeScripts();
 
     static constexpr float kPlayerScale = 0.6f;
     MeshRef m_cube, m_sphere, m_floor;
@@ -680,6 +686,84 @@ private:
     FreeCameraController m_freeController;
 };
 
+// Luau scripting: everything that moves here is driven by a .luau file in
+// assets/scripts (edit one while this runs and it reloads). The C++ side only
+// builds the static set and attaches Script components. Key 1 returns to the showcase.
+class ScriptScene : public Scene {
+public:
+    void onEnter() override {
+        MeshLibrary& meshes = app().renderer().meshes();
+        const MeshRef cube = meshes.get("cube");
+
+        environment.clearColor = color::hex(0x9db8d6);
+        environment.ambient = color::hex(0x66707c);
+        environment.sun = true;
+        environment.sunDirection = glm::normalize(vec3(-0.45f, -0.8f, -0.35f));
+        environment.sunIntensity = 2.5f;
+
+        World& w = world();
+        auto block = [&](const char* name, const vec3& centre, const vec3& size, const vec4& tint) {
+            Entity e = w.create(Transform{centre, quat(1, 0, 0, 0), size}, name);
+            w.add<MeshRenderer>(e, cube, Material{tint});
+            return e;
+        };
+        auto solid = [&](Entity e) {
+            w.add<RigidBody>(e, RigidBody::fixed());
+            w.add<CollisionShape>(e, CollisionShape::box(vec3(0.5f)));
+        };
+        solid(block("Floor", {0.0f, -0.5f, 0.0f}, {40.0f, 1.0f, 40.0f}, color::hex(0x6f7468, 1.0f)));
+        solid(block("Back Wall", {8.0f, 1.5f, 0.0f}, {0.5f, 3.0f, 10.0f}, color::hex(0x9a9488, 1.0f)));
+
+        // spinner.luau: one file, three entities, each with its own state.
+        const vec4 tints[3] = {color::hex(0xd05f6f, 1.0f), color::hex(0x4f8fd0, 1.0f), color::hex(0x6fbf73, 1.0f)};
+        for (int i = 0; i < 3; ++i) {
+            Entity e = block("Spinner", {-3.0f + 3.0f * static_cast<float>(i), 1.6f, -4.0f}, vec3(0.9f), tints[i]);
+            w.add<Script>(e, Script{"scripts/spinner.luau"});
+        }
+
+        // spawner.luau: throws balls (which it creates, with ball.luau on each).
+        Entity spawner = block("Spawner", {-6.0f, 1.0f, 0.0f}, {0.8f, 2.0f, 0.8f}, color::hex(0xd8b04a, 1.0f));
+        w.add<Script>(spawner, Script{"scripts/spawner.luau"});
+
+        // trigger_zone.luau: a sensor above the pad; it recolours the pad it finds by name.
+        block("Pad", {2.0f, 0.03f, 0.0f}, {4.0f, 0.06f, 4.0f}, color::hex(0x404c66, 1.0f));
+        Entity zone = w.create(Transform{{2.0f, 1.0f, 0.0f}}, "Zone");
+        w.add<RigidBody>(zone, RigidBody::sensor());
+        w.add<CollisionShape>(zone, CollisionShape::box({2.0f, 1.0f, 2.0f}));
+        w.add<Script>(zone, Script{"scripts/trigger_zone.luau"});
+
+        camera.position = {0.0f, 5.5f, 12.0f};
+        camera.rotation = math::fromYawPitch(0.0f, -0.38f);
+    }
+
+    void update(float) override {
+        Input& in = app().input();
+        if (in.pressed(SDL_SCANCODE_ESCAPE)) app().quit();
+        if (in.pressed(SDL_SCANCODE_1)) app().setScene(makeShowcase());
+        if (in.pressed(SDL_SCANCODE_R)) app().setScene(std::make_unique<ScriptScene>());
+    }
+
+    void renderOverlay(Renderer& r) override {
+        Overlay2D& ov = r.overlay();
+        const vec2 size = vec2(r.frameSize());
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "Script instances %zu  errors %zu", scripts().instanceCount(), scripts().errorCount());
+        const vec2 bs = ov.measureText(buf, 2.0f);
+        ov.rect({size.x - bs.x - 20.0f, 6.0f}, {bs.x + 16.0f, bs.y + 12.0f}, {0, 0, 0, 0.45f});
+        ov.text({size.x - bs.x - 12.0f, 12.0f}, buf, color::hex(0xffc27a, 1.0f), 2.0f);
+
+        const char* help = "LUAU SCRIPTS (assets/scripts/*.luau, edit to hot reload)  Space throw a ball  R reset  1 showcase  Esc";
+        const vec2 ts = ov.measureText(help, 2.0f);
+        ov.rect({0, size.y - ts.y - 16.0f}, {size.x, ts.y + 16.0f}, {0, 0, 0, 0.5f});
+        ov.text({12, size.y - ts.y - 8.0f}, help, {1, 1, 1, 0.9f}, 2.0f);
+    }
+
+private:
+    std::unique_ptr<Scene> makeShowcase();
+};
+
+std::unique_ptr<Scene> ShowcaseScene::makeScripts() { return std::make_unique<ScriptScene>(); }
+std::unique_ptr<Scene> ScriptScene::makeShowcase() { return std::make_unique<ShowcaseScene>(); }
 std::unique_ptr<Scene> ShowcaseScene::makeTitle() { return std::make_unique<TitleScene>(); }
 std::unique_ptr<Scene> ShowcaseScene::makeWalk() { return std::make_unique<WalkScene>(); }
 std::unique_ptr<Scene> ShowcaseScene::makePhysics() { return std::make_unique<PhysicsScene>(); }
@@ -708,6 +792,8 @@ int main(int argc, char** argv) {
             app.setScene(makeAnimationScene());
         } else if (startScene == "physics") {
             app.setScene(std::make_unique<PhysicsScene>());
+        } else if (startScene == "script") {
+            app.setScene(std::make_unique<ScriptScene>());
         } else if (startScene == "walk") {
             app.setScene(std::make_unique<WalkScene>());
         } else if (startScene == "title") {
