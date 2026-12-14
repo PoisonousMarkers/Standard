@@ -14,6 +14,7 @@
 #include "save/SaveSystem.h"
 #include "scene/Components.h"
 #include "ui/UiContext.h"
+#include "ui/UiDocument.h"
 #include <SDL3/SDL_keyboard.h>
 #include <algorithm>
 #include <cmath>

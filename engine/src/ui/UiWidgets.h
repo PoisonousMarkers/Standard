@@ -56,6 +56,8 @@ public:
     explicit UiImage(TextureRef texture = nullptr);
     const char* typeName() const override { return "image"; }
     TextureRef texture;
+    /// Asset path of the texture when it isn't loaded (UI documents keep it; see ui/UiDocument.h).
+    std::string path;
     vec4 tint{1.0f};
     vec2 uv0{0.0f}, uv1{1.0f};
     bool preserveAspect = false;

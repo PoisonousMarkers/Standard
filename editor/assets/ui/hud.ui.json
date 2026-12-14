@@ -1,0 +1,90 @@
+{
+  "format": "standard.ui",
+  "version": 1,
+  "reference": [1920, 1080],
+  "match": 0.5,
+  "root": {
+    "type": "node",
+    "name": "hud",
+    "anchor": [0, 0],
+    "width": "100%",
+    "height": "100%",
+    "blocksInput": false,
+    "children": [
+      {
+        "type": "panel",
+        "name": "vitals",
+        "anchor": [0, 0],
+        "offset": [48, 84],
+        "width": 420,
+        "padding": [22, 18],
+        "gap": 10,
+        "style": { "radius": 16 },
+        "children": [
+          {
+            "type": "node",
+            "name": "health_row",
+            "direction": "row",
+            "align": "center",
+            "gap": 14,
+            "width": "fill",
+            "children": [
+              { "type": "label", "name": "health_label", "text": "<b>HP</b>", "fontSize": 22, "color": "#ff7a6bff" },
+              { "type": "progress", "name": "health", "width": "fill", "height": 18, "value": 0.72, "fillColor": "#e0544aff" }
+            ]
+          },
+          {
+            "type": "node",
+            "name": "stamina_row",
+            "direction": "row",
+            "align": "center",
+            "gap": 14,
+            "width": "fill",
+            "children": [
+              { "type": "label", "name": "stamina_label", "text": "<b>SP</b>", "fontSize": 22, "color": "#7fd18bff" },
+              { "type": "progress", "name": "stamina", "width": "fill", "height": 12, "value": 0.45, "fillColor": "#4fb865ff" }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "label",
+        "name": "score",
+        "anchor": [1, 0],
+        "offset": [-56, 44],
+        "text": "<b>1,250</b>  <color=#9aa6bb>relics</color>",
+        "fontSize": 34,
+        "rich": true
+      },
+      {
+        "type": "node",
+        "name": "hotbar",
+        "anchor": [0.5, 1],
+        "offset": [0, -36],
+        "direction": "row",
+        "gap": 10,
+        "children": [
+          { "type": "panel", "name": "slot1", "width": 84, "height": 84, "justify": "center", "align": "center", "style": { "radius": 14, "normal": { "border": "#e8b86dff", "borderWidth": 2.5 } }, "children": [ { "type": "label", "name": "slot1_key", "text": "1", "fontSize": 22 } ] },
+          { "type": "panel", "name": "slot2", "width": 84, "height": 84, "justify": "center", "align": "center", "style": { "radius": 14 }, "children": [ { "type": "label", "name": "slot2_key", "text": "2", "fontSize": 22, "color": "#8893a8ff" } ] },
+          { "type": "panel", "name": "slot3", "width": 84, "height": 84, "justify": "center", "align": "center", "style": { "radius": 14 }, "children": [ { "type": "label", "name": "slot3_key", "text": "3", "fontSize": 22, "color": "#8893a8ff" } ] },
+          { "type": "panel", "name": "slot4", "width": 84, "height": 84, "justify": "center", "align": "center", "style": { "radius": 14 }, "children": [ { "type": "label", "name": "slot4_key", "text": "4", "fontSize": 22, "color": "#8893a8ff" } ] }
+        ]
+      },
+      {
+        "type": "panel",
+        "name": "prompt",
+        "anchor": [0.5, 0.5],
+        "offset": [0, 140],
+        "direction": "row",
+        "align": "center",
+        "gap": 12,
+        "padding": [18, 10],
+        "style": { "radius": 22 },
+        "children": [
+          { "type": "label", "name": "prompt_key", "text": "<b>E</b>", "fontSize": 22, "color": "#e8b86dff" },
+          { "type": "label", "name": "prompt_text", "text": "Use the Relic", "fontSize": 22 }
+        ]
+      }
+    ]
+  }
+}

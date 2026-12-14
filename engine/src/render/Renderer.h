@@ -222,6 +222,28 @@ struct PreviewScene {
     float exposure = 1.0f;          // linear multiplier before tonemapping
 };
 
+// Offscreen colour target for Renderer::renderUi (tools: the editor's UI canvas). Owns its
+// texture (the renderer's LDR format, sampleable) and a vertex buffer; both are released
+// with it. Reused across frames; resized on demand.
+class UiRenderTarget {
+public:
+    UiRenderTarget() = default;
+    ~UiRenderTarget() { release(); }
+    UiRenderTarget(const UiRenderTarget&) = delete;
+    UiRenderTarget& operator=(const UiRenderTarget&) = delete;
+    SDL_GPUTexture* texture() const { return m_texture; }
+    ivec2 size() const { return m_size; }
+    void release();
+
+private:
+    friend class Renderer;
+    SDL_GPUDevice* m_device = nullptr;
+    SDL_GPUTexture* m_texture = nullptr;
+    SDL_GPUBuffer* m_vertices = nullptr;
+    u32 m_capacity = 0;
+    ivec2 m_size{0};
+};
+
 class Renderer {
 public:
     static constexpr u32 kMaxPointLights = 16;
@@ -318,6 +340,15 @@ public:
     // (a few milliseconds for a small image), so do a few per frame at most.
     // Returns an empty image (width 0) if the scene has nothing to draw or on failure.
     Image renderPreview(const PreviewScene& scene, u32 size = 128);
+
+    // Draws a UI draw list (ui/UiDraw.h, coordinates in pixels of `size`) into an offscreen
+    // target, cleared to `clearColor` (sRGB), with the game UI pipeline: the same shading
+    // the game gets. Own command buffer, submitted at once (it doesn't touch the frame), so
+    // the texture can be shown by a UI pass later in the frame. For tools (the editor's UI
+    // canvas). False on failure.
+    bool renderUi(const UiDrawList& list, UiRenderTarget& target, ivec2 size, vec4 clearColor);
+    // Same, read back into an RGBA8 image (sRGB). Waits for the GPU: thumbnails, tests.
+    Image renderUiImage(const UiDrawList& list, ivec2 size, vec4 clearColor);
 
     const RenderStats& stats() const { return m_stats; } // from the last finished frame
     bool supportsWireframe() const { return m_wireframePipeline && m_skinnedWireframePipeline; }
@@ -426,7 +457,7 @@ private:
     void passExposure(SDL_GPUCommandBuffer* cmd);
     void passComposite(SDL_GPUCommandBuffer* cmd);
     void passOverlay(SDL_GPUCommandBuffer* cmd, u32 overlayVertexCount, u32 fadeStart);
-    void uploadUiFonts();
+    void uploadUiFonts(const UiDrawList& list);
     // World-space debug lines (RendererLines.cpp).
     void createLinePipeline();
     void releaseLines();

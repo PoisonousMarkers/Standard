@@ -3,6 +3,7 @@
 #include "AudioTools.h"
 #include "Editor.h"
 #include "MaterialEditor.h"
+#include "UiEditor.h"
 #include <nlohmann/json.hpp>
 #include <stb_image_write.h>
 #include <algorithm>
@@ -86,7 +87,8 @@ bool Thumbnails::supports(const std::string& fileName) {
         for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         return ext == ".wav";
     }
-    return kind == AssetKind::Model || kind == AssetKind::Prefab || kind == AssetKind::Texture || kind == AssetKind::Material;
+    return kind == AssetKind::Model || kind == AssetKind::Prefab || kind == AssetKind::Texture || kind == AssetKind::Material ||
+           kind == AssetKind::UiDocument;
 }
 
 std::string Thumbnails::cacheDir() const { return m_editor.projectDir() + ".thumbs/"; }
@@ -255,6 +257,7 @@ Image Thumbnails::render(const std::string& absolutePath) {
         Material material;
         return loadMaterialAsset(m_editor, absolutePath, material) ? renderMaterial(material) : Image{};
     }
+    case AssetKind::UiDocument: return renderUiThumbnail(m_editor, absolutePath, kSize); // UiEditor.cpp
     default: return {};
     }
 }

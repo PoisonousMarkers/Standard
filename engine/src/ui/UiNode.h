@@ -126,6 +126,8 @@ public:
     template <typename T> T* find(std::string_view id) { return dynamic_cast<T*>(find(id)); }
     /// Index among the parent's children (0 for the root).
     size_t indexInParent() const;
+    /// Moves this node to `index` among its siblings (clamped; drawn and laid out in that order).
+    void setIndexInParent(size_t index);
 
     // --- Layout and look (fluent helpers; or set layout / style fields directly) ---
     UiLayout layout;
@@ -145,6 +147,8 @@ public:
     UiNode& anchorTo(vec2 anchorPoint, vec2 offset = vec2(0.0f));
     UiNode& anchorTo(vec2 anchorPoint, vec2 offset, vec2 pivot);
     UiNode& setStyle(const UiStyle& s);
+    /// Re-applies the theme's style for this kind of widget (losing changes to `style`).
+    void restyle(const UiTheme& theme);
     UiNode& setTooltip(std::string text);
     UiNode& setVisible(bool v);
     UiNode& setEnabled(bool e);
@@ -156,6 +160,7 @@ public:
 
     bool visible() const { return m_visible; }
     bool enabled() const; // false if this node or an ancestor is disabled
+    bool enabledSelf() const { return m_enabled; } // this node's own flag
     bool focusable() const { return m_focusable; }
     bool modal() const { return m_modal; }
     bool blocksInput() const { return m_blocksInput; }

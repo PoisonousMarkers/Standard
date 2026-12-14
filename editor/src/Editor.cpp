@@ -10,6 +10,7 @@
 #include "RemoteControl.h"
 #include "Theme.h"
 #include "Thumbnails.h"
+#include "UiEditor.h"
 #include "gameplay/GameplayComponents.h"
 #include "rhi/GpuDevice.h"
 #include "scene/SceneRegistry.h"
@@ -156,6 +157,7 @@ void Editor::onDetach() {
     m_app->renderer().setUiPass({});
     SDL_WaitForGPUIdle(m_app->gpu().handle());
     m_thumbs.reset();       // GPU textures
+    shutdownUiEditor();     // canvas targets
     shutdownAssetBrowser(); // cached sounds
     shutdownAudioTools(*this); // sound preview, cached sounds
     shutdownNavigationTools(*this); // navmesh preview mesh
@@ -755,6 +757,11 @@ void Editor::onFrame(float dt) {
     }
     updateViewportCamera(dt);
     updatePlayMouse();
+    {
+        SD_PROFILE_SCOPE("UI Editor panel");
+        drawUiEditor(*this); // UiEditor.cpp: a tab beside the viewport
+    }
+    updateUiEditor(*this, dt); // its documents over the game in Play
     if (panels().hierarchy) {
         SD_PROFILE_SCOPE("Hierarchy panel");
         drawHierarchy(*this);

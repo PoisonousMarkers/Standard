@@ -19,6 +19,7 @@
 #include "ScriptTools.h"
 #include "Theme.h"
 #include "Thumbnails.h"
+#include "UiEditor.h"
 #include <SDL3/SDL.h>
 #include <imgui.h>
 #include <imgui_internal.h> // BeginDragDropTargetCustom
@@ -77,6 +78,7 @@ const KindInfo& kindInfo(AssetKind kind) {
         {"Data", "Data", ICON_FA_FILE_CODE, ImVec4(0.55f, 0.80f, 0.84f, 1.0f)},
         {"Script", "Scripts", ICON_FA_CODE, ImVec4(0.98f, 0.82f, 0.36f, 1.0f)},
         {"Material", "Materials", ICON_FA_PALETTE, ImVec4(0.95f, 0.52f, 0.78f, 1.0f)},
+        {"UI Document", "UI", ICON_FA_OBJECT_GROUP, ImVec4(0.40f, 0.85f, 0.78f, 1.0f)},
         {"File", "Files", ICON_FA_FILE, ImVec4(0.62f, 0.64f, 0.68f, 1.0f)},
     };
     return kInfo[static_cast<int>(kind)];
@@ -157,7 +159,7 @@ void splitName(const std::string& name, bool isDir, std::string& stem, std::stri
     ext.clear();
     if (isDir) return;
     const std::string low = lowerCopy(name);
-    for (const char* compound : {".scene.json", ".prefab.json", ".material.json", ".autosave.json"})
+    for (const char* compound : {".scene.json", ".prefab.json", ".material.json", ".ui.json", ".autosave.json"})
         if (endsWith(low, compound) && name.size() > std::strlen(compound)) {
             stem = name.substr(0, name.size() - std::strlen(compound));
             ext = name.substr(stem.size());
@@ -541,6 +543,21 @@ void newMaterialFile(Editor& ed) {
     startRename(path);
 }
 
+// A UI document from the template, in the current folder, then rename it in place.
+void newUiFile(Editor& ed) {
+    BrowserState& st = state();
+    const std::string rel = createUiDocument(ed, writableFolder(st), "New UI");
+    if (rel.empty()) return;
+    const std::string path = ed.assetAbsolute(rel);
+    if (st.current == kMeshesFolder) goTo(st.root);
+    st.search.clear();
+    st.kindFilter = -1;
+    invalidateListings();
+    selectOnly(path);
+    st.scrollTo = path;
+    startRename(path);
+}
+
 bool renameFile(Editor& ed, const std::string& path, const std::string& newStem) {
     std::error_code ec;
     const bool isDir = fs::is_directory(path, ec);
@@ -681,6 +698,7 @@ void openItem(Editor& ed, const Item& item) {
         else startSoundPreview(ed, item.path);
         break;
     case AssetKind::Script: openInExternalEditor(ed, item.path, 1); break;
+    case AssetKind::UiDocument: openUiDocument(ed, item.path); break; // UiEditor.cpp
     case AssetKind::Material: {
         // Onto the selected renderers (values are copied in).
         std::vector<Entity> targets;
@@ -801,6 +819,7 @@ void itemTooltip(Editor& ed, const Item& item) {
                        : item.kind == AssetKind::Sound   ? "Click the play button or double-click to preview; drag onto a Sound field"
                        : item.kind == AssetKind::Script  ? "Double-click to open in the script editor; drag onto a Script field"
                        : item.kind == AssetKind::Material ? "Double-click to apply to the selection; drag onto a material preview"
+                       : item.kind == AssetKind::UiDocument ? "Double-click to open in the UI Editor"
                                                          : nullptr;
     if (hint) ImGui::TextDisabled("%s", hint);
     ImGui::EndTooltip();
@@ -919,6 +938,9 @@ void itemContextMenu(Editor& ed, const Item& item, ItemEvents& events) {
     case AssetKind::Material:
         if (entry(ICON_FA_PALETTE, "Apply to Selection", "Enter", !many && editing)) events.open = &item;
         break;
+    case AssetKind::UiDocument:
+        if (entry(ICON_FA_OBJECT_GROUP, "Open in UI Editor", "Enter", !many)) events.open = &item;
+        break;
     default: break;
     }
     if (recursiveView(st) || item.kind == AssetKind::Folder) {
@@ -945,6 +967,7 @@ void createMenuItems(Editor& ed) {
     if (ImGui::MenuItemEx("New Scene", icons ? ICON_FA_MOUNTAIN_SUN : nullptr)) newScene(ed);
     if (ImGui::MenuItemEx("New Script", icons ? ICON_FA_CODE : nullptr)) newScriptFile(ed);
     if (ImGui::MenuItemEx("New Material", icons ? ICON_FA_PALETTE : nullptr)) newMaterialFile(ed);
+    if (ImGui::MenuItemEx("New UI", icons ? ICON_FA_OBJECT_GROUP : nullptr)) newUiFile(ed);
     const Entity selected = ed.isSelectedValid() ? ed.selected() : kNullEntity;
     const std::string label = selected != kNullEntity ? "Prefab from '" + ed.entityLabel(selected) + "'" : std::string("Prefab from Selection");
     if (ImGui::MenuItemEx(label.c_str(), icons ? ICON_FA_CUBES : nullptr, nullptr, false, selected != kNullEntity && !ed.playing())) {
@@ -1518,7 +1541,7 @@ void toolbar(Editor& ed) {
     };
     chip("All", nullptr, pal.accent, -1);
     for (AssetKind kind : {AssetKind::Model, AssetKind::Texture, AssetKind::Material, AssetKind::Scene, AssetKind::Prefab,
-                           AssetKind::Script, AssetKind::Sound, AssetKind::Data}) {
+                           AssetKind::UiDocument, AssetKind::Script, AssetKind::Sound, AssetKind::Data}) {
         const KindInfo& info = kindInfo(kind);
         // Stop adding chips when they would run into the sort control.
         if (ImGui::GetCursorScreenPos().x + ImGui::CalcTextSize(info.plural).x + 60.0f * s > right - 150.0f * s) break;

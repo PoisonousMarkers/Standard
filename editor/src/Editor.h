@@ -43,7 +43,7 @@ enum class NotifyKind { Info, Success, Warning, Error };
 enum class PaletteMode { Commands, GoTo, Scenes, Place, FindEntity };
 
 // What a project file is to the editor (by its name).
-enum class AssetKind { Folder, Scene, Prefab, Model, Texture, Sound, Data, Script, Material, Other };
+enum class AssetKind { Folder, Scene, Prefab, Model, Texture, Sound, Data, Script, Material, UiDocument, Other };
 AssetKind assetKind(const std::string& fileName); // never Folder
 inline constexpr const char* kPrefabExtension = ".prefab.json";
 inline constexpr const char* kMaterialExtension = ".material.json"; // MaterialEditor.h
@@ -927,7 +927,7 @@ std::string formatLogLines(const std::vector<u64>& seqs);
 // Visibility toggles for the View menu.
 struct PanelVisibility {
     bool hierarchy = true, inspector = true, assets = true, console = true, scene = true, stats = false, render = true, gameData = true, flags = true,
-         history = false, audioMixer = false, navigation = false, profiler = false;
+         history = false, audioMixer = false, navigation = false, profiler = false, uiEditor = false;
 };
 PanelVisibility& panels();
 

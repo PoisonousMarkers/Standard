@@ -7,6 +7,7 @@
 #include "BuildDialog.h"
 #include "ParticleWidgets.h"
 #include "Theme.h"
+#include "UiEditor.h"
 #include "rhi/GpuDevice.h"
 #include <SDL3/SDL.h>
 #include <imgui.h>
@@ -46,6 +47,7 @@ const PanelInfo kPanels[] = {
     {kAudioMixerWindow, "Audio Mixer", ICON_FA_SLIDERS, &PanelVisibility::audioMixer},
     {kNavigationWindow, "Navigation", ICON_FA_ROUTE, &PanelVisibility::navigation},
     {kProfilerWindow, "Profiler", ICON_FA_STOPWATCH, &PanelVisibility::profiler},
+    {kUiEditorWindow, "UI Editor", ICON_FA_OBJECT_GROUP, &PanelVisibility::uiEditor},
 };
 
 std::string lowerCopy(std::string s) {
@@ -227,7 +229,10 @@ void Editor::registerCommands() {
     r.add({.id = "file.open", .label = "Open Scene...", .category = "File", .icon = ICON_FA_FOLDER_OPEN, .shortcut = "Ctrl+O",
            .chord = ImGuiMod_Ctrl | ImGuiKey_O, .run = [](Editor& ed) { ed.openCommandPalette(PaletteMode::Scenes); }});
     r.add({.id = "file.save", .label = "Save Scene", .category = "File", .icon = ICON_FA_FLOPPY_DISK, .shortcut = "Ctrl+S",
-           .chord = ImGuiMod_Ctrl | ImGuiKey_S, .run = [](Editor& ed) { ed.saveScene(); }});
+           .chord = ImGuiMod_Ctrl | ImGuiKey_S, .run = [](Editor& ed) {
+               if (uiEditorHasFocus()) saveUiDocument(ed); // the UI Editor has the keyboard: its document
+               else ed.saveScene();
+           }});
     r.add({.id = "file.saveAs", .label = "Save Scene As...", .category = "File", .icon = ICON_FA_FILE_EXPORT,
            .shortcut = "Ctrl+Shift+S", .chord = ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S,
            .run = [](Editor& ed) { ed.requestSaveAs(); }});
@@ -252,24 +257,48 @@ void Editor::registerCommands() {
 
     // Edit
     r.add({.id = "edit.undo", .label = "Undo", .category = "Edit", .icon = ICON_FA_ROTATE_LEFT, .shortcut = "Ctrl+Z",
-           .chord = ImGuiMod_Ctrl | ImGuiKey_Z, .repeat = true, .run = [](Editor& ed) { ed.undo(); },
-           .enabled = [](Editor& ed) { return ed.canUndo() && !ed.playing(); }});
+           .chord = ImGuiMod_Ctrl | ImGuiKey_Z, .repeat = true,
+           .run = [](Editor& ed) {
+               if (uiEditorHasFocus()) uiUndo(ed); // UI Editor: its document's own history
+               else ed.undo();
+           },
+           .enabled = [](Editor& ed) { return uiEditorHasFocus() ? uiCanUndo() : ed.canUndo() && !ed.playing(); }});
     r.add({.id = "edit.redo", .label = "Redo", .category = "Edit", .icon = ICON_FA_ROTATE_RIGHT, .shortcut = "Ctrl+Y",
            .chord = ImGuiMod_Ctrl | ImGuiKey_Y, .chord2 = ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z, .repeat = true,
-           .run = [](Editor& ed) { ed.redo(); }, .enabled = [](Editor& ed) { return ed.canRedo() && !ed.playing(); }});
+           .run = [](Editor& ed) {
+               if (uiEditorHasFocus()) uiRedo(ed);
+               else ed.redo();
+           },
+           .enabled = [](Editor& ed) { return uiEditorHasFocus() ? uiCanRedo() : ed.canRedo() && !ed.playing(); }});
     // Selection commands act on everything selected (Selection.cpp). Del, F, Ctrl+A and Esc
     // have no chord here: the viewport and the hierarchy handle those keys while they are
     // hovered / focused (so Esc still closes popups and Ctrl+A in the hierarchy can take
     // the search filter into account); the shortcut text is for menus and the palette.
     r.add({.id = "edit.copy", .label = "Copy", .category = "Edit", .icon = ICON_FA_COPY, .shortcut = "Ctrl+C",
-           .chord = ImGuiMod_Ctrl | ImGuiKey_C, .run = [](Editor& ed) { ed.copySelection(); },
-           .enabled = [](Editor& ed) { return ed.isSelectedValid() && !consoleHasFocus(); }});
+           .chord = ImGuiMod_Ctrl | ImGuiKey_C,
+           .run = [](Editor& ed) {
+               if (uiEditorHasFocus()) uiCopySelection();
+               else ed.copySelection();
+           },
+           .enabled = [](Editor& ed) { return uiEditorHasFocus() ? !uiSelection().empty() : ed.isSelectedValid() && !consoleHasFocus(); }});
     r.add({.id = "edit.paste", .label = "Paste", .category = "Edit", .icon = ICON_FA_PASTE, .shortcut = "Ctrl+V",
-           .chord = ImGuiMod_Ctrl | ImGuiKey_V, .run = [](Editor& ed) { ed.paste(); }});
+           .chord = ImGuiMod_Ctrl | ImGuiKey_V, .run = [](Editor& ed) {
+               if (uiEditorHasFocus()) uiPaste(ed);
+               else ed.paste();
+           }});
     r.add({.id = "edit.duplicate", .label = "Duplicate", .category = "Edit", .icon = ICON_FA_CLONE, .shortcut = "Ctrl+D",
-           .chord = ImGuiMod_Ctrl | ImGuiKey_D, .run = [](Editor& ed) { ed.duplicateSelection(); }, .enabled = hasSelection});
+           .chord = ImGuiMod_Ctrl | ImGuiKey_D,
+           .run = [](Editor& ed) {
+               if (uiEditorHasFocus()) uiDuplicateSelection(ed);
+               else ed.duplicateSelection();
+           },
+           .enabled = [](Editor& ed) { return uiEditorHasFocus() ? !uiSelection().empty() : ed.isSelectedValid(); }});
     r.add({.id = "edit.delete", .label = "Delete", .category = "Edit", .icon = ICON_FA_TRASH_CAN, .shortcut = "Del",
-           .run = [](Editor& ed) { ed.deleteSelection(); }, .enabled = hasSelection});
+           .run = [](Editor& ed) {
+               if (uiEditorHasFocus()) uiDeleteSelection(ed);
+               else ed.deleteSelection();
+           },
+           .enabled = [](Editor& ed) { return uiEditorHasFocus() ? !uiSelection().empty() : ed.isSelectedValid(); }});
     r.add({.id = "edit.group", .label = "Group", .category = "Edit", .icon = ICON_FA_OBJECT_GROUP, .shortcut = "Ctrl+G",
            .chord = ImGuiMod_Ctrl | ImGuiKey_G, .run = [](Editor& ed) { ed.groupSelection(); }, .enabled = hasSelection});
     r.add({.id = "edit.focus", .label = "Frame Selected", .category = "Edit", .icon = ICON_FA_LOCATION_CROSSHAIRS,
@@ -606,6 +635,8 @@ void Editor::registerCommands() {
            .run = [](Editor& ed) { ed.m_showDemo = !ed.m_showDemo; }, .checked = [](Editor& ed) { return ed.m_showDemo; }});
 
     // Help
+    registerUiEditorCommands(*this); // UiEditor.cpp
+
     r.add({.id = "help.shortcuts", .label = "Keyboard Shortcuts", .category = "Help", .icon = ICON_FA_KEYBOARD, .shortcut = "F1",
            .chord = ImGuiKey_F1, .run = [](Editor& ed) { ed.showShortcuts(!ed.m_showShortcuts); },
            .checked = [](Editor& ed) { return ed.m_showShortcuts; }});
@@ -730,6 +761,7 @@ void Editor::drawDockspace() {
         ImGui::DockBuilderDockWindow(kGameDataWindow, bottomNode);
         ImGui::DockBuilderDockWindow(kFlagsWindow, bottomNode);
         ImGui::DockBuilderDockWindow(kViewportWindow, main);
+        ImGui::DockBuilderDockWindow(kUiEditorWindow, main); // a tab beside the viewport
         // Open with Inspector and Assets as the visible tabs (the node shows its last docked window otherwise).
         if (ImGuiDockNode* n = ImGui::DockBuilderGetNode(right)) n->SelectedTabId = ImHashStr(kInspectorWindow);
         if (ImGuiDockNode* n = ImGui::DockBuilderGetNode(bottomNode)) n->SelectedTabId = ImHashStr(kAssetsWindow);
@@ -777,6 +809,7 @@ void Editor::drawMenuBar() {
     }
     if (beginMenu("File")) {
         item("file.new");
+        item("ui.new", "New UI");
         item("file.open");
         item("file.reopenClosed");
         if (ImGui::BeginMenuEx("Open Recent", theme::fonts().icons ? ICON_FA_CLOCK_ROTATE_LEFT : nullptr,

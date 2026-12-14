@@ -36,6 +36,9 @@
 // temp folder), --close-prompt (also asks to close the unsaved one), --tag-demo (tags and layers on a few
 // entities, the Keeper selected), --hierarchy-search TEXT, --palette find (the Find Entity palette),
 // --profiler (the Profiler panel) [--profiler-select N: inspect an older frame at editor frame N].
+// UI Editor: --ui-doc FILE (open a .ui.json; repeat for more tabs), --ui-screen WxH, --ui-zoom F (0 = fit),
+// --ui-select NAMES (comma-separated), --ui-maximize, --ui-anchor-popup (the anchor preset grid), --ui-preview,
+// --ui-show-in-play (with --autoplay: the document over the running game).
 //
 // This app also registers a tiny example game so Play does something: entities
 // with Spin rotate, Bob makes them float, and the entity named "Player" moves
@@ -56,6 +59,7 @@
 #include "RemoteControl.h"
 #include "Theme.h"
 #include "Thumbnails.h"
+#include "UiEditor.h"
 #include "scene/SceneRegistry.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -2048,6 +2052,143 @@ void runSelfTest(editor::Editor& ed) {
         ed.clearSelection();
     }
 
+    // UI Editor: documents, widgets, layout edits with undo, anchors, save / load, preview.
+    {
+        namespace fs = std::filesystem;
+        const std::string dir = (fs::temp_directory_path() / "sd-ui-selftest").generic_string();
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        const std::string path = editor::createUiDocument(ed, dir, "Menu");
+        check(!path.empty() && fs::exists(path) && path.ends_with("Menu.ui.json"), "ui: create a document");
+        check(editor::createUiDocument(ed, dir, "Menu").ends_with("Menu 2.ui.json"), "ui: new documents get unique names");
+        check(editor::openUiDocument(ed, path) && editor::uiDocumentCount() >= 1 && editor::uiDocRoot(), "ui: open the document");
+        editor::uiSetScreenSize({1920.0f, 1080.0f});
+        UiNode* root = editor::uiDocRoot();
+        const size_t rootKids = root ? root->children().size() : 0;
+        UiNode* panel = editor::uiAddWidget(ed, "column", root);
+        UiNode* button = editor::uiAddWidget(ed, "button", root);
+        UiNode* label = editor::uiAddWidget(ed, "label", root);
+        UiNode* slider = editor::uiAddWidget(ed, "slider", panel);
+        check(panel && button && label && slider && root->children().size() == rootKids + 3 && slider->parent() == panel &&
+                  !slider->layout.absolute && button->layout.absolute,
+              "ui: add widgets (absolute in the root, in the flow of a column)");
+        check(button && button->id() == "Button2" && editor::uiAddWidget(ed, "button", root)->id() == "Button3",
+              "ui: added widgets get unique names");
+        editor::uiUndo(ed);
+        root = editor::uiDocRoot(); // undo rebuilds the tree
+        button = root->find("Button2");
+        check(button && !root->find("Button3"), "ui: undo add");
+        // Reparent: the label goes into the column (flow) at the front, then back; undo restores it.
+        panel = root->find("Column");
+        label = root->find("Label");
+        check(editor::uiReparent(ed, label, panel, 0) && label->parent() == panel && panel->children().front().get() == label,
+              "ui: reparent into a container at an index");
+        check(!editor::uiReparent(ed, panel, label), "ui: reparent refuses a cycle");
+        editor::uiUndo(ed);
+        root = editor::uiDocRoot(); // undo rebuilds the tree
+        label = root->find("Label");
+        check(label && label->parent() == root, "ui: undo reparent");
+        // Move / resize the button; a drag (same merge key) is one undo step.
+        button = root->find("Button2");
+        editor::uiLayoutNow();
+        const UiRect r0 = editor::uiNodeRect(button);
+        editor::uiSetRect(ed, button, {r0.pos + vec2(10.0f, 0.0f), r0.size}, "drag");
+        editor::uiSetRect(ed, button, {r0.pos + vec2(40.0f, 30.0f), r0.size}, "drag");
+        editor::uiEndMerge();
+        editor::uiLayoutNow();
+        UiRect r1 = editor::uiNodeRect(button);
+        check(glm::length(r1.pos - (r0.pos + vec2(40.0f, 30.0f))) < 0.6f && glm::length(r1.size - r0.size) < 0.01f, "ui: move");
+        editor::uiSetRect(ed, button, {r1.pos, r1.size + vec2(60.0f, 20.0f)}, "resize");
+        editor::uiEndMerge();
+        editor::uiLayoutNow();
+        check(glm::length(editor::uiNodeRect(button).size - (r0.size + vec2(60.0f, 20.0f))) < 0.6f, "ui: resize");
+        editor::uiUndo(ed);
+        root = editor::uiDocRoot(); // undo rebuilds the tree
+        button = root->find("Button2");
+        editor::uiLayoutNow();
+        check(glm::length(editor::uiNodeRect(button).size - r0.size) < 0.6f, "ui: undo resize");
+        editor::uiUndo(ed);
+        root = editor::uiDocRoot(); // undo rebuilds the tree
+        button = root->find("Button2");
+        editor::uiLayoutNow();
+        check(glm::length(editor::uiNodeRect(button).pos - r0.pos) < 0.6f, "ui: a merged drag undoes in one step");
+        editor::uiRedo(ed);
+        root = editor::uiDocRoot(); // undo rebuilds the tree
+        button = root->find("Button2");
+        editor::uiLayoutNow();
+        check(glm::length(editor::uiNodeRect(button).pos - r1.pos) < 0.6f && editor::uiCanUndo(), "ui: redo move");
+        // Anchor preset: bottom-right keeping the position, then centre moving to the anchor.
+        r1 = editor::uiNodeRect(button);
+        editor::uiApplyAnchorPreset(ed, button, 2, 2, true);
+        editor::uiLayoutNow();
+        check(button->layout.anchor == vec2(1.0f) && button->layout.pivot == vec2(1.0f) &&
+                  glm::length(editor::uiNodeRect(button).pos - r1.pos) < 1.5f, // offsets are whole pixels
+              "ui: anchor preset keeps the node in place");
+        editor::uiApplyAnchorPreset(ed, button, 3, 1, false);
+        editor::uiLayoutNow();
+        check(button->layout.width.unit == UiUnit::Fill && std::fabs(editor::uiNodeRect(button).size.x - root->rect().size.x) < 1.0f &&
+                  std::fabs(editor::uiNodeRect(button).center().y - root->rect().center().y) < 1.0f,
+              "ui: stretch / centre preset");
+        editor::uiUndo(ed);
+        root = editor::uiDocRoot(); // undo rebuilds the tree
+        button = root->find("Button2");
+        check(button->layout.anchor == vec2(1.0f), "ui: undo anchor preset");
+        // Duplicate and delete.
+        editor::uiSelect(button);
+        const std::vector<UiNode*> dup = editor::uiDuplicateSelection(ed);
+        check(dup.size() == 1 && dup[0]->id() != "Button2" && root->find(dup[0]->id()), "ui: duplicate");
+        const std::string dupName = dup.empty() ? std::string() : dup[0]->id();
+        editor::uiDeleteSelection(ed);
+        check(!root->find(dupName), "ui: delete");
+        editor::uiUndo(ed);
+        root = editor::uiDocRoot(); // undo rebuilds the tree
+        check(root->find(dupName), "ui: undo delete");
+        // Save, close, reopen: the same document.
+        root->find("Button2")->setText("Resume");
+        editor::uiChanged();
+        check(editor::uiDocumentDirty(editor::activeUiDocument()), "ui: edits mark the document unsaved");
+        const std::string before = ui::saveDocument(*root, *editor::uiDocInfo()).dump();
+        check(editor::saveUiDocument(ed) && !editor::uiDocumentDirty(editor::activeUiDocument()), "ui: save");
+        check(editor::closeUiDocument(ed, editor::activeUiDocument()), "ui: close a saved document without asking");
+        check(editor::openUiDocument(ed, path) && editor::uiDocRoot() &&
+                  ui::saveDocument(*editor::uiDocRoot(), *editor::uiDocInfo()).dump() == before &&
+                  editor::uiDocRoot()->find("Button2")->text() == "Resume",
+              "ui: save / load round trip");
+        {
+            UiContext game;
+            ui::DocumentInfo info;
+            std::string error;
+            UiNode* loaded = ui::loadDocumentFile(path, game.root(), {}, &info, &error);
+            check(loaded && loaded->find("Slider") && loaded->find("Column") && info.reference == vec2(1920.0f, 1080.0f),
+                  "ui: a game loads the saved document");
+        }
+        // Preview: a click on the button fires; leaving the preview restores the document.
+        root = editor::uiDocRoot();
+        editor::uiSetPreview(ed, true);
+        editor::uiLayoutNow();
+        const vec2 c = editor::uiNodeRect(root->find("Button2")).center();
+        editor::uiPreviewPointer(c, false);
+        editor::uiPreviewPointer(c, true);
+        editor::uiPreviewPointer(c, false);
+        check(editor::uiPreview() && editor::uiPreviewClicks() == 1 && editor::uiPreviewLog().find("Clicked") != std::string::npos,
+              "ui: preview button click fires");
+        UiNode* s = editor::uiDocRoot()->find("Slider");
+        editor::uiLayoutNow();
+        const UiRect sr = editor::uiNodeRect(s);
+        editor::uiPreviewPointer(sr.pos + vec2(sr.size.x * 0.9f, sr.size.y * 0.5f), false);
+        editor::uiPreviewPointer(sr.pos + vec2(sr.size.x * 0.9f, sr.size.y * 0.5f), true);
+        editor::uiPreviewPointer(sr.pos + vec2(sr.size.x * 0.9f, sr.size.y * 0.5f), false);
+        check(s->value() > 0.6f, "ui: preview drags a slider");
+        editor::uiSetPreview(ed, false);
+        check(!editor::uiPreview() && editor::uiDocRoot()->find("Slider")->value() < 0.6f &&
+                  !editor::uiDocumentDirty(editor::activeUiDocument()),
+              "ui: leaving the preview restores the document");
+        const Image thumb = editor::renderUiThumbnail(ed, path, 128);
+        check(thumb.width == 128 && thumb.height == 72 && !thumb.pixels.empty(), "ui: thumbnail");
+        while (editor::uiDocumentCount() > 0) editor::closeUiDocument(ed, 0, true);
+        fs::remove_all(dir, ec);
+    }
+
     std::remove(tmp.c_str());
     // The rest needs frames to pass (a step, a build's output): runSelfTestFrames.
     runSelfTestFrames(ed);
@@ -2253,6 +2394,24 @@ int main(int argc, char** argv) {
     float timeScale = 0.0f;
     for (int i = 1; i < argc; ++i)
         if (!std::strcmp(argv[i], "--self-test")) selfTest = true;
+    // UI Editor captures (see the comment at the top).
+    std::vector<std::string> uiDocs;
+    std::string uiSelectNames;
+    vec2 uiScreen{0.0f};
+    float uiZoom = -1.0f;
+    bool uiPreviewOn = false, uiShowInPlay = false, uiAnchorPopup = false, uiMaximize = false;
+    for (int i = 1; i < argc; ++i) {
+        if (!std::strcmp(argv[i], "--ui-doc") && i + 1 < argc) uiDocs.push_back(argv[++i]);
+        else if (!std::strcmp(argv[i], "--ui-select") && i + 1 < argc) uiSelectNames = argv[++i];
+        else if (!std::strcmp(argv[i], "--ui-screen") && i + 1 < argc) {
+            int w = 0, h = 0;
+            if (std::sscanf(argv[++i], "%dx%d", &w, &h) == 2) uiScreen = vec2(static_cast<float>(w), static_cast<float>(h));
+        } else if (!std::strcmp(argv[i], "--ui-zoom") && i + 1 < argc) uiZoom = static_cast<float>(std::atof(argv[++i]));
+        else if (!std::strcmp(argv[i], "--ui-preview")) uiPreviewOn = true;
+        else if (!std::strcmp(argv[i], "--ui-show-in-play")) uiShowInPlay = true;
+        else if (!std::strcmp(argv[i], "--ui-anchor-popup")) uiAnchorPopup = true;
+        else if (!std::strcmp(argv[i], "--ui-maximize")) uiMaximize = true;
+    }
     std::string selectName, selectMany, hideNames, lockNames, gameDataTab, palette, paletteQuery, theme, notifyText, menu;
     bool rebuildExample = false, gizmoCenter = false, showPrefs = false, showShortcuts = false;
     editor::AssetBrowserView assetView;
@@ -2679,6 +2838,22 @@ int main(int argc, char** argv) {
                 editor::setNavTestPoint(ed, 1, {5.5f, 0.0f, -5.0f});
             }
             ed.viewport().navPathTool = navPathTool;
+        }
+        if (!uiDocs.empty()) {
+            if (uiScreen.x > 0.0f) editor::uiSetScreenSize(uiScreen);
+            for (const std::string& doc : uiDocs) editor::openUiDocument(ed, doc);
+            editor::uiLayoutNow();
+            if (uiZoom >= 0.0f) editor::uiSetZoom(uiZoom);
+            for (size_t start = 0; !uiSelectNames.empty() && start <= uiSelectNames.size();) {
+                size_t comma = uiSelectNames.find(',', start);
+                if (comma == std::string::npos) comma = uiSelectNames.size();
+                if (UiNode* n = editor::uiDocRoot()->find(uiSelectNames.substr(start, comma - start))) editor::uiSelect(n, start > 0);
+                start = comma + 1;
+            }
+            if (uiAnchorPopup) editor::uiOpenAnchorPresets();
+            if (uiPreviewOn) editor::uiSetPreview(ed, true);
+            if (uiShowInPlay) editor::uiSetShowInPlay(true);
+            if (uiMaximize) editor::uiSetMaximized(true);
         }
         if (selfTest) runSelfTest(ed);
     };
