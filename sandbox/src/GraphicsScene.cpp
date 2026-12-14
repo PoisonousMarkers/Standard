@@ -378,9 +378,9 @@ void GraphicsScene::onEnter() {
     environment.sun = true;
     environment.sunDirection = glm::normalize(vec3(3.8f, -3.7f, 0.4f));
     environment.sunColor = color::hex(0x8fb0ff);
-    environment.sunIntensity = 2.2f;
+    environment.sunIntensity = 1.6f;
     environment.sunAngle = 0.55f;
-    environment.sunVolumetric = 3.0f;
+    environment.sunVolumetric = 1.8f;
 
     // A dim red ember in the far corner for colour contrast.
     PointLightComponent ember;
@@ -426,6 +426,11 @@ void GraphicsScene::onEnter() {
             environment.fogNoise = 0.3f;
             environment.fogDensity = 0.004f;
             environment.fogColor = color::hex(0x5d6c80);
+            environment.ambient = color::hex(0x2a3442);
+            environment.post.exposureTarget = 0.18f;
+            environment.post.vignette = 0.2f;
+            environment.post.shadowTint = vec3(0.0f);
+            environment.post.highlightTint = vec3(0.0f);
         }
         if (has("bench")) {
             // Time each quality preset (run with --novsync), log the averages, quit.

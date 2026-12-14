@@ -90,6 +90,13 @@ float4 main(PSInput input) : SV_Target0 {
     float3 sunLight = SunColor.rgb * INV_PI;
     float3 viewT;
     float3 sky = atmosphere(dir, sunDir, SkyParams.z, viewT) * sunLight * 24.0;
+    // Far ground fades into the haze at the horizon instead of ending on a hard band.
+    if (dir.y < 0.0) {
+        float3 horizonDir = normalize(float3(dir.x, 0.002, dir.z));
+        float3 horizonT;
+        float3 horizon = atmosphere(horizonDir, sunDir, SkyParams.z, horizonT) * sunLight * 24.0;
+        sky = lerp(horizon, sky, smoothstep(0.0, 0.12, -dir.y));
+    }
 
     // Sun disk with limb darkening, kept within a range bloom can handle.
     float cosR = cos(max(SunParams.z, 0.002));
@@ -97,7 +104,7 @@ float4 main(PSInput input) : SV_Target0 {
     if (mu > cosR) {
         float r = saturate((1.0 - mu) / (1.0 - cosR));
         float limb = 1.0 - 0.6 * (1.0 - sqrt(1.0 - r * r));
-        sky += viewT * sunLight * 60.0 * limb;
+        sky += viewT * sunLight * 2000.0 * limb;  // bright enough for bloom to make a glow
     }
     return float4(sky * SkyParams.y, 1.0);
 }
