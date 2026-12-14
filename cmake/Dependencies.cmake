@@ -53,7 +53,38 @@ FetchContent_Declare(fastgltf
   GIT_TAG v1.0.2
   GIT_SHALLOW TRUE)
 
-FetchContent_MakeAvailable(SDL3 glm EnTT spdlog stb fastgltf nlohmann_json)
+# --- Jolt Physics: rigid bodies, queries, character controller (MIT) -------------
+# Its CMake project lives in Build/. Samples, tests and the viewer are only built
+# when Jolt is the top-level project, so nothing else needs switching off.
+option(SD_PHYSICS_AVX2 "Compile Jolt (and the engine) for AVX2/FMA CPUs instead of the SSE4.2 baseline" OFF)
+set(DOUBLE_PRECISION OFF CACHE BOOL "" FORCE)
+set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF CACHE BOOL "" FORCE) # /MD like every other target
+set(INTERPROCEDURAL_OPTIMIZATION OFF CACHE BOOL "" FORCE)    # LTO objects would not link with ours
+set(ENABLE_ALL_WARNINGS OFF CACHE BOOL "" FORCE)             # no -Werror on a dependency
+set(GENERATE_DEBUG_SYMBOLS OFF CACHE BOOL "" FORCE)          # the build type decides
+set(FLOATING_POINT_EXCEPTIONS_ENABLED OFF CACHE BOOL "" FORCE)
+set(CPP_RTTI_ENABLED ON CACHE BOOL "" FORCE)                 # the engine derives from Jolt classes with RTTI on
+set(CPP_EXCEPTIONS_ENABLED ON CACHE BOOL "" FORCE)
+set(DEBUG_RENDERER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
+set(PROFILER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
+set(ENABLE_OBJECT_STREAM OFF CACHE BOOL "" FORCE)
+set(ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+set(JPH_USE_DX12 OFF CACHE BOOL "" FORCE)                    # GPU compute backends: unused
+set(JPH_USE_VK OFF CACHE BOOL "" FORCE)
+set(JPH_USE_MTL OFF CACHE BOOL "" FORCE)
+set(JPH_USE_CPU_COMPUTE OFF CACHE BOOL "" FORCE)
+foreach(isa USE_AVX USE_AVX2 USE_LZCNT USE_TZCNT USE_F16C USE_FMADD)
+  set(${isa} ${SD_PHYSICS_AVX2} CACHE BOOL "" FORCE)
+endforeach()
+set(USE_AVX512 OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(JoltPhysics
+  GIT_REPOSITORY https://github.com/jrouwe/JoltPhysics.git
+  GIT_TAG v5.7.0
+  GIT_SHALLOW TRUE
+  SOURCE_SUBDIR Build
+  SYSTEM)
+
+FetchContent_MakeAvailable(SDL3 glm EnTT spdlog stb fastgltf nlohmann_json JoltPhysics)
 
 add_library(stb INTERFACE)
 target_include_directories(stb SYSTEM INTERFACE ${stb_SOURCE_DIR})

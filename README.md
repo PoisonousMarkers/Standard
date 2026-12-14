@@ -23,7 +23,7 @@ ctest --preset windows-debug
 .\build\windows\bin\Debug\sandbox.exe
 ```
 
-Or open the folder in Visual Studio (File > Open > Folder), pick the `windows` preset, choose `sandbox.exe` as the startup item and press F5. All libraries (SDL3, GLM, EnTT, spdlog, stb, fastgltf, doctest) are downloaded by CMake on the first configure, which takes a few minutes.
+Or open the folder in Visual Studio (File > Open > Folder), pick the `windows` preset, choose `sandbox.exe` as the startup item and press F5. All libraries (SDL3, GLM, EnTT, spdlog, stb, fastgltf, Jolt Physics, doctest) are downloaded by CMake on the first configure, which takes a few minutes.
 
 ## Build (Linux)
 
@@ -131,7 +131,7 @@ Reloads run at the start of a frame and are logged at info level. Games read ass
 
 ## Sandbox controls
 
-WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), T pop the player (tween), M fade music, C crossfade between two music loops, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, 1 back), Esc quit. `SD_SANDBOX_SCENE=walk` or `title` picks the starting scene.
+WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), T pop the player (tween), M fade music, C crossfade between two music loops, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, 1 back), 3 physics playground (WASD + mouse, Shift run, F or right mouse jump, Space or left mouse throw a ball, R reset, F1 free camera, 1 back), Esc quit. `SD_SANDBOX_SCENE=walk`, `physics` or `title` picks the starting scene.
 
 Command line: `--frames N` quits after N frames, `--capture out.png` saves the last frame, `--novsync`, `--hidden`, `--gpu-debug`. Set `SD_GPU_DRIVER=vulkan` or `direct3d12` to force a backend.
 
@@ -148,6 +148,7 @@ engine/src/
   scene/     World (EnTT registry), built-in components, interpolated rendering
   app/       Application main loop and Scene base class
   debug/     free-fly camera
+  physics/   rigid bodies, raycasts, contact events and a walking character controller (Jolt Physics, hidden behind sd:: types)
   audio/     WAV loading, one-shot sounds, looping music with fades and crossfades, ambience (SDL3 audio streams)
   assets/    asset paths and file loading, hot reload (AssetWatcher)
   scene/     also Reflection (component registry), SceneFile (JSON scenes), SceneRegistry (scene types for Play)
@@ -215,6 +216,44 @@ tweens.cancel(tick);
 ```
 
 `to()` holds a raw reference: the target must outlive the tween or the tween must be cancelled.
+
+## Physics
+
+Rigid-body physics is [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT) behind the engine's own types; game code never sees a Jolt header. Every `Scene` has a `physics()` world. An entity with `Transform` + `RigidBody` + `CollisionShape` gets a body; the Application steps the simulation after each `fixedUpdate` and writes the result back into the `Transform`, so rendering interpolates as usual. Scenes that use no physics pay nothing.
+
+```cpp
+void onEnter() override {
+    World& w = world();
+    Entity floor = w.create(Transform{{0, -0.5f, 0}});
+    w.add<RigidBody>(floor, RigidBody::fixed());                       // static level geometry
+    w.add<CollisionShape>(floor, CollisionShape::box({20, 0.5f, 20})); // half extents
+
+    m_crate = w.create(Transform{{0, 3, 0}});
+    w.add<MeshRenderer>(m_crate, m_cube, Material{});
+    w.add<RigidBody>(m_crate, RigidBody::dynamic(5.0f));               // 5 kg
+    w.add<CollisionShape>(m_crate, CollisionShape::box(vec3(0.5f)));
+
+    physics().setContactCallback([this](const ContactEvent& ev) {     // main thread, after each step
+        if (ev.type == ContactEvent::Type::Begin && ev.speed > 3.0f) app().audio().play(m_thud);
+    });
+}
+
+void fixedUpdate(float dt) override {
+    if (app().input().pressedSinceLastStep(SDL_SCANCODE_SPACE)) physics().addImpulse(m_crate, {0, 20, 0});
+    if (RayHit hit = physics().raycast(Ray{camera.position, camera.forward()}, 50.0f)) { /* hit.entity, hit.point, hit.normal */ }
+    m_player.fixedUpdate(wishDirection * 4.0f, jumpPressed, dt);       // CharacterController m_player{physics(), feet};
+}
+```
+
+- **Body types:** `Static` never moves; `Dynamic` is simulated; `Kinematic` is moved by gameplay through its `Transform` (or `setLinearVelocity`) and pushes dynamic bodies. Writing the `Transform` of a dynamic body teleports it; `physics().teleport` does the same without an interpolation smear.
+- **Shapes:** `box`, `sphere`, `capsule`, `convexHull(meshData)`, and `mesh(meshData)` (exact triangles, for static level geometry). Shapes scale with the entity. Physics entities should not have a `Parent`.
+- **Layers:** `RigidBody::layer` and `collidesWith` use the same `kLayer*` bits as `Collider`; raycasts take a layer mask. `isSensor` makes a trigger volume that only reports contacts.
+- **Body control:** `addForce`, `addImpulse`, `setLinearVelocity`, `setAngularVelocity`, `teleport`, `wake`; read back with `linearVelocity`, `angularVelocity`, `sleeping`.
+- **Contacts:** `ContactEvent` Begin / End per pair of entities, through the callback or polled with `physics().contacts()` after the step.
+- **`CharacterController`:** a capsule that walks on slopes and stairs, jumps, rides moving bodies and pushes dynamic ones. The sandbox's physics scene (key 3) uses it.
+- `Collider`, `World::raycast` and `FirstPersonController` are unchanged and independent of the physics world.
+
+Jolt is compiled for SSE4.2 by default; configure with `-DSD_PHYSICS_AVX2=ON` if every target machine has AVX2.
 
 ## Models from Blender
 
