@@ -808,6 +808,11 @@ void PhysicsWorld::wake(Entity e) {
     if (rec->body.type != RigidBody::Type::Static) m_impl->bodyInterface().ActivateBody(rec->id);
 }
 
+void PhysicsWorld::sleep(Entity e) {
+    SD_PHYSICS_BODY(rec, e);
+    if (rec->body.type != RigidBody::Type::Static) m_impl->bodyInterface().DeactivateBody(rec->id);
+}
+
 #undef SD_PHYSICS_BODY
 
 vec3 PhysicsWorld::linearVelocity(Entity e) const {

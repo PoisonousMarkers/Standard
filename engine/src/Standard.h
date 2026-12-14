@@ -37,6 +37,8 @@
 #include "render/Model.h"
 #include "render/Renderer.h"
 #include "render/Typewriter.h"
+#include "save/SaveGame.h"
+#include "save/SaveSystem.h"
 #include "scene/Components.h"
 #include "scene/Reflection.h"
 #include "scene/SceneFile.h"
