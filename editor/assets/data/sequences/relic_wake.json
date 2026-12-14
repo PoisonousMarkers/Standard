@@ -1,0 +1,23 @@
+{
+  "id": "relic_wake",
+  "notes": "Plays when the coin is given back to the relic.",
+  "actions": [
+    {
+      "type": "TweenLight",
+      "target": "Relic Glow",
+      "amount": 8,
+      "color": [1, 0.55, 0.2, 1],
+      "duration": 1
+    },
+    {"type": "Look", "text": "The relic flares and drops a key.", "at": 0.6},
+    {
+      "type": "TweenEmissive",
+      "target": "Relic",
+      "color": [1, 0.6, 0.2],
+      "amount": 3,
+      "at": 1,
+      "duration": 1.5
+    },
+    {"type": "SetFlag", "target": "relic_awake", "value": 1, "at": 2.5}
+  ]
+}
