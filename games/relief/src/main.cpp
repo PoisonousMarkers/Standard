@@ -18,6 +18,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <chrono>
 #include <cstring>
 #include <filesystem>
 #include <functional>
@@ -255,6 +256,7 @@ struct Options {
     char path = 'B';       // which ending the self test drives
     int speed = 1;         // simulation steps per frame (self tests default to 4)
     bool captureTitle = false; // --capture-title: save relief_title.png from the title screen and quit
+    bool perf = false;     // --perf logs frame times every 5 s (fps, 1% low, worst) per area
     int qaSeq = -1;        // --qa-ooo N: at seq N, try every interactable with every held item, then finish
 };
 Options g_options;
@@ -428,7 +430,8 @@ public:
         renderOverlay(renderer);
     }
 
-    void renderOverlay(Renderer& r) override { drawUi(r); }
+    void renderOverlay(Renderer& r) override {
+        if (g_options.perf) perfTick(); drawUi(r); }
 
 private:
     enum class Mode { Play, Cutscene, Seated, LookOnly };
@@ -3210,6 +3213,32 @@ private:
     }
 
     bool m_qaMatrixAdded = false;
+    std::vector<float> m_perfFrames, m_perfAll;
+    std::chrono::steady_clock::time_point m_perfLast{}, m_perfWindow{};
+
+    void perfTick() {
+        auto now = std::chrono::steady_clock::now();
+        if (m_perfLast.time_since_epoch().count() == 0) m_perfLast = m_perfWindow = now;
+        float ms = std::chrono::duration<float, std::milli>(now - m_perfLast).count();
+        m_perfLast = now;
+        if (ms > 0.0f) m_perfFrames.push_back(ms), m_perfAll.push_back(ms);
+        if (std::chrono::duration<float>(now - m_perfWindow).count() < 5.0f || m_perfFrames.empty()) return;
+        m_perfWindow = now;
+        auto stats = [](std::vector<float> f, const char* label, const std::string& area) {
+            std::sort(f.begin(), f.end());
+            double sum = 0;
+            for (float v : f) sum += v;
+            float avg = static_cast<float>(sum / f.size());
+            float p99 = f[std::min(f.size() - 1, static_cast<size_t>(0.99 * f.size()))];
+            size_t slow = 0;
+            for (float v : f) slow += v > 16.7f;
+            SD_INFO("perf {} [{}]: {:.1f} fps avg, p99 {:.2f} ms ({:.1f} fps), worst {:.2f} ms, {}/{} frames over 16.7 ms", label, area,
+                    1000.0f / avg, p99, 1000.0f / p99, f.back(), slow, f.size());
+        };
+        stats(m_perfFrames, "window", m_area);
+        stats(m_perfAll, "total", "all");
+        m_perfFrames.clear();
+    }
 
     void skipUi() {
         while (dialogueActive()) {
@@ -3501,6 +3530,7 @@ int main(int argc, char** argv) {
     bool speedGiven = false;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--selftest") || !std::strcmp(argv[i], "--selftest-b")) g_options.selftest = true, g_options.path = 'B';
+        else if (!std::strcmp(argv[i], "--perf")) g_options.perf = true;
         else if (!std::strcmp(argv[i], "--qa-ooo") && i + 1 < argc) g_options.selftest = true, g_options.qaSeq = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--selftest-a")) g_options.selftest = true, g_options.path = 'A';
         else if (!std::strcmp(argv[i], "--capture-title")) g_options.captureTitle = true;
