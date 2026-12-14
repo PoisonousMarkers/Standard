@@ -1,11 +1,10 @@
-// Editor panels: Hierarchy, Console (+ log capture), Stats.
+// Editor panels: Hierarchy, Stats. (The Console is in Console.cpp.)
 // The Inspector and Scene settings live in Inspector.cpp, the Viewport in Viewport.cpp,
 // the Assets window in AssetBrowser.cpp.
 #include "Editor.h"
 #include "Theme.h"
 #include <imgui.h>
 #include <imgui_stdlib.h>
-#include <spdlog/sinks/base_sink.h>
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -71,7 +70,7 @@ struct HierarchyState {
     bool renameFocus = false;
     bool renameEnded = false; // this frame (so the Esc that cancels a rename doesn't also deselect)
     HierarchyAction action;
-    std::pair<int, Entity> prefabAction{0, kNullEntity}; // 1 apply, 2 revert, 3 unpack: run after the tree is drawn
+    std::pair<int, Entity> prefabAction{0, kNullEntity}; // 1 apply all, 2 revert all, 3 unpack, 4 / 5 apply / revert an added entity: after the tree is drawn
     std::pair<std::string, Entity> assetDrop;            // a project file dropped on a row: placed after the tree is drawn
 
     // Built at the start of each frame.
@@ -219,8 +218,14 @@ void entityContextMenu(Editor& ed, Entity e) {
     }
     if (const Entity instance = ed.prefabInstanceRoot(e); instance != kNullEntity) {
         if (ImGui::MenuItem("Select Prefab Asset")) ed.revealAsset(world.get<PrefabInstance>(instance).source);
-        if (ImGui::MenuItem("Apply to Prefab", nullptr, false, !ed.playing())) st.prefabAction = {1, instance};
-        if (ImGui::MenuItem("Revert to Prefab", nullptr, false, !ed.playing())) st.prefabAction = {2, instance};
+        std::string path;
+        const bool added = e != instance && !ed.prefabPartPath(e, path) && ed.prefabPartPath(world.parent(e), path);
+        if (added) {
+            if (ImGui::MenuItem("Apply Added Entity to Prefab", nullptr, false, !ed.playing())) st.prefabAction = {4, e};
+            if (ImGui::MenuItem("Revert Added Entity", nullptr, false, !ed.playing())) st.prefabAction = {5, e};
+        }
+        if (ImGui::MenuItem("Apply All to Prefab", nullptr, false, !ed.playing())) st.prefabAction = {1, instance};
+        if (ImGui::MenuItem("Revert All to Prefab", nullptr, false, !ed.playing())) st.prefabAction = {2, instance};
         if (ImGui::MenuItem("Unpack Prefab", nullptr, false, !ed.playing())) st.prefabAction = {3, instance};
     }
     ImGui::Separator();
@@ -302,10 +307,17 @@ void drawEntityNode(Editor& ed, Entity e, bool tree) {
     const bool prefabRoot = world.has<PrefabInstance>(e);
     const bool inPrefab = prefabRoot || st.prefabDepth > 0;
     if (prefabRoot && !renaming && theme::fonts().icons) label = std::string(ICON_FA_CUBES " ") + label;
+    // An entity added to an instance (not in the prefab file) is marked with a plus.
+    bool addedToPrefab = false;
+    if (!prefabRoot && st.prefabDepth > 0) {
+        std::string path;
+        addedToPrefab = !ed.prefabPartPath(e, path) && ed.prefabPartPath(world.parent(e), path);
+        if (addedToPrefab && !renaming && theme::fonts().icons) label = std::string(ICON_FA_CIRCLE_PLUS " ") + label;
+    }
     ImVec4 textColor = ImGui::GetStyleColorVec4(hidden ? ImGuiCol_TextDisabled : ImGuiCol_Text);
     if (inPrefab) {
         const ImVec4 blue = theme::mix(theme::palette().accent, ImVec4(0.45f, 0.7f, 1.0f, 1.0f), 0.6f);
-        textColor = theme::mix(textColor, blue, prefabRoot ? 0.9f : 0.4f);
+        textColor = addedToPrefab ? theme::mix(textColor, theme::palette().success, 0.6f) : theme::mix(textColor, blue, prefabRoot ? 0.9f : 0.4f);
         if (hidden) textColor.w *= 0.55f;
     }
     ImGui::PushStyleColor(ImGuiCol_Text, textColor);
@@ -313,6 +325,8 @@ void drawEntityNode(Editor& ed, Entity e, bool tree) {
     ImGui::PopStyleColor();
     if (prefabRoot && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip) && !ImGui::GetDragDropPayload())
         ImGui::SetTooltip("Prefab instance: %s", world.get<PrefabInstance>(e).source.c_str());
+    if (addedToPrefab && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip) && !ImGui::GetDragDropPayload())
+        ImGui::SetTooltip("Added to the prefab instance (an override): not in the prefab file");
     const ImVec2 rmin = ImGui::GetItemRectMin(), rmax = ImGui::GetItemRectMax();
     const bool toggled = ImGui::IsItemToggledOpen();
     st.rows.push_back(e);
@@ -669,6 +683,8 @@ void drawHierarchy(Editor& ed) {
         st.prefabAction = {0, kNullEntity};
         if (what == 1) ed.applyPrefab(instance);
         else if (what == 2) ed.revertPrefab(instance);
+        else if (what == 4) ed.applyAddedObject(instance);
+        else if (what == 5) ed.revertAddedObject(instance);
         else ed.unpackPrefab(instance);
     }
     if (!st.assetDrop.first.empty()) {
@@ -677,156 +693,6 @@ void drawHierarchy(Editor& ed) {
         st.assetDrop = {};
         ed.placeAsset(path, parent != kNullEntity && ed.world().valid(parent) ? parent : kNullEntity);
     }
-}
-
-// =====================================================================================
-// Console
-// =====================================================================================
-
-std::mutex& capturedLogMutex();
-
-namespace {
-
-constexpr size_t kMaxLogLines = 3000;
-
-// Keeps formatted lines (no colour codes) in capturedLog(). spdlog may call it
-// from any thread (e.g. audio), so the deque is guarded by capturedLogMutex().
-class CaptureSink final : public spdlog::sinks::base_sink<std::mutex> {
-protected:
-    void sink_it_(const spdlog::details::log_msg& msg) override {
-        spdlog::memory_buf_t buf;
-        formatter_->format(msg, buf);
-        std::string text(buf.data(), buf.size());
-        while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
-        std::lock_guard lock(capturedLogMutex());
-        std::deque<LogLine>& log = capturedLog();
-        log.push_back({static_cast<int>(msg.level), std::move(text)});
-        while (log.size() > kMaxLogLines) log.pop_front();
-    }
-    void flush_() override {}
-};
-
-struct ConsoleState {
-    bool showInfo = true, showWarn = true, showError = true;
-    ImGuiTextFilter filter;
-    size_t lastCount = 0;
-    bool scrollToBottom = false;
-};
-
-ConsoleState& consoleState() {
-    static ConsoleState state;
-    return state;
-}
-
-ImVec4 levelColor(int level) {
-    switch (level) {
-    case spdlog::level::trace:
-    case spdlog::level::debug:
-        return ImVec4(0.6f, 0.6f, 0.6f, 1.0f);
-    case spdlog::level::warn:
-        return ImVec4(1.0f, 0.8f, 0.3f, 1.0f);
-    case spdlog::level::err:
-    case spdlog::level::critical:
-        return ImVec4(1.0f, 0.4f, 0.4f, 1.0f);
-    default:
-        return ImGui::GetStyleColorVec4(ImGuiCol_Text);
-    }
-}
-
-bool levelShown(const ConsoleState& st, int level) {
-    if (level >= spdlog::level::err) return st.showError;
-    if (level == spdlog::level::warn) return st.showWarn;
-    return st.showInfo;
-}
-
-} // namespace
-
-// Guards capturedLog(). Not declared in Editor.h yet; Editor::clearLog() should lock it:
-//   std::mutex& capturedLogMutex();
-std::mutex& capturedLogMutex() {
-    static std::mutex m;
-    return m;
-}
-
-std::deque<LogLine>& capturedLog() {
-    static std::deque<LogLine> lines;
-    return lines;
-}
-
-void installLogCapture() {
-    static bool installed = false;
-    if (installed) return;
-    installed = true;
-    log::init(); // make sure the "standard" logger is the default before adding to it
-    auto sink = std::make_shared<CaptureSink>();
-    sink->set_pattern("[%H:%M:%S.%e] [%l] %v");
-    spdlog::default_logger()->sinks().push_back(std::move(sink));
-}
-
-void drawConsole(Editor& ed) {
-    (void)ed;
-    if (!panels().console) return;
-    if (!ImGui::Begin(kConsoleWindow, &panels().console)) {
-        ImGui::End();
-        return;
-    }
-    ConsoleState& st = consoleState();
-
-    bool clear = ImGui::Button("Clear");
-    ImGui::SameLine();
-    bool copy = ImGui::Button("Copy");
-    ImGui::SameLine();
-    ImGui::Checkbox("Info", &st.showInfo);
-    ImGui::SameLine();
-    ImGui::Checkbox("Warn", &st.showWarn);
-    ImGui::SameLine();
-    ImGui::Checkbox("Error", &st.showError);
-    ImGui::SameLine();
-    st.filter.Draw("##filter", -FLT_MIN);
-    if (ImGui::IsItemHovered() && !st.filter.IsActive()) ImGui::SetTooltip("Filter (\"word,-exclude\")");
-    ImGui::Separator();
-
-    ImGui::BeginChild("log", ImVec2(0, 0), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
-    {
-        // Held while drawing: other threads only wait for the length of this panel.
-        std::lock_guard lock(capturedLogMutex());
-        std::deque<LogLine>& log = capturedLog();
-        if (clear) {
-            log.clear();
-            st.lastCount = 0;
-        }
-        std::vector<int> visible;
-        visible.reserve(log.size());
-        for (size_t i = 0; i < log.size(); ++i)
-            if (levelShown(st, log[i].level) && st.filter.PassFilter(log[i].text.c_str()))
-                visible.push_back(static_cast<int>(i));
-
-        if (copy) {
-            std::string all;
-            for (int i : visible) all += log[static_cast<size_t>(i)].text + "\n";
-            ImGui::SetClipboardText(all.c_str());
-        }
-
-        // Follow new lines only if the view was already at the bottom.
-        const bool atBottom = ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 1.0f;
-        ImGuiListClipper clipper;
-        clipper.Begin(static_cast<int>(visible.size()));
-        while (clipper.Step())
-            for (int r = clipper.DisplayStart; r < clipper.DisplayEnd; ++r) {
-                const LogLine& line = log[static_cast<size_t>(visible[static_cast<size_t>(r)])];
-                ImGui::PushStyleColor(ImGuiCol_Text, levelColor(line.level));
-                ImGui::TextUnformatted(line.text.c_str());
-                ImGui::PopStyleColor();
-            }
-        if (log.size() != st.lastCount && atBottom) st.scrollToBottom = true;
-        st.lastCount = log.size();
-    }
-    if (st.scrollToBottom) {
-        ImGui::SetScrollHereY(1.0f);
-        st.scrollToBottom = false;
-    }
-    ImGui::EndChild();
-    ImGui::End();
 }
 
 // =====================================================================================

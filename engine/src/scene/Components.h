@@ -38,12 +38,38 @@ struct SiblingIndex {
     int value = 0;
 };
 
+// One entity of a prefab instance that comes from the prefab file, and where it is in
+// the file: `path` is its child-index path below the prefab's root ("0" = the root's
+// first child, "1/0" = the first child of the second child; the root itself is "").
+// Children of an instance that aren't parts were added to the instance.
+struct PrefabPart {
+    std::string path;
+    entt::entity entity = entt::null;
+};
+
+// A value of an instance that differs from the prefab file. `target` is the part's
+// path (see PrefabPart), `component` the reflected component name, `key` the key in the
+// component's JSON (a field name, or a custom key such as "Rules"). `value` is that
+// key's JSON text. An empty key covers the whole component: added to the instance
+// (`value` is its JSON) or removed from it (`value` is "null"). Entity references are
+// written as {"$part": "<path>"} (inside the instance) or {"$entity": <id>}.
+struct PrefabOverride {
+    std::string target;
+    std::string component;
+    std::string key;
+    std::string value;
+    bool operator==(const PrefabOverride&) const = default;
+};
+
 // Marks the root of a prefab instance: an entity subtree that was created from a
 // prefab file (<name>.prefab.json, an entitiesToJson subtree; path relative to the
 // assets folder). The editor uses it to refresh instances when the prefab changes
-// (Apply / Revert / opening a scene). Games can ignore it.
+// (Apply / Revert / opening a scene) and keeps the instance's own changes in
+// `overrides`. Games can ignore it.
 struct PrefabInstance {
     std::string source;
+    std::vector<PrefabPart> parts = {};         // the instance's entities from the file, the root ("") first
+    std::vector<PrefabOverride> overrides = {}; // as of the last save / undo step
 };
 
 struct MeshRenderer {

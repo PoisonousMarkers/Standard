@@ -14,6 +14,8 @@
 // --prefs-file FILE (editor preferences to use instead of editor_prefs.json).
 // Selection captures: --select-many A,B,C (the last is active), --hide NAMES, --lock NAMES,
 // --gizmo-center, --ui-input SCRIPT (scripted mouse / keys, see editor/src/UiScript.cpp).
+// Console captures: --console (sample lines), --console-search TEXT, --console-collapse, --console-hide LEVELS,
+// --console-select TEXT. Prefab override captures: --prefab-overrides-demo, --prefab-overrides-list, --select-child N.
 // Viewport captures: --view persp|top|bottom|front|back|left|right, --ortho, --shading NAME
 // (lit, unlit, wireframe, lighting, normals, depth...), --stats, --overlay-menu View|Shading|Gizmos|Camera,
 // --select-game-camera, --work-light, --camera-pos X,Y,Z --camera-look X,Y,Z.
@@ -38,6 +40,7 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <thread>
 
 using namespace sd;
 
@@ -940,8 +943,197 @@ void runSelfTest(editor::Editor& ed) {
     }
 
     check(ed.openScene(tmp) && count() == start, "reopen");
+
+    // --- Prefab overrides: detect, save / load, refresh, revert / apply one, added entities, revert all, undo ---
+    {
+        namespace fs = std::filesystem;
+        World* wp = &ed.world();
+        auto W = [&]() -> World& { return (wp = &ed.world(), *wp); };
+        auto near = [](const vec3& a, const vec3& b) { return glm::length(a - b) < 1e-3f; };
+        auto kid = [&](Entity e, size_t i) { auto k = W().children(e); return i < k.size() ? k[i] : kNullEntity; };
+        auto findOverride = [&](Entity inst, const std::string& target, const std::string& component, const std::string& key) {
+            for (const PrefabOverride& o : ed.prefabOverrides(inst))
+                if (o.target == target && o.component == component && o.key == key) return o;
+            return PrefabOverride{};
+        };
+        const std::string folder = ed.projectDir() + "selftest-overrides/";
+        fs::remove_all(folder);
+        const std::string rel = ed.createPrefab(W().findByName("Walls"), "selftest-overrides/Walls");
+        const std::string file = ed.projectDir() + rel;
+        const vec3 at{0.0f, 0.0f, 20.0f}, at2{0.0f, 0.0f, -20.0f};
+        Entity a = ed.instantiatePrefab(rel, kNullEntity, &at);
+        Entity b = ed.instantiatePrefab(rel, kNullEntity, &at2);
+        W().get<Name>(a).value = "Instance A";
+        W().get<Name>(b).value = "Instance B";
+        check(a != kNullEntity && b != kNullEntity && W().children(a).size() == 4 && ed.prefabOverrides(a).empty() &&
+                  ed.prefabAddedObjects(a).empty() && W().get<PrefabInstance>(a).parts.size() == 5,
+              "overrides: a new instance has none (root name and transform are the instance's own)");
+
+        // Detect: a field, a child's transform, an added component, an added entity.
+        const vec4 red{1.0f, 0.0f, 0.0f, 1.0f};
+        const Entity a0 = kid(a, 0), a1 = kid(a, 1), a2 = kid(a, 2);
+        ed.recordUndo("Edit");
+        W().get<MeshRenderer>(a1).material.color = red;
+        W().get<Transform>(a0).position = {1.0f, 2.0f, 3.0f};
+        W().add<PointLightComponent>(a2);
+        ed.markDirty();
+        const Entity extra = ed.createEntity("sphere", a);
+        W().get<Name>(extra).value = "Lamp Post";
+        std::string path;
+        check(ed.prefabOverrides(a).size() == 3 && !findOverride(a, "1", "MeshRenderer", "Color").component.empty() &&
+                  !findOverride(a, "0", "Transform", "Position").component.empty() &&
+                  findOverride(a, "2", "PointLight", "").value != "null" && !findOverride(a, "2", "PointLight", "").component.empty() &&
+                  ed.prefabOverrides(b).empty(),
+              "overrides: detected per entity and field by comparing with the prefab file");
+        check(ed.prefabAddedObjects(a) == std::vector<Entity>{extra} && !ed.prefabPartPath(extra, path) && ed.prefabPartPath(a1, path) && path == "1",
+              "overrides: an entity created under an instance is an added object");
+        check(ed.prefabOverrideLabel(a, findOverride(a, "1", "MeshRenderer", "Color")).find("MeshRenderer") != std::string::npos,
+              "overrides: readable labels");
+
+        // Save / load round trip.
+        const std::string scene = folder + "overrides.scene.json";
+        check(ed.saveSceneAs(scene) && fileHas(scene, "\"Overrides\"") && fileHas(scene, "\"Parts\""), "overrides: saved with the scene");
+        ed.discardChanges();
+        check(ed.openScene(scene), "overrides: reopen the scene");
+        a = W().findByName("Instance A");
+        b = W().findByName("Instance B");
+        check(a != kNullEntity && W().children(a).size() == 5 && ed.prefabOverrides(a).size() == 3 && ed.prefabAddedObjects(a).size() == 1 &&
+                  near(vec3(W().get<MeshRenderer>(kid(a, 1)).material.color), vec3(red)) &&
+                  near(W().get<Transform>(kid(a, 0)).position, {1.0f, 2.0f, 3.0f}) && W().has<PointLightComponent>(kid(a, 2)) &&
+                  ed.prefabOverrides(b).empty(),
+              "overrides: refreshed on open, the overrides and the added entity are kept");
+
+        // Apply one value from B: the file and A follow, A keeps its own overrides.
+        const Entity b3 = kid(b, 3);
+        ed.recordUndo("Edit");
+        W().get<Transform>(b3).scale = vec3(2.0f);
+        ed.markDirty();
+        const Entity a3 = kid(a, 3), a1Before = kid(a, 1);
+        check(ed.applyPrefabOverride(b, findOverride(b, "3", "Transform", "Scale")) && ed.prefabOverrides(b).empty() &&
+                  near(W().get<Transform>(a3).scale, vec3(2.0f)) && ed.prefabOverrides(a).size() == 3 &&
+                  near(vec3(W().get<MeshRenderer>(kid(a, 1)).material.color), vec3(red)) && kid(a, 1) == a1Before && W().children(a).size() == 5,
+              "overrides: apply one value; other instances refresh, keep their overrides and their entity ids");
+        ed.undo();
+        check(!near(W().get<Transform>(kid(a, 3)).scale, vec3(2.0f)) && near(W().get<Transform>(kid(b, 3)).scale, vec3(2.0f)),
+              "overrides: undo apply restores the other instances");
+        ed.redo();
+
+        // Revert one value.
+        const vec4 fileColor = W().get<MeshRenderer>(kid(b, 1)).material.color;
+        check(ed.revertPrefabOverride(a, findOverride(a, "1", "MeshRenderer", "Color")) &&
+                  near(vec3(W().get<MeshRenderer>(kid(a, 1)).material.color), vec3(fileColor)) && ed.prefabOverrides(a).size() == 2 &&
+                  kid(a, 1) == a1Before,
+              "overrides: revert one value to the prefab's");
+        ed.undo();
+        check(near(vec3(W().get<MeshRenderer>(kid(a, 1)).material.color), vec3(red)) && ed.prefabOverrides(a).size() == 3, "overrides: undo revert");
+        ed.redo();
+
+        // Apply one value from A: B gets it, A has one override less.
+        check(ed.applyPrefabOverride(a, findOverride(a, "0", "Transform", "Position")) && near(W().get<Transform>(kid(b, 0)).position, {1.0f, 2.0f, 3.0f}) &&
+                  ed.prefabOverrides(a).size() == 1 && fileHas(file, "\"Position\": [1, 2, 3]"),
+              "overrides: apply one value to the prefab file");
+
+        // Added entity: apply it to the file, the other instance gets it, A doesn't get it twice.
+        const Entity post = ed.prefabAddedObjects(a).front();
+        check(ed.applyAddedObject(post) && W().children(a).size() == 5 && W().children(b).size() == 5 && ed.prefabAddedObjects(a).empty() &&
+                  ed.prefabPartPath(post, path) && fileHas(file, "Lamp Post"),
+              "overrides: apply an added entity to the prefab");
+
+        // Revert all: the added component goes; undo brings it back.
+        const Entity spare = ed.createEntity("cube", kid(a, 0));
+        check(ed.prefabAddedObjects(a).size() == 1 && ed.revertPrefab(a) && ed.prefabOverrides(a).empty() && ed.prefabAddedObjects(a).empty() &&
+                  !W().has<PointLightComponent>(kid(a, 2)) && (W().flushDestroyed(), !W().valid(spare)),
+              "overrides: revert all drops overrides and added entities");
+        ed.undo();
+        check(W().has<PointLightComponent>(kid(a, 2)) && ed.prefabOverrides(a).size() == 1 && ed.prefabAddedObjects(a).size() == 1,
+              "overrides: undo revert all");
+        ed.redo();
+
+        // Revert an added entity, and the stored list follows undo steps.
+        const Entity gone = ed.createEntity("cube", a);
+        check(ed.revertAddedObject(gone) && (W().flushDestroyed(), !W().valid(gone)), "overrides: revert an added entity");
+        ed.undo();
+        check(ed.prefabAddedObjects(a).size() == 1, "overrides: undo revert of an added entity");
+
+        ed.discardChanges();
+        check(ed.openScene(tmp), "overrides: back to the test scene");
+        fs::remove_all(folder);
+    }
+
+    // --- Console: capture, counts, filter, collapse, ring buffer, threads, clear on play ---
+    {
+        ed.clearLog();
+        const editor::LogCounts zero = editor::logCounts();
+        const bool emptied = zero.info == 0 && zero.warn == 0 && zero.error == 0;
+        SD_INFO("console-test alpha");
+        SD_WARN("console-test beta");
+        SD_ERROR("console-test gamma\nwith a second line");
+        for (int i = 0; i < 3; ++i) SD_WARN("console-test repeated");
+        const editor::LogCounts counts = editor::logCounts();
+        editor::ConsoleFilter f;
+        f.search = "CONSOLE-TEST";
+        const auto all = editor::filterLog(f);
+        f.collapse = true;
+        const auto collapsed = editor::filterLog(f);
+        f.collapse = false;
+        f.warn = false;
+        const auto noWarn = editor::filterLog(f);
+        f = {};
+        f.search = "gamma";
+        const auto gamma = editor::filterLog(f);
+        check(emptied && counts.info == 1 && counts.warn == 4 && counts.error == 1, "console: counts per level, cleared by Clear");
+        check(all.size() == 6 && collapsed.size() == 4 && collapsed.back().count == 3 && collapsed.back().lastSeq > collapsed.back().seq &&
+                  noWarn.size() == 2 && gamma.size() == 1,
+              "console: text search, level filter and collapse of repeated messages");
+        editor::LogLine line;
+        {
+            std::lock_guard lock(editor::capturedLogMutex()); // (nothing may log while it is held)
+            for (const editor::LogLine& l : editor::capturedLog())
+                if (!gamma.empty() && l.seq == gamma.front().seq) line = l;
+        }
+        check(line.text == "console-test gamma\nwith a second line" && line.level == spdlog::level::err && line.source == "Editor" &&
+                  line.file.rfind("main.cpp:", 0) == 0 && line.time.size() == 12,
+              "console: lines keep time, level, source, file and the whole message");
+        check(editor::formatLogLines({gamma.front().seq}).find("[error] Editor: console-test gamma") != std::string::npos,
+              "console: copy format");
+
+        // A second logger through the same sink, from several threads, past the ring size.
+        auto sink = spdlog::default_logger()->sinks().back();
+        auto quiet = std::make_shared<spdlog::logger>("quiet", sink);
+        std::vector<std::thread> threads;
+        for (int t = 0; t < 4; ++t)
+            threads.emplace_back([quiet, t] {
+                for (int i = 0; i < 1300; ++i) quiet->info("thread {} line {}", t, i);
+            });
+        for (std::thread& t : threads) t.join();
+        size_t size;
+        bool fromQuiet;
+        {
+            std::lock_guard lock(editor::capturedLogMutex());
+            size = editor::capturedLog().size();
+            fromQuiet = editor::capturedLog().back().logger == "quiet" && editor::capturedLog().back().source == "quiet";
+        }
+        const editor::LogCounts many = editor::logCounts();
+        check(size == editor::kMaxLogLines && many.info + many.warn + many.error == static_cast<int>(editor::kMaxLogLines) && fromQuiet,
+              "console: a ring of the last 5000 lines, filled from several threads");
+
+        ed.prefs().consoleClearOnPlay = true;
+        ed.play();
+        f = {};
+        f.search = "thread 3 line";
+        const bool clearedOnPlay = editor::filterLog(f).empty();
+        ed.stop();
+        ed.prefs().consoleClearOnPlay = false;
+        check(clearedOnPlay, "console: clear on play");
+        check(ed.commands().find("window.console") && ed.commands().find("console.clear") && ed.commands().find("console.collapse") &&
+                  ed.commands().find("console.clearOnPlay") && ed.commands().find("window.console")->chord == (ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_C),
+              "console: commands are registered (Ctrl+Shift+C)");
+        SD_WARN("console-test after");
+        check(ed.runCommand("console.clear") && editor::logCounts().warn == 0, "console: clear by command id");
+    }
     std::remove(tmp.c_str());
     SD_INFO("self-test {} ({} failures)", failures ? "FAILED" : "passed", failures);
+    editor::clearPrefabCache();
     std::exit(failures ? 1 : 0);
 }
 
@@ -977,6 +1169,9 @@ int main(int argc, char** argv) {
     std::vector<std::string> makePrefabs, placeFiles;
     std::string viewName, shadingName, overlayMenu, cameraPos, cameraLook;
     bool orthoView = false, showStats = false, selectGameCamera = false, workLight = false;
+    bool consoleDemo = false, consoleCollapse = false, overridesDemo = false, overridesList = false;
+    std::string consoleSearch, consoleHide, consoleSelectText;
+    int selectChild = -1;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--select") && i + 1 < argc) selectName = argv[++i];
         else if (!std::strcmp(argv[i], "--palette") && i + 1 < argc) palette = argv[++i];
@@ -1019,6 +1214,19 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--work-light")) workLight = true;
         else if (!std::strcmp(argv[i], "--camera-pos") && i + 1 < argc) cameraPos = argv[++i];
         else if (!std::strcmp(argv[i], "--camera-look") && i + 1 < argc) cameraLook = argv[++i];
+        // Console, for captures: "--console" shows it with a few sample lines, "--console-search TEXT",
+        // "--console-collapse", "--console-hide info,warn,error", "--console-select TEXT" (the newest line containing TEXT).
+        else if (!std::strcmp(argv[i], "--console")) consoleDemo = true;
+        else if (!std::strcmp(argv[i], "--console-search") && i + 1 < argc) consoleSearch = argv[++i];
+        else if (!std::strcmp(argv[i], "--console-collapse")) consoleCollapse = true;
+        else if (!std::strcmp(argv[i], "--console-hide") && i + 1 < argc) consoleHide = argv[++i];
+        else if (!std::strcmp(argv[i], "--console-select") && i + 1 < argc) consoleSelectText = argv[++i];
+        // Prefab overrides, for captures: "--prefab-overrides-demo" makes Pillars a prefab with two instances and
+        // gives one of them overrides (then --select "Pillar Override Demo" or a part of it), "--prefab-overrides-list"
+        // opens the instance's list of overrides. Writes into the project: use a copy (--project).
+        else if (!std::strcmp(argv[i], "--prefab-overrides-demo")) overridesDemo = true;
+        else if (!std::strcmp(argv[i], "--prefab-overrides-list")) overridesList = true;
+        else if (!std::strcmp(argv[i], "--select-child") && i + 1 < argc) selectChild = std::atoi(argv[++i]);
     }
     // The self-test must not touch the user's preferences (recent scenes etc.).
     if (selfTest && options.prefsPath.empty())
@@ -1048,8 +1256,66 @@ int main(int argc, char** argv) {
             ed.placeAsset(placeFiles[i], kNullEntity, &at);
         }
         if (!makePrefabs.empty() || !placeFiles.empty()) ed.clearSelection();
+        if (overridesDemo) {
+            // Pillars becomes a prefab; a second instance gets a red pillar, a tall pillar, a light and a new entity.
+            const std::string rel = ed.createPrefab(ed.world().findByName("Pillars"), "prefabs/Pillars");
+            const vec3 at{0.0f, 0.0f, 0.0f};
+            const Entity inst = ed.instantiatePrefab(rel, kNullEntity, &at);
+            if (inst != kNullEntity) {
+                World& w = ed.world();
+                w.get<Name>(inst).value = "Pillar Override Demo";
+                w.get<Transform>(inst).scale = vec3(0.6f);
+                const std::vector<Entity> kids = w.children(inst);
+                w.get<MeshRenderer>(kids[1]).material.color = vec4(0.85f, 0.25f, 0.2f, 1.0f);
+                w.get<MeshRenderer>(kids[1]).material.roughness = 0.25f;
+                w.get<Transform>(kids[2]).scale.y = 4.0f;
+                w.add<PointLightComponent>(kids[3], PointLightComponent{vec3(1.0f, 0.6f, 0.3f), 2.0f, 6.0f});
+                const Entity crown = ed.createEntity("sphere", inst);
+                w.get<Name>(crown).value = "Crown";
+                w.get<Transform>(crown).position = {0.0f, 3.2f, 0.0f};
+                ed.markDirty();
+            }
+            ed.clearSelection();
+        }
         editor::setAssetBrowserView(ed, assetView);
         if (!selectName.empty()) ed.select(ed.world().findByName(selectName));
+        if (selectChild >= 0 && ed.isSelectedValid()) {
+            const std::vector<Entity> kids = ed.world().children(ed.selected());
+            if (static_cast<size_t>(selectChild) < kids.size()) ed.select(kids[static_cast<size_t>(selectChild)]);
+        }
+        if (overridesList) editor::openPrefabOverrides();
+        if (consoleDemo) {
+            // Sample lines as a game in development logs them: repeats, a script error with a traceback.
+            auto sink = spdlog::default_logger()->sinks().back();
+            auto script = std::make_shared<spdlog::logger>("Scripts", sink);
+            SD_INFO("Loaded 3 prefabs, 2 models, 14 textures");
+            for (int i = 0; i < 4; ++i) SD_WARN("Scene load: unknown mesh 'barrel_lod2', keeping the default");
+            SD_DEBUG("Thumbnail cache: 12 hits, 2 misses");
+            script->info("scripts/door.luau: started on 'North Door'");
+            script->error("scripts/door.luau:12: attempt to index nil with 'position'\nstack traceback:\n  scripts/door.luau:12 function fixedUpdate\n  [C] function pcall\n  scripts/door.luau:3");
+            SD_WARN("Interactable 'Relic': rule 2 gives 'key', which no item defines");
+            for (int i = 0; i < 3; ++i) script->info("scripts/door.luau: opened (wanted = 1)");
+            SD_INFO("Saved scene scenes/example.scene.json");
+            SD_ERROR("Could not load the model models/statue.glb: file not found");
+            SD_INFO("Autosaved a backup to scenes/example.scene.autosave.json");
+        }
+        if (consoleCollapse) editor::consoleFilter().collapse = ed.prefs().consoleCollapse = true;
+        editor::consoleFilter().search = consoleSearch;
+        for (const char* level : {"info", "warn", "error"})
+            if (consoleHide.find(level) != std::string::npos) {
+                if (!std::strcmp(level, "info")) editor::consoleFilter().info = false;
+                if (!std::strcmp(level, "warn")) editor::consoleFilter().warn = false;
+                if (!std::strcmp(level, "error")) editor::consoleFilter().error = false;
+            }
+        if (!consoleSelectText.empty()) {
+            u64 seq = 0;
+            {
+                std::lock_guard lock(editor::capturedLogMutex());
+                for (const editor::LogLine& l : editor::capturedLog())
+                    if (l.text.find(consoleSelectText) != std::string::npos) seq = l.seq;
+            }
+            editor::consoleSelect(seq);
+        }
         if (!selectMany.empty()) ed.setSelection(named(ed, selectMany));
         for (Entity e : named(ed, hideNames)) ed.setHidden(e, true);
         for (Entity e : named(ed, lockNames)) ed.setLocked(e, true);
