@@ -57,7 +57,7 @@ void FirstPersonController::applyToCamera(Camera& cam, float alpha) const {
 
 RayHit FirstPersonController::probe(const World& world, const InteractionProbe& probe) const {
     RayHit hit = world.raycast(viewRay(), probe.maxDistance, probe.interactMask | probe.blockMask);
-    if (hit && (world.get<Collider>(hit.entity).layer & probe.interactMask) != 0) return hit;
+    if (hit && (hit.layer & probe.interactMask) != 0) return hit;
     return {};
 }
 
@@ -65,11 +65,11 @@ void FirstPersonController::gatherObstacles(const World& world, float reach) {
     m_obstacles.clear();
     float top = std::max(kBodyHeight, radius + kFeetClearance) + radius;
     AABB area{m_feet - vec3(reach, 0.0f, reach), m_feet + vec3(reach, top, reach)};
-    for (auto [e, c] : world.view<const Collider>().each()) {
-        if (!c.enabled || c.isTrigger || (c.layer & collisionMask) == 0 || world.pendingDestroy(e)) continue;
-        AABB bounds = world.colliderBounds(e);
+    world.forEachCollider([&](Entity e, const Collider& c) {
+        if (!c.enabled || c.isTrigger || (c.layer & collisionMask) == 0 || world.pendingDestroy(e)) return;
+        AABB bounds = world.colliderBounds(e, c);
         if (geom::overlaps(area, bounds)) m_obstacles.push_back({bounds, c.shape == Collider::Shape::Sphere});
-    }
+    });
 }
 
 void FirstPersonController::resolveCollisions() {

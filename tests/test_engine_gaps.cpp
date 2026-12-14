@@ -74,3 +74,52 @@ TEST_CASE("Audio: play returns a voice id that can be stopped") {
     CHECK(audio.activeVoices() == 1);
     CHECK(audio.play(nullptr) == kNoVoice);
 }
+
+TEST_CASE("ExtraColliders: every shape blocks rays and reports its own layer") {
+    World w;
+    Entity e = w.create(Transform{{0, 0, -5}});
+    w.add<Collider>(e, Collider::box(vec3(0.5f), kLayerWall));
+    ExtraColliders extra;
+    Collider far = Collider::box(vec3(0.5f), kLayerInteractable);
+    far.offset = {3, 0, 0};
+    extra.shapes.push_back(far);
+    w.add<ExtraColliders>(e, extra);
+
+    RayHit a = w.raycast(Ray{{0, 0, 0}, {0, 0, -1}}, 20.0f);
+    CHECK(a.entity == e);
+    CHECK(a.layer == kLayerWall);
+    RayHit b = w.raycast(Ray{{3, 0, 0}, {0, 0, -1}}, 20.0f);
+    CHECK(b.entity == e);
+    CHECK(b.layer == kLayerInteractable);
+    CHECK_FALSE(w.raycast(Ray{{3, 0, 0}, {0, 0, -1}}, 20.0f, kLayerWall));
+    CHECK(w.overlapSphere(Sphere{{3, 0, -5}, 0.2f}).size() == 1);
+    w.setActive(e, false);
+    CHECK_FALSE(w.raycast(Ray{{3, 0, 0}, {0, 0, -1}}, 20.0f));
+}
+
+TEST_CASE("FirstPersonController collides with extra shapes") {
+    World w;
+    Entity e = w.create(Transform{{0, 0, 0}});
+    ExtraColliders extra;
+    Collider wall = Collider::box({5.0f, 2.0f, 0.1f}, kLayerWall);
+    wall.offset = {0, 1, -2};
+    extra.shapes.push_back(wall);
+    w.add<ExtraColliders>(e, extra);
+    Input input;
+    input.onKey(SDL_SCANCODE_W, true);
+    FirstPersonController fpc;
+    fpc.setPosition({0, 0, 0});
+    for (int i = 0; i < 120; ++i) fpc.fixedUpdate(w, input, 1.0f / 60.0f);
+    CHECK(fpc.feet().z > -2.0f + 0.1f);
+}
+
+TEST_CASE("NoInterpolation renders at the current transform") {
+    World w;
+    Entity e = w.create();
+    w.get<Transform>(e).position = {0, 0, 0};
+    w.snapshotTransforms();
+    w.get<Transform>(e).position = {10, 0, 0};
+    CHECK(w.interpolatedWorldMatrix(e, 0.0f)[3].x == doctest::Approx(0.0f));
+    w.add<NoInterpolation>(e);
+    CHECK(w.interpolatedWorldMatrix(e, 0.0f)[3].x == doctest::Approx(10.0f));
+}

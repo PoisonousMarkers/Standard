@@ -89,7 +89,11 @@ SD_GPU_DRIVER=vulkan xvfb-run -a -s "-screen 0 1600x1000x24" ctest --preset ninj
 
 Captures and red-highlighted diffs go to `build/render/render_out/`. After an intended visual change, look at the captures and accept them with `SD_BLESS=1` in front of the same command, then commit the new goldens.
 
-**CI** (`.github/workflows/ci.yml`) runs on every pull request and push to `main`: Windows MSVC Debug and RelWithDebInfo, Linux GCC Debug, Clang Release, Clang ASan+UBSan, and the render tests on lavapipe. The render job uploads its captures and diffs as the `render-captures` artifact.
+**Gameplay self-tests.** A game or tool with a scripted self-test mode registers it with `sd_add_selftest(<name> TARGET <app> ARGS <flags>)` (from `cmake/Testing.cmake`); it becomes the CTest entry `gameplay: <name>` and passes when the app exits 0. The editor's `--self-test` is registered this way. Like the render tests they need `SD_RENDER_TESTS=ON`: `ctest --preset ninja-render -L gameplay` under the same `xvfb-run` line.
+
+**Benchmarks.** `bench/` holds CPU benchmarks for engine systems (ECS, collision queries, the first-person controller, tweens, text layout, mesh generation, glTF parsing). Build `engine_bench` in Release and run `./build/release/bin/engine_bench` (`--filter world`, `--json out.json`). Add one with `BENCH("area/what") { for (std::uint64_t i = 0; i < state.iters; ++i) { ... } }` in `bench/bench_main.cpp`.
+
+**CI** (`.github/workflows/ci.yml`) runs on every pull request and push to `main`: Windows MSVC Debug and RelWithDebInfo, Linux GCC Debug, Clang Release, Clang ASan+UBSan, render and gameplay tests on lavapipe, and the benchmarks (table on the run's summary page, JSON in the `benchmarks` artifact). The render job uploads its captures and diffs as the `render-captures` artifact. Pushes to `game/**` and `demo/**` branches run CI too.
 
 ## Sandbox controls
 

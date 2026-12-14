@@ -155,7 +155,8 @@ public:
     void resetHistory() { m_resetHistory = true; }
 
     // Save the next frame to a PNG file (path relative to the working directory).
-    void requestCapture(std::string path) { m_capturePath = std::move(path); }
+    // Several requests in one frame each get a copy of that frame.
+    void requestCapture(std::string path) { m_capturePaths.push_back(std::move(path)); }
 
     // --- Tools (editor) ---
     // Render the scene into an offscreen texture of this size instead of the
@@ -344,7 +345,7 @@ private:
     u32 m_frameDataSize = 0;
     const Target* m_resolved = nullptr; // final HDR image fed to bloom / exposure / composite
 
-    std::string m_capturePath;
+    std::vector<std::string> m_capturePaths;
     RenderStats m_stats;
 
     MeshLibrary m_meshes;

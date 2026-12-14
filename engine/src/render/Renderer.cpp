@@ -693,7 +693,7 @@ void Renderer::endFrame() {
         swapchain = nullptr;
         swapWidth = static_cast<u32>(m_device.window().width());
         swapHeight = static_cast<u32>(m_device.window().height());
-        if (m_capturePath.empty() || swapWidth == 0 || swapHeight == 0) {
+        if (m_capturePaths.empty() || swapWidth == 0 || swapHeight == 0) {
             SDL_SubmitGPUCommandBuffer(cmd);
             m_frameIndex++;
             return;
@@ -809,7 +809,7 @@ void Renderer::endFrame() {
     m_frameIndex++;
     m_resetHistory = false;
 
-    if (m_capturePath.empty()) {
+    if (m_capturePaths.empty()) {
         SDL_SubmitGPUCommandBuffer(cmd);
         return;
     }
@@ -840,14 +840,16 @@ void Renderer::writeCapture(SDL_GPUTransferBuffer* download, u32 width, u32 heig
     auto* pixels = static_cast<u8*>(SDL_MapGPUTransferBuffer(m_device.handle(), download, false));
     // Force opaque alpha so the image looks like the screen.
     for (u32 i = 0; i < width * height; ++i) pixels[i * 4 + 3] = 255;
-    if (stbi_write_png(m_capturePath.c_str(), static_cast<int>(width), static_cast<int>(height), 4, pixels,
-                       static_cast<int>(width * 4))) {
-        SD_INFO("Saved capture to {}", m_capturePath);
-    } else {
-        SD_ERROR("Failed to write capture {}", m_capturePath);
+    for (const std::string& path : m_capturePaths) {
+        if (stbi_write_png(path.c_str(), static_cast<int>(width), static_cast<int>(height), 4, pixels,
+                           static_cast<int>(width * 4))) {
+            SD_INFO("Saved capture to {}", path);
+        } else {
+            SD_ERROR("Failed to write capture {}", path);
+        }
     }
     SDL_UnmapGPUTransferBuffer(m_device.handle(), download);
-    m_capturePath.clear();
+    m_capturePaths.clear();
 }
 
 } // namespace sd
