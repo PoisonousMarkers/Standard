@@ -1,5 +1,6 @@
 #include "render/Renderer.h"
 #include "assets/Assets.h"
+#include "assets/AsyncLoader.h"
 #include "core/Assert.h"
 #include "core/Log.h"
 #include "core/Profile.h"
@@ -91,6 +92,7 @@ AABB transformBounds(const AABB& b, const mat4& m) {
 
 Renderer::Renderer(GpuDevice& device)
     : m_device(device), m_meshes([this](const MeshData& data) { return createMesh(data); }) {
+    m_async = std::make_unique<AsyncLoader>();
     SDL_GPUDevice* dev = device.handle();
     m_shaderGamma = !device.linearSwapchain();
     m_ldrFormat = device.linearSwapchain() ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
@@ -141,6 +143,7 @@ Renderer::Renderer(GpuDevice& device)
 }
 
 Renderer::~Renderer() {
+    m_async.reset(); // waits for decode jobs; their uploads are dropped
     SDL_GPUDevice* dev = m_device.handle();
     SDL_WaitForGPUIdle(dev);
     m_meshes.clear();
@@ -525,19 +528,29 @@ const std::vector<MaterialMap>& materialMaps() {
     return maps;
 }
 
+namespace {
+std::string textureKey(const std::string& assetPath, bool srgb) { return assetPath + (srgb ? "|srgb" : "|linear"); }
+
+std::optional<Image> decodeTextureFile(const std::string& assetPath) {
+    auto bytes = assets::readBytes(assetPath);
+    if (!bytes) return std::nullopt;
+    auto image = Image::decode(bytes->data(), bytes->size());
+    if (!image) SD_WARN("Could not decode texture '{}'", assetPath);
+    return image;
+}
+} // namespace
+
 TextureRef Renderer::loadTexture(const std::string& assetPath, bool srgb) {
-    std::string key = assetPath + (srgb ? "|srgb" : "|linear");
+    const std::string key = textureKey(assetPath, srgb);
     if (auto it = m_textureCache.find(key); it != m_textureCache.end()) {
-        if (auto tex = it->second.lock()) return tex;
+        if (auto tex = it->second.lock()) {
+            m_async->finish("texture:" + key); // still loading asynchronously: finish it now
+            return tex;
+        }
     }
     SD_PROFILE_SCOPE("Load texture");
-    auto bytes = assets::readBytes(assetPath);
-    if (!bytes) return nullptr;
-    auto image = Image::decode(bytes->data(), bytes->size());
-    if (!image) {
-        SD_WARN("Could not decode texture '{}'", assetPath);
-        return nullptr;
-    }
+    auto image = decodeTextureFile(assetPath);
+    if (!image) return nullptr;
     TextureRef tex = createTexture(*image, srgb, true);
     if (tex) tex->setPath(assetPath);
     if (tex) m_textureCache[key] = tex;
@@ -545,35 +558,51 @@ TextureRef Renderer::loadTexture(const std::string& assetPath, bool srgb) {
     return tex;
 }
 
-Ref<Model> Renderer::loadModel(const std::string& assetPath) {
-    if (auto it = m_modelCache.find(assetPath); it != m_modelCache.end()) {
-        if (auto model = it->second.lock()) return model;
-    }
-    SD_PROFILE_SCOPE("Load model");
-    auto data = gltf::parseFile(assets::path(assetPath));
-    if (!data) return nullptr;
+TextureRef Renderer::loadTextureAsync(const std::string& assetPath, bool srgb) {
+    const std::string key = textureKey(assetPath, srgb);
+    return m_async->load<Texture, Image>(
+        m_textureCache, "texture:" + key,
+        [&]() -> TextureRef {
+            TextureRef t = createTexture(srgb ? Image::solid(255, 255, 255) : Image::solid(128, 128, 255), srgb, false);
+            if (t) t->setPath(assetPath);
+            return t;
+        },
+        [assetPath] { return decodeTextureFile(assetPath); },
+        [this, assetPath, srgb](Texture& target, Image* image) {
+            if (!image) return; // keeps the placeholder
+            TextureRef fresh = createTexture(*image, srgb, true);
+            if (!fresh) return;
+            target.swap(*fresh); // `fresh` frees the placeholder (SDL defers it past frames in flight)
+            for (auto& [k, weak] : m_textureCache)
+                if (auto t = weak.lock(); t.get() == &target) {
+                    RendererHotReload::watchTexture(*this, assetPath, srgb, t);
+                    break;
+                }
+        },
+        [](const Image& image) { return static_cast<u64>(image.pixels.size()); });
+}
 
+void Renderer::buildModel(const std::string& assetPath, ModelData& data, Model& model) {
     // One GPU texture per (image, colour space) actually used.
     std::unordered_map<int, TextureRef> srgbTex, linearTex;
     auto texture = [&](int index, bool srgb) -> TextureRef {
-        if (index < 0 || index >= static_cast<int>(data->images.size())) return nullptr;
+        if (index < 0 || index >= static_cast<int>(data.images.size())) return nullptr;
         auto& cache = srgb ? srgbTex : linearTex;
         if (auto it = cache.find(index); it != cache.end()) return it->second;
-        TextureRef t = createTexture(data->images[index], srgb, true);
+        TextureRef t = createTexture(data.images[index], srgb, true);
         cache[index] = t;
         return t;
     };
 
-    auto model = std::make_shared<Model>();
-    model->name = assetPath;
-    if (!data->skeleton.empty()) {
-        model->skeleton = std::move(data->skeleton);
-        model->animations = std::move(data->animations);
-        computeJointMatrices(model->skeleton, model->skeleton.restPose(), model->restJointMatrices);
-        computeSkinMatrices(model->skeleton, model->restJointMatrices, model->restSkinMatrices);
+    model.name = assetPath;
+    if (!data.skeleton.empty()) {
+        model.skeleton = std::move(data.skeleton);
+        model.animations = std::move(data.animations);
+        computeJointMatrices(model.skeleton, model.skeleton.restPose(), model.restJointMatrices);
+        computeSkinMatrices(model.skeleton, model.restJointMatrices, model.restSkinMatrices);
     }
     bool first = true;
-    for (auto& part : data->parts) {
+    for (auto& part : data.parts) {
         if (part.mesh.vertices.empty() || part.mesh.indices.empty()) continue;
         ModelPart out;
         out.name = part.name;
@@ -588,23 +617,65 @@ Ref<Model> Renderer::loadModel(const std::string& assetPath) {
 
         AABB b = transformBounds(part.mesh.bounds(), part.transform);
         if (out.mesh->skinned()) // where the rest pose puts it, which need not be where the raw vertices are
-            b = skinnedBounds(out.mesh->jointBounds(), model->restSkinMatrices, mat4(1.0f), b);
+            b = skinnedBounds(out.mesh->jointBounds(), model.restSkinMatrices, mat4(1.0f), b);
         if (first) {
-            model->bounds = b;
+            model.bounds = b;
             first = false;
         }
-        model->bounds.min = glm::min(model->bounds.min, b.min);
-        model->bounds.max = glm::max(model->bounds.max, b.max);
-        model->parts.push_back(std::move(out));
+        model.bounds.min = glm::min(model.bounds.min, b.min);
+        model.bounds.max = glm::max(model.bounds.max, b.max);
+        model.parts.push_back(std::move(out));
     }
-    if (model->skinned())
-        SD_INFO("Loaded model '{}': {} parts, {} images, {} joints, {} animations", assetPath, model->parts.size(),
-                data->images.size(), model->skeleton.joints.size(), model->animations.size());
+    if (model.skinned())
+        SD_INFO("Loaded model '{}': {} parts, {} images, {} joints, {} animations", assetPath, model.parts.size(),
+                data.images.size(), model.skeleton.joints.size(), model.animations.size());
     else
-        SD_INFO("Loaded model '{}': {} parts, {} images", assetPath, model->parts.size(), data->images.size());
+        SD_INFO("Loaded model '{}': {} parts, {} images", assetPath, model.parts.size(), data.images.size());
+}
+
+Ref<Model> Renderer::loadModel(const std::string& assetPath) {
+    if (auto it = m_modelCache.find(assetPath); it != m_modelCache.end()) {
+        if (auto model = it->second.lock()) {
+            if (model->loading) m_async->finish("model:" + assetPath); // finish an async load now
+            return model;
+        }
+    }
+    SD_PROFILE_SCOPE("Load model");
+    auto data = gltf::parseFile(assets::path(assetPath));
+    if (!data) return nullptr;
+    auto model = std::make_shared<Model>();
+    buildModel(assetPath, *data, *model);
     m_modelCache[assetPath] = model;
     RendererHotReload::watchModel(*this, assetPath, model);
     return model;
+}
+
+Ref<Model> Renderer::loadModelAsync(const std::string& assetPath) {
+    return m_async->load<Model, ModelData>(
+        m_modelCache, "model:" + assetPath,
+        [&] {
+            auto m = std::make_shared<Model>();
+            m->name = assetPath;
+            m->loading = true;
+            return m;
+        },
+        [file = assets::path(assetPath)] { return gltf::parseFile(file); },
+        [this, assetPath](Model& model, ModelData* data) {
+            model.loading = false;
+            if (!data) return; // stays empty
+            buildModel(assetPath, *data, model);
+            model.revision++;
+            if (auto it = m_modelCache.find(assetPath); it != m_modelCache.end())
+                if (Ref<Model> ref = it->second.lock(); ref.get() == &model) RendererHotReload::watchModel(*this, assetPath, ref);
+        },
+        [](const ModelData& data) {
+            u64 bytes = 0;
+            for (const auto& p : data.parts)
+                bytes += p.mesh.vertices.size() * sizeof(Vertex) + p.mesh.indices.size() * sizeof(u32) +
+                         p.mesh.skin.size() * sizeof(SkinVertex);
+            for (const Image& img : data.images) bytes += img.pixels.size();
+            return bytes;
+        });
 }
 
 Renderer::Target Renderer::makeTarget(u32 w, u32 h, SDL_GPUTextureFormat fmt, SDL_GPUTextureUsageFlags usage, u32 levels) {
