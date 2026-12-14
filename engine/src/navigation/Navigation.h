@@ -123,7 +123,14 @@ public:
     void rebuildArea(const AABB& area);
     // Rebuilds tiles marked by obstacles and static changes; returns how many. step()
     // calls it; call it yourself to see the effect of an obstacle at once.
-    int updateTiles();
+    // maxTiles > 0 rebuilds at most that many (the rest stay marked for later).
+    int updateTiles(int maxTiles = 0);
+    // Most tiles step() rebuilds per fixed step (0 = all, the default). Streamed levels
+    // set a few, so a cell of static geometry arriving doesn't stall one frame.
+    void setTileBudget(int tilesPerStep) { m_tileBudget = tilesPerStep; }
+    int tileBudget() const { return m_tileBudget; }
+    // Tiles marked for rebuilding and not rebuilt yet.
+    size_t dirtyTileCount() const;
     size_t tileCount() const;   // tiles that have polygons
     size_t polygonCount() const;
     float lastBuildMs() const { return m_lastBuildMs; }
@@ -218,6 +225,7 @@ private:
     u32 m_nextObstacle = 1;
     u32 m_rng = 0x9e3779b9u;
     float m_lastBuildMs = 0.0f;
+    int m_tileBudget = 0;
     bool m_debugDraw = false;
 };
 

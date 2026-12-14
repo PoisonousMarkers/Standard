@@ -78,11 +78,15 @@ private:
     bool m_enabled = true;
 };
 
+// True on JobSystem worker threads (core/Jobs.h). ProfileStats is main-thread only,
+// so scopes there record nothing (they still become Tracy zones with SD_PROFILE=ON).
+inline thread_local bool tl_profileWorkerThread = false;
+
 // RAII timer that adds its lifetime to ProfileStats::global(). Use SD_PROFILE_SCOPE.
 class ProfileScope {
 public:
     explicit ProfileScope(const char* name) : m_name(name) {
-        if (ProfileStats::global().enabled()) {
+        if (!tl_profileWorkerThread && ProfileStats::global().enabled()) {
             m_active = true;
             m_start = std::chrono::steady_clock::now();
         }

@@ -12,6 +12,10 @@
 //   - key 6 (from the showcase) or SD_SANDBOX_SCENE=particles: particle presets (ParticleScene.cpp)
 //   - key 7 (from the showcase) or SD_SANDBOX_SCENE=nav: AI navigation, agents in a maze (NavScene.cpp)
 //   - key 8 (from the showcase) or SD_SANDBOX_SCENE=audio: 3D audio, occlusion, doppler, reverb (AudioScene.cpp)
+//   - key 9 (from the showcase) or SD_SANDBOX_SCENE=stream: world streaming over a 6x6 cell level (StreamScene.cpp)
+//
+// Tool mode: sandbox --split-scene <scene> <outputDir> [cellSize] [name] splits a scene file
+// into streaming cells plus a manifest (streaming/SceneSplitter.h) and exits.
 #include <Standard.h>
 #include <SDL3/SDL_main.h> // provides WinMain on Windows
 #include "AnimationScene.h"
@@ -19,9 +23,12 @@
 #include "GraphicsScene.h"
 #include "NavScene.h"
 #include "ParticleScene.h"
+#include "StreamScene.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
@@ -35,6 +42,7 @@ std::unique_ptr<Scene> makeAnimationScene(); // key 1 in it comes back to the sh
 std::unique_ptr<Scene> makeParticleScene();  // likewise
 std::unique_ptr<Scene> makeNavScene();       // likewise
 std::unique_ptr<Scene> makeAudioScene();     // likewise
+std::unique_ptr<Scene> makeStreamScene();    // likewise
 
 // F5 quicksave / F9 quickload (save/SaveSystem.h) with a short toast. The save and
 // load themselves run at the end of the frame (requestSave / requestLoad).
@@ -214,6 +222,10 @@ public:
         if (in.pressed(SDL_SCANCODE_8)) {
             app().audio().stopMusic(0.5f);
             app().setScene(makeAudioScene());
+        }
+        if (in.pressed(SDL_SCANCODE_9)) {
+            app().audio().stopMusic(0.5f);
+            app().setScene(makeStreamScene());
         }
         if (in.pressed(SDL_SCANCODE_M)) {
             m_musicOn = !m_musicOn;
@@ -988,9 +1000,35 @@ std::unique_ptr<Scene> makeAudioScene() {
     return scene;
 }
 
+std::unique_ptr<Scene> makeStreamScene() {
+    auto scene = std::make_unique<sandbox::StreamScene>();
+    scene->makeShowcase = [] { return std::unique_ptr<Scene>(std::make_unique<ShowcaseScene>()); };
+    return scene;
+}
+
+// sandbox --split-scene <scene> <outputDir> [cellSize] [name]
+int splitSceneTool(int argc, char** argv) {
+    if (argc < 4) {
+        std::fprintf(stderr, "usage: sandbox --split-scene <scene> <outputDir> [cellSize] [name]\n");
+        return 2;
+    }
+    SceneSplitOptions opts;
+    opts.outputDir = argv[3];
+    if (argc > 4) opts.cellSize = static_cast<float>(std::atof(argv[4]));
+    opts.name = argc > 5 ? argv[5] : std::filesystem::path(argv[2]).stem().string();
+    SceneSplitResult r = splitSceneFile(argv[2], opts);
+    if (!r) {
+        std::fprintf(stderr, "split failed: %s\n", r.error.c_str());
+        return 1;
+    }
+    std::printf("%zu entities in %zu cells -> %s\n", r.entities, r.manifest.cells.size(), r.manifestPath.c_str());
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
+    if (argc > 1 && std::string(argv[1]) == "--split-scene") return splitSceneTool(argc, argv);
     try {
         AppConfig cfg;
         cfg.window.title = "Standard Sandbox";
@@ -1012,6 +1050,8 @@ int main(int argc, char** argv) {
             app.setScene(makeNavScene());
         } else if (startScene == "audio") {
             app.setScene(makeAudioScene());
+        } else if (startScene == "stream") {
+            app.setScene(makeStreamScene());
         } else if (startScene == "script") {
             app.setScene(std::make_unique<ScriptScene>());
         } else if (startScene == "walk") {

@@ -485,13 +485,19 @@ void Navigation::rebuildArea(const AABB& area) {
     updateTiles();
 }
 
-int Navigation::updateTiles() {
+int Navigation::updateTiles(int maxTiles) {
     if (!hasNavMesh() || m_impl->dirty.empty()) return 0;
     SD_PROFILE_SCOPE("Navigation tiles");
     Impl& im = *m_impl;
     m_physics->sync();
+    // The tiles to rebuild now: all, or the first maxTiles (the rest stay dirty).
+    std::vector<std::pair<int, int>> batch;
+    for (const auto& tile : im.dirty) {
+        if (maxTiles > 0 && static_cast<int>(batch.size()) >= maxTiles) break;
+        batch.push_back(tile);
+    }
     AABB area{vec3(1e30f), vec3(-1e30f)};
-    for (const auto& [x, z] : im.dirty) {
+    for (const auto& [x, z] : batch) {
         const vec3 lo = im.origin + vec3(static_cast<float>(x) * im.tileWorld, 0.0f, static_cast<float>(z) * im.tileWorld);
         area = unite(area, {lo, lo + vec3(im.tileWorld, 0.0f, im.tileWorld)});
     }
@@ -501,13 +507,15 @@ int Navigation::updateTiles() {
     std::vector<float> verts;
     gatherGeometry(&area, verts);
     int n = 0;
-    for (const auto& [x, z] : im.dirty) {
-        buildTile(x, z, verts);
+    for (const auto& tile : batch) {
+        buildTile(tile.first, tile.second, verts);
+        im.dirty.erase(tile);
         ++n;
     }
-    im.dirty.clear();
     return n;
 }
+
+size_t Navigation::dirtyTileCount() const { return m_impl ? m_impl->dirty.size() : 0; }
 
 void Navigation::trackStatics() {
     Impl& im = *m_impl;
@@ -873,7 +881,7 @@ void Navigation::step(float dt) {
     if (!hasNavMesh()) return;
     SD_PROFILE_SCOPE("Navigation");
     if (m_settings.trackStatics) trackStatics();
-    updateTiles();
+    updateTiles(m_tileBudget);
     Impl& im = *m_impl;
     syncAgents();
     if (im.agents.empty()) return;
