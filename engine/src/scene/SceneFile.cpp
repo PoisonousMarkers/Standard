@@ -1,4 +1,5 @@
 #include "scene/SceneFile.h"
+#include "scene/SettingsReflection.h"
 #include "core/Log.h"
 #include "scene/Components.h"
 #include <algorithm>
@@ -62,13 +63,11 @@ void writePretty(std::string& out, const Json& j, int indent) {
 // --- Settings ----------------------------------------------------------------------
 
 Json environmentToJson(const Environment& env) {
-    Json j = Json::object();
-    j["clearColor"] = toJson(env.clearColor);
-    j["ambient"] = toJson(env.ambient);
-    j["fog"] = env.fog;
-    j["fogColor"] = toJson(env.fogColor);
-    j["fogStart"] = toJson(env.fogStart);
-    j["fogEnd"] = toJson(env.fogEnd);
+    Json j;
+    fieldsToJson(environmentInfo(), &env, j, {});
+    Json post;
+    fieldsToJson(postProcessInfo(), &env.post, post, {});
+    j["Post"] = std::move(post);
     return j;
 }
 
@@ -96,6 +95,9 @@ void settingsFromJson(const Json& j, SceneSettings& s) {
     s = SceneSettings{};
     if (auto it = j.find("sceneType"); it != j.end() && it->is_string()) s.sceneType = it->get<std::string>();
     if (auto it = j.find("environment"); it != j.end() && it->is_object()) {
+        fieldsFromJson(environmentInfo(), &s.environment, *it, {});
+        if (auto post = it->find("Post"); post != it->end()) fieldsFromJson(postProcessInfo(), &s.environment.post, *post, {});
+        // Scene files from before the renderer rebuild used camelCase keys.
         read(*it, "clearColor", s.environment.clearColor);
         read(*it, "ambient", s.environment.ambient);
         read(*it, "fog", s.environment.fog);

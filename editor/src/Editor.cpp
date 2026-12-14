@@ -219,9 +219,9 @@ void Editor::doNew() {
     World& w = world();
     MeshLibrary& lib = meshes();
     Entity floor = w.create(Transform{{0, 0, 0}, quat(1, 0, 0, 0), vec3(20.0f, 1.0f, 20.0f)}, "Floor");
-    w.add<MeshRenderer>(floor, lib.get("plane"), Material{color::hex(0x3a3f4f, 1.0f)});
+    w.add<MeshRenderer>(floor, lib.get("plane"), solidMaterial(color::hex(0x3a3f4f, 1.0f)));
     Entity cube = w.create(Transform{{0, 0.5f, 0}, quat(1, 0, 0, 0), vec3(1.0f)}, "Cube");
-    w.add<MeshRenderer>(cube, lib.get("cube"), Material{color::hex(0xc98f5a, 1.0f)});
+    w.add<MeshRenderer>(cube, lib.get("cube"), solidMaterial(color::hex(0xc98f5a, 1.0f)));
     Entity light = w.create(Transform{{2.0f, 3.0f, 2.0f}, quat(1, 0, 0, 0), vec3(1.0f)}, "Light");
     w.add<PointLightComponent>(light, PointLightComponent{color::hex(0xffe2b8), 2.5f, 14.0f});
 
@@ -382,7 +382,7 @@ Entity Editor::createEntity(const std::string& preset, Entity parent) {
     }
     Entity e = w.create(t, name);
     if (preset == "cube" || preset == "sphere" || preset == "plane") {
-        w.add<MeshRenderer>(e, meshes().get(preset), Material{vec4(0.8f, 0.8f, 0.8f, 1.0f)});
+        w.add<MeshRenderer>(e, meshes().get(preset), solidMaterial(vec4(0.8f, 0.8f, 0.8f, 1.0f)));
     } else if (preset == "light") {
         w.add<PointLightComponent>(e, PointLightComponent{vec3(1.0f, 0.9f, 0.75f), 2.0f, 10.0f});
     }
@@ -593,6 +593,7 @@ void Editor::onFrame(float dt) {
     if (panels().assets) drawAssets(*this);
     if (panels().console) drawConsole(*this);
     if (panels().stats) drawStats(*this);
+    if (panels().render) drawRenderSettings(*this);
     if (m_showDemo) ImGui::ShowDemoWindow(&m_showDemo);
     drawSaveAsPopup();
     drawDiscardPopup();
@@ -768,6 +769,7 @@ void Editor::drawDockspace() {
         ImGui::DockBuilderDockWindow(kHierarchyWindow, left);
         ImGui::DockBuilderDockWindow(kInspectorWindow, right);
         ImGui::DockBuilderDockWindow(kSceneWindow, right);
+        ImGui::DockBuilderDockWindow(kRenderWindow, right);
         ImGui::DockBuilderDockWindow(kAssetsWindow, bottom);
         ImGui::DockBuilderDockWindow(kConsoleWindow, bottom);
         ImGui::DockBuilderDockWindow(kStatsWindow, bottom);
@@ -824,6 +826,7 @@ void Editor::drawMenuBar() {
         ImGui::MenuItem(kAssetsWindow, nullptr, &p.assets);
         ImGui::MenuItem(kConsoleWindow, nullptr, &p.console);
         ImGui::MenuItem(kStatsWindow, nullptr, &p.stats);
+        ImGui::MenuItem(kRenderWindow, nullptr, &p.render);
         ImGui::Separator();
         ImGui::MenuItem("Grid", nullptr, &m_view.showGrid);
         ImGui::MenuItem("Light Icons", nullptr, &m_view.showIcons);

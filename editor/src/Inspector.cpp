@@ -1,7 +1,10 @@
 // Inspector and Scene settings panels: generic component editing driven by the
 // reflection registry (scene/Reflection.h), with undo recorded before each change.
 #include "Editor.h"
+#include "render/RenderSettings.h"
+#include "scene/SettingsReflection.h"
 #include <imgui.h>
+#include <imgui_internal.h> // FindWindowByName, DockId
 #include <imgui_stdlib.h>
 #include <algorithm>
 #include <cctype>
@@ -25,15 +28,19 @@ u32 entityId(Entity e) { return static_cast<u32>(entt::to_integral(e)); }
 // The widget edits a copy, so the real value is still the old one when
 // recordUndo() takes its snapshot; then the new value is applied.
 //   editValue(ed, t.position, "Edit Transform.Position", key, [](vec3& v) { return ImGui::DragFloat3("##p", &v.x); });
+// Set while drawing settings that aren't part of the scene (render settings):
+// no undo step and the scene isn't marked unsaved.
+bool g_untracked = false;
+
 template <typename T, typename Widget, typename Apply>
 bool editWith(Editor& ed, const T& current, const std::string& label, const std::string& mergeKey, Widget&& widget,
               Apply&& apply) {
     T value = current;
     bool changed = widget(value);
     if (changed) {
-        ed.recordUndo(label, mergeKey);
+        if (!g_untracked) ed.recordUndo(label, mergeKey);
         apply(value);
-        ed.markDirty();
+        if (!g_untracked) ed.markDirty();
     }
     if (ImGui::IsItemDeactivated()) ed.endUndoMerge();
     return changed;
@@ -94,7 +101,7 @@ bool editQuat(Editor& ed, quat& target, const std::string& label, const std::str
 // --- Two-column property rows -------------------------------------------------------
 bool beginProps(const char* id) {
     if (!ImGui::BeginTable(id, 2, ImGuiTableFlags_SizingStretchProp)) return false;
-    ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 7.0f);
+    ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 10.0f);
     ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
     return true;
 }
@@ -523,31 +530,20 @@ void drawSceneSettings(Editor& ed) {
         ImGui::EndTable();
     }
 
-    ImGui::SeparatorText("Environment");
+    // Environment and post-processing: saved with the scene.
     Environment& env = ed.environment();
-    if (beginProps("env")) {
-        auto color = [&](const char* name, vec3& v) {
-            ImGui::PushID(name);
-            propLabel(name);
-            editValue(ed, v, std::string("Edit Environment.") + name, std::string("env/") + name,
-                      [](vec3& c) { return ImGui::ColorEdit3("##c", &c.x, ImGuiColorEditFlags_Float); });
+    auto drawStruct = [&](const ComponentInfo& info, void* data, const char* id) {
+        if (!beginProps(id)) return;
+        for (const Field& f : info.fields) {
+            ImGui::PushID(f.name.c_str());
+            propLabel(f.name, f.tooltip);
+            drawField(ed, kNullEntity, info, f, data);
             ImGui::PopID();
-        };
-        color("Clear color", env.clearColor);
-        color("Ambient", env.ambient);
-        propLabel("Fog");
-        editValue(ed, env.fog, "Edit Environment.Fog", {}, [](bool& v) { return ImGui::Checkbox("##fog", &v); });
-        ImGui::BeginDisabled(!env.fog);
-        color("Fog color", env.fogColor);
-        propLabel("Fog start");
-        editValue(ed, env.fogStart, "Edit Environment.Fog start", "env/fogStart",
-                  [](float& v) { return ImGui::DragFloat("##fs", &v, 0.1f, 0.0f, 10000.0f, "%.2f"); });
-        propLabel("Fog end");
-        editValue(ed, env.fogEnd, "Edit Environment.Fog end", "env/fogEnd",
-                  [](float& v) { return ImGui::DragFloat("##fe", &v, 0.1f, 0.0f, 10000.0f, "%.2f"); });
-        ImGui::EndDisabled();
+        }
         ImGui::EndTable();
-    }
+    };
+    if (ImGui::CollapsingHeader("Environment", ImGuiTreeNodeFlags_DefaultOpen)) drawStruct(environmentInfo(), &env, "env");
+    if (ImGui::CollapsingHeader("Post Processing")) drawStruct(postProcessInfo(), &env.post, "post");
 
     ImGui::SeparatorText("Game camera");
     Camera& cam = s.camera;
@@ -582,6 +578,42 @@ void drawSceneSettings(Editor& ed) {
     ImGui::SameLine();
     ImGui::Checkbox("Preview in viewport", &ed.viewport().gameCamera);
 
+    ImGui::End();
+}
+
+} // namespace sd::editor
+
+namespace sd::editor {
+
+// --- Render settings (per machine, not saved with the scene) -----------------------
+void drawRenderSettings(Editor& ed) {
+    if (!panels().render) return;
+    // Layouts saved before this panel existed: put it in a tab next to Scene.
+    if (ImGuiWindow* scene = ImGui::FindWindowByName(kSceneWindow); scene && scene->DockId)
+        ImGui::SetNextWindowDockID(scene->DockId, ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin(kRenderWindow, &panels().render)) {
+        ImGui::End();
+        return;
+    }
+    RenderSettings& rs = ed.app().renderer().settings();
+    ImGui::TextDisabled("Quality settings for this machine. Not saved with the scene.");
+    const char* presets[] = {"Low", "Medium", "High", "Ultra"};
+    int q = static_cast<int>(rs.quality);
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::Combo("##quality", &q, presets, 4)) rs = RenderSettings::forQuality(static_cast<Quality>(q));
+    ImGui::SetItemTooltip("Quality preset: resets the options below");
+    g_untracked = true;
+    if (beginProps("render")) {
+        const ComponentInfo& info = renderSettingsInfo();
+        for (const Field& f : info.fields) {
+            ImGui::PushID(f.name.c_str());
+            propLabel(f.name, f.tooltip);
+            drawField(ed, kNullEntity, info, f, &rs);
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    g_untracked = false;
     ImGui::End();
 }
 

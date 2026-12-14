@@ -224,6 +224,11 @@ bool fromJson(const Json& j, vec3& out);
 bool fromJson(const Json& j, vec4& out);
 bool fromJson(const Json& j, quat& out);
 
+// Field-based save / load of any struct described by `info` (the default for
+// components; also used for settings structs, see SettingsReflection.h).
+void fieldsToJson(const ComponentInfo& info, const void* object, Json& out, const SerializeContext& ctx);
+void fieldsFromJson(const ComponentInfo& info, void* object, const Json& in, const SerializeContext& ctx);
+
 namespace detail {
 // Generic copy for components that can't be copy-constructed.
 void copyViaJson(const ComponentInfo& info, World& world, Entity from, Entity to);

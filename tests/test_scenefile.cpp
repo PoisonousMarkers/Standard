@@ -363,3 +363,31 @@ TEST_CASE("scenes save to and load from files") {
 
     CHECK_FALSE(saveSceneFile("no/such/folder/x.scene", f.world).ok());
 }
+
+TEST_CASE("environment and post-processing round trip; old camelCase keys still load") {
+    World w;
+    SceneSettings s;
+    s.environment.fogDensity = 0.07f;
+    s.environment.falloff = LightFalloff::Smooth;
+    s.environment.post.exposure = -1.5f;
+    s.environment.post.tonemapper = Tonemapper::ACES;
+    s.environment.post.shadowTint = {0.1f, 0.2f, 0.3f};
+    std::string text = sceneToString(w, s);
+
+    World w2;
+    SceneSettings back;
+    REQUIRE(sceneFromString(text, w2, &back).ok());
+    CHECK(back.environment.fogDensity == doctest::Approx(0.07f));
+    CHECK(back.environment.falloff == LightFalloff::Smooth);
+    CHECK(back.environment.post.exposure == doctest::Approx(-1.5f));
+    CHECK(back.environment.post.tonemapper == Tonemapper::ACES);
+    CHECK(back.environment.post.shadowTint.z == doctest::Approx(0.3f));
+
+    World w3;
+    SceneSettings old;
+    const char* legacy = R"({"format":"standard.scene","version":1,"environment":{"clearColor":[0.1,0.2,0.3],"fog":true,"fogEnd":42},"entities":[]})";
+    REQUIRE(sceneFromString(legacy, w3, &old).ok());
+    CHECK(old.environment.clearColor.y == doctest::Approx(0.2f));
+    CHECK(old.environment.fog);
+    CHECK(old.environment.fogEnd == doctest::Approx(42.0f));
+}

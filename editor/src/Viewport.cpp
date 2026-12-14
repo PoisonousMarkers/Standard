@@ -321,7 +321,7 @@ void drawViewport(Editor& ed) {
         if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("SD_MESH")) {
             std::string name(static_cast<const char*>(p->Data));
             Entity e = ed.createEntity("empty");
-            ed.world().add<MeshRenderer>(e, ed.meshes().get(name), Material{vec4(0.8f, 0.8f, 0.8f, 1.0f)});
+            ed.world().add<MeshRenderer>(e, ed.meshes().get(name), solidMaterial(vec4(0.8f, 0.8f, 0.8f, 1.0f)));
             ed.world().get<Name>(e).value = name;
         }
         ImGui::EndDragDropTarget();

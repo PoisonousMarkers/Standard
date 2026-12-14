@@ -209,6 +209,15 @@ private:
     std::string m_lastTitle;
 };
 
+// A plain coloured material (brace-initialising Material warns now that it has texture members).
+inline Material solidMaterial(const vec4& color, const vec3& emissive = vec3(0.0f), bool unlit = false) {
+    Material m;
+    m.color = color;
+    m.emissive = emissive;
+    m.unlit = unlit;
+    return m;
+}
+
 // Panels. Each draws one ImGui window (Begin/End inside).
 void drawViewport(Editor& ed);
 void drawHierarchy(Editor& ed);
@@ -217,6 +226,7 @@ void drawAssets(Editor& ed);
 void drawConsole(Editor& ed);
 void drawSceneSettings(Editor& ed);
 void drawStats(Editor& ed);
+void drawRenderSettings(Editor& ed);
 
 // Window names, shared by the dock layout and the View menu.
 inline constexpr const char* kViewportWindow = "Viewport";
@@ -226,6 +236,7 @@ inline constexpr const char* kAssetsWindow = "Assets";
 inline constexpr const char* kConsoleWindow = "Console";
 inline constexpr const char* kSceneWindow = "Scene";
 inline constexpr const char* kStatsWindow = "Stats";
+inline constexpr const char* kRenderWindow = "Render";
 
 // Console log capture (Panels.cpp): installs an spdlog sink that keeps the last
 // few thousand lines.
@@ -235,7 +246,7 @@ std::mutex& capturedLogMutex(); // hold while reading capturedLog()
 
 // Visibility toggles for the View menu.
 struct PanelVisibility {
-    bool hierarchy = true, inspector = true, assets = true, console = true, scene = true, stats = false;
+    bool hierarchy = true, inspector = true, assets = true, console = true, scene = true, stats = false, render = true;
 };
 PanelVisibility& panels();
 
