@@ -1,6 +1,7 @@
 // Editor chrome: dockspace, menu bar, toolbar, status bar, the command registry and
 // palette, the Preferences and Keyboard Shortcuts windows, notifications and autosave.
 #include "Editor.h"
+#include "BuildDialog.h"
 #include "ParticleWidgets.h"
 #include "Theme.h"
 #include "rhi/GpuDevice.h"
@@ -38,6 +39,7 @@ const PanelInfo kPanels[] = {
     {kRenderWindow, "Render", ICON_FA_SLIDERS, &PanelVisibility::render},
     {kGameDataWindow, "Game Data", ICON_FA_DATABASE, &PanelVisibility::gameData},
     {kFlagsWindow, "Flags", ICON_FA_FLAG, &PanelVisibility::flags},
+    {kHistoryWindow, "History", ICON_FA_CLOCK_ROTATE_LEFT, &PanelVisibility::history},
 };
 
 std::string lowerCopy(std::string s) {
@@ -197,6 +199,8 @@ void drawHighlighted(ImDrawList* dl, ImVec2 pos, const std::string& text, const 
 
 const char* panelWindow(const std::string& name) {
     if (name == "Viewport") return kViewportWindow;
+    if (name == "Project Settings") return kProjectWindow;
+    if (name == "Build") return kBuildWindow;
     for (const PanelInfo& p : kPanels)
         if (name == p.name) return p.window;
     return name.c_str();
@@ -310,6 +314,27 @@ void Editor::registerCommands() {
     r.add({.id = "play.pause", .label = "Pause / Resume", .category = "Play", .icon = ICON_FA_PAUSE, .shortcut = "F6",
            .chord = ImGuiKey_F6, .whileGameHasKeys = true, .run = [](Editor& ed) { ed.pause(ed.mode() != Mode::Paused); },
            .enabled = [](Editor& ed) { return ed.playing(); }, .checked = [](Editor& ed) { return ed.mode() == Mode::Paused; }});
+    r.add({.id = "play.fromHere", .label = "Play from Here", .category = "Play", .icon = ICON_FA_STREET_VIEW, .shortcut = "Ctrl+F5",
+           .chord = ImGuiMod_Ctrl | ImGuiKey_F5, .run = [](Editor& ed) { ed.playFromHere(); }, .enabled = editing});
+    r.add({.id = "play.keepChanges", .label = "Keep Changes of Selection on Stop", .category = "Play", .icon = ICON_FA_THUMBTACK,
+           .run = [](Editor& ed) {
+               bool all = !ed.selection().empty();
+               for (Entity e : ed.selection()) all = all && ed.keepsChanges(e);
+               ed.keepChanges(ed.selection(), !all);
+           },
+           .enabled = [](Editor& ed) { return ed.playing() && !ed.selection().empty(); },
+           .checked = [](Editor& ed) {
+               bool all = !ed.selection().empty();
+               for (Entity e : ed.selection()) all = all && ed.keepsChanges(e);
+               return all;
+           }});
+    r.add({.id = "play.slower", .label = "Game Speed: Slower", .category = "Play", .icon = ICON_FA_BACKWARD, .shortcut = "Alt+,",
+           .chord = ImGuiMod_Alt | ImGuiKey_Comma, .whileGameHasKeys = true, .run = [](Editor& ed) { ed.setTimeScale(ed.timeScale() * 0.5f); }});
+    r.add({.id = "play.faster", .label = "Game Speed: Faster", .category = "Play", .icon = ICON_FA_FORWARD, .shortcut = "Alt+.",
+           .chord = ImGuiMod_Alt | ImGuiKey_Period, .whileGameHasKeys = true, .run = [](Editor& ed) { ed.setTimeScale(ed.timeScale() * 2.0f); }});
+    r.add({.id = "play.normalSpeed", .label = "Game Speed: Normal", .category = "Play", .icon = ICON_FA_GAUGE, .shortcut = "Alt+/",
+           .chord = ImGuiMod_Alt | ImGuiKey_Slash, .whileGameHasKeys = true, .run = [](Editor& ed) { ed.setTimeScale(1.0f); },
+           .checked = [](Editor& ed) { return ed.timeScale() == 1.0f; }});
     r.add({.id = "play.step", .label = "Step One Frame", .category = "Play", .icon = ICON_FA_FORWARD_STEP, .shortcut = "F7",
            .chord = ImGuiKey_F7, .whileGameHasKeys = true, .run = [](Editor& ed) { ed.step(); },
            .enabled = [](Editor& ed) { return ed.playing(); }});
@@ -450,6 +475,28 @@ void Editor::registerCommands() {
     // Console
     r.add({.id = "window.console", .label = "Show Console", .category = "Window", .icon = ICON_FA_TERMINAL, .shortcut = "Ctrl+Shift+C",
            .chord = ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_C, .run = [](Editor& ed) { ed.showConsole(); }});
+    r.add({.id = "window.history", .label = "Show History", .category = "Window", .icon = ICON_FA_CLOCK_ROTATE_LEFT, .shortcut = "Ctrl+H",
+           .chord = ImGuiMod_Ctrl | ImGuiKey_H, .run = [](Editor& ed) {
+               (void)ed;
+               panels().history = true;
+               ImGui::SetWindowFocus(kHistoryWindow);
+           },
+           .checked = [](Editor&) { return panels().history; }});
+    r.add({.id = "window.projectSettings", .label = "Project Settings...", .category = "Window", .icon = ICON_FA_SLIDERS,
+           .shortcut = "Ctrl+Shift+,", .chord = ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Comma,
+           .run = [](Editor& ed) { ed.showProjectSettings(!ed.projectSettingsVisible()); }});
+    r.add({.id = "window.inputMap", .label = "Project Settings: Input Map", .category = "Window", .icon = ICON_FA_GAMEPAD,
+           .run = [](Editor& ed) { ed.showProjectSettings(true, "Input"); }});
+    r.add({.id = "build.dialog", .label = "Build...", .category = "Build", .icon = ICON_FA_HAMMER, .shortcut = "Ctrl+Shift+B",
+           .chord = ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_B, .run = [](Editor& ed) { ed.showBuildDialog(!ed.buildDialogVisible()); }});
+    r.add({.id = "build.run", .label = "Build Now", .category = "Build", .icon = ICON_FA_GEARS, .shortcut = "Ctrl+B",
+           .chord = ImGuiMod_Ctrl | ImGuiKey_B, .run = [](Editor& ed) {
+               ed.showBuildDialog(true);
+               startBuild(ed);
+           },
+           .enabled = [](Editor&) { return !buildRunner().running(); }});
+    r.add({.id = "build.cancel", .label = "Cancel Build", .category = "Build", .icon = ICON_FA_STOP, .run = [](Editor&) { buildRunner().cancel(); },
+           .enabled = [](Editor&) { return buildRunner().running(); }});
     r.add({.id = "console.clear", .label = "Clear Console", .category = "Console", .icon = ICON_FA_BAN,
            .run = [](Editor& ed) { ed.clearLog(); }});
     r.add({.id = "console.collapse", .label = "Collapse Repeated Messages", .category = "Console", .icon = ICON_FA_LAYER_GROUP,
@@ -673,6 +720,10 @@ void Editor::drawMenuBar() {
         item("file.save");
         item("file.saveAs");
         ImGui::Separator();
+        item("window.projectSettings");
+        item("build.dialog");
+        item("build.run");
+        ImGui::Separator();
         item("file.exit");
         endMenu();
     }
@@ -681,6 +732,7 @@ void Editor::drawMenuBar() {
         std::string redoLabel = m_redoLabels.empty() ? "Redo" : "Redo " + m_redoLabels.back();
         item("edit.undo", undoLabel.c_str());
         item("edit.redo", redoLabel.c_str());
+        item("window.history", "History");
         ImGui::Separator();
         item("edit.copy");
         item("edit.paste");
@@ -767,8 +819,23 @@ void Editor::drawMenuBar() {
     }
     if (beginMenu("Play")) {
         item("play.toggle", playing() ? "Stop" : "Play");
+        item("play.fromHere");
         item("play.pause", "Pause");
         item("play.step");
+        ImGui::Separator();
+        if (ImGui::BeginMenuEx("Game Speed", theme::fonts().icons ? ICON_FA_GAUGE : nullptr)) {
+            for (float speed : {0.1f, 0.25f, 0.5f, 1.0f, 2.0f, 4.0f}) {
+                char buf[16];
+                std::snprintf(buf, sizeof(buf), "%gx", speed);
+                if (ImGui::MenuItem(buf, nullptr, std::abs(m_timeScale - speed) < 1e-4f)) setTimeScale(speed);
+            }
+            ImGui::Separator();
+            item("play.slower", "Slower");
+            item("play.faster", "Faster");
+            item("play.normalSpeed", "Normal");
+            ImGui::EndMenu();
+        }
+        item("play.keepChanges");
         endMenu();
     }
     if (beginMenu("Help")) {
@@ -902,9 +969,12 @@ void Editor::drawToolbar() {
         ImGui::PopStyleVar(3);
     }
 
-    // Play controls, centred
+    // Play controls, centred: Play / Stop, Play from Here, Pause, Step, and the game speed.
     {
-        const float groupW = btn * 3.0f + ImGui::GetStyle().ItemSpacing.x * 2.0f;
+        char speedText[16];
+        std::snprintf(speedText, sizeof(speedText), "%gx", m_timeScale);
+        const float speedW = std::round(ImGui::CalcTextSize("0.25x").x + 16.0f * s);
+        const float groupW = btn * 4.0f + ImGui::GetStyle().ItemSpacing.x * 4.0f + 6.0f * s + speedW;
         ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 24.0f * s, (width - groupW) * 0.5f));
         // Subtle well behind the group.
         ImVec2 g = ImGui::GetCursorScreenPos();
@@ -914,16 +984,54 @@ void Editor::drawToolbar() {
         const ImVec4 green = p.play;
         const ImVec4 amber = p.pause;
         if (toolButton("play", icons ? (isPlaying ? ICON_FA_STOP : ICON_FA_PLAY) : (isPlaying ? "Stop" : "Play"), fit(isPlaying ? "Stop" : "Play"), isPlaying,
-                       isPlaying ? "Stop" : "Play", "F5", &green, isPlaying ? nullptr : &green))
+                       isPlaying ? "Stop" : "Play", isPlaying ? "F5 / Shift+F5" : "F5 / Alt+P", &green, isPlaying ? nullptr : &green))
             isPlaying ? stop() : play();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(isPlaying);
+        if (toolButton("playhere", icons ? ICON_FA_STREET_VIEW : "Here", fit("Here"), false,
+                       "Play from here: the game camera (and the PlayerStart, if the scene has one) starts at the editor camera",
+                       "Ctrl+F5", &green))
+            playFromHere();
+        ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::BeginDisabled(!isPlaying);
         if (toolButton("pause", icons ? ICON_FA_PAUSE : "||", fit("||"), m_mode == Mode::Paused,
                        m_mode == Mode::Paused ? "Resume" : "Pause", "F6", &amber))
             pause(m_mode != Mode::Paused);
         ImGui::SameLine();
-        if (toolButton("step", icons ? ICON_FA_FORWARD_STEP : ">|", fit(">|"), false, "Step one frame", "F7")) step();
+        if (toolButton("step", icons ? ICON_FA_FORWARD_STEP : ">|", fit(">|"), false, "Step one frame (pauses)", "F7")) step();
         ImGui::EndDisabled();
+        ImGui::SameLine(0, 6.0f * s);
+        // Game speed: a compact button with a popover.
+        ImVec2 sp = ImGui::GetCursorScreenPos();
+        const bool slowed = m_timeScale != 1.0f;
+        if (toolButton("speed", speedText, ImVec2(speedW, btn), slowed, "Game speed while playing", "Alt+, / Alt+.", slowed ? &amber : nullptr))
+            ImGui::OpenPopup("##speed_popover");
+        ImGui::SetNextWindowPos(ImVec2(sp.x + speedW * 0.5f, sp.y + btn + 4.0f * s), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * s, 10.0f * s));
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6.0f * s, 6.0f * s));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7.0f * s, 4.0f * s));
+        if (ImGui::BeginPopup("##speed_popover")) {
+            ImGui::PushFont(theme::fonts().bold, 0.0f);
+            ImGui::TextUnformatted("Game Speed");
+            ImGui::PopFont();
+            ImGui::TextDisabled("Time scale of the running game (kept between plays)");
+            float v = m_timeScale;
+            ImGui::SetNextItemWidth(std::round(240.0f * s));
+            if (ImGui::SliderFloat("##timescale", &v, 0.05f, 4.0f, "%.2fx", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp))
+                setTimeScale(v);
+            for (float preset : {0.1f, 0.25f, 0.5f, 1.0f, 2.0f, 4.0f}) {
+                char buf[16];
+                std::snprintf(buf, sizeof(buf), "%gx", preset);
+                if (preset != 0.1f) ImGui::SameLine();
+                const bool on = std::abs(m_timeScale - preset) < 1e-4f;
+                if (on) ImGui::PushStyleColor(ImGuiCol_Button, p.buttonOn);
+                if (ImGui::SmallButton(buf)) setTimeScale(preset);
+                if (on) ImGui::PopStyleColor();
+            }
+            ImGui::EndPopup();
+        }
+        ImGui::PopStyleVar(3);
     }
 
     // Right side: viewport toggles, search, preferences
@@ -1095,6 +1203,20 @@ void Editor::drawStatusBar() {
     std::snprintf(buf, sizeof(buf), "%zu entities", world().size());
     rtext(buf, p.textDim);
     if (icons) rtext(std::string(ICON_FA_CUBES) + "  ", p.textFaint);
+    if (playing()) {
+        // Play frame counter: fixed steps since Play (Step adds one) and the game time.
+        rsep();
+        const float x1 = rx;
+        if (m_timeScale != 1.0f) {
+            std::snprintf(buf, sizeof(buf), "   %gx", m_timeScale);
+            rtext(buf, p.pause);
+        }
+        std::snprintf(buf, sizeof(buf), "Frame %llu   %.2f s", static_cast<unsigned long long>(playFrame()), playSeconds());
+        rtext(buf, m_mode == Mode::Paused ? p.pause : p.text);
+        if (icons) rtext(std::string(ICON_FA_FILM) + "  ", p.textFaint);
+        if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(ImVec2(rx, y0), ImVec2(x1, y0 + h)))
+            ImGui::SetTooltip("Fixed simulation steps since Play started (%.0f per second)\nF7 steps one frame", 1.0 / m_app->fixedStep());
+    }
     if (m_prefs.autosaveMinutes > 0.0f && m_dirty && !playing()) {
         rsep();
         const int left = static_cast<int>(std::max(0.0f, m_prefs.autosaveMinutes * 60.0f - m_autosaveTimer));
@@ -1667,7 +1789,7 @@ void Editor::drawPreferences() {
             ImGui::ColorEdit3("##tintcolor", m_prefs.playTint, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel);
             if (ImGui::IsItemDeactivatedAfterEdit()) changed = true;
             ImGui::EndDisabled();
-            note("Tints the menu bar, toolbar, tabs and panels while playing, so changes that will be thrown away on Stop stand out.");
+            note("Tints the menu bar, toolbar, tabs and panels, and frames the viewport in this colour while playing, so changes that will be thrown away on Stop stand out.");
         }
         ImGui::EndTable();
     } else if (section == 1 && beginRows()) {

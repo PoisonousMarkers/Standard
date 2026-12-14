@@ -1,5 +1,7 @@
 #include "Editor.h"
 #include "AnimationPreview.h"
+#include "BuildDialog.h"
+#include "ProjectSettingsPanel.h"
 #include "MaterialEditor.h"
 #include "ScriptTools.h"
 #include "ParticleWidgets.h"
@@ -74,6 +76,7 @@ void Editor::onAttach(Application& app) {
     registerAnimationInspectors();
     registerMaterialInspector();
     reloadGameData();
+    reloadProject(); // project.json: input map, physics, render defaults (applied to the app)
 
     IMGUI_CHECKVERSION();
     m_imgui = ImGui::CreateContext();
@@ -133,6 +136,8 @@ void Editor::onDetach() {
     if (!m_app) return;
     restoreViewRender();
     m_remote.reset();
+    shutdownBuild(); // a running build is cancelled
+    if (m_projectSaveTimer >= 0.0f) saveProject(); // a change that hadn't been written yet
     m_app->renderer().setUiPass({});
     SDL_WaitForGPUIdle(m_app->gpu().handle());
     m_thumbs.reset();       // GPU textures
@@ -231,6 +236,7 @@ void Editor::doNew() {
     m_dirty = false;
     ++m_changeSerial;
     m_savedState = snapshot();
+    m_savedStep = -1; // never saved
     m_view.camera = m_settings.camera;
     m_view.camera.position = {4.0f, 4.0f, 7.0f};
     m_view.camera.lookAt({0.0f, 0.5f, 0.0f});
@@ -277,6 +283,7 @@ void Editor::doOpen(const std::string& path) {
     m_dirty = false;
     ++m_changeSerial;
     m_savedState = snapshot();
+    m_savedStep = 0;
     m_view.camera = m_settings.camera;
     vec3 f = m_view.camera.forward();
     m_view.yaw = std::atan2(-f.x, -f.z);
@@ -322,6 +329,7 @@ bool Editor::saveSceneAs(const std::string& path) {
     savePrefs();
     notify("Saved " + fs::path(full).filename().string(), NotifyKind::Success);
     m_savedState = snapshot();
+    m_savedStep = historyPosition();
     return true;
 }
 
@@ -403,11 +411,13 @@ void Editor::recordUndo(const std::string& label, const std::string& mergeKey) {
     if (playing()) return;
     if (!mergeKey.empty() && mergeKey == m_undoMergeKey) return;
     m_undoMergeKey = mergeKey;
+    if (m_savedStep > historyPosition()) m_savedStep = -1; // the saved state was a redo step, dropped below
     m_undo.push_back(snapshot());
     m_undoLabels.push_back(label);
     if (m_undo.size() > kMaxUndo) {
         m_undo.erase(m_undo.begin());
         m_undoLabels.erase(m_undoLabels.begin());
+        if (m_savedStep >= 0) --m_savedStep; // -1 once the saved state itself is dropped
     }
     m_redo.clear();
     m_redoLabels.clear();
@@ -555,12 +565,16 @@ void Editor::play() {
     }
     scene->environment = settings.environment;
     scene->camera = settings.camera;
+    if (m_playFromHere) preparePlayFromHere(*scene); // camera and PlayerStart at the view, before onEnter
 
     m_mode = Mode::Play;
     m_undoMergeKey.clear();
+    m_keep.clear();
     m_app->setSimulationPaused(false);
+    m_app->setTimeScale(m_timeScale);
+    m_playStartSteps = m_app->timing().fixedSteps;
     m_editScene = m_app->replaceSceneNow(std::move(scene)); // runs the game's onEnter
-    SD_INFO("Play ({})", m_settings.sceneType.empty() ? "plain scene" : m_settings.sceneType);
+    SD_INFO("Play ({}{})", m_settings.sceneType.empty() ? "plain scene" : m_settings.sceneType, m_playFromHere ? ", from the view" : "");
     if (ImGui::GetCurrentContext()->WithinFrameScope) ImGui::SetWindowFocus(kViewportWindow);
 }
 
@@ -581,11 +595,15 @@ void Editor::stop() {
     m_app->audio().stopAllSounds();
     m_app->audio().stopMusic(0.0f);
     m_app->window().setRelativeMouse(false);
+    const std::vector<KeptValues> kept = captureKeptChanges(); // Keep Changes: values as the game left them
     m_app->replaceSceneNow(std::move(m_editScene)); // runs the game's onExit
     m_mode = Mode::Edit;
     m_app->setSimulationPaused(true);
+    m_app->setTimeScale(1.0f);
+    m_keep.clear();
     pruneSelection();
     SD_INFO("Stop");
+    applyKeptChanges(kept); // one undo step
 }
 
 bool Editor::onQuitRequested() {
@@ -602,6 +620,7 @@ bool Editor::onQuitRequested() {
 // ---------------------------------------------------------------------------
 
 bool Editor::onEvent(SDL_Event& ev) {
+    if (bindCaptureEvent(*this, ev)) return true; // Project Settings: "press to bind"
     ImGui_ImplSDL3_ProcessEvent(&ev);
     if (!isInputEvent(ev.type)) return false;
 
@@ -618,8 +637,10 @@ bool Editor::onEvent(SDL_Event& ev) {
         }
         if (ev.type == SDL_EVENT_KEY_DOWN &&
             (ev.key.scancode == SDL_SCANCODE_F5 || ev.key.scancode == SDL_SCANCODE_F6 || ev.key.scancode == SDL_SCANCODE_F7 ||
-             (ev.key.scancode == SDL_SCANCODE_P && (ev.key.mod & SDL_KMOD_ALT)))) {
-            return true; // editor shortcut (play / pause / step), not for the game
+             ((ev.key.scancode == SDL_SCANCODE_P || ev.key.scancode == SDL_SCANCODE_COMMA || ev.key.scancode == SDL_SCANCODE_PERIOD ||
+               ev.key.scancode == SDL_SCANCODE_SLASH) &&
+              (ev.key.mod & SDL_KMOD_ALT)))) {
+            return true; // editor shortcut (play / pause / step / game speed), not for the game
         }
         if (ev.type == SDL_EVENT_MOUSE_MOTION) {
             ev.motion.x -= m_view.origin.x;
@@ -718,6 +739,10 @@ void Editor::onFrame(float dt) {
     if (panels().render) drawRenderSettings(*this);
     if (panels().gameData) drawGameData(*this);
     if (panels().flags) drawFlags(*this);
+    if (panels().history) drawHistory(*this);
+    drawProjectSettings(*this);
+    updateBuild(*this); // streams a running build's output (the dialog may be closed)
+    drawBuildDialog(*this);
     if (!m_options.focusWindow.empty() && m_frames >= 2) {
         // Comma-separated: one per frame, each brought to the front of its dock node.
         size_t index = static_cast<size_t>(m_frames - 2), start = 0;
@@ -739,6 +764,7 @@ void Editor::onFrame(float dt) {
     drawCommandPalette();
     drawNotifications();
     updateAutosave(dt);
+    updateProjectAutosave(dt);
 
     // Edit mode renders with the saved settings; keep the scene in step so
     // anything reading scene->environment sees the same.
@@ -756,6 +782,11 @@ void Editor::onFrame(float dt) {
     updateTitle();
 
     ++m_frames;
+    if (m_frameHook) {
+        auto hook = std::move(m_frameHook); // the hook may set a new one while it runs
+        m_frameHook = nullptr;
+        if (hook(*this) && !m_frameHook) m_frameHook = std::move(hook);
+    }
     if (m_options.autoPlayAfterFrames > 0 && m_frames == static_cast<u64>(m_options.autoPlayAfterFrames)) play();
     if (m_options.captureAfterFrames > 0 && m_frames == static_cast<u64>(m_options.captureAfterFrames)) m_captureNow = true;
     if (m_exitRequested) m_app->quit();

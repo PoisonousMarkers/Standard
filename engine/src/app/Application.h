@@ -12,7 +12,9 @@
 #include "core/FixedTimestep.h"
 #include "core/Tween.h"
 #include "core/Types.h"
+#include "app/ProjectSettings.h"
 #include "input/Input.h"
+#include "input/InputMap.h"
 #include "platform/Window.h"
 #include <functional>
 #include <memory>
@@ -104,6 +106,8 @@ public:
 
     Window& window() { return *m_window; }
     Input& input() { return m_input; }
+    // Named actions ("jump" -> Space, gamepad A). Filled by applyProjectSettings.
+    InputMap& inputMap() { return m_inputMap; }
     Renderer& renderer() { return *m_renderer; }
     GpuDevice& gpu() { return *m_gpu; }
     Audio& audio() { return *m_audio; }
@@ -128,6 +132,18 @@ public:
     bool simulationPaused() const { return m_paused; }
     // Run exactly one fixed step on the next frame even while paused.
     void stepOnce() { m_stepOnce = true; }
+    // Game time runs at this multiple of real time (fixed steps, Scene::update, animation,
+    // particles, scene tweens). Audio, app tweens and layers keep real time. Clamped to 0..100.
+    void setTimeScale(float scale);
+    float timeScale() const { return m_timeScale; }
+
+    // Project settings (project.json, see app/ProjectSettings.h): the input map, the fixed
+    // timestep, the render defaults now, and gravity / the layer collision matrix for the
+    // current scene and every scene entered after this.
+    void applyProjectSettings(const ProjectSettings& settings);
+    const ProjectSettings& projectSettings() const { return m_project; }
+    // Loads <projectDir>/project.json if there is one and applies it. False if there is none.
+    bool loadProjectSettings(const std::string& projectDir);
     // Switch scenes now instead of at the end of the frame (tools only; not from
     // inside the scene's own callbacks). Returns the old scene.
     std::unique_ptr<Scene> replaceSceneNow(std::unique_ptr<Scene> scene);
@@ -156,6 +172,10 @@ private:
     std::vector<std::unique_ptr<AppLayer>> m_layers;
     bool m_paused = false;
     bool m_stepOnce = false;
+    float m_timeScale = 1.0f;
+    InputMap m_inputMap;
+    ProjectSettings m_project;
+    void applyScenePhysics(Scene& scene) const; // gravity and layers from m_project
 
     std::unique_ptr<Scene> m_scene;
     std::unique_ptr<Scene> m_pendingScene;

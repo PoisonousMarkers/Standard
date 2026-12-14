@@ -93,7 +93,10 @@ void Application::setScene(std::unique_ptr<Scene> scene) {
     if (scene) scene->m_app = this;
     if (!m_running && !m_scene) {
         m_scene = std::move(scene);
-        if (m_scene) m_scene->onEnter();
+        if (m_scene) {
+            applyScenePhysics(*m_scene);
+            m_scene->onEnter();
+        }
     } else {
         m_pendingScene = std::move(scene);
     }
@@ -119,15 +122,47 @@ std::unique_ptr<Scene> Application::replaceSceneNow(std::unique_ptr<Scene> scene
     m_scene = std::move(scene);
     if (m_scene) {
         m_scene->m_app = this;
+        applyScenePhysics(*m_scene);
         m_scene->onEnter();
     }
     return old;
+}
+
+void Application::setTimeScale(float scale) {
+    m_timeScale = scale > 0.0f ? (scale < 100.0f ? scale : 100.0f) : 0.0f;
+}
+
+void Application::applyScenePhysics(Scene& scene) const {
+    scene.physics().setGravity(m_project.gravity);
+    scene.physics().setLayerCollisionMatrix(m_project.collisionMatrix());
+}
+
+void Application::applyProjectSettings(const ProjectSettings& settings) {
+    m_project = settings;
+    m_inputMap = settings.input;
+    m_timestep.setStepSeconds(1.0 / (settings.fixedHz > 0.0 ? settings.fixedHz : 60.0));
+    if (m_renderer) m_renderer->setSettings(settings.render);
+    if (m_scene) applyScenePhysics(*m_scene);
+}
+
+bool Application::loadProjectSettings(const std::string& projectDir) {
+    ProjectSettings settings;
+    std::vector<std::string> errors;
+    const std::string path = ProjectSettings::pathIn(projectDir);
+    const bool loaded = settings.load(path, &errors);
+    for (const std::string& e : errors) SD_WARN("Project settings: {}", e);
+    if (!loaded) return false;
+    applyProjectSettings(settings);
+    SD_INFO("Project settings: {} ('{}', {} input actions)", path, settings.name, settings.input.actions().size());
+    return true;
 }
 
 void Application::applyPendingScene() {
     if (!m_pendingScene) return;
     if (m_scene) m_scene->onExit();
     m_scene = std::move(m_pendingScene);
+    m_scene->m_app = this;
+    applyScenePhysics(*m_scene);
     m_scene->onEnter();
 }
 
@@ -154,6 +189,14 @@ void Application::pumpEvents() {
             m_input.onMouseMove({ev.motion.x, ev.motion.y}, {ev.motion.xrel, ev.motion.yrel});
             break;
         case SDL_EVENT_MOUSE_WHEEL: m_input.onMouseWheel(ev.wheel.y); break;
+        case SDL_EVENT_GAMEPAD_ADDED:
+            if (SDL_GetGamepadFromID(ev.gdevice.which) == nullptr && SDL_OpenGamepad(ev.gdevice.which))
+                SD_INFO("Gamepad connected: {}", SDL_GetGamepadNameForID(ev.gdevice.which) ? SDL_GetGamepadNameForID(ev.gdevice.which) : "?");
+            break;
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        case SDL_EVENT_GAMEPAD_BUTTON_UP:
+            m_input.onGamepadButton(ev.gbutton.button, ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN);
+            break;
         case SDL_EVENT_WINDOW_FOCUS_LOST: m_input.onFocusLost(); break;
         default: break;
         }
@@ -191,9 +234,8 @@ int Application::run() {
 
     const u64 freq = SDL_GetPerformanceFrequency();
     u64 last = SDL_GetPerformanceCounter();
-    const float fixedDt = static_cast<float>(m_timestep.stepSeconds());
-
     while (m_running) {
+        const float fixedDt = static_cast<float>(m_timestep.stepSeconds()); // project settings may change it
         u64 now = SDL_GetPerformanceCounter();
         double frame = static_cast<double>(now - last) / static_cast<double>(freq);
         last = now;
@@ -210,8 +252,9 @@ int Application::run() {
         m_assetWatcher.update(frame); // reloads happen here, outside any render pass
         if (m_input.pressed(SDL_SCANCODE_F3)) m_showDebug = !m_showDebug;
 
+        const double simFrame = frame * static_cast<double>(m_timeScale); // game time (setTimeScale)
         if (!m_paused) {
-            m_timestep.advance(frame);
+            m_timestep.advance(simFrame);
             {
                 SD_PROFILE_SCOPE("Fixed steps");
                 while (m_timestep.step()) {
@@ -226,13 +269,13 @@ int Application::run() {
                 }
             }
             // Before Scene::update, so it can read this frame's joints (jointWorldMatrix).
-            updateAnimators(m_scene->world(), static_cast<float>(frame)); // profiled as "Animation"
-            updateParticles(m_scene->world(), static_cast<float>(frame), static_cast<float>(m_timestep.alpha()),
+            updateAnimators(m_scene->world(), static_cast<float>(simFrame)); // profiled as "Animation"
+            updateParticles(m_scene->world(), static_cast<float>(simFrame), static_cast<float>(m_timestep.alpha()),
                             &m_scene->physics()); // profiled as "Particles"
             SD_PROFILE_SCOPE("Scene update");
-            m_scene->update(static_cast<float>(frame));
-            m_scene->scriptUpdate(static_cast<float>(frame));
-            m_scene->tweens.update(static_cast<float>(frame));
+            m_scene->update(static_cast<float>(simFrame));
+            m_scene->scriptUpdate(static_cast<float>(simFrame));
+            m_scene->tweens.update(static_cast<float>(simFrame));
             m_saves->addPlayTime(frame);
         } else {
             // Paused: no simulation, and no interpolation smear on edited transforms.
