@@ -428,6 +428,107 @@ void runSelfTest(editor::Editor& ed) {
     while (ed.canUndo()) ed.undo();
     check(count() == start, "undo everything");
 
+    // --- Selection: several entities at once ---
+    {
+        World& w = ed.world();
+        auto worldPos = [&](Entity e) { return vec3(w.worldMatrix(e)[3]); };
+        auto near = [](const vec3& a, const vec3& b) { return glm::length(a - b) < 1e-3f; };
+        const Entity player = w.findByName("Player"), keeper = w.findByName("Keeper"), lantern = w.findByName("Lantern");
+        const Entity walls = w.findByName("Walls"), pillars = w.findByName("Pillars");
+
+        ed.select(player);
+        ed.toggleSelect(keeper);
+        ed.addToSelection(lantern);
+        check(ed.selection().size() == 3 && ed.selected() == lantern && ed.isSelected(player) && ed.isSelected(keeper),
+              "multi-select: toggle and add, the last one is active");
+        ed.toggleSelect(keeper);
+        check(ed.selection().size() == 2 && !ed.isSelected(keeper) && ed.selected() == lantern, "multi-select: toggle removes");
+        check(ed.selectionRoots() == std::vector<Entity>{player}, "selection roots leave out children of a selected parent");
+        const std::vector<Entity> order = ed.hierarchyOrder();
+        check(order.size() == count(), "hierarchy order lists every entity");
+        ed.select(order[1]);
+        ed.selectRange(order[4]);
+        check(ed.selection().size() == 4 && ed.selected() == order[4] && ed.isSelected(order[2]), "shift-range selects the rows in between");
+        ed.selectRange(order[0]);
+        check(ed.selection().size() == 2 && ed.isSelected(order[0]) && ed.isSelected(order[1]), "a second range pivots on the same anchor");
+        ed.selectAll();
+        check(ed.selection().size() == count(), "select all");
+        ed.clearSelection();
+        check(ed.selection().empty() && ed.selected() == kNullEntity && !ed.canUndo(), "clear selection (selecting is not an undo step)");
+
+        // Group
+        const vec3 playerAt = worldPos(player), keeperAt = worldPos(keeper);
+        ed.setSelection({player, keeper});
+        const Entity group = ed.groupSelection();
+        check(group != kNullEntity && w.parent(player) == group && w.parent(keeper) == group && count() == start + 1 &&
+                  ed.selection() == std::vector<Entity>{group},
+              "group: one new parent, selected");
+        check(near(worldPos(player), playerAt) && near(worldPos(keeper), keeperAt), "group keeps world positions");
+        ed.undo();
+        check(count() == start && w.valid(player) && w.parent(player) == kNullEntity && w.parent(keeper) == kNullEntity, "undo group");
+
+        // Duplicate and delete several
+        ed.setSelection({player, keeper, lantern}); // the lantern is the player's child: it comes along
+        const std::vector<Entity> copies = ed.duplicateSelection();
+        check(copies.size() == 2 && count() == start + 3 && ed.selection() == copies, "multi-duplicate: the copies are selected");
+        check(copies.size() == 2 && near(worldPos(copies[0]), playerAt) && near(worldPos(copies[1]), keeperAt) &&
+                  w.children(copies[0]).size() == 1,
+              "multi-duplicate keeps the layout and the children");
+        ed.deleteSelection();
+        w.flushDestroyed();
+        check(count() == start && ed.selection().empty(), "multi-delete");
+        ed.undo();
+        check(count() == start + 3, "undo multi-delete is one step");
+        ed.undo();
+        check(count() == start && !ed.canUndo(), "undo multi-duplicate is one step");
+
+        // Hierarchy drag and drop: reorder and reparent
+        const std::vector<Entity> kids = w.children(pillars);
+        check(kids.size() == 4, "pillars has four children");
+        if (kids.size() == 4) {
+            check(ed.moveEntities({kids[3]}, pillars, kids[0]) &&
+                      w.children(pillars) == std::vector<Entity>{kids[3], kids[0], kids[1], kids[2]},
+                  "reorder: move the last sibling to the front");
+            const vec3 at = worldPos(kids[0]);
+            check(ed.moveEntities({kids[1], kids[0]}, walls) && w.parent(kids[0]) == walls && w.parent(kids[1]) == walls,
+                  "reparent two entities at once");
+            const std::vector<Entity> wallKids = w.children(walls);
+            check(wallKids.size() == 6 && wallKids[4] == kids[0] && wallKids[5] == kids[1] && near(worldPos(kids[0]), at),
+                  "reparent appends in order and keeps world positions");
+            check(!ed.moveEntities({walls}, kids[0]), "move refuses a cycle");
+            check(ed.moveEntities({keeper}, kNullEntity, w.roots().front()) && w.roots().front() == keeper &&
+                      ed.hierarchyOrder().front() == keeper,
+                  "reorder the roots");
+            // The order is saved with the scene.
+            World reloaded;
+            sceneFromString(sceneToString(w, ed.settings(), ed.serializeContext()), reloaded, nullptr, ed.serializeContext());
+            const std::vector<Entity> saved = reloaded.children(reloaded.findByName("Pillars"));
+            check(reloaded.roots().front() == reloaded.findByName("Keeper") && saved.size() == 2 && saved.front() == kids[3],
+                  "sibling order survives save and load");
+            ed.undo();
+            ed.undo();
+            ed.undo();
+            check(!ed.canUndo() && w.children(pillars) == kids && !w.has<SiblingIndex>(kids[0]), "undo restores the order");
+        }
+
+        // Hidden / locked are editor-only: nothing saved, nothing to undo.
+        const std::string before = sceneToString(w, ed.settings(), ed.serializeContext());
+        const Entity wall = w.children(walls).front();
+        ed.setHidden(walls, true);
+        ed.setLocked(player, true);
+        check(ed.isHidden(wall) && !ed.hiddenSelf(wall) && ed.isLocked(lantern) && !ed.isHidden(player) && !ed.isLocked(keeper),
+              "hidden and locked apply to children");
+        ed.applyHidden(true);
+        check(!w.get<MeshRenderer>(wall).visible, "hidden entities are switched off for the editor's draw");
+        ed.applyHidden(false);
+        check(w.get<MeshRenderer>(wall).visible && sceneToString(w, ed.settings(), ed.serializeContext()) == before && !ed.canUndo(),
+              "hidden and locked don't change the saved scene");
+        ed.setHidden(walls, false);
+        ed.setLocked(player, false);
+        check(!ed.isHidden(wall) && !ed.isLocked(lantern), "show and unlock");
+        ed.clearSelection();
+    }
+
     // Game data.
     GameData& data = ed.gameData();
     check(data.findItem("coin") && data.findItem("key") && data.findNpc("keeper") && data.findSequence("relic_wake") &&
@@ -508,20 +609,44 @@ int main(int argc, char** argv) {
     bool selfTest = false;
     for (int i = 1; i < argc; ++i)
         if (!std::strcmp(argv[i], "--self-test")) selfTest = true;
-    std::string selectName, gameDataTab;
-    bool rebuildExample = false;
+    std::string selectName, selectMany, hideNames, lockNames, gameDataTab;
+    bool rebuildExample = false, gizmoCenter = false;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--select") && i + 1 < argc) selectName = argv[++i];
         else if (!std::strcmp(argv[i], "--focus") && i + 1 < argc) options.focusWindow = argv[++i];
         else if (!std::strcmp(argv[i], "--game-data-tab") && i + 1 < argc) gameDataTab = argv[++i];
         else if (!std::strcmp(argv[i], "--rebuild-example")) rebuildExample = true;
+        // For captures: "--select-many Player,Keeper,Relic" (the last one is the active entity),
+        // "--hide Walls", "--lock Floor,Pillars" (editor-only flags), "--gizmo-center".
+        else if (!std::strcmp(argv[i], "--select-many") && i + 1 < argc) selectMany = argv[++i];
+        else if (!std::strcmp(argv[i], "--hide") && i + 1 < argc) hideNames = argv[++i];
+        else if (!std::strcmp(argv[i], "--lock") && i + 1 < argc) lockNames = argv[++i];
+        else if (!std::strcmp(argv[i], "--gizmo-center")) gizmoCenter = true;
+        else if (!std::strcmp(argv[i], "--ui-input") && i + 1 < argc) options.inputScript = argv[++i]; // see editor/src/UiScript.cpp
     }
-    options.onStart = [sceneGiven, selectName, selfTest, gameDataTab, rebuildExample](editor::Editor& ed) {
+    // Entities named in a comma-separated list (unknown names are skipped).
+    auto named = [](editor::Editor& ed, const std::string& list) {
+        std::vector<Entity> out;
+        size_t start = 0;
+        while (start <= list.size()) {
+            size_t comma = list.find(',', start);
+            if (comma == std::string::npos) comma = list.size();
+            Entity e = ed.world().findByName(list.substr(start, comma - start));
+            if (e != kNullEntity) out.push_back(e);
+            start = comma + 1;
+        }
+        return out;
+    };
+    options.onStart = [=](editor::Editor& ed) {
         g_editorData = &ed.gameData();
         // First run: the example scene doesn't exist yet, so build and save it.
         if (rebuildExample || (!sceneGiven && ed.scenePath().empty())) buildExampleScene(ed, rebuildExample);
         if (!gameDataTab.empty()) editor::requestGameDataTab(gameDataTab);
         if (!selectName.empty()) ed.select(ed.world().findByName(selectName));
+        if (!selectMany.empty()) ed.setSelection(named(ed, selectMany));
+        for (Entity e : named(ed, hideNames)) ed.setHidden(e, true);
+        for (Entity e : named(ed, lockNames)) ed.setLocked(e, true);
+        if (gizmoCenter) ed.viewport().gizmoCenter = true;
         if (selfTest) runSelfTest(ed);
     };
 

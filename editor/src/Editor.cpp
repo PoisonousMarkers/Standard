@@ -177,10 +177,6 @@ SerializeContext Editor::serializeContext() {
     return ctx;
 }
 
-bool Editor::isSelectedValid() {
-    return m_selected != kNullEntity && world().valid(m_selected) && !world().pendingDestroy(m_selected);
-}
-
 std::string Editor::entityLabel(Entity e) {
     if (auto* n = world().tryGet<Name>(e); n && !n->value.empty()) return n->value;
     return "Entity " + std::to_string(entt::to_integral(e));
@@ -234,7 +230,9 @@ void Editor::doNew() {
     m_redo.clear();
     m_undoLabels.clear();
     m_redoLabels.clear();
-    m_selected = kNullEntity;
+    clearSelection();
+    m_hidden.clear();
+    m_locked.clear();
     m_dirty = false;
     m_view.camera = m_settings.camera;
     m_view.camera.position = {4.0f, 4.0f, 7.0f};
@@ -272,7 +270,9 @@ void Editor::doOpen(const std::string& path) {
     m_redo.clear();
     m_undoLabels.clear();
     m_redoLabels.clear();
-    m_selected = kNullEntity;
+    clearSelection();
+    m_hidden.clear();
+    m_locked.clear();
     m_dirty = false;
     m_view.camera = m_settings.camera;
     vec3 f = m_view.camera.forward();
@@ -374,7 +374,7 @@ void Editor::restoreSnapshot(const std::string& text) {
         for (const std::string& e : errors) SD_WARN("Undo: game data: {}", e);
         m_data = std::move(data);
     }
-    if (!isSelectedValid()) m_selected = kNullEntity;
+    pruneSelection();
     m_dirty = true;
 }
 
@@ -445,7 +445,7 @@ Entity Editor::createEntity(const std::string& preset, Entity parent) {
         w.add<PointLightComponent>(e, PointLightComponent{vec3(1.0f, 0.9f, 0.75f), 2.0f, 10.0f});
     }
     if (parent != kNullEntity && w.valid(parent)) w.setParent(e, parent, false);
-    m_selected = e;
+    select(e);
     markDirty();
     return e;
 }
@@ -462,7 +462,7 @@ Entity Editor::duplicate(Entity e) {
     }
     Entity copy = r.roots.front();
     if (auto* n = w.tryGet<Name>(copy)) n->value += " (copy)";
-    m_selected = copy;
+    select(copy);
     markDirty();
     return copy;
 }
@@ -472,14 +472,8 @@ void Editor::destroy(Entity e) {
     if (!w.valid(e)) return;
     recordUndo("Delete " + entityLabel(e));
     w.destroyWithChildren(e);
-    if (m_selected == e || (m_selected != kNullEntity && w.isAncestor(e, m_selected))) m_selected = kNullEntity;
+    pruneSelection(); // the entity and its children are pending destroy now
     markDirty();
-}
-
-void Editor::copySelection() {
-    if (!isSelectedValid()) return;
-    m_clipboard = entitiesToString(world(), {m_selected}, serializeContext());
-    SDL_SetClipboardText(m_clipboard.c_str());
 }
 
 void Editor::paste() {
@@ -495,7 +489,7 @@ void Editor::paste() {
         SD_WARN("Paste failed: {}", r.error);
         return;
     }
-    if (!r.roots.empty()) m_selected = r.roots.front();
+    if (!r.roots.empty()) setSelection(r.roots, r.roots.front());
     markDirty();
 }
 
@@ -566,7 +560,7 @@ void Editor::stop() {
     m_app->replaceSceneNow(std::move(m_editScene)); // runs the game's onExit
     m_mode = Mode::Edit;
     m_app->setSimulationPaused(true);
-    if (!isSelectedValid()) m_selected = kNullEntity;
+    pruneSelection();
     SD_INFO("Stop");
 }
 
@@ -634,7 +628,8 @@ void Editor::handleShortcuts() {
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_N, false)) newScene();
     if (ctrl && !shift && ImGui::IsKeyPressed(ImGuiKey_Z)) undo();
     if ((ctrl && ImGui::IsKeyPressed(ImGuiKey_Y)) || (ctrl && shift && ImGui::IsKeyPressed(ImGuiKey_Z))) redo();
-    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_D, false) && isSelectedValid()) duplicate(m_selected);
+    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_D, false)) duplicateSelection();
+    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_G, false)) groupSelection();
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_C, false)) copySelection();
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_V, false)) paste();
 }
@@ -670,11 +665,13 @@ void Editor::onFrame(float dt) {
         m_stopRequested = false;
         stop();
     }
+    if (!m_options.inputScript.empty()) runInputScript(m_options.inputScript, m_frames, m_app->window().handle());
     ImGui_ImplSDLGPU3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
     ImGuizmo::BeginFrame();
 
+    pruneSelection();
     handleShortcuts();
     drawDockspace();
     drawViewport(*this);
@@ -732,7 +729,9 @@ bool Editor::onRender(Renderer& renderer, float alpha) {
     if (m_mode != Mode::Edit) return false; // the game renders itself (into the viewport texture)
     const Camera& cam = m_view.gameCamera ? m_settings.camera : m_view.camera;
     renderer.beginFrame(cam, m_settings.environment);
+    applyHidden(true); // editor-only visibility: switched off just for this draw
     world().render(renderer, 1.0f);
+    applyHidden(false);
     return true;
 }
 
@@ -915,9 +914,14 @@ void Editor::drawMenuBar() {
         bool sel = isSelectedValid();
         if (ImGui::MenuItem("Copy", "Ctrl+C", false, sel)) copySelection();
         if (ImGui::MenuItem("Paste", "Ctrl+V")) paste();
-        if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, sel)) duplicate(m_selected);
-        if (ImGui::MenuItem("Delete", "Del", false, sel)) destroy(m_selected);
-        if (ImGui::MenuItem("Focus", "F", false, sel)) focus(m_selected);
+        if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, sel)) duplicateSelection();
+        if (ImGui::MenuItem("Delete", "Del", false, sel)) deleteSelection();
+        if (ImGui::MenuItem("Group", "Ctrl+G", false, sel)) groupSelection();
+        if (ImGui::MenuItem("Focus", "F", false, sel)) focusSelection();
+        ImGui::Separator();
+        if (ImGui::MenuItem("Select All", "Ctrl+A")) selectAll();
+        if (ImGui::MenuItem("Select Children", nullptr, false, sel)) selectChildren();
+        if (ImGui::MenuItem("Deselect All", "Esc", false, sel)) clearSelection();
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Entity")) {
