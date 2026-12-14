@@ -55,6 +55,12 @@ struct Material {
     TextureRef metallicRoughness = {};   // optional; glTF packing: G = roughness, B = metallic (linear)
     TextureRef occlusion = {};           // optional; R = ambient occlusion (linear)
     TextureRef emissiveMap = {};         // optional; multiplied with emissive (sRGB)
+
+    // Breaking up repetition on tiled surfaces (floors, walls, terrain):
+    float antiTiling = 0.0f;        // 0 off .. 1: textures shift randomly between tiles, so no grid shows
+    float macroVariation = 0.0f;    // 0 off .. 1: large-scale world-space blotches in colour and roughness
+    float detailScale = 0.0f;       // > 0: the normal map again at this many times the frequency, for close-up grain
+    float detailStrength = 0.5f;
 };
 
 enum class LightFalloff : u8 {
@@ -217,8 +223,9 @@ private:
         vec4 emissive;  // linear rgb * intensity, w = 1 unlit
         vec4 surface;   // metallic, roughness, normalScale, occlusionStrength
         vec4 flags;     // x = has normal map, y = has metal/rough map, z = has AO map, w = has emissive map
+        vec4 variation; // anti-tiling, macro variation, detail scale, detail strength
     };
-    static_assert(sizeof(InstanceData) == 192);
+    static_assert(sizeof(InstanceData) == 208);
 
     // Textures bound for a draw: albedo, normal, metallicRoughness, occlusion, emissive.
     using TextureSet = std::array<const Texture*, 5>;
