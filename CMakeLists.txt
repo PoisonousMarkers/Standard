@@ -38,6 +38,7 @@ endif()
 
 if(SD_BUILD_EDITOR)
   add_subdirectory(editor)
+  add_subdirectory(tools/mcp) # MCP server that connects Claude to the editor
 endif()
 
 if(SD_BUILD_TESTS)

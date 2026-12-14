@@ -53,6 +53,10 @@ cmake --build --preset windows-debug --target editor
 - **Play (F5 or Ctrl+P):** copies the scene into the game's registered scene class and runs it in the viewport (click it to give the game the keyboard). Stop throws away everything that happened while playing. Esc in a game ends Play instead of closing the editor.
 - Ctrl+S save, Ctrl+Shift+S save as, Ctrl+N new, Ctrl+Z / Ctrl+Y undo and redo, Ctrl+D duplicate, Ctrl+C / Ctrl+V copy and paste, Delete.
 
+### Claude in the editor (MCP)
+
+`tools/mcp/standard_mcp` connects Claude Code or Claude Desktop to a running editor, so Claude can inspect and edit the scene, play it, take screenshots, build and run tests. Install it with `powershell -ExecutionPolicy Bypass -File tools\mcp\install.ps1`; see [tools/mcp/README.md](tools/mcp/README.md).
+
 ### Making a game editable
 
 Register your components and your scene class, then attach the editor (link `Standard::Editor`):
