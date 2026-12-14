@@ -33,6 +33,7 @@ struct PSInput {
     float4 emissive : TEXCOORD4;
     nointerpolation float4 surface : TEXCOORD5;
     nointerpolation float4 flags : TEXCOORD6;
+    nointerpolation float4 variation : TEXCOORD7;
     bool frontFace : SV_IsFrontFace;
 };
 
@@ -60,9 +61,42 @@ float3 perturbNormal(float3 n, float3 p, float2 uv, float3 tangentNormal) {
     return normalize(r);
 }
 
+// Anti-tiling (after Quilez, "texture repetition"): a low-frequency noise picks one of 8
+// random offsets per patch of tiles; neighbouring patches are cross-faded. All maps use the
+// same offsets and weight, and explicit gradients so the offsets don't break mip selection.
+struct TileSample {
+    bool on;
+    float2 uvA, uvB;
+    float2 dx, dy;
+    float w;
+};
+
+float noise2(float2 p) { return valueNoise(float3(p, 0.37)); }
+
+TileSample makeTileSample(float2 uv, float amount) {
+    TileSample t;
+    t.on = amount > 0.0;
+    t.dx = ddx(uv);
+    t.dy = ddy(uv);
+    float index = noise2(uv * 0.6) * 8.0;
+    float i = floor(index);
+    float f = frac(index);
+    // amount scales how far the offsets move the texture (0 = plain tiling).
+    t.uvA = uv + sin(float2(3.0, 7.0) * i) * amount;
+    t.uvB = uv + sin(float2(3.0, 7.0) * (i + 1.0)) * amount;
+    t.w = smoothstep(0.25, 0.75, f);
+    return t;
+}
+
+#define SAMPLE_TILED(name, t, uv)                                                                 \
+    ((t).on ? lerp(name.SampleGrad(name##Sampler, (t).uvA, (t).dx, (t).dy),                     \
+                   name.SampleGrad(name##Sampler, (t).uvB, (t).dx, (t).dy), (t).w)               \
+            : SAMPLE(name, uv))
+
 Surface readSurface(PSInput input) {
     Surface s;
-    float4 texel = SAMPLE(AlbedoMap, input.uv);
+    TileSample tile = makeTileSample(input.uv, input.variation.x);
+    float4 texel = SAMPLE_TILED(AlbedoMap, tile, input.uv);
     s.albedo = input.color.rgb * texel.rgb;
     s.alpha = input.color.a * texel.a;
     s.metallic = input.surface.x;
@@ -78,21 +112,35 @@ Surface readSurface(PSInput input) {
     if (!input.frontFace) n = -n;
 #endif
     if (input.flags.x > 0.5) {
-        float3 tn = SAMPLE(NormalMap, input.uv).xyz * 2.0 - 1.0;
+        float3 tn = SAMPLE_TILED(NormalMap, tile, input.uv).xyz * 2.0 - 1.0;
         tn.xy *= input.surface.z;
+        if (input.variation.z > 0.0) {
+            // Detail: the same normal map at a higher frequency, blended (UDN).
+            float3 dn = SAMPLE(NormalMap, input.uv * input.variation.z + 0.37).xyz * 2.0 - 1.0;
+            tn.xy += dn.xy * input.variation.w;
+        }
         n = perturbNormal(n, input.worldPos, input.uv, normalize(tn));
     }
     s.normal = n;
     if (input.flags.y > 0.5) {
-        float4 mr = SAMPLE(MetalRoughMap, input.uv);
+        float4 mr = SAMPLE_TILED(MetalRoughMap, tile, input.uv);
         s.roughness *= mr.g;
         s.metallic *= mr.b;
     }
     if (input.flags.z > 0.5) {
-        float ao = SAMPLE(OcclusionMap, input.uv).r;
+        float ao = SAMPLE_TILED(OcclusionMap, tile, input.uv).r;
         s.occlusion = lerp(1.0, ao, input.surface.w);
     }
     if (input.flags.w > 0.5) s.emissive *= SAMPLE(EmissiveMap, input.uv).rgb;
+
+    // Macro variation: large world-space blotches (damp patches, wear, fading).
+    if (input.variation.y > 0.0) {
+        float3 q = input.worldPos * 0.35;
+        float m = valueNoise(q) * 0.6 + valueNoise(q * 2.7 + 11.3) * 0.4;  // 0..1
+        float k = input.variation.y;
+        s.albedo *= lerp(1.0, 0.72 + 0.56 * m, k);
+        s.roughness = saturate(s.roughness * lerp(1.0, 1.15 - 0.3 * m, k));
+    }
 
     // Specular anti-aliasing (Kaplanyan): widen roughness where the normal varies fast.
     float3 dndu = ddx(n), dndv = ddy(n);

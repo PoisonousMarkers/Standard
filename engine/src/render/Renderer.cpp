@@ -691,6 +691,8 @@ void Renderer::drawMesh(const Mesh& mesh, const mat4& model, const Material& mat
                         material.normalScale, std::clamp(material.occlusionStrength, 0.0f, 1.0f));
     inst.flags = vec4(material.normalMap ? 1.0f : 0.0f, material.metallicRoughness ? 1.0f : 0.0f,
                       material.occlusion ? 1.0f : 0.0f, material.emissiveMap ? 1.0f : 0.0f);
+    inst.variation = vec4(std::clamp(material.antiTiling, 0.0f, 1.0f), std::clamp(material.macroVariation, 0.0f, 1.0f),
+                          std::max(material.detailScale, 0.0f), std::clamp(material.detailStrength, 0.0f, 2.0f));
     u32 index = static_cast<u32>(m_instances.size());
     m_instances.push_back(inst);
     m_instanceBounds.push_back(transformBounds(mesh.bounds(), model));
