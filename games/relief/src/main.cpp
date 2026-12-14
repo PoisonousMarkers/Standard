@@ -187,6 +187,38 @@ struct LightCtl {
     float phase = 0.0f;
 };
 
+// How a wall run is dressed with the room kit (tools/blender/kit.py). No piece: flat boxes.
+struct Kit {
+    const char* piece = nullptr;
+    vec4 tint{1.0f};
+    float pieceH = kWallH;  // row height on the wall (pieces are stretched to it)
+    float nativeH = kWallH; // the model's own height
+    int side = 0;           // +1/-1: dress only the face toward +/- the wall normal (half depth, offset to it)
+    float depth = 1.0f;     // depth scale (one-sided runs use 0.5)
+    float shift = 0.0f;     // move the pieces along the wall normal
+    bool frames = true;     // line doorway gaps with a door_frame
+    bool casters = true;    // hidden shadow-caster boxes inside the pieces (the pieces cast none)
+};
+
+// A room colour as a gentle tint on the PBR art: keep its hue, not its darkness.
+vec4 hueTint(unsigned hex, float amount = 0.5f) {
+    vec3 c = rgb(hex);
+    float m = std::max({c.r, c.g, c.b, 1e-3f});
+    return vec4(glm::mix(vec3(1.0f), c / m, amount), 1.0f);
+}
+
+// Widths of the pieces that tile a run of `len` metres: 2 m modules stretched by at most 15%,
+// else whole modules and one narrower end piece.
+std::vector<float> kitSpans(float len) {
+    int n = std::max(1, static_cast<int>(std::lround(len / 2.0f)));
+    float s = len / (2.0f * static_cast<float>(n));
+    if (s >= 0.85f && s <= 1.15f) return std::vector<float>(static_cast<size_t>(n), len / static_cast<float>(n));
+    int whole = static_cast<int>(std::floor(len / 2.0f));
+    std::vector<float> out(static_cast<size_t>(whole), 2.0f);
+    out.push_back(len - 2.0f * static_cast<float>(whole));
+    return out;
+}
+
 // A group of entities that move together (NPC bodies, doors, the hatch lid).
 struct Rig {
     vec3 position{0.0f};
@@ -262,6 +294,7 @@ public:
         buildCellar();
         buildNpcs();
         defineDialogue();
+        SD_INFO("RELIEF: {} room-kit pieces, {} entities", m_kitPieces, world().size());
 
         m_carriedLight = light({0, 0, 0}, 0xFFD9A0, 1.2f, 7.0f, 0.02f, 5.0f);
         world().get<PointLightComponent>(m_carriedLight).enabled = false;
@@ -390,7 +423,7 @@ public:
         // The carried lantern hangs just right of and below the eye (section 6).
         world().get<Transform>(m_carriedLight).position = camera.position + camera.rotation * vec3(0.25f, -0.3f, -0.4f);
         renderer.beginFrame(camera, environment);
-        world().render(renderer, 1.0f); // transforms are written per frame, so no fixed-step blending
+        world().render(renderer, alpha); // things moved per frame carry NoInterpolation
         renderOverlay(renderer);
     }
 
@@ -478,6 +511,7 @@ private:
         Entity e = world().create(Transform{pos});
         world().add<PointLightComponent>(e, PointLightComponent{rgb(color), intensity, radius});
         world().add<LightCtl>(e, LightCtl{intensity, flicker, hz, static_cast<float>(m_lightCount++) * 1.7f});
+        world().add<NoInterpolation>(e); // some follow people or the camera, written per frame
         return e;
     }
 
@@ -512,11 +546,13 @@ private:
         Entity e = world().create();
         Transform local = attachModel(e, name, fbOffset, fbSize, fbColor);
         local.position += localPos;
+        world().add<NoInterpolation>(e); // rigs are posed per frame in update()
         rig.parts.push_back({e, local});
     }
     void addPart(Rig& rig, MeshRef mesh, const Material& m, vec3 local, vec3 scale) {
         Entity e = world().create();
         world().add<MeshRenderer>(e, mesh, m);
+        world().add<NoInterpolation>(e);
         rig.parts.push_back({e, Transform{local, quat(1, 0, 0, 0), scale}});
     }
     void applyRig(Rig& rig) {
@@ -561,35 +597,143 @@ private:
         if (auto* mr = world().tryGet<MeshRenderer>(e)) mr->material.emissive = emissive;
     }
 
+    // A wall collider box, drawn flat unless the kit dresses it.
+    void wallBox(vec3 center, vec3 size, unsigned color, bool hidden, u32 layer = kLayerWall) {
+        Entity e = world().create(Transform{center, quat(1, 0, 0, 0), size});
+        if (!hidden) world().add<MeshRenderer>(e, m_cube, mat(color));
+        world().add<Collider>(e, Collider::box(vec3(0.5f), layer));
+    }
+    // One kit model instance (no collider). Returns kNullEntity if the model will not load.
+    Entity kitPiece(const std::string& name, vec3 pos, float yaw, vec3 scale, vec4 tint = vec4(1.0f)) {
+        ModelRef m = loadModel(name);
+        if (!m) return kNullEntity;
+        // Walls, floors and ceilings are thousands of triangles a piece: drawing them into every shadow
+        // cube face would multiply the frame's triangles tenfold. They cast no shadows; slim boxes
+        // hidden inside them block the light instead (see kitWall, floorAndCeiling).
+        static const char* const kNoShadow[] = {"wall_plank", "wall_plaster", "wall_stone", "floor_boards", "ceiling_boards", "post_lamp"};
+        for (const char* n : kNoShadow)
+            if (name == n)
+                for (ModelPart& part : m->parts) part.material.castShadows = false;
+        Entity e = world().create(Transform{pos, glm::angleAxis(yaw, math::kUp), scale});
+        world().add<ModelRenderer>(e, ModelRenderer{m, tint});
+        ++m_kitPieces;
+        return e;
+    }
+    // A shadow caster for a stretch of kit wall: a box inside the pieces' core, never seen.
+    void kitCaster(const Kit& k, bool alongX, float plane, float a, float b, float ya, float yb) {
+        if (b - a < 0.01f) return;
+        float n = plane + k.shift, d = 0.14f * k.depth;
+        vec3 c = alongX ? vec3((a + b) * 0.5f, (ya + yb) * 0.5f, n) : vec3(n, (ya + yb) * 0.5f, (a + b) * 0.5f);
+        block(c, alongX ? vec3(b - a, yb - ya, d) : vec3(d, yb - ya, b - a), mat(0x101010));
+    }
+    // Kit pieces for a rectangle of wall: along X (constant z = plane) or along Z (constant x),
+    // from a to b, between heights ya and yb. Rows follow the kit grid up from the floor y0.
+    void kitRun(const Kit& k, bool alongX, float plane, float a, float b, float ya, float yb, float y0, unsigned color) {
+        float len = b - a;
+        if (len < 0.01f || yb - ya < 0.01f) return;
+        float n = plane + k.shift + static_cast<float>(k.side) * 0.05f;
+        auto at = [&](float s, float y) { return alongX ? vec3(s, y, n) : vec3(n, y, s); };
+        if (len < 0.6f) { // too short for a piece: a thin box in the room colour
+            float d = kWallT * k.depth;
+            block(at((a + b) * 0.5f, (ya + yb) * 0.5f), alongX ? vec3(len, yb - ya, d) : vec3(d, yb - ya, len), mat(color));
+            return;
+        }
+        float yaw = alongX ? 0.0f : math::kPi * 0.5f;
+        for (float cur = ya; cur < yb - 0.01f;) {
+            float next = std::min(yb, y0 + (std::floor((cur - y0) / k.pieceH + 1e-3f) + 1.0f) * k.pieceH);
+            float s = a;
+            for (float w : kitSpans(len)) {
+                kitPiece(k.piece, at(s + w * 0.5f, cur), yaw, {w * 0.5f, (next - cur) / k.nativeH, k.depth}, k.tint);
+                s += w;
+            }
+            cur = next;
+        }
+    }
+    // A whole wall run with doorway gaps: solid pieces, a squashed piece over each opening, a door_frame in it.
+    void kitWall(const Kit& k, bool alongX, float plane, float a, float b, std::vector<std::pair<float, float>> gaps, float y0,
+                 float h, unsigned color) {
+        std::sort(gaps.begin(), gaps.end());
+        if (k.casters) {
+            // Down through the floor and up past the ceiling boards; kept 5 cm back from the door
+            // jambs and the frame head so no caster face lies in a visible surface.
+            float cur = a, top = y0 + h + 0.1f;
+            for (auto [g0, g1] : gaps) {
+                kitCaster(k, alongX, plane, cur == a ? a : cur + 0.05f, g0 - 0.05f, y0 - 0.1f, top);
+                kitCaster(k, alongX, plane, g0 - 0.05f, g1 + 0.05f, y0 + kDoorH + 0.05f, top);
+                cur = g1;
+            }
+            kitCaster(k, alongX, plane, cur == a ? a : cur + 0.05f, b, y0 - 0.1f, top);
+        }
+        float cur = a;
+        for (auto [g0, g1] : gaps) {
+            kitRun(k, alongX, plane, cur, g0, y0, y0 + h, y0, color);
+            kitRun(k, alongX, plane, g0, g1, y0 + kDoorH, y0 + h, y0, color);
+            if (k.frames) {
+                float c = (g0 + g1) * 0.5f;
+                kitPiece("door_frame", alongX ? vec3(c, y0, plane) : vec3(plane, y0, c), alongX ? 0.0f : math::kPi * 0.5f,
+                         {(g1 - g0) / 1.2f, 1.0f, 1.0f});
+            }
+            cur = g1;
+        }
+        kitRun(k, alongX, plane, cur, b, y0, y0 + h, y0, color);
+    }
+
     // Wall along X (constant z) from x0 to x1, with optional doorway gaps. y0 is the floor.
+    // With a kit the colliders stay the same boxes, invisible, and the kit pieces are drawn instead.
     void wallX(float z, float x0, float x1, unsigned color, std::vector<std::pair<float, float>> gaps = {}, float y0 = 0.0f,
-               float h = kWallH) {
+               float h = kWallH, const Kit& kit = {}) {
+        bool art = kit.piece && loadModel(kit.piece);
         std::sort(gaps.begin(), gaps.end());
         float cur = x0;
         for (auto [g0, g1] : gaps) {
-            if (g0 > cur) block({(cur + g0) * 0.5f, y0 + h * 0.5f, z}, {g0 - cur, h, kWallT}, mat(color), kLayerWall);
-            block({(g0 + g1) * 0.5f, y0 + kDoorH + (h - kDoorH) * 0.5f, z}, {g1 - g0, h - kDoorH, kWallT}, mat(color), kLayerWall);
+            if (g0 > cur) wallBox({(cur + g0) * 0.5f, y0 + h * 0.5f, z}, {g0 - cur, h, kWallT}, color, art);
+            wallBox({(g0 + g1) * 0.5f, y0 + kDoorH + (h - kDoorH) * 0.5f, z}, {g1 - g0, h - kDoorH, kWallT}, color, art);
             cur = g1;
         }
-        if (x1 > cur) block({(cur + x1) * 0.5f, y0 + h * 0.5f, z}, {x1 - cur, h, kWallT}, mat(color), kLayerWall);
+        if (x1 > cur) wallBox({(cur + x1) * 0.5f, y0 + h * 0.5f, z}, {x1 - cur, h, kWallT}, color, art);
+        if (art) kitWall(kit, true, z, x0, x1, gaps, y0, h, color);
     }
     // Wall along Z (constant x).
     void wallZ(float x, float z0, float z1, unsigned color, std::vector<std::pair<float, float>> gaps = {}, float y0 = 0.0f,
-               float h = kWallH) {
+               float h = kWallH, const Kit& kit = {}) {
+        bool art = kit.piece && loadModel(kit.piece);
         std::sort(gaps.begin(), gaps.end());
         float cur = z0;
         for (auto [g0, g1] : gaps) {
-            if (g0 > cur) block({x, y0 + h * 0.5f, (cur + g0) * 0.5f}, {kWallT, h, g0 - cur}, mat(color), kLayerWall);
-            block({x, y0 + kDoorH + (h - kDoorH) * 0.5f, (g0 + g1) * 0.5f}, {kWallT, h - kDoorH, g1 - g0}, mat(color), kLayerWall);
+            if (g0 > cur) wallBox({x, y0 + h * 0.5f, (cur + g0) * 0.5f}, {kWallT, h, g0 - cur}, color, art);
+            wallBox({x, y0 + kDoorH + (h - kDoorH) * 0.5f, (g0 + g1) * 0.5f}, {kWallT, h - kDoorH, g1 - g0}, color, art);
             cur = g1;
         }
-        if (z1 > cur) block({x, y0 + h * 0.5f, (cur + z1) * 0.5f}, {kWallT, h, z1 - cur}, mat(color), kLayerWall);
+        if (z1 > cur) wallBox({x, y0 + h * 0.5f, (cur + z1) * 0.5f}, {kWallT, h, z1 - cur}, color, art);
+        if (art) kitWall(kit, false, x, z0, z1, gaps, y0, h, color);
+    }
+    // Tile a rectangle with a 2 x 2 kit tile (stretched to fit). False if the model will not load.
+    bool kitGrid(const std::string& name, float x0, float x1, float z0, float z1, float y, vec4 tint, bool vary = true) {
+        if (!loadModel(name)) return false;
+        int nx = std::max(1, static_cast<int>(std::lround((x1 - x0) / 2.0f)));
+        int nz = std::max(1, static_cast<int>(std::lround((z1 - z0) / 2.0f)));
+        float wx = (x1 - x0) / static_cast<float>(nx), wz = (z1 - z0) / static_cast<float>(nz);
+        for (int i = 0; i < nx; ++i)
+            for (int j = 0; j < nz; ++j) {
+                float yaw = vary && ((i * 7 + j * 3) % 2) ? math::kPi : 0.0f; // break up the repeat
+                kitPiece(name, {x0 + wx * (static_cast<float>(i) + 0.5f), y, z0 + wz * (static_cast<float>(j) + 0.5f)}, yaw,
+                         {wx * 0.5f, 1.0f, wz * 0.5f}, tint);
+            }
+        return true;
     }
     void floorAndCeiling(float x0, float x1, float z0, float z1, unsigned floorColor, unsigned ceilColor, float ceilY = kWallH,
-                         float floorY = 0.0f) {
+                         float floorY = 0.0f, bool boards = true) {
         vec3 c{(x0 + x1) * 0.5f, 0.0f, (z0 + z1) * 0.5f};
-        block({c.x, floorY - 0.05f, c.z}, {x1 - x0, 0.1f, z1 - z0}, mat(floorColor));
-        block({c.x, ceilY + 0.05f, c.z}, {x1 - x0, 0.1f, z1 - z0}, mat(ceilColor));
+        // With boards, a thinner box under them (seen only through the gaps) still blocks the light.
+        if (!boards || !kitGrid("floor_boards", x0, x1, z0, z1, floorY, hueTint(floorColor)))
+            block({c.x, floorY - 0.05f, c.z}, {x1 - x0, 0.1f, z1 - z0}, mat(floorColor));
+        else
+            block({c.x, floorY - 0.07f, c.z}, {x1 - x0, 0.06f, z1 - z0}, mat(floorColor));
+        // The joists hang below the boards: the boards sit on the wall tops at ceilY.
+        if (!kitGrid("ceiling_boards", x0, x1, z0, z1, ceilY - 0.12f, hueTint(ceilColor)))
+            block({c.x, ceilY + 0.05f, c.z}, {x1 - x0, 0.1f, z1 - z0}, mat(ceilColor));
+        else
+            block({c.x, ceilY + 0.06f, c.z}, {x1 - x0, 0.06f, z1 - z0}, mat(ceilColor));
     }
 
     // ----- world (section 4) -----------------------------------------------------
@@ -610,23 +754,44 @@ private:
     void buildPorch() {
         // The tidal flat, the porch boards and the causeway out into the fog.
         block({0, -0.6f, 45.0f}, {120.0f, 0.2f, 79.6f}, mat(0x1E2024));
-        block({0, -0.1f, 8.05f}, {6.0f, 0.2f, 5.9f}, mat(0x2A2B2E));
-        block({0, -0.1f, 25.5f}, {2.0f, 0.2f, 29.0f}, mat(0x33353A));
-        for (int i = 0; i < 14; ++i) block({0, 0.004f, 12.0f + i * 2.0f}, {2.0f, 0.01f, 0.04f}, mat(0x26282C)); // plank seams
+        if (loadModel("causeway")) {
+            // Boardwalk tiles on piles: three by three for the porch, fifteen out along the causeway.
+            // Alternate porch columns sit a hair apart in height so the board ends never z-fight.
+            for (int i = 0; i < 3; ++i)
+                for (int j = 0; j < 3; ++j)
+                    kitPiece("causeway", {-2.0f + 2.0f * i, 0.003f * (i % 2), 5.1f + 5.9f / 3.0f * (j + 0.5f)}, 0.0f, {1.0f, 1.0f, 5.9f / 6.0f});
+            for (int j = 0; j < 15; ++j) kitPiece("causeway", {0.0f, 0.0f, 11.0f + 29.0f / 15.0f * (j + 0.5f)}, 0.0f, {1.0f, 1.0f, 29.0f / 30.0f});
+        } else {
+            block({0, -0.1f, 8.05f}, {6.0f, 0.2f, 5.9f}, mat(0x2A2B2E));
+            block({0, -0.1f, 25.5f}, {2.0f, 0.2f, 29.0f}, mat(0x33353A));
+            for (int i = 0; i < 14; ++i) block({0, 0.004f, 12.0f + i * 2.0f}, {2.0f, 0.01f, 0.04f}, mat(0x26282C)); // plank seams
+        }
 
         // House front: one long wall in front of the rooms, with the doorway cut out.
         const unsigned front = 0x3A3630;
         const float fz = 5.16f, fh = 3.6f;
-        block({-5.35f, fh * 0.5f, fz}, {9.5f, fh, 0.1f}, mat(front), kLayerWall);
-        block({5.35f, fh * 0.5f, fz}, {9.5f, fh, 0.1f}, mat(front), kLayerWall);
-        block({0, kDoorH + (fh - kDoorH) * 0.5f, fz}, {1.2f, fh - kDoorH, 0.1f}, mat(front), kLayerWall);
+        bool frontArt = loadModel("wall_plank") != nullptr;
+        wallBox({-5.35f, fh * 0.5f, fz}, {9.5f, fh, 0.1f}, front, frontArt);
+        wallBox({5.35f, fh * 0.5f, fz}, {9.5f, fh, 0.1f}, front, frontArt);
+        wallBox({0, kDoorH + (fh - kDoorH) * 0.5f, fz}, {1.2f, fh - kDoorH, 0.1f}, front, frontArt);
+        if (frontArt) {
+            Kit k{"wall_plank", hueTint(front)};
+            k.pieceH = fh;
+            k.depth = 0.5f;
+            k.frames = false;
+            kitWall(k, true, fz, -10.1f, 10.1f, {{-0.6f, 0.6f}}, 0.0f, fh, front);
+            // One deep frame lines both the hall wall and the house front.
+            kitPiece("door_frame", {0.0f, 0.0f, 5.08f}, 0.0f, {1.0f, 1.0f, 1.73f});
+        }
         block({0, fh + 0.1f, 5.6f}, {21.0f, 0.2f, 1.2f}, mat(0x24221F)); // eave
 
-        // The post lamp.
+        // The post lamp, its flame inside the lamp head.
         vec3 post{-1.7f, 0.0f, 10.3f};
-        block(post + vec3(0, 1.2f, 0), {0.15f, 2.4f, 0.15f}, mat(0x2A2620), kLayerDefault);
-        ball(post + vec3(0, 2.5f, 0), 0.15f, glow(0xFFC47A, 1.4f, kFlameGlow));
-        light(post + vec3(0, 2.5f, 0), 0xFFC47A, 1.2f, 8.0f, 0.05f, 0.7f);
+        bool postArt = kitPiece("post_lamp", post, 0.0f, vec3(1.0f)) != kNullEntity;
+        wallBox(post + vec3(0, 1.2f, 0), {0.15f, 2.4f, 0.15f}, 0x2A2620, postArt, kLayerDefault);
+        float glowY = postArt ? 2.55f : 2.5f;
+        ball(post + vec3(0, glowY, 0), postArt ? 0.06f : 0.15f, glow(0xFFC47A, 1.4f, kFlameGlow));
+        light(post + vec3(0, glowY, 0), 0xFFC47A, 1.2f, 8.0f, 0.05f, 0.7f);
         addInteractable("post_lamp", post + vec3(0, 1.4f, 0), {0.4f, 2.8f, 0.4f}, [this](const std::string& sel) {
             if (!sel.empty()) return tap();
             look("It lights the causeway for nobody.");
@@ -645,15 +810,25 @@ private:
     void buildHall() {
         const unsigned wall = 0x3B342C;
         floorAndCeiling(-4, 4, -5, 5, 0x2B2622, 0x1E1A17);
-        wallX(-5, -4, 4, wall, {{-0.6f, 0.6f}});  // north, Lamp door
-        wallX(5, -4, 4, wall, {{-0.6f, 0.6f}});   // south, front door
-        wallZ(-4, -5, 5, wall, {{-4.1f, -2.9f}}); // west, kitchen arch
-        wallZ(4, -5, 5, wall, {{-2.6f, -1.4f}});  // east, dormitory arch
+        Kit plank{"wall_plank", hueTint(wall)};
+        Kit hallSide = plank, noFrame = plank;
+        hallSide.side = 1; // the Lamp Room dresses the other face in plaster
+        hallSide.depth = 0.5f;
+        noFrame.frames = false; // the porch lines the front doorway right through the house front
+        wallX(-5, -4, 4, wall, {{-0.6f, 0.6f}}, 0.0f, kWallH, hallSide); // north, Lamp door
+        wallX(5, -4, 4, wall, {{-0.6f, 0.6f}}, 0.0f, kWallH, noFrame);   // south, front door
+        wallZ(-4, -5, 5, wall, {{-4.1f, -2.9f}}, 0.0f, kWallH, plank);   // west, kitchen arch
+        wallZ(4, -5, 5, wall, {{-2.6f, -1.4f}}, 0.0f, kWallH, plank);    // east, dormitory arch
 
         // Front door, hinged on its west edge, opening into the hall. A bar drops across it.
+        // The kit door's origin is its hinge edge, so it swings with the rig as the box did.
+        bool doorArt = loadModel("door") != nullptr;
         m_frontDoor.position = {-0.6f, 0.0f, 5.0f};
-        addPart(m_frontDoor, m_cube, mat(0x2A1E14), {0.6f, 1.1f, 0.0f}, {1.2f, 2.2f, 0.1f});
-        addPart(m_frontDoor, m_cube, mat(0x1A1A1A), {1.05f, 1.05f, -0.07f}, {0.06f, 0.14f, 0.05f}); // latch
+        if (doorArt) addModelPart(m_frontDoor, "door", {0.02f, 0.0f, 0.0f}, {}, {}, 0);
+        else {
+            addPart(m_frontDoor, m_cube, mat(0x2A1E14), {0.6f, 1.1f, 0.0f}, {1.2f, 2.2f, 0.1f});
+            addPart(m_frontDoor, m_cube, mat(0x1A1A1A), {1.05f, 1.05f, -0.07f}, {0.06f, 0.14f, 0.05f}); // latch
+        }
         applyRig(m_frontDoor);
         m_frontDoorSolid = solid({0, 1.1f, 5.0f}, {1.2f, 2.2f, 0.16f}, kLayerWall);
         m_doorBar = block({0, 1.2f, 4.9f}, {1.5f, 0.12f, 0.08f}, mat(0x1A1A1A));
@@ -662,7 +837,8 @@ private:
 
         // Lamp Room door, hinged on its west edge, opening into the Lamp Room.
         m_lampDoor.position = {-0.6f, 0.0f, -5.0f};
-        addPart(m_lampDoor, m_cube, mat(0x2A1E14), {0.6f, 1.1f, 0.0f}, {1.2f, 2.2f, 0.08f});
+        if (doorArt) addModelPart(m_lampDoor, "door", {0.02f, 0.0f, 0.0f}, {}, {}, 0);
+        else addPart(m_lampDoor, m_cube, mat(0x2A1E14), {0.6f, 1.1f, 0.0f}, {1.2f, 2.2f, 0.08f});
         applyRig(m_lampDoor);
         m_lampDoorSolid = solid({0, 1.1f, -5.0f}, {1.2f, 2.2f, 0.16f}, kLayerWall);
         addInteractable("lamp_door", {0, 1.1f, -5.0f}, {1.2f, 2.2f, 0.36f}, [this](const std::string&) {
@@ -731,13 +907,15 @@ private:
         addInteractable("bell_rope", {-1.2f, 1.45f, 4.5f}, {0.3f, 2.2f, 0.3f}, [this](const std::string&) { pullBell(); });
 
         // Coat hooks: seven pegs, six identical coats. The peg nearest the door is empty.
+        // The kit rail's pegs are 0.36 apart: stretched a hair to the coats' 0.367.
+        bool pegArt = kitPiece("peg_rail", {2.3f, 1.7f, 4.898f}, 0.0f, {2.2f / 2.16f, 1.0f, 1.0f}) != kNullEntity;
         for (int i = 0; i < 7; ++i) {
             float x = 1.2f + i * (2.2f / 6.0f);
             Entity coat = prop("coat", {x, 1.7f, 4.9f}, 0.0f, {0, -0.42f, -0.05f}, {0.35f, 0.9f, 0.1f}, 0x22252B);
             if (i == 0) {
                 m_coat7 = coat;
                 setVisible(coat, false);
-                block({x, 1.7f, 4.86f}, {0.03f, 0.03f, 0.08f}, mat(0x3A2A1E)); // the bare peg
+                if (!pegArt) block({x, 1.7f, 4.86f}, {0.03f, 0.03f, 0.08f}, mat(0x3A2A1E)); // the bare peg
             }
         }
         addInteractable("coat_hooks", {2.3f, 1.35f, 4.82f}, {2.7f, 1.1f, 0.3f}, [this](const std::string& sel) {
@@ -745,8 +923,10 @@ private:
             look(m_state.seq() < 9 ? "Seven hooks. Six coats. They are all the same coat." : "Seven hooks. Seven coats.");
         });
 
-        // The Row: a shelf with six lanterns and one empty place.
-        block({-3.85f, 1.3f, 0.6f}, {0.25f, 0.05f, 4.6f}, mat(0x3A2C1E));
+        // The Row: a shelf with six lanterns and one empty place. The kit shelf runs along X with its
+        // front toward -Z; turned -90 degrees its seven name-plates land under the lantern places.
+        if (kitPiece("row_shelf", {-3.77f, 1.325f, 0.6f}, -math::kPi * 0.5f, vec3(1.0f)) == kNullEntity)
+            block({-3.85f, 1.3f, 0.6f}, {0.25f, 0.05f, 4.6f}, mat(0x3A2C1E));
         struct RowDef {
             unsigned flame;
             float strength;
@@ -779,9 +959,10 @@ private:
     void buildKitchen() {
         const unsigned wall = 0x34362E;
         floorAndCeiling(-10, -4, -5, 1, 0x26231F, 0x1A1714);
-        wallX(-5, -10, -4, wall);
-        wallX(1, -10, -4, wall, {{-9.1f, -7.9f}}); // pantry arch
-        wallZ(-10, -5, 1, wall);
+        Kit plank{"wall_plank", hueTint(wall)};
+        wallX(-5, -10, -4, wall, {}, 0.0f, kWallH, plank);
+        wallX(1, -10, -4, wall, {{-9.1f, -7.9f}}, 0.0f, kWallH, plank); // pantry arch
+        wallZ(-10, -5, 1, wall, {}, 0.0f, kWallH, plank);
 
         // The range against the west wall, its firebox toward the room, and the pot.
         prop("stove", {-9.5f, 0.0f, -3.0f}, -math::kPi * 0.5f, {0, 0.45f, 0}, {1.2f, 0.9f, 0.7f}, 0x1C1C1C);
@@ -805,9 +986,10 @@ private:
     void buildPantry() {
         const unsigned wall = 0x2E3036;
         floorAndCeiling(-10, -7, 1, 5, 0x22221F, 0x18181A);
-        wallX(5, -10, -7, wall);
-        wallZ(-10, 1, 5, wall);
-        wallZ(-7, 1, 5, wall);
+        Kit plank{"wall_plank", hueTint(wall)};
+        wallX(5, -10, -7, wall, {}, 0.0f, kWallH, plank);
+        wallZ(-10, 1, 5, wall, {}, 0.0f, kWallH, plank);
+        wallZ(-7, 1, 5, wall, {}, 0.0f, kWallH, plank);
         // Shelves on the west wall.
         for (int i = 0; i < 3; ++i) block({-9.8f, 0.7f + i * 0.55f, 3.2f}, {0.35f, 0.04f, 1.6f}, mat(0x3A2E22));
         for (int i = 0; i < 5; ++i) block({-9.8f, 0.82f + (i % 3) * 0.55f, 2.6f + i * 0.3f}, {0.15f, 0.2f, 0.15f}, mat(0x4A4A40));
@@ -849,7 +1031,7 @@ private:
         applyRig(m_hatchLid);
         Material hole{vec4(0, 0, 0, 1)};
         hole.unlit = true;
-        m_hatchOpening = block({-8.5f, 0.003f, 3.5f}, {1.16f, 0.01f, 1.16f}, hole);
+        m_hatchOpening = block({-8.5f, 0.012f, 3.5f}, {1.16f, 0.01f, 1.16f}, hole); // above the floor boards' top
         setVisible(m_hatchOpening, false);
         m_hatchLidSolid = solid({-8.5f, 0.6f, 2.88f}, {1.2f, 1.2f, 0.1f}, kLayerWall);
         world().get<Collider>(m_hatchLidSolid).enabled = false;
@@ -861,9 +1043,10 @@ private:
     void buildDormitory() {
         const unsigned wall = 0x2A2E38;
         floorAndCeiling(4, 10, -4, 4, 0x24242A, 0x18191E);
-        wallX(-4, 4, 10, wall);
-        wallX(4, 4, 10, wall);
-        wallZ(10, -4, 4, wall);
+        Kit plank{"wall_plank", hueTint(wall)};
+        wallX(-4, 4, 10, wall, {}, 0.0f, kWallH, plank);
+        wallX(4, 4, 10, wall, {}, 0.0f, kWallH, plank);
+        wallZ(10, -4, 4, wall, {}, 0.0f, kWallH, plank);
         // The hall's east wall closes off z -5..-4 and 4..5 beyond the dorm.
 
         const char* tags[6] = {"SNUFF.", "The name is scratched off.", "The name is scratched off.",
@@ -889,24 +1072,43 @@ private:
                 m_bed7Pillow = block(c + vec3(0.62f, 0.555f, 0), {0.4f, 0.07f, 0.55f}, mat(0xC8C4B8));
                 m_bed7Blanket = block(c + vec3(-0.25f, 0.55f, 0), {1.25f, 0.05f, 0.78f}, mat(0x5A1F1A));
                 m_bed7Lump = block(c + vec3(-0.25f, 0.62f, 0), {0.16f, 0.2f, 0.16f}, mat(0x5A1F1A));
+                for (Entity e : {m_bed7Blanket, m_bed7Lump}) world().add<NoInterpolation>(e); // pulled back per frame
                 m_bed7Lantern = prop("lantern", c + vec3(-0.25f, 0.52f, 0), -math::kPi * 0.5f, {0, 0.1f, 0}, {0.12f, 0.2f, 0.12f}, 0x3A3020);
                 for (Entity e : {m_bed7Mattress, m_bed7Pillow, m_bed7Blanket, m_bed7Lump, m_bed7Lantern}) setVisible(e, false);
                 addInteractable("bed7_blanket", c + vec3(0, 0.4f, 0), {1.9f, 0.7f, 0.8f}, [this](const std::string& sel) { useBed7(sel); });
             }
         }
-        m_dormLight = light({7.0f, 2.7f, 0.0f}, 0x6070A0, 0.85f, 8.0f, 0.02f, 0.3f);
+        m_dormLight = light({7.0f, 2.7f, 0.0f}, 0x6070A0, 1.0f, 8.0f, 0.02f, 0.3f); // a touch up so the plank walls read
     }
 
     void buildLampRoom() {
         const unsigned wall = 0x302C24;
         floorAndCeiling(-3, 3, -11, -5, 0x2A2620, 0x14120E, 6.0f);
-        wallX(-11, -3, 3, wall, {}, 0.0f, 6.0f);
-        wallZ(-3, -11, -5, wall, {}, 0.0f, 6.0f);
-        wallZ(3, -11, -5, wall, {}, 0.0f, 6.0f);
+        // Lime plaster in two rows of 3 m.
+        Kit plaster{"wall_plaster", hueTint(wall)};
+        bool art = loadModel("wall_plaster") != nullptr;
+        wallX(-11, -3, 3, wall, {}, 0.0f, 6.0f, plaster);
+        wallZ(-3, -11, -5, wall, {}, 0.0f, 6.0f, plaster);
+        wallZ(3, -11, -5, wall, {}, 0.0f, 6.0f, plaster);
         // Above the hall's north wall the Lamp Room is taller: close the gap.
-        block({0, 4.5f, -5.0f}, {6.0f, 3.0f, kWallT}, mat(wall), kLayerWall);
+        wallBox({0, 4.5f, -5.0f}, {6.0f, 3.0f, kWallT}, wall, art);
+        if (art) {
+            kitRun(plaster, true, -5.0f, -3.0f, 3.0f, 3.0f, 6.0f, 0.0f, wall);
+            kitCaster(plaster, true, -5.0f, -3.0f, 3.0f, 2.9f, 6.1f);
+            // The lower 3 m is the hall's wall: dress its Lamp Room face (the hall dresses its own).
+            Kit lampSide = plaster;
+            lampSide.side = -1;
+            lampSide.depth = 0.5f;
+            lampSide.frames = false;
+            lampSide.casters = false; // the hall's run has them
+            kitWall(lampSide, true, -5.0f, -3.0f, 3.0f, {{-0.6f, 0.6f}}, 0.0f, kWallH, wall);
+        }
+        // Windows onto the fog. The walls are solid behind them, so each pane is backed by a
+        // fog-grey panel just in front of the plaster (it brightens at dawn).
         for (int i = -1; i <= 1; ++i) {
-            Entity w = block({i * 1.6f, 3.2f, -10.88f}, {0.9f, 1.6f, 0.05f}, mat(0x8090A0, 0.25f));
+            bool win = kitPiece("window", {i * 1.6f, 2.5f, -10.85f}, 0.0f, vec3(1.0f)) != kNullEntity;
+            Entity w = win ? block({i * 1.6f, 3.2f, -10.868f}, {0.94f, 1.34f, 0.004f}, mat(0x2A3038))
+                           : block({i * 1.6f, 3.2f, -10.88f}, {0.9f, 1.6f, 0.05f}, mat(0x8090A0, 0.25f));
             m_windows.push_back(w);
         }
         addInteractable("windows", {0, 3.2f, -10.85f}, {4.2f, 1.7f, 0.1f}, [this](const std::string& sel) {
@@ -940,11 +1142,20 @@ private:
     void buildCellar() {
         const unsigned dark = 0x0E0E10;
         const float y0 = kCellarY;
-        floorAndCeiling(-12, -4, -3, 5, dark, dark, y0 + kCellarH, y0);
-        wallX(-3, -12, -4, dark, {}, y0, kCellarH);
-        wallX(5, -12, -4, dark, {}, y0, kCellarH);
-        wallZ(-12, -3, 5, dark, {}, y0, kCellarH);
-        wallZ(-4, -3, 5, dark, {}, y0, kCellarH);
+        // Earth floor (the kit has no stone floor), a boarded ceiling, rubble walls. The stones stand
+        // proud of their core, so each wall sits 5 cm back to keep its face on the collider's.
+        floorAndCeiling(-12, -4, -3, 5, dark, dark, y0 + kCellarH, y0, false);
+        Kit stone{"wall_stone", hueTint(0x2E2E36)};
+        stone.pieceH = stone.nativeH = kCellarH;
+        auto back = [stone](float shift) {
+            Kit k = stone;
+            k.shift = shift;
+            return k;
+        };
+        wallX(-3, -12, -4, dark, {}, y0, kCellarH, back(-0.05f));
+        wallX(5, -12, -4, dark, {}, y0, kCellarH, back(0.05f));
+        wallZ(-12, -3, 5, dark, {}, y0, kCellarH, back(-0.05f));
+        wallZ(-4, -3, 5, dark, {}, y0, kCellarH, back(0.05f));
 
         // Ladder in the north-west corner.
         prop("ladder", {-11.0f, y0, -2.86f}, 0.0f, {0, 1.1f, 0}, {0.5f, 2.2f, 0.08f}, 0x3A2A1E);
@@ -1014,7 +1225,7 @@ private:
                 if (row == 4 && i > 22) break; // the last row gives out
                 float x = -11.6f + i * 0.11f + (i / 5) * 0.03f + jitter(m_rng);
                 float y = y0 + 1.75f - row * 0.2f + jitter(m_rng);
-                Entity m = block({x, y, 4.895f}, {0.012f, 0.13f, 0.006f}, mat(0x3C3C44));
+                Entity m = block({x, y, 4.888f}, {0.012f, 0.13f, 0.006f}, mat(0x3C3C44)); // on the stones' faces
                 world().get<Transform>(m).rotation = glm::angleAxis(lean(m_rng), vec3(0, 0, 1));
             }
         addInteractable("scratches", {-9.2f, y0 + 1.35f, 4.86f}, {5.0f, 1.1f, 0.1f}, [this](const std::string& sel) {
@@ -2493,6 +2704,9 @@ private:
         T(0.15f, "shot " + name, [this, name] {
             std::string file = std::string("relief_") + (g_options.path == 'A' ? "a_" : "b_") + name + ".png";
             app().renderer().requestCapture(file);
+            const RenderStats& st = app().renderer().stats();
+            SD_INFO("selftest shot {}: {} draws, {} instances, {} tris, {} lights ({} shadowed, {} shadow draws), {} entities", name,
+                    st.drawCalls, st.instances, st.triangles, st.lights, st.shadowedLights, st.shadowDraws, world().size());
             m_frameBreak = true; // let this frame render before the script moves on
         });
         tWait(0.05f);
@@ -3038,6 +3252,7 @@ private:
     std::unordered_map<std::string, SoundRef> m_voices;
     std::string m_musicId, m_ambienceId;
     int m_lightCount = 0;
+    int m_kitPieces = 0; // room-kit model instances (walls, floors, frames)
 
     // Player and camera
     Mode m_mode = Mode::Play;
