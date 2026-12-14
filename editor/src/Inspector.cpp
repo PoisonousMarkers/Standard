@@ -602,9 +602,10 @@ namespace sd::editor {
 void drawRenderSettings(Editor& ed) {
     if (!panels().render) return;
     // Layouts saved before this panel existed: put it in a tab next to Scene.
-    if (ImGuiWindow* scene = ImGui::FindWindowByName(kSceneWindow); scene && scene->DockId)
+    if (ImGuiWindow* scene = ImGui::FindWindowByName(kSceneWindow); scene && scene->DockId &&
+        !ImGui::FindWindowSettingsByID(ImHashStr(kRenderWindow)))
         ImGui::SetNextWindowDockID(scene->DockId, ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin(kRenderWindow, &panels().render)) {
+    if (!ImGui::Begin(kRenderWindow, &panels().render, ImGuiWindowFlags_NoFocusOnAppearing)) {
         ImGui::End();
         return;
     }

@@ -696,7 +696,8 @@ void requestGameDataTab(const std::string& tab) { state().requestedTab = tab; }
 void drawGameData(Editor& ed) {
     if (!panels().gameData) return;
     // Layouts saved before this window existed: a tab next to the Console.
-    if (ImGuiWindow* console = ImGui::FindWindowByName(kConsoleWindow); console && console->DockId)
+    if (ImGuiWindow* console = ImGui::FindWindowByName(kConsoleWindow); console && console->DockId &&
+        !ImGui::FindWindowSettingsByID(ImHashStr(kGameDataWindow)))
         ImGui::SetNextWindowDockID(console->DockId, ImGuiCond_FirstUseEver);
     PanelState& st = state();
     st.zoomLock = st.timelineHovered && ImGui::GetIO().KeyCtrl;
@@ -742,7 +743,8 @@ void drawGameData(Editor& ed) {
 
 void drawFlags(Editor& ed) {
     if (!panels().flags) return;
-    if (ImGuiWindow* inspector = ImGui::FindWindowByName(kInspectorWindow); inspector && inspector->DockId)
+    if (ImGuiWindow* inspector = ImGui::FindWindowByName(kInspectorWindow); inspector && inspector->DockId &&
+        !ImGui::FindWindowSettingsByID(ImHashStr(kFlagsWindow)))
         ImGui::SetNextWindowDockID(inspector->DockId, ImGuiCond_FirstUseEver);
     if (!ImGui::Begin(kFlagsWindow, &panels().flags, ImGuiWindowFlags_NoFocusOnAppearing)) {
         ImGui::End();

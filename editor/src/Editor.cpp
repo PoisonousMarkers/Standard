@@ -587,8 +587,17 @@ bool Editor::onEvent(SDL_Event& ev) {
     ImGui_ImplSDL3_ProcessEvent(&ev);
     if (!isInputEvent(ev.type)) return false;
 
+    if (ev.type == SDL_EVENT_MOUSE_MOTION && m_view.captured) {
+        m_view.rawDelta += vec2(ev.motion.xrel, ev.motion.yrel);
+        return true;
+    }
+
     // While playing, the game gets input when the viewport has focus.
     if (playing() && m_view.focused && !ImGui::GetIO().WantTextInput) {
+        if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.scancode == SDL_SCANCODE_F1 && (ev.key.mod & SDL_KMOD_SHIFT)) {
+            m_view.releaseGame = true; // hand the mouse back to the editor (handled in onFrame)
+            return true;
+        }
         if (ev.type == SDL_EVENT_KEY_DOWN && (ev.key.scancode == SDL_SCANCODE_F5 ||
                                               (ev.key.scancode == SDL_SCANCODE_P && (ev.key.mod & SDL_KMOD_CTRL)))) {
             return true; // editor shortcut, not for the game
@@ -630,6 +639,31 @@ void Editor::handleShortcuts() {
     if (ctrl && ImGui::IsKeyPressed(ImGuiKey_V, false)) paste();
 }
 
+// While playing, a game may capture the mouse (relative mode) for mouse look. The editor
+// takes it back when the viewport loses focus or on Shift+F1, and gives it back to the
+// game when the viewport is clicked again.
+void Editor::updatePlayMouse() {
+    Window& win = m_app->window();
+    if (!playing()) {
+        m_gameMouseCaptured = false;
+        if (win.relativeMouse() && !m_view.captured) win.setRelativeMouse(false); // a stopped game left it on
+        return;
+    }
+    const bool release = m_view.releaseGame || !m_view.focused;
+    if (m_view.releaseGame) {
+        m_view.releaseGame = false;
+        ImGui::SetWindowFocus(kHierarchyWindow);
+        m_view.focused = false;
+    }
+    if (release && win.relativeMouse() && !m_view.captured) {
+        m_gameMouseCaptured = true; // remember to restore it
+        win.setRelativeMouse(false);
+    } else if (!release && m_gameMouseCaptured) {
+        m_gameMouseCaptured = false;
+        win.setRelativeMouse(true);
+    }
+}
+
 void Editor::onFrame(float dt) {
     finishCapture();
     if (m_stopRequested) {
@@ -645,6 +679,7 @@ void Editor::onFrame(float dt) {
     drawDockspace();
     drawViewport(*this);
     updateViewportCamera(dt);
+    updatePlayMouse();
     if (panels().hierarchy) drawHierarchy(*this);
     if (panels().inspector) drawInspector(*this);
     if (panels().scene) drawSceneSettings(*this);
@@ -849,6 +884,9 @@ void Editor::drawDockspace() {
         ImGui::DockBuilderDockWindow(kGameDataWindow, bottom);
         ImGui::DockBuilderDockWindow(kFlagsWindow, right);
         ImGui::DockBuilderDockWindow(kViewportWindow, main);
+        // Open with Inspector and Assets as the visible tabs (the node shows its last docked window otherwise).
+        if (ImGuiDockNode* n = ImGui::DockBuilderGetNode(right)) n->SelectedTabId = ImHashStr(kInspectorWindow);
+        if (ImGuiDockNode* n = ImGui::DockBuilderGetNode(bottom)) n->SelectedTabId = ImHashStr(kAssetsWindow);
         ImGui::DockBuilderFinish(dockId);
     }
     ImGui::DockSpace(dockId, ImVec2(0, avail.y - statusHeight), ImGuiDockNodeFlags_None);

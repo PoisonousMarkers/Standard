@@ -155,6 +155,19 @@ public:
         bool showIcons = true;
         bool gameCamera = false;  // edit mode: preview through the scene's game camera
         bool gizmoWasUsing = false;
+        // Mouse polish (Viewport.cpp)
+        vec2 rawDelta{0.0f};      // relative mouse motion this frame (valid while the cursor is captured)
+        vec2 flyRestore{0.0f};    // cursor position to put back when flying ends
+        bool captured = false;    // editor holds relative mouse mode (flying / orbiting)
+        bool orbiting = false;    // Alt + left mouse
+        vec3 pivot{0.0f};         // orbit / zoom target
+        bool pressed = false;     // left button went down on the viewport (select on release if it didn't drag)
+        vec2 pressPos{0.0f};
+        Entity hoverEntity = kNullEntity;
+        std::vector<Entity> pickStack; // everything under the last click, nearest first (click again to cycle)
+        vec2 pickStackPos{-1.0f};
+        float speedToast = 0.0f;  // seconds left to show the fly speed
+        bool releaseGame = false; // Shift+F1 while playing: give the mouse back to the editor
     };
     ViewportState& viewport() { return m_view; }
 
@@ -174,6 +187,7 @@ private:
     void updateTitle();
     std::string resolvePath(const std::string& path) const;
     void updateViewportCamera(float dt);
+    void updatePlayMouse();
     void drawDiscardPopup();
     void doOpen(const std::string& path);
     void doNew();
@@ -211,6 +225,7 @@ private:
     std::string m_undoMergeKey;
 
     ViewportState m_view;
+    bool m_gameMouseCaptured = false; // the game had relative mouse on when the editor took it back
     bool m_showSaveAs = false;
     bool m_exitRequested = false;
     bool m_stopRequested = false;
