@@ -9,7 +9,8 @@ baked into one atlas per asset (base color, roughness, metallic, normal, AO) and
 to `games/relief/assets/models/<name>.glb` with embedded JPEG textures.
 Conventions follow the handoff contract: metres, +Y up, front glTF -Z, same names and origins.
 
-Status (paused 2026-12-14): rebuilt and committed: lantern, oil_can, bed, mattress, chair,
-chair_clean, desk. The other props, the room kit (kit.py) and the keepers (keepers.py) are
-written but not yet baked; their old blocky .glb files are still in place.
-Known to-do: keeper sleeves too puffy and wrist gaps; preview framing; keepers decimate to 9k tris.
+Status (2026-12-14): all 27 original models rebuilt, plus a room kit:
+wall_plank, wall_plaster (2 x 3), wall_stone (2 x 2.2), floor_boards, ceiling_boards (2 x 2), beam,
+post, door_frame, door (hinge origin), window (+ glass node), stair, row_shelf, peg_rail, causeway,
+post_lamp. Docstrings in kit.py give each piece's origin and size.
+Keepers are ~8.8k tris (decimated); props stay under ~6k.

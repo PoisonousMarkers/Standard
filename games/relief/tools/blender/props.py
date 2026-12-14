@@ -517,10 +517,6 @@ def plinth():
     o.modifiers.move(1, 0)
     stone_box("cap1", (1.04, 1.04, 0.06), 0.89)
     stone_box("cap2", (1.16, 1.16, 0.08), 0.96, 0.015)
-    # oil stains running down from the top
-    for k in range(3):
-        a = rng().uniform(-0.4, 0.4)
-        box(f"stain{k}", (0.06, 0.004, 0.3), (a, 0.465 + 0.0, 0.70), mat=mat("tar"), bev=0)
 
 
 # ------------------------------------------------------------------ hall
