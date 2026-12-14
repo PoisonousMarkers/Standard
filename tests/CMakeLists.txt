@@ -16,9 +16,7 @@ doctest_discover_tests(engine_tests
   ADD_LABELS 1)
 
 # Render tests: run the sandbox headless, capture frames, compare against golden
-# images. They need a GPU (or a software Vulkan driver such as lavapipe) and a
-# display, so they are opt-in: configure with -DSD_RENDER_TESTS=ON.
-option(SD_RENDER_TESTS "Add headless render smoke and golden-image tests (needs a GPU or lavapipe)" OFF)
+# images. Opt-in with -DSD_RENDER_TESTS=ON (see cmake/Testing.cmake).
 if(SD_RENDER_TESTS AND TARGET sandbox)
   add_subdirectory(render)
 endif()

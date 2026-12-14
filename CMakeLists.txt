@@ -13,6 +13,7 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 option(SD_BUILD_SANDBOX "Build the sandbox app" ON)
 option(SD_BUILD_TESTS "Build unit tests" ON)
 option(SD_BUILD_EDITOR "Build the editor" ON)
+option(SD_BUILD_BENCH "Build the engine CPU benchmarks (bench/)" ON)
 set(SD_SANITIZE "" CACHE STRING "Sanitizers for engine, sandbox and tests, e.g. address,undefined (GCC/Clang) or address (MSVC)")
 
 if(SD_SANITIZE)
@@ -27,6 +28,7 @@ endif()
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 include(Dependencies)
 include(Shaders)
+include(Testing)
 
 add_subdirectory(engine)
 
@@ -39,6 +41,9 @@ if(SD_BUILD_EDITOR)
 endif()
 
 if(SD_BUILD_TESTS)
-  enable_testing()
   add_subdirectory(tests)
+endif()
+
+if(SD_BUILD_BENCH)
+  add_subdirectory(bench)
 endif()
