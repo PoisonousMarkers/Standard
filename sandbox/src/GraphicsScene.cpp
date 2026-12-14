@@ -372,18 +372,14 @@ void GraphicsScene::onEnter() {
     pl.sourceRadius = 0.03f;
     w.add<PointLightComponent>(m_lanternLight, pl);
 
-    // Moonlight: a cold spot outside the window, aimed in.
-    const vec3 moonPos{-9.0f, 6.0f, -1.4f};
-    Entity moon = w.create(Transform{moonPos}, "Moon");
-    w.get<Transform>(moon).rotation = math::lookRotation(glm::normalize(vec3(-5.2f, 2.3f, -1.0f) - moonPos), math::kUp);
-    PointLightComponent ml;
-    ml.color = color::hex(0x8fb0ff);
-    ml.intensity = 60.0f;
-    ml.radius = 24.0f;
-    ml.spotAngle = 24.0f;
-    ml.spotSoftness = 0.4f;
-    ml.volumetric = 3.0f;
-    w.add<PointLightComponent>(moon, ml);
+    // Moonlight: the directional light, through the barred window. The walls and ceiling
+    // shadow everything else (cascaded shadow maps).
+    environment.sun = true;
+    environment.sunDirection = glm::normalize(vec3(3.8f, -3.7f, 0.4f));
+    environment.sunColor = color::hex(0x8fb0ff);
+    environment.sunIntensity = 2.2f;
+    environment.sunAngle = 0.55f;
+    environment.sunVolumetric = 3.0f;
 
     // A dim red ember in the far corner for colour contrast.
     PointLightComponent ember;

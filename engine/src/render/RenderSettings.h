@@ -33,6 +33,11 @@ struct RenderSettings {
     u32 shadowResolution = 512;    // per cube face
     u32 maxShadowedLights = 4;     // the most important shadow-casting lights each frame
     float shadowSoftness = 1.0f;   // PCF filter radius multiplier
+    // Sun (directional light) shadows: cascaded shadow maps along the view.
+    bool sunShadows = true;
+    u32 cascadeCount = 3;          // 1..4; more = sharper far shadows
+    u32 cascadeResolution = 1024;  // per cascade
+    float shadowDistance = 50.0f;  // metres from the camera that get sun shadows
 
     // Volumetric fog: lights scatter through the fog (halos, light shafts through gaps).
     bool volumetricFog = true;
@@ -72,6 +77,9 @@ struct RenderSettings {
             s.shadowResolution = 256;
             s.maxShadowedLights = 1;
             s.shadowSoftness = 0.75f;
+            s.cascadeCount = 2;
+            s.cascadeResolution = 512;
+            s.shadowDistance = 30.0f;
             s.volumetricSteps = 12;
             s.volumetricShadows = false;
             s.ssaoSamples = 6;
@@ -82,6 +90,7 @@ struct RenderSettings {
             break;
         case Quality::Medium:
             s.shadowResolution = 384;
+            s.cascadeResolution = 768;
             s.maxShadowedLights = 2;
             s.volumetricSteps = 20;
             s.ssaoSamples = 8;
@@ -93,6 +102,9 @@ struct RenderSettings {
             s.shadowResolution = 1024;
             s.maxShadowedLights = 6;
             s.shadowSoftness = 1.25f;
+            s.cascadeCount = 4;
+            s.cascadeResolution = 2048;
+            s.shadowDistance = 80.0f;
             s.volumetricSteps = 48;
             s.ssaoSamples = 16;
             s.ssrSteps = 48;

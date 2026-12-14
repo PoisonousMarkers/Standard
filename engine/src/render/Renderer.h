@@ -99,6 +99,15 @@ struct Environment {
     vec3 fogWind{0.25f, 0.02f, 0.1f}; // m/s drift of the wisps
     float fogLightScattering = 0.4f; // multiplier for light glow in the fog
 
+    // Sun (or moon): one directional light, with cascaded shadows and light shafts in the fog.
+    bool sun = false;
+    vec3 sunDirection{-0.4f, -0.8f, -0.3f}; // the direction the light travels
+    vec3 sunColor{1.0f, 0.95f, 0.85f};       // sRGB
+    float sunIntensity = 3.0f;               // 1 lights a white surface facing the sun to white
+    float sunAngle = 0.53f;                  // apparent diameter in degrees: softer shadows, wider highlights
+    bool sunShadows = true;
+    float sunVolumetric = 1.0f;              // light shafts in the fog (0 = none)
+
     // Reflection probe (also needs RenderSettings::reflectionProbe). The scene is captured
     // around probePosition, or around the camera when probeFollowsCamera is set. For a room,
     // set the box to its walls: reflections then line up with the room (parallax correction).
@@ -254,6 +263,9 @@ private:
 
     // Passes (RendererPasses.cpp)
     void passShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
+    void setupCascades(const std::vector<Batch>& opaque);
+    void passSunShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
+    void ensureCascades();
     void passPrepass(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
     void passSSAO(SDL_GPUCommandBuffer* cmd);
     void passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque, const std::vector<Batch>& transparent);
@@ -286,6 +298,7 @@ private:
     SDL_GPUGraphicsPipeline* m_fogPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_fogBlurPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_probePipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_sunShadowPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_probeFilterPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_taaPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_cameraFxPipeline = nullptr;
@@ -325,6 +338,13 @@ private:
     Target m_exposure[2];            // 1x1 adapted exposure, ping-pong
     Target m_ldr;                    // final image (window res), overlay drawn here
     Target m_shadowMaps;             // cube array, 6 * maxShadowedLights layers
+    // Sun shadows: one depth layer per cascade.
+    static constexpr u32 kMaxCascades = 4;
+    Target m_cascades;
+    u32 m_cascadeRes = 0, m_cascadeLayers = 0;
+    u32 m_activeCascades = 0;        // cascades rendered this frame (0 = no sun shadows)
+    mat4 m_cascadeMatrices[kMaxCascades]{};
+    vec4 m_cascadeSplits{0.0f}, m_cascadeTexel{0.0f}, m_cascadeDepth{0.0f};
     u32 m_shadowRes = 0, m_shadowCount = 0;
     // Reflection probe: the scene is rendered into m_probeRaw one face per frame; when all six
     // are done it is prefiltered by roughness into m_probe, which the lighting reads.
