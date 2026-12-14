@@ -1,4 +1,5 @@
 #include "app/Application.h"
+#include "animation/Animator.h"
 #include "app/Scene.h"
 #include "audio/Audio.h"
 #include "core/Log.h"
@@ -214,6 +215,8 @@ int Application::run() {
                     m_timing.fixedSteps++;
                 }
             }
+            // Before Scene::update, so it can read this frame's joints (jointWorldMatrix).
+            updateAnimators(m_scene->world(), static_cast<float>(frame)); // profiled as "Animation"
             SD_PROFILE_SCOPE("Scene update");
             m_scene->update(static_cast<float>(frame));
             m_scene->scriptUpdate(static_cast<float>(frame));

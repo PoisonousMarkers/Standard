@@ -2,11 +2,17 @@
 // A model is a set of mesh parts, each with a material and a transform relative
 // to the model origin. Load glTF 2.0 files (.glb or .gltf, e.g. Blender exports)
 // with Renderer::loadModel("models/lantern.glb").
+//
+// A model with glTF skins also carries a Skeleton and its animation clips; give the
+// entity an Animator (animation/Animator.h) next to its ModelRenderer to play them.
+#include "animation/Skeleton.h"
 #include "core/Types.h"
 #include "math/Geometry.h"
 #include "render/Mesh.h"
 #include "render/Renderer.h"
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace sd {
@@ -15,13 +21,27 @@ struct ModelPart {
     std::string name;     // glTF node / mesh name
     MeshRef mesh;
     Material material;
-    mat4 transform{1.0f}; // node world transform within the model
+    mat4 transform{1.0f}; // node world transform within the model (identity for skinned parts)
 };
 
 struct Model {
     std::string name;
     std::vector<ModelPart> parts;
-    AABB bounds;          // in model space, all parts included
+    AABB bounds;          // in model space, all parts included (skinned parts in their bind pose)
+    Skeleton skeleton;    // empty unless the file has skins
+    std::vector<AnimationClip> animations;
+    // The rest pose, for drawing a skinned model that has no Animator.
+    std::vector<mat4> restJointMatrices; // joint -> model space
+    std::vector<mat4> restSkinMatrices;  // restJointMatrices * inverseBind
+    u32 revision = 0;     // goes up when hot reload replaces the contents
+
+    bool skinned() const { return !skeleton.empty(); }
+    // Clip by name, or nullptr. The pointer is good until the model is hot-reloaded.
+    const AnimationClip* findAnimation(std::string_view clipName) const {
+        for (const AnimationClip& clip : animations)
+            if (clip.name == clipName) return &clip;
+        return nullptr;
+    }
 };
 
 using ModelRef = Ref<Model>;
@@ -42,6 +62,8 @@ struct ModelData {
     };
     std::vector<Part> parts;
     std::vector<Image> images;      // decoded textures; colour space depends on use
+    Skeleton skeleton;              // joints of every skin in the file; empty without skins
+    std::vector<AnimationClip> animations; // only loaded when there is a skeleton
 };
 
 namespace gltf {

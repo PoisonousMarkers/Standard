@@ -128,15 +128,50 @@ Download the Tracy GUI (`tracy-profiler`, version 0.15.0 to match the client) fr
 
 In Debug builds the engine watches the files of loaded assets and reloads them when they change on disk (checked about twice a second):
 
-- textures from `Renderer::loadTexture` and models from `Renderer::loadModel` are rebuilt and swapped into the existing objects, so every `TextureRef` / `ModelRef` (and every `ModelRenderer`) shows the new version; a file that fails to load keeps the old one;
+- textures from `Renderer::loadTexture` and models from `Renderer::loadModel` are rebuilt and swapped into the existing objects, so every `TextureRef` / `ModelRef` (and every `ModelRenderer` and `Animator`) shows the new version; a file that fails to load keeps the old one;
 - Luau scripts (`Script` components) are recompiled and their instances restarted with their data kept; a script with an error keeps the old version running (see Scripting);
 - your own files: `app().assetWatcher().watch("levels/cave.txt", [this] { reloadLevel(); });` (paths relative to the assets folder, or absolute). `watch` returns an id for `unwatch`.
 
 Reloads run at the start of a frame and are logged at info level. Games read assets from the copy next to the executable (`build/.../bin/assets`), so edit that copy or point the game at its source folder with `assets::setRoot` (the editor already uses the project folder). Turn it on or off with `AppConfig::hotReload` (default: on in Debug, off in Release) or at runtime with `app().assetWatcher().setEnabled(...)`.
 
+## Animation
+
+A glTF file with a skin (a Blender armature export, say) loads as a skinned model: `Model::skeleton` holds its joints and `Model::animations` its clips. Give the entity an `Animator` next to its `ModelRenderer` to play them:
+
+```cpp
+void onEnter() override {
+    ModelRef hero = app().renderer().loadModel("models/hero.glb");
+    m_hero = world().create("Hero");
+    world().add<ModelRenderer>(m_hero, ModelRenderer{hero});
+    world().add<Animator>(m_hero, hero, "idle");            // loop "idle" from the start
+}
+
+void fixedUpdate(float dt) override {
+    Animator& anim = world().get<Animator>(m_hero);
+    if (startedMoving) anim.play("walk", 0.25f);            // cross-fade over 0.25 s, looping
+    if (jumped) anim.play("jump", 0.1f, false);             // play once...
+    if (anim.clip() == "jump" && anim.finished()) anim.play("idle", 0.3f);   // ...then go back
+    anim.speed = running ? 1.6f : 1.0f;
+}
+
+void update(float dt) override {
+    // Attach something to a joint: its world transform, in this frame's pose.
+    world().get<Transform>(m_sword) = Transform::fromMatrix(jointWorldMatrix(world(), m_hero, "hand.R"));
+}
+```
+
+- `play(clip, fadeSeconds, loop)` cross-fades from whatever is showing (the outgoing clip keeps playing during the fade; `fadeSeconds = 0` cuts) and returns false if the model has no clip of that name. `stop(fade)` returns to the rest pose. Also: `speed` (negative plays backwards), `paused`, `time()` / `setTime()`, `duration()`, `finished()`, `fading()` / `fadeWeight()`, `clipNames()`.
+- The Application advances every `Animator` once per rendered frame with the real frame time, after the fixed steps and before `Scene::update` (the `Animation` profile scope), so `update` sees the pose that is about to be drawn. Give an entity you place on a joint the `NoInterpolation` tag.
+- `World::render` draws skinned models with GPU skinning in every pass (shadows, prepass, lighting, reflection probe). A skinned model without an `Animator` stands in its rest pose. Skinned meshes are drawn one by one rather than instanced; static meshes are batched exactly as before. Drawing by hand: `renderer.drawSkinnedMesh(mesh, transform, material, animator.skinMatrices())`.
+- Supported: up to four joints per vertex, translation / rotation / scale channels with LINEAR and STEP interpolation (CUBICSPLINE plays as linear, with a warning), several skins and non-joint nodes above the skeleton root. Not supported: morph targets, and node animation of meshes that are not skinned.
+- The data is plain CPU code in `animation/Skeleton.h` if you need it directly: `AnimationClip::sample` fills a `Pose`, `blendPoses` mixes poses (two, or any number with normalised weights), and `computeJointMatrices` / `computeSkinMatrices` turn a pose into matrices.
+- Hot reload works for skinned models too: an `Animator` finds its clips again by name after the file changes.
+
+`tools/make_skinned_models.py` writes the sandbox's `models/figure.glb` (idle / walk / wave) and the test asset `tests/data/arm.glb`; it needs only the Python standard library.
+
 ## Sandbox controls
 
-WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), T pop the player (tween), M fade music, C crossfade between two music loops, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, 1 back), 3 physics playground (WASD + mouse, Shift run, F or right mouse jump, Space or left mouse throw a ball, R reset, F1 free camera, 1 back), 5 Luau scripts (Space throw a ball, R reset, 1 back; the scripts are in `sandbox/assets/scripts/`), Esc quit. `SD_SANDBOX_SCENE=walk`, `physics`, `script` or `title` picks the starting scene.
+WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), T pop the player (tween), M fade music, C crossfade between two music loops, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, 1 back), 3 physics playground (WASD + mouse, Shift run, F or right mouse jump, Space or left mouse throw a ball, R reset, F1 free camera, 1 back), 4 skeletal animation (Z idle, X walk, C wave: the middle figure cross-fades to that clip; Space pause, Up/Down speed, Left/Right fade time, F1 free camera, 1 back), 5 Luau scripts (Space throw a ball, R reset, 1 back; the scripts are in `sandbox/assets/scripts/`), Esc quit. `SD_SANDBOX_SCENE=walk`, `physics`, `anim`, `script` or `title` picks the starting scene.
 
 Command line: `--frames N` quits after N frames, `--capture out.png` saves the last frame, `--novsync`, `--hidden`, `--gpu-debug`. Set `SD_GPU_DRIVER=vulkan` or `direct3d12` to force a backend.
 
@@ -150,6 +185,7 @@ engine/src/
   input/     keyboard and mouse: pressed / held / released, fixed-step latching
   rhi/       GPU device: SDL GPU setup, shader loading, buffers
   render/    meshes and primitives, textures, glTF models, camera, materials, point lights, fog, 2D overlay with text
+  animation/ skeletons, animation clips, pose blending, the Animator component
   scene/     World (EnTT registry), built-in components, interpolated rendering
   app/       Application main loop and Scene base class
   debug/     free-fly camera
