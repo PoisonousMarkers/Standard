@@ -35,10 +35,14 @@ float4 sampleFog(float2 uv, float depthLin) {
     return sum / wsum;
 }
 
+// Scene alpha is 1 minus the particle coverage (meshes leave it at 1): only the uncovered
+// share is fogged at the opaque depth; particles have fogged themselves at their own.
 float3 sceneColor(float2 uv) {
     float depth = SceneDepth.SampleLevel(SceneDepthSampler, uv, 0).r;
     float4 fog = sampleFog(uv, linearDepth(depth));
-    return Scene.SampleLevel(SceneSampler, uv, 0).rgb * fog.a + fog.rgb;
+    float4 scene = Scene.SampleLevel(SceneSampler, uv, 0);
+    float transmittance = fog.a + (1.0 - fog.a) * (1.0 - scene.a);
+    return scene.rgb * transmittance + fog.rgb * scene.a;
 }
 
 // Karis: weight by 1/(1+luma) so bright fireflies don't dominate the resolve.

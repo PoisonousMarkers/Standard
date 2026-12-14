@@ -2,6 +2,7 @@
 #include "animation/Animator.h"
 #include "app/Scene.h"
 #include "audio/Audio.h"
+#include "particles/Particles.h"
 #include "core/Log.h"
 #include "core/Profile.h"
 #include "render/Renderer.h"
@@ -217,6 +218,8 @@ int Application::run() {
             }
             // Before Scene::update, so it can read this frame's joints (jointWorldMatrix).
             updateAnimators(m_scene->world(), static_cast<float>(frame)); // profiled as "Animation"
+            updateParticles(m_scene->world(), static_cast<float>(frame), static_cast<float>(m_timestep.alpha()),
+                            &m_scene->physics()); // profiled as "Particles"
             SD_PROFILE_SCOPE("Scene update");
             m_scene->update(static_cast<float>(frame));
             m_scene->scriptUpdate(static_cast<float>(frame));

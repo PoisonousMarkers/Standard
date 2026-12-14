@@ -1,6 +1,7 @@
 #include "Editor.h"
 #include "RemoteControl.h"
 #include "Theme.h"
+#include "Thumbnails.h"
 #include "gameplay/GameplayComponents.h"
 #include "rhi/GpuDevice.h"
 #include "scene/SceneRegistry.h"
@@ -92,6 +93,7 @@ void Editor::onAttach(Application& app) {
     theme::loadFonts();
     setupStyle();
     registerCommands();
+    m_thumbs = std::make_unique<Thumbnails>(*this);
 
     ImGui_ImplSDL3_InitForSDLGPU(app.window().handle());
     ImGui_ImplSDLGPU3_InitInfo info{};
@@ -125,6 +127,8 @@ void Editor::onDetach() {
     m_remote.reset();
     m_app->renderer().setUiPass({});
     SDL_WaitForGPUIdle(m_app->gpu().handle());
+    m_thumbs.reset();       // GPU textures
+    shutdownAssetBrowser(); // cached sounds
     if (m_imguiBackendsReady) {
         ImGui_ImplSDLGPU3_Shutdown();
         ImGui_ImplSDL3_Shutdown();
@@ -258,6 +262,9 @@ void Editor::doOpen(const std::string& path) {
     clearSelection();
     m_hidden.clear();
     m_locked.clear();
+    // Prefab instances take their contents from the prefab files as they are now
+    // (each keeps its root's Transform and Name).
+    if (const int refreshed = refreshPrefabInstances(); refreshed > 0) SD_INFO("Refreshed {} prefab instance(s)", refreshed);
     m_dirty = false;
     m_savedState = snapshot();
     m_view.camera = m_settings.camera;
@@ -675,6 +682,7 @@ void Editor::onFrame(float dt) {
     ImGuizmo::BeginFrame();
 
     pruneSelection();
+    m_thumbs->update(); // makes a few asset thumbnails; before anything draws one
     handleShortcuts();
     drawDockspace();
     drawViewport(*this);
