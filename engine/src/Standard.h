@@ -17,4 +17,7 @@
 #include "render/Mesh.h"
 #include "render/Renderer.h"
 #include "scene/Components.h"
+#include "scene/Reflection.h"
+#include "scene/SceneFile.h"
+#include "scene/SceneRegistry.h"
 #include "scene/World.h"

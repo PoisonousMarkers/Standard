@@ -60,7 +60,8 @@ SDL_GPUColorTargetBlendState alphaBlend() {
 
 } // namespace
 
-Renderer::Renderer(GpuDevice& device) : m_device(device) {
+Renderer::Renderer(GpuDevice& device)
+    : m_device(device), m_meshes([this](const MeshData& data) { return createMesh(data); }) {
     m_shaderGamma = !device.linearSwapchain();
     m_colorFormat = device.linearSwapchain() ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB
                                              : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
@@ -70,6 +71,8 @@ Renderer::Renderer(GpuDevice& device) : m_device(device) {
 Renderer::~Renderer() {
     SDL_GPUDevice* dev = m_device.handle();
     SDL_WaitForGPUIdle(dev);
+    m_meshes.clear();
+    for (const Retired& r : m_retired) SDL_ReleaseGPUTexture(dev, r.texture);
     if (m_opaquePipeline) SDL_ReleaseGPUGraphicsPipeline(dev, m_opaquePipeline);
     if (m_transparentPipeline) SDL_ReleaseGPUGraphicsPipeline(dev, m_transparentPipeline);
     if (m_overlayPipeline) SDL_ReleaseGPUGraphicsPipeline(dev, m_overlayPipeline);
@@ -167,8 +170,10 @@ MeshRef Renderer::createMesh(const MeshData& data) { return std::make_shared<Mes
 void Renderer::ensureTargets(u32 width, u32 height) {
     if (m_colorTarget && width == m_width && height == m_height) return;
     SDL_GPUDevice* dev = m_device.handle();
-    if (m_colorTarget) SDL_ReleaseGPUTexture(dev, m_colorTarget);
-    if (m_depthTarget) SDL_ReleaseGPUTexture(dev, m_depthTarget);
+    // A UI may already have recorded the old colour target for this frame, so
+    // keep the old targets alive for a few frames instead of releasing now.
+    if (m_colorTarget) m_retired.push_back({m_colorTarget, m_frameCounter});
+    if (m_depthTarget) m_retired.push_back({m_depthTarget, m_frameCounter});
     m_width = width;
     m_height = height;
 
@@ -285,17 +290,31 @@ void Renderer::endFrame() {
         SD_ERROR("SDL_AcquireGPUCommandBuffer failed: {}", SDL_GetError());
         return;
     }
+    m_frameCounter++;
+    for (size_t i = 0; i < m_retired.size();) {
+        if (m_retired[i].frame + 3 <= m_frameCounter) {
+            SDL_ReleaseGPUTexture(dev, m_retired[i].texture);
+            m_retired[i] = m_retired.back();
+            m_retired.pop_back();
+        } else {
+            ++i;
+        }
+    }
+
     SDL_GPUTexture* swapchain = nullptr;
-    u32 width = 0, height = 0;
-    if (!SDL_WaitAndAcquireGPUSwapchainTexture(cmd, m_device.window().handle(), &swapchain, &width, &height)) {
+    u32 swapWidth = 0, swapHeight = 0;
+    if (!SDL_WaitAndAcquireGPUSwapchainTexture(cmd, m_device.window().handle(), &swapchain, &swapWidth, &swapHeight)) {
         SD_ERROR("SDL_WaitAndAcquireGPUSwapchainTexture failed: {}", SDL_GetError());
         SDL_CancelGPUCommandBuffer(cmd);
         return;
     }
-    if (!swapchain || width == 0 || height == 0) { // minimized
+    if (!swapchain || swapWidth == 0 || swapHeight == 0) { // minimized
         SDL_SubmitGPUCommandBuffer(cmd);
         return;
     }
+    const bool offscreen = m_viewportSize.x > 0 && m_viewportSize.y > 0;
+    const u32 width = offscreen ? static_cast<u32>(m_viewportSize.x) : swapWidth;
+    const u32 height = offscreen ? static_cast<u32>(m_viewportSize.y) : swapHeight;
     ensureTargets(width, height);
 
     // --- Gather instance data into draw order ---
@@ -415,16 +434,19 @@ void Renderer::endFrame() {
     }
 
     // --- Present ---
-    SDL_GPUBlitInfo blit{};
-    blit.source.texture = m_colorTarget;
-    blit.source.w = width;
-    blit.source.h = height;
-    blit.destination.texture = swapchain;
-    blit.destination.w = width;
-    blit.destination.h = height;
-    blit.load_op = SDL_GPU_LOADOP_DONT_CARE;
-    blit.filter = SDL_GPU_FILTER_NEAREST;
-    SDL_BlitGPUTexture(cmd, &blit);
+    if (!offscreen) {
+        SDL_GPUBlitInfo blit{};
+        blit.source.texture = m_colorTarget;
+        blit.source.w = width;
+        blit.source.h = height;
+        blit.destination.texture = swapchain;
+        blit.destination.w = swapWidth;
+        blit.destination.h = swapHeight;
+        blit.load_op = SDL_GPU_LOADOP_DONT_CARE;
+        blit.filter = SDL_GPU_FILTER_NEAREST;
+        SDL_BlitGPUTexture(cmd, &blit);
+    }
+    if (m_uiPass) m_uiPass(cmd, swapchain, swapWidth, swapHeight);
 
     if (m_capturePath.empty()) {
         SDL_SubmitGPUCommandBuffer(cmd);

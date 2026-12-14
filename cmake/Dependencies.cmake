@@ -39,7 +39,14 @@ FetchContent_Declare(stb
   GIT_TAG master
   GIT_SHALLOW TRUE)
 
-FetchContent_MakeAvailable(SDL3 glm EnTT spdlog stb)
+# --- nlohmann/json: scene files ---------------------------------------------------
+set(JSON_BuildTests OFF CACHE INTERNAL "")
+FetchContent_Declare(nlohmann_json
+  GIT_REPOSITORY https://github.com/nlohmann/json.git
+  GIT_TAG v3.12.0
+  GIT_SHALLOW TRUE)
+
+FetchContent_MakeAvailable(SDL3 glm EnTT spdlog stb nlohmann_json)
 
 add_library(stb INTERFACE)
 target_include_directories(stb SYSTEM INTERFACE ${stb_SOURCE_DIR})
@@ -50,4 +57,32 @@ if(SD_BUILD_TESTS)
     GIT_TAG v2.5.3
     GIT_SHALLOW TRUE)
   FetchContent_MakeAvailable(doctest)
+endif()
+
+if(SD_BUILD_EDITOR)
+  # --- Dear ImGui (docking branch) and ImGuizmo: editor UI only -------------------
+  FetchContent_Declare(imgui
+    GIT_REPOSITORY https://github.com/ocornut/imgui.git
+    GIT_TAG v1.93.1-docking
+    GIT_SHALLOW TRUE
+    SOURCE_SUBDIR no-cmake) # no CMake project; the target is defined below
+  FetchContent_Declare(imguizmo
+    GIT_REPOSITORY https://github.com/CedricGuillemet/ImGuizmo.git
+    GIT_TAG 5b473bc30438dc128520b90b688745bca85c4a91
+    SOURCE_SUBDIR no-cmake)
+  FetchContent_MakeAvailable(imgui imguizmo)
+
+  add_library(imgui STATIC
+    ${imgui_SOURCE_DIR}/imgui.cpp
+    ${imgui_SOURCE_DIR}/imgui_draw.cpp
+    ${imgui_SOURCE_DIR}/imgui_tables.cpp
+    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+    ${imgui_SOURCE_DIR}/imgui_demo.cpp
+    ${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_sdlgpu3.cpp
+    ${imguizmo_SOURCE_DIR}/src/ImGuizmo.cpp)
+  target_include_directories(imgui SYSTEM PUBLIC
+    ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends ${imgui_SOURCE_DIR}/misc/cpp ${imguizmo_SOURCE_DIR}/src)
+  target_link_libraries(imgui PUBLIC SDL3::SDL3)
 endif()

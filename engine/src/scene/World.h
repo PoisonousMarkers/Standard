@@ -49,6 +49,18 @@ public:
 
     Entity findByName(const std::string& name);
 
+    // --- Hierarchy (Parent component) ---
+    // Returns false (and changes nothing) if it would make a cycle.
+    // keepWorldTransform: adjust the local Transform so the entity doesn't move.
+    bool setParent(Entity child, Entity parent, bool keepWorldTransform = true);
+    Entity parent(Entity e) const;          // kNullEntity if none
+    std::vector<Entity> children(Entity e); // direct children, in id order
+    bool isAncestor(Entity ancestor, Entity e) const;
+    // Local-to-world matrix including all parents (current transforms, no interpolation).
+    mat4 worldMatrix(Entity e) const;
+    // Destroy an entity and all of its descendants (deferred, like destroy()).
+    void destroyWithChildren(Entity e);
+
     // Called by the app before each fixed step so rendering can interpolate.
     void snapshotTransforms();
 
@@ -58,7 +70,11 @@ public:
     // Submit every visible MeshRenderer and enabled light, interpolating by alpha.
     void render(Renderer& renderer, float alpha);
 
+    // Like worldMatrix, but blends each level between the last two fixed steps.
+    mat4 interpolatedWorldMatrix(Entity e, float alpha) const;
+
     entt::registry& registry() { return m_registry; }
+    const entt::registry& registry() const { return m_registry; }
 
 private:
     entt::registry m_registry;

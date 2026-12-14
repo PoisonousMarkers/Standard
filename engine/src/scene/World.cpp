@@ -55,6 +55,60 @@ Entity World::findByName(const std::string& name) {
     return kNullEntity;
 }
 
+Entity World::parent(Entity e) const {
+    if (const auto* p = m_registry.try_get<Parent>(e)) {
+        if (m_registry.valid(p->value)) return p->value;
+    }
+    return kNullEntity;
+}
+
+bool World::isAncestor(Entity ancestor, Entity e) const {
+    // Bounded walk, so a corrupt file with a cycle can't hang us.
+    for (int depth = 0; depth < 1024 && e != kNullEntity; ++depth) {
+        e = parent(e);
+        if (e == ancestor) return true;
+    }
+    return false;
+}
+
+bool World::setParent(Entity child, Entity newParent, bool keepWorldTransform) {
+    if (!valid(child)) return false;
+    if (newParent != kNullEntity && (!valid(newParent) || newParent == child || isAncestor(child, newParent))) return false;
+    if (keepWorldTransform && m_registry.all_of<Transform>(child)) {
+        mat4 world = worldMatrix(child);
+        mat4 parentWorld = newParent != kNullEntity ? worldMatrix(newParent) : mat4(1.0f);
+        Transform local = Transform::fromMatrix(glm::inverse(parentWorld) * world);
+        setTransformImmediate(child, local);
+    }
+    if (newParent == kNullEntity) m_registry.remove<Parent>(child);
+    else m_registry.emplace_or_replace<Parent>(child, Parent{newParent});
+    return true;
+}
+
+std::vector<Entity> World::children(Entity e) {
+    std::vector<Entity> out;
+    for (auto [c, p] : m_registry.view<Parent>().each()) {
+        if (p.value == e) out.push_back(c);
+    }
+    std::sort(out.begin(), out.end(), [](Entity a, Entity b) { return entt::to_integral(a) < entt::to_integral(b); });
+    return out;
+}
+
+mat4 World::worldMatrix(Entity e) const {
+    mat4 m(1.0f);
+    for (int depth = 0; depth < 1024 && e != kNullEntity; ++depth) {
+        if (const auto* t = m_registry.try_get<Transform>(e)) m = t->matrix() * m;
+        e = parent(e);
+    }
+    return m;
+}
+
+void World::destroyWithChildren(Entity e) {
+    if (!valid(e)) return;
+    for (Entity c : children(e)) destroyWithChildren(c);
+    destroy(e);
+}
+
 void World::snapshotTransforms() {
     for (auto [e, t, prev] : m_registry.view<Transform, PreviousTransform>().each()) {
         prev.value = t;
@@ -66,21 +120,30 @@ void World::setTransformImmediate(Entity e, const Transform& t) {
     if (auto* prev = m_registry.try_get<PreviousTransform>(e)) prev->value = t;
 }
 
-void World::render(Renderer& renderer, float alpha) {
-    auto blended = [&](Entity e, const Transform& t) {
-        if (auto* prev = m_registry.try_get<PreviousTransform>(e)) return Transform::lerp(prev->value, t, alpha);
-        return t;
-    };
+mat4 World::interpolatedWorldMatrix(Entity e, float alpha) const {
+    mat4 m(1.0f);
+    for (int depth = 0; depth < 1024 && e != kNullEntity; ++depth) {
+        if (const auto* t = m_registry.try_get<Transform>(e)) {
+            const auto* prev = m_registry.try_get<PreviousTransform>(e);
+            m = (prev ? Transform::lerp(prev->value, *t, alpha) : *t).matrix() * m;
+        }
+        e = parent(e);
+    }
+    return m;
+}
 
+void World::render(Renderer& renderer, float alpha) {
+    // Interpolate each local transform, then apply the parent chain.
     for (auto [e, t, light] : m_registry.view<Transform, PointLightComponent>().each()) {
         if (!light.enabled || pendingDestroy(e)) continue;
-        Transform bt = blended(e, t);
-        renderer.addPointLight({bt.position + bt.rotation * light.offset, light.color, light.intensity, light.radius});
+        // The offset is rotated but not scaled by the entity, as before hierarchies.
+        Transform wt = Transform::fromMatrix(interpolatedWorldMatrix(e, alpha));
+        renderer.addPointLight({wt.position + wt.rotation * light.offset, light.color, light.intensity, light.radius});
     }
 
     for (auto [e, t, mr] : m_registry.view<Transform, MeshRenderer>().each()) {
         if (!mr.visible || !mr.mesh || pendingDestroy(e)) continue;
-        renderer.drawMesh(*mr.mesh, blended(e, t).matrix(), mr.material);
+        renderer.drawMesh(*mr.mesh, interpolatedWorldMatrix(e, alpha), mr.material);
     }
 }
 

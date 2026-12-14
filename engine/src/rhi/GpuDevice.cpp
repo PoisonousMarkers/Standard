@@ -19,7 +19,8 @@ SDL_GPUShaderFormat builtShaderFormats() {
 }
 } // namespace
 
-GpuDevice::GpuDevice(Window& window, bool vsync, bool debug) : m_window(window), m_vsync(vsync) {
+GpuDevice::GpuDevice(Window& window, bool vsync, bool debug, bool allowLinearSwapchain)
+    : m_window(window), m_vsync(vsync) {
     // Let the user force a backend: SD_GPU_DRIVER=vulkan|direct3d12|metal
     const char* forced = SDL_getenv("SD_GPU_DRIVER");
     m_device = SDL_CreateGPUDevice(builtShaderFormats(), debug, forced);
@@ -36,6 +37,7 @@ GpuDevice::GpuDevice(Window& window, bool vsync, bool debug) : m_window(window),
     m_shaderFormat = (available & SDL_GPU_SHADERFORMAT_DXIL) ? SDL_GPU_SHADERFORMAT_DXIL : SDL_GPU_SHADERFORMAT_SPIRV;
 
     m_linearSwapchain =
+        allowLinearSwapchain &&
         SDL_WindowSupportsGPUSwapchainComposition(m_device, window.handle(), SDL_GPU_SWAPCHAINCOMPOSITION_SDR_LINEAR);
     setVsync(vsync);
 

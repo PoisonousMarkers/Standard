@@ -4,6 +4,7 @@
 #include "math/Transform.h"
 #include "render/Mesh.h"
 #include "render/Renderer.h"
+#include <entt/entity/entity.hpp>
 #include <string>
 
 namespace sd {
@@ -18,6 +19,13 @@ struct PreviousTransform {
 
 struct Name {
     std::string value;
+};
+
+// Makes this entity a child of another: its Transform is then relative to the
+// parent's. Set it with World::setParent so cycles are refused. (Entity is
+// entt::entity; this header can't include World.h, so the type is spelled out.)
+struct Parent {
+    entt::entity value = entt::null;
 };
 
 struct MeshRenderer {
