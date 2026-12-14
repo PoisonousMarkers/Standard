@@ -20,7 +20,7 @@ CMake from Visual Studio is only on PATH inside **Developer PowerShell for VS 20
 cmake --preset windows
 cmake --build --preset windows-debug
 ctest --preset windows-debug
-build\windows\bin\Debug\sandbox.exe
+.\build\windows\bin\Debug\sandbox.exe
 ```
 
 Or open the folder in Visual Studio (File > Open > Folder), pick the `windows` preset, choose `sandbox.exe` as the startup item and press F5. All libraries (SDL3, GLM, EnTT, spdlog, stb, doctest) are downloaded by CMake on the first configure, which takes a few minutes.

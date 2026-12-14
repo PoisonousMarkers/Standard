@@ -43,5 +43,5 @@ TEST_CASE("audio plays one-shots, frees finished voices and fades music out") {
     for (int i = 0; i < 20; ++i) audio.update(0.01f);
     CHECK_FALSE(audio.musicPlaying());
 
-    CHECK(audio.load("does/not/exist.wav") == nullptr);
+    CHECK_FALSE(audio.load("does/not/exist.wav"));
 }
