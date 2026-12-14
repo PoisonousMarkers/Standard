@@ -32,6 +32,11 @@ public:
     u32 width() const { return m_width; }
     u32 height() const { return m_height; }
 
+    // Exchange GPU textures with `other` (hot reload: holders of this Texture see the
+    // new image; `other` releases the old one when it dies). Both must come from the
+    // same device, and neither may be in use by a frame being recorded.
+    void swap(Texture& other) noexcept;
+
 private:
     SDL_GPUDevice* m_device = nullptr;
     SDL_GPUTexture* m_texture = nullptr;

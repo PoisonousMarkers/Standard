@@ -255,6 +255,15 @@ void GraphicsScene::onEnter() {
     makeMaterial(bricks, "bricks");
     makeMaterial(wood, "wood");
     makeMaterial(brass, "brass");
+    // Break up the tiling: shifted cobbles, and large-scale blotches on everything.
+    cobbles.antiTiling = 1.0f;
+    cobbles.macroVariation = 0.7f;
+    cobbles.detailScale = 3.7f;
+    cobbles.detailStrength = 0.35f;
+    cobbles.wetness = 0.2f;         // a damp cellar floor with standing water
+    cobbles.puddles = 0.45f;
+    bricks.macroVariation = 0.8f;   // offsets would misalign the courses, so blotches only
+    wood.macroVariation = 0.5f;
 
     environment.clearColor = color::hex(0x0a0d14);
     environment.ambient = color::hex(0x161b26);
@@ -288,6 +297,7 @@ void GraphicsScene::onEnter() {
     };
 
     box("Floor", {0, -0.1f, 0}, {W, 0.2f, D}, cobbles, 2.5f);
+    box("Ground", {0, -0.105f, 0}, {80.0f, 0.2f, 80.0f}, cobbles, 2.5f); // outside, just under the cellar floor
     box("Ceiling", {0, H + 0.1f, 0}, {W, 0.2f, D}, wood, 3.0f);
     box("Wall E", {W * 0.5f + t * 0.5f, H * 0.5f, 0}, {t, H, D}, bricks, 2.0f);
     box("Wall N", {0, H * 0.5f, -D * 0.5f - t * 0.5f}, {W + 2 * t, H, t}, bricks, 2.0f);
@@ -377,9 +387,9 @@ void GraphicsScene::onEnter() {
     environment.sun = true;
     environment.sunDirection = glm::normalize(vec3(3.8f, -3.7f, 0.4f));
     environment.sunColor = color::hex(0x8fb0ff);
-    environment.sunIntensity = 2.2f;
+    environment.sunIntensity = 1.6f;
     environment.sunAngle = 0.55f;
-    environment.sunVolumetric = 3.0f;
+    environment.sunVolumetric = 1.8f;
 
     // A dim red ember in the far corner for colour contrast.
     PointLightComponent ember;
@@ -404,6 +414,7 @@ void GraphicsScene::onEnter() {
         if (has("nossao")) s.ssao = false;
         if (has("nossr")) s.ssr = false;
         if (has("noprobe")) s.reflectionProbe = false;
+        if (has("nocontact")) s.contactShadows = false;
         if (has("notaa")) s.antiAliasing = AntiAliasing::None;
         if (has("noshadows")) s.shadows = false;
         if (has("nobloom")) s.bloom = false;
@@ -414,6 +425,22 @@ void GraphicsScene::onEnter() {
         if (auto p = o.find(",view="); p != std::string::npos)
             s.debugView = static_cast<RenderSettings::Debug>(std::atoi(o.c_str() + p + 6));
         if (has("spin")) m_spin = true;
+        if (has("day")) {
+            // Afternoon sun and sky instead of moonlight (pair with SD_GFX_SHOT=4 to stand outside).
+            environment.sky = true;
+            environment.sunDirection = glm::normalize(vec3(0.55f, -0.45f, 0.35f));
+            environment.sunColor = color::hex(0xfff1dc);
+            environment.sunIntensity = 4.0f;
+            environment.sunVolumetric = 1.0f;
+            environment.fogNoise = 0.3f;
+            environment.fogDensity = 0.004f;
+            environment.fogColor = color::hex(0x5d6c80);
+            environment.ambient = color::hex(0x2a3442);
+            environment.post.exposureTarget = 0.18f;
+            environment.post.vignette = 0.2f;
+            environment.post.shadowTint = vec3(0.0f);
+            environment.post.highlightTint = vec3(0.0f);
+        }
         if (has("bench")) {
             // Time each quality preset (run with --novsync), log the averages, quit.
             m_bench = true;
@@ -434,6 +461,8 @@ void GraphicsScene::applyShot(int shot) {
     case 1: m_player.setPosition({2.6f, 0.0f, 0.4f}); m_player.lookAt({-4.8f, 2.0f, -1.2f}); break;      // window shafts
     case 2: m_player.setPosition({0.2f, -0.6f, 5.0f}); m_player.lookAt({0.0f, 0.3f, 2.5f}); break;      // spheres + puddles
     case 3: m_player.setPosition({2.2f, -0.6f, -0.9f}); m_player.lookAt({1.4f, 0.9f, -2.4f}); break;    // lantern close-up
+    case 4: m_player.setPosition({-17.0f, 0.0f, 10.0f}); m_player.lookAt({-5.0f, 3.0f, -1.0f}); break;  // outside, sky
+    case 5: m_player.setPosition({12.0f, 0.0f, 14.0f}); m_player.lookAt({-6.0f, 7.0f, -4.0f}); break;  // outside, towards the sun
     }
 }
 

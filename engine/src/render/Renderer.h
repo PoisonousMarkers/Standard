@@ -32,6 +32,7 @@ namespace sd {
 
 class GpuDevice;
 struct Model;
+class AssetWatcher;
 class RenderPipeline;
 
 // Metal/roughness PBR material (glTF 2.0 model). Colours are sRGB.
@@ -54,6 +55,18 @@ struct Material {
     TextureRef metallicRoughness = {};   // optional; glTF packing: G = roughness, B = metallic (linear)
     TextureRef occlusion = {};           // optional; R = ambient occlusion (linear)
     TextureRef emissiveMap = {};         // optional; multiplied with emissive (sRGB)
+
+    // Breaking up repetition on tiled surfaces (floors, walls, terrain):
+    float antiTiling = 0.0f;        // 0 off .. 1: textures shift randomly between tiles, so no grid shows
+    float macroVariation = 0.0f;    // 0 off .. 1: large-scale world-space blotches in colour and roughness
+    float detailScale = 0.0f;       // > 0: the normal map again at this many times the frequency, for close-up grain
+    float detailStrength = 0.5f;
+
+    // Wet surfaces: darker and glossier (porous materials soak water up), with optional
+    // puddles in world space on upward-facing parts, which are nearly mirror-flat.
+    float wetness = 0.0f;           // 0 dry .. 1 soaked
+    float puddles = 0.0f;           // 0 none .. 1: how much of the upward surface pools water
+    float puddleScale = 0.6f;       // puddles per metre (smaller = larger puddles)
 };
 
 enum class LightFalloff : u8 {
@@ -107,6 +120,12 @@ struct Environment {
     float sunAngle = 0.53f;                  // apparent diameter in degrees: softer shadows, wider highlights
     bool sunShadows = true;
     float sunVolumetric = 1.0f;              // light shafts in the fog (0 = none)
+    // Sky: an atmosphere lit by the sun (Rayleigh + Mie single scattering) instead of
+    // clearColor. Needs the sun; also what reflections and bounce light see outdoors.
+    bool sky = false;
+    float skyIntensity = 1.0f;
+    float skyHaze = 1.0f;                    // aerosols: 0 crisp blue .. 4 hazy, bright horizon
+    vec3 groundColor{0.25f, 0.22f, 0.2f};    // sRGB albedo below the horizon
 
     // Reflection probe (also needs RenderSettings::reflectionProbe). The scene is captured
     // around probePosition, or around the camera when probeFollowsCamera is set. For a room,
@@ -198,8 +217,11 @@ public:
     const RenderStats& stats() const { return m_stats; } // from the last finished frame
     ivec2 frameSize() const { return {static_cast<int>(m_width), static_cast<int>(m_height)}; }
     GpuDevice& device() const { return m_device; }
+    // Hot reload: loadTexture / loadModel register their files here (the Application sets it).
+    void setAssetWatcher(AssetWatcher* watcher) { m_assetWatcher = watcher; }
 
 private:
+    friend struct RendererHotReload; // render/AssetReload.cpp
     struct InstanceData {
         mat4 model;
         mat4 normalMatrix;
@@ -207,8 +229,10 @@ private:
         vec4 emissive;  // linear rgb * intensity, w = 1 unlit
         vec4 surface;   // metallic, roughness, normalScale, occlusionStrength
         vec4 flags;     // x = has normal map, y = has metal/rough map, z = has AO map, w = has emissive map
+        vec4 variation; // anti-tiling, macro variation, detail scale, detail strength
+        vec4 wet;       // wetness, puddles, puddle scale, unused
     };
-    static_assert(sizeof(InstanceData) == 192);
+    static_assert(sizeof(InstanceData) == 224);
 
     // Textures bound for a draw: albedo, normal, metallicRoughness, occlusion, emissive.
     using TextureSet = std::array<const Texture*, 5>;
@@ -266,6 +290,11 @@ private:
     void setupCascades(const std::vector<Batch>& opaque);
     void passSunShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
     void ensureCascades();
+    bool skyVisible() const {
+        return m_env.sky && m_env.sun && glm::length(m_env.sunDirection) > 1e-5f &&
+               m_settings.debugView == RenderSettings::Debug::None;
+    }
+    void drawSky(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const void* frameConstants, u32 size);
     void passPrepass(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
     void passSSAO(SDL_GPUCommandBuffer* cmd);
     void passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque, const std::vector<Batch>& transparent);
@@ -299,6 +328,7 @@ private:
     SDL_GPUGraphicsPipeline* m_fogBlurPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_probePipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_sunShadowPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_skyPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_probeFilterPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_taaPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_cameraFxPipeline = nullptr;
@@ -317,6 +347,7 @@ private:
     TextureRef m_flatNormal;
     std::unordered_map<std::string, std::weak_ptr<Texture>> m_textureCache;
     std::unordered_map<std::string, std::weak_ptr<Model>> m_modelCache;
+    AssetWatcher* m_assetWatcher = nullptr;
 
     // Render targets
     SDL_GPUTextureFormat m_ldrFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;

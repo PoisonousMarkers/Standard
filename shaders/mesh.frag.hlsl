@@ -33,6 +33,8 @@ struct PSInput {
     float4 emissive : TEXCOORD4;
     nointerpolation float4 surface : TEXCOORD5;
     nointerpolation float4 flags : TEXCOORD6;
+    nointerpolation float4 variation : TEXCOORD7;
+    nointerpolation float4 wet : TEXCOORD8;
     bool frontFace : SV_IsFrontFace;
 };
 
@@ -60,9 +62,42 @@ float3 perturbNormal(float3 n, float3 p, float2 uv, float3 tangentNormal) {
     return normalize(r);
 }
 
+// Anti-tiling (after Quilez, "texture repetition"): a low-frequency noise picks one of 8
+// random offsets per patch of tiles; neighbouring patches are cross-faded. All maps use the
+// same offsets and weight, and explicit gradients so the offsets don't break mip selection.
+struct TileSample {
+    bool on;
+    float2 uvA, uvB;
+    float2 dx, dy;
+    float w;
+};
+
+float noise2(float2 p) { return valueNoise(float3(p, 0.37)); }
+
+TileSample makeTileSample(float2 uv, float amount) {
+    TileSample t;
+    t.on = amount > 0.0;
+    t.dx = ddx(uv);
+    t.dy = ddy(uv);
+    float index = noise2(uv * 0.6) * 8.0;
+    float i = floor(index);
+    float f = frac(index);
+    // amount scales how far the offsets move the texture (0 = plain tiling).
+    t.uvA = uv + sin(float2(3.0, 7.0) * i) * amount;
+    t.uvB = uv + sin(float2(3.0, 7.0) * (i + 1.0)) * amount;
+    t.w = smoothstep(0.25, 0.75, f);
+    return t;
+}
+
+#define SAMPLE_TILED(name, t, uv)                                                                 \
+    ((t).on ? lerp(name.SampleGrad(name##Sampler, (t).uvA, (t).dx, (t).dy),                     \
+                   name.SampleGrad(name##Sampler, (t).uvB, (t).dx, (t).dy), (t).w)               \
+            : SAMPLE(name, uv))
+
 Surface readSurface(PSInput input) {
     Surface s;
-    float4 texel = SAMPLE(AlbedoMap, input.uv);
+    TileSample tile = makeTileSample(input.uv, input.variation.x);
+    float4 texel = SAMPLE_TILED(AlbedoMap, tile, input.uv);
     s.albedo = input.color.rgb * texel.rgb;
     s.alpha = input.color.a * texel.a;
     s.metallic = input.surface.x;
@@ -78,21 +113,60 @@ Surface readSurface(PSInput input) {
     if (!input.frontFace) n = -n;
 #endif
     if (input.flags.x > 0.5) {
-        float3 tn = SAMPLE(NormalMap, input.uv).xyz * 2.0 - 1.0;
+        float3 tn = SAMPLE_TILED(NormalMap, tile, input.uv).xyz * 2.0 - 1.0;
         tn.xy *= input.surface.z;
+        if (input.variation.z > 0.0) {
+            // Detail: the same normal map at a higher frequency, blended (UDN).
+            float3 dn = SAMPLE(NormalMap, input.uv * input.variation.z + 0.37).xyz * 2.0 - 1.0;
+            tn.xy += dn.xy * input.variation.w;
+        }
         n = perturbNormal(n, input.worldPos, input.uv, normalize(tn));
     }
     s.normal = n;
     if (input.flags.y > 0.5) {
-        float4 mr = SAMPLE(MetalRoughMap, input.uv);
+        float4 mr = SAMPLE_TILED(MetalRoughMap, tile, input.uv);
         s.roughness *= mr.g;
         s.metallic *= mr.b;
     }
     if (input.flags.z > 0.5) {
-        float ao = SAMPLE(OcclusionMap, input.uv).r;
+        float ao = SAMPLE_TILED(OcclusionMap, tile, input.uv).r;
         s.occlusion = lerp(1.0, ao, input.surface.w);
     }
     if (input.flags.w > 0.5) s.emissive *= SAMPLE(EmissiveMap, input.uv).rgb;
+
+    // Macro variation: large world-space blotches (damp patches, wear, fading).
+    if (input.variation.y > 0.0) {
+        float3 q = input.worldPos * 0.35;
+        float m = valueNoise(q) * 0.6 + valueNoise(q * 2.7 + 11.3) * 0.4;  // 0..1
+        float k = input.variation.y;
+        s.albedo *= lerp(1.0, 0.72 + 0.56 * m, k);
+        s.roughness = saturate(s.roughness * lerp(1.0, 1.15 - 0.3 * m, k));
+    }
+
+    // Wetness (after Lagarde, "Water drop 2b"): water fills the pores, so porous albedo
+    // darkens and the surface turns glossy; in puddles the water's flat top hides the
+    // surface relief.
+    if (input.wet.x > 0.0 || input.wet.y > 0.0) {
+        float3 geomN = normalize(input.normal);
+        if (!input.frontFace) geomN = -geomN;
+        float upward = saturate((geomN.y - 0.75) * 4.0);
+        float puddle = 0.0;
+        if (input.wet.y > 0.0 && upward > 0.0) {
+            float2 q = input.worldPos.xz * input.wet.z;
+            float m = valueNoise(float3(q, 1.7)) * 0.7 + valueNoise(float3(q * 3.1, 4.2)) * 0.3;
+            // Lower parts of the surface (darker albedo: gaps, cracks) fill first.
+            float cavity = 1.0 - saturate(luminance(s.albedo / max(input.color.rgb, 1e-3)) * 1.5);
+            float level = 1.0 - input.wet.y * 0.6;
+            puddle = smoothstep(level - 0.05, level + 0.05, m + cavity * 0.15) * upward;
+        }
+        float wet = saturate(input.wet.x * lerp(0.6, 1.0, upward) + puddle);
+        float porosity = 1.0 - s.metallic;
+        s.albedo *= lerp(1.0, lerp(1.0, 0.45, porosity), wet);
+        s.roughness = lerp(s.roughness, 0.12, wet * 0.85);
+        s.roughness = lerp(s.roughness, 0.02, puddle);
+        s.normal = normalize(lerp(s.normal, geomN, puddle));
+        s.occlusion = lerp(s.occlusion, 1.0, puddle);
+    }
 
     // Specular anti-aliasing (Kaplanyan): widen roughness where the normal varies fast.
     float3 dndu = ddx(n), dndv = ddy(n);
@@ -215,6 +289,34 @@ float3 traceReflection(float3 P, float3 N, float3 V, float roughness, float nois
 }
 #endif
 
+// Contact shadows: march a short way towards the light through the depth buffer; a hit
+// means something small between the surface and the light that the shadow map missed.
+float contactShadow(float3 P, float3 N, float3 L, float noise) {
+#ifdef PROBE
+    return 1.0;
+#else
+    if (ContactParams.x < 0.5) return 1.0;
+    int steps = (int)ContactParams.z;
+    float len = ContactParams.y;
+    float3 start = P + N * 0.015 + L * 0.01;
+    [loop] for (int i = 0; i < steps; ++i) {
+        float t = (i + noise) / steps * len;
+        float3 ray = start + L * t;
+        float3 proj = projectToUv(ray, ViewProj);
+        if (any(proj.xy <= 0.0) || any(proj.xy >= 1.0) || proj.z <= 0.0) break;
+        float rayZ = linearDepth(proj.z);
+        float sceneZ = linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, proj.xy, 0).r);
+        float diff = rayZ - sceneZ;
+        if (diff > 0.004 + rayZ * 0.002 && diff < ContactParams.w) {
+            // Fade at the screen edges, where off-screen occluders would pop.
+            float2 edge = saturate(min(proj.xy, 1.0 - proj.xy) * 10.0);
+            return 1.0 - edge.x * edge.y;
+        }
+    }
+    return 1.0;
+#endif
+}
+
 float4 main(PSInput input) : SV_Target0 {
     Surface s = readSurface(input);
     float2 pixel = input.position.xy;
@@ -260,6 +362,7 @@ float4 main(PSInput input) : SV_Target0 {
             float atten = lightFalloff(dist, light.positionRadius.w, Ambient.w) * spotFactor(light, l);
             if (atten <= 0.0) continue;
             float shadow = sampleShadow(light, input.worldPos, normalize(input.normal), noise, 16);
+            if (shadow > 0.0) shadow *= contactShadow(input.worldPos, normalize(input.normal), l, noise);
             debugShadow = min(debugShadow, shadow);
             if (shadow <= 0.0) continue;
 
@@ -284,6 +387,7 @@ float4 main(PSInput input) : SV_Target0 {
             float NoL = dot(n, l);
             if (NoL > 0.0) {
                 float shadow = sampleSunShadow(input.worldPos, normalize(input.normal), noise, 16);
+                if (shadow > 0.0) shadow *= contactShadow(input.worldPos, normalize(input.normal), l, noise);
                 debugShadow = min(debugShadow, shadow);
                 if (shadow > 0.0) {
                     float3 h = normalize(l + v);

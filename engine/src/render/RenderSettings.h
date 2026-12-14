@@ -39,6 +39,10 @@ struct RenderSettings {
     u32 cascadeResolution = 1024;  // per cascade
     float shadowDistance = 50.0f;  // metres from the camera that get sun shadows
 
+    // Contact shadows: a short screen-space ray towards each light catches the small
+    // shadows (creases, objects resting on the floor) the shadow maps are too coarse for.
+    bool contactShadows = true;
+    u32 contactShadowSteps = 8;
     // Volumetric fog: lights scatter through the fog (halos, light shafts through gaps).
     bool volumetricFog = true;
     u32 volumetricSteps = 32;      // ray-march samples per pixel (half resolution)
@@ -78,6 +82,7 @@ struct RenderSettings {
             s.maxShadowedLights = 1;
             s.shadowSoftness = 0.75f;
             s.cascadeCount = 2;
+            s.contactShadows = false;
             s.cascadeResolution = 512;
             s.shadowDistance = 30.0f;
             s.volumetricSteps = 12;
@@ -103,6 +108,7 @@ struct RenderSettings {
             s.maxShadowedLights = 6;
             s.shadowSoftness = 1.25f;
             s.cascadeCount = 4;
+            s.contactShadowSteps = 12;
             s.cascadeResolution = 2048;
             s.shadowDistance = 80.0f;
             s.volumetricSteps = 48;

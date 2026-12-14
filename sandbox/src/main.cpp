@@ -6,6 +6,7 @@
 //   - key 2: first-person walk room (colliders, raycast interaction); 1 goes back
 //   - tweens (pulsing lights, T pops the player) and music crossfades (C)
 //   - key 3 (from the walk room) or SD_SANDBOX_SCENE=gfx: graphics showcase (GraphicsScene.cpp)
+//   - key 3 (from the showcase) or SD_SANDBOX_SCENE=physics: rigid-body playground (PhysicsScene below)
 #include <Standard.h>
 #include <SDL3/SDL_main.h> // provides WinMain on Windows
 #include "GraphicsScene.h"
@@ -144,6 +145,10 @@ public:
             app().window().setRelativeMouse(false);
             app().setScene(makeWalk());
         }
+        if (in.pressed(SDL_SCANCODE_3)) {
+            app().window().setRelativeMouse(false);
+            app().setScene(makePhysics());
+        }
         if (in.pressed(SDL_SCANCODE_M)) {
             m_musicOn = !m_musicOn;
             app().audio().fadeMusicTo(m_musicOn ? 0.35f : 0.0f, 1.0f);
@@ -176,7 +181,7 @@ public:
         Overlay2D& ov = r.overlay();
         ivec2 size = r.frameSize();
         const char* help = m_freeCam ? "FREE CAMERA  RMB look, WASD/QE move, Shift fast, F1 exit"
-                                     : "WASD move  Z/X lantern  Space spawn  T pop  M music  C track  F1 cam  F3 stats  2 walk  Tab title  Esc";
+                                     : "WASD move  Z/X lantern  Space spawn  T pop  M music  C track  F1 cam  F3 stats  2 walk  3 physics  Tab title  Esc";
         vec2 ts = ov.measureText(help, 2.0f);
         ov.rect({0, size.y - ts.y - 16.0f}, {static_cast<float>(size.x), ts.y + 16.0f}, {0, 0, 0, 0.5f});
         ov.text({12, size.y - ts.y - 8.0f}, help, {1, 1, 1, 0.9f}, 2.0f);
@@ -237,6 +242,7 @@ private:
 
     std::unique_ptr<Scene> makeTitle();
     std::unique_ptr<Scene> makeWalk();
+    std::unique_ptr<Scene> makePhysics();
 
     static constexpr float kPlayerScale = 0.6f;
     MeshRef m_cube, m_sphere, m_floor;
@@ -447,8 +453,230 @@ private:
     int m_propColor = 0;
 };
 
+// Physics playground (Jolt behind sd::PhysicsWorld): walk around with a
+// CharacterController, climb the ramp and stairs, ride the lift, and throw balls
+// at a pyramid of boxes. Key 1 returns to the showcase.
+class PhysicsScene : public Scene {
+public:
+    void onEnter() override {
+        auto& r = app().renderer();
+        m_cube = r.createMesh(primitives::cube());
+        m_sphere = r.createMesh(primitives::sphere(0.5f, 24, 12));
+        m_blip = app().audio().load("sounds/blip.wav");
+
+        environment.clearColor = color::hex(0x9db8d6);
+        environment.ambient = color::hex(0x66707c);
+        environment.sun = true;
+        environment.sunDirection = glm::normalize(vec3(-0.45f, -0.8f, -0.35f));
+        environment.sunIntensity = 2.5f;
+
+        const vec4 ground = color::hex(0x6f7468, 1.0f);
+        const vec4 stone = color::hex(0x9a9488, 1.0f);
+        addStatic("Floor", {0.0f, -0.5f, 0.0f}, {60.0f, 1.0f, 60.0f}, ground);
+
+        // A 20 degree ramp up to a 2 m platform, and stairs down its other side.
+        const float x0 = -14.0f, zc = -8.0f, top = 2.0f;
+        const float angle = math::radians(20.0f);
+        const float run = top / std::tan(angle);  // 5.5 m
+        const float length = top / std::sin(angle);
+        const vec3 slopeNormal{-std::sin(angle), std::cos(angle), 0.0f};
+        addStatic("Ramp", vec3(x0 + run * 0.5f, top * 0.5f, zc) - slopeNormal * 0.15f, {length, 0.3f, 4.0f}, stone,
+                  glm::angleAxis(angle, vec3(0.0f, 0.0f, 1.0f)));
+        const float platformX = x0 + run;
+        addStatic("Platform", {platformX + 2.0f, top * 0.5f, zc}, {4.0f, top, 4.0f}, stone);
+        for (int i = 0; i < 7; ++i) {
+            const float h = top - 0.25f * static_cast<float>(i + 1);
+            addStatic("Stair", {platformX + 4.0f + 0.4f * static_cast<float>(i) + 0.2f, h * 0.5f, zc}, {0.4f, h, 4.0f},
+                      color::hex(0x8a8474, 1.0f));
+        }
+        // A steeper slope for things to slide and roll down.
+        addStatic("Slide", {11.0f, 1.25f, -9.0f}, {4.0f, 0.3f, 6.0f}, stone, glm::angleAxis(math::radians(32.0f), vec3(1.0f, 0.0f, 0.0f)));
+
+        // Pyramid: 10 + 9 + ... + 1 = 55 boxes.
+        const float box = 0.6f;
+        for (int row = 0; row < 10; ++row) {
+            for (int i = 0; i < 10 - row; ++i) {
+                const float x = 3.0f + (static_cast<float>(i) - 0.5f * static_cast<float>(9 - row)) * (box + 0.02f);
+                const vec3 tint = glm::mix(color::hex(0xc98a4b), color::hex(0x7a4a2a), static_cast<float>((i * 7 + row * 3) % 5) / 4.0f);
+                Entity e = world().create(Transform{{x, box * 0.5f + static_cast<float>(row) * box, -3.0f}, quat(1, 0, 0, 0), vec3(box)}, "Box");
+                world().add<MeshRenderer>(e, m_cube, Material{vec4(tint, 1.0f)});
+                world().add<RigidBody>(e, RigidBody::dynamic(4.0f));
+                world().add<CollisionShape>(e, CollisionShape::box(vec3(0.5f))); // scales with the entity: 0.3 m half extents
+            }
+        }
+
+        // Spheres: some on the ramp (they roll down at once), some on the platform and the slide.
+        const vec3 spots[9] = {{x0 + 2.0f, 1.3f, zc - 1.0f}, {x0 + 3.0f, 1.7f, zc}, {x0 + 4.0f, 2.1f, zc + 1.0f},
+                               {platformX + 1.0f, 2.4f, zc - 1.0f}, {platformX + 2.0f, 2.4f, zc + 1.0f}, {platformX + 3.0f, 2.4f, zc},
+                               {10.0f, 3.5f, -10.5f}, {11.0f, 3.6f, -10.5f}, {12.0f, 3.7f, -10.5f}};
+        for (int i = 0; i < 9; ++i) {
+            const float radius = 0.25f + 0.05f * static_cast<float>(i % 3);
+            RigidBody rb = RigidBody::dynamic(6.0f);
+            rb.restitution = 0.45f;
+            addBall(spots[i], radius, rb, color::hex(i % 2 ? 0x4f8fd0 : 0xd05f6f, 1.0f));
+        }
+
+        // A kinematic lift: gameplay moves its Transform, physics carries what stands on it.
+        m_lift = world().create(Transform{{-4.0f, 0.1f, 4.0f}, quat(1, 0, 0, 0), {2.5f, 0.2f, 2.5f}}, "Lift");
+        world().add<MeshRenderer>(m_lift, m_cube, Material{color::hex(0xd8b04a, 1.0f)});
+        world().add<RigidBody>(m_lift, RigidBody::kinematic());
+        world().add<CollisionShape>(m_lift, CollisionShape::box(vec3(0.5f)));
+
+        m_player = std::make_unique<CharacterController>(physics(), vec3(0.0f, 0.0f, 8.0f));
+
+        // Thrown balls click when they hit something hard enough.
+        physics().setContactCallback([this](const ContactEvent& ev) {
+            if (ev.type != ContactEvent::Type::Begin || ev.speed < 2.5f || m_soundCooldown > 0.0f) return;
+            if (!world().has<Thrown>(ev.a) && !world().has<Thrown>(ev.b)) return;
+            app().audio().play(m_blip, math::clamp(ev.speed / 20.0f, 0.15f, 0.8f), 0.6f + 0.02f * std::min(ev.speed, 20.0f));
+            m_soundCooldown = 0.06f;
+        });
+
+        m_pitch = -0.12f;
+        updateCamera(1.0f);
+    }
+
+    void onExit() override { app().window().setRelativeMouse(false); }
+
+    void fixedUpdate(float dt) override {
+        Input& in = app().input();
+        m_time += dt;
+        m_soundCooldown -= dt;
+
+        world().get<Transform>(m_lift).position.y = 0.1f + 1.4f * (1.0f - std::cos(m_time * 0.8f));
+
+        vec3 wish(0.0f);
+        bool jump = false;
+        if (!m_freeCam) {
+            const vec3 fwd{-std::sin(m_yaw), 0.0f, -std::cos(m_yaw)};
+            const vec3 right{std::cos(m_yaw), 0.0f, -std::sin(m_yaw)};
+            wish = right * in.axis(SDL_SCANCODE_A, SDL_SCANCODE_D) + fwd * in.axis(SDL_SCANCODE_S, SDL_SCANCODE_W);
+            if (glm::dot(wish, wish) > 0.0f) wish = glm::normalize(wish) * (in.held(SDL_SCANCODE_LSHIFT) ? 6.5f : 4.0f);
+            jump = in.pressedSinceLastStep(SDL_SCANCODE_F) || m_jumpQueued;
+        }
+        m_jumpQueued = false;
+        m_player->fixedUpdate(wish, jump, dt);
+
+        if (in.pressedSinceLastStep(SDL_SCANCODE_SPACE) || m_throwQueued) throwBall();
+        m_throwQueued = false;
+    }
+
+    void update(float dt) override {
+        Input& in = app().input();
+        if (in.pressed(SDL_SCANCODE_ESCAPE)) app().quit();
+        if (in.pressed(SDL_SCANCODE_1)) app().setScene(makeShowcase());
+        if (in.pressed(SDL_SCANCODE_R)) app().setScene(std::make_unique<PhysicsScene>());
+        if (in.pressed(SDL_SCANCODE_F1)) {
+            m_freeCam = !m_freeCam;
+            if (m_freeCam) m_freeController.syncFrom(camera);
+            app().window().setRelativeMouse(false);
+        }
+        // Mouse buttons have no fixed-step latch: remember them for fixedUpdate.
+        if (in.pressed(MouseButton::Left)) m_throwQueued = true;
+
+        if (m_freeCam) {
+            m_freeController.update(camera, in, app().window(), dt);
+        } else {
+            if (in.pressed(MouseButton::Right)) m_jumpQueued = true;
+            if (!app().window().relativeMouse()) app().window().setRelativeMouse(true);
+            const vec2 d = in.mouseDelta();
+            m_yaw -= d.x * 0.0022f;
+            m_pitch = math::clamp(m_pitch - d.y * 0.0022f, -1.45f, 1.45f);
+        }
+        m_stepMs = math::lerp(m_stepMs, physics().lastStepMs(), 0.1f);
+    }
+
+    void render(Renderer& renderer, float alpha) override {
+        if (!m_freeCam) updateCamera(alpha);
+        Scene::render(renderer, alpha);
+    }
+
+    void renderOverlay(Renderer& r) override {
+        Overlay2D& ov = r.overlay();
+        vec2 size = vec2(r.frameSize());
+        vec2 centre = size * 0.5f;
+        ov.rect(centre - vec2(3.0f), vec2(6.0f), {0, 0, 0, 0.5f});
+        ov.rect(centre - vec2(2.0f), vec2(4.0f), {1, 1, 1, 0.8f});
+
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "Bodies %zu (awake %zu)  Physics step %.2f ms", physics().bodyCount(),
+                      physics().activeBodyCount(), static_cast<double>(m_stepMs));
+        vec2 bs = ov.measureText(buf, 2.0f);
+        ov.rect({size.x - bs.x - 20.0f, 6.0f}, {bs.x + 16.0f, bs.y + 12.0f}, {0, 0, 0, 0.45f});
+        ov.text({size.x - bs.x - 12.0f, 12.0f}, buf, color::hex(0xffc27a, 1.0f), 2.0f);
+
+        const char* help = m_freeCam ? "FREE CAMERA  RMB look, WASD/QE move, Shift fast, F1 walk  Space/LMB throw  R reset  1 showcase"
+                                     : "WASD walk  Shift run  Mouse look  F/RMB jump  Space/LMB throw  R reset  F1 free cam  1 showcase  Esc";
+        vec2 ts = ov.measureText(help, 2.0f);
+        ov.rect({0, size.y - ts.y - 16.0f}, {size.x, ts.y + 16.0f}, {0, 0, 0, 0.5f});
+        ov.text({12, size.y - ts.y - 8.0f}, help, {1, 1, 1, 0.9f}, 2.0f);
+    }
+
+private:
+    struct Thrown {}; // tag: a ball the player threw
+
+    static constexpr float kEyeHeight = 1.6f;
+    static constexpr size_t kMaxThrown = 40;
+
+    // Unit cube scaled to `size` with a matching static box body.
+    Entity addStatic(const char* name, const vec3& centre, const vec3& size, const vec4& tint, const quat& rotation = quat(1, 0, 0, 0)) {
+        Entity e = world().create(Transform{centre, rotation, size}, name);
+        world().add<MeshRenderer>(e, m_cube, Material{tint});
+        world().add<RigidBody>(e, RigidBody::fixed());
+        world().add<CollisionShape>(e, CollisionShape::box(vec3(0.5f)));
+        return e;
+    }
+
+    Entity addBall(const vec3& centre, float radius, const RigidBody& rb, const vec4& tint) {
+        Entity e = world().create(Transform{centre, quat(1, 0, 0, 0), vec3(radius * 2.0f)}, "Ball");
+        world().add<MeshRenderer>(e, m_sphere, Material{tint});
+        world().add<RigidBody>(e, rb);
+        world().add<CollisionShape>(e, CollisionShape::sphere(0.5f)); // scales with the entity
+        return e;
+    }
+
+    void throwBall() {
+        RigidBody rb = RigidBody::dynamic(3.0f);
+        rb.restitution = 0.4f;
+        rb.continuous = true; // small and fast: don't tunnel through thin things
+        const vec3 dir = camera.forward();
+        Entity e = addBall(camera.position + dir * 0.7f, 0.18f, rb, color::hex(0xf2e9d0, 1.0f));
+        world().add<Thrown>(e);
+        physics().setLinearVelocity(e, dir * 22.0f + (m_freeCam ? vec3(0.0f) : m_player->velocity()));
+        m_thrown.push_back(e);
+        if (m_thrown.size() > kMaxThrown) {
+            world().destroy(m_thrown.front());
+            m_thrown.erase(m_thrown.begin());
+        }
+    }
+
+    void updateCamera(float alpha) {
+        camera.position = m_player->interpolatedFeet(alpha) + vec3(0.0f, kEyeHeight, 0.0f);
+        camera.rotation = math::fromYawPitch(m_yaw, m_pitch);
+    }
+
+    std::unique_ptr<Scene> makeShowcase();
+
+    MeshRef m_cube, m_sphere;
+    SoundRef m_blip;
+    std::unique_ptr<CharacterController> m_player;
+    Entity m_lift = kNullEntity;
+    std::vector<Entity> m_thrown; // oldest first
+    float m_yaw = 0.0f;
+    float m_pitch = 0.0f;
+    float m_time = 0.0f;
+    float m_stepMs = 0.0f;
+    float m_soundCooldown = 0.0f;
+    bool m_throwQueued = false;
+    bool m_jumpQueued = false;
+    bool m_freeCam = false;
+    FreeCameraController m_freeController;
+};
+
 std::unique_ptr<Scene> ShowcaseScene::makeTitle() { return std::make_unique<TitleScene>(); }
 std::unique_ptr<Scene> ShowcaseScene::makeWalk() { return std::make_unique<WalkScene>(); }
+std::unique_ptr<Scene> ShowcaseScene::makePhysics() { return std::make_unique<PhysicsScene>(); }
+std::unique_ptr<Scene> PhysicsScene::makeShowcase() { return std::make_unique<ShowcaseScene>(); }
 
 } // namespace
 
@@ -464,6 +692,8 @@ int main(int argc, char** argv) {
         const std::string startScene = sceneEnv ? sceneEnv : "";
         if (startScene == "gfx") {
             app.setScene(std::make_unique<sandbox::GraphicsScene>());
+        } else if (startScene == "physics") {
+            app.setScene(std::make_unique<PhysicsScene>());
         } else if (startScene == "walk") {
             app.setScene(std::make_unique<WalkScene>());
         } else if (startScene == "title") {

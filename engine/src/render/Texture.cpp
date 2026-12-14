@@ -1,9 +1,11 @@
 #include "render/Texture.h"
 #include "core/Log.h"
+#include "core/Profile.h"
 #include "rhi/GpuDevice.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 #if defined(__GNUC__)
 #pragma GCC diagnostic push
@@ -21,6 +23,7 @@
 namespace sd {
 
 std::optional<Image> Image::decode(const u8* data, size_t size) {
+    SD_PROFILE_SCOPE("Image decode");
     int w = 0, h = 0, n = 0;
     stbi_uc* px = stbi_load_from_memory(data, static_cast<int>(size), &w, &h, &n, 4);
     if (!px) {
@@ -44,6 +47,7 @@ Image Image::solid(u8 r, u8 g, u8 b, u8 a) {
 
 Texture::Texture(GpuDevice& device, const Image& image, bool srgb, bool mipmaps)
     : m_device(device.handle()), m_width(image.width), m_height(image.height) {
+    SD_PROFILE_SCOPE("Texture upload");
     u32 levels = 1;
     if (mipmaps) {
         u32 m = std::max(m_width, m_height);
@@ -88,6 +92,13 @@ Texture::Texture(GpuDevice& device, const Image& image, bool srgb, bool mipmaps)
     if (levels > 1) SDL_GenerateMipmapsForGPUTexture(cmd, m_texture);
     SDL_SubmitGPUCommandBuffer(cmd);
     SDL_ReleaseGPUTransferBuffer(m_device, transfer);
+}
+
+void Texture::swap(Texture& other) noexcept {
+    std::swap(m_device, other.m_device);
+    std::swap(m_texture, other.m_texture);
+    std::swap(m_width, other.m_width);
+    std::swap(m_height, other.m_height);
 }
 
 Texture::~Texture() {

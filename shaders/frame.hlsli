@@ -34,6 +34,9 @@ cbuffer FrameFS : register(b0, space3) {
     float4 CascadeTexel;      // world size of one shadow texel, per cascade
     float4 CascadeDepth;      // 1 / depth range of each cascade (bias in metres -> depth)
     float4x4 CascadeMatrices[4];
+    float4 SkyParams;         // x 1 = sky on, y intensity, z haze, w unused
+    float4 GroundColor;       // rgb linear albedo below the horizon
+    float4 ContactParams;     // x 1 = contact shadows on, y ray length (m), z steps, w thickness (m)
     Light Lights[MAX_POINT_LIGHTS];
 };
 

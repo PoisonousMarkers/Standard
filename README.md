@@ -23,7 +23,7 @@ ctest --preset windows-debug
 .\build\windows\bin\Debug\sandbox.exe
 ```
 
-Or open the folder in Visual Studio (File > Open > Folder), pick the `windows` preset, choose `sandbox.exe` as the startup item and press F5. All libraries (SDL3, GLM, EnTT, spdlog, stb, fastgltf, doctest) are downloaded by CMake on the first configure, which takes a few minutes.
+Or open the folder in Visual Studio (File > Open > Folder), pick the `windows` preset, choose `sandbox.exe` as the startup item and press F5. All libraries (SDL3, GLM, EnTT, spdlog, stb, fastgltf, Jolt Physics, doctest) are downloaded by CMake on the first configure, which takes a few minutes.
 
 ## Build (Linux)
 
@@ -52,6 +52,10 @@ cmake --build --preset windows-debug --target editor
 - **Scene:** which game scene runs on Play, the environment (colours, fog) and the game camera.
 - **Play (F5 or Ctrl+P):** copies the scene into the game's registered scene class and runs it in the viewport (click it to give the game the keyboard). Stop throws away everything that happened while playing. Esc in a game ends Play instead of closing the editor.
 - Ctrl+S save, Ctrl+Shift+S save as, Ctrl+N new, Ctrl+Z / Ctrl+Y undo and redo, Ctrl+D duplicate, Ctrl+C / Ctrl+V copy and paste, Delete.
+
+### Claude in the editor (MCP)
+
+`tools/mcp/standard_mcp` connects Claude Code or Claude Desktop to a running editor, so Claude can inspect and edit the scene, play it, take screenshots, build and run tests. Install it with `powershell -ExecutionPolicy Bypass -File tools\mcp\install.ps1`; see [tools/mcp/README.md](tools/mcp/README.md).
 
 ### Making a game editable
 
@@ -95,9 +99,43 @@ Captures and red-highlighted diffs go to `build/render/render_out/`. After an in
 
 **CI** (`.github/workflows/ci.yml`) runs on every pull request and push to `main`: Windows MSVC Debug and RelWithDebInfo, Linux GCC Debug, Clang Release, Clang ASan+UBSan, render and gameplay tests on lavapipe, and the benchmarks (table on the run's summary page, JSON in the `benchmarks` artifact). The render job uploads its captures and diffs as the `render-captures` artifact. Pushes to `game/**` and `demo/**` branches run CI too.
 
+## Profiling
+
+Mark code with the macros from `core/Profile.h` (included by `Standard.h`):
+
+```cpp
+void fixedUpdate(float dt) override {
+    SD_PROFILE_FUNCTION();                         // zone named after the function
+    { SD_PROFILE_SCOPE("Enemy AI"); updateEnemies(dt); }
+    SD_PROFILE_PLOT("Enemies", m_enemies.size());  // a value graph in Tracy
+}
+```
+
+The engine already marks the main loop (events, fixed steps, scene update and render, `Renderer::endFrame` with its main passes and the swapchain wait), `World::render`, raycasts and overlap queries, and asset loading (glTF parsing, image decoding, texture uploads).
+
+**Built-in timer.** Every scope also feeds `sd::ProfileStats`, which keeps per-frame totals for the last 120 frames. The F3 overlay lists the slowest scopes (average ms per frame; nested scopes overlap, so a parent includes its children). `ProfileStats::global().top(n)` gives the same numbers to your own UI.
+
+**Tracy.** For a full timeline, build with the Tracy client:
+
+```bash
+cmake --preset ninja-debug -DSD_PROFILE=ON      # Windows: cmake --preset windows -DSD_PROFILE=ON
+cmake --build --preset ninja-debug
+```
+
+Download the Tracy GUI (`tracy-profiler`, version 0.15.0 to match the client) from the [Tracy releases](https://github.com/wolfpld/tracy/releases), start the game, and click *Connect* in Tracy (it finds games on the local network on its own). Collection only runs while the GUI is connected (`TRACY_ON_DEMAND`). With `SD_PROFILE=OFF` (the default) nothing from Tracy is compiled in.
+
+## Hot reload
+
+In Debug builds the engine watches the files of loaded assets and reloads them when they change on disk (checked about twice a second):
+
+- textures from `Renderer::loadTexture` and models from `Renderer::loadModel` are rebuilt and swapped into the existing objects, so every `TextureRef` / `ModelRef` (and every `ModelRenderer`) shows the new version; a file that fails to load keeps the old one;
+- your own files: `app().assetWatcher().watch("levels/cave.txt", [this] { reloadLevel(); });` (paths relative to the assets folder, or absolute). `watch` returns an id for `unwatch`.
+
+Reloads run at the start of a frame and are logged at info level. Games read assets from the copy next to the executable (`build/.../bin/assets`), so edit that copy or point the game at its source folder with `assets::setRoot` (the editor already uses the project folder). Turn it on or off with `AppConfig::hotReload` (default: on in Debug, off in Release) or at runtime with `app().assetWatcher().setEnabled(...)`.
+
 ## Sandbox controls
 
-WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), T pop the player (tween), M fade music, C crossfade between two music loops, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, 1 back), Esc quit. `SD_SANDBOX_SCENE=walk` or `title` picks the starting scene.
+WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), T pop the player (tween), M fade music, C crossfade between two music loops, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, 1 back), 3 physics playground (WASD + mouse, Shift run, F or right mouse jump, Space or left mouse throw a ball, R reset, F1 free camera, 1 back), Esc quit. `SD_SANDBOX_SCENE=walk`, `physics` or `title` picks the starting scene.
 
 Command line: `--frames N` quits after N frames, `--capture out.png` saves the last frame, `--novsync`, `--hidden`, `--gpu-debug`. Set `SD_GPU_DRIVER=vulkan` or `direct3d12` to force a backend.
 
@@ -105,7 +143,7 @@ Command line: `--frames N` quits after N frames, `--capture out.png` saves the l
 
 ```
 engine/src/
-  core/      logging, asserts, fixed-timestep accumulator, tweens and timers
+  core/      logging, asserts, fixed-timestep accumulator, tweens and timers, profiling
   math/      GLM setup, Transform, AABB/Sphere/Ray, contacts, raycasts, slide
   platform/  window (SDL3)
   input/     keyboard and mouse: pressed / held / released, fixed-step latching
@@ -114,8 +152,9 @@ engine/src/
   scene/     World (EnTT registry), built-in components, interpolated rendering
   app/       Application main loop and Scene base class
   debug/     free-fly camera
+  physics/   rigid bodies, raycasts, contact events and a walking character controller (Jolt Physics, hidden behind sd:: types)
   audio/     WAV loading, one-shot sounds, looping music with fades and crossfades, ambience (SDL3 audio streams)
-  assets/    asset paths and file loading
+  assets/    asset paths and file loading, hot reload (AssetWatcher)
   scene/     also Reflection (component registry), SceneFile (JSON scenes), SceneRegistry (scene types for Play)
   Standard.h one include for games
 editor/      Dear ImGui editor (library + app)
@@ -182,6 +221,44 @@ tweens.cancel(tick);
 ```
 
 `to()` holds a raw reference: the target must outlive the tween or the tween must be cancelled.
+
+## Physics
+
+Rigid-body physics is [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT) behind the engine's own types; game code never sees a Jolt header. Every `Scene` has a `physics()` world. An entity with `Transform` + `RigidBody` + `CollisionShape` gets a body; the Application steps the simulation after each `fixedUpdate` and writes the result back into the `Transform`, so rendering interpolates as usual. Scenes that use no physics pay nothing.
+
+```cpp
+void onEnter() override {
+    World& w = world();
+    Entity floor = w.create(Transform{{0, -0.5f, 0}});
+    w.add<RigidBody>(floor, RigidBody::fixed());                       // static level geometry
+    w.add<CollisionShape>(floor, CollisionShape::box({20, 0.5f, 20})); // half extents
+
+    m_crate = w.create(Transform{{0, 3, 0}});
+    w.add<MeshRenderer>(m_crate, m_cube, Material{});
+    w.add<RigidBody>(m_crate, RigidBody::dynamic(5.0f));               // 5 kg
+    w.add<CollisionShape>(m_crate, CollisionShape::box(vec3(0.5f)));
+
+    physics().setContactCallback([this](const ContactEvent& ev) {     // main thread, after each step
+        if (ev.type == ContactEvent::Type::Begin && ev.speed > 3.0f) app().audio().play(m_thud);
+    });
+}
+
+void fixedUpdate(float dt) override {
+    if (app().input().pressedSinceLastStep(SDL_SCANCODE_SPACE)) physics().addImpulse(m_crate, {0, 20, 0});
+    if (RayHit hit = physics().raycast(Ray{camera.position, camera.forward()}, 50.0f)) { /* hit.entity, hit.point, hit.normal */ }
+    m_player.fixedUpdate(wishDirection * 4.0f, jumpPressed, dt);       // CharacterController m_player{physics(), feet};
+}
+```
+
+- **Body types:** `Static` never moves; `Dynamic` is simulated; `Kinematic` is moved by gameplay through its `Transform` (or `setLinearVelocity`) and pushes dynamic bodies. Writing the `Transform` of a dynamic body teleports it; `physics().teleport` does the same without an interpolation smear.
+- **Shapes:** `box`, `sphere`, `capsule`, `convexHull(meshData)`, and `mesh(meshData)` (exact triangles, for static level geometry). Shapes scale with the entity. Physics entities should not have a `Parent`.
+- **Layers:** `RigidBody::layer` and `collidesWith` use the same `kLayer*` bits as `Collider`; raycasts take a layer mask. `isSensor` makes a trigger volume that only reports contacts.
+- **Body control:** `addForce`, `addImpulse`, `setLinearVelocity`, `setAngularVelocity`, `teleport`, `wake`; read back with `linearVelocity`, `angularVelocity`, `sleeping`.
+- **Contacts:** `ContactEvent` Begin / End per pair of entities, through the callback or polled with `physics().contacts()` after the step.
+- **`CharacterController`:** a capsule that walks on slopes and stairs, jumps, rides moving bodies and pushes dynamic ones. The sandbox's physics scene (key 3) uses it.
+- `Collider`, `World::raycast` and `FirstPersonController` are unchanged and independent of the physics world.
+
+Jolt is compiled for SSE4.2 by default; configure with `-DSD_PHYSICS_AVX2=ON` if every target machine has AVX2.
 
 ## Models from Blender
 
