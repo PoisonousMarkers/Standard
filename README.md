@@ -198,7 +198,7 @@ void update(float dt) override {
 
 ## Sandbox controls
 
-WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), T pop the player (tween), M fade music, C crossfade between two music loops, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, F5 quicksave, F9 quickload, 1 back), 3 physics playground (WASD + mouse, Shift run, F or right mouse jump, Space or left mouse throw a ball, hold E to carry what you look at, F2 show physics shapes, F5 quicksave, F9 quickload, R reset, F1 free camera, 1 back), 4 skeletal animation (Z idle, X walk, C wave: the middle figure cross-fades to that clip; Space pause, Up/Down speed, Left/Right fade time, F1 free camera, 1 back), 5 Luau scripts (Space throw a ball, R reset, 1 back; the scripts are in `sandbox/assets/scripts/`), 6 particle presets (Z X C V B N toggle the six emitters, Space a burst of sparks, F1 free camera, 1 back), 7 navigation (WASD + mouse, Space jump, left mouse or G sends the blue agents to the point under the crosshair, B drops or lifts a barrier obstacle, F2 shows the navmesh and paths, 1 back; the orange agent follows you), 8 3D audio (WASD + mouse; a campfire, wind chimes, a generator behind a wall (occlusion), a drone circling fast (doppler) and a cave with a reverb zone and dripping water; F claps at your feet, M mutes the SFX bus, B the ambience bus, [ and ] master volume, F2 range rings, 1 back), Esc quit. `SD_SANDBOX_SCENE=walk`, `physics`, `anim`, `script`, `particles`, `nav`, `audio` or `title` picks the starting scene.
+WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), T pop the player (tween), M fade music, C crossfade between two music loops, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, F5 quicksave, F9 quickload, 1 back), 3 physics playground (WASD + mouse, Shift run, F or right mouse jump, Space or left mouse throw a ball, hold E to carry what you look at, F2 show physics shapes, F5 quicksave, F9 quickload, R reset, F1 free camera, 1 back), 4 skeletal animation (Z idle, X walk, C wave: the middle figure cross-fades to that clip; Space pause, Up/Down speed, Left/Right fade time, F1 free camera, 1 back), 5 Luau scripts (Space throw a ball, R reset, 1 back; the scripts are in `sandbox/assets/scripts/`), 6 particle presets (Z X C V B N toggle the six emitters, Space a burst of sparks, F1 free camera, 1 back), 7 navigation (WASD + mouse, Space jump, left mouse or G sends the blue agents to the point under the crosshair, B drops or lifts a barrier obstacle, F2 shows the navmesh and paths, 1 back; the orange agent follows you), 8 3D audio (WASD + mouse; a campfire, wind chimes, a generator behind a wall (occlusion), a drone circling fast (doppler) and a cave with a reverb zone and dripping water; F claps at your feet, M mutes the SFX bus, B the ambience bus, [ and ] master volume, F2 range rings, 1 back), 0 game UI (main menu, settings, HUD, dialogue, inventory; mouse, keyboard or gamepad; in game T talk, I inventory, H / J damage / heal, Esc pause; 1 back), Esc quit. `SD_SANDBOX_SCENE=walk`, `physics`, `anim`, `script`, `particles`, `nav`, `audio`, `ui` or `title` picks the starting scene (`SD_UI_SCREEN=settings`, `game`, `inventory` or `dialogue` opens that screen of the UI demo).
 
 Command line: `--frames N` quits after N frames, `--capture out.png` saves the last frame, `--novsync`, `--hidden`, `--gpu-debug`. Set `SD_GPU_DRIVER=vulkan` or `direct3d12` to force a backend.
 
@@ -209,9 +209,10 @@ engine/src/
   core/      logging, asserts, fixed-timestep accumulator, tweens and timers, profiling
   math/      GLM setup, Transform, AABB/Sphere/Ray, contacts, raycasts, slide
   platform/  window (SDL3)
-  input/     keyboard, mouse and gamepad buttons: pressed / held / released, fixed-step latching; InputMap (named actions)
+  input/     keyboard, mouse and gamepads: pressed / held / released, fixed-step latching, sticks, typed text; InputMap (named actions)
   rhi/       GPU device: SDL GPU setup, shader loading, buffers
   render/    meshes and primitives, textures, glTF models, camera, materials, point lights, fog, 2D overlay with text
+  ui/        game UI: TrueType SDF text, rich text, widget tree with flex layout, focus navigation, themes
   animation/ skeletons, animation clips, pose blending, the Animator component
   scene/     World (EnTT registry), built-in components, interpolated rendering
   app/       Application main loop and Scene base class
@@ -532,11 +533,61 @@ A script file returns a table with any of `start(self)`, `fixedUpdate(self, dt)`
 | `nav.setDestination(e, point)`, `nav.arrived(e)`, `nav.stop(e)`, `nav.velocity(e)` | drive a `NavAgent`; `setDestination` returns `false` if the entity has no `NavAgent` or the point is off the navmesh |
 | `save.set(key, value)`, `save.get(key, default?)` | the save game's globals (see Saving): booleans, numbers (whole numbers are stored as int), strings, vec3; `set(key, nil)` removes |
 | `save.quicksave()`, `save.quickload()` | save to / load from the quicksave slot at the end of the frame |
+| `ui.panel{...}`, `ui.button{...}`, `ui.label{...}`, `ui.slider{...}`, ... `ui.find(id)`, `node:setText(s)`, `node:show()` | build and drive the scene's game UI (see UI) |
 | `log.info(...)`, `log.warn(...)`, `log.error(...)`, `print(...)` | to the engine log, prefixed `[script]` |
 | `onSave(self)`, `onLoad(self)` | a save game is about to capture `self`; `self` was restored from a save (instead of `start`) |
 | `onContact(self, other, event)` | `event.type` is `"begin"` or `"end"`; `point`, `normal` (from this entity toward `other`) and `speed` are set on `"begin"`. On `"end"`, `other` may already be destroyed |
 
 From C++, `scene.scripts().run("print(world.find('Door'):position())")` runs a line of Luau in the same sandbox (a console, tests), and `errorCount()` / `lastError()` report what went wrong. The sandbox's script scene (key 5) shows spinning objects, a spawner that throws balls and a trigger zone, all in `sandbox/assets/scripts/`.
+
+## UI
+
+`engine/src/ui/` is a retained-mode toolkit for game menus, HUDs, dialogue boxes, inventories and settings screens (the editor's Dear ImGui is for tools only). Every `Scene` has a `UiContext` (`ui()`, created on first use): the Application gives it input before the fixed steps, so it can eat the clicks and keys it uses, and draws it after `render()` on top of everything (above `Overlay2D` shapes, below `Overlay2D` fades). The sandbox's UI demo (key 0, `sandbox/src/UiScene.cpp`) has all of it.
+
+```cpp
+void onEnter() override {
+    UiContext& ui = this->ui();
+    auto& menu = ui.root().add<UiPanel>();
+    menu.anchorTo(anchor::Center).setPadding(40).setGap(12).setWidth(px(520));
+    menu.setModal(true);                                  // focus and clicks stay inside
+    menu.add<UiLabel>("<b>PAUSED</b>").setFontSize(48);
+    menu.add<UiButton>("Resume").onClick([&] { menu.hide(UiTransition::Scale); });
+    menu.add<UiSlider>(0.0f, 1.0f, app().audio().busVolume(Bus::Music))
+        .onChange([this](float v) { app().audio().setBusVolume(Bus::Music, v); });
+    menu.add<UiToggle>("Fullscreen").setTooltip("Uses the desktop resolution");
+    menu.onBack([&] { menu.hide(); return true; });       // Esc / B
+    ui.focusFirst();
+}
+```
+
+**Text.** `Font::load("fonts/Inter-Regular.ttf")` loads a TrueType / OpenType font (stb_truetype); glyphs are rasterised on first use into a signed-distance-field atlas, so the same atlas draws crisp text at any size and scale. `layoutText(text, format, maxWidth)` handles UTF-8, kerning, word wrap (long words split), `\n`, alignment and rich-text tags: `<color=#rrggbb[aa]>`, `<b>` (the format's bold font), `<size=32>` / `<size=150%>`, `<br>`, `<<` for a literal `<`. The UI uses Inter Regular / SemiBold from `assets/fonts/` (SIL Open Font License, `LICENSE-Inter.txt`) unless the theme names other fonts. The old bitmap-font `Overlay2D` API is unchanged.
+
+**Layout.** Sizes are UI units at a reference resolution (`setReferenceResolution({1920, 1080}, match)`; the scale is `(w/1920)^(1-match) * (h/1080)^match`, so `match` 0 follows the width, 1 the height, 0.5 both). A node lays its children out in a column (default) or `row()`, with `padding`, `margin`, `gap`, `justify` (main axis: start, center, end, space between / around) and `align` (cross axis: start, center, end, stretch). Widths and heights are `px(n)`, `percent(n)` of the parent's inner box, `fill(weight)` for a share of the leftover space, or `autoSize()` (content: text, children). `setWrap()` wraps rows into grids. `anchorTo(anchor::TopRight, offset)` takes a node out of the flow and pins it to a point of its parent (HUD corners; the pivot defaults to the same point).
+
+**Widgets** (`ui/UiWidgets.h`): `UiPanel` (colour, rounded corners, border, soft shadow, or a 9-slice `style.image`), `UiLabel` (rich, wrapped), `UiImage`, `UiButton`, `UiToggle`, `UiSlider`, `UiProgressBar` (eases toward its value), `UiScrollView` / `UiList` (clipped; wheel, focus scrolls into view), `UiTextInput` (single line; typed text, Backspace, Enter submits), `UiDropdown` (a popup list), tooltips (`setTooltip`, after `tooltipDelay`), and `UiDialogueBox` (speaker, `Typewriter` reveal, choices: `say(speaker, text, {"Yes", "No"})` + `onChoice(fn)`; -1 = continue). Every node has `text()` / `setText`, `value()` / `setValue`, `onClick`, `onChange(float)`, `onSubmit(string)`, `onBack`, `onFocus`, `setVisible`, `setEnabled`, and `show(UiTransition::SlideUp)` / `hide(UiTransition::Fade)` (fade, slide, scale with tweens). `remove()` is deferred, so it is safe in callbacks.
+
+**Styles.** A `UiTheme` (default `UiTheme::dark()`) has a `UiStyle` per widget kind; each style has `normal`, `hover`, `pressed`, `focused` and `disabled` visuals (background, border, text, accent colours, border width, scale and offset), a corner radius, shadow, font size, and optional hover / click sounds played on the UI bus (the `"ui"` alias of the voice bus). Widgets blend between states over `style.transition` seconds. `ui.setTheme(theme)` restyles everything; change `node.style` for one widget.
+
+**Input.** Mouse: hover, press with capture (sliders keep dragging outside), wheel scrolls the list under the cursor. Keyboard and gamepad: arrows / d-pad / left stick move focus to the nearest focusable widget in that direction (with key repeat), Tab / Shift+Tab in order, Enter / Space / A activate, Esc / B call the focused node's `onBack`, then its ancestors', then `UiContext::onBack`. Sliders take left / right while focused. While a `setModal(true)` node is shown, focus and clicks stay inside it. The focus ring shows once keys or a gamepad are used. **Consumption:** while the cursor is over a panel or widget (or dragging one), `Input::held/pressed(MouseButton)` and `wheelDelta()` read false / 0 for gameplay (the `raw*` versions still work); keys and buttons the UI acts on are consumed with `Input::consumePress`, and typing into a text field eats key presses. A HUD panel that should let clicks through calls `setBlocksInput(false)`.
+
+**Gamepads** (`Input`): pads connect and disconnect automatically (SDL3 gamepad API; numbered in connection order, `-1` = any pad). `held / pressed / released(SDL_GAMEPAD_BUTTON_SOUTH, pad)`, `pressedSinceLastStep` for fixed steps, `leftStick()`, `rightStick()`, `leftTrigger()`, `rightTrigger()` with `gamepadDeadZone` (0.2, rescaled), `gamepadCount()`, `gamepadsAddedThisFrame()`, and `lastDevice()` (keyboard / mouse or gamepad).
+
+**Rendering.** `UiDrawList` (`Renderer::uiDrawList()`) batches quads for one pipeline (`shaders/ui.*.hlsl`): rounded rectangles with borders by signed distance, soft shadows, textured and 9-slice images and SDF text, with scissor clip rectangles for scroll views. You can draw on it directly for custom HUD elements.
+
+**Scripts.** The `ui` library builds the same widgets from Luau; a widget is created on the root and `children = {...}` moves nodes into it:
+
+```lua
+ui.panel{id = "pause", anchor = "center", padding = 32, gap = 12, width = 520, modal = true,
+    onBack = function() ui.find("pause"):hide() end,
+    children = {
+        ui.label{text = "<b>PAUSED</b>", fontSize = 48},
+        ui.button{text = "Resume", onClick = function() ui.find("pause"):hide("scale") end},
+        ui.slider{min = 0, max = 1, value = audio.busVolume("music"), onChange = function(v) audio.setBusVolume("music", v) end},
+        ui.dropdown{options = {"Low", "High"}, value = 1},
+    }}
+```
+
+Constructors: `ui.node`, `ui.panel`, `ui.label`, `ui.button`, `ui.toggle`, `ui.slider`, `ui.progress`, `ui.scroll`, `ui.input`, `ui.dropdown` (a string argument sets the text). Props: `id`, `text`, `value`, `width` / `height` (number, `"50%"`, `"fill"`, `"auto"`), `minWidth`, `minHeight`, `maxHeight`, `padding` / `margin` (number, `{h, v}` or `{l, t, r, b}`), `gap`, `direction` (`"row"`, `"column"`), `align`, `justify`, `wrap`, `anchor` (`"center"`, `"topleft"`, `"bottomright"`, ... or `{x, y}`), `offset`, `pivot`, `visible`, `enabled`, `modal`, `blocksInput`, `focusable`, `tooltip`, `fontSize`, `bold`, `textAlign`, `color`, `background`, `radius`, `min`, `max`, `step`, `showValue`, `options`, `placeholder`, `maxLength`, `showText`, `children`, and the callbacks `onClick()`, `onChange(value)`, `onSubmit(text)`, `onBack()` (return `false` to pass it on). `ui.root()`, `ui.find(id)`, `ui.focus(node)`, `ui.focused()`. Node methods: `setText`, `text`, `setValue`, `value`, `show(transition?, seconds?)`, `hide(...)` (`"fade"`, `"slideUp"`, `"slideDown"`, `"slideLeft"`, `"slideRight"`, `"scale"`, `"none"`), `setVisible`, `visible`, `setEnabled`, `set{props}`, `add(child)`, `find(id)`, `remove`, `clear`, `click`, `focus`, `id`, `type`. Errors in callbacks are reported like other script errors; using a removed node raises one.
 
 ## Saving
 

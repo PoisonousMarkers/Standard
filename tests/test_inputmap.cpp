@@ -47,7 +47,7 @@ TEST_CASE("input map: actions are down / pressed / released through any binding"
 
     // The gamepad going down while Space is held is not a second press.
     in.beginFrame();
-    in.onGamepadButton(SDL_GAMEPAD_BUTTON_SOUTH, true);
+    in.onGamepadButton(0, SDL_GAMEPAD_BUTTON_SOUTH, true);
     CHECK(map.down("jump", in));
     CHECK_FALSE(map.pressed("jump", in));
 
@@ -57,7 +57,7 @@ TEST_CASE("input map: actions are down / pressed / released through any binding"
     CHECK(map.down("jump", in));
     CHECK_FALSE(map.released("jump", in));
     in.beginFrame();
-    in.onGamepadButton(SDL_GAMEPAD_BUTTON_SOUTH, false);
+    in.onGamepadButton(0, SDL_GAMEPAD_BUTTON_SOUTH, false);
     CHECK(map.released("jump", in));
     CHECK_FALSE(map.down("jump", in));
 

@@ -47,3 +47,6 @@
 #include "scene/World.h"
 #include "scripting/Script.h"
 #include "scripting/ScriptEngine.h"
+#include "ui/Font.h"
+#include "ui/Text.h"
+#include "ui/UiContext.h"

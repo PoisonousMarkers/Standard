@@ -18,7 +18,8 @@ set(SD_RENDER_CASES
   "walk:walk:60"
   "title:title:90"
   "anim:anim:75"
-  "particles:particles:120")
+  "particles:particles:120"
+  "ui:ui:60")
 
 foreach(case IN LISTS SD_RENDER_CASES)
   string(REPLACE ":" ";" _c "${case}")

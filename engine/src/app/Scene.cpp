@@ -2,11 +2,18 @@
 #include "app/Application.h"
 #include "render/Renderer.h"
 #include "scripting/ScriptEngine.h"
+#include "ui/UiContext.h"
 
 namespace sd {
 
 Scene::Scene() = default;
-Scene::~Scene() = default; // here, where ScriptEngine is complete
+Scene::~Scene() = default; // here, where ScriptEngine and UiContext are complete
+
+UiContext& Scene::ui() {
+    if (!m_ui) m_ui = std::make_unique<UiContext>();
+    if (m_app) m_ui->setAudio(&m_app->audio());
+    return *m_ui;
+}
 
 void Scene::render(Renderer& renderer, float alpha) {
     renderer.beginFrame(camera, environment);
@@ -36,6 +43,7 @@ ScriptEngine* Scene::activeScripts() {
         m_navigation.setMeshLibrary(&m_app->renderer().meshes());
         m_scripts->setAssetWatcher(&m_app->assetWatcher());
         m_scripts->setSaveSystem(&m_app->saves());
+        m_scripts->setUi(&ui());
     }
     return m_scripts.get();
 }
