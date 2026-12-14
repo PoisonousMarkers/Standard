@@ -219,6 +219,7 @@ struct Options {
     bool selftest = false; // --selftest / --selftest-a play the game by script and save screenshots
     char path = 'B';       // which ending the self test drives
     int speed = 1;         // simulation steps per frame (self tests default to 4)
+    int qaSeq = -1;        // --qa-ooo N: at seq N, try every interactable with every held item, then finish
 };
 Options g_options;
 int g_exitCode = 0;
@@ -2460,6 +2461,7 @@ private:
             if (v != value) fail(flag + " = " + std::to_string(v) + " (expected " + std::to_string(value) + ")");
             else SD_INFO("selftest ok: {} = {}", flag, v);
         });
+        if (flag == "seq" && value == g_options.qaSeq && !m_qaMatrixAdded) qaMatrix(value);
     }
     void tExpectItem(const std::string& item, bool has = true) {
         T(0.1f, "expect item " + item, [this, item, has] {
@@ -2589,10 +2591,58 @@ private:
     }
 
     // The true ending: all eleven steps, in order.
+    // QA: at one seq, use every interactable with empty hands and with each held item (skipping the
+    // correct step, the hatch, the ladder, the front door and the Lamp door), then check that seq did
+    // not move and the inventory is sane. The scripted run then carries on to the ending.
+    void qaMatrix(int seq) {
+        m_qaMatrixAdded = true;
+        static const std::map<int, std::vector<std::pair<std::string, std::string>>> correct = {
+            {1, {{"bed7_blanket", ""}}}, {2, {{"ledger", "charcoal"}}}, {3, {{"cask_black", "*"}}}, {4, {{"lamp", "lantern_dark"}}},
+            {5, {{"bell_rope", "*"}}}, {6, {{"snuff", "*"}}}, {7, {{"row_1", "snuff_tag"}}}, {8, {{"row_slot_7", "lantern_lit"}}},
+            {9, {{"snuff", "snuff_lantern"}}}, {10, {{"chair_7", "*"}}}};
+        T(0.1f, "qa matrix", [seq] { SD_INFO("qa: out-of-order matrix at seq {}", seq); });
+        std::vector<std::string> ids;
+        for (auto& it : m_interactables)
+            if (it->id != "hatch" && it->id != "ladder_up" && it->id != "front_door" && it->id != "lamp_door") ids.push_back(it->id);
+        for (const auto& id : ids)
+            for (int slot = -1; slot < 4; ++slot)
+                T(0.15f, "qa " + id, [this, seq, id, slot] {
+                    std::string item = slot < 0 ? std::string() : m_state.slots[slot];
+                    if (slot >= 0 && item.empty()) return;
+                    if (m_state.seq() != seq) return;
+                    auto c = correct.find(seq);
+                    if (c != correct.end())
+                        for (auto& [cid, citem] : c->second)
+                            if (cid == id && (citem == "*" || citem == item)) return;
+                    // Chores the scripted run does itself later (keeps the script's own checks valid).
+                    if (id == "clock" || ((id == "drum_pale" || id == "lamp") && item.rfind("can_", 0) == 0)) return;
+                    Interactable* it = findInteractable(id);
+                    if (!it) return;
+                    m_state.selected = slot;
+                    interact(*it);
+                    skipUi();
+                });
+        T(5.0f, "qa matrix check", [this, seq] {
+            skipUi();
+            if (m_state.seq() != seq) fail("qa: seq moved to " + std::to_string(m_state.seq()) + " during the matrix at seq " + std::to_string(seq));
+            std::vector<std::string> seen;
+            for (auto& sl : m_state.slots) {
+                if (sl.empty()) continue;
+                if (std::find(seen.begin(), seen.end(), sl) != seen.end()) fail("qa: duplicate item " + sl);
+                seen.push_back(sl);
+            }
+            std::string inv;
+            for (auto& sl : m_state.slots) inv += (sl.empty() ? std::string("-") : sl) + " ";
+            SD_INFO("qa: matrix at seq {} done, holding {}", seq, inv);
+            m_state.selected = -1;
+        });
+    }
+
     void buildSelftestB() {
         tWait(2.0f);
         tShot("01_causeway");
         tEnterHouse();
+        if (g_options.qaSeq == 0) qaMatrix(0);
         tLook({0.9f, 1.3f, -3.0f});
         tShot("02_hall");
 
@@ -2876,6 +2926,8 @@ private:
         tUntil("ending A complete", [this] { return m_endDone && m_ending == 'A'; }, 20.0f);
     }
 
+    bool m_qaMatrixAdded = false;
+
     void skipUi() {
         while (dialogueActive()) {
             m_dialogueShown = 1e6f;
@@ -3052,6 +3104,7 @@ int main(int argc, char** argv) {
     bool speedGiven = false;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--selftest") || !std::strcmp(argv[i], "--selftest-b")) g_options.selftest = true, g_options.path = 'B';
+        else if (!std::strcmp(argv[i], "--qa-ooo") && i + 1 < argc) g_options.selftest = true, g_options.qaSeq = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--selftest-a")) g_options.selftest = true, g_options.path = 'A';
         else if (!std::strcmp(argv[i], "--speed") && i + 1 < argc) g_options.speed = std::clamp(std::atoi(argv[++i]), 1, 16), speedGiven = true;
     }
