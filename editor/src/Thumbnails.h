@@ -5,7 +5,8 @@
 //     prefab's meshes and models, scaled to fit, seen from a fixed three-quarter view
 //     under neutral studio lighting (Renderer::renderPreview: an offscreen pass of its
 //     own that never touches the viewport's frame);
-//   - images (.png / .jpg / .tga / .bmp) are scaled down.
+//   - images (.png / .jpg / .tga / .bmp) are scaled down;
+//   - material assets (.material.json) are a sphere with the material.
 //
 // Thumbnails are made a few per frame, inside a time budget, so a folder with hundreds
 // of models never stalls the UI: get() returns nullptr until the image is ready and
@@ -46,6 +47,10 @@ public:
     // Empty (width 0) if the file has no preview.
     Image render(const std::string& absolutePath);
 
+    // A sphere with this material, lit like the other previews (material assets, the
+    // inspector's material preview). Empty if the renderer has no sphere mesh.
+    Image renderMaterial(const Material& material, u32 size = kSize);
+
     // Forget everything in memory (the disk cache stays). Call when files change wholesale.
     void clear();
     // Where the disk cache for the current project lives (with a trailing slash).
@@ -68,7 +73,8 @@ private:
     Image renderModel(const std::string& relativePath);
     Image renderPrefab(const std::string& absolutePath);
     Image renderImage(const std::string& absolutePath);
-    Image renderDraws(std::vector<PreviewDraw> draws);
+    // zoom > 1 comes closer; materialLook: lighting for material swatches.
+    Image renderDraws(std::vector<PreviewDraw> draws, u32 size = kSize, float zoom = 1.0f, bool materialLook = false);
     bool make(const std::string& path, Entry& entry); // false: nothing was rendered (disk cache hit or no preview)
 
     Editor& m_editor;

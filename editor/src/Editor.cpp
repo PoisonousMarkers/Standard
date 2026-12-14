@@ -1,4 +1,7 @@
 #include "Editor.h"
+#include "AnimationPreview.h"
+#include "MaterialEditor.h"
+#include "ScriptTools.h"
 #include "ParticleWidgets.h"
 #include "RemoteControl.h"
 #include "Theme.h"
@@ -67,6 +70,9 @@ void Editor::onAttach(Application& app) {
     registerGameplayComponents();
     registerGameplayInspectors();
     registerParticleInspectors();
+    registerScriptInspector();
+    registerAnimationInspectors();
+    registerMaterialInspector();
     reloadGameData();
 
     IMGUI_CHECKVERSION();
@@ -132,6 +138,8 @@ void Editor::onDetach() {
     m_thumbs.reset();       // GPU textures
     shutdownAssetBrowser(); // cached sounds
     clearPrefabCache();     // prefab files loaded for comparing (their meshes)
+    clearMaterialPreviews();  // preview textures
+    stopAnimationPreview(*this); // the preview Animator holds a model
     if (m_imguiBackendsReady) {
         ImGui_ImplSDLGPU3_Shutdown();
         ImGui_ImplSDL3_Shutdown();
@@ -164,6 +172,7 @@ SerializeContext Editor::serializeContext() {
     ctx.meshes = &meshes();
     Renderer* r = &m_app->renderer();
     ctx.loadModel = [r](const std::string& path) { return r->loadModel(path); };
+    ctx.loadTexture = [r](const std::string& path, bool srgb) { return r->loadTexture(path, srgb); };
     return ctx;
 }
 
@@ -526,6 +535,7 @@ void Editor::play() {
         return;
     }
     if (playing()) return;
+    stopAnimationPreview(*this); // editor-only previews never reach the game
     if (m_prefs.consoleClearOnPlay) clearLog();
     std::unique_ptr<Scene> scene;
     if (!m_settings.sceneType.empty()) {
@@ -693,6 +703,8 @@ void Editor::onFrame(float dt) {
     // Playing: the game's own physics shows its debug wireframes when the view asks for them.
     if (m_mode == Mode::Edit) updateParticleSimulation(*this, dt);
     else if (m_prefs.physicsDebug) m_app->scene()->physics().setDebugDraw(true);
+    updateAnimationPreview(*this, dt); // edit-mode clip preview (AnimationPreview.cpp); stops itself while playing
+    updateScriptTools(*this);          // script checks on save, hot reload toasts (ScriptTools.cpp)
     drawDockspace();
     drawViewport(*this);
     updateViewportCamera(dt);
@@ -757,7 +769,9 @@ bool Editor::onRender(Renderer& renderer, float alpha) {
     applyViewRender(renderer, env); // shading mode and view toggles, undone next frame
     renderer.beginFrame(cam, env);
     applyHidden(true); // editor-only visibility: switched off just for this draw
+    applyAnimationPreview(*this, true); // the previewed clip's pose, for this draw only
     world().render(renderer, 1.0f);
+    applyAnimationPreview(*this, false);
     applyHidden(false);
     if (m_prefs.physicsDebug) {
         // The edit world has no physics bodies: draw the shapes from the components.

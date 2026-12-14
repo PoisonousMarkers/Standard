@@ -22,6 +22,9 @@
 // Particles and physics captures: --particles-demo (a campfire with smoke and sparks, selected),
 // --simulate (start the edit-mode particle preview), --physics-demo (bodies and joints; the door is
 // selected), --physics-debug (physics wireframes on), --inspector-scroll PIXELS.
+// Scripts, animation and materials: --script-demo (a scripted entity selected, script errors in the
+// console), --anim-demo CLIP [--anim-time SECONDS] (the figure previews a clip; with a time, paused
+// there), --material-demo (a textured sphere selected).
 //
 // This app also registers a tiny example game so Play does something: entities
 // with Spin rotate, Bob makes them float, and the entity named "Player" moves
@@ -30,12 +33,16 @@
 // type the same way (see registerExampleGame) and attaches the Editor.
 #include <Standard.h>
 #include "Editor.h"
+#include "AnimationPreview.h"
+#include "MaterialEditor.h"
 #include "ParticleWidgets.h"
+#include "ScriptTools.h"
 #include "RemoteControl.h"
 #include "Theme.h"
 #include "Thumbnails.h"
 #include "scene/SceneRegistry.h"
 #include <SDL3/SDL_main.h>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -1291,9 +1298,243 @@ void runSelfTest(editor::Editor& ed) {
         ed.destroy(fx2);
         w.flushDestroyed();
     }
+    {
+        // --- Scripts: new script from the template, assignment, external editor, errors in the console ---
+        namespace fs = std::filesystem;
+        World& w = ed.world();
+        editor::setExternalEditorDryRun(true);
+        const std::string scriptDir = "selftest-scripts";
+        fs::create_directories(ed.projectDir() + scriptDir);
+        Entity holder = ed.createEntity("empty");
+        Entity holder2 = ed.createEntity("empty");
+        ed.recordUndo("Add Script");
+        w.add<Script>(holder);
+        w.add<Script>(holder2);
+        const std::string rel = editor::createScript(ed, scriptDir, "self test mover");
+        std::string text;
+        {
+            std::ifstream in(ed.assetAbsolute(rel));
+            text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        }
+        const std::vector<std::string> fns = editor::scriptFunctions(text);
+        check(rel == scriptDir + "/SelfTestMover.luau" && text.find("local SelfTestMover = {}") != std::string::npos &&
+                  text.find("return SelfTestMover") != std::string::npos && fns.size() == 5 && fns.front() == "start",
+              "scripts: a new script from the template (an identifier, five hook stubs)");
+        check(editor::createScript(ed, scriptDir, "self test mover") == scriptDir + "/SelfTestMover1.luau", "scripts: new script names are made unique");
+        check(editor::checkScript(ed, rel), "scripts: the template compiles and loads");
+        ed.endUndoMerge();
+        ed.recordUndo("Set Script");
+        for (Entity e : {holder, holder2}) w.get<Script>(e).path = rel;
+        ed.markDirty();
+        check(w.get<Script>(holder).path == rel && w.get<Script>(holder2).path == rel, "scripts: assigned to every selected Script");
+        ed.undo();
+        check(w.get<Script>(holder).path.empty() && w.get<Script>(holder2).path.empty(), "scripts: assignment is one undo step");
+        ed.redo();
+        check(w.get<Script>(holder).path == rel, "scripts: redo the assignment");
+        const std::string viaInspector = editor::newScriptFor(ed, {holder}, "Door Opener");
+        check(!viaInspector.empty() && w.get<Script>(holder).path == viaInspector && fs::exists(ed.assetAbsolute(viaInspector)),
+              "scripts: New Script... creates the file in scripts/ and assigns it");
+        ed.undo();
+        check(w.get<Script>(holder).path == rel, "scripts: undo New Script's assignment");
+        fs::remove(ed.assetAbsolute(viaInspector));
+
+        const std::string savedEditor = ed.prefs().externalEditor;
+        ed.prefs().externalEditor = "code -g {file}:{line}";
+        check(editor::openInExternalEditor(ed, rel, 7) &&
+                  editor::lastExternalCommand() == "code -g \"" + fs::absolute(ed.assetAbsolute(rel)).make_preferred().string() + "\":7",
+              "scripts: the external editor command gets the file and the line");
+        ed.prefs().externalEditor.clear();
+        check(editor::openInExternalEditor(ed, rel) && editor::lastExternalCommand().rfind("open file://", 0) == 0 &&
+                  !editor::openInExternalEditor(ed, scriptDir + "/missing.luau"),
+              "scripts: without a command the system opens the file; missing files are refused");
+        ed.prefs().externalEditor = savedEditor;
+
+        // A script with a compile error on line 3 and one that fails at run time on line 2.
+        const std::string broken = scriptDir + "/Broken.luau", throws = scriptDir + "/Throws.luau";
+        std::ofstream(ed.assetAbsolute(broken)) << "local Broken = {}\n\nlocal x = = 1\nreturn Broken\n";
+        std::ofstream(ed.assetAbsolute(throws)) << "local Throws = {}\nlocal y = nil + 1\nreturn Throws\n";
+        auto scriptLine = [&](const std::string& path, int line) {
+            std::lock_guard lock(editor::capturedLogMutex());
+            for (const editor::LogLine& l : editor::capturedLog())
+                if (l.source == "Script" && l.scriptPath == path && l.scriptLine == line && l.level >= 4 && l.file == path + ":" + std::to_string(line))
+                    return true;
+            return false;
+        };
+        std::string error;
+        check(!editor::checkScript(ed, broken, &error) && error.rfind(broken + ":3:", 0) == 0 && scriptLine(broken, 3),
+              "scripts: a compile error reaches the console as Script, with its file and line");
+        check(!editor::checkScript(ed, throws, &error) && scriptLine(throws, 2), "scripts: a run-time error reaches the console with its file and line");
+        {
+            editor::ConsoleFilter f;
+            f.search = "Broken.luau:3";
+            check(!editor::filterLog(f).empty(), "scripts: the console's search finds the script location");
+        }
+        // While playing: an error in start() of an entity's script.
+        std::ofstream(ed.assetAbsolute(scriptDir + "/StartFails.luau")) << "local S = {}\nfunction S.start(self)\n    self.entity:nope()\nend\nreturn S\n";
+        ed.recordUndo("Set Script");
+        w.get<Script>(holder2).path = scriptDir + "/StartFails.luau";
+        ed.play();
+        ed.app().scene()->scriptFixedUpdate(1.0f / 60.0f);
+        const bool failedInPlay = ed.app().scene()->scripts().failed(holder2);
+        ed.stop();
+        check(failedInPlay && scriptLine(scriptDir + "/StartFails.luau", 3), "scripts: a run-time error while playing is linked to its line");
+        ed.undo();
+        ed.destroy(holder);
+        ed.destroy(holder2);
+        w.flushDestroyed();
+        fs::remove_all(ed.projectDir() + scriptDir);
+        check(editor::Thumbnails::supports("a.material.json") && editor::assetKind("door.luau") == editor::AssetKind::Script &&
+                  editor::assetKind("brick.material.json") == editor::AssetKind::Material,
+              "assets: scripts and materials are their own kinds");
+    }
+    {
+        // --- Animation preview: edit mode only, never saved, cleared on Play and when deselected ---
+        World& w = ed.world();
+        const vec3 at{4.0f, 0.0f, -2.0f};
+        Entity fig = ed.placeModel("models/figure.glb", kNullEntity, &at);
+        const Model* model = editor::animatedModel(ed, fig);
+        check(model && model->animations.size() >= 3 && model->findAnimation("walk"), "animation: the figure's clips are listed");
+        if (model) {
+            const u64 serial = ed.changeSerial();
+            const std::string before = ed.world().has<Animator>(fig) ? "?" : "none";
+            ed.select(fig);
+            check(editor::startAnimationPreview(ed, fig, "walk") && editor::animationPreview().active && editor::animationPreview().time == 0.0f,
+                  "animation: preview starts at 0");
+            for (int i = 0; i < 4; ++i) editor::updateAnimationPreview(ed, 0.05f);
+            const float duration = editor::animationPreviewDuration(ed);
+            check(duration > 0.3f && std::abs(editor::animationPreview().time - 0.2f) < 1e-3f, "animation: preview advances with the frame time");
+            auto skin = [&] {
+                editor::applyAnimationPreview(ed, true);
+                std::vector<mat4> out;
+                if (const Animator* a = w.tryGet<Animator>(fig)) out.assign(a->skinMatrices().begin(), a->skinMatrices().end());
+                editor::applyAnimationPreview(ed, false);
+                return out;
+            };
+            const std::vector<mat4> at02 = skin();
+            check(!at02.empty() && !w.has<Animator>(fig), "animation: the pose is swapped in only for the draw");
+            editor::setAnimationPreviewTime(ed, duration * 0.5f);
+            const std::vector<mat4> mid = skin();
+            check(std::abs(editor::animationPreview().time - duration * 0.5f) < 1e-4f && mid.size() == at02.size() && mid != at02,
+                  "animation: scrubbing moves the pose");
+            editor::pauseAnimationPreview(true);
+            editor::updateAnimationPreview(ed, 0.1f);
+            check(std::abs(editor::animationPreview().time - duration * 0.5f) < 1e-4f, "animation: a paused preview holds still");
+            editor::setAnimationPreviewLoop(false);
+            editor::pauseAnimationPreview(false);
+            for (int i = 0; i < 40; ++i) editor::updateAnimationPreview(ed, 0.1f);
+            check(!editor::animationPreview().playing && std::abs(editor::animationPreview().time - duration) < 1e-4f,
+                  "animation: a one-shot preview stops on its last frame");
+            editor::setAnimationPreviewLoop(true);
+            std::vector<std::pair<vec3, vec3>> bones;
+            editor::skeletonSegments(ed, bones);
+            check(bones.size() == model->skeleton.joints.size(), "animation: bones of the selected skinned model");
+            check(ed.changeSerial() == serial && before == "none", "animation: previewing changes nothing in the scene");
+
+            // An Animator's saved clip stays as it was while another clip is previewed.
+            ed.recordUndo("Add Animator");
+            Animator& anim = w.add<Animator>(fig);
+            anim.play("idle", 0.0f, true);
+            check(editor::startAnimationPreview(ed, fig, "wave"), "animation: preview another clip than the Animator's");
+            editor::applyAnimationPreview(ed, true);
+            const std::string shown = w.get<Animator>(fig).clip();
+            editor::applyAnimationPreview(ed, false);
+            check(shown == "wave" && w.get<Animator>(fig).clip() == "idle", "animation: the Animator keeps its own clip");
+            Json saved = Json::object();
+            components().find<Animator>()->toJson(&w.get<Animator>(fig), saved, ed.serializeContext());
+            check(saved["Clip"] == "idle", "animation: the saved clip is the Animator's, not the preview's");
+
+            ed.play();
+            check(!editor::animationPreview().active, "animation: Play clears the preview");
+            ed.stop();
+            editor::startAnimationPreview(ed, fig, "walk");
+            ed.clearSelection();
+            editor::updateAnimationPreview(ed, 0.05f);
+            check(!editor::animationPreview().active, "animation: deselecting clears the preview");
+            ed.undo(); // the Animator
+        }
+        ed.destroy(fig);
+        w.flushDestroyed();
+    }
+    {
+        // --- Material editor: grouped edits on every selected renderer, undo, texture maps, preview, assets ---
+        namespace fs = std::filesystem;
+        World& w = ed.world();
+        Entity a = ed.createEntity("sphere");
+        Entity b = ed.createEntity("cube");
+        const float rough0 = w.get<MeshRenderer>(a).material.roughness;
+        const std::vector<Entity> both{a, b};
+        ed.endUndoMerge();
+        for (float r : {0.5f, 0.3f, 0.15f}) editor::editMaterials(ed, both, "Edit Material.Roughness", "selftest/mat/rough", [&](Material& m) { m.roughness = r; });
+        ed.endUndoMerge();
+        check(w.get<MeshRenderer>(a).material.roughness == 0.15f && w.get<MeshRenderer>(b).material.roughness == 0.15f,
+              "material: an edit applies to every selected renderer");
+        ed.undo();
+        check(w.get<MeshRenderer>(a).material.roughness == rough0 && w.get<MeshRenderer>(b).material.roughness != 0.15f,
+              "material: a drag is one undo step");
+        ed.redo();
+        TextureRef bricks = ed.app().renderer().loadTexture("textures/bricks.png", true);
+        editor::editMaterials(ed, {a}, "Set Albedo Map", {}, [&](Material& m) { m.albedo = bricks; });
+        Json mrJson = Json::object();
+        components().find<MeshRenderer>()->toJson(&w.get<MeshRenderer>(a), mrJson, ed.serializeContext());
+        check(bricks && mrJson.value("Albedo Map", std::string()) == "textures/bricks.png" && mrJson.value("Normal Map", std::string("?")).empty(),
+              "material: texture maps are saved by path");
+        ed.undo();
+        check(!w.get<MeshRenderer>(a).material.albedo, "material: undo removes the texture");
+        ed.redo();
+        check(w.get<MeshRenderer>(a).material.albedo && w.get<MeshRenderer>(a).material.albedo->path() == "textures/bricks.png",
+              "material: redo loads it back from the snapshot");
+
+        // Live preview: rendered, cached while nothing changes, throttled while values change.
+        Material m = w.get<MeshRenderer>(a).material;
+        const u64 renders = editor::materialPreviewRenders();
+        Texture* first = editor::materialPreview(ed, "selftest", m);
+        Texture* again = editor::materialPreview(ed, "selftest", m);
+        m.color = vec4(0.2f, 0.6f, 1.0f, 1.0f);
+        editor::materialPreview(ed, "selftest", m);
+        const u64 throttled = editor::materialPreviewRenders();
+        std::this_thread::sleep_for(std::chrono::milliseconds(static_cast<int>(editor::kPreviewInterval * 1000.0) + 20));
+        editor::materialPreview(ed, "selftest", m);
+        check(first && first == again && throttled == renders + 1 && editor::materialPreviewRenders() == renders + 2,
+              "material: the preview renders once, then again after a change (throttled)");
+        const Image sphere = ed.thumbnails().renderMaterial(m);
+        size_t lit = 0;
+        for (size_t i = 3; i < sphere.pixels.size(); i += 4) lit += sphere.pixels[i] > 128 ? 1 : 0;
+        check(sphere.width == editor::Thumbnails::kSize && lit > sphere.pixels.size() / 4 / 4, "material: the preview sphere is drawn");
+
+        // Material assets: save, thumbnail, apply (values are copied, one undo step).
+        const std::string folder = "selftest-materials";
+        const std::string asset = editor::createMaterialAsset(ed, folder, "Glossy Bricks", &w.get<MeshRenderer>(a).material);
+        Material loaded;
+        check(asset == folder + "/Glossy Bricks.material.json" && editor::loadMaterialAsset(ed, asset, loaded) && loaded.roughness == 0.15f &&
+                  loaded.albedo == bricks,
+              "material: save and load a material asset");
+        check(ed.thumbnails().render(ed.assetAbsolute(asset)).width == editor::Thumbnails::kSize, "material: material assets have a thumbnail");
+        check(editor::applyMaterialAsset(ed, {b}, asset) && w.get<MeshRenderer>(b).material.albedo == bricks, "material: apply an asset");
+        ed.undo();
+        check(!w.get<MeshRenderer>(b).material.albedo, "material: undo the applied asset");
+        fs::remove_all(ed.projectDir() + folder);
+
+        // Prefab overrides see texture maps like any field.
+        const std::string prefab = ed.createPrefab(a, "selftest-materials/MatPrefab");
+        editor::editMaterials(ed, {a}, "Set Normal Map", {}, [&](Material& mm) { mm.normalMap = ed.app().renderer().loadTexture("textures/bricks_normal.png", false); });
+        bool marked = false;
+        for (const PrefabOverride& o : ed.prefabOverrides(a)) marked = marked || (o.component == "MeshRenderer" && o.key == "Normal Map");
+        PrefabOverride normal{"", "MeshRenderer", "Normal Map", ""};
+        for (const PrefabOverride& o : ed.prefabOverrides(a))
+            if (o.key == "Normal Map") normal = o;
+        check(!prefab.empty() && marked && ed.revertPrefabOverride(a, normal) && !w.get<MeshRenderer>(a).material.normalMap,
+              "material: a texture map is a prefab override and reverts");
+        ed.discardChanges();
+        fs::remove_all(ed.projectDir() + "selftest-materials");
+        ed.destroy(a);
+        ed.destroy(b);
+        w.flushDestroyed();
+    }
     std::remove(tmp.c_str());
     SD_INFO("self-test {} ({} failures)", failures ? "FAILED" : "passed", failures);
     editor::clearPrefabCache();
+    editor::clearMaterialPreviews();
+    editor::stopAnimationPreview(ed);
     std::exit(failures ? 1 : 0);
 }
 
@@ -1334,6 +1575,9 @@ int main(int argc, char** argv) {
     int selectChild = -1;
     bool particlesDemo = false, simulate = false, physicsDemo = false, physicsDebug = false;
     float inspectorScroll = -1.0f;
+    bool scriptDemo = false, materialDemo = false;
+    std::string animDemo;
+    float animTime = -1.0f;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--select") && i + 1 < argc) selectName = argv[++i];
         else if (!std::strcmp(argv[i], "--palette") && i + 1 < argc) palette = argv[++i];
@@ -1394,6 +1638,12 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--physics-demo")) physicsDemo = true;
         else if (!std::strcmp(argv[i], "--physics-debug")) physicsDebug = true;
         else if (!std::strcmp(argv[i], "--inspector-scroll") && i + 1 < argc) inspectorScroll = static_cast<float>(std::atof(argv[++i]));
+        // Script / animation / material captures: a scripted entity selected and a script error in
+        // the console; the figure previewing a clip ("--anim-demo walk"); a textured sphere selected.
+        else if (!std::strcmp(argv[i], "--script-demo")) scriptDemo = true;
+        else if (!std::strcmp(argv[i], "--anim-demo") && i + 1 < argc) animDemo = argv[++i];
+        else if (!std::strcmp(argv[i], "--anim-time") && i + 1 < argc) animTime = static_cast<float>(std::atof(argv[++i]));
+        else if (!std::strcmp(argv[i], "--material-demo")) materialDemo = true;
     }
     // The self-test must not touch the user's preferences (recent scenes etc.).
     if (selfTest && options.prefsPath.empty())
@@ -1445,6 +1695,58 @@ int main(int argc, char** argv) {
                 ed.markDirty();
             }
             ed.clearSelection();
+        }
+        if (scriptDemo || !animDemo.empty() || materialDemo) editor::setExternalEditorDryRun(true);
+        if (scriptDemo) {
+            World& w = ed.world();
+            Entity e = ed.createEntity("cube");
+            w.get<Name>(e).value = "Spinning Crate";
+            w.get<Transform>(e).position = {2.5f, 0.6f, 1.5f};
+            w.add<Script>(e, "scripts/spinner.luau");
+            ed.prefs().externalEditor = "code -g {file}:{line}";
+            // A real error from the script engine, as a game in development produces them.
+            Scene scratch;
+            scratch.scripts().run("local Enemy = {}\nfunction Enemy.start(self)\n    self.target = nil\nend\nlocal speed = = 4\nreturn Enemy\n",
+                                  "scripts/enemy.luau");
+            scratch.scripts().run("local Door = {}\nlocal open = nil\nprint('door ready')\nlocal t = open.angle\nreturn Door\n", "scripts/door.luau");
+            ed.markDirty();
+            ed.select(e);
+            u64 seq = 0;
+            {
+                std::lock_guard lock(editor::capturedLogMutex());
+                for (const editor::LogLine& l : editor::capturedLog())
+                    if (l.source == "Script" && l.level >= 4 && seq == 0) seq = l.seq;
+            }
+            editor::consoleSelect(seq);
+        }
+        if (!animDemo.empty()) {
+            const vec3 at{0.0f, 0.0f, 0.0f};
+            Entity fig = ed.placeModel("models/figure.glb", kNullEntity, &at);
+            if (fig != kNullEntity) {
+                ed.world().get<Name>(fig).value = "Figure";
+                ed.world().add<Animator>(fig).play("idle", 0.0f, true);
+                ed.select(fig);
+                if (cameraPos.empty()) ed.focus(fig);
+                editor::startAnimationPreview(ed, fig, animDemo);
+                if (animTime >= 0.0f) {
+                    editor::setAnimationPreviewTime(ed, animTime);
+                    editor::pauseAnimationPreview(true);
+                }
+            }
+        }
+        if (materialDemo) {
+            World& w = ed.world();
+            Entity e = ed.createEntity("sphere");
+            w.get<Name>(e).value = "Brick Ball";
+            w.get<Transform>(e).position = {0.0f, 1.0f, 2.0f};
+            Material& m = w.get<MeshRenderer>(e).material;
+            m.color = vec4(1.0f, 0.93f, 0.88f, 1.0f);
+            m.roughness = 0.75f;
+            m.albedo = ed.app().renderer().loadTexture("textures/bricks.png", true);
+            m.normalMap = ed.app().renderer().loadTexture("textures/bricks_normal.png", false);
+            ed.markDirty();
+            ed.select(e);
+            ed.focus(e);
         }
         if (physicsDebug) ed.prefs().physicsDebug = true; // not saved: a capture doesn't change the preferences
         if (inspectorScroll >= 0.0f) editor::requestInspectorScroll(inspectorScroll);

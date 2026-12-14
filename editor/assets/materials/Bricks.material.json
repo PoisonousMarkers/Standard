@@ -1,0 +1,23 @@
+{
+  "Color": [
+    1,
+    0.93,
+    0.88,
+    1
+  ],
+  "Emissive": [
+    0,
+    0,
+    0
+  ],
+  "Emissive Intensity": 1,
+  "Metallic": 0,
+  "Roughness": 0.8,
+  "Cast Shadows": true,
+  "Unlit": false,
+  "Albedo Map": "textures/bricks.png",
+  "Normal Map": "textures/bricks_normal.png",
+  "Metal Rough Map": "",
+  "Occlusion Map": "",
+  "Emissive Map": ""
+}

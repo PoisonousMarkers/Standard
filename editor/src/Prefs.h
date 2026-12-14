@@ -42,6 +42,10 @@ struct EditorPrefs {
     bool consoleClearOnPlay = false;                 // clear the console when Play starts
     bool consoleCollapse = false;                    // one row per distinct message
 
+    // Scripts: command that opens a file in a text editor; {file} and {line} are
+    // replaced ("code -g {file}:{line}", "subl {file}:{line}"). "" = the system's default app.
+    std::string externalEditor;
+
     // Viewport
     bool physicsDebug = false;                       // physics shapes and joints as wireframes (editor view only)
 

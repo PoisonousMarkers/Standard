@@ -42,9 +42,11 @@ enum class NotifyKind { Info, Success, Warning, Error };
 enum class PaletteMode { Commands, GoTo, Scenes, Place };
 
 // What a project file is to the editor (by its name).
-enum class AssetKind { Folder, Scene, Prefab, Model, Texture, Sound, Data, Other };
+enum class AssetKind { Folder, Scene, Prefab, Model, Texture, Sound, Data, Script, Material, Other };
 AssetKind assetKind(const std::string& fileName); // never Folder
 inline constexpr const char* kPrefabExtension = ".prefab.json";
+inline constexpr const char* kMaterialExtension = ".material.json"; // MaterialEditor.h
+inline constexpr const char* kScriptExtension = ".luau";
 // Drag and drop payload of a project file: its path relative to the project, NUL-terminated.
 inline constexpr const char* kAssetPayload = "SD_ASSET";
 
@@ -97,6 +99,10 @@ struct LogLine {
     std::string logger; // spdlog logger name
     std::string file;   // source file name and line ("Prefabs.cpp:120"), "" if unknown
     std::string text;   // the message (may have several lines)
+    // Script messages (source "Script"): the script file and line the message is about,
+    // from "scripts/door.luau:12: ..." ("" / 0 if it names none). The console links them.
+    std::string scriptPath;
+    int scriptLine = 0;
 };
 
 class Editor : public AppLayer {
@@ -424,6 +430,7 @@ public:
         float simulateTime = 0.0f;      // seconds since the preview (re)started
         bool showEmitterIcons = true;   // Gizmos menu: particle emitter icons and shapes
         bool showJoints = true;         // Gizmos menu: PhysicsJoint anchors and axes of the selection
+        bool showBones = true;          // Gizmos menu: skeletons of the selected skinned models
     };
     ViewportState& viewport() { return m_view; }
     // View direction and projection (ViewportCamera.cpp). animate = false jumps there at once.

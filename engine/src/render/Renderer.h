@@ -72,6 +72,15 @@ struct Material {
     float puddleScale = 0.6f;       // puddles per metre (smaller = larger puddles)
 };
 
+// The texture maps of a Material as scene files save them (MeshRenderer): JSON key, member, and
+// whether the image is colour (sRGB) or data (linear).
+struct MaterialMap {
+    const char* key;              // "Albedo Map"
+    TextureRef Material::*member; // &Material::albedo
+    bool srgb;
+};
+const std::vector<MaterialMap>& materialMaps();
+
 enum class LightFalloff : u8 {
     Physical, // inverse-square, faded to zero at the radius (default)
     Smooth,   // the old engine curve: (1 - (d/r)^2)^2, brighter far from the light
