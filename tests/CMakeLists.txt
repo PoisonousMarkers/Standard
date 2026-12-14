@@ -2,3 +2,4 @@ add_executable(engine_tests test_main.cpp test_math.cpp test_geometry.cpp test_t
 target_link_libraries(engine_tests PRIVATE Standard::Engine doctest::doctest)
 target_compile_definitions(engine_tests PRIVATE SD_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 add_test(NAME engine_tests COMMAND engine_tests)
+target_sources(engine_tests PRIVATE test_text.cpp)
