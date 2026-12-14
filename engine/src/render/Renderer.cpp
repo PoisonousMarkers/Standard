@@ -281,6 +281,27 @@ void Renderer::createPipelines() {
     m_fogPipeline = makeFullscreenPipeline("fog", 3, hdr);
     m_fogBlurPipeline = makeFullscreenPipeline("fog_blur", 2, hdr);
     m_probeFilterPipeline = makeFullscreenPipeline("probe_filter", 1, hdr);
+    {
+        // Sky: fullscreen, drawn first inside the lit passes (which have a depth target).
+        SDL_GPUShader* vs = m_device.loadShader({"fullscreen", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 0, 0});
+        SDL_GPUShader* fs = m_device.loadShader({"sky", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1, 0, 0});
+        if (vs && fs) {
+            SDL_GPUColorTargetDescription target{};
+            target.format = hdr;
+            SDL_GPUGraphicsPipelineCreateInfo skyInfo{};
+            skyInfo.vertex_shader = vs;
+            skyInfo.fragment_shader = fs;
+            skyInfo.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+            skyInfo.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+            skyInfo.target_info.color_target_descriptions = &target;
+            skyInfo.target_info.num_color_targets = 1;
+            skyInfo.target_info.depth_stencil_format = m_device.depthFormat();
+            skyInfo.target_info.has_depth_stencil_target = true;
+            m_skyPipeline = SDL_CreateGPUGraphicsPipeline(dev, &skyInfo);
+        }
+        if (vs) SDL_ReleaseGPUShader(dev, vs);
+        if (fs) SDL_ReleaseGPUShader(dev, fs);
+    }
     m_taaPipeline = makeFullscreenPipeline("taa", 4, hdr);
     m_cameraFxPipeline = makeFullscreenPipeline("camerafx", 2, hdr);
     m_bloomDownPipeline = makeFullscreenPipeline("bloom_down", 1, hdr);
@@ -291,7 +312,7 @@ void Renderer::createPipelines() {
     m_compositePipeline = makeFullscreenPipeline("composite", 3, m_ldrFormat);
 
     SDL_GPUGraphicsPipeline* all[] = {m_opaquePipeline,   m_transparentPipeline, m_prepassPipeline, m_shadowPipeline,
-                                      m_overlayPipeline,  m_ssaoPipeline,        m_ssaoBlurPipeline, m_fogPipeline, m_fogBlurPipeline, m_probePipeline, m_probeFilterPipeline, m_sunShadowPipeline,
+                                      m_overlayPipeline,  m_ssaoPipeline,        m_ssaoBlurPipeline, m_fogPipeline, m_fogBlurPipeline, m_probePipeline, m_probeFilterPipeline, m_sunShadowPipeline, m_skyPipeline,
                                       m_taaPipeline,      m_cameraFxPipeline,    m_bloomDownPipeline, m_bloomUpPipeline,
                                       m_lumPipeline,      m_lumDownPipeline,     m_exposurePipeline, m_compositePipeline};
     for (auto* p : all) {
@@ -333,7 +354,7 @@ SDL_GPUGraphicsPipeline* Renderer::makeFullscreenPipeline(const char* fragName, 
 void Renderer::releasePipelines() {
     SDL_GPUDevice* dev = m_device.handle();
     SDL_GPUGraphicsPipeline** all[] = {&m_opaquePipeline,  &m_transparentPipeline, &m_prepassPipeline,  &m_shadowPipeline,
-                                       &m_overlayPipeline, &m_ssaoPipeline,        &m_ssaoBlurPipeline, &m_fogPipeline, &m_fogBlurPipeline, &m_probePipeline, &m_probeFilterPipeline, &m_sunShadowPipeline,
+                                       &m_overlayPipeline, &m_ssaoPipeline,        &m_ssaoBlurPipeline, &m_fogPipeline, &m_fogBlurPipeline, &m_probePipeline, &m_probeFilterPipeline, &m_sunShadowPipeline, &m_skyPipeline,
                                        &m_taaPipeline,     &m_cameraFxPipeline,    &m_bloomDownPipeline, &m_bloomUpPipeline,
                                        &m_lumPipeline,     &m_lumDownPipeline,     &m_exposurePipeline, &m_compositePipeline};
     for (auto** p : all) {

@@ -50,6 +50,9 @@ struct FrameConstants {
     vec4 cascadeTexel;
     vec4 cascadeDepth;
     mat4 cascadeMatrices[4];
+    vec4 skyParams;
+    vec4 groundColor;
+    vec4 contactParams;
     LightGPU lights[Renderer::kMaxPointLights];
 };
 static_assert(sizeof(FrameConstants) <= 2048);
@@ -158,6 +161,10 @@ void Renderer::updateFrameConstants() {
     fc.cascadeTexel = m_cascadeTexel;
     fc.cascadeDepth = m_cascadeDepth;
     for (u32 i = 0; i < kMaxCascades; ++i) fc.cascadeMatrices[i] = m_cascadeMatrices[i];
+    fc.skyParams = vec4(skyVisible() ? 1.0f : 0.0f, std::max(m_env.skyIntensity, 0.0f), std::max(m_env.skyHaze, 0.0f), 0.0f);
+    fc.groundColor = vec4(color::toLinear(m_env.groundColor), 0.0f);
+    fc.contactParams = vec4(m_settings.contactShadows && !debugView ? 1.0f : 0.0f, 0.35f,
+                            static_cast<float>(std::clamp(m_settings.contactShadowSteps, 2u, 32u)), 0.12f);
 
     for (size_t i = 0; i < m_lights.size(); ++i) {
         const PointLight& l = m_lights[i];
@@ -404,6 +411,7 @@ void Renderer::passProbe(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& op
         d.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
         d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
         SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &ci, 1, &d);
+        drawSky(pass, cmd, &fc, sizeof(fc));
         if (!opaque.empty()) {
             const auto planes = frustumPlanes(vp);
             std::vector<Batch> visible;
@@ -454,17 +462,6 @@ void Renderer::passProbe(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& op
     FrameConstants fc;
     std::memcpy(&fc, m_frameData, sizeof(fc));
     writeProbeConstants(&fc);
-
-    if (m_env.sun && m_env.sunIntensity > 0.0f && glm::length(m_env.sunDirection) > 1e-5f) {
-        fc.sunDirection = vec4(-glm::normalize(m_env.sunDirection), 1.0f);
-        fc.sunColor = vec4(color::toLinear(m_env.sunColor) * m_env.sunIntensity * math::kPi, std::max(m_env.sunVolumetric, 0.0f));
-    }
-    fc.sunParams = vec4(static_cast<float>(m_activeCascades), static_cast<float>(m_cascadeRes),
-                        math::radians(std::max(m_env.sunAngle, 0.0f)) * 0.5f, m_settings.shadowSoftness);
-    fc.cascadeSplits = m_cascadeSplits;
-    fc.cascadeTexel = m_cascadeTexel;
-    fc.cascadeDepth = m_cascadeDepth;
-    for (u32 i = 0; i < kMaxCascades; ++i) fc.cascadeMatrices[i] = m_cascadeMatrices[i];
     std::memcpy(m_frameData, &fc, sizeof(fc));
 }
 
@@ -508,6 +505,14 @@ void Renderer::passSSAO(SDL_GPUCommandBuffer* cmd) {
                m_frameDataSize, 0, false, {m_linearClamp, m_pointClamp});
 }
 
+void Renderer::drawSky(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const void* frameConstants, u32 size) {
+    if (!skyVisible()) return;
+    SDL_BindGPUGraphicsPipeline(pass, m_skyPipeline);
+    SDL_PushGPUFragmentUniformData(cmd, 0, frameConstants, size);
+    SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+    m_stats.drawCalls++;
+}
+
 // 4. Forward PBR lighting into the HDR target.
 void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque,
                             const std::vector<Batch>& transparent) {
@@ -524,6 +529,7 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
     d.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
     d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &ci, 1, &d);
+    drawSky(pass, cmd, m_frameData, m_frameDataSize);
     if (!opaque.empty() || !transparent.empty()) {
         SDL_PushGPUFragmentUniformData(cmd, 0, m_frameData, m_frameDataSize);
         const auto planes = frustumPlanes(m_viewProj);

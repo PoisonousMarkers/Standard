@@ -215,6 +215,34 @@ float3 traceReflection(float3 P, float3 N, float3 V, float roughness, float nois
 }
 #endif
 
+// Contact shadows: march a short way towards the light through the depth buffer; a hit
+// means something small between the surface and the light that the shadow map missed.
+float contactShadow(float3 P, float3 N, float3 L, float noise) {
+#ifdef PROBE
+    return 1.0;
+#else
+    if (ContactParams.x < 0.5) return 1.0;
+    int steps = (int)ContactParams.z;
+    float len = ContactParams.y;
+    float3 start = P + N * 0.015 + L * 0.01;
+    [loop] for (int i = 0; i < steps; ++i) {
+        float t = (i + noise) / steps * len;
+        float3 ray = start + L * t;
+        float3 proj = projectToUv(ray, ViewProj);
+        if (any(proj.xy <= 0.0) || any(proj.xy >= 1.0) || proj.z <= 0.0) break;
+        float rayZ = linearDepth(proj.z);
+        float sceneZ = linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, proj.xy, 0).r);
+        float diff = rayZ - sceneZ;
+        if (diff > 0.004 + rayZ * 0.002 && diff < ContactParams.w) {
+            // Fade at the screen edges, where off-screen occluders would pop.
+            float2 edge = saturate(min(proj.xy, 1.0 - proj.xy) * 10.0);
+            return 1.0 - edge.x * edge.y;
+        }
+    }
+    return 1.0;
+#endif
+}
+
 float4 main(PSInput input) : SV_Target0 {
     Surface s = readSurface(input);
     float2 pixel = input.position.xy;
@@ -260,6 +288,7 @@ float4 main(PSInput input) : SV_Target0 {
             float atten = lightFalloff(dist, light.positionRadius.w, Ambient.w) * spotFactor(light, l);
             if (atten <= 0.0) continue;
             float shadow = sampleShadow(light, input.worldPos, normalize(input.normal), noise, 16);
+            if (shadow > 0.0) shadow *= contactShadow(input.worldPos, normalize(input.normal), l, noise);
             debugShadow = min(debugShadow, shadow);
             if (shadow <= 0.0) continue;
 
@@ -284,6 +313,7 @@ float4 main(PSInput input) : SV_Target0 {
             float NoL = dot(n, l);
             if (NoL > 0.0) {
                 float shadow = sampleSunShadow(input.worldPos, normalize(input.normal), noise, 16);
+                if (shadow > 0.0) shadow *= contactShadow(input.worldPos, normalize(input.normal), l, noise);
                 debugShadow = min(debugShadow, shadow);
                 if (shadow > 0.0) {
                     float3 h = normalize(l + v);
