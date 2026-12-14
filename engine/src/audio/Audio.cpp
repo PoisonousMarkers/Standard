@@ -56,8 +56,8 @@ SoundRef Audio::loadFile(const std::string& fullPath) {
 
 SoundRef Audio::load(const std::string& assetPath) { return loadFile(assets::path(assetPath)); }
 
-void Audio::play(const SoundRef& sound, float volume, float pitch) {
-    if (!m_device || !sound || sound->data().empty()) return;
+VoiceId Audio::play(const SoundRef& sound, float volume, float pitch) {
+    if (!m_device || !sound || sound->data().empty()) return kNoVoice;
     if (static_cast<int>(m_voices.size()) >= kMaxVoices) {
         SDL_DestroyAudioStream(m_voices.front().stream);
         m_voices.erase(m_voices.begin());
@@ -65,7 +65,7 @@ void Audio::play(const SoundRef& sound, float volume, float pitch) {
     SDL_AudioStream* stream = SDL_CreateAudioStream(&sound->spec(), &m_deviceSpec);
     if (!stream) {
         SD_WARN("SDL_CreateAudioStream failed: {}", SDL_GetError());
-        return;
+        return kNoVoice;
     }
     SDL_SetAudioStreamGain(stream, std::max(0.0f, volume) * m_master);
     if (pitch > 0.0f && std::abs(pitch - 1.0f) > 1e-3f) SDL_SetAudioStreamFrequencyRatio(stream, std::clamp(pitch, 0.01f, 100.0f));
@@ -74,9 +74,27 @@ void Audio::play(const SoundRef& sound, float volume, float pitch) {
     if (!SDL_BindAudioStream(m_device, stream)) {
         SD_WARN("SDL_BindAudioStream failed: {}", SDL_GetError());
         SDL_DestroyAudioStream(stream);
-        return;
+        return kNoVoice;
     }
-    m_voices.push_back({stream, sound});
+    VoiceId id = m_nextVoice++;
+    m_voices.push_back({id, stream, sound});
+    return id;
+}
+
+void Audio::stop(VoiceId voice) {
+    for (auto it = m_voices.begin(); it != m_voices.end(); ++it) {
+        if (it->id == voice) {
+            SDL_DestroyAudioStream(it->stream);
+            m_voices.erase(it);
+            return;
+        }
+    }
+}
+
+bool Audio::playing(VoiceId voice) const {
+    for (const Voice& v : m_voices)
+        if (v.id == voice) return true;
+    return false;
 }
 
 void Audio::stopAllSounds() {

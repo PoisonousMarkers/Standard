@@ -181,9 +181,9 @@ TEST_CASE("cancel and active are safe with any id") {
     CHECK_FALSE(tw.active(kNullTween));
     CHECK_FALSE(tw.active(12345));
     tw.cancel(12345);
-    float f = 0.0f;
+    float f = 0.0f, g = 0.0f; // separate targets: to() on the same target replaces
     TweenId a = tw.to(f, 1.0f, 1.0f);
-    TweenId b = tw.to(f, 1.0f, 1.0f);
+    TweenId b = tw.to(g, 1.0f, 1.0f);
     CHECK(a != b);
     CHECK(tw.active(a));
     tw.cancel(a);
