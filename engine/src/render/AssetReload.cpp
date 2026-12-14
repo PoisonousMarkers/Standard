@@ -71,6 +71,13 @@ void RendererHotReload::watchModel(Renderer& renderer, const std::string& assetP
             waitForGpu(renderer);
             std::swap(target->parts, fresh->parts); // old meshes and textures die with `fresh`
             target->bounds = fresh->bounds;
+            // Animators hold clip indices and pose buffers for the old skeleton; the new
+            // revision makes them look their clips up by name again (animation/Animator.cpp).
+            std::swap(target->skeleton, fresh->skeleton);
+            std::swap(target->animations, fresh->animations);
+            std::swap(target->restJointMatrices, fresh->restJointMatrices);
+            std::swap(target->restSkinMatrices, fresh->restSkinMatrices);
+            target->revision++;
             fresh.reset();
             SD_INFO("Reloaded model '{}' ({} parts)", assetPath, target->parts.size());
         },

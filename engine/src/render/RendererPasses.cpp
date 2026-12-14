@@ -249,7 +249,7 @@ void Renderer::passShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& 
             std::vector<Batch> visible;
             for (const Batch* b : casters)
                 if (boxInFrustum(planes, b->worldBounds)) visible.push_back(*b);
-            if (!visible.empty()) drawBatches(pass, cmd, visible, vp, false);
+            if (!visible.empty()) drawBatches(pass, cmd, visible, vp, false, 0, {m_shadowPipeline, m_skinnedShadowPipeline});
             m_stats.shadowDraws += static_cast<u32>(visible.size());
             SDL_EndGPURenderPass(pass);
         }
@@ -357,7 +357,7 @@ void Renderer::passSunShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch
         if (!visible.empty()) {
             SDL_BindGPUGraphicsPipeline(pass, m_sunShadowPipeline);
             SDL_BindGPUVertexStorageBuffers(pass, 0, &m_instanceBuffer, 1);
-            drawBatches(pass, cmd, visible, vp, false);
+            drawBatches(pass, cmd, visible, vp, false, 0, {m_sunShadowPipeline, m_skinnedSunShadowPipeline});
             m_stats.shadowDraws += static_cast<u32>(visible.size());
         }
         SDL_EndGPURenderPass(pass);
@@ -429,7 +429,7 @@ void Renderer::passProbe(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& op
                                                       {m_probe.texture, m_trilinearClamp},
                                                       {m_cascades.texture, m_pointClamp}};
             SDL_BindGPUFragmentSamplers(pass, 5, shared, 3);
-            drawBatches(pass, cmd, visible, vp, true, 0);
+            drawBatches(pass, cmd, visible, vp, true, 0, {m_probePipeline, m_skinnedProbePipeline});
             m_stats.probeDraws += static_cast<u32>(visible.size());
         }
         SDL_EndGPURenderPass(pass);
@@ -496,7 +496,7 @@ void Renderer::passPrepass(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& 
             if (boxInFrustum(planes, b.worldBounds)) visible.push_back(b);
         SDL_BindGPUGraphicsPipeline(pass, m_prepassPipeline);
         SDL_BindGPUVertexStorageBuffers(pass, 0, &m_instanceBuffer, 1);
-        drawBatches(pass, cmd, visible, m_viewProj, true, 0);
+        drawBatches(pass, cmd, visible, m_viewProj, true, 0, {m_prepassPipeline, m_skinnedPrepassPipeline});
     }
     SDL_EndGPURenderPass(pass);
 }
@@ -557,13 +557,14 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
             SDL_BindGPUGraphicsPipeline(pass, m_opaquePipeline);
             SDL_BindGPUVertexStorageBuffers(pass, 0, &m_instanceBuffer, 1);
             bindShared();
-            drawBatches(pass, cmd, visible, m_viewProj, true, 0);
+            drawBatches(pass, cmd, visible, m_viewProj, true, 0, {m_opaquePipeline, m_skinnedOpaquePipeline});
         }
         if (!transparent.empty()) {
             SDL_BindGPUGraphicsPipeline(pass, m_transparentPipeline);
             SDL_BindGPUVertexStorageBuffers(pass, 0, &m_instanceBuffer, 1);
             bindShared();
-            drawBatches(pass, cmd, transparent, m_viewProj, true, 0);
+            drawBatches(pass, cmd, transparent, m_viewProj, true, 0,
+                        {m_transparentPipeline, m_skinnedTransparentPipeline});
         }
     }
     SDL_EndGPURenderPass(pass);
