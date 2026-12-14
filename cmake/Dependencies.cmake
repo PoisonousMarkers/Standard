@@ -101,8 +101,24 @@ FetchContent_Declare(luau
   GIT_SHALLOW TRUE
   SOURCE_SUBDIR no-cmake) # added by hand below, to pass EXCLUDE_FROM_ALL
 
-FetchContent_MakeAvailable(SDL3 glm EnTT spdlog stb fastgltf nlohmann_json JoltPhysics luau)
+# --- Recast & Detour: navmesh build, path queries, crowds (zlib) -----------------
+# Added EXCLUDE_FROM_ALL so only the libraries the engine links (Recast, Detour,
+# DetourCrowd) are built, and SYSTEM so their headers raise no warnings in our code.
+set(RECASTNAVIGATION_DEMO OFF CACHE BOOL "" FORCE)
+set(RECASTNAVIGATION_TESTS OFF CACHE BOOL "" FORCE)
+set(RECASTNAVIGATION_EXAMPLES OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(recastnavigation
+  GIT_REPOSITORY https://github.com/recastnavigation/recastnavigation.git
+  GIT_TAG v1.6.0
+  GIT_SHALLOW TRUE
+  SOURCE_SUBDIR no-cmake) # added by hand below, to pass EXCLUDE_FROM_ALL
+
+FetchContent_MakeAvailable(SDL3 glm EnTT spdlog stb fastgltf nlohmann_json JoltPhysics luau recastnavigation)
 add_subdirectory(${luau_SOURCE_DIR} ${luau_BINARY_DIR} EXCLUDE_FROM_ALL SYSTEM)
+# Its CMakeLists still asks for CMake 3.0 policies, which CMake 4 refuses without this.
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+add_subdirectory(${recastnavigation_SOURCE_DIR} ${recastnavigation_BINARY_DIR} EXCLUDE_FROM_ALL SYSTEM)
+unset(CMAKE_POLICY_VERSION_MINIMUM)
 
 add_library(stb INTERFACE)
 target_include_directories(stb SYSTEM INTERFACE ${stb_SOURCE_DIR})

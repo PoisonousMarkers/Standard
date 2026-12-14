@@ -2,6 +2,7 @@
 // A scene is one game state (menu, level, game over...). The Application runs
 // exactly one active scene and can switch to another at the end of a frame.
 #include "core/Tween.h"
+#include "navigation/Navigation.h"
 #include "physics/PhysicsWorld.h"
 #include "scene/World.h"
 #include <memory>
@@ -37,6 +38,10 @@ public:
     // Application steps it after each fixedUpdate; it costs nothing until an
     // entity has a RigidBody + CollisionShape.
     PhysicsWorld& physics() { return m_physics; }
+    // AI navigation for this scene's world (navigation/Navigation.h): navmesh, path
+    // queries and NavAgent crowds. The Application steps it before the physics; it
+    // costs nothing until build() or load().
+    Navigation& navigation() { return m_navigation; }
     // Luau scripts of this scene's world (scripting/ScriptEngine.h). Created on first
     // use: by this call, or by the Application once an entity has a Script component.
     ScriptEngine& scripts();
@@ -45,8 +50,8 @@ public:
 
     // Script hooks. The Application calls them for the active scene, in this order
     // (call them yourself only for a scene you step by hand):
-    //   each fixed step: fixedUpdate(dt), scriptFixedUpdate(dt), physics().step(dt),
-    //                    scriptContacts()
+    //   each fixed step: fixedUpdate(dt), scriptFixedUpdate(dt), navigation().step(dt),
+    //                    physics().step(dt), scriptContacts()
     //   each frame:      update(dt), scriptUpdate(dt) ... scriptCollectDestroyed(),
     //                    world().flushDestroyed()
     // They do nothing (and create nothing) while no entity has a Script.
@@ -66,6 +71,7 @@ private:
     friend class Application;
     World m_world;
     PhysicsWorld m_physics{m_world}; // after m_world: destroyed first
+    Navigation m_navigation{m_world, m_physics};
     std::unique_ptr<ScriptEngine> m_scripts; // after both: destroyed before them
     ScriptEngine* activeScripts(); // nullptr while the scene has no Script component
     Application* m_app = nullptr;

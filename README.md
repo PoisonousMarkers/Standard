@@ -177,7 +177,7 @@ void update(float dt) override {
 
 ## Sandbox controls
 
-WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), T pop the player (tween), M fade music, C crossfade between two music loops, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, 1 back), 3 physics playground (WASD + mouse, Shift run, F or right mouse jump, Space or left mouse throw a ball, hold E to carry what you look at, F2 show physics shapes, R reset, F1 free camera, 1 back), 4 skeletal animation (Z idle, X walk, C wave: the middle figure cross-fades to that clip; Space pause, Up/Down speed, Left/Right fade time, F1 free camera, 1 back), 5 Luau scripts (Space throw a ball, R reset, 1 back; the scripts are in `sandbox/assets/scripts/`), 6 particle presets (Z X C V B N toggle the six emitters, Space a burst of sparks, F1 free camera, 1 back), Esc quit. `SD_SANDBOX_SCENE=walk`, `physics`, `anim`, `script`, `particles` or `title` picks the starting scene.
+WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), T pop the player (tween), M fade music, C crossfade between two music loops, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, 1 back), 3 physics playground (WASD + mouse, Shift run, F or right mouse jump, Space or left mouse throw a ball, hold E to carry what you look at, F2 show physics shapes, R reset, F1 free camera, 1 back), 4 skeletal animation (Z idle, X walk, C wave: the middle figure cross-fades to that clip; Space pause, Up/Down speed, Left/Right fade time, F1 free camera, 1 back), 5 Luau scripts (Space throw a ball, R reset, 1 back; the scripts are in `sandbox/assets/scripts/`), 6 particle presets (Z X C V B N toggle the six emitters, Space a burst of sparks, F1 free camera, 1 back), 7 navigation (WASD + mouse, Space jump, left mouse or G sends the blue agents to the point under the crosshair, B drops or lifts a barrier obstacle, F2 shows the navmesh and paths, 1 back; the orange agent follows you), Esc quit. `SD_SANDBOX_SCENE=walk`, `physics`, `anim`, `script`, `particles`, `nav` or `title` picks the starting scene.
 
 Command line: `--frames N` quits after N frames, `--capture out.png` saves the last frame, `--novsync`, `--hidden`, `--gpu-debug`. Set `SD_GPU_DRIVER=vulkan` or `direct3d12` to force a backend.
 
@@ -196,6 +196,7 @@ engine/src/
   app/       Application main loop and Scene base class
   debug/     free-fly camera
   physics/   rigid bodies, raycasts, contact events and a walking character controller (Jolt Physics, hidden behind sd:: types)
+  navigation/ navmesh building, path queries, NavAgent crowds, obstacles (Recast & Detour, hidden behind sd:: types)
   scripting/ Luau scripts on entities: Script component, ScriptEngine (sandbox, bindings, hot reload)
   audio/     WAV loading, one-shot sounds, looping music with fades and crossfades, ambience (SDL3 audio streams)
   assets/    asset paths and file loading, hot reload (AssetWatcher)
@@ -344,6 +345,35 @@ w.add<PhysicsJoint>(lamp, PhysicsJoint::distance(kNullEntity, 0.0f, 3.0f, {}, ce
 
 Jolt is compiled for SSE4.2 by default; configure with `-DSD_PHYSICS_AVX2=ON` if every target machine has AVX2.
 
+## Navigation
+
+AI navigation is [Recast & Detour](https://github.com/recastnavigation/recastnavigation) (zlib) behind the engine's own types. Every `Scene` has a `navigation()`; it costs nothing until a navmesh is built or loaded.
+
+```cpp
+void onEnter() override {
+    // ... level made of static bodies ...
+    NavMeshSettings s;                 // agentRadius 0.4, agentHeight 1.8, maxClimb 0.4, maxSlopeDegrees 45, cellSize 0.2
+    navigation().build(s);             // or navigation().load(Navigation::pathForScene("levels/yard.scene"))
+
+    m_guard = world().create(Transform{{0, 0, 5}});
+    world().add<NavAgent>(m_guard);    // radius, height, maxSpeed, acceleration, stoppingDistance, avoidance
+}
+
+void fixedUpdate(float) override {
+    if (navigation().arrived(m_guard))
+        if (auto p = navigation().randomPoint(world().get<Transform>(m_guard).position, 10.0f))
+            navigation().setDestination(m_guard, *p);
+}
+```
+
+- **Building:** `build(settings)` takes the triangles of every entity with a `Static` (non-sensor) `RigidBody` + `CollisionShape` (box, sphere, capsule, hull or mesh, on the layers in `settings.layerMask`), plus the meshes of `MeshRenderer` entities tagged `NavMeshSource` (level art without bodies; the CPU copy comes from the `MeshLibrary`). It runs synchronously over a grid of tiles (`tileSize` cells per side): tens of milliseconds for a small level. `save(path)` / `load(path)` write and read the built navmesh as a binary file; `Navigation::pathForScene("levels/a.scene")` is `levels/a.navmesh`, the place next to the scene. A loaded navmesh needs no geometry.
+- **Queries:** `findPath(from, to)` returns the corner points of the shortest walkable path (empty if either end is off the navmesh or the end can't be reached; pass `allowPartial` to get the way to the closest reachable point), `isReachable`, `nearestPoint(p)`, `randomPoint(centre, radius)` (reachable, within the radius; seeded with `setSeed`), `randomPoint()` anywhere, and `raycast(from, to)`, which walks the straight segment along the navmesh surface and reports the first wall or drop.
+- **Agents:** an entity with `Transform` + `NavAgent` joins a DetourCrowd at the next fixed step. `setDestination(e, point)`, `stop(e)`, `arrived(e)` (true within `stoppingDistance` of the destination, or as close as the navmesh allows, and while there is none), `velocity(e)`, `agentPath(e)`. The crowd steers agents along their corridors, avoids other agents (`avoidance`) and writes the `Transform` directly: the position is the feet, snapped to the navmesh surface, and the rotation turns toward the walking direction (`faceMovement`). This was picked over driving a `CharacterController` because it never leaves the navmesh and has no physics cost; give an agent a `Kinematic` body if it should push physics objects. Moving an agent's `Transform` yourself teleports it. Keep agents at the root of the hierarchy (their `Transform` is used as a world pose); put the visuals on children, as the sandbox does.
+- **Changes after the build:** tiles are rebuilt one by one at the next step (or at once with `updateTiles()`). `addBoxObstacle(centre, halfExtents, yaw)` / `addCylinderObstacle(base, radius, height)` carve a temporary obstacle (grown by the agent radius) into the tiles under it until `removeObstacle(id)`. With `settings.trackStatics` (on by default) a static body that is added, moved or removed rebuilds the tiles under its old and new bounds, so opening a door made of a static body reroutes agents. Tiles only exist inside the bounds of the build (`settings.bounds`, or the geometry's): add a margin there if the level will grow.
+- **Order:** the Application steps navigation after `Scene::fixedUpdate` and the scripts' `fixedUpdate` and before the physics step, profiled as "Navigation".
+- **Debug drawing:** `navigation().setDebugDraw(true)` (F2 in the sandbox's navigation scene) draws the navmesh polygons (blue, outer edges brighter), the obstacles (red) and every agent's path and destination (yellow) with `Renderer::drawLines`; `debugLines(out)` gives the same list without a renderer.
+- **Scripts:** `entity:addNavAgent(opts)`, `nav.findPath`, `nav.nearest`, `nav.randomPoint`, `nav.setDestination`, `nav.arrived`, `nav.stop` and more (see the API table under Scripting).
+
 ## Scripting
 
 Gameplay can be written in [Luau](https://luau.org) (MIT; the VM and compiler are built into the engine, game code never sees a Luau header). Give an entity a `Script` component with the path of a `.luau` file in the assets folder:
@@ -378,7 +408,7 @@ return Door
 
 A script file returns a table with any of `start(self)`, `fixedUpdate(self, dt)`, `update(self, dt)` (every rendered frame), `onContact(self, other, event)` and `destroy(self)`. `self` is a table that belongs to one entity: keep state in it; `self.entity` is the entity, and the other functions of the returned table can be called as `self:name()`. The file itself runs once and is shared by all entities that use it, and every file has its own globals.
 
-**Order.** In each fixed step: `Scene::fixedUpdate` (C++), then the scripts' `fixedUpdate`, then the physics step, then `onContact` for that step's contacts. Scripts therefore see what the C++ gameplay did, and the velocities and impulses they set are simulated in the same step. Per frame: `Scene::update`, then the scripts' `update`. `destroy(self)` runs at the end of the frame in which the entity was destroyed, while the entity is still valid. Nothing runs while the simulation is paused (the editor's edit mode). A `Scene` creates its `ScriptEngine` (`scene.scripts()`) when the first `Script` component shows up; scenes without scripts pay nothing.
+**Order.** In each fixed step: `Scene::fixedUpdate` (C++), then the scripts' `fixedUpdate`, then navigation (agents move), then the physics step, then `onContact` for that step's contacts. Scripts therefore see what the C++ gameplay did, and the velocities and impulses they set are simulated in the same step. Per frame: `Scene::update`, then the scripts' `update`. `destroy(self)` runs at the end of the frame in which the entity was destroyed, while the entity is still valid. Nothing runs while the simulation is paused (the editor's edit mode). A `Scene` creates its `ScriptEngine` (`scene.scripts()`) when the first `Script` component shows up; scenes without scripts pay nothing.
 
 **Errors and safety.** Compile and runtime errors go to the log as `scripts/door.luau:12: message` and never take the engine down. The instance that raised a runtime error is stopped until its file is reloaded; other instances keep running. Each call into a script has a time budget (`scripts().setCallBudget(seconds)`, default 0.1 s, 0 = no limit), so an endless loop becomes an error instead of a hang. Scripts are sandboxed: there is no `io`, `os.execute`, `loadstring` or `require`, the libraries are read-only, and `print` writes to the log. Calling anything on a destroyed entity raises a script error (`entity:valid()` asks first).
 
@@ -411,6 +441,10 @@ A script file returns a table with any of `start(self)`, `fixedUpdate(self, dt)`
 | `audio.play(path, volume?, pitch?)` | one-shot WAV from the assets folder; `true` if it started |
 | `e:addParticles(preset?)` | a `ParticleEmitter` from a built-in preset: `"fire"`, `"smoke"`, `"sparks"`, `"dust"`, `"rain"`, `"magic"` (none = the default emitter) |
 | `particles.emit(e, n)`, `particles.play(e)`, `particles.stop(e, clear?)`, `particles.playing(e)`, `particles.count(e)` | control the entity's emitter (see Particles); `emit` adds `n` particles at the next update, `stop` lets living particles fade out unless `clear` |
+| `e:addNavAgent(options?)` | a `NavAgent` (see Navigation); `options`: `radius`, `height`, `maxSpeed`, `acceleration`, `stoppingDistance`, `avoidance`, `faceMovement` |
+| `nav.findPath(from, to)`, `nav.isReachable(from, to)` | array of the path's corner points (empty when there is none); whether there is one |
+| `nav.nearest(point)`, `nav.randomPoint(centre?, radius?)`, `nav.raycast(from, to)` | closest navmesh point or `nil`; a random reachable point within `radius` of `centre` (anywhere without one); `nil` if the straight walk is clear, else `{point, normal, t}` |
+| `nav.setDestination(e, point)`, `nav.arrived(e)`, `nav.stop(e)`, `nav.velocity(e)` | drive a `NavAgent`; `setDestination` returns `false` if the entity has no `NavAgent` or the point is off the navmesh |
 | `log.info(...)`, `log.warn(...)`, `log.error(...)`, `print(...)` | to the engine log, prefixed `[script]` |
 | `onContact(self, other, event)` | `event.type` is `"begin"` or `"end"`; `point`, `normal` (from this entity toward `other`) and `speed` are set on `"begin"`. On `"end"`, `other` may already be destroyed |
 

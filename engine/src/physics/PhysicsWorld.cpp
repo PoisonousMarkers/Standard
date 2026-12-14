@@ -12,6 +12,7 @@
 #include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/TransformedShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
@@ -817,6 +818,33 @@ bool PhysicsWorld::sleeping(Entity e) const {
     const BodyRecord* rec = m_impl ? m_impl->find(e) : nullptr;
     if (!rec) return false;
     return rec->body.type == RigidBody::Type::Static || !m_impl->bodyInterface().IsActive(rec->id);
+}
+
+bool PhysicsWorld::bodyTriangles(Entity e, std::vector<vec3>& out) const {
+    const BodyRecord* rec = m_impl ? m_impl->find(e) : nullptr;
+    if (!rec) return false;
+    JPH::BodyLockRead lock(m_impl->system.GetBodyLockInterfaceNoLock(), rec->id);
+    if (!lock.Succeeded()) return false;
+    const JPH::Body& body = lock.GetBody();
+    const JPH::Shape* shape = body.GetShape();
+    JPH::Shape::GetTrianglesContext context;
+    shape->GetTrianglesStart(context, JPH::AABox::sBiggest(), JPH::Vec3(body.GetCenterOfMassPosition()),
+                             body.GetRotation(), JPH::Vec3::sOne());
+    constexpr int kBatch = JPH::Shape::cGetTrianglesMinTrianglesRequested * 4;
+    std::vector<JPH::Float3> verts(static_cast<size_t>(kBatch) * 3);
+    for (;;) {
+        const int n = shape->GetTrianglesNext(context, kBatch, verts.data());
+        if (n <= 0) break;
+        for (size_t i = 0; i < static_cast<size_t>(n) * 3; ++i) out.emplace_back(verts[i].x, verts[i].y, verts[i].z);
+    }
+    return true;
+}
+
+AABB PhysicsWorld::bodyBounds(Entity e) const {
+    const BodyRecord* rec = m_impl ? m_impl->find(e) : nullptr;
+    if (!rec) return {};
+    const JPH::AABox box = m_impl->bodyInterface().GetTransformedShape(rec->id).GetWorldSpaceBounds();
+    return {fromJolt(box.mMin), fromJolt(box.mMax)};
 }
 
 size_t PhysicsWorld::bodyCount() const { return m_impl ? m_impl->bodies.size() : 0; }
