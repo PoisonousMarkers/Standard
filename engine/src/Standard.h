@@ -6,6 +6,7 @@
 #include "audio/Audio.h"
 #include "core/Assert.h"
 #include "core/Log.h"
+#include "core/Tween.h"
 #include "debug/FreeCamera.h"
 #include "input/Input.h"
 #include "math/Geometry.h"
