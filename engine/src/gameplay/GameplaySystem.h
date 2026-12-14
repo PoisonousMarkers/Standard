@@ -18,6 +18,7 @@
 #include "gameplay/Action.h"
 #include "gameplay/GameData.h"
 #include "gameplay/GameState.h"
+#include "gameplay/GameplayComponents.h"
 #include "scene/World.h"
 #include <functional>
 #include <string>
@@ -82,6 +83,9 @@ public:
 
     // The node talk() would pick right now (for the editor's dialogue preview).
     const DialogueNode* pickTalkNode(const NpcDef& npc) const;
+    // When no show rule matches, this is a temporary node holding the npc's fallback line
+    // (id = fallbackId); it stays valid until the next pickShowNode call. nullptr if the
+    // npc has no fallback either.
     const DialogueNode* pickShowNode(const NpcDef& npc, const std::string& item) const;
 
     Entity findEntity(const std::string& name) const; // Name component, or Interactable id
@@ -89,6 +93,8 @@ public:
 private:
     void runAction(const Action& a);
     void playNode(const NpcDef& npc, const DialogueNode& node);
+    void say(const NpcDef& npc, const DialogueNode& node, ActionList then);
+    bool exhausted(const NpcDef& npc, const DialogueNode& node) const;
 
     GameplayHost& m_host;
     World* m_world = nullptr;
@@ -100,6 +106,10 @@ private:
     Entity m_areaEntity = kNullEntity;
     bool m_talking = false;
     float m_time = 0.0f;
+    mutable DialogueNode m_fallbackNode; // what pickShowNode returns for NpcDef::fallback
+    u64 m_session = 0;   // bumped by begin() / end(): callbacks from an older session do nothing
+    u64 m_sayId = 0;     // the latest GameplayHost::say; only its `done` ends busy()
+    int m_depth = 0;     // nested PlaySequence guard
 };
 
 } // namespace sd

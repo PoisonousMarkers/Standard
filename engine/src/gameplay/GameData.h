@@ -41,6 +41,9 @@ struct DialogueNode {
     NodeMode mode = NodeMode::Normal;
     std::vector<std::string> lines;
     ActionList actions;       // run after the last line
+    // Runtime only (not saved): set on the node handed to GameplayHost::say. A Cycle node
+    // plays one line per visit, so lines[i] there is voiced by voice/<id>_<voiceOffset+i+1>.wav.
+    int voiceOffset = 0;
 };
 
 // Played when the player uses one of `items` on the npc. First match wins.
