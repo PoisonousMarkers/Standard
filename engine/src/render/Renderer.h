@@ -107,6 +107,12 @@ struct Environment {
     float sunAngle = 0.53f;                  // apparent diameter in degrees: softer shadows, wider highlights
     bool sunShadows = true;
     float sunVolumetric = 1.0f;              // light shafts in the fog (0 = none)
+    // Sky: an atmosphere lit by the sun (Rayleigh + Mie single scattering) instead of
+    // clearColor. Needs the sun; also what reflections and bounce light see outdoors.
+    bool sky = false;
+    float skyIntensity = 1.0f;
+    float skyHaze = 1.0f;                    // aerosols: 0 crisp blue .. 4 hazy, bright horizon
+    vec3 groundColor{0.25f, 0.22f, 0.2f};    // sRGB albedo below the horizon
 
     // Reflection probe (also needs RenderSettings::reflectionProbe). The scene is captured
     // around probePosition, or around the camera when probeFollowsCamera is set. For a room,
@@ -266,6 +272,11 @@ private:
     void setupCascades(const std::vector<Batch>& opaque);
     void passSunShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
     void ensureCascades();
+    bool skyVisible() const {
+        return m_env.sky && m_env.sun && glm::length(m_env.sunDirection) > 1e-5f &&
+               m_settings.debugView == RenderSettings::Debug::None;
+    }
+    void drawSky(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const void* frameConstants, u32 size);
     void passPrepass(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
     void passSSAO(SDL_GPUCommandBuffer* cmd);
     void passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque, const std::vector<Batch>& transparent);
@@ -299,6 +310,7 @@ private:
     SDL_GPUGraphicsPipeline* m_fogBlurPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_probePipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_sunShadowPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_skyPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_probeFilterPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_taaPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_cameraFxPipeline = nullptr;
