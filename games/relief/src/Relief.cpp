@@ -171,7 +171,9 @@ public:
         if (!bind()) return broken();
         registerHooks();
         m_play.begin(world(), m_tw, m_data);
-        SD_INFO("RELIEF: {} entities", world().size());
+        int problems = lintActions();
+        SD_INFO("RELIEF: {} entities, scene and data actions {}", world().size(),
+                problems ? std::to_string(problems) + " problem(s)" : std::string("check out"));
 
         m_play.playSequence("start"); // the papers in your pocket, the clock at 5:40
 
@@ -234,6 +236,86 @@ public:
         for (const std::string& l : lint) SD_WARN("RELIEF data lint: {}", l);
         SD_INFO("RELIEF data: {} items, {} npcs, {} sequences, lint {}", m_data.items.size(), m_data.npcs.size(), m_data.sequences.size(),
                 lint.empty() ? std::string("clean") : std::to_string(lint.size()) + " problem(s)");
+    }
+
+    // Every action in the scene and the data, checked against what is really there: entity names,
+    // hook names and their parameters. GameData::lint cannot know these. Returns the number of problems.
+    int lintActions() {
+        int problems = 0;
+        auto bad = [&](const std::string& where, const std::string& what) {
+            SD_WARN("RELIEF lint: {}: {}", where, what);
+            ++problems;
+        };
+        auto check = [&](const std::string& where, const ActionList& actions) {
+            for (const Action& a : actions) {
+                switch (a.type) {
+                case ActionType::Show:
+                case ActionType::Hide:
+                case ActionType::Enable:
+                case ActionType::Disable:
+                case ActionType::Move:
+                case ActionType::Rotate:
+                case ActionType::TweenLight:
+                case ActionType::TweenEmissive:
+                    if (m_play.findEntity(a.target) == kNullEntity)
+                        bad(where, std::string(actionTypeName(a.type)) + " names an unknown entity '" + a.target + "'");
+                    break;
+                case ActionType::Hook: {
+                    if (!m_hooks.count(a.target)) {
+                        bad(where, "unknown hook '" + a.target + "'");
+                        break;
+                    }
+                    Entity e = a.target == "travel" || a.target == "light" ? world().findByName(a.text) : kNullEntity;
+                    if (a.target == "travel" && (e == kNullEntity || !world().has<PlayerStart>(e)))
+                        bad(where, "travel: no Player Start named '" + a.text + "'");
+                    if (a.target == "light" && (e == kNullEntity || !world().has<LightCtl>(e)))
+                        bad(where, "light: no ReliefLight named '" + a.text + "'");
+                    if (a.target == "advance" && (a.value < 1 || a.value > 11)) bad(where, "advance: value must be a step, 1 to 11");
+                    if (a.target == "openPanel" && a.text != "note" && a.text != "ledger" && a.text != "papers")
+                        bad(where, "openPanel: unknown panel '" + a.text + "'");
+                    if (a.target == "playIf") {
+                        Condition when(a.text);
+                        if (!when.valid()) bad(where, "playIf: condition \"" + a.text + "\": " + when.error());
+                        for (const std::string& id : a.lines)
+                            if (!m_data.findSequence(id)) bad(where, "playIf: unknown sequence '" + id + "'");
+                    }
+                    break;
+                }
+                default: break; // items, npcs and sequences: GameData::lint
+                }
+            }
+        };
+        for (const Sequence& q : m_data.sequences) check("sequence '" + q.id + "'", q.actions);
+        for (const NpcDef& npc : m_data.npcs) {
+            for (const DialogueNode& n : npc.talk) check("npc '" + npc.id + "' talk '" + n.id + "'", n.actions);
+            for (const ShowRule& r : npc.show) check("npc '" + npc.id + "' show '" + r.node.id + "'", r.node.actions);
+        }
+        for (auto [e, it] : world().view<Interactable>().each()) {
+            const Name* n = world().tryGet<Name>(e);
+            for (const UseRule& r : it.rules) {
+                std::string where = "interactable '" + (n ? n->value : it.id) + "'";
+                if (!r.when.valid()) bad(where, "condition \"" + r.when.source() + "\": " + r.when.error());
+                for (const std::string& item : r.items)
+                    if (item != "*" && !m_data.findItem(item)) bad(where, "unknown item '" + item + "'");
+                check(where, r.actions);
+            }
+        }
+        for (auto [e, npc] : world().view<NpcSpawn>().each())
+            if (!m_data.findNpc(npc.npc)) bad("NpcSpawn", "unknown npc '" + npc.npc + "'");
+        for (auto [e, t] : world().view<Trigger>().each()) {
+            const Name* n = world().tryGet<Name>(e);
+            std::string where = "trigger '" + (n ? n->value : std::string("?")) + "'";
+            if (!t.when.valid()) bad(where, "condition \"" + t.when.source() + "\": " + t.when.error());
+            check(where, t.actions);
+        }
+        // The sequences the code itself plays.
+        for (const char* id : {"start", "ring_out", "bell_seven"})
+            if (!m_data.findSequence(id)) bad("data", std::string("the sequence '") + id + "' is missing");
+        for (int n = 1; n <= 11; ++n)
+            if (!m_data.findSequence("seq_" + std::to_string(n))) bad("data", "the sequence 'seq_" + std::to_string(n) + "' is missing");
+        for (const char* id : {"wick", "tallow", "snuff", "flint"})
+            if (!m_data.findNpc(id)) bad("data", std::string("the npc '") + id + "' is missing");
+        return problems;
     }
 
     SerializeContext serializeContext() {
@@ -3409,6 +3491,9 @@ int exitCode() { return g_exitCode; }
 void setGameData(const GameData* data) { g_editorData = data; }
 
 void registerRelief() {
+    static bool done = false;
+    if (done) return;
+    done = true;
     registerBuiltinComponents();
     registerGameplayComponents();
     reflect<ReliefLight>("ReliefLight")
