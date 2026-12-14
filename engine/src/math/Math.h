@@ -62,8 +62,17 @@ inline quat fromYawPitch(float yaw, float pitch) {
 inline quat fromEuler(const vec3& radiansXYZ) { return quat(radiansXYZ); }
 
 // Rotation that makes -Z face `direction`.
+// When `direction` is (anti)parallel to `up`, a fallback up axis is used so the
+// result is always a valid unit rotation (e.g. looking straight up or down).
 inline quat lookRotation(const vec3& direction, const vec3& up = kUp) {
-    return glm::quatLookAtRH(glm::normalize(direction), up);
+    vec3 dir = glm::normalize(direction);
+    vec3 u = glm::normalize(up);
+    if (std::abs(glm::dot(dir, u)) > 0.9999f) {
+        // Match what pitching a default camera (facing -Z) would give: looking up, the
+        // top of the view points +Z; looking down, it points -Z.
+        u = std::abs(dir.z) < 0.9f ? vec3(0.0f, 0.0f, dir.y > 0.0f ? 1.0f : -1.0f) : vec3(1.0f, 0.0f, 0.0f);
+    }
+    return glm::normalize(glm::quatLookAtRH(dir, u));
 }
 
 inline mat4 perspective(float fovYRadians, float aspect, float zNear, float zFar) {

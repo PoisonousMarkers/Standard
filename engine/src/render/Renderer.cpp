@@ -396,9 +396,17 @@ void Renderer::endFrame() {
         SDL_CancelGPUCommandBuffer(cmd);
         return;
     }
-    if (!swapchain || swapWidth == 0 || swapHeight == 0) { // minimized
-        SDL_SubmitGPUCommandBuffer(cmd);
-        return;
+    const bool haveSwapchain = swapchain && swapWidth > 0 && swapHeight > 0;
+    if (!haveSwapchain) {
+        // Minimized or hidden window (e.g. --hidden). Still render offscreen when a
+        // capture is pending so headless tests work; otherwise skip the frame.
+        swapchain = nullptr;
+        swapWidth = static_cast<u32>(m_device.window().width());
+        swapHeight = static_cast<u32>(m_device.window().height());
+        if (m_capturePath.empty() || swapWidth == 0 || swapHeight == 0) {
+            SDL_SubmitGPUCommandBuffer(cmd);
+            return;
+        }
     }
     const bool offscreen = m_viewportSize.x > 0 && m_viewportSize.y > 0;
     const u32 width = offscreen ? static_cast<u32>(m_viewportSize.x) : swapWidth;
@@ -523,7 +531,7 @@ void Renderer::endFrame() {
     }
 
     // --- Present ---
-    if (!offscreen) {
+    if (!offscreen && haveSwapchain) {
         SDL_GPUBlitInfo blit{};
         blit.source.texture = m_colorTarget;
         blit.source.w = width;
@@ -535,7 +543,7 @@ void Renderer::endFrame() {
         blit.filter = SDL_GPU_FILTER_NEAREST;
         SDL_BlitGPUTexture(cmd, &blit);
     }
-    if (m_uiPass) m_uiPass(cmd, swapchain, swapWidth, swapHeight);
+    if (m_uiPass && haveSwapchain) m_uiPass(cmd, swapchain, swapWidth, swapHeight);
 
     if (m_capturePath.empty()) {
         SDL_SubmitGPUCommandBuffer(cmd);
