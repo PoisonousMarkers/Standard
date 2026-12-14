@@ -37,6 +37,7 @@
 #include "physics/PhysicsComponents.h"
 #include "render/DebugLine.h"
 #include "scene/World.h"
+#include <array>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -74,6 +75,11 @@ public:
 
     void setGravity(const vec3& g);
     const vec3& gravity() const { return m_gravity; } // default {0, -9.81, 0}
+    // Which layers meet at all, on top of each body's own layer / collidesWith masks:
+    // bit j of matrix[i] lets bodies on layer bit i collide with bodies on layer bit j
+    // (keep it symmetric). Default: everything. Project settings set it (ProjectSettings.h).
+    void setLayerCollisionMatrix(const std::array<u32, 32>& matrix);
+    const std::array<u32, 32>& layerCollisionMatrix() const { return m_layerMatrix; }
 
     // Advance the simulation by dt seconds (see the top of this file). The
     // Application does this for the active scene; call it yourself only for a
@@ -203,6 +209,11 @@ private:
     World* m_world;
     std::shared_ptr<Impl> m_impl;
     vec3 m_gravity{0.0f, -9.81f, 0.0f};
+    std::array<u32, 32> m_layerMatrix = [] {
+        std::array<u32, 32> m{};
+        m.fill(~0u);
+        return m;
+    }();
     std::vector<ContactEvent> m_contacts;
     std::function<void(const ContactEvent&)> m_contactCallback;
     std::vector<JointBreakEvent> m_jointBreaks;

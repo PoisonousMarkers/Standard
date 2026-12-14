@@ -1,0 +1,17 @@
+{
+  "format": "standard.project",
+  "version": 1,
+  "name": "Example Courtyard",
+  "startupScene": "scenes/example.scene.json",
+  "input": {
+    "move_forward": ["key:W", "key:Up", "pad:dpup"],
+    "move_back": ["key:S", "key:Down", "pad:dpdown"],
+    "move_left": ["key:A", "key:Left", "pad:dpleft"],
+    "move_right": ["key:D", "key:Right", "pad:dpright"],
+    "interact": ["mouse:Left", "key:E", "pad:a"]
+  },
+  "physics": {
+    "gravity": [0, -9.81, 0],
+    "fixedHz": 60
+  }
+}

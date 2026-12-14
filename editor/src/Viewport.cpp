@@ -5,6 +5,7 @@
 #include "GameplayWidgets.h"
 #include "ParticleWidgets.h"
 #include "physics/PhysicsComponents.h"
+#include "Theme.h"
 #include "ViewportOverlay.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -1098,7 +1099,28 @@ void drawViewport(Editor& ed) {
         dl->AddRectFilled(ImVec2(c.x - 8, c.y - 4), ImVec2(c.x + ts.x + 8, c.y + ts.y + 4), rgba(0, 0, 0, 0.6f), 4.0f);
         dl->AddText(c, rgba(1, 1, 1, std::min(1.0f, v.speedToast * 2.0f)), buf);
     }
-    if (ed.playing()) dl->AddRect(pos, ImVec2(pos.x + avail.x, pos.y + avail.y), rgba(1.0f, 0.6f, 0.2f, 0.8f), 0, 0, 2.0f);
+    if (ed.playing()) {
+        // Play mode frame in the preferences' tint colour (amber while paused), fading inwards.
+        const EditorPrefs& prefs = ed.prefs();
+        const bool paused = ed.mode() == Mode::Paused;
+        const ImVec4 pc = theme::palette().pause;
+        const vec3 c = paused ? vec3(pc.x, pc.y, pc.z)
+                              : prefs.playModeTint ? vec3(prefs.playTint[0], prefs.playTint[1], prefs.playTint[2]) : vec3(1.0f, 0.6f, 0.2f);
+        const float alphas[] = {0.9f, 0.35f, 0.15f, 0.06f};
+        for (int i = 0; i < 4; ++i) {
+            const float inset = (static_cast<float>(i) + 0.5f) * 1.5f * ui;
+            dl->AddRect(ImVec2(pos.x + inset, pos.y + inset), ImVec2(pos.x + avail.x - inset, pos.y + avail.y - inset), rgba(c.r, c.g, c.b, alphas[i]),
+                        0, 0, 1.5f * ui);
+        }
+        // Frame counter and speed under the hint (top-left).
+        char info[64];
+        if (ed.timeScale() != 1.0f)
+            std::snprintf(info, sizeof(info), "Frame %llu   %gx", static_cast<unsigned long long>(ed.playFrame()), ed.timeScale());
+        else std::snprintf(info, sizeof(info), "Frame %llu", static_cast<unsigned long long>(ed.playFrame()));
+        const ImVec2 ip(pos.x + 10.0f, pos.y + 8.0f + ImGui::GetTextLineHeightWithSpacing());
+        dl->AddText(ImVec2(ip.x + 1, ip.y + 1), rgba(0, 0, 0, 0.8f), info);
+        dl->AddText(ip, rgba(1, 1, 1, 0.7f), info);
+    }
     dl->PopClipRect();
     dl->ChannelsMerge();
     ImGui::End();

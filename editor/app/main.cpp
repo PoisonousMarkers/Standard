@@ -25,6 +25,10 @@
 // Scripts, animation and materials: --script-demo (a scripted entity selected, script errors in the
 // console), --anim-demo CLIP [--anim-time SECONDS] (the figure previews a clip; with a time, paused
 // there), --material-demo (a textured sphere selected).
+// Play tools: --play-here N (Play from Here after N frames), --pause-at N, --keep NAMES (mark them Keep
+// Changes once playing), --time-scale X. --history (a few undo steps, two undone, History panel shown),
+// --project-settings General|Input|Physics|Rendering [--bind-capture ACTION], --build-dialog, --build-demo
+// (the dialog streams a build), --build-now [--build-target T] [--build-out DIR] (a real build + copy).
 //
 // This app also registers a tiny example game so Play does something: entities
 // with Spin rotate, Bob makes them float, and the entity named "Player" moves
@@ -34,6 +38,8 @@
 #include <Standard.h>
 #include "Editor.h"
 #include "AnimationPreview.h"
+#include "BuildDialog.h"
+#include "ProjectSettingsPanel.h"
 #include "MaterialEditor.h"
 #include "ParticleWidgets.h"
 #include "ScriptTools.h"
@@ -77,6 +83,14 @@ public:
     void onEnter() override {
         for (auto [e, t, bob] : world().view<Transform, Bob>().each()) bob.baseY = t.position.y;
         m_player = world().findByName("Player");
+        // A PlayerStart puts the Player there (feet on its position), e.g. after Play from Here.
+        for (auto [e, t, ps] : world().view<Transform, PlayerStart>().each()) {
+            (void)ps;
+            if (m_player == kNullEntity || !world().valid(m_player) || world().parent(m_player) != kNullEntity) break;
+            Transform& pt = world().get<Transform>(m_player);
+            pt.position = vec3(world().worldMatrix(e)[3]) + vec3(0.0f, pt.scale.y * 0.5f, 0.0f);
+            break;
+        }
         if (g_editorData) {
             m_data = *g_editorData;
         } else {
@@ -167,8 +181,15 @@ public:
             t.position.y = bob.baseY + std::sin(m_time * bob.speed * math::kTau) * bob.height;
 
         if (m_player != kNullEntity && world().valid(m_player)) {
+            // Movement through the project's input actions (Project Settings > Input), WASD without them.
             Input& in = app().input();
-            vec3 move{in.axis(SDL_SCANCODE_A, SDL_SCANCODE_D), 0.0f, in.axis(SDL_SCANCODE_W, SDL_SCANCODE_S)};
+            const InputMap& map = app().inputMap();
+            auto axis = [&](const char* negative, const char* positive, Key fallbackNeg, Key fallbackPos) {
+                if (!map.find(negative) && !map.find(positive)) return in.axis(fallbackNeg, fallbackPos);
+                return (map.down(positive, in) ? 1.0f : 0.0f) - (map.down(negative, in) ? 1.0f : 0.0f);
+            };
+            vec3 move{axis("move_left", "move_right", SDL_SCANCODE_A, SDL_SCANCODE_D), 0.0f,
+                      axis("move_forward", "move_back", SDL_SCANCODE_W, SDL_SCANCODE_S)};
             if (glm::dot(move, move) > 0.0f) world().get<Transform>(m_player).position += glm::normalize(move) * 4.0f * dt;
         }
         if (app().input().pressedSinceLastStep(SDL_SCANCODE_ESCAPE)) app().quit(); // ends Play in the editor
@@ -455,8 +476,11 @@ void buildPhysicsDemo(editor::Editor& ed) {
 }
 
 // Scripted checks of the editor's commands (run with --self-test; exits 1 on failure).
+int g_selfTestFailures = 0;
+void runSelfTestFrames(editor::Editor& ed);
+
 void runSelfTest(editor::Editor& ed) {
-    int failures = 0;
+    int& failures = g_selfTestFailures;
     auto check = [&](bool ok, const char* what) {
         if (!ok) ++failures;
         if (ok) SD_INFO("self-test ok: {}", what);
@@ -1530,12 +1554,270 @@ void runSelfTest(editor::Editor& ed) {
         ed.destroy(b);
         w.flushDestroyed();
     }
+    // --- Play tools: Play from Here, game speed, Keep Changes ---
+    {
+        auto near = [](const vec3& a, const vec3& b) { return glm::length(a - b) < 1e-3f; };
+        World& w = ed.world();
+        const Entity relic = w.findByName("Relic"), keeper = w.findByName("Keeper"), player = w.findByName("Player");
+        const vec3 relicPos = w.get<Transform>(relic).position, keeperPos = w.get<Transform>(keeper).position;
+        const vec4 relicColor = w.get<MeshRenderer>(relic).material.color;
+        const int stepsBefore = ed.historySize();
+        ed.play();
+        World& pw = ed.world();
+        pw.get<Transform>(relic).position += vec3(1.0f, 2.0f, 3.0f);
+        pw.get<MeshRenderer>(relic).material.color = vec4(0.1f, 0.9f, 0.2f, 1.0f);
+        pw.get<Transform>(keeper).position.y += 4.0f; // not kept
+        ed.select(relic);
+        check(ed.runCommand("play.keepChanges") && ed.keepsChanges(relic) && !ed.keepsChanges(keeper), "keep changes: marks the selection");
+        const vec3 keptPos = pw.get<Transform>(relic).position;
+        pw.get<Transform>(relic).position.x += 0.5f; // values at Stop are what is kept
+        ed.stop();
+        World& ew = ed.world();
+        check(near(ew.get<Transform>(relic).position, keptPos + vec3(0.5f, 0.0f, 0.0f)) &&
+                  near(vec3(ew.get<MeshRenderer>(relic).material.color), vec3(0.1f, 0.9f, 0.2f)) && near(ew.get<Transform>(keeper).position, keeperPos),
+              "keep changes: applied after Stop, only to the kept entity");
+        check(ed.historySize() == stepsBefore + 1 && ed.historyLabel(ed.historyPosition()).find("Keep Play Mode Changes") != std::string::npos &&
+                  ed.dirty() && ed.keptEntities().empty(),
+              "keep changes: one undo step");
+        ed.undo();
+        check(near(ed.world().get<Transform>(relic).position, relicPos) && near(vec3(ed.world().get<MeshRenderer>(relic).material.color), vec3(relicColor)),
+              "keep changes: undo restores the edit values");
+        ed.redo();
+        check(near(ed.world().get<Transform>(relic).position, keptPos + vec3(0.5f, 0.0f, 0.0f)), "keep changes: redo");
+        ed.undo();
+
+        // Game speed is applied while playing and kept between plays; the app runs at 1x in Edit mode.
+        ed.setTimeScale(0.5f);
+        ed.play();
+        check(ed.app().timeScale() == 0.5f && ed.playFrame() == 0, "game speed: applied on Play; the frame counter starts at 0");
+        check(ed.runCommand("play.faster") && ed.timeScale() == 1.0f && ed.app().timeScale() == 1.0f, "game speed: faster command");
+        ed.setTimeScale(0.25f);
+        ed.stop();
+        check(ed.app().timeScale() == 1.0f && ed.timeScale() == 0.25f, "game speed: reset on Stop, remembered for the next Play");
+        ed.setTimeScale(1.0f);
+
+        // Play from Here: no PlayerStart -> only the camera; with one -> it goes under the view.
+        editor::Editor::ViewportState& v = ed.viewport();
+        const Camera savedView = v.camera;
+        const float savedYaw = v.yaw, savedPitch = v.pitch;
+        v.camera.position = {1.5f, 3.0f, 2.0f};
+        v.yaw = 0.6f;
+        v.pitch = -0.3f;
+        v.camera.rotation = math::fromYawPitch(v.yaw, v.pitch);
+        ed.playFromHere();
+        check(ed.playing() && near(ed.app().scene()->camera.position, v.camera.position) &&
+                  near(ed.world().get<Transform>(player).position, w.get<Transform>(player).position),
+              "play from here: the game camera starts at the view (no PlayerStart)");
+        ed.stop();
+        const Entity start = ed.createEntity("empty");
+        ed.world().get<Name>(start).value = "Player Start";
+        ed.world().add<PlayerStart>(start);
+        ed.world().get<Transform>(start).position = {0.0f, 0.0f, 6.0f};
+        ed.playFromHere();
+        {
+            World& pw2 = ed.world();
+            const vec3 at = vec3(pw2.worldMatrix(start)[3]);
+            const vec3 feet = pw2.get<Transform>(player).position - vec3(0.0f, pw2.get<Transform>(player).scale.y * 0.5f, 0.0f);
+            check(ed.playing() && std::abs(at.x - 1.5f) < 1e-3f && std::abs(at.z - 2.0f) < 1e-3f && at.y < 0.1f &&
+                      std::abs(pw2.get<PlayerStart>(start).yaw - math::degrees(0.6f)) < 1e-2f && near(feet, at),
+                  "play from here: the PlayerStart goes on the ground under the view, the game spawns the player there");
+        }
+        ed.stop();
+        check(near(ed.world().get<Transform>(start).position, vec3(0.0f, 0.0f, 6.0f)), "play from here: the edit scene is unchanged");
+        ed.undo(); // the PlayerStart entity
+        ed.world().flushDestroyed();
+        v.camera = savedView;
+        v.yaw = savedYaw;
+        v.pitch = savedPitch;
+        check(ed.commands().find("play.fromHere") && ed.commands().find("play.fromHere")->chord == (ImGuiMod_Ctrl | ImGuiKey_F5),
+              "play from here: Ctrl+F5");
+    }
+
+    // --- History: jump back several steps and forward again; the saved state is marked ---
+    {
+        check(ed.saveSceneAs(tmp), "history: save");
+        const int saved = ed.historyPosition();
+        check(ed.savedHistoryPosition() == saved, "history: the saved state is marked");
+        const size_t n0 = count();
+        Entity a = ed.createEntity("cube");
+        ed.world().get<Name>(a).value = "History A";
+        ed.createEntity("sphere");
+        ed.createEntity("light");
+        const int now = ed.historyPosition();
+        check(now == saved + 3 && count() == n0 + 3 && ed.historyLabel(now) == "Create light" && ed.historyLabel(now - 2) == "Create cube",
+              "history: labels per step");
+        ed.jumpToHistory(saved);
+        check(ed.historyPosition() == saved && count() == n0 && ed.historySize() == now && !ed.dirty(), "history: jump back three steps (clean again)");
+        check(ed.historyLabel(saved + 3) == "Create light" && ed.historyLabel(saved + 1) == "Create cube", "history: redo steps keep their labels");
+        ed.jumpToHistory(saved + 2);
+        check(ed.historyPosition() == saved + 2 && count() == n0 + 2 && ed.dirty(), "history: jump forward two");
+        ed.jumpToHistory(now);
+        check(ed.historyPosition() == now && count() == n0 + 3 && ed.world().findByName("History A") != kNullEntity, "history: jump to the newest step");
+        ed.jumpToHistory(saved + 1);
+        ed.createEntity("plane"); // a new step drops the redo steps
+        check(ed.historySize() == saved + 2 && ed.savedHistoryPosition() == saved, "history: a new step drops the redo steps");
+        ed.jumpToHistory(saved);
+        ed.createEntity("cube");
+        ed.jumpToHistory(saved + 1);
+        check(ed.savedHistoryPosition() == saved && ed.commands().find("window.history"), "history: window.history command");
+        ed.jumpToHistory(saved);
+        check(count() == n0, "history: back to the saved state");
+    }
+
+    // --- Project settings: press to bind, save / load round trip, applied to the app ---
+    {
+        namespace fs = std::filesystem;
+        const std::string path = ed.projectPath();
+        std::string original;
+        const bool hadFile = fs::exists(path);
+        if (hadFile) {
+            std::ifstream f(path, std::ios::binary);
+            original.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+        }
+        ProjectSettings& p = ed.project();
+        p.input.add("selftest_jump");
+        editor::beginBindCapture(ed, "selftest_jump");
+        SDL_Event key{};
+        key.type = SDL_EVENT_KEY_DOWN;
+        key.key.scancode = SDL_SCANCODE_SPACE;
+        key.key.down = true;
+        check(editor::bindCaptureActive() && ed.onEvent(key) && !editor::bindCaptureActive(), "project: press to bind takes the key");
+        editor::beginBindCapture(ed, "selftest_jump");
+        SDL_Event pad{};
+        pad.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+        pad.gbutton.button = SDL_GAMEPAD_BUTTON_SOUTH;
+        pad.gbutton.down = true;
+        ed.onEvent(pad);
+        editor::beginBindCapture(ed, "selftest_jump");
+        SDL_Event esc{};
+        esc.type = SDL_EVENT_KEY_DOWN;
+        esc.key.scancode = SDL_SCANCODE_ESCAPE;
+        ed.onEvent(esc);
+        const InputAction* jump = p.input.find("selftest_jump");
+        check(jump && jump->bindings.size() == 2 && jump->bindings[0] == InputBinding::key(SDL_SCANCODE_SPACE) &&
+                  jump->bindings[1] == InputBinding::gamepad(SDL_GAMEPAD_BUTTON_SOUTH) && !editor::bindCaptureActive(),
+              "project: key and gamepad bindings; Esc cancels");
+        p.gravity = {0.0f, -3.5f, 0.0f};
+        p.setLayersCollide(4, 1, false);
+        ed.projectChanged();
+        Input& in = ed.app().input();
+        in.beginFrame();
+        in.onKey(SDL_SCANCODE_SPACE, true);
+        check(ed.app().inputMap().pressed("selftest_jump", in) && std::abs(ed.app().scene()->physics().gravity().y + 3.5f) < 1e-4f,
+              "project: applied to the app (input map, gravity)");
+        in.onKey(SDL_SCANCODE_SPACE, false);
+        in.beginFrame();
+        check(ed.projectDirty() && ed.saveProject() && !ed.projectDirty(), "project: saved");
+        ProjectSettings loaded;
+        check(loaded.load(path) && loaded == ed.project() && !loaded.layersCollide(1, 4), "project: save / load round trip");
+        ed.play();
+        check(std::abs(ed.app().scene()->physics().gravity().y + 3.5f) < 1e-4f, "project: the play scene gets the project's gravity");
+        ed.stop();
+        check(ed.commands().find("window.projectSettings") && ed.commands().find("build.dialog"), "project: commands");
+        // Put the file back as it was.
+        if (hadFile) {
+            std::ofstream f(path, std::ios::binary | std::ios::trunc);
+            f << original;
+        } else {
+            fs::remove(path);
+        }
+        ed.reloadProject();
+        check(!ed.project().input.find("selftest_jump") && std::abs(ed.app().scene()->physics().gravity().y + 9.81f) < 1e-3f,
+              "project: reloaded from disk");
+    }
     std::remove(tmp.c_str());
-    SD_INFO("self-test {} ({} failures)", failures ? "FAILED" : "passed", failures);
-    editor::clearPrefabCache();
-    editor::clearMaterialPreviews();
-    editor::stopAnimationPreview(ed);
-    std::exit(failures ? 1 : 0);
+    // The rest needs frames to pass (a step, a build's output): runSelfTestFrames.
+    runSelfTestFrames(ed);
+}
+
+// Checks that run over frames, then exit.
+void runSelfTestFrames(editor::Editor& ed) {
+    auto check = [](bool ok, const char* what) {
+        if (!ok) ++g_selfTestFailures;
+        if (ok) SD_INFO("self-test ok: {}", what);
+        else SD_ERROR("self-test FAILED: {}", what);
+    };
+    struct State {
+        int phase = 0;
+        u64 frame = 0;
+        u64 stepFrame = 0;
+        u64 startedAt = 0;
+        double startCallMs = 0.0;
+        std::chrono::steady_clock::time_point cancelAt{};
+    };
+    auto st = std::make_shared<State>();
+    ed.setFrameHook([st, check](editor::Editor& ed) {
+        ++st->frame;
+        switch (st->phase) {
+        case 0: // pause and step
+            ed.play();
+            ed.pause(true);
+            st->stepFrame = ed.playFrame();
+            ed.step();
+            st->phase = 1;
+            return true;
+        case 1:
+            check(ed.mode() == editor::Mode::Paused && ed.playFrame() == st->stepFrame + 1, "pause / step: Step advances exactly one frame");
+            st->phase = 2;
+            return true;
+        case 2: {
+            check(ed.playFrame() == st->stepFrame + 1, "pause / step: nothing runs while paused");
+            ed.stop();
+            ed.showBuildDialog(true);
+            const auto t0 = std::chrono::steady_clock::now();
+            const bool started = editor::startBuildCommand(
+                ed, {{"cmake", "-E", "echo", "selftest-build-line"}, {"cmake", "-E", "sleep", "1"}, {"cmake", "--version"}}, "Self-test command");
+            st->startCallMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            check(started && editor::buildRunner().running(), "build: a command starts in the background");
+            st->startedAt = st->frame;
+            st->phase = 3;
+            return true;
+        }
+        case 3: {
+            if (editor::buildRunner().running() && st->frame - st->startedAt < 2000) return true;
+            editor::updateBuild(ed);
+            const auto& log = editor::buildLog();
+            bool echo = false, version = false;
+            for (const std::string& l : log) {
+                echo = echo || l == "selftest-build-line";
+                version = version || l.rfind("cmake version", 0) == 0;
+            }
+            bool inConsole = false;
+            {
+                std::lock_guard lock(editor::capturedLogMutex());
+                for (const editor::LogLine& l : editor::capturedLog()) inConsole = inConsole || (l.source == "Build" && l.text == "selftest-build-line");
+            }
+            check(editor::buildRunner().state() == editor::BuildRunner::State::Succeeded && echo && version,
+                  "build: the commands' output streams into the dialog");
+            check(inConsole, "build: output lines reach the Console with source \"Build\"");
+            SD_INFO("self-test: build start call {:.1f} ms, {} frames while it ran", st->startCallMs, st->frame - st->startedAt);
+            check(st->startCallMs < 250.0 && st->frame - st->startedAt >= 3,
+                  "build: the UI keeps running while the command does (no blocking)");
+            editor::startBuildCommand(ed, {{"cmake", "-E", "sleep", "20"}}, "Self-test cancel");
+            st->cancelAt = std::chrono::steady_clock::now();
+            st->phase = 4;
+            return true;
+        }
+        case 4:
+            editor::buildRunner().cancel();
+            st->phase = 5;
+            return true;
+        case 5:
+            if (editor::buildRunner().running() && std::chrono::steady_clock::now() - st->cancelAt < std::chrono::seconds(15)) return true;
+            check(editor::buildRunner().state() == editor::BuildRunner::State::Cancelled &&
+                      std::chrono::steady_clock::now() - st->cancelAt < std::chrono::seconds(10),
+                  "build: Cancel stops the process");
+            check(!editor::buildTargets(editor::buildConfig().buildDir).empty(), "build: lists the build folder's targets");
+            break;
+        }
+        const int failures = g_selfTestFailures;
+        SD_INFO("self-test {} ({} failures)", failures ? "FAILED" : "passed", failures);
+        editor::shutdownBuild();
+        editor::clearPrefabCache();
+        editor::clearMaterialPreviews();
+        editor::stopAnimationPreview(ed);
+        std::exit(failures ? 1 : 0);
+    });
 }
 
 } // namespace
@@ -1562,6 +1844,12 @@ int main(int argc, char** argv) {
     // First run: there is no example scene yet; onStart builds it.
     if (!sceneGiven && !std::filesystem::exists(std::filesystem::path(options.projectDir) / options.openScene)) options.openScene.clear();
     bool selfTest = false;
+    // Play tools, history, project settings and build captures (see the comment at the top).
+    bool historyDemo = false, buildDemo = false, buildDialog = false, buildNow = false;
+    std::string buildTarget, buildOut;
+    std::string projectSection, keepNames, bindCapture;
+    int playHereFrame = 0, pauseFrame = 0;
+    float timeScale = 0.0f;
     for (int i = 1; i < argc; ++i)
         if (!std::strcmp(argv[i], "--self-test")) selfTest = true;
     std::string selectName, selectMany, hideNames, lockNames, gameDataTab, palette, paletteQuery, theme, notifyText, menu;
@@ -1644,6 +1932,18 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--anim-demo") && i + 1 < argc) animDemo = argv[++i];
         else if (!std::strcmp(argv[i], "--anim-time") && i + 1 < argc) animTime = static_cast<float>(std::atof(argv[++i]));
         else if (!std::strcmp(argv[i], "--material-demo")) materialDemo = true;
+        else if (!std::strcmp(argv[i], "--history")) historyDemo = true;
+        else if (!std::strcmp(argv[i], "--project-settings") && i + 1 < argc) projectSection = argv[++i];
+        else if (!std::strcmp(argv[i], "--build-dialog")) buildDialog = true;
+        else if (!std::strcmp(argv[i], "--bind-capture") && i + 1 < argc) bindCapture = argv[++i];
+        else if (!std::strcmp(argv[i], "--build-demo")) buildDemo = buildDialog = true;
+        else if (!std::strcmp(argv[i], "--build-now")) buildNow = buildDialog = true;
+        else if (!std::strcmp(argv[i], "--build-target") && i + 1 < argc) buildTarget = argv[++i];
+        else if (!std::strcmp(argv[i], "--build-out") && i + 1 < argc) buildOut = argv[++i];
+        else if (!std::strcmp(argv[i], "--play-here") && i + 1 < argc) playHereFrame = std::atoi(argv[++i]);
+        else if (!std::strcmp(argv[i], "--pause-at") && i + 1 < argc) pauseFrame = std::atoi(argv[++i]);
+        else if (!std::strcmp(argv[i], "--keep") && i + 1 < argc) keepNames = argv[++i];
+        else if (!std::strcmp(argv[i], "--time-scale") && i + 1 < argc) timeScale = static_cast<float>(std::atof(argv[++i]));
     }
     // The self-test must not touch the user's preferences (recent scenes etc.).
     if (selfTest && options.prefsPath.empty())
@@ -1842,6 +2142,50 @@ int main(int argc, char** argv) {
         if (!notifyText.empty()) ed.notify(notifyText, editor::NotifyKind::Success);
         if (!menu.empty()) ed.openMenu(menu);
         if (simulate) editor::setParticleSimulation(ed, true);
+        if (historyDemo) {
+            // A few steps, two of them undone (they show as redo steps).
+            World& w = ed.world();
+            Entity crate = ed.createEntity("cube");
+            ed.recordUndo("Rename Entity");
+            w.get<Name>(crate).value = "Crate";
+            ed.recordUndo("Edit Transform.Position");
+            w.get<Transform>(crate).position = {2.0f, 0.5f, 2.0f};
+            ed.markDirty();
+            ed.duplicateSelection();
+            ed.createEntity("light");
+            ed.setSelection({crate});
+            ed.deleteSelection();
+            ed.jumpToHistory(ed.historyPosition() - 2);
+            editor::panels().history = true;
+        }
+        if (!projectSection.empty()) ed.showProjectSettings(true, projectSection);
+        if (!bindCapture.empty()) editor::beginBindCapture(ed, bindCapture);
+        if (timeScale > 0.0f) ed.setTimeScale(timeScale);
+        if (buildDialog) ed.showBuildDialog(true);
+        if (!buildTarget.empty()) editor::buildConfig().target = buildTarget;
+        if (!buildOut.empty()) editor::buildConfig().outputDir = buildOut;
+        if (buildNow) editor::startBuild(ed);
+        if (buildDemo) {
+            editor::buildConfig().target = "sandbox";
+            editor::startBuildCommand(ed, {{"cmake", "--build", editor::buildConfig().buildDir, "--target", "sandbox"}, {"cmake", "--version"}},
+                                      "Build sandbox (Debug)");
+        }
+        if (playHereFrame > 0 || pauseFrame > 0 || !keepNames.empty()) {
+            ed.setFrameHook([=, frame = 0, kept = false](editor::Editor& ed) mutable {
+                ++frame;
+                if (frame == playHereFrame) ed.playFromHere();
+                if (!kept && ed.playing() && !keepNames.empty()) {
+                    // Move the kept entities a little so the capture shows a change worth keeping.
+                    const std::vector<Entity> list = named(ed, keepNames);
+                    for (Entity e : list) ed.world().get<Transform>(e).position.y += 0.6f;
+                    ed.setSelection(list);
+                    ed.keepChanges(list);
+                    kept = true;
+                }
+                if (frame == pauseFrame && ed.playing()) ed.pause(true);
+                return true;
+            });
+        }
         if (selfTest) runSelfTest(ed);
     };
 

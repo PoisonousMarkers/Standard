@@ -228,6 +228,15 @@ void entityContextMenu(Editor& ed, Entity e) {
         if (ImGui::MenuItem("Revert All to Prefab", nullptr, false, !ed.playing())) st.prefabAction = {2, instance};
         if (ImGui::MenuItem("Unpack Prefab", nullptr, false, !ed.playing())) st.prefabAction = {3, instance};
     }
+    if (ed.playing()) {
+        // Play mode: copy what the game did to these entities back into the edit scene on Stop.
+        ImGui::Separator();
+        bool all = true;
+        for (Entity s : ed.selection()) all = all && ed.keepsChanges(s);
+        if (ImGui::MenuItem(theme::fonts().icons ? ICON_FA_THUMBTACK "  Keep Changes on Stop" : "Keep Changes on Stop", nullptr, all && count > 0))
+            ed.keepChanges(ed.selection(), !all);
+        ImGui::SetItemTooltip("When Play stops, the component values these entities have then are copied into the edit scene (one undo step)");
+    }
     ImGui::Separator();
     // Editor-only flags (not saved with the scene).
     const bool hidden = ed.hiddenSelf(e), locked = ed.lockedSelf(e);
@@ -460,6 +469,11 @@ void drawEntityNode(Editor& ed, Entity e, bool tree) {
         }
     } else {
         entityMarkers(world, e);
+        if (ed.playing() && ed.keepsChanges(e)) {
+            ImGui::SameLine();
+            ImGui::TextColored(theme::palette().play, "%s", theme::fonts().icons ? ICON_FA_THUMBTACK " keep" : "[keep]");
+            ImGui::SetItemTooltip("Keep Changes: this entity's values go back to the edit scene when Play stops");
+        }
         // Eye (hide in the editor) and padlock (not pickable in the viewport), against the right edge.
         const float size = rmax.y - rmin.y;
         const bool rowHovered = ImGui::IsWindowHovered() && io.MousePos.y >= rmin.y && io.MousePos.y < rmax.y &&

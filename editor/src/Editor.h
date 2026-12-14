@@ -318,6 +318,56 @@ public:
     void stop();
     void step();
 
+    // --- Play tools (PlayTools.cpp) ---
+    // Play with the game camera at the editor camera, and the scene's PlayerStart (if it
+    // has one) on the ground below it, so games that spawn the player there start here.
+    // Without a PlayerStart only the camera moves (a toast says so). Edit mode only.
+    void playFromHere();
+    // Game speed while playing (Application::setTimeScale), 0.05..4. Kept between plays.
+    float timeScale() const { return m_timeScale; }
+    void setTimeScale(float scale);
+    // Fixed simulation steps since Play started (0 in Edit mode). Step adds exactly one.
+    u64 playFrame() const;
+    // Seconds of game time since Play started (playFrame() * fixed step).
+    double playSeconds() const;
+    // "Keep Changes" (play mode): when Play stops, the component values these entities have
+    // then are copied into the edit scene as one undo step. Entities created while playing
+    // can't be kept (they don't exist in the edit scene).
+    void keepChanges(const std::vector<Entity>& entities, bool keep = true);
+    bool keepsChanges(Entity e) const;
+    const std::vector<Entity>& keptEntities() const { return m_keep; }
+
+    // --- History (HistoryPanel.cpp) ---
+    // Positions: 0 is the oldest state kept (the scene as opened, unless more than the
+    // undo limit happened since), k is the state after the k-th recorded step. Undo and
+    // redo move the current position; recording a new step drops the redo steps.
+    int historySize() const { return static_cast<int>(m_undo.size() + m_redo.size()); }
+    int historyPosition() const { return static_cast<int>(m_undo.size()); }
+    std::string historyLabel(int position) const; // the step that leads to `position` (1..historySize())
+    // Where the saved file is in the history, -1 if that state is gone (or never was: unsaved scene).
+    int savedHistoryPosition() const { return m_savedStep; }
+    // Undo or redo as many steps as it takes to reach `position` (no-op while playing).
+    void jumpToHistory(int position);
+
+    // --- Project settings (ProjectSettingsPanel.cpp): <project>/project.json ---
+    // Not part of the scene or its undo history; saved on their own (shortly after a change).
+    ProjectSettings& project() { return m_project; }
+    std::string projectPath() const;
+    // Call after changing project(): applies it to the app (input map, gravity, layers,
+    // timestep; render defaults only when `render`) and saves it a moment later.
+    void projectChanged(bool render = false);
+    bool saveProject();
+    bool reloadProject();
+    bool projectDirty() const;
+    void showProjectSettings(bool show = true, const std::string& section = {});
+    bool projectSettingsVisible() const { return m_showProject; }
+    const std::string& projectSection() const { return m_projectSection; }
+    void setProjectSection(const std::string& section) { m_projectSection = section; }
+
+    // --- Build (BuildDialog.cpp) ---
+    void showBuildDialog(bool show = true) { m_showBuild = show; }
+    bool buildDialogVisible() const { return m_showBuild; }
+
     // --- Console (Console.cpp) ---
     void clearLog();
     void showConsole(); // opens the Console window and brings it to the front
@@ -348,6 +398,9 @@ public:
     // Forget unsaved changes, so the next open / new scene doesn't ask first.
     void discardChanges() { m_dirty = false; }
     RemoteControl* remote() { return m_remote.get(); }
+    // Called at the end of every frame until it returns false: scripted tests and captures
+    // that need frames to pass (a step to run, a build to stream its output).
+    void setFrameHook(std::function<bool(Editor&)> hook) { m_frameHook = std::move(hook); }
 
     // --- Viewport (Viewport.cpp) ---
     struct ViewportState {
@@ -527,6 +580,29 @@ private:
     std::vector<std::string> m_undoLabels, m_redoLabels;
     std::string m_undoMergeKey;
     std::string m_savedState; // snapshot() when the scene was last opened, created or saved
+    int m_savedStep = 0;      // history position of m_savedState (-1: not in the history)
+
+    // Play tools (PlayTools.cpp)
+    float m_timeScale = 1.0f;
+    u64 m_playStartSteps = 0;      // app fixedSteps when Play started
+    bool m_playFromHere = false;   // the next play() starts at the editor camera
+    std::vector<Entity> m_keep;    // Keep Changes
+    void preparePlayFromHere(Scene& scene); // before the play scene's onEnter
+    struct KeptValues {
+        Entity entity = kNullEntity;
+        std::vector<std::pair<std::string, std::string>> components; // name, JSON
+    };
+    std::vector<KeptValues> captureKeptChanges();       // from the play world, before Stop
+    void applyKeptChanges(const std::vector<KeptValues>& kept); // into the edit world, after Stop
+
+    // Project settings (ProjectSettingsPanel.cpp)
+    ProjectSettings m_project;
+    std::string m_projectSaved;   // JSON as last loaded / saved
+    float m_projectSaveTimer = -1.0f; // seconds until the pending autosave (-1: none)
+    bool m_showProject = false;
+    std::string m_projectSection;
+    void updateProjectAutosave(float dt);
+    bool m_showBuild = false;
 
     ViewportState m_view;
     std::optional<RenderSettings> m_userRenderSettings; // the user's settings while the view's overrides are applied
@@ -577,6 +653,7 @@ private:
     // Remote control (RemoteControl.cpp)
     std::string m_uiCapturePath; // requestUiCapture: save here instead of capturePath, and keep running
     std::unique_ptr<RemoteControl> m_remote;
+    std::function<bool(Editor&)> m_frameHook;
 
     std::unique_ptr<Thumbnails> m_thumbs; // Thumbnails.cpp
 };
@@ -616,9 +693,15 @@ void clearPrefabCache();    // forgets the prefab files loaded for comparing ins
 // ray: the pick ray under the mouse, if the caller has one (else the editor camera's).
 void viewportAssetDrop(Editor& ed, const Ray* ray = nullptr);
 void drawConsole(Editor& ed);
+void drawHistory(Editor& ed);          // HistoryPanel.cpp
+void drawProjectSettings(Editor& ed);  // ProjectSettingsPanel.cpp
+void drawBuildDialog(Editor& ed);      // BuildDialog.cpp
 void drawSceneSettings(Editor& ed);
 void drawStats(Editor& ed);
 void drawRenderSettings(Editor& ed);
+// The reflected fields of a settings struct (not a scene component) as inspector rows,
+// without undo steps (Inspector.cpp). Returns true if a value changed this frame.
+bool drawSettingsFields(Editor& ed, const ComponentInfo& info, void* object, const char* tableId);
 void drawGameData(Editor& ed);  // GameDataPanel.cpp
 void drawFlags(Editor& ed);     // GameDataPanel.cpp: the running game's flags and inventory
 // Game Data window tab to show next ("Items", "NPCs", "Sequences"), e.g. for captures.
@@ -667,6 +750,9 @@ inline constexpr const char* kStatsWindow = ICON_FA_CHART_LINE " Stats###Stats";
 inline constexpr const char* kRenderWindow = ICON_FA_SLIDERS " Render###Render";
 inline constexpr const char* kGameDataWindow = ICON_FA_DATABASE " Game Data###Game Data";
 inline constexpr const char* kFlagsWindow = ICON_FA_FLAG " Flags###Flags";
+inline constexpr const char* kHistoryWindow = ICON_FA_CLOCK_ROTATE_LEFT " History###History";
+inline constexpr const char* kProjectWindow = ICON_FA_SLIDERS " Project Settings###Project Settings";
+inline constexpr const char* kBuildWindow = ICON_FA_HAMMER " Build###Build";
 // The window constant for a plain panel name ("Game Data", "Inspector"), or the name itself.
 const char* panelWindow(const std::string& name);
 
@@ -703,7 +789,8 @@ std::string formatLogLines(const std::vector<u64>& seqs);
 
 // Visibility toggles for the View menu.
 struct PanelVisibility {
-    bool hierarchy = true, inspector = true, assets = true, console = true, scene = true, stats = false, render = true, gameData = true, flags = true;
+    bool hierarchy = true, inspector = true, assets = true, console = true, scene = true, stats = false, render = true, gameData = true, flags = true,
+         history = false;
 };
 PanelVisibility& panels();
 
