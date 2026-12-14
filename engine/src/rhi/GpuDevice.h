@@ -22,7 +22,9 @@ struct ShaderDesc {
 
 class GpuDevice {
 public:
-    GpuDevice(Window& window, bool vsync, bool debug);
+    // allowLinearSwapchain=false keeps a plain (non-sRGB) swapchain, which tools
+    // that draw their own UI straight to it (Dear ImGui) expect.
+    GpuDevice(Window& window, bool vsync, bool debug, bool allowLinearSwapchain = true);
     ~GpuDevice();
     GpuDevice(const GpuDevice&) = delete;
     GpuDevice& operator=(const GpuDevice&) = delete;

@@ -36,6 +36,41 @@ ctest --preset ninja-debug
 
 Needs CMake 3.25+, a C++20 compiler, `glslangValidator` (or the prebuilt SPIR-V in `shaders/prebuilt` is used) and the usual SDL3 X11/Wayland dev packages.
 
+## Editor
+
+```powershell
+cmake --build --preset windows-debug --target editor
+.\build\windows\bin\Debug\editor.exe
+```
+
+(Linux: `./build/debug/bin/editor`.) It opens `editor/assets/scenes/example.scene.json` and saves scenes into `editor/assets/`, so they can be committed. Use `--project <folder>` to edit another project's assets and `--scene <file>` to open a scene.
+
+- **Viewport:** hold right mouse and use WASD/QE to fly (Shift is faster, the wheel while flying changes speed), wheel to dolly, middle mouse to pan. Click to select, F to focus. W/E/R switch the gizmo between move, rotate and scale; Ctrl toggles snapping while dragging.
+- **Hierarchy:** drag entities onto each other to parent them; right-click to create, duplicate, rename or delete.
+- **Inspector:** every component on the selected entity, with Add Component.
+- **Assets:** project files (double-click a scene to open it, play .wav files) and the mesh list (drag a mesh into the viewport or onto a Mesh field).
+- **Scene:** which game scene runs on Play, the environment (colours, fog) and the game camera.
+- **Play (F5 or Ctrl+P):** copies the scene into the game's registered scene class and runs it in the viewport (click it to give the game the keyboard). Stop throws away everything that happened while playing. Esc in a game ends Play instead of closing the editor.
+- Ctrl+S save, Ctrl+Shift+S save as, Ctrl+N new, Ctrl+Z / Ctrl+Y undo and redo, Ctrl+D duplicate, Ctrl+C / Ctrl+V copy and paste, Delete.
+
+### Making a game editable
+
+Register your components and your scene class, then attach the editor (link `Standard::Editor`):
+
+```cpp
+struct Door { std::string key; bool open = false; sd::Entity target = sd::kNullEntity; };
+
+sd::reflect<Door>("Door").category("Puzzle")
+    .field("Key", &Door::key)
+    .field("Open", &Door::open)
+    .field("Target", &Door::target);            // pick another entity in the inspector
+sd::registerScene<MyLevel>("MyLevel");            // runs on Play when chosen in the Scene panel
+
+app.attachLayer(std::make_unique<sd::editor::Editor>(options));   // e.g. behind a --editor flag
+```
+
+Field types: bool, int, float, std::string, vec2/3/4, quat, Entity, MeshRef, enums (with names), std::vector<std::string>; hints for colours, angles, ranges and tooltips. Without the editor, a game loads a scene with `sd::loadSceneFile(sd::assets::path("scenes/level.scene.json"), world(), &settings, {.meshes = &app().renderer().meshes()})` and finds its entities by name or component in `onEnter`. `editor/app/main.cpp` is a complete example.
+
 ## Sandbox controls
 
 WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), T pop the player (tween), M fade music, C crossfade between two music loops, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, 1 back), Esc quit. `SD_SANDBOX_SCENE=walk` or `title` picks the starting scene.
@@ -57,7 +92,9 @@ engine/src/
   debug/     free-fly camera
   audio/     WAV loading, one-shot sounds, looping music with fades and crossfades, ambience (SDL3 audio streams)
   assets/    asset paths and file loading
+  scene/     also Reflection (component registry), SceneFile (JSON scenes), SceneRegistry (scene types for Play)
   Standard.h one include for games
+editor/      Dear ImGui editor (library + app)
 shaders/     HLSL sources, compiled to DXIL and SPIR-V at build time
 sandbox/     test app
 tests/       unit tests (doctest)
