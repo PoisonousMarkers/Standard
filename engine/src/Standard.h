@@ -51,3 +51,6 @@
 #include "streaming/SceneSplitter.h"
 #include "streaming/WorldStreamer.h"
 #include "scripting/ScriptEngine.h"
+#include "ui/Font.h"
+#include "ui/Text.h"
+#include "ui/UiContext.h"

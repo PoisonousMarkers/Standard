@@ -126,6 +126,12 @@ struct AudioStats {
     ReverbParams reverb;   // current listener reverb (after zone blending)
 };
 
+// Level of one bus, for mixer meters (Audio::busMeter): linear amplitude, 1 = full scale.
+struct BusMeter {
+    float peak = 0.0f; // largest sample, held and falling off slowly
+    float rms = 0.0f;  // loudness: root mean square over about the last 0.3 s
+};
+
 struct AudioConfig {
     bool device = true;      // false: offline, no SDL device; call render() yourself (tests, tools)
     int sampleRate = 48000;  // offline mode only; with a device its own rate is used
@@ -210,6 +216,9 @@ public:
     float busVolume(Bus bus) const { return m_buses[idx(bus)].volume; } // current (mid-fade too)
     void setBusMuted(Bus bus, bool muted);
     bool busMuted(Bus bus) const { return m_buses[idx(bus)].muted; }
+    // What the bus put out as of the last update() (after its volume; Master = the final
+    // output). Zero without a device that is playing.
+    BusMeter busMeter(Bus bus) const { return bus == Bus::Count ? BusMeter{} : m_busMeters[idx(bus)]; }
     // The Master bus.
     void setMasterVolume(float volume) { setBusVolume(Bus::Master, volume); }
     float masterVolume() const { return busVolume(Bus::Master); }
@@ -358,6 +367,7 @@ private:
     u64 m_claimRound = 1;
     float m_peak = 0.0f;
     float m_limiterGain = 1.0f;
+    BusMeter m_busMeters[kBusCount];
 };
 
 } // namespace sd

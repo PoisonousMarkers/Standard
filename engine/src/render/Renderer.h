@@ -20,6 +20,7 @@
 #include "render/Mesh.h"
 #include "render/MeshLibrary.h"
 #include "render/Overlay2D.h"
+#include "ui/UiDraw.h"
 #include "render/RenderSettings.h"
 #include "render/Texture.h"
 #include <SDL3/SDL_gpu.h>
@@ -284,6 +285,9 @@ public:
     // Whether world-space bounds touch the view frustum of the frame being recorded.
     bool inView(const AABB& bounds) const;
     Overlay2D& overlay() { return m_overlay; }
+    // Game UI shapes, images and TrueType text (ui/UiDraw.h), drawn after the overlay's
+    // shapes and before its fades. Scene::ui() fills it; cleared each frame.
+    UiDrawList& uiDrawList() { return m_ui; }
     void endFrame();
 
     // Seconds since the previous frame, for animated effects and eye adaptation. The
@@ -436,7 +440,8 @@ private:
     void passBloom(SDL_GPUCommandBuffer* cmd);
     void passExposure(SDL_GPUCommandBuffer* cmd);
     void passComposite(SDL_GPUCommandBuffer* cmd);
-    void passOverlay(SDL_GPUCommandBuffer* cmd, u32 overlayVertexCount);
+    void passOverlay(SDL_GPUCommandBuffer* cmd, u32 overlayVertexCount, u32 fadeStart);
+    void uploadUiFonts();
     // World-space debug lines (RendererLines.cpp).
     void createLinePipeline();
     void releaseLines();
@@ -466,6 +471,7 @@ private:
     SDL_GPUGraphicsPipeline* m_skinnedSunShadowPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_skinnedProbePipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_overlayPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_uiPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_particleAddPipeline = nullptr;  // additive
     SDL_GPUGraphicsPipeline* m_particleOverPipeline = nullptr; // alpha / premultiplied
     SDL_GPUGraphicsPipeline* m_ssaoPipeline = nullptr;
@@ -541,6 +547,8 @@ private:
     u32 m_jointCapacity = 0;
     SDL_GPUBuffer* m_overlayBuffer = nullptr;
     u32 m_overlayCapacity = 0;
+    SDL_GPUBuffer* m_uiBuffer = nullptr;
+    u32 m_uiCapacity = 0;
     SDL_GPUBuffer* m_particleBuffer = nullptr;
     u32 m_particleCapacity = 0;
     SDL_GPUTransferBuffer* m_uploadBuffer = nullptr;
@@ -571,6 +579,7 @@ private:
     std::vector<ParticleInstance> m_particles;
     std::vector<ParticleBatch> m_particleBatches;
     Overlay2D m_overlay;
+    UiDrawList m_ui;
     bool m_inFrame = false;
     bool m_shaderGamma = false;
 

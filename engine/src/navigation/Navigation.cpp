@@ -29,7 +29,7 @@ namespace {
 constexpr unsigned short kWalkFlag = 1;
 constexpr int kMaxPathPolys = 512;
 constexpr u32 kFileMagic = 0x4d4e4453; // "SDNM"
-constexpr u32 kFileVersion = 1;
+constexpr u32 kFileVersion = 2; // 2: NavMeshSettings::includeAllMeshes (in what was padding)
 
 // Recast reports problems through a context; only warnings and errors are logged.
 class NavContext final : public rcContext {
@@ -139,6 +139,14 @@ struct Navigation::Impl {
     }
 };
 
+struct Navigation::PendingBuild {
+    std::unique_ptr<Impl> impl; // the new navmesh, tiles added as they are built
+    NavMeshSettings settings;
+    std::vector<float> verts;   // the scene's triangles, gathered by beginBuild
+    int next = 0;               // next tile (row-major)
+    float workMs = 0.0f;
+};
+
 AABB Navigation::Obstacle::bounds() const {
     if (cylinder) return {center - vec3(radius, 0.0f, radius), center + vec3(radius, height, radius)};
     const float c = std::abs(std::cos(yaw)), s = std::abs(std::sin(yaw));
@@ -152,6 +160,7 @@ Navigation::~Navigation() = default;
 bool Navigation::hasNavMesh() const { return m_impl && m_impl->mesh; }
 
 void Navigation::clear() {
+    m_pending.reset();
     m_impl.reset();
 }
 
@@ -166,24 +175,32 @@ std::string Navigation::pathForScene(const std::string& scenePath) {
 
 // --- Geometry --------------------------------------------------------------------
 
-void Navigation::gatherGeometry(const AABB* area, std::vector<float>& verts) const {
+void Navigation::gatherGeometry(const NavMeshSettings& s, const AABB* area, std::vector<float>& verts) const {
     std::vector<vec3> tris;
     for (auto [e, rb, shape] : m_world->view<const RigidBody, const CollisionShape>().each()) {
         (void)shape;
-        if (rb.type != RigidBody::Type::Static || rb.isSensor || !(rb.layer & m_settings.layerMask)) continue;
+        if (rb.type != RigidBody::Type::Static || rb.isSensor || !(rb.layer & s.layerMask)) continue;
         if (m_world->pendingDestroy(e)) continue;
         if (area && !geom::overlaps(m_physics->bodyBounds(e), *area)) continue;
         m_physics->bodyTriangles(e, tris);
     }
-    if (m_settings.includeMeshSources) {
+    if (s.includeMeshSources || s.includeAllMeshes) {
         MeshLibrary builtIns; // CPU copies of "cube", "sphere", "plane" without a GPU
-        for (auto [e, src, mr] : m_world->view<const NavMeshSource, const MeshRenderer>().each()) {
-            std::string name = src.mesh;
+        for (auto [e, mr] : m_world->view<const MeshRenderer>().each()) {
+            const NavMeshSource* tagged = m_world->tryGet<NavMeshSource>(e);
+            if (tagged ? !s.includeMeshSources : !s.includeAllMeshes) continue;
+            if (!tagged) {
+                // Untagged meshes: level art only (no agents, nothing that moves, nothing hidden).
+                if (!mr.visible || !mr.mesh || m_world->pendingDestroy(e) || m_world->has<NavAgent>(e)) continue;
+                if (const RigidBody* rb = m_world->tryGet<RigidBody>(e); rb && (rb->type != RigidBody::Type::Static || rb->isSensor)) continue;
+                if (m_world->has<RigidBody>(e) && m_world->has<CollisionShape>(e)) continue; // its body is in already
+            }
+            std::string name = tagged ? tagged->mesh : std::string();
             if (name.empty() && m_meshes && mr.mesh) name = m_meshes->nameOf(mr.mesh.get());
             const MeshData* data = m_meshes ? m_meshes->data(name) : nullptr;
             if (!data) data = builtIns.data(name);
             if (!data) {
-                SD_WARN("Navigation: no CPU mesh data for NavMeshSource '{}'", name);
+                if (tagged) SD_WARN("Navigation: no CPU mesh data for NavMeshSource '{}'", name);
                 continue;
             }
             const mat4 m = m_world->worldMatrix(e);
@@ -204,10 +221,7 @@ void Navigation::gatherGeometry(const AABB* area, std::vector<float>& verts) con
     }
 }
 
-bool Navigation::buildTile(int tx, int tz, const std::vector<float>& verts) {
-    Impl& im = *m_impl;
-    const NavMeshSettings& s = m_settings;
-
+bool Navigation::buildTile(Impl& im, const NavMeshSettings& s, int tx, int tz, const std::vector<float>& verts) {
     // Whatever was there goes; an empty result leaves a hole.
     if (const dtTileRef old = im.mesh->getTileRefAt(tx, tz, 0)) im.mesh->removeTile(old, nullptr, nullptr);
 
@@ -354,23 +368,33 @@ bool Navigation::buildTile(int tx, int tz, const std::vector<float>& verts) {
 
 bool Navigation::build(const NavMeshSettings& settings) {
     SD_PROFILE_SCOPE("Navigation build");
+    if (!beginBuild(settings)) return false;
+    while (!buildStep(1e30f)) {}
+    return m_lastBuildOk;
+}
+
+bool Navigation::beginBuild(const NavMeshSettings& settings) {
     const auto t0 = std::chrono::steady_clock::now();
-    std::unordered_map<Entity, Impl::Agent> agents;
-    if (m_impl) agents = std::move(m_impl->agents);
-    m_impl.reset();
-    m_settings = settings;
-    m_settings.cellSize = std::max(m_settings.cellSize, 0.01f);
-    m_settings.cellHeight = std::max(m_settings.cellHeight, 0.01f);
-    m_settings.tileSize = std::clamp(m_settings.tileSize, 8, 256);
+    m_pending.reset();
+    NavMeshSettings s = settings;
+    s.cellSize = std::max(s.cellSize, 0.01f);
+    s.cellHeight = std::max(s.cellHeight, 0.01f);
+    s.tileSize = std::clamp(s.tileSize, 8, 256);
     m_physics->sync();
+    auto fail = [&] {
+        m_impl.reset();
+        m_settings = s;
+        m_lastBuildOk = false;
+        return false;
+    };
 
     std::vector<float> verts;
-    gatherGeometry(nullptr, verts);
-    AABB bounds = m_settings.bounds;
+    gatherGeometry(s, nullptr, verts);
+    AABB bounds = s.bounds;
     if (bounds.min == bounds.max) {
         if (verts.empty()) {
             SD_WARN("Navigation: nothing to build a navmesh from (no static bodies or NavMeshSource meshes)");
-            return false;
+            return fail();
         }
         bounds = {vec3(1e30f), vec3(-1e30f)};
         for (size_t i = 0; i < verts.size(); i += 3) {
@@ -381,7 +405,7 @@ bool Navigation::build(const NavMeshSettings& settings) {
 
     auto impl = std::make_unique<Impl>();
     impl->origin = bounds.min;
-    impl->tileWorld = static_cast<float>(m_settings.tileSize) * m_settings.cellSize;
+    impl->tileWorld = static_cast<float>(s.tileSize) * s.cellSize;
     impl->tilesX = std::max(1, static_cast<int>(std::ceil((bounds.max.x - bounds.min.x) / impl->tileWorld)));
     impl->tilesZ = std::max(1, static_cast<int>(std::ceil((bounds.max.z - bounds.min.z) / impl->tileWorld)));
     const unsigned tiles = dtNextPow2(static_cast<unsigned>(impl->tilesX * impl->tilesZ));
@@ -397,23 +421,60 @@ bool Navigation::build(const NavMeshSettings& settings) {
     impl->mesh = dtAllocNavMesh();
     if (!impl->mesh || dtStatusFailed(impl->mesh->init(&params))) {
         SD_ERROR("Navigation: could not create the navmesh");
-        return false;
+        return fail();
     }
-    m_impl = std::move(impl);
+    m_pending = std::make_unique<PendingBuild>();
+    m_pending->impl = std::move(impl);
+    m_pending->settings = s;
+    m_pending->verts = std::move(verts);
+    m_pending->workMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    return true;
+}
+
+bool Navigation::buildStep(float budgetMs) {
+    if (!m_pending) return true;
+    PendingBuild& p = *m_pending;
+    const auto t0 = std::chrono::steady_clock::now();
+    const int total = p.impl->tilesX * p.impl->tilesZ;
+    while (p.next < total) {
+        buildTile(*p.impl, p.settings, p.next % p.impl->tilesX, p.next / p.impl->tilesX, p.verts);
+        ++p.next;
+        if (std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count() >= budgetMs) break;
+    }
+    p.workMs += std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    if (p.next < total) return false;
+    finishBuild();
+    return true;
+}
+
+float Navigation::buildProgress() const {
+    if (!m_pending) return 1.0f;
+    const int total = std::max(1, m_pending->impl->tilesX * m_pending->impl->tilesZ);
+    return static_cast<float>(m_pending->next) / static_cast<float>(total);
+}
+
+void Navigation::cancelBuild() { m_pending.reset(); }
+
+void Navigation::finishBuild() {
+    std::unique_ptr<PendingBuild> p = std::move(m_pending);
+    std::unordered_map<Entity, Impl::Agent> agents;
+    if (m_impl) agents = std::move(m_impl->agents);
+    m_impl = std::move(p->impl);
+    m_settings = p->settings;
     m_impl->agents = std::move(agents);
-    for (int z = 0; z < m_impl->tilesZ; ++z)
-        for (int x = 0; x < m_impl->tilesX; ++x) buildTile(x, z, verts);
     if (polygonCount() == 0) {
         SD_WARN("Navigation: the scene has no walkable area for these agent settings");
         m_impl.reset();
-        return false;
+        m_lastBuildOk = false;
+        return;
     }
+    const auto t0 = std::chrono::steady_clock::now();
     recreateCrowd();
     trackStatics(); // snapshot, nothing dirty yet
     m_impl->dirty.clear();
-    m_lastBuildMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    m_lastBuildMs = p->workMs + std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    m_lastBuildOk = true;
     SD_INFO("Navigation: built {} tiles, {} polygons in {:.1f} ms", tileCount(), polygonCount(), m_lastBuildMs);
-    return true;
 }
 
 void Navigation::recreateCrowd() {
@@ -505,10 +566,10 @@ int Navigation::updateTiles(int maxTiles) {
     area.min -= vec3(pad, 1e6f, pad);
     area.max += vec3(pad, 1e6f, pad);
     std::vector<float> verts;
-    gatherGeometry(&area, verts);
+    gatherGeometry(m_settings, &area, verts);
     int n = 0;
     for (const auto& tile : batch) {
-        buildTile(tile.first, tile.second, verts);
+        buildTile(im, m_settings, tile.first, tile.second, verts);
         im.dirty.erase(tile);
         ++n;
     }
@@ -613,6 +674,7 @@ bool Navigation::save(const std::string& path) const {
 }
 
 bool Navigation::load(const std::string& path) {
+    m_pending.reset();
     std::FILE* f = std::fopen(path.c_str(), "rb");
     if (!f) return false;
     bool ok = true;
@@ -620,7 +682,7 @@ bool Navigation::load(const std::string& path) {
     u32 magic = 0, version = 0;
     get(&magic, sizeof magic);
     get(&version, sizeof version);
-    if (!ok || magic != kFileMagic || version != kFileVersion) {
+    if (!ok || magic != kFileMagic || version < 1 || version > kFileVersion) {
         std::fclose(f);
         SD_WARN("Navigation: '{}' is not a navmesh file of this version", path);
         return false;
@@ -630,6 +692,7 @@ bool Navigation::load(const std::string& path) {
     dtNavMeshParams params{};
     int count = 0;
     get(&settings, sizeof settings);
+    if (version < 2) settings.includeAllMeshes = false;
     get(&impl->origin, sizeof impl->origin);
     get(&impl->tileWorld, sizeof impl->tileWorld);
     get(&impl->tilesX, sizeof impl->tilesX);
@@ -980,6 +1043,28 @@ void Navigation::debugLines(std::vector<DebugLine>& out) const {
             out.push_back({t - vec3(0.2f, 0, 0), t + vec3(0.2f, 0, 0), yellow});
             out.push_back({t - vec3(0, 0, 0.2f), t + vec3(0, 0, 0.2f), yellow});
             out.push_back({t, t + vec3(0, 0.6f, 0), yellow});
+        }
+    }
+}
+
+void Navigation::debugTriangles(std::vector<vec3>& out) const {
+    if (!hasNavMesh()) return;
+    const dtNavMesh* mesh = m_impl->mesh;
+    for (int i = 0; i < mesh->getMaxTiles(); ++i) {
+        const dtMeshTile* tile = mesh->getTile(i);
+        if (!tile || !tile->header) continue;
+        for (int p = 0; p < tile->header->polyCount; ++p) {
+            const dtPoly& poly = tile->polys[p];
+            if (poly.getType() == DT_POLYTYPE_OFFMESH_CONNECTION) continue;
+            const dtPolyDetail& pd = tile->detailMeshes[p];
+            for (int j = 0; j < pd.triCount; ++j) {
+                const unsigned char* t = &tile->detailTris[(pd.triBase + static_cast<unsigned>(j)) * 4];
+                for (int k = 0; k < 3; ++k) {
+                    const float* v = t[k] < poly.vertCount ? &tile->verts[poly.verts[t[k]] * 3]
+                                                           : &tile->detailVerts[(pd.vertBase + t[k] - poly.vertCount) * 3];
+                    out.emplace_back(v[0], v[1], v[2]);
+                }
+            }
         }
     }
 }

@@ -5,7 +5,7 @@
 //
 //   sd::ProjectSettings project;
 //   project.load(sd::ProjectSettings::pathIn(sd::assets::root()));
-//   app.applyProjectSettings(project); // input map, gravity, layers, timestep, render defaults
+//   app.applyProjectSettings(project); // input map, gravity, layers, timestep, render defaults, bus volumes
 //   ...
 //   if (app().inputMap().pressed("jump", app().input())) ...
 //
@@ -44,6 +44,10 @@ struct ProjectSettings {
 
     // Rendering defaults for the game (the editor's Render panel stays per machine).
     RenderSettings render;
+
+    // Audio: linear volume of each mixer bus, in audio/Mixer.h's Bus order (Master,
+    // Music, Ambience, Sfx, Voice). The editor's Audio Mixer can save its faders here.
+    std::array<float, 5> busVolumes{1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
 
     bool layersCollide(int a, int b) const;
     void setLayersCollide(int a, int b, bool collide); // sets both [a][b] and [b][a]

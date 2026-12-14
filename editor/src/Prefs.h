@@ -49,6 +49,9 @@ struct EditorPrefs {
     // Viewport
     bool physicsDebug = false;                       // physics shapes and joints as wireframes (editor view only)
 
+    // Audio Mixer: fader moves are also written to the project's bus volumes (project.json).
+    bool mixerSaveToProject = false;
+
     // Recent scenes, most recent first (absolute paths).
     std::vector<std::string> recentScenes;
 

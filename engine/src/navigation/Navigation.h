@@ -14,7 +14,8 @@
 // RigidBody + CollisionShape (box, sphere, capsule, hull, mesh: whatever the physics
 // body is, see PhysicsWorld::bodyTriangles), plus the meshes of MeshRenderer entities
 // tagged NavMeshSource, and runs Recast on a grid of tiles (NavMeshSettings::tileSize).
-// It is synchronous: a few milliseconds for a small level, more for big ones. Save
+// It is synchronous: a few milliseconds for a small level, more for big ones (beginBuild /
+// buildStep spread it over frames). Save
 // the result with save() (next to the scene: pathForScene) and load() it at start-up
 // instead of building.
 //
@@ -87,6 +88,7 @@ struct NavMeshSettings {
     u32 layerMask = kLayerAll;    // static bodies on these layers are used
     bool includeMeshSources = true; // MeshRenderer + NavMeshSource entities
     bool trackStatics = true;     // rebuild tiles when static bodies change (see above)
+    bool includeAllMeshes = false; // every visible MeshRenderer, tagged or not (not agents or moving bodies)
     int maxAgents = 128;
     // Area covered by tiles; empty (min == max) = the bounds of the geometry.
     AABB bounds{};
@@ -134,6 +136,20 @@ public:
     size_t tileCount() const;   // tiles that have polygons
     size_t polygonCount() const;
     float lastBuildMs() const { return m_lastBuildMs; }
+
+    // Time-sliced build, for tools and loading screens that must keep drawing frames:
+    // beginBuild() gathers the geometry (as build() does) and lays out the tiles, then
+    // each buildStep() builds tiles for about `budgetMs` and returns true once it is
+    // done. Until then the previous navmesh stays in use; at the end the new one
+    // replaces it (or, if nothing was walkable, there is none, as after a failed
+    // build()). buildSucceeded() tells which. beginBuild() returns false (and clears the
+    // navmesh) if there is no geometry. A new beginBuild / build / load / clear cancels it.
+    bool beginBuild(const NavMeshSettings& settings = {});
+    bool buildStep(float budgetMs);
+    bool building() const { return m_pending != nullptr; }
+    float buildProgress() const; // 0..1 while building, 1 otherwise
+    void cancelBuild();
+    bool buildSucceeded() const { return m_lastBuildOk; }
 
     // Binary file with the settings and every tile. load() replaces the navmesh (and
     // keeps the agents). The scene file "levels/a.scene" gets "levels/a.navmesh".
@@ -192,6 +208,9 @@ public:
     void setDebugDraw(bool on) { m_debugDraw = on; }
     bool debugDraw() const { return m_debugDraw; }
     void debugLines(std::vector<DebugLine>& out) const;
+    // The navmesh surface as triangles (three points each, on the detail mesh), for
+    // tools that draw it filled.
+    void debugTriangles(std::vector<vec3>& out) const;
     void drawDebug(Renderer& renderer) const;
 
     World& world() { return *m_world; }
@@ -209,10 +228,12 @@ private:
         float height = 0.0f;
         AABB bounds() const;
     };
+    struct PendingBuild;
     void markDirty(const AABB& area);
     void trackStatics();
-    void gatherGeometry(const AABB* area, std::vector<float>& verts) const;
-    bool buildTile(int tx, int tz, const std::vector<float>& verts);
+    void gatherGeometry(const NavMeshSettings& s, const AABB* area, std::vector<float>& verts) const;
+    bool buildTile(Impl& im, const NavMeshSettings& s, int tx, int tz, const std::vector<float>& verts);
+    void finishBuild();
     void syncAgents();
     void recreateCrowd();
 
@@ -220,12 +241,14 @@ private:
     PhysicsWorld* m_physics;
     MeshLibrary* m_meshes = nullptr;
     std::unique_ptr<Impl> m_impl;
+    std::unique_ptr<PendingBuild> m_pending;
     NavMeshSettings m_settings;
     std::vector<Obstacle> m_obstacles;
     u32 m_nextObstacle = 1;
     u32 m_rng = 0x9e3779b9u;
     float m_lastBuildMs = 0.0f;
     int m_tileBudget = 0;
+    bool m_lastBuildOk = false;
     bool m_debugDraw = false;
 };
 

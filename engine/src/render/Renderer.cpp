@@ -167,6 +167,7 @@ Renderer::~Renderer() {
     if (m_instanceBuffer) SDL_ReleaseGPUBuffer(dev, m_instanceBuffer);
     if (m_jointBuffer) SDL_ReleaseGPUBuffer(dev, m_jointBuffer);
     if (m_overlayBuffer) SDL_ReleaseGPUBuffer(dev, m_overlayBuffer);
+    if (m_uiBuffer) SDL_ReleaseGPUBuffer(dev, m_uiBuffer);
     if (m_particleBuffer) SDL_ReleaseGPUBuffer(dev, m_particleBuffer);
     if (m_uploadBuffer) SDL_ReleaseGPUTransferBuffer(dev, m_uploadBuffer);
     releaseLines();
@@ -186,7 +187,10 @@ void Renderer::createPipelines() {
     SDL_GPUShader* sunShadowFS = m_device.loadShader({"sun_shadow", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0, 0, 0});
     SDL_GPUShader* ovVS = m_device.loadShader({"overlay", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 0, 0});
     SDL_GPUShader* ovFS = m_device.loadShader({"overlay", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1, 0, 0});
-    if (!meshVS || !skinVS || !meshFS || !prepassFS || !shadowFS || !probeFS || !sunShadowFS || !ovVS || !ovFS)
+    SDL_GPUShader* uiVS = m_device.loadShader({"ui", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 0, 0});
+    SDL_GPUShader* uiFS = m_device.loadShader({"ui", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1, 0, 0});
+    if (!meshVS || !skinVS || !meshFS || !prepassFS || !shadowFS || !probeFS || !sunShadowFS || !ovVS || !ovFS || !uiVS ||
+        !uiFS)
         throw std::runtime_error("Failed to load engine shaders");
 
     SDL_GPUVertexBufferDescription meshVB{};
@@ -337,6 +341,29 @@ void Renderer::createPipelines() {
     ov.target_info.num_color_targets = 1;
     m_overlayPipeline = SDL_CreateGPUGraphicsPipeline(dev, &ov);
 
+    // Game UI (ui/UiDraw.h): same target and blending as the overlay.
+    SDL_GPUVertexBufferDescription uiVB{};
+    uiVB.slot = 0;
+    uiVB.pitch = sizeof(UiVertex);
+    uiVB.input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX;
+    SDL_GPUVertexAttribute uiAttrs[7]{};
+    uiAttrs[0] = {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(UiVertex, position)};
+    uiAttrs[1] = {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(UiVertex, uv)};
+    uiAttrs[2] = {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(UiVertex, color)};
+    uiAttrs[3] = {3, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(UiVertex, local)};
+    uiAttrs[4] = {4, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(UiVertex, halfSize)};
+    uiAttrs[5] = {5, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(UiVertex, params)};
+    uiAttrs[6] = {6, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(UiVertex, borderColor)};
+    SDL_GPUGraphicsPipelineCreateInfo ui = ov;
+    ui.vertex_shader = uiVS;
+    ui.fragment_shader = uiFS;
+    ui.vertex_input_state.vertex_buffer_descriptions = &uiVB;
+    ui.vertex_input_state.vertex_attributes = uiAttrs;
+    ui.vertex_input_state.num_vertex_attributes = 7;
+    m_uiPipeline = SDL_CreateGPUGraphicsPipeline(dev, &ui);
+
+    SDL_ReleaseGPUShader(dev, uiVS);
+    SDL_ReleaseGPUShader(dev, uiFS);
     SDL_ReleaseGPUShader(dev, meshVS);
     SDL_ReleaseGPUShader(dev, skinVS);
     SDL_ReleaseGPUShader(dev, meshFS);
@@ -424,7 +451,7 @@ void Renderer::createPipelines() {
                                       m_skinnedOpaquePipeline, m_skinnedTransparentPipeline, m_skinnedPrepassPipeline,
                                       m_skinnedShadowPipeline, m_skinnedSunShadowPipeline, m_skinnedProbePipeline,
                                       m_particleAddPipeline, m_particleOverPipeline,
-                                      m_linePipeline};
+                                      m_linePipeline, m_uiPipeline};
     for (auto* p : all) {
         if (!p) {
             SD_ERROR("Pipeline creation failed: {}", SDL_GetError());
@@ -470,7 +497,7 @@ void Renderer::releasePipelines() {
                                        &m_skinnedOpaquePipeline, &m_skinnedTransparentPipeline, &m_skinnedPrepassPipeline,
                                        &m_skinnedShadowPipeline, &m_skinnedSunShadowPipeline, &m_skinnedProbePipeline,
                                        &m_particleAddPipeline, &m_particleOverPipeline,
-                                       &m_linePipeline};
+                                       &m_linePipeline, &m_uiPipeline};
     for (auto** p : all) {
         if (*p) SDL_ReleaseGPUGraphicsPipeline(dev, *p);
         *p = nullptr;
@@ -896,6 +923,7 @@ void Renderer::beginFrame(const Camera& camera, const Environment& env) {
     m_particles.clear();
     m_particleBatches.clear();
     m_overlay.clear();
+    m_ui.clear();
     m_lineVertices.clear();
 }
 
@@ -1122,6 +1150,8 @@ void Renderer::endFrame() {
     m_externalDt = -1.0f;
     m_time += m_deltaTime;
 
+    uploadUiFonts(); // before the frame's command buffer, so the uploads go first
+
     SDL_GPUDevice* dev = m_device.handle();
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(dev);
     if (!cmd) {
@@ -1206,15 +1236,18 @@ void Renderer::endFrame() {
     const u32 overlayBytes = static_cast<u32>(overlayVerts.size() * sizeof(OverlayVertex));
     const u32 jointBytes = static_cast<u32>(m_joints.size() * sizeof(mat4));
     const u32 particleBytes = static_cast<u32>(m_particles.size() * sizeof(ParticleInstance));
+    const u32 uiBytes = static_cast<u32>(m_ui.vertices().size() * sizeof(UiVertex));
     m_stats.particles = static_cast<u32>(m_particles.size());
 
     // --- Upload per-frame data ---
-    if (instanceBytes + overlayBytes + jointBytes + particleBytes > 0) {
+    if (instanceBytes + overlayBytes + jointBytes + particleBytes + uiBytes > 0) {
         if (instanceBytes) ensureBuffer(m_instanceBuffer, m_instanceCapacity, instanceBytes, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
         if (overlayBytes) ensureBuffer(m_overlayBuffer, m_overlayCapacity, overlayBytes, SDL_GPU_BUFFERUSAGE_VERTEX);
         if (jointBytes) ensureBuffer(m_jointBuffer, m_jointCapacity, jointBytes, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
         if (particleBytes) ensureBuffer(m_particleBuffer, m_particleCapacity, particleBytes, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
-        const u32 total = instanceBytes + overlayBytes + jointBytes + particleBytes;
+        if (uiBytes) ensureBuffer(m_uiBuffer, m_uiCapacity, uiBytes, SDL_GPU_BUFFERUSAGE_VERTEX);
+        const u32 total = instanceBytes + overlayBytes + jointBytes + particleBytes + uiBytes;
+        const u32 uiOffset = instanceBytes + overlayBytes + jointBytes + particleBytes;
         if (total > m_uploadCapacity || !m_uploadBuffer) {
             if (m_uploadBuffer) SDL_ReleaseGPUTransferBuffer(dev, m_uploadBuffer);
             u32 cap = std::max<u32>(m_uploadCapacity, 64 * 1024);
@@ -1230,6 +1263,7 @@ void Renderer::endFrame() {
         if (overlayBytes) std::memcpy(mapped + instanceBytes, overlayVerts.data(), overlayBytes);
         if (jointBytes) std::memcpy(mapped + instanceBytes + overlayBytes, m_joints.data(), jointBytes);
         if (particleBytes) std::memcpy(mapped + instanceBytes + overlayBytes + jointBytes, m_particles.data(), particleBytes);
+        if (uiBytes) std::memcpy(mapped + uiOffset, m_ui.vertices().data(), uiBytes);
         SDL_UnmapGPUTransferBuffer(dev, m_uploadBuffer);
 
         SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
@@ -1253,6 +1287,11 @@ void Renderer::endFrame() {
             SDL_GPUBufferRegion dst{m_particleBuffer, 0, particleBytes};
             SDL_UploadToGPUBuffer(copy, &src, &dst, true);
         }
+        if (uiBytes) {
+            SDL_GPUTransferBufferLocation src{m_uploadBuffer, uiOffset};
+            SDL_GPUBufferRegion dst{m_uiBuffer, 0, uiBytes};
+            SDL_UploadToGPUBuffer(copy, &src, &dst, true);
+        }
         SDL_EndGPUCopyPass(copy);
     }
 
@@ -1272,7 +1311,7 @@ void Renderer::endFrame() {
     passExposure(cmd);
     passComposite(cmd);
     passLines(cmd);
-    passOverlay(cmd, static_cast<u32>(overlayVerts.size()));
+    passOverlay(cmd, static_cast<u32>(overlayVerts.size()), static_cast<u32>(m_overlay.fadeStart()));
 
     // --- Present ---
     if (!offscreen && haveSwapchain) {

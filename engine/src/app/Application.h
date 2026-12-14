@@ -165,6 +165,7 @@ private:
     void pumpEvents();
     void applyPendingScene();
     void drawDebugOverlay();
+    void updateUi(float dt);
 
     AppConfig m_config;
     std::unique_ptr<JobSystem> m_jobs; // first: outlives everything that submits jobs
@@ -191,6 +192,7 @@ private:
     std::unique_ptr<Scene> m_pendingScene;
     bool m_running = false;
     bool m_showDebug = true;
+    bool m_textInputOn = false;
 };
 
 } // namespace sd

@@ -1,6 +1,9 @@
 // Editor chrome: dockspace, menu bar, toolbar, status bar, the command registry and
 // palette, the Preferences and Keyboard Shortcuts windows, notifications and autosave.
 #include "Editor.h"
+#include "AudioTools.h"
+#include "NavigationTools.h"
+#include "SnapTools.h"
 #include "BuildDialog.h"
 #include "ParticleWidgets.h"
 #include "Theme.h"
@@ -40,6 +43,8 @@ const PanelInfo kPanels[] = {
     {kGameDataWindow, "Game Data", ICON_FA_DATABASE, &PanelVisibility::gameData},
     {kFlagsWindow, "Flags", ICON_FA_FLAG, &PanelVisibility::flags},
     {kHistoryWindow, "History", ICON_FA_CLOCK_ROTATE_LEFT, &PanelVisibility::history},
+    {kAudioMixerWindow, "Audio Mixer", ICON_FA_SLIDERS, &PanelVisibility::audioMixer},
+    {kNavigationWindow, "Navigation", ICON_FA_ROUTE, &PanelVisibility::navigation},
 };
 
 std::string lowerCopy(std::string s) {
@@ -361,6 +366,50 @@ void Editor::registerCommands() {
     r.add({.id = "gizmo.snap", .label = "Toggle Snapping", .category = "Tools", .icon = ICON_FA_MAGNET,
            .run = [](Editor& ed) { ed.viewport().snap = !ed.viewport().snap; },
            .checked = [](Editor& ed) { return ed.viewport().snap; }});
+    r.add({.id = "gizmo.snapPerAxis", .label = "Toggle Per-Axis Move Snapping", .category = "Tools", .icon = ICON_FA_MAGNET,
+           .run = [](Editor& ed) { ed.viewport().snapPerAxis = !ed.viewport().snapPerAxis; },
+           .checked = [](Editor& ed) { return ed.viewport().snapPerAxis; }});
+    r.add({.id = "edit.snapToGrid", .label = "Snap Selection to Grid", .category = "Edit", .icon = ICON_FA_TABLE_CELLS,
+           .shortcut = "Ctrl+Shift+G", .chord = ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_G,
+           .run = [](Editor& ed) { snapSelectionToGrid(ed); },
+           .enabled = [](Editor& ed) { return !ed.playing() && ed.isSelectedValid(); }});
+
+    // Audio and navigation (AudioTools.cpp, NavigationTools.cpp)
+    r.add({.id = "window.audioMixer", .label = "Show Audio Mixer", .category = "Window", .icon = ICON_FA_SLIDERS, .shortcut = "Ctrl+Shift+M",
+           .chord = ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_M, .run = [](Editor&) {
+               panels().audioMixer = true;
+               ImGui::SetWindowFocus(kAudioMixerWindow);
+           },
+           .checked = [](Editor&) { return panels().audioMixer; }});
+    r.add({.id = "audio.stopPreview", .label = "Stop Sound Preview", .category = "Audio", .icon = ICON_FA_STOP,
+           .run = [](Editor& ed) { stopSoundPreview(ed); }, .enabled = [](Editor& ed) { return soundPreviewPlaying(ed); }});
+    r.add({.id = "audio.saveMixer", .label = "Save Mixer Volumes to Project", .category = "Audio", .icon = ICON_FA_FLOPPY_DISK,
+           .run = [](Editor& ed) {
+               saveMixerToProject(ed);
+               ed.notify("Bus volumes saved to the project settings", NotifyKind::Success);
+           }});
+    r.add({.id = "view.audioGizmos", .label = "Toggle Audio Gizmos", .category = "View", .icon = ICON_FA_VOLUME_HIGH,
+           .run = [](Editor& ed) { ed.viewport().showAudio = !ed.viewport().showAudio; },
+           .checked = [](Editor& ed) { return ed.viewport().showAudio; }});
+    r.add({.id = "window.navigation", .label = "Show Navigation", .category = "Window", .icon = ICON_FA_ROUTE, .shortcut = "Ctrl+Shift+N",
+           .chord = ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_N, .run = [](Editor&) {
+               panels().navigation = true;
+               ImGui::SetWindowFocus(kNavigationWindow);
+           },
+           .checked = [](Editor&) { return panels().navigation; }});
+    r.add({.id = "nav.bake", .label = "Bake Navmesh", .category = "Navigation", .icon = ICON_FA_HAMMER,
+           .run = [](Editor& ed) { startNavBake(ed); }, .enabled = [](Editor& ed) { return !ed.playing() && !navBaking(ed); }});
+    r.add({.id = "nav.cancel", .label = "Cancel Navmesh Bake", .category = "Navigation", .icon = ICON_FA_STOP,
+           .run = [](Editor& ed) { cancelNavBake(ed); }, .enabled = [](Editor& ed) { return navBaking(ed); }});
+    r.add({.id = "nav.clear", .label = "Clear Navmesh", .category = "Navigation", .icon = ICON_FA_TRASH_CAN,
+           .run = [](Editor& ed) { clearNavMesh(ed); }, .enabled = [](Editor& ed) { return !ed.playing(); }});
+    r.add({.id = "nav.testPath", .label = "Navmesh Test Path Tool", .category = "Navigation", .icon = ICON_FA_ROUTE,
+           .run = [](Editor& ed) { ed.viewport().navPathTool = !ed.viewport().navPathTool; },
+           .enabled = [](Editor& ed) { return !ed.playing() && editorNavigation(ed).hasNavMesh(); },
+           .checked = [](Editor& ed) { return ed.viewport().navPathTool; }});
+    r.add({.id = "view.navmesh", .label = "Toggle Navmesh in Viewport", .category = "View", .icon = ICON_FA_DRAW_POLYGON,
+           .run = [](Editor& ed) { ed.viewport().showNavMesh = !ed.viewport().showNavMesh; },
+           .checked = [](Editor& ed) { return ed.viewport().showNavMesh; }});
 
     // View
     r.add({.id = "view.commandPalette", .label = "Command Palette", .category = "View", .icon = ICON_FA_MAGNIFYING_GLASS,
@@ -742,6 +791,7 @@ void Editor::drawMenuBar() {
         ImGui::Separator();
         item("edit.focus");
         item("edit.dropToFloor");
+        item("edit.snapToGrid");
         ImGui::Separator();
         item("edit.selectAll");
         item("edit.selectChildren");
@@ -796,6 +846,24 @@ void Editor::drawMenuBar() {
         item("view.gameCamera");
         item("view.stats", "Viewport Stats");
         item("view.physicsDebug", "Physics Debug Draw");
+        if (ImGui::BeginMenuEx("Audio", theme::fonts().icons ? ICON_FA_VOLUME_HIGH : nullptr)) {
+            item("window.audioMixer", "Audio Mixer");
+            item("audio.stopPreview");
+            item("audio.saveMixer");
+            ImGui::Separator();
+            item("view.audioGizmos", "Audio Gizmos");
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenuEx("Navigation", theme::fonts().icons ? ICON_FA_ROUTE : nullptr)) {
+            item("window.navigation", "Navigation Panel");
+            item("nav.bake");
+            item("nav.cancel");
+            item("nav.clear");
+            ImGui::Separator();
+            item("nav.testPath", "Test Path Tool");
+            item("view.navmesh", "Show Navmesh");
+            ImGui::EndMenu();
+        }
         item("particles.simulate");
         if (ImGui::BeginMenuEx("Camera View", theme::fonts().icons ? ICON_FA_VECTOR_SQUARE : nullptr)) {
             for (const char* id : {"view.perspective", "view.top", "view.bottom", "view.front", "view.back", "view.right", "view.left"}) item(id);
@@ -946,11 +1014,37 @@ void Editor::drawToolbar() {
                     ImGui::DragFloat("##v", v, speed, lo, hi, fmt, ImGuiSliderFlags_AlwaysClamp);
                     ImGui::PopID();
                 };
-                row(ICON_FA_ARROWS_UP_DOWN_LEFT_RIGHT, "Move", &m_view.snapTranslate, 0.01f, 0.001f, 100.0f, "%.3g m");
+                if (m_view.snapPerAxis) {
+                    // One increment per world axis, in the axis colours.
+                    const char* names[3] = {"Move X", "Move Y", "Move Z"};
+                    const ImVec4 axisColors[3] = {ImVec4(0.93f, 0.33f, 0.33f, 1.0f), ImVec4(0.45f, 0.82f, 0.32f, 1.0f), ImVec4(0.32f, 0.55f, 0.95f, 1.0f)};
+                    for (int a = 0; a < 3; ++a) {
+                        ImGui::TableNextRow();
+                        ImGui::TableSetColumnIndex(0);
+                        ImGui::AlignTextToFramePadding();
+                        ImGui::TextColored(axisColors[a], "%s", theme::label(ICON_FA_ARROWS_UP_DOWN_LEFT_RIGHT, names[a]).c_str());
+                        ImGui::TableSetColumnIndex(1);
+                        ImGui::SetNextItemWidth(120.0f * s);
+                        ImGui::PushID(names[a]);
+                        ImGui::DragFloat("##v", &m_view.snapAxis[a], 0.01f, 0.001f, 100.0f, "%.3g m", ImGuiSliderFlags_AlwaysClamp);
+                        ImGui::PopID();
+                    }
+                } else {
+                    row(ICON_FA_ARROWS_UP_DOWN_LEFT_RIGHT, "Move", &m_view.snapTranslate, 0.01f, 0.001f, 100.0f, "%.3g m");
+                }
                 row(ICON_FA_ROTATE, "Rotate", &m_view.snapRotateDeg, 0.5f, 0.1f, 180.0f, "%.3g deg");
                 row(ICON_FA_UP_RIGHT_AND_DOWN_LEFT_FROM_CENTER, "Scale", &m_view.snapScale, 0.01f, 0.001f, 10.0f, "%.3g");
                 ImGui::EndTable();
             }
+            if (ImGui::Checkbox("Separate move increments per axis", &m_view.snapPerAxis) && m_view.snapPerAxis)
+                m_view.snapAxis = vec3(m_view.snapTranslate);
+            ImGui::SetItemTooltip("X, Y and Z increments of their own (e.g. 1 m on the ground, 0.25 m in height)");
+            ImGui::TextDisabled("Hold V while moving: vertex snap");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Snaps the selection vertex nearest the cursor to the vertex under it");
+            ImGui::BeginDisabled(playing() || !isSelectedValid());
+            if (ImGui::Button(theme::label(ICON_FA_TABLE_CELLS, "Snap Selection to Grid").c_str())) snapSelectionToGrid(*this);
+            ImGui::EndDisabled();
+            ImGui::SetItemTooltip("Round the selected objects' positions to the move increments  (Ctrl+Shift+G)");
             ImGui::TextDisabled("Presets");
             const float presets[][3] = {{0.1f, 5.0f, 0.05f}, {0.25f, 15.0f, 0.1f}, {0.5f, 15.0f, 0.1f}, {1.0f, 45.0f, 0.25f}};
             for (int i = 0; i < 4; ++i) {
@@ -959,6 +1053,7 @@ void Editor::drawToolbar() {
                 if (i) ImGui::SameLine();
                 if (ImGui::SmallButton(buf)) {
                     m_view.snapTranslate = presets[i][0];
+                    m_view.snapAxis = vec3(presets[i][0]);
                     m_view.snapRotateDeg = presets[i][1];
                     m_view.snapScale = presets[i][2];
                     m_view.snap = true;
@@ -1913,6 +2008,8 @@ void Editor::drawShortcuts() {
         {"Viewport", "Orthographic on / off", "Num 5"},
         {"Viewport", "Save / go to camera bookmark", "Ctrl+1..9 / 1..9"},
         {"Viewport", "Snap to surface while moving", "Ctrl+Shift + drag"},
+        {"Viewport", "Vertex snap while moving (nearest vertex to the one under the cursor)", "Hold V + drag"},
+        {"Viewport", "Test path tool: place start / end", "LMB / Shift + LMB"},
         {"Hierarchy", "Select a range", "Shift + LMB"},
         {"Hierarchy", "Rename", "F2"},
         {"Hierarchy", "Parent / reorder", "Drag and drop"},

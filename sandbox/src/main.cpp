@@ -13,6 +13,7 @@
 //   - key 7 (from the showcase) or SD_SANDBOX_SCENE=nav: AI navigation, agents in a maze (NavScene.cpp)
 //   - key 8 (from the showcase) or SD_SANDBOX_SCENE=audio: 3D audio, occlusion, doppler, reverb (AudioScene.cpp)
 //   - key 9 (from the showcase) or SD_SANDBOX_SCENE=stream: world streaming over a 6x6 cell level (StreamScene.cpp)
+//   - key 0 (from the showcase) or SD_SANDBOX_SCENE=ui: game UI menus, HUD, dialogue, inventory (UiScene.cpp)
 //
 // Tool mode: sandbox --split-scene <scene> <outputDir> [cellSize] [name] splits a scene file
 // into streaming cells plus a manifest (streaming/SceneSplitter.h) and exits.
@@ -24,6 +25,7 @@
 #include "NavScene.h"
 #include "ParticleScene.h"
 #include "StreamScene.h"
+#include "UiScene.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -43,6 +45,7 @@ std::unique_ptr<Scene> makeParticleScene();  // likewise
 std::unique_ptr<Scene> makeNavScene();       // likewise
 std::unique_ptr<Scene> makeAudioScene();     // likewise
 std::unique_ptr<Scene> makeStreamScene();    // likewise
+std::unique_ptr<Scene> makeUiScene();        // likewise
 
 // F5 quicksave / F9 quickload (save/SaveSystem.h) with a short toast. The save and
 // load themselves run at the end of the frame (requestSave / requestLoad).
@@ -226,6 +229,10 @@ public:
         if (in.pressed(SDL_SCANCODE_9)) {
             app().audio().stopMusic(0.5f);
             app().setScene(makeStreamScene());
+        }
+        if (in.pressed(SDL_SCANCODE_0)) {
+            app().audio().stopMusic(0.5f);
+            app().setScene(makeUiScene());
         }
         if (in.pressed(SDL_SCANCODE_M)) {
             m_musicOn = !m_musicOn;
@@ -999,6 +1006,11 @@ std::unique_ptr<Scene> makeAudioScene() {
     scene->makeShowcase = [] { return std::unique_ptr<Scene>(std::make_unique<ShowcaseScene>()); };
     return scene;
 }
+std::unique_ptr<Scene> makeUiScene() {
+    auto scene = std::make_unique<sandbox::UiScene>();
+    scene->makeShowcase = [] { return std::unique_ptr<Scene>(std::make_unique<ShowcaseScene>()); };
+    return scene;
+}
 
 std::unique_ptr<Scene> makeStreamScene() {
     auto scene = std::make_unique<sandbox::StreamScene>();
@@ -1054,6 +1066,8 @@ int main(int argc, char** argv) {
             app.setScene(makeAudioScene());
         } else if (startScene == "stream") {
             app.setScene(makeStreamScene());
+        } else if (startScene == "ui") {
+            app.setScene(makeUiScene());
         } else if (startScene == "script") {
             app.setScene(std::make_unique<ScriptScene>());
         } else if (startScene == "walk") {

@@ -13,6 +13,7 @@
 #include "render/MeshLibrary.h"
 #include "save/SaveSystem.h"
 #include "scene/Components.h"
+#include "ui/UiContext.h"
 #include <SDL3/SDL_keyboard.h>
 #include <algorithm>
 #include <cmath>
@@ -73,6 +74,9 @@ struct ScriptEngine::Impl {
     AssetWatcher* watcher = nullptr;
     Navigation* nav = nullptr;
     SaveSystem* saves = nullptr;
+    UiContext* ui = nullptr;
+    // Expires when the engine shuts down, so UI callbacks into Luau become no-ops.
+    std::shared_ptr<bool> uiAlive = std::make_shared<bool>(true);
 
     lua_State* L = nullptr;
     int quatMetaRef = LUA_NOREF;
@@ -1352,6 +1356,10 @@ void interrupt(lua_State* L, int gc) {
     luaL_error(L, "script ran longer than its %d ms budget (endless loop?)", ms);
 }
 
+// --- UI -----------------------------------------------------------------------------
+
+#include "scripting/ScriptUi.inl"
+
 } // namespace
 
 // --- Impl -------------------------------------------------------------------------
@@ -1493,6 +1501,8 @@ void ScriptEngine::Impl::open() {
     luaL_register(L, "nav", kNav);
     luaL_register(L, "save", kSave);
     lua_pop(L, 10);
+
+    openUiLibrary(L);
 
     lua_pushcfunction(L, l_vec3, "vec3");
     lua_setglobal(L, "vec3");
@@ -1757,6 +1767,7 @@ ScriptEngine::~ScriptEngine() {
     for (auto& inst : s.instances)
         if (inst->started && inst->module->hasDestroy) s.call(*inst, "destroy");
     for (auto& [path, m] : s.modules) s.unwatch(*m);
+    s.uiAlive.reset(); // UI callbacks that outlive the engine must not touch the closed state
     lua_close(s.L);
 }
 
@@ -1768,6 +1779,7 @@ void ScriptEngine::setAudio(Audio* audio) {
 }
 
 void ScriptEngine::setMeshLibrary(MeshLibrary* meshes) { m_impl->meshes = meshes; }
+void ScriptEngine::setUi(UiContext* ui) { m_impl->ui = ui; }
 void ScriptEngine::setNavigation(Navigation* navigation) { m_impl->nav = navigation; }
 void ScriptEngine::setSaveSystem(SaveSystem* saves) { m_impl->saves = saves; }
 
