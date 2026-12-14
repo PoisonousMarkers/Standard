@@ -2,6 +2,7 @@
 #include "app/Scene.h"
 #include "audio/Audio.h"
 #include "core/Log.h"
+#include "core/Profile.h"
 #include "render/Renderer.h"
 #include "rhi/GpuDevice.h"
 #include <SDL3/SDL.h>
@@ -56,6 +57,8 @@ Application::Application(AppConfig config, int argc, char** argv)
     m_window = std::make_unique<Window>(m_config.window);
     m_gpu = std::make_unique<GpuDevice>(*m_window, m_config.vsync, m_config.gpuDebug, m_config.srgbSwapchain);
     m_renderer = std::make_unique<Renderer>(*m_gpu);
+    m_renderer->setAssetWatcher(&m_assetWatcher);
+    m_assetWatcher.setEnabled(m_config.hotReload);
     m_audio = std::make_unique<Audio>();
 }
 
@@ -67,6 +70,8 @@ Application::~Application() {
     m_pendingScene.reset();
     m_tweens.cancelAll();     // drop callbacks (and anything they captured) before the subsystems go
     m_audio.reset();
+    m_assetWatcher.clear();   // reload callbacks refer to the renderer
+    m_renderer->setAssetWatcher(nullptr);
     m_renderer.reset();
     m_gpu.reset();
     m_window.reset();
@@ -117,6 +122,7 @@ void Application::applyPendingScene() {
 }
 
 void Application::pumpEvents() {
+    SD_PROFILE_SCOPE("Events");
     m_input.beginFrame();
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
@@ -151,9 +157,18 @@ void Application::drawDebugOverlay() {
     std::snprintf(buf, sizeof(buf), "%.0f fps  %.2f ms\ndraws %u  instances %u  tris %u  lights %u\n%s",
                   m_timing.fps, m_timing.frameSeconds * 1000.0, s.drawCalls, s.instances, s.triangles, s.lights,
                   m_gpu->backendName());
-    vec2 size = ov.measureText(buf, 2.0f);
+    // The slowest profile scopes (per-frame totals averaged over ~2 s; nested scopes overlap).
+    // Left out under --frames, whose output must be deterministic (golden-image tests): real timings never are.
+    std::string text = buf;
+    if (m_config.maxFrames <= 0) {
+        for (const ProfileStats::Entry& e : ProfileStats::global().top(6)) {
+            std::snprintf(buf, sizeof(buf), "\n%5.2f ms  %s", e.averageMs, e.name);
+            text += buf;
+        }
+    }
+    vec2 size = ov.measureText(text, 2.0f);
     ov.rect({8, 8}, size + vec2(12, 8), {0, 0, 0, 0.55f});
-    ov.text({14, 12}, buf, {0.9f, 1.0f, 0.9f, 1.0f}, 2.0f);
+    ov.text({14, 12}, text, {0.9f, 1.0f, 0.9f, 1.0f}, 2.0f);
 }
 
 int Application::run() {
@@ -179,47 +194,59 @@ int Application::run() {
         m_timing.timeSeconds += frame;
         if (frame > 0.0) m_timing.fps = m_timing.fps * 0.95 + (1.0 / frame) * 0.05;
 
+        SD_PROFILE_FRAME(); // closes the previous frame (Tracy frame mark, ProfileStats history)
         pumpEvents();
         if (!m_running) break;
+        m_assetWatcher.update(frame); // reloads happen here, outside any render pass
         if (m_input.pressed(SDL_SCANCODE_F3)) m_showDebug = !m_showDebug;
 
         if (!m_paused) {
             m_timestep.advance(frame);
-            while (m_timestep.step()) {
-                m_scene->world().snapshotTransforms();
-                m_scene->fixedUpdate(fixedDt);
-                m_input.consumeStepEdges();
-                m_timing.fixedSteps++;
+            {
+                SD_PROFILE_SCOPE("Fixed steps");
+                while (m_timestep.step()) {
+                    m_scene->world().snapshotTransforms();
+                    m_scene->fixedUpdate(fixedDt);
+                    m_input.consumeStepEdges();
+                    m_timing.fixedSteps++;
+                }
             }
+            SD_PROFILE_SCOPE("Scene update");
             m_scene->update(static_cast<float>(frame));
             m_scene->tweens.update(static_cast<float>(frame));
         } else {
             // Paused: no simulation, and no interpolation smear on edited transforms.
             m_scene->world().snapshotTransforms();
             if (m_stepOnce) {
+                SD_PROFILE_SCOPE("Fixed steps");
                 m_scene->fixedUpdate(fixedDt);
                 m_input.consumeStepEdges();
                 m_timing.fixedSteps++;
             }
         }
         m_stepOnce = false;
-        m_tweens.update(static_cast<float>(frame));
-        m_audio->update(static_cast<float>(frame));
-
-        for (auto& layer : m_layers) layer->onFrame(static_cast<float>(frame));
+        {
+            SD_PROFILE_SCOPE("Tweens + audio + layers");
+            m_tweens.update(static_cast<float>(frame));
+            m_audio->update(static_cast<float>(frame));
+            for (auto& layer : m_layers) layer->onFrame(static_cast<float>(frame));
+        }
 
         if (!m_window->minimized()) {
             bool lastFrame = m_config.maxFrames > 0 && m_timing.frameIndex + 1 >= static_cast<u64>(m_config.maxFrames);
             if (lastFrame && !m_config.capturePath.empty()) m_renderer->requestCapture(m_config.capturePath);
             const float alpha = m_paused ? 1.0f : static_cast<float>(m_timestep.alpha());
-            bool drawn = false;
-            for (auto& layer : m_layers) {
-                if (!drawn) drawn = layer->onRender(*m_renderer, alpha);
+            {
+                SD_PROFILE_SCOPE("Scene render");
+                bool drawn = false;
+                for (auto& layer : m_layers) {
+                    if (!drawn) drawn = layer->onRender(*m_renderer, alpha);
+                }
+                if (!drawn) m_scene->render(*m_renderer, alpha);
+                if (m_showDebug) drawDebugOverlay();
             }
-            if (!drawn) m_scene->render(*m_renderer, alpha);
-            if (m_showDebug) drawDebugOverlay();
             m_renderer->setFrameTime(static_cast<float>(frame)); // drives fog drift, grain, eye adaptation
-            m_renderer->endFrame();
+            m_renderer->endFrame(); // profiled as "Renderer::endFrame"
         } else {
             SDL_Delay(16);
         }

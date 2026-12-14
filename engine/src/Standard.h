@@ -2,10 +2,12 @@
 // Convenience header: everything a game needs from the engine.
 #include "app/Application.h"
 #include "app/Scene.h"
+#include "assets/AssetWatcher.h"
 #include "assets/Assets.h"
 #include "audio/Audio.h"
 #include "core/Assert.h"
 #include "core/Log.h"
+#include "core/Profile.h"
 #include "core/Tween.h"
 #include "debug/FreeCamera.h"
 #include "game/FirstPersonController.h"

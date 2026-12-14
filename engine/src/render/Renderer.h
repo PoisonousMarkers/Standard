@@ -32,6 +32,7 @@ namespace sd {
 
 class GpuDevice;
 struct Model;
+class AssetWatcher;
 class RenderPipeline;
 
 // Metal/roughness PBR material (glTF 2.0 model). Colours are sRGB.
@@ -216,8 +217,11 @@ public:
     const RenderStats& stats() const { return m_stats; } // from the last finished frame
     ivec2 frameSize() const { return {static_cast<int>(m_width), static_cast<int>(m_height)}; }
     GpuDevice& device() const { return m_device; }
+    // Hot reload: loadTexture / loadModel register their files here (the Application sets it).
+    void setAssetWatcher(AssetWatcher* watcher) { m_assetWatcher = watcher; }
 
 private:
+    friend struct RendererHotReload; // render/AssetReload.cpp
     struct InstanceData {
         mat4 model;
         mat4 normalMatrix;
@@ -343,6 +347,7 @@ private:
     TextureRef m_flatNormal;
     std::unordered_map<std::string, std::weak_ptr<Texture>> m_textureCache;
     std::unordered_map<std::string, std::weak_ptr<Model>> m_modelCache;
+    AssetWatcher* m_assetWatcher = nullptr;
 
     // Render targets
     SDL_GPUTextureFormat m_ldrFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
