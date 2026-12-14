@@ -11,9 +11,11 @@
 //   - key 5 (from the showcase) or SD_SANDBOX_SCENE=script: Luau scripts (ScriptScene below, assets/scripts/)
 //   - key 6 (from the showcase) or SD_SANDBOX_SCENE=particles: particle presets (ParticleScene.cpp)
 //   - key 7 (from the showcase) or SD_SANDBOX_SCENE=nav: AI navigation, agents in a maze (NavScene.cpp)
+//   - key 8 (from the showcase) or SD_SANDBOX_SCENE=audio: 3D audio, occlusion, doppler, reverb (AudioScene.cpp)
 #include <Standard.h>
 #include <SDL3/SDL_main.h> // provides WinMain on Windows
 #include "AnimationScene.h"
+#include "AudioScene.h"
 #include "GraphicsScene.h"
 #include "NavScene.h"
 #include "ParticleScene.h"
@@ -32,6 +34,7 @@ class TitleScene;
 std::unique_ptr<Scene> makeAnimationScene(); // key 1 in it comes back to the showcase
 std::unique_ptr<Scene> makeParticleScene();  // likewise
 std::unique_ptr<Scene> makeNavScene();       // likewise
+std::unique_ptr<Scene> makeAudioScene();     // likewise
 
 // F5 quicksave / F9 quickload (save/SaveSystem.h) with a short toast. The save and
 // load themselves run at the end of the frame (requestSave / requestLoad).
@@ -207,6 +210,10 @@ public:
         if (in.pressed(SDL_SCANCODE_7)) {
             app().audio().stopMusic(0.5f);
             app().setScene(makeNavScene());
+        }
+        if (in.pressed(SDL_SCANCODE_8)) {
+            app().audio().stopMusic(0.5f);
+            app().setScene(makeAudioScene());
         }
         if (in.pressed(SDL_SCANCODE_M)) {
             m_musicOn = !m_musicOn;
@@ -975,6 +982,11 @@ std::unique_ptr<Scene> makeNavScene() {
     scene->makeShowcase = [] { return std::unique_ptr<Scene>(std::make_unique<ShowcaseScene>()); };
     return scene;
 }
+std::unique_ptr<Scene> makeAudioScene() {
+    auto scene = std::make_unique<sandbox::AudioScene>();
+    scene->makeShowcase = [] { return std::unique_ptr<Scene>(std::make_unique<ShowcaseScene>()); };
+    return scene;
+}
 
 } // namespace
 
@@ -1000,6 +1012,8 @@ int main(int argc, char** argv) {
             app.setScene(makeParticleScene());
         } else if (startScene == "nav") {
             app.setScene(makeNavScene());
+        } else if (startScene == "audio") {
+            app.setScene(makeAudioScene());
         } else if (startScene == "script") {
             app.setScene(std::make_unique<ScriptScene>());
         } else if (startScene == "walk") {

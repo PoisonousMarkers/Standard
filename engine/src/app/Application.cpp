@@ -2,6 +2,7 @@
 #include "animation/Animator.h"
 #include "app/Scene.h"
 #include "audio/Audio.h"
+#include "audio/AudioComponents.h"
 #include "particles/Particles.h"
 #include "core/Log.h"
 #include "core/Profile.h"
@@ -294,6 +295,7 @@ int Application::run() {
         {
             SD_PROFILE_SCOPE("Tweens + audio + layers");
             m_tweens.update(static_cast<float>(frame));
+            updateAudio(*m_audio, m_scene->world(), m_scene->camera, &m_scene->physics(), static_cast<float>(frame));
             m_audio->update(static_cast<float>(frame));
             for (auto& layer : m_layers) layer->onFrame(static_cast<float>(frame));
         }

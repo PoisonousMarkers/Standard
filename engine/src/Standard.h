@@ -8,6 +8,7 @@
 #include "assets/AssetWatcher.h"
 #include "assets/Assets.h"
 #include "audio/Audio.h"
+#include "audio/AudioComponents.h"
 #include "core/Assert.h"
 #include "core/Log.h"
 #include "core/Profile.h"
