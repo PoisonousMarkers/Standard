@@ -1,3 +1,4 @@
+#include <ostream> // doctest prints values with operator<<; MSVC needs this for shared_ptr
 #include <doctest/doctest.h>
 #include "audio/Audio.h"
 #include <SDL3/SDL.h>
