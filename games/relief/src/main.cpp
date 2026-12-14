@@ -244,6 +244,7 @@ struct DialogueLine {
     std::string text;
     float cps;
     std::string blip;
+    std::string voice; // assets/voice/<voice>.wav, played when the line starts (silent if missing)
 };
 
 struct Options {
@@ -790,6 +791,10 @@ private:
             {"snuff_lantern", wshow({"Don't hold that up to me.", "That is all of it. That is the whole of Snuff, in there."})},
         };
 
+        nameShowNodes(m_wickDef, {{"papers", "W_PAPERS"}, {"can_empty", "W_CAN"}, {"can_full", "W_CAN"}, {"charcoal", "W_CHAR"},
+                                  {"lantern_unlit", "W_UNLIT"}, {"lantern_named", "W_NAMED"}, {"lantern_pale", "W_NAMED"},
+                                  {"lantern_dark", "W_NAMED"}, {"lantern_lit", "W_LIT"}, {"snuff_tag", "W_TAG"}, {"snuff_lantern", "W_SNUFFL"}});
+
         // ---- Tallow
         m_tallowDef.name = "TALLOW";
         m_tallowDef.color = rgb(0xE0A030);
@@ -838,6 +843,23 @@ private:
                                  "I used to have two of these."})},
             {"snuff_lantern", wshow({"Careful. That's a person, more or less.", "Less."})},
         };
+        nameShowNodes(m_tallowDef, {{"papers", "T_PAPERS"}, {"can_empty", "T_CAN"}, {"can_full", "T_CAN"}, {"lantern_unlit", "T_UNLIT"},
+                                    {"lantern_named", "T_NAMED"}, {"lantern_pale", "T_NAMED"}, {"lantern_dark", "T_DARK"},
+                                    {"lantern_lit", "T_LIT"}, {"snuff_tag", "T_TAG"}, {"snuff_lantern", "T_SNUFFL"}});
+
+        // ---- Snuff: a whisper at 12 characters a second. Its rules are in talkToSnuff().
+        m_snuffDef.name = "SNUFF";
+        m_snuffDef.color = rgb(0xA01808);
+        m_snuffDef.blip = "blip_snuff";
+        m_snuffDef.charsPerSecond = 12.0f;
+        m_snuffDef.fallback = "...";
+    }
+
+    static void nameShowNodes(NpcDef& npc, const std::map<std::string, std::string>& ids) {
+        for (auto& [item, node] : npc.show) {
+            auto it = ids.find(item);
+            if (node.id.empty() && it != ids.end()) node.id = it->second;
+        }
     }
 
     // ----- interaction rules (section 11.4 / 11.5) ------------------------------------
@@ -1050,7 +1072,7 @@ private:
         if (!sel.empty()) {
             auto it = npc.show.find(sel);
             if (it != npc.show.end()) return playNode(npc, it->second);
-            return playLines(npc, {npc.fallback}, nullptr);
+            return playLines(npc, {npc.fallback}, nullptr, npc.name.substr(0, 1) + "_FALLBACK", 0);
         }
         for (auto& node : npc.talk) {
             if (node.when && !node.when(m_state)) continue;
@@ -1064,17 +1086,38 @@ private:
         if (node.mode == NodeMode::Cycle) {
             int i = m_state.get("cycle_" + node.id);
             m_state.set("cycle_" + node.id, i + 1);
-            return playLines(npc, {node.lines[i % node.lines.size()]}, node.effect);
+            int k = i % static_cast<int>(node.lines.size());
+            return playLines(npc, {node.lines[k]}, node.effect, node.id, k);
         }
-        playLines(npc, node.lines, node.effect);
+        playLines(npc, node.lines, node.effect, node.id, 0);
     }
 
-    void playLines(const NpcDef& npc, const std::vector<std::string>& lines, std::function<void()> onDone) {
+    // firstLine: index of lines[0] within its node, for the voice file name.
+    void playLines(const NpcDef& npc, const std::vector<std::string>& lines, std::function<void()> onDone,
+                   const std::string& nodeId = {}, int firstLine = 0, bool autoAdvance = false) {
         m_dialogue.clear();
-        for (const auto& l : lines) m_dialogue.push_back({npc.name, npc.color, l, npc.charsPerSecond, npc.blip});
+        for (size_t i = 0; i < lines.size(); ++i) {
+            std::string voice = nodeId.empty() ? std::string() : nodeId + "_" + std::to_string(firstLine + static_cast<int>(i) + 1);
+            m_dialogue.push_back({npc.name, npc.color, lines[i], npc.charsPerSecond, npc.blip, voice});
+        }
         m_dialogueIndex = 0;
         m_dialogueShown = 0.0f;
+        m_dialogueAuto = autoAdvance;
+        m_dialogueHold = 0.0f;
         m_dialogueDone = std::move(onDone);
+        startLineVoice();
+    }
+
+    void startLineVoice() {
+        m_lineVoiced = false;
+        if (!dialogueActive()) return;
+        const std::string& v = m_dialogue[m_dialogueIndex].voice;
+        if (v.empty()) return;
+        SoundRef s = voice(v);
+        if (s) {
+            app().audio().play(s, 1.0f);
+            m_lineVoiced = true;
+        }
     }
 
     bool dialogueActive() const { return m_dialogueIndex < m_dialogue.size(); }
@@ -1087,6 +1130,8 @@ private:
         }
         ++m_dialogueIndex;
         m_dialogueShown = 0.0f;
+        m_dialogueHold = 0.0f;
+        startLineVoice();
         if (!dialogueActive()) {
             m_dialogue.clear();
             m_dialogueIndex = 0;
@@ -1104,8 +1149,13 @@ private:
         int before = static_cast<int>(m_dialogueShown);
         m_dialogueShown = std::min(static_cast<float>(line.text.size()), m_dialogueShown + dt * line.cps);
         int after = static_cast<int>(m_dialogueShown);
-        for (int c = before + 1; c <= after; ++c)
-            if (c % 3 == 0 && line.text[c - 1] != ' ') sfx(line.blip, 0.25f);
+        if (!m_lineVoiced)
+            for (int c = before + 1; c <= after; ++c)
+                if (c % 3 == 0 && line.text[c - 1] != ' ') sfx(line.blip, 0.25f);
+        if (m_dialogueAuto && m_dialogueShown >= static_cast<float>(line.text.size())) {
+            m_dialogueHold += dt;
+            if (m_dialogueHold > 1.6f) advanceDialogue();
+        }
     }
 
     // ----- panels and look lines -----------------------------------------------------
@@ -1416,6 +1466,15 @@ private:
         return s;
     }
     void sfx(const std::string& id, float volume = 1.0f, float pitch = 1.0f) { app().audio().play(sound(id), volume, pitch); }
+    // Voice lines are optional: look once, remember a miss, and never log about it.
+    SoundRef voice(const std::string& id) {
+        auto it = m_voices.find(id);
+        if (it != m_voices.end()) return it->second;
+        SoundRef s;
+        if (assets::readBytes("voice/" + id + ".wav")) s = app().audio().load("voice/" + id + ".wav");
+        m_voices[id] = s;
+        return s;
+    }
 
     // ----- UI (section 5) ----------------------------------------------------------------
 
@@ -1698,6 +1757,7 @@ private:
     std::vector<Tween> m_tweens;
     std::vector<Delayed> m_delayed;
     std::unordered_map<std::string, SoundRef> m_sounds;
+    std::unordered_map<std::string, SoundRef> m_voices;
 
     // Player
     vec3 m_pos{0.0f};
@@ -1710,6 +1770,8 @@ private:
     size_t m_dialogueIndex = 0;
     float m_dialogueShown = 0.0f;
     std::function<void()> m_dialogueDone;
+    bool m_dialogueAuto = false, m_lineVoiced = false;
+    float m_dialogueHold = 0.0f;
     bool m_panelOpen = false;
     std::function<std::vector<std::string>()> m_panel;
     std::string m_lookText;
@@ -1718,7 +1780,7 @@ private:
 
     // World entities
     Rig m_wick, m_tallow, m_lampDoor, m_hourHand, m_minuteHand;
-    NpcDef m_wickDef, m_tallowDef;
+    NpcDef m_wickDef, m_tallowDef, m_snuffDef;
     Entity m_wickLight = kNullEntity, m_tallowLight = kNullEntity;
     Entity m_frontDoor = kNullEntity, m_note = kNullEntity, m_hatch = kNullEntity;
     size_t m_frontDoorSolid = 0, m_lampDoorSolid = 0;
