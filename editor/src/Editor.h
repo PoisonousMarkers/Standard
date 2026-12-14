@@ -153,6 +153,7 @@ public:
         float snapTranslate = 0.5f, snapRotateDeg = 15.0f, snapScale = 0.1f;
         bool showGrid = true;
         bool showIcons = true;
+        bool workLight = true;    // edit mode: no fog, bright ambient + soft sun (Play shows the real lighting)
         bool gameCamera = false;  // edit mode: preview through the scene's game camera
         bool gizmoWasUsing = false;
         // Mouse polish (Viewport.cpp)

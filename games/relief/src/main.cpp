@@ -255,6 +255,7 @@ struct Options {
     char path = 'B';       // which ending the self test drives
     int speed = 1;         // simulation steps per frame (self tests default to 4)
     bool captureTitle = false; // --capture-title: save relief_title.png from the title screen and quit
+    std::string exportScene;   // --export-scene <path>: build the house, save it as an editor scene file, quit
 };
 Options g_options;
 int g_exitCode = 0;
@@ -270,8 +271,8 @@ class ReliefScene : public Scene {
 public:
     void onEnter() override {
         auto& r = app().renderer();
-        m_cube = r.createMesh(primitives::cube());
-        m_sphere = r.createMesh(primitives::sphere(0.5f, 24, 12));
+        m_cube = r.meshes().get("cube"); // library meshes, so scene files can name them
+        m_sphere = r.meshes().get("sphere");
         m_rng.seed(1907);
 
         camera.fovY = math::radians(70.0f);
@@ -285,14 +286,31 @@ public:
         m_player.captureMouse = false; // the scene owns relative mouse mode (kept on during dialogue)
 
         buildAreas();
-        buildPorch();
-        buildHall();
-        buildKitchen();
-        buildPantry();
-        buildDormitory();
-        buildLampRoom();
-        buildCellar();
-        buildNpcs();
+        // Each room's entities go under a group entity when exporting, so the editor's
+        // hierarchy reads Porch / Hall / Kitchen ... instead of 700 loose entities.
+        const bool grouping = !g_options.exportScene.empty();
+        auto group = [&](const char* name, auto&& build) {
+            std::vector<Entity> before;
+            if (grouping)
+                for (auto [e, t] : world().view<Transform>().each()) { (void)t; before.push_back(e); }
+            (this->*build)();
+            if (!grouping) return;
+            std::sort(before.begin(), before.end());
+            Entity g = world().create(name);
+            for (auto [e, t] : world().view<Transform>().each()) {
+                (void)t;
+                if (e != g && world().parent(e) == kNullEntity && !std::binary_search(before.begin(), before.end(), e))
+                    world().setParent(e, g);
+            }
+        };
+        group("Porch", &ReliefScene::buildPorch);
+        group("Hall", &ReliefScene::buildHall);
+        group("Kitchen", &ReliefScene::buildKitchen);
+        group("Pantry", &ReliefScene::buildPantry);
+        group("Dormitory", &ReliefScene::buildDormitory);
+        group("Lamp Room", &ReliefScene::buildLampRoom);
+        group("Cellar", &ReliefScene::buildCellar);
+        group("People", &ReliefScene::buildNpcs);
         defineDialogue();
         SD_INFO("RELIEF: {} room-kit pieces, {} entities", m_kitPieces, world().size());
 
@@ -322,6 +340,11 @@ public:
         g_titleMusicOn = false;
         m_ambienceId = "amb_wind";
         app().audio().playAmbience(sound("amb_wind"), ambienceVolume(), 3.0f);
+
+        if (!g_options.exportScene.empty()) {
+            exportScene(g_options.exportScene);
+            return;
+        }
 
         m_fade = 1.0f;
         drive(m_fade, 0.0f, 2.5f);
@@ -374,6 +397,10 @@ public:
     }
 
     void update(float dtRaw) override {
+        if (m_exported) {
+            app().quit();
+            return;
+        }
         float dt = std::min(dtRaw, 0.1f);
         Input& in = app().input();
 
@@ -479,6 +506,33 @@ private:
     void drive(float& value, float target, float seconds) { m_tw.to(value, target, seconds); }
     void after(float seconds, std::function<void()> fn) { m_tw.after(seconds, std::move(fn)); }
 
+    // ----- scene export (--export-scene) ---------------------------------------
+
+    void exportScene(const std::string& path) {
+        updateWorld(0.0f); // pose rigs, doors and lights once
+        updateLights();
+        registerGameplayComponents();
+        SceneSettings settings;
+        settings.environment = environment;
+        settings.camera = camera;
+        settings.camera.position = m_player.feet() + vec3(0.0f, 1.6f, 0.0f);
+        Entity start = world().create(Transform{m_player.feet()}, "Player Start");
+        world().add<PlayerStart>(start, PlayerStart{0.0f, 0.0f});
+        SerializeContext ctx;
+        ctx.meshes = &app().renderer().meshes();
+        std::error_code ec;
+        std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
+        SceneResult r = saveSceneFile(path, world(), settings, ctx);
+        if (!r) {
+            SD_ERROR("RELIEF: export failed: {}", r.error);
+            g_exitCode = 1;
+        } else {
+            SD_INFO("RELIEF: exported {} entities to {}", world().size(), path);
+        }
+        m_exported = true; // quit on the first update (run() hasn't started yet)
+    }
+    bool m_exported = false;
+
     // ----- construction helpers ------------------------------------------------
 
     Material mat(unsigned hex, float a = 1.0f) { return Material{rgba(hex, a)}; }
@@ -491,14 +545,14 @@ private:
 
     // A visible box. `layer` != 0 also makes it a collider on that layer.
     Entity block(vec3 center, vec3 size, const Material& m, u32 layer = 0) {
-        Entity e = world().create(Transform{center, quat(1, 0, 0, 0), size});
+        Entity e = world().create(Transform{center, quat(1, 0, 0, 0), size}, "Block");
         world().add<MeshRenderer>(e, m_cube, m);
         if (layer) world().add<Collider>(e, Collider::box(vec3(0.5f), layer));
         return e;
     }
     // An invisible collision box.
     Entity solid(vec3 center, vec3 size, u32 layer = kLayerDefault) {
-        Entity e = world().create(Transform{center});
+        Entity e = world().create(Transform{center}, "Solid");
         world().add<Collider>(e, Collider::box(size * 0.5f, layer));
         return e;
     }
@@ -508,7 +562,7 @@ private:
         return e;
     }
     Entity light(vec3 pos, unsigned color, float intensity, float radius, float flicker = 0.0f, float hz = 1.0f) {
-        Entity e = world().create(Transform{pos});
+        Entity e = world().create(Transform{pos}, "Light");
         world().add<PointLightComponent>(e, PointLightComponent{rgb(color), intensity, radius});
         world().add<LightCtl>(e, LightCtl{intensity, flicker, hz, static_cast<float>(m_lightCount++) * 1.7f});
         world().add<NoInterpolation>(e); // some follow people or the camera, written per frame
@@ -535,7 +589,7 @@ private:
     }
     // A static prop: model origin at `pos`, turned by `yaw`. The fallback box is centred at pos + fbOffset.
     Entity prop(const std::string& name, vec3 pos, float yaw, vec3 fbOffset, vec3 fbSize, unsigned fbColor, vec4 tint = vec4(1.0f)) {
-        Entity e = world().create();
+        Entity e = world().create(name);
         Transform local = attachModel(e, name, fbOffset, fbSize, fbColor, tint);
         quat q = glm::angleAxis(yaw, math::kUp);
         world().get<Transform>(e) = Transform{pos + q * local.position, q, local.scale};
@@ -543,7 +597,7 @@ private:
     }
     // The same as a movable rig part.
     void addModelPart(Rig& rig, const std::string& name, vec3 localPos, vec3 fbOffset, vec3 fbSize, unsigned fbColor) {
-        Entity e = world().create();
+        Entity e = world().create(name);
         Transform local = attachModel(e, name, fbOffset, fbSize, fbColor);
         local.position += localPos;
         world().add<NoInterpolation>(e); // rigs are posed per frame in update()
@@ -571,7 +625,7 @@ private:
     Interactable& addInteractable(const std::string& id, vec3 center, vec3 size, std::function<void(const std::string&)> use) {
         m_interactables.push_back(std::make_unique<Interactable>(Interactable{id, kNullEntity, std::move(use)}));
         Interactable& it = *m_interactables.back();
-        it.collider = world().create(Transform{center});
+        it.collider = world().create(Transform{center}, id);
         world().add<Collider>(it.collider, Collider::box(size * 0.5f, kLayerInteractable));
         world().add<InteractRef>(it.collider, InteractRef{&it});
         return it;
@@ -599,7 +653,7 @@ private:
 
     // A wall collider box, drawn flat unless the kit dresses it.
     void wallBox(vec3 center, vec3 size, unsigned color, bool hidden, u32 layer = kLayerWall) {
-        Entity e = world().create(Transform{center, quat(1, 0, 0, 0), size});
+        Entity e = world().create(Transform{center, quat(1, 0, 0, 0), size}, "Wall");
         if (!hidden) world().add<MeshRenderer>(e, m_cube, mat(color));
         world().add<Collider>(e, Collider::box(vec3(0.5f), layer));
     }
@@ -614,7 +668,7 @@ private:
         for (const char* n : kNoShadow)
             if (name == n)
                 for (ModelPart& part : m->parts) part.material.castShadows = false;
-        Entity e = world().create(Transform{pos, glm::angleAxis(yaw, math::kUp), scale});
+        Entity e = world().create(Transform{pos, glm::angleAxis(yaw, math::kUp), scale}, name);
         world().add<ModelRenderer>(e, ModelRenderer{m, tint});
         ++m_kitPieces;
         return e;
@@ -3451,6 +3505,7 @@ int main(int argc, char** argv) {
         if (!std::strcmp(argv[i], "--selftest") || !std::strcmp(argv[i], "--selftest-b")) g_options.selftest = true, g_options.path = 'B';
         else if (!std::strcmp(argv[i], "--selftest-a")) g_options.selftest = true, g_options.path = 'A';
         else if (!std::strcmp(argv[i], "--capture-title")) g_options.captureTitle = true;
+        else if (!std::strcmp(argv[i], "--export-scene") && i + 1 < argc) g_options.exportScene = argv[++i];
         else if (!std::strcmp(argv[i], "--speed") && i + 1 < argc) g_options.speed = std::clamp(std::atoi(argv[++i]), 1, 16), speedGiven = true;
     }
     if (g_options.selftest && !speedGiven) g_options.speed = 4; // the script plays faster than real time
@@ -3461,7 +3516,7 @@ int main(int argc, char** argv) {
     Application app(config, argc, argv);
     app.setDebugOverlayVisible(false);
     // Self tests go straight to play; everyone else starts at the title screen.
-    if (g_options.selftest) app.setScene(std::make_unique<ReliefScene>());
+    if (g_options.selftest || !g_options.exportScene.empty()) app.setScene(std::make_unique<ReliefScene>());
     else app.setScene(makeTitleScene());
     int result = app.run();
     return g_exitCode ? g_exitCode : result;
