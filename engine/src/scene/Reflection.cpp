@@ -173,6 +173,8 @@ bool fieldFromJson(const Field& f, void* c, const Json& j, const SerializeContex
     return false;
 }
 
+} // namespace
+
 void fieldsToJson(const ComponentInfo& info, const void* c, Json& out, const SerializeContext& ctx) {
     out = Json::object();
     for (const Field& f : info.fields) out[f.name] = fieldToJson(f, c, ctx);
@@ -193,7 +195,6 @@ void fieldsFromJson(const ComponentInfo& info, void* c, const Json& in, const Se
     }
 }
 
-} // namespace
 
 void detail::copyViaJson(const ComponentInfo& info, World& world, Entity from, Entity to) {
     const void* src = info.get(world, from);
@@ -274,6 +275,12 @@ void registerBuiltinComponents() {
         .field("Mesh", &MeshRenderer::mesh)
         .field("Color", [](MeshRenderer& m) -> vec4& { return m.material.color; }, {.hint = Hint::Color})
         .field("Emissive", [](MeshRenderer& m) -> vec3& { return m.material.emissive; }, {.hint = Hint::Color})
+        .field("Emissive Intensity", [](MeshRenderer& m) -> float& { return m.material.emissiveIntensity; },
+               {.min = 0, .max = 100, .speed = 0.05f, .tooltip = "HDR multiplier (flames: 4-20)"})
+        .field("Metallic", [](MeshRenderer& m) -> float& { return m.material.metallic; }, {.min = 0, .max = 1, .speed = 0.005f})
+        .field("Roughness", [](MeshRenderer& m) -> float& { return m.material.roughness; },
+               {.min = 0, .max = 1, .speed = 0.005f, .tooltip = "0 mirror .. 1 matte"})
+        .field("Cast Shadows", [](MeshRenderer& m) -> bool& { return m.material.castShadows; })
         .field("Unlit", [](MeshRenderer& m) -> bool& { return m.material.unlit; })
         .field("Visible", &MeshRenderer::visible);
 
@@ -283,7 +290,13 @@ void registerBuiltinComponents() {
         .field("Intensity", &PointLightComponent::intensity, {.min = 0, .max = 100, .speed = 0.05f})
         .field("Radius", &PointLightComponent::radius, {.min = 0, .max = 1000, .speed = 0.1f})
         .field("Offset", &PointLightComponent::offset, {.speed = 0.05f, .tooltip = "Relative to the entity"})
-        .field("Enabled", &PointLightComponent::enabled);
+        .field("Enabled", &PointLightComponent::enabled)
+        .field("Cast Shadows", &PointLightComponent::castShadows)
+        .field("Volumetric", &PointLightComponent::volumetric, {.min = 0, .max = 10, .speed = 0.01f, .tooltip = "Glow in volumetric fog (0 = none)"})
+        .field("Source Radius", &PointLightComponent::sourceRadius, {.min = 0, .max = 5, .speed = 0.002f, .tooltip = "Emitter size in metres"})
+        .field("Spot Angle", &PointLightComponent::spotAngle,
+               {.min = 0, .max = 179, .speed = 0.2f, .tooltip = "Full cone angle in degrees; 0 = point light. Shines along the entity's -Z"})
+        .field("Spot Softness", &PointLightComponent::spotSoftness, {.min = 0, .max = 1, .speed = 0.005f});
 
     // The model is saved by its asset path and loaded through ctx.loadModel.
     reflect<ModelRenderer>("ModelRenderer")

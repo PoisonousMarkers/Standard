@@ -98,12 +98,12 @@ void buildExampleScene(editor::Editor& ed) {
 
     auto box = [&](const char* name, vec3 pos, vec3 scale, u32 hex, Entity parent = kNullEntity) {
         Entity e = w.create(Transform{pos, quat(1, 0, 0, 0), scale}, name);
-        w.add<MeshRenderer>(e, lib.get("cube"), Material{color::hex(hex, 1.0f)});
+        w.add<MeshRenderer>(e, lib.get("cube"), editor::solidMaterial(color::hex(hex, 1.0f)));
         if (parent != kNullEntity) w.setParent(e, parent, false);
         return e;
     };
     Entity floor = w.create(Transform{{0, 0, 0}, quat(1, 0, 0, 0), vec3(24, 1, 24)}, "Floor");
-    w.add<MeshRenderer>(floor, lib.get("plane"), Material{color::hex(0x343a48, 1.0f)});
+    w.add<MeshRenderer>(floor, lib.get("plane"), editor::solidMaterial(color::hex(0x343a48, 1.0f)));
 
     Entity walls = w.create("Walls");
     for (int i = 0; i < 4; ++i) {
@@ -119,7 +119,7 @@ void buildExampleScene(editor::Editor& ed) {
     }
 
     Entity relic = w.create(Transform{{0, 1.2f, 0}, quat(1, 0, 0, 0), vec3(0.8f)}, "Relic");
-    w.add<MeshRenderer>(relic, lib.get("cube"), Material{vec4(0.95f, 0.75f, 0.4f, 1.0f), vec3(0.6f, 0.35f, 0.1f), false});
+    w.add<MeshRenderer>(relic, lib.get("cube"), editor::solidMaterial(vec4(0.95f, 0.75f, 0.4f, 1.0f), vec3(0.6f, 0.35f, 0.1f), false));
     w.add<Spin>(relic, Spin{{0.3f, 1.0f, 0.2f}, 60.0f});
     w.add<Bob>(relic, Bob{0.3f, 0.4f});
     Entity glow = w.create(Transform{{0, 0.8f, 0}, quat(1, 0, 0, 0), vec3(1)}, "Relic Glow");
@@ -127,7 +127,7 @@ void buildExampleScene(editor::Editor& ed) {
     w.setParent(glow, relic, false);
 
     Entity player = w.create(Transform{{0, 0.5f, 4.0f}, quat(1, 0, 0, 0), vec3(0.7f)}, "Player");
-    w.add<MeshRenderer>(player, lib.get("sphere"), Material{vec4(0.55f, 0.75f, 1.0f, 1.0f), vec3(0.1f, 0.2f, 0.4f), false});
+    w.add<MeshRenderer>(player, lib.get("sphere"), editor::solidMaterial(vec4(0.55f, 0.75f, 1.0f, 1.0f), vec3(0.1f, 0.2f, 0.4f), false));
     Entity lantern = w.create(Transform{{0, 1.2f, 0}, quat(1, 0, 0, 0), vec3(1)}, "Lantern");
     w.add<PointLightComponent>(lantern, PointLightComponent{color::hex(0x9cc8ff), 2.0f, 7.0f});
     w.setParent(lantern, player, false);

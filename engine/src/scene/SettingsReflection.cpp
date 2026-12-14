@@ -1,0 +1,109 @@
+#include "scene/SettingsReflection.h"
+#include "render/RenderSettings.h"
+#include "render/Renderer.h"
+
+namespace sd {
+
+namespace {
+// u32 settings edited as int: same bits, and int / unsigned may alias.
+template <typename T> auto asInt(u32 T::* member) {
+    return [member](T& s) -> int& { return reinterpret_cast<int&>(s.*member); };
+}
+} // namespace
+
+const ComponentInfo& environmentInfo() {
+    static ComponentInfo info = [] {
+        ComponentInfo i;
+        i.name = "Environment";
+        ComponentBuilder<Environment>(i)
+            .field("Clear Color", &Environment::clearColor, {.hint = Hint::Color, .tooltip = "Background where nothing is drawn"})
+            .field("Ambient", &Environment::ambient, {.hint = Hint::Color, .tooltip = "Light from everywhere (sky / bounce)"})
+            .field("Ambient Intensity", &Environment::ambientIntensity, {.min = 0, .max = 20, .speed = 0.01f})
+            .field("Light Falloff", &Environment::falloff, enumNames({"Physical", "Smooth"}))
+            .field("Fog", &Environment::fog)
+            .field("Fog Color", &Environment::fogColor, {.hint = Hint::Color, .tooltip = "Fog lit only by the ambient light"})
+            .field("Fog Start", &Environment::fogStart, {.min = 0, .max = 10000, .speed = 0.1f})
+            .field("Fog End", &Environment::fogEnd, {.min = 0, .max = 10000, .speed = 0.1f, .tooltip = "2% visibility left here (unless Fog Density is set)"})
+            .field("Fog Density", &Environment::fogDensity, {.min = 0, .max = 10, .speed = 0.001f, .tooltip = "Extinction per metre; 0 = derive from start/end"})
+            .field("Fog Anisotropy", &Environment::fogAnisotropy, {.min = 0, .max = 0.95f, .speed = 0.005f, .tooltip = "0 even scattering .. 0.9 strong glow around lights"})
+            .field("Fog Height Falloff", &Environment::fogHeightFalloff, {.min = 0, .max = 10, .speed = 0.005f, .tooltip = "> 0: fog thins above Fog Height"})
+            .field("Fog Height", &Environment::fogHeight, {.speed = 0.05f})
+            .field("Fog Noise", &Environment::fogNoise, {.min = 0, .max = 1, .speed = 0.005f, .tooltip = "0 uniform .. 1 thick drifting wisps"})
+            .field("Fog Noise Scale", &Environment::fogNoiseScale, {.min = 0, .max = 10, .speed = 0.005f, .tooltip = "Wisps per metre"})
+            .field("Fog Wind", &Environment::fogWind, {.speed = 0.01f, .tooltip = "Drift of the wisps, m/s"})
+            .field("Fog Light Scattering", &Environment::fogLightScattering, {.min = 0, .max = 10, .speed = 0.01f, .tooltip = "Light glow in the fog"});
+        return i;
+    }();
+    return info;
+}
+
+const ComponentInfo& postProcessInfo() {
+    static ComponentInfo info = [] {
+        ComponentInfo i;
+        i.name = "PostProcess";
+        ComponentBuilder<PostProcess>(i)
+            .field("Exposure", &PostProcess::exposure, {.min = -10, .max = 10, .speed = 0.01f, .tooltip = "EV offset; +1 doubles the brightness"})
+            .field("Auto Exposure", &PostProcess::autoExposure)
+            .field("Min Exposure", &PostProcess::minExposure, {.min = -16, .max = 16, .speed = 0.01f})
+            .field("Max Exposure", &PostProcess::maxExposure, {.min = -16, .max = 16, .speed = 0.01f})
+            .field("Adaptation Speed", &PostProcess::adaptationSpeed, {.min = 0, .max = 20, .speed = 0.01f})
+            .field("Exposure Target", &PostProcess::exposureTarget, {.min = 0.001f, .max = 1, .speed = 0.001f, .tooltip = "Average luminance the eye aims for; lower = moodier"})
+            .field("Tonemapper", &PostProcess::tonemapper, enumNames({"AgX", "ACES", "Reinhard", "None"}))
+            .field("Bloom Intensity", &PostProcess::bloomIntensity, {.min = 0, .max = 2, .speed = 0.001f})
+            .field("Bloom Radius", &PostProcess::bloomRadius, {.min = 0, .max = 1, .speed = 0.005f})
+            .field("Contrast", &PostProcess::contrast, {.min = 0, .max = 3, .speed = 0.005f})
+            .field("Saturation", &PostProcess::saturation, {.min = 0, .max = 3, .speed = 0.005f})
+            .field("Temperature", &PostProcess::temperature, {.min = -1, .max = 1, .speed = 0.005f, .tooltip = "-1 cool .. +1 warm"})
+            .field("Tint", &PostProcess::tint, {.min = -1, .max = 1, .speed = 0.005f, .tooltip = "-1 green .. +1 magenta"})
+            .field("Lift", &PostProcess::lift, {.speed = 0.002f, .tooltip = "Shadows offset"})
+            .field("Gamma", &PostProcess::gamma, {.speed = 0.005f, .tooltip = "Midtones power"})
+            .field("Gain", &PostProcess::gain, {.speed = 0.005f, .tooltip = "Highlights multiplier"})
+            .field("Shadow Tint", &PostProcess::shadowTint, {.hint = Hint::Color, .tooltip = "Colour pushed into shadows"})
+            .field("Highlight Tint", &PostProcess::highlightTint, {.hint = Hint::Color, .tooltip = "Colour pushed into highlights"})
+            .field("Vignette", &PostProcess::vignette, {.min = 0, .max = 1, .speed = 0.005f})
+            .field("Film Grain", &PostProcess::filmGrain, {.min = 0, .max = 1, .speed = 0.001f})
+            .field("Chromatic Aberration", &PostProcess::chromaticAberration, {.min = 0, .max = 2, .speed = 0.005f})
+            .field("Sharpen", &PostProcess::sharpen, {.min = 0, .max = 2, .speed = 0.005f})
+            .field("Motion Blur", &PostProcess::motionBlur, {.min = 0, .max = 1, .speed = 0.005f, .tooltip = "Shutter fraction (0.5 = 180 degrees)"})
+            .field("Focus Distance", &PostProcess::focusDistance, {.min = 0.01f, .max = 1000, .speed = 0.02f, .tooltip = "Metres (depth of field)"})
+            .field("Aperture", &PostProcess::aperture, {.min = 0.5f, .max = 32, .speed = 0.02f, .tooltip = "f-stop; smaller = blurrier background"})
+            .field("Focal Length", &PostProcess::focalLength, {.min = 8, .max = 300, .speed = 0.1f, .tooltip = "mm"});
+        return i;
+    }();
+    return info;
+}
+
+const ComponentInfo& renderSettingsInfo() {
+    static ComponentInfo info = [] {
+        ComponentInfo i;
+        i.name = "RenderSettings";
+        ComponentBuilder<RenderSettings>(i)
+            .field("Render Scale", &RenderSettings::renderScale, {.min = 0.5f, .max = 1, .speed = 0.005f})
+            .field("Anti-Aliasing", &RenderSettings::antiAliasing, enumNames({"None", "TAA"}))
+            .field("Shadows", &RenderSettings::shadows)
+            .field("Shadow Resolution", asInt(&RenderSettings::shadowResolution), {.min = 64, .max = 4096, .speed = 4, .tooltip = "Per cube face"})
+            .field("Max Shadowed Lights", asInt(&RenderSettings::maxShadowedLights), {.min = 0, .max = 16, .speed = 0.05f})
+            .field("Shadow Softness", &RenderSettings::shadowSoftness, {.min = 0, .max = 4, .speed = 0.01f})
+            .field("Volumetric Fog", &RenderSettings::volumetricFog)
+            .field("Volumetric Steps", asInt(&RenderSettings::volumetricSteps), {.min = 4, .max = 128, .speed = 0.2f})
+            .field("Volumetric Shadows", &RenderSettings::volumetricShadows)
+            .field("SSAO", &RenderSettings::ssao)
+            .field("SSAO Samples", asInt(&RenderSettings::ssaoSamples), {.min = 2, .max = 64, .speed = 0.1f})
+            .field("SSR", &RenderSettings::ssr)
+            .field("SSR Steps", asInt(&RenderSettings::ssrSteps), {.min = 4, .max = 128, .speed = 0.2f})
+            .field("Bloom", &RenderSettings::bloom)
+            .field("Auto Exposure", &RenderSettings::autoExposure)
+            .field("Motion Blur", &RenderSettings::motionBlur)
+            .field("Depth of Field", &RenderSettings::depthOfField)
+            .field("Film Grain", &RenderSettings::filmGrain)
+            .field("Vignette", &RenderSettings::vignette)
+            .field("Chromatic Aberration", &RenderSettings::chromaticAberration)
+            .field("Color Grading", &RenderSettings::colorGrading)
+            .field("Debug View", &RenderSettings::debugView,
+                   enumNames({"None", "Albedo", "Normals", "Roughness", "Metallic", "AO", "Shadows"}));
+        return i;
+    }();
+    return info;
+}
+
+} // namespace sd
