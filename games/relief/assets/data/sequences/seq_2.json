@@ -1,0 +1,19 @@
+{
+  "id": "seq_2",
+  "notes": "Step 2, the lantern is taken from the bed: the dormitory light warms.",
+  "actions": [
+    {
+      "type": "TweenEmissive",
+      "target": "row_flame_1",
+      "color": [0.627451, 0.09411765, 0.03137255],
+      "amount": 0.42
+    },
+    {
+      "type": "TweenLight",
+      "target": "dorm_light",
+      "amount": 1,
+      "color": [0.6901961, 0.5019608, 0.3764706, 1],
+      "duration": 3
+    }
+  ]
+}

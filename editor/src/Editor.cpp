@@ -739,7 +739,24 @@ bool Editor::onRender(Renderer& renderer, float alpha) {
     (void)alpha;
     if (m_mode != Mode::Edit) return false; // the game renders itself (into the viewport texture)
     const Camera& cam = m_view.gameCamera ? m_settings.camera : m_view.camera;
-    renderer.beginFrame(cam, m_settings.environment);
+    if (m_view.workLight && !m_view.gameCamera) {
+        Environment env = m_settings.environment;
+        env.fog = false;
+        env.ambient = glm::max(env.ambient, vec3(0.45f));
+        env.ambientIntensity = std::max(env.ambientIntensity, 1.0f);
+        env.sun = true;
+        env.sunDirection = glm::normalize(vec3(-0.4f, -0.8f, -0.3f));
+        env.sunColor = vec3(1.0f);
+        env.sunIntensity = 1.5f;
+        env.sunShadows = false;
+        env.sunVolumetric = 0.0f;
+        env.post.autoExposure = false;
+        env.post.exposure = 0.0f;
+        env.post.vignette = 0.0f;
+        renderer.beginFrame(cam, env);
+    } else {
+        renderer.beginFrame(cam, m_settings.environment);
+    }
     world().render(renderer, 1.0f);
     return true;
 }
@@ -991,6 +1008,10 @@ void Editor::drawToolbar() {
     if (ImGui::Button(m_view.gizmoLocal ? "Local" : "World")) m_view.gizmoLocal = !m_view.gizmoLocal;
     ImGui::SameLine();
     ImGui::Checkbox("Snap", &m_view.snap);
+    ImGui::SameLine();
+    ImGui::Checkbox("Work light", &m_view.workLight);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Edit mode only: no fog, brighter ambient and a soft sun, so dark scenes are easy to work in.\nPlay always shows the real lighting.");
 
     // Play controls, centred
     float width = ImGui::CalcTextSize("Play").x + ImGui::CalcTextSize("Pause").x + ImGui::CalcTextSize("Step").x + 6 * 10 + 2 * style.ItemSpacing.x;

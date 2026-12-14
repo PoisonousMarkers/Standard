@@ -1,0 +1,7 @@
+{
+  "id": "wick_to_row",
+  "notes": "Wick goes to stand in front of the Row.",
+  "actions": [
+    {"type": "Hook", "target": "moveWickToRow"}
+  ]
+}

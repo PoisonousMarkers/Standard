@@ -1,0 +1,8 @@
+{
+  "id": "drop_bar",
+  "notes": "The bar drops across the front door.",
+  "actions": [
+    {"type": "Sound", "target": "bar_drop", "amount": 0.8, "at": 0.5},
+    {"type": "Show", "target": "door_bar", "at": 0.5}
+  ]
+}

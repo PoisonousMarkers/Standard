@@ -12,6 +12,7 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 option(SD_BUILD_SANDBOX "Build the sandbox app" ON)
 option(SD_BUILD_TESTS "Build unit tests" ON)
+option(SD_BUILD_GAMES "Build the games" ON)
 option(SD_BUILD_EDITOR "Build the editor" ON)
 option(SD_BUILD_BENCH "Build the engine CPU benchmarks (bench/)" ON)
 option(SD_PROFILE "Build with the Tracy profiler client (connect the Tracy GUI to a running game)" OFF)
@@ -35,6 +36,10 @@ add_subdirectory(engine)
 
 if(SD_BUILD_SANDBOX)
   add_subdirectory(sandbox)
+endif()
+
+if(SD_BUILD_GAMES)
+  add_subdirectory(games/relief)
 endif()
 
 if(SD_BUILD_EDITOR)

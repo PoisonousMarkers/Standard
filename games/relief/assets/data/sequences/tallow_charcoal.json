@@ -1,0 +1,10 @@
+{
+  "id": "tallow_charcoal",
+  "notes": "Tallow hands over the charcoal (once, at step 2).",
+  "actions": [
+    {"type": "Give", "target": "charcoal"},
+    {"type": "SetFlag", "target": "charcoal_given", "value": 1},
+    {"type": "Sound", "target": "take"},
+    {"type": "Hook", "target": "showInventory"}
+  ]
+}

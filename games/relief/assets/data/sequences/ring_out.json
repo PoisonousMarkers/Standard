@@ -1,0 +1,14 @@
+{
+  "id": "ring_out",
+  "notes": "The bell rung at six: the door unbars and dawn comes up over the flat.",
+  "actions": [
+    {"type": "SetFlag", "target": "rung_out", "value": 1},
+    {"type": "SetFlag", "target": "door_barred", "value": 0},
+    {"type": "SetFlag", "target": "bell_count", "value": 0},
+    {"type": "Sound", "target": "bell_six"},
+    {"type": "Sound", "target": "bar_lift", "at": 1},
+    {"type": "Hide", "target": "door_bar", "at": 1},
+    {"type": "Hook", "target": "dawn", "duration": 20},
+    {"type": "Hook", "target": "refreshMusic"}
+  ]
+}

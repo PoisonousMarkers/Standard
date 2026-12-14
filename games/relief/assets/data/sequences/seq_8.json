@@ -1,0 +1,8 @@
+{
+  "id": "seq_8",
+  "notes": "Step 8, Snuff's lantern leaves the Row: its red glow dies.",
+  "actions": [
+    {"type": "Hook", "target": "light", "text": "row_glow_b", "amount": 0, "duration": 1},
+    {"type": "Disable", "target": "row_glow_b", "at": 1}
+  ]
+}

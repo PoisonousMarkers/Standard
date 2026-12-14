@@ -1,0 +1,18 @@
+{
+  "id": "flint",
+  "name": "FLINT",
+  "color": [1, 0.8509804, 0.627451],
+  "blip": "blip_wick",
+  "charsPerSecond": 40,
+  "talk": [
+    {
+      "id": "F_END",
+      "lines": [
+        "You're the relief? Good.",
+        "Fill the Lamp. Wind the clock. Ring out at six.",
+        "Touch nothing else."
+      ]
+    }
+  ],
+  "show": []
+}

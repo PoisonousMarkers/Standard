@@ -1,0 +1,14 @@
+{
+  "id": "lamp_fed_late",
+  "notes": "The Lamp fed after step 9: it only steadies.",
+  "actions": [
+    {
+      "type": "Hook",
+      "target": "setLamp",
+      "amount": 1.2,
+      "vec": [0.03, 1.2, 0],
+      "color": [1, 0.8156863, 0.4392157, 1],
+      "duration": 2
+    }
+  ]
+}

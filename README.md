@@ -160,6 +160,7 @@ engine/src/
 editor/      Dear ImGui editor (library + app)
 shaders/     HLSL sources, compiled to DXIL and SPIR-V at build time
 sandbox/     test app
+games/       games (relief)
 tests/       unit tests (doctest)
 ```
 

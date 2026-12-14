@@ -1,0 +1,12 @@
+{
+  "id": "seq_3",
+  "notes": "Step 3, the ledger writes FLINT.",
+  "actions": [
+    {
+      "type": "TweenEmissive",
+      "target": "row_flame_1",
+      "color": [0.627451, 0.09411765, 0.03137255],
+      "amount": 0.38
+    }
+  ]
+}
