@@ -40,6 +40,7 @@ endif()
 
 if(SD_BUILD_GAMES)
   add_subdirectory(games/relief)
+  add_subdirectory(games/second_shift) # RELIEF's follow-up: the house rewrites itself between visits
 endif()
 
 if(SD_BUILD_EDITOR)
