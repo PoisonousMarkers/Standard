@@ -178,7 +178,7 @@ void update(float dt) override {
 
 ## Sandbox controls
 
-WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), T pop the player (tween), M fade music, C crossfade between two music loops, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, 1 back), 3 physics playground (WASD + mouse, Shift run, F or right mouse jump, Space or left mouse throw a ball, hold E to carry what you look at, F2 show physics shapes, R reset, F1 free camera, 1 back), 4 skeletal animation (Z idle, X walk, C wave: the middle figure cross-fades to that clip; Space pause, Up/Down speed, Left/Right fade time, F1 free camera, 1 back), 5 Luau scripts (Space throw a ball, R reset, 1 back; the scripts are in `sandbox/assets/scripts/`), 6 particle presets (Z X C V B N toggle the six emitters, Space a burst of sparks, F1 free camera, 1 back), 7 navigation (WASD + mouse, Space jump, left mouse or G sends the blue agents to the point under the crosshair, B drops or lifts a barrier obstacle, F2 shows the navmesh and paths, 1 back; the orange agent follows you), Esc quit. `SD_SANDBOX_SCENE=walk`, `physics`, `anim`, `script`, `particles`, `nav` or `title` picks the starting scene.
+WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), T pop the player (tween), M fade music, C crossfade between two music loops, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, F5 quicksave, F9 quickload, 1 back), 3 physics playground (WASD + mouse, Shift run, F or right mouse jump, Space or left mouse throw a ball, hold E to carry what you look at, F2 show physics shapes, F5 quicksave, F9 quickload, R reset, F1 free camera, 1 back), 4 skeletal animation (Z idle, X walk, C wave: the middle figure cross-fades to that clip; Space pause, Up/Down speed, Left/Right fade time, F1 free camera, 1 back), 5 Luau scripts (Space throw a ball, R reset, 1 back; the scripts are in `sandbox/assets/scripts/`), 6 particle presets (Z X C V B N toggle the six emitters, Space a burst of sparks, F1 free camera, 1 back), 7 navigation (WASD + mouse, Space jump, left mouse or G sends the blue agents to the point under the crosshair, B drops or lifts a barrier obstacle, F2 shows the navmesh and paths, 1 back; the orange agent follows you), Esc quit. `SD_SANDBOX_SCENE=walk`, `physics`, `anim`, `script`, `particles`, `nav` or `title` picks the starting scene.
 
 Command line: `--frames N` quits after N frames, `--capture out.png` saves the last frame, `--novsync`, `--hidden`, `--gpu-debug`. Set `SD_GPU_DRIVER=vulkan` or `direct3d12` to force a backend.
 
@@ -199,6 +199,7 @@ engine/src/
   physics/   rigid bodies, raycasts, contact events and a walking character controller (Jolt Physics, hidden behind sd:: types)
   navigation/ navmesh building, path queries, NavAgent crowds, obstacles (Recast & Detour, hidden behind sd:: types)
   scripting/ Luau scripts on entities: Script component, ScriptEngine (sandbox, bindings, hot reload)
+  save/      save games: SaveGame (capture / restore a running scene), SaveSystem (slots, quicksave, autosave, globals)
   audio/     WAV loading, one-shot sounds, looping music with fades and crossfades, ambience (SDL3 audio streams)
   assets/    asset paths and file loading, hot reload (AssetWatcher)
   scene/     also Reflection (component registry), SceneFile (JSON scenes), SceneRegistry (scene types for Play)
@@ -446,10 +447,38 @@ A script file returns a table with any of `start(self)`, `fixedUpdate(self, dt)`
 | `nav.findPath(from, to)`, `nav.isReachable(from, to)` | array of the path's corner points (empty when there is none); whether there is one |
 | `nav.nearest(point)`, `nav.randomPoint(centre?, radius?)`, `nav.raycast(from, to)` | closest navmesh point or `nil`; a random reachable point within `radius` of `centre` (anywhere without one); `nil` if the straight walk is clear, else `{point, normal, t}` |
 | `nav.setDestination(e, point)`, `nav.arrived(e)`, `nav.stop(e)`, `nav.velocity(e)` | drive a `NavAgent`; `setDestination` returns `false` if the entity has no `NavAgent` or the point is off the navmesh |
+| `save.set(key, value)`, `save.get(key, default?)` | the save game's globals (see Saving): booleans, numbers (whole numbers are stored as int), strings, vec3; `set(key, nil)` removes |
+| `save.quicksave()`, `save.quickload()` | save to / load from the quicksave slot at the end of the frame |
 | `log.info(...)`, `log.warn(...)`, `log.error(...)`, `print(...)` | to the engine log, prefixed `[script]` |
+| `onSave(self)`, `onLoad(self)` | a save game is about to capture `self`; `self` was restored from a save (instead of `start`) |
 | `onContact(self, other, event)` | `event.type` is `"begin"` or `"end"`; `point`, `normal` (from this entity toward `other`) and `speed` are set on `"begin"`. On `"end"`, `other` may already be destroyed |
 
 From C++, `scene.scripts().run("print(world.find('Door'):position())")` runs a line of Luau in the same sandbox (a console, tests), and `errorCount()` / `lastError()` report what went wrong. The sandbox's script scene (key 5) shows spinning objects, a spawner that throws balls and a trigger zone, all in `sandbox/assets/scripts/`.
+
+## Saving
+
+Save games keep the play state of the running scene (checkpoints, quicksave, save slots); they are separate from the editor's scene files. `app().saves()` (`save/SaveSystem.h`) does it all:
+
+```cpp
+SaveSystem& saves = app().saves();
+saves.setGameVersion(3, 2);                       // your data version; saves from 2 still load
+saves.globals().setInt("quest.mill", 2);          // game-wide flags: bool, int, float, string, vec3
+saves.save("slot1", *this, "Chapter 2 - The Mill");
+for (const SaveMeta& m : saves.list()) ...        // newest first: slot, summary, timestamp, playTime, sceneName, thumbnail
+if (SaveResult r = saves.load("slot1", *this); !r) showError(r.error);
+saves.autosave(*this, 120.0);                     // no more than every two minutes of play
+saves.requestLoad(SaveSystem::kQuickSlot);        // from mid-frame code: runs at the end of the frame
+```
+
+- **Where:** `SDL_GetPrefPath(AppConfig::orgName, AppConfig::appName)/saves/<slot>.save` (compact JSON) and `<slot>.png`, a 256-pixel-wide thumbnail captured from the next frame. Writes go to a `.tmp` file that is renamed over the old save, so a crash or a full disk never destroys the previous save.
+- **What:** every entity with its reflected components under its entity id (so `Parent`, `PhysicsJoint::other`, `Entity` fields and entities held in scripts keep pointing at the right thing), the camera and environment, body velocities and sleep state, `Animator` clip / time / cross-fade, `ParticleEmitter` play state (not the particles), `NavAgent` destinations, the data fields of every script's `self`, the globals, the play time and whatever `Scene::onSave(SaveData&)` writes into `data.game` (a JSON object: the player controller, timers, a `GameState`).
+- **Load** restores *in place*: entities that aren't in the save are destroyed (what was destroyed since the level started stays destroyed), missing ones are created again with their saved id (spawned things come back), and every reflected component is replaced by the saved one. A component that saves exactly as it was saved is put back as it is, so meshes made in code and collision points survive on entities that still exist; register meshes in the `MeshLibrary` (`renderer.meshes().add(name, mesh)`) so spawned entities come back with theirs. Bodies and joints are rebuilt at the saved poses with the saved velocities, then `Scene::onLoad(const SaveData&)` runs, then each script's `onLoad(self)` (its `start` isn't called again). Joints are rebuilt from the restored pose, so hinge and slider limits count from there.
+- **Same scene:** load into the scene the save came from. A save records `Scene::name` (set by `createScene`); a requested load of a save from another registered scene switches to it first. Build the level the same way every time (a scene file, or code that creates entities in a fixed order) so ids match. There is no separate save id: scene files keep entity ids and loads give them back.
+- **Not saved:** tweens and timers, playing sounds, live particles, script module locals, and C++ members of your Scene (write them in `onSave`).
+- **Errors:** a corrupt file, a file from a newer engine (`kSaveFormatVersion`) or a game version outside `setGameVersion` is refused with a message in `SaveResult::error` and skipped by `list()`; the scene is left untouched. Nothing throws.
+- Lower level: `captureScene(scene)` / `restoreScene(scene, data)` and `saveDataToString` / `saveDataFromString` (`save/SaveGame.h`) work without an Application (tests, tools).
+
+The sandbox's physics playground and walk room quicksave with F5 and quickload with F9.
 
 ## Models from Blender
 

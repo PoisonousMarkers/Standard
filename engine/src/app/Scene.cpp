@@ -35,6 +35,7 @@ ScriptEngine* Scene::activeScripts() {
         m_scripts->setMeshLibrary(&m_app->renderer().meshes());
         m_navigation.setMeshLibrary(&m_app->renderer().meshes());
         m_scripts->setAssetWatcher(&m_app->assetWatcher());
+        m_scripts->setSaveSystem(&m_app->saves());
     }
     return m_scripts.get();
 }

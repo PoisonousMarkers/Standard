@@ -1245,9 +1245,29 @@ void Renderer::writeCapture(SDL_GPUTransferBuffer* download, u32 width, u32 heig
     auto* pixels = static_cast<u8*>(SDL_MapGPUTransferBuffer(m_device.handle(), download, false));
     // Force opaque alpha so the image looks like the screen.
     for (u32 i = 0; i < width * height; ++i) pixels[i * 4 + 3] = 255;
-    for (const std::string& path : m_capturePaths) {
-        if (stbi_write_png(path.c_str(), static_cast<int>(width), static_cast<int>(height), 4, pixels,
-                           static_cast<int>(width * 4))) {
+    std::vector<u8> small;
+    for (const CaptureRequest& request : m_capturePaths) {
+        const std::string& path = request.path;
+        const u8* image = pixels;
+        u32 w = width, h = height;
+        if (request.maxWidth > 0 && request.maxWidth < width) {
+            // Box filter down to maxWidth (thumbnails for save games).
+            const u32 f = (width + request.maxWidth - 1) / request.maxWidth;
+            w = width / f;
+            h = std::max(1u, height / f);
+            small.assign(static_cast<size_t>(w) * h * 4, 0);
+            for (u32 y = 0; y < h; ++y)
+                for (u32 x = 0; x < w; ++x)
+                    for (u32 c = 0; c < 4; ++c) {
+                        u32 sum = 0;
+                        for (u32 dy = 0; dy < f; ++dy)
+                            for (u32 dx = 0; dx < f; ++dx)
+                                sum += pixels[((static_cast<size_t>(y) * f + dy) * width + x * f + dx) * 4 + c];
+                        small[(static_cast<size_t>(y) * w + x) * 4 + c] = static_cast<u8>(sum / (f * f));
+                    }
+            image = small.data();
+        }
+        if (stbi_write_png(path.c_str(), static_cast<int>(w), static_cast<int>(h), 4, image, static_cast<int>(w * 4))) {
             SD_INFO("Saved capture to {}", path);
         } else {
             SD_ERROR("Failed to write capture {}", path);

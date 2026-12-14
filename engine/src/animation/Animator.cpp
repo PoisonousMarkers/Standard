@@ -110,6 +110,39 @@ std::vector<std::string> Animator::clipNames() const {
     return names;
 }
 
+Animator::State Animator::state() const {
+    State s;
+    s.clip = m_current.name;
+    s.time = m_current.time;
+    s.loop = m_current.loop;
+    if (fading()) {
+        if (!m_previousFrozen) {
+            s.fromClip = m_previous.name;
+            s.fromTime = m_previous.time;
+            s.fromLoop = m_previous.loop;
+        }
+        s.fadeTime = m_fadeTime;
+        s.fadeDuration = m_fadeDuration;
+    }
+    return s;
+}
+
+void Animator::setState(const State& s) {
+    m_current = Layer{s.clip, -1, s.time, s.loop};
+    m_previous = Layer{};
+    m_previousFrozen = false;
+    m_fadeTime = m_fadeDuration = 0.0f;
+    if (s.fadeDuration > 0.0f && s.fadeTime < s.fadeDuration) {
+        m_previous = Layer{s.fromClip, -1, s.fromTime, s.fromLoop};
+        m_fadeTime = std::max(0.0f, s.fadeTime);
+        m_fadeDuration = s.fadeDuration;
+    }
+    // Resolve the clip names again at the next sync (against whatever model is bound).
+    m_boundModel = nullptr;
+    m_boundRevision = ~0u;
+    if (model) sync();
+}
+
 void Animator::advance(Layer& layer, float dt) const {
     if (layer.clip < 0 || !model || static_cast<size_t>(layer.clip) >= model->animations.size()) return;
     layer.time = wrapClipTime(layer.time + dt, model->animations[static_cast<size_t>(layer.clip)].duration, layer.loop);

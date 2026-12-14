@@ -25,7 +25,9 @@ void registerScene(const std::string& name, SceneFactory factory) {
 
 std::unique_ptr<Scene> createScene(const std::string& name) {
     Entry* e = findEntry(name);
-    return e && e->second ? e->second() : nullptr;
+    std::unique_ptr<Scene> scene = e && e->second ? e->second() : nullptr;
+    if (scene) scene->name = name;
+    return scene;
 }
 
 bool isSceneRegistered(const std::string& name) { return findEntry(name) != nullptr; }
