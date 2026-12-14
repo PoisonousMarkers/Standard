@@ -5,6 +5,7 @@
 #include "core/Log.h"
 #include "core/Profile.h"
 #include "input/Input.h"
+#include "particles/Particles.h"
 #include "physics/PhysicsComponents.h"
 #include "physics/PhysicsWorld.h"
 #include "render/MeshLibrary.h"
@@ -454,6 +455,61 @@ int l_entityAddScript(lua_State* L) {
     return 0;
 }
 
+// entity:addParticles(preset?) -> adds (or replaces) a ParticleEmitter from a built-in
+// preset ("fire", "smoke", "sparks", "dust", "rain", "magic"; none = the default emitter).
+int l_entityAddParticles(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    ParticleEmitter emitter;
+    if (!lua_isnoneornil(L, 2)) {
+        const std::string name = luaL_checkstring(L, 2);
+        const auto names = ParticleEmitter::presetNames();
+        if (std::find(names.begin(), names.end(), name) == names.end())
+            luaL_error(L, "unknown particle preset '%s' (fire, smoke, sparks, dust, rain, magic)", name.c_str());
+        emitter = ParticleEmitter::preset(name);
+    }
+    state(L).world.add<ParticleEmitter>(e, std::move(emitter));
+    return 0;
+}
+
+// --- particles --------------------------------------------------------------------
+
+ParticleEmitter& checkEmitter(lua_State* L, int idx) {
+    const Entity e = checkEntity(L, idx);
+    ParticleEmitter* emitter = state(L).world.tryGet<ParticleEmitter>(e);
+    if (!emitter) luaL_error(L, "the entity has no particle emitter (entity:addParticles adds one)");
+    return *emitter;
+}
+
+// particles.emit(e, n): n particles at the next update.
+int l_particlesEmit(lua_State* L) {
+    ParticleEmitter& emitter = checkEmitter(L, 1);
+    const int n = luaL_checkinteger(L, 2);
+    emitter.emit(n);
+    return 0;
+}
+
+int l_particlesPlay(lua_State* L) {
+    checkEmitter(L, 1).play();
+    return 0;
+}
+
+// particles.stop(e, clear?): stop emitting; clear = true also removes living particles.
+int l_particlesStop(lua_State* L) {
+    ParticleEmitter& emitter = checkEmitter(L, 1);
+    emitter.stop(lua_toboolean(L, 2) != 0);
+    return 0;
+}
+
+int l_particlesCount(lua_State* L) {
+    lua_pushinteger(L, static_cast<int>(checkEmitter(L, 1).particleCount()));
+    return 1;
+}
+
+int l_particlesPlaying(lua_State* L) {
+    lua_pushboolean(L, checkEmitter(L, 1).playing());
+    return 1;
+}
+
 // --- world ----------------------------------------------------------------------
 
 int l_worldFind(lua_State* L) {
@@ -661,6 +717,7 @@ void ScriptEngine::Impl::open() {
         {"addSphereShape", l_entityAddSphereShape},
         {"addCapsuleShape", l_entityAddCapsuleShape},
         {"addScript", l_entityAddScript},
+        {"addParticles", l_entityAddParticles},
         {nullptr, nullptr},
     };
     static const luaL_Reg kQuat[] = {
@@ -683,6 +740,9 @@ void ScriptEngine::Impl::open() {
                                         {"linearVelocity", l_physicsLinearVelocity},
                                         {nullptr, nullptr}};
     static const luaL_Reg kAudio[] = {{"play", l_audioPlay}, {nullptr, nullptr}};
+    static const luaL_Reg kParticles[] = {{"emit", l_particlesEmit},   {"play", l_particlesPlay},
+                                          {"stop", l_particlesStop},   {"count", l_particlesCount},
+                                          {"playing", l_particlesPlaying}, {nullptr, nullptr}};
     static const luaL_Reg kLog[] = {{"info", l_logInfo}, {"warn", l_logWarn}, {"error", l_logError}, {nullptr, nullptr}};
 
     // Entity handles: one metatable for the light userdata type.
@@ -722,7 +782,8 @@ void ScriptEngine::Impl::open() {
     luaL_register(L, "physics", kPhysics);
     luaL_register(L, "audio", kAudio);
     luaL_register(L, "log", kLog);
-    lua_pop(L, 7);
+    luaL_register(L, "particles", kParticles);
+    lua_pop(L, 8);
 
     lua_pushcfunction(L, l_vec3, "vec3");
     lua_setglobal(L, "vec3");

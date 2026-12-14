@@ -567,7 +567,61 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
                         {m_transparentPipeline, m_skinnedTransparentPipeline});
         }
     }
+    drawParticleBatches(pass, cmd);
     SDL_EndGPURenderPass(pass);
+}
+
+// 4b. Particles, after everything else in the HDR pass: one instanced draw per emitter,
+// emitters far to near (each emitter's particles are already sorted on the CPU).
+void Renderer::drawParticleBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd) {
+    if (m_particleBatches.empty() || !m_particleBuffer) return;
+    SD_PROFILE_SCOPE("Particles (draw)");
+    std::stable_sort(m_particleBatches.begin(), m_particleBatches.end(),
+                     [](const ParticleBatch& a, const ParticleBatch& b) { return a.sortKey > b.sortKey; });
+
+    struct ParticleVS {
+        mat4 viewProj;
+        vec4 cameraRight;    // w = mode (0 billboard, 1 stretched)
+        vec4 cameraUp;       // w = stretch seconds
+        vec4 cameraPosition; // w = first instance
+        vec4 flipbook;       // columns, rows
+    };
+    struct ParticleFS {
+        vec4 params;  // blend (0 add, 1 alpha, 2 premultiplied), softness, lit, has texture
+    };
+    const vec3 right = m_camera.right();
+    const vec3 up = m_camera.up();
+    SDL_GPUGraphicsPipeline* bound = nullptr;
+    for (const ParticleBatch& b : m_particleBatches) {
+        const ParticleDrawParams& p = b.params;
+        SDL_GPUGraphicsPipeline* pipeline = p.blend == ParticleBlend::Additive ? m_particleAddPipeline : m_particleOverPipeline;
+        if (pipeline != bound) {
+            SDL_BindGPUGraphicsPipeline(pass, pipeline);
+            SDL_BindGPUVertexStorageBuffers(pass, 0, &m_particleBuffer, 1);
+            SDL_PushGPUFragmentUniformData(cmd, 0, m_frameData, m_frameDataSize);
+            bound = pipeline;
+        }
+        ParticleVS vs;
+        vs.viewProj = m_viewProj;
+        vs.cameraRight = vec4(right, p.mode == ParticleRenderMode::Stretched ? 1.0f : 0.0f);
+        vs.cameraUp = vec4(up, std::max(p.stretch, 0.0f));
+        vs.cameraPosition = vec4(m_camera.position, static_cast<float>(b.first));
+        vs.flipbook = vec4(static_cast<float>(std::max(p.flipbookColumns, 1)), static_cast<float>(std::max(p.flipbookRows, 1)), 0.0f, 0.0f);
+        SDL_PushGPUVertexUniformData(cmd, 0, &vs, sizeof(vs));
+        ParticleFS fs;
+        fs.params = vec4(static_cast<float>(p.blend), std::max(p.softness, 0.0f), std::clamp(p.lit, 0.0f, 1.0f),
+                         p.texture ? 1.0f : 0.0f);
+        SDL_PushGPUFragmentUniformData(cmd, 1, &fs, sizeof(fs));
+        SDL_GPUTextureSamplerBinding tex[2] = {
+            {p.texture ? p.texture->handle() : m_white->handle(), m_trilinearClamp},
+            {m_sceneDepth.texture, m_pointClamp},
+        };
+        SDL_BindGPUFragmentSamplers(pass, 0, tex, 2);
+        SDL_DrawGPUPrimitives(pass, 6, b.count, 0, 0);
+        m_stats.drawCalls++;
+        m_stats.particleDraws++;
+        m_stats.triangles += 2 * b.count;
+    }
 }
 
 // 5. Volumetric fog (half resolution).

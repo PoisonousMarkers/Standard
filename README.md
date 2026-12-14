@@ -175,7 +175,7 @@ void update(float dt) override {
 
 ## Sandbox controls
 
-WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), T pop the player (tween), M fade music, C crossfade between two music loops, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, 1 back), 3 physics playground (WASD + mouse, Shift run, F or right mouse jump, Space or left mouse throw a ball, R reset, F1 free camera, 1 back), 4 skeletal animation (Z idle, X walk, C wave: the middle figure cross-fades to that clip; Space pause, Up/Down speed, Left/Right fade time, F1 free camera, 1 back), 5 Luau scripts (Space throw a ball, R reset, 1 back; the scripts are in `sandbox/assets/scripts/`), Esc quit. `SD_SANDBOX_SCENE=walk`, `physics`, `anim`, `script` or `title` picks the starting scene.
+WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), T pop the player (tween), M fade music, C crossfade between two music loops, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, 1 back), 3 physics playground (WASD + mouse, Shift run, F or right mouse jump, Space or left mouse throw a ball, R reset, F1 free camera, 1 back), 4 skeletal animation (Z idle, X walk, C wave: the middle figure cross-fades to that clip; Space pause, Up/Down speed, Left/Right fade time, F1 free camera, 1 back), 5 Luau scripts (Space throw a ball, R reset, 1 back; the scripts are in `sandbox/assets/scripts/`), 6 particle presets (Z X C V B N toggle the six emitters, Space a burst of sparks, F1 free camera, 1 back), Esc quit. `SD_SANDBOX_SCENE=walk`, `physics`, `anim`, `script`, `particles` or `title` picks the starting scene.
 
 Command line: `--frames N` quits after N frames, `--capture out.png` saves the last frame, `--novsync`, `--hidden`, `--gpu-debug`. Set `SD_GPU_DRIVER=vulkan` or `direct3d12` to force a backend.
 
@@ -262,6 +262,32 @@ tweens.cancel(tick);
 ```
 
 `to()` holds a raw reference: the target must outlive the tween or the tween must be cancelled.
+
+## Particles
+
+Fire, smoke, sparks, dust motes, rain and magic: a `ParticleEmitter` component (`particles/Particles.h`) on any entity. It is reflected, so the editor's inspector edits it (Add Component > Rendering) and scene files save it.
+
+```cpp
+Entity torch = world().create(Transform{{0, 1, 0}}, "Torch");
+world().add<ParticleEmitter>(torch, ParticleEmitter::preset("fire")); // fire smoke sparks dust rain magic
+
+auto& fx = world().get<ParticleEmitter>(torch);
+fx.rate = 150.0f;   // any field, any time
+fx.emit(40);        // a one-off burst at the next update
+fx.stop();          // stop emitting; living particles fade out (stop(true) removes them)
+fx.play();          // restart the cycle
+```
+
+- **Emission:** `rate` per second, up to four `bursts` (time into the cycle, count), `maxParticles` as a hard cap, `lifetime` range. `duration` is one cycle; `looping` repeats it (bursts fire again), otherwise the emitter stops after one. `prewarm` starts a looping emitter as if a cycle had already run. `autoPlay` off waits for `play()`.
+- **Shape:** `Point` (within `angle` degrees of `direction`; 180 = all round), `Sphere` (inside `radius`, outwards), `Box` (inside `boxSize`), `Cone` (from a disc of `radius`, spreading up to `angle`). `direction` is in the entity's space.
+- **Motion:** `speed` range, `gravity` (times 9.81 m/s² down; negative rises, like hot air), `drag`, `inheritVelocity` (share of the entity's own velocity), start `rotation` and `angularVelocity` ranges in degrees. `space = Local` keeps the particles in the entity's space, so they move and turn with it.
+- **Look:** start `size` range times `sizeOverLife` (a curve of up to four (time, multiplier) keys), `colorOverLife` (up to four sRGB + alpha keys) times `intensity` (HDR: additive fire at 4-10 blooms nicely). `texture` is an optional PNG from the assets folder (otherwise a soft round dot), optionally a flipbook of `flipbookColumns` x `flipbookRows` frames played at `flipbookFps` (0 = once per life). `blend`: `Additive` (light; order-free), `Alpha` (smoke, dust; sorted back to front within the emitter) or `Premultiplied` (a premultiplied texture that can both cover and glow). `renderMode = Stretched` draws quads along the velocity (sparks, rain; `stretch` is the seconds of motion one covers). `softness` fades particles into the geometry behind them over that many metres. `lit` from 0 (pure emissive) to 1 tints them by the ambient light, the sun and the point lights.
+- **Collision** (off by default, world space only): `Ground` bounces off the plane y = 0, `Physics` raycasts each particle's step against the physics bodies (or the `Collider`s without a `PhysicsWorld`); `bounce` and `friction` set what is kept.
+- **Determinism:** every emitter has its own random sequence from `seed` (0 = derived from the entity id), so a scene replays identically with the same frame times (the render tests rely on it).
+
+The Application advances every emitter once per rendered frame with the frame time, after the fixed steps (profiled as "Particles"), at the entity's interpolated position; nothing moves while paused. Emitters in a `World` you step yourself need `updateParticles(world, dt)`. Simulation is on the CPU in structure-of-arrays buffers. `World::render` skips emitters whose bounds are off screen and draws each of the others as one instanced draw of camera-facing quads in the HDR pass, after the opaque and transparent meshes (depth-tested, no depth writes), so bloom, TAA and fog apply. Particles fog themselves at their own depth; with volumetric fog, the share of the pixel they cover is kept out of the fog composited behind them. `RenderStats::particles` and `particleDraws` count what was drawn.
+
+The sandbox's particle scene (key 6, `SD_SANDBOX_SCENE=particles`) shows every preset.
 
 ## Physics
 
@@ -361,6 +387,8 @@ A script file returns a table with any of `start(self)`, `fixedUpdate(self, dt)`
 | `physics.raycast(origin, direction, maxDistance?, ignore?)` | `nil`, or `{entity, point, normal, distance}` of the nearest body |
 | `physics.addImpulse(e, v)`, `physics.setLinearVelocity(e, v)`, `physics.linearVelocity(e)` | body control (see Physics) |
 | `audio.play(path, volume?, pitch?)` | one-shot WAV from the assets folder; `true` if it started |
+| `e:addParticles(preset?)` | a `ParticleEmitter` from a built-in preset: `"fire"`, `"smoke"`, `"sparks"`, `"dust"`, `"rain"`, `"magic"` (none = the default emitter) |
+| `particles.emit(e, n)`, `particles.play(e)`, `particles.stop(e, clear?)`, `particles.playing(e)`, `particles.count(e)` | control the entity's emitter (see Particles); `emit` adds `n` particles at the next update, `stop` lets living particles fade out unless `clear` |
 | `log.info(...)`, `log.warn(...)`, `log.error(...)`, `print(...)` | to the engine log, prefixed `[script]` |
 | `onContact(self, other, event)` | `event.type` is `"begin"` or `"end"`; `point`, `normal` (from this entity toward `other`) and `speed` are set on `"begin"`. On `"end"`, `other` may already be destroyed |
 
