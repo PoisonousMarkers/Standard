@@ -41,7 +41,7 @@ struct Material {
     vec4 color{1.0f};               // base colour (albedo for dielectrics, F0 for metals)
     vec3 emissive{0.0f};            // sRGB emitted colour
     bool unlit = false;             // colour + emissive only, no lighting
-    TextureRef albedo;              // optional; multiplied with color (sRGB)
+    TextureRef albedo = {};              // optional; multiplied with color (sRGB)
 
     float emissiveIntensity = 1.0f; // HDR multiplier for emissive (flames: 4-20)
     float metallic = 0.0f;          // 0 dielectric .. 1 metal
@@ -50,10 +50,10 @@ struct Material {
     float occlusionStrength = 1.0f; // strength of the baked AO map
     bool castShadows = true;
 
-    TextureRef normalMap;           // optional; tangent-space, OpenGL (+Y) convention (linear)
-    TextureRef metallicRoughness;   // optional; glTF packing: G = roughness, B = metallic (linear)
-    TextureRef occlusion;           // optional; R = ambient occlusion (linear)
-    TextureRef emissiveMap;         // optional; multiplied with emissive (sRGB)
+    TextureRef normalMap = {};           // optional; tangent-space, OpenGL (+Y) convention (linear)
+    TextureRef metallicRoughness = {};   // optional; glTF packing: G = roughness, B = metallic (linear)
+    TextureRef occlusion = {};           // optional; R = ambient occlusion (linear)
+    TextureRef emissiveMap = {};         // optional; multiplied with emissive (sRGB)
 };
 
 enum class LightFalloff : u8 {
