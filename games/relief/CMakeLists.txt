@@ -15,3 +15,13 @@ add_custom_command(TARGET relief POST_BUILD
 
 sd_add_selftest(relief-ending-b TARGET relief ARGS --selftest)
 sd_add_selftest(relief-ending-a TARGET relief ARGS --selftest-a)
+
+# RELIEF in the editor: open the house, edit it and its data, press Play.
+if(SD_BUILD_EDITOR)
+  add_executable(relief_editor editor/main.cpp)
+  target_link_libraries(relief_editor PRIVATE Standard::Editor relief_game)
+  target_compile_definitions(relief_editor PRIVATE RELIEF_PROJECT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/")
+  if(WIN32)
+    set_target_properties(relief_editor PROPERTIES WIN32_EXECUTABLE $<CONFIG:Release>)
+  endif()
+endif()
