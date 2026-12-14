@@ -4,6 +4,8 @@
 #include "audio/Audio.h"
 #include "audio/AudioComponents.h"
 #include "particles/Particles.h"
+#include "assets/AsyncLoader.h"
+#include "core/Jobs.h"
 #include "core/Log.h"
 #include "core/Profile.h"
 #include "render/Renderer.h"
@@ -60,10 +62,12 @@ Application::Application(AppConfig config, int argc, char** argv)
     SD_INFO("Standard engine starting (SDL {}.{}.{}, platform {})", SDL_VERSIONNUM_MAJOR(v), SDL_VERSIONNUM_MINOR(v),
             SDL_VERSIONNUM_MICRO(v), SDL_GetPlatform());
 
+    m_jobs = std::make_unique<JobSystem>(m_config.jobWorkers);
     m_window = std::make_unique<Window>(m_config.window);
     m_gpu = std::make_unique<GpuDevice>(*m_window, m_config.vsync, m_config.gpuDebug, m_config.srgbSwapchain);
     m_renderer = std::make_unique<Renderer>(*m_gpu);
     m_renderer->setAssetWatcher(&m_assetWatcher);
+    m_renderer->asyncLoader().setJobSystem(m_jobs.get());
     m_assetWatcher.setEnabled(m_config.hotReload);
     m_audio = std::make_unique<Audio>();
     m_saves = std::make_unique<SaveSystem>(m_config.orgName,
@@ -84,6 +88,7 @@ Application::~Application() {
     m_pendingScene.reset();
     m_tweens.cancelAll();     // drop callbacks (and anything they captured) before the subsystems go
     m_audio.reset();
+    m_jobs->shutdown();       // drops queued jobs and continuations (they may refer to anything)
     m_assetWatcher.clear();   // reload callbacks refer to the renderer
     ui::setDefaultTextureLoader(nullptr);
     m_renderer->setAssetWatcher(nullptr);
@@ -289,6 +294,11 @@ int Application::run() {
         pumpEvents();
         if (!m_running) break;
         m_assetWatcher.update(frame); // reloads happen here, outside any render pass
+        {
+            SD_PROFILE_SCOPE("Async uploads + job continuations");
+            m_renderer->asyncLoader().update();                         // GPU uploads within their budget
+            m_jobs->runMainThreadTasks(m_config.jobContinuationBudgetMs); // e.g. streamed cells
+        }
         if (m_input.pressed(SDL_SCANCODE_F3)) m_showDebug = !m_showDebug;
         updateUi(static_cast<float>(frame));
 

@@ -38,6 +38,8 @@ class GpuDevice;
 struct Model;
 class AssetWatcher;
 class RenderPipeline;
+class AsyncLoader;
+struct ModelData;
 
 // Metal/roughness PBR material (glTF 2.0 model). Colours are sRGB.
 // Alpha < 1 draws the mesh as transparent (sorted, no depth write).
@@ -266,6 +268,17 @@ public:
     // PBR materials (base colour, metallic-roughness, normal, occlusion, emissive) come along.
     // Cached by path; nullptr on failure.
     Ref<Model> loadModel(const std::string& assetPath);
+    // Asynchronous loads: return at once, read and decode on a JobSystem worker and
+    // upload to the GPU on the main thread within the asyncLoader() budget. Until then
+    // a model has no parts (draws nothing, Model::loading is true) and a texture is a
+    // 1x1 placeholder (white, or a flat normal for linear maps). Same cache as the
+    // synchronous calls: an asset loads once, and loadModel / loadTexture of an asset
+    // that is still loading finishes it on the spot. Without a JobSystem
+    // (asyncLoader().setJobSystem, done by the Application) they load synchronously.
+    Ref<Model> loadModelAsync(const std::string& assetPath);
+    TextureRef loadTextureAsync(const std::string& assetPath, bool srgb = true);
+    // Budget, stats and the per-frame upload step (the Application calls update()).
+    AsyncLoader& asyncLoader() { return *m_async; }
 
     // Quality settings. Change any time; render targets are rebuilt as needed.
     RenderSettings& settings() { return m_settings; }
@@ -359,6 +372,8 @@ public:
 
 private:
     friend struct RendererHotReload; // render/AssetReload.cpp
+    // GPU part of loadModel: meshes and textures of `data` into `model` (which has no parts yet).
+    void buildModel(const std::string& assetPath, ModelData& data, Model& model);
     struct InstanceData {
         mat4 model;
         mat4 normalMatrix;
@@ -515,6 +530,7 @@ private:
     TextureRef m_flatNormal;
     std::unordered_map<std::string, std::weak_ptr<Texture>> m_textureCache;
     std::unordered_map<std::string, std::weak_ptr<Model>> m_modelCache;
+    std::unique_ptr<AsyncLoader> m_async;
     AssetWatcher* m_assetWatcher = nullptr;
 
     // Render targets

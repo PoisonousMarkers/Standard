@@ -34,6 +34,7 @@ struct Model {
     std::vector<mat4> restJointMatrices; // joint -> model space
     std::vector<mat4> restSkinMatrices;  // restJointMatrices * inverseBind
     u32 revision = 0;     // goes up when hot reload replaces the contents
+    bool loading = false; // Renderer::loadModelAsync: true until the parts are uploaded
 
     bool skinned() const { return !skeleton.empty(); }
     // Clip by name, or nullptr. The pointer is good until the model is hot-reloaded.

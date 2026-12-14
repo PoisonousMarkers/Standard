@@ -204,15 +204,15 @@ void update(float dt) override {
 
 ## Sandbox controls
 
-WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), T pop the player (tween), M fade music, C crossfade between two music loops, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, F5 quicksave, F9 quickload, 1 back), 3 physics playground (WASD + mouse, Shift run, F or right mouse jump, Space or left mouse throw a ball, hold E to carry what you look at, F2 show physics shapes, F5 quicksave, F9 quickload, R reset, F1 free camera, 1 back), 4 skeletal animation (Z idle, X walk, C wave: the middle figure cross-fades to that clip; Space pause, Up/Down speed, Left/Right fade time, F1 free camera, 1 back), 5 Luau scripts (Space throw a ball, R reset, 1 back; the scripts are in `sandbox/assets/scripts/`), 6 particle presets (Z X C V B N toggle the six emitters, Space a burst of sparks, F1 free camera, 1 back), 7 navigation (WASD + mouse, Space jump, left mouse or G sends the blue agents to the point under the crosshair, B drops or lifts a barrier obstacle, F2 shows the navmesh and paths, 1 back; the orange agent follows you), 8 3D audio (WASD + mouse; a campfire, wind chimes, a generator behind a wall (occlusion), a drone circling fast (doppler) and a cave with a reverb zone and dripping water; F claps at your feet, M mutes the SFX bus, B the ambience bus, [ and ] master volume, F2 range rings, 1 back), 0 game UI (main menu, settings, HUD, dialogue, inventory; mouse, keyboard or gamepad; in game T talk, I inventory, H / J damage / heal, Esc pause; 1 back), Esc quit. `SD_SANDBOX_SCENE=walk`, `physics`, `anim`, `script`, `particles`, `nav`, `audio`, `ui` or `title` picks the starting scene (`SD_UI_SCREEN=settings`, `game`, `inventory` or `dialogue` opens that screen of the UI demo).
+WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), T pop the player (tween), M fade music, C crossfade between two music loops, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, F5 quicksave, F9 quickload, 1 back), 3 physics playground (WASD + mouse, Shift run, F or right mouse jump, Space or left mouse throw a ball, hold E to carry what you look at, F2 show physics shapes, F5 quicksave, F9 quickload, R reset, F1 free camera, 1 back), 4 skeletal animation (Z idle, X walk, C wave: the middle figure cross-fades to that clip; Space pause, Up/Down speed, Left/Right fade time, F1 free camera, 1 back), 5 Luau scripts (Space throw a ball, R reset, 1 back; the scripts are in `sandbox/assets/scripts/`), 6 particle presets (Z X C V B N toggle the six emitters, Space a burst of sparks, F1 free camera, 1 back), 7 navigation (WASD + mouse, Space jump, left mouse or G sends the blue agents to the point under the crosshair, B drops or lifts a barrier obstacle, F2 shows the navmesh and paths, 1 back; the orange agent follows you), 8 3D audio (WASD + mouse; a campfire, wind chimes, a generator behind a wall (occlusion), a drone circling fast (doppler) and a cave with a reverb zone and dripping water; F claps at your feet, M mutes the SFX bus, B the ambience bus, [ and ] master volume, F2 range rings, 1 back), 9 world streaming (a camera tour over a 6x6-cell level streamed around it; T toggles the tour, WASD + mouse fly, K kicks nearby crates, F2 cell bounds, F5 quicksave, F9 quickload, 1 back), 0 game UI (main menu, settings, HUD, dialogue, inventory; mouse, keyboard or gamepad; in game T talk, I inventory, H / J damage / heal, Esc pause; 1 back), Esc quit. `SD_SANDBOX_SCENE=walk`, `physics`, `anim`, `script`, `particles`, `nav`, `audio`, `stream`, `ui` or `title` picks the starting scene (`SD_UI_SCREEN=settings`, `game`, `inventory` or `dialogue` opens that screen of the UI demo).
 
-Command line: `--frames N` quits after N frames, `--capture out.png` saves the last frame, `--novsync`, `--hidden`, `--gpu-debug`. Set `SD_GPU_DRIVER=vulkan` or `direct3d12` to force a backend.
+Command line: `--frames N` quits after N frames, `--capture out.png` saves the last frame, `--novsync`, `--hidden`, `--gpu-debug`. Set `SD_GPU_DRIVER=vulkan` or `direct3d12` to force a backend. `sandbox --split-scene <scene> <outputDir> [cellSize] [name]` splits a scene file into streaming cells and exits (see [Streaming](#streaming)).
 
 ## Layout
 
 ```
 engine/src/
-  core/      logging, asserts, fixed-timestep accumulator, tweens and timers, profiling
+  core/      logging, asserts, fixed-timestep accumulator, tweens and timers, profiling, JobSystem (worker threads)
   math/      GLM setup, Transform, AABB/Sphere/Ray, contacts, raycasts, slide
   platform/  window (SDL3)
   input/     keyboard, mouse and gamepads: pressed / held / released, fixed-step latching, sticks, typed text; InputMap (named actions)
@@ -227,8 +227,9 @@ engine/src/
   navigation/ navmesh building, path queries, NavAgent crowds, obstacles (Recast & Detour, hidden behind sd:: types)
   scripting/ Luau scripts on entities: Script component, ScriptEngine (sandbox, bindings, hot reload)
   save/      save games: SaveGame (capture / restore a running scene), SaveSystem (slots, quicksave, autosave, globals)
+  streaming/ WorldStreamer (cells of a big level loaded around the player), manifest, grid scene splitter
   audio/     WAV loading, software mixer (buses, reverb, limiter), 3D voices, occlusion, AudioSource / AudioListener / ReverbZone, music and ambience
-  assets/    asset paths and file loading, hot reload (AssetWatcher)
+  assets/    asset paths and file loading, hot reload (AssetWatcher), AsyncLoader (decode on workers, upload within a budget)
   scene/     also Reflection (component registry), SceneFile (JSON scenes), SceneRegistry (scene types for Play)
   Standard.h one include for games
 editor/      Dear ImGui editor (library + app)
@@ -631,6 +632,60 @@ saves.requestLoad(SaveSystem::kQuickSlot);        // from mid-frame code: runs a
 - Lower level: `captureScene(scene)` / `restoreScene(scene, data)` and `saveDataToString` / `saveDataFromString` (`save/SaveGame.h`) work without an Application (tests, tools).
 
 The sandbox's physics playground and walk room quicksave with F5 and quickload with F9.
+
+## Jobs
+
+`app().jobs()` (`core/Jobs.h`) is a small pool of worker threads (cores - 2, at least one; `AppConfig::jobWorkers`) for work that must not stall a frame: file reads, parsing, decoding.
+
+```cpp
+auto data = std::make_shared<LevelData>();
+JobHandle h = app().jobs().submit([data] { *data = parseLevel(readFile("big.json")); }, // on a worker
+                                  [this, data] { spawn(*data); });                     // main thread, later
+if (h.done()) ...             // finished (or dropped by shutdown: h.cancelled())
+app().jobs().wait(h);         // blocks, running queued jobs itself meanwhile (no deadlock from inside a job)
+app().jobs().runOnMainThread([] { ... });  // from any thread
+```
+
+- A job must not touch the World, physics, the Renderer or anything else that is main-thread only; do that in the continuation. Continuations run once per frame, right after the asset watcher, for at most `AppConfig::jobContinuationBudgetMs` (2 ms; at least one per frame), so a burst spreads over frames.
+- `SD_PROFILE_SCOPE` works in jobs: a Tracy zone on the worker's own thread with `SD_PROFILE=ON`; `ProfileStats` (the F3 overlay) is main-thread only and leaves worker scopes out.
+- Shutdown (end of the Application, or `shutdown()`) drops jobs that haven't started and every queued continuation, finishes the running ones and joins the workers. `JobSystem(0)` runs every job inline (tools, deterministic tests).
+
+**Async assets.** `renderer.loadModelAsync(path)` and `loadTextureAsync(path, srgb)` return at once: the glTF is parsed (or the image decoded) on a worker and uploaded to the GPU on the main thread within a per-frame budget (`renderer.asyncLoader().setBudget(bytes, ms)`, default 24 MiB / 4 ms, at least one upload per frame). Until then a model has no parts and `Model::loading` is true (it draws nothing), a texture is a 1x1 placeholder. They share the cache with `loadModel` / `loadTexture`, so an asset loads once, and a synchronous load of an asset that is still in flight finishes it on the spot. `AsyncLoader` (`assets/AsyncLoader.h`) is GPU-free and can load a game's own asset types the same way; `asyncLoader().stats()` has the queue lengths and the last frame's upload bytes and time.
+
+## Streaming
+
+For levels bigger than one scene: the level is cut into cells, each an ordinary scene file plus its bounds, and a `WorldStreamer` (`streaming/WorldStreamer.h`) loads the cells around one or more sources (the player, the camera) and unloads the ones left behind.
+
+```cpp
+// Once, offline or at build time: cut a big scene into 64 m cells.
+SceneSplitOptions opts;
+opts.cellSize = 64.0f;
+opts.outputDir = "assets/levels/island";
+opts.name = "island";                                // island_<x>_<z>.scene + island.streaming.json
+splitSceneFile("assets/levels/island.scene", opts);  // or: sandbox --split-scene island.scene out 64 island
+
+// In the level's Scene:
+Renderer& r = app().renderer();
+m_streamer = std::make_unique<WorldStreamer>(world(), &app().jobs(), SerializeContext{
+    .meshes = &r.meshes(),
+    .loadModel = [&r](const std::string& p) { return r.loadModelAsync(p); },
+    .loadTexture = [&r](const std::string& p, bool srgb) { return r.loadTextureAsync(p, srgb); }});
+m_streamer->loadManifest(assets::path("levels/island/island.streaming.json"));
+m_player = m_streamer->addSource(camera.position);
+m_streamer->flush();                                 // the start area, before the first frame
+// each frame (update):
+m_streamer->setSource(m_player, playerPosition);
+m_streamer->update();
+```
+
+- **Manifest** (`StreamingManifest`, JSON `standard.streaming`): `loadRadius`, `unloadRadius` and the cells, each with `id`, `file` (relative to the manifest), `min` / `max` bounds and a `priority`. A cell starts loading when a source comes within `loadRadius` of its bounds and unloads when every source is farther than `unloadRadius`; the gap between the two is hysteresis, so walking along a border doesn't thrash.
+- **Loading order and budget:** in range cells load highest priority first, then nearest first, at most `maxConcurrentLoads` (4) at a time. A worker reads and parses the file and lists the models and textures it uses; the main thread requests them (through the context: async above) and, with `waitForAssets`, waits until the models are uploaded so a cell appears whole. Then the entities are created on the main thread within `instantiateBudgetMs` (3 ms; at least one cell per update). A cell is created in one go, so keep cells to a few hundred entities.
+- **Cells' entities** get a `StreamedCell{cellId}` component; unloading destroys every entity with the tag (and their children). Tag an entity you spawn to have it saved and unloaded with that cell. `onCellLoaded` / `onCellUnloading` callbacks let gameplay hook in.
+- **Physics** bodies come and go with the entities. **Navigation** with `NavMeshSettings::trackStatics` (the default) rebuilds the tiles under static bodies that arrive or leave: build the navmesh with `NavMeshSettings::bounds` covering the whole level (tiles exist only inside the first build's bounds) and spread the work with `navigation().setTileBudget(n)` (tiles per fixed step).
+- **Changes persist:** when a cell has loaded, a hash of its serialized entities is kept; when it unloads it is serialized again and, if anything differs (a crate was pushed, something destroyed, a tagged entity spawned), the serialized cell is kept in memory and loaded instead of the file next time. A box you moved stays moved. (Dynamic bodies settling by a hair after a load count as a change too; that only costs the snapshot's memory.) `trackChanges = false` turns this off; `discardSnapshot(id)` resets a cell.
+- **Save games:** the entities of loaded cells are saved like any others (with their tag). `saveState()` holds the rest, the snapshots of changed cells and the load hashes; write it in `Scene::onSave` (`data.game["streaming"] = m_streamer->saveState()`) and pass it to `restoreState` in `Scene::onLoad`. After a load the cells whose entities came back count as loaded, loads in flight are forgotten, the snapshots are the saved ones, and the next `update()` streams in and out from there. So every cell is exactly as it was at save time: loaded cells from the save, unloaded changed cells from their snapshots, the rest from their files.
+- **Splitter:** `splitScene` / `splitSceneFile` / `splitWorld` (`streaming/SceneSplitter.h`) put every root entity, with all of its children, into the grid cell its position falls in, keep components and ids exactly (it works on the JSON, no GPU needed) and write the cell files plus the manifest; an optional filter leaves always-loaded entities out.
+- `stats()` (loaded / loading / changed cells, entity count, time spent instantiating and unloading last frame) and `debugLines()` (cell boxes: green loaded, yellow loading, grey unloaded) are for HUDs; the sandbox's key 9 scene shows both.
 
 ## Models from Blender
 
