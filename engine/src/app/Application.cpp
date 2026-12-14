@@ -158,10 +158,13 @@ void Application::drawDebugOverlay() {
                   m_timing.fps, m_timing.frameSeconds * 1000.0, s.drawCalls, s.instances, s.triangles, s.lights,
                   m_gpu->backendName());
     // The slowest profile scopes (per-frame totals averaged over ~2 s; nested scopes overlap).
+    // Left out under --frames, whose output must be deterministic (golden-image tests): real timings never are.
     std::string text = buf;
-    for (const ProfileStats::Entry& e : ProfileStats::global().top(6)) {
-        std::snprintf(buf, sizeof(buf), "\n%5.2f ms  %s", e.averageMs, e.name);
-        text += buf;
+    if (m_config.maxFrames <= 0) {
+        for (const ProfileStats::Entry& e : ProfileStats::global().top(6)) {
+            std::snprintf(buf, sizeof(buf), "\n%5.2f ms  %s", e.averageMs, e.name);
+            text += buf;
+        }
     }
     vec2 size = ov.measureText(text, 2.0f);
     ov.rect({8, 8}, size + vec2(12, 8), {0, 0, 0, 0.55f});
