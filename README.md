@@ -70,6 +70,26 @@ app.attachLayer(std::make_unique<sd::editor::Editor>(options));   // e.g. behind
 ```
 
 Field types: bool, int, float, std::string, vec2/3/4, quat, Entity, MeshRef, enums (with names), std::vector<std::string>; hints for colours, angles, ranges and tooltips. Without the editor, a game loads a scene with `sd::loadSceneFile(sd::assets::path("scenes/level.scene.json"), world(), &settings, {.meshes = &app().renderer().meshes()})` and finds its entities by name or component in `onEnter`. `editor/app/main.cpp` is a complete example.
+## Tests
+
+Unit tests use doctest; every `tests/test_*.cpp` is picked up automatically (re-run configure after adding a file). Each `TEST_CASE` is its own CTest entry, labelled `unit` plus its `TEST_SUITE` name.
+
+```bash
+ctest --preset ninja-debug -L unit              # all unit tests
+ctest --preset ninja-debug -R "unit: .*camera"  # by name
+```
+
+**Sanitizers.** `cmake --preset ninja-asan && cmake --build --preset ninja-asan && ctest --preset ninja-asan` builds everything with Clang AddressSanitizer + UndefinedBehaviorSanitizer (`SD_SANITIZE=address,undefined`; on MSVC pass `-DSD_SANITIZE=address`).
+
+**Render tests.** `SD_RENDER_TESTS=ON` (the `ninja-render` preset) adds tests that run the sandbox's scenes for a fixed number of frames, capture the last frame and compare it with `tests/render/golden/*.png` (small per-pixel tolerance). The goldens are rendered by Mesa lavapipe (software Vulkan), as in CI:
+
+```bash
+SD_GPU_DRIVER=vulkan xvfb-run -a -s "-screen 0 1600x1000x24" ctest --preset ninja-render -L render
+```
+
+Captures and red-highlighted diffs go to `build/render/render_out/`. After an intended visual change, look at the captures and accept them with `SD_BLESS=1` in front of the same command, then commit the new goldens.
+
+**CI** (`.github/workflows/ci.yml`) runs on every pull request and push to `main`: Windows MSVC Debug and RelWithDebInfo, Linux GCC Debug, Clang Release, Clang ASan+UBSan, and the render tests on lavapipe. The render job uploads its captures and diffs as the `render-captures` artifact.
 
 ## Sandbox controls
 
