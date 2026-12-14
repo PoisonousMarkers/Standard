@@ -89,7 +89,8 @@ public:
     // Teleport without interpolation (otherwise it smears for one frame).
     void setTransformImmediate(Entity e, const Transform& t);
 
-    // Submit every visible MeshRenderer and enabled light, interpolating by alpha.
+    // Submit every visible MeshRenderer, ModelRenderer, enabled light and ParticleEmitter,
+    // interpolating by alpha.
     void render(Renderer& renderer, float alpha);
 
     // Like worldMatrix, but blends each level between the last two fixed steps.
