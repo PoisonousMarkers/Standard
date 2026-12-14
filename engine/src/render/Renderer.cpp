@@ -693,6 +693,8 @@ void Renderer::drawMesh(const Mesh& mesh, const mat4& model, const Material& mat
                       material.occlusion ? 1.0f : 0.0f, material.emissiveMap ? 1.0f : 0.0f);
     inst.variation = vec4(std::clamp(material.antiTiling, 0.0f, 1.0f), std::clamp(material.macroVariation, 0.0f, 1.0f),
                           std::max(material.detailScale, 0.0f), std::clamp(material.detailStrength, 0.0f, 2.0f));
+    inst.wet = vec4(std::clamp(material.wetness, 0.0f, 1.0f), std::clamp(material.puddles, 0.0f, 1.0f),
+                    std::max(material.puddleScale, 0.01f), 0.0f);
     u32 index = static_cast<u32>(m_instances.size());
     m_instances.push_back(inst);
     m_instanceBounds.push_back(transformBounds(mesh.bounds(), model));
