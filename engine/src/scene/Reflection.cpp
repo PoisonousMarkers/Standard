@@ -1,6 +1,7 @@
 #include "scene/Reflection.h"
 #include "animation/Animator.h"
 #include "audio/AudioComponents.h"
+#include "cinematic/Cutscene.h"
 #include "render/Model.h"
 #include "core/Log.h"
 #include "navigation/Navigation.h"
@@ -605,6 +606,7 @@ void registerBuiltinComponents() {
         "Path", &Script::path, {.tooltip = "Luau file relative to the assets folder, e.g. scripts/door.luau"});
 
     registerAudioComponents(); // AudioListener, AudioSource, ReverbZone (audio/AudioComponents.cpp)
+    registerCutsceneComponents(); // CutscenePlayer (cinematic/Cutscene.cpp)
 }
 
 } // namespace sd

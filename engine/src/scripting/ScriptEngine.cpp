@@ -3,6 +3,7 @@
 #include "assets/Assets.h"
 #include "audio/Audio.h"
 #include "audio/AudioComponents.h"
+#include "cinematic/Cutscene.h"
 #include "core/Log.h"
 #include "core/Profile.h"
 #include "input/Input.h"
@@ -522,6 +523,60 @@ int l_particlesCount(lua_State* L) {
 
 int l_particlesPlaying(lua_State* L) {
     lua_pushboolean(L, checkEmitter(L, 1).playing());
+    return 1;
+}
+
+// --- cutscene (cinematic/Cutscene.h) ----------------------------------------------
+
+CutscenePlayer& checkCutscene(lua_State* L, int idx) {
+    const Entity e = checkEntity(L, idx);
+    CutscenePlayer* p = state(L).world.tryGet<CutscenePlayer>(e);
+    if (!p) luaL_error(L, "the entity has no CutscenePlayer");
+    return *p;
+}
+
+// cutscene.play(e): from the start, at the next frame.
+int l_cutscenePlay(lua_State* L) {
+    checkCutscene(L, 1).play();
+    return 0;
+}
+
+int l_cutsceneStop(lua_State* L) {
+    checkCutscene(L, 1).stop();
+    return 0;
+}
+
+// cutscene.pause(e, paused?) (default true)
+int l_cutscenePause(lua_State* L) {
+    checkCutscene(L, 1).pause(lua_isnoneornil(L, 2) ? true : lua_toboolean(L, 2) != 0);
+    return 0;
+}
+
+// cutscene.playing(e): true from play() (or the next frame) until it ends or stops.
+int l_cutscenePlaying(lua_State* L) {
+    const CutscenePlayer& p = checkCutscene(L, 1);
+    lua_pushboolean(L, p.playing() || p.m_playRequested);
+    return 1;
+}
+
+int l_cutsceneTime(lua_State* L) {
+    lua_pushnumber(L, checkCutscene(L, 1).time());
+    return 1;
+}
+
+int l_cutsceneSetTime(lua_State* L) {
+    checkCutscene(L, 1).setTime(static_cast<float>(luaL_checknumber(L, 2)));
+    return 0;
+}
+
+int l_cutsceneDuration(lua_State* L) {
+    lua_pushnumber(L, checkCutscene(L, 1).duration());
+    return 1;
+}
+
+// cutscene.active(): any cutscene playing (e.g. to ignore player input meanwhile).
+int l_cutsceneActive(lua_State* L) {
+    lua_pushboolean(L, cutsceneActive(state(L).world));
     return 1;
 }
 
@@ -1459,6 +1514,11 @@ void ScriptEngine::Impl::open() {
                                      {"quicksave", l_saveQuicksave},
                                      {"quickload", l_saveQuickload},
                                      {nullptr, nullptr}};
+    static const luaL_Reg kCutscene[] = {{"play", l_cutscenePlay},         {"stop", l_cutsceneStop},
+                                         {"pause", l_cutscenePause},       {"playing", l_cutscenePlaying},
+                                         {"time", l_cutsceneTime},         {"setTime", l_cutsceneSetTime},
+                                         {"duration", l_cutsceneDuration}, {"active", l_cutsceneActive},
+                                         {nullptr, nullptr}};
     static const luaL_Reg kLog[] = {{"info", l_logInfo}, {"warn", l_logWarn}, {"error", l_logError}, {nullptr, nullptr}};
 
     // Entity handles: one metatable for the light userdata type.
@@ -1501,7 +1561,8 @@ void ScriptEngine::Impl::open() {
     luaL_register(L, "particles", kParticles);
     luaL_register(L, "nav", kNav);
     luaL_register(L, "save", kSave);
-    lua_pop(L, 10);
+    luaL_register(L, "cutscene", kCutscene);
+    lua_pop(L, 11);
 
     openUiLibrary(L);
 
@@ -1770,6 +1831,30 @@ ScriptEngine::~ScriptEngine() {
     for (auto& [path, m] : s.modules) s.unwatch(*m);
     s.uiAlive.reset(); // UI callbacks that outlive the engine must not touch the closed state
     lua_close(s.L);
+}
+
+bool ScriptEngine::callFunction(Entity e, const std::string& function, const std::string& arg) {
+    Impl& s = *m_impl;
+    if (function.empty()) return false;
+    auto it = s.byEntity.find(e);
+    if (it == s.byEntity.end() || !it->second) return false;
+    Instance& inst = *it->second;
+    if (!s.alive(inst) || inst.failed || inst.module->ref == LUA_NOREF) return false;
+    lua_getref(s.L, inst.module->ref);
+    lua_rawgetfield(s.L, -1, function.c_str());
+    const bool exists = lua_isfunction(s.L, -1);
+    lua_pop(s.L, 2);
+    if (!exists) {
+        SD_WARN("[script] {} has no function '{}'", inst.module->path, function);
+        return false;
+    }
+    if (!inst.started) {
+        inst.started = true;
+        if (inst.module->hasStart) s.call(inst, "start");
+    }
+    const size_t errorsBefore = s.errors;
+    s.call(inst, function.c_str(), 1, [&] { lua_pushlstring(s.L, arg.data(), arg.size()); });
+    return s.errors == errorsBefore;
 }
 
 void ScriptEngine::setInput(const Input* input) { m_impl->input = input; }

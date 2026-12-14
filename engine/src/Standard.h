@@ -9,6 +9,8 @@
 #include "assets/Assets.h"
 #include "audio/Audio.h"
 #include "audio/AudioComponents.h"
+#include "cinematic/Cutscene.h"
+#include "cinematic/Timeline.h"
 #include "assets/AsyncLoader.h"
 #include "core/Assert.h"
 #include "core/Jobs.h"

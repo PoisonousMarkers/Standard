@@ -3,6 +3,7 @@
 #include "app/Scene.h"
 #include "audio/Audio.h"
 #include "audio/AudioComponents.h"
+#include "cinematic/Cutscene.h"
 #include "particles/Particles.h"
 #include "assets/AsyncLoader.h"
 #include "core/Jobs.h"
@@ -325,6 +326,9 @@ int Application::run() {
             SD_PROFILE_SCOPE("Scene update");
             m_scene->update(static_cast<float>(simFrame));
             m_scene->scriptUpdate(static_cast<float>(simFrame));
+            // After the game's camera code, so a playing cutscene's camera wins.
+            updateCutscenes(m_scene->world(), static_cast<float>(simFrame), &m_scene->camera, m_audio.get(),
+                            m_scene->hasScripts() ? &m_scene->scripts() : nullptr);
             m_scene->tweens.update(static_cast<float>(simFrame));
             m_saves->addPlayTime(frame);
         } else {
