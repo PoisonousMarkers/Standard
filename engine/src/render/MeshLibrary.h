@@ -32,11 +32,21 @@ public:
     // Every name that get() accepts (built-ins plus added), sorted.
     std::vector<std::string> names() const;
 
-    void clear() { m_meshes.clear(); }
+    // CPU copy of a named mesh, for things that need the vertices (collision shapes
+    // saved by mesh name, see CollisionShape::fromMesh). Built-ins always have one;
+    // other meshes only after setData. nullptr if there is none.
+    const MeshData* data(const std::string& name);
+    void setData(const std::string& name, MeshData data);
+
+    void clear() {
+        m_meshes.clear();
+        m_data.clear();
+    }
 
 private:
     Factory m_factory;
     std::map<std::string, MeshRef> m_meshes;
+    std::map<std::string, MeshData> m_data;
 };
 
 } // namespace sd

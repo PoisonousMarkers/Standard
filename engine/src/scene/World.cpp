@@ -1,6 +1,7 @@
 #include "scene/World.h"
 #include "core/Profile.h"
 #include "animation/Animator.h"
+#include "particles/Particles.h"
 #include "render/Renderer.h"
 #include <algorithm>
 #include <cmath>
@@ -264,6 +265,8 @@ void World::render(Renderer& renderer, float alpha) {
             else renderer.drawMesh(*part.mesh, world * part.transform, m);
         }
     }
+
+    drawParticles(*this, renderer, alpha);
 }
 
 void World::setActive(Entity e, bool active) {

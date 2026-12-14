@@ -9,10 +9,12 @@
 //   - key 3 (from the showcase) or SD_SANDBOX_SCENE=physics: rigid-body playground (PhysicsScene below)
 //   - key 4 (from the showcase) or SD_SANDBOX_SCENE=anim: skeletal animation (AnimationScene.cpp)
 //   - key 5 (from the showcase) or SD_SANDBOX_SCENE=script: Luau scripts (ScriptScene below, assets/scripts/)
+//   - key 6 (from the showcase) or SD_SANDBOX_SCENE=particles: particle presets (ParticleScene.cpp)
 #include <Standard.h>
 #include <SDL3/SDL_main.h> // provides WinMain on Windows
 #include "AnimationScene.h"
 #include "GraphicsScene.h"
+#include "ParticleScene.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -26,6 +28,7 @@ namespace {
 
 class TitleScene;
 std::unique_ptr<Scene> makeAnimationScene(); // key 1 in it comes back to the showcase
+std::unique_ptr<Scene> makeParticleScene();  // likewise
 
 class ShowcaseScene : public Scene {
 public:
@@ -160,6 +163,10 @@ public:
         if (in.pressed(SDL_SCANCODE_5)) {
             app().audio().stopMusic(0.5f);
             app().setScene(makeScripts());
+        }
+        if (in.pressed(SDL_SCANCODE_6)) {
+            app().audio().stopMusic(0.5f);
+            app().setScene(makeParticleScene());
         }
         if (in.pressed(SDL_SCANCODE_M)) {
             m_musicOn = !m_musicOn;
@@ -467,8 +474,9 @@ private:
 };
 
 // Physics playground (Jolt behind sd::PhysicsWorld): walk around with a
-// CharacterController, climb the ramp and stairs, ride the lift, and throw balls
-// at a pyramid of boxes. Key 1 returns to the showcase.
+// CharacterController, climb the ramp and stairs, ride the lift, throw balls at a
+// pyramid of boxes, swing the door, pull the chain, ride the turntable and carry
+// things (hold E). F2 shows the physics shapes. Key 1 returns to the showcase.
 class PhysicsScene : public Scene {
 public:
     void onEnter() override {
@@ -535,6 +543,8 @@ public:
         world().add<RigidBody>(m_lift, RigidBody::kinematic());
         world().add<CollisionShape>(m_lift, CollisionShape::box(vec3(0.5f)));
 
+        buildJointToys();
+
         m_player = std::make_unique<CharacterController>(physics(), vec3(0.0f, 0.0f, 8.0f));
 
         // Thrown balls click when they hit something hard enough.
@@ -572,6 +582,7 @@ public:
 
         if (in.pressedSinceLastStep(SDL_SCANCODE_SPACE) || m_throwQueued) throwBall();
         m_throwQueued = false;
+        updateGrab(in.held(SDL_SCANCODE_E));
     }
 
     void update(float dt) override {
@@ -579,6 +590,7 @@ public:
         if (in.pressed(SDL_SCANCODE_ESCAPE)) app().quit();
         if (in.pressed(SDL_SCANCODE_1)) app().setScene(makeShowcase());
         if (in.pressed(SDL_SCANCODE_R)) app().setScene(std::make_unique<PhysicsScene>());
+        if (in.pressed(SDL_SCANCODE_F2)) physics().setDebugDraw(!physics().debugDraw());
         if (in.pressed(SDL_SCANCODE_F1)) {
             m_freeCam = !m_freeCam;
             if (m_freeCam) m_freeController.syncFrom(camera);
@@ -618,8 +630,8 @@ public:
         ov.rect({size.x - bs.x - 20.0f, 6.0f}, {bs.x + 16.0f, bs.y + 12.0f}, {0, 0, 0, 0.45f});
         ov.text({size.x - bs.x - 12.0f, 12.0f}, buf, color::hex(0xffc27a, 1.0f), 2.0f);
 
-        const char* help = m_freeCam ? "FREE CAMERA  RMB look, WASD/QE move, Shift fast, F1 walk  Space/LMB throw  R reset  1 showcase"
-                                     : "WASD walk  Shift run  Mouse look  F/RMB jump  Space/LMB throw  R reset  F1 free cam  1 showcase  Esc";
+        const char* help = m_freeCam ? "FREE CAMERA  RMB look, WASD/QE move, Shift fast, F1 walk  Space/LMB throw  E grab  F2 shapes  R reset  1 showcase"
+                                     : "WASD walk  Shift run  Mouse look  F/RMB jump  Space/LMB throw  E hold to grab  F2 shapes  R reset  F1 free cam  1 showcase";
         vec2 ts = ov.measureText(help, 2.0f);
         ov.rect({0, size.y - ts.y - 16.0f}, {size.x, ts.y + 16.0f}, {0, 0, 0, 0.5f});
         ov.text({12, size.y - ts.y - 8.0f}, help, {1, 1, 1, 0.9f}, 2.0f);
@@ -663,6 +675,99 @@ private:
         }
     }
 
+    // Joint toys: a hinged door, a hanging chain and a motorised turntable.
+    void buildJointToys() {
+        const vec4 wood = color::hex(0x8b5a33, 1.0f);
+        const vec4 metal = color::hex(0x5d6670, 1.0f);
+
+        // Door in a frame: hinged to the world along its left edge, swings 100 degrees each way.
+        const vec3 doorPos{-9.0f, 1.06f, 4.0f};
+        addStatic("Door Post", doorPos + vec3(-0.62f, 0.0f, 0.0f), {0.12f, 2.12f, 0.2f}, metal);
+        addStatic("Door Post", doorPos + vec3(0.62f, 0.0f, 0.0f), {0.12f, 2.12f, 0.2f}, metal);
+        addStatic("Door Lintel", doorPos + vec3(0.0f, 1.12f, 0.0f), {1.36f, 0.12f, 0.2f}, metal);
+        Entity door = world().create(Transform{doorPos, quat(1, 0, 0, 0), {1.1f, 2.1f, 0.08f}}, "Door");
+        world().add<MeshRenderer>(door, m_cube, Material{wood});
+        world().add<RigidBody>(door, RigidBody::dynamic(15.0f));
+        world().add<CollisionShape>(door, CollisionShape::box(vec3(0.5f)));
+        PhysicsJoint hinge = PhysicsJoint::hinge(kNullEntity, {-0.5f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f});
+        hinge.limited = true;
+        hinge.minLimit = -100.0f;
+        hinge.maxLimit = 100.0f;
+        world().add<PhysicsJoint>(door, hinge);
+
+        // Chain: links hang from a beam, each one a ball socket to the one above.
+        const vec3 top{0.0f, 4.6f, -8.0f};
+        addStatic("Beam", top + vec3(0.0f, 0.1f, 0.0f), {2.0f, 0.2f, 0.3f}, metal);
+        Entity above = kNullEntity;
+        const float link = 0.32f;
+        for (int i = 0; i < 9; ++i) {
+            const vec3 centre = top - vec3(0.0f, link * (static_cast<float>(i) + 0.5f), 0.0f);
+            Entity e = world().create(Transform{centre, quat(1, 0, 0, 0), {0.08f, link * 0.9f, 0.08f}}, "Chain Link");
+            world().add<MeshRenderer>(e, m_cube, Material{metal});
+            world().add<RigidBody>(e, RigidBody::dynamic(0.4f));
+            world().add<CollisionShape>(e, CollisionShape::box(vec3(0.5f)));
+            world().add<PhysicsJoint>(e, PhysicsJoint::point(above, {0.0f, 0.5f / 0.9f, 0.0f})); // top end of the link
+            above = e;
+        }
+        RigidBody weight = RigidBody::dynamic(3.0f);
+        Entity ball = addBall(top - vec3(0.0f, link * 9.0f + 0.25f, 0.0f), 0.25f, weight, color::hex(0xc9a227, 1.0f));
+        world().add<PhysicsJoint>(ball, PhysicsJoint::point(above, {0.0f, 0.5f, 0.0f}));
+
+        // Turntable: a heavy disc on a motorised vertical hinge, with crates riding on it.
+        const vec3 tablePos{8.0f, 0.2f, 3.0f};
+        Entity table = world().create(Transform{tablePos, quat(1, 0, 0, 0), {3.0f, 0.2f, 3.0f}}, "Turntable");
+        world().add<MeshRenderer>(table, m_cube, Material{color::hex(0x3f7f8f, 1.0f)});
+        RigidBody heavy = RigidBody::dynamic(80.0f);
+        heavy.allowSleep = false;
+        world().add<RigidBody>(table, heavy);
+        world().add<CollisionShape>(table, CollisionShape::box(vec3(0.5f)));
+        PhysicsJoint spin = PhysicsJoint::hinge(kNullEntity, vec3(0.0f), {0.0f, 1.0f, 0.0f});
+        spin.motor = true;
+        spin.motorSpeed = 40.0f;   // degrees per second
+        spin.motorForce = 4000.0f; // N m
+        world().add<PhysicsJoint>(table, spin);
+        for (int i = 0; i < 3; ++i) {
+            const float a = static_cast<float>(i) * 2.094f;
+            Entity crate = world().create(Transform{tablePos + vec3(std::cos(a) * 1.0f, 0.4f, std::sin(a) * 1.0f), quat(1, 0, 0, 0), vec3(0.5f)}, "Box");
+            world().add<MeshRenderer>(crate, m_cube, Material{color::hex(0xc98a4b, 1.0f)});
+            world().add<RigidBody>(crate, RigidBody::dynamic(4.0f));
+            world().add<CollisionShape>(crate, CollisionShape::box(vec3(0.5f)));
+        }
+    }
+
+    // Hold E: the dynamic body under the crosshair hangs from a kinematic anchor that
+    // follows the camera, through a ball-socket joint (on the anchor, so a door keeps
+    // its own hinge).
+    void updateGrab(bool held) {
+        if (!held) {
+            if (m_grabAnchor != kNullEntity) world().destroy(m_grabAnchor);
+            m_grabAnchor = kNullEntity;
+            return;
+        }
+        const vec3 eye = camera.position, dir = camera.forward();
+        if (m_grabAnchor == kNullEntity) {
+            const RayHit hit = physics().raycast(Ray{eye, dir}, 4.0f);
+            const RigidBody* rb = hit ? world().tryGet<RigidBody>(hit.entity) : nullptr;
+            if (!rb || rb->type != RigidBody::Type::Dynamic) return;
+            m_grabDistance = hit.distance;
+            RigidBody anchor = RigidBody::kinematic();
+            anchor.layer = 0;        // invisible to raycasts
+            anchor.collidesWith = 0; // and touches nothing
+            m_grabAnchor = world().create(Transform{hit.point}, "Grab Anchor");
+            world().add<RigidBody>(m_grabAnchor, anchor);
+            world().add<CollisionShape>(m_grabAnchor, CollisionShape::sphere(0.05f));
+            world().add<PhysicsJoint>(m_grabAnchor, PhysicsJoint::point(hit.entity, vec3(0.0f)));
+            return;
+        }
+        const PhysicsJoint& joint = world().get<PhysicsJoint>(m_grabAnchor);
+        if (!world().valid(joint.other)) { // the held thing was destroyed
+            world().destroy(m_grabAnchor);
+            m_grabAnchor = kNullEntity;
+            return;
+        }
+        world().get<Transform>(m_grabAnchor).position = eye + dir * m_grabDistance; // swept there by the step
+    }
+
     void updateCamera(float alpha) {
         camera.position = m_player->interpolatedFeet(alpha) + vec3(0.0f, kEyeHeight, 0.0f);
         camera.rotation = math::fromYawPitch(m_yaw, m_pitch);
@@ -674,6 +779,8 @@ private:
     SoundRef m_blip;
     std::unique_ptr<CharacterController> m_player;
     Entity m_lift = kNullEntity;
+    Entity m_grabAnchor = kNullEntity; // kinematic body the held object hangs from
+    float m_grabDistance = 2.0f;
     std::vector<Entity> m_thrown; // oldest first
     float m_yaw = 0.0f;
     float m_pitch = 0.0f;
@@ -773,6 +880,11 @@ std::unique_ptr<Scene> makeAnimationScene() {
     scene->makeShowcase = [] { return std::unique_ptr<Scene>(std::make_unique<ShowcaseScene>()); };
     return scene;
 }
+std::unique_ptr<Scene> makeParticleScene() {
+    auto scene = std::make_unique<sandbox::ParticleScene>();
+    scene->makeShowcase = [] { return std::unique_ptr<Scene>(std::make_unique<ShowcaseScene>()); };
+    return scene;
+}
 
 } // namespace
 
@@ -792,6 +904,8 @@ int main(int argc, char** argv) {
             app.setScene(makeAnimationScene());
         } else if (startScene == "physics") {
             app.setScene(std::make_unique<PhysicsScene>());
+        } else if (startScene == "particles") {
+            app.setScene(makeParticleScene());
         } else if (startScene == "script") {
             app.setScene(std::make_unique<ScriptScene>());
         } else if (startScene == "walk") {

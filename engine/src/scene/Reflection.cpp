@@ -2,6 +2,7 @@
 #include "animation/Animator.h"
 #include "render/Model.h"
 #include "core/Log.h"
+#include "particles/Particles.h"
 #include "physics/PhysicsComponents.h"
 #include "render/MeshLibrary.h"
 #include "scene/Components.h"
@@ -255,6 +256,72 @@ ComponentRegistry& components() {
     return registry;
 }
 
+namespace {
+
+// Particle effects (particles/Particles.h). Curves and bursts have a fixed number of
+// slots, each slot its own field, so the inspector and scene files need nothing special.
+void registerParticleEmitter() {
+    using PE = ParticleEmitter;
+    auto builder = reflect<PE>("ParticleEmitter");
+    builder.category("Rendering")
+        .field("Auto Play", &PE::autoPlay, {.tooltip = "Start emitting when the scene starts"})
+        .field("Looping", &PE::looping)
+        .field("Duration", &PE::duration, {.min = 0.01f, .max = 600, .speed = 0.05f, .tooltip = "Seconds per cycle; bursts repeat every cycle"})
+        .field("Prewarm", &PE::prewarm, {.tooltip = "Looping only: start as if a whole cycle had already run"})
+        .field("Seed", &PE::seed, {.tooltip = "Random sequence; 0 = from the entity id"})
+        .field("Rate", &PE::rate, {.min = 0, .max = 10000, .speed = 0.5f, .tooltip = "Particles per second"})
+        .field("Max Particles", &PE::maxParticles, {.min = 0, .max = 100000})
+        .field("Lifetime", &PE::lifetime, {.min = 0, .max = 600, .speed = 0.02f, .tooltip = "Seconds, random between x and y"})
+        .field("Burst Count", &PE::burstCount, {.min = 0, .max = PE::kMaxBursts});
+    for (int i = 0; i < PE::kMaxBursts; ++i) {
+        const size_t k = static_cast<size_t>(i);
+        const std::string n = "Burst " + std::to_string(i + 1);
+        builder.field(n + " Time", [k](PE& e) -> float& { return e.bursts[k].time; }, {.min = 0, .max = 600, .speed = 0.01f, .tooltip = "Seconds into the cycle"})
+            .field(n + " Count", [k](PE& e) -> int& { return e.bursts[k].count; }, {.min = 0, .max = 100000});
+    }
+    builder.field("Shape", &PE::shape, enumNames({"Point", "Sphere", "Box", "Cone"}))
+        .field("Radius", &PE::radius, {.min = 0, .max = 1000, .speed = 0.01f, .tooltip = "Sphere and cone"})
+        .field("Angle", &PE::angle, {.min = 0, .max = 180, .speed = 0.2f, .tooltip = "Degrees of spread around Direction"})
+        .field("Box Size", &PE::boxSize, {.min = 0, .max = 1000, .speed = 0.02f})
+        .field("Direction", &PE::direction, {.speed = 0.01f, .tooltip = "In the entity's space"})
+        .field("Speed", &PE::speed, {.min = 0, .max = 1000, .speed = 0.02f, .tooltip = "m/s, random between x and y"})
+        .field("Gravity", &PE::gravity, {.min = -10, .max = 10, .speed = 0.01f, .tooltip = "Multiple of 9.81 m/s^2 down; negative rises"})
+        .field("Drag", &PE::drag, {.min = 0, .max = 100, .speed = 0.01f})
+        .field("Inherit Velocity", &PE::inheritVelocity, {.min = 0, .max = 2, .speed = 0.01f})
+        .field("Rotation", &PE::rotation, {.min = -3600, .max = 3600, .speed = 1.0f, .tooltip = "Start rotation in degrees, random between x and y"})
+        .field("Angular Velocity", &PE::angularVelocity, {.min = -3600, .max = 3600, .speed = 1.0f, .tooltip = "Degrees per second, random between x and y"})
+        .field("Space", &PE::space, enumNames({"World", "Local"}))
+        .field("Size", &PE::size, {.min = 0, .max = 1000, .speed = 0.005f, .tooltip = "Start size in metres, random between x and y"})
+        .field("Size Keys", [](PE& e) -> int& { return e.sizeOverLife.count; }, {.min = 1, .max = FloatCurve::kMaxKeys});
+    for (int i = 0; i < FloatCurve::kMaxKeys; ++i) {
+        const size_t k = static_cast<size_t>(i);
+        builder.field("Size " + std::to_string(i + 1), [k](PE& e) -> vec2& { return e.sizeOverLife.keys[k]; },
+                      {.speed = 0.01f, .tooltip = "x = time over the life (0..1), y = size multiplier"});
+    }
+    builder.field("Color Keys", [](PE& e) -> int& { return e.colorOverLife.count; }, {.min = 1, .max = ColorGradient::kMaxKeys});
+    for (int i = 0; i < ColorGradient::kMaxKeys; ++i) {
+        const size_t k = static_cast<size_t>(i);
+        const std::string n = "Color " + std::to_string(i + 1);
+        builder.field(n, [k](PE& e) -> vec4& { return e.colorOverLife.colors[k]; }, {.hint = Hint::Color})
+            .field(n + " Time", [k](PE& e) -> float& { return e.colorOverLife.times[k]; }, {.min = 0, .max = 1, .speed = 0.005f});
+    }
+    builder.field("Intensity", &PE::intensity, {.min = 0, .max = 100, .speed = 0.05f, .tooltip = "HDR multiplier (additive glow: 2-10)"})
+        .field("Texture", &PE::texture, {.tooltip = "PNG in the assets folder; empty = soft round dot"})
+        .field("Flipbook Columns", &PE::flipbookColumns, {.min = 1, .max = 64})
+        .field("Flipbook Rows", &PE::flipbookRows, {.min = 1, .max = 64})
+        .field("Flipbook FPS", &PE::flipbookFps, {.min = 0, .max = 240, .speed = 0.1f, .tooltip = "0 = once over each particle's life"})
+        .field("Blend", &PE::blend, enumNames({"Additive", "Alpha", "Premultiplied"}))
+        .field("Render Mode", &PE::renderMode, enumNames({"Billboard", "Stretched"}))
+        .field("Stretch", &PE::stretch, {.min = 0, .max = 2, .speed = 0.002f, .tooltip = "Stretched: seconds of motion per quad"})
+        .field("Softness", &PE::softness, {.min = 0, .max = 10, .speed = 0.01f, .tooltip = "Metres of fade into geometry behind (0 = hard)"})
+        .field("Lit", &PE::lit, {.min = 0, .max = 1, .speed = 0.01f, .tooltip = "0 = emissive, 1 = lit by ambient, sun and lights"})
+        .field("Collision", &PE::collision, enumNames({"None", "Ground", "Physics"}))
+        .field("Bounce", &PE::bounce, {.min = 0, .max = 1, .speed = 0.01f})
+        .field("Friction", &PE::friction, {.min = 0, .max = 1, .speed = 0.01f});
+}
+
+} // namespace
+
 void registerBuiltinComponents() {
     static bool done = false;
     if (done) return;
@@ -406,6 +473,8 @@ void registerBuiltinComponents() {
                 }
             });
 
+    registerParticleEmitter();
+
     reflect<Collider>("Collider")
         .category("Physics")
         .field("Shape", &Collider::shape, enumNames({"Box", "Sphere"}))
@@ -418,8 +487,10 @@ void registerBuiltinComponents() {
         .field("Enabled", &Collider::enabled)
         .field("Is Trigger", &Collider::isTrigger);
 
-    // Rigid-body physics (physics/PhysicsComponents.h). Hull and mesh geometry is
-    // built in code and not saved: a loaded ConvexHull / Mesh shape needs it set again.
+    // Rigid-body physics (physics/PhysicsComponents.h). Hull and mesh geometry is saved
+    // as a reference to where it came from (CollisionGeometry::source: a MeshLibrary
+    // name or a model path) and rebuilt on load; geometry built from raw points in
+    // code has no source and needs setting again after a load.
     reflect<RigidBody>("RigidBody")
         .category("Physics")
         .field("Type", &RigidBody::type, enumNames({"Static", "Dynamic", "Kinematic"}))
@@ -438,13 +509,52 @@ void registerBuiltinComponents() {
         .field("Allow Sleep", &RigidBody::allowSleep)
         .field("Lock Rotation", &RigidBody::lockRotation);
 
-    reflect<CollisionShape>("CollisionShape")
+    auto shapeBuilder = reflect<CollisionShape>("CollisionShape");
+    shapeBuilder
         .category("Physics")
         .field("Type", &CollisionShape::type, enumNames({"Box", "Sphere", "Capsule", "ConvexHull", "Mesh"}))
         .field("Half Extents", &CollisionShape::halfExtents, {.min = 0, .max = 1000, .speed = 0.01f, .tooltip = "Box only; multiplied by the entity scale"})
         .field("Radius", &CollisionShape::radius, {.min = 0, .max = 1000, .speed = 0.01f, .tooltip = "Sphere and capsule"})
         .field("Half Height", &CollisionShape::halfHeight, {.min = 0, .max = 1000, .speed = 0.01f, .tooltip = "Capsule: half the cylinder part"})
         .field("Offset", &CollisionShape::offset, {.speed = 0.01f});
+    {
+        const ComponentInfo* shapeInfo = &shapeBuilder.info();
+        shapeBuilder.json(
+                [shapeInfo](const CollisionShape& c, Json& out, const SerializeContext& ctx) {
+                    fieldsToJson(*shapeInfo, &c, out, ctx);
+                    if (c.geometry && !c.geometry->source.empty()) out["Geometry"] = c.geometry->source;
+                },
+                [shapeInfo](CollisionShape& c, const Json& in, const SerializeContext& ctx) {
+                    fieldsFromJson(*shapeInfo, &c, in, ctx);
+                    auto it = in.find("Geometry");
+                    if (it == in.end() || !it->is_string() || it->get<std::string>().empty()) return;
+                    c.geometry = CollisionShape::loadGeometry(it->get<std::string>(), ctx.meshes);
+                });
+    }
+
+    // A constraint between two bodies (physics/PhysicsComponents.h).
+    reflect<PhysicsJoint>("PhysicsJoint")
+        .category("Physics")
+        .field("Type", &PhysicsJoint::type, enumNames({"Fixed", "Hinge", "Slider", "Distance", "Point", "Cone"}))
+        .field("Other", &PhysicsJoint::other, {.tooltip = "The other body; none = the world"})
+        .field("Anchor", &PhysicsJoint::anchor, {.speed = 0.01f, .tooltip = "Pivot in this entity's local space"})
+        .field("Axis", &PhysicsJoint::axis, {.speed = 0.01f, .tooltip = "Hinge / slider / cone axis, local space"})
+        .field("Other Anchor", &PhysicsJoint::otherAnchor,
+               {.speed = 0.01f, .tooltip = "Distance: end on the other body (local), or a world point"})
+        .field("Limited", &PhysicsJoint::limited)
+        .field("Min Limit", &PhysicsJoint::minLimit, {.min = -180, .max = 0, .speed = 0.1f, .tooltip = "Hinge degrees / slider metres"})
+        .field("Max Limit", &PhysicsJoint::maxLimit, {.min = 0, .max = 180, .speed = 0.1f, .tooltip = "Hinge degrees / slider metres"})
+        .field("Motor", &PhysicsJoint::motor)
+        .field("Motor Speed", &PhysicsJoint::motorSpeed, {.speed = 0.1f, .tooltip = "Hinge degrees/s, slider m/s"})
+        .field("Motor Force", &PhysicsJoint::motorForce, {.min = 0, .max = 1.0e6f, .speed = 1.0f, .tooltip = "N m / N; 0 = unlimited"})
+        .field("Min Distance", &PhysicsJoint::minDistance, {.min = -1, .max = 1000, .speed = 0.01f, .tooltip = "Negative = distance when built"})
+        .field("Max Distance", &PhysicsJoint::maxDistance, {.min = -1, .max = 1000, .speed = 0.01f, .tooltip = "Negative = distance when built"})
+        .field("Spring Frequency", &PhysicsJoint::springFrequency, {.min = 0, .max = 100, .speed = 0.05f, .tooltip = "Distance: Hz, 0 = rigid"})
+        .field("Spring Damping", &PhysicsJoint::springDamping, {.min = 0, .max = 10, .speed = 0.01f})
+        .field("Cone Angle", &PhysicsJoint::coneAngle, {.min = 0, .max = 180, .speed = 0.2f, .tooltip = "Cone: degrees"})
+        .field("Break Force", &PhysicsJoint::breakForce, {.min = 0, .max = 1.0e7f, .speed = 1.0f, .tooltip = "Newtons; 0 = unbreakable"})
+        .field("Broken", &PhysicsJoint::broken, {.tooltip = "Set when it breaks; clear to rejoin"})
+        .field("Collide Connected", &PhysicsJoint::collideConnected);
 
     // Luau script run on the entity (scripting/ScriptEngine.h).
     reflect<Script>("Script").category("Gameplay").field(

@@ -5,16 +5,18 @@
 //   renderer.beginFrame(camera, environment);
 //   renderer.drawMesh(mesh, transform, material);   // any number
 //   renderer.addPointLight(light);                   // up to kMaxPointLights (spot lights too)
+//   renderer.drawParticles(instances, params);       // one emitter (World::render does this)
 //   renderer.overlay().text(...);                    // HUD, drawn after post-processing
 //   renderer.endFrame();                             // shadows, prepass, lighting, fog, post, present
 //
 // Frame: shadow cube maps -> depth/normal prepass -> SSAO -> forward PBR lighting
-// (HDR, with screen-space reflections) -> volumetric fog -> TAA -> motion blur / DoF
+// (HDR, with screen-space reflections; then transparent meshes and particles) -> volumetric fog -> TAA -> motion blur / DoF
 // -> bloom -> auto exposure -> tonemap + grade + lens effects -> overlay -> present.
 // Quality knobs live in renderer.settings(); the look lives in environment.post.
 #include "core/Types.h"
 #include "math/Math.h"
 #include "render/Camera.h"
+#include "render/DebugLine.h"
 #include "render/Mesh.h"
 #include "render/MeshLibrary.h"
 #include "render/Overlay2D.h"
@@ -142,6 +144,40 @@ struct Environment {
     PostProcess post;
 };
 
+// How particles combine with what is behind them.
+enum class ParticleBlend : u8 {
+    Additive,      // adds light (fire, sparks, magic); order doesn't matter
+    Alpha,         // covers what is behind by alpha (smoke, dust); sorted back to front
+    Premultiplied, // texture colour already multiplied by alpha: one texture can both cover and glow
+};
+
+enum class ParticleRenderMode : u8 {
+    Billboard, // square facing the camera, rotated by the particle's rotation
+    Stretched, // long along the particle's velocity (sparks, rain)
+};
+
+// One particle as the GPU draws it (shaders/particle.vert.hlsl).
+struct ParticleInstance {
+    vec4 positionSize;     // world-space centre, size in metres
+    vec4 color;            // linear rgb (HDR), alpha
+    vec4 velocityRotation; // world velocity (m/s), rotation (radians)
+    vec4 frame;            // x = flipbook frame, yzw unused
+};
+static_assert(sizeof(ParticleInstance) == 64);
+
+// How one emitter's particles are drawn (see particles/Particles.h).
+struct ParticleDrawParams {
+    ParticleBlend blend = ParticleBlend::Additive;
+    ParticleRenderMode mode = ParticleRenderMode::Billboard;
+    float stretch = 0.05f;   // Stretched: seconds of motion the quad covers
+    TextureRef texture = {}; // nullptr: a soft round dot
+    int flipbookColumns = 1;
+    int flipbookRows = 1;
+    float softness = 0.25f;  // depth fade distance in metres (soft particles); 0 = hard
+    float lit = 0.0f;        // 0 unlit .. 1 lit by ambient, sun and point lights
+    AABB bounds{};           // world bounds, for sorting between emitters
+};
+
 struct RenderStats {
     u32 drawCalls = 0;
     u32 instances = 0;
@@ -152,6 +188,8 @@ struct RenderStats {
     u32 shadowedLights = 0;
     u32 shadowDraws = 0;
     u32 probeDraws = 0;
+    u32 particles = 0;        // particle instances drawn
+    u32 particleDraws = 0;    // one per emitter
     ivec2 renderSize{0};      // internal 3D resolution
 };
 
@@ -211,6 +249,18 @@ public:
     void drawSkinnedMesh(const Mesh& mesh, const mat4& model, const Material& material,
                          std::span<const mat4> skinMatrices);
     void addPointLight(const PointLight& light);
+    // World-space lines (debug drawing): unlit, 1 pixel wide, hidden behind scene
+    // geometry, drawn over the finished image (after post-processing, before the
+    // overlay) so they stay crisp. Colours are sRGB; alpha blends. Cleared each frame.
+    void drawLine(const vec3& a, const vec3& b, const vec4& color);
+    void drawLines(std::span<const DebugLine> lines);
+    // Draw one emitter's particles (one instanced draw, after the transparent meshes,
+    // blended, depth-tested without depth writes). The data is copied.
+    void drawParticles(std::span<const ParticleInstance> particles, const ParticleDrawParams& params);
+    // The camera of the frame being recorded (beginFrame).
+    const Camera& camera() const { return m_camera; }
+    // Whether world-space bounds touch the view frustum of the frame being recorded.
+    bool inView(const AABB& bounds) const;
     Overlay2D& overlay() { return m_overlay; }
     void endFrame();
 
@@ -352,6 +402,7 @@ private:
     void passPrepass(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
     void passSSAO(SDL_GPUCommandBuffer* cmd);
     void passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque, const std::vector<Batch>& transparent);
+    void drawParticleBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd);
     void passProbe(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
     void writeProbeConstants(void* frameConstants) const;
     void passFog(SDL_GPUCommandBuffer* cmd);
@@ -361,6 +412,10 @@ private:
     void passExposure(SDL_GPUCommandBuffer* cmd);
     void passComposite(SDL_GPUCommandBuffer* cmd);
     void passOverlay(SDL_GPUCommandBuffer* cmd, u32 overlayVertexCount);
+    // World-space debug lines (RendererLines.cpp).
+    void createLinePipeline();
+    void releaseLines();
+    void passLines(SDL_GPUCommandBuffer* cmd);
     void fullscreen(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipeline, const Target& dst,
                     std::initializer_list<SDL_GPUTexture*> textures, const void* uniforms, u32 uniformSize,
                     u32 dstLevel = 0, bool load = false, std::initializer_list<SDL_GPUSampler*> samplers = {});
@@ -386,6 +441,8 @@ private:
     SDL_GPUGraphicsPipeline* m_skinnedSunShadowPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_skinnedProbePipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_overlayPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_particleAddPipeline = nullptr;  // additive
+    SDL_GPUGraphicsPipeline* m_particleOverPipeline = nullptr; // alpha / premultiplied
     SDL_GPUGraphicsPipeline* m_ssaoPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_ssaoBlurPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_fogPipeline = nullptr;
@@ -458,6 +515,8 @@ private:
     u32 m_jointCapacity = 0;
     SDL_GPUBuffer* m_overlayBuffer = nullptr;
     u32 m_overlayCapacity = 0;
+    SDL_GPUBuffer* m_particleBuffer = nullptr;
+    u32 m_particleCapacity = 0;
     SDL_GPUTransferBuffer* m_uploadBuffer = nullptr;
     u32 m_uploadCapacity = 0;
     // renderPreview's own resources (created on first use).
@@ -477,6 +536,14 @@ private:
     std::vector<DrawItem> m_transparent;
     std::vector<PointLight> m_lights;
     std::vector<ShadowSlot> m_shadowSlots;
+    struct ParticleBatch {
+        ParticleDrawParams params;
+        u32 first = 0;
+        u32 count = 0;
+        float sortKey = 0.0f; // squared view distance of the bounds centre
+    };
+    std::vector<ParticleInstance> m_particles;
+    std::vector<ParticleBatch> m_particleBatches;
     Overlay2D m_overlay;
     bool m_inFrame = false;
     bool m_shaderGamma = false;
@@ -510,6 +577,17 @@ private:
         u64 frame;
     };
     std::vector<Retired> m_retired; // resized targets, released a few frames later
+
+    struct LineVertex {
+        vec3 position;
+        vec4 color; // linear
+    };
+    std::vector<LineVertex> m_lineVertices;
+    SDL_GPUGraphicsPipeline* m_linePipeline = nullptr;
+    SDL_GPUBuffer* m_lineBuffer = nullptr;
+    u32 m_lineCapacity = 0;
+    SDL_GPUTransferBuffer* m_lineUpload = nullptr;
+    u32 m_lineUploadCapacity = 0;
 };
 
 } // namespace sd

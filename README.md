@@ -180,7 +180,7 @@ void update(float dt) override {
 
 ## Sandbox controls
 
-WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), T pop the player (tween), M fade music, C crossfade between two music loops, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, 1 back), 3 physics playground (WASD + mouse, Shift run, F or right mouse jump, Space or left mouse throw a ball, R reset, F1 free camera, 1 back), 4 skeletal animation (Z idle, X walk, C wave: the middle figure cross-fades to that clip; Space pause, Up/Down speed, Left/Right fade time, F1 free camera, 1 back), 5 Luau scripts (Space throw a ball, R reset, 1 back; the scripts are in `sandbox/assets/scripts/`), Esc quit. `SD_SANDBOX_SCENE=walk`, `physics`, `anim`, `script` or `title` picks the starting scene.
+WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), T pop the player (tween), M fade music, C crossfade between two music loops, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, 1 back), 3 physics playground (WASD + mouse, Shift run, F or right mouse jump, Space or left mouse throw a ball, hold E to carry what you look at, F2 show physics shapes, R reset, F1 free camera, 1 back), 4 skeletal animation (Z idle, X walk, C wave: the middle figure cross-fades to that clip; Space pause, Up/Down speed, Left/Right fade time, F1 free camera, 1 back), 5 Luau scripts (Space throw a ball, R reset, 1 back; the scripts are in `sandbox/assets/scripts/`), 6 particle presets (Z X C V B N toggle the six emitters, Space a burst of sparks, F1 free camera, 1 back), Esc quit. `SD_SANDBOX_SCENE=walk`, `physics`, `anim`, `script`, `particles` or `title` picks the starting scene.
 
 Command line: `--frames N` quits after N frames, `--capture out.png` saves the last frame, `--novsync`, `--hidden`, `--gpu-debug`. Set `SD_GPU_DRIVER=vulkan` or `direct3d12` to force a backend.
 
@@ -268,6 +268,32 @@ tweens.cancel(tick);
 
 `to()` holds a raw reference: the target must outlive the tween or the tween must be cancelled.
 
+## Particles
+
+Fire, smoke, sparks, dust motes, rain and magic: a `ParticleEmitter` component (`particles/Particles.h`) on any entity. It is reflected, so the editor's inspector edits it (Add Component > Rendering) and scene files save it.
+
+```cpp
+Entity torch = world().create(Transform{{0, 1, 0}}, "Torch");
+world().add<ParticleEmitter>(torch, ParticleEmitter::preset("fire")); // fire smoke sparks dust rain magic
+
+auto& fx = world().get<ParticleEmitter>(torch);
+fx.rate = 150.0f;   // any field, any time
+fx.emit(40);        // a one-off burst at the next update
+fx.stop();          // stop emitting; living particles fade out (stop(true) removes them)
+fx.play();          // restart the cycle
+```
+
+- **Emission:** `rate` per second, up to four `bursts` (time into the cycle, count), `maxParticles` as a hard cap, `lifetime` range. `duration` is one cycle; `looping` repeats it (bursts fire again), otherwise the emitter stops after one. `prewarm` starts a looping emitter as if a cycle had already run. `autoPlay` off waits for `play()`.
+- **Shape:** `Point` (within `angle` degrees of `direction`; 180 = all round), `Sphere` (inside `radius`, outwards), `Box` (inside `boxSize`), `Cone` (from a disc of `radius`, spreading up to `angle`). `direction` is in the entity's space.
+- **Motion:** `speed` range, `gravity` (times 9.81 m/s² down; negative rises, like hot air), `drag`, `inheritVelocity` (share of the entity's own velocity), start `rotation` and `angularVelocity` ranges in degrees. `space = Local` keeps the particles in the entity's space, so they move and turn with it.
+- **Look:** start `size` range times `sizeOverLife` (a curve of up to four (time, multiplier) keys), `colorOverLife` (up to four sRGB + alpha keys) times `intensity` (HDR: additive fire at 4-10 blooms nicely). `texture` is an optional PNG from the assets folder (otherwise a soft round dot), optionally a flipbook of `flipbookColumns` x `flipbookRows` frames played at `flipbookFps` (0 = once per life). `blend`: `Additive` (light; order-free), `Alpha` (smoke, dust; sorted back to front within the emitter) or `Premultiplied` (a premultiplied texture that can both cover and glow). `renderMode = Stretched` draws quads along the velocity (sparks, rain; `stretch` is the seconds of motion one covers). `softness` fades particles into the geometry behind them over that many metres. `lit` from 0 (pure emissive) to 1 tints them by the ambient light, the sun and the point lights.
+- **Collision** (off by default, world space only): `Ground` bounces off the plane y = 0, `Physics` raycasts each particle's step against the physics bodies (or the `Collider`s without a `PhysicsWorld`); `bounce` and `friction` set what is kept.
+- **Determinism:** every emitter has its own random sequence from `seed` (0 = derived from the entity id), so a scene replays identically with the same frame times (the render tests rely on it).
+
+The Application advances every emitter once per rendered frame with the frame time, after the fixed steps (profiled as "Particles"), at the entity's interpolated position; nothing moves while paused. Emitters in a `World` you step yourself need `updateParticles(world, dt)`. Simulation is on the CPU in structure-of-arrays buffers. `World::render` skips emitters whose bounds are off screen and draws each of the others as one instanced draw of camera-facing quads in the HDR pass, after the opaque and transparent meshes (depth-tested, no depth writes), so bloom, TAA and fog apply. Particles fog themselves at their own depth; with volumetric fog, the share of the pixel they cover is kept out of the fog composited behind them. `RenderStats::particles` and `particleDraws` count what was drawn.
+
+The sandbox's particle scene (key 6, `SD_SANDBOX_SCENE=particles`) shows every preset.
+
 ## Physics
 
 Rigid-body physics is [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT) behind the engine's own types; game code never sees a Jolt header. Every `Scene` has a `physics()` world. An entity with `Transform` + `RigidBody` + `CollisionShape` gets a body; the Application steps the simulation after each `fixedUpdate` and writes the result back into the `Transform`, so rendering interpolates as usual. Scenes that use no physics pay nothing.
@@ -297,11 +323,26 @@ void fixedUpdate(float dt) override {
 ```
 
 - **Body types:** `Static` never moves; `Dynamic` is simulated; `Kinematic` is moved by gameplay through its `Transform` (or `setLinearVelocity`) and pushes dynamic bodies. Writing the `Transform` of a dynamic body teleports it; `physics().teleport` does the same without an interpolation smear.
-- **Shapes:** `box`, `sphere`, `capsule`, `convexHull(meshData)`, and `mesh(meshData)` (exact triangles, for static level geometry). Shapes scale with the entity. Physics entities should not have a `Parent`.
-- **Layers:** `RigidBody::layer` and `collidesWith` use the same `kLayer*` bits as `Collider`; raycasts take a layer mask. `isSensor` makes a trigger volume that only reports contacts.
+- **Shapes:** `box`, `sphere`, `capsule`, `convexHull(meshData)`, and `mesh(meshData)` (exact triangles, for static level geometry). Shapes scale with the entity. `CollisionShape::fromMesh(renderer.meshes(), "rock")` and `CollisionShape::fromModel("models/cave.glb", CollisionShape::Type::Mesh)` build the same from a named mesh or a model file and remember where the points came from, so scene files save the reference (`"Geometry": "mesh:rock"` / `"model:models/cave.glb"`) and rebuild the shape on load. Custom library meshes need their CPU copy registered with `MeshLibrary::setData(name, meshData)`; the built-ins always work.
+- **Parents:** a `Static` or `Kinematic` body may sit under a `Parent`: its body follows the entity's world transform from the hierarchy (a moving parent sweeps a kinematic child, which carries what stands on it). A `Dynamic` body is simulated in world space, so a dynamic entity with a `Parent` is detached from it (keeping its world pose) when its body is built, with a warning. Physics never writes into a parented entity's `Transform`.
+- **Layers:** `RigidBody::layer` and `collidesWith` use the same `kLayer*` bits as `Collider`; every query takes a layer mask. `isSensor` makes a trigger volume that only reports contacts.
+- **Queries:** `raycast` (nearest hit), `raycastAll` (every body on the ray, nearest first), the shape casts `sphereCast`, `boxCast` and `capsuleCast` (first body the swept shape touches; a shape that starts inside something hits at distance 0), and `overlapSphere` / `overlapBox` (every entity touching the shape, sorted by id). Casts skip sensors unless asked; overlaps include them unless asked not to.
+- **Joints:** a `PhysicsJoint` component connects the entity's body to another entity's body, or to the world when `other` is null. Types: `Fixed`, `Hinge` (axis, limits in degrees, velocity motor), `Slider` (axis, limits in metres, motor), `Distance` (min / max length, optional spring: ropes and springs), `Point` (ball socket) and `Cone` (ball socket with a swing limit). `anchor` and `axis` are in the entity's local space (the anchor scales with it). A joint is built by the same pass as the bodies once both exist, from their poses at that moment (the rest pose: angle 0); edits rebuild it, except motor, limits and spring edits, which apply in place. It goes away with the component or either body, and the two bodies don't collide unless `collideConnected`. With `breakForce` set, a joint whose holding force goes over it is switched off, `broken` is set, and a `JointBreakEvent` is reported (`physics().jointBreaks()` or `setJointBreakCallback`); clear `broken` to rejoin. `jointPosition(e)` reads the hinge angle or slider position, `jointForce(e)` the force of the last step. One joint per entity: chains are one joint per link (`PhysicsJoint` is named so to stay apart from the skeleton's `Joint`).
+
+```cpp
+PhysicsJoint hinge = PhysicsJoint::hinge(kNullEntity, {-0.5f, 0, 0}, {0, 1, 0}); // door: left edge, vertical axis
+hinge.limited = true;
+hinge.minLimit = -100.0f;
+hinge.maxLimit = 100.0f;
+w.add<PhysicsJoint>(door, hinge);
+w.add<PhysicsJoint>(link, PhysicsJoint::point(previousLink, {0, 0.5f, 0}));      // chain link hanging from its top
+w.add<PhysicsJoint>(lamp, PhysicsJoint::distance(kNullEntity, 0.0f, 3.0f, {}, ceilingPoint)); // slack rope to the world
+```
+
+- **Debug drawing:** `physics().setDebugDraw(true)` (F2 in the sandbox's physics scene; the editor can flip the same switch) draws every body as wireframe after the scene: grey static, green awake dynamic, blue sleeping, yellow kinematic, purple sensor, plus the last step's contact points (red) and joint anchors and axes (orange, cyan). `debugLines(out)` gives the same list without a renderer. The lines go through `Renderer::drawLine(a, b, colour)` / `drawLines(span<DebugLine>)`, a general depth-tested, unlit line batch any system can use between `beginFrame` and `endFrame`.
 - **Body control:** `addForce`, `addImpulse`, `setLinearVelocity`, `setAngularVelocity`, `teleport`, `wake`; read back with `linearVelocity`, `angularVelocity`, `sleeping`.
 - **Contacts:** `ContactEvent` Begin / End per pair of entities, through the callback or polled with `physics().contacts()` after the step.
-- **`CharacterController`:** a capsule that walks on slopes and stairs, jumps, rides moving bodies and pushes dynamic ones. The sandbox's physics scene (key 3) uses it.
+- **`CharacterController`:** a capsule that walks on slopes and stairs, jumps, rides moving bodies and pushes dynamic ones. The sandbox's physics scene (key 3) uses it, next to a hinged door, a hanging chain, a motorised turntable and a grab tool (hold E: the body under the crosshair hangs from a kinematic anchor in front of the camera through a point joint).
 - `Collider`, `World::raycast` and `FirstPersonController` are unchanged and independent of the physics world.
 
 Jolt is compiled for SSE4.2 by default; configure with `-DSD_PHYSICS_AVX2=ON` if every target machine has AVX2.
@@ -364,8 +405,15 @@ A script file returns a table with any of `start(self)`, `fixedUpdate(self, dt)`
 | `input.mouseDown("left" / "middle" / "right")`, `input.mouseDelta()` | `local dx, dy = input.mouseDelta()` (pixels this frame) |
 | `time.now()`, `time.dt()` | simulated seconds since the scene's scripts started; `dt` of the current call |
 | `physics.raycast(origin, direction, maxDistance?, ignore?)` | `nil`, or `{entity, point, normal, distance}` of the nearest body |
+| `physics.raycastAll(origin, direction, maxDistance?, ignore?)` | every hit on the ray, nearest first (an array of the tables above) |
+| `physics.sphereCast(origin, radius, direction, maxDistance?, ignore?)`, `physics.boxCast(origin, halfExtents, direction, maxDistance?, ignore?, rotation?)`, `physics.capsuleCast(origin, radius, halfHeight, direction, maxDistance?, ignore?)` | first body the swept shape touches, as a hit table, or `nil` |
+| `physics.overlapSphere(centre, radius, layerMask?)`, `physics.overlapBox(centre, halfExtents, layerMask?, rotation?)` | array of the entities touching the shape |
 | `physics.addImpulse(e, v)`, `physics.setLinearVelocity(e, v)`, `physics.linearVelocity(e)` | body control (see Physics) |
+| `physics.hinge(e, other, anchor, axis, options?)`, `physics.fixed(e, other, options?)`, `physics.distance(e, other, min?, max?, options?)`, `physics.joint(kind, e, other, options?)` | give `e` a `PhysicsJoint` to `other` (`nil` = the world). `kind`: `"fixed"`, `"hinge"`, `"slider"`, `"distance"`, `"point"`, `"cone"`. `options`: `anchor`, `axis`, `otherAnchor`, `min` / `max` (limits, turns them on), `motorSpeed` (turns the motor on), `motorForce`, `minDistance`, `maxDistance`, `spring`, `damping`, `coneAngle`, `breakForce`, `collide` |
+| `physics.setMotor(e, speed?, maxForce?)`, `physics.removeJoint(e)`, `physics.jointBroken(e)`, `physics.jointPosition(e)` | motor in degrees/s (hinge) or m/s (slider), `nil` turns it off; hinge angle or slider position |
 | `audio.play(path, volume?, pitch?)` | one-shot WAV from the assets folder; `true` if it started |
+| `e:addParticles(preset?)` | a `ParticleEmitter` from a built-in preset: `"fire"`, `"smoke"`, `"sparks"`, `"dust"`, `"rain"`, `"magic"` (none = the default emitter) |
+| `particles.emit(e, n)`, `particles.play(e)`, `particles.stop(e, clear?)`, `particles.playing(e)`, `particles.count(e)` | control the entity's emitter (see Particles); `emit` adds `n` particles at the next update, `stop` lets living particles fade out unless `clear` |
 | `log.info(...)`, `log.warn(...)`, `log.error(...)`, `print(...)` | to the engine log, prefixed `[script]` |
 | `onContact(self, other, event)` | `event.type` is `"begin"` or `"end"`; `point`, `normal` (from this entity toward `other`) and `speed` are set on `"begin"`. On `"end"`, `other` may already be destroyed |
 

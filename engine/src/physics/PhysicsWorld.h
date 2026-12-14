@@ -20,7 +20,14 @@
 //   3. writes the new position and rotation into the Transform of every moving body,
 //   4. delivers the contact events of this step (see contacts()).
 // A body is removed as soon as its entity is destroyed or loses RigidBody or
-// CollisionShape. Transforms are world space: don't give a physics entity a Parent.
+// CollisionShape. PhysicsJoint components are built by the same pass, after the bodies.
+//
+// Parents: a Static or Kinematic body may sit under a Parent; its body follows the
+// entity's world transform (computed from the hierarchy), so a kinematic platform
+// carries its children and a static prop placed under a group stays where it is
+// drawn. A Dynamic body is simulated in world space, so a Dynamic entity that has a
+// Parent is detached from it (keeping its world pose) when its body is built, with a
+// warning. Poses are never written back into a parented entity's Transform.
 //
 // Nothing is allocated and no thread is started until the first body or
 // CharacterController exists, so scenes without physics pay nothing.
@@ -28,6 +35,7 @@
 #include "core/Types.h"
 #include "math/Geometry.h"
 #include "physics/PhysicsComponents.h"
+#include "render/DebugLine.h"
 #include "scene/World.h"
 #include <functional>
 #include <memory>
@@ -47,6 +55,15 @@ struct ContactEvent {
     vec3 normal{0.0f}; // points from a toward b
     float speed = 0.0f; // closing speed along the normal in m/s (impact strength)
 };
+
+// A PhysicsJoint broke this step (its force went over breakForce).
+struct JointBreakEvent {
+    Entity entity = kNullEntity; // the entity with the PhysicsJoint
+    Entity other = kNullEntity;  // the other body, or null for the world
+    float force = 0.0f;          // newtons, the force that broke it
+};
+
+class Renderer;
 
 class PhysicsWorld {
 public:
@@ -73,6 +90,41 @@ public:
     // inside a box, sphere, capsule or hull hits it at distance 0.
     RayHit raycast(const Ray& ray, float maxDistance, u32 layerMask = kLayerAll, Entity ignore = kNullEntity,
                    bool includeSensors = false);
+    // Every body the ray passes into, nearest first, one hit per body.
+    std::vector<RayHit> raycastAll(const Ray& ray, float maxDistance, u32 layerMask = kLayerAll,
+                                   Entity ignore = kNullEntity, bool includeSensors = false);
+
+    // Shape casts: sweep a shape from `origin` along the normalized `direction` and
+    // return the first body it touches (RayHit::distance is how far the shape's centre
+    // got, point/normal are the contact on that body). A shape that already overlaps
+    // something at the start hits it at distance 0. Filters as raycast.
+    RayHit sphereCast(const vec3& origin, float radius, const vec3& direction, float maxDistance,
+                      u32 layerMask = kLayerAll, Entity ignore = kNullEntity, bool includeSensors = false);
+    RayHit boxCast(const vec3& origin, const vec3& halfExtents, const quat& rotation, const vec3& direction,
+                   float maxDistance, u32 layerMask = kLayerAll, Entity ignore = kNullEntity, bool includeSensors = false);
+    // Capsule along its local Y (like CollisionShape::capsule), rotated by `rotation`.
+    RayHit capsuleCast(const vec3& origin, float radius, float halfHeight, const quat& rotation, const vec3& direction,
+                       float maxDistance, u32 layerMask = kLayerAll, Entity ignore = kNullEntity,
+                       bool includeSensors = false);
+
+    // Overlap queries: every entity whose body touches the shape, sorted by entity id.
+    // Unlike the casts these include sensors by default (pass false to skip them).
+    std::vector<Entity> overlapSphere(const vec3& centre, float radius, u32 layerMask = kLayerAll,
+                                      bool includeSensors = true);
+    std::vector<Entity> overlapBox(const vec3& centre, const vec3& halfExtents, const quat& rotation = quat(1, 0, 0, 0),
+                                   u32 layerMask = kLayerAll, bool includeSensors = true);
+
+    // --- Joints (PhysicsJoint components) ---
+    // Joints that broke in the last step(), and an optional callback called once per
+    // break before step() returns (after the contact callback).
+    const std::vector<JointBreakEvent>& jointBreaks() const { return m_jointBreaks; }
+    void setJointBreakCallback(std::function<void(const JointBreakEvent&)> callback) { m_breakCallback = std::move(callback); }
+    bool hasJoint(Entity e) const; // the entity's PhysicsJoint is built and active
+    size_t jointCount() const;
+    // Force (N) the joint applied to hold its bodies together in the last step.
+    float jointForce(Entity e) const;
+    // Current hinge angle (degrees) or slider position (metres) from the rest pose; 0 otherwise.
+    float jointPosition(Entity e) const;
 
     // --- Contact events ---
     // Contacts are collected while step() simulates (on worker threads) and handed
@@ -106,6 +158,18 @@ public:
     void wake(Entity e);
     bool sleeping(Entity e) const;
 
+    // --- Debug drawing ---
+    // When on, the Application draws every body as wireframe (grey static, green
+    // awake dynamic, blue sleeping, yellow kinematic, purple sensor), the contact
+    // points of the last step (red) and joint frames (orange anchors, cyan axes) with
+    // Renderer::drawLines after the scene. The editor can flip it the same way.
+    void setDebugDraw(bool on) { m_debugDraw = on; }
+    bool debugDraw() const { return m_debugDraw; }
+    // The line list for the current state (also usable without a Renderer).
+    void debugLines(std::vector<DebugLine>& out) const;
+    // Adds debugLines() to the renderer's line batch (between beginFrame and endFrame).
+    void drawDebug(Renderer& renderer) const;
+
     // --- Stats ---
     size_t bodyCount() const;       // bodies made from entities
     size_t activeBodyCount() const; // of which awake
@@ -121,12 +185,21 @@ private:
     void syncBodies(float dt, bool full);
     void onComponentAdded(entt::registry& registry, entt::entity e);
     void onComponentRemoved(entt::registry& registry, entt::entity e);
+    void onJointRemoved(entt::registry& registry, entt::entity e);
+    void syncJoints(bool full);
+    void checkJointBreaks(float dt);
+    // World pose a body follows: the Transform itself, or for an entity with a Parent
+    // the pose from the hierarchy (then *parented is set).
+    Transform bodyTransform(Entity e, const Transform& local, bool* parented = nullptr) const;
 
     World* m_world;
     std::shared_ptr<Impl> m_impl;
     vec3 m_gravity{0.0f, -9.81f, 0.0f};
     std::vector<ContactEvent> m_contacts;
     std::function<void(const ContactEvent&)> m_contactCallback;
+    std::vector<JointBreakEvent> m_jointBreaks;
+    std::function<void(const JointBreakEvent&)> m_breakCallback;
+    bool m_debugDraw = false;
     float m_lastStepMs = 0.0f;
     bool m_dirty = false; // an entity gained RigidBody or CollisionShape since the last sync
 };
