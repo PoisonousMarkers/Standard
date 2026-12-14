@@ -21,6 +21,7 @@ namespace sd {
 class GpuDevice;
 class Renderer;
 class Scene;
+class Audio;
 
 struct AppConfig {
     WindowDesc window;
@@ -62,6 +63,7 @@ public:
     Input& input() { return m_input; }
     Renderer& renderer() { return *m_renderer; }
     GpuDevice& gpu() { return *m_gpu; }
+    Audio& audio() { return *m_audio; }
     const FrameTiming& timing() const { return m_timing; }
     double fixedStep() const { return m_timestep.stepSeconds(); }
 
@@ -78,6 +80,7 @@ private:
     std::unique_ptr<Window> m_window;
     std::unique_ptr<GpuDevice> m_gpu;
     std::unique_ptr<Renderer> m_renderer;
+    std::unique_ptr<Audio> m_audio;
     Input m_input;
     FixedTimestep m_timestep;
     FrameTiming m_timing;

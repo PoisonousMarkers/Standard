@@ -3,6 +3,7 @@
 #include "app/Application.h"
 #include "app/Scene.h"
 #include "assets/Assets.h"
+#include "audio/Audio.h"
 #include "core/Assert.h"
 #include "core/Log.h"
 #include "debug/FreeCamera.h"

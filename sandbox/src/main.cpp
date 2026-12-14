@@ -66,7 +66,12 @@ public:
 
         camera.position = {0.0f, 7.0f, 10.0f};
         camera.lookAt({0, 0, 0});
+
+        m_blip = app().audio().load("sounds/blip.wav");
+        app().audio().playMusic(app().audio().load("sounds/drone_loop.wav"), 0.35f, 2.0f);
     }
+
+    void onExit() override { app().audio().stopMusic(); }
 
     void fixedUpdate(float dt) override {
         Input& in = app().input();
@@ -109,6 +114,10 @@ public:
         Input& in = app().input();
         if (in.pressed(SDL_SCANCODE_ESCAPE)) app().quit();
         if (in.pressed(SDL_SCANCODE_TAB)) app().setScene(makeTitle());
+        if (in.pressed(SDL_SCANCODE_M)) {
+            m_musicOn = !m_musicOn;
+            app().audio().fadeMusicTo(m_musicOn ? 0.35f : 0.0f, 1.0f);
+        }
         if (in.pressed(SDL_SCANCODE_F1)) {
             m_freeCam = !m_freeCam;
             if (m_freeCam) m_freeController.syncFrom(camera);
@@ -130,7 +139,7 @@ public:
         Overlay2D& ov = r.overlay();
         ivec2 size = r.frameSize();
         const char* help = m_freeCam ? "FREE CAMERA  RMB look, WASD/QE move, Shift fast, F1 exit"
-                                     : "WASD move  Z/X lantern radius  Space spawn  F1 free cam  F3 stats  Tab scene  Esc quit";
+                                     : "WASD move  Z/X lantern radius  Space spawn  M music  F1 free cam  F3 stats  Tab scene  Esc quit";
         vec2 ts = ov.measureText(help, 2.0f);
         ov.rect({0, size.y - ts.y - 16.0f}, {static_cast<float>(size.x), ts.y + 16.0f}, {0, 0, 0, 0.5f});
         ov.text({12, size.y - ts.y - 8.0f}, help, {1, 1, 1, 0.9f}, 2.0f);
@@ -150,6 +159,7 @@ private:
     void spawnBubble() {
         const auto& p = world().get<Transform>(m_player).position;
         Entity e = world().create(Transform{p + vec3(0, 0.8f, 0), quat(1, 0, 0, 0), vec3(0.3f)});
+        app().audio().play(m_blip, 0.7f, 0.9f + 0.2f * static_cast<float>(world().size() % 5) / 4.0f);
         world().add<MeshRenderer>(e, m_sphere, Material{vec4(0.6f, 0.9f, 1.0f, 0.7f), vec3(0.1f, 0.3f, 0.5f)});
         world().add<Bubble>(e);
     }
@@ -157,6 +167,8 @@ private:
     std::unique_ptr<Scene> makeTitle();
 
     MeshRef m_cube, m_sphere, m_floor;
+    SoundRef m_blip;
+    bool m_musicOn = true;
     Entity m_player = kNullEntity;
     Entity m_orbiters[3]{};
     float m_time = 0.0f;

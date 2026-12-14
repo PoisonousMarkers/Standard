@@ -1,5 +1,6 @@
 #include "app/Application.h"
 #include "app/Scene.h"
+#include "audio/Audio.h"
 #include "core/Log.h"
 #include "render/Renderer.h"
 #include "rhi/GpuDevice.h"
@@ -45,12 +46,14 @@ Application::Application(AppConfig config, int argc, char** argv)
     m_window = std::make_unique<Window>(m_config.window);
     m_gpu = std::make_unique<GpuDevice>(*m_window, m_config.vsync, m_config.gpuDebug);
     m_renderer = std::make_unique<Renderer>(*m_gpu);
+    m_audio = std::make_unique<Audio>();
 }
 
 Application::~Application() {
     if (m_scene) m_scene->onExit();
     m_scene.reset();          // scenes own meshes, release them before the renderer
     m_pendingScene.reset();
+    m_audio.reset();
     m_renderer.reset();
     m_gpu.reset();
     m_window.reset();
@@ -147,6 +150,7 @@ int Application::run() {
         }
 
         m_scene->update(static_cast<float>(frame));
+        m_audio->update(static_cast<float>(frame));
 
         if (!m_window->minimized()) {
             bool lastFrame = m_config.maxFrames > 0 && m_timing.frameIndex + 1 >= static_cast<u64>(m_config.maxFrames);

@@ -38,7 +38,7 @@ Needs CMake 3.25+, a C++20 compiler, `glslangValidator` (or the prebuilt SPIR-V 
 
 ## Sandbox controls
 
-WASD move, Z/X lantern radius, Space spawn bubbles, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, Esc quit.
+WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), M fade music, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, Esc quit.
 
 Command line: `--frames N` quits after N frames, `--capture out.png` saves the last frame, `--novsync`, `--hidden`, `--gpu-debug`. Set `SD_GPU_DRIVER=vulkan` or `direct3d12` to force a backend.
 
@@ -55,6 +55,7 @@ engine/src/
   scene/     World (EnTT registry), built-in components, interpolated rendering
   app/       Application main loop and Scene base class
   debug/     free-fly camera
+  audio/     WAV loading, one-shot sounds, looping music with fades (SDL3 audio streams)
   assets/    asset paths and file loading
   Standard.h one include for games
 shaders/     HLSL sources, compiled to DXIL and SPIR-V at build time
@@ -91,6 +92,17 @@ int main(int argc, char** argv) {
     app.setScene(std::make_unique<Level>());
     return app.run();
 }
+```
+
+Audio:
+
+```cpp
+SoundRef spark = app().audio().load("sounds/spark.wav");  // from assets/
+app().audio().play(spark, 0.8f);          // volume
+app().audio().play(spark, 0.8f, 1.2f);    // volume, pitch
+app().audio().playMusic(app().audio().load("music/cave.wav"), 0.5f, 2.0f); // loop, 2 s fade in
+app().audio().fadeMusicTo(0.2f, 0.5f);    // duck
+app().audio().stopMusic(1.5f);            // 1.5 s fade out
 ```
 
 Conventions: right-handed, +Y up, cameras look down -Z, colors are sRGB, gameplay runs in `fixedUpdate` at a fixed 60 Hz and rendering interpolates between steps.
