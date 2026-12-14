@@ -60,6 +60,12 @@ struct Material {
     float macroVariation = 0.0f;    // 0 off .. 1: large-scale world-space blotches in colour and roughness
     float detailScale = 0.0f;       // > 0: the normal map again at this many times the frequency, for close-up grain
     float detailStrength = 0.5f;
+
+    // Wet surfaces: darker and glossier (porous materials soak water up), with optional
+    // puddles in world space on upward-facing parts, which are nearly mirror-flat.
+    float wetness = 0.0f;           // 0 dry .. 1 soaked
+    float puddles = 0.0f;           // 0 none .. 1: how much of the upward surface pools water
+    float puddleScale = 0.6f;       // puddles per metre (smaller = larger puddles)
 };
 
 enum class LightFalloff : u8 {
@@ -220,8 +226,9 @@ private:
         vec4 surface;   // metallic, roughness, normalScale, occlusionStrength
         vec4 flags;     // x = has normal map, y = has metal/rough map, z = has AO map, w = has emissive map
         vec4 variation; // anti-tiling, macro variation, detail scale, detail strength
+        vec4 wet;       // wetness, puddles, puddle scale, unused
     };
-    static_assert(sizeof(InstanceData) == 208);
+    static_assert(sizeof(InstanceData) == 224);
 
     // Textures bound for a draw: albedo, normal, metallicRoughness, occlusion, emissive.
     using TextureSet = std::array<const Texture*, 5>;
