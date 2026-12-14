@@ -3,10 +3,13 @@
 //   - orbiting point lights plus a "lantern" light that follows the player sphere
 //   - fixed-step movement with interpolation, runtime spawn/despawn
 //   - follow camera, F1 free-fly camera, F3 debug overlay, Tab switches scenes
+//   - key 2: first-person walk room (colliders, raycast interaction); 1 goes back
 #include <Standard.h>
 #include <SDL3/SDL_main.h> // provides WinMain on Windows
 #include <cmath>
+#include <cstdlib>
 #include <memory>
+#include <string>
 
 using namespace sd;
 
@@ -123,6 +126,10 @@ public:
         Input& in = app().input();
         if (in.pressed(SDL_SCANCODE_ESCAPE)) app().quit();
         if (in.pressed(SDL_SCANCODE_TAB)) app().setScene(makeTitle());
+        if (in.pressed(SDL_SCANCODE_2)) {
+            app().window().setRelativeMouse(false);
+            app().setScene(makeWalk());
+        }
         if (in.pressed(SDL_SCANCODE_M)) {
             m_musicOn = !m_musicOn;
             app().audio().fadeMusicTo(m_musicOn ? 0.35f : 0.0f, 1.0f);
@@ -174,6 +181,7 @@ private:
     }
 
     std::unique_ptr<Scene> makeTitle();
+    std::unique_ptr<Scene> makeWalk();
 
     MeshRef m_cube, m_sphere, m_floor;
     SoundRef m_blip;
@@ -222,7 +230,126 @@ private:
     Entity m_spinner = kNullEntity;
 };
 
+// First-person room: walk with WASD + mouse, collide with walls and props,
+// look at the cube and press E. Key 1 returns to the showcase.
+class WalkScene : public Scene {
+public:
+    void onEnter() override {
+        auto& r = app().renderer();
+        m_cube = r.createMesh(primitives::cube());
+        m_sphere = r.createMesh(primitives::sphere(0.5f, 32, 16));
+        m_floor = r.createMesh(primitives::plane(kRoomX, kRoomZ, 1));
+
+        environment.clearColor = color::hex(0x05060a);
+        environment.ambient = color::hex(0x20222c);
+
+        World& w = world();
+        w.add<MeshRenderer>(w.create("Floor"), m_floor, Material{color::hex(0x4a4640, 1.0f)});
+
+        const vec4 wallColor = color::hex(0x8a8474, 1.0f);
+        const float hx = kRoomX * 0.5f, hz = kRoomZ * 0.5f, t = 0.3f;
+        addBox("Wall N", {0.0f, kWallH * 0.5f, -hz - t * 0.5f}, {kRoomX + 2 * t, kWallH, t}, wallColor, kLayerWall);
+        addBox("Wall S", {0.0f, kWallH * 0.5f, hz + t * 0.5f}, {kRoomX + 2 * t, kWallH, t}, wallColor, kLayerWall);
+        addBox("Wall W", {-hx - t * 0.5f, kWallH * 0.5f, 0.0f}, {t, kWallH, kRoomZ}, wallColor, kLayerWall);
+        addBox("Wall E", {hx + t * 0.5f, kWallH * 0.5f, 0.0f}, {t, kWallH, kRoomZ}, wallColor, kLayerWall);
+        // Thin 0.1 m partition: the controller must not tunnel through it.
+        addBox("Partition", {-2.0f, kWallH * 0.5f, -1.0f}, {0.1f, kWallH, 3.0f}, color::hex(0x6f7f8a, 1.0f), kLayerWall);
+
+        const vec3 pillars[3] = {{2.5f, 0.0f, -2.0f}, {2.5f, 0.0f, 1.5f}, {-3.5f, 0.0f, 2.0f}};
+        for (const vec3& p : pillars)
+            addBox("Pillar", p + vec3(0.0f, kWallH * 0.5f, 0.0f), {0.5f, kWallH, 0.5f}, color::hex(0x9a7f62, 1.0f), kLayerWall);
+
+        Entity ball = w.create(Transform{{1.4f, 0.6f, -2.8f}, quat(1, 0, 0, 0), vec3(1.2f)}, "Ball");
+        w.add<MeshRenderer>(ball, m_sphere, Material{color::hex(0x5f8fd0, 1.0f)});
+        w.add<Collider>(ball, Collider::sphere(0.5f)); // radius scales with the entity: 0.6 m
+
+        m_prop = addBox("Strange Cube", {0.0f, 0.9f, -3.4f}, vec3(0.5f), kPropColors[0], kLayerInteractable);
+        // A pedestal under it, so the cube sits at eye level-ish.
+        addBox("Pedestal", {0.0f, 0.325f, -3.4f}, {0.6f, 0.65f, 0.6f}, color::hex(0x55504a, 1.0f), kLayerWall);
+
+        w.add<PointLightComponent>(w.create(Transform{{-2.5f, 2.4f, 2.0f}}), PointLightComponent{color::hex(0xffc27a), 2.2f, 9.0f});
+        w.add<PointLightComponent>(w.create(Transform{{2.0f, 2.4f, -2.5f}}), PointLightComponent{color::hex(0x9fc4ff), 2.0f, 9.0f});
+
+        m_player.setPosition({0.0f, 0.0f, 2.5f});
+        m_player.lookAt({0.0f, 1.0f, -3.4f});
+        m_player.applyToCamera(camera, 1.0f);
+    }
+
+    void onExit() override { app().window().setRelativeMouse(false); }
+
+    void fixedUpdate(float dt) override { m_player.fixedUpdate(world(), app().input(), dt); }
+
+    void update(float dt) override {
+        Input& in = app().input();
+        if (in.pressed(SDL_SCANCODE_ESCAPE)) app().quit();
+        if (in.pressed(SDL_SCANCODE_1)) app().setScene(std::make_unique<ShowcaseScene>());
+        if (in.pressed(SDL_SCANCODE_L)) m_player.setLocked(!m_player.locked());
+
+        m_player.update(in, app().window(), dt);
+
+        m_hover = m_player.probe(world()).entity;
+        if (m_hover != kNullEntity && !m_player.locked() && in.pressed(SDL_SCANCODE_E)) {
+            m_propColor = (m_propColor + 1) % 2;
+            world().get<MeshRenderer>(m_prop).material.color = kPropColors[m_propColor];
+        }
+    }
+
+    void render(Renderer& renderer, float alpha) override {
+        m_player.applyToCamera(camera, alpha);
+        Scene::render(renderer, alpha);
+    }
+
+    void renderOverlay(Renderer& r) override {
+        Overlay2D& ov = r.overlay();
+        vec2 size = vec2(r.frameSize());
+        vec2 centre = size * 0.5f;
+
+        // Crosshair dot; brighter when something can be used.
+        bool hot = m_hover != kNullEntity;
+        ov.rect(centre - vec2(3.0f), vec2(6.0f), {0, 0, 0, 0.5f});
+        ov.rect(centre - vec2(2.0f), vec2(4.0f), hot ? color::hex(0xffc27a, 1.0f) : vec4(1, 1, 1, 0.8f));
+
+        if (hot) {
+            std::string label = "E: ";
+            if (const Name* n = world().tryGet<Name>(m_hover)) label += n->value;
+            vec2 ls = ov.measureText(label, 2.0f);
+            ov.text({centre.x - ls.x * 0.5f, centre.y + 24.0f}, label, vec4(1.0f), 2.0f);
+        }
+        if (m_player.locked()) {
+            const char* locked = "LOCKED";
+            vec2 ls = ov.measureText(locked, 3.0f);
+            ov.text({centre.x - ls.x * 0.5f, 48.0f}, locked, color::hex(0xff6a6a, 1.0f), 3.0f);
+        }
+
+        const char* help = "WASD walk  Shift run  Mouse look  E use  L lock  1 showcase  Esc quit";
+        vec2 ts = ov.measureText(help, 2.0f);
+        ov.rect({0, size.y - ts.y - 16.0f}, {size.x, ts.y + 16.0f}, {0, 0, 0, 0.5f});
+        ov.text({12, size.y - ts.y - 8.0f}, help, {1, 1, 1, 0.9f}, 2.0f);
+    }
+
+private:
+    static constexpr float kRoomX = 10.0f;
+    static constexpr float kRoomZ = 8.0f;
+    static constexpr float kWallH = 3.0f;
+    static inline const vec4 kPropColors[2] = {color::hex(0xd05f5f, 1.0f), color::hex(0x5fd08a, 1.0f)};
+
+    // Unit cube scaled to `size`, with a matching box collider on `layer`.
+    Entity addBox(const char* name, const vec3& centre, const vec3& size, const vec4& tint, u32 layer) {
+        Entity e = world().create(Transform{centre, quat(1, 0, 0, 0), size}, name);
+        world().add<MeshRenderer>(e, m_cube, Material{tint});
+        world().add<Collider>(e, Collider::box(vec3(0.5f), layer));
+        return e;
+    }
+
+    MeshRef m_cube, m_sphere, m_floor;
+    FirstPersonController m_player;
+    Entity m_prop = kNullEntity;
+    Entity m_hover = kNullEntity;
+    int m_propColor = 0;
+};
+
 std::unique_ptr<Scene> ShowcaseScene::makeTitle() { return std::make_unique<TitleScene>(); }
+std::unique_ptr<Scene> ShowcaseScene::makeWalk() { return std::make_unique<WalkScene>(); }
 
 } // namespace
 
@@ -233,7 +360,14 @@ int main(int argc, char** argv) {
         cfg.window.width = 1280;
         cfg.window.height = 720;
         Application app(cfg, argc, argv);
-        app.setScene(std::make_unique<ShowcaseScene>());
+        // SD_SANDBOX_SCENE picks the starting scene (default: the showcase).
+        const char* sceneEnv = std::getenv("SD_SANDBOX_SCENE");
+        std::string startScene = sceneEnv ? sceneEnv : "";
+        if (startScene == "walk") {
+            app.setScene(std::make_unique<WalkScene>());
+        } else {
+            app.setScene(std::make_unique<ShowcaseScene>());
+        }
         return app.run();
     } catch (const std::exception& e) {
         SD_ERROR("Fatal: {}", e.what());

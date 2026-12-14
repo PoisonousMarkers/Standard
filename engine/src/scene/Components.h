@@ -1,6 +1,7 @@
 #pragma once
 // Built-in components. Gameplay code can attach any of its own structs too:
 //   world.add<MyComponent>(entity, ...);
+#include "core/Types.h"
 #include "math/Transform.h"
 #include "render/Mesh.h"
 #include "render/Model.h"
@@ -40,6 +41,44 @@ struct PointLightComponent {
     float radius = 10.0f;
     vec3 offset{0.0f}; // relative to the entity position
     bool enabled = true;
+};
+
+// Collision layers are bit flags; queries take a mask of the layers they care about.
+inline constexpr u32 kLayerDefault = 1u << 0;
+inline constexpr u32 kLayerWall = 1u << 1;
+inline constexpr u32 kLayerInteractable = 1u << 2;
+inline constexpr u32 kLayerTrigger = 1u << 3;
+inline constexpr u32 kLayerAll = ~0u;
+
+// Static collision shape for World::raycast / overlapSphere and the walking controller.
+// Boxes are axis-aligned in world space: centre = entity position + offset, half
+// extents = halfExtents * |entity scale|. The entity's rotation is ignored, so
+// rotate the visual mesh only in 90 degree steps (and swap the extents yourself).
+// Sphere radius is multiplied by the largest scale component.
+struct Collider {
+    enum class Shape { Box, Sphere };
+    Shape shape = Shape::Box;
+    vec3 halfExtents{0.5f}; // Box only (0.5 matches primitives::cube() at scale 1)
+    float radius = 0.5f;    // Sphere only
+    vec3 offset{0.0f};      // world-space offset from the entity position (not scaled or rotated)
+    u32 layer = kLayerDefault;
+    bool enabled = true;
+    bool isTrigger = false; // triggers never block movement; queries skip them unless asked
+
+    static Collider box(const vec3& halfExtents, u32 layer = kLayerDefault) {
+        Collider c;
+        c.shape = Shape::Box;
+        c.halfExtents = halfExtents;
+        c.layer = layer;
+        return c;
+    }
+    static Collider sphere(float r, u32 layer = kLayerDefault) {
+        Collider c;
+        c.shape = Shape::Sphere;
+        c.radius = r;
+        c.layer = layer;
+        return c;
+    }
 };
 
 } // namespace sd

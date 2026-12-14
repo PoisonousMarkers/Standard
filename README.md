@@ -38,7 +38,7 @@ Needs CMake 3.25+, a C++20 compiler, `glslangValidator` (or the prebuilt SPIR-V 
 
 ## Sandbox controls
 
-WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), M fade music, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, Esc quit.
+WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), M fade music, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, 1 back), Esc quit. `SD_SANDBOX_SCENE=walk` starts in the walk room.
 
 Command line: `--frames N` quits after N frames, `--capture out.png` saves the last frame, `--novsync`, `--hidden`, `--gpu-debug`. Set `SD_GPU_DRIVER=vulkan` or `direct3d12` to force a backend.
 

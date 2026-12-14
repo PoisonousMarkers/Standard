@@ -7,6 +7,7 @@
 #include "core/Assert.h"
 #include "core/Log.h"
 #include "debug/FreeCamera.h"
+#include "game/FirstPersonController.h"
 #include "input/Input.h"
 #include "math/Geometry.h"
 #include "math/Math.h"
