@@ -3,9 +3,10 @@
 A first-person exploration game for the Standard engine. You are the relief keeper for one night at
 Sallow Reach Wayhouse. Fill the Lamp. Wind the clock. Ring out at six. Touch nothing else.
 
-The design document lives in the project files (`game/design.md`). This is milestone 1: the hall,
-kitchen, pantry, dormitory and Lamp Room, Wick and Tallow, and the hidden sequence up to step 5.
-The porch, ending A, the cellar, Snuff and ending B come in later milestones.
+The design document lives in the project files (`game/design.md`); the dialogue is in
+`narrative/script.md`. The whole game is here: porch and causeway, hall, kitchen, pantry,
+dormitory, Lamp Room, the cellar, Wick, Tallow and Snuff, the eleven-step hidden sequence, and
+both endings.
 
 ## Run
 
@@ -23,8 +24,11 @@ WASD walk, mouse look, E or left click interact (also advances dialogue and clos
 1 to 4 select an item, Q or right click put it away, F examine the selected item, Esc pause.
 F2 shows the game's flags (debug).
 
-`--selftest` plays the sequence by script, checks each step, saves screenshots (`relief_*.png`)
-and quits. It logs `selftest PASSED` or `selftest FAILED`.
+`--selftest` walks the real player controller through all eleven steps to ending B, and
+`--selftest-a` through the ordinary shift to ending A. Each checks flags and inventory at every
+step, saves screenshots (`relief_b_*.png`, `relief_a_*.png`) to the working directory and quits
+with `selftest PASSED` (exit 0) or `selftest FAILED` (exit 1). `--speed N` sets how many
+simulation steps run per frame in a self test (default 4).
 
 ## Files
 

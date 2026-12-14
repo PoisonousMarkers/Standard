@@ -1,12 +1,17 @@
 // RELIEF: a first-person exploration game for the Standard engine.
 //
-// You are the relief keeper for one night at Sallow Reach Wayhouse. The
-// design is in the project's game/design.md; section numbers in comments
-// refer to it. This file is milestone 1: the hall, kitchen, pantry, dormitory
-// and Lamp Room, Wick and Tallow, and the hidden sequence up to step 5.
+// You are the relief keeper for one night at Sallow Reach Wayhouse. The design
+// is in the project's game/design.md (section numbers in comments refer to it)
+// and every spoken or written word comes from narrative/script.md.
 //
-// Everything runs in Scene::update at frame rate (first-person cameras need
-// per-frame input), so the fixed step is unused.
+// This file is the whole game: the causeway and porch, the five rooms and the
+// cellar, Wick, Tallow and Snuff, the eleven-step hidden sequence and both
+// endings. It runs on the engine's FirstPersonController, Collider queries,
+// tweens, model loading and audio channels.
+//
+// Timing: walking and collision run in fixedUpdate; everything else runs in
+// update at frame rate through simulate(dt), which the self tests call several
+// times a frame to play the game faster than real time.
 #include <Standard.h>
 #include <SDL3/SDL_main.h> // provides WinMain on Windows
 #include <algorithm>
@@ -14,11 +19,13 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
 #include <random>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -33,47 +40,16 @@ namespace {
 vec3 rgb(unsigned hex) { return color::hex(hex); }
 vec4 rgba(unsigned hex, float a = 1.0f) { return color::hex(hex, a); }
 
-constexpr float kEyeHeight = 1.6f;
-constexpr float kPlayerRadius = 0.3f;
 constexpr float kWalkSpeed = 2.4f;
 constexpr float kReach = 2.2f;
 constexpr float kWallH = 3.0f;
 constexpr float kWallT = 0.2f;
-constexpr float kLookSensitivity = 0.0024f;
+constexpr float kDoorH = 2.2f;
+constexpr float kCellarY = -4.0f;
+constexpr float kCellarH = 2.2f;
 
-AABB box(vec3 center, vec3 size) { return AABB::fromCenterHalf(center, size * 0.5f); }
-AABB span(vec3 mn, vec3 mx) { return {glm::min(mn, mx), glm::max(mn, mx)}; }
-
-float smooth(float t) { return t * t * (3.0f - 2.0f * t); }
-
-// Word wrap for the overlay's bitmap font. Explicit '\n' starts a new line.
-std::vector<std::string> wrapText(const Overlay2D& ov, const std::string& text, float maxWidth, float scale) {
-    std::vector<std::string> out;
-    size_t start = 0;
-    while (start <= text.size()) {
-        size_t nl = text.find('\n', start);
-        std::string para = text.substr(start, nl == std::string::npos ? std::string::npos : nl - start);
-        std::string line;
-        size_t i = 0;
-        while (i < para.size()) {
-            size_t sp = para.find(' ', i);
-            std::string word = para.substr(i, sp == std::string::npos ? std::string::npos : sp - i);
-            std::string candidate = line.empty() ? word : line + " " + word;
-            if (!line.empty() && ov.measureText(candidate, scale).x > maxWidth) {
-                out.push_back(line);
-                line = word;
-            } else {
-                line = candidate;
-            }
-            if (sp == std::string::npos) break;
-            i = sp + 1;
-        }
-        out.push_back(line);
-        if (nl == std::string::npos) break;
-        start = nl + 1;
-    }
-    return out;
-}
+// Yaw (radians, 0 faces -Z) that turns a model's front toward a direction on XZ.
+float yawToward(vec3 d) { return std::atan2(-d.x, -d.z); }
 
 // ---------------------------------------------------------------------------
 // Items (section 6)
@@ -151,25 +127,27 @@ struct GameState {
         for (auto& s : slots)
             if (s == from) s = to;
     }
-    std::string lantern() const {
-        for (const auto& s : slots)
-            if (isLantern(s)) return s;
-        return {};
-    }
 };
 
 // ---------------------------------------------------------------------------
-// Dialogue data (section 7)
+// Dialogue data (section 7, narrative/script.md section 2)
 // ---------------------------------------------------------------------------
 
 enum class NodeMode { Normal, Once, Cycle };
 
 struct DialogueNode {
-    std::string id;
+    std::string id; // also the voice file prefix: assets/voice/<id>_<n>.wav
     std::function<bool(const GameState&)> when; // empty = always
     NodeMode mode = NodeMode::Normal;
     std::vector<std::string> lines;
     std::function<void()> effect; // runs after the last line
+    std::function<void(size_t)> onLine; // optional: runs as each line starts (0-based)
+};
+
+// A show rule: the node played when one of `items` is used on the NPC. First match wins.
+struct ShowRule {
+    std::vector<std::string> items;
+    DialogueNode node;
 };
 
 struct NpcDef {
@@ -178,24 +156,24 @@ struct NpcDef {
     std::string blip;
     float charsPerSecond = 40.0f;
     std::vector<DialogueNode> talk;
-    std::map<std::string, DialogueNode> show;
+    std::vector<ShowRule> show;
     std::string fallback;
+    std::string fallbackId;
 };
 
 // ---------------------------------------------------------------------------
 // Runtime structures
 // ---------------------------------------------------------------------------
 
-struct Solid {
-    AABB box;
-    bool enabled = true;
-};
-
 struct Interactable {
     std::string id;
-    AABB box;
-    bool enabled = true;
+    Entity collider = kNullEntity; // entity carrying the kLayerInteractable Collider
     std::function<void(const std::string& selected)> use;
+};
+
+// Component on an interactable's collider entity, pointing back at its rules.
+struct InteractRef {
+    Interactable* target = nullptr;
 };
 
 // A light whose intensity the game drives: base * flicker * global dip.
@@ -206,10 +184,11 @@ struct LightCtl {
     float phase = 0.0f;
 };
 
-// A group of primitive entities that move together (NPC bodies, doors).
+// A group of entities that move together (NPC bodies, doors, the hatch lid).
 struct Rig {
     vec3 position{0.0f};
-    float yaw = 0.0f; // radians, 0 faces -Z
+    float yaw = 0.0f;   // radians, 0 faces -Z
+    float pitch = 0.0f; // about the rig's local X, applied after yaw
     struct Part {
         Entity e;
         Transform local;
@@ -227,17 +206,6 @@ struct Area {
     float music;
 };
 
-struct Tween {
-    float t = 0.0f;
-    float duration = 1.0f;
-    std::function<void(float)> apply; // receives eased 0..1
-};
-
-struct Delayed {
-    float remaining;
-    std::function<void()> fn;
-};
-
 struct DialogueLine {
     std::string speaker;
     vec3 color;
@@ -248,9 +216,12 @@ struct DialogueLine {
 };
 
 struct Options {
-    bool selftest = false; // --selftest plays the sequence by script and captures screenshots
+    bool selftest = false; // --selftest / --selftest-a play the game by script and save screenshots
+    char path = 'B';       // which ending the self test drives
+    int speed = 1;         // simulation steps per frame (self tests default to 4)
 };
 Options g_options;
+int g_exitCode = 0;
 
 // ---------------------------------------------------------------------------
 // The game scene
@@ -267,101 +238,198 @@ public:
         camera.fovY = math::radians(70.0f);
         camera.nearPlane = 0.05f;
         camera.farPlane = 120.0f;
-        environment.clearColor = rgb(0x15130F);
+
+        m_player.walkSpeed = kWalkSpeed;
+        m_player.runMultiplier = 1.0f; // no sprint (section 5)
+        m_player.pitchLimit = math::radians(80.0f);
+        m_player.lookSensitivity = 0.0024f;
+        m_player.captureMouse = false; // the scene owns relative mouse mode (kept on during dialogue)
 
         buildAreas();
+        buildPorch();
         buildHall();
         buildKitchen();
         buildPantry();
         buildDormitory();
         buildLampRoom();
+        buildCellar();
         buildNpcs();
+        defineDialogue();
+
+        m_carriedLight = light({0, 0, 0}, 0xFFD9A0, 1.2f, 7.0f, 0.02f, 5.0f);
+        world().get<PointLightComponent>(m_carriedLight).enabled = false;
 
         m_state.give("papers");
-        m_state.set("door_barred", 1);
-        m_state.set("entered", 1);
         m_state.set("clock_min", 340);
 
-        m_pos = {0.0f, 0.0f, 4.0f};
-        m_yaw = 0.0f;
-        m_pitch = -0.05f;
-        applyAreaImmediate(areaAt(m_pos));
+        // You start on the causeway, facing the house (section 4.1).
+        m_player.setPosition({0.0f, 0.0f, 20.0f});
+        m_player.setYawPitch(0.0f, -0.03f);
+        applyAreaImmediate(areaAt(m_player.feet()));
 
-        app().audio().playMusic(sound("mus_dusk"), 0.9f, 3.0f);
-        // You have just stepped in: the door shuts and bars behind you.
-        after(0.6f, [this] { sfx("door_slam", 0.8f); });
-        after(1.1f, [this] { sfx("bar_drop", 0.7f); });
+        m_musicId = "mus_dusk";
+        app().audio().playMusic(sound("mus_dusk"), currentMusicVolume(), 3.0f);
+        m_ambienceId = "amb_wind";
+        app().audio().playAmbience(sound("amb_wind"), ambienceVolume(), 3.0f);
 
         m_fade = 1.0f;
-        tween(2.5f, [this](float t) { m_fade = 1.0f - t; });
+        drive(m_fadeTween, m_fade, 0.0f, 2.5f);
         m_titleTimer = 6.0f;
 
-        if (!g_options.selftest) app().window().setRelativeMouse(true);
-        else buildSelftest();
+        if (g_options.selftest) buildSelftest();
+        else {
+            app().window().setRelativeMouse(true);
+            m_skipLook = 2;
+        }
     }
 
-    void onExit() override { app().window().setRelativeMouse(false); }
+    void onExit() override {
+        app().window().setRelativeMouse(false);
+        releaseTestKeys();
+    }
+
+    // Walking and collision, at the fixed rate. Self tests run several steps per tick.
+    void fixedUpdate(float dt) override {
+        if (m_paused) return;
+        for (int i = 0; i < g_options.speed; ++i) {
+            if (g_options.selftest) driveWalker();
+            m_player.walkSpeed = canMove() ? kWalkSpeed : 0.0f;
+            vec3 before = m_player.feet();
+            m_player.fixedUpdate(world(), app().input(), dt);
+            m_stepDistance += glm::length(m_player.feet() - before);
+            if (m_stepDistance > 0.55f) {
+                m_stepDistance = 0.0f;
+                std::uniform_int_distribution<int> pick(1, 4);
+                std::uniform_real_distribution<float> pitch(0.9f, 1.1f);
+                sfx("step_wood_" + std::to_string(pick(m_rng)), 0.35f, pitch(m_rng));
+            }
+            checkTriggers();
+        }
+    }
 
     void update(float dtRaw) override {
         float dt = std::min(dtRaw, 0.1f);
         Input& in = app().input();
 
-        if (in.pressed(SDL_SCANCODE_ESCAPE)) {
-            m_paused = !m_paused;
-            app().window().setRelativeMouse(!m_paused && !g_options.selftest);
-            app().audio().fadeMusicTo(m_paused ? 0.25f : currentMusicVolume(), 0.3f);
-        }
+        if (in.pressed(SDL_SCANCODE_ESCAPE)) setPaused(!m_paused);
         if (m_paused) {
             if (in.pressed(SDL_SCANCODE_Q)) app().quit();
-            if (in.pressed(MouseButton::Left)) {
-                m_paused = false;
-                app().window().setRelativeMouse(!g_options.selftest);
-                app().audio().fadeMusicTo(currentMusicVolume(), 0.3f);
-            }
-            updateCamera();
+            if (in.pressed(MouseButton::Left)) setPaused(false);
             return;
         }
         if (in.pressed(SDL_SCANCODE_F2)) m_showFlags = !m_showFlags;
 
+        // Mouse look. The first frames after capturing the mouse carry the cursor warp.
+        if (m_skipLook > 0) --m_skipLook;
+        else if (m_mode == Mode::Seated) {
+            vec2 d = in.mouseDelta() * m_player.lookSensitivity;
+            m_seatYaw = math::clamp(m_seatYaw - d.x, -math::radians(60.0f), math::radians(60.0f));
+            m_seatPitch = math::clamp(m_seatPitch - d.y, -math::radians(40.0f), math::radians(40.0f));
+        } else if (canLook()) {
+            m_player.look(in.mouseDelta());
+        }
+
+        if (canInteract()) updateInventoryKeys(in);
+        updateHover();
+
+        bool interactPressed = in.pressed(SDL_SCANCODE_E) || in.pressed(MouseButton::Left);
+        if (interactPressed) {
+            if (m_endDone) return restart();
+            if (dialogueActive()) {
+                if (!m_dialogueAuto) advanceDialogue();
+            } else if (m_panelOpen) closePanel();
+            else if (canInteract() && m_hover) interact(*m_hover);
+        }
+
+        m_frameBreak = false;
+        for (int i = 0; i < g_options.speed && !m_frameBreak; ++i) simulate(dt);
+    }
+
+    void render(Renderer& renderer, float alpha) override {
+        if (m_mode == Mode::Seated || m_camBlend) {
+            camera.position = m_camPos;
+            camera.rotation = m_camRot;
+            if (m_mode == Mode::Seated && !m_camBlend)
+                camera.rotation = math::fromYawPitch(m_seatBaseYaw + m_seatYaw, m_seatPitch);
+        } else {
+            m_player.applyToCamera(camera, alpha);
+        }
+        // The carried lantern hangs just right of and below the eye (section 6).
+        world().get<Transform>(m_carriedLight).position = camera.position + camera.rotation * vec3(0.25f, -0.3f, -0.4f);
+        renderer.beginFrame(camera, environment);
+        world().render(renderer, 1.0f); // transforms are written per frame, so no fixed-step blending
+        renderOverlay(renderer);
+    }
+
+    void renderOverlay(Renderer& r) override { drawUi(r); }
+
+private:
+    enum class Mode { Play, Cutscene, Seated, LookOnly };
+
+    bool uiOpen() const { return dialogueActive() || m_panelOpen; }
+    bool canMove() const { return m_mode == Mode::Play && !uiOpen() && !m_lockMove && !m_paused; }
+    bool canLook() const { return m_mode == Mode::LookOnly || (m_mode == Mode::Play && !uiOpen()); }
+    bool canInteract() const { return m_mode == Mode::Play && !uiOpen() && !m_lockMove; }
+
+    void setPaused(bool paused) {
+        m_paused = paused;
+        app().window().setRelativeMouse(!m_paused && !g_options.selftest);
+        if (!m_paused) m_skipLook = 2;
+        app().audio().fadeMusicTo(m_paused ? 0.25f * currentMusicVolume() : currentMusicVolume(), 0.3f);
+    }
+
+    void restart() {
+        app().audio().stopAllSounds();
+        app().audio().stopMusic(0.5f);
+        app().setScene(std::make_unique<ReliefScene>());
+    }
+
+    // One step of everything that is not walking: timers, rules, dialogue, world, lights.
+    void simulate(float dt) {
         m_time += dt;
         m_titleTimer = std::max(0.0f, m_titleTimer - dt);
         m_lookTimer = std::max(0.0f, m_lookTimer - dt);
         m_invTimer = std::max(0.0f, m_invTimer - dt);
         m_flash = std::max(0.0f, m_flash - dt * 6.0f);
+        m_dipTimer = std::max(0.0f, m_dipTimer - dt);
 
-        runTimers(dt);
+        m_tw.update(dt);
         if (g_options.selftest) runSelftest(dt);
-
-        bool uiOpen = dialogueActive() || m_panelOpen;
-        if (!uiOpen && !m_inputLocked) {
-            updateLook(in);
-            updateMovement(in, dt);
-            updateInventoryKeys(in);
-        }
-        updateCamera();
-        updateHover();
-
-        bool interactPressed = in.pressed(SDL_SCANCODE_E) || in.pressed(MouseButton::Left);
-        if (interactPressed) {
-            if (dialogueActive()) advanceDialogue();
-            else if (m_panelOpen) closePanel();
-            else if (!m_inputLocked && m_hover) interact(*m_hover);
-        }
         updateDialogue(dt);
         updateAreas(dt);
         updateWorld(dt);
         updateLights();
     }
 
-    void renderOverlay(Renderer& r) override { drawUi(r); }
+    // ----- timers (engine tweens, on a clock the game can pause and speed up) ------
 
-private:
+    TweenId tween(float duration, std::function<void(float)> apply) {
+        apply(0.0f);
+        return m_tw.custom(std::max(duration, 1e-3f), std::move(apply));
+    }
+    // Animate a member float, replacing whatever tween was driving it before.
+    void drive(TweenId& slot, float& value, float target, float seconds) {
+        m_tw.cancel(slot);
+        slot = m_tw.to(value, target, seconds);
+    }
+    void after(float seconds, std::function<void()> fn) { m_tw.after(seconds, std::move(fn)); }
+
     // ----- construction helpers ------------------------------------------------
 
-    Entity block(vec3 center, vec3 size, const Material& m, bool solid = false) {
+    Material mat(unsigned hex, float a = 1.0f) { return Material{rgba(hex, a)}; }
+    Material glow(unsigned hex, float strength = 1.0f) { return Material{rgba(hex), rgb(hex) * strength}; }
+
+    // A visible box. `layer` != 0 also makes it a collider on that layer.
+    Entity block(vec3 center, vec3 size, const Material& m, u32 layer = 0) {
         Entity e = world().create(Transform{center, quat(1, 0, 0, 0), size});
         world().add<MeshRenderer>(e, m_cube, m);
-        if (solid) m_solids.push_back({box(center, size)});
+        if (layer) world().add<Collider>(e, Collider::box(vec3(0.5f), layer));
+        return e;
+    }
+    // An invisible collision box.
+    Entity solid(vec3 center, vec3 size, u32 layer = kLayerDefault) {
+        Entity e = world().create(Transform{center});
+        world().add<Collider>(e, Collider::box(size * 0.5f, layer));
         return e;
     }
     Entity ball(vec3 center, float radius, const Material& m) {
@@ -372,125 +440,243 @@ private:
     Entity light(vec3 pos, unsigned color, float intensity, float radius, float flicker = 0.0f, float hz = 1.0f) {
         Entity e = world().create(Transform{pos});
         world().add<PointLightComponent>(e, PointLightComponent{rgb(color), intensity, radius});
-        world().add<LightCtl>(e, LightCtl{intensity, flicker, hz, m_time + static_cast<float>(e) * 1.7f});
+        world().add<LightCtl>(e, LightCtl{intensity, flicker, hz, static_cast<float>(m_lightCount++) * 1.7f});
         return e;
     }
-    Interactable& addInteractable(const std::string& id, AABB b, std::function<void(const std::string&)> use) {
-        m_interactables.push_back(std::make_unique<Interactable>(Interactable{id, b, true, std::move(use)}));
-        return *m_interactables.back();
+
+    ModelRef loadModel(const std::string& name) {
+        auto it = m_models.find(name);
+        if (it != m_models.end()) return it->second;
+        ModelRef m = app().renderer().loadModel("models/" + name + ".glb");
+        if (!m) SD_WARN("RELIEF: model '{}' missing, using a box", name);
+        m_models[name] = m;
+        return m;
+    }
+    // Attach a Blender model to an entity, or a plain box if the file will not load.
+    // Returns the local transform the entity needs relative to the model origin.
+    Transform attachModel(Entity e, const std::string& name, vec3 fbOffset, vec3 fbSize, unsigned fbColor, vec4 tint = vec4(1.0f)) {
+        if (ModelRef m = loadModel(name)) {
+            world().add<ModelRenderer>(e, ModelRenderer{m, tint});
+            return Transform{};
+        }
+        world().add<MeshRenderer>(e, m_cube, Material{rgba(fbColor) * tint});
+        return Transform{fbOffset, quat(1, 0, 0, 0), fbSize};
+    }
+    // A static prop: model origin at `pos`, turned by `yaw`. The fallback box is centred at pos + fbOffset.
+    Entity prop(const std::string& name, vec3 pos, float yaw, vec3 fbOffset, vec3 fbSize, unsigned fbColor, vec4 tint = vec4(1.0f)) {
+        Entity e = world().create();
+        Transform local = attachModel(e, name, fbOffset, fbSize, fbColor, tint);
+        quat q = glm::angleAxis(yaw, math::kUp);
+        world().get<Transform>(e) = Transform{pos + q * local.position, q, local.scale};
+        return e;
+    }
+    // The same as a movable rig part.
+    void addModelPart(Rig& rig, const std::string& name, vec3 localPos, vec3 fbOffset, vec3 fbSize, unsigned fbColor) {
+        Entity e = world().create();
+        Transform local = attachModel(e, name, fbOffset, fbSize, fbColor);
+        local.position += localPos;
+        rig.parts.push_back({e, local});
+    }
+    void addPart(Rig& rig, MeshRef mesh, const Material& m, vec3 local, vec3 scale) {
+        Entity e = world().create();
+        world().add<MeshRenderer>(e, mesh, m);
+        rig.parts.push_back({e, Transform{local, quat(1, 0, 0, 0), scale}});
+    }
+    void applyRig(Rig& rig) {
+        quat q = glm::angleAxis(rig.yaw, math::kUp) * glm::angleAxis(rig.pitch, math::kRight);
+        for (auto& p : rig.parts) {
+            Transform& t = world().get<Transform>(p.e);
+            t.position = rig.position + q * p.local.position;
+            t.rotation = q * p.local.rotation;
+            t.scale = p.local.scale;
+        }
+    }
+    void setRigVisible(Rig& rig, bool v) {
+        for (auto& p : rig.parts) world().setActive(p.e, v);
+    }
+
+    Interactable& addInteractable(const std::string& id, vec3 center, vec3 size, std::function<void(const std::string&)> use) {
+        m_interactables.push_back(std::make_unique<Interactable>(Interactable{id, kNullEntity, std::move(use)}));
+        Interactable& it = *m_interactables.back();
+        it.collider = world().create(Transform{center});
+        world().add<Collider>(it.collider, Collider::box(size * 0.5f, kLayerInteractable));
+        world().add<InteractRef>(it.collider, InteractRef{&it});
+        return it;
+    }
+    Interactable& addInteractableSphere(const std::string& id, vec3 center, float radius, std::function<void(const std::string&)> use) {
+        Interactable& it = addInteractable(id, center, vec3(1.0f), std::move(use));
+        world().add<Collider>(it.collider, Collider::sphere(radius, kLayerInteractable));
+        return it;
     }
     Interactable* findInteractable(const std::string& id) {
         for (auto& i : m_interactables)
             if (i->id == id) return i.get();
         return nullptr;
     }
+    void setInteractableEnabled(const std::string& id, bool enabled) {
+        if (Interactable* it = findInteractable(id)) world().get<Collider>(it->collider).enabled = enabled;
+    }
     void setVisible(Entity e, bool v) {
         if (auto* mr = world().tryGet<MeshRenderer>(e)) mr->visible = v;
+        if (auto* mr = world().tryGet<ModelRenderer>(e)) mr->visible = v;
     }
-    Material mat(unsigned hex, float a = 1.0f) { return Material{rgba(hex, a)}; }
-    Material glow(unsigned hex, float strength = 1.0f) { return Material{rgba(hex), rgb(hex) * strength}; }
+    void setEmissive(Entity e, vec3 emissive) {
+        if (auto* mr = world().tryGet<MeshRenderer>(e)) mr->material.emissive = emissive;
+    }
 
-    // Wall along X (constant z) from x0 to x1, with optional doorway gaps.
-    void wallX(float z, float x0, float x1, unsigned color, std::vector<std::pair<float, float>> gaps = {}) {
+    // Wall along X (constant z) from x0 to x1, with optional doorway gaps. y0 is the floor.
+    void wallX(float z, float x0, float x1, unsigned color, std::vector<std::pair<float, float>> gaps = {}, float y0 = 0.0f,
+               float h = kWallH) {
         std::sort(gaps.begin(), gaps.end());
         float cur = x0;
         for (auto [g0, g1] : gaps) {
-            if (g0 > cur) block({(cur + g0) * 0.5f, kWallH * 0.5f, z}, {g0 - cur, kWallH, kWallT}, mat(color), true);
-            block({(g0 + g1) * 0.5f, 2.2f + (kWallH - 2.2f) * 0.5f, z}, {g1 - g0, kWallH - 2.2f, kWallT}, mat(color));
+            if (g0 > cur) block({(cur + g0) * 0.5f, y0 + h * 0.5f, z}, {g0 - cur, h, kWallT}, mat(color), kLayerWall);
+            block({(g0 + g1) * 0.5f, y0 + kDoorH + (h - kDoorH) * 0.5f, z}, {g1 - g0, h - kDoorH, kWallT}, mat(color), kLayerWall);
             cur = g1;
         }
-        if (x1 > cur) block({(cur + x1) * 0.5f, kWallH * 0.5f, z}, {x1 - cur, kWallH, kWallT}, mat(color), true);
+        if (x1 > cur) block({(cur + x1) * 0.5f, y0 + h * 0.5f, z}, {x1 - cur, h, kWallT}, mat(color), kLayerWall);
     }
     // Wall along Z (constant x).
-    void wallZ(float x, float z0, float z1, unsigned color, std::vector<std::pair<float, float>> gaps = {}) {
+    void wallZ(float x, float z0, float z1, unsigned color, std::vector<std::pair<float, float>> gaps = {}, float y0 = 0.0f,
+               float h = kWallH) {
         std::sort(gaps.begin(), gaps.end());
         float cur = z0;
         for (auto [g0, g1] : gaps) {
-            if (g0 > cur) block({x, kWallH * 0.5f, (cur + g0) * 0.5f}, {kWallT, kWallH, g0 - cur}, mat(color), true);
-            block({x, 2.2f + (kWallH - 2.2f) * 0.5f, (g0 + g1) * 0.5f}, {kWallT, kWallH - 2.2f, g1 - g0}, mat(color));
+            if (g0 > cur) block({x, y0 + h * 0.5f, (cur + g0) * 0.5f}, {kWallT, h, g0 - cur}, mat(color), kLayerWall);
+            block({x, y0 + kDoorH + (h - kDoorH) * 0.5f, (g0 + g1) * 0.5f}, {kWallT, h - kDoorH, g1 - g0}, mat(color), kLayerWall);
             cur = g1;
         }
-        if (z1 > cur) block({x, kWallH * 0.5f, (cur + z1) * 0.5f}, {kWallT, kWallH, z1 - cur}, mat(color), true);
+        if (z1 > cur) block({x, y0 + h * 0.5f, (cur + z1) * 0.5f}, {kWallT, h, z1 - cur}, mat(color), kLayerWall);
     }
-    void floorAndCeiling(float x0, float x1, float z0, float z1, unsigned floorColor, unsigned ceilColor, float ceilY = kWallH) {
+    void floorAndCeiling(float x0, float x1, float z0, float z1, unsigned floorColor, unsigned ceilColor, float ceilY = kWallH,
+                         float floorY = 0.0f) {
         vec3 c{(x0 + x1) * 0.5f, 0.0f, (z0 + z1) * 0.5f};
-        block({c.x, -0.05f, c.z}, {x1 - x0, 0.1f, z1 - z0}, mat(floorColor));
+        block({c.x, floorY - 0.05f, c.z}, {x1 - x0, 0.1f, z1 - z0}, mat(floorColor));
         block({c.x, ceilY + 0.05f, c.z}, {x1 - x0, 0.1f, z1 - z0}, mat(ceilColor));
     }
 
     // ----- world (section 4) -----------------------------------------------------
 
     void buildAreas() {
+        auto span = [](vec3 mn, vec3 mx) { return AABB{glm::min(mn, mx), glm::max(mn, mx)}; };
         m_areas = {
+            {"cellar", span({-12, -5, -3}, {-4, -1.5f, 5}), rgb(0x020203), rgb(0x000000), 1.0f, 7.0f, 0.15f},
             {"hall", span({-4, -1, -5}, {4, 4, 5}), rgb(0x14110F), rgb(0x15130F), 4.0f, 26.0f, 1.0f},
             {"kitchen", span({-10, -1, -5}, {-4, 4, 1}), rgb(0x100C0A), rgb(0x120E0B), 3.0f, 18.0f, 0.9f},
             {"pantry", span({-10, -1, 1}, {-7, 4, 5}), rgb(0x0A0C10), rgb(0x0C0E12), 2.0f, 12.0f, 0.8f},
             {"dorm", span({4, -1, -4}, {10, 4, 4}), rgb(0x0C0E14), rgb(0x0E1018), 3.0f, 16.0f, 0.6f},
             {"lamp", span({-3, -1, -11}, {3, 7, -5}), rgb(0x181408), rgb(0x1A1608), 5.0f, 22.0f, 1.0f},
+            {"porch", span({-40, -1, 5}, {40, 8, 80}), rgb(0x1C1F26), rgb(0x3A3F4A), 2.0f, 14.0f, 0.8f},
         };
+    }
+
+    void buildPorch() {
+        // The tidal flat, the porch boards and the causeway out into the fog.
+        block({0, -0.6f, 45.0f}, {120.0f, 0.2f, 79.6f}, mat(0x1E2024));
+        block({0, -0.1f, 8.05f}, {6.0f, 0.2f, 5.9f}, mat(0x2A2B2E));
+        block({0, -0.1f, 25.5f}, {2.0f, 0.2f, 29.0f}, mat(0x33353A));
+        for (int i = 0; i < 14; ++i) block({0, 0.004f, 12.0f + i * 2.0f}, {2.0f, 0.01f, 0.04f}, mat(0x26282C)); // plank seams
+
+        // House front: one long wall in front of the rooms, with the doorway cut out.
+        const unsigned front = 0x3A3630;
+        const float fz = 5.16f, fh = 3.6f;
+        block({-5.35f, fh * 0.5f, fz}, {9.5f, fh, 0.1f}, mat(front), kLayerWall);
+        block({5.35f, fh * 0.5f, fz}, {9.5f, fh, 0.1f}, mat(front), kLayerWall);
+        block({0, kDoorH + (fh - kDoorH) * 0.5f, fz}, {1.2f, fh - kDoorH, 0.1f}, mat(front), kLayerWall);
+        block({0, fh + 0.1f, 5.6f}, {21.0f, 0.2f, 1.2f}, mat(0x24221F)); // eave
+
+        // The post lamp.
+        vec3 post{-1.7f, 0.0f, 10.3f};
+        block(post + vec3(0, 1.2f, 0), {0.15f, 2.4f, 0.15f}, mat(0x2A2620), kLayerDefault);
+        ball(post + vec3(0, 2.5f, 0), 0.15f, glow(0xFFC47A, 1.4f));
+        light(post + vec3(0, 2.5f, 0), 0xFFC47A, 1.2f, 8.0f, 0.05f, 0.7f);
+        addInteractable("post_lamp", post + vec3(0, 1.4f, 0), {0.4f, 2.8f, 0.4f}, [this](const std::string& sel) {
+            if (!sel.empty()) return tap();
+            look("It lights the causeway for nobody.");
+        });
+
+        // Invisible rails: the porch edge and both sides of the causeway.
+        solid({-3.1f, 1.0f, 8.0f}, {0.2f, 2.0f, 6.0f});
+        solid({3.1f, 1.0f, 8.0f}, {0.2f, 2.0f, 6.0f});
+        solid({-2.05f, 1.0f, 11.1f}, {2.1f, 2.0f, 0.2f});
+        solid({2.05f, 1.0f, 11.1f}, {2.1f, 2.0f, 0.2f});
+        solid({-1.1f, 1.0f, 26.0f}, {0.2f, 2.0f, 30.0f});
+        solid({1.1f, 1.0f, 26.0f}, {0.2f, 2.0f, 30.0f});
+        solid({0.0f, 1.0f, 41.0f}, {2.4f, 2.0f, 0.2f});
     }
 
     void buildHall() {
         const unsigned wall = 0x3B342C;
         floorAndCeiling(-4, 4, -5, 5, 0x2B2622, 0x1E1A17);
-        wallX(-5, -4, 4, wall, {{-0.6f, 0.6f}});          // north, Lamp door
-        wallX(5, -4, 4, wall, {{-0.6f, 0.6f}});           // south, front door
-        wallZ(-4, -5, 5, wall, {{-4.1f, -2.9f}});         // west, kitchen arch
-        wallZ(4, -5, 5, wall, {{-2.6f, -1.4f}});          // east, dormitory arch
+        wallX(-5, -4, 4, wall, {{-0.6f, 0.6f}});  // north, Lamp door
+        wallX(5, -4, 4, wall, {{-0.6f, 0.6f}});   // south, front door
+        wallZ(-4, -5, 5, wall, {{-4.1f, -2.9f}}); // west, kitchen arch
+        wallZ(4, -5, 5, wall, {{-2.6f, -1.4f}});  // east, dormitory arch
 
-        // Front door: barred until six (milestone 2 adds the porch beyond it).
-        m_frontDoor = block({0, 1.1f, 5}, {1.2f, 2.2f, 0.1f}, mat(0x2A1E14), true);
-        m_frontDoorSolid = m_solids.size() - 1;
-        block({0, 1.2f, 4.92f}, {1.3f, 0.12f, 0.08f}, mat(0x1A1A1A)); // the bar
-        addInteractable("front_door", box({0, 1.1f, 4.95f}, {1.2f, 2.2f, 0.2f}), [this](const std::string&) {
-            sfx("door_rattle");
-        });
+        // Front door, hinged on its west edge, opening into the hall. A bar drops across it.
+        m_frontDoor.position = {-0.6f, 0.0f, 5.0f};
+        addPart(m_frontDoor, m_cube, mat(0x2A1E14), {0.6f, 1.1f, 0.0f}, {1.2f, 2.2f, 0.1f});
+        addPart(m_frontDoor, m_cube, mat(0x1A1A1A), {1.05f, 1.05f, -0.07f}, {0.06f, 0.14f, 0.05f}); // latch
+        applyRig(m_frontDoor);
+        m_frontDoorSolid = solid({0, 1.1f, 5.0f}, {1.2f, 2.2f, 0.16f}, kLayerWall);
+        m_doorBar = block({0, 1.2f, 4.9f}, {1.5f, 0.12f, 0.08f}, mat(0x1A1A1A));
+        setVisible(m_doorBar, false);
+        addInteractable("front_door", {0, 1.1f, 5.0f}, {1.2f, 2.2f, 0.36f}, [this](const std::string&) { useFrontDoor(); });
 
-        // Lamp Room door, hinged on its west edge.
+        // Lamp Room door, hinged on its west edge, opening into the Lamp Room.
         m_lampDoor.position = {-0.6f, 0.0f, -5.0f};
-        Entity ld = world().create();
-        world().add<MeshRenderer>(ld, m_cube, mat(0x2A1E14));
-        m_lampDoor.parts.push_back({ld, Transform{{0.6f, 1.1f, 0.0f}, quat(1, 0, 0, 0), {1.2f, 2.2f, 0.08f}}});
-        m_solids.push_back({box({0, 1.1f, -5}, {1.2f, 2.2f, 0.2f})});
-        m_lampDoorSolid = m_solids.size() - 1;
-        addInteractable("lamp_door", box({0, 1.1f, -5}, {1.2f, 2.2f, 0.3f}), [this](const std::string&) {
+        addPart(m_lampDoor, m_cube, mat(0x2A1E14), {0.6f, 1.1f, 0.0f}, {1.2f, 2.2f, 0.08f});
+        applyRig(m_lampDoor);
+        m_lampDoorSolid = solid({0, 1.1f, -5.0f}, {1.2f, 2.2f, 0.16f}, kLayerWall);
+        addInteractable("lamp_door", {0, 1.1f, -5.0f}, {1.2f, 2.2f, 0.36f}, [this](const std::string&) {
+            if (m_lampDoorMoving) return;
             sfx("door_creak", 0.8f);
             bool open = !m_lampDoorOpen;
             m_lampDoorOpen = open;
-            m_solids[m_lampDoorSolid].enabled = !open;
-            findInteractable("lamp_door")->box = open ? box({-0.6f, 1.1f, -5.6f}, {0.3f, 2.2f, 1.2f}) : box({0, 1.1f, -5}, {1.2f, 2.2f, 0.3f});
-            float from = m_lampDoor.yaw, to = open ? -math::kPi * 0.5f : 0.0f;
+            m_lampDoorMoving = true;
+            if (open) world().get<Collider>(m_lampDoorSolid).enabled = false;
+            Interactable* it = findInteractable("lamp_door");
+            // The handle follows the leaf: across the doorway when shut, along the jamb when open.
+            world().get<Transform>(it->collider).position = open ? vec3(-0.6f, 1.1f, -5.65f) : vec3(0, 1.1f, -5.0f);
+            world().get<Collider>(it->collider).halfExtents = open ? vec3(0.15f, 1.1f, 0.6f) : vec3(0.6f, 1.1f, 0.18f);
+            float from = m_lampDoor.yaw, to = open ? math::kPi * 0.5f : 0.0f;
             tween(1.0f, [this, from, to](float t) { m_lampDoor.yaw = math::lerp(from, to, t); });
+            after(1.0f, [this, open] {
+                m_lampDoorMoving = false;
+                if (!open) world().get<Collider>(m_lampDoorSolid).enabled = true;
+            });
         });
 
         // Desk and the note.
-        block({1.6f, 0.4f, -3.2f}, {1.6f, 0.8f, 0.7f}, mat(0x4A3A28), true);
-        m_note = block({1.4f, 0.805f, -3.2f}, {0.2f, 0.01f, 0.3f}, mat(0xD8D0B8));
-        addInteractable("note", box({1.4f, 0.82f, -3.2f}, {0.3f, 0.06f, 0.4f}), [this](const std::string&) {
+        prop("desk", {1.6f, 0.0f, -3.2f}, 0.0f, {0, 0.4f, 0}, {1.6f, 0.8f, 0.7f}, 0x4A3A28);
+        solid({1.6f, 0.4f, -3.2f}, {1.6f, 0.8f, 0.7f});
+        block({1.95f, 0.806f, -3.15f}, {0.2f, 0.01f, 0.3f}, mat(0xD8D0B8));
+        addInteractable("note", {1.95f, 0.84f, -3.15f}, {0.34f, 0.1f, 0.44f}, [this](const std::string&) {
             sfx("page", 0.6f);
             openPanel([this] { return noteText(); });
         });
 
-        // Ledger on its lectern.
-        block({3.2f, 0.55f, -4.2f}, {0.5f, 1.1f, 0.4f}, mat(0x3A2C1E), true);
-        Entity ledger = block({3.2f, 1.13f, -4.2f}, {0.4f, 0.06f, 0.3f}, mat(0x5A1F1A));
+        // Ledger on its lectern (turned so the reader stands on the hall side).
+        prop("lectern", {3.2f, 0.0f, -4.2f}, math::kPi, {0, 0.55f, 0}, {0.5f, 1.1f, 0.4f}, 0x3A2C1E);
+        solid({3.2f, 0.55f, -4.2f}, {0.5f, 1.1f, 0.44f});
+        Entity ledger = block({3.2f, 1.05f, -4.2f}, {0.4f, 0.06f, 0.3f}, mat(0x5A1F1A));
         world().get<Transform>(ledger).rotation = glm::angleAxis(math::radians(20.0f), math::kRight);
-        addInteractable("ledger", box({3.2f, 1.15f, -4.2f}, {0.5f, 0.2f, 0.4f}), [this](const std::string& sel) { useLedger(sel); });
+        addInteractable("ledger", {3.2f, 1.1f, -4.2f}, {0.5f, 0.3f, 0.44f}, [this](const std::string& sel) { useLedger(sel); });
 
-        // Clock on the east wall, stopped at 5:40.
-        block({3.85f, 1.5f, 0.5f}, {0.25f, 1.8f, 0.5f}, mat(0x2A1C12), true);
-        block({3.72f, 1.9f, 0.5f}, {0.02f, 0.36f, 0.36f}, glow(0xC8C0A0, 0.35f));
-        m_hourHand.position = {3.70f, 1.9f, 0.5f};
-        m_minuteHand.position = {3.69f, 1.9f, 0.5f};
-        Entity hh = world().create();
-        world().add<MeshRenderer>(hh, m_cube, mat(0x101010));
-        m_hourHand.parts.push_back({hh, Transform{{0, 0.05f, 0}, quat(1, 0, 0, 0), {0.01f, 0.10f, 0.02f}}});
-        Entity mh = world().create();
-        world().add<MeshRenderer>(mh, m_cube, mat(0x101010));
-        m_minuteHand.parts.push_back({mh, Transform{{0, 0.07f, 0}, quat(1, 0, 0, 0), {0.01f, 0.14f, 0.02f}}});
+        // Long-case clock against the east wall, stopped at 5:40. The hands are ours.
+        prop("clock", {3.775f, 0.0f, 0.5f}, math::kPi * 0.5f, {0, 0.9f, 0}, {0.5f, 1.8f, 0.25f}, 0x2A1C12);
+        solid({3.775f, 0.9f, 0.5f}, {0.25f, 1.8f, 0.5f});
+        m_hourHand.position = {3.642f, 1.45f, 0.5f};
+        m_minuteHand.position = {3.636f, 1.45f, 0.5f};
+        addPart(m_hourHand, m_cube, mat(0x101010), {0, 0.05f, 0}, {0.008f, 0.10f, 0.022f});
+        addPart(m_minuteHand, m_cube, mat(0x101010), {0, 0.07f, 0}, {0.008f, 0.14f, 0.016f});
         setClockHands(340);
-        addInteractable("clock", box({3.75f, 1.5f, 0.5f}, {0.4f, 1.8f, 0.6f}), [this](const std::string& sel) {
-            if (m_state.seq() >= 9) return sfx("clunk");
+        addInteractable("clock", {3.7f, 1.0f, 0.5f}, {0.45f, 2.0f, 0.6f}, [this](const std::string& sel) {
+            if (m_state.seq() >= 9) {
+                sfx("clunk");
+                if (sel.empty()) look("Twenty to six.");
+                return;
+            }
             if (!m_state.get("clock_wound") && sel.empty()) {
                 sfx("clock_wind");
                 m_state.set("clock_wound", 1);
@@ -499,19 +685,24 @@ private:
             tap();
         });
 
-        // Bell rope with seven knots, the lowest one dark.
-        block({-1.2f, 1.8f, 4.5f}, {0.05f, 2.4f, 0.05f}, mat(0x8A7A5A));
+        // The bell on its bracket, and the rope with seven knots, the lowest one dark.
+        prop("bell", {-1.2f, 2.55f, 4.5f}, 0.0f, {0, 0.15f, 0}, {0.22f, 0.3f, 0.22f}, 0x6A5A3A);
+        block({-1.2f, 1.35f, 4.5f}, {0.04f, 2.4f, 0.04f}, mat(0x8A7A5A));
         for (int i = 0; i < 7; ++i)
-            ball({-1.2f, 2.6f - 0.25f * i, 4.5f}, 0.05f, mat(i == 6 ? 0x1A1412 : 0xB8A888));
-        addInteractable("bell_rope", box({-1.2f, 1.6f, 4.5f}, {0.3f, 2.4f, 0.3f}), [this](const std::string&) { pullBell(); });
+            ball({-1.2f, 2.3f - 0.25f * i, 4.5f}, 0.05f, mat(i == 6 ? 0x1A1412 : 0xB8A888));
+        addInteractable("bell_rope", {-1.2f, 1.45f, 4.5f}, {0.3f, 2.2f, 0.3f}, [this](const std::string&) { pullBell(); });
 
-        // Coat hooks: seven pegs, six identical coats.
+        // Coat hooks: seven pegs, six identical coats. The peg nearest the door is empty.
         for (int i = 0; i < 7; ++i) {
             float x = 1.2f + i * (2.2f / 6.0f);
-            block({x, 1.7f, 4.85f}, {0.04f, 0.04f, 0.1f}, mat(0x6A5A40));
-            if (i < 6) block({x, 1.25f, 4.82f}, {0.35f, 0.9f, 0.1f}, mat(0x22252B));
+            Entity coat = prop("coat", {x, 1.7f, 4.9f}, 0.0f, {0, -0.42f, -0.05f}, {0.35f, 0.9f, 0.1f}, 0x22252B);
+            if (i == 0) {
+                m_coat7 = coat;
+                setVisible(coat, false);
+                block({x, 1.7f, 4.86f}, {0.03f, 0.03f, 0.08f}, mat(0x3A2A1E)); // the bare peg
+            }
         }
-        addInteractable("coat_hooks", box({2.3f, 1.4f, 4.8f}, {2.6f, 1.0f, 0.3f}), [this](const std::string& sel) {
+        addInteractable("coat_hooks", {2.3f, 1.35f, 4.82f}, {2.7f, 1.1f, 0.3f}, [this](const std::string& sel) {
             if (!sel.empty()) return tap();
             look(m_state.seq() < 9 ? "Seven hooks. Six coats. They are all the same coat." : "Seven hooks. Seven coats.");
         });
@@ -523,48 +714,23 @@ private:
             float strength;
             float flameSize;
         };
-        const RowDef defs[6] = {{0xA01808, 0.5f, 0.06f}, {0xC05010, 0.4f, 0.03f}, {0xC05010, 0.4f, 0.03f},
-                                {0xC05010, 0.4f, 0.03f}, {0xE0A030, 0.8f, 0.06f}, {0xFFE0B0, 1.0f, 0.06f}};
+        const RowDef defs[7] = {{0xA01808, 0.5f, 0.05f}, {0xC05010, 0.4f, 0.025f}, {0xC05010, 0.4f, 0.025f}, {0xC05010, 0.4f, 0.025f},
+                                {0xE0A030, 0.8f, 0.05f}, {0xFFE0B0, 1.0f, 0.05f}, {0xFFD9A0, 1.6f, 0.055f}};
         for (int n = 1; n <= 7; ++n) {
             float z = -1.5f + 0.7f * (n - 1);
             vec3 base{-3.8f, 1.325f, z};
-            if (n <= 6) {
-                const RowDef& d = defs[n - 1];
-                block(base + vec3(0, 0.1f, 0), {0.12f, 0.2f, 0.12f}, mat(0x3A3020));
-                Entity flame = block(base + vec3(0, 0.12f, 0), vec3(d.flameSize), glow(d.flame, d.strength));
-                block(base + vec3(0.07f, 0.04f, 0), {0.01f, 0.03f, 0.06f}, mat(0xB09040));
-                m_rowFlames[n - 1] = flame;
-                std::string id = "row_" + std::to_string(n);
-                addInteractable(id, box(base + vec3(0, 0.1f, 0), {0.25f, 0.3f, 0.25f}), [this](const std::string& sel) {
-                    if (sel.empty()) {
-                        sfx("sting", 0.7f);
-                        m_flash = 0.6f;
-                        return;
-                    }
-                    if (sel == "snuff_tag") return sfx("hiss");
-                    tap();
-                });
-            } else {
-                // Position 7 is empty: the lantern placed there slides back (the Row holds six).
-                m_row7Body = block(base + vec3(0, 0.1f, 0), {0.12f, 0.2f, 0.12f}, mat(0x3A3020));
-                m_row7Flame = block(base + vec3(0, 0.12f, 0), vec3(0.06f), glow(0xFFD9A0, 1.2f));
-                setVisible(m_row7Body, false);
-                setVisible(m_row7Flame, false);
-                addInteractable("row_slot_7", box(base + vec3(0, 0.1f, 0), {0.25f, 0.3f, 0.4f}), [this](const std::string& sel) {
-                    if (sel == "lantern_lit" && m_state.seq() < 8) {
-                        setVisible(m_row7Body, true);
-                        setVisible(m_row7Flame, true);
-                        after(0.6f, [this] {
-                            setVisible(m_row7Body, false);
-                            setVisible(m_row7Flame, false);
-                            sfx("clunk");
-                        });
-                        return;
-                    }
-                    tap();
-                });
-            }
+            const RowDef& d = defs[n - 1];
+            // Lanterns face the room (+X) so their tag plates show.
+            Entity body = prop("lantern", base, -math::kPi * 0.5f, {0, 0.1f, 0}, {0.12f, 0.2f, 0.12f}, 0x3A3020);
+            Entity flame = block(base + vec3(0, 0.075f, 0), vec3(d.flameSize), glow(d.flame, d.strength));
+            m_rowBody[n - 1] = body;
+            m_rowFlame[n - 1] = flame;
+            std::string id = n <= 6 ? "row_" + std::to_string(n) : "row_slot_7";
+            vec3 size = n <= 6 ? vec3(0.26f, 0.32f, 0.26f) : vec3(0.26f, 0.32f, 0.4f);
+            addInteractable(id, base + vec3(0, 0.11f, 0), size, [this, n](const std::string& sel) { useRow(n, sel); });
         }
+        setVisible(m_rowBody[6], false);
+        setVisible(m_rowFlame[6], false);
 
         light({0, 2.7f, 0}, 0xFFB070, 0.8f, 9.0f, 0.04f, 0.6f);
         light({-3.5f, 1.4f, 2.2f}, 0xFFD9A0, 0.5f, 3.0f, 0.08f, 2.0f);
@@ -578,16 +744,22 @@ private:
         wallX(1, -10, -4, wall, {{-9.1f, -7.9f}}); // pantry arch
         wallZ(-10, -5, 1, wall);
 
-        block({-9.4f, 0.45f, -3.0f}, {0.7f, 0.9f, 1.2f}, mat(0x1C1C1C), true);
-        block({-9.04f, 0.5f, -3.0f}, {0.02f, 0.3f, 0.5f}, glow(0xFF5A10, 1.0f));
-        ball({-9.4f, 1.15f, -3.0f}, 0.25f, mat(0x2A2A2A));
-        addInteractable("pot", box({-9.4f, 1.15f, -3.0f}, {0.6f, 0.5f, 0.6f}), [this](const std::string& sel) {
+        // The range against the west wall, its firebox toward the room, and the pot.
+        prop("stove", {-9.5f, 0.0f, -3.0f}, -math::kPi * 0.5f, {0, 0.45f, 0}, {1.2f, 0.9f, 0.7f}, 0x1C1C1C);
+        solid({-9.5f, 0.45f, -3.0f}, {0.7f, 0.9f, 1.2f});
+        addInteractable("stove", {-9.45f, 0.4f, -3.0f}, {0.8f, 0.8f, 1.25f}, [this](const std::string& sel) {
+            if (!sel.empty()) return tap();
+            look("Banked low. It has never been allowed to go out.");
+        });
+        prop("pot", {-9.5f, 0.9f, -3.0f}, 0.0f, {0, 0.2f, 0}, {0.5f, 0.4f, 0.5f}, 0x2A2A2A);
+        addInteractable("pot", {-9.5f, 1.12f, -3.0f}, {0.62f, 0.46f, 0.62f}, [this](const std::string& sel) {
             if (!sel.empty()) return tap();
             look("It is not soup.");
         });
-        block({-6.5f, 0.375f, -2.0f}, {1.8f, 0.75f, 0.9f}, mat(0x3E3022), true);
+        prop("table", {-6.5f, 0.0f, -2.0f}, 0.0f, {0, 0.375f, 0}, {1.8f, 0.75f, 0.9f}, 0x3E3022);
+        solid({-6.5f, 0.375f, -2.0f}, {1.8f, 0.75f, 0.9f});
         block({-6.9f, 0.8f, -2.1f}, {0.25f, 0.1f, 0.25f}, mat(0x5A5048)); // a bowl
-        light({-8.9f, 0.8f, -3.0f}, 0xFF6A20, 1.4f, 6.0f, 0.15f, 7.0f);
+        light({-8.95f, 0.6f, -3.0f}, 0xFF6A20, 1.4f, 6.0f, 0.15f, 7.0f);
     }
 
     void buildPantry() {
@@ -599,9 +771,11 @@ private:
         // Shelves on the west wall.
         for (int i = 0; i < 3; ++i) block({-9.8f, 0.7f + i * 0.55f, 3.2f}, {0.35f, 0.04f, 1.6f}, mat(0x3A2E22));
         for (int i = 0; i < 5; ++i) block({-9.8f, 0.82f + (i % 3) * 0.55f, 2.6f + i * 0.3f}, {0.15f, 0.2f, 0.15f}, mat(0x4A4A40));
+        solid({-9.8f, 1.0f, 3.2f}, {0.35f, 2.0f, 1.6f});
 
-        block({-9.5f, 0.5f, 2.0f}, {0.7f, 1.0f, 0.7f}, mat(0xB8B49A), true);
-        addInteractable("drum_pale", box({-9.5f, 0.5f, 2.0f}, {0.8f, 1.1f, 0.8f}), [this](const std::string& sel) {
+        prop("drum_pale", {-9.5f, 0.0f, 2.0f}, -math::kPi * 0.5f, {0, 0.5f, 0}, {0.7f, 1.0f, 0.7f}, 0xB8B49A);
+        solid({-9.5f, 0.5f, 2.0f}, {0.7f, 1.0f, 0.7f});
+        addInteractable("drum_pale", {-9.5f, 0.52f, 2.0f}, {0.8f, 1.1f, 0.8f}, [this](const std::string& sel) {
             if (sel == "can_empty") {
                 sfx("pour");
                 m_state.swap("can_empty", "can_full");
@@ -613,36 +787,33 @@ private:
                 return;
             }
             if (sel == "lantern_unlit") return sfx("clunk");
+            if (sel.empty()) return look("PALE, stencilled. Nearly worn away.");
             tap();
         });
 
-        block({-9.6f, 0.3f, 4.4f}, {0.45f, 0.6f, 0.45f}, mat(0x0C0C0E), true);
-        m_caskLid = block({-9.6f, 0.62f, 4.4f}, {0.42f, 0.04f, 0.42f}, mat(0x141416));
-        for (int i = 0; i < 7; ++i) {
-            Entity t = block({-9.75f + i * 0.05f, 0.645f, 4.4f}, {0.012f, 0.01f, 0.14f}, mat(0xB09040));
-            if (i == 6) {
-                setVisible(t, false);
-                m_caskTally7 = t;
-            }
-        }
-        addInteractable("cask_black", box({-9.6f, 0.35f, 4.4f}, {0.55f, 0.75f, 0.55f}), [this](const std::string& sel) {
-            if (m_state.seq() == 3 && (sel == "lantern_named" || sel == "lantern_pale")) {
-                vec3 p0 = world().get<Transform>(m_caskLid).position;
-                tween(0.8f, [this, p0](float t) { world().get<Transform>(m_caskLid).position = p0 + vec3(0.0f, 0.0f, -0.3f * t); });
-                sfx("pour_dark");
-                m_state.swap(sel, "lantern_dark");
-                setVisible(m_caskTally7, true);
-                after(2.0f, [this] { advance(4); });
-                return;
-            }
-            if (sel == "can_empty" || sel == "can_full") return sfx("hiss");
-            sfx("clunk");
-        });
+        prop("cask_black", {-9.6f, 0.0f, 4.4f}, 0.0f, {0, 0.285f, 0}, {0.45f, 0.57f, 0.45f}, 0x0C0C0E);
+        solid({-9.6f, 0.3f, 4.4f}, {0.45f, 0.6f, 0.45f});
+        // The lid slides; the seventh tally mark is cut into it at step 4.
+        m_caskLid.position = {-9.6f, 0.57f, 4.4f};
+        m_caskLid.yaw = -math::kPi * 0.5f; // tally marks toward the room
+        addModelPart(m_caskLid, "cask_lid", {0, 0, 0}, {0, 0.015f, 0}, {0.42f, 0.03f, 0.42f}, 0x141416);
+        addPart(m_caskLid, m_cube, mat(0xD0A850), {0.14f, 0.029f, 0.04f}, {0.012f, 0.004f, 0.11f});
+        m_caskTally7 = m_caskLid.parts.back().e;
+        applyRig(m_caskLid);
+        setVisible(m_caskTally7, false);
+        addInteractable("cask_black", {-9.6f, 0.35f, 4.4f}, {0.56f, 0.76f, 0.56f}, [this](const std::string& sel) { useCask(sel); });
 
-        // The hatch, flush in the floor, with an iron ring.
-        m_hatch = block({-8.5f, 0.03f, 3.5f}, {1.2f, 0.06f, 1.2f}, mat(0x3A2A1A));
-        block({-8.5f, 0.065f, 3.8f}, {0.25f, 0.01f, 0.04f}, mat(0x2A2A2A));
-        addInteractable("hatch", box({-8.5f, 0.05f, 3.5f}, {1.2f, 0.15f, 1.2f}), [this](const std::string&) { useHatch(); });
+        // The hatch: hinged on its north edge, with the dark under it.
+        m_hatchLid.position = {-8.5f, 0.0f, 2.9f};
+        addModelPart(m_hatchLid, "hatch", {0, 0, 0}, {0, 0.03f, 0.6f}, {1.2f, 0.06f, 1.2f}, 0x3A2A1A);
+        applyRig(m_hatchLid);
+        Material hole{vec4(0, 0, 0, 1)};
+        hole.unlit = true;
+        m_hatchOpening = block({-8.5f, 0.003f, 3.5f}, {1.16f, 0.01f, 1.16f}, hole);
+        setVisible(m_hatchOpening, false);
+        m_hatchLidSolid = solid({-8.5f, 0.6f, 2.88f}, {1.2f, 1.2f, 0.1f}, kLayerWall);
+        world().get<Collider>(m_hatchLidSolid).enabled = false;
+        addInteractable("hatch", {-8.5f, 0.08f, 3.5f}, {1.2f, 0.2f, 1.2f}, [this](const std::string&) { useHatch(); });
 
         light({-8.5f, 2.6f, 3.0f}, 0x8090A0, 0.5f, 4.0f, 0.03f, 0.4f);
     }
@@ -657,29 +828,30 @@ private:
 
         const char* tags[6] = {"SNUFF.", "The name is scratched off.", "The name is scratched off.",
                                "The name is scratched off.", "TALLOW.", "WICK."};
+        const vec4 dusty{0.53f, 0.54f, 0.555f, 1.0f};
         for (int i = 0; i < 7; ++i) {
             float z = -3.3f + 1.1f * i;
             vec3 c{8.95f, 0.0f, z};
-            block(c + vec3(0, 0.2f, 0), {1.9f, 0.4f, 0.8f}, mat(0x2A2018), true);
-            block(c + vec3(-0.97f, 0.35f, 0), {0.04f, 0.1f, 0.2f}, mat(0xB09040)); // foot tag
+            prop("bed", c, 0.0f, {0, 0.2f, 0}, {1.9f, 0.4f, 0.8f}, 0x2A2018);
+            solid(c + vec3(0, 0.3f, 0), {1.9f, 0.6f, 0.8f});
+            block(c + vec3(-0.97f, 0.36f, 0), {0.02f, 0.07f, 0.14f}, mat(0xB09040)); // foot tag
             if (i < 6) {
-                block(c + vec3(0, 0.46f, 0), {1.85f, 0.12f, 0.75f}, mat(0x6A6A66));
+                prop("mattress", c + vec3(0, 0.4f, 0), 0.0f, {0, 0.06f, 0}, {1.85f, 0.12f, 0.75f}, 0xC8C4B8, dusty);
                 std::string text = std::string(tags[i]) + " The dust is undisturbed.";
-                addInteractable("bed_" + std::to_string(i + 1), box(c + vec3(0, 0.3f, 0), {1.9f, 0.6f, 0.8f}),
+                addInteractable("bed_" + std::to_string(i + 1), c + vec3(0, 0.35f, 0), {1.9f, 0.7f, 0.8f},
                                 [this, text](const std::string& sel) {
                                     if (!sel.empty()) return tap();
                                     look(text);
                                 });
             } else {
                 // Bed 7 starts as a bare frame. After step 1 it is made up, with something under the blanket.
-                m_bed7Mattress = block(c + vec3(0, 0.46f, 0), {1.85f, 0.12f, 0.75f}, mat(0xC8C4B8));
-                m_bed7Blanket = block(c + vec3(-0.25f, 0.56f, 0), {1.2f, 0.06f, 0.78f}, mat(0x5A1F1A));
-                m_bed7Lump = block(c + vec3(-0.25f, 0.62f, 0), {0.15f, 0.2f, 0.15f}, mat(0x5A1F1A));
-                m_bed7Lantern = block(c + vec3(-0.25f, 0.62f, 0), {0.12f, 0.2f, 0.12f}, mat(0x3A3020));
-                for (Entity e : {m_bed7Mattress, m_bed7Blanket, m_bed7Lump, m_bed7Lantern}) setVisible(e, false);
-                Interactable& bed = addInteractable("bed7_blanket", box(c + vec3(0, 0.4f, 0), {1.9f, 0.6f, 0.8f}),
-                                                    [this](const std::string& sel) { useBed7(sel); });
-                (void)bed;
+                m_bed7Mattress = prop("mattress", c + vec3(0, 0.4f, 0), 0.0f, {0, 0.06f, 0}, {1.85f, 0.12f, 0.75f}, 0xC8C4B8);
+                m_bed7Pillow = block(c + vec3(0.62f, 0.555f, 0), {0.4f, 0.07f, 0.55f}, mat(0xC8C4B8));
+                m_bed7Blanket = block(c + vec3(-0.25f, 0.55f, 0), {1.25f, 0.05f, 0.78f}, mat(0x5A1F1A));
+                m_bed7Lump = block(c + vec3(-0.25f, 0.62f, 0), {0.16f, 0.2f, 0.16f}, mat(0x5A1F1A));
+                m_bed7Lantern = prop("lantern", c + vec3(-0.25f, 0.52f, 0), -math::kPi * 0.5f, {0, 0.1f, 0}, {0.12f, 0.2f, 0.12f}, 0x3A3020);
+                for (Entity e : {m_bed7Mattress, m_bed7Pillow, m_bed7Blanket, m_bed7Lump, m_bed7Lantern}) setVisible(e, false);
+                addInteractable("bed7_blanket", c + vec3(0, 0.4f, 0), {1.9f, 0.7f, 0.8f}, [this](const std::string& sel) { useBed7(sel); });
             }
         }
         m_dormLight = light({7.0f, 2.7f, 0.0f}, 0x6070A0, 0.6f, 8.0f, 0.02f, 0.3f);
@@ -688,185 +860,409 @@ private:
     void buildLampRoom() {
         const unsigned wall = 0x302C24;
         floorAndCeiling(-3, 3, -11, -5, 0x2A2620, 0x14120E, 6.0f);
-        auto tallWallX = [&](float z, float x0, float x1) {
-            block({(x0 + x1) * 0.5f, 3.0f, z}, {x1 - x0, 6.0f, kWallT}, mat(wall), true);
-        };
-        auto tallWallZ = [&](float x, float z0, float z1) {
-            block({x, 3.0f, (z0 + z1) * 0.5f}, {kWallT, 6.0f, z1 - z0}, mat(wall), true);
-        };
-        tallWallX(-11, -3, 3);
-        tallWallZ(-3, -11, -5);
-        tallWallZ(3, -11, -5);
+        wallX(-11, -3, 3, wall, {}, 0.0f, 6.0f);
+        wallZ(-3, -11, -5, wall, {}, 0.0f, 6.0f);
+        wallZ(3, -11, -5, wall, {}, 0.0f, 6.0f);
         // Above the hall's north wall the Lamp Room is taller: close the gap.
-        block({0, 4.5f, -5.0f}, {6.0f, 3.0f, kWallT}, mat(wall));
-        for (int i = -1; i <= 1; ++i) block({i * 1.6f, 3.2f, -10.88f}, {0.9f, 1.6f, 0.05f}, mat(0x8090A0, 0.25f));
-
-        block({0, 0.5f, -8.0f}, {1.2f, 1.0f, 1.2f}, mat(0x3A3A3A), true);
-        m_lampSphere = ball({0, 2.2f, -8.0f}, 0.7f, glow(0xFFD070, 0.6f));
-        for (int i = 0; i < 8; ++i) {
-            float a = i * math::kTau / 8.0f;
-            block({std::cos(a) * 0.85f, 2.2f, -8.0f + std::sin(a) * 0.85f}, {0.04f, 2.0f, 0.04f}, mat(0x2A2620));
+        block({0, 4.5f, -5.0f}, {6.0f, 3.0f, kWallT}, mat(wall), kLayerWall);
+        for (int i = -1; i <= 1; ++i) {
+            Entity w = block({i * 1.6f, 3.2f, -10.88f}, {0.9f, 1.6f, 0.05f}, mat(0x8090A0, 0.25f));
+            m_windows.push_back(w);
         }
-        m_canOnPlinth = block({0.35f, 1.12f, -7.7f}, {0.15f, 0.24f, 0.1f}, mat(0x7A7A70));
+        addInteractable("windows", {0, 3.2f, -10.85f}, {4.2f, 1.7f, 0.1f}, [this](const std::string& sel) {
+            if (!sel.empty()) return tap();
+            look("Fog. Far out on the flat there might be a light. Then there isn't.");
+        });
+
+        prop("plinth", {0, 0.0f, -8.0f}, 0.0f, {0, 0.5f, 0}, {1.2f, 1.0f, 1.2f}, 0x3A3A3A);
+        solid({0, 0.5f, -8.0f}, {1.2f, 1.0f, 1.2f});
+        prop("lamp_cage", {0, 1.0f, -8.0f}, 0.0f, {0, 1.0f, 0}, {0.1f, 2.0f, 0.1f}, 0x24221F);
+        m_lampSphere = ball({0, 2.2f, -8.0f}, 0.7f, glow(0xFFD070, 0.6f));
+        m_canOnPlinth = prop("oil_can", {0.43f, 1.0f, -7.52f}, math::radians(140.0f), {0, 0.12f, 0}, {0.15f, 0.24f, 0.1f}, 0x7A7A70);
         setVisible(m_canOnPlinth, false);
         m_lampLight = light({0, 2.2f, -8.0f}, 0xFFD070, 0.6f, 14.0f, 0.3f, 0.5f);
-        addInteractable("lamp", box({0, 2.0f, -8.0f}, {1.8f, 2.4f, 1.8f}), [this](const std::string& sel) { useLamp(sel); });
+        addInteractableSphere("lamp", {0, 2.2f, -8.0f}, 0.9f, [this](const std::string& sel) { useLamp(sel); });
+    }
+
+    // Chair k (1..7) of the cellar ring, clockwise from the ladder (section 4.7).
+    vec3 chairPos(int k) const {
+        float a = math::radians(315.0f + (k - 1) * 360.0f / 7.0f); // clockwise from north, seen from above
+        return m_cellarCentre + vec3(std::sin(a), 0.0f, -std::cos(a)) * 2.6f;
+    }
+
+    void buildCellar() {
+        const unsigned dark = 0x0E0E10;
+        const float y0 = kCellarY;
+        floorAndCeiling(-12, -4, -3, 5, dark, dark, y0 + kCellarH, y0);
+        wallX(-3, -12, -4, dark, {}, y0, kCellarH);
+        wallX(5, -12, -4, dark, {}, y0, kCellarH);
+        wallZ(-12, -3, 5, dark, {}, y0, kCellarH);
+        wallZ(-4, -3, 5, dark, {}, y0, kCellarH);
+
+        // Ladder in the north-west corner.
+        prop("ladder", {-11.0f, y0, -2.86f}, 0.0f, {0, 1.1f, 0}, {0.5f, 2.2f, 0.08f}, 0x3A2A1E);
+        addInteractable("ladder_up", {-11.0f, y0 + 1.1f, -2.8f}, {0.6f, 2.2f, 0.2f}, [this](const std::string& sel) {
+            if (m_state.seq() >= 10) {
+                sfx("clunk");
+                if (sel.empty()) look("The hatch is shut. You can hear the fog against the door upstairs.");
+                return;
+            }
+            travel({-7.5f, 0.0f, 3.5f}, math::kPi * 0.5f, -0.5f);
+        });
+
+        // The well cover.
+        Material black{vec4(0, 0, 0, 1)};
+        block(m_cellarCentre + vec3(0, 0.025f, 0), {1.4f, 0.05f, 1.4f}, black);
+        addInteractable("well", m_cellarCentre + vec3(0, 0.06f, 0), {1.4f, 0.14f, 1.4f}, [this](const std::string& sel) {
+            if (!sel.empty()) return tap();
+            sfx("clunk");
+            look("It does not lift. It is warm underneath.");
+        });
+
+        // Seven chairs in a ring, facing the well.
+        for (int k = 1; k <= 7; ++k) {
+            vec3 p = chairPos(k);
+            float yaw = yawToward(m_cellarCentre - p);
+            quat q = glm::angleAxis(yaw, math::kUp);
+            prop(k == 7 ? "chair_clean" : "chair", p, yaw, {0, 0.5f, 0}, {0.45f, 1.0f, 0.45f}, k == 7 ? 0x6A4A2A : 0x2A2018);
+            solid(p + vec3(0, 0.5f, 0), {0.46f, 1.0f, 0.46f});
+            vec3 seat = p + vec3(0, 0.45f, 0);
+            if (k >= 2 && k <= 4) {
+                Entity ash = block(seat + vec3(0, 0.04f, 0), {0.3f, 0.08f, 0.3f}, mat(0x1A1A1A));
+                world().get<Transform>(ash).rotation = q;
+                Entity tag = block(seat + vec3(0, 0.085f, 0) + q * vec3(0.05f, 0, -0.06f), {0.06f, 0.01f, 0.03f}, mat(0x8A7030));
+                world().get<Transform>(tag).rotation = q;
+            } else if (k == 5 || k == 6) {
+                Entity tag = block(seat + vec3(0, 0.006f, 0) + q * vec3(0, 0, -0.1f), {0.07f, 0.012f, 0.035f}, mat(0xB09040));
+                world().get<Transform>(tag).rotation = q;
+            }
+            if (k == 1) continue; // Snuff's
+            vec3 centre = p + vec3(0, 0.55f, 0);
+            if (k <= 4) {
+                addInteractable("chair_" + std::to_string(k), centre, {0.56f, 1.1f, 0.56f}, [this](const std::string& sel) {
+                    if (!sel.empty()) return tap();
+                    look("A tag in the ash. The name has been scratched off.");
+                });
+            } else if (k <= 6) {
+                std::string text = k == 5 ? "TALLOW. Nobody has sat here yet." : "WICK. Nobody has sat here yet.";
+                addInteractable("chair_" + std::to_string(k), centre, {0.56f, 1.1f, 0.56f}, [this, text](const std::string& sel) {
+                    if (!sel.empty()) return tap();
+                    look(text);
+                });
+            } else {
+                addInteractable("chair_7", centre, {0.56f, 1.1f, 0.56f}, [this](const std::string& sel) {
+                    if (m_state.seq() == 10) return endB();
+                    if (!sel.empty()) return tap();
+                    look("No dust. It is the only thing in the house without dust.");
+                });
+            }
+        }
+        m_chair7Light = light(chairPos(7) + vec3(0, 0.9f, 0), 0xFFD9A0, 0.5f, 3.0f, 0.03f, 0.8f);
+        world().get<PointLightComponent>(m_chair7Light).enabled = false;
+
+        // Snuff's night count: tally marks along the south wall. They stop partway.
+        std::uniform_real_distribution<float> lean(-0.14f, 0.14f), jitter(-0.012f, 0.012f);
+        for (int row = 0; row < 5; ++row)
+            for (int i = 0; i < 40; ++i) {
+                if (row == 4 && i > 22) break; // the last row gives out
+                float x = -11.6f + i * 0.11f + (i / 5) * 0.03f + jitter(m_rng);
+                float y = y0 + 1.75f - row * 0.2f + jitter(m_rng);
+                Entity m = block({x, y, 4.895f}, {0.012f, 0.13f, 0.006f}, mat(0x3C3C44));
+                world().get<Transform>(m).rotation = glm::angleAxis(lean(m_rng), vec3(0, 0, 1));
+            }
+        addInteractable("scratches", {-9.2f, y0 + 1.35f, 4.86f}, {5.0f, 1.1f, 0.1f}, [this](const std::string& sel) {
+            if (!sel.empty()) return tap();
+            look("Tally marks. Thousands. They stop partway along the wall.");
+        });
     }
 
     // ----- NPCs (section 7) ----------------------------------------------------------
 
-    void addPart(Rig& rig, MeshRef mesh, const Material& m, vec3 local, vec3 scale) {
-        Entity e = world().create();
-        world().add<MeshRenderer>(e, mesh, m);
-        rig.parts.push_back({e, Transform{local, quat(1, 0, 0, 0), scale}});
-    }
-
     void buildNpcs() {
-        // Wick: seven primitives.
+        // Wick, by the desk. His second body (one arm gone) is for the last scene.
         m_wick.position = {1.2f, 0.0f, -2.0f};
-        addPart(m_wick, m_cube, mat(0x1E232B), {-0.11f, 0.35f, 0}, {0.14f, 0.7f, 0.16f});
-        addPart(m_wick, m_cube, mat(0x1E232B), {0.11f, 0.35f, 0}, {0.14f, 0.7f, 0.16f});
-        addPart(m_wick, m_cube, mat(0x2C3440), {0, 1.05f, 0}, {0.45f, 0.7f, 0.25f});
-        addPart(m_wick, m_cube, mat(0x2C3440), {-0.29f, 1.08f, 0}, {0.1f, 0.6f, 0.12f});
-        addPart(m_wick, m_cube, mat(0x2C3440), {0.29f, 1.08f, 0}, {0.1f, 0.6f, 0.12f});
-        addPart(m_wick, m_sphere, mat(0xC8B8A0), {0, 1.58f, 0}, vec3(0.32f));
-        addPart(m_wick, m_cube, glow(0xFFE0B0, 1.0f), {0, 1.15f, -0.13f}, vec3(0.07f));
+        addModelPart(m_wick, "wick", {0, 0, 0}, {0, 0.875f, 0}, {0.5f, 1.75f, 0.3f}, 0x2C3440);
+        addModelPart(m_wick, "wick_onearm", {0, 0, 0}, {0, 0.875f, 0}, {0.4f, 1.75f, 0.3f}, 0x2C3440);
+        setVisible(m_wick.parts[1].e, false);
         m_wickLight = light({0, 0, 0}, 0xFFE0B0, 0.4f, 2.5f, 0.06f, 3.0f);
-        addInteractable("wick", span({0.85f, 0.0f, -2.35f}, {1.55f, 1.8f, -1.65f}), [this](const std::string& sel) { talkTo(m_wickDef, sel); });
+        m_wickTalk = addInteractableSphere("wick", {0, 0, 0}, 0.5f, [this](const std::string& sel) { talkTo(m_wickDef, sel); }).collider;
+        m_wickSolid = solid({0, 0, 0}, {0.5f, 1.8f, 0.5f});
+        placeWick();
 
-        // Tallow: four primitives, one arm, back to the room.
+        // Tallow at the range, back to the room, stirring with her one arm.
         m_tallow.position = {-8.9f, 0.0f, -3.0f};
         m_tallow.yaw = math::kPi * 0.5f; // faces west, toward the stove
-        addPart(m_tallow, m_cube, mat(0x8A7E5A), {0, 0.675f, 0}, {0.5f, 1.35f, 0.4f});
-        addPart(m_tallow, m_sphere, mat(0xB0A888), {0, 1.52f, 0}, vec3(0.34f));
-        addPart(m_tallow, m_cube, mat(0x8A7E5A), {0.3f, 1.0f, -0.12f}, {0.1f, 0.55f, 0.12f});
-        addPart(m_tallow, m_cube, glow(0xE0A030, 0.8f), {0, 1.0f, -0.21f}, vec3(0.07f));
+        addModelPart(m_tallow, "tallow", {0, 0, 0}, {0, 0.85f, 0}, {0.5f, 1.7f, 0.4f}, 0x8A7E5A);
+        addModelPart(m_tallow, "tallow_arm", {0.22f, 1.36f, 0.0f}, {-0.1f, -0.15f, -0.25f}, {0.1f, 0.4f, 0.5f}, 0x8A7E5A);
         m_tallowLight = light({0, 0, 0}, 0xE0A030, 0.35f, 2.5f, 0.08f, 2.0f);
-        addInteractable("tallow", span({-9.25f, 0.0f, -3.35f}, {-8.55f, 1.8f, -2.65f}), [this](const std::string& sel) { talkTo(m_tallowDef, sel); });
+        addInteractableSphere("tallow", m_tallow.position + vec3(0, 1.2f, 0), 0.5f, [this](const std::string& sel) { talkTo(m_tallowDef, sel); });
+        solid(m_tallow.position + vec3(0, 0.9f, 0), {0.5f, 1.8f, 0.56f});
 
-        defineDialogue();
+        // Snuff, what is left of it, on the first chair in the cellar.
+        vec3 c1 = chairPos(1);
+        m_snuff.position = c1 + vec3(0, 0.45f, 0);
+        m_snuff.yaw = yawToward(m_cellarCentre - c1);
+        addModelPart(m_snuff, "snuff", {0, 0, 0}, {0, 0.18f, 0}, {0.4f, 0.36f, 0.4f}, 0x141210);
+        // Snuff is soot: its smoke takes no light (the engine's specular would make it glint like stone).
+        if (auto* mr = world().tryGet<ModelRenderer>(m_snuff.parts[0].e))
+            for (ModelPart& part : mr->model->parts)
+                if (part.material.color.a < 0.99f) part.material.unlit = true;
+        applyRig(m_snuff);
+        m_snuffLight = light(m_snuff.position + vec3(0, 0.2f, 0) + glm::normalize(m_cellarCentre - c1) * 0.25f, 0xA01808, 0.3f, 2.5f, 0.2f, 0.35f);
+        addInteractableSphere("snuff", m_snuff.position + vec3(0, 0.25f, 0), 0.5f, [this](const std::string& sel) { talkTo(m_snuffDef, sel); });
+
+        // The newcomer waits outside until the last scene.
+        m_newcomer.position = {0.0f, 0.0f, 6.6f};
+        addModelPart(m_newcomer, "newcomer", {0, 0, 0}, {0, 0.925f, 0}, {0.6f, 1.85f, 0.3f}, 0xE8E4DC);
+        applyRig(m_newcomer);
+        setRigVisible(m_newcomer, false);
+        m_newcomerLight = light({0, 0, 0}, 0xE8E4DC, 0.7f, 4.5f, 0.02f, 1.0f);
+        world().get<PointLightComponent>(m_newcomerLight).enabled = false;
+    }
+
+    void placeWick() {
+        applyRig(m_wick);
+        world().get<Transform>(m_wickTalk).position = m_wick.position + vec3(0, 1.2f, 0);
+        world().get<Transform>(m_wickSolid).position = m_wick.position + vec3(0, 0.9f, 0);
     }
 
     void defineDialogue() {
         auto seqAtLeast = [](int n) { return [n](const GameState& s) { return s.seq() >= n; }; };
+        auto dawn = [](const GameState& s) { return s.get("rung_out") && s.seq() < 9; };
+        auto node = [](std::string id, std::function<bool(const GameState&)> when, NodeMode mode, std::vector<std::string> lines,
+                       std::function<void()> effect = nullptr) {
+            return DialogueNode{std::move(id), std::move(when), mode, std::move(lines), std::move(effect)};
+        };
+        auto show = [&](std::vector<std::string> items, std::string id, std::vector<std::string> lines,
+                        std::function<bool(const GameState&)> when = nullptr, std::function<void()> effect = nullptr) {
+            return ShowRule{std::move(items), node(std::move(id), std::move(when), NodeMode::Normal, std::move(lines), std::move(effect))};
+        };
 
-        // ---- Wick
+        // ---- Wick (script 2.1)
         m_wickDef.name = "WICK";
         m_wickDef.color = rgb(0xFFE0B0);
         m_wickDef.blip = "blip_wick";
         m_wickDef.fallback = "Keep that.";
+        m_wickDef.fallbackId = "W_FALLBACK";
         m_wickDef.talk = {
-            {"W_SEATED", seqAtLeast(9), NodeMode::Cycle,
-             {"That's it, then.", "Flint.", "I would have stopped you. It doesn't count if I stop you.", "Go down. Your chair is cold. It warms."}},
-            {"W_HATCH", seqAtLeast(6), NodeMode::Once,
-             {"The hatch is open. I can feel the cold of it from here.", "My chair is down there. I have never sat in it."}},
-            {"W_ANSWERED", seqAtLeast(1), NodeMode::Once,
-             {"You answered it.", "Why would you answer it.", "Somebody has made up the seventh bed. I didn't make it up."}},
-            {"W_DAWN", [](const GameState& s) { return s.get("rung_out") && s.seq() < 9; }, NodeMode::Once,
-             {"Six. Door's open. Go on.", "Don't turn round on the causeway. Not for knocking."}},
-            {"W_INTRO", [](const GameState& s) { return !s.get("met_wick"); }, NodeMode::Normal,
-             {"You're the relief? Good.", "Fill the Lamp. Wind the clock. Ring out at six.", "Touch nothing else."},
-             [this] {
-                 m_state.give("can_empty");
-                 m_state.set("met_wick", 1);
-                 sfx("take");
-                 m_invTimer = 3.0f;
-             }},
-            {"W_IDLE", nullptr, NodeMode::Cycle,
-             {"Pale drum. In the pantry. The pale one.", "Two hundred and twelve nights. I keep a count. The others stopped.",
-              "If you hear knocking, it's the pipes.", "We don't have pipes.", "I can't tell you anything. It doesn't count if you're told."}},
+            node("W_SEATED", seqAtLeast(9), NodeMode::Cycle,
+                 {"That's it, then.", "Flint.", "I would have stopped you. It doesn't count if I stop you.", "Go down. Your chair is cold. It warms."}),
+            node("W_HATCH", seqAtLeast(6), NodeMode::Once,
+                 {"The hatch is open. I can feel the cold of it from here.", "My chair is down there. I have never sat in it."}),
+            node("W_LITTALK", seqAtLeast(5), NodeMode::Once,
+                 {"You're warmer. I can see it on you from across the hall.", "Put it out.",
+                  "...No. They don't go out. I'm sorry. I should have said that before you lit it.", "I couldn't have said that before you lit it."}),
+            node("W_FLINT", seqAtLeast(3), NodeMode::Once,
+                 {"I heard the book write. You can hear it from anywhere in the house.", "I'm not going to call you that.", "Ring out at six."}),
+            node("W_ANSWERED", seqAtLeast(1), NodeMode::Once,
+                 {"You answered it.", "Why would you answer it.", "Somebody has made up the seventh bed. I didn't make it up."}),
+            node("W_DAWN", dawn, NodeMode::Once, {"Six. Door's open. Go on.", "Don't turn round on the causeway. Not for knocking."}),
+            node("W_INTRO", [](const GameState& s) { return !s.get("met_wick"); }, NodeMode::Normal,
+                 {"You're the relief? Good.", "Fill the Lamp. Wind the clock. Ring out at six.", "Touch nothing else."},
+                 [this] {
+                     m_state.give("can_empty");
+                     m_state.set("met_wick", 1);
+                     sfx("take");
+                     m_invTimer = 3.0f;
+                 }),
+            node("W_LATE", seqAtLeast(6), NodeMode::Cycle,
+                 {"I'm not guarding it. I'm only standing here.", "Two hundred and twelve. I'm going to keep counting.",
+                  "Ring out. Go home. That's all the bell is for. That's all it is for.", "Don't touch them. They feel it."}),
+            node("W_MID", seqAtLeast(3), NodeMode::Cycle,
+                 {"I had a name before Wick. I kept it. Mostly.", "Peter. It's Peter.", "The rope has seven knots. Don't count them.",
+                  "I can't tell you anything. So I'm telling you nothing. Go home at six."}),
+            node("W_IDLE", nullptr, NodeMode::Cycle,
+                 {"Pale drum. In the pantry. The pale one.", "Two hundred and twelve nights. I keep a count. The others stopped.",
+                  "If you hear knocking, it's the pipes.", "We don't have pipes.", "I can't tell you anything. It doesn't count if you're told."}),
         };
-        auto wshow = [](std::vector<std::string> lines) { return DialogueNode{"", nullptr, NodeMode::Normal, std::move(lines)}; };
         m_wickDef.show = {
-            {"papers", wshow({"One night. That is what mine said."})},
-            {"can_empty", wshow({"Pale drum, then the Lamp. Then leave it alone."})},
-            {"can_full", wshow({"Pale drum, then the Lamp. Then leave it alone."})},
-            {"charcoal", wshow({"She gave you that. Of course she did."})},
-            {"lantern_unlit", wshow({"Where did you -- that was under a blanket.", "Put it back. Make the bed over it. Ring out at six."})},
-            {"lantern_named", wshow({"Flint. Who told you Flint?", "Nobody tells. That's the rule.", "Leave it cold. A cold lantern is only brass."})},
-            {"lantern_pale", wshow({"Flint. Who told you Flint?", "Nobody tells. That's the rule.", "Leave it cold. A cold lantern is only brass."})},
-            {"lantern_dark", wshow({"Flint. Who told you Flint?", "Nobody tells. That's the rule.", "Leave it cold. A cold lantern is only brass."})},
-            {"lantern_lit", wshow({"It took.", "They were all lit off the big one. Every one of us.", "Them. Every one of them."})},
-            {"snuff_tag", wshow({"It gave you its tag.", "Put it back.", "No. You can't, can you."})},
-            {"snuff_lantern", wshow({"Don't hold that up to me.", "That is all of it. That is the whole of Snuff, in there."})},
+            show({"papers"}, "W_PAPERS9", {"Relieving Snuff.", "Mine says Relieving: nobody. Still."}, seqAtLeast(9)),
+            show({"papers"}, "W_PAPERS", {"One night. That is what mine said."}),
+            show({"can_empty", "can_full"}, "W_CAN", {"Pale drum, then the Lamp. Then leave it alone."}),
+            show({"charcoal"}, "W_CHAR", {"She gave you that. Of course she did."}),
+            show({"lantern_unlit"}, "W_UNLIT", {"Where did you -- that was under a blanket.", "Put it back. Make the bed over it. Ring out at six."}),
+            show({"lantern_named", "lantern_pale", "lantern_dark"}, "W_NAMED",
+                 {"Flint. Who told you Flint?", "Nobody tells. That's the rule.", "Leave it cold. A cold lantern is only brass."}),
+            show({"lantern_lit"}, "W_LIT", {"It took.", "They were all lit off the big one. Every one of us.", "Them. Every one of them."}),
+            show({"snuff_tag"}, "W_TAG", {"It gave you its tag.", "Put it back.", "No. You can't, can you."}),
+            show({"snuff_lantern"}, "W_SNUFFL", {"Don't hold that up to me.", "That is all of it. That is the whole of Snuff, in there."}),
         };
 
-        nameShowNodes(m_wickDef, {{"papers", "W_PAPERS"}, {"can_empty", "W_CAN"}, {"can_full", "W_CAN"}, {"charcoal", "W_CHAR"},
-                                  {"lantern_unlit", "W_UNLIT"}, {"lantern_named", "W_NAMED"}, {"lantern_pale", "W_NAMED"},
-                                  {"lantern_dark", "W_NAMED"}, {"lantern_lit", "W_LIT"}, {"snuff_tag", "W_TAG"}, {"snuff_lantern", "W_SNUFFL"}});
-
-        // ---- Tallow
+        // ---- Tallow (script 2.2)
         m_tallowDef.name = "TALLOW";
         m_tallowDef.color = rgb(0xE0A030);
         m_tallowDef.blip = "blip_tallow";
         m_tallowDef.fallback = "That's yours, dear.";
+        m_tallowDef.fallbackId = "T_FALLBACK";
         m_tallowDef.talk = {
-            {"T_SEATED", seqAtLeast(9), NodeMode::Cycle,
-             {"There. Doesn't that sit better.", "Snuff has been so tired, dear.",
-              "I'm oldest now. Somebody will be thorough for me. Somebody always is."}},
-            {"T_ANSWERED", seqAtLeast(1), NodeMode::Once,
-             {"Did you knock back? Oh, you did. I felt it in the pots.", "That's manners.",
-              "The dormitory's through the hall, dear, if you're tired. You will be tired."}},
-            {"T_DAWN", [](const GameState& s) { return s.get("rung_out") && s.seq() < 9; }, NodeMode::Once,
-             {"Six already. You could go. Most do.", "Most."}},
-            {"T_INTRO", [](const GameState& s) { return !s.get("met_tallow"); }, NodeMode::Normal,
-             {"Relief. They do keep sending relief.", "It knocks in threes, you'll notice. Nobody answers.",
-              "It would be rude to answer, wouldn't it.", "Nobody's used Flint. I only mention it."},
-             [this] { m_state.set("met_tallow", 1); }},
-            {"T_IDLE", nullptr, NodeMode::Cycle,
-             {"It's not for you, dear. It's not soup.", "Wick still counts his nights. Sweet. I stopped at three thousand.",
-              "I can't tell you a thing. It doesn't count if I tell you.", "It knocks in threes. Nobody answers."}},
+            node("T_SEATED", seqAtLeast(9), NodeMode::Cycle,
+                 {"There. Doesn't that sit better.", "Snuff has been so tired, dear.",
+                  "I'm oldest now. Somebody will be thorough for me. Somebody always is."}),
+            node("T_HATCH", seqAtLeast(6), NodeMode::Once,
+                 {"There's the draught. Somebody rang the long way round.",
+                  "Snuff will want to see you. Snuff hasn't had company since before the causeway was stone.",
+                  "It's dark for company. Take your light."}),
+            node("T_LITTALK", seqAtLeast(5), NodeMode::Once,
+                 {"I can smell it on you. Black burns sweet, doesn't it.",
+                  "Wick never could stand the smell. He holds his breath when he passes the Row."}),
+            node("T_FLINT", seqAtLeast(3), NodeMode::Once,
+                 {"There you are, Flint.", "I heard the book. Sounds like a cat at a door, doesn't it.",
+                  "I always liked Flint. Hard little name. Makes sparks."}),
+            node("T_ANSWERED", seqAtLeast(1), NodeMode::Once,
+                 {"Did you knock back? Oh, you did. I felt it in the pots.", "That's manners.",
+                  "The dormitory's through the hall, dear, if you're tired. You will be tired."}),
+            node("T_DAWN", dawn, NodeMode::Once, {"Six already. You could go. Most do.", "Most."}),
+            node("T_INTRO", [](const GameState& s) { return !s.get("met_tallow"); }, NodeMode::Normal,
+                 {"Relief. They do keep sending relief.", "It knocks in threes, you'll notice. Nobody answers.",
+                  "It would be rude to answer, wouldn't it.", "Nobody's used Flint. I only mention it."},
+                 [this] { m_state.set("met_tallow", 1); }),
+            node("T_LATE", seqAtLeast(5), NodeMode::Cycle,
+                 {"Seven knots on that rope. Somebody tied the last one dark.", "Six is for the door, dear. I only mention it.",
+                  "I'll be next, you know. After Snuff.", "Somebody will have to be kind to me too."}),
+            node("T_MID", seqAtLeast(3), NodeMode::Cycle,
+                 {"The big Lamp drinks pale. The little ones are fussy.", "Six marks on the black cask. I keep the tally. I'm good with tallies.",
+                  "I can't tell you a thing. It doesn't count if I tell you."}),
+            node("T_IDLE", nullptr, NodeMode::Cycle,
+                 {"It's not for you, dear. It's not soup.", "Wick still counts his nights. Sweet. I stopped at three thousand.",
+                  "I can't tell you a thing. It doesn't count if I tell you.", "It knocks in threes. Nobody answers.",
+                  "Wick says it's the pipes. Bless him."}),
         };
         m_tallowDef.show = {
-            {"papers", wshow({"One night. Yes. They all say one."})},
-            {"can_empty", wshow({"Pale drum for the big one. Not the black. The black isn't for the Lamp."})},
-            {"can_full", wshow({"Pale drum for the big one. Not the black. The black isn't for the Lamp."})},
-            {"lantern_unlit",
-             DialogueNode{"T_UNLIT", nullptr, NodeMode::Normal,
-                          {"Blank tag. Poor thing doesn't know who it is.", "Wick won't lend his pen. Stove's full of charcoal, though.",
-                           "Charcoal writes."},
-                          [this] {
-                              if (m_state.seq() == 2 && !m_state.get("charcoal_given")) {
-                                  m_state.give("charcoal");
-                                  m_state.set("charcoal_given", 1);
-                                  sfx("take");
-                                  m_invTimer = 3.0f;
-                              }
-                          }}},
-            {"lantern_named", wshow({"Flint. Suits.", "The big Lamp drinks pale. The little ones never would.",
-                                     "Don't ask what's in the black cask. I render it. I don't name it."})},
-            {"lantern_pale", wshow({"Flint. Suits.", "The big Lamp drinks pale. The little ones never would.",
-                                    "Don't ask what's in the black cask. I render it. I don't name it."})},
-            {"lantern_dark", wshow({"Heavy, isn't it. For what it is.", "They were all lit the same place, dear."})},
-            {"lantern_lit", wshow({"Look at you. All lit up.", "Wick rings six and thinks that's all the bell knows.", "Six is for the door, dear."})},
-            {"snuff_tag", wshow({"Oh, it let go. Good for Snuff.", "Nothing leaves the Row without its tag. I tried once.",
-                                 "I used to have two of these."})},
-            {"snuff_lantern", wshow({"Careful. That's a person, more or less.", "Less."})},
+            show({"papers"}, "T_PAPERS9", {"Keeper. Oh, that's lovely. Somebody frame that."}, seqAtLeast(9)),
+            show({"papers"}, "T_PAPERS", {"One night. Yes. They all say one."}),
+            show({"can_empty", "can_full"}, "T_CAN", {"Pale drum for the big one. Not the black. The black isn't for the Lamp."}),
+            show({"charcoal"}, "T_CHAR", {"Writes lovely, charcoal.", "The book's got a line spare. I only mention it."},
+                 [](const GameState& s) { return s.seq() < 3; }),
+            show({"lantern_unlit"}, "T_UNLIT",
+                 {"Blank tag. Poor thing doesn't know who it is.", "Wick won't lend his pen. Stove's full of charcoal, though.", "Charcoal writes."},
+                 nullptr,
+                 [this] {
+                     if (m_state.seq() == 2 && !m_state.get("charcoal_given")) {
+                         m_state.give("charcoal");
+                         m_state.set("charcoal_given", 1);
+                         sfx("take");
+                         m_invTimer = 3.0f;
+                     }
+                 }),
+            show({"lantern_named", "lantern_pale"}, "T_NAMED",
+                 {"Flint. Suits.", "The big Lamp drinks pale. The little ones never would.",
+                  "Don't ask what's in the black cask. I render it. I don't name it."}),
+            show({"lantern_dark"}, "T_DARK", {"Heavy, isn't it. For what it is.", "They were all lit the same place, dear."}),
+            show({"lantern_lit"}, "T_LIT", {"Look at you. All lit up.", "Wick rings six and thinks that's all the bell knows.", "Six is for the door, dear."}),
+            show({"snuff_tag"}, "T_TAG",
+                 {"Oh, it let go. Good for Snuff.", "Nothing leaves the Row without its tag. I tried once.", "I used to have two of these."}),
+            show({"snuff_lantern"}, "T_SNUFFL", {"Careful. That's a person, more or less.", "Less."}),
         };
-        nameShowNodes(m_tallowDef, {{"papers", "T_PAPERS"}, {"can_empty", "T_CAN"}, {"can_full", "T_CAN"}, {"lantern_unlit", "T_UNLIT"},
-                                    {"lantern_named", "T_NAMED"}, {"lantern_pale", "T_NAMED"}, {"lantern_dark", "T_DARK"},
-                                    {"lantern_lit", "T_LIT"}, {"snuff_tag", "T_TAG"}, {"snuff_lantern", "T_SNUFFL"}});
+        // "I used to have two of these.": the arm lifts.
+        for (auto& rule : m_tallowDef.show)
+            if (rule.node.id == "T_TAG")
+                rule.node.onLine = [this](size_t line) {
+                    if (line != 2) return;
+                    tween(1.2f, [this](float t) { m_tallowArmLift = t; });
+                    after(2.6f, [this] { tween(1.6f, [this](float t) { m_tallowArmLift = 1.0f - t; }); });
+                };
 
-        // ---- Snuff: a whisper at 12 characters a second. Its rules are in talkToSnuff().
+        // ---- Snuff: a whisper at 12 characters a second (script 2.3)
         m_snuffDef.name = "SNUFF";
-        m_snuffDef.color = rgb(0xA01808);
+        m_snuffDef.color = rgb(0xC02818);
         m_snuffDef.blip = "blip_snuff";
         m_snuffDef.charsPerSecond = 12.0f;
         m_snuffDef.fallback = "...";
-    }
+        m_snuffDef.fallbackId = "S_FALLBACK";
+        auto first = [](const GameState& s) { return s.seq() == 6 && s.has("lantern_lit"); };
+        auto firstEffect = [this] {
+            m_state.give("snuff_tag");
+            sfx("take");
+            m_invTimer = 3.0f;
+            advance(7);
+        };
+        const std::vector<std::string> firstLines = {"...relief.", "...six. always six.", "...take. mine."};
+        m_snuffDef.talk = {
+            node("S_FIRST", first, NodeMode::Normal, firstLines, firstEffect),
+            node("S_WAIT", seqAtLeast(7), NodeMode::Cycle, {"...tired.", "...count them.", "...six.", "...marsh.", "...was. marsh."}),
+        };
+        m_snuffDef.show = {
+            show({"lantern_lit"}, "S_FIRST", firstLines, first, firstEffect),
+            show({"snuff_lantern"}, "S_RELIEVED", {"...relieved."}, [](const GameState& s) { return s.seq() == 9; },
+                 [this] {
+                     cutSnuffLeaves();
+                     advance(10);
+                 }),
+            show({"snuff_lantern"}, "S_NOTYET", {"...not yet. six. always six."}, [](const GameState& s) { return s.seq() == 8; }),
+        };
+        for (auto& rule : m_snuffDef.show)
+            if (rule.node.id == "S_NOTYET")
+                rule.node.onLine = [this](size_t line) {
+                    if (line == 0) sfx("hiss", 0.6f);
+                };
 
-    static void nameShowNodes(NpcDef& npc, const std::map<std::string, std::string>& ids) {
-        for (auto& [item, node] : npc.show) {
-            auto it = ids.find(item);
-            if (node.id.empty() && it != ids.end()) node.id = it->second;
-        }
+        // ---- Flint: the player, in the last scene only (script 2.4)
+        m_flintDef.name = "FLINT";
+        m_flintDef.color = rgb(0xFFD9A0);
+        m_flintDef.blip = "blip_wick";
     }
 
     // ----- interaction rules (section 11.4 / 11.5) ------------------------------------
 
     void interact(Interactable& it) {
-        if (!it.enabled) return;
+        if (!world().get<Collider>(it.collider).enabled) return;
         it.use(m_state.selectedItem());
+    }
+
+    void setFrontDoor(bool open, float seconds) {
+        m_frontDoorOpen = open;
+        m_frontDoorMoving = true;
+        world().get<Collider>(m_frontDoorSolid).enabled = !open;
+        Interactable* it = findInteractable("front_door");
+        world().get<Transform>(it->collider).position = open ? vec3(-0.6f, 1.1f, 4.35f) : vec3(0, 1.1f, 5.0f);
+        world().get<Collider>(it->collider).halfExtents = open ? vec3(0.15f, 1.1f, 0.6f) : vec3(0.6f, 1.1f, 0.18f);
+        // A new swing replaces one still in progress (the door shuts behind you while it is still opening).
+        m_tw.cancel(m_frontDoorTween);
+        m_tw.cancel(m_frontDoorTimer);
+        float from = m_frontDoor.yaw, to = open ? math::kPi * 0.5f : 0.0f;
+        m_frontDoorTween = tween(seconds, [this, from, to](float t) { m_frontDoor.yaw = math::lerp(from, to, t); });
+        m_frontDoorTimer = m_tw.after(seconds, [this] { m_frontDoorMoving = false; });
+    }
+
+    void useFrontDoor() {
+        if (m_frontDoorMoving) return;
+        bool mayOpen = !m_state.get("entered") || (m_state.get("rung_out") && m_state.seq() < 9 && !m_state.get("door_barred"));
+        if (mayOpen && !m_frontDoorOpen) {
+            sfx("door_creak");
+            setFrontDoor(true, 1.2f);
+            return;
+        }
+        if (m_state.get("door_barred")) return sfx("door_rattle");
+        tap();
+    }
+
+    void dropBar() {
+        after(0.5f, [this] {
+            sfx("bar_drop", 0.8f);
+            setVisible(m_doorBar, true);
+        });
+    }
+
+    // Position triggers (section 11.7), checked every fixed step.
+    void checkTriggers() {
+        if (m_mode != Mode::Play) return;
+        vec3 p = m_player.feet();
+        if (!m_state.get("entered") && p.y > -1.0f && std::abs(p.x) < 4.0f && p.z > 3.0f && p.z < 4.5f) {
+            // You have stepped in: the door shuts and bars behind you.
+            m_state.set("entered", 1);
+            m_state.set("door_barred", 1);
+            if (m_frontDoorOpen) setFrontDoor(false, 0.4f);
+            after(0.35f, [this] { sfx("door_slam", 0.9f); });
+            dropBar();
+            m_knockTimer = 14.0f;
+        }
+        if (p.z >= 24.0f) {
+            if (m_state.get("rung_out") && m_state.seq() < 9) return endA();
+            // The causeway loops: you walk out of the fog toward the house again.
+            m_player.setPosition({p.x, 0.0f, 16.0f});
+            m_player.setYawPitch(m_player.yaw() + math::kPi, m_player.pitch());
+            environment.fogEnd = 1.5f;
+        }
     }
 
     void useHatch() {
@@ -889,17 +1285,48 @@ private:
             after(2.0f, [this] { sfx("knock1", 0.4f); });
             return;
         }
+        if (seq <= 9 && m_hatchOpen) return travel({-11.0f, kCellarY, -2.0f}, math::radians(-135.0f), -0.1f);
         sfx("clunk");
     }
 
+    void setHatch(bool open, float seconds) {
+        m_hatchOpen = open;
+        if (open) setVisible(m_hatchOpening, true);
+        world().get<Collider>(m_hatchLidSolid).enabled = open;
+        m_tw.cancel(m_hatchTween);
+        float from = m_hatchLid.pitch, to = open ? -math::radians(100.0f) : 0.0f;
+        m_hatchTween = tween(seconds, [this, from, to](float t) { m_hatchLid.pitch = math::lerp(from, to, t); });
+        if (!open) after(seconds, [this] { setVisible(m_hatchOpening, false); });
+    }
+
+    // Fade out, move, fade in: the ladder between the pantry and the cellar.
+    void travel(vec3 feet, float yaw, float pitch) {
+        if (m_mode != Mode::Play) return;
+        m_mode = Mode::Cutscene;
+        sfx("step_wood_2", 0.5f, 0.8f);
+        drive(m_fadeTween, m_fade, 1.0f, 0.6f);
+        after(0.3f, [this] { sfx("step_wood_3", 0.5f, 0.75f); });
+        after(0.65f, [this, feet, yaw, pitch] {
+            m_player.setPosition(feet);
+            m_player.setYawPitch(yaw, pitch);
+            applyAreaImmediate(areaAt(feet));
+            onAreaChanged();
+            sfx("step_wood_1", 0.5f, 0.7f);
+            drive(m_fadeTween, m_fade, 0.0f, 0.6f);
+            m_mode = Mode::Play;
+        });
+    }
+
     void useBed7(const std::string& sel) {
-        if (m_state.seq() >= 1 && !m_state.get("bed_open") && sel.empty()) {
+        int seq = m_state.seq();
+        if (seq >= 1 && !m_state.get("bed_open") && sel.empty()) {
             sfx("blanket");
             m_state.set("bed_open", 1);
             vec3 b0 = world().get<Transform>(m_bed7Blanket).position;
             vec3 l0 = world().get<Transform>(m_bed7Lump).position;
             tween(0.7f, [this, b0, l0](float t) {
                 world().get<Transform>(m_bed7Blanket).position = b0 + vec3(-0.6f * t, 0.0f, 0.0f);
+                world().get<Transform>(m_bed7Blanket).scale = vec3(1.25f - 0.6f * t, 0.05f + 0.05f * t, 0.78f);
                 world().get<Transform>(m_bed7Lump).position = l0 + vec3(-0.6f * t, 0.0f, 0.0f);
             });
             after(0.4f, [this] {
@@ -908,7 +1335,7 @@ private:
             });
             return;
         }
-        if (m_state.get("bed_open") && m_state.seq() == 1 && sel.empty()) {
+        if (m_state.get("bed_open") && seq == 1 && sel.empty()) {
             setVisible(m_bed7Lantern, false);
             m_state.give("lantern_unlit");
             m_invTimer = 3.0f;
@@ -916,7 +1343,9 @@ private:
             advance(2);
             return;
         }
-        if (m_state.seq() == 0) return look("A bare frame. No mattress.");
+        if (!sel.empty()) return tap();
+        if (seq == 0) return look("A bare frame. No mattress.");
+        if (seq >= 2) return look("Made up. Turned down. The pillow has a dent in it the shape of your head.");
         tap();
     }
 
@@ -937,6 +1366,37 @@ private:
         openPanel([this, seq] { return ledgerText(seq >= 3); });
     }
 
+    void useCask(const std::string& sel) {
+        int seq = m_state.seq();
+        if (seq == 3 && (sel == "lantern_named" || sel == "lantern_pale")) {
+            // The lid slides aside for the pour and back again, one mark heavier.
+            tween(0.8f, [this](float t) { m_caskLid.position.x = -9.6f + 0.3f * t; });
+            after(2.2f, [this] { tween(0.8f, [this](float t) { m_caskLid.position.x = -9.3f - 0.3f * t; }); });
+            sfx("pour_dark");
+            m_state.swap(sel, "lantern_dark");
+            setVisible(m_caskTally7, true);
+            after(2.0f, [this] { advance(4); });
+            return;
+        }
+        if (sel == "can_empty" || sel == "can_full") return sfx("hiss");
+        if (sel.empty()) return look(seq < 4 ? "Six tally marks on the lid, cut years apart." : "Seven tally marks. The last one is fresh.");
+        sfx("clunk");
+    }
+
+    void setLamp(float seconds, float base, float flicker, float emissive, unsigned color) {
+        float b0 = world().get<LightCtl>(m_lampLight).base, f0 = world().get<LightCtl>(m_lampLight).flicker;
+        vec3 c0 = world().get<PointLightComponent>(m_lampLight).color, c1 = rgb(color);
+        vec3 e0 = world().get<MeshRenderer>(m_lampSphere).material.emissive, e1 = rgb(color) * emissive;
+        m_tw.cancel(m_lampTween);
+        m_lampTween = tween(seconds, [=, this](float t) {
+            auto& l = world().get<LightCtl>(m_lampLight);
+            l.base = math::lerp(b0, base, t);
+            l.flicker = math::lerp(f0, flicker, t);
+            world().get<PointLightComponent>(m_lampLight).color = glm::mix(c0, c1, t);
+            world().get<MeshRenderer>(m_lampSphere).material.emissive = glm::mix(e0, e1, t);
+        });
+    }
+
     void useLamp(const std::string& sel) {
         int seq = m_state.seq();
         bool fed = m_state.get("lamp_fed");
@@ -945,14 +1405,7 @@ private:
             m_state.take("can_full");
             setVisible(m_canOnPlinth, true);
             m_state.set("lamp_fed", 1);
-            auto& lc = world().get<LightCtl>(m_lampLight);
-            float b0 = lc.base;
-            tween(2.0f, [this, b0](float t) {
-                auto& l = world().get<LightCtl>(m_lampLight);
-                l.base = math::lerp(b0, 2.2f, t);
-                l.flicker = math::lerp(0.3f, 0.03f, t);
-                world().get<MeshRenderer>(m_lampSphere).material.emissive = rgb(0xFFD070) * math::lerp(0.6f, 1.2f, t);
-            });
+            setLamp(2.0f, seq >= 9 ? 1.2f : 2.2f, 0.03f, 1.2f, 0xFFD070);
             return;
         }
         if (sel == "can_empty") return sfx("clunk");
@@ -962,8 +1415,8 @@ private:
                 m_state.swap("lantern_dark", "lantern_lit");
                 after(0.6f, [this] { advance(5); });
             } else {
-                auto& lc = world().get<LightCtl>(m_lampLight);
-                float b0 = lc.base;
+                // The Lamp gutters: it has nothing to spare.
+                float b0 = world().get<LightCtl>(m_lampLight).base;
                 tween(0.3f, [this, b0](float t) { world().get<LightCtl>(m_lampLight).base = math::lerp(b0, 0.2f, t); });
                 after(0.3f, [this, b0] {
                     tween(0.7f, [this, b0](float t) { world().get<LightCtl>(m_lampLight).base = math::lerp(0.2f, b0, t); });
@@ -980,22 +1433,63 @@ private:
             });
             return;
         }
+        if (sel.empty()) return look(fed ? "It drinks. You can hear it drink." : "Warm. The only warm thing in the house.");
+        tap();
+    }
+
+    void useRow(int n, const std::string& sel) {
+        int seq = m_state.seq();
+        if (n == 7 && seq < 9) {
+            if (sel == "lantern_lit" && seq == 8) {
+                // Step 9: your lantern takes the seventh place. There is no undoing it.
+                m_state.take("lantern_lit");
+                setVisible(m_rowBody[6], true);
+                setVisible(m_rowFlame[6], true);
+                sfx("take");
+                advance(9);
+                return;
+            }
+            if (sel == "lantern_lit") {
+                // The Row holds six: it rests a moment and slides back into your hand.
+                if (m_rowBusy) return;
+                m_rowBusy = true;
+                setVisible(m_rowBody[6], true);
+                setVisible(m_rowFlame[6], true);
+                after(0.6f, [this] {
+                    setVisible(m_rowBody[6], false);
+                    setVisible(m_rowFlame[6], false);
+                    sfx("clunk");
+                    m_rowBusy = false;
+                });
+                return;
+            }
+            return tap();
+        }
+        if (n == 1 && sel == "snuff_tag" && seq == 7) {
+            m_state.take("snuff_tag");
+            setVisible(m_rowBody[0], false);
+            setVisible(m_rowFlame[0], false);
+            setInteractableEnabled("row_1", false);
+            m_state.give("snuff_lantern");
+            m_invTimer = 3.0f;
+            sfx("take");
+            advance(8);
+            return;
+        }
+        if (sel.empty()) {
+            sfx("sting", 0.7f);
+            m_flash = 0.6f;
+            return;
+        }
+        if (sel == "snuff_tag") return sfx("hiss");
         tap();
     }
 
     void pullBell() {
         int seq = m_state.seq();
         if (seq >= 9) return sfx("clunk");
-        if (m_state.get("six_reached") && !m_state.get("rung_out")) {
-            // Ring out at six (the full dawn and the open front door arrive in milestone 2).
-            m_state.set("rung_out", 1);
-            m_state.set("door_barred", 0);
-            sfx("bell_six");
-            after(1.0f, [this] { sfx("bar_lift"); });
-            app().audio().stopMusic(2.0f);
-            after(2.0f, [this] { app().audio().playMusic(sound("mus_dawn"), currentMusicVolume(), 2.0f); });
-            return;
-        }
+        if (m_bellBusy) return;
+        if (m_state.get("six_reached") && !m_state.get("rung_out")) return ringOut();
         int count = (m_time - m_lastBellPull <= 3.0f) ? m_state.get("bell_count") + 1 : 1;
         m_lastBellPull = m_time;
         bool armed = seq == 5 && m_state.has("lantern_lit");
@@ -1007,15 +1501,36 @@ private:
         }
         m_state.set("bell_count", 0);
         if (armed) {
-            // Step 6 (the open hatch and the cellar arrive in milestone 3).
+            // Step 6: seven for the seat. The bolt slides and the hatch swings open.
+            m_bellBusy = true;
             sfx("bell_seven");
             after(2.0f, [this] { sfx("bolt"); });
-            after(2.6f, [this] { sfx("hatch_open"); });
-            after(3.0f, [this] { advance(6); });
+            after(2.6f, [this] {
+                sfx("hatch_open");
+                setHatch(true, 1.5f);
+            });
+            after(3.0f, [this] {
+                m_bellBusy = false;
+                advance(6);
+            });
         } else {
             sfx("clunk");
             after(0.5f, [this] { sfx("hiss", 0.5f); });
         }
+    }
+
+    // Ring out at six: the door unbars and dawn comes up over the flat (section 9, ending A).
+    void ringOut() {
+        m_state.set("rung_out", 1);
+        m_state.set("door_barred", 0);
+        m_state.set("bell_count", 0);
+        sfx("bell_six");
+        after(1.0f, [this] {
+            sfx("bar_lift");
+            setVisible(m_doorBar, false);
+        });
+        drive(m_dawnTween, m_dawn, 1.0f, 20.0f);
+        refreshMusic();
     }
 
     // advance n: set seq, play the "right" cue, fire on_seq n (section 11.1, 11.7).
@@ -1025,22 +1540,18 @@ private:
         m_dipTimer = 0.4f;
         SD_INFO("RELIEF: seq -> {}", n);
         onSeq(n);
+        refreshMusic();
     }
 
     void onSeq(int n) {
         // Snuff's lantern on the Row dims a little with every step.
-        if (n < 8) {
-            auto& flame = world().get<MeshRenderer>(m_rowFlames[0]).material;
-            flame.emissive = rgb(0xA01808) * std::max(0.1f, 0.5f - 0.04f * n);
-        }
+        if (n < 8) setEmissive(m_rowFlame[0], rgb(0xA01808) * std::max(0.1f, 0.5f - 0.04f * n));
         switch (n) {
         case 1: {
-            for (Entity e : {m_bed7Mattress, m_bed7Blanket, m_bed7Lump}) setVisible(e, true);
-            Entity f = m_rowFlames[0];
-            tween(0.2f, [this, f](float t) { world().get<MeshRenderer>(f).material.emissive = rgb(0xA01808) * math::lerp(0.46f, 1.5f, t); });
-            after(0.2f, [this, f] {
-                tween(0.8f, [this, f](float t) { world().get<MeshRenderer>(f).material.emissive = rgb(0xA01808) * math::lerp(1.5f, 0.46f, t); });
-            });
+            for (Entity e : {m_bed7Mattress, m_bed7Pillow, m_bed7Blanket, m_bed7Lump}) setVisible(e, true);
+            Entity f = m_rowFlame[0];
+            tween(0.2f, [this, f](float t) { setEmissive(f, rgb(0xA01808) * math::lerp(0.46f, 1.5f, t)); });
+            after(0.2f, [this, f] { tween(0.8f, [this, f](float t) { setEmissive(f, rgb(0xA01808) * math::lerp(1.5f, 0.46f, t)); }); });
             break;
         }
         case 2: {
@@ -1048,37 +1559,258 @@ private:
             tween(3.0f, [this, c0, c1](float t) { world().get<PointLightComponent>(m_dormLight).color = glm::mix(c0, c1, t); });
             break;
         }
-        case 5: {
-            auto& lc = world().get<LightCtl>(m_lampLight);
-            float b0 = lc.base;
-            vec3 c0 = rgb(0xFFD070), c1 = rgb(0xD8D060);
-            tween(2.0f, [this, b0, c0, c1](float t) {
-                world().get<LightCtl>(m_lampLight).base = math::lerp(b0, 1.6f, t);
-                world().get<PointLightComponent>(m_lampLight).color = glm::mix(c0, c1, t);
-            });
-            app().audio().stopMusic(2.0f);
-            after(2.0f, [this] { app().audio().playMusic(sound("mus_lit"), currentMusicVolume(), 2.0f); });
-            m_hallFogEnd = 20.0f;
-            m_carriedLight = light(camera.position, 0xFFD9A0, 1.2f, 7.0f, 0.02f, 5.0f);
+        case 5:
+            setLamp(2.0f, 1.6f, 0.03f, 1.0f, 0xD8D060);
+            drive(m_fogTween, m_hallFogEnd, 20.0f, 5.0f);
+            break;
+        case 6: m_wickMovePending = true; break; // he moves while you are in another room
+        case 8: {
+            float b0 = world().get<LightCtl>(m_rowGlowB).base;
+            tween(1.0f, [this, b0](float t) { world().get<LightCtl>(m_rowGlowB).base = b0 * (1.0f - t); });
+            after(1.0f, [this] { world().get<PointLightComponent>(m_rowGlowB).enabled = false; });
+            break;
+        }
+        case 9: {
+            // Point of no return: the door bars, dawn drains away, the clock goes back to 5:40.
+            m_state.set("door_barred", 1);
+            if (m_frontDoorOpen) setFrontDoor(false, 0.3f);
+            after(0.3f, [this] { sfx("door_slam"); });
+            dropBar();
+            drive(m_dawnTween, m_dawn, 0.0f, 4.0f);
+            m_state.set("clock_min", 340);
+            setClockHands(340);
+            drive(m_fogTween, m_hallFogEnd, 12.0f, 4.0f);
+            setLamp(4.0f, 1.2f, 0.03f, 0.8f, 0xD8D060);
+            setVisible(m_coat7, true);
+            if (m_wickMovePending) moveWickToRow();
             break;
         }
         default: break;
         }
     }
 
+    void moveWickToRow() {
+        m_wickMovePending = false;
+        m_wick.position = {-3.0f, 0.0f, 0.6f};
+        m_wick.yaw = math::kPi * 0.5f;
+        placeWick();
+    }
+
+    // ----- step 10: Snuff leaves (section 11.5, cut_snuff_leaves) ---------------------
+
+    void cutSnuffLeaves() {
+        m_lockMove = true;
+        setInteractableEnabled("snuff", false);
+        sfx("breath");
+        Entity body = m_snuff.parts[0].e;
+        tween(3.0f, [this, body](float t) {
+            if (auto* mr = world().tryGet<ModelRenderer>(body)) mr->tint.a = 1.0f - t;
+            if (auto* mr = world().tryGet<MeshRenderer>(body)) mr->material.color.a = 1.0f - t;
+        });
+        after(3.0f, [this] { setRigVisible(m_snuff, false); });
+        after(1.0f, [this] {
+            // Its lantern goes with it: a red light climbing the ladder.
+            m_state.take("snuff_lantern");
+            vec3 p0 = world().get<Transform>(m_snuffLight).position, p1{-11.0f, kCellarY + 2.1f, -2.7f};
+            world().get<LightCtl>(m_snuffLight).base = 0.6f;
+            tween(3.0f, [this, p0, p1](float t) {
+                vec3 p = glm::mix(p0, p1, t);
+                p.y = math::lerp(p0.y, p1.y, t * t); // along the floor first, then up
+                world().get<Transform>(m_snuffLight).position = p;
+            });
+            after(3.0f, [this] { world().get<PointLightComponent>(m_snuffLight).enabled = false; });
+        });
+        // Overhead: footsteps, the bar lifting, the door, the wind, the bar again.
+        for (int i = 0; i < 6; ++i) after(4.0f + 0.5f * i, [this, i] { sfx("step_wood_" + std::to_string(1 + i % 4), 0.5f, 0.85f); });
+        after(7.0f, [this] { sfx("bar_lift", 0.7f); });
+        after(7.6f, [this] { sfx("door_creak", 0.6f); });
+        after(7.8f, [this] { sfx("gust", 0.7f); });
+        after(8.6f, [this] { sfx("door_slam", 0.7f); });
+        after(9.0f, [this] {
+            sfx("bar_drop", 0.7f);
+            sfx("clunk");
+            setHatch(false, 0.3f);
+            // The seventh chair begins to glow.
+            auto& pl = world().get<PointLightComponent>(m_chair7Light);
+            pl.enabled = true;
+            tween(4.0f, [this](float t) { world().get<LightCtl>(m_chair7Light).base = 0.5f * t; });
+            m_lockMove = false;
+        });
+    }
+
+    // ----- endings (section 9) ----------------------------------------------------------
+
+    void showCardLine(float at, const std::string& text, float hold = 3.0f) {
+        after(at, [this, text, hold] {
+            m_cardText = text;
+            m_cardTextA = 0.0f;
+            m_tw.to(m_cardTextA, 1.0f, 0.5f);
+            after(hold - 0.5f, [this] { m_tw.to(m_cardTextA, 0.0f, 0.5f); });
+        });
+    }
+
+    // Ending A, "Relieved": you rang out at six and walked off down the causeway.
+    void endA() {
+        if (m_ending) return;
+        m_ending = 'A';
+        m_mode = Mode::Cutscene;
+        SD_INFO("RELIEF: ending A");
+        m_whiteColor = rgb(0x9A9488);
+        m_tw.to(m_white, 1.0f, 3.0f);
+        app().audio().fadeMusicTo(0.35f * currentMusicVolume(), 3.0f);
+        app().audio().fadeAmbienceTo(0.15f, 3.0f);
+        float t = 3.0f;
+        after(t, [this] {
+            m_card = true;
+            m_white = 0.0f;
+        });
+        t += 0.5f;
+        for (const char* line : {"You were relieved at six.", "You did not look back.", "Behind you: six small lights and one large one."}) {
+            showCardLine(t, line);
+            t += 3.0f;
+        }
+        if (m_state.seq() >= 1) {
+            // The only hint that there was more.
+            after(t + 0.3f, [this] { sfx("knock3", 0.3f); });
+            showCardLine(t + 2.2f, "Something knocks three times. Nobody answers.");
+            t += 5.2f;
+        }
+        after(t + 0.5f, [this] {
+            m_cardText.clear();
+            m_cardTitle = "RELIEF";
+            m_tw.to(m_cardTitleA, 1.0f, 1.5f);
+            app().audio().stopMusic(4.0f);
+            app().audio().stopAmbience(4.0f);
+        });
+        after(t + 4.5f, [this] { m_endDone = true; });
+    }
+
+    // Ending B, "Relief": step 11. You sit.
+    void endB() {
+        if (m_ending) return;
+        m_ending = 'B';
+        advance(11);
+        SD_INFO("RELIEF: ending B");
+        m_mode = Mode::Cutscene;
+        m_state.selected = -1;
+
+        // The camera settles into the seventh chair, facing the ring.
+        vec3 chair = chairPos(7);
+        vec3 p0 = camera.position, p1 = chair + vec3(0, 1.12f, 0) + glm::normalize(m_cellarCentre - chair) * 0.08f;
+        quat r0 = camera.rotation;
+        m_seatBaseYaw = yawToward(m_cellarCentre - chair);
+        m_seatYaw = 0.0f;
+        m_seatPitch = -0.14f;
+        quat r1 = math::fromYawPitch(m_seatBaseYaw, m_seatPitch);
+        m_camBlend = true;
+        m_camPos = p0;
+        m_camRot = r0;
+        tween(1.5f, [this, p0, p1, r0, r1](float t) {
+            m_camPos = glm::mix(p0, p1, t);
+            m_camRot = glm::slerp(r0, r1, t);
+        });
+        after(1.5f, [this] {
+            m_camBlend = false;
+            m_mode = Mode::Seated;
+        });
+        // The chair's glow rises until the ash on chairs 2 to 4 can just be seen.
+        tween(7.5f, [this](float t) {
+            world().get<LightCtl>(m_chair7Light).base = math::lerp(0.5f, 1.5f, t);
+            world().get<PointLightComponent>(m_chair7Light).radius = math::lerp(3.0f, 7.5f, t);
+        });
+        // Fade to black. The clock ticks faster, then stops.
+        after(7.5f, [this] { drive(m_fadeTween, m_fade, 1.0f, 4.0f); });
+        float tick = 7.5f, gap = 0.8f;
+        for (int i = 0; i < 12; ++i) {
+            after(tick, [this, i] { sfx("clock_tick", 0.7f, i % 2 ? 1.0f : 0.94f); });
+            tick += gap;
+            gap = std::max(0.12f, gap * 0.8f);
+        }
+        after(12.0f, [this] { endBHall(); });
+    }
+
+    // The last scene: time has passed. You stand where Wick stood. Someone knocks.
+    void endBHall() {
+        m_mode = Mode::LookOnly;
+        m_endScene = true;
+        m_player.setPosition({1.2f, 0.0f, -2.0f});
+        m_player.lookAt({-0.4f, 1.45f, 4.5f});
+        applyAreaImmediate(areaAt(m_player.feet()));
+        onAreaChanged();
+        m_skipLook = 2;
+
+        // Wick stands one place further along the Row, with one arm fewer.
+        setVisible(m_wick.parts[0].e, false);
+        setVisible(m_wick.parts[1].e, true);
+        m_wick.position = {-3.0f, 0.0f, 1.3f};
+        m_wick.yaw = math::kPi * 0.5f;
+        placeWick();
+
+        after(1.0f, [this] { drive(m_fadeTween, m_fade, 0.0f, 2.5f); });
+        after(5.5f, [this] { sfx("knock3", 1.0f); });
+        after(8.0f, [this] {
+            sfx("bar_lift");
+            setVisible(m_doorBar, false);
+        });
+        after(8.8f, [this] {
+            sfx("door_creak");
+            sfx("gust", 0.8f);
+            setFrontDoor(true, 1.6f);
+            // Fog rolls in.
+            drive(m_fogTween, m_hallFogEnd, 6.0f, 2.0f);
+            after(4.0f, [this] { drive(m_fogTween, m_hallFogEnd, 9.0f, 4.0f); });
+        });
+        after(10.2f, [this] {
+            // The newcomer: crisp, pale, more of a person than anyone in the house.
+            setRigVisible(m_newcomer, true);
+            world().get<PointLightComponent>(m_newcomerLight).enabled = true;
+            tween(4.0f, [this](float t) { m_newcomer.position.z = math::lerp(6.6f, 2.6f, t); });
+            for (int i = 0; i < 7; ++i) after(0.3f + 0.55f * i, [this, i] { sfx("step_wood_" + std::to_string(1 + i % 4), 0.5f); });
+        });
+        after(15.2f, [this] {
+            playLines(m_flintDef, {"You're the relief? Good.", "Fill the Lamp. Wind the clock. Ring out at six.", "Touch nothing else."},
+                      [this] { endBCard(); }, "END_FLINT", 0, true);
+        });
+    }
+
+    void endBCard() {
+        // The figure's head turns toward the Row. A beat. Black.
+        tween(1.4f, [this](float t) { m_newcomer.yaw = math::radians(62.0f) * t; });
+        after(3.4f, [this] {
+            m_card = true;
+            m_mode = Mode::Cutscene;
+            app().audio().stopMusic(0.0f);
+            app().audio().stopAmbience(0.0f);
+            app().audio().stopAllSounds();
+        });
+        after(4.9f, [this] {
+            m_cardTitle = "RELIEF";
+            m_tw.to(m_cardTitleA, 1.0f, 1.2f);
+        });
+        after(7.4f, [this] {
+            m_cardSub = "Six for the door. Seven for the seat.";
+            m_tw.to(m_cardSubA, 1.0f, 1.5f);
+        });
+        after(11.0f, [this] { m_endDone = true; });
+    }
+
     // ----- dialogue ------------------------------------------------------------------
 
     void talkTo(NpcDef& npc, const std::string& sel) {
         if (!sel.empty()) {
-            auto it = npc.show.find(sel);
-            if (it != npc.show.end()) return playNode(npc, it->second);
-            return playLines(npc, {npc.fallback}, nullptr, npc.name.substr(0, 1) + "_FALLBACK", 0);
+            for (auto& rule : npc.show) {
+                if (std::find(rule.items.begin(), rule.items.end(), sel) == rule.items.end()) continue;
+                if (rule.node.when && !rule.node.when(m_state)) continue;
+                return playNode(npc, rule.node);
+            }
+            return playLines(npc, {npc.fallback}, nullptr, npc.fallbackId, 0);
         }
         for (auto& node : npc.talk) {
             if (node.when && !node.when(m_state)) continue;
             if (node.mode == NodeMode::Once && m_state.get("once_" + node.id)) continue;
             return playNode(npc, node);
         }
+        playLines(npc, {npc.fallback}, nullptr, npc.fallbackId, 0);
     }
 
     void playNode(NpcDef& npc, DialogueNode& node) {
@@ -1090,6 +1822,8 @@ private:
             return playLines(npc, {node.lines[k]}, node.effect, node.id, k);
         }
         playLines(npc, node.lines, node.effect, node.id, 0);
+        m_dialogueOnLine = node.onLine;
+        if (m_dialogueOnLine) m_dialogueOnLine(0);
     }
 
     // firstLine: index of lines[0] within its node, for the voice file name.
@@ -1103,13 +1837,15 @@ private:
         m_dialogueIndex = 0;
         m_dialogueShown = 0.0f;
         m_dialogueAuto = autoAdvance;
-        m_dialogueHold = 0.0f;
         m_dialogueDone = std::move(onDone);
+        m_dialogueOnLine = nullptr;
         startLineVoice();
     }
 
     void startLineVoice() {
         m_lineVoiced = false;
+        m_lineTime = 0.0f;
+        m_lineVoiceLength = 0.0f;
         if (!dialogueActive()) return;
         const std::string& v = m_dialogue[m_dialogueIndex].voice;
         if (v.empty()) return;
@@ -1117,6 +1853,7 @@ private:
         if (s) {
             app().audio().play(s, 1.0f);
             m_lineVoiced = true;
+            m_lineVoiceLength = s->durationSeconds();
         }
     }
 
@@ -1130,31 +1867,35 @@ private:
         }
         ++m_dialogueIndex;
         m_dialogueShown = 0.0f;
-        m_dialogueHold = 0.0f;
         startLineVoice();
-        if (!dialogueActive()) {
-            m_dialogue.clear();
-            m_dialogueIndex = 0;
-            if (m_dialogueDone) {
-                auto fn = std::move(m_dialogueDone);
-                m_dialogueDone = nullptr;
-                fn();
-            }
+        if (dialogueActive()) {
+            if (m_dialogueOnLine) m_dialogueOnLine(m_dialogueIndex);
+            return;
+        }
+        m_dialogue.clear();
+        m_dialogueIndex = 0;
+        m_dialogueOnLine = nullptr;
+        if (m_dialogueDone) {
+            auto fn = std::move(m_dialogueDone);
+            m_dialogueDone = nullptr;
+            fn();
         }
     }
 
     void updateDialogue(float dt) {
         if (!dialogueActive()) return;
         const DialogueLine& line = m_dialogue[m_dialogueIndex];
+        m_lineTime += dt;
         int before = static_cast<int>(m_dialogueShown);
         m_dialogueShown = std::min(static_cast<float>(line.text.size()), m_dialogueShown + dt * line.cps);
-        int after = static_cast<int>(m_dialogueShown);
+        int shown = static_cast<int>(m_dialogueShown);
         if (!m_lineVoiced)
-            for (int c = before + 1; c <= after; ++c)
+            for (int c = before + 1; c <= shown; ++c)
                 if (c % 3 == 0 && line.text[c - 1] != ' ') sfx(line.blip, 0.25f);
+        // Auto-advancing lines wait for the text and for the voice to finish.
         if (m_dialogueAuto && m_dialogueShown >= static_cast<float>(line.text.size())) {
-            m_dialogueHold += dt;
-            if (m_dialogueHold > 1.6f) advanceDialogue();
+            float typed = static_cast<float>(line.text.size()) / line.cps;
+            if (m_lineTime > std::max(typed + 1.6f, m_lineVoiceLength + 0.7f)) advanceDialogue();
         }
     }
 
@@ -1201,56 +1942,6 @@ private:
 
     // ----- player --------------------------------------------------------------------
 
-    void updateLook(Input& in) {
-        vec2 d = in.mouseDelta();
-        m_yaw -= d.x * kLookSensitivity;
-        m_pitch = math::clamp(m_pitch - d.y * kLookSensitivity, math::radians(-80.0f), math::radians(80.0f));
-    }
-
-    void updateMovement(Input& in, float dt) {
-        vec3 fwd{-std::sin(m_yaw), 0.0f, -std::cos(m_yaw)};
-        vec3 right{std::cos(m_yaw), 0.0f, -std::sin(m_yaw)};
-        vec3 move = fwd * in.axis(SDL_SCANCODE_S, SDL_SCANCODE_W) + right * in.axis(SDL_SCANCODE_A, SDL_SCANCODE_D);
-        if (glm::dot(move, move) < 1e-4f) return;
-        move = glm::normalize(move) * kWalkSpeed * dt;
-        vec3 before = m_pos;
-        m_pos += move;
-        collide(m_pos);
-        float moved = glm::length(m_pos - before);
-        m_stepDistance += moved;
-        if (m_stepDistance > 0.55f) {
-            m_stepDistance = 0.0f;
-            std::uniform_int_distribution<int> pick(1, 4);
-            std::uniform_real_distribution<float> pitch(0.9f, 1.1f);
-            sfx("step_wood_" + std::to_string(pick(m_rng)), 0.35f, pitch(m_rng));
-        }
-    }
-
-    // Collide-and-slide against every enabled solid, treating them as columns.
-    void collide(vec3& p) {
-        for (int iteration = 0; iteration < 3; ++iteration) {
-            bool any = false;
-            for (const Solid& s : m_solids) {
-                if (!s.enabled) continue;
-                if (s.box.max.y < 0.15f || s.box.min.y > 1.9f) continue; // floor plates and lintels
-                Sphere sp{{p.x, glm::clamp(1.0f, s.box.min.y, s.box.max.y), p.z}, kPlayerRadius};
-                auto c = geom::contact(sp, s.box);
-                if (!c) continue;
-                vec3 n{c->normal.x, 0.0f, c->normal.z};
-                float len = glm::length(n);
-                if (len < 1e-5f) continue;
-                p += n / len * c->depth;
-                any = true;
-            }
-            if (!any) break;
-        }
-    }
-
-    void updateCamera() {
-        camera.position = m_pos + vec3(0.0f, kEyeHeight, 0.0f);
-        camera.rotation = math::fromYawPitch(m_yaw, m_pitch);
-    }
-
     void updateInventoryKeys(Input& in) {
         const Key keys[4] = {SDL_SCANCODE_1, SDL_SCANCODE_2, SDL_SCANCODE_3, SDL_SCANCODE_4};
         for (int i = 0; i < 4; ++i) {
@@ -1273,61 +1964,28 @@ private:
         }
     }
 
+    // What the centre of the screen points at: the engine's interaction probe. Walls block it.
     void updateHover() {
-        Ray ray{camera.position, camera.forward()};
-        float wallHit = kReach + 1.0f;
-        for (const Solid& s : m_solids) {
-            if (!s.enabled) continue;
-            if (auto t = geom::raycast(ray, s.box)) wallHit = std::min(wallHit, *t);
-        }
         m_hover = nullptr;
-        float best = kReach;
-        for (auto& it : m_interactables) {
-            if (!it->enabled) continue;
-            auto t = geom::raycast(ray, it->box);
-            if (!t || *t > best || *t > wallHit + 0.05f) continue;
-            best = *t;
-            m_hover = it.get();
-        }
+        if (m_mode != Mode::Play) return;
+        RayHit hit = m_player.probe(world(), InteractionProbe{kReach, kLayerInteractable, kLayerWall});
+        if (!hit) return;
+        if (auto* ref = world().tryGet<InteractRef>(hit.entity)) m_hover = ref->target;
     }
 
     // ----- world updates ---------------------------------------------------------------
 
-    void runTimers(float dt) {
-        // Tweens and delayed calls. Callbacks may add more, so iterate over a moved-out list.
-        auto tweens = std::move(m_tweens);
-        m_tweens.clear();
-        for (auto& tw : tweens) {
-            tw.t += dt;
-            float k = math::saturate(tw.t / tw.duration);
-            tw.apply(smooth(k));
-            if (k < 1.0f) m_tweens.push_back(std::move(tw));
-        }
-        auto delayed = std::move(m_delayed);
-        m_delayed.clear();
-        for (auto& d : delayed) {
-            d.remaining -= dt;
-            if (d.remaining <= 0.0f) d.fn();
-            else m_delayed.push_back(std::move(d));
-        }
-    }
-
-    void tween(float duration, std::function<void(float)> apply) {
-        apply(0.0f);
-        m_tweens.push_back({0.0f, std::max(duration, 1e-3f), std::move(apply)});
-    }
-    void after(float seconds, std::function<void()> fn) { m_delayed.push_back({seconds, std::move(fn)}); }
-
     void updateWorld(float dt) {
         int seq = m_state.seq();
+        vec3 feet = m_player.feet();
         vec3 hatchPos{-8.5f, 0.0f, 3.5f};
 
         // The hook: three knocks from under the pantry floor every 35 s until answered.
-        if (seq == 0) {
+        if (seq == 0 && m_state.get("entered") && m_area != "cellar" && !m_ending) {
             m_knockTimer -= dt;
             if (m_knockTimer <= 0.0f) {
                 m_knockTimer = 35.0f;
-                float d = glm::length(m_pos - hatchPos);
+                float d = glm::length(feet - hatchPos);
                 sfx("knock3", std::max(0.15f, 1.0f - d / 20.0f));
             }
         }
@@ -1353,64 +2011,79 @@ private:
             }
         }
 
-        // Kitchen pot.
+        // Kitchen pot; Snuff's breath.
+        std::uniform_real_distribution<float> bubble(5.0f, 9.0f), breath(8.0f, 12.0f);
         if (m_area == "kitchen" && seq < 9) {
             m_bubbleTimer -= dt;
             if (m_bubbleTimer <= 0.0f) {
-                std::uniform_real_distribution<float> u(5.0f, 9.0f);
-                m_bubbleTimer = u(m_rng);
+                m_bubbleTimer = bubble(m_rng);
                 sfx("bubble", 0.5f);
             }
         }
+        if (m_area == "cellar" && seq < 10) {
+            m_breathTimer -= dt;
+            if (m_breathTimer <= 0.0f) {
+                m_breathTimer = breath(m_rng);
+                sfx("breath", 0.5f);
+            }
+        }
 
-        // NPC poses. Wick turns to face you; Tallow stirs with her one arm and never turns.
-        vec3 toPlayer = m_pos - m_wick.position;
-        float targetYaw = std::atan2(-toPlayer.x, -toPlayer.z);
-        float diff = std::remainder(targetYaw - m_wick.yaw, math::kTau);
-        m_wick.yaw += diff * (1.0f - std::exp(-4.0f * dt));
+        // Wick turns to face you, until step 9: then he faces the wall and does not turn.
+        float turn = 1.0f - std::exp(-4.0f * dt);
+        if (seq < 9 && !m_endScene) {
+            float target = yawToward(feet - m_wick.position);
+            m_wick.yaw += std::remainder(target - m_wick.yaw, math::kTau) * turn;
+        } else {
+            m_wick.yaw += std::remainder(math::kPi * 0.5f - m_wick.yaw, math::kTau) * turn;
+        }
         applyRig(m_wick);
-        m_tallow.parts[2].local.position.y = 1.0f + 0.05f * std::sin(m_time * math::kTau * 0.5f);
+        world().get<Transform>(m_wickLight).position = m_wick.position + glm::angleAxis(m_wick.yaw, math::kUp) * vec3(0, 1.17f, -0.45f);
+
+        // Tallow stirs with her one arm and never turns, until step 9: then she turns round.
+        Transform& arm = m_tallow.parts[1].local;
+        if (seq < 9) m_stirPhase += dt;
+        else m_tallow.yaw += std::remainder(-math::kPi * 0.5f - m_tallow.yaw, math::kTau) * (1.0f - std::exp(-1.5f * dt));
+        float stir = m_stirPhase * math::kTau * 0.5f;
+        arm.rotation = glm::angleAxis(0.10f * std::sin(stir), math::kUp) *
+                       glm::angleAxis(0.06f * std::cos(stir) + math::radians(48.0f) * m_tallowArmLift, math::kRight);
         applyRig(m_tallow);
+        world().get<Transform>(m_tallowLight).position = m_tallow.position + glm::angleAxis(m_tallow.yaw, math::kUp) * vec3(0, 1.14f, -0.5f);
+
+        applyRig(m_newcomer);
+        world().get<Transform>(m_newcomerLight).position = m_newcomer.position + vec3(0.3f, 1.5f, -0.9f);
+
+        applyRig(m_frontDoor);
         applyRig(m_lampDoor);
-        placeLight(m_wickLight, m_wick, {0, 1.15f, -0.4f});
-        placeLight(m_tallowLight, m_tallow, {0, 1.0f, -0.4f});
+        applyRig(m_hatchLid);
+        applyRig(m_caskLid);
 
-        if (world().valid(m_carriedLight)) {
-            bool lit = m_state.has("lantern_lit");
-            world().get<PointLightComponent>(m_carriedLight).enabled = lit;
-            world().get<Transform>(m_carriedLight).position = camera.position + camera.rotation * vec3(0.25f, -0.3f, -0.4f);
-        }
-    }
+        // The carried light: your lantern, or only Snuff's seed of red (section 6).
+        auto& pl = world().get<PointLightComponent>(m_carriedLight);
+        auto& lc = world().get<LightCtl>(m_carriedLight);
+        bool lit = m_state.has("lantern_lit"), old = m_state.has("snuff_lantern");
+        pl.enabled = (lit || old) && !m_endScene;
+        pl.color = rgb(lit ? 0xFFD9A0 : 0xB02010);
+        pl.radius = lit ? 7.0f : 3.5f;
+        lc.base = lit ? 1.2f : 0.5f;
 
-    void applyRig(Rig& rig) {
-        quat q = glm::angleAxis(rig.yaw, math::kUp);
-        for (auto& p : rig.parts) {
-            Transform& t = world().get<Transform>(p.e);
-            t.position = rig.position + q * p.local.position;
-            t.rotation = q * p.local.rotation;
-            t.scale = p.local.scale;
-        }
-    }
-    void placeLight(Entity light, const Rig& rig, vec3 local) {
-        world().get<Transform>(light).position = rig.position + glm::angleAxis(rig.yaw, math::kUp) * local;
+        // Dawn shows in the Lamp Room windows.
+        for (Entity w : m_windows) setEmissive(w, rgb(0x9A9488) * (0.35f * m_dawn));
     }
 
     void setClockHands(int minuteOfDay) {
         float minute = static_cast<float>(minuteOfDay % 60);
         float hour = static_cast<float>((minuteOfDay / 60) % 12) + minute / 60.0f;
-        // The face looks west (-X); hands rotate about the X axis.
-        m_minuteHand.parts[0].local.rotation = glm::angleAxis(minute / 60.0f * math::kTau, vec3(1, 0, 0));
-        m_hourHand.parts[0].local.rotation = glm::angleAxis(hour / 12.0f * math::kTau, vec3(1, 0, 0));
-        // Rotate the offset too so the hand pivots at the centre of the face.
-        m_minuteHand.parts[0].local.position = m_minuteHand.parts[0].local.rotation * vec3(0, 0.07f, 0);
-        m_hourHand.parts[0].local.position = m_hourHand.parts[0].local.rotation * vec3(0, 0.05f, 0);
-        applyRig(m_minuteHand);
-        applyRig(m_hourHand);
+        // The face looks west (-X); hands turn about the X axis, pivoting at the centre of the face.
+        for (auto [rig, turns, half] : {std::tuple{&m_minuteHand, minute / 60.0f, 0.07f}, std::tuple{&m_hourHand, hour / 12.0f, 0.05f}}) {
+            quat q = glm::angleAxis(turns * math::kTau, vec3(1, 0, 0));
+            rig->parts[0].local.rotation = q;
+            rig->parts[0].local.position = q * vec3(0, half, 0);
+            applyRig(*rig);
+        }
     }
 
     void updateLights() {
         float dip = m_dipTimer > 0.0f ? 0.3f : 1.0f;
-        m_dipTimer = std::max(0.0f, m_dipTimer - static_cast<float>(app().timing().frameSeconds));
         for (auto [e, light, ctl] : world().view<PointLightComponent, LightCtl>().each()) {
             float t = m_time * ctl.hz + ctl.phase;
             float noise = 0.6f * std::sin(t * 6.283f) + 0.3f * std::sin(t * 13.7f + 1.3f) + 0.1f * std::sin(t * 29.1f + 0.4f);
@@ -1418,42 +2091,83 @@ private:
         }
     }
 
-    // ----- areas -----------------------------------------------------------------------
+    // ----- areas (section 4, 11.7) -----------------------------------------------------
 
     const Area* areaAt(vec3 p) const {
         for (const auto& a : m_areas)
-            if (p.x >= a.box.min.x && p.x <= a.box.max.x && p.z >= a.box.min.z && p.z <= a.box.max.z) return &a;
+            if (a.box.contains(p + vec3(0, 0.5f, 0))) return &a;
         return nullptr;
     }
     float currentMusicVolume() const {
-        const Area* a = areaAt(m_pos);
+        const Area* a = areaAt(m_player.feet());
         return 0.9f * (a ? a->music : 1.0f);
+    }
+    float ambienceVolume() const {
+        if (m_area == "porch") return 0.55f;
+        if (m_area == "cellar") return 0.5f;
+        return m_area == "hall" ? 0.1f : 0.06f;
+    }
+    struct EnvTarget {
+        vec3 ambient, fogColor;
+        float fogStart, fogEnd;
+    };
+    EnvTarget envFor(const Area& a) const {
+        EnvTarget t{a.ambient, a.fogColor, a.fogStart, a.fogEnd};
+        if (a.id == "hall") t.fogEnd = m_hallFogEnd;
+        if (a.id == "porch") {
+            // Dawn after ring-out; whiteout at the far end of the causeway.
+            t.fogColor = glm::mix(a.fogColor, rgb(0x9A9488), m_dawn);
+            t.ambient = glm::mix(a.ambient, rgb(0x5A5952), m_dawn);
+            t.fogEnd = math::lerp(a.fogEnd, 30.0f, m_dawn);
+            float w = math::saturate((m_player.feet().z - 20.0f) / 4.0f);
+            t.fogEnd = math::lerp(t.fogEnd, 1.5f, w);
+            t.fogStart = math::lerp(t.fogStart, 0.1f, w);
+        }
+        return t;
     }
     void applyAreaImmediate(const Area* a) {
         if (!a) return;
         m_area = a->id;
-        environment.ambient = a->ambient;
+        m_state.flags["area"] = static_cast<int>(a - m_areas.data());
+        EnvTarget t = envFor(*a);
+        environment.ambient = t.ambient;
         environment.fog = true;
-        environment.fogColor = a->fogColor;
-        environment.clearColor = a->fogColor;
-        environment.fogStart = a->fogStart;
-        environment.fogEnd = a->id == "hall" ? m_hallFogEnd : a->fogEnd;
+        environment.fogColor = t.fogColor;
+        environment.clearColor = t.fogColor;
+        environment.fogStart = t.fogStart;
+        environment.fogEnd = t.fogEnd;
+    }
+    void onAreaChanged() {
+        if (m_ending != 'A' && !m_card) {
+            app().audio().fadeMusicTo(currentMusicVolume(), 1.0f);
+            const char* amb = m_area == "cellar" ? "amb_cellar" : "amb_wind";
+            if (m_ambienceId != amb) {
+                m_ambienceId = amb;
+                app().audio().playAmbience(sound(amb), ambienceVolume(), 1.0f);
+            } else {
+                app().audio().fadeAmbienceTo(ambienceVolume(), 1.0f);
+            }
+        }
+        // Wick moves to stand in front of the Row while you are in another room (on_seq 6).
+        if (m_wickMovePending && m_area != "hall") moveWickToRow();
     }
     void updateAreas(float dt) {
-        const Area* a = areaAt(m_pos);
+        const Area* a = areaAt(m_player.feet());
         if (!a) return;
         if (a->id != m_area) {
             m_area = a->id;
-            app().audio().fadeMusicTo(currentMusicVolume(), 1.0f);
+            m_state.flags["area"] = static_cast<int>(a - m_areas.data());
+            onAreaChanged();
         }
         // Ease the environment toward the current area's look (about a second).
-        float k = 1.0f - std::exp(-3.0f * dt);
-        float fogEnd = a->id == "hall" ? m_hallFogEnd : a->fogEnd;
-        environment.ambient = glm::mix(environment.ambient, a->ambient, k);
-        environment.fogColor = glm::mix(environment.fogColor, a->fogColor, k);
+        EnvTarget t = envFor(*a);
+        bool whiteout = a->id == "porch" && m_player.feet().z > 20.0f;
+        float k = 1.0f - std::exp(-(whiteout ? 10.0f : 3.0f) * dt);
+        environment.ambient = glm::mix(environment.ambient, t.ambient, k);
+        environment.fogColor = glm::mix(environment.fogColor, t.fogColor, k);
         environment.clearColor = environment.fogColor;
-        environment.fogStart = math::lerp(environment.fogStart, a->fogStart, k);
-        environment.fogEnd = math::lerp(environment.fogEnd, fogEnd, k);
+        environment.fogStart = math::lerp(environment.fogStart, t.fogStart, k);
+        environment.fogEnd = math::lerp(environment.fogEnd, t.fogEnd, k);
     }
 
     // ----- audio -----------------------------------------------------------------------
@@ -1466,14 +2180,26 @@ private:
         return s;
     }
     void sfx(const std::string& id, float volume = 1.0f, float pitch = 1.0f) { app().audio().play(sound(id), volume, pitch); }
+    static bool voiceExists(const std::string& id) {
+        std::error_code ec;
+        return std::filesystem::exists(assets::path("voice/" + id + ".wav"), ec);
+    }
     // Voice lines are optional: look once, remember a miss, and never log about it.
     SoundRef voice(const std::string& id) {
         auto it = m_voices.find(id);
         if (it != m_voices.end()) return it->second;
         SoundRef s;
-        if (assets::readBytes("voice/" + id + ".wav")) s = app().audio().load("voice/" + id + ".wav");
+        if (voiceExists(id)) s = app().audio().load("voice/" + id + ".wav");
         m_voices[id] = s;
         return s;
+    }
+    // The music bed follows progress (section 8, 10): dusk, lit, dawn after ring-out, seat from step 9.
+    void refreshMusic() {
+        int seq = m_state.seq();
+        const char* want = seq >= 9 ? "mus_seat" : m_state.get("rung_out") ? "mus_dawn" : seq >= 5 ? "mus_lit" : "mus_dusk";
+        if (m_musicId == want) return;
+        m_musicId = want;
+        app().audio().crossfadeMusic(sound(want), currentMusicVolume(), 2.0f, 2.0f);
     }
 
     // ----- UI (section 5) ----------------------------------------------------------------
@@ -1483,19 +2209,19 @@ private:
         ivec2 size = r.frameSize();
         float w = static_cast<float>(size.x), h = static_cast<float>(size.y);
         float ui = std::max(1.0f, h / 720.0f); // scale with window height
+        bool open = uiOpen();
+        bool playing = m_mode == Mode::Play;
 
-        bool uiOpen = dialogueActive() || m_panelOpen;
-
-        // Cursor: a dot, or a hollow square over anything interactable.
-        if (!uiOpen && !m_paused) {
+        // Cursor: a dot, or a hollow square over anything interactable. It never hints at more.
+        if (playing && !open && !m_paused) {
             vec2 c{w * 0.5f, h * 0.5f};
-            if (m_hover) ov.rectOutline(c - vec2(5.0f * ui), vec2(10.0f * ui), {1, 1, 1, 0.6f}, 1.5f * ui);
+            if (m_hover && !m_lockMove) ov.rectOutline(c - vec2(5.0f * ui), vec2(10.0f * ui), {1, 1, 1, 0.6f}, 1.5f * ui);
             else ov.rect(c - vec2(1.5f * ui), vec2(3.0f * ui), {1, 1, 1, 0.35f});
         }
 
         // Inventory: four squares, bottom centre.
         bool showInv = m_state.selected >= 0 || m_invTimer > 0.0f;
-        if (showInv && !uiOpen) {
+        if (showInv && !open && playing) {
             float s = 40.0f * ui, gap = 8.0f * ui;
             float x0 = w * 0.5f - (4 * s + 3 * gap) * 0.5f, y0 = h - s - 48.0f * ui;
             for (int i = 0; i < 4; ++i) {
@@ -1510,40 +2236,30 @@ private:
                 ov.text(p + vec2(3.0f * ui, 2.0f * ui), key, {1, 1, 1, 0.45f}, 1.2f * ui);
                 ov.rectOutline(p, {s, s}, m_state.selected == i ? vec4(1, 1, 1, 0.9f) : vec4(1, 1, 1, 0.15f), m_state.selected == i ? 2.0f * ui : 1.0f);
             }
-            if (const ItemDef* d = findItem(m_state.selectedItem())) {
-                vec2 ts = ov.measureText(d->name, 2.0f * ui);
-                ov.text({w * 0.5f - ts.x * 0.5f, y0 + s + 8.0f * ui}, d->name, {1, 1, 1, 0.8f}, 2.0f * ui);
-            }
+            if (const ItemDef* d = findItem(m_state.selectedItem()))
+                ov.textCentered({w * 0.5f, y0 + s + 16.0f * ui}, d->name, TextStyle{{1, 1, 1, 0.8f}, 2.0f * ui, TextAlign::Center});
         }
 
         // Look line.
-        if (m_lookTimer > 0.0f && !uiOpen) {
+        if (m_lookTimer > 0.0f && !open && !m_card) {
             float a = math::saturate(m_lookTimer / 0.8f);
-            auto lines = wrapText(ov, m_lookText, w * 0.6f, 2.2f * ui);
-            float y = h * 0.68f;
-            for (const auto& l : lines) {
-                vec2 ts = ov.measureText(l, 2.2f * ui);
-                ov.text({w * 0.5f - ts.x * 0.5f, y}, l, {0.85f, 0.83f, 0.78f, 0.9f * a}, 2.2f * ui);
-                y += ts.y + 6.0f * ui;
-            }
+            TextStyle style{{0.85f, 0.83f, 0.78f, 0.9f * a}, 2.2f * ui, TextAlign::Center};
+            style.lineSpacing = 1.25f;
+            style.shadowColor = {0, 0, 0, 0.7f * a};
+            ov.textBlock({w * 0.5f, h * 0.68f}, m_lookText, w * 0.6f, style);
         }
 
         // Dialogue box.
-        if (dialogueActive()) {
+        if (dialogueActive() && !m_card) {
             const DialogueLine& line = m_dialogue[m_dialogueIndex];
             float bw = std::min(w * 0.7f, 900.0f * ui), bh = 130.0f * ui;
             vec2 p{w * 0.5f - bw * 0.5f, h - bh - 30.0f * ui};
             ov.rect(p, {bw, bh}, {0.02f, 0.02f, 0.03f, 0.82f});
             ov.rectOutline(p, {bw, bh}, vec4(line.color, 0.35f), 1.0f);
             ov.text(p + vec2(18.0f * ui, 14.0f * ui), line.speaker, vec4(line.color, 1.0f), 2.2f * ui);
-            std::string shown = line.text.substr(0, static_cast<size_t>(m_dialogueShown));
-            auto lines = wrapText(ov, shown, bw - 36.0f * ui, 2.4f * ui);
-            float y = p.y + 44.0f * ui;
-            for (const auto& l : lines) {
-                ov.text({p.x + 18.0f * ui, y}, l, {0.92f, 0.9f, 0.86f, 1.0f}, 2.4f * ui);
-                y += 24.0f * ui;
-            }
-            if (m_dialogueShown >= static_cast<float>(line.text.size()) && std::fmod(m_time, 1.0f) < 0.6f)
+            TextStyle style{{0.92f, 0.9f, 0.86f, 1.0f}, 2.4f * ui};
+            ov.textBlock({p.x + 18.0f * ui, p.y + 44.0f * ui}, line.text, bw - 36.0f * ui, style, static_cast<size_t>(m_dialogueShown));
+            if (!m_dialogueAuto && m_dialogueShown >= static_cast<float>(line.text.size()) && std::fmod(m_time, 1.0f) < 0.6f)
                 ov.text(p + vec2(bw - 30.0f * ui, bh - 24.0f * ui), ">", {1, 1, 1, 0.6f}, 2.0f * ui);
         }
 
@@ -1561,7 +2277,7 @@ private:
                     lines.push_back({"", 0});
                     continue;
                 }
-                for (auto& wl : wrapText(ov, text, pw - 60.0f * ui, scale)) lines.push_back({wl, style});
+                for (auto& wl : ov.wrapText(text, pw - 60.0f * ui, scale)) lines.push_back({wl, style});
             }
             float lh = 24.0f * ui;
             float ph = lines.size() * lh + 60.0f * ui;
@@ -1576,20 +2292,44 @@ private:
                 float x = w * 0.5f - ts.x * 0.5f;
                 vec4 col = style == 2 ? rgba(0x7A2A20, 0.9f) : rgba(0x2A2018);
                 ov.text({x, y}, text, col, sc);
-                if (style == 1) ov.line({x - 4.0f, y + ts.y * 0.45f}, {x + ts.x + 4.0f, y + ts.y * 0.45f}, rgba(0x2A2018), 1.5f * ui);
+                if (style == 1) {
+                    float nameW = ov.measureText("E. Marsh", sc).x;
+                    ov.line({x - 4.0f, y + ts.y * 0.45f}, {x + nameW + 4.0f, y + ts.y * 0.45f}, rgba(0x2A2018), 1.5f * ui);
+                }
                 y += lh;
             }
         }
 
         // Title card at the start.
-        if (m_titleTimer > 0.0f) {
-            float a = m_titleTimer > 4.5f ? (6.0f - m_titleTimer) / 1.5f : math::saturate(m_titleTimer / 1.5f);
-            const char* t = "RELIEF";
-            vec2 ts = ov.measureText(t, 6.0f * ui);
-            ov.text({w * 0.5f - ts.x * 0.5f, h * 0.3f}, t, {0.85f, 0.8f, 0.7f, a * 0.9f}, 6.0f * ui);
-        }
+        if (m_titleTimer > 0.0f && !m_card)
+            ov.textCentered({w * 0.5f, h * 0.32f}, "RELIEF",
+                            TextStyle{{0.85f, 0.8f, 0.7f, 0.9f * (m_titleTimer > 4.5f ? (6.0f - m_titleTimer) / 1.5f : math::saturate(m_titleTimer / 1.5f))},
+                                      6.0f * ui, TextAlign::Center});
 
         if (m_showFlags) drawFlags(ov, ui);
+
+        // Flash and fades. They cover the whole frame; the end cards and the pause menu draw over them.
+        bool over = m_card || m_paused;
+        auto cover = [&](vec4 c) {
+            if (c.a <= 0.0f) return;
+            if (over) ov.rect({0, 0}, {w, h}, c);
+            else ov.fullscreenFade(c);
+        };
+        cover({0.8f, 0.0f, 0.0f, 0.35f * m_flash});
+        cover(vec4(m_whiteColor, m_white));
+        cover({0, 0, 0, m_card ? 1.0f : m_fade});
+
+        // End cards: lines on black, then the title.
+        if (m_card) {
+            if (!m_cardText.empty())
+                ov.textCentered({w * 0.5f, h * 0.5f}, m_cardText, TextStyle{{0.85f, 0.83f, 0.78f, m_cardTextA}, 2.6f * ui, TextAlign::Center});
+            if (!m_cardTitle.empty())
+                ov.textCentered({w * 0.5f, h * 0.42f}, m_cardTitle, TextStyle{{0.85f, 0.8f, 0.7f, m_cardTitleA}, 7.0f * ui, TextAlign::Center});
+            if (!m_cardSub.empty())
+                ov.textCentered({w * 0.5f, h * 0.56f}, m_cardSub, TextStyle{{0.7f, 0.66f, 0.58f, m_cardSubA}, 2.0f * ui, TextAlign::Center});
+            if (m_endDone && std::fmod(m_time, 1.6f) < 1.0f)
+                ov.textCentered({w * 0.5f, h * 0.9f}, "E", TextStyle{{1, 1, 1, 0.25f}, 1.6f * ui, TextAlign::Center});
+        }
 
         if (m_paused) {
             ov.rect({0, 0}, {w, h}, {0, 0, 0, 0.6f});
@@ -1603,130 +2343,537 @@ private:
                 y += ts.y + 12.0f * ui;
             }
         }
-
-        if (m_flash > 0.0f) ov.rect({0, 0}, {w, h}, {0.8f, 0.0f, 0.0f, 0.35f * m_flash});
-        if (m_fade > 0.0f) ov.rect({0, 0}, {w, h}, {0, 0, 0, m_fade});
     }
 
     void drawFlags(Overlay2D& ov, float ui) {
         std::vector<std::string> keys;
         for (auto& [k, v] : m_state.flags) keys.push_back(k);
         std::sort(keys.begin(), keys.end());
-        std::string text = "area " + m_area + "\n";
+        vec3 f = m_player.feet();
+        char pos[96];
+        std::snprintf(pos, sizeof pos, "pos %.1f %.1f %.1f  yaw %.0f\n", f.x, f.y, f.z, math::degrees(m_player.yaw()));
+        std::string text = "area " + m_area + "\n" + pos + "hover " + (m_hover ? m_hover->id : std::string("-")) + "\n";
         for (auto& k : keys) text += k + " = " + std::to_string(m_state.get(k)) + "\n";
         text += "inv:";
         for (auto& s : m_state.slots) text += " [" + s + "]";
-        ov.rect({8, 8}, {360.0f * ui, (keys.size() + 3) * 14.0f * ui}, {0, 0, 0, 0.6f});
-        ov.text({14, 14}, text, {0.7f, 1.0f, 0.7f, 0.9f}, 1.5f * ui);
+        ov.rect({8, 8}, {380.0f * ui, (keys.size() + 5) * 10.0f * ui}, {0, 0, 0, 0.6f});
+        ov.text({14, 14}, text, {0.7f, 1.0f, 0.7f, 0.9f}, 1.2f * ui);
     }
 
-    // ----- self test -------------------------------------------------------------------
-    // Plays the sequence up to step 5 by calling the same rules the player would trigger,
-    // checks the results and saves a few screenshots. Run with --selftest.
+    // ----- self tests -------------------------------------------------------------------
+    // --selftest plays the true ending (all eleven steps, in order) and --selftest-a the
+    // surface ending. The script walks the house with the real controller (it holds W and
+    // steers), aims at each thing through the real interaction probe, and uses the same
+    // rules the player would. It checks flags and inventory at every step, saves a few
+    // screenshots and ends with "selftest PASSED" or a nonzero exit code.
 
     struct TestStep {
-        float at;
+        float wait = 0.0f;
+        std::string name;
         std::function<void()> fn;
+        std::function<bool()> until;
+        float timeout = 20.0f;
+    };
+    struct TestNode {
+        vec3 pos;
+        std::vector<std::string> links;
     };
 
-    void buildSelftest() {
-        auto use = [this](const std::string& id, const std::string& item) {
-            return [this, id, item] {
-                m_state.selected = -1;
-                for (int i = 0; i < 4; ++i)
-                    if (!item.empty() && m_state.slots[i] == item) m_state.selected = i;
-                if (Interactable* it = findInteractable(id)) interact(*it);
-                else SD_ERROR("selftest: no interactable {}", id);
-                skipUi();
-            };
-        };
-        auto pose = [this](vec3 pos, float yawDeg, float pitchDeg) {
-            return [this, pos, yawDeg, pitchDeg] {
-                m_pos = pos;
-                m_yaw = math::radians(yawDeg);
-                m_pitch = math::radians(pitchDeg);
-            };
-        };
-        auto shot = [this](const std::string& name) { return [this, name] { app().renderer().requestCapture("relief_" + name + ".png"); }; };
-        auto expect = [this](const std::string& flag, int value) {
-            return [this, flag, value] {
-                int v = m_state.get(flag);
-                if (v != value) {
-                    SD_ERROR("selftest FAILED: {} = {} (expected {})", flag, v, value);
-                    m_testFailed = true;
-                } else {
-                    SD_INFO("selftest ok: {} = {}", flag, v);
-                }
-            };
-        };
-        auto expectItem = [this](const std::string& item) {
-            return [this, item] {
-                if (!m_state.has(item)) {
-                    SD_ERROR("selftest FAILED: missing item {}", item);
-                    m_testFailed = true;
-                } else {
-                    SD_INFO("selftest ok: has {}", item);
-                }
-            };
-        };
-
-        float t = 3.0f;
-        auto at = [&](float dt, std::function<void()> fn) {
-            t += dt;
-            m_test.push_back({t, std::move(fn)});
-        };
-        at(0.0f, pose({0, 0, 3.5f}, 0, -4));
-        at(0.5f, shot("hall"));
-        at(0.2f, use("wick", ""));
-        at(0.2f, expectItem("can_empty"));
-        // Step 1: knock back three times.
-        at(0.2f, pose({-8.5f, 0, 2.2f}, 180, -40));
-        at(0.3f, use("hatch", ""));
-        at(0.5f, use("hatch", ""));
-        at(0.5f, use("hatch", ""));
-        at(4.5f, expect("seq", 1));
-        // Step 2: the seventh bed.
-        at(0.2f, pose({7.6f, 0, 2.4f}, -90, -30));
-        at(0.3f, use("bed7_blanket", ""));
-        at(1.2f, shot("bed7"));
-        at(0.2f, use("bed7_blanket", ""));
-        at(0.5f, expect("seq", 2));
-        // Step 3: Tallow gives charcoal for the blank tag; the ledger writes the name.
-        at(0.2f, pose({-7.3f, 0, -2.2f}, 70, -8));
-        at(0.4f, shot("kitchen"));
-        at(0.2f, use("tallow", ""));
-        at(0.2f, use("tallow", "lantern_unlit"));
-        at(0.2f, expectItem("charcoal"));
-        at(0.2f, pose({3.2f, 0, -3.0f}, 0, -30));
-        at(0.2f, [this] {
+    void fail(const std::string& what) {
+        SD_ERROR("selftest FAILED: {}", what);
+        m_testFailed = true;
+    }
+    void T(float wait, std::string name, std::function<void()> fn, std::function<bool()> until = nullptr, float timeout = 20.0f) {
+        m_test.push_back({wait, std::move(name), std::move(fn), std::move(until), timeout});
+    }
+    void tWait(float seconds) { T(seconds, "wait", nullptr); }
+    void tLink(const std::string& a, vec3 pa, const std::string& b, vec3 pb) {
+        m_nodes[a].pos = pa;
+        m_nodes[b].pos = pb;
+        m_nodes[a].links.push_back(b);
+        m_nodes[b].links.push_back(a);
+    }
+    void tAt(const std::string& node) {
+        T(0.0f, "at " + node, [this, node] { m_testNode = node; });
+    }
+    // Walk from the current node to another along the links (breadth-first route).
+    void tGo(const std::string& to) {
+        T(0.1f, "walk to " + to,
+          [this, to] {
+              std::map<std::string, std::string> from;
+              std::vector<std::string> queue{m_testNode};
+              from[m_testNode] = "";
+              for (size_t i = 0; i < queue.size() && !from.count(to); ++i)
+                  for (auto& n : m_nodes[queue[i]].links)
+                      if (!from.count(n)) {
+                          from[n] = queue[i];
+                          queue.push_back(n);
+                      }
+              if (!from.count(to)) return fail("no route from " + m_testNode + " to " + to);
+              std::vector<vec3> path;
+              for (std::string n = to; n != m_testNode; n = from[n]) path.push_back(m_nodes[n].pos);
+              m_walkPath.assign(path.rbegin(), path.rend());
+              m_testNode = to;
+          },
+          [this] { return m_walkPath.empty() && glm::length(m_player.velocity()) < 0.2f; }, 40.0f);
+    }
+    void tLook(vec3 target) {
+        T(0.1f, "look", [this, target] { m_player.lookAt(target); });
+    }
+    void tShot(const std::string& name) {
+        T(0.15f, "shot " + name, [this, name] {
+            std::string file = std::string("relief_") + (g_options.path == 'A' ? "a_" : "b_") + name + ".png";
+            app().renderer().requestCapture(file);
+            m_frameBreak = true; // let this frame render before the script moves on
+        });
+        tWait(0.05f);
+    }
+    // Aim at an interactable from where the player stands and use it (with an item, or empty-handed).
+    void tUse(const std::string& id, const std::string& item, bool keepUi = false) {
+        T(0.25f, "use " + id, [this, id, item, keepUi] {
+            m_state.selected = -1;
             for (int i = 0; i < 4; ++i)
-                if (m_state.slots[i] == "charcoal") m_state.selected = i;
-            interact(*findInteractable("ledger"));
+                if (!item.empty() && m_state.slots[i] == item) m_state.selected = i;
+            if (!item.empty() && m_state.selected < 0) return fail("not carrying " + item + " (for " + id + ")");
+            Interactable* it = findInteractable(id);
+            if (!it) return fail("no interactable " + id);
+            if (m_mode != Mode::Play || uiOpen() || m_lockMove) return fail("cannot interact now (" + id + ")");
+            m_player.lookAt(world().get<Transform>(it->collider).position);
+            updateHover();
+            if (m_hover != it) {
+                vec3 f = m_player.feet();
+                char pos[64];
+                std::snprintf(pos, sizeof pos, "(%.2f, %.2f, %.2f)", f.x, f.y, f.z);
+                return fail("cannot reach " + id + " from " + pos + ": the cursor is on " + (m_hover ? m_hover->id : std::string("nothing")));
+            }
+            interact(*it);
+            SD_INFO("selftest ok: used {}{}", id, item.empty() ? std::string() : " with " + item);
+            if (!keepUi) skipUi();
         });
-        at(1.8f, shot("ledger"));
-        at(0.3f, [this] { closePanel(); });
-        at(0.5f, expect("seq", 3));
-        // Chores: fill the can at the pale drum, open the Lamp door, feed the Lamp.
-        at(0.2f, use("drum_pale", "can_empty"));
-        at(0.2f, expectItem("can_full"));
-        at(0.2f, use("lamp_door", ""));
-        at(1.2f, use("lamp", "can_full"));
-        at(0.2f, expect("lamp_fed", 1));
-        // Step 4: fill the lantern from the black cask.
-        at(0.2f, use("cask_black", "lantern_named"));
-        at(2.5f, expect("seq", 4));
-        // Step 5: light it from the Lamp.
-        at(0.2f, pose({0, 0, -5.8f}, 0, 12));
-        at(0.2f, use("lamp", "lantern_dark"));
-        at(1.5f, expect("seq", 5));
-        at(0.2f, expectItem("lantern_lit"));
-        at(2.0f, shot("lamp"));
-        at(0.3f, pose({0, 0, 2.5f}, 90, -6));
-        at(1.5f, shot("row"));
-        at(0.5f, [this] {
-            SD_INFO("selftest {}", m_testFailed ? "FAILED" : "PASSED");
-            app().quit();
+    }
+    void tSkip() {
+        T(0.1f, "skip ui", [this] { skipUi(); });
+    }
+    void tExpect(const std::string& flag, int value) {
+        T(0.1f, "expect " + flag, [this, flag, value] {
+            int v = m_state.get(flag);
+            if (v != value) fail(flag + " = " + std::to_string(v) + " (expected " + std::to_string(value) + ")");
+            else SD_INFO("selftest ok: {} = {}", flag, v);
         });
+    }
+    void tExpectItem(const std::string& item, bool has = true) {
+        T(0.1f, "expect item " + item, [this, item, has] {
+            if (m_state.has(item) != has) fail(std::string(has ? "missing item " : "still carrying ") + item);
+            else SD_INFO("selftest ok: {} {}", has ? "has" : "no longer has", item);
+        });
+    }
+    void tExpectArea(const std::string& area) {
+        T(0.1f, "expect area " + area, [this, area] {
+            if (m_area != area) fail("area is " + m_area + " (expected " + area + ")");
+            else SD_INFO("selftest ok: in the {}", area);
+        });
+    }
+    void tCheck(const std::string& what, std::function<bool()> ok) {
+        T(0.1f, "check " + what, [this, what, ok] {
+            if (!ok()) fail(what);
+            else SD_INFO("selftest ok: {}", what);
+        });
+    }
+    void tUntil(const std::string& what, std::function<bool()> cond, float timeout) {
+        T(0.0f, "until " + what, nullptr, std::move(cond), timeout);
+        T(0.0f, "reached " + what, [what] { SD_INFO("selftest ok: {}", what); });
+    }
+
+    void buildTestMap() {
+        const float c = kCellarY;
+        tLink("causeway", {0, 0, 20}, "causeway16", {0, 0, 16});
+        tLink("causeway16", {0, 0, 16}, "porch", {0, 0, 6.0f});
+        tLink("porch", {0, 0, 6.0f}, "hallS", {0, 0, 3.4f});
+        tLink("hallS", {0, 0, 3.4f}, "hall", {0, 0, 0});
+        tLink("hall", {0, 0, 0}, "wickSpot", {0.9f, 0, -0.7f});
+        tLink("hallS", {0, 0, 3.4f}, "bell", {-1.2f, 0, 3.6f});
+        tLink("hall", {0, 0, 0}, "bell", {-1.2f, 0, 3.6f});
+        tLink("hall", {0, 0, 0}, "rowMid", {-1.9f, 0, 0.6f});
+        tLink("rowMid", {-1.9f, 0, 0.6f}, "rowA", {-2.6f, 0, -1.5f});
+        tLink("rowMid", {-1.9f, 0, 0.6f}, "rowB", {-2.6f, 0, 2.7f});
+        tLink("hall", {0, 0, 0}, "hallE", {2.8f, 0, -1.2f});
+        tLink("hallE", {2.8f, 0, -1.2f}, "clockSpot", {2.9f, 0, 0.5f});
+        tLink("hallE", {2.8f, 0, -1.2f}, "ledger", {3.2f, 0, -3.3f});
+        tLink("hallE", {2.8f, 0, -1.2f}, "archE", {3.4f, 0, -2.0f});
+        tLink("archE", {3.4f, 0, -2.0f}, "dorm", {4.8f, 0, -2.0f});
+        tLink("dorm", {4.8f, 0, -2.0f}, "bed7", {7.5f, 0, 3.3f});
+        tLink("hall", {0, 0, 0}, "lampDoorS", {0, 0, -4.0f});
+        tLink("lampDoorS", {0, 0, -4.0f}, "lampIn", {0, 0, -6.7f});
+        tLink("hall", {0, 0, 0}, "archW", {-3.2f, 0, -3.5f});
+        tLink("lampDoorS", {0, 0, -4.0f}, "archW", {-3.2f, 0, -3.5f});
+        tLink("rowA", {-2.6f, 0, -1.5f}, "archW", {-3.2f, 0, -3.5f});
+        tLink("archW", {-3.2f, 0, -3.5f}, "kitchenE", {-4.8f, 0, -3.5f});
+        tLink("kitchenE", {-4.8f, 0, -3.5f}, "kitchen", {-7.9f, 0, -3.6f});
+        tLink("kitchen", {-7.9f, 0, -3.6f}, "tallowSpot", {-8.0f, 0, -3.0f});
+        tLink("tallowSpot", {-8.0f, 0, -3.0f}, "kitchenS", {-8.2f, 0, -0.6f});
+        tLink("kitchenS", {-8.2f, 0, -0.6f}, "pantryN", {-8.5f, 0, 0.3f});
+        tLink("pantryN", {-8.5f, 0, 0.3f}, "pantry", {-8.6f, 0, 1.9f});
+        tLink("pantry", {-8.6f, 0, 1.9f}, "hatchN", {-8.5f, 0, 2.45f});
+        tLink("pantry", {-8.6f, 0, 1.9f}, "pantryE", {-7.5f, 0, 2.3f});
+        tLink("pantryE", {-7.5f, 0, 2.3f}, "hatchE", {-7.5f, 0, 3.5f});
+        tLink("hatchE", {-7.5f, 0, 3.5f}, "cask", {-8.6f, 0, 4.4f});
+        tLink("cArrive", {-11.0f, c, -2.0f}, "cWest", {-10.9f, c, 0.2f});
+        tLink("cWest", {-10.9f, c, 0.2f}, "cSnuff", {-9.2f, c, -0.1f});
+        tLink("cSnuff", {-9.2f, c, -0.1f}, "cChair7", {-9.6f, c, 1.15f});
+    }
+
+    // Count the voice files the dialogue data expects (script.md section 8 lists the ones not yet recorded).
+    void auditVoices() {
+        int present = 0;
+        std::string missing;
+        auto check = [&](const std::string& id, size_t lines) {
+            for (size_t i = 1; i <= lines; ++i) {
+                std::string v = id + "_" + std::to_string(i);
+                if (voiceExists(v)) ++present;
+                else if (missing.find(v) == std::string::npos) missing += " " + v;
+            }
+        };
+        for (NpcDef* npc : {&m_wickDef, &m_tallowDef, &m_snuffDef}) {
+            for (auto& n : npc->talk) check(n.id, n.lines.size());
+            for (auto& r : npc->show) check(r.node.id, r.node.lines.size());
+            check(npc->fallbackId, 1);
+        }
+        check("END_FLINT", 3);
+        SD_INFO("selftest: voice lines present {}, not recorded yet:{}", present, missing.empty() ? " none" : missing);
+    }
+
+    void tEnterHouse() {
+        T(0.1f, "walk up to the porch", [this] { m_walkPath = {vec3(0, 0, 10.2f)}; }, [this] { return m_walkPath.empty(); }, 20.0f);
+        tLook({0.0f, 1.5f, 5.0f});
+        tShot("00_porch");
+        tAt("causeway16");
+        tGo("porch");
+        tUse("front_door", "");
+        tGo("hallS"); // straight in, while the door is still swinging
+        tWait(2.0f);
+        tExpect("entered", 1);
+        tExpect("door_barred", 1);
+        tCheck("the front door shut behind you", [this] { return !m_frontDoorOpen && std::abs(m_frontDoor.yaw) < 0.01f; });
+    }
+    void tKnockBack() {
+        tGo("hatchN");
+        tUse("hatch", "");
+        tWait(0.3f);
+        tUse("hatch", "");
+        tWait(0.3f);
+        tUse("hatch", "");
+        tWait(4.5f);
+        tExpect("seq", 1);
+    }
+    void tDescend() {
+        tGo("hatchE");
+        tUse("hatch", "");
+        tWait(1.8f);
+        tExpectArea("cellar");
+        tAt("cArrive");
+    }
+    void tClimb() {
+        tGo("cArrive");
+        tUse("ladder_up", "");
+        tWait(1.8f);
+        tExpectArea("pantry");
+        tAt("hatchE");
+    }
+
+    void buildSelftest() {
+        buildTestMap();
+        auditVoices();
+        m_testNode = "causeway";
+        if (g_options.path == 'A') buildSelftestA();
+        else buildSelftestB();
+    }
+
+    // The true ending: all eleven steps, in order.
+    void buildSelftestB() {
+        tWait(2.0f);
+        tShot("01_causeway");
+        tEnterHouse();
+        tLook({0.9f, 1.3f, -3.0f});
+        tShot("02_hall");
+
+        // Wick gives the can and the three instructions.
+        tGo("wickSpot");
+        tUse("wick", "", true);
+        tWait(1.5f);
+        tShot("03_wick");
+        tSkip();
+        tExpectItem("can_empty");
+        tExpect("met_wick", 1);
+
+        tGo("kitchenE");
+        tLook({-9.4f, 0.9f, -2.8f});
+        tShot("04_kitchen");
+        tGo("tallowSpot");
+        tUse("tallow", "", true);
+        tWait(1.5f);
+        tShot("04_tallow");
+        tSkip();
+        tExpect("met_tallow", 1);
+        tGo("kitchenS");
+        tLook({-9.3f, 1.0f, -3.0f});
+        tShot("04_tallow_side");
+
+        // Step 1: answer the knock.
+        tKnockBack();
+        // Step 2: the seventh bed.
+        tGo("dorm");
+        tLook({9.0f, 0.4f, 1.5f});
+        tShot("05_dormitory");
+        tGo("bed7");
+        tUse("bed7_blanket", "");
+        tWait(1.2f);
+        tShot("05_bed7");
+        tUse("bed7_blanket", "");
+        tExpect("seq", 2);
+        tExpectItem("lantern_unlit");
+        // Wrong order: an unlit lantern will not fill, and the ledger only describes it.
+        tGo("ledger");
+        tUse("ledger", "lantern_unlit");
+        tExpect("seq", 2);
+        // Step 3: Tallow gives charcoal for the blank tag; the ledger writes the name.
+        tGo("tallowSpot");
+        tUse("tallow", "");
+        tUse("tallow", "lantern_unlit");
+        tExpectItem("charcoal");
+        tGo("ledger");
+        tUse("ledger", "charcoal", true);
+        tWait(1.9f);
+        tShot("06_ledger");
+        tSkip();
+        tWait(0.3f);
+        tExpect("seq", 3);
+        tExpectItem("lantern_named");
+        tExpectItem("charcoal", false);
+        // Chore on the way: fill the can. Wrong order: pale oil in the lantern.
+        tGo("pantry");
+        tUse("drum_pale", "can_empty");
+        tExpectItem("can_full");
+        tUse("drum_pale", "lantern_named");
+        tExpectItem("lantern_pale");
+        // Step 4: the black cask takes the pale lantern and fixes it.
+        tGo("pantryE");
+        tLook({-9.3f, 0.5f, 3.4f});
+        tShot("07_pantry");
+        tGo("cask");
+        tUse("cask_black", "lantern_pale");
+        tWait(2.6f);
+        tExpect("seq", 4);
+        tExpectItem("lantern_dark");
+        // Step 5: light it from the Lamp, which must be fed first.
+        tGo("lampDoorS");
+        tUse("lamp_door", "");
+        tWait(1.3f);
+        tGo("lampIn");
+        tUse("lamp", "lantern_dark");
+        tWait(1.3f);
+        tExpect("seq", 4);
+        tExpectItem("lantern_dark");
+        tUse("lamp", "can_full");
+        tExpect("lamp_fed", 1);
+        tExpectItem("can_full", false);
+        tWait(2.2f);
+        tUse("lamp", "lantern_dark");
+        tWait(1.2f);
+        tExpect("seq", 5);
+        tExpectItem("lantern_lit");
+        tWait(2.0f);
+        T(0.1f, "step back", [this] { m_walkPath = {vec3(0, 0, -5.9f)}; }, [this] { return m_walkPath.empty(); }, 10.0f);
+        tLook({0.0f, 2.3f, -8.0f});
+        tShot("08_lamp");
+        tAt("lampIn");
+        // Wrong order: the Row holds six. The lantern slides back.
+        tGo("rowB");
+        tUse("row_slot_7", "lantern_lit");
+        tWait(1.0f);
+        tExpectItem("lantern_lit");
+        tExpect("seq", 5);
+        // Step 6: ring seven, carrying the light.
+        tGo("bell");
+        for (int i = 0; i < 7; ++i) tUse("bell_rope", "");
+        tWait(3.4f);
+        tExpect("seq", 6);
+        // Step 7: down the hatch, to Snuff.
+        tGo("hatchE");
+        tWait(1.5f);
+        tLook({-8.5f, 0.3f, 3.3f});
+        tShot("09_hatch_open");
+        tDescend();
+        tWait(0.8f);
+        tLook({-8.0f, kCellarY + 0.9f, 1.0f});
+        tShot("10_cellar");
+        tGo("cSnuff");
+        tUse("snuff", "", true);
+        tWait(1.6f);
+        tShot("11_snuff");
+        tSkip();
+        tExpect("seq", 7);
+        tExpectItem("snuff_tag");
+        tClimb();
+        // Step 8: take Snuff off the Row. Wick has moved to stand in front of it.
+        tGo("rowA");
+        tCheck("Wick stands in front of the Row", [this] { return m_wick.position.x < -2.5f; });
+        tUse("row_1", "snuff_tag");
+        tExpect("seq", 8);
+        tExpectItem("snuff_lantern");
+        tExpectItem("snuff_tag", false);
+        // Wrong order: Snuff will not be relieved yet. Six, always six.
+        tDescend();
+        tGo("cSnuff");
+        tUse("snuff", "snuff_lantern");
+        tExpect("seq", 8);
+        tExpectItem("snuff_lantern");
+        tClimb();
+        // Step 9: take your place.
+        tGo("rowB");
+        tUse("row_slot_7", "lantern_lit");
+        tWait(1.5f);
+        tExpect("seq", 9);
+        tExpectItem("lantern_lit", false);
+        tExpect("door_barred", 1);
+        tGo("bell");
+        tLook({-3.8f, 1.2f, 0.9f});
+        tShot("12_row_seated");
+        tUse("bell_rope", "");
+        tGo("hallS");
+        tUse("front_door", "");
+        tExpect("rung_out", 0);
+        // Step 10: relieve Snuff.
+        tDescend();
+        tGo("cSnuff");
+        tUse("snuff", "snuff_lantern", true);
+        tWait(1.6f);
+        tShot("13_relieved");
+        tSkip();
+        tExpect("seq", 10);
+        tWait(2.0f);
+        tShot("14_snuff_leaving");
+        tUntil("Snuff has left", [this] { return !m_lockMove; }, 14.0f);
+        tExpectItem("snuff_lantern", false);
+        tGo("cArrive");
+        tUse("ladder_up", "");
+        tWait(1.0f);
+        tExpectArea("cellar");
+        // Step 11: sit.
+        tGo("cChair7");
+        tWait(3.0f);
+        tLook(chairPos(7) + vec3(0, 0.6f, 0));
+        tShot("15_chair7");
+        tUse("chair_7", "");
+        tExpect("seq", 11);
+        tWait(6.5f);
+        tShot("16_endB_seated");
+        tUntil("the last scene begins", [this] { return m_endScene; }, 20.0f);
+        tWait(4.2f);
+        tShot("17_endB_hall");
+        tUntil("Flint speaks", [this] { return dialogueActive(); }, 30.0f);
+        tCheck("the last lines are Wick's first lines", [this] {
+            return m_dialogue.size() == 3 && m_dialogue[0].speaker == "FLINT" && m_dialogue[0].text == m_wickDef.talk[6].lines[0] &&
+                   m_dialogue[1].text == m_wickDef.talk[6].lines[1] && m_dialogue[2].text == m_wickDef.talk[6].lines[2] &&
+                   m_dialogue[0].voice == "END_FLINT_1";
+        });
+        tWait(1.0f);
+        tShot("18_endB_newcomer");
+        tUntil("the end card", [this] { return m_cardSubA > 0.95f; }, 40.0f);
+        tShot("19_endB_card");
+        tUntil("ending B complete", [this] { return m_endDone && m_ending == 'B'; }, 20.0f);
+    }
+
+    // The surface ending: the three chores, ring out at six, leave by the causeway.
+    void buildSelftestA() {
+        tWait(1.0f);
+        // Turn back before going in: the causeway brings you round again.
+        T(0.1f, "walk into the fog", [this] { m_walkPath = {vec3(0, 0, 26.0f)}; },
+          [this] {
+              if (m_player.feet().z > 18.0f) return false;
+              m_walkPath.clear();
+              return true;
+          },
+          15.0f);
+        tCheck("the causeway loops", [this] { return !m_ending && m_player.feet().z > 15.0f && m_player.feet().z < 18.5f; });
+        tAt("causeway16");
+        tEnterHouse();
+        tGo("wickSpot");
+        tUse("wick", "");
+        tExpectItem("can_empty");
+        // Chore: wind the clock. It runs from 5:40 to six.
+        tGo("clockSpot");
+        tUse("clock", "");
+        tExpect("clock_wound", 1);
+        // Too early: the bell is dead and the door is barred.
+        tGo("bell");
+        tUse("bell_rope", "");
+        tExpect("rung_out", 0);
+        tGo("hallS");
+        tUse("front_door", "");
+        tExpect("door_barred", 1);
+        // Answer the knock on the way, so the ending carries its extra line.
+        tKnockBack();
+        // Chore: fill the Lamp.
+        tGo("pantry");
+        tUse("drum_pale", "can_empty");
+        tExpectItem("can_full");
+        tGo("lampDoorS");
+        tUse("lamp_door", "");
+        tWait(1.3f);
+        tGo("lampIn");
+        tUse("lamp", "can_full");
+        tExpect("lamp_fed", 1);
+        tWait(2.5f);
+        T(0.1f, "step back", [this] { m_walkPath = {vec3(0, 0, -5.9f)}; }, [this] { return m_walkPath.empty(); }, 10.0f);
+        tLook({0.0f, 2.3f, -8.0f});
+        tShot("01_lamp_fed");
+        tAt("lampIn");
+        // Wait for six, then ring out.
+        tGo("clockSpot");
+        tUntil("the clock reaches six", [this] { return m_state.get("six_reached") == 1; }, 150.0f);
+        tLook({3.64f, 1.45f, 0.5f});
+        tShot("02_clock_six");
+        tGo("bell");
+        tUse("bell_rope", "");
+        tWait(1.6f);
+        tExpect("rung_out", 1);
+        tExpect("door_barred", 0);
+        tExpect("seq", 1);
+        tGo("wickSpot");
+        tUse("wick", "");
+        tUse("wick", "", true);
+        tCheck("Wick says the door is open", [this] { return dialogueActive() && m_dialogue[0].voice == "W_DAWN_1"; });
+        tWait(1.2f);
+        tShot("03_wick_dawn");
+        tSkip();
+        // Leave.
+        tGo("hallS");
+        tUse("front_door", "");
+        tWait(1.4f);
+        T(0.1f, "walk out", [this] { m_walkPath = {vec3(0, 0, 6.0f), vec3(0, 0, 10.6f)}; }, [this] { return m_walkPath.empty(); }, 20.0f);
+        tExpectArea("porch");
+        tWait(9.0f);
+        tLook({0.0f, 1.7f, 5.0f});
+        tShot("04_porch_dawn");
+        tLook({0.0f, 1.5f, 30.0f});
+        tWait(0.3f);
+        tShot("05_causeway_dawn");
+        T(0.1f, "walk down the causeway", [this] { m_walkPath = {vec3(0, 0, 26.0f)}; },
+          [this] {
+              if (m_ending != 'A') return false;
+              m_walkPath.clear();
+              return true;
+          },
+          20.0f);
+        tWait(2.0f);
+        tShot("06_endA_whiteout");
+        tUntil("the ending lines", [this] { return m_cardText == "You did not look back." && m_cardTextA > 0.95f; }, 20.0f);
+        tShot("07_endA_line");
+        tUntil("the knocking line", [this] { return m_cardText.rfind("Something knocks", 0) == 0 && m_cardTextA > 0.95f; }, 30.0f);
+        tShot("08_endA_knocks");
+        tUntil("the title", [this] { return m_cardTitleA > 0.95f; }, 30.0f);
+        tShot("09_endA_card");
+        tUntil("ending A complete", [this] { return m_endDone && m_ending == 'A'; }, 20.0f);
     }
 
     void skipUi() {
@@ -1737,9 +2884,70 @@ private:
         closePanel();
     }
 
+    // The walker: steer toward the next waypoint and hold W, through the real controller.
+    void driveWalker() {
+        Input& in = app().input();
+        bool walk = false;
+        while (!m_walkPath.empty()) {
+            vec3 d = m_walkPath.front() - m_player.feet();
+            d.y = 0.0f;
+            if (glm::length(d) < 0.12f) {
+                m_walkPath.erase(m_walkPath.begin());
+                continue;
+            }
+            m_player.setYawPitch(yawToward(d), -0.05f);
+            walk = true;
+            break;
+        }
+        if (walk != m_walkKey) {
+            in.onKey(SDL_SCANCODE_W, walk);
+            m_walkKey = walk;
+        }
+    }
+    void releaseTestKeys() {
+        if (m_walkKey) app().input().onKey(SDL_SCANCODE_W, false);
+        m_walkKey = false;
+    }
+
+    void finishSelftest() {
+        if (m_testDone) return;
+        m_testDone = true;
+        m_walkPath.clear();
+        if (m_testFailed) {
+            vec3 f = m_player.feet();
+            SD_ERROR("selftest FAILED (step {} of {}, seq {}, area {}, at {:.2f} {:.2f} {:.2f})", m_testIndex + 1, m_test.size(), m_state.seq(),
+                     m_area, f.x, f.y, f.z);
+            app().renderer().requestCapture(std::string("relief_") + (g_options.path == 'A' ? "a" : "b") + "_FAILED.png");
+            g_exitCode = 1;
+        } else {
+            SD_INFO("selftest PASSED");
+        }
+        m_frameBreak = true;
+        app().quit();
+    }
+
     void runSelftest(float dt) {
-        m_testTime += dt;
-        while (m_testIndex < m_test.size() && m_test[m_testIndex].at <= m_testTime) m_test[m_testIndex++].fn();
+        if (m_testDone) return;
+        if (m_testIndex >= m_test.size()) return finishSelftest();
+        TestStep& s = m_test[m_testIndex];
+        m_testStepTime += dt;
+        if (!m_testStarted) {
+            if (m_testStepTime < s.wait) return;
+            m_testStarted = true;
+            m_testStepTime = 0.0f;
+            if (s.fn) s.fn();
+            if (m_testFailed) return finishSelftest();
+        }
+        if (s.until && !s.until()) {
+            if (m_testStepTime > s.timeout) {
+                fail("timed out: " + s.name);
+                finishSelftest();
+            }
+            return;
+        }
+        ++m_testIndex;
+        m_testStarted = false;
+        m_testStepTime = 0.0f;
     }
 
     // ----- data ------------------------------------------------------------------------
@@ -1747,78 +2955,114 @@ private:
     MeshRef m_cube, m_sphere;
     std::mt19937 m_rng;
     GameState m_state;
+    FirstPersonController m_player;
+    Tweens m_tw; // engine tweens on the game's own clock (pausable; the self tests run it fast)
+    TweenId m_frontDoorTween = kNullTween, m_frontDoorTimer = kNullTween, m_hatchTween = kNullTween, m_dawnTween = kNullTween,
+            m_fogTween = kNullTween, m_fadeTween = kNullTween, m_lampTween = kNullTween;
 
-    std::vector<Solid> m_solids;
     std::vector<std::unique_ptr<Interactable>> m_interactables;
     std::vector<Area> m_areas;
     std::string m_area;
     Interactable* m_hover = nullptr;
-
-    std::vector<Tween> m_tweens;
-    std::vector<Delayed> m_delayed;
+    std::unordered_map<std::string, ModelRef> m_models;
     std::unordered_map<std::string, SoundRef> m_sounds;
     std::unordered_map<std::string, SoundRef> m_voices;
+    std::string m_musicId, m_ambienceId;
+    int m_lightCount = 0;
 
-    // Player
-    vec3 m_pos{0.0f};
-    float m_yaw = 0.0f, m_pitch = 0.0f;
+    // Player and camera
+    Mode m_mode = Mode::Play;
+    bool m_lockMove = false;
     float m_stepDistance = 0.0f;
-    bool m_inputLocked = false;
+    int m_skipLook = 0;
+    bool m_camBlend = false;
+    vec3 m_camPos{0.0f};
+    quat m_camRot{1, 0, 0, 0};
+    float m_seatBaseYaw = 0.0f, m_seatYaw = 0.0f, m_seatPitch = 0.0f;
 
     // UI
     std::vector<DialogueLine> m_dialogue;
     size_t m_dialogueIndex = 0;
     float m_dialogueShown = 0.0f;
     std::function<void()> m_dialogueDone;
+    std::function<void(size_t)> m_dialogueOnLine;
     bool m_dialogueAuto = false, m_lineVoiced = false;
-    float m_dialogueHold = 0.0f;
+    float m_lineTime = 0.0f, m_lineVoiceLength = 0.0f;
     bool m_panelOpen = false;
     std::function<std::vector<std::string>()> m_panel;
     std::string m_lookText;
     float m_lookTimer = 0.0f, m_invTimer = 0.0f, m_flash = 0.0f, m_fade = 0.0f, m_titleTimer = 0.0f;
+    float m_white = 0.0f;
+    vec3 m_whiteColor{1.0f};
     bool m_paused = false, m_showFlags = false;
 
+    // Endings
+    char m_ending = 0; // 'A' or 'B' once one has begun
+    bool m_endScene = false, m_endDone = false, m_card = false;
+    std::string m_cardText, m_cardTitle, m_cardSub;
+    float m_cardTextA = 0.0f, m_cardTitleA = 0.0f, m_cardSubA = 0.0f;
+
     // World entities
-    Rig m_wick, m_tallow, m_lampDoor, m_hourHand, m_minuteHand;
-    NpcDef m_wickDef, m_tallowDef, m_snuffDef;
-    Entity m_wickLight = kNullEntity, m_tallowLight = kNullEntity;
-    Entity m_frontDoor = kNullEntity, m_note = kNullEntity, m_hatch = kNullEntity;
-    size_t m_frontDoorSolid = 0, m_lampDoorSolid = 0;
-    bool m_lampDoorOpen = false;
-    std::array<Entity, 6> m_rowFlames{};
-    Entity m_row7Body = kNullEntity, m_row7Flame = kNullEntity, m_rowGlowB = kNullEntity;
-    Entity m_caskLid = kNullEntity, m_caskTally7 = kNullEntity;
-    Entity m_bed7Mattress = kNullEntity, m_bed7Blanket = kNullEntity, m_bed7Lump = kNullEntity, m_bed7Lantern = kNullEntity;
+    const vec3 m_cellarCentre{-8.0f, kCellarY, 1.0f};
+    Rig m_wick, m_tallow, m_snuff, m_newcomer;
+    Rig m_frontDoor, m_lampDoor, m_hatchLid, m_caskLid, m_hourHand, m_minuteHand;
+    NpcDef m_wickDef, m_tallowDef, m_snuffDef, m_flintDef;
+    Entity m_wickLight = kNullEntity, m_tallowLight = kNullEntity, m_snuffLight = kNullEntity, m_newcomerLight = kNullEntity;
+    Entity m_wickTalk = kNullEntity, m_wickSolid = kNullEntity;
+    Entity m_frontDoorSolid = kNullEntity, m_lampDoorSolid = kNullEntity, m_doorBar = kNullEntity, m_coat7 = kNullEntity;
+    bool m_frontDoorOpen = false, m_frontDoorMoving = false, m_lampDoorOpen = false, m_lampDoorMoving = false;
+    Entity m_hatchOpening = kNullEntity, m_hatchLidSolid = kNullEntity;
+    bool m_hatchOpen = false;
+    std::array<Entity, 7> m_rowBody{}, m_rowFlame{};
+    Entity m_rowGlowB = kNullEntity;
+    bool m_rowBusy = false, m_bellBusy = false, m_wickMovePending = false;
+    Entity m_caskTally7 = kNullEntity;
+    Entity m_bed7Mattress = kNullEntity, m_bed7Pillow = kNullEntity, m_bed7Blanket = kNullEntity, m_bed7Lump = kNullEntity,
+           m_bed7Lantern = kNullEntity;
     Entity m_dormLight = kNullEntity, m_lampLight = kNullEntity, m_lampSphere = kNullEntity, m_canOnPlinth = kNullEntity;
-    Entity m_carriedLight = kNullEntity;
+    Entity m_carriedLight = kNullEntity, m_chair7Light = kNullEntity;
+    std::vector<Entity> m_windows;
 
     // Timers and state
     float m_time = 0.0f;
     float m_dipTimer = 0.0f;
-    float m_knockTimer = 12.0f; // first knock comes soon after you arrive
-    float m_clockTimer = 0.0f, m_tickTimer = 0.0f, m_bubbleTimer = 6.0f;
+    float m_knockTimer = 14.0f; // the first knock comes soon after you step in
+    float m_clockTimer = 0.0f, m_tickTimer = 0.0f, m_bubbleTimer = 6.0f, m_breathTimer = 5.0f;
     bool m_tickAlt = false;
     float m_lastHatchHit = -100.0f, m_lastBellPull = -100.0f;
     float m_ledgerWriteTime = 0.0f;
     float m_hallFogEnd = 26.0f;
+    float m_dawn = 0.0f; // 0 dusk .. 1 dawn, after ring-out
+    float m_stirPhase = 0.0f, m_tallowArmLift = 0.0f;
 
     // Self test
     std::vector<TestStep> m_test;
+    std::map<std::string, TestNode> m_nodes;
+    std::string m_testNode;
+    std::vector<vec3> m_walkPath;
+    bool m_walkKey = false;
     size_t m_testIndex = 0;
-    float m_testTime = 0.0f;
-    bool m_testFailed = false;
+    float m_testStepTime = 0.0f;
+    bool m_testStarted = false, m_testFailed = false, m_testDone = false, m_frameBreak = false;
 };
 
 } // namespace
 
 int main(int argc, char** argv) {
-    for (int i = 1; i < argc; ++i)
-        if (!std::strcmp(argv[i], "--selftest")) g_options.selftest = true;
+    bool speedGiven = false;
+    for (int i = 1; i < argc; ++i) {
+        if (!std::strcmp(argv[i], "--selftest") || !std::strcmp(argv[i], "--selftest-b")) g_options.selftest = true, g_options.path = 'B';
+        else if (!std::strcmp(argv[i], "--selftest-a")) g_options.selftest = true, g_options.path = 'A';
+        else if (!std::strcmp(argv[i], "--speed") && i + 1 < argc) g_options.speed = std::clamp(std::atoi(argv[++i]), 1, 16), speedGiven = true;
+    }
+    if (g_options.selftest && !speedGiven) g_options.speed = 4; // the script plays faster than real time
+    if (!g_options.selftest) g_options.speed = 1;
 
     AppConfig config;
     config.window.title = "RELIEF";
     Application app(config, argc, argv);
     app.setDebugOverlayVisible(false);
     app.setScene(std::make_unique<ReliefScene>());
-    return app.run();
+    int result = app.run();
+    return g_exitCode ? g_exitCode : result;
 }
