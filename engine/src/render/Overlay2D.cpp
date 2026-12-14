@@ -225,6 +225,7 @@ void Overlay2D::textCentered(vec2 center, std::string_view str, const TextStyle&
 void Overlay2D::fullscreenFade(vec4 color) { m_fades.push_back(color); }
 
 void Overlay2D::finalize(vec2 screenSize) {
+    m_fadeStart = m_vertices.size();
     for (const vec4& c : m_fades) rect({0.0f, 0.0f}, screenSize, c);
     m_fades.clear();
 }

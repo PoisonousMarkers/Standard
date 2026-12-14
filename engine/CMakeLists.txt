@@ -29,5 +29,5 @@ endif()
 sd_add_shaders(standard_shaders
   mesh mesh_skinned prepass shadow overlay fullscreen
   ssao ssao_blur fog fog_blur probe probe_filter sun_shadow sky taa camerafx
-  bloom_down bloom_up lum lum_down exposure composite particle lines)
+  bloom_down bloom_up lum lum_down exposure composite particle lines ui)
 add_dependencies(standard_engine standard_shaders)

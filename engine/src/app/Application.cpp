@@ -9,6 +9,7 @@
 #include "render/Renderer.h"
 #include "rhi/GpuDevice.h"
 #include "save/SaveSystem.h"
+#include "ui/UiContext.h"
 #include <SDL3/SDL.h>
 #include <cstdlib>
 #include <cstring>
@@ -138,7 +139,8 @@ void Application::pumpEvents() {
     while (SDL_PollEvent(&ev)) {
         bool consumed = false;
         for (auto& layer : m_layers) consumed = layer->onEvent(ev) || consumed;
-        const bool isRelease = ev.type == SDL_EVENT_KEY_UP || ev.type == SDL_EVENT_MOUSE_BUTTON_UP;
+        const bool isRelease = ev.type == SDL_EVENT_KEY_UP || ev.type == SDL_EVENT_MOUSE_BUTTON_UP ||
+                               ev.type == SDL_EVENT_GAMEPAD_BUTTON_UP || ev.type == SDL_EVENT_GAMEPAD_REMOVED;
         if (consumed && !isRelease && ev.type != SDL_EVENT_QUIT && ev.type != SDL_EVENT_WINDOW_FOCUS_LOST) continue;
         switch (ev.type) {
         case SDL_EVENT_QUIT: m_running = false; break;
@@ -155,8 +157,42 @@ void Application::pumpEvents() {
             break;
         case SDL_EVENT_MOUSE_WHEEL: m_input.onMouseWheel(ev.wheel.y); break;
         case SDL_EVENT_WINDOW_FOCUS_LOST: m_input.onFocusLost(); break;
+        case SDL_EVENT_TEXT_INPUT: m_input.onTextInput(ev.text.text ? ev.text.text : ""); break;
+        case SDL_EVENT_GAMEPAD_ADDED:
+            if (SDL_OpenGamepad(ev.gdevice.which)) m_input.onGamepadAdded(ev.gdevice.which);
+            break;
+        case SDL_EVENT_GAMEPAD_REMOVED:
+            if (SDL_Gamepad* pad = SDL_GetGamepadFromID(ev.gdevice.which)) SDL_CloseGamepad(pad);
+            m_input.onGamepadRemoved(ev.gdevice.which);
+            break;
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        case SDL_EVENT_GAMEPAD_BUTTON_UP:
+            m_input.onGamepadButton(ev.gbutton.which, static_cast<GamepadButton>(ev.gbutton.button),
+                                    ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN);
+            break;
+        case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+            m_input.onGamepadAxis(ev.gaxis.which, static_cast<GamepadAxis>(ev.gaxis.axis),
+                                  static_cast<float>(ev.gaxis.value) / 32767.0f);
+            break;
         default: break;
         }
+    }
+}
+
+void Application::updateUi(float dt) {
+    // The scene's UI sees input before gameplay, so it can eat the clicks and keys it uses.
+    if (m_scene && m_scene->hasUi()) {
+        // The renderer's output size (the editor viewport while it is set), else the window.
+        const ivec2 fs = m_renderer->frameSize();
+        const vec2 screen = fs.x > 0 && fs.y > 0 ? vec2(fs)
+                                                 : vec2(static_cast<float>(m_window->width()), static_cast<float>(m_window->height()));
+        m_scene->ui().update(m_input, screen, dt);
+    }
+    // Text fields ask for typed text; SDL only sends it between Start/StopTextInput.
+    if (m_input.textInputWanted() != m_textInputOn) {
+        m_textInputOn = m_input.textInputWanted();
+        if (m_textInputOn) SDL_StartTextInput(m_window->handle());
+        else SDL_StopTextInput(m_window->handle());
     }
 }
 
@@ -209,6 +245,7 @@ int Application::run() {
         if (!m_running) break;
         m_assetWatcher.update(frame); // reloads happen here, outside any render pass
         if (m_input.pressed(SDL_SCANCODE_F3)) m_showDebug = !m_showDebug;
+        updateUi(static_cast<float>(frame));
 
         if (!m_paused) {
             m_timestep.advance(frame);
@@ -268,6 +305,7 @@ int Application::run() {
                     if (!drawn) drawn = layer->onRender(*m_renderer, alpha);
                 }
                 if (!drawn) m_scene->render(*m_renderer, alpha);
+                if (m_scene->hasUi()) m_scene->ui().render(*m_renderer); // after the scene's own overlay
                 if (m_scene->physics().debugDraw()) m_scene->physics().drawDebug(*m_renderer); // PhysicsWorld::setDebugDraw
                 if (m_scene->navigation().debugDraw()) m_scene->navigation().drawDebug(*m_renderer); // Navigation::setDebugDraw
                 if (m_showDebug) drawDebugOverlay();

@@ -68,7 +68,10 @@ public:
     void clear() {
         m_vertices.clear();
         m_fades.clear();
+        m_fadeStart = 0;
     }
+    /// First vertex of the fades appended by finalize (the game UI is drawn before them).
+    size_t fadeStart() const { return m_fadeStart; }
     const std::vector<OverlayVertex>& vertices() const { return m_vertices; }
 
     // Colors are given in sRGB; the renderer sets this so they are converted to linear.
@@ -86,6 +89,7 @@ private:
     std::vector<OverlayVertex> m_vertices;
     std::vector<vec4> m_fades; // sRGB, converted in finalize
     bool m_linear = true;
+    size_t m_fadeStart = 0;
 };
 
 } // namespace sd
