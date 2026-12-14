@@ -10,6 +10,7 @@
 #include <fastgltf/glm_element_traits.hpp>
 #include <fastgltf/tools.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -128,10 +129,234 @@ Material convertMaterial(const fastgltf::Material& m) {
     return out;
 }
 
+Transform nodeLocalTransform(const fastgltf::Node& node) {
+    if (const auto* trs = std::get_if<fastgltf::TRS>(&node.transform)) {
+        Transform t;
+        t.position = vec3(trs->translation.x(), trs->translation.y(), trs->translation.z());
+        t.rotation = glm::normalize(quat(static_cast<float>(trs->rotation.w()), static_cast<float>(trs->rotation.x()),
+                                         static_cast<float>(trs->rotation.y()), static_cast<float>(trs->rotation.z())));
+        t.scale = vec3(trs->scale.x(), trs->scale.y(), trs->scale.z());
+        return t;
+    }
+    return Transform::fromMatrix(toGlm(fastgltf::getLocalTransformMatrix(node)));
+}
+
+bool nearlyEqual(const mat4& a, const mat4& b) {
+    for (int c = 0; c < 4; ++c)
+        for (int r = 0; r < 4; ++r)
+            if (std::abs(a[c][r] - b[c][r]) > 1e-5f) return false;
+    return true;
+}
+
+// What the mesh and animation loading need to know about the skeleton.
+struct SkinTables {
+    // For each glTF skin: its joint list as indices into ModelData::skeleton.
+    std::vector<std::vector<u16>> skinJoints;
+    // For each glTF node: the skeleton joints it drives (empty for non-joints; more than
+    // one only when two skins bind the same node with different inverse bind matrices).
+    std::vector<std::vector<int>> nodeJoints;
+};
+
+// One skeleton for the whole file: every node that is a joint of any skin, parents first.
+// Nodes that are not joints but sit above or between joints are folded into
+// Joint::preTransform (at their rest transform).
+void buildSkeleton(const fastgltf::Asset& gltf, Skeleton& skeleton, SkinTables& tables) {
+    const size_t nodeCount = gltf.nodes.size();
+    tables.skinJoints.assign(gltf.skins.size(), {});
+    tables.nodeJoints.assign(nodeCount, {});
+
+    std::vector<int> parentNode(nodeCount, -1);
+    for (size_t i = 0; i < nodeCount; ++i)
+        for (size_t c : gltf.nodes[i].children)
+            if (c < nodeCount && c != i) parentNode[c] = static_cast<int>(i);
+    std::vector<bool> isJoint(nodeCount, false);
+    size_t jointNodes = 0;
+    for (const auto& skin : gltf.skins)
+        for (size_t n : skin.joints)
+            if (n < nodeCount && !isJoint[n]) {
+                isJoint[n] = true;
+                ++jointNodes;
+            }
+    if (jointNodes == 0) return;
+    if (jointNodes > 4096) {
+        SD_WARN("glTF: {} joints is more than the supported 4096; skinning is ignored", jointNodes);
+        return;
+    }
+
+    // Depth-first from the hierarchy roots, so a joint's parent always gets a smaller index.
+    // `depth` guards against cycles in a malformed file.
+    std::vector<int> nodeJoint(nodeCount, -1);
+    auto visit = [&](size_t node, int parentJoint, const mat4& pre, size_t depth, auto& self) -> void {
+        if (depth > nodeCount) return;
+        const fastgltf::Node& n = gltf.nodes[node];
+        int nextParent = parentJoint;
+        mat4 nextPre = pre;
+        if (isJoint[node]) {
+            if (nodeJoint[node] >= 0) return;
+            Joint joint;
+            joint.name = std::string(n.name);
+            joint.parent = parentJoint;
+            joint.rest = nodeLocalTransform(n);
+            joint.preTransform = pre;
+            nodeJoint[node] = static_cast<int>(skeleton.joints.size());
+            skeleton.joints.push_back(std::move(joint));
+            nextParent = nodeJoint[node];
+            nextPre = mat4(1.0f);
+        } else {
+            nextPre = pre * toGlm(fastgltf::getLocalTransformMatrix(n));
+        }
+        for (size_t c : n.children)
+            if (c < nodeCount) self(c, nextParent, nextPre, depth + 1, self);
+    };
+    for (size_t i = 0; i < nodeCount; ++i)
+        if (parentNode[i] < 0) visit(i, -1, mat4(1.0f), 0, visit);
+
+    for (size_t i = 0; i < nodeCount; ++i)
+        if (nodeJoint[i] >= 0) tables.nodeJoints[i].push_back(nodeJoint[i]);
+
+    // Inverse bind matrices belong to the skin, not the node. When a second skin binds a
+    // node differently, that node gets another joint (same parent, same animation).
+    std::vector<bool> bound(skeleton.joints.size(), false);
+    for (size_t s = 0; s < gltf.skins.size(); ++s) {
+        const auto& skin = gltf.skins[s];
+        std::vector<mat4> inverseBind(skin.joints.size(), mat4(1.0f));
+        if (skin.inverseBindMatrices && *skin.inverseBindMatrices < gltf.accessors.size()) {
+            const auto& acc = gltf.accessors[*skin.inverseBindMatrices];
+            if (acc.type == fastgltf::AccessorType::Mat4 && acc.count >= skin.joints.size())
+                fastgltf::iterateAccessorWithIndex<mat4>(gltf, acc, [&](const mat4& m, size_t i) {
+                    if (i < inverseBind.size()) inverseBind[i] = m;
+                });
+            else
+                SD_WARN("glTF: skin '{}' has unusable inverse bind matrices", skin.name);
+        }
+        auto& map = tables.skinJoints[s];
+        map.resize(skin.joints.size(), 0);
+        for (size_t k = 0; k < skin.joints.size(); ++k) {
+            const size_t node = skin.joints[k];
+            if (node >= nodeCount || nodeJoint[node] < 0) continue;
+            int joint = -1;
+            for (int candidate : tables.nodeJoints[node]) {
+                const size_t c = static_cast<size_t>(candidate);
+                if (!bound[c] || nearlyEqual(skeleton.joints[c].inverseBind, inverseBind[k])) {
+                    joint = candidate;
+                    break;
+                }
+            }
+            if (joint < 0) {
+                Joint copy = skeleton.joints[static_cast<size_t>(nodeJoint[node])];
+                joint = static_cast<int>(skeleton.joints.size());
+                skeleton.joints.push_back(std::move(copy));
+                bound.push_back(false);
+                tables.nodeJoints[node].push_back(joint);
+            }
+            skeleton.joints[static_cast<size_t>(joint)].inverseBind = inverseBind[k];
+            bound[static_cast<size_t>(joint)] = true;
+            map[k] = static_cast<u16>(joint);
+        }
+    }
+}
+
+// Keyframe times of an animation sampler; empty if they are unusable.
+std::vector<float> readTimes(const fastgltf::Asset& gltf, size_t accessorIndex) {
+    std::vector<float> times;
+    if (accessorIndex >= gltf.accessors.size()) return times;
+    const auto& acc = gltf.accessors[accessorIndex];
+    if (acc.type != fastgltf::AccessorType::Scalar) return times;
+    times.resize(acc.count);
+    fastgltf::iterateAccessorWithIndex<float>(gltf, acc, [&](float t, size_t i) { times[i] = t; });
+    return times;
+}
+
+// Fills a track from a sampler. CUBICSPLINE stores (in-tangent, value, out-tangent) per
+// key; the values are kept and played back with linear interpolation.
+template <typename T, typename Source, typename Convert>
+bool readTrack(const fastgltf::Asset& gltf, const fastgltf::AnimationSampler& sampler, fastgltf::AccessorType type,
+               Track<T>& track, Convert&& convert) {
+    if (sampler.outputAccessor >= gltf.accessors.size()) return false;
+    const auto& acc = gltf.accessors[sampler.outputAccessor];
+    if (acc.type != type) return false;
+    std::vector<float> times = readTimes(gltf, sampler.inputAccessor);
+    const bool cubic = sampler.interpolation == fastgltf::AnimationInterpolation::CubicSpline;
+    const size_t stride = cubic ? 3 : 1;
+    if (times.empty() || acc.count < times.size() * stride) return false;
+    track.values.resize(times.size());
+    fastgltf::iterateAccessorWithIndex<Source>(gltf, acc, [&](const Source& v, size_t i) {
+        if (i % stride == stride / 2 && i / stride < track.values.size()) track.values[i / stride] = convert(v);
+    });
+    track.times = std::move(times);
+    track.interpolation = sampler.interpolation == fastgltf::AnimationInterpolation::Step ? Interpolation::Step
+                                                                                         : Interpolation::Linear;
+    return true;
+}
+
+void loadAnimations(const fastgltf::Asset& gltf, const SkinTables& tables, ModelData& out) {
+    for (size_t a = 0; a < gltf.animations.size(); ++a) {
+        const fastgltf::Animation& anim = gltf.animations[a];
+        AnimationClip clip;
+        clip.name = anim.name.empty() ? "animation " + std::to_string(a) : std::string(anim.name);
+        bool warnedCubic = false;
+        std::unordered_map<int, size_t> channelOfJoint; // joint -> index into clip.channels
+        for (const auto& channel : anim.channels) {
+            if (!channel.nodeIndex || *channel.nodeIndex >= tables.nodeJoints.size()) continue;
+            if (channel.samplerIndex >= anim.samplers.size()) continue;
+            const auto& joints = tables.nodeJoints[*channel.nodeIndex];
+            if (joints.empty()) continue; // animates a node that is not a joint
+            const auto& sampler = anim.samplers[channel.samplerIndex];
+            if (sampler.interpolation == fastgltf::AnimationInterpolation::CubicSpline && !warnedCubic) {
+                SD_WARN("glTF: animation '{}' uses CUBICSPLINE; it is played with linear interpolation", clip.name);
+                warnedCubic = true;
+            }
+
+            Track<vec3> vectors;
+            Track<quat> rotations;
+            bool ok = false;
+            if (channel.path == fastgltf::AnimationPath::Rotation) {
+                ok = readTrack<quat, vec4>(gltf, sampler, fastgltf::AccessorType::Vec4, rotations, [](const vec4& v) {
+                    const quat q(v.w, v.x, v.y, v.z);
+                    return glm::dot(q, q) > 1e-12f ? glm::normalize(q) : quat(1.0f, 0.0f, 0.0f, 0.0f);
+                });
+            } else if (channel.path == fastgltf::AnimationPath::Translation ||
+                       channel.path == fastgltf::AnimationPath::Scale) {
+                ok = readTrack<vec3, vec3>(gltf, sampler, fastgltf::AccessorType::Vec3, vectors,
+                                           [](const vec3& v) { return v; });
+            } else {
+                continue; // morph target weights
+            }
+            if (!ok) {
+                SD_WARN("glTF: animation '{}' has a channel with unusable data; skipped", clip.name);
+                continue;
+            }
+            const std::vector<float>& times = channel.path == fastgltf::AnimationPath::Rotation ? rotations.times
+                                                                                                : vectors.times;
+            for (float t : times) clip.duration = std::max(clip.duration, t);
+            for (int joint : joints) {
+                auto [it, added] = channelOfJoint.try_emplace(joint, clip.channels.size());
+                if (added) {
+                    clip.channels.emplace_back();
+                    clip.channels.back().joint = joint;
+                }
+                JointChannel& jc = clip.channels[it->second];
+                if (channel.path == fastgltf::AnimationPath::Rotation) jc.rotation = rotations;
+                else if (channel.path == fastgltf::AnimationPath::Translation) jc.translation = vectors;
+                else jc.scale = vectors;
+            }
+        }
+        out.animations.push_back(std::move(clip));
+    }
+}
+
 class Loader {
 public:
     Loader(const fastgltf::Asset& asset, std::filesystem::path directory)
         : m_asset(asset), m_directory(std::move(directory)) {}
+
+    // Skeleton and animations, when the file has skins. Call before addNode.
+    void loadSkins() {
+        if (m_asset.skins.empty()) return;
+        buildSkeleton(m_asset, m_out.skeleton, m_skins);
+        if (m_out.skeleton.empty()) return;
+        loadAnimations(m_asset, m_skins, m_out);
+    }
 
     void addNode(const fastgltf::Node& node, const mat4& world) {
         if (!node.meshIndex) return;
@@ -143,6 +368,11 @@ public:
             if (!loadPrimitive(mesh.primitives[p], part)) {
                 SD_WARN("glTF: skipping primitive {} of mesh '{}'", p, mesh.name);
                 continue;
+            }
+            if (node.skinIndex && *node.skinIndex < m_skins.skinJoints.size() && !m_out.skeleton.empty() &&
+                loadSkin(mesh.primitives[p], m_skins.skinJoints[*node.skinIndex], part.mesh)) {
+                // A skinned mesh is placed by its joints alone (glTF ignores its node transform).
+                part.transform = mat4(1.0f);
             }
             m_out.parts.push_back(std::move(part));
         }
@@ -222,6 +452,59 @@ private:
         return true;
     }
 
+    // JOINTS_0 / WEIGHTS_0 into mesh.skin, with joints remapped to skeleton indices and
+    // weights normalised. Returns false (mesh stays unskinned) if the primitive has none.
+    bool loadSkin(const fastgltf::Primitive& prim, const std::vector<u16>& skinJoints, MeshData& mesh) {
+        auto jointIt = prim.findAttribute("JOINTS_0");
+        auto weightIt = prim.findAttribute("WEIGHTS_0");
+        if (jointIt == prim.attributes.end() || weightIt == prim.attributes.end() || skinJoints.empty()) return false;
+        const auto& jointAcc = m_asset.accessors[jointIt->accessorIndex];
+        const auto& weightAcc = m_asset.accessors[weightIt->accessorIndex];
+        const size_t count = mesh.vertices.size();
+        if (jointAcc.type != fastgltf::AccessorType::Vec4 || weightAcc.type != fastgltf::AccessorType::Vec4 ||
+            jointAcc.count != count || weightAcc.count != count) {
+            SD_WARN("glTF: JOINTS_0 / WEIGHTS_0 do not match the vertices; drawing the mesh unskinned");
+            return false;
+        }
+        std::vector<glm::u16vec4> joints(count);
+        std::vector<vec4> weights(count);
+        // Converts u8 joints to u16 and normalised u8 / u16 weights to float.
+        fastgltf::iterateAccessorWithIndex<glm::u16vec4>(m_asset, jointAcc,
+                                                         [&](glm::u16vec4 j, size_t i) { joints[i] = j; });
+        fastgltf::iterateAccessorWithIndex<vec4>(m_asset, weightAcc, [&](vec4 w, size_t i) { weights[i] = w; });
+
+        mesh.skin.resize(count);
+        bool badJoint = false;
+        for (size_t i = 0; i < count; ++i) {
+            SkinVertex& out = mesh.skin[i];
+            float total = 0.0f;
+            for (int k = 0; k < 4; ++k) {
+                float w = std::isfinite(weights[i][k]) ? std::max(weights[i][k], 0.0f) : 0.0f;
+                u16 joint = 0;
+                if (w > 0.0f) {
+                    if (joints[i][k] < skinJoints.size()) {
+                        joint = skinJoints[joints[i][k]];
+                    } else {
+                        badJoint = true;
+                        w = 0.0f;
+                    }
+                }
+                out.joints[k] = joint;
+                out.weights[k] = w;
+                total += w;
+            }
+            if (total > 1e-8f) {
+                for (float& w : out.weights) w /= total;
+            } else {
+                // Unweighted vertex: follow the skin's first joint rather than collapse to the origin.
+                out.joints[0] = skinJoints[0];
+                out.weights[0] = 1.0f;
+            }
+        }
+        if (badJoint) SD_WARN("glTF: a skinned mesh refers to joints outside its skin");
+        return true;
+    }
+
     // Decodes each glTF image at most once; returns the ModelData::images index or -1.
     int imageForTexture(size_t textureIndex) {
         if (textureIndex >= m_asset.textures.size()) return -1;
@@ -248,6 +531,7 @@ private:
     const fastgltf::Asset& m_asset;
     std::filesystem::path m_directory;
     ModelData m_out;
+    SkinTables m_skins;
     std::unordered_map<size_t, int> m_imageMap; // glTF image -> ModelData::images index
 };
 
@@ -281,6 +565,7 @@ std::optional<ModelData> parse(const std::vector<u8>& bytes, const std::string& 
     const fastgltf::Asset& gltf = asset.get();
 
     Loader loader(gltf, dir);
+    loader.loadSkins();
     // Recursive walk computing node world transforms.
     auto visit = [&](size_t nodeIndex, const mat4& parent, auto& self) -> void {
         if (nodeIndex >= gltf.nodes.size()) return;

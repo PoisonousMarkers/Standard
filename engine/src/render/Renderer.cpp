@@ -147,6 +147,7 @@ Renderer::~Renderer() {
     releaseTarget(m_previewDepth);
     if (m_previewInstances) SDL_ReleaseGPUBuffer(dev, m_previewInstances);
     if (m_instanceBuffer) SDL_ReleaseGPUBuffer(dev, m_instanceBuffer);
+    if (m_jointBuffer) SDL_ReleaseGPUBuffer(dev, m_jointBuffer);
     if (m_overlayBuffer) SDL_ReleaseGPUBuffer(dev, m_overlayBuffer);
     if (m_uploadBuffer) SDL_ReleaseGPUTransferBuffer(dev, m_uploadBuffer);
 }
@@ -155,6 +156,9 @@ void Renderer::createPipelines() {
     SDL_GPUDevice* dev = m_device.handle();
 
     SDL_GPUShader* meshVS = m_device.loadShader({"mesh", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 1, 0});
+    // Skinned meshes: the same shader with joint indices / weights from a second vertex
+    // buffer and the frame's skin matrices in a second storage buffer.
+    SDL_GPUShader* skinVS = m_device.loadShader({"mesh_skinned", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 2, 0});
     SDL_GPUShader* meshFS = m_device.loadShader({"mesh", SDL_GPU_SHADERSTAGE_FRAGMENT, 11, 1, 0, 0});
     SDL_GPUShader* prepassFS = m_device.loadShader({"prepass", SDL_GPU_SHADERSTAGE_FRAGMENT, 5, 0, 0, 0});
     SDL_GPUShader* shadowFS = m_device.loadShader({"shadow", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1, 0, 0});
@@ -162,7 +166,7 @@ void Renderer::createPipelines() {
     SDL_GPUShader* sunShadowFS = m_device.loadShader({"sun_shadow", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0, 0, 0});
     SDL_GPUShader* ovVS = m_device.loadShader({"overlay", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 0, 0});
     SDL_GPUShader* ovFS = m_device.loadShader({"overlay", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1, 0, 0});
-    if (!meshVS || !meshFS || !prepassFS || !shadowFS || !probeFS || !sunShadowFS || !ovVS || !ovFS)
+    if (!meshVS || !skinVS || !meshFS || !prepassFS || !shadowFS || !probeFS || !sunShadowFS || !ovVS || !ovFS)
         throw std::runtime_error("Failed to load engine shaders");
 
     SDL_GPUVertexBufferDescription meshVB{};
@@ -188,6 +192,25 @@ void Renderer::createPipelines() {
     info.target_info.depth_stencil_format = m_device.depthFormat();
     info.target_info.has_depth_stencil_target = true;
 
+    SDL_GPUVertexBufferDescription skinVB[2]{};
+    skinVB[0] = meshVB;
+    skinVB[1].slot = 1;
+    skinVB[1].pitch = sizeof(SkinVertex);
+    skinVB[1].input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX;
+    SDL_GPUVertexAttribute skinAttrs[5]{};
+    for (int i = 0; i < 3; ++i) skinAttrs[i] = meshAttrs[i];
+    skinAttrs[3] = {3, 1, SDL_GPU_VERTEXELEMENTFORMAT_USHORT4, offsetof(SkinVertex, joints)};
+    skinAttrs[4] = {4, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(SkinVertex, weights)};
+    // The skinned twin of a mesh pipeline: identical state, skinned vertex stage.
+    auto skinnedVariant = [&](SDL_GPUGraphicsPipelineCreateInfo ci) {
+        ci.vertex_shader = skinVS;
+        ci.vertex_input_state.vertex_buffer_descriptions = skinVB;
+        ci.vertex_input_state.num_vertex_buffers = 2;
+        ci.vertex_input_state.vertex_attributes = skinAttrs;
+        ci.vertex_input_state.num_vertex_attributes = 5;
+        return SDL_CreateGPUGraphicsPipeline(dev, &ci);
+    };
+
     // Prepass: depth + normals + readable depth.
     SDL_GPUColorTargetDescription prepassTargets[2]{};
     prepassTargets[0].format = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
@@ -198,6 +221,7 @@ void Renderer::createPipelines() {
     info.target_info.color_target_descriptions = prepassTargets;
     info.target_info.num_color_targets = 2;
     m_prepassPipeline = SDL_CreateGPUGraphicsPipeline(dev, &info);
+    m_skinnedPrepassPipeline = skinnedVariant(info);
 
     // Lit opaque: depth already laid down by the prepass.
     SDL_GPUColorTargetDescription hdrTarget{};
@@ -208,11 +232,13 @@ void Renderer::createPipelines() {
     info.target_info.color_target_descriptions = &hdrTarget;
     info.target_info.num_color_targets = 1;
     m_opaquePipeline = SDL_CreateGPUGraphicsPipeline(dev, &info);
+    m_skinnedOpaquePipeline = skinnedVariant(info);
 
     // Transparent: blended, sorted, no depth write.
     hdrTarget.blend_state = alphaBlend();
     info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS;
     m_transparentPipeline = SDL_CreateGPUGraphicsPipeline(dev, &info);
+    m_skinnedTransparentPipeline = skinnedVariant(info);
 
     // Shadow cube faces: depth only. The face matrices mirror, so don't cull.
     SDL_GPUGraphicsPipelineCreateInfo sh = info;
@@ -224,6 +250,7 @@ void Renderer::createPipelines() {
     sh.target_info.color_target_descriptions = nullptr;
     sh.target_info.depth_stencil_format = m_shadowFormat;
     m_shadowPipeline = SDL_CreateGPUGraphicsPipeline(dev, &sh);
+    m_skinnedShadowPipeline = skinnedVariant(sh);
 
     // Sun cascades: plain depth with a slope-scaled bias; no culling so thin walls still cast.
     SDL_GPUGraphicsPipelineCreateInfo sun = sh;
@@ -233,6 +260,7 @@ void Renderer::createPipelines() {
     sun.rasterizer_state.depth_bias_constant_factor = 0.0f;
     sun.rasterizer_state.enable_depth_clip = false; // casters beyond the box still land on its near plane
     m_sunShadowPipeline = SDL_CreateGPUGraphicsPipeline(dev, &sun);
+    m_skinnedSunShadowPipeline = skinnedVariant(sun);
 
     // Reflection probe faces: lit, own depth buffer, mirrored like the shadow faces.
     SDL_GPUColorTargetDescription probeTarget{};
@@ -245,6 +273,7 @@ void Renderer::createPipelines() {
     pr.target_info.color_target_descriptions = &probeTarget;
     pr.target_info.num_color_targets = 1;
     m_probePipeline = SDL_CreateGPUGraphicsPipeline(dev, &pr);
+    m_skinnedProbePipeline = skinnedVariant(pr);
 
     // Overlay (2D HUD, drawn on the final LDR image).
     SDL_GPUVertexBufferDescription ovVB{};
@@ -271,6 +300,7 @@ void Renderer::createPipelines() {
     m_overlayPipeline = SDL_CreateGPUGraphicsPipeline(dev, &ov);
 
     SDL_ReleaseGPUShader(dev, meshVS);
+    SDL_ReleaseGPUShader(dev, skinVS);
     SDL_ReleaseGPUShader(dev, meshFS);
     SDL_ReleaseGPUShader(dev, prepassFS);
     SDL_ReleaseGPUShader(dev, shadowFS);
@@ -319,7 +349,9 @@ void Renderer::createPipelines() {
     SDL_GPUGraphicsPipeline* all[] = {m_opaquePipeline,   m_transparentPipeline, m_prepassPipeline, m_shadowPipeline,
                                       m_overlayPipeline,  m_ssaoPipeline,        m_ssaoBlurPipeline, m_fogPipeline, m_fogBlurPipeline, m_probePipeline, m_probeFilterPipeline, m_sunShadowPipeline, m_skyPipeline,
                                       m_taaPipeline,      m_cameraFxPipeline,    m_bloomDownPipeline, m_bloomUpPipeline,
-                                      m_lumPipeline,      m_lumDownPipeline,     m_exposurePipeline, m_compositePipeline};
+                                      m_lumPipeline,      m_lumDownPipeline,     m_exposurePipeline, m_compositePipeline,
+                                      m_skinnedOpaquePipeline, m_skinnedTransparentPipeline, m_skinnedPrepassPipeline,
+                                      m_skinnedShadowPipeline, m_skinnedSunShadowPipeline, m_skinnedProbePipeline};
     for (auto* p : all) {
         if (!p) {
             SD_ERROR("Pipeline creation failed: {}", SDL_GetError());
@@ -361,7 +393,9 @@ void Renderer::releasePipelines() {
     SDL_GPUGraphicsPipeline** all[] = {&m_opaquePipeline,  &m_transparentPipeline, &m_prepassPipeline,  &m_shadowPipeline,
                                        &m_overlayPipeline, &m_ssaoPipeline,        &m_ssaoBlurPipeline, &m_fogPipeline, &m_fogBlurPipeline, &m_probePipeline, &m_probeFilterPipeline, &m_sunShadowPipeline, &m_skyPipeline,
                                        &m_taaPipeline,     &m_cameraFxPipeline,    &m_bloomDownPipeline, &m_bloomUpPipeline,
-                                       &m_lumPipeline,     &m_lumDownPipeline,     &m_exposurePipeline, &m_compositePipeline};
+                                       &m_lumPipeline,     &m_lumDownPipeline,     &m_exposurePipeline, &m_compositePipeline,
+                                       &m_skinnedOpaquePipeline, &m_skinnedTransparentPipeline, &m_skinnedPrepassPipeline,
+                                       &m_skinnedShadowPipeline, &m_skinnedSunShadowPipeline, &m_skinnedProbePipeline};
     for (auto** p : all) {
         if (*p) SDL_ReleaseGPUGraphicsPipeline(dev, *p);
         *p = nullptr;
@@ -418,6 +452,12 @@ Ref<Model> Renderer::loadModel(const std::string& assetPath) {
 
     auto model = std::make_shared<Model>();
     model->name = assetPath;
+    if (!data->skeleton.empty()) {
+        model->skeleton = std::move(data->skeleton);
+        model->animations = std::move(data->animations);
+        computeJointMatrices(model->skeleton, model->skeleton.restPose(), model->restJointMatrices);
+        computeSkinMatrices(model->skeleton, model->restJointMatrices, model->restSkinMatrices);
+    }
     bool first = true;
     for (auto& part : data->parts) {
         if (part.mesh.vertices.empty() || part.mesh.indices.empty()) continue;
@@ -433,6 +473,8 @@ Ref<Model> Renderer::loadModel(const std::string& assetPath) {
         out.transform = part.transform;
 
         AABB b = transformBounds(part.mesh.bounds(), part.transform);
+        if (out.mesh->skinned()) // where the rest pose puts it, which need not be where the raw vertices are
+            b = skinnedBounds(out.mesh->jointBounds(), model->restSkinMatrices, mat4(1.0f), b);
         if (first) {
             model->bounds = b;
             first = false;
@@ -441,7 +483,11 @@ Ref<Model> Renderer::loadModel(const std::string& assetPath) {
         model->bounds.max = glm::max(model->bounds.max, b.max);
         model->parts.push_back(std::move(out));
     }
-    SD_INFO("Loaded model '{}': {} parts, {} images", assetPath, model->parts.size(), data->images.size());
+    if (model->skinned())
+        SD_INFO("Loaded model '{}': {} parts, {} images, {} joints, {} animations", assetPath, model->parts.size(),
+                data->images.size(), model->skeleton.joints.size(), model->animations.size());
+    else
+        SD_INFO("Loaded model '{}': {} parts, {} images", assetPath, model->parts.size(), data->images.size());
     m_modelCache[assetPath] = model;
     RendererHotReload::watchModel(*this, assetPath, model);
     return model;
@@ -683,6 +729,9 @@ void Renderer::beginFrame(const Camera& camera, const Environment& env) {
     m_env = env;
     m_instances.clear();
     m_instanceBounds.clear();
+    m_joints.clear();
+    m_lastJointCount = 0;
+    m_lastJointOffset = 0;
     m_opaque.clear();
     m_transparent.clear();
     m_lights.clear();
@@ -724,6 +773,44 @@ void Renderer::drawMesh(const Mesh& mesh, const mat4& model, const Material& mat
     }
 }
 
+void Renderer::drawSkinnedMesh(const Mesh& mesh, const mat4& model, const Material& material,
+                               std::span<const mat4> skinMatrices) {
+    if (!mesh.skinned() || skinMatrices.empty()) {
+        drawMesh(mesh, model, material);
+        return;
+    }
+    // The vertex shader indexes the matrices with the mesh's joint indices: make sure
+    // every one it can ask for exists (a mesh drawn with another model's pose).
+    if (skinMatrices.size() < mesh.jointBounds().size()) {
+        static bool warned = false;
+        if (!warned) SD_WARN("drawSkinnedMesh: {} skin matrices for a mesh that uses {} joints; drawing it unskinned",
+                             skinMatrices.size(), mesh.jointBounds().size());
+        warned = true;
+        drawMesh(mesh, model, material);
+        return;
+    }
+    // The parts of one model pass the same matrices one after another: store them once.
+    const bool sameAsLast = skinMatrices.size() == m_lastJointCount &&
+                            std::memcmp(m_joints.data() + m_lastJointOffset, skinMatrices.data(),
+                                        skinMatrices.size() * sizeof(mat4)) == 0;
+    if (!sameAsLast) {
+        m_lastJointCount = skinMatrices.size();
+        m_lastJointOffset = static_cast<u32>(m_joints.size());
+        m_joints.insert(m_joints.end(), skinMatrices.begin(), skinMatrices.end());
+    }
+    drawMesh(mesh, model, material);
+    // drawMesh queued it as a static mesh in its bind pose: mark it skinned and bound it as posed.
+    const bool transparent = material.color.a < 0.999f;
+    DrawItem& item = transparent ? m_transparent.back() : m_opaque.back();
+    item.firstJoint = m_lastJointOffset;
+    AABB& bounds = m_instanceBounds[item.instance];
+    bounds = skinnedBounds(mesh.jointBounds(), skinMatrices, model, bounds);
+    if (transparent) {
+        const vec3 d = bounds.center() - m_camera.position;
+        item.sortKey = glm::dot(d, d);
+    }
+}
+
 void Renderer::addPointLight(const PointLight& light) {
     if (m_lights.size() >= kMaxPointLights) {
         static bool warned = false;
@@ -749,14 +836,16 @@ void Renderer::buildBatches(std::vector<DrawItem>& items, bool sortByDistance, s
         u32 slot = static_cast<u32>(out.size());
         out.push_back(m_instances[item.instance]);
         const AABB& ib = m_instanceBounds[item.instance];
-        if (!batches.empty() && batches.back().mesh == item.mesh && batches.back().textures == item.textures &&
+        const bool skinned = item.firstJoint != kNotSkinned; // one draw each: every pose is different
+        if (!skinned && !batches.empty() && batches.back().firstJoint == kNotSkinned &&
+            batches.back().mesh == item.mesh && batches.back().textures == item.textures &&
             batches.back().castShadows == item.castShadows && batches.back().firstInstance + batches.back().count == slot) {
             Batch& b = batches.back();
             b.count++;
             b.worldBounds.min = glm::min(b.worldBounds.min, ib.min);
             b.worldBounds.max = glm::max(b.worldBounds.max, ib.max);
         } else {
-            batches.push_back({item.mesh, item.textures, slot, 1, ib, item.castShadows});
+            batches.push_back({item.mesh, item.textures, slot, 1, ib, item.castShadows, item.firstJoint});
         }
     }
 }
@@ -772,18 +861,28 @@ void Renderer::bindMaterialTextures(SDL_GPURenderPass* pass, const TextureSet& t
 }
 
 void Renderer::drawBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& batches,
-                           const mat4& viewProj, bool bindMaterials, u32 materialSlot) {
+                           const mat4& viewProj, bool bindMaterials, u32 materialSlot,
+                           const MeshPipelines& pipelines) {
     struct FrameVS {
         mat4 viewProj;
-        glm::uvec4 batch;
+        glm::uvec4 batch; // first instance, first joint matrix
     };
+    bool skinnedBound = false; // the caller bound pipelines.base
     for (const Batch& b : batches) {
         if (b.mesh->indexCount() == 0) continue;
-        FrameVS frame{viewProj, glm::uvec4(b.firstInstance, 0, 0, 0)};
+        const bool skinned = b.firstJoint != kNotSkinned && m_jointBuffer && b.mesh->skinned();
+        if (skinned != skinnedBound) {
+            // Texture, sampler and uniform bindings of the pass carry over to the other pipeline.
+            SDL_BindGPUGraphicsPipeline(pass, skinned ? pipelines.skinned : pipelines.base);
+            SDL_GPUBuffer* storage[2] = {m_instanceBuffer, m_jointBuffer};
+            SDL_BindGPUVertexStorageBuffers(pass, 0, storage, skinned ? 2 : 1);
+            skinnedBound = skinned;
+        }
+        FrameVS frame{viewProj, glm::uvec4(b.firstInstance, skinned ? b.firstJoint : 0, 0, 0)};
         SDL_PushGPUVertexUniformData(cmd, 0, &frame, sizeof(frame));
         if (bindMaterials) bindMaterialTextures(pass, b.textures, materialSlot);
-        SDL_GPUBufferBinding vb{b.mesh->vertexBuffer(), 0};
-        SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
+        SDL_GPUBufferBinding vb[2] = {{b.mesh->vertexBuffer(), 0}, {b.mesh->skinBuffer(), 0}};
+        SDL_BindGPUVertexBuffers(pass, 0, vb, skinned ? 2 : 1);
         SDL_GPUBufferBinding ib{b.mesh->indexBuffer(), 0};
         SDL_BindGPUIndexBuffer(pass, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
         SDL_DrawGPUIndexedPrimitives(pass, b.mesh->indexCount(), b.count, 0, 0, 0);
@@ -820,6 +919,9 @@ void Renderer::endFrame() {
     SD_ASSERT(m_inFrame, "endFrame without beginFrame");
     m_inFrame = false;
     m_stats = {};
+    for (const DrawItem& item : m_opaque) m_stats.skinnedDraws += item.firstJoint != kNotSkinned ? 1u : 0u;
+    for (const DrawItem& item : m_transparent) m_stats.skinnedDraws += item.firstJoint != kNotSkinned ? 1u : 0u;
+    m_stats.joints = static_cast<u32>(m_joints.size());
 
     // Timing for animated effects (grain, fog drift) and eye adaptation.
     const u64 now = SDL_GetTicksNS();
@@ -911,12 +1013,14 @@ void Renderer::endFrame() {
     const auto& overlayVerts = m_overlay.vertices();
     const u32 instanceBytes = static_cast<u32>(ordered.size() * sizeof(InstanceData));
     const u32 overlayBytes = static_cast<u32>(overlayVerts.size() * sizeof(OverlayVertex));
+    const u32 jointBytes = static_cast<u32>(m_joints.size() * sizeof(mat4));
 
     // --- Upload per-frame data ---
-    if (instanceBytes + overlayBytes > 0) {
+    if (instanceBytes + overlayBytes + jointBytes > 0) {
         if (instanceBytes) ensureBuffer(m_instanceBuffer, m_instanceCapacity, instanceBytes, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
         if (overlayBytes) ensureBuffer(m_overlayBuffer, m_overlayCapacity, overlayBytes, SDL_GPU_BUFFERUSAGE_VERTEX);
-        const u32 total = instanceBytes + overlayBytes;
+        if (jointBytes) ensureBuffer(m_jointBuffer, m_jointCapacity, jointBytes, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
+        const u32 total = instanceBytes + overlayBytes + jointBytes;
         if (total > m_uploadCapacity || !m_uploadBuffer) {
             if (m_uploadBuffer) SDL_ReleaseGPUTransferBuffer(dev, m_uploadBuffer);
             u32 cap = std::max<u32>(m_uploadCapacity, 64 * 1024);
@@ -930,6 +1034,7 @@ void Renderer::endFrame() {
         auto* mapped = static_cast<u8*>(SDL_MapGPUTransferBuffer(dev, m_uploadBuffer, true));
         if (instanceBytes) std::memcpy(mapped, ordered.data(), instanceBytes);
         if (overlayBytes) std::memcpy(mapped + instanceBytes, overlayVerts.data(), overlayBytes);
+        if (jointBytes) std::memcpy(mapped + instanceBytes + overlayBytes, m_joints.data(), jointBytes);
         SDL_UnmapGPUTransferBuffer(dev, m_uploadBuffer);
 
         SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
@@ -941,6 +1046,11 @@ void Renderer::endFrame() {
         if (overlayBytes) {
             SDL_GPUTransferBufferLocation src{m_uploadBuffer, instanceBytes};
             SDL_GPUBufferRegion dst{m_overlayBuffer, 0, overlayBytes};
+            SDL_UploadToGPUBuffer(copy, &src, &dst, true);
+        }
+        if (jointBytes) {
+            SDL_GPUTransferBufferLocation src{m_uploadBuffer, instanceBytes + overlayBytes};
+            SDL_GPUBufferRegion dst{m_jointBuffer, 0, jointBytes};
             SDL_UploadToGPUBuffer(copy, &src, &dst, true);
         }
         SDL_EndGPUCopyPass(copy);

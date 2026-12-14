@@ -4,22 +4,27 @@
 #include "core/Tween.h"
 #include "physics/PhysicsWorld.h"
 #include "scene/World.h"
+#include <memory>
 
 namespace sd {
 
 class Application;
 class Renderer;
+class ScriptEngine;
 
 class Scene {
 public:
-    virtual ~Scene() = default;
+    Scene();
+    virtual ~Scene();
 
     virtual void onEnter() {}
     virtual void onExit() {}
     // Fixed-rate simulation step (default 60 Hz). Gameplay and collision go here.
-    // physics() is stepped right after it, so velocities and forces set here apply at once.
+    // Script fixedUpdate hooks run right after it and physics() is stepped after those,
+    // so velocities and forces set here apply at once.
     virtual void fixedUpdate(float dt) { (void)dt; }
     // Once per rendered frame with the real frame time. Cameras, UI, effects.
+    // Animators have already been advanced for this frame when it runs.
     virtual void update(float dt) { (void)dt; }
     // Draw. alpha in [0,1) blends between the last two fixed steps.
     // The default draws every entity in the world with the scene camera.
@@ -32,7 +37,23 @@ public:
     // Application steps it after each fixedUpdate; it costs nothing until an
     // entity has a RigidBody + CollisionShape.
     PhysicsWorld& physics() { return m_physics; }
+    // Luau scripts of this scene's world (scripting/ScriptEngine.h). Created on first
+    // use: by this call, or by the Application once an entity has a Script component.
+    ScriptEngine& scripts();
+    bool hasScripts() const { return m_scripts != nullptr; }
     Application& app() { return *m_app; }
+
+    // Script hooks. The Application calls them for the active scene, in this order
+    // (call them yourself only for a scene you step by hand):
+    //   each fixed step: fixedUpdate(dt), scriptFixedUpdate(dt), physics().step(dt),
+    //                    scriptContacts()
+    //   each frame:      update(dt), scriptUpdate(dt) ... scriptCollectDestroyed(),
+    //                    world().flushDestroyed()
+    // They do nothing (and create nothing) while no entity has a Script.
+    void scriptFixedUpdate(float dt);
+    void scriptContacts();
+    void scriptUpdate(float dt);
+    void scriptCollectDestroyed();
 
     Camera camera;
     Environment environment;
@@ -45,6 +66,8 @@ private:
     friend class Application;
     World m_world;
     PhysicsWorld m_physics{m_world}; // after m_world: destroyed first
+    std::unique_ptr<ScriptEngine> m_scripts; // after both: destroyed before them
+    ScriptEngine* activeScripts(); // nullptr while the scene has no Script component
     Application* m_app = nullptr;
 };
 

@@ -261,6 +261,54 @@ void applyGizmo(World& w, const std::vector<Entity>& roots, ImGuizmo::OPERATION 
 
 } // namespace
 
+namespace {
+
+// How far one can see from `from` along `dir` before a solid collider, up to `want`.
+// The entity itself and shapes around `from` (its own collider may be a separate entity) don't count.
+float clearDistance(World& w, Entity self, const vec3& from, const vec3& dir, float want) {
+    constexpr float kMargin = 0.15f; // stay off the wall, clear of the near plane
+    float best = want + kMargin;
+    w.forEachCollider([&](Entity e, const Collider& c) {
+        if (e == self || !c.enabled || c.isTrigger) return;
+        auto t = geom::raycast(Ray{from, dir}, w.colliderBounds(e, c));
+        if (t && *t > 0.0f) best = std::min(best, *t);
+    });
+    return std::max(best - kMargin, 0.0f);
+}
+
+} // namespace
+
+vec3 Editor::frameEntity(Entity e, Camera& cam) {
+    World& w = world();
+    mat4 m = w.worldMatrix(e);
+    vec3 center = vec3(m[3]);
+    float radius = 1.0f;
+    AABB b;
+    if (entityBounds(w, e, b)) {
+        center = vec3(m * vec4(b.center(), 1.0f));
+        radius = std::max(0.5f, glm::length(vec3(m * vec4(b.halfExtents(), 0.0f))));
+    }
+    const float want = radius * 2.5f + 1.0f;
+    const float closest = radius * 1.2f + 0.3f; // nearer than this the entity doesn't fit the view
+    vec3 back = -cam.forward();
+    float dist = clearDistance(w, e, center, back, want);
+    if (dist < closest) {
+        // Blocked this way: look from the side with the most room, turning as little as possible.
+        const vec3 start = back;
+        for (float degrees : {45.0f, -45.0f, 90.0f, -90.0f, 135.0f, -135.0f, 180.0f}) {
+            vec3 dir = glm::angleAxis(math::radians(degrees), vec3(0, 1, 0)) * start;
+            float d = clearDistance(w, e, center, dir, want);
+            if (d > dist + 0.01f) {
+                dist = d;
+                back = dir;
+            }
+        }
+    }
+    cam.position = center + back * std::max(dist, 0.3f);
+    if (std::abs(back.y) < 0.999f) cam.lookAt(center); // straight up or down keeps its rotation
+    return center;
+}
+
 void Editor::updateViewportCamera(float dt) {
     ViewportState& v = m_view;
     ImGuiIO& io = ImGui::GetIO();
@@ -271,17 +319,22 @@ void Editor::updateViewportCamera(float dt) {
     if (v.speedToast > 0.0f) v.speedToast -= dt;
 
     // Frame one entity (focus) or everything selected (focusSelection).
-    if (m_focusRequest != kNullEntity || m_focusSelection) {
+    if (m_focusRequest != kNullEntity && world().valid(m_focusRequest)) {
+        v.pivot = frameEntity(m_focusRequest, cam);
+        vec3 f = cam.forward();
+        v.yaw = std::atan2(-f.x, -f.z);
+        v.pitch = std::asin(math::clamp(f.y, -1.0f, 1.0f));
+    } else if (m_focusSelection) {
         AABB b;
-        if (m_focusRequest != kNullEntity ? entityWorldBounds(m_focusRequest, b) : selectionBounds(b)) {
+        if (selectionBounds(b)) {
             const vec3 center = b.center();
             const float radius = std::max(0.75f, glm::length(b.halfExtents()));
             cam.position = center - cam.forward() * (radius * 2.0f + 1.0f);
             v.pivot = center;
         }
-        m_focusRequest = kNullEntity;
-        m_focusSelection = false;
     }
+    m_focusRequest = kNullEntity;
+    m_focusSelection = false;
 
     // Capture the mouse (hidden, raw deltas) while flying or orbiting so it can't
     // run off the window edge; put the cursor back where it was afterwards.

@@ -220,6 +220,7 @@ void Editor::doNew() {
     m_hidden.clear();
     m_locked.clear();
     m_dirty = false;
+    m_savedState = snapshot();
     m_view.camera = m_settings.camera;
     m_view.camera.position = {4.0f, 4.0f, 7.0f};
     m_view.camera.lookAt({0.0f, 0.5f, 0.0f});
@@ -264,6 +265,7 @@ void Editor::doOpen(const std::string& path) {
     // (each keeps its root's Transform and Name).
     if (const int refreshed = refreshPrefabInstances(); refreshed > 0) SD_INFO("Refreshed {} prefab instance(s)", refreshed);
     m_dirty = false;
+    m_savedState = snapshot();
     m_view.camera = m_settings.camera;
     vec3 f = m_view.camera.forward();
     m_view.yaw = std::atan2(-f.x, -f.z);
@@ -307,6 +309,7 @@ bool Editor::saveSceneAs(const std::string& path) {
     m_prefs.addRecent(full);
     savePrefs();
     notify("Saved " + fs::path(full).filename().string(), NotifyKind::Success);
+    m_savedState = snapshot();
     return true;
 }
 
@@ -378,7 +381,8 @@ void Editor::restoreSnapshot(const std::string& text) {
         m_data = std::move(data);
     }
     pruneSelection();
-    m_dirty = true;
+    // Undoing (or redoing) back to what is on disk leaves nothing to save.
+    m_dirty = text != m_savedState || gameDataChanged();
 }
 
 void Editor::recordUndo(const std::string& label, const std::string& mergeKey) {

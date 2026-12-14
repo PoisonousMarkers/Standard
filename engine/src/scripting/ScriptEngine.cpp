@@ -1,0 +1,1103 @@
+#include "scripting/ScriptEngine.h"
+#include "assets/AssetWatcher.h"
+#include "assets/Assets.h"
+#include "audio/Audio.h"
+#include "core/Log.h"
+#include "core/Profile.h"
+#include "input/Input.h"
+#include "physics/PhysicsComponents.h"
+#include "physics/PhysicsWorld.h"
+#include "render/MeshLibrary.h"
+#include "scene/Components.h"
+#include <SDL3/SDL_keyboard.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <lua.h>
+#include <luacode.h>
+#include <lualib.h>
+#include <unordered_map>
+#include <vector>
+
+namespace sd {
+
+namespace {
+
+// Entities are tagged light userdata: no allocation, compare with ==, usable as
+// table keys. The pointer value is the entity id + 1.
+constexpr int kEntityTag = 1;
+
+// One loaded .luau file, shared by every entity that uses it.
+struct Module {
+    std::string path;
+    std::string bytecode;      // of the version that is running
+    int ref = LUA_NOREF;       // the table the file returned
+    int metaRef = LUA_NOREF;   // {__index = that table}: metatable of every self
+    WatchId watch = kNullWatch;
+    bool hasStart = false;
+    bool hasUpdate = false;
+    bool hasFixedUpdate = false;
+    bool hasContact = false;
+    bool hasDestroy = false;
+};
+
+// One entity's running script.
+struct Instance {
+    Entity entity = kNullEntity;
+    Module* module = nullptr;
+    int selfRef = LUA_NOREF;
+    bool started = false;
+    bool failed = false; // raised an error: not called again until the file reloads
+};
+
+} // namespace
+
+struct ScriptEngine::Impl {
+    Impl(World& w, PhysicsWorld& p) : world(w), physics(p) {}
+
+    World& world;
+    PhysicsWorld& physics;
+    const Input* input = nullptr;
+    Audio* audio = nullptr;
+    MeshLibrary* meshes = nullptr;
+    AssetWatcher* watcher = nullptr;
+
+    lua_State* L = nullptr;
+    int quatMetaRef = LUA_NOREF;
+
+    // Time budget of the outermost call into a script.
+    double budget = 0.1;
+    double deadline = 0.0;
+    int callDepth = 0;
+    unsigned interruptCount = 0;
+    bool overBudget = false;
+
+    // What the `time` and `input` libraries report.
+    double now = 0.0;
+    float dt = 0.0f;
+    bool inFixedUpdate = false;
+
+    std::unordered_map<std::string, std::unique_ptr<Module>> modules;
+    std::vector<std::unique_ptr<Instance>> instances; // in creation order
+    std::unordered_map<Entity, Instance*> byEntity;
+    std::unordered_map<std::string, SoundRef> sounds;
+
+    size_t errors = 0;
+    std::string lastError;
+
+    void open();
+    void report(const std::string& message, const char* note = "");
+    bool pcall(lua_State* T, int nargs, int nresults);
+    bool compile(std::string_view source, const std::string& displayName, std::string& bytecode);
+    // Runs bytecode in a fresh sandboxed thread; leaves `nresults` values on L.
+    bool execute(const std::string& bytecode, const std::string& displayName, int nresults);
+
+    Module& module(const std::string& path);
+    bool load(Module& m);
+    bool reload(Module& m);
+    void watch(Module& m);
+    void unwatch(Module& m);
+
+    int newSelf(Entity e, const Module& m);
+    bool alive(const Instance& inst) const;
+    void reap();
+    void sync();
+    template <typename PushArgs> void call(Instance& inst, const char* hook, int nargs, PushArgs&& pushArgs);
+    void call(Instance& inst, const char* hook) {
+        call(inst, hook, 0, [] {});
+    }
+};
+
+namespace {
+
+using Impl = ScriptEngine::Impl;
+
+Impl& state(lua_State* L) {
+    return *static_cast<Impl*>(lua_callbacks(L)->userdata);
+}
+
+// --- Values -------------------------------------------------------------------
+
+void pushEntity(lua_State* L, Entity e) {
+    const uintptr_t id = static_cast<uintptr_t>(entt::to_integral(e)) + 1;
+    lua_pushlightuserdatatagged(L, reinterpret_cast<void*>(id), kEntityTag);
+}
+
+bool isEntity(lua_State* L, int idx) {
+    return lua_type(L, idx) == LUA_TLIGHTUSERDATA && lua_lightuserdatatag(L, idx) == kEntityTag;
+}
+
+// The handle at idx, which may name a destroyed entity. Raises if it is not a handle.
+Entity toEntity(lua_State* L, int idx) {
+    if (!isEntity(L, idx)) luaL_typeerror(L, idx, "Entity");
+    const uintptr_t id = reinterpret_cast<uintptr_t>(lua_tolightuserdatatagged(L, idx, kEntityTag));
+    return static_cast<Entity>(static_cast<std::underlying_type_t<Entity>>(id - 1));
+}
+
+// The live entity at idx. A stale handle is a script error, never a crash.
+Entity checkEntity(lua_State* L, int idx) {
+    const Entity e = toEntity(L, idx);
+    if (!state(L).world.valid(e)) luaL_error(L, "invalid entity handle (the entity was destroyed)");
+    return e;
+}
+
+Transform& checkTransform(lua_State* L, int idx) {
+    const Entity e = checkEntity(L, idx);
+    Transform* t = state(L).world.tryGet<Transform>(e);
+    if (!t) luaL_error(L, "entity has no Transform");
+    return *t;
+}
+
+vec3 checkVec3(lua_State* L, int idx) {
+    const float* v = luaL_checkvector(L, idx);
+    return {v[0], v[1], v[2]};
+}
+
+void pushVec3(lua_State* L, const vec3& v) {
+    lua_pushvector(L, v.x, v.y, v.z);
+}
+
+// Quaternions are tables {x, y, z, w} (named fields) with a shared metatable.
+void pushQuat(lua_State* L, const quat& q) {
+    lua_createtable(L, 0, 4);
+    lua_pushnumber(L, q.x);
+    lua_rawsetfield(L, -2, "x");
+    lua_pushnumber(L, q.y);
+    lua_rawsetfield(L, -2, "y");
+    lua_pushnumber(L, q.z);
+    lua_rawsetfield(L, -2, "z");
+    lua_pushnumber(L, q.w);
+    lua_rawsetfield(L, -2, "w");
+    lua_getref(L, state(L).quatMetaRef);
+    lua_setmetatable(L, -2);
+}
+
+quat checkQuat(lua_State* L, int idx) {
+    if (!lua_istable(L, idx)) luaL_typeerror(L, idx, "quat");
+    float c[4];
+    static const char* const kNames[4] = {"x", "y", "z", "w"};
+    for (int i = 0; i < 4; ++i) {
+        lua_rawgetfield(L, idx, kNames[i]);
+        if (!lua_isnumber(L, -1)) luaL_typeerror(L, idx, "quat");
+        c[i] = static_cast<float>(lua_tonumber(L, -1));
+        lua_pop(L, 1);
+    }
+    return quat(c[3], c[0], c[1], c[2]); // glm: w first
+}
+
+// Optional field of an options table at idx (which may be absent).
+float optField(lua_State* L, int idx, const char* name, float fallback) {
+    if (!lua_istable(L, idx)) return fallback;
+    lua_rawgetfield(L, idx, name);
+    const float v = lua_isnumber(L, -1) ? static_cast<float>(lua_tonumber(L, -1)) : fallback;
+    lua_pop(L, 1);
+    return v;
+}
+
+bool optField(lua_State* L, int idx, const char* name, bool fallback) {
+    if (!lua_istable(L, idx)) return fallback;
+    lua_rawgetfield(L, idx, name);
+    const bool v = lua_isnil(L, -1) ? fallback : lua_toboolean(L, -1) != 0;
+    lua_pop(L, 1);
+    return v;
+}
+
+// All arguments converted like print does, separated by spaces.
+std::string joinArgs(lua_State* L) {
+    std::string out;
+    const int n = lua_gettop(L);
+    for (int i = 1; i <= n; ++i) {
+        size_t len = 0;
+        const char* s = luaL_tolstring(L, i, &len); // pushes the string
+        if (i > 1) out += ' ';
+        out.append(s, len);
+        lua_pop(L, 1);
+    }
+    return out;
+}
+
+// --- vec3 / quat --------------------------------------------------------------
+
+int l_vec3(lua_State* L) {
+    const double x = luaL_optnumber(L, 1, 0.0);
+    const double y = luaL_optnumber(L, 2, 0.0);
+    const double z = luaL_optnumber(L, 3, 0.0);
+    lua_pushvector(L, static_cast<float>(x), static_cast<float>(y), static_cast<float>(z));
+    return 1;
+}
+
+int l_quatIdentity(lua_State* L) {
+    pushQuat(L, quat(1.0f, 0.0f, 0.0f, 0.0f));
+    return 1;
+}
+
+// quat.euler(vec3(pitch, yaw, roll)) or quat.euler(pitch, yaw, roll), degrees.
+int l_quatEuler(lua_State* L) {
+    vec3 deg;
+    if (lua_isvector(L, 1)) deg = checkVec3(L, 1);
+    else
+        deg = vec3(static_cast<float>(luaL_checknumber(L, 1)), static_cast<float>(luaL_optnumber(L, 2, 0.0)),
+                   static_cast<float>(luaL_optnumber(L, 3, 0.0)));
+    pushQuat(L, quat(glm::radians(deg)));
+    return 1;
+}
+
+int l_quatToEuler(lua_State* L) {
+    pushVec3(L, glm::degrees(glm::eulerAngles(checkQuat(L, 1))));
+    return 1;
+}
+
+int l_quatAngleAxis(lua_State* L) {
+    const float deg = static_cast<float>(luaL_checknumber(L, 1));
+    const vec3 axis = checkVec3(L, 2);
+    const float len = glm::length(axis);
+    if (len < 1e-6f) luaL_argerror(L, 2, "axis must not be zero");
+    pushQuat(L, glm::angleAxis(glm::radians(deg), axis / len));
+    return 1;
+}
+
+int l_quatMul(lua_State* L) {
+    const quat a = checkQuat(L, 1);
+    if (lua_isvector(L, 2)) pushVec3(L, a * checkVec3(L, 2));
+    else pushQuat(L, glm::normalize(a * checkQuat(L, 2)));
+    return 1;
+}
+
+int l_quatRotate(lua_State* L) {
+    pushVec3(L, checkQuat(L, 1) * checkVec3(L, 2));
+    return 1;
+}
+
+int l_quatInverse(lua_State* L) {
+    pushQuat(L, glm::inverse(checkQuat(L, 1)));
+    return 1;
+}
+
+int l_quatSlerp(lua_State* L) {
+    const quat a = checkQuat(L, 1);
+    const quat b = checkQuat(L, 2);
+    pushQuat(L, glm::slerp(a, b, static_cast<float>(luaL_checknumber(L, 3))));
+    return 1;
+}
+
+// Rotation whose forward (-Z) points along `direction`.
+int l_quatLook(lua_State* L) {
+    const vec3 dir = checkVec3(L, 1);
+    vec3 up = lua_isnoneornil(L, 2) ? vec3(0.0f, 1.0f, 0.0f) : checkVec3(L, 2);
+    const float len = glm::length(dir);
+    if (len < 1e-6f) luaL_argerror(L, 1, "direction must not be zero");
+    const vec3 d = dir / len;
+    if (std::abs(glm::dot(d, glm::normalize(up))) > 0.9999f) up = vec3(1.0f, 0.0f, 0.0f); // looking straight up/down
+    pushQuat(L, glm::quatLookAt(d, up));
+    return 1;
+}
+
+int l_quatToString(lua_State* L) {
+    const quat q = checkQuat(L, 1);
+    lua_pushfstring(L, "quat(%f, %f, %f, %f)", q.x, q.y, q.z, q.w);
+    return 1;
+}
+
+// --- Entity methods -----------------------------------------------------------
+
+int l_entityValid(lua_State* L) {
+    lua_pushboolean(L, state(L).world.valid(toEntity(L, 1)));
+    return 1;
+}
+
+int l_entityToString(lua_State* L) {
+    const Entity e = toEntity(L, 1);
+    lua_pushfstring(L, "Entity(%d)", static_cast<int>(entt::to_entity(e)));
+    return 1;
+}
+
+int l_entityName(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    const Name* n = state(L).world.tryGet<Name>(e);
+    lua_pushstring(L, n ? n->value.c_str() : "");
+    return 1;
+}
+
+int l_entitySetName(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    state(L).world.add<Name>(e, Name{luaL_checkstring(L, 2)});
+    return 0;
+}
+
+int l_entityPosition(lua_State* L) {
+    pushVec3(L, checkTransform(L, 1).position);
+    return 1;
+}
+
+int l_entitySetPosition(lua_State* L) {
+    Transform& t = checkTransform(L, 1);
+    t.position = checkVec3(L, 2);
+    return 0;
+}
+
+int l_entityRotation(lua_State* L) {
+    pushQuat(L, checkTransform(L, 1).rotation);
+    return 1;
+}
+
+int l_entitySetRotation(lua_State* L) {
+    Transform& t = checkTransform(L, 1);
+    t.rotation = glm::normalize(checkQuat(L, 2));
+    return 0;
+}
+
+int l_entityEuler(lua_State* L) {
+    pushVec3(L, glm::degrees(glm::eulerAngles(checkTransform(L, 1).rotation)));
+    return 1;
+}
+
+int l_entitySetEuler(lua_State* L) {
+    Transform& t = checkTransform(L, 1);
+    t.rotation = quat(glm::radians(checkVec3(L, 2)));
+    return 0;
+}
+
+int l_entityScale(lua_State* L) {
+    pushVec3(L, checkTransform(L, 1).scale);
+    return 1;
+}
+
+int l_entitySetScale(lua_State* L) {
+    Transform& t = checkTransform(L, 1);
+    t.scale = lua_isnumber(L, 2) ? vec3(static_cast<float>(lua_tonumber(L, 2))) : checkVec3(L, 2);
+    return 0;
+}
+
+int l_entityDestroy(lua_State* L) {
+    state(L).world.destroy(checkEntity(L, 1)); // deferred to the end of the frame
+    return 0;
+}
+
+// entity:addMesh(name, color?) -> true if the mesh library has it.
+int l_entityAddMesh(lua_State* L) {
+    Impl& s = state(L);
+    const Entity e = checkEntity(L, 1);
+    const char* name = luaL_checkstring(L, 2);
+    const vec3 color = lua_isnoneornil(L, 3) ? vec3(1.0f) : checkVec3(L, 3);
+    if (!s.meshes) { // headless (tests, tools): nothing to draw with
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    MeshRef mesh = s.meshes->get(name);
+    if (!mesh) luaL_error(L, "unknown mesh '%s'", name);
+    Material material;
+    material.color = vec4(color, 1.0f);
+    s.world.add<MeshRenderer>(e, MeshRenderer{std::move(mesh), material, true});
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+int l_entitySetColor(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    const vec3 color = checkVec3(L, 2);
+    if (MeshRenderer* mr = state(L).world.tryGet<MeshRenderer>(e)) mr->material.color = vec4(color, mr->material.color.a);
+    return 0;
+}
+
+// entity:addRigidBody(kind = "dynamic", options?)
+int l_entityAddRigidBody(lua_State* L) {
+    static const char* const kKinds[] = {"dynamic", "static", "kinematic", "sensor", nullptr};
+    const Entity e = checkEntity(L, 1);
+    const int kind = luaL_checkoption(L, 2, "dynamic", kKinds);
+    if (!lua_isnoneornil(L, 3)) luaL_checktype(L, 3, LUA_TTABLE);
+    RigidBody rb;
+    switch (kind) {
+    case 1: rb = RigidBody::fixed(); break;
+    case 2: rb = RigidBody::kinematic(); break;
+    case 3: rb = RigidBody::sensor(); break;
+    default: break;
+    }
+    rb.mass = optField(L, 3, "mass", rb.mass);
+    rb.friction = optField(L, 3, "friction", rb.friction);
+    rb.restitution = optField(L, 3, "restitution", rb.restitution);
+    rb.linearDamping = optField(L, 3, "linearDamping", rb.linearDamping);
+    rb.angularDamping = optField(L, 3, "angularDamping", rb.angularDamping);
+    rb.gravityScale = optField(L, 3, "gravityScale", rb.gravityScale);
+    rb.isSensor = optField(L, 3, "sensor", rb.isSensor);
+    rb.continuous = optField(L, 3, "continuous", rb.continuous);
+    rb.lockRotation = optField(L, 3, "lockRotation", rb.lockRotation);
+    state(L).world.add<RigidBody>(e, rb);
+    return 0;
+}
+
+int l_entityAddBoxShape(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    const vec3 half = lua_isnoneornil(L, 2) ? vec3(0.5f) : checkVec3(L, 2);
+    state(L).world.add<CollisionShape>(e, CollisionShape::box(half));
+    return 0;
+}
+
+int l_entityAddSphereShape(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    state(L).world.add<CollisionShape>(e, CollisionShape::sphere(static_cast<float>(luaL_optnumber(L, 2, 0.5))));
+    return 0;
+}
+
+int l_entityAddCapsuleShape(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    const float radius = static_cast<float>(luaL_optnumber(L, 2, 0.5));
+    const float halfHeight = static_cast<float>(luaL_optnumber(L, 3, 0.5));
+    state(L).world.add<CollisionShape>(e, CollisionShape::capsule(radius, halfHeight));
+    return 0;
+}
+
+int l_entityAddScript(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    state(L).world.add<Script>(e, Script{luaL_checkstring(L, 2)}); // starts at the next update
+    return 0;
+}
+
+// --- world ----------------------------------------------------------------------
+
+int l_worldFind(lua_State* L) {
+    const Entity e = state(L).world.findByName(luaL_checkstring(L, 1));
+    if (e == kNullEntity) lua_pushnil(L);
+    else pushEntity(L, e);
+    return 1;
+}
+
+// world.create(name?, position?)
+int l_worldCreate(lua_State* L) {
+    const char* name = luaL_optstring(L, 1, "");
+    Transform t;
+    if (!lua_isnoneornil(L, 2)) t.position = checkVec3(L, 2);
+    pushEntity(L, state(L).world.create(t, name));
+    return 1;
+}
+
+// --- input ----------------------------------------------------------------------
+
+Key checkKey(lua_State* L, int idx) {
+    const char* name = luaL_checkstring(L, idx);
+    const Key key = SDL_GetScancodeFromName(name);
+    if (key == SDL_SCANCODE_UNKNOWN) luaL_error(L, "unknown key '%s'", name);
+    return key;
+}
+
+int l_inputDown(lua_State* L) {
+    const Key key = checkKey(L, 1);
+    const Input* in = state(L).input;
+    lua_pushboolean(L, in && in->held(key));
+    return 1;
+}
+
+int l_inputPressed(lua_State* L) {
+    const Key key = checkKey(L, 1);
+    const Impl& s = state(L);
+    // In fixedUpdate a tap is latched until a step has seen it, so none is missed
+    // or seen twice when frames and steps don't line up.
+    const bool pressed = s.input && (s.inFixedUpdate ? s.input->pressedSinceLastStep(key) : s.input->pressed(key));
+    lua_pushboolean(L, pressed);
+    return 1;
+}
+
+int l_inputMouseDown(lua_State* L) {
+    static const char* const kButtons[] = {"left", "middle", "right", nullptr};
+    const int button = luaL_checkoption(L, 1, "left", kButtons);
+    const Input* in = state(L).input;
+    lua_pushboolean(L, in && in->held(static_cast<MouseButton>(button)));
+    return 1;
+}
+
+int l_inputMouseDelta(lua_State* L) {
+    const Input* in = state(L).input;
+    const vec2 d = in ? in->mouseDelta() : vec2(0.0f);
+    lua_pushnumber(L, d.x);
+    lua_pushnumber(L, d.y);
+    return 2;
+}
+
+// --- time -----------------------------------------------------------------------
+
+int l_timeNow(lua_State* L) {
+    lua_pushnumber(L, state(L).now);
+    return 1;
+}
+
+int l_timeDt(lua_State* L) {
+    lua_pushnumber(L, state(L).dt);
+    return 1;
+}
+
+// --- physics --------------------------------------------------------------------
+
+// physics.raycast(origin, direction, maxDistance = 1000, ignore?) -> hit table or nil
+int l_physicsRaycast(lua_State* L) {
+    Impl& s = state(L);
+    const vec3 origin = checkVec3(L, 1);
+    const vec3 dir = checkVec3(L, 2);
+    const float maxDistance = static_cast<float>(luaL_optnumber(L, 3, 1000.0));
+    const Entity ignore = lua_isnoneornil(L, 4) ? kNullEntity : toEntity(L, 4);
+    const float len = glm::length(dir);
+    if (len < 1e-6f) luaL_argerror(L, 2, "direction must not be zero");
+    const RayHit hit = s.physics.raycast(Ray{origin, dir / len}, maxDistance, kLayerAll, ignore);
+    if (!hit) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_createtable(L, 0, 4);
+    pushEntity(L, hit.entity);
+    lua_rawsetfield(L, -2, "entity");
+    pushVec3(L, hit.point);
+    lua_rawsetfield(L, -2, "point");
+    pushVec3(L, hit.normal);
+    lua_rawsetfield(L, -2, "normal");
+    lua_pushnumber(L, hit.distance);
+    lua_rawsetfield(L, -2, "distance");
+    return 1;
+}
+
+int l_physicsAddImpulse(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    state(L).physics.addImpulse(e, checkVec3(L, 2));
+    return 0;
+}
+
+int l_physicsSetLinearVelocity(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    state(L).physics.setLinearVelocity(e, checkVec3(L, 2));
+    return 0;
+}
+
+int l_physicsLinearVelocity(lua_State* L) {
+    pushVec3(L, state(L).physics.linearVelocity(checkEntity(L, 1)));
+    return 1;
+}
+
+// --- audio / log ----------------------------------------------------------------
+
+// audio.play(path, volume = 1, pitch = 1) -> true if a sound started
+int l_audioPlay(lua_State* L) {
+    Impl& s = state(L);
+    const std::string path = luaL_checkstring(L, 1);
+    const float volume = static_cast<float>(luaL_optnumber(L, 2, 1.0));
+    const float pitch = static_cast<float>(luaL_optnumber(L, 3, 1.0));
+    bool played = false;
+    if (s.audio) {
+        auto it = s.sounds.find(path);
+        if (it == s.sounds.end()) {
+            SoundRef sound = s.audio->load(path); // null (and remembered as such) if it can't be loaded
+            if (!sound) SD_WARN("[script] audio.play: cannot load '{}'", path);
+            it = s.sounds.emplace(path, std::move(sound)).first;
+        }
+        played = it->second && s.audio->play(it->second, volume, pitch) != kNoVoice;
+    }
+    lua_pushboolean(L, played);
+    return 1;
+}
+
+int l_logInfo(lua_State* L) {
+    SD_INFO("[script] {}", joinArgs(L));
+    return 0;
+}
+
+int l_logWarn(lua_State* L) {
+    SD_WARN("[script] {}", joinArgs(L));
+    return 0;
+}
+
+int l_logError(lua_State* L) {
+    SD_ERROR("[script] {}", joinArgs(L));
+    return 0;
+}
+
+// --- Budget -----------------------------------------------------------------------
+
+// Luau calls this at loop back edges and function calls: stop a call that has run
+// past its deadline. The clock is read on every 64th call only.
+void interrupt(lua_State* L, int gc) {
+    if (gc >= 0) return; // a GC step: not a point where an error may be raised
+    Impl& s = state(L);
+    if (s.callDepth == 0 || s.budget <= 0.0) return;
+    if (!s.overBudget) {
+        if ((++s.interruptCount & 63u) != 0) return;
+        if (lua_clock() < s.deadline) return;
+        s.overBudget = true; // from now on every safepoint raises, so pcall in the script can't swallow it
+    }
+    lua_Debug ar;
+    const int ms = static_cast<int>(s.budget * 1000.0 + 0.5);
+    if (lua_getinfo(L, 0, "sl", &ar) && ar.currentline > 0)
+        luaL_error(L, "%s:%d: script ran longer than its %d ms budget (endless loop?)", ar.short_src, ar.currentline, ms);
+    luaL_error(L, "script ran longer than its %d ms budget (endless loop?)", ms);
+}
+
+} // namespace
+
+// --- Impl -------------------------------------------------------------------------
+
+void ScriptEngine::Impl::open() {
+    L = luaL_newstate();
+    lua_callbacks(L)->userdata = this;
+    lua_callbacks(L)->interrupt = interrupt;
+    // base, coroutine, table, os (clock/date/time only), string, math, debug
+    // (traceback/info only), utf8, bit32, buffer, vector. Luau has no io, loadstring,
+    // dofile or require in its VM library.
+    luaL_openlibs(L);
+
+    static const luaL_Reg kEntity[] = {
+        {"valid", l_entityValid},
+        {"name", l_entityName},
+        {"setName", l_entitySetName},
+        {"position", l_entityPosition},
+        {"setPosition", l_entitySetPosition},
+        {"rotation", l_entityRotation},
+        {"setRotation", l_entitySetRotation},
+        {"euler", l_entityEuler},
+        {"setEuler", l_entitySetEuler},
+        {"scale", l_entityScale},
+        {"setScale", l_entitySetScale},
+        {"destroy", l_entityDestroy},
+        {"addMesh", l_entityAddMesh},
+        {"setColor", l_entitySetColor},
+        {"addRigidBody", l_entityAddRigidBody},
+        {"addBoxShape", l_entityAddBoxShape},
+        {"addSphereShape", l_entityAddSphereShape},
+        {"addCapsuleShape", l_entityAddCapsuleShape},
+        {"addScript", l_entityAddScript},
+        {nullptr, nullptr},
+    };
+    static const luaL_Reg kQuat[] = {
+        {"identity", l_quatIdentity}, {"euler", l_quatEuler},     {"toEuler", l_quatToEuler},
+        {"angleAxis", l_quatAngleAxis}, {"mul", l_quatMul},       {"rotate", l_quatRotate},
+        {"inverse", l_quatInverse},   {"slerp", l_quatSlerp},     {"look", l_quatLook},
+        {nullptr, nullptr},
+    };
+    static const luaL_Reg kWorld[] = {
+        {"find", l_worldFind}, {"create", l_worldCreate}, {"destroy", l_entityDestroy}, {nullptr, nullptr}};
+    static const luaL_Reg kInput[] = {{"down", l_inputDown},
+                                      {"pressed", l_inputPressed},
+                                      {"mouseDown", l_inputMouseDown},
+                                      {"mouseDelta", l_inputMouseDelta},
+                                      {nullptr, nullptr}};
+    static const luaL_Reg kTime[] = {{"now", l_timeNow}, {"dt", l_timeDt}, {nullptr, nullptr}};
+    static const luaL_Reg kPhysics[] = {{"raycast", l_physicsRaycast},
+                                        {"addImpulse", l_physicsAddImpulse},
+                                        {"setLinearVelocity", l_physicsSetLinearVelocity},
+                                        {"linearVelocity", l_physicsLinearVelocity},
+                                        {nullptr, nullptr}};
+    static const luaL_Reg kAudio[] = {{"play", l_audioPlay}, {nullptr, nullptr}};
+    static const luaL_Reg kLog[] = {{"info", l_logInfo}, {"warn", l_logWarn}, {"error", l_logError}, {nullptr, nullptr}};
+
+    // Entity handles: one metatable for the light userdata type.
+    lua_setlightuserdataname(L, kEntityTag, "Entity");
+    lua_pushlightuserdatatagged(L, nullptr, kEntityTag);
+    lua_createtable(L, 0, 4);
+    lua_newtable(L);
+    luaL_register(L, nullptr, kEntity);
+    lua_setreadonly(L, -1, true);
+    lua_setfield(L, -2, "__index");
+    lua_pushcfunction(L, l_entityToString, "tostring");
+    lua_setfield(L, -2, "__tostring");
+    lua_pushstring(L, "Entity");
+    lua_setfield(L, -2, "__type");
+    lua_pushstring(L, "locked");
+    lua_setfield(L, -2, "__metatable");
+    lua_setreadonly(L, -1, true);
+    lua_setmetatable(L, -2);
+    lua_pop(L, 1);
+
+    // Quaternion metatable: q * q, q * vector, tostring(q).
+    lua_createtable(L, 0, 3);
+    lua_pushcfunction(L, l_quatMul, "mul");
+    lua_setfield(L, -2, "__mul");
+    lua_pushcfunction(L, l_quatToString, "tostring");
+    lua_setfield(L, -2, "__tostring");
+    lua_pushstring(L, "locked");
+    lua_setfield(L, -2, "__metatable");
+    lua_setreadonly(L, -1, true);
+    quatMetaRef = lua_ref(L, -1);
+    lua_pop(L, 1);
+
+    luaL_register(L, "quat", kQuat);
+    luaL_register(L, "world", kWorld);
+    luaL_register(L, "input", kInput);
+    luaL_register(L, "time", kTime);
+    luaL_register(L, "physics", kPhysics);
+    luaL_register(L, "audio", kAudio);
+    luaL_register(L, "log", kLog);
+    lua_pop(L, 7);
+
+    lua_pushcfunction(L, l_vec3, "vec3");
+    lua_setglobal(L, "vec3");
+    lua_pushcfunction(L, l_logInfo, "print");
+    lua_setglobal(L, "print");
+
+    // Read-only libraries and globals; every chunk then runs in its own sandboxed
+    // thread (see execute), whose globals are private to it.
+    luaL_sandbox(L);
+}
+
+void ScriptEngine::Impl::report(const std::string& message, const char* note) {
+    errors++;
+    lastError = message;
+    SD_ERROR("[script] {}{}", message, note);
+}
+
+bool ScriptEngine::Impl::pcall(lua_State* T, int nargs, int nresults) {
+    if (callDepth++ == 0) {
+        deadline = lua_clock() + budget;
+        interruptCount = 0;
+        overBudget = false;
+    }
+    const int status = lua_pcall(T, nargs, nresults, 0);
+    callDepth--;
+    if (status == 0) return true;
+    const char* message = lua_tostring(T, -1);
+    report(message ? std::string(message) : std::string("script raised a ") + luaL_typename(T, -1) + " value");
+    lua_pop(T, 1);
+    return false;
+}
+
+bool ScriptEngine::Impl::compile(std::string_view source, const std::string& displayName, std::string& bytecode) {
+    lua_CompileOptions options{};
+    options.optimizationLevel = 1;
+    options.debugLevel = 1; // line numbers for error messages
+    options.vectorCtor = "vec3";
+    size_t size = 0;
+    char* data = luau_compile(source.data(), source.size(), &options, &size);
+    if (!data) {
+        report(displayName + ": out of memory while compiling");
+        return false;
+    }
+    const bool ok = size > 0 && data[0] != 0; // a leading 0 byte marks an error: ":line: message" follows
+    if (ok) bytecode.assign(data, size);
+    else report(displayName + (size > 1 ? std::string(data + 1, size - 1) : std::string(": compile error")));
+    std::free(data);
+    return ok;
+}
+
+bool ScriptEngine::Impl::execute(const std::string& bytecode, const std::string& displayName, int nresults) {
+    const int top = lua_gettop(L);
+    lua_State* T = lua_newthread(L); // stays on L's stack (so it is not collected) while it runs
+    luaL_sandboxthread(T);
+    const std::string chunkName = "=" + displayName;
+    if (luau_load(T, chunkName.c_str(), bytecode.data(), bytecode.size(), 0) != 0) {
+        const char* message = lua_tostring(T, -1);
+        report(message ? message : displayName + ": cannot load bytecode");
+        lua_settop(L, top);
+        return false;
+    }
+    if (!pcall(T, 0, nresults)) {
+        lua_settop(L, top);
+        return false;
+    }
+    lua_xmove(T, L, nresults);
+    lua_remove(L, top + 1); // the thread
+    return true;
+}
+
+Module& ScriptEngine::Impl::module(const std::string& path) {
+    auto it = modules.find(path);
+    if (it != modules.end()) return *it->second;
+    auto created = std::make_unique<Module>();
+    created->path = path;
+    Module& m = *created;
+    modules.emplace(path, std::move(created));
+    load(m); // on failure its instances wait for a reload that works
+    watch(m);
+    return m;
+}
+
+bool ScriptEngine::Impl::load(Module& m) {
+    const std::optional<std::string> source = assets::readText(m.path);
+    if (!source) {
+        report(m.path + ": cannot read script file");
+        return false;
+    }
+    std::string bytecode;
+    if (!compile(*source, m.path, bytecode)) return false;
+    if (!execute(bytecode, m.path, 1)) return false;
+    if (!lua_istable(L, -1)) {
+        report(m.path + ": a script must return a table (got " + luaL_typename(L, -1) + ")");
+        lua_pop(L, 1);
+        return false;
+    }
+    auto has = [this](const char* name) {
+        lua_rawgetfield(L, -1, name);
+        const bool fn = lua_isfunction(L, -1);
+        lua_pop(L, 1);
+        return fn;
+    };
+    m.hasStart = has("start");
+    m.hasUpdate = has("update");
+    m.hasFixedUpdate = has("fixedUpdate");
+    m.hasContact = has("onContact");
+    m.hasDestroy = has("destroy");
+
+    if (m.ref != LUA_NOREF) lua_unref(L, m.ref);
+    if (m.metaRef != LUA_NOREF) lua_unref(L, m.metaRef);
+    m.ref = lua_ref(L, -1);
+    lua_createtable(L, 0, 1);
+    lua_pushvalue(L, -2);
+    lua_setfield(L, -2, "__index");
+    m.metaRef = lua_ref(L, -1);
+    lua_pop(L, 2);
+    m.bytecode = std::move(bytecode);
+    return true;
+}
+
+bool ScriptEngine::Impl::reload(Module& m) {
+    if (!load(m)) {
+        if (m.ref != LUA_NOREF) SD_WARN("[script] {}: reload failed, the previous version keeps running", m.path);
+        return false;
+    }
+    size_t count = 0;
+    for (auto& inst : instances) {
+        if (inst->module != &m) continue;
+        // A new self that keeps the old one's data (not its functions or coroutines).
+        const int fresh = newSelf(inst->entity, m);
+        lua_getref(L, fresh);
+        lua_getref(L, inst->selfRef);
+        const int to = lua_gettop(L) - 1;
+        const int from = to + 1;
+        lua_pushnil(L);
+        while (lua_next(L, from) != 0) {
+            const int type = lua_type(L, -1);
+            const bool isEntityKey = lua_type(L, -2) == LUA_TSTRING && std::strcmp(lua_tostring(L, -2), "entity") == 0;
+            if (type == LUA_TFUNCTION || type == LUA_TTHREAD || isEntityKey) {
+                lua_pop(L, 1);
+                continue;
+            }
+            lua_pushvalue(L, -2); // key value key
+            lua_insert(L, -2);    // key key value
+            lua_rawset(L, to);
+        }
+        lua_pop(L, 2);
+        lua_unref(L, inst->selfRef);
+        inst->selfRef = fresh;
+        inst->started = false; // start(self) runs again at the next update
+        inst->failed = false;
+        count++;
+    }
+    SD_INFO("[script] reloaded {} ({} instance{})", m.path, count, count == 1 ? "" : "s");
+    return true;
+}
+
+void ScriptEngine::Impl::watch(Module& m) {
+    if (!watcher || m.watch != kNullWatch) return;
+    m.watch = watcher->watch(m.path, [this, path = m.path] {
+        auto it = modules.find(path);
+        if (it != modules.end()) reload(*it->second);
+    });
+}
+
+void ScriptEngine::Impl::unwatch(Module& m) {
+    if (watcher && m.watch != kNullWatch) watcher->unwatch(m.watch);
+    m.watch = kNullWatch;
+}
+
+int ScriptEngine::Impl::newSelf(Entity e, const Module& m) {
+    lua_createtable(L, 0, 4);
+    pushEntity(L, e);
+    lua_rawsetfield(L, -2, "entity");
+    if (m.metaRef != LUA_NOREF) {
+        lua_getref(L, m.metaRef);
+        lua_setmetatable(L, -2);
+    }
+    const int ref = lua_ref(L, -1);
+    lua_pop(L, 1);
+    return ref;
+}
+
+bool ScriptEngine::Impl::alive(const Instance& inst) const {
+    if (!world.valid(inst.entity) || world.pendingDestroy(inst.entity)) return false;
+    const Script* script = world.registry().try_get<Script>(inst.entity);
+    return script && script->path == inst.module->path;
+}
+
+void ScriptEngine::Impl::reap() {
+    // Index loop: a destroy hook cannot add instances, but keep it robust anyway.
+    for (size_t i = 0; i < instances.size();) {
+        Instance& inst = *instances[i];
+        if (alive(inst)) {
+            ++i;
+            continue;
+        }
+        if (inst.started && inst.module->hasDestroy) call(inst, "destroy");
+        lua_unref(L, inst.selfRef);
+        byEntity.erase(inst.entity);
+        instances.erase(instances.begin() + static_cast<std::ptrdiff_t>(i));
+    }
+}
+
+void ScriptEngine::Impl::sync() {
+    reap();
+
+    std::vector<Entity> fresh;
+    for (auto [e, script] : world.view<Script>().each()) {
+        if (script.path.empty() || world.pendingDestroy(e) || byEntity.count(e)) continue;
+        fresh.push_back(e);
+    }
+    std::sort(fresh.begin(), fresh.end()); // view order is not creation order: make it deterministic
+    for (Entity e : fresh) {
+        auto inst = std::make_unique<Instance>();
+        inst->entity = e;
+        inst->module = &module(world.get<Script>(e).path);
+        inst->selfRef = newSelf(e, *inst->module);
+        byEntity[e] = inst.get();
+        instances.push_back(std::move(inst));
+    }
+
+    for (size_t i = 0; i < instances.size(); ++i) {
+        Instance& inst = *instances[i];
+        if (inst.started || inst.failed || inst.module->ref == LUA_NOREF) continue;
+        inst.started = true;
+        if (inst.module->hasStart) call(inst, "start");
+    }
+}
+
+template <typename PushArgs>
+void ScriptEngine::Impl::call(Instance& inst, const char* hook, int nargs, PushArgs&& pushArgs) {
+    if (inst.failed || inst.module->ref == LUA_NOREF) return;
+    lua_getref(L, inst.module->ref);
+    lua_rawgetfield(L, -1, hook);
+    lua_remove(L, -2);
+    if (!lua_isfunction(L, -1)) {
+        lua_pop(L, 1);
+        return;
+    }
+    lua_getref(L, inst.selfRef);
+    pushArgs();
+    if (!pcall(L, 1 + nargs, 0)) {
+        inst.failed = true;
+        SD_WARN("[script] {}: '{}' stopped on entity {} until the file is reloaded", inst.module->path, hook,
+                static_cast<u32>(entt::to_entity(inst.entity)));
+    }
+}
+
+// --- ScriptEngine -----------------------------------------------------------------
+
+ScriptEngine::ScriptEngine(World& world, PhysicsWorld& physics) : m_impl(std::make_unique<Impl>(world, physics)) {
+    m_impl->open();
+}
+
+ScriptEngine::~ScriptEngine() {
+    Impl& s = *m_impl;
+    for (auto& inst : s.instances)
+        if (inst->started && inst->module->hasDestroy) s.call(*inst, "destroy");
+    for (auto& [path, m] : s.modules) s.unwatch(*m);
+    lua_close(s.L);
+}
+
+void ScriptEngine::setInput(const Input* input) { m_impl->input = input; }
+
+void ScriptEngine::setAudio(Audio* audio) {
+    if (m_impl->audio != audio) m_impl->sounds.clear();
+    m_impl->audio = audio;
+}
+
+void ScriptEngine::setMeshLibrary(MeshLibrary* meshes) { m_impl->meshes = meshes; }
+
+void ScriptEngine::setAssetWatcher(AssetWatcher* watcher) {
+    Impl& s = *m_impl;
+    if (s.watcher == watcher) return;
+    for (auto& [path, m] : s.modules) s.unwatch(*m);
+    s.watcher = watcher;
+    for (auto& [path, m] : s.modules) s.watch(*m);
+}
+
+void ScriptEngine::setCallBudget(double seconds) { m_impl->budget = seconds > 0.0 ? seconds : 0.0; }
+double ScriptEngine::callBudget() const { return m_impl->budget; }
+
+void ScriptEngine::fixedUpdate(float dt) {
+    SD_PROFILE_SCOPE("Scripts fixedUpdate");
+    Impl& s = *m_impl;
+    s.dt = dt;
+    s.now += static_cast<double>(dt);
+    s.inFixedUpdate = true;
+    s.sync();
+    for (size_t i = 0; i < s.instances.size(); ++i) {
+        Instance& inst = *s.instances[i];
+        if (!inst.started || !inst.module->hasFixedUpdate) continue;
+        s.call(inst, "fixedUpdate", 1, [&] { lua_pushnumber(s.L, static_cast<double>(dt)); });
+    }
+    s.inFixedUpdate = false;
+}
+
+void ScriptEngine::update(float dt) {
+    SD_PROFILE_SCOPE("Scripts update");
+    Impl& s = *m_impl;
+    s.dt = dt;
+    s.sync();
+    for (size_t i = 0; i < s.instances.size(); ++i) {
+        Instance& inst = *s.instances[i];
+        if (!inst.started || !inst.module->hasUpdate) continue;
+        s.call(inst, "update", 1, [&] { lua_pushnumber(s.L, static_cast<double>(dt)); });
+    }
+}
+
+void ScriptEngine::dispatchContacts() {
+    Impl& s = *m_impl;
+    if (s.instances.empty() || s.physics.contacts().empty()) return;
+    SD_PROFILE_SCOPE("Scripts onContact");
+    const std::vector<ContactEvent> events = s.physics.contacts(); // copy: a script may raycast (which syncs bodies)
+    s.inFixedUpdate = true;
+    for (const ContactEvent& ev : events) {
+        for (int side = 0; side < 2; ++side) {
+            const Entity self = side == 0 ? ev.a : ev.b;
+            const Entity other = side == 0 ? ev.b : ev.a;
+            auto it = s.byEntity.find(self);
+            if (it == s.byEntity.end()) continue;
+            Instance& inst = *it->second;
+            if (!inst.started || !inst.module->hasContact || !s.world.valid(self)) continue;
+            s.call(inst, "onContact", 2, [&] {
+                lua_State* L = s.L;
+                pushEntity(L, other); // may already be destroyed on "end": check other:valid()
+                lua_createtable(L, 0, 4);
+                lua_pushstring(L, ev.type == ContactEvent::Type::Begin ? "begin" : "end");
+                lua_rawsetfield(L, -2, "type");
+                pushVec3(L, ev.point);
+                lua_rawsetfield(L, -2, "point");
+                pushVec3(L, side == 0 ? ev.normal : -ev.normal); // from self toward other
+                lua_rawsetfield(L, -2, "normal");
+                lua_pushnumber(L, ev.speed);
+                lua_rawsetfield(L, -2, "speed");
+            });
+        }
+    }
+    s.inFixedUpdate = false;
+}
+
+void ScriptEngine::collectDestroyed() { m_impl->reap(); }
+
+bool ScriptEngine::run(std::string_view source, const std::string& chunkName) {
+    Impl& s = *m_impl;
+    std::string bytecode;
+    return s.compile(source, chunkName, bytecode) && s.execute(bytecode, chunkName, 0);
+}
+
+bool ScriptEngine::reload(const std::string& path) {
+    auto it = m_impl->modules.find(path);
+    return it != m_impl->modules.end() && m_impl->reload(*it->second);
+}
+
+size_t ScriptEngine::instanceCount() const { return m_impl->instances.size(); }
+bool ScriptEngine::hasInstance(Entity e) const { return m_impl->byEntity.count(e) != 0; }
+
+bool ScriptEngine::failed(Entity e) const {
+    auto it = m_impl->byEntity.find(e);
+    return it != m_impl->byEntity.end() && it->second->failed;
+}
+
+bool ScriptEngine::loaded(const std::string& path) const {
+    auto it = m_impl->modules.find(path);
+    return it != m_impl->modules.end() && it->second->ref != LUA_NOREF;
+}
+
+const std::string& ScriptEngine::bytecode(const std::string& path) const {
+    static const std::string kNone;
+    auto it = m_impl->modules.find(path);
+    return it != m_impl->modules.end() ? it->second->bytecode : kNone;
+}
+
+size_t ScriptEngine::errorCount() const { return m_impl->errors; }
+const std::string& ScriptEngine::lastError() const { return m_impl->lastError; }
+
+} // namespace sd

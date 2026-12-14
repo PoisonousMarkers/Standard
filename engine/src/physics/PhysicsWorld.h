@@ -11,7 +11,8 @@
 //   physics().addImpulse(ball, {2, 0, 0});
 //
 // How it runs: the Application calls step() once per fixed step, right after
-// Scene::fixedUpdate, so gameplay sets velocities and forces first. step()
+// Scene::fixedUpdate and the scripts' fixedUpdate, so gameplay sets velocities and
+// forces first. step()
 //   1. creates a body for every entity that has Transform + RigidBody + CollisionShape
 //      and none yet, and picks up edits to those components (a Transform changed by
 //      gameplay teleports a Dynamic/Static body and sweeps a Kinematic one there),
