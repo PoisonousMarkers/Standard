@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -248,6 +249,7 @@ struct DialogueLine {
 
 struct Options {
     bool selftest = false; // --selftest plays the sequence by script and captures screenshots
+    std::string qa;        // --qa <scenario> runs a QA scenario (see qa_scenarios.inl)
 };
 Options g_options;
 
@@ -296,6 +298,7 @@ public:
         m_titleTimer = 6.0f;
 
         if (!g_options.selftest) app().window().setRelativeMouse(true);
+        else if (!g_options.qa.empty()) buildQa(g_options.qa);
         else buildSelftest();
     }
 
@@ -329,7 +332,8 @@ public:
         m_flash = std::max(0.0f, m_flash - dt * 6.0f);
 
         runTimers(dt);
-        if (g_options.selftest) runSelftest(dt);
+        if (!g_options.qa.empty()) runQa(dtRaw, dt);
+        else if (g_options.selftest) runSelftest(dt);
 
         bool uiOpen = dialogueActive() || m_panelOpen;
         if (!uiOpen && !m_inputLocked) {
@@ -1683,6 +1687,8 @@ private:
         while (m_testIndex < m_test.size() && m_test[m_testIndex].at <= m_testTime) m_test[m_testIndex++].fn();
     }
 
+#include "qa_scenarios.inl"
+
     // ----- data ------------------------------------------------------------------------
 
     MeshRef m_cube, m_sphere;
@@ -1752,6 +1758,10 @@ private:
 int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i)
         if (!std::strcmp(argv[i], "--selftest")) g_options.selftest = true;
+        else if (!std::strcmp(argv[i], "--qa") && i + 1 < argc) {
+            g_options.selftest = true; // same mouse and UI handling as the self test
+            g_options.qa = argv[++i];
+        }
 
     AppConfig config;
     config.window.title = "RELIEF";
