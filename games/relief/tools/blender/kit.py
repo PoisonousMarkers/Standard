@@ -34,7 +34,7 @@ def _plank_face(prefix, w, h, y, sign, m, board_w=0.19, gap=0.006, z0=0.0):
         board(f"{prefix}{i}", (bw - gap, t, h), (x, y + sign * t / 2, z0 + h / 2), m, bev=0.003)
 
 
-@kit("wall_plank", atlas=2048, view={"yaw": 25})
+@kit("wall_plank", atlas=1024, view={"yaw": 25})
 def wall_plank():
     """2 x 3 tongue-and-groove plank wall over a timber frame (both faces)."""
     w = mat("wood", kind="walnut", age=1.4)
@@ -48,7 +48,7 @@ def wall_plank():
         board(f"cornice{s}", (2.0, 0.04, 0.14), (0, s * 0.105, 2.93), frame, bev=0.008)
 
 
-@kit("wall_plaster", atlas=2048, view={"yaw": 25})
+@kit("wall_plaster", atlas=1024, view={"yaw": 25})
 def wall_plaster():
     """2 x 3 lime-plaster wall with a 1.1 m board wainscot (both faces)."""
     pl = mat("plaster", color=(0.58, 0.54, 0.46), damp=0.7)
@@ -63,7 +63,7 @@ def wall_plaster():
         board(f"cornice{s}", (2.0, 0.03, 0.10), (0, s * 0.1, 2.95), w, bev=0.008)
 
 
-@kit("wall_stone", atlas=2048, view={"yaw": 25})
+@kit("wall_stone", atlas=1024, view={"yaw": 25})
 def wall_stone():
     """2 x 2.2 rough rubble wall for the cellar (both faces)."""
     st = mat("stone", color=(0.16, 0.16, 0.16), wet=0.7)
@@ -84,7 +84,7 @@ def wall_stone():
             z += hgt
 
 
-@kit("floor_boards", atlas=2048, view={"yaw": 25, "pitch": 45})
+@kit("floor_boards", atlas=1024, view={"yaw": 25, "pitch": 45})
 def floor_boards():
     """2 x 2 floor, boards running along X, top at z 0, 0.06 deep."""
     w = mat("wood", kind="oak", age=1.6)
@@ -245,7 +245,7 @@ def peg_rail():
                (-1.08 + 0.36 * k, 0.025, 0.0), w, seg=10, rot=(-80, 0, 0))
 
 
-@kit("causeway", atlas=2048, view={"yaw": 30, "pitch": 35})
+@kit("causeway", atlas=1024, view={"yaw": 30, "pitch": 35})
 def causeway():
     """Boardwalk segment 2 wide x 2 long (Y), deck top at z 0, on two
     tarred piles per side reaching 1.2 down into the mud."""

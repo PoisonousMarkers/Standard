@@ -82,7 +82,7 @@ def sculpt_head(name, m, loc, feat=1.0, scale=(0.145, 0.19, 0.225), melt=0.0, ti
         # back of skull fuller
         if p.y < 0:
             p.y *= 1.06
-        f = feat
+        f = feat * 2.2
         off += -0.07 * f * (g(p, Vector((0.17, 0.45, 0.05)), (0.09, 0.12, 0.06)) +
                             g(p, Vector((-0.17, 0.45, 0.05)), (0.09, 0.12, 0.06)))          # eye sockets
         off += 0.035 * f * g(p, Vector((0, 0.47, 0.12)), (0.30, 0.1, 0.035))               # brow ridge
@@ -112,7 +112,7 @@ def sculpt_head(name, m, loc, feat=1.0, scale=(0.145, 0.19, 0.225), melt=0.0, ti
             for k in range(4):
                 c = Vector((-0.3 + 0.2 * k, 0.4, -0.3))
                 p.z -= melt * 0.1 * g(p, c, (0.05, 0.3, 0.2))
-        v.co = Vector((p.x * scale[0] * 2, p.y * scale[1] * 2, p.z * scale[2] * 2))
+        v.co = Vector((p.x * scale[0], p.y * scale[1], p.z * scale[2]))
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
     bm.free()
@@ -204,7 +204,7 @@ def _keeper_coat_body(coat, trousers, boots_m, skin_m, height=1.75, arms=(True, 
     # neck
     cyl("neck", 0.05, 0.12, (0, sl * 0.06, 1.51 * k), mat=skin_m, verts=10, bev=0)
     # turned-up collar
-    lathe("collar", [(0.085, 1.43 * k), (0.095, 1.50 * k), (0.105, 1.57 * k), (0.11, 1.58 * k)], mat=coat, seg=16,
+    lathe("collar", [(0.085, 1.42 * k), (0.088, 1.48 * k), (0.095, 1.53 * k), (0.098, 1.535 * k)], mat=coat, seg=16,
           ).location = (0, sl * 0.06, 0)
     # coat front opening and buttons
     for i in range(5):
@@ -218,10 +218,11 @@ def _keeper_coat_body(coat, trousers, boots_m, skin_m, height=1.75, arms=(True, 
         el = Vector((0.27 * sx, 0.04, 1.06 * k))
         wr = Vector((0.27 * sx, 0.09, 0.80 * k))
         if on:
-            nodes = [(*sh, 0.075, 0.075), (*el, 0.062, 0.062), (*wr, 0.058, 0.058),
-                     (*(wr + Vector((0, 0.005, -0.03))), 0.06, 0.06)]
+            nodes = [(*sh, 0.06, 0.058), (*el, 0.047, 0.047), (*wr, 0.043, 0.043),
+                     (*(wr + Vector((0, 0.004, -0.025))), 0.046, 0.046)]
             skin_body(f"sleeve{sx}", nodes, chain(nodes), coat, levels=1, noise=0.003)
-            hand(f"hand{sx}", wr + Vector((0, 0.0, -0.02)), skin_m, sx)
+            # wrist starts inside the cuff so there is no gap
+            hand(f"hand{sx}", wr + Vector((0, 0.003, 0.0)), skin_m, sx)
         else:
             # empty sleeve, folded up and pinned to the coat
             nodes = [(*sh, 0.07, 0.065), (*(sh + Vector((0.03 * sx, 0.04, -0.2))), 0.04, 0.03),
@@ -242,7 +243,7 @@ def wick():
     _keeper_coat_body(coat, trousers, boots_m, skin_m)
     sculpt_head("head", skin_m, (0, 0.012, 1.655), feat=0.75, age=0.7, tilt=-4)
     # thin grey hair cap
-    h = sculpt_head("hair", mat("hair", color=(0.42, 0.40, 0.37)), (0, -0.008, 1.68), feat=0.0,
+    h = sculpt_head("hair", mat("hair", color=(0.42, 0.40, 0.37)), (0, -0.02, 1.70), feat=0.0,
                     scale=(0.152, 0.19, 0.2))
     h.scale = (1.0, 1.0, 0.85)
     chest_lantern(1.17, 0.27, mat("brass", tarnish=0.6), mat("glass", alpha=0.3))
@@ -257,7 +258,7 @@ def wick_onearm():
     skin_m = mat("skin", color=(0.74, 0.66, 0.56), pallor=0.55)
     _keeper_coat_body(coat, trousers, boots_m, skin_m, arms=(False, True))
     sculpt_head("head", skin_m, (0, 0.012, 1.655), feat=0.7, age=0.8, tilt=-6)
-    h = sculpt_head("hair", mat("hair", color=(0.42, 0.40, 0.37)), (0, -0.008, 1.68), feat=0.0,
+    h = sculpt_head("hair", mat("hair", color=(0.42, 0.40, 0.37)), (0, -0.02, 1.70), feat=0.0,
                     scale=(0.152, 0.19, 0.2))
     h.scale = (1.0, 1.0, 0.85)
     chest_lantern(1.17, 0.27, mat("brass", tarnish=0.6), mat("glass", alpha=0.3))
@@ -352,10 +353,6 @@ def snuff():
     p = lathe("pool", [(0.0, 0.0), (0.3, 0.0), (0.29, 0.012), (0.22, 0.025), (0.0, 0.03)], mat=wax, seg=24)
     p.scale = (1.0, 0.85, 1.0)
     displace_noise(p, 0.012, 0.05)
-    for k in range(7):
-        a = rng().uniform(0, 2 * math.pi)
-        tube(f"drip{k}", [(0.15 * math.cos(a), 0.13 * math.sin(a), 0.2), (0.2 * math.cos(a), 0.17 * math.sin(a), 0.1),
-                          (0.24 * math.cos(a), 0.2 * math.sin(a), 0.02)], 0.012, wax, taper=(0.6, 1.0, 1.4))
     # flaked ash on the shoulders
     for k in range(5):
         a = rng().uniform(-1.5, 1.5)
@@ -373,7 +370,7 @@ def newcomer():
     skin_m = mat("skin", color=(0.78, 0.60, 0.50), pallor=0.05)
     _keeper_coat_body(coat, trousers, boots_m, skin_m, height=1.85, hem=0.62)
     sculpt_head("head", skin_m, (0, 0.012, 1.75), feat=1.0, age=0.2)
-    h = sculpt_head("hair", mat("hair", color=(0.16, 0.11, 0.08)), (0, -0.012, 1.785), feat=0.0,
+    h = sculpt_head("hair", mat("hair", color=(0.16, 0.11, 0.08)), (0, -0.022, 1.805), feat=0.0,
                     scale=(0.155, 0.195, 0.19))
     h.scale = (1.0, 1.0, 0.85)
     scarf = mat("wool", color=(0.35, 0.10, 0.08), age=0.3)
