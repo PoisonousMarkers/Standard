@@ -68,7 +68,8 @@ float4 main(PSInput input) : SV_Target0 {
             float dist = length(toLight);
             if (dist >= light.positionRadius.w) continue;
             float3 l = toLight / max(dist, 1e-4);
-            float atten = lightFalloff(dist, light.positionRadius.w, Ambient.w) * spotFactor(light, l);
+            // Clamp the distance: the fog right at a bulb would otherwise glow without bound.
+            float atten = lightFalloff(max(dist, 0.45), light.positionRadius.w, Ambient.w) * spotFactor(light, l);
             if (atten <= 0.0) continue;
             float shadow = shafts ? sampleShadow(light, p, 0.0, 0.0, 1) : 1.0;
             float3 radiance = light.colorIntensity.rgb * light.colorIntensity.a * PI * atten;

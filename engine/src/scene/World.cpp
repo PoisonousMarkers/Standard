@@ -186,7 +186,18 @@ void World::render(Renderer& renderer, float alpha) {
         if (!light.enabled || pendingDestroy(e)) continue;
         // The offset is rotated but not scaled by the entity, as before hierarchies.
         Transform wt = Transform::fromMatrix(interpolatedWorldMatrix(e, alpha));
-        renderer.addPointLight({wt.position + wt.rotation * light.offset, light.color, light.intensity, light.radius});
+        PointLight pl;
+        pl.position = wt.position + wt.rotation * light.offset;
+        pl.color = light.color;
+        pl.intensity = light.intensity;
+        pl.radius = light.radius;
+        pl.castShadows = light.castShadows;
+        pl.volumetric = light.volumetric;
+        pl.sourceRadius = light.sourceRadius;
+        pl.direction = wt.rotation * math::kForward;
+        pl.spotAngle = light.spotAngle;
+        pl.spotSoftness = light.spotSoftness;
+        renderer.addPointLight(pl);
     }
 
     for (auto [e, t, mr] : m_registry.view<Transform, MeshRenderer>().each()) {

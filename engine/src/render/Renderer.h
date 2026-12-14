@@ -37,17 +37,19 @@ class RenderPipeline;
 // Metal/roughness PBR material (glTF 2.0 model). Colours are sRGB.
 // Alpha < 1 draws the mesh as transparent (sorted, no depth write).
 struct Material {
+    // The first four fields keep their order so Material{color, emissive, unlit} still works.
     vec4 color{1.0f};               // base colour (albedo for dielectrics, F0 for metals)
     vec3 emissive{0.0f};            // sRGB emitted colour
+    bool unlit = false;             // colour + emissive only, no lighting
+    TextureRef albedo;              // optional; multiplied with color (sRGB)
+
     float emissiveIntensity = 1.0f; // HDR multiplier for emissive (flames: 4-20)
     float metallic = 0.0f;          // 0 dielectric .. 1 metal
     float roughness = 0.6f;         // 0 mirror .. 1 matte
     float normalScale = 1.0f;       // strength of the normal map
     float occlusionStrength = 1.0f; // strength of the baked AO map
-    bool unlit = false;             // colour + emissive only, no lighting
     bool castShadows = true;
 
-    TextureRef albedo;              // optional; multiplied with color (sRGB)
     TextureRef normalMap;           // optional; tangent-space, OpenGL (+Y) convention (linear)
     TextureRef metallicRoughness;   // optional; glTF packing: G = roughness, B = metallic (linear)
     TextureRef occlusion;           // optional; R = ambient occlusion (linear)
@@ -95,7 +97,7 @@ struct Environment {
     float fogNoise = 0.35f;          // 0 uniform .. 1 thick drifting wisps
     float fogNoiseScale = 0.35f;     // wisps per metre
     vec3 fogWind{0.25f, 0.02f, 0.1f}; // m/s drift of the wisps
-    float fogLightScattering = 1.0f; // multiplier for light glow in the fog
+    float fogLightScattering = 0.4f; // multiplier for light glow in the fog
 
     PostProcess post;
 };
@@ -143,6 +145,11 @@ public:
     void addPointLight(const PointLight& light);
     Overlay2D& overlay() { return m_overlay; }
     void endFrame();
+
+    // Seconds since the previous frame, for animated effects and eye adaptation. The
+    // Application sets it every frame (fixed under --frames, so captures repeat exactly);
+    // if nobody does, the renderer measures wall-clock time itself.
+    void setFrameTime(float seconds) { m_externalDt = seconds; }
 
     // Forget temporal history (TAA, exposure) after a camera cut or teleport.
     void resetHistory() { m_resetHistory = true; }
@@ -329,6 +336,7 @@ private:
     vec2 m_jitter{0.0f};
     double m_time = 0.0;
     float m_deltaTime = 1.0f / 60.0f;
+    float m_externalDt = -1.0f;
     u64 m_lastTicks = 0;
 
     // Packed FrameFS constants (shaders/frame.hlsli), rebuilt each frame.

@@ -657,8 +657,10 @@ void Renderer::endFrame() {
 
     // Timing for animated effects (grain, fog drift) and eye adaptation.
     const u64 now = SDL_GetTicksNS();
-    if (m_lastTicks != 0) m_deltaTime = std::clamp(static_cast<float>((now - m_lastTicks) * 1e-9), 0.0001f, 0.25f);
+    if (m_externalDt >= 0.0f) m_deltaTime = std::clamp(m_externalDt, 0.0001f, 0.25f);
+    else if (m_lastTicks != 0) m_deltaTime = std::clamp(static_cast<float>((now - m_lastTicks) * 1e-9), 0.0001f, 0.25f);
     m_lastTicks = now;
+    m_externalDt = -1.0f;
     m_time += m_deltaTime;
 
     SDL_GPUDevice* dev = m_device.handle();

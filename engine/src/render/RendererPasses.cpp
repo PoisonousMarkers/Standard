@@ -98,7 +98,8 @@ void Renderer::updateFrameConstants() {
                       m_env.falloff == LightFalloff::Smooth ? 1.0f : 0.0f);
 
     float density = m_env.fogDensity > 0.0f ? m_env.fogDensity : 3.912f / std::max(m_env.fogEnd - m_env.fogStart, 0.01f);
-    float fogMode = !m_env.fog ? 0.0f : (m_settings.volumetricFog ? 2.0f : 1.0f);
+    const bool debugView = m_settings.debugView != RenderSettings::Debug::None;
+    float fogMode = (!m_env.fog || debugView) ? 0.0f : (m_settings.volumetricFog ? 2.0f : 1.0f);
     fc.fogColor = vec4(color::toLinear(m_env.fogColor), density);
     fc.fogParams = vec4(m_env.fogStart, m_env.fogEnd, fogMode, static_cast<float>(m_lights.size()));
     fc.fogParams2 = vec4(std::clamp(m_env.fogAnisotropy, -0.95f, 0.95f), m_env.fogHeightFalloff, m_env.fogHeight,
@@ -301,7 +302,7 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
 
 // 5. Volumetric fog (half resolution).
 void Renderer::passFog(SDL_GPUCommandBuffer* cmd) {
-    if (!m_env.fog || !m_settings.volumetricFog) return;
+    if (!m_env.fog || !m_settings.volumetricFog || m_settings.debugView != RenderSettings::Debug::None) return;
     fullscreen(cmd, m_fogPipeline, m_fog, {m_sceneDepth.texture, m_shadowMaps.texture}, m_frameData, m_frameDataSize, 0,
                false, {m_pointClamp, m_pointClamp});
 }

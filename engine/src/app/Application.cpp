@@ -208,6 +208,7 @@ int Application::run() {
             }
             if (!drawn) m_scene->render(*m_renderer, alpha);
             if (m_showDebug) drawDebugOverlay();
+            m_renderer->setFrameTime(static_cast<float>(frame)); // drives fog drift, grain, eye adaptation
             m_renderer->endFrame();
         } else {
             SDL_Delay(16);
