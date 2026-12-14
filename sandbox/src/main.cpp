@@ -174,7 +174,7 @@ public:
         Overlay2D& ov = r.overlay();
         ivec2 size = r.frameSize();
         const char* help = m_freeCam ? "FREE CAMERA  RMB look, WASD/QE move, Shift fast, F1 exit"
-                                     : "WASD move  Z/X lantern  Space spawn  T pop  M music  C track  F1 cam  F3 stats  Tab scene  Esc quit";
+                                     : "WASD move  Z/X lantern  Space spawn  T pop  M music  C track  F1 cam  F3 stats  2 walk  Tab title  Esc";
         vec2 ts = ov.measureText(help, 2.0f);
         ov.rect({0, size.y - ts.y - 16.0f}, {static_cast<float>(size.x), ts.y + 16.0f}, {0, 0, 0, 0.5f});
         ov.text({12, size.y - ts.y - 8.0f}, help, {1, 1, 1, 0.9f}, 2.0f);
