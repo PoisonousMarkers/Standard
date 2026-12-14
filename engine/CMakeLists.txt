@@ -9,6 +9,10 @@ target_link_libraries(standard_engine PUBLIC SDL3::SDL3 glm::glm EnTT::EnTT spdl
 target_compile_definitions(standard_engine PUBLIC
   GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS GLM_ENABLE_EXPERIMENTAL
   SD_HAVE_DXIL=$<BOOL:${SD_HAVE_DXIL}>)
+if(SD_PROFILE)
+  target_link_libraries(standard_engine PUBLIC Tracy::TracyClient) # brings TRACY_ENABLE
+  target_compile_definitions(standard_engine PUBLIC SD_PROFILE_TRACY=1)
+endif()
 
 if(MSVC)
   target_compile_options(standard_engine PRIVATE /W4 /permissive- /utf-8)

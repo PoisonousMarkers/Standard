@@ -89,6 +89,18 @@ FetchContent_MakeAvailable(SDL3 glm EnTT spdlog stb fastgltf nlohmann_json JoltP
 add_library(stb INTERFACE)
 target_include_directories(stb SYSTEM INTERFACE ${stb_SOURCE_DIR})
 
+if(SD_PROFILE)
+  # --- Tracy: frame profiler client (only with SD_PROFILE=ON; zero cost otherwise) ---
+  set(TRACY_ENABLE ON CACHE BOOL "" FORCE)
+  set(TRACY_ON_DEMAND ON CACHE BOOL "Only collect while the Tracy GUI is connected")
+  FetchContent_Declare(tracy
+    GIT_REPOSITORY https://github.com/wolfpld/tracy.git
+    GIT_TAG v0.15.0
+    GIT_SHALLOW TRUE
+    SYSTEM)
+  FetchContent_MakeAvailable(tracy)
+endif()
+
 if(SD_BUILD_TESTS)
   FetchContent_Declare(doctest
     GIT_REPOSITORY https://github.com/doctest/doctest.git

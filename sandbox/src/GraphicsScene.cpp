@@ -260,6 +260,8 @@ void GraphicsScene::onEnter() {
     cobbles.macroVariation = 0.7f;
     cobbles.detailScale = 3.7f;
     cobbles.detailStrength = 0.35f;
+    cobbles.wetness = 0.2f;         // a damp cellar floor with standing water
+    cobbles.puddles = 0.45f;
     bricks.macroVariation = 0.8f;   // offsets would misalign the courses, so blotches only
     wood.macroVariation = 0.5f;
 

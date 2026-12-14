@@ -8,6 +8,7 @@
 //       app.setScene(std::make_unique<MyScene>());
 //       return app.run();
 //   }
+#include "assets/AssetWatcher.h"
 #include "core/FixedTimestep.h"
 #include "core/Tween.h"
 #include "core/Types.h"
@@ -65,6 +66,13 @@ struct AppConfig {
     //   --novsync
     int maxFrames = 0;
     std::string capturePath;
+    // Asset hot reload (see assets/AssetWatcher.h): on in Debug builds, off in
+    // Release. Toggle at runtime with assetWatcher().setEnabled().
+#ifdef NDEBUG
+    bool hotReload = false;
+#else
+    bool hotReload = true;
+#endif
 };
 
 struct FrameTiming {
@@ -99,6 +107,9 @@ public:
     // render. Cleared at shutdown after the last scene exits.
     Tweens& tweens() { return m_tweens; }
     const FrameTiming& timing() const { return m_timing; }
+    // Watches loaded asset files and reloads them when they change; games can add
+    // their own files with watch(path, callback). Updated once per frame, first.
+    AssetWatcher& assetWatcher() { return m_assetWatcher; }
     double fixedStep() const { return m_timestep.stepSeconds(); }
 
     // Tools: attach a layer (the editor). Layers are detached before shutdown.
@@ -113,7 +124,7 @@ public:
     // inside the scene's own callbacks). Returns the old scene.
     std::unique_ptr<Scene> replaceSceneNow(std::unique_ptr<Scene> scene);
 
-    // F3 toggles it; it shows FPS and renderer stats.
+    // F3 toggles it; it shows FPS, renderer stats and the slowest profile scopes.
     bool debugOverlayVisible() const { return m_showDebug; }
     void setDebugOverlayVisible(bool v) { m_showDebug = v; }
 
@@ -131,6 +142,7 @@ private:
     FixedTimestep m_timestep;
     FrameTiming m_timing;
     Tweens m_tweens;
+    AssetWatcher m_assetWatcher;
 
     std::vector<std::unique_ptr<AppLayer>> m_layers;
     bool m_paused = false;

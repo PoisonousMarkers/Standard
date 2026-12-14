@@ -1,5 +1,6 @@
 #include "physics/JoltInternal.h"
 #include "core/Log.h"
+#include "core/Profile.h"
 #include "render/Mesh.h"
 
 #include <Jolt/Core/Factory.h>
@@ -509,6 +510,7 @@ void PhysicsWorld::syncBodies(float dt, bool full) {
 }
 
 void PhysicsWorld::step(float dt) {
+    SD_PROFILE_SCOPE("Physics step");
     m_contacts.clear();
     m_lastStepMs = 0.0f;
     if (!(dt > 0.0f)) return;
