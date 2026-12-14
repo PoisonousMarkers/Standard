@@ -324,6 +324,14 @@ int l_uiRoot(lua_State* L) {
     return 1;
 }
 
+// ui.load("ui/pause_menu.ui.json") builds a UI document (ui/UiDocument.h) on the root
+// and returns its root node (nil, with the error logged, if it can't be loaded).
+int l_uiLoad(lua_State* L) {
+    UiContext& ui = checkUi(L);
+    pushUiNode(L, ui::loadDocumentFile(luaL_checkstring(L, 1), ui.root()));
+    return 1;
+}
+
 int l_uiFind(lua_State* L) {
     pushUiNode(L, checkUi(L).find(luaL_checkstring(L, 1)));
     return 1;
@@ -504,6 +512,7 @@ void openUiLibrary(lua_State* L) {
                                    {"input", l_uiCreate<UiTextInput>},
                                    {"dropdown", l_uiCreate<UiDropdown>},
                                    {"root", l_uiRoot},
+                                   {"load", l_uiLoad},
                                    {"find", l_uiFind},
                                    {"focus", l_uiFocus},
                                    {"focused", l_uiFocused},

@@ -102,3 +102,72 @@ TEST_CASE("SD_PROFILE_SCOPE times its block into the global stats") {
 }
 
 } // TEST_SUITE
+
+TEST_SUITE("profile") {
+
+TEST_CASE("ProfileRecorder keeps nested scopes per frame") {
+    ProfileRecorder& rec = ProfileRecorder::global();
+    rec.clear();
+    rec.setEnabled(true);
+    rec.endFrame(); // start from a clean frame boundary
+    rec.clear();
+    {
+        SD_PROFILE_SCOPE("Outer");
+        { SD_PROFILE_SCOPE("Inner A"); std::this_thread::sleep_for(std::chrono::milliseconds(2)); }
+        { SD_PROFILE_SCOPE("Inner B"); }
+    }
+    { SD_PROFILE_SCOPE("Second root"); }
+    rec.endFrame();
+    REQUIRE(rec.frameCount() == 1);
+    const ProfileRecorder::Frame& f = *rec.latest();
+    REQUIRE(f.zones.size() == 4);
+    CHECK(std::string(f.zones[0].name) == "Outer");
+    CHECK(f.zones[0].depth == 0);
+    CHECK(f.zones[0].parent == -1);
+    CHECK(std::string(f.zones[1].name) == "Inner A");
+    CHECK(f.zones[1].depth == 1);
+    CHECK(f.zones[1].parent == 0);
+    CHECK(f.zones[1].ms >= 1.5f);
+    CHECK(f.zones[2].parent == 0);
+    CHECK(f.zones[2].startMs >= f.zones[1].startMs + f.zones[1].ms - 0.01f);
+    CHECK(f.zones[0].ms >= f.zones[1].ms);
+    CHECK(f.zones[3].depth == 0);
+    CHECK(f.ms >= f.zones[0].ms);
+    rec.setEnabled(false);
+    rec.clear();
+}
+
+TEST_CASE("ProfileRecorder ring buffer, off state and other threads") {
+    ProfileRecorder& rec = ProfileRecorder::global();
+    rec.clear();
+    rec.setEnabled(true);
+    for (size_t i = 0; i < ProfileRecorder::kFrames + 25; ++i) {
+        SD_PROFILE_SCOPE("Tick");
+        rec.end(-1); // a stray end is ignored
+        (void)i;
+    }
+    // Every scope above ended inside the same frame: one frame per endFrame only.
+    for (size_t i = 0; i < ProfileRecorder::kFrames + 25; ++i) {
+        { SD_PROFILE_SCOPE("Tick"); }
+        rec.endFrame();
+    }
+    CHECK(rec.frameCount() == ProfileRecorder::kFrames);
+    CHECK(rec.frame(0).index + ProfileRecorder::kFrames - 1 == rec.latest()->index);
+    CHECK(rec.latest()->zones.size() == 1);
+
+    // Scopes on another thread are not recorded.
+    std::thread worker([] { SD_PROFILE_SCOPE("Worker"); });
+    worker.join();
+    rec.endFrame();
+    CHECK(rec.latest()->zones.empty());
+
+    rec.setEnabled(false);
+    { SD_PROFILE_SCOPE("While off"); }
+    const u64 last = rec.latest()->index;
+    rec.endFrame();
+    CHECK(rec.latest()->index == last); // nothing pushed while off
+    rec.clear();
+    CHECK(rec.frameCount() == 0);
+}
+
+}

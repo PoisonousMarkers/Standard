@@ -780,9 +780,9 @@ void Renderer::passOverlay(SDL_GPUCommandBuffer* cmd, u32 overlayVertexCount, u3
 }
 
 // Font atlases used by this frame's UI text: (re)upload the ones that gained glyphs.
-void Renderer::uploadUiFonts() {
+void Renderer::uploadUiFonts(const UiDrawList& list) {
     const Font* last = nullptr;
-    for (const UiDrawCmd& dc : m_ui.commands()) {
+    for (const UiDrawCmd& dc : list.commands()) {
         if (!dc.font || dc.font == last) continue;
         last = dc.font;
         Font& font = const_cast<Font&>(*dc.font);

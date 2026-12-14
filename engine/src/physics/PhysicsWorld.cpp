@@ -599,7 +599,11 @@ void PhysicsWorld::syncBodies(float dt, bool full) {
     JPH::BodyInterface& bodies = im.bodyInterface();
 
     int added = 0;
-    for (auto [e, local, rb, shape] : view.each()) {
+    for (auto [e, local, rbComponent, shape] : view.each()) {
+        // A body left on the Default layer bit takes the entity's Layer (scene/Components.h).
+        RigidBody rb = rbComponent;
+        if (rb.layer == kLayerDefault)
+            if (const EntityLayer* layer = m_world->registry().try_get<EntityLayer>(e); layer && layer->index > 0) rb.layer = layer->bit();
         bool parented = false;
         Transform t = bodyTransform(e, local, &parented);
         if (parented && rb.type == RigidBody::Type::Dynamic) {

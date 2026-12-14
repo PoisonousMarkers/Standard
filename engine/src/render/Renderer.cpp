@@ -1150,7 +1150,7 @@ void Renderer::endFrame() {
     m_externalDt = -1.0f;
     m_time += m_deltaTime;
 
-    uploadUiFonts(); // before the frame's command buffer, so the uploads go first
+    uploadUiFonts(m_ui); // before the frame's command buffer, so the uploads go first
 
     SDL_GPUDevice* dev = m_device.handle();
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(dev);

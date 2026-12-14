@@ -93,6 +93,17 @@ size_t UiNode::indexInParent() const {
     return 0;
 }
 
+void UiNode::setIndexInParent(size_t index) {
+    if (!m_parent) return;
+    auto& sib = m_parent->m_children;
+    const size_t from = indexInParent();
+    index = std::min(index, sib.size() - 1);
+    if (from == index) return;
+    std::unique_ptr<UiNode> self = std::move(sib[from]);
+    sib.erase(sib.begin() + static_cast<std::ptrdiff_t>(from));
+    sib.insert(sib.begin() + static_cast<std::ptrdiff_t>(index), std::move(self));
+}
+
 // --- Fluent helpers ---
 
 UiNode& UiNode::setSize(UiSize w, UiSize h) {
@@ -152,6 +163,10 @@ UiNode& UiNode::setStyle(const UiStyle& s) {
     style = s;
     m_themed = true;
     return *this;
+}
+void UiNode::restyle(const UiTheme& theme) {
+    applyTheme(theme);
+    m_themed = true;
 }
 UiNode& UiNode::setTooltip(std::string text) {
     m_tooltip = std::move(text);

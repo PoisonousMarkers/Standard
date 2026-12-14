@@ -892,6 +892,84 @@ void requestInspectorScroll(float pixels) {
 }
 
 // --- Inspector --------------------------------------------------------------------
+// Tag and Layer under the name, as in Unity's inspector header: the project's tags (or a
+// new one, added to the project's list) and its eight physics layers. One undo step each.
+static void drawTagLayerRow(Editor& ed, const std::vector<Entity>& targets) {
+    const Entity e = targets.front();
+    const std::string tag = ed.tagOf(e);
+    const int layer = ed.layerOf(e);
+    bool mixedTag = false, mixedLayer = false;
+    for (Entity other : targets) {
+        mixedTag = mixedTag || ed.tagOf(other) != tag;
+        mixedLayer = mixedLayer || ed.layerOf(other) != layer;
+    }
+    const bool icons = theme::fonts().icons;
+    const float labelW = ImGui::CalcTextSize("Layer").x + ImGui::GetStyle().ItemSpacing.x;
+    if (!ImGui::BeginTable("##taglayer", 4, ImGuiTableFlags_SizingStretchProp)) return;
+    ImGui::TableSetupColumn("tagLabel", ImGuiTableColumnFlags_WidthFixed, labelW);
+    ImGui::TableSetupColumn("tag", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn("layerLabel", ImGuiTableColumnFlags_WidthFixed, labelW);
+    ImGui::TableSetupColumn("layer", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableNextRow();
+
+    ImGui::TableSetColumnIndex(0);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("Tag");
+    ImGui::TableSetColumnIndex(1);
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    const std::string tagPreview = mixedTag ? "(different)" : tag.empty() ? "Untagged" : tag;
+    ProjectSettings& project = ed.project();
+    if (ImGui::BeginCombo("##tag", tagPreview.c_str(), ImGuiComboFlags_HeightLarge)) {
+        if (ImGui::Selectable("Untagged", !mixedTag && tag.empty())) ed.setTag(targets, "");
+        ImGui::Separator();
+        bool listed = tag.empty();
+        for (const std::string& t : project.tags) {
+            listed = listed || t == tag;
+            if (ImGui::Selectable(t.c_str(), !mixedTag && t == tag)) ed.setTag(targets, t);
+        }
+        if (!listed && !mixedTag) {
+            ImGui::Selectable((tag + "  (not in the project's tags)").c_str(), true);
+            ImGui::SetItemTooltip("Any text works as a tag; Project Settings > Tags lists the usual ones");
+        }
+        ImGui::Separator();
+        static std::string newTag;
+        if (ImGui::IsWindowAppearing()) newTag.clear();
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (ImGui::InputTextWithHint("##newtag", "New tag, Enter to add", &newTag, ImGuiInputTextFlags_EnterReturnsTrue) && !newTag.empty()) {
+            if (std::find(project.tags.begin(), project.tags.end(), newTag) == project.tags.end()) {
+                project.tags.push_back(newTag);
+                ed.projectChanged();
+            }
+            ed.setTag(targets, newTag);
+            newTag.clear();
+            ImGui::CloseCurrentPopup();
+        }
+        if (ImGui::Selectable(icons ? ICON_FA_TAGS "  Edit Tags..." : "Edit Tags...")) ed.showProjectSettings(true, "Tags");
+        ImGui::EndCombo();
+    }
+    ImGui::SetItemTooltip("Tag: a label for gameplay lookups (World::findAllByTag)");
+
+    ImGui::TableSetColumnIndex(2);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("Layer");
+    ImGui::TableSetColumnIndex(3);
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    const std::string layerPreview = mixedLayer ? "(different)" : ed.layerName(layer);
+    if (ImGui::BeginCombo("##layer", layerPreview.c_str(), ImGuiComboFlags_HeightLarge)) {
+        for (int i = 0; i < ProjectSettings::kLayerCount; ++i) {
+            const bool named = !project.layerNames[static_cast<size_t>(i)].empty();
+            if (!named && i != layer) continue; // unnamed layers: name them in Project Settings first
+            const std::string item = std::to_string(i) + ": " + ed.layerName(i);
+            if (ImGui::Selectable(item.c_str(), !mixedLayer && i == layer)) ed.setLayer(targets, i);
+        }
+        ImGui::Separator();
+        if (ImGui::Selectable(icons ? ICON_FA_LAYER_GROUP "  Edit Layers..." : "Edit Layers...")) ed.showProjectSettings(true, "Physics");
+        ImGui::EndCombo();
+    }
+    ImGui::SetItemTooltip("Layer: one of the project's physics layers. A RigidBody on the Default layer uses it.");
+    ImGui::EndTable();
+}
+
 void drawInspector(Editor& ed) {
     if (!panels().inspector) return;
     if (!ImGui::Begin(kInspectorWindow, &panels().inspector)) {
@@ -944,6 +1022,7 @@ void drawInspector(Editor& ed) {
             });
         if (multi) ImGui::SetItemTooltip("Typing here names every selected entity");
     }
+    drawTagLayerRow(ed, targets);
     ImGui::Separator();
     if (!multi) drawPrefabHeader(ed, e); // prefab instances: source, overrides, Select / Apply / Revert / Unpack
 
@@ -966,10 +1045,13 @@ void drawInspector(Editor& ed) {
     const ComponentInfo* orderInfo = components().find<SiblingIndex>();
     const ComponentInfo* parentInfo = components().find<Parent>();
     const ComponentInfo* prefabInfo = components().find<PrefabInstance>(); // shown as the prefab header above
+    const ComponentInfo* tagInfo = components().find<EntityTag>();          // the Tag / Layer row above
+    const ComponentInfo* layerInfo = components().find<EntityLayer>();
     std::vector<const ComponentInfo*> order;
     if (transformInfo) order.push_back(transformInfo);
     for (const ComponentInfo& c : components())
-        if (&c != transformInfo && &c != nameInfo && &c != orderInfo && &c != prefabInfo) order.push_back(&c);
+        if (&c != transformInfo && &c != nameInfo && &c != orderInfo && &c != prefabInfo && &c != tagInfo && &c != layerInfo)
+            order.push_back(&c);
 
     // With several entities: only the components they all have.
     const ComponentInfo* toRemove = nullptr;

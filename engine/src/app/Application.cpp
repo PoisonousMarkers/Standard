@@ -12,6 +12,7 @@
 #include "rhi/GpuDevice.h"
 #include "save/SaveSystem.h"
 #include "ui/UiContext.h"
+#include "ui/UiDocument.h"
 #include <SDL3/SDL.h>
 #include <cstdlib>
 #include <cstring>
@@ -74,6 +75,8 @@ Application::Application(AppConfig config, int argc, char** argv)
     m_saves->setSerializeContext({.meshes = &m_renderer->meshes(),
                                   .loadModel = [this](const std::string& path) { return m_renderer->loadModel(path); }});
     m_saves->setThumbnailWriter([this](const std::string& path) { m_renderer->requestCapture(path, 256); });
+    // UI documents (ui/UiDocument.h) load their images through the renderer.
+    ui::setDefaultTextureLoader([this](const std::string& path) { return m_renderer->loadTexture(path); });
 }
 
 Application::~Application() {
@@ -87,6 +90,7 @@ Application::~Application() {
     m_audio.reset();
     m_jobs->shutdown();       // drops queued jobs and continuations (they may refer to anything)
     m_assetWatcher.clear();   // reload callbacks refer to the renderer
+    ui::setDefaultTextureLoader(nullptr);
     m_renderer->setAssetWatcher(nullptr);
     m_renderer.reset();
     m_gpu.reset();

@@ -664,6 +664,8 @@ void drawViewport(Editor& ed) {
         return;
     }
 
+    drawSceneTabs(ed); // open scenes, one tab each (SceneTabs.cpp)
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() - ImGui::GetStyle().ItemSpacing.y + 1.0f);
     ImVec2 avail = ImGui::GetContentRegionAvail();
     ImVec2 pos = ImGui::GetCursorScreenPos();
     v.origin = {pos.x, pos.y};

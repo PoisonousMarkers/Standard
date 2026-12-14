@@ -537,3 +537,33 @@ TEST_CASE("MeshRenderer saves its texture maps by path and loads them through th
     CHECK(asked[1] == std::pair<std::string, bool>{"textures/bricks_normal.png", false});
     CHECK(!loaded.material.albedo); // the loader found nothing: no texture
 }
+
+TEST_CASE("tag and layer components round-trip and can be looked up") {
+    World w;
+    Entity guard = w.create("Guard");
+    Entity crate = w.create("Crate");
+    Entity other = w.create("Other");
+    w.add<EntityTag>(guard, EntityTag{"Enemy"});
+    w.add<EntityLayer>(guard, EntityLayer{5});
+    w.add<EntityTag>(other, EntityTag{"Enemy"});
+    w.add<EntityLayer>(crate, EntityLayer{2});
+    CHECK(w.findAllByTag("Enemy").size() == 2);
+    CHECK(w.findAllByTag("Player").empty());
+    CHECK(w.get<EntityLayer>(guard).bit() == (1u << 5));
+
+    SceneSettings settings;
+    const std::string text = sceneToString(w, settings);
+    CHECK(text.find("\"Tag\"") != std::string::npos);
+    CHECK(text.find("\"Layer\"") != std::string::npos);
+    World loaded;
+    SceneSettings s2;
+    REQUIRE(sceneFromString(text, loaded, &s2));
+    const Entity g = loaded.findByName("Guard");
+    REQUIRE(g != kNullEntity);
+    REQUIRE(loaded.has<EntityTag>(g));
+    CHECK(loaded.get<EntityTag>(g).value == "Enemy");
+    CHECK(loaded.get<EntityLayer>(g).index == 5);
+    CHECK(loaded.get<EntityLayer>(loaded.findByName("Crate")).index == 2);
+    CHECK_FALSE(loaded.has<EntityTag>(loaded.findByName("Crate")));
+    CHECK(loaded.findAllByTag("Enemy").size() == 2);
+}

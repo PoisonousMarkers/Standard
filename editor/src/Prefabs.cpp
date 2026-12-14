@@ -594,6 +594,7 @@ AssetKind assetKind(const std::string& fileName) {
     if (endsWith(n, ".scene.json") || endsWith(n, ".scene")) return AssetKind::Scene;
     if (endsWith(n, kPrefabExtension)) return AssetKind::Prefab;
     if (endsWith(n, kMaterialExtension)) return AssetKind::Material;
+    if (endsWith(n, ".ui.json")) return AssetKind::UiDocument;
     if (endsWith(n, ".luau") || endsWith(n, ".lua")) return AssetKind::Script;
     if (endsWith(n, ".glb") || endsWith(n, ".gltf")) return AssetKind::Model;
     if (endsWith(n, ".png") || endsWith(n, ".jpg") || endsWith(n, ".jpeg") || endsWith(n, ".tga") || endsWith(n, ".bmp"))

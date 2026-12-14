@@ -82,4 +82,83 @@ void ProfileStats::clear() {
     m_frames = 0;
 }
 
+// --- ProfileRecorder ---------------------------------------------------------------
+
+ProfileRecorder& ProfileRecorder::global() {
+    static ProfileRecorder recorder;
+    return recorder;
+}
+
+void ProfileRecorder::setEnabled(bool on) {
+    if (on && !m_enabled) {
+        m_owner = std::this_thread::get_id();
+        // Start a fresh frame: what ran while off isn't in it.
+        m_current.zones.clear();
+        m_stack.clear();
+        m_frameStart = Clock::now();
+    }
+    m_enabled = on;
+}
+
+float ProfileRecorder::msSince(Clock::time_point t) const {
+    return std::chrono::duration<float, std::milli>(Clock::now() - t).count();
+}
+
+int ProfileRecorder::begin(const char* name) {
+    if (!m_enabled || std::this_thread::get_id() != m_owner) return -1;
+    Zone z;
+    z.name = name ? name : "";
+    z.startMs = msSince(m_frameStart);
+    z.depth = static_cast<int>(m_stack.size());
+    z.parent = m_stack.empty() ? -1 : m_stack.back();
+    const int index = static_cast<int>(m_current.zones.size());
+    m_current.zones.push_back(z);
+    m_stack.push_back(index);
+    return index;
+}
+
+void ProfileRecorder::end(int zone) {
+    // Only the innermost open zone can end (a zone cut by endFrame is gone already).
+    if (m_stack.empty() || m_stack.back() != zone || std::this_thread::get_id() != m_owner) return;
+    m_stack.pop_back();
+    Zone& z = m_current.zones[static_cast<size_t>(zone)];
+    z.ms = std::max(0.0f, msSince(m_frameStart) - z.startMs);
+}
+
+void ProfileRecorder::endFrame() {
+    ++m_frames;
+    if (!m_enabled) return;
+    const float now = msSince(m_frameStart);
+    for (int open : m_stack) {
+        Zone& z = m_current.zones[static_cast<size_t>(open)];
+        z.ms = std::max(0.0f, now - z.startMs);
+    }
+    m_stack.clear();
+    m_current.ms = now;
+    m_current.index = m_frames;
+    Frame& slot = m_ring[m_head];
+    std::swap(slot, m_current); // the slot's old zone list is reused for the next frame
+    m_current.zones.clear();
+    m_head = (m_head + 1) % kFrames;
+    m_count = std::min(m_count + 1, kFrames);
+    m_frameStart = Clock::now();
+}
+
+const ProfileRecorder::Frame& ProfileRecorder::frame(size_t i) const {
+    const size_t oldest = (m_head + kFrames - m_count) % kFrames;
+    return m_ring[(oldest + std::min(i, m_count ? m_count - 1 : 0)) % kFrames];
+}
+
+void ProfileRecorder::clear() {
+    for (Frame& f : m_ring) {
+        f.zones.clear();
+        f.ms = 0.0f;
+        f.index = 0;
+    }
+    m_head = m_count = 0;
+    m_current.zones.clear();
+    m_stack.clear();
+    m_frameStart = Clock::now();
+}
+
 } // namespace sd

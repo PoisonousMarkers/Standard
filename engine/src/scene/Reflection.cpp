@@ -339,6 +339,10 @@ void registerBuiltinComponents() {
         .field("Rotation", &Transform::rotation, {.hint = Hint::Angle})
         .field("Scale", &Transform::scale, {.speed = 0.05f});
 
+    // Shown in the editor's inspector header (not as sections), like the name.
+    reflect<EntityTag>("Tag").hidden().field("Value", &EntityTag::value);
+    reflect<EntityLayer>("Layer").hidden().field("Index", &EntityLayer::index, {.min = 0, .max = 7});
+
     // Set by dragging in the hierarchy panel (World::setParent refuses cycles).
     reflect<Parent>("Parent").hidden().field("Entity", &Parent::value);
 

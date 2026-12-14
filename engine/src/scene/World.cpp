@@ -116,6 +116,13 @@ Entity World::findByName(const std::string& name) {
     return kNullEntity;
 }
 
+std::vector<Entity> World::findAllByTag(const std::string& tag) {
+    std::vector<Entity> out;
+    for (auto [e, t] : m_registry.view<EntityTag>().each())
+        if (t.value == tag && !pendingDestroy(e)) out.push_back(e);
+    return out;
+}
+
 Entity World::parent(Entity e) const {
     if (const auto* p = m_registry.try_get<Parent>(e)) {
         if (m_registry.valid(p->value)) return p->value;

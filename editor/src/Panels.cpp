@@ -33,11 +33,6 @@ constexpr const char* kMeshPayload = "SD_MESH";     // mesh name, NUL-terminated
 
 u32 entityId(Entity e) { return static_cast<u32>(entt::to_integral(e)); }
 
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
-
 bool acceptEntityDrop(Entity& out) {
     if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload(kEntityPayload)) {
         u32 id = 0;
@@ -64,7 +59,10 @@ struct HierarchyAction {
 };
 
 struct HierarchyState {
-    std::string filter;
+    // Search (Editor::hierarchySearch): matching rows are shown with their ancestors.
+    bool searching = false;
+    EntitySearchQuery query;
+    std::unordered_set<Entity> matches;
     Entity renaming = kNullEntity;
     std::string renameBuffer;
     bool renameFocus = false;
@@ -122,52 +120,6 @@ void setAction(HierarchyAction::Kind kind) {
     HierarchyState& st = hierarchyState();
     st.action = {};
     st.action.kind = kind;
-}
-
-// The search box: words match the name, "t:light" matches a component type. All must match.
-struct FilterToken {
-    bool type = false;
-    std::string text;
-};
-
-std::vector<FilterToken> parseFilter(const std::string& filter) {
-    std::vector<FilterToken> out;
-    size_t i = 0;
-    while (i < filter.size()) {
-        while (i < filter.size() && filter[i] == ' ') ++i;
-        size_t end = filter.find(' ', i);
-        if (end == std::string::npos) end = filter.size();
-        if (end > i) {
-            FilterToken t;
-            t.text = lower(filter.substr(i, end - i));
-            if (t.text.rfind("t:", 0) == 0) {
-                t.type = true;
-                t.text.erase(0, 2);
-            }
-            out.push_back(std::move(t));
-        }
-        i = end;
-    }
-    return out;
-}
-
-bool matchesFilter(Editor& ed, Entity e, const std::vector<FilterToken>& tokens) {
-    World& world = ed.world();
-    const std::string name = lower(ed.entityLabel(e));
-    for (const FilterToken& t : tokens) {
-        if (!t.type) {
-            if (name.find(t.text) == std::string::npos) return false;
-            continue;
-        }
-        bool any = false;
-        for (const ComponentInfo& c : components())
-            if (c.has(world, e) && lower(c.name).find(t.text) != std::string::npos) {
-                any = true;
-                break;
-            }
-        if (!any) return false;
-    }
-    return true;
 }
 
 void entityContextMenu(Editor& ed, Entity e) {
@@ -311,7 +263,8 @@ void drawEntityNode(Editor& ed, Entity e, bool tree) {
     const bool renaming = st.renaming == e;
     const bool hidden = ed.isHidden(e), locked = ed.isLocked(e);
     std::string label = renaming ? std::string() : ed.entityLabel(e);
-    if (tree && st.forceOpen.count(e)) ImGui::SetNextItemOpen(true);
+    if (tree && (st.forceOpen.count(e) || (st.searching && !kids.empty()))) ImGui::SetNextItemOpen(true);
+    const bool matched = st.searching && st.matches.count(e) != 0;
     // Prefab instances: the root in blue with the prefab icon, what is inside it in a paler blue.
     const bool prefabRoot = world.has<PrefabInstance>(e);
     const bool inPrefab = prefabRoot || st.prefabDepth > 0;
@@ -329,9 +282,33 @@ void drawEntityNode(Editor& ed, Entity e, bool tree) {
         textColor = addedToPrefab ? theme::mix(textColor, theme::palette().success, 0.6f) : theme::mix(textColor, blue, prefabRoot ? 0.9f : 0.4f);
         if (hidden) textColor.w *= 0.55f;
     }
+    if (st.searching && !matched) textColor.w *= 0.45f; // an ancestor shown for context
     ImGui::PushStyleColor(ImGuiCol_Text, textColor);
     bool open = ImGui::TreeNodeEx("##node", flags, "%s", label.c_str());
     ImGui::PopStyleColor();
+    if (matched && !renaming) {
+        // The matched part of the name, marked like a text search.
+        const std::string plain = ed.entityLabel(e);
+        const std::vector<int> hits = searchHighlight(st.query, plain);
+        const std::string prefix = label.size() >= plain.size() ? label.substr(0, label.size() - plain.size()) : std::string();
+        const ImVec2 r0 = ImGui::GetItemRectMin();
+        const float textX = r0.x + ImGui::GetTreeNodeToLabelSpacing() + ImGui::CalcTextSize(prefix.c_str()).x;
+        const float textY = r0.y + ImGui::GetStyle().FramePadding.y;
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        ImVec4 hi = theme::palette().accent;
+        hi.w = 0.38f;
+        for (size_t i = 0; i < hits.size();) {
+            size_t j = i + 1;
+            while (j < hits.size() && hits[j] == hits[j - 1] + 1) ++j;
+            const char* base = plain.c_str();
+            const float x0 = textX + ImGui::CalcTextSize(base, base + hits[i]).x;
+            const float x1 = textX + ImGui::CalcTextSize(base, base + hits[j - 1] + 1).x;
+            dl->AddRectFilled(ImVec2(x0 - 1.0f, textY - 1.0f), ImVec2(x1 + 1.0f, textY + ImGui::GetFontSize() + 1.0f), theme::u32(hi), 3.0f);
+            i = j;
+        }
+        if (hits.empty()) // matched by type / tag / layer: a dot before the name
+            dl->AddCircleFilled(ImVec2(textX - 5.0f, textY + ImGui::GetFontSize() * 0.5f), 2.5f, theme::u32(theme::palette().accent));
+    }
     if (prefabRoot && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip) && !ImGui::GetDragDropPayload())
         ImGui::SetTooltip("Prefab instance: %s", world.get<PrefabInstance>(e).source.c_str());
     if (addedToPrefab && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip) && !ImGui::GetDragDropPayload())
@@ -575,9 +552,43 @@ void drawHierarchy(Editor& ed) {
         ImGui::EndPopup();
     }
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(-FLT_MIN);
-    ImGui::InputTextWithHint("##filter", "Search name, or t:Type", &st.filter);
-    ImGui::SetItemTooltip("Words match the name; t:light matches entities with a component whose\ntype contains \"light\". Everything typed must match.");
+    std::string& search = ed.hierarchySearch();
+    const bool hierarchyFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+    if (ed.takeHierarchySearchFocus() || (hierarchyFocused && io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_F, false)))
+        ImGui::SetKeyboardFocusHere();
+    const float clearW = search.empty() ? 0.0f : ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x;
+    ImGui::SetNextItemWidth(-FLT_MIN - clearW);
+    const char* searchHint = theme::fonts().icons ? ICON_FA_MAGNIFYING_GLASS "  Search  (t:Type  tag:  layer:)" : "Search  (t:Type  tag:  layer:)";
+    ImGui::InputTextWithHint("##filter", searchHint, &search);
+    if (ImGui::IsItemActive() && ImGui::IsKeyPressed(ImGuiKey_Escape)) search.clear();
+    ImGui::SetItemTooltip("Ctrl+F. Words match the name; t:PointLight entities with that component,\n"
+                          "tag:Enemy their tag, layer:Wall their layer (name or number).\n"
+                          "Everything typed must match. Matches show with their parents.");
+    if (!search.empty()) {
+        ImGui::SameLine();
+        if (ImGui::Button(theme::fonts().icons ? ICON_FA_XMARK "##clear" : "x##clear", ImVec2(ImGui::GetFrameHeight(), 0))) search.clear();
+        ImGui::SetItemTooltip("Clear the search (Esc)");
+    }
+    st.query = parseEntitySearch(search);
+    st.searching = !st.query.empty();
+    std::vector<Entity> found;
+    if (st.searching) {
+        found = ed.searchEntities(search);
+        ImGui::AlignTextToFramePadding();
+        if (found.empty()) ImGui::TextDisabled("No matches");
+        else ImGui::TextDisabled("%zu match%s", found.size(), found.size() == 1 ? "" : "es");
+        ImGui::SameLine();
+        const char* selectLabel = theme::fonts().icons ? ICON_FA_SQUARE_CHECK "  Select all" : "Select all";
+        const float buttonW = ImGui::CalcTextSize(selectLabel).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+        ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - buttonW));
+        ImGui::BeginDisabled(found.empty());
+        if (ImGui::SmallButton(selectLabel)) {
+            ed.selectSearchMatches();
+            selectionSeen(ed);
+        }
+        ImGui::EndDisabled();
+        ImGui::SetItemTooltip("Select every match (Ctrl+A in the list)");
+    }
 
     ImGui::BeginChild("tree", ImVec2(0, 0), ImGuiChildFlags_None);
     // Rows touch each other, so a drag always has a row (and a drop line) under it.
@@ -585,11 +596,20 @@ void drawHierarchy(Editor& ed) {
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 0.0f));
     st.rightEdge = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
 
-    // The tree, in sibling order.
+    // The tree, in sibling order. While searching: the matches and their ancestors.
     std::vector<Entity> order = ed.hierarchyOrder();
     st.roots.clear();
     st.kids.clear();
+    st.matches.clear();
+    std::unordered_set<Entity> shown;
+    if (st.searching) {
+        for (Entity e : found) {
+            st.matches.insert(e);
+            for (Entity a = e; a != kNullEntity && shown.insert(a).second;) a = world.parent(a);
+        }
+    }
     for (Entity e : order) {
+        if (st.searching && !shown.count(e)) continue;
         Entity p = world.parent(e);
         if (p == kNullEntity) st.roots.push_back(e);
         else st.kids[p].push_back(e);
@@ -613,16 +633,8 @@ void drawHierarchy(Editor& ed) {
     if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
         for (ImGuiKey key : {ImGuiKey_UpArrow, ImGuiKey_DownArrow, ImGuiKey_PageUp, ImGuiKey_PageDown, ImGuiKey_Home, ImGuiKey_End})
             if (ImGui::IsKeyPressed(key)) st.navKeyFrame = ImGui::GetFrameCount();
-    const std::vector<FilterToken> tokens = parseFilter(st.filter);
-    if (!tokens.empty()) {
-        // Flat list of matches.
-        for (Entity e : order)
-            if (matchesFilter(ed, e, tokens)) drawEntityNode(ed, e, false);
-        if (st.rows.empty()) ImGui::TextDisabled("No matches");
-    } else {
-        // Copy: a row may not change the list, but be safe against it anyway.
-        for (Entity e : std::vector<Entity>(st.roots)) drawEntityNode(ed, e, true);
-    }
+    // Copy: a row may not change the list, but be safe against it anyway.
+    for (Entity e : std::vector<Entity>(st.roots)) drawEntityNode(ed, e, true);
     st.scrollTo = kNullEntity; // its row wasn't drawn (filtered out)
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsMouseReleased(ImGuiMouseButton_Left)) st.pendingClick = kNullEntity;
 
@@ -681,7 +693,7 @@ void drawHierarchy(Editor& ed) {
         }
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_A, false)) {
             // With a search typed, "all" is what the list shows.
-            if (!tokens.empty()) ed.setSelection(st.rows, ed.selected());
+            if (st.searching) ed.selectSearchMatches();
             else ed.selectAll();
             selectionSeen(ed);
         }

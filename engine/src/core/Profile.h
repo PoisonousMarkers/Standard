@@ -12,11 +12,16 @@
 // also become Tracy zones (connect the Tracy GUI to the running game); with it OFF
 // nothing from Tracy is compiled in. SD_PROFILE_FRAME() is called by the Application
 // once per frame. Names must be string literals (or otherwise outlive the program).
+//
+// ProfileRecorder (off until something turns it on, e.g. the editor's Profiler panel)
+// keeps the nested scopes of each of the last kFrames frames: what ran inside what,
+// when and for how long, for a frame-by-frame view. Off, a scope costs one branch more.
 #include "core/Types.h"
 #include <array>
 #include <chrono>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #if defined(SD_PROFILE_TRACY)
@@ -78,14 +83,71 @@ private:
     bool m_enabled = true;
 };
 
+// Nested scope timings per frame, for a frame-by-frame profiler view (the editor's
+// Profiler panel). Records the scopes of one thread: the one that called setEnabled(true)
+// (the main thread); scopes on other threads are left out. A ring buffer keeps the
+// last kFrames finished frames. Off by default.
+class ProfileRecorder {
+public:
+    static constexpr size_t kFrames = 300;
+
+    struct Zone {
+        const char* name = "";
+        float startMs = 0.0f; // from the start of the frame
+        float ms = 0.0f;      // duration
+        int depth = 0;        // 0 = not inside another recorded scope
+        int parent = -1;      // index in Frame::zones, -1 at depth 0
+    };
+    struct Frame {
+        u64 index = 0;           // frames since the recorder was created (endFrame calls)
+        float ms = 0.0f;         // CPU time from one endFrame to the next
+        std::vector<Zone> zones; // in the order the scopes started (a parent before its children)
+    };
+
+    static ProfileRecorder& global();
+
+    // On: records from the calling thread from now on. Off: keeps what was recorded.
+    void setEnabled(bool on);
+    bool enabled() const { return m_enabled; }
+
+    // Called by ProfileScope. begin returns the zone's index (-1: not recorded).
+    int begin(const char* name);
+    void end(int zone);
+    // Closes the frame being recorded (SD_PROFILE_FRAME calls it); scopes still open
+    // are cut at this point.
+    void endFrame();
+
+    size_t frameCount() const { return m_count; }
+    // 0 = the oldest kept frame, frameCount() - 1 = the newest.
+    const Frame& frame(size_t i) const;
+    const Frame* latest() const { return m_count ? &frame(m_count - 1) : nullptr; }
+    void clear();
+
+private:
+    using Clock = std::chrono::steady_clock;
+    float msSince(Clock::time_point t) const;
+
+    bool m_enabled = false;
+    std::thread::id m_owner{};
+    Frame m_current;
+    std::vector<int> m_stack; // open zones of the current frame
+    Clock::time_point m_frameStart = Clock::now();
+    std::vector<Frame> m_ring = std::vector<Frame>(kFrames);
+    size_t m_head = 0;  // next slot to write
+    size_t m_count = 0; // finished frames kept
+    u64 m_frames = 0;
+};
+
 // True on JobSystem worker threads (core/Jobs.h). ProfileStats is main-thread only,
 // so scopes there record nothing (they still become Tracy zones with SD_PROFILE=ON).
 inline thread_local bool tl_profileWorkerThread = false;
 
-// RAII timer that adds its lifetime to ProfileStats::global(). Use SD_PROFILE_SCOPE.
+// RAII timer that adds its lifetime to ProfileStats::global() (and ProfileRecorder::global()
+// while it is on). Use SD_PROFILE_SCOPE.
 class ProfileScope {
 public:
     explicit ProfileScope(const char* name) : m_name(name) {
+        if (ProfileRecorder& rec = ProfileRecorder::global(); rec.enabled()) m_zone = rec.begin(name);
         if (!tl_profileWorkerThread && ProfileStats::global().enabled()) {
             m_active = true;
             m_start = std::chrono::steady_clock::now();
@@ -96,6 +158,7 @@ public:
             std::chrono::duration<double> d = std::chrono::steady_clock::now() - m_start;
             ProfileStats::global().add(m_name, d.count());
         }
+        if (m_zone >= 0) ProfileRecorder::global().end(m_zone);
     }
     ProfileScope(const ProfileScope&) = delete;
     ProfileScope& operator=(const ProfileScope&) = delete;
@@ -103,6 +166,7 @@ public:
 private:
     const char* m_name;
     std::chrono::steady_clock::time_point m_start{};
+    int m_zone = -1;
     bool m_active = false;
 };
 
@@ -122,11 +186,16 @@ private:
     do {                                                                               \
         FrameMark;                                                                     \
         ::sd::ProfileStats::global().endFrame();                                       \
+        ::sd::ProfileRecorder::global().endFrame();                                    \
     } while (0)
 #define SD_PROFILE_PLOT(name, value) TracyPlot(name, static_cast<double>(value))
 #else
 #define SD_PROFILE_SCOPE(name) ::sd::ProfileScope SD_PROFILE_CONCAT(sdProfileScope_, __LINE__)(name)
 #define SD_PROFILE_FUNCTION() ::sd::ProfileScope SD_PROFILE_CONCAT(sdProfileScope_, __LINE__)(__func__)
-#define SD_PROFILE_FRAME() ::sd::ProfileStats::global().endFrame()
+#define SD_PROFILE_FRAME()                                                             \
+    do {                                                                               \
+        ::sd::ProfileStats::global().endFrame();                                       \
+        ::sd::ProfileRecorder::global().endFrame();                                    \
+    } while (0)
 #define SD_PROFILE_PLOT(name, value) ((void)sizeof(value))
 #endif
