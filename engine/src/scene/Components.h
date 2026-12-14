@@ -31,6 +31,13 @@ struct Parent {
     entt::entity value = entt::null;
 };
 
+// Position among the entities that share a parent (or among the roots). Entities
+// without one come after those that have one, in id order. Written by
+// World::setSiblingIndex (the editor's hierarchy panel); saved with the scene.
+struct SiblingIndex {
+    int value = 0;
+};
+
 struct MeshRenderer {
     MeshRef mesh;
     Material material;

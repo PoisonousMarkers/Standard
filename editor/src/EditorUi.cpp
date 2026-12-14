@@ -231,16 +231,28 @@ void Editor::registerCommands() {
     r.add({.id = "edit.redo", .label = "Redo", .category = "Edit", .icon = ICON_FA_ROTATE_RIGHT, .shortcut = "Ctrl+Y",
            .chord = ImGuiMod_Ctrl | ImGuiKey_Y, .chord2 = ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z, .repeat = true,
            .run = [](Editor& ed) { ed.redo(); }, .enabled = [](Editor& ed) { return ed.canRedo() && !ed.playing(); }});
+    // Selection commands act on everything selected (Selection.cpp). Del, F, Ctrl+A and Esc
+    // have no chord here: the viewport and the hierarchy handle those keys while they are
+    // hovered / focused (so Esc still closes popups and Ctrl+A in the hierarchy can take
+    // the search filter into account); the shortcut text is for menus and the palette.
     r.add({.id = "edit.copy", .label = "Copy", .category = "Edit", .icon = ICON_FA_COPY, .shortcut = "Ctrl+C",
            .chord = ImGuiMod_Ctrl | ImGuiKey_C, .run = [](Editor& ed) { ed.copySelection(); }, .enabled = hasSelection});
     r.add({.id = "edit.paste", .label = "Paste", .category = "Edit", .icon = ICON_FA_PASTE, .shortcut = "Ctrl+V",
            .chord = ImGuiMod_Ctrl | ImGuiKey_V, .run = [](Editor& ed) { ed.paste(); }});
     r.add({.id = "edit.duplicate", .label = "Duplicate", .category = "Edit", .icon = ICON_FA_CLONE, .shortcut = "Ctrl+D",
-           .chord = ImGuiMod_Ctrl | ImGuiKey_D, .run = [](Editor& ed) { ed.duplicate(ed.selected()); }, .enabled = hasSelection});
+           .chord = ImGuiMod_Ctrl | ImGuiKey_D, .run = [](Editor& ed) { ed.duplicateSelection(); }, .enabled = hasSelection});
     r.add({.id = "edit.delete", .label = "Delete", .category = "Edit", .icon = ICON_FA_TRASH_CAN, .shortcut = "Del",
-           .run = [](Editor& ed) { ed.destroy(ed.selected()); }, .enabled = hasSelection});
+           .run = [](Editor& ed) { ed.deleteSelection(); }, .enabled = hasSelection});
+    r.add({.id = "edit.group", .label = "Group", .category = "Edit", .icon = ICON_FA_OBJECT_GROUP, .shortcut = "Ctrl+G",
+           .chord = ImGuiMod_Ctrl | ImGuiKey_G, .run = [](Editor& ed) { ed.groupSelection(); }, .enabled = hasSelection});
     r.add({.id = "edit.focus", .label = "Frame Selected", .category = "Edit", .icon = ICON_FA_LOCATION_CROSSHAIRS,
-           .shortcut = "F", .run = [](Editor& ed) { ed.focus(ed.selected()); }, .enabled = hasSelection});
+           .shortcut = "F", .run = [](Editor& ed) { ed.focusSelection(); }, .enabled = hasSelection});
+    r.add({.id = "edit.selectAll", .label = "Select All", .category = "Edit", .icon = ICON_FA_SQUARE_CHECK,
+           .shortcut = "Ctrl+A", .run = [](Editor& ed) { ed.selectAll(); }});
+    r.add({.id = "edit.selectChildren", .label = "Select Children", .category = "Edit", .icon = ICON_FA_LAYER_GROUP,
+           .run = [](Editor& ed) { ed.selectChildren(); }, .enabled = hasSelection});
+    r.add({.id = "edit.deselectAll", .label = "Deselect All", .category = "Edit", .icon = ICON_FA_XMARK, .shortcut = "Esc",
+           .run = [](Editor& ed) { ed.clearSelection(); }, .enabled = [](Editor& ed) { return !ed.selection().empty(); }});
     r.add({.id = "edit.preferences", .label = "Preferences...", .category = "Edit", .icon = ICON_FA_GEAR, .shortcut = "Ctrl+,",
            .chord = ImGuiMod_Ctrl | ImGuiKey_Comma, .run = [](Editor& ed) { ed.showPreferences(true); }});
 
@@ -545,8 +557,13 @@ void Editor::drawMenuBar() {
         item("edit.paste");
         item("edit.duplicate");
         item("edit.delete");
+        item("edit.group");
         ImGui::Separator();
         item("edit.focus");
+        ImGui::Separator();
+        item("edit.selectAll");
+        item("edit.selectChildren");
+        item("edit.deselectAll");
         ImGui::Separator();
         item("view.commandPalette");
         item("view.goTo");
@@ -845,11 +862,13 @@ void Editor::drawStatusBar() {
     sep();
     // Selection
     {
-        const bool sel = isSelectedValid();
+        const size_t count = selection().size();
         if (icons) text(std::string(ICON_FA_ARROW_POINTER) + "  ", p.textDim);
-        if (sel) {
+        if (isSelectedValid()) {
             text(entityLabel(m_selected), p.text);
-            text("  (1 selected)", p.textDim);
+            if (count > 1) text("  (" + std::to_string(count) + " selected)", p.textDim);
+        } else if (count > 0) {
+            text(std::to_string(count) + " selected", p.text);
         } else {
             text("Nothing selected", p.textDim);
         }
@@ -1521,6 +1540,11 @@ void Editor::drawShortcuts() {
         {"Viewport", "Pan", "MMB"},
         {"Viewport", "Zoom", "Wheel"},
         {"Viewport", "Select / cycle overlapping", "LMB"},
+        {"Viewport", "Add to / remove from selection", "Ctrl / Shift + LMB"},
+        {"Viewport", "Box select", "LMB drag"},
+        {"Hierarchy", "Select a range", "Shift + LMB"},
+        {"Hierarchy", "Rename", "F2"},
+        {"Hierarchy", "Parent / reorder", "Drag and drop"},
         {"Viewport", "Invert snapping while dragging", "Ctrl"},
         {"Play", "Give the mouse back to the editor", "Shift+F1"},
     };

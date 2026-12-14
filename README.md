@@ -45,17 +45,21 @@ cmake --build --preset windows-debug --target editor
 
 (Linux: `./build/debug/bin/editor`.) It opens `editor/assets/scenes/example.scene.json` and saves scenes into `editor/assets/`, so they can be committed. Use `--project <folder>` to edit another project's assets and `--scene <file>` to open a scene.
 
-- **Viewport:** hold right mouse and use WASD/QE to fly (Shift is faster, the wheel while flying changes speed), wheel to dolly, middle mouse to pan. Click to select, F to focus. W/E/R switch the gizmo between move, rotate and scale; Ctrl toggles snapping while dragging.
-- **Hierarchy:** drag entities onto each other to parent them; right-click to create, duplicate, rename or delete.
-- **Inspector:** every component on the selected entity, with Add Component.
+- **Viewport:** hold right mouse and use WASD/QE to fly (Shift is faster, the wheel while flying changes speed), wheel to dolly, middle mouse to pan. Click to select (click again to cycle through what is under the cursor), Ctrl/Shift+click to add or remove, drag to box-select, Ctrl+A for everything, Esc to deselect, F to frame the selection. W/E/R switch the gizmo between move, rotate and scale; Ctrl toggles snapping while dragging. With several entities selected the gizmo moves them together as one undo step, around the active (last selected) entity or, with the Pivot / Center button in the corner, around the centre of the selection.
+- **Hierarchy:** click, Ctrl+click and Shift+click to select; arrow keys move the selection. Drag entities onto a row to parent them, or between rows to reorder (the order is saved with the scene); drop on the empty area to move them to the top level. F2 or double-click renames. Right-click for create child, duplicate, delete, group, copy/paste, focus, select children. The eye hides an entity in the editor and the padlock stops it being picked in the viewport; neither is saved or changes the game. The search box matches names, and `t:light` matches component types.
+- **Inspector:** every component on the selected entity, with Add Component. With several entities selected it shows the components they share: an edit applies to all of them (one undo step) and values that differ show a dash. The `...` button (or right-click) on a component header has Reset, Copy Component, Paste Values and Remove.
 - **Assets:** project files (double-click a scene to open it, play .wav files) and the mesh list (drag a mesh into the viewport or onto a Mesh field).
 - **Scene:** which game scene runs on Play, the environment (colours, fog) and the game camera.
 - **Play (F5 or Alt+P; F6 pause, F7 step, Shift+F5 stop):** copies the scene into the game's registered scene class and runs it in the viewport (click it to give the game the keyboard). Stop throws away everything that happened while playing; the editor's frame is tinted while playing (Preferences). Esc in a game ends Play instead of closing the editor.
 - **Command palette (Ctrl+Shift+P):** fuzzy search over every editor command. **Ctrl+P** goes to an entity (selects and frames it) or opens a scene; **Ctrl+O** lists the project's scenes. Help > Keyboard Shortcuts (F1) lists everything.
 - **Preferences (Edit > Preferences, Ctrl+,):** dark / light theme, accent colour, UI scale, play-mode tint, autosave interval (a `<scene>.autosave.json` backup next to the scene, never the scene itself) and the default fly speed. Saved with the recent scenes in `editor_prefs.json` next to `editor_layout.ini`.
-- Ctrl+S save, Ctrl+Shift+S save as, Ctrl+N new, Ctrl+Z / Ctrl+Y undo and redo, Ctrl+D duplicate, Ctrl+C / Ctrl+V copy and paste, Delete.
+- Ctrl+S save, Ctrl+Shift+S save as, Ctrl+N new, Ctrl+Z / Ctrl+Y undo and redo, Ctrl+D duplicate, Ctrl+G group under a new parent, Ctrl+C / Ctrl+V copy and paste, Delete, F focus, Ctrl+A select all, Esc deselect. They act on everything selected.
 - Commands are registered in `ed.commands()` (id, label, icon, shortcut, action), so a game can add its own to the command palette: `ed.commands().add({.id = "game.bake", .label = "Bake", .run = [](sd::editor::Editor& ed) { ... }}); ed.runCommand("game.bake");`
 - UI fonts: [Inter](https://github.com/rsms/inter) and [Font Awesome 6 Free](https://fontawesome.com) Solid icons (both SIL OFL 1.1, in `editor/fonts` with their licences; icon names from [IconFontCppHeaders](https://github.com/juliettef/IconFontCppHeaders), zlib). Without them the editor falls back to ImGui's built-in font.
+
+### Claude in the editor (MCP)
+
+`tools/mcp/standard_mcp` connects Claude Code or Claude Desktop to a running editor, so Claude can inspect and edit the scene, play it, take screenshots, build and run tests. Install it with `powershell -ExecutionPolicy Bypass -File tools\mcp\install.ps1`; see [tools/mcp/README.md](tools/mcp/README.md).
 
 ### Making a game editable
 

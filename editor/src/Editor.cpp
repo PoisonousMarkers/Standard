@@ -1,4 +1,5 @@
 #include "Editor.h"
+#include "RemoteControl.h"
 #include "Theme.h"
 #include "gameplay/GameplayComponents.h"
 #include "rhi/GpuDevice.h"
@@ -114,11 +115,13 @@ void Editor::onAttach(Application& app) {
         doNew();
     }
     if (m_options.onStart) m_options.onStart(*this);
+    if (m_options.remotePort > 0) m_remote = std::make_unique<RemoteControl>(*this, m_options.remotePort);
     updateTitle();
 }
 
 void Editor::onDetach() {
     if (!m_app) return;
+    m_remote.reset();
     m_app->renderer().setUiPass({});
     SDL_WaitForGPUIdle(m_app->gpu().handle());
     if (m_imguiBackendsReady) {
@@ -154,10 +157,6 @@ SerializeContext Editor::serializeContext() {
     Renderer* r = &m_app->renderer();
     ctx.loadModel = [r](const std::string& path) { return r->loadModel(path); };
     return ctx;
-}
-
-bool Editor::isSelectedValid() {
-    return m_selected != kNullEntity && world().valid(m_selected) && !world().pendingDestroy(m_selected);
 }
 
 std::string Editor::entityLabel(Entity e) {
@@ -213,7 +212,9 @@ void Editor::doNew() {
     m_redo.clear();
     m_undoLabels.clear();
     m_redoLabels.clear();
-    m_selected = kNullEntity;
+    clearSelection();
+    m_hidden.clear();
+    m_locked.clear();
     m_dirty = false;
     m_view.camera = m_settings.camera;
     m_view.camera.position = {4.0f, 4.0f, 7.0f};
@@ -252,7 +253,9 @@ void Editor::doOpen(const std::string& path) {
     m_redo.clear();
     m_undoLabels.clear();
     m_redoLabels.clear();
-    m_selected = kNullEntity;
+    clearSelection();
+    m_hidden.clear();
+    m_locked.clear();
     m_dirty = false;
     m_view.camera = m_settings.camera;
     vec3 f = m_view.camera.forward();
@@ -367,7 +370,7 @@ void Editor::restoreSnapshot(const std::string& text) {
         for (const std::string& e : errors) SD_WARN("Undo: game data: {}", e);
         m_data = std::move(data);
     }
-    if (!isSelectedValid()) m_selected = kNullEntity;
+    pruneSelection();
     m_dirty = true;
 }
 
@@ -438,7 +441,7 @@ Entity Editor::createEntity(const std::string& preset, Entity parent) {
         w.add<PointLightComponent>(e, PointLightComponent{vec3(1.0f, 0.9f, 0.75f), 2.0f, 10.0f});
     }
     if (parent != kNullEntity && w.valid(parent)) w.setParent(e, parent, false);
-    m_selected = e;
+    select(e);
     markDirty();
     return e;
 }
@@ -455,7 +458,7 @@ Entity Editor::duplicate(Entity e) {
     }
     Entity copy = r.roots.front();
     if (auto* n = w.tryGet<Name>(copy)) n->value += " (copy)";
-    m_selected = copy;
+    select(copy);
     markDirty();
     return copy;
 }
@@ -465,14 +468,8 @@ void Editor::destroy(Entity e) {
     if (!w.valid(e)) return;
     recordUndo("Delete " + entityLabel(e));
     w.destroyWithChildren(e);
-    if (m_selected == e || (m_selected != kNullEntity && w.isAncestor(e, m_selected))) m_selected = kNullEntity;
+    pruneSelection(); // the entity and its children are pending destroy now
     markDirty();
-}
-
-void Editor::copySelection() {
-    if (!isSelectedValid()) return;
-    m_clipboard = entitiesToString(world(), {m_selected}, serializeContext());
-    SDL_SetClipboardText(m_clipboard.c_str());
 }
 
 void Editor::paste() {
@@ -488,7 +485,7 @@ void Editor::paste() {
         SD_WARN("Paste failed: {}", r.error);
         return;
     }
-    if (!r.roots.empty()) m_selected = r.roots.front();
+    if (!r.roots.empty()) setSelection(r.roots, r.roots.front());
     markDirty();
 }
 
@@ -560,7 +557,7 @@ void Editor::stop() {
     m_app->replaceSceneNow(std::move(m_editScene)); // runs the game's onExit
     m_mode = Mode::Edit;
     m_app->setSimulationPaused(true);
-    if (!isSelectedValid()) m_selected = kNullEntity;
+    pruneSelection();
     SD_INFO("Stop");
 }
 
@@ -664,11 +661,14 @@ void Editor::onFrame(float dt) {
         setupStyle();
     }
     theme::setPlayTint(m_prefs, playing());
+    if (!m_options.inputScript.empty()) runInputScript(m_options.inputScript, m_frames, m_app->window().handle());
+    if (m_remote) m_remote->poll();
     ImGui_ImplSDLGPU3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
     ImGuizmo::BeginFrame();
 
+    pruneSelection();
     handleShortcuts();
     drawDockspace();
     drawViewport(*this);
@@ -731,7 +731,9 @@ bool Editor::onRender(Renderer& renderer, float alpha) {
     if (m_mode != Mode::Edit) return false; // the game renders itself (into the viewport texture)
     const Camera& cam = m_view.gameCamera ? m_settings.camera : m_view.camera;
     renderer.beginFrame(cam, m_settings.environment);
+    applyHidden(true); // editor-only visibility: switched off just for this draw
     world().render(renderer, 1.0f);
+    applyHidden(false);
     return true;
 }
 
@@ -810,7 +812,9 @@ void Editor::captureUi(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain, u32
 void Editor::finishCapture() {
     if (!m_capture.buf) return;
     SDL_WaitForGPUIdle(m_capture.dev);
-    std::string path = m_options.capturePath.empty() ? std::string("editor.png") : m_options.capturePath;
+    const bool remoteCapture = !m_uiCapturePath.empty();
+    std::string path = remoteCapture ? m_uiCapturePath : m_options.capturePath.empty() ? std::string("editor.png") : m_options.capturePath;
+    m_uiCapturePath.clear();
     if (auto* px = static_cast<u8*>(SDL_MapGPUTransferBuffer(m_capture.dev, m_capture.buf, false))) {
         for (u32 i = 0; i < m_capture.w * m_capture.h; ++i) {
             if (m_capture.bgra) std::swap(px[i * 4 + 0], px[i * 4 + 2]);
@@ -826,7 +830,7 @@ void Editor::finishCapture() {
     SDL_ReleaseGPUTransferBuffer(m_capture.dev, m_capture.buf);
     SDL_ReleaseGPUTexture(m_capture.dev, m_capture.tex);
     m_capture = {};
-    m_exitRequested = true;
+    if (!remoteCapture) m_exitRequested = true;
 }
 
 void Editor::updateTitle() {

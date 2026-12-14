@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace sd {
 
@@ -49,6 +50,15 @@ bool rayBox(const Ray& ray, const AABB& box, float& tOut, vec3& normalOut) {
         normalOut[axis] = ray.direction[axis] > 0.0f ? -1.0f : 1.0f;
     }
     return true;
+}
+
+// Sibling order: SiblingIndex where set, then entities without one, ties by id.
+void sortSiblings(const entt::registry& reg, std::vector<Entity>& list) {
+    auto key = [&](Entity e) {
+        const SiblingIndex* s = reg.try_get<SiblingIndex>(e);
+        return std::pair<int, u32>(s ? s->value : std::numeric_limits<int>::max(), static_cast<u32>(entt::to_integral(e)));
+    };
+    std::sort(list.begin(), list.end(), [&](Entity a, Entity b) { return key(a) < key(b); });
 }
 
 } // namespace
@@ -139,8 +149,35 @@ std::vector<Entity> World::children(Entity e) {
     for (auto [c, p] : m_registry.view<Parent>().each()) {
         if (p.value == e) out.push_back(c);
     }
-    std::sort(out.begin(), out.end(), [](Entity a, Entity b) { return entt::to_integral(a) < entt::to_integral(b); });
+    sortSiblings(m_registry, out);
     return out;
+}
+
+std::vector<Entity> World::roots() {
+    std::vector<Entity> out;
+    for (Entity e : m_registry.view<Transform>())
+        if (parent(e) == kNullEntity) out.push_back(e);
+    sortSiblings(m_registry, out);
+    return out;
+}
+
+int World::siblingIndex(Entity e) {
+    if (!valid(e)) return -1;
+    Entity p = parent(e);
+    std::vector<Entity> siblings = p != kNullEntity ? children(p) : roots();
+    auto it = std::find(siblings.begin(), siblings.end(), e);
+    return it == siblings.end() ? -1 : static_cast<int>(it - siblings.begin());
+}
+
+void World::setSiblingIndex(Entity e, int index) {
+    if (!valid(e)) return;
+    Entity p = parent(e);
+    std::vector<Entity> siblings = p != kNullEntity ? children(p) : roots();
+    siblings.erase(std::remove(siblings.begin(), siblings.end(), e), siblings.end());
+    index = std::clamp(index, 0, static_cast<int>(siblings.size()));
+    siblings.insert(siblings.begin() + index, e);
+    for (size_t i = 0; i < siblings.size(); ++i)
+        m_registry.emplace_or_replace<SiblingIndex>(siblings[i], SiblingIndex{static_cast<int>(i)});
 }
 
 mat4 World::worldMatrix(Entity e) const {

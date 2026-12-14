@@ -4,6 +4,7 @@
 #include "Theme.h"
 #include "render/RenderSettings.h"
 #include "scene/SettingsReflection.h"
+#include <nlohmann/json.hpp>
 #include <imgui.h>
 #include <imgui_internal.h> // FindWindowByName, DockId
 #include <imgui_stdlib.h>
@@ -340,6 +341,133 @@ void drawField(Editor& ed, Entity entity, const ComponentInfo& info, const Field
     if (f.type != FieldType::StringList) tooltip(f.tooltip);
 }
 
+// --- Several entities selected -------------------------------------------------------
+// The inspector draws the active entity's component; these compare a field across
+// the selection (to mark it mixed) and copy an edit to the others.
+int vectorSize(const Field& f) {
+    return f.type == FieldType::Vec2 ? 2 : f.type == FieldType::Vec3 ? 3 : f.type == FieldType::Vec4 ? 4 : 0;
+}
+
+float* vectorData(const Field& f, void* data) {
+    return f.type == FieldType::Vec2 ? &f.as<vec2>(data).x : f.type == FieldType::Vec3 ? &f.as<vec3>(data).x : &f.as<vec4>(data).x;
+}
+
+bool sameFloat(float a, float b) { return std::abs(a - b) <= 1e-6f * std::max(1.0f, std::max(std::abs(a), std::abs(b))); }
+
+// Bit i set = component i of a vector differs; bit 0 for every other type.
+int fieldDifference(const Field& f, void* a, void* b) {
+    switch (f.type) {
+    case FieldType::Bool: return f.as<bool>(a) != f.as<bool>(b);
+    case FieldType::Int: return f.as<int>(a) != f.as<int>(b);
+    case FieldType::Float: return !sameFloat(f.as<float>(a), f.as<float>(b));
+    case FieldType::String: return f.as<std::string>(a) != f.as<std::string>(b);
+    case FieldType::Vec2:
+    case FieldType::Vec3:
+    case FieldType::Vec4: {
+        int mask = 0;
+        const float* va = vectorData(f, a);
+        const float* vb = vectorData(f, b);
+        for (int i = 0; i < vectorSize(f); ++i)
+            if (!sameFloat(va[i], vb[i])) mask |= 1 << i;
+        return mask;
+    }
+    case FieldType::Quat: return !sameRotation(f.as<quat>(a), f.as<quat>(b));
+    case FieldType::Entity: return f.as<Entity>(a) != f.as<Entity>(b);
+    case FieldType::Mesh: return f.as<MeshRef>(a) != f.as<MeshRef>(b);
+    case FieldType::Enum: return f.enumValue(a) != f.enumValue(b);
+    case FieldType::StringList: return f.as<std::vector<std::string>>(a) != f.as<std::vector<std::string>>(b);
+    }
+    return 0;
+}
+
+// Copies the field from `src` to `dst`. Vectors: only the components in `mask`, so
+// dragging X leaves every entity's own Y and Z alone.
+void copyField(const Field& f, void* src, void* dst, int mask) {
+    switch (f.type) {
+    case FieldType::Bool: f.as<bool>(dst) = f.as<bool>(src); break;
+    case FieldType::Int: f.as<int>(dst) = f.as<int>(src); break;
+    case FieldType::Float: f.as<float>(dst) = f.as<float>(src); break;
+    case FieldType::String: f.as<std::string>(dst) = f.as<std::string>(src); break;
+    case FieldType::Vec2:
+    case FieldType::Vec3:
+    case FieldType::Vec4:
+        for (int i = 0; i < vectorSize(f); ++i)
+            if (mask & (1 << i)) vectorData(f, dst)[i] = vectorData(f, src)[i];
+        break;
+    case FieldType::Quat: f.as<quat>(dst) = f.as<quat>(src); break;
+    case FieldType::Entity: f.as<Entity>(dst) = f.as<Entity>(src); break;
+    case FieldType::Mesh: f.as<MeshRef>(dst) = f.as<MeshRef>(src); break;
+    case FieldType::Enum: f.setEnumValue(dst, f.enumValue(src)); break;
+    case FieldType::StringList: f.as<std::vector<std::string>>(dst) = f.as<std::vector<std::string>>(src); break;
+    }
+}
+
+// Covers the widget just drawn (or the vector components in `mask`) with a dash:
+// the selected entities have different values there. The widget underneath still
+// works; the cover goes away while it is being edited.
+void mixedOverlay(const Field& f, int mask) {
+    if (!mask || ImGui::IsItemActive()) return;
+    const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImGuiStyle& style = ImGui::GetStyle();
+    auto cover = [&](float x0, float x1) {
+        dl->AddRectFilled(ImVec2(x0, mn.y), ImVec2(x1, mx.y), ImGui::GetColorU32(ImGuiCol_WindowBg), style.FrameRounding);
+        dl->AddRectFilled(ImVec2(x0, mn.y), ImVec2(x1, mx.y), ImGui::GetColorU32(ImGuiCol_FrameBg), style.FrameRounding);
+        const float cx = (x0 + x1) * 0.5f, cy = (mn.y + mx.y) * 0.5f, half = std::min(6.0f, (x1 - x0) * 0.3f);
+        dl->AddLine(ImVec2(cx - half, cy), ImVec2(cx + half, cy), ImGui::GetColorU32(ImGuiCol_TextDisabled), 1.5f);
+    };
+    const int n = vectorSize(f);
+    if (n == 0 || f.hint == Hint::Color) {
+        cover(mn.x, mx.x);
+        return;
+    }
+    // Same split as ImGui's multi-component widgets: equal items with inner spacing between.
+    const float spacing = style.ItemInnerSpacing.x;
+    const float w = std::floor((mx.x - mn.x - spacing * static_cast<float>(n - 1)) / static_cast<float>(n));
+    for (int i = 0; i < n; ++i) {
+        if (!(mask & (1 << i))) continue;
+        const float x0 = mn.x + static_cast<float>(i) * (w + spacing);
+        cover(x0, i == n - 1 ? mx.x : x0 + w);
+    }
+}
+
+// One reflected field of a component that every entity in `targets` has. The widget
+// edits `data` (the first target's component); the change is then copied to the rest
+// inside the same undo step.
+void drawSharedField(Editor& ed, const std::vector<Entity>& targets, const ComponentInfo& info, const Field& f, void* data) {
+    World& world = ed.world();
+    if (targets.size() < 2) {
+        drawField(ed, targets.front(), info, f, data);
+        return;
+    }
+    std::vector<void*> others;
+    int mixed = 0;
+    for (size_t i = 1; i < targets.size(); ++i)
+        if (void* other = info.get(world, targets[i])) {
+            others.push_back(other);
+            mixed |= fieldDifference(f, data, other);
+        }
+    vec4 before{0.0f};
+    const int n = vectorSize(f);
+    for (int i = 0; i < n; ++i) before[i] = vectorData(f, data)[i];
+
+    const u64 serial = ed.changeSerial();
+    drawField(ed, targets.front(), info, f, data);
+    if (ed.changeSerial() != serial) {
+        int changed = n == 0 ? 1 : 0;
+        for (int i = 0; i < n; ++i)
+            if (!sameFloat(before[i], vectorData(f, data)[i])) changed |= 1 << i;
+        for (void* other : others) copyField(f, data, other, changed);
+        // Transforms are interpolated: keep the previous one in step, as setTransformImmediate does.
+        if (info.typeId == entt::type_hash<Transform>::value())
+            for (size_t i = 1; i < targets.size(); ++i) world.setTransformImmediate(targets[i], world.get<Transform>(targets[i]));
+    } else if (f.type == FieldType::StringList) {
+        if (mixed) ImGui::TextDisabled("(differs between the selected entities)");
+    } else {
+        mixedOverlay(f, mixed);
+    }
+}
+
 // --- Custom component inspectors (registerComponentInspector) ---------------------
 std::unordered_map<std::string, ComponentInspectorFn>& componentInspectors() {
     static std::unordered_map<std::string, ComponentInspectorFn> fns;
@@ -347,7 +475,7 @@ std::unordered_map<std::string, ComponentInspectorFn>& componentInspectors() {
 }
 
 // --- Add Component popup ---------------------------------------------------------
-void addComponentPopup(Editor& ed, Entity entity) {
+void addComponentPopup(Editor& ed, const std::vector<Entity>& targets) {
     static std::string search;
     if (ImGui::IsWindowAppearing()) {
         search.clear();
@@ -357,11 +485,15 @@ void addComponentPopup(Editor& ed, Entity entity) {
     ImGui::InputTextWithHint("##search", "Search...", &search);
 
     World& world = ed.world();
-    auto offered = [&](const ComponentInfo& c) { return c.inAddMenu && !c.has(world, entity); };
+    // Offered while at least one of the entities doesn't have it yet; added to those.
+    auto offered = [&](const ComponentInfo& c) {
+        return c.inAddMenu && std::any_of(targets.begin(), targets.end(), [&](Entity e) { return !c.has(world, e); });
+    };
     auto item = [&](const ComponentInfo& c) {
         if (ImGui::MenuItem(c.name.c_str())) {
             ed.recordUndo("Add " + c.name);
-            c.add(world, entity);
+            for (Entity e : targets)
+                if (!c.has(world, e)) c.add(world, e);
             ed.markDirty();
             ImGui::CloseCurrentPopup();
         }
@@ -395,29 +527,102 @@ void addComponentPopup(Editor& ed, Entity entity) {
     if (!any) ImGui::TextDisabled("Nothing to add");
 }
 
-// Draws one component; returns true if the user asked to remove it.
-bool drawComponent(Editor& ed, Entity entity, const ComponentInfo& info, void* data) {
+// "Copy Component" / "Paste Values" in a component's menu.
+struct ComponentClipboard {
+    std::string component;
+    std::string json;
+};
+ComponentClipboard& componentClipboard() {
+    static ComponentClipboard clip;
+    return clip;
+}
+
+// Back to a default-constructed component, on every target.
+void resetComponent(Editor& ed, const ComponentInfo& info, const std::vector<Entity>& targets) {
+    World& world = ed.world();
+    ed.recordUndo("Reset " + info.name);
+    Entity blank = world.create(); // a fresh entity to copy the defaults from
+    info.add(world, blank);
+    for (Entity e : targets) {
+        info.copy(world, blank, e);
+        if (info.typeId == entt::type_hash<Transform>::value()) world.setTransformImmediate(e, world.get<Transform>(e));
+    }
+    world.destroyImmediate(blank);
+    ed.markDirty();
+}
+
+void pasteComponent(Editor& ed, const ComponentInfo& info, const std::vector<Entity>& targets) {
+    World& world = ed.world();
+    Json json = Json::parse(componentClipboard().json, nullptr, false);
+    if (json.is_discarded() || !info.fromJson) return;
+    ed.recordUndo("Paste " + info.name + " values");
+    SerializeContext ctx = ed.serializeContext();
+    for (Entity e : targets)
+        if (void* data = info.get(world, e)) {
+            info.fromJson(data, json, ctx);
+            if (info.typeId == entt::type_hash<Transform>::value()) world.setTransformImmediate(e, world.get<Transform>(e));
+        }
+    ed.markDirty();
+}
+
+// Draws one component that every entity in `targets` has (`data` is the first
+// one's). Returns true if the user asked to remove it.
+bool drawComponent(Editor& ed, const std::vector<Entity>& targets, const ComponentInfo& info, void* data) {
     ImGui::PushID(info.name.c_str());
-    // Remember the right edge before the header so the remove button lines up.
+    const Entity entity = targets.front();
+    const bool isParent = info.typeId == entt::type_hash<Parent>::value();
+    // Remember the right edge before the header so the buttons line up.
     float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
     theme::pushHeaderColors();
     bool open = ImGui::CollapsingHeader(theme::componentHeaderLabel(info.name).c_str(),
                                         ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap);
     theme::popHeaderColors();
     bool remove = false;
+
+    // Right-click the header, or the "..." button on it.
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const char* menuLabel = theme::fonts().icons ? ICON_FA_ELLIPSIS : "...";
+    const float menuW = ImGui::CalcTextSize(menuLabel).x + style.FramePadding.x * 2.0f;
+    const char* removeLabel = theme::fonts().icons ? ICON_FA_XMARK : "x";
+    const float removeW = info.removable ? ImGui::CalcTextSize(removeLabel).x + style.FramePadding.x * 2.0f + style.ItemInnerSpacing.x : 0.0f;
+    ImGui::OpenPopupOnItemClick("component_ctx", ImGuiPopupFlags_MouseButtonRight);
+    ImGui::SameLine(right - menuW - removeW - style.ItemInnerSpacing.x);
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+    if (ImGui::SmallButton(menuLabel)) ImGui::OpenPopup("component_ctx");
+    ImGui::PopStyleColor();
+    ImGui::SetItemTooltip("%s options (or right-click the header)", info.name.c_str());
     if (info.removable) {
-        if (ImGui::BeginPopupContextItem("component_ctx")) {
-            if (ImGui::MenuItem("Remove")) remove = true;
-            ImGui::EndPopup();
-        }
-        float w = ImGui::GetFrameHeight();
-        ImGui::SameLine(right - w);
+        ImGui::SameLine(0.0f, style.ItemInnerSpacing.x);
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
-        if (ImGui::SmallButton(theme::fonts().icons ? ICON_FA_XMARK : "x")) remove = true;
+        if (ImGui::SmallButton(removeLabel)) remove = true;
         ImGui::PopStyleColor();
         ImGui::SetItemTooltip("Remove %s", info.name.c_str());
     }
-    if (open && !remove) {
+    bool changedShape = false; // the component was replaced: don't touch `data` any more this frame
+    if (ImGui::BeginPopup("component_ctx")) {
+        ComponentClipboard& clip = componentClipboard();
+        if (ImGui::MenuItem("Reset", nullptr, false, !isParent && static_cast<bool>(info.copy))) {
+            resetComponent(ed, info, targets);
+            changedShape = true;
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Copy Component", nullptr, false, static_cast<bool>(info.toJson))) {
+            Json json = Json::object();
+            info.toJson(data, json, ed.serializeContext());
+            clip.component = info.name;
+            clip.json = json.dump();
+        }
+        if (ImGui::MenuItem("Paste Values", nullptr, false, !isParent && clip.component == info.name)) {
+            pasteComponent(ed, info, targets);
+            changedShape = true;
+        }
+        if (!clip.component.empty() && clip.component != info.name) ImGui::SetItemTooltip("The clipboard holds a %s", clip.component.c_str());
+        ImGui::Separator();
+        if (ImGui::MenuItem("Remove", nullptr, false, info.removable)) remove = true;
+        ImGui::EndPopup();
+    }
+
+    if (open && !remove && !changedShape) {
         auto custom = componentInspectors().find(info.name);
         const bool hasCustom = custom != componentInspectors().end() && custom->second;
         if (info.fields.empty()) {
@@ -426,12 +631,15 @@ bool drawComponent(Editor& ed, Entity entity, const ComponentInfo& info, void* d
             for (const Field& f : info.fields) {
                 ImGui::PushID(f.name.c_str());
                 propLabel(f.name, f.tooltip);
-                drawField(ed, entity, info, f, data);
+                drawSharedField(ed, targets, info, f, data);
                 ImGui::PopID();
             }
             ImGui::EndTable();
         }
-        if (hasCustom) custom->second(ed, entity, data);
+        if (hasCustom) {
+            if (targets.size() > 1) ImGui::TextDisabled("Below: %s only", ed.entityLabel(entity).c_str());
+            custom->second(ed, entity, data);
+        }
         ImGui::Spacing();
     }
     ImGui::PopID();
@@ -458,6 +666,11 @@ void drawInspector(Editor& ed) {
         ImGui::End();
         return;
     }
+    // Everything selected, the active entity first: its values are the ones shown.
+    std::vector<Entity> targets{e};
+    for (Entity other : ed.selection())
+        if (other != e && world.valid(other) && !world.pendingDestroy(other)) targets.push_back(other);
+    const bool multi = targets.size() > 1;
 
     ImGui::PushID(static_cast<int>(entityId(e)));
 
@@ -465,51 +678,81 @@ void drawInspector(Editor& ed) {
     {
         const Name* name = world.tryGet<Name>(e);
         std::string current = name ? name->value : std::string();
+        bool mixedNames = false;
+        for (Entity other : targets) {
+            const Name* n = world.tryGet<Name>(other);
+            if ((n ? n->value : std::string()) != current) mixedNames = true;
+        }
+        if (mixedNames) current.clear();
         ImGui::AlignTextToFramePadding();
-        ImGui::TextDisabled("#%u", entityId(e));
+        if (multi) ImGui::TextDisabled("%zu entities", targets.size());
+        else ImGui::TextDisabled("#%u", entityId(e));
         ImGui::SameLine();
         ImGui::SetNextItemWidth(-FLT_MIN);
         editWith(
-            ed, current, "Rename", std::to_string(entityId(e)) + "/Name",
-            [](std::string& v) { return ImGui::InputTextWithHint("##name", "Name", &v); },
+            ed, current, multi ? "Rename entities" : "Rename", std::to_string(entityId(e)) + "/Name",
+            [&](std::string& v) { return ImGui::InputTextWithHint("##name", mixedNames ? "(different names)" : "Name", &v); },
             [&](const std::string& v) {
-                Name* n = world.tryGet<Name>(e);
-                if (!n) n = &world.add<Name>(e);
-                n->value = v;
+                for (Entity target : targets) {
+                    Name* n = world.tryGet<Name>(target);
+                    if (!n) n = &world.add<Name>(target);
+                    n->value = v;
+                }
             });
+        if (multi) ImGui::SetItemTooltip("Typing here names every selected entity");
     }
     ImGui::Separator();
 
-    // Transform first, then the rest in registration order. Name is edited above.
+    // Transform first, then the rest in registration order. Name is edited above;
+    // the sibling order belongs to the hierarchy panel.
     const ComponentInfo* transformInfo = components().find<Transform>();
     const ComponentInfo* nameInfo = components().find<Name>();
+    const ComponentInfo* orderInfo = components().find<SiblingIndex>();
+    const ComponentInfo* parentInfo = components().find<Parent>();
     std::vector<const ComponentInfo*> order;
     if (transformInfo) order.push_back(transformInfo);
     for (const ComponentInfo& c : components())
-        if (&c != transformInfo && &c != nameInfo) order.push_back(&c);
+        if (&c != transformInfo && &c != nameInfo && &c != orderInfo) order.push_back(&c);
 
+    // With several entities: only the components they all have.
     const ComponentInfo* toRemove = nullptr;
+    int notShared = 0;
     for (const ComponentInfo* info : order) {
         void* data = info->get(world, e);
-        if (!data) continue;
-        if (drawComponent(ed, e, *info, data)) toRemove = info;
+        bool all = data != nullptr, any = data != nullptr;
+        for (size_t i = 1; i < targets.size(); ++i) {
+            const bool has = info->has(world, targets[i]);
+            all = all && has;
+            any = any || has;
+        }
+        if (multi && info == parentInfo) continue; // reparent in the hierarchy instead
+        if (!all) {
+            if (any) ++notShared;
+            continue;
+        }
+        if (drawComponent(ed, targets, *info, data)) toRemove = info;
     }
     if (toRemove) {
         if (toRemove->typeId == entt::type_hash<Parent>::value()) {
             ed.reparent(e, kNullEntity);
         } else {
             ed.recordUndo("Remove " + toRemove->name);
-            toRemove->remove(world, e);
+            for (Entity target : targets) toRemove->remove(world, target);
             ed.markDirty();
         }
+    }
+    if (notShared > 0) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        ImGui::TextWrapped("Not shown: %d component type%s that only some of them have.", notShared, notShared == 1 ? "" : "s");
+        ImGui::PopStyleColor();
     }
 
     ImGui::Spacing();
     float w = std::min(ImGui::GetContentRegionAvail().x, ImGui::GetFontSize() * 14.0f);
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (ImGui::GetContentRegionAvail().x - w) * 0.5f);
-    if (ImGui::Button("Add Component", ImVec2(w, 0))) ImGui::OpenPopup("add_component");
+    if (ImGui::Button(multi ? "Add Component to All" : "Add Component", ImVec2(w, 0))) ImGui::OpenPopup("add_component");
     if (ImGui::BeginPopup("add_component")) {
-        addComponentPopup(ed, e);
+        addComponentPopup(ed, targets);
         ImGui::EndPopup();
     }
 

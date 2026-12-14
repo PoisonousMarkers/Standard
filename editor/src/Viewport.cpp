@@ -112,23 +112,25 @@ std::optional<float> hitBounds(const mat4& m, AABB b, const Ray& ray) {
 
 // Everything under the mouse, nearest first: meshes and models by their bounds,
 // lights and empties by their icon.
-std::vector<Hit> pickAll(Editor& ed, const Projector& pj, vec2 mouse) {
+// selectable: leave out what a click can't select (hidden and locked entities).
+std::vector<Hit> pickAll(Editor& ed, const Projector& pj, vec2 mouse, bool selectable = true) {
     World& w = ed.world();
     Ray ray = pj.ray(mouse);
     std::vector<Hit> hits;
+    auto skip = [&](Entity e) { return w.pendingDestroy(e) || ed.isHidden(e) || (selectable && ed.isLocked(e)); };
     for (auto [e, t, mr] : w.view<Transform, MeshRenderer>().each()) {
         (void)t;
-        if (!mr.visible || !mr.mesh || w.pendingDestroy(e)) continue;
+        if (!mr.visible || !mr.mesh || skip(e)) continue;
         if (auto d = hitBounds(w.worldMatrix(e), mr.mesh->bounds(), ray)) hits.push_back({e, *d});
     }
     for (auto [e, t, mr] : w.view<Transform, ModelRenderer>().each()) {
         (void)t;
-        if (!mr.visible || !mr.model || w.pendingDestroy(e)) continue;
+        if (!mr.visible || !mr.model || skip(e)) continue;
         if (auto d = hitBounds(w.worldMatrix(e), mr.model->bounds, ray)) hits.push_back({e, *d});
     }
     for (auto [e, t] : w.view<Transform>().each()) {
         (void)t;
-        if (w.pendingDestroy(e) || w.has<MeshRenderer>(e) || w.has<ModelRenderer>(e)) continue;
+        if (skip(e) || w.has<MeshRenderer>(e) || w.has<ModelRenderer>(e)) continue;
         vec3 p = vec3(w.worldMatrix(e)[3]);
         ImVec2 s;
         if (!pj.project(p, s)) continue;
@@ -156,6 +158,107 @@ bool entityBounds(World& w, Entity e, AABB& out) {
     return false;
 }
 
+// Does the segment a-b touch the rectangle? (Liang-Barsky clip.)
+bool segmentTouchesRect(vec2 a, vec2 b, vec2 rmin, vec2 rmax) {
+    float t0 = 0.0f, t1 = 1.0f;
+    const vec2 d = b - a;
+    for (int axis = 0; axis < 2; ++axis) {
+        if (std::abs(d[axis]) < 1e-6f) {
+            if (a[axis] < rmin[axis] || a[axis] > rmax[axis]) return false;
+            continue;
+        }
+        float ta = (rmin[axis] - a[axis]) / d[axis], tb = (rmax[axis] - a[axis]) / d[axis];
+        if (ta > tb) std::swap(ta, tb);
+        t0 = std::max(t0, ta);
+        t1 = std::min(t1, tb);
+        if (t0 > t1) return false;
+    }
+    return true;
+}
+
+// Box select: entities whose bounding box, as drawn on screen, has an edge that
+// touches the rectangle; lights and empties by their position. Not selected:
+// something so big that the whole rectangle lies inside one of its faces (the floor
+// under a drag), and plain parents that only hold other entities (their children
+// are what the box is after).
+std::vector<Entity> marqueeHits(Editor& ed, const Projector& pj, vec2 rmin, vec2 rmax) {
+    World& w = ed.world();
+    std::vector<Entity> parents;
+    for (auto [e, p] : w.view<Parent>().each())
+        if (!w.pendingDestroy(e)) parents.push_back(p.value);
+    std::vector<Entity> out;
+    for (auto [e, t] : w.view<Transform>().each()) {
+        (void)t;
+        if (w.pendingDestroy(e) || ed.isHidden(e) || ed.isLocked(e)) continue;
+        if (auto* mr = w.tryGet<MeshRenderer>(e); mr && !mr->visible) continue;
+        if (auto* mr = w.tryGet<ModelRenderer>(e); mr && !mr->visible) continue;
+        mat4 m = w.worldMatrix(e);
+        AABB b;
+        const bool boxed = entityBounds(w, e, b);
+        if (!boxed && !w.has<PointLightComponent>(e) && std::find(parents.begin(), parents.end(), e) != parents.end()) continue;
+        vec2 corners[8];
+        bool allVisible = boxed;
+        for (int i = 0; allVisible && i < 8; ++i) {
+            vec3 p{(i & 1) ? b.max.x : b.min.x, (i & 2) ? b.max.y : b.min.y, (i & 4) ? b.max.z : b.min.z};
+            ImVec2 s;
+            if (pj.project(vec3(m * vec4(p, 1.0f)), s)) corners[i] = {s.x, s.y};
+            else allVisible = false; // partly behind the camera: fall back to its centre
+        }
+        if (allVisible) {
+            const int edges[12][2] = {{0, 1}, {2, 3}, {4, 5}, {6, 7}, {0, 2}, {1, 3}, {4, 6}, {5, 7}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+            bool touches = false;
+            for (auto& edge : edges)
+                if (segmentTouchesRect(corners[edge[0]], corners[edge[1]], rmin, rmax)) touches = true;
+            if (touches) out.push_back(e);
+            continue;
+        }
+        vec3 center = boxed ? vec3(m * vec4(b.center(), 1.0f)) : vec3(m[3]);
+        ImVec2 s;
+        if (pj.project(center, s) && s.x >= rmin.x && s.x <= rmax.x && s.y >= rmin.y && s.y <= rmax.y) out.push_back(e);
+    }
+    std::sort(out.begin(), out.end(), [](Entity a, Entity b) { return entt::to_integral(a) < entt::to_integral(b); });
+    return out;
+}
+
+vec3 axisScale(const mat4& m) { return {glm::length(vec3(m[0])), glm::length(vec3(m[1])), glm::length(vec3(m[2]))}; }
+
+// Applies one gizmo step (the gizmo's matrix went from `from` to `to`) to every
+// entity in `roots`: moved and rotated around the gizmo's position, or scaled away
+// from it along the gizmo's axes.
+void applyGizmo(World& w, const std::vector<Entity>& roots, ImGuizmo::OPERATION op, const mat4& from, const mat4& to) {
+    auto parentWorld = [&](Entity e) {
+        Entity parent = w.parent(e);
+        return parent != kNullEntity ? w.worldMatrix(parent) : mat4(1.0f);
+    };
+    if (op != ImGuizmo::SCALE) {
+        const mat4 delta = to * glm::inverse(from);
+        for (Entity e : roots) {
+            const Transform old = w.get<Transform>(e);
+            Transform t = Transform::fromMatrix(glm::inverse(parentWorld(e)) * delta * w.worldMatrix(e));
+            t.scale = old.scale; // decomposing would let it drift
+            if (op == ImGuizmo::TRANSLATE) t.rotation = old.rotation;
+            w.setTransformImmediate(e, t);
+        }
+        return;
+    }
+    const vec3 s0 = axisScale(from), s1 = axisScale(to);
+    vec3 ratio{1.0f};
+    for (int i = 0; i < 3; ++i)
+        if (s0[i] > 1e-6f) ratio[i] = s1[i] / s0[i];
+    mat3 basis{1.0f};
+    for (int i = 0; i < 3; ++i)
+        if (s0[i] > 1e-6f) basis[i] = vec3(from[i]) / s0[i];
+    const vec3 pivot = vec3(from[3]);
+    for (Entity e : roots) {
+        Transform t = w.get<Transform>(e);
+        const vec3 at = vec3(w.worldMatrix(e)[3]);
+        const vec3 moved = pivot + basis * (ratio * (glm::transpose(basis) * (at - pivot)));
+        t.position = vec3(glm::inverse(parentWorld(e)) * vec4(moved, 1.0f));
+        t.scale *= ratio;
+        w.setTransformImmediate(e, t);
+    }
+}
+
 } // namespace
 
 void Editor::updateViewportCamera(float dt) {
@@ -167,22 +270,17 @@ void Editor::updateViewportCamera(float dt) {
     v.rawDelta = vec2(0.0f);
     if (v.speedToast > 0.0f) v.speedToast -= dt;
 
-    if (m_focusRequest != kNullEntity) {
-        World& w = world();
-        if (w.valid(m_focusRequest)) {
-            mat4 m = w.worldMatrix(m_focusRequest);
-            vec3 center = vec3(m[3]);
-            float radius = 1.0f;
-            AABB b;
-            if (entityBounds(w, m_focusRequest, b)) {
-                center = vec3(m * vec4(b.center(), 1.0f));
-                vec3 ext = vec3(m * vec4(b.halfExtents(), 0.0f));
-                radius = std::max(0.5f, glm::length(ext));
-            }
-            cam.position = center - cam.forward() * (radius * 2.5f + 1.0f);
+    // Frame one entity (focus) or everything selected (focusSelection).
+    if (m_focusRequest != kNullEntity || m_focusSelection) {
+        AABB b;
+        if (m_focusRequest != kNullEntity ? entityWorldBounds(m_focusRequest, b) : selectionBounds(b)) {
+            const vec3 center = b.center();
+            const float radius = std::max(0.75f, glm::length(b.halfExtents()));
+            cam.position = center - cam.forward() * (radius * 2.0f + 1.0f);
             v.pivot = center;
         }
         m_focusRequest = kNullEntity;
+        m_focusSelection = false;
     }
 
     // Capture the mouse (hidden, raw deltas) while flying or orbiting so it can't
@@ -208,11 +306,9 @@ void Editor::updateViewportCamera(float dt) {
 
     // The point the camera orbits and zooms toward: the selection, else 10 m ahead.
     auto updatePivot = [&] {
-        if (isSelectedValid()) {
-            World& w = world();
-            mat4 m = w.worldMatrix(m_selected);
-            AABB b;
-            v.pivot = entityBounds(w, m_selected, b) ? vec3(m * vec4(b.center(), 1.0f)) : vec3(m[3]);
+        AABB b;
+        if (selectionBounds(b)) {
+            v.pivot = b.center();
         } else {
             v.pivot = cam.position + cam.forward() * 10.0f;
         }
@@ -270,7 +366,7 @@ void Editor::updateViewportCamera(float dt) {
             pj.origin = v.origin;
             pj.size = v.size;
             Ray ray = pj.ray({io.MousePos.x, io.MousePos.y});
-            std::vector<Hit> hits = pickAll(*this, pj, {io.MousePos.x, io.MousePos.y});
+            std::vector<Hit> hits = pickAll(*this, pj, {io.MousePos.x, io.MousePos.y}, false);
             float dist = hits.empty() ? glm::length(v.pivot - cam.position) : hits.front().distance;
             dist = math::clamp(dist, 0.5f, 500.0f);
             float step = std::min(dist * 0.2f, dist - 0.2f) * (io.KeyShift ? 3.0f : 1.0f);
@@ -312,6 +408,31 @@ void drawViewport(Editor& ed) {
     }
     v.hovered = ImGui::IsItemHovered();
     v.focused = ImGui::IsWindowFocused();
+    const bool editing = !ed.playing();
+
+    // Drop a mesh from the Assets panel onto the viewport to create an entity.
+    if (editing && ImGui::BeginDragDropTarget()) {
+        if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("SD_MESH")) {
+            std::string name(static_cast<const char*>(p->Data));
+            Entity e = ed.createEntity("empty");
+            ed.world().add<MeshRenderer>(e, ed.meshes().get(name), solidMaterial(vec4(0.8f, 0.8f, 0.8f, 1.0f)));
+            ed.world().get<Name>(e).value = name;
+        }
+        ImGui::EndDragDropTarget();
+    }
+
+    // Overlay, top right: where the gizmo sits when several entities are selected.
+    if (editing && avail.x > 160.0f) {
+        const char* label = v.gizmoCenter ? "Center" : "Pivot";
+        const ImGuiStyle& style = ImGui::GetStyle();
+        float bw = std::max(ImGui::CalcTextSize("Center").x, ImGui::CalcTextSize("Pivot").x) + style.FramePadding.x * 2.0f;
+        ImGui::SetCursorScreenPos(ImVec2(pos.x + avail.x - bw - 10.0f, pos.y + 8.0f));
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.10f, 0.11f, 0.13f, 0.80f));
+        if (ImGui::Button(label, ImVec2(bw, 0))) v.gizmoCenter = !v.gizmoCenter;
+        ImGui::PopStyleColor();
+        ImGui::SetItemTooltip("Gizmo position: the active entity's pivot, or the centre of the selection.\nClick to switch.");
+        if (ImGui::IsItemHovered()) v.hovered = false; // clicks on the button aren't viewport clicks
+    }
     // In play mode a click into the viewport gives the game the keyboard.
     if (ed.playing() && v.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) ImGui::SetWindowFocus();
 
@@ -329,13 +450,12 @@ void drawViewport(Editor& ed) {
     pj.size = v.size;
 
     World& w = ed.world();
-    const bool editing = !ed.playing();
     if (editing && v.showGrid) drawGrid(pj, dl, cam.position);
 
     if (editing && v.showIcons) {
         for (auto [e, t, light] : w.view<Transform, PointLightComponent>().each()) {
             (void)t;
-            if (w.pendingDestroy(e)) continue;
+            if (w.pendingDestroy(e) || ed.isHidden(e)) continue;
             ImVec2 s;
             if (!pj.project(vec3(w.worldMatrix(e)[3]), s)) continue;
             ImU32 c = rgba(light.color.r, light.color.g, light.color.b, light.enabled ? 1.0f : 0.35f);
@@ -352,21 +472,34 @@ void drawViewport(Editor& ed) {
 
     // Hover: a faint box around what a click would select.
     v.hoverEntity = kNullEntity;
-    if (editing && v.hovered && !v.flying && !v.orbiting && !ImGuizmo::IsUsing()) {
+    if (editing && v.hovered && !v.flying && !v.orbiting && !v.marquee && !ImGuizmo::IsUsing()) {
         ImVec2 m = ImGui::GetMousePos();
         std::vector<Hit> hits = pickAll(ed, pj, {m.x, m.y});
         if (!hits.empty()) v.hoverEntity = hits.front().entity;
         AABB b;
-        if (v.hoverEntity != ed.selected() && v.hoverEntity != kNullEntity && entityBounds(w, v.hoverEntity, b))
+        if (v.hoverEntity != kNullEntity && !ed.isSelected(v.hoverEntity) && entityBounds(w, v.hoverEntity, b))
             drawBox(pj, dl, w.worldMatrix(v.hoverEntity), b, rgba(1.0f, 1.0f, 1.0f, 0.25f));
     }
 
-    // Selection outline, light radius and gizmo.
+    // Selection outlines: the active entity brighter than the rest.
+    for (Entity e : ed.selection()) {
+        if (!w.valid(e) || w.pendingDestroy(e) || ed.isHidden(e)) continue;
+        const bool active = e == ed.selected();
+        const ImU32 color = active ? rgba(1.0f, 0.62f, 0.2f, 0.95f) : rgba(1.0f, 0.74f, 0.42f, 0.55f);
+        mat4 model = w.worldMatrix(e);
+        AABB b;
+        if (entityBounds(w, e, b)) {
+            drawBox(pj, dl, model, b, color);
+        } else if (ImVec2 s; pj.project(vec3(model[3]), s)) {
+            dl->AddCircle(s, 11.0f, color, 0, active ? 2.0f : 1.5f); // lights and empties: a ring around the icon
+        }
+    }
+
+    // Light radius and gizmo.
+    bool gizmoShown = false;
     if (ed.isSelectedValid()) {
         Entity sel = ed.selected();
         mat4 model = w.worldMatrix(sel);
-        AABB selBounds;
-        if (entityBounds(w, sel, selBounds)) drawBox(pj, dl, model, selBounds, rgba(1.0f, 0.62f, 0.2f, 0.9f));
         if (auto* light = w.tryGet<PointLightComponent>(sel)) {
             Transform wt = Transform::fromMatrix(model);
             vec3 p = wt.position + wt.rotation * light->offset;
@@ -386,60 +519,121 @@ void drawViewport(Editor& ed) {
             float s = op == ImGuizmo::TRANSLATE ? v.snapTranslate : op == ImGuizmo::ROTATE ? v.snapRotateDeg : v.snapScale;
             snap = vec3(s);
         }
-        mat4 edited = model;
+
+        // The gizmo moves every selected entity that has no selected ancestor (children
+        // follow their parent). It sits on the active entity's pivot, or at the centre of
+        // the selection. While it is dragged it keeps its own matrix, and each frame's
+        // change is applied to the entities.
+        std::vector<Entity> roots = ed.selectionRoots();
+        const bool single = !v.gizmoCenter && roots.size() == 1 && roots.front() == sel;
+        mat4 gizmo = model;
+        if (AABB b; v.gizmoCenter && ed.selectionBounds(b)) {
+            Transform at;
+            at.position = b.center();
+            if (mode == ImGuizmo::LOCAL) at.rotation = Transform::fromMatrix(model).rotation;
+            gizmo = at.matrix();
+        }
+        if (v.gizmoWasUsing && !single) gizmo = v.gizmoMatrix;
+        mat4 edited = gizmo;
         bool snapping = snap.x > 0.0f;
         if (ImGuizmo::Manipulate(glm::value_ptr(pj.view), glm::value_ptr(pj.proj), op, mode, glm::value_ptr(edited), nullptr,
                                  snapping ? glm::value_ptr(snap) : nullptr)) {
             if (!v.gizmoWasUsing) ed.recordUndo(op == ImGuizmo::TRANSLATE ? "Move" : op == ImGuizmo::ROTATE ? "Rotate" : "Scale", "gizmo");
-            Entity parent = w.parent(sel);
-            mat4 parentWorld = parent != kNullEntity ? w.worldMatrix(parent) : mat4(1.0f);
-            w.setTransformImmediate(sel, Transform::fromMatrix(glm::inverse(parentWorld) * edited));
+            if (single) {
+                Entity parent = w.parent(sel);
+                mat4 parentWorld = parent != kNullEntity ? w.worldMatrix(parent) : mat4(1.0f);
+                w.setTransformImmediate(sel, Transform::fromMatrix(glm::inverse(parentWorld) * edited));
+            } else {
+                applyGizmo(w, roots, op, gizmo, edited);
+            }
             ed.markDirty();
         }
+        gizmoShown = true;
         bool using_ = ImGuizmo::IsUsing();
         if (v.gizmoWasUsing && !using_) ed.endUndoMerge();
         v.gizmoWasUsing = using_;
+        v.gizmoMatrix = edited;
     } else {
         v.gizmoWasUsing = false;
     }
 
-    // Click to select: on release, and only if the mouse didn't drag (so a click that
-    // starts a camera move or misses the gizmo doesn't change the selection). Clicking
-    // the same spot again cycles through everything under it, nearest first.
-    if (editing && v.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::GetIO().KeyAlt && !ImGuizmo::IsOver() &&
-        !ImGuizmo::IsUsing()) {
+    // Left mouse on the viewport. A click selects on release (Ctrl / Shift toggles;
+    // clicking the same spot again cycles through everything under it, nearest
+    // first; empty space clears). A drag draws a box and selects what it touches
+    // (Ctrl / Shift adds). Alt+drag orbits and a press on the gizmo belongs to it.
+    ImGuiIO& io = ImGui::GetIO();
+    const bool onGizmo = gizmoShown && (ImGuizmo::IsOver() || ImGuizmo::IsUsing());
+    if (editing && v.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt && !onGizmo) {
         ImVec2 m = ImGui::GetMousePos();
         v.pressed = true;
+        v.marquee = false;
         v.pressPos = {m.x, m.y};
     }
-    if (v.pressed && (!editing || ImGuizmo::IsUsing() || v.orbiting)) v.pressed = false;
-    if (v.pressed && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
-        v.pressed = false;
+    if (v.pressed && (!editing || (gizmoShown && ImGuizmo::IsUsing()) || v.orbiting || ImGui::IsKeyPressed(ImGuiKey_Escape) ||
+                      (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsMouseReleased(ImGuiMouseButton_Left))))
+        v.pressed = v.marquee = false;
+    if (v.pressed) {
         ImVec2 m = ImGui::GetMousePos();
         vec2 mouse{m.x, m.y};
-        if (glm::length(mouse - v.pressPos) < 5.0f) {
-            std::vector<Hit> hits = pickAll(ed, pj, mouse);
-            std::vector<Entity> stack;
-            for (const Hit& h : hits) stack.push_back(h.entity);
-            Entity next = stack.empty() ? kNullEntity : stack.front();
-            const bool sameSpot = glm::length(mouse - v.pickStackPos) < 4.0f && stack == v.pickStack;
-            if (sameSpot && !stack.empty()) {
-                auto it = std::find(stack.begin(), stack.end(), ed.selected());
-                if (it != stack.end()) next = (it + 1 == stack.end()) ? stack.front() : *(it + 1);
+        const bool additive = io.KeyCtrl || io.KeyShift;
+        if (!v.marquee && glm::length(mouse - v.pressPos) >= 5.0f) v.marquee = true;
+        std::vector<Entity> boxed;
+        if (v.marquee) {
+            vec2 rmin = glm::max(glm::min(mouse, v.pressPos), v.origin);
+            vec2 rmax = glm::min(glm::max(mouse, v.pressPos), v.origin + v.size);
+            boxed = marqueeHits(ed, pj, rmin, rmax);
+            for (Entity e : boxed) {
+                AABB b;
+                if (ed.isSelected(e)) continue;
+                if (entityBounds(w, e, b)) drawBox(pj, dl, w.worldMatrix(e), b, rgba(0.55f, 0.78f, 1.0f, 0.75f));
+                else if (ImVec2 s; pj.project(vec3(w.worldMatrix(e)[3]), s)) dl->AddCircle(s, 11.0f, rgba(0.55f, 0.78f, 1.0f, 0.75f), 0, 1.5f);
             }
-            v.pickStack = std::move(stack);
-            v.pickStackPos = mouse;
-            ed.select(next);
+            dl->AddRectFilled(ImVec2(rmin.x, rmin.y), ImVec2(rmax.x, rmax.y), rgba(0.35f, 0.60f, 1.0f, 0.13f));
+            dl->AddRect(ImVec2(rmin.x, rmin.y), ImVec2(rmax.x, rmax.y), rgba(0.50f, 0.72f, 1.0f, 0.90f));
+        }
+        if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+            if (v.marquee) {
+                if (additive) {
+                    std::vector<Entity> next = ed.selection();
+                    next.insert(next.end(), boxed.begin(), boxed.end());
+                    ed.setSelection(next, ed.isSelectedValid() ? ed.selected() : kNullEntity);
+                } else {
+                    ed.setSelection(boxed);
+                }
+            } else {
+                std::vector<Hit> hits = pickAll(ed, pj, mouse);
+                std::vector<Entity> stack;
+                for (const Hit& h : hits) stack.push_back(h.entity);
+                if (additive) {
+                    if (!stack.empty()) ed.toggleSelect(stack.front());
+                } else {
+                    Entity next = stack.empty() ? kNullEntity : stack.front();
+                    const bool sameSpot = glm::length(mouse - v.pickStackPos) < 4.0f && stack == v.pickStack;
+                    if (sameSpot && !stack.empty()) {
+                        auto it = std::find(stack.begin(), stack.end(), ed.selected());
+                        if (it != stack.end()) next = (it + 1 == stack.end()) ? stack.front() : *(it + 1);
+                    }
+                    ed.select(next);
+                }
+                v.pickStack = std::move(stack);
+                v.pickStackPos = mouse;
+            }
+            v.pressed = v.marquee = false;
         }
     }
 
-    // Keyboard: W/E/R gizmo, F focus, Delete.
-    if (editing && (v.hovered || v.focused) && !v.flying && !ImGui::GetIO().WantTextInput && !ImGui::GetIO().KeyCtrl) {
-        if (ImGui::IsKeyPressed(ImGuiKey_W, false)) v.gizmoOperation = 0;
-        if (ImGui::IsKeyPressed(ImGuiKey_E, false)) v.gizmoOperation = 1;
-        if (ImGui::IsKeyPressed(ImGuiKey_R, false)) v.gizmoOperation = 2;
-        if (ImGui::IsKeyPressed(ImGuiKey_F, false) && ed.isSelectedValid()) ed.focus(ed.selected());
-        if (v.focused && ImGui::IsKeyPressed(ImGuiKey_Delete, false) && ed.isSelectedValid()) ed.destroy(ed.selected());
+    // Keyboard: W/E/R gizmo, F focus, Delete, Ctrl+A, Esc.
+    if (editing && (v.hovered || v.focused) && !v.flying && !io.WantTextInput) {
+        if (!io.KeyCtrl) {
+            if (ImGui::IsKeyPressed(ImGuiKey_W, false)) v.gizmoOperation = 0;
+            if (ImGui::IsKeyPressed(ImGuiKey_E, false)) v.gizmoOperation = 1;
+            if (ImGui::IsKeyPressed(ImGuiKey_R, false)) v.gizmoOperation = 2;
+            if (ImGui::IsKeyPressed(ImGuiKey_F, false) && ed.isSelectedValid()) ed.focusSelection();
+            if (v.focused && ImGui::IsKeyPressed(ImGuiKey_Delete, false)) ed.deleteSelection();
+            if (v.focused && !v.pressed && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ed.clearSelection();
+        } else if (v.focused && ImGui::IsKeyPressed(ImGuiKey_A, false)) {
+            ed.selectAll();
+        }
     }
 
     // Corner hint.
@@ -449,6 +643,15 @@ void drawViewport(Editor& ed) {
     ImVec2 tp(pos.x + 10, pos.y + 8);
     dl->AddText(ImVec2(tp.x + 1, tp.y + 1), rgba(0, 0, 0, 0.8f), hint);
     dl->AddText(tp, ed.playing() ? rgba(1.0f, 0.75f, 0.35f, 1.0f) : rgba(1, 1, 1, 0.6f), hint);
+    if (editing && !v.gameCamera) {
+        char hint2[128];
+        const size_t count = ed.selection().size();
+        if (count > 1) std::snprintf(hint2, sizeof(hint2), "%zu selected  -  Ctrl+G group, Ctrl+D duplicate, Del delete, Esc deselect", count);
+        else std::snprintf(hint2, sizeof(hint2), "Drag: box select, Ctrl/Shift+click: add or remove, Ctrl+A: all");
+        ImVec2 tp2(tp.x, tp.y + ImGui::GetTextLineHeightWithSpacing());
+        dl->AddText(ImVec2(tp2.x + 1, tp2.y + 1), rgba(0, 0, 0, 0.8f), hint2);
+        dl->AddText(tp2, count > 1 ? rgba(1.0f, 0.74f, 0.42f, 0.9f) : rgba(1, 1, 1, 0.45f), hint2);
+    }
     if (editing && v.speedToast > 0.0f) {
         char buf[48];
         std::snprintf(buf, sizeof(buf), "Fly speed %.1f m/s", v.moveSpeed);
@@ -459,17 +662,6 @@ void drawViewport(Editor& ed) {
     }
     if (ed.playing()) dl->AddRect(pos, ImVec2(pos.x + avail.x, pos.y + avail.y), rgba(1.0f, 0.6f, 0.2f, 0.8f), 0, 0, 2.0f);
     dl->PopClipRect();
-
-    // Drop a mesh from the Assets panel onto the viewport to create an entity.
-    if (editing && ImGui::BeginDragDropTarget()) {
-        if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("SD_MESH")) {
-            std::string name(static_cast<const char*>(p->Data));
-            Entity e = ed.createEntity("empty");
-            ed.world().add<MeshRenderer>(e, ed.meshes().get(name), solidMaterial(vec4(0.8f, 0.8f, 0.8f, 1.0f)));
-            ed.world().get<Name>(e).value = name;
-        }
-        ImGui::EndDragDropTarget();
-    }
     ImGui::End();
 }
 

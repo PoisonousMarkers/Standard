@@ -338,3 +338,48 @@ TEST_CASE("World colliderBounds of an invalid entity is an empty box") {
 }
 
 } // TEST_SUITE
+
+TEST_CASE("World children and roots are in id order until a sibling index is set") {
+    World w;
+    Entity parent = w.create("parent");
+    Entity a = w.create("a"), b = w.create("b"), c = w.create("c");
+    for (Entity e : {a, b, c}) w.setParent(e, parent, false);
+    CHECK(w.children(parent) == std::vector<Entity>{a, b, c});
+    CHECK(w.roots() == std::vector<Entity>{parent});
+    CHECK(w.siblingIndex(b) == 1);
+    CHECK_FALSE(w.has<SiblingIndex>(a));
+
+    w.setSiblingIndex(c, 0);
+    CHECK(w.children(parent) == std::vector<Entity>{c, a, b});
+    CHECK(w.get<SiblingIndex>(c).value == 0);
+    CHECK(w.get<SiblingIndex>(b).value == 2);
+
+    w.setSiblingIndex(c, 99); // clamped to the end
+    CHECK(w.children(parent) == std::vector<Entity>{a, b, c});
+    w.setSiblingIndex(a, -5); // clamped to the front (already there)
+    CHECK(w.children(parent) == std::vector<Entity>{a, b, c});
+    w.setSiblingIndex(a, 1);
+    CHECK(w.children(parent) == std::vector<Entity>{b, a, c});
+    CHECK(w.siblingIndex(a) == 1);
+
+    // A new sibling has no index yet: it comes last.
+    Entity d = w.create("d");
+    w.setParent(d, parent, false);
+    CHECK(w.children(parent) == std::vector<Entity>{b, a, c, d});
+}
+
+TEST_CASE("World::setSiblingIndex orders roots and ignores invalid entities") {
+    World w;
+    Entity a = w.create("a"), b = w.create("b"), c = w.create("c");
+    Entity child = w.create("child");
+    w.setParent(child, b, false);
+    w.setSiblingIndex(c, 0);
+    CHECK(w.roots() == std::vector<Entity>{c, a, b});
+    CHECK_FALSE(w.has<SiblingIndex>(child)); // only the siblings of the moved entity are numbered
+    w.setSiblingIndex(kNullEntity, 0);
+    CHECK(w.siblingIndex(kNullEntity) == -1);
+    // Unparenting puts the entity among the roots; its old index sorts it with theirs.
+    w.setParent(child, kNullEntity, false);
+    CHECK(w.roots().size() == 4);
+    CHECK(w.siblingIndex(child) == 3);
+}
