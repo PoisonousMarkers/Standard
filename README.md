@@ -186,7 +186,7 @@ void update(float dt) override {
 
 ## Sandbox controls
 
-WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), T pop the player (tween), M fade music, C crossfade between two music loops, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, F5 quicksave, F9 quickload, 1 back), 3 physics playground (WASD + mouse, Shift run, F or right mouse jump, Space or left mouse throw a ball, hold E to carry what you look at, F2 show physics shapes, F5 quicksave, F9 quickload, R reset, F1 free camera, 1 back), 4 skeletal animation (Z idle, X walk, C wave: the middle figure cross-fades to that clip; Space pause, Up/Down speed, Left/Right fade time, F1 free camera, 1 back), 5 Luau scripts (Space throw a ball, R reset, 1 back; the scripts are in `sandbox/assets/scripts/`), 6 particle presets (Z X C V B N toggle the six emitters, Space a burst of sparks, F1 free camera, 1 back), 7 navigation (WASD + mouse, Space jump, left mouse or G sends the blue agents to the point under the crosshair, B drops or lifts a barrier obstacle, F2 shows the navmesh and paths, 1 back; the orange agent follows you), Esc quit. `SD_SANDBOX_SCENE=walk`, `physics`, `anim`, `script`, `particles`, `nav` or `title` picks the starting scene.
+WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), T pop the player (tween), M fade music, C crossfade between two music loops, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, F5 quicksave, F9 quickload, 1 back), 3 physics playground (WASD + mouse, Shift run, F or right mouse jump, Space or left mouse throw a ball, hold E to carry what you look at, F2 show physics shapes, F5 quicksave, F9 quickload, R reset, F1 free camera, 1 back), 4 skeletal animation (Z idle, X walk, C wave: the middle figure cross-fades to that clip; Space pause, Up/Down speed, Left/Right fade time, F1 free camera, 1 back), 5 Luau scripts (Space throw a ball, R reset, 1 back; the scripts are in `sandbox/assets/scripts/`), 6 particle presets (Z X C V B N toggle the six emitters, Space a burst of sparks, F1 free camera, 1 back), 7 navigation (WASD + mouse, Space jump, left mouse or G sends the blue agents to the point under the crosshair, B drops or lifts a barrier obstacle, F2 shows the navmesh and paths, 1 back; the orange agent follows you), 8 3D audio (WASD + mouse; a campfire, wind chimes, a generator behind a wall (occlusion), a drone circling fast (doppler) and a cave with a reverb zone and dripping water; F claps at your feet, M mutes the SFX bus, B the ambience bus, [ and ] master volume, F2 range rings, 1 back), Esc quit. `SD_SANDBOX_SCENE=walk`, `physics`, `anim`, `script`, `particles`, `nav`, `audio` or `title` picks the starting scene.
 
 Command line: `--frames N` quits after N frames, `--capture out.png` saves the last frame, `--novsync`, `--hidden`, `--gpu-debug`. Set `SD_GPU_DRIVER=vulkan` or `direct3d12` to force a backend.
 
@@ -208,7 +208,7 @@ engine/src/
   navigation/ navmesh building, path queries, NavAgent crowds, obstacles (Recast & Detour, hidden behind sd:: types)
   scripting/ Luau scripts on entities: Script component, ScriptEngine (sandbox, bindings, hot reload)
   save/      save games: SaveGame (capture / restore a running scene), SaveSystem (slots, quicksave, autosave, globals)
-  audio/     WAV loading, one-shot sounds, looping music with fades and crossfades, ambience (SDL3 audio streams)
+  audio/     WAV loading, software mixer (buses, reverb, limiter), 3D voices, occlusion, AudioSource / AudioListener / ReverbZone, music and ambience
   assets/    asset paths and file loading, hot reload (AssetWatcher)
   scene/     also Reflection (component registry), SceneFile (JSON scenes), SceneRegistry (scene types for Play)
   Standard.h one include for games
@@ -249,19 +249,6 @@ int main(int argc, char** argv) {
 }
 ```
 
-Audio:
-
-```cpp
-SoundRef spark = app().audio().load("sounds/spark.wav");  // from assets/
-app().audio().play(spark, 0.8f);          // volume
-app().audio().play(spark, 0.8f, 1.2f);    // volume, pitch
-app().audio().playMusic(app().audio().load("music/cave.wav"), 0.5f, 2.0f); // loop, 2 s fade in
-app().audio().fadeMusicTo(0.2f, 0.5f);    // duck
-app().audio().stopMusic(1.5f);            // 1.5 s fade out
-app().audio().crossfadeMusic(boss, 0.5f, 1.0f, 1.0f, 0.3f); // out 1 s, 0.3 s gap, in 1 s
-app().audio().playAmbience(app().audio().load("sounds/wind.wav"), 0.3f, 2.0f); // second loop
-```
-
 Tweens and timers (`Scene::tweens` dies with the scene, `app().tweens()` survives scene switches):
 
 ```cpp
@@ -275,6 +262,63 @@ tweens.cancel(tick);
 ```
 
 `to()` holds a raw reference: the target must outlive the tween or the tween must be cancelled.
+
+## Audio
+
+`app().audio()` mixes everything in software into one SDL3 output stream: float32 stereo, five buses (`Master`, `Music`, `Ambience`, `Sfx`, `Voice` for dialogue and UI), a Freeverb-style reverb on an aux send and a soft peak limiter on the master, so the output never clips. WAVs of any format, rate and channel count are converted to float once when loaded; resampling, pitch and doppler are done by the mixer.
+
+```cpp
+Audio& audio = app().audio();
+SoundRef spark = audio.load("sounds/spark.wav");     // from assets/ (loadCached: once per path)
+audio.play(spark, 0.8f);                             // 2D one-shot on the SFX bus: volume
+audio.play(spark, 0.8f, 1.2f);                       // volume, pitch
+audio.playMusic(audio.load("music/cave.wav"), 0.5f, 2.0f); // loop on the Music bus, 2 s fade in
+audio.fadeMusicTo(0.2f, 0.5f);                       // duck
+audio.stopMusic(1.5f);                               // 1.5 s fade out
+audio.crossfadeMusic(boss, 0.5f, 1.0f, 1.0f, 0.3f);  // out 1 s, 0.3 s gap, in 1 s
+audio.playAmbience(audio.load("sounds/wind.wav"), 0.3f, 2.0f); // second loop, Ambience bus
+
+// 3D: a voice at a world position. Moving it gives doppler; out of range it goes virtual.
+VoiceId engine = audio.play3D(motor, pos, {.volume = 0.8f, .loop = true, .maxDistance = 40.0f, .occlusion = true});
+audio.setVoicePosition(engine, newPos);
+audio.stop(engine, 0.3f);                            // 0.3 s fade out
+
+// Spammy sounds: random variant, pitch and volume, a cooldown and an instance limit.
+SoundGroup steps{{audio.load("sounds/step1.wav"), audio.load("sounds/step2.wav"), audio.load("sounds/step3.wav")}};
+audio.play3D(steps, feet, {.volumeVariation = 0.1f, .pitchVariation = 0.08f, .cooldown = 0.1f, .maxInstances = 4});
+
+audio.setBusVolume(Bus::Music, 0.3f, 2.0f);          // fade a bus over 2 s
+audio.setBusMuted(Bus::Sfx, true);
+audio.setMasterVolume(0.8f);
+```
+
+`PlayParams` fields: `volume`, `pitch`, `bus`, `loop`, `priority` (0-255), `volumeVariation`, `pitchVariation`, `cooldown`, `maxInstances`, `fadeIn`, and for 3D `spatial`, `minDistance`, `maxDistance`, `rolloff` (`Inverse`, `Linear`, `Exponential`; all reach silence at `maxDistance`), `spread` (0 point source, 1 no panning), `dopplerFactor`, `airAbsorption` (distance low-pass), `occlusion`, `reverbSend`. `voiceInfo(id)` reports a voice's gain, panning, distance, doppler, low-pass, occlusion and whether it is virtual; `stats()` the voice counts, peak meter, limiter and current reverb.
+
+How a 3D voice is placed: equal-power panning from the direction in the listener's space (blended to the centre within half the min distance), distance attenuation, doppler from the source's and the listener's velocities (computed from how far they moved; jumps after a pause or faster than 200 m/s count as teleports), a two-pole low-pass for air absorption that gets darker with distance and a little behind the head, and occlusion: a voice with `occlusion` gets a raycast from the listener at 10 Hz (round robin, `AudioConfig::occlusionRateHz`); when something solid is in the way it fades (over about 0.1 s) to -12 dB and a 700 Hz low-pass.
+
+Voice management: up to 32 voices are mixed (`AudioConfig::maxRealVoices`), up to 256 exist (`maxVoices`). Each frame the audible ones are ranked by priority, then loudness; the rest are virtual: not mixed, but their play position keeps running, so a looping river that comes back into range continues where it would be. Silent voices (out of range, a muted bus) are always virtual. Past `maxVoices` the lowest-priority, oldest voice is cut; a new voice with lower priority than everything playing is refused (`kNoVoice`). Music and ambience have the top priority.
+
+Components (all reflected: editor inspector and scene files). The Application calls `updateAudio()` for the active scene once per frame before `Audio::update()`:
+
+```cpp
+Entity head = world().create("Ears");
+world().add<AudioListener>(head);                // the first enabled one; none = the scene camera
+AudioSource fire;
+fire.sound = "sounds/fire.wav";                  // variants = {...}: pick one at random per play
+fire.loop = true;                                // autoPlay (default): starts when the entity appears
+fire.maxDistance = 25.0f;
+fire.occlusion = true;
+world().add<AudioSource>(campfire, fire);        // follows the entity; stops when it (or the component) goes
+world().get<AudioSource>(campfire).stop();       // play() restarts it
+ReverbZone cave;                                 // box (size) or sphere (radius), follows the entity's transform
+cave.size = {12, 5, 20};
+cave.decay = 3.5f;                               // seconds (RT60)
+cave.wet = 0.45f;
+cave.damping = 0.4f;                             // higher = darker tail
+world().add<ReverbZone>(caveEntity, cave);       // the listener inside blends to it over blendDistance metres
+```
+
+Threading: SDL pulls audio from its own thread through one stream callback, which mixes `Mixer::kBlock` (256) frames at a time under a mutex. The main thread does all the work that can allocate or take time (loading, 3D maths, raycasts, voice ranking) in `update()` and only takes the mutex for short copies, and the callback never allocates. With no device (or `AudioConfig{.device = false}` for tests and tools) everything works the same and `render()` mixes on demand. Profile scopes: "Audio scene" (`updateAudio`) and "Audio" (`Audio::update`). The sandbox's audio scene (key 8) shows all of it; its sounds come from `tools/make_sandbox_sounds.py` (standard library only).
 
 ## Particles
 
@@ -449,6 +493,10 @@ A script file returns a table with any of `start(self)`, `fixedUpdate(self, dt)`
 | `physics.hinge(e, other, anchor, axis, options?)`, `physics.fixed(e, other, options?)`, `physics.distance(e, other, min?, max?, options?)`, `physics.joint(kind, e, other, options?)` | give `e` a `PhysicsJoint` to `other` (`nil` = the world). `kind`: `"fixed"`, `"hinge"`, `"slider"`, `"distance"`, `"point"`, `"cone"`. `options`: `anchor`, `axis`, `otherAnchor`, `min` / `max` (limits, turns them on), `motorSpeed` (turns the motor on), `motorForce`, `minDistance`, `maxDistance`, `spring`, `damping`, `coneAngle`, `breakForce`, `collide` |
 | `physics.setMotor(e, speed?, maxForce?)`, `physics.removeJoint(e)`, `physics.jointBroken(e)`, `physics.jointPosition(e)` | motor in degrees/s (hinge) or m/s (slider), `nil` turns it off; hinge angle or slider position |
 | `audio.play(path, volume?, pitch?)` | one-shot WAV from the assets folder; `true` if it started |
+| `audio.play3D(path, position, options?)` | a 3D voice; returns its id or `nil`. `options`: `volume`, `pitch`, `bus` (`"master"`, `"music"`, `"ambience"`, `"sfx"`, `"voice"`), `loop`, `priority`, `volumeVariation`, `pitchVariation`, `cooldown`, `maxInstances`, `fadeIn`, `spatial`, `minDistance`, `maxDistance`, `rolloff` (`"inverse"`, `"linear"`, `"exponential"`), `spread`, `doppler`, `airAbsorption`, `occlusion`, `reverbSend` |
+| `audio.stop(id, fade?)`, `audio.playing(id)`, `audio.setVoicePosition(id, position)` | control a voice from `play3D` |
+| `audio.setBusVolume(bus, volume, fade?)`, `audio.busVolume(bus)`, `audio.setBusMuted(bus, muted)` | bus control (see Audio) |
+| `e:addAudioSource(path, options?)` | an `AudioSource` on the entity; `options` as `play3D` plus `autoPlay` (default `true`) and `variants` (more paths, one picked per play) |
 | `e:addParticles(preset?)` | a `ParticleEmitter` from a built-in preset: `"fire"`, `"smoke"`, `"sparks"`, `"dust"`, `"rain"`, `"magic"` (none = the default emitter) |
 | `particles.emit(e, n)`, `particles.play(e)`, `particles.stop(e, clear?)`, `particles.playing(e)`, `particles.count(e)` | control the entity's emitter (see Particles); `emit` adds `n` particles at the next update, `stop` lets living particles fade out unless `clear` |
 | `e:addNavAgent(options?)` | a `NavAgent` (see Navigation); `options`: `radius`, `height`, `maxSpeed`, `acceleration`, `stoppingDistance`, `avoidance`, `faceMovement` |

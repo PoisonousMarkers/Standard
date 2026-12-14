@@ -2,6 +2,7 @@
 #include "assets/AssetWatcher.h"
 #include "assets/Assets.h"
 #include "audio/Audio.h"
+#include "audio/AudioComponents.h"
 #include "core/Log.h"
 #include "core/Profile.h"
 #include "input/Input.h"
@@ -941,6 +942,71 @@ int l_physicsLinearVelocity(lua_State* L) {
 
 // --- audio / log ----------------------------------------------------------------
 
+// A sound by asset path, loaded once per engine (null, remembered, if it can't be loaded).
+SoundRef scriptSound(Impl& s, const std::string& path, const char* fn) {
+    auto it = s.sounds.find(path);
+    if (it == s.sounds.end()) {
+        SoundRef sound = s.audio ? s.audio->load(path) : nullptr;
+        if (!sound && s.audio) SD_WARN("[script] {}: cannot load '{}'", fn, path);
+        it = s.sounds.emplace(path, std::move(sound)).first;
+    }
+    return it->second;
+}
+
+Bus checkBus(lua_State* L, int idx) {
+    const char* name = luaL_checkstring(L, idx);
+    Bus bus = Bus::Sfx;
+    if (!busFromName(name, bus) || bus == Bus::Count)
+        luaL_error(L, "unknown bus '%s' (master, music, ambience, sfx, voice)", name);
+    return bus;
+}
+
+// Fields of an audio options table at idx (absent = defaults): volume, pitch, bus,
+// loop, priority, volumeVariation, pitchVariation, cooldown, maxInstances, fadeIn,
+// spatial, minDistance, maxDistance, rolloff, spread, doppler, airAbsorption,
+// occlusion, reverbSend.
+PlayParams checkPlayParams(lua_State* L, int idx) {
+    PlayParams p;
+    if (lua_isnoneornil(L, idx)) return p;
+    luaL_checktype(L, idx, LUA_TTABLE);
+    p.volume = optField(L, idx, "volume", p.volume);
+    p.pitch = optField(L, idx, "pitch", p.pitch);
+    p.loop = optField(L, idx, "loop", p.loop);
+    p.priority = static_cast<int>(optField(L, idx, "priority", static_cast<float>(p.priority)));
+    p.volumeVariation = optField(L, idx, "volumeVariation", p.volumeVariation);
+    p.pitchVariation = optField(L, idx, "pitchVariation", p.pitchVariation);
+    p.cooldown = optField(L, idx, "cooldown", p.cooldown);
+    p.maxInstances = static_cast<int>(optField(L, idx, "maxInstances", static_cast<float>(p.maxInstances)));
+    p.fadeIn = optField(L, idx, "fadeIn", p.fadeIn);
+    p.spatial = optField(L, idx, "spatial", p.spatial);
+    p.minDistance = optField(L, idx, "minDistance", p.minDistance);
+    p.maxDistance = optField(L, idx, "maxDistance", p.maxDistance);
+    p.spread = optField(L, idx, "spread", p.spread);
+    p.dopplerFactor = optField(L, idx, "doppler", p.dopplerFactor);
+    p.airAbsorption = optField(L, idx, "airAbsorption", p.airAbsorption);
+    p.occlusion = optField(L, idx, "occlusion", p.occlusion);
+    p.reverbSend = optField(L, idx, "reverbSend", p.reverbSend);
+    lua_rawgetfield(L, idx, "bus");
+    if (!lua_isnil(L, -1)) p.bus = checkBus(L, -1);
+    lua_pop(L, 1);
+    lua_rawgetfield(L, idx, "rolloff");
+    if (!lua_isnil(L, -1)) {
+        const char* name = lua_tostring(L, -1);
+        const std::string r = name ? name : "";
+        if (r == "inverse") p.rolloff = Rolloff::Inverse;
+        else if (r == "linear") p.rolloff = Rolloff::Linear;
+        else if (r == "exponential") p.rolloff = Rolloff::Exponential;
+        else luaL_error(L, "unknown rolloff '%s' (inverse, linear, exponential)", r.c_str());
+    }
+    lua_pop(L, 1);
+    return p;
+}
+
+VoiceId checkVoice(lua_State* L, int idx) {
+    const double v = luaL_checknumber(L, idx);
+    return v > 0.0 ? static_cast<VoiceId>(v) : kNoVoice;
+}
+
 // audio.play(path, volume = 1, pitch = 1) -> true if a sound started
 int l_audioPlay(lua_State* L) {
     Impl& s = state(L);
@@ -949,16 +1015,110 @@ int l_audioPlay(lua_State* L) {
     const float pitch = static_cast<float>(luaL_optnumber(L, 3, 1.0));
     bool played = false;
     if (s.audio) {
-        auto it = s.sounds.find(path);
-        if (it == s.sounds.end()) {
-            SoundRef sound = s.audio->load(path); // null (and remembered as such) if it can't be loaded
-            if (!sound) SD_WARN("[script] audio.play: cannot load '{}'", path);
-            it = s.sounds.emplace(path, std::move(sound)).first;
-        }
-        played = it->second && s.audio->play(it->second, volume, pitch) != kNoVoice;
+        SoundRef sound = scriptSound(s, path, "audio.play");
+        played = sound && s.audio->play(sound, volume, pitch) != kNoVoice;
     }
     lua_pushboolean(L, played);
     return 1;
+}
+
+// audio.play3D(path, pos, opts?) -> voice id, or nil if nothing started
+int l_audioPlay3D(lua_State* L) {
+    Impl& s = state(L);
+    const std::string path = luaL_checkstring(L, 1);
+    const vec3 pos = checkVec3(L, 2);
+    const PlayParams params = checkPlayParams(L, 3);
+    VoiceId id = kNoVoice;
+    if (s.audio)
+        if (SoundRef sound = scriptSound(s, path, "audio.play3D")) id = s.audio->play3D(sound, pos, params);
+    if (id == kNoVoice) lua_pushnil(L);
+    else lua_pushnumber(L, static_cast<double>(id));
+    return 1;
+}
+
+// audio.stop(id, fadeSeconds = 0)
+int l_audioStop(lua_State* L) {
+    const VoiceId id = checkVoice(L, 1);
+    const float fade = static_cast<float>(luaL_optnumber(L, 2, 0.0));
+    if (Audio* a = state(L).audio) a->stop(id, fade);
+    return 0;
+}
+
+int l_audioPlaying(lua_State* L) {
+    const VoiceId id = checkVoice(L, 1);
+    Audio* a = state(L).audio;
+    lua_pushboolean(L, a && a->playing(id));
+    return 1;
+}
+
+int l_audioSetVoicePosition(lua_State* L) {
+    const VoiceId id = checkVoice(L, 1);
+    const vec3 pos = checkVec3(L, 2);
+    if (Audio* a = state(L).audio) a->setVoicePosition(id, pos);
+    return 0;
+}
+
+// audio.setBusVolume(name, volume, fadeSeconds = 0)
+int l_audioSetBusVolume(lua_State* L) {
+    const Bus bus = checkBus(L, 1);
+    const float volume = static_cast<float>(luaL_checknumber(L, 2));
+    const float fade = static_cast<float>(luaL_optnumber(L, 3, 0.0));
+    if (Audio* a = state(L).audio) a->setBusVolume(bus, volume, fade);
+    return 0;
+}
+
+int l_audioBusVolume(lua_State* L) {
+    const Bus bus = checkBus(L, 1);
+    Audio* a = state(L).audio;
+    lua_pushnumber(L, a ? a->busVolume(bus) : 1.0);
+    return 1;
+}
+
+int l_audioSetBusMuted(lua_State* L) {
+    const Bus bus = checkBus(L, 1);
+    const bool muted = lua_toboolean(L, 2) != 0;
+    if (Audio* a = state(L).audio) a->setBusMuted(bus, muted);
+    return 0;
+}
+
+// entity:addAudioSource(path, opts?): adds (or replaces) an AudioSource. opts as
+// audio.play3D, plus autoPlay (default true) and variants (a list of more paths).
+int l_entityAddAudioSource(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    const char* path = luaL_checkstring(L, 2);
+    const PlayParams p = checkPlayParams(L, 3);
+    AudioSource src;
+    src.sound = path;
+    src.bus = p.bus;
+    src.volume = p.volume;
+    src.pitch = p.pitch;
+    src.loop = p.loop;
+    src.autoPlay = optField(L, 3, "autoPlay", true);
+    src.spatial = p.spatial;
+    src.minDistance = p.minDistance;
+    src.maxDistance = optField(L, 3, "maxDistance", src.maxDistance);
+    src.rolloff = p.rolloff;
+    src.spread = p.spread;
+    src.dopplerFactor = p.dopplerFactor;
+    src.occlusion = p.occlusion;
+    src.reverbSend = p.reverbSend;
+    src.priority = p.priority;
+    src.volumeVariation = p.volumeVariation;
+    src.pitchVariation = p.pitchVariation;
+    if (lua_istable(L, 3)) {
+        lua_rawgetfield(L, 3, "variants");
+        if (lua_istable(L, -1)) {
+            const int n = lua_objlen(L, -1);
+            for (int i = 1; i <= n; ++i) {
+                lua_rawgeti(L, -1, i);
+                if (lua_isstring(L, -1)) src.variants.emplace_back(lua_tostring(L, -1));
+                lua_pop(L, 1);
+            }
+        }
+        lua_pop(L, 1);
+    }
+    state(L).world.add<AudioSource>(e, std::move(src));
+    return 0;
 }
 
 int l_logInfo(lua_State* L) {
@@ -1227,6 +1387,7 @@ void ScriptEngine::Impl::open() {
         {"addScript", l_entityAddScript},
         {"addParticles", l_entityAddParticles},
         {"addNavAgent", l_entityAddNavAgent},
+        {"addAudioSource", l_entityAddAudioSource},
         {nullptr, nullptr},
     };
     static const luaL_Reg kQuat[] = {
@@ -1272,7 +1433,15 @@ void ScriptEngine::Impl::open() {
                                     {"stop", l_navStop},
                                     {"velocity", l_navVelocity},
                                     {nullptr, nullptr}};
-    static const luaL_Reg kAudio[] = {{"play", l_audioPlay}, {nullptr, nullptr}};
+    static const luaL_Reg kAudio[] = {{"play", l_audioPlay},
+                                      {"play3D", l_audioPlay3D},
+                                      {"stop", l_audioStop},
+                                      {"playing", l_audioPlaying},
+                                      {"setVoicePosition", l_audioSetVoicePosition},
+                                      {"setBusVolume", l_audioSetBusVolume},
+                                      {"busVolume", l_audioBusVolume},
+                                      {"setBusMuted", l_audioSetBusMuted},
+                                      {nullptr, nullptr}};
     static const luaL_Reg kParticles[] = {{"emit", l_particlesEmit},   {"play", l_particlesPlay},
                                           {"stop", l_particlesStop},   {"count", l_particlesCount},
                                           {"playing", l_particlesPlaying}, {nullptr, nullptr}};
