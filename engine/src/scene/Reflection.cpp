@@ -433,8 +433,10 @@ void registerBuiltinComponents() {
         .field("Enabled", &Collider::enabled)
         .field("Is Trigger", &Collider::isTrigger);
 
-    // Rigid-body physics (physics/PhysicsComponents.h). Hull and mesh geometry is
-    // built in code and not saved: a loaded ConvexHull / Mesh shape needs it set again.
+    // Rigid-body physics (physics/PhysicsComponents.h). Hull and mesh geometry is saved
+    // as a reference to where it came from (CollisionGeometry::source: a MeshLibrary
+    // name or a model path) and rebuilt on load; geometry built from raw points in
+    // code has no source and needs setting again after a load.
     reflect<RigidBody>("RigidBody")
         .category("Physics")
         .field("Type", &RigidBody::type, enumNames({"Static", "Dynamic", "Kinematic"}))
@@ -453,13 +455,52 @@ void registerBuiltinComponents() {
         .field("Allow Sleep", &RigidBody::allowSleep)
         .field("Lock Rotation", &RigidBody::lockRotation);
 
-    reflect<CollisionShape>("CollisionShape")
+    auto shapeBuilder = reflect<CollisionShape>("CollisionShape");
+    shapeBuilder
         .category("Physics")
         .field("Type", &CollisionShape::type, enumNames({"Box", "Sphere", "Capsule", "ConvexHull", "Mesh"}))
         .field("Half Extents", &CollisionShape::halfExtents, {.min = 0, .max = 1000, .speed = 0.01f, .tooltip = "Box only; multiplied by the entity scale"})
         .field("Radius", &CollisionShape::radius, {.min = 0, .max = 1000, .speed = 0.01f, .tooltip = "Sphere and capsule"})
         .field("Half Height", &CollisionShape::halfHeight, {.min = 0, .max = 1000, .speed = 0.01f, .tooltip = "Capsule: half the cylinder part"})
         .field("Offset", &CollisionShape::offset, {.speed = 0.01f});
+    {
+        const ComponentInfo* shapeInfo = &shapeBuilder.info();
+        shapeBuilder.json(
+                [shapeInfo](const CollisionShape& c, Json& out, const SerializeContext& ctx) {
+                    fieldsToJson(*shapeInfo, &c, out, ctx);
+                    if (c.geometry && !c.geometry->source.empty()) out["Geometry"] = c.geometry->source;
+                },
+                [shapeInfo](CollisionShape& c, const Json& in, const SerializeContext& ctx) {
+                    fieldsFromJson(*shapeInfo, &c, in, ctx);
+                    auto it = in.find("Geometry");
+                    if (it == in.end() || !it->is_string() || it->get<std::string>().empty()) return;
+                    c.geometry = CollisionShape::loadGeometry(it->get<std::string>(), ctx.meshes);
+                });
+    }
+
+    // A constraint between two bodies (physics/PhysicsComponents.h).
+    reflect<PhysicsJoint>("PhysicsJoint")
+        .category("Physics")
+        .field("Type", &PhysicsJoint::type, enumNames({"Fixed", "Hinge", "Slider", "Distance", "Point", "Cone"}))
+        .field("Other", &PhysicsJoint::other, {.tooltip = "The other body; none = the world"})
+        .field("Anchor", &PhysicsJoint::anchor, {.speed = 0.01f, .tooltip = "Pivot in this entity's local space"})
+        .field("Axis", &PhysicsJoint::axis, {.speed = 0.01f, .tooltip = "Hinge / slider / cone axis, local space"})
+        .field("Other Anchor", &PhysicsJoint::otherAnchor,
+               {.speed = 0.01f, .tooltip = "Distance: end on the other body (local), or a world point"})
+        .field("Limited", &PhysicsJoint::limited)
+        .field("Min Limit", &PhysicsJoint::minLimit, {.min = -180, .max = 0, .speed = 0.1f, .tooltip = "Hinge degrees / slider metres"})
+        .field("Max Limit", &PhysicsJoint::maxLimit, {.min = 0, .max = 180, .speed = 0.1f, .tooltip = "Hinge degrees / slider metres"})
+        .field("Motor", &PhysicsJoint::motor)
+        .field("Motor Speed", &PhysicsJoint::motorSpeed, {.speed = 0.1f, .tooltip = "Hinge degrees/s, slider m/s"})
+        .field("Motor Force", &PhysicsJoint::motorForce, {.min = 0, .max = 1.0e6f, .speed = 1.0f, .tooltip = "N m / N; 0 = unlimited"})
+        .field("Min Distance", &PhysicsJoint::minDistance, {.min = -1, .max = 1000, .speed = 0.01f, .tooltip = "Negative = distance when built"})
+        .field("Max Distance", &PhysicsJoint::maxDistance, {.min = -1, .max = 1000, .speed = 0.01f, .tooltip = "Negative = distance when built"})
+        .field("Spring Frequency", &PhysicsJoint::springFrequency, {.min = 0, .max = 100, .speed = 0.05f, .tooltip = "Distance: Hz, 0 = rigid"})
+        .field("Spring Damping", &PhysicsJoint::springDamping, {.min = 0, .max = 10, .speed = 0.01f})
+        .field("Cone Angle", &PhysicsJoint::coneAngle, {.min = 0, .max = 180, .speed = 0.2f, .tooltip = "Cone: degrees"})
+        .field("Break Force", &PhysicsJoint::breakForce, {.min = 0, .max = 1.0e7f, .speed = 1.0f, .tooltip = "Newtons; 0 = unbreakable"})
+        .field("Broken", &PhysicsJoint::broken, {.tooltip = "Set when it breaks; clear to rejoin"})
+        .field("Collide Connected", &PhysicsJoint::collideConnected);
 
     // Luau script run on the entity (scripting/ScriptEngine.h).
     reflect<Script>("Script").category("Gameplay").field(

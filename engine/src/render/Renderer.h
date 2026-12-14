@@ -16,6 +16,7 @@
 #include "core/Types.h"
 #include "math/Math.h"
 #include "render/Camera.h"
+#include "render/DebugLine.h"
 #include "render/Mesh.h"
 #include "render/MeshLibrary.h"
 #include "render/Overlay2D.h"
@@ -248,6 +249,11 @@ public:
     void drawSkinnedMesh(const Mesh& mesh, const mat4& model, const Material& material,
                          std::span<const mat4> skinMatrices);
     void addPointLight(const PointLight& light);
+    // World-space lines (debug drawing): unlit, 1 pixel wide, hidden behind scene
+    // geometry, drawn over the finished image (after post-processing, before the
+    // overlay) so they stay crisp. Colours are sRGB; alpha blends. Cleared each frame.
+    void drawLine(const vec3& a, const vec3& b, const vec4& color);
+    void drawLines(std::span<const DebugLine> lines);
     // Draw one emitter's particles (one instanced draw, after the transparent meshes,
     // blended, depth-tested without depth writes). The data is copied.
     void drawParticles(std::span<const ParticleInstance> particles, const ParticleDrawParams& params);
@@ -405,6 +411,10 @@ private:
     void passExposure(SDL_GPUCommandBuffer* cmd);
     void passComposite(SDL_GPUCommandBuffer* cmd);
     void passOverlay(SDL_GPUCommandBuffer* cmd, u32 overlayVertexCount);
+    // World-space debug lines (RendererLines.cpp).
+    void createLinePipeline();
+    void releaseLines();
+    void passLines(SDL_GPUCommandBuffer* cmd);
     void fullscreen(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipeline, const Target& dst,
                     std::initializer_list<SDL_GPUTexture*> textures, const void* uniforms, u32 uniformSize,
                     u32 dstLevel = 0, bool load = false, std::initializer_list<SDL_GPUSampler*> samplers = {});
@@ -564,6 +574,17 @@ private:
         u64 frame;
     };
     std::vector<Retired> m_retired; // resized targets, released a few frames later
+
+    struct LineVertex {
+        vec3 position;
+        vec4 color; // linear
+    };
+    std::vector<LineVertex> m_lineVertices;
+    SDL_GPUGraphicsPipeline* m_linePipeline = nullptr;
+    SDL_GPUBuffer* m_lineBuffer = nullptr;
+    u32 m_lineCapacity = 0;
+    SDL_GPUTransferBuffer* m_lineUpload = nullptr;
+    u32 m_lineUploadCapacity = 0;
 };
 
 } // namespace sd

@@ -46,6 +46,15 @@ std::string MeshLibrary::nameOf(const Mesh* mesh) const {
     return {};
 }
 
+const MeshData* MeshLibrary::data(const std::string& name) {
+    if (auto it = m_data.find(name); it != m_data.end()) return &it->second;
+    for (const BuiltIn& b : kBuiltIns)
+        if (name == b.name) return &m_data.emplace(name, b.make()).first->second;
+    return nullptr;
+}
+
+void MeshLibrary::setData(const std::string& name, MeshData data) { m_data[name] = std::move(data); }
+
 std::vector<std::string> MeshLibrary::names() const {
     std::vector<std::string> out;
     for (const BuiltIn& b : kBuiltIns) out.push_back(b.name);

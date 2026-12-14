@@ -1,7 +1,10 @@
 #include "physics/JoltInternal.h"
 #include "core/Log.h"
 #include "core/Profile.h"
+#include "assets/Assets.h"
 #include "render/Mesh.h"
+#include "render/MeshLibrary.h"
+#include "render/Model.h"
 
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Physics/Body/BodyLock.h>
@@ -137,6 +140,66 @@ CollisionShape CollisionShape::mesh(const MeshData& mesh) {
     return s;
 }
 
+std::shared_ptr<const CollisionGeometry> CollisionShape::loadGeometry(const std::string& source, MeshLibrary* library) {
+    // Model files are costly to parse: share the result while anything uses it.
+    static std::mutex mutex;
+    static std::unordered_map<std::string, std::weak_ptr<const CollisionGeometry>> models;
+    auto geometry = std::make_shared<CollisionGeometry>();
+    auto take = [&](const MeshData& data) {
+        geometry->points.reserve(geometry->points.size() + data.vertices.size());
+        for (const Vertex& v : data.vertices) geometry->points.push_back(v.position);
+        geometry->indices = data.indices;
+    };
+    if (source.rfind("mesh:", 0) == 0) {
+        const std::string name = source.substr(5);
+        MeshLibrary builtIns; // no GPU needed for the CPU copies of the built-ins
+        const MeshData* data = library ? library->data(name) : builtIns.data(name);
+        if (!data) {
+            SD_WARN("Physics: no CPU data for mesh '{}' (MeshLibrary::setData) for a collision shape", name);
+            return nullptr;
+        }
+        take(*data);
+    } else if (source.rfind("model:", 0) == 0) {
+        const std::string path = source.substr(6);
+        std::lock_guard lock(mutex);
+        if (auto it = models.find(path); it != models.end())
+            if (auto shared = it->second.lock()) return shared;
+        auto model = gltf::parseFile(assets::path(path));
+        if (!model || model->parts.empty()) {
+            SD_WARN("Physics: could not load model '{}' for a collision shape", path);
+            return nullptr;
+        }
+        MeshData merged;
+        for (const ModelData::Part& part : model->parts) merged.append(part.mesh, part.transform);
+        take(merged);
+        geometry->source = source;
+        models[path] = geometry;
+        return geometry;
+    } else {
+        SD_WARN("Physics: unknown collision geometry source '{}'", source);
+        return nullptr;
+    }
+    geometry->source = source;
+    return geometry;
+}
+
+namespace {
+CollisionShape geometryShape(std::shared_ptr<const CollisionGeometry> geometry, CollisionShape::Type type) {
+    CollisionShape s;
+    s.type = type == CollisionShape::Type::Mesh ? CollisionShape::Type::Mesh : CollisionShape::Type::ConvexHull;
+    s.geometry = std::move(geometry);
+    return s;
+}
+} // namespace
+
+CollisionShape CollisionShape::fromMesh(MeshLibrary& library, const std::string& name, Type type) {
+    return geometryShape(loadGeometry("mesh:" + name, &library), type);
+}
+
+CollisionShape CollisionShape::fromModel(const std::string& assetPath, Type type) {
+    return geometryShape(loadGeometry("model:" + assetPath, nullptr), type);
+}
+
 // --- Jolt runtime -------------------------------------------------------------------
 
 Runtime::Runtime() {
@@ -201,12 +264,47 @@ void ContactCollector::OnContactAdded(const JPH::Body& body1, const JPH::Body& b
     event.a = a;
     event.b = b;
 
+    if (recordPoints.load(std::memory_order_relaxed)) recordManifold(manifold);
     std::lock_guard lock(m_mutex);
     Pair& pair = m_pairs[key(body1.GetID(), body2.GetID())];
     if (pair.count++ == 0) {
         pair.a = a;
         pair.b = b;
         m_pending.push_back(event);
+    }
+}
+
+void ContactCollector::OnContactPersisted(const JPH::Body&, const JPH::Body&, const JPH::ContactManifold& manifold,
+                                          JPH::ContactSettings&) {
+    if (recordPoints.load(std::memory_order_relaxed)) recordManifold(manifold);
+}
+
+void ContactCollector::recordManifold(const JPH::ContactManifold& manifold) {
+    std::lock_guard lock(m_mutex);
+    for (JPH::uint i = 0; i < manifold.mRelativeContactPointsOn1.size() && m_points.size() < 4096; ++i)
+        m_points.push_back(fromJolt(JPH::Vec3(manifold.GetWorldSpaceContactPointOn1(i))));
+}
+
+void ContactCollector::drainPoints(std::vector<vec3>& out) {
+    std::lock_guard lock(m_mutex);
+    out.swap(m_points);
+    m_points.clear();
+}
+
+JPH::ValidateResult ContactCollector::OnContactValidate(const JPH::Body& body1, const JPH::Body& body2, JPH::RVec3Arg,
+                                                        const JPH::CollideShapeResult&) {
+    // Only written between steps, so reading without the lock is safe here.
+    if (!m_ignored.empty() && m_ignored.count(key(body1.GetID(), body2.GetID())))
+        return JPH::ValidateResult::RejectAllContactsForThisBodyPair;
+    return JPH::ValidateResult::AcceptAllContactsForThisBodyPair;
+}
+
+void ContactCollector::ignorePair(const JPH::BodyID& a, const JPH::BodyID& b, bool ignore) {
+    const u64 k = key(a, b);
+    if (ignore) {
+        ++m_ignored[k];
+    } else if (auto it = m_ignored.find(k); it != m_ignored.end() && --it->second <= 0) {
+        m_ignored.erase(it);
     }
 }
 
@@ -393,6 +491,7 @@ bool PhysicsWorld::Impl::createBody(Entity e, const Transform& t, const RigidBod
 void PhysicsWorld::Impl::removeBody(Entity e) {
     auto it = bodies.find(e);
     if (it == bodies.end()) return;
+    removeJointsOf(e); // constraints first: they point at the body
     bodyInterface().RemoveBody(it->second.id);
     bodyInterface().DestroyBody(it->second.id);
     bodies.erase(it);
@@ -431,6 +530,8 @@ PhysicsWorld::PhysicsWorld(World& world) : m_world(&world) {
     reg.on_destroy<RigidBody>().connect<&PhysicsWorld::onComponentRemoved>(*this);
     reg.on_destroy<CollisionShape>().connect<&PhysicsWorld::onComponentRemoved>(*this);
     reg.on_destroy<Transform>().connect<&PhysicsWorld::onComponentRemoved>(*this);
+    reg.on_construct<PhysicsJoint>().connect<&PhysicsWorld::onComponentAdded>(*this);
+    reg.on_destroy<PhysicsJoint>().connect<&PhysicsWorld::onJointRemoved>(*this);
 }
 
 PhysicsWorld::~PhysicsWorld() {
@@ -440,12 +541,28 @@ PhysicsWorld::~PhysicsWorld() {
     reg.on_destroy<RigidBody>().disconnect(this);
     reg.on_destroy<CollisionShape>().disconnect(this);
     reg.on_destroy<Transform>().disconnect(this);
+    reg.on_construct<PhysicsJoint>().disconnect(this);
+    reg.on_destroy<PhysicsJoint>().disconnect(this);
 }
 
 void PhysicsWorld::onComponentAdded(entt::registry&, entt::entity) { m_dirty = true; }
 
 void PhysicsWorld::onComponentRemoved(entt::registry&, entt::entity e) {
     if (m_impl) m_impl->removeBody(e);
+}
+
+void PhysicsWorld::onJointRemoved(entt::registry&, entt::entity e) {
+    if (m_impl) m_impl->removeJoint(e);
+}
+
+Transform PhysicsWorld::bodyTransform(Entity e, const Transform& local, bool* parented) const {
+    if (parented) *parented = false;
+    const Parent* p = m_world->registry().try_get<Parent>(e);
+    if (!p || p->value == kNullEntity || !m_world->valid(p->value)) return local;
+    if (parented) *parented = true;
+    Transform t = Transform::fromMatrix(m_world->worldMatrix(e));
+    t.rotation = glm::normalize(t.rotation);
+    return t;
 }
 
 PhysicsWorld::Impl& PhysicsWorld::impl() {
@@ -473,16 +590,30 @@ void PhysicsWorld::syncBodies(float dt, bool full) {
     JPH::BodyInterface& bodies = im.bodyInterface();
 
     int added = 0;
-    for (auto [e, t, rb, shape] : view.each()) {
+    for (auto [e, local, rb, shape] : view.each()) {
+        bool parented = false;
+        Transform t = bodyTransform(e, local, &parented);
+        if (parented && rb.type == RigidBody::Type::Dynamic) {
+            // Simulated bodies live in world space: take it out of the hierarchy.
+            SD_WARN("Physics: Dynamic body '{}' has a Parent; detaching it (world pose kept)",
+                    m_world->has<Name>(e) ? m_world->get<Name>(e).value : std::to_string(entt::to_integral(e)));
+            m_world->setParent(e, kNullEntity, true);
+            t = local;
+            parented = false;
+        }
         BodyRecord* rec = im.find(e);
         if (rec && full && needsRebuild(*rec, t, rb, shape)) {
             im.removeBody(e);
             rec = nullptr;
         }
         if (!rec) {
-            if (im.createBody(e, t, rb, shape)) ++added;
+            if (im.createBody(e, t, rb, shape)) {
+                ++added;
+                im.bodies[e].parented = parented;
+            }
             continue;
         }
+        rec->parented = parented;
         if (!full) continue;
 
         if (!(rec->body == rb)) im.applySettings(*rec, rb);
@@ -507,11 +638,13 @@ void PhysicsWorld::syncBodies(float dt, bool full) {
     }
     // Many new bodies at once (a level load): rebuild the broad phase tree once.
     if (added >= 32) im.system.OptimizeBroadPhase();
+    syncJoints(full);
 }
 
 void PhysicsWorld::step(float dt) {
     SD_PROFILE_SCOPE("Physics step");
     m_contacts.clear();
+    m_jointBreaks.clear();
     m_lastStepMs = 0.0f;
     if (!(dt > 0.0f)) return;
     const auto start = std::chrono::steady_clock::now();
@@ -520,7 +653,9 @@ void PhysicsWorld::step(float dt) {
     if (!m_impl) return;
     Impl& im = *m_impl;
 
+    im.contacts.recordPoints.store(m_debugDraw, std::memory_order_relaxed);
     im.system.Update(dt, 1, &im.tempAllocator, im.runtime->jobs.get());
+    im.contacts.drainPoints(im.contactPoints);
 
     // Write the simulated poses back: every awake body, plus those that fell asleep
     // during this step.
@@ -534,7 +669,7 @@ void PhysicsWorld::step(float dt) {
         const Entity e = toEntity(bodies.GetUserData(id));
         BodyRecord* rec = e == kNullEntity ? nullptr : im.find(e);
         if (!rec || rec->id != id || rec->body.type == RigidBody::Type::Static) continue;
-        if (rec->kinematicMoving) continue; // its Transform already is the target
+        if (rec->kinematicMoving || rec->parented) continue; // its Transform already is the target
         Transform* t = reg.try_get<Transform>(e);
         if (!t) continue;
         JPH::RVec3 position;
@@ -547,6 +682,7 @@ void PhysicsWorld::step(float dt) {
     }
 
     im.contacts.drain(m_contacts);
+    checkJointBreaks(dt);
     m_lastStepMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
 
     if (m_contactCallback) {
@@ -554,6 +690,12 @@ void PhysicsWorld::step(float dt) {
         for (size_t i = 0; i < m_contacts.size(); ++i) {
             const ContactEvent event = m_contacts[i];
             m_contactCallback(event);
+        }
+    }
+    if (m_breakCallback) {
+        for (size_t i = 0; i < m_jointBreaks.size(); ++i) {
+            const JointBreakEvent event = m_jointBreaks[i];
+            m_breakCallback(event);
         }
     }
 }
@@ -643,12 +785,13 @@ void PhysicsWorld::teleport(Entity e, const Transform& t) {
     if (!m_world->valid(e)) return;
     m_world->setTransformImmediate(e, t);
     SD_PHYSICS_BODY(rec, e);
-    if (rec->scale != t.scale) return; // the next step rebuilds the body at the new size
-    m_impl->bodyInterface().SetPositionAndRotation(rec->id, toJolt(t.position), toJolt(t.rotation),
+    const Transform w = bodyTransform(e, t);
+    if (rec->scale != w.scale) return; // the next step rebuilds the body at the new size
+    m_impl->bodyInterface().SetPositionAndRotation(rec->id, toJolt(w.position), toJolt(w.rotation),
                                                    rec->body.type == RigidBody::Type::Static ? JPH::EActivation::DontActivate
                                                                                              : JPH::EActivation::Activate);
-    rec->position = t.position;
-    rec->rotation = t.rotation;
+    rec->position = w.position;
+    rec->rotation = w.rotation;
 }
 
 void PhysicsWorld::wake(Entity e) {
