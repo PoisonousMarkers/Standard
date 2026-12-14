@@ -172,7 +172,7 @@ mat4 World::interpolatedWorldMatrix(Entity e, float alpha) const {
     mat4 m(1.0f);
     for (int depth = 0; depth < 1024 && e != kNullEntity; ++depth) {
         if (const auto* t = m_registry.try_get<Transform>(e)) {
-            const auto* prev = m_registry.try_get<PreviousTransform>(e);
+            const auto* prev = m_registry.all_of<NoInterpolation>(e) ? nullptr : m_registry.try_get<PreviousTransform>(e);
             m = (prev ? Transform::lerp(prev->value, *t, alpha) : *t).matrix() * m;
         }
         e = parent(e);
@@ -222,49 +222,55 @@ void World::setActive(Entity e, bool active) {
     if (auto* model = m_registry.try_get<ModelRenderer>(e)) model->visible = active;
     if (auto* light = m_registry.try_get<PointLightComponent>(e)) light->enabled = active;
     if (auto* col = m_registry.try_get<Collider>(e)) col->enabled = active;
+    if (auto* extra = m_registry.try_get<ExtraColliders>(e))
+        for (Collider& c : extra->shapes) c.enabled = active;
 }
 
 RayHit World::raycast(const Ray& ray, float maxDistance, u32 layerMask, Entity ignore, bool includeTriggers) const {
     RayHit best;
     float bestDistance = maxDistance;
-    for (auto [e, local, c] : m_registry.view<const Transform, const Collider>().each()) {
-        if (!c.enabled || (c.layer & layerMask) == 0 || e == ignore) continue;
-        if (c.isTrigger && !includeTriggers) continue;
-        if (pendingDestroy(e)) continue;
-        const Transform t = colliderTransform(e, local);
+    forEachCollider([&](Entity e, const Collider& c) {
+        if (!c.enabled || (c.layer & layerMask) == 0 || e == ignore) return;
+        if (c.isTrigger && !includeTriggers) return;
+        if (pendingDestroy(e)) return;
+        const Transform t = colliderTransform(e, m_registry.get<Transform>(e));
 
         float distance = 0.0f;
         vec3 normal{0.0f};
         if (c.shape == Collider::Shape::Box) {
-            if (!rayBox(ray, colliderBox(t, c), distance, normal)) continue;
+            if (!rayBox(ray, colliderBox(t, c), distance, normal)) return;
         } else {
             Sphere s = colliderSphere(t, c);
             auto hit = geom::raycast(ray, s);
-            if (!hit) continue;
+            if (!hit) return;
             distance = *hit;
             normal = distance > 0.0f ? (ray.origin + ray.direction * distance - s.center) / s.radius : -ray.direction;
         }
-        if (distance > bestDistance || (best && distance >= bestDistance)) continue;
+        if (distance > bestDistance || (best && distance >= bestDistance)) return;
         bestDistance = distance;
         best.entity = e;
         best.distance = distance;
         best.point = ray.origin + ray.direction * distance;
         best.normal = normal;
-    }
+        best.layer = c.layer;
+    });
     return best;
 }
 
 std::vector<Entity> World::overlapSphere(const Sphere& s, u32 layerMask, bool includeTriggers) const {
     std::vector<Entity> result;
-    for (auto [e, local, c] : m_registry.view<const Transform, const Collider>().each()) {
-        if (!c.enabled || (c.layer & layerMask) == 0) continue;
-        if (c.isTrigger && !includeTriggers) continue;
-        if (pendingDestroy(e)) continue;
-        const Transform t = colliderTransform(e, local);
+    forEachCollider([&](Entity e, const Collider& c) {
+        if (!c.enabled || (c.layer & layerMask) == 0) return;
+        if (c.isTrigger && !includeTriggers) return;
+        if (pendingDestroy(e)) return;
+        const Transform t = colliderTransform(e, m_registry.get<Transform>(e));
         bool hit = c.shape == Collider::Shape::Box ? geom::overlaps(s, colliderBox(t, c))
                                                    : geom::overlaps(s, colliderSphere(t, c));
-        if (hit) result.push_back(e);
-    }
+        // An entity with several overlapping shapes is listed once.
+        if (hit && (result.empty() || result.back() != e) &&
+            std::find(result.begin(), result.end(), e) == result.end())
+            result.push_back(e);
+    });
     return result;
 }
 
@@ -277,9 +283,14 @@ AABB World::colliderBounds(Entity e) const {
     if (!valid(e)) return {};
     const Collider* c = m_registry.try_get<Collider>(e);
     if (!c) return {};
+    return colliderBounds(e, *c);
+}
+
+AABB World::colliderBounds(Entity e, const Collider& c) const {
+    if (!valid(e)) return {};
     const Transform t = colliderTransform(e, m_registry.get<Transform>(e));
-    if (c->shape == Collider::Shape::Box) return colliderBox(t, *c);
-    Sphere s = colliderSphere(t, *c);
+    if (c.shape == Collider::Shape::Box) return colliderBox(t, c);
+    Sphere s = colliderSphere(t, c);
     return AABB::fromCenterHalf(s.center, vec3(s.radius));
 }
 

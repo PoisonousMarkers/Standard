@@ -8,6 +8,7 @@
 #include "render/Renderer.h"
 #include <entt/entity/entity.hpp>
 #include <string>
+#include <vector>
 
 namespace sd {
 
@@ -95,5 +96,17 @@ struct Collider {
         return c;
     }
 };
+
+// More collision shapes on the same entity, for when one Collider isn't enough
+// (e.g. a blocker box plus a larger interactable box). Queries treat each shape
+// like a Collider on this entity; RayHit::layer tells which layer was hit.
+struct ExtraColliders {
+    std::vector<Collider> shapes;
+};
+
+// Tag: render this entity at its current transform instead of interpolating
+// between fixed steps. Use it for objects moved every frame in Scene::update
+// (held items, things attached to the camera) so they don't lag or smear.
+struct NoInterpolation {};
 
 } // namespace sd

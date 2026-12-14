@@ -26,6 +26,7 @@ struct RayHit {
     float distance = 0.0f;
     vec3 point{0.0f};
     vec3 normal{0.0f}; // surface normal at the hit, pointing back toward the ray origin side
+    u32 layer = 0;     // layer of the shape that was hit
     explicit operator bool() const { return entity != kNullEntity; }
 };
 
@@ -46,7 +47,8 @@ public:
     bool pendingDestroy(Entity e) const;
     size_t size() const;
 
-    template <typename T, typename... Args> T& add(Entity e, Args&&... args) {
+    // Returns a reference to the component (void for empty tag types such as NoInterpolation).
+    template <typename T, typename... Args> decltype(auto) add(Entity e, Args&&... args) {
         return m_registry.emplace_or_replace<T>(e, std::forward<Args>(args)...);
     }
     template <typename T> void remove(Entity e) { m_registry.remove<T>(e); }
@@ -106,6 +108,16 @@ public:
     // World-space bounds of an entity's collider (for a sphere: the box around it).
     // Returns an empty box at the origin if the entity has no Collider.
     AABB colliderBounds(Entity e) const;
+    // World-space bounds of one shape of an entity (its Collider or an ExtraColliders entry).
+    AABB colliderBounds(Entity e, const Collider& shape) const;
+
+    // Calls fn(Entity, const Collider& shape) for every shape: each Collider and each
+    // ExtraColliders entry. Includes disabled shapes and triggers; filter in fn.
+    template <typename Fn> void forEachCollider(Fn&& fn) const {
+        for (auto [e, c] : m_registry.view<const Collider>().each()) fn(e, c);
+        for (auto [e, extra] : m_registry.view<const ExtraColliders>().each())
+            for (const Collider& c : extra.shapes) fn(e, c);
+    }
 
     entt::registry& registry() { return m_registry; }
     const entt::registry& registry() const { return m_registry; }
