@@ -1,10 +1,12 @@
 // Asset thumbnails: see Thumbnails.h.
 #include "Thumbnails.h"
+#include "AudioTools.h"
 #include "Editor.h"
 #include "MaterialEditor.h"
 #include <nlohmann/json.hpp>
 #include <stb_image_write.h>
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -78,6 +80,12 @@ Image fitImage(const Image& src, u32 size) {
 bool Thumbnails::supports(const std::string& fileName) {
     if (isMeshKey(fileName)) return true;
     const AssetKind kind = assetKind(fileName);
+    if (kind == AssetKind::Sound) { // waveforms of WAV files (the only format Audio reads)
+        const size_t dot = fileName.find_last_of('.');
+        std::string ext = dot == std::string::npos ? std::string() : fileName.substr(dot);
+        for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return ext == ".wav";
+    }
     return kind == AssetKind::Model || kind == AssetKind::Prefab || kind == AssetKind::Texture || kind == AssetKind::Material;
 }
 
@@ -238,6 +246,11 @@ Image Thumbnails::render(const std::string& absolutePath) {
     }
     case AssetKind::Prefab: return renderPrefab(absolutePath);
     case AssetKind::Texture: return renderImage(absolutePath);
+    case AssetKind::Sound: {
+        // A waveform in the sound colour of the asset browser (AudioTools.cpp).
+        SoundRef sound = m_editor.app().audio().loadFile(absolutePath);
+        return sound ? soundWaveformImage(*sound, kSize, kSize, vec4(0.93f, 0.45f, 0.52f, 1.0f)) : Image{};
+    }
     case AssetKind::Material: {
         Material material;
         return loadMaterialAsset(m_editor, absolutePath, material) ? renderMaterial(material) : Image{};

@@ -10,6 +10,7 @@ namespace sd {
 namespace {
 using OJson = nlohmann::ordered_json;
 constexpr const char* kQualityNames[] = {"Low", "Medium", "High", "Ultra"};
+constexpr const char* kBusKeys[] = {"master", "music", "ambience", "sfx", "voice"}; // audio/Mixer.h busName()
 } // namespace
 
 bool ProjectSettings::layersCollide(int a, int b) const {
@@ -64,6 +65,11 @@ void ProjectSettings::toJson(OJson& out) const {
     fieldsToJson(renderSettingsInfo(), &this->render, fields, {});
     for (auto it = fields.begin(); it != fields.end(); ++it) render[it.key()] = it.value();
     out["render"] = std::move(render);
+    OJson audio = OJson::object();
+    OJson buses = OJson::object();
+    for (size_t i = 0; i < busVolumes.size(); ++i) buses[kBusKeys[i]] = busVolumes[i];
+    audio["busVolumes"] = std::move(buses);
+    out["audio"] = std::move(audio);
 }
 
 void ProjectSettings::fromJson(const OJson& in, std::vector<std::string>* errors) {
@@ -110,6 +116,13 @@ void ProjectSettings::fromJson(const OJson& in, std::vector<std::string>* errors
                 if (q->get<std::string>() == kQualityNames[i]) render.quality = static_cast<Quality>(i);
         fieldsFromJson(renderSettingsInfo(), &render, *rit, {});
     }
+    if (auto ait = in.find("audio"); ait != in.end() && ait->is_object())
+        if (auto bit = ait->find("busVolumes"); bit != ait->end() && bit->is_object())
+            for (size_t i = 0; i < busVolumes.size(); ++i)
+                if (auto v = bit->find(kBusKeys[i]); v != bit->end()) {
+                    if (v->is_number() && v->get<double>() >= 0.0 && v->get<double>() <= 16.0) busVolumes[i] = v->get<float>();
+                    else error(std::string("audio.busVolumes.") + kBusKeys[i] + ": expected a volume (0..16)");
+                }
 }
 
 bool ProjectSettings::save(const std::string& path) const {

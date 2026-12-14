@@ -719,6 +719,13 @@ void Audio::update(float dt) {
             if (m_slotSounds[s] && !m_mixer->slotBusy(static_cast<int>(s))) released.push_back(std::move(m_slotSounds[s]));
         m_peak = std::max(m_mixer->peak(), m_peak * std::exp(-3.0f * dt));
         m_limiterGain = m_mixer->limiterGain();
+        const Mixer::BusLevels levels = m_mixer->takeBusLevels();
+        const float fall = std::exp(-3.0f * dt), blend = 1.0f - std::exp(-dt / 0.3f);
+        for (size_t b = 0; b < static_cast<size_t>(kBusCount); ++b) {
+            BusMeter& m = m_busMeters[b];
+            m.peak = std::max(levels.peak[b], m.peak * fall);
+            if (levels.frames > 0) m.rms += (std::sqrt(levels.meanSquare[b]) - m.rms) * blend;
+        }
     }
     m_voices.erase(std::remove_if(m_voices.begin(), m_voices.end(), [](const Voice& v) { return v.finished; }),
                    m_voices.end());

@@ -179,6 +179,10 @@ bool drawViewportToolbar(Editor& ed, ImVec2 pos, ImVec2 size) {
             ImGui::SetItemTooltip("Anchor, axis and limits of the selected PhysicsJoints");
             ImGui::MenuItem(ICON_FA_BONE "  Bones", nullptr, &v.showBones);
             ImGui::SetItemTooltip("Skeletons of the selected skinned models, in the pose shown (animation preview included)");
+            ImGui::MenuItem(ICON_FA_VOLUME_HIGH "  Audio", nullptr, &v.showAudio);
+            ImGui::SetItemTooltip("AudioSource icons (click to select), the selected sources' min / max distance\nand ReverbZone shapes with their blend distance");
+            ImGui::MenuItem(ICON_FA_ROUTE "  Navmesh", nullptr, &v.showNavMesh);
+            ImGui::SetItemTooltip("The baked navmesh: walkable area and its edges (Navigation panel bakes it)");
             ImGui::MenuItem(ICON_FA_EXPAND "  Selection Outline", nullptr, &v.showOutline);
             ImGui::SetNextItemWidth(150.0f * s);
             ImGui::SliderFloat("Icon size", &v.iconScale, 0.5f, 2.0f, "x%.2g", ImGuiSliderFlags_AlwaysClamp);
@@ -271,7 +275,9 @@ bool drawViewportToolbar(Editor& ed, ImVec2 pos, ImVec2 size) {
                                  {"Num 5", "Orthographic on / off"},
                                  {"Ctrl+1..9 / 1..9", "Save / recall a camera bookmark"},
                                  {"End", "Drop the selection to the floor"},
-                                 {"Ctrl+Shift + drag gizmo", "Snap to surface"}};
+                                 {"Ctrl+Shift + drag gizmo", "Snap to surface"},
+                                 {"V + drag move gizmo", "Snap a vertex onto the vertex under the cursor"},
+                                 {"Ctrl+Shift+G", "Snap the selection to the grid"}};
         if (ImGui::BeginTable("##keys", 2, ImGuiTableFlags_SizingFixedFit)) {
             for (auto& r : rows) {
                 ImGui::TableNextRow();

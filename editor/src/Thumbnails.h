@@ -7,6 +7,7 @@
 //     own that never touches the viewport's frame);
 //   - images (.png / .jpg / .tga / .bmp) are scaled down;
 //   - material assets (.material.json) are a sphere with the material.
+//   - sounds (.wav) are their waveform (AudioTools.cpp).
 //
 // Thumbnails are made a few per frame, inside a time budget, so a folder with hundreds
 // of models never stalls the UI: get() returns nullptr until the image is ready and

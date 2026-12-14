@@ -358,3 +358,41 @@ TEST_CASE("navigation: NavAgent reflection round trip") {
     CHECK(a == b);
     CHECK(components().find("NavMeshSource"));
 }
+
+TEST_CASE("navigation: time-sliced build matches build() and keeps the old navmesh until done") {
+    Scene scene;
+    buildLevel(scene.world());
+    Navigation& nav = scene.navigation();
+    NavMeshSettings s;
+    s.tileSize = 16; // several tiles, so it takes several steps
+    REQUIRE(nav.build(s));
+    const size_t polys = nav.polygonCount();
+    std::vector<vec3> tris;
+    nav.debugTriangles(tris);
+    CHECK(!tris.empty());
+    CHECK(tris.size() % 3 == 0);
+
+    nav.clear();
+    REQUIRE(nav.beginBuild(s));
+    CHECK(nav.building());
+    CHECK(nav.buildProgress() == doctest::Approx(0.0f));
+    int steps = 0;
+    while (!nav.buildStep(0.0f)) { // one tile per step
+        ++steps;
+        CHECK_FALSE(nav.hasNavMesh()); // not until the end
+        CHECK(nav.buildProgress() > 0.0f);
+        CHECK(nav.buildProgress() < 1.0f);
+    }
+    CHECK(steps > 1);
+    CHECK_FALSE(nav.building());
+    CHECK(nav.buildSucceeded());
+    CHECK(nav.polygonCount() == polys);
+    CHECK(!nav.findPath({-5.0f, 0.0f, -5.0f}, {5.0f, 0.0f, 5.0f}).empty());
+
+    // A cancelled rebuild leaves the navmesh as it was.
+    REQUIRE(nav.beginBuild(s));
+    nav.buildStep(0.0f);
+    nav.cancelBuild();
+    CHECK_FALSE(nav.building());
+    CHECK(nav.polygonCount() == polys);
+}
