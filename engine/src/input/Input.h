@@ -51,6 +51,12 @@ public:
     bool pressed(MouseButton b) const { return !m_mouseBlocked && rawPressed(b); }
     bool released(MouseButton b) const { return !m_mouseBlocked && rawReleased(b); }
 
+    // Gamepad buttons (SDL_GamepadButton, e.g. SDL_GAMEPAD_BUTTON_SOUTH), from any connected pad.
+    // (InputMap uses these int forms; they map onto the per-pad API below.)
+    bool gamepadHeld(int button) const { return held(static_cast<GamepadButton>(button)); }
+    bool gamepadPressed(int button) const { return pressed(static_cast<GamepadButton>(button)); }
+    bool gamepadReleased(int button) const { return released(static_cast<GamepadButton>(button)); }
+
     vec2 mousePosition() const { return m_mousePos; }
     vec2 mouseDelta() const { return m_mouseDelta; }
     float wheelDelta() const { return m_mouseBlocked ? 0.0f : m_wheel; }

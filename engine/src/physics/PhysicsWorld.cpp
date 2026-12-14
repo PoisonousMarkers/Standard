@@ -567,7 +567,10 @@ Transform PhysicsWorld::bodyTransform(Entity e, const Transform& local, bool* pa
 }
 
 PhysicsWorld::Impl& PhysicsWorld::impl() {
-    if (!m_impl) m_impl = std::make_shared<Impl>(m_gravity);
+    if (!m_impl) {
+        m_impl = std::make_shared<Impl>(m_gravity);
+        m_impl->groupFilter->matrix = m_layerMatrix;
+    }
     return *m_impl;
 }
 
@@ -579,6 +582,11 @@ std::shared_ptr<PhysicsWorld::Impl> PhysicsWorld::sharedImpl() {
 void PhysicsWorld::setGravity(const vec3& g) {
     m_gravity = g;
     if (m_impl) m_impl->system.SetGravity(toJolt(g));
+}
+
+void PhysicsWorld::setLayerCollisionMatrix(const std::array<u32, 32>& matrix) {
+    m_layerMatrix = matrix;
+    if (m_impl) m_impl->groupFilter->matrix = matrix; // the filter is asked at every contact: applies to existing bodies too
 }
 
 void PhysicsWorld::sync() { syncBodies(0.0f, false); }
