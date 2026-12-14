@@ -10,6 +10,7 @@
 //
 // Panels (Panels.cpp, Viewport.cpp) get the Editor& and use the public API below.
 #include <Standard.h>
+#include "gameplay/GameData.h"
 #include "scene/Reflection.h"
 #include "scene/SceneFile.h"
 #include <deque>
@@ -37,6 +38,8 @@ struct EditorOptions {
     std::string capturePath;
     // Simulated clicks for automated tests: press Play after N frames (0 = off).
     int autoPlayAfterFrames = 0;
+    // Windows to bring to the front after the first frames ("Game Data,Inspector"), for captures.
+    std::string focusWindow;
     // Called once after the first scene is open (e.g. to build a sample scene).
     std::function<void(class Editor&)> onStart;
 };
@@ -89,6 +92,15 @@ public:
     bool saveScene();                        // to scenePath(); asks for a name if unsaved
     bool saveSceneAs(const std::string& path);
     void requestSaveAs() { m_showSaveAs = true; }
+
+    // --- Project game data (<project>/data: items, npcs, sequences) ---
+    // Loaded when the editor starts, saved with the scene (when it changed), and
+    // part of every undo snapshot. Edit it like the world: recordUndo() first,
+    // then change it, then markDirty().
+    GameData& gameData() { return m_data; }
+    bool reloadGameData();        // from disk; errors go to the console
+    bool saveGameData();          // writes <project>/data if it changed since load / save
+    bool gameDataChanged() const; // differs from what is on disk
 
     // --- Undo ---
     // Call BEFORE changing the world or settings. It records the current state
@@ -190,7 +202,11 @@ private:
     Entity m_focusRequest = kNullEntity;
     std::string m_clipboard;
 
-    std::vector<std::string> m_undo, m_redo; // JSON snapshots
+    GameData m_data;
+    std::string m_dataSaved; // m_data as JSON when last loaded / saved
+    std::string dataJson() const;
+
+    std::vector<std::string> m_undo, m_redo; // JSON snapshots {"scene":..., "data":...}
     std::vector<std::string> m_undoLabels, m_redoLabels;
     std::string m_undoMergeKey;
 
@@ -227,6 +243,18 @@ void drawConsole(Editor& ed);
 void drawSceneSettings(Editor& ed);
 void drawStats(Editor& ed);
 void drawRenderSettings(Editor& ed);
+void drawGameData(Editor& ed);  // GameDataPanel.cpp
+void drawFlags(Editor& ed);     // GameDataPanel.cpp: the running game's flags and inventory
+// Game Data window tab to show next ("Items", "NPCs", "Sequences"), e.g. for captures.
+void requestGameDataTab(const std::string& tab);
+
+// Extra inspector drawing for a component whose data isn't plain fields (rules,
+// action lists...). Called after the reflected fields, inside the component's
+// section. Register once at startup; a second call for the same name replaces it.
+using ComponentInspectorFn = std::function<void(Editor&, Entity, void* component)>;
+void registerComponentInspector(const std::string& componentName, ComponentInspectorFn fn);
+// Inspectors for the engine's gameplay components (GameplayWidgets.cpp).
+void registerGameplayInspectors();
 
 // Window names, shared by the dock layout and the View menu.
 inline constexpr const char* kViewportWindow = "Viewport";
@@ -237,6 +265,8 @@ inline constexpr const char* kConsoleWindow = "Console";
 inline constexpr const char* kSceneWindow = "Scene";
 inline constexpr const char* kStatsWindow = "Stats";
 inline constexpr const char* kRenderWindow = "Render";
+inline constexpr const char* kGameDataWindow = "Game Data";
+inline constexpr const char* kFlagsWindow = "Flags";
 
 // Console log capture (Panels.cpp): installs an spdlog sink that keeps the last
 // few thousand lines.
@@ -246,7 +276,7 @@ std::mutex& capturedLogMutex(); // hold while reading capturedLog()
 
 // Visibility toggles for the View menu.
 struct PanelVisibility {
-    bool hierarchy = true, inspector = true, assets = true, console = true, scene = true, stats = false, render = true;
+    bool hierarchy = true, inspector = true, assets = true, console = true, scene = true, stats = false, render = true, gameData = true, flags = true;
 };
 PanelVisibility& panels();
 

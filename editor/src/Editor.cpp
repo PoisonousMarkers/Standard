@@ -1,4 +1,5 @@
 #include "Editor.h"
+#include "gameplay/GameplayComponents.h"
 #include "rhi/GpuDevice.h"
 #include "scene/SceneRegistry.h"
 #include <SDL3/SDL.h>
@@ -59,6 +60,9 @@ void Editor::onAttach(Application& app) {
     fs::create_directories(m_options.projectDir, ec);
     assets::setRoot(m_options.projectDir); // play mode loads sounds etc. from the project
     SD_INFO("Editor project folder: {}", m_options.projectDir);
+    registerGameplayComponents();
+    registerGameplayInspectors();
+    reloadGameData();
 
     IMGUI_CHECKVERSION();
     m_imgui = ImGui::CreateContext();
@@ -297,8 +301,45 @@ bool Editor::saveSceneAs(const std::string& path) {
         return false;
     }
     m_scenePath = full;
-    m_dirty = false;
     SD_INFO("Saved scene {}", full);
+    if (!saveGameData()) return false; // stays dirty: the data still needs saving
+    m_dirty = false;
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// Game data
+// ---------------------------------------------------------------------------
+
+std::string Editor::dataJson() const {
+    Json j;
+    m_data.toJson(j);
+    return j.dump();
+}
+
+bool Editor::reloadGameData() {
+    std::vector<std::string> errors;
+    GameData data;
+    bool ok = data.load(m_options.projectDir, &errors);
+    for (const std::string& e : errors) SD_ERROR("Game data: {}", e);
+    m_data = std::move(data);
+    m_dataSaved = dataJson();
+    SD_INFO("Game data: {} items, {} npcs, {} sequences", m_data.items.size(), m_data.npcs.size(), m_data.sequences.size());
+    for (const std::string& problem : m_data.lint()) SD_WARN("Game data: {}", problem);
+    return ok;
+}
+
+bool Editor::gameDataChanged() const { return dataJson() != m_dataSaved; }
+
+bool Editor::saveGameData() {
+    std::string now = dataJson();
+    if (now == m_dataSaved) return true;
+    if (!m_data.save(m_options.projectDir)) {
+        SD_ERROR("Could not save game data to {}data", m_options.projectDir);
+        return false;
+    }
+    m_dataSaved = std::move(now);
+    SD_INFO("Saved game data to {}data", m_options.projectDir);
     return true;
 }
 
@@ -308,14 +349,31 @@ bool Editor::saveSceneAs(const std::string& path) {
 
 std::string Editor::snapshot() {
     World& editWorld = m_editScene ? m_editScene->world() : world();
-    return sceneToString(editWorld, m_settings, serializeContext());
+    Json j = Json::object();
+    j["scene"] = sceneToJson(editWorld, m_settings, serializeContext());
+    Json data;
+    m_data.toJson(data);
+    j["data"] = std::move(data);
+    return j.dump();
 }
 
-void Editor::restoreSnapshot(const std::string& json) {
+void Editor::restoreSnapshot(const std::string& text) {
     World& w = world();
     w.clear();
-    SceneResult r = sceneFromString(json, w, &m_settings, serializeContext());
+    Json json = Json::parse(text, nullptr, false);
+    if (json.is_discarded() || !json.is_object() || !json.contains("scene")) {
+        SD_ERROR("Undo failed: broken snapshot");
+        return;
+    }
+    SceneResult r = sceneFromJson(json["scene"], w, &m_settings, serializeContext());
     if (!r) SD_ERROR("Undo failed: {}", r.error);
+    if (auto it = json.find("data"); it != json.end()) {
+        std::vector<std::string> errors;
+        GameData data;
+        data.fromJson(*it, &errors);
+        for (const std::string& e : errors) SD_WARN("Undo: game data: {}", e);
+        m_data = std::move(data);
+    }
     if (!isSelectedValid()) m_selected = kNullEntity;
     m_dirty = true;
 }
@@ -594,6 +652,21 @@ void Editor::onFrame(float dt) {
     if (panels().console) drawConsole(*this);
     if (panels().stats) drawStats(*this);
     if (panels().render) drawRenderSettings(*this);
+    if (panels().gameData) drawGameData(*this);
+    if (panels().flags) drawFlags(*this);
+    if (!m_options.focusWindow.empty() && m_frames >= 2) {
+        // Comma-separated: one per frame, each brought to the front of its dock node.
+        size_t index = static_cast<size_t>(m_frames - 2), start = 0;
+        for (size_t i = 0; i < index && start != std::string::npos; ++i) {
+            start = m_options.focusWindow.find(',', start);
+            if (start != std::string::npos) ++start;
+        }
+        if (start != std::string::npos) {
+            size_t comma = m_options.focusWindow.find(',', start);
+            std::string name = m_options.focusWindow.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
+            if (!name.empty()) ImGui::SetWindowFocus(name.c_str());
+        }
+    }
     if (m_showDemo) ImGui::ShowDemoWindow(&m_showDemo);
     drawSaveAsPopup();
     drawDiscardPopup();
@@ -765,7 +838,7 @@ void Editor::drawDockspace() {
         ImGuiID main = dockId;
         ImGuiID left = ImGui::DockBuilderSplitNode(main, ImGuiDir_Left, 0.18f, nullptr, &main);
         ImGuiID right = ImGui::DockBuilderSplitNode(main, ImGuiDir_Right, 0.26f, nullptr, &main);
-        ImGuiID bottom = ImGui::DockBuilderSplitNode(main, ImGuiDir_Down, 0.28f, nullptr, &main);
+        ImGuiID bottom = ImGui::DockBuilderSplitNode(main, ImGuiDir_Down, 0.32f, nullptr, &main);
         ImGui::DockBuilderDockWindow(kHierarchyWindow, left);
         ImGui::DockBuilderDockWindow(kInspectorWindow, right);
         ImGui::DockBuilderDockWindow(kSceneWindow, right);
@@ -773,6 +846,8 @@ void Editor::drawDockspace() {
         ImGui::DockBuilderDockWindow(kAssetsWindow, bottom);
         ImGui::DockBuilderDockWindow(kConsoleWindow, bottom);
         ImGui::DockBuilderDockWindow(kStatsWindow, bottom);
+        ImGui::DockBuilderDockWindow(kGameDataWindow, bottom);
+        ImGui::DockBuilderDockWindow(kFlagsWindow, right);
         ImGui::DockBuilderDockWindow(kViewportWindow, main);
         ImGui::DockBuilderFinish(dockId);
     }
@@ -827,6 +902,8 @@ void Editor::drawMenuBar() {
         ImGui::MenuItem(kConsoleWindow, nullptr, &p.console);
         ImGui::MenuItem(kStatsWindow, nullptr, &p.stats);
         ImGui::MenuItem(kRenderWindow, nullptr, &p.render);
+        ImGui::MenuItem(kGameDataWindow, nullptr, &p.gameData);
+        ImGui::MenuItem(kFlagsWindow, nullptr, &p.flags);
         ImGui::Separator();
         ImGui::MenuItem("Grid", nullptr, &m_view.showGrid);
         ImGui::MenuItem("Light Icons", nullptr, &m_view.showIcons);
@@ -938,6 +1015,7 @@ void Editor::drawDiscardPopup() {
         }
         ImGui::SameLine();
         if (ImGui::Button("Discard changes")) {
+            if (gameDataChanged()) reloadGameData();
             proceed();
             ImGui::CloseCurrentPopup();
         }

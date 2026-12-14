@@ -56,6 +56,9 @@ public:
 class GameplaySystem {
 public:
     explicit GameplaySystem(GameplayHost& host) : m_host(host) {}
+    ~GameplaySystem();
+    GameplaySystem(const GameplaySystem&) = delete;
+    GameplaySystem& operator=(const GameplaySystem&) = delete;
 
     // Attach to a scene's world and tweens. `data` must outlive the system.
     void begin(World& world, Tweens& tweens, const GameData& data);
@@ -111,5 +114,9 @@ private:
     u64 m_sayId = 0;     // the latest GameplayHost::say; only its `done` ends busy()
     int m_depth = 0;     // nested PlaySequence guard
 };
+
+// The system that last called begin() and hasn't ended or been destroyed since, or
+// nullptr. For editor tools (live flags, dialogue preview) that need the running game's.
+GameplaySystem* activeGameplay();
 
 } // namespace sd

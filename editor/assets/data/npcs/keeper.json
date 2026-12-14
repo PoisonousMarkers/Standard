@@ -1,0 +1,28 @@
+{
+  "id": "keeper",
+  "name": "KEEPER",
+  "color": [0.95, 0.8, 0.45],
+  "blip": "blip",
+  "charsPerSecond": 36,
+  "talk": [
+    {
+      "id": "keeper_hello",
+      "mode": "Once",
+      "lines": ["Welcome, traveller.", "The relic has slept for a long time."],
+      "actions": [
+        {"type": "SetFlag", "target": "met_keeper", "value": 1}
+      ]
+    },
+    {
+      "id": "keeper_woke",
+      "when": "relic_touched && !has(key)",
+      "lines": ["You woke it. Show me what it gave you."]
+    },
+    {"id": "keeper_idle", "mode": "Cycle", "lines": ["Hm.", "Mind the pillars.", "Still here?"]}
+  ],
+  "show": [
+    {"items": ["coin"], "id": "keeper_coin", "lines": ["An old coin. Give it back to the relic."]}
+  ],
+  "fallback": "I have no use for that.",
+  "fallbackId": "keeper_no"
+}

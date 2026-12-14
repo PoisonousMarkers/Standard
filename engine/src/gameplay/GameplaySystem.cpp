@@ -51,7 +51,15 @@ bool ruleMatches(const UseRule& rule, const std::string& item, const GameState& 
     return itemOk && rule.when.eval(state);
 }
 
+GameplaySystem* g_active = nullptr;
+
 } // namespace
+
+GameplaySystem* activeGameplay() { return g_active; }
+
+GameplaySystem::~GameplaySystem() {
+    if (g_active == this) g_active = nullptr;
+}
 
 void GameplaySystem::begin(World& world, Tweens& tweens, const GameData& data) {
     if (m_world) end();
@@ -65,9 +73,11 @@ void GameplaySystem::begin(World& world, Tweens& tweens, const GameData& data) {
     m_area = nullptr;
     m_areaEntity = kNullEntity;
     world.registry().clear<TriggerArmed>();
+    g_active = this;
 }
 
 void GameplaySystem::end() {
+    if (g_active == this) g_active = nullptr;
     if (m_tweens)
         for (TweenId id : m_scheduled) m_tweens->cancel(id);
     m_scheduled.clear();

@@ -339,6 +339,12 @@ void drawField(Editor& ed, Entity entity, const ComponentInfo& info, const Field
     if (f.type != FieldType::StringList) tooltip(f.tooltip);
 }
 
+// --- Custom component inspectors (registerComponentInspector) ---------------------
+std::unordered_map<std::string, ComponentInspectorFn>& componentInspectors() {
+    static std::unordered_map<std::string, ComponentInspectorFn> fns;
+    return fns;
+}
+
 // --- Add Component popup ---------------------------------------------------------
 void addComponentPopup(Editor& ed, Entity entity) {
     static std::string search;
@@ -406,8 +412,10 @@ bool drawComponent(Editor& ed, Entity entity, const ComponentInfo& info, void* d
         ImGui::SetItemTooltip("Remove %s", info.name.c_str());
     }
     if (open && !remove) {
+        auto custom = componentInspectors().find(info.name);
+        const bool hasCustom = custom != componentInspectors().end() && custom->second;
         if (info.fields.empty()) {
-            ImGui::TextDisabled("(no fields)");
+            if (!hasCustom) ImGui::TextDisabled("(no fields)");
         } else if (beginProps("fields")) {
             for (const Field& f : info.fields) {
                 ImGui::PushID(f.name.c_str());
@@ -417,6 +425,7 @@ bool drawComponent(Editor& ed, Entity entity, const ComponentInfo& info, void* d
             }
             ImGui::EndTable();
         }
+        if (hasCustom) custom->second(ed, entity, data);
         ImGui::Spacing();
     }
     ImGui::PopID();
@@ -424,6 +433,10 @@ bool drawComponent(Editor& ed, Entity entity, const ComponentInfo& info, void* d
 }
 
 } // namespace
+
+void registerComponentInspector(const std::string& componentName, ComponentInspectorFn fn) {
+    componentInspectors()[componentName] = std::move(fn);
+}
 
 // --- Inspector --------------------------------------------------------------------
 void drawInspector(Editor& ed) {

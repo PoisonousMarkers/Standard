@@ -1431,3 +1431,25 @@ TEST_CASE("gameplay components survive a scene save / load") {
     CHECK(play.interact(door));
     CHECK(play.state().get("unlocked") == 1);
 }
+
+TEST_CASE("activeGameplay: set by begin, cleared by end and the destructor") {
+    CHECK(activeGameplay() == nullptr);
+    {
+        Rig r;
+        CHECK(activeGameplay() == nullptr);
+        r.begin();
+        CHECK(activeGameplay() == &r.play);
+        r.play.end();
+        CHECK(activeGameplay() == nullptr);
+        r.begin();
+        {
+            Rig other;
+            other.begin();
+            CHECK(activeGameplay() == &other.play);
+        }
+        CHECK(activeGameplay() == nullptr); // the newer one was destroyed
+        r.begin();
+        CHECK(activeGameplay() == &r.play);
+    }
+    CHECK(activeGameplay() == nullptr);
+}

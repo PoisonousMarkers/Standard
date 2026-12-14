@@ -4,12 +4,15 @@
 //
 // --project  folder with the project's assets (default: editor/assets in the source tree)
 // --scene    scene file to open, relative to the project folder
-// Test options: --capture-ui FILE --frames N (save the whole editor window after
-// N frames, then quit), --autoplay N (press Play after N frames).
+// Test options: --capture-ui FILE --ui-frames N (save the whole editor window after
+// N frames, then quit), --autoplay N (press Play after N frames), --self-test,
+// --focus WINDOW (e.g. "Game Data"), --game-data-tab TAB (Items, NPCs, Sequences),
+// --select NAME, --rebuild-example (rebuild and save the example scene and data).
 //
 // This app also registers a tiny example game so Play does something: entities
 // with Spin rotate, Bob makes them float, and the entity named "Player" moves
-// with WASD while playing. A real game registers its own components and scene
+// with WASD while playing. A GameplaySystem runs the project's game data:
+// left-click an Interactable (the Relic) or the Keeper to use it. A real game registers its own components and scene
 // type the same way (see registerExampleGame) and attaches the Editor.
 #include <Standard.h>
 #include "Editor.h"
@@ -20,6 +23,8 @@
 #include <filesystem>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 
 using namespace sd;
 
@@ -36,13 +41,94 @@ struct Bob {
     float baseY = 0.0f; // runtime: set when play starts
 };
 
-class ExampleGame : public Scene {
+// The editor's game data while it runs (set in onStart): Play uses the unsaved edits.
+// Without an editor the game loads <assets>/data.
+const GameData* g_editorData = nullptr;
+
+class ExampleGame : public Scene, public GameplayHost {
 public:
     void onEnter() override {
         for (auto [e, t, bob] : world().view<Transform, Bob>().each()) bob.baseY = t.position.y;
         m_player = world().findByName("Player");
-        SD_INFO("ExampleGame started{}", m_player != kNullEntity ? " (WASD moves Player)" : "");
+        if (g_editorData) {
+            m_data = *g_editorData;
+        } else {
+            std::vector<std::string> errors;
+            m_data.load(assets::root(), &errors);
+            for (const std::string& e : errors) SD_WARN("Game data: {}", e);
+        }
+        m_play.begin(world(), tweens, m_data);
+        SD_INFO("ExampleGame started{}", m_player != kNullEntity ? " (WASD moves Player, click to interact)" : "");
     }
+
+    void onExit() override { m_play.end(); }
+
+    void update(float dt) override {
+        if (m_messageTime > 0.0f) m_messageTime -= dt;
+        Input& in = app().input();
+        if (m_talking) {
+            m_lineTime -= dt;
+            if (m_lineTime <= 0.0f || in.pressed(MouseButton::Left)) nextLine();
+            return;
+        }
+        // Hover prompt and click: a ray through the mouse (or the screen centre).
+        m_prompt.clear();
+        Ray ray = mouseRay();
+        RayHit hit = world().raycast(ray, 200.0f);
+        Entity target = hit ? m_play.clickable(hit.entity) : kNullEntity;
+        if (target != kNullEntity) m_prompt = m_play.prompt(target);
+        if (in.pressed(MouseButton::Left) && target != kNullEntity) m_play.interact(target);
+    }
+
+    void renderOverlay(Renderer& renderer) override {
+        Overlay2D& o = renderer.overlay();
+        const vec2 size = vec2(renderer.viewportSize());
+        TextStyle style;
+        style.align = TextAlign::Center;
+        style.shadowColor = vec4(0, 0, 0, 0.8f);
+        if (!m_prompt.empty()) o.textCentered(vec2(size.x * 0.5f, size.y * 0.5f + 24.0f), m_prompt, style);
+        o.rect(vec2(size.x * 0.5f - 2.0f, size.y * 0.5f - 2.0f), vec2(4.0f), vec4(1, 1, 1, 0.6f)); // crosshair
+        std::string text;
+        vec4 color(1.0f);
+        if (m_talking && m_line < m_lines.size()) {
+            text = m_speaker + ": " + m_lines[m_line];
+            color = vec4(m_speakerColor, 1.0f);
+        } else if (m_messageTime > 0.0f) {
+            text = m_message;
+        }
+        if (!text.empty()) {
+            style.color = color;
+            style.scale = 2.5f;
+            o.textBlock(vec2(size.x * 0.5f, size.y - 90.0f), text, size.x * 0.8f, style);
+        }
+    }
+
+    // --- GameplayHost ---
+    void look(const std::string& text) override {
+        SD_INFO("Look: {}", text);
+        m_message = text;
+        m_messageTime = 3.0f;
+    }
+    void say(const NpcDef& npc, const DialogueNode& node, std::function<void()> done) override {
+        for (const std::string& line : node.lines) SD_INFO("{}: {}", npc.name, line);
+        m_speaker = npc.name;
+        m_speakerColor = npc.color;
+        m_lines = node.lines;
+        m_line = 0;
+        m_done = std::move(done);
+        m_talking = true;
+        m_lineTime = lineSeconds(npc);
+        m_cps = npc.charsPerSecond;
+    }
+    void sound(const std::string& id, float volume, float pitch) override {
+        if (SoundRef s = app().audio().load("sounds/" + id + ".wav")) app().audio().play(s, volume, pitch);
+    }
+    bool hook(const std::string& name, const Action& action) override {
+        SD_INFO("Hook '{}' (target {}, value {})", name, action.target, action.value);
+        return true;
+    }
+    void nothingHappens() override { look("Nothing happens."); }
+    void inventoryFull(const std::string& item) override { look("No room for " + item + "."); }
 
     void fixedUpdate(float dt) override {
         m_time += dt;
@@ -59,11 +145,56 @@ public:
             if (glm::dot(move, move) > 0.0f) world().get<Transform>(m_player).position += glm::normalize(move) * 4.0f * dt;
         }
         if (app().input().pressedSinceLastStep(SDL_SCANCODE_ESCAPE)) app().quit(); // ends Play in the editor
+
+        vec3 feet = camera.position;
+        if (m_player != kNullEntity && world().valid(m_player)) {
+            const Transform& t = world().get<Transform>(m_player);
+            feet = t.position - vec3(0.0f, t.scale.y * 0.5f, 0.0f);
+        }
+        m_play.update(dt, feet);
     }
 
 private:
+    Ray mouseRay() {
+        const vec2 size = glm::max(vec2(app().renderer().viewportSize()), vec2(1.0f));
+        vec2 mouse = app().input().mousePosition();
+        if (mouse.x < 0 || mouse.y < 0 || mouse.x > size.x || mouse.y > size.y) mouse = size * 0.5f;
+        const vec2 ndc{mouse.x / size.x * 2.0f - 1.0f, 1.0f - mouse.y / size.y * 2.0f};
+        const mat4 inv = glm::inverse(camera.viewProjection(size.x / size.y));
+        const vec4 n = inv * vec4(ndc, 0.0f, 1.0f), f = inv * vec4(ndc, 1.0f, 1.0f);
+        const vec3 a = vec3(n) / n.w, b = vec3(f) / f.w;
+        return Ray{a, glm::normalize(b - a)};
+    }
+    float lineSeconds(const NpcDef& npc) const {
+        if (m_line >= m_lines.size()) return 0.0f;
+        return 1.2f + static_cast<float>(m_lines[m_line].size()) / std::max(npc.charsPerSecond, 1.0f);
+    }
+    void nextLine() {
+        ++m_line;
+        if (m_line < m_lines.size()) {
+            m_lineTime = 1.2f + static_cast<float>(m_lines[m_line].size()) / std::max(m_cps, 1.0f);
+            return;
+        }
+        m_talking = false;
+        auto done = std::move(m_done);
+        m_done = nullptr;
+        if (done) done(); // runs the node's actions
+    }
+
     Entity m_player = kNullEntity;
     float m_time = 0.0f;
+    GameData m_data;
+    GameplaySystem m_play{*this};
+    // Feedback shown with the overlay.
+    std::string m_message, m_prompt;
+    float m_messageTime = 0.0f;
+    bool m_talking = false;
+    std::string m_speaker;
+    vec3 m_speakerColor{1.0f};
+    std::vector<std::string> m_lines;
+    size_t m_line = 0;
+    float m_lineTime = 0.0f, m_cps = 40.0f;
+    std::function<void()> m_done;
 };
 
 void registerExampleGame() {
@@ -78,9 +209,78 @@ void registerExampleGame() {
     registerScene<ExampleGame>("ExampleGame");
 }
 
+Action makeAction(ActionType type, std::string target = {}, float at = 0.0f) {
+    Action a;
+    a.type = type;
+    a.target = std::move(target);
+    a.at = at;
+    return a;
+}
+
+DialogueNode makeNode(std::string id, std::vector<std::string> lines, std::string when = {}, NodeMode mode = NodeMode::Normal) {
+    DialogueNode n;
+    n.id = std::move(id);
+    n.lines = std::move(lines);
+    n.when = std::move(when);
+    n.mode = mode;
+    return n;
+}
+
+// The example project's items, npc and sequence (saved to <project>/data).
+GameData buildExampleData() {
+    GameData d;
+    d.items.push_back({"coin", "Old coin", "Worn smooth. Warm, somehow.", vec3(0.85f, 0.7f, 0.3f), vec3(0.0f), ""});
+    d.items.push_back({"key", "Brass key", "It hums faintly.", vec3(0.7f, 0.55f, 0.25f), vec3(1.0f, 0.6f, 0.2f), ""});
+
+    NpcDef keeper;
+    keeper.id = "keeper";
+    keeper.name = "KEEPER";
+    keeper.color = {0.95f, 0.8f, 0.45f};
+    keeper.blip = "blip";
+    keeper.charsPerSecond = 36.0f;
+    DialogueNode hello = makeNode("keeper_hello", {"Welcome, traveller.", "The relic has slept for a long time."}, "", NodeMode::Once);
+    Action met = makeAction(ActionType::SetFlag, "met_keeper");
+    met.value = 1;
+    hello.actions.push_back(met);
+    keeper.talk.push_back(hello);
+    keeper.talk.push_back(makeNode("keeper_woke", {"You woke it. Show me what it gave you."}, "relic_touched && !has(key)"));
+    keeper.talk.push_back(makeNode("keeper_idle", {"Hm.", "Mind the pillars.", "Still here?"}, "", NodeMode::Cycle));
+    ShowRule coin;
+    coin.items = {"coin"};
+    coin.node = makeNode("keeper_coin", {"An old coin. Give it back to the relic."});
+    keeper.show.push_back(coin);
+    keeper.fallback = "I have no use for that.";
+    keeper.fallbackId = "keeper_no";
+    d.npcs.push_back(keeper);
+
+    Sequence wake;
+    wake.id = "relic_wake";
+    wake.notes = "Plays when the coin is given back to the relic.";
+    Action light = makeAction(ActionType::TweenLight, "Relic Glow", 0.0f);
+    light.amount = 8.0f;
+    light.duration = 1.0f;
+    light.color = vec4(1.0f, 0.55f, 0.2f, 1.0f);
+    wake.actions.push_back(light);
+    Action look = makeAction(ActionType::Look, {}, 0.6f);
+    look.text = "The relic flares and drops a key.";
+    wake.actions.push_back(look);
+    Action glow = makeAction(ActionType::TweenEmissive, "Relic", 1.0f);
+    glow.color = vec4(1.0f, 0.6f, 0.2f, 0.0f);
+    glow.amount = 3.0f;
+    glow.duration = 1.5f;
+    wake.actions.push_back(glow);
+    Action awake = makeAction(ActionType::SetFlag, "relic_awake", 2.5f);
+    awake.value = 1;
+    wake.actions.push_back(awake);
+    d.sequences.push_back(wake);
+    return d;
+}
+
 // The scene the editor opens on first run: a small courtyard that uses the
 // example game's components. Saved to scenes/example.scene.json.
-void buildExampleScene(editor::Editor& ed) {
+void buildExampleScene(editor::Editor& ed, bool forceData) {
+    GameData& data = ed.gameData();
+    if (forceData || (data.items.empty() && data.npcs.empty() && data.sequences.empty())) data = buildExampleData();
     World& w = ed.world();
     w.clear();
     MeshLibrary& lib = ed.meshes();
@@ -122,6 +322,26 @@ void buildExampleScene(editor::Editor& ed) {
     w.add<MeshRenderer>(relic, lib.get("cube"), editor::solidMaterial(vec4(0.95f, 0.75f, 0.4f, 1.0f), vec3(0.6f, 0.35f, 0.1f), false));
     w.add<Spin>(relic, Spin{{0.3f, 1.0f, 0.2f}, 60.0f});
     w.add<Bob>(relic, Bob{0.3f, 0.4f});
+    w.add<Collider>(relic, Collider::box(vec3(0.6f)));
+    {
+        // Empty hands: take a coin (once). With the coin: give it back, get the key, wake the relic.
+        Interactable it;
+        it.prompt = "Relic";
+        it.look = "A warm, humming stone.";
+        UseRule touch;
+        touch.when = "!relic_touched";
+        Action set = makeAction(ActionType::SetFlag, "relic_touched");
+        set.value = 1;
+        Action say = makeAction(ActionType::Look);
+        say.text = "It hums under your hand. A coin drops out.";
+        touch.actions = {set, say, makeAction(ActionType::Give, "coin")};
+        UseRule give;
+        give.items = {"coin"};
+        give.actions = {makeAction(ActionType::Take, "coin"), makeAction(ActionType::Give, "key"),
+                        makeAction(ActionType::PlaySequence, "relic_wake")};
+        it.rules = {touch, give};
+        w.add<Interactable>(relic, std::move(it));
+    }
     Entity glow = w.create(Transform{{0, 0.8f, 0}, quat(1, 0, 0, 0), vec3(1)}, "Relic Glow");
     w.add<PointLightComponent>(glow, PointLightComponent{color::hex(0xffb35c), 3.0f, 9.0f});
     w.setParent(glow, relic, false);
@@ -131,6 +351,24 @@ void buildExampleScene(editor::Editor& ed) {
     Entity lantern = w.create(Transform{{0, 1.2f, 0}, quat(1, 0, 0, 0), vec3(1)}, "Lantern");
     w.add<PointLightComponent>(lantern, PointLightComponent{color::hex(0x9cc8ff), 2.0f, 7.0f});
     w.setParent(lantern, player, false);
+
+    Entity keeper = box("Keeper", {-3.0f, 0.9f, -3.0f}, {0.6f, 1.8f, 0.6f}, 0xc9a46b);
+    w.add<NpcSpawn>(keeper, NpcSpawn{"keeper"});
+    w.add<Collider>(keeper, Collider::box(vec3(0.5f)));
+
+    // Walk the Player into the north end of the courtyard.
+    Entity draft = w.create(Transform{{0.0f, 1.0f, -5.5f}, quat(1, 0, 0, 0), vec3(1)}, "North Draft");
+    {
+        Trigger t;
+        t.size = {6.0f, 2.0f, 2.5f};
+        t.when = "!felt_draft";
+        Action look = makeAction(ActionType::Look);
+        look.text = "A cold draft from the north wall.";
+        Action set = makeAction(ActionType::SetFlag, "felt_draft");
+        set.value = 1;
+        t.actions = {look, set};
+        w.add<Trigger>(draft, std::move(t));
+    }
 
     const u32 lampColors[2] = {0x6fa8ff, 0xff6f91};
     for (int i = 0; i < 2; ++i) {
@@ -189,6 +427,58 @@ void runSelfTest(editor::Editor& ed) {
     check(count() == beforePlay - 2, "delete removes children");
     while (ed.canUndo()) ed.undo();
     check(count() == start, "undo everything");
+
+    // Game data.
+    GameData& data = ed.gameData();
+    check(data.findItem("coin") && data.findItem("key") && data.findNpc("keeper") && data.findSequence("relic_wake") &&
+              data.findNpc("keeper")->talk.size() == 3 && data.findSequence("relic_wake")->actions.size() == 4,
+          "game data loads");
+    const std::string coinName = data.items[0].name;
+    ed.recordUndo("Edit Item.Name");
+    data.items[0].name = "Self-test coin";
+    ed.markDirty();
+    ed.undo();
+    check(ed.gameData().items[0].name == coinName, "undo restores a data edit");
+    ed.redo();
+    check(ed.gameData().items[0].name == "Self-test coin", "redo reapplies a data edit");
+    ed.undo();
+    check(!ed.gameDataChanged(), "data back to what is on disk");
+
+    // Save writes data files (only when changed), and undo + save restores them.
+    std::string tmpScene = ed.projectDir() + "selftest-data.scene.json";
+    std::string itemsFile = ed.projectDir() + "data/items.json";
+    auto fileHas = [](const std::string& path, const std::string& text) {
+        std::ifstream f(path);
+        std::string all((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        return all.find(text) != std::string::npos;
+    };
+    ed.recordUndo("Add item");
+    ed.gameData().items.push_back({"selftest_item", "Self-test item", "", vec3(1.0f), vec3(0.0f), ""});
+    ed.markDirty();
+    check(ed.gameDataChanged() && ed.saveSceneAs(tmpScene) && fileHas(itemsFile, "selftest_item") && !ed.gameDataChanged(),
+          "save writes data files");
+    ed.undo();
+    check(ed.saveSceneAs(tmpScene) && !fileHas(itemsFile, "selftest_item"), "undo and save restores data files");
+    std::remove(tmpScene.c_str());
+
+    // Interacting with the example interactable runs its rules.
+    Entity exampleRelic = ed.world().findByName("Relic");
+    ed.play();
+    GameplaySystem* game = activeGameplay();
+    check(game != nullptr, "the example game runs a GameplaySystem");
+    if (game) {
+        check(game->interact(exampleRelic) && game->state().get("relic_touched") == 1 && game->state().has("coin"),
+              "interact runs the first rule (flag set, coin given)");
+        game->state().select(0);
+        check(game->state().selectedItem() == "coin" && game->interact(exampleRelic) && game->state().has("key") &&
+                  !game->state().has("coin"),
+              "interact with the coin runs the second rule");
+        const NpcDef* keeper = ed.gameData().findNpc("keeper");
+        const DialogueNode* node = keeper ? game->pickTalkNode(*keeper) : nullptr;
+        check(node && node->id == "keeper_hello", "dialogue preview picks the first node");
+    }
+    ed.stop();
+    check(activeGameplay() == nullptr, "stop ends the GameplaySystem");
     std::string tmp = ed.projectDir() + "selftest.scene.json";
     check(ed.saveSceneAs(tmp), "save");
     check(ed.openScene(tmp) && count() == start, "reopen");
@@ -218,12 +508,19 @@ int main(int argc, char** argv) {
     bool selfTest = false;
     for (int i = 1; i < argc; ++i)
         if (!std::strcmp(argv[i], "--self-test")) selfTest = true;
-    std::string selectName;
-    for (int i = 1; i < argc; ++i)
+    std::string selectName, gameDataTab;
+    bool rebuildExample = false;
+    for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--select") && i + 1 < argc) selectName = argv[++i];
-    options.onStart = [sceneGiven, selectName, selfTest](editor::Editor& ed) {
+        else if (!std::strcmp(argv[i], "--focus") && i + 1 < argc) options.focusWindow = argv[++i];
+        else if (!std::strcmp(argv[i], "--game-data-tab") && i + 1 < argc) gameDataTab = argv[++i];
+        else if (!std::strcmp(argv[i], "--rebuild-example")) rebuildExample = true;
+    }
+    options.onStart = [sceneGiven, selectName, selfTest, gameDataTab, rebuildExample](editor::Editor& ed) {
+        g_editorData = &ed.gameData();
         // First run: the example scene doesn't exist yet, so build and save it.
-        if (!sceneGiven && ed.scenePath().empty()) buildExampleScene(ed);
+        if (rebuildExample || (!sceneGiven && ed.scenePath().empty())) buildExampleScene(ed, rebuildExample);
+        if (!gameDataTab.empty()) editor::requestGameDataTab(gameDataTab);
         if (!selectName.empty()) ed.select(ed.world().findByName(selectName));
         if (selfTest) runSelfTest(ed);
     };

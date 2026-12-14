@@ -3,291 +3,61 @@
   "version": 1,
   "sceneType": "ExampleGame",
   "environment": {
-    "clearColor": [0.05490196, 0.0627451, 0.08627451],
-    "ambient": [0.13725491, 0.14901961, 0.18431373],
-    "fog": true,
-    "fogColor": [0.05490196, 0.0627451, 0.08627451],
-    "fogStart": 14,
-    "fogEnd": 40
+    "Clear Color": [0.05490196, 0.0627451, 0.08627451],
+    "Ambient": [0.13725491, 0.14901961, 0.18431373],
+    "Ambient Intensity": 1,
+    "Light Falloff": "Physical",
+    "Fog": true,
+    "Fog Color": [0.05490196, 0.0627451, 0.08627451],
+    "Fog Start": 14,
+    "Fog End": 40,
+    "Fog Density": 0,
+    "Fog Anisotropy": 0.55,
+    "Fog Height Falloff": 0,
+    "Fog Height": 0,
+    "Fog Noise": 0.35,
+    "Fog Noise Scale": 0.35,
+    "Fog Wind": [0.25, 0.02, 0.1],
+    "Fog Light Scattering": 0.4,
+    "Post": {
+      "Exposure": 0,
+      "Auto Exposure": true,
+      "Min Exposure": -4,
+      "Max Exposure": 3,
+      "Adaptation Speed": 1.5,
+      "Exposure Target": 0.14,
+      "Tonemapper": "AgX",
+      "Bloom Intensity": 0.06,
+      "Bloom Radius": 0.85,
+      "Contrast": 1,
+      "Saturation": 1,
+      "Temperature": 0,
+      "Tint": 0,
+      "Lift": [0, 0, 0],
+      "Gamma": [1, 1, 1],
+      "Gain": [1, 1, 1],
+      "Shadow Tint": [0, 0, 0],
+      "Highlight Tint": [0, 0, 0],
+      "Vignette": 0.3,
+      "Film Grain": 0.02,
+      "Chromatic Aberration": 0.25,
+      "Sharpen": 0.25,
+      "Motion Blur": 0.5,
+      "Focus Distance": 3,
+      "Aperture": 2.8,
+      "Focal Length": 35
+    }
   },
   "camera": {
     "position": [0, 7, 11],
-    "rotation": [-0.2636982, 0, 0, 0.9646052],
+    "rotation": [-0.26369822, 0, 0, 0.96460533],
     "fovY": 1.0471976,
     "near": 0.1,
     "far": 500
   },
   "entities": [
     {
-      "id": 3,
-      "components": {
-        "Name": {
-          "Value": "Wall"
-        },
-        "Transform": {
-          "Position": [8, 1, -3.496911e-07],
-          "Rotation": [0, 0, 0, 1],
-          "Scale": [0.5, 2, 10]
-        },
-        "Parent": {
-          "Entity": 1048577
-        },
-        "MeshRenderer": {
-          "Mesh": "cube",
-          "Color": [0.34901962, 0.3764706, 0.43529412, 1],
-          "Emissive": [0, 0, 0],
-          "Unlit": false,
-          "Visible": true
-        }
-      }
-    },
-    {
-      "id": 4,
-      "components": {
-        "Name": {
-          "Value": "Wall"
-        },
-        "Transform": {
-          "Position": [-6.993822e-07, 1, -8],
-          "Rotation": [0, 0, 0, 1],
-          "Scale": [10, 2, 0.5]
-        },
-        "Parent": {
-          "Entity": 1048577
-        },
-        "MeshRenderer": {
-          "Mesh": "cube",
-          "Color": [0.34901962, 0.3764706, 0.43529412, 1],
-          "Emissive": [0, 0, 0],
-          "Unlit": false,
-          "Visible": true
-        }
-      }
-    },
-    {
-      "id": 5,
-      "components": {
-        "Name": {
-          "Value": "Wall"
-        },
-        "Transform": {
-          "Position": [-8, 1, 9.5399045e-08],
-          "Rotation": [0, 0, 0, 1],
-          "Scale": [0.5, 2, 10]
-        },
-        "Parent": {
-          "Entity": 1048577
-        },
-        "MeshRenderer": {
-          "Mesh": "cube",
-          "Color": [0.34901962, 0.3764706, 0.43529412, 1],
-          "Emissive": [0, 0, 0],
-          "Unlit": false,
-          "Visible": true
-        }
-      }
-    },
-    {
-      "id": 6,
-      "components": {
-        "Name": {
-          "Value": "Pillars"
-        },
-        "Transform": {
-          "Position": [0, 0, 0],
-          "Rotation": [0, 0, 0, 1],
-          "Scale": [1, 1, 1]
-        }
-      }
-    },
-    {
-      "id": 7,
-      "components": {
-        "Name": {
-          "Value": "Pillar"
-        },
-        "Transform": {
-          "Position": [3.1819804, 1.25, 3.1819804],
-          "Rotation": [0, 0, 0, 1],
-          "Scale": [0.6, 2.5, 0.6]
-        },
-        "Parent": {
-          "Entity": 6
-        },
-        "MeshRenderer": {
-          "Mesh": "cube",
-          "Color": [0.5411765, 0.47843137, 0.4, 1],
-          "Emissive": [0, 0, 0],
-          "Unlit": false,
-          "Visible": true
-        }
-      }
-    },
-    {
-      "id": 8,
-      "components": {
-        "Name": {
-          "Value": "Pillar"
-        },
-        "Transform": {
-          "Position": [3.1819804, 1.25, -3.1819804],
-          "Rotation": [0, 0, 0, 1],
-          "Scale": [0.6, 2.5, 0.6]
-        },
-        "Parent": {
-          "Entity": 6
-        },
-        "MeshRenderer": {
-          "Mesh": "cube",
-          "Color": [0.5411765, 0.47843137, 0.4, 1],
-          "Emissive": [0, 0, 0],
-          "Unlit": false,
-          "Visible": true
-        }
-      }
-    },
-    {
-      "id": 9,
-      "components": {
-        "Name": {
-          "Value": "Pillar"
-        },
-        "Transform": {
-          "Position": [-3.181981, 1.25, -3.18198],
-          "Rotation": [0, 0, 0, 1],
-          "Scale": [0.6, 2.5, 0.6]
-        },
-        "Parent": {
-          "Entity": 6
-        },
-        "MeshRenderer": {
-          "Mesh": "cube",
-          "Color": [0.5411765, 0.47843137, 0.4, 1],
-          "Emissive": [0, 0, 0],
-          "Unlit": false,
-          "Visible": true
-        }
-      }
-    },
-    {
-      "id": 10,
-      "components": {
-        "Name": {
-          "Value": "Pillar"
-        },
-        "Transform": {
-          "Position": [-3.181981, 1.25, 3.18198],
-          "Rotation": [0, 0, 0, 1],
-          "Scale": [0.6, 2.5, 0.6]
-        },
-        "Parent": {
-          "Entity": 6
-        },
-        "MeshRenderer": {
-          "Mesh": "cube",
-          "Color": [0.5411765, 0.47843137, 0.4, 1],
-          "Emissive": [0, 0, 0],
-          "Unlit": false,
-          "Visible": true
-        }
-      }
-    },
-    {
-      "id": 11,
-      "components": {
-        "Name": {
-          "Value": "Relic"
-        },
-        "Transform": {
-          "Position": [0, 1.2, 0],
-          "Rotation": [0, 0, 0, 1],
-          "Scale": [0.8, 0.8, 0.8]
-        },
-        "MeshRenderer": {
-          "Mesh": "cube",
-          "Color": [0.95, 0.75, 0.4, 1],
-          "Emissive": [0.6, 0.35, 0.1],
-          "Unlit": false,
-          "Visible": true
-        },
-        "Spin": {
-          "Axis": [0.3, 1, 0.2],
-          "Degrees Per Second": 60
-        },
-        "Bob": {
-          "Height": 0.3,
-          "Speed": 0.4
-        }
-      }
-    },
-    {
-      "id": 12,
-      "components": {
-        "Name": {
-          "Value": "Relic Glow"
-        },
-        "Transform": {
-          "Position": [0, 0.8, 0],
-          "Rotation": [0, 0, 0, 1],
-          "Scale": [1, 1, 1]
-        },
-        "Parent": {
-          "Entity": 11
-        },
-        "PointLight": {
-          "Color": [1, 0.7019608, 0.36078432],
-          "Intensity": 3,
-          "Radius": 9,
-          "Offset": [0, 0, 0],
-          "Enabled": true
-        }
-      }
-    },
-    {
-      "id": 13,
-      "components": {
-        "Name": {
-          "Value": "Player"
-        },
-        "Transform": {
-          "Position": [0, 0.5, 4],
-          "Rotation": [0, 0, 0, 1],
-          "Scale": [0.7, 0.7, 0.7]
-        },
-        "MeshRenderer": {
-          "Mesh": "sphere",
-          "Color": [0.55, 0.75, 1, 1],
-          "Emissive": [0.1, 0.2, 0.4],
-          "Unlit": false,
-          "Visible": true
-        }
-      }
-    },
-    {
-      "id": 14,
-      "components": {
-        "Name": {
-          "Value": "Lantern"
-        },
-        "Transform": {
-          "Position": [0, 1.2, 0],
-          "Rotation": [0, 0, 0, 1],
-          "Scale": [1, 1, 1]
-        },
-        "Parent": {
-          "Entity": 13
-        },
-        "PointLight": {
-          "Color": [0.6117647, 0.78431374, 1],
-          "Intensity": 2,
-          "Radius": 7,
-          "Offset": [0, 0, 0],
-          "Enabled": true
-        }
-      }
-    },
-    {
-      "id": 15,
+      "id": 17,
       "components": {
         "Name": {
           "Value": "Lamp"
@@ -302,12 +72,17 @@
           "Intensity": 2,
           "Radius": 10,
           "Offset": [0, 0, 0],
-          "Enabled": true
+          "Enabled": true,
+          "Cast Shadows": true,
+          "Volumetric": 1,
+          "Source Radius": 0.03,
+          "Spot Angle": 0,
+          "Spot Softness": 0.25
         }
       }
     },
     {
-      "id": 16,
+      "id": 18,
       "components": {
         "Name": {
           "Value": "Lamp"
@@ -322,12 +97,17 @@
           "Intensity": 2,
           "Radius": 10,
           "Offset": [0, 0, 0],
-          "Enabled": true
+          "Enabled": true,
+          "Cast Shadows": true,
+          "Volumetric": 1,
+          "Source Radius": 0.03,
+          "Spot Angle": 0,
+          "Spot Softness": 0.25
         }
       }
     },
     {
-      "id": 1048576,
+      "id": 1048579,
       "components": {
         "Name": {
           "Value": "Floor"
@@ -341,13 +121,17 @@
           "Mesh": "plane",
           "Color": [0.20392157, 0.22745098, 0.28235295, 1],
           "Emissive": [0, 0, 0],
+          "Emissive Intensity": 1,
+          "Metallic": 0,
+          "Roughness": 0.6,
+          "Cast Shadows": true,
           "Unlit": false,
           "Visible": true
         }
       }
     },
     {
-      "id": 1048577,
+      "id": 1048580,
       "components": {
         "Name": {
           "Value": "Walls"
@@ -360,7 +144,7 @@
       }
     },
     {
-      "id": 1048578,
+      "id": 1048581,
       "components": {
         "Name": {
           "Value": "Wall"
@@ -371,14 +155,451 @@
           "Scale": [10, 2, 0.5]
         },
         "Parent": {
-          "Entity": 1048577
+          "Entity": 1048580
         },
         "MeshRenderer": {
           "Mesh": "cube",
           "Color": [0.34901962, 0.3764706, 0.43529412, 1],
           "Emissive": [0, 0, 0],
+          "Emissive Intensity": 1,
+          "Metallic": 0,
+          "Roughness": 0.6,
+          "Cast Shadows": true,
           "Unlit": false,
           "Visible": true
+        }
+      }
+    },
+    {
+      "id": 1048582,
+      "components": {
+        "Name": {
+          "Value": "Wall"
+        },
+        "Transform": {
+          "Position": [8, 1, -3.496911e-07],
+          "Rotation": [0, 0, 0, 1],
+          "Scale": [0.5, 2, 10]
+        },
+        "Parent": {
+          "Entity": 1048580
+        },
+        "MeshRenderer": {
+          "Mesh": "cube",
+          "Color": [0.34901962, 0.3764706, 0.43529412, 1],
+          "Emissive": [0, 0, 0],
+          "Emissive Intensity": 1,
+          "Metallic": 0,
+          "Roughness": 0.6,
+          "Cast Shadows": true,
+          "Unlit": false,
+          "Visible": true
+        }
+      }
+    },
+    {
+      "id": 1048583,
+      "components": {
+        "Name": {
+          "Value": "Wall"
+        },
+        "Transform": {
+          "Position": [-6.993822e-07, 1, -8],
+          "Rotation": [0, 0, 0, 1],
+          "Scale": [10, 2, 0.5]
+        },
+        "Parent": {
+          "Entity": 1048580
+        },
+        "MeshRenderer": {
+          "Mesh": "cube",
+          "Color": [0.34901962, 0.3764706, 0.43529412, 1],
+          "Emissive": [0, 0, 0],
+          "Emissive Intensity": 1,
+          "Metallic": 0,
+          "Roughness": 0.6,
+          "Cast Shadows": true,
+          "Unlit": false,
+          "Visible": true
+        }
+      }
+    },
+    {
+      "id": 1048584,
+      "components": {
+        "Name": {
+          "Value": "Wall"
+        },
+        "Transform": {
+          "Position": [-8, 1, 9.5399045e-08],
+          "Rotation": [0, 0, 0, 1],
+          "Scale": [0.5, 2, 10]
+        },
+        "Parent": {
+          "Entity": 1048580
+        },
+        "MeshRenderer": {
+          "Mesh": "cube",
+          "Color": [0.34901962, 0.3764706, 0.43529412, 1],
+          "Emissive": [0, 0, 0],
+          "Emissive Intensity": 1,
+          "Metallic": 0,
+          "Roughness": 0.6,
+          "Cast Shadows": true,
+          "Unlit": false,
+          "Visible": true
+        }
+      }
+    },
+    {
+      "id": 1048585,
+      "components": {
+        "Name": {
+          "Value": "Pillars"
+        },
+        "Transform": {
+          "Position": [0, 0, 0],
+          "Rotation": [0, 0, 0, 1],
+          "Scale": [1, 1, 1]
+        }
+      }
+    },
+    {
+      "id": 1048586,
+      "components": {
+        "Name": {
+          "Value": "Pillar"
+        },
+        "Transform": {
+          "Position": [3.1819804, 1.25, 3.1819804],
+          "Rotation": [0, 0, 0, 1],
+          "Scale": [0.6, 2.5, 0.6]
+        },
+        "Parent": {
+          "Entity": 1048585
+        },
+        "MeshRenderer": {
+          "Mesh": "cube",
+          "Color": [0.5411765, 0.47843137, 0.4, 1],
+          "Emissive": [0, 0, 0],
+          "Emissive Intensity": 1,
+          "Metallic": 0,
+          "Roughness": 0.6,
+          "Cast Shadows": true,
+          "Unlit": false,
+          "Visible": true
+        }
+      }
+    },
+    {
+      "id": 1048587,
+      "components": {
+        "Name": {
+          "Value": "Pillar"
+        },
+        "Transform": {
+          "Position": [3.1819804, 1.25, -3.1819804],
+          "Rotation": [0, 0, 0, 1],
+          "Scale": [0.6, 2.5, 0.6]
+        },
+        "Parent": {
+          "Entity": 1048585
+        },
+        "MeshRenderer": {
+          "Mesh": "cube",
+          "Color": [0.5411765, 0.47843137, 0.4, 1],
+          "Emissive": [0, 0, 0],
+          "Emissive Intensity": 1,
+          "Metallic": 0,
+          "Roughness": 0.6,
+          "Cast Shadows": true,
+          "Unlit": false,
+          "Visible": true
+        }
+      }
+    },
+    {
+      "id": 1048588,
+      "components": {
+        "Name": {
+          "Value": "Pillar"
+        },
+        "Transform": {
+          "Position": [-3.181981, 1.25, -3.18198],
+          "Rotation": [0, 0, 0, 1],
+          "Scale": [0.6, 2.5, 0.6]
+        },
+        "Parent": {
+          "Entity": 1048585
+        },
+        "MeshRenderer": {
+          "Mesh": "cube",
+          "Color": [0.5411765, 0.47843137, 0.4, 1],
+          "Emissive": [0, 0, 0],
+          "Emissive Intensity": 1,
+          "Metallic": 0,
+          "Roughness": 0.6,
+          "Cast Shadows": true,
+          "Unlit": false,
+          "Visible": true
+        }
+      }
+    },
+    {
+      "id": 1048589,
+      "components": {
+        "Name": {
+          "Value": "Pillar"
+        },
+        "Transform": {
+          "Position": [-3.181981, 1.25, 3.18198],
+          "Rotation": [0, 0, 0, 1],
+          "Scale": [0.6, 2.5, 0.6]
+        },
+        "Parent": {
+          "Entity": 1048585
+        },
+        "MeshRenderer": {
+          "Mesh": "cube",
+          "Color": [0.5411765, 0.47843137, 0.4, 1],
+          "Emissive": [0, 0, 0],
+          "Emissive Intensity": 1,
+          "Metallic": 0,
+          "Roughness": 0.6,
+          "Cast Shadows": true,
+          "Unlit": false,
+          "Visible": true
+        }
+      }
+    },
+    {
+      "id": 1048590,
+      "components": {
+        "Name": {
+          "Value": "Relic"
+        },
+        "Transform": {
+          "Position": [0, 1.2, 0],
+          "Rotation": [0, 0, 0, 1],
+          "Scale": [0.8, 0.8, 0.8]
+        },
+        "MeshRenderer": {
+          "Mesh": "cube",
+          "Color": [0.95, 0.75, 0.4, 1],
+          "Emissive": [0.6, 0.35, 0.1],
+          "Emissive Intensity": 1,
+          "Metallic": 0,
+          "Roughness": 0.6,
+          "Cast Shadows": true,
+          "Unlit": false,
+          "Visible": true
+        },
+        "Collider": {
+          "Shape": "Box",
+          "Half Extents": [0.6, 0.6, 0.6],
+          "Radius": 0.5,
+          "Offset": [0, 0, 0],
+          "Layer": 1,
+          "Enabled": true,
+          "Is Trigger": false
+        },
+        "Spin": {
+          "Axis": [0.3, 1, 0.2],
+          "Degrees Per Second": 60
+        },
+        "Bob": {
+          "Height": 0.3,
+          "Speed": 0.4
+        },
+        "Interactable": {
+          "Id": "",
+          "Prompt": "Relic",
+          "Look": "A warm, humming stone.",
+          "Enabled": true,
+          "Rules": [
+            {
+              "items": [],
+              "when": "!relic_touched",
+              "actions": [
+                {
+                  "type": "SetFlag",
+                  "target": "relic_touched",
+                  "value": 1
+                },
+                {
+                  "type": "Look",
+                  "text": "It hums under your hand. A coin drops out."
+                },
+                {
+                  "type": "Give",
+                  "target": "coin"
+                }
+              ]
+            },
+            {
+              "items": ["coin"],
+              "actions": [
+                {
+                  "type": "Take",
+                  "target": "coin"
+                },
+                {
+                  "type": "Give",
+                  "target": "key"
+                },
+                {
+                  "type": "PlaySequence",
+                  "target": "relic_wake"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": 1048591,
+      "components": {
+        "Name": {
+          "Value": "Relic Glow"
+        },
+        "Transform": {
+          "Position": [0, 0.8, 0],
+          "Rotation": [0, 0, 0, 1],
+          "Scale": [1, 1, 1]
+        },
+        "Parent": {
+          "Entity": 1048590
+        },
+        "PointLight": {
+          "Color": [1, 0.7019608, 0.36078432],
+          "Intensity": 3,
+          "Radius": 9,
+          "Offset": [0, 0, 0],
+          "Enabled": true,
+          "Cast Shadows": true,
+          "Volumetric": 1,
+          "Source Radius": 0.03,
+          "Spot Angle": 0,
+          "Spot Softness": 0.25
+        }
+      }
+    },
+    {
+      "id": 1048592,
+      "components": {
+        "Name": {
+          "Value": "Player"
+        },
+        "Transform": {
+          "Position": [0, 0.5, 4],
+          "Rotation": [0, 0, 0, 1],
+          "Scale": [0.7, 0.7, 0.7]
+        },
+        "MeshRenderer": {
+          "Mesh": "sphere",
+          "Color": [0.55, 0.75, 1, 1],
+          "Emissive": [0.1, 0.2, 0.4],
+          "Emissive Intensity": 1,
+          "Metallic": 0,
+          "Roughness": 0.6,
+          "Cast Shadows": true,
+          "Unlit": false,
+          "Visible": true
+        }
+      }
+    },
+    {
+      "id": 2097152,
+      "components": {
+        "Name": {
+          "Value": "Lantern"
+        },
+        "Transform": {
+          "Position": [0, 1.2, 0],
+          "Rotation": [0, 0, 0, 1],
+          "Scale": [1, 1, 1]
+        },
+        "Parent": {
+          "Entity": 1048592
+        },
+        "PointLight": {
+          "Color": [0.6117647, 0.78431374, 1],
+          "Intensity": 2,
+          "Radius": 7,
+          "Offset": [0, 0, 0],
+          "Enabled": true,
+          "Cast Shadows": true,
+          "Volumetric": 1,
+          "Source Radius": 0.03,
+          "Spot Angle": 0,
+          "Spot Softness": 0.25
+        }
+      }
+    },
+    {
+      "id": 2097153,
+      "components": {
+        "Name": {
+          "Value": "Keeper"
+        },
+        "Transform": {
+          "Position": [-3, 0.9, -3],
+          "Rotation": [0, 0, 0, 1],
+          "Scale": [0.6, 1.8, 0.6]
+        },
+        "MeshRenderer": {
+          "Mesh": "cube",
+          "Color": [0.7882353, 0.6431373, 0.41960785, 1],
+          "Emissive": [0, 0, 0],
+          "Emissive Intensity": 1,
+          "Metallic": 0,
+          "Roughness": 0.6,
+          "Cast Shadows": true,
+          "Unlit": false,
+          "Visible": true
+        },
+        "Collider": {
+          "Shape": "Box",
+          "Half Extents": [0.5, 0.5, 0.5],
+          "Radius": 0.5,
+          "Offset": [0, 0, 0],
+          "Layer": 1,
+          "Enabled": true,
+          "Is Trigger": false
+        },
+        "NpcSpawn": {
+          "Npc": "keeper"
+        }
+      }
+    },
+    {
+      "id": 2097154,
+      "components": {
+        "Name": {
+          "Value": "North Draft"
+        },
+        "Transform": {
+          "Position": [0, 1, -5.5],
+          "Rotation": [0, 0, 0, 1],
+          "Scale": [1, 1, 1]
+        },
+        "Trigger": {
+          "Size": [6, 2, 2.5],
+          "Once": true,
+          "Enabled": true,
+          "When": "!felt_draft",
+          "Actions": [
+            {
+              "type": "Look",
+              "text": "A cold draft from the north wall."
+            },
+            {
+              "type": "SetFlag",
+              "target": "felt_draft",
+              "value": 1
+            }
+          ]
         }
       }
     }
