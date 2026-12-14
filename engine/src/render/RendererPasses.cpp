@@ -5,6 +5,7 @@
 #include "rhi/GpuDevice.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
+#include <bit>
 #include <cstring>
 
 namespace sd {
@@ -38,6 +39,10 @@ struct FrameConstants {
     vec4 jitter;
     vec4 temporal;
     vec4 depthOfField;
+    vec4 probe;
+    vec4 probeBoxMin;
+    vec4 probeBoxMax;
+    vec4 probeParams;
     LightGPU lights[Renderer::kMaxPointLights];
 };
 static_assert(sizeof(FrameConstants) <= 2048);
@@ -85,6 +90,16 @@ mat4 cubeFaceView(int face, const vec3& p) {
 
 } // namespace
 
+void Renderer::writeProbeConstants(void* frameConstants) const {
+    FrameConstants& fc = *static_cast<FrameConstants*>(frameConstants);
+    const bool on = m_probeReady && m_settings.reflectionProbe && m_env.reflections && m_probeMips > 1;
+    fc.probe = vec4(m_probePos, on ? static_cast<float>(m_probeMips - 1) : 0.0f);
+    const bool box = glm::all(glm::greaterThan(m_env.probeBoxMax, m_env.probeBoxMin));
+    fc.probeBoxMin = vec4(m_env.probeBoxMin, box ? 1.0f : 0.0f);
+    fc.probeBoxMax = vec4(m_env.probeBoxMax, 0.0f);
+    fc.probeParams = vec4(std::max(m_env.reflectionIntensity, 0.0f), std::max(m_env.bounceLight, 0.0f), 0.0f, 0.0f);
+}
+
 void Renderer::updateFrameConstants() {
     FrameConstants fc{};
     fc.viewProj = m_viewProj;
@@ -124,6 +139,7 @@ void Renderer::updateFrameConstants() {
     const float s = std::max(pp.focusDistance, f * 1.1f);
     const float cocScale = apertureDiameter * f * s / (s - f) * pxPerMetre * 0.5f;
     fc.depthOfField = vec4(s, cocScale, 12.0f * m_rh / 1080.0f, m_settings.depthOfField ? 1.0f : 0.0f);
+    writeProbeConstants(&fc);
 
     for (size_t i = 0; i < m_lights.size(); ++i) {
         const PointLight& l = m_lights[i];
@@ -213,6 +229,108 @@ void Renderer::passShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& 
     }
 }
 
+// 1b. Reflection probe: render the scene around the probe into a cube, one face per frame
+// (all six at once when there is no usable capture), then prefilter it by roughness.
+void Renderer::passProbe(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque) {
+    if (!m_settings.reflectionProbe || !m_env.reflections || m_probeMips <= 1) return;
+    const vec3 target = m_env.probeFollowsCamera ? m_camera.position : m_env.probePosition;
+    int faces = 1;
+    if (!m_probeReady || m_resetHistory || glm::distance(target, m_probePos) > 3.0f) {
+        faces = 6;
+        m_probeFace = 0;
+    }
+    if (m_probeFace == 0) m_probeCapturePos = target;
+
+    FrameConstants base;
+    std::memcpy(&base, m_frameData, sizeof(base));
+    const float nearPlane = 0.05f;
+    const float farPlane = std::clamp(m_camera.farPlane, 1.0f, 500.0f);
+    const mat4 proj = math::perspective(math::radians(90.0f), 1.0f, nearPlane, farPlane);
+    const vec3 clear = color::toLinear(m_env.clearColor);
+    const float res = static_cast<float>(m_probeRes);
+
+    for (int k = 0; k < faces; ++k) {
+        const int face = m_probeFace;
+        const mat4 view = cubeFaceView(face, m_probeCapturePos);
+        const mat4 vp = proj * view;
+        FrameConstants fc = base;
+        fc.viewProj = fc.viewProjNoJitter = fc.prevViewProj = vp;
+        fc.invViewProj = glm::inverse(vp);
+        fc.view = view;
+        fc.cameraPos = vec4(m_probeCapturePos, base.cameraPos.w);
+        fc.renderSize = vec4(res, res, 1.0f / res, 1.0f / res);
+        fc.options.x = 0.0f;  // no SSAO
+        fc.options.y = 0.0f;  // no SSR
+        fc.options2.z = 0.0f; // no debug view
+        fc.fogParams.z = base.fogParams.z > 0.5f ? 1.0f : 0.0f; // volumetric fog -> analytic
+        fc.jitter = vec4(0.0f, 0.0f, nearPlane, farPlane);
+
+        SDL_GPUColorTargetInfo ci{};
+        ci.texture = m_probeRaw.texture;
+        ci.layer_or_depth_plane = static_cast<u32>(face);
+        ci.clear_color = {clear.r, clear.g, clear.b, 1.0f};
+        ci.load_op = SDL_GPU_LOADOP_CLEAR;
+        ci.store_op = SDL_GPU_STOREOP_STORE;
+        SDL_GPUDepthStencilTargetInfo d{};
+        d.texture = m_probeDepth.texture;
+        d.clear_depth = 1.0f;
+        d.load_op = SDL_GPU_LOADOP_CLEAR;
+        d.store_op = SDL_GPU_STOREOP_DONT_CARE;
+        d.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+        d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+        SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &ci, 1, &d);
+        if (!opaque.empty()) {
+            const auto planes = frustumPlanes(vp);
+            std::vector<Batch> visible;
+            for (const Batch& b : opaque)
+                if (boxInFrustum(planes, b.worldBounds)) visible.push_back(b);
+            SDL_BindGPUGraphicsPipeline(pass, m_probePipeline);
+            SDL_BindGPUVertexStorageBuffers(pass, 0, &m_instanceBuffer, 1);
+            SDL_PushGPUFragmentUniformData(cmd, 0, &fc, sizeof(fc));
+            // The previous capture lights this one: bounce light builds up over a few cycles.
+            SDL_GPUTextureSamplerBinding shared[2] = {{m_shadowMaps.texture, m_pointClamp},
+                                                      {m_probe.texture, m_trilinearClamp}};
+            SDL_BindGPUFragmentSamplers(pass, 5, shared, 2);
+            drawBatches(pass, cmd, visible, vp, true, 0);
+            m_stats.probeDraws += static_cast<u32>(visible.size());
+        }
+        SDL_EndGPURenderPass(pass);
+        m_probeFace++;
+    }
+    if (m_probeFace < 6) return;
+
+    // All six faces captured: mips for cheap wide reads, then one GGX convolution per mip.
+    m_probeFace = 0;
+    SDL_GenerateMipmapsForGPUTexture(cmd, m_probeRaw.texture);
+    const float rawMips = static_cast<float>(std::bit_width(m_probeRes));
+    for (u32 level = 0; level < m_probeMips; ++level) {
+        const float roughness = static_cast<float>(level) / static_cast<float>(m_probeMips - 1);
+        for (u32 face = 0; face < 6; ++face) {
+            SDL_GPUColorTargetInfo ci{};
+            ci.texture = m_probe.texture;
+            ci.mip_level = level;
+            ci.layer_or_depth_plane = face;
+            ci.load_op = SDL_GPU_LOADOP_DONT_CARE;
+            ci.store_op = SDL_GPU_STOREOP_STORE;
+            SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &ci, 1, nullptr);
+            SDL_BindGPUGraphicsPipeline(pass, m_probeFilterPipeline);
+            SDL_GPUTextureSamplerBinding src{m_probeRaw.texture, m_trilinearClamp};
+            SDL_BindGPUFragmentSamplers(pass, 0, &src, 1);
+            const vec4 params(static_cast<float>(face), roughness, res, rawMips);
+            SDL_PushGPUFragmentUniformData(cmd, 0, &params, sizeof(params));
+            SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+            SDL_EndGPURenderPass(pass);
+        }
+    }
+    m_probePos = m_probeCapturePos;
+    m_probeReady = true;
+    // The lighting passes read the frame constants after this: point them at the new capture.
+    FrameConstants fc;
+    std::memcpy(&fc, m_frameData, sizeof(fc));
+    writeProbeConstants(&fc);
+    std::memcpy(m_frameData, &fc, sizeof(fc));
+}
+
 // 2. Depth + normals (+ readable depth copy).
 void Renderer::passPrepass(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque) {
     SDL_GPUColorTargetInfo ci[2]{};
@@ -273,13 +391,14 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
         SDL_PushGPUFragmentUniformData(cmd, 0, m_frameData, m_frameDataSize);
         const auto planes = frustumPlanes(m_viewProj);
         auto bindShared = [&]() {
-            SDL_GPUTextureSamplerBinding shared[4] = {
+            SDL_GPUTextureSamplerBinding shared[5] = {
                 {m_ssaoBlur.texture, m_linearClamp},
                 {m_shadowMaps.texture, m_pointClamp},
                 {m_sceneDepth.texture, m_pointClamp},
                 {m_history[m_historyIndex ^ 1u].texture, m_linearClamp},
+                {m_probe.texture, m_trilinearClamp},
             };
-            SDL_BindGPUFragmentSamplers(pass, 5, shared, 4);
+            SDL_BindGPUFragmentSamplers(pass, 5, shared, 5);
         };
         if (!opaque.empty()) {
             std::vector<Batch> visible;
@@ -305,13 +424,15 @@ void Renderer::passFog(SDL_GPUCommandBuffer* cmd) {
     if (!m_env.fog || !m_settings.volumetricFog || m_settings.debugView != RenderSettings::Debug::None) return;
     fullscreen(cmd, m_fogPipeline, m_fog, {m_sceneDepth.texture, m_shadowMaps.texture}, m_frameData, m_frameDataSize, 0,
                false, {m_pointClamp, m_pointClamp});
+    fullscreen(cmd, m_fogBlurPipeline, m_fogBlur, {m_fog.texture, m_sceneDepth.texture}, m_frameData, m_frameDataSize,
+               0, false, {m_pointClamp, m_pointClamp});
 }
 
 // 6. Fog composite + TAA resolve into the history buffer.
 void Renderer::passTemporal(SDL_GPUCommandBuffer* cmd) {
     const Target& out = m_history[m_historyIndex];
     fullscreen(cmd, m_taaPipeline, out,
-               {m_hdr.texture, m_fog.texture, m_sceneDepth.texture, m_history[m_historyIndex ^ 1u].texture}, m_frameData,
+               {m_hdr.texture, m_fogBlur.texture, m_sceneDepth.texture, m_history[m_historyIndex ^ 1u].texture}, m_frameData,
                m_frameDataSize, 0, false, {m_pointClamp, m_linearClamp, m_pointClamp, m_linearClamp});
     m_resolved = &out;
 }

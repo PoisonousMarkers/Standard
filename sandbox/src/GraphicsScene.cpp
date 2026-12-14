@@ -277,6 +277,9 @@ void GraphicsScene::onEnter() {
 
     World& w = world();
     const float W = 10.0f, D = 14.0f, H = 4.0f, t = 0.4f;
+    // Reflections line up with the cellar walls.
+    environment.probeBoxMin = vec3(-W * 0.5f, 0.0f, -D * 0.5f);
+    environment.probeBoxMax = vec3(W * 0.5f, H, D * 0.5f);
     auto box = [&](const char* name, vec3 center, vec3 size, const Material& m, float tile) {
         Entity e = w.create(Transform{center}, name);
         w.add<MeshRenderer>(e, tiledBox(size, tile), m);
@@ -404,6 +407,7 @@ void GraphicsScene::onEnter() {
         if (has("nofog")) s.volumetricFog = false;
         if (has("nossao")) s.ssao = false;
         if (has("nossr")) s.ssr = false;
+        if (has("noprobe")) s.reflectionProbe = false;
         if (has("notaa")) s.antiAliasing = AntiAliasing::None;
         if (has("noshadows")) s.shadows = false;
         if (has("nobloom")) s.bloom = false;
@@ -459,9 +463,10 @@ void GraphicsScene::update(float dt) {
         s.antiAliasing = s.antiAliasing == AntiAliasing::TAA ? AntiAliasing::None : AntiAliasing::TAA;
     if (in.pressed(SDL_SCANCODE_F10)) s.bloom = !s.bloom;
     if (in.pressed(SDL_SCANCODE_F11)) s.shadows = !s.shadows;
+    if (in.pressed(SDL_SCANCODE_R)) s.reflectionProbe = !s.reflectionProbe;
     if (in.pressed(SDL_SCANCODE_B)) s.motionBlur = !s.motionBlur;
     if (in.pressed(SDL_SCANCODE_N)) s.depthOfField = !s.depthOfField;
-    if (in.pressed(SDL_SCANCODE_V)) s.debugView = static_cast<RenderSettings::Debug>((static_cast<int>(s.debugView) + 1) % 7);
+    if (in.pressed(SDL_SCANCODE_V)) s.debugView = static_cast<RenderSettings::Debug>((static_cast<int>(s.debugView) + 1) % 8);
     if (in.pressed(SDL_SCANCODE_T)) pp.tonemapper = static_cast<Tonemapper>((static_cast<int>(pp.tonemapper) + 1) % 4);
     if (in.pressed(SDL_SCANCODE_H)) m_showHelp = !m_showHelp;
 
@@ -507,13 +512,13 @@ void GraphicsScene::renderOverlay(Renderer& r) {
     const RenderSettings& s = r.settings();
     static const char* kQuality[] = {"Low", "Medium", "High", "Ultra"};
     static const char* kTone[] = {"AgX", "ACES", "Reinhard", "None"};
-    static const char* kDebug[] = {"-", "albedo", "normals", "roughness", "metallic", "AO", "shadows"};
+    static const char* kDebug[] = {"-", "albedo", "normals", "roughness", "metallic", "AO", "shadows", "reflections"};
     auto onoff = [](bool b) { return b ? "on" : "off"; };
     std::string line1 = std::string("F5 quality ") + kQuality[static_cast<int>(s.quality)] + "   F6 fog " +
                         onoff(s.volumetricFog) + "   F7 SSAO " + onoff(s.ssao) + "   F8 SSR " + onoff(s.ssr) +
                         "   F9 TAA " + onoff(s.antiAliasing == AntiAliasing::TAA) + "   F10 bloom " + onoff(s.bloom) +
                         "   F11 shadows " + onoff(s.shadows);
-    std::string line2 = std::string("B motion blur ") + onoff(s.motionBlur) + "   N DoF " + onoff(s.depthOfField) +
+    std::string line2 = std::string("R reflections ") + onoff(s.reflectionProbe) + "   B motion blur " + onoff(s.motionBlur) + "   N DoF " + onoff(s.depthOfField) +
                         "   T tonemap " + kTone[static_cast<int>(environment.post.tonemapper)] + "   V view " +
                         kDebug[static_cast<int>(s.debugView)] + "   H hide";
     vec2 size = vec2(r.frameSize());

@@ -28,6 +28,10 @@
     SD_COMBINED TextureCubeArray<float4> name : register(t##slot, space2); \
     SD_COMBINED SamplerState name##Sampler : register(s##slot, space2)
 
+#define SD_TEXTURECUBE(name, slot) \
+    SD_COMBINED TextureCube<float4> name : register(t##slot, space2); \
+    SD_COMBINED SamplerState name##Sampler : register(s##slot, space2)
+
 #define SAMPLE(name, uv) name.Sample(name##Sampler, uv)
 #define SAMPLE_LOD(name, uv, lod) name.SampleLevel(name##Sampler, uv, lod)
 
