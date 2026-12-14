@@ -5,6 +5,7 @@
 #include "core/Log.h"
 #include "core/Profile.h"
 #include "input/Input.h"
+#include "navigation/Navigation.h"
 #include "particles/Particles.h"
 #include "physics/PhysicsComponents.h"
 #include "physics/PhysicsWorld.h"
@@ -64,6 +65,7 @@ struct ScriptEngine::Impl {
     Audio* audio = nullptr;
     MeshLibrary* meshes = nullptr;
     AssetWatcher* watcher = nullptr;
+    Navigation* nav = nullptr;
 
     lua_State* L = nullptr;
     int quatMetaRef = LUA_NOREF;
@@ -582,6 +584,107 @@ int l_timeDt(lua_State* L) {
     return 1;
 }
 
+// --- nav ------------------------------------------------------------------------
+
+Navigation& checkNav(lua_State* L) {
+    Navigation* nav = state(L).nav;
+    if (!nav) luaL_error(L, "navigation is not available");
+    return *nav;
+}
+
+int pushVec3OrNil(lua_State* L, const std::optional<vec3>& v) {
+    if (v) pushVec3(L, *v);
+    else lua_pushnil(L);
+    return 1;
+}
+
+// entity:addNavAgent(options?) -> adds (or replaces) a NavAgent; options: radius,
+// height, maxSpeed, acceleration, stoppingDistance, avoidance, faceMovement.
+int l_entityAddNavAgent(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    if (!lua_isnoneornil(L, 2)) luaL_checktype(L, 2, LUA_TTABLE);
+    NavAgent a;
+    a.radius = optField(L, 2, "radius", a.radius);
+    a.height = optField(L, 2, "height", a.height);
+    a.maxSpeed = optField(L, 2, "maxSpeed", a.maxSpeed);
+    a.acceleration = optField(L, 2, "acceleration", a.acceleration);
+    a.stoppingDistance = optField(L, 2, "stoppingDistance", a.stoppingDistance);
+    a.avoidance = optField(L, 2, "avoidance", a.avoidance);
+    a.faceMovement = optField(L, 2, "faceMovement", a.faceMovement);
+    state(L).world.add<NavAgent>(e, a);
+    return 0;
+}
+
+// nav.findPath(from, to) -> array of vec3 corners (empty when there is no path)
+int l_navFindPath(lua_State* L) {
+    const std::vector<vec3> path = checkNav(L).findPath(checkVec3(L, 1), checkVec3(L, 2));
+    lua_createtable(L, static_cast<int>(path.size()), 0);
+    for (size_t i = 0; i < path.size(); ++i) {
+        pushVec3(L, path[i]);
+        lua_rawseti(L, -2, static_cast<int>(i + 1));
+    }
+    return 1;
+}
+
+// nav.isReachable(from, to) -> boolean
+int l_navIsReachable(lua_State* L) {
+    lua_pushboolean(L, checkNav(L).isReachable(checkVec3(L, 1), checkVec3(L, 2)));
+    return 1;
+}
+
+// nav.nearest(point) -> vec3 on the navmesh, or nil
+int l_navNearest(lua_State* L) { return pushVec3OrNil(L, checkNav(L).nearestPoint(checkVec3(L, 1))); }
+
+// nav.randomPoint(center?, radius?) -> vec3 reachable within radius of center
+// (anywhere on the navmesh without a center), or nil
+int l_navRandomPoint(lua_State* L) {
+    Navigation& nav = checkNav(L);
+    if (lua_isnoneornil(L, 1)) return pushVec3OrNil(L, nav.randomPoint());
+    return pushVec3OrNil(L, nav.randomPoint(checkVec3(L, 1), static_cast<float>(luaL_optnumber(L, 2, 10.0))));
+}
+
+// nav.raycast(from, to) -> nil if the straight walk is clear, else {point, normal, t}
+int l_navRaycast(lua_State* L) {
+    const NavRayHit hit = checkNav(L).raycast(checkVec3(L, 1), checkVec3(L, 2));
+    if (!hit) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_createtable(L, 0, 3);
+    pushVec3(L, hit.point);
+    lua_rawsetfield(L, -2, "point");
+    pushVec3(L, hit.normal);
+    lua_rawsetfield(L, -2, "normal");
+    lua_pushnumber(L, hit.t);
+    lua_rawsetfield(L, -2, "t");
+    return 1;
+}
+
+// nav.setDestination(entity, point) -> false if it has no NavAgent or the point is off the navmesh
+int l_navSetDestination(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    lua_pushboolean(L, checkNav(L).setDestination(e, checkVec3(L, 2)));
+    return 1;
+}
+
+int l_navArrived(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    lua_pushboolean(L, checkNav(L).arrived(e));
+    return 1;
+}
+
+int l_navStop(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    checkNav(L).stop(e);
+    return 0;
+}
+
+int l_navVelocity(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    pushVec3(L, checkNav(L).velocity(e));
+    return 1;
+}
+
 // --- physics --------------------------------------------------------------------
 
 int pushHitOrNil(lua_State* L, const RayHit& hit);
@@ -920,6 +1023,7 @@ void ScriptEngine::Impl::open() {
         {"addCapsuleShape", l_entityAddCapsuleShape},
         {"addScript", l_entityAddScript},
         {"addParticles", l_entityAddParticles},
+        {"addNavAgent", l_entityAddNavAgent},
         {nullptr, nullptr},
     };
     static const luaL_Reg kQuat[] = {
@@ -955,6 +1059,16 @@ void ScriptEngine::Impl::open() {
                                         {"jointBroken", l_physicsJointBroken},
                                         {"jointPosition", l_physicsJointPosition},
                                         {nullptr, nullptr}};
+    static const luaL_Reg kNav[] = {{"findPath", l_navFindPath},
+                                    {"isReachable", l_navIsReachable},
+                                    {"nearest", l_navNearest},
+                                    {"randomPoint", l_navRandomPoint},
+                                    {"raycast", l_navRaycast},
+                                    {"setDestination", l_navSetDestination},
+                                    {"arrived", l_navArrived},
+                                    {"stop", l_navStop},
+                                    {"velocity", l_navVelocity},
+                                    {nullptr, nullptr}};
     static const luaL_Reg kAudio[] = {{"play", l_audioPlay}, {nullptr, nullptr}};
     static const luaL_Reg kParticles[] = {{"emit", l_particlesEmit},   {"play", l_particlesPlay},
                                           {"stop", l_particlesStop},   {"count", l_particlesCount},
@@ -999,7 +1113,8 @@ void ScriptEngine::Impl::open() {
     luaL_register(L, "audio", kAudio);
     luaL_register(L, "log", kLog);
     luaL_register(L, "particles", kParticles);
-    lua_pop(L, 8);
+    luaL_register(L, "nav", kNav);
+    lua_pop(L, 9);
 
     lua_pushcfunction(L, l_vec3, "vec3");
     lua_setglobal(L, "vec3");
@@ -1271,6 +1386,7 @@ void ScriptEngine::setAudio(Audio* audio) {
 }
 
 void ScriptEngine::setMeshLibrary(MeshLibrary* meshes) { m_impl->meshes = meshes; }
+void ScriptEngine::setNavigation(Navigation* navigation) { m_impl->nav = navigation; }
 
 void ScriptEngine::setAssetWatcher(AssetWatcher* watcher) {
     Impl& s = *m_impl;

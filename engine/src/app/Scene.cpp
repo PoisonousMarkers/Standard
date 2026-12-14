@@ -15,7 +15,10 @@ void Scene::render(Renderer& renderer, float alpha) {
 }
 
 ScriptEngine& Scene::scripts() {
-    if (!m_scripts) m_scripts = std::make_unique<ScriptEngine>(m_world, m_physics);
+    if (!m_scripts) {
+        m_scripts = std::make_unique<ScriptEngine>(m_world, m_physics);
+        m_scripts->setNavigation(&m_navigation);
+    }
     return *m_scripts;
 }
 
@@ -30,6 +33,7 @@ ScriptEngine* Scene::activeScripts() {
         m_scripts->setInput(&m_app->input());
         m_scripts->setAudio(&m_app->audio());
         m_scripts->setMeshLibrary(&m_app->renderer().meshes());
+        m_navigation.setMeshLibrary(&m_app->renderer().meshes());
         m_scripts->setAssetWatcher(&m_app->assetWatcher());
     }
     return m_scripts.get();

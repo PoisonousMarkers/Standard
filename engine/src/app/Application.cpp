@@ -210,6 +210,7 @@ int Application::run() {
                     m_scene->world().snapshotTransforms();
                     m_scene->fixedUpdate(fixedDt);
                     m_scene->scriptFixedUpdate(fixedDt); // scripts see the C++ gameplay's results...
+                    m_scene->navigation().step(fixedDt); // agents walk toward what gameplay asked for
                     m_scene->physics().step(fixedDt);    // ...and physics the velocities and forces of both
                     m_scene->scriptContacts();           // onContact for this step's contact events
                     m_input.consumeStepEdges();
@@ -231,6 +232,7 @@ int Application::run() {
                 SD_PROFILE_SCOPE("Fixed steps");
                 m_scene->fixedUpdate(fixedDt);
                 m_scene->scriptFixedUpdate(fixedDt);
+                m_scene->navigation().step(fixedDt);
                 m_scene->physics().step(fixedDt); // after gameplay set velocities and forces
                 m_scene->scriptContacts();
                 m_input.consumeStepEdges();
@@ -257,6 +259,7 @@ int Application::run() {
                 }
                 if (!drawn) m_scene->render(*m_renderer, alpha);
                 if (m_scene->physics().debugDraw()) m_scene->physics().drawDebug(*m_renderer); // PhysicsWorld::setDebugDraw
+                if (m_scene->navigation().debugDraw()) m_scene->navigation().drawDebug(*m_renderer); // Navigation::setDebugDraw
                 if (m_showDebug) drawDebugOverlay();
             }
             m_renderer->setFrameTime(static_cast<float>(frame)); // drives fog drift, grain, eye adaptation

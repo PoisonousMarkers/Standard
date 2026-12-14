@@ -50,8 +50,8 @@
 // `self.speed = self.speed or 2` in start for values that should survive a reload.
 // destroy(self) is not called on reload.
 //
-// The script API (vec3, quat, world, entity methods, input, time, physics, audio,
-// log) is listed in the README, section "Scripting".
+// The script API (vec3, quat, world, entity methods, input, time, physics, nav,
+// audio, log) is listed in the README, section "Scripting".
 #include "core/Types.h"
 #include "scene/World.h"
 #include "scripting/Script.h"
@@ -65,6 +65,7 @@ class AssetWatcher;
 class Audio;
 class Input;
 class MeshLibrary;
+class Navigation;
 class PhysicsWorld;
 
 class ScriptEngine {
@@ -80,6 +81,9 @@ public:
     void setInput(const Input* input);
     void setAudio(Audio* audio);
     void setMeshLibrary(MeshLibrary* meshes);
+    // The `nav` library and entity:addNavAgent use it (the Scene sets its own);
+    // without one they raise a script error.
+    void setNavigation(Navigation* navigation);
     // Watches every loaded script file for hot reload. nullptr stops watching.
     void setAssetWatcher(AssetWatcher* watcher);
 

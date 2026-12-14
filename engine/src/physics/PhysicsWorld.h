@@ -158,6 +158,14 @@ public:
     void wake(Entity e);
     bool sleeping(Entity e) const;
 
+    // --- Geometry (navmesh building, tools) ---
+    // World-space triangles of the entity's body shape, three points per triangle,
+    // counter-clockwise seen from outside (spheres and capsules are tessellated).
+    // Appends to `out`; false (nothing added) when the entity has no body.
+    bool bodyTriangles(Entity e, std::vector<vec3>& out) const;
+    // World-space bounds of the entity's body; an empty box at the origin without one.
+    AABB bodyBounds(Entity e) const;
+
     // --- Debug drawing ---
     // When on, the Application draws every body as wireframe (grey static, green
     // awake dynamic, blue sleeping, yellow kinematic, purple sensor), the contact

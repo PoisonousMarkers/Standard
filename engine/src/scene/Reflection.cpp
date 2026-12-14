@@ -2,6 +2,7 @@
 #include "animation/Animator.h"
 #include "render/Model.h"
 #include "core/Log.h"
+#include "navigation/Navigation.h"
 #include "particles/Particles.h"
 #include "physics/PhysicsComponents.h"
 #include "render/MeshLibrary.h"
@@ -501,6 +502,20 @@ void registerBuiltinComponents() {
         .field("Break Force", &PhysicsJoint::breakForce, {.min = 0, .max = 1.0e7f, .speed = 1.0f, .tooltip = "Newtons; 0 = unbreakable"})
         .field("Broken", &PhysicsJoint::broken, {.tooltip = "Set when it breaks; clear to rejoin"})
         .field("Collide Connected", &PhysicsJoint::collideConnected);
+
+    // AI navigation (navigation/Navigation.h).
+    reflect<NavAgent>("NavAgent")
+        .category("Navigation")
+        .field("Radius", &NavAgent::radius, {.min = 0.05f, .max = 10, .speed = 0.01f, .tooltip = "Metres, for avoiding other agents"})
+        .field("Height", &NavAgent::height, {.min = 0.1f, .max = 20, .speed = 0.01f})
+        .field("Max Speed", &NavAgent::maxSpeed, {.min = 0, .max = 50, .speed = 0.05f, .tooltip = "m/s"})
+        .field("Acceleration", &NavAgent::acceleration, {.min = 0.01f, .max = 200, .speed = 0.1f, .tooltip = "m/s^2"})
+        .field("Stopping Distance", &NavAgent::stoppingDistance, {.min = 0, .max = 10, .speed = 0.01f, .tooltip = "Arrived when this close"})
+        .field("Avoidance", &NavAgent::avoidance, {.tooltip = "Steer around other agents"})
+        .field("Face Movement", &NavAgent::faceMovement, {.tooltip = "Turn toward the walking direction"});
+    reflect<NavMeshSource>("NavMeshSource")
+        .category("Navigation")
+        .field("Mesh", &NavMeshSource::mesh, {.tooltip = "MeshLibrary name; empty = the MeshRenderer's mesh"});
 
     // Luau script run on the entity (scripting/ScriptEngine.h).
     reflect<Script>("Script").category("Gameplay").field(
