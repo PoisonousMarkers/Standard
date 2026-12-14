@@ -1,0 +1,412 @@
+// The render passes of one frame, in order. See Renderer.h for the overview.
+#include "core/Log.h"
+#include "render/Color.h"
+#include "render/Renderer.h"
+#include "rhi/GpuDevice.h"
+#include <SDL3/SDL.h>
+#include <algorithm>
+#include <cstring>
+
+namespace sd {
+
+namespace {
+
+struct LightGPU {
+    vec4 positionRadius;
+    vec4 colorIntensity;
+    vec4 directionCos;
+    vec4 params; // cos inner, shadow slot, volumetric, source radius
+};
+
+// Mirrors cbuffer FrameFS in shaders/frame.hlsli.
+struct FrameConstants {
+    mat4 viewProj;
+    mat4 invViewProj;
+    mat4 prevViewProj;
+    mat4 viewProjNoJitter;
+    mat4 view;
+    vec4 cameraPos;
+    vec4 renderSize;
+    vec4 ambient;
+    vec4 fogColor;
+    vec4 fogParams;
+    vec4 fogParams2;
+    vec4 fogNoise;
+    vec4 options;
+    vec4 options2;
+    vec4 options3;
+    vec4 jitter;
+    vec4 temporal;
+    vec4 depthOfField;
+    LightGPU lights[Renderer::kMaxPointLights];
+};
+static_assert(sizeof(FrameConstants) <= 2048);
+
+struct Plane {
+    vec4 p;
+};
+
+// Frustum planes from a zero-to-one clip matrix (Gribb/Hartmann).
+std::array<vec4, 6> frustumPlanes(const mat4& m) {
+    auto row = [&](int i) { return vec4(m[0][i], m[1][i], m[2][i], m[3][i]); };
+    std::array<vec4, 6> p{row(3) + row(0), row(3) - row(0), row(3) + row(1), row(3) - row(1), row(2), row(3) - row(2)};
+    return p;
+}
+
+bool boxInFrustum(const std::array<vec4, 6>& planes, const AABB& b) {
+    for (const vec4& pl : planes) {
+        vec3 v{pl.x >= 0 ? b.max.x : b.min.x, pl.y >= 0 ? b.max.y : b.min.y, pl.z >= 0 ? b.max.z : b.min.z};
+        if (pl.x * v.x + pl.y * v.y + pl.z * v.z + pl.w < 0.0f) return false;
+    }
+    return true;
+}
+
+bool boxTouchesSphere(const AABB& b, const vec3& c, float r) {
+    vec3 q = glm::clamp(c, b.min, b.max);
+    vec3 d = q - c;
+    return glm::dot(d, d) <= r * r;
+}
+
+// Cube face view matrices for D3D/Vulkan cube addressing (image top = +V direction table).
+mat4 cubeFaceView(int face, const vec3& p) {
+    static const vec3 fwd[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+    static const vec3 up[6] = {{0, 1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}, {0, 1, 0}, {0, 1, 0}};
+    static const vec3 right[6] = {{0, 0, -1}, {0, 0, 1}, {1, 0, 0}, {1, 0, 0}, {1, 0, 0}, {-1, 0, 0}};
+    const vec3 f = fwd[face], u = up[face], r = right[face];
+    mat4 m(1.0f);
+    m[0][0] = r.x; m[1][0] = r.y; m[2][0] = r.z;
+    m[0][1] = u.x; m[1][1] = u.y; m[2][1] = u.z;
+    m[0][2] = -f.x; m[1][2] = -f.y; m[2][2] = -f.z;
+    m[3][0] = -glm::dot(r, p);
+    m[3][1] = -glm::dot(u, p);
+    m[3][2] = glm::dot(f, p);
+    return m;
+}
+
+} // namespace
+
+void Renderer::updateFrameConstants() {
+    FrameConstants fc{};
+    fc.viewProj = m_viewProj;
+    fc.invViewProj = m_invViewProj;
+    fc.prevViewProj = m_prevViewProj;
+    fc.viewProjNoJitter = m_viewProjNoJitter;
+    fc.view = m_view;
+    fc.cameraPos = vec4(m_camera.position, static_cast<float>(std::fmod(m_time, 3600.0)));
+    fc.renderSize = vec4(static_cast<float>(m_rw), static_cast<float>(m_rh), 1.0f / m_rw, 1.0f / m_rh);
+    fc.ambient = vec4(color::toLinear(m_env.ambient) * m_env.ambientIntensity,
+                      m_env.falloff == LightFalloff::Smooth ? 1.0f : 0.0f);
+
+    float density = m_env.fogDensity > 0.0f ? m_env.fogDensity : 3.912f / std::max(m_env.fogEnd - m_env.fogStart, 0.01f);
+    float fogMode = !m_env.fog ? 0.0f : (m_settings.volumetricFog ? 2.0f : 1.0f);
+    fc.fogColor = vec4(color::toLinear(m_env.fogColor), density);
+    fc.fogParams = vec4(m_env.fogStart, m_env.fogEnd, fogMode, static_cast<float>(m_lights.size()));
+    fc.fogParams2 = vec4(std::clamp(m_env.fogAnisotropy, -0.95f, 0.95f), m_env.fogHeightFalloff, m_env.fogHeight,
+                         m_env.fogLightScattering);
+    vec3 drift = m_env.fogWind * static_cast<float>(std::fmod(m_time, 10000.0)) * m_env.fogNoiseScale;
+    fc.fogNoise = vec4(drift, std::clamp(m_env.fogNoise, 0.0f, 1.0f));
+    fc.options = vec4(m_settings.ssao ? 1.0f : 0.0f, m_settings.ssr ? 1.0f : 0.0f, m_settings.shadows ? 1.0f : 0.0f,
+                      static_cast<float>(std::clamp(m_settings.ssrSteps, 4u, 128u)));
+    fc.options2 = vec4(m_settings.shadowSoftness, static_cast<float>(m_frameIndex % 1024),
+                       static_cast<float>(m_settings.debugView), static_cast<float>(std::clamp(m_settings.volumetricSteps, 4u, 128u)));
+    fc.options3 = vec4(static_cast<float>(m_shadowRes), m_env.fogNoiseScale, m_settings.volumetricShadows ? 1.0f : 0.0f,
+                       static_cast<float>(std::clamp(m_settings.ssaoSamples, 2u, 32u)));
+    fc.jitter = vec4(m_jitter, m_camera.nearPlane, m_camera.farPlane);
+    const PostProcess& pp = m_env.post;
+    fc.temporal = vec4(m_resetHistory ? 0.0f : 1.0f, m_settings.antiAliasing == AntiAliasing::TAA ? 1.0f : 0.0f,
+                       pp.motionBlur, m_settings.motionBlur ? 1.0f : 0.0f);
+    // Thin-lens circle of confusion in pixels: c = A * f / (s - f) * |1/s - 1/z| * s ... folded into one scale.
+    const float f = pp.focalLength * 0.001f;
+    const float apertureDiameter = f / std::max(pp.aperture, 0.5f);
+    const float sensorHeight = 0.024f;
+    const float pxPerMetre = static_cast<float>(m_rh) / sensorHeight;
+    const float s = std::max(pp.focusDistance, f * 1.1f);
+    const float cocScale = apertureDiameter * f * s / (s - f) * pxPerMetre * 0.5f;
+    fc.depthOfField = vec4(s, cocScale, 12.0f * m_rh / 1080.0f, m_settings.depthOfField ? 1.0f : 0.0f);
+
+    for (size_t i = 0; i < m_lights.size(); ++i) {
+        const PointLight& l = m_lights[i];
+        LightGPU& g = fc.lights[i];
+        g.positionRadius = vec4(l.position, l.radius);
+        g.colorIntensity = vec4(color::toLinear(l.color), l.intensity);
+        float cosOuter = -2.0f, cosInner = 1.0f;
+        if (l.spotAngle > 0.0f && l.spotAngle < 179.0f) {
+            float half = math::radians(l.spotAngle * 0.5f);
+            cosOuter = std::cos(half);
+            cosInner = std::cos(half * (1.0f - std::clamp(l.spotSoftness, 0.01f, 1.0f)));
+        }
+        vec3 dir = glm::length(l.direction) > 1e-5f ? glm::normalize(l.direction) : vec3(0, -1, 0);
+        g.directionCos = vec4(dir, cosOuter);
+        float slot = -1.0f;
+        for (size_t s2 = 0; s2 < m_shadowSlots.size(); ++s2)
+            if (m_shadowSlots[s2].light == static_cast<int>(i)) slot = static_cast<float>(s2);
+        g.params = vec4(cosInner, slot, std::max(l.volumetric, 0.0f), std::max(l.sourceRadius, 0.0f));
+    }
+    std::memcpy(m_frameData, &fc, sizeof(fc));
+    m_frameDataSize = sizeof(fc);
+}
+
+void Renderer::fullscreen(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipeline, const Target& dst,
+                          std::initializer_list<SDL_GPUTexture*> textures, const void* uniforms, u32 uniformSize,
+                          u32 dstLevel, bool load, std::initializer_list<SDL_GPUSampler*> samplers) {
+    SDL_GPUColorTargetInfo ci{};
+    ci.texture = dst.texture;
+    ci.mip_level = dstLevel;
+    ci.load_op = load ? SDL_GPU_LOADOP_LOAD : SDL_GPU_LOADOP_DONT_CARE;
+    ci.store_op = SDL_GPU_STOREOP_STORE;
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &ci, 1, nullptr);
+    SDL_BindGPUGraphicsPipeline(pass, pipeline);
+    SDL_GPUTextureSamplerBinding b[8];
+    u32 n = 0;
+    auto sIt = samplers.begin();
+    for (SDL_GPUTexture* t : textures) {
+        SDL_GPUSampler* s = m_linearClamp;
+        if (sIt != samplers.end()) {
+            if (*sIt) s = *sIt;
+            ++sIt;
+        }
+        b[n++] = {t, s};
+    }
+    if (n) SDL_BindGPUFragmentSamplers(pass, 0, b, n);
+    if (uniforms && uniformSize) SDL_PushGPUFragmentUniformData(cmd, 0, uniforms, uniformSize);
+    SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+    SDL_EndGPURenderPass(pass);
+    m_stats.drawCalls++;
+}
+
+// 1. Shadow cube maps for the selected lights.
+void Renderer::passShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque) {
+    if (m_shadowSlots.empty()) return;
+    const mat4 proj = math::perspective(math::radians(90.0f), 1.0f, 0.02f, 1.0f);
+    for (size_t s = 0; s < m_shadowSlots.size(); ++s) {
+        const ShadowSlot& slot = m_shadowSlots[s];
+        const mat4 faceProj = math::perspective(math::radians(90.0f), 1.0f, 0.02f, std::max(slot.range, 0.05f));
+        (void)proj;
+        std::vector<const Batch*> casters;
+        for (const Batch& b : opaque)
+            if (b.castShadows && boxTouchesSphere(b.worldBounds, slot.position, slot.range)) casters.push_back(&b);
+
+        for (int face = 0; face < 6; ++face) {
+            const mat4 vp = faceProj * cubeFaceView(face, slot.position);
+            const auto planes = frustumPlanes(vp);
+            SDL_GPUDepthStencilTargetInfo d{};
+            d.texture = m_shadowMaps.texture;
+            d.clear_depth = 1.0f;
+            d.load_op = SDL_GPU_LOADOP_CLEAR;
+            d.store_op = SDL_GPU_STOREOP_STORE;
+            d.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+            d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+            d.layer = static_cast<Uint8>(s * 6 + face);
+            SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, nullptr, 0, &d);
+            SDL_BindGPUGraphicsPipeline(pass, m_shadowPipeline);
+            SDL_BindGPUVertexStorageBuffers(pass, 0, &m_instanceBuffer, 1);
+            vec4 lightPos(slot.position, slot.range);
+            SDL_PushGPUFragmentUniformData(cmd, 0, &lightPos, sizeof(lightPos));
+            std::vector<Batch> visible;
+            for (const Batch* b : casters)
+                if (boxInFrustum(planes, b->worldBounds)) visible.push_back(*b);
+            if (!visible.empty()) drawBatches(pass, cmd, visible, vp, false);
+            m_stats.shadowDraws += static_cast<u32>(visible.size());
+            SDL_EndGPURenderPass(pass);
+        }
+    }
+}
+
+// 2. Depth + normals (+ readable depth copy).
+void Renderer::passPrepass(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque) {
+    SDL_GPUColorTargetInfo ci[2]{};
+    ci[0].texture = m_normals.texture;
+    ci[0].clear_color = {0, 0, 1, 0};
+    ci[0].load_op = SDL_GPU_LOADOP_CLEAR;
+    ci[0].store_op = SDL_GPU_STOREOP_STORE;
+    ci[1].texture = m_sceneDepth.texture;
+    ci[1].clear_color = {1, 1, 1, 1};
+    ci[1].load_op = SDL_GPU_LOADOP_CLEAR;
+    ci[1].store_op = SDL_GPU_STOREOP_STORE;
+    SDL_GPUDepthStencilTargetInfo d{};
+    d.texture = m_depth.texture;
+    d.clear_depth = 1.0f;
+    d.load_op = SDL_GPU_LOADOP_CLEAR;
+    d.store_op = SDL_GPU_STOREOP_STORE;
+    d.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+    d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, ci, 2, &d);
+    if (!opaque.empty()) {
+        const auto planes = frustumPlanes(m_viewProj);
+        std::vector<Batch> visible;
+        for (const Batch& b : opaque)
+            if (boxInFrustum(planes, b.worldBounds)) visible.push_back(b);
+        SDL_BindGPUGraphicsPipeline(pass, m_prepassPipeline);
+        SDL_BindGPUVertexStorageBuffers(pass, 0, &m_instanceBuffer, 1);
+        drawBatches(pass, cmd, visible, m_viewProj, true, 0);
+    }
+    SDL_EndGPURenderPass(pass);
+}
+
+// 3. SSAO at half resolution, then a depth-aware blur.
+void Renderer::passSSAO(SDL_GPUCommandBuffer* cmd) {
+    if (!m_settings.ssao) return;
+    fullscreen(cmd, m_ssaoPipeline, m_ssao, {m_sceneDepth.texture, m_normals.texture}, m_frameData, m_frameDataSize, 0,
+               false, {m_pointClamp, m_pointClamp});
+    fullscreen(cmd, m_ssaoBlurPipeline, m_ssaoBlur, {m_ssao.texture, m_sceneDepth.texture}, m_frameData,
+               m_frameDataSize, 0, false, {m_linearClamp, m_pointClamp});
+}
+
+// 4. Forward PBR lighting into the HDR target.
+void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque,
+                            const std::vector<Batch>& transparent) {
+    vec3 clear = color::toLinear(m_env.clearColor);
+    SDL_GPUColorTargetInfo ci{};
+    ci.texture = m_hdr.texture;
+    ci.clear_color = {clear.r, clear.g, clear.b, 1.0f};
+    ci.load_op = SDL_GPU_LOADOP_CLEAR;
+    ci.store_op = SDL_GPU_STOREOP_STORE;
+    SDL_GPUDepthStencilTargetInfo d{};
+    d.texture = m_depth.texture;
+    d.load_op = SDL_GPU_LOADOP_LOAD;
+    d.store_op = SDL_GPU_STOREOP_DONT_CARE;
+    d.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+    d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &ci, 1, &d);
+    if (!opaque.empty() || !transparent.empty()) {
+        SDL_PushGPUFragmentUniformData(cmd, 0, m_frameData, m_frameDataSize);
+        const auto planes = frustumPlanes(m_viewProj);
+        auto bindShared = [&]() {
+            SDL_GPUTextureSamplerBinding shared[4] = {
+                {m_ssaoBlur.texture, m_linearClamp},
+                {m_shadowMaps.texture, m_pointClamp},
+                {m_sceneDepth.texture, m_pointClamp},
+                {m_history[m_historyIndex ^ 1u].texture, m_linearClamp},
+            };
+            SDL_BindGPUFragmentSamplers(pass, 5, shared, 4);
+        };
+        if (!opaque.empty()) {
+            std::vector<Batch> visible;
+            for (const Batch& b : opaque)
+                if (boxInFrustum(planes, b.worldBounds)) visible.push_back(b);
+            SDL_BindGPUGraphicsPipeline(pass, m_opaquePipeline);
+            SDL_BindGPUVertexStorageBuffers(pass, 0, &m_instanceBuffer, 1);
+            bindShared();
+            drawBatches(pass, cmd, visible, m_viewProj, true, 0);
+        }
+        if (!transparent.empty()) {
+            SDL_BindGPUGraphicsPipeline(pass, m_transparentPipeline);
+            SDL_BindGPUVertexStorageBuffers(pass, 0, &m_instanceBuffer, 1);
+            bindShared();
+            drawBatches(pass, cmd, transparent, m_viewProj, true, 0);
+        }
+    }
+    SDL_EndGPURenderPass(pass);
+}
+
+// 5. Volumetric fog (half resolution).
+void Renderer::passFog(SDL_GPUCommandBuffer* cmd) {
+    if (!m_env.fog || !m_settings.volumetricFog) return;
+    fullscreen(cmd, m_fogPipeline, m_fog, {m_sceneDepth.texture, m_shadowMaps.texture}, m_frameData, m_frameDataSize, 0,
+               false, {m_pointClamp, m_pointClamp});
+}
+
+// 6. Fog composite + TAA resolve into the history buffer.
+void Renderer::passTemporal(SDL_GPUCommandBuffer* cmd) {
+    const Target& out = m_history[m_historyIndex];
+    fullscreen(cmd, m_taaPipeline, out,
+               {m_hdr.texture, m_fog.texture, m_sceneDepth.texture, m_history[m_historyIndex ^ 1u].texture}, m_frameData,
+               m_frameDataSize, 0, false, {m_pointClamp, m_linearClamp, m_pointClamp, m_linearClamp});
+    m_resolved = &out;
+}
+
+// 7. Motion blur and depth of field.
+void Renderer::passCameraEffects(SDL_GPUCommandBuffer* cmd) {
+    if (!m_settings.motionBlur && !m_settings.depthOfField) return;
+    fullscreen(cmd, m_cameraFxPipeline, m_post, {m_resolved->texture, m_sceneDepth.texture}, m_frameData,
+               m_frameDataSize, 0, false, {m_linearClamp, m_pointClamp});
+    m_resolved = &m_post;
+}
+
+// 8. Bloom: downsample chain (also feeds auto exposure), then upsample.
+void Renderer::passBloom(SDL_GPUCommandBuffer* cmd) {
+    if (m_bloom.empty()) return;
+    const Target* src = m_resolved;
+    for (size_t i = 0; i < m_bloom.size(); ++i) {
+        vec4 params(1.0f / src->width, 1.0f / src->height, i == 0 ? 1.0f : 0.0f, 256.0f);
+        fullscreen(cmd, m_bloomDownPipeline, m_bloom[i], {src->texture}, &params, sizeof(params));
+        src = &m_bloom[i];
+    }
+    // Auto exposure reads a filtered level before the upsample overwrites it.
+    const Target& lumSource = m_bloom[std::min<size_t>(2, m_bloom.size() - 1)];
+    fullscreen(cmd, m_lumPipeline, m_lumChain[0], {lumSource.texture}, nullptr, 0);
+    for (size_t i = 1; i < m_lumChain.size(); ++i) {
+        vec4 params(1.0f / m_lumChain[i - 1].width, 1.0f / m_lumChain[i - 1].height, 0, 0);
+        fullscreen(cmd, m_lumDownPipeline, m_lumChain[i], {m_lumChain[i - 1].texture}, &params, sizeof(params));
+    }
+
+    if (!m_settings.bloom) return;
+    const float radius = std::clamp(m_env.post.bloomRadius, 0.05f, 0.98f);
+    for (size_t i = m_bloom.size() - 1; i > 0; --i) {
+        const Target& small = m_bloom[i];
+        vec4 params(1.0f / small.width, 1.0f / small.height, 1.0f, radius);
+        fullscreen(cmd, m_bloomUpPipeline, m_bloom[i - 1], {small.texture}, &params, sizeof(params), 0, true);
+    }
+}
+
+// 9. Eye adaptation.
+void Renderer::passExposure(SDL_GPUCommandBuffer* cmd) {
+    const PostProcess& pp = m_env.post;
+    const bool enabled = m_settings.autoExposure && pp.autoExposure && !m_bloom.empty();
+    struct {
+        vec4 params;
+        vec4 params2;
+    } u;
+    u.params = vec4(std::max(pp.exposureTarget, 1e-4f), pp.minExposure, pp.maxExposure, m_deltaTime * pp.adaptationSpeed);
+    u.params2 = vec4(m_resetHistory ? 1.0f : 0.0f, enabled ? 1.0f : 0.0f, 0, 0);
+    fullscreen(cmd, m_exposurePipeline, m_exposure[m_exposureIndex],
+               {m_lumChain.back().texture, m_exposure[m_exposureIndex ^ 1u].texture}, &u, sizeof(u), 0, false,
+               {m_pointClamp, m_pointClamp});
+}
+
+// 10. Tonemap, grade, lens and film effects into the final LDR image.
+void Renderer::passComposite(SDL_GPUCommandBuffer* cmd) {
+    const PostProcess& pp = m_env.post;
+    const RenderSettings& rs = m_settings;
+    const bool debug = rs.debugView != RenderSettings::Debug::None;
+    struct {
+        vec4 exposure, grade, lift, gamma, gain, shadowTint, highlightTint, output, flags;
+    } u;
+    u.exposure = vec4(pp.exposure, rs.bloom ? std::clamp(pp.bloomIntensity, 0.0f, 1.0f) : 0.0f,
+                      static_cast<float>(pp.tonemapper), debug ? 1.0f : 0.0f);
+    u.grade = vec4(pp.contrast, pp.saturation, pp.temperature, pp.tint);
+    u.lift = vec4(pp.lift, rs.vignette ? pp.vignette : 0.0f);
+    u.gamma = vec4(pp.gamma, rs.filmGrain ? pp.filmGrain : 0.0f);
+    u.gain = vec4(pp.gain, rs.chromaticAberration ? pp.chromaticAberration : 0.0f);
+    u.shadowTint = vec4(pp.shadowTint, rs.antiAliasing == AntiAliasing::TAA ? pp.sharpen : 0.0f);
+    u.highlightTint = vec4(pp.highlightTint, static_cast<float>(m_time));
+    u.output = vec4(m_shaderGamma ? 1.0f : 0.0f, static_cast<float>(m_frameIndex % 4096), 1.0f / m_resolved->width,
+                    1.0f / m_resolved->height);
+    u.flags = vec4(rs.colorGrading ? 1.0f : 0.0f, rs.bloom && !m_bloom.empty() ? 1.0f : 0.0f,
+                   static_cast<float>(m_width) / static_cast<float>(m_height), 0.0f);
+    SDL_GPUTexture* bloom = m_bloom.empty() ? m_white->handle() : m_bloom[0].texture;
+    fullscreen(cmd, m_compositePipeline, m_ldr, {m_resolved->texture, bloom, m_exposure[m_exposureIndex].texture}, &u,
+               sizeof(u), 0, false, {m_linearClamp, m_linearClamp, m_pointClamp});
+}
+
+// 11. 2D overlay (HUD, text, fades) on top of the final image.
+void Renderer::passOverlay(SDL_GPUCommandBuffer* cmd, u32 overlayVertexCount) {
+    if (overlayVertexCount == 0) return;
+    SDL_GPUColorTargetInfo ov{};
+    ov.texture = m_ldr.texture;
+    ov.load_op = SDL_GPU_LOADOP_LOAD;
+    ov.store_op = SDL_GPU_STOREOP_STORE;
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &ov, 1, nullptr);
+    SDL_BindGPUGraphicsPipeline(pass, m_overlayPipeline);
+    mat4 proj = math::orthoPixels(static_cast<float>(m_width), static_cast<float>(m_height));
+    SDL_PushGPUVertexUniformData(cmd, 0, &proj, sizeof(proj));
+    vec4 out(m_shaderGamma ? 1.0f : 0.0f, 0, 0, 0);
+    SDL_PushGPUFragmentUniformData(cmd, 0, &out, sizeof(out));
+    SDL_GPUBufferBinding vb{m_overlayBuffer, 0};
+    SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
+    SDL_DrawGPUPrimitives(pass, overlayVertexCount, 1, 0, 0);
+    SDL_EndGPURenderPass(pass);
+    m_stats.drawCalls++;
+}
+
+} // namespace sd

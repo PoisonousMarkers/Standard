@@ -1,0 +1,141 @@
+#pragma once
+// Rendering quality settings (per machine / per player) and post-processing
+// parameters (per scene, artistic).
+//
+//   RenderSettings  -> renderer.settings(); what the GPU can afford. Graphics menu.
+//   PostProcess     -> scene.environment.post; how the image is graded. Art direction.
+#include "core/Types.h"
+#include "math/Math.h"
+
+namespace sd {
+
+enum class Quality : u8 { Low, Medium, High, Ultra };
+
+enum class Tonemapper : u8 {
+    AgX,      // filmic, graceful highlight desaturation (default)
+    ACES,     // ACES fitted (Hill), punchier, more saturated highlights
+    Reinhard, // simple luminance Reinhard
+    None,     // clamp; for debugging
+};
+
+enum class AntiAliasing : u8 { None, TAA };
+
+struct RenderSettings {
+    Quality quality = Quality::High;
+
+    // Fraction of the window resolution the 3D scene is rendered at (0.5 - 1.0).
+    // TAA reconstructs a sharper image when this is below 1.
+    float renderScale = 1.0f;
+    AntiAliasing antiAliasing = AntiAliasing::TAA;
+
+    // Shadows from point and spot lights (cube shadow maps).
+    bool shadows = true;
+    u32 shadowResolution = 512;    // per cube face
+    u32 maxShadowedLights = 4;     // the most important shadow-casting lights each frame
+    float shadowSoftness = 1.0f;   // PCF filter radius multiplier
+
+    // Volumetric fog: lights scatter through the fog (halos, light shafts through gaps).
+    bool volumetricFog = true;
+    u32 volumetricSteps = 32;      // ray-march samples per pixel (half resolution)
+    bool volumetricShadows = true; // shafts: fog samples the shadow maps
+
+    // Screen-space ambient occlusion (contact darkening in corners and under objects).
+    bool ssao = true;
+    u32 ssaoSamples = 12;
+
+    // Screen-space reflections on smooth and metallic surfaces.
+    bool ssr = true;
+    u32 ssrSteps = 32;
+
+    bool bloom = true;
+    bool autoExposure = true;
+    bool motionBlur = false;
+    bool depthOfField = false;
+    bool filmGrain = true;
+    bool vignette = true;
+    bool chromaticAberration = true;
+    bool colorGrading = true;
+
+    // Debug view of an intermediate buffer.
+    enum class Debug : u8 { None, Albedo, Normals, Roughness, Metallic, AO, Shadows };
+    Debug debugView = Debug::None;
+
+    static RenderSettings forQuality(Quality q) {
+        RenderSettings s;
+        s.quality = q;
+        switch (q) {
+        case Quality::Low:
+            s.shadowResolution = 256;
+            s.maxShadowedLights = 1;
+            s.shadowSoftness = 0.75f;
+            s.volumetricSteps = 12;
+            s.volumetricShadows = false;
+            s.ssaoSamples = 6;
+            s.ssr = false;
+            s.chromaticAberration = false;
+            s.renderScale = 0.75f;
+            break;
+        case Quality::Medium:
+            s.shadowResolution = 384;
+            s.maxShadowedLights = 2;
+            s.volumetricSteps = 20;
+            s.ssaoSamples = 8;
+            s.ssrSteps = 20;
+            break;
+        case Quality::High:
+            break;
+        case Quality::Ultra:
+            s.shadowResolution = 1024;
+            s.maxShadowedLights = 6;
+            s.shadowSoftness = 1.25f;
+            s.volumetricSteps = 48;
+            s.ssaoSamples = 16;
+            s.ssrSteps = 48;
+            break;
+        }
+        return s;
+    }
+};
+
+// Per-scene look. All defaults give a neutral, physically plausible image.
+struct PostProcess {
+    // --- Exposure ---
+    float exposure = 0.0f;          // EV offset. +1 doubles the brightness.
+    bool autoExposure = true;       // also needs RenderSettings::autoExposure
+    float minExposure = -4.0f;      // auto exposure clamp, EV (darkest scene adapts up to this)
+    float maxExposure = 3.0f;       // EV (brightest scene adapts down to this)
+    float adaptationSpeed = 1.5f;   // how fast the eye adjusts (1/s); dark-adaptation is slower
+    float exposureTarget = 0.14f;   // average scene luminance the eye aims for; lower = moodier
+
+    Tonemapper tonemapper = Tonemapper::AgX;
+
+    // --- Bloom (energy-conserving, no threshold: every bright pixel glows a little) ---
+    float bloomIntensity = 0.06f;
+    float bloomRadius = 0.85f;      // 0..1: how far the glow spreads
+    float lensDirt = 0.0f;          // reserved
+
+    // --- Colour grading (applied in linear light before tonemapping) ---
+    float contrast = 1.0f;
+    float saturation = 1.0f;
+    float temperature = 0.0f;       // -1 cool .. +1 warm
+    float tint = 0.0f;              // -1 green .. +1 magenta
+    vec3 lift{0.0f};                // shadows offset
+    vec3 gamma{1.0f};               // midtones power
+    vec3 gain{1.0f};                // highlights multiplier
+    vec3 shadowTint{0.0f};          // colour pushed into shadows (split toning), e.g. cool blue
+    vec3 highlightTint{0.0f};       // colour pushed into highlights, e.g. warm orange
+
+    // --- Lens / film ---
+    float vignette = 0.3f;          // 0 off .. 1 heavy
+    float filmGrain = 0.035f;       // 0 off; luminance-weighted, animated
+    float chromaticAberration = 0.25f; // 0 off; pixels at the screen edge
+    float sharpen = 0.25f;          // post-TAA sharpening
+
+    // --- Camera ---
+    float motionBlur = 0.5f;        // shutter fraction (0.5 = 180 degree shutter)
+    float focusDistance = 3.0f;     // metres (depth of field)
+    float aperture = 2.8f;          // f-stop; smaller = blurrier background
+    float focalLength = 35.0f;      // mm, for the DoF circle of confusion
+};
+
+} // namespace sd

@@ -1,0 +1,85 @@
+// Volumetric fog, half resolution: ray-march from the camera to the scene, gathering
+// light scattered by the fog (Henyey-Greenstein phase, shadowed => light shafts) and the
+// ambient fog colour. Output: rgb in-scattered light, a transmittance. Jittered per pixel
+// and per frame; TAA cleans up the noise.
+#include "frame.hlsli"
+#include "post.hlsli"
+
+SD_TEXTURE2D(SceneDepth, 0);
+SD_TEXTURECUBEARRAY(ShadowMaps, 1);
+#include "shadows.hlsli"
+
+float phaseHG(float cosTheta, float g) {
+    float g2 = g * g;
+    return (1.0 - g2) / (4.0 * PI * pow(max(1.0 + g2 - 2.0 * g * cosTheta, 1e-4), 1.5));
+}
+
+float fogDensity(float3 p, float distFromCamera) {
+    float d = FogColor.w;
+    // Fog starts at fogStart (soft edge), like the classic fog.
+    d *= smoothstep(FogParams.x * 0.5, FogParams.x + 0.5, distFromCamera);
+    if (FogParams2.y > 0.0) d *= exp(-max(p.y - FogParams2.z, 0.0) * FogParams2.y);
+    if (FogNoise.w > 0.0) {
+        float3 q = p * Options3.y - FogNoise.xyz;
+        float n = valueNoise(q) * 0.65 + valueNoise(q * 2.13 + 7.1) * 0.35;
+        d *= lerp(1.0, saturate(n * 2.0 - 0.2) * 1.4, FogNoise.w);
+    }
+    return d;
+}
+
+float4 main(PSInput input) : SV_Target0 {
+    float depth = SceneDepth.SampleLevel(SceneDepthSampler, input.uv, 0).r;
+    float3 target = worldFromDepth(input.uv, min(depth, 0.999999), InvViewProj);
+    float3 origin = CameraPos.xyz;
+    float3 ray = target - origin;
+    float sceneDist = length(ray);
+    float3 dir = ray / max(sceneDist, 1e-4);
+    float maxDist = max(FogParams.y * 1.6, FogParams.x + 4.0 / max(FogColor.w, 1e-3));
+    float marchDist = depth >= 1.0 ? maxDist : min(sceneDist, maxDist);
+
+    int steps = (int)Options2.w;
+    float noise = ign(input.position.xy, frameIndex());
+    float g = FogParams2.x;
+    int lightCount = (int)FogParams.w;
+    bool shafts = Options3.z > 0.5;
+
+    float3 scatter = 0.0;
+    float transmittance = 1.0;
+    float prevT = 0.0;
+    [loop] for (int i = 0; i < steps; ++i) {
+        // Denser samples near the camera, where detail matters.
+        float u = (i + noise) / steps;
+        float t = marchDist * u * u;
+        float dt = t - prevT;
+        float tMid = (t + prevT) * 0.5;
+        prevT = t;
+        if (dt <= 0.0) continue;
+        float3 p = origin + dir * tMid;
+        float sigma = fogDensity(p, tMid);
+        if (sigma <= 1e-5) continue;
+
+        float3 inscatter = FogColor.rgb;  // ambient: the fog's own colour
+        [loop] for (int li = 0; li < MAX_POINT_LIGHTS; ++li) {
+            if (li >= lightCount) break;
+            Light light = Lights[li];
+            float vol = light.params.z;
+            if (vol <= 0.0) continue;
+            float3 toLight = light.positionRadius.xyz - p;
+            float dist = length(toLight);
+            if (dist >= light.positionRadius.w) continue;
+            float3 l = toLight / max(dist, 1e-4);
+            float atten = lightFalloff(dist, light.positionRadius.w, Ambient.w) * spotFactor(light, l);
+            if (atten <= 0.0) continue;
+            float shadow = shafts ? sampleShadow(light, p, 0.0, 0.0, 1) : 1.0;
+            float3 radiance = light.colorIntensity.rgb * light.colorIntensity.a * PI * atten;
+            inscatter += radiance * phaseHG(dot(dir, l), g) * shadow * vol * FogParams2.w;
+        }
+
+        // Energy-conserving integration over the step (Hillaire 2015).
+        float stepT = exp(-sigma * dt);
+        scatter += transmittance * inscatter * (1.0 - stepT);
+        transmittance *= stepT;
+        if (transmittance < 0.003) { transmittance = 0.0; break; }
+    }
+    return float4(scatter, transmittance);
+}

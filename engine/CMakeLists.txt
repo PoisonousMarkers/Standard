@@ -16,5 +16,8 @@ else()
   target_compile_options(standard_engine PRIVATE -Wall -Wextra)
 endif()
 
-sd_add_shaders(standard_shaders mesh overlay)
+sd_add_shaders(standard_shaders
+  mesh prepass shadow overlay fullscreen
+  ssao ssao_blur fog taa camerafx
+  bloom_down bloom_up lum lum_down exposure composite)
 add_dependencies(standard_engine standard_shaders)

@@ -1,21 +1,29 @@
 #pragma once
-// Forward renderer: lit meshes (instanced), point lights, fog, and a 2D overlay.
+// Physically based HDR renderer.
 //
 // Per frame:
 //   renderer.beginFrame(camera, environment);
 //   renderer.drawMesh(mesh, transform, material);   // any number
-//   renderer.addPointLight(light);                   // up to kMaxPointLights
-//   renderer.overlay().text(...);                    // HUD
-//   renderer.endFrame();                             // uploads, draws, presents
+//   renderer.addPointLight(light);                   // up to kMaxPointLights (spot lights too)
+//   renderer.overlay().text(...);                    // HUD, drawn after post-processing
+//   renderer.endFrame();                             // shadows, prepass, lighting, fog, post, present
+//
+// Frame: shadow cube maps -> depth/normal prepass -> SSAO -> forward PBR lighting
+// (HDR, with screen-space reflections) -> volumetric fog -> TAA -> motion blur / DoF
+// -> bloom -> auto exposure -> tonemap + grade + lens effects -> overlay -> present.
+// Quality knobs live in renderer.settings(); the look lives in environment.post.
 #include "core/Types.h"
 #include "math/Math.h"
 #include "render/Camera.h"
 #include "render/Mesh.h"
 #include "render/MeshLibrary.h"
 #include "render/Overlay2D.h"
+#include "render/RenderSettings.h"
 #include "render/Texture.h"
 #include <SDL3/SDL_gpu.h>
+#include <array>
 #include <functional>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -24,29 +32,72 @@ namespace sd {
 
 class GpuDevice;
 struct Model;
+class RenderPipeline;
 
-// Colors are sRGB. Alpha < 1 draws the mesh as transparent (sorted, no depth write).
+// Metal/roughness PBR material (glTF 2.0 model). Colours are sRGB.
+// Alpha < 1 draws the mesh as transparent (sorted, no depth write).
 struct Material {
-    vec4 color{1.0f};
-    vec3 emissive{0.0f};
-    bool unlit = false;
-    TextureRef albedo;  // optional; multiplied with color (sRGB texture)
+    vec4 color{1.0f};               // base colour (albedo for dielectrics, F0 for metals)
+    vec3 emissive{0.0f};            // sRGB emitted colour
+    float emissiveIntensity = 1.0f; // HDR multiplier for emissive (flames: 4-20)
+    float metallic = 0.0f;          // 0 dielectric .. 1 metal
+    float roughness = 0.6f;         // 0 mirror .. 1 matte
+    float normalScale = 1.0f;       // strength of the normal map
+    float occlusionStrength = 1.0f; // strength of the baked AO map
+    bool unlit = false;             // colour + emissive only, no lighting
+    bool castShadows = true;
+
+    TextureRef albedo;              // optional; multiplied with color (sRGB)
+    TextureRef normalMap;           // optional; tangent-space, OpenGL (+Y) convention (linear)
+    TextureRef metallicRoughness;   // optional; glTF packing: G = roughness, B = metallic (linear)
+    TextureRef occlusion;           // optional; R = ambient occlusion (linear)
+    TextureRef emissiveMap;         // optional; multiplied with emissive (sRGB)
 };
 
+enum class LightFalloff : u8 {
+    Physical, // inverse-square, faded to zero at the radius (default)
+    Smooth,   // the old engine curve: (1 - (d/r)^2)^2, brighter far from the light
+};
+
+// A point light, or a spot light when spotAngle is set.
 struct PointLight {
     vec3 position{0.0f};
-    vec3 color{1.0f};
-    float intensity = 1.0f;
-    float radius = 10.0f; // light fades smoothly to zero at this distance
+    vec3 color{1.0f};           // sRGB
+    float intensity = 1.0f;     // brightness at 1 m (physical falloff)
+    float radius = 10.0f;       // light fades smoothly to zero at this distance
+    bool castShadows = true;    // considered for a shadow map (the most important ones get one)
+    float volumetric = 1.0f;    // how strongly it lights the fog (halo / shafts); 0 = not at all
+    float sourceRadius = 0.03f; // size of the emitter, softens highlights (metres)
+    // Spot light: cone around `direction`. spotAngle is the full outer angle in degrees;
+    // 0 means an omni point light. spotSoftness is the fraction of the cone that fades.
+    vec3 direction{0.0f, -1.0f, 0.0f};
+    float spotAngle = 0.0f;
+    float spotSoftness = 0.25f;
 };
 
 struct Environment {
-    vec3 clearColor{0.05f, 0.05f, 0.08f};
-    vec3 ambient{0.08f, 0.08f, 0.1f};
+    vec3 clearColor{0.05f, 0.05f, 0.08f}; // sRGB; background where nothing is drawn
+    vec3 ambient{0.08f, 0.08f, 0.1f};     // sRGB; light from everywhere (sky / bounce)
+    float ambientIntensity = 1.0f;
+    LightFalloff falloff = LightFalloff::Physical;
+
+    // Fog. fogColor is what the fog looks like lit only by the ambient light; lights add
+    // their own glow on top when volumetric fog is on. fogStart..fogEnd sets the density
+    // (2% visibility left at fogEnd) unless fogDensity is set.
     bool fog = false;
     vec3 fogColor{0.05f, 0.05f, 0.08f};
     float fogStart = 10.0f;
     float fogEnd = 60.0f;
+    float fogDensity = 0.0f;         // extinction per metre; 0 = derive from start/end
+    float fogAnisotropy = 0.55f;     // 0 even scattering .. 0.9 strong forward glow around lights
+    float fogHeightFalloff = 0.0f;   // > 0: fog thins with height above fogHeight
+    float fogHeight = 0.0f;
+    float fogNoise = 0.35f;          // 0 uniform .. 1 thick drifting wisps
+    float fogNoiseScale = 0.35f;     // wisps per metre
+    vec3 fogWind{0.25f, 0.02f, 0.1f}; // m/s drift of the wisps
+    float fogLightScattering = 1.0f; // multiplier for light glow in the fog
+
+    PostProcess post;
 };
 
 struct RenderStats {
@@ -54,11 +105,15 @@ struct RenderStats {
     u32 instances = 0;
     u32 triangles = 0;
     u32 lights = 0;
+    u32 shadowedLights = 0;
+    u32 shadowDraws = 0;
+    ivec2 renderSize{0};      // internal 3D resolution
 };
 
 class Renderer {
 public:
     static constexpr u32 kMaxPointLights = 16;
+    static constexpr u32 kMaxShadowedLights = 8;
 
     explicit Renderer(GpuDevice& device);
     ~Renderer();
@@ -70,17 +125,27 @@ public:
     MeshLibrary& meshes() { return m_meshes; }
     TextureRef createTexture(const Image& image, bool srgb = true, bool mipmaps = true);
     // Load a PNG/JPG from the assets folder. Cached by path; nullptr on failure.
+    // srgb = true for colour maps (albedo, emissive), false for data maps (normal, roughness, AO).
     TextureRef loadTexture(const std::string& assetPath, bool srgb = true);
     const TextureRef& whiteTexture() const { return m_white; }
     // Load a glTF 2.0 model (.glb / .gltf, e.g. exported from Blender) from the assets folder.
+    // PBR materials (base colour, metallic-roughness, normal, occlusion, emissive) come along.
     // Cached by path; nullptr on failure.
     Ref<Model> loadModel(const std::string& assetPath);
+
+    // Quality settings. Change any time; render targets are rebuilt as needed.
+    RenderSettings& settings() { return m_settings; }
+    const RenderSettings& settings() const { return m_settings; }
+    void setSettings(const RenderSettings& s) { m_settings = s; }
 
     void beginFrame(const Camera& camera, const Environment& env = {});
     void drawMesh(const Mesh& mesh, const mat4& model, const Material& material);
     void addPointLight(const PointLight& light);
     Overlay2D& overlay() { return m_overlay; }
     void endFrame();
+
+    // Forget temporal history (TAA, exposure) after a camera cut or teleport.
+    void resetHistory() { m_resetHistory = true; }
 
     // Save the next frame to a PNG file (path relative to the working directory).
     void requestCapture(std::string path) { m_capturePath = std::move(path); }
@@ -91,9 +156,9 @@ public:
     // scene is not copied to the window; a UI pass is expected to show it.
     void setViewportSize(ivec2 size) { m_viewportSize = size; }
     ivec2 viewportSize() const { return m_viewportSize; }
-    // The texture the scene was last rendered into (sampleable). It can change
-    // when the size changes; old ones stay alive for a couple of frames.
-    SDL_GPUTexture* sceneTexture() const { return m_colorTarget; }
+    // The final image (tonemapped, overlay included), sampleable. It can change
+    // when the size changes; old ones stay alive for a few frames.
+    SDL_GPUTexture* sceneTexture() const { return m_ldr.texture; }
 
     // Called every frame after the scene has been drawn (and copied to the
     // window unless a viewport size is set), before the frame is submitted.
@@ -109,49 +174,130 @@ private:
     struct InstanceData {
         mat4 model;
         mat4 normalMatrix;
-        vec4 color;
-        vec4 emissive;
+        vec4 color;     // linear rgb, alpha
+        vec4 emissive;  // linear rgb * intensity, w = 1 unlit
+        vec4 surface;   // metallic, roughness, normalScale, occlusionStrength
+        vec4 flags;     // x = has normal map, y = has metal/rough map, z = has AO map, w = has emissive map
     };
-    static_assert(sizeof(InstanceData) == 160);
+    static_assert(sizeof(InstanceData) == 192);
+
+    // Textures bound for a draw: albedo, normal, metallicRoughness, occlusion, emissive.
+    using TextureSet = std::array<const Texture*, 5>;
 
     struct DrawItem {
         const Mesh* mesh;
-        const Texture* texture;
-        u32 instance;   // index into m_instances (submission order)
-        float sortKey;  // view distance, for transparent sorting
+        TextureSet textures;
+        u32 instance;     // index into m_instances (submission order)
+        float sortKey;    // view distance, for transparent sorting
+        bool castShadows;
     };
 
     struct Batch {
         const Mesh* mesh;
-        const Texture* texture;
+        TextureSet textures;
         u32 firstInstance;
         u32 count;
+        AABB worldBounds; // union of instance bounds, for shadow culling
+        bool castShadows;
+    };
+
+    struct Target {
+        SDL_GPUTexture* texture = nullptr;
+        u32 width = 0, height = 0;
+        SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    };
+
+    struct ShadowSlot {
+        int light = -1;   // index into m_lights
+        vec3 position{0.0f};
+        float range = 1.0f;
     };
 
     void createPipelines();
+    void releasePipelines();
+    SDL_GPUGraphicsPipeline* makeFullscreenPipeline(const char* fragName, u32 samplers, SDL_GPUTextureFormat format,
+                                                    bool additive = false);
     void ensureTargets(u32 width, u32 height);
+    void releaseTargets();
+    void ensureShadowMaps();
+    Target makeTarget(u32 w, u32 h, SDL_GPUTextureFormat fmt, SDL_GPUTextureUsageFlags usage, u32 levels = 1);
+    void releaseTarget(Target& t);
     void ensureBuffer(SDL_GPUBuffer*& buffer, u32& capacity, u32 needed, SDL_GPUBufferUsageFlags usage);
     void buildBatches(std::vector<DrawItem>& items, bool sortByDistance, std::vector<InstanceData>& out,
                       std::vector<Batch>& batches);
+    void bindMaterialTextures(SDL_GPURenderPass* pass, const TextureSet& textures, u32 firstSlot);
     void drawBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& batches,
-                     const mat4& viewProj);
+                     const mat4& viewProj, bool bindMaterials, u32 materialSlot = 0);
+    void selectShadowLights();
+    void updateFrameConstants();
+
+    // Passes (RendererPasses.cpp)
+    void passShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
+    void passPrepass(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
+    void passSSAO(SDL_GPUCommandBuffer* cmd);
+    void passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque, const std::vector<Batch>& transparent);
+    void passFog(SDL_GPUCommandBuffer* cmd);
+    void passTemporal(SDL_GPUCommandBuffer* cmd);
+    void passCameraEffects(SDL_GPUCommandBuffer* cmd);
+    void passBloom(SDL_GPUCommandBuffer* cmd);
+    void passExposure(SDL_GPUCommandBuffer* cmd);
+    void passComposite(SDL_GPUCommandBuffer* cmd);
+    void passOverlay(SDL_GPUCommandBuffer* cmd, u32 overlayVertexCount);
+    void fullscreen(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipeline, const Target& dst,
+                    std::initializer_list<SDL_GPUTexture*> textures, const void* uniforms, u32 uniformSize,
+                    u32 dstLevel = 0, bool load = false, std::initializer_list<SDL_GPUSampler*> samplers = {});
     void writeCapture(SDL_GPUTransferBuffer* download, u32 width, u32 height);
 
     GpuDevice& m_device;
+    RenderSettings m_settings;
+    RenderSettings m_builtFor; // settings the current targets were created for
+
+    // Pipelines
     SDL_GPUGraphicsPipeline* m_opaquePipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_transparentPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_prepassPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_shadowPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_overlayPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_ssaoPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_ssaoBlurPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_fogPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_taaPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_cameraFxPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_bloomDownPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_bloomUpPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_lumPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_lumDownPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_exposurePipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_compositePipeline = nullptr;
 
-    SDL_GPUSampler* m_sampler = nullptr;
+    SDL_GPUSampler* m_sampler = nullptr;      // trilinear, anisotropic, repeat (materials)
+    SDL_GPUSampler* m_linearClamp = nullptr;  // post-processing
+    SDL_GPUSampler* m_pointClamp = nullptr;   // depth, exact texel reads
     TextureRef m_white;
+    TextureRef m_flatNormal;
     std::unordered_map<std::string, std::weak_ptr<Texture>> m_textureCache;
     std::unordered_map<std::string, std::weak_ptr<Model>> m_modelCache;
 
-    SDL_GPUTexture* m_colorTarget = nullptr;
-    SDL_GPUTexture* m_depthTarget = nullptr;
-    SDL_GPUTextureFormat m_colorFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-    u32 m_width = 0;
-    u32 m_height = 0;
+    // Render targets
+    SDL_GPUTextureFormat m_ldrFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    SDL_GPUTextureFormat m_hdrFormat = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
+    SDL_GPUTextureFormat m_shadowFormat = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+    u32 m_width = 0, m_height = 0;   // window
+    u32 m_rw = 0, m_rh = 0;          // internal render resolution
+    Target m_depth;                  // depth attachment (render res)
+    Target m_sceneDepth;             // R32F copy of depth written by the prepass, for sampling
+    Target m_normals;                // RGBA16F: oct normal xy, roughness, metallic
+    Target m_ssao, m_ssaoBlur;       // half res AO
+    Target m_hdr;                    // lit scene (render res)
+    Target m_fog;                    // half res: rgb in-scatter, a transmittance
+    Target m_history[2];             // TAA output / history (render res, HDR)
+    Target m_post;                   // after motion blur / DoF (render res, HDR)
+    std::vector<Target> m_bloom;     // mip chain, half res and down
+    std::vector<Target> m_lumChain;  // 64x64 -> 16 -> 4 -> 1 log luminance
+    Target m_exposure[2];            // 1x1 adapted exposure, ping-pong
+    Target m_ldr;                    // final image (window res), overlay drawn here
+    Target m_shadowMaps;             // cube array, 6 * maxShadowedLights layers
+    u32 m_shadowRes = 0, m_shadowCount = 0;
 
     SDL_GPUBuffer* m_instanceBuffer = nullptr;
     u32 m_instanceCapacity = 0;
@@ -164,12 +310,31 @@ private:
     Camera m_camera;
     Environment m_env;
     std::vector<InstanceData> m_instances;
+    std::vector<AABB> m_instanceBounds;
     std::vector<DrawItem> m_opaque;
     std::vector<DrawItem> m_transparent;
     std::vector<PointLight> m_lights;
+    std::vector<ShadowSlot> m_shadowSlots;
     Overlay2D m_overlay;
     bool m_inFrame = false;
     bool m_shaderGamma = false;
+
+    // Temporal state
+    u64 m_frameIndex = 0;
+    u32 m_historyIndex = 0;
+    u32 m_exposureIndex = 0;
+    bool m_resetHistory = true;
+    mat4 m_viewProj{1.0f}, m_viewProjNoJitter{1.0f}, m_prevViewProj{1.0f}, m_invViewProj{1.0f};
+    mat4 m_view{1.0f}, m_proj{1.0f};
+    vec2 m_jitter{0.0f};
+    double m_time = 0.0;
+    float m_deltaTime = 1.0f / 60.0f;
+    u64 m_lastTicks = 0;
+
+    // Packed FrameFS constants (shaders/frame.hlsli), rebuilt each frame.
+    alignas(16) u8 m_frameData[2048]{};
+    u32 m_frameDataSize = 0;
+    const Target* m_resolved = nullptr; // final HDR image fed to bloom / exposure / composite
 
     std::string m_capturePath;
     RenderStats m_stats;
@@ -182,7 +347,6 @@ private:
         u64 frame;
     };
     std::vector<Retired> m_retired; // resized targets, released a few frames later
-    u64 m_frameCounter = 0;
 };
 
 } // namespace sd
