@@ -1,4 +1,5 @@
 #include "Editor.h"
+#include "RemoteControl.h"
 #include "gameplay/GameplayComponents.h"
 #include "rhi/GpuDevice.h"
 #include "scene/SceneRegistry.h"
@@ -101,11 +102,13 @@ void Editor::onAttach(Application& app) {
         doNew();
     }
     if (m_options.onStart) m_options.onStart(*this);
+    if (m_options.remotePort > 0) m_remote = std::make_unique<RemoteControl>(*this, m_options.remotePort);
     updateTitle();
 }
 
 void Editor::onDetach() {
     if (!m_app) return;
+    m_remote.reset();
     m_app->renderer().setUiPass({});
     SDL_WaitForGPUIdle(m_app->gpu().handle());
     if (m_imguiBackendsReady) {
@@ -236,6 +239,7 @@ void Editor::doNew() {
     m_redoLabels.clear();
     m_selected = kNullEntity;
     m_dirty = false;
+    m_savedState = snapshot();
     m_view.camera = m_settings.camera;
     m_view.camera.position = {4.0f, 4.0f, 7.0f};
     m_view.camera.lookAt({0.0f, 0.5f, 0.0f});
@@ -274,6 +278,7 @@ void Editor::doOpen(const std::string& path) {
     m_redoLabels.clear();
     m_selected = kNullEntity;
     m_dirty = false;
+    m_savedState = snapshot();
     m_view.camera = m_settings.camera;
     vec3 f = m_view.camera.forward();
     m_view.yaw = std::atan2(-f.x, -f.z);
@@ -304,6 +309,7 @@ bool Editor::saveSceneAs(const std::string& path) {
     SD_INFO("Saved scene {}", full);
     if (!saveGameData()) return false; // stays dirty: the data still needs saving
     m_dirty = false;
+    m_savedState = snapshot();
     return true;
 }
 
@@ -375,7 +381,8 @@ void Editor::restoreSnapshot(const std::string& text) {
         m_data = std::move(data);
     }
     if (!isSelectedValid()) m_selected = kNullEntity;
-    m_dirty = true;
+    // Undoing (or redoing) back to what is on disk leaves nothing to save.
+    m_dirty = text != m_savedState || gameDataChanged();
 }
 
 void Editor::recordUndo(const std::string& label, const std::string& mergeKey) {
@@ -670,6 +677,7 @@ void Editor::onFrame(float dt) {
         m_stopRequested = false;
         stop();
     }
+    if (m_remote) m_remote->poll();
     ImGui_ImplSDLGPU3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
@@ -828,7 +836,9 @@ void Editor::captureUi(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain, u32
 void Editor::finishCapture() {
     if (!m_capture.buf) return;
     SDL_WaitForGPUIdle(m_capture.dev);
-    std::string path = m_options.capturePath.empty() ? std::string("editor.png") : m_options.capturePath;
+    const bool remoteCapture = !m_uiCapturePath.empty();
+    std::string path = remoteCapture ? m_uiCapturePath : m_options.capturePath.empty() ? std::string("editor.png") : m_options.capturePath;
+    m_uiCapturePath.clear();
     if (auto* px = static_cast<u8*>(SDL_MapGPUTransferBuffer(m_capture.dev, m_capture.buf, false))) {
         for (u32 i = 0; i < m_capture.w * m_capture.h; ++i) {
             if (m_capture.bgra) std::swap(px[i * 4 + 0], px[i * 4 + 2]);
@@ -844,7 +854,7 @@ void Editor::finishCapture() {
     SDL_ReleaseGPUTransferBuffer(m_capture.dev, m_capture.buf);
     SDL_ReleaseGPUTexture(m_capture.dev, m_capture.tex);
     m_capture = {};
-    m_exitRequested = true;
+    if (!remoteCapture) m_exitRequested = true;
 }
 
 void Editor::updateTitle() {

@@ -36,6 +36,8 @@ float4 main(PSInput input) : SV_Target0 {
     float sceneDist = length(ray);
     float3 dir = ray / max(sceneDist, 1e-4);
     float maxDist = max(FogParams.y * 1.6, FogParams.x + 4.0 / max(FogColor.w, 1e-3));
+    // With a sky, its own model already includes the atmosphere: fog only the first stretch.
+    if (SkyParams.x > 0.5) maxDist = min(maxDist, max(FogParams.y, 50.0));
     float marchDist = depth >= 1.0 ? maxDist : min(sceneDist, maxDist);
 
     int steps = (int)Options2.w;

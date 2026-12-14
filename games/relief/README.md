@@ -30,6 +30,12 @@ step, saves screenshots (`relief_b_*.png`, `relief_a_*.png`) to the working dire
 with `selftest PASSED` (exit 0) or `selftest FAILED` (exit 1). `--speed N` sets how many
 simulation steps run per frame in a self test (default 4).
 
+## Editing and playtesting with Claude
+
+`relief_editor` is the Standard editor with RELIEF built in. It listens for Claude like the
+plain editor does (see `tools/mcp/README.md`): build target `relief_editor`, then
+`editor_launch` with `app: "relief_editor"` opens the house, and `play` runs the real game.
+
 ## Files
 
 - `src/Relief.cpp`, `src/Relief.h`: the game as a library (`relief_game`): the player, UI,

@@ -3,6 +3,7 @@
 #include "render/Model.h"
 
 #include "core/Log.h"
+#include "core/Profile.h"
 #include "render/Texture.h"
 
 #include <fastgltf/core.hpp>
@@ -253,6 +254,7 @@ private:
 } // namespace
 
 std::optional<ModelData> parse(const std::vector<u8>& bytes, const std::string& directory) {
+    SD_PROFILE_SCOPE("glTF parse");
     if (bytes.empty()) { // fastgltf asserts on a null data pointer
         SD_WARN("glTF: no data");
         return std::nullopt;

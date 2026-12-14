@@ -4,6 +4,7 @@
 //
 // --project  folder with the project's assets (default: editor/assets in the source tree)
 // --scene    scene file to open, relative to the project folder
+// --remote-port N  remote control port for tools/mcp (default 47321); --no-remote turns it off.
 // Test options: --capture-ui FILE --ui-frames N (save the whole editor window after
 // N frames, then quit), --autoplay N (press Play after N frames), --self-test,
 // --focus WINDOW (e.g. "Game Data"), --game-data-tab TAB (Items, NPCs, Sequences),
@@ -16,6 +17,7 @@
 // type the same way (see registerExampleGame) and attaches the Editor.
 #include <Standard.h>
 #include "Editor.h"
+#include "RemoteControl.h"
 #include "scene/SceneRegistry.h"
 #include <SDL3/SDL_main.h>
 #include <cmath>
@@ -479,6 +481,7 @@ void runSelfTest(editor::Editor& ed) {
     }
     ed.stop();
     check(activeGameplay() == nullptr, "stop ends the GameplaySystem");
+    failures += editor::runRemoteControlChecks(ed); // the commands tools/mcp (Claude) uses
     std::string tmp = ed.projectDir() + "selftest.scene.json";
     check(ed.saveSceneAs(tmp), "save");
     check(ed.openScene(tmp) && count() == start, "reopen");
@@ -502,7 +505,12 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--capture-ui") && i + 1 < argc) options.capturePath = argv[++i];
         else if (!std::strcmp(argv[i], "--autoplay") && i + 1 < argc) options.autoPlayAfterFrames = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--ui-frames") && i + 1 < argc) options.captureAfterFrames = std::atoi(argv[++i]);
+        else if (!std::strcmp(argv[i], "--remote-port") && i + 1 < argc) options.remotePort = std::atoi(argv[++i]);
+        else if (!std::strcmp(argv[i], "--no-remote")) options.remotePort = 0;
     }
+    // Test runs (self-test, captures) don't take the remote control port from a real editor.
+    for (int i = 1; i < argc; ++i)
+        if (!std::strcmp(argv[i], "--self-test") || !std::strcmp(argv[i], "--capture-ui")) options.remotePort = 0;
     // First run: there is no example scene yet; onStart builds it.
     if (!sceneGiven && !std::filesystem::exists(std::filesystem::path(options.projectDir) / options.openScene)) options.openScene.clear();
     bool selfTest = false;

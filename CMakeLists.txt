@@ -15,6 +15,7 @@ option(SD_BUILD_TESTS "Build unit tests" ON)
 option(SD_BUILD_GAMES "Build the games" ON)
 option(SD_BUILD_EDITOR "Build the editor" ON)
 option(SD_BUILD_BENCH "Build the engine CPU benchmarks (bench/)" ON)
+option(SD_PROFILE "Build with the Tracy profiler client (connect the Tracy GUI to a running game)" OFF)
 set(SD_SANITIZE "" CACHE STRING "Sanitizers for engine, sandbox and tests, e.g. address,undefined (GCC/Clang) or address (MSVC)")
 
 if(SD_SANITIZE)
@@ -43,6 +44,7 @@ endif()
 
 if(SD_BUILD_EDITOR)
   add_subdirectory(editor)
+  add_subdirectory(tools/mcp) # MCP server that connects Claude to the editor
 endif()
 
 if(SD_BUILD_TESTS)

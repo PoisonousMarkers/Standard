@@ -24,12 +24,17 @@ struct ImGuiContext;
 
 namespace sd::editor {
 
+class RemoteControl;
+
 enum class Mode { Edit, Play, Paused };
 
 struct EditorOptions {
     // Folder that holds the project's assets (scenes, sounds...). Scenes are
     // opened from and saved to here. Defaults to the engine's assets folder.
     std::string projectDir;
+    // Name of this program, so a remote client can tell editor builds apart (a game's
+    // own editor, e.g. "relief_editor").
+    std::string appName = "editor";
     // Scene file to open at start (relative to projectDir or absolute).
     std::string openScene;
     // Headless test support: write the whole editor window to a PNG after
@@ -40,6 +45,9 @@ struct EditorOptions {
     int autoPlayAfterFrames = 0;
     // Windows to bring to the front after the first frames ("Game Data,Inspector"), for captures.
     std::string focusWindow;
+    // Remote control port on 127.0.0.1 (RemoteControl.h; tools/mcp connects Claude
+    // to it). 0 turns it off.
+    int remotePort = 47321;
     // Called once after the first scene is open (e.g. to build a sample scene).
     std::function<void(class Editor&)> onStart;
 };
@@ -84,6 +92,7 @@ public:
 
     // --- Scene files ---
     const std::string& scenePath() const { return m_scenePath; } // absolute, "" if unsaved
+    const std::string& appName() const { return m_options.appName; }
     const std::string& projectDir() const { return m_options.projectDir; }
     bool dirty() const { return m_dirty; }
     void markDirty() { m_dirty = true; }
@@ -126,6 +135,9 @@ public:
     std::string entityLabel(Entity e);             // name, or "Entity 12"
     // Frame the entity in the viewport camera.
     void focus(Entity e) { m_focusRequest = e; }
+    // Moves `cam` to frame the entity and returns the point it looks at. Keeps the view
+    // direction, but comes closer or turns when a collider (a wall) would be in the way.
+    vec3 frameEntity(Entity e, Camera& cam);
 
     // --- Play ---
     void play();
@@ -136,6 +148,13 @@ public:
     // --- Console ---
     void clearLog();
     void requestExit() { m_exitRequested = true; }
+
+    // --- Remote control (RemoteControl.cpp) ---
+    // Save the whole editor window to a PNG on the next frame (the editor keeps running).
+    void requestUiCapture(const std::string& path) { m_uiCapturePath = path; m_captureNow = true; }
+    // Forget unsaved changes, so the next open / new scene doesn't ask first.
+    void discardChanges() { m_dirty = false; }
+    RemoteControl* remote() { return m_remote.get(); }
 
     // --- Viewport (Viewport.cpp) ---
     struct ViewportState {
@@ -224,6 +243,7 @@ private:
     std::vector<std::string> m_undo, m_redo; // JSON snapshots {"scene":..., "data":...}
     std::vector<std::string> m_undoLabels, m_redoLabels;
     std::string m_undoMergeKey;
+    std::string m_savedState; // snapshot() when the scene was last opened, created or saved
 
     ViewportState m_view;
     bool m_gameMouseCaptured = false; // the game had relative mouse on when the editor took it back
@@ -239,6 +259,8 @@ private:
     bool m_firstLayout = true;
     u64 m_frames = 0;
     std::string m_lastTitle;
+    std::string m_uiCapturePath; // requestUiCapture: save here instead of capturePath, and keep running
+    std::unique_ptr<RemoteControl> m_remote;
 };
 
 // A plain coloured material (brace-initialising Material warns now that it has texture members).

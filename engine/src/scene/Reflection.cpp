@@ -1,6 +1,7 @@
 #include "scene/Reflection.h"
 #include "render/Model.h"
 #include "core/Log.h"
+#include "physics/PhysicsComponents.h"
 #include "render/MeshLibrary.h"
 #include "scene/Components.h"
 #include <charconv>
@@ -330,6 +331,34 @@ void registerBuiltinComponents() {
                {.tooltip = "Bit flags: 1 default, 2 wall, 4 interactable, 8 trigger"})
         .field("Enabled", &Collider::enabled)
         .field("Is Trigger", &Collider::isTrigger);
+
+    // Rigid-body physics (physics/PhysicsComponents.h). Hull and mesh geometry is
+    // built in code and not saved: a loaded ConvexHull / Mesh shape needs it set again.
+    reflect<RigidBody>("RigidBody")
+        .category("Physics")
+        .field("Type", &RigidBody::type, enumNames({"Static", "Dynamic", "Kinematic"}))
+        .field("Mass", &RigidBody::mass, {.min = 0, .max = 100000, .speed = 0.05f, .tooltip = "kg; 0 = from the shape volume"})
+        .field("Friction", &RigidBody::friction, {.min = 0, .max = 2, .speed = 0.01f})
+        .field("Restitution", &RigidBody::restitution, {.min = 0, .max = 1, .speed = 0.01f, .tooltip = "Bounciness"})
+        .field("Linear Damping", &RigidBody::linearDamping, {.min = 0, .max = 10, .speed = 0.01f})
+        .field("Angular Damping", &RigidBody::angularDamping, {.min = 0, .max = 10, .speed = 0.01f})
+        .field("Gravity Scale", &RigidBody::gravityScale, {.speed = 0.01f})
+        .field("Is Sensor", &RigidBody::isSensor, {.tooltip = "Reports contacts but collides with nothing"})
+        .field("Layer", [](RigidBody& b) -> int& { return reinterpret_cast<int&>(b.layer); },
+               {.tooltip = "Bit flags: 1 default, 2 wall, 4 interactable, 8 trigger"})
+        .field("Collides With", [](RigidBody& b) -> int& { return reinterpret_cast<int&>(b.collidesWith); },
+               {.tooltip = "Mask of layer bits; -1 = everything"})
+        .field("Continuous", &RigidBody::continuous, {.tooltip = "Swept collision for small fast bodies"})
+        .field("Allow Sleep", &RigidBody::allowSleep)
+        .field("Lock Rotation", &RigidBody::lockRotation);
+
+    reflect<CollisionShape>("CollisionShape")
+        .category("Physics")
+        .field("Type", &CollisionShape::type, enumNames({"Box", "Sphere", "Capsule", "ConvexHull", "Mesh"}))
+        .field("Half Extents", &CollisionShape::halfExtents, {.min = 0, .max = 1000, .speed = 0.01f, .tooltip = "Box only; multiplied by the entity scale"})
+        .field("Radius", &CollisionShape::radius, {.min = 0, .max = 1000, .speed = 0.01f, .tooltip = "Sphere and capsule"})
+        .field("Half Height", &CollisionShape::halfHeight, {.min = 0, .max = 1000, .speed = 0.01f, .tooltip = "Capsule: half the cylinder part"})
+        .field("Offset", &CollisionShape::offset, {.speed = 0.01f});
 }
 
 } // namespace sd
