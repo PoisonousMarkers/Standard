@@ -156,6 +156,7 @@ private:
     void pumpEvents();
     void applyPendingScene();
     void drawDebugOverlay();
+    void updateUi(float dt);
 
     AppConfig m_config;
     std::unique_ptr<Window> m_window;
@@ -181,6 +182,7 @@ private:
     std::unique_ptr<Scene> m_pendingScene;
     bool m_running = false;
     bool m_showDebug = true;
+    bool m_textInputOn = false;
 };
 
 } // namespace sd

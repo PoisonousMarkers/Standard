@@ -723,24 +723,79 @@ void Renderer::passComposite(SDL_GPUCommandBuffer* cmd) {
                sizeof(u), 0, false, {m_linearClamp, m_linearClamp, m_pointClamp});
 }
 
-// 11. 2D overlay (HUD, text, fades) on top of the final image.
-void Renderer::passOverlay(SDL_GPUCommandBuffer* cmd, u32 overlayVertexCount) {
-    if (overlayVertexCount == 0) return;
+// 11. 2D overlay (HUD, text, fades) on top of the final image, with the game UI
+// (ui/UiDraw.h) between the overlay's shapes and its fades.
+void Renderer::passOverlay(SDL_GPUCommandBuffer* cmd, u32 overlayVertexCount, u32 fadeStart) {
+    const bool haveUi = m_uiPipeline && m_uiBuffer && !m_ui.empty();
+    if (overlayVertexCount == 0 && !haveUi) return;
+    fadeStart = std::min(fadeStart, overlayVertexCount);
     SDL_GPUColorTargetInfo ov{};
     ov.texture = m_ldr.texture;
     ov.load_op = SDL_GPU_LOADOP_LOAD;
     ov.store_op = SDL_GPU_STOREOP_STORE;
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &ov, 1, nullptr);
-    SDL_BindGPUGraphicsPipeline(pass, m_overlayPipeline);
-    mat4 proj = math::orthoPixels(static_cast<float>(m_width), static_cast<float>(m_height));
-    SDL_PushGPUVertexUniformData(cmd, 0, &proj, sizeof(proj));
-    vec4 out(m_shaderGamma ? 1.0f : 0.0f, 0, 0, 0);
-    SDL_PushGPUFragmentUniformData(cmd, 0, &out, sizeof(out));
-    SDL_GPUBufferBinding vb{m_overlayBuffer, 0};
-    SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
-    SDL_DrawGPUPrimitives(pass, overlayVertexCount, 1, 0, 0);
+    const mat4 proj = math::orthoPixels(static_cast<float>(m_width), static_cast<float>(m_height));
+    const vec4 out(m_shaderGamma ? 1.0f : 0.0f, 0, 0, 0);
+    auto overlayRange = [&](u32 first, u32 count) {
+        if (count == 0) return;
+        SDL_BindGPUGraphicsPipeline(pass, m_overlayPipeline);
+        SDL_PushGPUVertexUniformData(cmd, 0, &proj, sizeof(proj));
+        SDL_PushGPUFragmentUniformData(cmd, 0, &out, sizeof(out));
+        SDL_GPUBufferBinding vb{m_overlayBuffer, 0};
+        SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
+        SDL_DrawGPUPrimitives(pass, count, 1, first, 0);
+        m_stats.drawCalls++;
+    };
+    overlayRange(0, fadeStart);
+    if (haveUi) {
+        SDL_BindGPUGraphicsPipeline(pass, m_uiPipeline);
+        SDL_PushGPUVertexUniformData(cmd, 0, &proj, sizeof(proj));
+        SDL_PushGPUFragmentUniformData(cmd, 0, &out, sizeof(out));
+        SDL_GPUBufferBinding vb{m_uiBuffer, 0};
+        SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
+        const SDL_Rect full{0, 0, static_cast<int>(m_width), static_cast<int>(m_height)};
+        for (const UiDrawCmd& dc : m_ui.commands()) {
+            if (dc.vertexCount == 0) continue;
+            SDL_Rect scissor = full;
+            if (dc.clip.z >= 0.0f) {
+                const int x0 = std::clamp(static_cast<int>(std::floor(dc.clip.x)), 0, full.w);
+                const int y0 = std::clamp(static_cast<int>(std::floor(dc.clip.y)), 0, full.h);
+                const int x1 = std::clamp(static_cast<int>(std::ceil(dc.clip.x + dc.clip.z)), 0, full.w);
+                const int y1 = std::clamp(static_cast<int>(std::ceil(dc.clip.y + dc.clip.w)), 0, full.h);
+                if (x1 <= x0 || y1 <= y0) continue;
+                scissor = {x0, y0, x1 - x0, y1 - y0};
+            }
+            SDL_SetGPUScissor(pass, &scissor);
+            const Texture* tex = dc.font ? dc.font->gpuTexture.get() : dc.texture;
+            if (dc.font && !tex) continue; // atlas upload failed
+            SDL_GPUTextureSamplerBinding tb{tex ? tex->handle() : m_white->handle(), m_linearClamp};
+            SDL_BindGPUFragmentSamplers(pass, 0, &tb, 1);
+            SDL_DrawGPUPrimitives(pass, dc.vertexCount, 1, dc.firstVertex, 0);
+            m_stats.drawCalls++;
+        }
+        SDL_SetGPUScissor(pass, &full);
+    }
+    overlayRange(fadeStart, overlayVertexCount - fadeStart);
     SDL_EndGPURenderPass(pass);
-    m_stats.drawCalls++;
+}
+
+// Font atlases used by this frame's UI text: (re)upload the ones that gained glyphs.
+void Renderer::uploadUiFonts() {
+    const Font* last = nullptr;
+    for (const UiDrawCmd& dc : m_ui.commands()) {
+        if (!dc.font || dc.font == last) continue;
+        last = dc.font;
+        Font& font = const_cast<Font&>(*dc.font);
+        if (font.gpuTexture && font.gpuVersion == font.atlasVersion()) continue;
+        Image img;
+        img.width = font.atlasWidth();
+        img.height = font.atlasHeight();
+        img.pixels.resize(static_cast<size_t>(img.width) * img.height * 4, 255);
+        const auto& a = font.atlasPixels();
+        for (size_t i = 0; i < a.size(); ++i) img.pixels[i * 4 + 3] = a[i];
+        font.gpuTexture = createTexture(img, false, false);
+        font.gpuVersion = font.atlasVersion();
+    }
 }
 
 // --- Previews (asset thumbnails) --------------------------------------------------------

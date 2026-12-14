@@ -13,6 +13,7 @@ namespace sd {
 class Application;
 class Renderer;
 class ScriptEngine;
+class UiContext;
 struct SaveData;
 
 class Scene {
@@ -53,6 +54,11 @@ public:
     // use: by this call, or by the Application once an entity has a Script component.
     ScriptEngine& scripts();
     bool hasScripts() const { return m_scripts != nullptr; }
+    // Game UI of this scene (ui/UiContext.h): menus, HUD, dialogue. Created on first
+    // use. The Application feeds it input before the fixed steps (so it can eat the
+    // clicks and keys it uses) and draws it after render(), on top of the overlay.
+    UiContext& ui();
+    bool hasUi() const { return m_ui != nullptr; }
     Application& app() { return *m_app; }
 
     // Script hooks. The Application calls them for the active scene, in this order
@@ -83,6 +89,7 @@ private:
     PhysicsWorld m_physics{m_world}; // after m_world: destroyed first
     Navigation m_navigation{m_world, m_physics};
     std::unique_ptr<ScriptEngine> m_scripts; // after both: destroyed before them
+    std::unique_ptr<UiContext> m_ui;         // after the scripts: script callbacks die with it first
     ScriptEngine* activeScripts(); // nullptr while the scene has no Script component
     Application* m_app = nullptr;
 };

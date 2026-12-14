@@ -58,7 +58,7 @@
 // module-level locals) and call onLoad(self) after restoring them.
 //
 // The script API (vec3, quat, world, entity methods, input, time, physics, nav,
-// audio, save, log) is listed in the README, section "Scripting".
+// audio, save, ui, log) is listed in the README, sections "Scripting" and "UI".
 #include "core/Types.h"
 #include "scene/World.h"
 #include "scripting/Script.h"
@@ -76,6 +76,7 @@ class MeshLibrary;
 class Navigation;
 class PhysicsWorld;
 class SaveSystem;
+class UiContext;
 using Json = nlohmann::ordered_json; // as in scene/Reflection.h
 
 class ScriptEngine {
@@ -99,6 +100,9 @@ public:
     // Behind the `save` library (save.get / set / quicksave / quickload); without
     // one those calls raise a script error.
     void setSaveSystem(SaveSystem* saves);
+    // Behind the `ui` library (ui.panel{...}, ui.button{...}, ui.find, node:setText, ...);
+    // the Scene sets its own UiContext. Without one those calls raise a script error.
+    void setUi(UiContext* ui);
 
     // Longest time one call into a script may take before it is stopped with an
     // error. Default 0.1 s; 0 = no limit (e.g. while stepping through bindings in a
