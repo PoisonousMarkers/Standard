@@ -1,0 +1,7 @@
+# LeakSanitizer suppressions for third-party code we do not own.
+# Graphics/audio drivers loaded by SDL keep allocations alive until process exit.
+leak:libvulkan
+leak:libdbus
+leak:libX11
+leak:libasound
+leak:ALSA_OpenDevice

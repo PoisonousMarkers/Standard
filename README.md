@@ -36,6 +36,27 @@ ctest --preset ninja-debug
 
 Needs CMake 3.25+, a C++20 compiler, `glslangValidator` (or the prebuilt SPIR-V in `shaders/prebuilt` is used) and the usual SDL3 X11/Wayland dev packages.
 
+## Tests
+
+Unit tests use doctest; every `tests/test_*.cpp` is picked up automatically (re-run configure after adding a file). Each `TEST_CASE` is its own CTest entry, labelled `unit` plus its `TEST_SUITE` name.
+
+```bash
+ctest --preset ninja-debug -L unit              # all unit tests
+ctest --preset ninja-debug -R "unit: .*camera"  # by name
+```
+
+**Sanitizers.** `cmake --preset ninja-asan && cmake --build --preset ninja-asan && ctest --preset ninja-asan` builds everything with Clang AddressSanitizer + UndefinedBehaviorSanitizer (`SD_SANITIZE=address,undefined`; on MSVC pass `-DSD_SANITIZE=address`).
+
+**Render tests.** `SD_RENDER_TESTS=ON` (the `ninja-render` preset) adds tests that run the sandbox's scenes for a fixed number of frames, capture the last frame and compare it with `tests/render/golden/*.png` (small per-pixel tolerance). The goldens are rendered by Mesa lavapipe (software Vulkan), as in CI:
+
+```bash
+SD_GPU_DRIVER=vulkan xvfb-run -a -s "-screen 0 1600x1000x24" ctest --preset ninja-render -L render
+```
+
+Captures and red-highlighted diffs go to `build/render/render_out/`. After an intended visual change, look at the captures and accept them with `SD_BLESS=1` in front of the same command, then commit the new goldens.
+
+**CI** (`.github/workflows/ci.yml`) runs on every pull request and push to `main`: Windows MSVC Debug and RelWithDebInfo, Linux GCC Debug, Clang Release, Clang ASan+UBSan, and the render tests on lavapipe. The render job uploads its captures and diffs as the `render-captures` artifact.
+
 ## Sandbox controls
 
 WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), T pop the player (tween), M fade music, C crossfade between two music loops, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, 1 back), Esc quit. `SD_SANDBOX_SCENE=walk` or `title` picks the starting scene.
