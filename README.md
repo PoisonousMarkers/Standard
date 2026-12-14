@@ -95,6 +95,40 @@ Captures and red-highlighted diffs go to `build/render/render_out/`. After an in
 
 **CI** (`.github/workflows/ci.yml`) runs on every pull request and push to `main`: Windows MSVC Debug and RelWithDebInfo, Linux GCC Debug, Clang Release, Clang ASan+UBSan, render and gameplay tests on lavapipe, and the benchmarks (table on the run's summary page, JSON in the `benchmarks` artifact). The render job uploads its captures and diffs as the `render-captures` artifact. Pushes to `game/**` and `demo/**` branches run CI too.
 
+## Profiling
+
+Mark code with the macros from `core/Profile.h` (included by `Standard.h`):
+
+```cpp
+void fixedUpdate(float dt) override {
+    SD_PROFILE_FUNCTION();                         // zone named after the function
+    { SD_PROFILE_SCOPE("Enemy AI"); updateEnemies(dt); }
+    SD_PROFILE_PLOT("Enemies", m_enemies.size());  // a value graph in Tracy
+}
+```
+
+The engine already marks the main loop (events, fixed steps, scene update and render, `Renderer::endFrame` with its main passes and the swapchain wait), `World::render`, raycasts and overlap queries, and asset loading (glTF parsing, image decoding, texture uploads).
+
+**Built-in timer.** Every scope also feeds `sd::ProfileStats`, which keeps per-frame totals for the last 120 frames. The F3 overlay lists the slowest scopes (average ms per frame; nested scopes overlap, so a parent includes its children). `ProfileStats::global().top(n)` gives the same numbers to your own UI.
+
+**Tracy.** For a full timeline, build with the Tracy client:
+
+```bash
+cmake --preset ninja-debug -DSD_PROFILE=ON      # Windows: cmake --preset windows -DSD_PROFILE=ON
+cmake --build --preset ninja-debug
+```
+
+Download the Tracy GUI (`tracy-profiler`, version 0.15.0 to match the client) from the [Tracy releases](https://github.com/wolfpld/tracy/releases), start the game, and click *Connect* in Tracy (it finds games on the local network on its own). Collection only runs while the GUI is connected (`TRACY_ON_DEMAND`). With `SD_PROFILE=OFF` (the default) nothing from Tracy is compiled in.
+
+## Hot reload
+
+In Debug builds the engine watches the files of loaded assets and reloads them when they change on disk (checked about twice a second):
+
+- textures from `Renderer::loadTexture` and models from `Renderer::loadModel` are rebuilt and swapped into the existing objects, so every `TextureRef` / `ModelRef` (and every `ModelRenderer`) shows the new version; a file that fails to load keeps the old one;
+- your own files: `app().assetWatcher().watch("levels/cave.txt", [this] { reloadLevel(); });` (paths relative to the assets folder, or absolute). `watch` returns an id for `unwatch`.
+
+Reloads run at the start of a frame and are logged at info level. Games read assets from the copy next to the executable (`build/.../bin/assets`), so edit that copy or point the game at its source folder with `assets::setRoot` (the editor already uses the project folder). Turn it on or off with `AppConfig::hotReload` (default: on in Debug, off in Release) or at runtime with `app().assetWatcher().setEnabled(...)`.
+
 ## Sandbox controls
 
 WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), T pop the player (tween), M fade music, C crossfade between two music loops, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, 1 back), Esc quit. `SD_SANDBOX_SCENE=walk` or `title` picks the starting scene.
@@ -105,7 +139,7 @@ Command line: `--frames N` quits after N frames, `--capture out.png` saves the l
 
 ```
 engine/src/
-  core/      logging, asserts, fixed-timestep accumulator, tweens and timers
+  core/      logging, asserts, fixed-timestep accumulator, tweens and timers, profiling
   math/      GLM setup, Transform, AABB/Sphere/Ray, contacts, raycasts, slide
   platform/  window (SDL3)
   input/     keyboard and mouse: pressed / held / released, fixed-step latching
@@ -115,7 +149,7 @@ engine/src/
   app/       Application main loop and Scene base class
   debug/     free-fly camera
   audio/     WAV loading, one-shot sounds, looping music with fades and crossfades, ambience (SDL3 audio streams)
-  assets/    asset paths and file loading
+  assets/    asset paths and file loading, hot reload (AssetWatcher)
   scene/     also Reflection (component registry), SceneFile (JSON scenes), SceneRegistry (scene types for Play)
   Standard.h one include for games
 editor/      Dear ImGui editor (library + app)
