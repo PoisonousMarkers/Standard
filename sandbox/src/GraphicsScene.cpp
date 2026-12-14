@@ -268,7 +268,7 @@ void GraphicsScene::onEnter() {
     environment.fogLightScattering = 0.5f;
     environment.post.exposureTarget = 0.12f;
     environment.post.vignette = 0.35f;
-    environment.post.filmGrain = 0.04f;
+    environment.post.filmGrain = 0.02f;
     environment.post.bloomIntensity = 0.05f;
     environment.post.focusDistance = 2.5f;
     environment.post.aperture = 1.8f;

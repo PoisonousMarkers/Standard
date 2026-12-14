@@ -127,7 +127,7 @@ struct PostProcess {
 
     // --- Lens / film ---
     float vignette = 0.3f;          // 0 off .. 1 heavy
-    float filmGrain = 0.035f;       // 0 off; luminance-weighted, animated
+    float filmGrain = 0.02f;        // 0 off; luminance-weighted, animated
     float chromaticAberration = 0.25f; // 0 off; pixels at the screen edge
     float sharpen = 0.25f;          // post-TAA sharpening
 
