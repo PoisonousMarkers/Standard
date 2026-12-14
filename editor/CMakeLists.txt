@@ -19,3 +19,6 @@ target_compile_definitions(editor PRIVATE SD_EDITOR_PROJECT_DIR="${CMAKE_CURRENT
 if(WIN32)
   set_target_properties(editor PROPERTIES WIN32_EXECUTABLE $<CONFIG:Release>)
 endif()
+
+# Scripted checks of the editor's commands (create, undo/redo, duplicate, play/stop, save).
+sd_add_selftest(editor TARGET editor ARGS --self-test TIMEOUT 300)

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'game/**', 'demo/**']
   pull_request:
   workflow_dispatch:
 
@@ -84,7 +84,7 @@ jobs:
           if-no-files-found: ignore
 
   render:
-    name: Render tests (lavapipe)
+    name: Render and gameplay tests (lavapipe)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -94,10 +94,10 @@ jobs:
         run: cmake --preset ninja-render
       - name: Build
         run: cmake --build --preset ninja-render
-      - name: Render tests
+      - name: Render and gameplay tests
         env:
           SD_GPU_DRIVER: vulkan
-        run: xvfb-run -a -s "-screen 0 1600x1000x24" ctest --preset ninja-render -L render
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" ctest --preset ninja-render -L "render|gameplay"
       - name: Upload captures and diffs
         if: always()
         uses: actions/upload-artifact@v4
@@ -105,3 +105,26 @@ jobs:
           name: render-captures
           path: build/render/render_out/
           if-no-files-found: ignore
+
+  bench:
+    name: Benchmarks (Linux Release)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install packages
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq $LINUX_PACKAGES
+      - name: Configure
+        run: cmake --preset ninja-release -DSD_BUILD_SANDBOX=OFF -DSD_BUILD_EDITOR=OFF -DSD_BUILD_TESTS=OFF -DSD_BUILD_GAMES=OFF
+      - name: Build
+        run: cmake --build --preset ninja-release --target engine_bench
+      - name: Run benchmarks
+        run: |
+          ./build/release/bin/engine_bench --json bench.json --markdown bench.md
+          { echo "## Engine benchmarks (GitHub-hosted runner, so expect ±20% noise)"; echo; cat bench.md; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload results
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmarks
+          path: |
+            bench.json
+            bench.md
