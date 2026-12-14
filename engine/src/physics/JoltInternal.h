@@ -1,0 +1,171 @@
+#pragma once
+// Engine-private: the Jolt side of PhysicsWorld, shared by the files in physics/.
+// Game code must not include this (Jolt is not on its include path).
+#include "physics/PhysicsWorld.h"
+
+#ifdef _MSC_VER
+#pragma warning(disable : 4324) // structure was padded due to alignment specifier (SIMD members)
+#endif
+
+#include <Jolt/Jolt.h>
+
+#include <Jolt/Core/JobSystemThreadPool.h>
+#include <Jolt/Core/TempAllocator.h>
+#include <Jolt/Physics/Body/BodyActivationListener.h>
+#include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Body/BodyFilter.h>
+#include <Jolt/Physics/Body/BodyInterface.h>
+#include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayerInterfaceTable.h>
+#include <Jolt/Physics/Collision/BroadPhase/ObjectVsBroadPhaseLayerFilterTable.h>
+#include <Jolt/Physics/Collision/ContactListener.h>
+#include <Jolt/Physics/Collision/GroupFilter.h>
+#include <Jolt/Physics/Collision/ObjectLayerPairFilterTable.h>
+#include <Jolt/Physics/Collision/Shape/Shape.h>
+#include <Jolt/Physics/PhysicsSystem.h>
+
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <unordered_map>
+#include <vector>
+
+namespace sd::jolt {
+
+inline JPH::Vec3 toJolt(const vec3& v) { return JPH::Vec3(v.x, v.y, v.z); }
+inline JPH::Quat toJolt(const quat& q) {
+    const float len = glm::length(q);
+    if (!(len > 1e-6f)) return JPH::Quat::sIdentity();
+    return JPH::Quat(q.x / len, q.y / len, q.z / len, q.w / len);
+}
+inline vec3 fromJolt(JPH::Vec3Arg v) { return vec3(v.GetX(), v.GetY(), v.GetZ()); }
+inline quat fromJolt(JPH::QuatArg q) { return quat(q.GetW(), q.GetX(), q.GetY(), q.GetZ()); }
+
+// Body user data: entity id + 1, so Jolt's default of 0 means "no entity".
+inline JPH::uint64 toUserData(Entity e) { return e == kNullEntity ? 0u : static_cast<JPH::uint64>(static_cast<u32>(e)) + 1u; }
+inline Entity toEntity(JPH::uint64 userData) {
+    return userData == 0 ? kNullEntity : static_cast<Entity>(static_cast<u32>(userData - 1u));
+}
+
+// Object layers only separate what moves from what doesn't (static bodies never
+// test against each other). The kLayer* bits are filtered by LayerMaskFilter.
+inline constexpr JPH::ObjectLayer kStaticLayer = 0;
+inline constexpr JPH::ObjectLayer kMovingLayer = 1;
+
+// Collision group = {layer bits, collidesWith mask}. Bodies without a group
+// (none in practice) collide with everything.
+class LayerMaskFilter final : public JPH::GroupFilter {
+public:
+    bool CanCollide(const JPH::CollisionGroup& a, const JPH::CollisionGroup& b) const override {
+        return (a.GetGroupID() & b.GetSubGroupID()) != 0 && (b.GetGroupID() & a.GetSubGroupID()) != 0;
+    }
+};
+
+// Process-wide Jolt setup (allocator, type registry, worker threads), shared by
+// every PhysicsWorld and released with the last one.
+struct Runtime {
+    Runtime();
+    ~Runtime();
+    std::unique_ptr<JPH::JobSystemThreadPool> jobs;
+    static std::shared_ptr<Runtime> acquire();
+};
+
+// Turns Jolt's per-sub-shape callbacks (worker threads) into one Begin and one
+// End event per pair of entities.
+class ContactCollector final : public JPH::ContactListener {
+public:
+    void OnContactAdded(const JPH::Body& body1, const JPH::Body& body2, const JPH::ContactManifold& manifold,
+                        JPH::ContactSettings& settings) override;
+    void OnContactRemoved(const JPH::SubShapeIDPair& pair) override;
+
+    // Moves the events gathered since the last call into `out`, sorted.
+    void drain(std::vector<ContactEvent>& out);
+    bool touching(Entity a, Entity b) const;
+
+private:
+    struct Pair {
+        int count = 0; // touching sub-shape pairs
+        Entity a = kNullEntity;
+        Entity b = kNullEntity;
+    };
+    static u64 key(const JPH::BodyID& a, const JPH::BodyID& b);
+
+    mutable std::mutex m_mutex;
+    std::unordered_map<u64, Pair> m_pairs;
+    std::vector<ContactEvent> m_pending;
+};
+
+// Remembers which bodies fell asleep during a step, so their final pose is still
+// written back to the Transform.
+class SleepCollector final : public JPH::BodyActivationListener {
+public:
+    void OnBodyActivated(const JPH::BodyID&, JPH::uint64) override {}
+    void OnBodyDeactivated(const JPH::BodyID& id, JPH::uint64) override {
+        std::lock_guard lock(m_mutex);
+        m_ids.push_back(id);
+    }
+    void drain(JPH::BodyIDVector& out) {
+        std::lock_guard lock(m_mutex);
+        out.insert(out.end(), m_ids.begin(), m_ids.end());
+        m_ids.clear();
+    }
+
+private:
+    std::mutex m_mutex;
+    std::vector<JPH::BodyID> m_ids;
+};
+
+// What a body was built from, to notice edits to the components.
+struct BodyRecord {
+    JPH::BodyID id;
+    RigidBody body;
+    CollisionShape shape;
+    vec3 scale{1.0f};
+    vec3 position{0.0f}; // Transform values the body last agreed with
+    quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+    bool kinematicMoving = false; // swept toward its Transform in the last step
+};
+
+} // namespace sd::jolt
+
+namespace sd {
+
+struct PhysicsWorld::Impl {
+    explicit Impl(const vec3& gravity);
+    ~Impl();
+
+    jolt::BodyRecord* find(Entity e) {
+        auto it = bodies.find(e);
+        return it == bodies.end() ? nullptr : &it->second;
+    }
+    const jolt::BodyRecord* find(Entity e) const {
+        auto it = bodies.find(e);
+        return it == bodies.end() ? nullptr : &it->second;
+    }
+    JPH::BodyInterface& bodyInterface() { return system.GetBodyInterfaceNoLock(); }
+    const JPH::BodyInterface& bodyInterface() const { return system.GetBodyInterfaceNoLock(); }
+
+    JPH::RefConst<JPH::Shape> makeShape(const CollisionShape& shape, const vec3& scale, bool dynamic);
+    JPH::RefConst<JPH::Shape> geometryShape(const std::shared_ptr<const CollisionGeometry>& geometry, bool hull);
+    JPH::CollisionGroup group(u32 layer, u32 mask) const { return JPH::CollisionGroup(groupFilter, layer, mask); }
+    bool createBody(Entity e, const Transform& t, const RigidBody& rb, const CollisionShape& shape);
+    void removeBody(Entity e);
+    void applySettings(jolt::BodyRecord& rec, const RigidBody& rb);
+
+    std::shared_ptr<jolt::Runtime> runtime; // first: everything below needs it alive
+    JPH::BroadPhaseLayerInterfaceTable broadPhaseLayers;
+    JPH::ObjectLayerPairFilterTable layerPairs;
+    std::optional<JPH::ObjectVsBroadPhaseLayerFilterTable> layerVsBroadPhase; // built from the two tables above
+    JPH::TempAllocatorImplWithMallocFallback tempAllocator;
+    JPH::Ref<jolt::LayerMaskFilter> groupFilter;
+    jolt::ContactCollector contacts;
+    jolt::SleepCollector sleepers;
+    JPH::PhysicsSystem system;
+    std::unordered_map<Entity, jolt::BodyRecord> bodies;
+    // Hull and mesh shapes are costly to build: one per geometry, shared by its bodies.
+    std::unordered_map<std::shared_ptr<const CollisionGeometry>, JPH::RefConst<JPH::Shape>> hullCache;
+    std::unordered_map<std::shared_ptr<const CollisionGeometry>, JPH::RefConst<JPH::Shape>> meshCache;
+    JPH::BodyIDVector scratchIds;
+    bool warnedFull = false;
+};
+
+} // namespace sd

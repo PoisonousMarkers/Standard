@@ -1,0 +1,689 @@
+#include "physics/JoltInternal.h"
+#include "core/Log.h"
+#include "render/Mesh.h"
+
+#include <Jolt/Core/Factory.h>
+#include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
+#include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/Shape/MeshShape.h>
+#include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
+#include <Jolt/Physics/Collision/Shape/ScaledShape.h>
+#include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/RegisterTypes.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdarg>
+#include <cstdio>
+#include <thread>
+
+namespace sd {
+
+using namespace jolt;
+
+namespace {
+
+constexpr JPH::uint kMaxBodies = 20000;
+constexpr JPH::uint kMaxBodyPairs = 65536;
+constexpr JPH::uint kMaxContactConstraints = 20480;
+constexpr JPH::uint kTempAllocatorBytes = 8u * 1024u * 1024u;
+constexpr float kMaxRayDistance = 1.0e6f;
+
+void traceToLog(const char* format, ...) {
+    char buffer[1024];
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(buffer, sizeof(buffer), format, args);
+    va_end(args);
+    SD_DEBUG("Jolt: {}", buffer);
+}
+
+#ifdef JPH_ENABLE_ASSERTS
+bool assertToLog(const char* expression, const char* message, const char* file, JPH::uint line) {
+    SD_ERROR("Jolt assert failed: {} {} ({}:{})", expression, message ? message : "", file, line);
+    return false; // log and carry on; don't break into the debugger
+}
+#endif
+
+// Scale magnitudes, kept away from zero so shapes stay valid.
+vec3 shapeScale(const vec3& scale) { return glm::max(glm::abs(scale), vec3(1.0e-4f)); }
+
+vec3 signedScale(const vec3& scale) {
+    vec3 s = scale;
+    for (int i = 0; i < 3; ++i)
+        if (std::abs(s[i]) < 1.0e-4f) s[i] = 1.0e-4f;
+    return s;
+}
+
+// Changes that need a new body; everything else is applied in place.
+bool needsRebuild(const BodyRecord& rec, const Transform& t, const RigidBody& rb, const CollisionShape& shape) {
+    return rec.body.type != rb.type || rec.body.mass != rb.mass || rec.body.lockRotation != rb.lockRotation ||
+           rec.scale != t.scale || !(rec.shape == shape);
+}
+
+// Ray and character filter on the kLayer* bits.
+class RayFilter final : public JPH::BodyFilter {
+public:
+    RayFilter(u32 mask, Entity ignore, bool sensors) : m_mask(mask), m_ignore(toUserData(ignore)), m_sensors(sensors) {}
+    bool ShouldCollideLocked(const JPH::Body& body) const override {
+        if (body.GetUserData() == 0 || body.GetUserData() == m_ignore) return false;
+        if (body.IsSensor() && !m_sensors) return false;
+        return (body.GetCollisionGroup().GetGroupID() & m_mask) != 0;
+    }
+
+private:
+    u32 m_mask;
+    JPH::uint64 m_ignore;
+    bool m_sensors;
+};
+
+} // namespace
+
+// --- Components ---------------------------------------------------------------------
+
+CollisionShape CollisionShape::box(const vec3& halfExtents) {
+    CollisionShape s;
+    s.type = Type::Box;
+    s.halfExtents = halfExtents;
+    return s;
+}
+
+CollisionShape CollisionShape::sphere(float radius) {
+    CollisionShape s;
+    s.type = Type::Sphere;
+    s.radius = radius;
+    return s;
+}
+
+CollisionShape CollisionShape::capsule(float radius, float halfHeight) {
+    CollisionShape s;
+    s.type = Type::Capsule;
+    s.radius = radius;
+    s.halfHeight = halfHeight;
+    return s;
+}
+
+CollisionShape CollisionShape::convexHull(std::vector<vec3> points) {
+    auto geometry = std::make_shared<CollisionGeometry>();
+    geometry->points = std::move(points);
+    CollisionShape s;
+    s.type = Type::ConvexHull;
+    s.geometry = std::move(geometry);
+    return s;
+}
+
+CollisionShape CollisionShape::convexHull(const MeshData& mesh) {
+    std::vector<vec3> points;
+    points.reserve(mesh.vertices.size());
+    for (const Vertex& v : mesh.vertices) points.push_back(v.position);
+    return convexHull(std::move(points));
+}
+
+CollisionShape CollisionShape::mesh(const MeshData& mesh) {
+    auto geometry = std::make_shared<CollisionGeometry>();
+    geometry->points.reserve(mesh.vertices.size());
+    for (const Vertex& v : mesh.vertices) geometry->points.push_back(v.position);
+    geometry->indices = mesh.indices;
+    CollisionShape s;
+    s.type = Type::Mesh;
+    s.geometry = std::move(geometry);
+    return s;
+}
+
+// --- Jolt runtime -------------------------------------------------------------------
+
+Runtime::Runtime() {
+    JPH::RegisterDefaultAllocator();
+    JPH::Trace = traceToLog;
+#ifdef JPH_ENABLE_ASSERTS
+    JPH::AssertFailed = assertToLog;
+#endif
+    JPH::Factory::sInstance = new JPH::Factory();
+    JPH::RegisterTypes();
+    // Leave a core for the main thread; more than a few workers doesn't help small scenes.
+    const unsigned cores = std::max(1u, std::thread::hardware_concurrency());
+    const int workers = static_cast<int>(std::clamp(cores - 1u, 1u, 6u));
+    jobs = std::make_unique<JPH::JobSystemThreadPool>(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, workers);
+}
+
+Runtime::~Runtime() {
+    jobs.reset();
+    JPH::UnregisterTypes();
+    delete JPH::Factory::sInstance;
+    JPH::Factory::sInstance = nullptr;
+}
+
+std::shared_ptr<Runtime> Runtime::acquire() {
+    static std::mutex mutex;
+    static std::weak_ptr<Runtime> shared;
+    std::lock_guard lock(mutex);
+    std::shared_ptr<Runtime> runtime = shared.lock();
+    if (!runtime) {
+        runtime = std::make_shared<Runtime>();
+        shared = runtime;
+    }
+    return runtime;
+}
+
+// --- Contact events -----------------------------------------------------------------
+
+u64 ContactCollector::key(const JPH::BodyID& a, const JPH::BodyID& b) {
+    const u64 lo = std::min(a.GetIndexAndSequenceNumber(), b.GetIndexAndSequenceNumber());
+    const u64 hi = std::max(a.GetIndexAndSequenceNumber(), b.GetIndexAndSequenceNumber());
+    return (hi << 32) | lo;
+}
+
+void ContactCollector::OnContactAdded(const JPH::Body& body1, const JPH::Body& body2, const JPH::ContactManifold& manifold,
+                                      JPH::ContactSettings&) {
+    Entity a = toEntity(body1.GetUserData());
+    Entity b = toEntity(body2.GetUserData());
+    if (a == kNullEntity || b == kNullEntity) return;
+
+    ContactEvent event;
+    event.type = ContactEvent::Type::Begin;
+    const JPH::RVec3 point = manifold.mRelativeContactPointsOn1.empty() ? manifold.mBaseOffset
+                                                                         : manifold.GetWorldSpaceContactPointOn1(0);
+    const JPH::Vec3 normal = manifold.mWorldSpaceNormal; // from body1 toward body2
+    event.point = fromJolt(JPH::Vec3(point));
+    event.normal = fromJolt(normal);
+    event.speed = std::max(0.0f, (body1.GetPointVelocity(point) - body2.GetPointVelocity(point)).Dot(normal));
+    if (static_cast<u32>(a) > static_cast<u32>(b)) {
+        std::swap(a, b);
+        event.normal = -event.normal;
+    }
+    event.a = a;
+    event.b = b;
+
+    std::lock_guard lock(m_mutex);
+    Pair& pair = m_pairs[key(body1.GetID(), body2.GetID())];
+    if (pair.count++ == 0) {
+        pair.a = a;
+        pair.b = b;
+        m_pending.push_back(event);
+    }
+}
+
+void ContactCollector::OnContactRemoved(const JPH::SubShapeIDPair& subShapes) {
+    std::lock_guard lock(m_mutex);
+    auto it = m_pairs.find(key(subShapes.GetBody1ID(), subShapes.GetBody2ID()));
+    if (it == m_pairs.end()) return;
+    if (--it->second.count > 0) return;
+    ContactEvent event;
+    event.type = ContactEvent::Type::End;
+    event.a = it->second.a;
+    event.b = it->second.b;
+    m_pending.push_back(event);
+    m_pairs.erase(it);
+}
+
+void ContactCollector::drain(std::vector<ContactEvent>& out) {
+    {
+        std::lock_guard lock(m_mutex);
+        out.swap(m_pending);
+        m_pending.clear();
+    }
+    // Worker threads report in any order: sort so identical runs give identical lists.
+    std::stable_sort(out.begin(), out.end(), [](const ContactEvent& x, const ContactEvent& y) {
+        if (x.a != y.a) return static_cast<u32>(x.a) < static_cast<u32>(y.a);
+        if (x.b != y.b) return static_cast<u32>(x.b) < static_cast<u32>(y.b);
+        return x.type == ContactEvent::Type::End && y.type == ContactEvent::Type::Begin;
+    });
+}
+
+bool ContactCollector::touching(Entity a, Entity b) const {
+    std::lock_guard lock(m_mutex);
+    for (const auto& [k, pair] : m_pairs) {
+        (void)k;
+        if ((pair.a == a && pair.b == b) || (pair.a == b && pair.b == a)) return true;
+    }
+    return false;
+}
+
+// --- Impl ---------------------------------------------------------------------------
+
+PhysicsWorld::Impl::Impl(const vec3& gravity)
+    : runtime(Runtime::acquire()), broadPhaseLayers(2, 2), layerPairs(2), tempAllocator(kTempAllocatorBytes),
+      groupFilter(new LayerMaskFilter()) {
+    broadPhaseLayers.MapObjectToBroadPhaseLayer(kStaticLayer, JPH::BroadPhaseLayer(0));
+    broadPhaseLayers.MapObjectToBroadPhaseLayer(kMovingLayer, JPH::BroadPhaseLayer(1));
+    layerPairs.EnableCollision(kStaticLayer, kMovingLayer);
+    layerPairs.EnableCollision(kMovingLayer, kMovingLayer);
+    layerVsBroadPhase.emplace(broadPhaseLayers, 2u, layerPairs, 2u);
+    system.Init(kMaxBodies, 0, kMaxBodyPairs, kMaxContactConstraints, broadPhaseLayers, *layerVsBroadPhase, layerPairs);
+    system.SetGravity(toJolt(gravity));
+    system.SetContactListener(&contacts);
+    system.SetBodyActivationListener(&sleepers);
+}
+
+PhysicsWorld::Impl::~Impl() = default;
+
+JPH::RefConst<JPH::Shape> PhysicsWorld::Impl::geometryShape(const std::shared_ptr<const CollisionGeometry>& geometry, bool hull) {
+    auto& cache = hull ? hullCache : meshCache;
+    if (auto it = cache.find(geometry); it != cache.end()) return it->second;
+
+    JPH::RefConst<JPH::Shape> shape;
+    if (hull) {
+        JPH::Array<JPH::Vec3> points;
+        points.reserve(geometry->points.size());
+        for (const vec3& p : geometry->points) points.push_back(toJolt(p));
+        JPH::ConvexHullShapeSettings settings(points);
+        settings.SetEmbedded();
+        JPH::ShapeSettings::ShapeResult result = settings.Create();
+        if (result.IsValid()) shape = result.Get();
+        else SD_ERROR("Physics: convex hull failed ({} points): {}", geometry->points.size(), result.GetError().c_str());
+    } else {
+        JPH::VertexList vertices;
+        vertices.reserve(geometry->points.size());
+        for (const vec3& p : geometry->points) vertices.push_back(JPH::Float3(p.x, p.y, p.z));
+        JPH::IndexedTriangleList triangles;
+        triangles.reserve(geometry->indices.size() / 3);
+        const size_t count = geometry->points.size();
+        for (size_t i = 0; i + 2 < geometry->indices.size(); i += 3) {
+            const u32 i0 = geometry->indices[i], i1 = geometry->indices[i + 1], i2 = geometry->indices[i + 2];
+            if (i0 < count && i1 < count && i2 < count) triangles.push_back(JPH::IndexedTriangle(i0, i1, i2, 0));
+        }
+        if (!triangles.empty()) {
+            JPH::MeshShapeSettings settings(std::move(vertices), std::move(triangles));
+            settings.SetEmbedded();
+            JPH::ShapeSettings::ShapeResult result = settings.Create();
+            if (result.IsValid()) shape = result.Get();
+            else SD_ERROR("Physics: triangle mesh failed: {}", result.GetError().c_str());
+        } else {
+            SD_ERROR("Physics: triangle mesh shape has no triangles");
+        }
+    }
+    cache.emplace(geometry, shape);
+    return shape;
+}
+
+JPH::RefConst<JPH::Shape> PhysicsWorld::Impl::makeShape(const CollisionShape& desc, const vec3& scale, bool dynamic) {
+    const vec3 s = shapeScale(scale);
+    JPH::RefConst<JPH::Shape> shape;
+    switch (desc.type) {
+    case CollisionShape::Type::Box: {
+        const vec3 half = glm::max(glm::abs(desc.halfExtents) * s, vec3(1.0e-3f));
+        const float rounding = std::min(JPH::cDefaultConvexRadius, 0.25f * std::min(half.x, std::min(half.y, half.z)));
+        shape = new JPH::BoxShape(toJolt(half), rounding);
+        break;
+    }
+    case CollisionShape::Type::Sphere:
+        shape = new JPH::SphereShape(std::max(std::abs(desc.radius) * std::max(s.x, std::max(s.y, s.z)), 1.0e-3f));
+        break;
+    case CollisionShape::Type::Capsule: {
+        const float radius = std::max(std::abs(desc.radius) * std::max(s.x, s.z), 1.0e-3f);
+        const float halfHeight = std::abs(desc.halfHeight) * s.y;
+        if (halfHeight > 1.0e-3f) shape = new JPH::CapsuleShape(halfHeight, radius);
+        else shape = new JPH::SphereShape(radius);
+        break;
+    }
+    case CollisionShape::Type::ConvexHull:
+    case CollisionShape::Type::Mesh: {
+        bool hull = desc.type == CollisionShape::Type::ConvexHull;
+        if (!hull && dynamic) {
+            SD_WARN("Physics: a Dynamic body cannot use a triangle mesh; using its convex hull");
+            hull = true;
+        }
+        if (desc.geometry && !desc.geometry->points.empty()) shape = geometryShape(desc.geometry, hull);
+        if (shape && signedScale(scale) != vec3(1.0f)) shape = new JPH::ScaledShape(shape, toJolt(signedScale(scale)));
+        break;
+    }
+    }
+    if (!shape) shape = new JPH::BoxShape(toJolt(vec3(0.5f) * s), 0.0f); // failed hull/mesh: stay usable
+    const vec3 offset = desc.offset * scale;
+    if (offset != vec3(0.0f)) shape = new JPH::RotatedTranslatedShape(toJolt(offset), JPH::Quat::sIdentity(), shape);
+    return shape;
+}
+
+bool PhysicsWorld::Impl::createBody(Entity e, const Transform& t, const RigidBody& rb, const CollisionShape& shapeDesc) {
+    const bool isStatic = rb.type == RigidBody::Type::Static;
+    const bool isDynamic = rb.type == RigidBody::Type::Dynamic;
+    JPH::RefConst<JPH::Shape> shape = makeShape(shapeDesc, t.scale, isDynamic);
+
+    const JPH::EMotionType motion = isStatic ? JPH::EMotionType::Static
+                                             : isDynamic ? JPH::EMotionType::Dynamic : JPH::EMotionType::Kinematic;
+    JPH::BodyCreationSettings settings(shape, toJolt(t.position), toJolt(t.rotation), motion,
+                                       isStatic ? kStaticLayer : kMovingLayer);
+    settings.mUserData = toUserData(e);
+    settings.mFriction = std::max(0.0f, rb.friction);
+    settings.mRestitution = std::clamp(rb.restitution, 0.0f, 1.0f);
+    settings.mLinearDamping = std::max(0.0f, rb.linearDamping);
+    settings.mAngularDamping = std::max(0.0f, rb.angularDamping);
+    settings.mGravityFactor = rb.gravityScale;
+    settings.mIsSensor = rb.isSensor;
+    settings.mAllowSleeping = rb.allowSleep;
+    settings.mMotionQuality = rb.continuous && isDynamic ? JPH::EMotionQuality::LinearCast : JPH::EMotionQuality::Discrete;
+    settings.mCollisionGroup = group(rb.layer, rb.collidesWith);
+    if (isDynamic && rb.mass > 0.0f) {
+        settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
+        settings.mMassPropertiesOverride.mMass = rb.mass;
+    } else if (!isStatic && shape->MustBeStatic()) {
+        // A kinematic triangle mesh has no volume to take a mass from; it needs none.
+        settings.mOverrideMassProperties = JPH::EOverrideMassProperties::MassAndInertiaProvided;
+        settings.mMassPropertiesOverride.mMass = 1.0f;
+        settings.mMassPropertiesOverride.mInertia = JPH::Mat44::sIdentity();
+    }
+    if (isDynamic && rb.lockRotation)
+        settings.mAllowedDOFs = JPH::EAllowedDOFs::TranslationX | JPH::EAllowedDOFs::TranslationY | JPH::EAllowedDOFs::TranslationZ;
+
+    const JPH::BodyID id = bodyInterface().CreateAndAddBody(settings, isStatic ? JPH::EActivation::DontActivate
+                                                                              : JPH::EActivation::Activate);
+    if (id.IsInvalid()) {
+        if (!warnedFull) SD_ERROR("Physics: out of bodies (limit {}); new RigidBody entities are ignored", kMaxBodies);
+        warnedFull = true;
+        return false;
+    }
+    BodyRecord& rec = bodies[e];
+    rec.id = id;
+    rec.body = rb;
+    rec.shape = shapeDesc;
+    rec.scale = t.scale;
+    rec.position = t.position;
+    rec.rotation = t.rotation;
+    rec.kinematicMoving = false;
+    return true;
+}
+
+void PhysicsWorld::Impl::removeBody(Entity e) {
+    auto it = bodies.find(e);
+    if (it == bodies.end()) return;
+    bodyInterface().RemoveBody(it->second.id);
+    bodyInterface().DestroyBody(it->second.id);
+    bodies.erase(it);
+}
+
+void PhysicsWorld::Impl::applySettings(BodyRecord& rec, const RigidBody& rb) {
+    {
+        JPH::BodyLockWrite lock(system.GetBodyLockInterfaceNoLock(), rec.id);
+        if (!lock.Succeeded()) return;
+        JPH::Body& body = lock.GetBody();
+        body.SetFriction(std::max(0.0f, rb.friction));
+        body.SetRestitution(std::clamp(rb.restitution, 0.0f, 1.0f));
+        body.SetIsSensor(rb.isSensor);
+        body.SetCollisionGroup(group(rb.layer, rb.collidesWith));
+        if (!body.IsStatic()) {
+            body.SetAllowSleeping(rb.allowSleep);
+            JPH::MotionProperties* motion = body.GetMotionProperties();
+            motion->SetLinearDamping(std::max(0.0f, rb.linearDamping));
+            motion->SetAngularDamping(std::max(0.0f, rb.angularDamping));
+            motion->SetGravityFactor(rb.gravityScale);
+        }
+    }
+    if (rb.type == RigidBody::Type::Dynamic) {
+        bodyInterface().SetMotionQuality(rec.id, rb.continuous ? JPH::EMotionQuality::LinearCast : JPH::EMotionQuality::Discrete);
+        bodyInterface().ActivateBody(rec.id);
+    }
+    rec.body = rb;
+}
+
+// --- PhysicsWorld -------------------------------------------------------------------
+
+PhysicsWorld::PhysicsWorld(World& world) : m_world(&world) {
+    entt::registry& reg = world.registry();
+    reg.on_construct<RigidBody>().connect<&PhysicsWorld::onComponentAdded>(*this);
+    reg.on_construct<CollisionShape>().connect<&PhysicsWorld::onComponentAdded>(*this);
+    reg.on_destroy<RigidBody>().connect<&PhysicsWorld::onComponentRemoved>(*this);
+    reg.on_destroy<CollisionShape>().connect<&PhysicsWorld::onComponentRemoved>(*this);
+    reg.on_destroy<Transform>().connect<&PhysicsWorld::onComponentRemoved>(*this);
+}
+
+PhysicsWorld::~PhysicsWorld() {
+    entt::registry& reg = m_world->registry();
+    reg.on_construct<RigidBody>().disconnect(this);
+    reg.on_construct<CollisionShape>().disconnect(this);
+    reg.on_destroy<RigidBody>().disconnect(this);
+    reg.on_destroy<CollisionShape>().disconnect(this);
+    reg.on_destroy<Transform>().disconnect(this);
+}
+
+void PhysicsWorld::onComponentAdded(entt::registry&, entt::entity) { m_dirty = true; }
+
+void PhysicsWorld::onComponentRemoved(entt::registry&, entt::entity e) {
+    if (m_impl) m_impl->removeBody(e);
+}
+
+PhysicsWorld::Impl& PhysicsWorld::impl() {
+    if (!m_impl) m_impl = std::make_shared<Impl>(m_gravity);
+    return *m_impl;
+}
+
+std::shared_ptr<PhysicsWorld::Impl> PhysicsWorld::sharedImpl() {
+    impl();
+    return m_impl;
+}
+
+void PhysicsWorld::setGravity(const vec3& g) {
+    m_gravity = g;
+    if (m_impl) m_impl->system.SetGravity(toJolt(g));
+}
+
+void PhysicsWorld::sync() { syncBodies(0.0f, false); }
+
+void PhysicsWorld::syncBodies(float dt, bool full) {
+    auto view = m_world->registry().view<Transform, RigidBody, CollisionShape>();
+    m_dirty = false;
+    if (!m_impl && view.begin() == view.end()) return; // no physics in this world: stay unallocated
+    Impl& im = impl();
+    JPH::BodyInterface& bodies = im.bodyInterface();
+
+    int added = 0;
+    for (auto [e, t, rb, shape] : view.each()) {
+        BodyRecord* rec = im.find(e);
+        if (rec && full && needsRebuild(*rec, t, rb, shape)) {
+            im.removeBody(e);
+            rec = nullptr;
+        }
+        if (!rec) {
+            if (im.createBody(e, t, rb, shape)) ++added;
+            continue;
+        }
+        if (!full) continue;
+
+        if (!(rec->body == rb)) im.applySettings(*rec, rb);
+        if (t.position != rec->position || t.rotation != rec->rotation) {
+            // Gameplay moved the Transform: a kinematic body sweeps there during the
+            // step (pushing what's in the way); anything else is placed there.
+            if (rb.type == RigidBody::Type::Kinematic && dt > 0.0f) {
+                bodies.MoveKinematic(rec->id, toJolt(t.position), toJolt(t.rotation), dt);
+                rec->kinematicMoving = true;
+            } else {
+                bodies.SetPositionAndRotation(rec->id, toJolt(t.position), toJolt(t.rotation),
+                                              rb.type == RigidBody::Type::Static ? JPH::EActivation::DontActivate
+                                                                                 : JPH::EActivation::Activate);
+            }
+            rec->position = t.position;
+            rec->rotation = t.rotation;
+        } else if (rec->kinematicMoving) {
+            // Arrived last step and not moved again: stop, or it would keep drifting.
+            bodies.SetLinearAndAngularVelocity(rec->id, JPH::Vec3::sZero(), JPH::Vec3::sZero());
+            rec->kinematicMoving = false;
+        }
+    }
+    // Many new bodies at once (a level load): rebuild the broad phase tree once.
+    if (added >= 32) im.system.OptimizeBroadPhase();
+}
+
+void PhysicsWorld::step(float dt) {
+    m_contacts.clear();
+    m_lastStepMs = 0.0f;
+    if (!(dt > 0.0f)) return;
+    const auto start = std::chrono::steady_clock::now();
+
+    syncBodies(dt, true);
+    if (!m_impl) return;
+    Impl& im = *m_impl;
+
+    im.system.Update(dt, 1, &im.tempAllocator, im.runtime->jobs.get());
+
+    // Write the simulated poses back: every awake body, plus those that fell asleep
+    // during this step.
+    JPH::BodyIDVector& ids = im.scratchIds;
+    ids.clear();
+    im.system.GetActiveBodies(JPH::EBodyType::RigidBody, ids);
+    im.sleepers.drain(ids);
+    const JPH::BodyInterface& bodies = im.bodyInterface();
+    entt::registry& reg = m_world->registry();
+    for (const JPH::BodyID& id : ids) {
+        const Entity e = toEntity(bodies.GetUserData(id));
+        BodyRecord* rec = e == kNullEntity ? nullptr : im.find(e);
+        if (!rec || rec->id != id || rec->body.type == RigidBody::Type::Static) continue;
+        if (rec->kinematicMoving) continue; // its Transform already is the target
+        Transform* t = reg.try_get<Transform>(e);
+        if (!t) continue;
+        JPH::RVec3 position;
+        JPH::Quat rotation;
+        bodies.GetPositionAndRotation(id, position, rotation);
+        t->position = fromJolt(JPH::Vec3(position));
+        t->rotation = fromJolt(rotation);
+        rec->position = t->position;
+        rec->rotation = t->rotation;
+    }
+
+    im.contacts.drain(m_contacts);
+    m_lastStepMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
+
+    if (m_contactCallback) {
+        // By index: the callback may do anything except call step().
+        for (size_t i = 0; i < m_contacts.size(); ++i) {
+            const ContactEvent event = m_contacts[i];
+            m_contactCallback(event);
+        }
+    }
+}
+
+RayHit PhysicsWorld::raycast(const Ray& ray, float maxDistance, u32 layerMask, Entity ignore, bool includeSensors) {
+    if (m_dirty) sync();
+    RayHit out;
+    if (!m_impl || !(maxDistance > 0.0f)) return out;
+    Impl& im = *m_impl;
+    const float length = std::min(maxDistance, kMaxRayDistance);
+    const JPH::RRayCast cast(toJolt(ray.origin), toJolt(ray.direction * length));
+    JPH::RayCastResult hit;
+    const RayFilter filter(layerMask, ignore, includeSensors);
+    if (!im.system.GetNarrowPhaseQueryNoLock().CastRay(cast, hit, {}, {}, filter)) return out;
+
+    JPH::BodyLockRead lock(im.system.GetBodyLockInterfaceNoLock(), hit.mBodyID);
+    if (!lock.Succeeded()) return out;
+    const JPH::Body& body = lock.GetBody();
+    out.entity = toEntity(body.GetUserData());
+    out.distance = hit.mFraction * length;
+    out.point = ray.origin + ray.direction * out.distance;
+    out.layer = body.GetCollisionGroup().GetGroupID();
+    if (hit.mFraction <= 0.0f) out.normal = -ray.direction; // started inside the shape
+    else out.normal = fromJolt(body.GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, cast.GetPointOnRay(hit.mFraction)));
+    return out;
+}
+
+bool PhysicsWorld::touching(Entity a, Entity b) const { return m_impl && m_impl->contacts.touching(a, b); }
+
+// Body control. SD_PHYSICS_BODY finds the entity's body record, creating the body
+// first when the entity got its components after the last step, and returns from
+// the calling function when there is none.
+#define SD_PHYSICS_BODY(rec, e)                                                                     \
+    if (m_dirty) sync();                                                                            \
+    BodyRecord* rec = m_impl ? m_impl->find(e) : nullptr;                                           \
+    if (!rec) return
+
+bool PhysicsWorld::hasBody(Entity e) const { return m_impl && m_impl->find(e) != nullptr; }
+
+void PhysicsWorld::addForce(Entity e, const vec3& force) {
+    SD_PHYSICS_BODY(rec, e);
+    if (rec->body.type == RigidBody::Type::Dynamic) m_impl->bodyInterface().AddForce(rec->id, toJolt(force));
+}
+
+void PhysicsWorld::addForceAt(Entity e, const vec3& force, const vec3& worldPoint) {
+    SD_PHYSICS_BODY(rec, e);
+    if (rec->body.type == RigidBody::Type::Dynamic)
+        m_impl->bodyInterface().AddForce(rec->id, toJolt(force), JPH::RVec3(toJolt(worldPoint)));
+}
+
+void PhysicsWorld::addTorque(Entity e, const vec3& torque) {
+    SD_PHYSICS_BODY(rec, e);
+    if (rec->body.type == RigidBody::Type::Dynamic) m_impl->bodyInterface().AddTorque(rec->id, toJolt(torque));
+}
+
+void PhysicsWorld::addImpulse(Entity e, const vec3& impulse) {
+    SD_PHYSICS_BODY(rec, e);
+    if (rec->body.type == RigidBody::Type::Dynamic) m_impl->bodyInterface().AddImpulse(rec->id, toJolt(impulse));
+}
+
+void PhysicsWorld::addImpulseAt(Entity e, const vec3& impulse, const vec3& worldPoint) {
+    SD_PHYSICS_BODY(rec, e);
+    if (rec->body.type == RigidBody::Type::Dynamic)
+        m_impl->bodyInterface().AddImpulse(rec->id, toJolt(impulse), JPH::RVec3(toJolt(worldPoint)));
+}
+
+void PhysicsWorld::addAngularImpulse(Entity e, const vec3& impulse) {
+    SD_PHYSICS_BODY(rec, e);
+    if (rec->body.type == RigidBody::Type::Dynamic) m_impl->bodyInterface().AddAngularImpulse(rec->id, toJolt(impulse));
+}
+
+void PhysicsWorld::setLinearVelocity(Entity e, const vec3& v) {
+    SD_PHYSICS_BODY(rec, e);
+    if (rec->body.type == RigidBody::Type::Static) return;
+    rec->kinematicMoving = false; // velocity-driven from here on
+    m_impl->bodyInterface().SetLinearVelocity(rec->id, toJolt(v));
+}
+
+void PhysicsWorld::setAngularVelocity(Entity e, const vec3& radiansPerSecond) {
+    SD_PHYSICS_BODY(rec, e);
+    if (rec->body.type == RigidBody::Type::Static) return;
+    rec->kinematicMoving = false;
+    m_impl->bodyInterface().SetAngularVelocity(rec->id, toJolt(radiansPerSecond));
+}
+
+void PhysicsWorld::teleport(Entity e, const Transform& t) {
+    if (!m_world->valid(e)) return;
+    m_world->setTransformImmediate(e, t);
+    SD_PHYSICS_BODY(rec, e);
+    if (rec->scale != t.scale) return; // the next step rebuilds the body at the new size
+    m_impl->bodyInterface().SetPositionAndRotation(rec->id, toJolt(t.position), toJolt(t.rotation),
+                                                   rec->body.type == RigidBody::Type::Static ? JPH::EActivation::DontActivate
+                                                                                             : JPH::EActivation::Activate);
+    rec->position = t.position;
+    rec->rotation = t.rotation;
+}
+
+void PhysicsWorld::wake(Entity e) {
+    SD_PHYSICS_BODY(rec, e);
+    if (rec->body.type != RigidBody::Type::Static) m_impl->bodyInterface().ActivateBody(rec->id);
+}
+
+#undef SD_PHYSICS_BODY
+
+vec3 PhysicsWorld::linearVelocity(Entity e) const {
+    const BodyRecord* rec = m_impl ? m_impl->find(e) : nullptr;
+    if (!rec || rec->body.type == RigidBody::Type::Static) return vec3(0.0f);
+    return fromJolt(m_impl->bodyInterface().GetLinearVelocity(rec->id));
+}
+
+vec3 PhysicsWorld::angularVelocity(Entity e) const {
+    const BodyRecord* rec = m_impl ? m_impl->find(e) : nullptr;
+    if (!rec || rec->body.type == RigidBody::Type::Static) return vec3(0.0f);
+    return fromJolt(m_impl->bodyInterface().GetAngularVelocity(rec->id));
+}
+
+bool PhysicsWorld::sleeping(Entity e) const {
+    const BodyRecord* rec = m_impl ? m_impl->find(e) : nullptr;
+    if (!rec) return false;
+    return rec->body.type == RigidBody::Type::Static || !m_impl->bodyInterface().IsActive(rec->id);
+}
+
+size_t PhysicsWorld::bodyCount() const { return m_impl ? m_impl->bodies.size() : 0; }
+
+size_t PhysicsWorld::activeBodyCount() const {
+    if (!m_impl) return 0;
+    size_t active = 0;
+    for (const auto& [e, rec] : m_impl->bodies) {
+        (void)e;
+        if (rec.body.type != RigidBody::Type::Static && m_impl->bodyInterface().IsActive(rec.id)) ++active;
+    }
+    return active;
+}
+
+} // namespace sd
