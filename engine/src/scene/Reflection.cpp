@@ -459,6 +459,23 @@ void registerBuiltinComponents() {
                {.min = 0, .max = 179, .speed = 0.2f, .tooltip = "Full cone angle in degrees; 0 = point light. Shines along the entity's -Z"})
         .field("Spot Softness", &PointLightComponent::spotSoftness, {.min = 0, .max = 1, .speed = 0.005f});
 
+    reflect<ReflectionProbe>("ReflectionProbe")
+        .category("Rendering")
+        .field("Size", &ReflectionProbe::size, {.min = 0.1f, .max = 10000, .speed = 0.05f, .tooltip = "Influence box (metres), centred on the entity"})
+        .field("Blend Distance", &ReflectionProbe::blendDistance, {.min = 0, .max = 100, .speed = 0.02f, .tooltip = "Fade to the camera probe at the box's edges"})
+        .field("Intensity", &ReflectionProbe::intensity, {.min = 0, .max = 8, .speed = 0.01f})
+        .field("Capture Offset", &ReflectionProbe::captureOffset, {.speed = 0.02f, .tooltip = "Capture point relative to the entity"})
+        .field("Box Projection", &ReflectionProbe::boxProjection, {.tooltip = "Line reflections up with the box's walls (rooms)"});
+
+    reflect<LightProbeVolume>("LightProbeVolume")
+        .category("Rendering")
+        .field("Size", &LightProbeVolume::size, {.min = 0.1f, .max = 10000, .speed = 0.05f, .tooltip = "Box centred on the entity"})
+        .field("Count X", &LightProbeVolume::countX, {.min = 1, .max = 16, .speed = 0.05f, .tooltip = "Probes along X"})
+        .field("Count Y", &LightProbeVolume::countY, {.min = 1, .max = 16, .speed = 0.05f})
+        .field("Count Z", &LightProbeVolume::countZ, {.min = 1, .max = 16, .speed = 0.05f})
+        .field("Intensity", &LightProbeVolume::intensity, {.min = 0, .max = 8, .speed = 0.01f})
+        .field("Blend Distance", &LightProbeVolume::blendDistance, {.min = 0, .max = 100, .speed = 0.02f, .tooltip = "Fade to the flat ambient light at the box's edges"});
+
     // The model is saved by its asset path and loaded through ctx.loadModel.
     reflect<ModelRenderer>("ModelRenderer")
         .category("Rendering")

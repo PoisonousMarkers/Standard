@@ -49,7 +49,10 @@ const ComponentInfo& environmentInfo() {
             .field("Probe Box Min", &Environment::probeBoxMin, {.speed = 0.05f, .tooltip = "Room bounds for parallax-correct reflections (off when max <= min)"})
             .field("Probe Box Max", &Environment::probeBoxMax, {.speed = 0.05f})
             .field("Reflection Intensity", &Environment::reflectionIntensity, {.min = 0, .max = 4, .speed = 0.01f})
-            .field("Bounce Light", &Environment::bounceLight, {.min = 0, .max = 4, .speed = 0.01f, .tooltip = "Diffuse light bounced off the surroundings"});
+            .field("Bounce Light", &Environment::bounceLight, {.min = 0, .max = 4, .speed = 0.01f, .tooltip = "Diffuse light bounced off the surroundings"})
+            .field("Realtime Probe", &Environment::realtimeProbe, {.tooltip = "Off: with baked reflection probes the camera probe stops capturing the scene"})
+            .field("Shadow Distance", &Environment::shadowDistance, {.min = 0, .max = 1000, .speed = 0.1f, .tooltip = "Metres of sun shadows; 0 = the machine's setting"})
+            .field("Shadow Softness", &Environment::shadowSoftness, {.min = 0, .max = 4, .speed = 0.01f, .tooltip = "Multiplies the machine's shadow softness"});
         return i;
     }();
     return info;
@@ -126,7 +129,7 @@ const ComponentInfo& renderSettingsInfo() {
             .field("Chromatic Aberration", &RenderSettings::chromaticAberration)
             .field("Color Grading", &RenderSettings::colorGrading)
             .field("Debug View", &RenderSettings::debugView,
-                   enumNames({"None", "Albedo", "Normals", "Roughness", "Metallic", "AO", "Shadows", "Reflections", "Lighting", "Depth"}))
+                   enumNames({"None", "Albedo", "Normals", "Roughness", "Metallic", "AO", "Shadows", "Reflections", "Lighting", "Depth", "Light Complexity", "Probe Influence"}))
             .field("Wireframe", &RenderSettings::wireframe);
         return i;
     }();

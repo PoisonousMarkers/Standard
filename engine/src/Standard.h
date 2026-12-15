@@ -36,6 +36,7 @@
 #include "physics/PhysicsComponents.h"
 #include "physics/PhysicsWorld.h"
 #include "platform/Window.h"
+#include "render/BakedLighting.h"
 #include "render/Camera.h"
 #include "render/Color.h"
 #include "render/Mesh.h"

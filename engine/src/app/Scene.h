@@ -78,6 +78,10 @@ public:
     std::string name;
     Camera camera;
     Environment environment;
+    // Baked reflection probes and light probe volume (render/BakedLighting.h), e.g.
+    //   bakedLighting = BakedLighting::loadShared(BakedLighting::pathForScene(scenePath));
+    // The Application hands it to the renderer every frame (nullptr = nothing baked).
+    std::shared_ptr<const BakedLighting> bakedLighting;
     // Tweens and timers that die with this scene (recommended for gameplay). The
     // Application updates them once per rendered frame with the real frame time,
     // right after update() and before render(); then it updates Application::tweens().

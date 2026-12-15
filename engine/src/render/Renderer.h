@@ -15,6 +15,7 @@
 // Quality knobs live in renderer.settings(); the look lives in environment.post.
 #include "core/Types.h"
 #include "math/Math.h"
+#include "render/BakedLighting.h"
 #include "render/Camera.h"
 #include "render/DebugLine.h"
 #include "render/Mesh.h"
@@ -27,6 +28,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -105,6 +107,37 @@ struct PointLight {
     float spotSoftness = 0.25f;
 };
 
+// A local reflection probe in this frame (World::render submits ReflectionProbe
+// components). It is used only while the baked lighting (Renderer::setBakedLighting) has
+// a cube map with its key. Each mesh takes the probe whose box holds its bounds centre
+// (the smallest such box); the probe fades into the camera probe over blendDistance.
+struct LocalReflectionProbe {
+    u32 key = 0;              // BakedReflectionProbe::key (the entity id)
+    vec3 boxMin{0.0f}, boxMax{0.0f}; // influence box, world space
+    float blendDistance = 1.0f;
+    float intensity = 1.0f;
+    bool boxProjection = true;
+};
+
+// The light probe volume in this frame (World::render submits a LightProbeVolume): used
+// while the baked lighting has a volume with this key. Its box is the baked one.
+struct LocalLightVolume {
+    u32 key = 0;
+    float intensity = 1.0f;
+    float blendDistance = 1.0f;
+};
+
+// One offline capture of the scene into a prefiltered cube map (the editor's bake).
+struct ProbeCaptureRequest {
+    vec3 position{0.0f};
+    u32 size = 128;           // texels per face edge (power of two, 16..512)
+};
+struct ProbeCaptureResult {
+    vec3 position{0.0f};
+    u32 size = 0, mips = 0;
+    std::vector<u16> texels;  // as BakedReflectionProbe::texels (RGBA16F, mip-major, then face)
+};
+
 struct Environment {
     vec3 clearColor{0.05f, 0.05f, 0.08f}; // sRGB; background where nothing is drawn
     vec3 ambient{0.08f, 0.08f, 0.1f};     // sRGB; light from everywhere (sky / bounce)
@@ -152,6 +185,14 @@ struct Environment {
     vec3 probeBoxMax{0.0f};
     float reflectionIntensity = 1.0f;
     float bounceLight = 1.0f;        // diffuse light bounced off the surroundings (0 = off)
+    // Off: once baked reflection probes are in use (Renderer::setBakedLighting), the camera
+    // probe stops capturing the scene every frame; outside every probe's box surfaces then
+    // reflect the flat ambient light. Saves the capture's cost in baked levels.
+    bool realtimeProbe = true;
+
+    // Per-scene shadow quality on top of the machine's RenderSettings.
+    float shadowDistance = 0.0f;     // > 0: metres of sun shadows from the camera (overrides RenderSettings::shadowDistance)
+    float shadowSoftness = 1.0f;     // multiplies RenderSettings::shadowSoftness
 
     PostProcess post;
 };
@@ -202,6 +243,10 @@ struct RenderStats {
     u32 probeDraws = 0;
     u32 particles = 0;        // particle instances drawn
     u32 particleDraws = 0;    // one per emitter
+    u32 localProbes = 0;      // baked reflection probes in use this frame
+    u32 probeInstances = 0;   // meshes lit by one of them
+    bool lightVolume = false; // the baked light probe volume is in use
+    u32 probeCaptures = 0;    // offline probe captures rendered this frame (bake)
     ivec2 renderSize{0};      // internal 3D resolution
 };
 
@@ -294,6 +339,27 @@ public:
     void drawSkinnedMesh(const Mesh& mesh, const mat4& model, const Material& material,
                          std::span<const mat4> skinMatrices);
     void addPointLight(const PointLight& light);
+    // Baked lighting (render/BakedLighting.h): cube maps of the local reflection probes
+    // and the light probe volume. Kept until replaced (nullptr = none); uploaded to the
+    // GPU when the pointer changes. The Application passes Scene::bakedLighting each frame.
+    void setBakedLighting(std::shared_ptr<const BakedLighting> baked);
+    const std::shared_ptr<const BakedLighting>& bakedLighting() const { return m_baked; }
+    // This frame's local reflection probes and light probe volume (World::render adds
+    // them from ReflectionProbe / LightProbeVolume components). At most kMaxLocalProbes
+    // probes are used per frame (the nearest to the camera).
+    void addReflectionProbe(const LocalReflectionProbe& probe);
+    void addLightProbeVolume(const LocalLightVolume& volume);
+    static constexpr u32 kMaxLocalProbes = 8;
+
+    // Offline probe capture (lighting bakes): the next endFrame renders the frame's opaque
+    // meshes around request.position into a cube map (sky, sun, lights, shadows, the camera
+    // probe as bounce light; no screen-space effects), prefilters it by roughness like the
+    // camera probe and reads it back (waiting for the GPU). False if one is already pending.
+    // takeProbeCapture() returns the result once (after that endFrame).
+    bool requestProbeCapture(const ProbeCaptureRequest& request);
+    bool probeCapturePending() const { return m_captureRequest.has_value(); }
+    void cancelProbeCapture() { m_captureRequest.reset(); }
+    std::optional<ProbeCaptureResult> takeProbeCapture();
     // World-space lines (debug drawing): unlit, 1 pixel wide, hidden behind scene
     // geometry, drawn over the finished image (after post-processing, before the
     // overlay) so they stay crisp. Colours are sRGB; alpha blends. Cleared each frame.
@@ -464,6 +530,15 @@ private:
     void passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque, const std::vector<Batch>& transparent);
     void drawParticleBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd);
     void passProbe(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
+    // Baked lighting (RendererBake.cpp).
+    void renderProbeFace(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque, SDL_GPUTexture* cube,
+                         SDL_GPUTexture* depth, int face, const vec3& position, u32 size);
+    void prefilterProbe(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* raw, SDL_GPUTexture* filtered, u32 size, u32 mips);
+    void ensureBakedLighting();
+    void resolveLocalLighting(); // picks this frame's probes, writes m_localData and each instance's probe
+    bool passProbeCapture(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque); // true: a download was recorded
+    void finishProbeCapture();
+    void releaseBakedLighting();
     void writeProbeConstants(void* frameConstants) const;
     void passFog(SDL_GPUCommandBuffer* cmd);
     void passTemporal(SDL_GPUCommandBuffer* cmd);
@@ -571,6 +646,22 @@ private:
     bool m_probeReady = false;       // m_probe holds a complete capture
     vec3 m_probeCapturePos{0.0f};    // where the faces in flight are captured from
     vec3 m_probePos{0.0f};           // where the faces in m_probe were captured from
+    // Baked lighting (RendererBake.cpp).
+    std::shared_ptr<const BakedLighting> m_baked;
+    const BakedLighting* m_bakedUploaded = nullptr; // what m_bakedProbes / m_lightVolume hold
+    bool m_bakedDirty = true;
+    Target m_bakedProbes;            // cube array: 6 layers per baked probe (a black 4x4 cube when none)
+    u32 m_bakedProbeMips = 1;
+    Target m_lightVolume;            // 3D: counts.x * counts.y * (counts.z * 7) RGBA16F (SH9 packed in 7 slabs)
+    std::vector<LocalReflectionProbe> m_localProbes; // this frame's
+    std::optional<LocalLightVolume> m_localVolume;
+    alignas(16) u8 m_localData[512]{}; // packed LocalLightingFS constants (shaders/mesh.frag.hlsl)
+    std::optional<ProbeCaptureRequest> m_captureRequest;
+    std::optional<ProbeCaptureResult> m_captureResult;
+    Target m_captureRaw, m_captureFiltered, m_captureDepth;
+    u32 m_captureRes = 0, m_captureMips = 0;
+    SDL_GPUTransferBuffer* m_captureDownload = nullptr;
+    vec3 m_capturePosition{0.0f};
 
     SDL_GPUBuffer* m_instanceBuffer = nullptr;
     u32 m_instanceCapacity = 0;

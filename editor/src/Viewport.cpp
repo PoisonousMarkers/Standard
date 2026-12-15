@@ -4,6 +4,7 @@
 #include "AnimationPreview.h"
 #include "AudioTools.h"
 #include "NavigationTools.h"
+#include "LightingTools.h"
 #include "SnapTools.h"
 #include "TimelinePanel.h"
 #include "GameplayWidgets.h"
@@ -877,19 +878,17 @@ void drawViewport(Editor& ed) {
     ImGuizmo::SetDrawlist(dl);
     ImGuizmo::SetRect(pos.x, pos.y, avail.x, avail.y);
 
-    // Light radius and gizmo.
+    // Lighting gizmos (LightingTools.cpp): light range / cone / intensity handles and probe
+    // boxes. A hovered or dragged handle takes the click from the transform gizmo and selection.
+    const bool lightingBusy =
+        editing && drawLightingGizmos(ed, dl, gp, [&](ImVec2 m) { return pj.ray({m.x, m.y}); }, cam,
+                                      v.hovered && !v.flying && !v.orbiting && !v.marquee && !(v.gizmoWasUsing && ImGuizmo::IsUsing()), ui);
+    ImGuizmo::Enable(!lightingBusy);
+
     bool gizmoShown = false;
     if (ed.isSelectedValid()) {
         Entity sel = ed.selected();
         mat4 model = w.worldMatrix(sel);
-        if (auto* light = w.tryGet<PointLightComponent>(sel)) {
-            Transform wt = Transform::fromMatrix(model);
-            vec3 p = wt.position + wt.rotation * light->offset;
-            ImU32 c = rgba(light->color.r, light->color.g, light->color.b, 0.55f);
-            drawCircle(pj, dl, p, light->radius, math::kRight, vec3(0, 0, 1), c);
-            drawCircle(pj, dl, p, light->radius, math::kRight, math::kUp, c);
-            drawCircle(pj, dl, p, light->radius, vec3(0, 0, 1), math::kUp, c);
-        }
 
         ImGuizmo::OPERATION op = v.gizmoOperation == 0 ? ImGuizmo::TRANSLATE : v.gizmoOperation == 1 ? ImGuizmo::ROTATE : ImGuizmo::SCALE;
         ImGuizmo::MODE mode = (v.gizmoLocal || op == ImGuizmo::SCALE) ? ImGuizmo::LOCAL : ImGuizmo::WORLD;
@@ -1061,7 +1060,8 @@ void drawViewport(Editor& ed) {
     // clicking the same spot again cycles through everything under it, nearest
     // first; empty space clears). A drag draws a box and selects what it touches
     // (Ctrl / Shift adds). Alt+drag orbits and a press on the gizmo belongs to it.
-    const bool onGizmo = gizmoShown && (ImGuizmo::IsOver() || ImGuizmo::IsUsing());
+    ImGuizmo::Enable(true);
+    const bool onGizmo = (gizmoShown && (ImGuizmo::IsOver() || ImGuizmo::IsUsing())) || lightingBusy;
     if (editing && v.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt && !onGizmo && !pathClick) {
         ImVec2 m = ImGui::GetMousePos();
         v.pressed = true;

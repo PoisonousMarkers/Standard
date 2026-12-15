@@ -91,7 +91,7 @@ enum class ViewAxis { Perspective, Top, Bottom, Front, Back, Left, Right, User }
 const char* viewAxisName(ViewAxis axis);
 
 // Viewport shading (edit mode only; never saved with the scene).
-enum class ViewShading { Lit, Unlit, Wireframe, LightingOnly, Normals, Depth, Roughness, Metallic, AO, Shadows, Reflections, Count };
+enum class ViewShading { Lit, Unlit, Wireframe, LightingOnly, Normals, Depth, Roughness, Metallic, AO, Shadows, Reflections, LightComplexity, ProbeInfluence, Count };
 const char* viewShadingName(ViewShading shading);
 
 // One line in the console panel (captured from spdlog by installLogCapture).
@@ -276,7 +276,7 @@ public:
     bool canRedo() const { return !m_redo.empty(); }
 
     // --- Entity commands (all record undo and mark dirty) ---
-    // preset: "empty", "cube", "sphere", "plane", "light"
+    // preset: "empty", "cube", "sphere", "plane", "light", "spotLight", "reflectionProbe", "lightProbeVolume"
     Entity createEntity(const std::string& preset, Entity parent = kNullEntity);
     Entity duplicate(Entity e); // with children, placed next to the original
     void destroy(Entity e);     // with children
@@ -439,6 +439,7 @@ public:
     bool runCommand(const std::string& id) { return m_commands.run(*this, id); }
     // Shows a short message in the corner (and logs it). Call on save / open / errors.
     void notify(const std::string& text, NotifyKind kind = NotifyKind::Info);
+    void clearNotifications() { m_toasts.clear(); } // e.g. for captures
     EditorPrefs& prefs() { return m_prefs; }
     const std::string& prefsPath() const { return m_prefsPath; }
     bool savePrefs();
@@ -464,6 +465,7 @@ public:
     // Called at the end of every frame until it returns false: scripted tests and captures
     // that need frames to pass (a step to run, a build to stream its output).
     void setFrameHook(std::function<bool(Editor&)> hook) { m_frameHook = std::move(hook); }
+    bool hasFrameHook() const { return static_cast<bool>(m_frameHook); }
 
     // --- Viewport (Viewport.cpp) ---
     struct ViewportState {
@@ -527,6 +529,7 @@ public:
         float gridFade = 1.0f;    // fade distance multiplier
         bool showCameraIcons = true;
         bool showVolumes = true;  // trigger / area boxes
+        bool showProbes = true;   // reflection probes and light probe volumes as spheres (LightingTools.cpp)
         bool showOutline = true;  // selection boxes
         float iconScale = 1.0f;
         bool showStats = false;   // fps / draw calls / triangles in the corner
@@ -927,7 +930,7 @@ std::string formatLogLines(const std::vector<u64>& seqs);
 // Visibility toggles for the View menu.
 struct PanelVisibility {
     bool hierarchy = true, inspector = true, assets = true, console = true, scene = true, stats = false, render = true, gameData = true, flags = true,
-         history = false, audioMixer = false, navigation = false, profiler = false, uiEditor = false, timeline = false;
+         history = false, audioMixer = false, navigation = false, profiler = false, uiEditor = false, lighting = false, timeline = false;
 };
 PanelVisibility& panels();
 

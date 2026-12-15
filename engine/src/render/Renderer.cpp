@@ -160,6 +160,7 @@ Renderer::~Renderer() {
     releaseTarget(m_probeRaw);
     releaseTarget(m_probe);
     releaseTarget(m_probeDepth);
+    releaseBakedLighting();
     releaseTarget(m_cascades);
     releaseTarget(m_previewColor);
     releaseTarget(m_previewDepth);
@@ -180,7 +181,7 @@ void Renderer::createPipelines() {
     // Skinned meshes: the same shader with joint indices / weights from a second vertex
     // buffer and the frame's skin matrices in a second storage buffer.
     SDL_GPUShader* skinVS = m_device.loadShader({"mesh_skinned", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 2, 0});
-    SDL_GPUShader* meshFS = m_device.loadShader({"mesh", SDL_GPU_SHADERSTAGE_FRAGMENT, 11, 1, 0, 0});
+    SDL_GPUShader* meshFS = m_device.loadShader({"mesh", SDL_GPU_SHADERSTAGE_FRAGMENT, 13, 2, 0, 0});
     SDL_GPUShader* prepassFS = m_device.loadShader({"prepass", SDL_GPU_SHADERSTAGE_FRAGMENT, 5, 0, 0, 0});
     SDL_GPUShader* shadowFS = m_device.loadShader({"shadow", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1, 0, 0});
     SDL_GPUShader* probeFS = m_device.loadShader({"probe", SDL_GPU_SHADERSTAGE_FRAGMENT, 8, 1, 0, 0});
@@ -925,6 +926,8 @@ void Renderer::beginFrame(const Camera& camera, const Environment& env) {
     m_overlay.clear();
     m_ui.clear();
     m_lineVertices.clear();
+    m_localProbes.clear();
+    m_localVolume.reset();
 }
 
 Renderer::InstanceData Renderer::makeInstance(const mat4& model, const Material& material) {
@@ -1187,7 +1190,7 @@ void Renderer::endFrame() {
         swapchain = nullptr;
         swapWidth = static_cast<u32>(m_device.window().width());
         swapHeight = static_cast<u32>(m_device.window().height());
-        if (m_capturePaths.empty() || swapWidth == 0 || swapHeight == 0) {
+        if ((m_capturePaths.empty() && !m_captureRequest) || swapWidth == 0 || swapHeight == 0) {
             SDL_SubmitGPUCommandBuffer(cmd);
             m_frameIndex++;
             return;
@@ -1200,6 +1203,7 @@ void Renderer::endFrame() {
     ensureShadowMaps();
     ensureProbe();
     ensureCascades();
+    ensureBakedLighting();
     m_stats.renderSize = {static_cast<int>(m_rw), static_cast<int>(m_rh)};
 
     // --- Camera matrices (TAA jitter: Halton 2,3 over 8 frames) ---
@@ -1218,6 +1222,9 @@ void Renderer::endFrame() {
     m_viewProj = proj * m_view;
     m_invViewProj = glm::inverse(m_viewProj);
     if (m_resetHistory) m_prevViewProj = m_viewProjNoJitter;
+
+    // Baked reflection probes and light volume for this frame (each instance's probe index).
+    resolveLocalLighting();
 
     // --- Gather instance data into draw order ---
     std::vector<InstanceData> ordered;
@@ -1301,6 +1308,7 @@ void Renderer::endFrame() {
     passShadows(cmd, opaqueBatches);
     passSunShadows(cmd, opaqueBatches);
     passProbe(cmd, opaqueBatches);
+    const bool probeCapture = passProbeCapture(cmd, opaqueBatches); // a lighting bake's capture, if one is pending
     passPrepass(cmd, opaqueBatches);
     passSSAO(cmd);
     passLighting(cmd, opaqueBatches, transparentBatches);
@@ -1337,7 +1345,14 @@ void Renderer::endFrame() {
 
     SD_PROFILE_SCOPE("Submit");
     if (m_capturePaths.empty()) {
-        SDL_SubmitGPUCommandBuffer(cmd);
+        if (!probeCapture) {
+            SDL_SubmitGPUCommandBuffer(cmd);
+            return;
+        }
+        SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+        SDL_WaitForGPUFences(dev, true, &fence, 1);
+        SDL_ReleaseGPUFence(dev, fence);
+        finishProbeCapture();
         return;
     }
 
@@ -1359,6 +1374,7 @@ void Renderer::endFrame() {
     SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
     SDL_WaitForGPUFences(dev, true, &fence, 1);
     SDL_ReleaseGPUFence(dev, fence);
+    if (probeCapture) finishProbeCapture();
     writeCapture(download, width, height);
     SDL_ReleaseGPUTransferBuffer(dev, download);
 }

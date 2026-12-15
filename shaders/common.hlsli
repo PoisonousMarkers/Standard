@@ -32,6 +32,10 @@
     SD_COMBINED Texture2DArray<float4> name : register(t##slot, space2); \
     SD_COMBINED SamplerState name##Sampler : register(s##slot, space2)
 
+#define SD_TEXTURE3D(name, slot) \
+    SD_COMBINED Texture3D<float4> name : register(t##slot, space2); \
+    SD_COMBINED SamplerState name##Sampler : register(s##slot, space2)
+
 #define SD_TEXTURECUBE(name, slot) \
     SD_COMBINED TextureCube<float4> name : register(t##slot, space2); \
     SD_COMBINED SamplerState name##Sampler : register(s##slot, space2)
