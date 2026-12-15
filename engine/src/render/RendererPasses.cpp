@@ -3,6 +3,7 @@
 #include "core/Profile.h"
 #include "render/Color.h"
 #include "render/Renderer.h"
+#include "render/TerrainRenderer.h"
 #include "rhi/GpuDevice.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -252,6 +253,13 @@ void Renderer::passShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& 
             for (const Batch* b : casters)
                 if (boxInFrustum(planes, b->worldBounds)) visible.push_back(*b);
             if (!visible.empty()) drawBatches(pass, cmd, visible, vp, false, 0, {m_shadowPipeline, m_skinnedShadowPipeline});
+            if (!m_terrain->empty()) {
+                TerrainRenderer::PassInfo ti;
+                ti.pass = TerrainRenderer::Pass::PointShadow;
+                ti.viewProj = vp;
+                ti.light = lightPos;
+                m_terrain->draw(pass, cmd, ti);
+            }
             m_stats.shadowDraws += static_cast<u32>(visible.size());
             SDL_EndGPURenderPass(pass);
         }
@@ -282,6 +290,14 @@ void Renderer::setupCascades(const std::vector<Batch>& opaque) {
         const float d = glm::dot(c, dir);
         const float r = std::abs(e.x * dir.x) + std::abs(e.y * dir.y) + std::abs(e.z * dir.z);
         casterMin = anyCaster ? std::min(casterMin, d - r) : d - r;
+        anyCaster = true;
+    }
+    if (AABB tb; m_terrain->casterBounds(tb)) {
+        // A terrain is huge: only the part that can shade the view matters, so reach back
+        // from the camera by its height range instead of to its far corner.
+        const float span = (tb.max.y - tb.min.y) / std::max(std::abs(dir.y), 0.1f);
+        const float d = glm::dot(m_camera.position, dir) - span - m_settings.shadowDistance;
+        casterMin = anyCaster ? std::min(casterMin, d) : d;
         anyCaster = true;
     }
     if (!anyCaster) return;
@@ -357,6 +373,12 @@ void Renderer::passSunShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch
         d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
         d.layer = static_cast<Uint8>(i);
         SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, nullptr, 0, &d);
+        if (!m_terrain->empty()) {
+            TerrainRenderer::PassInfo ti;
+            ti.pass = TerrainRenderer::Pass::SunShadow;
+            ti.viewProj = vp;
+            m_terrain->draw(pass, cmd, ti);
+        }
         if (!visible.empty()) {
             SDL_BindGPUGraphicsPipeline(pass, m_sunShadowPipeline);
             SDL_BindGPUVertexStorageBuffers(pass, 0, &m_instanceBuffer, 1);
@@ -441,6 +463,20 @@ void Renderer::renderProbeFace(SDL_GPUCommandBuffer* cmd, const std::vector<Batc
     d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &ci, 1, &d);
     drawSky(pass, cmd, &fc, sizeof(fc));
+    if (!m_terrain->empty()) {
+        SDL_GPUTextureSamplerBinding shared[3] = {{m_shadowMaps.texture, m_pointClamp},
+                                                  {m_probe.texture, m_trilinearClamp},
+                                                  {m_cascades.texture, m_pointClamp}};
+        TerrainRenderer::PassInfo ti;
+        ti.pass = TerrainRenderer::Pass::Probe;
+        ti.viewProj = vp;
+        ti.viewPosition = position;
+        ti.shared = shared;
+        ti.sharedCount = 3;
+        ti.frame = &fc;
+        ti.frameSize = sizeof(fc);
+        m_terrain->draw(pass, cmd, ti);
+    }
     if (!opaque.empty()) {
         const auto planes = frustumPlanes(vp);
         std::vector<Batch> visible;
@@ -506,6 +542,15 @@ void Renderer::passPrepass(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& 
     d.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
     d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, ci, 2, &d);
+    if (!m_terrain->empty()) {
+        TerrainRenderer::PassInfo ti;
+        ti.pass = TerrainRenderer::Pass::Prepass;
+        ti.viewProj = m_viewProj;
+        ti.viewPosition = m_camera.position;
+        ti.frame = m_frameData;
+        ti.frameSize = m_frameDataSize;
+        m_terrain->draw(pass, cmd, ti);
+    }
     if (!opaque.empty()) {
         const auto planes = frustumPlanes(m_viewProj);
         std::vector<Batch> visible;
@@ -554,6 +599,30 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &ci, 1, &d);
     drawSky(pass, cmd, m_frameData, m_frameDataSize);
     const bool wireframe = m_settings.wireframe && m_wireframePipeline && m_skinnedWireframePipeline;
+    if (!m_terrain->empty()) {
+        SDL_GPUTextureSamplerBinding shared[8] = {
+            {m_ssaoBlur.texture, m_linearClamp},
+            {m_shadowMaps.texture, m_pointClamp},
+            {m_sceneDepth.texture, m_pointClamp},
+            {m_history[m_historyIndex ^ 1u].texture, m_linearClamp},
+            {m_probe.texture, m_trilinearClamp},
+            {m_cascades.texture, m_pointClamp},
+            {m_bakedProbes.texture, m_trilinearClamp},
+            {m_lightVolume.texture, m_linearClamp},
+        };
+        TerrainRenderer::PassInfo ti;
+        ti.pass = TerrainRenderer::Pass::Lit;
+        ti.viewProj = m_viewProj;
+        ti.viewPosition = m_camera.position;
+        ti.shared = shared;
+        ti.sharedCount = 8;
+        ti.frame = m_frameData;
+        ti.frameSize = m_frameDataSize;
+        ti.local = m_localData;
+        ti.localSize = sizeof(m_localData);
+        ti.wireframe = wireframe;
+        m_terrain->draw(pass, cmd, ti);
+    }
     if (!opaque.empty() || !transparent.empty()) {
         SDL_PushGPUFragmentUniformData(cmd, 0, m_frameData, m_frameDataSize);
         SDL_PushGPUFragmentUniformData(cmd, 1, m_localData, sizeof(m_localData)); // baked probes and light volume

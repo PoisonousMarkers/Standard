@@ -1,6 +1,7 @@
 #include "Editor.h"
 #include "AudioTools.h"
 #include "NavigationTools.h"
+#include "TerrainTools.h"
 #include "LightingTools.h"
 #include "AnimationPreview.h"
 #include "BuildDialog.h"
@@ -163,6 +164,7 @@ void Editor::onDetach() {
     shutdownAssetBrowser(); // cached sounds
     shutdownAudioTools(*this); // sound preview, cached sounds
     shutdownNavigationTools(*this); // navmesh preview mesh
+    shutdownTerrainTools();
     clearPrefabCache();     // prefab files loaded for comparing (their meshes)
     clearMaterialPreviews();  // preview textures
     stopAnimationPreview(*this); // the preview Animator holds a model
@@ -333,6 +335,7 @@ bool Editor::saveSceneAs(const std::string& path) {
     // Always save the edit world, even while playing.
     World& editWorld = m_editScene ? m_editScene->world() : world();
     capturePrefabOverrides(editWorld);
+    saveTerrains(*this, editWorld); // sidecar files first: this may give a new terrain its path
     SceneResult r = saveSceneFile(full, editWorld, m_settings, serializeContext());
     if (!r) {
         SD_ERROR("Could not save scene {}: {}", full, r.error);
@@ -405,11 +408,13 @@ std::string Editor::snapshot() {
     Json data;
     m_data.toJson(data);
     j["data"] = std::move(data);
+    terrainSnapshotTags(editWorld, j); // which state each terrain's heights are in (TerrainTools.cpp)
     return j.dump();
 }
 
 void Editor::restoreSnapshot(const std::string& text) {
     World& w = world();
+    TerrainRestoreScope terrains(w); // the heights live outside the snapshot (TerrainTools.cpp)
     w.clear();
     Json json = Json::parse(text, nullptr, false);
     if (json.is_discarded() || !json.is_object() || !json.contains("scene")) {
@@ -418,6 +423,7 @@ void Editor::restoreSnapshot(const std::string& text) {
     }
     SceneResult r = sceneFromJson(json["scene"], w, &m_settings, serializeContext());
     if (!r) SD_ERROR("Undo failed: {}", r.error);
+    terrains.apply(w, json);
     ++m_changeSerial;
     if (auto it = json.find("data"); it != json.end()) {
         std::vector<std::string> errors;
@@ -597,6 +603,7 @@ void Editor::play() {
     // Copy the edit world into the play scene with the same entity ids.
     SerializeContext ctx = serializeContext();
     SceneSettings settings;
+    TerrainPlayScope terrains(world()); // the game gets copies of the (unsaved) terrain heights
     SceneResult r = sceneFromJson(sceneToJson(world(), m_settings, ctx), scene->world(), &settings, ctx);
     if (!r) {
         SD_ERROR("Play failed: {}", r.error);
@@ -807,6 +814,7 @@ void Editor::onFrame(float dt) {
     if (panels().audioMixer) drawAudioMixer(*this);
     updateNavigationTools(*this, dt); // background navmesh bake, loading the scene's baked navmesh
     if (panels().navigation) drawNavigationPanel(*this);
+    updateTerrainTools(*this); // the Terrain panel (TerrainTools.cpp)
     updateLightingTools(*this); // a running lighting bake, loading the scene's baked lighting
     if (panels().lighting) drawLightingWindow(*this);
     drawProjectSettings(*this);
