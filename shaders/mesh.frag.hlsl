@@ -31,7 +31,24 @@ SD_TEXTURE2D(SceneDepth, 7);
 SD_TEXTURE2D(PrevColor, 8);
 SD_TEXTURECUBE(EnvProbe, 9);
 SD_TEXTURE2DARRAY(SunShadow, 10);
+// Baked lighting (render/BakedLighting.h): local reflection probes and the light probe volume.
+SD_TEXTURECUBEARRAY(BakedProbes, 11);
+SD_TEXTURE3D(LightVolume, 12);
 #include "sun.hlsli"
+#define MAX_LOCAL_PROBES 8
+struct LocalProbe {
+    float4 position;  // xyz capture point, w cube index in BakedProbes
+    float4 boxMin;    // xyz, w blend distance
+    float4 boxMax;    // xyz, w intensity (negative: no box projection)
+};
+// Must match LocalLightingFS in engine/src/render/RendererBake.cpp.
+cbuffer LocalLightingFS : register(b1, space3) {
+    float4 LocalInfo;     // x probe count, y highest baked mip, z 1 = light volume on
+    float4 VolumeMin;     // xyz, w blend distance
+    float4 VolumeMax;     // xyz, w intensity
+    float4 VolumeCounts;  // xyz probes per axis
+    LocalProbe LocalProbes[MAX_LOCAL_PROBES];
+};
 #endif
 
 struct PSInput {
@@ -255,6 +272,71 @@ float3 sampleProbe(float3 P, float3 dir, float lod) {
     return EnvProbe.SampleLevel(EnvProbeSampler, probeDirection(P, dir), lod).rgb;
 }
 
+#if !defined(PROBE) && !defined(PREPASS)
+// --- Baked lighting ---
+// 1 deep inside the box, fading to 0 over `blend` metres at its faces (0 outside).
+float boxWeight(float3 P, float3 bmin, float3 bmax, float blend) {
+    float3 d = min(P - bmin, bmax - P);
+    float m = min(min(d.x, d.y), d.z);
+    if (m < 0.0) return 0.0;
+    return blend > 1e-4 ? saturate(m / blend) : 1.0;
+}
+
+float3 sampleLocalProbe(LocalProbe lp, float3 P, float3 dir, float lod) {
+    float3 d = dir;
+    if (lp.boxMax.w >= 0.0) {  // box projection
+        float3 safeR = d;
+        if (abs(safeR.x) < 1e-5) safeR.x = 1e-5;
+        if (abs(safeR.y) < 1e-5) safeR.y = 1e-5;
+        if (abs(safeR.z) < 1e-5) safeR.z = 1e-5;
+        float3 Pc = clamp(P, lp.boxMin.xyz, lp.boxMax.xyz);
+        float3 tFar = max((lp.boxMax.xyz - Pc) / safeR, (lp.boxMin.xyz - Pc) / safeR);
+        float t = min(min(tFar.x, tFar.y), tFar.z);
+        d = Pc + dir * t - lp.position.xyz;
+    }
+    return BakedProbes.SampleLevel(BakedProbesSampler, float4(d, lp.position.w), lod).rgb * abs(lp.boxMax.w);
+}
+
+// Irradiance / pi ("ambient radiance") from the light probe volume's SH at P facing n.
+float3 volumeAmbient(float3 P, float3 n) {
+    float3 counts = max(VolumeCounts.xyz, 1.0);
+    float3 t = saturate((P - VolumeMin.xyz) / max(VolumeMax.xyz - VolumeMin.xyz, 1e-4));
+    float3 uvw = (t * (counts - 1.0) + 0.5) / counts;  // texel centres of the probes
+    float c[28];
+    [unroll] for (int k = 0; k < 7; ++k) {
+        float3 uv = float3(uvw.xy, (uvw.z * counts.z + k * counts.z) / (counts.z * 7.0));
+        float4 v = LightVolume.SampleLevel(LightVolumeSampler, uv, 0);
+        c[k * 4 + 0] = v.x;
+        c[k * 4 + 1] = v.y;
+        c[k * 4 + 2] = v.z;
+        c[k * 4 + 3] = v.w;
+    }
+    // Cosine-convolved SH (band factors pi, 2pi/3, pi/4), divided by pi.
+    float b[9] = {0.282095, 0.488603 * n.y, 0.488603 * n.z, 0.488603 * n.x, 1.092548 * n.x * n.y, 1.092548 * n.y * n.z,
+                  0.315392 * (3.0 * n.z * n.z - 1.0), 1.092548 * n.x * n.z, 0.546274 * (n.x * n.x - n.y * n.y)};
+    float a[9] = {1.0, 2.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0, 0.25, 0.25, 0.25, 0.25, 0.25};
+    float3 e = 0.0;
+    [unroll] for (int i = 0; i < 9; ++i) e += float3(c[i * 3], c[i * 3 + 1], c[i * 3 + 2]) * (a[i] * b[i]);
+    return max(e, 0.0) * VolumeMax.w;
+}
+
+float3 heatColor(float x) {  // 0 blue .. 0.25 cyan .. 0.5 green .. 0.75 yellow .. 1 red
+    x = saturate(x);
+    float3 c0 = float3(0.05, 0.10, 0.45), c1 = float3(0.0, 0.75, 0.95), c2 = float3(0.15, 0.85, 0.25);
+    float3 c3 = float3(1.0, 0.85, 0.1), c4 = float3(1.0, 0.12, 0.08);
+    if (x < 0.25) return lerp(c0, c1, x * 4.0);
+    if (x < 0.5) return lerp(c1, c2, (x - 0.25) * 4.0);
+    if (x < 0.75) return lerp(c2, c3, (x - 0.5) * 4.0);
+    return lerp(c3, c4, (x - 0.75) * 4.0);
+}
+
+float3 probeColor(int i) {
+    float3 colors[8] = {float3(1.0, 0.45, 0.2), float3(0.3, 0.65, 1.0), float3(0.4, 0.95, 0.4), float3(1.0, 0.35, 0.8),
+                        float3(1.0, 0.9, 0.25), float3(0.55, 0.4, 1.0), float3(0.25, 0.95, 0.9), float3(0.95, 0.95, 0.95)};
+    return colors[i & 7];
+}
+#endif
+
 #ifndef PROBE
 // --- Screen-space reflections: march the depth buffer, read last frame's image ---
 float3 traceReflection(float3 P, float3 N, float3 V, float roughness, float noise, out float confidence) {
@@ -353,6 +435,11 @@ float4 main(PSInput input) : SV_Target0 {
     float3 result;
     float debugShadow = 1.0;
     float3 debugReflection = 0.0;
+#if !defined(PROBE)
+    int localProbe = (int)(input.wet.w + 0.5) - 1;  // the instance's baked reflection probe, -1 none
+    float localWeight = 0.0;
+    float volumeWeight = 0.0;
+#endif
 
     if (input.emissive.w > 0.5) {
         result = s.albedo + s.emissive;  // unlit
@@ -437,15 +524,35 @@ float4 main(PSInput input) : SV_Target0 {
         float3 ambient = Ambient.rgb * (0.8 + 0.2 * n.y);
         float3 bounce = 0.0;
         float3 reflection = ambient;
+        // Rough lobes lean towards the normal (Frostbite's dominant direction).
+        float3 r = reflect(-v, n);
+        r = normalize(lerp(n, r, (1.0 - a) * (sqrt(1.0 - a) + a)));
         if (Probe.w > 0.0) {
             bounce = sampleProbe(input.worldPos, n, Probe.w) * ProbeParams.y;
-            // Rough lobes lean towards the normal (Frostbite's dominant direction).
-            float3 r = reflect(-v, n);
-            r = normalize(lerp(n, r, (1.0 - a) * (sqrt(1.0 - a) + a)));
             // The probe already contains the ambient light falling on the surroundings, so it
             // replaces the constant term (which would wash every reflection out evenly).
             reflection = sampleProbe(input.worldPos, r, s.roughness * Probe.w) * ProbeParams.x;
         }
+#if !defined(PROBE)
+        // Baked reflection probe of this mesh: box projected, fading into the camera probe.
+        if (localProbe >= 0 && localProbe < (int)LocalInfo.x) {
+            LocalProbe lp = LocalProbes[localProbe];
+            localWeight = boxWeight(input.worldPos, lp.boxMin.xyz, lp.boxMax.xyz, lp.boxMin.w);
+            if (localWeight > 0.0) {
+                reflection = lerp(reflection, sampleLocalProbe(lp, input.worldPos, r, s.roughness * LocalInfo.y) * ProbeParams.x, localWeight);
+                bounce = lerp(bounce, sampleLocalProbe(lp, input.worldPos, n, LocalInfo.y) * ProbeParams.y, localWeight);
+            }
+        }
+        // Light probe volume: the baked irradiance replaces the flat ambient and the bounce.
+        if (LocalInfo.z > 0.5) {
+            volumeWeight = boxWeight(input.worldPos, VolumeMin.xyz, VolumeMax.xyz, VolumeMin.w);
+            if (volumeWeight > 0.0) {
+                ambient = lerp(ambient, volumeAmbient(input.worldPos, n), volumeWeight);
+                bounce *= 1.0 - volumeWeight;
+                if (Probe.w <= 0.0 && localWeight <= 0.0) reflection = ambient;
+            }
+        }
+#endif
         float3 ambientDiffuse = (ambient + bounce) * diffuseColor * ao;
 
 #ifndef PROBE
@@ -477,6 +584,27 @@ float4 main(PSInput input) : SV_Target0 {
 #endif
     else if (dbg == 6) result = debugShadow;
     else if (dbg == 7) result = debugReflection;
+#if !defined(PROBE)
+    else if (dbg == 10) {  // light complexity: lights reaching this pixel (the sun counts as one)
+        int count = (int)FogParams.w;
+        float n = SunDirection.w > 0.5 ? 1.0 : 0.0;
+        [loop] for (int i = 0; i < MAX_POINT_LIGHTS; ++i) {
+            if (i >= count) break;
+            Light light = Lights[i];
+            float3 toLight = light.positionRadius.xyz - input.worldPos;
+            float dist = length(toLight);
+            if (dist < light.positionRadius.w && spotFactor(light, toLight / max(dist, 1e-4)) > 0.0) n += 1.0;
+        }
+        float shade = 0.55 + 0.45 * saturate(dot(s.normal, normalize(float3(0.3, 1.0, 0.5))));
+        result = srgbToLinear(heatColor(n / 8.0)) * shade;
+    } else if (dbg == 11) {  // probe influence
+        float shade = 0.5 + 0.5 * saturate(dot(s.normal, normalize(float3(0.3, 1.0, 0.5))));
+        float3 c = float3(0.18, 0.18, 0.18);
+        if (localProbe >= 0) c = lerp(c, probeColor(localProbe), localWeight);
+        c = lerp(c, c * 0.55 + float3(0.0, 0.35, 0.45), volumeWeight * 0.6);
+        result = srgbToLinear(c) * shade;
+    }
+#endif
     else if (dbg == 9) {  // depth: white near the camera, fading to black with distance
         float d = length(CameraPos.xyz - input.worldPos);
         float x = 1.0 - saturate(log2(1.0 + d) / log2(1.0 + min(max(Jitter.w, 1.0), 100.0)));  // 0..100 m

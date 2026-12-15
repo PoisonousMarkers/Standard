@@ -249,6 +249,26 @@ void World::render(Renderer& renderer, float alpha) {
         renderer.addPointLight(pl);
     }
 
+    // Local reflection probes and the light probe volume: boxes centred on the entity,
+    // scaled but not rotated. The renderer uses them where it has baked data for them.
+    for (auto [e, t, probe] : m_registry.view<Transform, ReflectionProbe>().each()) {
+        if (pendingDestroy(e)) continue;
+        const Transform wt = Transform::fromMatrix(interpolatedWorldMatrix(e, alpha));
+        const vec3 half = glm::abs(probe.size * wt.scale) * 0.5f;
+        LocalReflectionProbe lp;
+        lp.key = static_cast<u32>(entt::to_integral(e));
+        lp.boxMin = wt.position - half;
+        lp.boxMax = wt.position + half;
+        lp.blendDistance = probe.blendDistance;
+        lp.intensity = probe.intensity;
+        lp.boxProjection = probe.boxProjection;
+        renderer.addReflectionProbe(lp);
+    }
+    for (auto [e, t, volume] : m_registry.view<Transform, LightProbeVolume>().each()) {
+        if (pendingDestroy(e)) continue;
+        renderer.addLightProbeVolume({static_cast<u32>(entt::to_integral(e)), volume.intensity, volume.blendDistance});
+    }
+
     for (auto [e, t, mr] : m_registry.view<Transform, MeshRenderer>().each()) {
         if (!mr.visible || !mr.mesh || pendingDestroy(e)) continue;
         renderer.drawMesh(*mr.mesh, interpolatedWorldMatrix(e, alpha), mr.material);

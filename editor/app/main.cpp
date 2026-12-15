@@ -33,6 +33,10 @@
 // Audio, navigation and snapping: --audio-demo (a speaker and a reverb zone, the Audio Mixer with sounds
 // playing; a dummy audio device), --preview-sound FILE, --nav-demo (bake the scene, show the Navigation
 // panel and a test path) [--nav-path-tool], --snap-per-axis X,Y,Z (per-axis move increments).
+// Lighting: --lighting-demo (a two-room gallery with reflection probes and a light probe volume, baked
+// over the first frames; saved to a temp folder) [--lighting-no-bake], --lighting-preset Day|Overcast|Dusk|
+// Night|Interior, --lighting-section Environment|Sun|Fog|Exposure|Shadows|Probes|Lights (opens the
+// Lighting window there), --shading "light complexity" / "probe influence".
 // Tabs, search, tags and profiler: --tabs-demo (two more scene tabs, one with unsaved changes; saved to a
 // temp folder), --close-prompt (also asks to close the unsaved one), --tag-demo (tags and layers on a few
 // entities, the Keeper selected), --hierarchy-search TEXT, --palette find (the Find Entity palette),
@@ -51,6 +55,7 @@
 #include "AnimationPreview.h"
 #include "AudioTools.h"
 #include "NavigationTools.h"
+#include "LightingTools.h"
 #include "SnapTools.h"
 #include "TerrainTools.h"
 #include "BuildDialog.h"
@@ -530,6 +535,111 @@ void buildTerrainDemo(editor::Editor& ed) {
 }
 
 // Scripted checks of the editor's commands (run with --self-test; exits 1 on failure).
+// --lighting-demo: a small gallery in a new tab (saved to a temp folder), two rooms with a
+// reflection probe each, a light probe volume over both, a few lights, chrome and gold spheres
+// on a glossy floor. The bake starts at once (one capture per frame) unless bake is false.
+void buildLightingDemo(editor::Editor& ed, bool bake) {
+    namespace fs = std::filesystem;
+    ed.newSceneTab();
+    World& w = ed.world();
+    {
+        std::vector<Entity> start; // the new scene's starter entities
+        for (auto [e, t] : w.view<Transform>().each()) {
+            (void)t;
+            start.push_back(e);
+        }
+        for (Entity e : start)
+            if (w.valid(e)) w.destroy(e);
+        w.flushDestroyed();
+    }
+    MeshRef cube = ed.meshes().get("cube"), sphere = ed.meshes().get("sphere");
+    auto add = [&](const char* name, MeshRef mesh, vec3 pos, vec3 scale, Material m) {
+        Transform t;
+        t.position = pos;
+        t.scale = scale;
+        Entity e = w.create(t, name);
+        w.add<MeshRenderer>(e, mesh, m);
+        return e;
+    };
+    auto mat = [](u32 hex, float roughness, float metallic = 0.0f) {
+        Material m;
+        m.color = vec4(color::hex(hex), 1.0f);
+        m.roughness = roughness;
+        m.metallic = metallic;
+        return m;
+    };
+    // Two rooms side by side (west warm, east cool), open to the south where the camera is.
+    // Each room has its own floor, ceiling and back wall: a mesh takes the probe whose box holds its centre.
+    for (int side = -1; side <= 1; side += 2) {
+        const float x = 5.0f * static_cast<float>(side);
+        const bool west = side < 0;
+        add(west ? "West Floor" : "East Floor", cube, {x, -0.1f, 0}, {10, 0.2f, 10}, mat(0x3a3d44, 0.12f));
+        add(west ? "West Ceiling" : "East Ceiling", cube, {x, 4.6f, -0.5f}, {10, 0.2f, 9}, mat(0xd8d4cc, 0.9f));
+        add(west ? "West Back Wall" : "East Back Wall", cube, {x, 2.25f, -5}, {10, 4.5f, 0.3f}, mat(0xe9e4da, 0.8f));
+    }
+    add("West Wall", cube, {-10, 2.25f, 0}, {0.3f, 4.5f, 10}, mat(0xc4502e, 0.7f));
+    add("East Wall", cube, {10, 2.25f, 0}, {0.3f, 4.5f, 10}, mat(0x2e7fa8, 0.7f));
+    add("Divider", cube, {0, 2.25f, -2.5f}, {0.3f, 4.5f, 5}, mat(0xe9e4da, 0.8f));
+    add("Chrome Ball", sphere, {-5.5f, 1.0f, -1.0f}, vec3(2.0f), mat(0xf4f4f4, 0.04f, 1.0f));
+    add("Gold Ball", sphere, {-2.5f, 0.7f, 0.8f}, vec3(1.4f), mat(0xf2c46b, 0.22f, 1.0f));
+    add("Steel Ball", sphere, {5.5f, 1.0f, -1.0f}, vec3(2.0f), mat(0xd9dde2, 0.12f, 1.0f));
+    add("Clay Ball", sphere, {2.5f, 0.7f, 0.8f}, vec3(1.4f), mat(0xd8d0c4, 0.9f));
+    add("Pedestal", cube, {-7.5f, 0.5f, -3.5f}, {1.2f, 1.0f, 1.2f}, mat(0x23252b, 0.35f));
+    add("Crate", cube, {7.5f, 0.6f, -3.2f}, {1.2f, 1.2f, 1.2f}, mat(0x9a6b42, 0.65f));
+    auto light = [&](const char* name, vec3 pos, u32 hex, float intensity, float radius, float spot = 0.0f) {
+        Transform t;
+        t.position = pos;
+        if (spot > 0.0f) t.rotation = glm::angleAxis(math::radians(-90.0f), vec3(1, 0, 0));
+        Entity e = w.create(t, name);
+        PointLightComponent l{color::hex(hex), intensity, radius};
+        l.spotAngle = spot;
+        w.add<PointLightComponent>(e, l);
+        return e;
+    };
+    light("Warm Lamp", {-5.0f, 3.6f, 0.5f}, 0xffb36b, 5.0f, 9.0f);
+    light("Cool Lamp", {5.0f, 3.6f, 0.5f}, 0x9cc8ff, 4.0f, 9.0f);
+    light("Pedestal Spot", {-7.5f, 4.3f, -3.5f}, 0xfff1d6, 14.0f, 6.0f, 38.0f);
+    for (int i = 0; i < 4; ++i) // small sconces along the back walls
+        light("Sconce", {-7.5f + 5.0f * static_cast<float>(i), 2.6f, -4.6f}, i < 2 ? 0xffc27a : 0xa9d4ff, 1.5f, 3.5f);
+    auto probe = [&](const char* name, vec3 pos, vec3 size) {
+        Transform t;
+        t.position = pos;
+        Entity e = w.create(t, name);
+        w.add<ReflectionProbe>(e, ReflectionProbe{.size = size, .blendDistance = 0.75f});
+        return e;
+    };
+    probe("West Probe", {-5.0f, 2.25f, 0.0f}, {10.4f, 5.2f, 10.4f});
+    probe("East Probe", {5.0f, 2.25f, 0.0f}, {10.4f, 5.2f, 10.4f});
+    Transform vt;
+    vt.position = {0.0f, 2.2f, 0.0f};
+    Entity vol = w.create(vt, "Light Probes");
+    w.add<LightProbeVolume>(vol, LightProbeVolume{.size = {19.0f, 4.0f, 9.5f}, .countX = 6, .countY = 2, .countZ = 3});
+    editor::applyLightingPreset(ed, editor::LightingPreset::Interior);
+    ed.settings().camera.position = {0.0f, 2.6f, 11.0f};
+    ed.settings().camera.lookAt({0.0f, 1.2f, -1.0f});
+    editor::Editor::ViewportState& vp = ed.viewport();
+    vp.camera.position = {0.0f, 2.6f, 11.0f};
+    vp.camera.lookAt({0.0f, 1.2f, -1.0f});
+    const vec3 f = vp.camera.forward();
+    vp.yaw = std::atan2(-f.x, -f.z);
+    vp.pitch = std::asin(math::clamp(f.y, -1.0f, 1.0f));
+    vp.camera.rotation = math::fromYawPitch(vp.yaw, vp.pitch);
+    const fs::path dir = fs::temp_directory_path() / "sd_lighting_demo";
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    fs::remove(dir / "gallery.lighting", ec);
+    ed.saveSceneAs((dir / "gallery.scene").string());
+    editor::panels().lighting = true;
+    if (bake) editor::startLightingBake(ed);
+    // Captures: the toasts (opened, saved, baked) go once the bake is done.
+    if (!ed.hasFrameHook())
+        ed.setFrameHook([](editor::Editor& e) {
+            if (editor::lightingBaking()) return true;
+            e.clearNotifications();
+            return false;
+        });
+}
+
 int g_selfTestFailures = 0;
 void runSelfTestFrames(editor::Editor& ed);
 
@@ -2360,6 +2470,85 @@ void runSelfTest(editor::Editor& ed) {
         fs::remove_all(dir, ec);
     }
 
+
+    // --- Lighting (LightingTools.cpp): presets, light handles ---
+    {
+        Environment& env = ed.environment();
+        const Environment before = env;
+        editor::applyLightingPreset(ed, editor::LightingPreset::Night);
+        check(!env.sky && env.sunIntensity < 0.5f && env.fog && env.post.exposure > 0.5f, "lighting: Night preset sets sky, moon, fog and exposure");
+        editor::applyLightingPreset(ed, editor::LightingPreset::Dusk);
+        float az = 0.0f, el = 0.0f;
+        editor::sunAnglesFromDirection(env.sunDirection, az, el);
+        check(env.sky && std::abs(el - 7.0f) < 0.5f && std::abs(az - 255.0f) < 0.5f && env.sunColor.b < env.sunColor.r,
+              "lighting: Dusk preset puts a low, warm sun");
+        ed.undo();
+        check(!ed.environment().sky && ed.environment().sunIntensity < 0.5f, "lighting: undo a preset brings the previous one back");
+        ed.undo();
+        const Environment& restored = ed.environment();
+        check(restored.sky == before.sky && restored.sunIntensity == before.sunIntensity && restored.sunDirection == before.sunDirection &&
+                  restored.fog == before.fog && restored.post.exposure == before.post.exposure,
+              "lighting: undo restores the environment");
+        editor::LightingPreset parsed{};
+        check(editor::lightingPresetFromName("overcast", parsed) && parsed == editor::LightingPreset::Overcast &&
+                  ed.commands().find("lighting.preset.interior") && ed.commands().find("window.lighting"),
+              "lighting: preset names and commands");
+
+        // Radius handle: drag it out 2 m, one undo step puts it back.
+        World& w = ed.world();
+        Entity light = ed.createEntity("light");
+        const float r0 = w.get<PointLightComponent>(light).radius;
+        const Camera& cam = ed.viewport().camera;
+        vec3 handle;
+        const bool has = editor::lightHandlePosition(ed, light, editor::LightHandle::Radius, cam, handle);
+        const vec3 lightPos = vec3(w.worldMatrix(light)[3]);
+        check(has && std::abs(glm::length(handle - lightPos) - r0) < 1e-3f, "lighting: radius handle sits on the range sphere");
+        auto rayTo = [&](const vec3& p) { return Ray{cam.position, glm::normalize(p - cam.position)}; };
+        const bool began = editor::beginLightHandleDrag(ed, light, editor::LightHandle::Radius, cam);
+        editor::updateLightHandleDrag(ed, rayTo(lightPos + cam.right() * (r0 + 1.0f)));
+        editor::updateLightHandleDrag(ed, rayTo(lightPos + cam.right() * (r0 + 2.0f)));
+        editor::endLightHandleDrag(ed);
+        const float dragged = w.get<PointLightComponent>(light).radius;
+        check(began && std::abs(dragged - (r0 + 2.0f)) < 0.02f && !editor::lightHandleDragging(), "lighting: dragging the radius handle edits PointLight radius");
+        ed.undo();
+        check(ed.world().valid(light) && std::abs(ed.world().get<PointLightComponent>(light).radius - r0) < 1e-4f,
+              "lighting: one undo step reverts the whole handle drag");
+        // Spot angle handle.
+        {
+            World& w2 = ed.world();
+            w2.get<PointLightComponent>(light).spotAngle = 40.0f;
+            const vec3 dir = -vec3(w2.worldMatrix(light)[2]);
+            vec3 tip;
+            editor::lightHandlePosition(ed, light, editor::LightHandle::SpotAngle, cam, tip);
+            const vec3 side = glm::normalize((tip - lightPos) - dir * glm::dot(tip - lightPos, dir));
+            editor::beginLightHandleDrag(ed, light, editor::LightHandle::SpotAngle, cam);
+            // 60 degrees: 30 off the axis.
+            editor::updateLightHandleDrag(ed, rayTo(lightPos + dir * 3.0f + side * (3.0f * std::tan(math::radians(30.0f)))));
+            editor::endLightHandleDrag(ed);
+            check(std::abs(w2.get<PointLightComponent>(light).spotAngle - 60.0f) < 1.0f, "lighting: dragging the cone handle sets the spot angle");
+        }
+        // Solo / all lights.
+        editor::soloLight(ed, light);
+        int on = 0, total = 0;
+        for (auto [e, l] : ed.world().view<PointLightComponent>().each()) {
+            ++total;
+            on += l.enabled ? 1 : 0;
+            (void)e;
+        }
+        check(total > 1 && on == 1 && ed.world().get<PointLightComponent>(light).enabled, "lighting: solo leaves one light on");
+        ed.undo();
+        int onAfter = 0;
+        for (auto [e, l] : ed.world().view<PointLightComponent>().each()) {
+            onAfter += l.enabled ? 1 : 0;
+            (void)e;
+        }
+        check(onAfter > 1, "lighting: undo solo");
+        ed.undo(); // the cone drag
+        ed.undo(); // the light's creation
+        check(!ed.world().valid(light) || ed.world().pendingDestroy(light), "lighting: undo create light");
+        check(std::abs(color::fromKelvin(6500.0f).g - 1.0f) < 0.05f && color::fromKelvin(2000.0f).b < 0.4f, "lighting: Kelvin colours");
+    }
+
     std::remove(tmp.c_str());
     // The rest needs frames to pass (a step, a build's output): runSelfTestFrames.
     runSelfTestFrames(ed);
@@ -2379,6 +2568,9 @@ void runSelfTestFrames(editor::Editor& ed) {
         u64 startedAt = 0;
         double startCallMs = 0.0;
         std::chrono::steady_clock::time_point cancelAt{};
+        u32 probeKey = 0;
+        std::string dir;
+        std::shared_ptr<const BakedLighting> baked;
     };
     auto st = std::make_shared<State>();
     ed.setFrameHook([st, check](editor::Editor& ed) {
@@ -2498,6 +2690,108 @@ void runSelfTestFrames(editor::Editor& ed) {
             editor::panels().profiler = false;
             editor::drawProfiler(ed); // closed: recording stops
             check(!rec.enabled() && ed.commands().find("window.profiler"), "profiler: closing the panel stops recording");
+            st->phase = 20;
+            return true;
+        }
+        // --- Lighting bake (LightingTools.cpp): a room with a reflection probe and a light probe volume ---
+        case 20: {
+            namespace fs = std::filesystem;
+            ed.newSceneTab();
+            World& w = ed.world();
+            Environment& env = ed.environment();
+            env.sky = false;
+            env.sun = false;
+            env.clearColor = {0.02f, 0.02f, 0.03f};
+            auto box = [&](const char* name, vec3 pos, vec3 scale, vec4 color) {
+                Transform t;
+                t.position = pos;
+                t.scale = scale;
+                Entity e = w.create(t, name);
+                w.add<MeshRenderer>(e, ed.meshes().get("cube"), Material{.color = color});
+                return e;
+            };
+            box("Floor", {0, -0.25f, 0}, {8, 0.5f, 8}, {0.6f, 0.6f, 0.6f, 1});
+            box("Red Wall", {-4, 2, 0}, {0.5f, 4, 8}, {0.9f, 0.1f, 0.1f, 1});
+            box("Green Wall", {4, 2, 0}, {0.5f, 4, 8}, {0.1f, 0.9f, 0.1f, 1});
+            Transform lt;
+            lt.position = {0, 3, 0};
+            Entity lamp = w.create(lt, "Lamp");
+            w.add<PointLightComponent>(lamp, PointLightComponent{vec3(1.0f), 6.0f, 12.0f});
+            Transform pt;
+            pt.position = {0, 1.5f, 0};
+            Entity probe = w.create(pt, "Probe");
+            w.add<ReflectionProbe>(probe, ReflectionProbe{.size = {8, 4, 8}});
+            Entity volume = w.create(pt, "Volume");
+            w.add<LightProbeVolume>(volume, LightProbeVolume{.size = {7, 3, 7}, .countX = 2, .countY = 2, .countZ = 2});
+            st->probeKey = static_cast<u32>(entt::to_integral(probe));
+            st->dir = (fs::temp_directory_path() / "sd_lighting_selftest").string();
+            std::error_code ec;
+            fs::remove_all(st->dir, ec);
+            fs::create_directories(st->dir, ec);
+            check(ed.saveSceneAs(st->dir + "/room.scene"), "lighting bake: save the test scene");
+            editor::lightingBakeSettings().probeResolution = 64;
+            editor::lightingBakeSettings().volumeProbeResolution = 16;
+            check(editor::startLightingBake(ed) && editor::lightingBaking(), "lighting bake: starts");
+            st->startedAt = st->frame;
+            st->phase = 21;
+            return true;
+        }
+        case 21: {
+            namespace fs = std::filesystem;
+            if (st->frame - st->startedAt == 3) {
+                const float p = editor::lightingBakeProgress();
+                check(p > 0.0f && p < 1.0f, "lighting bake: progress moves while the editor keeps running");
+            }
+            if (editor::lightingBaking() && st->frame - st->startedAt < 600) return true;
+            const std::string file = editor::bakedLightingFile(ed);
+            std::error_code ec;
+            std::shared_ptr<const BakedLighting> baked = editor::editorBakedLighting(ed);
+            check(!editor::lightingBaking() && editor::lightingBakeCaptures() == 9, "lighting bake: one capture per probe (1 + 2x2x2)");
+            check(!file.empty() && fs::exists(file, ec) && fs::file_size(file, ec) > 1000, "lighting bake: writes <scene>.lighting next to the scene");
+            const BakedReflectionProbe* p = baked ? baked->findProbe(st->probeKey) : nullptr;
+            check(p && p->size == 64 && p->valid() && baked->volume.valid() && baked->volume.probes.size() == 8, "lighting bake: probe and volume data");
+            if (p && baked->volume.valid()) {
+                // The red wall is at -X, the green one at +X: the probe's irradiance sees them.
+                const vec3 left = sh::irradiance(p->irradiance, {-1, 0, 0}), right = sh::irradiance(p->irradiance, {1, 0, 0});
+                check(left.r > left.g && right.g > right.r, "lighting bake: captured irradiance sees the coloured walls");
+                const vec3 up = sh::irradiance(baked->volume.sample(vec3(0, 2, 0)), {0, 1, 0});
+                check(up.r + up.g + up.b > 0.0f, "lighting bake: the light probe volume holds light");
+            }
+            st->baked = baked;
+            check(editor::startLightingBake(ed), "lighting bake: a second bake starts");
+            st->phase = 22;
+            return true;
+        }
+        case 22:
+            editor::cancelLightingBake(ed);
+            check(!editor::lightingBaking() && editor::editorBakedLighting(ed) == st->baked && !ed.app().renderer().probeCapturePending(),
+                  "lighting bake: Cancel stops it and keeps the previous bake");
+            check(ed.openScene(st->dir + "/room.scene"), "lighting bake: reopen the scene");
+            st->startedAt = st->frame;
+            st->phase = 23;
+            return true;
+        case 23: {
+            if (st->frame - st->startedAt < 4) return true;
+            std::shared_ptr<const BakedLighting> baked = editor::editorBakedLighting(ed);
+            const RenderStats& rs = ed.app().renderer().stats();
+            check(baked && baked != st->baked && baked->findProbe(st->probeKey) && baked->volume.valid(), "lighting bake: reopening the scene loads its .lighting file");
+            check(rs.localProbes == 1 && rs.lightVolume && rs.probeInstances > 0, "lighting bake: the renderer uses the baked probe and volume");
+            ed.play();
+            st->startedAt = st->frame;
+            st->phase = 24;
+            return true;
+        }
+        case 24: {
+            namespace fs = std::filesystem;
+            if (st->frame - st->startedAt < 4) return true;
+            const RenderStats& rs = ed.app().renderer().stats();
+            check(ed.playing() && ed.app().scene()->bakedLighting && rs.localProbes == 1 && rs.lightVolume, "lighting bake: Play uses the baked lighting");
+            ed.stop();
+            editor::clearBakedLighting(ed);
+            std::error_code ec;
+            check(!editor::editorBakedLighting(ed) && !fs::exists(BakedLighting::pathForScene(st->dir + "/room.scene"), ec), "lighting bake: Clear removes the file");
+            ed.closeTab(ed.activeTab(), true);
+            fs::remove_all(st->dir, ec);
             break;
         }
         }
@@ -2538,10 +2832,17 @@ int main(int argc, char** argv) {
     // Audio, navigation and snapping captures (see the comment at the top).
     bool audioDemo = false, navDemo = false, navPathTool = false;
     std::string previewSound, snapPerAxis;
+    // Lighting captures (LightingTools.cpp).
+    bool lightingDemo = false, lightingBake = true;
+    std::string lightingPreset, lightingSection;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--audio-demo")) audioDemo = true;
         else if (!std::strcmp(argv[i], "--nav-demo")) navDemo = true;
         else if (!std::strcmp(argv[i], "--nav-path-tool")) navPathTool = true;
+        else if (!std::strcmp(argv[i], "--lighting-demo")) lightingDemo = true;
+        else if (!std::strcmp(argv[i], "--lighting-no-bake")) lightingBake = false;
+        else if (!std::strcmp(argv[i], "--lighting-preset") && i + 1 < argc) lightingPreset = argv[++i];
+        else if (!std::strcmp(argv[i], "--lighting-section") && i + 1 < argc) lightingSection = argv[++i];
         else if (!std::strcmp(argv[i], "--preview-sound") && i + 1 < argc) previewSound = argv[++i];
         else if (!std::strcmp(argv[i], "--snap-per-axis") && i + 1 < argc) snapPerAxis = argv[++i];
     }
@@ -2787,6 +3088,15 @@ int main(int argc, char** argv) {
         if (physicsDebug) ed.prefs().physicsDebug = true; // not saved: a capture doesn't change the preferences
         if (inspectorScroll >= 0.0f) editor::requestInspectorScroll(inspectorScroll);
         editor::setAssetBrowserView(ed, assetView);
+        if (lightingDemo) buildLightingDemo(ed, lightingBake);
+        if (!lightingPreset.empty()) {
+            if (editor::LightingPreset preset; editor::lightingPresetFromName(lightingPreset, preset)) editor::applyLightingPreset(ed, preset);
+            else SD_WARN("Unknown lighting preset '{}'", lightingPreset);
+        }
+        if (!lightingSection.empty()) {
+            editor::panels().lighting = true;
+            editor::requestLightingSection(lightingSection);
+        }
         if (!selectName.empty()) ed.select(ed.world().findByName(selectName));
         if (selectChild >= 0 && ed.isSelectedValid()) {
             const std::vector<Entity> kids = ed.world().children(ed.selected());

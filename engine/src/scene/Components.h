@@ -115,6 +115,31 @@ struct PointLightComponent {
     float spotSoftness = 0.25f;
 };
 
+// A local reflection probe: the scene captured into a cube map at the entity's position
+// (plus captureOffset) by the editor's Bake Lighting (render/BakedLighting.h). Surfaces
+// whose bounds centre is inside the box use it, box-projected onto the box's walls (so a
+// room's reflections line up with the room), and fade to the camera probe over
+// blendDistance at the box's edges. The box is centred on the entity, size * |scale|,
+// axis-aligned (rotation is ignored). Unbaked probes do nothing.
+struct ReflectionProbe {
+    vec3 size{8.0f, 4.0f, 8.0f};  // influence box (metres)
+    float blendDistance = 1.0f;   // fade at the box's edges (metres)
+    float intensity = 1.0f;
+    vec3 captureOffset{0.0f};     // capture point relative to the entity (keep it inside the box)
+    bool boxProjection = true;    // off: plain infinite-distance lookup (outdoors)
+};
+
+// A grid of light probes (irradiance, spherical harmonics) over a box, baked by the
+// editor's Bake Lighting. Inside the box the baked light replaces the flat ambient light
+// and the camera probe's bounce light, so corners and rooms get the light they really
+// receive (sky through a window, a red wall's bounce). One per scene is used.
+struct LightProbeVolume {
+    vec3 size{10.0f, 4.0f, 10.0f};  // box centred on the entity, size * |scale|, axis-aligned
+    int countX = 4, countY = 2, countZ = 4; // probes per axis (1..16)
+    float intensity = 1.0f;
+    float blendDistance = 1.0f;     // fade to the flat ambient at the box's edges (metres)
+};
+
 // Collision layers are bit flags; queries take a mask of the layers they care about.
 inline constexpr u32 kLayerDefault = 1u << 0;
 inline constexpr u32 kLayerWall = 1u << 1;

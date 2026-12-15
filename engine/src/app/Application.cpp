@@ -357,6 +357,7 @@ int Application::run() {
             {
                 SD_PROFILE_SCOPE("Scene render");
                 bool drawn = false;
+                m_renderer->setBakedLighting(m_scene->bakedLighting); // re-uploaded only when it changes
                 for (auto& layer : m_layers) {
                     if (!drawn) drawn = layer->onRender(*m_renderer, alpha);
                 }
