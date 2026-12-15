@@ -6,6 +6,7 @@
 #include "NavigationTools.h"
 #include "LightingTools.h"
 #include "SnapTools.h"
+#include "TimelinePanel.h"
 #include "TerrainTools.h"
 #include "GameplayWidgets.h"
 #include "ParticleWidgets.h"
@@ -702,7 +703,8 @@ void drawViewport(Editor& ed) {
 
     // The camera the image was rendered with.
     const Scene* scene = ed.app().scene();
-    const Camera& cam = ed.playing() ? scene->camera : (v.gameCamera ? ed.settings().camera : v.camera);
+    const Camera* timelineCam = timelineViewCamera(ed);
+    const Camera& cam = ed.playing() ? scene->camera : timelineCam ? *timelineCam : (v.gameCamera ? ed.settings().camera : v.camera);
     const float aspect = v.size.x / v.size.y;
     Projector pj;
     pj.view = cam.view();

@@ -58,7 +58,7 @@
 // module-level locals) and call onLoad(self) after restoring them.
 //
 // The script API (vec3, quat, world, entity methods, input, time, physics, nav,
-// audio, save, ui, log) is listed in the README, sections "Scripting" and "UI".
+// audio, particles, cutscene, terrain, save, ui, log) is listed in the README, sections "Scripting" and "UI".
 #include "core/Types.h"
 #include "scene/World.h"
 #include "scripting/Script.h"
@@ -124,6 +124,12 @@ public:
     // Compile and run a piece of Luau in the sandbox (console commands, tests).
     // Returns false and logs the error if it does not compile or raises an error.
     bool run(std::string_view source, const std::string& chunkName = "chunk");
+
+    // Calls function(self, arg) of the entity's script instance now (timeline events).
+    // False if the entity has no running instance, its script has no such function, or
+    // the call raised an error (logged; the instance is then stopped like any error).
+    // An instance that has not started yet runs start(self) first.
+    bool callFunction(Entity e, const std::string& function, const std::string& arg = {});
 
     // Recompile a script file now (what the watcher does when the file changes).
     // False if the file is not in use, cannot be read or does not compile; the old

@@ -92,7 +92,7 @@ const char* componentIcon(const std::string& name) {
         {"CollisionShape", ICON_FA_VECTOR_SQUARE}, {"RigidBody", ICON_FA_WEIGHT_HANGING}, {"Name", ICON_FA_TAG},
         {"Parent", ICON_FA_SITEMAP}, {"Interactable", ICON_FA_HAND_POINTER}, {"Trigger", ICON_FA_BULLSEYE},
         {"Area", ICON_FA_DRAW_POLYGON}, {"Item", ICON_FA_GEM}, {"NpcSpawn", ICON_FA_PERSON}, {"PlayerStart", ICON_FA_STREET_VIEW},
-        {"Spin", ICON_FA_ARROWS_SPIN}, {"Bob", ICON_FA_ANGLES_UP}, {"ParticleEmitter", ICON_FA_FIRE_FLAME_CURVED},
+        {"Spin", ICON_FA_ARROWS_SPIN}, {"Bob", ICON_FA_ANGLES_UP}, {"ParticleEmitter", ICON_FA_FIRE_FLAME_CURVED}, {"CutscenePlayer", ICON_FA_FILM},
         {"PhysicsJoint", ICON_FA_LINK},
     };
     for (const Entry& e : table)

@@ -1,6 +1,7 @@
 #include "scene/Reflection.h"
 #include "animation/Animator.h"
 #include "audio/AudioComponents.h"
+#include "cinematic/Cutscene.h"
 #include "render/Model.h"
 #include "core/Log.h"
 #include "navigation/Navigation.h"
@@ -624,6 +625,7 @@ void registerBuiltinComponents() {
 
     terrain::registerComponents(); // Terrain (terrain/Terrain.cpp)
     registerAudioComponents(); // AudioListener, AudioSource, ReverbZone (audio/AudioComponents.cpp)
+    registerCutsceneComponents(); // CutscenePlayer (cinematic/Cutscene.cpp)
 }
 
 } // namespace sd

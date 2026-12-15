@@ -1,0 +1,320 @@
+{
+  "format": "standard.scene",
+  "version": 1,
+  "sceneType": "",
+  "environment": {
+    "Clear Color": [0.05490196, 0.0627451, 0.08627451],
+    "Ambient": [0.13725491, 0.14901961, 0.18431373],
+    "Ambient Intensity": 1,
+    "Light Falloff": "Physical",
+    "Fog": false,
+    "Fog Color": [0.05490196, 0.0627451, 0.08627451],
+    "Fog Start": 14,
+    "Fog End": 40,
+    "Fog Density": 0,
+    "Fog Anisotropy": 0.55,
+    "Fog Height Falloff": 0,
+    "Fog Height": 0,
+    "Fog Noise": 0.35,
+    "Fog Noise Scale": 0.35,
+    "Fog Wind": [0.25, 0.02, 0.1],
+    "Fog Light Scattering": 0.4,
+    "Post": {
+      "Exposure": 0,
+      "Auto Exposure": true,
+      "Min Exposure": -4,
+      "Max Exposure": 3,
+      "Adaptation Speed": 1.5,
+      "Exposure Target": 0.14,
+      "Tonemapper": "AgX",
+      "Bloom Intensity": 0.06,
+      "Bloom Radius": 0.85,
+      "Contrast": 1,
+      "Saturation": 1,
+      "Temperature": 0,
+      "Tint": 0,
+      "Lift": [0, 0, 0],
+      "Gamma": [1, 1, 1],
+      "Gain": [1, 1, 1],
+      "Shadow Tint": [0, 0, 0],
+      "Highlight Tint": [0, 0, 0],
+      "Vignette": 0.3,
+      "Film Grain": 0.02,
+      "Chromatic Aberration": 0.25,
+      "Sharpen": 0.25,
+      "Motion Blur": 0.5,
+      "Focus Distance": 3,
+      "Aperture": 2.8,
+      "Focal Length": 35
+    }
+  },
+  "camera": {
+    "position": [0, 4, 9],
+    "rotation": [-0.1564345, 0.0, 0.0, 0.9876883],
+    "fovY": 1.0471976,
+    "near": 0.1,
+    "far": 500
+  },
+  "entities": [
+    {
+      "id": 1,
+      "components": {
+        "Name": {
+          "Value": "Floor"
+        },
+        "Transform": {
+          "Position": [0, 0, 0],
+          "Rotation": [0, 0, 0, 1],
+          "Scale": [20, 1, 20]
+        },
+        "MeshRenderer": {
+          "Mesh": "plane",
+          "Color": [0.2, 0.22, 0.27, 1],
+          "Emissive": [0, 0, 0],
+          "Emissive Intensity": 1,
+          "Metallic": 0,
+          "Roughness": 0.6,
+          "Cast Shadows": true,
+          "Unlit": false,
+          "Visible": true
+        }
+      }
+    },
+    {
+      "id": 2,
+      "components": {
+        "Name": {
+          "Value": "Key Light"
+        },
+        "Transform": {
+          "Position": [-3, 4, 3],
+          "Rotation": [0, 0, 0, 1],
+          "Scale": [1, 1, 1]
+        },
+        "PointLight": {
+          "Color": [1, 0.85, 0.7],
+          "Intensity": 3,
+          "Radius": 14,
+          "Offset": [0, 0, 0],
+          "Enabled": true,
+          "Cast Shadows": true,
+          "Volumetric": 1,
+          "Source Radius": 0.03,
+          "Spot Angle": 0,
+          "Spot Softness": 0.25
+        }
+      }
+    },
+    {
+      "id": 3,
+      "components": {
+        "Name": {
+          "Value": "Fill Light"
+        },
+        "Transform": {
+          "Position": [4, 3, -3],
+          "Rotation": [0, 0, 0, 1],
+          "Scale": [1, 1, 1]
+        },
+        "PointLight": {
+          "Color": [0.45, 0.6, 1],
+          "Intensity": 2,
+          "Radius": 12,
+          "Offset": [0, 0, 0],
+          "Enabled": true,
+          "Cast Shadows": true,
+          "Volumetric": 1,
+          "Source Radius": 0.03,
+          "Spot Angle": 0,
+          "Spot Softness": 0.25
+        }
+      }
+    },
+    {
+      "id": 4,
+      "components": {
+        "Name": {
+          "Value": "Crate"
+        },
+        "Transform": {
+          "Position": [-3, 0.5, 0],
+          "Rotation": [0, 0, 0, 1],
+          "Scale": [1, 1, 1]
+        },
+        "MeshRenderer": {
+          "Mesh": "cube",
+          "Color": [0.6, 0.45, 0.3, 1],
+          "Emissive": [0, 0, 0],
+          "Emissive Intensity": 1,
+          "Metallic": 0,
+          "Roughness": 0.6,
+          "Cast Shadows": true,
+          "Unlit": false,
+          "Visible": true
+        }
+      }
+    },
+    {
+      "id": 5,
+      "components": {
+        "Name": {
+          "Value": "Pillar"
+        },
+        "Transform": {
+          "Position": [3, 1.25, -2],
+          "Rotation": [0, 0, 0, 1],
+          "Scale": [0.6, 2.5, 0.6]
+        },
+        "MeshRenderer": {
+          "Mesh": "cube",
+          "Color": [0.54, 0.48, 0.4, 1],
+          "Emissive": [0, 0, 0],
+          "Emissive Intensity": 1,
+          "Metallic": 0,
+          "Roughness": 0.6,
+          "Cast Shadows": true,
+          "Unlit": false,
+          "Visible": true
+        }
+      }
+    },
+    {
+      "id": 6,
+      "components": {
+        "Name": {
+          "Value": "Figure"
+        },
+        "Transform": {
+          "Position": [0, 0, 1],
+          "Rotation": [0, 0, 0, 1],
+          "Scale": [1, 1, 1]
+        },
+        "ModelRenderer": {
+          "Model": "models/figure.glb",
+          "Tint": [1, 1, 1, 1],
+          "Visible": true
+        },
+        "Animator": {
+          "Clip": "idle",
+          "Loop": true,
+          "Speed": 1,
+          "Paused": false
+        }
+      }
+    },
+    {
+      "id": 7,
+      "components": {
+        "Name": {
+          "Value": "Door"
+        },
+        "Transform": {
+          "Position": [-1, 0, -3],
+          "Rotation": [0, 0, 0, 1],
+          "Scale": [1, 1, 1]
+        },
+        "Script": {
+          "Path": "scripts/cutscene_door.luau"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "components": {
+        "Name": {
+          "Value": "Door Panel"
+        },
+        "Transform": {
+          "Position": [0.75, 1.1, 0],
+          "Rotation": [0, 0, 0, 1],
+          "Scale": [1.5, 2.2, 0.15]
+        },
+        "Parent": {
+          "Entity": 7
+        },
+        "MeshRenderer": {
+          "Mesh": "cube",
+          "Color": [0.35, 0.25, 0.18, 1],
+          "Emissive": [0, 0, 0],
+          "Emissive Intensity": 1,
+          "Metallic": 0,
+          "Roughness": 0.6,
+          "Cast Shadows": true,
+          "Unlit": false,
+          "Visible": true
+        }
+      }
+    },
+    {
+      "id": 9,
+      "components": {
+        "Name": {
+          "Value": "Ghost"
+        },
+        "Transform": {
+          "Position": [2, 1.2, 1],
+          "Rotation": [0, 0, 0, 1],
+          "Scale": [0.5, 0.5, 0.5]
+        },
+        "MeshRenderer": {
+          "Mesh": "sphere",
+          "Color": [0.6, 0.9, 1, 1],
+          "Emissive": [0.3, 0.6, 1.0],
+          "Emissive Intensity": 1,
+          "Metallic": 0,
+          "Roughness": 0.6,
+          "Cast Shadows": true,
+          "Unlit": false,
+          "Visible": true
+        }
+      }
+    },
+    {
+      "id": 10,
+      "components": {
+        "Name": {
+          "Value": "Shot Wide"
+        },
+        "Transform": {
+          "Position": [0, 4, 9],
+          "Rotation": [-0.1564345, 0.0, 0.0, 0.9876883],
+          "Scale": [1, 1, 1]
+        }
+      }
+    },
+    {
+      "id": 11,
+      "components": {
+        "Name": {
+          "Value": "Shot Close"
+        },
+        "Transform": {
+          "Position": [2.5, 1.8, 3.5],
+          "Rotation": [-0.0665279, 0.2999733, 0.0209762, 0.9513937],
+          "Scale": [1, 1, 1]
+        }
+      }
+    },
+    {
+      "id": 12,
+      "components": {
+        "Name": {
+          "Value": "Director"
+        },
+        "Transform": {
+          "Position": [0, 0, 0],
+          "Rotation": [0, 0, 0, 1],
+          "Scale": [1, 1, 1]
+        },
+        "CutscenePlayer": {
+          "Timeline": "cutscenes/intro.timeline.json",
+          "Play On Start": true,
+          "Wrap": "Once",
+          "Speed": 1,
+          "Control Camera": true,
+          "Play Audio": true
+        }
+      }
+    }
+  ]
+}

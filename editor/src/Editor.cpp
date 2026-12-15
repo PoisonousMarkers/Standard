@@ -12,6 +12,7 @@
 #include "RemoteControl.h"
 #include "Theme.h"
 #include "Thumbnails.h"
+#include "TimelinePanel.h"
 #include "UiEditor.h"
 #include "gameplay/GameplayComponents.h"
 #include "rhi/GpuDevice.h"
@@ -81,6 +82,7 @@ void Editor::onAttach(Application& app) {
     registerAnimationInspectors();
     registerMaterialInspector();
     registerAudioInspectors();
+    registerTimelineInspector();
     registerLightingInspectors();
     reloadGameData();
     reloadProject(); // project.json: input map, physics, render defaults (applied to the app)
@@ -775,6 +777,7 @@ void Editor::onFrame(float dt) {
     if (m_mode == Mode::Edit) updateParticleSimulation(*this, dt);
     else if (m_prefs.physicsDebug) m_app->scene()->physics().setDebugDraw(true);
     updateAnimationPreview(*this, dt); // edit-mode clip preview (AnimationPreview.cpp); stops itself while playing
+    updateTimelinePanel(*this, dt);    // timeline preview playback and sounds (TimelinePanel.cpp)
     updateScriptTools(*this);          // script checks on save, hot reload toasts (ScriptTools.cpp)
     drawDockspace();
     {
@@ -811,6 +814,7 @@ void Editor::onFrame(float dt) {
     if (panels().flags) drawFlags(*this);
     if (panels().history) drawHistory(*this);
     drawProfiler(*this); // records while open (ProfilerPanel.cpp)
+    drawTimelinePanel(*this); // TimelinePanel.cpp
     if (panels().audioMixer) drawAudioMixer(*this);
     updateNavigationTools(*this, dt); // background navmesh bake, loading the scene's baked navmesh
     if (panels().navigation) drawNavigationPanel(*this);
@@ -877,14 +881,17 @@ void Editor::onFrame(float dt) {
 bool Editor::onRender(Renderer& renderer, float alpha) {
     (void)alpha;
     if (m_mode != Mode::Edit) return false; // the game renders itself (into the viewport texture)
-    const Camera& cam = m_view.gameCamera ? m_settings.camera : m_view.camera;
+    const Camera* timelineCam = timelineViewCamera(*this); // looking through a timeline's Camera track
+    const Camera& cam = timelineCam ? *timelineCam : m_view.gameCamera ? m_settings.camera : m_view.camera;
     Environment env = m_settings.environment;
     applyViewRender(renderer, env); // shading mode and view toggles, undone next frame
     renderer.beginFrame(cam, env);
     applyHidden(true); // editor-only visibility: switched off just for this draw
+    applyTimelinePreview(*this, true);  // the timeline's pose at its playhead, for this draw only
     applyAnimationPreview(*this, true); // the previewed clip's pose, for this draw only
     world().render(renderer, 1.0f);
     applyAnimationPreview(*this, false);
+    applyTimelinePreview(*this, false);
     applyHidden(false);
     drawNavMeshPreview(*this, renderer); // NavigationTools.cpp: the navmesh and the test path
     drawProbePreviews(*this, renderer);  // LightingTools.cpp: probe spheres
