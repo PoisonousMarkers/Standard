@@ -71,7 +71,11 @@ struct RenderSettings {
 
     // Debug view of an intermediate buffer. Lighting: the lighting on grey clay (no
     // textures), tonemapped as usual. Depth: distance from the camera (white = near, black at 100 m).
-    enum class Debug : u8 { None, Albedo, Normals, Roughness, Metallic, AO, Shadows, Reflections, Lighting, Depth };
+    // LightComplexity: how many lights reach each pixel (blue 0 .. red 8+). ProbeInfluence: each
+    // baked reflection probe's colour where it is used (fading with its blend), cyan tint inside
+    // the light probe volume, grey elsewhere.
+    enum class Debug : u8 { None, Albedo, Normals, Roughness, Metallic, AO, Shadows, Reflections, Lighting, Depth,
+                            LightComplexity, ProbeInfluence };
     Debug debugView = Debug::None;
     // Draw meshes as see-through triangle edges (editor wireframe view). Needs the GPU's
     // line fill mode; ignored where the device has none.
