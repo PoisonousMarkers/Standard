@@ -87,13 +87,13 @@ TerrainRenderer::TerrainRenderer(Renderer& renderer) : m_renderer(renderer), m_d
         m_heightFormat = SDL_GPU_TEXTUREFORMAT_R32_FLOAT;
 
     SDL_GPUShader* vs = device.loadShader({"terrain", SDL_GPU_SHADERSTAGE_VERTEX, 1, 1, 0, 0});
-    SDL_GPUShader* litFS = device.loadShader({"terrain", SDL_GPU_SHADERSTAGE_FRAGMENT, 11, 2, 0, 0});
-    SDL_GPUShader* prepassFS = device.loadShader({"terrain_prepass", SDL_GPU_SHADERSTAGE_FRAGMENT, 5, 2, 0, 0});
-    SDL_GPUShader* probeFS = device.loadShader({"terrain_probe", SDL_GPU_SHADERSTAGE_FRAGMENT, 8, 2, 0, 0});
+    SDL_GPUShader* litFS = device.loadShader({"terrain", SDL_GPU_SHADERSTAGE_FRAGMENT, 13, 3, 0, 0});
+    SDL_GPUShader* prepassFS = device.loadShader({"terrain_prepass", SDL_GPU_SHADERSTAGE_FRAGMENT, 5, 3, 0, 0});
+    SDL_GPUShader* probeFS = device.loadShader({"terrain_probe", SDL_GPU_SHADERSTAGE_FRAGMENT, 8, 3, 0, 0});
     SDL_GPUShader* shadowFS = device.loadShader({"shadow", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1, 0, 0});
     SDL_GPUShader* sunFS = device.loadShader({"sun_shadow", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0, 0, 0});
     SDL_GPUShader* grassVS = device.loadShader({"foliage", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 1, 0});
-    SDL_GPUShader* grassFS = device.loadShader({"foliage", SDL_GPU_SHADERSTAGE_FRAGMENT, 11, 1, 0, 0});
+    SDL_GPUShader* grassFS = device.loadShader({"foliage", SDL_GPU_SHADERSTAGE_FRAGMENT, 13, 2, 0, 0});
     SDL_GPUShader* grassPrepassFS = device.loadShader({"foliage_prepass", SDL_GPU_SHADERSTAGE_FRAGMENT, 5, 0, 0, 0});
     SDL_GPUShader* all[] = {vs, litFS, prepassFS, probeFS, shadowFS, sunFS, grassVS, grassFS, grassPrepassFS};
     const bool ok = std::all_of(std::begin(all), std::end(all), [](SDL_GPUShader* s) { return s != nullptr; });
@@ -691,6 +691,7 @@ void TerrainRenderer::draw(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, c
             if (info.shared && info.sharedCount) SDL_BindGPUFragmentSamplers(pass, 5, info.shared, info.sharedCount);
             if (info.pass == Pass::PointShadow) SDL_PushGPUFragmentUniformData(cmd, 0, &info.light, sizeof(info.light));
             else if (info.frame && info.frameSize) SDL_PushGPUFragmentUniformData(cmd, 0, info.frame, info.frameSize);
+            if (info.local && info.localSize) SDL_PushGPUFragmentUniformData(cmd, 1, info.local, info.localSize);
             bound = true;
         }
         SDL_GPUTextureSamplerBinding heightVS{gpu.height, m_renderer.m_pointClamp};
@@ -715,7 +716,7 @@ void TerrainRenderer::draw(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, c
                                          std::clamp(l.heightBlend, 0.0f, 1.0f));
                 fs.layerTint[i] = vec4(color::toLinear(l.color), 1.0f);
             }
-            SDL_PushGPUFragmentUniformData(cmd, 1, &fs, sizeof(fs));
+            SDL_PushGPUFragmentUniformData(cmd, 2, &fs, sizeof(fs));
         }
         TerrainVS vs;
         vs.viewProj = info.viewProj;
@@ -763,6 +764,7 @@ void TerrainRenderer::drawGrass(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* c
                 SDL_BindGPUFragmentSamplers(pass, 0, tex, 5);
                 if (info.shared && info.sharedCount) SDL_BindGPUFragmentSamplers(pass, 5, info.shared, info.sharedCount);
                 if (info.frame && info.frameSize) SDL_PushGPUFragmentUniformData(cmd, 0, info.frame, info.frameSize);
+                if (info.local && info.localSize) SDL_PushGPUFragmentUniformData(cmd, 1, info.local, info.localSize);
                 SDL_GPUBufferBinding vb{m_grassMesh->vertexBuffer(), 0};
                 SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
                 SDL_GPUBufferBinding ib{m_grassMesh->indexBuffer(), 0};

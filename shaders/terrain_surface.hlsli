@@ -6,7 +6,7 @@
 
 #define TERRAIN_LAYERS 8
 
-cbuffer TerrainFS : register(b1, space3) {
+cbuffer TerrainFS : register(b2, space3) {  // b1 is LocalLightingFS (mesh.frag.hlsl)
     float4 TerrainOrigin;   // xyz world position of the corner, w height scale (m)
     float4 TerrainGrid;     // xy size (m), z 1 / resolution, w layer count
     float4 TerrainOptions;  // x triplanar, y anti-tiling, z macro variation

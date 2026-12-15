@@ -30,6 +30,8 @@ public:
         u32 sharedCount = 0;
         const void* frame = nullptr; // FrameFS constants of this pass
         u32 frameSize = 0;
+        const void* local = nullptr; // Lit: LocalLightingFS (baked probes and light volume)
+        u32 localSize = 0;
         vec4 light{0.0f};         // PointShadow: light position, radius
         bool wireframe = false;
     };

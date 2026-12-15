@@ -600,22 +600,26 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
     drawSky(pass, cmd, m_frameData, m_frameDataSize);
     const bool wireframe = m_settings.wireframe && m_wireframePipeline && m_skinnedWireframePipeline;
     if (!m_terrain->empty()) {
-        SDL_GPUTextureSamplerBinding shared[6] = {
+        SDL_GPUTextureSamplerBinding shared[8] = {
             {m_ssaoBlur.texture, m_linearClamp},
             {m_shadowMaps.texture, m_pointClamp},
             {m_sceneDepth.texture, m_pointClamp},
             {m_history[m_historyIndex ^ 1u].texture, m_linearClamp},
             {m_probe.texture, m_trilinearClamp},
             {m_cascades.texture, m_pointClamp},
+            {m_bakedProbes.texture, m_trilinearClamp},
+            {m_lightVolume.texture, m_linearClamp},
         };
         TerrainRenderer::PassInfo ti;
         ti.pass = TerrainRenderer::Pass::Lit;
         ti.viewProj = m_viewProj;
         ti.viewPosition = m_camera.position;
         ti.shared = shared;
-        ti.sharedCount = 6;
+        ti.sharedCount = 8;
         ti.frame = m_frameData;
         ti.frameSize = m_frameDataSize;
+        ti.local = m_localData;
+        ti.localSize = sizeof(m_localData);
         ti.wireframe = wireframe;
         m_terrain->draw(pass, cmd, ti);
     }
