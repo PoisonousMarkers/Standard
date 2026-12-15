@@ -537,24 +537,25 @@ void Renderer::drawSky(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const
 
 // 4. Forward PBR lighting into the HDR target.
 void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque,
-                            const std::vector<Batch>& transparent) {
+                            const std::vector<Batch>& transparent, int part) {
     SD_PROFILE_SCOPE("Lighting");
+    const bool drawOpaque = part != 2, drawTransparent = part != 1;
     vec3 clear = color::toLinear(m_env.clearColor);
     SDL_GPUColorTargetInfo ci{};
     ci.texture = m_hdr.texture;
     ci.clear_color = {clear.r, clear.g, clear.b, 1.0f};
-    ci.load_op = SDL_GPU_LOADOP_CLEAR;
+    ci.load_op = drawOpaque ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
     ci.store_op = SDL_GPU_STOREOP_STORE;
     SDL_GPUDepthStencilTargetInfo d{};
     d.texture = m_depth.texture;
     d.load_op = SDL_GPU_LOADOP_LOAD;
-    d.store_op = SDL_GPU_STOREOP_DONT_CARE;
+    d.store_op = drawTransparent ? SDL_GPU_STOREOP_DONT_CARE : SDL_GPU_STOREOP_STORE;
     d.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
     d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &ci, 1, &d);
-    drawSky(pass, cmd, m_frameData, m_frameDataSize);
+    if (drawOpaque) drawSky(pass, cmd, m_frameData, m_frameDataSize);
     const bool wireframe = m_settings.wireframe && m_wireframePipeline && m_skinnedWireframePipeline;
-    if (!opaque.empty() || !transparent.empty()) {
+    if ((drawOpaque && !opaque.empty()) || (drawTransparent && !transparent.empty())) {
         SDL_PushGPUFragmentUniformData(cmd, 0, m_frameData, m_frameDataSize);
         SDL_PushGPUFragmentUniformData(cmd, 1, m_localData, sizeof(m_localData)); // baked probes and light volume
         const auto planes = frustumPlanes(m_viewProj);
@@ -571,7 +572,7 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
             };
             SDL_BindGPUFragmentSamplers(pass, 5, shared, 8);
         };
-        if (!opaque.empty()) {
+        if (drawOpaque && !opaque.empty()) {
             std::vector<Batch> visible;
             for (const Batch& b : opaque)
                 if (boxInFrustum(planes, b.worldBounds)) visible.push_back(b);
@@ -582,7 +583,7 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
                         wireframe ? MeshPipelines{m_wireframePipeline, m_skinnedWireframePipeline}
                                   : MeshPipelines{m_opaquePipeline, m_skinnedOpaquePipeline});
         }
-        if (!transparent.empty()) {
+        if (drawTransparent && !transparent.empty()) {
             SDL_BindGPUGraphicsPipeline(pass, wireframe ? m_wireframePipeline : m_transparentPipeline);
             SDL_BindGPUVertexStorageBuffers(pass, 0, &m_instanceBuffer, 1);
             bindShared();
@@ -591,7 +592,7 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
                                   : MeshPipelines{m_transparentPipeline, m_skinnedTransparentPipeline});
         }
     }
-    drawParticleBatches(pass, cmd);
+    if (drawTransparent) drawParticleBatches(pass, cmd);
     SDL_EndGPURenderPass(pass);
 }
 

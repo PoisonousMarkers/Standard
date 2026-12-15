@@ -18,6 +18,7 @@
 #include "render/BakedLighting.h"
 #include "render/Camera.h"
 #include "render/DebugLine.h"
+#include "render/GpuTimer.h"
 #include "render/Mesh.h"
 #include "render/MeshLibrary.h"
 #include "render/Overlay2D.h"
@@ -111,16 +112,20 @@ struct PointLight {
 // components). It is used only while the baked lighting (Renderer::setBakedLighting) has
 // a cube map with its key. Each mesh takes the probe whose box holds its bounds centre
 // (the smallest such box); the probe fades into the camera probe over blendDistance.
+// The box is oriented (the entity's rotation): influence, fade and box projection all
+// happen in the box's own frame.
 struct LocalReflectionProbe {
     u32 key = 0;              // BakedReflectionProbe::key (the entity id)
-    vec3 boxMin{0.0f}, boxMax{0.0f}; // influence box, world space
+    OrientedBox box;          // influence box, world space
     float blendDistance = 1.0f;
     float intensity = 1.0f;
     bool boxProjection = true;
 };
 
-// The light probe volume in this frame (World::render submits a LightProbeVolume): used
-// while the baked lighting has a volume with this key. Its box is the baked one.
+// A light probe volume in this frame (World::render submits every LightProbeVolume): used
+// while the baked lighting has a volume with this key. Its box is the baked one. Up to
+// Renderer::kMaxLightVolumes are used per frame (the nearest to the camera); each mesh
+// reads the ones its bounds touch, blended per pixel by their fade at the edges.
 struct LocalLightVolume {
     u32 key = 0;
     float intensity = 1.0f;
@@ -131,8 +136,10 @@ struct LocalLightVolume {
 struct ProbeCaptureRequest {
     vec3 position{0.0f};
     u32 size = 128;           // texels per face edge (power of two, 16..512)
+    u64 id = 0;               // echoed in the result: tells a tool which request it answers
 };
 struct ProbeCaptureResult {
+    u64 id = 0;               // ProbeCaptureRequest::id
     vec3 position{0.0f};
     u32 size = 0, mips = 0;
     std::vector<u16> texels;  // as BakedReflectionProbe::texels (RGBA16F, mip-major, then face)
@@ -245,7 +252,9 @@ struct RenderStats {
     u32 particleDraws = 0;    // one per emitter
     u32 localProbes = 0;      // baked reflection probes in use this frame
     u32 probeInstances = 0;   // meshes lit by one of them
-    bool lightVolume = false; // the baked light probe volume is in use
+    bool lightVolume = false; // a baked light probe volume is in use
+    u32 lightVolumes = 0;     // baked light probe volumes in use this frame
+    u32 volumeInstances = 0;  // meshes inside (touching) one of them
     u32 probeCaptures = 0;    // offline probe captures rendered this frame (bake)
     ivec2 renderSize{0};      // internal 3D resolution
 };
@@ -350,6 +359,7 @@ public:
     void addReflectionProbe(const LocalReflectionProbe& probe);
     void addLightProbeVolume(const LocalLightVolume& volume);
     static constexpr u32 kMaxLocalProbes = 8;
+    static constexpr u32 kMaxLightVolumes = 8;
 
     // Offline probe capture (lighting bakes): the next endFrame renders the frame's opaque
     // meshes around request.position into a cube map (sky, sun, lights, shadows, the camera
@@ -430,6 +440,14 @@ public:
     Image renderUiImage(const UiDrawList& list, ivec2 size, vec4 clearColor);
 
     const RenderStats& stats() const { return m_stats; } // from the last finished frame
+
+    // GPU time per render pass (render/GpuTimer.h: fence-based, as SDL3 GPU has no timestamp
+    // queries). Off by default: on, each pass is submitted on its own with a fence. Results
+    // come a frame or two late: gpuFrameTiming() is the newest measured frame (frame == 0:
+    // none yet), and the passes are attached to ProfileRecorder's frames while it records.
+    void setGpuTiming(bool on);
+    bool gpuTiming() const { return m_gpuTiming; }
+    const GpuFrameTiming& gpuFrameTiming() const { return m_gpuFrame; }
     bool supportsWireframe() const { return m_wireframePipeline && m_skinnedWireframePipeline; }
     ivec2 frameSize() const { return {static_cast<int>(m_width), static_cast<int>(m_height)}; }
     GpuDevice& device() const { return m_device; }
@@ -507,6 +525,7 @@ private:
     void ensureBuffer(SDL_GPUBuffer*& buffer, u32& capacity, u32 needed, SDL_GPUBufferUsageFlags usage);
     void buildBatches(std::vector<DrawItem>& items, bool sortByDistance, std::vector<InstanceData>& out,
                       std::vector<Batch>& batches);
+    void collectGpuTimings();
     void bindMaterialTextures(SDL_GPURenderPass* pass, const TextureSet& textures, u32 firstSlot);
     // Draws with pipelines.base, which the caller has bound together with the instance
     // buffer; switches to pipelines.skinned (and back) for skinned batches.
@@ -527,7 +546,9 @@ private:
     void drawSky(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const void* frameConstants, u32 size);
     void passPrepass(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
     void passSSAO(SDL_GPUCommandBuffer* cmd);
-    void passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque, const std::vector<Batch>& transparent);
+    // part: 0 the whole pass; 1 sky and opaque meshes only; 2 transparent meshes and particles
+    // only (loading what part 1 stored). GPU timing splits it in two.
+    void passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque, const std::vector<Batch>& transparent, int part = 0);
     void drawParticleBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd);
     void passProbe(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
     // Baked lighting (RendererBake.cpp).
@@ -652,16 +673,19 @@ private:
     bool m_bakedDirty = true;
     Target m_bakedProbes;            // cube array: 6 layers per baked probe (a black 4x4 cube when none)
     u32 m_bakedProbeMips = 1;
-    Target m_lightVolume;            // 3D: counts.x * counts.y * (counts.z * 7) RGBA16F (SH9 packed in 7 slabs)
+    Target m_lightVolume;            // 3D atlas of every volume: max counts.x * max counts.y * sum(counts.z * 7) RGBA16F (SH9 in 7 slabs each)
+    u32 m_lightVolumeDepth = 1;      // the atlas's depth in texels
+    std::vector<u32> m_volumeSlots;  // per baked volume (BakedLighting::volumes order): its first z in the atlas, ~0u = not uploaded
     std::vector<LocalReflectionProbe> m_localProbes; // this frame's
-    std::optional<LocalLightVolume> m_localVolume;
-    alignas(16) u8 m_localData[512]{}; // packed LocalLightingFS constants (shaders/mesh.frag.hlsl)
+    std::vector<LocalLightVolume> m_localVolumes;
+    alignas(16) u8 m_localData[1056]{}; // packed LocalLightingFS constants (shaders/mesh.frag.hlsl)
     std::optional<ProbeCaptureRequest> m_captureRequest;
     std::optional<ProbeCaptureResult> m_captureResult;
     Target m_captureRaw, m_captureFiltered, m_captureDepth;
     u32 m_captureRes = 0, m_captureMips = 0;
     SDL_GPUTransferBuffer* m_captureDownload = nullptr;
     vec3 m_capturePosition{0.0f};
+    u64 m_captureId = 0;
 
     SDL_GPUBuffer* m_instanceBuffer = nullptr;
     u32 m_instanceCapacity = 0;
@@ -729,6 +753,9 @@ private:
     };
     std::vector<CaptureRequest> m_capturePaths;
     RenderStats m_stats;
+    bool m_gpuTiming = false;
+    std::unique_ptr<GpuTimer> m_gpuTimer; // while timing is (or was) on
+    GpuFrameTiming m_gpuFrame;
 
     MeshLibrary m_meshes;
     ivec2 m_viewportSize{0, 0};

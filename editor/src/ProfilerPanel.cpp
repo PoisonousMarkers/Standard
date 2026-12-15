@@ -1,7 +1,9 @@
 // Profiler panel (window.profiler): a frame time graph of the last ProfileRecorder::kFrames
-// frames and the nested SD_PROFILE_SCOPE timings of one of them. The recorder
-// (core/Profile.h) runs while the panel is open and not paused; click a bar to look at
-// that frame (recording pauses so it stays), Resume follows the newest frame again.
+// frames (CPU bars, GPU line) and, for one of them, the nested SD_PROFILE_SCOPE timings and
+// the GPU time of each render pass. The recorder (core/Profile.h) runs while the panel is
+// open and not paused; click a bar to look at that frame (recording pauses so it stays),
+// Resume follows the newest frame again. GPU times come from the renderer's fence-based pass
+// timing (render/GpuTimer.h), on while the panel is open.
 #include "Editor.h"
 #include "Theme.h"
 #include <imgui.h>
@@ -19,6 +21,7 @@ namespace {
 
 struct ProfilerState {
     bool paused = false;
+    bool showGpu = true;    // the GPU line in the graph
     u64 selected = 0;      // ProfileRecorder::Frame::index of the inspected frame; 0 = the newest
     int selectRequest = -2; // selectProfilerFrame (index into the kept frames); -2 = none
     bool expandAll = true;
@@ -178,6 +181,9 @@ void drawProfiler(Editor& ed) {
         ImGui::SameLine();
         ImGui::Checkbox("Expand all", &st.expandAll);
         ImGui::SameLine();
+        ImGui::Checkbox("GPU", &st.showGpu);
+        ImGui::SetItemTooltip("GPU time per frame in the graph (fence-timed render passes, see the GPU passes table)");
+        ImGui::SameLine();
         ImGui::TextDisabled("|");
         ImGui::SameLine();
         if (!st.paused) ImGui::TextColored(p.error, "%s", icons ? ICON_FA_CIRCLE " REC" : "REC");
@@ -209,7 +215,7 @@ void drawProfiler(Editor& ed) {
     const ImVec2 g1(g0.x + graphW, g0.y + graphH);
     dl->AddRectFilled(g0, g1, ImGui::GetColorU32(ImGuiCol_FrameBg), 3.0f);
     float scaleMs = 1000.0f / 30.0f;
-    for (size_t i = 0; i < count; ++i) scaleMs = std::max(scaleMs, rec.frame(i).ms);
+    for (size_t i = 0; i < count; ++i) scaleMs = std::max({scaleMs, rec.frame(i).ms, st.showGpu ? rec.frame(i).gpuMs : 0.0f});
     scaleMs = std::min(scaleMs * 1.1f, 250.0f);
     auto yFor = [&](float ms) { return g1.y - std::min(ms / scaleMs, 1.0f) * (graphH - 4.0f); };
     // 60 and 30 fps guides (when there is room for their labels), and the graph's scale.
@@ -244,13 +250,50 @@ void drawProfiler(Editor& ed) {
         dl->AddRectFilled(ImVec2(x0, yFor(f.ms)), ImVec2(x1, g1.y), theme::u32(c));
         if (selected) dl->AddRect(ImVec2(x0 - 1.0f, g0.y + 1.0f), ImVec2(x1 + 1.0f, g1.y), theme::u32(p.text), 0.0f, 0, 1.5f);
     }
+    // GPU time: a line over the bars (gaps where a frame wasn't measured).
+    const ImVec4 gpuColor = theme::mix(p.accent, ImVec4(0.75f, 0.55f, 1.0f, 1.0f), 0.55f);
+    bool anyGpu = false;
+    if (st.showGpu) {
+        ImVec2 prev;
+        bool havePrev = false;
+        for (size_t i = 0; i < count; ++i) {
+            const ProfileRecorder::Frame& f = rec.frame(i);
+            if (f.gpuMs < 0.0f) {
+                havePrev = false;
+                continue;
+            }
+            anyGpu = true;
+            const ImVec2 pt(firstX + barW * (static_cast<float>(i) + 0.5f), yFor(f.gpuMs));
+            if (havePrev) dl->AddLine(prev, pt, theme::u32(gpuColor), 1.75f * s);
+            else dl->AddCircleFilled(pt, 1.5f * s, theme::u32(gpuColor));
+            prev = pt;
+            havePrev = true;
+        }
+    }
+    { // Legend, top right.
+        const char* cpuText = "CPU frame";
+        const char* gpuText = anyGpu ? "GPU passes" : "GPU: not measured yet";
+        const float sw = 9.0f * s, gap = 6.0f * s;
+        const float wCpu = sw + 4.0f * s + ImGui::CalcTextSize(cpuText).x, wGpu = sw + 4.0f * s + ImGui::CalcTextSize(gpuText).x;
+        float x = g1.x - 8.0f * s - wCpu - gap - wGpu;
+        const float y = g0.y + 3.0f * s, cy = y + ImGui::GetFontSize() * 0.5f;
+        dl->AddRectFilled(ImVec2(x - 5.0f * s, g0.y + 1.0f), ImVec2(g1.x - 3.0f * s, y + ImGui::GetFontSize() + 3.0f * s),
+                          ImGui::GetColorU32(ImGuiCol_FrameBg), 3.0f);
+        dl->AddRectFilled(ImVec2(x, cy - sw * 0.5f), ImVec2(x + sw, cy + sw * 0.5f), theme::u32(p.success, 0.8f), 2.0f);
+        dl->AddText(ImVec2(x + sw + 4.0f * s, y), theme::u32(p.textDim), cpuText);
+        x += wCpu + gap;
+        dl->AddLine(ImVec2(x, cy), ImVec2(x + sw, cy), theme::u32(gpuColor, anyGpu ? 1.0f : 0.4f), 2.0f * s);
+        dl->AddText(ImVec2(x + sw + 4.0f * s, y), theme::u32(p.textDim), gpuText);
+    }
     if (count == 0)
         dl->AddText(ImVec2(g0.x + 10.0f * s, g0.y + graphH * 0.5f - ImGui::GetFontSize() * 0.5f), theme::u32(p.textDim),
                     st.paused ? "Paused. Press Record to collect frames." : "Recording...");
     if (hoveredSlot >= 0) {
         const ProfileRecorder::Frame& f = rec.frame(static_cast<size_t>(hoveredSlot));
-        ImGui::SetTooltip("Frame %llu\n%.2f ms CPU (%.0f fps)\n%zu scopes\nClick to inspect", static_cast<unsigned long long>(f.index), f.ms,
-                          f.ms > 0.0f ? 1000.0f / f.ms : 0.0f, f.zones.size());
+        char gpu[48] = "GPU not measured";
+        if (f.gpuMs >= 0.0f) std::snprintf(gpu, sizeof(gpu), "%.2f ms GPU (%zu passes)", f.gpuMs, f.gpuPasses.size());
+        ImGui::SetTooltip("Frame %llu\n%.2f ms CPU (%.0f fps)\n%s\n%zu scopes\nClick to inspect", static_cast<unsigned long long>(f.index), f.ms,
+                          f.ms > 0.0f ? 1000.0f / f.ms : 0.0f, gpu, f.zones.size());
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             st.selected = f.index;
             st.paused = true; // keep it from scrolling away
@@ -287,15 +330,20 @@ void drawProfiler(Editor& ed) {
     ImGui::SameLine();
     ImGui::TextColored(frameColor(frame->ms), "%.2f ms CPU", frame->ms);
     ImGui::SameLine();
-    ImGui::TextDisabled("(%.0f fps)   GPU: not measured by the renderer   %s", frame->ms > 0.0f ? 1000.0f / frame->ms : 0.0f,
-                        st.selected == 0 ? "newest frame" : "Left / Right: other frames");
+    ImGui::TextDisabled("(%.0f fps)", frame->ms > 0.0f ? 1000.0f / frame->ms : 0.0f);
+    ImGui::SameLine();
+    if (frame->gpuMs >= 0.0f) ImGui::TextColored(gpuColor, "%.2f ms GPU", frame->gpuMs);
+    else ImGui::TextDisabled("GPU not measured");
+    ImGui::SameLine();
+    ImGui::TextDisabled("  %s", st.selected == 0 ? "newest frame" : "Left / Right: other frames");
 
     const std::vector<Node> nodes = buildTree(*frame);
-    const ImGuiTableFlags flags = ImGuiTableFlags_BordersV | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_Resizable |
-                                  ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_NoBordersInBody;
-    if (ImGui::BeginTable("##scopes", 5, flags, ImVec2(0, 0))) {
+    auto scopesTable = [&] {
+        const ImGuiTableFlags flags = ImGuiTableFlags_BordersV | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_Resizable |
+                                      ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_NoBordersInBody;
+        if (!ImGui::BeginTable("##scopes", 5, flags, ImVec2(0, 0))) return;
         ImGui::TableSetupScrollFreeze(0, 1);
-        ImGui::TableSetupColumn("Scope", ImGuiTableColumnFlags_NoHide | ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("CPU scope", ImGuiTableColumnFlags_NoHide | ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableSetupColumn("Total ms", ImGuiTableColumnFlags_WidthFixed, std::round(90.0f * s));
         ImGui::TableSetupColumn("Self ms", ImGuiTableColumnFlags_WidthFixed, std::round(70.0f * s));
         ImGui::TableSetupColumn("% frame", ImGuiTableColumnFlags_WidthFixed, std::round(64.0f * s));
@@ -308,6 +356,78 @@ void drawProfiler(Editor& ed) {
         }
         for (int c : nodes[0].children) drawNode(nodes, c, frame->ms, st.expandAll);
         ImGui::EndTable();
+    };
+    // GPU time of each render pass of the frame (and the CPU time spent recording it).
+    auto gpuTable = [&] {
+        const ImGuiTableFlags flags = ImGuiTableFlags_BordersV | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_RowBg |
+                                      ImGuiTableFlags_ScrollY | ImGuiTableFlags_NoBordersInBody;
+        if (!ImGui::BeginTable("##gpu", 4, flags, ImVec2(0, 0))) return;
+        ImGui::TableSetupScrollFreeze(0, 1);
+        ImGui::TableSetupColumn("GPU pass", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("GPU ms", ImGuiTableColumnFlags_WidthFixed, std::round(84.0f * s));
+        ImGui::TableSetupColumn("% GPU", ImGuiTableColumnFlags_WidthFixed, std::round(56.0f * s));
+        ImGui::TableSetupColumn("Record ms", ImGuiTableColumnFlags_WidthFixed, std::round(70.0f * s));
+        ImGui::TableHeadersRow();
+        if (frame->gpuPasses.empty()) {
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            ImGui::TextWrapped("Not measured for this frame (it read back from the GPU, or was recorded before timing started).");
+            ImGui::PopStyleColor();
+        }
+        float worst = 0.0f;
+        for (const GpuPassTime& g : frame->gpuPasses) worst = std::max(worst, g.gpuMs);
+        for (const GpuPassTime& g : frame->gpuPasses) {
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::TextUnformatted(g.name);
+            ImGui::TableSetColumnIndex(1);
+            const float share = frame->gpuMs > 0.0f ? g.gpuMs / frame->gpuMs : 0.0f;
+            const ImVec2 a = ImGui::GetCursorScreenPos();
+            const float w = ImGui::GetContentRegionAvail().x;
+            ImVec4 bar = gpuColor;
+            bar.w = g.gpuMs >= worst && worst > 0.0f ? 0.5f : 0.28f;
+            ImGui::GetWindowDrawList()->AddRectFilled(a, ImVec2(a.x + w * std::clamp(share, 0.0f, 1.0f), a.y + ImGui::GetTextLineHeight()),
+                                                      theme::u32(bar), 2.0f);
+            ImGui::Text("%.3f", g.gpuMs);
+            ImGui::TableSetColumnIndex(2);
+            ImGui::Text("%.1f%%", share * 100.0f);
+            ImGui::TableSetColumnIndex(3);
+            ImGui::TextDisabled("%.3f", g.cpuMs);
+        }
+        if (!frame->gpuPasses.empty()) {
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::TextDisabled("Total (GPU busy)");
+            ImGui::TableSetColumnIndex(1);
+            ImGui::Text("%.3f", frame->gpuMs);
+            ImGui::TableSetColumnIndex(3);
+            float record = 0.0f;
+            for (const GpuPassTime& g : frame->gpuPasses) record += g.cpuMs;
+            ImGui::TextDisabled("%.3f", record);
+        }
+        ImGui::EndTable();
+    };
+    // Side by side when there is room, else two tabs.
+    if (ImGui::GetContentRegionAvail().x >= 820.0f * s) {
+        const float gpuW = std::round(std::max(300.0f * s, ImGui::GetContentRegionAvail().x * 0.36f));
+        ImGui::BeginChild("##cpuSide", ImVec2(ImGui::GetContentRegionAvail().x - gpuW - 8.0f * s, 0));
+        scopesTable();
+        ImGui::EndChild();
+        ImGui::SameLine(0, 8.0f * s);
+        ImGui::BeginChild("##gpuSide", ImVec2(0, 0));
+        gpuTable();
+        ImGui::EndChild();
+    } else if (ImGui::BeginTabBar("##profTabs")) {
+        if (ImGui::BeginTabItem("CPU scopes")) {
+            scopesTable();
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("GPU passes")) {
+            gpuTable();
+            ImGui::EndTabItem();
+        }
+        ImGui::EndTabBar();
     }
     ImGui::End();
 }

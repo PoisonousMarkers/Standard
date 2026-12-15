@@ -6,9 +6,12 @@
 //     quality, reflections, the scene's lights (enable, solo, all on / off) and the probes
 //     with Bake Lighting. Every scene edit is an undo step;
 //   - Bake Lighting: every ReflectionProbe is captured into a prefiltered cube map and every
-//     probe of the LightProbeVolume into spherical harmonics, one capture per frame (the
-//     editor stays usable; progress and Cancel), saved next to the scene
-//     (<scene>.lighting, render/BakedLighting.h), loaded again with it and carried into Play;
+//     probe of every LightProbeVolume into spherical harmonics, one capture per frame (the
+//     editor stays usable; progress, a time estimate and Cancel), saved next to the scene
+//     (<scene>.lighting, render/BakedLighting.h), loaded again with it and carried into Play.
+//     Bake Selected re-bakes only the selected probes / volumes and keeps the rest. A bake
+//     never touches the lighting in use until it finishes: cancelling it (or anything that
+//     cancels it: Play, another scene) leaves the previous bake as it was, on disk too;
 //   - viewport gizmos: a point light's range sphere, a spot light's cone, an intensity stem,
 //     the boxes of reflection probes and light probe volumes (with the blend distance), all
 //     with drag handles; probes drawn as spheres in the scene (Gizmos > Probes);
@@ -54,9 +57,23 @@ LightingBakeSettings& lightingBakeSettings();
 // Starts a bake of the edit scene (Edit mode only): one capture per frame (updateLightingTools).
 // False if there is nothing to bake (no ReflectionProbe or LightProbeVolume).
 bool startLightingBake(Editor& ed);
+// Bake Selected (lighting.bakeSelected): only the selected ReflectionProbes and
+// LightProbeVolumes; everything else of the current bake is kept (reflection probes keep the
+// size already baked). False if the selection holds none.
+bool startLightingBakeSelected(Editor& ed);
+bool lightingSelectionBakeable(Editor& ed);
 void cancelLightingBake(Editor& ed);
 bool lightingBaking();
 float lightingBakeProgress(); // 0..1
+double lightingBakeRemainingSeconds(); // estimate for the running bake
+// What a bake would do and roughly how long it takes: captures times the measured time per
+// capture (scaled by resolution), or a first guess from the frame time before any bake.
+struct LightingBakeEstimate {
+    int captures = 0, reflectionProbes = 0, volumes = 0, volumeProbes = 0;
+    double seconds = 0.0;
+    bool measured = false; // from timed captures (else a first guess)
+};
+LightingBakeEstimate lightingBakeEstimate(Editor& ed, bool selectedOnly);
 int lightingBakeCaptures();   // captures done in the current / last bake
 // Forgets the baked lighting and deletes the scene's .lighting file. One undo step is not
 // recorded (bakes aren't part of undo).

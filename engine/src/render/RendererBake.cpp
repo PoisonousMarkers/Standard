@@ -18,21 +18,24 @@ namespace {
 // Mirrors cbuffer LocalLightingFS in shaders/mesh.frag.hlsl.
 struct LocalProbeGPU {
     vec4 position; // xyz capture point, w cube index in the array
-    vec4 boxMin;   // xyz, w blend distance
-    vec4 boxMax;   // xyz, w intensity (negative: no box projection)
+    vec4 center;   // xyz box centre, w blend distance
+    vec4 extents;  // xyz half extents, w intensity (negative: no box projection)
+    vec4 rotation; // box-to-world rotation (quaternion xyzw)
+};
+struct LightVolumeGPU {
+    vec4 center;   // xyz box centre, w blend distance
+    vec4 extents;  // xyz half extents, w intensity
+    vec4 rotation; // box-to-world rotation (quaternion xyzw)
+    vec4 grid;     // xyz probes per axis, w the volume's first z texel in the atlas
 };
 struct LocalLightingFS {
-    vec4 info;         // x probe count, y highest baked mip, z 1 = light volume on
-    vec4 volumeMin;    // xyz, w blend distance
-    vec4 volumeMax;    // xyz, w intensity
-    vec4 volumeCounts; // xyz probes per axis
+    vec4 info;  // x probe count, y highest baked mip, z volume count
+    vec4 atlas; // xyz size of the light volume atlas in texels
     LocalProbeGPU probes[Renderer::kMaxLocalProbes];
+    LightVolumeGPU volumes[Renderer::kMaxLightVolumes];
 };
-static_assert(sizeof(LocalLightingFS) <= 512);
 
-bool contains(const vec3& lo, const vec3& hi, const vec3& p) {
-    return p.x >= lo.x && p.y >= lo.y && p.z >= lo.z && p.x <= hi.x && p.y <= hi.y && p.z <= hi.z;
-}
+vec4 quatToVec4(const quat& q) { return vec4(q.x, q.y, q.z, q.w); }
 
 } // namespace
 
@@ -49,7 +52,7 @@ void Renderer::addReflectionProbe(const LocalReflectionProbe& probe) {
 
 void Renderer::addLightProbeVolume(const LocalLightVolume& volume) {
     SD_ASSERT(m_inFrame, "addLightProbeVolume outside beginFrame/endFrame");
-    m_localVolume = volume;
+    m_localVolumes.push_back(volume);
 }
 
 bool Renderer::requestProbeCapture(const ProbeCaptureRequest& request) {
@@ -95,7 +98,26 @@ void Renderer::ensureBakedLighting() {
             if (p.valid() && p.size == baked->probes.front().size && p.mips == baked->probes.front().mips) probes.push_back(&p);
     // Cube arrays are limited by the layer count; 6 layers per probe.
     if (probes.size() > 64) probes.resize(64);
-    const bool haveVolume = baked && baked->volume.valid();
+
+    // Light volumes: one 3D atlas, volumes stacked along z (each counts.z * 7 slabs deep).
+    m_volumeSlots.assign(baked ? baked->volumes.size() : 0, ~0u);
+    ivec3 atlas(1, 1, 0);
+    std::vector<const BakedLightVolume*> volumes;
+    if (baked)
+        for (size_t i = 0; i < baked->volumes.size(); ++i) {
+            const BakedLightVolume& v = baked->volumes[i];
+            if (!v.valid()) continue;
+            const int depth = v.counts.z * 7;
+            if (atlas.z + depth > 2048) { // the smallest guaranteed 3D texture limit
+                SD_WARN("Baked lighting: light volume {} doesn't fit in the atlas; skipped", v.key);
+                continue;
+            }
+            m_volumeSlots[i] = static_cast<u32>(atlas.z);
+            atlas = ivec3(std::max(atlas.x, v.counts.x), std::max(atlas.y, v.counts.y), atlas.z + depth);
+            volumes.push_back(&v);
+        }
+    const bool haveVolume = !volumes.empty();
+    atlas.z = std::max(atlas.z, 1);
 
     // --- Textures ---
     const u32 size = probes.empty() ? 4u : probes.front()->size;
@@ -114,35 +136,38 @@ void Renderer::ensureBakedLighting() {
     m_bakedProbeMips = mips;
     if (!m_bakedProbes.texture) SD_ERROR("Baked probe texture creation failed: {}", SDL_GetError());
 
-    const ivec3 counts = haveVolume ? baked->volume.counts : ivec3(1);
     SDL_GPUTextureCreateInfo vi{};
     vi.type = SDL_GPU_TEXTURETYPE_3D;
     vi.format = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
     vi.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
-    vi.width = static_cast<u32>(counts.x);
-    vi.height = static_cast<u32>(counts.y);
-    vi.layer_count_or_depth = static_cast<u32>(counts.z) * 7u;
+    vi.width = static_cast<u32>(atlas.x);
+    vi.height = static_cast<u32>(atlas.y);
+    vi.layer_count_or_depth = static_cast<u32>(atlas.z);
     vi.num_levels = 1;
     m_lightVolume.texture = SDL_CreateGPUTexture(dev, &vi);
     m_lightVolume.width = vi.width;
     m_lightVolume.height = vi.height;
     m_lightVolume.format = vi.format;
+    m_lightVolumeDepth = vi.layer_count_or_depth;
     if (!m_lightVolume.texture) SD_ERROR("Light volume texture creation failed: {}", SDL_GetError());
     if (!m_bakedProbes.texture || !m_lightVolume.texture) return;
 
-    // --- Data: the probes' texels, then the volume's SH packed into 7 slabs of RGBA ---
-    std::vector<u16> volumeData(static_cast<size_t>(counts.x) * counts.y * counts.z * 7 * 4, 0);
-    if (haveVolume) {
-        const BakedLightVolume& v = baked->volume;
+    // --- Data: the probes' texels, then the volumes' SH, 7 slabs of RGBA per volume ---
+    std::vector<u16> volumeData(static_cast<size_t>(atlas.x) * atlas.y * atlas.z * 4, 0);
+    for (size_t vi2 = 0; vi2 < volumes.size(); ++vi2) {
+        const BakedLightVolume& v = *volumes[vi2];
+        const size_t first = m_volumeSlots[static_cast<size_t>(&v - baked->volumes.data())];
+        const ivec3 counts = v.counts;
         for (int z = 0; z < counts.z; ++z)
             for (int y = 0; y < counts.y; ++y)
                 for (int x = 0; x < counts.x; ++x) {
                     float f[28] = {};
-                    const SH9& s = v.probes[v.index(x, y, z)];
+                    const SH9& sh = v.probes[v.index(x, y, z)];
                     for (size_t i = 0; i < 9; ++i)
-                        for (int c = 0; c < 3; ++c) f[i * 3 + static_cast<size_t>(c)] = s.c[i][c];
+                        for (int c = 0; c < 3; ++c) f[i * 3 + static_cast<size_t>(c)] = sh.c[i][c];
                     for (int k = 0; k < 7; ++k) {
-                        const size_t texel = ((static_cast<size_t>(k) * counts.z + z) * counts.y + y) * counts.x + x;
+                        const size_t zz = first + static_cast<size_t>(k) * static_cast<size_t>(counts.z) + static_cast<size_t>(z);
+                        const size_t texel = (zz * static_cast<size_t>(atlas.y) + static_cast<size_t>(y)) * static_cast<size_t>(atlas.x) + static_cast<size_t>(x);
                         for (int c = 0; c < 4; ++c) volumeData[texel * 4 + static_cast<size_t>(c)] = floatToHalf(f[k * 4 + c]);
                     }
                 }
@@ -212,12 +237,13 @@ void Renderer::ensureBakedLighting() {
     SDL_ReleaseGPUTransferBuffer(dev, upload);
     if (!probes.empty() || haveVolume)
         SD_INFO("Baked lighting uploaded: {} reflection probes ({}px, {} mips){}", probes.size(), size, mips,
-                haveVolume ? fmt::format(", light volume {}x{}x{}", counts.x, counts.y, counts.z) : std::string());
+                haveVolume ? fmt::format(", {} light volumes (atlas {}x{}x{})", volumes.size(), atlas.x, atlas.y, atlas.z) : std::string());
 }
 
 // This frame's local probes (at most kMaxLocalProbes, those nearest the camera) and light
-// volume, packed for the lighting shader; each mesh instance gets the probe that holds its
-// bounds centre (the smallest box wins) in InstanceData::wet.w (index + 1, 0 = none).
+// volumes (at most kMaxLightVolumes, also the nearest), packed for the lighting shader. Each
+// mesh instance gets, in InstanceData::wet.w, the probe whose box holds its bounds centre (the
+// smallest box wins; index + 1, 0 = none) plus 16 x a bit mask of the volumes its bounds touch.
 void Renderer::resolveLocalLighting() {
     LocalLightingFS fs{};
     const BakedLighting* baked = m_bakedUploaded == m_baked.get() ? m_baked.get() : nullptr;
@@ -241,9 +267,8 @@ void Renderer::resolveLocalLighting() {
                 }
                 ++slot;
             }
-            if (!found || slot >= 64 || !glm::all(glm::greaterThan(lp.boxMax, lp.boxMin))) continue;
-            const vec3 c = glm::clamp(m_camera.position, lp.boxMin, lp.boxMax);
-            chosen.push_back({&lp, slot, glm::distance(c, m_camera.position)});
+            if (!found || slot >= 64 || !lp.box.valid()) continue;
+            chosen.push_back({&lp, slot, glm::distance(lp.box.closestPoint(m_camera.position), m_camera.position)});
         }
         std::stable_sort(chosen.begin(), chosen.end(), [](const Chosen& a, const Chosen& b) { return a.distance < b.distance; });
         if (chosen.size() > kMaxLocalProbes) chosen.resize(kMaxLocalProbes);
@@ -252,41 +277,72 @@ void Renderer::resolveLocalLighting() {
         const LocalReflectionProbe& lp = *chosen[i].probe;
         const BakedReflectionProbe* bp = baked->findProbe(lp.key);
         fs.probes[i].position = vec4(bp->position, static_cast<float>(chosen[i].slot));
-        fs.probes[i].boxMin = vec4(lp.boxMin, std::max(lp.blendDistance, 0.0f));
+        fs.probes[i].center = vec4(lp.box.center, std::max(lp.blendDistance, 0.0f));
         const float intensity = std::max(lp.intensity, 0.0f);
-        fs.probes[i].boxMax = vec4(lp.boxMax, lp.boxProjection ? intensity : -std::max(intensity, 1e-6f));
+        fs.probes[i].extents = vec4(lp.box.halfExtents, lp.boxProjection ? intensity : -std::max(intensity, 1e-6f));
+        fs.probes[i].rotation = quatToVec4(glm::normalize(lp.box.rotation));
     }
-    fs.info = vec4(static_cast<float>(chosen.size()), static_cast<float>(m_bakedProbeMips > 0 ? m_bakedProbeMips - 1 : 0), 0.0f, 0.0f);
     m_stats.localProbes = static_cast<u32>(chosen.size());
 
-    if (baked && m_localVolume && baked->volume.valid() && baked->volume.key == m_localVolume->key) {
-        const BakedLightVolume& v = baked->volume;
-        fs.info.z = 1.0f;
-        fs.volumeMin = vec4(v.min, std::max(m_localVolume->blendDistance, 0.0f));
-        fs.volumeMax = vec4(v.max, std::max(m_localVolume->intensity, 0.0f));
-        fs.volumeCounts = vec4(static_cast<float>(v.counts.x), static_cast<float>(v.counts.y), static_cast<float>(v.counts.z), 0.0f);
-        m_stats.lightVolume = true;
+    // Light volumes: the baked box of each submitted volume, nearest first.
+    struct ChosenVolume {
+        const LocalLightVolume* local;
+        const BakedLightVolume* baked;
+        u32 firstZ;
+        float distance;
+    };
+    std::vector<ChosenVolume> volumes;
+    if (baked)
+        for (const LocalLightVolume& lv : m_localVolumes) {
+            for (size_t i = 0; i < baked->volumes.size() && i < m_volumeSlots.size(); ++i) {
+                const BakedLightVolume& bv = baked->volumes[i];
+                if (bv.key != lv.key || m_volumeSlots[i] == ~0u) continue;
+                volumes.push_back({&lv, &bv, m_volumeSlots[i], glm::distance(bv.box.closestPoint(m_camera.position), m_camera.position)});
+                break;
+            }
+        }
+    std::stable_sort(volumes.begin(), volumes.end(), [](const ChosenVolume& a, const ChosenVolume& b) { return a.distance < b.distance; });
+    if (volumes.size() > kMaxLightVolumes) volumes.resize(kMaxLightVolumes);
+    for (size_t i = 0; i < volumes.size(); ++i) {
+        const BakedLightVolume& v = *volumes[i].baked;
+        LightVolumeGPU& g = fs.volumes[i];
+        g.center = vec4(v.box.center, std::max(volumes[i].local->blendDistance, 0.0f));
+        g.extents = vec4(v.box.halfExtents, std::max(volumes[i].local->intensity, 0.0f));
+        g.rotation = quatToVec4(glm::normalize(v.box.rotation));
+        g.grid = vec4(static_cast<float>(v.counts.x), static_cast<float>(v.counts.y), static_cast<float>(v.counts.z),
+                      static_cast<float>(volumes[i].firstZ));
     }
+    fs.info = vec4(static_cast<float>(chosen.size()), static_cast<float>(m_bakedProbeMips > 0 ? m_bakedProbeMips - 1 : 0),
+                   static_cast<float>(volumes.size()), 0.0f);
+    fs.atlas = vec4(static_cast<float>(std::max(m_lightVolume.width, 1u)), static_cast<float>(std::max(m_lightVolume.height, 1u)),
+                    static_cast<float>(std::max(m_lightVolumeDepth, 1u)), 0.0f);
+    m_stats.lightVolumes = static_cast<u32>(volumes.size());
+    m_stats.lightVolume = !volumes.empty();
+    static_assert(sizeof(LocalLightingFS) == sizeof(m_localData));
     std::memcpy(m_localData, &fs, sizeof(fs));
 
-    // Each instance's probe.
-    if (chosen.empty()) return;
+    // Each instance's probe and volumes.
+    if (chosen.empty() && volumes.empty()) return;
     for (size_t i = 0; i < m_instances.size(); ++i) {
-        const vec3 c = m_instanceBounds[i].center();
+        const AABB& bounds = m_instanceBounds[i];
+        const vec3 c = bounds.center();
         int best = -1;
         float bestVolume = std::numeric_limits<float>::max();
         for (size_t k = 0; k < chosen.size(); ++k) {
-            const LocalReflectionProbe& lp = *chosen[k].probe;
-            if (!contains(lp.boxMin, lp.boxMax, c)) continue;
-            const vec3 e = lp.boxMax - lp.boxMin;
-            const float volume = e.x * e.y * e.z;
+            const OrientedBox& box = chosen[k].probe->box;
+            if (!box.contains(c)) continue;
+            const float volume = box.volume();
             if (volume < bestVolume) {
                 bestVolume = volume;
                 best = static_cast<int>(k);
             }
         }
-        m_instances[i].wet.w = static_cast<float>(best + 1);
+        u32 mask = 0;
+        for (size_t k = 0; k < volumes.size(); ++k)
+            if (volumes[k].baked->box.overlaps(bounds)) mask |= 1u << k;
+        m_instances[i].wet.w = static_cast<float>(static_cast<u32>(best + 1) + 16u * mask);
         if (best >= 0) m_stats.probeInstances++;
+        if (mask) m_stats.volumeInstances++;
     }
 }
 
@@ -361,6 +417,7 @@ bool Renderer::passProbeCapture(SDL_GPUCommandBuffer* cmd, const std::vector<Bat
     }
     SDL_EndGPUCopyPass(copy);
     m_capturePosition = req.position;
+    m_captureId = req.id;
     return true;
 }
 
@@ -370,6 +427,7 @@ void Renderer::finishProbeCapture() {
     SDL_GPUDevice* dev = m_device.handle();
     ProbeCaptureResult r;
     r.position = m_capturePosition;
+    r.id = m_captureId;
     r.size = m_captureRes;
     r.mips = m_captureMips;
     r.texels.resize(BakedReflectionProbe::texelCount(r.size, r.mips));

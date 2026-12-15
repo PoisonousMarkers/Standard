@@ -746,6 +746,10 @@ void drawStats(Editor& ed) {
         row("Frame"); ImGui::Text("%.2f ms", t.frameSeconds * 1000.0);
         row("Time"); ImGui::Text("%.1f s", t.timeSeconds);
         row("Fixed steps"); ImGui::Text("%llu", static_cast<unsigned long long>(t.fixedSteps));
+        const GpuFrameTiming& gpu = ed.app().renderer().gpuFrameTiming();
+        row("GPU");
+        if (gpu.frame != 0) ImGui::Text("%.2f ms (%zu passes)", static_cast<double>(gpu.gpuMs), gpu.passes.size());
+        else ImGui::TextDisabled("measuring...");
         row("Draw calls"); ImGui::Text("%u", r.drawCalls);
         row("Instances"); ImGui::Text("%u", r.instances);
         row("Triangles"); ImGui::Text("%u", r.triangles);

@@ -139,9 +139,26 @@ void ProfileRecorder::endFrame() {
     Frame& slot = m_ring[m_head];
     std::swap(slot, m_current); // the slot's old zone list is reused for the next frame
     m_current.zones.clear();
+    m_current.gpuMs = -1.0f;
+    m_current.gpuPasses.clear();
     m_head = (m_head + 1) % kFrames;
     m_count = std::min(m_count + 1, kFrames);
     m_frameStart = Clock::now();
+}
+
+bool ProfileRecorder::attachGpu(u64 index, float gpuMs, const std::vector<GpuPassTime>& passes) {
+    auto attach = [&](Frame& f) {
+        f.gpuMs = gpuMs;
+        f.gpuPasses = passes;
+        return true;
+    };
+    if (m_enabled && index == m_frames + 1) return attach(m_current);
+    for (size_t i = 0; i < m_count; ++i) {
+        Frame& f = m_ring[(m_head + kFrames - 1 - i) % kFrames]; // newest first: GPU data is a frame or two late
+        if (f.index == index) return attach(f);
+        if (f.index < index) break;
+    }
+    return false;
 }
 
 const ProfileRecorder::Frame& ProfileRecorder::frame(size_t i) const {
@@ -154,6 +171,8 @@ void ProfileRecorder::clear() {
         f.zones.clear();
         f.ms = 0.0f;
         f.index = 0;
+        f.gpuMs = -1.0f;
+        f.gpuPasses.clear();
     }
     m_head = m_count = 0;
     m_current.zones.clear();

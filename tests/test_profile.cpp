@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 #include "core/Profile.h"
+#include "render/GpuTimer.h"
 #include <chrono>
 #include <string>
 #include <thread>
@@ -168,6 +169,47 @@ TEST_CASE("ProfileRecorder ring buffer, off state and other threads") {
     CHECK(rec.latest()->index == last); // nothing pushed while off
     rec.clear();
     CHECK(rec.frameCount() == 0);
+}
+
+TEST_CASE("ProfileRecorder takes GPU pass times that arrive late") {
+    ProfileRecorder& rec = ProfileRecorder::global();
+    rec.clear();
+    rec.setEnabled(true);
+    const u64 first = rec.recordingIndex();
+    rec.endFrame();
+    CHECK(rec.latest()->index == first);
+    CHECK(rec.latest()->gpuMs < 0.0f); // not measured
+    const u64 second = rec.recordingIndex();
+    rec.endFrame();
+    rec.endFrame();
+    // Two frames later the GPU numbers of the first two arrive.
+    const std::vector<GpuPassTime> passes = {{"Shadows", 0.5f, 0.1f}, {"Lighting", 2.0f, 0.3f}};
+    CHECK(rec.attachGpu(first, 2.5f, passes));
+    CHECK(rec.attachGpu(second, 1.0f, {}));
+    CHECK_FALSE(rec.attachGpu(first + 1000, 1.0f, passes)); // never recorded
+    CHECK(rec.frame(0).gpuMs == doctest::Approx(2.5f));
+    REQUIRE(rec.frame(0).gpuPasses.size() == 2);
+    CHECK(std::string(rec.frame(0).gpuPasses[1].name) == "Lighting");
+    CHECK(rec.frame(1).gpuMs == doctest::Approx(1.0f));
+    CHECK(rec.frame(2).gpuMs < 0.0f);
+    // The frame being recorded can take them too; the next frame starts clean.
+    CHECK(rec.attachGpu(rec.recordingIndex(), 3.0f, passes));
+    rec.endFrame();
+    CHECK(rec.latest()->gpuMs == doctest::Approx(3.0f));
+    rec.endFrame();
+    CHECK(rec.latest()->gpuMs < 0.0f);
+    CHECK(rec.latest()->gpuPasses.empty());
+    rec.setEnabled(false);
+    rec.clear();
+}
+
+TEST_CASE("GpuTimer: a pass's GPU time starts when it is submitted or the previous pass is done") {
+    // Idle GPU: from submission to the fence.
+    CHECK(GpuTimer::passMs(1'000'000, 3'500'000, 0) == doctest::Approx(2.5));
+    // Busy GPU: the previous pass finished after this one was submitted.
+    CHECK(GpuTimer::passMs(1'000'000, 3'500'000, 2'000'000) == doctest::Approx(1.5));
+    // A fence noticed before its submission time (clock order): zero, never negative.
+    CHECK(GpuTimer::passMs(5'000'000, 4'000'000, 0) == 0.0);
 }
 
 }

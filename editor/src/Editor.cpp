@@ -803,6 +803,9 @@ void Editor::onFrame(float dt) {
     if (panels().gameData) drawGameData(*this);
     if (panels().flags) drawFlags(*this);
     if (panels().history) drawHistory(*this);
+    // GPU pass timings (render/GpuTimer.h) while something shows them: the Profiler, the
+    // viewport's stats or the Stats panel.
+    app().renderer().setGpuTiming(panels().profiler || viewport().showStats || panels().stats);
     drawProfiler(*this); // records while open (ProfilerPanel.cpp)
     if (panels().audioMixer) drawAudioMixer(*this);
     updateNavigationTools(*this, dt); // background navmesh bake, loading the scene's baked navmesh
