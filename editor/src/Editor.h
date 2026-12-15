@@ -927,7 +927,7 @@ std::string formatLogLines(const std::vector<u64>& seqs);
 // Visibility toggles for the View menu.
 struct PanelVisibility {
     bool hierarchy = true, inspector = true, assets = true, console = true, scene = true, stats = false, render = true, gameData = true, flags = true,
-         history = false, audioMixer = false, navigation = false, profiler = false, uiEditor = false;
+         history = false, audioMixer = false, navigation = false, profiler = false, uiEditor = false, timeline = false;
 };
 PanelVisibility& panels();
 

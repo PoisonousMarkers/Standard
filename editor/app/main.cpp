@@ -36,6 +36,7 @@
 // temp folder), --close-prompt (also asks to close the unsaved one), --tag-demo (tags and layers on a few
 // entities, the Keeper selected), --hierarchy-search TEXT, --palette find (the Find Entity palette),
 // --profiler (the Profiler panel) [--profiler-select N: inspect an older frame at editor frame N].
+// Timeline: --timeline FILE (open a .timeline.json) [--timeline-time SECONDS] [--timeline-camera].
 // UI Editor: --ui-doc FILE (open a .ui.json; repeat for more tabs), --ui-screen WxH, --ui-zoom F (0 = fit),
 // --ui-select NAMES (comma-separated), --ui-maximize, --ui-anchor-popup (the anchor preset grid), --ui-preview,
 // --ui-show-in-play (with --autoplay: the document over the running game).
@@ -59,6 +60,7 @@
 #include "RemoteControl.h"
 #include "Theme.h"
 #include "Thumbnails.h"
+#include "TimelinePanel.h"
 #include "UiEditor.h"
 #include "scene/SceneRegistry.h"
 #include <SDL3/SDL.h>
@@ -2412,6 +2414,15 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--ui-anchor-popup")) uiAnchorPopup = true;
         else if (!std::strcmp(argv[i], "--ui-maximize")) uiMaximize = true;
     }
+    // Timeline captures: --timeline FILE (open it), --timeline-time SECONDS, --timeline-camera.
+    std::string timelineFile;
+    float timelineAt = -1.0f;
+    bool timelineCamera = false;
+    for (int i = 1; i < argc; ++i) {
+        if (!std::strcmp(argv[i], "--timeline") && i + 1 < argc) timelineFile = argv[++i];
+        else if (!std::strcmp(argv[i], "--timeline-time") && i + 1 < argc) timelineAt = static_cast<float>(std::atof(argv[++i]));
+        else if (!std::strcmp(argv[i], "--timeline-camera")) timelineCamera = true;
+    }
     std::string selectName, selectMany, hideNames, lockNames, gameDataTab, palette, paletteQuery, theme, notifyText, menu;
     bool rebuildExample = false, gizmoCenter = false, showPrefs = false, showShortcuts = false;
     editor::AssetBrowserView assetView;
@@ -2854,6 +2865,10 @@ int main(int argc, char** argv) {
             if (uiPreviewOn) editor::uiSetPreview(ed, true);
             if (uiShowInPlay) editor::uiSetShowInPlay(true);
             if (uiMaximize) editor::uiSetMaximized(true);
+        }
+        if (!timelineFile.empty() && editor::openTimeline(ed, timelineFile)) {
+            if (timelineAt >= 0.0f) editor::setTimelineTime(timelineAt);
+            editor::setTimelineCameraView(timelineCamera);
         }
         if (selfTest) runSelfTest(ed);
     };

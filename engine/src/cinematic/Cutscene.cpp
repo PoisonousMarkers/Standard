@@ -71,7 +71,7 @@ void TimelinePlayback::evaluate(const Timeline& timeline, float from, float t, T
 
     for (size_t ti = 0; ti < timeline.tracks.size(); ++ti) {
         const TimelineTrack& track = timeline.tracks[ti];
-        if (track.muted) continue;
+        if (track.muted || !(out.trackMask & (1u << static_cast<u32>(track.type)))) continue;
         Entity e = m_targets[ti];
         if (e != kNullEntity && !world->valid(e)) e = m_targets[ti] = kNullEntity;
         const bool hasTarget = e != kNullEntity;
@@ -89,9 +89,16 @@ void TimelinePlayback::evaluate(const Timeline& timeline, float from, float t, T
         }
         case TrackType::Animation: {
             if (!hasTarget) break;
-            Animator* an = world->tryGet<Animator>(e);
             const int ci = clipAt(track.clips, t);
-            if (!an || ci < 0) break;
+            if (ci < 0) break;
+            Animator* an = world->tryGet<Animator>(e);
+            if (!an || !an->model) {
+                // A skinned model without an Animator (or one that hasn't run yet) gets one.
+                const ModelRenderer* mr = world->tryGet<ModelRenderer>(e);
+                if (!mr || !mr->model) break;
+                if (!an) an = &world->add<Animator>(e, mr->model);
+                else an->model = mr->model;
+            }
             const TimelineClip& c = track.clips[static_cast<size_t>(ci)];
             if (an->clip() != c.name || an->looping() != c.loop) {
                 if (!an->play(c.name, jump ? 0.0f : c.blendIn, c.loop)) break;

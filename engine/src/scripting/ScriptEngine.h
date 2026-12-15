@@ -58,7 +58,7 @@
 // module-level locals) and call onLoad(self) after restoring them.
 //
 // The script API (vec3, quat, world, entity methods, input, time, physics, nav,
-// audio, save, ui, log) is listed in the README, sections "Scripting" and "UI".
+// audio, particles, cutscene, save, ui, log) is listed in the README, sections "Scripting" and "UI".
 #include "core/Types.h"
 #include "scene/World.h"
 #include "scripting/Script.h"

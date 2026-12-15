@@ -8,6 +8,7 @@
 #include "ParticleWidgets.h"
 #include "Theme.h"
 #include "UiEditor.h"
+#include "TimelinePanel.h"
 #include "rhi/GpuDevice.h"
 #include <SDL3/SDL.h>
 #include <imgui.h>
@@ -48,6 +49,7 @@ const PanelInfo kPanels[] = {
     {kNavigationWindow, "Navigation", ICON_FA_ROUTE, &PanelVisibility::navigation},
     {kProfilerWindow, "Profiler", ICON_FA_STOPWATCH, &PanelVisibility::profiler},
     {kUiEditorWindow, "UI Editor", ICON_FA_OBJECT_GROUP, &PanelVisibility::uiEditor},
+    {kTimelineWindow, "Timeline", ICON_FA_FILM, &PanelVisibility::timeline},
 };
 
 std::string lowerCopy(std::string s) {
@@ -231,6 +233,7 @@ void Editor::registerCommands() {
     r.add({.id = "file.save", .label = "Save Scene", .category = "File", .icon = ICON_FA_FLOPPY_DISK, .shortcut = "Ctrl+S",
            .chord = ImGuiMod_Ctrl | ImGuiKey_S, .run = [](Editor& ed) {
                if (uiEditorHasFocus()) saveUiDocument(ed); // the UI Editor has the keyboard: its document
+               else if (timelineHasFocus()) saveTimeline(ed); // the Timeline: its file
                else ed.saveScene();
            }});
     r.add({.id = "file.saveAs", .label = "Save Scene As...", .category = "File", .icon = ICON_FA_FILE_EXPORT,
@@ -260,16 +263,22 @@ void Editor::registerCommands() {
            .chord = ImGuiMod_Ctrl | ImGuiKey_Z, .repeat = true,
            .run = [](Editor& ed) {
                if (uiEditorHasFocus()) uiUndo(ed); // UI Editor: its document's own history
+               else if (timelineHasFocus()) timelineUndo(ed); // Timeline: its file's own history
                else ed.undo();
            },
-           .enabled = [](Editor& ed) { return uiEditorHasFocus() ? uiCanUndo() : ed.canUndo() && !ed.playing(); }});
+           .enabled = [](Editor& ed) {
+               return uiEditorHasFocus() ? uiCanUndo() : timelineHasFocus() ? timelineCanUndo() : ed.canUndo() && !ed.playing();
+           }});
     r.add({.id = "edit.redo", .label = "Redo", .category = "Edit", .icon = ICON_FA_ROTATE_RIGHT, .shortcut = "Ctrl+Y",
            .chord = ImGuiMod_Ctrl | ImGuiKey_Y, .chord2 = ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z, .repeat = true,
            .run = [](Editor& ed) {
                if (uiEditorHasFocus()) uiRedo(ed);
+               else if (timelineHasFocus()) timelineRedo(ed);
                else ed.redo();
            },
-           .enabled = [](Editor& ed) { return uiEditorHasFocus() ? uiCanRedo() : ed.canRedo() && !ed.playing(); }});
+           .enabled = [](Editor& ed) {
+               return uiEditorHasFocus() ? uiCanRedo() : timelineHasFocus() ? timelineCanRedo() : ed.canRedo() && !ed.playing();
+           }});
     // Selection commands act on everything selected (Selection.cpp). Del, F, Ctrl+A and Esc
     // have no chord here: the viewport and the hierarchy handle those keys while they are
     // hovered / focused (so Esc still closes popups and Ctrl+A in the hierarchy can take
@@ -290,12 +299,14 @@ void Editor::registerCommands() {
            .chord = ImGuiMod_Ctrl | ImGuiKey_D,
            .run = [](Editor& ed) {
                if (uiEditorHasFocus()) uiDuplicateSelection(ed);
+               else if (timelineHasFocus()) timelineDuplicateSelection(ed);
                else ed.duplicateSelection();
            },
-           .enabled = [](Editor& ed) { return uiEditorHasFocus() ? !uiSelection().empty() : ed.isSelectedValid(); }});
+           .enabled = [](Editor& ed) { return uiEditorHasFocus() ? !uiSelection().empty() : timelineHasFocus() || ed.isSelectedValid(); }});
     r.add({.id = "edit.delete", .label = "Delete", .category = "Edit", .icon = ICON_FA_TRASH_CAN, .shortcut = "Del",
            .run = [](Editor& ed) {
                if (uiEditorHasFocus()) uiDeleteSelection(ed);
+               else if (timelineHasFocus()) timelineDeleteSelection(ed);
                else ed.deleteSelection();
            },
            .enabled = [](Editor& ed) { return uiEditorHasFocus() ? !uiSelection().empty() : ed.isSelectedValid(); }});
@@ -473,6 +484,7 @@ void Editor::registerCommands() {
            .enabled = [](Editor& ed) { return !parseEntitySearch(ed.hierarchySearch()).empty(); }});
     r.add({.id = "window.tags", .label = "Project Settings: Tags", .category = "Window", .icon = ICON_FA_TAGS,
            .run = [](Editor& ed) { ed.showProjectSettings(true, "Tags"); }});
+    registerTimelineCommands(r); // TimelinePanel.cpp
     r.add({.id = "window.profiler", .label = "Show Profiler", .category = "Window", .icon = ICON_FA_STOPWATCH, .shortcut = "Ctrl+Alt+P",
            .chord = ImGuiMod_Ctrl | ImGuiMod_Alt | ImGuiKey_P, .run = [](Editor&) {
                panels().profiler = true;
@@ -810,6 +822,7 @@ void Editor::drawMenuBar() {
     if (beginMenu("File")) {
         item("file.new");
         item("ui.new", "New UI");
+        item("timeline.new", "New Timeline");
         item("file.open");
         item("file.reopenClosed");
         if (ImGui::BeginMenuEx("Open Recent", theme::fonts().icons ? ICON_FA_CLOCK_ROTATE_LEFT : nullptr,

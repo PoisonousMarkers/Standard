@@ -19,6 +19,7 @@
 #include "ScriptTools.h"
 #include "Theme.h"
 #include "Thumbnails.h"
+#include "TimelinePanel.h"
 #include "UiEditor.h"
 #include <SDL3/SDL.h>
 #include <imgui.h>
@@ -159,7 +160,7 @@ void splitName(const std::string& name, bool isDir, std::string& stem, std::stri
     ext.clear();
     if (isDir) return;
     const std::string low = lowerCopy(name);
-    for (const char* compound : {".scene.json", ".prefab.json", ".material.json", ".ui.json", ".autosave.json"})
+    for (const char* compound : {".scene.json", ".prefab.json", ".material.json", ".ui.json", ".timeline.json", ".autosave.json"})
         if (endsWith(low, compound) && name.size() > std::strlen(compound)) {
             stem = name.substr(0, name.size() - std::strlen(compound));
             ext = name.substr(stem.size());
@@ -187,6 +188,12 @@ i64 dirStamp(const std::string& dir) {
 
 std::string parentOf(const std::string& path) { return fs::path(path).parent_path().generic_string(); }
 std::string fileNameOf(const std::string& path) { return fs::path(path).filename().string(); }
+
+bool isTimelineFile(const std::string& name) {
+    const std::string low = lowerCopy(name);
+    return low.size() > std::strlen(kTimelineExtension) &&
+           low.compare(low.size() - std::strlen(kTimelineExtension), std::string::npos, kTimelineExtension) == 0;
+}
 
 bool isInside(const std::string& path, const std::string& folder) {
     return path.size() > folder.size() && path.compare(0, folder.size(), folder) == 0 && path[folder.size()] == '/';
@@ -543,6 +550,21 @@ void newMaterialFile(Editor& ed) {
     startRename(path);
 }
 
+// An empty timeline in the current folder, then rename it in place.
+void newTimelineFile(Editor& ed) {
+    BrowserState& st = state();
+    const std::string rel = createTimeline(ed, writableFolder(st), "New Timeline");
+    if (rel.empty()) return;
+    const std::string path = ed.assetAbsolute(rel);
+    if (st.current == kMeshesFolder) goTo(st.root);
+    st.search.clear();
+    st.kindFilter = -1;
+    invalidateListings();
+    selectOnly(path);
+    st.scrollTo = path;
+    startRename(path);
+}
+
 // A UI document from the template, in the current folder, then rename it in place.
 void newUiFile(Editor& ed) {
     BrowserState& st = state();
@@ -709,6 +731,10 @@ void openItem(Editor& ed, const Item& item) {
         break;
     }
     case AssetKind::Data:
+        if (isTimelineFile(item.name)) {
+            openTimeline(ed, item.path); // TimelinePanel.cpp
+            break;
+        }
         // Items, NPCs and sequences are edited in the Game Data window.
         if (isInside(item.path, st.root + "/data")) {
             panels().gameData = true;
@@ -820,6 +846,7 @@ void itemTooltip(Editor& ed, const Item& item) {
                        : item.kind == AssetKind::Script  ? "Double-click to open in the script editor; drag onto a Script field"
                        : item.kind == AssetKind::Material ? "Double-click to apply to the selection; drag onto a material preview"
                        : item.kind == AssetKind::UiDocument ? "Double-click to open in the UI Editor"
+                       : isTimelineFile(item.name)          ? "Double-click to open in the Timeline; drag onto a CutscenePlayer"
                                                          : nullptr;
     if (hint) ImGui::TextDisabled("%s", hint);
     ImGui::EndTooltip();
@@ -941,6 +968,9 @@ void itemContextMenu(Editor& ed, const Item& item, ItemEvents& events) {
     case AssetKind::UiDocument:
         if (entry(ICON_FA_OBJECT_GROUP, "Open in UI Editor", "Enter", !many)) events.open = &item;
         break;
+    case AssetKind::Data:
+        if (isTimelineFile(item.name) && entry(ICON_FA_FILM, "Open in Timeline", "Enter", !many)) events.open = &item;
+        break;
     default: break;
     }
     if (recursiveView(st) || item.kind == AssetKind::Folder) {
@@ -968,6 +998,7 @@ void createMenuItems(Editor& ed) {
     if (ImGui::MenuItemEx("New Script", icons ? ICON_FA_CODE : nullptr)) newScriptFile(ed);
     if (ImGui::MenuItemEx("New Material", icons ? ICON_FA_PALETTE : nullptr)) newMaterialFile(ed);
     if (ImGui::MenuItemEx("New UI", icons ? ICON_FA_OBJECT_GROUP : nullptr)) newUiFile(ed);
+    if (ImGui::MenuItemEx("New Timeline", icons ? ICON_FA_FILM : nullptr)) newTimelineFile(ed);
     const Entity selected = ed.isSelectedValid() ? ed.selected() : kNullEntity;
     const std::string label = selected != kNullEntity ? "Prefab from '" + ed.entityLabel(selected) + "'" : std::string("Prefab from Selection");
     if (ImGui::MenuItemEx(label.c_str(), icons ? ICON_FA_CUBES : nullptr, nullptr, false, selected != kNullEntity && !ed.playing())) {

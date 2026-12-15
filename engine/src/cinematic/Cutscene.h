@@ -43,8 +43,11 @@ struct TimelineTargets {
     Audio* audio = nullptr;         // Audio tracks (null = silent, e.g. editor scrubbing)
     ScriptEngine* scripts = nullptr; // Event tracks
     bool fireEvents = true;
+    // Which track types to apply: bit (1 << TrackType). The editor previews the camera
+    // and audio on their own, say.
+    u32 trackMask = ~0u;
     // Events of a timeline also go here (CutscenePlayer::onEvent).
-    std::function<void(const TimelineEvent&, const TimelineTrack&)> onEvent;
+    std::function<void(const TimelineEvent&, const TimelineTrack&)> onEvent = {};
 };
 
 // The runtime state of one timeline being played: bound entities, started voices,

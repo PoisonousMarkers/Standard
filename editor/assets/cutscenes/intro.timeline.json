@@ -1,0 +1,37 @@
+{
+  "duration": 8,
+  "frameRate": 30,
+  "notes": "Demo cutscene for scenes/cutscene_demo.scene.json: every track type.",
+  "tracks": [
+    {"type": "Camera", "name": "Camera", "clips": [
+        {"start":0,"duration":4,"name":"Shot Wide","fov":55},
+        {"start":4,"duration":4,"name":"Shot Close","fov":40,"blendIn":1.5}
+      ]},
+    {"type": "Transform", "target": "Crate", "keys": [
+        {"time":0,"position":[-3,0.5,0]},
+        {"time":2,"position":[-1.5,0.5,1.5],"rotation":[0,90,0]},
+        {"time":3.5,"position":[-0.5,1.5,2],"rotation":[0,180,0],"scale":[1.2,1.2,1.2],"interp":"Linear"},
+        {"time":5,"position":[-1,0.5,2.5],"rotation":[0,270,0],"interp":"EaseInOut"},
+        {"time":6,"position":[-1,0.5,2.5],"rotation":[0,270,0],"interp":"Step"}
+      ]},
+    {"type": "Animation", "target": "Figure", "clips": [
+        {"start":0,"duration":3,"name":"walk","loop":true},
+        {"start":3,"duration":3,"name":"wave","blendIn":0.3},
+        {"start":6,"duration":2,"name":"idle","loop":true,"blendIn":0.4}
+      ]},
+    {"type": "Audio", "name": "Ambience", "bus": "ambience", "clips": [
+        {"start":0,"duration":4,"name":"sounds/drone_loop.wav","volume":0.4,"blendIn":1},
+        {"start":4,"duration":4,"name":"sounds/drone_loop.wav","volume":0.4,"blendOut":1}
+      ]},
+    {"type": "Audio", "name": "Blips", "target": "Ghost", "bus": "sfx", "spatial": true, "clips": [
+        {"start":4.5,"duration":0.5,"name":"sounds/blip.wav"},
+        {"start":5,"duration":0.5,"name":"sounds/blip.wav","pitch":1.5}
+      ]},
+    {"type": "Event", "target": "Door", "events": [
+        {"time":4.5,"function":"open","arg":"slow"}
+      ]},
+    {"type": "Activation", "target": "Ghost", "clips": [
+        {"start":5,"duration":3,"name":"Visible"}
+      ]}
+  ]
+}

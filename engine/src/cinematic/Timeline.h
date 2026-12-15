@@ -72,7 +72,7 @@ struct TransformKey {
 struct TimelineClip {
     float start = 0.0f;
     float duration = 1.0f;
-    std::string name;
+    std::string name = {}; // (the "= {}" keep -Wextra quiet with designated initializers)
     float speed = 1.0f;
     float volume = 1.0f;
     float offset = 0.0f;
@@ -89,8 +89,8 @@ struct TimelineClip {
 // the track's target (and the CutscenePlayer's onEvent handler, if any).
 struct TimelineEvent {
     float time = 0.0f;
-    std::string function;
-    std::string arg;
+    std::string function = {};
+    std::string arg = {};
 };
 
 struct TimelineTrack {
