@@ -145,6 +145,7 @@ Renderer::Renderer(GpuDevice& device)
 }
 
 Renderer::~Renderer() {
+    m_gpuTimer.reset(); // waits for the timing fences in flight
     m_async.reset(); // waits for decode jobs; their uploads are dropped
     SDL_GPUDevice* dev = m_device.handle();
     SDL_WaitForGPUIdle(dev);
@@ -930,7 +931,7 @@ void Renderer::beginFrame(const Camera& camera, const Environment& env) {
     m_ui.clear();
     m_lineVertices.clear();
     m_localProbes.clear();
-    m_localVolume.reset();
+    m_localVolumes.clear();
     m_terrain->beginFrame();
 }
 
@@ -1145,6 +1146,20 @@ void Renderer::selectShadowLights() {
     }
 }
 
+void Renderer::setGpuTiming(bool on) {
+    m_gpuTiming = on;
+    if (!on) m_gpuFrame = {};
+}
+
+// Finished GPU timings: the newest is kept, each goes to its ProfileRecorder frame.
+void Renderer::collectGpuTimings() {
+    if (!m_gpuTimer) return;
+    for (GpuFrameTiming& f : m_gpuTimer->takeFinished()) {
+        ProfileRecorder::global().attachGpu(f.profileFrame, f.gpuMs, f.passes);
+        if (m_gpuTiming) m_gpuFrame = std::move(f);
+    }
+}
+
 void Renderer::endFrame() {
     SD_PROFILE_SCOPE("Renderer::endFrame");
     SD_ASSERT(m_inFrame, "endFrame without beginFrame");
@@ -1163,6 +1178,7 @@ void Renderer::endFrame() {
     m_time += m_deltaTime;
 
     uploadUiFonts(m_ui); // before the frame's command buffer, so the uploads go first
+    collectGpuTimings();
 
     SDL_GPUDevice* dev = m_device.handle();
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(dev);
@@ -1214,6 +1230,34 @@ void Renderer::endFrame() {
     ensureCascades();
     ensureBakedLighting();
     m_stats.renderSize = {static_cast<int>(m_rw), static_cast<int>(m_rh)};
+
+    // GPU timing (render/GpuTimer.h): each pass in its own command buffer, submitted with a
+    // fence; `cmd` (which holds the swapchain) gets the blit and the UI and goes last. Not on
+    // frames that read back from the GPU.
+    SDL_GPUCommandBuffer* pc = cmd; // where the passes are recorded
+    bool timed = m_gpuTiming && m_capturePaths.empty() && !m_captureRequest;
+    if (timed) {
+        if (!m_gpuTimer) m_gpuTimer = std::make_unique<GpuTimer>(dev);
+        pc = SDL_AcquireGPUCommandBuffer(dev);
+        if (!pc) {
+            pc = cmd;
+            timed = false;
+        } else {
+            m_gpuTimer->beginFrame(m_frameIndex + 1, ProfileRecorder::global().recordingIndex());
+        }
+    }
+    u64 passStart = SDL_GetTicksNS();
+    auto passDone = [&](const char* name) {
+        if (!timed) return;
+        const u64 now = SDL_GetTicksNS();
+        m_gpuTimer->submit(pc, name, static_cast<float>(static_cast<double>(now - passStart) * 1e-6));
+        passStart = now;
+        pc = SDL_AcquireGPUCommandBuffer(dev);
+        if (!pc) { // can't split any further: the rest goes into the frame's own buffer, unmeasured
+            pc = cmd;
+            timed = false;
+        }
+    };
 
     // --- Camera matrices (TAA jitter: Halton 2,3 over 8 frames) ---
     const float aspect = static_cast<float>(m_rw) / static_cast<float>(m_rh);
@@ -1282,7 +1326,7 @@ void Renderer::endFrame() {
         if (uiBytes) std::memcpy(mapped + uiOffset, m_ui.vertices().data(), uiBytes);
         SDL_UnmapGPUTransferBuffer(dev, m_uploadBuffer);
 
-        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(pc);
         if (instanceBytes) {
             SDL_GPUTransferBufferLocation src{m_uploadBuffer, 0};
             SDL_GPUBufferRegion dst{m_instanceBuffer, 0, instanceBytes};
@@ -1316,21 +1360,46 @@ void Renderer::endFrame() {
     // --- The frame ---
     setupCascades(opaqueBatches);
     updateFrameConstants();
-    passShadows(cmd, opaqueBatches);
-    passSunShadows(cmd, opaqueBatches);
-    passProbe(cmd, opaqueBatches);
-    const bool probeCapture = passProbeCapture(cmd, opaqueBatches); // a lighting bake's capture, if one is pending
-    passPrepass(cmd, opaqueBatches);
-    passSSAO(cmd);
-    passLighting(cmd, opaqueBatches, transparentBatches);
-    passFog(cmd);
-    passTemporal(cmd);
-    passCameraEffects(cmd);
-    passBloom(cmd);
-    passExposure(cmd);
-    passComposite(cmd);
-    passLines(cmd);
-    passOverlay(cmd, static_cast<u32>(overlayVerts.size()), static_cast<u32>(m_overlay.fadeStart()));
+    passDone("Upload");
+    passShadows(pc, opaqueBatches);
+    passDone("Shadows");
+    passSunShadows(pc, opaqueBatches);
+    passDone("Sun shadows");
+    passProbe(pc, opaqueBatches);
+    passDone("Reflection probe");
+    const bool probeCapture = passProbeCapture(pc, opaqueBatches); // a lighting bake's capture, if one is pending (never timed)
+    passPrepass(pc, opaqueBatches);
+    passDone("Prepass");
+    passSSAO(pc);
+    passDone("SSAO");
+    if (timed) {
+        passLighting(pc, opaqueBatches, transparentBatches, 1);
+        passDone("Lighting");
+        passLighting(pc, opaqueBatches, transparentBatches, 2);
+        passDone("Transparent");
+    } else {
+        passLighting(pc, opaqueBatches, transparentBatches);
+    }
+    passFog(pc);
+    passDone("Fog");
+    passTemporal(pc);
+    passDone("TAA");
+    passCameraEffects(pc);
+    passDone("Camera effects");
+    passBloom(pc);
+    passDone("Bloom");
+    passExposure(pc);
+    passDone("Exposure");
+    passComposite(pc);
+    passDone("Tonemap");
+    passLines(pc);
+    passOverlay(pc, static_cast<u32>(overlayVerts.size()), static_cast<u32>(m_overlay.fadeStart()));
+    if (timed) { // the passes so far go before the frame's own buffer
+        const u64 now = SDL_GetTicksNS();
+        m_gpuTimer->submit(pc, "Lines + overlay", static_cast<float>(static_cast<double>(now - passStart) * 1e-6));
+        passStart = now;
+        pc = cmd;
+    }
 
     // --- Present ---
     if (!offscreen && haveSwapchain) {
@@ -1355,6 +1424,10 @@ void Renderer::endFrame() {
     m_resetHistory = false;
 
     SD_PROFILE_SCOPE("Submit");
+    if (timed) {
+        m_gpuTimer->submit(cmd, "UI + present", static_cast<float>(static_cast<double>(SDL_GetTicksNS() - passStart) * 1e-6), true);
+        return;
+    }
     if (m_capturePaths.empty()) {
         if (!probeCapture) {
             SDL_SubmitGPUCommandBuffer(cmd);

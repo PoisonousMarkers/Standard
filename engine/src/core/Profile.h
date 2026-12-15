@@ -83,6 +83,15 @@ private:
     bool m_enabled = true;
 };
 
+// GPU time of one render pass in a frame (render/GpuTimer.h measures them; the renderer
+// attaches them to the ProfileRecorder frame they belong to). cpuMs is the time the CPU
+// spent recording the pass's commands.
+struct GpuPassTime {
+    const char* name = ""; // a literal
+    float gpuMs = 0.0f;
+    float cpuMs = 0.0f;
+};
+
 // Nested scope timings per frame, for a frame-by-frame profiler view (the editor's
 // Profiler panel). Records the scopes of one thread: the one that called setEnabled(true)
 // (the main thread); scopes on other threads are left out. A ring buffer keeps the
@@ -102,6 +111,8 @@ public:
         u64 index = 0;           // frames since the recorder was created (endFrame calls)
         float ms = 0.0f;         // CPU time from one endFrame to the next
         std::vector<Zone> zones; // in the order the scopes started (a parent before its children)
+        float gpuMs = -1.0f;     // GPU time of the frame's render passes (< 0: not measured)
+        std::vector<GpuPassTime> gpuPasses; // per pass, in submission order
     };
 
     static ProfileRecorder& global();
@@ -116,6 +127,12 @@ public:
     // Closes the frame being recorded (SD_PROFILE_FRAME calls it); scopes still open
     // are cut at this point.
     void endFrame();
+
+    // The Frame::index the frame being recorded now will get.
+    u64 recordingIndex() const { return m_frames + 1; }
+    // GPU timings arrive a frame or two late: attach them to the frame with this index (the
+    // one being recorded, or a kept one). False if that frame isn't kept (or wasn't recorded).
+    bool attachGpu(u64 index, float gpuMs, const std::vector<GpuPassTime>& passes);
 
     size_t frameCount() const { return m_count; }
     // 0 = the oldest kept frame, frameCount() - 1 = the newest.

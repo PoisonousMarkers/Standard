@@ -24,8 +24,10 @@ ImU32 rgba(float r, float g, float b, float a) { return ImGui::ColorConvertFloat
 
 struct BakeJob {
     bool volume = false; // false: a reflection probe
+    Entity entity = kNullEntity;
     u32 key = 0;         // the probe's entity id
     vec3 position{0.0f};
+    int volumeSlot = -1; // index into the bake's volumes
     int index = 0;       // volume probe index
 };
 
@@ -50,14 +52,22 @@ struct LightingState {
     // Bake
     LightingBakeSettings settings;
     bool baking = false;
+    bool selectedOnly = false; // Bake Selected: the rest of the previous bake is kept
     bool waiting = false;    // a capture was requested and not taken yet
+    u64 requestId = 0;       // the capture asked for (ProbeCaptureRequest::id); results of others are dropped
+    u64 nextRequestId = 0;
     std::vector<BakeJob> jobs;
     size_t next = 0;
     std::shared_ptr<BakedLighting> building;
-    std::chrono::steady_clock::time_point started{};
+    std::vector<u32> rebaked; // Bake Selected: keys whose old data is replaced
+    std::chrono::steady_clock::time_point started{}, requested{};
     double lastBakeMs = 0.0;
     int captures = 0;
     u64 bakeSceneSerial = 0;
+    // Estimates: measured milliseconds per capture (exponential average), at a resolution.
+    double reflectionMs = 0.0, volumeMs = 0.0;
+    int reflectionRes = 0, volumeRes = 0;
+    double remainingMs = 0.0; // of the running bake
     // Handles
     HandleDrag drag;
     LightHandle hovered = LightHandle::None;
@@ -82,17 +92,49 @@ vec3 lightDirection(World& w, Entity e) {
     return glm::normalize(wt.rotation * math::kForward);
 }
 
-// Box of a probe / volume entity: centre, half extents (world), and the entity's |scale|.
-bool entityBox(World& w, Entity e, vec3& center, vec3& half, vec3& scale) {
-    const Transform wt = Transform::fromMatrix(w.worldMatrix(e));
+// Oriented box of a probe / volume entity (world: centre, half extents, rotation), and the
+// entity's |scale| (sizes are in the entity's units).
+bool entityBox(World& w, Entity e, OrientedBox& box, vec3& scale) {
     vec3 size;
     if (const ReflectionProbe* p = w.tryGet<ReflectionProbe>(e)) size = p->size;
     else if (const LightProbeVolume* v = w.tryGet<LightProbeVolume>(e)) size = v->size;
     else return false;
-    center = wt.position;
-    scale = glm::max(glm::abs(wt.scale), vec3(1e-4f));
-    half = glm::abs(size * scale) * 0.5f;
+    const mat4 world = w.worldMatrix(e);
+    box = probeBox(world, size);
+    scale = glm::max(glm::abs(Transform::fromMatrix(world).scale), vec3(1e-4f));
     return true;
+}
+
+u32 entityKey(Entity e) { return static_cast<u32>(entt::to_integral(e)); }
+
+bool isBakedEntity(const BakedLighting* baked, Entity e, bool volume) {
+    return baked && (volume ? baked->findVolume(entityKey(e)) != nullptr : baked->findProbe(entityKey(e)) != nullptr);
+}
+
+// A light probe volume entity's grid as it would be baked now.
+BakedLightVolume volumeLayout(World& w, Entity e, const LightProbeVolume& v) {
+    BakedLightVolume grid;
+    grid.key = entityKey(e);
+    vec3 scale;
+    entityBox(w, e, grid.box, scale);
+    grid.counts = glm::clamp(ivec3(v.countX, v.countY, v.countZ), ivec3(1), ivec3(16));
+    return grid;
+}
+
+// Moved, turned or resized since the bake: the baked data is still used, but out of date.
+bool bakedStale(World& w, const BakedLighting* baked, Entity e, bool volume) {
+    if (!baked) return false;
+    if (volume) {
+        const BakedLightVolume* bv = baked->findVolume(entityKey(e));
+        const LightProbeVolume* lv = w.tryGet<LightProbeVolume>(e);
+        if (!bv || !lv) return false;
+        const BakedLightVolume now = volumeLayout(w, e, *lv);
+        return glm::length(now.box.center - bv->box.center) + glm::length(now.box.halfExtents - bv->box.halfExtents) > 0.02f ||
+               std::abs(glm::dot(now.box.rotation, bv->box.rotation)) < 0.99995f || now.counts != bv->counts;
+    }
+    const BakedReflectionProbe* bp = baked->findProbe(entityKey(e));
+    const ReflectionProbe* rp = w.tryGet<ReflectionProbe>(e);
+    return bp && rp && glm::length(bp->position - probeCapturePoint(w.worldMatrix(e), *rp)) > 0.01f;
 }
 
 // Intensity stem: the handle hangs below the light, longer for brighter lights.
@@ -131,6 +173,7 @@ vec3 boxAxis(LightHandle h) {
     }
 }
 bool isBoxHandle(LightHandle h) { return h >= LightHandle::BoxPX && h <= LightHandle::BoxNZ; }
+int boxAxisIndex(LightHandle h) { return h == LightHandle::BoxPX || h == LightHandle::BoxNX ? 0 : h == LightHandle::BoxPY || h == LightHandle::BoxNY ? 1 : 2; }
 
 // A spot light's cone: the second axis of the plane the angle handle moves in. The plane holds
 // the cone axis and turns as far towards the camera as it can (so the handle drags across the
@@ -161,6 +204,7 @@ float lightingBakeProgress() {
     if (!st.baking || st.jobs.empty()) return st.baking ? 0.0f : 1.0f;
     return static_cast<float>(st.next) / static_cast<float>(st.jobs.size());
 }
+double lightingBakeRemainingSeconds() { return state().baking ? state().remainingMs / 1000.0 : 0.0; }
 
 // --- Sun angles -------------------------------------------------------------------------------
 
@@ -341,55 +385,132 @@ std::string bakedLightingFile(Editor& ed) {
     return ed.scenePath().empty() ? std::string() : BakedLighting::pathForScene(ed.scenePath());
 }
 
-bool startLightingBake(Editor& ed) {
-    LightingState& st = state();
-    if (ed.playing() || st.baking) return false;
-    World& w = ed.world();
+namespace {
+
+// Milliseconds one capture is expected to take at this resolution (from the last measured
+// captures, scaled by the texel count; before any, from the editor's frame time: one capture
+// per frame).
+double captureEstimateMs(Editor& ed, bool volume, int resolution) {
+    const LightingState& st = state();
+    const double measured = volume ? st.volumeMs : st.reflectionMs;
+    const int at = volume ? st.volumeRes : st.reflectionRes;
+    if (measured > 0.0 && at > 0) {
+        const double k = static_cast<double>(resolution) / static_cast<double>(at);
+        return std::max(measured * std::max(k * k, 0.25), 1.0);
+    }
+    const FrameTiming& t = ed.app().timing();
+    const double frame = t.fps > 0.0 ? 1000.0 / t.fps : 16.7;
+    return frame + resolution * resolution * 6.0 * (volume ? 3e-5 : 6e-5); // a frame plus the faces
+}
+
+// The jobs of a bake: every probe and volume (or the selected ones), skipping hidden ones.
+struct BakePlan {
     std::vector<BakeJob> jobs;
-    const int probeSize = std::clamp(st.settings.probeResolution, 16, 512);
-    (void)probeSize;
+    std::vector<BakedLightVolume> volumes; // empty grids to fill
+    std::vector<u32> keys;                 // every probe / volume baked
+    int reflections = 0, volumeProbes = 0;
+};
+
+BakePlan planBake(Editor& ed, bool selectedOnly) {
+    World& w = ed.world();
+    BakePlan plan;
+    auto wanted = [&](Entity e) { return !w.pendingDestroy(e) && !ed.isHidden(e) && (!selectedOnly || ed.isSelected(e)); };
     for (auto [e, t, p] : w.view<Transform, ReflectionProbe>().each()) {
         (void)t;
-        if (w.pendingDestroy(e) || ed.isHidden(e)) continue;
-        const Transform wt = Transform::fromMatrix(w.worldMatrix(e));
-        jobs.push_back({false, static_cast<u32>(entt::to_integral(e)), wt.position + p.captureOffset, 0});
+        if (!wanted(e)) continue;
+        plan.jobs.push_back({false, e, entityKey(e), probeCapturePoint(w.worldMatrix(e), p), -1, 0});
+        plan.keys.push_back(entityKey(e));
+        plan.reflections++;
     }
-    auto building = std::make_shared<BakedLighting>();
     for (auto [e, t, v] : w.view<Transform, LightProbeVolume>().each()) {
         (void)t;
-        if (w.pendingDestroy(e) || ed.isHidden(e)) continue;
-        vec3 c, half, scale;
-        entityBox(w, e, c, half, scale);
-        BakedLightVolume& vol = building->volume;
-        vol.key = static_cast<u32>(entt::to_integral(e));
-        vol.min = c - half;
-        vol.max = c + half;
-        vol.counts = glm::clamp(ivec3(v.countX, v.countY, v.countZ), ivec3(1), ivec3(16));
+        if (!wanted(e)) continue;
+        BakedLightVolume vol = volumeLayout(w, e, v);
+        if (!vol.box.valid()) continue;
         vol.probes.assign(static_cast<size_t>(vol.counts.x) * vol.counts.y * vol.counts.z, SH9{});
+        const int slot = static_cast<int>(plan.volumes.size());
         for (int z = 0; z < vol.counts.z; ++z)
             for (int y = 0; y < vol.counts.y; ++y)
                 for (int x = 0; x < vol.counts.x; ++x)
-                    jobs.push_back({true, vol.key, vol.probePosition(x, y, z), static_cast<int>(vol.index(x, y, z))});
-        break; // one volume per scene
+                    plan.jobs.push_back({true, e, vol.key, vol.probePosition(x, y, z), slot, static_cast<int>(vol.index(x, y, z))});
+        plan.volumeProbes += vol.counts.x * vol.counts.y * vol.counts.z;
+        plan.keys.push_back(vol.key);
+        plan.volumes.push_back(std::move(vol));
     }
-    if (jobs.empty()) {
-        st.lastError = "Nothing to bake: add a Reflection Probe or a Light Probe Volume";
+    return plan;
+}
+
+int reflectionResolution(Editor& ed, bool selectedOnly) {
+    // Every probe of one bake has the same size: a partial bake keeps the size already baked.
+    const LightingState& st = state();
+    std::shared_ptr<const BakedLighting> baked = editorBakedLighting(ed);
+    if (selectedOnly && baked && !baked->probes.empty()) return static_cast<int>(baked->probes.front().size);
+    return std::clamp(st.settings.probeResolution, 16, 512);
+}
+
+double planEstimateMs(Editor& ed, const BakePlan& plan, bool selectedOnly) {
+    const LightingState& st = state();
+    return plan.reflections * captureEstimateMs(ed, false, reflectionResolution(ed, selectedOnly)) +
+           plan.volumeProbes * captureEstimateMs(ed, true, std::clamp(st.settings.volumeProbeResolution, 16, 512));
+}
+
+bool startBake(Editor& ed, bool selectedOnly) {
+    LightingState& st = state();
+    if (ed.playing() || st.baking) return false;
+    BakePlan plan = planBake(ed, selectedOnly);
+    const double estimate = planEstimateMs(ed, plan, selectedOnly);
+    if (plan.jobs.empty()) {
+        st.lastError = selectedOnly ? "Nothing to bake: select a Reflection Probe or a Light Probe Volume"
+                                    : "Nothing to bake: add a Reflection Probe or a Light Probe Volume";
         ed.notify(st.lastError, NotifyKind::Warning);
         return false;
     }
-    st.jobs = std::move(jobs);
+    // The bake builds a new BakedLighting next to the one in use, which stays untouched until
+    // the bake finishes: cancelling (or anything that cancels it) leaves the previous bake.
+    auto building = std::make_shared<BakedLighting>();
+    building->volumes = std::move(plan.volumes);
+    st.rebaked = plan.keys;
+    st.selectedOnly = selectedOnly;
+    st.jobs = std::move(plan.jobs);
     st.next = 0;
     st.waiting = false;
+    st.requestId = 0;
     st.building = std::move(building);
     st.baking = true;
     st.captures = 0;
     st.lastError.clear();
     st.started = std::chrono::steady_clock::now();
     st.bakeSceneSerial = ed.sceneSerial();
+    st.remainingMs = estimate;
     ed.app().renderer().cancelProbeCapture();
     (void)ed.app().renderer().takeProbeCapture(); // drop a stale result
-    SD_INFO("Lighting: baking {} captures", st.jobs.size());
+    SD_INFO("Lighting: baking {} captures{}", st.jobs.size(), selectedOnly ? " (selected probes)" : "");
     return true;
+}
+
+} // namespace
+
+bool startLightingBake(Editor& ed) { return startBake(ed, false); }
+bool startLightingBakeSelected(Editor& ed) { return startBake(ed, true); }
+
+bool lightingSelectionBakeable(Editor& ed) {
+    World& w = ed.world();
+    for (Entity e : ed.selection())
+        if (w.valid(e) && (w.has<ReflectionProbe>(e) || w.has<LightProbeVolume>(e))) return true;
+    return false;
+}
+
+LightingBakeEstimate lightingBakeEstimate(Editor& ed, bool selectedOnly) {
+    LightingBakeEstimate e;
+    if (ed.playing()) return e;
+    const BakePlan plan = planBake(ed, selectedOnly);
+    e.captures = static_cast<int>(plan.jobs.size());
+    e.reflectionProbes = plan.reflections;
+    e.volumes = static_cast<int>(plan.volumes.size());
+    e.volumeProbes = plan.volumeProbes;
+    e.seconds = planEstimateMs(ed, plan, selectedOnly) / 1000.0;
+    e.measured = state().reflectionMs > 0.0 || state().volumeMs > 0.0;
+    return e;
 }
 
 void cancelLightingBake(Editor& ed) {
@@ -397,8 +518,11 @@ void cancelLightingBake(Editor& ed) {
     if (!st.baking) return;
     st.baking = false;
     st.waiting = false;
+    st.requestId = 0; // a result still on its way is dropped
     st.jobs.clear();
     st.building.reset();
+    st.rebaked.clear();
+    st.remainingMs = 0.0;
     ed.app().renderer().cancelProbeCapture();
     (void)ed.app().renderer().takeProbeCapture();
     SD_INFO("Lighting: bake cancelled");
@@ -413,7 +537,7 @@ void saveIfPossible(Editor& ed) {
     if (!baked) return;
     const std::string file = bakedLightingFile(ed);
     std::string error;
-    if (baked->save(file, &error)) {
+    if (baked->save(file, &error)) { // written to a temporary file and renamed: never half-written
         st.savedFile = file;
         st.unsaved = false;
         SD_INFO("Lighting: saved {}", file);
@@ -427,17 +551,42 @@ void saveIfPossible(Editor& ed) {
 void finishBake(Editor& ed) {
     LightingState& st = state();
     st.baking = false;
+    st.remainingMs = 0.0;
     std::shared_ptr<BakedLighting> baked = std::move(st.building);
     st.jobs.clear();
     st.lastBakeMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - st.started).count();
     Scene* scene = editScene(ed);
     if (!scene || !baked) return;
+    World& w = ed.world();
+    // Probes deleted while baking are left out.
+    auto alive = [&](u32 key) {
+        const Entity e = static_cast<Entity>(key);
+        return w.valid(e) && !w.pendingDestroy(e);
+    };
+    std::erase_if(baked->probes, [&](const BakedReflectionProbe& p) { return !alive(p.key); });
+    std::erase_if(baked->volumes, [&](const BakedLightVolume& v) { return !alive(v.key) || !v.valid(); });
+    const size_t newProbes = baked->probes.size(), newVolumes = baked->volumes.size();
+    // Bake Selected: everything else of the previous bake stays.
+    if (st.selectedOnly && scene->bakedLighting) {
+        const BakedLighting& old = *scene->bakedLighting;
+        auto rebaked = [&](u32 key) { return std::find(st.rebaked.begin(), st.rebaked.end(), key) != st.rebaked.end(); };
+        for (const BakedReflectionProbe& p : old.probes)
+            if (!rebaked(p.key) && alive(p.key) && (baked->probes.empty() || (p.size == baked->probes.front().size && p.mips == baked->probes.front().mips)))
+                baked->probes.push_back(p);
+        for (const BakedLightVolume& v : old.volumes)
+            if (!rebaked(v.key) && alive(v.key)) baked->volumes.push_back(v);
+    }
+    st.rebaked.clear();
     scene->bakedLighting = baked;
     st.unsaved = true;
     saveIfPossible(ed);
-    char text[160];
-    std::snprintf(text, sizeof(text), "Lighting baked: %zu reflection probes%s in %.1f s", baked->probes.size(),
-                  baked->volume.valid() ? ", 1 light probe volume" : "", st.lastBakeMs / 1000.0);
+    char text[200];
+    if (st.selectedOnly)
+        std::snprintf(text, sizeof(text), "Baked %zu reflection probe%s and %zu light probe volume%s in %.1f s", newProbes, newProbes == 1 ? "" : "s",
+                      newVolumes, newVolumes == 1 ? "" : "s", st.lastBakeMs / 1000.0);
+    else
+        std::snprintf(text, sizeof(text), "Lighting baked: %zu reflection probe%s, %zu light probe volume%s in %.1f s", newProbes,
+                      newProbes == 1 ? "" : "s", newVolumes, newVolumes == 1 ? "" : "s", st.lastBakeMs / 1000.0);
     ed.notify(text, NotifyKind::Success);
 }
 
@@ -445,14 +594,22 @@ void processCapture(ProbeCaptureResult&& r) {
     LightingState& st = state();
     if (st.next >= st.jobs.size() || !st.building) return;
     const BakeJob& job = st.jobs[st.next];
+    // How long a capture takes, for the estimates.
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - st.requested).count();
+    double& avg = job.volume ? st.volumeMs : st.reflectionMs;
+    int& res = job.volume ? st.volumeRes : st.reflectionRes;
+    avg = res == static_cast<int>(r.size) && avg > 0.0 ? avg * 0.8 + ms * 0.2 : ms;
+    res = static_cast<int>(r.size);
     // SH of mip 0 (prefiltered for roughness 0: the plain capture).
     const size_t faceTexels = static_cast<size_t>(r.size) * r.size * 4;
     std::vector<float> mip0(faceTexels * 6);
     for (size_t i = 0; i < mip0.size() && i < r.texels.size(); ++i) mip0[i] = halfToFloat(r.texels[i]);
     const SH9 sh = sh::projectCube(mip0.data(), r.size);
     if (job.volume) {
-        if (job.index >= 0 && static_cast<size_t>(job.index) < st.building->volume.probes.size())
-            st.building->volume.probes[static_cast<size_t>(job.index)] = sh;
+        if (job.volumeSlot >= 0 && static_cast<size_t>(job.volumeSlot) < st.building->volumes.size()) {
+            BakedLightVolume& v = st.building->volumes[static_cast<size_t>(job.volumeSlot)];
+            if (job.index >= 0 && static_cast<size_t>(job.index) < v.probes.size()) v.probes[static_cast<size_t>(job.index)] = sh;
+        }
     } else {
         BakedReflectionProbe p;
         p.key = job.key;
@@ -465,6 +622,11 @@ void processCapture(ProbeCaptureResult&& r) {
     }
     st.captures++;
     st.next++;
+    // What is left, at the measured rate.
+    double left = 0.0;
+    for (size_t i = st.next; i < st.jobs.size(); ++i)
+        left += st.jobs[i].volume ? (st.volumeMs > 0.0 ? st.volumeMs : ms) : (st.reflectionMs > 0.0 ? st.reflectionMs : ms);
+    st.remainingMs = left;
 }
 
 } // namespace
@@ -495,8 +657,8 @@ void updateLightingTools(Editor& ed) {
             std::error_code ec;
             if (!s->bakedLighting && !file.empty() && fs::exists(file, ec)) {
                 s->bakedLighting = BakedLighting::loadShared(file);
-                if (s->bakedLighting) SD_INFO("Lighting: loaded {} ({} probes{})", file, s->bakedLighting->probes.size(),
-                                              s->bakedLighting->volume.valid() ? ", light volume" : "");
+                if (s->bakedLighting) SD_INFO("Lighting: loaded {} ({} probes, {} light volumes)", file, s->bakedLighting->probes.size(),
+                                              s->bakedLighting->volumes.size());
             }
             if (s->bakedLighting && !file.empty()) st.savedFile = file;
         }
@@ -521,8 +683,12 @@ void updateLightingTools(Editor& ed) {
             return;
         }
         st.waiting = false;
+        if (result->id != st.requestId) return; // not ours (an earlier bake's): ask again
         processCapture(std::move(*result));
     }
+    // Probes deleted (or hidden) since the bake started are skipped.
+    World& w = ed.world();
+    while (st.next < st.jobs.size() && (!w.valid(st.jobs[st.next].entity) || w.pendingDestroy(st.jobs[st.next].entity))) st.next++;
     if (st.next >= st.jobs.size()) {
         finishBake(ed);
         return;
@@ -530,8 +696,13 @@ void updateLightingTools(Editor& ed) {
     const BakeJob& job = st.jobs[st.next];
     ProbeCaptureRequest req;
     req.position = job.position;
-    req.size = static_cast<u32>(std::clamp(job.volume ? st.settings.volumeProbeResolution : st.settings.probeResolution, 16, 512));
+    req.size = static_cast<u32>(job.volume ? std::clamp(st.settings.volumeProbeResolution, 16, 512) : reflectionResolution(ed, st.selectedOnly));
+    req.id = ++st.nextRequestId;
     st.waiting = r.requestProbeCapture(req);
+    if (st.waiting) {
+        st.requestId = req.id;
+        st.requested = std::chrono::steady_clock::now();
+    }
 }
 
 void carryBakedLightingIntoPlay(Editor& ed, Scene& playScene) {
@@ -556,30 +727,23 @@ void drawProbePreviews(Editor& ed, Renderer& renderer) {
     for (auto [e, t, p] : w.view<Transform, ReflectionProbe>().each()) {
         (void)t;
         if (w.pendingDestroy(e) || ed.isHidden(e)) continue;
-        const vec3 at = vec3(w.worldMatrix(e)[3]) + p.captureOffset;
+        const vec3 at = probeCapturePoint(w.worldMatrix(e), p);
         renderer.drawMesh(*sphere, glm::scale(glm::translate(mat4(1.0f), at), vec3(0.5f)), chrome);
     }
     std::shared_ptr<const BakedLighting> baked = editorBakedLighting(ed);
     for (auto [e, t, vol] : w.view<Transform, LightProbeVolume>().each()) {
         (void)t;
         if (w.pendingDestroy(e) || ed.isHidden(e)) continue;
-        BakedLightVolume grid;
-        vec3 c, half, scale;
-        entityBox(w, e, c, half, scale);
-        grid.min = c - half;
-        grid.max = c + half;
-        grid.counts = glm::clamp(ivec3(vol.countX, vol.countY, vol.countZ), ivec3(1), ivec3(16));
         // The baked grid where there is one (its probes are what lights the spheres).
-        if (baked && baked->volume.valid() && baked->volume.key == static_cast<u32>(entt::to_integral(e))) {
-            grid.min = baked->volume.min;
-            grid.max = baked->volume.max;
-            grid.counts = baked->volume.counts;
+        BakedLightVolume grid = volumeLayout(w, e, vol);
+        if (const BakedLightVolume* bv = baked ? baked->findVolume(entityKey(e)) : nullptr) {
+            grid.box = bv->box;
+            grid.counts = bv->counts;
         }
         for (int z = 0; z < grid.counts.z; ++z)
             for (int y = 0; y < grid.counts.y; ++y)
                 for (int x = 0; x < grid.counts.x; ++x)
                     renderer.drawMesh(*sphere, glm::scale(glm::translate(mat4(1.0f), grid.probePosition(x, y, z)), vec3(0.22f)), clay);
-        break;
     }
 }
 
@@ -589,9 +753,10 @@ bool lightHandlePosition(Editor& ed, Entity e, LightHandle handle, const Camera&
     World& w = ed.world();
     if (!w.valid(e)) return false;
     if (isBoxHandle(handle)) {
-        vec3 c, half, scale;
-        if (!entityBox(w, e, c, half, scale)) return false;
-        out = c + boxAxis(handle) * half;
+        OrientedBox box;
+        vec3 scale;
+        if (!entityBox(w, e, box, scale)) return false;
+        out = box.toWorld(boxAxis(handle) * box.halfExtents); // the face's centre, in the box's frame
         return true;
     }
     const PointLightComponent* light = w.tryGet<PointLightComponent>(e);
@@ -624,10 +789,10 @@ bool beginLightHandleDrag(Editor& ed, Entity e, LightHandle handle, const Camera
     d = HandleDrag{};
     if (ed.playing() || !w.valid(e) || handle == LightHandle::None) return false;
     if (isBoxHandle(handle)) {
-        vec3 c, half;
-        if (!entityBox(w, e, c, half, d.scale)) return false;
-        d.origin = c;
-        d.axis = boxAxis(handle);
+        OrientedBox box;
+        if (!entityBox(w, e, box, d.scale)) return false;
+        d.origin = box.center;
+        d.axis = glm::normalize(box.rotation * boxAxis(handle)); // the face's normal, turned with the entity
     } else {
         const PointLightComponent* light = w.tryGet<PointLightComponent>(e);
         if (!light) return false;
@@ -664,7 +829,7 @@ bool updateLightHandleDrag(Editor& ed, const Ray& ray) {
     if (isBoxHandle(d.handle)) {
         float t;
         if (!closestOnLine(d.origin, d.axis, ray, t)) return false;
-        const int axis = d.axis.x != 0.0f ? 0 : d.axis.y != 0.0f ? 1 : 2;
+        const int axis = boxAxisIndex(d.handle);
         const float size = std::max(0.1f, 2.0f * std::max(t, 0.05f) / d.scale[axis]);
         if (ReflectionProbe* p = w.tryGet<ReflectionProbe>(d.entity)) {
             vec3 s = p->size;
@@ -727,19 +892,19 @@ void circle(const GizmoProjector& pj, const vec3& c, float r, const vec3& u, con
     }
 }
 
-void boxLines(const GizmoProjector& pj, const vec3& lo, const vec3& hi, ImU32 color, float thickness) {
-    const vec3 c[8] = {{lo.x, lo.y, lo.z}, {hi.x, lo.y, lo.z}, {hi.x, hi.y, lo.z}, {lo.x, hi.y, lo.z},
-                       {lo.x, lo.y, hi.z}, {hi.x, lo.y, hi.z}, {hi.x, hi.y, hi.z}, {lo.x, hi.y, hi.z}};
-    const int edges[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6}, {6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
-    for (const auto& e : edges) pj.line(c[e[0]], c[e[1]], color, thickness);
-}
-
-void dashedBox(const GizmoProjector& pj, const vec3& lo, const vec3& hi, ImU32 color, float thickness) {
-    const vec3 c[8] = {{lo.x, lo.y, lo.z}, {hi.x, lo.y, lo.z}, {hi.x, hi.y, lo.z}, {lo.x, hi.y, lo.z},
-                       {lo.x, lo.y, hi.z}, {hi.x, lo.y, hi.z}, {hi.x, hi.y, hi.z}, {lo.x, hi.y, hi.z}};
-    const int edges[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6}, {6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
-    for (const auto& e : edges)
-        for (int k = 0; k < 10; k += 2) pj.line(glm::mix(c[e[0]], c[e[1]], k / 10.0f), glm::mix(c[e[0]], c[e[1]], (k + 1) / 10.0f), color, thickness);
+// The 12 edges of an oriented box (corners() order: x fastest, then y, then z).
+void boxLines(const GizmoProjector& pj, const OrientedBox& box, ImU32 color, float thickness, bool dashed = false) {
+    const std::array<vec3, 8> c = box.corners();
+    for (int i = 0; i < 8; ++i)
+        for (int bit : {1, 2, 4}) {
+            if (i & bit) continue;
+            const vec3 a = c[static_cast<size_t>(i)], b = c[static_cast<size_t>(i | bit)];
+            if (!dashed) {
+                pj.line(a, b, color, thickness);
+                continue;
+            }
+            for (int k = 0; k < 10; k += 2) pj.line(glm::mix(a, b, k / 10.0f), glm::mix(a, b, (k + 1) / 10.0f), color, thickness);
+        }
 }
 
 } // namespace
@@ -756,21 +921,27 @@ bool drawLightingGizmos(Editor& ed, ImDrawList* dl, const GizmoProjector& pj, co
     if (editing && v.showProbes) {
         std::shared_ptr<const BakedLighting> baked = editorBakedLighting(ed);
         auto drawBox = [&](Entity e, float blend, bool volume) {
-            vec3 c, half, scale;
-            if (!entityBox(w, e, c, half, scale)) return;
+            OrientedBox box;
+            vec3 scale;
+            if (!entityBox(w, e, box, scale)) return;
             const bool sel = ed.isSelected(e);
             const ImVec4 col = volume ? ImVec4(0.35f, 0.9f, 0.95f, 1.0f) : ImVec4(1.0f, 0.78f, 0.35f, 1.0f);
             const ImU32 outer = rgba(col.x, col.y, col.z, sel ? 0.9f : 0.35f);
-            boxLines(pj, c - half, c + half, outer, sel ? 1.75f * ui : 1.0f * ui);
-            if (sel && blend > 0.0f) {
-                const vec3 inner = glm::max(half - vec3(blend), vec3(0.0f));
-                dashedBox(pj, c - inner, c + inner, rgba(col.x, col.y, col.z, 0.55f), 1.0f * ui);
+            boxLines(pj, box, outer, sel ? 1.75f * ui : 1.0f * ui);
+            if (sel && blend > 0.0f) { // where the fade starts
+                OrientedBox inner = box;
+                inner.halfExtents = glm::max(box.halfExtents - vec3(blend), vec3(0.0f));
+                boxLines(pj, inner, rgba(col.x, col.y, col.z, 0.55f), 1.0f * ui, true);
+            }
+            if (sel) { // the box's own axes, so a turned box reads as turned
+                const float len = std::min({box.halfExtents.x, box.halfExtents.y, box.halfExtents.z, 1.0f}) * 0.6f;
+                const ImU32 axisCol[3] = {rgba(0.95f, 0.35f, 0.3f, 0.85f), rgba(0.45f, 0.9f, 0.35f, 0.85f), rgba(0.35f, 0.55f, 1.0f, 0.85f)};
+                for (int i = 0; i < 3; ++i) pj.line(box.center, box.center + box.axis(i) * len, axisCol[i], 1.5f * ui);
             }
             // Label: unbaked boxes say so.
-            const u32 key = static_cast<u32>(entt::to_integral(e));
-            const bool isBaked = baked && (volume ? (baked->volume.valid() && baked->volume.key == key) : baked->findProbe(key) != nullptr);
+            const bool isBaked = isBakedEntity(baked.get(), e, volume);
             ImVec2 s;
-            if ((sel || !isBaked) && pj.project(c + vec3(0.0f, half.y, 0.0f), s)) {
+            if ((sel || !isBaked) && pj.project(box.toWorld(vec3(0.0f, box.halfExtents.y, 0.0f)), s)) {
                 const char* text = isBaked ? (volume ? "Light Probe Volume" : "Reflection Probe") : "not baked";
                 const ImVec2 ts = ImGui::CalcTextSize(text);
                 dl->AddRectFilled(ImVec2(s.x - ts.x * 0.5f - 5.0f * ui, s.y - ts.y - 8.0f * ui), ImVec2(s.x + ts.x * 0.5f + 5.0f * ui, s.y - 4.0f * ui),
@@ -885,10 +1056,11 @@ bool drawLightingGizmos(Editor& ed, ImDrawList* dl, const GizmoProjector& pj, co
             else if (shown == LightHandle::SpotAngle) std::snprintf(text, sizeof(text), "Spot angle %.1f\xc2\xb0", static_cast<double>(light->spotAngle));
             else if (shown == LightHandle::Intensity) std::snprintf(text, sizeof(text), "Intensity %.2f", static_cast<double>(light->intensity));
         } else if (isBoxHandle(shown)) {
-            vec3 c, half, scale;
-            if (entityBox(w, sel, c, half, scale))
-                std::snprintf(text, sizeof(text), "Box %.2f x %.2f x %.2f m", static_cast<double>(half.x * 2.0f), static_cast<double>(half.y * 2.0f),
-                              static_cast<double>(half.z * 2.0f));
+            OrientedBox box;
+            vec3 scale;
+            if (entityBox(w, sel, box, scale))
+                std::snprintf(text, sizeof(text), "Box %.2f x %.2f x %.2f m", static_cast<double>(box.halfExtents.x * 2.0f),
+                              static_cast<double>(box.halfExtents.y * 2.0f), static_cast<double>(box.halfExtents.z * 2.0f));
         }
         if (text[0]) {
             const ImVec2 ts = ImGui::CalcTextSize(text);
@@ -989,15 +1161,20 @@ void registerLightingInspectors() {
     auto bakeStatus = [](bool volume) {
         return [volume](Editor& ed, Entity e, void*) {
             std::shared_ptr<const BakedLighting> baked = editorBakedLighting(ed);
-            const u32 key = static_cast<u32>(entt::to_integral(e));
-            const bool isBaked = baked && (volume ? baked->volume.valid() && baked->volume.key == key : baked->findProbe(key) != nullptr);
+            const bool isBaked = isBakedEntity(baked.get(), e, volume);
             const theme::Palette& p = theme::palette();
             if (lightingBaking()) ImGui::TextColored(p.warn, ICON_FA_HOURGLASS_HALF "  Baking %.0f%%", static_cast<double>(lightingBakeProgress() * 100.0f));
+            else if (isBaked && bakedStale(ed.world(), baked.get(), e, volume)) ImGui::TextColored(p.warn, ICON_FA_ROTATE "  Stale: moved since the bake");
             else if (isBaked) ImGui::TextColored(p.success, ICON_FA_CIRCLE_CHECK "  Baked");
             else ImGui::TextColored(p.warn, ICON_FA_TRIANGLE_EXCLAMATION "  Not baked: it does nothing until baked");
-            ImGui::SameLine();
             ImGui::BeginDisabled(ed.playing() || lightingBaking());
-            if (ImGui::SmallButton(ICON_FA_HAMMER " Bake Lighting")) startLightingBake(ed);
+            if (ImGui::SmallButton(ICON_FA_HAMMER " Bake This")) {
+                if (!ed.isSelected(e)) ed.select(e);
+                startLightingBakeSelected(ed);
+            }
+            ImGui::SetItemTooltip("Bake only the selected probes and volumes; the rest of the bake stays");
+            ImGui::SameLine();
+            if (ImGui::SmallButton(ICON_FA_HAMMER " Bake All")) startLightingBake(ed);
             ImGui::EndDisabled();
         };
     };
@@ -1304,36 +1481,60 @@ void drawLightingWindow(Editor& ed) {
             ImGui::EndTable();
         }
         std::shared_ptr<const BakedLighting> baked = editorBakedLighting(ed);
-        // Probe list.
+        // Probe list: every reflection probe and light probe volume, with what it holds and its bake state.
         int probes = 0, volumes = 0;
         if (ImGui::BeginTable("##probes", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp)) {
             ImGui::TableSetupColumn("n", ImGuiTableColumnFlags_WidthStretch);
-            ImGui::TableSetupColumn("k", ImGuiTableColumnFlags_WidthFixed, 70.0f * s);
+            ImGui::TableSetupColumn("k", ImGuiTableColumnFlags_WidthFixed, 92.0f * s);
             ImGui::TableSetupColumn("b", ImGuiTableColumnFlags_WidthFixed, 84.0f * s);
             auto row = [&](Entity e, bool volume) {
-                const u32 key = static_cast<u32>(entt::to_integral(e));
-                const bool isBaked = baked && (volume ? baked->volume.valid() && baked->volume.key == key : baked->findProbe(key) != nullptr);
-                // Moved or resized since the bake: the baked data is still used, but out of date.
-                bool stale = false;
-                if (isBaked && volume) {
-                    vec3 c, half, scale;
-                    if (entityBox(w, e, c, half, scale))
-                        stale = glm::length(baked->volume.min - (c - half)) + glm::length(baked->volume.max - (c + half)) > 0.02f;
-                } else if (isBaked) {
-                    const ReflectionProbe& rp = w.get<ReflectionProbe>(e);
-                    stale = glm::length(baked->findProbe(key)->position - (vec3(w.worldMatrix(e)[3]) + rp.captureOffset)) > 0.01f;
+                const u32 key = entityKey(e);
+                const bool isBaked = isBakedEntity(baked.get(), e, volume);
+                const bool stale = isBaked && bakedStale(w, baked.get(), e, volume);
+                bool baking = false, captured = false; // in the running bake: still to capture / all captured
+                if (st.baking && std::find(st.rebaked.begin(), st.rebaked.end(), key) != st.rebaked.end()) {
+                    baking = std::any_of(st.jobs.begin() + static_cast<std::ptrdiff_t>(std::min(st.next, st.jobs.size())), st.jobs.end(),
+                                         [&](const BakeJob& j) { return j.key == key; });
+                    captured = !baking;
                 }
                 ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
                 ImGui::PushID(static_cast<int>(key));
                 const std::string name = std::string(volume ? ICON_FA_TABLE_CELLS "  " : ICON_FA_CIRCLE "  ") + ed.entityLabel(e);
-                if (ImGui::Selectable(name.c_str(), ed.isSelected(e), ImGuiSelectableFlags_SpanAllColumns)) ed.select(e);
+                if (ImGui::Selectable(name.c_str(), ed.isSelected(e), ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap)) {
+                    if (ImGui::GetIO().KeyCtrl) ed.toggleSelect(e);
+                    else ed.select(e);
+                }
+                if (ImGui::BeginPopupContextItem("##probeMenu")) {
+                    if (!ed.isSelected(e)) ed.select(e);
+                    ImGui::BeginDisabled(playing || st.baking);
+                    if (ImGui::MenuItem(ICON_FA_HAMMER "  Bake Selected")) startLightingBakeSelected(ed);
+                    ImGui::EndDisabled();
+                    if (ImGui::MenuItem(ICON_FA_CROSSHAIRS "  Focus")) ed.runCommand("edit.focus");
+                    ImGui::EndPopup();
+                }
                 ImGui::TableSetColumnIndex(1);
-                ImGui::TextDisabled("%s", volume ? "volume" : "reflection");
+                char kind[48];
+                if (volume) {
+                    const LightProbeVolume& lv = w.get<LightProbeVolume>(e);
+                    const BakedLightVolume* bv = baked ? baked->findVolume(key) : nullptr;
+                    const ivec3 c = bv ? bv->counts : glm::clamp(ivec3(lv.countX, lv.countY, lv.countZ), ivec3(1), ivec3(16));
+                    std::snprintf(kind, sizeof(kind), "volume %dx%dx%d", c.x, c.y, c.z);
+                } else {
+                    const BakedReflectionProbe* bp = baked ? baked->findProbe(key) : nullptr;
+                    if (bp) std::snprintf(kind, sizeof(kind), "reflection %upx", bp->size);
+                    else std::snprintf(kind, sizeof(kind), "reflection");
+                }
+                ImGui::TextDisabled("%s", kind);
                 ImGui::TableSetColumnIndex(2);
-                if (stale) {
+                if (baking) {
+                    ImGui::TextColored(p.accent, ICON_FA_HOURGLASS_HALF " baking");
+                } else if (captured) {
+                    ImGui::TextColored(p.accent, ICON_FA_CHECK " captured");
+                    ImGui::SetItemTooltip("Captured: in use once the whole bake is done");
+                } else if (stale) {
                     ImGui::TextColored(p.warn, ICON_FA_ROTATE " stale");
-                    ImGui::SetItemTooltip("Moved or resized since the last bake: Bake Lighting again");
+                    ImGui::SetItemTooltip("Moved, turned or resized since the last bake: bake it again (right-click: Bake Selected)");
                 } else if (isBaked) {
                     ImGui::TextColored(p.success, ICON_FA_CIRCLE_CHECK " baked");
                 } else {
@@ -1356,7 +1557,6 @@ void drawLightingWindow(Editor& ed) {
             ImGui::EndTable();
         }
         if (probes + volumes == 0) ImGui::TextDisabled("No probes yet: add one, place it, then Bake.");
-        if (volumes > 1) ImGui::TextColored(p.warn, "Only the first Light Probe Volume is baked and used");
         ImGui::BeginDisabled(playing || st.baking);
         if (ImGui::Button(ICON_FA_PLUS " Reflection Probe")) ed.runCommand("entity.create.reflectionProbe");
         ImGui::SameLine();
@@ -1382,32 +1582,62 @@ void drawLightingWindow(Editor& ed) {
             ImGui::EndDisabled();
             ImGui::EndTable();
         }
-        // Bake / Cancel / Clear.
+        // Bake / Bake Selected / Cancel / Clear.
         ImGui::BeginDisabled(playing);
+        auto timeText = [](double seconds, char* buf, size_t size) {
+            if (seconds < 1.0) std::snprintf(buf, size, "< 1 s");
+            else if (seconds < 90.0) std::snprintf(buf, size, "%.0f s", seconds);
+            else std::snprintf(buf, size, "%.0f min %02.0f s", std::floor(seconds / 60.0), std::fmod(seconds, 60.0));
+        };
         if (st.baking) {
-            char buf[64];
-            std::snprintf(buf, sizeof(buf), "Baking %zu / %zu", st.next, st.jobs.size());
+            char left[32], buf[96];
+            timeText(lightingBakeRemainingSeconds(), left, sizeof(left));
+            std::snprintf(buf, sizeof(buf), "%s%zu / %zu  -  about %s left", st.selectedOnly ? "Selected: " : "", st.next, st.jobs.size(), left);
             ImGui::ProgressBar(lightingBakeProgress(), ImVec2(-90.0f * s, 0.0f), buf);
             ImGui::SameLine();
             if (ImGui::Button("Cancel", ImVec2(-FLT_MIN, 0))) cancelLightingBake(ed);
+            ImGui::SetItemTooltip("Stop the bake; the previous bake stays in use and on disk");
         } else {
-            const float bw = (ImGui::GetContentRegionAvail().x - 6.0f * s) * 0.65f;
+            const bool canSelected = lightingSelectionBakeable(ed);
+            const float clearW = ImGui::GetFrameHeight() + 8.0f * s;
+            const float avail = ImGui::GetContentRegionAvail().x - clearW - 12.0f * s;
             ImGui::PushStyleColor(ImGuiCol_Button, theme::mix(p.accent, ImGui::GetStyleColorVec4(ImGuiCol_Button), 0.35f));
             ImGui::BeginDisabled(probes + volumes == 0);
-            if (ImGui::Button(ICON_FA_HAMMER "  Bake Lighting", ImVec2(bw, 0))) startLightingBake(ed);
+            if (ImGui::Button(ICON_FA_HAMMER "  Bake Lighting", ImVec2(std::round(avail * 0.52f), 0))) startLightingBake(ed);
             ImGui::EndDisabled();
             ImGui::PopStyleColor();
             ImGui::SetItemTooltip("Capture every probe (one per frame; the editor stays usable). Saved next to the scene");
             ImGui::SameLine(0, 6.0f * s);
-            ImGui::BeginDisabled(!baked);
-            if (ImGui::Button(ICON_FA_TRASH_CAN "  Clear", ImVec2(-FLT_MIN, 0))) clearBakedLighting(ed);
+            ImGui::BeginDisabled(!canSelected);
+            if (ImGui::Button(ICON_FA_CROSSHAIRS "  Bake Selected", ImVec2(avail - std::round(avail * 0.52f), 0))) startLightingBakeSelected(ed);
             ImGui::EndDisabled();
+            ImGui::SetItemTooltip("Bake only the selected probes and volumes (lighting.bakeSelected); the rest of the bake stays");
+            ImGui::SameLine(0, 6.0f * s);
+            ImGui::BeginDisabled(!baked);
+            if (ImGui::Button(ICON_FA_TRASH_CAN "##clearBake", ImVec2(-FLT_MIN, 0))) clearBakedLighting(ed);
+            ImGui::EndDisabled();
+            ImGui::SetItemTooltip("Clear the baked lighting (deletes the scene's .lighting file)");
+            // What a bake would cost.
+            const LightingBakeEstimate all = lightingBakeEstimate(ed, false);
+            if (all.captures > 0) {
+                char t[32];
+                timeText(all.seconds, t, sizeof(t));
+                ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                ImGui::TextWrapped(ICON_FA_CLOCK "  All: about %s%s  -  %d capture%s (%d reflection, %d in %d volume%s)", t,
+                                   all.measured ? "" : " (first guess)", all.captures, all.captures == 1 ? "" : "s", all.reflectionProbes,
+                                   all.volumeProbes, all.volumes, all.volumes == 1 ? "" : "s");
+                if (canSelected) {
+                    const LightingBakeEstimate sel = lightingBakeEstimate(ed, true);
+                    timeText(sel.seconds, t, sizeof(t));
+                    ImGui::TextWrapped(ICON_FA_CROSSHAIRS "  Selected: about %s  -  %d capture%s", t, sel.captures, sel.captures == 1 ? "" : "s");
+                }
+                ImGui::PopStyleColor();
+            }
         }
         ImGui::EndDisabled();
         if (baked) {
-            ImGui::TextColored(p.success, ICON_FA_CIRCLE_CHECK "  %zu probes%s%s", baked->probes.size(),
-                               baked->volume.valid() ? " + light volume" : "",
-                               st.lastBakeMs > 0.0 ? "" : "");
+            ImGui::TextColored(p.success, ICON_FA_CIRCLE_CHECK "  %zu reflection probe%s, %zu light volume%s", baked->probes.size(),
+                               baked->probes.size() == 1 ? "" : "s", baked->volumes.size(), baked->volumes.size() == 1 ? "" : "s");
             if (st.lastBakeMs > 0.0) {
                 ImGui::SameLine();
                 ImGui::TextDisabled("(%.1f s)", st.lastBakeMs / 1000.0);
@@ -1420,8 +1650,9 @@ void drawLightingWindow(Editor& ed) {
             }
             const RenderStats& stats = ed.app().renderer().stats();
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-            ImGui::TextWrapped("In view: %u baked probe%s on %u meshes%s", stats.localProbes, stats.localProbes == 1 ? "" : "s",
-                               stats.probeInstances, stats.lightVolume ? ", light probe volume in use" : "");
+            ImGui::TextWrapped("In view: %u baked probe%s on %u meshes, %u light volume%s on %u meshes", stats.localProbes,
+                               stats.localProbes == 1 ? "" : "s", stats.probeInstances, stats.lightVolumes, stats.lightVolumes == 1 ? "" : "s",
+                               stats.volumeInstances);
             ImGui::PopStyleColor();
         } else if (!st.lastError.empty()) {
             ImGui::TextColored(p.warn, "%s", st.lastError.c_str());

@@ -119,8 +119,9 @@ struct PointLightComponent {
 // (plus captureOffset) by the editor's Bake Lighting (render/BakedLighting.h). Surfaces
 // whose bounds centre is inside the box use it, box-projected onto the box's walls (so a
 // room's reflections line up with the room), and fade to the camera probe over
-// blendDistance at the box's edges. The box is centred on the entity, size * |scale|,
-// axis-aligned (rotation is ignored). Unbaked probes do nothing.
+// blendDistance at the box's edges. The box is centred on the entity, size * |scale|, and
+// turned by the entity's rotation (influence, fade and box projection all work in the box's
+// frame); captureOffset turns with it. Unbaked probes do nothing.
 struct ReflectionProbe {
     vec3 size{8.0f, 4.0f, 8.0f};  // influence box (metres)
     float blendDistance = 1.0f;   // fade at the box's edges (metres)
@@ -132,13 +133,26 @@ struct ReflectionProbe {
 // A grid of light probes (irradiance, spherical harmonics) over a box, baked by the
 // editor's Bake Lighting. Inside the box the baked light replaces the flat ambient light
 // and the camera probe's bounce light, so corners and rooms get the light they really
-// receive (sky through a window, a red wall's bounce). One per scene is used.
+// receive (sky through a window, a red wall's bounce). Any number per scene: each mesh reads
+// the volumes its bounds touch, blended where they overlap by their blend distances.
 struct LightProbeVolume {
-    vec3 size{10.0f, 4.0f, 10.0f};  // box centred on the entity, size * |scale|, axis-aligned
+    vec3 size{10.0f, 4.0f, 10.0f};  // box centred on the entity, size * |scale|, turned by its rotation (the grid too)
     int countX = 4, countY = 2, countZ = 4; // probes per axis (1..16)
     float intensity = 1.0f;
     float blendDistance = 1.0f;     // fade to the flat ambient at the box's edges (metres)
 };
+
+// The oriented box of a ReflectionProbe or LightProbeVolume (`size`) on an entity with this
+// world matrix: centred on it, size * |scale|, turned by its rotation.
+inline OrientedBox probeBox(const mat4& world, const vec3& size) {
+    const Transform wt = Transform::fromMatrix(world);
+    return {wt.position, glm::abs(size * wt.scale) * 0.5f, glm::normalize(wt.rotation)};
+}
+// Where a ReflectionProbe captures from: the entity's position plus captureOffset turned by its rotation.
+inline vec3 probeCapturePoint(const mat4& world, const ReflectionProbe& probe) {
+    const Transform wt = Transform::fromMatrix(world);
+    return wt.position + glm::normalize(wt.rotation) * probe.captureOffset;
+}
 
 // Collision layers are bit flags; queries take a mask of the layers they care about.
 inline constexpr u32 kLayerDefault = 1u << 0;

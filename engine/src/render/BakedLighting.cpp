@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 
 namespace sd {
@@ -155,7 +156,90 @@ SH9 projectCube(const float* rgba, u32 size) {
 
 } // namespace sh
 
-// --- Probes and volume --------------------------------------------------------------------
+// --- Oriented boxes ----------------------------------------------------------------------
+
+vec3 OrientedBox::axis(int i) const {
+    vec3 a(0.0f);
+    a[i] = 1.0f;
+    return rotation * a;
+}
+
+bool OrientedBox::contains(const vec3& p) const {
+    const vec3 l = toLocal(p);
+    const vec3 slack = halfExtents * 1e-5f + vec3(1e-6f); // points on a face count
+    return glm::all(glm::lessThanEqual(glm::abs(l), halfExtents + slack));
+}
+
+float OrientedBox::influence(const vec3& p, float blend) const {
+    const vec3 d = halfExtents - glm::abs(toLocal(p));
+    const float m = std::min(std::min(d.x, d.y), d.z);
+    if (m < 0.0f) return 0.0f;
+    return blend > 1e-4f ? math::saturate(m / blend) : 1.0f;
+}
+
+vec3 OrientedBox::closestPoint(const vec3& p) const {
+    return toWorld(glm::clamp(toLocal(p), -halfExtents, halfExtents));
+}
+
+vec3 OrientedBox::projectDirection(const vec3& p, const vec3& dir, const vec3& capture) const {
+    if (!valid()) return dir;
+    const vec3 l = glm::clamp(toLocal(p), -halfExtents, halfExtents);
+    vec3 d = glm::inverse(rotation) * dir;
+    for (int i = 0; i < 3; ++i)
+        if (std::abs(d[i]) < 1e-5f) d[i] = d[i] < 0.0f ? -1e-5f : 1e-5f;
+    const vec3 tFar = glm::max((halfExtents - l) / d, (-halfExtents - l) / d);
+    const float t = std::min(std::min(tFar.x, tFar.y), tFar.z);
+    return toWorld(l + d * t) - capture;
+}
+
+std::array<vec3, 8> OrientedBox::corners() const {
+    std::array<vec3, 8> c;
+    for (int i = 0; i < 8; ++i)
+        c[static_cast<size_t>(i)] = toWorld(halfExtents * vec3(i & 1 ? 1.0f : -1.0f, i & 2 ? 1.0f : -1.0f, i & 4 ? 1.0f : -1.0f));
+    return c;
+}
+
+AABB OrientedBox::bounds() const {
+    // |R| * half: the world half extents of the rotated box.
+    const mat3 r = glm::mat3_cast(rotation);
+    vec3 h(0.0f);
+    for (int i = 0; i < 3; ++i) h += glm::abs(r[i]) * halfExtents[i];
+    return AABB::fromCenterHalf(center, h);
+}
+
+bool OrientedBox::overlaps(const AABB& box) const {
+    // Separating axis test: 3 + 3 face normals and 9 edge cross products.
+    const vec3 ac = box.center(), ah = box.halfExtents();
+    const mat3 r = glm::mat3_cast(rotation); // columns: this box's axes in world space
+    const vec3 t = center - ac;
+    float R[3][3], absR[3][3];
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j) {
+            R[i][j] = r[j][i]; // world axis i . box axis j
+            absR[i][j] = std::abs(R[i][j]) + 1e-6f;
+        }
+    const vec3& bh = halfExtents;
+    for (int i = 0; i < 3; ++i) { // world axes
+        const float rb = bh.x * absR[i][0] + bh.y * absR[i][1] + bh.z * absR[i][2];
+        if (std::abs(t[i]) > ah[i] + rb) return false;
+    }
+    for (int j = 0; j < 3; ++j) { // the box's axes
+        const float ra = ah.x * absR[0][j] + ah.y * absR[1][j] + ah.z * absR[2][j];
+        const float tj = t.x * R[0][j] + t.y * R[1][j] + t.z * R[2][j];
+        if (std::abs(tj) > ra + bh[j]) return false;
+    }
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j) { // world axis i x box axis j
+            const int i1 = (i + 1) % 3, i2 = (i + 2) % 3, j1 = (j + 1) % 3, j2 = (j + 2) % 3;
+            const float ra = ah[i1] * absR[i2][j] + ah[i2] * absR[i1][j];
+            const float rb = bh[j1] * absR[i][j2] + bh[j2] * absR[i][j1];
+            const float tl = std::abs(t[i2] * R[i1][j] - t[i1] * R[i2][j]);
+            if (tl > ra + rb) return false;
+        }
+    return true;
+}
+
+// --- Probes and volumes -------------------------------------------------------------------
 
 size_t BakedReflectionProbe::texelCount(u32 size, u32 mips) {
     size_t n = 0;
@@ -168,7 +252,7 @@ size_t BakedReflectionProbe::texelCount(u32 size, u32 mips) {
 
 bool BakedLightVolume::valid() const {
     return counts.x >= 1 && counts.y >= 1 && counts.z >= 1 && counts.x <= 64 && counts.y <= 64 && counts.z <= 64 &&
-           probes.size() == static_cast<size_t>(counts.x) * counts.y * counts.z && glm::all(glm::greaterThan(max, min));
+           probes.size() == static_cast<size_t>(counts.x) * counts.y * counts.z && box.valid();
 }
 
 size_t BakedLightVolume::index(int x, int y, int z) const {
@@ -179,11 +263,23 @@ vec3 BakedLightVolume::probePosition(int x, int y, int z) const {
     vec3 t;
     const ivec3 c(x, y, z);
     for (int i = 0; i < 3; ++i) t[i] = counts[i] > 1 ? static_cast<float>(c[i]) / static_cast<float>(counts[i] - 1) : 0.5f;
-    return min + (max - min) * t;
+    return box.toWorld((t * 2.0f - 1.0f) * box.halfExtents);
+}
+
+vec3 BakedLightVolume::gridCoordinates(const vec3& p) const {
+    const vec3 local = box.toLocal(p);
+    vec3 g(0.0f);
+    for (int a = 0; a < 3; ++a) {
+        if (counts[a] <= 1 || box.halfExtents[a] <= 0.0f) continue;
+        const float t = math::saturate((local[a] + box.halfExtents[a]) / (2.0f * box.halfExtents[a]));
+        g[a] = t * static_cast<float>(counts[a] - 1);
+    }
+    return g;
 }
 
 SH9 BakedLightVolume::sample(const vec3& p) const {
     if (!valid()) return {};
+    const vec3 g = gridCoordinates(p);
     ivec3 i0, i1;
     vec3 f;
     for (int a = 0; a < 3; ++a) {
@@ -192,10 +288,9 @@ SH9 BakedLightVolume::sample(const vec3& p) const {
             f[a] = 0.0f;
             continue;
         }
-        const float t = math::saturate((p[a] - min[a]) / (max[a] - min[a])) * static_cast<float>(counts[a] - 1);
-        i0[a] = std::min(static_cast<int>(t), counts[a] - 2);
+        i0[a] = std::min(static_cast<int>(g[a]), counts[a] - 2);
         i1[a] = i0[a] + 1;
-        f[a] = t - static_cast<float>(i0[a]);
+        f[a] = g[a] - static_cast<float>(i0[a]);
     }
     auto at = [&](int x, int y, int z) -> const SH9& { return probes[index(x, y, z)]; };
     const SH9 x00 = sh::lerp(at(i0.x, i0.y, i0.z), at(i1.x, i0.y, i0.z), f.x);
@@ -203,6 +298,41 @@ SH9 BakedLightVolume::sample(const vec3& p) const {
     const SH9 x01 = sh::lerp(at(i0.x, i0.y, i1.z), at(i1.x, i0.y, i1.z), f.x);
     const SH9 x11 = sh::lerp(at(i0.x, i1.y, i1.z), at(i1.x, i1.y, i1.z), f.x);
     return sh::lerp(sh::lerp(x00, x10, f.y), sh::lerp(x01, x11, f.y), f.z);
+}
+
+const BakedLightVolume* BakedLighting::findVolume(u32 key) const {
+    for (const BakedLightVolume& v : volumes)
+        if (v.key == key) return &v;
+    return nullptr;
+}
+
+SH9 BakedLighting::sampleVolumes(const vec3& p, float blendDistance, float* weight) const {
+    SH9 sum;
+    float total = 0.0f;
+    for (const BakedLightVolume& v : volumes) {
+        if (!v.valid()) continue;
+        const float w = v.box.influence(p, blendDistance);
+        if (w <= 0.0f) continue;
+        const SH9 s = v.sample(p);
+        for (size_t i = 0; i < 9; ++i) sum.c[i] += s.c[i] * w;
+        total += w;
+    }
+    if (weight) *weight = total;
+    return total > 0.0f ? sh::scaled(sum, 1.0f / total) : SH9{};
+}
+
+const BakedLightVolume* BakedLighting::volumeAt(const vec3& p, float blendDistance) const {
+    const BakedLightVolume* best = nullptr;
+    float bestWeight = 0.0f;
+    for (const BakedLightVolume& v : volumes) {
+        if (!v.valid() || !v.box.contains(p)) continue;
+        const float w = v.box.influence(p, blendDistance);
+        if (!best || w > bestWeight + 1e-6f || (std::abs(w - bestWeight) <= 1e-6f && v.box.volume() < best->box.volume())) {
+            best = &v;
+            bestWeight = w;
+        }
+    }
+    return best;
 }
 
 const BakedReflectionProbe* BakedLighting::findProbe(u32 key) const {
@@ -222,7 +352,7 @@ std::string BakedLighting::pathForScene(const std::string& scenePath) {
 
 namespace {
 constexpr char kMagic[4] = {'S', 'D', 'L', 'B'};
-constexpr u32 kVersion = 1;
+constexpr u32 kVersion = BakedLighting::kFileVersion;
 
 struct Writer {
     std::ofstream& out;
@@ -246,35 +376,54 @@ struct Reader {
 } // namespace
 
 bool BakedLighting::save(const std::string& path, std::string* error) const {
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if (!out) {
-        if (error) *error = "can't write " + path;
-        return false;
+    // Written to a temporary file first and renamed over the old one: a failed or interrupted
+    // write never leaves a half-written .lighting behind.
+    const std::string temp = path + ".tmp";
+    {
+        std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+        if (!out) {
+            if (error) *error = "can't write " + temp;
+            return false;
+        }
+        Writer w{out};
+        out.write(kMagic, 4);
+        w.put(kVersion);
+        w.put(static_cast<u32>(probes.size()));
+        for (const BakedReflectionProbe& p : probes) {
+            w.put(p.key);
+            w.putVec3(p.position);
+            w.put(p.size);
+            w.put(p.mips);
+            w.putSH(p.irradiance);
+            w.put(static_cast<u64>(p.texels.size()));
+            out.write(reinterpret_cast<const char*>(p.texels.data()), static_cast<std::streamsize>(p.texels.size() * sizeof(u16)));
+        }
+        u32 valid = 0;
+        for (const BakedLightVolume& v : volumes) valid += v.valid() ? 1u : 0u;
+        w.put(valid);
+        for (const BakedLightVolume& v : volumes) {
+            if (!v.valid()) continue;
+            w.put(v.key);
+            w.putVec3(v.box.center);
+            w.putVec3(v.box.halfExtents);
+            w.put(v.box.rotation.x), w.put(v.box.rotation.y), w.put(v.box.rotation.z), w.put(v.box.rotation.w);
+            w.put(v.counts.x), w.put(v.counts.y), w.put(v.counts.z);
+            for (const SH9& s : v.probes) w.putSH(s);
+        }
+        out.flush();
+        if (!out) {
+            if (error) *error = "write failed: " + temp;
+            out.close();
+            std::error_code ec;
+            std::filesystem::remove(temp, ec);
+            return false;
+        }
     }
-    Writer w{out};
-    out.write(kMagic, 4);
-    w.put(kVersion);
-    w.put(static_cast<u32>(probes.size()));
-    for (const BakedReflectionProbe& p : probes) {
-        w.put(p.key);
-        w.putVec3(p.position);
-        w.put(p.size);
-        w.put(p.mips);
-        w.putSH(p.irradiance);
-        w.put(static_cast<u64>(p.texels.size()));
-        out.write(reinterpret_cast<const char*>(p.texels.data()), static_cast<std::streamsize>(p.texels.size() * sizeof(u16)));
-    }
-    const bool hasVolume = volume.valid();
-    w.put(static_cast<u32>(hasVolume ? 1 : 0));
-    if (hasVolume) {
-        w.put(volume.key);
-        w.putVec3(volume.min);
-        w.putVec3(volume.max);
-        w.put(volume.counts.x), w.put(volume.counts.y), w.put(volume.counts.z);
-        for (const SH9& s : volume.probes) w.putSH(s);
-    }
-    if (!out) {
-        if (error) *error = "write failed: " + path;
+    std::error_code ec;
+    std::filesystem::rename(temp, path, ec);
+    if (ec) {
+        if (error) *error = "can't replace " + path + ": " + ec.message();
+        std::filesystem::remove(temp, ec);
         return false;
     }
     return true;
@@ -291,7 +440,7 @@ bool BakedLighting::load(const std::string& path, BakedLighting& result, std::st
     char magic[4];
     u32 version = 0;
     if (!in.read(magic, 4) || std::memcmp(magic, kMagic, 4) != 0) return fail("not a baked lighting file");
-    if (!r.get(version) || version != kVersion) return fail("unsupported version");
+    if (!r.get(version) || version < 1 || version > kVersion) return fail("unsupported version");
     BakedLighting out;
     u32 count = 0;
     if (!r.get(count) || count > 4096) return fail("bad probe count");
@@ -309,18 +458,34 @@ bool BakedLighting::load(const std::string& path, BakedLighting& result, std::st
             return fail("probes of different sizes");
         out.probes.push_back(std::move(p));
     }
-    u32 hasVolume = 0;
-    if (!r.get(hasVolume)) return fail("truncated");
-    if (hasVolume) {
-        BakedLightVolume& v = out.volume;
-        if (!r.get(v.key) || !r.getVec3(v.min) || !r.getVec3(v.max) || !r.get(v.counts.x) || !r.get(v.counts.y) || !r.get(v.counts.z))
-            return fail("truncated volume");
+    // Version 1: a flag and one axis-aligned volume (min, max). Version 2: a count of
+    // oriented volumes (centre, half extents, rotation).
+    u32 volumeCount = 0;
+    if (!r.get(volumeCount)) return fail("truncated");
+    if (volumeCount > 1024 || (version == 1 && volumeCount > 1)) return fail("bad volume count");
+    for (u32 i = 0; i < volumeCount; ++i) {
+        BakedLightVolume v;
+        if (!r.get(v.key)) return fail("truncated volume");
+        if (version == 1) {
+            vec3 lo, hi;
+            if (!r.getVec3(lo) || !r.getVec3(hi)) return fail("truncated volume");
+            v.box = OrientedBox::fromMinMax(lo, hi);
+        } else {
+            quat q;
+            if (!r.getVec3(v.box.center) || !r.getVec3(v.box.halfExtents) || !r.get(q.x) || !r.get(q.y) || !r.get(q.z) || !r.get(q.w))
+                return fail("truncated volume");
+            const float len = glm::length(q);
+            if (!(len > 0.5f && len < 1.5f)) return fail("bad volume rotation");
+            v.box.rotation = std::abs(len - 1.0f) > 1e-4f ? q / len : q; // as saved, unless it drifted
+        }
+        if (!r.get(v.counts.x) || !r.get(v.counts.y) || !r.get(v.counts.z)) return fail("truncated volume");
         if (v.counts.x < 1 || v.counts.y < 1 || v.counts.z < 1 || v.counts.x > 64 || v.counts.y > 64 || v.counts.z > 64)
             return fail("bad volume size");
         v.probes.resize(static_cast<size_t>(v.counts.x) * v.counts.y * v.counts.z);
         for (SH9& s : v.probes)
             if (!r.getSH(s)) return fail("truncated volume probes");
         if (!v.valid()) return fail("bad volume");
+        out.volumes.push_back(std::move(v));
     }
     result = std::move(out);
     return true;

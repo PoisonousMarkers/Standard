@@ -485,6 +485,9 @@ void Editor::registerCommands() {
                if (!startLightingBake(ed)) ed.notify("Nothing to bake: add a Reflection Probe or a Light Probe Volume", NotifyKind::Warning);
            },
            .enabled = [](Editor& ed) { return !ed.playing() && !lightingBaking(); }});
+    r.add({.id = "lighting.bakeSelected", .label = "Bake Selected Probes", .category = "Lighting", .icon = ICON_FA_HAMMER,
+           .run = [](Editor& ed) { startLightingBakeSelected(ed); },
+           .enabled = [](Editor& ed) { return !ed.playing() && !lightingBaking() && lightingSelectionBakeable(ed); }});
     r.add({.id = "lighting.cancel", .label = "Cancel Lighting Bake", .category = "Lighting", .icon = ICON_FA_STOP,
            .run = [](Editor& ed) { cancelLightingBake(ed); }, .enabled = [](Editor&) { return lightingBaking(); }});
     r.add({.id = "lighting.clear", .label = "Clear Baked Lighting", .category = "Lighting", .icon = ICON_FA_TRASH_CAN,
@@ -993,6 +996,7 @@ void Editor::drawMenuBar() {
         if (ImGui::BeginMenuEx("Lighting", theme::fonts().icons ? ICON_FA_LIGHTBULB : nullptr)) {
             item("window.lighting", "Lighting Window");
             item("lighting.bake");
+            item("lighting.bakeSelected");
             item("lighting.cancel");
             item("lighting.clear");
             ImGui::Separator();

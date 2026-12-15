@@ -33,7 +33,8 @@
 // Audio, navigation and snapping: --audio-demo (a speaker and a reverb zone, the Audio Mixer with sounds
 // playing; a dummy audio device), --preview-sound FILE, --nav-demo (bake the scene, show the Navigation
 // panel and a test path) [--nav-path-tool], --snap-per-axis X,Y,Z (per-axis move increments).
-// Lighting: --lighting-demo (a two-room gallery with reflection probes and a light probe volume, baked
+// Lighting: --lighting-demo (a two-room gallery, the east room turned 20 degrees, a reflection probe and a
+// light probe volume per room (the east ones turned with it), the turned probe selected; baked
 // over the first frames; saved to a temp folder) [--lighting-no-bake], --lighting-preset Day|Overcast|Dusk|
 // Night|Interior, --lighting-section Environment|Sun|Fog|Exposure|Shadows|Probes|Lights (opens the
 // Lighting window there), --shading "light complexity" / "probe influence".
@@ -571,23 +572,36 @@ void buildLightingDemo(editor::Editor& ed, bool bake) {
         return m;
     };
     // Two rooms side by side (west warm, east cool), open to the south where the camera is.
-    // Each room has its own floor, ceiling and back wall: a mesh takes the probe whose box holds its centre.
-    for (int side = -1; side <= 1; side += 2) {
-        const float x = 5.0f * static_cast<float>(side);
-        const bool west = side < 0;
-        add(west ? "West Floor" : "East Floor", cube, {x, -0.1f, 0}, {10, 0.2f, 10}, mat(0x3a3d44, 0.12f));
-        add(west ? "West Ceiling" : "East Ceiling", cube, {x, 4.6f, -0.5f}, {10, 0.2f, 9}, mat(0xd8d4cc, 0.9f));
-        add(west ? "West Back Wall" : "East Back Wall", cube, {x, 2.25f, -5}, {10, 4.5f, 0.3f}, mat(0xe9e4da, 0.8f));
+    // The east room is turned 20 degrees: its reflection probe and light probe volume turn with
+    // it (oriented boxes). Each room has its own floor, ceiling and back wall: a mesh takes the
+    // probe whose box holds its centre; the two volumes blend where they meet.
+    struct Room {
+        vec3 centre;
+        quat turn;
+    };
+    const Room rooms[2] = {{{-5.0f, 0.0f, 0.0f}, quat(1, 0, 0, 0)}, {{6.6f, 0.0f, 0.6f}, glm::angleAxis(math::radians(-20.0f), math::kUp)}};
+    auto addIn = [&](const Room& room, const char* name, MeshRef mesh, vec3 local, vec3 scale, Material m) {
+        Entity e = add(name, mesh, room.centre + room.turn * local, scale, m);
+        w.get<Transform>(e).rotation = room.turn;
+        return e;
+    };
+    add("Ground", cube, {0.8f, -0.32f, 0.0f}, {32, 0.4f, 24}, mat(0x2a2c31, 0.5f));
+    for (int side = 0; side < 2; ++side) {
+        const Room& room = rooms[side];
+        const bool west = side == 0;
+        addIn(room, west ? "West Floor" : "East Floor", cube, {0, -0.1f, 0}, {10, 0.2f, 10}, mat(0x3a3d44, 0.12f));
+        addIn(room, west ? "West Ceiling" : "East Ceiling", cube, {0, 4.6f, -0.5f}, {10, 0.2f, 9}, mat(0xd8d4cc, 0.9f));
+        addIn(room, west ? "West Back Wall" : "East Back Wall", cube, {0, 2.25f, -5}, {10, 4.5f, 0.3f}, mat(0xe9e4da, 0.8f));
+        addIn(room, west ? "West Wall" : "East Wall", cube, {west ? -5.0f : 5.0f, 2.25f, 0}, {0.3f, 4.5f, 10},
+              mat(west ? 0xc4502e : 0x2e7fa8, 0.7f));
+        addIn(room, west ? "West Divider" : "East Divider", cube, {west ? 5.0f : -5.0f, 2.25f, -2.5f}, {0.3f, 4.5f, 5}, mat(0xe9e4da, 0.8f));
     }
-    add("West Wall", cube, {-10, 2.25f, 0}, {0.3f, 4.5f, 10}, mat(0xc4502e, 0.7f));
-    add("East Wall", cube, {10, 2.25f, 0}, {0.3f, 4.5f, 10}, mat(0x2e7fa8, 0.7f));
-    add("Divider", cube, {0, 2.25f, -2.5f}, {0.3f, 4.5f, 5}, mat(0xe9e4da, 0.8f));
     add("Chrome Ball", sphere, {-5.5f, 1.0f, -1.0f}, vec3(2.0f), mat(0xf4f4f4, 0.04f, 1.0f));
     add("Gold Ball", sphere, {-2.5f, 0.7f, 0.8f}, vec3(1.4f), mat(0xf2c46b, 0.22f, 1.0f));
-    add("Steel Ball", sphere, {5.5f, 1.0f, -1.0f}, vec3(2.0f), mat(0xd9dde2, 0.12f, 1.0f));
-    add("Clay Ball", sphere, {2.5f, 0.7f, 0.8f}, vec3(1.4f), mat(0xd8d0c4, 0.9f));
+    addIn(rooms[1], "Steel Ball", sphere, {-0.5f, 1.0f, -1.0f}, vec3(2.0f), mat(0xd9dde2, 0.12f, 1.0f));
+    addIn(rooms[1], "Clay Ball", sphere, {-3.0f, 0.7f, 1.2f}, vec3(1.4f), mat(0xd8d0c4, 0.9f));
     add("Pedestal", cube, {-7.5f, 0.5f, -3.5f}, {1.2f, 1.0f, 1.2f}, mat(0x23252b, 0.35f));
-    add("Crate", cube, {7.5f, 0.6f, -3.2f}, {1.2f, 1.2f, 1.2f}, mat(0x9a6b42, 0.65f));
+    addIn(rooms[1], "Crate", cube, {2.5f, 0.6f, -3.2f}, {1.2f, 1.2f, 1.2f}, mat(0x9a6b42, 0.65f));
     auto light = [&](const char* name, vec3 pos, u32 hex, float intensity, float radius, float spot = 0.0f) {
         Transform t;
         t.position = pos;
@@ -599,29 +613,39 @@ void buildLightingDemo(editor::Editor& ed, bool bake) {
         return e;
     };
     light("Warm Lamp", {-5.0f, 3.6f, 0.5f}, 0xffb36b, 5.0f, 9.0f);
-    light("Cool Lamp", {5.0f, 3.6f, 0.5f}, 0x9cc8ff, 4.0f, 9.0f);
+    light("Cool Lamp", rooms[1].centre + rooms[1].turn * vec3(0.0f, 3.6f, 0.5f), 0x9cc8ff, 4.0f, 9.0f);
     light("Pedestal Spot", {-7.5f, 4.3f, -3.5f}, 0xfff1d6, 14.0f, 6.0f, 38.0f);
-    for (int i = 0; i < 4; ++i) // small sconces along the back walls
-        light("Sconce", {-7.5f + 5.0f * static_cast<float>(i), 2.6f, -4.6f}, i < 2 ? 0xffc27a : 0xa9d4ff, 1.5f, 3.5f);
-    auto probe = [&](const char* name, vec3 pos, vec3 size) {
+    for (int i = 0; i < 4; ++i) { // small sconces along the back walls
+        const Room& room = rooms[i < 2 ? 0 : 1];
+        light("Sconce", room.centre + room.turn * vec3(i % 2 == 0 ? -2.5f : 2.5f, 2.6f, -4.6f), i < 2 ? 0xffc27a : 0xa9d4ff, 1.5f, 3.5f);
+    }
+    auto probe = [&](const char* name, const Room& room, vec3 size) {
         Transform t;
-        t.position = pos;
+        t.position = room.centre + room.turn * vec3(0.0f, 2.25f, 0.0f);
+        t.rotation = room.turn;
         Entity e = w.create(t, name);
         w.add<ReflectionProbe>(e, ReflectionProbe{.size = size, .blendDistance = 0.75f});
         return e;
     };
-    probe("West Probe", {-5.0f, 2.25f, 0.0f}, {10.4f, 5.2f, 10.4f});
-    probe("East Probe", {5.0f, 2.25f, 0.0f}, {10.4f, 5.2f, 10.4f});
-    Transform vt;
-    vt.position = {0.0f, 2.2f, 0.0f};
-    Entity vol = w.create(vt, "Light Probes");
-    w.add<LightProbeVolume>(vol, LightProbeVolume{.size = {19.0f, 4.0f, 9.5f}, .countX = 6, .countY = 2, .countZ = 3});
+    probe("West Probe", rooms[0], {10.4f, 5.2f, 10.4f});
+    Entity eastProbe = probe("East Probe (turned)", rooms[1], {10.4f, 5.2f, 10.4f});
+    auto volume = [&](const char* name, const Room& room) {
+        Transform t;
+        t.position = room.centre + room.turn * vec3(0.0f, 2.2f, 0.0f);
+        t.rotation = room.turn;
+        Entity e = w.create(t, name);
+        w.add<LightProbeVolume>(e, LightProbeVolume{.size = {10.5f, 4.0f, 9.5f}, .countX = 4, .countY = 2, .countZ = 3, .blendDistance = 1.0f});
+        return e;
+    };
+    volume("West Light Probes", rooms[0]);
+    volume("East Light Probes (turned)", rooms[1]);
+    ed.select(eastProbe);
     editor::applyLightingPreset(ed, editor::LightingPreset::Interior);
-    ed.settings().camera.position = {0.0f, 2.6f, 11.0f};
-    ed.settings().camera.lookAt({0.0f, 1.2f, -1.0f});
+    ed.settings().camera.position = {1.0f, 3.2f, 14.5f};
+    ed.settings().camera.lookAt({1.0f, 1.3f, -1.0f});
     editor::Editor::ViewportState& vp = ed.viewport();
-    vp.camera.position = {0.0f, 2.6f, 11.0f};
-    vp.camera.lookAt({0.0f, 1.2f, -1.0f});
+    vp.camera.position = {1.0f, 3.2f, 14.5f};
+    vp.camera.lookAt({1.0f, 1.3f, -1.0f});
     const vec3 f = vp.camera.forward();
     vp.yaw = std::atan2(-f.x, -f.z);
     vp.pitch = std::asin(math::clamp(f.y, -1.0f, 1.0f));
@@ -2570,7 +2594,7 @@ void runSelfTestFrames(editor::Editor& ed) {
         u64 startedAt = 0;
         double startCallMs = 0.0;
         std::chrono::steady_clock::time_point cancelAt{};
-        u32 probeKey = 0;
+        u32 probeKey = 0, volumeKey = 0, turnedKey = 0;
         std::string dir;
         std::shared_ptr<const BakedLighting> baked;
     };
@@ -2659,6 +2683,21 @@ void runSelfTestFrames(editor::Editor& ed) {
             check(rec.enabled() && rec.frameCount() >= 5 && f && f->ms > 0.0f, "profiler: records frames while open");
             check(ui && hier && findZone(f, "Scene render") && hier->depth > ui->depth && f->zones[static_cast<size_t>(hier->parent)].name == ui->name,
                   "profiler: named scopes, nested (Hierarchy panel inside Editor UI)");
+            {
+                // GPU pass timings (fence-timed while the panel is open) reach the recorded frames.
+                const ProfileRecorder::Frame* timed = nullptr;
+                for (size_t i = 0; i < rec.frameCount(); ++i)
+                    if (rec.frame(i).gpuMs >= 0.0f) timed = &rec.frame(i);
+                bool lighting = false, ui = false;
+                if (timed)
+                    for (const GpuPassTime& g : timed->gpuPasses) {
+                        lighting = lighting || std::strcmp(g.name, "Lighting") == 0;
+                        ui = ui || std::strcmp(g.name, "UI + present") == 0;
+                    }
+                const GpuFrameTiming& gft = ed.app().renderer().gpuFrameTiming();
+                check(ed.app().renderer().gpuTiming() && timed && timed->gpuMs > 0.0f && lighting && ui && gft.frame != 0 && gft.passes.size() >= 10,
+                      "profiler: GPU time per render pass attached to the recorded frames");
+            }
             editor::setProfilerPaused(true);
             st->stepFrame = rec.latest()->index;
             st->startedAt = st->frame;
@@ -2719,13 +2758,42 @@ void runSelfTestFrames(editor::Editor& ed) {
             lt.position = {0, 3, 0};
             Entity lamp = w.create(lt, "Lamp");
             w.add<PointLightComponent>(lamp, PointLightComponent{vec3(1.0f), 6.0f, 12.0f});
+            // A reflection probe turned 30 degrees, and two light probe volumes: one axis-aligned
+            // over the left half, one turned 45 degrees over the right half (overlapping in the middle).
             Transform pt;
             pt.position = {0, 1.5f, 0};
+            pt.rotation = glm::angleAxis(math::radians(30.0f), math::kUp);
             Entity probe = w.create(pt, "Probe");
             w.add<ReflectionProbe>(probe, ReflectionProbe{.size = {8, 4, 8}});
-            Entity volume = w.create(pt, "Volume");
-            w.add<LightProbeVolume>(volume, LightProbeVolume{.size = {7, 3, 7}, .countX = 2, .countY = 2, .countZ = 2});
+            Transform vt;
+            vt.position = {-1.5f, 1.5f, 0};
+            Entity volume = w.create(vt, "Volume");
+            w.add<LightProbeVolume>(volume, LightProbeVolume{.size = {4, 3, 7}, .countX = 2, .countY = 2, .countZ = 2});
+            vt.position = {1.5f, 1.5f, 0};
+            vt.rotation = glm::angleAxis(math::radians(45.0f), math::kUp);
+            Entity turned = w.create(vt, "Turned Volume");
+            w.add<LightProbeVolume>(turned, LightProbeVolume{.size = {4, 3, 4}, .countX = 2, .countY = 2, .countZ = 2});
             st->probeKey = static_cast<u32>(entt::to_integral(probe));
+            st->volumeKey = static_cast<u32>(entt::to_integral(volume));
+            st->turnedKey = static_cast<u32>(entt::to_integral(turned));
+            {
+                // Face handles of the turned probe sit on its turned faces, and dragging one
+                // resizes the box along the probe's own axis.
+                const Camera cam = ed.viewport().camera;
+                vec3 h;
+                const vec3 axisX = pt.rotation * vec3(1, 0, 0);
+                const bool has = editor::lightHandlePosition(ed, probe, editor::LightHandle::BoxPX, cam, h);
+                check(has && glm::length(h - (pt.position + axisX * 4.0f)) < 1e-3f, "lighting: a turned probe's face handle sits on its turned face");
+                const bool began = editor::beginLightHandleDrag(ed, probe, editor::LightHandle::BoxPX, cam);
+                const vec3 target = pt.position + axisX * 5.0f;
+                const vec3 from = target + vec3(0.0f, 6.0f, 0.0f) + glm::cross(axisX, math::kUp) * 3.0f;
+                editor::updateLightHandleDrag(ed, Ray{from, glm::normalize(target - from)});
+                editor::endLightHandleDrag(ed);
+                check(began && std::abs(w.get<ReflectionProbe>(probe).size.x - 10.0f) < 0.05f && std::abs(w.get<ReflectionProbe>(probe).size.z - 8.0f) < 1e-4f,
+                      "lighting: dragging a turned probe's face resizes it along its own axis");
+                ed.undo();
+                check(std::abs(ed.world().get<ReflectionProbe>(probe).size.x - 8.0f) < 1e-4f, "lighting: undo the turned probe's resize");
+            }
             st->dir = (fs::temp_directory_path() / "sd_lighting_selftest").string();
             std::error_code ec;
             fs::remove_all(st->dir, ec);
@@ -2748,36 +2816,77 @@ void runSelfTestFrames(editor::Editor& ed) {
             const std::string file = editor::bakedLightingFile(ed);
             std::error_code ec;
             std::shared_ptr<const BakedLighting> baked = editor::editorBakedLighting(ed);
-            check(!editor::lightingBaking() && editor::lightingBakeCaptures() == 9, "lighting bake: one capture per probe (1 + 2x2x2)");
-            check(!file.empty() && fs::exists(file, ec) && fs::file_size(file, ec) > 1000, "lighting bake: writes <scene>.lighting next to the scene");
+            check(!editor::lightingBaking() && editor::lightingBakeCaptures() == 17, "lighting bake: one capture per probe (1 + 2 x 2x2x2)");
+            check(!file.empty() && fs::exists(file, ec) && fs::file_size(file, ec) > 1000 && !fs::exists(file + ".tmp", ec),
+                  "lighting bake: writes <scene>.lighting next to the scene (no temporary file left)");
             const BakedReflectionProbe* p = baked ? baked->findProbe(st->probeKey) : nullptr;
-            check(p && p->size == 64 && p->valid() && baked->volume.valid() && baked->volume.probes.size() == 8, "lighting bake: probe and volume data");
-            if (p && baked->volume.valid()) {
+            const BakedLightVolume* va = baked ? baked->findVolume(st->volumeKey) : nullptr;
+            const BakedLightVolume* vb = baked ? baked->findVolume(st->turnedKey) : nullptr;
+            check(p && p->size == 64 && p->valid() && baked->volumes.size() == 2 && va && vb && va->probes.size() == 8 && vb->probes.size() == 8,
+                  "lighting bake: probe and both volumes' data");
+            if (vb) {
+                const vec3 corner = vb->probePosition(1, 0, 0) - vb->box.center; // local (+2, -1.5, -2) turned 45 degrees
+                const vec3 expect = glm::angleAxis(math::radians(45.0f), math::kUp) * vec3(2.0f, -1.5f, -2.0f);
+                check(glm::length(corner - expect) < 1e-3f, "lighting bake: a turned volume's grid turns with it");
+            }
+            if (p && va && vb) {
                 // The red wall is at -X, the green one at +X: the probe's irradiance sees them.
                 const vec3 left = sh::irradiance(p->irradiance, {-1, 0, 0}), right = sh::irradiance(p->irradiance, {1, 0, 0});
                 check(left.r > left.g && right.g > right.r, "lighting bake: captured irradiance sees the coloured walls");
-                const vec3 up = sh::irradiance(baked->volume.sample(vec3(0, 2, 0)), {0, 1, 0});
-                check(up.r + up.g + up.b > 0.0f, "lighting bake: the light probe volume holds light");
+                float weight = 0.0f;
+                const vec3 up = sh::irradiance(baked->sampleVolumes(vec3(0, 2, 0), 0.5f, &weight), {0, 1, 0});
+                check(up.r + up.g + up.b > 0.0f && weight > 1.0f, "lighting bake: the light probe volumes hold light (and overlap in the middle)");
+                const vec3 west = sh::irradiance(va->sample(vec3(-3, 1.5f, 0)), {-1, 0, 0});
+                check(west.r > west.g, "lighting bake: the left volume sees the red wall");
             }
             st->baked = baked;
             check(editor::startLightingBake(ed), "lighting bake: a second bake starts");
             st->phase = 22;
             return true;
         }
-        case 22:
+        case 22: {
+            namespace fs = std::filesystem;
+            std::error_code ec;
+            const auto before = fs::last_write_time(editor::bakedLightingFile(ed), ec);
             editor::cancelLightingBake(ed);
             check(!editor::lightingBaking() && editor::editorBakedLighting(ed) == st->baked && !ed.app().renderer().probeCapturePending(),
                   "lighting bake: Cancel stops it and keeps the previous bake");
+            check(fs::last_write_time(editor::bakedLightingFile(ed), ec) == before, "lighting bake: Cancel leaves the file alone");
+            // Bake Selected: only the probe; both volumes stay as they were.
+            ed.select(static_cast<Entity>(st->probeKey));
+            const editor::LightingBakeEstimate est = editor::lightingBakeEstimate(ed, true);
+            check(est.captures == 1 && est.seconds > 0.0 && est.measured, "lighting bake: estimate for the selection (1 capture, measured)");
+            check(editor::lightingBakeEstimate(ed, false).captures == 17, "lighting bake: estimate for everything");
+            check(editor::startLightingBakeSelected(ed) && editor::lightingBaking(), "lighting bake: Bake Selected starts");
+            // A capture that answers someone else's request (id 999999) is never taken for the bake's.
+            ed.app().renderer().requestProbeCapture({vec3(0.0f, -50.0f, 0.0f), 16, 999999});
+            st->startedAt = st->frame;
+            st->phase = 30;
+            return true;
+        }
+        case 30: {
+            if (editor::lightingBaking() && st->frame - st->startedAt < 200) return true;
+            std::shared_ptr<const BakedLighting> baked = editor::editorBakedLighting(ed);
+            const BakedReflectionProbe* rp = baked ? baked->findProbe(st->probeKey) : nullptr;
+            check(!editor::lightingBaking() && editor::lightingBakeCaptures() == 1 && rp && rp->size == 64 && rp->position.y > 1.0f,
+                  "lighting bake: Bake Selected captures only the selected probe (its own capture, at the probe size already baked)");
+            const BakedLightVolume* va = baked ? baked->findVolume(st->volumeKey) : nullptr;
+            const BakedLightVolume* oldVa = st->baked ? st->baked->findVolume(st->volumeKey) : nullptr;
+            check(baked && baked != st->baked && baked->probes.size() == 1 && baked->findProbe(st->probeKey) && baked->volumes.size() == 2 && va &&
+                      oldVa && va->probes == oldVa->probes,
+                  "lighting bake: Bake Selected keeps the other volumes' data");
             check(ed.openScene(st->dir + "/room.scene"), "lighting bake: reopen the scene");
             st->startedAt = st->frame;
             st->phase = 23;
             return true;
+        }
         case 23: {
             if (st->frame - st->startedAt < 4) return true;
             std::shared_ptr<const BakedLighting> baked = editor::editorBakedLighting(ed);
             const RenderStats& rs = ed.app().renderer().stats();
-            check(baked && baked != st->baked && baked->findProbe(st->probeKey) && baked->volume.valid(), "lighting bake: reopening the scene loads its .lighting file");
-            check(rs.localProbes == 1 && rs.lightVolume && rs.probeInstances > 0, "lighting bake: the renderer uses the baked probe and volume");
+            check(baked && baked != st->baked && baked->findProbe(st->probeKey) && baked->volumes.size() == 2, "lighting bake: reopening the scene loads its .lighting file");
+            check(rs.localProbes == 1 && rs.lightVolumes == 2 && rs.probeInstances > 0 && rs.volumeInstances > 0,
+                  "lighting bake: the renderer uses the baked probe and both volumes");
             ed.play();
             st->startedAt = st->frame;
             st->phase = 24;
@@ -2787,7 +2896,7 @@ void runSelfTestFrames(editor::Editor& ed) {
             namespace fs = std::filesystem;
             if (st->frame - st->startedAt < 4) return true;
             const RenderStats& rs = ed.app().renderer().stats();
-            check(ed.playing() && ed.app().scene()->bakedLighting && rs.localProbes == 1 && rs.lightVolume, "lighting bake: Play uses the baked lighting");
+            check(ed.playing() && ed.app().scene()->bakedLighting && rs.localProbes == 1 && rs.lightVolumes == 2, "lighting bake: Play uses the baked lighting");
             ed.stop();
             editor::clearBakedLighting(ed);
             std::error_code ec;

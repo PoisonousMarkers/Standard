@@ -31,23 +31,32 @@ SD_TEXTURE2D(SceneDepth, 7);
 SD_TEXTURE2D(PrevColor, 8);
 SD_TEXTURECUBE(EnvProbe, 9);
 SD_TEXTURE2DARRAY(SunShadow, 10);
-// Baked lighting (render/BakedLighting.h): local reflection probes and the light probe volume.
+// Baked lighting (render/BakedLighting.h): local reflection probes and light probe volumes.
 SD_TEXTURECUBEARRAY(BakedProbes, 11);
 SD_TEXTURE3D(LightVolume, 12);
 #include "sun.hlsli"
 #define MAX_LOCAL_PROBES 8
+#define MAX_LIGHT_VOLUMES 8
+// Probe boxes and volumes are oriented boxes: a centre, half extents along the box's own axes
+// and the box-to-world rotation as a quaternion.
 struct LocalProbe {
     float4 position;  // xyz capture point, w cube index in BakedProbes
-    float4 boxMin;    // xyz, w blend distance
-    float4 boxMax;    // xyz, w intensity (negative: no box projection)
+    float4 center;    // xyz box centre, w blend distance
+    float4 extents;   // xyz half extents, w intensity (negative: no box projection)
+    float4 rotation;  // quaternion xyzw
+};
+struct LightVolumeInfo {
+    float4 center;    // xyz box centre, w blend distance
+    float4 extents;   // xyz half extents, w intensity
+    float4 rotation;  // quaternion xyzw
+    float4 grid;      // xyz probes per axis, w first z texel in the LightVolume atlas
 };
 // Must match LocalLightingFS in engine/src/render/RendererBake.cpp.
 cbuffer LocalLightingFS : register(b1, space3) {
-    float4 LocalInfo;     // x probe count, y highest baked mip, z 1 = light volume on
-    float4 VolumeMin;     // xyz, w blend distance
-    float4 VolumeMax;     // xyz, w intensity
-    float4 VolumeCounts;  // xyz probes per axis
+    float4 LocalInfo;     // x probe count, y highest baked mip, z light volume count
+    float4 VolumeAtlas;   // xyz atlas size in texels
     LocalProbe LocalProbes[MAX_LOCAL_PROBES];
+    LightVolumeInfo LightVolumes[MAX_LIGHT_VOLUMES];
 };
 #endif
 
@@ -274,9 +283,14 @@ float3 sampleProbe(float3 P, float3 dir, float lod) {
 
 #if !defined(PROBE) && !defined(PREPASS)
 // --- Baked lighting ---
-// 1 deep inside the box, fading to 0 over `blend` metres at its faces (0 outside).
-float boxWeight(float3 P, float3 bmin, float3 bmax, float blend) {
-    float3 d = min(P - bmin, bmax - P);
+// Rotations by a unit quaternion q (xyz vector part, w scalar) and its inverse.
+float3 quatRotate(float4 q, float3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+float3 quatRotateInv(float4 q, float3 v) { return quatRotate(float4(-q.xyz, q.w), v); }
+
+// In an oriented box's frame (local = the box's axes, origin at its centre): 1 deeper than
+// `blend` inside, fading to 0 at the faces (0 outside). OrientedBox::influence on the CPU.
+float boxWeight(float3 local, float3 halfExtents, float blend) {
+    float3 d = halfExtents - abs(local);
     float m = min(min(d.x, d.y), d.z);
     if (m < 0.0) return 0.0;
     return blend > 1e-4 ? saturate(m / blend) : 1.0;
@@ -284,28 +298,32 @@ float boxWeight(float3 P, float3 bmin, float3 bmax, float blend) {
 
 float3 sampleLocalProbe(LocalProbe lp, float3 P, float3 dir, float lod) {
     float3 d = dir;
-    if (lp.boxMax.w >= 0.0) {  // box projection
-        float3 safeR = d;
-        if (abs(safeR.x) < 1e-5) safeR.x = 1e-5;
-        if (abs(safeR.y) < 1e-5) safeR.y = 1e-5;
-        if (abs(safeR.z) < 1e-5) safeR.z = 1e-5;
-        float3 Pc = clamp(P, lp.boxMin.xyz, lp.boxMax.xyz);
-        float3 tFar = max((lp.boxMax.xyz - Pc) / safeR, (lp.boxMin.xyz - Pc) / safeR);
+    if (lp.extents.w >= 0.0) {  // box projection, in the box's frame (OrientedBox::projectDirection)
+        float3 h = lp.extents.xyz;
+        float3 Pc = clamp(quatRotateInv(lp.rotation, P - lp.center.xyz), -h, h);
+        float3 safeR = quatRotateInv(lp.rotation, dir);
+        if (abs(safeR.x) < 1e-5) safeR.x = safeR.x < 0.0 ? -1e-5 : 1e-5;
+        if (abs(safeR.y) < 1e-5) safeR.y = safeR.y < 0.0 ? -1e-5 : 1e-5;
+        if (abs(safeR.z) < 1e-5) safeR.z = safeR.z < 0.0 ? -1e-5 : 1e-5;
+        float3 tFar = max((h - Pc) / safeR, (-h - Pc) / safeR);
         float t = min(min(tFar.x, tFar.y), tFar.z);
-        d = Pc + dir * t - lp.position.xyz;
+        d = lp.center.xyz + quatRotate(lp.rotation, Pc + safeR * t) - lp.position.xyz;
     }
-    return BakedProbes.SampleLevel(BakedProbesSampler, float4(d, lp.position.w), lod).rgb * abs(lp.boxMax.w);
+    return BakedProbes.SampleLevel(BakedProbesSampler, float4(d, lp.position.w), lod).rgb * abs(lp.extents.w);
 }
 
-// Irradiance / pi ("ambient radiance") from the light probe volume's SH at P facing n.
-float3 volumeAmbient(float3 P, float3 n) {
-    float3 counts = max(VolumeCounts.xyz, 1.0);
-    float3 t = saturate((P - VolumeMin.xyz) / max(VolumeMax.xyz - VolumeMin.xyz, 1e-4));
-    float3 uvw = (t * (counts - 1.0) + 0.5) / counts;  // texel centres of the probes
+// Irradiance / pi ("ambient radiance") from light volume `vol`'s SH at P (in the box's frame:
+// `local`) facing n. The volume's probes live in the atlas from z = grid.w: 7 slabs of
+// counts.z texels, each holding 4 of the 27 SH coefficients.
+float3 volumeAmbient(LightVolumeInfo vol, float3 local, float3 n) {
+    float3 counts = max(vol.grid.xyz, 1.0);
+    float3 h = max(vol.extents.xyz, 1e-4);
+    float3 g = saturate((local + h) / (2.0 * h)) * (counts - 1.0);  // grid coordinates
+    float2 uv = (g.xy + 0.5) / VolumeAtlas.xy;                      // texel centres of the probes
     float c[28];
     [unroll] for (int k = 0; k < 7; ++k) {
-        float3 uv = float3(uvw.xy, (uvw.z * counts.z + k * counts.z) / (counts.z * 7.0));
-        float4 v = LightVolume.SampleLevel(LightVolumeSampler, uv, 0);
+        float z = vol.grid.w + k * counts.z + g.z;
+        float4 v = LightVolume.SampleLevel(LightVolumeSampler, float3(uv, (z + 0.5) / VolumeAtlas.z), 0);
         c[k * 4 + 0] = v.x;
         c[k * 4 + 1] = v.y;
         c[k * 4 + 2] = v.z;
@@ -317,7 +335,26 @@ float3 volumeAmbient(float3 P, float3 n) {
     float a[9] = {1.0, 2.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0, 0.25, 0.25, 0.25, 0.25, 0.25};
     float3 e = 0.0;
     [unroll] for (int i = 0; i < 9; ++i) e += float3(c[i * 3], c[i * 3 + 1], c[i * 3 + 2]) * (a[i] * b[i]);
-    return max(e, 0.0) * VolumeMax.w;
+    return max(e, 0.0) * vol.extents.w;
+}
+
+// The ambient light of every volume in `mask` (the ones the mesh touches) at P, each weighted by
+// its fade (a weighted average where they overlap). weight: the summed fades (0 = no volume).
+float3 volumesAmbient(uint mask, float3 P, float3 n, out float weight) {
+    weight = 0.0;
+    float3 sum = 0.0;
+    int count = (int)LocalInfo.z;
+    [loop] for (int i = 0; i < MAX_LIGHT_VOLUMES; ++i) {
+        if (i >= count) break;
+        if ((mask & (1u << i)) == 0) continue;
+        LightVolumeInfo vol = LightVolumes[i];
+        float3 local = quatRotateInv(vol.rotation, P - vol.center.xyz);
+        float w = boxWeight(local, vol.extents.xyz, vol.center.w);
+        if (w <= 0.0) continue;
+        sum += volumeAmbient(vol, local, n) * w;
+        weight += w;
+    }
+    return weight > 0.0 ? sum / weight : 0.0;
 }
 
 float3 heatColor(float x) {  // 0 blue .. 0.25 cyan .. 0.5 green .. 0.75 yellow .. 1 red
@@ -436,7 +473,11 @@ float4 main(PSInput input) : SV_Target0 {
     float debugShadow = 1.0;
     float3 debugReflection = 0.0;
 #if !defined(PROBE)
-    int localProbe = (int)(input.wet.w + 0.5) - 1;  // the instance's baked reflection probe, -1 none
+    // The instance's baked reflection probe (low 4 bits: index + 1, 0 none) and the mask of the
+    // light volumes its bounds touch (the bits above).
+    uint localCode = (uint)(input.wet.w + 0.5);
+    int localProbe = (int)(localCode & 15u) - 1;
+    uint volumeMask = localCode >> 4;
     float localWeight = 0.0;
     float volumeWeight = 0.0;
 #endif
@@ -537,17 +578,18 @@ float4 main(PSInput input) : SV_Target0 {
         // Baked reflection probe of this mesh: box projected, fading into the camera probe.
         if (localProbe >= 0 && localProbe < (int)LocalInfo.x) {
             LocalProbe lp = LocalProbes[localProbe];
-            localWeight = boxWeight(input.worldPos, lp.boxMin.xyz, lp.boxMax.xyz, lp.boxMin.w);
+            localWeight = boxWeight(quatRotateInv(lp.rotation, input.worldPos - lp.center.xyz), lp.extents.xyz, lp.center.w);
             if (localWeight > 0.0) {
                 reflection = lerp(reflection, sampleLocalProbe(lp, input.worldPos, r, s.roughness * LocalInfo.y) * ProbeParams.x, localWeight);
                 bounce = lerp(bounce, sampleLocalProbe(lp, input.worldPos, n, LocalInfo.y) * ProbeParams.y, localWeight);
             }
         }
-        // Light probe volume: the baked irradiance replaces the flat ambient and the bounce.
-        if (LocalInfo.z > 0.5) {
-            volumeWeight = boxWeight(input.worldPos, VolumeMin.xyz, VolumeMax.xyz, VolumeMin.w);
+        // Light probe volumes: the baked irradiance replaces the flat ambient and the bounce.
+        if (volumeMask != 0) {
+            float3 baked = volumesAmbient(volumeMask, input.worldPos, n, volumeWeight);
+            volumeWeight = saturate(volumeWeight);
             if (volumeWeight > 0.0) {
-                ambient = lerp(ambient, volumeAmbient(input.worldPos, n), volumeWeight);
+                ambient = lerp(ambient, baked, volumeWeight);
                 bounce *= 1.0 - volumeWeight;
                 if (Probe.w <= 0.0 && localWeight <= 0.0) reflection = ambient;
             }

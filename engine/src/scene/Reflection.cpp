@@ -462,7 +462,7 @@ void registerBuiltinComponents() {
 
     reflect<ReflectionProbe>("ReflectionProbe")
         .category("Rendering")
-        .field("Size", &ReflectionProbe::size, {.min = 0.1f, .max = 10000, .speed = 0.05f, .tooltip = "Influence box (metres), centred on the entity"})
+        .field("Size", &ReflectionProbe::size, {.min = 0.1f, .max = 10000, .speed = 0.05f, .tooltip = "Influence box (metres), centred on the entity and turned with it"})
         .field("Blend Distance", &ReflectionProbe::blendDistance, {.min = 0, .max = 100, .speed = 0.02f, .tooltip = "Fade to the camera probe at the box's edges"})
         .field("Intensity", &ReflectionProbe::intensity, {.min = 0, .max = 8, .speed = 0.01f})
         .field("Capture Offset", &ReflectionProbe::captureOffset, {.speed = 0.02f, .tooltip = "Capture point relative to the entity"})
@@ -470,8 +470,8 @@ void registerBuiltinComponents() {
 
     reflect<LightProbeVolume>("LightProbeVolume")
         .category("Rendering")
-        .field("Size", &LightProbeVolume::size, {.min = 0.1f, .max = 10000, .speed = 0.05f, .tooltip = "Box centred on the entity"})
-        .field("Count X", &LightProbeVolume::countX, {.min = 1, .max = 16, .speed = 0.05f, .tooltip = "Probes along X"})
+        .field("Size", &LightProbeVolume::size, {.min = 0.1f, .max = 10000, .speed = 0.05f, .tooltip = "Box centred on the entity and turned with it"})
+        .field("Count X", &LightProbeVolume::countX, {.min = 1, .max = 16, .speed = 0.05f, .tooltip = "Probes along the box's X axis"})
         .field("Count Y", &LightProbeVolume::countY, {.min = 1, .max = 16, .speed = 0.05f})
         .field("Count Z", &LightProbeVolume::countZ, {.min = 1, .max = 16, .speed = 0.05f})
         .field("Intensity", &LightProbeVolume::intensity, {.min = 0, .max = 8, .speed = 0.01f})

@@ -6,6 +6,7 @@
 #include "TerrainTools.h"
 #include "Theme.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -559,10 +560,37 @@ bool drawAnimationPreviewPanel(Editor& ed, ImVec2 bottomRight) {
 void drawViewportStats(Editor& ed, ImDrawList* dl, ImVec2 topRight) {
     const FrameTiming& t = ed.app().timing();
     const RenderStats& r = ed.app().renderer().stats();
-    char lines[9][64];
+    char lines[10][64];
     int n = 0;
     const double ms = t.fps > 0.0 ? 1000.0 / t.fps : t.frameSeconds * 1000.0; // smoothed, like the status bar
     std::snprintf(lines[n++], 64, "%.0f FPS  %.2f ms", t.fps, ms);
+    // GPU time of the measured frames (render passes, fence-timed: render/GpuTimer.h): the
+    // median of the last 31, so a hitch (or a shader compiled on first use) doesn't stick, and
+    // the pass that took longest in the newest frame.
+    static std::array<float, 31> gpuRing{};
+    static size_t gpuCount = 0, gpuHead = 0;
+    static u64 gpuFrame = 0;
+    const GpuFrameTiming& gpu = ed.app().renderer().gpuFrameTiming();
+    if (gpu.frame == 0) gpuCount = 0;
+    else if (gpu.frame != gpuFrame) {
+        gpuFrame = gpu.frame;
+        gpuRing[gpuHead] = gpu.gpuMs;
+        gpuHead = (gpuHead + 1) % gpuRing.size();
+        gpuCount = std::min(gpuCount + 1, gpuRing.size());
+    }
+    const int gpuLine = n;
+    if (gpuCount > 0) {
+        std::array<float, 31> sorted = gpuRing;
+        std::sort(sorted.begin(), sorted.begin() + static_cast<std::ptrdiff_t>(gpuCount));
+        const float median = sorted[gpuCount / 2];
+        const char* top = "";
+        float topMs = -1.0f;
+        for (const GpuPassTime& p : gpu.passes)
+            if (p.gpuMs > topMs) topMs = p.gpuMs, top = p.name;
+        std::snprintf(lines[n++], 64, "GPU  %.2f ms  (%s %.2f)", static_cast<double>(median), top, static_cast<double>(topMs));
+    } else {
+        std::snprintf(lines[n++], 64, "GPU  measuring...");
+    }
     std::snprintf(lines[n++], 64, "Draw calls  %u", r.drawCalls);
     std::snprintf(lines[n++], 64, "Triangles  %u", r.triangles);
     std::snprintf(lines[n++], 64, "Instances  %u", r.instances);
@@ -579,7 +607,8 @@ void drawViewportStats(Editor& ed, ImDrawList* dl, ImVec2 topRight) {
     const ImU32 fpsColor = ms < 17.0 ? rgba(0.45f, 0.9f, 0.45f, 1.0f) : ms < 34.0 ? rgba(1.0f, 0.8f, 0.3f, 1.0f) : rgba(1.0f, 0.4f, 0.35f, 1.0f);
     for (int i = 0; i < n; ++i) {
         const float tw = ImGui::CalcTextSize(lines[i]).x;
-        dl->AddText(ImVec2(b.x - 8.0f * s - tw, a.y + 5.0f * s + lh * i), i == 0 ? fpsColor : rgba(0.85f, 0.87f, 0.9f, 0.95f), lines[i]);
+        const ImU32 col = i == 0 ? fpsColor : i == gpuLine ? rgba(0.78f, 0.66f, 1.0f, 1.0f) : rgba(0.85f, 0.87f, 0.9f, 0.95f);
+        dl->AddText(ImVec2(b.x - 8.0f * s - tw, a.y + 5.0f * s + lh * i), col, lines[i]);
     }
 }
 

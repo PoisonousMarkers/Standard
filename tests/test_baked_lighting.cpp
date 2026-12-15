@@ -42,13 +42,45 @@ BakedLighting sampleBake() {
     b.probes.push_back(p);
     p.key = 9;
     b.probes.push_back(p);
-    b.volume.key = 3;
-    b.volume.min = {-4.0f, 0.0f, -4.0f};
-    b.volume.max = {4.0f, 3.0f, 4.0f};
-    b.volume.counts = {3, 2, 2};
-    b.volume.probes.resize(12);
-    for (size_t i = 0; i < 12; ++i) b.volume.probes[i].c[0] = vec3(static_cast<float>(i));
+    BakedLightVolume v;
+    v.key = 3;
+    v.box = OrientedBox::fromMinMax({-4.0f, 0.0f, -4.0f}, {4.0f, 3.0f, 4.0f});
+    v.counts = {3, 2, 2};
+    v.probes.resize(12);
+    for (size_t i = 0; i < 12; ++i) v.probes[i].c[0] = vec3(static_cast<float>(i));
+    b.volumes.push_back(v);
+    v.key = 4; // a second, turned volume
+    v.box = {{10.0f, 1.0f, 0.0f}, {2.0f, 1.0f, 3.0f}, glm::angleAxis(math::radians(30.0f), vec3(0, 1, 0))};
+    for (size_t i = 0; i < 12; ++i) v.probes[i].c[1] = vec3(static_cast<float>(i) * 0.5f);
+    b.volumes.push_back(v);
     return b;
+}
+
+// Writes a version 1 file (one axis-aligned volume as min / max), as the first Bake Lighting did.
+void writeV1(const std::string& path, const BakedLighting& b, const vec3& volumeMin, const vec3& volumeMax) {
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    auto put = [&](const auto& v) { out.write(reinterpret_cast<const char*>(&v), sizeof(v)); };
+    auto putVec3 = [&](const vec3& v) { put(v.x), put(v.y), put(v.z); };
+    out.write("SDLB", 4);
+    put(u32{1});
+    put(static_cast<u32>(b.probes.size()));
+    for (const BakedReflectionProbe& p : b.probes) {
+        put(p.key);
+        putVec3(p.position);
+        put(p.size);
+        put(p.mips);
+        for (const vec3& c : p.irradiance.c) putVec3(c);
+        put(static_cast<u64>(p.texels.size()));
+        out.write(reinterpret_cast<const char*>(p.texels.data()), static_cast<std::streamsize>(p.texels.size() * sizeof(u16)));
+    }
+    const BakedLightVolume& v = b.volumes.front();
+    put(u32{1});
+    put(v.key);
+    putVec3(volumeMin);
+    putVec3(volumeMax);
+    put(v.counts.x), put(v.counts.y), put(v.counts.z);
+    for (const SH9& s : v.probes)
+        for (const vec3& c : s.c) putVec3(c);
 }
 
 } // namespace
@@ -140,10 +172,15 @@ TEST_CASE("baked lighting: save and load keep probes and the light volume") {
     CHECK(loaded.probes[0].texels == b.probes[0].texels);
     CHECK(loaded.probes[0].irradiance == b.probes[0].irradiance);
     CHECK(loaded.probes[0].valid());
-    REQUIRE(loaded.volume.valid());
-    CHECK(loaded.volume.key == 3);
-    CHECK(loaded.volume.counts == ivec3(3, 2, 2));
-    CHECK(loaded.volume.probes == b.volume.probes);
+    REQUIRE(loaded.volumes.size() == 2);
+    CHECK(loaded.volumes[0].key == 3);
+    CHECK(loaded.volumes[0].counts == ivec3(3, 2, 2));
+    CHECK(loaded.volumes[0].probes == b.volumes[0].probes);
+    CHECK(loaded.volumes[1].box == b.volumes[1].box); // oriented boxes keep their rotation
+    CHECK(loaded.volumes[1].probes == b.volumes[1].probes);
+    CHECK(loaded.findVolume(4) == &loaded.volumes[1]);
+    CHECK(loaded.findVolume(5) == nullptr);
+    CHECK_FALSE(std::filesystem::exists(path + ".tmp")); // written beside and renamed
     CHECK(loaded.findProbe(9) == &loaded.probes[1]);
     CHECK(loaded.findProbe(8) == nullptr);
     auto shared = BakedLighting::loadShared(path);
@@ -180,8 +217,7 @@ TEST_CASE("baked lighting: file next to the scene") {
 
 TEST_CASE("light volume: probe positions and trilinear sampling") {
     BakedLightVolume v;
-    v.min = {0.0f, 0.0f, 0.0f};
-    v.max = {2.0f, 1.0f, 4.0f};
+    v.box = OrientedBox::fromMinMax({0.0f, 0.0f, 0.0f}, {2.0f, 1.0f, 4.0f});
     v.counts = {3, 1, 2};
     v.probes.resize(6);
     for (int z = 0; z < 2; ++z)
@@ -194,6 +230,162 @@ TEST_CASE("light volume: probe positions and trilinear sampling") {
     CHECK(v.sample({-5.0f, 9.0f, 9.0f}).c[0].x == doctest::Approx(10.0f)); // clamped into the box
     v.probes.pop_back();
     CHECK_FALSE(v.valid());
+}
+
+TEST_CASE("baked lighting: version 1 files still load (one axis-aligned volume)") {
+    const BakedLighting b = sampleBake();
+    const std::string path = tempPath("sd_test_bake_v1.lighting");
+    writeV1(path, b, {-4.0f, 0.0f, -4.0f}, {4.0f, 3.0f, 4.0f});
+    BakedLighting loaded;
+    std::string error;
+    REQUIRE(BakedLighting::load(path, loaded, &error));
+    REQUIRE(loaded.probes.size() == 2);
+    CHECK(loaded.probes[1].texels == b.probes[1].texels);
+    REQUIRE(loaded.volumes.size() == 1);
+    const BakedLightVolume& v = loaded.volumes[0];
+    CHECK(v.key == 3);
+    CHECK(v.box.center == vec3(0.0f, 1.5f, 0.0f));
+    CHECK(v.box.halfExtents == vec3(4.0f, 1.5f, 4.0f));
+    CHECK(v.box.rotation == quat(1, 0, 0, 0));
+    CHECK(v.probes == b.volumes[0].probes);
+    CHECK(v.probePosition(0, 0, 0) == vec3(-4.0f, 0.0f, -4.0f)); // the v1 grid: min + (max - min) * i / (n - 1)
+    CHECK(v.probePosition(2, 1, 1) == vec3(4.0f, 3.0f, 4.0f));
+    // Saving it again writes version 2, which reads back the same.
+    REQUIRE(loaded.save(path, &error));
+    BakedLighting again;
+    REQUIRE(BakedLighting::load(path, again, &error));
+    REQUIRE(again.volumes.size() == 1);
+    CHECK(again.volumes[0].box == v.box);
+    // A version 1 file without a volume.
+    {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out.write("SDLB", 4);
+        const u32 one = 1, zero = 0;
+        out.write(reinterpret_cast<const char*>(&one), 4);
+        out.write(reinterpret_cast<const char*>(&zero), 4); // no probes
+        out.write(reinterpret_cast<const char*>(&zero), 4); // no volume
+    }
+    REQUIRE(BakedLighting::load(path, again, &error));
+    CHECK(again.empty());
+    // Versions from the future are refused.
+    {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out.write("SDLB", 4);
+        const u32 v9 = 9;
+        out.write(reinterpret_cast<const char*>(&v9), 4);
+    }
+    CHECK_FALSE(BakedLighting::load(path, again, &error));
+    CHECK(error.find("unsupported version") != std::string::npos);
+    std::remove(path.c_str());
+}
+
+TEST_CASE("oriented box: frame, containment, influence and bounds") {
+    const quat turn = glm::angleAxis(math::radians(90.0f), vec3(0, 1, 0)); // local +X -> world -Z
+    const OrientedBox box{{10.0f, 0.0f, 0.0f}, {4.0f, 1.0f, 1.0f}, turn};
+    CHECK(glm::length(box.axis(0) - vec3(0, 0, -1)) < 1e-5f);
+    CHECK(glm::length(box.toLocal({10.0f, 0.0f, -3.0f}) - vec3(3.0f, 0.0f, 0.0f)) < 1e-5f);
+    CHECK(glm::length(box.toWorld(box.toLocal({7.0f, 0.5f, 2.0f})) - vec3(7.0f, 0.5f, 2.0f)) < 1e-5f);
+    // Long along world Z now, thin along X.
+    CHECK(box.contains({10.0f, 0.0f, -3.9f}));
+    CHECK(box.contains({10.0f, 0.0f, 3.9f}));
+    CHECK_FALSE(box.contains({12.0f, 0.0f, 0.0f})); // inside the unturned box, outside this one
+    CHECK_FALSE(box.contains({10.0f, 0.0f, 4.1f}));
+    // Influence fades over the blend distance from the nearest face, in the box's frame.
+    CHECK(box.influence({10.0f, 0.0f, 0.0f}, 0.5f) == doctest::Approx(1.0f));
+    CHECK(box.influence({10.0f, 0.0f, -3.75f}, 0.5f) == doctest::Approx(0.5f)); // 0.25 m from the -Z face... local +X face
+    CHECK(box.influence({10.75f, 0.0f, 0.0f}, 0.5f) == doctest::Approx(0.5f));  // 0.25 m from a side face
+    CHECK(box.influence({10.0f, 0.0f, 5.0f}, 0.5f) == 0.0f);
+    CHECK(box.influence({10.0f, 0.0f, 3.9f}, 0.0f) == 1.0f); // no blend: hard edge
+    CHECK(glm::length(box.closestPoint({10.0f, 0.0f, 9.0f}) - vec3(10.0f, 0.0f, 4.0f)) < 1e-5f);
+    const AABB b = box.bounds();
+    CHECK(glm::length(b.min - vec3(9.0f, -1.0f, -4.0f)) < 1e-4f);
+    CHECK(glm::length(b.max - vec3(11.0f, 1.0f, 4.0f)) < 1e-4f);
+    CHECK(box.volume() == doctest::Approx(32.0f));
+    // A 45 degree turn: the corner pokes out along X.
+    const OrientedBox diamond{{0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, glm::angleAxis(math::radians(45.0f), vec3(0, 1, 0))};
+    CHECK(diamond.contains({1.4f, 0.0f, 0.0f}));
+    CHECK_FALSE(diamond.contains({0.9f, 0.0f, 0.9f}));
+    CHECK(diamond.bounds().max.x == doctest::Approx(std::sqrt(2.0f)).epsilon(1e-4));
+    // Overlap with world boxes (separating axes).
+    CHECK(diamond.overlaps(AABB{{1.3f, -0.1f, -0.1f}, {2.0f, 0.1f, 0.1f}}));
+    CHECK_FALSE(diamond.overlaps(AABB{{0.8f, -0.1f, 0.8f}, {1.2f, 0.1f, 1.2f}})); // in the AABB of the diamond, not in it
+    CHECK_FALSE(diamond.overlaps(AABB{{0.0f, 1.2f, 0.0f}, {0.5f, 2.0f, 0.5f}}));
+    CHECK(diamond.overlaps(AABB{{-5.0f, -5.0f, -5.0f}, {5.0f, 5.0f, 5.0f}})); // containing it
+}
+
+TEST_CASE("oriented box: box projection happens in the box's frame") {
+    // Unturned: a ray from the centre along +X hits the +X wall at half extent; seen from a
+    // capture point 1 m to the left, the direction to that hit point is (5, 0, 0).
+    const OrientedBox room{{0.0f, 0.0f, 0.0f}, {4.0f, 2.0f, 3.0f}, quat(1, 0, 0, 0)};
+    CHECK(glm::length(room.projectDirection({0, 0, 0}, {1, 0, 0}, {-1, 0, 0}) - vec3(5, 0, 0)) < 1e-4f);
+    // Diagonal from (2, 0, 0) along (1, 0, 1)/sqrt2: the +X wall (2 m away) comes before the +Z wall (3 m).
+    const vec3 d = glm::normalize(vec3(1, 0, 1));
+    CHECK(glm::length(room.projectDirection({2, 0, 0}, d, {0, 0, 0}) - vec3(4, 0, 2)) < 1e-4f);
+    // The same room turned 90 degrees about Y (and moved): the same hits, turned and moved.
+    const quat turn = glm::angleAxis(math::radians(90.0f), vec3(0, 1, 0));
+    const OrientedBox turned{{5.0f, 1.0f, -2.0f}, room.halfExtents, turn};
+    const vec3 p = turned.toWorld({2, 0, 0}), capture = turned.toWorld({0, 0, 0});
+    const vec3 hitDir = turned.projectDirection(p, turn * d, capture);
+    CHECK(glm::length(hitDir - turn * vec3(4, 0, 2)) < 1e-4f);
+    // An axis-aligned box would give a different (wrong) answer for the turned room.
+    const OrientedBox aligned{turned.center, turned.halfExtents, quat(1, 0, 0, 0)};
+    CHECK(glm::length(aligned.projectDirection(p, turn * d, capture) - hitDir) > 0.5f);
+    // Rays along an axis work (no division by 0); points outside are clamped into the box first.
+    CHECK(glm::length(room.projectDirection({0, 0, 0}, {0, 1, 0}, {0, 0, 0}) - vec3(0, 2, 0)) < 1e-4f);
+    CHECK(glm::length(room.projectDirection({9, 0, 0}, {-1, 0, 0}, {0, 0, 0}) - vec3(-4, 0, 0)) < 1e-3f);
+}
+
+TEST_CASE("light volume: a turned volume lays its grid out in its own frame") {
+    BakedLightVolume v;
+    v.box = {{0.0f, 2.0f, 0.0f}, {3.0f, 1.0f, 1.0f}, glm::angleAxis(math::radians(90.0f), vec3(0, 1, 0))};
+    v.counts = {3, 1, 1};
+    v.probes.resize(3);
+    for (int x = 0; x < 3; ++x) v.probes[v.index(x, 0, 0)].c[0] = vec3(static_cast<float>(x));
+    REQUIRE(v.valid());
+    // Local +X is world -Z: the row of probes runs from z = +3 to z = -3.
+    CHECK(glm::length(v.probePosition(0, 0, 0) - vec3(0.0f, 2.0f, 3.0f)) < 1e-5f);
+    CHECK(glm::length(v.probePosition(2, 0, 0) - vec3(0.0f, 2.0f, -3.0f)) < 1e-5f);
+    CHECK(v.sample({0.0f, 2.0f, -1.5f}).c[0].x == doctest::Approx(1.5f));
+    CHECK(v.sample({0.0f, 2.0f, 0.0f}).c[0].x == doctest::Approx(1.0f));
+    CHECK(v.sample({5.0f, 2.0f, 9.0f}).c[0].x == doctest::Approx(0.0f)); // clamped into the box
+    const vec3 g = v.gridCoordinates({0.0f, 2.0f, -3.0f});
+    CHECK(g.x == doctest::Approx(2.0f));
+}
+
+TEST_CASE("light volumes: picking and blending several volumes") {
+    BakedLighting b;
+    auto makeVolume = [](u32 key, OrientedBox box, float value) {
+        BakedLightVolume v;
+        v.key = key;
+        v.box = box;
+        v.counts = {2, 2, 2};
+        v.probes.assign(8, SH9{});
+        for (SH9& s : v.probes) s.c[0] = vec3(value);
+        return v;
+    };
+    // A big hall and a small turned alcove overlapping its east end, plus one far away.
+    b.volumes.push_back(makeVolume(1, OrientedBox::fromMinMax({-10, 0, -5}, {10, 4, 5}), 1.0f));
+    b.volumes.push_back(makeVolume(2, {{9.0f, 2.0f, 0.0f}, {3.0f, 2.0f, 2.0f}, glm::angleAxis(math::radians(30.0f), vec3(0, 1, 0))}, 3.0f));
+    b.volumes.push_back(makeVolume(3, OrientedBox::fromMinMax({100, 0, 100}, {110, 4, 110}), 7.0f));
+    // Only the hall: its value, full weight.
+    float w = 0.0f;
+    CHECK(b.sampleVolumes({0, 2, 0}, 1.0f, &w).c[0].x == doctest::Approx(1.0f));
+    CHECK(w == doctest::Approx(1.0f));
+    CHECK(b.volumeAt({0, 2, 0}, 1.0f)->key == 1);
+    // Deep in both: an even blend, and the smaller box is the one the point is "in".
+    CHECK(b.sampleVolumes({9.0f, 2.0f, 0.0f}, 0.0f, &w).c[0].x == doctest::Approx(2.0f));
+    CHECK(w == doctest::Approx(2.0f));
+    CHECK(b.volumeAt({9.0f, 2.0f, 0.0f})->key == 2);
+    // Near the hall's east face (0.25 m in), still deep in the alcove: the alcove dominates.
+    const SH9 edge = b.sampleVolumes({9.75f, 2.0f, 0.0f}, 1.0f, &w);
+    CHECK(w == doctest::Approx(1.25f));
+    CHECK(edge.c[0].x == doctest::Approx((1.0f * 0.25f + 3.0f * 1.0f) / 1.25f));
+    CHECK(b.volumeAt({9.75f, 2.0f, 0.0f}, 1.0f)->key == 2);
+    // Outside every volume: nothing.
+    CHECK(b.sampleVolumes({50, 2, 50}, 1.0f, &w).c[0].x == 0.0f);
+    CHECK(w == 0.0f);
+    CHECK(b.volumeAt({50, 2, 50}) == nullptr);
+    CHECK(b.volumeAt({105, 2, 105})->key == 3);
 }
 
 TEST_CASE("colour temperature: warm below 6500 K, cool above, normalised") {
