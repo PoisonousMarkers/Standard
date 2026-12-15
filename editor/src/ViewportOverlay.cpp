@@ -70,6 +70,8 @@ const char* shadingIcon(ViewShading s) {
     case ViewShading::LightingOnly: return ICON_FA_LIGHTBULB;
     case ViewShading::Normals: return ICON_FA_COMPASS;
     case ViewShading::Depth: return ICON_FA_LAYER_GROUP;
+    case ViewShading::LightComplexity: return ICON_FA_FIRE;
+    case ViewShading::ProbeInfluence: return ICON_FA_CIRCLE_HALF_STROKE;
     default: return ICON_FA_FLASK;
     }
 }
@@ -145,6 +147,16 @@ bool drawViewportToolbar(Editor& ed, ImVec2 pos, ImVec2 size) {
                     if (ImGui::MenuItem(viewShadingName(m), nullptr, v.shading == m)) v.shading = m;
                 ImGui::EndMenu();
             }
+            if (ImGui::BeginMenu(ICON_FA_LIGHTBULB "  Lighting")) {
+                if (ImGui::MenuItem(viewShadingName(ViewShading::LightComplexity), nullptr, v.shading == ViewShading::LightComplexity))
+                    v.shading = ViewShading::LightComplexity;
+                ImGui::SetItemTooltip("How many lights reach each pixel (the sun counts as one): blue for few, through green and yellow, to red for 8 or more");
+                if (ImGui::MenuItem(viewShadingName(ViewShading::ProbeInfluence), nullptr, v.shading == ViewShading::ProbeInfluence))
+                    v.shading = ViewShading::ProbeInfluence;
+                ImGui::SetItemTooltip("Which baked reflection probe each surface uses (a colour per probe, fading at the blend\n"
+                                      "distance), tinted teal where the light probe volume applies; grey: the sky / camera probe");
+                ImGui::EndMenu();
+            }
             ImGui::Separator();
             menuHeader("Show");
             ImGui::MenuItem(ICON_FA_LIGHTBULB "  Work Light", nullptr, &v.workLight);
@@ -175,6 +187,8 @@ bool drawViewportToolbar(Editor& ed, ImVec2 pos, ImVec2 size) {
             ImGui::MenuItem(ICON_FA_FIRE_FLAME_CURVED "  Particle Emitters", nullptr, &v.showEmitterIcons);
             ImGui::SetItemTooltip("Emitter icons (click to select) and the selected emitter's shape");
             ImGui::MenuItem(ICON_FA_CUBES "  Trigger / Area Boxes", nullptr, &v.showVolumes);
+            ImGui::MenuItem(ICON_FA_CIRCLE_HALF_STROKE "  Probes", nullptr, &v.showProbes);
+            ImGui::SetItemTooltip("Reflection probes and light probe volumes: their boxes, and spheres showing what was baked");
             ImGui::MenuItem(ICON_FA_LINK "  Joints", nullptr, &v.showJoints);
             ImGui::SetItemTooltip("Anchor, axis and limits of the selected PhysicsJoints");
             ImGui::MenuItem(ICON_FA_BONE "  Bones", nullptr, &v.showBones);

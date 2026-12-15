@@ -5,6 +5,7 @@
 #include "NavigationTools.h"
 #include "SnapTools.h"
 #include "BuildDialog.h"
+#include "LightingTools.h"
 #include "ParticleWidgets.h"
 #include "Theme.h"
 #include "UiEditor.h"
@@ -48,6 +49,7 @@ const PanelInfo kPanels[] = {
     {kNavigationWindow, "Navigation", ICON_FA_ROUTE, &PanelVisibility::navigation},
     {kProfilerWindow, "Profiler", ICON_FA_STOPWATCH, &PanelVisibility::profiler},
     {kUiEditorWindow, "UI Editor", ICON_FA_OBJECT_GROUP, &PanelVisibility::uiEditor},
+    {kLightingWindow, "Lighting", ICON_FA_LIGHTBULB, &PanelVisibility::lighting},
 };
 
 std::string lowerCopy(std::string s) {
@@ -320,7 +322,9 @@ void Editor::registerCommands() {
     };
     const Preset presets[] = {{"empty", "Empty Entity", ICON_FA_CIRCLE_DOT}, {"cube", "Cube", ICON_FA_CUBE},
                               {"sphere", "Sphere", ICON_FA_CIRCLE}, {"plane", "Plane", ICON_FA_SQUARE},
-                              {"light", "Point Light", ICON_FA_LIGHTBULB}};
+                              {"light", "Point Light", ICON_FA_LIGHTBULB}, {"spotLight", "Spot Light", ICON_FA_LIGHTBULB},
+                              {"reflectionProbe", "Reflection Probe", ICON_FA_CIRCLE_HALF_STROKE},
+                              {"lightProbeVolume", "Light Probe Volume", ICON_FA_BRAILLE}};
     for (const Preset& p : presets) {
         std::string preset = p.id;
         r.add({.id = "entity.create." + preset, .label = std::string("Create ") + p.label, .category = "Entity", .icon = p.icon,
@@ -454,6 +458,43 @@ void Editor::registerCommands() {
     r.add({.id = "view.navmesh", .label = "Toggle Navmesh in Viewport", .category = "View", .icon = ICON_FA_DRAW_POLYGON,
            .run = [](Editor& ed) { ed.viewport().showNavMesh = !ed.viewport().showNavMesh; },
            .checked = [](Editor& ed) { return ed.viewport().showNavMesh; }});
+
+    // Lighting (LightingTools.cpp)
+    r.add({.id = "window.lighting", .label = "Show Lighting", .category = "Window", .icon = ICON_FA_LIGHTBULB, .shortcut = "Ctrl+Shift+L",
+           .chord = ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_L, .run = [](Editor&) {
+               panels().lighting = true;
+               ImGui::SetWindowFocus(kLightingWindow);
+           },
+           .checked = [](Editor&) { return panels().lighting; }});
+    r.add({.id = "lighting.bake", .label = "Bake Lighting", .category = "Lighting", .icon = ICON_FA_HAMMER,
+           .run = [](Editor& ed) {
+               if (!startLightingBake(ed)) ed.notify("Nothing to bake: add a Reflection Probe or a Light Probe Volume", NotifyKind::Warning);
+           },
+           .enabled = [](Editor& ed) { return !ed.playing() && !lightingBaking(); }});
+    r.add({.id = "lighting.cancel", .label = "Cancel Lighting Bake", .category = "Lighting", .icon = ICON_FA_STOP,
+           .run = [](Editor& ed) { cancelLightingBake(ed); }, .enabled = [](Editor&) { return lightingBaking(); }});
+    r.add({.id = "lighting.clear", .label = "Clear Baked Lighting", .category = "Lighting", .icon = ICON_FA_TRASH_CAN,
+           .run = [](Editor& ed) { clearBakedLighting(ed); },
+           .enabled = [](Editor& ed) { return !ed.playing() && !lightingBaking() && editorBakedLighting(ed) != nullptr; }});
+    r.add({.id = "lighting.solo", .label = "Solo Selected Light", .category = "Lighting", .icon = ICON_FA_LIGHTBULB,
+           .run = [](Editor& ed) { soloLight(ed, ed.selected()); },
+           .enabled = [](Editor& ed) {
+               return !ed.playing() && ed.isSelectedValid() && ed.world().has<PointLightComponent>(ed.selected());
+           }});
+    r.add({.id = "lighting.allOn", .label = "All Lights On", .category = "Lighting", .icon = ICON_FA_LIGHTBULB,
+           .run = [](Editor& ed) { setAllLights(ed, true); }, .enabled = [](Editor& ed) { return !ed.playing(); }});
+    r.add({.id = "lighting.allOff", .label = "All Lights Off", .category = "Lighting", .icon = ICON_FA_LIGHTBULB,
+           .run = [](Editor& ed) { setAllLights(ed, false); }, .enabled = [](Editor& ed) { return !ed.playing(); }});
+    for (int i = 0; i < static_cast<int>(LightingPreset::Count); ++i) {
+        const LightingPreset preset = static_cast<LightingPreset>(i);
+        std::string name = lightingPresetName(preset), id = name;
+        for (char& c : id) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        r.add({.id = "lighting.preset." + id, .label = "Lighting Preset: " + name, .category = "Lighting", .icon = ICON_FA_SUN,
+               .run = [preset](Editor& ed) { applyLightingPreset(ed, preset); }, .enabled = [](Editor& ed) { return !ed.playing(); }});
+    }
+    r.add({.id = "view.probes", .label = "Toggle Probe Spheres", .category = "View", .icon = ICON_FA_CIRCLE_HALF_STROKE,
+           .run = [](Editor& ed) { ed.viewport().showProbes = !ed.viewport().showProbes; },
+           .checked = [](Editor& ed) { return ed.viewport().showProbes; }});
 
     // View
     r.add({.id = "view.commandPalette", .label = "Command Palette", .category = "View", .icon = ICON_FA_MAGNIFYING_GLASS,
@@ -886,6 +927,9 @@ void Editor::drawMenuBar() {
         item("entity.create.plane", "Plane");
         ImGui::Separator();
         item("entity.create.light", "Point Light");
+        item("entity.create.spotLight", "Spot Light");
+        item("entity.create.reflectionProbe", "Reflection Probe");
+        item("entity.create.lightProbeVolume", "Light Probe Volume");
         ImGui::Separator();
         item("entity.create.child", "Empty Child of Selection");
         ImGui::Separator();
@@ -927,6 +971,27 @@ void Editor::drawMenuBar() {
             item("audio.saveMixer");
             ImGui::Separator();
             item("view.audioGizmos", "Audio Gizmos");
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenuEx("Lighting", theme::fonts().icons ? ICON_FA_LIGHTBULB : nullptr)) {
+            item("window.lighting", "Lighting Window");
+            item("lighting.bake");
+            item("lighting.cancel");
+            item("lighting.clear");
+            ImGui::Separator();
+            if (ImGui::BeginMenu("Presets")) {
+                for (int i = 0; i < static_cast<int>(LightingPreset::Count); ++i) {
+                    std::string id = lightingPresetName(static_cast<LightingPreset>(i));
+                    for (char& c : id) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                    item(("lighting.preset." + id).c_str(), lightingPresetName(static_cast<LightingPreset>(i)));
+                }
+                ImGui::EndMenu();
+            }
+            item("lighting.solo");
+            item("lighting.allOn");
+            item("lighting.allOff");
+            ImGui::Separator();
+            item("view.probes", "Show Probe Spheres");
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenuEx("Navigation", theme::fonts().icons ? ICON_FA_ROUTE : nullptr)) {

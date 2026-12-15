@@ -1,0 +1,342 @@
+#include "render/BakedLighting.h"
+#include "core/Log.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <fstream>
+
+namespace sd {
+
+// --- Half floats ------------------------------------------------------------------------
+
+u16 floatToHalf(float f) {
+    u32 x;
+    std::memcpy(&x, &f, 4);
+    const u32 sign = (x >> 16) & 0x8000u;
+    const u32 mant = x & 0x007fffffu;
+    const int exp = static_cast<int>((x >> 23) & 0xffu);
+    if (exp == 255) return static_cast<u16>(sign | 0x7c00u | (mant ? 0x200u : 0u)); // inf / nan
+    int e = exp - 127 + 15;
+    if (e >= 31) return static_cast<u16>(sign | 0x7c00u); // overflow -> inf
+    if (e <= 0) {
+        if (e < -10) return static_cast<u16>(sign); // too small -> zero
+        const u32 m = mant | 0x00800000u;
+        const int shift = 14 - e;
+        u32 half = m >> shift;
+        if ((m >> (shift - 1)) & 1u) ++half; // round
+        return static_cast<u16>(sign | half);
+    }
+    u32 half = sign | (static_cast<u32>(e) << 10) | (mant >> 13);
+    if (mant & 0x00001000u) ++half; // round to nearest (may carry into the exponent: fine)
+    return static_cast<u16>(half);
+}
+
+float halfToFloat(u16 h) {
+    const u32 sign = (static_cast<u32>(h) & 0x8000u) << 16;
+    const u32 exp = (h >> 10) & 0x1fu;
+    const u32 mant = h & 0x3ffu;
+    u32 x;
+    if (exp == 0) {
+        if (mant == 0) {
+            x = sign;
+        } else { // subnormal
+            float f = std::ldexp(static_cast<float>(mant), -24);
+            return sign ? -f : f;
+        }
+    } else if (exp == 31) {
+        x = sign | 0x7f800000u | (mant << 13);
+    } else {
+        x = sign | ((exp - 15 + 127) << 23) | (mant << 13);
+    }
+    float f;
+    std::memcpy(&f, &x, 4);
+    return f;
+}
+
+// --- Spherical harmonics ----------------------------------------------------------------
+
+namespace sh {
+
+std::array<float, 9> basis(const vec3& d) {
+    return {0.282095f,
+            0.488603f * d.y,
+            0.488603f * d.z,
+            0.488603f * d.x,
+            1.092548f * d.x * d.y,
+            1.092548f * d.y * d.z,
+            0.315392f * (3.0f * d.z * d.z - 1.0f),
+            1.092548f * d.x * d.z,
+            0.546274f * (d.x * d.x - d.y * d.y)};
+}
+
+void addSample(SH9& s, const vec3& dir, const vec3& radiance, float weight) {
+    const auto b = basis(dir);
+    for (int i = 0; i < 9; ++i) s.c[static_cast<size_t>(i)] += radiance * (b[static_cast<size_t>(i)] * weight);
+}
+
+vec3 evaluate(const SH9& s, const vec3& dir) {
+    const auto b = basis(dir);
+    vec3 r(0.0f);
+    for (size_t i = 0; i < 9; ++i) r += s.c[i] * b[i];
+    return r;
+}
+
+vec3 irradiance(const SH9& s, const vec3& n) {
+    // Convolution with the clamped cosine: band l is scaled by A_l.
+    constexpr float a0 = math::kPi, a1 = 2.0f * math::kPi / 3.0f, a2 = math::kPi / 4.0f;
+    const auto b = basis(n);
+    vec3 r = s.c[0] * (a0 * b[0]);
+    for (size_t i = 1; i < 4; ++i) r += s.c[i] * (a1 * b[i]);
+    for (size_t i = 4; i < 9; ++i) r += s.c[i] * (a2 * b[i]);
+    return glm::max(r, vec3(0.0f));
+}
+
+SH9 toL1(const SH9& s) {
+    SH9 r = s;
+    for (size_t i = 4; i < 9; ++i) r.c[i] = vec3(0.0f);
+    return r;
+}
+
+SH9 lerp(const SH9& a, const SH9& b, float t) {
+    SH9 r;
+    for (size_t i = 0; i < 9; ++i) r.c[i] = a.c[i] + (b.c[i] - a.c[i]) * t;
+    return r;
+}
+
+SH9 scaled(const SH9& s, float k) {
+    SH9 r;
+    for (size_t i = 0; i < 9; ++i) r.c[i] = s.c[i] * k;
+    return r;
+}
+
+vec3 cubeDirection(int face, float x, float y, u32 size) {
+    const float u = 2.0f * x / static_cast<float>(size) - 1.0f;
+    const float v = 2.0f * y / static_cast<float>(size) - 1.0f;
+    vec3 d;
+    switch (face) {
+    case 0: d = {1.0f, -v, -u}; break;
+    case 1: d = {-1.0f, -v, u}; break;
+    case 2: d = {u, 1.0f, v}; break;
+    case 3: d = {u, -1.0f, -v}; break;
+    case 4: d = {u, -v, 1.0f}; break;
+    default: d = {-u, -v, -1.0f}; break;
+    }
+    return glm::normalize(d);
+}
+
+namespace {
+float areaElement(float x, float y) { return std::atan2(x * y, std::sqrt(x * x + y * y + 1.0f)); }
+} // namespace
+
+float texelSolidAngle(u32 x, u32 y, u32 size) {
+    const float inv = 1.0f / static_cast<float>(size);
+    const float u = (2.0f * (static_cast<float>(x) + 0.5f) * inv) - 1.0f;
+    const float v = (2.0f * (static_cast<float>(y) + 0.5f) * inv) - 1.0f;
+    const float x0 = u - inv, x1 = u + inv, y0 = v - inv, y1 = v + inv;
+    return areaElement(x0, y0) - areaElement(x0, y1) - areaElement(x1, y0) + areaElement(x1, y1);
+}
+
+SH9 projectCube(const float* rgba, u32 size) {
+    SH9 s;
+    if (!rgba || size == 0) return s;
+    float total = 0.0f;
+    for (int face = 0; face < 6; ++face)
+        for (u32 y = 0; y < size; ++y)
+            for (u32 x = 0; x < size; ++x) {
+                const float* p = rgba + ((static_cast<size_t>(face) * size + y) * size + x) * 4;
+                const float w = texelSolidAngle(x, y, size);
+                total += w;
+                addSample(s, cubeDirection(face, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, size),
+                          vec3(p[0], p[1], p[2]), w);
+            }
+    // The texel solid angles add up to 4 pi up to rounding: make it exact.
+    return total > 0.0f ? scaled(s, 4.0f * math::kPi / total) : s;
+}
+
+} // namespace sh
+
+// --- Probes and volume --------------------------------------------------------------------
+
+size_t BakedReflectionProbe::texelCount(u32 size, u32 mips) {
+    size_t n = 0;
+    for (u32 m = 0; m < mips; ++m) {
+        const size_t s = std::max<size_t>(1, size >> m);
+        n += s * s * 6 * 4;
+    }
+    return n;
+}
+
+bool BakedLightVolume::valid() const {
+    return counts.x >= 1 && counts.y >= 1 && counts.z >= 1 && counts.x <= 64 && counts.y <= 64 && counts.z <= 64 &&
+           probes.size() == static_cast<size_t>(counts.x) * counts.y * counts.z && glm::all(glm::greaterThan(max, min));
+}
+
+size_t BakedLightVolume::index(int x, int y, int z) const {
+    return (static_cast<size_t>(z) * counts.y + y) * counts.x + x;
+}
+
+vec3 BakedLightVolume::probePosition(int x, int y, int z) const {
+    vec3 t;
+    const ivec3 c(x, y, z);
+    for (int i = 0; i < 3; ++i) t[i] = counts[i] > 1 ? static_cast<float>(c[i]) / static_cast<float>(counts[i] - 1) : 0.5f;
+    return min + (max - min) * t;
+}
+
+SH9 BakedLightVolume::sample(const vec3& p) const {
+    if (!valid()) return {};
+    ivec3 i0, i1;
+    vec3 f;
+    for (int a = 0; a < 3; ++a) {
+        if (counts[a] <= 1) {
+            i0[a] = i1[a] = 0;
+            f[a] = 0.0f;
+            continue;
+        }
+        const float t = math::saturate((p[a] - min[a]) / (max[a] - min[a])) * static_cast<float>(counts[a] - 1);
+        i0[a] = std::min(static_cast<int>(t), counts[a] - 2);
+        i1[a] = i0[a] + 1;
+        f[a] = t - static_cast<float>(i0[a]);
+    }
+    auto at = [&](int x, int y, int z) -> const SH9& { return probes[index(x, y, z)]; };
+    const SH9 x00 = sh::lerp(at(i0.x, i0.y, i0.z), at(i1.x, i0.y, i0.z), f.x);
+    const SH9 x10 = sh::lerp(at(i0.x, i1.y, i0.z), at(i1.x, i1.y, i0.z), f.x);
+    const SH9 x01 = sh::lerp(at(i0.x, i0.y, i1.z), at(i1.x, i0.y, i1.z), f.x);
+    const SH9 x11 = sh::lerp(at(i0.x, i1.y, i1.z), at(i1.x, i1.y, i1.z), f.x);
+    return sh::lerp(sh::lerp(x00, x10, f.y), sh::lerp(x01, x11, f.y), f.z);
+}
+
+const BakedReflectionProbe* BakedLighting::findProbe(u32 key) const {
+    for (const BakedReflectionProbe& p : probes)
+        if (p.key == key) return &p;
+    return nullptr;
+}
+
+std::string BakedLighting::pathForScene(const std::string& scenePath) {
+    std::string base = scenePath;
+    for (const std::string ext : {".json", ".scene"}) // like Navigation::pathForScene: "a.scene.json" -> "a.lighting"
+        if (base.size() > ext.size() && base.compare(base.size() - ext.size(), ext.size(), ext) == 0) base.resize(base.size() - ext.size());
+    return base + ".lighting";
+}
+
+// --- File ---------------------------------------------------------------------------------
+
+namespace {
+constexpr char kMagic[4] = {'S', 'D', 'L', 'B'};
+constexpr u32 kVersion = 1;
+
+struct Writer {
+    std::ofstream& out;
+    template <typename T> void put(const T& v) { out.write(reinterpret_cast<const char*>(&v), sizeof(T)); }
+    void putVec3(const vec3& v) { put(v.x), put(v.y), put(v.z); }
+    void putSH(const SH9& s) {
+        for (const vec3& c : s.c) putVec3(c);
+    }
+};
+
+struct Reader {
+    std::ifstream& in;
+    template <typename T> bool get(T& v) { return static_cast<bool>(in.read(reinterpret_cast<char*>(&v), sizeof(T))); }
+    bool getVec3(vec3& v) { return get(v.x) && get(v.y) && get(v.z); }
+    bool getSH(SH9& s) {
+        for (vec3& c : s.c)
+            if (!getVec3(c)) return false;
+        return true;
+    }
+};
+} // namespace
+
+bool BakedLighting::save(const std::string& path, std::string* error) const {
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (!out) {
+        if (error) *error = "can't write " + path;
+        return false;
+    }
+    Writer w{out};
+    out.write(kMagic, 4);
+    w.put(kVersion);
+    w.put(static_cast<u32>(probes.size()));
+    for (const BakedReflectionProbe& p : probes) {
+        w.put(p.key);
+        w.putVec3(p.position);
+        w.put(p.size);
+        w.put(p.mips);
+        w.putSH(p.irradiance);
+        w.put(static_cast<u64>(p.texels.size()));
+        out.write(reinterpret_cast<const char*>(p.texels.data()), static_cast<std::streamsize>(p.texels.size() * sizeof(u16)));
+    }
+    const bool hasVolume = volume.valid();
+    w.put(static_cast<u32>(hasVolume ? 1 : 0));
+    if (hasVolume) {
+        w.put(volume.key);
+        w.putVec3(volume.min);
+        w.putVec3(volume.max);
+        w.put(volume.counts.x), w.put(volume.counts.y), w.put(volume.counts.z);
+        for (const SH9& s : volume.probes) w.putSH(s);
+    }
+    if (!out) {
+        if (error) *error = "write failed: " + path;
+        return false;
+    }
+    return true;
+}
+
+bool BakedLighting::load(const std::string& path, BakedLighting& result, std::string* error) {
+    auto fail = [&](const std::string& why) {
+        if (error) *error = path + ": " + why;
+        return false;
+    };
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return fail("can't open");
+    Reader r{in};
+    char magic[4];
+    u32 version = 0;
+    if (!in.read(magic, 4) || std::memcmp(magic, kMagic, 4) != 0) return fail("not a baked lighting file");
+    if (!r.get(version) || version != kVersion) return fail("unsupported version");
+    BakedLighting out;
+    u32 count = 0;
+    if (!r.get(count) || count > 4096) return fail("bad probe count");
+    for (u32 i = 0; i < count; ++i) {
+        BakedReflectionProbe p;
+        u64 n = 0;
+        if (!r.get(p.key) || !r.getVec3(p.position) || !r.get(p.size) || !r.get(p.mips) || !r.getSH(p.irradiance) || !r.get(n))
+            return fail("truncated probe");
+        if (p.size == 0 || p.size > 4096 || p.mips == 0 || p.mips > 13 || n != BakedReflectionProbe::texelCount(p.size, p.mips))
+            return fail("bad probe size");
+        p.texels.resize(n);
+        if (!in.read(reinterpret_cast<char*>(p.texels.data()), static_cast<std::streamsize>(n * sizeof(u16))))
+            return fail("truncated probe texels");
+        if (!out.probes.empty() && (p.size != out.probes.front().size || p.mips != out.probes.front().mips))
+            return fail("probes of different sizes");
+        out.probes.push_back(std::move(p));
+    }
+    u32 hasVolume = 0;
+    if (!r.get(hasVolume)) return fail("truncated");
+    if (hasVolume) {
+        BakedLightVolume& v = out.volume;
+        if (!r.get(v.key) || !r.getVec3(v.min) || !r.getVec3(v.max) || !r.get(v.counts.x) || !r.get(v.counts.y) || !r.get(v.counts.z))
+            return fail("truncated volume");
+        if (v.counts.x < 1 || v.counts.y < 1 || v.counts.z < 1 || v.counts.x > 64 || v.counts.y > 64 || v.counts.z > 64)
+            return fail("bad volume size");
+        v.probes.resize(static_cast<size_t>(v.counts.x) * v.counts.y * v.counts.z);
+        for (SH9& s : v.probes)
+            if (!r.getSH(s)) return fail("truncated volume probes");
+        if (!v.valid()) return fail("bad volume");
+    }
+    result = std::move(out);
+    return true;
+}
+
+std::shared_ptr<const BakedLighting> BakedLighting::loadShared(const std::string& path) {
+    auto baked = std::make_shared<BakedLighting>();
+    std::string error;
+    std::ifstream probe(path, std::ios::binary);
+    if (!probe) return nullptr; // no file: nothing baked (not an error)
+    probe.close();
+    if (!load(path, *baked, &error)) {
+        SD_WARN("Baked lighting: {}", error);
+        return nullptr;
+    }
+    return baked;
+}
+
+} // namespace sd

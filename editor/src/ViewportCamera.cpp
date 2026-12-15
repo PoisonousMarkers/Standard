@@ -2,6 +2,7 @@
 // smooth camera moves, bookmarks, the game camera, drop to floor, and the view's
 // shading / render toggles. The mouse and keyboard side lives in Viewport.cpp.
 #include "Editor.h"
+#include "LightingTools.h"
 #include <algorithm>
 #include <cmath>
 
@@ -80,7 +81,8 @@ const char* viewAxisName(ViewAxis axis) {
 
 const char* viewShadingName(ViewShading shading) {
     static const char* names[] = {"Lit",    "Unlit", "Wireframe", "Lighting Only", "Normals",    "Depth",
-                                  "Roughness", "Metallic", "Ambient Occlusion", "Shadows", "Reflections"};
+                                  "Roughness", "Metallic", "Ambient Occlusion", "Shadows", "Reflections",
+                                  "Light Complexity", "Probe Influence"};
     const int i = static_cast<int>(shading);
     return i >= 0 && i < static_cast<int>(ViewShading::Count) ? names[i] : "";
 }
@@ -374,6 +376,7 @@ void Editor::applyViewRender(Renderer& renderer, Environment& env) {
     const ViewportState& v = m_view;
     RenderSettings& rs = renderer.settings();
     m_userRenderSettings = rs;
+    if (lightingBaking()) return; // a bake captures the scene as it is: no editor view toggles
     using D = RenderSettings::Debug;
     switch (v.shading) {
     case ViewShading::Lit: break;
@@ -391,6 +394,8 @@ void Editor::applyViewRender(Renderer& renderer, Environment& env) {
     case ViewShading::AO: rs.debugView = D::AO; break;
     case ViewShading::Shadows: rs.debugView = D::Shadows; break;
     case ViewShading::Reflections: rs.debugView = D::Reflections; break;
+    case ViewShading::LightComplexity: rs.debugView = D::LightComplexity; break;
+    case ViewShading::ProbeInfluence: rs.debugView = D::ProbeInfluence; break;
     case ViewShading::Count: break;
     }
     if (v.shading != ViewShading::Lit && v.shading != ViewShading::LightingOnly) {

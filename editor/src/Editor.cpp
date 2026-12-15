@@ -1,6 +1,7 @@
 #include "Editor.h"
 #include "AudioTools.h"
 #include "NavigationTools.h"
+#include "LightingTools.h"
 #include "AnimationPreview.h"
 #include "BuildDialog.h"
 #include "ProjectSettingsPanel.h"
@@ -79,6 +80,7 @@ void Editor::onAttach(Application& app) {
     registerAnimationInspectors();
     registerMaterialInspector();
     registerAudioInspectors();
+    registerLightingInspectors();
     reloadGameData();
     reloadProject(); // project.json: input map, physics, render defaults (applied to the app)
 
@@ -476,7 +478,12 @@ void Editor::redo() {
 Entity Editor::createEntity(const std::string& preset, Entity parent) {
     recordUndo("Create " + preset);
     World& w = world();
-    std::string name = preset == "empty" ? "Entity" : preset == "light" ? "Point Light" : preset;
+    std::string name = preset == "empty"              ? "Entity"
+                       : preset == "light"            ? "Point Light"
+                       : preset == "spotLight"        ? "Spot Light"
+                       : preset == "reflectionProbe"  ? "Reflection Probe"
+                       : preset == "lightProbeVolume" ? "Light Probe Volume"
+                                                      : preset;
     if (!name.empty()) name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
 
     Transform t;
@@ -489,13 +496,24 @@ Entity Editor::createEntity(const std::string& preset, Entity parent) {
         t.position = cam.position + f * dist;
         t.position = glm::round(t.position * 2.0f) / 2.0f;
         if (preset == "cube" || preset == "sphere") t.position.y = std::max(t.position.y, 0.5f);
-        if (preset == "light") t.position.y = std::max(t.position.y, 2.0f);
+        if (preset == "light" || preset == "spotLight") t.position.y = std::max(t.position.y, 2.0f);
+        if (preset == "spotLight") t.position.y = std::max(t.position.y, 4.0f); // looking down (rotation below)
+        if (preset == "reflectionProbe" || preset == "lightProbeVolume") t.position.y = std::max(t.position.y, 2.0f);
     }
+    if (preset == "spotLight") t.rotation = glm::angleAxis(math::radians(-90.0f), vec3(1.0f, 0.0f, 0.0f)); // shine down
     Entity e = w.create(t, name);
     if (preset == "cube" || preset == "sphere" || preset == "plane") {
         w.add<MeshRenderer>(e, meshes().get(preset), solidMaterial(vec4(0.8f, 0.8f, 0.8f, 1.0f)));
     } else if (preset == "light") {
         w.add<PointLightComponent>(e, PointLightComponent{vec3(1.0f, 0.9f, 0.75f), 2.0f, 10.0f});
+    } else if (preset == "spotLight") {
+        PointLightComponent light{vec3(1.0f, 0.9f, 0.75f), 4.0f, 12.0f};
+        light.spotAngle = 45.0f;
+        w.add<PointLightComponent>(e, light);
+    } else if (preset == "reflectionProbe") {
+        w.add<ReflectionProbe>(e, ReflectionProbe{});
+    } else if (preset == "lightProbeVolume") {
+        w.add<LightProbeVolume>(e, LightProbeVolume{});
     }
     if (parent != kNullEntity && w.valid(parent)) w.setParent(e, parent, false);
     select(e);
@@ -589,6 +607,7 @@ void Editor::play() {
     scene->camera = settings.camera;
     if (m_playFromHere) preparePlayFromHere(*scene); // camera and PlayerStart at the view, before onEnter
     carryNavMeshIntoPlay(*this, *scene); // the baked navmesh (NavigationTools.cpp), before onEnter
+    carryBakedLightingIntoPlay(*this, *scene); // baked probes (LightingTools.cpp)
 
     m_mode = Mode::Play;
     m_undoMergeKey.clear();
@@ -788,6 +807,8 @@ void Editor::onFrame(float dt) {
     if (panels().audioMixer) drawAudioMixer(*this);
     updateNavigationTools(*this, dt); // background navmesh bake, loading the scene's baked navmesh
     if (panels().navigation) drawNavigationPanel(*this);
+    updateLightingTools(*this); // a running lighting bake, loading the scene's baked lighting
+    if (panels().lighting) drawLightingWindow(*this);
     drawProjectSettings(*this);
     updateBuild(*this); // streams a running build's output (the dialog may be closed)
     drawBuildDialog(*this);
@@ -858,6 +879,7 @@ bool Editor::onRender(Renderer& renderer, float alpha) {
     applyAnimationPreview(*this, false);
     applyHidden(false);
     drawNavMeshPreview(*this, renderer); // NavigationTools.cpp: the navmesh and the test path
+    drawProbePreviews(*this, renderer);  // LightingTools.cpp: probe spheres
     if (m_prefs.physicsDebug) {
         // The edit world has no physics bodies: draw the shapes from the components.
         std::vector<DebugLine> lines;
