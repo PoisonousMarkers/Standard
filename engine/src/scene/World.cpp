@@ -3,6 +3,7 @@
 #include "animation/Animator.h"
 #include "particles/Particles.h"
 #include "render/Renderer.h"
+#include "terrain/Terrain.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -291,6 +292,12 @@ void World::render(Renderer& renderer, float alpha) {
             if (part.mesh->skinned()) renderer.drawSkinnedMesh(*part.mesh, world * part.transform, m, skin);
             else renderer.drawMesh(*part.mesh, world * part.transform, m);
         }
+    }
+
+    for (auto [e, t, terrain] : m_registry.view<Transform, Terrain>().each()) {
+        if (!terrain.visible || pendingDestroy(e)) continue;
+        terrain.ensureData();
+        renderer.drawTerrain(terrain, vec3(worldMatrix(e)[3]));
     }
 
     drawParticles(*this, renderer, alpha);

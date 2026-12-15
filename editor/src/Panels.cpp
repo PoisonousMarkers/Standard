@@ -106,7 +106,7 @@ void startRename(Editor& ed, Entity e) {
 
 void createMenuItems(HierarchyAction& action, Entity parent) {
     static const char* const kPresets[][2] = {
-        {"Empty", "empty"}, {"Cube", "cube"}, {"Sphere", "sphere"}, {"Plane", "plane"}, {"Light", "light"}};
+        {"Empty", "empty"}, {"Cube", "cube"}, {"Sphere", "sphere"}, {"Plane", "plane"}, {"Light", "light"}, {"Terrain", "terrain"}};
     for (const auto& p : kPresets)
         if (ImGui::MenuItem(p[0])) {
             action = {};
@@ -487,7 +487,8 @@ void applyHierarchyAction(Editor& ed) {
     case HierarchyAction::None:
         break;
     case HierarchyAction::Create:
-        ed.createEntity(a.text, world.valid(a.entity) ? a.entity : kNullEntity);
+        if (a.text == "terrain") ed.runCommand("entity.create.terrain"); // TerrainTools.cpp
+        else ed.createEntity(a.text, world.valid(a.entity) ? a.entity : kNullEntity);
         break;
     case HierarchyAction::Duplicate:
         ed.duplicateSelection();

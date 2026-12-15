@@ -75,6 +75,18 @@ struct RigidBody {
 struct CollisionGeometry {
     std::vector<vec3> points;
     std::vector<u32> indices; // triangle list (Mesh only)
+    // HeightField only: heightSamples x heightSamples heights in metres, row by row along
+    // +Z, heightCell apart, starting at the entity position; plus upright capsules standing
+    // on it (tree trunks). Built by the Terrain component (terrain/Terrain.h).
+    std::vector<float> heights;
+    int heightSamples = 0;
+    vec2 heightCell{1.0f};
+    struct Capsule {
+        vec3 base{0.0f}; // local position of the foot
+        float radius = 0.3f;
+        float height = 2.0f;
+    };
+    std::vector<Capsule> capsules;
     // Where the points came from, so scene files can save a reference and rebuild
     // them on load: "mesh:<MeshLibrary name>" or "model:<asset path of a .glb/.gltf>".
     // Empty for points built in code, which are not saved.
@@ -84,7 +96,7 @@ struct CollisionGeometry {
 // Shape of a RigidBody, in the entity's local space: it moves, rotates and scales
 // with the Transform (a sphere or capsule uses the largest scale component).
 struct CollisionShape {
-    enum class Type { Box, Sphere, Capsule, ConvexHull, Mesh };
+    enum class Type { Box, Sphere, Capsule, ConvexHull, Mesh, HeightField };
     Type type = Type::Box;
     vec3 halfExtents{0.5f}; // Box (0.5 matches primitives::cube() at scale 1)
     float radius = 0.5f;    // Sphere, Capsule
@@ -102,6 +114,9 @@ struct CollisionShape {
     // Exact triangles, for Static (or Kinematic) level geometry. A Dynamic body
     // cannot use a triangle mesh: it falls back to the convex hull, with a warning.
     static CollisionShape mesh(const MeshData& mesh);
+    // A height field (CollisionGeometry::heights), for Static bodies: what a Terrain uses.
+    // The entity's scale is ignored.
+    static CollisionShape heightField(std::shared_ptr<const CollisionGeometry> geometry);
 
     // The same from a named mesh or a model file. These remember where the points
     // came from (CollisionGeometry::source), so the shape survives a scene save/load.

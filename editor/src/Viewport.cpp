@@ -7,6 +7,7 @@
 #include "LightingTools.h"
 #include "SnapTools.h"
 #include "TimelinePanel.h"
+#include "TerrainTools.h"
 #include "GameplayWidgets.h"
 #include "ParticleWidgets.h"
 #include "physics/PhysicsComponents.h"
@@ -613,6 +614,7 @@ void Editor::updateViewportCamera(float dt) {
         cam.rotation = math::fromYawPitch(v.yaw, v.pitch);
         cam.position = v.pivot - cam.forward() * dist;
     } else if (v.hovered) {
+        terrainToolWheel(*this); // Ctrl / Shift + wheel belong to the terrain brush while its tool is on
         cam.rotation = math::fromYawPitch(v.yaw, v.pitch);
         Projector pj;
         pj.view = cam.view();
@@ -794,6 +796,7 @@ void drawViewport(Editor& ed) {
                             [&](const vec3& a, const vec3& b, ImU32 c, float t) { pj.line(dl, a, b, c, t); }};
     if (editing && v.showAudio) drawAudioGizmos(ed, dl, gp, 9.0f * v.iconScale * ui);
     if (editing) drawNavPathOverlay(ed, dl, gp, pos);
+    if (editing) drawTerrainToolOverlay(ed, dl, gp); // the brush circle (TerrainTools.cpp)
 
     // Bones of the selected skinned models (and the animation preview's), over everything.
     if (editing && v.showBones) {
@@ -1062,7 +1065,10 @@ void drawViewport(Editor& ed) {
     // (Ctrl / Shift adds). Alt+drag orbits and a press on the gizmo belongs to it.
     ImGuizmo::Enable(true);
     const bool onGizmo = (gizmoShown && (ImGuizmo::IsOver() || ImGuizmo::IsUsing())) || lightingBusy;
-    if (editing && v.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt && !onGizmo && !pathClick) {
+    // Terrain tool (TerrainTools.cpp): while it is on, the left button paints instead of selecting.
+    const bool terrainClick = editing && terrainToolViewport(ed, pj.ray({io.MousePos.x, io.MousePos.y}),
+                                                             v.hovered && !io.KeyAlt && !onGizmo && !v.flying && !v.orbiting);
+    if (editing && v.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt && !onGizmo && !pathClick && !terrainClick) {
         ImVec2 m = ImGui::GetMousePos();
         v.pressed = true;
         v.marquee = false;

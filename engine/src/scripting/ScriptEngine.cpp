@@ -13,6 +13,8 @@
 #include "physics/PhysicsWorld.h"
 #include "render/MeshLibrary.h"
 #include "save/SaveSystem.h"
+#include "terrain/Terrain.h"
+#include "terrain/TerrainTools.h"
 #include "scene/Components.h"
 #include "ui/UiContext.h"
 #include "ui/UiDocument.h"
@@ -649,6 +651,139 @@ int l_timeNow(lua_State* L) {
 
 int l_timeDt(lua_State* L) {
     lua_pushnumber(L, state(L).dt);
+    return 1;
+}
+
+// --- terrain --------------------------------------------------------------------
+// Positions are world space; either a vec3 (y ignored) or x, z numbers.
+
+// Reads "pos" or "x, z" starting at idx; returns the index after it.
+int checkTerrainXZ(lua_State* L, int idx, float& x, float& z) {
+    if (lua_isvector(L, idx)) {
+        const vec3 p = checkVec3(L, idx);
+        x = p.x;
+        z = p.z;
+        return idx + 1;
+    }
+    x = static_cast<float>(luaL_checknumber(L, idx));
+    z = static_cast<float>(luaL_checknumber(L, idx + 1));
+    return idx + 2;
+}
+
+// The terrain under a position and a brush in its local space; false if there is none.
+bool terrainBrushAt(lua_State* L, float x, float z, float radius, float strength, TerrainData*& data, TerrainBrush& brush, vec3& origin) {
+    World& world = state(L).world;
+    const Entity e = terrain::findAt(world, x, z);
+    if (e == kNullEntity) return false;
+    origin = terrain::origin(world, e);
+    data = &world.get<Terrain>(e).ensureData();
+    brush.center = vec2(x - origin.x, z - origin.z);
+    brush.radius = radius;
+    brush.strength = strength;
+    return true;
+}
+
+// terrain.height(pos) / terrain.height(x, z) -> ground height (world y), or nil off the terrain
+int l_terrainHeight(lua_State* L) {
+    float x = 0.0f, z = 0.0f;
+    checkTerrainXZ(L, 1, x, z);
+    World& world = state(L).world;
+    if (terrain::findAt(world, x, z) == kNullEntity) lua_pushnil(L);
+    else lua_pushnumber(L, terrain::height(world, x, z));
+    return 1;
+}
+
+// terrain.normal(pos) / terrain.normal(x, z) -> surface normal (straight up off the terrain)
+int l_terrainNormal(lua_State* L) {
+    float x = 0.0f, z = 0.0f;
+    checkTerrainXZ(L, 1, x, z);
+    pushVec3(L, terrain::normal(state(L).world, x, z));
+    return 1;
+}
+
+// terrain.layer(pos) / terrain.layer(x, z) -> index of the material layer that dominates there, or nil
+int l_terrainLayer(lua_State* L) {
+    float x = 0.0f, z = 0.0f;
+    checkTerrainXZ(L, 1, x, z);
+    World& world = state(L).world;
+    const Entity e = terrain::findAt(world, x, z);
+    if (e == kNullEntity) {
+        lua_pushnil(L);
+        return 1;
+    }
+    const vec3 o = terrain::origin(world, e);
+    lua_pushinteger(L, world.get<Terrain>(e).ensureData().dominantLayer(x - o.x, z - o.z));
+    return 1;
+}
+
+// terrain.raycast(origin, direction, maxDistance?) -> nil, or {entity, point, normal, distance}
+int l_terrainRaycast(lua_State* L) {
+    const vec3 origin = checkVec3(L, 1);
+    vec3 dir = checkVec3(L, 2);
+    if (glm::length(dir) < 1.0e-6f) luaL_error(L, "terrain.raycast: direction is zero");
+    dir = glm::normalize(dir);
+    const terrain::TerrainHit hit = terrain::raycast(state(L).world, {origin, dir}, static_cast<float>(luaL_optnumber(L, 3, 1000.0)));
+    if (!hit) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_createtable(L, 0, 4);
+    pushEntity(L, hit.entity);
+    lua_setfield(L, -2, "entity");
+    pushVec3(L, hit.point);
+    lua_setfield(L, -2, "point");
+    pushVec3(L, hit.normal);
+    lua_setfield(L, -2, "normal");
+    lua_pushnumber(L, hit.distance);
+    lua_setfield(L, -2, "distance");
+    return 1;
+}
+
+// terrain.raise(pos, radius, amount) -> true if a terrain was changed. amount in metres (negative digs).
+int l_terrainRaise(lua_State* L) {
+    const vec3 p = checkVec3(L, 1);
+    TerrainData* data = nullptr;
+    TerrainBrush brush;
+    vec3 origin;
+    const bool ok = terrainBrushAt(L, p.x, p.z, static_cast<float>(luaL_checknumber(L, 2)), 1.0f, data, brush, origin);
+    if (ok) terrain::raise(*data, brush, static_cast<float>(luaL_checknumber(L, 3)));
+    lua_pushboolean(L, ok);
+    return 1;
+}
+
+// terrain.smooth(pos, radius, strength?)
+int l_terrainSmooth(lua_State* L) {
+    const vec3 p = checkVec3(L, 1);
+    TerrainData* data = nullptr;
+    TerrainBrush brush;
+    vec3 origin;
+    const bool ok = terrainBrushAt(L, p.x, p.z, static_cast<float>(luaL_checknumber(L, 2)), static_cast<float>(luaL_optnumber(L, 3, 1.0)), data, brush, origin);
+    if (ok) terrain::smooth(*data, brush);
+    lua_pushboolean(L, ok);
+    return 1;
+}
+
+// terrain.flatten(pos, radius, strength?) : toward the height of pos.y (world)
+int l_terrainFlatten(lua_State* L) {
+    const vec3 p = checkVec3(L, 1);
+    TerrainData* data = nullptr;
+    TerrainBrush brush;
+    vec3 origin;
+    const bool ok = terrainBrushAt(L, p.x, p.z, static_cast<float>(luaL_checknumber(L, 2)), static_cast<float>(luaL_optnumber(L, 3, 1.0)), data, brush, origin);
+    if (ok) terrain::flatten(*data, brush, p.y - origin.y);
+    lua_pushboolean(L, ok);
+    return 1;
+}
+
+// terrain.paint(pos, radius, layer, strength?) : layer is the material layer index (from 0)
+int l_terrainPaint(lua_State* L) {
+    const vec3 p = checkVec3(L, 1);
+    TerrainData* data = nullptr;
+    TerrainBrush brush;
+    vec3 origin;
+    const bool ok = terrainBrushAt(L, p.x, p.z, static_cast<float>(luaL_checknumber(L, 2)), static_cast<float>(luaL_optnumber(L, 4, 1.0)), data, brush, origin);
+    if (ok) terrain::paint(*data, brush, static_cast<int>(luaL_checkinteger(L, 3)));
+    lua_pushboolean(L, ok);
     return 1;
 }
 
@@ -1497,6 +1632,9 @@ void ScriptEngine::Impl::open() {
                                     {"stop", l_navStop},
                                     {"velocity", l_navVelocity},
                                     {nullptr, nullptr}};
+    static const luaL_Reg kTerrain[] = {{"height", l_terrainHeight}, {"normal", l_terrainNormal},   {"layer", l_terrainLayer},
+                                        {"raycast", l_terrainRaycast}, {"raise", l_terrainRaise},  {"smooth", l_terrainSmooth},
+                                        {"flatten", l_terrainFlatten}, {"paint", l_terrainPaint}, {nullptr, nullptr}};
     static const luaL_Reg kAudio[] = {{"play", l_audioPlay},
                                       {"play3D", l_audioPlay3D},
                                       {"stop", l_audioStop},
@@ -1562,7 +1700,8 @@ void ScriptEngine::Impl::open() {
     luaL_register(L, "nav", kNav);
     luaL_register(L, "save", kSave);
     luaL_register(L, "cutscene", kCutscene);
-    lua_pop(L, 11);
+    luaL_register(L, "terrain", kTerrain);
+    lua_pop(L, 12);
 
     openUiLibrary(L);
 

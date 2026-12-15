@@ -796,6 +796,7 @@ void physicsShapeLines(World& w, std::vector<DebugLine>& out) {
             sink.circle(bottom, az, ay, r, c, 10, math::kPi, math::kTau);
             break;
         }
+        case CollisionShape::Type::HeightField: break; // a terrain: it is its own picture
         case CollisionShape::Type::ConvexHull:
         case CollisionShape::Type::Mesh: {
             const CollisionGeometry* geo = shape.geometry.get();
