@@ -5,6 +5,7 @@
 #include "physics/PhysicsWorld.h"
 #include "render/MeshLibrary.h"
 #include "render/Renderer.h"
+#include "terrain/Terrain.h"
 #include <DetourAlloc.h>
 #include <DetourCommon.h>
 #include <DetourCrowd.h>
@@ -599,6 +600,12 @@ void Navigation::trackStatics() {
     for (const auto& [e, b] : im.statics)
         if (!now.count(e)) markDirty(b);
     im.statics = std::move(now);
+    // A sculpted terrain keeps its bounds: it reports the areas whose heights changed.
+    for (auto [e, terrain] : m_world->view<Terrain>().each()) {
+        (void)e;
+        for (const AABB& area : terrain.navDirty) markDirty(area);
+        terrain.navDirty.clear();
+    }
 }
 
 u32 Navigation::addBoxObstacle(const vec3& center, const vec3& halfExtents, float yawRadians) {

@@ -9,6 +9,7 @@
 #include "render/MeshLibrary.h"
 #include "scene/Components.h"
 #include "scripting/Script.h"
+#include "terrain/Terrain.h"
 #include <charconv>
 #include <cmath>
 #include <nlohmann/json.hpp>
@@ -542,7 +543,7 @@ void registerBuiltinComponents() {
     auto shapeBuilder = reflect<CollisionShape>("CollisionShape");
     shapeBuilder
         .category("Physics")
-        .field("Type", &CollisionShape::type, enumNames({"Box", "Sphere", "Capsule", "ConvexHull", "Mesh"}))
+        .field("Type", &CollisionShape::type, enumNames({"Box", "Sphere", "Capsule", "ConvexHull", "Mesh", "HeightField"}))
         .field("Half Extents", &CollisionShape::halfExtents, {.min = 0, .max = 1000, .speed = 0.01f, .tooltip = "Box only; multiplied by the entity scale"})
         .field("Radius", &CollisionShape::radius, {.min = 0, .max = 1000, .speed = 0.01f, .tooltip = "Sphere and capsule"})
         .field("Half Height", &CollisionShape::halfHeight, {.min = 0, .max = 1000, .speed = 0.01f, .tooltip = "Capsule: half the cylinder part"})
@@ -604,6 +605,7 @@ void registerBuiltinComponents() {
     reflect<Script>("Script").category("Gameplay").field(
         "Path", &Script::path, {.tooltip = "Luau file relative to the assets folder, e.g. scripts/door.luau"});
 
+    terrain::registerComponents(); // Terrain (terrain/Terrain.cpp)
     registerAudioComponents(); // AudioListener, AudioSource, ReverbZone (audio/AudioComponents.cpp)
 }
 
