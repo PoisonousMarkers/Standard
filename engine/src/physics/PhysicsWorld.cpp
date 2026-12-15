@@ -1,4 +1,5 @@
 #include "physics/JoltInternal.h"
+#include "terrain/Terrain.h"
 #include "core/Log.h"
 #include "core/Profile.h"
 #include "assets/Assets.h"
@@ -12,13 +13,16 @@
 #include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/TransformedShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/ScaledShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/RegisterTypes.h>
 
 #include <algorithm>
@@ -128,6 +132,13 @@ CollisionShape CollisionShape::convexHull(const MeshData& mesh) {
     points.reserve(mesh.vertices.size());
     for (const Vertex& v : mesh.vertices) points.push_back(v.position);
     return convexHull(std::move(points));
+}
+
+CollisionShape CollisionShape::heightField(std::shared_ptr<const CollisionGeometry> geometry) {
+    CollisionShape s;
+    s.type = Type::HeightField;
+    s.geometry = std::move(geometry);
+    return s;
 }
 
 CollisionShape CollisionShape::mesh(const MeshData& mesh) {
@@ -433,6 +444,39 @@ JPH::RefConst<JPH::Shape> PhysicsWorld::Impl::makeShape(const CollisionShape& de
         if (shape && signedScale(scale) != vec3(1.0f)) shape = new JPH::ScaledShape(shape, toJolt(signedScale(scale)));
         break;
     }
+    case CollisionShape::Type::HeightField: {
+        // Not cached: a terrain replaces its geometry whenever it is sculpted.
+        const CollisionGeometry* g = desc.geometry.get();
+        const int n = g ? g->heightSamples : 0;
+        if (n < 4 || g->heights.size() < static_cast<size_t>(n) * static_cast<size_t>(n)) break;
+        if (dynamic) SD_WARN("Physics: a height field must be Static");
+        JPH::HeightFieldShapeSettings settings(g->heights.data(), JPH::Vec3::sZero(), JPH::Vec3(g->heightCell.x, 1.0f, g->heightCell.y),
+                                               static_cast<JPH::uint32>(n));
+        settings.mBlockSize = 4;
+        settings.mBitsPerSample = 8;
+        settings.SetEmbedded();
+        JPH::ShapeSettings::ShapeResult result = settings.Create();
+        if (!result.IsValid()) {
+            SD_ERROR("Physics: height field failed: {}", result.GetError().c_str());
+            break;
+        }
+        shape = result.Get();
+        if (!g->capsules.empty()) {
+            JPH::StaticCompoundShapeSettings compound;
+            compound.SetEmbedded();
+            compound.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), shape);
+            for (const CollisionGeometry::Capsule& c : g->capsules) {
+                const float radius = std::max(c.radius, 0.02f);
+                const float halfHeight = std::max(c.height * 0.5f - radius, 0.01f);
+                compound.AddShape(toJolt(c.base + vec3(0.0f, halfHeight + radius, 0.0f)), JPH::Quat::sIdentity(),
+                                  new JPH::CapsuleShape(halfHeight, radius));
+            }
+            JPH::ShapeSettings::ShapeResult both = compound.Create();
+            if (both.IsValid()) shape = both.Get();
+            else SD_ERROR("Physics: terrain colliders failed: {}", both.GetError().c_str());
+        }
+        return shape; // no offset, no scale
+    }
     }
     if (!shape) shape = new JPH::BoxShape(toJolt(vec3(0.5f) * s), 0.0f); // failed hull/mesh: stay usable
     const vec3 offset = desc.offset * scale;
@@ -532,6 +576,7 @@ PhysicsWorld::PhysicsWorld(World& world) : m_world(&world) {
     reg.on_destroy<CollisionShape>().connect<&PhysicsWorld::onComponentRemoved>(*this);
     reg.on_destroy<Transform>().connect<&PhysicsWorld::onComponentRemoved>(*this);
     reg.on_construct<PhysicsJoint>().connect<&PhysicsWorld::onComponentAdded>(*this);
+    reg.on_construct<Terrain>().connect<&PhysicsWorld::onComponentAdded>(*this); // gets a height field body at the next sync
     reg.on_destroy<PhysicsJoint>().connect<&PhysicsWorld::onJointRemoved>(*this);
 }
 
@@ -539,6 +584,7 @@ PhysicsWorld::~PhysicsWorld() {
     entt::registry& reg = m_world->registry();
     reg.on_construct<RigidBody>().disconnect(this);
     reg.on_construct<CollisionShape>().disconnect(this);
+    reg.on_construct<Terrain>().disconnect(this);
     reg.on_destroy<RigidBody>().disconnect(this);
     reg.on_destroy<CollisionShape>().disconnect(this);
     reg.on_destroy<Transform>().disconnect(this);
@@ -592,6 +638,7 @@ void PhysicsWorld::setLayerCollisionMatrix(const std::array<u32, 32>& matrix) {
 void PhysicsWorld::sync() { syncBodies(0.0f, false); }
 
 void PhysicsWorld::syncBodies(float dt, bool full) {
+    terrain::syncColliders(*m_world); // terrains keep their height field bodies up to date
     auto view = m_world->registry().view<Transform, RigidBody, CollisionShape>();
     m_dirty = false;
     if (!m_impl && view.begin() == view.end()) return; // no physics in this world: stay unallocated
@@ -843,16 +890,19 @@ bool PhysicsWorld::bodyTriangles(Entity e, std::vector<vec3>& out) const {
     JPH::BodyLockRead lock(m_impl->system.GetBodyLockInterfaceNoLock(), rec->id);
     if (!lock.Succeeded()) return false;
     const JPH::Body& body = lock.GetBody();
-    const JPH::Shape* shape = body.GetShape();
-    JPH::Shape::GetTrianglesContext context;
-    shape->GetTrianglesStart(context, JPH::AABox::sBiggest(), JPH::Vec3(body.GetCenterOfMassPosition()),
-                             body.GetRotation(), JPH::Vec3::sOne());
+    // Leaf shapes one by one: a compound (terrain plus tree trunks) cannot list its own triangles.
+    JPH::AllHitCollisionCollector<JPH::TransformedShapeCollector> leaves;
+    body.GetTransformedShape().CollectTransformedShapes(JPH::AABox::sBiggest(), leaves);
     constexpr int kBatch = JPH::Shape::cGetTrianglesMinTrianglesRequested * 4;
     std::vector<JPH::Float3> verts(static_cast<size_t>(kBatch) * 3);
-    for (;;) {
-        const int n = shape->GetTrianglesNext(context, kBatch, verts.data());
-        if (n <= 0) break;
-        for (size_t i = 0; i < static_cast<size_t>(n) * 3; ++i) out.emplace_back(verts[i].x, verts[i].y, verts[i].z);
+    for (const JPH::TransformedShape& leaf : leaves.mHits) {
+        JPH::Shape::GetTrianglesContext context;
+        leaf.GetTrianglesStart(context, JPH::AABox::sBiggest(), JPH::RVec3::sZero());
+        for (;;) {
+            const int n = leaf.GetTrianglesNext(context, kBatch, verts.data());
+            if (n <= 0) break;
+            for (size_t i = 0; i < static_cast<size_t>(n) * 3; ++i) out.emplace_back(verts[i].x, verts[i].y, verts[i].z);
+        }
     }
     return true;
 }

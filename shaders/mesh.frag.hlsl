@@ -1,13 +1,23 @@
 // Physically based forward lighting (metal/roughness, GGX), HDR output.
 // Compiled twice: as the lit shader, and with PREPASS defined (prepass.frag.hlsl) to write
-// normals + roughness + metallic for SSAO and SSR.
+// normals + roughness + metallic for SSAO and SSR. Variants: PROBE (probe.frag.hlsl),
+// TERRAIN (terrain*.frag.hlsl: the surface comes from terrain_surface.hlsli) and FOLIAGE
+// (foliage*.frag.hlsl: grass, lit the same from both sides).
 #include "frame.hlsli"
 
+#ifdef TERRAIN
+SD_TEXTURE2D(SplatMap0, 0);          // weights of layers 0-3
+SD_TEXTURE2D(SplatMap1, 1);          // weights of layers 4-7
+SD_TEXTURE2DARRAY(LayerAlbedo, 2);   // rgb albedo, a height
+SD_TEXTURE2DARRAY(LayerNormal, 3);   // rgb tangent normal, a roughness
+SD_TEXTURE2D(TerrainHeight, 4);      // r = height / height scale
+#else
 SD_TEXTURE2D(AlbedoMap, 0);
 SD_TEXTURE2D(NormalMap, 1);
 SD_TEXTURE2D(MetalRoughMap, 2);
 SD_TEXTURE2D(OcclusionMap, 3);
 SD_TEXTURE2D(EmissiveMap, 4);
+#endif
 #if defined(PROBE)
 // Reflection probe capture (probe.frag.hlsl): no screen-space inputs.
 SD_TEXTURECUBEARRAY(ShadowMaps, 5);
@@ -120,6 +130,9 @@ TileSample makeTileSample(float2 uv, float amount) {
                    name.SampleGrad(name##Sampler, (t).uvB, (t).dx, (t).dy), (t).w)               \
             : SAMPLE(name, uv))
 
+#ifdef TERRAIN
+#include "terrain_surface.hlsli"
+#else
 Surface readSurface(PSInput input) {
     Surface s;
     TileSample tile = makeTileSample(input.uv, input.variation.x);
@@ -132,7 +145,9 @@ Surface readSurface(PSInput input) {
     s.emissive = input.emissive.rgb;
 
     float3 n = normalize(input.normal);
-#ifdef PROBE
+#if defined(FOLIAGE)
+    // Grass blades are lit the same from both sides (the vertex shader leans the normal up).
+#elif defined(PROBE)
     // Cube face projections mirror the image, which swaps front and back faces.
     if (input.frontFace) n = -n;
 #else
@@ -201,6 +216,7 @@ Surface readSurface(PSInput input) {
     s.roughness = clamp(sqrt(sqrt(a2)), 0.045, 1.0);
     return s;
 }
+#endif // !TERRAIN
 
 #ifdef PREPASS
 
@@ -210,6 +226,9 @@ struct PrepassOutput {
 };
 
 PrepassOutput main(PSInput input) {
+#ifdef TERRAIN
+    input.normal = terrainNormal(input.worldPos);
+#endif
     Surface s = readSurface(input);
     PrepassOutput o;
     o.normals = float4(encodeNormal(s.normal), s.roughness, s.metallic);
@@ -437,6 +456,9 @@ float contactShadow(float3 P, float3 N, float3 L, float noise) {
 }
 
 float4 main(PSInput input) : SV_Target0 {
+#ifdef TERRAIN
+    input.normal = terrainNormal(input.worldPos);  // the vertex shader has none; shadows bias along it
+#endif
     Surface s = readSurface(input);
     int dbg = (int)Options2.z;
     if (dbg == 8) {  // lighting only: every surface a neutral grey clay

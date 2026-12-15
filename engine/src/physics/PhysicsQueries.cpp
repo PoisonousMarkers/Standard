@@ -6,6 +6,7 @@
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
+#include <Jolt/Physics/Collision/TransformedShape.h>
 #include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
@@ -272,29 +273,33 @@ void PhysicsWorld::debugLines(std::vector<DebugLine>& out) const {
             break;
         }
         case CollisionShape::Type::ConvexHull:
+        case CollisionShape::Type::HeightField:
         case CollisionShape::Type::Mesh: {
             // The exact Jolt shape (hull faces or mesh triangles), capped for huge meshes.
             JPH::BodyLockRead lock(im.system.GetBodyLockInterfaceNoLock(), rec.id);
             if (!lock.Succeeded()) break;
             const JPH::Body& body = lock.GetBody();
-            const JPH::Shape* jshape = body.GetShape();
-            JPH::Shape::GetTrianglesContext ctx;
-            jshape->GetTrianglesStart(ctx, JPH::AABox::sBiggest(), JPH::Vec3(body.GetCenterOfMassPosition()), body.GetRotation(),
-                                      JPH::Vec3::sOne());
+            JPH::AllHitCollisionCollector<JPH::TransformedShapeCollector> leaves;
+            body.GetTransformedShape().CollectTransformedShapes(JPH::AABox::sBiggest(), leaves);
             JPH::Float3 tri[3 * JPH::Shape::cGetTrianglesMinTrianglesRequested];
             int total = 0;
-            for (;;) {
-                const int n = jshape->GetTrianglesNext(ctx, JPH::Shape::cGetTrianglesMinTrianglesRequested, tri);
-                if (n <= 0) break;
-                for (int i = 0; i < n; ++i) {
-                    const vec3 a(tri[i * 3].x, tri[i * 3].y, tri[i * 3].z);
-                    const vec3 b(tri[i * 3 + 1].x, tri[i * 3 + 1].y, tri[i * 3 + 1].z);
-                    const vec3 d(tri[i * 3 + 2].x, tri[i * 3 + 2].y, tri[i * 3 + 2].z);
-                    sink.line(a, b, c);
-                    sink.line(b, d, c);
-                    sink.line(d, a, c);
+            for (const JPH::TransformedShape& leaf : leaves.mHits) {
+                JPH::Shape::GetTrianglesContext ctx;
+                leaf.GetTrianglesStart(ctx, JPH::AABox::sBiggest(), JPH::RVec3::sZero());
+                for (;;) {
+                    const int n = leaf.GetTrianglesNext(ctx, JPH::Shape::cGetTrianglesMinTrianglesRequested, tri);
+                    if (n <= 0) break;
+                    for (int i = 0; i < n; ++i) {
+                        const vec3 a(tri[i * 3].x, tri[i * 3].y, tri[i * 3].z);
+                        const vec3 b(tri[i * 3 + 1].x, tri[i * 3 + 1].y, tri[i * 3 + 1].z);
+                        const vec3 d(tri[i * 3 + 2].x, tri[i * 3 + 2].y, tri[i * 3 + 2].z);
+                        sink.line(a, b, c);
+                        sink.line(b, d, c);
+                        sink.line(d, a, c);
+                    }
+                    total += n;
+                    if (total >= 4000) break;
                 }
-                total += n;
                 if (total >= 4000) break;
             }
             break;

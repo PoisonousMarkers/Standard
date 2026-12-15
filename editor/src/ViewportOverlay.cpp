@@ -3,6 +3,7 @@
 #include "ViewportOverlay.h"
 #include "AnimationPreview.h"
 #include "ParticleWidgets.h"
+#include "TerrainTools.h"
 #include "Theme.h"
 #include <algorithm>
 #include <array>
@@ -271,6 +272,8 @@ bool drawViewportToolbar(Editor& ed, ImVec2 pos, ImVec2 size) {
                           "Snap to surface: moving with the gizmo drops the selection onto what is under the cursor\n"
                           "(hold Ctrl+Shift while dragging for the same). Drop to floor: End"))
             v.surfaceSnap = !v.surfaceSnap;
+        ImGui::SameLine();
+        drawTerrainToolbarButton(ed); // TerrainTools.cpp
         ImGui::SameLine();
     }
     if (overlayButton(ICON_FA_GAUGE_HIGH "##stats", v.showStats, "Frame stats: FPS, draw calls, triangles")) v.showStats = !v.showStats;

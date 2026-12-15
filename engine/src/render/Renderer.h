@@ -43,6 +43,8 @@ class AssetWatcher;
 class RenderPipeline;
 class AsyncLoader;
 struct ModelData;
+struct Terrain;
+class TerrainRenderer;
 
 // Metal/roughness PBR material (glTF 2.0 model). Colours are sRGB.
 // Alpha < 1 draws the mesh as transparent (sorted, no depth write).
@@ -347,6 +349,10 @@ public:
     // mesh or no matrices this is drawMesh.
     void drawSkinnedMesh(const Mesh& mesh, const mat4& model, const Material& material,
                          std::span<const mat4> skinMatrices);
+    // Draw a terrain (terrain/Terrain.h) with its corner at `origin`: chunked level of
+    // detail, layered materials, grass and mesh foliage, in every pass (World::render does
+    // this for Terrain components). The terrain's data must stay alive until endFrame().
+    void drawTerrain(const Terrain& terrain, const vec3& origin);
     void addPointLight(const PointLight& light);
     // Baked lighting (render/BakedLighting.h): cube maps of the local reflection probes
     // and the light probe volume. Kept until replaced (nullptr = none); uploaded to the
@@ -456,6 +462,7 @@ public:
 
 private:
     friend struct RendererHotReload; // render/AssetReload.cpp
+    friend class TerrainRenderer;    // render/TerrainRenderer.cpp
     // GPU part of loadModel: meshes and textures of `data` into `model` (which has no parts yet).
     void buildModel(const std::string& assetPath, ModelData& data, Model& model);
     struct InstanceData {
@@ -758,6 +765,7 @@ private:
     GpuFrameTiming m_gpuFrame;
 
     MeshLibrary m_meshes;
+    std::unique_ptr<TerrainRenderer> m_terrain; // terrains submitted this frame and their GPU data
     ivec2 m_viewportSize{0, 0};
     UiPass m_uiPass;
     struct Retired {

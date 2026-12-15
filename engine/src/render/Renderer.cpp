@@ -8,6 +8,7 @@
 #include "render/AssetReload.h"
 #include "render/Color.h"
 #include "render/Model.h"
+#include "render/TerrainRenderer.h"
 #include "rhi/GpuDevice.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -140,6 +141,7 @@ Renderer::Renderer(GpuDevice& device)
 
     m_white = createTexture(Image::solid(255, 255, 255), true, false);
     m_flatNormal = createTexture(Image::solid(128, 128, 255), false, false);
+    m_terrain = std::make_unique<TerrainRenderer>(*this);
 }
 
 Renderer::~Renderer() {
@@ -147,6 +149,7 @@ Renderer::~Renderer() {
     m_async.reset(); // waits for decode jobs; their uploads are dropped
     SDL_GPUDevice* dev = m_device.handle();
     SDL_WaitForGPUIdle(dev);
+    m_terrain.reset();
     m_meshes.clear();
     for (const Retired& r : m_retired) SDL_ReleaseGPUTexture(dev, r.texture);
     m_white.reset();
@@ -929,6 +932,12 @@ void Renderer::beginFrame(const Camera& camera, const Environment& env) {
     m_lineVertices.clear();
     m_localProbes.clear();
     m_localVolumes.clear();
+    m_terrain->beginFrame();
+}
+
+void Renderer::drawTerrain(const Terrain& terrain, const vec3& origin) {
+    SD_ASSERT(m_inFrame, "drawTerrain outside beginFrame/endFrame");
+    m_terrain->submit(terrain, origin);
 }
 
 Renderer::InstanceData Renderer::makeInstance(const mat4& model, const Material& material) {
@@ -1345,6 +1354,8 @@ void Renderer::endFrame() {
         }
         SDL_EndGPUCopyPass(copy);
     }
+
+    m_terrain->prepare(cmd); // height / weight uploads and chunk selection
 
     // --- The frame ---
     setupCascades(opaqueBatches);
