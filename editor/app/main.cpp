@@ -25,6 +25,7 @@
 // Scripts, animation and materials: --script-demo (a scripted entity selected, script errors in the
 // console), --anim-demo CLIP [--anim-time SECONDS] (the figure previews a clip; with a time, paused
 // there), --material-demo (a textured sphere selected).
+// Terrain: --terrain-demo (a generated, painted terrain with foliage; the Terrain tool is on).
 // Play tools: --play-here N (Play from Here after N frames), --pause-at N, --keep NAMES (mark them Keep
 // Changes once playing), --time-scale X. --history (a few undo steps, two undone, History panel shown),
 // --project-settings General|Input|Physics|Rendering [--bind-capture ACTION], --build-dialog, --build-demo
@@ -51,6 +52,7 @@
 #include "AudioTools.h"
 #include "NavigationTools.h"
 #include "SnapTools.h"
+#include "TerrainTools.h"
 #include "BuildDialog.h"
 #include "ProjectSettingsPanel.h"
 #include "MaterialEditor.h"
@@ -488,6 +490,43 @@ void buildPhysicsDemo(editor::Editor& ed) {
     body("Platform", {-1.0f, 0.15f, 4.2f}, {1.5f, 0.3f, 1.0f}, "cube", RigidBody::kinematic(), CollisionShape::box(vec3(0.5f)), 0xc9a46b);
     ed.markDirty();
     ed.select(door);
+}
+
+// --terrain-demo: hills with rock on the slopes, grass and trees, and the Terrain tool on.
+void buildTerrainDemo(editor::Editor& ed) {
+    const Entity e = editor::createTerrain(ed);
+    if (e == kNullEntity) return;
+    editor::editTerrain(ed, e, "Generate Terrain", [](Terrain& t, TerrainData& data) {
+        terrain::generateFbm(data, {.seed = 5, .frequency = 0.018f, .amplitude = 0.7f});
+        const terrain::TerrainPaintRule rules[] = {{.layer = 2, .maxHeight = 9.0f, .blend = 2.0f, .noise = 0.3f},
+                                                   {.layer = 1, .minSlope = 27.0f, .blend = 6.0f, .noise = 0.2f}};
+        terrain::autoPaint(data, rules);
+        FoliageLayer grass;
+        grass.density = 1.2f;
+        grass.layerMask = 1u;
+        FoliageLayer trees;
+        trees.name = "Pines";
+        trees.mesh = "builtin:tree";
+        trees.density = 0.012f;
+        trees.layerMask = 1u;
+        trees.cullDistance = 300.0f;
+        trees.collider = true;
+        t.foliage = {grass, trees};
+        terrain::scatterFoliage(data, 0, grass, 1);
+        terrain::scatterFoliage(data, 1, trees, 2);
+    });
+    // Daylight: the example scene is a foggy night.
+    Environment& env = ed.settings().environment;
+    env.fog = false;
+    env.sky = true;
+    env.sun = true;
+    env.sunDirection = glm::normalize(vec3(-0.5f, -0.65f, -0.4f));
+    env.sunIntensity = 3.0f;
+    env.ambient = color::hex(0x7f8fa8);
+    env.ambientIntensity = 0.6f;
+    editor::terrainTool().mode = editor::TerrainBrushMode::Raise;
+    editor::terrainTool().radius = 9.0f;
+    editor::setTerrainToolActive(ed, true);
 }
 
 // Scripted checks of the editor's commands (run with --self-test; exits 1 on failure).
@@ -1797,6 +1836,138 @@ void runSelfTest(editor::Editor& ed) {
         check(editor::Thumbnails::supports("blip.wav") && !editor::Thumbnails::supports("theme.ogg"), "sound thumbnails: WAV files get one");
     }
 
+    // --- Terrain: create, strokes as single undo steps, paint, foliage, the sidecar file ---
+    {
+        const int historyStart = ed.historyPosition();
+        const Entity created = editor::createTerrain(ed);
+        check(ed.world().valid(created) && ed.world().has<Terrain>(created) && !ed.world().get<Terrain>(created).path.empty() &&
+                  ed.historyPosition() == historyStart + 1,
+              "terrain: Create Terrain adds a terrain with a sidecar path as one undo step");
+        const vec3 mid = terrain::origin(ed.world(), created) + vec3(64.0f, 0.0f, 64.0f);
+        auto terrainEntity = [&] { return terrain::findAt(ed.world(), mid.x, mid.z); };
+        auto heightAt = [&] { return terrain::height(ed.world(), mid.x, mid.z, -1000.0f); };
+        auto layerAt = [&] {
+            const Entity t = terrainEntity();
+            if (t == kNullEntity) return -1;
+            const vec3 o = terrain::origin(ed.world(), t);
+            return ed.world().get<Terrain>(t).ensureData().dominantLayer(mid.x - o.x, mid.z - o.z);
+        };
+        auto stroke = [&](editor::TerrainBrushMode mode, int dabs) {
+            editor::terrainTool().mode = mode;
+            if (!editor::beginTerrainStroke(ed, terrainEntity())) return false;
+            for (int i = 0; i < dabs; ++i) editor::terrainStrokeDab(ed, mid + vec3(static_cast<float>(i) * 0.1f, 0.0f, 0.0f), 1.0f / 60.0f);
+            editor::endTerrainStroke(ed);
+            return true;
+        };
+        editor::TerrainToolState& tool = editor::terrainTool();
+        tool.radius = 10.0f;
+        tool.strength = 1.0f;
+        tool.falloff = 0.5f;
+        const float h0 = heightAt();
+        int position = ed.historyPosition();
+        const bool raised = stroke(editor::TerrainBrushMode::Raise, 40);
+        const float h1 = heightAt();
+        check(raised && h1 > h0 + 3.0f && ed.historyPosition() == position + 1 && ed.dirty(), "terrain: a raise stroke of 40 dabs is one undo step");
+        ed.undo();
+        check(std::abs(heightAt() - h0) < 0.01f, "terrain: undo restores the heights under the stroke");
+        ed.redo();
+        check(std::abs(heightAt() - h1) < 0.01f, "terrain: redo applies the stroke again");
+
+        tool.layer = 1;
+        position = ed.historyPosition();
+        stroke(editor::TerrainBrushMode::Paint, 40);
+        check(layerAt() == 1 && ed.historyPosition() == position + 1, "terrain: a paint stroke paints the layer");
+        stroke(editor::TerrainBrushMode::Smooth, 20);
+        const float h2 = heightAt();
+        check(h2 < h1 && ed.historyPosition() == position + 2, "terrain: a smooth stroke rounds the hill off");
+        ed.undo();
+        ed.undo();
+        check(std::abs(heightAt() - h1) < 0.01f && layerAt() == 0, "terrain: two undos step back through smooth and paint");
+        ed.redo();
+        ed.redo();
+        check(std::abs(heightAt() - h2) < 0.01f && layerAt() == 1, "terrain: two redos bring both back");
+
+        // Flatten to a picked height; a stroke that misses the terrain leaves no step.
+        tool.flattenPicked = true;
+        tool.flattenHeight = 2.0f;
+        stroke(editor::TerrainBrushMode::Flatten, 60);
+        const vec3 origin = terrain::origin(ed.world(), terrainEntity());
+        check(std::abs(heightAt() - (origin.y + 2.0f)) < 0.05f, "terrain: flatten reaches the picked height");
+        tool.flattenPicked = false;
+        position = ed.historyPosition();
+        tool.mode = editor::TerrainBrushMode::Raise;
+        editor::beginTerrainStroke(ed, terrainEntity());
+        editor::terrainStrokeDab(ed, mid + vec3(5000.0f, 0.0f, 0.0f), 1.0f / 60.0f);
+        editor::endTerrainStroke(ed);
+        check(ed.historyPosition() == position, "terrain: a stroke beside the terrain is no undo step");
+
+        // Foliage: a layer, a placing stroke, undo.
+        {
+            ed.recordUndo("Add Foliage Layer");
+            FoliageLayer bushes;
+            bushes.name = "Bushes";
+            bushes.mesh = "builtin:bush";
+            bushes.density = 0.5f;
+            bushes.slope = {0.0f, 90.0f};
+            ed.world().get<Terrain>(terrainEntity()).foliage.push_back(bushes);
+            ed.markDirty();
+        }
+        tool.foliageLayer = 0;
+        stroke(editor::TerrainBrushMode::PlaceFoliage, 1);
+        auto foliageCount = [&] {
+            const Entity t = terrainEntity();
+            return t == kNullEntity ? size_t{0} : ed.world().get<Terrain>(t).ensureData().foliageCount();
+        };
+        const size_t placed = foliageCount();
+        check(placed > 20, "terrain: the foliage brush places instances");
+        ed.undo();
+        check(foliageCount() == 0, "terrain: undo removes them");
+        ed.redo();
+        check(foliageCount() == placed, "terrain: redo places the same ones");
+        stroke(editor::TerrainBrushMode::EraseFoliage, 1);
+        check(foliageCount() < placed, "terrain: the erase brush removes foliage");
+
+        // Whole-terrain edits are steps too.
+        const float beforeGenerate = heightAt();
+        position = ed.historyPosition();
+        editor::editTerrain(ed, terrainEntity(), "Generate Terrain", [](Terrain&, TerrainData& data) { terrain::generateFbm(data, {.seed = 3}); });
+        check(ed.historyPosition() == position + 1 && std::abs(heightAt() - beforeGenerate) > 0.01f, "terrain: generate replaces the heights as one step");
+        ed.undo();
+        check(std::abs(heightAt() - beforeGenerate) < 0.01f, "terrain: undo of generate");
+        check(!editor::importTerrainHeightmap(ed, terrainEntity(), "/no/such/heightmap.png") && ed.historyPosition() == position,
+              "terrain: a heightmap that cannot be read changes nothing");
+
+        // Undo past the terrain's creation and come back: the sculpted terrain returns.
+        const int end = ed.historyPosition();
+        const float sculpted = heightAt();
+        ed.jumpToHistory(historyStart);
+        check(terrainEntity() == kNullEntity, "terrain: undo to before Create Terrain removes it");
+        ed.jumpToHistory(end);
+        check(terrainEntity() != kNullEntity && std::abs(heightAt() - sculpted) < 0.01f && layerAt() == 1,
+              "terrain: redo to the end brings the sculpted, painted terrain back");
+
+        // The sidecar file: written on demand (and with the scene), read back the same.
+        const std::string file = assets::path(ed.world().get<Terrain>(terrainEntity()).path);
+        const bool saved = editor::saveTerrains(ed, ed.world());
+        TerrainData fromDisk;
+        const bool loaded = fromDisk.load(file);
+        check(saved && loaded && fromDisk.serialize() == ed.world().get<Terrain>(terrainEntity()).ensureData().serialize(),
+              "terrain: saving writes the sidecar file");
+        std::error_code ec;
+        std::filesystem::remove(file, ec);
+        std::filesystem::remove(std::filesystem::path(file).parent_path(), ec); // only if it is empty
+
+        // The tool takes the viewport's clicks while it is on, and Play turns it off.
+        editor::setTerrainToolActive(ed, true);
+        check(editor::terrainTool().active && editor::terrainTool().panelOpen, "terrain: the tool turns on and opens its panel");
+        editor::setTerrainToolActive(ed, false);
+        check(ed.runCommand("terrain.brush.smooth") && editor::terrainTool().active && editor::terrainTool().mode == editor::TerrainBrushMode::Smooth,
+              "terrain: brush commands select the brush");
+        editor::setTerrainToolActive(ed, false);
+        ed.jumpToHistory(historyStart); // leave the scene as it was for the checks below
+        check(terrainEntity() == kNullEntity, "terrain: cleaned up");
+    }
+
     // --- Navigation: background bake, polygons, a path around a wall, Play gets the navmesh ---
     {
         World& w = ed.world();
@@ -2422,6 +2593,7 @@ int main(int argc, char** argv) {
     std::string consoleSearch, consoleHide, consoleSelectText;
     int selectChild = -1;
     bool particlesDemo = false, simulate = false, physicsDemo = false, physicsDebug = false;
+    bool terrainDemo = false;
     float inspectorScroll = -1.0f;
     bool scriptDemo = false, materialDemo = false;
     std::string animDemo;
@@ -2484,6 +2656,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--particles-demo")) particlesDemo = true;
         else if (!std::strcmp(argv[i], "--simulate")) simulate = true;
         else if (!std::strcmp(argv[i], "--physics-demo")) physicsDemo = true;
+        else if (!std::strcmp(argv[i], "--terrain-demo")) terrainDemo = true;
         else if (!std::strcmp(argv[i], "--physics-debug")) physicsDebug = true;
         else if (!std::strcmp(argv[i], "--inspector-scroll") && i + 1 < argc) inspectorScroll = static_cast<float>(std::atof(argv[++i]));
         // Script / animation / material captures: a scripted entity selected and a script error in
@@ -2530,6 +2703,7 @@ int main(int argc, char** argv) {
         if (!gameDataTab.empty()) editor::requestGameDataTab(gameDataTab);
         if (particlesDemo) buildParticlesDemo(ed);
         if (physicsDemo) buildPhysicsDemo(ed);
+        if (terrainDemo) buildTerrainDemo(ed);
         for (const std::string& name : makePrefabs)
             if (Entity e = ed.world().findByName(name); e != kNullEntity) ed.createPrefab(e);
         for (size_t i = 0; i < placeFiles.size(); ++i) {

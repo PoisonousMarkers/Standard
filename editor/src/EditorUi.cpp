@@ -4,6 +4,7 @@
 #include "AudioTools.h"
 #include "NavigationTools.h"
 #include "SnapTools.h"
+#include "TerrainTools.h"
 #include "BuildDialog.h"
 #include "ParticleWidgets.h"
 #include "Theme.h"
@@ -417,6 +418,8 @@ void Editor::registerCommands() {
            .shortcut = "Ctrl+Shift+G", .chord = ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_G,
            .run = [](Editor& ed) { snapSelectionToGrid(ed); },
            .enabled = [](Editor& ed) { return !ed.playing() && ed.isSelectedValid(); }});
+
+    registerTerrainCommands(r); // TerrainTools.cpp
 
     // Audio and navigation (AudioTools.cpp, NavigationTools.cpp)
     r.add({.id = "window.audioMixer", .label = "Show Audio Mixer", .category = "Window", .icon = ICON_FA_SLIDERS, .shortcut = "Ctrl+Shift+M",
@@ -887,6 +890,7 @@ void Editor::drawMenuBar() {
         ImGui::Separator();
         item("entity.create.light", "Point Light");
         ImGui::Separator();
+        item("entity.create.terrain", "Terrain");
         item("entity.create.child", "Empty Child of Selection");
         ImGui::Separator();
         item("prefab.place");
@@ -937,6 +941,12 @@ void Editor::drawMenuBar() {
             ImGui::Separator();
             item("nav.testPath", "Test Path Tool");
             item("view.navmesh", "Show Navmesh");
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenuEx("Terrain", theme::fonts().icons ? ICON_FA_MOUNTAIN : nullptr)) {
+            item("window.terrain", "Terrain Panel");
+            item("terrain.tool", "Terrain Tool");
+            item("terrain.save");
             ImGui::EndMenu();
         }
         item("particles.simulate");
