@@ -31,16 +31,22 @@
 //                         exits 1 and prints "SELFTEST FAILED: ..."
 //   --debug-state NAME    start from a canned state for screenshots: early, mid, late, away,
 //                         dawn; "late/stats/sci" also opens a tab and sets the notation.
+//                         "playtest" plays a new game through the UI like a player
+//                         (scripts/lamplit/playtest.luau), taking screenshots on the way.
 //                         Saves go to their own folder so the real save is untouched.
+//   --shots DIR           where the playtest's screenshots go (default: the working folder)
 //   --perf                print UI and script timings and the audio bus meters at exit
 //   --hot-reload          watch the assets (scripts reload on save) in any build type
 #include <Standard.h>
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_main.h>
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -55,6 +61,7 @@ struct Options {
     bool perf = false; // --perf: print UI / script timings (ProfileStats) at exit
     bool hotReload = false;
     std::string debugState;
+    std::string shotDir; // --shots: the playtest's screenshots
 };
 
 // One light source in the diorama that switches on with a generator tier.
@@ -135,6 +142,7 @@ public:
         updateCamera();
         updateLamps(dt);
         if (m_opt.selftest) watchSelftest();
+        if (!m_opt.debugState.empty()) runBot();
     }
 
 private:
@@ -179,6 +187,116 @@ private:
         m_session = session;
         m_dawns = dawns;
         m_strikes = strikes;
+    }
+
+    // ---------------------------------------------------------------- playtest bot
+    // The playtest (--debug-state playtest, scripts/lamplit/playtest.luau) plays like a
+    // person: it queues commands in the save global "lamplit.bot" (an array of strings) and
+    // this turns them into real SDL input events, so the UI gets a mouse click or a key
+    // press exactly as from the hardware (hover, press, release, focus, Esc...):
+    //   "click:<ui id>"        mouse to the node's centre and press; release next frame. A
+    //                          node scrolled out of its list is wheeled into view first.
+    //   "key:<SDL key name>"   press ("Escape", "Tab", "Down", "Return", "Space"); release next frame
+    //   "shot:<name>"          capture this frame to <--shots>/<name>.png
+    // One command per frame; what went wrong goes back in "lamplit.botError".
+    void runBot() {
+        SaveGlobals& g = app().saves().globals();
+        if (const SaveGlobals::Value* v = g.find("lamplit.bot")) {
+            if (const Json* j = std::get_if<Json>(v); j && j->is_array())
+                for (const Json& c : *j)
+                    if (c.is_string()) m_botQueue.push_back(c.get<std::string>());
+            g.erase("lamplit.bot");
+        }
+        for (SDL_Event& e : m_botRelease) SDL_PushEvent(&e);
+        m_botRelease.clear();
+        while (!m_botQueue.empty()) {
+            const std::string cmd = m_botQueue.front();
+            m_botQueue.pop_front();
+            const size_t colon = cmd.find(':');
+            const std::string verb = cmd.substr(0, colon), arg = colon == std::string::npos ? "" : cmd.substr(colon + 1);
+            if (verb == "shot") {
+                const std::string dir = m_opt.shotDir.empty() ? "." : m_opt.shotDir;
+                app().renderer().requestCapture(dir + "/" + arg + ".png");
+                continue; // a screenshot takes no input: go on with the next command
+            }
+            if (verb == "click") botClick(arg);
+            else if (verb == "key") botKey(arg);
+            else botError("unknown command '" + cmd + "'");
+            break;
+        }
+    }
+
+    void botError(const std::string& what) {
+        SD_WARN("Lamplit playtest: {}", what);
+        app().saves().globals().setString("lamplit.botError", what);
+    }
+
+    void botKey(const std::string& name) {
+        const SDL_Scancode sc = SDL_GetScancodeFromName(name.c_str());
+        if (sc == SDL_SCANCODE_UNKNOWN) return botError("no key named '" + name + "'");
+        SDL_Event e{};
+        e.type = SDL_EVENT_KEY_DOWN;
+        e.key.scancode = sc;
+        e.key.key = SDL_GetKeyFromScancode(sc, SDL_KMOD_NONE, false);
+        e.key.down = true;
+        SDL_PushEvent(&e);
+        e.type = SDL_EVENT_KEY_UP;
+        e.key.down = false;
+        m_botRelease.push_back(e);
+    }
+
+    void botClick(const std::string& id) {
+        UiNode* node = ui().root().find(id);
+        bool shown = node != nullptr;
+        for (const UiNode* n = node; n && shown; n = n->parent()) shown = n->visible();
+        if (!shown) return botError("no visible UI node '" + id + "' to click");
+        // Inside a scroll view: wheel it into view first (a few notches a frame), then click.
+        UiRect r = node->screenRect();
+        const UiRect clip = node->clipRect();
+        if (clip.size.y < r.size.y * 0.9f) {
+            UiNode* list = node->parent();
+            while (list && !dynamic_cast<UiScrollView*>(list)) list = list->parent();
+            if (!list || ++m_botScrolls > 60) {
+                m_botScrolls = 0;
+                return botError("can't scroll '" + id + "' into view");
+            }
+            const UiRect lr = list->screenRect();
+            mouseTo(lr.center());
+            SDL_Event w{};
+            w.type = SDL_EVENT_MOUSE_WHEEL;
+            w.wheel.y = r.center().y > lr.center().y ? -2.0f : 2.0f;
+            w.wheel.mouse_x = lr.center().x;
+            w.wheel.mouse_y = lr.center().y;
+            SDL_PushEvent(&w);
+            m_botQueue.push_front("click:" + id); // again next frame
+            return;
+        }
+        m_botScrolls = 0;
+        if (!clip.empty()) r = clip;
+        const vec2 at = r.center();
+        mouseTo(at);
+        SDL_Event e{};
+        e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+        e.button.button = SDL_BUTTON_LEFT;
+        e.button.down = true;
+        e.button.clicks = 1;
+        e.button.x = at.x;
+        e.button.y = at.y;
+        SDL_PushEvent(&e);
+        e.type = SDL_EVENT_MOUSE_BUTTON_UP;
+        e.button.down = false;
+        m_botRelease.push_back(e);
+    }
+
+    void mouseTo(vec2 at) {
+        SDL_Event m{};
+        m.type = SDL_EVENT_MOUSE_MOTION;
+        m.motion.x = at.x;
+        m.motion.y = at.y;
+        m.motion.xrel = at.x - m_botMouse.x;
+        m.motion.yrel = at.y - m_botMouse.y;
+        m_botMouse = at;
+        SDL_PushEvent(&m);
     }
 
     // The script ends the selftest with app.quit(0 / 1); this catches a script that died.
@@ -918,6 +1036,11 @@ private:
     float m_uiReferenceScale = 1.0f; // fitUi
     float m_time = 0.0f;
     bool m_exiting = false;
+    // The playtest bot (runBot).
+    std::deque<std::string> m_botQueue;
+    std::vector<SDL_Event> m_botRelease; // key / button releases, pushed next frame
+    vec2 m_botMouse{0.0f};
+    int m_botScrolls = 0;
 };
 
 } // namespace
@@ -927,6 +1050,7 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--selftest")) opt.selftest = true;
         else if (!std::strcmp(argv[i], "--debug-state") && i + 1 < argc) opt.debugState = argv[++i];
+        else if (!std::strcmp(argv[i], "--shots") && i + 1 < argc) opt.shotDir = argv[++i];
         else if (!std::strcmp(argv[i], "--perf")) opt.perf = true;
         else if (!std::strcmp(argv[i], "--hot-reload")) opt.hotReload = true;
     }
@@ -936,6 +1060,9 @@ int main(int argc, char** argv) {
     if (opt.hotReload) cfg.hotReload = true;
     cfg.window.width = 1600;
     cfg.window.height = 900;
+    // The playtest steps fixed 1/60 s frames (like --frames, which can still override
+    // this) so its pace doesn't depend on how fast the machine renders; it quits itself.
+    if (opt.debugState == "playtest") cfg.maxFrames = 100000;
     cfg.orgName = "Standard";
     // Selftest and debug states save into their own folders, never over the player's save.
     cfg.appName = opt.selftest ? "Lamplit-selftest" : !opt.debugState.empty() ? "Lamplit-debug" : "Lamplit";

@@ -12,6 +12,7 @@
 --   ui/actions.luau   what the buttons do
 --   sound.luau        sound effects and the sound settings (music / ambience: main.cpp)
 --   debugstates.luau  canned games for screenshots (--debug-state)
+--   playtest.luau     a scripted new player that plays through the UI (--debug-state playtest)
 --   selftest.luau     --selftest
 --
 -- main.cpp passes the mode in two save globals, read once here and removed:
@@ -31,6 +32,7 @@ local Actions = require("scripts/lamplit/ui/actions")
 local Debug = require("scripts/lamplit/debugstates")
 local Selftest = require("scripts/lamplit/selftest")
 local Sound = require("scripts/lamplit/sound")
+local Playtest = require("scripts/lamplit/playtest")
 
 local Game = {}
 
@@ -98,6 +100,9 @@ function Game.update(self, dt)
     if Selftest.active() then
         Selftest.update()
         return
+    end
+    if Playtest.active() then
+        Playtest.update(dt)
     end
     local UI = Kit.UI
     if input.pressed("Space") and not UI.confirm:visible() and not UI.away:visible() then

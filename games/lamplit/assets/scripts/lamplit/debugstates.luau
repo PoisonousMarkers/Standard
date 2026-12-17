@@ -1,11 +1,13 @@
 -- LAMPLIT debug states for screenshots (--debug-state NAME, see main.cpp): canned games
 -- at different points of play. NAME is "state[/tab[/notation]]", e.g. "late/stats/sci".
+-- "playtest" is not a state but a scripted new player (scripts/lamplit/playtest.luau).
 
 local B = require("scripts/lamplit/balance")
 local store = require("scripts/lamplit/store")
 local Econ = require("scripts/lamplit/econ")
 local Actions = require("scripts/lamplit/ui/actions")
 local View = require("scripts/lamplit/ui/refresh")
+local Playtest = require("scripts/lamplit/playtest")
 
 local Debug = {}
 
@@ -54,6 +56,8 @@ local function apply(name)
         S.runTime = 3 * 3600
     elseif name == "dawn" then
         Econ.autoplay(40 * 60, 10)
+    elseif name == "playtest" then
+        Playtest.start()
     elseif name ~= "" then
         log.warn("lamplit: unknown debug state '" .. name .. "'")
     end
