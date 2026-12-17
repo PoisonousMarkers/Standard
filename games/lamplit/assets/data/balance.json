@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "notes": "All LAMPLIT tunables. Numbers above 1e300 are strings parsed with big(). Formulas: DESIGN.md. 'sim' is read only by tools/sim.py.",
+  "strike": {"base": 1, "per_lamp_owned": 0.1, "apply_ember_bonus": true, "gps_pct": 0, "sim_clicks_per_second": 3},
+  "generators": [
+    {"id": "match_pot", "name": "Match Pot", "flavour": "A clay pot of struck matches on the quay steps.", "base_cost": 10, "cost_ratio": 1.0711, "base_gps": 0.4, "milestone_every": 32, "unlock": {"type": "always"}},
+    {"id": "candle_shelf", "name": "Candle Shelf", "flavour": "Stubby candles in every window that will have them.", "base_cost": 120, "cost_ratio": 1.0787, "base_gps": 3, "milestone_every": 29, "unlock": {"type": "owned", "target": "match_pot", "value": 1}},
+    {"id": "oil_lamp", "name": "Oil Lamp", "flavour": "Brass and glass, hung over doors along the lane.", "base_cost": 1500, "cost_ratio": 1.0848, "base_gps": 22, "milestone_every": 27, "unlock": {"type": "owned", "target": "candle_shelf", "value": 1}},
+    {"id": "street_lamp", "name": "Street Lamp", "flavour": "Iron posts that march the cobbles down to the water.", "base_cost": 22000, "cost_ratio": 1.0919, "base_gps": 160, "milestone_every": 25, "unlock": {"type": "owned", "target": "oil_lamp", "value": 1}},
+    {"id": "lantern_row", "name": "Lantern Row", "flavour": "Paper lanterns strung mast to mast across the harbour.", "base_cost": 3.5e5, "cost_ratio": 1.105, "base_gps": 1200, "milestone_every": 22, "unlock": {"type": "owned", "target": "street_lamp", "value": 1}},
+    {"id": "beacon", "name": "Beacon", "flavour": "A tar fire on the breakwater, seen from the reefs.", "base_cost": 6e6, "cost_ratio": 1.1161, "base_gps": 9000, "milestone_every": 20, "unlock": {"type": "owned", "target": "lantern_row", "value": 1}},
+    {"id": "lighthouse", "name": "Lighthouse", "flavour": "One tall eye on the headland that never blinks.", "base_cost": 1.1e8, "cost_ratio": 1.1298, "base_gps": 70000, "milestone_every": 18, "unlock": {"type": "owned", "target": "beacon", "value": 1}},
+    {"id": "star_kiln", "name": "Star Kiln", "flavour": "A furnace that fires new stars and hangs them low.", "base_cost": 2.4e9, "cost_ratio": 1.1472, "base_gps": 5.5e5, "milestone_every": 16, "unlock": {"type": "owned", "target": "lighthouse", "value": 1}}
+  ],
+  "milestones": {
+    "thresholds": [{"owned": 10, "mult": 2}, {"owned": 25, "mult": 2}, {"owned": 50, "mult": 2}],
+    "repeat_from": 50,
+    "repeat_mult": 3,
+    "repeat_every_default": 25,
+    "note": "after the last threshold, x repeat_mult every generator.milestone_every owned"
+  },
+  "upgrades": [
+    {"id": "steady_hand", "name": "Steady Hand", "description": "Strikes give x3 glow.", "cost": 50, "effects": [{"type": "strike_mult", "value": 3}], "unlock": {"type": "run_glow", "value": 25}},
+    {"id": "sulfur_heads", "name": "Sulfur Heads", "description": "Match Pots burn x2 brighter.", "cost": 150, "effects": [{"type": "generator_mult", "target": "match_pot", "value": 2}], "unlock": {"type": "owned", "target": "match_pot", "value": 10}},
+    {"id": "beeswax", "name": "Beeswax Dip", "description": "Candle Shelves x2.", "cost": 1500, "effects": [{"type": "generator_mult", "target": "candle_shelf", "value": 2}], "unlock": {"type": "owned", "target": "candle_shelf", "value": 10}},
+    {"id": "strike_echo", "name": "Echoing Strike", "description": "Each strike also gives 2% of glow per second.", "cost": 8000, "effects": [{"type": "strike_gps_pct", "value": 0.02}], "unlock": {"type": "owned", "target": "match_pot", "value": 25}},
+    {"id": "pot_bellows", "name": "Pot Bellows", "description": "Match Pots x3.", "cost": 10000, "effects": [{"type": "generator_mult", "target": "match_pot", "value": 3}], "unlock": {"type": "owned", "target": "match_pot", "value": 50}},
+    {"id": "clear_oil", "name": "Clear Oil", "description": "Oil Lamps x2.", "cost": 20000, "effects": [{"type": "generator_mult", "target": "oil_lamp", "value": 2}], "unlock": {"type": "owned", "target": "oil_lamp", "value": 10}},
+    {"id": "braided_wicks", "name": "Braided Wicks", "description": "Candle Shelves x3.", "cost": 1.2e5, "effects": [{"type": "generator_mult", "target": "candle_shelf", "value": 3}], "unlock": {"type": "owned", "target": "candle_shelf", "value": 50}},
+    {"id": "tide_tables", "name": "Tide Tables", "description": "All lamps cost 10% less.", "cost": 2e5, "effects": [{"type": "cost_mult", "value": 0.9}], "unlock": {"type": "total_owned", "value": 75}},
+    {"id": "gas_mains", "name": "Gas Mains", "description": "Street Lamps x2.", "cost": 3e5, "effects": [{"type": "generator_mult", "target": "street_lamp", "value": 2}], "unlock": {"type": "owned", "target": "street_lamp", "value": 10}},
+    {"id": "brass_chimneys", "name": "Brass Chimneys", "description": "Oil Lamps x3.", "cost": 1.5e6, "effects": [{"type": "generator_mult", "target": "oil_lamp", "value": 3}], "unlock": {"type": "owned", "target": "oil_lamp", "value": 50}},
+    {"id": "harbour_fund", "name": "Harbour Fund", "description": "All production x2.", "cost": 2e6, "effects": [{"type": "all_mult", "value": 2}], "unlock": {"type": "total_owned", "value": 120}},
+    {"id": "paper_shades", "name": "Paper Shades", "description": "Lantern Rows x2.", "cost": 5e6, "effects": [{"type": "generator_mult", "target": "lantern_row", "value": 2}], "unlock": {"type": "owned", "target": "lantern_row", "value": 10}},
+    {"id": "night_ledger", "name": "Night Ledger", "description": "Offline progress cap +2 h.", "cost": 1e7, "effects": [{"type": "offline_cap_add", "value": 7200}], "unlock": {"type": "run_glow", "value": 1e6}},
+    {"id": "night_watch", "name": "Night Watch", "description": "Street Lamps x3.", "cost": 2.2e7, "effects": [{"type": "generator_mult", "target": "street_lamp", "value": 3}], "unlock": {"type": "owned", "target": "street_lamp", "value": 50}},
+    {"id": "signal_mirrors", "name": "Signal Mirrors", "description": "Beacons x2.", "cost": 9e7, "effects": [{"type": "generator_mult", "target": "beacon", "value": 2}], "unlock": {"type": "owned", "target": "beacon", "value": 10}},
+    {"id": "festival_strings", "name": "Festival Strings", "description": "Lantern Rows x3.", "cost": 3.5e8, "effects": [{"type": "generator_mult", "target": "lantern_row", "value": 3}], "unlock": {"type": "owned", "target": "lantern_row", "value": 50}},
+    {"id": "ground_lens", "name": "Ground Lens", "description": "Lighthouses x2.", "cost": 1.6e9, "effects": [{"type": "generator_mult", "target": "lighthouse", "value": 2}], "unlock": {"type": "owned", "target": "lighthouse", "value": 10}},
+    {"id": "tar_barrels", "name": "Tar Barrels", "description": "Beacons x3.", "cost": 6e9, "effects": [{"type": "generator_mult", "target": "beacon", "value": 3}], "unlock": {"type": "owned", "target": "beacon", "value": 50}},
+    {"id": "bottled_starlight", "name": "Bottled Starlight", "description": "Star Kilns x2.", "cost": 4e10, "effects": [{"type": "generator_mult", "target": "star_kiln", "value": 2}], "unlock": {"type": "owned", "target": "star_kiln", "value": 10}},
+    {"id": "keepers_log", "name": "Keeper's Log", "description": "Lighthouses x3.", "cost": 1.1e11, "effects": [{"type": "generator_mult", "target": "lighthouse", "value": 3}], "unlock": {"type": "owned", "target": "lighthouse", "value": 50}},
+    {"id": "kiln_bellows", "name": "Kiln Bellows", "description": "Star Kilns x3.", "cost": 2.4e12, "effects": [{"type": "generator_mult", "target": "star_kiln", "value": 3}], "unlock": {"type": "owned", "target": "star_kiln", "value": 50}},
+    {"id": "moonrise", "name": "Moonrise", "description": "All production x5.", "cost": 1e20, "effects": [{"type": "all_mult", "value": 5}], "unlock": {"type": "run_glow", "value": 1e18}},
+    {"id": "aurora", "name": "Harbour Aurora", "description": "All production x100.", "cost": 1e100, "effects": [{"type": "all_mult", "value": 100}], "unlock": {"type": "run_glow", "value": 1e95}},
+    {"id": "horizon_fire", "name": "Horizon Fire", "description": "All production x1000.", "cost": "1e320", "effects": [{"type": "all_mult", "value": 1000}], "unlock": {"type": "run_glow", "value": "1e315"}}
+  ],
+  "prestige": {
+    "name": "Dawn",
+    "currency": "Embers",
+    "min_run_glow": 1e8,
+    "threshold": 1e8,
+    "k": 1,
+    "exponent": 0.49,
+    "bonus_per_ember": 0.05,
+    "bonus_mode": "additive_unspent"
+  },
+  "ember_upgrades": [
+    {"id": "warm_hands", "name": "Warm Hands", "description": "Strikes give x10 glow.", "cost": 1, "effects": [{"type": "strike_mult", "value": 10}], "unlock": {"type": "always"}},
+    {"id": "first_light", "name": "First Light", "description": "Begin every night with 1,000 glow.", "cost": 3, "effects": [{"type": "start_glow", "value": 1000}], "unlock": {"type": "always"}},
+    {"id": "coal_cellar", "name": "Coal Cellar", "description": "Keep all Match Pots through Dawn.", "cost": 10, "effects": [{"type": "keep_owned", "target": "match_pot", "fraction": 1}], "unlock": {"type": "always"}},
+    {"id": "night_shift", "name": "Night Shift", "description": "Offline cap +4 h and offline efficiency +25%.", "cost": 25, "effects": [{"type": "offline_cap_add", "value": 14400}, {"type": "offline_efficiency_add", "value": 0.25}], "unlock": {"type": "always"}},
+    {"id": "lamplighters_guild", "name": "Lamplighters' Guild", "description": "Unlocks the auto-buyer (buys the best-payback lamp every second).", "cost": 60, "effects": [{"type": "auto_buyer", "value": 1}], "unlock": {"type": "always"}},
+    {"id": "long_memory", "name": "Long Memory", "description": "Keep the x2 lamp upgrades through Dawn.", "cost": 500, "effects": [{"type": "keep_upgrades", "ids": ["sulfur_heads", "beeswax", "clear_oil", "gas_mains", "paper_shades", "signal_mirrors", "ground_lens", "bottled_starlight"]}], "unlock": {"type": "always"}},
+    {"id": "deep_coals", "name": "Deep Coals", "description": "Each Ember gives +5% more (10% total).", "cost": 2000, "effects": [{"type": "ember_bonus_add", "value": 0.05}], "unlock": {"type": "always"}},
+    {"id": "harbour_song", "name": "Harbour Song", "description": "All production x10, forever.", "cost": 1e5, "effects": [{"type": "all_mult", "value": 10}], "unlock": {"type": "always"}},
+    {"id": "banked_fire", "name": "Banked Fire", "description": "Dawn yields x3 Embers.", "cost": 1e7, "effects": [{"type": "ember_gain_mult", "value": 3}], "unlock": {"type": "always"}},
+    {"id": "second_sunrise", "name": "Second Sunrise", "description": "All production x10, forever. For keepers of very long nights.", "cost": "1e150", "effects": [{"type": "all_mult", "value": 10}], "unlock": {"type": "always"}}
+  ],
+  "offline": {"cap_seconds": 28800, "efficiency": 0.5, "max_efficiency": 1, "min_seconds": 60},
+  "autosave_seconds": 30,
+  "auto_buyer": {"interval_seconds": 1},
+  "buy_amounts": [1, 10, 100, "max"],
+  "defaults": {"notation": "short", "digits": 2},
+  "diorama": {
+    "point_light_budget": 16,
+    "intensity_curve": "intensity = base_intensity * min(1, 0.35 + 0.65 * log10(1 + owned) / log10(1 + full_at))",
+    "tiers": [
+      {"id": "match_pot", "prop": "clay pots on the quay steps", "props_max": 12, "owned_per_prop": 5, "point_lights": 1, "color": [1, 0.55, 0.2], "base_intensity": 2, "range": 4, "full_at": 200},
+      {"id": "candle_shelf", "prop": "house windows (emissive panes)", "props_max": 16, "owned_per_prop": 5, "point_lights": 1, "color": [1, 0.72, 0.38], "base_intensity": 3, "range": 6, "full_at": 200},
+      {"id": "oil_lamp", "prop": "brass lamps over doors", "props_max": 10, "owned_per_prop": 5, "point_lights": 2, "color": [1, 0.66, 0.3], "base_intensity": 4, "range": 6, "full_at": 200},
+      {"id": "street_lamp", "prop": "iron posts along the quay", "props_max": 10, "owned_per_prop": 5, "point_lights": 3, "color": [1, 0.85, 0.6], "base_intensity": 6, "range": 9, "full_at": 200},
+      {"id": "lantern_row", "prop": "paper lanterns strung between masts", "props_max": 24, "owned_per_prop": 2, "point_lights": 2, "color": [1, 0.4, 0.3], "base_intensity": 4, "range": 8, "full_at": 200},
+      {"id": "beacon", "prop": "tar fire on the breakwater (fire particles)", "props_max": 1, "owned_per_prop": 1, "point_lights": 2, "color": [1, 0.45, 0.12], "base_intensity": 12, "range": 14, "full_at": 200},
+      {"id": "lighthouse", "prop": "lamp room on the headland + rotating beam", "props_max": 1, "owned_per_prop": 1, "point_lights": 1, "color": [1, 0.95, 0.8], "base_intensity": 25, "range": 30, "full_at": 200},
+      {"id": "star_kiln", "prop": "low stars hung over the bay (emissive spheres)", "props_max": 30, "owned_per_prop": 1, "point_lights": 2, "color": [0.65, 0.8, 1], "base_intensity": 8, "range": 25, "full_at": 200}
+    ],
+    "spare_point_lights": "2 (moon fill + strike flash)"
+  },
+  "sim": {"dawn_when_mult_grows_by": 3, "min_run_seconds": 180, "ember_spend_fraction": 0.3}
+}

@@ -237,6 +237,30 @@ TEST_CASE("layout: auto sizes follow content (labels wrap to the parent width)")
     CHECK(box.rect().size.y == label.rect().size.y);
 }
 
+TEST_CASE("layout: wrapped text in a fill-width child of a row gets the height it wraps to") {
+    // A list row: text that fills what a fixed-width button leaves. The text must wrap at
+    // that leftover width when the row measures its height, not at the row's whole width.
+    Ui ui;
+    auto& list = ui.ctx.root().add<UiNode>().setWidth(px(1000)); // column, auto height
+    auto& row = list.add<UiNode>();
+    row.row().setGap(20).setAlign(UiAlign::Center);
+    auto& text = row.add<UiNode>().setWidth(fill(1));
+    const char* sentence = "Buys the best-value lamp every second, forever";
+    auto& label = text.add<UiLabel>(sentence);
+    auto& button = row.add<UiNode>().setSize(px(500), px(30));
+    ui.frame();
+    const float line = testFont()->lineHeight(label.style.fontSize);
+    const float oneLine = measureText(sentence, fmt(label.style.fontSize)).x;
+    REQUIRE(oneLine > 490.0f);
+    REQUIRE(oneLine < 980.0f);
+    CHECK(near(text.rect().size.x, 480.0f));
+    CHECK(near(button.rect().pos.x, row.rect().pos.x + 500.0f));
+    REQUIRE(label.rect().size.y > line * 1.5f); // wraps at 480, would fit one line at 1000
+    CHECK(text.rect().size.y == label.rect().size.y);
+    CHECK(row.rect().size.y >= text.rect().size.y); // the row grew to hold it
+    CHECK(text.rect().max().y <= row.rect().max().y + 0.01f);
+}
+
 TEST_CASE("layout: anchors pin HUD elements to corners; percent of the screen") {
     Ui ui;
     auto& br = ui.ctx.root().add<UiNode>().setSize(px(200), px(100)).anchorTo(anchor::BottomRight, vec2(-20, -10));
@@ -885,6 +909,109 @@ TEST_CASE("Luau bindings build menus and wire callbacks") {
     ui.frame();
     CHECK_FALSE(scripts.run(R"(local n = ui.button("x"); n:remove(); n:setText("y"))", "ui_gone"));
     CHECK(scripts.lastError().find("removed") != std::string::npos);
+}
+
+TEST_CASE("Luau ui props: offsets and pivots as {x, y} tables, edges as tables") {
+    // Regression: toVec2 read the table at a relative index after pushing onto the stack,
+    // so `offset = {x, y}` crashed (found by games/lamplit).
+    World world;
+    PhysicsWorld physics(world);
+    ScriptEngine scripts(world, physics);
+    Ui ui;
+    scripts.setUi(&ui.ctx);
+    REQUIRE(scripts.run(R"(
+        ui.panel{id = "p", anchor = "topright", offset = {-24, 30}, pivot = {1, 0}, padding = {1, 2, 3, 4}, margin = {5, 6}}
+        ui.find("p"):set{offset = {7, 8}}
+    )", "ui_vec2"));
+    UiNode* p = ui.ctx.find("p");
+    REQUIRE(p);
+    CHECK(p->layout.offset == vec2(7.0f, 8.0f));
+    CHECK(p->layout.pivot == vec2(1.0f, 0.0f));
+    CHECK(p->layout.padding.left == 1.0f);
+    CHECK(p->layout.padding.bottom == 4.0f);
+    CHECK(p->layout.margin.left == 5.0f);
+    CHECK(p->layout.margin.top == 6.0f);
+
+    // Per-state backgrounds, border and shadow.
+    REQUIRE(scripts.run(R"(
+        ui.button{id = "b", text = "Tab", background = "#102030", hoverBackground = "#203040",
+                  pressedBackground = "#304050", disabledBackground = "#405060",
+                  borderColor = "#ff0000", borderWidth = 3, shadow = false}
+        ui.panel{id = "q", shadow = "#00000080"}
+    )", "ui_states"));
+    UiNode* b = ui.ctx.find("b");
+    REQUIRE(b);
+    CHECK(b->style.normal.background.r == doctest::Approx(0x10 / 255.0f));
+    CHECK(b->style.hover.background.r == doctest::Approx(0x20 / 255.0f));
+    CHECK(b->style.focused.background.r == doctest::Approx(0x20 / 255.0f));
+    CHECK(b->style.pressed.background.r == doctest::Approx(0x30 / 255.0f));
+    CHECK(b->style.disabled.background.r == doctest::Approx(0x40 / 255.0f));
+    CHECK(b->style.hover.border == vec4(1, 0, 0, 1));
+    CHECK(b->style.disabled.borderWidth == 3.0f);
+    CHECK(b->style.shadowColor.a == 0.0f);
+    CHECK(ui.ctx.find("q")->style.shadowColor.a == doctest::Approx(0x80 / 255.0f));
+
+    // Reordering siblings (sorting a list in place).
+    REQUIRE(scripts.run(R"(
+        local list = ui.node{id = "list", children = {ui.label{id = "a"}, ui.label{id = "b"}, ui.label{id = "c"}}}
+        assert(ui.find("c"):index() == 3)
+        ui.find("c"):setIndex(1)
+        assert(ui.find("c"):index() == 1 and ui.find("a"):index() == 2)
+    )", "ui_index"));
+    CHECK(ui.ctx.find("list")->children()[0]->id() == "c");
+}
+
+TEST_CASE("labels and buttons cache their text layout but follow every change") {
+    Ui ui;
+    auto& col = ui.ctx.root().add<UiNode>();
+    col.setAlign(UiAlign::Start); // children at their natural width
+    auto& l = col.add<UiLabel>("12");
+    auto& b = col.add<UiButton>("Buy");
+    ui.frame();
+    const float w1 = l.rect().size.x, bw1 = b.rect().size.x;
+    ui.frame(); // cached: same result
+    CHECK(l.rect().size.x == w1);
+    l.setText("12,345,678"); // longer text, wider label
+    b.setText("Buy x100");
+    ui.frame();
+    CHECK(l.rect().size.x > w1);
+    CHECK(b.rect().size.x > bw1);
+    const float w2 = l.rect().size.x;
+    l.fontSize = 56.0f; // format change
+    ui.frame();
+    CHECK(l.rect().size.x > w2 * 1.5f);
+    l.setText("12");
+    l.fontSize = 0.0f;
+    ui.frame();
+    CHECK(l.rect().size.x == doctest::Approx(w1));
+    // Wrapping width is part of the key: a narrow parent wraps the same text onto more lines.
+    auto& narrow = ui.ctx.root().add<UiNode>();
+    narrow.setWidth(px(60));
+    auto& wrapped = narrow.add<UiLabel>("one two three four five");
+    ui.frame();
+    const float tall = wrapped.rect().size.y;
+    narrow.setWidth(px(1000));
+    ui.frame();
+    CHECK(wrapped.rect().size.y < tall);
+}
+
+TEST_CASE("button text: every line is centred") {
+    Ui ui;
+    auto& b = ui.ctx.root().add<UiButton>("A much wider first line\nX");
+    b.setWidth(px(600));
+    ui.frame();
+    UiDrawList list;
+    ui.ctx.draw(list, ui.screen);
+    // The last glyph quad is the "X": it sits in the middle of the button, not at the left
+    // edge of the text block.
+    REQUIRE(list.vertices().size() >= 6);
+    float minX = 1e9f, maxX = -1e9f;
+    for (size_t i = list.vertices().size() - 6; i < list.vertices().size(); ++i) {
+        minX = std::min(minX, list.vertices()[i].position.x);
+        maxX = std::max(maxX, list.vertices()[i].position.x);
+    }
+    const UiRect r = b.screenRect();
+    CHECK((minX + maxX) * 0.5f == doctest::Approx(r.pos.x + r.size.x * 0.5f).epsilon(0.02));
 }
 
 TEST_CASE("Luau ui calls fail cleanly without a context; callbacks outlive the engine safely") {

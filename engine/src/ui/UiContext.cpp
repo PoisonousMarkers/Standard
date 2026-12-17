@@ -151,10 +151,51 @@ vec2 UiContext::measure(UiNode& n, vec2 avail) {
     int count = 0;
     float lineMain = 0.0f, lineCross = 0.0f; // wrapping rows
     int lineCount = 0;
+    // Single-line rows: fill-width children get only the width the others leave, like
+    // arrangeFlow gives them, so wrapped text inside them measures its real height.
+    // The others are measured once here and reused below.
+    std::vector<vec2> fixedMeasure;
+    float fillWidth = -1.0f, growSum = 0.0f;
+    if (row && !L.wrap && isFinite(innerW) && !n.isScrollView()) {
+        bool anyFill = false;
+        for (auto& c : n.m_children)
+            if (c->m_visible && !c->m_removed && !c->layout.absolute && c->layout.width.unit == UiUnit::Fill) anyFill = true;
+        if (anyFill) {
+            float used = 0.0f;
+            int k = 0;
+            for (auto& c : n.m_children) {
+                if (!c->m_visible || c->m_removed || c->layout.absolute) continue;
+                const vec2 m = c->layout.margin.size();
+                used += m.x + (k++ > 0 ? L.gap : 0.0f);
+                if (c->layout.width.unit == UiUnit::Fill) {
+                    growSum += std::max(c->layout.width.value, 0.0f);
+                    fixedMeasure.push_back(vec2(-1.0f));
+                } else {
+                    const vec2 cs = measure(*c, {innerW - m.x, innerH - m.y});
+                    fixedMeasure.push_back(cs);
+                    used += clampTo(cs.x, c->layout.minSize.x, c->layout.maxSize.x);
+                }
+            }
+            fillWidth = std::max(innerW - used, 0.0f);
+        }
+    }
+    size_t flowIndex = 0;
     for (auto& c : n.m_children) {
         if (!c->m_visible || c->m_removed || c->layout.absolute) continue;
         const vec2 m = c->layout.margin.size();
-        const vec2 cs = measure(*c, {innerW - m.x, innerH - m.y}) + m;
+        vec2 cs;
+        if (fillWidth >= 0.0f) {
+            const vec2 pre = fixedMeasure[flowIndex];
+            if (pre.x >= 0.0f) {
+                cs = pre + m;
+            } else {
+                const float share = growSum > 0.0f ? fillWidth * std::max(c->layout.width.value, 0.0f) / growSum : 0.0f;
+                cs = measure(*c, {share, innerH - m.y}) + m;
+            }
+        } else {
+            cs = measure(*c, {innerW - m.x, innerH - m.y}) + m;
+        }
+        ++flowIndex;
         const float cm = row ? cs.x : cs.y, cc = row ? cs.y : cs.x;
         if (row && L.wrap && isFinite(innerW)) {
             if (lineCount > 0 && lineMain + L.gap + cm > innerW + 0.01f) {
@@ -269,6 +310,7 @@ void UiContext::arrangeFlow(UiNode& n, const UiRect& inner) {
     struct Item {
         float main = 0.0f, cross = 0.0f;
         float grow = 0.0f;
+        bool deferred = false;
     };
     std::vector<Item> items(kids.size());
     float total = 0.0f, growSum = 0.0f;
@@ -296,7 +338,11 @@ void UiContext::arrangeFlow(UiNode& n, const UiRect& inner) {
             growSum += it.grow;
         }
         const bool needMain = ms.unit == UiUnit::Auto || (ms.unit == UiUnit::Fill && scroll);
-        if (needMain || it.cross < 0.0f) {
+        // A fill-width child of a row learns its height once its width is known (below).
+        const bool deferCross = row && ms.unit == UiUnit::Fill && !scroll && it.cross < 0.0f;
+        if (deferCross) {
+            it.deferred = true;
+        } else if (needMain || it.cross < 0.0f) {
             const float crossAvail = it.cross >= 0.0f ? it.cross : innerCross - cm;
             const vec2 avail = row ? vec2(availMain, crossAvail) : vec2(crossAvail, availMain);
             const vec2 sz = measure(c, avail);
@@ -304,7 +350,7 @@ void UiContext::arrangeFlow(UiNode& n, const UiRect& inner) {
             if (it.cross < 0.0f) it.cross = crossOf(sz);
         }
         const vec2 mn = CL.minSize, mx = CL.maxSize;
-        it.cross = clampTo(it.cross, crossOf(mn), crossOf(mx));
+        if (!it.deferred) it.cross = clampTo(it.cross, crossOf(mn), crossOf(mx));
         if (it.grow == 0.0f) it.main = clampTo(it.main, mainOf(mn), mainOf(mx));
         total += it.main + mm;
     }
@@ -322,6 +368,13 @@ void UiContext::arrangeFlow(UiNode& n, const UiRect& inner) {
         leftover = innerMain - total;
     }
     leftover = std::max(leftover, 0.0f);
+    for (size_t i = 0; i < kids.size(); ++i) {
+        Item& it = items[i];
+        if (!it.deferred) continue;
+        const UiLayout& CL = kids[i]->layout;
+        it.cross = measure(*kids[i], {it.main, innerCross - CL.margin.size().y}).y;
+        it.cross = clampTo(it.cross, CL.minSize.y, CL.maxSize.y);
+    }
 
     float pos = 0.0f, between = 0.0f;
     switch (L.justify) {
