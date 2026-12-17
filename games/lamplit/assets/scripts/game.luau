@@ -1189,6 +1189,47 @@ local function W(kind, props)
     return n
 end
 
+-- Icons and frames from tools/make_icons.py (assets/ui).
+local function icon(name, size, props)
+    local p = props or {}
+    p.image = "ui/icon_" .. name .. ".png"
+    p.width = size
+    p.height = size
+    p.blocksInput = false
+    return W("image", p)
+end
+
+-- The picture for an upgrade: the lamp it brightens, else what kind of effect it has.
+local EFFECT_ICONS = {
+    strike_mult = "strike",
+    strike_gps_pct = "strike",
+    all_mult = "glow",
+    start_glow = "glow",
+    cost_mult = "upgrades",
+    keep_upgrades = "upgrades",
+    offline_cap_add = "moon",
+    offline_efficiency_add = "moon",
+    auto_buyer = "settings",
+    ember_bonus_add = "ember",
+    ember_gain_mult = "ember",
+}
+local function upgradeIcon(u, ember)
+    local e = u.effects and u.effects[1]
+    if e and e.target and GEN_INDEX[e.target] then
+        return e.target
+    end
+    return (e and EFFECT_ICONS[e.type]) or (ember and "ember" or "upgrades")
+end
+
+local ROW_FRAME = { image = "ui/row_frame.png", slice = 16, sliceScale = 0.75 }
+local function framed(props)
+    for k, v in ROW_FRAME do
+        props[k] = v
+    end
+    props.background = props.background or "#ffffffff"
+    return props
+end
+
 local function toast(text)
     setText("toast", text)
     UI.toast:show("slideUp", 0.2)
@@ -1211,6 +1252,10 @@ local function highlight(prefix, values, selected)
     for _, v in values do
         local on = v == selected
         UI[prefix .. v]:set({ background = on and C.tabOn or C.button, hoverBackground = on and "#4a3618" or "#2a3d60", color = on and C.amber or C.text })
+        local label = UI[prefix .. v .. "_label"]
+        if label then
+            label:set({ color = on and C.amber or C.text })
+        end
     end
 end
 
@@ -1246,15 +1291,14 @@ end
 
 local function tierRow(i)
     local g = GEN[i]
-    return W("node", {
+    return W("node", framed({
         id = "row_" .. i,
         direction = "row",
         align = "center",
-        gap = 16,
-        padding = { 18, 12, 14, 12 },
-        background = C.row,
-        radius = 12,
+        gap = 14,
+        padding = { 12, 12, 14, 12 },
         children = {
+            icon(g.id, 68, { id = "icon_" .. i }),
             W("node", {
                 width = "fill",
                 gap = 5,
@@ -1297,20 +1341,19 @@ local function tierRow(i)
                 end,
             }),
         },
-    })
+    }))
 end
 
 local function upgradeRow(u, ember)
     local prefix = ember and "eup_" or "up_"
-    return W("node", {
+    return W("node", framed({
         id = prefix .. u.id,
         direction = "row",
         align = "center",
         gap = 14,
-        padding = { 18, 10, 12, 10 },
-        background = C.row,
-        radius = 12,
+        padding = { 12, 10, 12, 10 },
         children = {
+            icon(upgradeIcon(u, ember), 48),
             W("node", {
                 width = "fill",
                 gap = 3,
@@ -1335,34 +1378,39 @@ local function upgradeRow(u, ember)
                 end,
             }),
         },
-    })
+    }))
 end
 
 local function statLine(id, label)
-    return W("node", {
+    return W("node", framed({
         direction = "row",
         align = "center",
         padding = { 16, 7 },
-        background = C.row,
-        radius = 10,
         children = {
             W("label", { text = label, fontSize = 20, color = C.dim, width = "fill" }),
             W("label", { id = id, text = "", fontSize = 20, bold = true, color = C.text }),
         },
-    })
+    }))
 end
 
-local function tabButton(name, label)
+local function tabButton(name, label, iconName)
     return W("button", {
         id = "tab_" .. name,
-        text = label,
+        text = "",
         width = "fill",
         height = 54,
-        fontSize = 21,
         padding = { 6, 6 },
+        direction = "row",
+        justify = "center",
+        align = "center",
+        gap = 6,
         onClick = function()
             selectTab(name)
         end,
+        children = {
+            icon(iconName, 26),
+            W("label", { id = "tab_" .. name .. "_label", text = label, fontSize = 20, bold = true }),
+        },
     })
 end
 
@@ -1375,11 +1423,11 @@ local function heading(text, width)
 end
 
 local function card(children)
-    return W("node", { width = "fill", padding = { 18, 12 }, background = C.row, radius = 12, gap = 2, children = children })
+    return W("node", framed({ width = "fill", padding = { 18, 12 }, gap = 2, children = children }))
 end
 
 local function settingRow(children)
-    return W("node", { direction = "row", align = "center", gap = 8, padding = { 16, 10 }, background = C.row, radius = 12, children = children })
+    return W("node", framed({ direction = "row", align = "center", gap = 8, padding = { 16, 10 }, children = children }))
 end
 
 local function backdrop(id, panel)
@@ -1446,18 +1494,37 @@ local function buildUi()
                 padding = { 30, 18, 34, 22 },
                 minWidth = 470,
                 children = {
-                    W("label", { text = "LAMPLIT  ·  THE NIGHT HARBOUR", fontSize = 16, bold = true, color = C.faint }),
                     W("node", {
                         direction = "row",
-                        align = "end",
-                        gap = 14,
+                        align = "center",
+                        gap = 12,
                         children = {
-                            W("label", { id = "glow", text = "0", fontSize = 76, bold = true, color = C.amber }),
-                            W("label", { text = "Glow", fontSize = 28, color = C.amberSoft, margin = { 0, 0, 0, 14 } }),
+                            W("image", { image = "ui/logo.png", width = 150, height = 42, preserveAspect = true, blocksInput = false }),
+                            W("label", { text = "THE NIGHT HARBOUR", fontSize = 15, bold = true, color = C.faint, margin = { 0, 6, 0, 0 } }),
                         },
                     }),
-                    W("label", { id = "rate", text = "", fontSize = 26, color = C.text }),
-                    W("label", { id = "embersHud", text = "", fontSize = 20, color = C.ember, margin = { 0, 6, 0, 0 } }),
+                    W("node", {
+                        direction = "row",
+                        align = "center",
+                        gap = 12,
+                        children = {
+                            icon("glow", 74),
+                            W("label", { id = "glow", text = "0", fontSize = 76, bold = true, color = C.amber }),
+                            W("label", { text = "Glow", fontSize = 28, color = C.amberSoft, margin = { 0, 22, 0, 0 } }),
+                        },
+                    }),
+                    W("label", { id = "rate", text = "", fontSize = 26, color = C.text, margin = { 86, 0, 0, 0 } }),
+                    W("node", {
+                        id = "embersRow",
+                        direction = "row",
+                        align = "center",
+                        gap = 8,
+                        margin = { 80, 6, 0, 0 },
+                        children = {
+                            icon("ember", 30),
+                            W("label", { id = "embersHud", text = "", fontSize = 20, color = C.ember }),
+                        },
+                    }),
                 },
             }),
             -- Strike button, bottom left, with the "+X" that floats up from it.
@@ -1471,7 +1538,9 @@ local function buildUi()
                 fontSize = 30,
                 text = "Strike a match",
                 tooltip = "Click, or press Space, to make Glow by hand.",
+                padding = { 96, 8, 20, 8 },
                 onClick = doStrike,
+                children = { icon("strike", 66, { anchor = "left", offset = { -74, 0 } }) },
             }),
             W("label", { id = "toast", anchor = "bottom", offset = { -380, -48 }, text = "", fontSize = 22, color = C.amberSoft, visible = false }),
             -- Side panel with the tabs.
@@ -1492,11 +1561,11 @@ local function buildUi()
                                 direction = "row",
                                 gap = 8,
                                 children = {
-                                    tabButton("lamps", "Lamps"),
-                                    tabButton("upgrades", "Upgrades"),
-                                    tabButton("dawn", "Dawn"),
-                                    tabButton("stats", "Stats"),
-                                    tabButton("settings", "Settings"),
+                                    tabButton("lamps", "Lamps", "street_lamp"),
+                                    tabButton("upgrades", "Upgrades", "upgrades"),
+                                    tabButton("dawn", "Dawn", "dawn"),
+                                    tabButton("stats", "Stats", "stats"),
+                                    tabButton("settings", "Settings", "settings"),
                                 },
                             }),
                             -- Lamps
@@ -1565,12 +1634,18 @@ local function buildUi()
                                         gap = 12,
                                         children = {
                                             card({
-                                                W("label", { text = "Embers", fontSize = 18, color = C.dim }),
+                                                W("node", { direction = "row", align = "center", gap = 8, children = {
+                                                    icon("ember", 30),
+                                                    W("label", { text = "Embers", fontSize = 18, color = C.dim }),
+                                                } }),
                                                 W("label", { id = "dawnEmbers", text = "", fontSize = 34, bold = true, color = C.ember }),
                                                 W("label", { id = "dawnBonus", text = "", fontSize = 18, color = C.dim }),
                                             }),
                                             card({
-                                                W("label", { text = "Dawn now gives", fontSize = 18, color = C.dim }),
+                                                W("node", { direction = "row", align = "center", gap = 8, children = {
+                                                    icon("dawn", 30),
+                                                    W("label", { text = "Dawn now gives", fontSize = 18, color = C.dim }),
+                                                } }),
                                                 W("label", { id = "dawnGain", text = "", fontSize = 34, bold = true, color = C.amber }),
                                                 W("label", { id = "dawnMult", text = "", fontSize = 18, color = C.dim }),
                                             }),
@@ -1709,6 +1784,7 @@ local function buildUi()
                     padding = { 40, 32 },
                     gap = 14,
                     children = {
+                        W("node", { direction = "row", justify = "center", children = { icon("moon", 84) } }),
                         W("label", { text = "While you were away", fontSize = 34, bold = true, color = C.amber, textAlign = "center" }),
                         W("label", { id = "awayBody", text = "", fontSize = 22, textAlign = "center" }),
                         W("label", { id = "awayGain", text = "", fontSize = 48, bold = true, color = C.amber, textAlign = "center" }),
@@ -1782,7 +1858,7 @@ function refresh(full)
     local em = Econ.emberMult()
     setText("glow", N(S.glow))
     setText("rate", "+" .. N(rate) .. " Glow / s")
-    setShown("embersHud", big.gt(S.embers, 0))
+    setShown("embersRow", big.gt(S.embers, 0))
     if big.gt(S.embers, 0) then
         setText("embersHud", embers(S.embers) .. "  ·  brightness x" .. N(em))
     end
@@ -1801,6 +1877,11 @@ function refresh(full)
             setShown("row_" .. i, unlocked or silhouette)
             setShown("buy_" .. i, unlocked)
             setShown("msrow_" .. i, unlocked)
+            local iconName = if unlocked then GEN[i].id else "lock"
+            if uiText["icon_" .. i] ~= iconName then
+                uiText["icon_" .. i] = iconName
+                UI["icon_" .. i]:set({ image = "ui/icon_" .. iconName .. ".png" })
+            end
             if silhouette then
                 setText("name_" .. i, "???")
                 setText("owned_" .. i, "")

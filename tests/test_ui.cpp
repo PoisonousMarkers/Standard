@@ -4,6 +4,8 @@
 #include "scene/World.h"
 #include "scripting/ScriptEngine.h"
 #include "ui/UiContext.h"
+#include "ui/UiDocument.h"
+#include "ui/UiWidgets.h"
 #include <cmath>
 
 using namespace sd;
@@ -959,6 +961,53 @@ TEST_CASE("Luau ui props: offsets and pivots as {x, y} tables, edges as tables")
         assert(ui.find("c"):index() == 1 and ui.find("a"):index() == 2)
     )", "ui_index"));
     CHECK(ui.ctx.find("list")->children()[0]->id() == "c");
+}
+
+TEST_CASE("Luau ui.image: pictures with tint, and 9-slice backgrounds on any node") {
+    // games/lamplit needed icons and framed panels from Luau; there was no image constructor.
+    World world;
+    PhysicsWorld physics(world);
+    ScriptEngine scripts(world, physics);
+    Ui ui;
+    scripts.setUi(&ui.ctx);
+    std::vector<std::string> loaded;
+    const ui::TextureLoader previous = ui::defaultTextureLoader();
+    ui::setDefaultTextureLoader([&loaded](const std::string& path) {
+        loaded.push_back(path);
+        return TextureRef{}; // no GPU here: the path is what we check
+    });
+    REQUIRE(scripts.run(R"(
+        local row = ui.node{id = "row", direction = "row", children = {
+            ui.image{id = "icon", image = "ui/icon_glow.png", width = 48, height = 48, tint = "#ff800080",
+                     preserveAspect = true},
+        }}
+        assert(ui.find("icon"):type() == "image")
+        ui.panel{id = "framed", image = "ui/panel_frame.png", slice = 32, sliceScale = 0.5, background = "#ffffff"}
+        ui.image{id = "nine", image = "ui/row_frame.png", nineSlice = true, slice = {1, 2, 3, 4}}
+        ui.find("icon"):set{image = "ui/icon_ember.png", tint = "#ffffff"}
+    )", "ui_image"));
+    ui::setDefaultTextureLoader(previous);
+
+    auto* icon = dynamic_cast<UiImage*>(ui.ctx.find("icon"));
+    REQUIRE(icon);
+    CHECK(icon->parent() == ui.ctx.find("row"));
+    CHECK(icon->path == "ui/icon_ember.png");
+    CHECK(icon->tint == vec4(1.0f));
+    CHECK(icon->preserveAspect);
+    CHECK(icon->layout.width.value == 48.0f);
+    auto* nine = dynamic_cast<UiImage*>(ui.ctx.find("nine"));
+    REQUIRE(nine);
+    CHECK(nine->nineSlice);
+    CHECK(nine->style.imageSlice == vec4(1, 2, 3, 4));
+    UiNode* framed = ui.ctx.find("framed");
+    REQUIRE(framed);
+    CHECK(framed->style.imageSlice == vec4(32.0f));
+    CHECK(framed->style.imageScale == 0.5f);
+    CHECK(loaded == std::vector<std::string>{"ui/icon_glow.png", "ui/panel_frame.png", "ui/row_frame.png",
+                                             "ui/icon_ember.png"});
+    // A tint before the change was half-transparent orange.
+    REQUIRE(scripts.run(R"(ui.image{id = "t", tint = "#ff800080"})", "ui_tint"));
+    CHECK(dynamic_cast<UiImage*>(ui.ctx.find("t"))->tint.a == doctest::Approx(0x80 / 255.0f));
 }
 
 TEST_CASE("labels and buttons cache their text layout but follow every change") {

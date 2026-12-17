@@ -1,6 +1,7 @@
 // LAMPLIT: an idle game about lighting a harbour town at night.
 //
-// The C++ side is small on purpose: it builds the harbour diorama out of primitives, moves
+// The C++ side is small on purpose: it builds the harbour diorama from the game's models
+// (assets/models, made by tools/make_models.py; UI art in assets/ui by tools/make_icons.py), moves
 // the camera, styles the UI and hosts one entity ("Game") whose Luau script
 // (assets/scripts/game.luau) runs the whole game: economy, UI, saving, offline progress.
 //
@@ -38,6 +39,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 using namespace sd;
@@ -65,6 +67,10 @@ struct Lamp {
     float level = 0.0f;      // current 0..1 (fades)
     float flicker = 0.0f;    // 0 steady .. 1 flame
     float phase = 0.0f;
+    bool hideOff = false;    // flames: hidden while out
+    vec3 baseScale{1.0f};    // flames: the glow part's transform when fully lit,
+    vec3 basePos{0.0f};      // and the point they grow from (bottom centre of the flame)
+    vec3 pivot{0.0f};
 };
 
 constexpr int kTiers = 8;
@@ -172,6 +178,18 @@ private:
             v->text = text;
         }
         t.panel.radius = 14.0f;
+        // Framed panels: a 9-slice picture (tools/make_icons.py) that carries its own colours,
+        // so the state tint is white.
+        if (TextureRef frame = app().renderer().loadTexture("ui/panel_frame.png")) {
+            t.panel.image = frame;
+            t.panel.imageSlice = vec4(32.0f);
+            t.panel.imageScale = 0.75f;
+            for (UiVisual* v : {&t.panel.normal, &t.panel.hover, &t.panel.pressed, &t.panel.focused, &t.panel.disabled})
+                v->background = vec4(1.0f);
+            t.panel.shadowColor = vec4(0.0f, 0.0f, 0.0f, 0.45f);
+            t.panel.shadowBlur = 24.0f;
+            t.panel.shadowOffset = vec2(0.0f, 8.0f);
+        }
         for (UiVisual* v : {&t.label.normal, &t.label.hover, &t.label.pressed, &t.label.focused}) v->text = text;
 
         UiStyle& b = t.button;
@@ -225,7 +243,7 @@ private:
     void setupEnvironment() {
         environment.clearColor = color::hex(0x060a14);
         environment.ambient = color::hex(0x121a30);
-        environment.ambientIntensity = 0.45f;
+        environment.ambientIntensity = 0.5f;
         environment.fog = true;
         environment.fogColor = color::hex(0x070c18);
         environment.fogStart = 12.0f;
@@ -239,7 +257,7 @@ private:
         environment.sun = true; // the moon
         environment.sunDirection = glm::normalize(vec3(-0.5f, -0.55f, -0.65f));
         environment.sunColor = color::hex(0x7f9cff);
-        environment.sunIntensity = 0.5f;
+        environment.sunIntensity = 0.65f;
         environment.sunVolumetric = 0.6f;
         PostProcess& pp = environment.post;
         pp.exposureTarget = 0.07f;
@@ -254,16 +272,19 @@ private:
     }
 
     // ---------------------------------------------------------------- diorama
-    Entity box(const char* nm, vec3 center, vec3 size, const Material& m, quat rot = quat(1, 0, 0, 0)) {
-        Entity e = world().create(Transform{center, rot, size}, nm);
-        world().add<MeshRenderer>(e, m_cube, m);
-        return e;
-    }
-    Entity ball(const std::string& nm, vec3 center, vec3 size, const Material& m) {
-        Entity e = world().create(Transform{center, quat(1, 0, 0, 0), size}, nm);
-        world().add<MeshRenderer>(e, m_sphere, m);
-        return e;
-    }
+    // The harbour is built from the game's own low-poly models (assets/models/*.glb, made by
+    // tools/make_models.py). Each model part becomes its own MeshRenderer entity so that every
+    // lamp's glow part ("glow", "glow_0", ...) gets its own material to light up, and the
+    // "walls" / "roof" / "hull" parts can be tinted per instance.
+    struct Placed {
+        std::vector<Entity> parts;
+        std::vector<std::pair<std::string, Entity>> glows; // part name -> entity, in file order
+        std::vector<Transform> base;                       // parts' transforms as placed (boats bob)
+        vec3 pos{0.0f};
+        float yaw = 0.0f;
+        AABB bounds;                                       // model space
+    };
+
     static Material mat(unsigned rgb, float rough = 0.8f, float metal = 0.0f) {
         Material m;
         m.color = color::hex(rgb, 1.0f);
@@ -272,16 +293,85 @@ private:
         return m;
     }
 
-    // Adds a lamp of `tier`: an emissive glow mesh, plus a point light if `lightIntensity` > 0.
+    // Places models/<model>.glb at `pos`, turned by `yawDeg` about +Y (180 = its front faces
+    // the camera / the water). Returns its part entities; empty if the file is missing.
+    Placed place(const std::string& model, vec3 pos, float yawDeg = 180.0f, float scale = 1.0f) {
+        Placed out;
+        out.pos = pos;
+        out.yaw = yawDeg;
+        Renderer& r = app().renderer();
+        ModelRef m = loadModel(model);
+        if (!m) return out;
+        out.bounds = m->bounds;
+        const quat yaw = glm::angleAxis(math::radians(yawDeg), vec3(0, 1, 0));
+        const mat4 inst = glm::translate(mat4(1.0f), pos) * glm::mat4_cast(yaw) * glm::scale(mat4(1.0f), vec3(scale));
+        for (size_t i = 0; i < m->parts.size(); ++i) {
+            const ModelPart& p = m->parts[i];
+            const mat4 w = inst * p.transform;
+            Transform t;
+            t.position = vec3(w[3]);
+            t.scale = vec3(glm::length(vec3(w[0])), glm::length(vec3(w[1])), glm::length(vec3(w[2])));
+            t.rotation = glm::quat_cast(mat3(vec3(w[0]) / t.scale.x, vec3(w[1]) / t.scale.y, vec3(w[2]) / t.scale.z));
+            Entity e = world().create(t, model + "/" + p.name);
+            // Named in the mesh library so the quicksave's world snapshot can refer to it.
+            const std::string meshName = "lamplit/" + model + "/" + std::to_string(i);
+            if (!r.meshes().contains(meshName)) r.meshes().add(meshName, p.mesh);
+            world().add<MeshRenderer>(e, p.mesh, p.material);
+            out.parts.push_back(e);
+            out.base.push_back(t);
+            if (p.name.rfind("glow", 0) == 0) out.glows.emplace_back(p.name, e);
+        }
+        return out;
+    }
+
+    // The renderer caches models only while someone holds them: keep ours for the scene's
+    // life, so every instance shares one set of meshes (and their mesh-library names).
+    ModelRef loadModel(const std::string& model) {
+        ModelRef& m = m_models[model];
+        if (!m) m = app().renderer().loadModel("models/" + model + ".glb");
+        if (!m) SD_WARN("Lamplit: models/{}.glb is missing", model);
+        return m;
+    }
+
+    // World-space centre / extent of a part's mesh.
+    AABB partBounds(Entity e) {
+        const auto* mr = world().tryGet<MeshRenderer>(e);
+        const auto* t = world().tryGet<Transform>(e);
+        if (!mr || !mr->mesh || !t) return {};
+        const AABB& b = mr->mesh->bounds();
+        const mat4 m = t->matrix();
+        AABB out{vec3(1e9f), vec3(-1e9f)};
+        for (int k = 0; k < 8; ++k) {
+            const vec3 c((k & 1) ? b.max.x : b.min.x, (k & 2) ? b.max.y : b.min.y, (k & 4) ? b.max.z : b.min.z);
+            const vec3 p = vec3(m * vec4(c, 1.0f));
+            out.min = glm::min(out.min, p);
+            out.max = glm::max(out.max, p);
+        }
+        return out;
+    }
+
+    void tint(const Placed& p, const std::string& part, unsigned rgb) {
+        for (Entity e : p.parts) {
+            if (world().get<Name>(e).value.ends_with("/" + part))
+                if (auto* mr = world().tryGet<MeshRenderer>(e)) mr->material.color = color::hex(rgb, 1.0f);
+        }
+    }
+
+    // Adds a lamp of `tier`: an emissive glow mesh, plus a point light if `lightIntensity` > 0
+    // (placed at the glow's centre + lightOffset). `slot` < 0 takes the tier's next slot;
+    // lamps that share a slot light together. `hideOff`: flames vanish when out.
     Lamp& addLamp(int tier, const char* kind, Entity glow, vec3 glowColor, float glowIntensity, float flicker,
-                  float lightIntensity = 0.0f, float radius = 8.0f, vec3 lightOffset = vec3(0.0f)) {
+                  float lightIntensity = 0.0f, float radius = 8.0f, vec3 lightOffset = vec3(0.0f), int slot = -1,
+                  bool hideOff = false) {
         Lamp l;
         l.tier = tier;
-        l.slot = m_slotCount[tier]++;
+        l.slot = slot >= 0 ? slot : m_slotCount[tier];
+        m_slotCount[tier] = std::max(m_slotCount[tier], l.slot + 1);
         l.glow = glow;
         l.glowColor = glowColor;
         l.glowIntensity = glowIntensity;
         l.flicker = flicker;
+        l.hideOff = hideOff;
         l.phase = static_cast<float>(m_lamps.size()) * 1.731f;
         char nm[64];
         std::snprintf(nm, sizeof(nm), "lamp_%s_%02d", kind, l.slot + 1);
@@ -289,9 +379,18 @@ private:
         if (auto* mr = world().tryGet<MeshRenderer>(glow)) {
             l.offColor = mr->material.color;
             mr->material.castShadows = false;
+            mr->material.emissive = glowColor;
+            mr->material.emissiveIntensity = 0.0f;
+            if (hideOff) mr->visible = false;
+        }
+        if (const auto* t = world().tryGet<Transform>(glow)) {
+            const AABB b = partBounds(glow);
+            l.baseScale = t->scale;
+            l.basePos = t->position;
+            l.pivot = vec3(b.center().x, b.min.y, b.center().z);
         }
         if (lightIntensity > 0.0f) {
-            const vec3 pos = world().get<Transform>(glow).position + lightOffset;
+            const vec3 pos = partBounds(glow).center() + lightOffset;
             std::snprintf(nm, sizeof(nm), "light_%s_%02d", kind, l.slot + 1);
             l.light = world().create(Transform{pos}, nm);
             PointLightComponent pl;
@@ -311,124 +410,167 @@ private:
 
     void buildDiorama() {
         Renderer& r = app().renderer();
-        // Built-in library meshes: saves restore MeshRenderers by mesh name.
-        m_cube = r.meshes().get("cube");
-        m_sphere = r.meshes().get("sphere");
-        MeshRef plane = r.meshes().get("plane");
-
-        const Material stone = mat(0x3b3f48, 0.85f);
-        const Material darkStone = mat(0x23262d, 0.9f);
-        const Material wood = mat(0x3a2a1e, 0.75f);
-        const Material iron = mat(0x1b1d22, 0.5f, 0.8f);
-        const Material roofM = mat(0x2a1e1e, 0.7f);
-        const Material glassOff = mat(0x10151f, 0.25f);
-        Material water = mat(0x081322, 0.08f);
-        water.castShadows = false;
-
-        // Water and land.
-        {
-            Entity e = world().create(Transform{{0, 0, 0}, quat(1, 0, 0, 0), vec3(200.0f, 1.0f, 200.0f)}, "Water");
-            world().add<MeshRenderer>(e, plane, water);
-        }
-        box("Quay", {-2.0f, 0.25f, 0.5f}, {26.0f, 1.1f, 4.0f}, stone);
-        box("Quay edge", {-2.0f, 0.82f, 2.45f}, {26.0f, 0.08f, 0.18f}, darkStone);
-        box("Land", {-2.0f, 0.3f, -6.0f}, {25.0f, 1.2f, 9.0f}, darkStone);
-        box("Hill", {-6.0f, 1.0f, -16.0f}, {34.0f, 4.0f, 12.0f}, mat(0x161a20, 0.95f), quat(vec3(math::radians(-8.0f), 0, 0)));
-        // Pier with posts.
-        box("Pier", {7.0f, 0.62f, 6.2f}, {1.8f, 0.16f, 8.4f}, wood);
-        for (int i = 0; i < 4; ++i)
-            for (float sx : {-0.8f, 0.8f}) box("Pier post", {7.0f + sx, 0.2f, 3.2f + i * 2.4f}, {0.2f, 1.2f, 0.2f}, wood);
-        // Boats.
-        box("Boat", {2.5f, 0.12f, 5.0f}, {2.6f, 0.35f, 1.0f}, mat(0x40261a, 0.7f), quat(vec3(0, math::radians(14.0f), 0)));
-        box("Boat", {-6.0f, 0.12f, 6.5f}, {2.2f, 0.32f, 0.9f}, mat(0x23304a, 0.7f), quat(vec3(0, math::radians(-9.0f), 0)));
-
-        // Houses with windows (Candle Shelf) and door lamps (Oil Lamp).
-        const unsigned walls[] = {0x5a4a3c, 0x46505c, 0x5c4440, 0x4a5246, 0x584e3e, 0x3e4656, 0x56463e};
-        const float heights[] = {2.6f, 3.3f, 2.4f, 3.0f, 2.8f, 3.5f, 2.5f};
         const vec3 candle = color::hex(0xffb050);
         const vec3 flame = color::hex(0xff9a3c);
-        for (int i = 0; i < 7; ++i) {
-            const float x = -12.0f + i * 2.75f, h = heights[i], z = -4.0f;
-            box("House", {x, 0.9f + h * 0.5f, z}, {2.3f, h, 2.4f}, mat(walls[i], 0.9f));
-            box("Roof", {x, 0.9f + h, z}, {2.5f, 1.75f, 1.75f}, roofM, quat(vec3(math::radians(45.0f), 0, 0)));
-            box("Door", {x - 0.45f, 0.9f + 0.6f, z + 1.21f}, {0.55f, 1.2f, 0.04f}, wood);
-            // Two windows each: upper floor and beside the door.
-            const vec3 wins[2] = {{x + 0.5f, 0.9f + 0.9f, z + 1.215f}, {x, 0.9f + h - 0.7f, z + 1.215f}};
-            for (int w = 0; w < 2; ++w) {
-                Entity win = box("Window", wins[w], {0.5f, 0.55f, 0.03f}, glassOff);
-                addLamp(2, "candle", win, candle, 3.5f, 0.25f, i == 3 && w == 0 ? 1.5f : 0.0f, 6.0f, vec3(0, 0, 0.8f));
-            }
-            Entity oil = ball("Oil lamp", {x - 0.05f, 0.9f + 1.55f, z + 1.4f}, vec3(0.16f), glassOff);
-            box("Bracket", {x - 0.05f, 0.9f + 1.75f, z + 1.3f}, {0.04f, 0.04f, 0.25f}, iron);
-            // Only two oil lamps carry a point light (light budget); the rest glow.
-            const bool lit = i == 1 || i == 5;
-            addLamp(3, "oil", oil, flame, 10.0f, 0.5f, lit ? 2.5f : 0.0f, 7.0f, vec3(0, 0, 0.3f));
-        }
-
-        // Match pots along the quay edge (one shared light).
-        for (int i = 0; i < 8; ++i) {
-            const float x = -12.5f + i * 3.1f;
-            box("Pot", {x, 0.95f, 2.15f}, {0.28f, 0.22f, 0.28f}, mat(0x4a2f22, 0.9f));
-            Entity f = ball("Match flame", {x, 1.12f, 2.15f}, vec3(0.1f, 0.16f, 0.1f), glassOff);
-            addLamp(1, "match", f, flame, 14.0f, 0.9f, i == 3 ? 1.6f : 0.0f, 9.0f, vec3(0, 0.3f, 0.6f));
-        }
-
-        // Street lamps (each with a light) and the lantern row strung between them.
         const vec3 sodium = color::hex(0xffc070);
-        std::vector<vec3> heads;
-        for (int i = 0; i < 8; ++i) {
-            const float x = -13.2f + i * 3.1f + 1.55f;
-            box("Lamp post", {x, 0.8f + 1.5f, 1.6f}, {0.12f, 3.0f, 0.12f}, iron);
-            box("Lamp cap", {x, 0.8f + 3.15f, 1.6f}, {0.42f, 0.08f, 0.42f}, iron);
-            Entity bulb = box("Lamp head", {x, 0.8f + 2.95f, 1.6f}, {0.28f, 0.3f, 0.28f}, glassOff);
-            // Every other post carries a real light (budget); all of them glow.
-            addLamp(4, "street", bulb, sodium, 12.0f, 0.03f, i % 2 == 0 ? 3.6f : 0.0f, 10.0f, vec3(0, -0.4f, 0.4f));
-            heads.push_back({x, 0.8f + 3.15f, 1.6f});
+        const float quayTop = 0.9f;
+
+        // Water: a dark, glossy plane (the built-in plane mesh).
+        {
+            Material water = mat(0x07111e, 0.06f);
+            water.castShadows = false;
+            Entity e = world().create(Transform{{0, 0, 0}, quat(1, 0, 0, 0), vec3(240.0f, 1.0f, 240.0f)}, "Water");
+            world().add<MeshRenderer>(e, r.meshes().get("plane"), water);
+        }
+
+        // Quay: six 4 m blocks, the water side at z = 2.5; one has steps down to the water.
+        for (int i = 0; i < 6; ++i) {
+            const float x = -12.0f + 4.0f * static_cast<float>(i);
+            place(i == 2 ? "quay_steps" : "quay", {x, 0.0f, -1.5f});
+        }
+        place("hill", {-2.0f, 0.0f, -5.6f});
+        place("pier", {7.0f, 0.0f, 6.5f});
+
+        // Houses along the back of the quay, facing the water. Door x and the depth of the
+        // front wall per model (model space; see make_models.py).
+        struct HouseKind {
+            const char* model;
+            float doorX, doorTop, front;
+        };
+        const HouseKind kinds[] = {{"house_c", 0.6f, 1.72f, 1.4f}, {"house_a", -0.55f, 1.72f, 1.4f},
+                                   {"house_d", 0.95f, 1.6f, 1.25f}, {"house_b", 0.0f, 1.72f, 1.3f},
+                                   {"house_a", -0.55f, 1.72f, 1.4f}, {"house_d", 0.95f, 1.6f, 1.25f},
+                                   {"house_c", 0.6f, 1.72f, 1.4f}};
+        const unsigned wallTints[] = {0, 0, 0, 0, 0xb9c7a4, 0xd9b59a, 0x8e9aac};
+        const unsigned roofTints[] = {0, 0, 0, 0, 0x4a5568, 0x7a3a2e, 0x3e4a3a};
+        struct Window {
+            int house, index;
+            Entity glow;
+        };
+        std::vector<Window> windows;
+        std::vector<std::pair<int, Entity>> shelves; // house -> candle shelf flames
+        float x = -13.6f;
+        const int houseCount = static_cast<int>(std::size(kinds));
+        for (int h = 0; h < houseCount; ++h) {
+            ModelRef m = loadModel(kinds[h].model);
+            const float w = m ? (m->bounds.max.x - m->bounds.min.x) : 3.0f;
+            const float cx = x + w * 0.5f;
+            const vec3 pos{cx, quayTop, -4.1f};
+            Placed house = place(kinds[h].model, pos);
+            if (wallTints[h]) tint(house, "walls", wallTints[h]);
+            if (roofTints[h]) tint(house, "roof", roofTints[h]);
+            x += w + 0.12f;
+            for (auto& [name, e] : house.glows)
+                windows.push_back({h, std::atoi(name.c_str() + 5), e});
+            // A shelf of candles on the ground-floor window's sill (glow_0).
+            for (auto& [name, e] : house.glows) {
+                if (name != "glow_0") continue;
+                const AABB g = partBounds(e);
+                Placed shelf = place("candle_shelf", {g.center().x, g.min.y - 0.2f, g.max.z - 0.02f}, 180.0f, 0.72f);
+                for (auto& sg : shelf.glows) shelves.emplace_back(h, sg.second);
+            }
+            // The oil lamp over the door (tier 3).
+            const vec3 lampPos{pos.x - kinds[h].doorX, pos.y + kinds[h].doorTop + 0.12f, pos.z + kinds[h].front + 0.02f};
+            Placed oil = place("oil_lamp", lampPos);
+            for (auto& [name, e] : oil.glows)
+                addLamp(3, "oil", e, flame, 10.0f, 0.5f, (h == 1 || h == 5) ? 2.5f : 0.0f, 7.0f, vec3(0, -0.1f, 0.3f));
+        }
+        // Windows light round-robin across the houses (the first five lamps light five houses),
+        // each house's ground window together with its candle shelf.
+        std::sort(windows.begin(), windows.end(),
+                  [](const Window& a, const Window& b) { return a.index != b.index ? a.index < b.index : a.house < b.house; });
+        for (size_t i = 0; i < windows.size(); ++i) {
+            const Window& wdw = windows[i];
+            const int slot = static_cast<int>(i);
+            addLamp(2, "candle", wdw.glow, candle, 3.5f, 0.25f, i == 3 ? 1.5f : 0.0f, 6.0f, vec3(0, 0, 0.8f), slot);
+            if (wdw.index == 0)
+                for (auto& [h, e] : shelves)
+                    if (h == wdw.house) addLamp(2, "shelf", e, flame, 9.0f, 0.6f, 0.0f, 0.0f, vec3(0.0f), slot, true);
+        }
+
+        // Street lamps along the quay (each with a light, every other one real), lantern
+        // strings between them, and match pots on the quay edge.
+        std::vector<float> posts;
+        for (int i = 0; i < 8; ++i) posts.push_back(-12.5f + 3.0f * static_cast<float>(i));
+        for (size_t i = 0; i < posts.size(); ++i) {
+            Placed lamp = place("street_lamp", {posts[i], quayTop, 1.7f}, 180.0f + (i % 2 ? 8.0f : -6.0f));
+            for (auto& [name, e] : lamp.glows)
+                addLamp(4, "street", e, sodium, 12.0f, 0.03f, i % 2 == 0 ? 3.6f : 0.0f, 10.0f, vec3(0, -0.3f, 0.3f));
         }
         const vec3 lanternColors[] = {color::hex(0xff7a50), color::hex(0xffcf6a), color::hex(0xff9e5e)};
         int li = 0;
-        for (size_t i = 0; i + 1 < heads.size(); ++i) {
-            for (int k = 1; k <= 2; ++k) {
-                const float t = static_cast<float>(k) / 3.0f;
-                vec3 p = glm::mix(heads[i], heads[i + 1], t);
-                p.y -= 0.45f * std::sin(t * math::kPi); // sagging string
-                Entity lan = ball("Lantern", p, vec3(0.2f, 0.26f, 0.2f), glassOff);
+        for (size_t i = 0; i + 1 < posts.size(); ++i) {
+            Placed s = place("lantern_string", {posts[i], quayTop + 2.75f, 1.7f}, 0.0f);
+            for (auto& [name, e] : s.glows) {
                 const bool hasLight = li == 4 || li == 9;
-                addLamp(5, "lantern", lan, lanternColors[li % 3], 9.0f, 0.15f, hasLight ? 2.0f : 0.0f, 8.0f);
+                addLamp(5, "lantern", e, lanternColors[li % 3], 7.0f, 0.15f, hasLight ? 2.0f : 0.0f, 8.0f);
                 ++li;
             }
         }
+        {
+            std::vector<vec3> pots;
+            for (int i = 0; i < 7; ++i) pots.push_back({-11.0f + 3.0f * static_cast<float>(i), quayTop, 2.05f});
+            // three on the steps down to the water (quay_steps at x = -4)
+            for (int k : {0, 2, 4})
+                pots.push_back({-2.775f - 0.55f * static_cast<float>(k), 0.9f - static_cast<float>(k + 1) * 0.9f / 6.5f, 3.0f});
+            // pots light from the middle of the quay outward
+            std::sort(pots.begin(), pots.end(), [](const vec3& a, const vec3& b) {
+                return std::fabs(a.x + 2.0f) < std::fabs(b.x + 2.0f);
+            });
+            for (size_t i = 0; i < pots.size(); ++i) {
+                Placed pot = place("match_pot", pots[i], 180.0f + static_cast<float>(i) * 47.0f);
+                for (auto& [name, e] : pot.glows)
+                    addLamp(1, "match", e, flame, 14.0f, 0.9f, i == 0 ? 1.6f : 0.0f, 9.0f, vec3(0, 0.3f, 0.5f), -1, true);
+            }
+        }
+
+        // Odds and ends on the quay.
+        place("crate", {4.3f, quayTop, 0.3f}, 168.0f);
+        place("crate", {4.95f, quayTop, 0.45f}, 185.0f);
+        place("crate", {4.6f, quayTop + 0.62f, 0.38f}, 176.0f);
+        place("barrel", {9.3f, quayTop, 0.4f});
+        place("barrel", {9.55f, quayTop, 1.15f}, 40.0f);
+        place("barrel", {-8.6f, quayTop, -1.6f}, 75.0f);
+        place("crate", {-7.9f, quayTop, -1.9f}, 200.0f);
+        place("rope_coil", {-6.3f, quayTop, 1.9f}, 120.0f);
+        place("rope_coil", {7.6f, 0.78f, 3.4f}, 30.0f);
+
+        // Boats.
+        m_floats.push_back(place("boat", {1.6f, 0.0f, 6.2f}, 180.0f + 18.0f));
+        m_floats.push_back(place("boat", {-9.0f, 0.0f, 6.6f}, 180.0f - 72.0f));
+        tint(m_floats.back(), "hull", 0x7a3a34);
+        m_floats.push_back(place("boat", {10.4f, 0.0f, 7.2f}, 180.0f - 8.0f));
+        tint(m_floats.back(), "hull", 0x3f6a4a);
+        // Channel buoys out in the bay.
+        m_floats.push_back(place("buoy", {-4.5f, 0.0f, 13.5f}, 30.0f));
+        m_floats.push_back(place("buoy", {3.8f, 0.0f, 15.5f}, 75.0f));
+        m_floats.push_back(place("buoy", {-13.5f, 0.0f, 9.5f}, 140.0f));
 
         // Beacon at the end of the pier.
-        box("Beacon stand", {7.0f, 1.4f, 10.0f}, {0.25f, 1.5f, 0.25f}, iron);
-        box("Beacon basket", {7.0f, 2.25f, 10.0f}, {0.6f, 0.3f, 0.6f}, iron);
-        Entity fire = ball("Beacon fire", {7.0f, 2.6f, 10.0f}, vec3(0.55f, 0.7f, 0.55f), glassOff);
-        addLamp(6, "beacon", fire, color::hex(0xff7a2a), 18.0f, 0.8f, 9.0f, 16.0f, vec3(0, 0.4f, 0));
-
-        // Lighthouse on a rock, with a turning beam (spot light).
-        const vec3 lh{-15.0f, 0.0f, -6.0f};
-        ball("Rock", lh + vec3(0, 0.2f, 0), vec3(6.0f, 3.0f, 6.5f), mat(0x1e2228, 0.95f));
-        ball("Rock", lh + vec3(1.8f, 0.0f, 3.2f), vec3(3.0f, 1.4f, 2.6f), mat(0x252930, 0.95f));
-        const unsigned stripes[] = {0xc9c4ba, 0x8a2d2a, 0xc9c4ba, 0x8a2d2a, 0xc9c4ba};
-        for (int i = 0; i < 5; ++i) {
-            const float w = 1.7f - i * 0.17f;
-            box("Lighthouse", lh + vec3(0, 1.6f + i * 1.15f, 0), {w, 1.15f, w}, mat(stripes[i], 0.7f));
-        }
-        box("Gallery", lh + vec3(0, 7.25f, 0), {1.5f, 0.12f, 1.5f}, iron);
-        Entity lens = box("Lens", lh + vec3(0, 7.75f, 0), {0.8f, 0.85f, 0.8f}, glassOff);
-        box("Lantern roof", lh + vec3(0, 8.3f, 0), {1.0f, 0.25f, 1.0f}, iron);
-        Lamp& lighthouse = addLamp(7, "lighthouse", lens, color::hex(0xfff0c8), 22.0f, 0.0f, 40.0f, 60.0f);
         {
-            PointLightComponent& pl = world().get<PointLightComponent>(lighthouse.light);
-            pl.spotAngle = 22.0f;
-            pl.spotSoftness = 0.5f;
-            pl.volumetric = 2.5f;
-            m_beam = lighthouse.light;
+            Placed b = place("beacon", {7.0f, 0.78f, 9.7f});
+            for (auto& [name, e] : b.glows)
+                addLamp(6, "beacon", e, color::hex(0xff7a2a), 16.0f, 0.8f, 9.0f, 16.0f, vec3(0, 0.3f, 0), -1, true);
+        }
+
+        // Lighthouse on its rock, with a turning beam (spot light).
+        {
+            const vec3 rock{-17.6f, 0.0f, -0.6f};
+            place("rock_outcrop", rock);
+            Placed lh = place("lighthouse", rock + vec3(0.0f, 1.6f, 0.0f));
+            for (auto& [name, e] : lh.glows) {
+                Lamp& l = addLamp(7, "lighthouse", e, color::hex(0xfff0c8), 18.0f, 0.0f, 40.0f, 60.0f);
+                PointLightComponent& pl = world().get<PointLightComponent>(l.light);
+                pl.spotAngle = 22.0f;
+                pl.spotSoftness = 0.5f;
+                pl.volumetric = 2.5f;
+                m_beam = l.light;
+            }
         }
 
         // The flash of a struck match (Strike button), at the middle of the quay.
         {
-            m_flash = world().create(Transform{{-1.5f, 1.4f, 2.4f}}, "light_strike");
+            m_flash = world().create(Transform{{-1.5f, 1.5f, 2.2f}}, "light_strike");
             PointLightComponent pl;
             pl.color = color::hex(0xffb060);
             pl.intensity = 0.0f;
@@ -438,41 +580,50 @@ private:
             world().add<PointLightComponent>(m_flash, pl);
         }
 
-        // Star Kiln on the hill, and the stars it fires into the sky.
-        box("Kiln", {-9.0f, 4.0f, -15.0f}, {2.2f, 2.0f, 2.2f}, mat(0x3a2f2a, 0.9f));
-        box("Kiln chimney", {-8.4f, 5.6f, -15.0f}, {0.5f, 1.6f, 0.5f}, mat(0x302624, 0.9f));
-        Entity mouth = box("Kiln mouth", {-9.0f, 3.7f, -13.88f}, {0.9f, 0.8f, 0.05f}, glassOff);
-        addLamp(8, "kiln", mouth, color::hex(0xffd8a0), 20.0f, 0.3f, 6.0f, 14.0f, vec3(0, 0.3f, 1.2f));
+        // Star Kiln on the hill's terrace, and the stars it fires into the sky.
+        {
+            Placed kiln = place("star_kiln", {-9.0f, 6.0f, -15.1f}, 180.0f - 25.0f);
+            for (auto& [name, e] : kiln.glows)
+                addLamp(8, "kiln", e, color::hex(0xffd8a0), 14.0f, 0.3f, 6.0f, 14.0f, vec3(0, -0.6f, 1.2f));
+        }
         u32 seed = 12345u;
         auto rnd = [&seed] {
             seed = seed * 1664525u + 1013904223u;
             return static_cast<float>(seed >> 8) / static_cast<float>(1u << 24);
         };
-        for (int i = 0; i < 40; ++i) {
-            const vec3 p{-60.0f + rnd() * 120.0f, 18.0f + rnd() * 30.0f, -70.0f - rnd() * 10.0f};
-            Material sm = glassOff;
-            sm.unlit = true;
-            sm.color = vec4(0.03f, 0.04f, 0.07f, 1.0f);
-            Entity s = ball("Star", p, vec3(0.25f + rnd() * 0.25f), sm);
-            addLamp(8, "star", s, glm::mix(color::hex(0xfff2d0), color::hex(0xb8ccff), rnd()), 30.0f, 0.1f);
+        for (int i = 0; i < 30; ++i) {
+            const vec3 p{-55.0f + rnd() * 100.0f, 16.0f + rnd() * 24.0f, -62.0f - rnd() * 12.0f};
+            Placed s = place("star", p, 180.0f, 0.8f + rnd() * 1.1f);
+            for (Entity e : s.parts) {
+                auto& t = world().get<Transform>(e);
+                t.rotation = t.rotation * glm::angleAxis(rnd() * 0.6f - 0.3f, vec3(0, 0, 1));
+            }
+            for (auto& [name, e] : s.glows) {
+                auto& mr = world().get<MeshRenderer>(e);
+                mr.material.unlit = true;
+                mr.material.color = vec4(0.03f, 0.04f, 0.07f, 1.0f);
+                addLamp(8, "star", e, glm::mix(color::hex(0xfff2d0), color::hex(0xb8ccff), rnd()), 30.0f, 0.1f,
+                        0.0f, 0.0f, vec3(0.0f), -1, true);
+            }
         }
     }
 
     // ---------------------------------------------------------------- per frame
     void updateCamera() {
-        // A slow drift around the harbour with a gentle bob, framed so the diorama sits left
-        // of the game's right-hand panel.
-        const float yaw = math::radians(-8.0f + 9.0f * std::sin(m_time * 0.045f));
-        const float bob = 0.25f * std::sin(m_time * 0.31f);
-        const vec3 pivot{-3.0f, 2.0f, -1.0f};
-        const float dist = 31.0f;
+        // A slow drift around the harbour with a gentle bob, framed so the diorama (the
+        // lighthouse rock on the left to the pier's beacon on the right) sits left of the
+        // game's right-hand panel.
+        const float yaw = math::radians(-6.0f + 5.0f * std::sin(m_time * 0.045f));
+        const float bob = 0.2f * std::sin(m_time * 0.31f);
+        const vec3 pivot{-4.5f, 2.0f, -1.0f};
+        const float dist = 38.0f;
         camera.position = pivot + vec3(std::sin(yaw) * dist, 9.0f + bob, std::cos(yaw) * dist);
-        camera.fovY = math::radians(50.0f);
-        camera.lookAt(pivot + vec3(0.0f, 0.0f, 0.0f));
-        // Shift the view so the harbour appears in the left ~60 % of the screen.
-        const vec3 shift = camera.right() * 9.0f;
+        camera.fovY = math::radians(46.0f);
+        camera.lookAt(pivot);
+        // Shift the view so the harbour appears in the left ~57 % of the screen.
+        const vec3 shift = camera.right() * 12.5f;
         camera.position += shift;
-        camera.lookAt(pivot + shift + vec3(0.0f, 0.5f * std::sin(m_time * 0.2f) * 0.2f, 0.0f));
+        camera.lookAt(pivot + shift + vec3(0.0f, 0.1f * std::sin(m_time * 0.2f), 0.0f));
     }
 
     // DESIGN.md "Diorama lighting": one prop per owned_per_prop owned (the first at 1 owned),
@@ -534,11 +685,37 @@ private:
                 mr->material.emissive = l.glowColor;
                 mr->material.emissiveIntensity = l.glowIntensity * k;
                 mr->material.color = glm::mix(l.offColor, vec4(l.glowColor, 1.0f), l.level * 0.6f);
+                if (l.hideOff) {
+                    // Flames grow out of the wick as they light, and shrink as they go out.
+                    mr->visible = l.level > 0.02f;
+                    if (auto* t = world().tryGet<Transform>(l.glow)) {
+                        const float f = (0.35f + 0.65f * std::sqrt(l.level)) * (0.92f + 0.08f * flick);
+                        t->scale = l.baseScale * f;
+                        t->position = l.pivot + (l.basePos - l.pivot) * f; // grows from the wick
+                    }
+                }
             }
             if (l.light != entt::null) {
                 if (auto* pl = world().tryGet<PointLightComponent>(l.light)) {
                     pl->enabled = k > 0.001f;
                     pl->intensity = l.lightIntensity * k * factor[l.tier];
+                }
+            }
+        }
+        // Boats and buoys ride the swell: a slow roll and pitch about their own origin.
+        for (size_t b = 0; b < m_floats.size(); ++b) {
+            const Placed& boat = m_floats[b];
+            const float ph = static_cast<float>(b) * 2.1f;
+            const quat sway = glm::angleAxis(0.035f * std::sin(m_time * 0.9f + ph), vec3(0, 0, 1)) *
+                              glm::angleAxis(0.02f * std::sin(m_time * 0.63f + ph * 1.7f), vec3(1, 0, 0));
+            const quat yaw = glm::angleAxis(math::radians(boat.yaw), vec3(0, 1, 0));
+            const quat rot = yaw * sway * glm::inverse(yaw);
+            const vec3 lift(0.0f, 0.03f * std::sin(m_time * 0.8f + ph), 0.0f);
+            for (size_t i = 0; i < boat.parts.size(); ++i) {
+                if (auto* t = world().tryGet<Transform>(boat.parts[i])) {
+                    const Transform& base = boat.base[i];
+                    t->position = boat.pos + lift + rot * (base.position - boat.pos);
+                    t->rotation = rot * base.rotation;
                 }
             }
         }
@@ -568,12 +745,12 @@ private:
             pale = pale * pale * (3.0f - 2.0f * pale);
             if (m_dawnTime > 6.0f) m_dawnTime = -1.0f;
         }
-        const float night = 0.45f + 0.03f * static_cast<float>(std::min(dawns, 10));
+        const float night = 0.5f + 0.03f * static_cast<float>(std::min(dawns, 10));
         environment.ambientIntensity = glm::mix(night, 1.6f, pale);
         environment.ambient = glm::mix(color::hex(0x121a30), color::hex(0x8a7f9a), pale);
         environment.fogColor = glm::mix(color::hex(0x070c18), color::hex(0x8e8aa6), pale);
         environment.clearColor = glm::mix(color::hex(0x060a14), color::hex(0xb7a7b8), pale);
-        environment.sunIntensity = glm::mix(0.5f, 1.4f, pale);
+        environment.sunIntensity = glm::mix(0.65f, 1.4f, pale);
     }
 
     void checkExit() {
@@ -601,8 +778,9 @@ private:
 
     Options m_opt;
     std::string m_balanceJson;
-    MeshRef m_cube, m_sphere;
     std::vector<Lamp> m_lamps;
+    std::vector<Placed> m_floats; // boats and buoys: bob on the water
+    std::unordered_map<std::string, ModelRef> m_models;
     int m_slotCount[kTiers + 1] = {};
     Entity m_game = entt::null;
     Entity m_beam = entt::null;

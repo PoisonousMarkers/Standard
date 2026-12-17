@@ -285,6 +285,31 @@ void applyUiProps(lua_State* L, int idx, UiNode& n) {
     if (auto* p = dynamic_cast<UiProgressBar*>(&n)) {
         if (field("showText")) p->showText = lua_toboolean(L, -1) != 0, lua_pop(L, 1);
     }
+    // Images: `image` is the picture of a ui.image, and on any other node a 9-slice
+    // background (tinted by `background`; `slice` = border in texture pixels).
+    if (field("image")) {
+        const std::string path = luaL_checkstring(L, -1);
+        lua_pop(L, 1);
+        const ui::TextureLoader& load = ui::defaultTextureLoader();
+        TextureRef tex = path.empty() || !load ? nullptr : load(path);
+        if (auto* im = dynamic_cast<UiImage*>(&n)) {
+            im->path = path;
+            im->texture = std::move(tex);
+        } else {
+            n.style.image = std::move(tex);
+        }
+    }
+    if (field("slice")) {
+        const UiEdges e = toUiEdges(L, -1);
+        lua_pop(L, 1);
+        n.style.imageSlice = vec4(e.left, e.top, e.right, e.bottom);
+    }
+    if (field("sliceScale")) n.style.imageScale = static_cast<float>(luaL_checknumber(L, -1)), lua_pop(L, 1);
+    if (auto* im = dynamic_cast<UiImage*>(&n)) {
+        if (field("tint")) im->tint = toColor(L, -1), lua_pop(L, 1);
+        if (field("preserveAspect")) im->preserveAspect = lua_toboolean(L, -1) != 0, lua_pop(L, 1);
+        if (field("nineSlice")) im->nineSlice = lua_toboolean(L, -1) != 0, lua_pop(L, 1);
+    }
     if (field("value")) n.setValue(static_cast<float>(luaL_checknumber(L, -1))), lua_pop(L, 1);
     if (field("onClick")) {
         luaL_checktype(L, -1, LUA_TFUNCTION);
@@ -543,6 +568,7 @@ void openUiLibrary(lua_State* L) {
     static const luaL_Reg kUi[] = {{"node", l_uiCreate<UiNode>},
                                    {"panel", l_uiCreate<UiPanel>},
                                    {"label", l_uiCreate<UiLabel>},
+                                   {"image", l_uiCreate<UiImage>},
                                    {"button", l_uiCreate<UiButton>},
                                    {"toggle", l_uiCreate<UiToggle>},
                                    {"slider", l_uiCreate<UiSlider>},
