@@ -764,7 +764,11 @@ void UiContext::handleKeys(Input& input, float dt) {
 
     // Accept.
     const bool enter = input.pressed(SDL_SCANCODE_RETURN) || input.pressed(SDL_SCANCODE_KP_ENTER);
-    const bool space = !editing && input.pressed(SDL_SCANCODE_SPACE);
+    // Space activates only a focused widget whose focus is shown (keyboard / gamepad
+    // navigation). A mouse click leaves the clicked button focused without a ring, and a
+    // Space meant for the game (jump, strike) must not click it again; with nothing
+    // focused Space is the game's too (Enter / A start keyboard navigation).
+    const bool space = !editing && m_focused && m_focusVisible && input.pressed(SDL_SCANCODE_SPACE);
     const bool padA = input.pressed(SDL_GAMEPAD_BUTTON_SOUTH);
     if ((enter || space || padA) && anyFocusable) {
         if (!editing) m_focusVisible = true;

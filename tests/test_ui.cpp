@@ -452,6 +452,55 @@ TEST_CASE("keyboard: focus moves by geometry, Enter activates and is consumed") 
     CHECK(ui.ctx.focused() == &e);
 }
 
+TEST_CASE("keyboard: Space activates only a visibly focused widget; a mouse user's Space is the game's") {
+    Ui ui;
+    auto& panel = ui.ctx.root().add<UiPanel>().anchorTo(anchor::Center);
+    auto& a = panel.add<UiButton>("A");
+    auto& b = panel.add<UiButton>("B");
+    int clicksA = 0, clicksB = 0;
+    a.onClick([&] { ++clicksA; });
+    b.onClick([&] { ++clicksB; });
+    ui.frame();
+    // Nothing focused: Space is left to gameplay and focuses nothing.
+    ui.next();
+    ui.in.onKey(SDL_SCANCODE_SPACE, true);
+    ui.frame();
+    CHECK(ui.in.pressed(SDL_SCANCODE_SPACE));
+    CHECK(ui.ctx.focused() == nullptr);
+    ui.next();
+    ui.in.onKey(SDL_SCANCODE_SPACE, false);
+    ui.frame();
+    // A mouse click focuses B without a ring; Space then doesn't click it again.
+    ui.click(b.screenRect().center());
+    CHECK(clicksB == 1);
+    CHECK(ui.ctx.focused() == &b);
+    CHECK_FALSE(ui.ctx.focusVisible());
+    ui.next();
+    ui.in.onKey(SDL_SCANCODE_SPACE, true);
+    ui.frame();
+    CHECK(clicksB == 1);
+    CHECK(ui.in.pressed(SDL_SCANCODE_SPACE)); // not consumed
+    ui.next();
+    ui.in.onKey(SDL_SCANCODE_SPACE, false);
+    ui.frame();
+    // Keyboard navigation shows the ring: now Space activates and is consumed.
+    ui.tapKey(SDL_SCANCODE_UP);
+    CHECK(ui.ctx.focused() == &a);
+    CHECK(ui.ctx.focusVisible());
+    ui.next();
+    ui.in.onKey(SDL_SCANCODE_SPACE, true);
+    ui.frame();
+    CHECK(clicksA == 1);
+    CHECK_FALSE(ui.in.pressed(SDL_SCANCODE_SPACE));
+    ui.next();
+    ui.in.onKey(SDL_SCANCODE_SPACE, false);
+    ui.frame();
+    // Enter still activates a mouse-focused widget (unchanged).
+    ui.click(b.screenRect().center());
+    ui.tapKey(SDL_SCANCODE_RETURN);
+    CHECK(clicksB == 3);
+}
+
 TEST_CASE("buttons, toggles and sliders fire their events") {
     Ui ui;
     auto& col = ui.ctx.root().add<UiNode>().anchorTo(anchor::TopLeft, vec2(50, 50)).setGap(10);
