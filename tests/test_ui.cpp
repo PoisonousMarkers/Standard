@@ -263,6 +263,28 @@ TEST_CASE("layout: wrapped text in a fill-width child of a row gets the height i
     CHECK(text.rect().max().y <= row.rect().max().y + 0.01f);
 }
 
+TEST_CASE("layout: a fill-width child's min width counts when its row measures its height") {
+    // The row measures the fill child at the width arrangeFlow gives it: the leftover
+    // (480) clamped to the child's min width (990), so the text is one line, not two.
+    Ui ui;
+    auto& list = ui.ctx.root().add<UiNode>().setWidth(px(1000));
+    auto& row = list.add<UiNode>();
+    row.row().setGap(20).setAlign(UiAlign::Start);
+    auto& text = row.add<UiNode>().setWidth(fill(1));
+    text.layout.minSize.x = 990.0f;
+    const char* sentence = "Buys the best-value lamp every second, forever";
+    auto& label = text.add<UiLabel>(sentence);
+    row.add<UiNode>().setSize(px(500), px(4));
+    ui.frame();
+    const float line = testFont()->lineHeight(label.style.fontSize);
+    const float oneLine = measureText(sentence, fmt(label.style.fontSize)).x;
+    REQUIRE(oneLine > 490.0f);
+    REQUIRE(oneLine < 980.0f);
+    CHECK(near(text.rect().size.x, 990.0f));
+    CHECK(label.rect().size.y < line * 1.5f); // one line at 990
+    CHECK(near(row.rect().size.y, text.rect().size.y)); // not the two lines it would wrap to at 480
+}
+
 TEST_CASE("layout: anchors pin HUD elements to corners; percent of the screen") {
     Ui ui;
     auto& br = ui.ctx.root().add<UiNode>().setSize(px(200), px(100)).anchorTo(anchor::BottomRight, vec2(-20, -10));
@@ -1008,6 +1030,30 @@ TEST_CASE("Luau ui.image: pictures with tint, and 9-slice backgrounds on any nod
     // A tint before the change was half-transparent orange.
     REQUIRE(scripts.run(R"(ui.image{id = "t", tint = "#ff800080"})", "ui_tint"));
     CHECK(dynamic_cast<UiImage*>(ui.ctx.find("t"))->tint.a == doctest::Approx(0x80 / 255.0f));
+}
+
+TEST_CASE("Luau ui.image: the image path stays inside the assets folder") {
+    World world;
+    PhysicsWorld physics(world);
+    ScriptEngine scripts(world, physics);
+    Ui ui;
+    scripts.setUi(&ui.ctx);
+    std::vector<std::string> loaded;
+    const ui::TextureLoader previous = ui::defaultTextureLoader();
+    ui::setDefaultTextureLoader([&loaded](const std::string& path) {
+        loaded.push_back(path);
+        return TextureRef{};
+    });
+    for (const char* bad : {"ui.image{image = '../../secret.png'}", "ui.panel{image = '/etc/x.png'}",
+                            "ui.image{id = 'ok', image = 'ui/a.png'}; ui.find('ok'):set{image = 'ui/../../b.png'}",
+                            "ui.image{image = 'C:/x.png'}"}) {
+        CAPTURE(bad);
+        CHECK_FALSE(scripts.run(bad, "ui_image_path"));
+        CHECK(scripts.lastError().find("not a path inside the assets folder") != std::string::npos);
+    }
+    CHECK(scripts.run("ui.image{image = ''}", "ui_image_empty")); // no picture
+    ui::setDefaultTextureLoader(previous);
+    CHECK(loaded == std::vector<std::string>{"ui/a.png"});
 }
 
 TEST_CASE("labels and buttons cache their text layout but follow every change") {

@@ -1053,10 +1053,25 @@ float lightImportance(const PointLight& l, const vec3& cameraPos) {
     return l.intensity * luminance * l.radius * l.radius / (1.0f + d * d);
 }
 
-size_t keepImportantLights(std::vector<PointLight>& lights, const vec3& cameraPos, size_t max) {
-    if (lights.size() <= max) return 0;
+size_t keepImportantLights(std::vector<PointLight>& lights, const vec3& cameraPos, size_t max, std::vector<u32>* kept) {
+    auto remember = [&] {
+        if (!kept) return;
+        kept->clear();
+        for (const PointLight& l : lights)
+            if (l.id != 0) kept->push_back(l.id);
+        std::sort(kept->begin(), kept->end());
+    };
+    if (lights.size() <= max) {
+        remember();
+        return 0;
+    }
     std::vector<std::pair<float, size_t>> score(lights.size());
-    for (size_t i = 0; i < lights.size(); ++i) score[i] = {lightImportance(lights[i], cameraPos), i};
+    for (size_t i = 0; i < lights.size(); ++i) {
+        float s = lightImportance(lights[i], cameraPos);
+        if (!(s >= 0.0f)) s = 0.0f; // NaN (a NaN position or colour) would break the sort
+        if (kept && lights[i].id != 0 && std::binary_search(kept->begin(), kept->end(), lights[i].id)) s *= kKeptLightBonus;
+        score[i] = {s, i};
+    }
     // Most important first; ties keep submission order.
     std::stable_sort(score.begin(), score.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
     std::vector<size_t> keep;
@@ -1068,6 +1083,7 @@ size_t keepImportantLights(std::vector<PointLight>& lights, const vec3& cameraPo
     for (size_t i : keep) out.push_back(lights[i]);
     const size_t dropped = lights.size() - max;
     lights = std::move(out);
+    remember();
     return dropped;
 }
 
@@ -1155,6 +1171,7 @@ void Renderer::selectShadowLights() {
         float d = std::max(glm::length(l.position - m_camera.position) - l.radius, 0.0f);
         // Bright, large lights near the camera matter most.
         float score = l.intensity * l.radius / (1.0f + d * d);
+        if (!(score >= 0.0f)) score = 0.0f; // NaN would break the sort's ordering
         c.push_back({static_cast<int>(i), score});
     }
     std::sort(c.begin(), c.end(), [](const Candidate& a, const Candidate& b) { return a.score > b.score; });
@@ -1305,7 +1322,7 @@ void Renderer::endFrame() {
     buildBatches(m_transparent, true, ordered, transparentBatches);
     m_stats.instances = static_cast<u32>(ordered.size());
     {
-        const size_t dropped = keepImportantLights(m_lights, m_camera.position, kMaxPointLights);
+        const size_t dropped = keepImportantLights(m_lights, m_camera.position, kMaxPointLights, &m_keptLightIds);
         m_stats.droppedLights = static_cast<u32>(dropped);
         static bool warned = false;
         if (dropped > 0 && !warned) {

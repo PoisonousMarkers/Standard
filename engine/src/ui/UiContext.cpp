@@ -189,7 +189,8 @@ vec2 UiContext::measure(UiNode& n, vec2 avail) {
             if (pre.x >= 0.0f) {
                 cs = pre + m;
             } else {
-                const float share = growSum > 0.0f ? fillWidth * std::max(c->layout.width.value, 0.0f) / growSum : 0.0f;
+                float share = growSum > 0.0f ? fillWidth * std::max(c->layout.width.value, 0.0f) / growSum : 0.0f;
+                share = clampTo(share, c->layout.minSize.x, c->layout.maxSize.x); // as arrangeFlow clamps it
                 cs = measure(*c, {share, innerH - m.y}) + m;
             }
         } else {

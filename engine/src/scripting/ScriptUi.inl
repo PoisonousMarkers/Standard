@@ -290,6 +290,7 @@ void applyUiProps(lua_State* L, int idx, UiNode& n) {
     if (field("image")) {
         const std::string path = luaL_checkstring(L, -1);
         lua_pop(L, 1);
+        if (!path.empty() && !safeAssetPath(path)) luaL_error(L, "ui: image '%s' is not a path inside the assets folder", path.c_str());
         const ui::TextureLoader& load = ui::defaultTextureLoader();
         TextureRef tex = path.empty() || !load ? nullptr : load(path);
         if (auto* im = dynamic_cast<UiImage*>(&n)) {

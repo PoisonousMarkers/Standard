@@ -46,7 +46,8 @@
 // or physics. Use them when the scene is built by code (or a scene file) that may change
 // between versions of the game: loading one (restoreSceneData) leaves the world alone and
 // gives each script's data to the entity that now has the same name and script file
-// (else the same id). Entity handles stored in `self` are not remapped.
+// (else the same id): its running `self` gets the saved fields and onLoad(self).
+// Entity handles stored in `self` are not remapped.
 //
 // Not saved: tweens and timers, sounds that are playing, live particles, script
 // module-level locals, and C++ state of the Scene class (write it in onSave).
@@ -130,6 +131,9 @@ struct SaveMeta {
 struct SaveOptions {
     // false: a data-only save (globals, script data and SaveData::game; no world).
     bool world = true;
+    // false: no thumbnail (autosaves: no GPU read-back every few seconds). Saves made
+    // while the app quits never get one (there is no next frame to capture).
+    bool thumbnail = true;
 };
 
 struct SaveData {
@@ -159,7 +163,8 @@ SaveResult restoreScene(Scene& scene, const SaveData& data, const SerializeConte
 SaveData captureSceneData(Scene& scene);
 // Data-only load: scene.onLoad(data), then every script whose entity matches a saved
 // one (same name and script file, else same id and script file) gets its saved `self`
-// data and onLoad(self). Entities, camera and physics are left as they are.
+// fields written into its running `self` and onLoad(self). Entities, camera, physics
+// and the other script instances are left as they are (nothing starts again).
 SaveResult restoreSceneData(Scene& scene, const SaveData& data);
 
 // File form: {"format": "standard.save", "meta": {...}, "globals": {...}, "world": {...}, "game": {...}}.

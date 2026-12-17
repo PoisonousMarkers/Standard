@@ -108,6 +108,9 @@ struct PointLight {
     vec3 direction{0.0f, -1.0f, 0.0f};
     float spotAngle = 0.0f;
     float spotSoftness = 0.25f;
+    // Who this light is from frame to frame (World::render: the entity id + 1); 0 = no
+    // identity. Lets keepImportantLights favour the lights it kept last frame.
+    u32 id = 0;
 };
 
 // A local reflection probe in this frame (World::render submits ReflectionProbe
@@ -308,9 +311,14 @@ private:
 // the edge of its range (0 inside it). Disabled-looking lights (intensity or radius 0)
 // score 0.
 float lightImportance(const PointLight& light, const vec3& cameraPos);
-// Keeps the `max` most important lights (lightImportance), in their submission order;
-// returns how many were dropped.
-size_t keepImportantLights(std::vector<PointLight>& lights, const vec3& cameraPos, size_t max);
+// Keeps the `max` most important lights (lightImportance; a NaN score counts as 0), in
+// their submission order; returns how many were dropped. `kept`, if given, holds the ids
+// (PointLight::id) kept last frame and is updated to this frame's: those lights score
+// kKeptLightBonus times more, so lights near the cut-off don't swap in and out as the
+// camera moves.
+inline constexpr float kKeptLightBonus = 1.25f;
+size_t keepImportantLights(std::vector<PointLight>& lights, const vec3& cameraPos, size_t max,
+                           std::vector<u32>* kept = nullptr);
 
 class Renderer {
 public:
@@ -736,6 +744,7 @@ private:
     std::vector<DrawItem> m_opaque;
     std::vector<DrawItem> m_transparent;
     std::vector<PointLight> m_lights;
+    std::vector<u32> m_keptLightIds; // keepImportantLights: the ids kept last frame (sorted)
     std::vector<ShadowSlot> m_shadowSlots;
     struct ParticleBatch {
         ParticleDrawParams params;

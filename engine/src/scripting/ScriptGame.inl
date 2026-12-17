@@ -68,18 +68,49 @@ int l_dataEncode(lua_State* L) {
 
 // --- require ---------------------------------------------------------------------------
 
+// "./scripts//econ.luau" -> "scripts/econ.luau" (and lower case on Windows, whose file
+// names ignore case), so one file is one cache entry however it is spelled.
+std::string normaliseAssetPath(const std::string& p) {
+    std::string out;
+    size_t start = 0;
+    while (start <= p.size()) {
+        size_t end = p.find_first_of("/\\", start);
+        if (end == std::string::npos) end = p.size();
+        const std::string part = p.substr(start, end - start);
+        if (!part.empty() && part != ".") {
+            if (!out.empty()) out += '/';
+            out += part;
+        }
+        start = end + 1;
+    }
+#ifdef _WIN32
+    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+#endif
+    return out;
+}
+
+// The file of the nearest Luau function on the stack (pcall(require, "x") is called by
+// pcall, a C function, on behalf of the script that called pcall). "" if none.
+std::string callingFile(lua_State* L) {
+    lua_Debug ar;
+    for (int level = 1; lua_getinfo(L, level, "s", &ar); ++level) {
+        if (ar.what && std::strcmp(ar.what, "C") == 0) continue;
+        if (ar.source && ar.source[0] == '=') return ar.source + 1;
+        return {};
+    }
+    return {};
+}
+
 // require(path) -> the value the file returns ("scripts/econ.luau"; ".luau" may be left out).
 int l_require(lua_State* L) {
-    std::string path = checkAssetPath(L, 1, "require");
+    std::string path = normaliseAssetPath(checkAssetPath(L, 1, "require"));
+    if (path.empty()) luaL_error(L, "require: '%s' names no file", lua_tostring(L, 1));
     auto endsWith = [&](const char* ext) {
         const size_t n = std::strlen(ext);
         return path.size() >= n && path.compare(path.size() - n, n, ext) == 0;
     };
     if (!endsWith(".luau") && !endsWith(".lua")) path += ".luau";
-    std::string requirer;
-    lua_Debug ar;
-    if (lua_getinfo(L, 1, "s", &ar) && ar.source && ar.source[0] == '=') requirer = ar.source + 1;
-    state(L).require(L, path, requirer);
+    state(L).require(L, path, callingFile(L));
     return 1;
 }
 
@@ -238,13 +269,139 @@ int l_entitySetEmissive(lua_State* L) {
     return 1;
 }
 
+// --- env: the scene's environment (sky, ambient, fog, sun, exposure) --------------------
+
+Environment& checkEnv(lua_State* L) {
+    Impl& s = state(L);
+    if (!s.env) luaL_error(L, "env: no environment (the script engine is not part of a Scene)");
+    return *s.env;
+}
+
+enum class EnvKind { Color, Vector, Number, Bool };
+struct EnvField {
+    const char* name;
+    EnvKind kind;
+    void* (*at)(Environment&);
+};
+#define SD_ENV(name, kind, member) {name, EnvKind::kind, +[](Environment& e) -> void* { return &e.member; }}
+const EnvField kEnvFields[] = {
+    SD_ENV("clearColor", Color, clearColor),
+    SD_ENV("ambient", Color, ambient),
+    SD_ENV("ambientIntensity", Number, ambientIntensity),
+    SD_ENV("fog", Bool, fog),
+    SD_ENV("fogColor", Color, fogColor),
+    SD_ENV("fogStart", Number, fogStart),
+    SD_ENV("fogEnd", Number, fogEnd),
+    SD_ENV("fogDensity", Number, fogDensity),
+    SD_ENV("fogAnisotropy", Number, fogAnisotropy),
+    SD_ENV("fogHeight", Number, fogHeight),
+    SD_ENV("fogHeightFalloff", Number, fogHeightFalloff),
+    SD_ENV("fogNoise", Number, fogNoise),
+    SD_ENV("fogWind", Vector, fogWind),
+    SD_ENV("fogLightScattering", Number, fogLightScattering),
+    SD_ENV("sun", Bool, sun),
+    SD_ENV("sunDirection", Vector, sunDirection),
+    SD_ENV("sunColor", Color, sunColor),
+    SD_ENV("sunIntensity", Number, sunIntensity),
+    SD_ENV("sunShadows", Bool, sunShadows),
+    SD_ENV("sunVolumetric", Number, sunVolumetric),
+    SD_ENV("sky", Bool, sky),
+    SD_ENV("skyIntensity", Number, skyIntensity),
+    SD_ENV("skyHaze", Number, skyHaze),
+    SD_ENV("groundColor", Color, groundColor),
+    SD_ENV("reflectionIntensity", Number, reflectionIntensity),
+    SD_ENV("bounceLight", Number, bounceLight),
+    // Environment::post
+    SD_ENV("exposure", Number, post.exposure),
+    SD_ENV("autoExposure", Bool, post.autoExposure),
+    SD_ENV("bloomIntensity", Number, post.bloomIntensity),
+    SD_ENV("contrast", Number, post.contrast),
+    SD_ENV("saturation", Number, post.saturation),
+    SD_ENV("temperature", Number, post.temperature),
+    SD_ENV("tint", Number, post.tint),
+    SD_ENV("vignette", Number, post.vignette),
+    SD_ENV("filmGrain", Number, post.filmGrain),
+};
+#undef SD_ENV
+
+const EnvField* findEnvField(const char* name) {
+    for (const EnvField& f : kEnvFields)
+        if (std::strcmp(f.name, name) == 0) return &f;
+    return nullptr;
+}
+
+void pushEnvField(lua_State* L, Environment& env, const EnvField& f) {
+    void* p = f.at(env);
+    switch (f.kind) {
+    case EnvKind::Color:
+    case EnvKind::Vector: pushVec3(L, *static_cast<vec3*>(p)); break;
+    case EnvKind::Number: lua_pushnumber(L, *static_cast<float*>(p)); break;
+    case EnvKind::Bool: lua_pushboolean(L, *static_cast<bool*>(p)); break;
+    }
+}
+
+// env.get() -> {clearColor = vec3, fog = bool, fogStart = number, ...}; env.get(name) -> that value.
+int l_envGet(lua_State* L) {
+    Environment& env = checkEnv(L);
+    if (!lua_isnoneornil(L, 1)) {
+        const char* name = luaL_checkstring(L, 1);
+        const EnvField* f = findEnvField(name);
+        if (!f) luaL_error(L, "env.get: unknown setting '%s'", name);
+        pushEnvField(L, env, *f);
+        return 1;
+    }
+    lua_createtable(L, 0, static_cast<int>(std::size(kEnvFields)));
+    for (const EnvField& f : kEnvFields) {
+        pushEnvField(L, env, f);
+        lua_rawsetfield(L, -2, f.name);
+    }
+    return 1;
+}
+
+// env.set{fogColor = "#203040", fogEnd = 40, exposure = 0.5, ...}: changes the given
+// settings (from the next frame). Colours as for lights; unknown names are an error and
+// nothing changes.
+int l_envSet(lua_State* L) {
+    Environment& env = checkEnv(L);
+    luaL_checktype(L, 1, LUA_TTABLE);
+    Environment next = env;
+    lua_pushnil(L);
+    while (lua_next(L, 1) != 0) {
+        if (lua_type(L, -2) != LUA_TSTRING) luaL_error(L, "env.set: keys must be setting names");
+        const char* name = lua_tostring(L, -2);
+        const EnvField* f = findEnvField(name);
+        if (!f) luaL_error(L, "env.set: unknown setting '%s'", name);
+        void* p = f->at(next);
+        const int v = lua_gettop(L);
+        switch (f->kind) {
+        case EnvKind::Color: *static_cast<vec3*>(p) = checkColor(L, v); break;
+        case EnvKind::Vector: *static_cast<vec3*>(p) = checkVec3(L, v); break;
+        case EnvKind::Number: {
+            const double x = luaL_checknumber(L, v);
+            if (!std::isfinite(x)) luaL_error(L, "env.set: '%s' must be a finite number", name);
+            *static_cast<float*>(p) = static_cast<float>(x);
+            break;
+        }
+        case EnvKind::Bool:
+            luaL_checktype(L, v, LUA_TBOOLEAN);
+            *static_cast<bool*>(p) = lua_toboolean(L, v) != 0;
+            break;
+        }
+        lua_pop(L, 1);
+    }
+    env = next;
+    return 0;
+}
+
 // --- app, script ------------------------------------------------------------------------
 
 // app.quit(exitCode = 0): closes the app at the end of the frame (scripts get onQuit
 // first); Application::run returns exitCode.
 int l_appQuit(lua_State* L) {
     Impl& s = state(L);
-    const int code = static_cast<int>(luaL_optnumber(L, 1, 0.0));
+    const double requested = luaL_optnumber(L, 1, 0.0);
+    if (!std::isfinite(requested)) luaL_error(L, "app.quit: the exit code must be a finite number");
+    const int code = static_cast<int>(std::clamp(requested, -2147483648.0, 2147483647.0));
     s.quitRequest = code;
     if (s.quitHandler) s.quitHandler(code);
     return 0;
@@ -254,16 +411,23 @@ constexpr double kMaxScriptBudget = 10.0;
 
 // script.setBudget(seconds): the longest one call into the calling script's file may run
 // (0.001 .. 10 s; the engine default is 0.1 s). Applies to the call running now too.
+// Called from a hook (or from a required file's function that a hook calls) it sets the
+// budget of the entity script whose hook is running; at the top level of an entity
+// script, that script's. Not at the top level of a required file: that code runs once,
+// for whichever script happens to require the file first.
 int l_scriptSetBudget(lua_State* L) {
     Impl& s = state(L);
-    const double seconds = std::clamp(luaL_checknumber(L, 1), 0.001, kMaxScriptBudget);
+    const double requested = luaL_checknumber(L, 1);
+    if (std::isnan(requested)) luaL_error(L, "script.setBudget: the budget is NaN");
+    const double seconds = std::clamp(requested, 0.001, kMaxScriptBudget);
+    const std::string file = callingFile(L);
+    if (auto r = s.required.find(file); r != s.required.end() && r->second->loading)
+        luaL_error(L, "script.setBudget: not at the top level of a required file ('%s'); call it in start()",
+                   file.c_str());
     Module* m = s.current ? s.current->module : nullptr;
     if (!m) {
-        lua_Debug ar;
-        if (lua_getinfo(L, 1, "s", &ar) && ar.source && ar.source[0] == '=') {
-            auto it = s.modules.find(ar.source + 1);
-            if (it != s.modules.end()) m = it->second.get();
-        }
+        auto it = s.modules.find(file);
+        if (it != s.modules.end()) m = it->second.get();
     }
     if (!m) luaL_error(L, "script.setBudget: call it from a script attached to an entity");
     m->budget = seconds;
@@ -283,8 +447,13 @@ int l_scriptBudget(lua_State* L) {
 
 // --- Wall clock ---------------------------------------------------------------------------
 
+// time.setWallClockOffset(seconds): moves os.time / time.wallClock / save timestamps
+// (tests of offline progress). Process-wide; put back to 0 when this script engine goes.
 int l_timeSetWallClockOffset(lua_State* L) {
-    setWallClockOffset(luaL_checknumber(L, 1));
+    const double seconds = luaL_checknumber(L, 1);
+    if (!std::isfinite(seconds)) luaL_error(L, "time.setWallClockOffset: the offset must be a finite number");
+    state(L).movedWallClock = true;
+    setWallClockOffset(seconds);
     return 0;
 }
 
@@ -314,7 +483,8 @@ int l_osTime(lua_State* L) {
 int l_osDate(lua_State* L) {
     const int n = lua_gettop(L);
     lua_pushvalue(L, lua_upvalueindex(1));
-    lua_pushvalue(L, 1); // format (or nil)
+    if (n >= 1) lua_pushvalue(L, 1); // format
+    else lua_pushnil(L);
     if (n >= 2 && !lua_isnil(L, 2)) lua_pushvalue(L, 2);
     else lua_pushnumber(L, static_cast<double>(wallClockSeconds()));
     lua_call(L, 2, 1);

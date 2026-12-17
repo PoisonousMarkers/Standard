@@ -13,7 +13,10 @@
 //
 // Each slot is <dir>/<slot>.save (compact JSON, see save/SaveGame.h) plus an optional
 // <slot>.png thumbnail. Writes go to <slot>.save.tmp first and are renamed over the
-// old file, so a crash or a full disk never leaves a half-written save behind.
+// old file, so a crash or a full disk never leaves a half-written save behind. Before
+// that, the old file is copied to <slot>.save.bak if it is a readable save (so the
+// backup is always one that loads; restoreBackup puts it back), or to
+// <slot>.save.corrupt if it is not (a damaged file is kept, not overwritten silently).
 // A file that can't be read (corrupt, not a save, from a newer engine, or a game
 // version outside [minGameVersion, gameVersion]) is reported in SaveResult::error,
 // logged and skipped by list(); nothing here throws.
@@ -66,7 +69,11 @@ public:
     void setSerializeContext(SerializeContext ctx) { m_ctx = std::move(ctx); }
     // Called with the full path of <slot>.png when a slot is saved, to write a
     // thumbnail (the Application captures the next frame through the Renderer).
+    // SaveOptions::thumbnail = false skips it for one save.
     void setThumbnailWriter(std::function<void(const std::string& pngPath)> writer) { m_thumbnail = std::move(writer); }
+    // Off: saves get no thumbnail at all (the Application turns them off while the app
+    // quits: no frame follows to capture). On by default.
+    void setThumbnailsEnabled(bool on) { m_thumbnailsEnabled = on; }
 
     // Typed key/value store for game-wide flags; saved with every slot and replaced
     // by the slot's on load.
@@ -86,7 +93,8 @@ public:
     SaveResult quickload(Scene& scene) { return load(kQuickSlot, scene); }
     // Saves to kAutoSlot if at least minIntervalSeconds of play passed since the last
     // autosave (or none was made yet). True if it saved.
-    bool autosave(Scene& scene, double minIntervalSeconds = 60.0, const std::string& summary = {});
+    bool autosave(Scene& scene, double minIntervalSeconds = 60.0, const std::string& summary = {},
+                  SaveOptions options = {});
 
     // Lower level: write data as it is (meta.timestamp 0 = now) / read and check a slot.
     SaveResult write(const std::string& slot, SaveData data);
@@ -95,7 +103,14 @@ public:
     SaveResult readMeta(const std::string& slot, SaveMeta& out) const;
 
     bool exists(const std::string& slot) const;
-    bool remove(const std::string& slot); // the save and its thumbnail; false if there was none
+    // The save, its thumbnail, its backup and a set-aside damaged file; false if there
+    // was no save.
+    bool remove(const std::string& slot);
+    // Puts <slot>.save.bak (the slot's previous readable save) back as the slot; the
+    // current file, if any, goes to <slot>.save.corrupt when it doesn't load, else it
+    // is dropped. Error if there is no backup.
+    SaveResult restoreBackup(const std::string& slot);
+    bool hasBackup(const std::string& slot) const;
     // Every readable slot, newest first (ties by name). Unreadable files are skipped;
     // their problems are appended to `problems` if given (and logged).
     std::vector<SaveMeta> list(std::vector<std::string>* problems = nullptr) const;
@@ -130,6 +145,7 @@ private:
     int m_oldestLoadable = 0;
     SerializeContext m_ctx;
     std::function<void(const std::string&)> m_thumbnail;
+    bool m_thumbnailsEnabled = true;
     SaveGlobals m_globals;
     double m_playTime = 0.0;
     std::optional<double> m_lastAutosave;

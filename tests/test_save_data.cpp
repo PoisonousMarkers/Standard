@@ -285,4 +285,196 @@ TEST_CASE("a pending load is dropped at quit, a pending save is not") {
     CHECK(saves.lastMessage() == "Saved b");
 }
 
+TEST_CASE("a data-only load keeps the running scripts: no start again, self kept, onLoad for matched ones") {
+    TempDir tmp;
+    SaveSystem saves(tmp.saves());
+    const std::string counter = tmp.script("counter.luau", R"(
+local C = {}
+function C.start(self)
+    self.value = 0
+    self.greet = function() return "kept" end   -- not saved: must survive a data-only load
+    self.handle = self.entity                    -- saved and written back
+end
+function C.fixedUpdate(self, dt) self.value += 1 end
+function C.onLoad(self) self.entity:setName("loaded " .. self.value .. " " .. self.greet()) end
+return C
+)");
+    const std::string other = tmp.script("other.luau", R"(
+local O = {}
+function O.start(self) self.entity:setName(self.entity:name() .. "+") end
+return O
+)");
+    Built level(counter, 0, 0);
+    const Entity bystander = level.world().create("Other");
+    level.world().add<Script>(bystander, Script{other});
+    level.scripts().setSaveSystem(&saves);
+    level.step(3); // value 3
+    REQUIRE(saves.save("slot", level, "", {.world = false}));
+    level.step(2); // value 5
+    REQUIRE(saves.load("slot", level));
+    CHECK(level.world().get<Name>(level.game).value == "loaded 3 kept");
+    CHECK(level.world().get<Name>(bystander).value == "Other+"); // start did not run again
+    level.step(1);
+    CHECK(level.world().get<Name>(bystander).value == "Other+");
+    CHECK(level.scripts().errorCount() == 0);
+    CHECK(level.scripts().instanceCount() == 2);
+}
+
+TEST_CASE("a data-only load can fall back to entity id 0") {
+    TempDir tmp;
+    SaveSystem saves(tmp.saves());
+    const std::string path = tmp.script("idle.luau", kIdleScript);
+    {
+        Built v1(path, 0, 0); // Game is entity 0
+        REQUIRE(entt::to_integral(v1.game) == 0);
+        v1.scripts().setSaveSystem(&saves);
+        v1.step(3);
+        saves.globals().setString("marker", "from the save");
+        REQUIRE(saves.save("slot", v1, "", {.world = false}));
+    }
+    // Two entities named "Game" with the script: the name is ambiguous, the id decides.
+    Built v2(path, 0, 0);
+    const Entity twin = v2.world().create("Game");
+    v2.world().add<Script>(twin, Script{path});
+    v2.scripts().setSaveSystem(&saves);
+    v2.step(1);
+    REQUIRE(saves.load("slot", v2));
+    CHECK(v2.world().get<Name>(v2.game).value == "loaded true 1.20e401");
+    CHECK(v2.world().get<Name>(twin).value == "Game");
+}
+
+TEST_CASE("a data-only restore that fails changes nothing, not even Scene::onLoad") {
+    TempDir tmp;
+    Built level(tmp.script("noop.luau", "return {}\n"), 0, 0);
+    level.step(1);
+    SaveData data;
+    data.meta.dataOnly = true;
+    data.world = Json::parse(R"({"scripts": {"0": {"x": 1}}, "scriptKeys": {"0": {"name": 5}}})");
+    const SaveResult r = restoreScene(level, data);
+    CHECK_FALSE(r.ok());
+    CHECK(level.loads == 0);
+}
+
+TEST_CASE("save.load reports a damaged slot; every save keeps a backup that restoreBackup puts back") {
+    TempDir tmp;
+    SaveSystem saves(tmp.saves());
+    Built level(tmp.script("noop.luau", "return {}\n"), 0, 0);
+    level.scripts().setSaveSystem(&saves);
+    level.step(1);
+    saves.globals().setInt("coins", 1);
+    REQUIRE(saves.save("main", level));
+    CHECK_FALSE(saves.hasBackup("main")); // nothing before the first save
+    saves.globals().setInt("coins", 2);
+    REQUIRE(saves.save("main", level));
+    REQUIRE(saves.hasBackup("main"));
+    REQUIRE(level.scripts().run(R"(
+local g = save.peek("main")
+assert(g.coins == 2)
+local none, why = save.peek("nothing")
+assert(none == nil and string.find(why, "no save"))
+)"));
+    // The file gets damaged (disk, crash of another tool, a hand edit).
+    std::ofstream(saves.pathOf("main"), std::ios::binary | std::ios::trunc) << "{\"format\": \"standard.sa";
+    REQUIRE(level.scripts().run(R"(
+local ok, why = save.load("main")
+assert(ok == false and type(why) == "string" and #why > 0)
+assert(save.peek("main") == nil)
+local ok2, why2 = save.load("nothing")
+assert(ok2 == false and string.find(why2, "no save"))
+)"));
+    CHECK_FALSE(saves.hasRequests()); // nothing was requested
+    // Saving over it keeps the damaged file aside and leaves the good backup alone.
+    saves.globals().setInt("coins", 3);
+    REQUIRE(saves.save("main", level));
+    CHECK(fs::exists(saves.pathOf("main") + ".corrupt"));
+    REQUIRE(saves.hasBackup("main"));
+    std::ofstream(saves.pathOf("main"), std::ios::binary | std::ios::trunc) << "garbage";
+    REQUIRE(level.scripts().run(R"(
+assert(save.restoreBackup("main") == true)
+assert(save.peek("main").coins == 1)    -- the last readable file before the damage
+local ok, why = save.restoreBackup("nothing")
+assert(ok == false and string.find(why, "no backup"))
+assert(save.load("main") == true)
+)"));
+    CHECK(level.scripts().errorCount() == 0);
+    CHECK(saves.remove("main"));
+    CHECK_FALSE(saves.hasBackup("main"));
+    CHECK_FALSE(fs::exists(saves.pathOf("main") + ".corrupt"));
+}
+
+TEST_CASE("thumbnails: per save option, and none at all while the app quits") {
+    TempDir tmp;
+    SaveSystem saves(tmp.saves());
+    Built level(tmp.script("noop.luau", "return {}\n"), 0, 0);
+    level.scripts().setSaveSystem(&saves);
+    std::vector<std::string> shots;
+    saves.setThumbnailWriter([&shots](const std::string& png) { shots.push_back(png); });
+    SaveMeta meta;
+    REQUIRE(saves.save("a", level));
+    REQUIRE(saves.readMeta("a", meta));
+    CHECK(meta.thumbnail == "a.png");
+    CHECK(shots.size() == 1);
+    REQUIRE(level.scripts().run("save.save('auto', 'tick', {world = false, thumbnail = false})"));
+    saves.processRequests(level);
+    REQUIRE(saves.readMeta("auto", meta));
+    CHECK(meta.thumbnail.empty());
+    CHECK(shots.size() == 1);
+    saves.setThumbnailsEnabled(false); // what the Application does for saves made at quit
+    REQUIRE(saves.save("b", level));
+    REQUIRE(saves.readMeta("b", meta));
+    CHECK(meta.thumbnail.empty());
+    CHECK(shots.size() == 1);
+}
+
+TEST_CASE("save globals: -0, inf and NaN inside tables, and unknown double text") {
+    TempDir tmp;
+    SaveSystem saves(tmp.saves());
+    Built level(tmp.script("noop.luau", "return {}\n"), 0, 0);
+    level.scripts().setSaveSystem(&saves);
+    const char* checks = R"(
+local z = save.get("negzero")
+assert(z == 0 and 1 / z == -math.huge)
+local t = save.get("t")
+assert(#t == 5 and t[1] == 1 and t[2] == math.huge and t[3] == 3 and t[4] == -math.huge and t[5] ~= t[5])
+assert(save.get("m").best == math.huge)
+)";
+    REQUIRE(level.scripts().run(R"(
+save.set("negzero", -0.0)
+save.set("t", {1, math.huge, 3, -math.huge, 0/0})
+save.set("m", {best = math.huge})
+)"));
+    REQUIRE(level.scripts().run(checks));
+    REQUIRE(saves.save("s", level));
+    saves.globals().clear();
+    REQUIRE(saves.load("s", level));
+    CHECK(level.scripts().run(checks));
+    CHECK(level.scripts().errorCount() == 0);
+    CHECK(std::holds_alternative<double>(*saves.globals().find("negzero")));
+
+    SaveGlobals g;
+    REQUIRE(g.fromJson(Json::parse(R"({"a": {"double": "banana"}, "b": {"double": "nan"}, "c": {"double": "-inf"}})")));
+    CHECK_FALSE(g.has("a")); // skipped with a warning, not read as NaN
+    CHECK(std::isnan(g.getDouble("b")));
+    CHECK(g.getDouble("c") == -std::numeric_limits<double>::infinity());
+}
+
+TEST_CASE("script self fields holding math.huge survive a save and load") {
+    TempDir tmp;
+    SaveSystem saves(tmp.saves());
+    const std::string path = tmp.script("huge.luau", R"(
+local H = {}
+function H.start(self) self.best = math.huge; self.list = {1, -math.huge, 3} end
+function H.onLoad(self)
+    self.entity:setName(tostring(self.best == math.huge and #self.list == 3 and self.list[2] == -math.huge))
+end
+return H
+)");
+    Built level(path, 0, 0);
+    level.scripts().setSaveSystem(&saves);
+    level.step(1);
+    REQUIRE(saves.save("s", level));
+    REQUIRE(saves.load("s", level));
+    CHECK(level.world().get<Name>(level.game).value == "true");
+}
+
 } // TEST_SUITE

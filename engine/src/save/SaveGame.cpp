@@ -10,7 +10,9 @@
 #include "scene/SceneFile.h"
 #include "scripting/ScriptEngine.h"
 #include <algorithm>
+#include <charconv>
 #include <cmath>
+#include <optional>
 #include <limits>
 #include <ctime>
 #include <unordered_map>
@@ -24,6 +26,15 @@ constexpr const char* kSaveFormat = "standard.save";
 using EntityId = std::underlying_type_t<Entity>;
 
 std::string idKey(Entity e) { return std::to_string(entt::to_integral(e)); }
+
+// "12" -> 12; nothing for text that is not a whole entity id (0 is a valid id).
+std::optional<EntityId> parseId(const std::string& key) {
+    EntityId raw = 0;
+    const char* end = key.data() + key.size();
+    auto [ptr, ec] = std::from_chars(key.data(), end, raw);
+    if (key.empty() || ec != std::errc() || ptr != end) return std::nullopt;
+    return raw;
+}
 
 template <typename T> void readValue(const Json& obj, const char* key, T& out) {
     auto it = obj.find(key);
@@ -117,13 +128,9 @@ void applyRuntime(Scene& scene, const Json& runtime, const std::unordered_map<En
     }
     if (!runtime.is_object()) return;
     for (auto it = runtime.begin(); it != runtime.end(); ++it) {
-        EntityId raw = 0;
-        try {
-            raw = static_cast<EntityId>(std::stoul(it.key()));
-        } catch (const std::exception&) {
-            continue;
-        }
-        auto found = ids.find(static_cast<Entity>(raw));
+        const std::optional<EntityId> raw = parseId(it.key());
+        if (!raw) continue;
+        auto found = ids.find(static_cast<Entity>(*raw));
         if (found == ids.end() || !world.valid(found->second) || !it->is_object()) continue;
         const Entity e = found->second;
         const Json& j = *it;
@@ -304,7 +311,8 @@ bool SaveGlobals::fromJson(const Json& j) {
             else if (type == "int" && x.is_number_integer()) setInt(it.key(), x.get<int>());
             else if (type == "float" && sd::fromJson(x, f)) setFloat(it.key(), f);
             else if (type == "double" && x.is_number()) setDouble(it.key(), x.get<double>());
-            else if (type == "double" && x.is_string()) {
+            else if (type == "double" && x.is_string() &&
+                     (x == "inf" || x == "-inf" || x == "nan")) {
                 const std::string t = x.get<std::string>();
                 const double inf = std::numeric_limits<double>::infinity();
                 setDouble(it.key(), t == "inf" ? inf : t == "-inf" ? -inf : std::numeric_limits<double>::quiet_NaN());
@@ -351,13 +359,9 @@ SaveData captureSceneData(Scene& scene) {
     Json keys = Json::object();
     World& world = scene.world();
     for (auto it = scripts.begin(); it != scripts.end(); ++it) {
-        EntityId raw = 0;
-        try {
-            raw = static_cast<EntityId>(std::stoul(it.key()));
-        } catch (const std::exception&) {
-            continue;
-        }
-        const Entity e = static_cast<Entity>(raw);
+        const std::optional<EntityId> raw = parseId(it.key());
+        if (!raw) continue;
+        const Entity e = static_cast<Entity>(*raw);
         if (!world.valid(e)) continue;
         Json key = Json::object();
         if (const Name* n = world.tryGet<Name>(e)) key["name"] = n->value;
@@ -374,7 +378,6 @@ SaveData captureSceneData(Scene& scene) {
 SaveResult restoreSceneData(Scene& scene, const SaveData& data) {
     SaveResult result;
     try {
-        scene.onLoad(data);
         static const Json kEmpty = Json::object();
         auto scriptsIt = data.world.find("scripts");
         auto keysIt = data.world.find("scriptKeys");
@@ -408,15 +411,10 @@ SaveResult restoreSceneData(Scene& scene, const SaveData& data) {
             }
             if (matches != 1) {
                 target = kNullEntity;
-                EntityId raw = 0;
-                try {
-                    raw = static_cast<EntityId>(std::stoul(it.key()));
-                } catch (const std::exception&) {
-                    raw = 0;
-                }
-                const Entity same = static_cast<Entity>(raw);
-                if (raw != 0 && world.valid(same) && world.has<Script>(same) && !taken.count(same) &&
-                    (path.empty() || world.get<Script>(same).path == path))
+                const std::optional<EntityId> raw = parseId(it.key());
+                const Entity same = raw ? static_cast<Entity>(*raw) : kNullEntity;
+                if (raw && world.valid(same) && world.has<Script>(same) && !world.pendingDestroy(same) &&
+                    !taken.count(same) && (path.empty() || world.get<Script>(same).path == path))
                     target = same;
             }
             if (target == kNullEntity) {
@@ -426,8 +424,10 @@ SaveResult restoreSceneData(Scene& scene, const SaveData& data) {
             taken.insert(target);
             remapped[idKey(target)] = it.value();
         }
+        // Everything that can fail is done: now the scene and the scripts see the save.
+        scene.onLoad(data);
         auto view = world.view<Script>();
-        if (scene.hasScripts() || view.begin() != view.end()) scene.scripts().loadState(remapped);
+        if (scene.hasScripts() || view.begin() != view.end()) scene.scripts().loadState(remapped, /*keepInstances*/ true);
     } catch (const std::exception& ex) {
         result.error = std::string("restoring the save failed: ") + ex.what();
     }

@@ -12,11 +12,17 @@
 //   double n = BigNum::maxAffordable(glow, 10, 1.07);       // how many of them glow buys
 //   std::string s = formatNumber(glow, NumberNotation::Short); // "450.00fn" style text
 //
-// Values inside [1e-300, 1e300) (and 0) are stored as plain doubles, so ordinary
-// arithmetic on them is exactly double arithmetic: big(1234) + 1 == big(1235). Only
-// values outside that range are kept as a normalised mantissa in [1, 10) and an
-// exponent. Negative values work; division by zero gives a signed "infinite" value
-// (exponent kInfiniteExponent) that compares above everything else.
+// Every finite double from 2.2e-308 (the smallest normal one) up, and 0, is stored as a
+// plain double, so ordinary arithmetic on them is exactly double arithmetic:
+// big(1234) + 1 == big(1235). Only values outside that range (past 1.8e308, or tinier
+// than any normal double) are kept as a normalised mantissa in [1, 10) and an exponent. Negative values work; division by zero gives a signed "infinite" value
+// (exponent kInfiniteExponent) that compares above everything else. Infinity is sticky:
+// inf + x, inf * x, inf / x and inf^p (p > 0) stay infinite, x / inf and inf^p (p < 0)
+// are 0. The undefined cases inf - inf, inf * 0 and inf / inf give 0 (the Luau `big`
+// type raises an error for them instead). Every normal double converts exactly both ways,
+// and subnormal ones like their text (BigNum(3e-310) == parse("3e-310"); a few near
+// 2.2e-308 come back from toDouble() one unit off in the last place); a NaN becomes 0
+// (Luau raises an error).
 //
 // The Luau `big` type (scripting/ScriptEngine.h, README "Scripting") wraps this class.
 #include <optional>
@@ -91,7 +97,8 @@ public:
     static BigNum sumGeometric(const BigNum& base, double ratio, double n);
     static double maxAffordable(const BigNum& budget, const BigNum& base, double ratio);
 
-    // The raw storage: m * 10^e, with e == 0 for values in the plain double range.
+    // The raw storage: m * 10^e, with e == 0 for values in the plain double range
+    // (finite and normal).
     double rawMantissa() const { return m_m; }
     double rawExponent() const { return m_e; }
 

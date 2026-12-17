@@ -70,7 +70,7 @@
 //
 // The script API (vec3, quat, world, entity methods, input, time, physics, nav,
 // audio, particles, cutscene, terrain, save, ui, log, big, fmt, data, require, app,
-// script) is listed in the README, sections "Scripting" and "UI".
+// script, env) is listed in the README, sections "Scripting" and "UI".
 #include "core/Types.h"
 #include "scene/World.h"
 #include "scripting/Script.h"
@@ -85,6 +85,7 @@ namespace sd {
 
 class AssetWatcher;
 class Audio;
+struct Environment;
 class Input;
 class MeshLibrary;
 class Navigation;
@@ -96,7 +97,9 @@ using Json = nlohmann::ordered_json; // as in scene/Reflection.h
 class ScriptEngine {
 public:
     ScriptEngine(World& world, PhysicsWorld& physics);
-    ~ScriptEngine(); // calls destroy(self) on every live instance
+    // Calls destroy(self) on every live instance; puts the wall clock back if a script
+    // moved it (time.setWallClockOffset).
+    ~ScriptEngine();
     ScriptEngine(const ScriptEngine&) = delete;
     ScriptEngine& operator=(const ScriptEngine&) = delete;
 
@@ -117,6 +120,10 @@ public:
     // Behind the `ui` library (ui.panel{...}, ui.button{...}, ui.find, node:setText, ...);
     // the Scene sets its own UiContext. Without one those calls raise a script error.
     void setUi(UiContext* ui);
+    // Behind the `env` library (env.get / env.set: sky colour, ambient light, fog, sun,
+    // exposure, ...); the Scene sets its own Scene::environment. Without one those calls
+    // raise a script error.
+    void setEnvironment(Environment* environment);
 
     // Longest time one call into a script may take before it is stopped with an
     // error. Default 0.1 s; 0 = no limit (e.g. while stepping through bindings in a
@@ -167,7 +174,11 @@ public:
     // Script components the world has now, fills the `self` of those named in
     // `state` (marked started, so start(self) is skipped) and calls their
     // onLoad(self). Instances without saved data start normally at the next update.
-    void loadState(const Json& state);
+    // keepInstances (data-only loads, where the world is not rebuilt): the running
+    // instances stay as they are; those named in `state` get the saved fields written
+    // into their `self` (other fields keep their values) and onLoad(self). The others
+    // are left alone (start(self) does not run again).
+    void loadState(const Json& state, bool keepInstances = false);
 
     // --- Introspection ---
     size_t instanceCount() const;

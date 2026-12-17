@@ -404,7 +404,9 @@ int Application::run() {
         m_scene->scriptQuit();
         m_scene->onQuit();
         m_saves->cancelLoadRequest();
+        m_saves->setThumbnailsEnabled(false); // no frame follows to capture one
         m_saves->processRequests(*this);
+        m_saves->setThumbnailsEnabled(true);
     }
     return m_exitCode;
 }

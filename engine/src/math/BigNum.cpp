@@ -10,9 +10,10 @@ namespace sd {
 
 namespace {
 
-// Values with |v| in [kPlainMin, kPlainMax) are stored as plain doubles (exponent 0).
-constexpr double kPlainMax = 1e300;
-constexpr double kPlainMin = 1e-300;
+// Every finite double from the smallest normal one up (|v| in [kPlainMin, kPlainMax)) is
+// stored as a plain double (exponent 0), so converting one is exact both ways.
+constexpr double kPlainMax = std::numeric_limits<double>::infinity();
+constexpr double kPlainMin = std::numeric_limits<double>::min(); // 2.2e-308
 constexpr double kLn10 = 2.302585092994045684;
 
 double pow10(double k) {
@@ -45,6 +46,26 @@ bool plainRange(double v) {
     return a >= kPlainMin && a < kPlainMax;
 }
 
+// split() through the shortest decimal text of v, so a subnormal double gets exactly the
+// mantissa that parsing its text would: BigNum(3e-310) == parse("3e-310"). (toDouble()
+// gives v back, except for some subnormals within a few percent of 2.2e-308, whose 17
+// digits a mantissa in [1, 10) can't hold: those come back one unit off in the last place.)
+void splitExact(double v, double& mant, double& exp) {
+    char buf[64];
+    auto r = std::to_chars(buf, buf + sizeof(buf), v, std::chars_format::scientific);
+    const char* e = std::find(buf, r.ptr, 'e');
+    double m = 0.0;
+    int x = 0;
+    if (r.ec == std::errc() && e != r.ptr && std::from_chars(buf, e, m).ec == std::errc() &&
+        std::from_chars(e + 1 + (e[1] == '+' ? 1 : 0), r.ptr, x).ec == std::errc() && std::fabs(m) >= 1.0 &&
+        std::fabs(m) < 10.0) {
+        mant = m;
+        exp = x;
+        return;
+    }
+    split(v, mant, exp);
+}
+
 std::string shortest(double v) {
     char buf[64];
     auto r = std::to_chars(buf, buf + sizeof(buf), v);
@@ -72,11 +93,12 @@ BigNum BigNum::canonical(double m, double e) {
         return r;
     }
     double mant = 0.0, s = 0.0;
-    split(m, mant, s);
+    if (e == 0.0) splitExact(m, mant, s); // a double outside the plain range
+    else split(m, mant, s);
     const double exp = e + s;
     if (exp >= kInfiniteExponent) return infinity(mant > 0.0 ? 1 : -1);
     if (exp <= -kInfiniteExponent) return r;
-    if (exp >= -300.0 && exp < 300.0) {
+    if (exp >= -308.0 && exp <= 308.0) {
         const double v = exp >= 0.0 ? mant * pow10(exp) : mant / pow10(-exp);
         if (plainRange(v)) {
             r.m_m = v;
@@ -184,12 +206,17 @@ double BigNum::toDouble() const {
     if (m_e == 0.0) return m_m;
     if (m_e > 308.0) return m_m > 0.0 ? std::numeric_limits<double>::infinity() : -std::numeric_limits<double>::infinity();
     if (m_e < -330.0) return m_m > 0.0 ? 0.0 : -0.0;
-    if (m_e >= 0.0) return m_m * pow10(m_e);
-    return m_m * 1e-300 * std::pow(10.0, m_e + 300.0);
+    // Through decimal text: correctly rounded, so BigNum(v).toDouble() == v for every double.
+    const std::string text = shortest(m_m) + "e" + wholeNumber(m_e);
+    double v = 0.0;
+    if (std::from_chars(text.data(), text.data() + text.size(), v).ec == std::errc()) return v;
+    if (m_e > 0.0) return m_m > 0.0 ? std::numeric_limits<double>::infinity() : -std::numeric_limits<double>::infinity();
+    return m_m > 0.0 ? 0.0 : -0.0;
 }
 
 double BigNum::log10() const {
     if (m_m == 0.0) return -std::numeric_limits<double>::infinity();
+    if (isInfinite()) return std::numeric_limits<double>::infinity();
     return std::log10(std::fabs(m_m)) + m_e;
 }
 
@@ -226,9 +253,16 @@ BigNum BigNum::operator-() const {
 }
 
 BigNum operator+(const BigNum& a, const BigNum& b) {
+    if (a.isInfinite() || b.isInfinite()) {
+        if (a.isInfinite() && b.isInfinite() && a.sign() != b.sign()) return {}; // inf - inf: undefined
+        return a.isInfinite() ? a : b;
+    }
     if (a.isZero()) return b;
     if (b.isZero()) return a;
-    if (a.m_e == 0.0 && b.m_e == 0.0) return BigNum::canonical(a.m_m + b.m_m, 0.0);
+    if (a.m_e == 0.0 && b.m_e == 0.0) {
+        const double r = a.m_m + b.m_m;
+        if (std::isfinite(r)) return BigNum::canonical(r, 0.0); // else past 1.8e308: below
+    }
     double am = a.mantissa(), ae = a.exponent(), bm = b.mantissa(), be = b.exponent();
     const BigNum* big = &a;
     if (ae < be) {
@@ -244,7 +278,8 @@ BigNum operator+(const BigNum& a, const BigNum& b) {
 BigNum operator-(const BigNum& a, const BigNum& b) { return a + (-b); }
 
 BigNum operator*(const BigNum& a, const BigNum& b) {
-    if (a.isZero() || b.isZero()) return {};
+    if (a.isZero() || b.isZero()) return {}; // inf * 0 too: undefined
+    if (a.isInfinite() || b.isInfinite()) return BigNum::infinity(a.sign() * b.sign());
     if (a.m_e == 0.0 && b.m_e == 0.0) {
         const double r = a.m_m * b.m_m;
         if (std::isfinite(r) && plainRange(r)) return BigNum::canonical(r, 0.0);
@@ -255,6 +290,8 @@ BigNum operator*(const BigNum& a, const BigNum& b) {
 BigNum operator/(const BigNum& a, const BigNum& b) {
     if (b.isZero()) return a.isZero() ? BigNum() : BigNum::infinity(a.sign());
     if (a.isZero()) return {};
+    if (a.isInfinite()) return b.isInfinite() ? BigNum() : BigNum::infinity(a.sign() * b.sign()); // inf / inf: undefined
+    if (b.isInfinite()) return {};
     if (a.m_e == 0.0 && b.m_e == 0.0) {
         const double r = a.m_m / b.m_m;
         if (std::isfinite(r) && plainRange(r)) return BigNum::canonical(r, 0.0);
@@ -288,6 +325,13 @@ BigNum BigNum::pow(double p) const {
     if (isZero()) return p > 0.0 ? BigNum() : infinity();
     if (!powDefined(*this, p)) return {};
     const int s = (isNegative() && std::fmod(std::fabs(p), 2.0) == 1.0) ? -1 : 1;
+    if (isInfinite()) return p > 0.0 ? infinity(s) : BigNum();
+    if (std::isinf(p)) { // |x| > 1 grows without end, |x| < 1 vanishes; a negative x: undefined (0)
+        if (isNegative()) return {};
+        const int c = compare(*this, BigNum(1.0));
+        if (c == 0) return BigNum(1.0);
+        return (c > 0) == (p > 0.0) ? infinity() : BigNum();
+    }
     if (m_e == 0.0) {
         const double r = std::pow(m_m, p);
         if (std::isfinite(r) && plainRange(r)) return BigNum(r);
@@ -303,8 +347,13 @@ BigNum BigNum::pow(double p) const {
 
 BigNum BigNum::sumGeometric(const BigNum& base, double ratio, double n) {
     if (!(n > 0.0) || base.isZero() || !(ratio > 0.0)) return {};
+    if (base.isInfinite()) return base;
     if (std::isinf(n)) return ratio >= 1.0 ? infinity(base.sign()) : base / (1.0 - ratio);
     if (ratio == 1.0) return base * n;
+    if (std::isinf(ratio)) { // (r^n - 1) / (r - 1) -> r^(n - 1)
+        if (n == 1.0) return base;
+        return n > 1.0 ? infinity(base.sign()) : BigNum();
+    }
     // Small whole counts: (r^n - 1) / (r - 1) by Horner, exact for n = 1 and 2.
     if (n == std::floor(n) && n <= 64.0) {
         double f = 1.0;
@@ -319,15 +368,19 @@ BigNum BigNum::sumGeometric(const BigNum& base, double ratio, double n) {
 
 double BigNum::maxAffordable(const BigNum& budget, const BigNum& base, double ratio) {
     if (!(ratio > 0.0) || base.sign() <= 0 || budget < base) return 0.0;
+    if (budget.isInfinite()) return base.isInfinite() ? 0.0 : std::numeric_limits<double>::infinity();
+    if (base.isInfinite()) return 0.0;
     if (ratio == 1.0) return std::floor((budget / base).toDouble());
+    if (std::isinf(ratio)) return 1.0; // the second item already costs infinitely much
     const BigNum q = budget * (ratio - 1.0) / base;
+    // ratio < 1: q <= -1 means the budget covers the whole (converging) series.
+    if (ratio < 1.0 && q <= BigNum(-1.0)) return std::numeric_limits<double>::infinity();
     const double lnr = std::log(ratio);
     double n;
-    if (q.m_e == 0.0) {
-        if (q.m_m <= -1.0) return std::numeric_limits<double>::infinity(); // ratio < 1: the whole series is affordable
-        n = std::floor(std::log1p(q.m_m) / lnr);
+    if (q.m_e <= 0.0) {
+        n = std::floor(std::log1p(q.toDouble()) / lnr);
     } else {
-        n = std::floor(q.log10() * kLn10 / lnr); // ln(1 + q) == ln(q) here
+        n = std::floor(q.log10() * kLn10 / lnr); // ln(1 + q) == ln(q) here (q > 1.8e308)
     }
     if (!std::isfinite(n)) return n;
     n = std::max(n, 0.0);
@@ -397,8 +450,11 @@ std::string formatNumber(const BigNum& value, NumberNotation notation, int digit
         const double n = std::fabs(value.toDouble());
         std::string out;
         if (n < 10.0) out = trimZeros(fixed(n, digits));
-        else if (n < 1000.0) out = trimZeros(fixed(n, 1));
-        else out = withCommas(n + 1e-9);
+        else if (n < 1000.0) {
+            out = fixed(n, 1);
+            // 999.96 rounds up to 1000.0: written as the whole number it became.
+            out = std::strtod(out.c_str(), nullptr) >= 1000.0 ? withCommas(1000.0) : trimZeros(out);
+        } else out = withCommas(n + 1e-9);
         return out == "0" ? out : sign + out;
     }
     auto scientific = [&] {

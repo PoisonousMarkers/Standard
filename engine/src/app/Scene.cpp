@@ -25,6 +25,7 @@ ScriptEngine& Scene::scripts() {
     if (!m_scripts) {
         m_scripts = std::make_unique<ScriptEngine>(m_world, m_physics);
         m_scripts->setNavigation(&m_navigation);
+        m_scripts->setEnvironment(&environment);
     }
     return *m_scripts;
 }

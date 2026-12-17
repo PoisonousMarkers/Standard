@@ -28,6 +28,18 @@ bool readFile(const std::string& path, std::string& out) {
     out = text.str();
     return static_cast<bool>(file) || file.eof();
 }
+
+// The file is a save this engine can read the meta data of (what a backup must be).
+bool readableSave(const std::string& path) {
+    std::string text;
+    if (!readFile(path, text)) return false;
+    const Json j = Json::parse(text, nullptr, false);
+    SaveMeta meta;
+    return !j.is_discarded() && saveMetaFromJson(j, meta).ok();
+}
+
+constexpr const char* kBackup = ".bak";
+constexpr const char* kCorrupt = ".corrupt";
 } // namespace
 
 SaveSystem::SaveSystem(std::string organization, std::string application)
@@ -110,6 +122,13 @@ SaveResult SaveSystem::write(const std::string& slot, SaveData data) {
         r.error = std::string("can't encode the save: ") + ex.what();
         return r;
     }
+    // The old save becomes the backup (a damaged one is set aside instead).
+    if (fs::is_regular_file(path, ec)) {
+        const bool good = readableSave(path);
+        fs::copy_file(path, path + (good ? kBackup : kCorrupt), fs::copy_options::overwrite_existing, ec);
+        if (ec) SD_WARN("Saves: can't keep a backup of '{}': {}", path, ec.message());
+        ec.clear();
+    }
     // Write next to the target and rename over it: the old save survives any failure.
     {
         std::ofstream file(temp, std::ios::binary | std::ios::trunc);
@@ -181,7 +200,32 @@ bool SaveSystem::remove(const std::string& slot) {
     std::error_code ec;
     const bool removed = fs::remove(pathOf(slot), ec);
     fs::remove(resolveDirectory() + slot + ".png", ec);
+    fs::remove(pathOf(slot) + kBackup, ec);
+    fs::remove(pathOf(slot) + kCorrupt, ec);
     return removed;
+}
+
+bool SaveSystem::hasBackup(const std::string& slot) const {
+    std::error_code ec;
+    return validSlotName(slot) && fs::is_regular_file(pathOf(slot) + kBackup, ec);
+}
+
+SaveResult SaveSystem::restoreBackup(const std::string& slot) {
+    SaveResult r;
+    if (!hasBackup(slot)) {
+        r.error = validSlotName(slot) ? "no backup of slot '" + slot + "'" : "invalid slot name '" + slot + "'";
+        return r;
+    }
+    const std::string path = pathOf(slot);
+    std::error_code ec;
+    if (fs::is_regular_file(path, ec) && !readableSave(path))
+        fs::copy_file(path, path + kCorrupt, fs::copy_options::overwrite_existing, ec);
+    ec.clear();
+    fs::copy_file(path + kBackup, path, fs::copy_options::overwrite_existing, ec);
+    if (ec) r.error = "can't restore the backup of '" + slot + "': " + ec.message();
+    if (r) SD_INFO("Restored the backup of slot '{}'", slot);
+    else SD_ERROR("{}", r.error);
+    return r;
 }
 
 std::vector<SaveMeta> SaveSystem::list(std::vector<std::string>* problems) const {
@@ -235,9 +279,10 @@ SaveResult SaveSystem::save(const std::string& slot, Scene& scene, const std::st
         data.meta.playTime = m_playTime;
         if (!summary.empty()) data.meta.summary = summary;
         data.globals = m_globals;
-        if (m_thumbnail) data.meta.thumbnail = slot + ".png";
+        const bool thumbnail = m_thumbnail && m_thumbnailsEnabled && options.thumbnail;
+        if (thumbnail) data.meta.thumbnail = slot + ".png";
         r = write(slot, std::move(data));
-        if (r && m_thumbnail) m_thumbnail(resolveDirectory() + slot + ".png");
+        if (r && thumbnail) m_thumbnail(resolveDirectory() + slot + ".png");
     }
     if (r) SD_INFO("Saved slot '{}'", slot);
     else SD_ERROR("Save to slot '{}' failed: {}", slot, r.error);
@@ -270,10 +315,10 @@ SaveResult SaveSystem::load(const std::string& slot, Scene& scene) {
     return r;
 }
 
-bool SaveSystem::autosave(Scene& scene, double minIntervalSeconds, const std::string& summary) {
+bool SaveSystem::autosave(Scene& scene, double minIntervalSeconds, const std::string& summary, SaveOptions options) {
     if (m_lastAutosave && m_playTime - *m_lastAutosave < minIntervalSeconds) return false;
     m_lastAutosave = m_playTime;
-    return save(kAutoSlot, scene, summary).ok();
+    return save(kAutoSlot, scene, summary, options).ok();
 }
 
 // --- Deferred -----------------------------------------------------------------------

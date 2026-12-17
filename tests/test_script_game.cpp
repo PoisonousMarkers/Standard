@@ -393,4 +393,231 @@ TEST_CASE("the renderer keeps the most important lights when there are too many"
     CHECK(lightImportance(nearDim, vec3(0.0f)) > lightImportance(farBright, vec3(0.0f)));
 }
 
+TEST_CASE("os.date with no arguments formats the engine's now") {
+    Fixture f;
+    CHECK(f.run(R"(
+local s = os.date()
+assert(type(s) == "string" and #s > 0)
+assert(os.date("%Y") == os.date("%Y", os.time()))
+local t = os.date("*t")
+assert(type(t) == "table" and t.year >= 2024)
+)"));
+    CHECK(f.scripts.errorCount() == 0);
+}
+
+TEST_CASE("big: NaN is an error, infinity is sticky, the undefined cases raise") {
+    Fixture f;
+    CHECK(f.run(R"(
+local inf = big("inf")
+assert(big.eq(inf * 0.5, inf) and big.eq(inf / 2, inf) and big.eq(inf ^ 0.5, inf))
+assert(big.eq(inf + big("-1e900"), inf) and big.eq(big(5) - inf, -inf))
+assert(big.eq(big(5) / inf, 0))
+assert(big.maxAffordable(inf, 1, 1.07) == math.huge)
+assert(big.eq(big.sumGeometric(1, math.huge, 100), inf))
+assert(big.maxAffordable(big("1e400"), 1, 0.5) == math.huge)
+assert(fmt.number(999.96) == "1,000")
+assert(fmt.number(1.5e6, "short", 0/0) == "2M" and fmt.number(1.5e6, "short", 1e300) == "1.500000000000000M")
+)"));
+    CHECK(f.scripts.errorCount() == 0);
+    const std::pair<const char*, const char*> bad[] = {
+        {"local x = big(0/0)", "NaN"},
+        {"local x = big(1) + 0/0", "NaN"},
+        {"local x = big.new(0/0, 3)", "NaN"},
+        {"local x = big('inf') - big('inf')", "inf - inf"},
+        {"local x = big('inf') + big('-inf')", "inf - inf"},
+        {"local x = big('inf') * 0", "inf * 0"},
+        {"local x = big('inf') / big('inf')", "inf / inf"},
+        {"local x = big(2) ^ (0/0)", "power is NaN"},
+        {"local x = big.pow(big(-2), 0/0)", "power is NaN"},
+    };
+    for (const auto& [code, message] : bad) {
+        CAPTURE(code);
+        CHECK_FALSE(f.run(code));
+        CHECK(contains(f.scripts.lastError(), message));
+    }
+}
+
+TEST_CASE("app.quit refuses a NaN exit code and clamps huge ones") {
+    Fixture f;
+    CHECK_FALSE(f.run("app.quit(0/0)"));
+    CHECK_FALSE(f.scripts.quitRequest().has_value());
+    CHECK(f.run("app.quit(1e300)"));
+    REQUIRE(f.scripts.quitRequest().has_value());
+    CHECK(*f.scripts.quitRequest() == 2147483647);
+}
+
+TEST_CASE("require: one cache entry per file however the path is spelled") {
+    Fixture f;
+    f.write("scripts/counter.luau", "return {n = 1}\n");
+    CHECK(f.run(R"(
+local a = require("scripts/counter")
+local b = require("./scripts//counter.luau")
+local c = require("scripts/./counter")
+assert(a == b and b == c)
+)"));
+    CHECK(f.scripts.required("scripts/counter.luau"));
+    CHECK_FALSE(f.run("require('./')"));
+}
+
+TEST_CASE("require: a compile error is reported once, and a pcall'd require still hot reloads") {
+    Fixture f;
+    f.write("scripts/broken.luau", "return {\n");
+    const size_t before = f.scripts.errorCount();
+    CHECK_FALSE(f.run("require('scripts/broken')"));
+    CHECK(f.scripts.errorCount() == before + 1);
+    CHECK(contains(f.scripts.lastError(), "does not compile"));
+    CHECK(contains(f.scripts.lastError(), "scripts/broken.luau"));
+    // pcall(require, ...) is called by pcall, a C function: the dependency is still
+    // recorded for the script that called pcall.
+    f.write("scripts/rates.luau", "return {speed = 2}\n");
+    const std::string path = f.write("scripts/guarded.luau", R"(
+local ok, R = pcall(require, "scripts/rates")
+local U = {}
+function U.update(self, dt) self.entity:setName("speed " .. (ok and R.speed or "none")) end
+return U
+)");
+    Entity e = f.spawn("User", path);
+    f.frame();
+    CHECK(f.world.get<Name>(e).value == "speed 2");
+    f.rewrite("scripts/rates.luau", "return {speed = 9}\n", 3);
+    f.frame();
+    CHECK(f.world.get<Name>(e).value == "speed 9");
+}
+
+TEST_CASE("require: a file that errors while loading can be required again") {
+    Fixture f;
+    f.write("scripts/flaky.luau", "error('first try')\n");
+    CHECK_FALSE(f.run("require('scripts/flaky')"));
+    CHECK_FALSE(contains(f.scripts.lastError(), "cycle"));
+    f.write("scripts/flaky.luau", "return 3\n");
+    CHECK(f.run("assert(require('scripts/flaky') == 3)"));
+}
+
+TEST_CASE("script.setBudget at the top level of a required file is an error; in its functions it sets the caller's") {
+    Fixture f;
+    f.scripts.setCallBudget(0.05);
+    f.write("scripts/toplevel.luau", "script.setBudget(5)\nreturn {}\n");
+    f.write("scripts/lift.luau", "return {lift = function() script.setBudget(2) end}\n");
+    const std::string user = f.write("scripts/user_toplevel.luau", R"(
+local ok, err = pcall(require, "scripts/toplevel")
+local U = {}
+function U.start(self) self.entity:setName(ok and "loaded" or tostring(err)) end
+return U
+)");
+    const std::string lifter = f.write("scripts/lifter.luau", R"(
+local L = require("scripts/lift")
+local U = {}
+function U.start(self)
+    L.lift()
+    self.entity:setName("budget " .. script.budget())
+end
+return U
+)");
+    Entity a = f.spawn("A", user);
+    Entity b = f.spawn("B", lifter);
+    f.frame();
+    CHECK(contains(f.world.get<Name>(a).value, "top level of a required file"));
+    CHECK(f.world.get<Name>(b).value == "budget 2");
+    CHECK_FALSE(f.scripts.failed(b));
+}
+
+TEST_CASE("a script's wall clock offset is put back when its engine goes") {
+    setWallClockOffset(0.0);
+    {
+        World world;
+        PhysicsWorld physics(world);
+        ScriptEngine scripts(world, physics);
+        CHECK(scripts.run("time.setWallClockOffset(86400)"));
+        CHECK(wallClockOffset() == 86400.0);
+        CHECK_FALSE(scripts.run("time.setWallClockOffset(0/0)"));
+    }
+    CHECK(wallClockOffset() == 0.0);
+    // An engine whose scripts never moved it leaves a C++ offset alone.
+    setWallClockOffset(5.0);
+    {
+        World world;
+        PhysicsWorld physics(world);
+        ScriptEngine scripts(world, physics);
+        CHECK(scripts.run("local x = time.wallClockOffset()"));
+    }
+    CHECK(wallClockOffset() == 5.0);
+    setWallClockOffset(0.0);
+}
+
+TEST_CASE("env: scripts read and change the scene's environment") {
+    Fixture f;
+    CHECK_FALSE(f.run("env.get()")); // no environment set
+    Environment env;
+    f.scripts.setEnvironment(&env);
+    CHECK(f.run(R"(
+local e = env.get()
+assert(typeof(e.clearColor) == "vector" and type(e.fog) == "boolean" and type(e.exposure) == "number")
+env.set{clearColor = "#ff8000", fog = true, fogColor = {0.1, 0.2, 0.3}, fogEnd = 42, exposure = 0.5,
+        ambient = vec3(0.2, 0.1, 0), sunDirection = vec3(0, -1, 0), bloomIntensity = 0.1}
+assert(env.get("fog") == true and env.get("fogEnd") == 42 and env.get("exposure") == 0.5)
+assert(env.get("clearColor").x == 1)
+)"));
+    CHECK(env.clearColor.r == doctest::Approx(1.0f));
+    CHECK(env.clearColor.g == doctest::Approx(128.0f / 255.0f));
+    CHECK(env.clearColor.b == doctest::Approx(0.0f));
+    CHECK(env.fog);
+    CHECK(env.fogColor.g == doctest::Approx(0.2f));
+    CHECK(env.fogEnd == 42.0f);
+    CHECK(env.post.exposure == 0.5f);
+    CHECK(env.post.bloomIntensity == doctest::Approx(0.1f));
+    CHECK(env.sunDirection == vec3(0.0f, -1.0f, 0.0f));
+    // A bad value changes nothing at all.
+    CHECK_FALSE(f.run("env.set{fogEnd = 10, nope = 1}"));
+    CHECK(contains(f.scripts.lastError(), "unknown setting 'nope'"));
+    CHECK_FALSE(f.run("env.set{fogEnd = 10, fog = 'yes'}"));
+    CHECK_FALSE(f.run("env.set{fogEnd = 0/0}"));
+    CHECK_FALSE(f.run("env.get('nope')"));
+    CHECK(env.fogEnd == 42.0f);
+    CHECK(env.fog);
+}
+
+TEST_CASE("light selection: NaN scores count as 0, and lights kept last frame stay near the cut-off") {
+    // NaN positions used to break the sort's ordering (undefined behaviour).
+    std::vector<PointLight> lights;
+    for (int i = 0; i < 40; ++i) {
+        PointLight l;
+        l.position = i % 3 == 0 ? vec3(std::nanf("")) : vec3(static_cast<float>(i), 0.0f, 0.0f);
+        l.id = static_cast<u32>(i + 1);
+        lights.push_back(l);
+    }
+    CHECK(keepImportantLights(lights, vec3(0.0f), Renderer::kMaxPointLights) == 8);
+    CHECK(lights.size() == Renderer::kMaxPointLights);
+
+    // Hysteresis: two equal rows of lights; the camera moves slightly towards the dropped
+    // row. Lights kept last frame win until the other row is clearly more important.
+    auto row = [](float z, u32 firstId) {
+        std::vector<PointLight> out;
+        for (int i = 0; i < 32; ++i) {
+            PointLight l;
+            l.position = vec3(static_cast<float>(i) * 0.1f, 0.0f, z);
+            l.radius = 2.0f;
+            l.id = firstId + static_cast<u32>(i);
+            out.push_back(l);
+        }
+        return out;
+    };
+    std::vector<u32> kept;
+    auto frame = [&](float cameraZ) {
+        std::vector<PointLight> all = row(-10.0f, 1);
+        const std::vector<PointLight> b = row(10.0f, 100);
+        all.insert(all.end(), b.begin(), b.end());
+        keepImportantLights(all, vec3(0.0f, 0.0f, cameraZ), Renderer::kMaxPointLights, &kept);
+        REQUIRE(kept.size() == 32);
+        if (kept.front() == 1 && kept.back() == 32) return 'A';
+        if (kept.front() == 100 && kept.back() == 131) return 'B';
+        return '?'; // a mix
+    };
+    CHECK(frame(-1.0f) == 'A'); // row A is nearer
+    CHECK(frame(0.1f) == 'A');  // B slightly nearer now: A stays whole (no popping)
+    CHECK(frame(3.0f) == 'B');  // B clearly nearer: switch
+    CHECK(frame(-0.1f) == 'B'); // and B stays when the camera drifts back a little
+    kept.clear();
+    CHECK(frame(0.1f) != 'A'); // without last frame's ids the nearer lights of B get in
+}
+
 } // TEST_SUITE

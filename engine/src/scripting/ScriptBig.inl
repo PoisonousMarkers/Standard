@@ -21,7 +21,12 @@ bool tryBig(lua_State* L, int idx, BigNum& out) {
         return true;
     }
     switch (lua_type(L, idx)) {
-    case LUA_TNUMBER: out = BigNum(lua_tonumber(L, idx)); return true;
+    case LUA_TNUMBER: {
+        const double v = lua_tonumber(L, idx);
+        if (std::isnan(v)) return false; // checkBig raises: a NaN is not a quantity
+        out = BigNum(v);
+        return true;
+    }
     case LUA_TSTRING: {
         size_t len = 0;
         const char* s = lua_tolstring(L, idx, &len);
@@ -34,7 +39,8 @@ bool tryBig(lua_State* L, int idx, BigNum& out) {
     case LUA_TTABLE: {
         lua_rawgetfield(L, idx, "m");
         lua_rawgetfield(L, idx, "e");
-        const bool ok = lua_type(L, -2) == LUA_TNUMBER && lua_type(L, -1) == LUA_TNUMBER;
+        const bool ok = lua_type(L, -2) == LUA_TNUMBER && lua_type(L, -1) == LUA_TNUMBER &&
+                        !std::isnan(lua_tonumber(L, -2)) && !std::isnan(lua_tonumber(L, -1));
         if (ok) out = BigNum::fromParts(lua_tonumber(L, -2), lua_tonumber(L, -1));
         lua_pop(L, 2);
         return ok;
@@ -47,6 +53,7 @@ BigNum checkBig(lua_State* L, int idx) {
     BigNum v;
     if (tryBig(L, idx, v)) return v;
     if (lua_type(L, idx) == LUA_TSTRING) luaL_error(L, "big: can't read '%s' as a number", lua_tostring(L, idx));
+    if (lua_type(L, idx) == LUA_TNUMBER) luaL_error(L, "big: argument %d is NaN (0/0 or similar)", idx);
     luaL_error(L, "big: expected a number, numeric string or big (argument %d is a %s)", idx, luaL_typename(L, idx));
     return v;
 }
@@ -63,7 +70,9 @@ int l_bigCall(lua_State* L) { // big(x): argument 1 is the library table
 }
 
 int l_bigNew(lua_State* L) {
-    pushBig(L, BigNum::fromParts(luaL_checknumber(L, 1), luaL_optnumber(L, 2, 0.0)));
+    const double m = luaL_checknumber(L, 1), e = luaL_optnumber(L, 2, 0.0);
+    if (std::isnan(m) || std::isnan(e)) luaL_error(L, "big.new: NaN mantissa or exponent");
+    pushBig(L, BigNum::fromParts(m, e));
     return 1;
 }
 
@@ -72,34 +81,45 @@ int l_bigIsBig(lua_State* L) {
     return 1;
 }
 
+// The undefined cases BigNum answers with 0 are errors in Luau.
 int l_bigAdd(lua_State* L) {
-    pushBig(L, checkBig(L, 1) + checkBig(L, 2));
+    const BigNum a = checkBig(L, 1), b = checkBig(L, 2);
+    if (a.isInfinite() && b.isInfinite() && a.sign() != b.sign()) luaL_error(L, "big: inf - inf is undefined");
+    pushBig(L, a + b);
     return 1;
 }
 int l_bigSub(lua_State* L) {
-    pushBig(L, checkBig(L, 1) - checkBig(L, 2));
+    const BigNum a = checkBig(L, 1), b = checkBig(L, 2);
+    if (a.isInfinite() && b.isInfinite() && a.sign() == b.sign()) luaL_error(L, "big: inf - inf is undefined");
+    pushBig(L, a - b);
     return 1;
 }
 int l_bigMul(lua_State* L) {
-    pushBig(L, checkBig(L, 1) * checkBig(L, 2));
+    const BigNum a = checkBig(L, 1), b = checkBig(L, 2);
+    if ((a.isInfinite() && b.isZero()) || (a.isZero() && b.isInfinite())) luaL_error(L, "big: inf * 0 is undefined");
+    pushBig(L, a * b);
     return 1;
 }
-int l_bigDiv(lua_State* L) {
+BigNum checkedDiv(lua_State* L) {
     const BigNum a = checkBig(L, 1), b = checkBig(L, 2);
     if (b.isZero()) luaL_error(L, "big: division by zero");
-    pushBig(L, a / b);
+    if (a.isInfinite() && b.isInfinite()) luaL_error(L, "big: inf / inf is undefined");
+    return a / b;
+}
+int l_bigDiv(lua_State* L) {
+    pushBig(L, checkedDiv(L));
     return 1;
 }
 int l_bigIdiv(lua_State* L) {
-    const BigNum a = checkBig(L, 1), b = checkBig(L, 2);
-    if (b.isZero()) luaL_error(L, "big: division by zero");
-    pushBig(L, (a / b).floor());
+    pushBig(L, checkedDiv(L).floor());
     return 1;
 }
 int l_bigPow(lua_State* L) {
     const BigNum a = checkBig(L, 1);
     const double p = checkBigNumber(L, 2);
+    if (std::isnan(p)) luaL_error(L, "big: the power is NaN");
     if (!BigNum::powDefined(a, p)) luaL_error(L, "big: a negative number to a fractional power");
+    if (a.isNegative() && std::isinf(p)) luaL_error(L, "big: a negative number to an infinite power");
     if (a.isZero() && p < 0.0) luaL_error(L, "big: zero to a negative power");
     pushBig(L, a.pow(p));
     return 1;
@@ -280,7 +300,9 @@ int l_fmtNumber(lua_State* L) {
         if (!parsed) luaL_error(L, "fmt.number: unknown notation '%s' (use \"short\", \"sci\" or \"eng\")", name);
         notation = *parsed;
     }
-    const int digits = static_cast<int>(luaL_optnumber(L, 3, 2.0));
+    const double d = luaL_optnumber(L, 3, 2.0);
+    const int digits = d >= 0.0 ? static_cast<int>(std::min(d, 15.0)) : 0; // NaN too: 0
+
     const std::string s = formatNumber(x, notation, digits);
     lua_pushlstring(L, s.data(), s.size());
     return 1;

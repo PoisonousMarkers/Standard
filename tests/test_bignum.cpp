@@ -220,4 +220,65 @@ TEST_CASE("fmt.duration text") {
     CHECK(formatDuration(std::numeric_limits<double>::infinity()).find('d') != std::string::npos);
 }
 
+TEST_CASE("infinity is sticky; inf - inf, inf * 0 and inf / inf give 0") {
+    const BigNum inf = BigNum::infinity(), ninf = BigNum::infinity(-1);
+    CHECK((inf * 0.5).isInfinite());
+    CHECK((inf / 2).isInfinite());
+    CHECK((inf / -2) == ninf);
+    CHECK((inf * B("-1e-900")) == ninf);
+    CHECK((inf + B("-1e900")) == inf);
+    CHECK((B("1e900") - inf) == ninf);
+    CHECK((inf + inf) == inf);
+    CHECK(inf.pow(0.5) == inf);
+    CHECK(inf.pow(1e-9) == inf);
+    CHECK(ninf.pow(3) == ninf);
+    CHECK(ninf.pow(2) == inf);
+    CHECK(inf.pow(-1).isZero());
+    CHECK(inf.pow(0) == BigNum(1));
+    CHECK((B("1e900") / inf).isZero());
+    CHECK((inf - inf).isZero());
+    CHECK((inf / inf).isZero());
+    CHECK((inf * 0).isZero());
+    CHECK((BigNum(0) * ninf).isZero());
+    CHECK(inf.floor() == inf);
+    CHECK(inf.log10() == std::numeric_limits<double>::infinity());
+    CHECK(std::isinf(inf.toDouble()));
+    CHECK(BigNum(2).pow(std::numeric_limits<double>::infinity()) == inf);
+    CHECK(BigNum(0.5).pow(std::numeric_limits<double>::infinity()).isZero());
+    CHECK(BigNum(1).pow(std::numeric_limits<double>::infinity()) == BigNum(1));
+    // Knock-on: geometric series with an infinite budget or ratio.
+    CHECK(std::isinf(BigNum::maxAffordable(inf, 1, 1.07)));
+    CHECK(BigNum::maxAffordable(B("1e9000"), inf, 1.07) == 0.0);
+    CHECK(BigNum::sumGeometric(1, std::numeric_limits<double>::infinity(), 100) == inf);
+    CHECK(BigNum::sumGeometric(1, std::numeric_limits<double>::infinity(), 1) == BigNum(1));
+    CHECK(BigNum::sumGeometric(inf, 1.07, 3) == inf);
+    CHECK(BigNum::maxAffordable(B("1e500"), 1, std::numeric_limits<double>::infinity()) == 1.0);
+}
+
+TEST_CASE("a converging series with a budget past 1e300 is bought out") {
+    CHECK(std::isinf(BigNum::maxAffordable(B("1e400"), 1, 0.5)));
+    CHECK(std::isinf(BigNum::maxAffordable(1e300, 1, 0.5)));
+    CHECK(std::isinf(BigNum::maxAffordable(B("1e9000"), B("1e8000"), 0.999)));
+    CHECK(BigNum::maxAffordable(B("1e8002"), B("1e8000"), 0.999) == 105.0); // 0.999^n = 0.9
+}
+
+TEST_CASE("doubles outside the plain range convert exactly") {
+    CHECK(BigNum(1.37e300) == B("1.37e300"));
+    CHECK(BigNum(-2.5e305) == B("-2.5e305"));
+    CHECK(BigNum(1.7976931348623157e308) == B("1.7976931348623157e308"));
+    CHECK(BigNum(3e-310) == B("3e-310"));
+    for (double v : {1.37e300, 1.7976931348623157e308, -9.87654321e302, 1e-300 * 0.37, 4.9406564584124654e-324,
+                     2.2250738585072014e-308, -1.234567890123e-305}) {
+        CAPTURE(v);
+        CHECK(BigNum(v).toDouble() == v);
+    }
+    CHECK(BigNum(std::nan("")).isZero()); // C++: NaN becomes 0 (Luau raises an error)
+}
+
+TEST_CASE("999.96 rounds to 1,000 with its separator") {
+    CHECK(formatNumber(999.96) == "1,000");
+    CHECK(formatNumber(999.94) == "999.9");
+    CHECK(formatNumber(-999.96) == "-1,000");
+}
+
 } // TEST_SUITE
