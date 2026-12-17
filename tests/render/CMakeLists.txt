@@ -50,7 +50,8 @@ set(SD_NATIVE_CASES
   "dlss:gfx:--dlss quality"
   "rt dlss:gfx:--rt --dlss quality"
   "rt dlss terrain:terrain:--rt --dlss performance"
-  "rt dlss particles:particles:--rt --dlss dlaa")
+  "rt dlss particles:particles:--rt --dlss dlaa"
+  "rt dlss room:room:--rt --dlss performance")
 foreach(case IN LISTS SD_NATIVE_CASES)
   string(REPLACE ":" ";" _c "${case}")
   list(GET _c 0 name)

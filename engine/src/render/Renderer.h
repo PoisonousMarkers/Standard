@@ -646,6 +646,9 @@ private:
     SDL_GPUGraphicsPipeline* m_probeFilterPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_taaPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_cameraFxPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_dofCocPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_dofPrefilterPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_dofGatherPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_bloomDownPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_bloomUpPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_lumPipeline = nullptr;
@@ -679,6 +682,10 @@ private:
     Target m_fog;                    // half res: rgb in-scatter, a transmittance
     Target m_fogBlur;                // half res: m_fog after the depth-aware denoise
     Target m_history[2];             // TAA output / history (render res, HDR)
+    Target m_dofCoc[2];              // depth of field: how far out of focus, this frame and the last
+    u32 m_dofCocIndex = 0;
+    bool m_dofCocReady = false;      // the last frame wrote m_dofCoc
+    Target m_dof[2];                 // depth of field: prefiltered, blurred (half size, HDR)
     Target m_post;                   // after motion blur / DoF (render res, HDR)
     std::vector<Target> m_bloom;     // mip chain, half res and down
     std::vector<Target> m_lumChain;  // 64x64 -> 16 -> 4 -> 1 log luminance

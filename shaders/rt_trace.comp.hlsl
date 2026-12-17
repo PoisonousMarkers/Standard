@@ -229,21 +229,34 @@ float3 tracePath(float3 origin, float3 dir, float coneWidth, float coneSpread, i
             if (any(c > 0.0)) result += throughput * c * sunVisibility(from, hit.geometric, 0.0, rng);
         }
 
-        // Carry on as if the surface were matte: cheap, quiet, and hard to tell after a bounce.
-        throughput *= saturate(s.diffuse + s.specAlbedo);
+        // Polished metal seen in a mirror or a polished floor reflects in turn. Anything else
+        // carries on as if it were matte: cheap, quiet, and hard to tell after a bounce.
+        const bool mirror = hit.metallic > 0.5 && s.roughness < 0.4 && coneSpread < 0.2;
+        throughput *= mirror ? s.specAlbedo : saturate(s.diffuse + s.specAlbedo);
         if (bounce + 1 == bounces) {
             result += throughput * Ambient.rgb * (0.8 + 0.2 * hit.normal.y);  // everything further on
             break;
         }
-        if (bounce > 0) {  // Russian roulette
-            float keep = clamp(luminance(throughput), 0.1, 0.95);
+        if (bounce > 0 || !mirror) {  // Russian roulette: dim paths stop early, the rest make up for them
+            float keep = clamp(luminance(throughput), 0.1, bounce > 0 ? 0.95 : 0.5);
             if (rng.next() > keep) break;
             throughput /= keep;
         }
-        dir = cosineDirection(hit.normal, rng.next2());
+        if (mirror) {
+            float3 t, b;
+            basis(hit.normal, t, b);
+            const float3 vt = float3(dot(v, t), dot(v, b), max(dot(v, hit.normal), 1e-4));
+            const float a = s.roughness * s.roughness;
+            const float3 h = s.roughness < 0.05 ? float3(0.0, 0.0, 1.0) : sampleVndf(vt, a, rng.next2());
+            const float3 l = reflect(-vt, h);
+            dir = t * l.x + b * l.y + hit.normal * l.z;
+            coneSpread += a * 0.5;
+        } else {
+            dir = cosineDirection(hit.normal, rng.next2());
+            coneSpread = max(coneSpread, 0.35);
+        }
         if (dot(dir, hit.geometric) <= 0.0) break;
         origin = from;
-        coneSpread = max(coneSpread, 0.35);
     }
     return clampLuminance(result, MAX_RADIANCE);
 }
@@ -318,7 +331,8 @@ void main(uint2 id : SV_DispatchThreadID) {
     float3 tangent, bitangent;
     basis(n, tangent, bitangent);
     const float3 vt = float3(dot(v, tangent), dot(v, bitangent), NoV);
-    const uint samples = SAMPLES;
+    // A mirror shows the noise of whatever it reflects at full contrast, and has no other light to trace.
+    const uint samples = SAMPLES * (!hasDiffuse && s.roughness < 0.1 ? 4 : 1);
     [loop] for (uint k = 0; k < samples; ++k) {
         float d;
         if (hasDiffuse) {
@@ -333,7 +347,7 @@ void main(uint2 id : SV_DispatchThreadID) {
             }
         }
         if (!sharesDiffuse) {
-            float3 h = s.roughness < 0.04 ? float3(0.0, 0.0, 1.0) : sampleVndf(vt, a, rng.next2());
+            float3 h = s.roughness < 0.05 ? float3(0.0, 0.0, 1.0) : sampleVndf(vt, a, rng.next2());
             float3 lt = reflect(-vt, h);
             float3 dir = tangent * lt.x + bitangent * lt.y + n * lt.z;
             if (lt.z > 0.0 && dot(dir, geometric) > 0.0) {

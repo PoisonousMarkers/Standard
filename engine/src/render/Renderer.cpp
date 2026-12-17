@@ -458,7 +458,10 @@ void Renderer::createPipelines() {
         if (fs) SDL_ReleaseGPUShader(dev, fs);
     }
     m_taaPipeline = makeFullscreenPipeline("taa", 4, hdr);
-    m_cameraFxPipeline = makeFullscreenPipeline("camerafx", 2, hdr);
+    m_cameraFxPipeline = makeFullscreenPipeline("camerafx", 3, hdr);
+    m_dofCocPipeline = makeFullscreenPipeline("dof_coc", 2, SDL_GPU_TEXTUREFORMAT_R16_FLOAT);
+    m_dofPrefilterPipeline = makeFullscreenPipeline("dof_prefilter", 2, hdr);
+    m_dofGatherPipeline = makeFullscreenPipeline("dof_gather", 1, hdr);
     m_bloomDownPipeline = makeFullscreenPipeline("bloom_down", 1, hdr);
     m_bloomUpPipeline = makeFullscreenPipeline("bloom_up", 1, hdr, true);
     m_lumPipeline = makeFullscreenPipeline("lum", 1, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT);
@@ -515,7 +518,7 @@ void Renderer::releasePipelines() {
     SDL_GPUDevice* dev = m_device.handle();
     SDL_GPUGraphicsPipeline** all[] = {&m_opaquePipeline,  &m_transparentPipeline, &m_prepassPipeline,  &m_shadowPipeline,
                                        &m_overlayPipeline, &m_ssaoPipeline,        &m_ssaoBlurPipeline, &m_fogPipeline, &m_fogBlurPipeline, &m_probePipeline, &m_probeFilterPipeline, &m_sunShadowPipeline, &m_skyPipeline,
-                                       &m_taaPipeline,     &m_cameraFxPipeline,    &m_bloomDownPipeline, &m_bloomUpPipeline,
+                                       &m_taaPipeline,     &m_cameraFxPipeline,    &m_dofCocPipeline, &m_dofPrefilterPipeline, &m_dofGatherPipeline, &m_bloomDownPipeline, &m_bloomUpPipeline,
                                        &m_lumPipeline,     &m_lumDownPipeline,     &m_exposurePipeline, &m_compositePipeline,
                                        &m_skinnedOpaquePipeline, &m_skinnedTransparentPipeline, &m_skinnedPrepassPipeline,
                                        &m_gbufferPipeline, &m_skinnedGbufferPipeline,
@@ -727,7 +730,7 @@ void Renderer::releaseTarget(Target& t) {
 
 void Renderer::releaseTargets() {
     for (Target* t : {&m_depth, &m_sceneDepth, &m_normals, &m_ssao, &m_ssaoBlur, &m_hdr, &m_fog, &m_fogBlur, &m_history[0],
-                      &m_history[1], &m_gAlbedo, &m_gEmissive, &m_gMotion, &m_upscaled, &m_post, &m_exposure[0], &m_exposure[1], &m_ldr})
+                      &m_history[1], &m_gAlbedo, &m_gEmissive, &m_gMotion, &m_upscaled, &m_dof[0], &m_dof[1], &m_dofCoc[0], &m_dofCoc[1], &m_post, &m_exposure[0], &m_exposure[1], &m_ldr})
         releaseTarget(*t);
     for (Target& t : m_bloom) releaseTarget(t);
     for (Target& t : m_lumChain) releaseTarget(t);
@@ -752,7 +755,7 @@ void Renderer::ensureTargets(u32 width, u32 height) {
         t = {};
     };
     for (Target* t : {&m_depth, &m_sceneDepth, &m_normals, &m_ssao, &m_ssaoBlur, &m_hdr, &m_fog, &m_fogBlur, &m_history[0],
-                      &m_history[1], &m_gAlbedo, &m_gEmissive, &m_gMotion, &m_upscaled, &m_post, &m_exposure[0], &m_exposure[1], &m_ldr})
+                      &m_history[1], &m_gAlbedo, &m_gEmissive, &m_gMotion, &m_upscaled, &m_dof[0], &m_dof[1], &m_dofCoc[0], &m_dofCoc[1], &m_post, &m_exposure[0], &m_exposure[1], &m_ldr})
         retire(*t);
     for (Target& t : m_bloom) retire(t);
     for (Target& t : m_lumChain) retire(t);
@@ -785,6 +788,9 @@ void Renderer::ensureTargets(u32 width, u32 height) {
     m_history[0] = makeTarget(rw, rh, m_hdrFormat, rt);
     m_history[1] = makeTarget(rw, rh, m_hdrFormat, rt);
     m_post = makeTarget(pw, ph, m_hdrFormat, rt);
+    for (Target& t : m_dof) t = makeTarget(std::max(1u, (pw + 1) / 2), std::max(1u, (ph + 1) / 2), m_hdrFormat, rt);
+    for (Target& t : m_dofCoc) t = makeTarget(m_dof[0].width, m_dof[0].height, SDL_GPU_TEXTUREFORMAT_R16_FLOAT, rt);
+    m_dofCocReady = false;
     u32 bw = std::max(1u, pw / 2), bh = std::max(1u, ph / 2);
     for (int i = 0; i < 6 && bw >= 4 && bh >= 4; ++i) {
         m_bloom.push_back(makeTarget(bw, bh, m_hdrFormat, rt));
@@ -1422,8 +1428,9 @@ void Renderer::renderFrame() {
     updateFrameConstants();
     passDone("Upload");
     // With ray tracing, shadow maps and the probe are only for what is still rasterized:
-    // transparent meshes, particles and the fog.
-    const bool overlays = !m_transparent.empty() || !m_particleBatches.empty() || m_captureRequest.has_value();
+    // transparent meshes, lit particles and the fog.
+    const bool litParticles = std::ranges::any_of(m_particleBatches, [](const ParticleBatch& b) { return b.params.lit > 0.0f; });
+    const bool overlays = !m_transparent.empty() || litParticles || m_captureRequest.has_value();
     if (!m_rtOn || overlays || (m_env.fog && m_settings.volumetricFog && m_settings.volumetricShadows)) {
         passShadows(pc, opaqueBatches);
         passDone("Shadows");

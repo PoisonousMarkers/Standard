@@ -752,6 +752,7 @@ void Renderer::passTemporal(SDL_GPUCommandBuffer* cmd) {
 
 // 7. Motion blur and depth of field.
 void Renderer::passCameraEffects(SDL_GPUCommandBuffer* cmd) {
+    if (!m_settings.depthOfField) m_dofCocReady = false;
     if (!m_settings.motionBlur && !m_settings.depthOfField) return;
     FrameConstants fc; // sizes in pixels are those of the image it works on (larger after DLSS)
     std::memcpy(&fc, m_frameData, sizeof(fc));
@@ -759,7 +760,19 @@ void Renderer::passCameraEffects(SDL_GPUCommandBuffer* cmd) {
     fc.renderSize = vec4(static_cast<float>(m_post.width), static_cast<float>(m_post.height), 1.0f / m_post.width, 1.0f / m_post.height);
     fc.depthOfField.y *= scale;
     fc.depthOfField.z *= scale;
-    fullscreen(cmd, m_cameraFxPipeline, m_post, {m_resolved->texture, m_sceneDepth.texture}, &fc, sizeof(fc), 0, false, {m_linearClamp, m_pointClamp});
+    const bool dof = m_settings.depthOfField && m_dofCocPipeline && m_dofPrefilterPipeline && m_dofGatherPipeline;
+    if (dof) {
+        FrameConstants coc = fc;
+        if (!m_dofCocReady) coc.temporal.x = 0.0f;
+        const Target& last = m_dofCoc[m_dofCocIndex];
+        m_dofCocIndex ^= 1u;
+        fullscreen(cmd, m_dofCocPipeline, m_dofCoc[m_dofCocIndex], {m_sceneDepth.texture, last.texture}, &coc, sizeof(coc), 0, false, {m_pointClamp, m_linearClamp});
+        m_dofCocReady = true;
+        fullscreen(cmd, m_dofPrefilterPipeline, m_dof[0], {m_resolved->texture, m_dofCoc[m_dofCocIndex].texture}, &fc, sizeof(fc));
+        fullscreen(cmd, m_dofGatherPipeline, m_dof[1], {m_dof[0].texture}, &fc, sizeof(fc));
+    }
+    fullscreen(cmd, m_cameraFxPipeline, m_post, {m_resolved->texture, m_sceneDepth.texture, dof ? m_dof[1].texture : m_resolved->texture},
+               &fc, sizeof(fc), 0, false, {m_linearClamp, m_pointClamp});
     m_resolved = &m_post;
 }
 

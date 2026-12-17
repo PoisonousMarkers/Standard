@@ -83,10 +83,13 @@ function(sd_add_shaders target)
           COMMAND ${CMAKE_COMMAND} -E make_directory ${SD_SHADER_OUTPUT_DIR}
           COMMAND ${SD_DXC} -spirv -T ${profile} -E main -O3 -fspv-preserve-bindings -DSD_DXC_SPIRV=1 -Fo ${spv} ${src}
           DEPENDS ${deps} VERBATIM)
-      else()
+      elseif(EXISTS ${SD_SHADER_SOURCE_DIR}/prebuilt/${name}.${stage}.spv)
         add_custom_command(OUTPUT ${spv}
           COMMAND ${CMAKE_COMMAND} -E copy ${SD_SHADER_SOURCE_DIR}/prebuilt/${name}.${stage}.spv ${spv}
           DEPENDS ${SD_SHADER_SOURCE_DIR}/prebuilt/${name}.${stage}.spv VERBATIM)
+      else()
+        message(STATUS "Shaders: no SPIR-V for ${name}.${stage} (needs glslang or dxc); Vulkan runs without it")
+        set(spv)
       endif()
       list(APPEND outputs ${spv})
 

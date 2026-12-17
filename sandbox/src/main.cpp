@@ -14,6 +14,7 @@
 //   - key 8 (from the showcase) or SD_SANDBOX_SCENE=audio: 3D audio, occlusion, doppler, reverb (AudioScene.cpp)
 //   - key 9 (from the showcase) or SD_SANDBOX_SCENE=stream: world streaming over a 6x6 cell level (StreamScene.cpp)
 //   - F6 (from the showcase) or SD_SANDBOX_SCENE=terrain: sculptable terrain with layers and foliage (TerrainScene.cpp)
+//   - F7 (from the showcase) or SD_SANDBOX_SCENE=room: realistic reading room, ray tracing and DLSS (ReadingRoomScene.cpp)
 //   - key 0 (from the showcase) or SD_SANDBOX_SCENE=ui: game UI menus, HUD, dialogue, inventory (UiScene.cpp)
 //
 // Tool mode: sandbox --split-scene <scene> <outputDir> [cellSize] [name] splits a scene file
@@ -25,6 +26,7 @@
 #include "GraphicsScene.h"
 #include "NavScene.h"
 #include "ParticleScene.h"
+#include "ReadingRoomScene.h"
 #include "StreamScene.h"
 #include "TerrainScene.h"
 #include "UiScene.h"
@@ -48,6 +50,7 @@ std::unique_ptr<Scene> makeNavScene();       // likewise
 std::unique_ptr<Scene> makeAudioScene();     // likewise
 std::unique_ptr<Scene> makeStreamScene();    // likewise
 std::unique_ptr<Scene> makeTerrainScene();   // likewise
+std::unique_ptr<Scene> makeReadingRoomScene(); // likewise
 std::unique_ptr<Scene> makeUiScene();        // likewise
 
 // F5 quicksave / F9 quickload (save/SaveSystem.h) with a short toast. The save and
@@ -240,6 +243,10 @@ public:
         if (in.pressed(SDL_SCANCODE_F6)) {
             app().audio().stopMusic(0.5f);
             app().setScene(makeTerrainScene());
+        }
+        if (in.pressed(SDL_SCANCODE_F7)) {
+            app().audio().stopMusic(0.5f);
+            app().setScene(makeReadingRoomScene());
         }
         if (in.pressed(SDL_SCANCODE_M)) {
             m_musicOn = !m_musicOn;
@@ -1031,6 +1038,12 @@ std::unique_ptr<Scene> makeTerrainScene() {
     return scene;
 }
 
+std::unique_ptr<Scene> makeReadingRoomScene() {
+    auto scene = std::make_unique<sandbox::ReadingRoomScene>();
+    scene->makeShowcase = [] { return std::unique_ptr<Scene>(std::make_unique<ShowcaseScene>()); };
+    return scene;
+}
+
 // sandbox --split-scene <scene> <outputDir> [cellSize] [name]
 int splitSceneTool(int argc, char** argv) {
     if (argc < 4) {
@@ -1081,6 +1094,8 @@ int main(int argc, char** argv) {
             app.setScene(makeStreamScene());
         } else if (startScene == "terrain") {
             app.setScene(makeTerrainScene());
+        } else if (startScene == "room") {
+            app.setScene(makeReadingRoomScene());
         } else if (startScene == "ui") {
             app.setScene(makeUiScene());
         } else if (startScene == "script") {
