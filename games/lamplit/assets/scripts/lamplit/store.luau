@@ -9,5 +9,6 @@
 --   store.started    the game has started once in this process (load / migration done)
 --   store.mode       "play" | "selftest" | "debug" (from main.cpp, read once)
 --   store.debugState the debug state's name ("late/upgrades/sci"), mode "debug" only
+--   store.saveBlocked  true: the slot holds a newer version's save, never write it
 
 return { S = nil :: any, started = false, mode = "play", debugState = "" }

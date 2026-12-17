@@ -337,6 +337,103 @@ local function testOfflineRules()
     check(eff2 == math.min(o.max_efficiency, o.efficiency + effAdd), "offline efficiency with upgrades")
 end
 
+-- Every text on screen at huge numbers (just under the double limit, past it, far past
+-- it), in each notation: no "nan", "inf", "e+", negative or runaway strings anywhere,
+-- the Stats tab and "While you were away" included. Also a rapid burst of clicks, the
+-- auto-buyer with next to no Glow and Dawn asked for again and again.
+local function testExtremeStrings()
+    local cases = {
+        { glow = "1.7976931348623157e308", embers = "4.2e291", owned = 520 },
+        { glow = "1e1000", embers = "1e600", owned = 30866 },
+        { glow = "5.5e123456", embers = "1e61728", owned = 400000 },
+    }
+    for _, case in cases do
+        for _, notation in { "short", "sci", "eng" } do
+            local S = Econ.newState()
+            store.S = S
+            S.glow = big(case.glow)
+            S.runGlow = S.glow * 3
+            S.lifetimeGlow = S.glow * 40
+            S.bestRunGlow = S.runGlow
+            S.bestRate = S.glow
+            S.embers = big(case.embers)
+            S.embersTotal = S.embers * 2
+            for i = 1, B.NT do
+                S.owned[i] = case.owned - 17 * i
+            end
+            for _, u in B.UPGRADES do
+                S.upgrades[u.id] = true
+            end
+            for _, u in B.EMBER_UPS do
+                S.emberUps[u.id] = true
+            end
+            S.upgrades[B.UPGRADES[#B.UPGRADES].id] = nil -- one left to buy: its price shows
+            S.dawns = 1234
+            S.strikes = 12345678
+            S.playTime = 9 * 86400 + 5
+            S.runTime = 99999
+            S.notation = notation
+            S.buyMode = 0
+            Econ.dirty()
+            Actions.sync()
+            View.showAway(8 * 3600, S.bestRate * 3600, true)
+            View.refresh(true)
+            Kit.UI.away:hide("none")
+            local what = `{case.glow} {notation}`
+            local bad = {}
+            for id, text in Kit.cache do
+                if type(text) == "string" then
+                    local plain = string.gsub(text, "<[^>]*>", "")
+                    local lower = string.lower(plain)
+                    if string.find(lower, "nan") or string.find(lower, "inf") or string.find(plain, "e%+") or string.find(plain, "%-%d")
+                        or (#plain > 160 and id ~= "upBought" and id ~= "st_lamps") then
+                        table.insert(bad, id .. "='" .. plain .. "'")
+                    end
+                end
+            end
+            check(#bad == 0, what .. ": odd texts: " .. table.concat(bad, ", "))
+            check(Kit.cache.glow == Kit.A(S.glow) and #Kit.cache.glow <= 16, what .. ": Glow shows as " .. tostring(Kit.cache.glow))
+            check(string.find(Kit.cache.st_total or "", "%d") ~= nil and string.find(Kit.cache.awayGain or "", "%d") ~= nil, what .. ": stats and away texts")
+        end
+    end
+    -- Below a million amounts are whole (no flickering decimals); rates keep theirs.
+    check(Kit.A(97.8) == "97" and Kit.A(1234.9) == "1,234" and Kit.A(big("2.5e6")) == Kit.N(big("2.5e6")), "Kit.A rounds amounts down")
+    -- Rapid clicks: every click on Strike counts once, purchases never overspend.
+    store.S = Econ.newState()
+    Econ.dirty()
+    Actions.sync()
+    Actions.selectTab("lamps")
+    local S = store.S
+    for _ = 1, 200 do
+        Kit.UI.strike:click()
+    end
+    check(S.strikes == 200, "200 clicks on Strike: " .. S.strikes)
+    S.glow = big(B.GEN[1].base_cost) * 3
+    View.refresh(true)
+    for _ = 1, 50 do
+        Kit.UI.buy_1:click()
+    end
+    check(big.ge(S.glow, 0) and S.owned[1] >= 1 and S.owned[1] <= 3, "50 clicks on Buy with Glow for 3: owned " .. S.owned[1])
+    -- The auto-buyer with next to no Glow buys nothing and doesn't fail.
+    S.glow = big(0.001)
+    check(Econ.autoBuy(50) == 0 and big.eq(S.glow, 0.001), "auto-buyer with no Glow")
+    S.glow = Econ.nextCost(1) * 1.0001
+    local before = S.owned[1]
+    check(Econ.autoBuy(50) >= 1 and big.ge(S.glow, 0) and S.owned[1] > before, "auto-buyer with Glow for one lamp")
+    -- Dawn spam: only the first call pays; the confirmation's OK clicked twice calls one Dawn.
+    S.runGlow = big(B.raw.prestige.threshold) * 1e4
+    local pending = Econ.pendingEmbers()
+    check(Econ.dawn() and not Econ.dawn() and not Econ.dawn(), "a second Dawn right away does nothing")
+    check(big.eq(S.embers, pending) and S.dawns == 1, "Dawn spam: Embers " .. N(S.embers))
+    S.runGlow = big(B.raw.prestige.threshold) * 1e4
+    Actions.askDawn()
+    check(Kit.UI.confirm:visible(), "Call the Dawn asks first")
+    Kit.UI.confirmOk:click()
+    Kit.UI.confirmOk:click()
+    check(S.dawns == 2, "OK clicked twice: one Dawn (" .. S.dawns .. ")")
+    Kit.UI.confirm:hide("none")
+end
+
 --------------------------------------------------------------------------- saves
 
 -- A save of the first version: one string, bigs as text, owned by id, an upgrade id
@@ -530,8 +627,54 @@ local function checkLoad(kind)
         check(r.counted == cap and r.capped, "offline capped at " .. fmt.duration(cap) .. " (counted " .. r.counted .. ")")
         check(near(r.gained, Econ.rate() * (cap * eff), 1e-9), "capped offline Glow")
         check(string.find(Kit.cache.awayBody or "", "the most it can") ~= nil, "the popup says the cap was hit")
+        Kit.UI.away:hide("none")
+        -- The clock went back a day (the save is "from the future"): nothing offline, no popup.
+        time.setWallClockOffset(-86400)
+        save.load(Persist.SLOT)
+        await("load:back")
+    elseif kind == "back" then
+        check(r.counted == 0 and not Kit.UI.away:visible(), "clock moved back: no offline progress (" .. r.counted .. ")")
+        sameState(store.S, T.rich, "after the clock went back")
+        -- Ten years away: the cap, and finite numbers.
+        time.setWallClockOffset(10 * 365 * 86400)
+        save.load(Persist.SLOT)
+        await("load:decade")
+    elseif kind == "decade" then
+        local cap = Econ.offlineRules()
+        check(r.counted == cap and r.capped and r.gained:log10() < math.huge, "ten years away: capped at " .. fmt.duration(cap))
+        Kit.UI.away:hide("none")
         time.setWallClockOffset(0)
-        finish()
+        -- A damaged save (cut short): the backup (the migrated save) comes back.
+        save.set("lamplit.damage", "truncate") -- main.cpp damages the file next frame
+        T.phase = "damaged:truncate"
+    elseif kind == "backup" then
+        check(store.S.owned[5] == 330 and big.eq(store.S.embersTotal, big("6e291")), "the backup's game is in place (owned " .. table.concat(store.S.owned, ",") .. ")")
+        -- No backup at all: a save written once, then damaged into garbage.
+        save.delete(Persist.SLOT)
+        check(not save.exists(Persist.SLOT), "save.delete")
+        Persist.save()
+        T.phase = "fresh"
+    end
+end
+
+-- main.cpp damaged the slot (T.phase "damaged:<how>"): start up as the game does.
+local function startDamaged(how)
+    local want = if how == "truncate" then "backup" elseif how == "newer" then "newer" else "new"
+    local before = store.S
+    local result = Session.resume()
+    check(result == want, `damaged save ({how}): start-up says {result}, expected {want}`)
+    check(Session.notice ~= nil and Kit.UI.confirm:visible() and not Kit.UI.confirmCancel:visible(), "the player is told about the damaged save")
+    Kit.UI.confirm:hide("none")
+    if want == "backup" then
+        await("load:backup")
+    elseif want == "newer" then
+        check(store.saveBlocked == true and Persist.save() == false, "a newer version's save is never saved over")
+        T.phase = "newer"
+    else
+        check(store.S == before, "no backup: the running game goes on")
+        -- The next save moves the garbage aside (never over it) and writes a good one.
+        Persist.save()
+        T.phase = "resaved"
     end
 end
 
@@ -553,6 +696,7 @@ function Selftest.update()
         testEconomy()
         testBuyMaxHuge()
         testOfflineRules()
+        testExtremeStrings()
         testSound()
         testLegacy() -- -> "migrated" (a save is written at the end of this frame)
         if T.phase == "start" then
@@ -563,6 +707,23 @@ function Selftest.update()
         startRoundTrip() -- -> "saved"
     elseif phase == "saved" then
         afterSave() -- -> "load:same"
+    elseif string.sub(phase, 1, 8) == "damaged:" then
+        startDamaged(string.sub(phase, 9))
+    elseif phase == "fresh" then
+        check(save.exists(Persist.SLOT) and select(1, save.peek(Persist.SLOT)) ~= nil, "a fresh save after delete")
+        save.set("lamplit.damage", "garbage")
+        T.phase = "damaged:garbage"
+    elseif phase == "resaved" then
+        local g = save.peek(Persist.SLOT)
+        check(g ~= nil and type(g[Persist.KEY]) == "table", "after a damaged save the next save is good")
+        -- A save from a newer version of the game.
+        save.set("lamplit.damage", "newer")
+        T.phase = "damaged:newer"
+    elseif phase == "newer" then
+        local info = save.info(Persist.SLOT)
+        check(info ~= nil and info.gameVersion > Persist.VERSION, "the newer save is still there")
+        store.saveBlocked = nil
+        finish()
     elseif string.sub(phase, 1, 6) == "check:" then
         checkLoad(string.sub(phase, 7))
     elseif string.sub(phase, 1, 5) == "load:" then

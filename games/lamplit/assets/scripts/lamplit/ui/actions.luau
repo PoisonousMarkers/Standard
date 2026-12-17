@@ -145,8 +145,7 @@ function Actions.setSound(key, value)
 end
 
 function Actions.saveNow()
-    Persist.save()
-    Kit.toast("Saved")
+    Kit.toast(if Persist.save() then "Saved" else "Not saved: the save is from a newer LAMPLIT")
 end
 
 function Actions.reset()

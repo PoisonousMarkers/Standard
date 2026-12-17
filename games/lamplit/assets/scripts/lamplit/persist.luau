@@ -15,6 +15,7 @@
 
 local B = require("scripts/lamplit/balance")
 local Econ = require("scripts/lamplit/econ")
+local store = require("scripts/lamplit/store")
 
 local Persist = {}
 
@@ -161,9 +162,14 @@ function Persist.store(S)
     save.set(Persist.KEY, Persist.encode(S))
 end
 
--- Saves the slot at the end of the frame (onSave writes the state first).
-function Persist.save()
+-- Saves the slot at the end of the frame (onSave writes the state first). Not while
+-- store.saveBlocked (the slot holds a save of a newer version): false then.
+function Persist.save(): boolean
+    if store.saveBlocked then
+        return false
+    end
     save.save(Persist.SLOT, Persist.SUMMARY, { world = false })
+    return true
 end
 
 -- Seconds since the slot was written (0 if there is none or the clock went back).

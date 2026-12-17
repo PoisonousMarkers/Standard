@@ -98,7 +98,11 @@ public:
 
         startLoops();
 
-        // The game itself.
+        // The game itself. Its calls get 0.5 s before they're stopped as endless loops
+        // (the engine's default is 0.1 s): loading the modules reads and parses
+        // balance.json, which a cold disk, a virus scanner or a sanitizer build can
+        // stretch past 0.1 s, and the game must not fail to start over that.
+        scripts().setCallBudget(0.5);
         m_game = world().create(Transform{}, "Game");
         world().add<Script>(m_game, Script{"scripts/game.luau"});
     }
@@ -178,9 +182,40 @@ private:
     }
 
     // The script ends the selftest with app.quit(0 / 1); this catches a script that died.
+    // It also damages the save file when the script asks (save global "lamplit.damage" =
+    // "truncate" | "garbage" | "newer"), so the start-up path for a damaged save (or one
+    // from a newer version) can be tested.
     void watchSelftest() {
         if (m_exiting) return;
-        const bool died = hasScripts() && scripts().hasInstance(m_game) && scripts().failed(m_game);
+        SaveGlobals& g = app().saves().globals();
+        if (const std::string how = g.getString("lamplit.damage"); !how.empty()) {
+            g.erase("lamplit.damage");
+            const std::string path = app().saves().pathOf("lamplit");
+            std::string text;
+            if (std::FILE* f = std::fopen(path.c_str(), "rb")) {
+                char buf[4096];
+                for (size_t n; (n = std::fread(buf, 1, sizeof(buf), f)) > 0;) text.append(buf, n);
+                std::fclose(f);
+            }
+            if (how == "truncate") {
+                text = text.substr(0, text.size() / 2);
+            } else if (how == "newer") { // a save from a later version of the game
+                Json j = Json::parse(text, nullptr, false);
+                if (j.is_object() && j.contains("meta")) j["meta"]["gameVersion"] = 99;
+                text = j.dump();
+            } else {
+                text = "\x01\x02 not a save {{{";
+            }
+            if (std::FILE* f = std::fopen(path.c_str(), "wb")) {
+                std::fwrite(text.data(), 1, text.size(), f);
+                std::fclose(f);
+            }
+            SD_INFO("Lamplit selftest: damaged the save ({}): {}", how, path);
+        }
+        // Stopped with an error, or never started (game.luau or a module it requires
+        // failed to load: the instance is there but the module isn't).
+        const bool loaded = hasScripts() && scripts().hasInstance(m_game) && scripts().loaded("scripts/game.luau");
+        const bool died = loaded ? scripts().failed(m_game) : m_time > 5.0f;
         if (!died && m_time <= 300.0f) return;
         std::printf("SELFTEST FAILED: %s\n", died ? "the game script stopped with an error (see the log)" : "no result after 300 s");
         std::fflush(stdout);
