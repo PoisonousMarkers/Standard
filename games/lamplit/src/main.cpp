@@ -5,31 +5,29 @@
 // the camera, styles the UI and hosts one entity ("Game") whose Luau script
 // (assets/scripts/game.luau) runs the whole game: economy, UI, saving, offline progress.
 //
-// Script <-> C++ wiring (until the engine has e:addLight / onQuit / app exit codes for scripts):
-//   C++ -> script   save globals written in onEnter, read once by the script's start():
-//                     lamplit.mode     "play" | "selftest" | "debug"
-//                     lamplit.debug    debug state name (--debug-state early|mid|late|away)
-//                     lamplit.hasSave  a quicksave exists (no save.exists in Luau yet)
-//   loading         only the slot's *globals* are read (readSlotGlobals), never its world
-//                   snapshot: the script keeps its whole state in the string global
-//                   "lamplit.state" (written in onSave). At start, and again when the
-//                   script sets lamplit.request = "reload" (then Game.onSlotLoaded runs).
-//                     lamplit.balance  the text of assets/data/balance.json (no data.load yet)
-//   script -> C++   save globals the scene polls every frame:
-//                     lamplit.owned.<1..8>  owned count of each generator tier -> lamps lit
-//                     lamplit.dawns         Dawns called (sky ramps to pre-dawn and back)
-//                     lamplit.strikes       matches struck (a flash on the quay)
-//                     lamplit.exit          set to "pass" / "fail: why" to quit with 0 / 1
-//   quit            Scene::onExit calls the script's onQuit(self) (scripts().callFunction)
-//                   and writes the quicksave synchronously, so the game saves on close.
+// Script <-> C++ wiring (save globals; scripts/lamplit/*.luau has the other side):
+//   C++ -> script   written in onEnter, read once by the script's start() and removed:
+//                     lamplit.mode    "play" | "selftest" | "debug"
+//                     lamplit.debug   debug state name (--debug-state early|mid|late|away|dawn)
+//                     lamplit.legacy  the game string of a save from the first version (its
+//                                     world-snapshot quicksave), when there is no new save yet
+//   script -> C++   lamplit.view = {owned = {per tier}, dawns, strikes, session}, published
+//                   by the script whenever it changes (harbour.luau; never saved). The scene
+//                   lights lamps from it (balance.json "diorama"), ramps the sky when dawns
+//                   goes up and flashes the quay when strikes changes, unless `session`
+//                   changed too (a save was loaded, a new game: no effects, only the values).
+// Everything else is the script's: it loads, saves (data-only slot "lamplit", autosave and
+// on quit), computes offline progress and ends the selftest with app.quit(0 / 1).
 //
 // Command line (plus the engine's --frames N, --capture FILE, --size WxH, --novsync):
-//   --selftest            scripted run of the economy, prestige, save, reload, offline
-//                         progress; exits 0 and prints "SELFTEST PASSED", or prints FAILED
+//   --selftest            scripted run of the economy, prestige, saves (old and new format),
+//                         loads, offline progress; exits 0 and prints "SELFTEST PASSED", or
+//                         exits 1 and prints "SELFTEST FAILED: ..."
 //   --debug-state NAME    start from a canned state for screenshots: early, mid, late, away,
 //                         dawn; "late/stats/sci" also opens a tab and sets the notation.
 //                         Saves go to their own folder so the real save is untouched.
 //   --perf                print UI and script timings at exit
+//   --hot-reload          watch the assets (scripts reload on save) in any build type
 #include <Standard.h>
 #include <SDL3/SDL_main.h>
 #include <nlohmann/json.hpp>
@@ -46,11 +44,10 @@ using namespace sd;
 
 namespace {
 
-int g_exitCode = 0;
-
 struct Options {
     bool selftest = false;
     bool perf = false; // --perf: print UI / script timings (ProfileStats) at exit
+    bool hotReload = false;
     std::string debugState;
 };
 
@@ -59,7 +56,7 @@ struct Lamp {
     int tier = 0;            // 1..8
     int slot = 0;            // order within the tier: slot k lights when k < lit(tier)
     Entity glow = entt::null; // emissive mesh (bulb, flame, window)
-    Entity light = entt::null; // optional point light (we keep <= 15 enabled: Renderer::kMaxPointLights is 16)
+    Entity light = entt::null; // optional point light (the renderer keeps the 32 most important)
     vec3 glowColor{1.0f};
     float glowIntensity = 8.0f;
     vec4 offColor{0.1f, 0.1f, 0.1f, 1.0f};
@@ -87,24 +84,15 @@ public:
         buildDiorama();
 
         SaveSystem& saves = app().saves();
-        saves.setGameVersion(1, 1);
+        saves.setGameVersion(2, 1); // 2: data-only slot "lamplit"; 1: the first version's quicksave
         SaveGlobals& g = saves.globals();
-        const bool debug = !m_opt.debugState.empty();
-        if (m_opt.selftest || debug) saves.remove(SaveSystem::kQuickSlot); // own folder; start clean
-        else readSlotGlobals(); // the script's start() finds "lamplit.state" there
-        g.setString("lamplit.mode", m_opt.selftest ? "selftest" : debug ? "debug" : "play");
+        g.setString("lamplit.mode", m_opt.selftest ? "selftest" : !m_opt.debugState.empty() ? "debug" : "play");
         g.setString("lamplit.debug", m_opt.debugState);
-        g.setBool("lamplit.hasSave", saves.exists(SaveSystem::kQuickSlot));
-        g.setString("lamplit.balance", m_balanceJson); // the script's data.load stand-in
-        g.erase("lamplit.exit");
-        g.erase("lamplit.request");
+        if (!m_opt.selftest && m_opt.debugState.empty()) importLegacySave();
 
         // The game itself.
         m_game = world().create(Transform{}, "Game");
         world().add<Script>(m_game, Script{"scripts/game.luau"});
-        // The selftest and the debug states fast-forward hours of play in one call; lift the
-        // 0.1 s call budget for them (a script can't ask for more time itself).
-        if (m_opt.selftest || debug) scripts().setCallBudget(10.0);
     }
 
     void onExit() override {
@@ -116,49 +104,63 @@ public:
             }
             std::fflush(stdout);
         }
-        // Stand-in for the engine's script onQuit + save-on-quit: give the script its
-        // onQuit, then save synchronously (deferred requests would never run now).
-        if (m_opt.selftest || !hasScripts() || !scripts().hasInstance(m_game) || scripts().failed(m_game)) return;
-        scripts().callFunction(m_game, "onQuit");
-        if (SaveResult r = app().saves().save(SaveSystem::kQuickSlot, *this, "Lamplit"); !r)
-            SD_WARN("Lamplit: save on quit failed: {}", r.error);
     }
 
     void update(float dt) override {
         m_time += dt;
-        // The script asked to load the slot again (Saves.reload: the selftest, and the
-        // stand-in for the contract's save.load(slot)).
-        if (app().saves().globals().getString("lamplit.request") == "reload") {
-            app().saves().globals().erase("lamplit.request");
-            readSlotGlobals();
-            scripts().callFunction(m_game, "onSlotLoaded");
-        }
+        readView();
         updateCamera();
         updateLamps(dt);
-        checkExit();
+        if (m_opt.selftest) watchSelftest();
     }
 
 private:
-    // Loads only the globals of the save slot (the game's state is the string global
-    // "lamplit.state"), not the world snapshot: the diorama is rebuilt by code, so saves
-    // keep loading when it changes between versions. The session keys stay as they are.
-    bool readSlotGlobals() {
+    // The first version kept the game in the string global "lamplit.state" of a world-
+    // snapshot quicksave. Its world is never loaded (the harbour is rebuilt by code); the
+    // string is handed to the script once, which migrates it to the data-only slot.
+    void importLegacySave() {
         SaveSystem& saves = app().saves();
-        if (!saves.exists(SaveSystem::kQuickSlot)) return false;
-        SaveData data;
-        if (SaveResult r = saves.read(SaveSystem::kQuickSlot, data); !r) {
-            SD_WARN("Lamplit: can't read the save: {}", r.error);
-            return false;
+        if (saves.exists("lamplit") || !saves.exists(SaveSystem::kQuickSlot)) return;
+        SaveData old;
+        if (SaveResult r = saves.read(SaveSystem::kQuickSlot, old); !r) {
+            SD_WARN("Lamplit: the old save can't be read: {}", r.error);
+            return;
         }
-        SaveGlobals& g = saves.globals();
-        const std::string mode = g.getString("lamplit.mode"), debug = g.getString("lamplit.debug");
-        g = data.globals;
-        if (!mode.empty()) g.setString("lamplit.mode", mode);
-        g.setString("lamplit.debug", debug);
-        g.setString("lamplit.balance", m_balanceJson); // never the copy inside an old save
-        saves.setPlayTime(data.meta.playTime);
-        SD_INFO("Lamplit: loaded the game state from slot '{}'", SaveSystem::kQuickSlot);
-        return true;
+        const std::string state = old.globals.getString("lamplit.state");
+        if (state.empty()) return;
+        saves.globals().setString("lamplit.legacy", state);
+        SD_INFO("Lamplit: found a save of the first version; the game migrates it");
+    }
+
+    // lamplit.view from the script; the last one stays while it is out of the globals
+    // (the script takes it out of every save and publishes it again).
+    void readView() {
+        const SaveGlobals::Value* value = app().saves().globals().find("lamplit.view");
+        const Json* view = value ? std::get_if<Json>(value) : nullptr;
+        if (!view || !view->is_object()) return;
+        const Json& v = *view;
+        if (const auto it = v.find("owned"); it != v.end() && it->is_array())
+            for (int t = 1; t <= kTiers; ++t)
+                m_owned[t] = t - 1 < static_cast<int>(it->size()) && (*it)[t - 1].is_number() ? (*it)[t - 1].get<int>() : 0;
+        const int session = v.value("session", 0), dawns = v.value("dawns", 0), strikes = v.value("strikes", 0);
+        if (session == m_session) {
+            if (dawns > m_dawns) m_dawnTime = 0.0f;     // a Dawn was called: the sky ramps
+            if (strikes != m_strikes) m_flashLevel = 1.0f; // a match was struck
+        }
+        m_session = session;
+        m_dawns = dawns;
+        m_strikes = strikes;
+    }
+
+    // The script ends the selftest with app.quit(0 / 1); this catches a script that died.
+    void watchSelftest() {
+        if (m_exiting) return;
+        const bool died = hasScripts() && scripts().hasInstance(m_game) && scripts().failed(m_game);
+        if (!died && m_time <= 300.0f) return;
+        std::printf("SELFTEST FAILED: %s\n", died ? "the game script stopped with an error (see the log)" : "no result after 300 s");
+        std::fflush(stdout);
+        m_exiting = true;
+        app().quit(1);
     }
 
     // ---------------------------------------------------------------- UI theme
@@ -313,7 +315,7 @@ private:
             t.scale = vec3(glm::length(vec3(w[0])), glm::length(vec3(w[1])), glm::length(vec3(w[2])));
             t.rotation = glm::quat_cast(mat3(vec3(w[0]) / t.scale.x, vec3(w[1]) / t.scale.y, vec3(w[2]) / t.scale.z));
             Entity e = world().create(t, model + "/" + p.name);
-            // Named in the mesh library so the quicksave's world snapshot can refer to it.
+            // Named in the mesh library, so a world-snapshot save could refer to it.
             const std::string meshName = "lamplit/" + model + "/" + std::to_string(i);
             if (!r.meshes().contains(meshName)) r.meshes().add(meshName, p.mesh);
             world().add<MeshRenderer>(e, p.mesh, p.material);
@@ -640,14 +642,13 @@ private:
         return std::min(1.0f, f);
     }
 
-    // balance.json -> the script (as a string global until data.load exists) and the lamp mapping.
+    // The lamp mapping from balance.json "diorama" (the script reads the rest itself).
     void loadBalance() {
         const auto text = assets::readText("data/balance.json");
         if (!text) {
             SD_ERROR("Lamplit: assets/data/balance.json is missing");
             return;
         }
-        m_balanceJson = *text;
         try {
             const auto j = nlohmann::json::parse(*text);
             const auto& gens = j.at("generators");
@@ -665,11 +666,10 @@ private:
     }
 
     void updateLamps(float dt) {
-        const SaveGlobals& g = app().saves().globals();
         int lit[kTiers + 1] = {};
         float factor[kTiers + 1] = {};
         for (int t = 1; t <= kTiers; ++t) {
-            const int owned = g.getInt("lamplit.owned." + std::to_string(t), 0);
+            const int owned = m_owned[t];
             lit[t] = litCount(t, owned, m_slotCount[t]);
             factor[t] = lightFactor(t, owned);
         }
@@ -725,9 +725,6 @@ private:
                 t->rotation = quat(vec3(math::radians(-6.0f), m_time * 0.9f, 0.0f));
         }
         // A struck match flashes on the quay.
-        const int strikes = g.getInt("lamplit.strikes", 0);
-        if (m_lastStrikes >= 0 && strikes != m_lastStrikes) m_flashLevel = 1.0f;
-        m_lastStrikes = strikes;
         m_flashLevel = std::max(0.0f, m_flashLevel - dt * 3.0f);
         if (auto* pl = world().tryGet<PointLightComponent>(m_flash)) {
             pl->enabled = m_flashLevel > 0.0f;
@@ -735,9 +732,7 @@ private:
         }
         // Dawn: the sky ramps to a pale pre-dawn colour while the lamps go out, then back to
         // night. Each Dawn also leaves the night a touch less dark.
-        const int dawns = g.getInt("lamplit.dawns", 0);
-        if (m_lastDawns >= 0 && dawns > m_lastDawns) m_dawnTime = 0.0f;
-        m_lastDawns = dawns;
+        const int dawns = m_dawns;
         float pale = 0.0f;
         if (m_dawnTime >= 0.0f) {
             m_dawnTime += dt;
@@ -753,41 +748,19 @@ private:
         environment.sunIntensity = glm::mix(0.65f, 1.4f, pale);
     }
 
-    void checkExit() {
-        const SaveGlobals& g = app().saves().globals();
-        if (m_opt.selftest && !m_exiting && m_time > 300.0f && !g.has("lamplit.exit")) {
-            std::printf("SELFTEST FAILED: no result after 300 s (script error? see the log)\n");
-            g_exitCode = 1;
-            m_exiting = true;
-            app().quit();
-            return;
-        }
-        if (!g.has("lamplit.exit") || m_exiting) return;
-        const std::string result = g.getString("lamplit.exit");
-        m_exiting = true;
-        if (result == "pass") {
-            std::printf("SELFTEST PASSED\n");
-            g_exitCode = 0;
-        } else {
-            std::printf("SELFTEST FAILED: %s\n", result.c_str());
-            g_exitCode = 1;
-        }
-        std::fflush(stdout);
-        app().quit();
-    }
-
     Options m_opt;
-    std::string m_balanceJson;
     std::vector<Lamp> m_lamps;
     std::vector<Placed> m_floats; // boats and buoys: bob on the water
     std::unordered_map<std::string, ModelRef> m_models;
     int m_slotCount[kTiers + 1] = {};
+    int m_owned[kTiers + 1] = {}; // from lamplit.view
+    int m_dawns = 0;
+    int m_strikes = 0;
+    int m_session = -1; // lamplit.view's session: effects only within one
     Entity m_game = entt::null;
     Entity m_beam = entt::null;
     Entity m_flash = entt::null;
-    int m_lastStrikes = -1;
     float m_flashLevel = 0.0f;
-    int m_lastDawns = -1;
     float m_dawnTime = -1.0f; // seconds since a Dawn was called (sky ramp), < 0 = none
     // Per tier, from balance.json "diorama" (defaults until it is read).
     struct TierLook {
@@ -807,12 +780,12 @@ int main(int argc, char** argv) {
         if (!std::strcmp(argv[i], "--selftest")) opt.selftest = true;
         else if (!std::strcmp(argv[i], "--debug-state") && i + 1 < argc) opt.debugState = argv[++i];
         else if (!std::strcmp(argv[i], "--perf")) opt.perf = true;
+        else if (!std::strcmp(argv[i], "--hot-reload")) opt.hotReload = true;
     }
-    // The game's own assets folder (bin/ is shared by every app of the repo).
-    assets::setRoot(assets::baseDir() + "lamplit_assets/");
-
     AppConfig cfg;
+    cfg.assetsFolder = "lamplit_assets"; // bin/ is shared by every app: sd_add_assets in CMakeLists.txt
     cfg.window.title = "Lamplit";
+    if (opt.hotReload) cfg.hotReload = true;
     cfg.window.width = 1600;
     cfg.window.height = 900;
     cfg.orgName = "Standard";
@@ -821,6 +794,5 @@ int main(int argc, char** argv) {
     Application app(cfg, argc, argv);
     app.setDebugOverlayVisible(false);
     app.setScene(std::make_unique<LamplitScene>(opt));
-    const int rc = app.run();
-    return rc != 0 ? rc : g_exitCode;
+    return app.run(); // the selftest's app.quit(0 / 1)
 }

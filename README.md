@@ -356,6 +356,7 @@ add_executable(mygame src/main.cpp)
 target_link_libraries(mygame PRIVATE Standard::Engine)
 sd_add_assets(mygame ${CMAKE_CURRENT_SOURCE_DIR}/assets)          # -> bin/mygame_assets (FOLDER <name> to choose)
 ```
+Building the target copies the folder again whenever a file in it changed, even when no code did (edit a script, rebuild, run); new files are found when CMake re-runs, which the build does by itself.
 ```cpp
 AppConfig cfg;
 cfg.assetsFolder = "mygame_assets";   // before the Application is made: scripts, data, fonts all load from there
