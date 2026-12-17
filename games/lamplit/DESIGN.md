@@ -82,7 +82,7 @@ shows pending, the new multiplier, and a confirm dialog. On Dawn: `E += pending`
 `dawns += 1`; owned -> 0 except `keep_owned`; glow upgrades cleared except `keep_upgrades`; `glow = start_glow`
 (0 by default); `runGlow = 0`; ember upgrades, settings and stats are kept. Ember upgrades are bought with E.
 
-**Offline.** Save stores `os.time()` and gps. On load: `away = now - savedTime` (0 if negative). If
+**Offline.** The save slot's own timestamp (`save.timestamp`) says when it was written. On load: `away = now - savedTime` (0 if negative: a clock moved back gives nothing, and no popup). If
 `away >= offline.min_seconds`: `counted = min(away, cap_seconds + sum(offline_cap_add))`,
 `eff = min(max_efficiency, efficiency + sum(offline_efficiency_add))`, `gain = gps * counted * eff`, added to glow,
 runGlow and lifetimeGlow; show "While you were away (3h 12m): +1.23e45 glow" (mention the cap if hit). No
@@ -92,8 +92,25 @@ purchases happen offline. Base: 8 h at 50%; Night Ledger +2 h; Night Shift +4 h 
 (max 50 times) buy the single generator with the lowest `cost / delta_gps` among those affordable now, where
 delta = gps gain of buying 1 or up to its next milestone (whichever scores better).
 
-**Saving.** Autosave every `autosave_seconds` (30) and on quit; save glow/embers as big, owned, bought ids,
-dawn count, stats, settings, timestamp.
+**Saving** (format version 2, `scripts/lamplit/persist.luau`). Autosave every `autosave_seconds` (30), on
+"Save now" and on quit (`onQuit`), into one **data-only** save slot `lamplit` (`save.save(slot, summary,
+{world = false})`: globals and script data, no world snapshot, so a later build with a different harbour
+still loads it). The whole game state is one save global, `lamplit.game`, a table: `version = 2`, the
+bigs (glow, runGlow, lifetimeGlow, bestRunGlow, bestRate, embers, embersTotal) as `big`, the numbers
+(dawns, strikes, playTime, runTime, buyMode), notation, autoBuy, `owned` keyed by generator id, and the
+bought `upgrades` / `emberUps` as sorted id lists. Unknown ids are dropped and missing fields keep their
+new-game values, so tiers and upgrades can be added or reordered. Sound settings are the player's, not
+the night's: their own global `lamplit.settings` (kept through Reset). Version 1 (the first build: one
+string in the world-snapshot quicksave) is migrated once at start-up (`Persist.fromLegacy`).
+
+**Damaged saves.** Start-up uses `save.load`'s error: if the slot can't be read, its backup (the engine
+keeps the previous save as `lamplit.save.bak`) is restored and loaded, and the player is told ("Your save
+was damaged ... went back to the one before it"); without a usable backup a new night starts, the player
+is told, and the damaged file is kept as `lamplit.save.corrupt` (the engine moves it aside instead of
+saving over it). A save whose file reads but whose game state doesn't decode gets the same treatment.
+A save written by a newer LAMPLIT (`save.info`'s game version above 2) is never overwritten: the player
+is told, the night starts fresh, and saving is blocked for the session ("Save now" says why). The selftest
+damages the file all three ways (cut short, garbage, newer version) and checks each path.
 
 ## Balance shape (why it works)
 
@@ -111,41 +128,72 @@ every tier >= 15% of production at some point. Sim player: 3 strikes/s, buys eve
 best-payback lamp (`cost/delta + wait`; Buy Max with 10% of the bank when flush), spends up to 30% of embers on
 the cheapest ember upgrades, Dawns when the ember multiplier would grow x3 and the run is >= 3 min.
 
-## Screens (engine retained UI from Luau)
+## Screens (engine retained UI from Luau, `scripts/lamplit/ui/`)
 
-- **Main (always visible)**: top bar with Glow (large, notation setting), "+X /s", Embers and bonus if > 0.
-  Big **Strike** button (flash + floating "+X"). Buy-amount toggle x1 / x10 / x100 / Max. Generator list (scroll):
-  name, flavour (tooltip), owned, gps of the tier and share %, cost for the chosen amount, buy button (disabled if
-  unaffordable), milestone bar "x3 at 82 (7 to go)". Next locked tier shown as "???".
-- **Upgrades tab**: unlocked, unbought upgrades sorted by cost (name, description, cost, buy); bought ones collapsed.
-- **Dawn tab**: run glow, pending embers, current -> new multiplier, Dawn button (confirm dialog), ember upgrade
-  list (cost in embers, bought state), "spending lowers your bonus" note.
-- **Stats tab**: lifetime glow, best run glow, total strikes, time played, current run time, dawns, embers earned,
-  highest gps, lamps owned per tier.
-- **Settings tab**: notation (short / sci / eng), auto-buyer toggle (when unlocked), save now, export/import
-  (if the engine has a clipboard), reset save (double confirm), volume.
-- **Popups**: "While you were away", Dawn confirm, first-time milestone toasts.
+- **HUD (top left)**: the LAMPLIT logo, Glow (large; amounts below a million are shown whole so the number
+  doesn't flicker through decimals), "+X Glow / s", Embers and the brightness bonus once there are any,
+  and for a new player a one-line hint of what to do next (strike -> light a Match Pot -> light more ->
+  look at Upgrades), gone after the first upgrade.
+- **Strike** (bottom left): click it, or press Space (Space goes to the game unless keyboard navigation
+  shows a focus ring). A "+X" floats up from it, the quay flashes and a match sound plays.
+- **Side panel (right) with five tabs.** A tab shows an ember badge when there is something to do there:
+  the number of upgrades you can buy now; "!" when a Dawn would at least double your brightness (else the
+  number of Ember upgrades you can buy).
+  - **Lamps**: buy amount x1 / x10 / x100 / Max; per tier: icon, name, owned, each / total Glow/s and share
+    %, milestone bar "x3 at 82 (7 to go)", Buy button with the count and price (flavour text as tooltip).
+    The next locked tier shows as "???" with a lock; later ones stay hidden.
+  - **Upgrades**: unlocked, unbought upgrades by cost; bought ones collapse into a "Bought: ..." line.
+  - **Dawn**: what a Dawn resets and what stays, Embers and the bonus per Ember, what a Dawn gives now with
+    the brightness before -> after, Glow this night and the next Ember's mark, a tip when a Dawn would give
+    less than x2, the Call the Dawn button (confirmation dialog), and the Ember upgrades.
+  - **Stats**: Glow/s, best Glow/s, Glow this night, best night, all time, matches struck, Glow per strike,
+    Dawns, Embers earned, this night's time, time played, lamps per tier.
+  - **Settings**: notation (short / sci / eng), Sound (master, music, effects and harbour volume sliders and
+    mute; see Audio), the auto-buyer toggle (once Lamplighters' Guild is bought), Save now, the offline
+    rules, Reset (asks twice). No export / import: the engine has no clipboard API yet.
+- **Popups** (modal; Esc / B closes them): "While you were away" (time counted, Glow gained, whether the
+  cap was hit), confirmations (Dawn; Reset, twice), and a notice when the save was damaged.
+- **Keyboard / gamepad**: the engine's focus navigation (arrows / d-pad, Tab, Enter / A, Esc / B).
+- **Screen sizes**: laid out for 1920x1080 and scaled with the window (match 0.5), but never below a 0.62
+  scale (smaller windows shrink the reference instead, so text stays readable); the camera keeps the
+  harbour in the middle of the part of the screen left of the panel and backs off when that part is
+  narrow (4:3, small windows), so the whole quay stays in view from 960x600 to 2560x1080 ultrawide.
 
-## Diorama lighting (data in `balance.json -> diorama`)
+## Audio (all synthesised by `tools/make_audio.py` into `assets/sounds/`)
 
-The harbour diorama is built from primitives; each tier lights its own kind of lamp. Emissive props are switched on
-one per `owned_per_prop` owned, up to `props_max`; each tier has `point_lights` real point lights (positioned at its
-most visible props) whose intensity is `base_intensity * min(1, 0.35 + 0.65*log10(1+own)/log10(1+full_at))`.
-The engine draws at most 16 point lights (`Renderer::kMaxPointLights`), so the budget is 14 + 2 spare.
+Music (a slow 72 s pad in D major) and the harbour ambience (water, wind, moorings, a bell buoy) loop on
+the engine's music and ambience channels (`main.cpp`), ducked while a Dawn breaks. UI hover / click
+sounds come from the theme (voice bus). Game events (`scripts/lamplit/sound.luau`, sfx bus): three
+match-strike takes, a glass chime per purchase pitched up a pentatonic scale by tier (an arpeggio for
+x100 / Max), upgrade, milestone bell, can't afford, the Dawn swell, the "welcome back" chime, the tab
+swish, and a spatial "whoomp" where a lamp lights in the 3D harbour (`main.cpp`). The auto-buyer's
+purchases are quieter and rate limited. Volume sliders (0..1) set their buses to position^2.
 
-| tier | props (emissive) | max props | point lights | colour |
-|---|---|---|---|---|
-| Match Pot | clay pots on the quay steps | 12 (1 per 5) | 1 | deep orange |
-| Candle Shelf | house window panes | 16 (1 per 5) | 1 | warm yellow |
-| Oil Lamp | brass lamps over doors | 10 (1 per 5) | 2 | amber |
-| Street Lamp | iron posts along the quay | 10 (1 per 5) | 3 | pale gold |
-| Lantern Row | paper lanterns between masts | 24 (1 per 2) | 2 | red |
-| Beacon | tar fire on the breakwater (fire particles) | 1 | 2 (flicker) | orange |
-| Lighthouse | lamp room + rotating emissive beam | 1 | 1 (strong, long range) | white |
-| Star Kiln | low stars over the bay | 30 (1 per owned) | 2 | cool blue |
+## Diorama lighting (`src/main.cpp`; `owned_per_prop` and `full_at` from `balance.json -> diorama`)
 
-Plus moon fill light and a short flash at the strike point. On Dawn the sky ramps to a pale pre-dawn colour while
-the lamps fade out, then back to night.
+The harbour is built from the game's own low-poly models (`tools/make_models.py`, `assets/models`). Each
+tier lights its own kind of lamp: an emissive "glow" part per lamp (flames grow out of the wick, windows
+and glass brighten), switched on one per `owned_per_prop` owned (the first at 1 owned), the lamps fading
+in one after another with a soft "whoomp". A few lamps per tier also carry a real point light whose
+intensity is `base * min(1, 0.35 + 0.65*log10(1+own)/log10(1+full_at))`. Colours and intensities are in
+`main.cpp` (the other `diorama` keys in balance.json are notes).
+
+| tier | lamps in the harbour | point lights |
+|---|---|---|
+| Match Pot | 10 clay pots (7 on the quay edge, 3 on the steps), lit from the middle outward | 1 |
+| Candle Shelf | 27 house windows, round-robin over the houses, with a candle shelf on each ground-floor sill | 1 |
+| Oil Lamp | 7 brass lamps, one over each door | 2 |
+| Street Lamp | 8 iron posts along the quay | 4 |
+| Lantern Row | 14 paper lanterns on 7 strings between the posts | 2 |
+| Beacon | the tar fire at the end of the pier (flickers) | 1 |
+| Lighthouse | the lamp room and a turning spot-light beam | 1 (spot, long range) |
+| Star Kiln | the kiln on the hill, then 30 stars over the bay | 1 |
+
+That is 13 lamp lights plus the strike flash, well inside the renderer's light budget: it draws the 32 most
+important point lights each frame (`Renderer::kMaxPointLights`, scored by brightness and reach falling off
+with the distance from the camera, with a bonus for lights kept the frame before so none flicker at the
+cut-off), so nothing is dropped. The moon is the sun light. On Dawn the sky ramps to a pale pre-dawn colour
+while the lamps fade out, then back to night; each Dawn leaves the night a touch less dark.
 
 ## Content summary
 
