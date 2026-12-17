@@ -10,6 +10,7 @@
 --   ui/build.luau     the screen
 --   ui/refresh.luau   filling it in, "While you were away"
 --   ui/actions.luau   what the buttons do
+--   sound.luau        sound effects and the sound settings (music / ambience: main.cpp)
 --   debugstates.luau  canned games for screenshots (--debug-state)
 --   selftest.luau     --selftest
 --
@@ -29,6 +30,7 @@ local View = require("scripts/lamplit/ui/refresh")
 local Actions = require("scripts/lamplit/ui/actions")
 local Debug = require("scripts/lamplit/debugstates")
 local Selftest = require("scripts/lamplit/selftest")
+local Sound = require("scripts/lamplit/sound")
 
 local Game = {}
 
@@ -60,6 +62,7 @@ function Game.start(self)
     -- A hot reload runs start again: the state in store.S carries on.
     store.S = store.S or Econ.newState()
     Econ.dirty()
+    Sound.load() -- the player's volumes (a loaded save brings its own: Game.onLoad)
     Build.buildUi()
     Harbour.publish()
     if not store.started then
@@ -80,6 +83,7 @@ function Game.onLoad(self)
     if not B.ok then
         return
     end
+    Sound.load()
     local counted, gained, capped = Session.loaded()
     if store.mode == "selftest" then
         Selftest.onLoaded(counted, gained, capped)
@@ -110,9 +114,11 @@ function Game.update(self, dt)
         end
         if autoBuyLeft > 0 then
             local want = math.min(5, autoBuyLeft)
+            local before = table.clone(store.S.owned)
             local n = Econ.autoBuy(want)
             autoBuyLeft = if n < want then 0 else autoBuyLeft - n
             if n > 0 then
+                Actions.purchaseSounds(before, true)
                 Harbour.publish()
                 View.refresh(true)
             end

@@ -5,6 +5,7 @@ local B = require("scripts/lamplit/balance")
 local store = require("scripts/lamplit/store")
 local Econ = require("scripts/lamplit/econ")
 local Kit = require("scripts/lamplit/ui/kit")
+local Sound = require("scripts/lamplit/sound")
 
 local C, N, setText, setEnabled, setShown = Kit.C, Kit.N, Kit.setText, Kit.setEnabled, Kit.setShown
 
@@ -136,7 +137,27 @@ local function stats(rate)
     setText("st_lamps", if #parts > 0 then table.concat(parts, "  ·  ") else "None lit yet.")
 end
 
+-- The sound controls follow Sound.settings (after a load, or a change elsewhere).
+function View.refreshSound()
+    local UI = Kit.UI
+    if UI.vol_master == nil then
+        return
+    end
+    local s = Sound.settings
+    for _, k in Sound.SLIDERS do
+        local node = UI["vol_" .. k]
+        if math.abs(node:value() - s[k]) > 1e-4 then
+            node:setValue(s[k])
+        end
+        setText("volv_" .. k, math.floor(s[k] * 100 + 0.5) .. "%")
+    end
+    if (UI.muteToggle:value() >= 0.5) ~= s.muted then
+        UI.muteToggle:setValue(s.muted and 1 or 0)
+    end
+end
+
 local function settings()
+    View.refreshSound()
     local S = store.S
     local cap, eff = Econ.offlineRules()
     setText("offlineInfo", string.format("Lamps burn on while you're away: %d%% for up to %s.", math.floor(eff * 100 + 0.5), fmt.duration(cap)))
@@ -198,6 +219,7 @@ function View.showAway(seconds, gained, capped)
     setText("awayNote", string.format("Away, lamps burn at %d%% for up to %s.", math.floor(eff * 100 + 0.5), fmt.duration(cap)))
     Kit.UI.away:show("fade", 0.25)
     Kit.UI.awayOk:focus()
+    Sound.play("welcome")
 end
 
 return View

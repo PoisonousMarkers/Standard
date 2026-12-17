@@ -6,6 +6,7 @@ local B = require("scripts/lamplit/balance")
 local store = require("scripts/lamplit/store")
 local Kit = require("scripts/lamplit/ui/kit")
 local Actions = require("scripts/lamplit/ui/actions")
+local Sound = require("scripts/lamplit/sound")
 
 local C, W, icon, framed = Kit.C, Kit.W, Kit.icon, Kit.framed
 
@@ -142,7 +143,7 @@ local function tabButton(name, label, iconName)
         align = "center",
         gap = 6,
         onClick = function()
-            Actions.selectTab(name)
+            Actions.clickTab(name)
         end,
         children = {
             icon(iconName, 26),
@@ -165,6 +166,64 @@ end
 
 local function settingRow(children)
     return W("node", framed({ direction = "row", align = "center", gap = 8, padding = { 16, 10 }, children = children }))
+end
+
+-- One volume slider of the Sound card: label, slider, percentage.
+local function volumeRow(key, label, tooltip)
+    return W("node", {
+        direction = "row",
+        align = "center",
+        gap = 14,
+        tooltip = tooltip,
+        children = {
+            W("label", { text = label, fontSize = 20, color = C.dim, width = 120 }),
+            W("slider", {
+                id = "vol_" .. key,
+                min = 0,
+                max = 1,
+                step = 0.05,
+                showValue = false,
+                value = Sound.settings[key],
+                width = "fill",
+                height = 30,
+                onChange = function(v)
+                    Actions.setSound(key, v)
+                end,
+            }),
+            W("label", { id = "volv_" .. key, text = "", fontSize = 19, bold = true, color = C.amberSoft, width = 58, textAlign = "right" }),
+        },
+    })
+end
+
+local function soundCard()
+    return W("node", framed({
+        id = "soundCard",
+        gap = 10,
+        padding = { 16, 10, 16, 12 },
+        children = {
+            W("node", {
+                direction = "row",
+                align = "center",
+                gap = 8,
+                children = {
+                    W("label", { text = "Sound", fontSize = 21, bold = true, width = "fill" }),
+                    W("toggle", {
+                        id = "muteToggle",
+                        text = "Mute all",
+                        value = Sound.settings.muted and 1 or 0,
+                        fontSize = 19,
+                        onChange = function(v)
+                            Actions.setSound("muted", v >= 0.5)
+                        end,
+                    }),
+                },
+            }),
+            volumeRow("master", "Master", "Everything at once"),
+            volumeRow("music", "Music", "The night's slow music"),
+            volumeRow("sfx", "Effects", "Matches, chimes, bells and buttons"),
+            volumeRow("ambience", "Harbour", "Water, wind and creaking moorings"),
+        },
+    }))
 end
 
 local function backdrop(id, panel)
@@ -439,6 +498,7 @@ function Build.buildUi()
                                             Actions.setNotation("eng")
                                         end),
                                     }),
+                                    soundCard(),
                                     W("node", {
                                         id = "autoRow",
                                         visible = false,

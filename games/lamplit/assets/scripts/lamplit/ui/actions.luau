@@ -6,12 +6,21 @@ local Persist = require("scripts/lamplit/persist")
 local Harbour = require("scripts/lamplit/harbour")
 local Kit = require("scripts/lamplit/ui/kit")
 local View = require("scripts/lamplit/ui/refresh")
+local Sound = require("scripts/lamplit/sound")
 
 local Actions = {}
 
 Actions.TABS = { "lamps", "upgrades", "dawn", "stats", "settings" }
 Actions.BUY_MODES = { 1, 10, 100, 0 }
 Actions.NOTATIONS = { "short", "sci", "eng" }
+
+-- A tab button: the page turn sound, then the tab.
+function Actions.clickTab(name)
+    if Kit.tab ~= name then
+        Sound.play("tab")
+    end
+    Actions.selectTab(name)
+end
 
 function Actions.selectTab(name)
     Kit.tab = name
@@ -45,6 +54,7 @@ end
 
 function Actions.strike()
     local v = Econ.strike()
+    Sound.play("strike")
     Kit.setText("strikeFloat", "+" .. Kit.N(v))
     Kit.UI.strikeFloat:show("slideUp", 0.12)
     Kit.floatTimer = 0.45
@@ -52,18 +62,49 @@ function Actions.strike()
     View.refresh(false)
 end
 
+-- Purchase sounds for lamp tiers whose counts went from `before` to the current state:
+-- a chime pitched by the highest tier bought (a bigger one for a big purchase) and a
+-- bell if any of them reached a milestone.
+function Actions.purchaseSounds(before, auto: boolean?)
+    local S = store.S
+    local top, total, milestone = 0, 0, false
+    for i = 1, #S.owned do
+        local n = S.owned[i] - (before[i] or 0)
+        if n > 0 then
+            top, total = i, total + n
+            local _, _, _, prevBefore = Econ.milestones(i, before[i] or 0)
+            local _, _, _, prevAfter = Econ.milestones(i, S.owned[i])
+            milestone = milestone or prevAfter > prevBefore
+        end
+    end
+    if total == 0 then
+        return
+    end
+    Sound.bought(top, total >= 100 or (not auto and S.buyMode == 0 and total > 1), auto)
+    if milestone then
+        Sound.play(if auto then "autoMilestone" else "milestone")
+    end
+end
+
 function Actions.buyTier(i)
+    local before = table.clone(store.S.owned)
     if Econ.buy(i) then
+        Actions.purchaseSounds(before)
         Harbour.publish()
         View.refresh(true)
+    else
+        Sound.play("cantAfford")
     end
 end
 
 function Actions.buyUpgrade(u, ember)
     local ok = if ember then Econ.buyEmberUpgrade(u) else Econ.buyUpgrade(u)
     if ok then
+        Sound.play("upgrade")
         Kit.toast(u.name .. " bought")
         View.refresh(true)
+    else
+        Sound.play("cantAfford")
     end
 end
 
@@ -83,12 +124,23 @@ function Actions.askDawn()
         function()
             local ok, g = Econ.dawn()
             if ok then
+                Sound.play("dawn") -- main.cpp ducks the music while the sky brightens
                 Harbour.publish()
                 Kit.toast("Dawn breaks: +" .. Kit.embers(g))
                 Actions.selectTab("lamps")
             end
         end
     )
+end
+
+-- A sound setting from the Settings tab (slider position 0..1, or the mute toggle).
+function Actions.setSound(key, value)
+    local old = Sound.settings[key]
+    Sound.set(key, value)
+    if key == "sfx" and type(old) == "number" and math.abs(old - value) > 1e-4 then
+        Sound.play("preview") -- hear the new level
+    end
+    View.refreshSound()
 end
 
 function Actions.saveNow()

@@ -19,6 +19,12 @@
 // Everything else is the script's: it loads, saves (data-only slot "lamplit", autosave and
 // on quit), computes offline progress and ends the selftest with app.quit(0 / 1).
 //
+// Sound (all of it made by tools/make_audio.py into assets/sounds): this file starts the
+// music and the harbour ambience on the engine's looping channels (Music / Ambience buses),
+// ducks them while a Dawn breaks, gives the UI theme its hover / click sounds (voice bus)
+// and plays a spatial "whoomp" where a lamp lights. Game events and the player's volume
+// settings are the script's (scripts/lamplit/sound.luau).
+//
 // Command line (plus the engine's --frames N, --capture FILE, --size WxH, --novsync):
 //   --selftest            scripted run of the economy, prestige, saves (old and new format),
 //                         loads, offline progress; exits 0 and prints "SELFTEST PASSED", or
@@ -26,7 +32,7 @@
 //   --debug-state NAME    start from a canned state for screenshots: early, mid, late, away,
 //                         dawn; "late/stats/sci" also opens a tab and sets the notation.
 //                         Saves go to their own folder so the real save is untouched.
-//   --perf                print UI and script timings at exit
+//   --perf                print UI and script timings and the audio bus meters at exit
 //   --hot-reload          watch the assets (scripts reload on save) in any build type
 #include <Standard.h>
 #include <SDL3/SDL_main.h>
@@ -90,6 +96,8 @@ public:
         g.setString("lamplit.debug", m_opt.debugState);
         if (!m_opt.selftest && m_opt.debugState.empty()) importLegacySave();
 
+        startLoops();
+
         // The game itself.
         m_game = world().create(Transform{}, "Game");
         world().add<Script>(m_game, Script{"scripts/game.luau"});
@@ -101,6 +109,16 @@ public:
             for (const char* scope : {"UI update", "UI layout", "UI draw", "Scripts update", "Scene render"}) {
                 const ProfileStats::Entry e = ps.find(scope);
                 std::printf("perf %-16s avg %6.3f ms  max %6.3f ms  calls/frame %u\n", scope, e.averageMs, e.maxMs, e.lastCalls);
+            }
+            // The mix as it ended: bus levels after their volumes (Master after the limiter).
+            Audio& audio = app().audio();
+            const AudioStats st = audio.stats();
+            std::printf("audio voices %d (%d mixed), limiter gain %.2f\n", st.voices, st.realVoices, st.limiterGain);
+            const char* names[] = {"master", "music", "ambience", "sfx", "voice"};
+            for (int b = 0; b < 5; ++b) {
+                const BusMeter m = audio.busMeter(static_cast<Bus>(b));
+                std::printf("audio %-8s volume %.2f  peak %6.1f dBFS  rms %6.1f dBFS\n", names[b], audio.busVolume(static_cast<Bus>(b)),
+                            20.0f * std::log10(std::max(m.peak, 1e-6f)), 20.0f * std::log10(std::max(m.rms, 1e-6f)));
             }
             std::fflush(stdout);
         }
@@ -144,8 +162,14 @@ private:
                 m_owned[t] = t - 1 < static_cast<int>(it->size()) && (*it)[t - 1].is_number() ? (*it)[t - 1].get<int>() : 0;
         const int session = v.value("session", 0), dawns = v.value("dawns", 0), strikes = v.value("strikes", 0);
         if (session == m_session) {
-            if (dawns > m_dawns) m_dawnTime = 0.0f;     // a Dawn was called: the sky ramps
+            if (dawns > m_dawns) {                        // a Dawn was called: the sky ramps
+                m_dawnTime = 0.0f;
+                app().audio().fadeMusicTo(kMusicVolume * 0.3f, 1.2f); // under the Dawn swell
+                app().audio().fadeAmbienceTo(kAmbienceVolume * 0.6f, 1.2f);
+            }
             if (strikes != m_strikes) m_flashLevel = 1.0f; // a match was struck
+        } else {
+            m_lampHush = 2.0f; // a load / new game relights the harbour: no whoomps for that
         }
         m_session = session;
         m_dawns = dawns;
@@ -238,7 +262,55 @@ private:
         t.tooltip.normal.background = color::hex(0x0a1020, 0.97f);
         t.tooltip.normal.border = vec4(amber.r, amber.g, amber.b, 0.4f);
         t.tooltip.hover = t.tooltip.normal;
+
+        // Sliders (the Sound settings): amber fill like the toggles.
+        for (UiVisual* v : {&t.slider.normal, &t.slider.hover, &t.slider.pressed, &t.slider.focused, &t.slider.disabled}) {
+            v->accent = amber;
+            v->text = text;
+        }
+
+        // UI sounds (voice bus, the engine's "ui" alias; the script's effects slider sets it).
+        Audio& audio = app().audio();
+        const SoundRef hover = audio.loadCached("sounds/ui_hover.wav");
+        const SoundRef click = audio.loadCached("sounds/ui_click.wav");
+        if (!hover || !click) SD_WARN("Lamplit: the UI sounds are missing (tools/make_audio.py makes them)");
+        for (UiStyle* st : {&t.button, &t.toggle, &t.dropdown, &t.slider}) {
+            st->hoverSound = hover;
+            st->clickSound = click;
+            st->soundVolume = 0.7f; // hover plays at 70 % of this
+        }
         ui.setTheme(t);
+    }
+
+    // ---------------------------------------------------------------- sound
+    static constexpr float kMusicVolume = 0.5f;
+    static constexpr float kAmbienceVolume = 0.45f;
+
+    // The loops start quietly and fade in; the buses (the player's volumes) are the script's.
+    void startLoops() {
+        Audio& audio = app().audio();
+        m_lampSound = audio.loadCached("sounds/lamp_on.wav");
+        if (SoundRef amb = audio.loadCached("sounds/harbour_ambience.wav")) audio.playAmbience(amb, kAmbienceVolume, 3.0f);
+        if (SoundRef music = audio.loadCached("sounds/music_night.wav")) audio.playMusic(music, kMusicVolume, 6.0f);
+        if (!m_lampSound) SD_WARN("Lamplit: sounds/lamp_on.wav is missing");
+    }
+
+    // A lamp starts to light: a soft whoomp where it is (the listener is the camera).
+    void lampSound(const Lamp& l) {
+        if (!m_lampSound || m_lampHush > 0.0f) return;
+        const auto* t = world().tryGet<Transform>(l.glow);
+        if (!t) return;
+        PlayParams p;
+        p.volume = 0.7f + 0.05f * static_cast<float>(std::min(l.tier, 6));
+        p.pitch = 1.15f - 0.05f * static_cast<float>(l.tier); // bigger lamps, deeper
+        p.pitchVariation = 0.08f;
+        p.volumeVariation = 0.15f;
+        p.cooldown = 0.07f;   // a x100 purchase lights many at once: a flurry, not a wall
+        p.maxInstances = 5;
+        p.minDistance = 30.0f; // the camera orbits about 40 m out
+        p.maxDistance = 120.0f;
+        p.priority = 90;
+        app().audio().play3D(m_lampSound, t->position, p);
     }
 
     // ---------------------------------------------------------------- environment
@@ -673,8 +745,10 @@ private:
             lit[t] = litCount(t, owned, m_slotCount[t]);
             factor[t] = lightFactor(t, owned);
         }
+        m_lampHush = std::max(0.0f, m_lampHush - dt);
         for (Lamp& l : m_lamps) {
             const float target = l.slot < lit[l.tier] ? 1.0f : 0.0f;
+            if (target > 0.0f && l.level <= 0.0f) lampSound(l);
             // Lamps light one after another (staggered), fade out quicker.
             const float speed = target > l.level ? 1.2f : 2.5f;
             l.level = target > l.level ? std::min(target, l.level + dt * speed) : std::max(target, l.level - dt * speed);
@@ -738,7 +812,11 @@ private:
             m_dawnTime += dt;
             pale = m_dawnTime < 2.0f ? m_dawnTime / 2.0f : std::max(0.0f, 1.0f - (m_dawnTime - 3.0f) / 3.0f);
             pale = pale * pale * (3.0f - 2.0f * pale);
-            if (m_dawnTime > 6.0f) m_dawnTime = -1.0f;
+            if (m_dawnTime > 6.0f) {
+                m_dawnTime = -1.0f;
+                app().audio().fadeMusicTo(kMusicVolume, 4.0f); // the night comes back
+                app().audio().fadeAmbienceTo(kAmbienceVolume, 4.0f);
+            }
         }
         const float night = 0.5f + 0.03f * static_cast<float>(std::min(dawns, 10));
         environment.ambientIntensity = glm::mix(night, 1.6f, pale);
@@ -762,6 +840,8 @@ private:
     Entity m_flash = entt::null;
     float m_flashLevel = 0.0f;
     float m_dawnTime = -1.0f; // seconds since a Dawn was called (sky ramp), < 0 = none
+    SoundRef m_lampSound;
+    float m_lampHush = 2.0f;  // seconds left without lamp sounds (start-up, loads)
     // Per tier, from balance.json "diorama" (defaults until it is read).
     struct TierLook {
         float ownedPerProp = 5.0f;

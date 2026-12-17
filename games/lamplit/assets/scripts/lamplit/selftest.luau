@@ -14,6 +14,8 @@ local Persist = require("scripts/lamplit/persist")
 local Session = require("scripts/lamplit/session")
 local Kit = require("scripts/lamplit/ui/kit")
 local Actions = require("scripts/lamplit/ui/actions")
+local Sound = require("scripts/lamplit/sound")
+local View = require("scripts/lamplit/ui/refresh")
 
 local Selftest = {}
 
@@ -136,6 +138,7 @@ local function testEconomy()
     Actions.selectTab("lamps")
     Kit.UI.buy_1:click()
     check(S.owned[1] == 11, "UI buy x10 (owned " .. S.owned[1] .. ")")
+    check((Sound.played.buy or 0) >= 1 and (Sound.played.milestone or 0) >= 1, "the buy chimes, and the bell at 10 owned")
     Actions.setBuyMode(0)
     local before = big(S.glow)
     local nMax, costMax = Econ.buyAmount(1)
@@ -195,6 +198,77 @@ local function testEconomy()
         check(Econ.buyEmberUpgrade(cheapest) and near(S.embers, e0 - big(cheapest.cost), 1e-9), "buy Ember upgrade " .. cheapest.id)
     end
     log.info(string.format("lamplit selftest: first Dawn after ~%d simulated minutes, %s Embers", T.dawnMinutes, N(S.embersTotal)))
+end
+
+--------------------------------------------------------------------------- sound
+
+local function closeTo(a, b)
+    return type(a) == "number" and type(b) == "number" and math.abs(a - b) < 1e-4
+end
+
+local function sameSettings(a, b)
+    for _, k in Sound.SLIDERS do
+        if not closeTo(a[k], b[k]) then
+            return false
+        end
+    end
+    return a.muted == b.muted
+end
+
+-- The settings' encoding, how they reach the buses and the Settings tab, and that every
+-- sound file loads (when there is an audio device: SDL_AUDIO_DRIVER=dummy gives one).
+local function testSound()
+    local d = Sound.decode(nil)
+    check(sameSettings(d, Sound.DEFAULTS), "no sound settings -> the defaults")
+    local odd = Sound.decode({ master = 5, music = -1, sfx = "loud", ambience = 0 / 0, muted = "yes" })
+    check(odd.master == 1 and odd.music == 0 and odd.sfx == Sound.DEFAULTS.sfx and odd.ambience == Sound.DEFAULTS.ambience and odd.muted == false,
+        "broken sound settings are clamped / defaulted")
+    local mine = { master = 0.35, music = 0.15, sfx = 0.65, ambience = 0.45, muted = true }
+    check(sameSettings(Sound.decode(data.decode(data.encode(Sound.encode(mine)))), mine), "sound settings JSON round trip")
+    -- Applied to the buses (position^2) and shown on the Settings tab.
+    Sound.set("music", 0.5)
+    Sound.set("sfx", 0.3)
+    Sound.set("muted", false)
+    check(closeTo(audio.busVolume("music"), 0.25), "music slider -> music bus " .. audio.busVolume("music"))
+    check(closeTo(audio.busVolume("sfx"), 0.09) and closeTo(audio.busVolume("voice"), 0.09), "effects slider -> sfx and voice (UI) buses")
+    check(sameSettings(Sound.decode(save.get(Sound.KEY, nil)), Sound.settings), "sound settings kept in the save globals")
+    Actions.selectTab("settings")
+    View.refresh(true)
+    check(closeTo(Kit.UI.vol_music:value(), 0.5) and Kit.cache.volv_music == "50%", "the music slider shows 50%")
+    check(Kit.UI.muteToggle:value() < 0.5, "the mute toggle is off")
+    Actions.setSound("muted", true)
+    check(Kit.UI.muteToggle:value() >= 0.5 and Sound.settings.muted, "mute from the Settings tab")
+    Actions.setSound("muted", false)
+    Actions.selectTab("lamps")
+    -- A Reset keeps them (they are the player's, not the night's).
+    local before = table.clone(Sound.settings)
+    local st = store.S
+    store.S = Econ.newState()
+    Econ.dirty()
+    check(sameSettings(Sound.settings, before), "a new night keeps the sound settings")
+    store.S = st
+    Econ.dirty()
+    -- Every file plays (a silent voice), if the engine has an audio device at all.
+    local probe = audio.play3D("sounds/ui_hover.wav", vec3(0, 0, 0), { spatial = false, volume = 0 })
+    if probe == nil then
+        log.warn("lamplit selftest: no audio device, the sound files were not played (try SDL_AUDIO_DRIVER=dummy)")
+    else
+        -- The rate limit: a second "can't afford" right away is refused (cooldown).
+        check(Sound.play("cantAfford") ~= nil and Sound.play("cantAfford") == nil, "Sound.play and its cooldown")
+        local files = { "sounds/ui_hover.wav", "sounds/ui_click.wav", "sounds/lamp_on.wav", "sounds/music_night.wav", "sounds/harbour_ambience.wav" }
+        for _, ev in Sound.EVENTS do
+            for _, path in ev.paths or { ev.path } do
+                table.insert(files, path)
+            end
+        end
+        for _, path in files do
+            local id = audio.play3D(path, vec3(0, 0, 0), { spatial = false, volume = 0 })
+            check(id ~= nil, "sound plays: " .. path)
+            if id then
+                audio.stop(id)
+            end
+        end
+    end
 end
 
 -- Buy max far past 1e308: the count is exact (the next one doesn't fit, all of them do)
@@ -385,6 +459,10 @@ local function startRoundTrip()
     end
     check(Persist.decode({ glow = 1 }) == nil and Persist.decode("x") == nil, "a save without a version is refused")
     T.rich = rich -- compared with what the loads bring back (the running state is replaced)
+    T.sound = { master = 0.35, music = 0.15, sfx = 0.65, ambience = 0.45, muted = true }
+    for k, v in T.sound do
+        Sound.set(k, v)
+    end
     store.S = Persist.decode(Persist.encode(rich)) -- a copy, so nothing can touch `rich`
     Econ.dirty()
     Actions.sync()
@@ -397,9 +475,12 @@ local function afterSave()
     check(info ~= nil and info.dataOnly, "saved data-only")
     local ts = save.timestamp(Persist.SLOT)
     check(ts ~= nil and math.abs(os.time() - ts) <= 2, "save timestamp is now")
-    -- Wreck the running game, then load (no time away: nothing offline).
+    -- Wreck the running game and the sound settings, then load (no time away: nothing offline).
     store.S = Econ.newState()
     Econ.dirty()
+    for k, v in Sound.DEFAULTS do
+        Sound.set(k, v)
+    end
     check(save.load(Persist.SLOT), "save.load")
     await("load:same")
 end
@@ -423,6 +504,11 @@ local function checkLoad(kind)
     if kind == "same" then
         check(r.counted == 0 and not Kit.UI.away:visible(), "no offline progress right after saving")
         sameState(store.S, T.rich, "save/load")
+        check(sameSettings(Sound.settings, T.sound), "sound settings save/load")
+        check(closeTo(audio.busVolume("music"), Sound.gain(T.sound.music)) and closeTo(audio.busVolume("master"), Sound.gain(T.sound.master)),
+            "loaded sound settings are applied to the buses")
+        View.refresh(true)
+        check(closeTo(Kit.UI.vol_ambience:value(), T.sound.ambience) and Kit.UI.muteToggle:value() >= 0.5, "the Settings tab shows the loaded sound settings")
         check(Kit.cache.glow == N(store.S.glow), "the screen shows the loaded Glow")
         -- An hour later.
         time.setWallClockOffset(3600)
@@ -467,6 +553,7 @@ function Selftest.update()
         testEconomy()
         testBuyMaxHuge()
         testOfflineRules()
+        testSound()
         testLegacy() -- -> "migrated" (a save is written at the end of this frame)
         if T.phase == "start" then
             finish()
