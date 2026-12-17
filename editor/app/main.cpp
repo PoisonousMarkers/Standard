@@ -1189,7 +1189,7 @@ void runSelfTest(editor::Editor& ed) {
               "model thumbnail: a rendered image with a transparent background");
         const Image prefabThumb = thumbs.render(file);
         check(prefabThumb.width == editor::Thumbnails::kSize && covered(prefabThumb), "prefab thumbnail renders the prefab's meshes");
-        check(thumbs.render(ed.projectDir() + "project.json").width == 0 && !editor::Thumbnails::supports("theme.ogg") &&
+        check(thumbs.render(ed.projectDir() + "project.json").width == 0 && !editor::Thumbnails::supports("theme.mp3") &&
                   !editor::Thumbnails::supports("notes.txt") &&
                   editor::Thumbnails::supports("crate.glb") && editor::Thumbnails::supports("a.prefab.json"),
               "files without a preview have no thumbnail");
@@ -1969,7 +1969,9 @@ void runSelfTest(editor::Editor& ed) {
         } else {
             check(false, "sound thumbnails: a waveform image");
         }
-        check(editor::Thumbnails::supports("blip.wav") && !editor::Thumbnails::supports("theme.ogg"), "sound thumbnails: WAV files get one");
+        check(editor::Thumbnails::supports("blip.wav") && editor::Thumbnails::supports("theme.ogg") &&
+                  !editor::Thumbnails::supports("theme.mp3"),
+              "sound thumbnails: WAV and Ogg Vorbis files get one (the formats Audio reads), MP3 doesn't");
     }
 
     // --- Terrain: create, strokes as single undo steps, paint, foliage, the sidecar file ---
