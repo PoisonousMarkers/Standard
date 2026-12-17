@@ -161,7 +161,9 @@ local function hint()
         elseif owned < 5 then
             text = "Lamps make Glow by themselves. Light more, and the harbour wakes up."
         elseif Kit.UI.tab_upgrades_badge:visible() then
-            text = "An upgrade is ready: open the <b>Upgrades</b> tab (its badge counts them)."
+            text = if Kit.tab == "upgrades"
+                then "Buy an upgrade: each one makes a lamp or your strikes brighter for the rest of the night."
+                else "An upgrade is ready: open the <b>Upgrades</b> tab (its badge counts them)."
         else
             text = "Upgrades appear on the <b>Upgrades</b> tab as the harbour grows."
         end
