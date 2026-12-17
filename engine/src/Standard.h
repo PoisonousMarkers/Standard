@@ -30,6 +30,8 @@
 #include "math/Geometry.h"
 #include "math/Math.h"
 #include "math/Transform.h"
+#include "fluid/Fluid.h"
+#include "fluid/FluidSystem.h"
 #include "navigation/Navigation.h"
 #include "particles/Particles.h"
 #include "physics/CharacterController.h"

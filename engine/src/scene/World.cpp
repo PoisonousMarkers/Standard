@@ -1,6 +1,7 @@
 #include "scene/World.h"
 #include "core/Profile.h"
 #include "animation/Animator.h"
+#include "fluid/FluidSystem.h"
 #include "particles/Particles.h"
 #include "render/Renderer.h"
 #include "terrain/Terrain.h"
@@ -298,6 +299,9 @@ void World::render(Renderer& renderer, float alpha) {
     }
 
     drawParticles(*this, renderer, alpha);
+
+    // Liquids: the scene's FluidSystem registers itself with the world it simulates.
+    if (FluidSystem* const* fluids = m_registry.ctx().find<FluidSystem*>(); fluids && *fluids) (*fluids)->render(renderer, alpha);
 }
 
 void World::setActive(Entity e, bool active) {
