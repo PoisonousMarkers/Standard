@@ -110,9 +110,10 @@ struct PointLightComponent {
     float volumetric = 1.0f;   // glow in volumetric fog (0 = none)
     float sourceRadius = 0.03f; // emitter size in metres (softer highlights)
     // Spot light when spotAngle > 0 (full cone angle, degrees): shines along the
-    // entity's forward (-Z) direction.
+    // entity's forward (-Z) direction, or along `direction` when it is set.
     float spotAngle = 0.0f;
     float spotSoftness = 0.25f;
+    vec3 direction{0.0f}; // relative to the entity, like offset; zero = the entity's forward
 };
 
 // A local reflection probe: the scene captured into a cube map at the entity's position

@@ -274,12 +274,12 @@ Command line: `--frames N` quits after N frames, `--capture out.png` saves the l
 
 ```
 engine/src/
-  core/      logging, asserts, fixed-timestep accumulator, tweens and timers, profiling, JobSystem (worker threads)
-  math/      GLM setup, Transform, AABB/Sphere/Ray, contacts, raycasts, slide
+  core/      logging, asserts, fixed-timestep accumulator, tweens and timers, profiling, JobSystem (worker threads), wall clock (offsettable for tests)
+  math/      GLM setup, Transform, AABB/Sphere/Ray, contacts, raycasts, slide, BigNum (numbers past 1e308, number formatting)
   platform/  window (SDL3)
   input/     keyboard, mouse and gamepads: pressed / held / released, fixed-step latching, sticks, typed text; InputMap (named actions)
   rhi/       GPU device: SDL GPU setup, shader loading, buffers
-  render/    meshes and primitives, textures, glTF models, camera, materials, point lights, fog, 2D overlay with text
+  render/    meshes and primitives, textures, glTF models, camera, materials, point and spot lights, fog, 2D overlay with text
   ui/        game UI: TrueType SDF text, rich text, widget tree with flex layout, focus navigation, themes
   animation/ skeletons, animation clips, pose blending, the Animator component
   scene/     World (EnTT registry), built-in components, interpolated rendering
@@ -299,6 +299,8 @@ engine/src/
 editor/      Dear ImGui editor (library + app)
 shaders/     HLSL sources, compiled to DXIL and SPIR-V at build time
 sandbox/     test app
+games/       games built on the engine: lamplit/ (LAMPLIT, an idle game with big numbers, a Luau UI and
+             offline progress; see games/lamplit/README.md)
 tests/       unit tests (doctest)
 ```
 
@@ -333,6 +335,8 @@ int main(int argc, char** argv) {
 }
 ```
 
+**Lights.** `PointLightComponent` is a point light, or a spot light when `spotAngle` is set (it shines along the entity's -Z, or along `direction` relative to the entity). Scripts use `e:addLight{...}` (see Scripting). A world may hold any number: each frame the renderer draws the `Renderer::kMaxPointLights` (32) that matter most to the camera, scored by brightness times reach and falling off with the distance from the camera to the edge of each light's range (`lightImportance`, `keepImportantLights`), so far or dim lights go first; lights kept the frame before score a little higher (`kKeptLightBonus`, matched by `PointLight::id`, which `World::render` sets from the entity), so lights near the cut-off don't flicker in and out as the camera moves. It logs a warning the first time it has to drop some, and `RenderStats::droppedLights` counts them per frame. The brightest few near the camera also get shadow maps (`castShadows`, `Renderer::kMaxShadowedLights`). Glowing props without a light of their own: `Material::emissive` and `emissiveIntensity` (`e:setEmissive` from Luau).
+
 Tweens and timers (`Scene::tweens` dies with the scene, `app().tweens()` survives scene switches):
 
 ```cpp
@@ -346,6 +350,23 @@ tweens.cancel(tick);
 ```
 
 `to()` holds a raw reference: the target must outlive the tween or the tween must be cancelled.
+
+**Assets folder per app.** Every executable is built into the same `bin/`, so two apps that each copy their assets to `bin/assets` overwrite each other's files. The sandbox keeps the default `bin/assets`; give every other app its own folder with `sd_add_assets` (`cmake/Assets.cmake`, available to every CMakeLists after `engine/`) and point the app at it with `AppConfig::assetsFolder` (relative to the executable; `""` keeps `assets/`, or a root set earlier with `assets::setRoot`):
+
+```cmake
+add_executable(mygame src/main.cpp)
+target_link_libraries(mygame PRIVATE Standard::Engine)
+sd_add_assets(mygame ${CMAKE_CURRENT_SOURCE_DIR}/assets)          # -> bin/mygame_assets (FOLDER <name> to choose)
+```
+Building the target keeps the copy a mirror of the folder whenever a file in it was added, edited or deleted, even when no code changed (edit a script, rebuild, run): only changed files are rewritten, and files deleted from the sources are deleted from the copy, so don't keep anything else in `bin/mygame_assets`. New and deleted files are found when CMake re-runs, which the build does by itself.
+```cpp
+AppConfig cfg;
+cfg.assetsFolder = "mygame_assets";   // before the Application is made: scripts, data, fonts all load from there
+```
+
+**Quitting.** `app().quit(exitCode)` (or `app.quit(code)` from Luau) ends the loop at the end of the frame and `run()` returns the code (`quit()` returns 0). Closing the window, Esc in a game that calls `quit`, and the end of a `--frames` run all go the same way: the scripts' `onQuit(self)`, then `Scene::onQuit()`, then the save requests still pending (so `save.save` in `onQuit` is written), and only then `onExit`. A scene that is merely replaced gets `onExit` but not `onQuit`.
+
+**In the background.** While the window is unfocused the loop keeps running at full speed (vsync paces it). While it is minimised nothing is drawn and the loop sleeps about 16 ms per frame, but the simulation keeps running in real time. A frame longer than 0.25 s (the OS suspended the process, a laptop slept, a debugger break) adds at most 0.25 s of fixed steps, while `update(dt)` gets the real time. Idle games should therefore measure time away with the wall clock (`os.time()`, `core/WallClock.h`), never by counting frames.
 
 ## Project settings and input actions
 
@@ -611,13 +632,15 @@ end
 return Door
 ```
 
-A script file returns a table with any of `start(self)`, `fixedUpdate(self, dt)`, `update(self, dt)` (every rendered frame), `onContact(self, other, event)` and `destroy(self)`. `self` is a table that belongs to one entity: keep state in it; `self.entity` is the entity, and the other functions of the returned table can be called as `self:name()`. The file itself runs once and is shared by all entities that use it, and every file has its own globals.
+A script file returns a table with any of `start(self)`, `fixedUpdate(self, dt)`, `update(self, dt)` (every rendered frame), `onContact(self, other, event)`, `destroy(self)`, `onSave(self)` / `onLoad(self)` (see Saving) and `onQuit(self)` (the app is about to close: save here). `self` is a table that belongs to one entity: keep state in it; `self.entity` is the entity, and the other functions of the returned table can be called as `self:name()`. The file itself runs once and is shared by all entities that use it, and every file has its own globals.
 
 **Order.** In each fixed step: `Scene::fixedUpdate` (C++), then the scripts' `fixedUpdate`, then navigation (agents move), then the physics step, then `onContact` for that step's contacts. Scripts therefore see what the C++ gameplay did, and the velocities and impulses they set are simulated in the same step. Per frame: `Scene::update`, then the scripts' `update`. `destroy(self)` runs at the end of the frame in which the entity was destroyed, while the entity is still valid. Nothing runs while the simulation is paused (the editor's edit mode). A `Scene` creates its `ScriptEngine` (`scene.scripts()`) when the first `Script` component shows up; scenes without scripts pay nothing.
 
-**Errors and safety.** Compile and runtime errors go to the log as `scripts/door.luau:12: message` and never take the engine down. The instance that raised a runtime error is stopped until its file is reloaded; other instances keep running. Each call into a script has a time budget (`scripts().setCallBudget(seconds)`, default 0.1 s, 0 = no limit), so an endless loop becomes an error instead of a hang. Scripts are sandboxed: there is no `io`, `os.execute`, `loadstring` or `require`, the libraries are read-only, and `print` writes to the log. Calling anything on a destroyed entity raises a script error (`entity:valid()` asks first).
+**Errors and safety.** Compile and runtime errors go to the log as `scripts/door.luau:12: message` and never take the engine down. The instance that raised a runtime error is stopped until its file is reloaded; other instances keep running. Each call into a script has a time budget (`scripts().setCallBudget(seconds)`, default 0.1 s, 0 = no limit), so an endless loop becomes an error instead of a hang; a script that legitimately needs longer (fast-forwarding hours of an idle game) calls `script.setBudget(seconds)`, which raises its own file's budget to at most 10 s. Scripts are sandboxed: there is no `io`, `os.execute` or `loadstring`, `require` and `data.load` read only files inside the assets folder (absolute paths and `..` are refused), the libraries are read-only, and `print` writes to the log. Calling anything on a destroyed entity raises a script error (`entity:valid()` asks first).
 
 **Hot reload.** Script files are watched like other assets (see Hot reload). A changed file is recompiled; if it has an error, the error is logged and the old version keeps running. Otherwise every instance gets a new `self` that keeps the old one's data fields (everything except functions and coroutines), and `start(self)` runs again with the new code, so write `self.speed = self.speed or 2` in `start` for values that should survive. `destroy(self)` is not called on reload.
+
+**Modules.** `require("scripts/econ.luau")` (the extension may be left out; paths are relative to the assets folder, like `Script` paths) runs another file once and returns what it returned, cached per scene's `ScriptEngine`; every file that requires it gets the same value (however the path is spelled: `./scripts//econ` is the same file). A file that is required again while it is still loading (a cycle) raises an error, and so does one that doesn't compile or raises an error (the message names the file and line; a failed load is not cached, so fixing the file is enough; the error is reported once, by the script whose `require` raised it, so `pcall(require, path)` can handle it). When a required file changes on disk it loads again and every script that required it (also through `pcall(require, ...)`), directly or through other modules, is reloaded too; a change that doesn't compile keeps the old version.
 
 **API.** Angles are in degrees, colours are sRGB, vectors are Luau's native `vector` type.
 
@@ -629,6 +652,9 @@ A script file returns a table with any of `start(self)`, `fixedUpdate(self, dt)`
 | `e:position()`, `e:setPosition(v)`, `e:rotation()`, `e:setRotation(q)`, `e:euler()`, `e:setEuler(v)`, `e:scale()`, `e:setScale(v or number)` | the entity's Transform. `euler()` may return other angles than were set for the same rotation (yaw stays within ±90) |
 | `e:name()`, `e:setName(s)`, `e:valid()`, `e:destroy()` | `destroy` is deferred to the end of the frame, like `World::destroy` |
 | `e:addMesh(name, color?)`, `e:setColor(color)` | a `MeshRenderer` with a mesh from the renderer's `MeshLibrary` (`"cube"`, `"sphere"`, `"plane"`, or one the game added) |
+| `e:setEmissive(color, intensity?)` | the glow of the entity's `MeshRenderer` material (HDR intensity: flames 4-20); `false` if it has none. Colours here and below are `vec3`, `{r, g, b}` or `"#rrggbb"` |
+| `e:addLight{color, intensity, range, type, angle, direction, offset, shadows, volumetric, softness}` | a point light (`type = "point"`, default) or a spot light (`type = "spot"`, `angle` = full cone in degrees, default 45, shining along `direction` relative to the entity, default its -Z). Shadows are off unless `shadows = true`. Replaces an existing light |
+| `e:setLight{...}`, `e:light()`, `e:removeLight()` | change only the keys given (`false` if there is no light); read `{color, intensity, range, type, angle, enabled}` or `nil`; remove it |
 | `e:addRigidBody(kind?, options?)` | `kind`: `"dynamic"` (default), `"static"`, `"kinematic"`, `"sensor"`; `options`: `mass`, `friction`, `restitution`, `linearDamping`, `angularDamping`, `gravityScale`, `sensor`, `continuous`, `lockRotation` |
 | `e:addBoxShape(halfExtents?)`, `e:addSphereShape(radius?)`, `e:addCapsuleShape(radius?, halfHeight?)` | the body's `CollisionShape` |
 | `e:addScript(path)` | attach a script; it starts at the next update |
@@ -636,6 +662,9 @@ A script file returns a table with any of `start(self)`, `fixedUpdate(self, dt)`
 | `input.down(key)`, `input.pressed(key)` | keys by SDL name: `"W"`, `"Space"`, `"Left Shift"`, `"Return"`, `"Up"`, `"F1"`. In `fixedUpdate`, `pressed` is true in exactly one step per tap |
 | `input.mouseDown("left" / "middle" / "right")`, `input.mouseDelta()` | `local dx, dy = input.mouseDelta()` (pixels this frame) |
 | `time.now()`, `time.dt()` | simulated seconds since the scene's scripts started; `dt` of the current call |
+| `os.time()`, `os.date(fmt?, t?)`, `time.wallClock()` | the wall clock (Unix seconds; `wallClock` with fractions) that save timestamps use too; `os.date()` formats now |
+| `time.setWallClockOffset(seconds)`, `time.wallClockOffset()` | move the wall clock (process-wide) for self-tests: "the player was away 8 hours" without waiting. Put back to 0 when the scene's script engine goes (scene change, editor stop). C++: `setWallClockOffset` in `core/WallClock.h` |
+| `env.get()`, `env.get(name)`, `env.set{name = value, ...}` | the scene's `Environment`: `clearColor`, `ambient`, `ambientIntensity`, `fog`, `fogColor`, `fogStart`, `fogEnd`, `fogDensity`, `fogAnisotropy`, `fogHeight`, `fogHeightFalloff`, `fogNoise`, `fogWind`, `fogLightScattering`, `sun`, `sunDirection`, `sunColor`, `sunIntensity`, `sunShadows`, `sunVolumetric`, `sky`, `skyIntensity`, `skyHaze`, `groundColor`, `reflectionIntensity`, `bounceLight`, and from its `post`: `exposure`, `autoExposure`, `bloomIntensity`, `contrast`, `saturation`, `temperature`, `tint`, `vignette`, `filmGrain`. `get()` returns them all as a table; `set` changes only the names given (colours as for lights), from the next frame; an unknown name or a bad value raises an error and changes nothing |
 | `physics.raycast(origin, direction, maxDistance?, ignore?)` | `nil`, or `{entity, point, normal, distance}` of the nearest body |
 | `physics.raycastAll(origin, direction, maxDistance?, ignore?)` | every hit on the ray, nearest first (an array of the tables above) |
 | `physics.sphereCast(origin, radius, direction, maxDistance?, ignore?)`, `physics.boxCast(origin, halfExtents, direction, maxDistance?, ignore?, rotation?)`, `physics.capsuleCast(origin, radius, halfHeight, direction, maxDistance?, ignore?)` | first body the swept shape touches, as a hit table, or `nil` |
@@ -658,12 +687,38 @@ A script file returns a table with any of `start(self)`, `fixedUpdate(self, dt)`
 | `terrain.height(pos)` or `terrain.height(x, z)`, `terrain.normal(pos)`, `terrain.layer(pos)` | ground height (world y) under a position, or `nil` off the terrain; the surface normal (straight up off the terrain); the index (from 0) of the material layer that dominates there, or `nil` |
 | `terrain.raycast(origin, direction, maxDistance?)` | `nil`, or `{entity, point, normal, distance}`: exact against the heightmap, without the physics |
 | `terrain.raise(pos, radius, metres)`, `terrain.smooth(pos, radius, strength?)`, `terrain.flatten(pos, radius, strength?)`, `terrain.paint(pos, radius, layer, strength?)` | sculpt or paint the terrain under `pos` (negative `metres` digs; `flatten` goes toward `pos.y`); `true` if there was a terrain. The collision and the navmesh follow at the next step |
-| `save.set(key, value)`, `save.get(key, default?)` | the save game's globals (see Saving): booleans, numbers (whole numbers are stored as int), strings, vec3; `set(key, nil)` removes |
+| `save.set(key, value)`, `save.get(key, default?)` | the save game's globals (see Saving): booleans, numbers (full double precision; whole numbers that fit are stored as int), strings, vec3, `big`, and tables of those (arrays and maps, nested); `get` returns the same shape (a new table); `set(key, nil)` removes |
+| `save.save(slot, summary?, {world = false, thumbnail = false}?)`, `save.load(slot)` | save / load a slot at the end of the frame (`world = false`: a data-only save, see Saving; `thumbnail = false`: no screenshot, for autosaves). `load` reads and checks the slot at once: `true`, or `false` and the reason (no save, a damaged file, a newer game version) and nothing happens, so a game can keep the bad file (`save.restoreBackup`) instead of saving over it |
+| `save.peek(slot)` | the slot's globals as a table (`{key = value}`, values as `save.get` returns them) without loading it; or `nil` and the reason |
+| `save.restoreBackup(slot)` | put the slot's previous save back (every save keeps one, see Saving); `true`, or `false` and the reason |
+| `save.exists(slot)`, `save.delete(slot)`, `save.timestamp(slot)`, `save.info(slot)`, `save.list()` | does it exist; delete it (and its thumbnail and backup); its Unix time or `nil`; `{slot, summary, timestamp, playTime, gameVersion, dataOnly}` or `nil`; all of them, newest first |
 | `save.quicksave()`, `save.quickload()` | save to / load from the quicksave slot at the end of the frame |
+| `big(x)`, `big.new(mantissa, exponent)`, `big.zero`, `big.one` | numbers past 1e308 (see below): `x` a number, a big or a string such as `"1.5e400"` |
+| `+ - * / // ^`, unary `-`, `==`, `<`, `<=`, `tostring(b)`, `..` | with a big or a number on either side (`^` takes fractional powers: `big("1e900") ^ 0.5`). Luau compares only two bigs with `==` / `<`: use `big.eq / lt / le / gt / ge(a, b)`, which take numbers and numeric strings too |
+| `b:log10()`, `b:floor()`, `b:ceil()`, `b:abs()`, `b:tonumber()`, `b:tostring()`, `b:mantissa()`, `b:exponent()` | `tonumber` is `math.huge` past 1e308; `mantissa` is in [1, 10), `exponent` a whole number. Each also as `big.log10(x)` etc. |
+| `big.max(a, b)`, `big.min(a, b)`, `big.pow(a, p)`, `big.isbig(v)` | |
+| `big.sumGeometric(base, ratio, n)`, `big.maxAffordable(budget, base, ratio)` | idle-game prices: the cost of the next `n` items when the first costs `base` and each next one `ratio` times more (a big), and how many `budget` buys (a number); `base` and `budget` may be bigs, `n` up to ~1e15 |
+| `fmt.number(x, notation?, digits?)` | `x` a number or big; below a million plainly with separators (`"1,234"`, `"12.5"`, `999.96` -> `"1,000"`), above in `"short"` (default: `1.50M`, K M B T Qa Qi Sx Sp Oc No Dc, then `aa`, `ab` .. `zz`), `"sci"` (`1.50e400`) or `"eng"` (`12.00e399`); `digits` decimals (default 2, at most 15) |
+| `fmt.duration(seconds)` | `"45s"`, `"3m 20s"`, `"3h 12m"`, `"14h"`, `"2d 4h"` |
+| `data.load(path)`, `data.decode(text)`, `data.encode(value, pretty?)` | a JSON file under the assets folder as a table (objects -> tables, arrays -> 1-based tables, `null` -> `nil`, `//` comments allowed); JSON text <-> value (bigs as `{"$big": "1.5e400"}`, `math.huge` and NaN as `{"$num": "inf"}`) |
+| `require(path)` | another `.luau` file's return value (see Modules) |
+| `app.quit(exitCode?)` | close the app at the end of the frame (`onQuit` runs first); `Application::run` returns `exitCode` (a whole number; NaN raises an error) |
+| `script.setBudget(seconds)`, `script.budget()` | the call budget of the calling script's file (0.001 .. 10 s, applies to the running call too; from a required file's function, the budget of the entity script whose hook called it; not allowed at the top level of a required file); the budget of the running call |
 | `ui.panel{...}`, `ui.button{...}`, `ui.label{...}`, `ui.slider{...}`, ... `ui.find(id)`, `node:setText(s)`, `node:show()` | build and drive the scene's game UI (see UI) |
 | `log.info(...)`, `log.warn(...)`, `log.error(...)`, `print(...)` | to the engine log, prefixed `[script]` |
-| `onSave(self)`, `onLoad(self)` | a save game is about to capture `self`; `self` was restored from a save (instead of `start`) |
+| `onSave(self)`, `onLoad(self)` | a save game is about to capture `self`; `self` was restored from a save (instead of `start`); the save's globals are already in place |
+| `onQuit(self)` | the app is about to close; `save.save` here is still written |
 | `onContact(self, other, event)` | `event.type` is `"begin"` or `"end"`; `point`, `normal` (from this entity toward `other`) and `speed` are set on `"begin"`. On `"end"`, `other` may already be destroyed |
+
+**Big numbers.** Idle games outgrow doubles (1e308) quickly. `big` (C++: `BigNum` in `math/BigNum.h`) is a mantissa and a whole exponent, so it reaches about 10^(10^15) with a double's 16 digits of precision. Every finite double (above 2.2e-308) is stored as a plain double, so `big(1234) + 1 == big(1235)` and `big(1.37e300) == big("1.37e300")` exactly. `big("inf")` (also what `big.maxAffordable` returns for a series a budget buys out) stays infinite: `inf * 0.5`, `inf / 2` and `inf ^ 0.5` are `inf`, `x / inf` is 0. Dividing by zero, a negative number to a fractional power, `inf - inf`, `inf * 0`, `inf / inf`, a NaN (`big(0/0)`) and an unreadable string raise script errors. Bigs work in `save.set`, in `self` (save games and hot reload keep them) and in `data.encode`, and `fmt.number` writes them:
+
+```lua
+local glow = big(0)
+local cost = big.sumGeometric(big("1e320"), 1.0711, 10)        -- price of the next 10 lamps
+if big.ge(glow, cost) then glow = glow - cost end
+local n = big.maxAffordable(glow, big("1e320"), 1.0711)        -- "Buy max"
+label:setText(fmt.number(glow, settings.notation) .. " Glow")  -- "1.50e400", "25.00aa", "1,234"
+```
 
 From C++, `scene.scripts().run("print(world.find('Door'):position())")` runs a line of Luau in the same sandbox (a console, tests), and `errorCount()` / `lastError()` report what went wrong. The sandbox's script scene (key 5) shows spinning objects, a spawner that throws balls and a trigger zone, all in `sandbox/assets/scripts/`.
 
@@ -695,7 +750,7 @@ void onEnter() override {
 
 **Styles.** A `UiTheme` (default `UiTheme::dark()`) has a `UiStyle` per widget kind; each style has `normal`, `hover`, `pressed`, `focused` and `disabled` visuals (background, border, text, accent colours, border width, scale and offset), a corner radius, shadow, font size, and optional hover / click sounds played on the UI bus (the `"ui"` alias of the voice bus). Widgets blend between states over `style.transition` seconds. `ui.setTheme(theme)` restyles everything; change `node.style` for one widget.
 
-**Input.** Mouse: hover, press with capture (sliders keep dragging outside), wheel scrolls the list under the cursor. Keyboard and gamepad: arrows / d-pad / left stick move focus to the nearest focusable widget in that direction (with key repeat), Tab / Shift+Tab in order, Enter / Space / A activate, Esc / B call the focused node's `onBack`, then its ancestors', then `UiContext::onBack`. Sliders take left / right while focused. While a `setModal(true)` node is shown, focus and clicks stay inside it. The focus ring shows once keys or a gamepad are used. **Consumption:** while the cursor is over a panel or widget (or dragging one), `Input::held/pressed(MouseButton)` and `wheelDelta()` read false / 0 for gameplay (the `raw*` versions still work); keys and buttons the UI acts on are consumed with `Input::consumePress`, and typing into a text field eats key presses. A HUD panel that should let clicks through calls `setBlocksInput(false)`.
+**Input.** Mouse: hover, press with capture (sliders keep dragging outside), wheel scrolls the list under the cursor. Keyboard and gamepad: arrows / d-pad / left stick move focus to the nearest focusable widget in that direction (with key repeat), Tab / Shift+Tab in order, Enter / Space / A activate (Space only while the focus ring shows: after a mouse click the clicked button keeps an invisible focus, and Space stays the game's), Esc / B call the focused node's `onBack`, then its ancestors', then `UiContext::onBack`. Sliders take left / right while focused. While a `setModal(true)` node is shown, focus and clicks stay inside it. The focus ring shows once keys or a gamepad are used. **Consumption:** while the cursor is over a panel or widget (or dragging one), `Input::held/pressed(MouseButton)` and `wheelDelta()` read false / 0 for gameplay (the `raw*` versions still work); keys and buttons the UI acts on are consumed with `Input::consumePress`, and typing into a text field eats key presses. A HUD panel that should let clicks through calls `setBlocksInput(false)`.
 
 **Gamepads** (`Input`): pads connect and disconnect automatically (SDL3 gamepad API; numbered in connection order, `-1` = any pad). `held / pressed / released(SDL_GAMEPAD_BUTTON_SOUTH, pad)`, `pressedSinceLastStep` for fixed steps, `leftStick()`, `rightStick()`, `leftTrigger()`, `rightTrigger()` with `gamepadDeadZone` (0.2, rescaled), `gamepadCount()`, `gamepadsAddedThisFrame()`, and `lastDevice()` (keyboard / mouse or gamepad).
 
@@ -714,7 +769,7 @@ ui.panel{id = "pause", anchor = "center", padding = 32, gap = 12, width = 520, m
     }}
 ```
 
-Constructors: `ui.node`, `ui.panel`, `ui.label`, `ui.button`, `ui.toggle`, `ui.slider`, `ui.progress`, `ui.scroll`, `ui.input`, `ui.dropdown` (a string argument sets the text). Props: `id`, `text`, `value`, `width` / `height` (number, `"50%"`, `"fill"`, `"auto"`), `minWidth`, `minHeight`, `maxHeight`, `padding` / `margin` (number, `{h, v}` or `{l, t, r, b}`), `gap`, `direction` (`"row"`, `"column"`), `align`, `justify`, `wrap`, `anchor` (`"center"`, `"topleft"`, `"bottomright"`, ... or `{x, y}`), `offset`, `pivot`, `visible`, `enabled`, `modal`, `blocksInput`, `focusable`, `tooltip`, `fontSize`, `bold`, `textAlign`, `color`, `background`, `radius`, `min`, `max`, `step`, `showValue`, `options`, `placeholder`, `maxLength`, `showText`, `children`, and the callbacks `onClick()`, `onChange(value)`, `onSubmit(text)`, `onBack()` (return `false` to pass it on). `ui.root()`, `ui.find(id)`, `ui.focus(node)`, `ui.focused()`. Node methods: `setText`, `text`, `setValue`, `value`, `show(transition?, seconds?)`, `hide(...)` (`"fade"`, `"slideUp"`, `"slideDown"`, `"slideLeft"`, `"slideRight"`, `"scale"`, `"none"`), `setVisible`, `visible`, `setEnabled`, `set{props}`, `add(child)`, `find(id)`, `remove`, `clear`, `click`, `focus`, `id`, `type`. Errors in callbacks are reported like other script errors; using a removed node raises one.
+Constructors: `ui.node`, `ui.panel`, `ui.label`, `ui.button`, `ui.toggle`, `ui.slider`, `ui.progress`, `ui.scroll`, `ui.input`, `ui.dropdown`, `ui.image` (a string argument sets the text). Props: `id`, `text`, `value`, `width` / `height` (number, `"50%"`, `"fill"`, `"auto"`), `minWidth`, `minHeight`, `maxHeight`, `padding` / `margin` (number, `{h, v}` or `{l, t, r, b}`), `gap`, `direction` (`"row"`, `"column"`), `align`, `justify`, `wrap`, `anchor` (`"center"`, `"topleft"`, `"bottomright"`, ... or `{x, y}`), `offset`, `pivot`, `visible`, `enabled`, `modal`, `blocksInput`, `focusable`, `tooltip`, `fontSize`, `bold`, `textAlign`, `color`, `background` (plus `hoverBackground`, `pressedBackground`, `disabledBackground`), `borderColor`, `borderWidth`, `shadow` (`false` or a colour), `radius`, `min`, `max`, `step`, `showValue`, `options`, `placeholder`, `maxLength`, `showText`, `image` (asset path, inside the assets folder like `data.load`'s: a `ui.image`'s picture, on any other node a 9-slice background tinted by `background`), `slice` (9-slice border in texture pixels: number or `{l, t, r, b}`), `sliceScale`, `tint`, `preserveAspect`, `nineSlice` (the last three for `ui.image`), `children`, and the callbacks `onClick()`, `onChange(value)`, `onSubmit(text)`, `onBack()` (return `false` to pass it on). `ui.root()`, `ui.find(id)`, `ui.focus(node)`, `ui.focused()`. Node methods: `setText`, `text`, `setValue`, `value`, `show(transition?, seconds?)`, `hide(...)` (`"fade"`, `"slideUp"`, `"slideDown"`, `"slideLeft"`, `"slideRight"`, `"scale"`, `"none"`), `setVisible`, `visible`, `setEnabled`, `set{props}`, `add(child)`, `find(id)`, `remove`, `clear`, `click`, `focus`, `id`, `type`, `index`, `setIndex(i)` (order among its siblings, from 1). Errors in callbacks are reported like other script errors; using a removed node raises one.
 
 
 **UI documents** (`ui/UiDocument.h`) are UI trees saved as JSON (`.ui.json`), made in the editor's UI Editor or by hand, and loaded by the game:
@@ -735,18 +790,25 @@ Save games keep the play state of the running scene (checkpoints, quicksave, sav
 ```cpp
 SaveSystem& saves = app().saves();
 saves.setGameVersion(3, 2);                       // your data version; saves from 2 still load
-saves.globals().setInt("quest.mill", 2);          // game-wide flags: bool, int, float, string, vec3
+saves.globals().setInt("quest.mill", 2);          // game-wide flags: bool, int, float, double, BigNum, string, vec3, JSON data
 saves.save("slot1", *this, "Chapter 2 - The Mill");
 for (const SaveMeta& m : saves.list()) ...        // newest first: slot, summary, timestamp, playTime, sceneName, thumbnail
 if (SaveResult r = saves.load("slot1", *this); !r) showError(r.error);
 saves.autosave(*this, 120.0);                     // no more than every two minutes of play
 saves.requestLoad(SaveSystem::kQuickSlot);        // from mid-frame code: runs at the end of the frame
+saves.save("idle", *this, "", {.world = false});  // data-only: globals, script data, data.game; no world
 ```
 
-- **Where:** `SDL_GetPrefPath(AppConfig::orgName, AppConfig::appName)/saves/<slot>.save` (compact JSON) and `<slot>.png`, a 256-pixel-wide thumbnail captured from the next frame. Writes go to a `.tmp` file that is renamed over the old save, so a crash or a full disk never destroys the previous save.
+- **Where:** `SDL_GetPrefPath(AppConfig::orgName, AppConfig::appName)/saves/<slot>.save` (compact JSON) and `<slot>.png`, a 256-pixel-wide thumbnail captured from the next frame (`SaveOptions::thumbnail = false` skips it, for autosaves; saves made while the app quits never get one, as no frame follows). Writes go to a `.tmp` file that is renamed over the old save, so a crash or a full disk never destroys the previous save.
+- **Backups:** before each write the previous file is copied to `<slot>.save.bak` if it is a readable save, so the backup always loads; `saves.restoreBackup(slot)` (Luau `save.restoreBackup`) puts it back, `hasBackup(slot)` asks. A previous file that doesn't read is moved aside to `<slot>.save.corrupt` instead (one is kept), never just overwritten. `remove(slot)` deletes all of them.
 - **What:** every entity with its reflected components under its entity id (so `Parent`, `PhysicsJoint::other`, `Entity` fields and entities held in scripts keep pointing at the right thing), the camera and environment, body velocities and sleep state, `Animator` clip / time / cross-fade, `ParticleEmitter` play state (not the particles), `NavAgent` destinations, the data fields of every script's `self`, the globals, the play time and whatever `Scene::onSave(SaveData&)` writes into `data.game` (a JSON object: the player controller, timers, a `GameState`).
 - **Load** restores *in place*: entities that aren't in the save are destroyed (what was destroyed since the level started stays destroyed), missing ones are created again with their saved id (spawned things come back), and every reflected component is replaced by the saved one. A component that saves exactly as it was saved is put back as it is, so meshes made in code and collision points survive on entities that still exist; register meshes in the `MeshLibrary` (`renderer.meshes().add(name, mesh)`) so spawned entities come back with theirs. Bodies and joints are rebuilt at the saved poses with the saved velocities, then `Scene::onLoad(const SaveData&)` runs, then each script's `onLoad(self)` (its `start` isn't called again). Joints are rebuilt from the restored pose, so hinge and slider limits count from there.
 - **Same scene:** load into the scene the save came from. A save records `Scene::name` (set by `createScene`); a requested load of a save from another registered scene switches to it first. Build the level the same way every time (a scene file, or code that creates entities in a fixed order) so ids match. There is no separate save id: scene files keep entity ids and loads give them back.
+- **Globals first:** a load puts the save's globals and play time in place *before* the scene is restored, so `Scene::onLoad` and the scripts' `onLoad(self)` read the loaded values (they are put back if the restore fails).
+- **Globals' types:** `SaveGlobals` holds bool, int, float, double, `BigNum`, string, vec3 and free-form JSON data (`setData` / `getData`; Luau tables). The number types convert to each other on reading. From Luau, `save.set` stores whole numbers that fit as int and every other number as a full-precision double; files from before doubles existed (their `"float"` values) still load.
+- **Data-only saves** (`{.world = false}`, Luau `save.save(slot, summary, {world = false})`) hold the globals, every script's `self` data and `data.game`, but no entities, camera or physics. Use them when the scene is built by code (or a scene file) that may change between versions of the game, as in an idle game whose state is all in scripts: a load leaves the world and the running scripts as they are, calls `Scene::onLoad`, and writes each script's saved `self` fields into the running `self` of the entity that now has the same name and script file (else the same id), then calls its `onLoad(self)`; other scripts are left alone (nothing starts again). Entity handles stored in `self` are not remapped. `restoreScene` / `load` handle both kinds (`SaveMeta::dataOnly` tells them apart).
+- **From Luau:** `save.save / load / peek / restoreBackup / exists / delete / timestamp / info / list` (see Scripting); saves and loads run at the end of the frame, and a `save.save` made in `onQuit` is written before the app exits. `math.huge` and NaN, which JSON can't hold, are saved as `{"$num": "inf"}` inside tables and `self`.
+- **Timestamps** come from the wall clock of `core/WallClock.h`, which tests move with `setWallClockOffset(seconds)` (Luau `time.setWallClockOffset`): offline progress ("you were away 3 hours") is testable without waiting.
 - **Not saved:** tweens and timers, playing sounds, live particles, script module locals, and C++ members of your Scene (write them in `onSave`).
 - **Errors:** a corrupt file, a file from a newer engine (`kSaveFormatVersion`) or a game version outside `setGameVersion` is refused with a message in `SaveResult::error` and skipped by `list()`; the scene is left untouched. Nothing throws.
 - Lower level: `captureScene(scene)` / `restoreScene(scene, data)` and `saveDataToString` / `saveDataFromString` (`save/SaveGame.h`) work without an Application (tests, tools).

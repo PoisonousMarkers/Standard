@@ -4,7 +4,7 @@
 // Per frame:
 //   renderer.beginFrame(camera, environment);
 //   renderer.drawMesh(mesh, transform, material);   // any number
-//   renderer.addPointLight(light);                   // up to kMaxPointLights (spot lights too)
+//   renderer.addPointLight(light);                   // any number; the kMaxPointLights most important are drawn
 //   renderer.drawParticles(instances, params);       // one emitter (World::render does this)
 //   renderer.overlay().text(...);                    // HUD, drawn after post-processing
 //   renderer.endFrame();                             // shadows, prepass, lighting, fog, post, present
@@ -108,6 +108,9 @@ struct PointLight {
     vec3 direction{0.0f, -1.0f, 0.0f};
     float spotAngle = 0.0f;
     float spotSoftness = 0.25f;
+    // Who this light is from frame to frame (World::render: the entity id + 1); 0 = no
+    // identity. Lets keepImportantLights favour the lights it kept last frame.
+    u32 id = 0;
 };
 
 // A local reflection probe in this frame (World::render submits ReflectionProbe
@@ -246,7 +249,8 @@ struct RenderStats {
     u32 triangles = 0;
     u32 skinnedDraws = 0;     // skinned meshes submitted
     u32 joints = 0;           // joint matrices uploaded
-    u32 lights = 0;
+    u32 lights = 0;         // drawn (at most Renderer::kMaxPointLights)
+    u32 droppedLights = 0;  // submitted but left out this frame (least important first)
     u32 shadowedLights = 0;
     u32 shadowDraws = 0;
     u32 probeDraws = 0;
@@ -302,9 +306,26 @@ private:
     ivec2 m_size{0};
 };
 
+// How much a light matters to a view from `cameraPos`: its brightness (intensity times
+// colour luminance) times its reach, falling off with the distance from the camera to
+// the edge of its range (0 inside it). Disabled-looking lights (intensity or radius 0)
+// score 0.
+float lightImportance(const PointLight& light, const vec3& cameraPos);
+// Keeps the `max` most important lights (lightImportance; a NaN score counts as 0), in
+// their submission order; returns how many were dropped. `kept`, if given, holds the ids
+// (PointLight::id) kept last frame and is updated to this frame's: those lights score
+// kKeptLightBonus times more, so lights near the cut-off don't swap in and out as the
+// camera moves.
+inline constexpr float kKeptLightBonus = 1.25f;
+size_t keepImportantLights(std::vector<PointLight>& lights, const vec3& cameraPos, size_t max,
+                           std::vector<u32>* kept = nullptr);
+
 class Renderer {
 public:
-    static constexpr u32 kMaxPointLights = 16;
+    // Point and spot lights drawn per frame (the shaders' MAX_POINT_LIGHTS). More can be
+    // submitted: each frame the most important ones are kept (keepImportantLights) and a
+    // warning is logged once.
+    static constexpr u32 kMaxPointLights = 32;
     static constexpr u32 kMaxShadowedLights = 8;
 
     explicit Renderer(GpuDevice& device);
@@ -353,6 +374,7 @@ public:
     // detail, layered materials, grass and mesh foliage, in every pass (World::render does
     // this for Terrain components). The terrain's data must stay alive until endFrame().
     void drawTerrain(const Terrain& terrain, const vec3& origin);
+    // Any number per frame; endFrame keeps the kMaxPointLights most important.
     void addPointLight(const PointLight& light);
     // Baked lighting (render/BakedLighting.h): cube maps of the local reflection probes
     // and the light probe volume. Kept until replaced (nullptr = none); uploaded to the
@@ -722,6 +744,7 @@ private:
     std::vector<DrawItem> m_opaque;
     std::vector<DrawItem> m_transparent;
     std::vector<PointLight> m_lights;
+    std::vector<u32> m_keptLightIds; // keepImportantLights: the ids kept last frame (sorted)
     std::vector<ShadowSlot> m_shadowSlots;
     struct ParticleBatch {
         ParticleDrawParams params;
@@ -750,7 +773,7 @@ private:
     u64 m_lastTicks = 0;
 
     // Packed FrameFS constants (shaders/frame.hlsli), rebuilt each frame.
-    alignas(16) u8 m_frameData[2048]{};
+    alignas(16) u8 m_frameData[4096]{};
     u32 m_frameDataSize = 0;
     const Target* m_resolved = nullptr; // final HDR image fed to bloom / exposure / composite
 

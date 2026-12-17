@@ -19,6 +19,7 @@
 #include "core/Types.h"
 #include "math/Math.h"
 #include "ui/UiDraw.h"
+#include "ui/Text.h"
 #include "ui/UiStyle.h"
 #include <functional>
 #include <limits>
@@ -243,6 +244,10 @@ protected:
     void playClick();
     /// Font and size from the style (bold if style.bold), for widget text.
     TextFormat textFormat(UiContext& ctx, float size = 0.0f) const;
+    /// layoutText with a small per-node cache: a layout pass measures the same text
+    /// several times (measure, arrange, the frame's other layout passes) and draw lays it
+    /// out again. Keyed on everything layoutText reads, plus the fonts' atlas versions.
+    const TextLayout& layoutTextCached(std::string_view text, const TextFormat& format, float maxWidth = 0.0f) const;
 
     std::string m_text;
     std::function<void()> m_onClick;
@@ -279,6 +284,16 @@ private:
     bool m_hiding = false;
     bool m_themed = false;
     std::vector<TweenId> m_tweens;
+    struct TextCacheEntry {
+        std::string text;
+        TextFormat format;
+        float maxWidth = -1.0f;
+        u32 atlasVersion = 0, boldAtlasVersion = 0;
+        bool valid = false;
+        TextLayout layout;
+    };
+    mutable TextCacheEntry m_textCache[2]; // measure and draw usually differ in maxWidth
+    mutable u8 m_textCacheNext = 0;
 };
 
 } // namespace sd

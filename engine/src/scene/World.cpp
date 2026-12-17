@@ -243,9 +243,11 @@ void World::render(Renderer& renderer, float alpha) {
         pl.castShadows = light.castShadows;
         pl.volumetric = light.volumetric;
         pl.sourceRadius = light.sourceRadius;
-        pl.direction = wt.rotation * math::kForward;
+        pl.direction = wt.rotation * (glm::dot(light.direction, light.direction) > 1e-12f ? glm::normalize(light.direction)
+                                                                                          : math::kForward);
         pl.spotAngle = light.spotAngle;
         pl.spotSoftness = light.spotSoftness;
+        pl.id = static_cast<u32>(entt::to_integral(e)) + 1u;
         renderer.addPointLight(pl);
     }
 

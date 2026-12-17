@@ -1043,14 +1043,48 @@ bool Renderer::inView(const AABB& bounds) const {
     return true;
 }
 
-void Renderer::addPointLight(const PointLight& light) {
-    if (m_lights.size() >= kMaxPointLights) {
-        static bool warned = false;
-        if (!warned) SD_WARN("More than {} point lights; extra lights are ignored", kMaxPointLights);
-        warned = true;
-        return;
+void Renderer::addPointLight(const PointLight& light) { m_lights.push_back(light); }
+
+float lightImportance(const PointLight& l, const vec3& cameraPos) {
+    if (!(l.intensity > 0.0f) || !(l.radius > 0.0f)) return 0.0f;
+    const vec3 c = glm::max(l.color, vec3(0.0f));
+    const float luminance = std::max(0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b, 0.01f);
+    const float d = std::max(glm::length(l.position - cameraPos) - l.radius, 0.0f);
+    return l.intensity * luminance * l.radius * l.radius / (1.0f + d * d);
+}
+
+size_t keepImportantLights(std::vector<PointLight>& lights, const vec3& cameraPos, size_t max, std::vector<u32>* kept) {
+    auto remember = [&] {
+        if (!kept) return;
+        kept->clear();
+        for (const PointLight& l : lights)
+            if (l.id != 0) kept->push_back(l.id);
+        std::sort(kept->begin(), kept->end());
+    };
+    if (lights.size() <= max) {
+        remember();
+        return 0;
     }
-    m_lights.push_back(light);
+    std::vector<std::pair<float, size_t>> score(lights.size());
+    for (size_t i = 0; i < lights.size(); ++i) {
+        float s = lightImportance(lights[i], cameraPos);
+        if (!(s >= 0.0f)) s = 0.0f; // NaN (a NaN position or colour) would break the sort
+        if (kept && lights[i].id != 0 && std::binary_search(kept->begin(), kept->end(), lights[i].id)) s *= kKeptLightBonus;
+        score[i] = {s, i};
+    }
+    // Most important first; ties keep submission order.
+    std::stable_sort(score.begin(), score.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::vector<size_t> keep;
+    keep.reserve(max);
+    for (size_t i = 0; i < max; ++i) keep.push_back(score[i].second);
+    std::sort(keep.begin(), keep.end());
+    std::vector<PointLight> out;
+    out.reserve(max);
+    for (size_t i : keep) out.push_back(lights[i]);
+    const size_t dropped = lights.size() - max;
+    lights = std::move(out);
+    remember();
+    return dropped;
 }
 
 void Renderer::buildBatches(std::vector<DrawItem>& items, bool sortByDistance, std::vector<InstanceData>& out,
@@ -1137,6 +1171,7 @@ void Renderer::selectShadowLights() {
         float d = std::max(glm::length(l.position - m_camera.position) - l.radius, 0.0f);
         // Bright, large lights near the camera matter most.
         float score = l.intensity * l.radius / (1.0f + d * d);
+        if (!(score >= 0.0f)) score = 0.0f; // NaN would break the sort's ordering
         c.push_back({static_cast<int>(i), score});
     }
     std::sort(c.begin(), c.end(), [](const Candidate& a, const Candidate& b) { return a.score > b.score; });
@@ -1286,6 +1321,16 @@ void Renderer::endFrame() {
     buildBatches(m_opaque, false, ordered, opaqueBatches);
     buildBatches(m_transparent, true, ordered, transparentBatches);
     m_stats.instances = static_cast<u32>(ordered.size());
+    {
+        const size_t dropped = keepImportantLights(m_lights, m_camera.position, kMaxPointLights, &m_keptLightIds);
+        m_stats.droppedLights = static_cast<u32>(dropped);
+        static bool warned = false;
+        if (dropped > 0 && !warned) {
+            SD_WARN("{} point/spot lights in one frame; only the {} most important are drawn (nearest and brightest)",
+                    m_lights.size() + dropped, kMaxPointLights);
+            warned = true;
+        }
+    }
     m_stats.lights = static_cast<u32>(m_lights.size());
     selectShadowLights();
     m_stats.shadowedLights = static_cast<u32>(m_shadowSlots.size());
