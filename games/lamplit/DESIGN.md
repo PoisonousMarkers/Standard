@@ -159,9 +159,16 @@ the cheapest ember upgrades, Dawns when the ember multiplier would grow x3 and t
   harbour in the middle of the part of the screen left of the panel and backs off when that part is
   narrow (4:3, small windows), so the whole quay stays in view from 960x600 to 2560x1080 ultrawide.
 
-## Audio (all synthesised by `tools/make_audio.py` into `assets/sounds/`)
+## Audio (generated with ElevenLabs; `tools/import_audio.py` makes `assets/sounds/`)
 
-Music (a slow 72 s pad in D major) and the harbour ambience (water, wind, moorings, a bell buoy) loop on
+Every sound was generated with ElevenLabs: the effects and the ambience with Sound Effects v3, the music
+with Music v2.5, four takes each, one kept (the prompts, settings and generation ids are in
+`tools/import_audio.py`). The script pitches the buy chimes down to E5 (the game pitches them up by tier,
+up to +16 semitones), trims and fades every sound, folds the short ones to mono and matches each one's
+loudness to the sound it replaced, so the mix and volumes hold. Music (a 137 s stereo instrumental, asked
+for as slow felt piano, string pads, guitar and celesta in D major; its loop point is where the music comes
+round to how it starts, crossfaded) and the harbour ambience (30 s, stereo: water at the quay, wind,
+creaking moorings; generated as a loop) are Ogg Vorbis and loop on
 the engine's music and ambience channels (`main.cpp`), ducked while a Dawn breaks. UI hover / click
 sounds come from the theme (voice bus). Game events (`scripts/lamplit/sound.luau`, sfx bus): three
 match-strike takes, a glass chime per purchase pitched up a pentatonic scale by tier (an arpeggio for

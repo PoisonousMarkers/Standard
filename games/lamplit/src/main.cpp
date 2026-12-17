@@ -19,7 +19,7 @@
 // Everything else is the script's: it loads, saves (data-only slot "lamplit", autosave and
 // on quit), computes offline progress and ends the selftest with app.quit(0 / 1).
 //
-// Sound (all of it made by tools/make_audio.py into assets/sounds): this file starts the
+// Sound (generated with ElevenLabs; tools/import_audio.py makes assets/sounds): this file starts the
 // music and the harbour ambience on the engine's looping channels (Music / Ambience buses),
 // ducks them while a Dawn breaks, gives the UI theme its hover / click sounds (voice bus)
 // and plays a spatial "whoomp" where a lamp lights. Game events and the player's volume
@@ -444,7 +444,7 @@ private:
         Audio& audio = app().audio();
         const SoundRef hover = audio.loadCached("sounds/ui_hover.wav");
         const SoundRef click = audio.loadCached("sounds/ui_click.wav");
-        if (!hover || !click) SD_WARN("Lamplit: the UI sounds are missing (tools/make_audio.py makes them)");
+        if (!hover || !click) SD_WARN("Lamplit: the UI sounds are missing (tools/import_audio.py makes them)");
         for (UiStyle* st : {&t.button, &t.toggle, &t.dropdown, &t.slider}) {
             st->hoverSound = hover;
             st->clickSound = click;
@@ -461,8 +461,8 @@ private:
     void startLoops() {
         Audio& audio = app().audio();
         m_lampSound = audio.loadCached("sounds/lamp_on.wav");
-        if (SoundRef amb = audio.loadCached("sounds/harbour_ambience.wav")) audio.playAmbience(amb, kAmbienceVolume, 3.0f);
-        if (SoundRef music = audio.loadCached("sounds/music_night.wav")) audio.playMusic(music, kMusicVolume, 6.0f);
+        if (SoundRef amb = audio.loadCached("sounds/harbour_ambience.ogg")) audio.playAmbience(amb, kAmbienceVolume, 3.0f);
+        if (SoundRef music = audio.loadCached("sounds/music_night.ogg")) audio.playMusic(music, kMusicVolume, 6.0f);
         if (!m_lampSound) SD_WARN("Lamplit: sounds/lamp_on.wav is missing");
     }
 
