@@ -114,6 +114,7 @@ FetchContent_Declare(recastnavigation
   SOURCE_SUBDIR no-cmake) # added by hand below, to pass EXCLUDE_FROM_ALL
 
 FetchContent_MakeAvailable(SDL3 glm EnTT spdlog stb fastgltf nlohmann_json JoltPhysics luau recastnavigation)
+include(${CMAKE_CURRENT_LIST_DIR}/SdlInterop.cmake)
 add_subdirectory(${luau_SOURCE_DIR} ${luau_BINARY_DIR} EXCLUDE_FROM_ALL SYSTEM)
 # Its CMakeLists still asks for CMake 3.0 policies, which CMake 4 refuses without this.
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5)

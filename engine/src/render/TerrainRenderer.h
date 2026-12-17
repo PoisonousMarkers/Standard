@@ -21,7 +21,7 @@ namespace sd {
 
 class TerrainRenderer {
 public:
-    enum class Pass { Prepass, Lit, Probe, SunShadow, PointShadow };
+    enum class Pass { Prepass, GBuffer, Lit, Probe, SunShadow, PointShadow };
     struct PassInfo {
         Pass pass = Pass::Lit;
         mat4 viewProj{1.0f};
@@ -49,6 +49,9 @@ public:
     // World bounds of the terrains that cast shadows; false if none.
     bool casterBounds(AABB& out) const;
     void draw(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const PassInfo& info);
+    // Ray tracing: adds a plain mesh and a baked colour map standing in for each terrain
+    // (grass is left out). Remade when the terrain changed, but not in the middle of an edit.
+    void addRtInstances(std::vector<RtInstance>& out);
 
 private:
     struct GrassRange {
@@ -68,6 +71,12 @@ private:
         u64 layout = 0, heightRevision = 0, splatRevision = 0, foliageRevision = 0;
         std::string layerKey, grassKey;
         bool haveGrass = false;
+        std::array<vec3, 8> layerMean{}; // average colour of each layer's texture (linear)
+        // Ray tracing stand-in (addRtInstances).
+        MeshRef rtMesh;
+        TextureRef rtAlbedo;
+        u64 rtLayout = 0, rtHeight = 0, rtSplat = 0;
+        std::string rtLayers;
     };
     struct FoliagePart {
         MeshRef mesh;
@@ -105,6 +114,8 @@ private:
     SDL_GPUGraphicsPipeline* m_probe = nullptr;
     SDL_GPUGraphicsPipeline* m_sunShadow = nullptr;
     SDL_GPUGraphicsPipeline* m_pointShadow = nullptr;
+    SDL_GPUGraphicsPipeline* m_gbuffer = nullptr;      // optional (ray tracing, DLSS)
+    SDL_GPUGraphicsPipeline* m_grassGbuffer = nullptr;
     SDL_GPUGraphicsPipeline* m_grassPrepass = nullptr;
     SDL_GPUGraphicsPipeline* m_grassLit = nullptr;
 

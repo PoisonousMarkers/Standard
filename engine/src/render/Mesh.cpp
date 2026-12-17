@@ -2,6 +2,7 @@
 #include "rhi/GpuDevice.h"
 #include <SDL3/SDL_gpu.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <limits>
 
@@ -148,7 +149,10 @@ AABB skinnedBounds(const std::vector<AABB>& jointBounds, std::span<const mat4> s
 }
 
 Mesh::Mesh(GpuDevice& device, const MeshData& data) : m_device(device.handle()) {
+    static std::atomic<u64> nextId{1};
+    m_id = nextId++;
     m_indexCount = static_cast<u32>(data.indices.size());
+    m_vertexCount = static_cast<u32>(data.vertices.size());
     m_bounds = data.bounds();
     const u32 vbytes = static_cast<u32>(data.vertices.size() * sizeof(Vertex));
     const u32 ibytes = static_cast<u32>(data.indices.size() * sizeof(u32));

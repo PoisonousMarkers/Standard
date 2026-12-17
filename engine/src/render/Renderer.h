@@ -45,6 +45,10 @@ class AsyncLoader;
 struct ModelData;
 struct Terrain;
 class TerrainRenderer;
+class RayTracer;
+class Dlss;
+struct RtInstance;
+struct RtFrame;
 
 // Metal/roughness PBR material (glTF 2.0 model). Colours are sRGB.
 // Alpha < 1 draws the mesh as transparent (sorted, no depth write).
@@ -78,6 +82,12 @@ struct Material {
     float wetness = 0.0f;           // 0 dry .. 1 soaked
     float puddles = 0.0f;           // 0 none .. 1: how much of the upward surface pools water
     float puddleScale = 0.6f;       // puddles per metre (smaller = larger puddles)
+
+    // Clear glass and liquids. Ray tracing bends light through the mesh, which has to be closed;
+    // without it the mesh is blended over what is behind it with the alpha of `color`.
+    bool glass = false;
+    float ior = 1.5f;               // index of refraction: water 1.33, glass 1.5, crystal 1.55
+    float tintDistance = 0.05f;     // metres of it that tint light with the base colour once
 };
 
 // The texture maps of a Material as scene files save them (MeshRenderer): JSON key, member, and
@@ -259,6 +269,9 @@ struct RenderStats {
     u32 volumeInstances = 0;  // meshes inside (touching) one of them
     u32 probeCaptures = 0;    // offline probe captures rendered this frame (bake)
     ivec2 renderSize{0};      // internal 3D resolution
+    bool rayTracing = false;  // what was really on, after falling back from the settings
+    bool dlss = false;
+    bool rayReconstruction = false;
 };
 
 // One mesh of a preview scene (Renderer::renderPreview).
@@ -340,6 +353,13 @@ public:
     RenderSettings& settings() { return m_settings; }
     const RenderSettings& settings() const { return m_settings; }
     void setSettings(const RenderSettings& s) { m_settings = s; }
+    // Changes the settings for the duration of every endFrame, whatever the game sets them to
+    // (command line options). settings() keeps returning the game's.
+    void setSettingsOverride(std::function<void(RenderSettings&)> change) { m_settingsOverride = std::move(change); }
+    // Whether RenderSettings::rayTracing / AntiAliasing::DLSS do anything on this machine. The
+    // first call sets them up (a moment's work).
+    bool rayTracingSupported();
+    bool dlssSupported();
 
     void beginFrame(const Camera& camera, const Environment& env = {});
     void drawMesh(const Mesh& mesh, const mat4& model, const Material& material);
@@ -489,6 +509,8 @@ private:
         float sortKey;    // view distance, for transparent sorting
         bool castShadows;
         u32 firstJoint = kNotSkinned; // index into m_joints of this draw's first skin matrix
+        float ior = 0.0f;             // > 0: glass
+        float tintDistance = 0.0f;
     };
 
     struct Batch {
@@ -505,6 +527,7 @@ private:
     struct MeshPipelines {
         SDL_GPUGraphicsPipeline* base = nullptr;
         SDL_GPUGraphicsPipeline* skinned = nullptr;
+        bool motion = false; // they also read last frame's transforms (G-buffer)
     };
 
     struct Target {
@@ -534,6 +557,7 @@ private:
                       std::vector<Batch>& batches);
     void collectGpuTimings();
     void bindMaterialTextures(SDL_GPURenderPass* pass, const TextureSet& textures, u32 firstSlot);
+    void bindMeshBuffers(SDL_GPURenderPass* pass, bool skinned, bool motion);
     // Draws with pipelines.base, which the caller has bound together with the instance
     // buffer; switches to pipelines.skinned (and back) for skinned batches.
     void drawBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& batches,
@@ -554,7 +578,8 @@ private:
     void passPrepass(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
     void passSSAO(SDL_GPUCommandBuffer* cmd);
     // part: 0 the whole pass; 1 sky and opaque meshes only; 2 transparent meshes and particles
-    // only (loading what part 1 stored). GPU timing splits it in two.
+    // only (loading what part 1 stored); 3 the sky only (ray tracing lights the meshes). GPU
+    // timing splits it in two.
     void passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque, const std::vector<Batch>& transparent, int part = 0);
     void drawParticleBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd);
     void passProbe(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
@@ -569,6 +594,17 @@ private:
     void releaseBakedLighting();
     void writeProbeConstants(void* frameConstants) const;
     void passFog(SDL_GPUCommandBuffer* cmd);
+    // Ray tracing and DLSS (RendererRt.cpp).
+    void renderFrame(); // endFrame, with the final settings
+    void ensureNative(bool dlss);
+    void resolveFeatures();
+    ivec2 internalSize(u32 width, u32 height);
+    void updateMaterialSampler();
+    void trackMotion();
+    void uploadMotion(SDL_GPUCommandBuffer* cmd);
+    void gatherRtInstances();
+    RtFrame makeRtFrame() const;
+    void passUpscale(SDL_GPUCommandBuffer* cmd);
     void passTemporal(SDL_GPUCommandBuffer* cmd);
     void passCameraEffects(SDL_GPUCommandBuffer* cmd);
     void passBloom(SDL_GPUCommandBuffer* cmd);
@@ -588,7 +624,7 @@ private:
 
     GpuDevice& m_device;
     RenderSettings m_settings;
-    RenderSettings m_builtFor; // settings the current targets were created for
+    std::function<void(RenderSettings&)> m_settingsOverride;
 
     // Pipelines
     SDL_GPUGraphicsPipeline* m_opaquePipeline = nullptr;
@@ -618,6 +654,9 @@ private:
     SDL_GPUGraphicsPipeline* m_probeFilterPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_taaPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_cameraFxPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_dofCocPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_dofPrefilterPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_dofGatherPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_bloomDownPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_bloomUpPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_lumPipeline = nullptr;
@@ -626,6 +665,7 @@ private:
     SDL_GPUGraphicsPipeline* m_compositePipeline = nullptr;
 
     SDL_GPUSampler* m_sampler = nullptr;      // trilinear, anisotropic, repeat (materials)
+    float m_samplerBias = 0.0f;
     SDL_GPUSampler* m_linearClamp = nullptr;  // post-processing
     SDL_GPUSampler* m_pointClamp = nullptr;   // depth, exact texel reads
     SDL_GPUSampler* m_trilinearClamp = nullptr; // blends mips (reflection probe roughness)
@@ -650,6 +690,10 @@ private:
     Target m_fog;                    // half res: rgb in-scatter, a transmittance
     Target m_fogBlur;                // half res: m_fog after the depth-aware denoise
     Target m_history[2];             // TAA output / history (render res, HDR)
+    Target m_dofCoc[2];              // depth of field: how far out of focus, this frame and the last
+    u32 m_dofCocIndex = 0;
+    bool m_dofCocReady = false;      // the last frame wrote m_dofCoc
+    Target m_dof[2];                 // depth of field: prefiltered, blurred (half size, HDR)
     Target m_post;                   // after motion blur / DoF (render res, HDR)
     std::vector<Target> m_bloom;     // mip chain, half res and down
     std::vector<Target> m_lumChain;  // 64x64 -> 16 -> 4 -> 1 log luminance
@@ -752,6 +796,51 @@ private:
     // Packed FrameFS constants (shaders/frame.hlsli), rebuilt each frame.
     alignas(16) u8 m_frameData[2048]{};
     u32 m_frameDataSize = 0;
+    // Ray tracing and DLSS (RendererRt.cpp). The prepass writes a full G-buffer for them.
+    std::unique_ptr<RayTracer> m_rayTracer; // also makes DLSS's motion vectors
+    std::unique_ptr<Dlss> m_dlss;
+    bool m_rayTracerTried = false, m_dlssTried = false, m_dlssFailed = false;
+    bool m_rtOn = false, m_dlssOn = false, m_rrOn = false, m_gbufferOn = false; // this frame
+    bool m_builtGbuffer = false, m_builtDlss = false, m_builtRt = false; // what the targets were made for
+    // Normals, depth, albedo, emissive, motion (GBUFFER in shaders/mesh.frag.hlsl).
+    static constexpr SDL_GPUTextureFormat kGbufferFormats[5] = {
+        SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, SDL_GPU_TEXTUREFORMAT_R32_FLOAT, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB,
+        SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT};
+    SDL_GPUGraphicsPipeline* m_gbufferPipeline = nullptr; // optional
+    SDL_GPUGraphicsPipeline* m_skinnedGbufferPipeline = nullptr;
+    Target m_gAlbedo;                // surface colour, a = occlusion
+    Target m_gEmissive;              // emitted light, a = 1 unlit
+    Target m_gMotion;                // motion in uv, oct geometric normal
+    Target m_upscaled;               // DLSS output (window res, HDR)
+    struct PrevInstance { // shaders/mesh.vert.hlsl
+        mat4 model{1.0f};
+        glm::uvec4 joints{0};
+    };
+    static_assert(sizeof(PrevInstance) == 80);
+    struct MeshHistory {
+        mat4 model;
+        u32 firstJoint;
+        u32 instance;
+    };
+    std::unordered_map<u64, std::vector<MeshHistory>> m_meshHistory; // by Mesh::id, last frame's
+    std::vector<PrevInstance> m_prevInstances; // like m_instances
+    std::vector<mat4> m_prevJoints;            // last frame's m_joints
+    SDL_GPUBuffer* m_prevInstanceBuffer = nullptr;
+    u32 m_prevInstanceCapacity = 0;
+    SDL_GPUBuffer* m_prevJointBuffer = nullptr;
+    u32 m_prevJointCapacity = 0;
+    // Auto focus: the depth of a small patch in the middle of the picture, read back a few frames later.
+    static constexpr u32 kFocusPatch = 17, kFocusFrames = 4;
+    void passFocusReadback(SDL_GPUCommandBuffer* cmd);
+    float autoFocusDistance(); // smoothed; call once per frame
+    SDL_GPUTransferBuffer* m_focusDownload[kFocusFrames] = {};
+    u32 m_focusReads = 0;      // how many patches were copied in a row
+    float m_focus = 0.0f;      // dioptres (1 / metres), which is how a lens moves; < 0 = none yet
+
+    SDL_GPUTransferBuffer* m_motionUpload = nullptr;
+    u32 m_motionUploadCapacity = 0;
+    std::vector<RtInstance> m_rtInstances;
+
     const Target* m_resolved = nullptr; // final HDR image fed to bloom / exposure / composite
 
     struct CaptureRequest {

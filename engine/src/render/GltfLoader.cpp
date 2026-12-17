@@ -126,6 +126,11 @@ Material convertMaterial(const fastgltf::Material& m) {
     if (m.normalTexture) out.normalScale = static_cast<float>(m.normalTexture->scale);
     if (m.occlusionTexture) out.occlusionStrength = static_cast<float>(m.occlusionTexture->strength);
     out.unlit = m.unlit;
+    if (m.transmission && m.transmission->transmissionFactor > 0.5f) {
+        out.glass = true;
+        out.ior = static_cast<float>(m.ior);
+        if (alpha > 0.999f) out.color.a = 0.25f; // how it is blended without ray tracing
+    }
     return out;
 }
 
@@ -554,7 +559,9 @@ std::optional<ModelData> parse(const std::vector<u8>& bytes, const std::string& 
     // unknown "required" ones make loadGltf fail).
     fastgltf::Parser parser(fastgltf::Extensions::KHR_texture_transform |
                             fastgltf::Extensions::KHR_materials_emissive_strength |
-                            fastgltf::Extensions::KHR_materials_unlit);
+                            fastgltf::Extensions::KHR_materials_unlit |
+                            fastgltf::Extensions::KHR_materials_transmission |
+                            fastgltf::Extensions::KHR_materials_ior);
     std::filesystem::path dir = directory.empty() ? std::filesystem::path(".") : std::filesystem::path(directory);
     auto asset = parser.loadGltf(data.get(), dir, fastgltf::Options::LoadExternalBuffers);
     if (asset.error() != fastgltf::Error::None) {

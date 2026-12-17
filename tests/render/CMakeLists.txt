@@ -40,3 +40,27 @@ foreach(case IN LISTS SD_RENDER_CASES)
       -P ${CMAKE_CURRENT_SOURCE_DIR}/RunRenderTest.cmake)
   set_tests_properties("render: ${name}" PROPERTIES LABELS render TIMEOUT 180 RUN_SERIAL TRUE)
 endforeach()
+
+# Ray tracing and DLSS look different on every GPU and driver, so no golden images: these only
+# check that the frames render without an error. Without support the engine falls back to TAA.
+set(SD_NATIVE_CASES
+  "rt:gfx:--rt --dlss off"
+  "rt skinned:anim:--rt --dlss off"
+  "rt terrain:terrain:--rt --dlss off"
+  "dlss:gfx:--dlss quality"
+  "rt dlss:gfx:--rt --dlss quality"
+  "rt dlss terrain:terrain:--rt --dlss performance"
+  "rt dlss particles:particles:--rt --dlss dlaa"
+  "rt dlss room:room:--rt --dlss performance")
+foreach(case IN LISTS SD_NATIVE_CASES)
+  string(REPLACE ":" ";" _c "${case}")
+  list(GET _c 0 name)
+  list(GET _c 1 scene)
+  list(GET _c 2 args)
+  separate_arguments(args)
+  string(REPLACE " " "_" file "${name}")
+  add_test(NAME "render native: ${name}"
+    COMMAND sandbox --hidden --novsync --size 1280x720 --frames 40 ${args} --capture ${SD_RENDER_OUT_DIR}/native_${file}.png)
+  set_tests_properties("render native: ${name}" PROPERTIES LABELS render TIMEOUT 180 RUN_SERIAL TRUE
+    ENVIRONMENT "SD_SANDBOX_SCENE=${scene}" FAIL_REGULAR_EXPRESSION "\\[error\\]")
+endforeach()

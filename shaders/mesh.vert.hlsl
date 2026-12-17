@@ -1,5 +1,6 @@
 // Mesh vertex shader. mesh_skinned.vert.hlsl compiles this file again with SD_SKINNED
-// defined, for meshes deformed by a skeleton.
+// defined, for meshes deformed by a skeleton. gbuffer*.vert.hlsl define SD_MOTION, which adds
+// where each vertex was last frame (motion vectors for DLSS and the ray tracing denoiser).
 #include "common.hlsli"
 
 struct Instance {
@@ -21,6 +22,19 @@ struct JointMatrix {
     float4x4 m;
 };
 StructuredBuffer<JointMatrix> Joints : register(t1, space0);
+#endif
+
+#ifdef SD_MOTION
+struct PrevInstance {
+    float4x4 model;  // last frame's
+    uint4 joints;    // x = this draw's first matrix in PrevJoints
+};
+#ifdef SD_SKINNED
+StructuredBuffer<PrevInstance> PrevInstances : register(t2, space0);
+StructuredBuffer<JointMatrix> PrevJoints : register(t3, space0);
+#else
+StructuredBuffer<PrevInstance> PrevInstances : register(t1, space0);
+#endif
 #endif
 
 cbuffer FrameVS : register(b0, space1) {
@@ -50,6 +64,9 @@ struct VSOutput {
     nointerpolation float4 flags : TEXCOORD6;
     nointerpolation float4 variation : TEXCOORD7;
     nointerpolation float4 wet : TEXCOORD8;
+#ifdef SD_MOTION
+    float3 prevWorld : TEXCOORD9;
+#endif
 };
 
 VSOutput main(VSInput input) {
@@ -78,5 +95,17 @@ VSOutput main(VSInput input) {
     o.flags = inst.flags;
     o.variation = inst.variation;
     o.wet = inst.wet;
+#ifdef SD_MOTION
+    PrevInstance prev = PrevInstances[Batch.x + input.instanceId];
+#ifdef SD_SKINNED
+    uint pj = prev.joints.x;
+    float4x4 prevSkin = PrevJoints[pj + input.joints.x].m * input.weights.x +
+                        PrevJoints[pj + input.joints.y].m * input.weights.y +
+                        PrevJoints[pj + input.joints.z].m * input.weights.z +
+                        PrevJoints[pj + input.joints.w].m * input.weights.w;
+    localPosition = mul(prevSkin, float4(input.position, 1.0)).xyz;
+#endif
+    o.prevWorld = mul(prev.model, float4(localPosition, 1.0)).xyz;
+#endif
     return o;
 }

@@ -28,7 +28,15 @@ endif()
 
 sd_add_shaders(standard_shaders
   mesh mesh_skinned prepass shadow overlay fullscreen
-  ssao ssao_blur fog fog_blur probe probe_filter sun_shadow sky taa camerafx
+  ssao ssao_blur fog fog_blur probe probe_filter sun_shadow sky taa camerafx dof_coc dof_prefilter dof_gather
   bloom_down bloom_up lum lum_down exposure composite particle lines ui
   terrain terrain_prepass terrain_probe foliage foliage_prepass)
 add_dependencies(standard_engine standard_shaders)
+
+# Ray tracing and DLSS (render/RayTracing.h, render/Dlss.h): native Direct3D 12.
+sd_add_native_shaders(standard_native_shaders
+  gbuffer.vert gbuffer_skinned.vert gbuffer.frag terrain_gbuffer.frag foliage_gbuffer.frag
+  rt_sky.comp rt_skin.comp rt_motion.comp rt_trace.comp rt_composite.comp rt_temporal.comp rt_atrous.comp)
+add_dependencies(standard_engine standard_native_shaders)
+target_compile_definitions(standard_engine PRIVATE SD_D3D12_INTEROP=$<BOOL:${SD_D3D12_INTEROP}>)
+sd_add_dlss(standard_engine)

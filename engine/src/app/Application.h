@@ -68,8 +68,15 @@ struct AppConfig {
     //   --capture FILE    save the last frame as PNG (with --frames)
     //   --hidden          start with the window hidden
     //   --novsync
+    //   --rt / --no-rt    ray tracing on / off, whatever the game's settings say
+    //   --rt-samples N, --rt-bounces N
+    //   --dlss MODE       off, dlaa, quality, balanced, performance or ultra (performance)
+    //   --no-rr           denoise without DLSS Ray Reconstruction
+    //   --benchmark S     run for S seconds after a 3 s warm-up, log the frame rate (and GPU pass
+    //                     times with --gpu-timing), then quit; --capture saves its last frame
     int maxFrames = 0;
     std::string capturePath;
+    double benchmarkSeconds = 0.0;
     // Save games go to SDL_GetPrefPath(orgName, appName)/saves (Application::saves()).
     // An empty appName uses the window title.
     // Background jobs (core/Jobs.h): worker threads (-1 = cores - 2, at least 1) and
@@ -165,6 +172,7 @@ private:
     void pumpEvents();
     void applyPendingScene();
     void drawDebugOverlay();
+    void updateBenchmark(double frame); // --benchmark
     void updateUi(float dt);
 
     AppConfig m_config;
@@ -193,6 +201,12 @@ private:
     bool m_running = false;
     bool m_showDebug = true;
     bool m_textInputOn = false;
+
+    double m_benchmarkTime = 0.0;
+    bool m_benchmarkLast = false; // the frame being drawn is the last one
+    std::vector<float> m_benchmarkFrames; // ms
+    std::vector<std::pair<std::string, double>> m_benchmarkPasses; // GPU ms, summed
+    u64 m_benchmarkGpuFrames = 0, m_benchmarkGpuLast = 0;
 };
 
 } // namespace sd

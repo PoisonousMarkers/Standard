@@ -1,0 +1,22 @@
+# Ray tracing and DLSS need the Direct3D 12 objects behind SDL's GPU API, which SDL keeps to
+# itself. This appends a few accessor functions (cmake/patches/sdl_d3d12_interop.c) to the
+# fetched SDL source. Runs at every configure, and replaces an older copy of the patch.
+set(_sd_sdl_d3d12 ${sdl3_SOURCE_DIR}/src/gpu/d3d12/SDL_gpu_d3d12.c)
+set(SD_D3D12_INTEROP OFF)
+if(WIN32 AND EXISTS ${_sd_sdl_d3d12})
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/patches/sdl_d3d12_interop.c)
+  file(READ ${_sd_sdl_d3d12} _sd_source)
+  file(READ ${CMAKE_CURRENT_LIST_DIR}/patches/sdl_d3d12_interop.c _sd_patch)
+  string(FIND "${_sd_source}" "\n/* STANDARD_ENGINE_INTEROP" _sd_at)
+  if(_sd_at EQUAL -1)
+    set(_sd_patched "${_sd_source}${_sd_patch}")
+  else()
+    string(SUBSTRING "${_sd_source}" 0 ${_sd_at} _sd_original)
+    set(_sd_patched "${_sd_original}${_sd_patch}")
+  endif()
+  if(NOT _sd_patched STREQUAL _sd_source)
+    file(WRITE ${_sd_sdl_d3d12} "${_sd_patched}")
+    message(STATUS "SDL: added the Direct3D 12 interop functions")
+  endif()
+  set(SD_D3D12_INTEROP ON)
+endif()
