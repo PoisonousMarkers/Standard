@@ -29,6 +29,7 @@ endif()
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 include(Dependencies)
 include(Shaders)
+include(Dlss)
 include(Testing)
 
 add_subdirectory(engine)

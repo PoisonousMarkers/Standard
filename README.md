@@ -579,6 +579,18 @@ scene.bakedLighting = sd::BakedLighting::loadShared(sd::BakedLighting::pathForSc
 - **Capturing:** `Renderer::requestProbeCapture({position, size, id})` renders the scene into a cube map at the next frame, prefilters it and reads it back; `takeProbeCapture()` returns it with the request's `id` (`cancelProbeCapture()`). The editor's bake is a loop over these.
 - **Environment:** besides sky, sun, ambient and fog, `Environment` has `shadowDistance` (0 = the render settings' default) and `shadowSoftness` (a multiplier), saved per scene. `color::fromKelvin(k)` gives the colour of a black body at k kelvin.
 
+## Ray tracing and DLSS
+
+On Windows with Direct3D 12 and a DXR 1.1 GPU, `RenderSettings::rayTracing` ("Ray Tracing" in the render settings, off by default) lights the opaque scene by tracing rays: soft shadows from every light, bounce light, reflections and ambient occlusion, in place of the shadow maps, SSAO, SSR, the reflection probes and the baked light. `rtSamples` (paths per pixel) and `rtBounces` trade speed for quality. `AntiAliasing::DLSS` with `dlssMode` renders at a lower resolution and upscales (DLAA: full resolution, anti-aliasing only). With both on, DLSS Ray Reconstruction also removes the noise (`rayReconstruction`); otherwise a built-in filter does. Where something is missing the renderer falls back to the rasterizer or to TAA: `renderer.rayTracingSupported()` and `dlssSupported()` tell, and `RenderStats` says what was on.
+
+DLSS needs an RTX GPU and NVIDIA's SDK, which is not in this repository and must not be added to it. Accept its license and unpack [github.com/NVIDIA/DLSS](https://github.com/NVIDIA/DLSS) into `build/nvidia-dlss-<version>` (or set `SD_DLSS_SDK_DIR`), then configure again. Without it everything else builds the same. Read the license before shipping a game with it: it asks for attribution and for notice to NVIDIA before a commercial release.
+
+Command line, for any game: `--rt` / `--no-rt`, `--rt-samples N`, `--rt-bounces N`, `--dlss off|dlaa|quality|balanced|performance|ultra`, `--no-rr`, and `--benchmark S` (runs S seconds after a 3 s warm-up, logs the frame rate and quits; `--gpu-timing` adds the time of each pass).
+
+Limits: transparent meshes and particles are still rasterized and don't show up in reflections; grass receives ray traced light but casts no shadow; terrain is traced as a simplified mesh with averaged colours; normal maps are not used at the far end of a ray. Debug views and wireframe use the rasterizer.
+
+The code: `render/RayTracingD3D12.cpp` and `render/DlssNgx.cpp` record native Direct3D 12 commands into SDL's command buffers (`rhi/D3D12Interop.h`, through a few functions `cmake/SdlInterop.cmake` appends to SDL's source), `render/RendererRt.cpp` connects them to the frame, and `shaders/rt_*.hlsl` do the work.
+
 ## Scripting
 
 Gameplay can be written in [Luau](https://luau.org) (MIT; the VM and compiler are built into the engine, game code never sees a Luau header). Give an entity a `Script` component with the path of a `.luau` file in the assets folder:

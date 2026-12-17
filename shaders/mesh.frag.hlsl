@@ -2,7 +2,8 @@
 // Compiled twice: as the lit shader, and with PREPASS defined (prepass.frag.hlsl) to write
 // normals + roughness + metallic for SSAO and SSR. Variants: PROBE (probe.frag.hlsl),
 // TERRAIN (terrain*.frag.hlsl: the surface comes from terrain_surface.hlsli) and FOLIAGE
-// (foliage*.frag.hlsl: grass, lit the same from both sides).
+// (foliage*.frag.hlsl: grass, lit the same from both sides). GBUFFER (with PREPASS) also
+// writes albedo, emission and motion: what ray tracing and DLSS work from.
 #include "frame.hlsli"
 
 #ifdef TERRAIN
@@ -71,6 +72,9 @@ struct PSInput {
     nointerpolation float4 flags : TEXCOORD6;
     nointerpolation float4 variation : TEXCOORD7;
     nointerpolation float4 wet : TEXCOORD8;
+#ifdef SD_MOTION
+    float3 prevWorld : TEXCOORD9;
+#endif
     bool frontFace : SV_IsFrontFace;
 };
 
@@ -223,7 +227,29 @@ Surface readSurface(PSInput input) {
 struct PrepassOutput {
     float4 normals : SV_Target0;  // oct normal xy, roughness, metallic
     float depth : SV_Target1;     // device depth, readable by later passes
+#ifdef GBUFFER
+    float4 albedo : SV_Target2;   // rgb albedo, a baked occlusion
+    float4 emissive : SV_Target3; // rgb emitted light (the whole colour of an unlit surface), a = 1 unlit, 0.25 terrain,
+                                  // below 0: minus the radius the smooth normals bend with
+    float4 motion : SV_Target4;   // xy = last frame's uv - this frame's, zw = oct geometric normal
+#endif
 };
+
+#ifdef GBUFFER
+float gbufferKind(PSInput input) {
+#if defined(TERRAIN)
+    return 0.25;
+#elif defined(FOLIAGE)
+    return 0.0;
+#else
+    float3 n = normalize(input.normal);
+    float3 px = ddx(input.worldPos), py = ddy(input.worldPos), nx = ddx(n), ny = ddy(n);
+    float bend = dot(nx, nx) + dot(ny, ny);
+    float radius = sqrt((dot(px, px) + dot(py, py)) / max(bend, 1e-12));
+    return radius < 10.0 ? -radius : 0.0;
+#endif
+}
+#endif
 
 PrepassOutput main(PSInput input) {
 #ifdef TERRAIN
@@ -233,6 +259,23 @@ PrepassOutput main(PSInput input) {
     PrepassOutput o;
     o.normals = float4(encodeNormal(s.normal), s.roughness, s.metallic);
     o.depth = input.position.z;
+#ifdef GBUFFER
+    const bool unlit = input.emissive.w > 0.5;
+    o.albedo = float4(s.albedo, s.occlusion);
+    o.emissive = float4(unlit ? s.albedo + s.emissive : s.emissive, unlit ? 1.0 : gbufferKind(input));
+#ifdef SD_MOTION
+    float3 prevWorld = input.prevWorld;
+#else
+    float3 prevWorld = input.worldPos;
+#endif
+    float3 geometric = normalize(cross(ddy(input.worldPos), ddx(input.worldPos)));
+    if (dot(geometric, CameraPos.xyz - input.worldPos) < 0.0) geometric = -geometric;
+#ifdef FOLIAGE
+    geometric = s.normal;  // lit the same from both sides
+#endif
+    float2 uv = input.position.xy * RenderSize.zw - Jitter.xy;
+    o.motion = float4(projectToUv(prevWorld, PrevViewProj).xy - uv, encodeNormal(geometric));
+#endif
     return o;
 }
 

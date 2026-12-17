@@ -104,3 +104,30 @@ function(sd_add_shaders target)
   endforeach()
   add_custom_target(${target} ALL DEPENDS ${outputs})
 endfunction()
+
+# sd_add_native_shaders(<target> <name>.<stage> ...): shaders that only the native Direct3D 12
+# path uses (ray tracing, DLSS; see engine/src/rhi/D3D12Interop.h), so DXIL only. Compute
+# shaders are shader model 6.6. Nothing is built without dxc.
+function(sd_add_native_shaders target)
+  set(outputs)
+  if(SD_HAVE_DXIL)
+    file(GLOB _sd_sources ${SD_SHADER_SOURCE_DIR}/*.hlsl ${SD_SHADER_SOURCE_DIR}/*.hlsli)
+    foreach(name IN LISTS ARGN)
+      set(src ${SD_SHADER_SOURCE_DIR}/${name}.hlsl)
+      set(dxil ${SD_SHADER_OUTPUT_DIR}/${name}.dxil)
+      if(name MATCHES "\\.vert$")
+        set(flags -T vs_6_0)
+      elseif(name MATCHES "\\.frag$")
+        set(flags -T ps_6_0)
+      else()
+        set(flags -T cs_6_6 -HV 2021)
+      endif()
+      add_custom_command(OUTPUT ${dxil}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${SD_SHADER_OUTPUT_DIR}
+        COMMAND ${SD_DXC} ${flags} -E main -O3 -Fo ${dxil} ${src}
+        DEPENDS ${_sd_sources} VERBATIM)
+      list(APPEND outputs ${dxil})
+    endforeach()
+  endif()
+  add_custom_target(${target} ALL DEPENDS ${outputs})
+endfunction()

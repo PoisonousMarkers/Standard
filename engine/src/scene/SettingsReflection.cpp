@@ -100,7 +100,12 @@ const ComponentInfo& renderSettingsInfo() {
         i.name = "RenderSettings";
         ComponentBuilder<RenderSettings>(i)
             .field("Render Scale", &RenderSettings::renderScale, {.min = 0.5f, .max = 1, .speed = 0.005f})
-            .field("Anti-Aliasing", &RenderSettings::antiAliasing, enumNames({"None", "TAA"}))
+            .field("Anti-Aliasing", &RenderSettings::antiAliasing, enumNames({"None", "TAA", "DLSS"}))
+            .field("DLSS Mode", &RenderSettings::dlssMode, enumNames({"DLAA", "Quality", "Balanced", "Performance", "Ultra Performance"}))
+            .field("Ray Tracing", &RenderSettings::rayTracing)
+            .field("RT Samples", asInt(&RenderSettings::rtSamples), {.min = 1, .max = 16, .speed = 0.05f, .tooltip = "Light paths per pixel"})
+            .field("RT Bounces", asInt(&RenderSettings::rtBounces), {.min = 1, .max = 8, .speed = 0.05f})
+            .field("Ray Reconstruction", &RenderSettings::rayReconstruction, {.tooltip = "Denoise ray tracing with DLSS"})
             .field("Shadows", &RenderSettings::shadows)
             .field("Shadow Resolution", asInt(&RenderSettings::shadowResolution), {.min = 64, .max = 4096, .speed = 4, .tooltip = "Per cube face"})
             .field("Max Shadowed Lights", asInt(&RenderSettings::maxShadowedLights), {.min = 0, .max = 16, .speed = 0.05f})

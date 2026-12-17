@@ -165,7 +165,8 @@ void Renderer::updateFrameConstants() {
     fc.cascadeTexel = m_cascadeTexel;
     fc.cascadeDepth = m_cascadeDepth;
     for (u32 i = 0; i < kMaxCascades; ++i) fc.cascadeMatrices[i] = m_cascadeMatrices[i];
-    fc.skyParams = vec4(skyVisible() ? 1.0f : 0.0f, std::max(m_env.skyIntensity, 0.0f), std::max(m_env.skyHaze, 0.0f), 0.0f);
+    fc.skyParams = vec4(skyVisible() ? 1.0f : 0.0f, std::max(m_env.skyIntensity, 0.0f), std::max(m_env.skyHaze, 0.0f),
+                        m_settings.shadows && m_settings.sunShadows && m_env.sunShadows ? 1.0f : 0.0f);
     fc.groundColor = vec4(color::toLinear(m_env.groundColor), 0.0f);
     fc.contactParams = vec4(m_settings.contactShadows && !debugView ? 1.0f : 0.0f, 0.35f,
                             static_cast<float>(std::clamp(m_settings.contactShadowSteps, 2u, 32u)), 0.12f);
@@ -186,6 +187,7 @@ void Renderer::updateFrameConstants() {
         float slot = -1.0f;
         for (size_t s2 = 0; s2 < m_shadowSlots.size(); ++s2)
             if (m_shadowSlots[s2].light == static_cast<int>(i)) slot = static_cast<float>(s2);
+        if (!l.castShadows || !m_settings.shadows) slot = -2.0f; // ray tracing: no shadow at all, not just no map
         g.params = vec4(cosInner, slot, std::max(l.volumetric, 0.0f), std::max(l.sourceRadius, 0.0f));
     }
     std::memcpy(m_frameData, &fc, sizeof(fc));
@@ -525,7 +527,7 @@ void Renderer::prefilterProbe(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* raw, SD
 // 2. Depth + normals (+ readable depth copy).
 void Renderer::passPrepass(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque) {
     SD_PROFILE_SCOPE("Prepass");
-    SDL_GPUColorTargetInfo ci[2]{};
+    SDL_GPUColorTargetInfo ci[5]{};
     ci[0].texture = m_normals.texture;
     ci[0].clear_color = {0, 0, 1, 0};
     ci[0].load_op = SDL_GPU_LOADOP_CLEAR;
@@ -534,6 +536,14 @@ void Renderer::passPrepass(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& 
     ci[1].clear_color = {1, 1, 1, 1};
     ci[1].load_op = SDL_GPU_LOADOP_CLEAR;
     ci[1].store_op = SDL_GPU_STOREOP_STORE;
+    if (m_gbufferOn) { // ray tracing, DLSS
+        const Target* extra[3] = {&m_gAlbedo, &m_gEmissive, &m_gMotion};
+        for (int i = 0; i < 3; ++i) {
+            ci[2 + i].texture = extra[i]->texture;
+            ci[2 + i].load_op = SDL_GPU_LOADOP_CLEAR;
+            ci[2 + i].store_op = SDL_GPU_STOREOP_STORE;
+        }
+    }
     SDL_GPUDepthStencilTargetInfo d{};
     d.texture = m_depth.texture;
     d.clear_depth = 1.0f;
@@ -541,10 +551,10 @@ void Renderer::passPrepass(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& 
     d.store_op = SDL_GPU_STOREOP_STORE;
     d.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
     d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
-    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, ci, 2, &d);
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, ci, m_gbufferOn ? 5 : 2, &d);
     if (!m_terrain->empty()) {
         TerrainRenderer::PassInfo ti;
-        ti.pass = TerrainRenderer::Pass::Prepass;
+        ti.pass = m_gbufferOn ? TerrainRenderer::Pass::GBuffer : TerrainRenderer::Pass::Prepass;
         ti.viewProj = m_viewProj;
         ti.viewPosition = m_camera.position;
         ti.frame = m_frameData;
@@ -556,9 +566,12 @@ void Renderer::passPrepass(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& 
         std::vector<Batch> visible;
         for (const Batch& b : opaque)
             if (boxInFrustum(planes, b.worldBounds)) visible.push_back(b);
-        SDL_BindGPUGraphicsPipeline(pass, m_prepassPipeline);
-        SDL_BindGPUVertexStorageBuffers(pass, 0, &m_instanceBuffer, 1);
-        drawBatches(pass, cmd, visible, m_viewProj, true, 0, {m_prepassPipeline, m_skinnedPrepassPipeline});
+        const MeshPipelines pipelines = m_gbufferOn ? MeshPipelines{m_gbufferPipeline, m_skinnedGbufferPipeline, true}
+                                                    : MeshPipelines{m_prepassPipeline, m_skinnedPrepassPipeline};
+        SDL_BindGPUGraphicsPipeline(pass, pipelines.base);
+        bindMeshBuffers(pass, false, pipelines.motion);
+        if (m_gbufferOn) SDL_PushGPUFragmentUniformData(cmd, 0, m_frameData, m_frameDataSize);
+        drawBatches(pass, cmd, visible, m_viewProj, true, 0, pipelines);
     }
     SDL_EndGPURenderPass(pass);
 }
@@ -584,12 +597,13 @@ void Renderer::drawSky(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const
 void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque,
                             const std::vector<Batch>& transparent, int part) {
     SD_PROFILE_SCOPE("Lighting");
-    const bool drawOpaque = part != 2, drawTransparent = part != 1;
+    const bool first = part != 2;
+    const bool drawOpaque = first && part != 3, drawTransparent = part == 0 || part == 2;
     vec3 clear = color::toLinear(m_env.clearColor);
     SDL_GPUColorTargetInfo ci{};
     ci.texture = m_hdr.texture;
     ci.clear_color = {clear.r, clear.g, clear.b, 1.0f};
-    ci.load_op = drawOpaque ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
+    ci.load_op = first ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
     ci.store_op = SDL_GPU_STOREOP_STORE;
     SDL_GPUDepthStencilTargetInfo d{};
     d.texture = m_depth.texture;
@@ -598,7 +612,7 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
     d.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
     d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &ci, 1, &d);
-    if (drawOpaque) drawSky(pass, cmd, m_frameData, m_frameDataSize);
+    if (first) drawSky(pass, cmd, m_frameData, m_frameDataSize);
     const bool wireframe = m_settings.wireframe && m_wireframePipeline && m_skinnedWireframePipeline;
     if (drawOpaque && !m_terrain->empty()) {
         SDL_GPUTextureSamplerBinding shared[8] = {
@@ -739,8 +753,13 @@ void Renderer::passTemporal(SDL_GPUCommandBuffer* cmd) {
 // 7. Motion blur and depth of field.
 void Renderer::passCameraEffects(SDL_GPUCommandBuffer* cmd) {
     if (!m_settings.motionBlur && !m_settings.depthOfField) return;
-    fullscreen(cmd, m_cameraFxPipeline, m_post, {m_resolved->texture, m_sceneDepth.texture}, m_frameData,
-               m_frameDataSize, 0, false, {m_linearClamp, m_pointClamp});
+    FrameConstants fc; // sizes in pixels are those of the image it works on (larger after DLSS)
+    std::memcpy(&fc, m_frameData, sizeof(fc));
+    const float scale = static_cast<float>(m_post.height) / static_cast<float>(m_rh);
+    fc.renderSize = vec4(static_cast<float>(m_post.width), static_cast<float>(m_post.height), 1.0f / m_post.width, 1.0f / m_post.height);
+    fc.depthOfField.y *= scale;
+    fc.depthOfField.z *= scale;
+    fullscreen(cmd, m_cameraFxPipeline, m_post, {m_resolved->texture, m_sceneDepth.texture}, &fc, sizeof(fc), 0, false, {m_linearClamp, m_pointClamp});
     m_resolved = &m_post;
 }
 
@@ -801,7 +820,7 @@ void Renderer::passComposite(SDL_GPUCommandBuffer* cmd) {
     u.lift = vec4(pp.lift, rs.vignette ? pp.vignette : 0.0f);
     u.gamma = vec4(pp.gamma, rs.filmGrain ? pp.filmGrain : 0.0f);
     u.gain = vec4(pp.gain, rs.chromaticAberration ? pp.chromaticAberration : 0.0f);
-    u.shadowTint = vec4(pp.shadowTint, rs.antiAliasing == AntiAliasing::TAA ? pp.sharpen : 0.0f);
+    u.shadowTint = vec4(pp.shadowTint, rs.antiAliasing == AntiAliasing::TAA ? pp.sharpen : (m_dlssOn ? pp.sharpen * 0.5f : 0.0f));
     u.highlightTint = vec4(pp.highlightTint, static_cast<float>(m_time));
     u.output = vec4(m_shaderGamma ? 1.0f : 0.0f, static_cast<float>(m_frameIndex % 4096), 1.0f / m_resolved->width,
                     1.0f / m_resolved->height);

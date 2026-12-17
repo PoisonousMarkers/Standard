@@ -4,6 +4,7 @@
 #include "core/Profile.h"
 #include "render/Color.h"
 #include "render/Model.h"
+#include "render/RayTracing.h"
 #include "rhi/GpuDevice.h"
 #include "terrain/TerrainAssets.h"
 #include <SDL3/SDL.h>
@@ -199,6 +200,29 @@ TerrainRenderer::TerrainRenderer(Renderer& renderer) : m_renderer(renderer), m_d
         grass.vertex_input_state.num_vertex_attributes = 3;
         grass.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
         m_grassPrepass = SDL_CreateGPUGraphicsPipeline(m_device, &grass);
+
+        // The prepass of ray tracing and DLSS (Renderer::createPipelines).
+        if (RayTracer::possible(device)) {
+            SDL_GPUShader* gbufferFS = device.loadShader({"terrain_gbuffer", SDL_GPU_SHADERSTAGE_FRAGMENT, 5, 3, 0, 0});
+            SDL_GPUShader* grassGbufferFS = device.loadShader({"foliage_gbuffer", SDL_GPU_SHADERSTAGE_FRAGMENT, 5, 1, 0, 0});
+            if (gbufferFS && grassGbufferFS) {
+                SDL_GPUColorTargetDescription targets[5]{};
+                for (int i = 0; i < 5; ++i) targets[i].format = Renderer::kGbufferFormats[i];
+                SDL_GPUGraphicsPipelineCreateInfo gb = prepass;
+                gb.fragment_shader = gbufferFS;
+                gb.target_info.color_target_descriptions = targets;
+                gb.target_info.num_color_targets = 5;
+                m_gbuffer = SDL_CreateGPUGraphicsPipeline(m_device, &gb);
+                gb = grass;
+                gb.fragment_shader = grassGbufferFS;
+                gb.target_info.color_target_descriptions = targets;
+                gb.target_info.num_color_targets = 5;
+                m_grassGbuffer = SDL_CreateGPUGraphicsPipeline(m_device, &gb);
+                if (!m_gbuffer || !m_grassGbuffer) SD_WARN("Terrain G-buffer pipelines failed: {}", SDL_GetError());
+            }
+            if (gbufferFS) SDL_ReleaseGPUShader(m_device, gbufferFS);
+            if (grassGbufferFS) SDL_ReleaseGPUShader(m_device, grassGbufferFS);
+        }
         grass.fragment_shader = grassFS;
         grass.depth_stencil_state.enable_depth_write = false;
         grass.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
@@ -239,7 +263,7 @@ TerrainRenderer::~TerrainRenderer() {
     m_gpu.clear();
     m_foliageMeshes.clear();
     m_grassMesh.reset();
-    for (SDL_GPUGraphicsPipeline* p : {m_prepass, m_lit, m_wireframe, m_probe, m_sunShadow, m_pointShadow, m_grassPrepass, m_grassLit})
+    for (SDL_GPUGraphicsPipeline* p : {m_prepass, m_gbuffer, m_grassGbuffer, m_lit, m_wireframe, m_probe, m_sunShadow, m_pointShadow, m_grassPrepass, m_grassLit})
         if (p) SDL_ReleaseGPUGraphicsPipeline(m_device, p);
     if (m_patchVertices) SDL_ReleaseGPUBuffer(m_device, m_patchVertices);
     if (m_patchIndices) SDL_ReleaseGPUBuffer(m_device, m_patchIndices);
@@ -500,11 +524,12 @@ void TerrainRenderer::buildLayers(SDL_GPUCopyPass* copy, Gpu& gpu, const Terrain
         out = terrain::resizeImage(*decoded, size, size);
         return true;
     };
-    auto uploadChain = [&](SDL_GPUTexture* texture, u32 layer, Image image) {
+    auto uploadChain = [&](SDL_GPUTexture* texture, u32 layer, Image image) { // returns the last level's texel
         for (u32 level = 0; level < levels; ++level) {
             uploadTexture(copy, texture, layer, level, 0, 0, image.width, image.height, image.pixels.data(), static_cast<u32>(image.pixels.size()));
             if (image.width > 1) image = terrain::halveImage(image);
         }
+        return color::toLinear(vec3(image.pixels[0], image.pixels[1], image.pixels[2]) / 255.0f);
     };
     // Every array layer gets something, so no sample ever reads undefined memory.
     for (u32 i = 0; i < kLayers; ++i) {
@@ -540,7 +565,7 @@ void TerrainRenderer::buildLayers(SDL_GPUCopyPass* copy, Gpu& gpu, const Terrain
         }
         if (!haveAlbedo) albedo = solid(255, 255, 255, 128);
         if (!haveNormal) normal = solid(128, 128, 255, 255);
-        uploadChain(gpu.albedo, i, std::move(albedo));
+        gpu.layerMean[i] = uploadChain(gpu.albedo, i, std::move(albedo));
         uploadChain(gpu.normal, i, std::move(normal));
     }
 }
@@ -667,6 +692,7 @@ void TerrainRenderer::draw(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, c
     SDL_GPUGraphicsPipeline* pipeline = nullptr;
     switch (info.pass) {
     case Pass::Prepass: pipeline = m_prepass; break;
+    case Pass::GBuffer: pipeline = m_gbuffer; break;
     case Pass::Lit: pipeline = info.wireframe && m_wireframe ? m_wireframe : m_lit; break;
     case Pass::Probe: pipeline = m_probe; break;
     case Pass::SunShadow: pipeline = m_sunShadow; break;
@@ -738,11 +764,85 @@ void TerrainRenderer::draw(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, c
             else if (info.pass == Pass::Probe) m_renderer.m_stats.probeDraws++;
         }
     }
-    if ((info.pass == Pass::Prepass || info.pass == Pass::Lit) && !info.wireframe) drawGrass(pass, cmd, info);
+    if ((info.pass == Pass::Prepass || info.pass == Pass::GBuffer || info.pass == Pass::Lit) && !info.wireframe) drawGrass(pass, cmd, info);
+}
+
+void TerrainRenderer::addRtInstances(std::vector<RtInstance>& out) {
+    constexpr int kMaxSide = 512; // quads
+    for (const Draw& d : m_draws) {
+        const TerrainData& data = *d.data;
+        Gpu& gpu = gpuFor(d.data);
+        if (!gpu.albedo) continue; // its first frame: prepare() loads the layers later in it
+        std::string layers = gpu.layerKey;
+        for (const TerrainLayer& l : d.settings.layers)
+            layers += "|" + std::to_string(l.color.r) + "," + std::to_string(l.color.g) + "," + std::to_string(l.color.b);
+        const int step = std::max(1, (data.resolution() - 1) / kMaxSide);
+        const int side = (data.resolution() - 1) / step + 1; // samples
+        const vec2 cell = data.cellSize() * static_cast<float>(step);
+        const bool wait = data.editing() && gpu.rtMesh;
+        if (!gpu.rtMesh || (!wait && (gpu.rtLayout != data.layoutRevision() || gpu.rtHeight != data.revision(TerrainChannel::Height)))) {
+            SD_PROFILE_SCOPE("Terrain ray tracing mesh");
+            MeshData mesh;
+            mesh.vertices.reserve(static_cast<size_t>(side) * static_cast<size_t>(side));
+            for (int z = 0; z < side; ++z)
+                for (int x = 0; x < side; ++x) {
+                    const vec2 p = vec2(static_cast<float>(x), static_cast<float>(z)) * cell;
+                    mesh.vertices.push_back({vec3(p.x, data.sampleHeight(x * step, z * step), p.y), data.normal(p.x, p.y),
+                                             (vec2(static_cast<float>(x), static_cast<float>(z)) + 0.5f) / static_cast<float>(side)});
+                }
+            // The diagonals of the drawn patches (terrain::patchIndices): fans around every second vertex.
+            auto vertex = [&](int x, int z) { return static_cast<u32>(z * side + x); };
+            mesh.indices.reserve(static_cast<size_t>(side) * static_cast<size_t>(side) * 6);
+            for (int z = 0; z + 2 < side; z += 2)
+                for (int x = 0; x + 2 < side; x += 2) {
+                    const u32 ring[8] = {vertex(x, z),         vertex(x, z + 1),     vertex(x, z + 2), vertex(x + 1, z + 2),
+                                         vertex(x + 2, z + 2), vertex(x + 2, z + 1), vertex(x + 2, z), vertex(x + 1, z)};
+                    for (int i = 0; i < 8; ++i) mesh.indices.insert(mesh.indices.end(), {vertex(x + 1, z + 1), ring[i], ring[(i + 1) % 8]});
+                }
+            gpu.rtMesh = m_renderer.createMesh(mesh);
+            gpu.rtLayout = data.layoutRevision();
+            gpu.rtHeight = data.revision(TerrainChannel::Height);
+        }
+        if (!gpu.rtAlbedo || (!wait && (gpu.rtSplat != data.revision(TerrainChannel::Splat) || gpu.rtLayers != layers))) {
+            SD_PROFILE_SCOPE("Terrain ray tracing colours");
+            std::array<vec3, kLayers> colors{};
+            for (u32 i = 0; i < kLayers; ++i)
+                colors[i] = gpu.layerMean[i] * (i < d.settings.layers.size() ? color::toLinear(d.settings.layers[i].color) : vec3(1.0f));
+            Image image;
+            image.width = image.height = static_cast<u32>(side);
+            image.pixels.resize(static_cast<size_t>(side) * static_cast<size_t>(side) * 4);
+            for (int z = 0; z < side; ++z)
+                for (int x = 0; x < side; ++x) {
+                    const u8* w = data.splat(x * step, z * step);
+                    vec3 c(0.0f);
+                    for (u32 i = 0; i < kLayers; ++i) c += colors[i] * (static_cast<float>(w[i]) / 255.0f);
+                    u8* texel = &image.pixels[(static_cast<size_t>(z) * static_cast<size_t>(side) + static_cast<size_t>(x)) * 4];
+                    for (int k = 0; k < 3; ++k) {
+                        const float l = std::clamp(c[k], 0.0f, 1.0f);
+                        const float s = l <= 0.0031308f ? l * 12.92f : 1.055f * std::pow(l, 1.0f / 2.4f) - 0.055f;
+                        texel[k] = static_cast<u8>(s * 255.0f + 0.5f);
+                    }
+                    texel[3] = 255;
+                }
+            gpu.rtAlbedo = m_renderer.createTexture(image);
+            gpu.rtSplat = data.revision(TerrainChannel::Splat);
+            gpu.rtLayers = std::move(layers);
+        }
+        if (!gpu.rtMesh || !gpu.rtAlbedo) continue;
+        RtInstance r;
+        r.mesh = gpu.rtMesh.get();
+        r.model = glm::translate(mat4(1.0f), d.origin);
+        r.albedoMap = gpu.rtAlbedo->handle();
+        r.roughness = 0.9f;
+        r.ground = true;
+        r.castShadows = d.settings.castShadows;
+        out.push_back(r);
+    }
 }
 
 void TerrainRenderer::drawGrass(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const PassInfo& info) {
-    if (!m_grassMesh || !m_grassLit || !m_grassPrepass) return;
+    SDL_GPUGraphicsPipeline* pipeline = info.pass == Pass::Prepass ? m_grassPrepass : info.pass == Pass::GBuffer ? m_grassGbuffer : m_grassLit;
+    if (!m_grassMesh || !pipeline) return;
     const auto planes = frustumPlanes(info.viewProj);
     bool bound = false;
     for (const Draw& d : m_draws) {
@@ -757,7 +857,7 @@ void TerrainRenderer::drawGrass(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* c
             box.max += d.origin;
             if (distanceToBox(box, info.viewPosition) > layer.cullDistance || !boxInFrustum(planes, box)) continue;
             if (!bound) {
-                SDL_BindGPUGraphicsPipeline(pass, info.pass == Pass::Prepass ? m_grassPrepass : m_grassLit);
+                SDL_BindGPUGraphicsPipeline(pass, pipeline);
                 const SDL_GPUTexture* white = m_renderer.m_white->handle();
                 SDL_GPUTextureSamplerBinding tex[5];
                 for (SDL_GPUTextureSamplerBinding& t : tex) t = {const_cast<SDL_GPUTexture*>(white), m_renderer.m_sampler};

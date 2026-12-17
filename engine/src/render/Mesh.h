@@ -57,6 +57,8 @@ public:
     SDL_GPUBuffer* vertexBuffer() const { return m_vertexBuffer; }
     SDL_GPUBuffer* indexBuffer() const { return m_indexBuffer; }
     u32 indexCount() const { return m_indexCount; }
+    u32 vertexCount() const { return m_vertexCount; }
+    u64 id() const { return m_id; } // never reused, unlike the address
     const AABB& bounds() const { return m_bounds; }
 
     // Skinned meshes carry a second vertex buffer (SkinVertex) and are drawn with
@@ -73,6 +75,8 @@ private:
     SDL_GPUBuffer* m_indexBuffer = nullptr;
     SDL_GPUBuffer* m_skinBuffer = nullptr;
     u32 m_indexCount = 0;
+    u32 m_vertexCount = 0;
+    u64 m_id = 0;
     AABB m_bounds;
     std::vector<AABB> m_jointBounds;
 };
