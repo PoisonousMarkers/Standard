@@ -339,6 +339,13 @@ function Econ.canDawn()
     return big.ge(Econ.pendingEmbers(), 1)
 end
 
+-- Whether a Dawn now at least doubles the Ember brightness (the UI's "worth it" mark).
+function Econ.dawnWorthIt()
+    local pending = Econ.pendingEmbers()
+    local now = Econ.emberMult()
+    return big.ge(Econ.emberMult(store.S.embers + pending), now * 2)
+end
+
 -- Run Glow needed for one more Ember than `pending`:
 -- threshold * ((pending + 1) / (k * gainMult)) ^ (1 / exponent).
 function Econ.nextEmberAt(pending)

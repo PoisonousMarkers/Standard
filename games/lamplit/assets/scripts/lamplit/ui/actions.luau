@@ -113,13 +113,14 @@ function Actions.askDawn()
     local pending = Econ.pendingEmbers()
     Kit.confirm(
         "Call the Dawn?",
-        "Lamps, this night's upgrades and all Glow go out. You gain <color=#ff7a45><b>"
+        "Glow, lamps and this night's upgrades go out. Embers, Ember upgrades and stats stay.\nYou gain <color=#ff7a45><b>"
             .. Kit.embers(pending)
             .. "</b></color>: brightness x"
             .. Kit.N(Econ.emberMult())
             .. " → x"
             .. Kit.N(Econ.emberMult(S.embers + pending))
-            .. ".",
+            .. "."
+            .. (if Econ.dawnWorthIt() then "" else "\n<color=#8d96aa>A longer night would give more.</color>"),
         "Call the Dawn",
         function()
             local ok, g = Econ.dawn()

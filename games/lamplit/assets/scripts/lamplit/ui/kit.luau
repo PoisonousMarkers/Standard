@@ -47,10 +47,20 @@ function Kit.N(n)
     return fmt.number(n, S and S.notation or "short")
 end
 
+-- An amount of Glow, a price or a count: whole below a million ("97", not "97.8", so the
+-- big number doesn't flicker through decimals); rates and multipliers use Kit.N.
+function Kit.A(n)
+    local b = big(n)
+    if big.lt(b, 1e6) then
+        b = b:floor()
+    end
+    return Kit.N(b)
+end
+
 -- "1 Ember", "2 Embers", "1.5K Embers".
 function Kit.embers(n)
     n = big(n)
-    return Kit.N(n) .. (big.eq(n, 1) and " Ember" or " Embers")
+    return Kit.A(n) .. (big.eq(n, 1) and " Ember" or " Embers")
 end
 
 -- "a Candle Shelf", "an Oil Lamp".
@@ -74,6 +84,11 @@ function Kit.setEnabled(id, on)
         enabledCache[id] = on
         Kit.UI[id]:setEnabled(on)
     end
+end
+
+-- Whether a widget was last set enabled (what the player sees).
+function Kit.enabled(id)
+    return enabledCache[id] ~= false
 end
 
 function Kit.setShown(id, on)
@@ -122,9 +137,22 @@ function Kit.confirm(title, body, okText, action)
     UI.confirmTitle:setText(title)
     UI.confirmBody:setText(body)
     UI.confirmOk:setText(okText)
+    UI.confirmCancel:setVisible(true)
     Kit.confirmAction = action
     UI.confirm:show("fade", 0.15)
-    UI.confirmCancel:focus()
+    UI.confirmCancel:focus() -- the safe choice for Enter / Space
+end
+
+-- A message with one OK button (the confirmation dialog without Cancel).
+function Kit.notice(title, body)
+    local UI = Kit.UI
+    UI.confirmTitle:setText(title)
+    UI.confirmBody:setText(body)
+    UI.confirmOk:setText("OK")
+    UI.confirmCancel:setVisible(false)
+    Kit.confirmAction = nil
+    UI.confirm:show("fade", 0.15)
+    UI.confirmOk:focus()
 end
 
 -- A row of buttons where one is selected (tabs, buy amount, notation).

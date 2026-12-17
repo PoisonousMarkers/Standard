@@ -148,6 +148,21 @@ local function tabButton(name, label, iconName)
         children = {
             icon(iconName, 26),
             W("label", { id = "tab_" .. name .. "_label", text = label, fontSize = 20, bold = true }),
+            -- Something new on the tab: an upgrade to buy, a Dawn worth calling.
+            W("label", {
+                id = "tab_" .. name .. "_badge",
+                text = "",
+                fontSize = 15,
+                bold = true,
+                color = "#1a1206",
+                background = C.ember,
+                radius = 9,
+                padding = { 6, 1 },
+                anchor = "topright", -- over the button's corner, out of the row
+                offset = { 6, -6 },
+                visible = false,
+                blocksInput = false,
+            }),
         },
     })
 end
@@ -276,7 +291,7 @@ function Build.buildUi()
                 anchor = "topleft",
                 offset = { 28, 26 },
                 padding = { 30, 18, 34, 22 },
-                minWidth = 470,
+                minWidth = 560, -- room for the Glow to grow without the panel jumping
                 children = {
                     W("node", {
                         direction = "row",
@@ -309,10 +324,12 @@ function Build.buildUi()
                             W("label", { id = "embersHud", text = "", fontSize = 20, color = C.ember }),
                         },
                     }),
+                    -- What to do next, for a new player (ui/refresh.luau: hint).
+                    W("label", { id = "hint", text = "", fontSize = 20, color = C.amberSoft, width = 496, margin = { 0, 12, 0, 0 }, visible = false }),
                 },
             }),
-            -- Strike button, bottom left, with the "+X" that floats up from it.
-            W("label", { id = "strikeFloat", anchor = "bottomleft", offset = { 60, -150 }, text = "", fontSize = 30, bold = true, color = C.amber, visible = false }),
+            -- Strike button, bottom left, with the "+X" that floats up from it (after it, so
+            -- it is drawn over it while it slides up).
             W("button", {
                 id = "strike",
                 anchor = "bottomleft",
@@ -326,7 +343,22 @@ function Build.buildUi()
                 onClick = Actions.strike,
                 children = { icon("strike", 66, { anchor = "left", offset = { -74, 0 } }) },
             }),
-            W("label", { id = "toast", anchor = "bottom", offset = { -380, -48 }, text = "", fontSize = 22, color = C.amberSoft, visible = false }),
+            W("label", { id = "strikeFloat", anchor = "bottomleft", offset = { 64, -152 }, text = "", fontSize = 32, bold = true, color = C.amber, visible = false, blocksInput = false }),
+            W("label", {
+                id = "toast",
+                anchor = "bottomleft",
+                offset = { 470, -52 },
+                text = "",
+                fontSize = 22,
+                color = C.amberSoft,
+                background = "#0a1020e0",
+                borderColor = "#ffb34760",
+                borderWidth = 1,
+                radius = 10,
+                padding = { 16, 8 },
+                visible = false,
+                blocksInput = false,
+            }),
             -- Side panel with the tabs.
             W("node", {
                 anchor = "topright",
@@ -409,7 +441,7 @@ function Build.buildUi()
                                 children = {
                                     heading("Dawn"),
                                     W("label", {
-                                        text = "When the night grows long, call the Dawn: the lamps go out and the night's Glow cools into <color=#ff7a45><b>Embers</b></color>. Every unspent Ember makes all lamps brighter, for good.",
+                                        text = "When the night grows long, call the Dawn: Glow, lamps and this night's upgrades go out, and the night's Glow cools into <color=#ff7a45><b>Embers</b></color>. Embers, Ember upgrades and your stats stay, and every unspent Ember makes all lamps brighter, for good.",
                                         fontSize = 19,
                                         color = C.dim,
                                     }),
@@ -436,6 +468,7 @@ function Build.buildUi()
                                         },
                                     }),
                                     W("label", { id = "dawnRun", text = "", fontSize = 18, color = C.dim, textAlign = "center" }),
+                                    W("label", { id = "dawnTip", text = "", fontSize = 18, color = C.amberSoft, textAlign = "center", visible = false }),
                                     W("button", {
                                         id = "dawnBtn",
                                         text = "Call the Dawn",
