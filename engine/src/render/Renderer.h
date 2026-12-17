@@ -829,6 +829,14 @@ private:
     u32 m_prevInstanceCapacity = 0;
     SDL_GPUBuffer* m_prevJointBuffer = nullptr;
     u32 m_prevJointCapacity = 0;
+    // Auto focus: the depth of a small patch in the middle of the picture, read back a few frames later.
+    static constexpr u32 kFocusPatch = 17, kFocusFrames = 4;
+    void passFocusReadback(SDL_GPUCommandBuffer* cmd);
+    float autoFocusDistance(); // smoothed; call once per frame
+    SDL_GPUTransferBuffer* m_focusDownload[kFocusFrames] = {};
+    u32 m_focusReads = 0;      // how many patches were copied in a row
+    float m_focus = 0.0f;      // dioptres (1 / metres), which is how a lens moves; < 0 = none yet
+
     SDL_GPUTransferBuffer* m_motionUpload = nullptr;
     u32 m_motionUploadCapacity = 0;
     std::vector<RtInstance> m_rtInstances;

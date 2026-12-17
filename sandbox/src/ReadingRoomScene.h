@@ -62,6 +62,8 @@ private:
     bool m_frozen = false; // a fixed frame for captures
     bool m_evening = false;
     bool m_showHelp = true;
+    bool m_holdZoom = false;   // for captures
+    float m_zoom = 0.0f;       // 0 .. 1, walking around
     float m_time = 0.0f;
 
     Material m_oak, m_walnut, m_marble, m_plaster, m_trim, m_brass, m_rug, m_linen, m_iron;

@@ -189,6 +189,7 @@ struct PostProcess {
     // --- Camera ---
     float motionBlur = 0.5f;        // shutter fraction (0.5 = 180 degree shutter)
     float focusDistance = 3.0f;     // metres (depth of field)
+    bool autoFocus = false;         // focus on what is in the middle of the picture instead
     float aperture = 2.8f;          // f-stop; smaller = blurrier background
     float focalLength = 35.0f;      // mm, for the DoF circle of confusion
 };

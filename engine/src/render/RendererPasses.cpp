@@ -7,6 +7,7 @@
 #include "rhi/GpuDevice.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -150,7 +151,7 @@ void Renderer::updateFrameConstants() {
     const float apertureDiameter = f / std::max(pp.aperture, 0.5f);
     const float sensorHeight = 0.024f;
     const float pxPerMetre = static_cast<float>(m_rh) / sensorHeight;
-    const float s = std::max(pp.focusDistance, f * 1.1f);
+    const float s = std::max(pp.autoFocus && m_settings.depthOfField ? autoFocusDistance() : pp.focusDistance, f * 1.1f);
     const float cocScale = apertureDiameter * f * s / (s - f) * pxPerMetre * 0.5f;
     fc.depthOfField = vec4(s, cocScale, 12.0f * m_rh / 1080.0f, m_settings.depthOfField ? 1.0f : 0.0f);
     writeProbeConstants(&fc);
@@ -751,6 +752,56 @@ void Renderer::passTemporal(SDL_GPUCommandBuffer* cmd) {
 }
 
 // 7. Motion blur and depth of field.
+void Renderer::passFocusReadback(SDL_GPUCommandBuffer* cmd) {
+    if (!m_env.post.autoFocus || !m_settings.depthOfField || m_rw < kFocusPatch || m_rh < kFocusPatch) {
+        m_focusReads = 0;
+        return;
+    }
+    SDL_GPUTransferBuffer*& buffer = m_focusDownload[m_focusReads % kFocusFrames];
+    if (!buffer) {
+        SDL_GPUTransferBufferCreateInfo info{};
+        info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
+        info.size = 256 * kFocusPatch; // rows of 256 bytes: what Direct3D 12 copies without a detour
+        buffer = SDL_CreateGPUTransferBuffer(m_device.handle(), &info);
+        if (!buffer) return;
+    }
+    SDL_GPUTextureRegion region{};
+    region.texture = m_sceneDepth.texture;
+    region.x = (m_rw - kFocusPatch) / 2;
+    region.y = (m_rh - kFocusPatch) / 2;
+    region.w = region.h = kFocusPatch;
+    region.d = 1;
+    SDL_GPUTextureTransferInfo to{};
+    to.transfer_buffer = buffer;
+    to.pixels_per_row = 64;
+    to.rows_per_layer = kFocusPatch;
+    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    SDL_DownloadFromGPUTexture(copy, &region, &to);
+    SDL_EndGPUCopyPass(copy);
+    m_focusReads++;
+}
+
+float Renderer::autoFocusDistance() {
+    if (m_focusReads < kFocusFrames) { // the oldest copy isn't there yet
+        if (m_focusReads == 0) m_focus = -1.0f;
+        return m_focus > 0.0f ? 1.0f / m_focus : m_env.post.focusDistance;
+    }
+    // At most 3 frames are in flight, so the GPU is done with the oldest of the four.
+    SDL_GPUTransferBuffer* buffer = m_focusDownload[m_focusReads % kFocusFrames];
+    if (const auto* rows = static_cast<const float*>(SDL_MapGPUTransferBuffer(m_device.handle(), buffer, false))) {
+        std::array<float, kFocusPatch * kFocusPatch> depth;
+        for (u32 y = 0; y < kFocusPatch; ++y) std::copy_n(rows + y * 64, kFocusPatch, depth.data() + y * kFocusPatch);
+        SDL_UnmapGPUTransferBuffer(m_device.handle(), buffer);
+        // Something thin in front counts: focus on it once it covers a fifth of the patch.
+        const auto near = depth.begin() + depth.size() / 5;
+        std::nth_element(depth.begin(), near, depth.end());
+        const float distance = std::clamp(m_proj[3][2] / std::min(*near + m_proj[2][2], -1e-6f), 0.05f, 1000.0f);
+        const float target = 1.0f / distance;
+        m_focus = m_focus > 0.0f ? glm::mix(target, m_focus, std::exp(-8.0f * m_deltaTime)) : target;
+    }
+    return m_focus > 0.0f ? 1.0f / m_focus : m_env.post.focusDistance;
+}
+
 void Renderer::passCameraEffects(SDL_GPUCommandBuffer* cmd) {
     if (!m_settings.depthOfField) m_dofCocReady = false;
     if (!m_settings.motionBlur && !m_settings.depthOfField) return;

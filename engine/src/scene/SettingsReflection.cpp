@@ -87,6 +87,7 @@ const ComponentInfo& postProcessInfo() {
             .field("Sharpen", &PostProcess::sharpen, {.min = 0, .max = 2, .speed = 0.005f})
             .field("Motion Blur", &PostProcess::motionBlur, {.min = 0, .max = 1, .speed = 0.005f, .tooltip = "Shutter fraction (0.5 = 180 degrees)"})
             .field("Focus Distance", &PostProcess::focusDistance, {.min = 0.01f, .max = 1000, .speed = 0.02f, .tooltip = "Metres (depth of field)"})
+            .field("Auto Focus", &PostProcess::autoFocus, {.tooltip = "Focus on what is in the middle of the picture instead of at Focus Distance"})
             .field("Aperture", &PostProcess::aperture, {.min = 0.5f, .max = 32, .speed = 0.02f, .tooltip = "f-stop; smaller = blurrier background"})
             .field("Focal Length", &PostProcess::focalLength, {.min = 8, .max = 300, .speed = 0.1f, .tooltip = "mm"});
         return i;

@@ -2,6 +2,7 @@
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <filesystem>
 #include <random>
 
@@ -499,11 +500,12 @@ void ReadingRoomScene::furnish() {
     const float deck = desk ? 0.772f : 0.818f;
     if (desk) solid(console + vec3(0, 0.39f, 0), {0.78f, 0.78f, 1.52f});
     else buildConsole(console);
-    const float lampZ = desk ? -0.55f : -0.75f;
-    prop("book_encyclopedia_set_01", console + vec3(0.06f, deck, 0.42f), -90.0f);
-    if (!hasOwn("armillary_sphere") || !prop("armillary_sphere", console + vec3(0.02f, deck, -0.02f), -70.0f, 0.9f))
+    prop("book_encyclopedia_set_01", console + vec3(0.06f, deck, desk ? 0.2f : 0.42f), -90.0f);
+    if (!hasOwn("armillary_sphere") || !prop("armillary_sphere", console + vec3(0.02f, deck, -0.13f), -70.0f, 0.9f))
         prop("tea_set_01", console + vec3(0, deck, -0.12f), -90.0f, 0.85f);
-    prop("desk_lamp_arm_01", console + vec3(0.02f, deck + 0.09f, lampZ), -60.0f, 0.8f);
+    // Its clamp grips the end of the desk top; the console has nothing it fits.
+    if (desk) prop("desk_lamp_arm_01", console + vec3(0.12f, deck - 0.002f, -0.735f), 180.0f);
+    else prop("desk_lamp_arm_01", console + vec3(0.02f, deck + 0.09f, -0.75f), -60.0f, 0.8f);
     for (int i = 0; i < 3; ++i) {
         const float pz = -1.75f + i * 1.0f;
         prop("fancy_picture_frame_01", {kHalfX - 0.005f, i == 1 ? 2.02f : 1.95f, pz}, -90.0f, i == 1 ? 1.7f : 1.25f);
@@ -522,7 +524,7 @@ void ReadingRoomScene::furnish() {
         m_lampPower.push_back(power);
     };
     lamp({0.3f, kHeight - 0.04f - 0.62f * hang, 0.2f}, 2.4f, 9.0f, 0.12f);
-    lamp(console + vec3(-0.12f, deck + 0.42f, lampZ + 0.13f), 0.5f, 4.0f, 0.03f);
+    lamp(console + (desk ? vec3(0.12f, deck + 0.62f, -0.48f) : vec3(-0.12f, deck + 0.42f, -0.62f)), 0.5f, 4.0f, 0.03f);
 }
 
 // --- Scene -----------------------------------------------------------------------------------
@@ -599,7 +601,7 @@ void ReadingRoomScene::onEnter() {
         {{-2.15f, 1.5f, -1.85f}, {-2.45f, 1.45f, -1.65f}, {-3.15f, 1.38f, -2.75f}, {-3.15f, 1.38f, -2.75f}, 34, 0.0f, 3.5f, false},
         {{0.2f, 1.58f, -0.5f}, {-0.2f, 1.6f, -0.8f}, {0.05f, 1.92f, -3.4f}, {0.0f, 1.92f, -3.4f}, 50, 3.2f, 11.0f, false},
         {{-0.55f, 0.95f, 1.35f}, {-0.75f, 0.9f, 1.15f}, {-2.1f, 0.6f, 0.6f}, {-2.1f, 0.6f, 0.6f}, 40, 0.0f, 4.0f, false},
-        {{2.4f, 1.35f, -1.9f}, {2.6f, 1.3f, -1.5f}, {4.3f, 0.92f, -0.65f}, {4.3f, 0.92f, -0.6f}, 46, 0.0f, 4.0f, false},
+        {{2.4f, 1.35f, -1.9f}, {2.6f, 1.3f, -1.5f}, {4.3f, 0.92f, -0.65f}, {4.3f, 0.92f, -0.6f}, 46, 1.9f, 8.0f, false},
         {{1.25f, 0.72f, 1.2f}, {1.1f, 0.68f, 1.25f}, {0.68f, 0.565f, 0.5f}, {0.66f, 0.565f, 0.5f}, 32, 0.0f, 4.0f, false},
         {{-2.0f, 1.35f, -1.75f}, {-2.3f, 1.4f, -1.7f}, {-3.55f, 1.1f, -0.2f}, {-3.6f, 1.15f, -0.2f}, 44, 0.0f, 4.0f, false},
         {{-3.6f, 1.5f, 2.4f}, {-3.2f, 1.45f, 2.5f}, {1.4f, 1.2f, -1.15f}, {1.6f, 1.2f, -1.1f}, 52, 4.8f, 8.0f, true},
@@ -616,6 +618,17 @@ void ReadingRoomScene::onEnter() {
         m_showHelp = false;
     }
     applyShot(m_shot);
+    // SD_ROOM_LOOK="x z tx ty tz" stands there, zoomed in on a point, for captures.
+    if (const char* look = SDL_getenv("SD_ROOM_LOOK")) {
+        vec3 at{0.0f}, target{0.0f};
+        if (std::sscanf(look, "%f %f %f %f %f", &at.x, &at.z, &target.x, &target.y, &target.z) == 5) {
+            m_player.setPosition(at);
+            m_player.lookAt(target);
+            m_tour = false;
+            m_holdZoom = true;
+            m_showHelp = false;
+        }
+    }
 }
 
 void ReadingRoomScene::onExit() {
@@ -677,7 +690,13 @@ void ReadingRoomScene::update(float dt) {
         if (!m_frozen) m_shotTime += dt;
         if (m_shotTime >= kShotSeconds) applyShot(m_shot + 1);
     } else {
+        // Right mouse button (or left trigger): lean in for a closer look.
+        const float wanted = m_holdZoom || in.held(MouseButton::Right) ? 1.0f : std::clamp(in.leftTrigger(), 0.0f, 1.0f);
+        m_zoom = glm::mix(wanted, m_zoom, std::exp(-9.0f * dt));
+        const float sensitivity = m_player.lookSensitivity;
+        m_player.lookSensitivity = sensitivity * glm::mix(1.0f, 0.5f, m_zoom);
         m_player.update(in, app().window(), dt);
+        m_player.lookSensitivity = sensitivity;
     }
     if (m_evening) {
         const float flicker = 0.86f + 0.1f * std::sin(m_time * 11.0f) * std::sin(m_time * 6.1f + 1.0f) + 0.05f * std::sin(m_time * 27.0f);
@@ -688,6 +707,7 @@ void ReadingRoomScene::update(float dt) {
 void ReadingRoomScene::render(Renderer& renderer, float alpha) {
     camera.nearPlane = 0.05f;
     PostProcess& post = environment.post;
+    post.autoFocus = !m_tour;
     if (m_tour) {
         const Shot& shot = m_shots[m_shot];
         const float t = glm::mix(m_shotTime / kShotSeconds, ease(m_shotTime / kShotSeconds), 0.35f);
@@ -698,10 +718,10 @@ void ReadingRoomScene::render(Renderer& renderer, float alpha) {
         post.focusDistance = shot.focus > 0.0f ? shot.focus : glm::length(target - camera.position);
         post.aperture = shot.aperture;
     } else {
-        camera.fovY = glm::radians(60.0f);
+        camera.fovY = glm::radians(glm::mix(60.0f, 30.0f, m_zoom));
         m_player.applyToCamera(camera, alpha);
-        post.focusDistance = 3.0f;
-        post.aperture = 11.0f;
+        post.focusDistance = 3.0f; // until the auto focus has seen something
+        post.aperture = glm::mix(11.0f, 4.0f, m_zoom);
     }
     Scene::render(renderer, alpha);
 }
@@ -718,7 +738,7 @@ void ReadingRoomScene::renderOverlay(Renderer& r) {
     const RenderSettings& s = r.settings();
     std::string line = std::string("R ray tracing ") + (s.rayTracing && r.rayTracingSupported() ? "on" : "off") + "   U DLSS " +
                        (r.dlssSupported() ? kModes[static_cast<int>(s.dlssMode)] : "not available") + "   L " + (m_evening ? "daylight" : "lamplight") +
-                       (m_tour ? "   Left/Right shots   Tab walk around" : "   WASD walk   Tab camera tour") + "   H hide   Esc quit";
+                       (m_tour ? "   Left/Right shots   Tab walk around" : "   WASD walk   Right mouse zoom   Tab camera tour") + "   H hide   Esc quit";
     const float scale = std::max(1.5f, std::floor(size.y / 720.0f));
     ov.text({20, size.y - 14.0f * scale}, line, {1, 1, 1, 0.7f}, scale);
 }

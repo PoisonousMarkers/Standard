@@ -172,6 +172,8 @@ Renderer::~Renderer() {
     if (m_prevInstanceBuffer) SDL_ReleaseGPUBuffer(dev, m_prevInstanceBuffer);
     if (m_prevJointBuffer) SDL_ReleaseGPUBuffer(dev, m_prevJointBuffer);
     if (m_motionUpload) SDL_ReleaseGPUTransferBuffer(dev, m_motionUpload);
+    for (SDL_GPUTransferBuffer* b : m_focusDownload)
+        if (b) SDL_ReleaseGPUTransferBuffer(dev, b);
     releaseLines();
 }
 
@@ -1454,6 +1456,7 @@ void Renderer::renderFrame() {
     }
     const bool probeCapture = passProbeCapture(pc, opaqueBatches); // a lighting bake's capture, if one is pending (never timed)
     passPrepass(pc, opaqueBatches);
+    passFocusReadback(pc);
     passDone("Prepass");
     passSSAO(pc);
     passDone("SSAO");
