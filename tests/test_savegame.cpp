@@ -294,7 +294,7 @@ save.quicksave()
     CHECK(saves.globals().getFloat("speed") == 2.5f);
     CHECK(saves.globals().getVec3("spot") == vec3(1.0f, 2.0f, 3.0f));
     CHECK(saves.hasRequests()); // performed by the Application at the end of the frame
-    CHECK_FALSE(level.scripts().run("save.set('bad', {})"));
+    CHECK_FALSE(level.scripts().run("save.set('bad', function() end)"));
 }
 
 TEST_CASE("slots: save, load, globals and play time") {

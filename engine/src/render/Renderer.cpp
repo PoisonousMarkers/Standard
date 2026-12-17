@@ -1043,14 +1043,32 @@ bool Renderer::inView(const AABB& bounds) const {
     return true;
 }
 
-void Renderer::addPointLight(const PointLight& light) {
-    if (m_lights.size() >= kMaxPointLights) {
-        static bool warned = false;
-        if (!warned) SD_WARN("More than {} point lights; extra lights are ignored", kMaxPointLights);
-        warned = true;
-        return;
-    }
-    m_lights.push_back(light);
+void Renderer::addPointLight(const PointLight& light) { m_lights.push_back(light); }
+
+float lightImportance(const PointLight& l, const vec3& cameraPos) {
+    if (!(l.intensity > 0.0f) || !(l.radius > 0.0f)) return 0.0f;
+    const vec3 c = glm::max(l.color, vec3(0.0f));
+    const float luminance = std::max(0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b, 0.01f);
+    const float d = std::max(glm::length(l.position - cameraPos) - l.radius, 0.0f);
+    return l.intensity * luminance * l.radius * l.radius / (1.0f + d * d);
+}
+
+size_t keepImportantLights(std::vector<PointLight>& lights, const vec3& cameraPos, size_t max) {
+    if (lights.size() <= max) return 0;
+    std::vector<std::pair<float, size_t>> score(lights.size());
+    for (size_t i = 0; i < lights.size(); ++i) score[i] = {lightImportance(lights[i], cameraPos), i};
+    // Most important first; ties keep submission order.
+    std::stable_sort(score.begin(), score.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::vector<size_t> keep;
+    keep.reserve(max);
+    for (size_t i = 0; i < max; ++i) keep.push_back(score[i].second);
+    std::sort(keep.begin(), keep.end());
+    std::vector<PointLight> out;
+    out.reserve(max);
+    for (size_t i : keep) out.push_back(lights[i]);
+    const size_t dropped = lights.size() - max;
+    lights = std::move(out);
+    return dropped;
 }
 
 void Renderer::buildBatches(std::vector<DrawItem>& items, bool sortByDistance, std::vector<InstanceData>& out,
@@ -1286,6 +1304,16 @@ void Renderer::endFrame() {
     buildBatches(m_opaque, false, ordered, opaqueBatches);
     buildBatches(m_transparent, true, ordered, transparentBatches);
     m_stats.instances = static_cast<u32>(ordered.size());
+    {
+        const size_t dropped = keepImportantLights(m_lights, m_camera.position, kMaxPointLights);
+        m_stats.droppedLights = static_cast<u32>(dropped);
+        static bool warned = false;
+        if (dropped > 0 && !warned) {
+            SD_WARN("{} point/spot lights in one frame; only the {} most important are drawn (nearest and brightest)",
+                    m_lights.size() + dropped, kMaxPointLights);
+            warned = true;
+        }
+    }
     m_stats.lights = static_cast<u32>(m_lights.size());
     selectShadowLights();
     m_stats.shadowedLights = static_cast<u32>(m_shadowSlots.size());

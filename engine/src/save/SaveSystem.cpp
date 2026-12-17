@@ -2,6 +2,7 @@
 #include "app/Application.h"
 #include "app/Scene.h"
 #include "core/Log.h"
+#include "core/WallClock.h"
 #include "scene/SceneRegistry.h"
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_stdinc.h>
@@ -96,7 +97,7 @@ SaveResult SaveSystem::write(const std::string& slot, SaveData data) {
         return r;
     }
     data.meta.slot = slot;
-    if (data.meta.timestamp == 0) data.meta.timestamp = static_cast<i64>(std::time(nullptr));
+    if (data.meta.timestamp == 0) data.meta.timestamp = wallClockSeconds();
     std::error_code ec;
     fs::create_directories(dir, ec);
 
@@ -149,6 +150,24 @@ SaveResult SaveSystem::read(const std::string& slot, SaveData& out) const {
         return r;
     }
     out = std::move(data);
+    return r;
+}
+
+SaveResult SaveSystem::readMeta(const std::string& slot, SaveMeta& out) const {
+    SaveResult r;
+    std::string text;
+    if (!validSlotName(slot)) r.error = "invalid slot name '" + slot + "'";
+    else if (!readFile(pathOf(slot), text)) r.error = "no save in slot '" + slot + "'";
+    if (!r) return r;
+    const Json j = Json::parse(text, nullptr, false);
+    if (j.is_discarded()) {
+        r.error = slot + ": the save is not valid JSON (damaged file?)";
+        return r;
+    }
+    SaveMeta meta;
+    if (r = saveMetaFromJson(j, meta); !r) return r;
+    meta.slot = slot;
+    out = std::move(meta);
     return r;
 }
 
@@ -206,12 +225,12 @@ std::vector<SaveMeta> SaveSystem::list(std::vector<std::string>* problems) const
 
 // --- Scenes -------------------------------------------------------------------------
 
-SaveResult SaveSystem::save(const std::string& slot, Scene& scene, const std::string& summary) {
+SaveResult SaveSystem::save(const std::string& slot, Scene& scene, const std::string& summary, SaveOptions options) {
     SaveResult r;
     if (!validSlotName(slot)) {
         r.error = "invalid slot name '" + slot + "'";
     } else {
-        SaveData data = captureScene(scene, m_ctx);
+        SaveData data = options.world ? captureScene(scene, m_ctx) : captureSceneData(scene);
         data.meta.gameVersion = m_gameVersion;
         data.meta.playTime = m_playTime;
         if (!summary.empty()) data.meta.summary = summary;
@@ -229,10 +248,19 @@ SaveResult SaveSystem::save(const std::string& slot, Scene& scene, const std::st
 SaveResult SaveSystem::load(const std::string& slot, Scene& scene) {
     SaveData data;
     SaveResult r = read(slot, data);
-    if (r) r = restoreScene(scene, data, m_ctx);
     if (r) {
+        // Before the restore, so Scene::onLoad and the scripts' onLoad(self) see them.
+        SaveGlobals oldGlobals = std::move(m_globals);
+        const double oldPlayTime = m_playTime;
         m_globals = data.globals;
         m_playTime = data.meta.playTime;
+        r = restoreScene(scene, data, m_ctx);
+        if (!r) {
+            m_globals = std::move(oldGlobals);
+            m_playTime = oldPlayTime;
+        }
+    }
+    if (r) {
         m_lastAutosave = m_playTime;
         SD_INFO("Loaded slot '{}'", slot);
     } else {
@@ -250,16 +278,31 @@ bool SaveSystem::autosave(Scene& scene, double minIntervalSeconds, const std::st
 
 // --- Deferred -----------------------------------------------------------------------
 
-void SaveSystem::requestSave(const std::string& slot, const std::string& summary) { m_pendingSave.emplace(slot, summary); }
+void SaveSystem::requestSave(const std::string& slot, const std::string& summary, SaveOptions options) {
+    m_pendingSave = PendingSave{slot, summary, options};
+}
 
 void SaveSystem::requestLoad(const std::string& slot) { m_pendingLoad = slot; }
+
+void SaveSystem::processRequests(Scene& scene) {
+    if (m_pendingSave) {
+        const PendingSave p = *m_pendingSave;
+        m_pendingSave.reset();
+        save(p.slot, scene, p.summary, p.options);
+    }
+    if (m_pendingLoad) {
+        const std::string slot = *m_pendingLoad;
+        m_pendingLoad.reset();
+        load(slot, scene);
+    }
+}
 
 void SaveSystem::processRequests(Application& app) {
     if (!hasRequests() || !app.scene()) return;
     if (m_pendingSave) {
-        const auto [slot, summary] = *m_pendingSave;
+        const PendingSave p = *m_pendingSave;
         m_pendingSave.reset();
-        save(slot, *app.scene(), summary);
+        save(p.slot, *app.scene(), p.summary, p.options);
     }
     if (m_pendingLoad) {
         const std::string slot = *m_pendingLoad;

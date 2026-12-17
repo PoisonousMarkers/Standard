@@ -6,7 +6,9 @@
 #include "cinematic/Cutscene.h"
 #include "core/Log.h"
 #include "core/Profile.h"
+#include "core/WallClock.h"
 #include "input/Input.h"
+#include "math/BigNum.h"
 #include "navigation/Navigation.h"
 #include "particles/Particles.h"
 #include "physics/PhysicsComponents.h"
@@ -16,6 +18,7 @@
 #include "terrain/Terrain.h"
 #include "terrain/TerrainTools.h"
 #include "scene/Components.h"
+#include "ui/Text.h"
 #include "ui/UiContext.h"
 #include "ui/UiDocument.h"
 #include <SDL3/SDL_keyboard.h>
@@ -24,10 +27,13 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
+#include <optional>
 #include <lua.h>
 #include <luacode.h>
 #include <lualib.h>
 #include <type_traits>
+#include <set>
 #include <unordered_map>
 #include <variant>
 #include <vector>
@@ -54,6 +60,16 @@ struct Module {
     bool hasDestroy = false;
     bool hasSave = false;
     bool hasLoad = false;
+    bool hasQuit = false;
+    double budget = -1.0; // script.setBudget: this file's call budget (< 0: the engine's)
+};
+
+// A file loaded with require(path): its return value, cached until the file changes.
+struct Required {
+    std::string path;
+    int ref = LUA_NOREF; // the value the file returned
+    bool loading = false; // running its chunk now (a require cycle if it is asked for again)
+    WatchId watch = kNullWatch;
 };
 
 // One entity's running script.
@@ -87,6 +103,8 @@ struct ScriptEngine::Impl {
 
     // Time budget of the outermost call into a script.
     double budget = 0.1;
+    double activeBudget = 0.1; // of the call running now (script.setBudget may change it)
+    double callStart = 0.0;
     double deadline = 0.0;
     int callDepth = 0;
     unsigned interruptCount = 0;
@@ -101,13 +119,21 @@ struct ScriptEngine::Impl {
     std::vector<std::unique_ptr<Instance>> instances; // in creation order
     std::unordered_map<Entity, Instance*> byEntity;
     std::unordered_map<std::string, SoundRef> sounds;
+    // require(): loaded files, and for every file the files that required it (hot reload
+    // of a dependency reloads its dependents).
+    std::unordered_map<std::string, std::unique_ptr<Required>> required;
+    std::unordered_map<std::string, std::set<std::string>> dependents;
+    Instance* current = nullptr; // whose hook is running (script.setBudget)
+    std::function<void(int)> quitHandler; // app.quit; without one the request is only recorded
+    std::optional<int> quitRequest;
 
     size_t errors = 0;
     std::string lastError;
 
     void open();
     void report(const std::string& message, const char* note = "");
-    bool pcall(lua_State* T, int nargs, int nresults);
+    // budgetOverride >= 0: the budget of this call if it is the outermost one.
+    bool pcall(lua_State* T, int nargs, int nresults, double budgetOverride = -1.0);
     bool compile(std::string_view source, const std::string& displayName, std::string& bytecode);
     // Runs bytecode in a fresh sandboxed thread; leaves `nresults` values on L.
     bool execute(const std::string& bytecode, const std::string& displayName, int nresults);
@@ -117,6 +143,11 @@ struct ScriptEngine::Impl {
     bool reload(Module& m);
     void watch(Module& m);
     void unwatch(Module& m);
+    // require(path): pushes the file's value onto T, or raises a script error on T.
+    void require(lua_State* T, const std::string& path, const std::string& requirer);
+    void watchRequired(Required& r);
+    // A watched file changed: reload it and everything that (transitively) required it.
+    bool fileChanged(const std::string& path);
 
     int newSelf(Entity e, const Module& m);
     bool alive(const Instance& inst) const;
@@ -1331,6 +1362,10 @@ int l_logError(lua_State* L) {
     return 0;
 }
 
+// --- big, fmt -----------------------------------------------------------------------
+
+#include "scripting/ScriptBig.inl"
+
 // --- save ---------------------------------------------------------------------------
 
 SaveSystem& checkSaves(lua_State* L) {
@@ -1339,7 +1374,12 @@ SaveSystem& checkSaves(lua_State* L) {
     return *s.saves;
 }
 
-// save.set(key, value): boolean, number (whole numbers are stored as int), string or vec3.
+bool luaToJson(lua_State* L, int idx, Json& out, std::vector<const void*>& path);
+void pushJson(lua_State* L, const Json& j, int depth = 0);
+
+// save.set(key, value): boolean, number (whole numbers that fit an int are stored as int,
+// any other number as a double: full precision), string, vec3, big, or a table of those
+// (arrays and maps, nested); nil erases the key.
 int l_saveSet(lua_State* L) {
     SaveGlobals& g = checkSaves(L).globals();
     const std::string key = luaL_checkstring(L, 1);
@@ -1348,18 +1388,34 @@ int l_saveSet(lua_State* L) {
     case LUA_TNUMBER: {
         const double v = lua_tonumber(L, 2);
         if (std::floor(v) == v && std::abs(v) <= 2147483647.0) g.setInt(key, static_cast<int>(v));
-        else g.setFloat(key, static_cast<float>(v));
+        else g.setDouble(key, v);
         break;
     }
     case LUA_TSTRING: g.setString(key, lua_tostring(L, 2)); break;
     case LUA_TVECTOR: g.setVec3(key, checkVec3(L, 2)); break;
     case LUA_TNIL: g.erase(key); break;
-    default: luaL_error(L, "save.set: a value must be a boolean, number, string or vec3 (got %s)", luaL_typename(L, 2));
+    case LUA_TUSERDATA:
+        if (const BigNum* b = toBig(L, 2)) {
+            g.setBig(key, *b);
+            break;
+        }
+        luaL_error(L, "save.set: a value must be a boolean, number, string, vec3, big or table (got userdata)");
+        break;
+    case LUA_TTABLE: {
+        Json j;
+        std::vector<const void*> path;
+        if (!luaToJson(L, 2, j, path)) luaL_error(L, "save.set: the table can't be saved (nested too deep?)");
+        g.setData(key, std::move(j));
+        break;
+    }
+    default:
+        luaL_error(L, "save.set: a value must be a boolean, number, string, vec3, big or table (got %s)",
+                   luaL_typename(L, 2));
     }
     return 0;
 }
 
-// save.get(key, default = nil)
+// save.get(key, default = nil): the value as it was set (tables come back as new tables).
 int l_saveGet(lua_State* L) {
     const SaveGlobals& g = checkSaves(L).globals();
     const SaveGlobals::Value* v = g.find(luaL_checkstring(L, 1));
@@ -1371,8 +1427,11 @@ int l_saveGet(lua_State* L) {
         [L](const auto& x) {
             using T = std::decay_t<decltype(x)>;
             if constexpr (std::is_same_v<T, bool>) lua_pushboolean(L, x);
-            else if constexpr (std::is_same_v<T, int> || std::is_same_v<T, float>) lua_pushnumber(L, static_cast<double>(x));
+            else if constexpr (std::is_same_v<T, int> || std::is_same_v<T, float> || std::is_same_v<T, double>)
+                lua_pushnumber(L, static_cast<double>(x));
             else if constexpr (std::is_same_v<T, std::string>) lua_pushlstring(L, x.data(), x.size());
+            else if constexpr (std::is_same_v<T, BigNum>) pushBig(L, x);
+            else if constexpr (std::is_same_v<T, Json>) pushJson(L, x);
             else pushVec3(L, x);
         },
         *v);
@@ -1390,11 +1449,100 @@ int l_saveQuickload(lua_State* L) {
     return 0;
 }
 
+std::string checkSlot(lua_State* L, int idx, const char* fn) {
+    const std::string slot = luaL_checkstring(L, idx);
+    if (!SaveSystem::validSlotName(slot))
+        luaL_error(L, "%s: invalid slot name '%s' (use letters, digits, '-' and '_')", fn, slot.c_str());
+    return slot;
+}
+
+// save.save(slot, summary = "", {world = true}): at the end of the frame (and when the
+// app quits, after onQuit). world = false makes a data-only save. Returns true.
+int l_saveSave(lua_State* L) {
+    SaveSystem& saves = checkSaves(L);
+    const std::string slot = checkSlot(L, 1, "save.save");
+    const std::string summary = lua_isnoneornil(L, 2) ? std::string() : luaL_checkstring(L, 2);
+    SaveOptions options;
+    if (lua_istable(L, 3)) options.world = optField(L, 3, "world", true);
+    saves.requestSave(slot, summary, options);
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+// save.load(slot): at the end of the frame. False (and nothing happens) if there is no
+// save in the slot.
+int l_saveLoad(lua_State* L) {
+    SaveSystem& saves = checkSaves(L);
+    const std::string slot = checkSlot(L, 1, "save.load");
+    const bool ok = saves.exists(slot);
+    if (ok) saves.requestLoad(slot);
+    lua_pushboolean(L, ok);
+    return 1;
+}
+
+int l_saveExists(lua_State* L) {
+    SaveSystem& saves = checkSaves(L);
+    lua_pushboolean(L, saves.exists(checkSlot(L, 1, "save.exists")));
+    return 1;
+}
+
+int l_saveDelete(lua_State* L) {
+    SaveSystem& saves = checkSaves(L);
+    lua_pushboolean(L, saves.remove(checkSlot(L, 1, "save.delete")));
+    return 1;
+}
+
+// save.timestamp(slot) -> unix seconds of the save, or nil.
+int l_saveTimestamp(lua_State* L) {
+    SaveSystem& saves = checkSaves(L);
+    SaveMeta meta;
+    if (saves.readMeta(checkSlot(L, 1, "save.timestamp"), meta)) lua_pushnumber(L, static_cast<double>(meta.timestamp));
+    else lua_pushnil(L);
+    return 1;
+}
+
+void pushMeta(lua_State* L, const SaveMeta& m) {
+    lua_createtable(L, 0, 6);
+    lua_pushstring(L, m.slot.c_str());
+    lua_rawsetfield(L, -2, "slot");
+    lua_pushstring(L, m.summary.c_str());
+    lua_rawsetfield(L, -2, "summary");
+    lua_pushnumber(L, static_cast<double>(m.timestamp));
+    lua_rawsetfield(L, -2, "timestamp");
+    lua_pushnumber(L, m.playTime);
+    lua_rawsetfield(L, -2, "playTime");
+    lua_pushnumber(L, m.gameVersion);
+    lua_rawsetfield(L, -2, "gameVersion");
+    lua_pushboolean(L, m.dataOnly);
+    lua_rawsetfield(L, -2, "dataOnly");
+}
+
+// save.info(slot) -> {slot, summary, timestamp, playTime, gameVersion, dataOnly} or nil.
+int l_saveInfo(lua_State* L) {
+    SaveSystem& saves = checkSaves(L);
+    SaveMeta meta;
+    if (saves.readMeta(checkSlot(L, 1, "save.info"), meta)) pushMeta(L, meta);
+    else lua_pushnil(L);
+    return 1;
+}
+
+// save.list() -> array of save.info tables, newest first.
+int l_saveList(lua_State* L) {
+    const std::vector<SaveMeta> list = checkSaves(L).list();
+    lua_createtable(L, static_cast<int>(list.size()), 0);
+    int i = 1;
+    for (const SaveMeta& m : list) {
+        pushMeta(L, m);
+        lua_rawseti(L, -2, i++);
+    }
+    return 1;
+}
+
 // --- self <-> JSON (save games) ------------------------------------------------------------
-// Plain values map to JSON; vec3, quat and entities to {"$vec3": [..]}, {"$quat": [x, y, z, w]},
-// {"$entity": id}; arrays (keys 1..n) to arrays; tables with string keys to objects;
+// Plain values map to JSON; vec3, quat, entities and big numbers to {"$vec3": [..]},
+// {"$quat": [x, y, z, w]}, {"$entity": id}, {"$big": "1.5e400"}; arrays (keys 1..n) to arrays; tables with string keys to objects;
 // other tables to {"$table": [[key, value], ...]}. Functions, coroutines and userdata
-// are left out, and so is a table met a second time on the way down (cycles).
+// (other than big) are left out, and so is a table met a second time on the way down (cycles).
 
 constexpr int kMaxSaveDepth = 32;
 
@@ -1477,12 +1625,18 @@ bool luaToJson(lua_State* L, int idx, Json& out, std::vector<const void*>& path)
         if (!isEntity(L, idx)) return false;
         out = Json::object({{"$entity", entt::to_integral(toEntity(L, idx))}});
         return true;
+    case LUA_TUSERDATA:
+        if (const BigNum* b = toBig(L, idx)) {
+            out = Json::object({{"$big", b->toString()}});
+            return true;
+        }
+        return false;
     case LUA_TTABLE: return tableToJson(L, idx, out, path);
     default: return false; // nil, functions, coroutines, userdata, buffers
     }
 }
 
-void pushJson(lua_State* L, const Json& j, int depth = 0) {
+void pushJson(lua_State* L, const Json& j, int depth) {
     if (depth > kMaxSaveDepth) {
         lua_pushnil(L);
         return;
@@ -1504,6 +1658,8 @@ void pushJson(lua_State* L, const Json& j, int depth = 0) {
         quat q;
         if (j.size() == 1 && j.contains("$vec3") && fromJson(j["$vec3"], v)) pushVec3(L, v);
         else if (j.size() == 1 && j.contains("$quat") && fromJson(j["$quat"], q)) pushQuat(L, q);
+        else if (j.size() == 1 && j.contains("$big") && j["$big"].is_string() && BigNum::parse(j["$big"].get<std::string>()))
+            pushBig(L, *BigNum::parse(j["$big"].get<std::string>()));
         else if (j.size() == 1 && j.contains("$entity") && j["$entity"].is_number_unsigned())
             pushEntity(L, static_cast<Entity>(j["$entity"].get<std::underlying_type_t<Entity>>()));
         else if (j.size() == 1 && j.contains("$table") && j["$table"].is_array()) {
@@ -1527,6 +1683,10 @@ void pushJson(lua_State* L, const Json& j, int depth = 0) {
     }
 }
 
+// --- data, require, lights, app, script, wall clock -----------------------------------
+
+#include "scripting/ScriptGame.inl"
+
 // --- Budget -----------------------------------------------------------------------
 
 // Luau calls this at loop back edges and function calls: stop a call that has run
@@ -1534,14 +1694,14 @@ void pushJson(lua_State* L, const Json& j, int depth = 0) {
 void interrupt(lua_State* L, int gc) {
     if (gc >= 0) return; // a GC step: not a point where an error may be raised
     Impl& s = state(L);
-    if (s.callDepth == 0 || s.budget <= 0.0) return;
+    if (s.callDepth == 0 || s.activeBudget <= 0.0) return;
     if (!s.overBudget) {
         if ((++s.interruptCount & 63u) != 0) return;
         if (lua_clock() < s.deadline) return;
         s.overBudget = true; // from now on every safepoint raises, so pcall in the script can't swallow it
     }
     lua_Debug ar;
-    const int ms = static_cast<int>(s.budget * 1000.0 + 0.5);
+    const int ms = static_cast<int>(s.activeBudget * 1000.0 + 0.5);
     if (lua_getinfo(L, 0, "sl", &ar) && ar.currentline > 0)
         luaL_error(L, "%s:%d: script ran longer than its %d ms budget (endless loop?)", ar.short_src, ar.currentline, ms);
     luaL_error(L, "script ran longer than its %d ms budget (endless loop?)", ms);
@@ -1561,7 +1721,7 @@ void ScriptEngine::Impl::open() {
     lua_callbacks(L)->interrupt = interrupt;
     // base, coroutine, table, os (clock/date/time only), string, math, debug
     // (traceback/info only), utf8, bit32, buffer, vector. Luau has no io, loadstring,
-    // dofile or require in its VM library.
+    // dofile or require in its VM library; ours (sandboxed to the assets folder) is below.
     luaL_openlibs(L);
 
     static const luaL_Reg kEntity[] = {
@@ -1587,6 +1747,11 @@ void ScriptEngine::Impl::open() {
         {"addParticles", l_entityAddParticles},
         {"addNavAgent", l_entityAddNavAgent},
         {"addAudioSource", l_entityAddAudioSource},
+        {"addLight", l_entityAddLight},
+        {"setLight", l_entitySetLight},
+        {"removeLight", l_entityRemoveLight},
+        {"light", l_entityLight},
+        {"setEmissive", l_entitySetEmissive},
         {nullptr, nullptr},
     };
     static const luaL_Reg kQuat[] = {
@@ -1602,7 +1767,12 @@ void ScriptEngine::Impl::open() {
                                       {"mouseDown", l_inputMouseDown},
                                       {"mouseDelta", l_inputMouseDelta},
                                       {nullptr, nullptr}};
-    static const luaL_Reg kTime[] = {{"now", l_timeNow}, {"dt", l_timeDt}, {nullptr, nullptr}};
+    static const luaL_Reg kTime[] = {{"now", l_timeNow},
+                                     {"dt", l_timeDt},
+                                     {"wallClock", l_timeWallClock},
+                                     {"setWallClockOffset", l_timeSetWallClockOffset},
+                                     {"wallClockOffset", l_timeWallClockOffset},
+                                     {nullptr, nullptr}};
     static const luaL_Reg kPhysics[] = {{"raycast", l_physicsRaycast},
                                         {"addImpulse", l_physicsAddImpulse},
                                         {"setLinearVelocity", l_physicsSetLinearVelocity},
@@ -1651,7 +1821,17 @@ void ScriptEngine::Impl::open() {
                                      {"get", l_saveGet},
                                      {"quicksave", l_saveQuicksave},
                                      {"quickload", l_saveQuickload},
+                                     {"save", l_saveSave},
+                                     {"load", l_saveLoad},
+                                     {"exists", l_saveExists},
+                                     {"delete", l_saveDelete},
+                                     {"timestamp", l_saveTimestamp},
+                                     {"info", l_saveInfo},
+                                     {"list", l_saveList},
                                      {nullptr, nullptr}};
+    static const luaL_Reg kData[] = {{"load", l_dataLoad}, {"decode", l_dataDecode}, {"encode", l_dataEncode}, {nullptr, nullptr}};
+    static const luaL_Reg kApp[] = {{"quit", l_appQuit}, {nullptr, nullptr}};
+    static const luaL_Reg kScript[] = {{"setBudget", l_scriptSetBudget}, {"budget", l_scriptBudget}, {nullptr, nullptr}};
     static const luaL_Reg kCutscene[] = {{"play", l_cutscenePlay},         {"stop", l_cutsceneStop},
                                          {"pause", l_cutscenePause},       {"playing", l_cutscenePlaying},
                                          {"time", l_cutsceneTime},         {"setTime", l_cutsceneSetTime},
@@ -1701,9 +1881,17 @@ void ScriptEngine::Impl::open() {
     luaL_register(L, "save", kSave);
     luaL_register(L, "cutscene", kCutscene);
     luaL_register(L, "terrain", kTerrain);
-    lua_pop(L, 12);
+    luaL_register(L, "data", kData);
+    luaL_register(L, "app", kApp);
+    luaL_register(L, "script", kScript);
+    lua_pop(L, 15);
 
     openUiLibrary(L);
+    openBigLibrary(L);
+    openFmtLibrary(L);
+    overrideOsClock(L);
+    lua_pushcfunction(L, l_require, "require");
+    lua_setglobal(L, "require");
 
     lua_pushcfunction(L, l_vec3, "vec3");
     lua_setglobal(L, "vec3");
@@ -1721,9 +1909,11 @@ void ScriptEngine::Impl::report(const std::string& message, const char* note) {
     SD_ERROR("[script] {}{}", message, note);
 }
 
-bool ScriptEngine::Impl::pcall(lua_State* T, int nargs, int nresults) {
+bool ScriptEngine::Impl::pcall(lua_State* T, int nargs, int nresults, double budgetOverride) {
     if (callDepth++ == 0) {
-        deadline = lua_clock() + budget;
+        activeBudget = budgetOverride >= 0.0 ? budgetOverride : budget;
+        callStart = lua_clock();
+        deadline = callStart + activeBudget;
         interruptCount = 0;
         overBudget = false;
     }
@@ -1813,6 +2003,7 @@ bool ScriptEngine::Impl::load(Module& m) {
     m.hasDestroy = has("destroy");
     m.hasSave = has("onSave");
     m.hasLoad = has("onLoad");
+    m.hasQuit = has("onQuit");
 
     if (m.ref != LUA_NOREF) lua_unref(L, m.ref);
     if (m.metaRef != LUA_NOREF) lua_unref(L, m.metaRef);
@@ -1865,10 +2056,84 @@ bool ScriptEngine::Impl::reload(Module& m) {
 
 void ScriptEngine::Impl::watch(Module& m) {
     if (!watcher || m.watch != kNullWatch) return;
-    m.watch = watcher->watch(m.path, [this, path = m.path] {
-        auto it = modules.find(path);
-        if (it != modules.end()) reload(*it->second);
-    });
+    m.watch = watcher->watch(m.path, [this, path = m.path] { fileChanged(path); });
+}
+
+void ScriptEngine::Impl::watchRequired(Required& r) {
+    if (!watcher || r.watch != kNullWatch) return;
+    r.watch = watcher->watch(r.path, [this, path = r.path] { fileChanged(path); });
+}
+
+void ScriptEngine::Impl::require(lua_State* T, const std::string& path, const std::string& requirer) {
+    if (!requirer.empty() && requirer != path) dependents[path].insert(requirer);
+    auto it = required.find(path);
+    if (it == required.end()) {
+        auto created = std::make_unique<Required>();
+        created->path = path;
+        it = required.emplace(path, std::move(created)).first;
+    }
+    Required& r = *it->second;
+    watchRequired(r);
+    if (r.ref != LUA_NOREF) {
+        lua_getref(T, r.ref);
+        return;
+    }
+    if (r.loading) luaL_error(T, "require: '%s' is required again while it is loading (a require cycle)", path.c_str());
+    const std::optional<std::string> source = assets::readText(path);
+    if (!source) luaL_error(T, "require: can't read '%s'", path.c_str());
+    std::string bytecode;
+    if (!compile(*source, path, bytecode)) luaL_error(T, "require: '%s' does not compile", path.c_str());
+    r.loading = true;
+    const bool ok = execute(bytecode, path, 1); // the value is on L
+    r.loading = false;
+    if (!ok) luaL_error(T, "require('%s') failed: %s", path.c_str(), lastError.c_str());
+    if (lua_isnil(L, -1)) {
+        lua_pop(L, 1);
+        lua_pushboolean(L, 1); // like Lua: a file that returns nothing is required as true
+    }
+    r.ref = lua_ref(L, -1);
+    if (T != L) lua_xmove(L, T, 1);
+}
+
+bool ScriptEngine::Impl::fileChanged(const std::string& path) {
+    // A required file that no longer compiles keeps its old value, and nothing reloads.
+    if (auto it = required.find(path); it != required.end()) {
+        const std::optional<std::string> source = assets::readText(path);
+        std::string bytecode;
+        if (!source) {
+            report(path + ": cannot read script file");
+            return false;
+        }
+        if (!compile(*source, path, bytecode)) {
+            SD_WARN("[script] {}: reload failed, the previous version keeps running", path);
+            return false;
+        }
+    }
+    // The file and everything that required it, directly or not, dependencies first.
+    std::vector<std::string> order{path};
+    std::set<std::string> seen{path};
+    for (size_t i = 0; i < order.size(); ++i) {
+        auto d = dependents.find(order[i]);
+        if (d == dependents.end()) continue;
+        for (const std::string& dep : d->second)
+            if (seen.insert(dep).second) order.push_back(dep);
+    }
+    for (const std::string& p : order) {
+        auto it = required.find(p);
+        if (it == required.end() || it->second->loading || it->second->ref == LUA_NOREF) continue;
+        lua_unref(L, it->second->ref);
+        it->second->ref = LUA_NOREF; // loaded again by the next require
+    }
+    bool ok = true;
+    bool any = false;
+    for (const std::string& p : order) {
+        auto it = modules.find(p);
+        if (it == modules.end()) continue;
+        any = true;
+        ok = reload(*it->second) && ok;
+    }
+    if (!any && required.count(path)) SD_INFO("[script] {} changed; it loads again at its next require", path);
+    return ok;
 }
 
 void ScriptEngine::Impl::unwatch(Module& m) {
@@ -1950,7 +2215,11 @@ void ScriptEngine::Impl::call(Instance& inst, const char* hook, int nargs, PushA
     }
     lua_getref(L, inst.selfRef);
     pushArgs();
-    if (!pcall(L, 1 + nargs, 0)) {
+    Instance* previous = current;
+    current = &inst;
+    const bool ok = pcall(L, 1 + nargs, 0, inst.module->budget);
+    current = previous;
+    if (!ok) {
         inst.failed = true;
         SD_WARN("[script] {}: '{}' stopped on entity {} until the file is reloaded", inst.module->path, hook,
                 static_cast<u32>(entt::to_entity(inst.entity)));
@@ -1968,6 +2237,9 @@ ScriptEngine::~ScriptEngine() {
     for (auto& inst : s.instances)
         if (inst->started && inst->module->hasDestroy) s.call(*inst, "destroy");
     for (auto& [path, m] : s.modules) s.unwatch(*m);
+    if (s.watcher)
+        for (auto& [path, r] : s.required)
+            if (r->watch != kNullWatch) s.watcher->unwatch(r->watch);
     s.uiAlive.reset(); // UI callbacks that outlive the engine must not touch the closed state
     lua_close(s.L);
 }
@@ -2012,8 +2284,13 @@ void ScriptEngine::setAssetWatcher(AssetWatcher* watcher) {
     Impl& s = *m_impl;
     if (s.watcher == watcher) return;
     for (auto& [path, m] : s.modules) s.unwatch(*m);
+    for (auto& [path, r] : s.required) {
+        if (s.watcher && r->watch != kNullWatch) s.watcher->unwatch(r->watch);
+        r->watch = kNullWatch;
+    }
     s.watcher = watcher;
     for (auto& [path, m] : s.modules) s.watch(*m);
+    for (auto& [path, r] : s.required) s.watchRequired(*r);
 }
 
 void ScriptEngine::setCallBudget(double seconds) { m_impl->budget = seconds > 0.0 ? seconds : 0.0; }
@@ -2087,8 +2364,25 @@ bool ScriptEngine::run(std::string_view source, const std::string& chunkName) {
 }
 
 bool ScriptEngine::reload(const std::string& path) {
-    auto it = m_impl->modules.find(path);
-    return it != m_impl->modules.end() && m_impl->reload(*it->second);
+    if (!m_impl->modules.count(path) && !m_impl->required.count(path)) return false;
+    return m_impl->fileChanged(path);
+}
+
+void ScriptEngine::notifyQuit() {
+    Impl& s = *m_impl;
+    for (size_t i = 0; i < s.instances.size(); ++i) {
+        Instance& inst = *s.instances[i];
+        if (!inst.started || !inst.module->hasQuit || !s.alive(inst)) continue;
+        s.call(inst, "onQuit");
+    }
+}
+
+void ScriptEngine::setQuitHandler(std::function<void(int exitCode)> handler) { m_impl->quitHandler = std::move(handler); }
+std::optional<int> ScriptEngine::quitRequest() const { return m_impl->quitRequest; }
+
+bool ScriptEngine::required(const std::string& path) const {
+    auto it = m_impl->required.find(path);
+    return it != m_impl->required.end() && it->second->ref != LUA_NOREF;
 }
 
 Json ScriptEngine::saveState() {

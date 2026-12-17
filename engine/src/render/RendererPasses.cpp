@@ -58,7 +58,7 @@ struct FrameConstants {
     vec4 contactParams;
     LightGPU lights[Renderer::kMaxPointLights];
 };
-static_assert(sizeof(FrameConstants) <= 2048);
+static_assert(sizeof(FrameConstants) <= 4096); // copied into Renderer::m_frameData
 
 struct Plane {
     vec4 p;

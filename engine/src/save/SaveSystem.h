@@ -20,8 +20,18 @@
 //
 // Loading and saving from inside a script call, or from the middle of a frame, is
 // done with requestSave / requestLoad: the Application performs them at the end of
-// the frame. A requested load whose SaveMeta::sceneName names a registered scene
-// other than the current one switches to that scene first (SceneRegistry.h).
+// the frame (and pending saves once more when the app quits, after onQuit). A
+// requested load whose SaveMeta::sceneName names a registered scene other than the
+// current one switches to that scene first (SceneRegistry.h).
+//
+// A load replaces globals() and the play time *before* the scene is restored, so
+// Scene::onLoad and the scripts' onLoad(self) already see the loaded values; if the
+// restore fails they are put back.
+//
+// Data-only saves (save(slot, scene, summary, {.world = false})) keep the globals, the
+// scripts' data and SaveData::game but no world snapshot: right for scenes built by code
+// that may change between versions (see save/SaveGame.h). load() handles both kinds.
+// Timestamps come from the wall clock of core/WallClock.h (which tests can offset).
 #include "save/SaveGame.h"
 #include <functional>
 #include <optional>
@@ -70,7 +80,7 @@ public:
     void addPlayTime(double seconds) { m_playTime += seconds; }
 
     // --- Slots (names: letters, digits, '-' and '_') ---
-    SaveResult save(const std::string& slot, Scene& scene, const std::string& summary = {});
+    SaveResult save(const std::string& slot, Scene& scene, const std::string& summary = {}, SaveOptions options = {});
     SaveResult load(const std::string& slot, Scene& scene);
     SaveResult quicksave(Scene& scene, const std::string& summary = {}) { return save(kQuickSlot, scene, summary); }
     SaveResult quickload(Scene& scene) { return load(kQuickSlot, scene); }
@@ -81,6 +91,8 @@ public:
     // Lower level: write data as it is (meta.timestamp 0 = now) / read and check a slot.
     SaveResult write(const std::string& slot, SaveData data);
     SaveResult read(const std::string& slot, SaveData& out) const;
+    // Only the slot's meta data (summary, timestamp, play time) for a load menu.
+    SaveResult readMeta(const std::string& slot, SaveMeta& out) const;
 
     bool exists(const std::string& slot) const;
     bool remove(const std::string& slot); // the save and its thumbnail; false if there was none
@@ -91,12 +103,15 @@ public:
     static bool validSlotName(const std::string& slot);
 
     // --- Deferred (scripts, mid-frame code) ---
-    void requestSave(const std::string& slot, const std::string& summary = {});
+    void requestSave(const std::string& slot, const std::string& summary = {}, SaveOptions options = {});
     void requestLoad(const std::string& slot);
+    void cancelLoadRequest() { m_pendingLoad.reset(); }
     bool hasRequests() const { return m_pendingSave.has_value() || m_pendingLoad.has_value(); }
     // Runs the requests on the application's current scene (the Application calls
     // this at the end of every frame). A save request runs before a load request.
     void processRequests(Application& app);
+    // The same on a given scene, without switching scenes (tests, tools).
+    void processRequests(Scene& scene);
 
     // What the last save / load did, for a toast: "Saved quicksave", "Load failed: ...".
     const std::string& lastMessage() const { return m_lastMessage; }
@@ -118,7 +133,11 @@ private:
     SaveGlobals m_globals;
     double m_playTime = 0.0;
     std::optional<double> m_lastAutosave;
-    std::optional<std::pair<std::string, std::string>> m_pendingSave; // slot, summary
+    struct PendingSave {
+        std::string slot, summary;
+        SaveOptions options;
+    };
+    std::optional<PendingSave> m_pendingSave;
     std::optional<std::string> m_pendingLoad;
     std::string m_lastMessage;
     u64 m_messageSerial = 0;
