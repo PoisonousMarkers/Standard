@@ -8,3 +8,4 @@ CMakeUserPresets.json
 .thumbs/
 .trash/
 dist/
+__pycache__/

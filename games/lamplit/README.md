@@ -69,7 +69,7 @@ SD_GPU_DRIVER=vulkan SDL_AUDIO_DRIVER=dummy xvfb-run -a -s "-screen 0 1600x1000x
 | | |
 |---|---|
 | `tools/sim.py --check` | the balance simulator: 8 hours of play with the DESIGN.md formulas; fails if the pacing targets are missed (Python 3, standard library) |
-| `tools/make_models.py <outdir>` | the low-poly harbour models as binary glTF (Blender's `bpy` module; setup in the file) |
+| `tools/make_models.py <outdir>` | the 24 harbour models as binary glTF: built in Blender from script, their procedural materials baked to colour / normal / roughness-metal-occlusion textures (the `bpy` module from PyPI, no Blender install; setup and options in the file; `--previews DIR` renders each one, `--verify` checks names, sizes and budgets). The kit is `modelkit.py`, the models are in `models_*.py` |
 | `tools/make_icons.py [outdir]` | UI icons, the logo and the panel frames (Pillow) |
 | `tools/make_audio.py [outdir]` | every sound and both music / ambience loops, synthesised (numpy) |
 
