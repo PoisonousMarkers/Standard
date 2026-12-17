@@ -126,6 +126,7 @@ public:
 
     void update(float dt) override {
         m_time += dt;
+        fitUi();
         readView();
         updateCamera();
         updateLamps(dt);
@@ -188,9 +189,26 @@ private:
     }
 
     // ---------------------------------------------------------------- UI theme
+    // The UI is laid out for 1920x1080 and scales with the window (both axes count
+    // half), but never below kMinUiScale: in a small window (960x600) the text would
+    // shrink under 11 px. There the reference shrinks instead, so the panel takes a
+    // larger share of the screen.
+    static constexpr float kMinUiScale = 0.62f;
+    static vec2 uiReference() { return {1920.0f, 1080.0f}; }
+    void fitUi() {
+        const Window& win = app().window();
+        const vec2 screen(static_cast<float>(std::max(1, win.width())), static_cast<float>(std::max(1, win.height())));
+        const float s = UiContext::computeScale(screen, uiReference(), 0.5f);
+        const float k = s < kMinUiScale ? s / kMinUiScale : 1.0f;
+        if (std::fabs(k - m_uiReferenceScale) > 1e-4f) {
+            m_uiReferenceScale = k;
+            ui().setReferenceResolution(uiReference() * k, 0.5f);
+        }
+    }
+
     void setupTheme() {
         UiContext& ui = this->ui();
-        ui.setReferenceResolution({1920, 1080}, 0.5f);
+        ui.setReferenceResolution(uiReference(), 0.5f);
         UiTheme t = UiTheme::dark();
         const vec4 amber = color::hex(0xffb347, 1.0f);
         const vec4 navyPanel(0.035f, 0.055f, 0.10f, 0.90f);
@@ -685,17 +703,31 @@ private:
     // ---------------------------------------------------------------- per frame
     void updateCamera() {
         // A slow drift around the harbour with a gentle bob, framed so the diorama (the
-        // lighthouse rock on the left to the pier's beacon on the right) sits left of the
-        // game's right-hand panel.
+        // lighthouse rock on the left to the pier's beacon on the right) fills the part of
+        // the screen left of the game's side panel, whatever the window's shape: the camera
+        // slides right to put the harbour in the middle of that part, and backs off when it
+        // is narrow (4:3, small windows) so the whole quay stays in view.
+        const Window& win = app().window();
+        const vec2 screen(static_cast<float>(std::max(1, win.width())), static_cast<float>(std::max(1, win.height())));
+        const float fov = math::radians(46.0f);
+        const float tanH = std::tan(fov * 0.5f) * (screen.x / screen.y); // half the view's width at 1 m
+        float freeFrac = 0.57f;                                          // of the width, left of the panel
+        if (hasUi()) {
+            if (const UiNode* side = ui().root().find("side"); side && side->screenRect().size.x > 0.0f)
+                freeFrac = std::clamp((side->screenRect().pos.x - 8.0f) / screen.x, 0.3f, 1.0f);
+        }
+        // The harbour wants ~0.43 of the view's half-width at 38 m (the 16:9 framing it
+        // was composed for); keep that share of the free part.
+        const float fit = 0.57f * 0.755f / (freeFrac * tanH);
+        const float dist = 38.0f * std::clamp(fit, 0.85f, 1.9f);
         const float yaw = math::radians(-6.0f + 5.0f * std::sin(m_time * 0.045f));
         const float bob = 0.2f * std::sin(m_time * 0.31f);
         const vec3 pivot{-4.5f, 2.0f, -1.0f};
-        const float dist = 38.0f;
-        camera.position = pivot + vec3(std::sin(yaw) * dist, 9.0f + bob, std::cos(yaw) * dist);
-        camera.fovY = math::radians(46.0f);
+        camera.position = pivot + vec3(std::sin(yaw) * dist, 9.0f * dist / 38.0f + bob, std::cos(yaw) * dist);
+        camera.fovY = fov;
         camera.lookAt(pivot);
-        // Shift the view so the harbour appears in the left ~57 % of the screen.
-        const vec3 shift = camera.right() * 12.5f;
+        // Slide right so the pivot lands in the middle of the free part (NDC x = freeFrac - 1).
+        const vec3 shift = camera.right() * ((1.0f - freeFrac) * tanH * dist);
         camera.position += shift;
         camera.lookAt(pivot + shift + vec3(0.0f, 0.1f * std::sin(m_time * 0.2f), 0.0f));
     }
@@ -848,6 +880,7 @@ private:
         float fullAt = 200.0f;
     };
     TierLook m_look[kTiers + 1];
+    float m_uiReferenceScale = 1.0f; // fitUi
     float m_time = 0.0f;
     bool m_exiting = false;
 };
