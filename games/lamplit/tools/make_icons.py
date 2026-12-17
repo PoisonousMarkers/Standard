@@ -408,6 +408,45 @@ def row_frame(path):
     img.save(path, optimize=True)
 
 
+def panel_glass(path):
+    """9-slice for the side panel over the harbour: like panel_frame (96 x 96, slice 32) but
+    thinner, so the lit harbour shows through its edge: smoky navy at 78 %, one amber line
+    and the corner studs. White-tinted like panel_frame."""
+    k = 4
+    N = 96 * k
+    img = Image.new("RGBA", (N, N), (0, 0, 0, 0))
+    r = 22 * k
+    fillmask = Image.new("L", (N, N), 0)
+    ImageDraw.Draw(fillmask).rounded_rectangle([2 * k, 2 * k, N - 2 * k, N - 2 * k], radius=r, fill=255)
+    grad = gradient((N, N), (14, 20, 38), (6, 9, 20)).convert("RGBA")
+    grad.putalpha(fillmask.point(lambda v: int(v * 0.78)))
+    img = Image.alpha_composite(img, grad)
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([2 * k, 2 * k, N - 2 * k, N - 2 * k], radius=r, outline=(255, 190, 110, 105), width=int(1.5 * k))
+    for cx, cy in ((10, 10), (86, 10), (10, 86), (86, 86)):
+        cx, cy = cx * k, cy * k
+        s = 4 * k
+        d.polygon([(cx, cy - s), (cx + s, cy), (cx, cy + s), (cx - s, cy)], fill=(255, 196, 110, 180))
+    img = img.resize((96, 96), Image.LANCZOS)
+    img.save(path, optimize=True)
+
+
+def shade(path, direction):
+    """A smooth night-blue fade for legibility at the edges of the harbour: 'top' is dark at
+    the top and clear at the bottom, 'bottom' the other way round. 8 x 256, stretched by the UI."""
+    w, h = 8, 256
+    img = Image.new("RGBA", (w, h))
+    px = img.load()
+    for y in range(h):
+        t = y / (h - 1)
+        if direction == "bottom":
+            t = 1.0 - t
+        a = (1.0 - t) ** 2.2 * 0.82  # eased, so the fade has no visible edge
+        for x in range(w):
+            px[x, y] = (3, 6, 14, int(round(a * 255)))
+    img.save(path, optimize=True)
+
+
 def contact_sheet(outdir, names, path):
     cell = 150
     cols = 6
@@ -437,6 +476,9 @@ def main(argv):
     wordmark(os.path.join(outdir, "logo.png"))
     panel_frame(os.path.join(outdir, "panel_frame.png"))
     row_frame(os.path.join(outdir, "row_frame.png"))
+    panel_glass(os.path.join(outdir, "panel_glass.png"))
+    shade(os.path.join(outdir, "shade_top.png"), "top")
+    shade(os.path.join(outdir, "shade_bottom.png"), "bottom")
     total = sum(os.path.getsize(os.path.join(outdir, f)) for f in os.listdir(outdir))
     print(f"wrote {len(ICONS)} icons, logo, frames to {outdir} ({total / 1024:.0f} KB)")
     if "--sheet" in argv:

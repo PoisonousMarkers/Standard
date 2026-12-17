@@ -31,6 +31,7 @@ was ever damaged, `lamplit.save.corrupt`.
 | Space | strike a match (unless keyboard navigation shows a focus ring: then it presses the focused button) |
 | Arrows / Tab / Enter | move the focus and press (gamepad: d-pad or left stick, A) |
 | Esc (gamepad B) | close a popup or a confirmation |
+| H | fold the side panel away to watch the harbour, and back (also the button on the panel's edge) |
 | F3 | engine stats overlay |
 
 ## Command line
@@ -39,8 +40,8 @@ was ever damaged, `lamplit.save.corrupt`.
 |---|---|
 | `--selftest` | the scripted test (also `ctest -L gameplay`): number helpers, formulas, hours of play in fast-forward, buy max past 1e308, Dawn, every UI text at 1e308 / 1e1000 / 1e123456 in each notation, rapid clicks, Dawn spam, sound settings, the version 1 save migration, save / load of every field, offline progress (an hour, three days, ten years, a clock moved back), and damaged saves (cut short, garbage, from a newer version). Prints `SELFTEST PASSED` and exits 0, or `SELFTEST FAILED: ...` and exits 1 |
 | `--debug-state NAME` | starts from a canned game for screenshots: `early`, `mid`, `late` (Glow past 1e308), `dawn`, `away` ("While you were away"). `NAME/tab/notation` also opens a tab and sets the notation, e.g. `late/stats/sci`. Saves go to `Lamplit-debug`, never over your game |
-| `--debug-state playtest` | a scripted new player plays through the real UI (mouse clicks and key presses as SDL events): strikes, buys, opens Upgrades when its badge lights up, calls the first Dawn through its confirmation, buys an Ember upgrade, visits Settings and Stats, tries keyboard navigation, Space and Esc, and comes back after 3 hours away. It runs in fixed 1/60 s steps (about 2,000 frames, game time sped up), prints `PLAYTEST PROBLEM: ...` for whatever doesn't work, and ends with `PLAYTEST PASSED` / `FAILED` (exit 0 / 1) |
-| `--shots DIR` | where the playtest's screenshots go (`01_first_look.png` ... `16_away.png`) |
+| `--debug-state playtest` | a scripted new player plays through the real UI (mouse clicks and key presses as SDL events): strikes, buys, folds the panel away and back, opens Upgrades when its badge lights up, calls the first Dawn through its confirmation, buys an Ember upgrade, visits Settings and Stats, tries keyboard navigation, Space and Esc, and comes back after 3 hours away. It runs in fixed 1/60 s steps (about 2,000 frames, game time sped up), prints `PLAYTEST PROBLEM: ...` for whatever doesn't work, and ends with `PLAYTEST PASSED` / `FAILED` (exit 0 / 1) |
+| `--shots DIR` | where the playtest's screenshots go (`01_first_look.png` ... `16_away.png`, and `05b_harbour_view.png` with the panel folded) |
 | `--perf` | UI / script timings and the audio bus levels at exit |
 | `--hot-reload` | reload changed scripts and assets in any build |
 
@@ -58,7 +59,8 @@ SD_GPU_DRIVER=vulkan SDL_AUDIO_DRIVER=dummy xvfb-run -a -s "-screen 0 1600x1000x
 ## Code
 
 - `src/main.cpp`: the C++ side, kept small: builds the harbour from the models, lights lamps from the
-  script's `lamplit.view` save global, moves the camera (framed beside the side panel at any aspect), the UI
+  script's `lamplit.view` save global, the particle effects (Glow motes, the auto-buyer's wisp, sparks,
+  moon, stars, mist), moves the camera (framing the harbour on the stage left of the panel at any aspect), the UI
   theme and its scaling, music and ambience, and the playtest's input bot.
 - `assets/scripts/game.luau` and `assets/scripts/lamplit/`: the game. `econ` (formulas), `persist` (save
   format), `session` (start-up: load, damaged saves, migration), `ui/` (build, refresh, actions, kit),

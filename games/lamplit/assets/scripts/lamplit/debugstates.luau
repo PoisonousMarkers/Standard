@@ -47,6 +47,7 @@ local function apply(name)
         S.dawns = 7
         S.strikes = 18452
         S.buyMode = 0
+        S.autoBuy = true -- the lamplighter's wisp is out on the quay
         S.glow = Econ.rate() * 5400
         S.runGlow = S.glow * 3
         S.bestRunGlow = S.runGlow
