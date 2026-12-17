@@ -82,6 +82,12 @@ struct Material {
     float wetness = 0.0f;           // 0 dry .. 1 soaked
     float puddles = 0.0f;           // 0 none .. 1: how much of the upward surface pools water
     float puddleScale = 0.6f;       // puddles per metre (smaller = larger puddles)
+
+    // Clear glass and liquids. Ray tracing bends light through the mesh, which has to be closed;
+    // without it the mesh is blended over what is behind it with the alpha of `color`.
+    bool glass = false;
+    float ior = 1.5f;               // index of refraction: water 1.33, glass 1.5, crystal 1.55
+    float tintDistance = 0.05f;     // metres of it that tint light with the base colour once
 };
 
 // The texture maps of a Material as scene files save them (MeshRenderer): JSON key, member, and
@@ -503,6 +509,8 @@ private:
         float sortKey;    // view distance, for transparent sorting
         bool castShadows;
         u32 firstJoint = kNotSkinned; // index into m_joints of this draw's first skin matrix
+        float ior = 0.0f;             // > 0: glass
+        float tintDistance = 0.0f;
     };
 
     struct Batch {

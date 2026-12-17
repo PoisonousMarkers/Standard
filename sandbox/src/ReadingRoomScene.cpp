@@ -101,9 +101,13 @@ Material ReadingRoomScene::surface(const char* photo, const char* resolution, ro
     return m;
 }
 
+bool ReadingRoomScene::hasOwn(const std::string& asset) const {
+    return !m_assets.empty() && SDL_GetPathInfo((assets::root() + m_assets + "blender/" + asset + ".glb").c_str(), nullptr);
+}
+
 bool ReadingRoomScene::prop(const std::string& asset, vec3 position, float yaw, float scale, const Tweak& tweak) {
     if (m_assets.empty()) return false;
-    const ModelRef model = app().renderer().loadModel(m_assets + asset + "/" + asset + "_2k.gltf");
+    const ModelRef model = app().renderer().loadModel(hasOwn(asset) ? m_assets + "blender/" + asset + ".glb" : m_assets + asset + "/" + asset + "_2k.gltf");
     if (!model) return false;
     Transform t{position};
     t.rotation = glm::angleAxis(glm::radians(yaw), vec3(0, 1, 0));
@@ -321,6 +325,7 @@ void ReadingRoomScene::buildFireplace() {
     solid({0, 0.6f, back + 0.3f}, {w + 0.2f, 1.2f, 0.6f});
 
     // A large mirror over the mantel, in a gilt frame.
+    if (hasOwn("ornate_mirror") && prop("ornate_mirror", {0, 1.235f, back + 0.256f}, 0.0f, 0.95f)) return;
     const vec3 c{0, 2.16f, back + 0.262f};
     const vec2 half{0.56f, 0.68f};
     add("Mirror", room::bevelBox({half.x * 2, half.y * 2, 0.012f}, 0.003f), flat(0xf2f4f3, 0.015f, 1.0f), c);
@@ -400,6 +405,19 @@ void ReadingRoomScene::buildBookcase(float x, float width, int seed) {
     add("Gilding", gold, flat(0xcf9d45, 0.32f, 1.0f));
 }
 
+void ReadingRoomScene::buildConsole(vec3 console) {
+    auto wood = [&](vec3 p, vec3 s) { add("Console", room::bevelBox(s, 0.004f, 1.2f, 2), m_walnut, console + p); };
+    wood({0, 0.8f, 0}, {0.46f, 0.036f, 2.0f});
+    wood({0.01f, 0.72f, 0}, {0.4f, 0.12f, 1.88f});
+    for (float s : {-1.0f, 1.0f})
+        for (float e : {-1.0f, 1.0f}) {
+            add("Console leg", room::lathe({{0.0f, 0.0f}, {0.014f, 0.0f}, {0.016f, 0.02f}, {0.027f, 0.6f}, {0.03f, 0.68f}, {0.0f, 0.68f}}, 24), m_walnut, console + vec3(0.01f + 0.16f * e, 0, 0.88f * s));
+            add("Ferrule", room::lathe({{0.0f, 0.0f}, {0.0165f, 0.0f}, {0.0185f, 0.08f}, {0.0f, 0.08f}}, 24), m_brass, console + vec3(0.01f + 0.16f * e, 0, 0.88f * s));
+        }
+    for (int i = 0; i < 3; ++i) add("Pull", primitives::sphere(0.013f, 24, 16), m_brass, console + vec3(-0.2f, 0.72f, -0.62f + 0.62f * i));
+    solid(console + vec3(0, 0.45f, 0), {0.5f, 0.9f, 2.0f});
+}
+
 void ReadingRoomScene::furnish() {
     // Rug with a border.
     {
@@ -443,7 +461,17 @@ void ReadingRoomScene::furnish() {
     prop("modern_coffee_table_01", {0.35f, 0.013f, 0.55f}, 90.0f, 1.12f);
     solid({0.35f, 0.25f, 0.55f}, {1.35f, 0.5f, 0.68f});
     prop("chess_set", {0.12f, 0.449f, 0.55f}, 8.0f, 0.95f);
-    prop("brass_goblets", {0.76f, 0.449f, 0.5f}, 35.0f, 0.62f);
+    // Whisky in cut crystal next to the chess, if it is there.
+    const Tweak whisky = [](const std::string&, Material& m) {
+        if (m.glass && m.ior < 1.45f) {
+            m.albedo = {}; // one colour all through, which shadow rays can read too
+            m.color = color::hex(0xe8ab5c, 0.75f);
+            m.tintDistance = 0.045f;
+        }
+        return true;
+    };
+    const bool decanter = hasOwn("decanter_set") && prop("decanter_set", {0.74f, 0.449f, 0.55f}, 200.0f, 0.9f, whisky);
+    prop("brass_goblets", decanter ? vec3(-0.42f, 1.22f, -3.2f) : vec3(0.76f, 0.449f, 0.5f), 35.0f, 0.62f);
     prop("mid_century_lounge_chair", {-1.95f, 0, 0.25f}, 80.0f);
     solid({-1.95f, 0.45f, 0.25f}, {0.95f, 0.9f, 0.95f});
     prop("Ottoman_01", {2.45f, 0, 0.2f}, -78.0f);
@@ -462,22 +490,20 @@ void ReadingRoomScene::furnish() {
     prop("horse_statue_01", {0.72f, 1.22f, -3.22f}, 20.0f, 1.35f);
     prop("brass_vase_03", {0.5f, 1.22f, -3.24f}, 0.0f, 1.0f);
 
-    // A console against the east wall, with a lamp, books and a tea set.
-    const vec3 console{kHalfX - 0.26f, 0, -0.75f};
-    auto wood = [&](vec3 p, vec3 s) { add("Console", room::bevelBox(s, 0.004f, 1.2f, 2), m_walnut, console + p); };
-    wood({0, 0.8f, 0}, {0.46f, 0.036f, 2.0f});
-    wood({0.01f, 0.72f, 0}, {0.4f, 0.12f, 1.88f});
-    for (float s : {-1.0f, 1.0f})
-        for (float e : {-1.0f, 1.0f}) {
-            add("Console leg", room::lathe({{0.0f, 0.0f}, {0.014f, 0.0f}, {0.016f, 0.02f}, {0.027f, 0.6f}, {0.03f, 0.68f}, {0.0f, 0.68f}}, 24), m_walnut, console + vec3(0.01f + 0.16f * e, 0, 0.88f * s));
-            add("Ferrule", room::lathe({{0.0f, 0.0f}, {0.0165f, 0.0f}, {0.0185f, 0.08f}, {0.0f, 0.08f}}, 24), m_brass, console + vec3(0.01f + 0.16f * e, 0, 0.88f * s));
-        }
-    for (int i = 0; i < 3; ++i) add("Pull", primitives::sphere(0.013f, 24, 16), m_brass, console + vec3(-0.2f, 0.72f, -0.62f + 0.62f * i));
-    solid(console + vec3(0, 0.45f, 0), {0.5f, 0.9f, 2.0f});
-    const float deck = 0.818f;
+    // A telescope looking out of the middle window.
+    if (hasOwn("telescope") && prop("telescope", {-3.5f, 0, -0.35f}, -78.0f)) solid({-3.5f, 0.7f, -0.35f}, {0.8f, 1.4f, 0.8f});
+
+    // A desk against the east wall, or a console, with a lamp, books and a tea set.
+    const bool desk = hasOwn("writing_desk") && prop("writing_desk", {kHalfX - 0.4f, 0, -0.75f}, -90.0f);
+    const vec3 console{kHalfX - (desk ? 0.4f : 0.26f), 0, -0.75f};
+    const float deck = desk ? 0.772f : 0.818f;
+    if (desk) solid(console + vec3(0, 0.39f, 0), {0.78f, 0.78f, 1.52f});
+    else buildConsole(console);
+    const float lampZ = desk ? -0.55f : -0.75f;
     prop("book_encyclopedia_set_01", console + vec3(0.06f, deck, 0.42f), -90.0f);
-    prop("tea_set_01", console + vec3(0, deck, -0.12f), -90.0f, 0.85f);
-    prop("desk_lamp_arm_01", console + vec3(0.02f, deck + 0.09f, -0.75f), -60.0f, 0.8f);
+    if (!hasOwn("armillary_sphere") || !prop("armillary_sphere", console + vec3(0.02f, deck, -0.02f), -70.0f, 0.9f))
+        prop("tea_set_01", console + vec3(0, deck, -0.12f), -90.0f, 0.85f);
+    prop("desk_lamp_arm_01", console + vec3(0.02f, deck + 0.09f, lampZ), -60.0f, 0.8f);
     for (int i = 0; i < 3; ++i) {
         const float pz = -1.75f + i * 1.0f;
         prop("fancy_picture_frame_01", {kHalfX - 0.005f, i == 1 ? 2.02f : 1.95f, pz}, -90.0f, i == 1 ? 1.7f : 1.25f);
@@ -496,7 +522,7 @@ void ReadingRoomScene::furnish() {
         m_lampPower.push_back(power);
     };
     lamp({0.3f, kHeight - 0.04f - 0.62f * hang, 0.2f}, 2.4f, 9.0f, 0.12f);
-    lamp(console + vec3(-0.12f, deck + 0.42f, -0.62f), 0.5f, 4.0f, 0.03f);
+    lamp(console + vec3(-0.12f, deck + 0.42f, lampZ + 0.13f), 0.5f, 4.0f, 0.03f);
 }
 
 // --- Scene -----------------------------------------------------------------------------------
@@ -516,7 +542,7 @@ void ReadingRoomScene::onEnter() {
     // The downloaded models: SD_SHOWCASE_ASSETS, or build/showcase_assets next to the build's bin folder.
     const char* env = SDL_getenv("SD_SHOWCASE_ASSETS");
     for (const std::string& dir : {std::string(env ? env : ""), assets::root() + "showcase_assets", assets::baseDir() + "../../../showcase_assets"}) {
-        if (dir.empty() || !SDL_GetPathInfo((dir + "/textures").c_str(), nullptr)) continue;
+        if (dir.empty() || (!SDL_GetPathInfo((dir + "/textures").c_str(), nullptr) && !SDL_GetPathInfo((dir + "/blender").c_str(), nullptr))) continue;
         // Asset paths are relative to the assets folder, so climb out of it when it is elsewhere.
         std::error_code error;
         const auto relative = std::filesystem::relative(dir, assets::root(), error);
@@ -571,12 +597,14 @@ void ReadingRoomScene::onEnter() {
         {{1.35f, 0.16f, 1.5f}, {0.7f, 0.2f, 1.55f}, {-2.6f, 0.45f, -0.6f}, {-2.8f, 0.5f, -0.6f}, 40, 3.0f, 4.0f, false},
         {{0.62f, 0.68f, 1.05f}, {0.4f, 0.66f, 1.12f}, {0.08f, 0.49f, 0.5f}, {0.06f, 0.49f, 0.5f}, 32, 0.0f, 4.0f, false},
         {{-2.15f, 1.5f, -1.85f}, {-2.45f, 1.45f, -1.65f}, {-3.15f, 1.38f, -2.75f}, {-3.15f, 1.38f, -2.75f}, 34, 0.0f, 3.5f, false},
-        {{0.2f, 1.58f, -0.5f}, {-0.2f, 1.6f, -0.8f}, {0.05f, 1.78f, -3.4f}, {0.0f, 1.78f, -3.4f}, 46, 3.2f, 11.0f, false},
+        {{0.2f, 1.58f, -0.5f}, {-0.2f, 1.6f, -0.8f}, {0.05f, 1.92f, -3.4f}, {0.0f, 1.92f, -3.4f}, 50, 3.2f, 11.0f, false},
         {{-0.55f, 0.95f, 1.35f}, {-0.75f, 0.9f, 1.15f}, {-2.1f, 0.6f, 0.6f}, {-2.1f, 0.6f, 0.6f}, 40, 0.0f, 4.0f, false},
-        {{2.4f, 1.35f, -1.9f}, {2.6f, 1.3f, -1.5f}, {4.3f, 1.1f, -0.6f}, {4.3f, 1.1f, -0.5f}, 42, 0.0f, 4.0f, false},
-        {{-3.6f, 1.5f, 2.4f}, {-3.2f, 1.45f, 2.5f}, {1.2f, 1.2f, -1.4f}, {1.4f, 1.2f, -1.4f}, 52, 4.8f, 8.0f, true},
+        {{2.4f, 1.35f, -1.9f}, {2.6f, 1.3f, -1.5f}, {4.3f, 0.92f, -0.65f}, {4.3f, 0.92f, -0.6f}, 46, 0.0f, 4.0f, false},
+        {{1.25f, 0.72f, 1.2f}, {1.1f, 0.68f, 1.25f}, {0.68f, 0.565f, 0.5f}, {0.66f, 0.565f, 0.5f}, 32, 0.0f, 4.0f, false},
+        {{-2.0f, 1.35f, -1.75f}, {-2.3f, 1.4f, -1.7f}, {-3.55f, 1.1f, -0.2f}, {-3.6f, 1.15f, -0.2f}, 44, 0.0f, 4.0f, false},
+        {{-3.6f, 1.5f, 2.4f}, {-3.2f, 1.45f, 2.5f}, {1.4f, 1.2f, -1.15f}, {1.6f, 1.2f, -1.1f}, 52, 4.8f, 8.0f, true},
         {{0.95f, 0.75f, -1.0f}, {0.6f, 0.75f, -1.2f}, {0.0f, 0.5f, -3.3f}, {0.0f, 0.5f, -3.3f}, 38, 0.0f, 4.0f, true},
-        {{0.1f, 0.62f, 1.2f}, {0.35f, 0.64f, 1.2f}, {0.3f, 0.5f, 0.5f}, {0.4f, 0.5f, 0.5f}, 34, 0.0f, 4.0f, true},
+        {{0.1f, 0.62f, 1.2f}, {0.35f, 0.64f, 1.2f}, {0.4f, 0.52f, 0.5f}, {0.5f, 0.52f, 0.5f}, 36, 0.0f, 4.0f, true},
     };
     m_player.setPosition({2.6f, 0.0f, 1.2f});
     m_player.lookAt({-2.0f, 1.2f, -1.0f});

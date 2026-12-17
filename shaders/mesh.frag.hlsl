@@ -229,7 +229,7 @@ struct PrepassOutput {
     float depth : SV_Target1;     // device depth, readable by later passes
 #ifdef GBUFFER
     float4 albedo : SV_Target2;   // rgb albedo, a baked occlusion
-    float4 emissive : SV_Target3; // rgb emitted light (the whole colour of an unlit surface), a = 1 unlit, 0.25 terrain,
+    float4 emissive : SV_Target3; // rgb emitted light (the whole colour of an unlit surface), a = 1 unlit, 0.4 glass, 0.25 terrain,
                                   // below 0: minus the radius the smooth normals bend with
     float4 motion : SV_Target4;   // xy = last frame's uv - this frame's, zw = oct geometric normal
 #endif
@@ -242,6 +242,7 @@ float gbufferKind(PSInput input) {
 #elif defined(FOLIAGE)
     return 0.0;
 #else
+    if (input.emissive.w > 0.3) return 0.4;  // glass
     float3 n = normalize(input.normal);
     float3 px = ddx(input.worldPos), py = ddy(input.worldPos), nx = ddx(n), ny = ddy(n);
     float bend = dot(nx, nx) + dot(ny, ny);

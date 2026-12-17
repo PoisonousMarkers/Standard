@@ -983,7 +983,7 @@ Renderer::InstanceData Renderer::makeInstance(const mat4& model, const Material&
     inst.model = model;
     inst.normalMatrix = glm::transpose(glm::inverse(model));
     inst.color = color::toLinear(material.color);
-    inst.emissive = vec4(color::toLinear(material.emissive) * material.emissiveIntensity, material.unlit ? 1.0f : 0.0f);
+    inst.emissive = vec4(color::toLinear(material.emissive) * material.emissiveIntensity, material.unlit ? 1.0f : material.glass ? 0.4f : 0.0f); // 0.4: KIND_GLASS in the shaders
     inst.surface = vec4(std::clamp(material.metallic, 0.0f, 1.0f), std::clamp(material.roughness, 0.02f, 1.0f),
                         material.normalScale, std::clamp(material.occlusionStrength, 0.0f, 1.0f));
     inst.flags = vec4(material.normalMap ? 1.0f : 0.0f, material.metallicRoughness ? 1.0f : 0.0f,
@@ -1004,10 +1004,16 @@ void Renderer::drawMesh(const Mesh& mesh, const mat4& model, const Material& mat
 
     TextureSet tex{material.albedo.get(), material.normalMap.get(), material.metallicRoughness.get(),
                    material.occlusion.get(), material.emissiveMap.get()};
-    if (material.color.a < 0.999f) {
+    if (material.color.a < 0.999f || material.glass) {
         vec3 center = vec3(model * vec4(mesh.bounds().center(), 1.0f));
         vec3 d = center - m_camera.position;
         m_transparent.push_back({&mesh, tex, index, glm::dot(d, d), false});
+        if (material.glass) {
+            DrawItem& item = m_transparent.back();
+            item.castShadows = material.castShadows; // only traced ones
+            item.ior = std::max(material.ior, 1.0001f);
+            item.tintDistance = material.tintDistance;
+        }
     } else {
         m_opaque.push_back({&mesh, tex, index, 0.0f, material.castShadows && !material.unlit});
     }
@@ -1040,7 +1046,7 @@ void Renderer::drawSkinnedMesh(const Mesh& mesh, const mat4& model, const Materi
     }
     drawMesh(mesh, model, material);
     // drawMesh queued it as a static mesh in its bind pose: mark it skinned and bound it as posed.
-    const bool transparent = material.color.a < 0.999f;
+    const bool transparent = material.color.a < 0.999f || material.glass;
     DrawItem& item = transparent ? m_transparent.back() : m_opaque.back();
     item.firstJoint = m_lastJointOffset;
     AABB& bounds = m_instanceBounds[item.instance];
@@ -1341,6 +1347,11 @@ void Renderer::renderFrame() {
     // Baked reflection probes and light volume for this frame (each instance's probe index).
     resolveLocalLighting();
 
+    if (m_rtOn) { // glass is traced: rays start at its surface like at any other
+        const auto glass = std::stable_partition(m_transparent.begin(), m_transparent.end(), [](const DrawItem& item) { return item.ior <= 0.0f; });
+        m_opaque.insert(m_opaque.end(), glass, m_transparent.end());
+        m_transparent.erase(glass, m_transparent.end());
+    }
     trackMotion(); // in submission order, so before the sort
     if (m_rtOn) gatherRtInstances();
 

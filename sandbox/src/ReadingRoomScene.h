@@ -42,12 +42,14 @@ private:
     Entity add(const char* name, const MeshData& mesh, const Material& material, vec3 position = vec3(0.0f), float yaw = 0.0f);
     void solid(vec3 center, vec3 size);
     bool prop(const std::string& name, vec3 position, float yawDegrees, float scale = 1.0f, const Tweak& tweak = {});
+    bool hasOwn(const std::string& name) const; // one of our own Blender models: blender/<name>.glb
     // A photo-scanned surface where it was downloaded, else the procedural one.
     Material surface(const char* photo, const char* resolution, room::MaterialImages (*procedural)(int), int size);
     void buildShell();
     void buildWindow(float z);
     void buildFireplace();
     void buildBookcase(float x, float width, int seed);
+    void buildConsole(vec3 position);
     void furnish();
     void setEvening(bool evening);
     void applyShot(size_t index);

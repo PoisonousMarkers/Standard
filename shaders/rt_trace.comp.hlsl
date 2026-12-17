@@ -11,7 +11,7 @@ struct RtInstance {
     float4 normalMatrix[3];  // rows
     float4 color;
     float4 emissive;         // w = 1 unlit
-    float4 surface;          // metallic, roughness
+    float4 surface;          // metallic, roughness, index of refraction (0 = not glass), tint distance
     uint vertices, indices;                      // buffers (descriptor indices)
     uint albedoMap, metalRoughMap, emissiveMap;  // textures, ~0u = none
     uint pad0, pad1, pad2;
@@ -32,26 +32,35 @@ static const float kFar = 65504.0;
 #define MAX_RADIANCE (Params[1].x)  // per path; keeps fireflies out
 #define FRAME ((uint)Params[1].y)
 
-bool occluded(float3 origin, float3 dir, float tMax, float tMin = 0.0) {
-    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> q;
+// How much light gets through. Glass lets it pass straight on, tinted and a little weaker for
+// each surface it crosses: light bent together into caustics is not worth its noise here.
+float3 transmittance(float3 origin, float3 dir, float tMax, float tMin = 0.0) {
+    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> q;
     RayDesc ray = {origin, tMin, dir, tMax};
     q.TraceRayInline(Scene, RAY_FLAG_NONE, MASK_SHADOW, ray);
-    q.Proceed();
-    return q.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
+    float3 through = 1.0;
+    while (q.Proceed()) {  // only stops at glass, everything else is opaque
+        RtInstance inst = Instances[NonUniformResourceIndex(q.CandidateInstanceID())];
+        through *= 0.86 * sqrt(inst.color.rgb);
+    }
+    return q.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? 0.0 : through;
 }
 
+// Keeps rays off the surface they leave: the depth buffer and float precision both get worse
+// with distance.
 float3 offsetOrigin(float3 p, float3 n) { return p + n * (0.0015 + 0.0004 * length(p - CameraPos.xyz)); }
 
 // Whether light from a direction gets to a point whose triangle faces n. On a round mesh the
 // triangles near the edge of its own shadow already face away from a light that the smooth
 // normals still see, which would draw that edge in steps: there the ray starts behind the
 // mesh's own surface instead. curve = the radius of the smooth surface (mesh.frag.hlsl), 0 = flat.
-bool reaches(float3 origin, float3 d, float tMax, float3 n, float curve) {
+float3 reaches(float3 origin, float3 d, float tMax, float3 n, float curve) {
     float s = dot(d, n);
-    if (s > 0.0) return !occluded(origin, d, tMax);
-    if (curve <= 0.0 || s < -0.17) return false;
+    if (s > 0.0) return transmittance(origin, d, tMax);
+    if (curve <= 0.0 || s < -0.17) return 0.0;
     float skip = curve * (0.35 - 2.0 * s);
-    return skip >= tMax || !occluded(offsetOrigin(offsetOrigin(origin, -n), -n), d, tMax, skip);
+    if (skip >= tMax) return 1.0;
+    return transmittance(offsetOrigin(offsetOrigin(origin, -n), -n), d, tMax, skip);
 }
 
 // --- Direct light ---
@@ -76,18 +85,18 @@ Incoming sunLight() {
     Incoming o = {SunColor.rgb, SunDirection.xyz, SunParams.z * 0.5};
     return o;
 }
-float lightVisibility(int i, float3 origin, float3 n, float curve, inout Rng rng) {
+float3 lightVisibility(int i, float3 origin, float3 n, float curve, inout Rng rng) {
     Light light = Lights[i];
     if (light.params.y < -1.5) return 1.0;  // doesn't cast shadows
     float3 d = light.positionRadius.xyz + sphereDirection(rng.next2()) * light.params.w - origin;
     float dist = length(d);
     d /= max(dist, 1e-4);
-    return reaches(origin, d, max(dist - 0.02, 0.0), n, curve) ? 1.0 : 0.0;
+    return reaches(origin, d, max(dist - 0.02, 0.0), n, curve);
 }
-float sunVisibility(float3 origin, float3 n, float curve, inout Rng rng) {
+float3 sunVisibility(float3 origin, float3 n, float curve, inout Rng rng) {
     if (SkyParams.w < 0.5) return 1.0;  // the sun casts no shadows
     float3 d = coneDirection(SunDirection.xyz, cos(max(SunParams.z, 1e-4)), rng.next2());
-    return reaches(origin, d, 1e5, n, curve) ? 1.0 : 0.0;
+    return reaches(origin, d, 1e5, n, curve);
 }
 // Reflected light, split: diffuse without its albedo, specular as it is.
 void shadeLight(Surface s, float3 n, float3 v, Incoming i, out float3 diffuse, out float3 specular) {
@@ -110,6 +119,8 @@ struct Hit {
     float3 albedo, emission;
     float metallic, roughness, distance;
     bool unlit;
+    float ior, tintDistance;  // ior > 0: glass
+    bool inside;              // the ray came from behind the surface
 };
 
 float4 sampleMap(uint index, float2 uv, float triangleLod) {
@@ -146,7 +157,10 @@ bool traceHit(float3 origin, float3 dir, float coneWidth, float coneSpread, out 
     float3 n = n0 * w.x + n1 * w.y + n2 * w.z;
     n = float3(dot(inst.normalMatrix[0].xyz, n), dot(inst.normalMatrix[1].xyz, n), dot(inst.normalMatrix[2].xyz, n));
     hit.normal = dot(n, n) > 1e-12 ? normalize(n) : hit.geometric;
-    if (dot(hit.geometric, dir) > 0.0) hit.geometric = -hit.geometric;
+    hit.ior = inst.surface.z;
+    hit.tintDistance = inst.surface.w;
+    hit.inside = dot(hit.geometric, dir) > 0.0;
+    if (hit.inside) hit.geometric = -hit.geometric;
     if (dot(hit.normal, hit.geometric) < 0.0) hit.normal = -hit.normal;
 
     // Mip level from a ray cone (Akenine-Moller et al. 2019).
@@ -176,20 +190,49 @@ float3 missRadiance(float3 dir) {
     return inTex(5).SampleLevel(LinearClamp, skyMapUv(dir), 0).rgb;
 }
 
-// Keeps rays off the surface they leave: the depth buffer and float precision both get worse
-// with distance.
+// --- Glass ---
+// Reflectance between two clear materials, for unpolarized light. eta = index the ray is in / index ahead.
+float fresnelGlass(float cosI, float eta) {
+    float sin2 = eta * eta * (1.0 - cosI * cosI);
+    if (sin2 >= 1.0) return 1.0;  // total internal reflection
+    float cosT = sqrt(1.0 - sin2);
+    float s = (eta * cosI - cosT) / (eta * cosI + cosT), p = (cosI - eta * cosT) / (cosI + eta * cosT);
+    return 0.5 * (s * s + p * p);
+}
+float3 glassOrigin(Hit hit, bool through) {  // walls are thin: start much closer than offsetOrigin does
+    return hit.position + hit.geometric * ((through ? -1.0 : 1.0) * (2e-5 + 1e-5 * length(hit.position - CameraPos.xyz)));
+}
+#define MAX_GLASS 14  // surfaces of glass along one path
+
 // Light arriving along a ray.
 float3 tracePath(float3 origin, float3 dir, float coneWidth, float coneSpread, inout Rng rng, out float firstDistance) {
     float3 result = 0.0, throughput = 1.0;
     firstDistance = kFar;
     const uint bounces = BOUNCES;
+    uint glass = 0;
     [loop] for (uint bounce = 0; bounce < bounces; ++bounce) {
         Hit hit;
         if (!traceHit(origin, dir, coneWidth, coneSpread, hit)) {
             result += throughput * missRadiance(dir);
             break;
         }
-        if (bounce == 0) firstDistance = hit.distance;
+        if (firstDistance >= kFar) firstDistance = hit.distance;
+        if (hit.ior > 0.0) {  // glass: on along the bent or the reflected ray, which is no bounce
+            if (++glass > MAX_GLASS) break;
+            if (hit.inside) throughput *= pow(max(hit.albedo, 1e-3), hit.distance / hit.tintDistance);
+            const float eta = hit.inside ? hit.ior : 1.0 / hit.ior;
+            const float F = fresnelGlass(saturate(dot(-dir, hit.normal)), eta);
+            const float3 bent = refract(dir, hit.normal, eta);
+            // Faint reflections are left out: one path in twenty carrying them is only noise.
+            bool through = F < 0.12 || rng.next() > F;
+            if (!any(bent)) through = false;
+            dir = through ? bent : reflect(dir, hit.normal);
+            if ((dot(dir, hit.geometric) < 0.0) != through) dir -= 2.0 * dot(dir, hit.geometric) * hit.geometric;
+            origin = glassOrigin(hit, through);
+            coneWidth += coneSpread * hit.distance;
+            --bounce;
+            continue;
+        }
         if (hit.unlit) {
             result += throughput * (hit.albedo + hit.emission);
             break;
@@ -289,7 +332,7 @@ void main(uint2 id : SV_DispatchThreadID) {
     Rng rng = makeRng(id, FRAME);
     float3 origin = offsetOrigin(P, geometric);
     const float kind = inTex(3)[id].a, curve = max(-kind, 0.0);
-    if (kind > 0.1) {  // terrain: drawn coarser with distance than it is traced, so start from the traced one
+    if (isTerrain(kind)) {  // terrain: drawn coarser with distance than it is traced, so start from the traced one
         const float reach = 1.0 + 0.05 * dist;
         RayQuery<RAY_FLAG_FORCE_OPAQUE> q;
         RayDesc down = {P + float3(0.0, reach, 0.0), 0.0, float3(0.0, -1.0, 0.0), 2.0 * reach};
@@ -299,6 +342,8 @@ void main(uint2 id : SV_DispatchThreadID) {
             origin = offsetOrigin(float3(P.x, down.Origin.y - q.CommittedRayT(), P.z), geometric);
     }
     float3 diffuse = 0.0, specular = 0.0;
+    const bool glass = isGlass(kind);
+    if (glass) s = makeSurface(0.0, 0.0, max(gNormal.z, 0.03), NoV);  // for the lights' highlights
 
     // Direct light: every light in reach.
     int count = min((int)FogParams.w, MAX_POINT_LIGHTS);
@@ -308,7 +353,7 @@ void main(uint2 id : SV_DispatchThreadID) {
         float3 d, sp;
         shadeLight(s, n, v, inc, d, sp);
         if (!any(d + sp > 0.0)) continue;
-        float visible = lightVisibility(i, origin, geometric, curve, rng);
+        float3 visible = lightVisibility(i, origin, geometric, curve, rng);
         diffuse += d * visible;
         specular += sp * visible;
     }
@@ -316,14 +361,35 @@ void main(uint2 id : SV_DispatchThreadID) {
         float3 d, sp;
         shadeLight(s, n, v, sunLight(), d, sp);
         if (any(d + sp > 0.0)) {
-            float visible = sunVisibility(origin, geometric, curve, rng);
+            float3 visible = sunVisibility(origin, geometric, curve, rng);
             diffuse += d * visible;
             specular += sp * visible;
         }
     }
 
-    // Indirect light.
     float cone = PIXEL_CONE * dist;
+    if (glass) {
+        // From the eye again: the depth buffer is too coarse to tell the sides of thin glass apart.
+        Hit hit;
+        float d, distance = 0.0;
+        const uint samples = SAMPLES * 2;
+        if (traceHit(CameraPos.xyz, -v, 0.0, PIXEL_CONE, hit) && hit.ior > 0.0) {
+            const float eta = hit.inside ? hit.ior : 1.0 / hit.ior, F = fresnelGlass(NoV, eta);
+            const float3 bent = refract(-v, n, eta), mirrored = reflect(-v, n);
+            [loop] for (uint k = 0; k < samples; ++k) {
+                if (any(bent)) specular += (1.0 - F) / samples * tracePath(glassOrigin(hit, true), bent, cone, PIXEL_CONE, rng, d);
+                if (dot(mirrored, hit.geometric) > 0.0) specular += F / samples * tracePath(glassOrigin(hit, false), mirrored, cone, PIXEL_CONE, rng, d);
+            }
+        } else {  // the edge of it
+            [loop] for (uint k = 0; k < samples; ++k) specular += tracePath(CameraPos.xyz, -v, 0.0, PIXEL_CONE, rng, d) / samples;
+        }
+        if (any(isnan(specular)) || any(isinf(specular))) specular = 0.0;
+        outDiffuse[id] = float4(0.0, 0.0, 0.0, distance);
+        outSpecular[id] = float4(min(specular, 65000.0), distance);
+        return;
+    }
+
+    // Indirect light.
     float3 indirectDiffuse = 0.0, indirectSpecular = 0.0;
     float hitDistance = kFar;
     const bool sharesDiffuse = s.roughness > 0.75 && gNormal.w < 0.5;  // lobes this wide look alike

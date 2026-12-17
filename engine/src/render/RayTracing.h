@@ -31,6 +31,8 @@ struct RtInstance {
     SDL_GPUTexture* albedoMap = nullptr; // optional, like Material's
     SDL_GPUTexture* metalRoughMap = nullptr;
     SDL_GPUTexture* emissiveMap = nullptr;
+    float ior = 0.0f;          // > 0: glass (Material::glass)
+    float tintDistance = 0.05f;
     bool ground = false; // a terrain's stand-in
     bool castShadows = true;             // others are still seen in reflections and bounce light
     u32 firstJoint = kNotSkinned;        // into RtFrame::joints

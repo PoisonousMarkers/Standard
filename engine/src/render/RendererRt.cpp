@@ -239,6 +239,8 @@ void Renderer::gatherRtInstances() {
         r.emissive = d.emissive;
         r.metallic = d.surface.x;
         r.roughness = d.surface.y;
+        r.ior = item.ior;
+        r.tintDistance = item.tintDistance;
         if (item.textures[0]) r.albedoMap = item.textures[0]->handle();
         if (item.textures[2]) r.metalRoughMap = item.textures[2]->handle();
         if (item.textures[4]) r.emissiveMap = item.textures[4]->handle();

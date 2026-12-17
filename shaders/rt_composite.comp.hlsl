@@ -31,6 +31,10 @@ void main(uint2 id : SV_DispatchThreadID) {
     if (facing < 0.02) n = normalize(n + v * (0.02 - facing));
     Surface s = makeSurface(gAlbedo.rgb, gNormal.w, gNormal.z, max(dot(n, v), 1e-4));
     const bool unlit = gEmissive.a > 0.5;
+    if (isGlass(gEmissive.a)) {  // what it reflects and what is seen through it, both in the specular part
+        s.diffuse = 0.0;
+        s.specAlbedo = 1.0;
+    }
     float3 color = gEmissive.rgb;
     if (!unlit) color += inTex(6)[id].rgb * s.diffuse + inTex(7)[id].rgb * s.specAlbedo;
     if (FogParams.z > 0.5 && FogParams.z < 1.5) {  // the analytic fog of mesh.frag.hlsl

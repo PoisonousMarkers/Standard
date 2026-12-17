@@ -230,7 +230,9 @@ public:
                 for (int c = 0; c < 4; ++c) d.Transform[r][c] = inst.model[c][r];
             d.InstanceID = static_cast<UINT>(data.size()) & 0xffffffu;
             d.InstanceMask = (inst.castShadows ? 3u : 1u) | (inst.ground ? 4u : 0u); // MASK_* in rt_trace.comp.hlsl
-            d.Flags = D3D12_RAYTRACING_INSTANCE_FLAG_TRIANGLE_CULL_DISABLE | D3D12_RAYTRACING_INSTANCE_FLAG_FORCE_OPAQUE;
+            // Shadow rays go on through glass, losing some light on the way (occlusion in rt_trace.comp.hlsl).
+            d.Flags = D3D12_RAYTRACING_INSTANCE_FLAG_TRIANGLE_CULL_DISABLE |
+                      (inst.ior > 0.0f ? D3D12_RAYTRACING_INSTANCE_FLAG_FORCE_NON_OPAQUE : D3D12_RAYTRACING_INSTANCE_FLAG_FORCE_OPAQUE);
             d.AccelerationStructure = blas->GetGPUVirtualAddress();
             descs.push_back(d);
 
@@ -238,7 +240,7 @@ public:
             for (int r = 0; r < 3; ++r) gi.normalMatrix[r] = vec4(inst.normalMatrix[0][r], inst.normalMatrix[1][r], inst.normalMatrix[2][r], 0.0f);
             gi.color = inst.color;
             gi.emissive = inst.emissive;
-            gi.surface = vec4(inst.metallic, inst.roughness, 0.0f, 0.0f);
+            gi.surface = vec4(inst.metallic, inst.roughness, inst.ior, std::max(inst.tintDistance, 1e-4f));
             if (posed) gi.vertices = rawSrv(posed->vertices.Get(), 0, g->vertexCount * static_cast<u32>(sizeof(Vertex)));
             else gi.vertices = meshSrv(*g, g->vertexSrv, 0, g->vertexCount * static_cast<u32>(sizeof(Vertex)));
             gi.indices = meshSrv(*g, g->indexSrv, g->indexOffset, g->indexCount * 4);

@@ -107,6 +107,10 @@ float2 envBRDFApprox(float roughness, float NoV) {
     return float2(-1.04, 1.04) * a004 + r.zw;
 }
 
+// What a pixel of the G-buffer shows, from the alpha of its emissive target (GBUFFER in mesh.frag.hlsl).
+bool isGlass(float kind) { return kind > 0.3 && kind < 0.5; }
+bool isTerrain(float kind) { return kind > 0.1 && kind < 0.3; }
+
 struct Surface {
     float3 diffuse;     // albedo of the diffuse part
     float3 f0;
