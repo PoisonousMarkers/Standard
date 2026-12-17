@@ -18,7 +18,20 @@ enum class Tonemapper : u8 {
     None,     // clamp; for debugging
 };
 
-enum class AntiAliasing : u8 { None, TAA };
+enum class AntiAliasing : u8 {
+    None,
+    TAA,
+    DLSS, // NVIDIA DLSS: anti-aliasing and upscaling. TAA where it is not available (Renderer::dlssSupported)
+};
+
+// How far DLSS upscales: the resolution rendered at, per axis.
+enum class DlssMode : u8 {
+    DLAA,             // 100%: anti-aliasing only, best image
+    Quality,          // 67%
+    Balanced,         // 58%
+    Performance,      // 50%
+    UltraPerformance, // 33%
+};
 
 struct RenderSettings {
     Quality quality = Quality::High;
@@ -27,6 +40,16 @@ struct RenderSettings {
     // TAA reconstructs a sharper image when this is below 1.
     float renderScale = 1.0f;
     AntiAliasing antiAliasing = AntiAliasing::TAA;
+    DlssMode dlssMode = DlssMode::Quality; // with AntiAliasing::DLSS, replaces renderScale
+
+    // Hardware ray tracing (Direct3D 12, a DXR 1.1 GPU; ignored elsewhere, see
+    // Renderer::rayTracingSupported). Shadows of every light, bounce light and reflections are
+    // traced, in place of the shadow maps, SSAO, SSR, the reflection probes and the baked light.
+    bool rayTracing = false;
+    u32 rtSamples = 1;             // light paths per pixel
+    u32 rtBounces = 2;             // surfaces each path visits after the first
+    // Denoise with DLSS Ray Reconstruction (needs AntiAliasing::DLSS) instead of the built-in filter.
+    bool rayReconstruction = true;
 
     // Shadows from point and spot lights (cube shadow maps).
     bool shadows = true;
@@ -166,6 +189,7 @@ struct PostProcess {
     // --- Camera ---
     float motionBlur = 0.5f;        // shutter fraction (0.5 = 180 degree shutter)
     float focusDistance = 3.0f;     // metres (depth of field)
+    bool autoFocus = false;         // focus on what is in the middle of the picture instead
     float aperture = 2.8f;          // f-stop; smaller = blurrier background
     float focalLength = 35.0f;      // mm, for the DoF circle of confusion
 };

@@ -14,6 +14,7 @@
 //   - key 8 (from the showcase) or SD_SANDBOX_SCENE=audio: 3D audio, occlusion, doppler, reverb (AudioScene.cpp)
 //   - key 9 (from the showcase) or SD_SANDBOX_SCENE=stream: world streaming over a 6x6 cell level (StreamScene.cpp)
 //   - F6 (from the showcase) or SD_SANDBOX_SCENE=terrain: sculptable terrain with layers and foliage (TerrainScene.cpp)
+//   - F7 (from the showcase) or SD_SANDBOX_SCENE=room: realistic reading room, ray tracing and DLSS (ReadingRoomScene.cpp)
 //   - F8 (from the showcase) or SD_SANDBOX_SCENE=fluid: water, particle liquids, buoyancy (FluidScene.cpp)
 //   - key 0 (from the showcase) or SD_SANDBOX_SCENE=ui: game UI menus, HUD, dialogue, inventory (UiScene.cpp)
 //
@@ -27,6 +28,7 @@
 #include "GraphicsScene.h"
 #include "NavScene.h"
 #include "ParticleScene.h"
+#include "ReadingRoomScene.h"
 #include "StreamScene.h"
 #include "TerrainScene.h"
 #include "UiScene.h"
@@ -50,6 +52,7 @@ std::unique_ptr<Scene> makeNavScene();       // likewise
 std::unique_ptr<Scene> makeAudioScene();     // likewise
 std::unique_ptr<Scene> makeStreamScene();    // likewise
 std::unique_ptr<Scene> makeTerrainScene();   // likewise
+std::unique_ptr<Scene> makeReadingRoomScene(); // likewise
 std::unique_ptr<Scene> makeFluidScene();     // likewise
 std::unique_ptr<Scene> makeUiScene();        // likewise
 
@@ -243,6 +246,10 @@ public:
         if (in.pressed(SDL_SCANCODE_F6)) {
             app().audio().stopMusic(0.5f);
             app().setScene(makeTerrainScene());
+        }
+        if (in.pressed(SDL_SCANCODE_F7)) {
+            app().audio().stopMusic(0.5f);
+            app().setScene(makeReadingRoomScene());
         }
         if (in.pressed(SDL_SCANCODE_F8)) {
             app().audio().stopMusic(0.5f);
@@ -1038,6 +1045,12 @@ std::unique_ptr<Scene> makeTerrainScene() {
     return scene;
 }
 
+std::unique_ptr<Scene> makeReadingRoomScene() {
+    auto scene = std::make_unique<sandbox::ReadingRoomScene>();
+    scene->makeShowcase = [] { return std::unique_ptr<Scene>(std::make_unique<ShowcaseScene>()); };
+    return scene;
+}
+
 std::unique_ptr<Scene> makeFluidScene() {
     auto scene = std::make_unique<sandbox::FluidScene>();
     scene->makeShowcase = [] { return std::unique_ptr<Scene>(std::make_unique<ShowcaseScene>()); };
@@ -1094,6 +1107,8 @@ int main(int argc, char** argv) {
             app.setScene(makeStreamScene());
         } else if (startScene == "terrain") {
             app.setScene(makeTerrainScene());
+        } else if (startScene == "room") {
+            app.setScene(makeReadingRoomScene());
         } else if (startScene == "fluid") {
             app.setScene(makeFluidScene());
         } else if (startScene == "ui") {

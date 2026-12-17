@@ -15,8 +15,11 @@
 #include "ui/UiContext.h"
 #include "ui/UiDocument.h"
 #include <SDL3/SDL.h>
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <numeric>
+#include <optional>
 #include <stdexcept>
 
 namespace sd {
@@ -31,12 +34,51 @@ MouseButton toMouseButton(Uint8 b) {
     default: return MouseButton::X2;
     }
 }
+
+// Command line overrides of the render settings.
+struct RenderOptions {
+    std::optional<bool> rayTracing;
+    std::optional<u32> samples, bounces;
+    std::optional<AntiAliasing> antiAliasing;
+    std::optional<DlssMode> dlss;
+    bool noReconstruction = false;
+
+    bool any() const { return rayTracing || samples || bounces || antiAliasing || noReconstruction; }
+    void apply(RenderSettings& s) const {
+        if (rayTracing) s.rayTracing = *rayTracing;
+        if (samples) s.rtSamples = *samples;
+        if (bounces) s.rtBounces = *bounces;
+        if (antiAliasing) s.antiAliasing = *antiAliasing;
+        if (dlss) s.dlssMode = *dlss;
+        if (noReconstruction) s.rayReconstruction = false;
+    }
+    void parseDlss(const std::string& mode) {
+        static const std::pair<const char*, DlssMode> kModes[] = {{"dlaa", DlssMode::DLAA},
+                                                                 {"quality", DlssMode::Quality},
+                                                                 {"balanced", DlssMode::Balanced},
+                                                                 {"performance", DlssMode::Performance},
+                                                                 {"ultra", DlssMode::UltraPerformance}};
+        if (mode == "off") {
+            antiAliasing = AntiAliasing::TAA;
+            return;
+        }
+        for (const auto& [name, value] : kModes)
+            if (mode == name) {
+                antiAliasing = AntiAliasing::DLSS;
+                dlss = value;
+                return;
+            }
+        SD_WARN("--dlss: '{}' is not off, dlaa, quality, balanced, performance or ultra", mode);
+    }
+};
 } // namespace
 
 Application::Application(AppConfig config, int argc, char** argv)
     : m_config(std::move(config)), m_timestep(1.0 / m_config.fixedHz) {
     log::init();
 
+    RenderOptions render;
+    bool gpuTiming = false;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--frames") && i + 1 < argc) m_config.maxFrames = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--capture") && i + 1 < argc) m_config.capturePath = argv[++i];
@@ -53,6 +95,14 @@ Application::Application(AppConfig config, int argc, char** argv)
             }
         }
         else if (!std::strcmp(argv[i], "--gpu-debug")) m_config.gpuDebug = true;
+        else if (!std::strcmp(argv[i], "--rt")) render.rayTracing = true;
+        else if (!std::strcmp(argv[i], "--no-rt")) render.rayTracing = false;
+        else if (!std::strcmp(argv[i], "--rt-samples") && i + 1 < argc) render.samples = static_cast<u32>(std::clamp(std::atoi(argv[++i]), 1, 16));
+        else if (!std::strcmp(argv[i], "--rt-bounces") && i + 1 < argc) render.bounces = static_cast<u32>(std::clamp(std::atoi(argv[++i]), 1, 8));
+        else if (!std::strcmp(argv[i], "--dlss") && i + 1 < argc) render.parseDlss(argv[++i]);
+        else if (!std::strcmp(argv[i], "--no-rr")) render.noReconstruction = true;
+        else if (!std::strcmp(argv[i], "--benchmark") && i + 1 < argc) m_config.benchmarkSeconds = std::atof(argv[++i]);
+        else if (!std::strcmp(argv[i], "--gpu-timing")) gpuTiming = true;
     }
 
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
@@ -67,6 +117,8 @@ Application::Application(AppConfig config, int argc, char** argv)
     m_window = std::make_unique<Window>(m_config.window);
     m_gpu = std::make_unique<GpuDevice>(*m_window, m_config.vsync, m_config.gpuDebug, m_config.srgbSwapchain);
     m_renderer = std::make_unique<Renderer>(*m_gpu);
+    if (render.any()) m_renderer->setSettingsOverride([render](RenderSettings& s) { render.apply(s); });
+    if (gpuTiming) m_renderer->setGpuTiming(true);
     m_renderer->setAssetWatcher(&m_assetWatcher);
     m_renderer->asyncLoader().setJobSystem(m_jobs.get());
     m_assetWatcher.setEnabled(m_config.hotReload);
@@ -258,6 +310,12 @@ void Application::drawDebugOverlay() {
     // The slowest profile scopes (per-frame totals averaged over ~2 s; nested scopes overlap).
     // Left out under --frames, whose output must be deterministic (golden-image tests): real timings never are.
     std::string text = buf;
+    if (s.rayTracing) text += "\nray traced";
+    if (s.dlss) {
+        std::snprintf(buf, sizeof(buf), "\nDLSS%s  %dx%d -> %dx%d", s.rayReconstruction ? " Ray Reconstruction" : "", s.renderSize.x,
+                      s.renderSize.y, m_renderer->frameSize().x, m_renderer->frameSize().y);
+        text += buf;
+    }
     if (m_config.maxFrames <= 0) {
         for (const ProfileStats::Entry& e : ProfileStats::global().top(6)) {
             std::snprintf(buf, sizeof(buf), "\n%5.2f ms  %s", e.averageMs, e.name);
@@ -267,6 +325,41 @@ void Application::drawDebugOverlay() {
     vec2 size = ov.measureText(text, 2.0f);
     ov.rect({8, 8}, size + vec2(12, 8), {0, 0, 0, 0.55f});
     ov.text({14, 12}, text, {0.9f, 1.0f, 0.9f, 1.0f}, 2.0f);
+}
+
+void Application::updateBenchmark(double frame) {
+    constexpr double kWarmUp = 3.0;
+    if (m_config.benchmarkSeconds <= 0.0) return;
+    m_benchmarkTime += frame;
+    if (m_benchmarkTime < kWarmUp) return;
+    m_benchmarkFrames.push_back(static_cast<float>(frame * 1000.0));
+    const GpuFrameTiming& gpu = m_renderer->gpuFrameTiming();
+    if (gpu.frame != 0 && gpu.frame != m_benchmarkGpuLast) {
+        m_benchmarkGpuLast = gpu.frame;
+        ++m_benchmarkGpuFrames;
+        for (const auto& pass : gpu.passes) {
+            auto it = std::find_if(m_benchmarkPasses.begin(), m_benchmarkPasses.end(), [&](const auto& p) { return p.first == pass.name; });
+            if (it == m_benchmarkPasses.end()) m_benchmarkPasses.emplace_back(pass.name, pass.gpuMs);
+            else it->second += pass.gpuMs;
+        }
+    }
+    if (m_benchmarkLast) {
+        std::vector<float> sorted = m_benchmarkFrames;
+        std::sort(sorted.begin(), sorted.end());
+        const double total = std::accumulate(sorted.begin(), sorted.end(), 0.0);
+        const size_t slow = std::max<size_t>(1, sorted.size() / 100);
+        const double slowTotal = std::accumulate(sorted.end() - static_cast<std::ptrdiff_t>(slow), sorted.end(), 0.0);
+        const RenderStats& s = m_renderer->stats();
+        SD_INFO("Benchmark: {:.1f} fps average, {:.1f} fps 1% low, {:.2f} ms median over {} frames ({}x{} rendered, {}x{} shown, ray tracing {}, DLSS {}, "
+                "Ray Reconstruction {})",
+                static_cast<double>(sorted.size()) * 1000.0 / total, static_cast<double>(slow) * 1000.0 / slowTotal, sorted[sorted.size() / 2],
+                sorted.size(), s.renderSize.x, s.renderSize.y, m_renderer->frameSize().x, m_renderer->frameSize().y, s.rayTracing ? "on" : "off",
+                s.dlss ? "on" : "off", s.rayReconstruction ? "on" : "off");
+        for (const auto& [name, ms] : m_benchmarkPasses) SD_INFO("  {:<26}{:7.3f} ms", name, ms / static_cast<double>(m_benchmarkGpuFrames));
+        m_running = false;
+    } else if (m_benchmarkTime >= kWarmUp + m_config.benchmarkSeconds) {
+        m_benchmarkLast = true;
+    }
 }
 
 int Application::run() {
@@ -291,6 +384,7 @@ int Application::run() {
         m_timing.timeSeconds += frame;
         if (frame > 0.0) m_timing.fps = m_timing.fps * 0.95 + (1.0 / frame) * 0.05;
 
+        updateBenchmark(frame);
         SD_PROFILE_FRAME(); // closes the previous frame (Tracy frame mark, ProfileStats history)
         pumpEvents();
         if (!m_running) break;
@@ -360,7 +454,7 @@ int Application::run() {
 
         if (!m_window->minimized()) {
             bool lastFrame = m_config.maxFrames > 0 && m_timing.frameIndex + 1 >= static_cast<u64>(m_config.maxFrames);
-            if (lastFrame && !m_config.capturePath.empty()) m_renderer->requestCapture(m_config.capturePath);
+            if ((lastFrame || m_benchmarkLast) && !m_config.capturePath.empty()) m_renderer->requestCapture(m_config.capturePath);
             const float alpha = m_paused ? 1.0f : static_cast<float>(m_timestep.alpha());
             {
                 SD_PROFILE_SCOPE("Scene render");

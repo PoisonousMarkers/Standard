@@ -7,7 +7,9 @@
 #include "platform/Window.h"
 #include "render/AssetReload.h"
 #include "render/Color.h"
+#include "render/Dlss.h"
 #include "render/Model.h"
+#include "render/RayTracing.h"
 #include "render/TerrainRenderer.h"
 #include "render/FluidRenderer.h"
 #include "rhi/GpuDevice.h"
@@ -111,17 +113,7 @@ Renderer::Renderer(GpuDevice& device)
 
     createPipelines();
 
-    SDL_GPUSamplerCreateInfo sampler{};
-    sampler.min_filter = SDL_GPU_FILTER_LINEAR;
-    sampler.mag_filter = SDL_GPU_FILTER_LINEAR;
-    sampler.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
-    sampler.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
-    sampler.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
-    sampler.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
-    sampler.max_lod = 1000.0f;
-    sampler.enable_anisotropy = true;
-    sampler.max_anisotropy = 8.0f;
-    m_sampler = SDL_CreateGPUSampler(dev, &sampler);
+    updateMaterialSampler();
 
     SDL_GPUSamplerCreateInfo clamp{};
     clamp.min_filter = SDL_GPU_FILTER_LINEAR;
@@ -152,6 +144,8 @@ Renderer::~Renderer() {
     SDL_GPUDevice* dev = m_device.handle();
     SDL_WaitForGPUIdle(dev);
     m_fluid.reset();
+    m_dlss.reset();
+    m_rayTracer.reset();
     m_terrain.reset();
     m_meshes.clear();
     for (const Retired& r : m_retired) SDL_ReleaseGPUTexture(dev, r.texture);
@@ -178,6 +172,11 @@ Renderer::~Renderer() {
     if (m_uiBuffer) SDL_ReleaseGPUBuffer(dev, m_uiBuffer);
     if (m_particleBuffer) SDL_ReleaseGPUBuffer(dev, m_particleBuffer);
     if (m_uploadBuffer) SDL_ReleaseGPUTransferBuffer(dev, m_uploadBuffer);
+    if (m_prevInstanceBuffer) SDL_ReleaseGPUBuffer(dev, m_prevInstanceBuffer);
+    if (m_prevJointBuffer) SDL_ReleaseGPUBuffer(dev, m_prevJointBuffer);
+    if (m_motionUpload) SDL_ReleaseGPUTransferBuffer(dev, m_motionUpload);
+    for (SDL_GPUTransferBuffer* b : m_focusDownload)
+        if (b) SDL_ReleaseGPUTransferBuffer(dev, b);
     releaseLines();
 }
 
@@ -234,8 +233,8 @@ void Renderer::createPipelines() {
     skinAttrs[3] = {3, 1, SDL_GPU_VERTEXELEMENTFORMAT_USHORT4, offsetof(SkinVertex, joints)};
     skinAttrs[4] = {4, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(SkinVertex, weights)};
     // The skinned twin of a mesh pipeline: identical state, skinned vertex stage.
-    auto skinnedVariant = [&](SDL_GPUGraphicsPipelineCreateInfo ci) {
-        ci.vertex_shader = skinVS;
+    auto skinnedVariant = [&](SDL_GPUGraphicsPipelineCreateInfo ci, SDL_GPUShader* vs = nullptr) {
+        ci.vertex_shader = vs ? vs : skinVS;
         ci.vertex_input_state.vertex_buffer_descriptions = skinVB;
         ci.vertex_input_state.num_vertex_buffers = 2;
         ci.vertex_input_state.vertex_attributes = skinAttrs;
@@ -254,6 +253,27 @@ void Renderer::createPipelines() {
     info.target_info.num_color_targets = 2;
     m_prepassPipeline = SDL_CreateGPUGraphicsPipeline(dev, &info);
     m_skinnedPrepassPipeline = skinnedVariant(info);
+
+    // The prepass of ray tracing and DLSS: also the surface and its motion.
+    if (RayTracer::possible(m_device)) {
+        SDL_GPUShader* vs = m_device.loadShader({"gbuffer", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 2, 0});
+        SDL_GPUShader* skinnedVs = m_device.loadShader({"gbuffer_skinned", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 4, 0});
+        SDL_GPUShader* fs = m_device.loadShader({"gbuffer", SDL_GPU_SHADERSTAGE_FRAGMENT, 5, 1, 0, 0});
+        if (vs && skinnedVs && fs) {
+            SDL_GPUColorTargetDescription targets[5]{};
+            for (int i = 0; i < 5; ++i) targets[i].format = kGbufferFormats[i];
+            SDL_GPUGraphicsPipelineCreateInfo gb = info;
+            gb.fragment_shader = fs;
+            gb.target_info.color_target_descriptions = targets;
+            gb.target_info.num_color_targets = 5;
+            m_skinnedGbufferPipeline = skinnedVariant(gb, skinnedVs);
+            gb.vertex_shader = vs;
+            m_gbufferPipeline = SDL_CreateGPUGraphicsPipeline(dev, &gb);
+            if (!m_gbufferPipeline || !m_skinnedGbufferPipeline) SD_WARN("No ray tracing or DLSS: G-buffer pipeline: {}", SDL_GetError());
+        }
+        for (SDL_GPUShader* s : {vs, skinnedVs, fs})
+            if (s) SDL_ReleaseGPUShader(dev, s);
+    }
 
     // Lit opaque: depth already laid down by the prepass. Meshes leave the HDR alpha
     // alone (cleared to 1): particles use it to tell the fog composite how much of the
@@ -443,7 +463,10 @@ void Renderer::createPipelines() {
         if (fs) SDL_ReleaseGPUShader(dev, fs);
     }
     m_taaPipeline = makeFullscreenPipeline("taa", 4, hdr);
-    m_cameraFxPipeline = makeFullscreenPipeline("camerafx", 2, hdr);
+    m_cameraFxPipeline = makeFullscreenPipeline("camerafx", 3, hdr);
+    m_dofCocPipeline = makeFullscreenPipeline("dof_coc", 2, SDL_GPU_TEXTUREFORMAT_R16_FLOAT);
+    m_dofPrefilterPipeline = makeFullscreenPipeline("dof_prefilter", 2, hdr);
+    m_dofGatherPipeline = makeFullscreenPipeline("dof_gather", 1, hdr);
     m_bloomDownPipeline = makeFullscreenPipeline("bloom_down", 1, hdr);
     m_bloomUpPipeline = makeFullscreenPipeline("bloom_up", 1, hdr, true);
     m_lumPipeline = makeFullscreenPipeline("lum", 1, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT);
@@ -500,9 +523,10 @@ void Renderer::releasePipelines() {
     SDL_GPUDevice* dev = m_device.handle();
     SDL_GPUGraphicsPipeline** all[] = {&m_opaquePipeline,  &m_transparentPipeline, &m_prepassPipeline,  &m_shadowPipeline,
                                        &m_overlayPipeline, &m_ssaoPipeline,        &m_ssaoBlurPipeline, &m_fogPipeline, &m_fogBlurPipeline, &m_probePipeline, &m_probeFilterPipeline, &m_sunShadowPipeline, &m_skyPipeline,
-                                       &m_taaPipeline,     &m_cameraFxPipeline,    &m_bloomDownPipeline, &m_bloomUpPipeline,
+                                       &m_taaPipeline,     &m_cameraFxPipeline,    &m_dofCocPipeline, &m_dofPrefilterPipeline, &m_dofGatherPipeline, &m_bloomDownPipeline, &m_bloomUpPipeline,
                                        &m_lumPipeline,     &m_lumDownPipeline,     &m_exposurePipeline, &m_compositePipeline,
                                        &m_skinnedOpaquePipeline, &m_skinnedTransparentPipeline, &m_skinnedPrepassPipeline,
+                                       &m_gbufferPipeline, &m_skinnedGbufferPipeline,
                                        &m_skinnedShadowPipeline, &m_skinnedSunShadowPipeline, &m_skinnedProbePipeline,
                                        &m_particleAddPipeline, &m_particleOverPipeline,
                                        &m_linePipeline, &m_uiPipeline};
@@ -711,7 +735,7 @@ void Renderer::releaseTarget(Target& t) {
 
 void Renderer::releaseTargets() {
     for (Target* t : {&m_depth, &m_sceneDepth, &m_normals, &m_ssao, &m_ssaoBlur, &m_hdr, &m_fog, &m_fogBlur, &m_history[0],
-                      &m_history[1], &m_post, &m_exposure[0], &m_exposure[1], &m_ldr})
+                      &m_history[1], &m_gAlbedo, &m_gEmissive, &m_gMotion, &m_upscaled, &m_dof[0], &m_dof[1], &m_dofCoc[0], &m_dofCoc[1], &m_post, &m_exposure[0], &m_exposure[1], &m_ldr})
         releaseTarget(*t);
     if (m_fluid) m_fluid->releaseTargets();
     for (Target& t : m_bloom) releaseTarget(t);
@@ -721,10 +745,14 @@ void Renderer::releaseTargets() {
 }
 
 void Renderer::ensureTargets(u32 width, u32 height) {
-    const float scale = std::clamp(m_settings.renderScale, 0.25f, 1.0f);
-    const u32 rw = std::max(1u, static_cast<u32>(width * scale + 0.5f));
-    const u32 rh = std::max(1u, static_cast<u32>(height * scale + 0.5f));
-    if (m_ldr.texture && width == m_width && height == m_height && rw == m_rw && rh == m_rh) return;
+    const ivec2 internal = internalSize(width, height);
+    const u32 rw = static_cast<u32>(internal.x), rh = static_cast<u32>(internal.y);
+    if (m_ldr.texture && width == m_width && height == m_height && rw == m_rw && rh == m_rh && m_builtGbuffer == m_gbufferOn &&
+        m_builtDlss == m_dlssOn && m_builtRt == m_rtOn)
+        return;
+    m_builtGbuffer = m_gbufferOn;
+    m_builtDlss = m_dlssOn;
+    m_builtRt = m_rtOn;
 
     // A UI may already have recorded the old final image for this frame, so keep the
     // old targets alive for a few frames instead of releasing them now.
@@ -733,7 +761,7 @@ void Renderer::ensureTargets(u32 width, u32 height) {
         t = {};
     };
     for (Target* t : {&m_depth, &m_sceneDepth, &m_normals, &m_ssao, &m_ssaoBlur, &m_hdr, &m_fog, &m_fogBlur, &m_history[0],
-                      &m_history[1], &m_post, &m_exposure[0], &m_exposure[1], &m_ldr})
+                      &m_history[1], &m_gAlbedo, &m_gEmissive, &m_gMotion, &m_upscaled, &m_dof[0], &m_dof[1], &m_dofCoc[0], &m_dofCoc[1], &m_post, &m_exposure[0], &m_exposure[1], &m_ldr})
         retire(*t);
     for (Target& t : m_bloom) retire(t);
     for (Target& t : m_lumChain) retire(t);
@@ -751,13 +779,25 @@ void Renderer::ensureTargets(u32 width, u32 height) {
     m_normals = makeTarget(rw, rh, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, rt);
     m_ssao = makeTarget(hw, hh, SDL_GPU_TEXTUREFORMAT_R8_UNORM, rt);
     m_ssaoBlur = makeTarget(hw, hh, SDL_GPU_TEXTUREFORMAT_R8_UNORM, rt);
-    m_hdr = makeTarget(rw, rh, m_hdrFormat, rt);
+    const auto written = rt | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE; // by the native passes
+    m_hdr = makeTarget(rw, rh, m_hdrFormat, m_gbufferOn ? written : rt);
+    if (m_gbufferOn) {
+        m_gAlbedo = makeTarget(rw, rh, kGbufferFormats[2], rt);
+        m_gEmissive = makeTarget(rw, rh, kGbufferFormats[3], rt);
+        m_gMotion = makeTarget(rw, rh, kGbufferFormats[4], rt);
+    }
+    // After DLSS everything runs at the output resolution.
+    const u32 pw = m_dlssOn ? width : rw, ph = m_dlssOn ? height : rh;
+    if (m_dlssOn) m_upscaled = makeTarget(width, height, m_hdrFormat, written);
     m_fog = makeTarget(hw, hh, m_hdrFormat, rt);
     m_fogBlur = makeTarget(hw, hh, m_hdrFormat, rt);
     m_history[0] = makeTarget(rw, rh, m_hdrFormat, rt);
     m_history[1] = makeTarget(rw, rh, m_hdrFormat, rt);
-    m_post = makeTarget(rw, rh, m_hdrFormat, rt);
-    u32 bw = hw, bh = hh;
+    m_post = makeTarget(pw, ph, m_hdrFormat, rt);
+    for (Target& t : m_dof) t = makeTarget(std::max(1u, (pw + 1) / 2), std::max(1u, (ph + 1) / 2), m_hdrFormat, rt);
+    for (Target& t : m_dofCoc) t = makeTarget(m_dof[0].width, m_dof[0].height, SDL_GPU_TEXTUREFORMAT_R16_FLOAT, rt);
+    m_dofCocReady = false;
+    u32 bw = std::max(1u, pw / 2), bh = std::max(1u, ph / 2);
     for (int i = 0; i < 6 && bw >= 4 && bh >= 4; ++i) {
         m_bloom.push_back(makeTarget(bw, bh, m_hdrFormat, rt));
         bw /= 2;
@@ -964,7 +1004,7 @@ Renderer::InstanceData Renderer::makeInstance(const mat4& model, const Material&
     inst.model = model;
     inst.normalMatrix = glm::transpose(glm::inverse(model));
     inst.color = color::toLinear(material.color);
-    inst.emissive = vec4(color::toLinear(material.emissive) * material.emissiveIntensity, material.unlit ? 1.0f : 0.0f);
+    inst.emissive = vec4(color::toLinear(material.emissive) * material.emissiveIntensity, material.unlit ? 1.0f : material.glass ? 0.4f : 0.0f); // 0.4: KIND_GLASS in the shaders
     inst.surface = vec4(std::clamp(material.metallic, 0.0f, 1.0f), std::clamp(material.roughness, 0.02f, 1.0f),
                         material.normalScale, std::clamp(material.occlusionStrength, 0.0f, 1.0f));
     inst.flags = vec4(material.normalMap ? 1.0f : 0.0f, material.metallicRoughness ? 1.0f : 0.0f,
@@ -985,10 +1025,16 @@ void Renderer::drawMesh(const Mesh& mesh, const mat4& model, const Material& mat
 
     TextureSet tex{material.albedo.get(), material.normalMap.get(), material.metallicRoughness.get(),
                    material.occlusion.get(), material.emissiveMap.get()};
-    if (material.color.a < 0.999f) {
+    if (material.color.a < 0.999f || material.glass) {
         vec3 center = vec3(model * vec4(mesh.bounds().center(), 1.0f));
         vec3 d = center - m_camera.position;
         m_transparent.push_back({&mesh, tex, index, glm::dot(d, d), false});
+        if (material.glass) {
+            DrawItem& item = m_transparent.back();
+            item.castShadows = material.castShadows; // only traced ones
+            item.ior = std::max(material.ior, 1.0001f);
+            item.tintDistance = material.tintDistance;
+        }
     } else {
         m_opaque.push_back({&mesh, tex, index, 0.0f, material.castShadows && !material.unlit});
     }
@@ -1021,7 +1067,7 @@ void Renderer::drawSkinnedMesh(const Mesh& mesh, const mat4& model, const Materi
     }
     drawMesh(mesh, model, material);
     // drawMesh queued it as a static mesh in its bind pose: mark it skinned and bound it as posed.
-    const bool transparent = material.color.a < 0.999f;
+    const bool transparent = material.color.a < 0.999f || material.glass;
     DrawItem& item = transparent ? m_transparent.back() : m_opaque.back();
     item.firstJoint = m_lastJointOffset;
     AABB& bounds = m_instanceBounds[item.instance];
@@ -1111,6 +1157,16 @@ void Renderer::bindMaterialTextures(SDL_GPURenderPass* pass, const TextureSet& t
     SDL_BindGPUFragmentSamplers(pass, firstSlot, b, 5);
 }
 
+void Renderer::bindMeshBuffers(SDL_GPURenderPass* pass, bool skinned, bool motion) {
+    SDL_GPUBuffer* b[4];
+    u32 n = 0;
+    b[n++] = m_instanceBuffer;
+    if (skinned) b[n++] = m_jointBuffer;
+    if (motion) b[n++] = m_prevInstanceBuffer;
+    if (motion && skinned) b[n++] = m_prevJointBuffer;
+    SDL_BindGPUVertexStorageBuffers(pass, 0, b, n);
+}
+
 void Renderer::drawBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& batches,
                            const mat4& viewProj, bool bindMaterials, u32 materialSlot,
                            const MeshPipelines& pipelines) {
@@ -1125,8 +1181,7 @@ void Renderer::drawBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, c
         if (skinned != skinnedBound) {
             // Texture, sampler and uniform bindings of the pass carry over to the other pipeline.
             SDL_BindGPUGraphicsPipeline(pass, skinned ? pipelines.skinned : pipelines.base);
-            SDL_GPUBuffer* storage[2] = {m_instanceBuffer, m_jointBuffer};
-            SDL_BindGPUVertexStorageBuffers(pass, 0, storage, skinned ? 2 : 1);
+            bindMeshBuffers(pass, skinned, pipelines.motion);
             skinnedBound = skinned;
         }
         FrameVS frame{viewProj, glm::uvec4(b.firstInstance, skinned ? b.firstJoint : 0, 0, 0)};
@@ -1184,6 +1239,14 @@ void Renderer::endFrame() {
     SD_ASSERT(m_inFrame, "endFrame without beginFrame");
     m_inFrame = false;
     m_stats = {};
+    const RenderSettings asked = m_settings;
+    if (m_settingsOverride) m_settingsOverride(m_settings);
+    resolveFeatures();
+    renderFrame();
+    m_settings = asked;
+}
+
+void Renderer::renderFrame() {
     for (const DrawItem& item : m_opaque) m_stats.skinnedDraws += item.firstJoint != kNotSkinned ? 1u : 0u;
     for (const DrawItem& item : m_transparent) m_stats.skinnedDraws += item.firstJoint != kNotSkinned ? 1u : 0u;
     m_stats.joints = static_cast<u32>(m_joints.size());
@@ -1244,6 +1307,8 @@ void Renderer::endFrame() {
     const u32 width = offscreen ? static_cast<u32>(m_viewportSize.x) : swapWidth;
     const u32 height = offscreen ? static_cast<u32>(m_viewportSize.y) : swapHeight;
     ensureTargets(width, height);
+    updateMaterialSampler();
+    if (m_gbufferOn) m_rayTracer->beginFrame(m_rw, m_rh);
     ensureShadowMaps();
     ensureProbe();
     ensureCascades();
@@ -1278,15 +1343,20 @@ void Renderer::endFrame() {
         }
     };
 
-    // --- Camera matrices (TAA jitter: Halton 2,3 over 8 frames) ---
+    // --- Camera matrices (jitter: Halton 2,3 over 8 frames; DLSS wants more when it upscales) ---
     const float aspect = static_cast<float>(m_rw) / static_cast<float>(m_rh);
     m_view = m_camera.view();
     m_proj = m_camera.projection(aspect);
     m_viewProjNoJitter = m_proj * m_view;
     m_jitter = vec2(0.0f);
     mat4 proj = m_proj;
-    if (m_settings.antiAliasing == AntiAliasing::TAA) {
-        u32 i = static_cast<u32>(m_frameIndex % 8) + 1;
+    if (m_settings.antiAliasing != AntiAliasing::None) {
+        u32 phases = 8;
+        if (m_dlssOn) {
+            const float scale = static_cast<float>(m_width) / static_cast<float>(m_rw);
+            phases = std::max(m_rrOn ? 32u : 8u, static_cast<u32>(std::ceil(8.0f * scale * scale)));
+        }
+        u32 i = static_cast<u32>(m_frameIndex % phases) + 1;
         vec2 ndc{(halton(i, 2) - 0.5f) * 2.0f / m_rw, (halton(i, 3) - 0.5f) * 2.0f / m_rh};
         proj = glm::translate(mat4(1.0f), vec3(ndc, 0.0f)) * m_proj;
         m_jitter = vec2(ndc.x * 0.5f, -ndc.y * 0.5f); // in uv (+y down)
@@ -1297,6 +1367,14 @@ void Renderer::endFrame() {
 
     // Baked reflection probes and light volume for this frame (each instance's probe index).
     resolveLocalLighting();
+
+    if (m_rtOn) { // glass is traced: rays start at its surface like at any other
+        const auto glass = std::stable_partition(m_transparent.begin(), m_transparent.end(), [](const DrawItem& item) { return item.ior <= 0.0f; });
+        m_opaque.insert(m_opaque.end(), glass, m_transparent.end());
+        m_transparent.erase(glass, m_transparent.end());
+    }
+    trackMotion(); // in submission order, so before the sort
+    if (m_rtOn) gatherRtInstances();
 
     // --- Gather instance data into draw order ---
     std::vector<InstanceData> ordered;
@@ -1374,6 +1452,7 @@ void Renderer::endFrame() {
         SDL_EndGPUCopyPass(copy);
     }
 
+    uploadMotion(pc);
     m_terrain->prepare(cmd); // height / weight uploads and chunk selection
     m_fluid->prepare(pc);    // particles and ripple heights
 
@@ -1381,21 +1460,47 @@ void Renderer::endFrame() {
     setupCascades(opaqueBatches);
     updateFrameConstants();
     passDone("Upload");
-    passShadows(pc, opaqueBatches);
-    passDone("Shadows");
-    passSunShadows(pc, opaqueBatches);
-    passDone("Sun shadows");
-    passProbe(pc, opaqueBatches);
-    passDone("Reflection probe");
+    // With ray tracing, shadow maps and the probe are only for what is still rasterized:
+    // transparent meshes, lit particles, liquids and the fog.
+    const bool litParticles = std::ranges::any_of(m_particleBatches, [](const ParticleBatch& b) { return b.params.lit > 0.0f; });
+    const bool overlays = !m_transparent.empty() || litParticles || !m_fluid->empty() || m_captureRequest.has_value();
+    if (!m_rtOn || overlays || (m_env.fog && m_settings.volumetricFog && m_settings.volumetricShadows)) {
+        passShadows(pc, opaqueBatches);
+        passDone("Shadows");
+        passSunShadows(pc, opaqueBatches);
+        passDone("Sun shadows");
+    }
+    if (!m_rtOn || overlays) {
+        passProbe(pc, opaqueBatches);
+        passDone("Reflection probe");
+    }
     const bool probeCapture = passProbeCapture(pc, opaqueBatches); // a lighting bake's capture, if one is pending (never timed)
     passPrepass(pc, opaqueBatches);
+    passFocusReadback(pc);
     passDone("Prepass");
     passSSAO(pc);
     passDone("SSAO");
     // Liquids go between the opaque and the transparent half of the lighting pass: they
     // refract the lit opaque scene, and glass and particles in front of them blend on top.
     const bool liquids = !m_fluid->empty();
-    if (timed || liquids) {
+    if (m_rtOn) {
+        passLighting(pc, opaqueBatches, transparentBatches, 3);
+        const RtFrame rt = makeRtFrame();
+        m_rayTracer->buildScene(pc, rt);
+        passDone("RT scene");
+        m_rayTracer->trace(pc, rt);
+        passDone("Ray tracing");
+        m_rayTracer->resolve(pc, rt);
+        passDone(m_rrOn ? "RT composite" : "Denoise");
+        if (liquids) { // rasterised onto the traced scene
+            m_fluid->draw(pc);
+            passDone("Liquids");
+        }
+        if (!transparentBatches.empty() || !m_particleBatches.empty()) {
+            passLighting(pc, opaqueBatches, transparentBatches, 2);
+            passDone("Transparent");
+        }
+    } else if (timed || liquids) {
         passLighting(pc, opaqueBatches, transparentBatches, 1);
         passDone("Lighting");
         if (liquids) {
@@ -1410,7 +1515,11 @@ void Renderer::endFrame() {
     passFog(pc);
     passDone("Fog");
     passTemporal(pc);
-    passDone("TAA");
+    passDone(m_dlssOn ? "Fog composite" : "TAA");
+    if (m_dlssOn) {
+        passUpscale(pc);
+        passDone(m_rrOn ? "DLSS Ray Reconstruction" : "DLSS");
+    }
     passCameraEffects(pc);
     passDone("Camera effects");
     passBloom(pc);
