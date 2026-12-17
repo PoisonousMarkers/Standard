@@ -14,10 +14,12 @@
 # New and deleted files are picked up when CMake runs again (the build does that by
 # itself: the file list is globbed with CONFIGURE_DEPENDS, and its hash is part of the
 # copy command, so a changed list reruns it). The sandbox keeps the default bin/assets.
-set(SD_SYNC_ASSETS_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/SyncAssets.cmake)
 
 function(sd_add_assets target source_dir)
   cmake_parse_arguments(ARG "" "FOLDER" "" ${ARGN})
+  # Resolved here, not at include time: include() variables are scoped to the directory
+  # that included this file (engine/), and games call this from their own directories.
+  set(SD_SYNC_ASSETS_SCRIPT ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/SyncAssets.cmake)
   if(NOT ARG_FOLDER)
     set(ARG_FOLDER ${target}_assets)
   endif()
