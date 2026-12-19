@@ -2,10 +2,13 @@
 #include "Bench.h"
 
 #include "core/FixedTimestep.h"
+#include "core/Jobs.h"
 #include "core/Tween.h"
+#include "fluid/FluidSystem.h"
 #include "game/FirstPersonController.h"
 #include "input/Input.h"
 #include "math/Geometry.h"
+#include "physics/PhysicsWorld.h"
 #include "render/Mesh.h"
 #include "render/Model.h"
 #include "render/Overlay2D.h"
@@ -127,6 +130,67 @@ BENCH("controller/fixedUpdate in 1k-collider level") {
         c.fixedUpdate(w, in, 1.0f / 60.0f);
     }
     bench::keep(c.feet());
+}
+
+// ----- Liquids -------------------------------------------------------------------------------
+
+// A dam break of about 10,000 particles in a tank with a pillar, a second in: one
+// iteration is one fixed step of the liquid sloshing about. The run-up is done once and
+// copied, so it is not part of the measured time.
+FluidCollider fluidBenchCollider(int i) {
+    return i == 0 ? FluidCollider::container(AABB{{-2.0f, 0.0f, -2.0f}, {2.0f, 4.0f, 2.0f}})
+                  : FluidCollider::box({1.0f, 1.0f, 0.0f}, quat(1, 0, 0, 0), {0.25f, 1.0f, 0.25f});
+}
+
+const FluidSolver& sloshingLiquid() {
+    static const FluidSolver warmed = [] {
+        FluidSolver solver;
+        JobSystem jobs;
+        solver.setJobSystem(&jobs);
+        solver.addBox(AABB{{-2.0f, 0.0f, -2.0f}, {0.0f, 1.25f, 2.0f}});
+        FluidCollider colliders[] = {fluidBenchCollider(0), fluidBenchCollider(1)};
+        for (int i = 0; i < 60; ++i) solver.step(1.0f / 60.0f, colliders);
+        solver.setJobSystem(nullptr);
+        return solver;
+    }();
+    return warmed;
+}
+
+void benchFluidStep(bench::State& state, JobSystem* jobs) {
+    FluidSolver solver = sloshingLiquid();
+    solver.setJobSystem(jobs);
+    FluidCollider colliders[] = {fluidBenchCollider(0), fluidBenchCollider(1)};
+    state.items = solver.count();
+    for (std::uint64_t i = 0; i < state.iters; ++i) solver.step(1.0f / 60.0f, colliders);
+    bench::keep(solver.positions()[0]);
+}
+
+BENCH("fluid/solver step 10k particles, 1 thread") { benchFluidStep(state, nullptr); }
+
+BENCH("fluid/solver step 10k particles, job system") {
+    static JobSystem jobs; // made once: starting threads is not what is measured
+    benchFluidStep(state, &jobs);
+}
+
+BENCH("fluid/water volume: 64 floating crates") {
+    World world;
+    PhysicsWorld physics(world);
+    FluidSystem fluids(world, physics);
+    Entity lake = world.create(Transform{{0.0f, 0.0f, 0.0f}});
+    WaterVolume water;
+    water.size = {40.0f, 40.0f};
+    world.add<WaterVolume>(lake, water);
+    for (int i = 0; i < 64; ++i) {
+        Entity e = world.create(Transform{{(i % 8) * 2.0f - 7.0f, 0.2f, (i / 8) * 2.0f - 7.0f}});
+        world.add<CollisionShape>(e, CollisionShape::box(vec3(0.3f)));
+        world.add<RigidBody>(e, RigidBody::dynamic(90.0f));
+    }
+    state.items = 64;
+    for (std::uint64_t i = 0; i < state.iters; ++i) {
+        fluids.step(1.0f / 60.0f);
+        physics.step(1.0f / 60.0f);
+    }
+    bench::keep(fluids.floatingBodies());
 }
 
 // ----- Tweens and timing --------------------------------------------------------------------

@@ -373,8 +373,13 @@ void FluidScene::renderOverlay(Renderer& r) {
     ov.rect(centre - vec2(2.0f), vec2(4.0f), {1, 1, 1, 0.8f});
 
     char buf[160];
-    std::snprintf(buf, sizeof(buf), "Particles %zu  Fluid step %.1f ms  Floating %zu  Right mouse: %s", fluids().totalParticles(),
-                  static_cast<double>(fluids().lastStepMs()), fluids().floatingBodies(), kThrowPresets[m_preset]);
+    // A --frames run is compared with a golden image: leave the measured time out there.
+    if (app().config().maxFrames > 0)
+        std::snprintf(buf, sizeof(buf), "Particles %zu  Floating %zu  Right mouse: %s", fluids().totalParticles(), fluids().floatingBodies(),
+                      kThrowPresets[m_preset]);
+    else
+        std::snprintf(buf, sizeof(buf), "Particles %zu  Fluid step %.1f ms  Floating %zu  Right mouse: %s", fluids().totalParticles(),
+                      static_cast<double>(fluids().lastStepMs()), fluids().floatingBodies(), kThrowPresets[m_preset]);
     const vec2 bs = ov.measureText(buf, 2.0f);
     ov.rect({size.x - bs.x - 20.0f, 6.0f}, {bs.x + 16.0f, bs.y + 12.0f}, {0, 0, 0, 0.45f});
     ov.text({size.x - bs.x - 12.0f, 12.0f}, buf, color::hex(0x9fd3ff, 1.0f), 2.0f);
