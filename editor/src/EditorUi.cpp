@@ -4,6 +4,7 @@
 #include "AudioTools.h"
 #include "NavigationTools.h"
 #include "SnapTools.h"
+#include "FluidTools.h"
 #include "TerrainTools.h"
 #include "BuildDialog.h"
 #include "LightingTools.h"
@@ -435,6 +436,7 @@ void Editor::registerCommands() {
            .enabled = [](Editor& ed) { return !ed.playing() && ed.isSelectedValid(); }});
 
     registerTerrainCommands(r); // TerrainTools.cpp
+    registerFluidCommands(r);   // FluidTools.cpp
 
     // Audio and navigation (AudioTools.cpp, NavigationTools.cpp)
     r.add({.id = "window.audioMixer", .label = "Show Audio Mixer", .category = "Window", .icon = ICON_FA_SLIDERS, .shortcut = "Ctrl+Shift+M",
@@ -951,6 +953,12 @@ void Editor::drawMenuBar() {
         item("entity.create.lightProbeVolume", "Light Probe Volume");
         ImGui::Separator();
         item("entity.create.terrain", "Terrain");
+        ImGui::Separator();
+        item("entity.create.fluid", "Fluid");
+        item("entity.create.water", "Water Volume");
+        item("entity.create.fluidEmitter", "Fluid Emitter");
+        item("entity.create.fluidDrain", "Fluid Drain");
+        ImGui::Separator();
         item("entity.create.child", "Empty Child of Selection");
         ImGui::Separator();
         item("prefab.place");

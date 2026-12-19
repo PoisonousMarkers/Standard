@@ -26,6 +26,7 @@
 // console), --anim-demo CLIP [--anim-time SECONDS] (the figure previews a clip; with a time, paused
 // there), --material-demo (a textured sphere selected).
 // Terrain: --terrain-demo (a generated, painted terrain with foliage; the Terrain tool is on).
+// Liquids: --fluid-demo (a flooded yard with a block of water, a tap and a drain; the Fluid is selected).
 // Play tools: --play-here N (Play from Here after N frames), --pause-at N, --keep NAMES (mark them Keep
 // Changes once playing), --time-scale X. --history (a few undo steps, two undone, History panel shown),
 // --project-settings General|Input|Physics|Rendering [--bind-capture ACTION], --build-dialog, --build-demo
@@ -56,6 +57,7 @@
 #include "Editor.h"
 #include "AnimationPreview.h"
 #include "AudioTools.h"
+#include "FluidTools.h"
 #include "NavigationTools.h"
 #include "LightingTools.h"
 #include "SnapTools.h"
@@ -535,6 +537,41 @@ void buildTerrainDemo(editor::Editor& ed) {
     editor::terrainTool().mode = editor::TerrainBrushMode::Raise;
     editor::terrainTool().radius = 9.0f;
     editor::setTerrainToolActive(ed, true);
+}
+
+// --fluid-demo: a yard with shallow water at the back, a block of water held by its
+// bounds, a tap above it and a drain beside it. The Fluid is selected.
+void buildFluidDemo(editor::Editor& ed) {
+    World& w = ed.world();
+    const vec3 at{60.0f, 0.0f, 0.0f}; // beside the example scene
+    Entity floor = ed.createEntity("plane");
+    w.get<Transform>(floor).position = at;
+    w.get<Transform>(floor).scale = {24.0f, 1.0f, 24.0f};
+    w.get<Name>(floor).value = "Yard";
+    const Entity water = editor::createFluidEntity(ed, "water");
+    w.get<Transform>(water).position = at + vec3(0.0f, 0.3f, -7.0f);
+    WaterVolume& volume = w.get<WaterVolume>(water);
+    volume.size = {24.0f, 10.0f};
+    volume.depth = 0.3f;
+    volume.waveHeight = 0.05f;
+    volume.waveLength = 3.0f;
+    const Entity fluid = editor::createFluidEntity(ed, "fluid");
+    w.get<Transform>(fluid).position = at + vec3(0.0f, 0.0f, 1.0f);
+    const Entity tap = editor::createFluidEntity(ed, "fluidEmitter"); // feeds the selected Fluid
+    w.get<Transform>(tap).position = at + vec3(0.8f, 2.4f, 1.0f);
+    ed.select(fluid);
+    const Entity drain = editor::createFluidEntity(ed, "fluidDrain");
+    w.get<Transform>(drain).position = at + vec3(-1.0f, 0.25f, 1.0f);
+    ed.select(fluid);
+    // Daylight: the example scene is a foggy night.
+    Environment& env = ed.settings().environment;
+    env.fog = false;
+    env.sky = true;
+    env.sun = true;
+    env.sunDirection = glm::normalize(vec3(-0.5f, -0.65f, -0.4f));
+    env.sunIntensity = 3.0f;
+    env.ambient = color::hex(0x7f8fa8);
+    env.ambientIntensity = 0.6f;
 }
 
 // Scripted checks of the editor's commands (run with --self-test; exits 1 on failure).
@@ -2104,6 +2141,42 @@ void runSelfTest(editor::Editor& ed) {
         check(terrainEntity() == kNullEntity, "terrain: cleaned up");
     }
 
+    // --- Liquids: create commands, undo, the initial fill and the wave preview in Edit mode ---
+    {
+        World& w = ed.world();
+        FluidSystem& fluids = ed.app().scene()->fluids();
+        const int historyStart = ed.historyPosition();
+        auto first = [&](auto&& view) {
+            for (auto e : view)
+                if (!w.pendingDestroy(e)) return e;
+            return Entity{kNullEntity};
+        };
+        check(ed.runCommand("entity.create.fluid"), "fluid: the create command runs");
+        const Entity fluid = first(w.view<Fluid>());
+        check(fluid != kNullEntity && ed.selected() == fluid && ed.historyPosition() == historyStart + 1, "fluid: Create Fluid is one undo step and selects it");
+        fluids.sync();
+        const size_t filled = fluids.particleCount(fluid);
+        check(filled > 500 && filled < 2000, "fluid: Edit mode shows the initial fill (a cubic metre of water)");
+        const float clock = fluids.time();
+        const vec3 before = fluids.solver(fluid) ? fluids.solver(fluid)->positions()[0] : vec3(0.0f);
+        editor::updateFluidPreview(ed, 0.5f);
+        check(std::abs(fluids.time() - clock - 0.5f) < 1e-4f && fluids.solver(fluid) && fluids.solver(fluid)->positions()[0] == before,
+              "fluid: the Edit mode preview moves the waves on, not the liquid");
+        w.get<Fluid>(fluid).fillSize = vec3(0.5f);
+        fluids.sync();
+        check(fluids.particleCount(fluid) < filled / 4, "fluid: an edited fill box is filled again");
+        check(ed.runCommand("entity.create.fluidEmitter"), "fluid: the emitter command runs");
+        const Entity emitter = first(w.view<FluidEmitter>());
+        check(emitter != kNullEntity && w.get<FluidEmitter>(emitter).fluid == fluid, "fluid: a new emitter feeds the selected Fluid");
+        check(ed.runCommand("entity.create.water") && first(w.view<WaterVolume>()) != kNullEntity && ed.runCommand("entity.create.fluidDrain") &&
+                  first(w.view<FluidDrain>()) != kNullEntity,
+              "fluid: water volume and drain commands");
+        ed.jumpToHistory(historyStart);
+        fluids.sync();
+        check(first(w.view<Fluid>()) == kNullEntity && first(w.view<WaterVolume>()) == kNullEntity && fluids.totalParticles() == 0,
+              "fluid: undo to before removes them and their particles");
+    }
+
     // --- Navigation: background bake, polygons, a path around a wall, Play gets the navmesh ---
     {
         World& w = ed.world();
@@ -3014,7 +3087,7 @@ int main(int argc, char** argv) {
     std::string consoleSearch, consoleHide, consoleSelectText;
     int selectChild = -1;
     bool particlesDemo = false, simulate = false, physicsDemo = false, physicsDebug = false;
-    bool terrainDemo = false;
+    bool terrainDemo = false, fluidDemo = false;
     float inspectorScroll = -1.0f;
     bool scriptDemo = false, materialDemo = false;
     std::string animDemo;
@@ -3078,6 +3151,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--simulate")) simulate = true;
         else if (!std::strcmp(argv[i], "--physics-demo")) physicsDemo = true;
         else if (!std::strcmp(argv[i], "--terrain-demo")) terrainDemo = true;
+        else if (!std::strcmp(argv[i], "--fluid-demo")) fluidDemo = true;
         else if (!std::strcmp(argv[i], "--physics-debug")) physicsDebug = true;
         else if (!std::strcmp(argv[i], "--inspector-scroll") && i + 1 < argc) inspectorScroll = static_cast<float>(std::atof(argv[++i]));
         // Script / animation / material captures: a scripted entity selected and a script error in
@@ -3125,6 +3199,7 @@ int main(int argc, char** argv) {
         if (particlesDemo) buildParticlesDemo(ed);
         if (physicsDemo) buildPhysicsDemo(ed);
         if (terrainDemo) buildTerrainDemo(ed);
+        if (fluidDemo) buildFluidDemo(ed);
         for (const std::string& name : makePrefabs)
             if (Entity e = ed.world().findByName(name); e != kNullEntity) ed.createPrefab(e);
         for (size_t i = 0; i < placeFiles.size(); ++i) {

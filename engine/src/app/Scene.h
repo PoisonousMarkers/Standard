@@ -2,6 +2,7 @@
 // A scene is one game state (menu, level, game over...). The Application runs
 // exactly one active scene and can switch to another at the end of a frame.
 #include "core/Tween.h"
+#include "fluid/FluidSystem.h"
 #include "navigation/Navigation.h"
 #include "physics/PhysicsWorld.h"
 #include "scene/World.h"
@@ -50,6 +51,10 @@ public:
     // queries and NavAgent crowds. The Application steps it before the physics; it
     // costs nothing until build() or load().
     Navigation& navigation() { return m_navigation; }
+    // Liquids of this scene's world (fluid/Fluid.h): particle liquids and water volumes.
+    // The Application steps it right before the physics; it costs nothing until an
+    // entity has a Fluid or a WaterVolume.
+    FluidSystem& fluids() { return m_fluids; }
     // Luau scripts of this scene's world (scripting/ScriptEngine.h). Created on first
     // use: by this call, or by the Application once an entity has a Script component.
     ScriptEngine& scripts();
@@ -64,7 +69,7 @@ public:
     // Script hooks. The Application calls them for the active scene, in this order
     // (call them yourself only for a scene you step by hand):
     //   each fixed step: fixedUpdate(dt), scriptFixedUpdate(dt), navigation().step(dt),
-    //                    physics().step(dt), scriptContacts()
+    //                    fluids().step(dt), physics().step(dt), scriptContacts()
     //   each frame:      update(dt), scriptUpdate(dt) ... scriptCollectDestroyed(),
     //                    world().flushDestroyed()
     // They do nothing (and create nothing) while no entity has a Script.
@@ -92,6 +97,7 @@ private:
     World m_world;
     PhysicsWorld m_physics{m_world}; // after m_world: destroyed first
     Navigation m_navigation{m_world, m_physics};
+    FluidSystem m_fluids{m_world, m_physics};
     std::unique_ptr<ScriptEngine> m_scripts; // after both: destroyed before them
     std::unique_ptr<UiContext> m_ui;         // after the scripts: script callbacks die with it first
     ScriptEngine* activeScripts(); // nullptr while the scene has no Script component

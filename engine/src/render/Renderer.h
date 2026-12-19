@@ -18,6 +18,7 @@
 #include "render/BakedLighting.h"
 #include "render/Camera.h"
 #include "render/DebugLine.h"
+#include "render/Liquid.h"
 #include "render/GpuTimer.h"
 #include "render/Mesh.h"
 #include "render/MeshLibrary.h"
@@ -45,6 +46,7 @@ class AsyncLoader;
 struct ModelData;
 struct Terrain;
 class TerrainRenderer;
+class FluidRenderer;
 class RayTracer;
 class Dlss;
 struct RtInstance;
@@ -373,6 +375,13 @@ public:
     // detail, layered materials, grass and mesh foliage, in every pass (World::render does
     // this for Terrain components). The terrain's data must stay alive until endFrame().
     void drawTerrain(const Terrain& terrain, const vec3& origin);
+    // Liquids (render/Liquid.h): a water volume's surface, and a particle liquid drawn as
+    // one smooth surface. Both are lit, refract and tint the scene behind them, and go on
+    // screen after the opaque geometry and before the transparent meshes and particles
+    // (FluidSystem::render does this for a Scene's WaterVolume and Fluid components).
+    void drawWater(const WaterDraw& water);
+    void drawFluid(const FluidDraw& fluid);
+    const FluidRenderStats& fluidStats() const;
     void addPointLight(const PointLight& light);
     // Baked lighting (render/BakedLighting.h): cube maps of the local reflection probes
     // and the light probe volume. Kept until replaced (nullptr = none); uploaded to the
@@ -483,6 +492,7 @@ public:
 private:
     friend struct RendererHotReload; // render/AssetReload.cpp
     friend class TerrainRenderer;    // render/TerrainRenderer.cpp
+    friend class FluidRenderer;      // render/FluidRenderer.cpp
     // GPU part of loadModel: meshes and textures of `data` into `model` (which has no parts yet).
     void buildModel(const std::string& assetPath, ModelData& data, Model& model);
     struct InstanceData {
@@ -855,6 +865,7 @@ private:
 
     MeshLibrary m_meshes;
     std::unique_ptr<TerrainRenderer> m_terrain; // terrains submitted this frame and their GPU data
+    std::unique_ptr<FluidRenderer> m_fluid;     // liquids submitted this frame and their GPU data
     ivec2 m_viewportSize{0, 0};
     UiPass m_uiPass;
     struct Retired {

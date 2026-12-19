@@ -553,6 +553,7 @@ public:
 
         // Audio, navigation and snapping tools (AudioTools.cpp, NavigationTools.cpp, SnapTools.cpp).
         bool showAudio = true;          // Gizmos menu: AudioSource / ReverbZone icons, ranges and zones
+        bool showFluids = true;         // Gizmos menu: Fluid / emitter / drain / WaterVolume icons and the selection's boxes
         bool showNavMesh = true;        // Gizmos menu: the scene's navmesh (filled polygons and edges)
         bool navPathTool = false;       // clicks on the navmesh place the test path's start and end
         bool snapPerAxis = false;       // move snapping uses snapAxis (x, y, z) instead of snapTranslate

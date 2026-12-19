@@ -11,6 +11,7 @@
 #include "render/Model.h"
 #include "render/RayTracing.h"
 #include "render/TerrainRenderer.h"
+#include "render/FluidRenderer.h"
 #include "rhi/GpuDevice.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -134,6 +135,7 @@ Renderer::Renderer(GpuDevice& device)
     m_white = createTexture(Image::solid(255, 255, 255), true, false);
     m_flatNormal = createTexture(Image::solid(128, 128, 255), false, false);
     m_terrain = std::make_unique<TerrainRenderer>(*this);
+    m_fluid = std::make_unique<FluidRenderer>(*this);
 }
 
 Renderer::~Renderer() {
@@ -141,6 +143,7 @@ Renderer::~Renderer() {
     m_async.reset(); // waits for decode jobs; their uploads are dropped
     SDL_GPUDevice* dev = m_device.handle();
     SDL_WaitForGPUIdle(dev);
+    m_fluid.reset();
     m_dlss.reset();
     m_rayTracer.reset();
     m_terrain.reset();
@@ -734,6 +737,7 @@ void Renderer::releaseTargets() {
     for (Target* t : {&m_depth, &m_sceneDepth, &m_normals, &m_ssao, &m_ssaoBlur, &m_hdr, &m_fog, &m_fogBlur, &m_history[0],
                       &m_history[1], &m_gAlbedo, &m_gEmissive, &m_gMotion, &m_upscaled, &m_dof[0], &m_dof[1], &m_dofCoc[0], &m_dofCoc[1], &m_post, &m_exposure[0], &m_exposure[1], &m_ldr})
         releaseTarget(*t);
+    if (m_fluid) m_fluid->releaseTargets();
     for (Target& t : m_bloom) releaseTarget(t);
     for (Target& t : m_lumChain) releaseTarget(t);
     m_bloom.clear();
@@ -973,11 +977,26 @@ void Renderer::beginFrame(const Camera& camera, const Environment& env) {
     m_localProbes.clear();
     m_localVolumes.clear();
     m_terrain->beginFrame();
+    m_fluid->beginFrame();
 }
 
 void Renderer::drawTerrain(const Terrain& terrain, const vec3& origin) {
     SD_ASSERT(m_inFrame, "drawTerrain outside beginFrame/endFrame");
     m_terrain->submit(terrain, origin);
+}
+
+void Renderer::drawWater(const WaterDraw& water) {
+    SD_ASSERT(m_inFrame, "drawWater outside beginFrame/endFrame");
+    m_fluid->submit(water);
+}
+
+void Renderer::drawFluid(const FluidDraw& fluid) {
+    SD_ASSERT(m_inFrame, "drawFluid outside beginFrame/endFrame");
+    m_fluid->submit(fluid);
+}
+
+const FluidRenderStats& Renderer::fluidStats() const {
+    return m_fluid->stats();
 }
 
 Renderer::InstanceData Renderer::makeInstance(const mat4& model, const Material& material) {
@@ -1435,15 +1454,16 @@ void Renderer::renderFrame() {
 
     uploadMotion(pc);
     m_terrain->prepare(cmd); // height / weight uploads and chunk selection
+    m_fluid->prepare(pc);    // particles and ripple heights
 
     // --- The frame ---
     setupCascades(opaqueBatches);
     updateFrameConstants();
     passDone("Upload");
     // With ray tracing, shadow maps and the probe are only for what is still rasterized:
-    // transparent meshes, lit particles and the fog.
+    // transparent meshes, lit particles, liquids and the fog.
     const bool litParticles = std::ranges::any_of(m_particleBatches, [](const ParticleBatch& b) { return b.params.lit > 0.0f; });
-    const bool overlays = !m_transparent.empty() || litParticles || m_captureRequest.has_value();
+    const bool overlays = !m_transparent.empty() || litParticles || !m_fluid->empty() || m_captureRequest.has_value();
     if (!m_rtOn || overlays || (m_env.fog && m_settings.volumetricFog && m_settings.volumetricShadows)) {
         passShadows(pc, opaqueBatches);
         passDone("Shadows");
@@ -1460,6 +1480,9 @@ void Renderer::renderFrame() {
     passDone("Prepass");
     passSSAO(pc);
     passDone("SSAO");
+    // Liquids go between the opaque and the transparent half of the lighting pass: they
+    // refract the lit opaque scene, and glass and particles in front of them blend on top.
+    const bool liquids = !m_fluid->empty();
     if (m_rtOn) {
         passLighting(pc, opaqueBatches, transparentBatches, 3);
         const RtFrame rt = makeRtFrame();
@@ -1469,13 +1492,21 @@ void Renderer::renderFrame() {
         passDone("Ray tracing");
         m_rayTracer->resolve(pc, rt);
         passDone(m_rrOn ? "RT composite" : "Denoise");
+        if (liquids) { // rasterised onto the traced scene
+            m_fluid->draw(pc);
+            passDone("Liquids");
+        }
         if (!transparentBatches.empty() || !m_particleBatches.empty()) {
             passLighting(pc, opaqueBatches, transparentBatches, 2);
             passDone("Transparent");
         }
-    } else if (timed) {
+    } else if (timed || liquids) {
         passLighting(pc, opaqueBatches, transparentBatches, 1);
         passDone("Lighting");
+        if (liquids) {
+            m_fluid->draw(pc);
+            passDone("Liquids");
+        }
         passLighting(pc, opaqueBatches, transparentBatches, 2);
         passDone("Transparent");
     } else {

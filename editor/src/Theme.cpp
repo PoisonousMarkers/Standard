@@ -93,7 +93,8 @@ const char* componentIcon(const std::string& name) {
         {"Parent", ICON_FA_SITEMAP}, {"Interactable", ICON_FA_HAND_POINTER}, {"Trigger", ICON_FA_BULLSEYE},
         {"Area", ICON_FA_DRAW_POLYGON}, {"Item", ICON_FA_GEM}, {"NpcSpawn", ICON_FA_PERSON}, {"PlayerStart", ICON_FA_STREET_VIEW},
         {"Spin", ICON_FA_ARROWS_SPIN}, {"Bob", ICON_FA_ANGLES_UP}, {"ParticleEmitter", ICON_FA_FIRE_FLAME_CURVED}, {"CutscenePlayer", ICON_FA_FILM},
-        {"PhysicsJoint", ICON_FA_LINK},
+        {"PhysicsJoint", ICON_FA_LINK}, {"Fluid", ICON_FA_DROPLET}, {"FluidEmitter", ICON_FA_FAUCET}, {"FluidDrain", ICON_FA_FILTER},
+        {"WaterVolume", ICON_FA_WATER},
     };
     for (const Entry& e : table)
         if (name == e.name) return e.icon;

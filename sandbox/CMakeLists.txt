@@ -1,4 +1,4 @@
-add_executable(sandbox src/main.cpp src/GraphicsScene.cpp src/AnimationScene.cpp src/ParticleScene.cpp src/NavScene.cpp src/AudioScene.cpp src/UiScene.cpp src/StreamScene.cpp src/TerrainScene.cpp src/ReadingRoomScene.cpp src/RoomMaterials.cpp)
+add_executable(sandbox src/main.cpp src/GraphicsScene.cpp src/AnimationScene.cpp src/ParticleScene.cpp src/NavScene.cpp src/AudioScene.cpp src/UiScene.cpp src/StreamScene.cpp src/TerrainScene.cpp src/ReadingRoomScene.cpp src/RoomMaterials.cpp src/FluidScene.cpp)
 target_link_libraries(sandbox PRIVATE Standard::Engine)
 if(WIN32)
   set_target_properties(sandbox PROPERTIES WIN32_EXECUTABLE $<CONFIG:Release>)

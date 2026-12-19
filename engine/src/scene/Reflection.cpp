@@ -10,6 +10,7 @@
 #include "render/MeshLibrary.h"
 #include "scene/Components.h"
 #include "scripting/Script.h"
+#include "fluid/Fluid.h"
 #include "terrain/Terrain.h"
 #include <charconv>
 #include <cmath>
@@ -624,6 +625,7 @@ void registerBuiltinComponents() {
         "Path", &Script::path, {.tooltip = "Luau file relative to the assets folder, e.g. scripts/door.luau"});
 
     terrain::registerComponents(); // Terrain (terrain/Terrain.cpp)
+    fluid::registerComponents(); // Fluid, FluidEmitter, FluidDrain, WaterVolume (fluid/FluidComponents.cpp)
     registerAudioComponents(); // AudioListener, AudioSource, ReverbZone (audio/AudioComponents.cpp)
     registerCutsceneComponents(); // CutscenePlayer (cinematic/Cutscene.cpp)
 }

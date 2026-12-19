@@ -1,5 +1,6 @@
 #include "Editor.h"
 #include "AudioTools.h"
+#include "FluidTools.h"
 #include "NavigationTools.h"
 #include "TerrainTools.h"
 #include "LightingTools.h"
@@ -82,6 +83,7 @@ void Editor::onAttach(Application& app) {
     registerAnimationInspectors();
     registerMaterialInspector();
     registerAudioInspectors();
+    registerFluidInspectors();
     registerTimelineInspector();
     registerLightingInspectors();
     reloadGameData();
@@ -776,6 +778,7 @@ void Editor::onFrame(float dt) {
     // Playing: the game's own physics shows its debug wireframes when the view asks for them.
     if (m_mode == Mode::Edit) updateParticleSimulation(*this, dt);
     else if (m_prefs.physicsDebug) m_app->scene()->physics().setDebugDraw(true);
+    updateFluidPreview(*this, dt);     // water volumes keep their waves moving in Edit mode (FluidTools.cpp)
     updateAnimationPreview(*this, dt); // edit-mode clip preview (AnimationPreview.cpp); stops itself while playing
     updateTimelinePanel(*this, dt);    // timeline preview playback and sounds (TimelinePanel.cpp)
     updateScriptTools(*this);          // script checks on save, hot reload toasts (ScriptTools.cpp)

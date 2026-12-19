@@ -20,7 +20,8 @@ set(SD_RENDER_CASES
   "anim:anim:75"
   "particles:particles:120"
   "ui:ui:60"
-  "terrain:terrain:60")
+  "terrain:terrain:60"
+  "fluid:fluid:150")
 
 foreach(case IN LISTS SD_RENDER_CASES)
   string(REPLACE ":" ";" _c "${case}")
@@ -51,7 +52,8 @@ set(SD_NATIVE_CASES
   "rt dlss:gfx:--rt --dlss quality"
   "rt dlss terrain:terrain:--rt --dlss performance"
   "rt dlss particles:particles:--rt --dlss dlaa"
-  "rt dlss room:room:--rt --dlss performance")
+  "rt dlss room:room:--rt --dlss performance"
+  "rt dlss fluid:fluid:--rt --dlss quality")
 foreach(case IN LISTS SD_NATIVE_CASES)
   string(REPLACE ":" ";" _c "${case}")
   list(GET _c 0 name)

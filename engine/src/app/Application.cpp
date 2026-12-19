@@ -407,7 +407,9 @@ int Application::run() {
                     m_scene->fixedUpdate(fixedDt);
                     m_scene->scriptFixedUpdate(fixedDt); // scripts see the C++ gameplay's results...
                     m_scene->navigation().step(fixedDt); // agents walk toward what gameplay asked for
-                    m_scene->physics().step(fixedDt);    // ...and physics the velocities and forces of both
+                    m_scene->fluids().setJobSystem(m_jobs.get());
+                    m_scene->fluids().step(fixedDt);     // liquids flow around the bodies and push them
+                    m_scene->physics().step(fixedDt);    // ...and physics the velocities and forces of all three
                     m_scene->scriptContacts();           // onContact for this step's contact events
                     m_input.consumeStepEdges();
                     m_timing.fixedSteps++;
@@ -433,6 +435,8 @@ int Application::run() {
                 m_scene->fixedUpdate(fixedDt);
                 m_scene->scriptFixedUpdate(fixedDt);
                 m_scene->navigation().step(fixedDt);
+                m_scene->fluids().setJobSystem(m_jobs.get());
+                m_scene->fluids().step(fixedDt);
                 m_scene->physics().step(fixedDt); // after gameplay set velocities and forces
                 m_scene->scriptContacts();
                 m_input.consumeStepEdges();
@@ -463,6 +467,7 @@ int Application::run() {
                 if (m_scene->hasUi()) m_scene->ui().render(*m_renderer); // after the scene's own overlay
                 if (m_scene->physics().debugDraw()) m_scene->physics().drawDebug(*m_renderer); // PhysicsWorld::setDebugDraw
                 if (m_scene->navigation().debugDraw()) m_scene->navigation().drawDebug(*m_renderer); // Navigation::setDebugDraw
+                if (m_scene->fluids().debugDraw()) m_scene->fluids().drawDebug(*m_renderer); // FluidSystem::setDebugDraw
                 if (m_showDebug) drawDebugOverlay();
             }
             m_renderer->setFrameTime(static_cast<float>(frame)); // drives fog drift, grain, eye adaptation

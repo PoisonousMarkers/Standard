@@ -128,6 +128,8 @@ public:
     // render. Cleared at shutdown after the last scene exits.
     Tweens& tweens() { return m_tweens; }
     const FrameTiming& timing() const { return m_timing; }
+    // The settings the app runs with (command line options applied).
+    const AppConfig& config() const { return m_config; }
     // Watches loaded asset files and reloads them when they change; games can add
     // their own files with watch(path, callback). Updated once per frame, first.
     AssetWatcher& assetWatcher() { return m_assetWatcher; }
