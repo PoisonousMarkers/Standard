@@ -188,7 +188,8 @@ purchases are quieter and rate limited. Volume sliders (0..1) set their buses to
 
 ## Diorama lighting (`src/main.cpp`; `owned_per_prop` and `full_at` from `balance.json -> diorama`)
 
-The harbour is built from the game's own low-poly models (`tools/make_models.py`, `assets/models`). Each
+The harbour is built from the game's own models (`tools/make_models.py`, `assets/models`): modelled in
+Blender from script, with baked textures (weathered paint, stone, timber, iron) and normal maps. Each
 tier lights its own kind of lamp: an emissive "glow" part per lamp (flames grow out of the wick, windows
 and glass brighten), switched on one per `owned_per_prop` owned (the first at 1 owned), the lamps fading
 in one after another with a soft "whoomp". A few lamps per tier also carry a real point light whose
