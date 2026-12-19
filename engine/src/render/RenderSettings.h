@@ -204,6 +204,7 @@ struct PostProcess {
     float painterly = 0.0f;         // 0 off .. 1 fully painted
     float brushSize = 8.0f;         // stroke radius in pixels at 1080p (scales with the resolution)
     float brushTexture = 0.5f;      // bristle streaks along the strokes
+    float detail = 0.6f;            // 0 every stroke the brush's size .. 1 small strokes wherever the picture is busy
     float inkLines = 0.8f;          // 0 none .. 1 strong outlines
     float inkWidth = 1.8f;          // pixels at 1080p
     vec3 inkColor{0.23f, 0.16f, 0.12f}; // sRGB; the line is this colour times the paint under it

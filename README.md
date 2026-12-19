@@ -623,6 +623,7 @@ The renderer can paint the frame like a storybook illustration: `RenderSettings:
 | `painterly` | 0 | strength of the whole effect |
 | `brushSize` | 8 | dab radius in pixels at 1080p (scales with the resolution, 1 to 24) |
 | `brushTexture` | 0.5 | bristle streaks inside the dabs |
+| `detail` | 0.6 | how much of the picture's small detail the brush keeps: 0 paints everything with the one brush size; towards 1, busy and far-off places (leaves, blossom, stones, slates) get smaller dabs and a smaller filter, the fine structure is put back into the strokes, gentler creases get an ink line, far lines thin out, and dabs vary more in colour and loading. Calm areas keep the broad strokes |
 | `inkLines`, `inkWidth`, `inkColor` | 0.8, 1.8, dark brown | outline strength, width in pixels at 1080p and colour |
 | `pigmentEdges` | 0.4 | darker pigment pooling at the edges of colour areas |
 | `paperGrain` | 0.3 | paper texture showing through |

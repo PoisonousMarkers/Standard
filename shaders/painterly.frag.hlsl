@@ -14,6 +14,12 @@
 //  - Pigment pooling where colours meet, ink lines on silhouettes and creases (from depth and
 //    normals) with a pressure that swells, thins and lifts off, paper grain, and a hand-drawn
 //    wobble.
+//  - Detail (PostProcess::detail): where the picture is busy or far away the brush gets
+//    smaller (one of three dab sizes and a smaller filter), the fine structure the filter
+//    took out is put back as seen from the dab, the tones step finer, gentler creases get a
+//    line and far lines thin out. Dabs turn a little away from the common direction and differ
+//    in length, width, colour and how loaded the brush was; short touches cross the calm areas;
+//    the sky is laid in broader and wetter. At 0 the pass paints with the one brush size.
 //  - Pixels whose paint has flaked off (paintmask.frag.hlsl) are left as rendered: crisp and
 //    clean, the made thing showing through the painting. Painted pixels never take colour from
 //    them either.
@@ -38,6 +44,7 @@ cbuffer PainterlyFS : register(b0, space3) {
     float4 InkColor; // rgb linear ink colour, w wobble (px)
     float4 Size;     // xy scene texel size, z wobble seed, w pixels per 1080p pixel
     float4 Proj;     // x proj[2][2], y proj[3][2], z 1 = orthographic, w manual exposure (EV)
+    float4 Detail;   // x detail (0 one brush size everywhere .. 1 small strokes where the picture is busy)
 };
 
 float3 compress(float3 c) { return c / (1.0 + c); }
@@ -162,8 +169,9 @@ struct Dab {
 
 // Two staggered layers of dabs, each a tapered ellipse along `dir` about `size` pixels long;
 // the pixel gets the topmost one over it. Bristles lift off at different lengths, so the
-// ends are ragged.
-Dab dabAt(float2 pixel, float2 dir, float size, float bristle) {
+// ends are ragged. spread: how far (radians, end to end) each dab may turn away from `dir`;
+// vary: 0 dabs much alike .. 1 short and long, thin and fat ones mixed.
+Dab dabAt(float2 pixel, float2 dir, float size, float bristle, float spread, float vary) {
     Dab best;
     best.covered = 0.0;
     best.offset = 0.0;
@@ -172,7 +180,7 @@ Dab dabAt(float2 pixel, float2 dir, float size, float bristle) {
     best.edge = 1.0;
     best.rnd = 0.5;
     float top = -1.0;
-    float2 perp = float2(-dir.y, dir.x);
+    float2 perp0 = float2(-dir.y, dir.x);
     [unroll] for (int layer = 0; layer < 2; ++layer) {
         float2 g = pixel / size + layer * float2(0.5, 0.5);
         float2 id = floor(g);
@@ -181,9 +189,11 @@ Dab dabAt(float2 pixel, float2 dir, float size, float bristle) {
                 float2 cell = id + float2(i, j);
                 float4 h = hash42(cell + layer * 71.0);
                 float2 d = (g - (cell + 0.5 + (h.xy - 0.5) * 0.8)) * size;
-                float u = dot(d, dir), v = dot(d, perp);
-                float len = size * 0.85 * (0.75 + 0.55 * h.z);
-                float wid = size * 0.29 * (0.75 + 0.5 * h.w);
+                // The dab's own turn (a small-angle rotation is enough).
+                float2 along = normalize(dir + perp0 * (frac(h.x * 13.7 + h.y * 5.3) - 0.5) * spread);
+                float u = dot(d, along), v = dot(d, float2(-along.y, along.x));
+                float len = size * 0.85 * (0.75 + 0.55 * h.z) * lerp(1.0, 0.55 + 0.9 * frac(h.z * 5.9), vary);
+                float wid = size * 0.29 * (0.75 + 0.5 * h.w) * lerp(1.0, 0.7 + 0.6 * frac(h.w * 9.1), vary);
                 float vn = v / wid;
                 // Each bristle has its own length.
                 float lift = noise2(float2(vn * 3.0 + h.z * 91.0, h.w * 57.0));
@@ -221,8 +231,13 @@ float4 main(PSInput input) : SV_Target0 {
     float2 wuv = uv + wobble * 2.0 * InkColor.w * px * Size.xy;
 
     // Depth here and one line width to each side: the form for the strokes, and the ink.
+    float D = saturate(Detail.x);
     float lineW = Ink.y * px;
     float dc = viewDepth(wuv);
+    // A finer pen for what is far away: the line keeps its weight against the thing it draws.
+    if (Proj.z < 0.5) lineW *= lerp(1.0, clamp(14.0 / max(dc, 1e-3), 0.5, 1.0), D);
+    // With detail, gentler folds get a line too (planks, stones, roof slates).
+    float creaseLo = lerp(0.25, 0.12, D), creaseHi = lerp(0.7, 0.5, D);
     float3 nc = normalAt(wuv);
     float dn[8];
     float turn = 0.0, stepBack = 0.0;
@@ -232,7 +247,7 @@ float4 main(PSInput input) : SV_Target0 {
                          : float2(i < 6 ? 0.7071 : -0.7071, (i & 1) ? 0.7071 : -0.7071);
         o *= lineW * Size.xy;
         dn[i] = viewDepth(wuv + o);
-        turn += smoothstep(0.25, 0.7, 1.0 - dot(nc, normalAt(wuv + o)));
+        turn += smoothstep(creaseLo, creaseHi, 1.0 - dot(nc, normalAt(wuv + o)));
     }
     [unroll] for (int e = 0; e < 8; ++e) {
         // How much of the ring round the pixel lies well behind it: the line is full beside
@@ -250,6 +265,13 @@ float4 main(PSInput input) : SV_Target0 {
     float3 t = tensorAt(wuv);
     float3 tHere = Tensor.SampleLevel(TensorSampler, wuv, 0).xyz;  // unsmoothed: a narrow rim for the pigment
     float edgeStrength = sqrt(max(tHere.x + tHere.z, 0.0));
+    // How busy the picture is here (before the stand-in tensors are added). Far things are
+    // small and hazy, so they count as busy sooner. Busy places get a smaller brush: shorter
+    // dabs from one of three sizes, picked with a slow jitter so that sizes mix at the borders.
+    float energy = sqrt(max(t.x + t.z, 0.0));
+    float farAway = Proj.z > 0.5 ? 0.0 : smoothstep(8.0, 50.0, dc) * (1.0 - sky);
+    float busy = smoothstep(0.006, 0.045, energy * (1.0 + 1.5 * farAway));
+    float fine = D * busy;
     float2 slope = float2(dn[0] - dn[1], dn[2] - dn[3]) / max(dc, 1e-3);
     float slopeLen = length(slope);
     if (slopeLen > 1e-6 && sky < 0.5) {
@@ -266,11 +288,16 @@ float4 main(PSInput input) : SV_Target0 {
     dir = dot(dir, dir) > 1e-14 ? normalize(dir) : float2(1.0, 0.0);
     float A = l1 + l2 > 1e-9 ? (l1 - l2) / (l1 + l2) : 0.0;  // 0 isotropic .. 1 a clean edge
     float radius = max(Brush.y, 1.0);
-    float a = radius * clamp(1.0 + A, 0.1, 2.0);
-    float b = radius * clamp(1.0 / (1.0 + A), 0.1, 2.0);
+    float brush = max(radius * lerp(1.0, 0.32, fine), min(radius, 1.5));
+    float a = brush * clamp(1.0 + A, 0.1, 2.0);
+    float b = brush * clamp(1.0 / (1.0 + A), 0.1, 2.0);
+    float stride = max(1.0, Brush.w * brush / radius);
+    float level = clamp(floor(fine * 2.6 + noise2(pixel / (radius * 5.0) + 13.7) * 0.8 - 0.2), 0.0, 2.0);
+    float dabSize = radius * 3.2 * (level > 1.5 ? 0.36 : level > 0.5 ? 0.6 : 1.0);
+    dabSize *= 1.0 + 0.5 * D * sky * (1.0 - busy);  // the sky is laid in with a broad brush
 
     // The dab this pixel belongs to; its colour comes from nearer the dab's middle.
-    Dab dab = dabAt(pixel, dir, radius * 3.2, Brush.z);
+    Dab dab = dabAt(pixel, dir, dabSize, Brush.z, D * lerp(1.3, 0.3, A) * (1.0 - 0.75 * sky), D);
     float2 puv = wuv - dab.offset * 0.4 * dab.covered * Size.xy;
 
     // Is any bare surface within reach? Then the strokes must not pick it up.
@@ -281,27 +308,56 @@ float4 main(PSInput input) : SV_Target0 {
         nearBare = max(nearBare, PaintMask.SampleLevel(PaintMaskSampler, puv + o * Size.xy, 0).r);
     }
 
-    float3 paint = kuwahara(puv, dir, a, b, Brush.w, k, nearBare > 0.001, originalE);
+    float3 paint = kuwahara(puv, dir, a, b, stride, k, nearBare > 0.001, originalE);
+
+    // The small things the flattening took out go back in, as far as `detail` asks: the
+    // picture's own fine structure, seen from the dab (so it still breaks along the strokes).
+    if (D > 0.0 && nearBare <= 0.001) {
+        float3 seen = exposedSample(puv, k);
+        paint += (seen - paint) * D * (0.2 + 0.45 * busy);
+    }
+
+    // However the strokes below lighten it, the paint stays within reach of what was there:
+    // a quarter of the headroom, so near-white never tips over into a glare.
+    float brightest = max(paint.r, max(paint.g, paint.b));
+    float ceiling = brightest + 0.25 * (1.0 - brightest);
 
     // Gouache: the shading gathers into a few flat tones. Each dab steps to the next tone at
     // its own moment, so the bands meet along brush strokes.
     {
-        const float tones = 7.0;
+        float tones = 7.0 + 5.0 * D;
         float l = max(luminance(paint), 1e-4);
         float x = sqrt(l) * tones + (dab.rnd.x - 0.5) * 0.18 * dab.covered;
         float f = frac(x);
         float lq = (floor(x) + smoothstep(0.3, 0.7, f)) / tones;
         lq = max(lq, 0.35 / tones);
-        paint *= lerp(1.0, lq * lq / l, 0.5 * (1.0 - sky));
+        paint *= lerp(1.0, lq * lq / l, 0.5 * (1.0 - sky) * (1.0 - 0.6 * fine));
     }
 
     // The dab's own colour: a touch lighter or darker, warmer or cooler than its neighbours.
     {
         float value = (dab.rnd.y - 0.5) * dab.covered;
         float warm = (dab.rnd.w - 0.5) * dab.covered;
-        float amount = 1.0 - 0.45 * sky;
-        paint *= 1.0 + 0.09 * amount * value;
-        paint *= 1.0 + 0.08 * amount * warm * float3(1.0, 0.15, -1.0);
+        float amount = 1.0 - lerp(0.45, 0.65, D) * sky;
+        paint *= 1.0 + (0.09 + 0.09 * D) * amount * value;
+        paint *= 1.0 + (0.08 + 0.08 * D) * amount * warm * float3(1.0, 0.15, -1.0);
+        // The paint was mixed in batches: broad, slow drifts of value and warmth under the dabs.
+        float batch = noise2(pixel / (70.0 * px) + 5.3) * 0.65 + noise2(pixel / (23.0 * px) + 41.0) * 0.35 - 0.5;
+        paint *= 1.0 + 0.10 * D * amount * batch * float3(1.2, 1.0, 0.6);
+        // Small touches over the top: here and there a short lighter or darker stroke, so calm
+        // areas (grass, plaster, a hillside) are worked rather than filled.
+        if (D > 0.0) {
+            // They cross the strokes under them where nothing in the picture gives them a direction.
+            float2 across = float2(-dir.y, dir.x);
+            float2 touchDir = normalize(lerp(across, dir, smoothstep(0.15, 0.5, A)));
+            Dab touch = dabAt(pixel + 37.0, touchDir, radius * 2.1, Brush.z, 1.6, 1.0);
+            float on = step(0.5, touch.rnd.x) * touch.covered * (1.0 - sky);
+            paint *= 1.0 + 0.7 * D * on * (touch.rnd.y - 0.42);
+            paint *= 1.0 + 0.3 * D * on * (touch.rnd.w - 0.4) * float3(1.0, 0.15, -1.0);
+        }
+        // Thick paint: each stroke catches the light on one flank and shades the other.
+        float flank = dab.across * dot(float2(-dir.y, dir.x), float2(-0.6, -0.8));
+        paint *= 1.0 + 0.07 * D * Brush.z * flank * dab.covered * (1.0 - 0.7 * sky);
         // Between the dabs the paint is thin and the warm paper shows through a little.
         paint = lerp(paint, float3(0.80, 0.74, 0.62), 0.025 * (1.0 - dab.covered));
     }
@@ -309,10 +365,13 @@ float4 main(PSInput input) : SV_Target0 {
     // Bristle streaks: fine lines the length of the dab, drying out towards its end.
     if (Brush.z > 0.0) {
         float lines = noise2(float2(dab.across * 4.5 + dab.rnd.z * 37.0, dab.along * 0.6 + dab.rnd.w * 11.0));
-        float fine = noise2(float2(dab.across * 11.0 + dab.rnd.w * 53.0, dab.along * 1.1));
-        float streak = lines * 0.6 + fine * 0.4 - 0.5;
+        float fineLines = noise2(float2(dab.across * 11.0 + dab.rnd.w * 53.0, dab.along * 1.1));
+        float hair = noise2(float2(dab.across * 26.0 + dab.rnd.x * 29.0, dab.along * 1.6 + dab.rnd.y * 7.0));
+        float streak = lerp(lines * 0.6 + fineLines * 0.4, lines * 0.42 + fineLines * 0.33 + hair * 0.25, D) - 0.5;
         float dry = 0.55 + 0.45 * smoothstep(-0.2, 1.0, dab.along);
-        paint *= 1.0 + Brush.z * 0.4 * streak * dry * dab.covered;
+        // Some dabs were loaded with paint and lie smooth, some were nearly dry; the sky is laid in wet.
+        float load = lerp(1.0, (0.45 + 1.1 * dab.rnd.x) * (1.0 - 0.6 * sky), D);
+        paint *= 1.0 + Brush.z * 0.4 * streak * dry * load * dab.covered;
         // The wet rim of the dab, where it overlaps the one under it.
         paint *= 1.0 - Brush.z * 0.06 * smoothstep(0.4, 0.8, dab.edge) * dab.covered;
     }
@@ -344,12 +403,14 @@ float4 main(PSInput input) : SV_Target0 {
                        valueNoise(float3(float2(p.x * 0.08, p.y * 2.2), 5.1)) * 0.2;
         float weave = sin(p.x * 1.7) * sin(p.y * 1.7) * 0.5 + 0.5;
         float grain = fibres * 0.8 + weave * 0.2 - 0.5;
+        // Less of it in the sky with detail on: an even grain there reads as noise, not paper.
+        grain *= 1.0 - 0.45 * D * sky;
         paint *= 1.0 + Ink.w * 0.35 * grain;
         // A dry brush leaves the paper's tooth lighter in the dark paint.
         paint += Ink.w * 0.05 * saturate(grain) * (1.0 - luminance(paint));
     }
 
-    paint = saturate(paint);
+    paint = clamp(paint, 0.0, lerp(1.0, ceiling, D));
     float3 result = lerp(paint, originalE, bare);
     result = lerp(originalE, result, saturate(Brush.x));
     return float4(expand(min(result, 0.9999)) / k, original.a);

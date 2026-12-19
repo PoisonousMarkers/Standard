@@ -881,9 +881,10 @@ void Renderer::passPainterly(SDL_GPUCommandBuffer* cmd) {
                false, {m_linearClamp, m_pointClamp});
 
     struct {
-        vec4 brush, ink, inkColor, size, proj;
+        vec4 brush, ink, inkColor, size, proj, detail;
     } u;
-    // About six samples along each half axis of the stroke, whatever its size.
+    // About six samples along each half axis of the stroke, whatever its size (the shader
+    // shortens the stride with the stroke where `detail` makes it smaller).
     const float stride = std::max(1.0f, radius / 3.0f);
     u.brush = vec4(std::clamp(pp.painterly, 0.0f, 1.0f), radius, std::max(pp.brushTexture, 0.0f), stride);
     u.ink = vec4(std::max(pp.inkLines, 0.0f), std::max(pp.inkWidth, 0.25f), std::max(pp.pigmentEdges, 0.0f), std::max(pp.paperGrain, 0.0f));
@@ -893,6 +894,7 @@ void Renderer::passPainterly(SDL_GPUCommandBuffer* cmd) {
     u.size = vec4(1.0f / src.width, 1.0f / src.height, std::fmod(seed, 1000.0f), px);
     const bool ortho = m_proj[2][3] == 0.0f;
     u.proj = vec4(m_proj[2][2], m_proj[3][2], ortho ? 1.0f : 0.0f, pp.exposure);
+    u.detail = vec4(std::clamp(pp.detail, 0.0f, 1.0f), 0.0f, 0.0f, 0.0f);
     fullscreen(cmd, m_painterlyPipeline, m_painted,
                {src.texture, m_paintTensor.texture, m_sceneDepth.texture, m_normals.texture, m_paintMask.texture, exposure},
                &u, sizeof(u), 0, false, {m_linearClamp, m_linearClamp, m_pointClamp, m_pointClamp, m_linearClamp, m_pointClamp});
