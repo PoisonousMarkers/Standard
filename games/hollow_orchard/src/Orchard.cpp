@@ -101,11 +101,14 @@ void OrchardScene::buildWorld() {
     m_cube = r.createMesh(primitives::cube());
     m_sphere = r.createMesh(primitives::sphere(0.5f, 14, 9));
     m_fruitMesh = r.createMesh(primitives::sphere(1.0f, 10, 7));
+    registerSceneryMeshes();
     buildTerrain();
+    buildBackdrop();
     buildHouse();
     buildWalls();
     buildOldGrove();
     buildRow();
+    buildLowerRows();
     buildProps();
 }
 
@@ -116,13 +119,13 @@ void OrchardScene::buildTerrain() {
     t.heightScale = kTerrainHeight;
     t.resolution = kTerrainRes;
     TerrainLayer grass = TerrainLayer::builtin("grass", 5.0f);
-    grass.color = color::hex(0xa3b67e);
+    grass.color = color::hex(0xb7bd7a);
     TerrainLayer dirt = TerrainLayer::builtin("dirt", 3.0f);
     dirt.color = color::hex(0xd9b98a);
     TerrainLayer rock = TerrainLayer::builtin("rock", 6.0f);
     rock.color = color::hex(0xb9b2a2);
     TerrainLayer meadow = TerrainLayer::builtin("grass", 7.0f);
-    meadow.color = color::hex(0xc9d68a);
+    meadow.color = color::hex(0xc8c97f);
     t.layers = {grass, dirt, rock, meadow};
     t.macroVariation = 0.6f;
     TerrainData& data = t.ensureData();
@@ -146,13 +149,13 @@ void OrchardScene::buildTerrain() {
     terrain::paint(data, {.center = local(6.5f, 11.5f), .radius = 2.0f, .falloff = 0.7f}, 1); // by the trough
 
     FoliageLayer blades;
-    blades.density = 1.1f;
-    blades.scale = {0.45f, 0.8f};
-    blades.colorVariation = 0.12f;
+    blades.density = 2.2f;
+    blades.scale = {0.4f, 0.75f};
+    blades.colorVariation = 0.22f;
     blades.slope = {0.0f, 32.0f};
     blades.layerMask = (1u << 0) | (1u << 3);
     blades.cullDistance = 45.0f;
-    blades.color = color::hex(0xbcd08a);
+    blades.color = color::hex(0xcfd08c);
     blades.wind = 0.7f;
     FoliageLayer flowers;
     flowers.mesh = "builtin:bush";
@@ -160,9 +163,35 @@ void OrchardScene::buildTerrain() {
     flowers.layerMask = 1u << 3;
     flowers.cullDistance = 90.0f;
     flowers.color = color::hex(0x8fae5a);
-    t.foliage = {blades, flowers};
+    // Wildflowers through the meadow (the mockup's daisies and buttercups) and a few stones.
+    FoliageLayer daisies;
+    daisies.name = "Daisies";
+    daisies.mesh = "mesh:ho_flower";
+    daisies.density = 1.1f;
+    daisies.scale = {0.8f, 1.3f};
+    daisies.layerMask = (1u << 0) | (1u << 3);
+    daisies.slope = {0.0f, 30.0f};
+    daisies.cullDistance = 40.0f;
+    daisies.color = color::hex(0xf6f1e4);
+    daisies.castShadows = false;
+    FoliageLayer buttercups = daisies;
+    buttercups.name = "Buttercups";
+    buttercups.density = 0.45f;
+    buttercups.color = color::hex(0xf0c640);
+    FoliageLayer stones;
+    stones.name = "Stones";
+    stones.mesh = "builtin:rock";
+    stones.density = 0.006f;
+    stones.scale = {0.25f, 0.6f};
+    stones.layerMask = (1u << 0) | (1u << 3);
+    stones.cullDistance = 70.0f;
+    stones.color = color::hex(0xb4ad9c);
+    t.foliage = {blades, flowers, daisies, buttercups, stones};
     terrain::scatterFoliage(data, 0, blades, 11);
     terrain::scatterFoliage(data, 1, flowers, 12);
+    terrain::scatterFoliage(data, 2, daisies, 13);
+    terrain::scatterFoliage(data, 3, buttercups, 14);
+    terrain::scatterFoliage(data, 4, stones, 15);
     // Keep the yard, the path and the row clear of bushes.
     for (const vec3& c : {vec3(10, 0, 16), vec3(0, 0, 2), vec3(0, 0, -36)})
         terrain::eraseFoliage(data, {.center = local(c.x, c.z), .radius = c.z == 2.0f ? 26.0f : 9.0f, .falloff = 0.0f}, 1);
@@ -429,9 +458,9 @@ void OrchardScene::addTree(Tree tree, const vec3& base, float yaw, std::string l
     leaf.roughness = 0.9f;
     leaf.macroVariation = 0.8f;
     world().add<MeshRenderer>(slot.leaves, MeshRef{}, leaf);
-    Material bloom{color::hex(0xefbcc6, 1.0f)};
+    Material bloom{color::hex(0xf5dde0, 1.0f)};
     bloom.roughness = 0.9f;
-    bloom.emissive = color::hex(0xefbcc6);
+    bloom.emissive = color::hex(0xf2c6cf);
     bloom.emissiveIntensity = 0.08f;
     world().add<MeshRenderer>(slot.blossom, MeshRef{}, bloom);
     updateGeometry(slot.tree);
@@ -443,6 +472,7 @@ void OrchardScene::refreshAllTrees() {
         s.meshDirty = true;
         refreshTree(s);
     }
+    refreshDecor();
 }
 
 // Leaves, blossom and fruit follow the season and the tree's water; the branch mesh is
@@ -459,7 +489,7 @@ void OrchardScene::refreshTree(TreeSlot& slot) {
         blossom = slot.interactive && !slot.tree.resting && d >= 3 && d <= 7 && slot.tree.buds > 0 ? (d == 7 ? 0.6f : 1.0f) : 0.0f;
         if (!slot.interactive) blossom = d >= 3 && d <= 7 ? 1.0f : 0.0f;
         // Apple blossom comes with the first leaves, so the leaf clumps stay small while it shows.
-        if (blossom > 0.0f) leaves = std::min(leaves, 0.6f + 0.05f * static_cast<float>(d - 3));
+        if (blossom > 0.0f) leaves = std::max(leaves, 0.85f); // the flowers sit on the leaves
         break;
     case Season::Summer: leafColour = color::hex(0x4f7a3a); break;
     case Season::Autumn: {
@@ -491,7 +521,7 @@ void OrchardScene::refreshTree(TreeSlot& slot) {
         slot.shownDroop = droop;
     }
     if (slot.meshDirty || std::abs(slot.shownBlossom - blossom) > 0.01f) {
-        MeshData m = clumpMesh(slot.tree, blossom, 0.0f, 0.24f, 7u);
+        MeshData m = blossomMesh(slot.tree, blossom, (slot.tree.age < 3.0f ? 0.2f : 0.36f) * leaves, 7u);
         world().get<MeshRenderer>(slot.blossom).mesh = m.vertices.empty() ? MeshRef{} : r.createMesh(m);
         world().get<MeshRenderer>(slot.blossom).visible = !m.vertices.empty();
         slot.shownBlossom = blossom;

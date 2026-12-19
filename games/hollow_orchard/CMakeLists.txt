@@ -4,7 +4,8 @@
 add_library(hollow_orchard_game STATIC
   src/Calendar.h src/TreeSim.cpp src/TreeSim.h src/TreeMesh.cpp src/TreeMesh.h
   src/Orchard.h src/Orchard.cpp src/OrchardPlay.cpp src/OrchardBurr.cpp src/OrchardHints.cpp
-  src/OrchardHud.cpp src/OrchardSave.cpp)
+  src/OrchardHud.cpp src/OrchardSave.cpp
+    src/OrchardScenery.cpp)
 target_include_directories(hollow_orchard_game PUBLIC src)
 target_link_libraries(hollow_orchard_game PUBLIC Standard::Engine)
 

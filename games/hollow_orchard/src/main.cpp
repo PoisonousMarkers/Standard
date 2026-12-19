@@ -7,7 +7,7 @@
 //   --shot N [--hud]            hold a fixed camera N for screenshots (with --frames / --capture):
 //                               0 the Lower Row, 1 the choked tree, 2 the house and sapling,
 //                               3 the Old Grove gate, 4 the hill from above, 5 the bee wall,
-//                               6 Burr at the gate, 7 the house door
+//                               6 Burr at the gate, 7 the house door, 8 down the rows to the valley
 //   --tool N                    start holding hands (1), shears (2) or the can (3)
 //   --selftest                  scripted first year through the real scene; exits 0 / 1
 // Plus the engine's own options (--frames, --capture, --hidden, --novsync ...).

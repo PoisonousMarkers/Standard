@@ -17,4 +17,8 @@ sd::MeshData branchMesh(const Tree& tree, const std::vector<int>* limbs = nullpt
 sd::MeshData clumpMesh(const Tree& tree, float amount, float droop, float size, uint32_t salt,
                        const std::vector<int>* limbs = nullptr, const vec3& origin = vec3(0.0f));
 
+// Five-petal flowers on the outside of the leaf lobes (matching clumpMesh's lobes for
+// `leafSize`); `amount` 0..1 is how far the bloom has come.
+sd::MeshData blossomMesh(const Tree& tree, float amount, float leafSize, uint32_t salt);
+
 } // namespace ho

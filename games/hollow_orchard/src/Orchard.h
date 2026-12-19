@@ -56,6 +56,12 @@ struct TreeSlot {
     float pourGlow = 0.0f;       // darkened soil after watering (seconds)
 };
 
+// A lower-row tree that repeats one of the grown ones (its meshes copied, not rebuilt).
+struct DecorTree {
+    int from = 0; // index into OrchardScene::m_decor
+    Entity root = kNullEntity, bark = kNullEntity, leaves = kNullEntity, blossom = kNullEntity;
+};
+
 struct AlmanacEntry {
     int day = 0;
     std::string text;
@@ -91,6 +97,12 @@ private:
     Entity solidBox(const vec3& centre, const vec3& half, uint32_t color, float yawDeg = 0.0f, const char* name = "Box");
     Entity placeModel(const std::string& file, const vec3& pos, float yawDeg, float scale, const char* name);
     void setShown(Entity e, bool shown); // MeshRenderer or ModelRenderer
+    // OrchardScenery.cpp: the meadow, the lower rows, the valley, mountains and clouds.
+    void registerSceneryMeshes();
+    void buildBackdrop();
+    void buildLowerRows();
+    void refreshDecor();
+    void updateGlove(Entity tool, bool shown);
     void staticCollider(const vec3& centre, const vec3& half, float yawDeg, const char* name);
     void addTree(Tree tree, const vec3& base, float yaw, std::string label, bool interactive, float scale = 1.0f);
     void refreshTree(TreeSlot& slot);
@@ -159,6 +171,12 @@ private:
     int m_saplingIndex = -1, m_chokedIndex = -1;
     vec3 m_houseDoor{0.0f}, m_trough{0.0f}, m_crate{0.0f}, m_gate{0.0f}, m_grave{0.0f}, m_birdPost{0.0f};
     std::vector<vec3> m_skeps;
+    std::vector<TreeSlot> m_decor;        // the grown lower-row trees (not tended, not saved)
+    std::vector<DecorTree> m_decorCopies; // the rest of the lower rows
+    Entity m_clouds = kNullEntity;
+    Entity m_glove = kNullEntity;
+    bool m_gloveIsModel = false;
+    std::array<Entity, 4> m_gloveParts{};
     Entity m_noteEntity = kNullEntity, m_doorShears = kNullEntity;
 
     // Player.

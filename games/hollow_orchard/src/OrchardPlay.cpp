@@ -77,7 +77,7 @@ void OrchardScene::onEnter() {
     app().setDebugOverlayVisible(false); // F3 brings the engine stats back
     camera.fovY = glm::radians(m_fov);
     camera.nearPlane = 0.05f;
-    camera.farPlane = 700.0f;
+    camera.farPlane = 1600.0f; // the far mountains
     environment.sky = true;
     environment.sun = true;
     environment.sunShadows = true;
@@ -89,7 +89,15 @@ void OrchardScene::onEnter() {
     pp.tonemapper = Tonemapper::AgX;
     pp.exposure = 1.3f;
     pp.contrast = 1.04f;
-    pp.saturation = 1.35f;
+    // Warm and soft, as the Painted storybook mockup: modest saturation, warm highlights,
+    // a little cool in the shadows, gentle ink.
+    pp.saturation = 1.06f;
+    pp.temperature = 0.14f;
+    pp.highlightTint = vec3(0.05f, 0.025f, 0.0f);
+    pp.shadowTint = vec3(0.0f, 0.012f, 0.03f);
+    pp.inkLines = 0.45f;
+    pp.pigmentEdges = 0.3f;
+    pp.bloomIntensity = 0.1f;
     pp.vignette = 0.12f;
     pp.filmGrain = 0.0f;
     pp.chromaticAberration = 0.0f;
@@ -225,6 +233,7 @@ std::vector<std::string> OrchardScene::advanceDay() {
             seasonStep(s.tree, m_cal.season(), m_rng);
             s.meshDirty = true;
         }
+        for (TreeSlot& s : m_decor) seasonStep(s.tree, m_cal.season(), m_rng);
         switch (m_cal.season()) {
         case Season::Summer: notes.push_back("Summer. The fruitlets are swelling."); break;
         case Season::Autumn: notes.push_back("Autumn. The first fruit is colouring."); break;
@@ -285,6 +294,7 @@ void OrchardScene::render(Renderer& renderer, float alpha) {
             {{-12.6f, -5.2f, 1.6f}, {-14.25f, -10.5f, 0.9f}}, // the bee wall
             {{0.6f, -31.6f, 1.5f}, {2.2f, -34.2f, 0.5f}},    // Burr at the gate
             {{6.2f, 15.2f, 1.7f}, {9.7f, 16.6f, 1.4f}},      // the door, the note and the shears
+            {{-9.0f, 3.5f, 1.7f}, {6.0f, 70.0f, -2.0f}},      // down the lower rows to the valley (the mockup's view)
         };
         const Shot& sh = shots[std::min<size_t>(static_cast<size_t>(m_opt.shot), std::size(shots) - 1)];
         const vec3 eye{sh.eye.x, ground(sh.eye.x, sh.eye.y) + sh.eye.z, sh.eye.y};
@@ -774,21 +784,23 @@ void OrchardScene::updateEnvironment() {
     const Season season = m_cal.season();
     // The sun rises in the east (+X), crosses the south (+Z, behind you as you climb) and sets west.
     const float dayT = std::clamp((h - 5.5f) / 15.0f, 0.0f, 1.0f);
-    const float elev = std::sin(dayT * math::kPi) * (season == Season::Winter ? 0.55f : season == Season::Summer ? 1.0f : 0.8f);
+    // Kept low all day (about 35 degrees at most in spring), so the hill always has long,
+    // warm shadows and a golden morning and evening.
+    const float elev = std::sin(dayT * math::kPi) * (season == Season::Winter ? 0.42f : season == Season::Summer ? 0.75f : 0.62f);
     const float az = glm::mix(-1.2f, 1.2f, dayT);
     const vec3 toSun = glm::normalize(vec3(std::cos(az) * -1.0f, std::max(elev, 0.02f) * 1.2f, 0.55f + 0.3f * std::sin(az)));
     const float night = std::clamp((h - 20.0f) / 1.5f, 0.0f, 1.0f) + std::clamp((5.7f - h) / 0.7f, 0.0f, 1.0f);
-    const float low = 1.0f - std::clamp(elev / 0.35f, 0.0f, 1.0f); // golden near the horizon
+    const float low = 1.0f - std::clamp(elev / 0.5f, 0.0f, 1.0f); // golden near the horizon
     environment.sunDirection = -toSun;
-    vec3 sunCol = glm::mix(vec3(1.0f, 0.95f, 0.85f), vec3(1.0f, 0.68f, 0.42f), low);
-    float sunI = glm::mix(3.2f, 1.6f, low);
+    vec3 sunCol = glm::mix(vec3(1.0f, 0.9f, 0.74f), vec3(1.0f, 0.62f, 0.32f), low);
+    float sunI = glm::mix(3.4f, 3.0f, low);
     // Season palettes (board 07): spring hazy and pink, summer high and clear, autumn low and
     // gold, winter flat and foggy.
     vec3 fog = color::hex(0xdfe6d2), amb = color::hex(0xa9b8a0);
     float fogDensity = 0.004f, haze = 1.4f;
     switch (season) {
-    case Season::Spring: fog = color::hex(0xeadbd8); amb = color::hex(0xb9b4ae); fogDensity = 0.0035f; haze = 1.6f; break;
-    case Season::Summer: fog = color::hex(0xd8e4e6); amb = color::hex(0xa9bca4); fogDensity = 0.0028f; haze = 1.0f; break;
+    case Season::Spring: fog = color::hex(0xf0dcc4); amb = color::hex(0xc4bca4); fogDensity = 0.0016f; haze = 0.8f; break;
+    case Season::Summer: fog = color::hex(0xe6e2cc); amb = color::hex(0xb5bea2); fogDensity = 0.0014f; haze = 0.7f; break;
     case Season::Autumn: fog = color::hex(0xe9d3a8); amb = color::hex(0xbca88a); fogDensity = 0.0045f; haze = 2.0f;
         sunCol = glm::mix(sunCol, vec3(1.0f, 0.75f, 0.45f), 0.35f); break;
     case Season::Winter: fog = color::hex(0xc9d0d6); amb = color::hex(0xa8b0b8); fogDensity = 0.011f; haze = 3.0f; sunI *= 0.6f; break;
@@ -885,7 +897,10 @@ void OrchardScene::updateHeldTool(float /*dt*/) {
     const Entity model = m_tool == Tool::Shears ? m_heldShears : m_tool == Tool::Can ? m_heldCan : kNullEntity;
     setShown(m_heldShears, showing && model == m_heldShears && model != kNullEntity);
     setShown(m_heldCan, showing && model == m_heldCan && model != kNullEntity);
-    if (model == kNullEntity) return;
+    if (model == kNullEntity) {
+        updateGlove(m_heldTool, showing);
+        return;
+    }
     mr.visible = false;
     Transform& mt = world().get<Transform>(model);
     const quat away = glm::angleAxis(math::kPi, math::kUp);
@@ -898,6 +913,7 @@ void OrchardScene::updateHeldTool(float /*dt*/) {
         mt.position = camera.position + camera.rotation * vec3(0.34f, -0.62f + bob, -0.7f);
         mt.rotation = camera.rotation * tilt * away;
     }
+    updateGlove(model, showing);
 }
 
 // --- Frame -----------------------------------------------------------------------------------
