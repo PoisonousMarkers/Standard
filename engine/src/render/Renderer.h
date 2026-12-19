@@ -90,6 +90,18 @@ struct Material {
     bool glass = false;
     float ior = 1.5f;               // index of refraction: water 1.33, glass 1.5, crystal 1.55
     float tintDistance = 0.05f;     // metres of it that tint light with the base colour once
+
+    // Painted storybook: paint flaking off the surface (the PaintLayer component sets these).
+    // Where it is gone the surface is what lies under the paint: flat, smooth and too perfect,
+    // and the painterly post-process (PostProcess::painterly) leaves it crisp.
+    float paintLoss = 0.0f;         // 0 all painted .. 1 none left
+    float flakeSize = 0.12f;        // metres across a typical flake
+    float paintSeed = 0.0f;         // where the flakes fall
+    vec3 underColor{0.91f, 0.89f, 0.85f}; // sRGB colour under the paint
+    float underRoughness = 0.22f;
+    float underGrid = 0.5f;         // 0 .. 1: a fine, perfectly regular grid on the bare surface
+    vec3 seamColor{0.72f, 0.45f, 0.20f}; // sRGB glow along the edges of the flakes
+    float seamGlow = 0.0f;          // HDR intensity of that glow (0 = none)
 };
 
 // The texture maps of a Material as scene files save them (MeshRenderer): JSON key, member, and
@@ -504,8 +516,11 @@ private:
         vec4 flags;     // x = has normal map, y = has metal/rough map, z = has AO map, w = has emissive map
         vec4 variation; // anti-tiling, macro variation, detail scale, detail strength
         vec4 wet;       // wetness, puddles, puddle scale, unused
+        vec4 paint;     // paint loss, flakes per metre, seed, grid on the bare surface
+        vec4 under;     // linear colour under the paint, its roughness
+        vec4 seam;      // linear glow along the flake edges * intensity, unused
     };
-    static_assert(sizeof(InstanceData) == 224);
+    static_assert(sizeof(InstanceData) == 272);
 
     // Textures bound for a draw: albedo, normal, metallicRoughness, occlusion, emissive.
     using TextureSet = std::array<const Texture*, 5>;
@@ -531,6 +546,7 @@ private:
         AABB worldBounds; // union of instance bounds, for shadow culling
         bool castShadows;
         u32 firstJoint = kNotSkinned; // skinned batches hold exactly one instance
+        bool paint = false;           // an instance has lost paint (the paint mask pass draws it)
     };
 
     // The static and the skinned variant of one mesh pipeline (same state, other vertex shader).
@@ -617,6 +633,9 @@ private:
     void passUpscale(SDL_GPUCommandBuffer* cmd);
     void passTemporal(SDL_GPUCommandBuffer* cmd);
     void passCameraEffects(SDL_GPUCommandBuffer* cmd);
+    bool painterlyActive() const;
+    void passPaintMask(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
+    void passPainterly(SDL_GPUCommandBuffer* cmd);
     void passBloom(SDL_GPUCommandBuffer* cmd);
     void passExposure(SDL_GPUCommandBuffer* cmd);
     void passComposite(SDL_GPUCommandBuffer* cmd);
@@ -664,6 +683,12 @@ private:
     SDL_GPUGraphicsPipeline* m_probeFilterPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_taaPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_cameraFxPipeline = nullptr;
+    // Painted storybook (PostProcess::painterly): the paint mask of meshes that lost paint,
+    // the structure tensor and the repaint.
+    SDL_GPUGraphicsPipeline* m_paintMaskPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_skinnedPaintMaskPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_paintTensorPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_painterlyPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_dofCocPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_dofPrefilterPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_dofGatherPipeline = nullptr;
@@ -705,6 +730,10 @@ private:
     bool m_dofCocReady = false;      // the last frame wrote m_dofCoc
     Target m_dof[2];                 // depth of field: prefiltered, blurred (half size, HDR)
     Target m_post;                   // after motion blur / DoF (render res, HDR)
+    Target m_paintMask;              // render res: 1 where a mesh's paint has flaked off (cleared each painterly frame)
+    Target m_paintTensor;            // half of m_post: structure tensor for the brush strokes
+    Target m_painted;                // m_post's size: the repainted picture
+    bool m_paintMaskDrawn = false;   // m_paintMask holds this frame's mask (else it reads as all painted)
     std::vector<Target> m_bloom;     // mip chain, half res and down
     std::vector<Target> m_lumChain;  // 64x64 -> 16 -> 4 -> 1 log luminance
     Target m_exposure[2];            // 1x1 adapted exposure, ping-pong

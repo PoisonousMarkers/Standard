@@ -254,6 +254,25 @@ void Renderer::createPipelines() {
     m_prepassPipeline = SDL_CreateGPUGraphicsPipeline(dev, &info);
     m_skinnedPrepassPipeline = skinnedVariant(info);
 
+    // Paint mask (painted storybook): meshes that lost paint, over the prepass depth.
+    {
+        SDL_GPUShader* maskFS = m_device.loadShader({"paintmask", SDL_GPU_SHADERSTAGE_FRAGMENT, 5, 0, 0, 0});
+        if (maskFS) {
+            SDL_GPUGraphicsPipelineCreateInfo mask = info;
+            SDL_GPUColorTargetDescription maskTarget{};
+            maskTarget.format = SDL_GPU_TEXTUREFORMAT_R8_UNORM;
+            mask.fragment_shader = maskFS;
+            mask.depth_stencil_state.enable_depth_write = false;
+            mask.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
+            mask.target_info.color_target_descriptions = &maskTarget;
+            mask.target_info.num_color_targets = 1;
+            m_paintMaskPipeline = SDL_CreateGPUGraphicsPipeline(dev, &mask);
+            m_skinnedPaintMaskPipeline = skinnedVariant(mask);
+            SDL_ReleaseGPUShader(dev, maskFS);
+        }
+        if (!m_paintMaskPipeline || !m_skinnedPaintMaskPipeline) SD_WARN("Paint mask pipeline: {}", SDL_GetError());
+    }
+
     // The prepass of ray tracing and DLSS: also the surface and its motion.
     if (RayTracer::possible(m_device)) {
         SDL_GPUShader* vs = m_device.loadShader({"gbuffer", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 2, 0});
@@ -464,6 +483,8 @@ void Renderer::createPipelines() {
     }
     m_taaPipeline = makeFullscreenPipeline("taa", 4, hdr);
     m_cameraFxPipeline = makeFullscreenPipeline("camerafx", 3, hdr);
+    m_paintTensorPipeline = makeFullscreenPipeline("paint_tensor", 2, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT);
+    m_painterlyPipeline = makeFullscreenPipeline("painterly", 6, hdr);
     m_dofCocPipeline = makeFullscreenPipeline("dof_coc", 2, SDL_GPU_TEXTUREFORMAT_R16_FLOAT);
     m_dofPrefilterPipeline = makeFullscreenPipeline("dof_prefilter", 2, hdr);
     m_dofGatherPipeline = makeFullscreenPipeline("dof_gather", 1, hdr);
@@ -523,6 +544,7 @@ void Renderer::releasePipelines() {
     SDL_GPUDevice* dev = m_device.handle();
     SDL_GPUGraphicsPipeline** all[] = {&m_opaquePipeline,  &m_transparentPipeline, &m_prepassPipeline,  &m_shadowPipeline,
                                        &m_overlayPipeline, &m_ssaoPipeline,        &m_ssaoBlurPipeline, &m_fogPipeline, &m_fogBlurPipeline, &m_probePipeline, &m_probeFilterPipeline, &m_sunShadowPipeline, &m_skyPipeline,
+                                       &m_paintMaskPipeline, &m_skinnedPaintMaskPipeline, &m_paintTensorPipeline, &m_painterlyPipeline,
                                        &m_taaPipeline,     &m_cameraFxPipeline,    &m_dofCocPipeline, &m_dofPrefilterPipeline, &m_dofGatherPipeline, &m_bloomDownPipeline, &m_bloomUpPipeline,
                                        &m_lumPipeline,     &m_lumDownPipeline,     &m_exposurePipeline, &m_compositePipeline,
                                        &m_skinnedOpaquePipeline, &m_skinnedTransparentPipeline, &m_skinnedPrepassPipeline,
@@ -735,7 +757,7 @@ void Renderer::releaseTarget(Target& t) {
 
 void Renderer::releaseTargets() {
     for (Target* t : {&m_depth, &m_sceneDepth, &m_normals, &m_ssao, &m_ssaoBlur, &m_hdr, &m_fog, &m_fogBlur, &m_history[0],
-                      &m_history[1], &m_gAlbedo, &m_gEmissive, &m_gMotion, &m_upscaled, &m_dof[0], &m_dof[1], &m_dofCoc[0], &m_dofCoc[1], &m_post, &m_exposure[0], &m_exposure[1], &m_ldr})
+                      &m_history[1], &m_gAlbedo, &m_gEmissive, &m_gMotion, &m_upscaled, &m_dof[0], &m_dof[1], &m_dofCoc[0], &m_dofCoc[1], &m_post, &m_paintMask, &m_paintTensor, &m_painted, &m_exposure[0], &m_exposure[1], &m_ldr})
         releaseTarget(*t);
     if (m_fluid) m_fluid->releaseTargets();
     for (Target& t : m_bloom) releaseTarget(t);
@@ -761,7 +783,7 @@ void Renderer::ensureTargets(u32 width, u32 height) {
         t = {};
     };
     for (Target* t : {&m_depth, &m_sceneDepth, &m_normals, &m_ssao, &m_ssaoBlur, &m_hdr, &m_fog, &m_fogBlur, &m_history[0],
-                      &m_history[1], &m_gAlbedo, &m_gEmissive, &m_gMotion, &m_upscaled, &m_dof[0], &m_dof[1], &m_dofCoc[0], &m_dofCoc[1], &m_post, &m_exposure[0], &m_exposure[1], &m_ldr})
+                      &m_history[1], &m_gAlbedo, &m_gEmissive, &m_gMotion, &m_upscaled, &m_dof[0], &m_dof[1], &m_dofCoc[0], &m_dofCoc[1], &m_post, &m_paintMask, &m_paintTensor, &m_painted, &m_exposure[0], &m_exposure[1], &m_ldr})
         retire(*t);
     for (Target& t : m_bloom) retire(t);
     for (Target& t : m_lumChain) retire(t);
@@ -794,6 +816,9 @@ void Renderer::ensureTargets(u32 width, u32 height) {
     m_history[0] = makeTarget(rw, rh, m_hdrFormat, rt);
     m_history[1] = makeTarget(rw, rh, m_hdrFormat, rt);
     m_post = makeTarget(pw, ph, m_hdrFormat, rt);
+    m_paintMask = makeTarget(rw, rh, SDL_GPU_TEXTUREFORMAT_R8_UNORM, rt);
+    m_paintTensor = makeTarget(std::max(1u, (pw + 1) / 2), std::max(1u, (ph + 1) / 2), SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, rt);
+    m_painted = makeTarget(pw, ph, m_hdrFormat, rt);
     for (Target& t : m_dof) t = makeTarget(std::max(1u, (pw + 1) / 2), std::max(1u, (ph + 1) / 2), m_hdrFormat, rt);
     for (Target& t : m_dofCoc) t = makeTarget(m_dof[0].width, m_dof[0].height, SDL_GPU_TEXTUREFORMAT_R16_FLOAT, rt);
     m_dofCocReady = false;
@@ -1013,6 +1038,16 @@ Renderer::InstanceData Renderer::makeInstance(const mat4& model, const Material&
                           std::max(material.detailScale, 0.0f), std::clamp(material.detailStrength, 0.0f, 2.0f));
     inst.wet = vec4(std::clamp(material.wetness, 0.0f, 1.0f), std::clamp(material.puddles, 0.0f, 1.0f),
                     std::max(material.puddleScale, 0.01f), 0.0f);
+    if (material.paintLoss > 0.0f) {
+        // Flakes are laid out in the mesh's own space, scaled to metres (shaders/mesh.vert.hlsl):
+        // they stay put on moving and skinned meshes.
+        inst.paint = vec4(std::clamp(material.paintLoss, 0.0f, 1.0f), 1.0f / std::max(material.flakeSize, 1e-3f),
+                          material.paintSeed, std::clamp(material.underGrid, 0.0f, 1.0f));
+        inst.under = vec4(color::toLinear(material.underColor), std::clamp(material.underRoughness, 0.02f, 1.0f));
+        inst.seam = vec4(color::toLinear(material.seamColor) * std::max(material.seamGlow, 0.0f), 0.0f);
+    } else {
+        inst.paint = inst.under = inst.seam = vec4(0.0f);
+    }
     return inst;
 }
 
@@ -1144,6 +1179,7 @@ void Renderer::buildBatches(std::vector<DrawItem>& items, bool sortByDistance, s
         } else {
             batches.push_back({item.mesh, item.textures, slot, 1, ib, item.castShadows, item.firstJoint});
         }
+        if (out.back().paint.x > 0.0f) batches.back().paint = true;
     }
 }
 
@@ -1476,6 +1512,7 @@ void Renderer::renderFrame() {
     }
     const bool probeCapture = passProbeCapture(pc, opaqueBatches); // a lighting bake's capture, if one is pending (never timed)
     passPrepass(pc, opaqueBatches);
+    passPaintMask(pc, opaqueBatches);
     passFocusReadback(pc);
     passDone("Prepass");
     passSSAO(pc);
@@ -1522,6 +1559,10 @@ void Renderer::renderFrame() {
     }
     passCameraEffects(pc);
     passDone("Camera effects");
+    if (painterlyActive()) {
+        passPainterly(pc);
+        passDone("Painterly");
+    }
     passBloom(pc);
     passDone("Bloom");
     passExposure(pc);

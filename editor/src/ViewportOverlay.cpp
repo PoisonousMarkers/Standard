@@ -165,6 +165,8 @@ bool drawViewportToolbar(Editor& ed, ImVec2 pos, ImVec2 size) {
             ImGui::SetItemTooltip("A light that follows the view, for dark scenes");
             ImGui::MenuItem(ICON_FA_SMOG "  Fog", nullptr, &v.showFog);
             ImGui::MenuItem(ICON_FA_WAND_MAGIC_SPARKLES "  Post-Processing", nullptr, &v.showPost);
+            ImGui::MenuItem(ICON_FA_PAINTBRUSH "  Painterly", nullptr, &v.showPainterly);
+            ImGui::SetItemTooltip("The scene's painted storybook look (Scene Settings > Post > Painterly)");
             ImGui::MenuItem(ICON_FA_CIRCLE_HALF_STROKE "  Shadows", nullptr, &v.showShadows);
             ImGui::EndPopup();
         }

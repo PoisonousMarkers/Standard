@@ -16,6 +16,7 @@
 //   - F6 (from the showcase) or SD_SANDBOX_SCENE=terrain: sculptable terrain with layers and foliage (TerrainScene.cpp)
 //   - F7 (from the showcase) or SD_SANDBOX_SCENE=room: realistic reading room, ray tracing and DLSS (ReadingRoomScene.cpp)
 //   - F8 (from the showcase) or SD_SANDBOX_SCENE=fluid: water, particle liquids, buoyancy (FluidScene.cpp)
+//   - SD_SANDBOX_SCENE=storybook: the painted storybook look and paint flaking off made things (StorybookScene.cpp)
 //   - key 0 (from the showcase) or SD_SANDBOX_SCENE=ui: game UI menus, HUD, dialogue, inventory (UiScene.cpp)
 //
 // Tool mode: sandbox --split-scene <scene> <outputDir> [cellSize] [name] splits a scene file
@@ -28,6 +29,7 @@
 #include "GraphicsScene.h"
 #include "NavScene.h"
 #include "ParticleScene.h"
+#include "StorybookScene.h"
 #include "ReadingRoomScene.h"
 #include "StreamScene.h"
 #include "TerrainScene.h"
@@ -1111,6 +1113,8 @@ int main(int argc, char** argv) {
             app.setScene(makeReadingRoomScene());
         } else if (startScene == "fluid") {
             app.setScene(makeFluidScene());
+        } else if (startScene == "storybook") {
+            app.setScene(std::make_unique<sandbox::StorybookScene>());
         } else if (startScene == "ui") {
             app.setScene(makeUiScene());
         } else if (startScene == "script") {

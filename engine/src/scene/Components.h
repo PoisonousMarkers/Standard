@@ -93,6 +93,32 @@ struct MeshRenderer {
     bool visible = true;
 };
 
+// Painted storybook: paint flaking off this entity's meshes and model, and its children's
+// (those without a PaintLayer of their own). Where the paint is gone the surface is what is
+// under it, flat, smooth and too perfect, and the painterly post-process
+// (PostProcess::painterly) leaves it crisp. Fakes give themselves away by raising `loss`.
+struct PaintLayer {
+    float loss = 0.0f;                    // 0 all painted .. 1 none left
+    float flakeSize = 0.12f;              // metres across a typical flake
+    float seed = 0.0f;                    // where the flakes fall
+    vec3 underColor{0.91f, 0.89f, 0.85f}; // sRGB: what is under the paint
+    float underRoughness = 0.22f;
+    float underGrid = 0.5f;               // a fine, perfectly regular grid on the bare surface
+    vec3 seamColor{0.72f, 0.45f, 0.20f};  // sRGB glow along the flake edges
+    float seamGlow = 0.0f;                // HDR intensity of it (0 = none)
+    // Copies the paint into a material that is about to be drawn.
+    void apply(Material& m) const {
+        m.paintLoss = loss;
+        m.flakeSize = flakeSize;
+        m.paintSeed = seed;
+        m.underColor = underColor;
+        m.underRoughness = underRoughness;
+        m.underGrid = underGrid;
+        m.seamColor = seamColor;
+        m.seamGlow = seamGlow;
+    }
+};
+
 // Draws every part of a loaded model at the entity's transform.
 struct ModelRenderer {
     ModelRef model;

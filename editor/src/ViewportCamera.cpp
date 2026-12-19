@@ -401,11 +401,14 @@ void Editor::applyViewRender(Renderer& renderer, Environment& env) {
     if (v.shading != ViewShading::Lit && v.shading != ViewShading::LightingOnly) {
         // Buffer views show plain values: no lens effects on top.
         rs.bloom = rs.filmGrain = rs.vignette = rs.chromaticAberration = rs.motionBlur = rs.depthOfField = false;
+        rs.painterly = false;
     }
     if (!v.showShadows) rs.shadows = rs.sunShadows = rs.contactShadows = rs.volumetricShadows = false;
     if (!v.showPost) {
         rs.bloom = rs.motionBlur = rs.depthOfField = rs.filmGrain = rs.vignette = rs.chromaticAberration = rs.colorGrading = false;
+        rs.painterly = false;
     }
+    if (!v.showPainterly) rs.painterly = false;
     if (!v.showFog) env.fog = false;
     if (v.camera.orthographic && !v.gameCamera) {
         // The screen-space effects and fog assume a perspective camera (and the

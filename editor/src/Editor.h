@@ -522,6 +522,7 @@ public:
         bool workLight = false;   // a light that follows the camera, for dark scenes
         bool showFog = true;
         bool showPost = true;     // bloom, grading, vignette, grain...
+        bool showPainterly = true; // the scene's painted storybook look (PostProcess::painterly)
         bool showShadows = true;
 
         // Gizmos menu
