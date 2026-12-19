@@ -16,11 +16,19 @@ void OrchardScene::buildBurr() {
     m_burrPos = m_gate + vec3(2.2f, 0.0f, 1.8f);
     m_burrPos.y = ground(m_burrPos.x, m_burrPos.z);
     m_burr = world().create(Transform{m_burrPos}, "Burr");
+    // The model is Burr sitting; while he walks, the primitive rig below stands in (shown by scale).
+    m_burrModel = placeModel("burr.glb", vec3(0.0f), 90.0f, 1.0f, "Burr model"); // faces +Z; Burr's frame faces +X
+    if (m_burrModel != kNullEntity) {
+        world().setParent(m_burrModel, m_burr, false);
+        world().get<ModelRenderer>(m_burrModel).tint = vec4(vec3(0.82f), 1.0f); // grey, not white, under the painted light
+    }
+    m_burrRig = world().create(Transform{}, "Burr rig");
+    world().setParent(m_burrRig, m_burr, false);
     // Facing local +X.
-    m_burrBody = part(m_burr, m_sphere, {0.0f, 0.5f, 0.0f}, {0.85f, 0.38f, 0.36f}, kCoat, quat(1, 0, 0, 0), 0.95f);
-    part(m_burr, m_sphere, {-0.05f, 0.62f, 0.0f}, {0.6f, 0.22f, 0.32f}, kCoatDark, quat(1, 0, 0, 0), 0.95f); // back
+    m_burrBody = part(m_burrRig, m_sphere, {0.0f, 0.5f, 0.0f}, {0.85f, 0.38f, 0.36f}, kCoat, quat(1, 0, 0, 0), 0.95f);
+    part(m_burrRig, m_sphere, {-0.05f, 0.62f, 0.0f}, {0.6f, 0.22f, 0.32f}, kCoatDark, quat(1, 0, 0, 0), 0.95f); // back
     m_burrHead = world().create(Transform{{0.42f, 0.72f, 0.0f}}, "Head");
-    world().setParent(m_burrHead, m_burr, false);
+    world().setParent(m_burrHead, m_burrRig, false);
     part(m_burrHead, m_sphere, {0, 0, 0}, {0.3f, 0.26f, 0.24f}, kCoat);
     part(m_burrHead, m_sphere, {0.16f, -0.05f, 0}, {0.2f, 0.13f, 0.14f}, kMuzzle);           // muzzle, grey with age
     part(m_burrHead, m_sphere, {0.26f, -0.03f, 0}, {0.06f, 0.05f, 0.06f}, 0x2a2624, quat(1, 0, 0, 0), 0.3f); // nose
@@ -32,8 +40,8 @@ void OrchardScene::buildBurr() {
     int k = 0;
     for (float x : {-0.28f, 0.26f})
         for (float z : {-0.12f, 0.12f})
-            m_burrLegs[k++] = part(m_burr, m_cube, {x, 0.2f, z}, {0.09f, 0.42f, 0.09f}, kCoatDark);
-    m_burrTail = part(m_burr, m_sphere, {-0.46f, 0.6f, 0.0f}, {0.32f, 0.08f, 0.08f}, kCoat,
+            m_burrLegs[k++] = part(m_burrRig, m_cube, {x, 0.2f, z}, {0.09f, 0.42f, 0.09f}, kCoatDark);
+    m_burrTail = part(m_burrRig, m_sphere, {-0.46f, 0.6f, 0.0f}, {0.32f, 0.08f, 0.08f}, kCoat,
                       glm::angleAxis(glm::radians(30.0f), vec3(0, 0, 1)));
 }
 
@@ -118,6 +126,12 @@ void OrchardScene::updateBurr(float dt) {
     world().get<Transform>(m_burrTail).rotation = glm::angleAxis(wag, math::kUp) * glm::angleAxis(glm::radians(lying ? 5.0f : 30.0f), vec3(0, 0, 1));
     world().get<Transform>(m_burrHead).position.y = lying ? 0.42f : 0.72f;
     world().get<MeshRenderer>(m_burrBody).visible = m_burrMode != BurrMode::Sleep;
+    if (m_burrModel != kNullEntity) {
+        const bool still = m_burrSpeed < 0.15f && m_burrMode != BurrMode::Sleep;
+        setShown(m_burrModel, still);
+        world().get<Transform>(m_burrModel).position.y = lying ? 0.3f : sitting ? 0.08f : 0.0f; // undo the rig's sit / lie drop
+        world().get<Transform>(m_burrRig).scale = vec3(still || m_burrMode == BurrMode::Sleep ? 0.0f : 1.0f);
+    }
 
     // Sounds: paws while he moves, a sigh when he settles, his tags when he gets up.
     Audio& audio = app().audio();

@@ -145,7 +145,7 @@ bool OrchardScene::loadGame() {
         SD_WARN("Hollow Orchard: the save is damaged ({}); starting a new game", e.what());
         return false;
     }
-    if (m_doorShears != kNullEntity && m_hasShears) world().get<MeshRenderer>(m_doorShears).visible = false;
+    if (m_hasShears) setShown(m_doorShears, false);
     return true;
 }
 

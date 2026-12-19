@@ -80,6 +80,20 @@ Entity OrchardScene::placeModel(const std::string& file, const vec3& pos, float 
     return e;
 }
 
+void OrchardScene::setShown(Entity e, bool shown) {
+    if (e == kNullEntity) return;
+    if (auto* mr = world().tryGet<MeshRenderer>(e)) mr->visible = shown;
+    if (auto* model = world().tryGet<ModelRenderer>(e)) model->visible = shown;
+}
+
+void OrchardScene::staticCollider(const vec3& centre, const vec3& half, float yawDeg, const char* name) {
+    Entity col = world().create(Transform{centre, yawQuat(yawDeg), half * 2.0f}, name);
+    RigidBody body;
+    body.type = RigidBody::Type::Static;
+    world().add<RigidBody>(col, body);
+    world().add<CollisionShape>(col, CollisionShape::box(vec3(0.5f)));
+}
+
 float OrchardScene::ground(float x, float z) { return terrain::height(world(), x, z, 0.0f); }
 
 void OrchardScene::buildWorld() {
@@ -180,11 +194,19 @@ void OrchardScene::buildHouse() {
     shape.offset = {0, 1.6f, 0};
     world().add<CollisionShape>(house, shape);
     // Local +Z of the house faces world -X after the -90 degree turn.
-    m_houseDoor = vec3(c.x - 2.3f, y, c.z + 0.8f);
+    const bool modelled = world().tryGet<ModelRenderer>(house) != nullptr;
+    m_houseDoor = modelled ? vec3(c.x - 2.3f, y, c.z - 0.15f) : vec3(c.x - 2.3f, y, c.z + 0.8f);
     // Mabry's note on the door, and the shears hanging beside it.
     m_noteEntity = part(kNullEntity, m_cube, m_houseDoor + vec3(-0.06f, 1.45f, 0.05f), {0.02f, 0.28f, 0.2f}, 0xf6e7c8);
-    m_doorShears = part(kNullEntity, m_cube, m_houseDoor + vec3(-0.08f, 1.2f, -0.35f), {0.03f, 0.3f, 0.06f}, 0xa8312a);
-    world().get<Transform>(m_doorShears).rotation = glm::angleAxis(glm::radians(20.0f), vec3(1, 0, 0));
+    // The shears hang on a nail: the model lies flat, so stand its thin axis out from the door.
+    m_doorShears = placeModel("shears.glb", m_houseDoor + vec3(-0.1f, 1.12f, 0.12f), 0.0f, 1.0f, "Shears on the door");
+    if (m_doorShears != kNullEntity) {
+        world().get<Transform>(m_doorShears).rotation =
+            glm::angleAxis(glm::radians(110.0f), vec3(1, 0, 0)) * glm::angleAxis(glm::radians(90.0f), vec3(0, 0, 1));
+    } else {
+        m_doorShears = part(kNullEntity, m_cube, m_houseDoor + vec3(-0.08f, 1.2f, -0.35f), {0.03f, 0.3f, 0.06f}, 0xa8312a);
+        world().get<Transform>(m_doorShears).rotation = glm::angleAxis(glm::radians(20.0f), vec3(1, 0, 0));
+    }
 }
 
 void OrchardScene::buildWalls() {
@@ -192,6 +214,22 @@ void OrchardScene::buildWalls() {
     auto wall = [&](vec3 a, vec3 b, float height) {
         const vec3 d = b - a;
         const float len = glm::length(vec2(d.x, d.z));
+        // The modelled dry-stone section is 3.3 m long, front to +Z: lay them end to end,
+        // a little sunk so the slope never shows daylight underneath.
+        constexpr float kSection = 3.1f;
+        const int sections = std::max(1, static_cast<int>(std::round(len / kSection)));
+        const float yawDeg = glm::degrees(std::atan2(-d.z, d.x));
+        bool modelled = true;
+        for (int i = 0; i < sections && modelled; ++i) {
+            const vec3 p = a + d * ((static_cast<float>(i) + 0.5f) / static_cast<float>(sections));
+            modelled = placeModel("terrace_wall.glb", {p.x, ground(p.x, p.z) - 0.12f, p.z}, yawDeg + (i % 2 ? 180.0f : 0.0f), 1.0f,
+                                  "Dry-stone wall") != kNullEntity;
+        }
+        if (modelled) {
+            const vec3 mid = (a + b) * 0.5f;
+            staticCollider({mid.x, ground(mid.x, mid.z) + 0.5f, mid.z}, {len * 0.5f, 0.7f, 0.35f}, yawDeg, "Wall collider");
+            return;
+        }
         const int stones = static_cast<int>(len / 0.55f);
         for (int i = 0; i <= stones; ++i) {
             const float t = static_cast<float>(i) / std::max(stones, 1);
@@ -215,11 +253,24 @@ void OrchardScene::buildWalls() {
         world().add<RigidBody>(col, body);
         world().add<CollisionShape>(col, CollisionShape::box(vec3(0.5f)));
     };
-    wall({-30.0f, 0, -10.5f}, {-3.0f, 0, -10.5f}, 1.1f); // the bee wall, west of the path
-    wall({3.0f, 0, -10.5f}, {30.0f, 0, -10.5f}, 1.1f);
-    // The bee skeps on the wall's sunny side.
-    m_skeps = {{-16.0f, 0, -9.3f}, {-12.5f, 0, -9.3f}};
+    // The bee wall west of the path: three skeps in bee boles, facing the row.
+    const vec3 bees{-14.25f, 0.0f, -10.5f};
+    const bool beeWall = placeModel("bee_wall.glb", {bees.x, ground(bees.x, bees.z) - 0.08f, bees.z}, 0.0f, 1.0f, "Bee wall") != kNullEntity;
+    if (beeWall) {
+        staticCollider({bees.x, ground(bees.x, bees.z) + 0.9f, bees.z}, {1.7f, 0.9f, 0.45f}, 0.0f, "Bee wall collider");
+        wall({-30.0f, 0, -10.5f}, {bees.x - 1.7f, 0, -10.5f}, 1.1f);
+        wall({bees.x + 1.7f, 0, -10.5f}, {-3.0f, 0, -10.5f}, 1.1f);
+        wall({3.0f, 0, -10.5f}, {30.0f, 0, -10.5f}, 1.1f);
+        m_skeps.clear();
+        for (float dx : {-1.1f, 0.0f, 1.1f}) m_skeps.push_back({bees.x + dx, ground(bees.x + dx, bees.z) + 0.8f, bees.z + 0.1f});
+    } else {
+        wall({-30.0f, 0, -10.5f}, {-3.0f, 0, -10.5f}, 1.1f);
+        wall({3.0f, 0, -10.5f}, {30.0f, 0, -10.5f}, 1.1f);
+        m_skeps = {{-16.0f, 0, -9.3f}, {-12.5f, 0, -9.3f}};
+    }
+    // Primitive skeps on the wall's sunny side when there is no bee wall model.
     for (vec3& s : m_skeps) {
+        if (beeWall) break;
         s.y = ground(s.x, s.z);
         if (placeModel("skep.glb", s, 0.0f, 1.0f, "Skep") != kNullEntity) continue;
         Entity skep = world().create(Transform{s}, "Skep");
@@ -240,18 +291,36 @@ void OrchardScene::buildOldGrove() {
     m_gate.y = ground(m_gate.x, m_gate.z);
     auto wallBlock = [&](float x0, float x1, float z0, float z1) {
         const vec3 c{(x0 + x1) * 0.5f, 0.0f, (z0 + z1) * 0.5f};
+        // Taller dry-stone than the terrace walls: the same section at 1.6x.
+        const bool alongX = x1 - x0 > z1 - z0;
+        const float len = alongX ? x1 - x0 : z1 - z0;
+        constexpr float kSection = 3.1f * 1.6f;
+        const int sections = std::max(1, static_cast<int>(std::round(len / kSection)));
+        bool modelled = true;
+        for (int i = 0; i < sections && modelled; ++i) {
+            const float t = (static_cast<float>(i) + 0.5f) / static_cast<float>(sections);
+            const vec3 p = alongX ? vec3(x0 + (x1 - x0) * t, 0.0f, c.z) : vec3(c.x, 0.0f, z0 + (z1 - z0) * t);
+            modelled = placeModel("terrace_wall.glb", {p.x, ground(p.x, p.z) - 0.15f, p.z}, (alongX ? 0.0f : 90.0f) + (i % 2 ? 180.0f : 0.0f),
+                                  1.6f * len / (static_cast<float>(sections) * kSection) * 1.0f, "Old Grove wall") != kNullEntity;
+        }
+        if (modelled) {
+            staticCollider({c.x, ground(c.x, c.z) + 0.9f, c.z}, {(x1 - x0) * 0.5f, 1.0f, (z1 - z0) * 0.5f}, 0.0f, "Old Grove wall collider");
+            return;
+        }
         solidBox({c.x, ground(c.x, c.z) + 0.6f, c.z}, {(x1 - x0) * 0.5f, 0.9f, (z1 - z0) * 0.5f}, 0xa8a296, 0.0f, "Old Grove wall");
     };
     wallBlock(-16.0f, -1.4f, -36.4f, -35.6f);
     wallBlock(1.4f, 16.0f, -36.4f, -35.6f);
     wallBlock(-16.4f, -15.6f, -56.0f, -36.0f);
     wallBlock(15.6f, 16.4f, -56.0f, -36.0f);
-    // Gate posts and bars.
-    for (float x : {-1.5f, 1.5f}) part(kNullEntity, m_cube, m_gate + vec3(x, 1.1f, 0), {0.35f, 2.2f, 0.35f}, 0x8f897c);
-    for (int i = 0; i < 9; ++i)
-        part(kNullEntity, m_cube, m_gate + vec3(-1.2f + i * 0.3f, 1.0f, 0), {0.04f, 1.9f, 0.04f}, 0x2e2f33, quat(1, 0, 0, 0), 0.5f);
-    part(kNullEntity, m_cube, m_gate + vec3(0, 1.85f, 0), {2.6f, 0.06f, 0.06f}, 0x2e2f33);
-    part(kNullEntity, m_cube, m_gate + vec3(0, 0.3f, 0), {2.6f, 0.06f, 0.06f}, 0x2e2f33);
+    // The gate: wrought iron between ashlar pillars (front to +Z, toward the hill).
+    if (placeModel("grove_gate.glb", m_gate + vec3(0, -0.05f, 0), 0.0f, 1.0f, "Old Grove gate") == kNullEntity) {
+        for (float x : {-1.5f, 1.5f}) part(kNullEntity, m_cube, m_gate + vec3(x, 1.1f, 0), {0.35f, 2.2f, 0.35f}, 0x8f897c);
+        for (int i = 0; i < 9; ++i)
+            part(kNullEntity, m_cube, m_gate + vec3(-1.2f + i * 0.3f, 1.0f, 0), {0.04f, 1.9f, 0.04f}, 0x2e2f33, quat(1, 0, 0, 0), 0.5f);
+        part(kNullEntity, m_cube, m_gate + vec3(0, 1.85f, 0), {2.6f, 0.06f, 0.06f}, 0x2e2f33);
+        part(kNullEntity, m_cube, m_gate + vec3(0, 0.3f, 0), {2.6f, 0.06f, 0.06f}, 0x2e2f33);
+    }
     Entity gateBlock = world().create(Transform{m_gate + vec3(0, 1.0f, 0), quat(1, 0, 0, 0), {2.8f, 2.0f, 0.2f}}, "Old Grove gate");
     RigidBody body;
     body.type = RigidBody::Type::Static;
@@ -260,7 +329,7 @@ void OrchardScene::buildOldGrove() {
     // The grave: a weathered headstone, seen through the bars.
     m_grave = {2.6f, 0.0f, -41.5f};
     m_grave.y = ground(m_grave.x, m_grave.z);
-    if (placeModel("grave.glb", m_grave, 10.0f, 1.0f, "Mabry's grave") == kNullEntity) {
+    if (placeModel("mabry_grave.glb", m_grave + vec3(0, -0.04f, 0), 10.0f, 1.0f, "Mabry's grave") == kNullEntity) {
         Entity stone = part(kNullEntity, m_cube, m_grave + vec3(0, 0.45f, 0), {0.7f, 0.9f, 0.16f}, 0x9b968b,
                             glm::angleAxis(glm::radians(4.0f), vec3(0, 0, 1)) * yawQuat(10.0f), 0.95f);
         world().get<MeshRenderer>(stone).material.macroVariation = 1.0f;
@@ -314,7 +383,14 @@ void OrchardScene::buildProps() {
     // The crate stack by the house wall.
     m_crate = {9.0f, 0.0f, 20.0f};
     m_crate.y = ground(m_crate.x, m_crate.z);
-    for (int i = 0; i < 2; ++i) solidBox(m_crate + vec3(i * 0.62f, 0.22f, 0), {0.3f, 0.22f, 0.22f}, 0xa07a4a, 8.0f * i, "Crate");
+    if (placeModel("fruit_crate.glb", m_crate, 0.0f, 1.0f, "Crate") != kNullEntity) {
+        // Two empties stacked by the wall, one waiting full from Mabry's last picking.
+        placeModel("fruit_crate.glb", m_crate + vec3(0.02f, 0.26f, 0.0f), 4.0f, 1.0f, "Crate");
+        placeModel("fruit_crate_full.glb", {m_crate.x + 0.62f, ground(m_crate.x + 0.62f, m_crate.z), m_crate.z}, -8.0f, 1.0f, "Crate");
+        staticCollider(m_crate + vec3(0.31f, 0.26f, 0.0f), {0.58f, 0.26f, 0.2f}, 0.0f, "Crate collider");
+    } else {
+        for (int i = 0; i < 2; ++i) solidBox(m_crate + vec3(i * 0.62f, 0.22f, 0), {0.3f, 0.22f, 0.22f}, 0xa07a4a, 8.0f * i, "Crate");
+    }
 }
 
 mat4 OrchardScene::treeMatrix(const TreeSlot& slot) const {

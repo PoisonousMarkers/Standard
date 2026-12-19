@@ -199,7 +199,7 @@ void OrchardScene::showNote() {
     m_hasShears = true;
     m_tool = Tool::Shears;
     m_beltShown = 5.0f;
-    if (m_doorShears != kNullEntity) world().get<MeshRenderer>(m_doorShears).visible = false;
+    setShown(m_doorShears, false);
     playRealUi({sound("sfx/sfx_letter_open")}, 0.8f);
     addNote("Took the shears from the house door. There was a note pinned beside them, in Mabry's hand.");
     showPage("A note on the door", {"Whoever you are: the third tree in the row has been let go. Open it up before the buds break.",

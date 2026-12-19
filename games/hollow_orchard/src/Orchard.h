@@ -36,7 +36,8 @@ struct Options {
     int startDay = -1;           // --day N: start a new game on day N (0 = spring day 1, year 1)
     float startHour = -1.0f;     // --hour H: start at this clock hour (5..24)
     int shot = -1;               // --shot N: hold a fixed camera for screenshots
-    bool shotHud = false;        // --hud: keep the HUD on in a --shot
+    bool shotHud = false;        // --hud: keep the HUD (and the held tool) on in a --shot
+    int tool = 1;                // --tool N: start holding hands (1), shears (2) or the can (3)
     bool newGame = false;        // --new: ignore the save
     bool noTitle = false;        // --play: skip the title page
 };
@@ -89,6 +90,8 @@ private:
                 const quat& rot = quat(1, 0, 0, 0), float roughness = 0.85f);
     Entity solidBox(const vec3& centre, const vec3& half, uint32_t color, float yawDeg = 0.0f, const char* name = "Box");
     Entity placeModel(const std::string& file, const vec3& pos, float yawDeg, float scale, const char* name);
+    void setShown(Entity e, bool shown); // MeshRenderer or ModelRenderer
+    void staticCollider(const vec3& centre, const vec3& half, float yawDeg, const char* name);
     void addTree(Tree tree, const vec3& base, float yaw, std::string label, bool interactive, float scale = 1.0f);
     void refreshTree(TreeSlot& slot);
     void refreshAllTrees();
@@ -182,7 +185,8 @@ private:
     bool m_cutHeld = false;
     float m_pourTime = 0.0f;
     VoiceId m_pourVoice = kNoVoice;
-    Entity m_heldTool = kNullEntity;
+    Entity m_heldTool = kNullEntity, m_heldShears = kNullEntity, m_heldCan = kNullEntity;
+    bool m_heldModelsLoaded = false;
     float m_bob = 0.0f;
 
     // Inspect.
@@ -201,7 +205,7 @@ private:
     void setFlag(const std::string& f);
 
     // Burr.
-    Entity m_burr = kNullEntity, m_burrHead = kNullEntity, m_burrTail = kNullEntity, m_burrBody = kNullEntity;
+    Entity m_burr = kNullEntity, m_burrRig = kNullEntity, m_burrModel = kNullEntity, m_burrHead = kNullEntity, m_burrTail = kNullEntity, m_burrBody = kNullEntity;
     std::array<Entity, 4> m_burrLegs{};
     bool m_burrSighed = false;
     vec3 m_burrPos{0.0f};

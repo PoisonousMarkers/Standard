@@ -18,7 +18,11 @@ constexpr float kHintLevel = 0.11f; // about 19 dB under a full-scale bed
 
 void OrchardScene::buildHints() {
     // The songbird: small, brown, and painted a little too evenly.
-    m_bird = world().create(Transform{m_birdPost + vec3(0, 0.08f, 0), glm::angleAxis(glm::radians(30.0f), math::kUp)}, "Songbird");
+    m_bird = world().create(Transform{m_birdPost, glm::angleAxis(glm::radians(30.0f), math::kUp)}, "Songbird");
+    if (Entity model = placeModel("songbird.glb", vec3(0.0f), 90.0f, 1.0f, "Songbird model"); model != kNullEntity) {
+        world().setParent(model, m_bird, false); // the model faces +Z; the bird's frame faces +X
+        return;
+    }
     part(m_bird, m_sphere, {0, 0.02f, 0}, {0.16f, 0.12f, 0.11f}, 0x8a5a36, quat(1, 0, 0, 0), 0.7f);
     part(m_bird, m_sphere, {0.02f, 0.0f, 0}, {0.1f, 0.08f, 0.09f}, 0xd9b27a);              // breast
     part(m_bird, m_sphere, {0.07f, 0.09f, 0}, vec3(0.085f), 0x7a4e2e);                     // head
@@ -47,7 +51,7 @@ void OrchardScene::updateHints(float dt) {
     if (m_bird != kNullEntity) {
         const float beat = std::fmod(m_cal.seconds, 1.5f) < 0.75f ? 1.0f : -1.0f;
         world().get<Transform>(m_bird).rotation = glm::angleAxis(glm::radians(30.0f + beat * 25.0f), math::kUp);
-        world().get<Transform>(m_bird).position.y = m_birdPost.y + 0.08f;
+        world().get<Transform>(m_bird).position.y = m_birdPost.y;
     }
 
     // 2. The trunk hum: close enough to lay a hand on the bark, and studying it.

@@ -143,6 +143,8 @@ void OrchardScene::startGame(bool fromSave) {
     }
     refreshAllTrees();
     m_playing = true;
+    if (m_opt.tool == 2 && m_hasShears) m_tool = Tool::Shears;
+    if (m_opt.tool == 3 && m_hasCan) m_tool = Tool::Can;
     if (m_page) {
         m_page->remove();
         m_page = nullptr;
@@ -280,6 +282,9 @@ void OrchardScene::render(Renderer& renderer, float alpha) {
             {{2.0f, 6.5f, 1.7f}, {10.0f, 15.0f, 1.8f}},    // the house, the trough and the sapling
             {{0.5f, -26.0f, 1.7f}, {1.0f, -40.0f, 1.8f}},  // the Old Grove gate
             {{-38.0f, 34.0f, 16.0f}, {-2.0f, -2.0f, 0.0f}}, // the hill from above
+            {{-12.6f, -5.2f, 1.6f}, {-14.25f, -10.5f, 0.9f}}, // the bee wall
+            {{0.6f, -31.6f, 1.5f}, {2.2f, -34.2f, 0.5f}},    // Burr at the gate
+            {{6.2f, 15.2f, 1.7f}, {9.7f, 16.6f, 1.4f}},      // the door, the note and the shears
         };
         const Shot& sh = shots[std::min<size_t>(static_cast<size_t>(m_opt.shot), std::size(shots) - 1)];
         const vec3 eye{sh.eye.x, ground(sh.eye.x, sh.eye.y) + sh.eye.z, sh.eye.y};
@@ -848,7 +853,7 @@ void OrchardScene::updateHeldTool(float /*dt*/) {
     }
     MeshRenderer& mr = world().get<MeshRenderer>(m_heldTool);
     Transform& t = world().get<Transform>(m_heldTool);
-    mr.visible = m_playing && m_tool != Tool::Hands && m_opt.shot < 0 && !m_sleeping;
+    mr.visible = m_playing && m_tool != Tool::Hands && (m_opt.shot < 0 || m_opt.shotHud) && !m_sleeping;
     const float bob = std::sin(m_bob * 2.2f) * 0.012f;
     vec3 local{0.3f, -0.27f + bob, -0.55f};
     vec3 scale{0.05f, 0.05f, 0.28f};
@@ -868,6 +873,31 @@ void OrchardScene::updateHeldTool(float /*dt*/) {
     t.position = camera.position + camera.rotation * local;
     t.rotation = camera.rotation * tilt;
     t.scale = scale;
+
+    // The modelled shears and can, where they exist, replace the stand-in shape. Both lie with
+    // their working end to +Z, so turn them to point away from the eye.
+    if (!m_heldModelsLoaded) {
+        m_heldModelsLoaded = true;
+        m_heldShears = placeModel("shears.glb", vec3(0.0f), 0.0f, 1.0f, "Held shears");
+        m_heldCan = placeModel("watering_can.glb", vec3(0.0f), 0.0f, 1.0f, "Held can");
+    }
+    const bool showing = mr.visible;
+    const Entity model = m_tool == Tool::Shears ? m_heldShears : m_tool == Tool::Can ? m_heldCan : kNullEntity;
+    setShown(m_heldShears, showing && model == m_heldShears && model != kNullEntity);
+    setShown(m_heldCan, showing && model == m_heldCan && model != kNullEntity);
+    if (model == kNullEntity) return;
+    mr.visible = false;
+    Transform& mt = world().get<Transform>(model);
+    const quat away = glm::angleAxis(math::kPi, math::kUp);
+    if (model == m_heldShears) {
+        // Held in the right hand, blades forward and turned on edge.
+        mt.position = camera.position + camera.rotation * vec3(0.24f, -0.2f + bob, -0.62f);
+        mt.rotation = camera.rotation * tilt * away * glm::angleAxis(glm::radians(70.0f), vec3(0, 0, 1));
+    } else {
+        // Carried low on the right by the handle, rose forward; tips forward while pouring.
+        mt.position = camera.position + camera.rotation * vec3(0.34f, -0.62f + bob, -0.7f);
+        mt.rotation = camera.rotation * tilt * away;
+    }
 }
 
 // --- Frame -----------------------------------------------------------------------------------
