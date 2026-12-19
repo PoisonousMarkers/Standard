@@ -1,0 +1,247 @@
+#pragma once
+// HOLLOW ORCHARD, M1 prototype: the Lower Row on Hollow Hill.
+//
+// One row of ten simulated apple trees (TreeSim.h) below the Keeper's House, a dry sapling
+// by the trough, the bee wall, the songbird's post, and the Old Grove locked at the top of
+// the hill with Mabry's grave behind its bars. The player tends the row in first person
+// with three tools (hands, shears, can) and the Inspect verb; the day runs on the
+// calendar (Calendar.h) and sleeping steps the trees. Burr, Mabry's dog, watches from the
+// Old Grove gate for the first days and then follows you. Three tier 1 hints play: the
+// songbird's identical phrase, the hum under a trunk, and bees on a single pitch.
+//
+// Files: Orchard.cpp (building the hill), OrchardPlay.cpp (player, verbs, the day),
+// OrchardBurr.cpp (the dog), OrchardHints.cpp (hint director), OrchardHud.cpp (HUD,
+// almanac, page turn), OrchardSave.cpp (the save file).
+#include "Calendar.h"
+#include "TreeSim.h"
+#include <Standard.h>
+#include <memory>
+#include <array>
+#include <functional>
+#include <optional>
+#include <unordered_map>
+#include <string>
+#include <vector>
+
+namespace ho {
+
+using namespace sd;
+
+extern int g_exitCode; // the self-test's result, returned from main
+
+enum class Tool { Hands, Shears, Can };
+
+struct Options {
+    bool selftest = false;       // scripted run: tends the row, sleeps through a year, checks
+    int startDay = -1;           // --day N: start a new game on day N (0 = spring day 1, year 1)
+    float startHour = -1.0f;     // --hour H: start at this clock hour (5..24)
+    int shot = -1;               // --shot N: hold a fixed camera for screenshots
+    bool shotHud = false;        // --hud: keep the HUD on in a --shot
+    bool newGame = false;        // --new: ignore the save
+    bool noTitle = false;        // --play: skip the title page
+};
+
+struct TreeSlot {
+    Tree tree;
+    std::string label;           // "the third tree", for the almanac
+    vec3 base{0.0f};             // world position of the trunk's foot
+    float yaw = 0.0f;
+    bool interactive = true;     // the Old Grove trees are only looked at
+    float scale = 1.0f;
+    Entity root = kNullEntity, bark = kNullEntity, leaves = kNullEntity, blossom = kNullEntity;
+    std::vector<Entity> fruit;   // one per Fruit in tree.fruit, kNullEntity once picked
+    float shownLeaves = -1.0f, shownDroop = -1.0f, shownBlossom = -1.0f; // what the meshes were built for
+    bool meshDirty = true;
+    float pourGlow = 0.0f;       // darkened soil after watering (seconds)
+};
+
+struct AlmanacEntry {
+    int day = 0;
+    std::string text;
+    bool sketch = false;          // an unmarked sketch of something odd (a hint found)
+};
+
+class OrchardScene : public Scene {
+public:
+    explicit OrchardScene(Options options) : m_opt(options) {}
+
+    void onEnter() override;
+    void onExit() override;
+    void fixedUpdate(float dt) override;
+    void update(float dt) override;
+    void render(Renderer& renderer, float alpha) override;
+    void renderOverlay(Renderer& renderer) override;
+
+    // For tests and the self-test.
+    Calendar& calendar() { return m_cal; }
+    std::vector<TreeSlot>& trees() { return m_trees; }
+
+private:
+    // --- Orchard.cpp: the hill ---
+    void buildWorld();
+    void buildTerrain();
+    void buildHouse();
+    void buildWalls();
+    void buildOldGrove();
+    void buildRow();
+    void buildProps();
+    Entity part(Entity parent, const MeshRef& mesh, const vec3& pos, const vec3& scale, uint32_t color,
+                const quat& rot = quat(1, 0, 0, 0), float roughness = 0.85f);
+    Entity solidBox(const vec3& centre, const vec3& half, uint32_t color, float yawDeg = 0.0f, const char* name = "Box");
+    Entity placeModel(const std::string& file, const vec3& pos, float yawDeg, float scale, const char* name);
+    void addTree(Tree tree, const vec3& base, float yaw, std::string label, bool interactive, float scale = 1.0f);
+    void refreshTree(TreeSlot& slot);
+    void refreshAllTrees();
+    void syncFruit(TreeSlot& slot);
+    float ground(float x, float z);
+    mat4 treeMatrix(const TreeSlot& slot) const;
+
+    // --- OrchardPlay.cpp: the player, verbs and the day ---
+    void startGame(bool fromSave);
+    void updatePlayer(float dt);
+    void updateAim();
+    void updateTools(float dt);
+    void updateDay(float dt);
+    void updateEnvironment();
+    void updateAudio(float dt);
+    void updateHeldTool(float dt);
+    std::vector<std::string> advanceDay(); // one night for the whole hill; returns what changed
+    void sleep(bool ledHome);
+    void finishSleep();
+    void onCut(TreeSlot& slot, int limb);
+    void dropCutLimb(TreeSlot& slot, const std::vector<int>& limbs);
+    void pickFruit(TreeSlot& slot, int fruitIndex);
+    void inspectFinished();
+    void addNote(std::string text, bool sketch = false);
+    void caption(std::string text, float seconds = 4.0f);
+    std::string readTree(const TreeSlot& slot) const;
+    void playReal(const std::vector<SoundRef>& takes, const vec3& at, float volume = 1.0f);
+    void playRealUi(const std::vector<SoundRef>& takes, float volume = 1.0f);
+    SoundRef sound(const std::string& path);
+    std::vector<SoundRef> takes(const std::string& stem, int count);
+    int dayOfYear() const { return m_cal.day % kDaysPerYear; }
+
+    // --- OrchardBurr.cpp ---
+    void buildBurr();
+    void updateBurr(float dt);
+
+    // --- OrchardHints.cpp ---
+    void buildHints();
+    void updateHints(float dt);
+
+    // --- OrchardHud.cpp ---
+    void buildHud();
+    void updateHud(float dt);
+    void openAlmanac(bool open);
+    void showPage(std::string title, std::vector<std::string> lines);
+    void showTitle(bool hasSave);
+    void showNote();
+
+    // --- OrchardSave.cpp ---
+    std::string savePath() const;
+    bool saveGame();
+    bool loadGame();
+
+    // --- selftest (OrchardPlay.cpp) ---
+    void runSelftest(float dt);
+
+    Options m_opt;
+    Calendar m_cal;
+    Rng m_rng{20261219u};
+
+    // World.
+    MeshRef m_cube, m_sphere, m_fruitMesh;
+    Entity m_terrain = kNullEntity;
+    std::vector<TreeSlot> m_trees;
+    int m_saplingIndex = -1, m_chokedIndex = -1;
+    vec3 m_houseDoor{0.0f}, m_trough{0.0f}, m_crate{0.0f}, m_gate{0.0f}, m_grave{0.0f}, m_birdPost{0.0f};
+    std::vector<vec3> m_skeps;
+    Entity m_noteEntity = kNullEntity, m_doorShears = kNullEntity;
+
+    // Player.
+    std::unique_ptr<CharacterController> m_body;
+    float m_yaw = 0.0f, m_pitch = 0.0f;
+    float m_fov = 75.0f;
+    Tool m_tool = Tool::Hands;
+    bool m_hasShears = false, m_hasCan = false;
+    float m_canWater = 0.0f;       // 0..1 of a full can
+    int m_basket = 0;              // fruit in the basket (30 to a crate)
+    int m_crates = 0;
+    std::array<int, 3> m_picked{}; // eating, keeping, pressing picked so far
+    float m_beltShown = 4.0f;      // seconds the tool belt stays visible
+    bool m_playing = false;        // false on the title page
+    bool m_inputLocked = false;    // page turn, almanac, note
+    float m_stillTime = 0.0f;
+
+    // Aim.
+    int m_aimTree = -1, m_aimLimb = -1, m_aimFruit = -1;
+    enum class AimThing { None, Tree, Limb, Fruit, Door, Trough, Crate, Bird, Skep, Grave, Gate, Burr, Sapling } m_aim = AimThing::None;
+    float m_aimDist = 0.0f;
+    Entity m_cutPreview = kNullEntity; // the limb about to be cut, highlighted
+    int m_previewTree = -1, m_previewLimb = -1;
+    bool m_cutHeld = false;
+    float m_pourTime = 0.0f;
+    VoiceId m_pourVoice = kNoVoice;
+    Entity m_heldTool = kNullEntity;
+    float m_bob = 0.0f;
+
+    // Inspect.
+    bool m_inspecting = false;
+    float m_inspectTime = 0.0f;
+    std::string m_inspectKey;      // what is being studied (a hint key or a tree)
+    bool m_inspectNoted = false;
+
+    // The day.
+    float m_dayFade = 0.0f;        // 0..1 black-out while sleeping
+    bool m_sleeping = false;
+    std::vector<std::string> m_nightChanges;
+    std::vector<AlmanacEntry> m_almanac;
+    std::vector<std::string> m_flags;  // one-off events seen ("note", "burr_adopts", ...)
+    bool flag(const std::string& f) const;
+    void setFlag(const std::string& f);
+
+    // Burr.
+    Entity m_burr = kNullEntity, m_burrHead = kNullEntity, m_burrTail = kNullEntity, m_burrBody = kNullEntity;
+    std::array<Entity, 4> m_burrLegs{};
+    bool m_burrSighed = false;
+    vec3 m_burrPos{0.0f};
+    float m_burrYaw = 0.0f, m_burrSpeed = 0.0f, m_burrIdle = 0.0f, m_burrWag = 0.0f;
+    enum class BurrMode { Grave, Wary, Follow, Sleep } m_burrMode = BurrMode::Grave;
+    VoiceId m_burrPaws = kNoVoice;
+    float m_burrBarkCooldown = 0.0f;
+
+    // Hints.
+    Entity m_bird = kNullEntity;
+    VoiceId m_birdVoice = kNoVoice, m_humVoice = kNoVoice;
+    std::vector<VoiceId> m_beeVoices;
+    float m_humLevel = 0.0f;
+
+    // Audio.
+    SoundRef m_ambience;
+    std::string m_ambienceName, m_musicName;
+    bool m_musicPlaying = false;
+    std::unordered_map<std::string, SoundRef> m_sounds;
+
+    // HUD.
+    UiNode* m_hudTop = nullptr;
+    UiLabel* m_hudDate = nullptr;
+    UiLabel* m_hudLetters = nullptr;
+    UiLabel* m_hudPrompt = nullptr;
+    UiLabel* m_hudCaption = nullptr;
+    UiLabel* m_hudBasket = nullptr;
+    UiNode* m_belt = nullptr;
+    std::vector<UiLabel*> m_beltSlots;
+    UiNode* m_page = nullptr;      // page turn / note / title
+    UiNode* m_almanacPanel = nullptr;
+    UiLabel* m_almanacText = nullptr;
+    std::string m_captionText;
+    float m_captionTime = 0.0f;
+    std::function<void()> m_pageDone;
+
+    // Selftest.
+    float m_testTime = 0.0f;
+    int m_testStep = 0;
+    bool m_testFailed = false;
+};
+
+} // namespace ho
