@@ -13,6 +13,7 @@
 #include "physics/PhysicsWorld.h"
 #include "render/MeshLibrary.h"
 #include "save/SaveSystem.h"
+#include "fluid/FluidSystem.h"
 #include "terrain/Terrain.h"
 #include "terrain/TerrainTools.h"
 #include "scene/Components.h"
@@ -652,6 +653,242 @@ int l_timeNow(lua_State* L) {
 int l_timeDt(lua_State* L) {
     lua_pushnumber(L, state(L).dt);
     return 1;
+}
+
+// --- fluid, water ---------------------------------------------------------------
+// The scene's FluidSystem (fluid/FluidSystem.h). A world without one (a bare World in a
+// tool) has no liquids: the queries then answer 0 / false / nil and the rest does nothing.
+
+FluidSystem* fluidSystem(lua_State* L) {
+    FluidSystem* const* found = state(L).world.registry().ctx().find<FluidSystem*>();
+    return found ? *found : nullptr;
+}
+
+// An optional entity argument: nil (or nothing) = every liquid.
+Entity optFluid(lua_State* L, int idx) { return lua_isnoneornil(L, idx) ? kNullEntity : checkEntity(L, idx); }
+
+AABB checkBox(lua_State* L, int idx) {
+    const vec3 a = checkVec3(L, idx), b = checkVec3(L, idx + 1);
+    return AABB{glm::min(a, b), glm::max(a, b)};
+}
+
+// fluid.create(position, preset?) -> a new entity with an empty Fluid ("water", "oil",
+// "honey", "slime", "lava", "milk", "mud", "blood"); fill it with fluid.spawnBox / spawnSphere
+int l_fluidCreate(lua_State* L) {
+    const vec3 position = checkVec3(L, 1);
+    const char* preset = luaL_optstring(L, 2, "water");
+    World& world = state(L).world;
+    const Entity e = world.create(Transform{position}, "Fluid");
+    world.add<Fluid>(e, Fluid::preset(preset));
+    if (FluidSystem* fluids = fluidSystem(L)) fluids->sync(); // ready for spawns in the same call
+    pushEntity(L, e);
+    return 1;
+}
+
+// fluid.count(fluid?) -> particles of that liquid, or of all
+int l_fluidCount(lua_State* L) {
+    FluidSystem* fluids = fluidSystem(L);
+    const Entity e = optFluid(L, 1);
+    lua_pushnumber(L, !fluids ? 0.0 : static_cast<double>(e == kNullEntity ? fluids->totalParticles() : fluids->particleCount(e)));
+    return 1;
+}
+
+// fluid.spawnBox(fluid, cornerA, cornerB, velocity?) -> particles added
+int l_fluidSpawnBox(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    const AABB box = checkBox(L, 2);
+    const vec3 velocity = lua_isnoneornil(L, 4) ? vec3(0.0f) : checkVec3(L, 4);
+    FluidSystem* fluids = fluidSystem(L);
+    lua_pushnumber(L, fluids ? static_cast<double>(fluids->spawnBox(e, box, velocity)) : 0.0);
+    return 1;
+}
+
+// fluid.spawnSphere(fluid, centre, radius, velocity?) -> particles added
+int l_fluidSpawnSphere(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    const vec3 centre = checkVec3(L, 2);
+    const float radius = static_cast<float>(luaL_checknumber(L, 3));
+    const vec3 velocity = lua_isnoneornil(L, 4) ? vec3(0.0f) : checkVec3(L, 4);
+    FluidSystem* fluids = fluidSystem(L);
+    lua_pushnumber(L, fluids ? static_cast<double>(fluids->spawnSphere(e, centre, radius, velocity)) : 0.0);
+    return 1;
+}
+
+// fluid.clear(fluid): removes all of its particles
+int l_fluidClear(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    if (FluidSystem* fluids = fluidSystem(L)) fluids->clear(e);
+    return 0;
+}
+
+// fluid.countInBox(cornerA, cornerB, fluid?) -> particles inside
+int l_fluidCountInBox(lua_State* L) {
+    const AABB box = checkBox(L, 1);
+    const Entity e = optFluid(L, 3);
+    FluidSystem* fluids = fluidSystem(L);
+    lua_pushnumber(L, fluids ? static_cast<double>(fluids->countInBox(box, e)) : 0.0);
+    return 1;
+}
+
+// fluid.litresInBox(cornerA, cornerB, fluid?) -> litres of liquid inside
+int l_fluidLitresInBox(lua_State* L) {
+    const AABB box = checkBox(L, 1);
+    const Entity e = optFluid(L, 3);
+    FluidSystem* fluids = fluidSystem(L);
+    lua_pushnumber(L, fluids ? static_cast<double>(fluids->litresInBox(box, e)) : 0.0);
+    return 1;
+}
+
+// fluid.countInSphere(centre, radius, fluid?) -> particles inside
+int l_fluidCountInSphere(lua_State* L) {
+    const vec3 centre = checkVec3(L, 1);
+    const float radius = static_cast<float>(luaL_checknumber(L, 2));
+    const Entity e = optFluid(L, 3);
+    FluidSystem* fluids = fluidSystem(L);
+    lua_pushnumber(L, fluids ? static_cast<double>(fluids->countInSphere(centre, radius, e)) : 0.0);
+    return 1;
+}
+
+// fluid.wet(point, radius?) -> true when particle liquid is that close
+int l_fluidWet(lua_State* L) {
+    const vec3 point = checkVec3(L, 1);
+    const float radius = static_cast<float>(luaL_optnumber(L, 2, 0.1));
+    FluidSystem* fluids = fluidSystem(L);
+    lua_pushboolean(L, fluids && fluids->wet(point, radius));
+    return 1;
+}
+
+// fluid.push(centre, radius, velocity, fluid?): adds the velocity, fading out to the radius
+int l_fluidPush(lua_State* L) {
+    const vec3 centre = checkVec3(L, 1);
+    const float radius = static_cast<float>(luaL_checknumber(L, 2));
+    const vec3 velocity = checkVec3(L, 3);
+    const Entity e = optFluid(L, 4);
+    if (FluidSystem* fluids = fluidSystem(L)) fluids->addVelocity(centre, radius, velocity, e);
+    return 0;
+}
+
+// fluid.blast(centre, radius, speed, fluid?): pushes the liquid away from the centre
+int l_fluidBlast(lua_State* L) {
+    const vec3 centre = checkVec3(L, 1);
+    const float radius = static_cast<float>(luaL_checknumber(L, 2));
+    const float speed = static_cast<float>(luaL_checknumber(L, 3));
+    const Entity e = optFluid(L, 4);
+    if (FluidSystem* fluids = fluidSystem(L)) fluids->addBlast(centre, radius, speed, e);
+    return 0;
+}
+
+// fluid.asleep(fluid) -> true while the liquid rests and is not simulated
+int l_fluidAsleep(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    FluidSystem* fluids = fluidSystem(L);
+    lua_pushboolean(L, fluids && fluids->asleep(e));
+    return 1;
+}
+
+// fluid.setEmitting(emitter, on): turns a FluidEmitter on or off
+int l_fluidSetEmitting(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    luaL_checktype(L, 2, LUA_TBOOLEAN);
+    World& world = state(L).world;
+    if (!world.has<FluidEmitter>(e)) luaL_error(L, "fluid.setEmitting: the entity has no FluidEmitter");
+    world.get<FluidEmitter>(e).enabled = lua_toboolean(L, 2) != 0;
+    return 0;
+}
+
+// fluid.emitted(emitter) -> particles it has poured so far
+int l_fluidEmitted(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    FluidSystem* fluids = fluidSystem(L);
+    lua_pushnumber(L, fluids ? static_cast<double>(fluids->emitted(e)) : 0.0);
+    return 1;
+}
+
+// fluid.drained(drain) -> particles it has removed so far
+int l_fluidDrained(lua_State* L) {
+    const Entity e = checkEntity(L, 1);
+    FluidSystem* fluids = fluidSystem(L);
+    lua_pushnumber(L, fluids ? static_cast<double>(fluids->drained(e)) : 0.0);
+    return 1;
+}
+
+// fluid.reset(): every liquid back to its initial fill, all water calm
+int l_fluidReset(lua_State* L) {
+    if (FluidSystem* fluids = fluidSystem(L)) fluids->reset();
+    return 0;
+}
+
+// water.create(position, sizeX, sizeZ, depth) -> a new entity with a WaterVolume whose
+// surface is centred on the position
+int l_waterCreate(lua_State* L) {
+    const vec3 position = checkVec3(L, 1);
+    WaterVolume water;
+    water.size = vec2(static_cast<float>(luaL_checknumber(L, 2)), static_cast<float>(luaL_checknumber(L, 3)));
+    water.depth = static_cast<float>(luaL_checknumber(L, 4));
+    if (water.size.x <= 0.0f || water.size.y <= 0.0f || water.depth <= 0.0f) luaL_error(L, "water.create: size and depth must be above 0");
+    World& world = state(L).world;
+    const Entity e = world.create(Transform{position}, "Water");
+    world.add<WaterVolume>(e, water);
+    pushEntity(L, e);
+    return 1;
+}
+
+// water.sample(point) -> nil, or {entity, height, depth, normal, flow} of the water volume there
+int l_waterSample(lua_State* L) {
+    const vec3 point = checkVec3(L, 1);
+    FluidSystem* fluids = fluidSystem(L);
+    const WaterSample s = fluids ? fluids->sampleWater(point) : WaterSample{};
+    if (!s) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_createtable(L, 0, 5);
+    pushEntity(L, s.volume);
+    lua_setfield(L, -2, "entity");
+    lua_pushnumber(L, s.surfaceHeight);
+    lua_setfield(L, -2, "height");
+    lua_pushnumber(L, s.depth);
+    lua_setfield(L, -2, "depth");
+    pushVec3(L, s.normal);
+    lua_setfield(L, -2, "normal");
+    pushVec3(L, s.flow);
+    lua_setfield(L, -2, "flow");
+    return 1;
+}
+
+// water.height(point) -> world y of the water surface above or below the point, or nil
+int l_waterHeight(lua_State* L) {
+    const vec3 point = checkVec3(L, 1);
+    FluidSystem* fluids = fluidSystem(L);
+    const WaterSample s = fluids ? fluids->sampleWater(point) : WaterSample{};
+    if (s) lua_pushnumber(L, s.surfaceHeight);
+    else lua_pushnil(L);
+    return 1;
+}
+
+// water.depth(point) -> metres the point is under water (0 when it is not)
+int l_waterDepth(lua_State* L) {
+    const vec3 point = checkVec3(L, 1);
+    FluidSystem* fluids = fluidSystem(L);
+    lua_pushnumber(L, fluids ? fluids->waterDepth(point) : 0.0);
+    return 1;
+}
+
+// water.underwater(point) -> boolean
+int l_waterUnderwater(lua_State* L) {
+    const vec3 point = checkVec3(L, 1);
+    FluidSystem* fluids = fluidSystem(L);
+    lua_pushboolean(L, fluids && fluids->underwater(point));
+    return 1;
+}
+
+// water.splash(point, strength?, radius?): rings on the water volume at the point
+int l_waterSplash(lua_State* L) {
+    const vec3 point = checkVec3(L, 1);
+    const float strength = static_cast<float>(luaL_optnumber(L, 2, 0.1));
+    const float radius = static_cast<float>(luaL_optnumber(L, 3, 0.4));
+    if (FluidSystem* fluids = fluidSystem(L)) fluids->splash(point, strength, radius);
+    return 0;
 }
 
 // --- terrain --------------------------------------------------------------------
@@ -1635,6 +1872,26 @@ void ScriptEngine::Impl::open() {
     static const luaL_Reg kTerrain[] = {{"height", l_terrainHeight}, {"normal", l_terrainNormal},   {"layer", l_terrainLayer},
                                         {"raycast", l_terrainRaycast}, {"raise", l_terrainRaise},  {"smooth", l_terrainSmooth},
                                         {"flatten", l_terrainFlatten}, {"paint", l_terrainPaint}, {nullptr, nullptr}};
+    static const luaL_Reg kFluid[] = {{"create", l_fluidCreate},
+                                      {"count", l_fluidCount},
+                                      {"spawnBox", l_fluidSpawnBox},
+                                      {"spawnSphere", l_fluidSpawnSphere},
+                                      {"clear", l_fluidClear},
+                                      {"countInBox", l_fluidCountInBox},
+                                      {"litresInBox", l_fluidLitresInBox},
+                                      {"countInSphere", l_fluidCountInSphere},
+                                      {"wet", l_fluidWet},
+                                      {"push", l_fluidPush},
+                                      {"blast", l_fluidBlast},
+                                      {"asleep", l_fluidAsleep},
+                                      {"setEmitting", l_fluidSetEmitting},
+                                      {"emitted", l_fluidEmitted},
+                                      {"drained", l_fluidDrained},
+                                      {"reset", l_fluidReset},
+                                      {nullptr, nullptr}};
+    static const luaL_Reg kWater[] = {{"create", l_waterCreate},       {"sample", l_waterSample}, {"height", l_waterHeight},
+                                      {"depth", l_waterDepth},         {"underwater", l_waterUnderwater},
+                                      {"splash", l_waterSplash},       {nullptr, nullptr}};
     static const luaL_Reg kAudio[] = {{"play", l_audioPlay},
                                       {"play3D", l_audioPlay3D},
                                       {"stop", l_audioStop},
@@ -1701,6 +1958,8 @@ void ScriptEngine::Impl::open() {
     luaL_register(L, "save", kSave);
     luaL_register(L, "cutscene", kCutscene);
     luaL_register(L, "terrain", kTerrain);
+    luaL_register(L, "fluid", kFluid);
+    luaL_register(L, "water", kWater);
     lua_pop(L, 12);
 
     openUiLibrary(L);

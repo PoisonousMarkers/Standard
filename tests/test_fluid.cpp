@@ -948,3 +948,92 @@ TEST_CASE("fluid components: reflection and a scene file round trip") {
     REQUIRE(loaded.has<WaterVolume>(lake2));
     CHECK(loaded.get<WaterVolume>(lake2) == water);
 }
+
+TEST_CASE("fluid: Luau bindings") {
+    Scene scene;
+    World& w = scene.world();
+    addFloor(w);
+    ScriptEngine scripts(w, scene.physics());
+    Entity tap = w.create(Transform{{5.0f, 3.0f, 5.0f}}, "Tap");
+    w.add<FluidEmitter>(tap, FluidEmitter{});
+    REQUIRE(scripts.run(R"(
+        assert(type(fluid) == "table" and type(water) == "table")
+        assert(fluid.count() == 0)
+        assert(water.sample(vec3(0, 0, 0)) == nil)
+        assert(water.depth(vec3(0, 0, 0)) == 0)
+        assert(water.underwater(vec3(0, 0, 0)) == false)
+
+        -- A liquid of our own.
+        pool = fluid.create(vec3(0, 0, 0), "honey")
+        assert(fluid.count(pool) == 0)
+        local added = fluid.spawnBox(pool, vec3(-0.3, 0.1, -0.3), vec3(0.3, 0.5, 0.3))
+        assert(added > 100 and added < 200, "added " .. tostring(added))
+        assert(fluid.count(pool) == added and fluid.count() == added)
+        assert(fluid.countInBox(vec3(-1, 0, -1), vec3(1, 1, 1)) == added)
+        assert(fluid.countInBox(vec3(1, 1, 1), vec3(-1, 0, -1), pool) == added)   -- corners in any order
+        assert(fluid.countInBox(vec3(2, 0, 2), vec3(3, 1, 3)) == 0)
+        local litres = fluid.litresInBox(vec3(-1, 0, -1), vec3(1, 1, 1))
+        assert(litres > 100 and litres < 200, "litres " .. tostring(litres))
+        assert(fluid.countInSphere(vec3(0, 0.3, 0), 1) == added)
+        assert(fluid.wet(vec3(0, 0.3, 0)) == true)
+        assert(fluid.wet(vec3(3, 0.3, 0)) == false)
+        assert(fluid.asleep(pool) == false)
+        local ball = fluid.spawnSphere(pool, vec3(0, 2, 0), 0.2, vec3(0, -1, 0))
+        assert(ball > 20)
+        fluid.push(vec3(0, 2, 0), 0.5, vec3(3, 0, 0), pool)
+        fluid.blast(vec3(0, 0.3, 0), 1, 2)
+
+        -- Water.
+        lake = water.create(vec3(20, 1, 0), 10, 10, 2)
+        local s = water.sample(vec3(20, 0.25, 0))
+        assert(s ~= nil and s.entity == lake)
+        assert(math.abs(s.depth - 0.75) < 0.2, "depth " .. tostring(s.depth))
+        assert(math.abs(s.height - 1) < 0.2)
+        assert(s.normal.y > 0.8)
+        assert(water.underwater(vec3(20, 0.25, 0)) == true)
+        assert(water.underwater(vec3(20, 3, 0)) == false)
+        assert(math.abs(water.height(vec3(20, 5, 0)) - 1) < 0.2)
+        assert(water.height(vec3(40, 0, 0)) == nil)
+        assert(water.depth(vec3(20, 3, 0)) == 0)
+        water.splash(vec3(20, 1, 0), 0.2, 0.5)
+
+        assert(not pcall(fluid.spawnBox, pool))
+        assert(not pcall(fluid.create))
+        assert(not pcall(water.create, vec3(0, 0, 0), 0, 5, 1))
+        assert(not pcall(water.sample, 5))
+        assert(not pcall(fluid.setEmitting, pool, true))   -- not an emitter
+    )", "fluid"));
+    const Entity pool = w.findByName("Fluid");
+    REQUIRE(w.valid(pool));
+    CHECK(w.get<Fluid>(pool).viscosity == doctest::Approx(Fluid::preset("honey").viscosity));
+    CHECK(scene.fluids().particleCount(pool) > 120);
+    CHECK(maxSpeed(*scene.fluids().solver(pool)) > 1.0f);
+    CHECK(w.has<WaterVolume>(w.findByName("Water")));
+
+    // The tap pours into the script's liquid until the script turns it off.
+    run(scene, 30);
+    REQUIRE(scripts.run(R"(
+        local tap = world.find("Tap")
+        assert(fluid.emitted(tap) > 0)
+        fluid.setEmitting(tap, false)
+        assert(fluid.drained(tap) == 0)
+    )", "fluid tap"));
+    CHECK_FALSE(w.get<FluidEmitter>(tap).enabled);
+    const size_t count = scene.fluids().totalParticles();
+    run(scene, 10);
+    CHECK(scene.fluids().totalParticles() == count);
+    REQUIRE(scripts.run("fluid.clear(world.find('Fluid')) assert(fluid.count() == 0) fluid.reset()", "fluid clear"));
+
+    // A bare World has no FluidSystem: the bindings answer with nothing instead of failing.
+    World bare;
+    PhysicsWorld physics(bare);
+    ScriptEngine plain(bare, physics);
+    REQUIRE(plain.run(R"(
+        assert(fluid.count() == 0)
+        assert(fluid.wet(vec3(0, 0, 0)) == false)
+        assert(water.sample(vec3(0, 0, 0)) == nil)
+        assert(water.depth(vec3(0, 0, 0)) == 0)
+        water.splash(vec3(0, 0, 0))
+        fluid.reset()
+    )", "bare"));
+}
