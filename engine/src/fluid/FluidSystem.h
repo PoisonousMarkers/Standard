@@ -63,6 +63,9 @@ public:
     // Create the particles of new Fluids now instead of at the next step() (drawing does
     // this, so an edited scene shows its initial fill without running).
     void sync();
+    // For a scene that is shown but not run (the editor's edit mode): moves only the
+    // clock of the waves on, so water volumes look alive. Nothing is simulated.
+    void advancePreview(float dt);
     // Put every liquid back to its initial fill and calm all water.
     void reset();
     // Seconds simulated so far: the clock the waves run on.
@@ -127,7 +130,8 @@ public:
     // boxes as lines after the scene.
     void setDebugDraw(bool on) { m_debugDraw = on; }
     bool debugDraw() const { return m_debugDraw; }
-    void debugLines(std::vector<DebugLine>& out) const;
+    // The lines themselves, of every liquid or of one entity (the editor draws those of the selection).
+    void debugLines(std::vector<DebugLine>& out, Entity only = kNullEntity) const;
     void drawDebug(Renderer& renderer) const;
 
     // --- Stats ---

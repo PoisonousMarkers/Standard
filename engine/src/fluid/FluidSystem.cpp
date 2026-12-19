@@ -230,6 +230,12 @@ void FluidSystem::sync() {
     syncWaters();
 }
 
+void FluidSystem::advancePreview(float dt) {
+    if (dt <= 0.0f || !anything()) return;
+    m_time += dt;
+    m_lastDt = 0.0f; // nothing to blend between: render() shows the clock as it is
+}
+
 void FluidSystem::reset() {
     m_fluids.clear();
     m_waters.clear();
@@ -1075,7 +1081,7 @@ void FluidSystem::drawDebug(Renderer& renderer) const {
     if (!lines.empty()) renderer.drawLines(lines);
 }
 
-void FluidSystem::debugLines(std::vector<DebugLine>& out) const {
+void FluidSystem::debugLines(std::vector<DebugLine>& out, Entity only) const {
     const World& world = *m_world;
     auto box = [&](const AABB& b, const vec4& color) {
         const vec3 c[8] = {{b.min.x, b.min.y, b.min.z}, {b.max.x, b.min.y, b.min.z}, {b.max.x, b.min.y, b.max.z}, {b.min.x, b.min.y, b.max.z},
@@ -1095,6 +1101,7 @@ void FluidSystem::debugLines(std::vector<DebugLine>& out) const {
     };
     const vec4 blue{0.25f, 0.6f, 1.0f, 1.0f}, faint{0.25f, 0.6f, 1.0f, 0.45f}, orange{1.0f, 0.6f, 0.15f, 1.0f}, red{1.0f, 0.3f, 0.25f, 1.0f};
     for (auto [e, t, fluid] : world.view<const Transform, const Fluid>().each()) {
+        if (only != kNullEntity && e != only) continue;
         const vec3 anchor(world.worldMatrix(e)[3]);
         const vec3 bounds = glm::abs(fluid.boundsSize);
         if (bounds.x > 0.0f && bounds.y > 0.0f && bounds.z > 0.0f) box(AABB::fromCenterHalf(anchor + fluid.boundsOffset, bounds * 0.5f), blue);
@@ -1108,6 +1115,7 @@ void FluidSystem::debugLines(std::vector<DebugLine>& out) const {
         }
     }
     for (auto [e, t, emitter] : world.view<const Transform, const FluidEmitter>().each()) {
+        if (only != kNullEntity && e != only) continue;
         const mat4 m = world.worldMatrix(e);
         const vec3 origin(m[3]);
         vec3 dir = mat3(m) * emitter.direction;
@@ -1124,8 +1132,9 @@ void FluidSystem::debugLines(std::vector<DebugLine>& out) const {
         out.push_back({origin, origin + dir * std::max(0.3f, emitter.speed * 0.2f), orange});
     }
     for (auto [e, t, drain] : world.view<const Transform, const FluidDrain>().each())
-        orientedBox(world.worldMatrix(e), glm::abs(drain.size) * 0.5f, red);
+        if (only == kNullEntity || e == only) orientedBox(world.worldMatrix(e), glm::abs(drain.size) * 0.5f, red);
     for (auto [e, t, water] : world.view<const Transform, const WaterVolume>().each()) {
+        if (only != kNullEntity && e != only) continue;
         const WaterFrame frame = waterFrame(world, e, t, water);
         mat4 m = glm::translate(mat4(1.0f), frame.centre - vec3(0.0f, frame.depth * 0.5f, 0.0f));
         m = glm::rotate(m, frame.yaw, vec3(0.0f, 1.0f, 0.0f));

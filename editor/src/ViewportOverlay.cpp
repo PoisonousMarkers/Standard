@@ -197,6 +197,8 @@ bool drawViewportToolbar(Editor& ed, ImVec2 pos, ImVec2 size) {
             ImGui::SetItemTooltip("Skeletons of the selected skinned models, in the pose shown (animation preview included)");
             ImGui::MenuItem(ICON_FA_VOLUME_HIGH "  Audio", nullptr, &v.showAudio);
             ImGui::SetItemTooltip("AudioSource icons (click to select), the selected sources' min / max distance\nand ReverbZone shapes with their blend distance");
+            ImGui::MenuItem(ICON_FA_DROPLET "  Fluids", nullptr, &v.showFluids);
+            ImGui::SetItemTooltip("Fluid, emitter, drain and water volume icons (click to select),\nand the selected ones' fill, bounds, nozzle and boxes");
             ImGui::MenuItem(ICON_FA_ROUTE "  Navmesh", nullptr, &v.showNavMesh);
             ImGui::SetItemTooltip("The baked navmesh: walkable area and its edges (Navigation panel bakes it)");
             ImGui::MenuItem(ICON_FA_EXPAND "  Selection Outline", nullptr, &v.showOutline);

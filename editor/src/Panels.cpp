@@ -2,6 +2,7 @@
 // The Inspector and Scene settings live in Inspector.cpp, the Viewport in Viewport.cpp,
 // the Assets window in AssetBrowser.cpp.
 #include "Editor.h"
+#include "FluidTools.h"
 #include "Theme.h"
 #include <imgui.h>
 #include <imgui_stdlib.h>
@@ -106,7 +107,8 @@ void startRename(Editor& ed, Entity e) {
 
 void createMenuItems(HierarchyAction& action, Entity parent) {
     static const char* const kPresets[][2] = {
-        {"Empty", "empty"}, {"Cube", "cube"}, {"Sphere", "sphere"}, {"Plane", "plane"}, {"Light", "light"}, {"Terrain", "terrain"}};
+        {"Empty", "empty"}, {"Cube", "cube"}, {"Sphere", "sphere"}, {"Plane", "plane"}, {"Light", "light"}, {"Terrain", "terrain"},
+        {"Fluid", "fluid"}, {"Water Volume", "water"}, {"Fluid Emitter", "fluidEmitter"}, {"Fluid Drain", "fluidDrain"}};
     for (const auto& p : kPresets)
         if (ImGui::MenuItem(p[0])) {
             action = {};
@@ -488,6 +490,8 @@ void applyHierarchyAction(Editor& ed) {
         break;
     case HierarchyAction::Create:
         if (a.text == "terrain") ed.runCommand("entity.create.terrain"); // TerrainTools.cpp
+        else if (a.text == "fluid" || a.text == "water" || a.text == "fluidEmitter" || a.text == "fluidDrain")
+            createFluidEntity(ed, a.text, world.valid(a.entity) ? a.entity : kNullEntity); // FluidTools.cpp
         else ed.createEntity(a.text, world.valid(a.entity) ? a.entity : kNullEntity);
         break;
     case HierarchyAction::Duplicate:

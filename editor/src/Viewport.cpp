@@ -3,6 +3,7 @@
 #include "Editor.h"
 #include "AnimationPreview.h"
 #include "AudioTools.h"
+#include "FluidTools.h"
 #include "NavigationTools.h"
 #include "LightingTools.h"
 #include "SnapTools.h"
@@ -795,6 +796,7 @@ void drawViewport(Editor& ed) {
     const GizmoProjector gp{[&](const vec3& p, ImVec2& out) { return pj.project(p, out); },
                             [&](const vec3& a, const vec3& b, ImU32 c, float t) { pj.line(dl, a, b, c, t); }};
     if (editing && v.showAudio) drawAudioGizmos(ed, dl, gp, 9.0f * v.iconScale * ui);
+    if (editing && v.showFluids) drawFluidGizmos(ed, dl, gp, 9.0f * v.iconScale * ui); // FluidTools.cpp
     if (editing) drawNavPathOverlay(ed, dl, gp, pos);
     if (editing) drawTerrainToolOverlay(ed, dl, gp); // the brush circle (TerrainTools.cpp)
 
