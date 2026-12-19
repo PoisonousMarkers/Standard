@@ -255,7 +255,7 @@ local function testSound()
     else
         -- The rate limit: a second "can't afford" right away is refused (cooldown).
         check(Sound.play("cantAfford") ~= nil and Sound.play("cantAfford") == nil, "Sound.play and its cooldown")
-        local files = { "sounds/ui_hover.wav", "sounds/ui_click.wav", "sounds/lamp_on.wav", "sounds/music_night.wav", "sounds/harbour_ambience.wav" }
+        local files = { "sounds/ui_hover.wav", "sounds/ui_click.wav", "sounds/lamp_on.wav", "sounds/music_night.ogg", "sounds/harbour_ambience.ogg" }
         for _, ev in Sound.EVENTS do
             for _, path in ev.paths or { ev.path } do
                 table.insert(files, path)

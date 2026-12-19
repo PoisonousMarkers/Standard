@@ -81,11 +81,11 @@ Image fitImage(const Image& src, u32 size) {
 bool Thumbnails::supports(const std::string& fileName) {
     if (isMeshKey(fileName)) return true;
     const AssetKind kind = assetKind(fileName);
-    if (kind == AssetKind::Sound) { // waveforms of WAV files (the only format Audio reads)
+    if (kind == AssetKind::Sound) { // waveforms of WAV and Ogg Vorbis files (the formats Audio reads)
         const size_t dot = fileName.find_last_of('.');
         std::string ext = dot == std::string::npos ? std::string() : fileName.substr(dot);
         for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        return ext == ".wav";
+        return ext == ".wav" || ext == ".ogg";
     }
     return kind == AssetKind::Model || kind == AssetKind::Prefab || kind == AssetKind::Texture || kind == AssetKind::Material ||
            kind == AssetKind::UiDocument;

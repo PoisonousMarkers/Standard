@@ -1,8 +1,8 @@
 # LAMPLIT
 
 An original incremental / idle game on the Standard engine, made to stress-test it: big numbers past
-1e308, a retained UI driven from Luau, data-only saves with offline progress, many lights, and synthesised
-audio. A dark harbour town at night; you are the lamplighter. Strike matches for Glow, light eight tiers
+1e308, a retained UI driven from Luau, data-only saves with offline progress, many lights, and
+audio generated with ElevenLabs. A dark harbour town at night; you are the lamplighter. Strike matches for Glow, light eight tiers
 of lamps (Match Pot to Star Kiln) that make Glow by themselves, buy upgrades, and when the night grows long
 call the **Dawn**: the lamps go out and the night's Glow cools into **Embers**, a permanent brightness bonus
 and the currency of Ember upgrades. The 3D harbour lights up lamp by lamp as you play.
@@ -71,6 +71,6 @@ SD_GPU_DRIVER=vulkan SDL_AUDIO_DRIVER=dummy xvfb-run -a -s "-screen 0 1600x1000x
 | `tools/sim.py --check` | the balance simulator: 8 hours of play with the DESIGN.md formulas; fails if the pacing targets are missed (Python 3, standard library) |
 | `tools/make_models.py <outdir>` | the low-poly harbour models as binary glTF (Blender's `bpy` module; setup in the file) |
 | `tools/make_icons.py [outdir]` | UI icons, the logo and the panel frames (Pillow) |
-| `tools/make_audio.py [outdir]` | every sound and both music / ambience loops, synthesised (numpy) |
+| `tools/import_audio.py <masters> [outdir] [--check]` | every sound and both loops from the ElevenLabs takes (MP3) kept for the game: pitch, trim, fades, loudness, the music's loop point; short sounds as WAV, the loops as Ogg Vorbis (numpy, ffmpeg). The prompts and generation ids of the takes are in the file |
 
 Fonts: Inter (SIL Open Font License, `assets/fonts/LICENSE-Inter.txt`).

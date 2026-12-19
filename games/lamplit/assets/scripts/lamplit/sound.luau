@@ -1,6 +1,7 @@
 -- LAMPLIT sound: the game's sound effects and the player's sound settings.
 --
--- Every sound is made by tools/make_audio.py (assets/sounds). Who plays what:
+-- Every sound was generated with ElevenLabs and put in assets/sounds by tools/import_audio.py
+-- (the prompts and the takes kept are listed there). Who plays what:
 --   main.cpp      the music and the harbour ambience (the engine's looping music and
 --                 ambience channels, ducked while the Dawn breaks), the UI theme's hover
 --                 and click sounds, and a spatial "whoomp" where a lamp lights in the harbour
