@@ -153,7 +153,8 @@ public:
     bool available() const { return m_available; }
     int sampleRate() const { return m_mixer ? m_mixer->sampleRate() : 0; }
 
-    // Load a WAV file from the assets folder ("sounds/spark.wav"). nullptr on failure.
+    // Load a WAV or Ogg Vorbis file from the assets folder ("sounds/spark.wav",
+    // "music/night.ogg"). nullptr on failure.
     SoundRef load(const std::string& assetPath);
     // Like load(), but each path is read once and kept (failures too).
     SoundRef loadCached(const std::string& assetPath);

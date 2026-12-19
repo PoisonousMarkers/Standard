@@ -179,7 +179,7 @@ void registerAudioComponents() {
 
     reflect<AudioSource>("AudioSource")
         .category("Audio")
-        .field("Sound", &AudioSource::sound, {.tooltip = "WAV in the assets folder, e.g. sounds/fire.wav"})
+        .field("Sound", &AudioSource::sound, {.tooltip = "WAV or Ogg Vorbis in the assets folder, e.g. sounds/fire.wav"})
         .field("Variants", &AudioSource::variants, {.tooltip = "More sounds: each play picks one at random"})
         .field("Bus", &AudioSource::bus, busNames)
         .field("Volume", &AudioSource::volume, {.min = 0, .max = 4, .speed = 0.01f})
