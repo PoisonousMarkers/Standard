@@ -5,6 +5,7 @@
 // (foliage*.frag.hlsl: grass, lit the same from both sides). GBUFFER (with PREPASS) also
 // writes albedo, emission and motion: what ray tracing and DLSS work from.
 #include "frame.hlsli"
+#include "paint.hlsli"
 
 #ifdef TERRAIN
 SD_TEXTURE2D(SplatMap0, 0);          // weights of layers 0-3
@@ -74,6 +75,12 @@ struct PSInput {
     nointerpolation float4 wet : TEXCOORD8;
 #ifdef SD_MOTION
     float3 prevWorld : TEXCOORD9;
+#endif
+#if !defined(TERRAIN) && !defined(FOLIAGE)
+    nointerpolation float4 paint : TEXCOORD10;
+    nointerpolation float4 under : TEXCOORD11;
+    nointerpolation float4 seam : TEXCOORD12;
+    float3 localPos : TEXCOORD13;
 #endif
     bool frontFace : SV_IsFrontFace;
 };
@@ -213,6 +220,26 @@ Surface readSurface(PSInput input) {
         s.occlusion = lerp(s.occlusion, 1.0, puddle);
     }
 
+    // Painted storybook: where the paint has flaked off, the surface underneath is flat,
+    // smooth and evenly coloured, with a perfectly regular grid: made, not grown.
+#if !defined(FOLIAGE)
+    float3 footprint = fwidth(input.localPos);
+    if (input.paint.x > 0.0) {
+        PaintFlakes f = paintFlakes(input.localPos, footprint, input.paint);
+        float3 geomN = normalize(input.normal);
+        if (!input.frontFace) geomN = -geomN;
+        float3 under = input.under.rgb * (1.0 - 0.55 * f.grid);
+        // The lifted rim of paint around a hole catches the light and shades the hole's edge.
+        s.albedo *= 1.0 + 0.35 * f.rim;
+        s.albedo = lerp(s.albedo, under, f.bare);
+        s.roughness = lerp(s.roughness, input.under.w, f.bare);
+        s.metallic = lerp(s.metallic, 0.0, f.bare);
+        s.normal = normalize(lerp(s.normal, geomN, f.bare));
+        s.occlusion = lerp(s.occlusion, 1.0, f.bare) * (1.0 - 0.35 * f.seam);
+        s.emissive += input.seam.rgb * (f.seam + 0.35 * f.grid * f.bare);
+    }
+#endif
+
     // Specular anti-aliasing (Kaplanyan): widen roughness where the normal varies fast.
     float3 dndu = ddx(n), dndv = ddy(n);
     float variance = 0.25 * (dot(dndu, dndu) + dot(dndv, dndv));
@@ -252,6 +279,14 @@ float gbufferKind(PSInput input) {
 }
 #endif
 
+#ifdef PAINTMASK
+// Paint mask pass (paintmask.frag.hlsl): how much of the pixel has lost its paint, for the
+// painterly post-process. Only meshes with paint loss are drawn, over the prepass depth.
+float main(PSInput input) : SV_Target0 {
+    float3 footprint = fwidth(input.localPos);
+    return paintFlakes(input.localPos, footprint, input.paint).bare;
+}
+#else
 PrepassOutput main(PSInput input) {
 #ifdef TERRAIN
     input.normal = terrainNormal(input.worldPos);
@@ -279,6 +314,7 @@ PrepassOutput main(PSInput input) {
 #endif
     return o;
 }
+#endif // PAINTMASK
 
 #else
 

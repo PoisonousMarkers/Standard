@@ -12,6 +12,9 @@ struct Instance {
     float4 flags;     // has normal / metal-rough / occlusion / emissive map
     float4 variation; // anti-tiling, macro variation, detail scale, detail strength
     float4 wet;       // wetness, puddles, puddle scale
+    float4 paint;     // paint loss, flakes per metre, seed, grid (paint.hlsli)
+    float4 under;     // linear colour under the paint, its roughness
+    float4 seam;      // linear glow along the flake edges
 };
 
 StructuredBuffer<Instance> Instances : register(t0, space0);
@@ -67,6 +70,10 @@ struct VSOutput {
 #ifdef SD_MOTION
     float3 prevWorld : TEXCOORD9;
 #endif
+    nointerpolation float4 paint : TEXCOORD10;
+    nointerpolation float4 under : TEXCOORD11;
+    nointerpolation float4 seam : TEXCOORD12;
+    float3 localPos : TEXCOORD13;  // where the paint flakes are laid out
 };
 
 VSOutput main(VSInput input) {
@@ -95,6 +102,15 @@ VSOutput main(VSInput input) {
     o.flags = inst.flags;
     o.variation = inst.variation;
     o.wet = inst.wet;
+    o.paint = inst.paint;
+    o.under = inst.under;
+    o.seam = inst.seam;
+    // The bind pose of skinned meshes (flakes move with the skin), in metres along the mesh's
+    // own axes, so stretched meshes don't stretch their flakes.
+    float3 axisScale = float3(length(float3(inst.model[0][0], inst.model[1][0], inst.model[2][0])),
+                              length(float3(inst.model[0][1], inst.model[1][1], inst.model[2][1])),
+                              length(float3(inst.model[0][2], inst.model[1][2], inst.model[2][2])));
+    o.localPos = input.position * axisScale;
 #ifdef SD_MOTION
     PrevInstance prev = PrevInstances[Batch.x + input.instanceId];
 #ifdef SD_SKINNED

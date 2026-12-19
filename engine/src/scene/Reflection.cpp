@@ -478,6 +478,17 @@ void registerBuiltinComponents() {
         .field("Intensity", &LightProbeVolume::intensity, {.min = 0, .max = 8, .speed = 0.01f})
         .field("Blend Distance", &LightProbeVolume::blendDistance, {.min = 0, .max = 100, .speed = 0.02f, .tooltip = "Fade to the flat ambient light at the box's edges"});
 
+    reflect<PaintLayer>("PaintLayer")
+        .category("Rendering")
+        .field("Loss", &PaintLayer::loss, {.min = 0, .max = 1, .speed = 0.002f, .tooltip = "How much paint has flaked off: 0 none .. 1 all of it"})
+        .field("Flake Size", &PaintLayer::flakeSize, {.min = 0.005f, .max = 10, .speed = 0.002f, .tooltip = "Metres across a typical flake"})
+        .field("Seed", &PaintLayer::seed, {.min = 0, .max = 1000, .speed = 0.05f, .tooltip = "Where the flakes fall"})
+        .field("Under Color", &PaintLayer::underColor, {.hint = Hint::Color, .tooltip = "What is under the paint"})
+        .field("Under Roughness", &PaintLayer::underRoughness, {.min = 0.02f, .max = 1, .speed = 0.005f})
+        .field("Under Grid", &PaintLayer::underGrid, {.min = 0, .max = 1, .speed = 0.005f, .tooltip = "A fine, perfectly regular grid on the bare surface"})
+        .field("Seam Color", &PaintLayer::seamColor, {.hint = Hint::Color, .tooltip = "Glow along the edges of the flakes"})
+        .field("Seam Glow", &PaintLayer::seamGlow, {.min = 0, .max = 100, .speed = 0.02f, .tooltip = "HDR intensity of the seam glow (0 = none)"});
+
     // The model is saved by its asset path and loaded through ctx.loadModel.
     reflect<ModelRenderer>("ModelRenderer")
         .category("Rendering")

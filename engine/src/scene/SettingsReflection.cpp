@@ -89,7 +89,17 @@ const ComponentInfo& postProcessInfo() {
             .field("Focus Distance", &PostProcess::focusDistance, {.min = 0.01f, .max = 1000, .speed = 0.02f, .tooltip = "Metres (depth of field)"})
             .field("Auto Focus", &PostProcess::autoFocus, {.tooltip = "Focus on what is in the middle of the picture instead of at Focus Distance"})
             .field("Aperture", &PostProcess::aperture, {.min = 0.5f, .max = 32, .speed = 0.02f, .tooltip = "f-stop; smaller = blurrier background"})
-            .field("Focal Length", &PostProcess::focalLength, {.min = 8, .max = 300, .speed = 0.1f, .tooltip = "mm"});
+            .field("Focal Length", &PostProcess::focalLength, {.min = 8, .max = 300, .speed = 0.1f, .tooltip = "mm"})
+            .field("Painterly", &PostProcess::painterly, {.min = 0, .max = 1, .speed = 0.005f, .tooltip = "Painted storybook look: 0 off .. 1 fully painted"})
+            .field("Brush Size", &PostProcess::brushSize, {.min = 1, .max = 24, .speed = 0.05f, .tooltip = "Stroke radius in pixels at 1080p"})
+            .field("Brush Texture", &PostProcess::brushTexture, {.min = 0, .max = 2, .speed = 0.005f, .tooltip = "Bristle streaks along the strokes"})
+            .field("Ink Lines", &PostProcess::inkLines, {.min = 0, .max = 2, .speed = 0.005f, .tooltip = "Outlines on silhouettes and creases"})
+            .field("Ink Width", &PostProcess::inkWidth, {.min = 0.25f, .max = 6, .speed = 0.01f, .tooltip = "Pixels at 1080p"})
+            .field("Ink Color", &PostProcess::inkColor, {.hint = Hint::Color, .tooltip = "Lines are this colour, tinted by the paint under them"})
+            .field("Pigment Edges", &PostProcess::pigmentEdges, {.min = 0, .max = 2, .speed = 0.005f, .tooltip = "Darker rims where colours meet"})
+            .field("Paper Grain", &PostProcess::paperGrain, {.min = 0, .max = 2, .speed = 0.005f, .tooltip = "Paper texture showing through the paint"})
+            .field("Wobble", &PostProcess::wobble, {.min = 0, .max = 4, .speed = 0.01f, .tooltip = "Hand-drawn wobble of the edges, pixels at 1080p"})
+            .field("Boil", &PostProcess::boil, {.min = 0, .max = 24, .speed = 0.05f, .tooltip = "Times a second the wobble is redrawn (0 = still)"});
         return i;
     }();
     return info;
@@ -134,6 +144,7 @@ const ComponentInfo& renderSettingsInfo() {
             .field("Vignette", &RenderSettings::vignette)
             .field("Chromatic Aberration", &RenderSettings::chromaticAberration)
             .field("Color Grading", &RenderSettings::colorGrading)
+            .field("Painterly", &RenderSettings::painterly, {.tooltip = "The painted storybook look of scenes that use it"})
             .field("Debug View", &RenderSettings::debugView,
                    enumNames({"None", "Albedo", "Normals", "Roughness", "Metallic", "AO", "Shadows", "Reflections", "Lighting", "Depth", "Light Complexity", "Probe Influence"}))
             .field("Wireframe", &RenderSettings::wireframe);

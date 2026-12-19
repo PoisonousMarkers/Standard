@@ -30,7 +30,8 @@ sd_add_shaders(standard_shaders
   mesh mesh_skinned prepass shadow overlay fullscreen
   ssao ssao_blur fog fog_blur probe probe_filter sun_shadow sky taa camerafx dof_coc dof_prefilter dof_gather
   bloom_down bloom_up lum lum_down exposure composite particle lines ui
-  terrain terrain_prepass terrain_probe foliage foliage_prepass)
+  terrain terrain_prepass terrain_probe foliage foliage_prepass
+  paintmask paint_tensor painterly)
 # Liquids (render/FluidRenderer.cpp): water volumes and particle liquids.
 sd_add_shaders(standard_fluid_shaders
   water water_under fluid_particle fluid_depth fluid_thickness fluid_blur fluid_smooth fluid_composite)

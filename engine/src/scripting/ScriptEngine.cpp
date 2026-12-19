@@ -421,6 +421,30 @@ int l_entitySetColor(lua_State* L) {
     return 0;
 }
 
+// entity:setPaintLoss(loss, options?): paint flaking off the entity (PaintLayer, added if
+// missing). options: flakeSize, seed, seamGlow, underGrid.
+int l_entitySetPaintLoss(lua_State* L) {
+    Impl& s = state(L);
+    const Entity e = checkEntity(L, 1);
+    const float loss = std::clamp(static_cast<float>(luaL_checknumber(L, 2)), 0.0f, 1.0f);
+    if (!lua_isnoneornil(L, 3)) luaL_checktype(L, 3, LUA_TTABLE);
+    PaintLayer* paint = s.world.tryGet<PaintLayer>(e);
+    if (!paint) paint = &s.world.add<PaintLayer>(e, PaintLayer{});
+    paint->loss = loss;
+    paint->flakeSize = optField(L, 3, "flakeSize", paint->flakeSize);
+    paint->seed = optField(L, 3, "seed", paint->seed);
+    paint->seamGlow = optField(L, 3, "seamGlow", paint->seamGlow);
+    paint->underGrid = optField(L, 3, "underGrid", paint->underGrid);
+    return 0;
+}
+
+// entity:paintLoss() -> the entity's PaintLayer loss (0 without one).
+int l_entityPaintLoss(lua_State* L) {
+    const PaintLayer* paint = state(L).world.tryGet<PaintLayer>(checkEntity(L, 1));
+    lua_pushnumber(L, paint ? paint->loss : 0.0);
+    return 1;
+}
+
 // entity:addRigidBody(kind = "dynamic", options?)
 int l_entityAddRigidBody(lua_State* L) {
     static const char* const kKinds[] = {"dynamic", "static", "kinematic", "sensor", nullptr};
@@ -1816,6 +1840,8 @@ void ScriptEngine::Impl::open() {
         {"destroy", l_entityDestroy},
         {"addMesh", l_entityAddMesh},
         {"setColor", l_entitySetColor},
+        {"setPaintLoss", l_entitySetPaintLoss},
+        {"paintLoss", l_entityPaintLoss},
         {"addRigidBody", l_entityAddRigidBody},
         {"addBoxShape", l_entityAddBoxShape},
         {"addSphereShape", l_entityAddSphereShape},

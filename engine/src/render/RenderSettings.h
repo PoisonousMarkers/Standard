@@ -91,6 +91,9 @@ struct RenderSettings {
     bool vignette = true;
     bool chromaticAberration = true;
     bool colorGrading = true;
+    // The painted storybook look (PostProcess::painterly). Off: the scene's own render, as if
+    // its Painterly were 0 (editor buffer views, slow machines).
+    bool painterly = true;
 
     // Debug view of an intermediate buffer. Lighting: the lighting on grey clay (no
     // textures), tonemapped as usual. Depth: distance from the camera (white = near, black at 100 m).
@@ -192,6 +195,22 @@ struct PostProcess {
     bool autoFocus = false;         // focus on what is in the middle of the picture instead
     float aperture = 2.8f;          // f-stop; smaller = blurrier background
     float focalLength = 35.0f;      // mm, for the DoF circle of confusion
+
+    // --- Painted storybook look ---
+    // The picture as if painted: flat brush strokes that follow the shapes (an anisotropic
+    // Kuwahara filter), soft ink lines on silhouettes and creases, pigment pooling at colour
+    // edges, paper grain and a slight hand-drawn wobble. Surfaces whose paint has flaked off
+    // (the PaintLayer component) are left out: they show crisp, clean geometry.
+    float painterly = 0.0f;         // 0 off .. 1 fully painted
+    float brushSize = 8.0f;         // stroke radius in pixels at 1080p (scales with the resolution)
+    float brushTexture = 0.5f;      // bristle streaks along the strokes
+    float inkLines = 0.8f;          // 0 none .. 1 strong outlines
+    float inkWidth = 1.8f;          // pixels at 1080p
+    vec3 inkColor{0.23f, 0.16f, 0.12f}; // sRGB; the line is this colour times the paint under it
+    float pigmentEdges = 0.4f;      // darker rims where colours meet (pigment pooling, as in watercolour)
+    float paperGrain = 0.3f;        // paper texture showing through the paint
+    float wobble = 1.5f;            // hand-drawn wobble of every edge, in pixels at 1080p
+    float boil = 0.0f;              // times a second the wobble is redrawn (0 = still)
 };
 
 } // namespace sd

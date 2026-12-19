@@ -827,6 +827,78 @@ void Renderer::passCameraEffects(SDL_GPUCommandBuffer* cmd) {
     m_resolved = &m_post;
 }
 
+// 7b. Painted storybook (PostProcess::painterly).
+bool Renderer::painterlyActive() const {
+    return m_settings.painterly && m_env.post.painterly > 0.0f && m_settings.debugView == RenderSettings::Debug::None &&
+           !m_settings.wireframe && m_paintMaskPipeline && m_skinnedPaintMaskPipeline && m_paintTensorPipeline &&
+           m_painterlyPipeline && m_paintMask.texture && m_painted.texture;
+}
+
+// Where meshes have lost their paint, so the repaint can leave those pixels crisp. Cleared
+// every painterly frame; only batches with paint loss are drawn, over the prepass depth.
+void Renderer::passPaintMask(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque) {
+    m_paintMaskDrawn = false;
+    if (!painterlyActive()) return;
+    SD_PROFILE_SCOPE("Paint mask");
+    SDL_GPUColorTargetInfo ci{};
+    ci.texture = m_paintMask.texture;
+    ci.clear_color = {0, 0, 0, 0};
+    ci.load_op = SDL_GPU_LOADOP_CLEAR;
+    ci.store_op = SDL_GPU_STOREOP_STORE;
+    std::vector<Batch> flaking;
+    const auto planes = frustumPlanes(m_viewProj);
+    for (const Batch& b : opaque)
+        if (b.paint && boxInFrustum(planes, b.worldBounds)) flaking.push_back(b);
+    SDL_GPUDepthStencilTargetInfo d{};
+    d.texture = m_depth.texture;
+    d.load_op = SDL_GPU_LOADOP_LOAD;
+    d.store_op = SDL_GPU_STOREOP_STORE;
+    d.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+    d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &ci, 1, flaking.empty() ? nullptr : &d);
+    if (!flaking.empty()) {
+        const MeshPipelines pipelines{m_paintMaskPipeline, m_skinnedPaintMaskPipeline};
+        SDL_BindGPUGraphicsPipeline(pass, pipelines.base);
+        bindMeshBuffers(pass, false, false);
+        drawBatches(pass, cmd, flaking, m_viewProj, true, 0, pipelines);
+    }
+    SDL_EndGPURenderPass(pass);
+    m_paintMaskDrawn = true;
+}
+
+// The structure tensor at half resolution, then the repaint (shaders/painterly.frag.hlsl).
+void Renderer::passPainterly(SDL_GPUCommandBuffer* cmd) {
+    SD_PROFILE_SCOPE("Painterly");
+    const PostProcess& pp = m_env.post;
+    const Target& src = *m_resolved;
+    // Sizes are given at 1080p and follow the picture's height.
+    const float px = std::max(static_cast<float>(src.height) / 1080.0f, 0.25f);
+    const float radius = std::clamp(pp.brushSize, 1.0f, 24.0f) * px;
+    SDL_GPUTexture* exposure = m_exposure[m_exposureIndex ^ 1u].texture; // last frame's: this frame's comes later
+
+    const vec4 tensorParams(1.0f / src.width, 1.0f / src.height, pp.exposure, 0.0f);
+    fullscreen(cmd, m_paintTensorPipeline, m_paintTensor, {src.texture, exposure}, &tensorParams, sizeof(tensorParams), 0,
+               false, {m_linearClamp, m_pointClamp});
+
+    struct {
+        vec4 brush, ink, inkColor, size, proj;
+    } u;
+    // About six samples along each half axis of the stroke, whatever its size.
+    const float stride = std::max(1.0f, radius / 3.0f);
+    u.brush = vec4(std::clamp(pp.painterly, 0.0f, 1.0f), radius, std::max(pp.brushTexture, 0.0f), stride);
+    u.ink = vec4(std::max(pp.inkLines, 0.0f), std::max(pp.inkWidth, 0.25f), std::max(pp.pigmentEdges, 0.0f), std::max(pp.paperGrain, 0.0f));
+    u.inkColor = vec4(color::toLinear(pp.inkColor), std::max(pp.wobble, 0.0f));
+    // The wobble is redrawn `boil` times a second (hand-drawn animation "boiling"), else still.
+    const float seed = pp.boil > 0.0f ? std::floor(static_cast<float>(m_time) * pp.boil) * 7.31f : 0.0f;
+    u.size = vec4(1.0f / src.width, 1.0f / src.height, std::fmod(seed, 1000.0f), px);
+    const bool ortho = m_proj[2][3] == 0.0f;
+    u.proj = vec4(m_proj[2][2], m_proj[3][2], ortho ? 1.0f : 0.0f, pp.exposure);
+    fullscreen(cmd, m_painterlyPipeline, m_painted,
+               {src.texture, m_paintTensor.texture, m_sceneDepth.texture, m_normals.texture, m_paintMask.texture, exposure},
+               &u, sizeof(u), 0, false, {m_linearClamp, m_linearClamp, m_pointClamp, m_pointClamp, m_linearClamp, m_pointClamp});
+    m_resolved = &m_painted;
+}
+
 // 8. Bloom: downsample chain (also feeds auto exposure), then upsample.
 void Renderer::passBloom(SDL_GPUCommandBuffer* cmd) {
     SD_PROFILE_SCOPE("Bloom");

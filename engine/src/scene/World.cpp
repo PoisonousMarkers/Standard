@@ -267,8 +267,25 @@ void World::render(Renderer& renderer, float alpha) {
         renderer.addLightProbeVolume({static_cast<u32>(entt::to_integral(e)), volume.intensity, volume.blendDistance});
     }
 
+    // Paint flaking (PaintLayer) comes from the entity or its nearest ancestor that has one.
+    const bool anyPaint = !m_registry.view<PaintLayer>().empty();
+    auto paintOf = [&](Entity e) -> const PaintLayer* {
+        if (!anyPaint) return nullptr;
+        for (int depth = 0; depth < 1024 && e != kNullEntity; ++depth) {
+            if (const auto* p = m_registry.try_get<PaintLayer>(e)) return p;
+            e = parent(e);
+        }
+        return nullptr;
+    };
+
     for (auto [e, t, mr] : m_registry.view<Transform, MeshRenderer>().each()) {
         if (!mr.visible || !mr.mesh || pendingDestroy(e)) continue;
+        if (const PaintLayer* paint = paintOf(e); paint && paint->loss > 0.0f) {
+            Material m = mr.material;
+            paint->apply(m);
+            renderer.drawMesh(*mr.mesh, interpolatedWorldMatrix(e, alpha), m);
+            continue;
+        }
         renderer.drawMesh(*mr.mesh, interpolatedWorldMatrix(e, alpha), mr.material);
     }
 
@@ -284,9 +301,12 @@ void World::render(Renderer& renderer, float alpha) {
             if (animator && animator->model == mr.model && animator->skinMatrices().size() == skin.size())
                 skin = animator->skinMatrices();
         }
+        const PaintLayer* paint = paintOf(e);
+        if (paint && paint->loss <= 0.0f) paint = nullptr;
         for (const ModelPart& part : mr.model->parts) {
             Material m = part.material;
             m.color *= mr.tint;
+            if (paint) paint->apply(m);
             if (part.mesh->skinned()) renderer.drawSkinnedMesh(*part.mesh, world * part.transform, m, skin);
             else renderer.drawMesh(*part.mesh, world * part.transform, m);
         }
