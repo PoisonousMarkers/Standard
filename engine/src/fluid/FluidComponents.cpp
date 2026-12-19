@@ -65,9 +65,9 @@ Fluid Fluid::preset(std::string_view name) {
         f.friction = 0.8f;
         f.drag = 2.0f;
         f.density = 2600.0f;
-        f.look = makeLook({0.45f, 0.08f, 0.02f}, 0.1f, 1.0f, 0.55f, 0.0f, 0.0f);
-        f.look.emissive = {1.0f, 0.24f, 0.02f};
-        f.look.emissiveIntensity = 3.0f;
+        f.look = makeLook({0.20f, 0.05f, 0.02f}, 0.1f, 1.0f, 0.95f, 0.0f, 0.0f);
+        f.look.emissive = {1.0f, 0.45f, 0.04f};
+        f.look.emissiveIntensity = 1.6f;
     } else if (key == "milk") {
         f.viscosity = 0.1f;
         f.look = makeLook({0.95f, 0.94f, 0.90f}, 0.1f, 0.95f, 0.2f, 0.0f, 0.0f);
