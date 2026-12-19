@@ -17,7 +17,15 @@ void OrchardScene::buildBurr() {
     m_burrPos.y = ground(m_burrPos.x, m_burrPos.z);
     m_burr = world().create(Transform{m_burrPos}, "Burr");
     // The model is Burr sitting; while he walks, the primitive rig below stands in (shown by scale).
-    m_burrModel = placeModel("burr.glb", vec3(0.0f), 90.0f, 1.0f, "Burr model"); // faces +Z; Burr's frame faces +X
+    // Rigged Burr (walk, trot, sit, lie, idle) where it exists, else the sitting model with the
+    // primitive rig walking for him.
+    m_burrModel = placeModel("burr_rigged.glb", vec3(0.0f), 90.0f, 1.0f, "Burr model"); // faces +Z; Burr's frame faces +X
+    if (m_burrModel != kNullEntity) {
+        m_burrRigged = world().get<ModelRenderer>(m_burrModel).model->skinned();
+        if (m_burrRigged) world().add<Animator>(m_burrModel, Animator(world().get<ModelRenderer>(m_burrModel).model, "idle"));
+    } else {
+        m_burrModel = placeModel("burr.glb", vec3(0.0f), 90.0f, 1.0f, "Burr model");
+    }
     if (m_burrModel != kNullEntity) {
         world().setParent(m_burrModel, m_burr, false);
         world().get<ModelRenderer>(m_burrModel).tint = vec4(vec3(0.82f), 1.0f); // grey, not white, under the painted light
@@ -126,7 +134,20 @@ void OrchardScene::updateBurr(float dt) {
     world().get<Transform>(m_burrTail).rotation = glm::angleAxis(wag, math::kUp) * glm::angleAxis(glm::radians(lying ? 5.0f : 30.0f), vec3(0, 0, 1));
     world().get<Transform>(m_burrHead).position.y = lying ? 0.42f : 0.72f;
     world().get<MeshRenderer>(m_burrBody).visible = m_burrMode != BurrMode::Sleep;
-    if (m_burrModel != kNullEntity) {
+    if (m_burrRigged) {
+        // The rigged model does it all: pick the clip from his speed and how long he's been still.
+        setShown(m_burrModel, m_burrMode != BurrMode::Sleep);
+        world().get<Transform>(m_burrModel).position.y = lying ? 0.3f : sitting ? 0.08f : 0.0f; // undo the rig's sit / lie drop
+        world().get<Transform>(m_burrRig).scale = vec3(0.0f);
+        Animator& anim = world().get<Animator>(m_burrModel);
+        const char* clip = m_burrSpeed > 1.1f ? "trot" : m_burrSpeed > 0.12f ? "walk" : lying ? "lie" : sitting ? "sit" : "idle";
+        const bool loop = std::string_view(clip) != "sit" && std::string_view(clip) != "lie"; // settle once and stay down
+        if (anim.clip() != clip) anim.play(clip, 0.25f, loop);
+        // Feet on the ground: the clips move 0.65 m/s (walk) and 1.55 m/s (trot).
+        anim.speed = std::string_view(clip) == "trot" ? std::clamp(m_burrSpeed / 1.55f, 0.7f, 2.2f)
+                     : std::string_view(clip) == "walk" ? std::clamp(m_burrSpeed / 0.65f, 0.5f, 1.6f)
+                                                        : 1.0f;
+    } else if (m_burrModel != kNullEntity) {
         const bool still = m_burrSpeed < 0.15f && m_burrMode != BurrMode::Sleep;
         setShown(m_burrModel, still);
         world().get<Transform>(m_burrModel).position.y = lying ? 0.3f : sitting ? 0.08f : 0.0f; // undo the rig's sit / lie drop

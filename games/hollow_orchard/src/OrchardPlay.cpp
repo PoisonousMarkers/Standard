@@ -892,18 +892,62 @@ void OrchardScene::updateHeldTool(float /*dt*/) {
         m_heldModelsLoaded = true;
         m_heldShears = placeModel("shears.glb", vec3(0.0f), 0.0f, 1.0f, "Held shears");
         m_heldCan = placeModel("watering_can.glb", vec3(0.0f), 0.0f, 1.0f, "Held can");
+        m_gloveShears = placeModel("glove_shears.glb", vec3(0.0f), 0.0f, 1.0f, "Glove (shears)");
+        m_gloveCan = placeModel("glove_can.glb", vec3(0.0f), 0.0f, 1.0f, "Glove (can)");
     }
     const bool showing = mr.visible;
     const Entity model = m_tool == Tool::Shears ? m_heldShears : m_tool == Tool::Can ? m_heldCan : kNullEntity;
     setShown(m_heldShears, showing && model == m_heldShears && model != kNullEntity);
     setShown(m_heldCan, showing && model == m_heldCan && model != kNullEntity);
-    if (model == kNullEntity) {
-        updateGlove(m_heldTool, showing);
-        return;
+    if (model == kNullEntity || !showing) {
+        setShown(m_gloveShears, false);
+        setShown(m_gloveCan, false);
+        if (model == kNullEntity && m_gloveShears == kNullEntity) updateGlove(m_heldTool, showing);
+        if (model == kNullEntity) return;
     }
     mr.visible = false;
     Transform& mt = world().get<Transform>(model);
     const quat away = glm::angleAxis(math::kPi, math::kUp);
+    if (m_gloveShears != kNullEntity && m_gloveCan != kNullEntity) {
+        // The glove leads and the tool sits in its grip. Both glove models close round a
+        // handle along their +Y through (-0.032, 0, -0.1), fingers to -Z, the wrist at the origin.
+        const auto basis = [](vec3 y, vec3 z) { // orthonormal frame from a wanted +Y and a rough +Z
+            y = glm::normalize(y);
+            const vec3 x = glm::normalize(glm::cross(y, z));
+            return glm::quat_cast(mat3(x, y, glm::cross(x, y)));
+        };
+        const vec3 gripPoint{-0.032f, 0.0f, -0.1f};
+        const bool shears = model == m_heldShears;
+        const Entity glove = shears ? m_gloveShears : m_gloveCan;
+        setShown(m_gloveShears, showing && shears);
+        setShown(m_gloveCan, showing && !shears);
+        quat gRot;
+        vec3 gPos;
+        quat toolInGlove;
+        vec3 toolPosInGlove;
+        if (shears) {
+            // Held up in front like the mockup: the fist low on the right, blades up and a little forward.
+            gRot = basis(vec3(-0.15f, 1.0f, -0.3f), vec3(0.45f, -0.7f, 1.0f)); // wrist down and back, off the bottom right
+            gPos = vec3(0.26f, -0.3f + bob, -0.58f);
+            if (m_cutHeld) gRot = glm::angleAxis(glm::radians(-6.0f), math::kRight) * gRot;
+            // Shears: blades (+Z) along the grip, flat face (+Y) to the wrist side, handles in the fist.
+            toolInGlove = glm::quat_cast(mat3(vec3(-1, 0, 0), vec3(0, 0, 1), vec3(0, 1, 0)));
+            toolPosInGlove = gripPoint - toolInGlove * vec3(0.0f, 0.011f, -0.075f); // the handles (the model is centred on its length)
+        } else {
+            // Carried by the top handle, the can hanging below and the rose forward.
+            gRot = basis(vec3(0.0f, -0.15f, -1.0f), vec3(0.15f, 1.0f, 0.2f));
+            gPos = vec3(0.3f, -0.2f + bob, -0.62f);
+            if (m_pourVoice != kNoVoice) gRot = glm::angleAxis(glm::radians(-35.0f), math::kRight) * gRot;
+            toolInGlove = glm::quat_cast(mat3(vec3(-1, 0, 0), vec3(0, 0, 1), vec3(0, 1, 0)));
+            toolPosInGlove = gripPoint - toolInGlove * vec3(0.0f, 0.4f, 0.0f);
+        }
+        Transform& gt = world().get<Transform>(glove);
+        gt.position = camera.position + camera.rotation * gPos;
+        gt.rotation = camera.rotation * gRot;
+        mt.position = gt.position + gt.rotation * toolPosInGlove;
+        mt.rotation = gt.rotation * toolInGlove;
+        return;
+    }
     if (model == m_heldShears) {
         // Held in the right hand, blades forward and turned on edge.
         mt.position = camera.position + camera.rotation * vec3(0.24f, -0.2f + bob, -0.62f);

@@ -38,10 +38,13 @@ J for the almanac, Esc to save and quit. F8 sleeps, F9 skips a season (testing).
 - `src/OrchardBurr.cpp`, `OrchardHints.cpp`, `OrchardHud.cpp`, `OrchardSave.cpp`
 - `tools/import_audio.py` – encodes the 48 kHz WAV set to Ogg Vorbis in `assets/audio/`
 
-Models come from the Hollow Orchard art set (`assets/models/`): the Keeper's House, the
+Models come from the Hollow Orchard art set (`assets/models/`): leaf-card clusters, blossom
+sprays and apples hung on the simulated branches, whole trees for the lower rows and the Old
+Grove, the gloves, rigged Burr, the Keeper's House, the
 dry-stone and bee walls, the Old Grove gate, Mabry's grave, the crates, the songbird, Burr
-(sitting; a primitive stand-in walks for him until he is rigged), the shears and the can.
-The trees are still grown from the simulation's limbs, and anything without a model falls
+(rigged: walk, trot, sit, lie, idle), the shears and the can.
+The trunks and branches are still grown from the simulation (pruning cuts them), and anything
+without a model falls
 back to a primitive shape.
 
 Fonts: Crimson Text and Inter, both under the SIL Open Font License (see `assets/fonts/`).

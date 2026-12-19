@@ -188,6 +188,24 @@ void OrchardScene::buildLowerRows() {
             spots.push_back({x, 0.0f, z + std::sin(x * 0.7f) * 0.2f});
         }
     }
+    if (m_rowTreeModels[0]) {
+        // The art set's whole apple tree, the same one every time, turned in quarter turns.
+        for (size_t i = 0; i < spots.size(); ++i) {
+            const vec3 p = spots[i];
+            Entity e = world().create(Transform{{p.x, ground(p.x, p.z) - 0.05f, p.z},
+                                                glm::angleAxis(math::kPi * 0.5f * static_cast<float>(i % 4), math::kUp), vec3(0.92f)},
+                                      "Lower-row tree");
+            world().add<ModelRenderer>(e, ModelRenderer{m_rowTreeModels[0]});
+            RigidBody body;
+            body.type = RigidBody::Type::Static;
+            world().add<RigidBody>(e, body);
+            CollisionShape trunk = CollisionShape::capsule(0.2f, 0.6f);
+            trunk.offset = {0, 0.8f, 0};
+            world().add<CollisionShape>(e, trunk);
+            m_rowTrees.push_back(e);
+        }
+        return;
+    }
     constexpr int kTemplates = 6;
     for (int t = 0; t < kTemplates && t < static_cast<int>(spots.size()); ++t) {
         const vec3 p = spots[static_cast<size_t>(t * 7 % static_cast<int>(spots.size()))];
@@ -221,6 +239,12 @@ void OrchardScene::buildLowerRows() {
 }
 
 void OrchardScene::refreshDecor() {
+    if (!m_rowTrees.empty()) {
+        const size_t s = static_cast<size_t>(m_cal.season());
+        const ModelRef& model = m_rowTreeModels[s] ? m_rowTreeModels[s] : m_rowTreeModels[0];
+        for (Entity e : m_rowTrees) world().get<ModelRenderer>(e).model = model;
+        return;
+    }
     for (TreeSlot& s : m_decor) {
         s.meshDirty = true;
         refreshTree(s);
@@ -236,11 +260,7 @@ void OrchardScene::refreshDecor() {
 void OrchardScene::updateGlove(Entity tool, bool shown) {
     // A stand-in work glove round the held tool's grip until the glove model lands.
     if (m_glove == kNullEntity) {
-        if (Entity model = placeModel(m_tool == Tool::Can ? "glove_can.glb" : "glove_shears.glb", vec3(0.0f), 0.0f, 1.0f, "Glove");
-            model != kNullEntity) {
-            m_glove = model;
-            m_gloveIsModel = true;
-        } else {
+        {
             m_glove = world().create("Glove");
             Material cloth{color::hex(0x6b6a3c, 1.0f)};
             cloth.roughness = 0.95f;

@@ -53,6 +53,9 @@ struct TreeSlot {
     std::vector<Entity> fruit;   // one per Fruit in tree.fruit, kNullEntity once picked
     float shownLeaves = -1.0f, shownDroop = -1.0f, shownBlossom = -1.0f; // what the meshes were built for
     bool meshDirty = true;
+    std::vector<Entity> clusters;   // leaf-card cluster models on the branch tips
+    std::vector<Entity> sprays;     // blossom sprays beside them in bloom
+    Entity model = kNullEntity;     // a whole-tree model standing in for the meshes (the Old Grove)
     float pourGlow = 0.0f;       // darkened soil after watering (seconds)
 };
 
@@ -102,6 +105,8 @@ private:
     void buildBackdrop();
     void buildLowerRows();
     void refreshDecor();
+    ModelRef optionalModel(const std::string& file); // null if the file isn't there
+    void updateClusters(TreeSlot& slot, float leaves, float droop, float blossom, const vec4& tint);
     void updateGlove(Entity tool, bool shown);
     void staticCollider(const vec3& centre, const vec3& half, float yawDeg, const char* name);
     void addTree(Tree tree, const vec3& base, float yaw, std::string label, bool interactive, float scale = 1.0f);
@@ -174,7 +179,11 @@ private:
     std::vector<TreeSlot> m_decor;        // the grown lower-row trees (not tended, not saved)
     std::vector<DecorTree> m_decorCopies; // the rest of the lower rows
     Entity m_clouds = kNullEntity;
-    Entity m_glove = kNullEntity;
+    std::array<ModelRef, 3> m_leafModels{}; // spring, summer, autumn leaf-card clusters
+    ModelRef m_sprayModel, m_appleModel;
+    std::array<ModelRef, 4> m_rowTreeModels{}; // whole trees for the lower rows, by season
+    std::vector<Entity> m_rowTrees;
+    Entity m_glove = kNullEntity, m_gloveShears = kNullEntity, m_gloveCan = kNullEntity;
     bool m_gloveIsModel = false;
     std::array<Entity, 4> m_gloveParts{};
     Entity m_noteEntity = kNullEntity, m_doorShears = kNullEntity;
@@ -226,6 +235,7 @@ private:
     Entity m_burr = kNullEntity, m_burrRig = kNullEntity, m_burrModel = kNullEntity, m_burrHead = kNullEntity, m_burrTail = kNullEntity, m_burrBody = kNullEntity;
     std::array<Entity, 4> m_burrLegs{};
     bool m_burrSighed = false;
+    bool m_burrRigged = false; // burr_rigged.glb with its clips
     vec3 m_burrPos{0.0f};
     float m_burrYaw = 0.0f, m_burrSpeed = 0.0f, m_burrIdle = 0.0f, m_burrWag = 0.0f;
     enum class BurrMode { Grave, Wary, Follow, Sleep } m_burrMode = BurrMode::Grave;

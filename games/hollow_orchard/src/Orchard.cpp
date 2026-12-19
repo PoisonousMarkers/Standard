@@ -70,6 +70,12 @@ Entity OrchardScene::solidBox(const vec3& centre, const vec3& half, uint32_t col
     return e;
 }
 
+ModelRef OrchardScene::optionalModel(const std::string& file) {
+    const std::string path = "models/" + file;
+    if (!SDL_GetPathInfo((assets::root() + path).c_str(), nullptr)) return {};
+    return app().renderer().loadModel(path);
+}
+
 Entity OrchardScene::placeModel(const std::string& file, const vec3& pos, float yawDeg, float scale, const char* name) {
     const std::string path = "models/" + file;
     if (!SDL_GetPathInfo((assets::root() + path).c_str(), nullptr)) return kNullEntity;
@@ -102,6 +108,11 @@ void OrchardScene::buildWorld() {
     m_sphere = r.createMesh(primitives::sphere(0.5f, 14, 9));
     m_fruitMesh = r.createMesh(primitives::sphere(1.0f, 10, 7));
     registerSceneryMeshes();
+    m_leafModels = {optionalModel("leaf_cluster_spring.glb"), optionalModel("leaf_cluster_summer.glb"), optionalModel("leaf_cluster_autumn.glb")};
+    m_sprayModel = optionalModel("blossom_spray.glb");
+    m_appleModel = optionalModel("apple.glb");
+    m_rowTreeModels = {optionalModel("apple_tree_spring.glb"), optionalModel("apple_tree_summer.glb"), optionalModel("apple_tree_autumn.glb"),
+                       optionalModel("apple_tree_winter.glb")};
     buildTerrain();
     buildBackdrop();
     buildHouse();
@@ -371,6 +382,12 @@ void OrchardScene::buildOldGrove() {
         vec3 p = grove[i];
         p.y = ground(p.x, p.z);
         addTree(makeTree(i % 3, 40, 900u + static_cast<uint32_t>(i), true), p, m_rng.range(0.0f, 6.28f), "an Old Grove tree", false, 1.55f);
+        // The modelled Old Grove tree: nine metres across, symmetric, too perfect.
+        TreeSlot& slot = m_trees.back();
+        if (Entity model = placeModel("old_grove_apple.glb", vec3(0.0f), 0.0f, 1.0f / slot.scale, "Old Grove tree model"); model != kNullEntity) {
+            world().setParent(model, slot.root, false);
+            slot.model = model;
+        }
     }
 }
 
@@ -505,6 +522,11 @@ void OrchardScene::refreshTree(TreeSlot& slot) {
     leafColour = glm::mix(leafColour, color::hex(0x9a9a52), thirst * 0.7f);
     leafColour *= 0.85f + 0.15f * std::clamp(slot.tree.health / 100.0f, 0.0f, 1.0f);
     world().get<MeshRenderer>(slot.leaves).material.color = vec4(leafColour, 1.0f);
+    if (slot.model != kNullEntity) { // a whole-tree model stands in
+        for (Entity e : {slot.bark, slot.leaves, slot.blossom}) setShown(e, false);
+        slot.meshDirty = false;
+        return;
+    }
 
     Renderer& r = app().renderer();
     const float droop = std::round(thirst * 4.0f) / 4.0f;
@@ -526,8 +548,63 @@ void OrchardScene::refreshTree(TreeSlot& slot) {
         world().get<MeshRenderer>(slot.blossom).visible = !m.vertices.empty();
         slot.shownBlossom = blossom;
     }
+    // Leaf-card clusters (and blossom sprays) from the art set replace the clumps where they exist.
+    const int leafModel = season == Season::Spring ? 0 : season == Season::Summer ? 1 : season == Season::Autumn ? 2 : -1;
+    if (m_leafModels[0]) {
+        setShown(slot.leaves, false);
+        setShown(slot.blossom, false);
+        const vec3 tintRgb = glm::mix(vec3(1.0f), vec3(0.95f, 0.9f, 0.55f), thirst * 0.6f) * (0.85f + 0.15f * std::clamp(slot.tree.health / 100.0f, 0.0f, 1.0f));
+        updateClusters(slot, leafModel < 0 ? 0.0f : leaves, droop, blossom, vec4(tintRgb, 1.0f));
+    }
     slot.meshDirty = false;
     syncFruit(slot);
+}
+
+void OrchardScene::updateClusters(TreeSlot& slot, float leaves, float droop, float blossom, const vec4& tint) {
+    const Season season = m_cal.season();
+    const ModelRef& leafModel = m_leafModels[static_cast<size_t>(season == Season::Spring ? 0 : season == Season::Summer ? 1 : 2)];
+    std::vector<int> tipList;
+    for (int t : tips(slot.tree))
+        if (slot.tree.limbs[static_cast<size_t>(t)].order > 0) tipList.push_back(t);
+    auto ensure = [&](std::vector<Entity>& list, size_t count, const ModelRef& model, const char* name) {
+        while (list.size() > count) {
+            world().destroy(list.back());
+            list.pop_back();
+        }
+        while (list.size() < count) {
+            Entity e = world().create(name);
+            world().add<ModelRenderer>(e, ModelRenderer{model});
+            world().setParent(e, slot.root, false);
+            list.push_back(e);
+        }
+        for (Entity e : list) world().get<ModelRenderer>(e).model = model;
+    };
+    const bool showLeaves = leaves > 0.01f;
+    ensure(slot.clusters, showLeaves ? tipList.size() : 0, leafModel, "Leaf cluster");
+    const bool showSprays = blossom > 0.01f && m_sprayModel;
+    ensure(slot.sprays, showSprays ? tipList.size() : 0, m_sprayModel, "Blossom spray");
+    const float size = (slot.tree.age < 3.0f ? 0.5f : 1.05f) * leaves;
+    for (size_t k = 0; k < slot.clusters.size(); ++k) {
+        const size_t i = static_cast<size_t>(tipList[k]);
+        const uint32_t h = slot.tree.seed * 977u + static_cast<uint32_t>(i) * 31u;
+        vec3 dir = glm::normalize(glm::mix(slot.tree.limbs[i].dir, vec3(0, -1, 0), 0.15f + droop * 0.45f));
+        const float roll = static_cast<float>(h % 628u) * 0.01f;
+        Transform& t = world().get<Transform>(slot.clusters[k]);
+        t.position = slot.tree.end[i] - slot.tree.limbs[i].dir * 0.06f;
+        t.rotation = glm::rotation(vec3(0, 1, 0), dir) * glm::angleAxis(roll, vec3(0, 1, 0));
+        t.scale = vec3(size * (0.85f + 0.3f * static_cast<float>((h >> 8) % 100u) * 0.01f));
+        world().get<ModelRenderer>(slot.clusters[k]).tint = tint;
+    }
+    for (size_t k = 0; k < slot.sprays.size(); ++k) {
+        const size_t i = static_cast<size_t>(tipList[k]);
+        const uint32_t h = slot.tree.seed * 613u + static_cast<uint32_t>(i) * 17u;
+        // On the outside of the cluster, facing up and out.
+        const vec3 out = glm::normalize(slot.tree.limbs[i].dir + vec3(0, 0.6f, 0));
+        Transform& t = world().get<Transform>(slot.sprays[k]);
+        t.position = slot.tree.end[i] + out * (0.22f * size / 0.78f);
+        t.rotation = glm::rotation(vec3(0, 1, 0), out) * glm::angleAxis(static_cast<float>(h % 628u) * 0.01f, vec3(0, 1, 0));
+        t.scale = vec3(1.4f * blossom);
+    }
 }
 
 void OrchardScene::syncFruit(TreeSlot& slot) {
@@ -544,6 +621,16 @@ void OrchardScene::syncFruit(TreeSlot& slot) {
     const float radius = (0.016f + 0.045f * t.fruitSize) / slot.scale;
     for (size_t i = 0; i < t.fruit.size(); ++i) {
         if (t.fruit[i].picked) continue;
+        if (m_appleModel && ripe >= 0.5f) {
+            // The modelled apple (8 cm, origin at its foot) hangs from the fruiting point.
+            const float s = 1.35f / slot.scale;
+            Entity e = world().create(Transform{fruitPosition(t, t.fruit[i]) - vec3(0.0f, 0.095f * s, 0.0f),
+                                                glm::angleAxis(t.fruit[i].angle, vec3(0, 1, 0)), vec3(s)});
+            world().add<ModelRenderer>(e, ModelRenderer{m_appleModel});
+            world().setParent(e, slot.root, false);
+            slot.fruit[i] = e;
+            continue;
+        }
         Entity e = world().create(Transform{fruitPosition(t, t.fruit[i]), quat(1, 0, 0, 0), vec3(radius)});
         Material m{vec4(colour, 1.0f)};
         m.roughness = 0.45f;
