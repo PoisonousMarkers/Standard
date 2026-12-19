@@ -5,7 +5,8 @@
 -- the environment, which scripts don't reach. All it needs from the game is one small
 -- table, the save global VIEW, written here whenever it changes:
 --   {owned = {count per tier}, dawns = Dawns called, strikes = matches struck (mod 1e6),
---    session = bumped when the state is replaced (a load, a new game, a debug state)}
+--    session = bumped when the state is replaced (a load, a new game, a debug state),
+--    auto = the auto-buyer is unlocked and on (the lamplighter's wisp shows)}
 -- The scene ramps the sky when dawns goes up and flashes the quay when strikes changes,
 -- unless the session changed with them: then it only takes the new values.
 -- The lamps lit per tier follow balance.json "diorama" (main.cpp reads that itself).
@@ -14,6 +15,7 @@
 
 local B = require("scripts/lamplit/balance")
 local store = require("scripts/lamplit/store")
+local Econ = require("scripts/lamplit/econ")
 
 local Harbour = {}
 Harbour.VIEW = "lamplit.view"
@@ -27,7 +29,8 @@ function Harbour.publish()
         return
     end
     local strikes = S.strikes % 1000000
-    local changed = last == nil or last.dawns ~= S.dawns or last.strikes ~= strikes or last.session ~= session
+    local auto = Econ.mods().autoBuyer and S.autoBuy == true
+    local changed = last == nil or last.dawns ~= S.dawns or last.strikes ~= strikes or last.session ~= session or last.auto ~= auto
     if not changed then
         for i = 1, B.NT do
             if last.owned[i] ~= S.owned[i] then
@@ -37,7 +40,7 @@ function Harbour.publish()
         end
     end
     if changed then
-        last = { owned = table.clone(S.owned), dawns = S.dawns, strikes = strikes, session = session }
+        last = { owned = table.clone(S.owned), dawns = S.dawns, strikes = strikes, session = session, auto = auto }
         save.set(Harbour.VIEW, last)
     end
 end

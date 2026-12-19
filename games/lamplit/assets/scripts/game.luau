@@ -108,6 +108,9 @@ function Game.update(self, dt)
     if input.pressed("Space") and not UI.confirm:visible() and not UI.away:visible() then
         Actions.strike()
     end
+    if input.pressed("H") and not UI.confirm:visible() and not UI.away:visible() then
+        Actions.togglePanel()
+    end
     Econ.tick(dt)
     -- Auto-buyer: up to 50 purchases every interval, spread at 5 a frame (each one scores
     -- every tier with big-number maths; 50 at once is a 15 ms hitch).

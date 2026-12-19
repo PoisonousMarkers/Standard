@@ -130,17 +130,25 @@ the cheapest ember upgrades, Dawns when the ember multiplier would grow x3 and t
 
 ## Screens (engine retained UI from Luau, `scripts/lamplit/ui/`)
 
-- **HUD (top left)**: the LAMPLIT logo, Glow (large; amounts below a million are shown whole so the number
-  doesn't flicker through decimals), "+X Glow / s", Embers and the brightness bonus once there are any,
-  and for a new player a one-line hint of what to do next (strike -> light a Match Pot -> light more ->
-  look at Upgrades), gone after the first upgrade.
-- **Strike** (bottom left): click it, or press Space (Space goes to the game unless keyboard navigation
-  shows a focus ring). A "+X" floats up from it, the quay flashes and a match sound plays.
+The harbour is the stage. It takes most of the screen (the "stage" node, everything left of the side
+panel), and the UI sits around its edges so the middle stays the town's: soft night-blue fades behind the
+top and bottom UI instead of boxes, and a side panel of smoky glass that lets the lit harbour show at its
+edge. The panel folds away with **H** or the button on the stage's right edge, and the camera eases into
+the wider framing.
+
+- **Glow (top centre, over the sky)**: the LAMPLIT logo sits in the top-left corner; the Glow (large;
+  amounts below a million are shown whole so the number doesn't flicker through decimals), "+X Glow / s",
+  Embers and the brightness bonus once there are any, and for a new player a hint of what to do next
+  (strike -> light a Match Pot -> light more -> look at Upgrades), gone after the first upgrade. Toasts
+  ("... bought", "Saved") appear under the logo.
+- **Strike** (bottom centre, under the quay): click it, or press Space (Space goes to the game unless
+  keyboard navigation shows a focus ring). A "+X" floats up from it, sparks fly and the quay flashes, and a
+  match sound plays.
 - **Side panel (right) with five tabs.** A tab shows an ember badge when there is something to do there:
   the number of upgrades you can buy now; "!" when a Dawn would at least double your brightness (else the
   number of Ember upgrades you can buy).
-  - **Lamps**: buy amount x1 / x10 / x100 / Max; per tier: icon, name, owned, each / total Glow/s and share
-    %, milestone bar "x3 at 82 (7 to go)", Buy button with the count and price (flavour text as tooltip).
+  - **Lamps**: buy amount x1 / x10 / x100 / Max; per tier: icon, name, share of the Glow, owned, each /
+    total Glow/s, milestone bar "x3 at 82 (7 to go)", Buy button with the count and price (flavour text as tooltip).
     The next locked tier shows as "???" with a lock; later ones stay hidden.
   - **Upgrades**: unlocked, unbought upgrades by cost; bought ones collapse into a "Bought: ..." line.
   - **Dawn**: what a Dawn resets and what stays, Embers and the bonus per Ember, what a Dawn gives now with
@@ -153,11 +161,13 @@ the cheapest ember upgrades, Dawns when the ember multiplier would grow x3 and t
     rules, Reset (asks twice). No export / import: the engine has no clipboard API yet.
 - **Popups** (modal; Esc / B closes them): "While you were away" (time counted, Glow gained, whether the
   cap was hit), confirmations (Dawn; Reset, twice), and a notice when the save was damaged.
-- **Keyboard / gamepad**: the engine's focus navigation (arrows / d-pad, Tab, Enter / A, Esc / B).
+- **Keyboard / gamepad**: the engine's focus navigation (arrows / d-pad, Tab, Enter / A, Esc / B); H
+  folds the panel away and back.
 - **Screen sizes**: laid out for 1920x1080 and scaled with the window (match 0.5), but never below a 0.62
   scale (smaller windows shrink the reference instead, so text stays readable); the camera keeps the
-  harbour in the middle of the part of the screen left of the panel and backs off when that part is
-  narrow (4:3, small windows), so the whole quay stays in view from 960x600 to 2560x1080 ultrawide.
+  harbour in the middle of the stage and backs off when it is narrow (4:3, small windows), so the whole
+  quay stays in view from 960x600 to 2560x1080 ultrawide. It drifts slowly and leans a little towards the
+  mouse over the stage, for some parallax.
 
 ## Audio (generated with ElevenLabs; `tools/import_audio.py` makes `assets/sounds/`)
 
@@ -201,6 +211,22 @@ important point lights each frame (`Renderer::kMaxPointLights`, scored by bright
 with the distance from the camera, with a bonus for lights kept the frame before so none flicker at the
 cut-off), so nothing is dropped. The moon is the sun light. On Dawn the sky ramps to a pale pre-dawn colour
 while the lamps fade out, then back to night; each Dawn leaves the night a touch less dark.
+
+## The living night (`src/main.cpp`, buildEffects / updateEffects)
+
+Particles and lights on top of the diorama, with no models of their own (so they survive new art):
+
+- **The lamps at work.** Every lit lamp lets go of Glow motes that rise into the sky, in its tier's
+  colour, and brightens for a moment as it does: each tier releases about `(0.8 + 0.1*tier) *
+  sqrt(lamps lit)` a second, so a growing harbour visibly makes more Glow. The Star Kiln fires streaks of
+  sparks at the sky instead. The boats ride the swell, the lighthouse beam turns, flames flicker.
+- **The auto-buyer** (Lamplighters' Guild, switched on in Settings) is a lamplighter's wisp: a small
+  lantern light with a trail that drifts along the quay and darts to each lamp it lights.
+- **Lighting a lamp** throws a few sparks where it lights (besides the "whoomp"); a struck match sprays
+  sparks with its flash; calling the Dawn lifts the night's embers off the whole quay.
+- **The sky and the bay**: the moon with a halo, its glitter on the water in a column from the camera
+  towards its reflection, stars that fade in and out, and veils of mist drifting over the water, lit by
+  the lamps. Dawn washes the moon, stars and glitter out with the pale sky.
 
 ## Content summary
 

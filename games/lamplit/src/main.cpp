@@ -11,11 +11,12 @@
 //                     lamplit.debug   debug state name (--debug-state early|mid|late|away|dawn)
 //                     lamplit.legacy  the game string of a save from the first version (its
 //                                     world-snapshot quicksave), when there is no new save yet
-//   script -> C++   lamplit.view = {owned = {per tier}, dawns, strikes, session}, published
+//   script -> C++   lamplit.view = {owned = {per tier}, dawns, strikes, session, auto}, published
 //                   by the script whenever it changes (harbour.luau; never saved). The scene
 //                   lights lamps from it (balance.json "diorama"), ramps the sky when dawns
 //                   goes up and flashes the quay when strikes changes, unless `session`
 //                   changed too (a save was loaded, a new game: no effects, only the values).
+//                   `auto` (the auto-buyer is on) brings out the lamplighter's wisp.
 // Everything else is the script's: it loads, saves (data-only slot "lamplit", autosave and
 // on quit), computes offline progress and ends the selftest with app.quit(0 / 1).
 //
@@ -81,6 +82,8 @@ struct Lamp {
     vec3 baseScale{1.0f};    // flames: the glow part's transform when fully lit,
     vec3 basePos{0.0f};      // and the point they grow from (bottom centre of the flame)
     vec3 pivot{0.0f};
+    bool motes = true;       // releases Glow motes while lit (not the sky's stars)
+    float pulse = 0.0f;      // brightens for a moment when it releases a mote
 };
 
 constexpr int kTiers = 8;
@@ -95,6 +98,7 @@ public:
         setupEnvironment();
         loadBalance();
         buildDiorama();
+        buildEffects();
 
         SaveSystem& saves = app().saves();
         saves.setGameVersion(2, 1); // 2: data-only slot "lamplit"; 1: the first version's quicksave
@@ -139,8 +143,9 @@ public:
         m_time += dt;
         fitUi();
         readView();
-        updateCamera();
+        updateCamera(dt);
         updateLamps(dt);
+        updateEffects(dt);
         if (m_opt.selftest) watchSelftest();
         if (!m_opt.debugState.empty()) runBot();
     }
@@ -180,13 +185,21 @@ private:
                 app().audio().fadeMusicTo(kMusicVolume * 0.3f, 1.2f); // under the Dawn swell
                 app().audio().fadeAmbienceTo(kAmbienceVolume * 0.6f, 1.2f);
             }
-            if (strikes != m_strikes) m_flashLevel = 1.0f; // a match was struck
+            if (strikes != m_strikes) { // a match was struck
+                m_flashLevel = 1.0f;
+                if (auto* fx = world().tryGet<ParticleEmitter>(m_strikeFx)) fx->emit(26);
+            }
+            if (dawns > m_dawns)
+                if (auto* fx = world().tryGet<ParticleEmitter>(m_dawnFx)) fx->emit(220); // the lamps' last embers rise
         } else {
             m_lampHush = 2.0f; // a load / new game relights the harbour: no whoomps for that
         }
         m_session = session;
         m_dawns = dawns;
         m_strikes = strikes;
+        const bool autoOn = v.value("auto", false);
+        if (autoOn != m_auto) SD_INFO("Lamplit: auto-buyer {} (the lamplighter's wisp)", autoOn ? "on" : "off");
+        m_auto = autoOn;
     }
 
     // ---------------------------------------------------------------- playtest bot
@@ -618,6 +631,7 @@ private:
         l.flicker = flicker;
         l.hideOff = hideOff;
         l.phase = static_cast<float>(m_lamps.size()) * 1.731f;
+        l.motes = std::strcmp(kind, "star") != 0;
         char nm[64];
         std::snprintf(nm, sizeof(nm), "lamp_%s_%02d", kind, l.slot + 1);
         world().get<Name>(glow).value = nm;
@@ -853,34 +867,391 @@ private:
         }
     }
 
+    // ---------------------------------------------------------------- effects
+    // What makes the night feel alive around the lamps, all of it particles and lights on
+    // top of the diorama (no models of its own, so it survives new art):
+    //   the moon with its halo and its glitter on the water, a twinkling star field, sea
+    //   mist drifting over the bay; Glow motes rising from every lit lamp (how the lamps
+    //   make Glow by themselves, more of them the more lamps burn, and the lamp brightens as
+    //   it lets one go); the Star Kiln firing sparks at the sky; sparks where a lamp lights
+    //   and where a match is struck; embers rising when a Dawn is called; and, once the
+    //   auto-buyer is on, a lamplighter's wisp that drifts along the quay to each lamp it
+    //   lights.
+    static ParticleEmitter softGlow(vec2 size, vec2 life, vec4 c0, vec4 c1, float intensity) {
+        ParticleEmitter e;
+        e.shape = EmitterShape::Box;
+        e.angle = 180.0f;
+        e.speed = {0.0f, 0.0f};
+        e.size = size;
+        e.lifetime = life;
+        e.rotation = {0.0f, 0.0f};
+        e.sizeOverLife = FloatCurve{{0.0f, 0.0f}, {0.25f, 1.0f}, {0.75f, 1.0f}, {1.0f, 0.0f}};
+        e.colorOverLife = ColorGradient{{0.0f, vec4(vec3(c0), 0.0f)}, {0.3f, c0}, {0.7f, c1}, {1.0f, vec4(vec3(c1), 0.0f)}};
+        e.intensity = intensity;
+        e.blend = ParticleBlend::Additive;
+        e.softness = 0.0f;
+        return e;
+    }
+
+    Entity addFx(const char* name, vec3 pos, const ParticleEmitter& fx, quat rot = quat(1, 0, 0, 0)) {
+        Entity e = world().create(Transform{pos, rot}, name);
+        world().add<ParticleEmitter>(e, fx);
+        return e;
+    }
+
+    void buildEffects() {
+        Renderer& r = app().renderer();
+        // The moon, high over the pier's side of the bay, behind the haze.
+        const vec3 moonPos{25.0f, 18.0f, -84.0f};
+        {
+            Material m = mat(0xe8eeff);
+            m.unlit = true;
+            m.castShadows = false;
+            m.emissive = color::hex(0xdfe8ff);
+            m.emissiveIntensity = 60.0f;
+            m_moon = world().create(Transform{moonPos, quat(1, 0, 0, 0), vec3(7.0f)}, "Moon");
+            world().add<MeshRenderer>(m_moon, r.meshes().get("sphere"), m);
+        }
+        {
+            ParticleEmitter halo = softGlow({30.0f, 30.0f}, {1e6f, 1e6f}, vec4(0.55f, 0.65f, 1.0f, 0.22f),
+                                            vec4(0.55f, 0.65f, 1.0f, 0.22f), 3.0f);
+            halo.sizeOverLife = FloatCurve{{0.0f, 1.0f}};
+            halo.colorOverLife = ColorGradient{{0.0f, vec4(0.55f, 0.65f, 1.0f, 0.22f)}, {1.0f, vec4(0.55f, 0.65f, 1.0f, 0.22f)}};
+            halo.rate = 0.0f;
+            halo.boxSize = vec3(0.0f);
+            halo.maxParticles = 1;
+            halo.looping = false;
+            halo.softness = 0.0f;
+            m_moonHalo = addFx("fx_moon_halo", moonPos + vec3(0.0f, 0.0f, 4.0f), halo);
+            world().get<ParticleEmitter>(m_moonHalo).emit(1);
+        }
+        // Stars that fade in and out across the sky (the Star Kiln's stars come on top).
+        {
+            ParticleEmitter stars = softGlow({0.25f, 0.7f}, {4.0f, 10.0f}, vec4(1.0f, 0.95f, 0.85f, 1.0f),
+                                             vec4(0.75f, 0.82f, 1.0f, 1.0f), 30.0f);
+            stars.boxSize = vec3(190.0f, 46.0f, 14.0f);
+            stars.rate = 60.0f;
+            stars.maxParticles = 600;
+            stars.duration = 10.0f;
+            stars.prewarm = true;
+            stars.seed = 7;
+            m_stars = addFx("fx_stars", {-6.0f, 44.0f, -92.0f}, stars);
+        }
+        // Moonlight glittering on the water between the camera and the moon's reflection.
+        {
+            ParticleEmitter glints = softGlow({0.05f, 0.12f}, {0.2f, 0.7f}, vec4(0.85f, 0.9f, 1.0f, 1.0f),
+                                              vec4(0.6f, 0.7f, 1.0f, 1.0f), 10.0f);
+            glints.boxSize = vec3(3.0f, 0.02f, 30.0f);
+            glints.rate = 140.0f;
+            glints.maxParticles = 200;
+            glints.seed = 11;
+            // A column on the water under the moon's reflection (updateEffects keeps it
+            // pointing from the camera to the moon).
+            m_moonPos = moonPos;
+            m_glints = addFx("fx_moon_glints", {0.0f, 0.03f, 10.0f}, glints);
+        }
+        // Mist over the bay: big, faint, slowly drifting veils lit by the lamps.
+        {
+            ParticleEmitter mist;
+            mist.shape = EmitterShape::Box;
+            mist.boxSize = vec3(60.0f, 1.2f, 22.0f);
+            mist.direction = vec3(1.0f, 0.0f, 0.15f);
+            mist.angle = 25.0f;
+            mist.speed = {0.25f, 0.6f};
+            mist.rate = 3.5f;
+            mist.lifetime = {14.0f, 22.0f};
+            mist.maxParticles = 120;
+            mist.duration = 20.0f;
+            mist.prewarm = true;
+            mist.size = {5.0f, 9.0f};
+            mist.angularVelocity = {-4.0f, 4.0f};
+            mist.sizeOverLife = FloatCurve{{0.0f, 0.6f}, {1.0f, 1.3f}};
+            mist.colorOverLife = ColorGradient{{0.0f, vec4(0.55f, 0.62f, 0.8f, 0.0f)},
+                                               {0.3f, vec4(0.55f, 0.62f, 0.8f, 0.16f)},
+                                               {0.7f, vec4(0.55f, 0.62f, 0.8f, 0.12f)},
+                                               {1.0f, vec4(0.55f, 0.62f, 0.8f, 0.0f)}};
+            mist.blend = ParticleBlend::Alpha;
+            mist.lit = 0.85f;
+            mist.softness = 1.5f;
+            mist.seed = 5;
+            m_mist = addFx("fx_mist", {-6.0f, 0.6f, 12.0f}, mist);
+        }
+        // Glow motes, one emitter per lamp tier (its own colour); updateEffects moves each to
+        // the lamp that lets a mote go, one mote per emitter and frame at most.
+        const vec4 moteColors[kTiers + 1] = {vec4(1.0f),
+                                             vec4(1.0f, 0.62f, 0.25f, 1.0f), vec4(1.0f, 0.78f, 0.4f, 1.0f),
+                                             vec4(1.0f, 0.7f, 0.35f, 1.0f),  vec4(1.0f, 0.82f, 0.5f, 1.0f),
+                                             vec4(1.0f, 0.55f, 0.35f, 1.0f), vec4(1.0f, 0.5f, 0.2f, 1.0f),
+                                             vec4(1.0f, 0.95f, 0.8f, 1.0f),  vec4(1.0f, 0.88f, 0.65f, 1.0f)};
+        for (int t = 1; t <= kTiers; ++t) {
+            ParticleEmitter m;
+            m.shape = EmitterShape::Sphere;
+            m.radius = 0.12f;
+            m.speed = {0.05f, 0.2f};
+            m.gravity = -0.035f; // they rise, faster as they go
+            m.drag = 0.15f;
+            m.rate = 0.0f;
+            m.lifetime = {3.0f, 5.0f};
+            m.maxParticles = 160;
+            m.size = {0.18f, 0.3f};
+            m.sizeOverLife = FloatCurve{{0.0f, 0.3f}, {0.15f, 1.2f}, {0.6f, 0.9f}, {1.0f, 0.0f}};
+            const vec4 c = moteColors[t];
+            m.colorOverLife = ColorGradient{{0.0f, vec4(1.0f, 0.95f, 0.8f, 1.0f)}, {0.25f, c}, {0.8f, vec4(vec3(c), 0.7f)},
+                                            {1.0f, vec4(vec3(c), 0.0f)}};
+            m.intensity = 20.0f;
+            m.softness = 0.0f;
+            m.seed = 100 + t;
+            if (t == kTiers) { // the Star Kiln fires its sparks at the sky
+                m.shape = EmitterShape::Point;
+                m.direction = vec3(0.15f, 1.0f, 0.1f);
+                m.angle = 12.0f;
+                m.speed = {7.0f, 11.0f};
+                m.gravity = 0.05f;
+                m.drag = 0.05f;
+                m.lifetime = {2.0f, 3.2f};
+                m.size = {0.08f, 0.14f};
+                m.renderMode = ParticleRenderMode::Stretched;
+                m.stretch = 0.08f;
+                m.intensity = 14.0f;
+            }
+            char nm[32];
+            std::snprintf(nm, sizeof(nm), "fx_motes_%d", t);
+            m_moteFx[t] = addFx(nm, {0.0f, -50.0f, 0.0f}, m);
+        }
+        // Sparks where a lamp lights: a few emitters taken in turn (see burstAt).
+        for (int i = 0; i < 6; ++i) {
+            ParticleEmitter sp = ParticleEmitter::preset("sparks");
+            sp.rate = 0.0f;
+            sp.burstCount = 0;
+            sp.speed = {1.0f, 2.6f};
+            sp.angle = 70.0f;
+            sp.gravity = 0.6f;
+            sp.size = {0.02f, 0.035f};
+            sp.lifetime = {0.4f, 0.9f};
+            sp.maxParticles = 64;
+            sp.seed = 200 + i;
+            m_bursts.push_back({addFx("fx_lamp_sparks", {0.0f, -50.0f, 0.0f}, sp)});
+        }
+        // A struck match: a spray of sparks with the flash on the quay.
+        {
+            ParticleEmitter sp = ParticleEmitter::preset("sparks");
+            sp.rate = 0.0f;
+            sp.burstCount = 0;
+            sp.maxParticles = 300;
+            sp.speed = {2.0f, 5.0f};
+            sp.angle = 50.0f;
+            sp.seed = 300;
+            const vec3 at = world().get<Transform>(m_flash).position;
+            m_strikeFx = addFx("fx_strike", at + vec3(0.0f, -0.4f, 0.0f), sp);
+        }
+        // Dawn: the night's embers rise off the whole quay.
+        {
+            ParticleEmitter em;
+            em.shape = EmitterShape::Box;
+            em.boxSize = vec3(28.0f, 3.0f, 5.0f);
+            em.direction = vec3(0.0f, 1.0f, 0.0f);
+            em.angle = 30.0f;
+            em.speed = {0.6f, 2.0f};
+            em.gravity = -0.06f;
+            em.drag = 0.1f;
+            em.rate = 0.0f;
+            em.lifetime = {3.0f, 6.0f};
+            em.maxParticles = 400;
+            em.size = {0.06f, 0.14f};
+            em.sizeOverLife = FloatCurve{{0.0f, 1.0f}, {1.0f, 0.2f}};
+            em.colorOverLife = ColorGradient{{0.0f, vec4(1.0f, 0.75f, 0.4f, 1.0f)}, {0.5f, vec4(1.0f, 0.45f, 0.2f, 1.0f)},
+                                             {1.0f, vec4(0.8f, 0.2f, 0.1f, 0.0f)}};
+            em.intensity = 10.0f;
+            em.softness = 0.0f;
+            em.seed = 400;
+            m_dawnFx = addFx("fx_dawn_embers", {-4.0f, 2.5f, -0.5f}, em);
+        }
+        // The lamplighter's wisp (the auto-buyer): a small lantern light with a trail.
+        {
+            Material m = mat(0xe6f6ff);
+            m.unlit = true;
+            m.castShadows = false;
+            m.emissive = color::hex(0xbfe6ff); // a cool white, apart from the amber lamps
+            m.emissiveIntensity = 0.0f;
+            m_wispPos = vec3(-12.0f, 4.6f, 2.4f);
+            m_wisp = world().create(Transform{m_wispPos, quat(1, 0, 0, 0), vec3(0.28f)}, "wisp");
+            world().add<MeshRenderer>(m_wisp, r.meshes().get("sphere"), m);
+            world().get<MeshRenderer>(m_wisp).visible = false;
+            PointLightComponent pl;
+            pl.color = color::hex(0xcfe8ff);
+            pl.intensity = 0.0f;
+            pl.radius = 6.0f;
+            pl.enabled = false;
+            pl.castShadows = false;
+            pl.volumetric = 1.5f;
+            world().add<PointLightComponent>(m_wisp, pl);
+            ParticleEmitter trail;
+            trail.shape = EmitterShape::Sphere;
+            trail.radius = 0.08f;
+            trail.speed = {0.02f, 0.15f};
+            trail.gravity = -0.01f;
+            trail.rate = 0.0f;
+            trail.lifetime = {0.6f, 1.4f};
+            trail.maxParticles = 120;
+            trail.size = {0.06f, 0.12f};
+            trail.sizeOverLife = FloatCurve{{0.0f, 1.0f}, {1.0f, 0.0f}};
+            trail.colorOverLife = ColorGradient{{0.0f, vec4(0.9f, 0.97f, 1.0f, 1.0f)}, {1.0f, vec4(0.45f, 0.65f, 1.0f, 0.0f)}};
+            trail.intensity = 8.0f;
+            trail.softness = 0.0f;
+            trail.seed = 500;
+            world().add<ParticleEmitter>(m_wisp, trail);
+        }
+    }
+
+    // Sparks at `pos`: an emitter from the pool is moved there this frame and bursts on
+    // the next, so the burst starts where the lamp is (not along the jump).
+    void burstAt(vec3 pos, int count) {
+        if (m_bursts.empty()) return;
+        Burst& b = m_bursts[m_nextBurst];
+        m_nextBurst = (m_nextBurst + 1) % m_bursts.size();
+        if (auto* t = world().tryGet<Transform>(b.e)) t->position = pos;
+        b.pending = count;
+    }
+
+    vec3 lampPos(const Lamp& l) {
+        if (l.light != entt::null)
+            if (const auto* t = world().tryGet<Transform>(l.light)) return t->position;
+        return l.pivot + vec3(0.0f, 0.15f, 0.0f);
+    }
+
+    void updateEffects(float dt) {
+        for (Burst& b : m_bursts) {
+            if (b.pending > 0 && b.waited)
+                if (auto* fx = world().tryGet<ParticleEmitter>(b.e)) fx->emit(b.pending), b.pending = 0;
+            b.waited = b.pending > 0;
+        }
+        // Lamps that started to light this frame (updateLamps marks them) throw sparks and,
+        // with the auto-buyer on, call the wisp over.
+        for (size_t i : m_justLit) {
+            const Lamp& l = m_lamps[i];
+            if (l.motes) burstAt(lampPos(l), 14);
+            if (m_auto && l.motes && lampPos(l).z > -8.0f) m_wispTarget = lampPos(l) + vec3(0.0f, 0.5f, 0.35f), m_wispHold = 1.2f;
+        }
+        m_justLit.clear();
+
+        // Glow motes: each tier lets go about sqrt(lit lamps) * a little a second, more for
+        // the higher tiers, from a lit lamp picked at random (which brightens as it does).
+        if (m_lampsByTier[1].empty())
+            for (size_t i = 0; i < m_lamps.size(); ++i)
+                if (m_lamps[i].motes) m_lampsByTier[m_lamps[i].tier].push_back(i);
+        for (int t = 1; t <= kTiers; ++t) {
+            int lit = 0;
+            for (size_t i : m_lampsByTier[t]) lit += m_lamps[i].level > 0.95f ? 1 : 0;
+            if (lit == 0) {
+                m_moteAcc[t] = 0.0f;
+                continue;
+            }
+            const float perSecond = (t == kTiers ? 0.6f : 0.8f + 0.1f * static_cast<float>(t)) * std::sqrt(static_cast<float>(lit));
+            m_moteAcc[t] = std::min(m_moteAcc[t] + perSecond * dt, 3.0f);
+            if (m_moteAcc[t] < 1.0f) continue;
+            // a random lit lamp of the tier
+            m_moteSeed = m_moteSeed * 1664525u + 1013904223u;
+            int pick = static_cast<int>((m_moteSeed >> 8) % static_cast<u32>(lit));
+            for (size_t i : m_lampsByTier[t]) {
+                Lamp& l = m_lamps[i];
+                if (l.level <= 0.95f || pick-- > 0) continue;
+                if (auto* tr = world().tryGet<Transform>(m_moteFx[t])) tr->position = lampPos(l);
+                if (auto* fx = world().tryGet<ParticleEmitter>(m_moteFx[t])) fx->emit(1);
+                l.pulse = 1.0f;
+                m_moteAcc[t] -= 1.0f;
+                break;
+            }
+        }
+
+        // The wisp: fades in while the auto-buyer is on, drifts along the quay between the
+        // street lamps and darts to each lamp the auto-buyer lights.
+        m_wispLevel = std::clamp(m_wispLevel + (m_auto ? dt : -dt) * 0.8f, 0.0f, 1.0f);
+        if (m_wispHold > 0.0f) {
+            m_wispHold -= dt;
+        } else {
+            m_wispWander += dt * 0.12f;
+            m_wispTarget = vec3(-4.0f + 9.5f * std::sin(m_wispWander), 4.6f + 0.5f * std::sin(m_wispWander * 3.1f),
+                                2.4f + 0.6f * std::cos(m_wispWander * 1.7f));
+        }
+        const vec3 toTarget = m_wispTarget - m_wispPos;
+        m_wispVel += (toTarget * 6.0f - m_wispVel * 3.2f) * dt; // a soft spring
+        m_wispPos += m_wispVel * dt;
+        const vec3 hover = vec3(0.0f, 0.08f * std::sin(m_time * 2.3f), 0.0f);
+        if (auto* t = world().tryGet<Transform>(m_wisp)) t->position = m_wispPos + hover;
+        const float w = m_wispLevel;
+        if (auto* mr = world().tryGet<MeshRenderer>(m_wisp)) {
+            mr->visible = w > 0.01f;
+            mr->material.emissiveIntensity = 40.0f * w * (0.9f + 0.1f * std::sin(m_time * 13.0f));
+        }
+        if (auto* pl = world().tryGet<PointLightComponent>(m_wisp)) {
+            pl->enabled = w > 0.01f;
+            pl->intensity = 4.0f * w;
+        }
+        if (auto* fx = world().tryGet<ParticleEmitter>(m_wisp)) fx->rate = 70.0f * w;
+
+        // The moon's glitter: a column on the water from below the camera towards the
+        // moon's mirror image, starting a few metres out from the quay.
+        if (auto* t = world().tryGet<Transform>(m_glints)) {
+            const vec3 cam = camera.position;
+            const vec3 mirror{m_moonPos.x, -m_moonPos.y, m_moonPos.z};
+            const vec2 along = glm::normalize(vec2(mirror.x - cam.x, mirror.z - cam.z));
+            const float t0 = cam.y / std::max(cam.y - mirror.y, 1e-3f); // where the line meets the water
+            const vec3 hit = cam + (mirror - cam) * t0;
+            // The column runs from near the camera's foot towards the hit point and beyond;
+            // keep its middle in front of the quay (z > 4).
+            vec3 mid = hit - vec3(along.x, 0.0f, along.y) * 4.0f;
+            if (mid.z < 6.0f) mid += vec3(along.x, 0.0f, along.y) * ((6.0f - mid.z) / std::min(along.y, -0.2f));
+            t->position = vec3(mid.x, 0.03f, mid.z);
+            t->rotation = glm::angleAxis(std::atan2(along.x, along.y), vec3(0, 1, 0));
+        }
+        // Dawn washes the moon and the stars out for a moment.
+        const float night = 1.0f - m_pale;
+        if (auto* mr = world().tryGet<MeshRenderer>(m_moon)) mr->material.emissiveIntensity = 60.0f * (0.25f + 0.75f * night);
+        if (auto* fx = world().tryGet<ParticleEmitter>(m_stars)) fx->intensity = 30.0f * night;
+        if (auto* fx = world().tryGet<ParticleEmitter>(m_glints)) fx->intensity = 10.0f * night;
+    }
+
     // ---------------------------------------------------------------- per frame
-    void updateCamera() {
-        // A slow drift around the harbour with a gentle bob, framed so the diorama (the
-        // lighthouse rock on the left to the pier's beacon on the right) fills the part of
-        // the screen left of the game's side panel, whatever the window's shape: the camera
-        // slides right to put the harbour in the middle of that part, and backs off when it
-        // is narrow (4:3, small windows) so the whole quay stays in view.
+    void updateCamera(float dt) {
+        // The harbour is the stage: it fills the part of the screen left of the side panel
+        // (the UI node "stage"; all of it when the panel is folded away), whatever the
+        // window's shape. The camera slides right to put the harbour in the middle of the
+        // stage and backs off when the stage is narrow (4:3, small windows) so the whole
+        // quay stays in view; it eases into a new framing when the panel folds or unfolds.
+        // On top: a slow drift around the harbour, a gentle bob, and a lean towards the
+        // mouse while it is over the stage (a little parallax, so the diorama feels near).
         const Window& win = app().window();
         const vec2 screen(static_cast<float>(std::max(1, win.width())), static_cast<float>(std::max(1, win.height())));
-        const float fov = math::radians(46.0f);
+        const float fov = math::radians(44.0f);
         const float tanH = std::tan(fov * 0.5f) * (screen.x / screen.y); // half the view's width at 1 m
-        float freeFrac = 0.57f;                                          // of the width, left of the panel
+        float stageFrac = 0.65f;                                         // of the width
         if (hasUi()) {
-            if (const UiNode* side = ui().root().find("side"); side && side->screenRect().size.x > 0.0f)
-                freeFrac = std::clamp((side->screenRect().pos.x - 8.0f) / screen.x, 0.3f, 1.0f);
+            if (const UiNode* stage = ui().root().find("stage"); stage && stage->screenRect().size.x > 0.0f)
+                stageFrac = std::clamp(stage->screenRect().size.x / screen.x, 0.3f, 1.0f);
         }
-        // The harbour wants ~0.43 of the view's half-width at 38 m (the 16:9 framing it
-        // was composed for); keep that share of the free part.
-        const float fit = 0.57f * 0.755f / (freeFrac * tanH);
+        const float ease = 1.0f - std::exp(-dt * 3.5f);
+        m_stageFrac = m_stageFrac < 0.0f ? stageFrac : m_stageFrac + (stageFrac - m_stageFrac) * ease;
+
+        float mx = 0.0f, my = 0.0f;
+        SDL_GetMouseState(&mx, &my);
+        vec2 lean(0.0f);
+        if (mx > 0.0f && mx < screen.x * m_stageFrac && my > 0.0f && my < screen.y)
+            lean = vec2(mx / (screen.x * m_stageFrac), my / screen.y) * 2.0f - 1.0f;
+        m_lean += (lean - m_lean) * (1.0f - std::exp(-dt * 1.5f));
+
+        // The harbour (lighthouse rock to the pier's beacon) wants ~0.40 of the view's
+        // half-width at 38 m in a 16:9 window; keep that share of the stage.
+        const float fit = 0.57f * 0.76f / (m_stageFrac * tanH);
         const float dist = 38.0f * std::clamp(fit, 0.85f, 1.9f);
-        const float yaw = math::radians(-6.0f + 5.0f * std::sin(m_time * 0.045f));
+        const float yaw = math::radians(-6.0f + 5.0f * std::sin(m_time * 0.045f) + 3.0f * m_lean.x);
         const float bob = 0.2f * std::sin(m_time * 0.31f);
-        const vec3 pivot{-4.5f, 2.0f, -1.0f};
-        camera.position = pivot + vec3(std::sin(yaw) * dist, 9.0f * dist / 38.0f + bob, std::cos(yaw) * dist);
+        const vec3 pivot{-4.5f, 2.2f, -1.0f};
+        const float height = (7.2f - 1.6f * m_lean.y) * dist / 38.0f;
+        camera.position = pivot + vec3(std::sin(yaw) * dist, height + bob, std::cos(yaw) * dist);
         camera.fovY = fov;
         camera.lookAt(pivot);
-        // Slide right so the pivot lands in the middle of the free part (NDC x = freeFrac - 1).
-        const vec3 shift = camera.right() * ((1.0f - freeFrac) * tanH * dist);
+        // Slide right so the pivot lands in the middle of the stage (NDC x = stageFrac - 1).
+        const vec3 shift = camera.right() * ((1.0f - m_stageFrac) * tanH * dist);
         camera.position += shift;
         camera.lookAt(pivot + shift + vec3(0.0f, 0.1f * std::sin(m_time * 0.2f), 0.0f));
     }
@@ -933,13 +1304,17 @@ private:
         m_lampHush = std::max(0.0f, m_lampHush - dt);
         for (Lamp& l : m_lamps) {
             const float target = l.slot < lit[l.tier] ? 1.0f : 0.0f;
-            if (target > 0.0f && l.level <= 0.0f) lampSound(l);
+            if (target > 0.0f && l.level <= 0.0f) {
+                lampSound(l);
+                if (m_lampHush <= 0.0f) m_justLit.push_back(static_cast<size_t>(&l - m_lamps.data()));
+            }
             // Lamps light one after another (staggered), fade out quicker.
             const float speed = target > l.level ? 1.2f : 2.5f;
             l.level = target > l.level ? std::min(target, l.level + dt * speed) : std::max(target, l.level - dt * speed);
             const float flick = 1.0f - l.flicker * 0.35f * (0.5f + 0.5f * std::sin(m_time * 11.0f + l.phase) *
                                                                        std::sin(m_time * 7.3f + l.phase * 2.1f));
-            const float k = l.level * flick;
+            l.pulse = std::max(0.0f, l.pulse - dt * 2.2f);
+            const float k = l.level * flick * (1.0f + 0.9f * l.pulse);
             if (auto* mr = world().tryGet<MeshRenderer>(l.glow)) {
                 mr->material.emissive = l.glowColor;
                 mr->material.emissiveIntensity = l.glowIntensity * k;
@@ -1003,6 +1378,7 @@ private:
                 app().audio().fadeAmbienceTo(kAmbienceVolume, 4.0f);
             }
         }
+        m_pale = pale;
         const float night = 0.5f + 0.03f * static_cast<float>(std::min(dawns, 10));
         environment.ambientIntensity = glm::mix(night, 1.6f, pale);
         environment.ambient = glm::mix(color::hex(0x121a30), color::hex(0x8a7f9a), pale);
@@ -1013,6 +1389,28 @@ private:
 
     Options m_opt;
     std::vector<Lamp> m_lamps;
+    // Effects (buildEffects / updateEffects).
+    Entity m_moon = entt::null, m_moonHalo = entt::null, m_stars = entt::null, m_glints = entt::null;
+    Entity m_mist = entt::null, m_strikeFx = entt::null, m_dawnFx = entt::null, m_wisp = entt::null;
+    Entity m_moteFx[kTiers + 1] = {};
+    float m_moteAcc[kTiers + 1] = {};
+    std::vector<size_t> m_lampsByTier[kTiers + 1]; // lamps that release motes, per tier
+    u32 m_moteSeed = 777u;
+    struct Burst {
+        Entity e = entt::null;
+        int pending = 0;
+        bool waited = false; // moved last frame: burst now
+    };
+    std::vector<Burst> m_bursts;
+    size_t m_nextBurst = 0;
+    std::vector<size_t> m_justLit; // lamps that started to light this frame
+    bool m_auto = false;           // the auto-buyer is on (lamplit.view "auto")
+    vec3 m_wispPos{0.0f}, m_wispVel{0.0f}, m_wispTarget{-4.0f, 4.6f, 2.4f};
+    float m_wispLevel = 0.0f, m_wispHold = 0.0f, m_wispWander = 0.0f;
+    float m_pale = 0.0f;           // Dawn's pale sky, 0..1
+    vec3 m_moonPos{0.0f};
+    float m_stageFrac = -1.0f;     // the stage's share of the width, eased (updateCamera)
+    vec2 m_lean{0.0f};             // camera lean towards the mouse
     std::vector<Placed> m_floats; // boats and buoys: bob on the water
     std::unordered_map<std::string, ModelRef> m_models;
     int m_slotCount[kTiers + 1] = {};

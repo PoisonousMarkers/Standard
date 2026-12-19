@@ -31,6 +31,22 @@ function Actions.selectTab(name)
     View.refresh(true)
 end
 
+-- Folds the side panel away (the harbour takes the whole screen; the camera follows the
+-- stage's width) or brings it back.
+Kit.panelShown = true
+function Actions.togglePanel()
+    local UI = Kit.UI
+    Kit.panelShown = not Kit.panelShown
+    if Kit.panelShown then
+        UI.sideWrap:show("slideLeft", 0.22)
+    else
+        UI.sideWrap:hide("slideRight", 0.22)
+    end
+    UI.panelToggle:setText(if Kit.panelShown then "\u{203A}" else "\u{2039}")
+    UI.panelToggle:set({ tooltip = if Kit.panelShown then "Hide the panel and watch the harbour (H)" else "Show the panel (H)" })
+    Sound.play("tab")
+end
+
 function Actions.setBuyMode(n)
     store.S.buyMode = n
     Kit.highlight("mode_", Actions.BUY_MODES, n)

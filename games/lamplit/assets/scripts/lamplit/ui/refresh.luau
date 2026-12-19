@@ -34,6 +34,7 @@ local function lamps(rate, em)
         if silhouette then
             setText("name_" .. i, "???")
             setText("owned_" .. i, "")
+            setText("share_" .. i, "")
             setText("info_" .. i, "Light " .. Kit.withArticle(B.GEN[i - 1].name) .. " to see what waits in the dark.")
         elseif unlocked then
             local owned = S.owned[i]
@@ -44,11 +45,12 @@ local function lamps(rate, em)
             local tr = Econ.tierRate(i, owned, em)
             local share = ""
             if big.gt(rate, 0) and owned > 0 then
-                share = string.format("  ·  %d%%", math.floor((tr / rate):tonumber() * 100 + 0.5))
+                share = string.format("%d%% of Glow", math.floor((tr / rate):tonumber() * 100 + 0.5))
             end
             local msMult, nextAt, nextMult, prev = Econ.milestones(i, owned)
             local each = big(B.GEN[i].base_gps) * msMult * (m.genMult[i] * m.allMult) * em
-            setText("info_" .. i, "Each " .. N(each) .. "/s  ·  Total " .. N(tr) .. "/s" .. share)
+            setText("info_" .. i, "Each " .. N(each) .. "/s  ·  Total " .. N(tr) .. "/s")
+            setText("share_" .. i, share)
             UI["ms_" .. i]:setValue((owned - prev) / math.max(1, nextAt - prev))
             setText("msl_" .. i, "x" .. nextMult .. " at " .. A(nextAt) .. "  (" .. A(nextAt - owned) .. " to go)")
             local label = if S.buyMode == 0 then "Max " .. A(math.max(n, 1)) else "Buy x" .. n

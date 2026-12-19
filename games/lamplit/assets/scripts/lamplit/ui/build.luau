@@ -1,6 +1,8 @@
 -- LAMPLIT UI: builds the screen (the engine's retained UI, built once; ui/refresh.luau
--- fills it in). The HUD sits top left over the harbour, the Strike button bottom left and
--- the tabbed panel on the right; "While you were away" and confirmations are modal.
+-- fills it in). The harbour is the stage: most of the screen, framed by the UI around its
+-- edges. The Glow sits top centre over the sky, the Strike button bottom centre under the
+-- quay, and the tabbed panel (smoky glass, foldable with H or its edge button) on the
+-- right; "While you were away" and confirmations are modal.
 
 local B = require("scripts/lamplit/balance")
 local store = require("scripts/lamplit/store")
@@ -40,10 +42,10 @@ local function tierRow(i)
         id = "row_" .. i,
         direction = "row",
         align = "center",
-        gap = 14,
-        padding = { 12, 12, 14, 12 },
+        gap = 12,
+        padding = { 10, 10, 12, 10 },
         children = {
-            icon(g.id, 68, { id = "icon_" .. i }),
+            icon(g.id, 58, { id = "icon_" .. i }),
             W("node", {
                 width = "fill",
                 gap = 5,
@@ -53,19 +55,20 @@ local function tierRow(i)
                         align = "end",
                         gap = 10,
                         children = {
-                            W("label", { id = "name_" .. i, text = g.name, fontSize = 26, bold = true, width = "fill" }),
-                            W("label", { id = "owned_" .. i, text = "0", fontSize = 26, bold = true, color = C.amber }),
+                            W("label", { id = "name_" .. i, text = g.name, fontSize = 23, bold = true, width = "fill" }),
+                            W("label", { id = "share_" .. i, text = "", fontSize = 16, color = C.dim, tooltip = "Share of your Glow per second" }),
+                            W("label", { id = "owned_" .. i, text = "0", fontSize = 23, bold = true, color = C.amber }),
                         },
                     }),
-                    W("label", { id = "info_" .. i, text = "", fontSize = 19, color = C.dim }),
+                    W("label", { id = "info_" .. i, text = "", fontSize = 17, color = C.dim, width = "fill" }),
                     W("node", {
                         id = "msrow_" .. i,
                         direction = "row",
                         align = "center",
                         gap = 10,
                         children = {
-                            W("progress", { id = "ms_" .. i, width = "fill", height = 10 }),
-                            W("label", { id = "msl_" .. i, text = "", fontSize = 17, color = C.dim, width = 170, textAlign = "right" }),
+                            W("progress", { id = "ms_" .. i, width = "fill", height = 8 }),
+                            W("label", { id = "msl_" .. i, text = "", fontSize = 15, color = C.dim, width = 160, textAlign = "right" }),
                         },
                     }),
                 },
@@ -73,9 +76,9 @@ local function tierRow(i)
             W("button", {
                 id = "buy_" .. i,
                 text = "Buy",
-                width = 210,
-                height = 76,
-                fontSize = 20,
+                width = 176,
+                height = 70,
+                fontSize = 18,
                 padding = { 8, 6 },
                 tooltip = g.flavour,
                 onClick = function()
@@ -93,23 +96,23 @@ local function upgradeRow(u, ember)
         direction = "row",
         align = "center",
         gap = 14,
-        padding = { 12, 10, 12, 10 },
+        padding = { 10, 8, 10, 8 },
         children = {
-            icon(upgradeIcon(u, ember), 48),
+            icon(upgradeIcon(u, ember), 44),
             W("node", {
                 width = "fill",
                 gap = 3,
                 children = {
-                    W("label", { text = u.name, fontSize = 23, bold = true }),
-                    W("label", { text = u.description, fontSize = 18, color = C.dim }),
+                    W("label", { text = u.name, fontSize = 21, bold = true }),
+                    W("label", { text = u.description, fontSize = 16, color = C.dim, width = "fill" }),
                 },
             }),
             W("button", {
                 id = prefix .. "btn_" .. u.id,
                 text = "",
-                width = 200,
-                height = 58,
-                fontSize = 19,
+                width = 160,
+                height = 54,
+                fontSize = 18,
                 padding = { 8, 4 },
                 onClick = function()
                     Actions.buyUpgrade(u, ember)
@@ -136,18 +139,17 @@ local function tabButton(name, label, iconName)
         id = "tab_" .. name,
         text = "",
         width = "fill",
-        height = 54,
-        padding = { 6, 6 },
-        direction = "row",
+        height = 64,
+        padding = { 4, 6, 4, 4 },
         justify = "center",
         align = "center",
-        gap = 6,
+        gap = 2,
         onClick = function()
             Actions.clickTab(name)
         end,
         children = {
-            icon(iconName, 26),
-            W("label", { id = "tab_" .. name .. "_label", text = label, fontSize = 20, bold = true }),
+            icon(iconName, 28),
+            W("label", { id = "tab_" .. name .. "_label", text = label, fontSize = 16, bold = true }),
             -- Something new on the tab: an upgrade to buy, a Dawn worth calling.
             W("label", {
                 id = "tab_" .. name .. "_badge",
@@ -265,6 +267,7 @@ function Build.buildUi()
         old:remove()
     end
     Kit.reset()
+    Kit.panelShown = true
 
     local rows = {}
     for i = 1, B.NT do
@@ -284,98 +287,145 @@ function Build.buildUi()
         id = "lamplit",
         width = "100%",
         height = "100%",
+        direction = "row",
         children = {
-            -- Glow display, top left over the harbour.
-            W("panel", {
-                id = "hud",
-                anchor = "topleft",
-                offset = { 28, 26 },
-                padding = { 30, 18, 34, 22 },
-                minWidth = 560, -- room for the Glow to grow without the panel jumping
+            -- The stage: the part of the screen the harbour fills. Everything on it hugs the
+            -- edges (the Glow at the top, Strike at the bottom) so the middle stays the town's.
+            W("node", {
+                id = "stage",
+                width = "fill",
+                height = "100%",
                 children = {
+                    -- Night-blue fades behind the top and bottom UI, so the text reads over
+                    -- the lit harbour without a box around it.
+                    W("image", { image = "ui/shade_top.png", anchor = "topleft", width = "100%", height = 250, blocksInput = false }),
+                    W("image", { image = "ui/shade_bottom.png", anchor = "bottomleft", width = "100%", height = 210, blocksInput = false }),
                     W("node", {
-                        direction = "row",
-                        align = "center",
-                        gap = 12,
+                        id = "brand",
+                        anchor = "topleft",
+                        offset = { 30, 26 },
+                        gap = 2,
+                        blocksInput = false,
                         children = {
                             W("image", { image = "ui/logo.png", width = 150, height = 42, preserveAspect = true, blocksInput = false }),
-                            W("label", { text = "THE NIGHT HARBOUR", fontSize = 15, bold = true, color = C.faint, margin = { 0, 6, 0, 0 } }),
+                            W("label", { text = "THE NIGHT HARBOUR", fontSize = 14, bold = true, color = C.faint, margin = { 2, 0, 0, 0 } }),
                         },
                     }),
+                    -- Glow display, top centre over the sky.
                     W("node", {
-                        direction = "row",
+                        id = "hud",
+                        anchor = "top",
+                        offset = { 0, 18 },
                         align = "center",
-                        gap = 12,
-                        children = {
-                            icon("glow", 74),
-                            W("label", { id = "glow", text = "0", fontSize = 76, bold = true, color = C.amber }),
-                            W("label", { text = "Glow", fontSize = 28, color = C.amberSoft, margin = { 0, 22, 0, 0 } }),
-                        },
-                    }),
-                    W("label", { id = "rate", text = "", fontSize = 26, color = C.text, margin = { 86, 0, 0, 0 } }),
-                    W("node", {
-                        id = "embersRow",
-                        direction = "row",
-                        align = "center",
-                        gap = 8,
-                        margin = { 80, 6, 0, 0 },
-                        children = {
-                            icon("ember", 30),
-                            W("label", { id = "embersHud", text = "", fontSize = 20, color = C.ember }),
-                        },
-                    }),
-                    -- What to do next, for a new player (ui/refresh.luau: hint).
-                    W("label", { id = "hint", text = "", fontSize = 20, color = C.amberSoft, width = 496, margin = { 0, 12, 0, 0 }, visible = false }),
-                },
-            }),
-            -- Strike button, bottom left, with the "+X" that floats up from it (after it, so
-            -- it is drawn over it while it slides up).
-            W("button", {
-                id = "strike",
-                anchor = "bottomleft",
-                offset = { 28, -28 },
-                width = 420,
-                height = 112,
-                fontSize = 30,
-                text = "Strike a match",
-                tooltip = "Click, or press Space, to make Glow by hand.",
-                padding = { 96, 8, 20, 8 },
-                onClick = Actions.strike,
-                children = { icon("strike", 66, { anchor = "left", offset = { -74, 0 } }) },
-            }),
-            W("label", { id = "strikeFloat", anchor = "bottomleft", offset = { 64, -152 }, text = "", fontSize = 32, bold = true, color = C.amber, visible = false, blocksInput = false }),
-            W("label", {
-                id = "toast",
-                anchor = "bottomleft",
-                offset = { 470, -52 },
-                text = "",
-                fontSize = 22,
-                color = C.amberSoft,
-                background = "#0a1020e0",
-                borderColor = "#ffb34760",
-                borderWidth = 1,
-                radius = 10,
-                padding = { 16, 8 },
-                visible = false,
-                blocksInput = false,
-            }),
-            -- Side panel with the tabs.
-            W("node", {
-                anchor = "topright",
-                width = 820,
-                height = "100%",
-                padding = { 0, 24, 24, 24 },
-                children = {
-                    W("panel", {
-                        id = "side",
-                        width = "fill",
-                        height = "fill",
-                        padding = 18,
-                        gap = 14,
+                        blocksInput = false,
                         children = {
                             W("node", {
                                 direction = "row",
+                                align = "center",
+                                gap = 12,
+                                children = {
+                                    icon("glow", 66),
+                                    W("label", { id = "glow", text = "0", fontSize = 72, bold = true, color = C.amber }),
+                                    W("label", { text = "Glow", fontSize = 26, color = C.amberSoft, margin = { 0, 20, 0, 0 } }),
+                                },
+                            }),
+                            W("label", { id = "rate", text = "", fontSize = 24, color = C.text, textAlign = "center" }),
+                            W("node", {
+                                id = "embersRow",
+                                direction = "row",
+                                align = "center",
                                 gap = 8,
+                                margin = { 0, 6, 0, 0 },
+                                children = {
+                                    icon("ember", 28),
+                                    W("label", { id = "embersHud", text = "", fontSize = 19, color = C.ember }),
+                                },
+                            }),
+                            -- What to do next, for a new player (ui/refresh.luau: hint).
+                            W("label", {
+                                id = "hint",
+                                text = "",
+                                fontSize = 19,
+                                color = C.amberSoft,
+                                textAlign = "center",
+                                width = 600,
+                                margin = { 0, 10, 0, 0 },
+                                background = "#060a16a0",
+                                radius = 10,
+                                padding = { 14, 8 },
+                                visible = false,
+                            }),
+                        },
+                    }),
+                    W("label", {
+                        id = "toast",
+                        anchor = "topleft",
+                        offset = { 30, 112 },
+                        text = "",
+                        fontSize = 21,
+                        color = C.amberSoft,
+                        background = "#0a1020e0",
+                        borderColor = "#ffb34760",
+                        borderWidth = 1,
+                        radius = 10,
+                        padding = { 16, 8 },
+                        visible = false,
+                        blocksInput = false,
+                    }),
+                    -- Strike button, bottom centre under the quay, with the "+X" that floats
+                    -- up from it (after it, so it is drawn over it while it slides up).
+                    W("button", {
+                        id = "strike",
+                        anchor = "bottom",
+                        offset = { 0, -30 },
+                        width = 400,
+                        height = 104,
+                        fontSize = 29,
+                        text = "Strike a match",
+                        tooltip = "Click, or press Space, to make Glow by hand.",
+                        padding = { 92, 8, 20, 8 },
+                        onClick = Actions.strike,
+                        children = { icon("strike", 62, { anchor = "left", offset = { -72, 0 } }) },
+                    }),
+                    W("label", { id = "strikeFloat", anchor = "bottom", offset = { 0, -172 }, text = "", fontSize = 32, bold = true, color = C.amber, visible = false, blocksInput = false }),
+                    -- Folds the side panel away to watch the whole harbour (or H).
+                    W("button", {
+                        id = "panelToggle",
+                        anchor = "right",
+                        offset = { -10, 0 },
+                        width = 34,
+                        height = 110,
+                        fontSize = 26,
+                        padding = 0,
+                        text = "›",
+                        tooltip = "Hide the panel and watch the harbour (H)",
+                        onClick = function()
+                            Actions.togglePanel()
+                        end,
+                    }),
+                },
+            }),
+            -- Side panel with the tabs: narrower than the stage, smoky glass at its edge.
+            W("node", {
+                id = "sideWrap",
+                width = 680,
+                height = "100%",
+                padding = { 0, 20, 20, 20 },
+                children = {
+                    W("panel", {
+                        id = "side",
+                        image = "ui/panel_glass.png",
+                        slice = 32,
+                        sliceScale = 0.75,
+                        background = "#ffffffff",
+                        width = "fill",
+                        height = "fill",
+                        padding = 16,
+                        gap = 12,
+                        children = {
+                            W("node", {
+                                direction = "row",
+                                gap = 6,
                                 children = {
                                     tabButton("lamps", "Lamps", "street_lamp"),
                                     tabButton("upgrades", "Upgrades", "upgrades"),
@@ -569,7 +619,7 @@ function Build.buildUi()
                 "away",
                 W("panel", {
                     anchor = "center",
-                    offset = { -400, 0 },
+                    offset = { -340, 0 }, -- over the middle of the harbour, left of the panel
                     width = 640,
                     padding = { 40, 32 },
                     gap = 14,

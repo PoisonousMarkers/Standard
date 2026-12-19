@@ -199,6 +199,17 @@ local function play()
             tab("lamps")
             frames(90) -- let the new lamps fade in
             shot("05_lamps_mid")
+            -- H folds the panel away: the harbour takes the screen; H brings it back.
+            key("H", 40)
+            if Kit.UI.sideWrap:visible() then
+                problem("H didn't fold the side panel away")
+            end
+            frames(60) -- the camera eases into the wider framing
+            shot("05b_harbour_view")
+            click("panelToggle", 30)
+            if not Kit.UI.sideWrap:visible() then
+                problem("the panel's edge button didn't bring the panel back")
+            end
         end
         act()
     end
