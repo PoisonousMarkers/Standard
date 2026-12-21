@@ -44,11 +44,35 @@ void OrchardScene::setFlag(const std::string& f) {
 }
 
 SoundRef OrchardScene::sound(const std::string& path) {
-    auto it = m_sounds.find(path);
-    if (it != m_sounds.end()) return it->second;
-    SoundRef s = app().audio().loadCached("audio/" + path + ".ogg");
-    m_sounds[path] = s;
+    SoundRef& s = (*m_sounds)[path];
+    if (!s) s = app().audio().loadCached("audio/" + path + ".ogg");
     return s;
+}
+
+// Decoding a music track takes a few hundred milliseconds, so it never happens on the frame
+// that wants it.
+bool OrchardScene::soundReady(const std::string& path) {
+    const auto [it, fresh] = m_sounds->try_emplace(path);
+    if (!fresh) return it->second != nullptr;
+    auto decoded = std::make_shared<SoundRef>();
+    app().jobs().submit([decoded, file = assets::path("audio/" + path + ".ogg")] { *decoded = Audio::loadFile(file); },
+                        [decoded, path, sounds = m_sounds] {
+                            SoundRef& s = (*sounds)[path];
+                            if (!s) s = *decoded;
+                        });
+    return false;
+}
+
+void OrchardScene::preloadSounds() {
+    for (const char* folder : {"sfx", "ui", "hints", "burr", "ambience"}) {
+        int count = 0;
+        char** files = SDL_GlobDirectory((assets::root() + "audio/" + folder).c_str(), "*.ogg", 0, &count);
+        for (int i = 0; i < count; ++i) {
+            const std::string file = files[i];
+            soundReady(std::string(folder) + "/" + file.substr(0, file.size() - 4));
+        }
+        SDL_free(files);
+    }
 }
 
 std::vector<SoundRef> OrchardScene::takes(const std::string& stem, int count) {
@@ -106,7 +130,12 @@ void OrchardScene::onEnter() {
     pp.brushSize = 7.0f;
     pp.paperGrain = 0.35f;
 
+    preloadSounds();
     buildWorld();
+    // Reflections come from one spot above the yard. Following the camera would redraw the whole
+    // hill six times over in a single frame every three metres walked: a stutter at every step.
+    environment.probeFollowsCamera = false;
+    environment.probePosition = vec3(0.0f, ground(0.0f, 12.0f) + 5.0f, 12.0f);
     buildBurr();
     buildHints();
     buildHud();
@@ -263,7 +292,7 @@ void OrchardScene::fixedUpdate(float dt) {
         const float fwd = in.axis(SDL_SCANCODE_S, SDL_SCANCODE_W), side = in.axis(SDL_SCANCODE_A, SDL_SCANCODE_D);
         vec2 stick = in.leftStick();
         const vec3 f{-std::sin(m_yaw), 0.0f, -std::cos(m_yaw)}, r{std::cos(m_yaw), 0.0f, -std::sin(m_yaw)};
-        vec3 dir = f * (-fwd - stick.y) + r * (side + stick.x);
+        vec3 dir = f * (fwd - stick.y) + r * (side + stick.x);
         if (glm::length(dir) > 1.0f) dir = glm::normalize(dir);
         const bool run = in.held(SDL_SCANCODE_LSHIFT) || in.held(SDL_GAMEPAD_BUTTON_LEFT_STICK);
         float speed = run ? kRun : kWalk;
@@ -303,6 +332,7 @@ void OrchardScene::render(Renderer& renderer, float alpha) {
         camera.position = eye;
         camera.rotation = yawPitch(std::atan2(-d.x, -d.z), std::asin(std::clamp(d.y, -1.0f, 1.0f)));
     }
+    updateLods();
     updateHeldTool(0.0f);
     Scene::render(renderer, alpha);
 }
@@ -372,7 +402,8 @@ void OrchardScene::updateAim() {
     for (size_t i = 0; i < m_trees.size(); ++i) {
         const TreeSlot& s = m_trees[i];
         if (glm::distance(o, s.base) > (s.interactive ? 7.0f : 30.0f) * s.scale) continue;
-        const mat4 inv = glm::inverse(treeMatrix(s));
+        const mat4 toWorld = treeMatrix(s);
+        const mat4 inv = glm::inverse(toWorld);
         const vec3 lo = vec3(inv * vec4(o, 1.0f));
         const vec3 ld = glm::normalize(vec3(inv * vec4(d, 0.0f)));
         float t = 0.0f;
@@ -387,7 +418,7 @@ void OrchardScene::updateAim() {
         if (!s.interactive) continue;
         for (size_t f = 0; f < s.tree.fruit.size(); ++f) {
             if (s.tree.fruit[f].picked) continue;
-            const vec3 p = vec3(treeMatrix(s) * vec4(fruitPosition(s.tree, s.tree.fruit[f]), 1.0f));
+            const vec3 p = vec3(toWorld * vec4(fruitPosition(s.tree, s.tree.fruit[f]), 1.0f));
             float ft = 0.0f;
             if (raySphere(o, d, p, 0.09f, ft) && ft < best + 0.15f && ft < kReach + 0.4f) {
                 best = std::min(best, ft);
@@ -833,14 +864,14 @@ void OrchardScene::updateAudio(float /*dt*/) {
     }();
     // Ambience: the season's bed by day, the night bed after dark.
     const std::string amb = phase == Phase::Night || (phase == Phase::Evening && m_cal.phaseFraction() > 0.6f) ? "amb_night" : "amb_" + season;
-    if (amb != m_ambienceName && m_playing) {
+    if (amb != m_ambienceName && m_playing && soundReady("ambience/" + amb)) {
         m_ambienceName = amb;
         audio.playAmbience(sound("ambience/" + amb), 0.8f, 4.0f);
     }
     // Music: a track at dawn and again at evening, then it fades; none in the afternoon or at
     // night (board 08).
     const std::string cue = std::to_string(m_cal.day) + (phase == Phase::Dawn ? "dawn" : phase == Phase::Evening ? "evening" : "");
-    if ((phase == Phase::Dawn || phase == Phase::Evening) && cue != m_musicName && m_playing && !m_sleeping) {
+    if ((phase == Phase::Dawn || phase == Phase::Evening) && cue != m_musicName && m_playing && !m_sleeping && soundReady("music/mus_" + season)) {
         m_musicName = cue;
         audio.playMusic(sound("music/mus_" + season), 0.55f, 3.0f);
         m_musicPlaying = true;
@@ -1009,7 +1040,23 @@ void OrchardScene::runSelftest(float dt) {
         if (!ok) m_testFailed = true;
     };
     ++m_testStep;
+    const auto key = [](SDL_Scancode code, bool down) {
+        SDL_Event e{};
+        e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+        e.key.scancode = code;
+        e.key.key = SDL_GetKeyFromScancode(code, SDL_KMOD_NONE, false);
+        e.key.down = down;
+        SDL_PushEvent(&e);
+    };
     switch (m_testStep) {
+    case 1:
+        m_testFrom = m_body->feet();
+        key(SDL_SCANCODE_W, true);
+        break;
+    case 4:
+        check(glm::dot(m_body->feet() - m_testFrom, camera.forward()) > 0.01f, "W walks the way you are looking");
+        key(SDL_SCANCODE_W, false);
+        break;
     case 5: {
         check(m_trees.size() == 15, "the hill has ten row trees, the sapling and four Old Grove trees");
         check(!evaluateStructure(m_trees[static_cast<size_t>(m_chokedIndex)].tree).crossings.empty(), "the third tree starts choked");

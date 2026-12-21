@@ -55,6 +55,7 @@ struct TreeSlot {
     bool meshDirty = true;
     std::vector<Entity> clusters;   // leaf-card cluster models on the branch tips
     std::vector<Entity> sprays;     // blossom sprays beside them in bloom
+    int lod = 0, fruitLod = 0;      // which distance models the clusters and the fruit show
     Entity model = kNullEntity;     // a whole-tree model standing in for the meshes (the Old Grove)
     float pourGlow = 0.0f;       // darkened soil after watering (seconds)
 };
@@ -106,6 +107,10 @@ private:
     void buildLowerRows();
     void refreshDecor();
     ModelRef optionalModel(const std::string& file); // null if the file isn't there
+    // OrchardLod.cpp: lighter models for things further away.
+    void registerLods(const std::string& file, const ModelRef& full); // reads models/lod/<name>_lod1 and _lod2.glb
+    const ModelRef& lodModel(const ModelRef& full, int level) const;   // the full model where there is no lighter one
+    void updateLods();
     void updateClusters(TreeSlot& slot, float leaves, float droop, float blossom, const vec4& tint);
     void updateGlove(Entity tool, bool shown);
     void staticCollider(const vec3& centre, const vec3& half, float yawDeg, const char* name);
@@ -138,6 +143,8 @@ private:
     void playReal(const std::vector<SoundRef>& takes, const vec3& at, float volume = 1.0f);
     void playRealUi(const std::vector<SoundRef>& takes, float volume = 1.0f);
     SoundRef sound(const std::string& path);
+    bool soundReady(const std::string& path); // false while a worker is still decoding it (asks for it the first time)
+    void preloadSounds();
     std::vector<SoundRef> takes(const std::string& stem, int count);
     int dayOfYear() const { return m_cal.day % kDaysPerYear; }
 
@@ -183,6 +190,15 @@ private:
     ModelRef m_sprayModel, m_appleModel;
     std::array<ModelRef, 4> m_rowTreeModels{}; // whole trees for the lower rows, by season
     std::vector<Entity> m_rowTrees;
+    // A prop that stands still and has distance models (updateLods picks one).
+    struct LodProp {
+        Entity entity = kNullEntity;
+        vec3 position{0.0f};
+        ModelRef full;
+        int level = 0;
+    };
+    std::vector<LodProp> m_lodProps;
+    std::unordered_map<const Model*, std::array<ModelRef, 2>> m_lods; // full model -> lighter ones
     Entity m_glove = kNullEntity, m_gloveShears = kNullEntity, m_gloveCan = kNullEntity;
     bool m_gloveIsModel = false;
     std::array<Entity, 4> m_gloveParts{};
@@ -252,7 +268,8 @@ private:
     SoundRef m_ambience;
     std::string m_ambienceName, m_musicName;
     bool m_musicPlaying = false;
-    std::unordered_map<std::string, SoundRef> m_sounds;
+    // Decoded sounds by path; null while a worker is on it. Shared with those jobs, which may outlive the scene.
+    std::shared_ptr<std::unordered_map<std::string, SoundRef>> m_sounds = std::make_shared<std::unordered_map<std::string, SoundRef>>();
 
     // HUD.
     UiNode* m_hudTop = nullptr;
@@ -273,6 +290,7 @@ private:
     // Selftest.
     float m_testTime = 0.0f;
     int m_testStep = 0;
+    vec3 m_testFrom{0.0f};
     bool m_testFailed = false;
 };
 

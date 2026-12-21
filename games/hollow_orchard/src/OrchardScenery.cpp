@@ -203,6 +203,7 @@ void OrchardScene::buildLowerRows() {
             trunk.offset = {0, 0.8f, 0};
             world().add<CollisionShape>(e, trunk);
             m_rowTrees.push_back(e);
+            m_lodProps.push_back({e, p, m_rowTreeModels[0]});
         }
         return;
     }
@@ -242,7 +243,11 @@ void OrchardScene::refreshDecor() {
     if (!m_rowTrees.empty()) {
         const size_t s = static_cast<size_t>(m_cal.season());
         const ModelRef& model = m_rowTreeModels[s] ? m_rowTreeModels[s] : m_rowTreeModels[0];
-        for (Entity e : m_rowTrees) world().get<ModelRenderer>(e).model = model;
+        for (LodProp& p : m_lodProps)
+            if (std::find(m_rowTrees.begin(), m_rowTrees.end(), p.entity) != m_rowTrees.end()) {
+                p.full = model;
+                world().get<ModelRenderer>(p.entity).model = lodModel(model, p.level);
+            }
         return;
     }
     for (TreeSlot& s : m_decor) {

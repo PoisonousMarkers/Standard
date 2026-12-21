@@ -355,6 +355,7 @@ void Application::updateBenchmark(double frame) {
                 static_cast<double>(sorted.size()) * 1000.0 / total, static_cast<double>(slow) * 1000.0 / slowTotal, sorted[sorted.size() / 2],
                 sorted.size(), s.renderSize.x, s.renderSize.y, m_renderer->frameSize().x, m_renderer->frameSize().y, s.rayTracing ? "on" : "off",
                 s.dlss ? "on" : "off", s.rayReconstruction ? "on" : "off");
+        SD_INFO("  {} draws, {} instances, {} triangles", s.drawCalls, s.instances, s.triangles);
         for (const auto& [name, ms] : m_benchmarkPasses) SD_INFO("  {:<26}{:7.3f} ms", name, ms / static_cast<double>(m_benchmarkGpuFrames));
         m_running = false;
     } else if (m_benchmarkTime >= kWarmUp + m_config.benchmarkSeconds) {

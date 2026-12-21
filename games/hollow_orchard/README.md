@@ -37,6 +37,9 @@ J for the almanac, Esc to save and quit. F8 sleeps, F9 skips a season (testing).
 - `src/OrchardPlay.cpp` – player, tools, days and nights, environment, audio, selftest
 - `src/OrchardBurr.cpp`, `OrchardHints.cpp`, `OrchardHud.cpp`, `OrchardSave.cpp`
 - `tools/import_audio.py` – encodes the 48 kHz WAV set to Ogg Vorbis in `assets/audio/`
+- `tools/make_lods.py` – makes the distance models in `assets/models/lod/`; run it again after
+  changing a model it lists
+- `src/OrchardLod.cpp` – picks a full or a distance model for every tree, wall and apple
 
 Models come from the Hollow Orchard art set (`assets/models/`): leaf-card clusters, blossom
 sprays and apples hung on the simulated branches; whole trees for the lower rows and the Old

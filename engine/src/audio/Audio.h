@@ -159,7 +159,7 @@ public:
     // Like load(), but each path is read once and kept (failures too).
     SoundRef loadCached(const std::string& assetPath);
     // Load from an absolute path or one relative to the working directory.
-    SoundRef loadFile(const std::string& fullPath);
+    static SoundRef loadFile(const std::string& fullPath);
     // Wrap raw PCM data (for generated sounds).
     static SoundRef fromPcm(const SDL_AudioSpec& spec, std::vector<u8> data);
 

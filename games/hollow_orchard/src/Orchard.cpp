@@ -73,7 +73,9 @@ Entity OrchardScene::solidBox(const vec3& centre, const vec3& half, uint32_t col
 ModelRef OrchardScene::optionalModel(const std::string& file) {
     const std::string path = "models/" + file;
     if (!SDL_GetPathInfo((assets::root() + path).c_str(), nullptr)) return {};
-    return app().renderer().loadModel(path);
+    ModelRef model = app().renderer().loadModel(path);
+    registerLods(file, model);
+    return model;
 }
 
 Entity OrchardScene::placeModel(const std::string& file, const vec3& pos, float yawDeg, float scale, const char* name) {
@@ -83,6 +85,8 @@ Entity OrchardScene::placeModel(const std::string& file, const vec3& pos, float 
     if (!model) return kNullEntity;
     Entity e = world().create(Transform{pos, yawQuat(yawDeg), vec3(scale)}, name);
     world().add<ModelRenderer>(e, ModelRenderer{model});
+    registerLods(file, model);
+    if (m_lods.contains(model.get())) m_lodProps.push_back({e, pos, model});
     return e;
 }
 
@@ -387,6 +391,8 @@ void OrchardScene::buildOldGrove() {
         if (Entity model = placeModel("old_grove_apple.glb", vec3(0.0f), 0.0f, 1.0f / slot.scale, "Old Grove tree model"); model != kNullEntity) {
             world().setParent(model, slot.root, false);
             slot.model = model;
+            std::erase_if(m_lodProps, [&](const LodProp& p) { return p.entity == model; }); // placed in tree space
+            m_lodProps.push_back({model, p, world().get<ModelRenderer>(model).model});
         }
     }
 }
@@ -577,7 +583,7 @@ void OrchardScene::updateClusters(TreeSlot& slot, float leaves, float droop, flo
             world().setParent(e, slot.root, false);
             list.push_back(e);
         }
-        for (Entity e : list) world().get<ModelRenderer>(e).model = model;
+        for (Entity e : list) world().get<ModelRenderer>(e).model = lodModel(model, slot.lod);
     };
     const bool showLeaves = leaves > 0.01f;
     ensure(slot.clusters, showLeaves ? tipList.size() : 0, leafModel, "Leaf cluster");
@@ -626,7 +632,7 @@ void OrchardScene::syncFruit(TreeSlot& slot) {
             const float s = 1.35f / slot.scale;
             Entity e = world().create(Transform{fruitPosition(t, t.fruit[i]) - vec3(0.0f, 0.095f * s, 0.0f),
                                                 glm::angleAxis(t.fruit[i].angle, vec3(0, 1, 0)), vec3(s)});
-            world().add<ModelRenderer>(e, ModelRenderer{m_appleModel});
+            world().add<ModelRenderer>(e, ModelRenderer{lodModel(m_appleModel, slot.fruitLod)});
             world().setParent(e, slot.root, false);
             slot.fruit[i] = e;
             continue;
