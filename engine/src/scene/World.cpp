@@ -13,6 +13,12 @@
 namespace sd {
 
 namespace {
+// Where an entity was first drawn, and whether it has moved since (World::render).
+struct PaintRest {
+    mat4 at{1.0f};
+    bool moved = false;
+};
+
 
 vec3 colliderCenter(const Transform& t, const Collider& c) { return t.position + c.offset; }
 
@@ -278,15 +284,30 @@ void World::render(Renderer& renderer, float alpha) {
         return nullptr;
     };
 
+    // Brush strokes are laid out on the world, but on the mesh itself for whatever has moved
+    // since it was first drawn (and from then on, so its paint doesn't jump when it stops).
+    const bool painted = renderer.painterly();
+    auto carriesPaint = [&](Entity e, const mat4& at) {
+        if (!painted) return false;
+        PaintRest& rest = m_registry.get_or_emplace<PaintRest>(e, at, false);
+        for (int c = 0; c < 4 && !rest.moved; ++c) rest.moved = glm::any(glm::greaterThan(glm::abs(at[c] - rest.at[c]), vec4(1e-3f)));
+        return rest.moved;
+    };
+
     for (auto [e, t, mr] : m_registry.view<Transform, MeshRenderer>().each()) {
         if (!mr.visible || !mr.mesh || pendingDestroy(e)) continue;
-        if (const PaintLayer* paint = paintOf(e); paint && paint->loss > 0.0f) {
+        const mat4 world = interpolatedWorldMatrix(e, alpha);
+        const PaintLayer* paint = paintOf(e);
+        if (paint && paint->loss <= 0.0f) paint = nullptr;
+        const bool moves = carriesPaint(e, world);
+        if (paint || moves) {
             Material m = mr.material;
-            paint->apply(m);
-            renderer.drawMesh(*mr.mesh, interpolatedWorldMatrix(e, alpha), m);
+            if (paint) paint->apply(m);
+            m.paintMoves = moves;
+            renderer.drawMesh(*mr.mesh, world, m);
             continue;
         }
-        renderer.drawMesh(*mr.mesh, interpolatedWorldMatrix(e, alpha), mr.material);
+        renderer.drawMesh(*mr.mesh, world, mr.material);
     }
 
     for (auto [e, t, mr] : m_registry.view<Transform, ModelRenderer>().each()) {
@@ -303,10 +324,12 @@ void World::render(Renderer& renderer, float alpha) {
         }
         const PaintLayer* paint = paintOf(e);
         if (paint && paint->loss <= 0.0f) paint = nullptr;
+        const bool moves = carriesPaint(e, world);
         for (const ModelPart& part : mr.model->parts) {
             Material m = part.material;
             m.color *= mr.tint;
             if (paint) paint->apply(m);
+            m.paintMoves = moves;
             if (part.mesh->skinned()) renderer.drawSkinnedMesh(*part.mesh, world * part.transform, m, skin);
             else renderer.drawMesh(*part.mesh, world * part.transform, m);
         }

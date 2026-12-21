@@ -102,6 +102,9 @@ struct Material {
     float underGrid = 0.5f;         // 0 .. 1: a fine, perfectly regular grid on the bare surface
     vec3 seamColor{0.72f, 0.45f, 0.20f}; // sRGB glow along the edges of the flakes
     float seamGlow = 0.0f;          // HDR intensity of that glow (0 = none)
+    // The mesh moves: brush strokes are laid out on it instead of on the world it moves through.
+    // World::render sets it for entities that have moved; skinned meshes always count as moving.
+    bool paintMoves = false;
 };
 
 // The texture maps of a Material as scene files save them (MeshRenderer): JSON key, member, and
@@ -366,6 +369,8 @@ public:
     // Quality settings. Change any time; render targets are rebuilt as needed.
     RenderSettings& settings() { return m_settings; }
     const RenderSettings& settings() const { return m_settings; }
+    // The frame being drawn is painted (PostProcess::painterly); between beginFrame and endFrame.
+    bool painterly() const { return m_settings.painterly && m_env.post.painterly > 0.0f; }
     void setSettings(const RenderSettings& s) { m_settings = s; }
     // Changes the settings for the duration of every endFrame, whatever the game sets them to
     // (command line options). settings() keeps returning the game's.
@@ -515,7 +520,7 @@ private:
         vec4 surface;   // metallic, roughness, normalScale, occlusionStrength
         vec4 flags;     // x = has normal map, y = has metal/rough map, z = has AO map, w = has emissive map
         vec4 variation; // anti-tiling, macro variation, detail scale, detail strength
-        vec4 wet;       // wetness, puddles, puddle scale, unused
+        vec4 wet;       // wetness, puddles, puddle scale, 1 = the mesh moves (Material::paintMoves)
         vec4 paint;     // paint loss, flakes per metre, seed, grid on the bare surface
         vec4 under;     // linear colour under the paint, its roughness
         vec4 seam;      // linear glow along the flake edges * intensity, unused
@@ -547,6 +552,7 @@ private:
         bool castShadows;
         u32 firstJoint = kNotSkinned; // skinned batches hold exactly one instance
         bool paint = false;           // an instance has lost paint (the paint mask pass draws it)
+        bool moves = false;           // an instance carries its brush strokes along (so does that pass)
     };
 
     // The static and the skinned variant of one mesh pipeline (same state, other vertex shader).
@@ -631,11 +637,14 @@ private:
     void gatherRtInstances();
     RtFrame makeRtFrame() const;
     void passUpscale(SDL_GPUCommandBuffer* cmd);
-    void passTemporal(SDL_GPUCommandBuffer* cmd);
+    // What passTemporal does: fog composite and TAA in one, only the composite (FogToPost: into
+    // m_post), or only TAA on m_resolved (the painterly pass goes in between).
+    enum class Temporal { Full, FogOnly, FogToPost, Resolve };
+    void passTemporal(SDL_GPUCommandBuffer* cmd, Temporal part);
     void passCameraEffects(SDL_GPUCommandBuffer* cmd);
     bool painterlyActive() const;
     void passPaintMask(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
-    void passPainterly(SDL_GPUCommandBuffer* cmd);
+    void passPainterly(SDL_GPUCommandBuffer* cmd, const vec2& jitter);
     void passBloom(SDL_GPUCommandBuffer* cmd);
     void passExposure(SDL_GPUCommandBuffer* cmd);
     void passComposite(SDL_GPUCommandBuffer* cmd);
@@ -684,10 +693,13 @@ private:
     SDL_GPUGraphicsPipeline* m_taaPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_cameraFxPipeline = nullptr;
     // Painted storybook (PostProcess::painterly): the paint mask of meshes that lost paint,
-    // the structure tensor and the repaint.
+    // the structure tensor, the stroke directions, the flattened picture, the dabs and the repaint.
     SDL_GPUGraphicsPipeline* m_paintMaskPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_skinnedPaintMaskPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_paintTensorPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_paintGuidePipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_paintFlatPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_paintDabsPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_painterlyPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_dofCocPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_dofPrefilterPipeline = nullptr;
@@ -732,8 +744,12 @@ private:
     Target m_post;                   // after motion blur / DoF (render res, HDR)
     Target m_paintMask;              // render res: 1 where a mesh's paint has flaked off (cleared each painterly frame)
     Target m_paintTensor;            // half of m_post: structure tensor for the brush strokes
+    Target m_paintAnchor;            // render res: where on the mesh a pixel is, on moving meshes (w = 1)
+    Target m_paintGuide, m_paintFlat; // half of m_post: stroke directions; the flattened picture
+    Target m_paintDabs;              // half of m_post: which dab lies on top
     Target m_painted;                // m_post's size: the repainted picture
-    bool m_paintMaskDrawn = false;   // m_paintMask holds this frame's mask (else it reads as all painted)
+    bool m_paintBare = false;        // m_paintMask has something in it this frame
+    bool m_paintMoving = false;      // so has m_paintAnchor
     std::vector<Target> m_bloom;     // mip chain, half res and down
     std::vector<Target> m_lumChain;  // 64x64 -> 16 -> 4 -> 1 log luminance
     Target m_exposure[2];            // 1x1 adapted exposure, ping-pong
@@ -840,7 +856,7 @@ private:
     std::unique_ptr<Dlss> m_dlss;
     bool m_rayTracerTried = false, m_dlssTried = false, m_dlssFailed = false;
     bool m_rtOn = false, m_dlssOn = false, m_rrOn = false, m_gbufferOn = false; // this frame
-    bool m_builtGbuffer = false, m_builtDlss = false, m_builtRt = false; // what the targets were made for
+    bool m_builtGbuffer = false, m_builtDlss = false, m_builtRt = false, m_builtRr = false; // what the targets were made for
     // Normals, depth, albedo, emissive, motion (GBUFFER in shaders/mesh.frag.hlsl).
     static constexpr SDL_GPUTextureFormat kGbufferFormats[5] = {
         SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, SDL_GPU_TEXTUREFORMAT_R32_FLOAT, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB,
