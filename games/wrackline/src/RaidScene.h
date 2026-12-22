@@ -32,7 +32,7 @@ private:
     Sim& makeSim(u32 seed) override;
     void opened() override;
     bool restarts() const override { return false; } // what happens in a raid has happened
-    bool menuOpen() const override { return (m_page != Page::Play && m_page != Page::Ending) || m_bench.visible(); }
+    bool menuOpen() const override { return (m_page != Page::Play && m_page != Page::Ending) || benchPauses(); }
     void openMenu(bool mainMenu) override;
     void closeMenus() override;
     bool useTaken() const override { return !m_game->prompt().empty() || m_game->loot().target().type != Loot::Target::Type::None; }

@@ -22,6 +22,7 @@ struct Options {
     bool gadgets = false; // the gadgets, and the rules for what machines hear
     bool bench = false; // open the gun bench at once
     std::string mods;   // ids of gun mods to start with, with commas between
+    std::string swap;   // with bench: the part to put on at once
     bool panel = false; // F1 opens the slider panel (only said in the menu here)
 };
 extern int g_exitCode; // set by --selftest
@@ -42,7 +43,7 @@ public:
 
     // For the slider panel: the live values once they are loaded, and who has the mouse.
     virtual Tuning* tuning() { return m_sim ? &m_tuning : nullptr; }
-    virtual bool wantsMouse() const { return m_sim && !menuOpen(); }
+    virtual bool wantsMouse() const { return m_sim && !menuOpen() && !m_bench.visible(); }
 
 protected: // for scenes that add to this one
     virtual Sim& makeSim(u32 seed);  // builds the ground too
@@ -61,7 +62,8 @@ protected: // for scenes that add to this one
     virtual void openMenu(bool mainMenu);
     virtual void closeMenus();
     void takeMouse(); // the game has the devices again, without what was pressed on a page
-    virtual bool menuOpen() const { return m_mainMenu.visible() || m_pauseMenu.visible() || m_bench.visible(); }
+    virtual bool menuOpen() const { return m_mainMenu.visible() || m_pauseMenu.visible() || benchPauses(); }
+    bool benchPauses() const { return m_bench.visible() && m_bench.atBench(); } // away from the bench the game goes on
     void stepped();     // after a step: what happened is shown, what was pressed is used up
     virtual void draw(float alpha, float dt); // figure, tracers, camera
     virtual void updateHud(float dt);
@@ -89,6 +91,7 @@ protected: // for scenes that add to this one
     Menu m_mainMenu, m_pauseMenu;
     GunBench m_bench;
     GunParts m_parts;
+    float m_benchHealth = 0.0f; // when the page of the parts was opened
 
     PlayerInput m_input;
     u64 m_gathered = ~u64(0); // frame the devices were last read on

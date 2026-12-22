@@ -1,6 +1,7 @@
 #pragma once
 // The player and the three guns, posed in code from what the body and the gun are doing. Drawn
 // from their model files where there are any, else from boxes.
+#include "GunArt.h"
 #include "RobotModel.h"
 #include "Sim.h"
 
@@ -16,6 +17,8 @@ struct PlayerPose {
     float swapTime = 0.45f, sinceShot = 10.0f, dip = 0.0f;        // seconds, seconds, metres a landing pushes the view down
     int weapon = 0, nextWeapon = 0;
     std::array<bool, kWeaponCount> has{true, true, true}; // guns it doesn't have are not drawn
+    float change = 1.0f;             // progress of swapping a part of the gun in the hands; 1 = not doing it
+    GunSlot changing = GunSlot::Sight;
     float side = 1.0f;               // shoulder, -1..1
     vec3 slideDirection{0.0f, 0.0f, -1.0f}, rollDirection{0.0f, 0.0f, -1.0f};
     float roll = 0.0f, bandage = 1.0f; // progress; not using a bandage = 1
@@ -28,11 +31,13 @@ struct PlayerPose {
 // What the body and the gun are doing between two steps, as a pose.
 PlayerPose playerPose(const Sim& sim, float alpha);
 
-// Where a gun is drawn this frame, for the parts fitted to it (GunParts).
+// Where a gun is drawn this frame, for GunParts: from the space of its file to the world.
 struct GunFrame {
-    vec3 at{0.0f}, magazineAt{0.0f}; // the shoulder end; the barrel runs down -Z
-    quat turn{1.0f, 0.0f, 0.0f, 0.0f}, magazineTurn{1.0f, 0.0f, 0.0f, 0.0f};
-    float muzzle = 0.0f, opacity = 0.0f; // metres from `at` to the standard muzzle; 0 is not drawn
+    mat4 body{1.0f}, action{1.0f}, magazine{1.0f};
+    float opacity = 0.0f; // 0 is not drawn
+    float change = 1.0f;  // as in PlayerPose; 1 for a gun that is not in the hands
+    GunSlot changing = GunSlot::Sight;
+    vec3 carried{0.0f};   // how far from its slot the hand has the part that is swapped, in the world
 };
 
 class PlayerModel {
@@ -41,6 +46,7 @@ public:
     void pose(const PlayerPose& p, float dt); // every drawn frame
     void setVisible(bool visible);
     vec3 muzzle() const { return m_muzzle; }
+    void leaveGuns() { m_leaveGuns = true; } // something else draws them, by gunFrame()
     const GunFrame& gunFrame(int weapon) const { return m_gunFrames[static_cast<size_t>(weapon)]; }
 
 private:
@@ -48,6 +54,7 @@ private:
     std::shared_ptr<Impl> m;
     vec3 m_muzzle{0.0f};
     std::array<GunFrame, kWeaponCount> m_gunFrames{};
+    bool m_leaveGuns = false;
 };
 
 } // namespace wl

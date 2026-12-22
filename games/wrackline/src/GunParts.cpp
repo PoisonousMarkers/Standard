@@ -2,11 +2,6 @@
 
 namespace wl {
 
-namespace {
-// By slot, so a fitted part can be told from the gun and from the others.
-const vec3 kColours[kSlotCount] = {color::hex(0x3f5f7a), color::hex(0xb5782c), color::hex(0x2c2f33), color::hex(0x7a4f33)};
-} // namespace
-
 void buildGunBench(World& world, const Art& art, const vec3& at) {
     const auto box = [&](const vec3& lo, const vec3& hi, const vec3& colour, bool solid) {
         const vec3 size = hi - lo;
@@ -32,62 +27,64 @@ void buildGunBench(World& world, const Art& art, const vec3& at) {
     }
 }
 
-void GunParts::build(World& world, const Art& art) {
+void GunParts::build(World& world, const Art& art, PlayerModel& player) {
     m_world = &world;
-    if (!art.cube) return;
-    for (auto& gun : m_parts)
-        for (size_t s = 0; s < kSlotCount; ++s) {
-            Entity& e = gun[s];
-            e = world.create(Transform{});
-            world.add<NoInterpolation>(e);
-            Material m;
-            m.color = vec4(kColours[s], 1.0f);
-            m.roughness = 0.5f;
-            m.metallic = s == static_cast<size_t>(GunSlot::Stock) ? 0.0f : 0.4f;
-            world.add<MeshRenderer>(e, s == static_cast<size_t>(GunSlot::Barrel) ? art.cylinder : art.cube, m).visible = false;
-        }
+    m_art = art.gunArt;
+    if (!m_art) return;
+    player.leaveGuns();
+    for (auto& gun : m_drawn)
+        for (auto& cut : gun)
+            for (Entity& e : cut) {
+                e = world.create(Transform{});
+                world.add<NoInterpolation>(e);
+                world.add<MeshRenderer>(e, art.cube, Material{}).visible = false;
+            }
 }
 
 void GunParts::setVisible(bool visible) {
-    for (const auto& gun : m_parts)
-        for (const Entity e : gun)
-            if (e != kNullEntity && !visible) m_world->get<MeshRenderer>(e).visible = false;
+    if (visible) return;
+    for (const auto& gun : m_drawn)
+        for (const auto& cut : gun)
+            for (const Entity e : cut)
+                if (e != kNullEntity) m_world->get<MeshRenderer>(e).visible = false;
 }
 
 vec3 GunParts::muzzle(const PlayerModel& player, const GunLoadout& loadout, int gun) {
-    return player.muzzle() + player.gunFrame(gun).turn * vec3(0.0f, 0.0f, -loadout.muzzleAhead(gun));
+    return player.muzzle() + mat3(player.gunFrame(gun).body) * vec3(0.0f, 0.0f, -loadout.muzzleAhead(gun));
 }
 
-void GunParts::pose(const PlayerModel& player, const GunLoadout& loadout) {
-    if (!m_world) return;
+void GunParts::draw(size_t gun, size_t cut, const GunPieces& pieces, const mat4& at, float opacity) {
+    for (size_t i = 0; i < kMost; ++i) {
+        const Entity e = m_drawn[gun][cut][i];
+        MeshRenderer& r = m_world->get<MeshRenderer>(e);
+        r.visible = i < pieces.size() && opacity > 0.02f;
+        if (!r.visible) continue;
+        r.mesh = pieces[i].mesh;
+        r.material = pieces[i].material;
+        r.material.color.a *= opacity;
+        m_world->get<Transform>(e) = Transform::fromMatrix(at);
+    }
+}
+
+void GunParts::pose(const PlayerModel& player, const GunLoadout& loadout, const std::string& coming) {
+    if (!m_art || m_drawn[0][0][0] == kNullEntity) return;
     for (int g = 0; g < kWeaponCount; ++g) {
+        const size_t gun = static_cast<size_t>(g);
         const GunFrame& f = player.gunFrame(g);
+        draw(gun, kGunBody, m_art->guns[gun][kGunBody], f.body, f.opacity);
+        draw(gun, kGunAction, m_art->guns[gun][kGunAction], f.action, f.opacity);
         for (size_t s = 0; s < kSlotCount; ++s) {
-            const Entity e = m_parts[static_cast<size_t>(g)][s];
-            if (e == kNullEntity) continue;
             const GunSlot slot = static_cast<GunSlot>(s);
             const GunMod* mod = loadout.fitted(g, slot);
-            MeshRenderer& drawn = m_world->get<MeshRenderer>(e);
-            drawn.visible = mod && mod->size != vec3(0.0f) && f.opacity > 0.02f;
-            if (!drawn.visible) continue;
-            drawn.material.color.a = f.opacity;
-            Transform& t = m_world->get<Transform>(e);
-            const auto on = [&](const vec3& p) { return f.at + f.turn * p; };
-            t.rotation = f.turn;
-            t.scale = mod->size;
-            switch (slot) {
-            case GunSlot::Barrel: // its front end is the new muzzle; the tube stands along Y
-                t.position = on({0.0f, 0.0f, -(f.muzzle + mod->muzzle) + 0.5f * mod->size.z});
-                t.rotation = f.turn * glm::angleAxis(-0.5f * math::kPi, math::kRight);
-                t.scale = {mod->size.x, mod->size.z, mod->size.y};
-                break;
-            case GunSlot::Magazine: // comes out with the magazine
-                t.position = f.magazineAt + f.magazineTurn * vec3(0.0f, g == kScupper ? 0.0f : -0.35f * mod->size.y, 0.0f);
-                t.rotation = f.magazineTurn;
-                break;
-            case GunSlot::Sight: t.position = on(loadout.eye(g) + vec3(0.0f, 0.0f, -0.5f * mod->size.z)); break; // the eye is at its back
-            default: t.position = on({0.0f, -0.04f, 0.5f * mod->size.z - 0.12f}); break; // round the shoulder end
+            mat4 at = slot == GunSlot::Magazine ? f.magazine : f.body;
+            float opacity = f.opacity;
+            if (f.change < 1.0f && f.changing == slot) {
+                const PartSwap swap = partSwap(f.change);
+                if (swap.fresh) mod = loadout.catalog().find(coming);
+                at = glm::translate(mat4(1.0f), f.carried) * at;
+                if (swap.away > 0.93f) opacity = 0.0f; // in the pouch
             }
+            draw(gun, s, m_art->part(g, slot, mod), at * m_art->at(g, slot, mod), opacity);
         }
     }
 }

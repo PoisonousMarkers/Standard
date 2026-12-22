@@ -10,7 +10,8 @@
 //   --reel <folder> [--old] [--side]  the same short run every time, every picture of it saved there (ReelScene.h, tools/reel.sh)
 //   --tide [--tide-creeks] [--measure]  the tide on a grey 900 m test ground, by itself (TideScene.h; also takes --shot and --selftest)
 //   --locker N [--steps N]      a picture of the Locker's fight, played by the real rules and then held (1 to 9, LockerScene.h)
-//   --mods ID,ID                start with these gun mods fitted (the ids in gun_mods.json); --bench opens the gun bench at once
+//   --mods ID,ID                start with these gun mods fitted (the ids in gun_mods.json); --bench opens the gun bench at once,
+//                               and --swap ID then puts that one on
 //   --raid                      a raid on the grey ground instead of the yard (RaidScene.h); with --selftest, its own self-test
 //   --raid-shot N               a staged moment of a raid, 1..24; 13..19 are the seven sites from above
 //   --size W H                  window size
@@ -129,6 +130,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--side")) reelSide = true;
         else if (!std::strcmp(a, "--bench")) opt.bench = true;
         else if (!std::strcmp(a, "--mods") && more) opt.mods = argv[++i];
+        else if (!std::strcmp(a, "--swap") && more) opt.swap = argv[++i];
         else if (!std::strcmp(a, "--size") && i + 2 < argc) {
             cfg.window.width = std::atoi(argv[++i]);
             cfg.window.height = std::atoi(argv[++i]);
@@ -164,7 +166,7 @@ int main(int argc, char** argv) {
         tideOptions.selftest = opt.selftest;
         tideOptions.shot = opt.shot;
         if (tide) app.setScene(std::make_unique<wl::TideScene>(tideOptions));
-        else if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, steps, opt.pass02, view));
+        else if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, steps, opt.pass02, view, opt.mods, opt.swap));
         else if (!reel.empty()) app.setScene(std::make_unique<wl::ReelScene>(reel, reelOld, reelSide));
         else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
         else if (raid) app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{opt.selftest, raidShot, opt.panel}));

@@ -33,7 +33,7 @@ struct GunMod {
     std::vector<Change> changes;
     float muzzle = 0.0f;     // barrels: metres the muzzle moves ahead
     std::optional<vec3> eye; // sights: where the player looks through, in the gun's space (GunLine: grip at 0, barrel along -Z)
-    vec3 size{0.0f};         // of the plain shape that stands in for a model; metres, 0 draws none
+    std::string gain, cost;  // what it is good and bad for, in a few words
 };
 
 struct GunModCatalog {

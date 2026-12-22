@@ -315,7 +315,7 @@ void RaidScene::update(float dt) {
     if (m_options.selftest) selftestStep();
     read();
     const Input& in = app().input();
-    if (m_page == Page::Play && !menuOpen() && m_raidShot <= 0) {
+    if (m_page == Page::Play && !menuOpen() && !m_bench.visible() && m_raidShot <= 0) {
         m_skip |= in.pressed(SDL_SCANCODE_T);
         m_hurt |= in.pressed(SDL_SCANCODE_K);
     }
@@ -397,7 +397,7 @@ void RaidScene::updateHud(float dt) {
 }
 
 void RaidScene::render(Renderer& renderer, float alpha) {
-    if (menuOpen()) m_raidHud.setVisible(false);
+    if (menuOpen() || m_bench.visible()) m_raidHud.setVisible(false);
     PackScene::render(renderer, alpha);
 }
 
@@ -802,7 +802,7 @@ void RaidScene::selftestStep() {
         }
         if (m_sub == 3 && t == 4) tap(SDL_SCANCODE_G);
         if (m_sub == 3 && t > 4 && until(m_bench.visible(), "G opens the parts of the gun")) {
-            check(app().timeScale() == 0.0f, "and the raid waits meanwhile");
+            check(app().timeScale() == 1.0f, "and the raid goes on meanwhile");
             check(ui().root().find("bench/magazine/halyard_magazine_long") != nullptr && ui().root().find("bench/magazine/halyard_magazine_heavy") == nullptr, "it offers the part you have, and not the one you don't");
             m_sub = 4;
             m_phaseStart = m_frame;
@@ -810,6 +810,18 @@ void RaidScene::selftestStep() {
         }
         if (m_sub == 4 && t == 8) tap(SDL_SCANCODE_G);
         if (m_sub == 4 && t > 8 && until(!m_bench.visible(), "G closes it again")) {
+            m_sub = 5;
+            m_phaseStart = m_frame;
+            break;
+        }
+        if (m_sub == 5 && t == 4) tap(SDL_SCANCODE_G);
+        if (m_sub == 5 && t == 12) {
+            check(m_bench.visible(), "and G opens it once more");
+            m_hurt = true;
+        }
+        if (m_sub == 5 && t > 12 && until(!m_bench.visible(), "a hit closes it")) {
+            check(m_page == Page::Play && m_sim->alive(), "and you are back in the raid");
+            m_sim->setHealth(100.0f);
             m_foundWas = m_loot->pack.count("halyard_round");
             go(8);
         }

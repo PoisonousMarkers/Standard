@@ -21,7 +21,8 @@
  },
  "mods": [
   {"id": "halyard_barrel_long", "gun": "HALYARD", "slot": "barrel", "name": "Long barrel",
-   "muzzle": 0.18, "size": [0.034, 0.034, 0.24],
+   "gain": "Reaches further", "cost": "Slower to aim",
+   "muzzle": 0.18,
    "changes": [
     {"stat": "Full Damage To", "add": 20},
     {"stat": "Least Damage From", "add": 30},
@@ -31,7 +32,8 @@
     {"stat": "Weight", "add": 0.6}
    ]},
   {"id": "halyard_barrel_muffled", "gun": "HALYARD", "slot": "barrel", "name": "Muffled barrel",
-   "muzzle": 0.2, "size": [0.062, 0.062, 0.26],
+   "gain": "Much quieter", "cost": "Weak at long range",
+   "muzzle": 0.2,
    "changes": [
     {"stat": "Heard From", "mul": 0.6},
     {"stat": "Damage To Plates", "mul": 0.75},
@@ -40,7 +42,7 @@
     {"stat": "Weight", "add": 0.4}
    ]},
   {"id": "halyard_magazine_long", "gun": "HALYARD", "slot": "magazine", "name": "Long magazine",
-   "size": [0.046, 0.27, 0.085],
+   "gain": "More rounds", "cost": "Slower reload",
    "changes": [
     {"stat": "Magazine", "add": 12},
     {"stat": "Reload", "add": 0.7},
@@ -48,7 +50,7 @@
     {"stat": "Weight", "add": 0.7}
    ]},
   {"id": "halyard_magazine_heavy", "gun": "HALYARD", "slot": "magazine", "name": "Heavy rounds",
-   "size": [0.062, 0.17, 0.1],
+   "gain": "Hits harder", "cost": "Slow fire, strong kick",
    "changes": [
     {"stat": "Damage", "set": 26},
     {"stat": "Steps Between Shots", "set": 12},
@@ -58,14 +60,16 @@
     {"stat": "Weight", "add": 0.3}
    ]},
   {"id": "halyard_sight_magnified", "gun": "HALYARD", "slot": "sight", "name": "Magnified sight",
-   "eye": [0, 0.115, -0.29], "size": [0.07, 0.07, 0.26],
+   "gain": "Sees further", "cost": "Narrow view",
+   "eye": [0, 0.128, -0.272],
    "changes": [
     {"stat": "Aimed View", "set": 25},
     {"stat": "Time To Aim", "add": 0.08},
     {"stat": "Weight", "add": 0.4}
    ]},
   {"id": "halyard_sight_open", "gun": "HALYARD", "slot": "sight", "name": "Open sight",
-   "eye": [0, 0.075, -0.43], "size": [0.04, 0.03, 0.02],
+   "gain": "Quicker to aim", "cost": "Less accurate",
+   "eye": [0, 0.119, -0.333],
    "changes": [
     {"stat": "Time To Aim", "add": -0.07},
     {"stat": "Aimed View", "set": 46},
@@ -73,7 +77,8 @@
     {"stat": "Weight", "add": -0.1}
    ]},
   {"id": "scupper_barrel_choke", "gun": "SCUPPER", "slot": "barrel", "name": "Choke",
-   "muzzle": 0.06, "size": [0.082, 0.082, 0.12],
+   "gain": "Tighter shot", "cost": "Weaker against plates",
+   "muzzle": 0.06,
    "changes": [
     {"stat": "Aimed Spread", "mul": 0.65},
     {"stat": "Hip Spread", "mul": 0.8},
@@ -83,7 +88,8 @@
     {"stat": "Weight", "add": 0.3}
    ]},
   {"id": "scupper_barrel_short", "gun": "SCUPPER", "slot": "barrel", "name": "Short barrel",
-   "muzzle": -0.2, "size": [0.12, 0.12, 0.06],
+   "gain": "Quicker to aim", "cost": "Only good up close",
+   "muzzle": -0.2,
    "changes": [
     {"stat": "Time To Aim", "add": -0.07},
     {"stat": "Aimed Spread", "mul": 1.4},
@@ -93,7 +99,7 @@
     {"stat": "Weight", "add": -0.5}
    ]},
   {"id": "scupper_magazine_slug", "gun": "SCUPPER", "slot": "magazine", "name": "Slug cassette",
-   "size": [0.082, 0.06, 0.17],
+   "gain": "One big slug, long range", "cost": "Few rounds, strong kick",
    "changes": [
     {"stat": "Pellets", "set": 1},
     {"stat": "Damage", "set": 70},
@@ -108,7 +114,7 @@
     {"stat": "Recoil Up", "mul": 1.3}
    ]},
   {"id": "scupper_magazine_large", "gun": "SCUPPER", "slot": "magazine", "name": "Large cassette",
-   "size": [0.1, 0.12, 0.21],
+   "gain": "More rounds", "cost": "Slower reload",
    "changes": [
     {"stat": "Magazine", "add": 3},
     {"stat": "Reload", "add": 1, "only": "whole reload"},
@@ -116,7 +122,7 @@
     {"stat": "Weight", "add": 0.8}
    ]},
   {"id": "scupper_stock_heavy", "gun": "SCUPPER", "slot": "stock", "name": "Heavy stock",
-   "size": [0.085, 0.18, 0.2],
+   "gain": "Less kick", "cost": "Slower to draw",
    "changes": [
     {"stat": "Recoil Up", "mul": 0.6},
     {"stat": "Recoil Sideways", "mul": 0.6},
@@ -124,7 +130,7 @@
     {"stat": "Weight", "add": 0.8}
    ]},
   {"id": "scupper_stock_folding", "gun": "SCUPPER", "slot": "stock", "name": "Folding stock",
-   "size": [0.03, 0.1, 0.16],
+   "gain": "Quicker to draw", "cost": "More kick",
    "changes": [
     {"stat": "Swap Time", "add": -0.17},
     {"stat": "Recoil Up", "mul": 1.4},
@@ -132,7 +138,8 @@
     {"stat": "Weight", "add": -0.4}
    ]},
   {"id": "bodkin_barrel_long", "gun": "BODKIN", "slot": "barrel", "name": "Long barrel",
-   "muzzle": 0.09, "size": [0.026, 0.026, 0.13],
+   "gain": "Reaches further", "cost": "Slower to aim",
+   "muzzle": 0.09,
    "changes": [
     {"stat": "Full Damage To", "add": 15},
     {"stat": "Least Damage From", "add": 20},
@@ -142,7 +149,8 @@
     {"stat": "Weight", "add": 0.2}
    ]},
   {"id": "bodkin_barrel_muffled", "gun": "BODKIN", "slot": "barrel", "name": "Muffled barrel",
-   "muzzle": 0.14, "size": [0.046, 0.046, 0.17],
+   "gain": "Much quieter", "cost": "Weak at long range",
+   "muzzle": 0.14,
    "changes": [
     {"stat": "Heard From", "mul": 0.4},
     {"stat": "Full Damage To", "add": -10},
@@ -151,7 +159,7 @@
     {"stat": "Weight", "add": 0.2}
    ]},
   {"id": "bodkin_magazine_long", "gun": "BODKIN", "slot": "magazine", "name": "Long magazine",
-   "size": [0.036, 0.17, 0.05],
+   "gain": "More rounds", "cost": "Slower reload",
    "changes": [
     {"stat": "Magazine", "add": 6},
     {"stat": "Reload", "add": 0.6},
@@ -159,7 +167,7 @@
     {"stat": "Weight", "add": 0.3}
    ]},
   {"id": "bodkin_magazine_breaker", "gun": "BODKIN", "slot": "magazine", "name": "Breaker rounds",
-   "size": [0.044, 0.09, 0.055],
+   "gain": "Breaks plates", "cost": "Few rounds, less damage",
    "changes": [
     {"stat": "Damage To Plates", "set": 1.1},
     {"stat": "Damage", "set": 17},
