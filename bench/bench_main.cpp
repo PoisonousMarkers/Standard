@@ -13,6 +13,7 @@
 #include "render/Model.h"
 #include "render/Overlay2D.h"
 #include "scene/World.h"
+#include "terrain/Terrain.h"
 
 #include <SDL3/SDL.h>
 #include <cmath>
@@ -191,6 +192,40 @@ BENCH("fluid/water volume: 64 floating crates") {
         physics.step(1.0f / 60.0f);
     }
     bench::keep(fluids.floatingBodies());
+}
+
+// WRACKLINE's flats: one 900 m sea over a terrain with 300 things standing on it and 20
+// crates afloat. Only what floats should cost anything.
+BENCH("fluid/water volume: 900 m sea, terrain, 300 static bodies, 20 floating") {
+    World world;
+    PhysicsWorld physics(world);
+    FluidSystem fluids(world, physics);
+    WaterVolume water;
+    water.size = {900.0f, 900.0f};
+    water.depth = 18.0f;
+    world.add<WaterVolume>(world.create(Transform{}), water);
+    Terrain& ground = world.add<Terrain>(world.create(Transform{{-450.0f, -6.0f, -450.0f}}));
+    ground.size = {900.0f, 900.0f};
+    ground.resolution = 513;
+    ground.ensureData();
+    for (int i = 0; i < 300; ++i) {
+        Entity e = world.create(Transform{{(i % 20) * 40.0f - 380.0f, -5.0f, (i / 20) * 50.0f - 350.0f}});
+        world.add<CollisionShape>(e, CollisionShape::box(vec3(2.0f, 1.5f, 1.0f)));
+        world.add<RigidBody>(e, RigidBody::fixed());
+    }
+    for (int i = 0; i < 20; ++i) {
+        Entity e = world.create(Transform{{(i % 5) * 4.0f - 8.0f, 0.2f, (i / 5) * 4.0f - 6.0f}});
+        world.add<CollisionShape>(e, CollisionShape::box(vec3(0.3f)));
+        world.add<RigidBody>(e, RigidBody::dynamic(90.0f));
+    }
+    physics.step(1.0f / 60.0f);
+    fluids.step(1.0f / 60.0f); // builds what is kept from step to step
+    double ms = 0.0;
+    for (std::uint64_t i = 0; i < state.iters; ++i) {
+        fluids.step(1.0f / 60.0f);
+        ms += static_cast<double>(fluids.lastStepMs());
+    }
+    bench::keep(ms);
 }
 
 // ----- Tweens and timing --------------------------------------------------------------------

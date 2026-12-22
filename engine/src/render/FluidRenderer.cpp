@@ -3,6 +3,7 @@
 #include "core/Profile.h"
 #include "render/Color.h"
 #include "render/Texture.h"
+#include "render/WaterGrid.h"
 #include "rhi/GpuDevice.h"
 #include <algorithm>
 #include <cmath>
@@ -16,8 +17,6 @@ constexpr float kSphereScale = 2.0f;   // drawn sphere radius / particle radius:
 constexpr float kBlurReach = 2.0f;     // blur radius in drawn sphere radii
 constexpr float kBlurRange = 3.0f;     // depths further apart than this many sphere radii are not mixed
 constexpr float kThicknessReach = 3.0f; // thickness blur reach / particle radius
-constexpr u32 kMaxWaterCells = 160;    // grid cells per side of a water surface
-constexpr float kWaterCell = 0.2f;     // metres per cell where the volume is small enough
 constexpr int kDetailSize = 256;
 constexpr u64 kRippleKeepFrames = 120;
 
@@ -42,12 +41,14 @@ struct WaterConstants {
     mat4 viewProj;
     vec4 centre;  // xyz, w time
     vec4 shape;   // half x, half z, depth, edge fade
-    vec4 turn;    // cos yaw, sin yaw, grid cells, detail
+    vec4 turn;    // cos yaw, sin yaw, grid cells along x, detail
     vec4 waveA[kWaterWaveCount];
     vec4 waveB[kWaterWaveCount];
     vec4 ripple;  // origin x, origin z, cell, cells per side
-    vec4 flow;
+    vec4 flow;    // xy drift of the small ripples, z grid cells along z
     LiquidLookGpu look;
+    vec4 grid;    // centre x, centre z, cells before it along x and z (WaterGrid)
+    vec4 gridCell; // metres at the centre (0 = an even grid), even cells to either side, growth
 };
 
 struct UnderwaterConstants {
@@ -538,12 +539,12 @@ void FluidRenderer::drawWaters(SDL_GPUCommandBuffer* cmd) {
         SDL_PushGPUFragmentUniformData(cmd, 0, r.m_frameData, r.m_frameDataSize);
         for (const WaterDraw* water : visible) {
             const vec2 half = water->size * 0.5f;
-            const u32 cells = std::clamp(static_cast<u32>(std::ceil(std::max(water->size.x, water->size.y) / kWaterCell)), 8u, kMaxWaterCells);
+            const WaterGrid grid = WaterGrid::build(water->size, waterLocal(*water, eye.x, eye.z));
             WaterConstants c;
             c.viewProj = r.m_viewProj;
             c.centre = vec4(water->centre, water->time);
             c.shape = vec4(half.x, half.y, std::max(water->depth, 0.01f), std::max(water->edgeFade, 1e-3f));
-            c.turn = vec4(std::cos(water->yaw), std::sin(water->yaw), static_cast<float>(cells), std::clamp(water->detail, 0.0f, 1.0f));
+            c.turn = vec4(std::cos(water->yaw), std::sin(water->yaw), static_cast<float>(grid.cells.x), std::clamp(water->detail, 0.0f, 1.0f));
             for (int i = 0; i < kWaterWaveCount; ++i) {
                 const WaterWave& w = water->waves[static_cast<size_t>(i)];
                 c.waveA[i] = vec4(w.direction, w.wavenumber, w.frequency);
@@ -553,7 +554,9 @@ void FluidRenderer::drawWaters(SDL_GPUCommandBuffer* cmd) {
                             static_cast<float>(std::max(water->rippleResolution, 1)));
             SDL_GPUTexture* ripple = rippleTexture(*water);
             if (ripple == m_flatRipple) c.ripple.z = 0.0f;
-            c.flow = vec4(water->flow, 0.0f, 0.0f);
+            c.flow = vec4(water->flow, static_cast<float>(grid.cells.y), 0.0f);
+            c.grid = vec4(grid.centre, grid.before);
+            c.gridCell = vec4(grid.followsCamera ? WaterGrid::kCoreCell : 0.0f, WaterGrid::kCoreCells, WaterGrid::kGrowth, 0.0f);
             c.look = gpuLook(water->look);
             SDL_PushGPUVertexUniformData(cmd, 0, &c, sizeof(c));
             SDL_PushGPUFragmentUniformData(cmd, 1, &c, sizeof(c));
@@ -568,9 +571,9 @@ void FluidRenderer::drawWaters(SDL_GPUCommandBuffer* cmd) {
                 {m_detail->handle(), r.m_sampler},
             };
             SDL_BindGPUFragmentSamplers(pass, 0, textures, 8);
-            SDL_DrawGPUPrimitives(pass, cells * cells * 6, 1, 0, 0);
+            SDL_DrawGPUPrimitives(pass, grid.triangles() * 3, 1, 0, 0);
             r.m_stats.drawCalls++;
-            r.m_stats.triangles += cells * cells * 2;
+            r.m_stats.triangles += grid.triangles();
             m_stats.waterVolumes++;
         }
         SDL_EndGPURenderPass(pass);
