@@ -1,8 +1,7 @@
 #pragma once
 // The grey-box player: a jointed figure of boxes and three box guns, posed in code from what
 // the body and the gun are doing. Rigged models replace it later.
-#include "Camera.h"
-#include "Yard.h"
+#include "Sim.h"
 
 namespace wl {
 
@@ -13,6 +12,7 @@ struct PlayerPose {
     bool sprinting = false, gunLowered = false, alive = true;
     float crouch = 0.0f, aim = 0.0f, stride = 0.0f, climb = 0.0f; // stride in radians, the rest 0..1
     float reload = 1.0f, swap = 1.0f, kick = 0.0f;                // progress; 1 = not doing it
+    float swapTime = 0.45f, sinceShot = 10.0f, dip = 0.0f;        // seconds, seconds, metres a landing pushes the view down
     int weapon = 0, nextWeapon = 0;
     float side = 1.0f;               // shoulder, -1..1
     vec3 slideDirection{0.0f, 0.0f, -1.0f}, rollDirection{0.0f, 0.0f, -1.0f};
@@ -20,6 +20,9 @@ struct PlayerPose {
     float cameraDistance = 2.6f, fadeDistance = 0.6f;
     GunLine gun;                     // where the gun must be when it is ready to fire
 };
+
+// What the body and the gun are doing between two steps, as a pose.
+PlayerPose playerPose(const Sim& sim, float alpha);
 
 class PlayerModel {
 public:

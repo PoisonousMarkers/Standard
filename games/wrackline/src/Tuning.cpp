@@ -30,6 +30,8 @@ const ComponentInfo& movementInfo() {
             .field("Crouch Speed", &M::crouchSpeed, range(0.5f, 8, 0.05f, "m/s"))
             .field("Sprint Cone", &M::sprintCone, range(10, 90, 1, "Degrees either side of the look direction"))
             .field("Acceleration", &M::acceleration, range(2, 40, 0.1f, "How sharply you reach a speed on the ground"))
+            .field("Sprint Build Up", &M::sprintBuild, range(1, 40, 0.1f, "The same, from a jog up to a sprint"))
+            .field("Turning", &M::turning, range(2, 40, 0.1f, "How fast your way swings round, keeping its speed"))
             .field("Air Control", &M::airControl, range(0, 1, 0.01f, "Share of that in the air"))
             .field("Standing Height", &M::standHeight, range(1.4f, 2.2f, 0.01f, "m"))
             .field("Crouched Height", &M::crouchHeight, range(0.8f, 1.6f, 0.01f, "m"))
@@ -101,6 +103,7 @@ const ComponentInfo& cameraInfo() {
             .field("Ease Back Time", &C::returnTime, range(0.02f, 1, 0.01f, "Seconds to move out again after a wall"))
             .field("Hide Body Closer Than", &C::fadeDistance, range(0, 2, 0.02f, "m"))
             .field("Stair Smoothing", &C::stepSmoothing, range(3, 60, 0.5f, "Higher follows steps more tightly"))
+            .field("Follow", &C::follow, range(4, 80, 0.5f, "How closely the view keeps up when you start, stop and turn"))
             .field("Landing Dip", &C::landDip, range(0, 0.4f, 0.005f, "m"));
     });
 }

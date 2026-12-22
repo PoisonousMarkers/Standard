@@ -340,38 +340,14 @@ void YardScene::draw(float alpha, float dt) {
         return;
     }
     const PlayerMotor& motor = m_sim->motor();
-    const GunRack& guns = m_sim->guns();
     const CameraPose c = m_sim->camera(alpha);
     camera.position = c.eye;
     camera.rotation = c.rotation();
     camera.fovY = math::radians(c.fov);
 
-    PlayerPose p;
-    p.feet = motor.feet(alpha);
-    p.velocity = motor.velocity();
-    p.yaw = m_sim->yaw();
-    p.pitch = m_sim->pitch();
-    p.state = motor.state();
-    p.sprinting = motor.sprinting();
-    p.gunLowered = motor.gunLowered() || m_sim->bandaging();
-    p.alive = m_sim->alive();
-    p.crouch = motor.crouchBlend(alpha);
-    p.aim = m_sim->aimBlend(alpha);
-    p.stride = motor.stridePhase(alpha);
-    p.climb = motor.climbProgress(alpha);
-    p.roll = motor.rollProgress(alpha);
-    p.rollDirection = motor.rollDirection();
-    p.bandage = m_sim->bandageProgress();
-    p.reload = guns.reloadProgress();
-    p.swap = guns.swapProgress();
-    p.kick = guns.kick(alpha / 60.0f);
-    p.weapon = guns.current();
-    p.nextWeapon = guns.next();
-    p.side = m_sim->cameraRig().side(alpha);
-    p.slideDirection = motor.slideDirection();
+    PlayerPose p = playerPose(*m_sim, alpha);
     p.cameraDistance = glm::length(c.eye - c.pivot);
     p.fadeDistance = m_tuning.camera.fadeDistance;
-    p.gun = m_sim->gun(alpha);
     m_player.pose(p, dt);
 
     const vec3 muzzle = m_player.muzzle();

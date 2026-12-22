@@ -41,6 +41,7 @@ public:
     float reloadProgress() const; // 0..1, 1 when not reloading
     bool swapping() const { return m_swap > 0.0f; }
     float swapProgress() const;   // 0..1, 1 when not swapping
+    float sinceShot() const { return m_sinceShot; } // seconds
     float kick(float ahead = 0.0f) const; // 0..1, how far back the gun is, `ahead` seconds after the last step
     // Largest angle a bullet can leave the aim by, in degrees.
     float spread(const Stance& stance) const;

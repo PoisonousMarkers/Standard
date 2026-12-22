@@ -116,6 +116,17 @@ void CharacterController::fixedUpdate(const vec3& moveVelocity, bool jump, float
     const float beforeY = ch.GetPosition().GetY();
     ch.ExtendedUpdate(dt, toJolt(gravity), update, {}, {}, bodyFilter, {}, im.tempAllocator);
 
+    // Over an edge with no floor within a step below: sticking to the floor would still pull the
+    // character down onto the corner it is leaving, all at once. Fall from there instead.
+    if (standing && ch.GetGroundState() != JPH::CharacterBase::EGroundState::OnGround) {
+        const vec3 now = fromJolt(JPH::Vec3(ch.GetPosition()));
+        const float fallen = beforeY + velocity.y * dt;
+        if (now.y < fallen - 0.02f) {
+            ch.SetPosition(toJolt(vec3(now.x, fallen, now.z)));
+            ch.RefreshContacts({}, {}, bodyFilter, {}, im.tempAllocator);
+        }
+    }
+
     // Bumped a ceiling: stop rising instead of hanging there until gravity wins.
     const float risen = (ch.GetPosition().GetY() - beforeY) / dt;
     if (velocity.y > 0.0f && risen < velocity.y - 0.5f) {

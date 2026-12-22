@@ -16,6 +16,8 @@ struct MovementTuning {
     float jogSpeed = 4.4f, backSpeed = 3.6f, sprintSpeed = 6.6f, aimSpeed = 2.4f, crouchSpeed = 2.0f;
     float sprintCone = 50.0f;      // degrees either side of the look direction
     float acceleration = 12.0f;    // sharpness on the ground
+    float sprintBuild = 5.0f;      // the same, for the last part up to a sprint
+    float turning = 11.0f;         // how fast the way you go swings round to where you steer, keeping its speed
     float airControl = 0.25f;      // share of it in the air
     // Body
     float standHeight = 1.8f, crouchHeight = 1.2f, crouchTime = 0.18f;
@@ -52,6 +54,7 @@ struct CameraTuning {
     float pitchMin = -70.0f, pitchMax = 75.0f;
     float sweepRadius = 0.2f, returnTime = 0.25f, fadeDistance = 0.6f;
     float stepSmoothing = 16.0f;   // how fast the view follows a stair
+    float follow = 14.0f;          // how closely the view keeps up when you start, stop and turn
     float landDip = 0.06f;         // metres the view drops on a 5 m/s landing
 };
 

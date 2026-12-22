@@ -11,6 +11,11 @@ constexpr float kFloatDepth = 1.3f; // how far the feet hang under the surface
 
 vec3 flat(const vec3& v) { return {v.x, 0.0f, v.z}; }
 float smooth(float t) { return t * t * (3.0f - 2.0f * t); }
+// From a to b while t goes 0..1, starting and ending at the given slopes.
+float glide(float a, float b, float slopeA, float slopeB, float t) {
+    const float u = t * t, w = u * t;
+    return (2.0f * w - 3.0f * u + 1.0f) * a + (w - 2.0f * u + t) * slopeA + (3.0f * u - 2.0f * w) * b + (w - u) * slopeB;
+}
 
 CharacterSettings bodySettings(const MovementTuning& t, Entity e) {
     CharacterSettings s;
@@ -53,6 +58,8 @@ void PlayerMotor::teleport(const vec3& feet) {
     m_exhausted = m_sprinting = m_wantCrouch = false;
     m_jumpBuffer = m_crouchBuffer = m_rollBuffer = 0.0f;
     m_airTime = m_sinceGround = 0.0f;
+    m_accel = vec3(0.0f);
+    m_turn = 0.0f;
     stand();
 }
 
@@ -137,7 +144,8 @@ void PlayerMotor::startClimb(const Ledge& ledge, MotorEvents& ev) {
     m_climbFrom = m_body.feet();
     m_climbTo = ledge.top;
     m_climbDir = glm::normalize(flat(ledge.top - m_climbFrom) + vec3(0.0f, 0.0f, 1.0e-5f));
-    m_climbExitSpeed = m_climbHigh ? 0.0f : horizontalSpeed() * m_t->mantleKeepSpeed;
+    m_climbSpeed = std::max(glm::dot(m_velocity, m_climbDir), 0.0f);
+    m_climbExitSpeed = m_climbHigh ? 1.5f : horizontalSpeed() * m_t->mantleKeepSpeed; // a high one ends in a step forward
     m_climbCrouch = ledge.crouchOnly;
     m_sprinting = false;
     m_jumpBuffer = 0.0f;
@@ -151,11 +159,14 @@ void PlayerMotor::stepClimb(float dt, MotorEvents& ev) {
     (void)ev;
     m_climbTime += dt;
     const float t = math::saturate(m_climbTime / m_climbDuration);
-    // Up first, then over the edge.
-    const float up = smooth(math::saturate(t / 0.72f));
-    const float over = smooth(math::saturate((t - 0.45f) / 0.55f));
-    vec3 p(math::lerp(m_climbFrom.x, m_climbTo.x, over), math::lerp(m_climbFrom.y, m_climbTo.y, up),
-           math::lerp(m_climbFrom.z, m_climbTo.z, over));
+    // The run carries on into the wall while the hands take over, then up, and out at speed.
+    const float way = glm::length(flat(m_climbTo - m_climbFrom)), T = m_climbDuration;
+    const float near = std::min(std::max(way - 0.75f * kRadius, 0.0f), 0.45f * way), at = 0.45f, crawl = 0.5f * way / T;
+    const float over = t < at ? glide(0.0f, near, std::min(m_climbSpeed * T * at, 3.0f * near), crawl * T * at, t / at)
+                              : glide(near, way, crawl * T * (1.0f - at), std::min(m_climbExitSpeed * T * (1.0f - at), 3.0f * (way - near)), (t - at) / (1.0f - at));
+    const float up = glide(m_climbFrom.y, m_climbTo.y, 1.2f * (m_climbTo.y - m_climbFrom.y), 0.0f, math::saturate(t / 0.72f));
+    vec3 p = m_climbFrom + m_climbDir * over;
+    p.y = up;
     m_velocity = (p - m_body.feet()) / dt;
     m_body.moveFeet(p);
     if (t < 1.0f) return;
@@ -165,6 +176,29 @@ void PlayerMotor::stepClimb(float dt, MotorEvents& ev) {
     m_supportY = m_peakY = p.y;
     m_sinceGround = m_airTime = 0.0f;
     m_wantCrouch = m_climbCrouch;
+}
+
+vec3 PlayerMotor::steer(const vec3& target, float dt) {
+    vec3 v = flat(m_body.velocity());
+    const float speed = glm::length(v), want = glm::length(target);
+    vec3 aim = target;
+    float turn = 0.0f;
+    if (speed > 0.5f && want > 0.5f) {
+        // A turn swings the way you go round and keeps the speed. Turning right back is a stop and a start.
+        const float angle = std::atan2(v.z * target.x - v.x * target.z, glm::dot(v, target)); // about +Y
+        const float share = math::saturate((2.6f - std::abs(angle)) / 0.6f);
+        turn = angle * m_t->turning * share;
+        aim = math::lerp(target, v * (want / speed), share);
+    }
+    m_turn = math::damp(m_turn, turn, 4.0f * m_t->turning, dt);
+    const quat swing = glm::angleAxis(m_turn * dt, math::kUp);
+    v = swing * v;
+    m_accel = swing * m_accel;
+    aim = swing * aim;
+    // The push itself builds up and lets go over a few steps, so no start or stop has a hard edge.
+    const float sharp = m_sprinting && want > speed && speed > 0.95f * m_t->jogSpeed ? m_t->sprintBuild : 0.75f * m_t->acceleration;
+    m_accel = math::damp(m_accel, (aim - v) * sharp, 4.0f * sharp, dt);
+    return v + m_accel * dt;
 }
 
 void PlayerMotor::jump(MotorEvents& ev) {
@@ -214,8 +248,10 @@ void PlayerMotor::stepSlide(const PlayerInput& in, const vec3& wish, float dt, M
         const float turn = math::clamp(angle, -math::radians(m_t->slideSteer) * dt, math::radians(m_t->slideSteer) * dt);
         m_slideDir = glm::normalize(glm::angleAxis(turn, math::kUp) * m_slideDir);
     }
-    const float before = m_slideSpeed;
-    const vec3 v = m_slideDir * m_slideSpeed;
+    // A push off the back foot, not a jolt.
+    m_slideTime += dt;
+    const float before = math::lerp(m_slideFrom, m_slideSpeed, 1.0f - std::exp(-34.0f * m_slideTime));
+    const vec3 v = m_slideDir * before;
     m_body.setVelocity(vec3(v.x, m_body.velocity().y, v.z));
     m_body.fixedUpdate(v, false, dt);
     const vec3 moved = (m_body.feet() - m_body.interpolatedFeet(0.0f)) / dt;
@@ -275,6 +311,10 @@ float PlayerMotor::walkNoise(float aimBlend) const {
 MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, float aimBlend, bool firing, float dt) {
     MotorEvents ev;
     applyTuning();
+    if (m_state != MoveState::Ground) {
+        m_accel = vec3(0.0f);
+        m_turn = 0.0f;
+    }
     const vec3 feetBefore = m_body.feet();
     m_silt = footing.silt;
     m_waterDepth = std::max(footing.waterSurface - feetBefore.y, 0.0f);
@@ -294,7 +334,8 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
     const bool heavy = m_t->carried > 30.0f, tooHeavy = m_t->carried > 45.0f;
     const bool shallow = m_waterDepth <= 0.3f;
 
-    if (m_state == MoveState::Climb) {
+    const bool climbing = m_state == MoveState::Climb; // its last step is a whole step too
+    if (climbing) {
         stepClimb(dt, ev);
     } else if (m_state == MoveState::Swim) {
         if (m_waterDepth < kSwimDepth - 0.05f && m_body.onGround()) {
@@ -306,8 +347,8 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
         }
     }
 
-    const bool walking = m_state == MoveState::Ground || m_state == MoveState::Air || m_state == MoveState::Slide ||
-                         m_state == MoveState::Roll;
+    const bool walking = !climbing && (m_state == MoveState::Ground || m_state == MoveState::Air || m_state == MoveState::Slide ||
+                                       m_state == MoveState::Roll);
     if (walking && m_waterDepth > kSwimDepth + 0.02f) {
         if (m_state == MoveState::Air) land(ev);
         m_state = MoveState::Swim;
@@ -341,6 +382,8 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
                 m_state = MoveState::Slide;
                 m_slideDir = glm::normalize(flat(m_velocity) + wishDir * 0.01f);
                 m_slideSpeed = std::max(m_t->slideSpeed, horizontalSpeed());
+                m_slideFrom = horizontalSpeed();
+                m_slideTime = 0.0f;
                 m_unsupported = 0.0f;
                 m_wantCrouch = true;
                 m_sprinting = false;
@@ -359,6 +402,11 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
             m_state = MoveState::Roll;
             m_rollDir = wishLength > 0.1f ? wishDir : -yawForward(in.yaw);
             m_rollTime = 0.0f;
+            // It takes up the speed you had and hands back the one you will want.
+            const vec3 now = flat(m_velocity);
+            m_rollIn = math::clamp(glm::dot(now, m_rollDir), 0.0f, m_t->slideSpeed);
+            m_rollAcross = now - m_rollDir * glm::dot(now, m_rollDir);
+            m_rollOut = wishLength > 0.1f ? (in.sprint && facing <= m_t->sprintCone ? m_t->sprintSpeed : m_t->jogSpeed) : 0.4f * m_t->jogSpeed;
             m_rollBuffer = 0.0f;
             m_sprinting = false;
             m_wantCrouch = false;
@@ -391,19 +439,19 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
         } else {
             if (m_state == MoveState::Roll) {
                 crouch(); // tucked in: fits wherever a crouch does
-                // Quick start, easing off to a jog.
-                auto at = [](float t) { return 1.35f * t - 0.35f * t * t; };
-                const float duration = std::max(m_t->rollTime, 0.05f);
+                const float duration = std::max(m_t->rollTime, 0.05f), most = 2.5f * m_t->rollDistance;
+                const auto at = [&](float t) {
+                    return glide(0.0f, m_t->rollDistance, std::min(m_rollIn * duration, most), std::min(m_rollOut * duration, most), t);
+                };
                 const float t0 = math::saturate(m_rollTime / duration), t1 = math::saturate((m_rollTime + dt) / duration);
-                const vec3 v = m_rollDir * (m_t->rollDistance * (at(t1) - at(t0)) / dt);
+                const vec3 v = m_rollDir * ((at(t1) - at(t0)) / dt) + m_rollAcross;
+                m_rollAcross = math::damp(m_rollAcross, vec3(0.0f), 14.0f, dt);
                 m_rollTime += dt;
                 m_body.setVelocity(vec3(v.x, m_body.velocity().y, v.z));
                 m_body.fixedUpdate(v, false, dt);
                 if (m_rollTime >= duration - 1.0e-4f) {
                     m_state = MoveState::Ground;
                     m_wantCrouch = in.holdToCrouch && in.crouchHeld;
-                    const vec3 keep = m_rollDir * m_t->jogSpeed * (glm::dot(wishDir, m_rollDir) > 0.3f ? 1.0f : 0.4f);
-                    m_body.setVelocity(vec3(keep.x, m_body.velocity().y, keep.z));
                 }
             } else {
                 if (m_wantCrouch) crouch();
@@ -427,6 +475,10 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
                     if (wishLength < 0.1f) target = now;
                     else target = wishDir * std::max(speed * wishLength, glm::dot(now, wishDir));
                 }
+                if (m_state == MoveState::Ground) {
+                    target = steer(target, dt);
+                    m_body.setVelocity(vec3(target.x, m_body.velocity().y, target.z));
+                }
                 m_body.fixedUpdate(target, false, dt);
             }
             m_velocity = m_body.velocity();
@@ -439,7 +491,8 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
                 m_velocity.y = 0.0f;
                 m_supportY = m_body.feet().y;
                 // Rolling over an edge counts from the top of it: the peak lags behind on the way down.
-                m_peakY = std::max(m_supportY, m_peakY - 3.0f * dt);
+                m_peakHold = m_supportY >= m_peakY ? 0.12f : m_peakHold - dt;
+                m_peakY = std::max(m_supportY, m_peakHold > 0.0f ? m_peakY : m_peakY - 3.0f * dt);
                 m_sinceGround = m_airTime = 0.0f;
             } else if (m_state == MoveState::Ground) {
                 m_state = MoveState::Air;

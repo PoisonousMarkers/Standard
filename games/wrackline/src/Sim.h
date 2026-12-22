@@ -43,6 +43,7 @@ public:
     const PlayerMotor& motor() const { return *m_motor; }
     PlayerMotor& motor() { return *m_motor; }
     const GunRack& guns() const { return *m_guns; }
+    const Tuning& tuning() const { return m_t; }
     const CameraRig& cameraRig() const { return m_camera; }
     CameraPose camera(float alpha) const;
     float yaw() const { return m_yaw; }

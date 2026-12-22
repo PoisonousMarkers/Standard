@@ -99,6 +99,7 @@ private:
     void stepClimb(float dt, MotorEvents& ev);
     void stepSlide(const PlayerInput& in, const vec3& wish, float dt, MotorEvents& ev);
     void stepSwim(const vec3& wish, const Footing& footing, float dt, MotorEvents& ev);
+    vec3 steer(const vec3& target, float dt); // the next velocity on foot
     void jump(MotorEvents& ev);
     void land(MotorEvents& ev);
     void stand();
@@ -121,18 +122,22 @@ private:
     float m_stamina = 100.0f, m_sinceStamina = 10.0f;
     bool m_exhausted = false;
     float m_peakY = 0.0f, m_supportY = 0.0f; // highest point of this fall; the last ground stood on
+    float m_peakHold = 0.0f; // how much longer the peak stays put while going over an edge
     float m_waterDepth = 0.0f;
     bool m_silt = false;
     float m_stride = 0.0f, m_strideStep = 0.0f, m_strideDistance = 0.0f; // m_strideStep: turned by the last step
     // slide
     vec3 m_slideDir{0.0f, 0.0f, -1.0f};
-    float m_slideSpeed = 0.0f;
+    float m_slideSpeed = 0.0f, m_slideFrom = 0.0f, m_slideTime = 0.0f;
     // roll
-    vec3 m_rollDir{0.0f};
-    float m_rollTime = 0.0f;
+    vec3 m_rollDir{0.0f}, m_rollAcross{0.0f}; // m_rollAcross: speed it still had to the side
+    float m_rollTime = 0.0f, m_rollIn = 0.0f, m_rollOut = 0.0f; // m/s going in and coming out
+    // on foot
+    vec3 m_accel{0.0f};
+    float m_turn = 0.0f; // radians a second
     // climb
     vec3 m_climbFrom{0.0f}, m_climbTo{0.0f}, m_climbDir{0.0f};
-    float m_climbTime = 0.0f, m_climbDuration = 1.0f, m_climbExitSpeed = 0.0f;
+    float m_climbTime = 0.0f, m_climbDuration = 1.0f, m_climbSpeed = 0.0f, m_climbExitSpeed = 0.0f;
     bool m_climbHigh = false, m_climbCrouch = false;
 };
 
