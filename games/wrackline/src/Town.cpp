@@ -23,6 +23,8 @@ int find(const std::map<std::string, std::map<std::string, int>>& all, const std
 // --- The storage -------------------------------------------------------------------------------
 
 bool HomeHoldings::swap(const Bill& out, int times, const std::string& item, int count, bool really) {
+    // Without a limit there is always room, and asking costs nothing.
+    if (!really && m_home.room(item, count) >= count) return std::all_of(out.begin(), out.end(), [&](const Amount& a) { return m_home.count(a.item) >= a.count * times; });
     const Store before = m_home.storage;
     bool ok = true;
     for (const Amount& a : out) ok = ok && m_home.take(a.item, a.count * times);
@@ -76,7 +78,8 @@ void Town::fit() {
     }
     for (auto* ids : {&m_learned, &m_built}) std::erase_if(*ids, [&](const std::string& id) { return !m_data.recipe(id); });
     std::erase_if(m_done, [&](const std::string& id) { return !m_data.contract(id); });
-    if (std::erase_if(m_contracts, [&](const std::string& id) { return !m_data.contract(id) || m_done.count(id); }) > 0) openContracts();
+    // Others for those that are gone, but none before the next raid for those that are done.
+    openContracts(std::erase_if(m_contracts, [&](const std::string& id) { return !m_data.contract(id) || m_done.count(id); }));
 }
 
 void Town::raidOver() {
@@ -104,8 +107,8 @@ void Town::restock() {
         }
 }
 
-void Town::openContracts() {
-    const size_t most = static_cast<size_t>(m_data.rules.contractsOpen);
+void Town::openContracts(size_t atMost) {
+    const size_t most = std::min(static_cast<size_t>(m_data.rules.contractsOpen), m_contracts.size() + atMost);
     Dice dice(m_seed, "contracts " + std::to_string(m_raids));
     while (m_contracts.size() < most) {
         std::vector<const Contract*> could;
@@ -247,8 +250,8 @@ Can Town::deliver(const std::string& contract) {
     // What it gives goes in even when the storage is full: it is not a thing to turn down.
     for (const Amount& a : c.gives) m_holdings.giveBack(a.item, a.count);
     earn(c.money);
-    std::erase(m_contracts, contract); // another one comes up after the next raid
-    if (c.once) m_done.insert(contract);
+    std::erase(m_contracts, c.id); // another one comes up after the next raid
+    if (c.once) m_done.insert(c.id);
     ++m_contractsDone;
     news.push_back({TownNews::Type::Contract, "Done: " + c.name});
     addMorale(c.morale);
@@ -395,10 +398,6 @@ bool Town::load(const Json& j, std::string* error) {
         t.m_contractsDone = static_cast<int>(number("contracts done", 1'000'000'000));
         j.at("stock").get_to(t.m_stock);
         j.at("sold").get_to(t.m_sold);
-        for (const auto* counts : {&t.m_stock, &t.m_sold})
-            for (const auto& [trader, of] : *counts)
-                for (const auto& [item, n] : of)
-                    if (n < 0 || n > 1'000'000'000) throw std::runtime_error("a trader's " + item + " is out of range");
         j.at("contracts").get_to(t.m_contracts);
         for (size_t i = 0; i < t.m_contracts.size(); ++i)
             if (std::find(t.m_contracts.begin(), t.m_contracts.begin() + static_cast<std::ptrdiff_t>(i), t.m_contracts[i]) != t.m_contracts.begin() + static_cast<std::ptrdiff_t>(i)) throw std::runtime_error("a contract is there twice");
@@ -425,6 +424,14 @@ bool Town::load(const Json& j, std::string* error) {
         if (error) *error = std::string("the town's save: ") + e.what();
         return false;
     }
+}
+
+HomeFile::Section townSection(Town& town, std::function<u64()> seed) {
+    return {"market", [&town] { return town.save(); }, [&town, seed = std::move(seed)](const Json& j, std::string* error) {
+                if (!j.is_null()) return town.load(j, error);
+                town.start(seed());
+                return true;
+            }};
 }
 
 } // namespace wl

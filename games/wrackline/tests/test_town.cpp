@@ -870,6 +870,49 @@ TEST_CASE("town: whatever is refused changes nothing") {
     refused(h, "Needs Bench level 2", upgrade("shed"));
 }
 
+TEST_CASE("contracts: delivered straight from the town's own list, the right one is done") {
+    Place h(shippedTown());
+    Json j = h.town.save();
+    j["contracts"] = {"feast", "school", "carpenter"};
+    REQUIRE(h.town.load(j));
+    h.give(h.data.contract("feast")->wants);
+    CHECK(h.town.deliver(h.town.contracts().front()));
+    CHECK(h.town.contracts() == std::vector<std::string>{"school", "carpenter"});
+    CHECK(h.town.save()["done"] == Json({"feast"}));
+}
+
+TEST_CASE("contracts: one that leaves the file makes way for one other, and those that are done for none") {
+    Place h(shippedTown());
+    Json j = h.town.save();
+    j["contracts"] = {"infirmary", "school", "carpenter"};
+    REQUIRE(h.town.load(j));
+    for (const char* id : {"school", "carpenter"}) {
+        h.give(h.data.contract(id)->wants);
+        REQUIRE(h.town.deliver(id));
+    }
+    std::erase_if(h.data.contracts, [](const Contract& c) { return c.id == "infirmary"; });
+    h.town.fit();
+    CHECK(h.town.contracts().size() == 1);
+    h.town.raidOver();
+    CHECK(h.town.contracts().size() == 3);
+}
+
+TEST_CASE("saving: the town's section begins a new game on nothing, and changes nothing on a mistake") {
+    Place h(shippedTown());
+    const HomeFile::Section s = townSection(h.town, [] { return u64(77); });
+    h.town.earn(500);
+    const Json was = s.save();
+    Json bad = was;
+    bad["morale"] = -1;
+    std::string why;
+    CHECK_FALSE(s.load(bad, &why));
+    CHECK(why.find("morale") != std::string::npos);
+    CHECK(s.save() == was);
+    CHECK(s.load(Json(), nullptr));
+    CHECK(s.save()["seed"] == Json(77));
+    CHECK(h.town.money() == h.data.rules.startMoney);
+}
+
 // --- Saving -------------------------------------------------------------------------------------
 
 namespace {

@@ -605,8 +605,109 @@ TEST_CASE("home screen: contracts") {
     CHECK(b.town->contracts().empty());
     CHECK(b.reads("The town asks for nothing now"));
     CHECK(b.focusName() == "Go out");
+    b.key(SDL_SCANCODE_RETURN); // one press too many starts no raid
+    CHECK(b.out == 0);
+    CHECK(b.reads("Press once more to go out"));
+    b.key(SDL_SCANCODE_RETURN);
+    CHECK(b.out == 1);
     b.key(SDL_SCANCODE_ESCAPE);
     CHECK_FALSE(b.screen.visible());
+}
+
+TEST_CASE("home screen: with nothing on the page, G still goes out with one more press") {
+    HomeBench b;
+    b.contracts({"school"});
+    b.give("books", 4);
+    b.open("Contracts");
+    b.key(SDL_SCANCODE_RETURN);
+    REQUIRE(b.focusName() == "Go out");
+    b.key(SDL_SCANCODE_G);
+    b.key(SDL_SCANCODE_RETURN);
+    CHECK(b.out == 1);
+    b.screen.close();
+    b.open("Contracts");
+    b.click("Go out");
+    CHECK(b.out == 2);
+}
+
+TEST_CASE("home screen: empty lists say so from the start") {
+    HomeBench b;
+    Json j = b.town->save();
+    j["stock"] = Json::object();
+    REQUIRE(b.town->load(j));
+    b.open();
+    CHECK(b.reads("You own nothing that they buy here."));
+    CHECK(b.reads("There is nothing to buy here until after the next raid."));
+}
+
+TEST_CASE("home screen: the hint for Esc is true with the mouse too") {
+    HomeBench b;
+    b.open();
+    SUBCASE("a row") { b.click(b.list(0).front()); }
+    SUBCASE("Go out") { b.click("Go out"); }
+    CHECK_FALSE(b.reads("Esc  back"));
+    CHECK(b.reads("Esc  close"));
+    b.key(SDL_SCANCODE_ESCAPE);
+    CHECK_FALSE(b.screen.visible());
+}
+
+TEST_CASE("home screen: building offers only what there is room for") {
+    HomeBench b;
+    b.give("bolts", 100);
+    b.give("wiring", 50);
+    b.items.rules.storageSlots = static_cast<int>(b.home->storage.slots.size()) + 20;
+    b.home->fit();
+    b.data.recipes[0].makes.count = 240; // takes more room than its parts leave
+    REQUIRE(b.data.recipes[0].id == "bodkin_round");
+    b.open("Build");
+    b.key(SDL_SCANCODE_F);
+    const std::string text = b.column(b.list(0).front(), 1);
+    REQUIRE(text.starts_with("Can build "));
+    const int most = std::stoi(text.substr(10));
+    CHECK(b.town->canBuild("bodkin_round", most));
+    CHECK_FALSE(b.town->canBuild("bodkin_round", most + 1));
+    CHECK(most < 25); // what the parts would do for
+    const int had = b.have("bodkin_round");
+    b.key(SDL_SCANCODE_RETURN);
+    CHECK(b.have("bodkin_round") == had + 240 * most);
+}
+
+TEST_CASE("home screen: opening another page takes the question away") {
+    HomeBench b;
+    b.levels(2);
+    b.rich();
+    b.open("Workshops");
+    b.key(SDL_SCANCODE_RETURN);
+    REQUIRE(b.reads("This uses up"));
+    b.screen.open("Trade");
+    b.frame();
+    CHECK_FALSE(b.reads("This uses up"));
+    CHECK(b.screen.page() == "Trade");
+}
+
+TEST_CASE("home screen: built twice, it has each page once") {
+    HomeBench b(false);
+    int filled = 0;
+    b.screen.addPage({"Storage", [&](UiNode&) { ++filled; }, nullptr, nullptr});
+    b.finish();
+    b.finish();
+    b.open();
+    CHECK(b.screen.page() == "Storage");
+    CHECK(filled == 2);
+    int n = 0;
+    b.visit([&](UiNode& x) { n += x.text() == "Contracts" || x.text() == "Storage" ? 1 : 0; });
+    CHECK(n == 2);
+}
+
+TEST_CASE("home screen: the trader stays when the file's order changes") {
+    HomeBench b;
+    b.open();
+    b.key(SDL_SCANCODE_X);
+    REQUIRE(b.reads("Sells rounds"));
+    std::swap(b.data.traders[1], b.data.traders[2]);
+    b.town->fit();
+    b.frame();
+    CHECK(b.reads("Sells rounds"));
 }
 
 TEST_CASE("home screen: workshops") {
@@ -1053,4 +1154,15 @@ TEST_CASE("home screen: everything fits at every size") {
         b.frame();
         b.fits();
     }
+}
+
+TEST_CASE("home screen: a drawing that only the workshops need says so") {
+    HomeBench b;
+    b.give("workshop_drawing", 1);
+    b.open("Build");
+    CHECK(b.column(b.list(0).front(), 1) == "Wanted for the workshops");
+    CHECK(b.reads("the higher levels of the workshops need it"));
+    b.levels(3);
+    b.frame();
+    CHECK(b.column(b.list(0).front(), 1) == "Nothing to learn");
 }

@@ -153,6 +153,7 @@ struct List {
     }
     // True when something changed. `focus` then gets the row that the focused one has become.
     bool set(std::vector<std::string> now, const UiNode* focused, UiNode*& focus) {
+        if (nothing) nothing->setVisible(now.empty());
         if (now == keys && (rows.size() >= now.size())) return false;
         const int had = indexOf(focused);
         const std::string key = had >= 0 && had < static_cast<int>(keys.size()) ? keys[static_cast<size_t>(had)] : "";
@@ -170,7 +171,6 @@ struct List {
             made(r, rows.size() - 1);
         }
         for (size_t i = 0; i < rows.size(); ++i) rows[i]->holder->setVisible(i < keys.size());
-        if (nothing) nothing->setVisible(keys.empty());
         if (had >= 0) {
             const int same = find(key);
             focus = same >= 0 ? at(same) : near(had);
@@ -351,6 +351,12 @@ struct HomeScreen::Impl {
         if (!builds.empty()) add("To build: " + builds);
         return out;
     }
+    bool forLevels(const std::string& item) const { // of any level still to come
+        for (const Workshop& w : town->data().workshops)
+            for (size_t i = static_cast<size_t>(town->level(w.id)); i < w.levels.size(); ++i)
+                if (in(w.levels[i].cost, item) > 0) return true;
+        return false;
+    }
     bool isDrawing(const std::string& item) const {
         const ItemDef* d = town->items().find(item);
         return d && d->kind == ItemKind::Plan;
@@ -386,6 +392,8 @@ struct HomeScreen::Impl {
         if (const auto f = actions.closed) f();
     }
     void goOut() {
+        // The last thing on a page may have gone under a finger that is still pressing.
+        if (std::exchange(outByItself, false) && ui->focusVisible()) return say("Press once more to go out");
         if (const auto f = actions.goOut) f();
     }
 
@@ -449,6 +457,7 @@ struct HomeScreen::Impl {
         }
         return out;
     }
+    bool outByItself = false, askedOut = false; // how the focus came to "Go out"
     // The focus is always somewhere on the page, and what has it can be seen.
     void settle() {
         if (dialog->visible() && want) before = std::exchange(want, nullptr); // for when it is answered
@@ -460,6 +469,7 @@ struct HomeScreen::Impl {
             if (ui->popup() || (seen && (within(at, box) || (at == out && !dialog->visible())))) return;
             want = dialog->visible() ? no : begin();
         }
+        if (want == out) outByItself = !askedOut;
         ui->layout(ui->screenSize()); // a row that is new or was hidden has no place yet
         ui->setFocus(std::exchange(want, nullptr));
     }
@@ -513,7 +523,7 @@ struct HomeScreen::Impl {
 
     // --- Trade ---
     struct Trading {
-        size_t trader = 0;
+        std::string trader; // by id, as the file's order may change
         bool selling = false; // which of the lists `item` is in
         std::string item;
         int index = 0; // in that list, for when it goes
@@ -527,13 +537,14 @@ struct HomeScreen::Impl {
 
     const Trader* trader() const {
         const auto& all = town->data().traders;
-        return all.empty() ? nullptr : &all[std::min(trade.trader, all.size() - 1)];
+        const Trader* t = town->data().trader(trade.trader);
+        return t || all.empty() ? t : &all.front();
     }
     List& tradeList() { return trade.selling ? trade.theyBuy : trade.theySell; }
     void chooseTrader(size_t i) {
-        const size_t n = town->data().traders.size();
-        if (n == 0 || i % n == trade.trader) return;
-        trade.trader = i % n;
+        const auto& all = town->data().traders;
+        if (i >= all.size() || &all[i] == trader()) return;
+        trade.trader = all[i].id;
         trade.index = 0;
         trade.item.clear();
         trade.amount.reset();
@@ -556,14 +567,10 @@ struct HomeScreen::Impl {
         if (!trader() || trade.item.empty()) return;
         const int n = trade.amount.value;
         const Deal d = trade.selling ? town->sell(trader()->id, trade.item, n) : town->buy(trader()->id, trade.item, n);
-        if (!d) return say(refusal(d));
+        if (!d) return say(d.why);
         say((trade.selling ? "Sold " : "Bought ") + times(itemName(trade.item), d.count) + " for " + town->coins(d.money));
         trade.amount.reset();
         acted();
-    }
-    // A price that has fallen to nothing gives "Not bought here", which isn't so for what stands in the list.
-    std::string refusal(const Deal& d) const {
-        return d.why;
     }
     void refreshTrade() {
         Trading& t = trade;
@@ -582,8 +589,7 @@ struct HomeScreen::Impl {
         if (who) {
             for (const Offer& o : who->sells)
                 if (town->stock(who->id, o.item) > 0) sells.push_back(o.item);
-            // What is never worth a coin, such as single rounds, would only be in the way. What was, and has
-            // fallen to nothing, stays.
+            // What is never worth a coin would only be in the way.
             for (const ItemDef& d : town->items().items)
                 if (data.buys(*who, d) && data.worthOf(d.id) * static_cast<double>(data.rules.pay) > 0.999 && town->holdings().count(d.id) > 0) buys.push_back(d.id);
         }
@@ -630,7 +636,7 @@ struct HomeScreen::Impl {
             price = first == last ? std::to_string(first) + " for each" : std::to_string(first) + " for the first, " + std::to_string(last) + " for the last";
         }
         setText(*t.price, price);
-        setText(*t.why, !d ? refusal(d) : t.amount.pushed ? quote(n + 1).why : d.why);
+        setText(*t.why, !d ? d.why : t.amount.pushed ? quote(n + 1).why : d.why);
     }
     void buildTrade(UiNode& body) {
         Trading& t = trade;
@@ -865,12 +871,21 @@ struct HomeScreen::Impl {
     std::string drawing() const { return isDrawingKey(making.key) ? making.key.substr(1) : ""; }
     const Recipe* recipe() const { return isDrawingKey(making.key) ? nullptr : town->data().recipe(making.key); }
     bool levelMissing(const Recipe& r) const { return town->level(r.workshop) < r.level; }
-    int mostTimes(const Recipe& r) const {
+    int partsFor(const Recipe& r) const { // how often what you have is enough
         if (!town->knows(r) || levelMissing(r)) return 0;
         i64 n = kMostTimes / std::max(r.makes.count, 1);
         for (const Amount& a : r.cost) n = std::min<i64>(n, town->holdings().count(a.item) / std::max(a.count, 1));
         if (r.money > 0) n = std::min(n, town->money() / r.money);
         return static_cast<int>(n);
+    }
+    int mostTimes(const Recipe& r) const { // and there is room for it
+        int no = partsFor(r), yes = 0;
+        if (no == 0 || town->canBuild(r.id, no)) return no;
+        while (no - yes > 1) {
+            const int middle = yes + (no - yes) / 2;
+            (town->canBuild(r.id, middle) ? yes : no) = middle;
+        }
+        return yes;
     }
     UiNode* makingStart() { return making.things.at(making.things.find(making.key)); }
     void chooseThing(const std::string& key) {
@@ -941,7 +956,7 @@ struct HomeScreen::Impl {
             if (isDrawingKey(key)) {
                 const std::string item = key.substr(1);
                 const size_t n = town->teaches(item).size();
-                row.show(itemName(item), n > 0 ? "Teaches 1 of " + std::to_string(n) : "Nothing to learn", std::to_string(town->holdings().count(item)), n == 0, key == b.key);
+                row.show(itemName(item), n > 0 ? "Teaches 1 of " + std::to_string(n) : forLevels(item) ? "Wanted for the workshops" : "Nothing to learn", std::to_string(town->holdings().count(item)), n == 0 && !forLevels(item), key == b.key);
                 continue;
             }
             const Recipe& r = *data.recipe(key);
@@ -950,7 +965,7 @@ struct HomeScreen::Impl {
             if (!town->knows(r)) state += state.empty() ? "Needs a drawing" : " and a drawing";
             const bool locked = !state.empty();
             const int most = mostTimes(r);
-            if (!locked) state = most > 0 ? "Can build " + std::to_string(most) : "Not enough yet";
+            if (!locked) state = most > 0 ? "Can build " + std::to_string(most) : partsFor(r) > 0 ? "No room for it" : "Not enough yet";
             row.show(itemName(r.makes.item), state, std::to_string(town->holdings().count(r.makes.item)), locked || most == 0, key == b.key);
         }
 
@@ -985,7 +1000,7 @@ struct HomeScreen::Impl {
                 names += (names.empty() ? "" : "; ") + itemName(c->makes.item);
             }
             const std::string wants = wantedFor(item);
-            setText(*b.teaches, could.empty() ? "There is nothing more to learn from it." : choose ? "Choose what to learn. You can build it from then on." : "It teaches one of these, by chance: " + names + ".");
+            setText(*b.teaches, could.empty() ? (forLevels(item) ? "There is nothing to learn from it, but the higher levels of the workshops need it." : "There is nothing more to learn from it.") : choose ? "Choose what to learn. You can build it from then on." : "It teaches one of these, by chance: " + names + ".");
             setLine(*b.wanted, wants.empty() ? "" : "Still wanted\n" + wants);
             b.study->setVisible(!choose && !could.empty());
             b.lessons.view->setVisible(!ids.empty());
@@ -1082,7 +1097,10 @@ struct HomeScreen::Impl {
         t.page.name = "Trade";
         t.page.build = [this](UiNode& n) { buildTrade(n); };
         t.page.update = [this, most = keys(trade.amount, &Impl::canTrade, trade.deal)](Input& in, float) {
-            if (took(in, SDL_SCANCODE_X, SDL_GAMEPAD_BUTTON_WEST)) chooseTrader(trade.trader + 1);
+            if (took(in, SDL_SCANCODE_X, SDL_GAMEPAD_BUTTON_WEST) && trader()) {
+                const auto& all = town->data().traders;
+                chooseTrader(static_cast<size_t>(trader() - all.data() + 1) % all.size());
+            }
             most(in);
         };
         t.refresh = [this] { refreshTrade(); };
@@ -1199,6 +1217,8 @@ struct HomeScreen::Impl {
             const bool inside = line.find(pad ? "B  back" : "Esc  back") != std::string::npos;
             if (!inside) line += (line.empty() ? "" : "     ") + std::string(pad ? "View  to Go out     B  close" : "G  to Go out     Esc  close");
         }
+        // With the mouse there is no step back, see back().
+        if (const size_t at = line.rfind("back"); !dialog->visible() && !ui->focusVisible() && at != std::string::npos) line.replace(at, 4, "close");
         setText(*hints, line);
     }
 
@@ -1230,7 +1250,8 @@ void HomeScreen::addPage(Page page) {
 }
 
 void HomeScreen::build(Scene& scene, Town& town, Actions actions) {
-    if (!m) m = std::make_shared<Impl>();
+    const auto old = std::exchange(m, std::make_shared<Impl>()); // built again, it starts afresh, with the same pages
+    for (size_t i = 0; old && i < old->added; ++i) addPage(std::move(old->tabs[i].page));
     m->ui = &scene.ui(); // the nodes live in the scene's tree, as in Menu
     m->town = &town;
     m->actions = std::move(actions);
@@ -1244,7 +1265,10 @@ void HomeScreen::open(const std::string& page) {
     size_t i = 0;
     for (size_t k = 0; k < m->tabs.size(); ++k)
         if (m->tabs[k].page.name == page) i = k;
-    if (m->open) return m->showPage(i);
+    if (m->open) {
+        m->closeDialog();
+        return m->showPage(i);
+    }
     m->open = m->wait = true;
     m->message.clear();
     m->messageLeft = 0.0f;
@@ -1290,10 +1314,12 @@ void HomeScreen::update(Input& in, float dt) {
     if (i.took(in, SDL_SCANCODE_W, i.pulled(in.rightTrigger(), i.rightWas))) i.showPage((i.current + 1) % n);
     if (const auto f = i.tab()->page.update) f(in, dt);
     if (!i.open) return;
-    if (i.took(in, SDL_SCANCODE_G, SDL_GAMEPAD_BUTTON_BACK)) i.want = i.out;
+    if (i.took(in, SDL_SCANCODE_G, SDL_GAMEPAD_BUTTON_BACK)) i.want = i.out, i.askedOut = true;
     i.collect();
     if (i.tab()->refresh) i.tab()->refresh();
     i.settle();
+    if (std::exchange(i.askedOut, false)) i.outByItself = false;
+    if (i.ui->focused() != i.out) i.outByItself = false;
     if (i.tab()->refresh) i.tab()->refresh(); // the focus chooses what the page shows
     i.refresh();
 }

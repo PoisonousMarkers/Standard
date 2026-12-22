@@ -65,7 +65,8 @@ public:
     Town(const TownData& data, const LootData& items, Holdings& holdings) : m_data(data), m_items(items), m_holdings(holdings) {}
 
     void start(u64 seed); // a new game
-    void fit();           // drops what the data no longer knows
+    // Drops what the data no longer knows, opens a contract for each one that is gone, and adds new workshops.
+    void fit();
 
     // Home from a raid, whichever way it ended: traders restock and pay their usual prices again after a
     // while, and new contracts come up. The same seed gives the same stock, so loading again changes nothing.
@@ -127,7 +128,7 @@ private:
     Can affords(const Bill& bill, i64 money, int times) const;
     void spend(const Bill& bill, i64 money, int times);
     void restock();
-    void openContracts();
+    void openContracts(size_t atMost = 1000);
     void addMorale(int n);
 
     const TownData& m_data;
@@ -144,5 +145,8 @@ private:
     std::map<std::string, int> m_levels;
     std::set<std::string> m_learned, m_built;
 };
+
+// The town's part of the file for everything at home. `seed` is asked for when a new game begins.
+HomeFile::Section townSection(Town& town, std::function<u64()> seed);
 
 } // namespace wl

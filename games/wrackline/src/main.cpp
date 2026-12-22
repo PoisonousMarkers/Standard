@@ -12,9 +12,12 @@
 //   --loot-shot N               a staged moment of that for screenshots, 1..7
 //   --storage                   what you own at home, what you take along, and the way out to the yard and back (StorageScene.h)
 //   --storage-shot N            a staged moment of that for screenshots, 1..3
+//   --home [--seed N]           High Staithe between raids: storage, traders, contracts, workshops, building (HomeScene.h)
+//   --home-shot N               a staged moment of that for screenshots, 1..10
 //   --selftest                  presses real keys on the real scene; exits 0 / 1
 // Plus the engine's own options (--frames, --capture, --hidden, --novsync ...).
 #include "FitScene.h"
+#include "HomeScene.h"
 #include "LootScene.h"
 #include "SessionLog.h"
 #include "StorageScene.h"
@@ -62,6 +65,7 @@ std::unique_ptr<sd::TuningPanel> makePanel(sd::Application& app, const sd::AppCo
 int main(int argc, char** argv) {
     wl::Options opt;
     wl::LootOptions loot;
+    wl::HomeOptions home;
     [[maybe_unused]] bool openPanel = false;
     bool storage = false;
     int fit = 0, fitSteps = 0;
@@ -82,10 +86,12 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--area") && more) opt.area = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--shot") && more) opt.shot = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--loot")) loot.on = true;
-        else if (!std::strcmp(a, "--seed") && more) loot.seed = std::strtoull(argv[++i], nullptr, 10);
+        else if (!std::strcmp(a, "--seed") && more) loot.seed = home.seed = std::strtoull(argv[++i], nullptr, 10);
         else if (!std::strcmp(a, "--loot-shot") && more) loot.on = true, loot.shot = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--storage")) storage = true;
         else if (!std::strcmp(a, "--storage-shot") && more) storage = true, loot.storageShot = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--home")) home.on = true;
+        else if (!std::strcmp(a, "--home-shot") && more) home.on = true, home.shot = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--fit") && more) fit = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--steps") && more) fitSteps = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--outlines")) outlines = true;
@@ -95,7 +101,7 @@ int main(int argc, char** argv) {
         }
     }
     if (loot.on && opt.area < 0) opt.area = 0;   // straight into the yard
-    if ((loot.on && loot.shot > 0) || loot.storageShot > 0) opt.shot = 0; // as for any screenshot: the same every time, and no mouse
+    if ((loot.on && loot.shot > 0) || loot.storageShot > 0 || home.shot > 0) opt.shot = 0; // as for any screenshot: the same every time, and no mouse
     cfg.assetsFolder = "wrackline_assets"; // bin/ is shared by every app
     cfg.orgName = "Standard";
     cfg.appName = opt.selftest ? "Wrackline-selftest" : "Wrackline";
@@ -115,6 +121,7 @@ int main(int argc, char** argv) {
     try {
         sd::Application app(cfg, argc, argv);
         if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, fitSteps, opt.pass02));
+        else if (home.on) app.setScene(std::make_unique<wl::HomeScene>(opt, home));
         else if (storage) app.setScene(std::make_unique<wl::StorageScene>(opt, loot));
         else if (loot.on) app.setScene(std::make_unique<wl::LootScene>(opt, loot));
         else app.setScene(std::make_unique<wl::YardScene>(opt));

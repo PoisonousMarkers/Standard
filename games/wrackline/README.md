@@ -87,7 +87,9 @@ under it means it crashed or was stopped from outside.
 | `--loot-shot N` | a staged moment of that for screenshots, 1 to 7 |
 | `--storage` | what you own at home and what you take along, see below |
 | `--storage-shot N` | a staged moment of that for screenshots, 1 to 3 |
-| `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot` or `--storage`: that part's own run) |
+| `--home` | High Staithe between raids, see below. `--seed N` decides a new game's stock, contracts and raids |
+| `--home-shot N` | a staged moment of that for screenshots, 1 to 10 |
+| `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot`, `--storage` or `--home`: that part's own run) |
 
 ## Loot, the pack and supply cases (`--loot`)
 
@@ -130,6 +132,31 @@ brings you home with everything, and going down leaves you only what is in the p
 It is saved after every change, in `storage-test.save` in the player's folder. The guns you fire in the yard are
 still the test's own, whatever you packed.
 
+## High Staithe between raids (`--home`)
+
+The storage, three traders, the town's contracts, five workshops, and building with what you learned from drawings.
+**Go out** is a raid nobody plays: the game opens real cases, breaks machines and fills the pack within its limits,
+and two in three come home. Then the traders restock and new contracts come up.
+
+| | Keyboard and mouse | Gamepad |
+|---|---|---|
+| Page to the left, to the right | Q, W, or click | LT, RT |
+| Choose, then how many | arrows, Enter, or click | stick or D-pad, A |
+| One more or less, ten | Left Right, Up Down | the same |
+| The most | F | Y |
+| Next trader | X | X |
+| To "Go out" | G | View |
+| Back, close | Esc | B |
+| Start over; some of everything and 500 chits | F8; F9 | |
+
+It is saved after every change, in `home-test.save` in the player's folder. Prices, stock and contracts are in
+`assets/data/market.json`, workshops and recipes in `assets/data/workshop.json`; both apply while the game runs, and
+a mistake in one leaves the old numbers in place and says where it is.
+
+`wrackline_market_sim` plays many raids with a simple player and prints how often something new comes, how the money
+goes and what is missing. Try numbers with it before you play them: `--seeds N`, `--raids N`,
+`--raider slow|usual|good`, `--data DIR`. It is built with the tests.
+
 ## How it is built
 
 - `Tuning`: every number, described once with the engine's reflection.
@@ -143,10 +170,13 @@ still the test's own, whatever you packed.
 - `Home`: the storage, the kit you get ready, going out and coming back; and `HomeFile`, one file with a section for
   each part of the game at home. `Compare`: two things side by side in numbers. `StorageScreen` shows it,
   `StorageScene` runs it for `--storage`, and `ItemUi` is the look of a slot on every screen.
+- `TownData`, `Town`: money, traders, contracts, morale, workshops, drawings and building, without a screen. `Town`
+  reaches the storage through `Holdings`. `HomeScreen` shows it and takes other screens as pages, `PretendRaid` is the
+  raid nobody plays, and `HomeScene` runs all of it for `--home`.
 - `YardScene`: devices in, picture and sound out, with `PlayerModel`, `Effects`, `Sounds`, `Hud` and `Menu`.
 
 The dot is honest: a shot looks along the camera first, then flies from the muzzle to that point as a real
 bullet with speed and drop. If something close is in the gun's way, an amber cross shows what it will hit.
 
-`ctest -R wrackline` runs the unit tests; `gameplay: wrackline`, `gameplay: wrackline_loot` and
-`gameplay: wrackline_storage` are the self-tests (need `SD_RENDER_TESTS`).
+`ctest -R wrackline` runs the unit tests; `gameplay: wrackline`, `gameplay: wrackline_loot`,
+`gameplay: wrackline_storage` and `gameplay: wrackline_home` are the self-tests (need `SD_RENDER_TESTS`).

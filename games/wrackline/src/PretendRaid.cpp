@@ -40,7 +40,7 @@ PretendHaul pretendRaid(const LootData& data, Pack pack, u64 seed, const Raider&
         for (const Stack& s : loot.cases()[static_cast<size_t>(order[static_cast<size_t>(i)])].holds.slots)
             if (!s.empty()) there.push_back(s);
     for (const auto& [kind, average] : raider.machines) {
-        // Between none and twice the average.
+        // Anything from none to a little over twice the average, which is right over many raids.
         const int n = static_cast<int>(2.0f * average * dice.share() + dice.share());
         for (int i = 0; i < n; ++i) loot.machineBroke({kind, kind + std::to_string(i), vec3(500.0f, 0.0f, 0.0f)});
         haul.machines += n;
