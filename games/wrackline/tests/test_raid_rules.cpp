@@ -54,7 +54,9 @@ TEST_CASE("raid rules: the shipped file is the same as the defaults") {
     REQUIRE(in.good());
     std::stringstream shipped;
     shipped << in.rdbuf();
-    CHECK(shipped.str() == text(RaidRules{}));
+    std::string lines = shipped.str();
+    std::erase(lines, '\r'); // git may write Windows line ends
+    CHECK(lines == text(RaidRules{}));
     RaidRules loaded;
     std::string error;
     CHECK_MESSAGE(parseRaidRules(loaded, shipped.str(), &error), error);

@@ -1,5 +1,6 @@
 #include "RaidParts.h"
 #include <algorithm>
+#include <exception>
 #include <sstream>
 
 namespace wl {
@@ -21,7 +22,11 @@ std::string saveRandom(const std::mt19937& rng) {
 bool loadRandom(const std::string& text, std::mt19937& rng) {
     std::istringstream s(text);
     std::mt19937 next;
-    if (!(s >> next)) return false;
+    try { // text that is no state fails the stream, but with Visual C++ it throws
+        if (!(s >> next)) return false;
+    } catch (const std::exception&) {
+        return false;
+    }
     rng = next;
     return true;
 }
