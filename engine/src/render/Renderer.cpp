@@ -1038,7 +1038,7 @@ Renderer::InstanceData Renderer::makeInstance(const mat4& model, const Material&
     inst.variation = vec4(std::clamp(material.antiTiling, 0.0f, 1.0f), std::clamp(material.macroVariation, 0.0f, 1.0f),
                           std::max(material.detailScale, 0.0f), std::clamp(material.detailStrength, 0.0f, 2.0f));
     inst.wet = vec4(std::clamp(material.wetness, 0.0f, 1.0f), std::clamp(material.puddles, 0.0f, 1.0f),
-                    std::max(material.puddleScale, 0.01f), material.paintMoves ? 1.0f : 0.0f);
+                    std::max(material.puddleScale, 0.01f), 0.0f);
     if (material.paintLoss > 0.0f) {
         // Flakes are laid out in the mesh's own space, scaled to metres (shaders/mesh.vert.hlsl):
         // they stay put on moving and skinned meshes.
@@ -1049,6 +1049,7 @@ Renderer::InstanceData Renderer::makeInstance(const mat4& model, const Material&
     } else {
         inst.paint = inst.under = inst.seam = vec4(0.0f);
     }
+    inst.seam.w = material.paintMoves ? 1.0f : 0.0f;
     return inst;
 }
 
@@ -1106,7 +1107,7 @@ void Renderer::drawSkinnedMesh(const Mesh& mesh, const mat4& model, const Materi
     const bool transparent = material.color.a < 0.999f || material.glass;
     DrawItem& item = transparent ? m_transparent.back() : m_opaque.back();
     item.firstJoint = m_lastJointOffset;
-    m_instances[item.instance].wet.w = 1.0f; // poses move it, wherever it stands
+    m_instances[item.instance].seam.w = 1.0f; // poses move it, wherever it stands
     AABB& bounds = m_instanceBounds[item.instance];
     bounds = skinnedBounds(mesh.jointBounds(), skinMatrices, model, bounds);
     if (transparent) {
@@ -1249,7 +1250,7 @@ void Renderer::buildBatches(std::vector<DrawItem>& items, bool sortByDistance, s
             batches.push_back({item.mesh, item.textures, slot, 1, ib, item.castShadows, item.firstJoint});
         }
         if (out.back().paint.x > 0.0f) batches.back().paint = true;
-        if (out.back().wet.w > 0.0f) batches.back().moves = true;
+        if (out.back().seam.w > 0.0f) batches.back().moves = true;
     }
 }
 

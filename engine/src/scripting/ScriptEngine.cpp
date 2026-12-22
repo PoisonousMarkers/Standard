@@ -1665,7 +1665,12 @@ int l_saveSet(lua_State* L) {
         else g.setDouble(key, v);
         break;
     }
-    case LUA_TSTRING: g.setString(key, lua_tostring(L, 2)); break;
+    case LUA_TSTRING: {
+        size_t len = 0;
+        const char* text = lua_tolstring(L, 2, &len); // may hold zero bytes (string.pack)
+        g.setString(key, std::string(text, len));
+        break;
+    }
     case LUA_TVECTOR: g.setVec3(key, checkVec3(L, 2)); break;
     case LUA_TNIL: g.erase(key); break;
     case LUA_TUSERDATA:
@@ -1904,17 +1909,14 @@ bool tableToJson(lua_State* L, int idx, Json& out, std::vector<const void*>& pat
     path.pop_back();
     bool isArray = !allStrings && n > 0 && count == n;
     if (isArray) {
-        std::vector<Json> items(static_cast<size_t>(n));
-        for (Json& p : pairs) {
+        // Every key first: the values are only moved out once it is sure to be an array.
+        isArray = std::all_of(pairs.begin(), pairs.end(), [n](const Json& p) {
             const Json& k = p[0];
-            if (!k.is_number() || k.get<double>() != std::floor(k.get<double>()) || k.get<double>() < 1 ||
-                k.get<double>() > n) {
-                isArray = false;
-                break;
-            }
-            items[static_cast<size_t>(k.get<double>()) - 1] = std::move(p[1]);
-        }
+            return k.is_number() && k.get<double>() == std::floor(k.get<double>()) && k.get<double>() >= 1 && k.get<double>() <= n;
+        });
         if (isArray) {
+            std::vector<Json> items(static_cast<size_t>(n));
+            for (Json& p : pairs) items[static_cast<size_t>(p[0].get<double>()) - 1] = std::move(p[1]);
             out = Json::array();
             for (Json& item : items) out.push_back(std::move(item));
             return true;
@@ -1922,7 +1924,10 @@ bool tableToJson(lua_State* L, int idx, Json& out, std::vector<const void*>& pat
     }
     if (allStrings) {
         out = Json::object();
-        for (Json& p : pairs) out[p[0].get<std::string>()] = std::move(p[1]);
+        // Appended: the keys of a table are unique, and out[key] would search all of them each time.
+        auto& object = out.get_ref<Json::object_t&>();
+        object.reserve(pairs.size());
+        for (Json& p : pairs) object.emplace_back(p[0].get<std::string>(), std::move(p[1]));
     } else {
         out = Json::object({{"$table", std::move(pairs)}});
     }
@@ -2002,8 +2007,9 @@ void pushJson(lua_State* L, const Json& j, int depth) {
         } else {
             lua_createtable(L, 0, static_cast<int>(j.size()));
             for (auto it = j.begin(); it != j.end(); ++it) {
+                lua_pushlstring(L, it.key().data(), it.key().size()); // may hold zero bytes
                 pushJson(L, it.value(), depth + 1);
-                lua_rawsetfield(L, -2, it.key().c_str());
+                lua_rawset(L, -3);
             }
         }
     } else {
@@ -2359,10 +2365,16 @@ bool ScriptEngine::Impl::load(Module& m) {
     }
     std::string bytecode;
     if (!compile(*source, m.path, bytecode)) return false;
-    if (!execute(bytecode, m.path, 1)) return false;
+    // The new version sets its own budget, or has none; the old one keeps its if this fails.
+    const double oldBudget = std::exchange(m.budget, -1.0);
+    if (!execute(bytecode, m.path, 1)) {
+        m.budget = oldBudget;
+        return false;
+    }
     if (!lua_istable(L, -1)) {
         report(m.path + ": a script must return a table (got " + luaL_typename(L, -1) + ")");
         lua_pop(L, 1);
+        m.budget = oldBudget;
         return false;
     }
     auto has = [this](const char* name) {

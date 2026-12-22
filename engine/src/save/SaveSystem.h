@@ -108,7 +108,7 @@ public:
     bool remove(const std::string& slot);
     // Puts <slot>.save.bak (the slot's previous readable save) back as the slot; the
     // current file, if any, goes to <slot>.save.corrupt when it doesn't load, else it
-    // is dropped. Error if there is no backup.
+    // is dropped. Error if there is no backup or it doesn't load.
     SaveResult restoreBackup(const std::string& slot);
     bool hasBackup(const std::string& slot) const;
     // Every readable slot, newest first (ties by name). Unreadable files are skipped;
@@ -118,10 +118,11 @@ public:
     static bool validSlotName(const std::string& slot);
 
     // --- Deferred (scripts, mid-frame code) ---
+    // Several slots can be asked for in one frame; asking for one twice keeps the later request.
     void requestSave(const std::string& slot, const std::string& summary = {}, SaveOptions options = {});
     void requestLoad(const std::string& slot);
     void cancelLoadRequest() { m_pendingLoad.reset(); }
-    bool hasRequests() const { return m_pendingSave.has_value() || m_pendingLoad.has_value(); }
+    bool hasRequests() const { return !m_pendingSaves.empty() || m_pendingLoad.has_value(); }
     // Runs the requests on the application's current scene (the Application calls
     // this at the end of every frame). A save request runs before a load request.
     void processRequests(Application& app);
@@ -153,7 +154,7 @@ private:
         std::string slot, summary;
         SaveOptions options;
     };
-    std::optional<PendingSave> m_pendingSave;
+    std::vector<PendingSave> m_pendingSaves; // at most one per slot
     std::optional<std::string> m_pendingLoad;
     std::string m_lastMessage;
     u64 m_messageSerial = 0;

@@ -1,4 +1,5 @@
 #include <doctest/doctest.h>
+#include "assets/Assets.h"
 #include "input/Input.h"
 #include "physics/PhysicsWorld.h"
 #include "scene/World.h"
@@ -6,7 +7,10 @@
 #include "ui/UiContext.h"
 #include "ui/UiDocument.h"
 #include "ui/UiWidgets.h"
+#include <SDL3/SDL_timer.h>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 
 using namespace sd;
 
@@ -982,6 +986,41 @@ TEST_CASE("Luau bindings build menus and wire callbacks") {
     ui.frame();
     CHECK_FALSE(scripts.run(R"(local n = ui.button("x"); n:remove(); n:setText("y"))", "ui_gone"));
     CHECK(scripts.lastError().find("removed") != std::string::npos);
+}
+
+TEST_CASE("UI callbacks run on the budget their script set") {
+    const auto dir = std::filesystem::temp_directory_path() / ("sd_ui_budget_" + std::to_string(SDL_GetTicksNS()));
+    std::filesystem::create_directories(dir);
+    std::ofstream(dir / "menu.luau", std::ios::binary) << R"(
+local S = {}
+function S.start(self)
+    script.setBudget(5)
+    ui.label{id = "status", text = "idle"}
+    ui.button{id = "slow", onClick = function()
+        local t = os.clock()
+        while os.clock() - t < 0.1 do end
+        ui.find("status"):setText("done")
+    end}
+end
+return S
+)";
+    assets::setRoot(dir.string());
+    {
+        World world;
+        PhysicsWorld physics(world);
+        ScriptEngine scripts(world, physics);
+        scripts.setCallBudget(0.02);
+        Ui ui;
+        scripts.setUi(&ui.ctx);
+        world.add<Script>(world.create("Menu"), Script{"menu.luau"});
+        scripts.update(1.0f / 60.0f);
+        REQUIRE(ui.ctx.find("slow"));
+        ui.ctx.find("slow")->click();
+        CHECK(ui.ctx.find("status")->text() == "done");
+        CHECK(scripts.errorCount() == 0);
+    }
+    assets::setRoot("");
+    std::filesystem::remove_all(dir);
 }
 
 TEST_CASE("Luau ui props: offsets and pivots as {x, y} tables, edges as tables") {

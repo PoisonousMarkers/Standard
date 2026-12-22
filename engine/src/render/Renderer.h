@@ -543,10 +543,10 @@ private:
         vec4 surface;   // metallic, roughness, normalScale, occlusionStrength
         vec4 flags;     // x = has normal map, y = has metal/rough map, z = has AO map, w = has emissive map
         vec4 variation; // anti-tiling, macro variation, detail scale, detail strength
-        vec4 wet;       // wetness, puddles, puddle scale, 1 = the mesh moves (Material::paintMoves)
+        vec4 wet;       // wetness, puddles, puddle scale, local probe and volumes (resolveLocalLighting)
         vec4 paint;     // paint loss, flakes per metre, seed, grid on the bare surface
         vec4 under;     // linear colour under the paint, its roughness
-        vec4 seam;      // linear glow along the flake edges * intensity, unused
+        vec4 seam;      // linear glow along the flake edges * intensity, 1 = the mesh moves (Material::paintMoves)
     };
     static_assert(sizeof(InstanceData) == 272);
 
