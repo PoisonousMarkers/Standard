@@ -15,6 +15,7 @@ struct PlayerPose {
     float reload = 1.0f, swap = 1.0f, kick = 0.0f;                // progress; 1 = not doing it
     float swapTime = 0.45f, sinceShot = 10.0f, dip = 0.0f;        // seconds, seconds, metres a landing pushes the view down
     int weapon = 0, nextWeapon = 0;
+    std::array<bool, kWeaponCount> has{true, true, true}; // guns it doesn't have are not drawn
     float side = 1.0f;               // shoulder, -1..1
     vec3 slideDirection{0.0f, 0.0f, -1.0f}, rollDirection{0.0f, 0.0f, -1.0f};
     float roll = 0.0f, bandage = 1.0f; // progress; not using a bandage = 1

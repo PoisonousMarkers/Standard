@@ -468,7 +468,7 @@ void RaidScene::stage() {
         stand(m_game->raid()->afloat(p.at) + vec3(2.0f, -1.0f, -1.0f), up + 0.25f, -0.05f);
         run(dt, true);
         m_game->skipAhead(46.0f);
-        run(1.5f); // up to where the water is now
+        run(5.0f); // up to where the water is now
         break;
     }
     case 6: // the lost pack on the wrack line
@@ -775,7 +775,7 @@ void RaidScene::selftestStep() {
         }
         break;
     case 17: // a supply case, the pack, a few shots and the page of the parts
-        if (t == 10) press(SDL_SCANCODE_E, true);
+        if (m_sub == 0 && t == 10) press(SDL_SCANCODE_E, true);
         if (m_sub == 0 && t > 10 && until(m_screen.visible(), "holding E opens the supply case, and what is in it")) {
             press(SDL_SCANCODE_E, false);
             const Store& holds = m_loot->cases().front().holds;

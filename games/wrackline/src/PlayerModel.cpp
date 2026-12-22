@@ -144,6 +144,7 @@ PlayerPose playerPose(const Sim& sim, float alpha) {
     p.kick = guns.kick(alpha / 60.0f);
     p.weapon = guns.current();
     p.nextWeapon = guns.next();
+    for (int g = 0; g < kWeaponCount; ++g) p.has[static_cast<size_t>(g)] = guns.has(g);
     p.side = sim.cameraRig().side(alpha);
     p.slideDirection = motor.slideDirection();
     p.gun = sim.gun(alpha);
@@ -562,7 +563,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     height += b.still * ground * 0.004f * std::sin(b.clock * 1.9f);
     height = math::lerp(height, fluid ? 0.30f + 0.07f * (1.0f - math::saturate((b.speed - 3.0f) / 4.5f)) : 0.30f, b.slide);
     height = math::lerp(height, 0.92f, b.climb);
-    height = math::lerp(height, 1.02f, b.swim);
+    height = math::lerp(height, fluid ? 1.22f : 1.02f, b.swim);
     height = math::lerp(height, b.body != kNullEntity ? 0.27f : 0.16f, b.down);
     height = math::lerp(height, 0.30f, tuck);
     const float leanForward = walk * (0.028f * b.forwardSpeed) + 0.16f * b.sprint + 0.16f * p.crouch * ground + b.push.at + run * 0.03f * std::cos(2.0f * cycle - 1.1f) - (fluid ? 1.6f : 0.9f) * p.dip * ground + (fluid ? 0.60f * b.steps.slope() * walk * forwards + b.air * math::clamp(0.022f * b.rise, -0.10f, 0.10f) : 0.0f); // radians
@@ -944,7 +945,9 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         t.scale = piece.size;
         if (auto* mr = world.tryGet<MeshRenderer>(piece.entity)) {
             const bool shell = piece.magazineOf == kScupper && withMagazine <= 0.0f; // shells only show in the hand
-            mr->visible = shown && !shell && (!piece.bandage || b.bandage > 0.5f);
+            const int gun = piece.magazineOf >= 0 ? piece.magazineOf : static_cast<int>(piece.joint) - static_cast<int>(kGun0);
+            const bool has = gun < 0 || gun >= kWeaponCount || p.has[static_cast<size_t>(gun)];
+            mr->visible = shown && has && !shell && (!piece.bandage || b.bandage > 0.5f);
             mr->material.color.a = fade;
         }
     }
@@ -961,7 +964,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     for (size_t g = 0; g < b.models.size(); ++g) {
         const Impl::GunModel& drawn = b.models[g];
         if (drawn.root == kNullEntity) continue;
-        world.get<RobotModel>(drawn.root).opacity = shown ? fade : 0.0f;
+        world.get<RobotModel>(drawn.root).opacity = shown && p.has[g] ? fade : 0.0f;
         const auto matrix = [&](const Frame& f, const vec3& moved) { return glm::translate(mat4(1.0f), f.point(drawn.origin + moved)) * glm::mat4_cast(f.turn); };
         const auto place = [&](Entity e, const mat4& at) { world.get<Transform>(e) = Transform::fromMatrix(at); };
         const Frame f = j[static_cast<size_t>(kGun0) + g];
@@ -977,7 +980,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     for (size_t g = 0; g < m_gunFrames.size(); ++g) { // for the parts fitted to them
         const Frame& f = j[static_cast<size_t>(kGun0) + g];
         const bool out = static_cast<int>(g) == held && held != kScupper && withMagazine > 0.0f; // its cassette stays: single rounds go in
-        m_gunFrames[g] = {f.at, out ? magazine.at : f.point(b.shapes[g].magazine), f.turn, out ? magazine.turn : f.turn, b.shapes[g].muzzle, shown ? fade : 0.0f};
+        m_gunFrames[g] = {f.at, out ? magazine.at : f.point(b.shapes[g].magazine), f.turn, out ? magazine.turn : f.turn, b.shapes[g].muzzle, shown && p.has[g] ? fade : 0.0f};
     }
 }
 

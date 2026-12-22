@@ -44,9 +44,11 @@ Json PackCarried::rest() {
 }
 
 std::vector<std::string> PackCarried::describe(const Json& things) const {
+    // What you found comes first: the page has no room for all of a full pack.
     // The same thing from two places is one line. A gun with parts is one of its own.
     std::vector<std::pair<std::string, int>> lines;
-    const Things all = read(things).value_or(Things{});
+    Things all = read(things).value_or(Things{});
+    std::stable_partition(all.begin(), all.end(), [](const Thing& t) { return t.stack.found() > 0; });
     for (const Thing& t : all) {
         const auto* d = m_data.find(t.stack.item);
         std::string name = d ? d->name : t.stack.item;

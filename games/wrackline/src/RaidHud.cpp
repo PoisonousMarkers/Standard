@@ -131,7 +131,7 @@ struct RaidHud::Impl::Canvas : UiNode {
         stroke(at + d * 22.0f, at + d * 5.0f + side * 13.0f, kAmber, 5.0f);
         stroke(at + d * 22.0f, at + d * 5.0f - side * 13.0f, kAmber, 5.0f);
         text("Your lost pack, " + metres(s.packDistance), {kMargin + 80.0f, y + 12.0f}, 23.0f, kWhite, Left, true);
-        text("Marked on your map", {kMargin + 80.0f, y + 43.0f}, kSmall, kSoft);
+        text("Under the orange beam", {kMargin + 80.0f, y + 43.0f}, kSmall, kSoft);
     }
 
     void exits() {
