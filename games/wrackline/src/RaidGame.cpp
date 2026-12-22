@@ -1,0 +1,304 @@
+#include "RaidGame.h"
+#include <algorithm>
+
+namespace wl {
+
+namespace {
+constexpr const char* kGunItems[kWeaponCount] = {"halyard", "scupper", "bodkin"};
+constexpr const char* kGadgetItems[kGadgetCount] = {"decoy_bell", "fog_pot", "limpet_charge"};
+constexpr const char* kBandage = "bandage";
+
+const char* salvageOf(RobotKind k) { // as in loot.json
+    switch (k) {
+    case RobotKind::Lark: return "lark";
+    case RobotKind::Picker: return "picker";
+    case RobotKind::Drover: return "drover";
+    case RobotKind::Locker: return "locker";
+    case RobotKind::Bulwark: return "bulwark";
+    default: return "";
+    }
+}
+
+bool gear(ItemKind k) { // what you set out with; the rest is to sell and build with
+    switch (k) {
+    case ItemKind::Gun:
+    case ItemKind::Ammo:
+    case ItemKind::Aid:
+    case ItemKind::Gadget:
+    case ItemKind::Tool:
+    case ItemKind::Key:
+    case ItemKind::Pack:
+    case ItemKind::Wear: return true;
+    default: return false;
+    }
+}
+} // namespace
+
+RaidGame::RaidGame(World& world, PhysicsWorld& physics, Navigation& nav, Tuning& tuning, const RaidRules& rules, const LootData& data, const Art& art)
+    : m_tuning(tuning), m_base(tuning), m_rules(rules), m_data(data), m_map(m_ground.map()), m_sim(world, physics, nav, tuning, art, m_ground.field()), m_loot(world, physics, art, data, &nav),
+      m_carried(m_loot.pack, data) {
+    m_sim.takePart = [this](int gun, GunSlot slot, const std::string& id, std::string* why) { return takePart(gun, slot, id, why); };
+    m_loot.pack.worn = true;
+    m_loot.pack.fit(data);
+    m_sim.start(Area::Raid); // the machines stand on their rounds behind the first page
+    supply();
+}
+
+// --- Kits -------------------------------------------------------------------------------------
+
+Json RaidGame::firstHome(const LootData& data) {
+    // PLACEHOLDER: enough to try every part of a raid once or twice.
+    Things t;
+    const auto give = [&](const char* id, int n) {
+        const ItemDef* d = data.find(id);
+        for (; d && n > 0; n -= d->stack) t.push_back({{Where::Storage, 0}, {id, std::min(n, d->stack), std::min(n, d->stack)}});
+    };
+    for (const auto& [id, n] : {std::pair<const char*, int>{"pack", 1}, {"halyard", 1}, {"scupper", 1}, {kBandage, 5}, {"decoy_bell", 3}, {"fog_pot", 3}, {"limpet_charge", 3}, {"halyard_round", 180}, {"scupper_round", 48},
+                                {"halyard_magazine_long", 1}, {"halyard_sight_magnified", 1}})
+        give(id, n);
+    return toJson(t);
+}
+
+Pack RaidGame::freeKit(const LootData& data) {
+    Pack p;
+    p.worn = true;
+    p.fit(data);
+    Things t;
+    for (const LootRules::KitItem& k : data.rules.freeKit) t.push_back({{Where::Kit, -1}, {k.item, k.count, 0, k.count}});
+    p.put(data, t);
+    p.fit(data);
+    return p;
+}
+
+Pack RaidGame::ownKit(const LootData& data, const Json& home, Json* stays) {
+    Pack p;
+    p.worn = true;
+    p.fit(data);
+    Things take, stay;
+    int lost = 0;
+    Things all;
+    try {
+        all = thingsFrom(home, data, lost);
+    } catch (const std::exception& e) {
+        SD_WARN("what is at home can't be read: {}", e.what());
+        if (stays) *stays = home;
+        return p;
+    }
+    for (Thing& t : all) {
+        const ItemDef* d = data.find(t.stack.item);
+        // A magazine or a sight comes along too: those can be changed on the way.
+        const bool goes = d && (gear(d->kind) || (d->kind == ItemKind::Mod && (d->part == "magazine" || d->part == "sight")));
+        if (goes && t.slot.where == Where::Storage) t.slot = {Where::Kit, -1}; // to wherever it belongs
+        (goes ? take : stay).push_back(std::move(t));
+    }
+    for (Thing& t : p.put(data, take)) stay.push_back(std::move(t));
+    p.fit(data);
+    p.mark();
+    if (stays) *stays = toJson(stay);
+    return p;
+}
+
+// --- Setting out ------------------------------------------------------------------------------
+
+void RaidGame::prepare(Difficulty d) {
+    m_raid.reset(); // it refers to the tide
+    Tuning t = tuningFor(m_base, m_rules.rules(d));
+    t.controls = m_tuning.controls; // the menu's
+    t.motion = m_tuning.motion;
+    m_tuning = t;
+    m_tide = std::make_unique<RealTide>(m_rules, d);
+    m_sim.start(Area::Raid);
+    events.clear();
+}
+
+void RaidGame::follow(bool jump) {
+    const double now = m_raid ? m_raid->seconds() : 0.0;
+    m_sim.setTide(m_tide->clock(now), jump);
+}
+
+void RaidGame::begin(RaidProfile& p, Kit kit, u32 seed) {
+    prepare(p.difficulty);
+    m_sim.reseed(seed);
+    follow(true);
+    m_loot.start(seed, m_ground.lootSites());
+    for (const RaidThing& t : m_ground.things()) m_loot.place({t.item, t.count}, t.at + vec3(0, 0.3f, 0));
+    if (kit == Kit::Own) {
+        Json stays;
+        m_loot.pack = ownKit(m_data, p.home, &stays);
+        p.home = std::move(stays); // the rest goes with you
+    } else {
+        m_loot.pack = freeKit(m_data);
+    }
+    std::optional<LostPack> lost = p.begin(m_carried);
+    m_raid = std::make_unique<Raid>(m_rules, p.difficulty, *m_tide, m_map, m_carried, p.raids, std::move(lost));
+    supply();
+    for (int g = kWeaponCount - 1; g >= 0; --g)
+        if (m_sim.guns().has(g)) m_sim.takeGun(g);
+}
+
+// --- Stopping and going on --------------------------------------------------------------------
+
+std::vector<RaidPart> RaidGame::parts() const {
+    auto* self = const_cast<RaidGame*>(this); // `load` is only called by resume()
+    return {{"loot", [this] { return m_loot.save(); },
+             [self](const Json& j) {
+                 std::string error;
+                 if (!self->m_loot.load(j, &error)) return false;
+                 self->supply(); // the guns before what is in them
+                 return true;
+             }},
+            {"game", [this] { return m_sim.save(); },
+             [self](const Json& j) {
+                 self->follow();
+                 return self->m_sim.load(j);
+             }}};
+}
+
+Json RaidGame::checkpoint() const { return saveCheckpoint(*m_raid, m_carried, parts()); }
+
+bool RaidGame::resume(const RaidProfile& p, std::string* error) {
+    m_raid.reset();
+    int d = -1;
+    const Json& j = p.raid;
+    if (!j.is_object() || !j.contains("raid") || !j["raid"].is_object() || !fromSave(j["raid"], "difficulty", d) || d < 0 || d >= static_cast<int>(Difficulty::Count)) {
+        if (error) *error = "The saved raid can't be resumed: it is damaged";
+        return false;
+    }
+    prepare(static_cast<Difficulty>(d));
+    follow();
+    m_raid = std::make_unique<Raid>(m_rules, static_cast<Difficulty>(d), *m_tide, m_map, m_carried, p.raids);
+    if (loadCheckpoint(j, *m_raid, m_carried, parts(), error)) return true;
+    m_raid.reset();
+    m_loot.pack.clear();
+    m_sim.start(Area::Raid);
+    supply();
+    return false;
+}
+
+void RaidGame::undo(RaidProfile& p) {
+    p.undo(m_carried);
+    supply();
+}
+
+// --- What goes from one to the other ----------------------------------------------------------
+
+Stack* RaidGame::gunInKit(int gun) {
+    for (int i = Pack::kGuns; i < Pack::kTool; ++i)
+        if (Stack& s = m_loot.pack.kit.slots[static_cast<size_t>(i)]; !s.empty() && s.item == kGunItems[gun]) return &s;
+    return nullptr;
+}
+
+void RaidGame::supply() {
+    const Pack& pack = m_loot.pack;
+    Sim::Supplies s;
+    for (int g = 0; g < kWeaponCount; ++g) {
+        const Stack* gun = gunInKit(g);
+        s.guns.guns[static_cast<size_t>(g)] = gun != nullptr; // one in the bag has to be put in your hands first
+        m_sim.setMods(g, gun ? gun->mods : std::vector<std::string>{});
+        const ItemDef* rounds = m_data.ammoFor(kGunItems[g]);
+        s.guns.rounds[static_cast<size_t>(g)] = rounds ? pack.count(rounds->id) : 0;
+    }
+    s.bandages = pack.count(kBandage);
+    for (int g = 0; g < kGadgetCount; ++g) s.gadgets[static_cast<size_t>(g)] = pack.count(kGadgetItems[g]);
+    m_sim.supply(s);
+    m_given = s;
+}
+
+void RaidGame::useUp() {
+    const Sim::Supplies left = m_sim.supplies();
+    Pack& pack = m_loot.pack;
+    for (int g = 0; g < kWeaponCount; ++g)
+        if (const int n = m_given.guns.rounds[static_cast<size_t>(g)] - left.guns.rounds[static_cast<size_t>(g)]; n > 0) pack.useUp(m_data.ammoFor(kGunItems[g])->id, n);
+    if (m_given.bandages > left.bandages) pack.useUp(kBandage, m_given.bandages - left.bandages);
+    for (int g = 0; g < kGadgetCount; ++g)
+        if (const int n = m_given.gadgets[static_cast<size_t>(g)] - left.gadgets[static_cast<size_t>(g)]; n > 0) pack.useUp(kGadgetItems[g], n);
+}
+
+bool RaidGame::takePart(int gun, GunSlot slot, const std::string& id, std::string* why) {
+    const auto no = [&](const char* text) {
+        if (why) *why = text;
+        return false;
+    };
+    Pack& pack = m_loot.pack;
+    Stack* held = gunInKit(gun);
+    if (!held) return no("You don't have that gun with you");
+    if (held->free > 0) return no("The free kit's gun keeps its own parts");
+    if (id.empty()) { // the standard part: the one that is on comes off
+        const auto on = std::find_if(held->mods.begin(), held->mods.end(), [&](const std::string& m) {
+            const GunMod* mod = m_sim.loadout().catalog().find(m);
+            return mod && mod->slot == slot;
+        });
+        if (on == held->mods.end()) return true;
+        Stack off{*on, 1, held->own};
+        if (pack.bag.add(m_data, off) == 0) return no("No room in the pack for the part that comes off");
+        held->mods.erase(on);
+        return true;
+    }
+    for (Store* s : {&pack.bag, &pack.pouch, &pack.kit})
+        for (size_t i = 0; i < s->slots.size(); ++i)
+            if (!s->slots[i].empty() && s->slots[i].item == id) return fitPart(m_data, *s, static_cast<int>(i), pack.kit, static_cast<int>(held - pack.kit.slots.data()), why);
+    return no("You don't have that part with you");
+}
+
+// --- Playing ----------------------------------------------------------------------------------
+
+std::string RaidGame::prompt() const { return running() && m_sim.alive() ? m_raid->prompt({m_sim.motor().feet(), true, false}) : std::string(); }
+
+void RaidGame::takeEvents() {
+    for (RaidEvent& e : m_raid->events) {
+        if (e.noise > 0.0f) m_sim.hearing().make(e.type == RaidFx::BellRung ? Sound::BellBuoy : Sound::Winch, e.at, e.noise); // heard in the next step
+        events.push_back(std::move(e));
+    }
+    m_raid->events.clear();
+}
+
+void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
+    if (!running() || m_raid->paused()) return;
+    supply(); // the pack may have been changed on its page since
+    m_sim.motor().setLoad(m_loot.pack.load(m_data) - m_tuning.move.carried);
+
+    // One key for everything: first the raid's own, then what lies here, then a crate or a cable.
+    PlayerMotor& motor = m_sim.motor();
+    const bool raids = !prompt().empty();
+    const bool lies = m_loot.target().type != Loot::Target::Type::None;
+    m_sim.gadgetInput.usePressed = use.pressed && use.able && !raids && !lies;
+
+    m_sim.step(in, dt);
+    useUp();
+
+    const CameraPose c = m_sim.camera(1.0f);
+    LootInput l;
+    l.feet = motor.feet();
+    l.eye = c.eye;
+    l.forward = c.forward();
+    l.use = use.pressed && !raids;
+    l.useHeld = use.held && !raids;
+    l.afloat = motor.state() == MoveState::Swim;
+    l.able = use.able && m_sim.alive() && (motor.state() == MoveState::Ground || l.afloat) && !m_sim.bandaging();
+    m_loot.step(l, dt);
+    for (const Noise& n : m_loot.noises) m_sim.makeNoise(n);
+    m_loot.noises.clear();
+
+    // What a machine had in it, once it has come apart.
+    const std::vector<Post>& posts = m_sim.field()->posts;
+    for (const auto& r : m_sim.robots())
+        if (r->finished()) {
+            const vec3 at = r->position();
+            m_loot.machineBroke({salvageOf(r->kind()), posts[static_cast<size_t>(r->id() - 1)].id, {at.x, std::max(at.y, m_sim.field()->ground(at)), at.z}});
+        }
+
+    m_raid->step({motor.feet(), m_sim.alive(), use.pressed && use.able && raids}, dt);
+    follow();
+    takeEvents();
+}
+
+void RaidGame::skipAhead(float seconds) {
+    if (!running() || m_raid->paused()) return;
+    for (float t = 0.0f; t < seconds && running(); t += 0.25f) {
+        m_raid->step({m_sim.motor().feet(), m_sim.alive(), false}, 0.25f);
+        takeEvents();
+    }
+    follow(true);
+}
+
+} // namespace wl

@@ -24,7 +24,7 @@ struct Art {
     static MeshData tyre(int sides);                  // the same lying along X
 };
 
-enum class Area { Course, Water, Range, Pen, Arena, Heavy, Show, Locker, Count };
+enum class Area { Course, Water, Range, Pen, Arena, Heavy, Show, Locker, Count, Raid }; // Raid: not in the yard (Field.h)
 const char* areaName(Area a);
 const char* areaHint(Area a);
 

@@ -136,12 +136,11 @@ int main(int argc, char** argv) {
     cfg.orgName = "Standard";
     cfg.appName = opt.selftest ? "Wrackline-selftest" : "Wrackline";
     if (raid) {
-        cfg.appName = opt.selftest ? "Wrackline-raid-selftest" : "Wrackline-raid"; // files of its own
-        cfg.window.title = "WRACKLINE raid test";
+        if (opt.selftest) cfg.appName = "Wrackline-raid-selftest";
     }
 #if WL_TUNING_PANEL
     // Screenshots and the self-test show the shipped values, not the ones being tried out.
-    opt.panel = !raid && (openPanel || (!opt.selftest && opt.shot < 0 && fit == 0 && locker == 0 && reel.empty() && !tide)); // the panel only knows the yard
+    opt.panel = (openPanel || (!opt.selftest && opt.shot < 0 && fit == 0 && locker == 0 && reel.empty() && !tide && raidShot == 0)); // the panel only knows the yard
     cfg.srgbSwapchain = false; // the panel draws straight to it
 #endif
     // session.log says when and why the game closed. Not for scripted runs.
@@ -160,7 +159,7 @@ int main(int argc, char** argv) {
         else if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, steps, opt.pass02, view));
         else if (!reel.empty()) app.setScene(std::make_unique<wl::ReelScene>(reel, reelOld, reelSide));
         else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
-        else if (raid) app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{opt.selftest, raidShot}));
+        else if (raid) app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{opt.selftest, raidShot, opt.panel}));
         else if (storage) app.setScene(std::make_unique<wl::StorageScene>(opt, loot));
         else if (loot.on) app.setScene(std::make_unique<wl::LootScene>(opt, loot));
         else app.setScene(std::make_unique<wl::YardScene>(opt));

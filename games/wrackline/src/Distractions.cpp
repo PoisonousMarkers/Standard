@@ -121,6 +121,18 @@ void Distractions::loosen(const Piece& p, float weight, u32 meets) {
     if (auto* mr = m_world->tryGet<MeshRenderer>(p.entity)) mr->visible = true;
 }
 
+std::vector<bool> Distractions::broken() const {
+    std::vector<bool> b;
+    for (const Thing& t : m_things) b.push_back(t.broken);
+    return b;
+}
+
+void Distractions::breakAgain(const std::vector<bool>& broken) {
+    reset();
+    for (size_t i = 0; i < m_things.size() && i < broken.size(); ++i)
+        if (broken[i]) breaks(m_things[i], vec3(0.0f));
+}
+
 void Distractions::reset() {
     for (Thing& t : m_things) {
         if (!t.broken) continue;

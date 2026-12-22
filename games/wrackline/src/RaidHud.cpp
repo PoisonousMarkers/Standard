@@ -25,14 +25,9 @@ struct RaidHud::Impl {
         std::string text;
         float age = 0.0f;
     };
-    struct Hurt {
-        float angle, damage, age = 0.0f;
-    };
     RaidHudState s;
     Canvas* canvas = nullptr;
     std::vector<Line> lines;
-    std::vector<Hurt> hurts;
-    float hurtFlash = 0.0f, healthShown = 100.0f, staminaShown = 0.0f; // staminaShown: opacity
     bool started = false;
 };
 
@@ -95,7 +90,6 @@ struct RaidHud::Impl::Canvas : UiNode {
         k = std::max(ctx.scale(), 1e-3f);
         alpha = paint.opacity;
         size = paint.rect.size / k;
-        hurt();
         if (!h->s.ending.empty()) {
             box({0, 0}, size, vec4(0.03f, 0.03f, 0.035f, 0.35f));
             text(h->s.ending, {size.x * 0.5f, size.y * 0.5f - 60.0f}, 64.0f, kWhite, Middle, true);
@@ -105,26 +99,7 @@ struct RaidHud::Impl::Canvas : UiNode {
         if (h->s.lostPack) lostPack(bottom + 12.0f);
         clock();
         exits();
-        body();
-        things();
         middle();
-    }
-
-    void hurt() {
-        const vec2 centre = size * 0.5f;
-        for (const Impl::Hurt& e : h->hurts) {
-            const float a = math::saturate((1.4f - e.age) / 0.9f), wide = math::lerp(0.20f, 0.42f, math::saturate(e.damage / 30.0f));
-            arc(centre, 232.0f, e.angle - wide, e.angle + wide, fade(kRed, 0.9f * a), 9.0f);
-        }
-        if (h->hurtFlash <= 0.0f) return;
-        const vec4 part = fade(kRed, 0.09f * h->hurtFlash);
-        for (int i = 0; i < 6; ++i) { // the edges of the screen
-            const float w = 12.0f * static_cast<float>(i + 1);
-            box({0, 0}, {size.x, w}, part);
-            box({0, size.y - w}, {size.x, w}, part);
-            box({0, 0}, {w, size.y}, part);
-            box({size.x - w, 0}, {w, size.y}, part);
-        }
     }
 
     void clock() {
@@ -179,42 +154,6 @@ struct RaidHud::Impl::Canvas : UiNode {
         }
     }
 
-    void body() {
-        const RaidHudState& s = h->s;
-        const float x = kMargin + 16.0f, y = size.y - kMargin - 18.0f, share = h->healthShown / std::max(s.maxHealth, 1.0f);
-        const vec4 colour = share < 0.35f ? kRed : kWhite;
-        box({kMargin, y - 60.0f}, {352.0f, 78.0f}, kBack, 8.0f);
-        bar({x, y - 12.0f}, {320.0f, 12.0f}, share, colour);
-        text("Health", {x, y - 44.0f}, kSmall, kSoft);
-        text(std::to_string(static_cast<int>(std::ceil(std::max(s.health, 0.0f)))), {x + 320.0f, y - 54.0f}, 30.0f, colour, Right, true);
-        if (h->staminaShown <= 0.01f) return;
-        const float before = alpha;
-        alpha *= h->staminaShown;
-        bar({x, y + 4.0f}, {320.0f, 6.0f}, s.stamina / std::max(s.maxStamina, 1.0f), color::hex(0x9fd3c7, 1.0f));
-        alpha = before;
-    }
-
-    void things() {
-        const std::vector<RaidHudState::Thing>& all = h->s.things;
-        constexpr size_t kMost = 14;
-        const size_t shown = all.size() > kMost ? kMost - 1 : all.size();
-        const std::string more = shown < all.size() ? "and " + std::to_string(all.size() - shown) + " more" : "";
-        float w = 200.0f;
-        for (size_t i = 0; i < shown; ++i) w = std::max(w, measure(all[i].name + (all[i].found ? ", found" : ""), kSmall).x);
-        const size_t rows = std::max<size_t>(shown + (more.empty() ? 0 : 1), 1);
-        const float high = 58.0f + kLine * static_cast<float>(rows), x = size.x - kMargin - w - 40.0f;
-        float y = size.y - kMargin - high;
-        box({x, y}, {w + 40.0f, high}, kBack, 8.0f);
-        text("You carry", {x + 20.0f, y + 12.0f}, 23.0f, kAmber, Left, true);
-        y += 46.0f;
-        for (size_t i = 0; i < shown; ++i, y += kLine) {
-            text(all[i].name, {x + 20.0f, y}, kSmall, kWhite);
-            if (all[i].found) text(", found", {x + 20.0f + measure(all[i].name, kSmall).x, y}, kSmall, kSoft);
-        }
-        if (all.empty()) text("Nothing", {x + 20.0f, y}, kSmall, kSoft);
-        if (!more.empty()) text(more, {x + 20.0f, y}, kSmall, kSoft);
-    }
-
     void middle() {
         const RaidHudState& s = h->s;
         const float x = size.x * 0.5f, before = alpha;
@@ -266,30 +205,15 @@ void RaidHud::say(const std::string& line) {
     if (m->lines.size() > 4) m->lines.erase(m->lines.begin());
 }
 
-void RaidHud::hurt(float angle, float damage) {
-    if (!m) return;
-    m->hurts.push_back({angle, damage});
-    if (m->hurts.size() > 8) m->hurts.erase(m->hurts.begin());
-    m->hurtFlash = std::min(m->hurtFlash + 0.25f + damage / 40.0f, 1.0f);
-}
-
 void RaidHud::clear() {
     m->lines.clear();
-    m->hurts.clear();
-    m->hurtFlash = 0.0f;
     m->started = false;
 }
 
 void RaidHud::update(const RaidHudState& s, float dt) {
     if (!m) return;
-    if (!m->started) m->healthShown = s.health;
-    m->healthShown = math::damp(m->healthShown, s.health, 14.0f, dt);
-    m->staminaShown = math::saturate(m->staminaShown + (s.stamina < s.maxStamina - 0.5f ? 8.0f : -2.5f) * dt);
-    m->hurtFlash = std::max(m->hurtFlash - 2.2f * dt, 0.0f);
     for (auto& e : m->lines) e.age += dt;
-    for (auto& e : m->hurts) e.age += dt;
     std::erase_if(m->lines, [](const Impl::Line& l) { return l.age >= kSays; });
-    std::erase_if(m->hurts, [](const Impl::Hurt& e) { return e.age >= 1.4f; });
     m->s = s;
     m->started = true;
 }
@@ -346,16 +270,18 @@ void controls(UiNode& parent) {
     };
     static constexpr Control kControls[] = {
         {"Move, look", "W A S D, mouse", "Sticks"}, {"Sprint", "Left Shift", "L3"},   {"Jump, climb", "Space", "A"},    {"Crouch, slide", "Left Ctrl or C", "B"},
-        {"Roll", "Left Alt", "RB"},                 {"Use", "E", "X"},                {"Swap shoulder", "Q", "D-pad up"}, {"Pause", "Esc", "Start"},
+        {"Roll", "Left Alt", "RB"},                 {"Aim, fire", "Right, left mouse", "LT, RT"}, {"Reload", "R", "X"},
+        {"Change gun", "1 2 3 or wheel", "Y"},      {"Gun parts", "G", "D-pad left"},   {"Bandage", "H", "D-pad down"},     {"Throw or place", "Hold 4 5 6, let go", "Hold D-pad right"},
+        {"Pick up, open, use", "E", "Hold X"},      {"Your pack", "Tab", "View"},        {"Swap shoulder", "Q", "D-pad up"}, {"Pause", "Esc", "Start"},
     };
     UiNode& list = parent.add<UiNode>();
-    list.setGap(6.0f);
+    list.setGap(4.0f);
     for (const Control& c : kControls) {
         UiNode& row = list.add<UiNode>();
         row.row().setGap(12.0f);
         label(row, c.what, 20.0f, kSoft).setWidth(px(196.0f));
         label(row, c.keys, 20.0f, kWhite).setWidth(fill());
-        label(row, c.pad, 20.0f, kWhite).setWidth(px(100.0f));
+        label(row, c.pad, 20.0f, kWhite).setWidth(px(160.0f));
     }
     label(parent, "Only for trying things out: T jumps one minute ahead, K hurts you by 50.", 20.0f, kSoft).setWidth(fill());
 }
@@ -426,7 +352,7 @@ void RaidPages::build(Scene& scene, RaidPageActions actions) {
 void RaidPages::start(const RaidStartInfo& info, bool keepFocus) {
     Impl* self = m.get();
     m->pausing = false;
-    UiPanel& panel = m->begin("WRACKLINE", "A raid on a grey test ground. Working title.", info.error, 1280.0f);
+    UiPanel& panel = m->begin("WRACKLINE", "A raid on a grey test ground: get in at low water, find things, and get out before the sea is back.", info.error, 1280.0f);
     auto [left, right] = Impl::columns(panel, 1.25f, 1.0f);
     UiButton* focus = nullptr;
     if (info.goOn > 0) {
@@ -446,7 +372,7 @@ void RaidPages::start(const RaidStartInfo& info, bool keepFocus) {
         UiButton& free = button(*left, "Free kit", joined(info.freeKit) + ". Always there, never lost.", true);
         free.onClick([self] { self->actions.setOut(false); });
         if (!focus) focus = &free;
-        UiButton& own = button(*left, "Your own things", info.own.empty() ? "There is nothing at home." : joined(info.own));
+        UiButton& own = button(*left, "Your own things", info.own.empty() ? "There is nothing at home to take along." : joined(info.own) + (info.stays > 0 ? ". What does not fit, or is not for the way, stays at home." : "."));
         own.onClick([self] { self->actions.setOut(true); });
         own.style.disabled = own.style.normal;
         own.style.disabled.background = vec4(1.0f, 1.0f, 1.0f, 0.015f);
@@ -458,8 +384,13 @@ void RaidPages::start(const RaidStartInfo& info, bool keepFocus) {
         label(*right, joined(info.pack) + ". It is there in the next raid only.", 20.0f, kWhite).setWidth(fill()).setMargin(UiEdges(0.0f, 0.0f, 0.0f, 12.0f));
     }
     controls(*right);
-    UiButton& quit = button(*right, "Quit", "");
-    quit.setMargin(UiEdges(0.0f, 14.0f, 0.0f, 0.0f));
+    UiNode& foot = right->add<UiNode>();
+    foot.row().setGap(10.0f).setMargin(UiEdges(0.0f, 10.0f, 0.0f, 0.0f));
+    UiButton& yard = button(foot, "To the test yard", "");
+    yard.setWidth(fill());
+    yard.onClick([self] { self->actions.toYard(); });
+    UiButton& quit = button(foot, "Quit", "");
+    quit.setWidth(fill());
     quit.onClick([self] { self->actions.quit(); });
     m->show(*focus);
 }

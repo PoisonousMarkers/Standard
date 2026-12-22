@@ -8,9 +8,21 @@ constexpr float kMagazineOut = 0.4f; // share of the reload after which the old 
 }
 
 void GunRack::refill() {
-    for (int i = 0; i < kWeaponCount; ++i) m_guns[static_cast<size_t>(i)] = {weapon(i).magazine, false, 0.0f};
+    for (int i = 0; i < kWeaponCount; ++i) m_guns[static_cast<size_t>(i)] = {most(i), false, 0.0f};
     m_reloading = false;
     m_bloom = 0.0f;
+    m_cooldown = 0;
+}
+
+void GunRack::carry(const Carried& c) {
+    m_carried = c;
+    for (int& n : m_carried->rounds) n = std::max(n, 0);
+}
+
+void GunRack::take(int w) {
+    m_reloading = false;
+    m_current = m_next = w;
+    m_swap = m_aim = m_bloom = 0.0f;
     m_cooldown = 0;
 }
 
@@ -73,7 +85,12 @@ GunEvents GunRack::step(const PlayerInput& in, const Stance& stance, float dt) {
     // --- Swapping ---
     int wanted = in.selectWeapon;
     if (wanted < 0 && in.cycleWeapon != 0)
-        wanted = ((m_swap > 0.0f ? m_next : m_current) + (in.cycleWeapon > 0 ? 1 : kWeaponCount - 1)) % kWeaponCount;
+        for (int i = 0; i < kWeaponCount && (wanted < 0 || !has(wanted)); ++i)
+            wanted = ((wanted >= 0 ? wanted : m_swap > 0.0f ? m_next : m_current) + (in.cycleWeapon > 0 ? 1 : kWeaponCount - 1)) % kWeaponCount;
+    if (wanted >= 0 && wanted < kWeaponCount && !has(wanted)) wanted = -1;
+    if (wanted < 0 && !has(m_swap > 0.0f ? m_next : m_current)) // put away or left behind: another one
+        for (int i = kWeaponCount - 1; i >= 0; --i)
+            if (has(i)) wanted = i;
     if (wanted >= 0 && wanted < kWeaponCount && wanted != (m_swap > 0.0f ? m_next : m_current)) {
         stopReload();
         m_next = wanted;
@@ -96,7 +113,8 @@ GunEvents GunRack::step(const PlayerInput& in, const Stance& stance, float dt) {
     }
     const WeaponTuning& w = weapon();
     Gun& g = gun();
-    g.ammo = std::min(g.ammo, w.magazine);
+    const int full = most(m_current);
+    g.ammo = std::min(g.ammo, full);
 
     // --- Aiming ---
     const bool canAim = in.aim && m_swap <= 0.0f && !stance.gunLowered;
@@ -114,6 +132,7 @@ GunEvents GunRack::step(const PlayerInput& in, const Stance& stance, float dt) {
         if (g.ammo > 0 && !g.magazineOut && (!m_reloading || w.shellByShell)) {
             stopReload();
             --g.ammo;
+            if (m_carried) --m_carried->rounds[static_cast<size_t>(m_current)];
             m_cooldown = std::max(w.stepsBetweenShots, 1);
             m_fireBuffer = 0.0f;
             ev.fired = true;
@@ -128,7 +147,7 @@ GunEvents GunRack::step(const PlayerInput& in, const Stance& stance, float dt) {
 
     // --- Reloading ---
     const bool wantsReload = in.reloadPressed || g.ammo == 0 || g.magazineOut;
-    if (!m_reloading && !ev.fired && wantsReload && (g.ammo < w.magazine || g.magazineOut) && m_swap <= 0.0f && !stance.gunLowered) {
+    if (!m_reloading && !ev.fired && wantsReload && (g.ammo < full || (g.magazineOut && full > 0)) && m_swap <= 0.0f && !stance.gunLowered) {
         m_reloading = true;
         m_reloadLength = reloadTime();
         ev.reloadStarted = true;
@@ -138,9 +157,9 @@ GunEvents GunRack::step(const PlayerInput& in, const Stance& stance, float dt) {
         if (w.shellByShell) {
             if (g.reloadDone >= m_reloadLength) {
                 g.reloadDone = 0.0f;
-                g.ammo = std::min(g.ammo + 1, w.magazine);
+                g.ammo = std::min(g.ammo + 1, full);
                 ev.shellIn = true;
-                if (g.ammo >= w.magazine) {
+                if (g.ammo >= full) {
                     m_reloading = false;
                     ev.reloadDone = true;
                 }
@@ -152,7 +171,7 @@ GunEvents GunRack::step(const PlayerInput& in, const Stance& stance, float dt) {
                 ev.magazineOut = true;
             }
             if (g.reloadDone >= m_reloadLength) {
-                g = {w.magazine, false, 0.0f};
+                g = {full, false, 0.0f};
                 m_reloading = false;
                 ev.reloadDone = true;
             }

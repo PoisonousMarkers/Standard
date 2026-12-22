@@ -76,6 +76,7 @@ private:
 struct MenuActions {
     std::function<void()> resume, restart, quit, toMenu;
     std::function<void(Area)> go;
+    std::function<void()> raid; // on the main menu
     std::function<void(float)> sensitivity, volume;
     std::function<void()> changed; // a setting was moved
     bool panel = false;            // list the key of the slider panel

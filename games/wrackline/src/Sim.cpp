@@ -32,16 +32,24 @@ Mark markOf(const HitResult& h) {
 }
 } // namespace
 
-Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tuning, const Art& art, u32 seed)
+Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tuning, const Art& art, u32 seed) : Sim(world, physics, nav, tuning, art, nullptr, seed) {}
+Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tuning, const Art& art, const wl::Field& field, u32 seed) : Sim(world, physics, nav, tuning, art, &field, seed) {}
+
+Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tuning, const Art& art, const wl::Field* field, u32 seed)
     : m_world(world), m_physics(physics), m_nav(nav), m_t(tuning), m_loadout(tuning), m_wideNav(world, physics), m_hearing(tuning.hearing), m_gadgets(world, physics, tuning.gadgets), m_rng(seed) {
-    m_yard.build(world, art);
-    buildGunBench(world, art, kBench);
+    if (field) {
+        m_field = *field;
+        m_field->build(world, art);
+    } else {
+        m_yard.build(world, art);
+        buildGunBench(world, art, kBench);
+    }
     physics.sync();
-    if (!nav.build(Yard::navigation())) SD_ERROR("WRACKLINE: the yard has no navmesh, so the robots will stand still");
-    if (!m_wideNav.build(m_yard.wideNavigation())) SD_ERROR("WRACKLINE: no navmesh for the Bulwark, so it will stand still");
+    if (!nav.build(m_field ? m_field->nav : Yard::navigation())) SD_ERROR("WRACKLINE: the ground has no navmesh, so the robots will stand still");
+    if (!m_wideNav.build(m_field ? m_field->wideNav : m_yard.wideNavigation())) SD_ERROR("WRACKLINE: no navmesh for the Bulwark, so it will stand still");
     m_playerEntity = world.create("Player");
     m_guns = std::make_unique<GunRack>(tuning, &m_loadout);
-    m_motor = std::make_unique<PlayerMotor>(physics, m_yard.start(Area::Course).position, m_playerEntity, tuning.move);
+    m_motor = std::make_unique<PlayerMotor>(physics, (m_field ? m_field->start : m_yard.start(Area::Course)).position, m_playerEntity, tuning.move);
 
     m_context.world = &world;
     m_context.physics = &physics;
@@ -69,6 +77,7 @@ Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tun
         b.robot = b.pulse = true;
         b.damage = damage;
         b.level = height;
+        b.drop = from.y - height;
         m_bullets.push_back(b);
     };
     m_context.rail = [this](const vec3& from, const vec3& way, float damage, float reach) { fireRail(from, way, damage, reach); };
@@ -78,6 +87,14 @@ Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tun
     };
     m_context.smoked = [this](const vec3& from, const vec3& to) { return m_smoke.blocks(from, to, m_t.gadgets.seesThrough); };
     m_context.hurtPlayer = [this](float damage, const vec3& from) { hurt(damage, from); };
+    if (m_field) {
+        m_context.ground = m_field->ground;
+        m_context.tide = &m_tide;
+        m_tide.set(0.0);
+        m_water = m_tide.water();
+        tryGadgets();
+        return;
+    }
     buildPickups(art);
     for (int a = 0; a < static_cast<int>(Area::Count); ++a) spawnArea(static_cast<Area>(a));
     start(Area::Course);
@@ -103,8 +120,22 @@ void Sim::clearRobots(const std::function<bool(const Robot&)>& which) {
     });
 }
 
+void Sim::spawnPosts() {
+    clearRobots([](const Robot&) { return true; });
+    m_world.flushDestroyed(); // else the new ones bump into them
+    m_physics.sync();
+    m_context.taken.clear();
+    m_context.attacks.clear();
+    m_nextId = 1; // the same numbers every time: a saved raid knows them by these
+    for (const Post& p : m_field->posts) spawn(Area::Raid, p.kind, p.at.position, p.at.yaw, p.home, p.route);
+}
+
 void Sim::spawnArea(Area area) {
     refreshContext();
+    if (m_field) {
+        spawnPosts();
+        return;
+    }
     clearRobots([&](const Robot& r) { return m_homes[r.id()] == area; });
     const float west = 0.5f * math::kPi;
     switch (area) {
@@ -131,9 +162,11 @@ void Sim::spawnArea(Area area) {
 }
 
 void Sim::start(Area area) {
-    m_area = area;
-    const Spot s = m_yard.start(area);
+    m_area = m_field ? Area::Raid : area;
+    const Spot s = m_field ? m_field->start : m_yard.start(area);
     m_motor->teleport(s.position);
+    m_stood = s.position;
+    m_crouchAgain = false;
     m_guns = std::make_unique<GunRack>(m_t, &m_loadout);
     m_change.stop();
     m_sinceChange = 10.0f;
@@ -164,6 +197,7 @@ void Sim::start(Area area) {
 }
 
 void Sim::rules(float dt) {
+    if (m_field) return; // nothing comes back, you neither
     // Down: a moment to see what happened, then the area starts over.
     if (!alive()) {
         m_downTime += dt;
@@ -304,7 +338,7 @@ Stance Sim::stance() const {
     s.jogSpeed = m_t.move.jogSpeed;
     s.airborne = m_motor->airborne();
     s.crouched = m_motor->crouched();
-    s.gunLowered = m_motor->gunLowered() || m_motor->state() == MoveState::Roll || bandaging() || m_gadgets.busy() || m_change.active() || !alive();
+    s.gunLowered = m_motor->gunLowered() || m_motor->state() == MoveState::Roll || bandaging() || m_gadgets.busy() || m_change.active() || m_guns->bare() || !alive();
     s.sinceSprint = std::min({m_motor->sinceSprint(), m_sinceBandage, m_sinceChange});
     return s;
 }
@@ -398,7 +432,10 @@ void Sim::stepBullets(float dt) {
         vec3 move = b.velocity * dt;
         if (b.pulse) { // down to its height within the first metre, then level
             if (b.travelled >= m_t.robots.pulseReach) b.life = 1.0e9f;
-            move.y = -std::min(std::max(b.origin.y - b.level, 0.0f) * glm::length(move), std::max(b.position.y - b.level, 0.0f));
+            const float across = glm::length(vec2(move.x, move.z));
+            const float rises = b.velocity.y * dt; // it follows the ground
+            b.level += rises;
+            move.y = rises - std::min(std::max(b.drop, 0.0f) * across, std::max(b.position.y + rises - b.level, 0.0f));
         }
         const float length = glm::length(move);
         b.life += dt;
@@ -441,8 +478,8 @@ void Sim::stepBullets(float dt) {
         }
         // Into the tank: the first centimetres of water stop it.
         const vec3 next = b.position + move;
-        if (b.position.y >= Yard::kWater && next.y < Yard::kWater && m_yard.tank.contains(next)) {
-            const float k = (b.position.y - Yard::kWater) / std::max(b.position.y - next.y, 1.0e-4f);
+        if (const float water = waterAt(next); b.position.y >= water && next.y < water) {
+            const float k = (b.position.y - water) / std::max(b.position.y - next.y, 1.0e-4f);
             b.position += move * k;
             emit(Fx::Splash, b.position, {0, 1, 0}, 0, 0.25f);
             b.life = 1.0e9f;
@@ -477,7 +514,8 @@ void Sim::tryGadgets() {
     m_gadgetsOn = true;
     m_hearing.setRules(true);
     const float north = 0.0f, east = -0.5f * math::kPi, south = math::kPi, west = 0.5f * math::kPi;
-    m_distractions.build(m_world, m_physics, *m_context.art,
+    if (m_field) m_distractions.build(m_world, m_physics, *m_context.art, m_field->distractions);
+    else m_distractions.build(m_world, m_physics, *m_context.art,
                          {{BreakKind::Crate, {-40.0f, 0, 1.2f}, north}, {BreakKind::Crate, {-31.0f, 0, -27.2f}, south}, {BreakKind::Cable, {-22.6f, 0, -5.5f}, east},
                           {BreakKind::Crate, {35.0f, 0, 9.2f}, north}, {BreakKind::Crate, {21.0f, 0, -29.2f}, south}, {BreakKind::Cable, {57.4f, 0, -17.0f}, east},
                           {BreakKind::Cable, {18.6f, 0, -20.0f}, west}});
@@ -634,6 +672,8 @@ void Sim::step(PlayerInput in, float dt) {
     in.yaw = m_yaw;
     in.pitch = m_pitch;
 
+    if (std::exchange(m_crouchAgain, false)) in.crouchPressed = true;
+
     stepBandage(in, dt);
     if (m_gadgets.busy()) { // a gadget in the hand: the gun is down
         const bool away = m_gadgets.aiming() && (in.reloadPressed || in.selectWeapon >= 0 || in.cycleWeapon != 0);
@@ -646,16 +686,18 @@ void Sim::step(PlayerInput in, float dt) {
     m_aimBefore = m_guns->aimBlend();
     const GunEvents g = m_guns->step(in, stance(), dt);
     stepAimedView(dt);
-    const Footing footing = m_yard.footing(m_motor->feet());
+    const Footing footing = m_field ? Footing{m_water, false} : m_yard.footing(m_motor->feet());
     const MotorEvents ev = m_motor->step(in, footing, m_guns->aimBlend(), g.fired || in.fireHeld, dt);
     m_camera.step(m_physics, *m_motor, m_guns->aimBlend(), m_yaw, m_pitch, m_t, dt);
     const vec3 feet = m_motor->feet();
+    if (m_motor->state() == MoveState::Ground || m_motor->state() == MoveState::Swim) m_stood = feet;
+    const float surface = m_field ? m_water : Yard::kWater;
     const bool wet = m_motor->waterDepth() > 0.05f;
     if (ev.landed) {
         m_camera.landed(ev.landSpeed, m_t.camera);
         emit(wet ? Fx::Splash : Fx::Land, feet, {0, 1, 0}, 0, math::saturate(ev.landSpeed / 10.0f));
     } else if (wet && !m_wasInWater) {
-        emit(Fx::Splash, {feet.x, Yard::kWater, feet.z}, {0, 1, 0}, 0, 0.3f);
+        emit(Fx::Splash, {feet.x, surface, feet.z}, {0, 1, 0}, 0, 0.3f);
     }
     m_wasInWater = wet;
     if (ev.footstep) emit(Fx::Footstep, feet, {0, 1, 0}, wet ? 1 : footing.silt ? 2 : 0, math::saturate(ev.noise / std::max(m_t.move.noiseSprint, 1.0f)));
@@ -663,10 +705,10 @@ void Sim::step(PlayerInput in, float dt) {
     if (ev.slideStarted) emit(Fx::Slide, feet);
     if (ev.climbStarted) emit(Fx::Climb, feet);
     if (ev.rolled) emit(Fx::Roll, feet);
-    if (ev.stroke) emit(Fx::Stroke, {feet.x, Yard::kWater, feet.z});
+    if (ev.stroke) emit(Fx::Stroke, {feet.x, surface, feet.z});
     if (ev.noise > 0.0f) m_hearing.make(Sound::Body, feet, ev.noise);
     if (ev.fallDamage > 0.0f) hurt(ev.fallDamage, feet);
-    if (!m_yard.range.contains(feet) || m_area != Area::Range) m_area = m_yard.areaAt(feet);
+    if (!m_field && (!m_yard.range.contains(feet) || m_area != Area::Range)) m_area = m_yard.areaAt(feet);
 
     // --- Gun: aimed and fired from where the body is now ---
     const vec3 hands = gun(1.0f).grip;

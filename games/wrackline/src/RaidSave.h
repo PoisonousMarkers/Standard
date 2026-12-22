@@ -39,7 +39,7 @@ bool loadCheckpoint(const Json& j, Raid& raid, Carried& carried, const std::vect
 class RaidStore {
 public:
     static constexpr const char* kSlot = "wrackline-raid";
-    static constexpr int kVersion = 1; // of what is in it
+    static constexpr int kVersion = 2; // of what is in it
     explicit RaidStore(SaveSystem& saves) : m_saves(saves) { m_saves.setGameVersion(kVersion, kVersion); }
     bool write(const RaidProfile& p, std::string* error = nullptr);
     // No file yet: true, and `p` as it was. A file that can't be read: false, `p` as it was, and

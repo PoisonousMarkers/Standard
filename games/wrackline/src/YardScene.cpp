@@ -1,4 +1,5 @@
 #include "YardScene.h"
+#include "RaidScene.h"
 #include "SessionLog.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_filesystem.h>
@@ -141,10 +142,10 @@ void YardScene::onEnter() {
     yardArt(r, m_art, m_options.pass02);
     if (m_options.gadgets) m_art.puff = puffTexture(r);
 
-    m_sim = std::make_unique<Sim>(world(), physics(), navigation(), m_tuning, m_art, m_options.selftest || m_options.shot >= 0 ? 1u : std::random_device{}());
-    if (m_options.gadgets) m_sim->tryGadgets();
+    m_sim = &makeSim(m_options.selftest || m_options.shot >= 0 ? 1u : std::random_device{}());
+    if (m_options.gadgets && !m_sim->gadgetsOn()) m_sim->tryGadgets();
     loadGunMods(assets::readText("data/gun_mods.json").value_or(std::string()));
-    m_show.build(world(), m_art); // after the ways are baked: no robot comes here
+    if (!m_sim->field()) m_show.build(world(), m_art); // after the ways are baked: no robot comes here
     if (m_options.greyPlayer) m_art.player = nullptr;
     m_player.build(world(), m_art);
     m_parts.build(world(), m_art);
@@ -156,8 +157,16 @@ void YardScene::onEnter() {
     applyUiLook(ui(), "fonts");
     m_hud.build(*this);
     buildMenus();
-    watchTuning();
+    opened();
+}
 
+Sim& YardScene::makeSim(u32 seed) {
+    m_yardSim = std::make_unique<Sim>(world(), physics(), navigation(), m_tuning, m_art, seed);
+    return *m_yardSim;
+}
+
+void YardScene::opened() {
+    watchTuning();
     if (m_options.shot > 0) stage();
     else if (m_options.selftest) play(Area::Range);
     else if (m_options.area >= 0) play(static_cast<Area>(std::min(m_options.area, static_cast<int>(Area::Count) - 1)));
@@ -186,6 +195,7 @@ void YardScene::buildMenus() {
     };
     a.toMenu = [this] { openMenu(true); };
     a.go = [this](Area area) { play(area); };
+    a.raid = [this] { app().setScene(std::make_unique<RaidScene>(RaidOptions{})); };
     a.sensitivity = [this](float v) { m_tuning.controls.sensitivity = v; };
     a.volume = [this](float v) {
         m_tuning.controls.volume = v;
@@ -198,7 +208,7 @@ void YardScene::buildMenus() {
     m_pauseMenu.build(*this, false, a, m_tuning.controls);
     m_mainMenu.show(false);
     m_pauseMenu.show(false);
-    m_bench.build(*this, {[this](int gun, GunSlot slot, const std::string& id, std::string* why) { return m_sim->fitPart(gun, slot, id, why); }, [this] { closeMenus(); }});
+    m_bench.build(*this, {[this](int gun, GunSlot slot, const std::string& id, std::string* why) { return m_sim->fitPart(gun, slot, id, why); }, [this] { closeMenus(); }, benchHas()});
 }
 
 // --- Gun mods -------------------------------------------------------------------------------
@@ -268,12 +278,17 @@ void YardScene::saveSettings() {
 
 // --- Menus ----------------------------------------------------------------------------------
 
-void YardScene::play(Area a) {
+void YardScene::clearShow() {
     m_effects.clear();
     m_gadgetView.clear();
     m_rocketView.clear();
-    m_sim->start(a);
     m_shown.clear();
+    m_marks.clear();
+}
+
+void YardScene::play(Area a) {
+    m_sim->start(a);
+    clearShow();
     closeMenus();
 }
 
@@ -294,6 +309,10 @@ void YardScene::closeMenus() {
     m_hud.setVisible(true);
     m_player.setVisible(true);
     app().setTimeScale(1.0f);
+    takeMouse();
+}
+
+void YardScene::takeMouse() {
     app().window().setRelativeMouse(!m_options.selftest && m_options.shot < 0);
     // What was pressed in the menu stays there: the click, B to go back, Alt+Tab.
     Input& in = app().input();
@@ -395,6 +414,10 @@ void YardScene::fixedUpdate(float dt) {
     if (m_options.shot >= 17 && m_options.shot <= 22) stageStep();
     if (m_options.selftest) selftestStep();
     m_sim->step(m_input, dt);
+    stepped();
+}
+
+void YardScene::stepped() {
     if (m_options.shot <= 0)
         m_input.jumpPressed = m_input.crouchPressed = m_input.rollPressed = m_input.firePressed = m_input.reloadPressed = false;
     m_input.healPressed = false;
@@ -422,7 +445,7 @@ void YardScene::update(float dt) {
         if (m_bench.visible()) closeMenus();
         else if (!menuOpen()) openBench();
     }
-    if (in.pressed(SDL_SCANCODE_F5) && !m_mainMenu.visible()) play(m_sim->area());
+    if (restarts() && in.pressed(SDL_SCANCODE_F5) && !m_mainMenu.visible()) play(m_sim->area());
     if (in.pressed(SDL_SCANCODE_F2)) m_showInfo = !m_showInfo;
     if (in.pressed(SDL_SCANCODE_F4)) {
         m_tuning.motion.fluid = !m_tuning.motion.fluid;
@@ -578,7 +601,7 @@ void YardScene::updateHud(float dt) {
             s.gadgetDot = g.chosen() == Gadget::LimpetCharge;
             const bool there = !s.gadgetDot || g.spot(m_sim->hands()).found;
             s.doing = std::string(gadgetName(g.chosen())) + (!there ? ": nothing in reach to stick it to" : s.gadgetDot ? ": let go to stick it on, R to put it away" : ": let go to throw, R to put it away");
-        } else if (m_sim->hands().free) {
+        } else if (m_sim->hands().free && !useTaken()) {
             if (const auto thing = m_sim->distractions().inReach(motor.feet(), yawForward(m_sim->yaw()))) s.doing = *thing == BreakKind::Cable ? "E   Cut the cable" : "E   Tip the crate";
         }
     }

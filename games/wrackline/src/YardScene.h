@@ -41,26 +41,34 @@ public:
     void render(Renderer& renderer, float alpha) override;
 
     // For the slider panel: the live values once they are loaded, and who has the mouse.
-    Tuning* tuning() { return m_sim ? &m_tuning : nullptr; }
+    virtual Tuning* tuning() { return m_sim ? &m_tuning : nullptr; }
     virtual bool wantsMouse() const { return m_sim && !menuOpen(); }
 
 protected: // for scenes that add to this one
+    virtual Sim& makeSim(u32 seed);  // builds the ground too
+    virtual void opened();           // everything is built: what comes first
+    virtual bool restarts() const { return true; } // F5 starts the area over
     void buildMenus();
     void watchTuning();
     void loadGunMods(const std::string& text); // gun_mods.json
     void openBench();
+    virtual std::function<bool(int gun, const std::string& part)> benchHas() { return {}; } // which guns and parts there are; none: all
     bool padBench() const;
     void loadSettings();
     void saveSettings();
     void gather();      // devices to m_input, once a frame, before the first step that needs it
     void play(Area a);
-    void openMenu(bool mainMenu);
-    void closeMenus();
-    bool menuOpen() const { return m_mainMenu.visible() || m_pauseMenu.visible() || m_bench.visible(); }
-    void draw(float alpha, float dt); // figure, tracers, camera
-    void updateHud(float dt);
+    virtual void openMenu(bool mainMenu);
+    virtual void closeMenus();
+    void takeMouse(); // the game has the devices again, without what was pressed on a page
+    virtual bool menuOpen() const { return m_mainMenu.visible() || m_pauseMenu.visible() || m_bench.visible(); }
+    void stepped();     // after a step: what happened is shown, what was pressed is used up
+    virtual void draw(float alpha, float dt); // figure, tracers, camera
+    virtual void updateHud(float dt);
+    virtual bool useTaken() const { return false; }  // the use key has something else to do than cut or tip
     virtual bool keysTaken() const { return false; } // something else is open and has the letters: no gun bench over it
     vec2 toScreen(const vec3& p) const;
+    void clearShow();   // nothing of before flies about
     void stage();       // --shot
     void stageStep();   // the ones with gadgets go on
     virtual void selftestStep(); // --selftest
@@ -69,7 +77,8 @@ protected: // for scenes that add to this one
     Tuning m_tuning;
     Art m_art;
     Show m_show;
-    std::unique_ptr<Sim> m_sim;
+    std::unique_ptr<Sim> m_yardSim;
+    Sim* m_sim = nullptr; // that one, or the one of a scene that has its own
     PlayerModel m_player;
     Effects m_effects;
     GadgetView m_gadgetView;

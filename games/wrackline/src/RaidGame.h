@@ -1,0 +1,86 @@
+#pragma once
+// A raid with the real parts, without a screen: the simulation on the raid's ground (Sim on a Field), the raid's
+// clock and ways out (Raid), the tide (RealTide), and what lies about and what you carry (Loot, with its pack).
+// It carries things from one to the other: rounds, bandages and gadgets out of the pack, parts out of broken
+// machines, noise to the machines. (RaidSim is the same raid with stand-ins, for the tests of the raid's rules.)
+#include "Loot.h"
+#include "PackCarried.h"
+#include "RaidGround.h"
+#include "RaidSave.h"
+#include "RaidSea.h"
+#include "Sim.h"
+
+namespace wl {
+
+struct RaidUse {
+    bool pressed = false, held = false; // the use key
+    bool able = true;                   // no: the pack is open
+};
+
+class RaidGame {
+public:
+    // Builds the ground into the world. `tuning` is the one in use: a raid puts its difficulty on it. All of them
+    // must outlive it.
+    RaidGame(World& world, PhysicsWorld& physics, Navigation& nav, Tuning& tuning, const RaidRules& rules, const LootData& data, const Art& art);
+
+    enum class Kit { Free, Own }; // Own: the gear you have at home, as much of it as you can wear and carry
+    void begin(RaidProfile& p, Kit kit, u32 seed);
+    // Goes on where the profile's checkpoint was made. False: it could not be, and there is no raid.
+    bool resume(const RaidProfile& p, std::string* error = nullptr);
+    Json checkpoint() const;
+    void undo(RaidProfile& p); // that raid can't be resumed: as if you had never set out
+
+    void step(PlayerInput in, const RaidUse& use, float dt);
+    // For trying things out: the raid's clock runs on by this much at once while you stand still.
+    void skipAhead(float seconds);
+    void hurt(float damage, const vec3& from) { m_sim.context().hurtPlayer(damage, from); }
+
+    bool running() const { return m_raid && !m_raid->ended(); }
+    const Raid* raid() const { return m_raid.get(); }
+    Raid* raid() { return m_raid.get(); }
+    Sim& sim() { return m_sim; }
+    const Sim& sim() const { return m_sim; }
+    Loot& loot() { return m_loot; }
+    const Loot& loot() const { return m_loot; }
+    const RaidGround& ground() const { return m_ground; }
+    const RaidMap& map() const { return m_map; }
+    const PackCarried& carried() const { return m_carried; } // describes things
+    float water() const { return m_sim.water(); }
+    // What the use key does here, when it is the raid's: an exit or your lost pack. It goes before everything else.
+    std::string prompt() const;
+    // Is one of these parts in the pack? For the page that changes parts.
+    bool hasPart(const std::string& id) const { return m_loot.pack.bag.count(id) + m_loot.pack.pouch.count(id) + m_loot.pack.kit.count(id) > 0; }
+
+    // What a new game has at home, to try things with.
+    static Json firstHome(const LootData& data);
+    // The gear you would set out with, and what stays.
+    static Pack ownKit(const LootData& data, const Json& home, Json* stays = nullptr);
+    static Pack freeKit(const LootData& data);
+
+    std::vector<RaidEvent> events; // the caller empties them
+
+private:
+    void prepare(Difficulty d); // the ground as it is at the start, on this difficulty, with no raid yet
+    void follow(bool jump = false); // the tide
+    void supply();                  // pack to simulation
+    void useUp();                   // and what was used, out of the pack
+    bool takePart(int gun, GunSlot slot, const std::string& id, std::string* why);
+    Stack* gunInKit(int gun);
+    void takeEvents();
+    std::vector<RaidPart> parts() const;
+
+    Tuning& m_tuning;
+    Tuning m_base; // before the difficulty
+    const RaidRules& m_rules;
+    const LootData& m_data;
+    RaidGround m_ground;
+    RaidMap m_map;
+    Sim m_sim;
+    Loot m_loot;
+    PackCarried m_carried;
+    std::unique_ptr<RealTide> m_tide;
+    std::unique_ptr<Raid> m_raid;
+    Sim::Supplies m_given;
+};
+
+} // namespace wl

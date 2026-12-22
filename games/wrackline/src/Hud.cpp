@@ -367,6 +367,7 @@ struct Hud::Impl::Canvas : UiNode {
     }
 
     void place() {
+        if (h->s.area == Area::Raid) return; // it has its own (RaidHud.h)
         const float t = h->areaTime;
         const float show = std::min(math::saturate(t / 0.3f), math::saturate((7.0f - t) / 1.0f));
         if (show <= 0.0f) return;
@@ -405,7 +406,7 @@ struct Hud::Impl::Canvas : UiNode {
 
     void corner() {
         const HudState& s = h->s;
-        float y = kMargin;
+        float y = kMargin + (s.area == Area::Raid ? 330.0f : 0.0f); // under the ways out
         if (s.showFps) y += text(number("%.0f fps", s.fps) + number("   %.1f ms", s.frameMs), {size.x - kMargin, y}, 19.0f, kSoft, Right) + 4.0f;
         if (!s.line.empty()) text(s.line, {size.x - kMargin, y}, 19.0f, kSoft, Right);
     }

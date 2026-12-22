@@ -3,6 +3,8 @@
 // what a bullet does to a body made of plates, weak points and parts. No rendering, no world.
 #include "GunMods.h"
 #include "PlayerMotor.h"
+#include <algorithm>
+#include <optional>
 
 namespace wl {
 
@@ -29,6 +31,21 @@ public:
     // With a loadout the numbers are those of the guns with their mods, else the standard ones.
     explicit GunRack(const Tuning& t, const GunLoadout* fitted = nullptr) : m_t(&t), m_fitted(fitted) { refill(); }
     void refill();
+    // From now on you have only these guns, and only so many rounds for each, those in it included. A shot takes one.
+    // Without this every gun is there and there is always another magazine.
+    struct Carried {
+        std::array<bool, kWeaponCount> guns{};
+        std::array<int, kWeaponCount> rounds{};
+        friend bool operator==(const Carried&, const Carried&) = default;
+    };
+    void carry(const Carried& c);
+    const Carried* carried() const { return m_carried ? &*m_carried : nullptr; }
+    bool has(int w) const { return !m_carried || m_carried->guns[static_cast<size_t>(w)]; }
+    bool bare() const { return !has(m_current); } // no gun in the hands
+    int reserve(int w) const { return m_carried ? std::max(m_carried->rounds[static_cast<size_t>(w)] - ammo(w), 0) : -1; } // -1: endless
+    void take(int w); // in the hands at once
+    void setAmmo(int w, int rounds) { m_guns[static_cast<size_t>(w)] = {std::clamp(rounds, 0, most(w)), false, 0.0f}; } // for a saved raid
+
     int unload(int w); // empties a gun, for another magazine; returns the rounds that were in it
 
     GunEvents step(const PlayerInput& in, const Stance& stance, float dt);
@@ -56,12 +73,14 @@ private:
         bool magazineOut = false;
         float reloadDone = 0.0f; // seconds of the reload already done, kept when it is interrupted
     };
+    int most(int w) const { return m_carried ? std::min(weapon(w).magazine, m_carried->rounds[static_cast<size_t>(w)]) : weapon(w).magazine; } // rounds it could have in it
     Gun& gun() { return m_guns[static_cast<size_t>(m_current)]; }
     float reloadTime() const;
     void stopReload();
 
     const Tuning* m_t;
     const GunLoadout* m_fitted;
+    std::optional<Carried> m_carried;
     std::array<Gun, kWeaponCount> m_guns{};
     int m_current = kHalyard, m_next = kHalyard;
     float m_aim = 0.0f, m_bloom = 0.0f, m_swap = 0.0f, m_sinceShot = 10.0f, m_fireBuffer = 0.0f;

@@ -89,7 +89,7 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
     UiNode& head = panel.add<UiNode>();
     head.setGap(2.0f);
     label(head, mainMenu ? "WRACKLINE" : "Paused", mainMenu ? 64.0f : 48.0f, kWhite, true);
-    label(head, mainMenu ? "Movement and shooting test with the new models. Working title." : "The game waits until you come back.", 23.0f, kSoft);
+    label(head, mainMenu ? "Playable demo. Working title." : "The game waits until you come back.", 23.0f, kSoft);
 
     UiNode& columns = panel.add<UiNode>();
     columns.row().setGap(48.0f).setAlign(UiAlign::Start);
@@ -110,7 +110,13 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
         restart.onClick([self, run] { run(self->actions.restart); });
         label(left, "Go to", 21.0f, kAmber, true).setMargin(UiEdges(0.0f, 8.0f, 0.0f, 0.0f));
     } else {
-        label(left, "Start in", 21.0f, kAmber, true);
+        UiButton& raid = button(left, "", true);
+        raid.setPadding(UiEdges(18.0f, 11.0f)).setGap(1.0f);
+        label(raid, "Raid", 28.0f, kWhite, true);
+        label(raid, "Out onto the Flats while the tide is low: find things, and get out before the water is back.", 18.0f, kSoft).setWidth(fill());
+        raid.onClick([self, run] { run(self->actions.raid); });
+        m->first = &raid;
+        label(left, "Or try one thing at a time in", 21.0f, kAmber, true).setMargin(UiEdges(0.0f, 6.0f, 0.0f, 0.0f));
     }
     for (int i = 0; i < static_cast<int>(Area::Count); ++i) {
         const auto area = static_cast<Area>(i);

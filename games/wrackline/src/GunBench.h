@@ -8,6 +8,7 @@ namespace wl {
 struct GunBenchActions {
     std::function<Sim::FitAnswer(int gun, GunSlot slot, const std::string& id, std::string* why)> fit;
     std::function<void()> close; // the scene hides it and lets the game go on
+    std::function<bool(int gun, const std::string& part)> has; // "": the gun itself. Empty: every gun and part there is.
 };
 
 class GunBench {

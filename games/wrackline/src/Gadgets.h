@@ -64,6 +64,8 @@ public:
     std::vector<GadgetEvent> step(const GadgetInput& in, const Hands& hands, const std::function<float(const vec3&)>& water, float dt);
 
     int count(Gadget g) const { return m_counts[static_cast<size_t>(g)]; }
+    void setCount(Gadget g, int n) { m_counts[static_cast<size_t>(g)] = std::max(n, 0); } // when the pack keeps count
+    void choose(Gadget g) { m_chosen = g; }
     bool give(Gadget g, int n = 1); // false: you can't carry more
     Gadget chosen() const { return m_chosen; }
     bool aiming() const { return m_aiming; }                     // in the hand, about to go

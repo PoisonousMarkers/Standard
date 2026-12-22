@@ -82,6 +82,8 @@ struct GunBench::Impl {
         });
     }
 
+    bool has(const std::string& part) const { return !actions.has || actions.has(gun, part); }
+
     void close() {
         if (actions.close) actions.close();
     }
@@ -133,8 +135,14 @@ struct GunBench::Impl {
             UiNode& row = parent.add<UiNode>();
             row.row().setGap(10.0f);
             card(row, slot, nullptr, allowed);
+            int more = 0;
             for (const GunMod& mod : c.mods)
-                if (mod.gun == gun && mod.slot == slot) card(row, slot, &mod, allowed);
+                if (mod.gun == gun && mod.slot == slot) {
+                    if (loadout->fitted(gun, slot) != &mod && !has(mod.id)) continue;
+                    card(row, slot, &mod, allowed);
+                    ++more;
+                }
+            if (more == 0 && allowed && actions.has) label(row, "No other one in your pack", 16.0f, kSoft).setWidth(fill(2.0f));
         }
     }
 
@@ -168,6 +176,7 @@ struct GunBench::Impl {
         std::snprintf(field, sizeof(field), "Stand still for %g s while you change a part. Moving or shooting stops it.", static_cast<double>(loadout->catalog().fieldTime));
         label(title, atBench ? "One part in each slot. Changes are made at once." : field, 18.0f, kSoft);
         for (int g = 0; g < kWeaponCount; ++g) {
+            if (actions.has && !actions.has(g, "")) continue;
             UiButton& tab = button(head, weaponName(g), g == gun);
             tab.setPadding(UiEdges(26.0f, 10.0f));
             const std::string key = "gun/" + std::to_string(g);

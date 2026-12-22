@@ -73,10 +73,12 @@ public:
     bool gunLowered() const { return m_state == MoveState::Swim || (m_state == MoveState::Climb && m_climbHigh); }
     float sinceSprint() const { return m_sinceSprint; }
     float stamina() const { return m_stamina; }
+    void setStamina(float s) { m_stamina = math::clamp(s, 0.0f, m_t->staminaMax); } // for a saved raid
     bool exhausted() const { return m_exhausted; }
     float waterDepth() const { return m_waterDepth; }         // metres of water above the feet, 0 when dry
     // Weight on top of MovementTuning::carried, kg. Nothing unless someone sets it.
     void setLoad(float kg) { m_load = kg; }
+    float load() const { return m_load; }
     float carried() const { return m_t->carried + m_load; }
     float loadFactor() const;                                 // share of the speed left by the weight carried
     // Radians, for the walk cycle; it can be a little below 0 between steps.

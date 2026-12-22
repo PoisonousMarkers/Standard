@@ -19,6 +19,7 @@ const char* areaName(Area a) {
     case Area::Heavy: return "Bulwark ground";
     case Area::Show: return "Model show";
     case Area::Locker: return "Locker ground";
+    case Area::Raid: return "Raid";
     default: return "";
     }
 }

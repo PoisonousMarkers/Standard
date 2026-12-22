@@ -24,6 +24,7 @@ struct Field {
     Spot start;
     std::vector<Post> posts;
     std::vector<Distractions::Spot> distractions; // crates to tip and cables to cut
+    std::function<float(const vec3&)> ground;      // height of the bare ground there
     std::function<const char*(const vec3&)> place; // the name of where that is; "" between two
 };
 

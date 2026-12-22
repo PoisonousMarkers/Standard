@@ -92,6 +92,7 @@ Field RaidGround::field() const {
     f.wideNav.maxClimb = 0.5f;
     f.wideNav.cellSize = 0.5f;
     f.start = start();
+    f.ground = [](const vec3& p) { return height(p.x, p.z); };
     f.place = [](const vec3& p) { return siteAt(p.z); };
 
     // Which machines are where is a placeholder, and so are their ways.

@@ -3,6 +3,7 @@
 // five areas. The scene feeds it input and draws what it reports; tests run it alone.
 #include "Camera.h"
 #include "Distractions.h"
+#include "Field.h"
 #include "Gadgets.h"
 #include "Hearing.h"
 #include "Robots.h"
@@ -22,7 +23,8 @@ struct Bullet {
     float damage = 0.0f; // robots only; the player's comes from the gun
     WeaponTuning gun;    // the player's, as it was when it fired
     bool pulse = false;  // a Picker's: flat, wide and short
-    float level = 0.0f;  // the height a pulse flies at
+    float level = 0.0f;  // the height a pulse flies at, here
+    float drop = 0.0f;   // and how far below its gun that is
 };
 
 // Lobbed over your cover: marked on the ground until it lands.
@@ -53,6 +55,35 @@ class Sim {
 public:
     // Builds the yard and its navmesh into the world.
     Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tuning, const Art& art, u32 seed = 1);
+
+    // The same on another ground: no areas, nothing comes back, the gadgets and the rules for hearing are on, and
+    // you are down when you are down. Give it the tide and what you carry before the first step.
+    Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tuning, const Art& art, const wl::Field& field, u32 seed = 1);
+    const wl::Field* field() const { return m_field ? &*m_field : nullptr; }
+
+    // --- On a field ---
+    // Every step. `jump`: the clock was set instead of stepped; machines that would be in the water are out of it.
+    void setTide(const TideClock& tide, bool jump = false);
+    float water() const { return m_water; }
+    // What you have on you, as far as the simulation needs to know. Before every step; after it, the same less what
+    // was used.
+    struct Supplies {
+        GunRack::Carried guns;
+        int bandages = 0;
+        std::array<int, kGadgetCount> gadgets{};
+        friend bool operator==(const Supplies&, const Supplies&) = default;
+    };
+    void supply(const Supplies& s);
+    Supplies supplies() const;
+    // Asked when a part goes on a gun; "" for the standard one. False with a reason: it does not. Empty: every part there is.
+    std::function<bool(int gun, GunSlot slot, const std::string& id, std::string* why)> takePart;
+    void takeGun(int gun) { m_guns->take(gun), m_guns->refill(); } // in the hands, and every gun loaded
+    void setMods(int gun, const std::vector<std::string>& ids); // what is on it, without a word
+    // Everything that has to be as it was when a raid goes on: you, the machines, the noise, chance. Not what is in
+    // the air or lies there working. The tide, the supplies and the mods come first.
+    Json save() const;
+    bool load(const Json& j); // false: it does not fit, and the raid should not be played on
+    void reseed(u32 seed) { m_rng.seed(seed); }
 
     void start(Area area);     // put the player at an area's start and reset everything in it
     void restart() { start(m_area); }
@@ -134,7 +165,7 @@ public:
     Hearing& hearing() { return m_hearing; } // for winches, supply cases and whatever else makes noise
     const Hearing& hearing() const { return m_hearing; }
     Hands hands() const;
-    float waterAt(const vec3& p) const { return m_yard.tank.contains(p) ? Yard::kWater : -1.0e9f; }
+    float waterAt(const vec3& p) const { return m_field ? m_water : m_yard.tank.contains(p) ? Yard::kWater : -1.0e9f; }
 
     void makeNoise(const Noise& n) { m_hearing.make(n.kind, n.position, n.radius, n.robot); } // heard by the robots in the next step
 
@@ -147,12 +178,14 @@ public:
     std::string notice; // one line for the screen
 
 private:
+    Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tuning, const Art& art, const wl::Field* field, u32 seed);
     struct Pickup {
         vec3 at{0.0f};
         float away = 0.0f; // seconds until it is back
         std::vector<Entity> pieces;
     };
     void spawnArea(Area a);
+    void spawnPosts();
     void clearRobots(const std::function<bool(const Robot&)>& which);
     Robot& spawn(Area area, RobotKind kind, const vec3& at, float yaw, const Zone& home, std::vector<vec3> route = {});
     void fire(const GunEvents& e);
@@ -176,6 +209,11 @@ private:
     Navigation& m_nav;
     const Tuning& m_t;
     Yard m_yard;
+    std::optional<wl::Field> m_field; // none: the yard
+    TideClock m_tide;
+    float m_water = -1.0e9f;
+    vec3 m_stood{0.0f};       // where the feet last were on something, or swimming
+    bool m_crouchAgain = false; // loaded crouched: the body gets up when it is put somewhere
     std::unique_ptr<PlayerMotor> m_motor;
     GunLoadout m_loadout;
     PartChange m_change;

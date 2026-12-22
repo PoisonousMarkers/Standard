@@ -11,6 +11,7 @@ constexpr float kViewEases = 120.0f; // degrees a second, only when guns are swa
 } // namespace
 
 bool Sim::atBench() const {
+    if (m_field) return false;
     const vec3 d = glm::abs(m_motor->feet() - kBench) - vec3(1.1f, 0.0f, 0.35f);
     return glm::length(vec2(std::max(d.x, 0.0f), std::max(d.z, 0.0f))) < kReach && d.y < 1.0f;
 }
@@ -26,6 +27,11 @@ void Sim::setGunMods(GunModCatalog catalog) {
 
 void Sim::putOn(int gun, GunSlot slot, const std::string& id) {
     const GunModCatalog& c = m_loadout.catalog();
+    std::string why;
+    if (takePart && !takePart(gun, slot, id, &why)) {
+        notice = why;
+        return;
+    }
     if (!m_loadout.fit(gun, slot, id)) return; // the file changed meanwhile
     const GunMod* mod = c.find(id);
     notice = std::string(weaponName(gun)) + ": " + (mod ? mod->name : std::string("standard ") + slotName(slot)) + " fitted";
@@ -33,6 +39,18 @@ void Sim::putOn(int gun, GunSlot slot, const std::string& id) {
     const int rounds = m_guns->unload(gun);
     m_returned[static_cast<size_t>(gun)] += rounds;
     if (rounds > 0) notice += ", " + std::to_string(rounds) + (rounds == 1 ? " round" : " rounds") + " back in your pack";
+}
+
+void Sim::setMods(int gun, const std::vector<std::string>& ids) {
+    for (size_t i = 0; i < kSlotCount; ++i) {
+        const auto slot = static_cast<GunSlot>(i);
+        if (!m_loadout.catalog().has(gun, slot)) continue;
+        std::string id;
+        for (const std::string& m : ids)
+            if (const GunMod* mod = m_loadout.catalog().find(m); mod && mod->gun == gun && mod->slot == slot) id = m;
+        const GunMod* now = m_loadout.fitted(gun, slot);
+        if ((now ? now->id : std::string()) != id) m_loadout.fit(gun, slot, id);
+    }
 }
 
 bool Sim::startWith(const std::string& id) {

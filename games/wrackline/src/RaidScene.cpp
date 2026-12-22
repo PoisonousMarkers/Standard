@@ -1,43 +1,17 @@
 #include "RaidScene.h"
-#include "Hud.h"
 #include "SessionLog.h"
 #include <SDL3/SDL_events.h>
-#include <SDL3/SDL_filesystem.h>
-#include <SDL3/SDL_iostream.h>
-#include <SDL3/SDL_video.h>
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <random>
+#include <stdexcept>
 
 namespace wl {
 
-extern int g_exitCode; // YardScene.cpp
-
 namespace {
 
-constexpr float kCable = 14.0f; // height of the skips' cable
 constexpr float kSeeTheEnd = 2.0f; // seconds
-constexpr u32 kAmberPaint = 0xffa326, kSteel = 0x5d666b, kDark = 0x2a3034, kGold = 0xe3b23c;
-
-// A pale tile with a line every metre, as in the yard.
-TextureRef gridTexture(Renderer& r) {
-    constexpr u32 n = 256;
-    Image img;
-    img.width = img.height = n;
-    img.pixels.resize(static_cast<size_t>(n) * n * 4);
-    for (u32 y = 0; y < n; ++y) {
-        for (u32 x = 0; x < n; ++x) {
-            const auto from = [](u32 v) { return std::min(v, n - 1 - v); };
-            float c = (((x / (n / 2)) ^ (y / (n / 2))) & 1u) ? 0.76f : 0.80f;
-            if (std::min(from(x), from(y)) < 2) c = 0.50f;
-            const size_t i = (static_cast<size_t>(y) * n + x) * 4;
-            img.pixels[i] = img.pixels[i + 1] = img.pixels[i + 2] = static_cast<u8>(c * 255.0f);
-            img.pixels[i + 3] = 255;
-        }
-    }
-    return r.createTexture(img, true);
-}
 
 std::string metres(float v) {
     char b[24];
@@ -67,85 +41,42 @@ std::string where(float z) {
 
 // --- Setting up -------------------------------------------------------------------------------
 
-// As YardScene::look(), with the reflections taken over the ground.
-void RaidScene::look() {
-    camera.nearPlane = 0.05f;
-    camera.farPlane = 600.0f;
-    Environment& e = environment;
-    e.sky = e.sun = e.sunShadows = true;
-    e.sunDirection = glm::normalize(vec3(-0.45f, -0.72f, -0.38f));
-    e.sunColor = vec3(1.0f, 0.93f, 0.82f);
-    e.sunIntensity = 2.6f;
-    e.ambient = vec3(0.52f, 0.58f, 0.66f);
-    e.skyHaze = 2.2f;
-    e.fog = true;
-    e.fogColor = vec3(0.62f, 0.66f, 0.70f);
-    e.fogStart = 40.0f;
-    e.fogEnd = 420.0f;
-    e.fogNoise = 0.0f;
-    e.sunVolumetric = 0.2f;
-    e.shadowDistance = 70.0f;
-    e.probeFollowsCamera = false;
-    e.probePosition = vec3(0.0f, 9.0f, -30.0f);
-    PostProcess& p = e.post;
-    p.tonemapper = Tonemapper::AgX;
-    p.exposure = 1.05f;
-    p.bloomIntensity = 0.08f;
-    p.vignette = 0.0f;
-    p.filmGrain = 0.0f;
-    p.chromaticAberration = 0.0f;
-}
-
-// The mouse speed set in the yard's menu counts here too. Only read, never written.
-void RaidScene::loadControls() {
-    if (m_options.selftest || m_options.shot > 0) return;
-    char* pref = SDL_GetPrefPath("Standard", "Wrackline");
-    const std::string path = pref ? std::string(pref) + "settings.json" : std::string();
-    SDL_free(pref);
-    size_t size = 0;
-    char* data = path.empty() ? nullptr : static_cast<char*>(SDL_LoadFile(path.c_str(), &size));
-    if (data) {
-        std::string error;
-        if (!parseTuning(m_tuning, "movement", std::string(data, size), &error)) SD_WARN("settings.json ignored: {}", error);
-    }
-    SDL_free(data);
-}
+RaidScene::RaidScene(RaidOptions o) : PackScene({.selftest = o.selftest, .shot = o.shot > 0 ? o.shot : -1, .gadgets = true, .panel = o.panel}), m_raidShot(o.shot) {}
 
 void RaidScene::onEnter() {
-    app().setDebugOverlayVisible(false); // F3 brings the engine stats back
-    Renderer& r = app().renderer();
-    r.settings().motionBlur = false;
-    look();
-    loadTuning(m_tuning);
-    loadControls();
+    std::string error;
+    if (!m_data.load(&error)) throw std::runtime_error("the loot files: " + error);
     loadRaidRules(m_rules);
+    PackScene::onEnter();
+}
 
-    m_art.make = [&r](const MeshData& d) { return r.createMesh(d); };
-    m_art.grid = gridTexture(r);
-    m_art.cube = r.createMesh(primitives::cube());
-    m_art.sphere = r.createMesh(primitives::sphere(0.5f, 24, 16));
-    m_art.cylinder = r.createMesh(Art::tube(0.5f, 20));
-    m_art.wheel = r.createMesh(Art::tyre(20));
-    m_art.cone = r.createMesh(Art::tube(0.0f, 20));
-    m_art.loadModels(r, false);
+Sim& RaidScene::makeSim(u32) {
+    m_game = std::make_unique<RaidGame>(world(), physics(), navigation(), m_tuning, m_rules, m_data, m_art);
+    return m_game->sim();
+}
 
-    m_sim = std::make_unique<RaidSim>(world(), physics(), m_tuning, m_rules, m_art);
-    m_player.build(world(), m_art);
-    buildProps();
-    applyUiLook(ui(), "fonts");
-    m_hud.build(*this);
+void RaidScene::opened() {
+    m_showInfo = false; // F2 brings the frames a second
+    m_benched = true;   // the yard's self-test is not run here
+    camera.farPlane = 600.0f; // the ground is 442 m long
+    environment.probePosition = vec3(0.0f, 9.0f, -30.0f);
+    buildPack(m_game->loot());
+    m_props.build(world(), m_art, m_game->map(), m_rules);
+    m_props.place(nullptr, true);
+    m_raidHud.build(*this);
     RaidPageActions a;
     a.goOn = [this] { goOn(); };
     a.choose = [this](Difficulty d) {
         m_profile.difficulty = d;
         openStart(true);
     };
-    a.setOut = [this](bool own) { setOut(own ? RaidSim::Kit::Own : RaidSim::Kit::Free); };
-    a.resume = [this] { play(); };
+    a.setOut = [this](bool own) { setOut(own ? RaidGame::Kit::Own : RaidGame::Kit::Free); };
+    a.resume = [this] { goPlay(); };
     a.toStart = [this] {
         if (!m_saveError.empty()) save(); // else opening the pause page did it
         openStart();
     };
+    a.toYard = [this] { app().setScene(std::make_unique<YardScene>(Options{.panel = m_options.panel})); };
     a.saveAndQuit = [this] { // onQuit() tries again if the pause page could not save
         SessionLog::reason("Save and quit in the menu");
         app().quit();
@@ -156,7 +87,7 @@ void RaidScene::onEnter() {
     };
     m_pages.build(*this, std::move(a));
 
-    if (m_options.shot > 0) {
+    if (m_raidShot > 0) {
         stage();
         return;
     }
@@ -165,17 +96,10 @@ void RaidScene::onEnter() {
     const bool first = !app().saves().exists(RaidStore::kSlot);
     m_store->read(m_profile, &m_error);
     if (first) {
-        // A stand-in for what High Staithe would hold, so "Your own things" can be tried at once.
-        using From = StandInPack::From;
-        m_profile.home = StandInPack::write({{"halyard", 1, From::Own}, {"halyard_round", 56, From::Own}, {"bandage", 3, From::Own}, {"big_pack", 1, From::Own}});
+        m_profile.home = RaidGame::firstHome(m_data);
         save();
     }
     openStart();
-}
-
-void RaidScene::onExit() {
-    app().setTimeScale(1.0f);
-    app().window().setRelativeMouse(false);
 }
 
 void RaidScene::onQuit() {
@@ -183,7 +107,7 @@ void RaidScene::onQuit() {
     if (playing || !m_saveError.empty()) save();
     if (!m_options.selftest || !playing || m_failures > 0) return;
     RaidProfile p;
-    if (m_store->read(p) && p.raid == m_sim->checkpoint()) {
+    if (m_store->read(p) && p.raid == m_game->checkpoint()) {
         SD_INFO("selftest: ok      closing the window in a raid saves it");
         SD_INFO("selftest: all passed");
     } else {
@@ -197,7 +121,7 @@ void RaidScene::onQuit() {
 void RaidScene::save() {
     m_sinceSave = 0.0f;
     if (!m_store) return;
-    if (m_sim->running() && m_page != Page::Start) m_profile.raid = m_sim->checkpoint();
+    if (m_game->running() && m_page != Page::Start) m_profile.raid = m_game->checkpoint();
     m_saveError.clear();
     m_store->write(m_profile, &m_saveError);
 }
@@ -205,10 +129,12 @@ void RaidScene::save() {
 // --- Pages ------------------------------------------------------------------------------------
 
 void RaidScene::halt(Page page) {
+    if (m_screen.visible()) closePack();
     m_page = page;
-    if (m_sim->raid()) m_sim->raid()->setPaused(true);
+    if (m_game->raid()) m_game->raid()->setPaused(true);
     m_hud.setVisible(false);
     m_player.setVisible(page != Page::Start);
+    m_parts.setVisible(page != Page::Start);
     app().setTimeScale(0.0f); // the water's waves stand still too
     app().window().setRelativeMouse(false);
 }
@@ -226,78 +152,78 @@ void RaidScene::openStart(bool keepFocus) {
     }
     for (size_t i = 0; i < kDifficulties; ++i) s.difficulties[i] = {m_rules.difficulties[i].name, changes(m_rules.difficulties[i])};
     s.chosen = m_profile.difficulty;
-    const StandInPack& pack = m_sim->pack();
-    std::vector<StandInPack::Item> free;
-    for (const KitItem& k : m_rules.freeKit) free.push_back({k.id, k.count, StandInPack::From::Free, false});
-    s.freeKit = pack.describe(StandInPack::write(free));
-    s.own = pack.describe(m_profile.home);
+    const PackCarried& pack = m_game->carried();
+    Json stays;
+    s.freeKit = pack.describe(toJson(RaidGame::freeKit(m_data).all()));
+    s.own = pack.describe(toJson(RaidGame::ownKit(m_data, m_profile.home, &stays).all()));
+    s.stays = static_cast<int>(stays.size());
     if (m_profile.pack) s.pack = pack.describe(m_profile.pack->things);
     s.error = m_error;
     if (!m_saveError.empty()) s.error += (s.error.empty() ? "" : "\n") + m_saveError;
     m_pages.start(s, keepFocus);
 }
 
-void RaidScene::openPause() {
+// Esc, Start, or the window lost.
+void RaidScene::openMenu(bool) {
+    if (m_page != Page::Play) return;
     save();
     halt(Page::Pause);
     m_pages.pause(m_saveError);
 }
 
-void RaidScene::play() {
+// Also what closes the page of the gun's parts.
+void RaidScene::closeMenus() {
+    PackScene::closeMenus();
+    m_use = m_skip = m_hurt = false;
+    m_useWas = true; // let go of it first
+}
+
+void RaidScene::goPlay() {
     m_pages.close();
     m_page = Page::Play;
     m_error.clear();
-    if (m_sim->raid()) m_sim->raid()->setPaused(false);
-    m_hud.setVisible(true);
-    m_player.setVisible(true);
-    app().setTimeScale(1.0f);
-    app().window().setRelativeMouse(!m_options.selftest && m_options.shot <= 0);
-    // What was pressed in the menu stays there: the click, B to go back, Alt+Tab.
-    Input& in = app().input();
-    in.consumeStepEdges();
-    m_crouchWas = in.held(SDL_SCANCODE_LCTRL) || in.held(SDL_SCANCODE_C) || in.held(SDL_GAMEPAD_BUTTON_EAST);
-    m_input = {};
-    m_use = m_skip = m_hurt = m_sprintOn = false;
+    if (m_game->raid()) m_game->raid()->setPaused(false);
+    closeMenus();
 }
 
-void RaidScene::setOut(RaidSim::Kit kit) {
-    m_sim->begin(m_profile, kit, m_options.selftest || m_options.shot > 0 ? 1u : std::random_device{}());
+void RaidScene::setOut(RaidGame::Kit kit) {
+    m_game->begin(m_profile, kit, m_options.selftest || m_raidShot > 0 ? 1u : std::random_device{}());
     m_result.reset();
-    m_hud.clear();
-    m_healthWas = m_sim->health();
-    play();
+    m_raidHud.clear();
+    clearShow();
+    goPlay();
     save();
-    placeProps(true);
+    m_props.place(m_game->raid(), true);
 }
 
 void RaidScene::goOn() {
     std::string error;
-    m_hud.clear();
-    if (!m_sim->resume(m_profile, &error)) {
-        m_profile.undo(m_sim->pack());
+    m_raidHud.clear();
+    if (!m_game->resume(m_profile, &error)) {
+        m_game->undo(m_profile);
         m_error = error + ". You have everything back that you set out with.";
         SD_WARN("{}", error);
         save();
         openStart();
         return;
     }
-    if (m_options.selftest) m_resumed = m_sim->checkpoint();
+    if (m_options.selftest) m_resumed = m_game->checkpoint();
     m_result.reset();
-    m_healthWas = m_sim->health();
-    play();
+    clearShow();
+    goPlay();
     m_sinceSave = 0.0f;
-    placeProps(true);
+    m_props.place(m_game->raid(), true);
 }
 
 // At once, before anything is shown: a raid that is over can't be gone on with.
 void RaidScene::finish() {
-    const Raid& raid = *m_sim->raid();
+    const Raid& raid = *m_game->raid();
+    if (m_screen.visible()) closePack();
     m_result = raid.result();
     m_oldPackGone = raid.lostPack().has_value();
     m_oldPackRaid = m_oldPackGone ? raid.lostPack()->raid : 0;
-    std::vector<StandInPack::Item> with;
-    StandInPack::read(m_profile.setOut, with);
-    m_freeKit = std::any_of(with.begin(), with.end(), [](const auto& i) { return i.from == StandInPack::From::Free; });
+    const std::optional<Things> with = m_game->carried().read(m_profile.setOut);
+    m_freeKit = with && std::any_of(with->begin(), with->end(), [](const Thing& t) { return t.stack.free > 0; });
     m_profile.finish(*m_result);
     save();
     if (m_result->how == RaidEnd::Left) {
@@ -311,7 +237,7 @@ void RaidScene::finish() {
 void RaidScene::openEnd() {
     halt(Page::End);
     const RaidResult& r = *m_result;
-    const StandInPack& pack = m_sim->pack();
+    const PackCarried& pack = m_game->carried();
     RaidEndInfo e;
     const std::string at = where(m_sim->motor().feet().z);
     e.title = r.how == RaidEnd::Left ? "You got out" : r.how == RaidEnd::Down ? "You went down" : "The sea took you";
@@ -321,7 +247,7 @@ void RaidScene::openEnd() {
     e.home = pack.describe(r.home);
     e.lost = pack.describe(r.lost);
     if (r.pack) {
-        const vec3 start = m_sim->ground().start().position;
+        const vec3 start = m_game->ground().start().position;
         const std::string site = RaidGround::siteAt(r.pack->at.z);
         e.notes.push_back("Your pack lies on the wrack line, " + std::string(site == "Shore" ? "on the shore, " : site.empty() ? "" : "at " + site + ", ") +
                           std::to_string(static_cast<int>(std::lround(glm::length(r.pack->at - start)))) + " m from where a raid starts. It lies there in the next raid only.");
@@ -334,85 +260,45 @@ void RaidScene::openEnd() {
     m_pages.end(e);
 }
 
-// --- Devices ----------------------------------------------------------------------------------
+// --- The game ---------------------------------------------------------------------------------
 
-// Moving and looking as in YardScene::gather().
-void RaidScene::gather() {
-    const u64 frame = app().timing().frameIndex;
-    if (m_gathered == frame) return;
-    m_gathered = frame;
-    if (m_page != Page::Play || m_options.shot > 0) return;
-    Input& in = app().input();
-    const ControlSettings& c = m_tuning.controls;
-    const float dt = math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f);
-    // Down and up again within one frame still counts: the engine remembers it until the next step.
-    const auto tapped = [&in](auto button) { return in.pressed(button) || in.pressedSinceLastStep(button); };
-
-    const vec2 stick = in.leftStick();
-    vec2 move(in.axis(SDL_SCANCODE_A, SDL_SCANCODE_D) + stick.x, in.axis(SDL_SCANCODE_S, SDL_SCANCODE_W) - stick.y);
-    if (glm::length(move) > 1.0f) move = glm::normalize(move);
-    m_input.move = move;
-    if (c.sprintToggle ? in.pressed(SDL_SCANCODE_LSHIFT) || in.pressed(SDL_GAMEPAD_BUTTON_LEFT_STICK) : in.pressed(SDL_GAMEPAD_BUTTON_LEFT_STICK)) m_sprintOn = !m_sprintOn;
-    if (move.y < 0.3f) m_sprintOn = false;
-    m_input.sprint = m_sprintOn || (!c.sprintToggle && in.held(SDL_SCANCODE_LSHIFT));
-    m_input.jumpHeld = in.held(SDL_SCANCODE_SPACE) || in.held(SDL_GAMEPAD_BUTTON_SOUTH);
-    m_input.jumpPressed |= tapped(SDL_SCANCODE_SPACE) || tapped(SDL_GAMEPAD_BUTTON_SOUTH);
-    m_input.rollPressed |= tapped(SDL_SCANCODE_LALT) || tapped(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
-    const bool crouch = in.held(SDL_SCANCODE_LCTRL) || in.held(SDL_SCANCODE_C) || in.held(SDL_GAMEPAD_BUTTON_EAST);
-    m_input.crouchHeld = crouch;
-    m_input.holdToCrouch = c.crouchHold;
-    m_input.crouchPressed |= (crouch && !m_crouchWas) || tapped(SDL_SCANCODE_LCTRL) || tapped(SDL_SCANCODE_C) || tapped(SDL_GAMEPAD_BUTTON_EAST);
-    m_crouchWas = crouch;
-    if (in.pressed(SDL_SCANCODE_Q) || in.pressed(SDL_GAMEPAD_BUTTON_DPAD_UP))
-        m_sim->swapShoulder();
-
-    m_use |= tapped(SDL_SCANCODE_E) || tapped(SDL_GAMEPAD_BUTTON_WEST);
-    m_skip |= tapped(SDL_SCANCODE_T);
-    m_hurt |= tapped(SDL_SCANCODE_K);
-
-    // Raw mouse counts, and the stick with a soft start.
-    constexpr float kDegreesPerCount = 0.05f;
-    vec2 turn = m_options.selftest ? vec2(0.0f) : vec2(in.mouseDelta().x, -in.mouseDelta().y) * (kDegreesPerCount * c.sensitivity);
-    const vec2 right = in.rightStick();
-    const float amount = glm::length(right);
-    if (amount > 0.0f) turn += vec2(right.x, -right.y) * (std::min(amount, 1.0f) * c.stickSpeed * dt);
-    if (c.invertY) turn.y = -turn.y;
-    m_sim->look(turn);
+// The guns and parts you have with you; "" asks for the gun.
+std::function<bool(int, const std::string&)> RaidScene::benchHas() {
+    return [this](int gun, const std::string& part) { return part.empty() ? m_sim->guns().has(gun) : m_game->hasPart(part); };
 }
 
 void RaidScene::takeEvents() {
-    for (const RaidEvent& e : m_sim->events) {
+    for (const RaidEvent& e : m_game->events) {
         std::string line = e.text;
         if (e.type == RaidFx::Horn) line = "The Barrage horn sounds";
         if (e.type == RaidFx::PhaseBegins) {
-            const Phase now = m_sim->raid()->phase();
+            const Phase now = m_game->raid()->phase();
             line += now == Phase::Slack ? ": the sea is at its lowest" : now == Phase::Flood ? ": the water is rising" : now == Phase::LastWater ? ": time to get out" : "";
         }
-        m_hud.say(line);
+        m_raidHud.say(line);
     }
-    m_sim->events.clear();
-    const float lost = std::max(m_healthWas - m_sim->health(), 0.0f);
-    for (const vec3& from : m_sim->hits) m_hud.hurt(angleTo(from), lost / static_cast<float>(m_sim->hits.size()));
-    m_sim->hits.clear();
-    m_healthWas = m_sim->health();
+    m_game->events.clear();
 }
 
 void RaidScene::fixedUpdate(float dt) {
-    gather();
-    if (!playing()) return;
     if (m_page == Page::Ending) {
         m_ending += dt;
         if (m_ending >= kSeeTheEnd) openEnd();
         return;
     }
+    read();
+    if (menuOpen()) return;
     const bool skip = std::exchange(m_skip, false);
-    if (skip) m_sim->skipAhead(60.0f);
-    if (std::exchange(m_hurt, false)) m_sim->hurt(50.0f, m_sim->motor().feet() + yawForward(m_sim->yaw()) * 3.0f);
-    m_sim->step(m_input, std::exchange(m_use, false), dt);
-    m_input.jumpPressed = m_input.crouchPressed = m_input.rollPressed = false;
+    if (skip) m_game->skipAhead(60.0f);
+    if (std::exchange(m_hurt, false)) m_game->hurt(50.0f, m_sim->motor().feet() + yawForward(m_sim->yaw()) * 3.0f);
+    busyHands();
+    m_game->step(m_input, {std::exchange(m_use, false), m_useHeld, !m_screen.visible()}, dt);
+    m_input.walkOnly = false;
+    stepped();
+    lootEvents();
     takeEvents();
-    placeProps(skip);
-    if (m_sim->raid()->ended()) {
+    m_props.place(m_game->raid(), skip);
+    if (m_game->raid()->ended()) {
         finish();
         return;
     }
@@ -421,193 +307,18 @@ void RaidScene::fixedUpdate(float dt) {
 }
 
 void RaidScene::update(float dt) {
-    (void)dt;
     if (m_options.selftest) selftestStep();
-    gather();
-    Input& in = app().input();
-    // Pause when you leave the window (Alt+Tab, minimise).
-    const bool focus = (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) != 0;
-    const bool left = m_hadFocus && !focus && !m_options.selftest && m_options.shot <= 0;
-    m_hadFocus = focus;
-    if (m_page == Page::Play && (left || in.pressed(SDL_SCANCODE_ESCAPE) || in.pressed(SDL_GAMEPAD_BUTTON_START))) openPause();
+    read();
+    const Input& in = app().input();
+    if (m_page == Page::Play && !menuOpen() && m_raidShot <= 0) {
+        m_skip |= in.pressed(SDL_SCANCODE_T);
+        m_hurt |= in.pressed(SDL_SCANCODE_K);
+    }
+    PackScene::update(dt);
+    if (m_screen.visible() && (menuOpen() || !m_sim->alive())) closePack();
+    updatePack(dt);
+    lootHud(!m_game->prompt().empty());
     m_pages.update();
-}
-
-// --- What stands on the ground ----------------------------------------------------------------
-
-RaidScene::Prop RaidScene::prop(const vec3& at) { return {world().create(Transform{at}), {}}; }
-
-Entity RaidScene::piece(Prop& p, const MeshRef& mesh, const vec3& at, const vec3& size, u32 colour, bool lit) {
-    const Entity e = world().create(Transform{at, quat(1, 0, 0, 0), size});
-    world().setParent(e, p.root, false);
-    Material m;
-    m.color = color::hex(colour, 1.0f);
-    m.roughness = 0.7f;
-    m.unlit = lit;
-    m.castShadows = !lit;
-    world().add<MeshRenderer>(e, mesh, m);
-    p.pieces.push_back(e);
-    return e;
-}
-
-void RaidScene::solid(const vec3& at, const vec3& size) {
-    const Entity e = world().create(Transform{at});
-    world().add<RigidBody>(e, RigidBody::fixed(kLayerWorld));
-    world().add<CollisionShape>(e, CollisionShape::box(size * 0.5f));
-}
-
-void RaidScene::put(Prop& p, const vec3& at, bool visible, bool jump, float yaw) {
-    const Transform to{at, glm::angleAxis(yaw, math::kUp)};
-    if (jump) world().setTransformImmediate(p.root, to);
-    else world().get<Transform>(p.root) = to;
-    for (const Entity e : p.pieces) world().get<MeshRenderer>(e).visible = visible;
-}
-
-void RaidScene::buildProps() {
-    const MeshRef cube = m_art.cube, ball = m_art.sphere, tube = m_art.cylinder;
-    const RaidMap map = m_sim->ground().map();
-    constexpr float w = RaidGround::kHalfWidth, shore = RaidGround::kShore, barrage = RaidGround::kBarrage;
-
-    m_water = world().create(Transform{{0.0f, m_rules.tide.start, 0.5f * (shore + barrage)}}, "Sea");
-    WaterVolume sea;
-    sea.size = {2.0f * w, shore - barrage};
-    sea.depth = 20.0f;
-    sea.waveHeight = 0.07f;
-    sea.waveLength = 5.0f;
-    sea.detail = 0.7f;
-    sea.ripples = sea.buoyancy = sea.absorbFluid = false;
-    sea.look.color = vec3(0.10f, 0.13f, 0.10f); // murky: you see less than a metre down
-    sea.look.tintDistance = 0.7f;
-    sea.look.opacity = 0.2f;
-    sea.look.roughness = 0.14f;
-    sea.look.foam = 0.0f;
-    world().add<WaterVolume>(m_water, sea);
-
-    Prop cable = prop({RaidGround::kSkips, kCable, 0.5f * (shore + barrage)});
-    piece(cable, cube, {}, {0.08f, 0.08f, shore - barrage}, kDark);
-
-    for (const ExitPlace& e : map.exits) {
-        Prop thing, ride;
-        switch (e.kind) {
-        case ExitKind::Gate: {
-            // An arch on the left wall; you leave over the plate in front of it.
-            Prop arch = prop({-w, e.at.y, e.at.z});
-            piece(arch, cube, {0.05f, 2.1f, 0.0f}, {0.1f, 4.2f, 4.0f}, 0x1d2326);
-            for (const float side : {-1.0f, 1.0f}) {
-                piece(arch, cube, {0.5f, 2.1f, side * 2.35f}, {1.0f, 4.2f, 0.7f}, 0x4f8f6a);
-                solid(vec3(-w, e.at.y, e.at.z) + vec3(0.5f, 2.1f, side * 2.35f), {1.0f, 4.2f, 0.7f});
-            }
-            piece(arch, cube, {0.5f, 4.6f, 0.0f}, {1.0f, 0.8f, 5.4f}, 0x4f8f6a);
-            piece(arch, cube, {e.at.x + w, 0.01f, 0.0f}, {2.0f * e.half.x, 0.03f, 2.0f * e.half.y}, 0x6fae88);
-            m_gateLamp = prop({-w + 1.05f, e.at.y + 4.6f, e.at.z});
-            piece(m_gateLamp, cube, {}, {0.1f, 0.3f, 2.4f}, 0xffffff, true);
-            break;
-        }
-        case ExitKind::Skip: {
-            // A mast with an arm over the place where the car stops, and the post with the call button.
-            Prop pylon = prop({0.0f, 0.0f, 0.0f});
-            const float high = kCable - e.board.y;
-            const vec3 foot = e.board + vec3(3.4f, 0.5f * high, 0.0f);
-            piece(pylon, cube, foot, {0.6f, high, 0.6f}, 0x3f6f9a);
-            solid(foot, {0.6f, high, 0.6f});
-            piece(pylon, cube, {e.board.x + 1.6f, kCable - 0.2f, e.board.z}, {4.2f, 0.4f, 0.4f}, 0x3f6f9a);
-            piece(pylon, cube, e.at + vec3(0.0f, 0.65f, 0.0f), {0.35f, 1.3f, 0.35f}, 0x3f6f9a);
-            solid(e.at + vec3(0.0f, 0.65f, 0.0f), {0.35f, 1.3f, 0.35f});
-            piece(pylon, cube, e.at + vec3(0.0f, 1.4f, 0.0f), {0.3f, 0.2f, 0.3f}, 0x7cc4ff, true);
-            // The car: something to stand on, four posts and a roof on a rod.
-            ride = prop(e.board);
-            piece(ride, cube, {0.0f, 0.06f, 0.0f}, {2.2f, 0.12f, 2.2f}, 0x7cb0dc);
-            for (const float x : {-1.0f, 1.0f})
-                for (const float z : {-1.0f, 1.0f}) piece(ride, cube, {x, 1.2f, z}, {0.1f, 2.3f, 0.1f}, 0x3f6f9a);
-            piece(ride, cube, {0.0f, 2.4f, 0.0f}, {2.3f, 0.12f, 2.3f}, 0x7cb0dc);
-            piece(ride, ball, {0.0f, 2.6f, 0.0f}, vec3(0.35f), kAmberPaint, true);
-            piece(ride, cube, {}, vec3(1.0f), kDark); // the rod: its length is set in placeProps()
-            break;
-        }
-        case ExitKind::Boat: {
-            thing = prop(e.at);
-            piece(thing, tube, {0.0f, 0.15f, 0.0f}, {1.2f, 0.7f, 1.2f}, 0xc8452f);
-            piece(thing, m_art.cone, {0.0f, 1.2f, 0.0f}, {0.9f, 1.4f, 0.9f}, 0xe07a4a);
-            piece(thing, ball, {0.0f, 1.95f, 0.0f}, vec3(0.42f), kGold);          // the bell
-            piece(thing, cube, {0.0f, 2.35f, 0.0f}, {0.16f, 0.4f, 0.16f}, 0xfff0a0, true);
-            ride = prop(e.board);
-            piece(ride, cube, {0.0f, 0.05f, 0.0f}, {2.2f, 0.3f, 5.0f}, 0x7a4a32);
-            for (const float x : {-1.1f, 1.1f}) piece(ride, cube, {x, 0.35f, 0.0f}, {0.12f, 0.5f, 5.0f}, 0xb5583a);
-            for (const float z : {-2.5f, 2.5f}) piece(ride, cube, {0.0f, 0.35f, z}, {2.3f, 0.5f, 0.12f}, 0xb5583a);
-            piece(ride, cube, {0.0f, 1.7f, 1.9f}, {0.12f, 3.0f, 0.12f}, kSteel);
-            piece(ride, ball, {0.0f, 3.3f, 1.9f}, vec3(0.35f), kAmberPaint, true);
-            break;
-        }
-        case ExitKind::Hatch: {
-            Prop hatch = prop(e.at);
-            piece(hatch, cube, {0.0f, 0.06f, 0.0f}, {2.4f, 0.12f, 2.4f}, 0x6b4f8c);
-            piece(hatch, tube, {0.0f, 0.17f, 0.0f}, {1.5f, 0.12f, 1.5f}, 0xa98bd0);
-            piece(hatch, cube, {0.0f, 0.28f, 0.0f}, {0.8f, 0.1f, 0.12f}, kDark);
-            piece(hatch, cube, {1.6f, 1.5f, 0.0f}, {0.1f, 3.0f, 0.1f}, 0x6b4f8c);
-            piece(hatch, cube, {1.6f, 3.1f, 0.0f}, {0.3f, 0.3f, 0.3f}, 0xc9a6ff, true);
-            break;
-        }
-        }
-        m_exitProps.push_back(std::move(thing));
-        m_rides.push_back(std::move(ride));
-    }
-
-    for (const RaidLoot& l : m_sim->loot()) {
-        Prop p = prop(l.at);
-        const float size = l.pouch ? 0.28f : 0.5f;
-        piece(p, cube, {0.0f, 0.5f * size, 0.0f}, {1.3f * size, size, size}, l.id == kHatchKey ? kGold : 0x37a3a0);
-        piece(p, cube, {0.0f, size + 0.02f, 0.0f}, {1.34f * size, 0.04f, 0.3f * size}, 0xf2f4f5, true);
-        m_lootProps.push_back(std::move(p));
-    }
-
-    // Tall enough to be seen from anywhere on the ground.
-    m_packProp = prop({});
-    piece(m_packProp, cube, {0.0f, 0.3f, 0.0f}, {0.75f, 0.6f, 0.5f}, 0x8a5a2c);
-    piece(m_packProp, cube, {0.0f, 6.0f, 0.0f}, {0.12f, 12.0f, 0.12f}, kAmberPaint, true);
-
-    for (size_t i = 0; i < m_sim->machines().size(); ++i) {
-        Prop p = prop({});
-        piece(p, ball, {0.0f, 1.95f, 0.0f}, vec3(0.4f), 0xffffff, true); // first: its colour changes
-        piece(p, cube, {0.0f, 0.7f, 0.0f}, {1.5f, 0.9f, 2.3f}, kSteel);
-        piece(p, cube, {0.0f, 1.45f, -0.5f}, {0.8f, 0.6f, 0.9f}, 0x79858b);
-        piece(p, cube, {0.0f, 1.45f, -1.2f}, {0.12f, 0.12f, 0.7f}, kDark);
-        for (const float x : {-0.8f, 0.8f}) piece(p, cube, {x, 0.3f, 0.0f}, {0.3f, 0.6f, 2.5f}, kDark);
-        m_machineProps.push_back(std::move(p));
-    }
-    placeProps(true);
-}
-
-void RaidScene::placeProps(bool jump) {
-    const Raid* raid = m_sim->raid();
-    const auto paint = [&](Entity e, u32 colour) { world().get<MeshRenderer>(e).material.color = color::hex(colour, 1.0f); };
-    Transform sea = world().get<Transform>(m_water);
-    sea.position.y = raid ? raid->water() : m_rules.tide.start;
-    if (jump) world().setTransformImmediate(m_water, sea);
-    else world().get<Transform>(m_water) = sea;
-
-    const RaidMap map = raid ? RaidMap{} : m_sim->ground().map();
-    for (size_t i = 0; i < m_exitProps.size(); ++i) {
-        const ExitPlace& place = raid ? raid->place(i) : map.exits[i];
-        if (place.kind == ExitKind::Gate) paint(m_gateLamp.pieces[0], !raid || raid->open(i) ? 0x9dffb8 : 0xff5a4a);
-        const auto afloat = [&](const vec3& at) { return vec3(at.x, std::max(at.y, sea.position.y), at.z); };
-        if (m_exitProps[i].root != kNullEntity) put(m_exitProps[i], afloat(place.at), true, jump);
-        if (m_rides[i].root == kNullEntity) continue;
-        const vec3 at = afloat(place.board);
-        const bool here = raid && raid->exit(i).state == Raid::ExitState::Here;
-        put(m_rides[i], at, here, jump);
-        if (place.kind == ExitKind::Skip) {
-            const float rod = kCable - at.y - 2.4f;
-            world().setTransformImmediate(m_rides[i].pieces.back(), Transform{{0.0f, 2.4f + 0.5f * rod, 0.0f}, quat(1, 0, 0, 0), {0.08f, rod, 0.08f}});
-        }
-    }
-    for (size_t i = 0; i < m_lootProps.size(); ++i) put(m_lootProps[i], m_sim->loot()[i].at, !m_sim->taken(i), jump);
-    const bool lost = raid && raid->lostPack();
-    put(m_packProp, lost ? raid->lostPack()->at : vec3(0.0f), lost, jump);
-    for (size_t i = 0; i < m_machineProps.size(); ++i) {
-        const StandInMachine& m = m_sim->machines()[i];
-        put(m_machineProps[i], m.position(), true, jump, m.yaw());
-        paint(m_machineProps[i].pieces[0], m.doing() == StandInMachine::Doing::Fighting ? 0xff3a2a : m.doing() == StandInMachine::Doing::Listening ? kAmberPaint : 0x9dffb8);
-    }
 }
 
 // --- Drawing ----------------------------------------------------------------------------------
@@ -626,53 +337,28 @@ void RaidScene::draw(float alpha, float dt) {
         camera.lookAt(vec3(0.0f, -2.0f, -62.0f));
         return;
     }
-    const float a = m_sim->running() ? alpha : 1.0f; // once it is over the body stands still
-    const PlayerMotor& motor = m_sim->motor();
-    const CameraPose c = m_sim->camera(a);
-    camera.position = c.eye;
-    camera.rotation = c.rotation();
-    camera.fovY = math::radians(c.fov);
-
-    PlayerPose p;
-    p.feet = motor.feet(a);
-    p.velocity = motor.velocity();
-    p.yaw = m_sim->yaw();
-    p.pitch = m_sim->pitch();
-    p.state = motor.state();
-    p.sprinting = motor.sprinting();
-    p.gunLowered = motor.gunLowered();
-    p.alive = m_sim->alive();
-    p.crouch = motor.crouchBlend(a);
-    p.stride = motor.stridePhase(a);
-    p.climb = motor.climbProgress(a);
-    p.roll = motor.rollProgress(a);
-    p.rollDirection = motor.rollDirection();
-    p.slideDirection = motor.slideDirection();
-    p.dip = m_sim->cameraRig().dip(a);
-    p.side = m_sim->cameraRig().side(a);
-    p.weapon = p.nextWeapon = kBodkin;
-    p.gun = gunLine(p.feet, p.crouch, p.yaw, p.pitch, p.side, kBodkin);
-    p.cameraDistance = glm::length(c.eye - c.pivot);
-    p.fadeDistance = m_tuning.camera.fadeDistance;
-    m_player.pose(p, dt);
-    if (m_options.shot >= 13 && m_options.shot <= 19) { // a site from above
-        const RaidSite& s = RaidGround::sites()[static_cast<size_t>(m_options.shot - 13)];
+    PackScene::draw(m_game->running() ? alpha : 1.0f, dt); // once it is over the body stands still
+    if (m_raidShot >= 13 && m_raidShot <= 19) { // a site from above
+        const RaidSite& s = RaidGround::sites()[static_cast<size_t>(m_raidShot - 13)];
         camera.position = {-20.0f, s.height + 30.0f, s.from + 22.0f};
         camera.fovY = math::radians(70.0f);
         camera.lookAt({0.0f, s.height, s.middle() + 4.0f});
-        m_hud.setVisible(false);
     }
 }
 
 void RaidScene::updateHud(float dt) {
+    const bool bare = m_raidShot >= 13 && m_raidShot <= 19;
+    m_hud.setVisible(m_page == Page::Play && !bare);
+    m_raidHud.setVisible(!bare);
+    PackScene::updateHud(dt);
     RaidHudState s;
     s.error = m_saveError;
     if (m_page == Page::Ending) {
         s.ending = m_result->how == RaidEnd::Down ? "You went down" : "The sea took you";
-        m_hud.update(s, dt);
+        m_raidHud.update(s, dt);
         return;
     }
-    const Raid& raid = *m_sim->raid();
+    const Raid& raid = *m_game->raid();
     const PlayerMotor& motor = m_sim->motor();
     const vec3 feet = motor.feet();
     s.left = clockText(raid.left()) + " left";
@@ -690,7 +376,7 @@ void RaidScene::updateHud(float dt) {
         const Raid::ExitState state = raid.exit(i).state;
         const ExitPlace& place = raid.place(i);
         const bool now = state == Raid::ExitState::Coming || state == Raid::ExitState::Here;
-        const bool open = raid.open(i) && state != Raid::ExitState::Used && (place.kind != ExitKind::Hatch || m_sim->pack().count(kHatchKey) > 0);
+        const bool open = raid.open(i) && state != Raid::ExitState::Used && (place.kind != ExitKind::Hatch || m_game->loot().pack.count(kHatchKey) > 0);
         s.exits.push_back({place.name, raid.status(i), glm::length(raid.afloat(place.at) - feet), now, open});
     }
     if (raid.lostPack()) {
@@ -698,139 +384,166 @@ void RaidScene::updateHud(float dt) {
         s.packDistance = glm::length(raid.lostPack()->at - feet);
         s.packAngle = angleTo(raid.lostPack()->at);
     }
-    s.health = m_sim->health();
-    s.maxHealth = m_tuning.health.health;
-    s.stamina = motor.stamina();
-    s.maxStamina = m_tuning.move.staminaMax;
-    for (const StandInPack::Item& i : m_sim->pack().items())
-        s.things.push_back({m_sim->pack().describe(StandInPack::write({i})).front() + (i.pouch ? " (dry pouch)" : ""), i.from == StandInPack::From::Found});
-    s.prompt = m_sim->prompt();
+    if (!m_screen.visible()) s.prompt = m_game->prompt();
     // "Skip, lightship: Opens at 4:00" only says why not.
     s.canUse = std::none_of(s.exits.begin(), s.exits.end(), [&](const auto& e) { return s.prompt.starts_with(e.name + ":"); });
-    m_hud.update(s, dt);
+    m_raidHud.update(s, dt);
 }
 
 void RaidScene::render(Renderer& renderer, float alpha) {
-    const float dt = playing() ? math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f) : 0.0f;
-    draw(alpha, dt);
-    if (playing()) updateHud(dt);
-    Scene::render(renderer, alpha);
-    drawRobotModels(world(), renderer, alpha); // the player
+    if (menuOpen()) m_raidHud.setVisible(false);
+    PackScene::render(renderer, alpha);
 }
 
 // --- Screenshots ------------------------------------------------------------------------------
 
 void RaidScene::stage() {
-    using From = StandInPack::From;
-    const Json own = StandInPack::write({{"halyard", 1, From::Own}, {"halyard_round", 56, From::Own}, {"bandage", 3, From::Own}, {"big_pack", 1, From::Own}});
-    const RaidMap map = m_sim->ground().map();
+    constexpr float dt = 1.0f / 60.0f;
+    const RaidMap& map = m_game->map();
     const auto exit = [&](const std::string& name) {
         for (size_t i = 0; i < map.exits.size(); ++i)
             if (map.exits[i].name == name) return i;
         return size_t(0);
     };
+    const auto run = [&](float seconds, bool use = false) {
+        for (float t = 0.0f; t < seconds; t += dt) {
+            m_game->step(m_input, {std::exchange(use, false), m_stagedUse, true}, dt);
+            physics().step(dt);
+        }
+        lootEvents();
+    };
     const auto stand = [&](const vec3& at, float yaw, float pitch) {
         m_sim->motor().teleport(at);
         m_sim->setLook(yaw, pitch);
-        for (int i = 0; i < 40; ++i) m_sim->step({}, false, 1.0f / 60.0f);
+        run(0.6f);
     };
-    const auto use = [&] { m_sim->step({}, true, 1.0f / 60.0f); };
+    const auto on = [](float x, float z) { return vec3(x, RaidGround::height(x, z) + 0.02f, z); };
+    const auto give = [&](std::initializer_list<Stack> things) {
+        for (const Stack& s : things) m_loot->pack.bag.add(m_data, s.item, s.count);
+    };
+    const auto standAt = [&](size_t c) { // in front of a supply case
+        const Spot& s = m_loot->cases()[c].spot;
+        const vec3 front = glm::angleAxis(s.yaw, math::kUp) * vec3(0, 0, -1);
+        stand(s.position + front * 1.5f + vec3(0, 0.05f, 0), std::atan2(front.x, front.z), -0.28f);
+    };
     const float west = 0.5f * math::kPi, up = math::kPi; // up: to the shore
-    m_profile.home = own;
+    m_profile.home = RaidGame::firstHome(m_data);
     m_profile.raids = 2;
-    const LostPack old{map.wrack({4.0f, 0.0f, -70.0f}, m_rules.times.wrackLine), StandInPack::write({{"scupper", 1, From::Own}, {"scupper_round", 24, From::Own}, {"copper_cable", 3, From::Found}}), 2};
+    const Things lost = {{{Where::Kit, Pack::kGuns}, {"scupper", 1, 1}}, {{Where::Pack, 0}, {"scupper_round", 24, 24}}, {{Where::Pack, 1}, {"copper_cable", 3}}};
+    const LostPack old{map.wrack({4.0f, 0.0f, -70.0f}, m_rules.times.wrackLine), toJson(lost), 2};
 
-    switch (m_options.shot) {
+    switch (m_raidShot) {
     case 1:
         openStart();
         return;
     case 2: // at the gate at the start
-        setOut(RaidSim::Kit::Free);
+        setOut(RaidGame::Kit::Free);
         stand({-36.5f, 5.0f, -16.5f}, west - 0.12f, -0.02f);
         break;
     case 3: // down the ground at slack water
-        setOut(RaidSim::Kit::Free);
-        m_sim->skipAhead(400.0f);
+        setOut(RaidGame::Kit::Own);
+        m_game->skipAhead(400.0f);
         stand({-2.0f, 5.0f, -46.0f}, 0.0f, -0.08f);
         break;
     case 4: { // the skip is here
         const ExitPlace& p = map.exits[exit("Skip, lightship")];
-        setOut(RaidSim::Kit::Own);
-        m_sim->skipAhead(300.0f);
+        setOut(RaidGame::Kit::Own);
+        m_game->skipAhead(300.0f);
         stand(p.at + vec3(-1.5f, 0.0f, -1.2f), up + 0.12f, 0.02f);
-        use();
-        m_sim->skipAhead(41.0f);
+        run(dt, true);
+        m_game->skipAhead(41.0f);
         break;
     }
     case 5: { // in the water at a bell buoy, and the boat is here
         const size_t i = exit("Boat, Pumphouse Nine");
         const ExitPlace& p = map.exits[i];
-        setOut(RaidSim::Kit::Own);
-        m_sim->skipAhead(static_cast<float>(m_sim->raid()->window(i).from) + 60.0f);
-        stand(m_sim->raid()->afloat(p.at) + vec3(2.0f, -1.0f, -1.0f), up + 0.25f, -0.05f);
-        use();
-        m_sim->skipAhead(46.0f);
-        for (int k = 0; k < 90; ++k) m_sim->step({}, false, 1.0f / 60.0f); // up to where the water is now
+        setOut(RaidGame::Kit::Own);
+        m_game->skipAhead(static_cast<float>(m_game->raid()->window(i).from) + 60.0f);
+        stand(m_game->raid()->afloat(p.at) + vec3(2.0f, -1.0f, -1.0f), up + 0.25f, -0.05f);
+        run(dt, true);
+        m_game->skipAhead(46.0f);
+        run(1.5f); // up to where the water is now
         break;
     }
     case 6: // the lost pack on the wrack line
         m_profile.pack = old;
-        setOut(RaidSim::Kit::Free);
+        setOut(RaidGame::Kit::Free);
         stand({1.0f, 5.0f, -4.0f}, up + 0.25f, 0.05f);
         break;
-    case 7: { // got out by the gate with something found
+    case 7: // got out by the gate with something found
         m_profile.pack = old;
-        setOut(RaidSim::Kit::Own);
-        m_sim->skipAhead(500.0f);
-        for (const size_t loot : {size_t(0), size_t(2)}) {
-            stand(m_sim->loot()[loot].at + vec3(0.8f, 0.0f, 0.0f), 0.0f, 0.0f);
-            use();
-        }
+        setOut(RaidGame::Kit::Own);
+        m_game->skipAhead(500.0f);
+        give({{"copper_cable", 3}, {"medicine", 2}});
         stand(map.exits[0].at, west, 0.0f);
         finish();
         return;
-    }
     case 8: // went down, seen as the page after the two seconds
     case 11: // and in them
-        setOut(RaidSim::Kit::Own);
-        m_sim->skipAhead(500.0f);
-        stand(m_sim->loot()[0].at + vec3(0.8f, 0.0f, 0.0f), 0.0f, 0.0f);
-        use();
-        m_sim->hurt(100.0f, {0.0f, 3.0f, -60.0f});
-        use();
+        setOut(RaidGame::Kit::Own);
+        m_game->skipAhead(500.0f);
+        give({{"copper_cable", 3}});
+        stand(on(0, -100), 0.0f, 0.0f);
+        m_game->hurt(100.0f, {0.0f, 3.0f, -60.0f});
+        run(dt);
         finish();
-        placeProps(true);
-        if (m_options.shot == 8) openEnd();
+        m_props.place(m_game->raid(), true);
+        if (m_raidShot == 8) openEnd();
         return;
     case 9: // paused
-        setOut(RaidSim::Kit::Own);
-        openPause();
+        setOut(RaidGame::Kit::Own);
+        openMenu(false);
         return;
     case 10: // the start page in the middle of a raid, with a pack lost before
-        setOut(RaidSim::Kit::Own);
-        m_sim->skipAhead(500.0f);
-        m_profile.raid = m_sim->checkpoint();
+        setOut(RaidGame::Kit::Own);
+        m_game->skipAhead(500.0f);
+        m_profile.raid = m_game->checkpoint();
         m_profile.pack = old;
         openStart();
         return;
     case 13: case 14: case 15: case 16: case 17: case 18: case 19: // the seven sites from above, dry; see draw()
-        setOut(RaidSim::Kit::Free);
-        m_sim->skipAhead(400.0f);
+        setOut(RaidGame::Kit::Free);
+        m_game->skipAhead(400.0f);
         break;
-    default: // 12: as much on the screen as there can be
-        m_profile.pack = old;
-        setOut(RaidSim::Kit::Own);
-        m_sim->skipAhead(1000.0f);
-        for (size_t i = 0; i < m_sim->loot().size(); ++i) {
-            m_sim->motor().teleport(m_sim->loot()[i].at);
-            use();
-        }
-        stand(map.exits[exit("Skip, lightship")].at + vec3(-1.0f, 0.0f, -1.0f), up, 0.0f);
-        m_sim->hurt(40.0f, m_sim->motor().feet() + vec3(-3.0f, 0.0f, 0.0f));
-        m_saveError = "Not saved: can't write '/home/somebody/.local/share/Standard/Wrackline-raid/saves/wrackline-raid.save.tmp'";
+    case 20: // the Keelyard's Locker comes for you
+        setOut(RaidGame::Kit::Own);
+        m_game->skipAhead(300.0f);
+        stand(on(-4, -322), 0.0f, 0.02f);
+        m_sim->makeNoise({m_sim->motor().feet(), 60.0f});
+        run(3.0f);
+        break;
+    case 21: // opening a supply case
+    case 22: // and what is in it, next to the pack
+        setOut(RaidGame::Kit::Own);
+        give({{"copper_cable", 3}, {"bolts", 7}});
+        standAt(0);
+        m_stagedUse = true;
+        run(dt, true);
+        run(m_raidShot == 21 ? 1.6f : m_data.rules.openTime + 0.2f);
+        break;
+    case 23: // the parts for a gun, out of the pack
+        setOut(RaidGame::Kit::Own);
+        stand({-2.0f, 5.0f, -20.0f}, 0.0f, -0.05f);
+        openBench();
+        return;
+    case 24: { // the tide is in, and the machines wait on the embankment
+        setOut(RaidGame::Kit::Own);
+        m_game->skipAhead(1050.0f);
+        stand(on(40, -120), 0.0f, -0.12f);
         break;
     }
-    placeProps(true);
+    default: // 12: as much on the screen as there can be
+        m_profile.pack = old;
+        setOut(RaidGame::Kit::Own);
+        m_game->skipAhead(1000.0f);
+        give({{"copper_cable", 3}, {"medicine", 2}, {"wheel_motor", 1}});
+        stand(map.exits[exit("Skip, lightship")].at + vec3(-1.0f, 0.0f, -1.0f), up, 0.0f);
+        m_game->hurt(40.0f, m_sim->motor().feet() + vec3(-3.0f, 0.0f, 0.0f));
+        m_saveError = "Not saved: can't write '/home/somebody/.local/share/Standard/Wrackline/saves/wrackline-raid.save.tmp'";
+        break;
+    }
+    m_props.place(m_game->raid(), true);
+    m_shown.clear(); // what happened before the picture was taken
 }
 
 // --- Self-test --------------------------------------------------------------------------------
@@ -844,6 +557,13 @@ void RaidScene::selftestStep() {
         e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
         e.key.scancode = key;
         e.key.down = down;
+        SDL_PushEvent(&e);
+    };
+    const auto click = [](bool down) {
+        SDL_Event e{};
+        e.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+        e.button.button = SDL_BUTTON_LEFT;
+        e.button.down = down;
         SDL_PushEvent(&e);
     };
     const auto tap = [&](SDL_Scancode key) {
@@ -894,13 +614,13 @@ void RaidScene::selftestStep() {
         m_sim->setLook(yaw, 0.0f);
     };
     const auto place = [&](const std::string& name) {
-        for (size_t i = 0; i < m_sim->raid()->exits(); ++i)
-            if (m_sim->raid()->place(i).name == name) return i;
+        for (size_t i = 0; i < m_game->raid()->exits(); ++i)
+            if (m_game->raid()->place(i).name == name) return i;
         return size_t(0);
     };
     const std::string blocked = app().saves().pathOf(RaidStore::kSlot) + ".tmp";
     static const char* const kExits[] = {"Causeway gate", "Skip, lightship", "Boat, Cable Halls", "Service hatch"};
-    const Raid* raid = m_sim->raid();
+    const Raid* raid = m_game->raid();
     const float west = 0.5f * math::kPi, up = math::kPi;
 
     switch (m_phase) {
@@ -911,7 +631,7 @@ void RaidScene::selftestStep() {
         }
         if (t == 4) tap(SDL_SCANCODE_RETURN);
         if (t > 4 && until(m_page == Page::Play, "Enter sets out")) {
-            check(m_sim->pack().count("bodkin") == 1 && m_sim->pack().count("halyard") == 0, "with the free kit");
+            check(m_loot->pack.count("bodkin") == 1 && m_loot->pack.count("halyard") == 0, "with the free kit");
             check(read().inRaid() && read().raids == 1, "the raid is in the file as soon as it begins");
             m_feetWas = m_sim->motor().feet();
             press(SDL_SCANCODE_W, true);
@@ -931,7 +651,7 @@ void RaidScene::selftestStep() {
         }
         if (m_sub == 1 && until(m_page == Page::Pause, "Esc opens the pause page")) {
             m_secondsWas = raid->seconds();
-            m_waterWas = world().get<Transform>(m_water).position.y;
+            m_waterWas = m_props.sea();
             m_feetWas = m_sim->motor().feet();
             m_stepsWas = app().timing().fixedSteps;
             press(SDL_SCANCODE_W, true); // does nothing here
@@ -943,10 +663,10 @@ void RaidScene::selftestStep() {
             m_sub = m_frame;
             press(SDL_SCANCODE_W, false);
             check(raid->seconds() == m_secondsWas, "the raid's clock stands still while the page is open");
-            check(world().get<Transform>(m_water).position.y == m_waterWas && m_sim->water() == m_waterWas, "so does the water");
+            check(m_props.sea() == m_waterWas && m_game->water() == m_waterWas, "so does the water");
             check(app().timing().fixedSteps == m_stepsWas && app().timeScale() == 0.0f, "so do its waves: no step ran");
             check(m_sim->motor().feet() == m_feetWas, "and you");
-            check(read().raid == m_sim->checkpoint(), "the pause saved the raid");
+            check(read().raid == m_game->checkpoint(), "the pause saved the raid");
             tap(SDL_SCANCODE_DOWN);
         }
         if (m_sub > 0 && m_frame == m_sub + 4) tap(SDL_SCANCODE_RETURN);
@@ -963,8 +683,8 @@ void RaidScene::selftestStep() {
         if (t > 4 && until(m_page == Page::Play, "\"Go on with raid 1\" goes on")) {
             const Json& was = m_profile.raid;
             check(m_resumed["raid"] == was["raid"] && m_resumed["raid"]["seconds"] == m_secondsWas, "the clock and the exits are as they were");
-            check(m_resumed["parts"]["player"] == was["parts"]["player"] && glm::length(m_sim->motor().feet() - m_feetWas) < 0.1f, "you stand where you stood");
-            check(m_resumed["carried"] == was["carried"] && m_sim->pack().count("bodkin_round") == 24, "with the same pack");
+            check(m_resumed["parts"]["game"] == was["parts"]["game"] && glm::length(m_sim->motor().feet() - m_feetWas) < 0.1f, "you stand where you stood");
+            check(m_resumed["carried"] == was["carried"] && m_loot->pack.count("bodkin_round") == 24, "with the same pack");
             check(m_resumed == was, "and everything else is the same too");
             m_round = 0;
             go(5);
@@ -986,14 +706,17 @@ void RaidScene::selftestStep() {
                 go(6);
                 break;
             }
-            m_sim->skipAhead(static_cast<float>(m_round == 3 ? 300.0 : raid->window(i).from + 10.0));
-            if (m_round == 3) stand(m_sim->loot()[1].at + vec3(1.0f, 0.05f, 0.0f), west);
+            m_game->skipAhead(static_cast<float>(m_round == 3 ? 300.0 : raid->window(i).from + 10.0));
+            if (m_round == 3) {
+                stand(m_game->ground().things().front().at + vec3(0.0f, 0.05f, 1.0f), 0.0f);
+                m_sim->setLook(0.0f, -0.8f);
+            }
             else stand(raid->afloat(p.at) + vec3(-1.0f, m_round == 2 ? -1.0f : 0.05f, 0.0f), up);
         }
         if (t == 3) tap(SDL_SCANCODE_E);
         if (t <= 3) break;
         if (m_round == 3) {
-            if (m_sub == 0 && until(m_sim->pack().count(kHatchKey) == 1, "E takes the hatch key")) {
+            if (m_sub == 0 && until(m_loot->pack.count(kHatchKey) == 1, "E takes the hatch key")) {
                 stand(p.at + vec3(0.5f, 0.2f, 0.5f), up);
                 m_sub = m_frame;
             } else if (m_sub > 0 && m_frame == m_sub + 4) {
@@ -1003,10 +726,10 @@ void RaidScene::selftestStep() {
             break;
         }
         if (until(raid->exit(i).state == Raid::ExitState::Coming, m_round == 1 ? "E calls the skip" : "E rings for the boat")) {
-            m_sim->skipAhead(m_round == 1 ? 41.0f : 46.0f);
+            m_game->skipAhead(m_round == 1 ? 41.0f : 46.0f);
             check(raid->exit(i).state == Raid::ExitState::Here, "and it comes");
-            placeProps(true);
-            check(world().get<MeshRenderer>(m_rides[i].pieces[0]).visible, "and can be seen");
+            m_props.place(raid, true);
+            check(m_props.rideThere(i), "and can be seen");
             stand(raid->afloat(p.board) + vec3(0.0f, m_round == 2 ? -1.0f : 0.05f, -3.0f), up);
             press(SDL_SCANCODE_W, true);
             go(6);
@@ -1030,8 +753,52 @@ void RaidScene::selftestStep() {
         if (t == 4) tap(SDL_SCANCODE_DOWN);
         if (t == 8) tap(SDL_SCANCODE_RETURN);
         if (t > 8 && until(m_page == Page::Play, "set out again")) {
-            check(m_profile.raids == 5 && m_sim->pack().count("halyard") == 1 && m_sim->pack().count("bodkin") == 0, "with your own things, in raid 5");
-            check(read().home.is_array() && read().home.empty(), "which are not at home any more");
+            check(m_profile.raids == 5 && m_loot->pack.count("halyard") == 1 && m_loot->pack.count("bodkin") == 0, "with your own things, in raid 5");
+            check(m_game->carried().read(read().home).has_value() && read().home.dump().find("\"halyard\"") == std::string::npos, "which are not at home any more");
+            const Spot& s = m_loot->cases().front().spot;
+            const vec3 front = glm::angleAxis(s.yaw, math::kUp) * vec3(0, 0, -1);
+            stand(s.position + front * 1.5f + vec3(0, 0.05f, 0), std::atan2(front.x, front.z));
+            m_sim->setLook(m_sim->yaw(), -0.28f);
+            go(17);
+        }
+        break;
+    case 17: // a supply case, the pack, a few shots and the page of the parts
+        if (t == 10) press(SDL_SCANCODE_E, true);
+        if (m_sub == 0 && t > 10 && until(m_screen.visible(), "holding E opens the supply case, and what is in it")) {
+            press(SDL_SCANCODE_E, false);
+            const Store& holds = m_loot->cases().front().holds;
+            for (size_t i = 0; i < holds.slots.size() && m_found.empty(); ++i)
+                if (const Stack s = holds.slots[i]; !s.empty() && m_loot->moveAny({Where::Case, static_cast<int>(i)}, Where::Pack, s.count, 0) > 0) m_found = s.item;
+            check(!m_found.empty(), "something out of it goes into the pack: " + m_found);
+            m_sub = 1;
+            m_phaseStart = m_frame;
+            break;
+        }
+        if (m_sub == 1 && t == 4) tap(SDL_SCANCODE_TAB);
+        if (m_sub == 1 && t > 4 && until(!m_screen.visible(), "Tab closes it")) {
+            m_foundWas = m_loot->pack.count("halyard_round");
+            m_sub = 2;
+            m_phaseStart = m_frame;
+            break;
+        }
+        if (m_sub == 2 && t == 4) click(true);
+        if (m_sub == 2 && t > 4 && until(m_loot->pack.count("halyard_round") < m_foundWas - 2, "the left mouse button fires rounds out of the pack")) {
+            click(false);
+            m_sub = 3;
+            m_phaseStart = m_frame;
+            break;
+        }
+        if (m_sub == 3 && t == 4) tap(SDL_SCANCODE_G);
+        if (m_sub == 3 && t > 4 && until(m_bench.visible(), "G opens the parts of the gun")) {
+            check(app().timeScale() == 0.0f, "and the raid waits meanwhile");
+            check(ui().root().find("bench/magazine/halyard_magazine_long") != nullptr && ui().root().find("bench/magazine/halyard_magazine_heavy") == nullptr, "it offers the part you have, and not the one you don't");
+            m_sub = 4;
+            m_phaseStart = m_frame;
+            break;
+        }
+        if (m_sub == 4 && t == 8) tap(SDL_SCANCODE_G);
+        if (m_sub == 4 && t > 8 && until(!m_bench.visible(), "G closes it again")) {
+            m_foundWas = m_loot->pack.count("halyard_round");
             go(8);
         }
         break;
@@ -1057,6 +824,7 @@ void RaidScene::selftestStep() {
             const u64 steps = app().timing().fixedSteps - m_stepsWas;
             check(steps >= 100 && steps <= 140, "after about two seconds");
             check(m_result && m_result->how == RaidEnd::Down && m_result->pack && !m_result->lost.empty(), "the pack is lost, and can be fetched");
+            check(m_sim->health() <= 0.0f, "and nothing brings you back");
             m_sub = 1;
             m_phaseStart = m_frame, m_phaseTime = app().timing().timeSeconds;
             break;
@@ -1075,8 +843,8 @@ void RaidScene::selftestStep() {
         break;
     case 11:
         if (t == 4) tap(SDL_SCANCODE_E);
-        if (m_sub == 0 && t > 4 && until(!raid->lostPack() && m_sim->pack().count("halyard") == 1, "E takes it back")) {
-            check(m_sim->pack().count("halyard_round") == 56 && !world().get<MeshRenderer>(m_packProp.pieces[0]).visible, "with all that was in it");
+        if (m_sub == 0 && t > 4 && until(!raid->lostPack() && m_loot->pack.count("halyard") == 1, "E takes it back")) {
+            check(m_loot->pack.count("halyard_round") == m_foundWas && !m_props.packThere(), "with all that was in it");
             m_secondsWas = raid->seconds();
             tap(SDL_SCANCODE_T);
             m_sub = 1;
@@ -1099,7 +867,7 @@ void RaidScene::selftestStep() {
         }
         if (m_sub > 0 && m_frame == m_sub) tap(SDL_SCANCODE_RETURN);
         if (m_sub > 0 && until(m_page == Page::Start, "to the start page")) {
-            check(m_saveError.empty() && read().raid == m_sim->checkpoint(), "saved on the second try");
+            check(m_saveError.empty() && read().raid == m_game->checkpoint(), "saved on the second try");
             m_profile.raid["carried"] = "broken";
             openStart();
             go(13);
@@ -1115,7 +883,7 @@ void RaidScene::selftestStep() {
         }
         if (m_sub > 0 && m_frame == m_sub) tap(SDL_SCANCODE_RETURN);
         if (m_sub > 0 && m_page == Page::Play) {
-            m_sim->skipAhead(static_cast<float>(raid->left()) - 30.0f);
+            m_game->skipAhead(static_cast<float>(raid->left()) - 30.0f);
             go(14);
         }
         break;
