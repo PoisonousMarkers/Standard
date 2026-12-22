@@ -124,6 +124,7 @@ struct Pack {
     // More slots and kg than the pack itself has, from upgrades.
     int moreSlots = 0;
     float moreKg = 0.0f;
+    float carries = 0.0f; // kg the pack is made for; bag.mostKg is 0 when it takes more all the same
 
     float weight(const LootData& data) const { return bag.weight(data) + pouch.weight(data); }
     float load(const LootData& data) const; // on your legs: with the kit, as "Kit Weight" says

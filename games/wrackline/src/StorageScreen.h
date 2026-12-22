@@ -1,0 +1,32 @@
+#pragma once
+// Your storage in High Staithe and what you take along: the storage as a list you can filter and sort on the
+// left, the kit and what you know of a thing in the middle, the pack and the pouch on the right.
+// Mouse (drag, click, right click), arrow keys with Enter, and a gamepad all work.
+#include "Compare.h"
+#include "Home.h"
+#include <functional>
+#include <memory>
+
+namespace wl {
+
+class StorageScreen {
+public:
+    // Fills `parent`, a tab of another screen for example; null: the whole of the scene's UI.
+    // `home` and `tuning` must outlive the screen.
+    void build(Scene& scene, Home& home, const Tuning& tuning, UiNode* parent = nullptr);
+    std::function<void()> closed;  // Esc, Tab or B with nothing in the hand
+    std::function<void()> changed; // something moved: a good time to save
+    std::function<bool()> left;    // whether the window has just lost the focus, as for PackScreen
+
+    void open();
+    void close(); // what was in the hand stays where it was; does not run `closed`
+    bool visible() const;
+    // Every frame: keys, the held stack, and what the slots show.
+    void update(Input& input, float dt);
+
+private:
+    struct Impl;
+    std::shared_ptr<Impl> m;
+};
+
+} // namespace wl

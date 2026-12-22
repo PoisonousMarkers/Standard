@@ -22,6 +22,9 @@ void Home::fit() {
     for (size_t i = 0; i < storage.slots.size(); ++i)
         if (!storage.slots[i].empty()) used = i + 1;
     storage.slots.resize(std::max(used, static_cast<size_t>(limit())));
+    // Over the limit, a slot that came free is one less, not room for more.
+    for (size_t i = storage.slots.size(); limit() > 0 && i-- > 0 && storage.slots.size() > static_cast<size_t>(limit());)
+        if (storage.slots[i].empty()) storage.slots.erase(storage.slots.begin() + static_cast<std::ptrdiff_t>(i));
     pack.fit(m_data);
 }
 
@@ -99,6 +102,7 @@ Stack Home::at(const Slot& s) const {
 
 int Home::toStorage(const Slot& from, int count) {
     Store* a = store(from.where);
+    if (!a) return 0;
     Stack s = a->take(from.index, count);
     if (s.empty()) return 0;
     const int all = s.count, back = s.free;
@@ -129,10 +133,11 @@ int Home::move(const Slot& from, const Slot& to, int count) {
         return ok ? 1 : 0;
     }
     if (to.where == Where::Storage) return from.where == Where::Storage ? 0 : toStorage(from, count);
+    if (!b->valid(to.index)) return 0;
 
     // What was the free kit's in that place goes back to the town, not into the storage.
     Stack& target = b->slots[static_cast<size_t>(to.index)];
-    if (from.where == Where::Storage && there.free > 0 && there.item != s.item) target.split(there.free);
+    if (from.where == Where::Storage && there.free > 0 && (there.item != s.item || !s.plain() || there.count >= d->stack)) target.split(there.free);
     const int n = wl::move(m_data, *a, from.index, *b, to.index, count);
     if (n == 0) {
         target = there;
@@ -148,7 +153,7 @@ int Home::moveAny(const Slot& from, Where to, int count) {
     if (to == Where::Storage) return from.where == Where::Storage ? 0 : toStorage(from, count);
     Store *a = store(from.where), *b = store(to);
     const Stack s = at(from);
-    if (!a || !b || s.empty()) return 0;
+    if (!a || !b || a == b || s.empty()) return 0;
     const int n = wl::moveAny(m_data, *a, from.index, *b, count);
     if (n == 0) {
         const ItemDef* d = m_data.find(s.item);
@@ -294,6 +299,7 @@ bool Home::load(const Json& j, std::string* error) {
     read.moreRoom = moreRoom;
     read.pack.moreSlots = pack.moreSlots;
     read.pack.moreKg = pack.moreKg;
+    read.fit();
     int lost = 0;
     if (!j.is_null()) try {
             if (j.at("version").get<int>() != kHomeVersion) throw std::runtime_error("it is from another version");
