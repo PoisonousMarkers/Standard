@@ -54,7 +54,7 @@ struct HudState {
     std::string notice;                  // one-off message such as "movement.json reloaded": set it for one frame
 };
 
-// Inter and the amber accent. `fonts` is a folder inside the assets ("fonts"). Once, before
+// Barlow and the cream accent. `fonts` is a folder inside the assets ("fonts"). Once, before
 // anything is built: setting a theme restyles every widget that is already there.
 void applyUiLook(UiContext& ui, const std::filesystem::path& fonts);
 
@@ -77,7 +77,7 @@ private:
 struct MenuActions {
     std::function<void()> resume, restart, quit, toMenu;
     std::function<void(Area)> go;
-    std::function<void()> raid; // on the main menu
+    std::function<void()> raid, home; // on the main menu; without `home` there is no button for High Staithe
     std::function<void(float)> sensitivity, volume;
     std::function<void()> changed; // a setting was moved
     bool panel = false;            // list the key of the slider panel

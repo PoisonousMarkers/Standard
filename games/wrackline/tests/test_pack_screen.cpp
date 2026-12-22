@@ -40,8 +40,8 @@ struct Bench {
         scene.world().add<RigidBody>(floor, RigidBody::fixed(kLayerWorld));
         scene.world().add<CollisionShape>(floor, CollisionShape::box(vec3(40.0f, 0.5f, 40.0f)));
         UiTheme t = scene.ui().theme();
-        t.font = Font::fromFile(WL_DATA_DIR "/../fonts/Inter-Regular.ttf");
-        t.bold = Font::fromFile(WL_DATA_DIR "/../fonts/Inter-SemiBold.ttf");
+        t.font = Font::fromFile(WL_DATA_DIR "/../fonts/Barlow-Medium.ttf");
+        t.bold = Font::fromFile(WL_DATA_DIR "/../fonts/Barlow-SemiBold.ttf");
         REQUIRE(t.font);
         scene.ui().setTheme(t);
         loot = std::make_unique<Loot>(scene.world(), scene.physics(), art, data);

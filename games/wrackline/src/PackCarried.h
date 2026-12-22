@@ -21,6 +21,10 @@ public:
     Json takeHome(Keeps keeps) override;
     Json rest() override;
     std::vector<std::string> describe(const Json& things) const override; // "Bolts x 7", one line for each item
+    struct Line {
+        std::string text, item; // the same, and what it is, for its picture
+    };
+    std::vector<Line> lines(const Json& things) const;
     bool readable(const Json& things) const override { return read(things).has_value(); }
     Json save() const override;
     bool load(const Json& j) override;

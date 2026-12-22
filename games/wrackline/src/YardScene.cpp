@@ -1,4 +1,6 @@
 #include "YardScene.h"
+#include "HomeScene.h"
+#include "ItemUi.h"
 #include "RaidScene.h"
 #include "SessionLog.h"
 #include <SDL3/SDL_events.h>
@@ -154,6 +156,7 @@ void YardScene::onEnter() {
     m_rocketView.build(world(), m_art);
     m_sounds.build();
     m_sounds.setVolume(m_tuning.controls.volume);
+    useArt(app().renderer());
     applyUiLook(ui(), "fonts");
     m_hud.build(*this);
     buildMenus();
@@ -196,6 +199,10 @@ void YardScene::buildMenus() {
     a.toMenu = [this] { openMenu(true); };
     a.go = [this](Area area) { play(area); };
     a.raid = [this] { app().setScene(std::make_unique<RaidScene>(RaidOptions{})); };
+    a.home = [this] {
+        const Options back{.gadgets = m_options.gadgets, .panel = m_options.panel};
+        app().setScene(std::make_unique<HomeScene>(Options{}, HomeOptions{.on = true, .back = [back] { return std::make_unique<YardScene>(back); }}));
+    };
     a.sensitivity = [this](float v) { m_tuning.controls.sensitivity = v; };
     a.volume = [this](float v) {
         m_tuning.controls.volume = v;

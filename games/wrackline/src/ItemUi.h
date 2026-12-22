@@ -1,15 +1,69 @@
 #pragma once
 // How things you own look on every screen that shows them: colours, a slot, a button, a bar.
+// The theme is that of the design's cover: pale ceramic plates with rivets and black intake bars, like the
+// machines, for what is chosen and for heads; dark glass for everything else; a picture for every item.
 #include "Pack.h"
+
+namespace sd {
+class Renderer;
+}
 
 namespace wl {
 
 // The cream of the HUD page. No amber anywhere here: that means a weak point.
 inline const vec4 kCream = color::hex(0xece9e2, 1.0f), kSoft = color::hex(0xb4b6b2, 1.0f), kInk = color::hex(0x14181a, 1.0f);
 inline const vec4 kPanel = vec4(0.035f, 0.045f, 0.05f, 0.90f), kTrack = vec4(1.0f, 1.0f, 1.0f, 0.16f);
+inline const vec4 kInkSoft = color::hex(0x51585a, 1.0f), kCeramic = color::hex(0xdedad1, 1.0f); // small text on a plate, and the plate
+inline const vec4 kPlayer = color::hex(0x4da3ff, 1.0f); // you, and your ways out
 inline const vec2 kSlot(116.0f, 100.0f); // units
 inline constexpr float kGap = 8.0f;
 inline constexpr float kDragStart = 6.0f; // units the mouse moves before a press becomes a drag
+
+// --- Pictures ---
+// All in assets/ui, made by tools/art/wrackline_ui. Each scene names its renderer once, before it builds a screen.
+// Without one, as in the tests, there are no pictures and everything else is the same.
+void useArt(Renderer& renderer);
+TextureRef art(const std::string& file);          // "scenes/ferry.jpg"
+TextureRef sign(const std::string& name);         // white, for a tint: "trade"
+TextureRef pictureOf(const std::string& item);    // by the id of items.json
+
+// A picture. It takes no clicks.
+struct Picture : UiNode {
+    TextureRef image;
+    vec4 tint{1.0f};
+    enum class Fit { Whole, Cover, Stretch } fit = Fit::Whole; // Cover fills the box and loses what is outside
+    vec2 middle{0.5f, 0.5f};  // of the picture: what Cover keeps
+    float radius = 0.0f;
+    bool behind = false;      // it fills what it is in, padding too
+    const char* typeName() const override { return "picture"; }
+    void draw(UiContext&, UiDrawList& list, const UiPaint& p) override;
+};
+Picture& picture(UiNode& parent, TextureRef image, vec2 size, vec4 tint = vec4(1.0f));
+// Behind all that is in `parent`, to its edges.
+Picture& backdrop(UiNode& parent, const std::string& file, vec2 middle = vec2(0.5f), float radius = 0.0f);
+// Over that, so text can be read: from nothing to `most` of the ink, downwards or from the right to the left.
+void shade(UiNode& parent, float most, bool fromLeft = false, float radius = 0.0f);
+void drawPicture(UiDrawList& list, const TextureRef& image, UiRect box, vec4 tint, float opacity); // whole, in the middle
+
+// A line in the typeface of the cover, for the names of places and pages.
+struct Title : UiNode {
+    float size = 36.0f;
+    vec4 colour = kCream;
+    const char* typeName() const override { return "title"; }
+    vec2 measureContent(UiContext& ctx, float) override;
+    void draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) override;
+
+private:
+    TextFormat format(UiContext& ctx) const;
+    FontRef m_font;
+};
+Title& title(UiNode& parent, const std::string& text, float size, vec4 colour);
+
+// --- Surfaces ---
+void panelLook(UiNode& n);                       // dark glass with cut corners
+void plateLook(UiNode& n, bool rivets = true);   // ceramic; text on it is kInk and kInkSoft
+void ceramicLook(UiStyle& s);                    // a button that is chosen, or the one thing to press
+Picture& vents(UiNode& parent, float height);    // the black intake bars, as an ornament
 
 std::string number(const char* format, double v);
 std::string kilos(float kg); // "2.5 kg", and "0.02 kg" for something that light
@@ -31,6 +85,27 @@ struct Bar : UiNode {
     void draw(UiContext&, UiDrawList& list, const UiPaint& p) override;
 };
 
+// A button with a sign before its text. `dark`: for one that stands on a plate.
+struct SignButton : UiButton {
+    TextureRef icon;
+    explicit SignButton(std::string text = "") : UiButton(std::move(text)) {}
+    void setSign(const std::string& name);
+    void draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) override;
+};
+void darkLook(UiStyle& s);
+
+// The plate that shows one thing large.
+struct ItemPlate {
+    UiNode* box = nullptr;
+    UiLabel *name = nullptr, *line = nullptr, *more = nullptr;
+    void build(UiNode& parent, float pictureSize, float nameSize = 28.0f, float lineSize = 19.0f, bool tall = false); // tall: the picture above the words
+    void show(const std::string& item, const std::string& nameText, const std::string& lineText, const std::string& moreText = {});
+    void setPicture(float size); // units
+
+private:
+    Picture* m_picture = nullptr;
+};
+
 // A slot. What a press does is up to whoever derives from it.
 struct SlotBox : UiButton {
     explicit SlotBox(vec2 size = kSlot);
@@ -38,8 +113,12 @@ struct SlotBox : UiButton {
     void show(const LootData& data, const Stack& s, int out = 0, const std::string& use = {});
     void setHigh(float units);
     void applyTheme(const UiTheme& theme) override;
+    void draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) override;
 
 private:
+    TextureRef m_picture, m_shade;
+    std::string m_item;
+    float m_seen = 1.0f; // of the picture: less while all of it is in the hand
     UiNode* m_kind;
     UiLabel *m_name, *m_count, *m_kg;
 };

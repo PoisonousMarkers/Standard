@@ -12,7 +12,7 @@ PretendHaul pretendRaid(const LootData& data, Pack pack, u64 seed, const Raider&
     LootData all = data;
     std::vector<std::string> ids;
     for (auto& [id, site] : all.sites) {
-        if (id == "yard") continue; // a test area, not a place on the Flats
+        if (id == "yard" || id.starts_with("raid_")) continue; // a test area, and the small copies on the grey raid ground
         if (site.places.empty())
             for (int i = 0; i < 10; ++i) site.places.push_back({vec3(4.0f * static_cast<float>(i), 0.0f, 0.0f), 0.0f});
         ids.push_back(id);

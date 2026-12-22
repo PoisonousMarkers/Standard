@@ -1,5 +1,4 @@
 #include "HomeScene.h"
-#include "ItemUi.h"
 #include "PretendRaid.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_video.h>
@@ -29,6 +28,7 @@ void HomeScene::onEnter() {
     if (!m_items.load(&error)) throw std::runtime_error("the loot files: " + error);
     if (!m_townData.load(m_items, &error)) throw std::runtime_error("the town's files: " + error);
     loadTuning(m_tuning);
+    useArt(app().renderer());
     applyUiLook(ui(), "fonts");
 
     m_home = std::make_unique<Home>(m_items);
@@ -48,7 +48,7 @@ void HomeScene::onEnter() {
 
     m_screen.addPage({"Storage", [this](UiNode& parent) { m_storage.build(*this, *m_home, m_tuning, &parent); },
                       [this](bool shown) { shown ? m_storage.open() : m_storage.close(); }, [this](Input& in, float dt) { m_storage.update(in, dt); }});
-    m_screen.build(*this, *m_town, {[this] { goOut(); }, [this] { app().quit(); }, [this] { save(); }});
+    m_screen.build(*this, *m_town, {[this] { goOut(); }, [this] { leave(); }, [this] { save(); }});
     m_storage.changed = [this] { save(); };
     m_storage.left = [this] { return m_hadFocus && (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) == 0; };
     label(m_storage.corner(), "\"Go out\" is a raid nobody plays: the game makes up what you find. F8 starts over. F9 gives you some of everything and 500 chits, to try things.", 16.0f, kSoft);
@@ -57,12 +57,21 @@ void HomeScene::onEnter() {
     m_report->layout.absolute = true;
     m_report->setSize(percent(100), percent(100)).setModal(true).setBlocksInput(true);
     flat(*m_report, color::hex(0x1b2226, 1.0f), 0.0f);
+    backdrop(*m_report, "scenes/ferry.jpg", {0.5f, 0.45f});
+    shade(*m_report, 0.85f);
     UiPanel& p = m_report->add<UiPanel>();
-    p.anchorTo(anchor::Center).setPadding(32.0f).setGap(18.0f).setWidth(px(760.0f));
-    flat(p, kPanel, 10.0f);
-    m_reportTitle = &label(p, "", 32.0f, kCream, true);
+    p.anchorTo(anchor::Center).setPadding(26.0f).setGap(18.0f).setWidth(px(980.0f));
+    panelLook(p);
+    UiNode& head = p.add<UiNode>();
+    plateLook(head);
+    head.row().setAlign(UiAlign::Center).setGap(24.0f).setPadding(UiEdges(40.0f, 14.0f));
+    vents(head, 44.0f);
+    m_reportTitle = &title(head, "", 38.0f, kInk);
     m_reportText = &label(p, "", 21.0f, kCream);
+    m_reportThings = &p.add<UiNode>();
+    m_reportThings->row().setWrap().setGap(kGap);
     m_reportOn = &button(p, "To High Staithe", 23.0f);
+    ceramicLook(m_reportOn->style);
     m_reportOn->onClick([this] {
         m_report->setVisible(false);
         m_screen.open("Storage");
@@ -93,6 +102,11 @@ void HomeScene::onExit() {
     for (const WatchId id : m_watches) app().assetWatcher().unwatch(id);
 }
 
+void HomeScene::leave() {
+    if (m_homeOptions.back) app().setScene(m_homeOptions.back());
+    else app().quit();
+}
+
 void HomeScene::save() {
     if (m_homeOptions.shot > 0) return;
     if (std::string error; !m_file->save(&error)) m_screen.say("Not saved: " + error);
@@ -111,19 +125,26 @@ void HomeScene::goOut() {
 
     std::string where;
     for (const std::string& s : haul.sites) where += (where.empty() ? "" : " and ") + m_items.sites.at(s).name;
-    std::string text = where + ". " + std::to_string(haul.cases) + (haul.cases == 1 ? " case" : " cases") + " opened, " + std::to_string(haul.machines) + (haul.machines == 1 ? " machine" : " machines") + " broken.\n\n";
-    text += haul.home ? "You brought home:\n" : "What you wore and carried is lost. In the dry pouch:\n";
+    std::string text = where + ". " + std::to_string(haul.cases) + (haul.cases == 1 ? " case" : " cases") + " opened, " + std::to_string(haul.machines) + (haul.machines == 1 ? " machine" : " machines") + " broken.\n";
     std::map<std::string, int> found;
     for (const Stack& s : haul.found) found[s.item] += s.count;
-    std::string things;
-    for (const auto& [item, n] : found) things += (things.empty() ? "" : ", ") + nameOf(m_items, Stack{.item = item, .count = n});
-    showReport(haul.home ? "You came home" : "You went down", text + (things.empty() ? "nothing" : things) + ".");
+    std::vector<Stack> things;
+    for (const auto& [item, n] : found) things.push_back({.item = item, .count = n});
+    text += haul.home ? "You brought home:" : "What you wore and carried is lost. In the dry pouch:";
+    showReport(haul.home ? "You came home" : "You went down", things.empty() ? text + " nothing." : text, things);
 }
 
-void HomeScene::showReport(const std::string& title, const std::string& text) {
+void HomeScene::showReport(const std::string& title, const std::string& text, const std::vector<Stack>& things) {
     m_screen.close();
     m_reportTitle->setText(title);
     m_reportText->setText(text);
+    m_reportThings->clearChildren();
+    for (const Stack& s : things) {
+        SlotBox& slot = m_reportThings->add<SlotBox>();
+        slot.show(m_items, s);
+        slot.setFocusable(false);
+    }
+    m_reportThings->setVisible(!things.empty());
     m_report->setVisible(true);
     ui().setFocus(m_reportOn);
 }

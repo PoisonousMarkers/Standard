@@ -1,8 +1,184 @@
 #include "ItemUi.h"
+#include <Standard.h>
 #include <algorithm>
 #include <cstdio>
+#include <utility>
 
 namespace wl {
+
+namespace {
+Renderer* g_renderer = nullptr; // the application's, which outlives every scene
+std::weak_ptr<Font> g_titleFont; // the titles on the screen keep it
+
+FontRef titleFont() {
+    if (FontRef f = g_titleFont.lock()) return f;
+    if (!g_renderer) return nullptr;
+    FontRef f = Font::load("fonts/Jost-SemiBold.ttf");
+    g_titleFont = f;
+    return f;
+}
+void slice(UiStyle& s, const char* file, float border, float scale) {
+    s.image = art(file);
+    s.imageSlice = vec4(border);
+    s.imageScale = scale;
+}
+// A border drawn over a picture, which has none of its own.
+void outline(UiDrawList& list, const UiPaint& p, float radius) {
+    const UiVisual& v = p.visual;
+    if (v.borderWidth > 0.0f && v.border.a > 0.0f)
+        list.rect(p.rect.pos, p.rect.size, vec4(0.0f), radius * p.scale, v.borderWidth * p.scale, {vec3(v.border), v.border.a * p.opacity});
+}
+} // namespace
+
+void useArt(Renderer& renderer) { g_renderer = &renderer; }
+TextureRef art(const std::string& file) { return g_renderer && !file.empty() ? g_renderer->loadTexture("ui/" + file) : nullptr; }
+TextureRef sign(const std::string& name) { return name.empty() ? nullptr : art("signs/" + name + ".png"); }
+TextureRef pictureOf(const std::string& item) { return item.empty() ? nullptr : art("items/icon_" + item + ".png"); }
+
+void drawPicture(UiDrawList& list, const TextureRef& image, UiRect box, vec4 tint, float opacity) {
+    if (!image || image->height() == 0 || box.size.x <= 0.0f || box.size.y <= 0.0f) return;
+    const float aspect = static_cast<float>(image->width()) / static_cast<float>(image->height());
+    const vec2 size = box.size.x > box.size.y * aspect ? vec2(box.size.y * aspect, box.size.y) : vec2(box.size.x, box.size.x / aspect);
+    list.image(image.get(), box.pos + (box.size - size) * 0.5f, size, {vec3(tint), tint.a * opacity});
+}
+
+void Picture::draw(UiContext&, UiDrawList& list, const UiPaint& p) {
+    const UiRect rect = behind && parent() ? parent()->screenRect() : p.rect;
+    if (!image || image->height() == 0 || rect.size.y <= 0.0f) return;
+    if (fit == Fit::Whole) return drawPicture(list, image, rect, tint, p.opacity);
+    const float aspect = static_cast<float>(image->width()) / static_cast<float>(image->height()), box = rect.size.x / rect.size.y;
+    const vec2 part = fit == Fit::Stretch ? vec2(1.0f) : box > aspect ? vec2(1.0f, aspect / box) : vec2(box / aspect, 1.0f); // of the picture that is seen
+    const vec2 from = glm::clamp(middle - part * 0.5f, vec2(0.0f), vec2(1.0f) - part);
+    list.image(image.get(), rect.pos, rect.size, {vec3(tint), tint.a * p.opacity}, from, from + part, radius * p.scale);
+}
+Picture& picture(UiNode& parent, TextureRef image, vec2 size, vec4 tint) {
+    Picture& i = parent.add<Picture>();
+    i.image = std::move(image);
+    i.tint = tint;
+    i.setSize(px(size.x), px(size.y));
+    return i;
+}
+Picture& backdrop(UiNode& parent, const std::string& file, vec2 middle, float radius) {
+    Picture& i = picture(parent, art(file), vec2(0.0f));
+    i.layout.absolute = true;
+    i.fit = Picture::Fit::Cover;
+    i.behind = true;
+    i.middle = middle;
+    i.radius = radius;
+    i.setSize(percent(100), percent(100));
+    return i;
+}
+
+void shade(UiNode& parent, float most, bool fromLeft, float radius) {
+    Picture& i = backdrop(parent, fromLeft ? "fade_side.png" : "fade.png", vec2(0.5f), radius);
+    i.fit = Picture::Fit::Stretch;
+    i.tint = vec4(vec3(kInk), most);
+}
+
+TextFormat Title::format(UiContext& ctx) const {
+    TextFormat f = textFormat(ctx, size);
+    f.font = m_font ? m_font : ctx.boldFont();
+    f.color = colour;
+    f.rich = false;
+    return f;
+}
+vec2 Title::measureContent(UiContext& ctx, float) {
+    if (!m_font) m_font = titleFont();
+    return layoutTextCached(m_text, format(ctx)).size;
+}
+void Title::draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) {
+    list.text(layoutTextCached(m_text, format(ctx)), glm::round(p.rect.pos), p.opacity, static_cast<size_t>(-1), p.scale);
+}
+Title& title(UiNode& parent, const std::string& text, float size, vec4 colour) {
+    Title& t = parent.add<Title>();
+    t.size = size;
+    t.colour = colour;
+    t.setText(text);
+    return t;
+}
+
+void panelLook(UiNode& n) {
+    flat(n, kPanel, 10.0f);
+    slice(n.style, "panel.png", 34.0f, 0.6f);
+    if (n.style.image) // it has its own colour
+        for (UiVisual* v : {&n.style.normal, &n.style.hover, &n.style.pressed, &n.style.focused, &n.style.disabled}) v->background = vec4(1.0f);
+}
+void plateLook(UiNode& n, bool rivets) {
+    flat(n, kCeramic, 6.0f);
+    if (rivets) slice(n.style, "plate.png", 36.0f, 0.62f);
+    else slice(n.style, "chip.png", 16.0f, 0.62f);
+    if (n.style.image)
+        for (UiVisual* v : {&n.style.normal, &n.style.hover, &n.style.pressed, &n.style.focused, &n.style.disabled}) v->background = vec4(1.0f);
+}
+void ceramicLook(UiStyle& s) {
+    s.radius = 6.0f;
+    s.shadowColor = vec4(0.0f);
+    slice(s, "chip.png", 16.0f, 0.62f);
+    const vec4 face = s.image ? vec4(1.0f) : kCeramic;
+    s.normal = {};
+    s.normal.background = {vec3(face) * 0.93f, 1.0f};
+    s.normal.text = kInk;
+    s.hover = s.normal;
+    s.hover.background = face;
+    s.pressed = s.hover;
+    s.focused = s.hover;
+    s.focused.border = kPlayer;
+    s.focused.borderWidth = 3.0f;
+    s.disabled = s.normal;
+    s.disabled.text = kInkSoft;
+}
+void darkLook(UiStyle& s) {
+    buttonLook(s);
+    s.normal.background = {vec3(kInk), 0.94f};
+    s.normal.border = vec4(vec3(kInk), 1.0f);
+    s.hover = s.normal;
+    s.hover.background = color::hex(0x2b3336, 1.0f);
+    s.pressed = s.focused = s.hover;
+    s.focused.border = kPlayer;
+    s.focused.borderWidth = 3.0f;
+    s.disabled = s.normal;
+    s.disabled.text = kSoft;
+}
+Picture& vents(UiNode& parent, float height) { return picture(parent, art("vents.png"), {height * 128.0f / 88.0f, height}); }
+
+void SignButton::setSign(const std::string& name) { icon = sign(name); }
+void SignButton::draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) {
+    UiButton::draw(ctx, list, p);
+    if (style.image) outline(list, p, style.radius);
+    if (!icon) return;
+    // In the padding on the left, which has room for it.
+    const float s = p.scale, size = std::min(style.fontSize * 1.15f * s, p.rect.size.y), gap = 10.0f * s;
+    const float x = p.rect.pos.x + layout.padding.left * s - gap - size;
+    drawPicture(list, icon, {{x, p.rect.pos.y + 0.5f * (p.rect.size.y - size)}, vec2(size)}, p.visual.text, p.opacity);
+}
+
+void ItemPlate::build(UiNode& parent, float pictureSize, float nameSize, float lineSize, bool tall) {
+    box = &parent.add<UiPanel>();
+    plateLook(*box);
+    if (!tall) box->row();
+    box->setAlign(UiAlign::Center).setGap(tall ? 10.0f : 18.0f).setPadding(UiEdges(20.0f, 18.0f));
+    UiNode& tray = box->add<UiNode>();
+    tray.setPadding(4.0f);
+    flat(tray, color::hex(0x2a3033, 1.0f), 6.0f);
+    m_picture = &picture(tray, nullptr, vec2(pictureSize));
+    if (tall) tray.setWidth(percent(100)).setAlign(UiAlign::Center);
+    UiNode& words = box->add<UiNode>();
+    words.setWidth(tall ? percent(100) : fill()).setGap(4.0f);
+    name = &label(words, "", nameSize, kInk, true);
+    line = &label(words, "", lineSize, kInkSoft);
+    more = &label(words, "", lineSize, kInk);
+}
+void ItemPlate::setPicture(float size) { m_picture->setSize(px(size), px(size)); }
+void ItemPlate::show(const std::string& item, const std::string& nameText, const std::string& lineText, const std::string& moreText) {
+    m_picture->image = pictureOf(item);
+    m_picture->parent()->setVisible(!item.empty());
+    setText(*name, nameText);
+    setText(*line, lineText);
+    setText(*more, moreText);
+    name->setVisible(!nameText.empty());
+    line->setVisible(!lineText.empty());
+    more->setVisible(!moreText.empty());
+}
 
 std::string number(const char* format, double v) {
     char b[32];
@@ -84,8 +260,9 @@ void flat(UiNode& n, vec4 back, float radius) {
     n.style.radius = radius;
 }
 void buttonLook(UiStyle& s) {
-    s.radius = 6.0f;
+    s.radius = 5.0f;
     s.shadowColor = vec4(0.0f);
+    s.image = nullptr;
     s.normal = {};
     s.normal.background = vec4(1.0f, 1.0f, 1.0f, 0.05f);
     s.normal.text = kCream;
@@ -117,17 +294,21 @@ void Bar::draw(UiContext&, UiDrawList& list, const UiPaint& p) {
     if (w > 0.5f) list.rect(at, {std::max(w, size.y), size.y}, {vec3(kCream), p.opacity}, r);
 }
 
+constexpr float kSlotFoot = 22.0f; // the lowest line of a slot, its name; the picture ends above it
+
 SlotBox::SlotBox(vec2 size) {
     focusRing = false; // its border shows it, in cream
-    setSize(px(size.x), px(size.y)).setPadding(UiEdges(10.0f, 6.0f, 6.0f, 6.0f));
+    setSize(px(size.x), px(size.y)).setPadding(UiEdges(6.0f, 4.0f, 4.0f, 4.0f)).setJustify(UiJustify::End);
     m_kind = &add<UiNode>();
-    m_kind->anchorTo(anchor::TopLeft, {-6.0f, 1.0f}).setSize(px(3.0f), px(size.y - 14.0f));
-    m_name = &label(*this, "", 17.0f, kCream);
-    m_name->setHeight(fill());
-    UiNode& foot = add<UiNode>();
-    foot.row().setJustify(UiJustify::SpaceBetween);
-    m_count = &label(foot, "", 17.0f, kCream, true);
-    m_kg = &label(foot, "", 16.0f, kSoft);
+    m_kind->anchorTo(anchor::TopLeft, {-5.0f, 3.0f}).setSize(px(3.0f), px(size.y - 14.0f));
+    m_name = &label(*this, "", 15.5f, kCream);
+    m_name->setAlign(TextAlign::Center);
+    // In the upper corners, over the picture.
+    UiNode& corner = add<UiNode>();
+    corner.anchorTo(anchor::TopLeft);
+    corner.row().setJustify(UiJustify::SpaceBetween).setWidth(percent(100));
+    m_count = &label(corner, "", 17.0f, kCream, true);
+    m_kg = &label(corner, "", 14.0f, kSoft);
     for (UiLabel* l : {m_count, m_kg}) l->wrap = false;
 }
 void SlotBox::setHigh(float units) {
@@ -137,6 +318,23 @@ void SlotBox::setHigh(float units) {
 void SlotBox::applyTheme(const UiTheme& theme) {
     UiButton::applyTheme(theme);
     buttonLook(style);
+    slice(style, "slot.png", 20.0f, 0.5f);
+    if (!style.image) return;
+    style.normal.background = vec4(1.0f, 1.0f, 1.0f, 0.92f);
+    style.normal.borderWidth = 0.0f;
+    style.hover.background = style.pressed.background = style.focused.background = vec4(1.0f);
+}
+void SlotBox::draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) {
+    UiButton::draw(ctx, list, p);
+    if (style.image) outline(list, p, style.radius);
+    const vec2 inset(6.0f * p.scale, 5.0f * p.scale);
+    const vec2 room = p.rect.size - vec2(2.0f * inset.x, inset.y + (kSlotFoot + 2.0f) * p.scale);
+    drawPicture(list, m_picture, {p.rect.pos + inset, room}, vec4(1.0f), p.opacity * m_seen);
+    // A longer name goes over the picture's foot: darker there.
+    if (m_shade && m_picture) {
+        const float high = 46.0f * p.scale, edge = 2.0f * p.scale;
+        list.image(m_shade.get(), p.rect.pos + vec2(edge, p.rect.size.y - high - edge), {p.rect.size.x - 2.0f * edge, high}, {vec3(kInk), 0.85f * p.opacity});
+    }
 }
 void SlotBox::show(const LootData& data, const Stack& s, int out, const std::string& use) {
     const ItemDef* d = data.find(s.item);
@@ -148,9 +346,18 @@ void SlotBox::show(const LootData& data, const Stack& s, int out, const std::str
     if (some && !s.mods.empty()) count = "+" + std::to_string(s.mods.size()); // parts; their names are in the text beside
     const bool free = some && s.free == s.count;
     if (free && count.empty()) count = "Free";
-    wl::setText(*m_name, some ? d->name : use);
+    // The picture says which gun a part is for; the plate beside has the whole name.
+    std::string name = some ? d->name : use;
+    if (some && d->kind == ItemKind::Mod) name = name.substr(0, name.find(','));
+    wl::setText(*m_name, name);
     wl::setText(*m_count, count);
     wl::setText(*m_kg, !some ? "" : free && s.count > 1 ? "Free" : kilos(kgOf(data, shown)));
+    if (const std::string item = some ? s.item : ""; item != m_item) {
+        m_item = item;
+        m_picture = pictureOf(item);
+        m_shade = art("fade.png");
+    }
+    m_seen = left > 0 ? 1.0f : 0.35f;
     m_kind->setVisible(some);
     if (some) flat(*m_kind, kindColour(d->kind), 1.5f);
     for (const auto& c : children()) c->opacity = some ? (left > 0 ? 1.0f : 0.35f) : 0.5f;

@@ -159,10 +159,10 @@ void RaidScene::openStart(bool keepFocus) {
     s.chosen = m_profile.difficulty;
     const PackCarried& pack = m_game->carried();
     Json stays;
-    s.freeKit = pack.describe(toJson(RaidGame::freeKit(m_data).all()));
-    s.own = pack.describe(toJson(RaidGame::ownKit(m_data, m_profile.home, &stays).all()));
+    s.freeKit = pack.lines(toJson(RaidGame::freeKit(m_data).all()));
+    s.own = pack.lines(toJson(RaidGame::ownKit(m_data, m_profile.home, &stays).all()));
     s.stays = static_cast<int>(stays.size());
-    if (m_profile.pack) s.pack = pack.describe(m_profile.pack->things);
+    if (m_profile.pack) s.pack = pack.lines(m_profile.pack->things);
     s.error = m_error;
     if (!m_saveError.empty()) s.error += (s.error.empty() ? "" : "\n") + m_saveError;
     m_pages.start(s, keepFocus);
@@ -249,8 +249,8 @@ void RaidScene::openEnd() {
     e.facts.push_back(r.how == RaidEnd::Left ? std::pair<std::string, std::string>{"Way out", r.exit} : std::pair<std::string, std::string>{"Where", at});
     e.facts.push_back({"Time", clockText(r.seconds) + " of " + clockText(r.lasts)});
     e.facts.push_back({"Difficulty", m_rules.rules(r.difficulty).name});
-    e.home = pack.describe(r.home);
-    e.lost = pack.describe(r.lost);
+    e.home = pack.lines(r.home);
+    e.lost = pack.lines(r.lost);
     if (r.pack) {
         const vec3 start = m_game->ground().start().position;
         const std::string site = RaidGround::siteAt(r.pack->at.z);

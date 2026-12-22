@@ -25,8 +25,8 @@ struct Bench {
 
     explicit Bench(UiNode* parent = nullptr) {
         UiTheme t = scene.ui().theme();
-        t.font = Font::fromFile(WL_DATA_DIR "/../fonts/Inter-Regular.ttf");
-        t.bold = Font::fromFile(WL_DATA_DIR "/../fonts/Inter-SemiBold.ttf");
+        t.font = Font::fromFile(WL_DATA_DIR "/../fonts/Barlow-Medium.ttf");
+        t.bold = Font::fromFile(WL_DATA_DIR "/../fonts/Barlow-SemiBold.ttf");
         REQUIRE(t.font);
         scene.ui().setTheme(t);
         screen.build(scene, home, tuning, parent);
@@ -313,7 +313,7 @@ TEST_CASE("storage screen: a whole visit with the pad") {
     b.open();
     b.button(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER); // the rifle
     CHECK(b.kit(0).item == "halyard");
-    CHECK(b.says(kFirst) == "Open sight, Halyard");
+    CHECK(b.says(kFirst) == "Open sight");
     b.button(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER); // onto it
     CHECK(b.kit(0).mods == std::vector<std::string>{"halyard_sight_open"});
     CHECK(b.reads("Fitted: Open sight, Halyard"));

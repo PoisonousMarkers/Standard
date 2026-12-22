@@ -27,7 +27,8 @@ The roll covers 4 m in 0.6 s the way you are moving (backwards when standing sti
 space. It gives no protection, and the gun is ready 0.2 s after it.
 
 "Raid" on the main menu joins all of it with the tide, supply cases, the pack and the ways out: see
-[A raid on the grey ground](#a-raid-on-the-grey-ground).
+[A raid on the grey ground](#a-raid-on-the-grey-ground). "High Staithe" under it opens the town, and Close there leads back.
+What you own in the town is not yet what you take into that raid.
 
 Not in this test: choosing what you take along before a raid, the market, rival scavengers, the line gun, the Gantry's
 fight, final art.
@@ -272,7 +273,9 @@ goes and what is missing. Try numbers with it before you play them: `--seeds N`,
 - `Items`, `Pack`, `Loot`: what can be carried, the slots, and the things in the world, without a screen.
   `PackScreen` shows them. `PackScene` adds them to the yard's scene, for `LootScene` (`--loot`) and `RaidScene`.
   each part of the game at home. `Compare`: two things side by side in numbers. `StorageScreen` shows it,
-  `StorageScene` runs it for `--storage`, and `ItemUi` is the look of a slot on every screen.
+  `StorageScene` runs it for `--storage`, and `ItemUi` is the look of all menus: ceramic plates, dark glass, slots,
+  signs, titles, and `pictureOf(item)`. The pictures are in `assets/ui` and are made by `tools/art/wrackline_ui`.
+  An item without `assets/ui/items/icon_<id>.png` fails a test. Text is Barlow, titles are Jost.
 - `TownData`, `Town`: money, traders, contracts, morale, workshops, drawings and building, without a screen. `Town`
   reaches the storage through `Holdings`. `HomeScreen` shows it and takes other screens as pages, `PretendRaid` is the
   raid nobody plays, and `HomeScene` runs all of it for `--home`.

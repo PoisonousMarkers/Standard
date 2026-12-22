@@ -1,44 +1,44 @@
 #include "Hud.h"
+#include "ItemUi.h"
 
 namespace wl {
 
 namespace {
 
-const vec4 kWhite = color::hex(0xf2f4f5, 1.0f), kSoft = color::hex(0xaeb7bb, 1.0f), kAmber = color::hex(0xffa326, 1.0f);
-const vec4 kInk = color::hex(0x14181a, 1.0f);
-
-UiLabel& label(UiNode& parent, const std::string& text, float size, vec4 colour, bool bold = false) {
-    UiLabel& l = parent.add<UiLabel>(text);
-    l.setFontSize(size).setColor(colour);
-    l.style.bold = bold;
-    return l;
+const char* areaSign(Area a) {
+    switch (a) {
+    case Area::Course: return "course";
+    case Area::Water: return "raids";
+    case Area::Range: return "firing";
+    case Area::Show: return "show";
+    case Area::Raid: return "raid";
+    default: return "machine";
+    }
 }
 
-void buttonLook(UiButton& b, bool strong) {
-    UiStyle& s = b.style;
-    s.radius = 6.0f;
-    s.shadowColor = vec4(0.0f);
-    s.normal.background = strong ? kAmber : vec4(1.0f, 1.0f, 1.0f, 0.035f);
-    s.normal.text = strong ? kInk : kWhite;
-    s.normal.border = vec4(1.0f, 1.0f, 1.0f, strong ? 0.0f : 0.05f);
-    s.normal.borderWidth = 1.0f;
-    s.normal.scale = 1.0f;
-    s.normal.offset = vec2(0.0f);
-    s.hover = s.normal;
-    s.hover.background = strong ? color::hex(0xffb74f, 1.0f) : vec4(1.0f, 1.0f, 1.0f, 0.08f);
-    s.hover.border = kAmber;
-    s.focused = s.hover;
-    s.pressed = s.hover;
-    s.pressed.scale = 0.985f;
-}
-
-UiButton& button(UiNode& parent, const std::string& text, bool strong = false) {
-    UiButton& b = parent.add<UiButton>(text);
-    buttonLook(b, strong);
-    b.style.fontSize = 24.0f;
+// The one thing to do here is ceramic, the rest dark glass. With a hint it stands under the text.
+SignButton& button(UiNode& parent, const std::string& text, const std::string& icon = {}, bool strong = false, const std::string& hint = {}, float size = 24.0f) {
+    SignButton& b = parent.add<SignButton>(hint.empty() && icon.empty() ? text : "");
+    if (strong) {
+        ceramicLook(b.style);
+    } else {
+        buttonLook(b.style);
+        b.style.normal.background = vec4(vec3(kPanel), 0.72f);
+        b.style.hover.background = b.style.pressed.background = b.style.focused.background = vec4(0.17f, 0.20f, 0.21f, 0.92f);
+    }
+    b.focusRing = false;
     b.style.bold = true;
-    b.setPadding(UiEdges(20.0f, 11.0f));
+    b.style.fontSize = size;
+    b.setSign(icon);
+    b.setPadding(UiEdges(icon.empty() ? 20.0f : 32.0f + 1.15f * size, 10.0f, 16.0f, 10.0f)).setGap(1.0f);
+    if (b.text().empty()) label(b, text, size, strong ? kInk : kCream, true);
+    if (!hint.empty()) label(b, hint, 18.0f, strong ? kInkSoft : kSoft).setWidth(fill());
     return b;
+}
+UiLabel& heading(UiNode& parent, const std::string& text, float above = 0.0f) {
+    UiLabel& l = label(parent, text, 21.0f, kCream, true);
+    l.setMargin(UiEdges(0.0f, above, 0.0f, 0.0f));
+    return l;
 }
 
 } // namespace
@@ -48,6 +48,7 @@ struct Menu::Impl {
     UiContext* ui = nullptr;
     UiSlider *sensitivity = nullptr, *volume = nullptr;
     UiButton* first = nullptr;
+    UiNode* side = nullptr; // on the main menu: the controls and settings, when asked for
     const ControlSettings* settings = nullptr;
     MenuActions actions;
     bool open = false;
@@ -64,59 +65,78 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
         if (f) f();
     };
 
-    // The page dims what is behind it and keeps clicks from the game.
+    // The page keeps clicks from the game. The main menu has a picture of the Flats; the pause page dims what is behind it.
     UiPanel& page = ui.root().add<UiPanel>();
     m->page = &page;
     page.layout.absolute = true;
-    page.setSize(percent(100), percent(100)).setAlign(UiAlign::Center).setJustify(UiJustify::Center).setPadding(UiEdges(0.0f));
-    page.style.normal.background = page.style.hover.background = vec4(0.02f, 0.025f, 0.03f, mainMenu ? 0.15f : 0.5f);
-    page.style.normal.border = page.style.hover.border = vec4(0.0f);
-    page.style.shadowColor = vec4(0.0f);
-    page.style.radius = 0.0f;
-    page.setModal(true);
-    if (!mainMenu)
+    page.setSize(percent(100), percent(100)).setPadding(UiEdges(0.0f)).setModal(true);
+    flat(page, vec4(0.02f, 0.025f, 0.03f, mainMenu ? 0.15f : 0.55f), 0.0f);
+
+    UiNode *leftColumn = nullptr, *rightColumn = nullptr;
+    if (mainMenu) {
+        backdrop(page, "scenes/flats.jpg", {0.62f, 0.5f});
+        shade(page, 0.88f, true);
+        page.onBack([self] {
+            const bool was = self->side->visible();
+            self->side->setVisible(false);
+            return was;
+        });
+        leftColumn = &page.add<UiNode>();
+        leftColumn->anchorTo(anchor::Left, {84.0f, 0.0f}).setWidth(px(640.0f)).setGap(10.0f);
+        UiPanel& side = page.add<UiPanel>();
+        side.anchorTo(anchor::Right, {-60.0f, 0.0f}).setWidth(px(660.0f)).setPadding(UiEdges(34.0f, 28.0f)).setGap(8.0f);
+        panelLook(side);
+        side.setVisible(false);
+        m->side = rightColumn = &side;
+
+        UiNode& name = leftColumn->add<UiNode>();
+        name.row().setAlign(UiAlign::Center).setGap(26.0f);
+        title(name, "WRACKLINE", 96.0f, kCream);
+        label(*leftColumn, "Playable demo. Working title.", 21.0f, kSoft).setMargin(UiEdges(2.0f, 0.0f, 0.0f, 20.0f));
+    } else {
+        page.setAlign(UiAlign::Center).setJustify(UiJustify::Center);
         page.onBack([self, run] {
             run(self->actions.resume);
             return true;
         });
-
-    UiPanel& panel = page.add<UiPanel>();
-    panel.setWidth(px(1240.0f)).setPadding(UiEdges(44.0f, 34.0f)).setGap(20.0f);
-    panel.style.normal.background = panel.style.hover.background = vec4(0.055f, 0.066f, 0.072f, 0.93f);
-    panel.style.normal.border = panel.style.hover.border = vec4(1.0f, 1.0f, 1.0f, 0.03f);
-    panel.style.radius = 10.0f;
-
-    UiNode& head = panel.add<UiNode>();
-    head.setGap(2.0f);
-    label(head, mainMenu ? "WRACKLINE" : "Paused", mainMenu ? 64.0f : 48.0f, kWhite, true);
-    label(head, mainMenu ? "Playable demo. Working title." : "The game waits until you come back.", 23.0f, kSoft);
-
-    UiNode& columns = panel.add<UiNode>();
-    columns.row().setGap(48.0f).setAlign(UiAlign::Start);
-    UiNode& left = columns.add<UiNode>();
-    left.setWidth(fill(1.15f)).setGap(10.0f);
-    UiNode& right = columns.add<UiNode>();
-    right.setWidth(fill(1.0f)).setGap(8.0f);
+        UiPanel& panel = page.add<UiPanel>();
+        panel.setWidth(px(1280.0f)).setPadding(UiEdges(30.0f)).setGap(20.0f);
+        panelLook(panel);
+        UiNode& head = panel.add<UiNode>();
+        plateLook(head);
+        head.row().setAlign(UiAlign::Center).setGap(26.0f).setPadding(UiEdges(44.0f, 12.0f));
+        vents(head, 48.0f);
+        title(head, "Paused", 44.0f, kInk);
+        label(head, "The game waits until you come back.", 22.0f, kInkSoft).setWidth(fill());
+        UiNode& columns = panel.add<UiNode>();
+        columns.row().setGap(44.0f).setAlign(UiAlign::Start);
+        leftColumn = &columns.add<UiNode>();
+        leftColumn->setWidth(fill(1.15f)).setGap(9.0f);
+        rightColumn = &columns.add<UiNode>();
+        rightColumn->setWidth(fill(1.0f)).setGap(8.0f);
+    }
+    UiNode &left = *leftColumn, &right = *rightColumn;
 
     if (!mainMenu) {
         UiNode& row = left.add<UiNode>();
         row.row().setGap(10.0f);
-        UiButton& resume = button(row, "Resume", true);
+        UiButton& resume = button(row, "Resume", "play", true);
         resume.setWidth(fill());
         resume.onClick([self, run] { run(self->actions.resume); });
         m->first = &resume;
-        UiButton& restart = button(row, "Restart area");
+        UiButton& restart = button(row, "Restart area", "restart");
         restart.setWidth(fill());
         restart.onClick([self, run] { run(self->actions.restart); });
-        label(left, "Go to", 21.0f, kAmber, true).setMargin(UiEdges(0.0f, 8.0f, 0.0f, 0.0f));
+        heading(left, "Go to", 8.0f);
     } else {
-        UiButton& raid = button(left, "", true);
-        raid.setPadding(UiEdges(18.0f, 11.0f)).setGap(1.0f);
-        label(raid, "Raid", 28.0f, kInk, true);
-        label(raid, "Out onto the Flats while the tide is low: find things, and get out before the water is back.", 18.0f, kInk).setWidth(fill());
+        UiButton& raid = button(left, "Raid", "raid", true, "Out onto the Flats while the tide is low: find things, and get out before the water is back.", 34.0f);
         raid.onClick([self, run] { run(self->actions.raid); });
         m->first = &raid;
-        label(left, "Or try one thing at a time in", 21.0f, kAmber, true).setMargin(UiEdges(0.0f, 6.0f, 0.0f, 0.0f));
+        if (m->actions.home) {
+            UiButton& home = button(left, "High Staithe", "staithe", false, "The town between raids: storage, traders, contracts, workshops. What you own there is not yet what you have in a raid.", 30.0f);
+            home.onClick([self, run] { run(self->actions.home); });
+        }
+        heading(left, "Or try one thing at a time", 14.0f);
     }
     UiNode* pair = nullptr;
     for (int i = 0; i < static_cast<int>(Area::Count); ++i) {
@@ -126,20 +146,26 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
             pair = &left.add<UiNode>();
             pair->row().setGap(10.0f);
         }
-        UiButton& b = (mainMenu ? *pair : left).add<UiButton>("");
-        buttonLook(b, false);
-        b.setPadding(UiEdges(18.0f, 9.0f)).setGap(1.0f);
-        label(b, std::to_string(i + 1) + "   " + areaName(area), 24.0f, kWhite, true);
+        UiButton& b = button(mainMenu ? *pair : left, areaName(area), areaSign(area), false, mainMenu ? "" : areaHint(area), 23.0f);
         if (mainMenu) b.setWidth(fill());
-        else label(b, areaHint(area), 18.0f, kSoft).setWidth(fill());
         b.onClick([self, area] {
             if (self->actions.go) self->actions.go(area);
         });
         if (!m->first) m->first = &b;
     }
+    if (mainMenu) {
+        UiNode& row = left.add<UiNode>();
+        row.row().setGap(10.0f).setMargin(UiEdges(0.0f, 20.0f, 0.0f, 0.0f));
+        UiButton& more = button(row, "Controls and settings", "settings", false, "", 22.0f);
+        more.setWidth(fill());
+        more.onClick([self] { self->side->setVisible(!self->side->visible()); });
+        UiButton& quit = button(row, "Quit", "quit", false, "", 22.0f);
+        quit.setWidth(fill());
+        quit.onClick([self, run] { run(self->actions.quit); });
+    }
 
     // Controls: what it does, keyboard and mouse, pad.
-    label(right, "Controls", 21.0f, kAmber, true);
+    heading(right, "Controls");
     struct Control {
         const char *what, *keys, *pad;
     };
@@ -173,11 +199,11 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
         UiNode& row = list.add<UiNode>();
         row.row().setGap(12.0f);
         label(row, c.what, 19.0f, kSoft).setWidth(px(142.0f));
-        label(row, c.keys, 19.0f, kWhite).setWidth(fill());
-        label(row, c.pad, 19.0f, kWhite).setWidth(px(110.0f));
+        label(row, c.keys, 19.0f, kCream).setWidth(fill());
+        label(row, c.pad, 19.0f, kCream).setWidth(px(110.0f));
     }
 
-    label(right, "Settings", 21.0f, kAmber, true).setMargin(UiEdges(0.0f, 14.0f, 0.0f, 0.0f));
+    heading(right, "Settings", 14.0f);
     const auto slider = [&](const char* name, float lo, float hi, float value, float step, int decimals) -> UiSlider& {
         UiNode& row = right.add<UiNode>();
         row.row().setGap(12.0f).setAlign(UiAlign::Center);
@@ -186,7 +212,7 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
         s.setWidth(fill());
         s.decimals = decimals;
         s.style.fontSize = 19.0f;
-        s.style.normal.accent = s.style.hover.accent = s.style.pressed.accent = s.style.focused.accent = kAmber;
+        s.style.normal.accent = s.style.hover.accent = s.style.pressed.accent = s.style.focused.accent = kCream;
         return s;
     };
     UiSlider& sensitivity = slider("Look speed", 0.1f, 3.0f, settings.sensitivity, 0.05f, 2);
@@ -202,16 +228,16 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
     m->sensitivity = &sensitivity;
     m->volume = &volume;
 
-    UiNode& foot = right.add<UiNode>();
-    foot.row().setGap(10.0f).setMargin(UiEdges(0.0f, 14.0f, 0.0f, 0.0f));
     if (!mainMenu) {
-        UiButton& back = button(foot, "Main menu");
+        UiNode& foot = right.add<UiNode>();
+        foot.row().setGap(10.0f).setMargin(UiEdges(0.0f, 14.0f, 0.0f, 0.0f));
+        UiButton& back = button(foot, "Main menu", "menu");
         back.setWidth(fill());
         back.onClick([self, run] { run(self->actions.toMenu); });
+        UiButton& quit = button(foot, "Quit", "quit");
+        quit.setWidth(fill());
+        quit.onClick([self, run] { run(self->actions.quit); });
     }
-    UiButton& quit = button(foot, "Quit");
-    quit.setWidth(fill());
-    quit.onClick([self, run] { run(self->actions.quit); });
 
     page.setVisible(false);
 }
@@ -222,6 +248,7 @@ void Menu::show(bool visible) {
     if (visible) {
         m->sensitivity->setValue(m->settings->sensitivity);
         m->volume->setValue(m->settings->volume);
+        if (m->side) m->side->setVisible(false);
         m->page->show(UiTransition::Fade, 0.12f);
         m->ui->setFocus(m->first);
     } else {

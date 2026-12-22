@@ -89,7 +89,8 @@ struct PackScreen::Impl {
     UiNode *casePanel = nullptr, *caseGrid = nullptr, *kitPanel = nullptr, *kitGrid = nullptr, *packGrid = nullptr, *pouchGrid = nullptr, *packPanel = nullptr;
     std::vector<SlotNode*> caseSlots, kitSlots, packSlots, pouchSlots;
     UiLabel *caseName = nullptr, *caseKg = nullptr, *kitKg = nullptr, *packKg = nullptr, *loadLine = nullptr;
-    UiLabel *itemName = nullptr, *itemLine = nullptr, *whatLine = nullptr, *messageLine = nullptr, *hints = nullptr;
+    ItemPlate plate;
+    UiLabel *messageLine = nullptr, *hints = nullptr;
     Bar* bar = nullptr;
     UiNode* hand = nullptr;
     UiLabel* handText = nullptr;
@@ -250,9 +251,8 @@ struct PackScreen::Impl {
         Stack s = held.count > 0 ? loot->at(held.from, index) : at ? loot->at(at->slot, index) : Stack{};
         if (held.count > 0) s = s.split(held.count);
         const ItemDef* d = s.empty() ? nullptr : data.find(s.item);
-        setText(*itemName, d ? d->name : "");
-        setText(*itemLine, aboutItem(data, s));
-        setText(*whatLine, whatItDoes(data, s));
+        if (d) plate.show(s.item, d->name, aboutItem(data, s), whatItDoes(data, s));
+        plate.box->opacity = d ? 1.0f : 0.0f; // it keeps its place, so nothing jumps
         setText(*messageLine, messageLeft > 0.0f ? message : "");
 
         const char* to = index >= 0 ? "to or from the case" : showsKit() ? "to its place" : "to or from the pouch";
@@ -293,15 +293,17 @@ void PackScreen::build(Scene& scene, Loot& loot, std::function<void()> closed) {
     const auto panel = [&](vec2 at, vec2 offset) -> UiPanel& {
         UiPanel& p = m->page->add<UiPanel>();
         p.anchorTo(at, offset).setPadding(UiEdges(kInset, 16.0f)).setGap(10.0f);
-        flat(p, kPanel, 10.0f);
+        panelLook(p);
         return p;
     };
-    const auto head = [&](UiNode& parent, const char* title, UiLabel*& name, UiLabel*& value) {
+    const auto head = [&](UiNode& parent, const char* title, const char* icon, UiLabel*& name, UiLabel*& value) {
         UiNode& row = parent.add<UiNode>();
-        row.row().setAlign(UiAlign::End).setGap(12.0f);
-        name = &label(row, title, 28.0f, kCream, true);
+        plateLook(row, false);
+        row.row().setAlign(UiAlign::Center).setGap(12.0f).setPadding(UiEdges(14.0f, 5.0f));
+        picture(row, sign(icon), vec2(28.0f), kInk);
+        name = &label(row, title, 26.0f, kInk, true);
         name->setWidth(fill());
-        value = &label(row, "", 23.0f, kCream);
+        value = &label(row, "", 21.0f, kInk);
         value->wrap = false;
     };
 
@@ -309,10 +311,11 @@ void PackScreen::build(Scene& scene, Loot& loot, std::function<void()> closed) {
     UiPanel& left = panel(anchor::Left, {kMargin, 0.0f});
     m->casePanel = &left;
     UiLabel* packName = nullptr;
-    head(left, "", m->caseName, m->caseKg);
+    head(left, "", "case", m->caseName, m->caseKg);
     m->caseGrid = &left.add<UiNode>();
     m->caseGrid->row().setWrap().setGap(kGap);
     UiButton& all = button(left, "Take all");
+    ceramicLook(all.style);
     all.setId("pack_take_all");
     all.onClick([self] { self->takeAll(); });
 
@@ -320,14 +323,14 @@ void PackScreen::build(Scene& scene, Loot& loot, std::function<void()> closed) {
     UiPanel& worn = panel(anchor::Left, {kMargin, 0.0f});
     m->kitPanel = &worn;
     UiLabel* kitName = nullptr;
-    head(worn, "On you", kitName, m->kitKg);
+    head(worn, "On you", "kit", kitName, m->kitKg);
     m->kitGrid = &worn.add<UiNode>();
     m->kitGrid->row().setWrap().setGap(kGap);
 
     // From the top, so it ends above the gun's block of the HUD.
     UiPanel& right = panel(anchor::TopRight, {-kMargin, kMargin});
     m->packPanel = &right;
-    head(right, "Pack", packName, m->packKg);
+    head(right, "Pack", "pack", packName, m->packKg);
     m->bar = &right.add<Bar>();
     m->bar->setHeight(px(8.0f));
     m->packGrid = &right.add<UiNode>();
@@ -343,14 +346,8 @@ void PackScreen::build(Scene& scene, Loot& loot, std::function<void()> closed) {
     // These keep their height, so nothing jumps when a line comes or goes.
     m->loadLine = &label(right, "", 19.0f, kCream);
     m->loadLine->setHeight(px(24.0f));
-    UiNode& item = right.add<UiNode>();
-    item.setGap(2.0f);
-    m->itemName = &label(item, "", 21.0f, kCream, true);
-    m->itemName->setHeight(px(26.0f));
-    m->itemLine = &label(item, "", 18.0f, kSoft);
-    m->itemLine->setHeight(px(23.0f));
-    m->whatLine = &label(item, "", 18.0f, kSoft);
-    m->whatLine->setHeight(px(23.0f));
+    m->plate.build(right, 76.0f, 21.0f, 17.0f);
+    m->plate.box->setGap(14.0f).setPadding(UiEdges(14.0f, 9.0f)).setHeight(px(102.0f));
     m->messageLine = &label(right, "", 19.0f, kCream, true);
     m->messageLine->setHeight(px(24.0f));
     m->hints = &label(right, "", 17.0f, kSoft);

@@ -17,11 +17,14 @@ void StorageScene::onEnter() {
     std::string error;
     if (!m_data.load(&error)) throw std::runtime_error("the loot files: " + error);
     loadTuning(m_tuning);
+    useArt(app().renderer());
     applyUiLook(ui(), "fonts");
     UiNode& back = ui().root().add<UiNode>();
     back.layout.absolute = true;
     back.setSize(percent(100), percent(100));
     flat(back, color::hex(0x1b2226, 1.0f), 0.0f);
+    backdrop(back, "scenes/ferry.jpg", {0.5f, 0.45f});
+    shade(back, 0.80f);
 
     m_home = std::make_unique<Home>(m_data);
     m_file = std::make_unique<HomeFile>(app().saves(), kFile);

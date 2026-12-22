@@ -1,6 +1,7 @@
 #include "StorageScreen.h"
 #include "ItemUi.h"
 #include <algorithm>
+#include <array>
 #include <utility>
 
 namespace wl {
@@ -116,11 +117,13 @@ struct StorageScreen::Impl {
     UiNode *listGrid = nullptr, *kitGrid = nullptr, *packGrid = nullptr, *pouchGrid = nullptr, *table = nullptr;
     std::vector<SlotNode*> listSlots, kitSlots, packSlots, pouchSlots;
     std::vector<UiButton*> tabs;
+    std::array<bool, static_cast<size_t>(Shelf::End)> shelfOn{};
     UiButton *orderButton = nullptr, *againButton = nullptr;
     UiNode* corner = nullptr;
     UiLabel* pouchLine = nullptr;
     UiLabel *stored = nullptr, *kitKg = nullptr, *packKg = nullptr, *loadLine = nullptr;
-    UiLabel *itemName = nullptr, *itemLine = nullptr, *whatLine = nullptr, *haveLine = nullptr, *nowLine = nullptr;
+    ItemPlate plate;
+    UiLabel *itemLine = nullptr, *whatLine = nullptr, *haveLine = nullptr, *nowLine = nullptr;
     UiLabel *messageLine = nullptr, *hints = nullptr;
     struct Row {
         UiNode* line;
@@ -317,7 +320,8 @@ struct StorageScreen::Impl {
         if (from != shownFrom || s.item != shownItem) details->setScroll(0.0f);
         shownFrom = from;
         shownItem = s.item;
-        setText(*itemName, d ? d->name : "");
+        plate.box->setVisible(d != nullptr);
+        plate.show(s.empty() ? "" : s.item, d ? d->name : "", d ? kindName(d->kind) : "");
         setText(*itemLine, d ? aboutItem(data, s) : "Go to a thing to see what it does and how it compares with what you take along.");
         std::string what = whatItDoes(data, s);
         if (d && d->kind == ItemKind::Mod)
@@ -374,6 +378,9 @@ struct StorageScreen::Impl {
         kitColumn->setWidth(px(kit));
         details->setWidth(px(kit)).setHeight(beside ? percent(100) : fill());
         middlePanel->setWidth(px((beside ? 2.0f * kit + kInset : kit) + 2.0f * kInset));
+        // The numbers below the plate have to be seen without scrolling.
+        plate.setPicture(low ? 52.0f : 92.0f);
+        plate.box->setPadding(low ? UiEdges(10.0f, 5.0f) : UiEdges(12.0f, 12.0f));
         for (SlotNode* n : kitSlots) n->setHigh(low && !beside ? kLowSlot : kPlace.y);
         // The pack scrolls when the pouch and what is under it need the room.
         float most = high(kPackRows);
@@ -401,15 +408,13 @@ struct StorageScreen::Impl {
 
         for (size_t i = 0; i < tabs.size(); ++i) {
             const bool on = i == static_cast<size_t>(shelf);
-            tabs[i]->style.normal.background = on ? kCream : vec4(1.0f, 1.0f, 1.0f, 0.05f);
-            tabs[i]->style.normal.text = on ? kInk : kCream;
+            if (on == shelfOn[i]) continue;
+            shelfOn[i] = on;
             UiStyle& s = tabs[i]->style;
-            for (UiVisual* v : {&s.hover, &s.pressed, &s.focused}) {
-                v->text = s.normal.text;
-                v->background = on ? kCream : vec4(1.0f, 1.0f, 1.0f, 0.11f);
-            }
-            // A cream border on a cream tab would not be seen.
-            s.focused.border = on ? kSoft : kCream;
+            if (on) ceramicLook(s);
+            else buttonLook(s);
+            s.fontSize = 18.0f;
+            s.bold = true;
         }
         const std::string sorted = std::string("Sorted by ") + (order == Order::Kind ? "kind" : order == Order::Name ? "name" : order == Order::Weight ? "weight" : "count");
         if (orderButton->text() != sorted) orderButton->setText(sorted);
@@ -462,14 +467,16 @@ struct StorageScreen::Impl {
         const auto panel = [&](UiSize width) -> UiNode& {
             UiNode& p = main->add<UiPanel>();
             p.setPadding(UiEdges(kInset, 16.0f)).setGap(10.0f).setWidth(width);
-            flat(p, kPanel, 10.0f);
+            panelLook(p);
             return p;
         };
-        const auto head = [&](UiNode& p, const char* title, UiLabel*& value) {
+        const auto head = [&](UiNode& p, const char* title, const char* icon, UiLabel*& value) {
             UiNode& row = p.add<UiNode>();
-            row.row().setAlign(UiAlign::End).setGap(12.0f);
-            label(row, title, 28.0f, kCream, true).setWidth(fill());
-            value = &label(row, "", 21.0f, kCream);
+            plateLook(row, false);
+            row.row().setAlign(UiAlign::Center).setGap(12.0f).setPadding(UiEdges(14.0f, 5.0f));
+            picture(row, sign(icon), vec2(28.0f), kInk);
+            label(row, title, 25.0f, kInk, true).setWidth(fill());
+            value = &label(row, "", 20.0f, kInk);
             value->wrap = false;
         };
         const auto grid = [](UiNode& p) -> UiNode* {
@@ -477,9 +484,14 @@ struct StorageScreen::Impl {
             g.row().setWrap().setGap(kGap);
             return &g;
         };
-        const auto press = [this](UiNode& p, const char* text, const char* id, auto f) -> UiButton* {
-            UiButton& b = button(p, text, 18.0f);
-            b.setPadding(UiEdges(10.0f, 7.0f)).setId(id);
+        const auto press = [this](UiNode& p, const char* text, const char* id, auto f, const char* icon = "") -> UiButton* {
+            SignButton& b = p.add<SignButton>(text);
+            buttonLook(b.style);
+            b.focusRing = false;
+            b.style.fontSize = 18.0f;
+            b.style.bold = true;
+            b.setSign(icon);
+            b.setPadding(UiEdges(b.icon ? 40.0f : 10.0f, 7.0f, 10.0f, 7.0f)).setId(id);
             b.onClick([this, f] {
                 if (open) f();
             });
@@ -487,11 +499,12 @@ struct StorageScreen::Impl {
         };
 
         leftPanel = &panel(fill());
-        head(*leftPanel, "Storage", stored);
+        head(*leftPanel, "Storage", "storage", stored);
         UiNode& bars = *grid(*leftPanel);
         for (int i = 0; i < static_cast<int>(Shelf::End); ++i) {
             const Shelf s = static_cast<Shelf>(i);
-            tabs.push_back(press(bars, shelfName(s), "", [this, s] { choose(s); }));
+            static constexpr const char* kSigns[] = {"all", "guns", "gear", "salvage", "goods", "papers"};
+            tabs.push_back(press(bars, shelfName(s), "", [this, s] { choose(s); }, kSigns[i]));
             tabs.back()->setId(std::string("storage_shelf_") + std::to_string(i));
         }
         UiNode& sorting = *grid(*leftPanel);
@@ -506,7 +519,7 @@ struct StorageScreen::Impl {
         listGrid = grid(*list);
 
         middlePanel = &panel(px(wide(kKitColumns) + 2.0f * kInset));
-        head(*middlePanel, "On you", kitKg);
+        head(*middlePanel, "On you", "kit", kitKg);
         middleRow = &middlePanel->add<UiNode>();
         middleRow->setGap(10.0f).setHeight(fill());
         kitColumn = &middleRow->add<UiNode>();
@@ -518,11 +531,11 @@ struct StorageScreen::Impl {
         press(ready, "Put all away", "storage_put_away", [this] { all([this] { home->putAway(); }); });
         details = &middleRow->add<UiScrollView>();
         flat(*details, vec4(0.0f), 0.0f);
-        details->setPadding(UiEdges(3.0f, 0.0f, 0.0f, 0.0f)).setGap(8.0f); // so that the edge cuts no letter
+        details->setPadding(UiEdges(3.0f, 0.0f, 12.0f, 0.0f)).setGap(8.0f); // so that the edge cuts no letter
+        plate.build(*details, 92.0f, 21.0f, 16.0f);
+        plate.box->setGap(12.0f).setPadding(UiEdges(12.0f, 12.0f));
         UiNode& item = details->add<UiNode>();
         item.setGap(3.0f);
-        itemName = &label(item, "", 21.0f, kCream, true);
-        itemName->setHeight(px(26.0f));
         itemLine = &label(item, "", 16.0f, kSoft);
         whatLine = &label(item, "", 16.0f, kCream);
         haveLine = &label(item, "", 16.0f, kSoft);
@@ -541,7 +554,7 @@ struct StorageScreen::Impl {
         }
 
         rightPanel = &panel(px(wide(kPackColumns) + 2.0f * kInset));
-        head(*rightPanel, "Pack", packKg);
+        head(*rightPanel, "Pack", "pack", packKg);
         bar = &rightPanel->add<Bar>();
         bar->setHeight(px(8.0f));
         packView = &rightPanel->add<UiScrollView>();
@@ -562,11 +575,11 @@ struct StorageScreen::Impl {
 
         UiNode& foot = page->add<UiPanel>();
         foot.row().setPadding(UiEdges(kInset, 8.0f)).setGap(24.0f).setAlign(UiAlign::Center).setHeight(px(40.0f));
-        flat(foot, kPanel, 10.0f);
+        panelLook(foot);
         messageLine = &label(foot, "", 19.0f, kCream, true);
         messageLine->setWidth(fill());
         messageLine->wrap = false;
-        hints = &label(foot, "", 16.0f, kSoft);
+        hints = &label(foot, "", 18.0f, kSoft);
         hints->wrap = false;
 
         hand = &page->add<UiNode>();

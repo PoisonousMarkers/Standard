@@ -3,6 +3,7 @@
 // building. "Go out" is a raid that nobody plays (PretendRaid.h); the real one goes in its place.
 #include "Home.h"
 #include "HomeScreen.h"
+#include "ItemUi.h"
 #include "StorageScreen.h"
 #include "YardScene.h"
 
@@ -13,6 +14,7 @@ struct HomeOptions {
     u64 seed = 0; // of a new game. 0: another one each time
     int shot = 0; // a staged moment for screenshots, 1..10
     int part = 0, failures = 0; // the self-test goes through two scenes
+    std::function<std::unique_ptr<Scene>()> back; // where "Close" leads. Nothing: out of the game
 };
 
 class HomeScene : public Scene {
@@ -24,8 +26,9 @@ public:
 
 private:
     void save();
+    void leave();
     void goOut();
-    void showReport(const std::string& title, const std::string& text);
+    void showReport(const std::string& title, const std::string& text, const std::vector<Stack>& things);
     void sampleThings(int money);
     void stage();        // --home-shot
     void selftestStep(); // --selftest
@@ -41,8 +44,9 @@ private:
     std::unique_ptr<HomeFile> m_file;
     StorageScreen m_storage;
     HomeScreen m_screen;
-    UiNode* m_report = nullptr;
-    UiLabel *m_reportTitle = nullptr, *m_reportText = nullptr;
+    UiNode *m_report = nullptr, *m_reportThings = nullptr;
+    Title* m_reportTitle = nullptr;
+    UiLabel* m_reportText = nullptr;
     UiButton* m_reportOn = nullptr;
     std::vector<WatchId> m_watches;
     bool m_hadFocus = false;

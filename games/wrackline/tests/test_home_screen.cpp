@@ -39,8 +39,8 @@ struct HomeBench {
         REQUIRE_MESSAGE(items.parseLoot(file("loot.json"), &why), why);
         REQUIRE_MESSAGE(data.parse(file("market.json"), file("workshop.json"), items, &why), why);
         UiTheme t = scene.ui().theme();
-        t.font = Font::fromFile(WL_DATA_DIR "/../fonts/Inter-Regular.ttf");
-        t.bold = Font::fromFile(WL_DATA_DIR "/../fonts/Inter-SemiBold.ttf");
+        t.font = Font::fromFile(WL_DATA_DIR "/../fonts/Barlow-Medium.ttf");
+        t.bold = Font::fromFile(WL_DATA_DIR "/../fonts/Barlow-SemiBold.ttf");
         REQUIRE(t.font);
         scene.ui().setTheme(t);
         home = std::make_unique<Home>(items);
@@ -567,7 +567,8 @@ TEST_CASE("home screen: contracts") {
     CHECK(b.node("1 / 2"));
     CHECK(b.marks(b.node("6 / 5")) == "1");
     CHECK(b.marks(b.node("0 / 4")) == "0");
-    CHECK(b.reads("60 chits\nTown morale +2"));
+    CHECK(b.node("60 chits")); // a line each, with its sign
+    CHECK(b.node("Town morale +2"));
     CHECK(b.reads("Needs 1 more Tools"));
     UiNode* first = b.ui().focused();
     CHECK(first->text() == "Deliver");

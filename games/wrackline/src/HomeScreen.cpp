@@ -12,7 +12,8 @@ namespace {
 
 const vec4 kBack = vec4(0.02f, 0.028f, 0.032f, 0.55f);
 constexpr float kMargin = 36.0f, kSpace = 16.0f, kInset = 20.0f; // units
-constexpr float kNumber = 104.0f; // a column of numbers in a list
+constexpr float kNumber = 78.0f; // a column of numbers in a list
+constexpr float kRowPicture = 42.0f, kBillPicture = 34.0f, kWanted = 118.0f; // units, of things in a list, a bill, and on a contract
 constexpr int kCardsInRow = 3;
 constexpr float kMessageTime = 5.0f; // s
 constexpr float kPulled = 0.5f; // of a trigger, to count as a press
@@ -47,17 +48,23 @@ UiScrollView& scrollView(UiNode& parent) {
     return v;
 }
 // `off` only looks it: a disabled node can't have the focus, and pressing this one says what is missing.
-struct Button : UiButton {
+struct Button : SignButton {
+    enum class Kind { Plain, Strong, Dark }; // Strong: the one thing to do here. Dark: on a plate.
+    Kind kind = Kind::Plain;
     bool off = false, chosen = false;
     float size = 21.0f;
     std::function<bool(int dx, int dy)> steps; // arrows while it has the focus; true: used
 
-    explicit Button(std::string text = "") : UiButton(std::move(text)) {
+    explicit Button(std::string text = "") : SignButton(std::move(text)) {
         focusRing = false; // its border shows it, in cream
         setPadding(UiEdges(16.0f, 9.0f));
     }
     void applyTheme(const UiTheme& theme) override {
-        UiButton::applyTheme(theme);
+        SignButton::applyTheme(theme);
+        look();
+    }
+    void be(Kind k) {
+        kind = k;
         look();
     }
     bool navigate(UiContext&, int dx, int dy) override { return steps && steps(dx, dy); }
@@ -68,18 +75,15 @@ struct Button : UiButton {
         look();
     }
 
-private:
-    void look() {
-        buttonLook(style);
+protected:
+    virtual void look() {
+        if (chosen || (kind == Kind::Strong && !off)) ceramicLook(style);
+        else if (kind == Kind::Dark) darkLook(style);
+        else buttonLook(style);
         style.fontSize = size;
         style.bold = true;
         if (off)
             for (UiVisual* v : {&style.normal, &style.hover, &style.pressed, &style.focused}) v->text = vec4(vec3(kSoft), 0.6f);
-        if (chosen)
-            for (UiVisual* v : {&style.normal, &style.hover}) {
-                v->background = vec4(1.0f, 1.0f, 1.0f, 0.15f);
-                v->border = vec4(vec3(kCream), 0.6f);
-            }
     }
 };
 Button& button(UiNode& parent, const std::string& text, std::function<void()> run, float size = 21.0f) {
@@ -112,8 +116,11 @@ struct Row : Button {
     UiNode* holder = nullptr;
     UiLabel* heading = nullptr; // above the first of a group
     UiLabel *name, *a, *b;
+    TextureRef image; // of the thing, at the left end
+    std::string of;
     Row() {
-        row().setAlign(UiAlign::Center).setPadding(UiEdges(14.0f, 8.0f)).setGap(12.0f);
+        row().setAlign(UiAlign::Center).setPadding(UiEdges(12.0f + kRowPicture + 12.0f, 5.0f, 14.0f, 5.0f)).setGap(10.0f);
+        layout.minSize.y = kRowPicture + 6.0f;
         name = &label(*this, "", 20.0f, kCream);
         name->setWidth(fill());
         name->wrap = false;
@@ -121,13 +128,33 @@ struct Row : Button {
         b = &numberLabel(*this, "", 19.0f, kSoft, kNumber);
     }
     const char* typeName() const override { return "home_row"; }
-    void show(const std::string& n, const std::string& first, const std::string& second, bool dim, bool isChosen) {
+    void draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) override {
+        Button::draw(ctx, list, p);
+        const float s = p.scale;
+        const UiRect tray = {p.rect.pos + vec2(9.0f * s, 0.5f * (p.rect.size.y - kRowPicture * s)), vec2(kRowPicture * s)};
+        if (image) list.rect(tray.pos, tray.size, {0.0f, 0.0f, 0.0f, 0.28f * p.opacity}, 4.0f * s);
+        drawPicture(list, image, tray, vec4(1.0f), p.opacity * name->opacity);
+    }
+    void show(const std::string& item, const std::string& n, const std::string& first, const std::string& second, bool dim, bool isChosen) {
+        if (item != of) {
+            of = item;
+            image = pictureOf(item);
+        }
         wl::setText(*name, n);
         wl::setText(*a, first);
         wl::setText(*b, second);
         name->color = dim ? kSoft : kCream;
         name->opacity = a->opacity = b->opacity = dim ? 0.7f : 1.0f;
         set(false, isChosen);
+    }
+
+protected:
+    // Its text is in labels, so the chosen one is only lighter; the plate beside the list shows it in full.
+    void look() override {
+        buttonLook(style);
+        if (!chosen) return;
+        for (UiVisual* v : {&style.normal, &style.hover, &style.focused}) v->background = vec4(vec3(kCream), 0.20f);
+        style.normal.border = style.hover.border = vec4(vec3(kCream), 0.7f);
     }
 };
 
@@ -188,30 +215,40 @@ struct BillView {
     struct Line {
         UiNode* box;
         Mark* mark;
+        Picture* image;
         UiLabel *name, *count;
+        std::string of;
     };
     UiNode* box = nullptr;
     std::vector<Line> lines;
+    bool pictures = true;
 
     void build(UiNode& parent) {
         box = &parent.add<UiNode>();
         box->setGap(4.0f);
     }
-    void line(size_t i, const std::string& name, i64 have, i64 want) {
+    void line(size_t i, const std::string& item, const std::string& name, i64 have, i64 want) {
         while (lines.size() <= i) {
             UiNode& row = box->add<UiNode>();
             row.row().setAlign(UiAlign::Center).setGap(10.0f);
             Mark& mark = row.add<Mark>();
             mark.setSize(px(11.0f), px(11.0f));
+            Picture& image = picture(row, nullptr, vec2(kBillPicture));
             UiLabel& n = label(row, "", 19.0f, kCream);
             n.setWidth(fill());
             UiLabel& c = label(row, "", 19.0f, kCream, true);
             c.wrap = false;
-            lines.push_back({&row, &mark, &n, &c});
+            lines.push_back({&row, &mark, &image, &n, &c, {}});
         }
         Line& l = lines[i];
         l.box->setVisible(true);
         l.mark->on = have >= want;
+        if (l.of != name) { // coins have a sign, things a picture
+            l.of = name;
+            l.image->image = item.empty() ? sign("chits") : pictureOf(item);
+            l.image->setVisible(pictures);
+            l.image->tint = item.empty() ? kSoft : vec4(1.0f);
+        }
         setText(*l.name, name);
         setText(*l.count, std::to_string(have) + " / " + std::to_string(want));
         l.name->color = l.count->color = l.mark->on ? kCream : kSoft;
@@ -220,9 +257,9 @@ struct BillView {
         size_t n = 0;
         for (const Amount& a : bill) {
             const ItemDef* d = town.items().find(a.item);
-            line(n++, d ? d->name : a.item, town.holdings().count(a.item), a.count * count);
+            line(n++, a.item, d ? d->name : a.item, town.holdings().count(a.item), a.count * count);
         }
-        if (money > 0) line(n++, capital(town.data().rules.coins), town.money(), money * count);
+        if (money > 0) line(n++, "", capital(town.data().rules.coins), town.money(), money * count);
         for (; n < lines.size(); ++n) lines[n].box->setVisible(false);
     }
 };
@@ -314,6 +351,7 @@ struct HomeScreen::Impl {
 
     Root* root = nullptr;
     UiNode *tabRow = nullptr, *pages = nullptr;
+    UiNode *moraleBox = nullptr;
     UiLabel *money = nullptr, *morale = nullptr, *raids = nullptr, *messageLine = nullptr, *hints = nullptr;
     UiLabel *turnLeft = nullptr, *turnRight = nullptr;
     Button* out = nullptr;
@@ -508,16 +546,17 @@ struct HomeScreen::Impl {
         flat(*dialog, vec4(0.0f, 0.0f, 0.0f, 0.55f), 0.0f);
         UiPanel& p = dialog->add<UiPanel>();
         p.anchorTo(anchor::Center).setPadding(28.0f).setGap(22.0f).setWidth(px(620.0f));
-        flat(p, vec4(vec3(kPanel), 0.98f), 10.0f);
-        p.style.normal.border = vec4(vec3(kCream), 0.3f);
-        p.style.normal.borderWidth = 1.5f;
-        question = &label(p, "", 23.0f, kCream);
+        plateLook(p);
+        p.setPadding(UiEdges(46.0f, 34.0f));
+        question = &label(p, "", 24.0f, kInk);
         UiNode& row = p.add<UiNode>();
         row.row().setGap(12.0f);
         no = &button(row, "", [this] { closeDialog(); });
         yes = &button(row, "", [this] { agree(); });
         no->setWidth(fill()).setId("home_no");
         yes->setWidth(fill()).setId("home_yes");
+        no->be(Button::Kind::Dark);
+        yes->be(Button::Kind::Dark);
         dialog->setVisible(false);
     }
 
@@ -531,7 +570,11 @@ struct HomeScreen::Impl {
         HowMany amount;
         std::vector<Button*> traders;
         UiNode *traderRow = nullptr, *some = nullptr;
-        UiLabel *about = nullptr, *name = nullptr, *line = nullptr, *wantedHead = nullptr, *wanted = nullptr, *price = nullptr, *why = nullptr, *none = nullptr;
+        Picture* scene = nullptr;
+        std::string sceneOf;
+        Title* who = nullptr;
+        ItemPlate plate;
+        UiLabel *about = nullptr, *wantedHead = nullptr, *wanted = nullptr, *price = nullptr, *why = nullptr, *none = nullptr;
         Button* deal = nullptr;
     } trade;
 
@@ -577,13 +620,18 @@ struct HomeScreen::Impl {
         const TownData& data = town->data();
         const Trader* who = trader();
         for (size_t i = 0; i < std::max(data.traders.size(), t.traders.size()); ++i) {
-            if (i >= t.traders.size()) t.traders.push_back(&mouseButton(*t.traderRow, "", [this, i] { chooseTrader(i); }));
+            if (i >= t.traders.size()) t.traders.push_back(&mouseButton(*t.traderRow, "", [this, i] { chooseTrader(i); })), t.traders.back()->be(Button::Kind::Dark);
             t.traders[i]->setVisible(i < data.traders.size());
             if (i >= data.traders.size()) continue;
             setText(*t.traders[i], data.traders[i].name);
             t.traders[i]->set(false, &data.traders[i] == who);
         }
         setText(*t.about, who ? who->about : "");
+        setText(*t.who, who ? who->name : "");
+        if (who && who->id != t.sceneOf) {
+            t.sceneOf = who->id;
+            t.scene->image = art("scenes/trader_" + who->id + ".jpg");
+        }
 
         std::vector<std::string> sells, buys;
         if (who) {
@@ -607,12 +655,12 @@ struct HomeScreen::Impl {
 
         for (size_t i = 0; i < t.theySell.keys.size(); ++i) {
             const std::string& id = t.theySell.keys[i];
-            t.theySell.rows[i]->show(itemName(id), std::to_string(town->stock(who->id, id)), std::to_string(town->askPrice(who->id, id)), town->askPrice(who->id, id) > town->money(), !t.selling && id == t.item);
+            t.theySell.rows[i]->show(id, itemName(id), std::to_string(town->stock(who->id, id)), std::to_string(town->askPrice(who->id, id)), town->askPrice(who->id, id) > town->money(), !t.selling && id == t.item);
         }
         for (size_t i = 0; i < t.theyBuy.keys.size(); ++i) {
             const std::string& id = t.theyBuy.keys[i];
             const int pay = town->payPrice(who->id, id);
-            t.theyBuy.rows[i]->show(itemName(id), std::to_string(town->holdings().count(id)), std::to_string(pay), pay <= 0, t.selling && id == t.item);
+            t.theyBuy.rows[i]->show(id, itemName(id), std::to_string(town->holdings().count(id)), std::to_string(pay), pay <= 0, t.selling && id == t.item);
         }
 
         const bool some = who && !t.item.empty();
@@ -622,8 +670,8 @@ struct HomeScreen::Impl {
         t.amount.limit(quote(t.selling ? town->holdings().count(t.item) : town->stock(who->id, t.item)).count);
         const int n = t.amount.value;
         const Deal d = quote(n);
-        setText(*t.name, itemName(t.item));
-        setText(*t.line, kindLine(t.item));
+        t.plate.setPicture(ui->size().y < 1000.0f ? 120.0f : 210.0f); // a very wide window is low
+        t.plate.show(t.item, itemName(t.item), kindLine(t.item), whatItDoes(town->items(), Stack{.item = t.item, .count = 1}));
         const std::string wants = wantedFor(t.item);
         t.wantedHead->setVisible(!wants.empty());
         setLine(*t.wanted, wants);
@@ -640,14 +688,24 @@ struct HomeScreen::Impl {
     }
     void buildTrade(UiNode& body) {
         Trading& t = trade;
-        UiNode& top = body.add<UiNode>();
-        top.row().setAlign(UiAlign::Center).setGap(10.0f);
+        // Who you stand in front of, with the counter behind the name.
+        UiNode& all = body.add<UiNode>();
+        all.row().setGap(kSpace).setHeight(fill());
+        UiNode& left = all.add<UiNode>();
+        left.setWidth(fill()).setGap(14.0f).setHeight(percent(100));
+        UiPanel& top = left.add<UiPanel>();
+        flat(top, color::hex(0x1b2226, 1.0f), 6.0f);
+        top.row().setAlign(UiAlign::End).setGap(20.0f).setPadding(UiEdges(24.0f, 14.0f)).setHeight(px(206.0f));
+        t.scene = &backdrop(top, "", {0.5f, 0.5f}, 6.0f);
+        shade(top, 0.92f, true, 6.0f);
+        UiNode& words = top.add<UiNode>();
+        words.setWidth(fill()).setGap(2.0f);
+        t.who = &title(words, "", 40.0f, kCream);
+        t.about = &label(words, "", 20.0f, kCream);
         t.traderRow = &top.add<UiNode>();
-        t.traderRow->row().setGap(10.0f);
-        t.about = &label(top, "", 19.0f, kSoft);
-        t.about->setWidth(fill()).setMargin(UiEdges(10.0f, 0.0f, 0.0f, 0.0f));
+        t.traderRow->row().setGap(10.0f).setAlign(UiAlign::End);
 
-        UiNode& row = body.add<UiNode>();
+        UiNode& row = left.add<UiNode>();
         row.row().setGap(kSpace).setHeight(fill());
         const auto list = [&](List& l, const char* title, const char* a, const char* b, const char* nothing, bool selling) {
             UiPanel& p = panel(row);
@@ -668,13 +726,12 @@ struct HomeScreen::Impl {
         list(t.theySell, "They sell", "In stock", "Price", "There is nothing to buy here until after the next raid.", false);
         list(t.theyBuy, "They buy", "You have", "They pay", "You own nothing that they buy here.", true);
 
-        UiPanel& p = panel(row);
-        p.setWidth(percent(33.0f));
+        UiPanel& p = panel(all);
+        p.setWidth(percent(33.0f)).setHeight(percent(100));
         t.none = &label(p, "There is nothing to trade here now.", 20.0f, kSoft);
         t.some = &p.add<UiNode>();
         t.some->setGap(10.0f).setHeight(fill());
-        t.name = &label(*t.some, "", 28.0f, kCream, true);
-        t.line = &label(*t.some, "", 19.0f, kSoft);
+        t.plate.build(*t.some, 210.0f, 28.0f, 19.0f, true);
         t.wantedHead = &label(*t.some, "Still wanted", 19.0f, kCream, true);
         t.wanted = &label(*t.some, "", 18.0f, kCream);
         t.some->add<UiNode>().setHeight(fill());
@@ -683,6 +740,7 @@ struct HomeScreen::Impl {
         t.amount.build(*t.some);
         t.deal = &button(*t.some, "", [this] { doDeal(); }, 23.0f);
         t.deal->steps = t.amount.keys();
+        t.deal->be(Button::Kind::Strong);
         t.deal->setId("home_deal");
         t.why = &label(*t.some, "", 19.0f, kSoft);
         t.why->setHeight(px(24.0f));
@@ -693,6 +751,17 @@ struct HomeScreen::Impl {
         UiPanel* box = nullptr;
         std::string id;
         UiLabel *name = nullptr, *about = nullptr, *head = nullptr, *text = nullptr, *why = nullptr, *level = nullptr;
+        Picture* scene = nullptr;         // a workshop's
+        UiNode* tray = nullptr;           // a contract's: what it asks for, large
+        std::vector<Picture*> wanted;
+        std::string shown;                // whose pictures these are
+        struct Gain {
+            UiNode* row;
+            Picture* image;
+            UiLabel* text;
+        };
+        UiNode* gain = nullptr; // what a contract gives, a line each
+        std::vector<Gain> gains;
         std::vector<Mark*> marks;
         BillView bill;
         Button* act = nullptr;
@@ -707,13 +776,27 @@ struct HomeScreen::Impl {
             if (cards[i]->act == ui->focused()) return static_cast<int>(i);
         return -1;
     }
-    std::string gives(const Contract& c) const {
-        std::string out;
-        const auto add = [&](const std::string& s) { out += (out.empty() ? "" : "\n") + s; };
-        if (c.money > 0) add(town->coins(c.money));
-        for (const Amount& a : c.gives) add(times(itemName(a.item), a.count));
-        if (c.morale > 0) add("Town morale +" + std::to_string(c.morale));
-        return out;
+    void showGives(Card& c, const Contract& k) const {
+        size_t n = 0;
+        const auto line = [&](TextureRef image, vec4 tint, const std::string& text) {
+            while (c.gains.size() <= n) {
+                UiNode& row = c.gain->add<UiNode>();
+                row.row().setAlign(UiAlign::Center).setGap(10.0f);
+                Picture& i = picture(row, nullptr, vec2(26.0f));
+                UiLabel& l = label(row, "", 20.0f, kCream);
+                l.setWidth(fill());
+                c.gains.push_back({&row, &i, &l});
+            }
+            auto& [row, i, l] = c.gains[n++];
+            row->setVisible(true);
+            i->image = std::move(image);
+            i->tint = tint;
+            setText(*l, text);
+        };
+        if (k.money > 0) line(sign("chits"), kSoft, town->coins(k.money));
+        for (const Amount& a : k.gives) line(pictureOf(a.item), vec4(1.0f), times(itemName(a.item), a.count));
+        if (k.morale > 0) line(sign("morale"), kSoft, "Town morale +" + std::to_string(k.morale));
+        for (; n < c.gains.size(); ++n) c.gains[n].row->setVisible(false);
     }
     void deliver(size_t i) {
         const Contract* c = i < contracts.size() ? town->data().contract(contracts[i]->id) : nullptr;
@@ -743,6 +826,7 @@ struct HomeScreen::Impl {
             }
             contracts.push_back(std::make_unique<Card>());
             buildCard(*contracts.back(), *contractRows.back(), [this, i] { deliver(i); });
+            contracts.back()->text->setVisible(false);
         }
         for (size_t i = 0; i < contracts.size(); ++i) {
             Card& c = *contracts[i];
@@ -754,9 +838,23 @@ struct HomeScreen::Impl {
             c.box->setWidth(px(width > 200.0f ? width : 580.0f)); // the first time there is no layout yet
             setText(*c.name, k->name);
             setLine(*c.about, k->about);
+            if (c.shown != k->id) {
+                c.shown = k->id;
+                while (c.wanted.size() < k->wants.size()) {
+                    UiNode& tray = c.tray->add<UiNode>();
+                    tray.setWidth(fill()).setPadding(6.0f).setAlign(UiAlign::Center);
+                    flat(tray, vec4(1.0f, 1.0f, 1.0f, 0.06f), 5.0f);
+                    c.wanted.push_back(&picture(tray, nullptr, vec2(kWanted)));
+                }
+                for (size_t n = 0; n < c.wanted.size(); ++n) {
+                    c.wanted[n]->parent()->setVisible(n < k->wants.size());
+                    if (n < k->wants.size()) c.wanted[n]->image = pictureOf(k->wants[n].item);
+                }
+            }
+            c.bill.pictures = false; // they are above it, large
             c.bill.show(*town, k->wants, 0);
             setText(*c.head, "You get");
-            setText(*c.text, gives(*k));
+            showGives(c, *k);
             const Can can = town->canDeliver(k->id);
             setText(*c.act, "Deliver");
             c.act->set(!can, false);
@@ -775,7 +873,12 @@ struct HomeScreen::Impl {
     }
     void buildCard(Card& c, UiNode& parent, std::function<void()> run) {
         c.box = &panel(parent);
-        c.name = &label(*c.box, "", 25.0f, kCream, true);
+        UiNode& head = c.box->add<UiNode>();
+        plateLook(head, false);
+        head.setPadding(UiEdges(16.0f, 9.0f));
+        c.name = &label(head, "", 25.0f, kInk, true);
+        c.tray = &c.box->add<UiNode>();
+        c.tray->row().setGap(8.0f);
         UiNode& marks = c.box->add<UiNode>();
         marks.row().setAlign(UiAlign::Center).setGap(8.0f);
         for (int i = 0; i < 3; ++i) {
@@ -790,11 +893,14 @@ struct HomeScreen::Impl {
         c.bill.build(*c.box);
         c.head = &label(*c.box, "", 18.0f, kSoft, true);
         c.head->setMargin(UiEdges(0.0f, 6.0f, 0.0f, 0.0f));
-        c.text = &label(*c.box, "", 20.0f, kCream);
+        c.text = &label(*c.box, "", 20.0f, kCream); // a workshop's; a contract has lines with pictures
+        c.gain = &c.box->add<UiNode>();
+        c.gain->setGap(4.0f);
         c.box->add<UiNode>().setHeight(fill());
         c.why = &label(*c.box, "", 18.0f, kSoft);
         c.why->setHeight(px(46.0f)); // two lines
         c.act = &button(*c.box, "", std::move(run));
+        c.act->be(Button::Kind::Strong);
     }
     void buildContracts(UiNode& body) {
         contractNote = &label(body, "", 20.0f, kSoft);
@@ -819,6 +925,12 @@ struct HomeScreen::Impl {
             Card& c = *workshops.back();
             buildCard(c, *workshopRow, [this, i] { upgrade(i); });
             c.box->setWidth(fill());
+            c.tray->setVisible(false);
+            c.gain->setVisible(false);
+            c.scene = &picture(*c.box, nullptr, vec2(0.0f));
+            c.scene->fit = Picture::Fit::Cover;
+            c.scene->radius = 5.0f;
+            c.scene->setWidth(percent(100)).setHeight(px(178.0f)).setIndexInParent(1);
             c.level->parent()->setVisible(true);
             const size_t at = c.bill.box->indexInParent();
             c.head->setIndexInParent(at);
@@ -834,6 +946,11 @@ struct HomeScreen::Impl {
             const WorkshopLevel* next = town->next(w.id);
             c.id = w.id;
             setText(*c.name, w.name);
+            if (c.shown != w.id) {
+                c.shown = w.id;
+                c.scene->image = art("scenes/workshop_" + w.id + ".jpg");
+            }
+            c.scene->tint = level > 0 ? vec4(1.0f) : vec4(0.55f, 0.55f, 0.55f, 1.0f); // dark until it is there
             for (size_t k = 0; k < c.marks.size(); ++k) {
                 c.marks[k]->setVisible(static_cast<int>(k) < top);
                 c.marks[k]->on = static_cast<int>(k) < level;
@@ -861,7 +978,8 @@ struct HomeScreen::Impl {
         List things, lessons;
         HowMany amount;
         UiNode *some = nullptr, *recipe = nullptr, *drawing = nullptr;
-        UiLabel *name = nullptr, *line = nullptr, *makes = nullptr, *lock = nullptr, *why = nullptr;
+        ItemPlate plate;
+        UiLabel *makes = nullptr, *lock = nullptr, *why = nullptr;
         UiLabel *teaches = nullptr, *wanted = nullptr;
         BillView bill;
         Button *act = nullptr, *study = nullptr;
@@ -956,7 +1074,7 @@ struct HomeScreen::Impl {
             if (isDrawingKey(key)) {
                 const std::string item = key.substr(1);
                 const size_t n = town->teaches(item).size();
-                row.show(itemName(item), n > 0 ? "Teaches 1 of " + std::to_string(n) : forLevels(item) ? "Wanted for the workshops" : "Nothing to learn", std::to_string(town->holdings().count(item)), n == 0 && !forLevels(item), key == b.key);
+                row.show(item, itemName(item), n > 0 ? "Teaches 1 of " + std::to_string(n) : forLevels(item) ? "Wanted for the workshops" : "Nothing to learn", std::to_string(town->holdings().count(item)), n == 0 && !forLevels(item), key == b.key);
                 continue;
             }
             const Recipe& r = *data.recipe(key);
@@ -966,7 +1084,7 @@ struct HomeScreen::Impl {
             const bool locked = !state.empty();
             const int most = mostTimes(r);
             if (!locked) state = most > 0 ? "Can build " + std::to_string(most) : partsFor(r) > 0 ? "No room for it" : "Not enough yet";
-            row.show(itemName(r.makes.item), state, std::to_string(town->holdings().count(r.makes.item)), locked || most == 0, key == b.key);
+            row.show(r.makes.item, itemName(r.makes.item), state, std::to_string(town->holdings().count(r.makes.item)), locked || most == 0, key == b.key);
         }
 
         b.some->setVisible(!b.key.empty());
@@ -974,8 +1092,7 @@ struct HomeScreen::Impl {
         const std::string item = r ? r->makes.item : drawing();
         b.recipe->setVisible(r != nullptr);
         b.drawing->setVisible(!r && !item.empty());
-        setText(*b.name, itemName(item));
-        setText(*b.line, kindLine(item));
+        b.plate.show(item, itemName(item), kindLine(item), whatItDoes(town->items(), Stack{.item = item, .count = 1}));
         if (r) {
             b.amount.limit(mostTimes(*r));
             const int n = b.amount.value;
@@ -1008,7 +1125,7 @@ struct HomeScreen::Impl {
             if (b.lessons.set(std::move(ids), ui->focused(), want) && atLesson && !want) want = makingStart();
             for (size_t i = 0; i < b.lessons.keys.size(); ++i) {
                 const Recipe& c = *data.recipe(b.lessons.keys[i]);
-                b.lessons.rows[i]->show(itemName(c.makes.item), "", levelMissing(c) ? "Needs level " + std::to_string(c.level) : "", false, false);
+                b.lessons.rows[i]->show(c.makes.item, itemName(c.makes.item), "", levelMissing(c) ? "Needs level " + std::to_string(c.level) : "", false, false);
             }
             if (ui->focused() == b.study && !b.study->visible()) want = makingStart();
         }
@@ -1036,8 +1153,7 @@ struct HomeScreen::Impl {
         p.setWidth(percent(36.0f));
         b.some = &p.add<UiNode>();
         b.some->setGap(10.0f).setHeight(fill());
-        b.name = &label(*b.some, "", 28.0f, kCream, true);
-        b.line = &label(*b.some, "", 19.0f, kSoft);
+        b.plate.build(*b.some, 150.0f);
         b.recipe = &b.some->add<UiNode>();
         b.recipe->setGap(10.0f).setHeight(fill());
         b.makes = &label(*b.recipe, "", 19.0f, kCream);
@@ -1048,6 +1164,7 @@ struct HomeScreen::Impl {
         b.amount.build(*b.recipe);
         b.act = &button(*b.recipe, "", [this] { doBuild(); }, 23.0f);
         b.act->steps = b.amount.keys();
+        b.act->be(Button::Kind::Strong);
         b.act->setId("home_build");
         b.why = &label(*b.recipe, "", 19.0f, kSoft);
         b.why->setHeight(px(24.0f));
@@ -1069,6 +1186,7 @@ struct HomeScreen::Impl {
             };
         };
         b.study = &button(*b.drawing, "Study it", [this] { learn(""); }, 23.0f);
+        b.study->be(Button::Kind::Strong);
         b.study->setId("home_study");
     }
 
@@ -1076,7 +1194,7 @@ struct HomeScreen::Impl {
     UiPanel& panel(UiNode& parent) {
         UiPanel& p = parent.add<UiPanel>();
         p.setPadding(UiEdges(kInset, 16.0f)).setGap(10.0f);
-        flat(p, kPanel, 10.0f);
+        panelLook(p);
         return p;
     }
     void startList(List& l, UiNode& parent, const std::string& nothing) {
@@ -1154,31 +1272,53 @@ struct HomeScreen::Impl {
     void buildAll() {
         root = &ui->root().add<Root>();
         flat(*root, kBack, 0.0f);
+        // The town, darker where the pages are.
+        backdrop(*root, "scenes/ferry.jpg", {0.5f, 0.45f}).tint = vec4(vec3(0.72f), 1.0f);
+        shade(*root, 0.80f);
         root->onBack([this] { return back(); });
 
         UiNode& all = root->add<UiNode>(); // the margin is in here, so the dialog darkens the edges too
         all.setPadding(UiEdges(kMargin, 26.0f)).setGap(14.0f).setHeight(fill());
 
-        UiNode& head = all.add<UiNode>();
-        head.row().setAlign(UiAlign::Center).setGap(34.0f);
-        UiLabel& name = label(head, "High Staithe", 36.0f, kCream, true);
-        name.setWidth(fill());
-        money = &label(head, "", 27.0f, kCream, true);
-        morale = &label(head, "", 20.0f, kSoft);
-        raids = &label(head, "", 20.0f, kSoft);
-        for (UiLabel* l : {&name, money, morale, raids}) l->wrap = false;
+        UiPanel& head = all.add<UiPanel>();
+        plateLook(head);
+        head.row().setAlign(UiAlign::Center).setGap(30.0f).setPadding(UiEdges(44.0f, 6.0f, 34.0f, 6.0f)).setHeight(px(64.0f));
+        vents(head, 40.0f);
+        title(head, "High Staithe", 38.0f, kInk).setWidth(fill());
+        const auto fact = [&](const char* icon, float size, vec4 colour, bool bold) -> UiLabel& {
+            UiNode& box = head.add<UiNode>();
+            box.row().setAlign(UiAlign::Center).setGap(9.0f);
+            picture(box, sign(icon), vec2(size * 1.2f), colour);
+            UiLabel& l = label(box, "", size, colour, bold);
+            l.wrap = false;
+            return l;
+        };
+        money = &fact("chits", 27.0f, kInk, true);
+        morale = &fact("morale", 20.0f, kInkSoft, false);
+        raids = &fact("raids", 20.0f, kInkSoft, false);
+        moraleBox = morale->parent();
         out = &button(head, "Go out", [this] { goOut(); }, 24.0f);
-        out->setPadding(UiEdges(34.0f, 10.0f)).setId("home_out");
+        out->be(Button::Kind::Dark);
+        out->setSign("raid");
+        out->setPadding(UiEdges(62.0f, 9.0f, 28.0f, 9.0f)).setId("home_out");
 
         tabRow = &all.add<UiNode>();
         tabRow->row().setAlign(UiAlign::Center).setGap(8.0f);
         turnLeft = &label(*tabRow, "", 18.0f, kSoft, true);
         for (size_t i = 0; i < tabs.size(); ++i) {
             tabs[i].button = &mouseButton(*tabRow, tabs[i].page.name, [this, i] { showPage(i); }, 22.0f);
-            tabs[i].button->setPadding(UiEdges(26.0f, 9.0f));
+            std::string icon = tabs[i].page.name;
+            icon[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(icon[0])));
+            tabs[i].button->setSign(icon);
+            tabs[i].button->be(Button::Kind::Dark); // there is sky behind them
+            tabs[i].button->setPadding(UiEdges(tabs[i].button->icon ? 56.0f : 26.0f, 9.0f, 26.0f, 9.0f));
         }
         turnRight = &label(*tabRow, "", 18.0f, kSoft, true);
-        for (UiLabel* l : {turnLeft, turnRight}) l->wrap = false, l->setAlign(TextAlign::Center).setWidth(px(32.0f));
+        for (UiLabel* l : {turnLeft, turnRight}) {
+            l->wrap = false;
+            l->color = kCream;
+            l->setAlign(TextAlign::Center).setWidth(px(32.0f));
+        }
 
         pages = &all.add<UiNode>();
         pages->setHeight(fill());
@@ -1189,21 +1329,21 @@ struct HomeScreen::Impl {
             t.body->setVisible(false);
         }
 
-        UiNode& foot = all.add<UiNode>();
-        foot.row().setAlign(UiAlign::End).setGap(20.0f);
-        UiNode& lines = foot.add<UiNode>();
-        lines.setWidth(fill()).setGap(4.0f);
-        messageLine = &label(lines, "", 21.0f, kCream, true);
-        messageLine->setHeight(px(27.0f)); // keeps its height, so nothing jumps
-        hints = &label(lines, "", 17.0f, kSoft);
-        hints->setHeight(px(22.0f));
-        mouseButton(foot, "Close", [this] { leave(); }, 19.0f).setId("home_close"); // so the mouse alone can leave
+        UiPanel& foot = all.add<UiPanel>();
+        panelLook(foot);
+        foot.row().setAlign(UiAlign::Center).setGap(20.0f).setPadding(UiEdges(kInset, 5.0f, 8.0f, 5.0f));
+        messageLine = &label(foot, "", 20.0f, kCream, true);
+        messageLine->setWidth(fill());
+        hints = &label(foot, "", 18.0f, kSoft);
+        hints->wrap = false;
+        mouseButton(foot, "Close", [this] { leave(); }, 18.0f).setPadding(UiEdges(16.0f, 5.0f)).setId("home_close"); // so the mouse alone can leave
 
         buildDialog();
     }
     void refresh() {
         setText(*money, town->coins(town->money()));
-        setLine(*morale, town->moraleName().empty() ? "" : "Town morale: " + town->moraleName());
+        setText(*morale, town->moraleName().empty() ? "" : "Town morale: " + town->moraleName());
+        moraleBox->setVisible(!town->moraleName().empty());
         setText(*raids, town->raids() == 0 ? "No raids yet" : std::to_string(town->raids()) + (town->raids() == 1 ? " raid" : " raids") + " behind you");
         setText(*turnLeft, pad ? "LT" : "Q");
         setText(*turnRight, pad ? "RT" : "W");

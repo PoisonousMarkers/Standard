@@ -6,7 +6,8 @@ namespace wl {
 
 namespace {
 
-const vec4 kWhite = color::hex(0xf2f4f5, 1.0f), kSoft = color::hex(0xaeb7bb, 1.0f), kAmber = color::hex(0xffa326, 1.0f);
+const vec4 kWhite = color::hex(0xf2f4f5, 1.0f), kSoft = color::hex(0xaeb7bb, 1.0f), kAmber = color::hex(0xffa326, 1.0f); // amber: only what is or leads to a weak point
+const vec4 kCeramicWhite = color::hex(0xdedad1, 1.0f);
 const vec4 kRed = color::hex(0xff5a4a, 1.0f), kBack = vec4(0.035f, 0.045f, 0.05f, 0.62f), kTrack = vec4(1.0f, 1.0f, 1.0f, 0.16f);
 const vec4 kCloth = color::hex(0xf0e6c8, 1.0f);
 const vec4 kShadow = vec4(0.0f, 0.0f, 0.0f, 0.45f);
@@ -188,7 +189,7 @@ struct Hud::Impl::Canvas : UiNode {
             const float p = s.reload < 1.0f ? s.reload : s.swap;
             const float r = out + 26.0f;
             arc(middle, r, 0.0f, math::kTau, fade(kWhite, 0.16f), 3.0f);
-            if (p > 0.01f) arc(middle, r, 0.0f, math::kTau * p, fade(s.reload < 1.0f ? kAmber : kWhite, 0.9f), 3.0f);
+            if (p > 0.01f) arc(middle, r, 0.0f, math::kTau * p, fade(s.reload < 1.0f ? kCeramicWhite : kWhite, 0.9f), 3.0f);
         }
         for (const Impl::Flash& f : h->marks) {
             const MarkLook m = lookOf(f.mark);
@@ -265,7 +266,7 @@ struct Hud::Impl::Canvas : UiNode {
         for (const HudState::Label& n : h->s.labels) {
             const vec2 at = n.at / k;
             text(n.name, at - vec2(0.0f, 44.0f), 24.0f, kWhite, Middle, true);
-            text(n.state, at - vec2(0.0f, 18.0f), 18.0f, n.state == "Display only" ? kAmber : kSoft, Middle);
+            text(n.state, at - vec2(0.0f, 18.0f), 18.0f, n.state == "Display only" ? kCeramicWhite : kSoft, Middle);
             if (n.looked) text(n.more, {size.x * 0.5f, size.y - 150.0f}, 22.0f, kWhite, Middle);
         }
     }
@@ -281,7 +282,7 @@ struct Hud::Impl::Canvas : UiNode {
         bandages({kMargin + 74.0f, y - bars.y - 35.0f});
         if (h->noiseShown > 0.5f) { // how far away you can be heard
             const std::string metres = number("Heard from %.0f m", h->noiseShown);
-            text(metres, {kMargin + bars.x, y - bars.y - 31.0f}, 19.0f, h->noiseShown >= 28.0f ? kAmber : kSoft, Right);
+            text(metres, {kMargin + bars.x, y - bars.y - 31.0f}, 19.0f, h->noiseShown >= 28.0f ? kCeramicWhite : kSoft, Right);
         }
         if (h->staminaShown > 0.01f) {
             const float before = alpha;
@@ -298,9 +299,9 @@ struct Hud::Impl::Canvas : UiNode {
         const float before = alpha;
         if (s.bandages == 0) alpha *= 0.45f;
         box(at + vec2(0.0f, 5.0f), {30.0f, 20.0f}, kCloth, 3.0f);
-        box(at + vec2(11.0f, 5.0f), {8.0f, 20.0f}, kAmber);
+        box(at + vec2(11.0f, 5.0f), {8.0f, 20.0f}, color::hex(0x4f7d6d, 1.0f));
         text(std::to_string(s.bandages), at + vec2(38.0f, 1.0f), 24.0f, kWhite, Left, true);
-        if (s.alive && s.bandages > 0 && s.bandage >= 1.0f && s.health < 0.65f * s.maxHealth) text("H", at + vec2(60.0f, 4.0f), 19.0f, kAmber, Left, true);
+        if (s.alive && s.bandages > 0 && s.bandage >= 1.0f && s.health < 0.65f * s.maxHealth) text("H", at + vec2(60.0f, 4.0f), 19.0f, kCeramicWhite, Left, true);
         alpha = before;
     }
 
@@ -311,11 +312,11 @@ struct Hud::Impl::Canvas : UiNode {
         const std::string all = " / " + std::to_string(s.reserve >= 0 ? s.reserve : s.magazine);
         const float w = measure(all, 26.0f).x;
         text(all, {right, y - 47.0f}, 26.0f, kSoft, Right);
-        text(std::to_string(s.ammo), {right - w, y - 66.0f}, 50.0f, s.ammo == 0 ? kRed : low ? kAmber : kWhite, Right, true);
+        text(std::to_string(s.ammo), {right - w, y - 66.0f}, 50.0f, s.ammo == 0 ? kRed : low ? kCeramicWhite : kWhite, Right, true);
         const std::string doing = s.reload < 1.0f ? "Reloading" : s.swap < 1.0f ? "Changing gun" : s.ammo > 0 ? "" : s.reserve == 0 ? "No rounds left" : "Empty: press R to reload";
         text(weaponName(s.weapon), {right, y - 98.0f}, 26.0f, kWhite, Right, true);
         if (!doing.empty()) text(doing, {right, y - 126.0f}, 19.0f, s.ammo == 0 && s.reload >= 1.0f ? kRed : kSoft, Right);
-        if (s.reload < 1.0f || s.swap < 1.0f) bar({right - 220.0f, y}, {220.0f, 6.0f}, s.reload < 1.0f ? s.reload : s.swap, s.reload < 1.0f ? kAmber : kWhite);
+        if (s.reload < 1.0f || s.swap < 1.0f) bar({right - 220.0f, y}, {220.0f, 6.0f}, s.reload < 1.0f ? s.reload : s.swap, s.reload < 1.0f ? kCeramicWhite : kWhite);
     }
 
     // A row over the gun: a small picture of each, how many are left, and its key.
@@ -330,8 +331,8 @@ struct Hud::Impl::Canvas : UiNode {
             alpha = before * (left == 0 ? 0.35f : chosen ? 1.0f : 0.8f);
             icon(static_cast<Gadget>(i), at);
             text(std::to_string(left), at + vec2(38.0f, 1.0f), 24.0f, kWhite, Left, true);
-            text(std::to_string(4 + i), at + vec2(15.0f, 33.0f), 18.0f, chosen ? kAmber : kSoft, Middle, true);
-            if (chosen) box(at + vec2(0.0f, 57.0f), {60.0f, 3.0f}, s.gadgetAimed ? kAmber : fade(kWhite, 0.7f), 1.5f);
+            text(std::to_string(4 + i), at + vec2(15.0f, 33.0f), 18.0f, chosen ? kCeramicWhite : kSoft, Middle, true);
+            if (chosen) box(at + vec2(0.0f, 57.0f), {60.0f, 3.0f}, s.gadgetAimed ? kCeramicWhite : fade(kWhite, 0.7f), 1.5f);
         }
         alpha = before;
     }
@@ -354,7 +355,7 @@ struct Hud::Impl::Canvas : UiNode {
         case Gadget::LimpetCharge:
             box(at + vec2(2.0f, 3.0f), {26.0f, 26.0f}, dark, 13.0f);
             arc(at + vec2(15.0f, 16.0f), 9.0f, 0.0f, math::kTau, fade(kSoft, 0.8f), 1.5f);
-            box(at + vec2(11.0f, 12.0f), {8.0f, 8.0f}, kAmber, 4.0f);
+            box(at + vec2(11.0f, 12.0f), {8.0f, 8.0f}, kCeramicWhite, 4.0f);
             break;
         }
     }
@@ -377,7 +378,7 @@ struct Hud::Impl::Canvas : UiNode {
         const float width = 560.0f;
         const vec2 a = measure(name, 32.0f, true), b = measure(hint, 21.0f, false, width);
         box({kMargin, kMargin}, {std::max(a.x, b.x) + 40.0f, a.y + b.y + 36.0f}, kBack, 8.0f);
-        box({kMargin, kMargin + 14.0f}, {4.0f, a.y + b.y + 8.0f}, kAmber, 2.0f);
+        box({kMargin, kMargin + 14.0f}, {4.0f, a.y + b.y + 8.0f}, kCeramicWhite, 2.0f);
         text(name, {kMargin + 20.0f, kMargin + 14.0f}, 32.0f, kWhite, Left, true);
         text(hint, {kMargin + 20.0f, kMargin + 20.0f + a.y}, 21.0f, kSoft, Left, false, width);
         alpha = before;
@@ -395,7 +396,7 @@ struct Hud::Impl::Canvas : UiNode {
             {"Last part", b.part.empty() ? "none yet" : b.part},
         };
         box(at, {w, 62.0f + line * static_cast<float>(std::size(rows))}, kBack, 8.0f);
-        text("Firing lane", at + vec2(20.0f, 14.0f), 24.0f, kAmber, Left, true);
+        text("Firing lane", at + vec2(20.0f, 14.0f), 24.0f, kCeramicWhite, Left, true);
         float y = at.y + 52.0f;
         for (const auto& [name, value] : rows) {
             text(name, {at.x + 20.0f, y}, 21.0f, kSoft);
@@ -437,9 +438,9 @@ struct Hud::Impl::Canvas : UiNode {
 void applyUiLook(UiContext& ui, const std::filesystem::path& fonts) {
     ui.setReferenceResolution({1920.0f, 1080.0f}, 0.5f);
     UiTheme theme = ui.theme();
-    theme.font = Font::load((fonts / "Inter-Regular.ttf").generic_string());
-    theme.bold = Font::load((fonts / "Inter-SemiBold.ttf").generic_string());
-    theme.accent = theme.focusRing = kAmber;
+    theme.font = Font::load((fonts / "Barlow-Medium.ttf").generic_string());
+    theme.bold = Font::load((fonts / "Barlow-SemiBold.ttf").generic_string());
+    theme.accent = theme.focusRing = color::hex(0xece9e2, 1.0f); // cream; amber is for weak points
     ui.setTheme(theme);
 }
 

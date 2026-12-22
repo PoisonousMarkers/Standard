@@ -1,6 +1,7 @@
 #pragma once
 // What a raid adds to the screen: the time left, the water, the ways out and where your lost pack
 // lies. Also the pages before, during and after one.
+#include "PackCarried.h"
 #include "Raid.h"
 #include "Yard.h"
 
@@ -48,15 +49,16 @@ struct RaidStartInfo {
     std::string where;      // of that raid: difficulty, time left, place
     std::array<std::pair<std::string, std::string>, kDifficulties> difficulties; // name, what it changes
     Difficulty chosen = Difficulty::Fair;
-    std::vector<std::string> freeKit, own; // what you would set out with
+    std::vector<PackCarried::Line> freeKit, own; // what you would set out with
     int stays = 0;                         // things at home besides
-    std::vector<std::string> pack; // lost and waiting
+    std::vector<PackCarried::Line> pack; // lost and waiting
     std::string error;
 };
 struct RaidEndInfo {
     std::string title;
     std::vector<std::pair<std::string, std::string>> facts;
-    std::vector<std::string> home, lost, notes;
+    std::vector<PackCarried::Line> home, lost;
+    std::vector<std::string> notes;
     std::string error;
 };
 struct RaidPageActions {
