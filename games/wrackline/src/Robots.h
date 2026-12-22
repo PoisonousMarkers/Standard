@@ -23,7 +23,7 @@ struct HitShape {
 // each into sparks, sounds and marks on the screen.
 enum class Fx {
     MuzzleFlash, RobotMuzzle, WallHit, PlateHit, PlateBreak, CoreHit, WeakHit, PartBreak, Tear, RobotDown, RobotFall,
-    RobotWarning, BarrelsSpin, PulseCharge, RobotPulse, RobotNotice, RobotHostile, LarkWarning, PlayerHit, Splash, Melee, BoardDown, BoardUp,
+    RobotWarning, BarrelsSpin, PulseCharge, RobotPulse, RailCharge, RailLocked, Rail, Lob, Shell, RobotNotice, RobotHostile, LarkWarning, PlayerHit, Splash, Melee, BoardDown, BoardUp,
     // The player's own body and gun; `value` is the weapon where that makes sense.
     Footstep, Jump, Land, Slide, Climb, Roll, Stroke, DryClick, ReloadStart, MagazineOut, ShellIn, ReloadDone,
     Swap, BandageStart, BandageDone, PickUp, PlayerDown
@@ -32,6 +32,7 @@ struct FxEvent {
     Fx type;
     vec3 position{0.0f}, normal{0.0f, 1.0f, 0.0f};
     int value = 0;         // weapon id, or robot kind
+    // Rail: `normal` is its way and `strength` its length
     float strength = 1.0f; // 0..1 for footsteps and landings; damage for PlayerHit
 };
 
@@ -48,7 +49,7 @@ struct PlayerView {
     vec3 chest() const { return feet + vec3(0.0f, height * 0.65f, 0.0f); }
 };
 
-enum class RobotKind { Drover, Lark, Picker, Board, RackPlate, Dummy };
+enum class RobotKind { Drover, Lark, Picker, Board, RackPlate, Dummy, Bulwark };
 const char* robotName(RobotKind k);
 enum class Mood { Working, Curious, Hostile, Searching };
 const char* moodName(Mood m);
@@ -58,6 +59,7 @@ struct RobotContext {
     World* world = nullptr;
     PhysicsWorld* physics = nullptr;
     Navigation* nav = nullptr;
+    Navigation* wideNav = nullptr; // for the Bulwark, which needs 3 m
     const Art* art = nullptr;
     const Tuning* tuning = nullptr;
     PlayerView player;      // now
@@ -67,6 +69,10 @@ struct RobotContext {
     std::function<void(const vec3& from, const vec3& direction, float damage)> shoot;
     // A flat pulse: comes down to `height` (of the world) within a metre and flies level from there.
     std::function<void(const vec3& from, const vec3& direction, float damage, float height)> pulse;
+    // Hits at once, all along the line, and goes through thin cover.
+    std::function<void(const vec3& from, const vec3& way, float damage, float reach)> rail;
+    // A shell that lands `to` after `flight` seconds and hurts within `radius`.
+    std::function<void(const vec3& from, const vec3& to, float flight, float damage, float radius)> lob;
     float time = 0.0f;
     // Robots take turns: only so many may start an attack within a second (RobotTuning::attacksPerSecond).
     bool mayAttack();
@@ -103,6 +109,9 @@ public:
     bool warning() const { return m_warn > 0.0f; }
     bool diving() const { return m_pass == Pass::Dive; }
     bool climbing() const { return m_pass == Pass::Climb; }
+    // The red line of a rail gun that is charging; false when there is none.
+    bool railLine(vec3& from, vec3& way, bool& frozen, const World& world, const RobotTuning& t) const;
+    size_t tilesLeft() const { return m_tiles.size(); }
     bool leaving() const { return m_rush == Rush::Away; }
     bool rushes() const { return m_rush == Rush::Ram; }
     bool crippled() const { return m_crippled; } // wheels gone, no fan, crawling
@@ -112,6 +121,7 @@ public:
     float louvre() const { return m_louvre; } // 0 shut, 1 open: the radiator behind is bare
     const Chassis* chassis() const { return m_chassis.get(); }
     vec3 muzzle(const World& world) const { return vec3(world.worldMatrix(m_muzzle)[3]); }
+    vec3 gunWay(const World& world) const { return -glm::normalize(vec3(world.worldMatrix(m_muzzle)[2])); }
     float firstHitAt = -1.0f; // simulation time, for time to kill
     vec3 eye() const;
     vec3 facing() const;
@@ -133,9 +143,11 @@ private:
     void buildDrover(RobotContext& c);
     void buildLark(RobotContext& c);
     void buildPicker(RobotContext& c);
+    void buildBulwark(RobotContext& c);
     void buildBoard(RobotContext& c);
     void buildRackPlate(RobotContext& c);
 
+    void stepMind(RobotContext& c, float dt);
     // Drover.cpp
     void stepDrover(RobotContext& c, float dt);
     void stepDummy(RobotContext& c, float dt);
@@ -154,6 +166,26 @@ private:
     bool droverAims(RobotContext& c, const vec3& at, float dt); // turns turret and gun; true when on it
     void status(RobotContext& c, const vec3& colour, float power);
     bool lost(int part) const { return part >= 0 && m_body.parts[static_cast<size_t>(part)].broken; }
+    // Shared by the two robots with a turret.
+    struct Numbers {
+        float patrol = 0, fight = 0, dash = 0, firing = 0;             // m/s
+        float keepFrom = 0, keepWithin = 0, spots = 0;                 // m from you; spots: no new place further than this
+        float hullTurn = 0, turretTurn = 0, gunUp = 0, gunDown = 0;    // degrees (a second)
+        float sight = 0, senses = 0, blind = 0;                        // m
+        float gunHeight = 0, halfWidth = 0, nose = 0;                  // m
+        float ramSpeed = 0, ramDamage = 0, ramWarning = 0, ramRest = 0, ramCrash = 0, ramFrom = 0; // crash: the rest after hitting a wall
+    };
+    Numbers numbers(const RobotTuning& t) const;
+    bool canRam() const;
+    void tankPose(RobotContext& c, float dt);
+    // Bulwark.cpp
+    static Numbers bulwarkNumbers(const RobotTuning& t);
+    void bulwarkFight(RobotContext& c, float dt, bool sees);
+    void bulwarkLobs(RobotContext& c, float dt, bool sees);
+    void bulwarkPose(RobotContext& c, float dt);
+    void bulwarkSheds(RobotContext& c, int part, const vec3& point, const vec3& push);
+    bool bulwarkDrives() const;
+    float railFreeze(const RobotTuning& t) const;
     // Lark.cpp
     enum class Pass { Circle, Warn, Dive, Climb };
     void stepLark(RobotContext& c, float dt);
@@ -212,6 +244,19 @@ private:
     bool m_moving = false, m_dashing = false, m_ramming = false, m_ramHit = false, m_crippled = false, m_disarmed = false;
     bool m_held = false, m_heldOpen = false;
     float m_heldTurret = 0.0f, m_heldPitch = 0.0f, m_barrelSpin = 0.0f, m_barrelTurn = 0.0f;
+    bool m_ramWall = false;
+    // Bulwark
+    struct Tile {
+        Entity entity = kNullEntity;
+        int part = -1;
+        const char* mesh = "";
+    };
+    std::vector<Tile> m_tiles; // still on it
+    Entity m_roofFlap = kNullEntity;
+    std::array<Entity, 2> m_tubes{kNullEntity, kNullEntity};
+    int m_roofPart = -1, m_sightPart = -1;
+    float m_sinceLob = 1.0e3f;
+    vec3 m_railFrom{0.0f}, m_railWay{0.0f}; // the line once it stands still
     // Lark
     vec3 m_velocity{0.0f};
     struct LarkFan {

@@ -10,6 +10,8 @@ public:
     void build(World& world, const Art& art);
     void play(const FxEvent& e, const vec3& muzzle); // muzzle: of the drawn gun, for the flash
     void drawBullets(const std::vector<Bullet>& bullets, float alpha, const vec3& muzzle);
+    // The red line of a charging rail gun, and shells with the circles they will land in.
+    void drawThreats(const std::vector<RailLine>& lines, const std::vector<Shell>& shells);
     void update(float dt);
     void clear();
 

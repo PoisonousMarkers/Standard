@@ -104,6 +104,7 @@ void YardScene::onEnter() {
     m_art.cone = r.createMesh(Art::tube(0.0f, 20));
     m_art.drover = r.loadModel("models/drover.glb");
     m_art.lark = r.loadModel("models/lark.glb");
+    m_art.bulwark = r.loadModel("models/bulwark.glb");
 
     m_sim = std::make_unique<Sim>(world(), physics(), navigation(), m_tuning, m_art, m_options.selftest || m_options.shot >= 0 ? 1u : std::random_device{}());
     m_player.build(world(), m_art);
@@ -371,6 +372,7 @@ void YardScene::draw(float alpha, float dt) {
     }
     m_marks.clear();
     m_effects.drawBullets(m_sim->bullets(), alpha, muzzle);
+    m_effects.drawThreats(m_sim->railLines(), m_sim->shells());
 
     // Heavy things falling nearby: up to 0.6 degrees for 0.3 s, and only if you want it.
     m_shake = std::max(m_shake - dt / 0.3f, 0.0f);
@@ -453,6 +455,7 @@ void YardScene::stage() {
         {{-20, 0, 9}, east, -0.1f, 0, false, false, {0, 1}, false, true},     // 8 rolling, over and over
         {{-18, 0, -12}, west + 0.5f, -0.1f, 0, false, false, {0, 0}, false, false, true}, // 9 using a bandage
         {{35, 0, -27}, math::kPi, 0.05f, 0, false, false, {0, 0}, false}, // 10 the arena from its long side
+        {{30, 0, -46}, -0.35f, 0.02f, 0, false, true, {0, 0}, false}, // 11 the Bulwark, woken by a shot
     };
     const Stage& s = stages[std::clamp(m_options.shot, 1, static_cast<int>(std::size(stages))) - 1];
     play(m_sim->yard().areaAt(s.at));
@@ -599,7 +602,7 @@ void YardScene::selftestStep() {
         if (t == 0) {
             int count = 0;
             for (const auto& r : m_sim->robots()) count += r->dead() ? 0 : 1;
-            check(count >= 15, "all robots and targets are there");
+            check(count == 15, "all robots and targets are there");
             press(SDL_SCANCODE_W, true);
         }
         if (t == 90) {

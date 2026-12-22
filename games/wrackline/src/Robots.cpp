@@ -26,6 +26,7 @@ const char* robotName(RobotKind k) {
     case RobotKind::Picker: return "Picker";
     case RobotKind::Board: return "Target";
     case RobotKind::RackPlate: return "Plate";
+    case RobotKind::Bulwark: return "Bulwark";
     case RobotKind::Dummy: return "Still Drover";
     }
     return "";
@@ -131,18 +132,19 @@ Robot::Robot(RobotContext& c, int id, RobotKind kind, const vec3& position, floa
     case RobotKind::Dummy: buildDrover(c); break;
     case RobotKind::Lark: buildLark(c); break;
     case RobotKind::Picker: buildPicker(c); break;
+    case RobotKind::Bulwark: buildBulwark(c); break;
     case RobotKind::Board: buildBoard(c); break;
     case RobotKind::RackPlate: buildRackPlate(c); break;
     }
     if (m_chassis) {
         // One smooth shape for the player to bump into.
-        const bool small = kind == RobotKind::Picker;
-        m_hull = node(c, m_root, {0, small ? 0.28f : 0.62f, 0}, "Collision");
+        const bool little = kind == RobotKind::Picker, heavy = kind == RobotKind::Bulwark;
+        m_hull = node(c, m_root, {0, little ? 0.28f : heavy ? 1.0f : 0.62f, 0}, "Collision");
         RigidBody rb = RigidBody::kinematic();
         rb.layer = kLayerRobotHull;
         rb.collidesWith = kLayerPlayer;
         c.world->add<RigidBody>(m_hull, rb);
-        c.world->add<CollisionShape>(m_hull, CollisionShape::box(small ? vec3(0.28f, 0.24f, 0.44f) : vec3(0.60f, 0.52f, 0.86f)));
+        c.world->add<CollisionShape>(m_hull, CollisionShape::box(little ? vec3(0.28f, 0.24f, 0.44f) : heavy ? vec3(1.20f, 0.62f, 1.76f) : vec3(0.60f, 0.52f, 0.86f)));
     }
     m_angle = c.random(0.0f, math::kTau);
     m_clock = c.random(0.0f, 3.0f);
@@ -166,7 +168,7 @@ vec3 Robot::facing() const { return yawForward(m_chassis ? m_turretYaw : m_yaw);
 
 vec3 Robot::eye() const {
     if (m_kind == RobotKind::Lark) return m_position;
-    return m_position + vec3(0.0f, m_kind == RobotKind::Picker ? 0.45f : kDroverEye, 0.0f);
+    return m_position + vec3(0.0f, m_kind == RobotKind::Picker ? 0.45f : m_kind == RobotKind::Bulwark ? 2.18f : kDroverEye, 0.0f);
 }
 
 float Robot::exposure(RobotContext& c, float cone, float range) const {
@@ -236,6 +238,8 @@ HitResult Robot::hit(RobotContext& c, Entity shape, int part, float damage, floa
     const vec3 back = -direction;
     if (m_kind == RobotKind::Lark && r.partBroke) {
         larkLosesFan(c, part, back);
+    } else if (r.kind == PartKind::Plate && !r.plateBroke && !m_tiles.empty()) {
+        bulwarkSheds(c, part, point, back * c.random(1.5f, 3.0f) + vec3(0, c.random(1.0f, 2.0f), 0));
     } else if (m_chassis && (r.plateBroke || r.partBroke)) {
         losesPart(c, part, back * c.random(1.5f, 3.0f) + vec3(c.random(-1, 1), c.random(2.0f, 3.5f), c.random(-1, 1)));
     } else if (r.plateBroke) { // on the rack
@@ -254,7 +258,7 @@ HitResult Robot::hit(RobotContext& c, Entity shape, int part, float damage, floa
         m_lastSeen = c.player.feet;
         setMood(c, Mood::Hostile);
         pickerDoes(Rush::Weave);
-    } else if (m_kind == RobotKind::Drover && m_mood != Mood::Hostile) {
+    } else if ((m_kind == RobotKind::Drover || m_kind == RobotKind::Bulwark) && m_mood != Mood::Hostile) {
         m_lastSeen = c.player.feet;
         setMood(c, exposure(c, 360.0f, 200.0f) > 0.0f ? Mood::Hostile : Mood::Searching);
     }
@@ -341,12 +345,24 @@ void Robot::alert(RobotContext& c, const vec3& where) {
 }
 
 void Robot::step(RobotContext& c, float dt) {
+    if (m_kind == RobotKind::Bulwark && c.wideNav) {
+        // Its own ways, for its own width.
+        Navigation* usual = std::exchange(c.nav, c.wideNav);
+        stepMind(c, dt);
+        c.nav = usual;
+    } else {
+        stepMind(c, dt);
+    }
+}
+
+void Robot::stepMind(RobotContext& c, float dt) {
     stepHanging(c, m_hanging, dt);
     if (m_dead) {
         stepDead(c, dt);
         return;
     }
     switch (m_kind) {
+    case RobotKind::Bulwark:
     case RobotKind::Drover: stepDrover(c, dt); break;
     case RobotKind::Lark: stepLark(c, dt); break;
     case RobotKind::Picker: stepPicker(c, dt); break;

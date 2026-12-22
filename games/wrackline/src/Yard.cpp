@@ -16,6 +16,7 @@ const char* areaName(Area a) {
     case Area::Range: return "Firing lane";
     case Area::Pen: return "Drover pen";
     case Area::Arena: return "Mixed arena";
+    case Area::Heavy: return "Bulwark ground";
     default: return "";
     }
 }
@@ -27,6 +28,7 @@ const char* areaHint(Area a) {
     case Area::Range: return "Targets at 10, 25, 50 and 80 metres, a rack of plates, and a Drover that stands and turns.";
     case Area::Pen: return "One Drover on patrol. Its radiator is in its back, behind louvres that open when it runs hot.";
     case Area::Arena: return "A Drover, a Lark, two Pickers. The Lark leaves you alone under a roof; ledges and jumps beat the Pickers' pulses.";
+    case Area::Heavy: return "Get out of the red line before it freezes. Its radiators, back and roof, open after every shot.";
     default: return "";
     }
 }
@@ -128,7 +130,8 @@ void Yard::build(World& world, const Art& art) {
     box({tank.max.x, b, tank.min.y}, {kHalfX, 0, tank.max.y}, kGround);
     // Outer walls.
     const float h = 4.5f;
-    box({-kHalfX - 1, 0, -kHalfZ - 1}, {kHalfX + 1, h, -kHalfZ}, kWall);
+    box({-kHalfX - 1, 0, -kHalfZ - 1}, {44, h, -kHalfZ}, kWall); // a gap of 8 m to the Bulwark's ground
+    box({52, 0, -kHalfZ - 1}, {kHalfX + 1, h, -kHalfZ}, kWall);
     box({-kHalfX - 1, 0, kHalfZ}, {kHalfX + 1, h, kHalfZ + 1}, kWall);
     box({-kHalfX - 1, 0, -kHalfZ}, {-kHalfX, h, kHalfZ}, kWall);
     box({kHalfX, 0, -kHalfZ}, {kHalfX + 1, h, kHalfZ}, kWall);
@@ -137,8 +140,9 @@ void Yard::build(World& world, const Art& art) {
     lane();
     droverPen();
     mixedArena();
+    heavyGround();
     // Beside the ways in, on the way round the pen, in the ruin, and where the drops land.
-    bandageSpots = {{-17.0f, 0, -9.5f}, {-36.5f, 0, -25.7f}, {-36.5f, 0, -0.3f}, {15.0f, 0, -7.0f}, {43.0f, 0, -7.0f}, {54.5f, 0, -24.0f}, {39.5f, 0, 31.0f}};
+    bandageSpots = {{-17.0f, 0, -9.5f}, {-36.5f, 0, -25.7f}, {-36.5f, 0, -0.3f}, {15.0f, 0, -7.0f}, {43.0f, 0, -7.0f}, {54.5f, 0, -24.0f}, {39.5f, 0, 31.0f}, {55.5f, 0, -44.0f}, {2.0f, 0, -80.0f}};
 }
 
 void Yard::course() {
@@ -277,6 +281,40 @@ void Yard::mixedArena() {
     pickerSpots = {{33, 0, -24}, {55, 0, -26}, {55, 0, 0}, {41, 0, 7}, {27, 0, 1}, {39, 0, -8}, {21, 0, -26}};
 }
 
+// Open ground of 63 by 47 m: concrete to hide behind, thin screens that do not help, and a platform
+// to drop onto its roof from.
+void Yard::heavyGround() {
+    const float x0 = -5, x1 = kHalfX, z0 = -90, z1 = -kHalfZ, h = 4.5f;
+    box({x0, -3, z0}, {x1, 0, z1}, kGround);
+    box({x0 - 1, 0, z0 - 1}, {x1 + 1, h, z0}, kWall);
+    box({x0 - 1, 0, z0}, {x0, h, z1 - 1}, kWall);
+    box({x1, 0, z0}, {x1 + 1, h, z1 - 1}, kWall);
+    // Concrete, high and low.
+    for (const vec4& b : {vec4(6, -60, 10, -57), vec4(41, -60, 44, -56), vec4(22, -80, 26, -77), vec4(46, -79, 49, -75), vec4(1, -76, 4, -72)}) box({b.x, 0, b.y}, {b.z, 2.5f, b.w}, kCover);
+    for (const vec4& b : {vec4(46, -51, 50, -50), vec4(24, -54, 28, -53), vec4(7, -68, 8, -64), vec4(52, -67, 53, -63), vec4(35, -80, 39, -79), vec4(10, -50, 14, -49)}) {
+        box({b.x, 0, b.y}, {b.z, 1.2f, b.w}, kCover);
+        edge({b.x - 0.01f, 1.1f, b.y - 0.01f}, {b.z + 0.01f, 1.205f, b.w + 0.01f}, kClimb);
+    }
+    // Sheet metal: hides you, stops bullets, but not the rail gun.
+    for (const vec4& b : {vec4(37, -71, 40, -70.9f), vec4(13, -66, 13.1f, -62)}) box({b.x, 0, b.y}, {b.z, 2.2f, b.w}, kRamp);
+    // The platform, 3 m, with a block to climb it by.
+    box({24, 0, -67}, {30, 3, -63}, kRuin);
+    box({30, 0, -66.2f}, {32, 1.4f, -63.8f}, kRuin);
+    edge({29.9f, 2.9f, -67.01f}, {30.01f, 3.005f, -62.99f}, kClimb);
+    edge({30, 1.3f, -66.21f}, {32.01f, 1.405f, -63.79f}, kClimb);
+    heavyRoute = {{36, 0, -61}, {19, 0, -60.5f}, {17.5f, 0, -71}, {33, 0, -73}};
+}
+
+NavMeshSettings Yard::wideNavigation() const {
+    NavMeshSettings s = navigation();
+    s.agentRadius = 1.5f; // gaps of 3 m
+    s.agentHeight = 2.7f;
+    s.maxClimb = 0.5f;
+    s.bounds.min = {heavy.min.x - 1.0f, -1.0f, heavy.min.y - 1.0f};
+    s.bounds.max = {heavy.max.x + 1.0f, 6.0f, heavy.max.y + 1.0f};
+    return s;
+}
+
 NavMeshSettings Yard::navigation() {
     NavMeshSettings s;
     s.agentRadius = 0.9f; // a Drover from its middle to its wheels, a little less than to its corners
@@ -296,11 +334,13 @@ Spot Yard::start(Area a) const {
     case Area::Range: return {{-56.5f, 0, -35}, east};
     case Area::Pen: return {{-18.5f, 0, -13}, west};
     case Area::Arena: return {{13, 0, -10.5f}, east};
+    case Area::Heavy: return {{48, 0, -43.5f}, 0.0f};
     default: return {};
     }
 }
 
 Area Yard::areaAt(const vec3& p) const {
+    if (p.z < -kHalfZ) return Area::Heavy;
     if (range.contains(p)) return Area::Range;
     if (p.x < -14.0f && p.z < 8.0f) return Area::Pen;
     if (p.x > 8.0f && p.z < 11.0f) return Area::Arena;

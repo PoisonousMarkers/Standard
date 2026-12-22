@@ -49,6 +49,19 @@ Body drover(const RobotTuning& r) {
     b.add("gun", PartKind::Part, r.droverGun);
     return b;
 }
+Body bulwark(const RobotTuning& r) {
+    Body b;
+    b.core = b.maxCore = r.bulwarkCore;
+    b.add("front tiles", PartKind::Plate, r.bulwarkFront);
+    b.add("radiator", PartKind::Weak);
+    return b;
+}
+Body weak(float core) {
+    Body b;
+    b.core = b.maxCore = core;
+    b.add("weak", PartKind::Weak);
+    return b;
+}
 Body simple(float core) {
     Body b;
     b.core = b.maxCore = core;
@@ -65,6 +78,10 @@ TEST_CASE("kill times match the design table") {
         {"drover on the radiator", drover(t.robots), 1, {6, 0.6f}, {2, 0.9f}, {5, 0.8f}},
         {"lark", simple(t.robots.larkCore), 0, {3, 0.2f}, {1, 0.0f}, {3, 0.4f}},
         {"picker", simple(t.robots.pickerCore), 0, {4, 0.4f}, {1, 0.0f}, {3, 0.4f}},
+        {"bulwark from the front", bulwark(t.robots), 0, {58, 11.88f}, {11, 9.0f}, {55, 16.13f}}, // the sheet has 10.5 s for the Scupper, from its next magazine
+        {"bulwark on a radiator", bulwark(t.robots), 1, {16, 1.8f}, {4, 2.7f}, {14, 3.9f}},
+        {"picker on the battery", weak(t.robots.pickerCore), 0, {2, 0.1f}, {1, 0.0f}, {2, 0.2f}},
+        {"lark on the camera", weak(t.robots.larkCore), 0, {1, 0.0f}, {1, 0.0f}, {1, 0.0f}},
         {"player", simple(100.0f), 0, {6, 0.6f}, {2, 0.9f}, {5, 0.8f}},
     };
     for (const Row& row : rows) {
@@ -73,6 +90,7 @@ TEST_CASE("kill times match the design table") {
         for (int w = 0; w < kWeaponCount; ++w) {
             CAPTURE(weaponName(w));
             const Kill got = kill(t, w, row.body, row.part);
+            INFO("took ", got.shots, " shots, ", got.seconds, " s");
             CHECK(got.shots == want[w].shots);
             CHECK(std::abs(got.seconds - want[w].seconds) < 0.08f);
         }

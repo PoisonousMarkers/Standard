@@ -19,6 +19,20 @@ struct Bullet {
     float level = 0.0f;  // the height a pulse flies at
 };
 
+// Lobbed over your cover: marked on the ground until it lands.
+struct Shell {
+    vec3 from{0.0f}, to{0.0f};
+    float time = 0.0f, flight = 1.2f, damage = 0.0f, radius = 3.0f;
+    vec3 at() const {
+        const float u = math::saturate(time / flight);
+        return math::lerp(from, to, u) + vec3(0.0f, 32.0f * u * (1.0f - u), 0.0f); // 8 m up at its highest
+    }
+};
+struct RailLine {
+    vec3 from{0.0f}, to{0.0f};
+    bool frozen = false;
+};
+
 enum class Mark { None, Hit, Plate, PlateBreak, Weak, PartBreak, Kill };
 struct RangeBoard {
     float damage = 0.0f;       // dealt since the first hit of this target
@@ -77,6 +91,8 @@ public:
     const std::vector<std::unique_ptr<Robot>>& robots() const { return m_robots; }
     RobotContext& context() { return m_context; } // for tests: fires what robots fire
     const std::vector<Bullet>& bullets() const { return m_bullets; }
+    const std::vector<Shell>& shells() const { return m_shells; }
+    std::vector<RailLine> railLines() const; // where rail guns that are charging will hit
     const RangeBoard& board() const { return m_board; }
     const Yard& yard() const { return m_yard; }
     float time() const { return m_time; }
@@ -121,6 +137,12 @@ private:
     RobotContext m_context;
     std::vector<std::unique_ptr<Robot>> m_robots;
     std::unordered_map<int, Area> m_homes; // which area each robot belongs to
+    // Where a rail shot ends: thin cover does not stop it.
+    vec3 railEnd(const vec3& from, const vec3& way, float reach, std::vector<RayHit>* through = nullptr) const;
+    void fireRail(const vec3& from, const vec3& way, float damage, float reach);
+    void stepShells(float dt);
+    std::vector<Shell> m_shells;
+    Navigation m_wideNav;
     std::vector<Bullet> m_bullets;
     std::vector<Noise> m_noises, m_nextNoises;
     std::vector<PlayerView> m_past; // one a step, newest last, about a second of them

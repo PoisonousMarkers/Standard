@@ -12,13 +12,13 @@ struct Art {
     std::function<MeshRef(const MeshData&)> make; // uploads a mesh; empty = nothing is drawn
     TextureRef grid;
     MeshRef cube, sphere, cylinder, cone, wheel; // wheel: the cylinder on its side, along X
-    ModelRef drover, lark; // boxes stand in without them
+    ModelRef drover, lark, bulwark; // boxes stand in without them
     static MeshData gridBox(const vec3& size);     // UVs in metres
     static MeshData tube(float topRadius, int sides); // 1 m tall, 1 m across at the bottom
     static MeshData tyre(int sides);                  // the same lying along X
 };
 
-enum class Area { Course, Water, Range, Pen, Arena, Count };
+enum class Area { Course, Water, Range, Pen, Arena, Heavy, Count };
 const char* areaName(Area a);
 const char* areaHint(Area a);
 
@@ -44,13 +44,14 @@ public:
     Area areaAt(const vec3& p) const; // the nearest one when between areas
     Footing footing(const vec3& feet) const;
     static NavMeshSettings navigation(); // how to build the navmesh for its robots
+    NavMeshSettings wideNavigation() const; // and the one for the Bulwark, only on its own ground
 
     static constexpr float kWater = -0.05f; // height of the tank's surface
     Zone tank{{28, 12}, {56, 27}}, silt{{19, 12}, {26, 27}};
-    Zone range{{-59, -39}, {30, -31}}, pen{{-52, -28}, {-22, 2}}, arena{{18, -30}, {58, 10}};
+    Zone range{{-59, -39}, {30, -31}}, pen{{-52, -28}, {-22, 2}}, arena{{18, -30}, {58, 10}}, heavy{{-4, -89}, {59, -42}};
     Zone shelter{{52, -30}, {58, -24}};  // the arena's roofed corner: no Lark dives at you there
     std::vector<Zone> ledges;            // 0.6 m high, against the Pickers
-    std::vector<vec3> penRoute, arenaRoute, pickerSpots, targetSpots, plateSpots;
+    std::vector<vec3> penRoute, arenaRoute, heavyRoute, pickerSpots, targetSpots, plateSpots;
     std::vector<vec3> bandageSpots; // on open ground: walk over one to take it
 
 private:
@@ -62,6 +63,7 @@ private:
     void lane();
     void droverPen();
     void mixedArena();
+    void heavyGround();
     World* m_world = nullptr;
     const Art* m_art = nullptr;
 };

@@ -11,6 +11,7 @@ void FitScene::onEnter() {
     m_art.wheel = r.createMesh(Art::tyre(20));
     m_art.drover = r.loadModel("models/drover.glb");
     m_art.lark = r.loadModel("models/lark.glb");
+    if (m_pose >= 21) m_art.bulwark = r.loadModel("models/bulwark.glb");
     loadTuning(m_tuning);
 
     const auto slab = [&](const vec3& at, const vec3& size, u32 colour) {
@@ -41,6 +42,7 @@ void FitScene::onEnter() {
     if (m_pose >= 9 && m_pose <= 12) standIn(m_pose < 11 ? "models/lark.glb" : "models/bulwark.glb");
     else if (m_pose >= 14 && m_pose <= 16) m_robot = std::make_unique<Robot>(m_context, 1, RobotKind::Lark, vec3(0.0f, m_pose == 14 ? 0.9f : 2.6f, 0.0f), 0.0f, Zone{{-20, -20}, {20, 20}}, std::vector<vec3>{});
     else if (m_pose >= 17 && m_pose <= 20) m_robot = std::make_unique<Robot>(m_context, 1, RobotKind::Picker, vec3(0.0f), 0.0f, Zone{{-20, -20}, {20, 20}}, std::vector<vec3>{});
+    else if (m_pose >= 21) m_robot = std::make_unique<Robot>(m_context, 1, RobotKind::Bulwark, vec3(0.0f), 0.0f, Zone{{-20, -20}, {20, 20}}, m_pose == 22 ? std::vector<vec3>{vec3(0.0f)} : std::vector<vec3>{});
     else m_robot = std::make_unique<Robot>(m_context, 1, RobotKind::Dummy, vec3(0.0f), 0.0f, Zone{{-20, -20}, {20, 20}}, std::vector<vec3>{});
     if (m_robot) m_robot->hold(m_pose == 4 ? math::radians(-60.0f) : 0.0f, math::radians(m_pose == 4 ? 25.0f : 0.0f), m_pose == 3);
 
@@ -57,6 +59,7 @@ void FitScene::onEnter() {
     if (m_pose == 14) from = {2.1f, 0.5f, -3.0f};
     if (m_pose == 15 || m_pose == 16) from = {4.6f, 2.0f, -6.0f}, m_look.y = 1.3f;
     if (m_pose >= 17 && m_pose <= 20) from = m_pose == 20 ? vec3(1.8f, 1.1f, 2.4f) : vec3(1.6f, 0.9f, -2.2f), m_look.y = 0.25f;
+    if (m_pose >= 21) from = m_pose == 22 || m_pose == 25 ? vec3(5.0f, 3.9f, 6.4f) : vec3(5.4f, 3.0f, -7.4f), m_look.y = 1.0f;
     camera.position = from;
     camera.lookAt({0, m_pose == 6 ? 0.6f : m_pose == 10 ? 0.35f : m_look.y, m_pose == 8 ? -0.1f : 0.0f});
     Environment& e = environment;
@@ -168,6 +171,10 @@ void FitScene::fixedUpdate(float dt) {
         for (const char* name : {"part_emitter_L", "part_wheel_FR"}) shoot(name, {0, 0.4f, -0.4f}, {-0.3f, 0, 1});
     if (m_steps == 20 && m_pose == 19) m_robot->hit(m_context, kNullEntity, 0, 1000.0f, 1.0f, {0.2f, 0.3f, -0.3f}, {0, 0, 1});
     if (m_steps == 20 && m_pose == 20) shoot("weak_battery", {0, 0.3f, 0.4f}, {0, 0, -1});
+    if (m_steps == 20 && m_pose == 23)
+        for (const char* name : {"plate_front", "plate_side_R", "part_gun", "part_sight", "part_wheel_FR"}) shoot(name, {0.5f, 1.3f, -1.0f}, {-0.3f, 0, 1});
+    if (m_steps == 20 && m_pose == 24) m_robot->hit(m_context, kNullEntity, 0, 5000.0f, 1.0f, {0.6f, 1.2f, -1.0f}, {-0.3f, 0, 1});
+    if (m_steps == 20 && m_pose == 25) shoot("weak_radiator_rear", {0.1f, 1.2f, 1.6f}, {0, 0, -1});
     if (m_pose >= 14 && m_pose <= 16 && m_steps > 1 && m_steps < 20) return; // hangs there until then
     m_fx.clear();
     m_robot->step(m_context, dt);

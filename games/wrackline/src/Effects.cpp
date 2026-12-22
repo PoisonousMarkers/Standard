@@ -117,6 +117,23 @@ ParticleEmitter makePuff(Puff kind) {
 
 } // namespace
 
+namespace {
+const vec3 kThreat = color::hex(0xff2413);
+// A flat ring one metre in radius, seen from both sides.
+MeshData ringMesh(int sides, float inside) {
+    MeshData m;
+    for (int i = 0; i <= sides; ++i) {
+        const float a = math::kTau * static_cast<float>(i) / static_cast<float>(sides);
+        const vec3 d(std::cos(a), 0.0f, std::sin(a));
+        m.vertices.push_back({d * inside, math::kUp, {0, 0}});
+        m.vertices.push_back({d, math::kUp, {1, 0}});
+    }
+    for (u32 i = 0; i < static_cast<u32>(sides); ++i)
+        for (const u32 k : {0u, 1u, 3u, 0u, 3u, 2u, 0u, 3u, 1u, 0u, 2u, 3u}) m.indices.push_back(i * 2 + k);
+    return m;
+}
+} // namespace
+
 struct Effects::Impl {
     struct Emitter {
         Entity entity = kNullEntity;
@@ -137,7 +154,11 @@ struct Effects::Impl {
     std::array<std::vector<Emitter>, kPuffCount> pools;
     std::array<Flash, 5> flashes;
     std::array<Mark, 72> marks;
-    std::vector<Entity> tracers;
+    std::vector<Entity> tracers, lines;
+    struct Landing { Entity ring = kNullEntity, closing = kNullEntity, shell = kNullEntity; };
+    std::vector<Landing> landings;
+    Entity beam = kNullEntity;
+    float beamLeft = 0.0f;
     size_t nextFlash = 0, nextMark = 0;
     float clock = 0.0f;
     u32 seed = 7;
@@ -244,6 +265,13 @@ void Effects::build(World& world, const Art& art) {
     for (Impl::Mark& k : b.marks) k.entity = b.thing(art.cylinder, hole);
     glow.emissiveIntensity = 7.0f;
     for (int i = 0; i < 64; ++i) b.tracers.push_back(b.thing(art.cube, glow));
+    glow.emissive = kThreat;
+    const MeshRef ring = art.make ? art.make(ringMesh(48, 0.94f)) : nullptr;
+    for (int i = 0; i < 2; ++i) b.lines.push_back(b.thing(art.cube, glow));
+    for (int i = 0; i < 6; ++i) b.landings.push_back({b.thing(ring, glow), b.thing(ring, glow), b.thing(art.sphere, hole)});
+    glow.emissive = kColdGlow;
+    glow.emissiveIntensity = 30.0f;
+    b.beam = b.thing(art.cube, glow);
 }
 
 void Effects::play(const FxEvent& e, const vec3& muzzle) {
@@ -261,6 +289,26 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
     case Fx::RobotMuzzle:
         b.flash(at, n, 0.16f, 14.0f, kColdGlow, 0.05f);
         b.puff(kGunSmoke, at, n, 4);
+        break;
+    case Fx::Rail: {
+        const float length = std::max(e.strength, 0.01f);
+        b.world->get<Transform>(b.beam) = Transform{at + n * (0.5f * length), forwardTo(n), vec3(0.16f, 0.16f, length)};
+        b.show(b.beam, true);
+        b.beamLeft = 0.18f;
+        b.flash(at, n, 0.5f, 40.0f, kColdGlow, 0.12f);
+        b.puff(kGunSmoke, at, n, 14);
+        break;
+    }
+    case Fx::Lob:
+        b.flash(at, math::kUp, 0.25f, 14.0f, kFlash, 0.08f);
+        b.puff(kGunSmoke, at, math::kUp, 12);
+        break;
+    case Fx::Shell:
+        b.flash(at + vec3(0, 0.4f, 0), math::kUp, 0.9f, 45.0f, kFlash, 0.14f);
+        b.puff(kDust, at + vec3(0, 0.1f, 0), math::kUp, 30);
+        b.puff(kChips, at + vec3(0, 0.1f, 0), math::kUp, 30);
+        b.puff(kAmberSparks, at + vec3(0, 0.2f, 0), math::kUp, 24);
+        b.mark(at, math::kUp, 1.2f);
         break;
     case Fx::RobotPulse: b.flash(at, n, 0.20f, 16.0f, kColdGlow, 0.07f); break;
     case Fx::WallHit:
@@ -349,6 +397,33 @@ void Effects::drawBullets(const std::vector<Bullet>& bullets, float alpha, const
     for (size_t i = used; i < b.tracers.size(); ++i) b.show(b.tracers[i], false);
 }
 
+void Effects::drawThreats(const std::vector<RailLine>& lines, const std::vector<Shell>& shells) {
+    if (!m) return;
+    Impl& b = *m;
+    World& world = *b.world;
+    for (size_t i = 0; i < b.lines.size(); ++i) {
+        const bool on = i < lines.size();
+        b.show(b.lines[i], on);
+        if (!on) continue;
+        const vec3 d = lines[i].to - lines[i].from;
+        const float length = std::max(glm::length(d), 0.01f), wide = lines[i].frozen ? 0.035f : 0.014f;
+        world.get<Transform>(b.lines[i]) = Transform{0.5f * (lines[i].from + lines[i].to), forwardTo(d / length), vec3(wide, wide, length)};
+        if (auto* mr = world.tryGet<MeshRenderer>(b.lines[i])) mr->material.emissiveIntensity = lines[i].frozen ? 16.0f : 6.0f;
+    }
+    for (size_t i = 0; i < b.landings.size(); ++i) {
+        const Impl::Landing& l = b.landings[i];
+        const bool on = i < shells.size();
+        for (const Entity e : {l.ring, l.closing, l.shell}) b.show(e, on);
+        if (!on) continue;
+        const Shell& s = shells[i];
+        const vec3 ground = s.to + vec3(0, 0.03f, 0);
+        const float left = 1.0f - math::saturate(s.time / s.flight);
+        world.get<Transform>(l.ring) = Transform{ground, quat(1, 0, 0, 0), vec3(s.radius, 1.0f, s.radius)};
+        world.get<Transform>(l.closing) = Transform{ground, quat(1, 0, 0, 0), vec3(std::max(s.radius * left, 0.02f), 1.0f, std::max(s.radius * left, 0.02f))};
+        world.get<Transform>(l.shell) = Transform{s.at(), quat(1, 0, 0, 0), vec3(0.18f)};
+    }
+}
+
 void Effects::update(float dt) {
     if (!m) return;
     Impl& b = *m;
@@ -366,6 +441,12 @@ void Effects::update(float dt) {
             if (!on) b.show(e, false);
             else world.get<Transform>(e).scale *= std::exp(-18.0f * dt);
         }
+    }
+    if (b.beamLeft > 0.0f) {
+        b.beamLeft -= dt;
+        Transform& t = world.get<Transform>(b.beam);
+        t.scale.x = t.scale.y = 0.16f * math::saturate(b.beamLeft / 0.18f);
+        b.show(b.beam, b.beamLeft > 0.0f);
     }
     constexpr float kMarkLife = 25.0f;
     for (Impl::Mark& k : b.marks) {
@@ -410,6 +491,11 @@ void Effects::clear() {
         b.show(k.entity, false);
     }
     for (const Entity e : b.tracers) b.show(e, false);
+    for (const Entity e : b.lines) b.show(e, false);
+    for (const Impl::Landing& l : b.landings)
+        for (const Entity e : {l.ring, l.closing, l.shell}) b.show(e, false);
+    b.beamLeft = 0.0f;
+    b.show(b.beam, false);
     for (const Entity e : b.world->view<Debris>())
         if (!b.world->pendingDestroy(e)) b.world->destroy(e);
 }

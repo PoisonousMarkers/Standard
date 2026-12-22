@@ -363,7 +363,7 @@ TEST_CASE("sim: ten minutes of a bot running about breaks nothing") {
             g.step();
             g.in.crouchPressed = false;
             const vec3 f = g.sim.motor().feet();
-            falls += f.y < -2.6f || std::abs(f.x) > 60.5f || std::abs(f.z) > 40.5f;
+            falls += f.y < -2.6f || std::abs(f.x) > 60.5f || f.z > 40.5f || f.z < -90.5f; // the outer walls
             bad += !std::isfinite(f.x + f.y + f.z + g.sim.yaw() + g.sim.pitch());
         }
     }
@@ -456,6 +456,62 @@ TEST_CASE("sim: a Picker's pulses hit you standing, not in the air, on a ledge o
         CHECK(lost() == 0.0f);
         CHECK(g.sim.bullets().empty());
     }
+}
+
+TEST_CASE("sim: the rail gun goes through sheet metal, not concrete, and shells land where they are marked") {
+    Game g;
+    g.sim.start(Area::Heavy);
+    const auto lost = [&] { return g.tuning.health.health - g.sim.health(); };
+    const auto rail = [&](const vec3& from, const vec3& at) { g.sim.context().rail(from, glm::normalize(at - from), 70.0f, 150.0f); };
+    SUBCASE("in the open") {
+        g.sim.motor().teleport({50, 0, -46});
+        g.step(3);
+        rail({30, 1.86f, -46}, {50, 1.1f, -46});
+        CHECK(lost() == doctest::Approx(70.0f));
+    }
+    SUBCASE("a step to the side of the line") {
+        g.sim.motor().teleport({50, 0, -46});
+        g.step(3);
+        rail({30, 1.86f, -46}, {50, 1.1f, -46.8f});
+        CHECK(lost() == 0.0f);
+    }
+    SUBCASE("behind the sheet") { // x 37 to 40, z -71 to -70.9
+        g.sim.motor().teleport({38.5f, 0, -70.0f});
+        g.step(3);
+        rail({38.5f, 1.86f, -86}, {38.5f, 1.1f, -70});
+        CHECK(lost() == doctest::Approx(70.0f));
+    }
+    SUBCASE("behind concrete") { // x 41 to 44, z -60 to -56, 2.5 m high
+        g.sim.motor().teleport({42.5f, 0, -55.2f});
+        g.step(3);
+        rail({42.5f, 1.86f, -70}, {42.5f, 1.1f, -55.2f});
+        CHECK(lost() == 0.0f);
+    }
+    SUBCASE("a shell hurts within three metres, after 1.2 s") {
+        g.sim.motor().teleport({50, 0, -46});
+        g.step(3);
+        g.sim.context().lob({30, 2, -60}, {48, 0, -46}, 1.2f, 40.0f, 3.0f);
+        REQUIRE(g.sim.shells().size() == 1);
+        g.step(70);
+        CHECK(lost() == 0.0f);
+        g.step(4);
+        CHECK(lost() == doctest::Approx(40.0f));
+        CHECK(g.sim.shells().empty());
+        g.sim.context().lob({30, 2, -60}, {46.5f, 0, -46}, 1.2f, 40.0f, 3.0f);
+        g.step(80);
+        CHECK(lost() == doctest::Approx(40.0f)); // 3.5 m off
+    }
+}
+
+TEST_CASE("sim: you can drop onto the Bulwark's roof and stand there") {
+    Game g;
+    g.sim.start(Area::Heavy);
+    const Robot& b = g.robot(RobotKind::Bulwark);
+    g.sim.motor().teleport(b.position() + vec3(0, 2.6f, 0) - yawForward(b.yaw()) * 1.0f); // over the back
+    g.step(40);
+    const float up = g.sim.motor().feet().y;
+    CHECK(up > 1.5f);
+    CHECK(up < 1.75f);
 }
 
 } // namespace wl

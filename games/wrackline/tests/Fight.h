@@ -17,7 +17,9 @@ struct Fight : YardWorld {
     std::deque<PlayerView> past;
     PlayerView me;
     struct Shot { float time; vec3 from, direction; float damage, height = 0.0f; };
-    std::vector<Shot> shots, pulses; // pulses: `height` is what they fly at
+    std::vector<Shot> shots, pulses, rails, lobs; // lobs: `from` is where it lands
+    std::unique_ptr<Navigation> wide; // only for tests that need the Bulwark's ways
+    // pulses: `height` is what they fly at
     std::vector<std::pair<float, Fx>> log;
     float time = 0.0f, hurt = 0.0f;
 
@@ -31,8 +33,15 @@ struct Fight : YardWorld {
         ctx.rng = &rng;
         ctx.shoot = [this](const vec3& from, const vec3& d, float damage) { shots.push_back({time, from, d, damage}); };
         ctx.pulse = [this](const vec3& from, const vec3& d, float damage, float height) { pulses.push_back({time, from, d, damage, height}); };
+        ctx.rail = [this](const vec3& from, const vec3& d, float damage, float) { rails.push_back({time, from, d, damage}); };
+        ctx.lob = [this](const vec3&, const vec3& to, float flight, float damage, float) { lobs.push_back({time, to, vec3(0, -1, 0), damage, flight}); };
         ctx.hurtPlayer = [this](float damage, const vec3&) { hurt += damage; };
         me.feet = {0, 0, 38}; // far away, behind walls
+    }
+    void widen() {
+        wide = std::make_unique<Navigation>(world, physics);
+        REQUIRE(wide->build(yard.wideNavigation()));
+        ctx.wideNav = wide.get();
     }
     Robot& add(RobotKind kind, const vec3& at, float yaw, const Zone& home, std::vector<vec3> route = {}) {
         robots.push_back(std::make_unique<Robot>(ctx, static_cast<int>(robots.size()) + 1, kind, at, yaw, home, std::move(route)));

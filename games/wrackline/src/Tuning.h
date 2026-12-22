@@ -109,6 +109,13 @@ struct RobotTuning {
     float ramSpeed = 6.0f, ramDamage = 25.0f, ramWarning = 0.6f, ramRest = 1.2f;
     float droverCore = 240, nosePlate = 90, sidePlate = 60, louvrePlate = 60, turretPlate = 60, droverGun = 110, droverMast = 40, droverWheel = 70;
     float oneWheelGone = 0.7f, moreWheelsGone = 0.4f; // share of its speed
+    // Bulwark
+    float bulwarkCore = 700.0f, bulwarkFront = 200.0f, bulwarkSide = 150.0f, bulwarkLouvre = 120.0f, bulwarkGun = 220.0f, bulwarkSight = 60.0f,
+          bulwarkWheel = 120.0f, bulwarkPatrol = 1.5f, bulwarkFight = 3.0f, bulwarkPerWheel = 0.15f, bulwarkTurn = 30.0f, bulwarkTurret = 35.0f,
+          bulwarkNear = 15.0f, bulwarkFar = 40.0f, bulwarkSees = 60.0f, bulwarkRamSpeed = 7.0f, bulwarkRamDamage = 55.0f, bulwarkRamWarning = 1.0f,
+          bulwarkCrash = 3.0f, railDamage = 70.0f, railReach = 150.0f, railCharge = 1.5f, railFreeze = 0.4f, railFreezeBlind = 0.8f,
+          railEvery = 6.0f, railVent = 3.5f, shellsAfter = 4.0f, shellsEvery = 12.0f, shellReach = 40.0f, shellDamage = 40.0f,
+          shellRadius = 3.0f;
     // Lark
     float larkCore = 45, larkFan = 30, larkSees = 40.0f, larkLow = 6.0f, larkHigh = 9.0f, larkSpeed = 6.0f;
     float larkEvery = 6.0f, larkWarning = 0.8f, larkDiveSpeed = 9.0f, larkDive = 5.0f, larkClimb = 12.0f, larkDamage = 4.0f;

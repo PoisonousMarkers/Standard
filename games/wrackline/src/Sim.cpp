@@ -23,10 +23,11 @@ float segmentDistance(const vec3& p, const vec3& q, const vec3& a, const vec3& b
 } // namespace
 
 Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tuning, const Art& art, u32 seed)
-    : m_world(world), m_physics(physics), m_nav(nav), m_t(tuning), m_rng(seed) {
+    : m_world(world), m_physics(physics), m_nav(nav), m_t(tuning), m_rng(seed), m_wideNav(world, physics) {
     m_yard.build(world, art);
     physics.sync();
     if (!nav.build(Yard::navigation())) SD_ERROR("WRACKLINE: the yard has no navmesh, so the robots will stand still");
+    if (!m_wideNav.build(m_yard.wideNavigation())) SD_ERROR("WRACKLINE: no navmesh for the Bulwark, so it will stand still");
     m_playerEntity = world.create("Player");
     m_guns = std::make_unique<GunRack>(tuning);
     m_motor = std::make_unique<PlayerMotor>(physics, m_yard.start(Area::Course).position, m_playerEntity, tuning.move);
@@ -34,6 +35,7 @@ Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tun
     m_context.world = &world;
     m_context.physics = &physics;
     m_context.nav = &nav;
+    m_context.wideNav = &m_wideNav;
     m_context.art = &art;
     m_context.tuning = &tuning;
     m_context.fx = &fx;
@@ -56,6 +58,11 @@ Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tun
         b.damage = damage;
         b.level = height;
         m_bullets.push_back(b);
+    };
+    m_context.rail = [this](const vec3& from, const vec3& way, float damage, float reach) { fireRail(from, way, damage, reach); };
+    m_context.lob = [this](const vec3& from, const vec3& to, float flight, float damage, float radius) {
+        const RayHit top = m_physics.raycast(Ray{to + vec3(0, 25, 0), vec3(0, -1, 0)}, 30.0f, kLayerWorld);
+        m_shells.push_back({from, top ? top.point : to, 0.0f, std::max(flight, 0.1f), damage, radius});
     };
     m_context.hurtPlayer = [this](float damage, const vec3& from) { hurt(damage, from); };
     buildPickups(art);
@@ -95,6 +102,7 @@ void Sim::spawnArea(Area area) {
         m_board = {};
         break;
     case Area::Pen: spawn(area, RobotKind::Drover, m_yard.penRoute[3], west, m_yard.pen, m_yard.penRoute); break;
+    case Area::Heavy: spawn(area, RobotKind::Bulwark, m_yard.heavyRoute[0], west, m_yard.heavy, m_yard.heavyRoute); break;
     case Area::Arena: {
         const auto& s = m_yard.pickerSpots;
         spawn(area, RobotKind::Drover, {48, 0, -14}, west, m_yard.arena, m_yard.arenaRoute);
@@ -124,6 +132,7 @@ void Sim::start(Area area) {
     for (Pickup& p : m_pickups) p.away = 0.0f;
     m_downTime = 0.0f;
     m_bullets.clear();
+    m_shells.clear();
     m_noises.clear();
     m_nextNoises.clear();
     m_past.clear();
@@ -146,17 +155,19 @@ void Sim::rules(float dt) {
 
     // Single targets come back on their own, the arena when all of it is gone.
     std::vector<std::pair<RobotKind, vec3>> again;
-    bool penEmpty = false, arenaLeft = false;
+    bool penEmpty = false, heavyEmpty = false, arenaLeft = false;
     for (const auto& r : m_robots) {
         const Area home = m_homes[r->id()];
         if (home == Area::Arena) {
             arenaLeft = arenaLeft || !r->finished();
-        } else if (r->finished() && r->finishedFor() > (home == Area::Pen ? 5.0f : 2.0f)) {
+        } else if (r->finished() && r->finishedFor() > (home == Area::Heavy ? 10.0f : home == Area::Pen ? 5.0f : 2.0f)) {
             if (home == Area::Pen) penEmpty = true;
+            else if (home == Area::Heavy) heavyEmpty = true;
             else again.emplace_back(r->kind(), r->position());
         }
     }
     if (penEmpty) spawnArea(Area::Pen);
+    if (heavyEmpty) spawnArea(Area::Heavy);
     for (const auto& [kind, at] : again) {
         clearRobots([&, k = kind, p = at](const Robot& r) { return r.finished() && r.kind() == k && glm::length(r.position() - p) < 0.1f; });
         spawn(Area::Range, kind, at, 0.5f * math::kPi, m_yard.range);
@@ -439,6 +450,63 @@ Robot* Sim::find(int id) {
 
 // --- The step ----------------------------------------------------------------------------
 
+vec3 Sim::railEnd(const vec3& from, const vec3& way, float reach, std::vector<RayHit>* through) const {
+    constexpr float kThin = 0.25f; // m it goes through
+    float gone = 0.0f;
+    for (int i = 0; i < 8 && gone < reach; ++i) {
+        const RayHit hit = m_physics.raycast(Ray{from + way * gone, way}, reach - gone, kLayerWorld);
+        if (!hit) return from + way * reach;
+        // Looking back from behind it: if that is open air, the far side is in sight.
+        const RayHit back = m_physics.raycast(Ray{hit.point + way * (kThin + 0.01f), -way}, kThin + 0.01f, kLayerWorld);
+        if (!back || back.distance < 0.01f) return hit.point;
+        if (through) {
+            through->push_back(hit);
+            through->push_back(back);
+        }
+        gone += hit.distance + kThin + 0.01f - back.distance + 0.01f;
+    }
+    return from + way * std::min(gone, reach);
+}
+
+std::vector<RailLine> Sim::railLines() const {
+    std::vector<RailLine> lines;
+    for (const auto& r : m_robots) {
+        RailLine l;
+        vec3 way;
+        if (!r->railLine(l.from, way, l.frozen, m_world, m_t.robots)) continue;
+        l.to = railEnd(l.from, way, m_t.robots.railReach);
+        lines.push_back(l);
+    }
+    return lines;
+}
+
+void Sim::fireRail(const vec3& from, const vec3& way, float damage, float reach) {
+    std::vector<RayHit> through;
+    const vec3 end = railEnd(from, way, reach, &through);
+    for (const RayHit& h : through) emit(Fx::WallHit, h.point, h.normal);
+    const float length = glm::length(end - from);
+    if (length < reach - 0.1f) emit(Fx::WallHit, end, -way);
+    emit(Fx::Rail, from, way, 0, length);
+    if (!alive()) return;
+    const float radius = 0.28f, height = m_motor->crouchBlend() > 0.5f ? m_t.move.crouchHeight : m_t.move.standHeight;
+    const vec3 feet = m_motor->feet();
+    float s = 0.0f;
+    if (segmentDistance(from, end, feet + vec3(0, radius, 0), feet + vec3(0, height - radius, 0), s) < radius) hurt(damage, from);
+}
+
+void Sim::stepShells(float dt) {
+    for (Shell& s : m_shells) {
+        s.time += dt;
+        if (s.time < s.flight) continue;
+        emit(Fx::Shell, s.to, math::kUp, 0, s.radius);
+        // From the nearest point of you.
+        const vec3 feet = m_motor->feet();
+        const vec3 closest = feet + vec3(0, math::clamp(s.to.y - feet.y, 0.0f, m_t.move.standHeight), 0);
+        if (alive() && glm::length(closest - s.to) < s.radius) hurt(s.damage, s.to);
+    }
+    std::erase_if(m_shells, [](const Shell& s) { return s.time >= s.flight; });
+}
+
 void Sim::refreshContext() {
     PlayerView now;
     now.feet = m_motor ? m_motor->feet() : vec3(0.0f);
@@ -499,6 +567,7 @@ void Sim::step(PlayerInput in, float dt) {
     if (g.reloadDone) emit(Fx::ReloadDone, hands, {0, 1, 0}, g.weapon);
     if (g.swapStarted) emit(Fx::Swap, hands, {0, 1, 0}, m_guns->next());
     stepBullets(dt);
+    stepShells(dt);
 
     // --- Robots: only the area you are in is awake, unless something there is after you ---
     m_noises = std::move(m_nextNoises);

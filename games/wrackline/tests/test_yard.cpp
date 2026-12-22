@@ -214,6 +214,16 @@ TEST_CASE("robots can walk everywhere they are sent") {
         CHECK(flat(*on, y.yard.arenaRoute[i]) < 0.15f);
         CHECK(y.nav.isReachable(y.yard.arenaRoute[i], y.yard.pickerSpots[0]));
     }
+    Navigation wide{y.world, y.physics};
+    REQUIRE(wide.build(y.yard.wideNavigation()));
+    for (size_t i = 0; i < y.yard.heavyRoute.size(); ++i) {
+        CAPTURE(i);
+        const vec3 a = y.yard.heavyRoute[i], b = y.yard.heavyRoute[(i + 1) % y.yard.heavyRoute.size()];
+        const auto on = wide.nearestPoint(a);
+        REQUIRE(on);
+        CHECK(flat(*on, a) < 0.15f);
+        CHECK(wide.isReachable(a, b));
+    }
     // Most of the floor of both fighting areas.
     for (const Zone& z : {y.yard.pen, y.yard.arena}) {
         int free = 0, all = 0;

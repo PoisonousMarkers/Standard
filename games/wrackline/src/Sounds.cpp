@@ -116,6 +116,11 @@ Mix mixFor(Fx fx) {
     case Fx::RobotFall: return {0.85f, 6.0f, 90.0f, 0.06f, 170};
     case Fx::RobotWarning: return {0.75f, 10.0f, 90.0f, 0.0f, 230, true}; // a warning must be heard
     case Fx::BarrelsSpin: return {0.8f, 10.0f, 90.0f, 0.0f, 230, true}; // so must this one
+    case Fx::RailCharge: return {0.95f, 16.0f, 200.0f, 0.0f, 235, true};
+    case Fx::RailLocked: return {0.9f, 16.0f, 200.0f, 0.0f, 240, true};
+    case Fx::Rail: return {1.0f, 20.0f, 300.0f, 0.02f, 235};
+    case Fx::Lob: return {0.8f, 10.0f, 160.0f, 0.05f, 200};
+    case Fx::Shell: return {1.0f, 12.0f, 200.0f, 0.05f, 230};
     case Fx::PulseCharge: return {0.8f, 8.0f, 70.0f, 0.02f, 230, true};
     case Fx::RobotPulse: return {0.7f, 6.0f, 120.0f, 0.04f, 190, true};
     case Fx::RobotNotice: return {0.5f, 6.0f, 60.0f, 0.03f, 180, true};
@@ -269,6 +274,22 @@ void Sounds::build() {
             c.noise(at, 0.0004f, 0.004f, 0.35f, 7000, 1800);
         }
         return c.drive(1.2f).make(0.8f);
+    });
+    set(Fx::RailCharge, 1, [](u32 s) { // a hum that climbs for as long as it charges
+        Clip c(1.6f, s);
+        return c.tone(0.0f, 1.1f, 0.10f, 0.7f, 55, 420, 1.45f, 0.8f).tone(0.0f, 1.2f, 0.10f, 0.4f, 110, 1240, 1.45f, 0.4f).tone(0.0f, 1.2f, 0.10f, 0.35f, 111, 1262, 1.45f).drive(1.2f).make(0.8f);
+    });
+    set(Fx::RailLocked, 1, [](u32 s) { // the line stands still: now or never
+        return Clip(0.45f, s).tone(0.0f, 0.002f, 0.03f, 0.9f, 1900, 1900, 0.05f, 0.4f).tone(0.12f, 0.002f, 0.30f, 0.8f, 2350, 2350, 0.28f, 0.4f).make(0.7f);
+    });
+    set(Fx::Rail, 1, [](u32 s) {
+        return Clip(1.4f, s).noise(0.0f, 0.0004f, 0.03f, 1.0f, 9000, 300).tone(0.0f, 0.001f, 0.16f, 1.0f, 210, 38, 0.25f, 0.5f).noise(0.01f, 0.004f, 0.28f, 0.6f, 2600, 120).tone(0.0f, 0.001f, 0.09f, 0.5f, 3200, 500, 0.12f).drive(1.6f).make(0.95f);
+    });
+    set(Fx::Lob, 2, [](u32 s) {
+        return Clip(0.5f, s).tone(0.0f, 0.001f, 0.07f, 1.0f, 190, 60, 0.10f).noise(0.0f, 0.001f, 0.05f, 0.6f, 1400, 90).make(0.85f);
+    });
+    set(Fx::Shell, 2, [](u32 s) {
+        return Clip(1.3f, s).noise(0.0f, 0.0006f, 0.10f, 1.0f, 3800, 40).tone(0.0f, 0.001f, 0.18f, 1.0f, 95, 32, 0.25f, 0.4f).noise(0.05f, 0.01f, 0.30f, 0.5f, 900, 40).drive(1.5f).make(0.95f);
     });
     set(Fx::PulseCharge, 1, [](u32 s) { // chirps that climb
         Clip c(0.75f, s);
