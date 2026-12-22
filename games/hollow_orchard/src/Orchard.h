@@ -17,6 +17,7 @@
 #include "OrchardUi.h"
 #include "PlayerSettings.h"
 #include "TreeSim.h"
+#include "Tuning.h"
 #include <Standard.h>
 #include <memory>
 #include <array>
@@ -88,6 +89,11 @@ public:
     // For tests and the self-test.
     Calendar& calendar() { return m_cal; }
     std::vector<TreeSlot>& trees() { return m_trees; }
+
+    // Walking and looking about, not on a page or the title: the mouse turns the view.
+    bool wantsMouse() const { return m_playing && !m_inputLocked && m_opt.shot < 0; }
+
+    Tuning tuning; // read every frame: change it any time (the settings panel does)
 
 private:
     // --- Orchard.cpp: the hill ---
@@ -187,6 +193,10 @@ private:
     // --- selftest (OrchardPlay.cpp) ---
     void runSelftest(float dt);
 
+    // --- walking and looking (OrchardPlay.cpp) ---
+    void applyMoveTuning();
+    void placeEye(const vec3& feet, float dt);
+
     Options m_opt;
     Calendar m_cal;
     Rng m_rng{20261219u};
@@ -214,7 +224,7 @@ private:
     };
     std::vector<LodProp> m_lodProps;
     std::unordered_map<const Model*, std::array<ModelRef, 2>> m_lods; // full model -> lighter ones
-    Entity m_glove = kNullEntity, m_gloveShears = kNullEntity, m_gloveCan = kNullEntity;
+    Entity m_glove = kNullEntity, m_gloveShears = kNullEntity, m_gloveCan = kNullEntity, m_arm = kNullEntity;
     bool m_gloveIsModel = false;
     std::array<Entity, 4> m_gloveParts{};
     Entity m_noteEntity = kNullEntity, m_doorShears = kNullEntity;
@@ -223,6 +233,10 @@ private:
     std::unique_ptr<CharacterController> m_body;
     float m_yaw = 0.0f, m_pitch = 0.0f;
     float m_fov = 75.0f;
+    vec2 m_lookOwed{0.0f};         // mouse turn not shown yet (Look Smoothing)
+    float m_eyeGround = 0.0f;      // the ground under the eye, with its bumps smoothed
+    bool m_eyeSettled = false;     // false: take the real ground at once (start, teleport)
+    float m_frameDt = 0.0f;
     Tool m_tool = Tool::Hands;
     bool m_hasShears = false, m_hasCan = false;
     float m_canWater = 0.0f;       // 0..1 of a full can
@@ -245,7 +259,9 @@ private:
     VoiceId m_pourVoice = kNoVoice;
     Entity m_heldTool = kNullEntity, m_heldShears = kNullEntity, m_heldCan = kNullEntity;
     bool m_heldModelsLoaded = false;
-    float m_bob = 0.0f;
+    float m_bob = 0.0f;            // radians, one turn per stride
+    float m_bobAmount = 0.0f;      // 0 standing .. 1 at a walk .. more running
+    vec2 m_sway{0.0f};             // radians the hand is behind the view: yaw, pitch
 
     // Inspect.
     bool m_inspecting = false;

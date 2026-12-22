@@ -51,9 +51,10 @@ MeshData flowerMesh() {
 }
 
 // A polar grid of land around the hill, from just inside the terrain's edge out to `r1`.
-// `height(x, z)` gives each vertex; normals come from the grid.
+// `height(x, z)` gives each vertex; normals come from the grid. `calm` (0..1) turns them towards
+// a plain slope facing the hill, so land far off is lit as one painted shape.
 template <typename Fn>
-MeshData ringMesh(float r0, float r1, int rings, int segments, Fn&& height) {
+MeshData ringMesh(float r0, float r1, int rings, int segments, Fn&& height, float calm = 0.0f) {
     MeshData m;
     std::vector<float> radii(static_cast<size_t>(rings + 1));
     for (int i = 0; i <= rings; ++i) {
@@ -73,13 +74,14 @@ MeshData ringMesh(float r0, float r1, int rings, int segments, Fn&& height) {
             const vec3 ps = point(i, s + 1) - point(i, s - 1 < 0 ? segments - 1 : s - 1);
             vec3 n = glm::normalize(glm::cross(ps, pr));
             if (n.y < 0.0f) n = -n;
+            n = glm::normalize(glm::mix(n, glm::normalize(vec3(-p.x, 2.0f * glm::length(vec2(p.x, p.z)), -p.z)), calm));
             m.vertices.push_back(Vertex{p, n, vec2(p.x, p.z) * 0.05f});
         }
     const auto row = static_cast<uint32_t>(segments + 1);
     for (uint32_t i = 0; i < static_cast<uint32_t>(rings); ++i)
         for (uint32_t s = 0; s < static_cast<uint32_t>(segments); ++s) {
             const uint32_t a = i * row + s, b = a + row;
-            m.indices.insert(m.indices.end(), {a, b, a + 1, a + 1, b, b + 1});
+            m.indices.insert(m.indices.end(), {a, a + 1, b, a + 1, b + 1, b}); // facing up
         }
     return m;
 }
@@ -122,8 +124,10 @@ void OrchardScene::buildBackdrop() {
         const float a = std::atan2(z, x);
         const float ridge = 0.5f + 0.5f * terrain::fbm(vec2(std::cos(a), std::sin(a)) * 3.2f, 5, 31);
         const float peaks = 1.0f - std::abs(terrain::fbm(vec2(std::cos(a), std::sin(a)) * 7.0f, 3, 32));
+        // By direction alone, the slopes would be straight folds from the foot to the top.
+        const float spurs = 22.0f * terrain::fbm(vec2(x, z) * 0.009f, 4, 33);
         const float rise = smoothstep01((r - 470.0f) / 260.0f);
-        return glm::mix(land(x, z), 10.0f + 120.0f * ridge + 50.0f * peaks * ridge, rise);
+        return glm::mix(land(x, z), 10.0f + 120.0f * ridge + 50.0f * peaks * ridge + spurs, rise);
     };
     Material meadow{color::hex(0xa9ae6e, 1.0f)};
     meadow.roughness = 0.95f;
@@ -135,7 +139,7 @@ void OrchardScene::buildBackdrop() {
     rock.macroVariation = 0.8f;
     rock.castShadows = false;
     Entity hills = world().create(Transform{}, "Far mountains");
-    world().add<MeshRenderer>(hills, r.createMesh(ringMesh(480.0f, 1150.0f, 36, 200, mountains)), rock);
+    world().add<MeshRenderer>(hills, r.createMesh(ringMesh(480.0f, 1150.0f, 36, 200, mountains, 0.75f)), rock);
     // The lake: still water catching the sky.
     MeshData disc = primitives::sphere(1.0f, 48, 4);
     for (Vertex& v : disc.vertices) {
@@ -267,6 +271,7 @@ void OrchardScene::updateGlove(Entity tool, bool shown) {
     if (m_glove == kNullEntity) {
         {
             m_glove = world().create("Glove");
+            world().add<NoInterpolation>(m_glove);
             Material cloth{color::hex(0x6b6a3c, 1.0f)};
             cloth.roughness = 0.95f;
             cloth.castShadows = false;

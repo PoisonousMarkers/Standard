@@ -4,8 +4,10 @@
 // what changes is stored.
 #include "Orchard.h"
 #include <SDL3/SDL.h>
+#include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
+#include <stdexcept>
 
 namespace ho {
 
@@ -28,6 +30,54 @@ Limb limbFromJson(const json& j) {
     l.woodAge = j.at(7).get<int>();
     l.damaged = j.at(8).get<int>() != 0;
     return l;
+}
+
+// Fills in a tree from the save. Throws if anything in it would index out of range later.
+void treeFromJson(const json& j, Tree& t) {
+    t.variety = j.at("variety").get<int>();
+    if (t.variety < 0 || t.variety >= static_cast<int>(kVarieties.size())) throw std::runtime_error("a tree of no known variety");
+    t.age = j.at("age").get<float>();
+    t.health = j.at("health").get<float>();
+    t.water = j.at("water").get<float>();
+    t.vigour = j.at("vigour").get<float>();
+    t.buds = j.at("buds").get<int>();
+    t.soil = j.at("soil").get<int>();
+    t.seed = j.at("seed").get<uint32_t>();
+    t.fruitSize = j.at("fruitSize").get<float>();
+    t.cutThisYear = j.at("cut").get<float>();
+    t.woodAtYearStart = j.at("woodStart").get<float>();
+    t.resting = j.at("resting").get<bool>();
+    t.limbs.clear();
+    for (const json& lj : j.at("limbs")) {
+        const Limb l = limbFromJson(lj);
+        // -1 for the trunk, and parents always come before their children.
+        if (l.parent < -1 || l.parent >= static_cast<int>(t.limbs.size())) throw std::runtime_error("a limb with no parent");
+        if (l.order < 0) throw std::runtime_error("a limb of no order");
+        t.limbs.push_back(l);
+    }
+    if (t.limbs.empty()) throw std::runtime_error("a tree with no trunk");
+    t.fruit.clear();
+    for (const json& f : j.at("fruit")) {
+        t.fruit.push_back({f.at(0).get<int>(), f.at(1).get<float>(), f.at(2).get<float>(), f.at(3).get<int>() != 0});
+        if (t.fruit.back().limb < 0 || t.fruit.back().limb >= static_cast<int>(t.limbs.size())) throw std::runtime_error("a fruit on no limb");
+    }
+    updateGeometry(t);
+    t.structure = evaluateStructure(t).score;
+}
+
+// SDL's paths are UTF-8; a plain std::string would be read as the ANSI code page on Windows.
+std::filesystem::path fsPath(const std::string& utf8) { return std::u8string(utf8.begin(), utf8.end()); }
+
+// Keeps a save that can't be read, because the new game will save over it. Never
+// replaces one kept earlier.
+void keepUnreadable(const std::string& path) {
+    std::string kept = path + ".unreadable";
+    std::error_code ec;
+    for (int i = 2; std::filesystem::exists(fsPath(kept), ec); ++i) kept = path + ".unreadable" + std::to_string(i);
+    std::filesystem::copy_file(fsPath(path), fsPath(kept), ec);
+    if (ec) std::filesystem::rename(fsPath(path), fsPath(kept), ec); // a file we may not open can still be moved
+    if (ec) SD_WARN("Hollow Orchard: could not keep a copy of {} ({})", path, ec.message());
+    else SD_WARN("Hollow Orchard: the unreadable save is kept as {}", kept);
 }
 } // namespace
 
@@ -73,81 +123,88 @@ bool OrchardScene::saveGame() {
     j["almanac"] = almanac;
     const std::string path = savePath(), tmp = path + ".tmp";
     {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        std::ofstream out(fsPath(tmp), std::ios::binary | std::ios::trunc);
         if (!out) {
             SD_WARN("Hollow Orchard: could not write {}", tmp);
             return false;
         }
         out << j.dump();
-        if (!out) return false;
+        out.close(); // the last of it is only written here: a full disk shows up now
+        if (!out) {
+            SD_WARN("Hollow Orchard: could not finish writing {}", tmp);
+            return false;
+        }
     }
-    std::remove(path.c_str());
-    if (std::rename(tmp.c_str(), path.c_str()) != 0) {
-        SD_WARN("Hollow Orchard: could not replace {}", path);
+    // Rename straight over the old save, so there is always a whole one on disk.
+    std::error_code ec;
+    std::filesystem::rename(fsPath(tmp), fsPath(path), ec);
+    if (ec) {
+        SD_WARN("Hollow Orchard: could not replace {} ({})", path, ec.message());
         return false;
     }
     return true;
 }
 
 bool OrchardScene::loadGame() {
-    std::ifstream in(savePath(), std::ios::binary);
-    if (!in) return false;
-    json j = json::parse(in, nullptr, false);
-    if (j.is_discarded() || j.value("format", "") != "hollow-orchard.save" || j.value("version", 0) > kSaveVersion) {
-        SD_WARN("Hollow Orchard: the save at {} can't be read; starting a new game", savePath());
-        return false;
-    }
+    const std::string path = savePath();
+    std::error_code ec;
+    if (!std::filesystem::exists(fsPath(path), ec)) return false;
     try {
-        const json& trees = j.at("trees");
-        if (trees.size() != m_trees.size()) {
-            SD_WARN("Hollow Orchard: the save has {} trees, the hill has {}; starting a new game", trees.size(), m_trees.size());
-            return false;
-        }
-        m_cal.day = j.at("day").get<int>();
-        m_cal.seconds = j.at("seconds").get<float>();
-        m_flags = j.at("flags").get<std::vector<std::string>>();
-        m_rng.state = j.value("rng", m_rng.state);
+        std::ifstream in(fsPath(path), std::ios::binary);
+        if (!in) throw std::runtime_error("it can't be opened");
+        const json j = json::parse(in);
+        in.close(); // Windows won't move an open file aside
+        if (j.value("format", "") != "hollow-orchard.save") throw std::runtime_error("not a Hollow Orchard save");
+        if (j.value("version", 0) > kSaveVersion) throw std::runtime_error("from a newer version of the game");
+
+        // Read everything first and change the scene after, so a bad save leaves it alone.
+        const json& tj = j.at("trees");
+        if (tj.size() != m_trees.size()) throw std::runtime_error("it has " + std::to_string(tj.size()) + " trees, the hill has " + std::to_string(m_trees.size()));
+        std::vector<Tree> trees;
+        for (size_t i = 0; i < m_trees.size(); ++i) treeFromJson(tj.at(i), trees.emplace_back(m_trees[i].tree));
+        Calendar cal;
+        cal.day = j.at("day").get<int>();
+        if (cal.day < 0 || cal.day >= kTotalDays) throw std::runtime_error("a day outside the calendar");
+        cal.seconds = j.at("seconds").get<float>();
+        auto flags = j.at("flags").get<std::vector<std::string>>();
+        const uint32_t rng = j.value("rng", m_rng.state);
         const json& p = j.at("player");
-        const json& feet = p.at("feet");
-        if (m_body) m_body->setFeet({feet.at(0).get<float>(), feet.at(1).get<float>() + 0.05f, feet.at(2).get<float>()});
-        m_yaw = p.at("yaw").get<float>();
-        m_pitch = p.at("pitch").get<float>();
-        m_tool = static_cast<Tool>(p.at("tool").get<int>());
-        m_hasShears = p.at("shears").get<bool>();
-        m_hasCan = p.at("can").get<bool>();
-        m_canWater = p.at("canWater").get<float>();
-        m_basket = p.at("basket").get<int>();
-        m_crates = p.at("crates").get<int>();
-        m_picked = p.at("picked").get<std::array<int, 3>>();
+        const json& f = p.at("feet");
+        const vec3 feet{f.at(0).get<float>(), f.at(1).get<float>() + 0.05f, f.at(2).get<float>()};
+        const float yaw = p.at("yaw").get<float>(), pitch = p.at("pitch").get<float>();
+        const Tool tool = static_cast<Tool>(p.at("tool").get<int>());
+        const bool shears = p.at("shears").get<bool>(), can = p.at("can").get<bool>();
+        const float canWater = p.at("canWater").get<float>();
+        const int basket = p.at("basket").get<int>(), crates = p.at("crates").get<int>();
+        const auto picked = p.at("picked").get<std::array<int, 3>>();
         const json& b = j.at("burr");
-        m_burrPos = {b.at(0).get<float>(), b.at(1).get<float>(), b.at(2).get<float>()};
+        const vec3 burr{b.at(0).get<float>(), b.at(1).get<float>(), b.at(2).get<float>()};
+        std::vector<AlmanacEntry> almanac;
+        for (const json& e : j.at("almanac")) almanac.push_back({e.at("day").get<int>(), e.at("text").get<std::string>(), e.at("sketch").get<bool>()});
+
+        m_cal = cal;
+        m_flags = std::move(flags);
+        m_rng.state = rng;
+        if (m_body) m_body->setFeet(feet);
+        m_eyeSettled = false;
+        m_yaw = yaw;
+        m_pitch = pitch;
+        m_tool = tool;
+        m_hasShears = shears;
+        m_hasCan = can;
+        m_canWater = canWater;
+        m_basket = basket;
+        m_crates = crates;
+        m_picked = picked;
+        m_burrPos = burr;
         for (size_t i = 0; i < trees.size(); ++i) {
-            const json& tj = trees[i];
-            Tree& t = m_trees[i].tree;
-            t.variety = tj.at("variety").get<int>();
-            t.age = tj.at("age").get<float>();
-            t.health = tj.at("health").get<float>();
-            t.water = tj.at("water").get<float>();
-            t.vigour = tj.at("vigour").get<float>();
-            t.buds = tj.at("buds").get<int>();
-            t.soil = tj.at("soil").get<int>();
-            t.seed = tj.at("seed").get<uint32_t>();
-            t.fruitSize = tj.at("fruitSize").get<float>();
-            t.cutThisYear = tj.at("cut").get<float>();
-            t.woodAtYearStart = tj.at("woodStart").get<float>();
-            t.resting = tj.at("resting").get<bool>();
-            t.limbs.clear();
-            for (const json& l : tj.at("limbs")) t.limbs.push_back(limbFromJson(l));
-            t.fruit.clear();
-            for (const json& f : tj.at("fruit")) t.fruit.push_back({f.at(0).get<int>(), f.at(1).get<float>(), f.at(2).get<float>(), f.at(3).get<int>() != 0});
-            updateGeometry(t);
-            t.structure = evaluateStructure(t).score;
+            m_trees[i].tree = std::move(trees[i]);
             m_trees[i].meshDirty = true;
         }
-        m_almanac.clear();
-        for (const json& e : j.at("almanac")) m_almanac.push_back({e.at("day").get<int>(), e.at("text").get<std::string>(), e.at("sketch").get<bool>()});
+        m_almanac = std::move(almanac);
     } catch (const std::exception& e) {
-        SD_WARN("Hollow Orchard: the save is damaged ({}); starting a new game", e.what());
+        SD_WARN("Hollow Orchard: the save at {} can't be read ({}); starting a new game", path, e.what());
+        keepUnreadable(path);
         return false;
     }
     if (m_hasShears) setShown(m_doorShears, false);
