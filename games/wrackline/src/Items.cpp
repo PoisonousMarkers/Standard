@@ -7,16 +7,16 @@ namespace wl {
 
 namespace {
 
-constexpr const char* kKeys[] = {"scrap", "part", "mod", "power", "goods", "plan", "page"};
-constexpr const char* kNames[] = {"Scrap", "Part", "Gun mod", "Power", "Goods", "Plan", "Ledger page"};
+constexpr const char* kKeys[] = {"scrap", "part", "mod", "power", "goods", "plan", "page", "gun", "ammo", "aid", "gadget", "tool", "key", "pack", "wear"};
+constexpr const char* kNames[] = {"Scrap", "Part", "Gun mod", "Power", "Goods", "Plan", "Ledger page", "Gun", "Ammunition", "Aid", "Gadget", "Tool", "Key", "Pack", "Clothing"};
 static_assert(std::size(kKeys) == static_cast<size_t>(ItemKind::Count) && std::size(kNames) == std::size(kKeys));
 
 [[noreturn]] void wrong(const std::string& what) { throw std::runtime_error(what); }
 
 ItemKind kindOf(const std::string& key) {
-    for (size_t i = 0; i < std::size(kKeys); ++i)
-        if (key == kKeys[i]) return static_cast<ItemKind>(i);
-    wrong("there is no kind \"" + key + "\"");
+    ItemKind k;
+    if (!kindFrom(key, k)) wrong("there is no kind \"" + key + "\"");
+    return k;
 }
 
 // Runs `read` on the parsed text; anything it throws becomes the error.
@@ -39,6 +39,15 @@ void checkMachines(const std::vector<ItemDef>& items, const std::map<std::string
 } // namespace
 
 const char* kindName(ItemKind k) { return kNames[static_cast<size_t>(k)]; }
+const char* kindKey(ItemKind k) { return kKeys[static_cast<size_t>(k)]; }
+bool kindFrom(const std::string& key, ItemKind& out) {
+    for (size_t i = 0; i < std::size(kKeys); ++i)
+        if (key == kKeys[i]) {
+            out = static_cast<ItemKind>(i);
+            return true;
+        }
+    return false;
+}
 
 const ItemDef* LootData::find(const std::string& id) const {
     for (const ItemDef& d : items)
@@ -49,6 +58,12 @@ const ItemDef* LootData::find(const std::string& id) const {
 float LootData::kg(const std::string& id) const {
     const ItemDef* d = find(id);
     return d ? d->kg : 0.0f;
+}
+
+const ItemDef* LootData::ammoFor(const std::string& gun) const {
+    for (const ItemDef& d : items)
+        if (d.kind == ItemKind::Ammo && d.gun == gun) return &d;
+    return nullptr;
 }
 
 bool LootData::parseItems(const std::string& text, std::string* error) {
@@ -67,7 +82,18 @@ bool LootData::parseItems(const std::string& text, std::string* error) {
             }
             d.inCases = i.value("cases", false);
             d.bulky = i.value("bulky", false);
+            d.gun = i.value("gun", std::string());
+            d.part = i.value("part", std::string());
+            d.fittedKg = i.value("fitted", 0.0f);
+            d.slots = i.value("slots", 0);
+            d.most = i.value("most", 0.0f);
+            d.gain = i.value("gain", std::string());
+            d.cost = i.value("cost", std::string());
             if (d.id.empty()) wrong("an item has no id");
+            if ((d.kind == ItemKind::Mod || d.kind == ItemKind::Ammo) && d.gun.empty()) wrong(d.id + " is for no gun");
+            if ((d.kind == ItemKind::Mod || d.kind == ItemKind::Wear) && d.part.empty()) wrong(d.id + " does not say where it goes: \"part\"");
+            if (d.kind == ItemKind::Pack && (d.slots < 1 || d.slots > 25 || d.most <= 0.0f)) wrong(d.id + " needs 1 to 25 \"slots\" and a \"most\" in kg");
+            if (d.kind == ItemKind::Gun && d.stack != 1) wrong(d.id + " is a gun, so its stack is 1");
             if (d.kg <= 0.0f) wrong(d.id + " weighs nothing");
             if (d.stack < 1) wrong(d.id + " needs a stack of at least 1");
             if (d.foundMin < 1 || d.foundMax < d.foundMin || d.foundMax > d.stack) wrong(d.id + ": \"found\" has to lie between 1 and its stack");
@@ -75,6 +101,8 @@ bool LootData::parseItems(const std::string& text, std::string* error) {
             read.push_back(std::move(d));
         }
         if (read.empty()) wrong("there are no items");
+        for (const ItemDef& d : read)
+            if (!d.gun.empty() && std::none_of(read.begin(), read.end(), [&](const ItemDef& g) { return g.id == d.gun && g.kind == ItemKind::Gun; })) wrong(d.id + " is for \"" + d.gun + "\", which is not a gun");
         checkMachines(read, machines);
         items = std::move(read);
     });
@@ -106,6 +134,20 @@ bool LootData::parseLoot(const std::string& text, std::string* error) {
         whole("Most In A Case", r.stacksMax, r.stacksMin);
         number("Mod In A Case", r.modChance, 0.0f);
         number("Reach", r.reach, 0.5f);
+        whole("Storage Slots", r.storageSlots, 0);
+        whole("Pocket Slots", r.pocketSlots, 0);
+        number("Pocket Weight", r.pocketKg, 0.0f);
+        const std::string kit = n.value("Kit Weight", std::string("on top"));
+        if (kit == "on top") r.kitWeight = LootRules::KitWeight::OnTop;
+        else if (kit == "inside") r.kitWeight = LootRules::KitWeight::Inside;
+        else if (kit == "none") r.kitWeight = LootRules::KitWeight::None;
+        else wrong("Kit Weight is \"on top\", \"inside\" or \"none\"");
+        if (j.contains("free kit"))
+            for (const Json& k : j["free kit"]) {
+                r.freeKit.push_back({k.at("item").get<std::string>(), k.value("count", 1)});
+                if (r.freeKit.back().count < 1 || std::none_of(items.begin(), items.end(), [&](const ItemDef& d) { return d.id == r.freeKit.back().item; }))
+                    wrong("the free kit has \"" + r.freeKit.back().item + "\", which is not an item");
+            }
 
         std::map<std::string, LootSite> where;
         for (const auto& [key, s] : j.at("sites").items()) {

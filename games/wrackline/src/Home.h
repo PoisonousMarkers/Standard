@@ -1,0 +1,108 @@
+#pragma once
+// What you own in High Staithe: the storage, and the kit and pack you get ready for the next raid.
+// No screen. Traders and workshops reach the storage through count, room, add, take and giveBack.
+#include "Pack.h"
+#include <functional>
+
+namespace sd {
+class SaveSystem;
+}
+
+namespace wl {
+
+class Home {
+public:
+    explicit Home(const LootData& data);
+
+    Store storage;
+    Pack pack;          // what you will take along
+    int moreRoom = 0;   // storage slots from upgrades, on top of "Storage Slots"
+    // After changing the numbers above, or the data. Never throws anything out.
+    void fit();
+    const LootData& data() const { return m_data; }
+
+    // --- By item, for traders and workshops. Only what lies in the storage, and no gun with parts on it ---
+    int count(const std::string& item) const;
+    int room(const std::string& item, int n) const;      // how many of n would go in
+    int add(const std::string& item, int n);             // up to the limit; gives how many went in
+    bool take(const std::string& item, int n);           // all n or none
+    Stack takeSlot(int slot, int n);                     // a certain gun, say, with all that is on it
+    void giveBack(Stack s);                              // always goes in, over the limit if it has to
+
+    // --- By slot, for the screen ---
+    Store* store(Where w); // null for a case
+    Stack at(const Slot& s) const;
+    // Anywhere in the storage is the same place: what goes there joins its kind. The free kit's things never go in,
+    // they are handed back. A part put on a gun is fitted, at the bench and for free.
+    int move(const Slot& from, const Slot& to, int count);
+    int moveAny(const Slot& from, Where to, int count);
+    // Where a stack goes with one press: from the storage to its place in the kit or else the pack; from you to the storage.
+    int send(const Slot& from, int count);
+    void strip(const Slot& gun);   // parts and rounds off, into the storage
+    void tidyStorage(Order order) { tidy(m_data, storage, order); }
+    void putAway();                // everything you have ready goes back
+    void freeKit();                // and the free kit in its place
+    bool hasFreeKit() const;
+    // The things you took on the last raid, as far as there are any. Gives how many kinds are missing or short.
+    int sameAgain();
+    bool canSameAgain() const { return !m_last.empty(); }
+
+    // --- Out and back ---
+    // You go out with `pack`. Everything of yours in it is marked as yours. From here on it counts as out, and the
+    // file says so: whatever happens to the game, it is either on the raid or back here, never both and never neither.
+    Pack setOut();
+    bool out() const { return m_isOut; }
+    int raid() const { return m_raid; } // number of the one you are out on, or else of the last
+    // What came home. The kit stays ready, the rest goes into the storage. False if that raid is over already.
+    bool comeBack(int raid, const Things& things);
+    // That raid never began, or its file is gone: you have what you set out with.
+    bool callOff();
+
+    Json save() const;
+    // Null starts from nothing. On a mistake it says why and changes nothing.
+    bool load(const Json& j, std::string* error = nullptr);
+
+    std::string notice; // one line for the screen
+
+private:
+    int limit() const { return m_data.rules.storageSlots > 0 ? m_data.rules.storageSlots + moreRoom : 0; } // 0: none
+    int store(Stack& s);          // up to the limit
+    int toStorage(const Slot& from, int count);
+
+    const LootData& m_data;
+    Things m_last; // what you set out with last
+    Things m_out;  // and while you are out
+    int m_raid = 0;
+    bool m_isOut = false;
+};
+
+// One file for everything you own at home, apart from a raid in progress. Each part of the game adds its
+// section; all of them load or none does. A section nobody asks for is kept as it is.
+class HomeFile {
+public:
+    struct Section {
+        std::string name;
+        std::function<Json()> save;
+        std::function<bool(const Json&, std::string*)> load; // null: a new game. False: it can't be read
+    };
+    explicit HomeFile(SaveSystem& saves, std::string slot = "home") : m_saves(saves), m_slot(std::move(slot)) {}
+    void add(Section s) { m_sections.push_back(std::move(s)); }
+    void add(Home& home); // section "home"
+
+    bool exists() const;
+    bool save(std::string* error = nullptr);
+    // False: it could not be read and everything is as before. When the file is damaged it takes the one saved
+    // before it, and says so in `error` but returns true.
+    bool load(std::string* error = nullptr);
+    bool startNew(std::string* error = nullptr); // empties every section; the file stays until you save
+
+private:
+    bool give(const Json& all, std::string* error);
+    SaveSystem& m_saves;
+    std::string m_slot;
+    std::vector<Section> m_sections;
+    Json m_unknown = Json::object();
+    bool m_locked = false; // after a failed load: saving would write over what might still be rescued
+};
+
+} // namespace wl

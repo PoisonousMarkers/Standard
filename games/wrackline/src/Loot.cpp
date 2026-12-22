@@ -9,7 +9,7 @@ namespace wl {
 
 namespace {
 
-constexpr int kCaseSlots = 8, kSaveVersion = 1;
+constexpr int kCaseSlots = 8, kSaveVersion = 2; // 1 had no kit, and no marks for what is your own
 constexpr float kLost = -30.0f; // m: fell out of the world
 const vec3 kCaseHalf(0.6f, 0.4f, 0.4f); // the loot_case of the environment brief, 1.2 x 0.8 x 0.8 m
 
@@ -47,7 +47,7 @@ Look lookOf(ItemKind k) {
 
 Loot::Loot(World& world, PhysicsWorld& physics, const Art& art, const LootData& data, Navigation* nav)
     : m_world(world), m_physics(physics), m_art(art), m_data(data), m_nav(nav) {
-    pack.fit(data.rules);
+    pack.fit(data);
 }
 
 void Loot::clearWorld() {
@@ -215,7 +215,7 @@ vec3 Loot::position(const Item& i) const { return m_world.get<Transform>(i.entit
 void Loot::spawn(Item& i, const Transform& where, const vec3& velocity) {
     const ItemDef* d = m_data.find(i.stack.item);
     const Look look = lookOf(d ? d->kind : ItemKind::Scrap);
-    const float kg = std::max(m_data.kg(i.stack.item) * static_cast<float>(i.stack.count), 0.05f);
+    const float kg = std::max(kgOf(m_data, i.stack), 0.05f);
     Transform t = where;
     t.scale = glm::max(look.size * std::cbrt(kg), vec3(0.05f));
     i.entity = m_world.create(t, d ? d->name : i.stack.item);
@@ -268,7 +268,7 @@ int Loot::machineBroke(const BrokenMachine& b) {
 void Loot::pickUp(int index) {
     Item& i = m_ground[static_cast<size_t>(index)];
     const ItemDef* d = m_data.find(i.stack.item);
-    const int before = i.stack.count, n = pack.bag.add(m_data, i.stack.item, before);
+    const int before = i.stack.count, n = pack.bag.add(m_data, i.stack);
     const std::string name = d ? d->name : i.stack.item;
     const vec3 at = position(i);
     if (n == 0) {
@@ -279,7 +279,6 @@ void Loot::pickUp(int index) {
     }
     events.push_back({LootEvent::Type::PickedUp, at});
     notice = n < before ? "Took " + std::to_string(n) + " of " + std::to_string(before) + ": " + name : name + (n > 1 ? " x" + std::to_string(n) : "");
-    i.stack.count -= n;
     if (!i.stack.empty()) return;
     m_world.destroy(i.entity);
     m_ground.erase(m_ground.begin() + index);
@@ -342,7 +341,7 @@ void Loot::stopOpening() {
 
 void Loot::step(const LootInput& in, float dt) {
     m_in = in;
-    pack.fit(m_data.rules); // the numbers can change while you play
+    pack.fit(m_data); // the numbers can change while you play
     // Nothing is lost for good to a gap in the floor.
     for (Item& i : m_ground)
         if (position(i).y < std::min(i.from.y, 0.0f) + kLost) {
@@ -392,8 +391,7 @@ void Loot::step(const LootInput& in, float dt) {
 // --- Sorting ----------------------------------------------------------------------------------
 
 Store* Loot::store(Where w, int openCase) {
-    if (w == Where::Pack) return &pack.bag;
-    if (w == Where::Pouch) return &pack.pouch;
+    if (w != Where::Case) return pack.store(w);
     if (!nearCase(openCase) || m_cases[static_cast<size_t>(openCase)].sealed) return nullptr;
     return &m_cases[static_cast<size_t>(openCase)].holds;
 }
@@ -409,23 +407,7 @@ int Loot::move(const Slot& from, const Slot& to, int count, int openCase) {
     const Stack s = at(from, openCase);
     const int n = wl::move(m_data, *a, from.index, *b, to.index, count);
     if (n > 0 || s.empty()) return n;
-    // Why not, for the screen.
-    const ItemDef* d = m_data.find(s.item);
-    if (!d) return 0;
-    const Stack there = at(to, openCase);
-    const bool swap = !there.empty() && there.item != s.item;
-    const ItemDef* e = swap ? m_data.find(there.item) : nullptr;
-    const auto tooBig = [](const Store& into, const ItemDef& what, int many) {
-        return into.smallOnly && (what.bulky || (into.mostSlotKg > 0.0f && what.kg * static_cast<float>(many) > into.mostSlotKg + 1.0e-3f));
-    };
-    if (tooBig(*b, *d, 1)) notice = "Too big for the dry pouch: " + d->name;
-    else if (swap && count < s.count) notice = "That slot is taken";
-    else if (e && tooBig(*a, *e, there.count)) notice = "Too big for the dry pouch: " + e->name;
-    else if (swap && (!e || tooBig(*b, *d, s.count) || a == b)) notice = "These two can't change places";
-    else if (!there.empty() && !swap && (there.count >= d->stack || tooBig(*b, *d, there.count + 1))) notice = "That stack is full";
-    else if (to.where == Where::Pack && from.where != Where::Pack) notice = "Too heavy for the pack: " + d->name;
-    else if (e && from.where == Where::Pack) notice = "Too heavy for the pack: " + e->name;
-    else notice = "These two can't change places";
+    notice = whyNot(m_data, *a, from.index, *b, to.index, count);
     return 0;
 }
 
@@ -436,7 +418,7 @@ int Loot::moveAny(const Slot& from, Where to, int count, int openCase) {
     const int n = wl::moveAny(m_data, *a, from.index, *b, count);
     if (n == 0 && !s.empty()) {
         const ItemDef* d = m_data.find(s.item);
-        notice = std::string(to == Where::Pouch ? "Does not fit the dry pouch: " : to == Where::Pack ? "No room in the pack: " : "No room in there: ") + (d ? d->name : s.item);
+        notice = std::string(to == Where::Kit ? "No free place for: " : to == Where::Pouch ? "Does not fit the dry pouch: " : to == Where::Pack ? "No room in the pack: " : "No room in there: ") + (d ? d->name : s.item);
     }
     return n;
 }
@@ -464,11 +446,17 @@ Json Loot::save() const {
     j["seed"] = m_seed;
     j["pack"] = pack.bag.save();
     j["pouch"] = pack.pouch.save();
+    j["kit"] = pack.kit.save();
+    j["worn"] = pack.worn;
     j["machines"] = m_broken;
     Json& ground = j["ground"] = Json::array();
     for (const Item& i : m_ground) {
         const Transform& t = m_world.get<Transform>(i.entity);
-        ground.push_back({{"item", i.stack.item}, {"count", i.stack.count}, {"at", write(t.position)}, {"turn", write(t.rotation)}, {"from", write(i.from)}});
+        Json g = toJson(i.stack);
+        g["at"] = write(t.position);
+        g["turn"] = write(t.rotation);
+        g["from"] = write(i.from);
+        ground.push_back(std::move(g));
     }
     Json& cases = j["cases"] = Json::array();
     for (const Case& c : m_cases)
@@ -489,20 +477,26 @@ bool Loot::load(const Json& j, std::string* error) {
     u64 seed = 0;
     int lost = 0;
     try {
-        if (j.at("version").get<int>() != kSaveVersion) throw std::runtime_error("it is from another version");
+        const int version = j.at("version").get<int>();
+        if (version < 1 || version > kSaveVersion) throw std::runtime_error("it is from another version");
         seed = j.at("seed").get<u64>();
         broken = j.at("machines").get<std::vector<std::string>>();
-        read.fit(m_data.rules);
+        read.moreSlots = pack.moreSlots;
+        read.moreKg = pack.moreKg;
+        if (version > 1) {
+            read.worn = j.at("worn").get<bool>();
+            read.kit.load(j.at("kit"), m_data, lost);
+            if (read.kit.slots.size() != Pack::kKitSlots) throw std::runtime_error("the kit has an odd size");
+        }
+        read.fit(m_data);
         read.bag.load(j.at("pack"), m_data, lost);
         read.pouch.load(j.at("pouch"), m_data, lost);
         for (const Json& g : j.at("ground")) {
             Lying l;
-            l.item.stack = {g.at("item").get<std::string>(), g.at("count").get<int>()};
+            l.item.stack = stackFrom(g, m_data, lost);
             l.item.from = readVec(g.at("from"));
             l.where = Transform{readVec(g.at("at")), readQuat(g.at("turn"))};
-            if (l.item.stack.count < 1 || l.item.stack.count > 9999) throw std::runtime_error("a count is out of range");
-            if (m_data.find(l.item.stack.item)) ground.push_back(std::move(l));
-            else ++lost;
+            if (!l.item.stack.empty()) ground.push_back(std::move(l));
         }
         for (const Json& s : j.at("cases")) {
             Case c;

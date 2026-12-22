@@ -7,8 +7,10 @@
 
 namespace wl {
 
-enum class ItemKind { Scrap, Part, Mod, Power, Goods, Plan, Page, Count };
+enum class ItemKind { Scrap, Part, Mod, Power, Goods, Plan, Page, Gun, Ammo, Aid, Gadget, Tool, Key, Pack, Wear, Count };
 const char* kindName(ItemKind k); // for the screen
+const char* kindKey(ItemKind k);  // as in items.json: "scrap"
+bool kindFrom(const std::string& key, ItemKind& out); // false: there is no such kind
 
 struct ItemDef {
     std::string id, name;
@@ -18,6 +20,13 @@ struct ItemDef {
     int foundMin = 1, foundMax = 1; // how many turn up together
     bool inCases = false;
     bool bulky = false;            // never fits the dry pouch
+
+    std::string gun;               // Mod and Ammo: the gun it is for
+    std::string part;              // Mod: its place on the gun, "barrel"; Wear: on the body, "vest"
+    float fittedKg = 0.0f;         // Mod: what the gun gains by having it instead of its own part
+    int slots = 0;                 // Pack: how much it takes
+    float most = 0.0f;             // Pack: kg
+    std::string gain, cost;        // for the screen, when no number says it
 };
 
 struct LootRules {
@@ -30,6 +39,12 @@ struct LootRules {
     int stacksMin = 2, stacksMax = 4; // in a case, without the mod
     float modChance = 0.33f;
     float reach = 1.9f;            // m
+    int storageSlots = 0;          // at home; 0: as many as it takes
+    int pocketSlots = 4;           // when you wear no pack
+    float pocketKg = 10.0f;
+    enum class KitWeight { OnTop, Inside, None } kitWeight = KitWeight::OnTop; // how what you wear counts
+    struct KitItem { std::string item; int count = 1; };
+    std::vector<KitItem> freeKit;
 };
 
 struct LootSite {
@@ -51,6 +66,7 @@ struct LootData {
 
     const ItemDef* find(const std::string& id) const;
     float kg(const std::string& id) const; // 0 for something unknown
+    const ItemDef* ammoFor(const std::string& gun) const; // the first there is
 
     // Both leave everything as it was and say why when the text has a mistake.
     // Items first: loot.json names them.

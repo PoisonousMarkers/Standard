@@ -87,12 +87,8 @@ public:
 
     // --- The hands ---
     Pack pack;
-    enum class Where { Pack, Pouch, Case };
-    struct Slot {
-        Where where = Where::Pack;
-        int index = 0;
-        friend bool operator==(const Slot&, const Slot&) = default;
-    };
+    using Where = wl::Where; // Storage is at home, never here
+    using Slot = wl::Slot;
     Store* store(Where w, int openCase); // null when that case can't be reached into
     Stack at(const Slot& s, int openCase);
     int move(const Slot& from, const Slot& to, int count, int openCase);
