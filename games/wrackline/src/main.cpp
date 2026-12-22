@@ -129,7 +129,7 @@ int main(int argc, char** argv) {
         }
     }
     // Counted frames last a sixtieth of a second each, however slow they are drawn. The reel and the self-test end by themselves.
-    if (!reel.empty() || ((loot.on || storage) && opt.selftest)) cfg.maxFrames = 1 << 30;
+    if (!reel.empty() || (opt.selftest && !raid && !tide)) cfg.maxFrames = 1 << 30;
     if (loot.on && opt.area < 0) opt.area = 0;   // straight into the yard
     if ((loot.on && loot.shot > 0) || loot.storageShot > 0) opt.shot = 0; // as for any screenshot: the same every time, and no mouse
     cfg.assetsFolder = "wrackline_assets"; // bin/ is shared by every app

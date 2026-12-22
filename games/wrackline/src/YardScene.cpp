@@ -418,7 +418,7 @@ void YardScene::update(float dt) {
     m_hadFocus = focus;
     const bool escape = left || in.pressed(SDL_SCANCODE_ESCAPE) || in.pressed(SDL_GAMEPAD_BUTTON_START);
     if (escape && !menuOpen()) openMenu(false);
-    if (in.pressed(SDL_SCANCODE_G) || (padBench() && !menuOpen() && in.pressed(SDL_GAMEPAD_BUTTON_DPAD_LEFT))) {
+    if (!keysTaken() && (in.pressed(SDL_SCANCODE_G) || (padBench() && !menuOpen() && in.pressed(SDL_GAMEPAD_BUTTON_DPAD_LEFT)))) {
         if (m_bench.visible()) closeMenus();
         else if (!menuOpen()) openBench();
     }

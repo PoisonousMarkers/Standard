@@ -36,6 +36,7 @@ public:
     bool wantsMouse() const override { return YardScene::wantsMouse() && !m_screen.visible(); }
 
 private:
+    bool keysTaken() const override { return m_screen.visible(); } // G drops a stack there
     void selftestStep() override;
     void read();      // once a frame: what the pack changes about the devices
     void busyHands(); // before each step: what you can't do with the pack open or a hand on a case

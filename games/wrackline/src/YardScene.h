@@ -59,6 +59,7 @@ protected: // for scenes that add to this one
     bool menuOpen() const { return m_mainMenu.visible() || m_pauseMenu.visible() || m_bench.visible(); }
     void draw(float alpha, float dt); // figure, tracers, camera
     void updateHud(float dt);
+    virtual bool keysTaken() const { return false; } // something else is open and has the letters: no gun bench over it
     vec2 toScreen(const vec3& p) const;
     void stage();       // --shot
     void stageStep();   // the ones with gadgets go on

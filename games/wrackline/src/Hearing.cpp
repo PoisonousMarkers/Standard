@@ -14,7 +14,7 @@ float flatDistance(const vec3& a, const vec3& b) { return glm::length(vec2(a.x -
 bool reaches(const Noise& n, const Robot& r) { return glm::length(n.position - r.position()) < n.radius; }
 bool heavy(const Robot& r) { return r.kind() == RobotKind::Bulwark; }
 bool calm(const Robot& r) { return r.mood() == Mood::Working || r.mood() == Mood::Curious; }
-bool yours(Sound s) { return s == Sound::Body || s == Sound::Gunfire || s == Sound::Blast; }
+bool yours(Sound s) { return s == Sound::Body || s == Sound::Gunfire || s == Sound::Blast || s == Sound::SupplyCase; }
 bool byItself(Sound s) { return s == Sound::Body || s == Sound::Gunfire; } // the robots' own code minds these
 bool holds(const std::vector<int>& ids, int id) { return std::find(ids.begin(), ids.end(), id) != ids.end(); }
 
