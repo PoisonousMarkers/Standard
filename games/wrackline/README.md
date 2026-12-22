@@ -84,8 +84,10 @@ under it means it crashed or was stopped from outside.
 | `--size W H` | window size |
 | `--panel` | start with the slider panel open |
 | `--loot` | the yard with loot in it, see below. `--seed N` decides the cases (1 if left out) |
-| `--loot-shot N` | a staged moment of that for screenshots, 1 to 6 |
-| `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot`: the loot's own run) |
+| `--loot-shot N` | a staged moment of that for screenshots, 1 to 7 |
+| `--storage` | what you own at home and what you take along, see below |
+| `--storage-shot N` | a staged moment of that for screenshots, 1 to 3 |
+| `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot` or `--storage`: that part's own run) |
 
 ## Loot, the pack and supply cases (`--loot`)
 
@@ -98,7 +100,7 @@ The movement and shooting test without `--loot` has none of this, and no weight 
 | Open or close the pack | Tab | View |
 | In the pack: take and place a stack | click, drag, or arrows and Enter | stick or D-pad, A |
 | half of it | right click or F | X |
-| to or from the case, or the pouch | E | RB |
+| to or from the case, or else its place on you or the pouch | E | RB |
 | drop it on the ground | G, or drag it off the panels | Y |
 | put back, close | Esc | B |
 | Save the loot, load it | F6, F7 | |
@@ -107,6 +109,26 @@ The movement and shooting test without `--loot` has none of this, and no weight 
 
 The game goes on behind the pack, and you can walk with W A S D. Items are in `assets/data/items.json`, the
 limits, the cases' places and what is in them in `assets/data/loot.json`; both apply while the game runs.
+
+## What you own, and what you take along (`--storage`)
+
+Your storage on the left, what you wear and hold in the middle, the pack and the dry pouch on the right. It starts
+with sample things. **Set out to the yard** takes the kit into the loot yard, which stands in for a raid: F10 there
+brings you home with everything, and going down leaves you only what is in the pouch.
+
+| | Keyboard and mouse | Gamepad |
+|---|---|---|
+| Take and place a stack | click, drag, or arrows and Enter | stick or D-pad, A |
+| half of it | right click or F | X |
+| to its place in the kit or the pack, or back | E | RB |
+| put a part on a gun | place it on the gun | the same |
+| take all parts off a gun | R | Y |
+| all, guns, gear, salvage, goods, papers | 1 to 6 | LB for the next |
+| put back, close | Esc | B |
+| start over with sample things | F8 | |
+
+It is saved after every change, in `storage-test.save` in the player's folder. The guns you fire in the yard are
+still the test's own, whatever you packed.
 
 ## How it is built
 
@@ -118,10 +140,13 @@ limits, the cases' places and what is in them in `assets/data/loot.json`; both a
 - `Sim`: all of that together, without a screen. The tests run it.
 - `Items`, `Pack`, `Loot`: what can be carried, the slots, and the things in the world, without a screen.
   `PackScreen` shows them, and `LootScene` adds them to the yard for `--loot`.
+- `Home`: the storage, the kit you get ready, going out and coming back; and `HomeFile`, one file with a section for
+  each part of the game at home. `Compare`: two things side by side in numbers. `StorageScreen` shows it,
+  `StorageScene` runs it for `--storage`, and `ItemUi` is the look of a slot on every screen.
 - `YardScene`: devices in, picture and sound out, with `PlayerModel`, `Effects`, `Sounds`, `Hud` and `Menu`.
 
 The dot is honest: a shot looks along the camera first, then flies from the muzzle to that point as a real
 bullet with speed and drop. If something close is in the gun's way, an amber cross shows what it will hit.
 
-`ctest -R wrackline` runs the unit tests; `gameplay: wrackline` and `gameplay: wrackline_loot` are the self-tests
-(need `SD_RENDER_TESTS`).
+`ctest -R wrackline` runs the unit tests; `gameplay: wrackline`, `gameplay: wrackline_loot` and
+`gameplay: wrackline_storage` are the self-tests (need `SD_RENDER_TESTS`).

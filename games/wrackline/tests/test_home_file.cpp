@@ -140,3 +140,56 @@ TEST_CASE("home file: a crash while out leaves things in one place") {
     CHECK(b.home.comeBack(b.home.raid(), a.home.pack.all())); // lost it all
     CHECK(b.home.pack.empty());
 }
+
+TEST_CASE("home file: a failed load leaves even what the data no longer knows") {
+    Disk d("undo");
+    {
+        Game a(d);
+        REQUIRE(a.file.save());
+        SaveData broken;
+        REQUIRE(a.saves.read("home", broken));
+        SUBCASE("home itself") { broken.game["sections"]["home"]["storage"] = 5; }
+        SUBCASE("the section after it") { broken.game["sections"]["market"] = Json{{"coins", 3}}; }
+        REQUIRE(a.saves.write("home", broken));
+    }
+    Game b(d);
+    b.home.add("bolts", 3);
+    b.home.pack.kit.slots[Pack::kPack] = {"pack", 1};
+    b.home.fit();
+    for (int i = 0; i < 9; ++i) b.home.pack.bag.slots[static_cast<size_t>(i)] = {"shell_plate", 1};
+    b.home.pack.kit.slots[Pack::kPack] = {}; // far over what the pockets take
+    b.home.fit();
+    std::erase_if(d.data.items, [](const auto& i) { return i.id == "bolts"; });
+    CHECK_FALSE(b.file.load());
+    CHECK(b.home.storage.count("bolts") == 3);
+    CHECK(b.home.pack.bag.count("shell_plate") == 9);
+}
+
+TEST_CASE("home file: it carries the game's version, and a backup alone counts") {
+    Disk d("version");
+    Game a(d);
+    a.saves.setGameVersion(2, 1);
+    a.home.add("bolts", 3);
+    REQUIRE(a.file.save());
+    REQUIRE(a.file.load());
+    REQUIRE(a.file.save());
+    fs::remove(a.saves.pathOf("home"));
+    CHECK(a.file.exists());
+    Game b(d);
+    b.saves.setGameVersion(2, 1);
+    REQUIRE(b.file.load());
+    CHECK(b.home.count("bolts") == 3);
+}
+
+TEST_CASE("home: the raid's number stays one that can be read again") {
+    const LootData d = shippedLoot();
+    Home h(d);
+    Json j = h.save();
+    j["raid"] = 2147483647;
+    CHECK_FALSE(h.load(j));
+    j["raid"] = 1000000000;
+    REQUIRE(h.load(j));
+    h.setOut();
+    CHECK(h.raid() > 0);
+    CHECK(h.load(h.save()));
+}

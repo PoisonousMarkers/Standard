@@ -6,10 +6,22 @@
 
 namespace wl {
 
+// A raid you set out on from home, and what comes back of it.
+struct Trip {
+    int raid = 0;     // home's number for it
+    Pack pack;        // what you set out with
+    Things home;      // filled at the end
+    bool gotOut = false;
+};
+
 struct LootOptions {
     bool on = false;
     u64 seed = 1;  // decides the cases
-    int shot = 0;  // a staged moment for screenshots, 1..6
+    int shot = 0;  // a staged moment for screenshots, 1..7
+    std::shared_ptr<Trip> trip; // null: just the yard, with an empty pack
+    int storageShot = 0; // the same for the storage, 1..3
+    // The storage's self-test goes through several scenes: how far it is, a number to compare, and what went wrong.
+    int part = 0, count = 0, failures = 0;
 };
 
 class LootScene : public YardScene {
@@ -30,6 +42,8 @@ private:
     void openPack(int caseIndex);
     void closePack(); // and back to the game
     void newRaid(u64 seed);
+    void endTrip(bool gotOut);
+    void tripSelftest();
     void fakeWreck(); // a stand-in for a robot coming apart
     void hud();
     void stageLoot();
@@ -50,6 +64,8 @@ private:
     float m_padHold = 0.0f;
     bool m_stagedUse = false;
     int m_wrecks = 0;
+    float m_downFor = 0.0f; // s
+    bool m_down = false, m_tripOver = false;
 
     // self-test
     Json m_saved;

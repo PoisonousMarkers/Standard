@@ -142,10 +142,11 @@ void SlotBox::show(const LootData& data, const Stack& s, int out, const std::str
     if (left > 0) shown.count = left;
     std::string count = some && (left > 1 || (out > 0 && left > 0)) ? "x" + std::to_string(left) : "";
     if (some && !s.mods.empty()) count = "+" + std::to_string(s.mods.size()); // parts; their names are in the text beside
-    else if (some && s.free == s.count) count += count.empty() ? "Free" : " free";
+    const bool free = some && s.free == s.count;
+    if (free && count.empty()) count = "Free";
     wl::setText(*m_name, some ? d->name : use);
     wl::setText(*m_count, count);
-    wl::setText(*m_kg, some ? kilos(kgOf(data, shown)) : "");
+    wl::setText(*m_kg, !some ? "" : free && s.count > 1 ? "Free" : kilos(kgOf(data, shown)));
     m_kind->setVisible(some);
     if (some) flat(*m_kind, kindColour(d->kind), 1.5f);
     for (const auto& c : children()) c->opacity = some ? (left > 0 ? 1.0f : 0.35f) : 0.5f;

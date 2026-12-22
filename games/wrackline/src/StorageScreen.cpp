@@ -111,6 +111,8 @@ struct StorageScreen::Impl {
     std::vector<SlotNode*> listSlots, kitSlots, packSlots, pouchSlots;
     std::vector<UiButton*> tabs;
     UiButton *orderButton = nullptr, *againButton = nullptr;
+    UiNode* corner = nullptr;
+    UiLabel* pouchLine = nullptr;
     UiLabel *stored = nullptr, *kitKg = nullptr, *packKg = nullptr, *loadLine = nullptr;
     UiLabel *itemName = nullptr, *itemLine = nullptr, *whatLine = nullptr, *haveLine = nullptr, *nowLine = nullptr;
     UiLabel *messageLine = nullptr, *hints = nullptr;
@@ -227,6 +229,9 @@ struct StorageScreen::Impl {
             held = {};
             return true;
         }
+        return leave();
+    }
+    bool leave() {
         if (!screen->closed) return false; // whoever holds this screen decides
         const auto closed = screen->closed;
         shut();
@@ -318,6 +323,12 @@ struct StorageScreen::Impl {
         nowLine->setVisible(part && !others.empty());
         if (part && !others.empty()) setText(*nowLine, "On your gun now: " + shortName(data, others[0]) + ". " + whatItDoes(data, others[0]));
 
+        // The parts' own numbers belong to the gun bench, which is not here yet.
+        if (d && d->kind == ItemKind::Gun && (!s.mods.empty() || std::any_of(others.begin(), others.end(), [](const Stack& o) { return !o.mods.empty(); }))) {
+            nowLine->setVisible(true);
+            setText(*nowLine, "Numbers without what the parts change.");
+        }
+
         const bool numbers = d && (d->kind == ItemKind::Gun || d->kind == ItemKind::Pack || !others.empty());
         table->setVisible(numbers);
         if (!numbers) return;
@@ -335,9 +346,9 @@ struct StorageScreen::Impl {
             setText(*r.cells[0], mine[f].name);
             setText(*r.cells[1], mine[f].text);
             for (size_t c = 0; c < kRivals; ++c) {
-                // The mark says how the thing you look at does against this one.
+                // The mark belongs to the number before it: is that one better than what you look at?
                 const Compared* k = c < against.size() ? &against[c][f] : nullptr;
-                setText(*r.cells[2 + c], !k || k->other.empty() ? "" : k->other + (k->verdict > 0 ? "  +" : k->verdict < 0 ? "  \u2212" : ""));
+                setText(*r.cells[2 + c], !k || k->other.empty() ? "" : k->other + (k->verdict < 0 ? "  +" : k->verdict > 0 ? "  \u2212" : ""));
             }
         }
         for (; row < rows.size(); ++row) rows[row].line->setVisible(false);
@@ -372,6 +383,8 @@ struct StorageScreen::Impl {
         if (orderButton->text() != sorted) orderButton->setText(sorted);
         againButton->setEnabled(home->canSameAgain());
 
+        setText(*pouchLine, "Small things, up to " + number("%.0f kg", data.rules.pouchSlotKg) + " in a slot. It stays yours if you go down.");
+        pouchGrid->setWidth(px(wide(std::max(static_cast<int>(pack.pouch.slots.size()), 1))));
         setText(*kitKg, kilos(pack.kit.weight(data)));
         const float kg = pack.bag.weight(data);
         setText(*packKg, number("%.1f", kg) + number(" of %.0f kg", pack.carries));
@@ -499,8 +512,10 @@ struct StorageScreen::Impl {
         UiNode& about = pouch.add<UiNode>();
         about.setWidth(fill()).setGap(3.0f);
         label(about, "Dry pouch", 23.0f, kCream, true);
-        label(about, "Small things, up to " + number("%.0f kg", home->data().rules.pouchSlotKg) + " in a slot. It stays yours if you go down.", 17.0f, kSoft);
+        pouchLine = &label(about, "", 17.0f, kSoft);
         loadLine = &label(*rightPanel, "", 19.0f, kCream);
+        corner = &rightPanel->add<UiNode>();
+        corner->setGap(10.0f).setMargin(UiEdges(0.0f, 14.0f, 0.0f, 0.0f));
 
         UiNode& foot = page->add<UiPanel>();
         foot.row().setPadding(UiEdges(kInset, 8.0f)).setGap(24.0f).setAlign(UiAlign::Center).setHeight(px(40.0f));
@@ -550,6 +565,10 @@ void StorageScreen::close() {
 }
 
 bool StorageScreen::visible() const { return m && m->open; }
+void StorageScreen::dataChanged() {
+    if (m) m->stale = true;
+}
+UiNode& StorageScreen::corner() { return *m->corner; }
 
 void StorageScreen::update(Input& in, float dt) {
     if (!visible()) return;
@@ -586,7 +605,7 @@ void StorageScreen::update(Input& in, float dt) {
     }
     const bool ready = !m->wait;
     if (close && ready) {
-        m->back();
+        m->leave(); // with something in the hand too: it stays where it was
         if (!visible()) return;
     }
     const Impl::SlotNode* at = m->current();

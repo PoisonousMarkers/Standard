@@ -23,6 +23,8 @@ struct Stack {
 };
 float kgOf(const LootData& data, const Stack& s); // fitted parts included
 
+// A whole number from a save. Throws `what` for anything else: 1.9, true, or one that is out of range.
+int wholeNumber(const Json& j, int least, int most, const char* what);
 Json toJson(const Stack& s);
 // Throws on a mistake. An item that no longer exists gives an empty stack and is counted in `lost`; so is a part on a gun.
 Stack stackFrom(const Json& j, const LootData& data, int& lost);
@@ -119,7 +121,8 @@ struct Pack {
     bool worn = false;
 
     Pack();
-    void fit(const LootRules& rules);  // sizes and limits. Never throws anything out.
+    // Sizes and limits. Never throws anything out: what is over the limit stays, without free slots beside it.
+    void fit(const LootRules& rules);
     void fit(const LootData& data);    // the same, with the pack you wear
     // More slots and kg than the pack itself has, from upgrades.
     int moreSlots = 0;
