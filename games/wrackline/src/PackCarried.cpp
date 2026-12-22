@@ -1,0 +1,87 @@
+#include "PackCarried.h"
+#include <algorithm>
+#include <nlohmann/json.hpp>
+#include <stdexcept>
+#include <utility>
+
+namespace wl {
+
+void PackCarried::clear() {
+    m_pack.clear();
+    m_pack.fit(m_data);
+}
+
+bool PackCarried::useUp(const std::string& id) { return m_pack.useUp(id); }
+
+std::optional<Things> PackCarried::read(const Json& things) const {
+    int lost = 0;
+    try {
+        Things t = thingsFrom(things, m_data, lost);
+        if (lost > 0) SD_WARN("pack: {} things of a raid no longer exist, and were left out", lost);
+        return t;
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+}
+
+Json PackCarried::add(const Json& things) {
+    const std::optional<Things> t = read(things);
+    if (!t) return things;
+    m_pack.fit(m_data);
+    const Things left = m_pack.put(m_data, *t);
+    m_pack.fit(m_data);
+    return toJson(left);
+}
+
+Json PackCarried::takeHome(Keeps keeps) {
+    return toJson(m_pack.takeHome(keeps == Keeps::All ? Keep::All : keeps == Keeps::PouchAndOwn ? Keep::PouchAndOwn : Keep::Pouch));
+}
+
+Json PackCarried::rest() {
+    const Things t = m_pack.rest();
+    m_pack.fit(m_data);
+    return toJson(t);
+}
+
+std::vector<std::string> PackCarried::describe(const Json& things) const {
+    // The same thing from two places is one line. A gun with parts is one of its own.
+    std::vector<std::pair<std::string, int>> lines;
+    const Things all = read(things).value_or(Things{});
+    for (const Thing& t : all) {
+        const auto* d = m_data.find(t.stack.item);
+        std::string name = d ? d->name : t.stack.item;
+        if (const size_t n = t.stack.mods.size()) name += ", " + std::to_string(n) + (n == 1 ? " part" : " parts");
+        const auto same = std::find_if(lines.begin(), lines.end(), [&](const auto& l) { return l.first == name; });
+        if (same == lines.end()) lines.emplace_back(std::move(name), t.stack.count);
+        else same->second += t.stack.count;
+    }
+    std::vector<std::string> out;
+    for (const auto& [name, n] : lines) out.push_back(n > 1 ? name + " x " + std::to_string(n) : name);
+    return out;
+}
+
+// By slots and not as a list, so that a pack that is over its limit comes back as it was.
+Json PackCarried::save() const { return {{"worn", m_pack.worn}, {"kit", m_pack.kit.save()}, {"pack", m_pack.bag.save()}, {"pouch", m_pack.pouch.save()}}; }
+
+bool PackCarried::load(const Json& j) {
+    Pack p;
+    p.moreSlots = m_pack.moreSlots;
+    p.moreKg = m_pack.moreKg;
+    int lost = 0;
+    try {
+        p.worn = j.at("worn").get<bool>();
+        p.kit.load(j.at("kit"), m_data, lost);
+        if (p.kit.slots.size() != Pack::kKitSlots) return false;
+        p.fit(m_data);
+        p.bag.load(j.at("pack"), m_data, lost);
+        p.pouch.load(j.at("pouch"), m_data, lost);
+    } catch (const std::exception&) {
+        return false;
+    }
+    if (lost > 0) SD_WARN("pack: {} saved things no longer exist, and were left out", lost);
+    p.fit(m_data);
+    m_pack = std::move(p);
+    return true;
+}
+
+} // namespace wl

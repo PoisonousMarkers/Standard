@@ -340,7 +340,7 @@ void TideScene::fixedUpdate(float dt) {
     move.pitch = m_pitch;
     const MotorEvents ev = m_motor->step(move, Footing{m_drill.clock().water(), false}, 0.0f, false, dt);
     if (ev.landed) m_rig.landed(ev.landSpeed, m_tuning.camera);
-    m_rig.step(*m_motor, 0.0f, m_tuning.camera, dt);
+    m_rig.step(physics(), *m_motor, 0.0f, m_yaw, m_pitch, m_tuning, dt);
     if (m_motor->feet().y < TideChart::kLow - 5.0f) walkTo(TideGround::home(), math::kPi); // over the edge of the map
 }
 

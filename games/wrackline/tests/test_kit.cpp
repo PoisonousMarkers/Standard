@@ -576,7 +576,7 @@ TEST_CASE("comparing: the numbers are the ones the game shoots with, and each ha
     const std::vector<Compared> odd = compare(facts(d, t, stack("sprat", 1)), facts(d, t, stack("halyard", 1))); // no numbers for it yet
     CHECK(odd.back().text.empty());
     CHECK_FALSE(odd.back().other.empty());
-    CHECK(compare({}, {}).empty());
+    CHECK(compare(std::vector<Fact>{}, std::vector<Fact>{}).empty());
 }
 
 TEST_CASE("comparing: against what you take along, the same kind first") {
