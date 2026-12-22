@@ -463,8 +463,8 @@ void Sim::tryGadgets() {
     m_gadgetsOn = true;
     m_hearing.setRules(true);
     const float north = 0.0f, east = -0.5f * math::kPi, south = math::kPi, west = 0.5f * math::kPi;
-    m_distractions.build(m_world, *m_context.art,
-                         {{BreakKind::Crate, {-36.0f, 0, 1.2f}, north}, {BreakKind::Crate, {-31.0f, 0, -27.2f}, south}, {BreakKind::Cable, {-22.6f, 0, -5.5f}, east},
+    m_distractions.build(m_world, m_physics, *m_context.art,
+                         {{BreakKind::Crate, {-40.0f, 0, 1.2f}, north}, {BreakKind::Crate, {-31.0f, 0, -27.2f}, south}, {BreakKind::Cable, {-22.6f, 0, -5.5f}, east},
                           {BreakKind::Crate, {35.0f, 0, 9.2f}, north}, {BreakKind::Crate, {21.0f, 0, -29.2f}, south}, {BreakKind::Cable, {57.4f, 0, -17.0f}, east},
                           {BreakKind::Cable, {18.6f, 0, -20.0f}, west}});
     m_physics.sync();
@@ -506,7 +506,7 @@ void Sim::stepGadgets(float dt) {
         case GadgetEvent::Placed: emit(Fx::LimpetPlace, t.position, t.normal); break;
         case GadgetEvent::Tick: emit(Fx::LimpetTick, t.position, t.normal); break;
         case GadgetEvent::Blast: blast(t); break;
-        case GadgetEvent::None: notice = std::string("No ") + gadgetName(t.kind) + " left"; break;
+        case GadgetEvent::None: notice = std::string(gadgetName(t.kind)) + ": none left"; break;
         case GadgetEvent::OutOfReach: notice = "Nothing in reach to stick it to"; break;
         }
     }

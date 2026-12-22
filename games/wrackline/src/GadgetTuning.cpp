@@ -49,6 +49,8 @@ const ComponentInfo& gadgetsInfo() {
             .field("Limpet Reach", &G::limpetReach, range(0.5f, 6, 0.1f, "Placeholder. m"))
             .field("Throw Speed", &G::throwSpeed, range(2, 40, 0.1f, "Placeholder. m/s"))
             .field("Throw Lift", &G::throwLift, range(0, 45, 0.5f, "Placeholder. Degrees above where you look"))
+            .field("Throw Carries", &G::throwCarry, range(0, 1, 0.05f, "Placeholder. Share of your own speed a throw takes with it"))
+            .field("Throw Bounces", &G::throwBounce, range(0, 0.9f, 0.01f, "Placeholder. Share of its speed it comes back with"))
             .field("Hands Busy", &G::handTime, range(0, 2, 0.01f, "Placeholder. s until the gun is up again"))
             .field("Bells", &G::bells, range(0, 20, 1, "Placeholder. At the start"))
             .field("Fog Pots", &G::fogPots, range(0, 20, 1, "Placeholder. At the start"))

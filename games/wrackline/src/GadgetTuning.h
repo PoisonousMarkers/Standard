@@ -32,6 +32,8 @@ struct GadgetTuning {
     float limpetReach = 2.0f;    // placeholder: m from your chest
     float throwSpeed = 16.0f;    // placeholder: m/s
     float throwLift = 10.0f;     // placeholder: degrees above where you look
+    float throwCarry = 0.5f;     // placeholder: share of your own speed along the ground a throw takes with it
+    float throwBounce = 0.35f;   // placeholder: share of its speed it comes back with from what it hits
     float handTime = 0.35f;      // placeholder: s until the gun is up again
     int bells = 2, fogPots = 2, limpets = 2; // placeholders: at the start
     int most = 3;                // placeholder: of each
