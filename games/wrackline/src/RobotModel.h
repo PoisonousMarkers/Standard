@@ -7,6 +7,10 @@
 namespace wl {
 using namespace sd;
 
+// A tile cut in two (Art::cutSideTiles): the halves are pieces of the model too, named after the
+// tile and hidden until it breaks.
+inline constexpr std::string_view kUpperHalf = " upper", kLowerHalf = " lower";
+
 // On a robot's root. The model's root bone is that entity.
 struct RobotModel {
     ModelRef model;
@@ -22,6 +26,7 @@ struct RobotModel {
     void set(ModelRef m);
     void bind(std::string_view bone, Entity node);
     void hide(std::string_view piece);
+    void show(std::string_view piece);
     // Only the materials of the piece that glow in the file.
     void glow(std::string_view piece, const vec3& colour, float power);
     std::vector<int> partsOf(std::string_view piece) const;

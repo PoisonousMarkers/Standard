@@ -2,6 +2,9 @@
 // it, and what bullets hit lies on what you see.
 #include "Fight.h"
 #include "Skeletons.h"
+#include <array>
+#include <cmath>
+#include <map>
 
 using namespace wl;
 
@@ -236,4 +239,127 @@ TEST_CASE("a Bulwark model without tiles on the turret's front has none to shoot
     CHECK(f.robot->tilesLeft() == 10); // one tile a side: it holds until the last
     f.hit(*f.robot, "plate_turret_L", 10);
     CHECK(f.robot->tilesLeft() == 9);
+}
+
+// The Bulwark with the armour under review (assets/models/bulwark-v03).
+TEST_CASE("the v03 Bulwark has the bones and pieces of the one in the game, and its tiles lie in the boxes bullets hit") {
+    Fitted now(RobotKind::Bulwark, "bulwark"), next(RobotKind::Bulwark, "../bulwark-v03/bulwark");
+    REQUIRE(next.rest.size() == now.rest.size());
+    for (size_t j = 0; j < now.rest.size(); ++j) {
+        CHECK(next.file.skeleton.joints[j].name == now.file.skeleton.joints[j].name);
+        CHECK(next.file.skeleton.joints[j].parent == now.file.skeleton.joints[j].parent);
+        CHECK(glm::length(vec3(next.rest[j][3] - now.rest[j][3])) < 1.0e-5f);
+    }
+    REQUIRE(next.file.parts.size() == now.file.parts.size());
+    for (size_t i = 0; i < now.file.parts.size(); ++i) CHECK(next.file.parts[i].name == now.file.parts[i].name);
+    CHECK(next.robot->tilesLeft() == 12);
+
+    next.robot->hold(0.0f, 0.0f, false);
+    int tiles = 0;
+    for (const ModelData::Part& p : next.file.parts) {
+        if (!p.name.starts_with("plate_side") && p.name != "plate_turret_L_1" && p.name != "plate_turret_R_1") continue; // what is new in it
+        ++tiles;
+        const std::string group = p.name.substr(0, p.name.rfind('_'));
+        float worst = 0.0f;
+        for (const Vertex& v : p.mesh.vertices) {
+            float least = 1.0e9f;
+            for (auto [e, shape, box] : next.world.registry().view<HitShape, CollisionShape>().each())
+                if (next.robot->body().parts[static_cast<size_t>(shape.part)].name == group) least = std::min(least, outside(next.onRobot(e), v.position));
+            worst = std::max(worst, least);
+        }
+        CAPTURE(p.name);
+        CHECK(worst < 0.002f);
+    }
+    CHECK(tiles == 8);
+}
+
+TEST_CASE("the v03 Bulwark sheds the tile nearest to the hit, from either end, and each side has its own health") {
+    for (const bool fromBehind : {false, true}) {
+        Fitted f(RobotKind::Bulwark, "../bulwark-v03/bulwark");
+        f.run(0.1f);
+        const RobotModel& model = f.world.get<RobotModel>(f.root);
+        const auto gone = [&](const std::string& name) { return model.looks[static_cast<size_t>(model.partsOf(name).front())].hidden; };
+        const char* order[] = {"plate_side_R_3", "plate_side_R_2", "plate_side_R_1"}; // front, middle, rear
+        for (int k = 0; k < 3; ++k) {
+            const vec3 at = vec3(f.world.worldMatrix(f.root) * vec4(0.65f, 1.265f, fromBehind ? 1.2f : -1.2f, 1.0f));
+            f.robot->hit(f.ctx, kNullEntity, f.part(*f.robot, "plate_side_R"), 50.1f, 1.0f, at, {-1, 0, 0});
+            CHECK(gone(order[fromBehind ? 2 - k : k]));
+            CHECK(f.robot->tilesLeft() == static_cast<size_t>(11 - k));
+        }
+        for (const char* other : {"plate_side_L", "plate_turret_L", "plate_turret_R"}) CHECK(f.robot->body().parts[static_cast<size_t>(f.part(*f.robot, other))].health == doctest::Approx(150.0f));
+    }
+}
+
+TEST_CASE("a side tile that drops goes straight down past the arm before it may turn, and the others still swing") {
+    Fitted f(RobotKind::Bulwark, "../bulwark-v03/bulwark");
+    f.tuning.robots.bulwarkTileRelease = 1;
+    f.run(0.1f);
+    f.hit(*f.robot, "plate_side_R", 51);
+    Entity loose = kNullEntity;
+    for (auto e : f.world.registry().view<Hanging>()) loose = e;
+    REQUIRE(loose != kNullEntity);
+    const Entity hull = f.world.parent(loose);
+    const vec3 before = f.world.get<Transform>(loose).position;
+    float down = 0.0f;
+    int steps = 0;
+    while (f.world.has<Hanging>(loose)) {
+        f.step();
+        if (!f.world.has<Hanging>(loose)) break;
+        const Transform& t = f.world.get<Transform>(loose);
+        CHECK(f.world.parent(loose) == hull);
+        CHECK(glm::length(vec2(t.position.x - before.x, t.position.z - before.z)) < 1.0e-5f);
+        CHECK(std::abs(t.rotation.w) > 0.99999f);
+        CHECK(t.position.y <= before.y - down);
+        down = before.y - t.position.y;
+        REQUIRE(++steps < 30);
+    }
+    CHECK(down > 0.15f);
+    f.run(1.5f);
+    CHECK(f.debris() == 1);
+
+    f.hit(*f.robot, "plate_front", 101);
+    for (auto e : f.world.registry().view<Hanging>()) CHECK(f.world.get<Hanging>(e).slide == vec3(0.0f));
+}
+
+TEST_CASE("a tile cut in two is two closed halves that make up the whole") {
+    const auto volume = [](const MeshData& m) {
+        float all = 0.0f;
+        for (size_t i = 0; i + 2 < m.indices.size(); i += 3)
+            all += glm::dot(m.vertices[m.indices[i]].position, glm::cross(m.vertices[m.indices[i + 1]].position, m.vertices[m.indices[i + 2]].position)) / 6.0f;
+        return all;
+    };
+    // Edges without one the other way: none in what is closed. Points closer than 0.01 mm are one.
+    const auto open = [](const MeshData& m) {
+        std::map<std::array<long, 6>, int> edges;
+        for (size_t i = 0; i + 2 < m.indices.size(); i += 3) {
+            std::array<std::array<long, 3>, 3> at;
+            for (size_t k = 0; k < 3; ++k)
+                for (int n = 0; n < 3; ++n) at[k][static_cast<size_t>(n)] = std::lround(m.vertices[m.indices[i + k]].position[n] * 1.0e5f);
+            for (size_t k = 0; k < 3; ++k) {
+                const auto &a = at[k], &b = at[(k + 1) % 3];
+                if (a == b) continue;
+                ++edges[{a[0], a[1], a[2], b[0], b[1], b[2]}];
+                --edges[{b[0], b[1], b[2], a[0], a[1], a[2]}];
+            }
+        }
+        return std::count_if(edges.begin(), edges.end(), [](const auto& e) { return e.second != 0; });
+    };
+    for (const char* name : {"bulwark", "../bulwark-v03/bulwark"}) {
+        const ModelData file = modelFile(name);
+        int cut = 0;
+        for (const ModelData::Part& p : file.parts) {
+            if (!p.name.starts_with("plate_side_")) continue;
+            ++cut;
+            const MeshData upper = Art::cutAt(p.mesh, 1.34f, true), lower = Art::cutAt(p.mesh, 1.34f, false);
+            CAPTURE(p.name);
+            CHECK(upper.skinned());
+            CHECK(upper.bounds().min.y == doctest::Approx(1.34f));
+            CHECK(lower.bounds().max.y == doctest::Approx(1.34f));
+            CHECK(open(upper) == 0);
+            CHECK(open(lower) == 0);
+            CHECK(volume(upper) > 0.0f);
+            CHECK(volume(upper) + volume(lower) == doctest::Approx(volume(p.mesh)).epsilon(0.001));
+        }
+        CHECK(cut == 6);
+    }
 }

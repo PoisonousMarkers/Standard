@@ -17,7 +17,11 @@ struct Art {
     ModelRef locker, gantry;                // only to look at, in the show area
     std::array<ModelRef, 3> guns;           // Halyard, Scupper, Bodkin
     ModelRef player;
-    void loadModels(Renderer& r, bool pass02); // Stage 03, or the set before it: Drover, Lark and Bulwark only
+    // Stage 03, or the set before it: Drover, Lark and Bulwark only. bulwarkV03: with the armour under review.
+    // cutTiles: also makes the halves its side tiles break into. The file must then not change while the game runs.
+    void loadModels(Renderer& r, bool pass02, bool bulwarkV03 = false, bool cutTiles = false);
+    // Everything of a mesh on one side of the height, closed where it was cut.
+    static MeshData cutAt(const MeshData& mesh, float height, bool above);
     static MeshData gridBox(const vec3& size);     // UVs in metres
     static MeshData tube(float topRadius, int sides); // 1 m tall, 1 m across at the bottom
     static MeshData tyre(int sides);                  // the same lying along X

@@ -1,4 +1,6 @@
 #include "Yard.h"
+#include "RobotModel.h"
+#include <algorithm>
 
 namespace wl {
 
@@ -45,12 +47,99 @@ MeshData Art::gridBox(const vec3& size) {
     return m;
 }
 
-void Art::loadModels(Renderer& r, bool pass02) {
+namespace {
+// Both halves of each tile on the Bulwark's hull, cut level with the arm that goes through it.
+void cutSideTiles(Renderer& r, Model& model, const std::string& file) {
+    const auto data = gltf::parseFile(assets::path(file));
+    if (!data) return;
+    for (const char* name : {"plate_side_L_1", "plate_side_L_2", "plate_side_L_3", "plate_side_R_1", "plate_side_R_2", "plate_side_R_3"})
+        for (size_t i = 0; i < data->parts.size(); ++i) { // the model has the same ones first, in the same order
+            const ModelData::Part& p = data->parts[i];
+            if (p.name != name || i >= model.parts.size() || model.parts[i].name != name) continue;
+            const Material material = model.parts[i].material;
+            const mat4 at = model.parts[i].transform;
+            for (const bool above : {true, false})
+                model.parts.push_back({name + std::string(above ? kUpperHalf : kLowerHalf), r.createMesh(Art::cutAt(p.mesh, 1.34f, above)), material, at});
+        }
+}
+} // namespace
+
+MeshData Art::cutAt(const MeshData& mesh, float height, bool above) {
+    MeshData out;
+    const float side = above ? 1.0f : -1.0f;
+    const bool skinned = mesh.skinned();
+    struct Corner { Vertex v; SkinVertex skin; };
+    const auto add = [&](const Corner& c) {
+        out.vertices.push_back(c.v);
+        if (skinned) out.skin.push_back(c.skin);
+        return static_cast<u32>(out.vertices.size() - 1);
+    };
+    std::vector<std::pair<Corner, Corner>> edges; // of the cut, from where the outline leaves this side to where it comes back
+    for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+        std::vector<Corner> kept, cut;
+        std::vector<bool> leaves;
+        for (size_t k = 0; k < 3; ++k) {
+            const auto corner = [&](size_t n) {
+                const u32 at = mesh.indices[i + n % 3];
+                return Corner{mesh.vertices[at], skinned ? mesh.skin[at] : SkinVertex{}};
+            };
+            const Corner a = corner(k), b = corner(k + 1);
+            const float da = side * (a.v.position.y - height), db = side * (b.v.position.y - height);
+            if (da >= 0.0f) kept.push_back(a);
+            if ((da >= 0.0f) == (db >= 0.0f)) continue;
+            const float t = da / (da - db);
+            Corner c = a;
+            c.v.position = glm::mix(a.v.position, b.v.position, t);
+            c.v.position.y = height;
+            c.v.normal = glm::normalize(glm::mix(a.v.normal, b.v.normal, t));
+            c.v.uv = glm::mix(a.v.uv, b.v.uv, t);
+            kept.push_back(c);
+            cut.push_back(c);
+            leaves.push_back(da >= 0.0f);
+        }
+        if (kept.size() < 3) continue;
+        std::vector<u32> at;
+        for (const Corner& c : kept) at.push_back(add(c));
+        for (size_t k = 1; k + 1 < at.size(); ++k) out.indices.insert(out.indices.end(), {at[0], at[k], at[k + 1]});
+        if (cut.size() == 2) edges.push_back(leaves[0] ? std::pair{cut[0], cut[1]} : std::pair{cut[1], cut[0]});
+    }
+    // The cut face: a fan over every closed outline. A tile's are simple blocks.
+    while (!edges.empty()) {
+        std::vector<Corner> loop{edges.back().first, edges.back().second};
+        edges.pop_back();
+        for (bool more = true; more;) {
+            more = false;
+            for (size_t i = 0; i < edges.size(); ++i) {
+                if (glm::length(edges[i].first.v.position - loop.back().v.position) > 1.0e-5f) continue;
+                loop.push_back(edges[i].second);
+                edges.erase(edges.begin() + static_cast<std::ptrdiff_t>(i));
+                more = true;
+                break;
+            }
+        }
+        Corner middle = loop.front();
+        middle.v.position = vec3(0.0f);
+        for (const Corner& c : loop) middle.v.position += c.v.position / static_cast<float>(loop.size());
+        middle.v.normal = {0.0f, -side, 0.0f};
+        const u32 centre = add(middle);
+        for (size_t k = 0; k + 1 < loop.size(); ++k) {
+            Corner a = loop[k], b = loop[k + 1];
+            a.v.normal = b.v.normal = middle.v.normal;
+            const u32 ia = add(a), ib = add(b);
+            out.indices.insert(out.indices.end(), {centre, ib, ia});
+        }
+    }
+    return out;
+}
+
+void Art::loadModels(Renderer& r, bool pass02, bool bulwarkV03, bool cutTiles) {
     const std::string at = pass02 ? "models/" : "models/stage-03/";
     drover = r.loadModel(at + "drover.glb");
     lark = r.loadModel(at + "lark.glb");
-    bulwark = r.loadModel(at + "bulwark.glb");
+    const std::string heavy = bulwarkV03 && !pass02 ? "models/bulwark-v03/bulwark.glb" : at + "bulwark.glb";
+    bulwark = r.loadModel(heavy);
     if (pass02) return;
+    if (bulwark && cutTiles) cutSideTiles(r, *bulwark, heavy);
     picker = r.loadModel(at + "picker.glb");
     locker = r.loadModel(at + "locker.glb");
     gantry = r.loadModel(at + "gantry.glb");

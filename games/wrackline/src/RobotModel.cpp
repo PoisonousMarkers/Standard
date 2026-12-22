@@ -12,6 +12,7 @@ void RobotModel::set(ModelRef m) {
     model = std::move(m);
     joints.assign(model->skeleton.joints.size(), kNullEntity);
     looks.assign(model->parts.size(), {});
+    for (size_t i = 0; i < looks.size(); ++i) looks[i].hidden = model->parts[i].name.ends_with(kUpperHalf) || model->parts[i].name.ends_with(kLowerHalf);
 }
 
 void RobotModel::bind(std::string_view bone, Entity node) {
@@ -29,6 +30,10 @@ std::vector<int> RobotModel::partsOf(std::string_view piece) const {
 
 void RobotModel::hide(std::string_view piece) {
     for (const int i : partsOf(piece)) looks[static_cast<size_t>(i)].hidden = true;
+}
+
+void RobotModel::show(std::string_view piece) {
+    for (const int i : partsOf(piece)) looks[static_cast<size_t>(i)].hidden = false;
 }
 
 void RobotModel::glow(std::string_view piece, const vec3& colour, float power) {

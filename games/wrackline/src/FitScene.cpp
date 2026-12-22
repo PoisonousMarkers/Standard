@@ -11,8 +11,9 @@ void FitScene::onEnter() {
     m_art.sphere = r.createMesh(primitives::sphere(0.5f, 24, 16));
     m_art.cylinder = r.createMesh(Art::tube(0.5f, 20));
     m_art.wheel = r.createMesh(Art::tyre(20));
-    m_art.loadModels(r, m_pass02);
+    m_art.loadModels(r, m_pass02, m_view.bulwarkV03, m_view.tileRelease == 2);
     loadTuning(m_tuning);
+    m_tuning.robots.bulwarkTileRelease = m_view.tileRelease;
 
     const auto slab = [&](const vec3& at, const vec3& size, u32 colour) {
         const Entity e = world().create(Transform{at, quat(1, 0, 0, 0), size});
@@ -39,7 +40,9 @@ void FitScene::onEnter() {
     m_context.fx = &m_fx;
     m_context.rng = &m_rng;
     m_context.player.feet = {0, 0, 200};
-    if (m_pose >= 26) m_player.build(world(), m_art);
+    const bool sideTiles = m_pose == 59 || m_pose == 60;
+    if (sideTiles) m_robot = std::make_unique<Robot>(m_context, 1, RobotKind::Bulwark, vec3(0.0f), 0.0f, Zone{{-20, -20}, {20, 20}}, std::vector<vec3>{});
+    else if (m_pose >= 26) m_player.build(world(), m_art);
     else if (m_pose >= 9 && m_pose <= 12) standIn(m_pose < 11 ? m_art.lark : m_art.bulwark);
     else if (m_pose >= 14 && m_pose <= 16) m_robot = std::make_unique<Robot>(m_context, 1, RobotKind::Lark, vec3(0.0f, m_pose == 14 ? 0.9f : 2.6f, 0.0f), 0.0f, Zone{{-20, -20}, {20, 20}}, std::vector<vec3>{});
     else if (m_pose >= 17 && m_pose <= 20) m_robot = std::make_unique<Robot>(m_context, 1, RobotKind::Picker, vec3(0.0f), 0.0f, Zone{{-20, -20}, {20, 20}}, std::vector<vec3>{});
@@ -62,7 +65,8 @@ void FitScene::onEnter() {
     if (m_pose >= 17 && m_pose <= 20) from = m_pose == 20 ? vec3(1.8f, 1.1f, 2.4f) : vec3(1.6f, 0.9f, -2.2f), m_look.y = 0.25f;
     if (m_pose >= 21) from = m_pose == 22 || m_pose == 25 ? vec3(5.0f, 3.9f, 6.4f) : vec3(5.4f, 3.0f, -7.4f), m_look.y = 1.0f;
     if (m_pose >= 26) from = m_pose >= 35 ? vec3(-2.4f, 1.5f, -2.4f) : m_pose >= 32 ? vec3(2.4f, 1.7f, 2.6f) : vec3(3.4f, 1.6f, -1.6f), m_look.y = 1.15f;
-    if (m_pose >= 41) from = {3.6f, 1.5f, -2.6f}, m_look.y = 0.85f;
+    if (sideTiles) from = {6.0f, 1.9f, -2.6f}, m_look.y = 1.2f;
+    else if (m_pose >= 41) from = {3.6f, 1.5f, -2.6f}, m_look.y = 0.85f;
     camera.position = from;
     camera.lookAt({0, m_pose == 6 ? 0.6f : m_pose == 10 ? 0.35f : m_look.y, m_pose == 8 ? -0.1f : 0.0f});
     if (m_view.fov > 0.0f) {
@@ -194,10 +198,16 @@ void FitScene::shoot(const char* part, const vec3& at, const vec3& direction) {
         if (parts[i].name == part) m_robot->hit(m_context, kNullEntity, static_cast<int>(i), parts[i].kind == PartKind::Weak ? 1000.0f : parts[i].maxHealth + 5.0f, 1.0f, at, direction);
 }
 
+void FitScene::chip(const char* part, float damage, const vec3& at) {
+    const auto& parts = m_robot->body().parts;
+    for (size_t i = 0; i < parts.size(); ++i)
+        if (parts[i].name == part) m_robot->hit(m_context, kNullEntity, static_cast<int>(i), damage, 1.0f, at, {-1, 0, 0});
+}
+
 void FitScene::fixedUpdate(float dt) {
     if (m_until > 0 && m_steps >= m_until) return;
     ++m_steps;
-    if (m_pose >= 26) return player(dt);
+    if (m_pose >= 26 && !m_robot) return player(dt);
     if (m_model != kNullEntity) {
         if (m_pose == 9 || m_pose == 11) pose();
         else if (m_steps == 20) takeApart();
@@ -221,6 +231,8 @@ void FitScene::fixedUpdate(float dt) {
         for (const char* name : {"plate_front", "plate_side_R", "part_gun", "part_sight", "part_wheel_FR"}) shoot(name, {0.5f, 1.3f, -1.0f}, {-0.3f, 0, 1});
     if (m_steps == 20 && m_pose == 24) m_robot->hit(m_context, kNullEntity, 0, 5000.0f, 1.0f, {0.6f, 1.2f, -1.0f}, {-0.3f, 0, 1});
     if (m_steps == 20 && m_pose == 25) shoot("weak_radiator_rear", {0.1f, 1.2f, 1.6f}, {0, 0, -1});
+    if (m_pose == 59 && m_steps == 20) chip("plate_side_R", 51.0f, {0.65f, 1.26f, 0.0f});
+    if (m_pose == 60 && m_steps >= 20 && m_steps <= 80 && (m_steps - 20) % 30 == 0) chip("plate_side_R", 50.1f, {0.65f, 1.26f, 0.4f * static_cast<float>(m_steps - 50) / 15.0f});
     if (m_pose >= 14 && m_pose <= 16 && m_steps > 1 && m_steps < 20) return; // hangs there until then
     m_fx.clear();
     m_robot->step(m_context, dt);

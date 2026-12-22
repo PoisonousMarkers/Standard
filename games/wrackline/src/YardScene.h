@@ -14,6 +14,8 @@ struct Options {
     int area = -1; // skip the menu and start here (0..6)
     int shot = -1; // a staged moment for screenshots
     bool pass02 = false; // the robot models before Stage 03
+    bool bulwarkV03 = false; // the Bulwark with the armour under review
+    int tileRelease = -1;    // RobotTuning::bulwarkTileRelease, instead of the file's
     bool greyPlayer = false; // boxes instead of the player's model
     bool panel = false; // F1 opens the slider panel (only said in the menu here)
 };

@@ -318,6 +318,23 @@ void Robot::bulwarkSheds(RobotContext& c, int part, const vec3& point, const vec
         off.look = w.tryGet<MeshRenderer>(gone.entity);
         off.push = push;
         off.life = c.random(14.0f, 20.0f);
+        // An arm goes through every tile on the hull's sides, so none of them can swing off it.
+        auto* model = w.tryGet<RobotModel>(m_root);
+        const std::string name = gone.mesh, upper = name + std::string(kUpperHalf), lower = name + std::string(kLowerHalf);
+        const int release = name.starts_with("plate_side_") ? c.tuning->robots.bulwarkTileRelease : 0;
+        const bool halves = release == 2 && model && !model->partsOf(upper).empty() && !model->partsOf(lower).empty();
+        if (release > 0) off.how = Tear::Down, off.push = vec3(0.0f);
+        if (halves) {
+            model->hide(name);
+            model->show(upper);
+            model->show(lower);
+            off.meshes = {lower};
+            TearOff top = off;
+            top.meshes = {upper};
+            top.how = Tear::Up;
+            top.push = mat3(withoutScale(w.worldMatrix(off.node))) * vec3((off.at.x < 0.0f ? -1.0f : 1.0f) * c.random(2.0f, 2.6f), 0.6f, 0.0f);
+            if (const Entity e = comeLoose(c, top); e != kNullEntity) m_hanging.push_back(e);
+        }
         if (const Entity e = comeLoose(c, off); e != kNullEntity) m_hanging.push_back(e);
         std::erase_if(m_pieces, [&](const Piece& p) { return p.entity == gone.entity; });
         w.remove<HitShape>(gone.entity);

@@ -6,11 +6,15 @@
 //   --pass-02                   the robot models before Stage 03 (assets/models instead of assets/models/stage-03)
 //   --grey-player               boxes instead of the player's model
 //   --fit N [--outlines] [--steps N]  a robot, or the player with a gun, held in a pose (1 to 55), with what bullets hit drawn over it (FitScene.h)
+//   --bulwark-v03               the Bulwark with the armour under review (assets/models/bulwark-v03)
+//   --tiles N                   how its side tiles let go: 0 swing out as in version 4, 1 straight down, 2 in two halves
+//   --release-study FILE        records many tiles coming off, for measuring (ReleaseStudy.h)
 //   --size W H                  window size
 //   --panel                     start with the slider panel open (F1 opens it too)
 //   --selftest                  presses real keys on the real scene; exits 0 / 1
 // Plus the engine's own options (--frames, --capture, --hidden, --novsync ...).
 #include "FitScene.h"
+#include "ReleaseStudy.h"
 #include "SessionLog.h"
 #include "YardScene.h"
 #if WL_TUNING_PANEL
@@ -19,6 +23,7 @@
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_main.h>
 #include <SDL3/SDL_messagebox.h>
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 
@@ -57,6 +62,7 @@ int main(int argc, char** argv) {
     wl::Options opt;
     [[maybe_unused]] bool openPanel = false;
     int fit = 0, fitSteps = 0;
+    std::string study;
     bool outlines = false;
     wl::FitScene::View view;
     bool scripted = false; // nobody there to close a message box
@@ -78,6 +84,9 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--steps") && more) fitSteps = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--outlines")) outlines = true;
         else if (!std::strcmp(a, "--no-shadows")) view.shadows = false;
+        else if (!std::strcmp(a, "--bulwark-v03")) opt.bulwarkV03 = view.bulwarkV03 = true;
+        else if (!std::strcmp(a, "--tiles") && more) opt.tileRelease = view.tileRelease = std::clamp(std::atoi(argv[++i]), 0, 2);
+        else if (!std::strcmp(a, "--release-study") && more) study = argv[++i];
         else if ((!std::strcmp(a, "--eye") || !std::strcmp(a, "--look")) && i + 3 < argc) {
             sd::vec3& to = a[2] == 'e' ? view.eye : view.look;
             for (int k = 0; k < 3; ++k) to[k] = static_cast<float>(std::atof(argv[++i]));
@@ -93,12 +102,12 @@ int main(int argc, char** argv) {
     cfg.appName = opt.selftest ? "Wrackline-selftest" : "Wrackline";
 #if WL_TUNING_PANEL
     // Screenshots and the self-test show the shipped values, not the ones being tried out.
-    opt.panel = openPanel || (!opt.selftest && opt.shot < 0 && fit == 0);
+    opt.panel = openPanel || (!opt.selftest && opt.shot < 0 && fit == 0 && study.empty());
     cfg.srgbSwapchain = false; // the panel draws straight to it
 #endif
     // session.log says when and why the game closed. Not for scripted runs.
     std::string logPath;
-    if (!opt.selftest && opt.shot < 0 && fit == 0)
+    if (!opt.selftest && opt.shot < 0 && fit == 0 && study.empty())
         if (char* pref = SDL_GetPrefPath(cfg.orgName.c_str(), cfg.appName.c_str())) {
             logPath = std::string(pref) + "session.log";
             SDL_free(pref);
@@ -106,7 +115,8 @@ int main(int argc, char** argv) {
     wl::SessionLog log(logPath);
     try {
         sd::Application app(cfg, argc, argv);
-        if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, fitSteps, opt.pass02, view));
+        if (!study.empty()) app.setScene(std::make_unique<wl::ReleaseStudy>(study, view));
+        else if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, fitSteps, opt.pass02, view));
         else app.setScene(std::make_unique<wl::YardScene>(opt));
 #if WL_TUNING_PANEL
         if (opt.panel) app.attachLayer(makePanel(app, cfg, openPanel));

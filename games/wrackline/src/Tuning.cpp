@@ -221,6 +221,7 @@ const ComponentInfo& robotsInfo() {
             .field("Bulwark Core", &R::bulwarkCore, range(5, 5000, 5))
             .field("Bulwark Front Tiles", &R::bulwarkFront, range(5, 2000, 5, "All of them"))
             .field("Bulwark Side Tiles", &R::bulwarkSide, range(5, 2000, 5, "Each side, hull and turret"))
+            .field("Bulwark Tile Release", &R::bulwarkTileRelease, range(0, 2, 1, "Side tiles of the hull: 0 swing out, 1 drop down, 2 in halves (needs --tiles 2)"))
             .field("Bulwark Louvres", &R::bulwarkLouvre, range(5, 2000, 5, "Each set"))
             .field("Bulwark Rail Gun", &R::bulwarkGun, range(5, 2000, 5))
             .field("Bulwark Sight", &R::bulwarkSight, range(5, 2000, 5))

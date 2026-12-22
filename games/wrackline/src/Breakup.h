@@ -21,6 +21,8 @@ enum class Tear {
     Wheel, // leans out, then rolls away
     Lift,  // a turret: jumps off its ring
     Twist, // a wing or duct: turns down on its root
+    Down,  // a tile an arm goes through: slides straight down off what it hangs on, then falls
+    Up,    // its upper half: jumps clear over the arm, then falls outward
 };
 
 // On a piece that has broken but still hangs on the robot.
@@ -33,6 +35,8 @@ struct Hanging {
     vec3 push{0.0f}, spin{0.0f};          // world, added when it lets go
     float life = 10.0f;
     bool round = false, quiet = false;
+    vec3 slide{0.0f};       // on its node, how far it has gone by then without turning
+    bool jumps = false;     // slides at one speed from the start, instead of faster and faster
     std::vector<vec3> ends; // what sticks out of the box, in the box's own space
     vec3 before{0.0f}; // where it was a step ago
 };

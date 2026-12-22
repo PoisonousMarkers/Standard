@@ -116,6 +116,7 @@ struct RobotTuning {
           bulwarkCrash = 3.0f, railDamage = 70.0f, railReach = 150.0f, railCharge = 1.5f, railFreeze = 0.4f, railFreezeBlind = 0.8f,
           railEvery = 6.0f, railVent = 3.5f, shellsAfter = 4.0f, shellsEvery = 12.0f, shellReach = 40.0f, shellDamage = 40.0f,
           shellRadius = 3.0f;
+    int bulwarkTileRelease = 0; // the hull's side tiles: 0 swing out on an edge, 1 drop straight down, 2 break in two halves (started with --tiles 2, else 1)
     // Lark
     float larkCore = 45, larkFan = 30, larkSees = 40.0f, larkLow = 6.0f, larkHigh = 9.0f, larkSpeed = 6.0f;
     float larkEvery = 6.0f, larkWarning = 0.8f, larkDiveSpeed = 9.0f, larkDive = 5.0f, larkClimb = 12.0f, larkDamage = 4.0f;

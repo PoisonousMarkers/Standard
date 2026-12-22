@@ -102,7 +102,8 @@ void YardScene::onEnter() {
     m_art.cylinder = r.createMesh(Art::tube(0.5f, 20));
     m_art.wheel = r.createMesh(Art::tyre(20));
     m_art.cone = r.createMesh(Art::tube(0.0f, 20));
-    m_art.loadModels(r, m_options.pass02);
+    m_art.loadModels(r, m_options.pass02, m_options.bulwarkV03, m_options.tileRelease == 2);
+    if (m_options.tileRelease >= 0) m_tuning.robots.bulwarkTileRelease = m_options.tileRelease;
 
     m_sim = std::make_unique<Sim>(world(), physics(), navigation(), m_tuning, m_art, m_options.selftest || m_options.shot >= 0 ? 1u : std::random_device{}());
     m_show.build(world(), m_art); // after the ways are baked: no robot comes here
@@ -160,6 +161,7 @@ void YardScene::watchTuning() {
         m_watches.push_back(w.watch(path, [this, path, name = std::string(file)] {
             std::string error;
             const bool ok = parseTuning(m_tuning, name, readFile(assets::path(path)), &error);
+            if (m_options.tileRelease >= 0) m_tuning.robots.bulwarkTileRelease = m_options.tileRelease;
             if (name == "movement") loadSettings(); // your own mouse speed wins over the file
             m_notice = ok ? name + ".json loaded" : name + ".json has a mistake: " + error;
             if (!ok) SD_WARN("{}: {}", path, error);

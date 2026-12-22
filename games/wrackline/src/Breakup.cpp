@@ -129,6 +129,17 @@ Entity comeLoose(RobotContext& c, const TearOff& what) {
         h.end = 0.4f * some;
         break;
     }
+    case Tear::Down:
+        h.angle = h.shake = 0.0f;
+        h.slide = {0, -0.20f, 0};
+        h.end = 0.16f;
+        break;
+    case Tear::Up:
+        h.angle = h.shake = 0.0f;
+        h.slide = {0, 0.21f, 0};
+        h.jumps = true;
+        h.end = 0.10f;
+        break;
     }
     w.add<Hanging>(e, h);
     return e;
@@ -157,7 +168,7 @@ void stepHanging(RobotContext& c, std::vector<Entity>& hanging, float dt) {
         const quat turn = glm::angleAxis(angle, h.axis);
         Transform& t = w.get<Transform>(e);
         t.rotation = turn;
-        t.position = h.at + h.hinge - turn * h.hinge;
+        t.position = h.at + h.hinge - turn * h.hinge + h.slide * (h.jumps ? u : u * u);
         const mat4 now = w.worldMatrix(e);
         const vec3 at = vec3(now[3]);
         if (h.time < h.end) {

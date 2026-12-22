@@ -10,6 +10,7 @@
 //                                      41 crouched, 42 creeping, 43 running, 44 sprinting, 45 sliding, 46 rolling, 47 climbing, 48 swimming, 49 bandaging,
 //                                      50 aiming up, 51 down, 52 in the air, 53 changing guns, 54 dead, 55 on the left shoulder,
 //                                      56 to 58 each gun from the right shoulder to the left (with --pass-02: box guns)
+//                                      59 the Bulwark losing the middle tile of its right side, 60 all three, one every half second
 //   --eye X Y Z --look X Y Z [--fov N]   from there instead, for a close look at one place
 //   --no-shadows                     tells a pattern in the shadows from one in the model
 //   --steps N                        stops there, N sixtieths of a second in (what breaks breaks at 20)
@@ -24,6 +25,8 @@ public:
         vec3 eye{0.0f}, look{0.0f};
         float fov = 0.0f; // degrees; 0: the pose's own view
         bool shadows = true;
+        bool bulwarkV03 = false; // the armour under review
+        int tileRelease = 0;     // RobotTuning::bulwarkTileRelease
     };
     FitScene(int pose, bool outlines, int steps, bool pass02, const View& view) : m_pose(pose), m_until(steps), m_outlines(outlines), m_pass02(pass02), m_view(view) {}
     void onEnter() override;
@@ -35,6 +38,7 @@ private:
     void pose();
     void shoot(const char* part, const vec3& at, const vec3& direction);
     vec3 m_look{0.0f, 0.82f, 0.0f};
+    void chip(const char* part, float damage, const vec3& at);
     void takeApart();
     void player(float dt);
 
