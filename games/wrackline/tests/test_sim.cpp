@@ -175,7 +175,7 @@ TEST_CASE("sim: the pen Drover fights back, you go down and the area starts over
         downs = g.count(Fx::PlayerDown);
     }
     CHECK(downs == 1);
-    CHECK(g.count(Fx::RobotWarning) >= 2);
+    CHECK(g.count(Fx::BarrelsSpin) >= 2);
     CHECK(g.count(Fx::RobotMuzzle) >= 8);
     g.step(200);
     CHECK(g.sim.alive());

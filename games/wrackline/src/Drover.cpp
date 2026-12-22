@@ -15,6 +15,8 @@ const vec3 kHull{0.0f, 0.865f, 0.0f}, kTurret{0.0f, 1.06f, 0.02f}, kGun{0.0f, 1.
     kMuzzle{0.0f, 1.17f, -1.06f}, kFlap{0.0f, 0.9445f, 0.677f};
 constexpr float kEye = 1.42f;
 constexpr float kFlapOpen = 105.0f; // degrees
+constexpr float kBarrelsAt = 6.0f;   // turns a second while it fires
+constexpr bool kBarrelsTurn = false; // set with the model that has the rotary gun
 
 ChassisSpec spec() {
     ChassisSpec s;
@@ -171,7 +173,7 @@ void Robot::droverShoot(RobotContext& c, float dt, bool sees) {
     if (m_shotsLeft > 0) {
         m_shotTimer -= dt;
         if (m_shotTimer > 0.0f) return;
-        m_shotTimer += 6.0f / 60.0f;
+        m_shotTimer += t.burstTime / static_cast<float>(std::max(t.burstShots - 1, 1));
         --m_shotsLeft;
         // Where you were a moment ago (and, with Aim Lead, where that would have taken you), as far
         // as the gun points there: run round it and the burst trails behind you.
@@ -181,9 +183,9 @@ void Robot::droverShoot(RobotContext& c, float dt, bool sees) {
         const float yaw = m_turretYaw + math::clamp(wrap(yawTo(to) - m_turretYaw), -0.07f, 0.07f);
         const float pitch = math::clamp(std::atan2(to.y, std::max(glm::length(vec2(to.x, to.z)), 0.3f)), m_gunPitch - 0.07f, m_gunPitch + 0.07f);
         const vec3 d = yawForward(yaw) * std::cos(pitch) + vec3(0, std::sin(pitch), 0);
-        c.shoot(from, spreadDirection(d, t.robotSpread, c.random(0, 1), c.random(0, 1)));
-        m_recoil = 1.0f;
-        m_chassis->kick(0.10f * std::cos(wrap(m_turretYaw - m_yaw)));
+        c.shoot(from, spreadDirection(d, t.robotSpread, c.random(0, 1), c.random(0, 1)), t.burstDamage);
+        m_recoil = std::min(m_recoil + 0.35f, 1.0f);
+        m_chassis->kick(0.4f / static_cast<float>(std::max(t.burstShots, 1)) * std::cos(wrap(m_turretYaw - m_yaw)));
         emit(c, Fx::RobotMuzzle, from, facing());
         if (m_shotsLeft == 0) {
             ++m_bursts;
@@ -201,9 +203,9 @@ void Robot::droverShoot(RobotContext& c, float dt, bool sees) {
         }
         return;
     }
-    if (m_nextBurst <= 0.0f && sees && onYou && !m_dashing && m_sinceMove < 2) {
+    if (m_nextBurst <= 0.0f && sees && onYou && !m_dashing && m_sinceMove < 2 && c.mayAttack()) {
         m_warn = std::max(t.burstWarning, 0.01f);
-        emit(c, Fx::RobotWarning, from);
+        emit(c, Fx::BarrelsSpin, from);
     }
 }
 
@@ -296,7 +298,7 @@ void Robot::droverRam(RobotContext& c, float dt, bool sees) {
         return;
     }
     const bool straight = sees && !c.nav->raycast(m_position, there);
-    if (straight && distance < 11.0f) {
+    if (straight && distance < 11.0f) { // a ram waits for no turn: it has nothing else left
         halt(c);
         m_chassis->turn(math::clamp(off * 5.0f, -math::radians(t.droverTurn), math::radians(t.droverTurn)));
         if (std::abs(off) < 0.12f) {
@@ -455,6 +457,11 @@ void Robot::droverPose(RobotContext& c, float dt) {
     w.get<Transform>(m_torso).rotation = turnY(wrap(m_turretYaw - m_yaw));
     if (m_disarmed) m_gunPitch = math::damp(m_gunPitch, -0.2f, 4.0f, dt);
     w.get<Transform>(m_gun).rotation = turnX(m_gunPitch);
+    // The barrels are up to speed when the warning ends. Pass 02 of the model has a square rail
+    // there, which must not turn; the rotary gun will.
+    m_barrelSpin = m_warn > 0.0f || m_shotsLeft > 0 ? std::min(m_barrelSpin + kBarrelsAt / std::max(t.burstWarning, 0.05f) * dt, kBarrelsAt) : math::damp(m_barrelSpin, 0.0f, 2.0f, dt);
+    if (kBarrelsTurn) m_barrelTurn = wrap(m_barrelTurn + m_barrelSpin * math::kTau * dt);
+    w.get<Transform>(m_barrel).rotation = glm::angleAxis(m_barrelTurn, vec3(0, 0, 1));
     m_recoil = math::damp(m_recoil, 0.0f, 16.0f, dt);
     w.get<Transform>(m_barrel).position = kBarrel - kGun + vec3(0, 0, 0.07f * m_recoil);
 

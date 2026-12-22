@@ -146,7 +146,7 @@ TEST_CASE("a Drover notices sooner up close, later when you crouch, and close be
     CHECK(notice(25, false, true) < 0.0f);   // which leaves it 20 m of sight
 }
 
-TEST_CASE("a Drover warns, fires four, and after two bursts dashes off with its louvres open") {
+TEST_CASE("a Drover spins up, fires twelve, and after two bursts dashes off with its louvres open") {
     Fight f;
     Robot& d = f.add(RobotKind::Drover, {-46, 0, -33}, kEast, kOpen);
     f.me.feet = {-28, 0, -34};
@@ -166,15 +166,21 @@ TEST_CASE("a Drover warns, fires four, and after two bursts dashes off with its 
         open += now ? kDt : 0.0f;
     }
     REQUIRE(d.mood() == Mood::Hostile);
-    REQUIRE(f.shots.size() >= 24);
+    REQUIRE(f.shots.size() >= 72);
     std::vector<float> warnings, bursts;
     for (const auto& [t, e] : f.log)
-        if (e == Fx::RobotWarning) warnings.push_back(t);
+        if (e == Fx::BarrelsSpin) warnings.push_back(t);
     for (size_t i = 0; i < f.shots.size(); ++i)
         if (i == 0 || f.shots[i].time - f.shots[i - 1].time > 0.5f) bursts.push_back(f.shots[i].time);
     REQUIRE(warnings.size() >= bursts.size());
     for (size_t i = 0; i < bursts.size(); ++i) CHECK(bursts[i] - warnings[i] == doctest::Approx(0.6f).epsilon(0.06));
     CHECK(bursts[1] - bursts[0] == doctest::Approx(1.6f).epsilon(0.15));
+    for (size_t i = 0; i + 12 <= f.shots.size(); i += 12) {
+        CHECK(f.shots[i + 11].time - f.shots[i].time == doctest::Approx(0.3f).epsilon(0.06)); // as long as the old four
+        float damage = 0.0f;
+        for (size_t k = i; k < i + 12; ++k) damage += f.shots[k].damage;
+        CHECK(damage == doctest::Approx(36.0f));
+    }
     int near = 0;
     for (const Fight::Shot& s : f.shots) {
         const vec3 to = f.me.chest() - s.from;

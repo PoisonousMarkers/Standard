@@ -100,8 +100,9 @@ struct RobotTuning {
     float ventTime = 3.0f, patrolStop = 4.0f;     // louvres open after two bursts, and at each stop on patrol
     float droverSenses = 8.0f, droverBlind = 20.0f; // notices you all round within this; how far it sees without its mast
     float droverSightRange = 45.0f, droverSightCone = 90.0f, noticeNear = 0.4f, noticeFar = 2.5f;
-    int burstShots = 4;
-    float burstDamage = 9.0f, burstEvery = 1.6f, burstWarning = 0.6f, aimLag = 0.25f, robotBulletSpeed = 90.0f;
+    int attacksPerSecond = 2; // how many robots may start an attack within a second; 0: all of them
+    int burstShots = 12;
+    float burstDamage = 3.0f, burstTime = 0.3f, burstEvery = 1.6f, burstWarning = 0.6f, aimLag = 0.25f, robotBulletSpeed = 90.0f;
     float aimLead = 0.0f;          // 0 aims where you were; 1 also adds the way you were moving
     float robotSpread = 0.6f;      // degrees
     float curiousTime = 8.0f, loseSightTime = 6.0f, searchTime = 20.0f;
@@ -109,7 +110,9 @@ struct RobotTuning {
     float droverCore = 240, nosePlate = 90, sidePlate = 60, louvrePlate = 60, turretPlate = 60, droverGun = 110, droverMast = 40, droverWheel = 70;
     float oneWheelGone = 0.7f, moreWheelsGone = 0.4f; // share of its speed
     // Lark
-    float larkCore = 45, larkFan = 30, larkCircle = 3.0f, larkCall = 80.0f, larkLow = 6.0f, larkHigh = 9.0f;
+    float larkCore = 45, larkFan = 30, larkSees = 40.0f, larkLow = 6.0f, larkHigh = 9.0f, larkSpeed = 6.0f;
+    float larkEvery = 6.0f, larkWarning = 0.8f, larkDiveSpeed = 9.0f, larkDive = 5.0f, larkClimb = 12.0f, larkDamage = 4.0f;
+    int larkPairs = 12; // one a metre
     // Picker
     float pickerCore = 60, pickerLeg = 25, pickerRun = 6.0f, pickerSees = 14.0f;
 };

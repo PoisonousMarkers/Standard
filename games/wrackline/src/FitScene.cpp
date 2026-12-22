@@ -9,6 +9,7 @@ void FitScene::onEnter() {
     m_art.sphere = r.createMesh(primitives::sphere(0.5f, 24, 16));
     m_art.cylinder = r.createMesh(Art::tube(0.5f, 20));
     m_art.drover = r.loadModel("models/drover.glb");
+    m_art.lark = r.loadModel("models/lark.glb");
     loadTuning(m_tuning);
 
     const auto slab = [&](const vec3& at, const vec3& size, u32 colour) {
@@ -37,6 +38,7 @@ void FitScene::onEnter() {
     m_context.rng = &m_rng;
     m_context.player.feet = {0, 0, 200};
     if (m_pose >= 9 && m_pose <= 12) standIn(m_pose < 11 ? "models/lark.glb" : "models/bulwark.glb");
+    else if (m_pose >= 14 && m_pose <= 16) m_robot = std::make_unique<Robot>(m_context, 1, RobotKind::Lark, vec3(0.0f, m_pose == 14 ? 0.9f : 2.6f, 0.0f), 0.0f, Zone{{-20, -20}, {20, 20}}, std::vector<vec3>{});
     else m_robot = std::make_unique<Robot>(m_context, 1, RobotKind::Dummy, vec3(0.0f), 0.0f, Zone{{-20, -20}, {20, 20}}, std::vector<vec3>{});
     if (m_robot) m_robot->hold(m_pose == 4 ? math::radians(-60.0f) : 0.0f, math::radians(m_pose == 4 ? 25.0f : 0.0f), m_pose == 3);
 
@@ -50,8 +52,10 @@ void FitScene::onEnter() {
     if (m_pose == 8) from = {5.4f, 0.9f, -0.1f};
     if (m_pose == 9 || m_pose == 10) from = {2.1f, m_pose == 9 ? 0.7f : 2.4f, -3.0f};
     if (m_pose == 11 || m_pose == 12) from = {5.0f, 3.4f, -6.4f};
+    if (m_pose == 14) from = {2.1f, 0.5f, -3.0f};
+    if (m_pose == 15 || m_pose == 16) from = {4.6f, 2.0f, -6.0f}, m_look.y = 1.3f;
     camera.position = from;
-    camera.lookAt({0, m_pose == 6 ? 0.6f : m_pose == 10 ? 0.35f : 0.82f, m_pose == 8 ? -0.1f : 0.0f});
+    camera.lookAt({0, m_pose == 6 ? 0.6f : m_pose == 10 ? 0.35f : m_look.y, m_pose == 8 ? -0.1f : 0.0f});
     Environment& e = environment;
     e.sky = e.sun = e.sunShadows = true;
     e.sunDirection = glm::normalize(from.z > 0.0f ? vec3(-0.5f, -0.8f, -0.5f) : vec3(-0.5f, -0.8f, 0.6f));
@@ -133,6 +137,12 @@ void FitScene::takeApart() {
         }
 }
 
+void FitScene::shoot(const char* part, const vec3& at, const vec3& direction) {
+    const auto& parts = m_robot->body().parts;
+    for (size_t i = 0; i < parts.size(); ++i)
+        if (parts[i].name == part) m_robot->hit(m_context, kNullEntity, static_cast<int>(i), parts[i].kind == PartKind::Weak ? 1000.0f : parts[i].maxHealth + 5.0f, 1.0f, at, direction);
+}
+
 void FitScene::fixedUpdate(float dt) {
     if (m_until > 0 && m_steps >= m_until) return;
     ++m_steps;
@@ -146,17 +156,12 @@ void FitScene::fixedUpdate(float dt) {
     if (!m_robot) return;
     m_context.player.feet = {0, 0, 200};
     if (m_steps == 20 && m_pose == 6) m_robot->hit(m_context, kNullEntity, 0, 1000.0f, 1.0f, {0, 1, 0}, {0, 0, 1});
-    if (m_steps == 20 && m_pose == 13) {
-        const auto& parts = m_robot->body().parts;
-        for (size_t i = 0; i < parts.size(); ++i)
-            if (parts[i].name == "weak_vent") m_robot->hit(m_context, kNullEntity, static_cast<int>(i), 1000.0f, 1.0f, {0.1f, 0.85f, 0.7f}, {0, 0, -1});
-    }
-    if (m_steps == 20 && m_pose == 7) {
-        const auto& parts = m_robot->body().parts;
-        for (size_t i = 0; i < parts.size(); ++i)
-            for (const char* name : {"part_gun", "part_wheel_FL", "plate_hull_F", "plate_turret_R"})
-                if (parts[i].name == name) m_robot->hit(m_context, kNullEntity, static_cast<int>(i), 115.0f, 1.0f, {0, 1, 0}, {-0.3f, 0, 1});
-    }
+    if (m_steps == 20 && m_pose == 13) shoot("weak_vent", {0.1f, 0.85f, 0.7f}, {0, 0, -1});
+    if (m_steps == 20 && m_pose == 7)
+        for (const char* name : {"part_gun", "part_wheel_FL", "plate_hull_F", "plate_turret_R"}) shoot(name, {0, 1, 0}, {-0.3f, 0, 1});
+    if (m_steps == 20 && m_pose == 15) shoot("part_fan_R", {0.3f, 2.6f, 0}, {0, 0.4f, 1});
+    if (m_steps == 20 && m_pose == 16) shoot("weak_camera", {0, 2.5f, 0}, {0, 0.4f, 1});
+    if (m_pose >= 14 && m_pose <= 16 && m_steps > 1 && m_steps < 20) return; // hangs there until then
     m_fx.clear();
     m_robot->step(m_context, dt);
 }
@@ -171,12 +176,9 @@ void FitScene::render(Renderer& renderer, float alpha) {
         const PartKind kind = m_robot->body().parts[static_cast<size_t>(shape.part)].kind;
         const vec4 colour = kind == PartKind::Core ? vec4(0.25f, 0.6f, 1, 1) : kind == PartKind::Plate ? vec4(0.2f, 1, 0.35f, 1) : kind == PartKind::Weak ? vec4(1, 0.6f, 0, 1) : vec4(1, 0.25f, 0.7f, 1);
         const auto at = [&](const vec3& p) { return vec3(m * vec4(p, 1.0f)); };
-        if (collision.type == CollisionShape::Type::ConvexHull) { // a wheel
-            for (int i = 0; i < 16; ++i) {
-                const float a = math::kTau * static_cast<float>(i) / 16.0f, b = math::kTau * static_cast<float>(i + 1) / 16.0f;
-                for (const float x : {-0.5f, 0.5f})
-                    lines.push_back({at({x, 0.5f * std::cos(a), 0.5f * std::sin(a)}), at({x, 0.5f * std::cos(b), 0.5f * std::sin(b)}), colour});
-            }
+        if (collision.type == CollisionShape::Type::ConvexHull) { // a wheel or a duct: both rims, point by point
+            const auto& rim = collision.geometry->points;
+            for (size_t i = 0; i < rim.size(); ++i) lines.push_back({at(rim[i]), at(rim[(i + 2) % rim.size()]), colour});
             continue;
         }
         for (int i = 0; i < 8; ++i)

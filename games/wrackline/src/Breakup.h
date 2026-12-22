@@ -32,7 +32,7 @@ struct Hanging {
     float time = 0.0f, end = 0.3f;        // starts below zero to wait
     vec3 push{0.0f}, spin{0.0f};          // world, added when it lets go
     float life = 10.0f;
-    bool round = false;
+    bool round = false, quiet = false;
     std::vector<vec3> ends; // what sticks out of the box, in the box's own space
     vec3 before{0.0f}; // where it was a step ago
 };
@@ -50,6 +50,8 @@ struct TearOff {
 };
 // Hides those pieces on the robot and hangs them on it as one object of their own.
 Entity comeLoose(RobotContext& c, const TearOff& what);
+// The same, but it is off at once.
+Entity dropNow(RobotContext& c, const TearOff& what);
 // Moves what hangs; lets go of what is done and drops it from the list.
 void stepHanging(RobotContext& c, std::vector<Entity>& hanging, float dt);
 
@@ -57,5 +59,6 @@ void stepHanging(RobotContext& c, std::vector<Entity>& hanging, float dt);
 void dropIt(RobotContext& c, Entity e, const CollisionShape& shape, const vec3& velocity, const vec3& spin, float life);
 // A wheel one metre across and one wide, along X.
 CollisionShape wheelShape();
+CollisionShape discShape(); // the same standing up, along Y
 
 } // namespace wl

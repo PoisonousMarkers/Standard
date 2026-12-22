@@ -3,8 +3,8 @@
 // with or without the outlines of what bullets hit. For model makers and for screenshots:
 //   wrackline --fit N [--outlines]     1 front, 2 back, 3 louvres open, 4 turret and gun, 5 a bump, 6 shut down, 7 broken, 8 side
 //                                      9 and 10 Lark, posed and in pieces; 11 and 12 Bulwark, the same;
-//                                      13 shut down through the radiator
-//   --steps N                        stops there, N sixtieths of a second in (6, 7, 10, 12 and 13 begin at 20)
+//                                      13 shut down through the radiator; 14 the Lark as it flies, 15 with a fan shot off, 16 shot down
+//   --steps N                        stops there, N sixtieths of a second in (6, 7, 10, 12, 13, 15 and 16 begin at 20)
 #include "Robots.h"
 
 namespace wl {
@@ -19,6 +19,8 @@ public:
 private:
     void standIn(const char* file); // a model without a robot behind it yet
     void pose();
+    void shoot(const char* part, const vec3& at, const vec3& direction);
+    vec3 m_look{0.0f, 0.82f, 0.0f};
     void takeApart();
 
     int m_pose, m_until;

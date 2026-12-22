@@ -1,5 +1,5 @@
 #pragma once
-// The test targets: Drover (four driven wheels, a turret, a radiator behind louvres), Lark (flies, calls the others),
+// The test targets: Drover (four driven wheels, a turret, a radiator behind louvres), Lark (flies strafing runs),
 // Picker (runs away), and the firing lane's boards and plates. Bodies are built from boxes
 // whose hit shapes are kinematic physics bodies under the robot's root, so what you see is
 // what a bullet hits. They walk on the scene's navmesh.
@@ -8,6 +8,7 @@
 #include "Guns.h"
 #include "RobotModel.h"
 #include "Yard.h"
+#include <array>
 #include <random>
 
 namespace wl {
@@ -22,7 +23,7 @@ struct HitShape {
 // each into sparks, sounds and marks on the screen.
 enum class Fx {
     MuzzleFlash, RobotMuzzle, WallHit, PlateHit, PlateBreak, CoreHit, WeakHit, PartBreak, Tear, RobotDown, RobotFall,
-    RobotWarning, RobotNotice, RobotHostile, LarkCall, PlayerHit, Splash, Melee, BoardDown, BoardUp,
+    RobotWarning, BarrelsSpin, RobotNotice, RobotHostile, LarkWarning, PlayerHit, Splash, Melee, BoardDown, BoardUp,
     // The player's own body and gun; `value` is the weapon where that makes sense.
     Footstep, Jump, Land, Slide, Climb, Roll, Stroke, DryClick, ReloadStart, MagazineOut, ShellIn, ReloadDone,
     Swap, BandageStart, BandageDone, PickUp, PlayerDown
@@ -63,7 +64,11 @@ struct RobotContext {
     PlayerView playerThen;  // RobotTuning::aimLag seconds ago
     std::vector<Noise> noises; // made last step
     std::vector<FxEvent>* fx = nullptr;
-    std::function<void(const vec3& from, const vec3& direction)> shoot;
+    std::function<void(const vec3& from, const vec3& direction, float damage)> shoot;
+    float time = 0.0f;
+    // Robots take turns: only so many may start an attack within a second (RobotTuning::attacksPerSecond).
+    bool mayAttack();
+    std::vector<float> attacks; // when they started
     std::function<void(float damage, const vec3& from)> hurtPlayer;
     std::mt19937* rng = nullptr;
     float random(float lo, float hi) { return std::uniform_real_distribution<float>(lo, hi)(*rng); }
@@ -76,7 +81,7 @@ public:
     void step(RobotContext& ctx, float dt);
     // Called by the bullet that hit one of its shapes.
     HitResult hit(RobotContext& ctx, Entity shape, int part, float damage, float plateShare, const vec3& point, const vec3& direction);
-    // Someone (a Lark) says where the player is.
+    // Sends a Drover to look there.
     void alert(RobotContext& ctx, const vec3& where);
     void remove(RobotContext& ctx);
     // The still Drover: stay like this instead of turning round (radians; turret from straight ahead).
@@ -86,6 +91,7 @@ public:
     RobotKind kind() const { return m_kind; }
     Entity root() const { return m_root; }
     vec3 position() const { return m_position; }
+    float yaw() const { return m_yaw; }
     const Body& body() const { return m_body; }
     Mood mood() const { return m_mood; }
     float notice() const { return m_notice; }
@@ -93,9 +99,12 @@ public:
     bool finished() const { return m_finished; } // fallen apart: can be removed or brought back
     float finishedFor() const { return m_finishedTime; }
     bool warning() const { return m_warn > 0.0f; }
+    bool diving() const { return m_pass == Pass::Dive; }
+    bool climbing() const { return m_pass == Pass::Climb; }
     bool crippled() const { return m_crippled; } // wheels gone, no fan, crawling
     bool disarmed() const { return m_disarmed; }
     int bursts() const { return m_bursts; }
+    float barrelSpin() const { return m_barrelSpin; } // turns a second
     float louvre() const { return m_louvre; } // 0 shut, 1 open: the radiator behind is bare
     const Chassis* chassis() const { return m_chassis.get(); }
     vec3 muzzle(const World& world) const { return vec3(world.worldMatrix(m_muzzle)[3]); }
@@ -112,7 +121,7 @@ private:
         float glowPower = 0.0f;
         mat4 rest{1.0f};     // where it sits on the robot as built, without its scale
     };
-    enum class Shape { Box, Cylinder, Ball, Wheel }; // Wheel: a cylinder lying along X
+    enum class Shape { Box, Cylinder, Ball, Wheel, Disc }; // Wheel: a cylinder lying along X; Disc: one standing up
     Entity node(RobotContext& c, Entity parent, const vec3& at, const char* name = "");
     Entity piece(RobotContext& c, Entity parent, int part, Shape shape, const vec3& at, const vec3& size, const vec3& colour,
                  const quat& rotation = quat(1, 0, 0, 0), float metallic = 0.3f);
@@ -140,7 +149,16 @@ private:
     bool droverAims(RobotContext& c, const vec3& at, float dt); // turns turret and gun; true when on it
     void status(RobotContext& c, const vec3& colour, float power);
     bool lost(int part) const { return part >= 0 && m_body.parts[static_cast<size_t>(part)].broken; }
+    // Lark.cpp
+    enum class Pass { Circle, Warn, Dive, Climb };
     void stepLark(RobotContext& c, float dt);
+    void larkPass(Pass pass);
+    void larkFlies(RobotContext& c, float dt, bool sees);
+    void larkFalls(RobotContext& c, float dt);
+    void larkCrashes(RobotContext& c);
+    void larkLosesFan(RobotContext& c, int part, const vec3& push);
+    void larkPose(RobotContext& c, float dt);
+    bool underRoof(RobotContext& c) const; // the player
     void stepPicker(RobotContext& c, float dt);
     void stepDead(RobotContext& c, float dt);
     void setMood(RobotContext& c, Mood mood);
@@ -163,8 +181,8 @@ private:
     Body m_body;
     std::vector<Piece> m_pieces;
     Entity m_root = kNullEntity, m_torso = kNullEntity, m_tail = kNullEntity, m_gun = kNullEntity, m_barrel = kNullEntity, m_muzzle = kNullEntity, m_flap = kNullEntity, m_legL = kNullEntity,
-           m_legR = kNullEntity, m_hull = kNullEntity, m_fan = kNullEntity, m_eye = kNullEntity, m_cargo = kNullEntity;
-    int m_gunPart = -1, m_fanPart = -1, m_legPart = -1, m_mastPart = -1, m_flapPart = -1;
+           m_legR = kNullEntity, m_hull = kNullEntity, m_camera = kNullEntity, m_eye = kNullEntity, m_cargo = kNullEntity;
+    int m_gunPart = -1, m_legPart = -1, m_mastPart = -1, m_flapPart = -1;
     std::vector<int> m_wheelParts;
     std::vector<size_t> m_wheelsGoing;
     std::unique_ptr<Chassis> m_chassis;
@@ -182,10 +200,20 @@ private:
     int m_shotsLeft = 0, m_sinceMove = 0, m_bursts = 0, m_searchStop = 0;
     bool m_moving = false, m_dashing = false, m_ramming = false, m_ramHit = false, m_crippled = false, m_disarmed = false;
     bool m_held = false, m_heldOpen = false;
-    float m_heldTurret = 0.0f, m_heldPitch = 0.0f;
+    float m_heldTurret = 0.0f, m_heldPitch = 0.0f, m_barrelSpin = 0.0f, m_barrelTurn = 0.0f;
     // Lark
     vec3 m_velocity{0.0f};
-    float m_angle = 0.0f, m_callTime = 0.0f, m_fanSpeed = 30.0f;
+    struct LarkFan {
+        Entity duct = kNullEntity, rotor = kNullEntity, skid = kNullEntity;
+        int part = -1;
+        float hangs = 0.0f; // 0..1: the duct sags once its fan is gone
+    };
+    std::array<LarkFan, 2> m_fans;
+    Pass m_pass = Pass::Circle;
+    float m_passTime = 0.0f, m_sinceDive = 0.0f;
+    vec3 m_line{0.0f}, m_lineWay{0, 0, -1}; // the middle of the ground it shoots along, and which way
+    int m_pairs = 0;
+    float m_angle = 0.0f, m_fanSpeed = 30.0f, m_fanTurn = 0.0f, m_pitch = 0.0f, m_roll = 0.0f;
     // Picker
     bool m_fleeing = false;
     float m_turnTime = 0.0f, m_calm = 0.0f;

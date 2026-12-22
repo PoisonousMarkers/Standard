@@ -104,7 +104,7 @@ struct Mix {
 Mix mixFor(Fx fx) {
     switch (fx) {
     case Fx::MuzzleFlash: return {1.0f, 6.0f, 300.0f, 0.03f, 220};
-    case Fx::RobotMuzzle: return {0.8f, 6.0f, 200.0f, 0.04f, 190, true};
+    case Fx::RobotMuzzle: return {0.5f, 6.0f, 200.0f, 0.05f, 190, true}; // many in a row
     case Fx::WallHit: return {0.45f, 2.5f, 50.0f, 0.12f, 90};
     case Fx::PlateHit: return {0.75f, 8.0f, 120.0f, 0.07f, 170};
     case Fx::PlateBreak: return {1.0f, 12.0f, 160.0f, 0.03f, 210};
@@ -115,9 +115,10 @@ Mix mixFor(Fx fx) {
     case Fx::RobotDown: return {0.8f, 8.0f, 120.0f, 0.03f, 190};
     case Fx::RobotFall: return {0.85f, 6.0f, 90.0f, 0.06f, 170};
     case Fx::RobotWarning: return {0.75f, 10.0f, 90.0f, 0.0f, 230, true}; // a warning must be heard
+    case Fx::BarrelsSpin: return {0.8f, 10.0f, 90.0f, 0.0f, 230, true}; // so must this one
     case Fx::RobotNotice: return {0.5f, 6.0f, 60.0f, 0.03f, 180, true};
     case Fx::RobotHostile: return {0.75f, 8.0f, 90.0f, 0.02f, 215, true};
-    case Fx::LarkCall: return {0.85f, 12.0f, 160.0f, 0.02f, 215};
+    case Fx::LarkWarning: return {0.9f, 14.0f, 160.0f, 0.02f, 230, true};
     case Fx::PlayerHit: return {0.8f, 4.0f, 30.0f, 0.06f, 235};
     case Fx::Splash: return {0.6f, 3.0f, 40.0f, 0.08f, 130};
     case Fx::Melee: return {0.8f, 4.0f, 50.0f, 0.05f, 200};
@@ -258,6 +259,15 @@ void Sounds::build() {
         Clip c(0.62f, s);
         return c.tone(0.0f, 0.50f, 0.06f, 0.7f, 380, 1750, 0.58f, 0.25f).tone(0.0f, 0.55f, 0.05f, 0.35f, 384, 1790, 0.58f).make(0.75f);
     });
+    set(Fx::BarrelsSpin, 1, [](u32 s) { // a motor winding up, then the barrels rattle at full speed
+        Clip c(0.95f, s);
+        c.tone(0.0f, 0.45f, 0.12f, 0.6f, 90, 640, 0.60f, 0.9f).tone(0.0f, 0.50f, 0.12f, 0.35f, 182, 1290, 0.60f, 0.4f).noise(0.0f, 0.50f, 0.15f, 0.3f, 3200, 600, 700);
+        for (int i = 0; i < 26; ++i) { // ticks that come ever faster
+            const float at = 0.62f * std::sqrt(static_cast<float>(i) / 26.0f) + 0.02f;
+            c.noise(at, 0.0004f, 0.004f, 0.35f, 7000, 1800);
+        }
+        return c.drive(1.2f).make(0.8f);
+    });
     set(Fx::RobotNotice, 2, [](u32 s) {
         return Clip(0.34f, s).tone(0.0f, 0.005f, 0.05f, 0.7f, 620, 930, 0.08f, 0.15f).tone(0.13f, 0.005f, 0.05f, 0.7f, 780, 1170, 0.08f, 0.15f).make(0.65f);
     });
@@ -265,11 +275,10 @@ void Sounds::build() {
         return Clip(0.75f, s).tone(0.0f, 0.004f, 0.16f, 0.6f, 233, 220, 0.4f, 0.9f).tone(0.0f, 0.004f, 0.16f, 0.5f, 329, 311, 0.4f, 0.7f)
             .noise(0.0f, 0.001f, 0.03f, 0.5f, 3500, 300).drive(1.3f).make(0.8f);
     });
-    set(Fx::LarkCall, 1, [](u32 s) {
-        Clip c(1.3f, s);
-        for (int i = 0; i < 3; ++i)
-            c.tone(0.32f * static_cast<float>(i), 0.02f, 0.10f, 0.7f, 1250, 2100, 0.16f, 0.2f).tone(0.32f * static_cast<float>(i) + 0.012f, 0.02f, 0.10f, 0.35f, 1262, 2130, 0.16f);
-        return c.make(0.8f);
+    set(Fx::LarkWarning, 1, [](u32 s) { // its fans howl up for as long as the warning lasts
+        Clip c(1.1f, s);
+        return c.tone(0.0f, 0.65f, 0.12f, 0.6f, 320, 1180, 0.80f, 0.7f).tone(0.0f, 0.65f, 0.12f, 0.45f, 327, 1215, 0.80f, 0.5f)
+            .noise(0.0f, 0.60f, 0.16f, 0.35f, 4200, 700, 1200).drive(1.15f).make(0.8f);
     });
     set(Fx::Melee, 2, [](u32 s) {
         return Clip(0.5f, s).noise(0.0f, 0.07f, 0.04f, 0.6f, 900, 200, 2600).tone(0.10f, 0.002f, 0.06f, 1.0f, 120, 42, 0.08f).noise(0.10f, 0.001f, 0.03f, 0.8f, 2200, 100).make(0.85f);

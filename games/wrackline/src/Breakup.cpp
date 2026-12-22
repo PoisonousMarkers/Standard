@@ -4,14 +4,19 @@
 
 namespace wl {
 
-CollisionShape wheelShape() {
+namespace {
+CollisionShape rim(bool standing) {
     std::vector<vec3> points;
     for (int i = 0; i < 16; ++i) {
-        const float a = math::kTau * static_cast<float>(i) / 16.0f;
-        for (const float x : {-0.5f, 0.5f}) points.push_back({x, 0.5f * std::cos(a), 0.5f * std::sin(a)});
+        const float a = math::kTau * static_cast<float>(i) / 16.0f, u = 0.5f * std::cos(a), v = 0.5f * std::sin(a);
+        for (const float x : {-0.5f, 0.5f}) points.push_back(standing ? vec3(u, x, v) : vec3(x, u, v));
     }
     return CollisionShape::convexHull(points);
 }
+} // namespace
+
+CollisionShape wheelShape() { return rim(false); }
+CollisionShape discShape() { return rim(true); }
 
 void dropIt(RobotContext& c, Entity e, const CollisionShape& shape, const vec3& velocity, const vec3& spin, float life) {
     World& w = *c.world;
@@ -125,6 +130,18 @@ Entity comeLoose(RobotContext& c, const TearOff& what) {
     return e;
 }
 
+Entity dropNow(RobotContext& c, const TearOff& what) {
+    const Entity e = comeLoose(c, what);
+    if (e == kNullEntity) return e;
+    Hanging& h = c.world->get<Hanging>(e);
+    h.angle = h.shake = h.time = 0.0f;
+    h.end = 1.0e-3f;
+    h.quiet = true;
+    std::vector<Entity> one{e};
+    stepHanging(c, one, 1.0f / 60.0f);
+    return e;
+}
+
 void stepHanging(RobotContext& c, std::vector<Entity>& hanging, float dt) {
     World& w = *c.world;
     std::erase_if(hanging, [&](Entity e) {
@@ -160,7 +177,7 @@ void stepHanging(RobotContext& c, std::vector<Entity>& hanging, float dt) {
         }
         dropIt(c, e, shape, velocity + done.push,
                turned * done.axis * rate + done.spin + vec3(c.random(-1, 1), c.random(-1, 1), c.random(-1, 1)), done.life);
-        if (c.fx) c.fx->push_back({Fx::Tear, at, math::kUp, 0, math::saturate(4.0f * free.scale.x * free.scale.y + free.scale.z * free.scale.y)});
+        if (c.fx && !done.quiet) c.fx->push_back({Fx::Tear, at, math::kUp, 0, math::saturate(4.0f * free.scale.x * free.scale.y + free.scale.z * free.scale.y)});
         return true;
     });
 }

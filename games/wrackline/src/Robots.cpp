@@ -49,6 +49,13 @@ Entity spawnDebris(RobotContext& c, const Transform& where, const Material* look
     return e;
 }
 
+bool RobotContext::mayAttack() {
+    std::erase_if(attacks, [&](float at) { return time - at > 1.0f; });
+    if (tuning->robots.attacksPerSecond > 0 && static_cast<int>(attacks.size()) >= tuning->robots.attacksPerSecond) return false;
+    attacks.push_back(time);
+    return true;
+}
+
 // --- Building -----------------------------------------------------------------------
 
 Entity Robot::node(RobotContext& c, Entity parent, const vec3& at, const char* name) {
@@ -74,7 +81,7 @@ Entity Robot::piece(RobotContext& c, Entity parent, int part, Shape shape, const
         rb.layer = kLayerRobotPart;
         rb.collidesWith = 0; // only bullets care
         c.world->add<RigidBody>(e, rb);
-        c.world->add<CollisionShape>(e, shape == Shape::Ball ? CollisionShape::sphere(0.5f) : shape == Shape::Wheel ? wheelShape() : CollisionShape::box(vec3(0.5f)));
+        c.world->add<CollisionShape>(e, shape == Shape::Ball ? CollisionShape::sphere(0.5f) : shape == Shape::Wheel ? wheelShape() : shape == Shape::Disc ? discShape() : CollisionShape::box(vec3(0.5f)));
         c.world->add<HitShape>(e, HitShape{m_id, part});
     }
     Piece made{e, part};
@@ -95,30 +102,6 @@ Entity Robot::lamp(RobotContext& c, Entity parent, int part, Shape shape, const 
         mr->material.castShadows = false;
     }
     return e;
-}
-
-void Robot::buildLark(RobotContext& c) {
-    const RobotTuning& t = c.tuning->robots;
-    m_body.core = m_body.maxCore = t.larkCore;
-    const int core = m_body.add("body", PartKind::Core);
-    const int tail = m_body.add("sensor tail", PartKind::Weak);
-    m_fanPart = m_body.add("fan ring", PartKind::Part, t.larkFan);
-    m_torso = node(c, m_root, vec3(0.0f), "Body");
-    piece(c, m_torso, core, Shape::Ball, {0, 0, -0.05f}, {0.42f, 0.34f, 0.62f}, kShell);
-    m_eye = lamp(c, m_torso, core, Shape::Ball, {0, -0.05f, -0.34f}, {0.16f, 0.12f, 0.10f}, kAmber, 6.0f);
-    // The sensor tail: a jointed arm hanging underneath, amber at the tip.
-    m_tail = node(c, m_torso, {0, -0.15f, 0}, "Tail");
-    piece(c, m_tail, core, Shape::Box, {0, -0.09f, 0.05f}, {0.07f, 0.22f, 0.07f}, kFrame, turnX(-0.5f));
-    piece(c, m_tail, core, Shape::Box, {0, -0.25f, 0.05f}, {0.06f, 0.20f, 0.06f}, kFrame, turnX(0.5f));
-    lamp(c, m_tail, tail, Shape::Ball, {0, -0.42f, 0}, vec3(0.20f), kAmber, 6.0f);
-    // The ring: eight blocks and a spinning blade.
-    for (int i = 0; i < 8; ++i) {
-        const float a = math::kTau * static_cast<float>(i) / 8.0f;
-        piece(c, m_torso, m_fanPart, Shape::Box, {std::cos(a) * 0.48f, 0.12f, std::sin(a) * 0.48f - 0.02f}, {0.40f, 0.12f, 0.07f}, kPlate, turnY(-a + 0.5f * math::kPi), 0.6f);
-    }
-    m_fan = node(c, m_torso, {0, 0.14f, -0.02f}, "Fan");
-    piece(c, m_fan, -1, Shape::Box, vec3(0.0f), {0.84f, 0.015f, 0.09f}, kFrame);
-    piece(c, m_fan, -1, Shape::Box, vec3(0.0f), {0.09f, 0.015f, 0.84f}, kFrame);
 }
 
 void Robot::buildPicker(RobotContext& c) {
@@ -286,12 +269,14 @@ HitResult Robot::hit(RobotContext& c, Entity shape, int part, float damage, floa
     m_burst = r.kind == PartKind::Weak;
     m_flinch = std::min(m_flinch + (r.damage > 0.0f ? 0.5f : 0.25f), 1.0f);
     const vec3 back = -direction;
-    if (m_chassis && (r.plateBroke || r.partBroke)) {
+    if (m_kind == RobotKind::Lark && r.partBroke) {
+        larkLosesFan(c, part, back);
+    } else if (m_chassis && (r.plateBroke || r.partBroke)) {
         droverLosesPart(c, part, back * c.random(1.5f, 3.0f) + vec3(c.random(-1, 1), c.random(2.0f, 3.5f), c.random(-1, 1)));
     } else if (r.plateBroke || r.partBroke) {
         for (size_t i = 0; i < m_pieces.size();) {
             const Piece p = m_pieces[i];
-            const bool ring = part == m_fanPart || part == m_legPart;
+            const bool ring = part == m_legPart;
             if (p.part == part && !ring) { // plates fly off; broken limbs stay on and hang
                 loosen(c, p, back * c.random(1.5f, 3.0f) + vec3(c.random(-1, 1), c.random(2.0f, 3.5f), c.random(-1, 1)));
                 m_pieces.erase(m_pieces.begin() + static_cast<std::ptrdiff_t>(i));
@@ -306,7 +291,7 @@ HitResult Robot::hit(RobotContext& c, Entity shape, int part, float damage, floa
     else emit(c, Fx::CoreHit, point, back);
     if (r.partBroke) {
         emit(c, Fx::PartBreak, point, back);
-        if (part == m_fanPart || part == m_legPart) m_crippled = true;
+        if (part == m_legPart) m_crippled = true;
     }
     if (m_kind == RobotKind::Picker && m_cargo != kNullEntity) {
         for (size_t i = 0; i < m_pieces.size(); ++i) {
@@ -374,18 +359,21 @@ void Robot::stepDead(RobotContext& c, float dt) {
         droverShutsDown(c, dt);
         return;
     }
+    if (m_kind == RobotKind::Lark) {
+        m_clock += dt;
+        const float power = 6.0f * (1.0f - math::saturate(m_deadTime / 0.5f));
+        status(c, color::hex(0xff2413), std::fmod(m_deadTime, 0.13f) < 0.07f ? power : 0.0f);
+        larkFalls(c, dt);
+        larkPose(c, dt);
+        return;
+    }
     // Lamps go out, the body sags, then it drops as loose parts.
     const float left = 1.0f - math::saturate(m_deadTime / kLampFade);
     for (const Piece& p : m_pieces)
         if (p.lamp)
             if (auto* mr = c.world->tryGet<MeshRenderer>(p.entity)) mr->material.emissiveIntensity = p.glowPower * left * left;
-    if (m_torso != kNullEntity && m_kind != RobotKind::Lark)
+    if (m_torso != kNullEntity)
         c.world->get<Transform>(m_torso).rotation = turnX(-0.35f * (1.0f - left));
-    if (m_kind == RobotKind::Lark) {
-        m_velocity.y -= 9.81f * dt;
-        m_position += m_velocity * dt;
-        c.world->get<Transform>(m_root).position = m_position;
-    }
     if (m_deadTime >= kLampFade) {
         fallApart(c);
         m_finished = true;
@@ -431,83 +419,6 @@ void Robot::alert(RobotContext& c, const vec3& where) {
     if (m_dead || m_kind != RobotKind::Drover || m_mood == Mood::Hostile) return;
     m_lastSeen = where;
     setMood(c, Mood::Searching);
-}
-
-void Robot::stepLark(RobotContext& c, float dt) {
-    const RobotTuning& t = c.tuning->robots;
-    m_clock += dt;
-    m_moodTime += dt;
-    World& w = *c.world;
-    if (m_crippled) {
-        // The ring spins down and it drops.
-        m_velocity.y -= 9.81f * 0.8f * dt;
-        m_velocity.x *= 1.0f - 0.4f * dt;
-        m_velocity.z *= 1.0f - 0.4f * dt;
-        m_fanSpeed = std::max(m_fanSpeed - 40.0f * dt, 0.0f);
-        const vec3 next = m_position + m_velocity * dt;
-        const float length = glm::length(next - m_position);
-        const RayHit ground = length > 1e-4f ? c.physics->raycast(Ray{m_position, (next - m_position) / length}, length + 0.3f, kLayerWorld) : RayHit{};
-        m_position = next;
-        m_yaw += 6.0f * dt;
-        if (ground || m_position.y < 0.3f) {
-            m_body.core = 0.0f;
-            m_velocity = vec3(0.0f);
-            die(c);
-            m_deadTime = kLampFade * 0.6f;
-        }
-    } else {
-        const float seen = exposure(c, 360.0f, 38.0f);
-        for (const Noise& n : c.noises)
-            if (n.gunfire && glm::length(n.position - m_position) < n.radius && m_mood == Mood::Working) {
-                m_lastSeen = n.position;
-                setMood(c, Mood::Curious);
-            }
-        if (seen > 0.0f) {
-            m_lastSeen = c.player.feet;
-            m_unseen = 0.0f;
-            m_notice = std::min(m_notice + dt / (c.player.crouched ? 3.0f : 1.5f), 1.0f);
-            if (m_notice >= 1.0f && m_mood != Mood::Hostile) {
-                setMood(c, Mood::Hostile);
-                m_callTime = 0.0f;
-            }
-        } else {
-            m_unseen += dt;
-            m_notice = std::max(m_notice - 0.4f * dt, 0.0f);
-            if (m_mood != Mood::Working && m_unseen > t.loseSightTime) setMood(c, Mood::Working);
-        }
-        if (m_mood == Mood::Hostile && seen > 0.0f) {
-            m_callTime += dt;
-            if (m_callTime >= t.larkCircle) {
-                m_callTime = -5.0f; // and again after a while
-                emit(c, Fx::LarkCall, m_position);
-            }
-        }
-        // Circles its patch, or you.
-        const vec3 centre = m_mood == Mood::Working ? m_home.centre() : m_home.clamp(m_lastSeen, 3.0f);
-        const float radius = m_mood == Mood::Working ? 12.0f : 8.0f;
-        const float pace = m_mood == Mood::Working ? 3.5f : 6.5f;
-        m_angle += pace / radius * dt * (m_id % 2 ? 1.0f : -1.0f);
-        const float middle = 0.5f * (t.larkLow + t.larkHigh), sway = 0.5f * (t.larkHigh - t.larkLow);
-        const vec3 target = m_home.clamp(centre + vec3(std::cos(m_angle) * radius, 0.0f, std::sin(m_angle) * radius), 1.0f) +
-                            vec3(0.0f, middle + sway * std::sin(m_clock * 0.8f + static_cast<float>(m_id)), 0.0f);
-        const vec3 want = (target - m_position) * 1.6f;
-        const float length = glm::length(want);
-        m_velocity = math::damp(m_velocity, length > pace * 1.3f ? want / length * pace * 1.3f : want, 3.0f, dt);
-        m_position += m_velocity * dt;
-        const float yaw = m_mood == Mood::Working ? yawTo(m_velocity) : yawTo(m_lastSeen - m_position);
-        turnBody(yaw, 200.0f, dt);
-        lampColour(c, m_mood == Mood::Hostile ? kWhite : kAmber, m_mood == Mood::Hostile ? 12.0f : 6.0f);
-    }
-    if (m_root == kNullEntity || !w.valid(m_root)) return;
-    Transform& root = w.get<Transform>(m_root);
-    root.position = m_position;
-    root.rotation = turnY(m_yaw);
-    const vec3 local = glm::inverse(turnY(m_yaw)) * m_velocity;
-    const quat tilt = turnX(math::clamp(local.z * 0.05f, -0.4f, 0.4f)) * glm::angleAxis(math::clamp(-local.x * 0.05f, -0.4f, 0.4f), vec3(0, 0, 1));
-    w.get<Transform>(m_torso).rotation = tilt;
-    w.get<Transform>(m_tail).rotation = glm::inverse(tilt); // hangs straight down
-    Transform& fan = w.get<Transform>(m_fan);
-    fan.rotation = glm::normalize(fan.rotation * turnY(m_fanSpeed * dt));
 }
 
 void Robot::stepPicker(RobotContext& c, float dt) {

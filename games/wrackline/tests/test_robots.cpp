@@ -2,41 +2,6 @@
 
 using namespace wl;
 
-TEST_CASE("a Lark circles, then calls the others") {
-    Fight f;
-    Robot& l = f.add(RobotKind::Lark, {39, 7.5f, 5}, 0.0f, f.yard.arena);
-    f.run(10.0f);
-    CHECK(f.count(Fx::LarkCall) == 0);
-    CHECK(l.position().y > 5.5f);
-    CHECK(l.position().y < 9.5f);
-    f.me.feet = {21, 0, -10.5f};
-    const float seen = f.until([&] { return l.mood() == Mood::Hostile; }, 10.0f);
-    REQUIRE(seen >= 0.0f);
-    const float called = f.until([&] { return f.count(Fx::LarkCall) > 0; }, 10.0f);
-    MESSAGE("saw after " << seen << " s, called after " << called << " s");
-    CHECK(called >= 2.9f);
-    CHECK(called < 5.0f);
-    for (float t = 0; t < 10.0f; t += kDt) {
-        f.step();
-        CHECK_UNARY(f.yard.arena.contains(l.position()));
-        CHECK_UNARY(l.position().y > 5.0f);
-    }
-}
-
-TEST_CASE("a Lark without its fan falls") {
-    Fight f;
-    Robot& l = f.add(RobotKind::Lark, {30, 7.5f, 5}, 0.0f, f.yard.arena);
-    f.run(1.0f);
-    CHECK(f.hit(l, "fan ring", 35).partBroke);
-    CHECK_FALSE(l.dead()); // 17 of its 45
-    const float fell = f.until([&] { return l.finished(); }, 5.0f);
-    MESSAGE("down after " << fell << " s");
-    CHECK(fell > 0.8f);
-    CHECK(fell < 3.0f);
-    f.run(1.5f);
-    for (auto e : f.world.registry().view<Debris, Transform>()) CHECK(f.world.get<Transform>(e).position.y > -0.2f);
-}
-
 TEST_CASE("a Picker runs, drops its load and crawls") {
     Fight f;
     Robot& p = f.add(RobotKind::Picker, {33, 0, -24}, 0.0f, f.yard.arena, f.yard.pickerSpots);

@@ -12,7 +12,7 @@ struct Art {
     std::function<MeshRef(const MeshData&)> make; // uploads a mesh; empty = nothing is drawn
     TextureRef grid;
     MeshRef cube, sphere, cylinder, cone;
-    ModelRef drover; // boxes stand in without it
+    ModelRef drover, lark; // boxes stand in without them
     static MeshData gridBox(const vec3& size);     // UVs in metres
     static MeshData tube(float topRadius, int sides); // 1 m tall, 1 m across at the bottom
 };

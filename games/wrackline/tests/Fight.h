@@ -16,7 +16,7 @@ struct Fight : YardWorld {
     std::vector<std::unique_ptr<Robot>> robots;
     std::deque<PlayerView> past;
     PlayerView me;
-    struct Shot { float time; vec3 from, direction; };
+    struct Shot { float time; vec3 from, direction; float damage; };
     std::vector<Shot> shots;
     std::vector<std::pair<float, Fx>> log;
     float time = 0.0f, hurt = 0.0f;
@@ -29,7 +29,7 @@ struct Fight : YardWorld {
         ctx.tuning = &tuning;
         ctx.fx = &fx;
         ctx.rng = &rng;
-        ctx.shoot = [this](const vec3& from, const vec3& d) { shots.push_back({time, from, d}); };
+        ctx.shoot = [this](const vec3& from, const vec3& d, float damage) { shots.push_back({time, from, d, damage}); };
         ctx.hurtPlayer = [this](float damage, const vec3&) { hurt += damage; };
         me.feet = {0, 0, 38}; // far away, behind walls
     }
@@ -42,6 +42,7 @@ struct Fight : YardWorld {
         if (past.size() > 16) past.pop_front();
         ctx.player = me;
         ctx.playerThen = past.front();
+        ctx.time = time;
         for (auto& r : robots) r->step(ctx, kDt);
         ctx.noises.clear();
         for (const FxEvent& e : fx) log.push_back({time, e.type});

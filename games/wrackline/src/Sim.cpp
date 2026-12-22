@@ -38,13 +38,13 @@ Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tun
     m_context.tuning = &tuning;
     m_context.fx = &fx;
     m_context.rng = &m_rng;
-    m_context.shoot = [this](const vec3& from, const vec3& direction) {
+    m_context.shoot = [this](const vec3& from, const vec3& direction, float damage) {
         Bullet b;
         b.position = b.previous = b.origin = from;
         b.velocity = direction * m_t.robots.robotBulletSpeed;
         b.gravity = 0.0f; // straight, so a dodge is judged on the line you can see
         b.robot = true;
-        b.damage = m_t.robots.burstDamage;
+        b.damage = damage;
         m_bullets.push_back(b);
     };
     m_context.hurtPlayer = [this](float damage, const vec3& from) { hurt(damage, from); };
@@ -487,16 +487,11 @@ void Sim::step(PlayerInput in, float dt) {
     for (const Noise& n : m_noises) loudest = std::max(loudest, n.radius);
     m_noiseShown = std::max(loudest, m_noiseShown - std::max(m_noiseShown * 2.5f, 8.0f) * dt);
     refreshContext();
-    const size_t before = fx.size();
+    m_context.time += dt;
     for (const auto& r : m_robots) {
         const bool here = m_homes[r->id()] == m_area;
         m_context.noises = here ? m_noises : std::vector<Noise>{};
         if (here || r->dead() || r->mood() != Mood::Working) r->step(m_context, dt);
-    }
-    for (size_t i = before; i < fx.size(); ++i) {
-        if (fx[i].type != Fx::LarkCall) continue;
-        for (const auto& r : m_robots)
-            if (glm::length(r->position() - fx[i].position) < m_t.robots.larkCall && m_homes[r->id()] == m_area) r->alert(m_context, feet);
     }
     rules(dt);
 }
