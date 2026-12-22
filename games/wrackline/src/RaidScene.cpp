@@ -514,9 +514,14 @@ void RaidScene::stage() {
     case 20: // the Keelyard's Locker comes for you
         setOut(RaidGame::Kit::Own);
         m_game->skipAhead(300.0f);
-        stand(on(-4, -322), 0.0f, 0.02f);
+        for (const auto& r : m_sim->robots())
+            if (r->kind() == RobotKind::Locker) {
+                const vec3 to = r->position(), from = to + vec3(3.0f, 0.0f, 22.0f);
+                stand(on(from.x, from.z), std::atan2(from.x - to.x, from.z - to.z), 0.02f);
+                break;
+            }
         m_sim->makeNoise({m_sim->motor().feet(), 60.0f});
-        run(3.0f);
+        run(1.6f);
         break;
     case 21: // opening a supply case
     case 22: // and what is in it, next to the pack
@@ -712,15 +717,16 @@ void RaidScene::selftestStep() {
                 go(6);
                 break;
             }
-            m_game->skipAhead(static_cast<float>(m_round == 3 ? 300.0 : raid->window(i).from + 10.0));
+            m_game->skipAhead(static_cast<float>(m_round == 3 ? 500.0 : raid->window(i).from + 10.0));
             if (m_round == 3) {
                 stand(m_game->ground().things().front().at + vec3(0.0f, 0.05f, 1.0f), 0.0f);
                 m_sim->setLook(0.0f, -0.8f);
             }
             else stand(raid->afloat(p.at) + vec3(-1.0f, m_round == 2 ? -1.0f : 0.05f, 0.0f), up);
         }
-        if (t == 3) tap(SDL_SCANCODE_E);
-        if (t <= 3) break;
+        const int ready = m_round == 3 ? 20 : 3; // the key is looked at first
+        if (t == ready) tap(SDL_SCANCODE_E);
+        if (t <= ready) break;
         if (m_round == 3) {
             if (m_sub == 0 && until(m_loot->pack.count(kHatchKey) == 1, "E takes the hatch key")) {
                 stand(p.at + vec3(0.5f, 0.2f, 0.5f), up);

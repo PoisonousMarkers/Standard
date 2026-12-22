@@ -26,7 +26,11 @@ and the drop tower are more. Firing, jumping, rolling, reloading or H again stop
 The roll covers 4 m in 0.6 s the way you are moving (backwards when standing still) and fits under the crawl
 space. It gives no protection, and the gun is ready 0.2 s after it.
 
-Not in this test: extraction, the tide, rival scavengers, progression, the line gun, final art.
+"Raid" on the main menu joins all of it with the tide, supply cases, the pack and the ways out: see
+[A raid on the grey ground](#a-raid-on-the-grey-ground).
+
+Not in this test: choosing what you take along before a raid, the market, rival scavengers, the line gun, the Gantry's
+fight, final art.
 
 ## Build and run
 
@@ -165,37 +169,40 @@ limits, the cases' places and what is in them in `assets/data/loot.json`; both a
 
 ## A raid on the grey ground
 
-`wrackline --raid` starts a raid instead of the yard: the design's seven sites in grey boxes, 90 m wide and 45 to
+"Raid" on the main menu, or `wrackline --raid`: the design's seven sites in grey boxes, 90 m wide and 45 to
 55 m deep each, going down from the shore, with the tide of board 02 over them and all four ways out. A higher road
 runs along the right-hand wall, with a ramp from each site, so that machines get out of the water. It is a test
-ground, not the map. Nothing can be shot here yet. It keeps its own files, apart from the yard's.
+ground, not the map. Nine robots are on it: two Drovers, three Pickers, two Larks, a Bulwark and the Locker. Movement, guns,
+parts and gadgets are the yard's. Rounds, bandages and gadgets come out of the pack, and go back into it.
 
 | | Keyboard | Gamepad |
 |---|---|---|
 | Use: call, ring, open, take | E | X |
+| The pack | Tab | View |
+| Gun parts: only what you carry | G | D-pad left |
 | Only for trying things out: one minute ahead, lose 50 health | T, K | |
 
-Every number is in `assets/data/raid.json`, with the defaults in `src/RaidRules.h`; the ones marked
-"Placeholder" there are not in the design. It is read when the game starts.
+What you find is yours once you are out. Go down and what you carried is lost, but for the dry pouch; the pack lies on
+the wrack line in the next raid. The raid saves itself, and quitting goes on where you were. Neither that nor F5 undoes
+going down.
 
-- `Raid`: one raid without a screen. The clock, the phases, the exits, the lost pack, going down, the sea.
-- `RaidParts`: what it needs from others, as interfaces: `RaidTide`, `Carried` (the pack) and `RaidPart`
-  (anything that has to be saved). `StandInTide` and `StandInPack` fill them for now.
-- `RaidSave`: the profile and the checkpoint, in one file. `RaidSim`: all of it with a body on `RaidGround`.
-- `RaidScene`, `RaidHud`: devices, picture and pages. `--raid-shot N` (1 to 12) shows a staged moment,
-  13 to 19 the seven sites from above.
+Every number is in `assets/data/raid.json`, with the defaults in `src/RaidRules.h`; the ones marked
+"Placeholder" there are not in the design. It is read when the game starts. What is at home the first time is in
+`RaidGame::firstHome()`, also a placeholder.
+
+- `RaidGame`: a whole raid without a screen. It joins `Sim`, `Loot`, the pack (`PackCarried`), the sea and `Raid`.
+- `Raid`: its rules. The clock, the phases, the exits, the lost pack, going down, the sea.
+- `RaidParts`: what those need from others, as interfaces: `RaidTide`, `Carried` (the pack) and `RaidPart`
+  (anything that has to be saved). `StandInTide`, `StandInPack`, `RaidSim` and `RaidMachines` fill them only in the
+  tests of the rules.
+- `RaidSave`: the profile and the checkpoint, in one file.
+- `RaidScene`, `RaidHud`, `RaidProps`: devices, pages, and the sea and ways out as you see them. `--raid-shot N`
+  (1 to 24) shows a staged moment, 13 to 19 the seven sites from above.
 - `RaidGround`: the boxes, both navmeshes, the machines' posts, the places for cases (`raid_...` in `loot.json`) and
   what lies about. `RaidSea`: `RealTide`, the tide of `Tide.h` stretched over a raid's own phases.
 
-### What saving still needs from the rest of the game
-
-A raid with stand-in machines goes on exactly as it was. `Robot` and `Hearing` give back everything too
-(`save()` and `load()`, in `RobotSave`), but for rockets in the air and a wreck's loose parts. A real fight
-can't go on yet, because these classes only let part of their state out and take none back:
-
-- `PlayerMotor`: stamina, speed and the move it is in. Now you come back standing where you last stood, with full stamina.
-- `GunRack`: rounds in each magazine, a reload under way, and spare rounds, which it does not count at all.
-- `Sim`: the bandage in use, bullets and shells in the air, its random numbers, and what has been picked up.
+A saved raid leaves out what lasts for moments: bullets and rockets in the air, gadgets at work, smoke, and loose pieces
+of wrecks.
 
 ## How it is built
 
@@ -210,10 +217,10 @@ can't go on yet, because these classes only let part of their state out and take
 - `RobotTide`: what drives leaves for high ground before the sea, by the rule in `TideRetreat`. `RobotSave`: robots in a saved
   raid; a new member that lasts longer than a step belongs in its list there.
 - `Hearing`: every sound on its way to the machines, and the rules on top of their own senses. `Smoke`, `Gadgets` and
-  `Distractions`: clouds, what you throw and place, and what there is to break. `GadgetView` shows them. All off without `--gadgets`.
-- `Sim`: all of that together, without a screen. The tests run it.
+  `Distractions`: clouds, what you throw and place, and what there is to break. `GadgetView` shows them. On in the demo and in a raid; off in screenshots, self-tests and `--pass-02` without `--gadgets`.
+- `Sim`: all of that together, without a screen. The tests run it. `SimField`: the same on a raid's ground, and saving it.
 - `Items`, `Pack`, `Loot`: what can be carried, the slots, and the things in the world, without a screen.
-  `PackScreen` shows them, and `LootScene` adds them to the yard for `--loot`.
+  `PackScreen` shows them. `PackScene` adds them to the yard's scene, for `LootScene` (`--loot`) and `RaidScene`.
 - `YardScene`: devices in, picture and sound out, with `PlayerModel`, `Effects`, `Sounds`, `Hud` and `Menu`.
 
 The dot is honest: a shot looks along the camera first, then flies from the muzzle to that point as a real
