@@ -7,6 +7,7 @@
 //   --grey-player               boxes instead of the player's model
 //   --fit N [--outlines] [--steps N]  a robot, or the player with a gun, held in a pose (1 to 55), with what bullets hit drawn over it (FitScene.h)
 //   --reel <folder> [--old] [--side]  the same short run every time, every picture of it saved there (ReelScene.h, tools/reel.sh)
+//   --tide [--tide-creeks] [--measure]  the tide on a grey 900 m test ground, by itself (TideScene.h; also takes --shot and --selftest)
 //   --size W H                  window size
 //   --panel                     start with the slider panel open (F1 opens it too)
 //   --selftest                  presses real keys on the real scene; exits 0 / 1
@@ -14,6 +15,7 @@
 #include "FitScene.h"
 #include "ReelScene.h"
 #include "SessionLog.h"
+#include "TideScene.h"
 #include "YardScene.h"
 #if WL_TUNING_PANEL
 #include "TuningPanel.h"
@@ -58,6 +60,8 @@ std::unique_ptr<sd::TuningPanel> makePanel(sd::Application& app, const sd::AppCo
 int main(int argc, char** argv) {
     wl::Options opt;
     [[maybe_unused]] bool openPanel = false;
+    bool tide = false;
+    wl::TideOptions tideOptions;
     int fit = 0, fitSteps = 0;
     bool outlines = false;
     wl::FitScene::View view;
@@ -73,6 +77,9 @@ int main(int argc, char** argv) {
         const bool more = i + 1 < argc;
         if (!std::strcmp(a, "--selftest")) opt.selftest = true;
         else if (!std::strcmp(a, "--panel")) openPanel = true;
+        else if (!std::strcmp(a, "--tide")) tide = true;
+        else if (!std::strcmp(a, "--tide-creeks")) tideOptions.creeksFirst = true;
+        else if (!std::strcmp(a, "--measure")) tideOptions.measure = true;
         else if (!std::strcmp(a, "--pass-02")) opt.pass02 = true;
         else if (!std::strcmp(a, "--grey-player")) opt.greyPlayer = true;
         else if (!std::strcmp(a, "--hidden") || !std::strcmp(a, "--frames")) scripted = true;
@@ -101,7 +108,7 @@ int main(int argc, char** argv) {
     cfg.appName = opt.selftest ? "Wrackline-selftest" : "Wrackline";
 #if WL_TUNING_PANEL
     // Screenshots and the self-test show the shipped values, not the ones being tried out.
-    opt.panel = openPanel || (!opt.selftest && opt.shot < 0 && fit == 0 && reel.empty());
+    opt.panel = openPanel || (!opt.selftest && opt.shot < 0 && fit == 0 && reel.empty() && !tide);
     cfg.srgbSwapchain = false; // the panel draws straight to it
 #endif
     // session.log says when and why the game closed. Not for scripted runs.
@@ -114,7 +121,10 @@ int main(int argc, char** argv) {
     wl::SessionLog log(logPath);
     try {
         sd::Application app(cfg, argc, argv);
-        if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, fitSteps, opt.pass02, view));
+        tideOptions.selftest = opt.selftest;
+        tideOptions.shot = opt.shot;
+        if (tide) app.setScene(std::make_unique<wl::TideScene>(tideOptions));
+        else if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, fitSteps, opt.pass02, view));
         else if (!reel.empty()) app.setScene(std::make_unique<wl::ReelScene>(reel, reelOld, reelSide));
         else app.setScene(std::make_unique<wl::YardScene>(opt));
 #if WL_TUNING_PANEL
