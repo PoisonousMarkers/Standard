@@ -1,0 +1,284 @@
+// The whole test without a screen: aiming through the camera, bullets, the rules of the areas.
+#include "Sim.h"
+#include <doctest/doctest.h>
+#include <fstream>
+#include <sstream>
+
+namespace wl {
+
+namespace {
+constexpr float kDt = 1.0f / 60.0f;
+
+struct Game {
+    World world;
+    PhysicsWorld physics{world};
+    Navigation nav{world, physics};
+    Art art;
+    Tuning tuning;
+    Sim sim{world, physics, nav, tuning, art, 7};
+    PlayerInput in;
+    std::vector<FxEvent> fx;
+    std::vector<Mark> marks;
+
+    void step(int n = 1) {
+        for (int i = 0; i < n; ++i) {
+            sim.look(vec2(0.0f), in.fireHeld, kDt);
+            sim.step(in, kDt);
+            nav.step(kDt);
+            physics.step(kDt);
+            world.flushDestroyed();
+            fx.insert(fx.end(), sim.fx.begin(), sim.fx.end());
+            marks.insert(marks.end(), sim.marks.begin(), sim.marks.end());
+            sim.fx.clear();
+            sim.marks.clear();
+            in.firePressed = in.jumpPressed = in.reloadPressed = false;
+            in.selectWeapon = -1;
+        }
+    }
+    // Turn until the dot is on a point.
+    void aimAt(const vec3& p) {
+        for (int i = 0; i < 6; ++i) {
+            const CameraPose c = sim.camera(1.0f);
+            const vec3 d = glm::normalize(p - c.eye);
+            sim.setLook(std::atan2(-d.x, -d.z), std::asin(d.y));
+        }
+    }
+    const Robot& robot(RobotKind k) {
+        for (const auto& r : sim.robots())
+            if (r->kind() == k) return *r;
+        FAIL("no such robot");
+        return *sim.robots().front();
+    }
+    int count(Fx f) const {
+        int n = 0;
+        for (const FxEvent& e : fx) n += e.type == f;
+        return n;
+    }
+};
+} // namespace
+
+TEST_CASE("sim: the camera stays out of walls and the dot is honest") {
+    Game g;
+    g.sim.start(Area::Range);
+    g.step(20);
+    SUBCASE("full distance in the open, closer when aiming") {
+        CHECK(g.sim.camera(1.0f).distance == doctest::Approx(2.6f).epsilon(0.02));
+        g.in.aim = true;
+        g.step(40);
+        CHECK(g.sim.camera(1.0f).distance == doctest::Approx(1.3f).epsilon(0.02));
+        CHECK(g.sim.camera(1.0f).fov == doctest::Approx(40.0f).epsilon(0.01));
+    }
+    SUBCASE("never inside anything, wherever you look") {
+        for (const vec3& at : {vec3(-59.4f, 0, -39.4f), vec3(-52.1f, 0, -37), vec3(-9.65f, 0, 17), vec3(39, 0, -14)}) {
+            g.sim.motor().teleport(at);
+            g.step(5);
+            int inside = 0;
+            for (int i = 0; i < 48; ++i) {
+                g.sim.setLook(math::kTau * static_cast<float>(i) / 48.0f - math::kPi, -1.0f + 0.4f * static_cast<float>(i % 6));
+                g.step();
+                inside += !g.physics.overlapSphere(g.sim.camera(1.0f).eye, 0.1f, kLayerWorld, false).empty();
+            }
+            CHECK(inside == 0);
+        }
+    }
+    SUBCASE("bullets land where the dot is, near and far") {
+        g.in.aim = true;
+        g.tuning.shooting.moveSpreadAim = 0.0f;
+        g.tuning.weapons[kHalyard].aimSpread = 0.0f;
+        for (const vec3& p : g.sim.yard().targetSpots) {
+            g.step(30);
+            // Over the bullet's drop: 7 cm at 50 m, 18 cm at 80.
+            const float flight = (p.x + 56.5f) / 420.0f;
+            g.aimAt(p + vec3(-0.1f, 1.25f + 0.5f * 9.81f * flight * flight, 0.0f));
+            g.marks.clear();
+            g.in.firePressed = g.in.fireHeld = true;
+            g.step(1);
+            g.in.fireHeld = false;
+            g.step(20);
+            const float metres = p.x + 56.5f;
+            INFO("target at ", metres);
+            REQUIRE(g.marks.size() == 1);
+            CHECK(g.marks[0] == Mark::Weak);
+            CHECK(g.sim.board().distance == doctest::Approx(metres).epsilon(0.08));
+        }
+        CHECK(g.sim.board().shots == 4);
+        CHECK(g.sim.board().hits == 4);
+    }
+}
+
+TEST_CASE("sim: a wall in front of the gun is shown and takes the bullet") {
+    Game g;
+    g.sim.start(Area::Pen);
+    // Peeking past the right edge of a wall: the camera sees by, the gun does not.
+    g.sim.motor().teleport({-37.4f, 0, -14.2f});
+    g.step(30);
+    g.sim.setLook(0.5f * math::kPi, 0.0f);
+    const Sim::Aim a = g.sim.aim();
+    CHECK(a.blocked);
+    CHECK(a.distance > 5.0f);
+    CHECK(a.blockedAt.x == doctest::Approx(-38.0f).epsilon(0.01));
+    g.fx.clear();
+    g.in.firePressed = true;
+    g.step(2);
+    bool wall = false;
+    for (const FxEvent& e : g.fx) wall = wall || (e.type == Fx::WallHit && std::abs(e.position.x + 38.0f) < 0.1f);
+    CHECK(wall);
+}
+
+TEST_CASE("sim: the flash comes in the step of the press") {
+    Game g;
+    g.sim.start(Area::Range);
+    g.step(30);
+    g.fx.clear();
+    g.in.firePressed = true;
+    g.step(1);
+    CHECK(g.count(Fx::MuzzleFlash) == 1);
+}
+
+TEST_CASE("sim: every gun kills a target in the time the design gives it") {
+    // Body shots on a bare 240 core, dot held on it from 10 m, aiming.
+    struct Row { int gun; bool semi; };
+    for (const Row row : {Row{kHalyard, false}, Row{kScupper, true}, Row{kBodkin, true}}) {
+        Game g;
+        g.sim.start(Area::Range);
+        g.in.selectWeapon = row.gun;
+        g.step(60);
+        g.in.aim = true;
+        g.step(40);
+        const vec3 body = g.sim.yard().targetSpots[0] + vec3(0.0f, 0.85f, 0.0f);
+        for (int i = 0; i < 1200 && g.count(Fx::BoardDown) == 0; ++i) {
+            g.aimAt(body);
+            g.in.fireHeld = !row.semi || i % 2 == 0;
+            g.in.firePressed = g.in.fireHeld && (row.semi || i == 0);
+            g.step();
+        }
+        CHECK(g.count(Fx::BoardDown) == 1);
+        MESSAGE(weaponName(row.gun), " kills a bare target at 10 m in ", g.sim.board().timeToKill, " s");
+        const WeaponTuning& w = g.tuning.weapons[static_cast<size_t>(row.gun)];
+        const float shots = std::ceil(240.0f / (w.damage * static_cast<float>(w.pellets)));
+        const float reloads = std::floor((shots - 1.0f) / static_cast<float>(w.magazine));
+        const float ideal = (shots - 1.0f) * static_cast<float>(w.stepsBetweenShots) / 60.0f + reloads * w.reloadEmpty;
+        CHECK(g.sim.board().timeToKill >= ideal - 0.05f);
+        if (row.gun != kScupper) CHECK(g.sim.board().timeToKill <= ideal * 1.2f + 0.1f);
+    }
+}
+
+TEST_CASE("sim: the pen Drover fights back, you go down and the area starts over") {
+    Game g;
+    g.sim.start(Area::Pen);
+    g.sim.motor().teleport({-28.0f, 0, -13}); // in the open, standing still
+    float lowest = 100.0f;
+    int downs = 0;
+    for (int i = 0; i < 60 * 40 && downs == 0; ++i) {
+        g.step();
+        lowest = std::min(lowest, g.sim.health());
+        downs = g.count(Fx::PlayerDown);
+    }
+    CHECK(downs == 1);
+    CHECK(g.count(Fx::RobotWarning) >= 2);
+    CHECK(g.count(Fx::RobotMuzzle) >= 8);
+    g.step(200);
+    CHECK(g.sim.alive());
+    CHECK(g.sim.health() == doctest::Approx(100.0f));
+    CHECK(glm::length(g.sim.motor().feet() - g.sim.yard().start(Area::Pen).position) < 0.5f);
+}
+
+TEST_CASE("sim: health comes back after a rest") {
+    Game g;
+    g.sim.start(Area::Course);
+    g.sim.motor().teleport({0.0f, 6.5f, 10.0f});
+    g.step(90);
+    const float hurt = g.sim.health();
+    CHECK(hurt < 80.0f);
+    CHECK(hurt > 60.0f);
+    g.step(60 * 5);
+    CHECK(g.sim.health() == doctest::Approx(hurt));
+    g.step(60 * 4);
+    CHECK(g.sim.health() == doctest::Approx(100.0f));
+}
+
+TEST_CASE("sim: plates, targets and the arena come back") {
+    Game g;
+    g.sim.start(Area::Range);
+    const auto alive = [&](RobotKind k) {
+        int n = 0;
+        for (const auto& r : g.sim.robots()) n += r->kind() == k && !r->dead();
+        return n;
+    };
+    CHECK(alive(RobotKind::RackPlate) == 4);
+    CHECK(alive(RobotKind::Board) == 4);
+    g.in.selectWeapon = kScupper;
+    g.step(60);
+    g.sim.motor().teleport({-47.0f, 0, -34.6f});
+    for (int i = 0; i < 200 && alive(RobotKind::RackPlate) == 4; ++i) {
+        g.aimAt(g.sim.yard().plateSpots[0]);
+        g.in.firePressed = i % 60 == 0;
+        g.step();
+    }
+    CHECK(alive(RobotKind::RackPlate) == 3);
+    CHECK(g.count(Fx::PlateBreak) == 1);
+    g.step(150);
+    CHECK(alive(RobotKind::RackPlate) == 4);
+}
+
+TEST_CASE("sim: ten minutes of a bot running about breaks nothing") {
+    Game g;
+    std::mt19937 rng(3);
+    auto pick = [&](float lo, float hi) { return std::uniform_real_distribution<float>(lo, hi)(rng); };
+    int falls = 0, bad = 0;
+    for (int area = 0; area < static_cast<int>(Area::Count); ++area) {
+        g.sim.start(static_cast<Area>(area));
+        for (int i = 0; i < 60 * 24; ++i) {
+            if (i % 40 == 0) {
+                g.sim.setLook(g.sim.yaw() + pick(-0.7f, 0.7f), pick(-0.3f, 0.3f));
+                g.in.move = {pick(-0.4f, 0.4f), pick(0.3f, 1.0f)};
+                g.in.sprint = pick(0, 1) < 0.5f;
+                g.in.jumpHeld = g.in.jumpPressed = pick(0, 1) < 0.4f;
+                g.in.crouchPressed = pick(0, 1) < 0.2f;
+                g.in.sidestepPressed = pick(0, 1) < 0.15f;
+                g.in.fireHeld = g.in.firePressed = pick(0, 1) < 0.4f;
+                g.in.aim = pick(0, 1) < 0.3f;
+                if (pick(0, 1) < 0.1f) g.in.selectWeapon = static_cast<int>(pick(0, 2.99f));
+            }
+            g.step();
+            g.in.crouchPressed = g.in.sidestepPressed = false;
+            const vec3 f = g.sim.motor().feet();
+            falls += f.y < -2.6f || std::abs(f.x) > 60.5f || std::abs(f.z) > 40.5f;
+            bad += !std::isfinite(f.x + f.y + f.z + g.sim.yaw() + g.sim.pitch());
+        }
+    }
+    CHECK(falls == 0);
+    CHECK(bad == 0);
+    CHECK(g.sim.bullets().size() < 200);
+}
+
+TEST_CASE("sim: values typed into a file stay within their sliders' ranges") {
+    Tuning t;
+    CHECK(parseTuning(t, "movement", R"({"Camera": {"Field Of View": 0}, "Movement": {"Slide Time": -3}})"));
+    CHECK(t.camera.fov == doctest::Approx(50.0f));
+    CHECK(t.move.slideTime == doctest::Approx(0.2f));
+    CHECK(parseTuning(t, "weapons", R"({"SCUPPER": {"Pellets": 0, "Damage": 12}})"));
+    CHECK(t.weapons[kScupper].pellets == 1);
+    CHECK(t.weapons[kScupper].damage == doctest::Approx(12.0f));
+    std::string error;
+    CHECK_FALSE(parseTuning(t, "weapons", "{ \"SCUPPER\": ", &error));
+    CHECK_FALSE(error.empty());
+}
+
+TEST_CASE("sim: the shipped numbers are the design's") {
+    Tuning defaults, loaded;
+    loaded.move.jogSpeed = 1.0f;
+    loaded.weapons[0].damage = 1.0f;
+    loaded.robots.droverCore = 1.0f;
+    for (const char* file : {"movement", "weapons", "robots"}) {
+        std::ifstream in(std::string(WL_DATA_DIR) + "/" + file + ".json");
+        REQUIRE(in.good());
+        std::stringstream text;
+        text << in.rdbuf();
+        std::string error;
+        CHECK_MESSAGE(parseTuning(loaded, file, text.str(), &error), error);
+        CHECK(writeTuning(loaded, file) == writeTuning(defaults, file));
+    }
+}
+
+} // namespace wl

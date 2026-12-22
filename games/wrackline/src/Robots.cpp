@@ -324,7 +324,7 @@ vec3 Robot::fightingSpot(RobotContext& c) {
     vec3 best = m_position;
     float bestScore = -1.0e9f;
     for (int i = 0; i < 14; ++i) {
-        const float a = c.random(0.0f, math::kTau), r = c.random(t.droverNear + 1.0f, std::min(t.droverFar, 22.0f));
+        const float a = c.random(0.0f, math::kTau), r = c.random(t.droverNear + 1.0f, std::max(std::min(t.droverFar, 22.0f), t.droverNear + 2.0f));
         vec3 p = m_home.clamp(c.player.feet + vec3(std::cos(a) * r, 0.0f, std::sin(a) * r), 1.0f);
         const auto on = c.nav->nearestPoint(p);
         if (!on) continue;
@@ -337,6 +337,7 @@ vec3 Robot::fightingSpot(RobotContext& c) {
         if (d < t.droverNear) score -= (t.droverNear - d) * 1.5f;
         if (d > t.droverFar) score -= d - t.droverFar;
         score -= std::abs(walk - 7.0f) * 0.25f;
+        if (walk < 4.0f) score -= (4.0f - walk) * 1.5f; // a shuffle is not a new spot
         if (score > bestScore) {
             bestScore = score;
             best = p;
@@ -487,7 +488,10 @@ void Robot::lampColour(RobotContext& c, const vec3& colour, float power) {
 
 void Robot::setMood(RobotContext& c, Mood mood) {
     if (mood == m_mood) {
-        m_moodTime = 0.0f;
+        // Something new while it is already looking: go there, without stopping to think again.
+        m_moodTime = std::min(m_moodTime, 1.0f);
+        m_searchStop = 0;
+        if (mood == Mood::Searching) m_moving = false;
         return;
     }
     const Mood old = m_mood;
@@ -626,7 +630,7 @@ void Robot::stepDrover(RobotContext& c, float dt) {
             m_lastSeen = n.position;
             if (n.gunfire) setMood(c, Mood::Searching);
             else if (m_mood == Mood::Working || m_mood == Mood::Curious) setMood(c, Mood::Curious);
-            else if (m_searchStop > 0) m_searchStop = 0; // searching: a new place to look first
+            else setMood(c, Mood::Searching);
         }
     }
 

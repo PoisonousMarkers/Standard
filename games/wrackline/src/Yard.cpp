@@ -22,7 +22,7 @@ const char* areaName(Area a) {
 
 const char* areaHint(Area a) {
     switch (a) {
-    case Area::Course: return "Yellow edges can be climbed: hold Space while moving at them. Red cannot.";
+    case Area::Course: return "Yellow edges can be climbed: press Space as you reach one. Red edges are too high.";
     case Area::Water: return "Steps down to 0.3, 0.7, 1.2 and 2 metres. The dark strip is deep silt: slow, but quiet.";
     case Area::Range: return "Targets at 10, 25, 50 and 80 metres, a rack of plates, and a Drover that stands still.";
     case Area::Pen: return "One Drover on patrol. Its vent is in its back, and there is a way round on both sides.";
@@ -140,11 +140,12 @@ void Yard::course() {
         box({k.x, 0, 14}, {k.x + k.depth, k.height, 20}, kBlock);
         edge({k.x - 0.01f, k.height - 0.1f, 13.99f}, {k.x + k.depth + 0.01f, k.height + 0.005f, 20.01f}, kClimb);
     }
-    box({-21, 1.3f, 14}, {-14, 2.6f, 20}, kBlock); // crawl space, 1.3 m high
-    box({-21, 0, 13.6f}, {-14, 2.6f, 14}, kBlock);
-    box({-21, 0, 20}, {-14, 2.6f, 20.4f}, kBlock);
-    box({-8, 0, 17}, {-7, 2.4f, 20.4f}, kBlock); // 2.4 m: go round it
-    edge({-8.01f, 2.3f, 16.99f}, {-6.99f, 2.405f, 20.41f}, kNoClimb);
+    // Crawl space, 1.3 m high. Far enough on to land from the 2 m wall and still slide in.
+    box({-17, 1.3f, 14}, {-10, 2.6f, 20}, kBlock);
+    box({-17, 0, 13.6f}, {-10, 2.6f, 14}, kBlock);
+    box({-17, 0, 20}, {-10, 2.6f, 20.4f}, kBlock);
+    box({-4, 0, 17}, {-3, 2.4f, 20.4f}, kBlock); // 2.4 m: go round it
+    edge({-4.01f, 2.3f, 16.99f}, {-2.99f, 2.405f, 20.41f}, kNoClimb);
     box({-56, 0, 20.4f}, {-22, 1.0f, 20.8f}, kWall); // between the two legs
 
     // Second leg, back along -X: up 15 degrees, a 4 m gap, a 6 m gap, down 8 degrees.
@@ -257,6 +258,17 @@ void Yard::mixedArena() {
     for (const vec3& p : {vec3(29, 0, -26), vec3(46, 0, -26), vec3(54, 0, 5), vec3(23, 0, 5)})
         box({p.x - 0.9f, 0, p.z - 0.9f}, {p.x + 0.9f, 2.6f, p.z + 0.9f}, kCover);
     pickerSpots = {{33, 0, -24}, {55, 0, -26}, {55, 0, 0}, {41, 0, 7}, {27, 0, 1}, {39, 0, -8}, {21, 0, -26}};
+}
+
+NavMeshSettings Yard::navigation() {
+    NavMeshSettings s;
+    s.agentRadius = 0.5f;
+    s.agentHeight = 2.1f;
+    s.maxClimb = 0.3f;
+    s.maxSlopeDegrees = 30.0f;
+    s.layerMask = kLayerWorld;
+    s.includeMeshSources = false;
+    return s;
 }
 
 Spot Yard::start(Area a) const {

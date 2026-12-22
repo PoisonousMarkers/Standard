@@ -1,0 +1,387 @@
+#include "Sounds.h"
+#include "Hud.h" // Mark
+#include <algorithm>
+#include <cstring>
+
+namespace wl {
+
+namespace {
+
+constexpr int kRate = 44100;
+constexpr size_t kFxCount = static_cast<size_t>(Fx::PlayerDown) + 1;
+constexpr size_t kMarkCount = static_cast<size_t>(Mark::Kill) + 1;
+
+// A mono clip being mixed together from simple sources.
+class Clip {
+public:
+    Clip(float seconds, u32 seed) : m_samples(static_cast<size_t>(seconds * kRate), 0.0f), m_rng(seed) {}
+
+    float random(float lo, float hi) { return std::uniform_real_distribution<float>(lo, hi)(m_rng); }
+
+    // Filtered noise that starts at `at`, rises over `attack` and halves every `half` seconds.
+    // lowPass and highPass in Hz; lowPassEnd > 0 slides the low-pass there over the sound.
+    Clip& noise(float at, float attack, float half, float gain, float lowPass, float highPass = 20.0f, float lowPassEnd = 0.0f) {
+        float l1 = 0.0f, l2 = 0.0f, h = 0.0f;
+        const float hk = pole(highPass);
+        each(at, attack, half, [&](float t, float u, float env) {
+            (void)t;
+            const float k = pole(lowPassEnd > 0.0f ? lowPass * std::pow(lowPassEnd / lowPass, u) : lowPass);
+            l1 += (random(-1.0f, 1.0f) - l1) * k;
+            l2 += (l1 - l2) * k;
+            h += (l2 - h) * hk;
+            return (l2 - h) * env * gain;
+        });
+        return *this;
+    }
+
+    // A sine sliding from f0 to f1 over `slide` seconds. `rough` adds harmonics (0 = pure).
+    Clip& tone(float at, float attack, float half, float gain, float f0, float f1, float slide, float rough = 0.0f) {
+        float phase = 0.0f;
+        each(at, attack, half, [&](float t, float, float env) {
+            const float f = f0 * std::pow(f1 / f0, math::saturate(t / std::max(slide, 1e-4f)));
+            phase += math::kTau * f / kRate;
+            float v = std::sin(phase);
+            if (rough > 0.0f) v += rough * (0.5f * std::sin(2.0f * phase) + 0.35f * std::sin(3.0f * phase) + 0.2f * std::sin(5.0f * phase));
+            return v * env * gain;
+        });
+        return *this;
+    }
+
+    // Struck metal or glass: partials at uneven multiples, the high ones dying first.
+    Clip& ring(float at, float base, float half, float gain, std::initializer_list<float> partials) {
+        float n = 0.0f;
+        for (const float p : partials) {
+            tone(at, 0.0008f, half / (1.0f + 0.45f * n), gain / (1.0f + 0.5f * n), base * p, base * p * 0.998f, half);
+            n += 1.0f;
+        }
+        return *this;
+    }
+
+    // Soft clipping: louder without going past full scale.
+    Clip& drive(float amount) {
+        for (float& v : m_samples) v = std::tanh(v * amount);
+        return *this;
+    }
+
+    SoundRef make(float peak) {
+        // Long enough to avoid a click at the end, scaled to the wanted peak.
+        const size_t fade = std::min<size_t>(m_samples.size() / 4, kRate / 50);
+        for (size_t i = 0; i < fade; ++i) m_samples[m_samples.size() - 1 - i] *= static_cast<float>(i) / static_cast<float>(fade);
+        float top = 1e-6f;
+        for (const float v : m_samples) top = std::max(top, std::abs(v));
+        for (float& v : m_samples) v *= peak / top;
+        std::vector<u8> bytes(m_samples.size() * sizeof(float));
+        std::memcpy(bytes.data(), m_samples.data(), bytes.size());
+        return Audio::fromPcm(SDL_AudioSpec{SDL_AUDIO_F32, 1, kRate}, std::move(bytes));
+    }
+
+private:
+    static float pole(float hz) { return 1.0f - std::exp(-math::kTau * hz / kRate); }
+
+    // fn(seconds since the start, share of what is left of the clip, envelope) gives a sample.
+    template <typename Fn> void each(float at, float attack, float half, Fn&& fn) {
+        const size_t first = static_cast<size_t>(at * kRate);
+        if (first >= m_samples.size()) return;
+        const float length = static_cast<float>(m_samples.size() - first);
+        for (size_t i = first; i < m_samples.size(); ++i) {
+            const float n = static_cast<float>(i - first), t = n / kRate;
+            const float env = t < attack ? t / attack : std::pow(0.5f, (t - attack) / half);
+            m_samples[i] += fn(t, n / length, env);
+        }
+    }
+
+    std::vector<float> m_samples;
+    std::mt19937 m_rng;
+};
+
+// How each event is played.
+struct Mix {
+    float volume = 1.0f, nearest = 2.5f, farthest = 40.0f, pitch = 0.04f;
+    int priority = 128;
+    bool occlusion = false;
+};
+
+Mix mixFor(Fx fx) {
+    switch (fx) {
+    case Fx::MuzzleFlash: return {1.0f, 6.0f, 300.0f, 0.03f, 220};
+    case Fx::RobotMuzzle: return {0.8f, 6.0f, 200.0f, 0.04f, 190, true};
+    case Fx::WallHit: return {0.45f, 2.5f, 50.0f, 0.12f, 90};
+    case Fx::PlateHit: return {0.75f, 8.0f, 120.0f, 0.07f, 170};
+    case Fx::PlateBreak: return {1.0f, 12.0f, 160.0f, 0.03f, 210};
+    case Fx::CoreHit: return {0.6f, 8.0f, 90.0f, 0.10f, 150};
+    case Fx::WeakHit: return {0.9f, 10.0f, 140.0f, 0.06f, 200};
+    case Fx::PartBreak: return {0.95f, 10.0f, 140.0f, 0.05f, 200};
+    case Fx::RobotDown: return {0.8f, 8.0f, 120.0f, 0.03f, 190};
+    case Fx::RobotFall: return {0.85f, 6.0f, 90.0f, 0.06f, 170};
+    case Fx::RobotWarning: return {0.75f, 10.0f, 90.0f, 0.0f, 230, true}; // a warning must be heard
+    case Fx::RobotNotice: return {0.5f, 6.0f, 60.0f, 0.03f, 180, true};
+    case Fx::RobotHostile: return {0.75f, 8.0f, 90.0f, 0.02f, 215, true};
+    case Fx::LarkCall: return {0.85f, 12.0f, 160.0f, 0.02f, 215};
+    case Fx::PlayerHit: return {0.8f, 4.0f, 30.0f, 0.06f, 235};
+    case Fx::Splash: return {0.6f, 3.0f, 40.0f, 0.08f, 130};
+    case Fx::Melee: return {0.8f, 4.0f, 50.0f, 0.05f, 200};
+    case Fx::BoardDown: return {0.6f, 5.0f, 90.0f, 0.04f, 130};
+    case Fx::BoardUp: return {0.4f, 5.0f, 60.0f, 0.04f, 110};
+    case Fx::Footstep: return {0.30f, 3.0f, 25.0f, 0.08f, 100};
+    case Fx::Jump: return {0.35f, 3.0f, 25.0f, 0.06f, 120};
+    case Fx::Land: return {0.55f, 3.0f, 30.0f, 0.06f, 130};
+    case Fx::Slide: return {0.50f, 3.0f, 30.0f, 0.05f, 130};
+    case Fx::Climb: return {0.40f, 3.0f, 25.0f, 0.05f, 120};
+    case Fx::Sidestep: return {0.45f, 3.0f, 25.0f, 0.06f, 130};
+    case Fx::Stroke: return {0.40f, 3.0f, 25.0f, 0.08f, 120};
+    case Fx::DryClick: return {0.40f, 3.0f, 15.0f, 0.02f, 180};
+    case Fx::ReloadStart: return {0.35f, 3.0f, 15.0f, 0.03f, 150};
+    case Fx::MagazineOut: return {0.40f, 3.0f, 15.0f, 0.03f, 150};
+    case Fx::ShellIn: return {0.45f, 3.0f, 15.0f, 0.05f, 150};
+    case Fx::ReloadDone: return {0.50f, 3.0f, 15.0f, 0.02f, 160};
+    case Fx::Swap: return {0.35f, 3.0f, 15.0f, 0.03f, 140};
+    case Fx::PlayerDown: return {0.9f, 6.0f, 60.0f, 0.0f, 240};
+    }
+    return {};
+}
+
+SoundRef rifle(u32 s) { // the Halyard: a hard crack with a short tail
+    return Clip(0.9f, s).noise(0.0f, 0.0004f, 0.012f, 1.0f, 12000, 900).noise(0.001f, 0.001f, 0.035f, 1.0f, 3200, 150, 700)
+        .tone(0.0f, 0.001f, 0.030f, 0.9f, 190, 70, 0.05f).noise(0.03f, 0.02f, 0.13f, 0.22f, 1500, 120, 350).drive(1.8f).make(0.85f);
+}
+SoundRef shotgun(u32 s) { // the Scupper: low, wide, long
+    return Clip(1.5f, s).noise(0.0f, 0.0008f, 0.030f, 1.0f, 6000, 200).noise(0.002f, 0.002f, 0.085f, 1.3f, 1700, 60, 300)
+        .tone(0.0f, 0.002f, 0.085f, 1.3f, 110, 38, 0.12f).noise(0.05f, 0.04f, 0.24f, 0.30f, 900, 60, 220).drive(2.0f).make(0.95f);
+}
+SoundRef pistol(u32 s) { // the Bodkin: one dry, high snap that rings a little
+    return Clip(1.1f, s).noise(0.0f, 0.0003f, 0.008f, 1.2f, 15000, 2200).noise(0.001f, 0.001f, 0.045f, 0.8f, 4600, 420, 1100)
+        .tone(0.0f, 0.001f, 0.045f, 0.9f, 320, 105, 0.06f).ring(0.004f, 1450, 0.05f, 0.10f, {1.0f, 1.73f})
+        .noise(0.05f, 0.03f, 0.20f, 0.17f, 2200, 250, 500).drive(1.6f).make(0.9f);
+}
+SoundRef robotShot(u32 s) { // flatter and more electric than anything the player fires
+    return Clip(0.7f, s).tone(0.0f, 0.001f, 0.045f, 0.9f, 900, 140, 0.09f, 0.6f).noise(0.0f, 0.0008f, 0.025f, 0.7f, 5000, 500)
+        .noise(0.03f, 0.02f, 0.11f, 0.16f, 1200, 150, 400).drive(1.4f).make(0.8f);
+}
+SoundRef step(u32 s) {
+    Clip c(0.16f, s);
+    const float f = c.random(0.85f, 1.2f);
+    return c.noise(0.0f, 0.003f, 0.018f, 0.8f, 1300 * f, 90).tone(0.0f, 0.002f, 0.020f, 0.7f, 120 * f, 62, 0.04f)
+        .noise(0.025f, 0.012f, 0.018f, 0.35f, 4200 * f, 900).make(0.7f);
+}
+SoundRef clatter(u32 s) { // loose parts landing one after another
+    Clip c(1.5f, s);
+    float at = 0.0f;
+    for (int i = 0; i < 11 && at < 1.2f; ++i) {
+        const float g = std::pow(0.86f, static_cast<float>(i));
+        c.ring(at, c.random(240.0f, 720.0f), c.random(0.03f, 0.08f), 0.5f * g, {1.0f, 1.62f, 2.41f});
+        c.noise(at, 0.001f, 0.02f, 0.8f * g, c.random(1500.0f, 4000.0f), 120);
+        at += c.random(0.04f, 0.16f);
+    }
+    return c.tone(0.0f, 0.002f, 0.07f, 0.9f, 95, 42, 0.1f).make(0.85f);
+}
+SoundRef click(u32 s, float base, float seconds = 0.09f) { // small mechanical part moving
+    return Clip(seconds, s).ring(0.0f, base, 0.010f, 0.5f, {1.0f, 1.9f, 3.1f}).noise(0.0f, 0.0005f, 0.006f, 0.9f, 7000, 700).make(0.75f);
+}
+SoundRef twoClicks(u32 s, float first, float second, float gap) {
+    return Clip(gap + 0.12f, s).ring(0.0f, first, 0.010f, 0.4f, {1.0f, 1.9f}).noise(0.0f, 0.0005f, 0.008f, 0.6f, 5000, 500)
+        .ring(gap, second, 0.014f, 0.55f, {1.0f, 1.7f, 2.9f}).noise(gap, 0.0005f, 0.010f, 0.9f, 6000, 400).make(0.8f);
+}
+
+} // namespace
+
+struct Sounds::Impl {
+    std::array<SoundGroup, kFxCount> fx;
+    std::array<SoundGroup, kWeaponCount> shots;
+    std::array<SoundGroup, kMarkCount> marks;
+};
+
+void Sounds::build() {
+    m = std::make_shared<Impl>();
+    u32 seed = 1;
+    // Several takes of one sound, each from its own random numbers.
+    auto takes = [&](int count, auto&& make) {
+        SoundGroup g;
+        for (int i = 0; i < count; ++i) g.variants.push_back(make(seed++));
+        return g;
+    };
+    auto set = [&](Fx f, int count, auto&& make) { m->fx[static_cast<size_t>(f)] = takes(count, make); };
+    auto mark = [&](Mark k, auto&& make) { m->marks[static_cast<size_t>(k)] = takes(1, make); };
+
+    m->shots[kHalyard] = takes(4, rifle);
+    m->shots[kScupper] = takes(2, shotgun);
+    m->shots[kBodkin] = takes(2, pistol);
+    m->fx[static_cast<size_t>(Fx::MuzzleFlash)] = m->shots[kHalyard];
+    set(Fx::RobotMuzzle, 3, robotShot);
+
+    // --- Hits ---
+    set(Fx::WallHit, 4, [](u32 s) {
+        return Clip(0.22f, s).noise(0.0f, 0.0006f, 0.014f, 1.0f, 5200, 500).noise(0.02f, 0.01f, 0.035f, 0.3f, 3000, 900)
+            .tone(0.0f, 0.001f, 0.012f, 0.5f, 260, 120, 0.03f).make(0.7f);
+    });
+    set(Fx::PlateHit, 4, [](u32 s) { // a dull clang that says "not here"
+        Clip c(0.32f, s);
+        return c.ring(0.0f, c.random(285.0f, 335.0f), 0.030f, 0.8f, {1.0f, 1.47f, 2.09f, 2.56f}).noise(0.0f, 0.0005f, 0.010f, 0.7f, 2600, 200).make(0.8f);
+    });
+    set(Fx::PlateBreak, 2, [](u32 s) { // a loud, long ring
+        return Clip(1.6f, s).ring(0.0f, 523, 0.26f, 0.7f, {1.0f, 1.51f, 2.32f, 3.17f, 4.45f}).noise(0.0f, 0.0005f, 0.030f, 1.0f, 7000, 300)
+            .tone(0.0f, 0.001f, 0.05f, 0.8f, 180, 70, 0.08f).drive(1.2f).make(0.9f);
+    });
+    set(Fx::CoreHit, 3, [](u32 s) {
+        return Clip(0.20f, s).tone(0.0f, 0.001f, 0.026f, 1.0f, 170, 75, 0.05f, 0.3f).noise(0.0f, 0.0008f, 0.014f, 0.7f, 1900, 120).make(0.8f);
+    });
+    set(Fx::WeakHit, 3, [](u32 s) { // glass
+        Clip c(0.6f, s);
+        c.noise(0.0f, 0.0003f, 0.010f, 0.9f, 14000, 3000);
+        for (int i = 0; i < 9; ++i)
+            c.ring(i ? c.random(0.004f, 0.13f) : 0.0f, c.random(2300.0f, 5200.0f), c.random(0.02f, 0.06f), i ? 0.22f : 0.6f, {1.0f, 1.58f});
+        return c.tone(0.0f, 0.001f, 0.020f, 0.5f, 420, 210, 0.03f).make(0.8f);
+    });
+    set(Fx::PartBreak, 2, [](u32 s) {
+        Clip c(0.9f, s);
+        for (int i = 0; i < 14; ++i) c.noise(c.random(0.0f, 0.22f), 0.0005f, c.random(0.006f, 0.02f), c.random(0.3f, 0.9f), c.random(1500.0f, 5000.0f), 200);
+        return c.tone(0.0f, 0.001f, 0.09f, 1.0f, 140, 45, 0.12f, 0.5f).ring(0.03f, 390, 0.08f, 0.35f, {1.0f, 1.37f, 2.2f}).drive(1.5f).make(0.9f);
+    });
+
+    // --- Robots ---
+    set(Fx::RobotDown, 1, [](u32 s) { // motors winding down
+        return Clip(1.2f, s).tone(0.0f, 0.02f, 0.30f, 0.7f, 420, 48, 1.0f, 0.5f).tone(0.0f, 0.02f, 0.25f, 0.35f, 637, 70, 1.0f)
+            .noise(0.0f, 0.02f, 0.2f, 0.25f, 1500, 200, 200).make(0.75f);
+    });
+    set(Fx::RobotFall, 3, clatter);
+    set(Fx::RobotWarning, 1, [](u32 s) { // rises for as long as the warning lasts
+        Clip c(0.62f, s);
+        return c.tone(0.0f, 0.50f, 0.06f, 0.7f, 380, 1750, 0.58f, 0.25f).tone(0.0f, 0.55f, 0.05f, 0.35f, 384, 1790, 0.58f).make(0.75f);
+    });
+    set(Fx::RobotNotice, 2, [](u32 s) {
+        return Clip(0.34f, s).tone(0.0f, 0.005f, 0.05f, 0.7f, 620, 930, 0.08f, 0.15f).tone(0.13f, 0.005f, 0.05f, 0.7f, 780, 1170, 0.08f, 0.15f).make(0.65f);
+    });
+    set(Fx::RobotHostile, 1, [](u32 s) {
+        return Clip(0.75f, s).tone(0.0f, 0.004f, 0.16f, 0.6f, 233, 220, 0.4f, 0.9f).tone(0.0f, 0.004f, 0.16f, 0.5f, 329, 311, 0.4f, 0.7f)
+            .noise(0.0f, 0.001f, 0.03f, 0.5f, 3500, 300).drive(1.3f).make(0.8f);
+    });
+    set(Fx::LarkCall, 1, [](u32 s) {
+        Clip c(1.3f, s);
+        for (int i = 0; i < 3; ++i)
+            c.tone(0.32f * static_cast<float>(i), 0.02f, 0.10f, 0.7f, 1250, 2100, 0.16f, 0.2f).tone(0.32f * static_cast<float>(i) + 0.012f, 0.02f, 0.10f, 0.35f, 1262, 2130, 0.16f);
+        return c.make(0.8f);
+    });
+    set(Fx::Melee, 2, [](u32 s) {
+        return Clip(0.5f, s).noise(0.0f, 0.07f, 0.04f, 0.6f, 900, 200, 2600).tone(0.10f, 0.002f, 0.06f, 1.0f, 120, 42, 0.08f).noise(0.10f, 0.001f, 0.03f, 0.8f, 2200, 100).make(0.85f);
+    });
+    set(Fx::BoardDown, 2, [](u32 s) {
+        return Clip(0.45f, s).noise(0.0f, 0.001f, 0.012f, 0.6f, 4000, 300).tone(0.22f, 0.002f, 0.035f, 1.0f, 190, 95, 0.05f, 0.4f).noise(0.22f, 0.001f, 0.022f, 0.7f, 2500, 150).make(0.8f);
+    });
+    set(Fx::BoardUp, 1, [](u32 s) {
+        return Clip(0.35f, s).noise(0.0f, 0.12f, 0.05f, 0.4f, 1800, 500, 3200).ring(0.22f, 640, 0.016f, 0.6f, {1.0f, 1.8f, 2.7f}).make(0.65f);
+    });
+
+    // --- The player ---
+    set(Fx::PlayerHit, 3, [](u32 s) {
+        return Clip(0.35f, s).tone(0.0f, 0.001f, 0.045f, 1.0f, 150, 55, 0.08f, 0.2f).noise(0.0f, 0.001f, 0.022f, 0.8f, 1500, 80).noise(0.03f, 0.02f, 0.05f, 0.25f, 700, 200).make(0.85f);
+    });
+    set(Fx::PlayerDown, 1, [](u32 s) {
+        return Clip(1.6f, s).tone(0.0f, 0.01f, 0.35f, 0.9f, 165, 41, 1.1f, 0.2f).noise(0.0f, 0.004f, 0.06f, 0.5f, 900, 60).noise(0.35f, 0.003f, 0.05f, 0.5f, 700, 60).make(0.8f);
+    });
+    set(Fx::Footstep, 6, step);
+    set(Fx::Jump, 2, [](u32 s) {
+        return Clip(0.24f, s).noise(0.0f, 0.02f, 0.035f, 0.7f, 1500, 250, 3000).tone(0.0f, 0.003f, 0.02f, 0.5f, 110, 80, 0.04f).make(0.65f);
+    });
+    set(Fx::Land, 3, [](u32 s) {
+        return Clip(0.35f, s).tone(0.0f, 0.002f, 0.045f, 1.0f, 105, 45, 0.07f).noise(0.0f, 0.002f, 0.028f, 0.8f, 1500, 70).noise(0.03f, 0.015f, 0.04f, 0.25f, 4000, 1000).make(0.8f);
+    });
+    set(Fx::Slide, 2, [](u32 s) {
+        return Clip(0.9f, s).noise(0.0f, 0.03f, 0.24f, 0.8f, 2600, 350, 900).noise(0.0f, 0.01f, 0.20f, 0.4f, 500, 60).make(0.7f);
+    });
+    set(Fx::Climb, 2, [](u32 s) {
+        return Clip(0.5f, s).noise(0.0f, 0.002f, 0.020f, 0.9f, 1400, 100).noise(0.10f, 0.08f, 0.08f, 0.45f, 2400, 500).tone(0.0f, 0.002f, 0.03f, 0.6f, 130, 70, 0.05f).make(0.7f);
+    });
+    set(Fx::Sidestep, 2, [](u32 s) {
+        return Clip(0.4f, s).noise(0.0f, 0.05f, 0.05f, 0.8f, 1200, 250, 3200).noise(0.24f, 0.003f, 0.02f, 0.6f, 1300, 90).make(0.7f);
+    });
+    auto water = [](float seconds, float body) {
+        return [seconds, body](u32 s) {
+            Clip c(seconds, s);
+            c.noise(0.0f, 0.012f, seconds * 0.16f, 0.9f, 2600, 250, 900);
+            for (int i = 0; i < 7; ++i) { // bubbles
+                const float f = c.random(380.0f, 1100.0f);
+                c.tone(c.random(0.03f, seconds * 0.55f), 0.004f, 0.018f, 0.22f, f, f * 1.6f, 0.05f);
+            }
+            return c.tone(0.0f, 0.004f, 0.05f, body, 130, 60, 0.08f).make(0.75f);
+        };
+    };
+    set(Fx::Splash, 3, water(0.7f, 0.7f));
+    set(Fx::Stroke, 3, water(0.55f, 0.15f));
+
+    // --- Handling the gun ---
+    set(Fx::DryClick, 1, [](u32 s) { return click(s, 2100); });
+    set(Fx::ReloadStart, 1, [](u32 s) { return click(s, 1300, 0.12f); });
+    set(Fx::MagazineOut, 1, [](u32 s) {
+        return Clip(0.28f, s).noise(0.0f, 0.03f, 0.03f, 0.5f, 3500, 900).ring(0.07f, 760, 0.014f, 0.7f, {1.0f, 1.6f, 2.8f}).noise(0.07f, 0.0008f, 0.010f, 0.7f, 4000, 300).make(0.75f);
+    });
+    set(Fx::ShellIn, 3, [](u32 s) { return twoClicks(s, 900, 620, 0.055f); });
+    set(Fx::ReloadDone, 1, [](u32 s) { return twoClicks(s, 1150, 820, 0.11f); });
+    set(Fx::Swap, 2, [](u32 s) {
+        return Clip(0.3f, s).noise(0.0f, 0.06f, 0.04f, 0.6f, 1800, 400, 3000).ring(0.17f, 980, 0.010f, 0.5f, {1.0f, 1.9f}).noise(0.17f, 0.0008f, 0.008f, 0.6f, 5000, 500).make(0.65f);
+    });
+
+    // --- Hit marks: short, clean, told apart by pitch ---
+    auto tick = [](float f, float half) {
+        return [f, half](u32 s) { return Clip(0.09f, s).tone(0.0f, 0.001f, half, 0.8f, f, f * 0.96f, 0.04f, 0.1f).noise(0.0f, 0.0004f, 0.003f, 0.5f, 9000, 2000).make(0.6f); };
+    };
+    m->marks[static_cast<size_t>(Mark::None)] = {};
+    mark(Mark::Hit, tick(1250, 0.012f));
+    mark(Mark::Plate, tick(640, 0.007f));
+    mark(Mark::PlateBreak, [](u32 s) { return Clip(0.2f, s).tone(0.0f, 0.001f, 0.022f, 0.7f, 820, 800, 0.05f, 0.2f).tone(0.055f, 0.001f, 0.026f, 0.7f, 1230, 1210, 0.05f, 0.2f).make(0.65f); });
+    mark(Mark::Weak, tick(2350, 0.020f));
+    mark(Mark::PartBreak, [](u32 s) { return Clip(0.2f, s).tone(0.0f, 0.001f, 0.022f, 0.7f, 1180, 1150, 0.05f, 0.2f).tone(0.055f, 0.001f, 0.026f, 0.7f, 780, 760, 0.05f, 0.2f).make(0.65f); });
+    mark(Mark::Kill, [](u32 s) { return Clip(0.3f, s).tone(0.0f, 0.001f, 0.028f, 0.8f, 520, 510, 0.05f, 0.2f).tone(0.085f, 0.001f, 0.045f, 0.8f, 390, 380, 0.08f, 0.2f).make(0.7f); });
+}
+
+size_t Sounds::count() const {
+    if (!m) return 0;
+    size_t n = 0;
+    for (size_t i = 0; i < m->fx.size(); ++i)
+        if (i != static_cast<size_t>(Fx::MuzzleFlash)) n += m->fx[i].variants.size();
+    for (const SoundGroup& g : m->shots) n += g.variants.size();
+    for (const SoundGroup& g : m->marks) n += g.variants.size();
+    return n;
+}
+
+const SoundGroup& Sounds::sounds(Fx type, int value) const {
+    static const SoundGroup none;
+    if (!m) return none;
+    if (type == Fx::MuzzleFlash) return m->shots[static_cast<size_t>(math::clamp(value, 0, static_cast<int>(kWeaponCount) - 1))];
+    return m->fx[static_cast<size_t>(type)];
+}
+
+const SoundGroup& Sounds::markSounds(int mark) const {
+    static const SoundGroup none;
+    return m && mark >= 0 && mark < static_cast<int>(kMarkCount) ? m->marks[static_cast<size_t>(mark)] : none;
+}
+
+void Sounds::play(Audio& audio, const FxEvent& e, const vec3& listener) {
+    const SoundGroup& group = sounds(e.type, e.value);
+    const Mix mix = mixFor(e.type);
+    if (group.empty() || m_volume <= 0.0f || glm::length(e.position - listener) > mix.farthest) return;
+    PlayParams p;
+    p.volume = mix.volume * m_volume;
+    if (e.type == Fx::Footstep || e.type == Fx::Land || e.type == Fx::Splash) p.volume *= math::lerp(0.35f, 1.0f, math::saturate(e.strength));
+    p.pitchVariation = mix.pitch;
+    p.volumeVariation = 0.06f;
+    p.priority = mix.priority;
+    p.minDistance = mix.nearest;
+    p.maxDistance = mix.farthest;
+    p.occlusion = mix.occlusion;
+    p.dopplerFactor = 0.0f; // one-shots do not follow anything
+    // Nine pellets on one wall are one sound, not nine.
+    if (e.type == Fx::WallHit || e.type == Fx::PlateHit || e.type == Fx::CoreHit || e.type == Fx::WeakHit) p.cooldown = 0.03f;
+    audio.play3D(group, e.position, p);
+}
+
+void Sounds::mark(Audio& audio, int mark) {
+    const SoundGroup& group = markSounds(mark);
+    if (group.empty() || m_volume <= 0.0f) return;
+    PlayParams p;
+    p.volume = 0.45f * m_volume;
+    p.spatial = false;
+    p.priority = 225;
+    p.cooldown = 0.03f;
+    audio.play(group, p);
+}
+
+} // namespace wl

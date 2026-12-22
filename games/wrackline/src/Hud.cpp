@@ -1,0 +1,415 @@
+#include "Hud.h"
+#include <algorithm>
+#include <cstdio>
+
+namespace wl {
+
+namespace {
+
+const vec4 kWhite = color::hex(0xf2f4f5, 1.0f), kSoft = color::hex(0xaeb7bb, 1.0f), kAmber = color::hex(0xffa326, 1.0f);
+const vec4 kRed = color::hex(0xff5a4a, 1.0f), kBack = vec4(0.035f, 0.045f, 0.05f, 0.62f), kTrack = vec4(1.0f, 1.0f, 1.0f, 0.16f);
+const vec4 kShadow = vec4(0.0f, 0.0f, 0.0f, 0.45f);
+constexpr float kMargin = 36.0f; // units from the edge of the screen
+
+vec4 fade(vec4 c, float a) { return {c.r, c.g, c.b, c.a * a}; }
+std::string number(const char* format, double v) {
+    char b[48];
+    std::snprintf(b, sizeof(b), format, v);
+    return b;
+}
+
+struct MarkLook {
+    vec4 colour;
+    float inner, outer, thick, life;
+    bool hollow = false, diamond = false, cross = false;
+};
+MarkLook lookOf(Mark m) {
+    switch (m) {
+    case Mark::Plate: return {kSoft, 8, 14, 4.5f, 0.16f, true};
+    case Mark::PlateBreak: return {kWhite, 11, 27, 4.0f, 0.38f};
+    case Mark::Weak: return {kAmber, 8, 18, 5.0f, 0.26f, false, true};
+    case Mark::PartBreak: return {kAmber, 11, 27, 4.0f, 0.42f};
+    case Mark::Kill: return {kRed, 12, 28, 5.0f, 0.60f, false, false, true};
+    default: return {kWhite, 8, 16, 3.0f, 0.18f};
+    }
+}
+
+} // namespace
+
+struct Hud::Impl {
+    struct Canvas;
+    struct Flash {
+        Mark mark;
+        float age = 0.0f;
+    };
+    struct Hurt {
+        float angle, damage, age = 0.0f;
+    };
+    HudState s;
+    Canvas* canvas = nullptr;
+    std::vector<Flash> marks;
+    std::vector<Hurt> hurts;
+    float time = 0.0f, areaTime = 0.0f, noticeTime = 100.0f, downTime = 0.0f, hurtFlash = 0.0f;
+    float healthShown = 100.0f, staminaShown = 0.0f, noiseShown = 0.0f; // staminaShown: opacity
+    bool started = false;
+    std::string notice, lastNotice;
+};
+
+// One node over the whole screen that draws everything itself: positions follow the aim every
+// frame, which the layout system is not for. All helpers take UI units.
+struct Hud::Impl::Canvas : UiNode {
+    explicit Canvas(Impl& owner) : h(&owner) {
+        layout.absolute = true;
+        setSize(percent(100), percent(100));
+    }
+    const char* typeName() const override { return "wrackline_hud"; }
+
+    Impl* h;
+    UiContext* c = nullptr;
+    UiDrawList* l = nullptr;
+    float k = 1.0f, alpha = 1.0f; // pixels per unit, opacity
+    vec2 size{0.0f};              // of the screen, units
+
+    enum Side { Left, Middle, Right };
+    float text(const std::string& t, vec2 at, float points, vec4 colour, Side side = Left, bool bold = false, float width = 0.0f) {
+        TextFormat f;
+        f.font = bold ? c->boldFont() : c->font();
+        f.bold = c->boldFont();
+        f.size = points;
+        f.color = colour;
+        f.rich = false;
+        f.align = side == Middle ? TextAlign::Center : side == Right ? TextAlign::Right : TextAlign::Left;
+        const TextLayout laid = layoutText(t, f, width);
+        const vec2 p = {at.x - (side == Middle ? 0.5f : side == Right ? 1.0f : 0.0f) * laid.size.x, at.y};
+        f.color = vec4(0.0f, 0.0f, 0.0f, 0.55f);
+        l->text(layoutText(t, f, width), glm::round((p + vec2(1.0f, 1.5f)) * k), alpha, static_cast<size_t>(-1), k);
+        l->text(laid, glm::round(p * k), alpha, static_cast<size_t>(-1), k);
+        return laid.size.y;
+    }
+    vec2 measure(const std::string& t, float points, bool bold = false, float width = 0.0f) {
+        TextFormat f;
+        f.font = bold ? c->boldFont() : c->font();
+        f.size = points;
+        f.rich = false;
+        return layoutText(t, f, width).size;
+    }
+    void box(vec2 at, vec2 extent, vec4 colour, float radius = 0.0f) { l->rect(at * k, extent * k, fade(colour, alpha), radius * k); }
+    void bar(vec2 at, vec2 extent, float share, vec4 colour) {
+        box(at, extent, kBack, extent.y * 0.5f);
+        box(at, extent, kTrack, extent.y * 0.5f);
+        const float w = extent.x * math::saturate(share);
+        if (w > 0.5f) box(at, {std::max(w, extent.y), extent.y}, colour, extent.y * 0.5f);
+    }
+    // UiDrawList::line has hard edges when it is slanted, so three widths are laid over each
+    // other: a third, two thirds and all of the colour from the edge inward.
+    void stroke(vec2 a, vec2 b, vec4 colour, float thick) {
+        const float whole = colour.a * alpha, width = std::max(thick * k, 1.4f);
+        a *= k;
+        b *= k;
+        if (std::abs(a.x - b.x) < 0.01f || std::abs(a.y - b.y) < 0.01f) {
+            l->line(a, b, fade(colour, alpha), width);
+            return;
+        }
+        float covered = 0.0f;
+        for (int i = 1; i <= 3; ++i) {
+            const float want = whole * static_cast<float>(i) / 3.0f, w = width + 1.3f * static_cast<float>(2 - i);
+            if (w > 0.1f && covered < 1.0f) l->line(a, b, {colour.r, colour.g, colour.b, (want - covered) / (1.0f - covered)}, w);
+            covered = want;
+        }
+    }
+    void outlined(vec2 a, vec2 b, vec4 colour, float thick) { // readable on sky and on shadow
+        const vec2 d = glm::normalize(b - a) * 1.25f;
+        stroke(a - d, b + d, fade(kShadow, colour.a), thick + 2.5f);
+        stroke(a, b, colour, thick);
+    }
+    // Part of a circle, angles in radians clockwise from straight up. Short straight
+    // pieces that overlap by a hair: enough to close the seams, too little to show.
+    void arc(vec2 centre, float radius, float from, float to, vec4 colour, float thick) {
+        const int n = std::max(2, static_cast<int>(std::ceil(std::abs(to - from) * radius * k / 7.0f)));
+        for (int i = 0; i < n; ++i) {
+            const float a = math::lerp(from, to, static_cast<float>(i) / static_cast<float>(n));
+            const float b = math::lerp(from, to, static_cast<float>(i + 1) / static_cast<float>(n));
+            const vec2 p = centre + vec2(std::sin(a), -std::cos(a)) * radius, q = centre + vec2(std::sin(b), -std::cos(b)) * radius;
+            const vec2 more = (q - p) * 0.02f;
+            stroke(p - more, q + more, colour, thick);
+        }
+    }
+
+    void draw(UiContext& ctx, UiDrawList& list, const UiPaint& paint) override {
+        if (!h->started) return;
+        c = &ctx;
+        l = &list;
+        k = std::max(ctx.scale(), 1e-3f);
+        alpha = paint.opacity;
+        size = paint.rect.size / k;
+        const vec2 middle = size * 0.5f;
+        if (h->s.alive) {
+            if (h->s.showAim) aim(middle);
+            hurtArcs(middle);
+            watchers(middle);
+        }
+        body();
+        gun();
+        place();
+        if (h->s.showBoard) board();
+        corner();
+        noticeLine();
+        if (!h->s.alive) down(middle);
+    }
+
+    void aim(vec2 middle) {
+        const HudState& s = h->s;
+        const vec4 dot = s.onRobot ? kAmber : kWhite;
+        box(middle - vec2(3.6f), vec2(7.2f), vec4(0, 0, 0, 0.5f), 3.6f);
+        box(middle - vec2(2.4f), vec2(4.8f), dot, 2.4f);
+        const float out = std::max(s.spreadPixels / k, 5.0f);
+        const vec4 tick = fade(kWhite, s.blocked ? 0.35f : 0.9f);
+        const float length = math::lerp(9.0f, 6.0f, s.aimBlend);
+        for (const vec2 d : {vec2(1, 0), vec2(-1, 0), vec2(0, 1), vec2(0, -1)}) outlined(middle + d * out, middle + d * (out + length), tick, 2.0f);
+        if (s.blocked) {
+            const vec2 at = s.blockedAt / k;
+            outlined(at - vec2(8.0f), at + vec2(8.0f), kAmber, 2.5f);
+            outlined(at + vec2(-8.0f, 8.0f), at + vec2(8.0f, -8.0f), kAmber, 2.5f);
+        }
+        if (s.reload < 1.0f || s.swap < 1.0f) { // also where the eyes are, not only in the corner
+            const float p = s.reload < 1.0f ? s.reload : s.swap;
+            const float r = out + 26.0f;
+            arc(middle, r, 0.0f, math::kTau, fade(kWhite, 0.16f), 3.0f);
+            if (p > 0.01f) arc(middle, r, 0.0f, math::kTau * p, fade(s.reload < 1.0f ? kAmber : kWhite, 0.9f), 3.0f);
+        }
+        for (const Impl::Flash& f : h->marks) {
+            const MarkLook m = lookOf(f.mark);
+            const float t = f.age / m.life;
+            if (t >= 1.0f) continue;
+            const float push = m.cross ? 9.0f * t : 2.0f * t; // a kill opens up
+            const vec4 colour = fade(m.colour, 1.0f - t * t);
+            for (const vec2 d : {vec2(1, 1), vec2(-1, 1), vec2(1, -1), vec2(-1, -1)}) {
+                const vec2 u = d * 0.7071f, side = vec2(-u.y, u.x) * (m.thick * 0.5f);
+                const vec2 a = middle + u * (m.inner + push), b = middle + u * (m.outer + push);
+                if (m.hollow) {
+                    stroke(a + side, b + side, colour, 1.4f);
+                    stroke(a - side, b - side, colour, 1.4f);
+                    stroke(a - side, a + side, colour, 1.4f);
+                    stroke(b - side, b + side, colour, 1.4f);
+                } else {
+                    outlined(a, b, colour, m.thick);
+                }
+            }
+            if (m.diamond)
+                for (int i = 0; i < 5; ++i) { // filled, from thin strips
+                    const float y = static_cast<float>(i) - 2.0f, w = 5.5f - 2.2f * std::abs(y);
+                    stroke(middle + vec2(-w, y * 2.0f), middle + vec2(w, y * 2.0f), colour, 2.1f);
+                }
+            if (m.cross) arc(middle, m.outer + 12.0f + push, 0.0f, math::kTau, fade(colour, 0.8f), 2.5f);
+        }
+    }
+
+    void hurtArcs(vec2 middle) {
+        for (const Impl::Hurt& e : h->hurts) {
+            const float a = math::saturate((1.4f - e.age) / 0.9f), wide = math::lerp(0.20f, 0.42f, math::saturate(e.damage / 30.0f));
+            arc(middle, 232.0f, e.angle - wide, e.angle + wide, fade(kRed, 0.9f * a), 9.0f);
+        }
+        if (h->hurtFlash > 0.0f) { // edges of the screen
+            const vec4 colour = fade(kRed, 0.30f * h->hurtFlash);
+            for (int i = 0; i < 6; ++i) {
+                const float w = 12.0f * static_cast<float>(i + 1);
+                const vec4 part = fade(colour, 0.3f);
+                box({0, 0}, {size.x, w}, part);
+                box({0, size.y - w}, {size.x, w}, part);
+                box({0, 0}, {w, size.y}, part);
+                box({size.x - w, 0}, {w, size.y}, part);
+            }
+        }
+    }
+
+    void watchers(vec2 middle) {
+        for (const HudState::Watcher& w : h->s.watchers) {
+            if (w.mood == Mood::Working && w.notice <= 0.02f) continue;
+            const bool hostile = w.mood == Mood::Hostile;
+            const float pulse = w.warning ? 0.5f + 0.5f * std::sin(h->time * 26.0f) : 0.0f;
+            const float half = 0.17f, r = 184.0f + 8.0f * pulse, thick = hostile ? 6.0f + 4.0f * pulse : 6.0f;
+            const float strength = hostile ? (w.warning ? 1.0f : 0.62f) : 0.95f;
+            arc(middle, r, w.angle - half, w.angle + half, vec4(0, 0, 0, 0.5f), thick + 4.0f);
+            if (hostile || w.mood == Mood::Searching) {
+                arc(middle, r, w.angle - half, w.angle + half, fade(kWhite, hostile ? strength : 0.38f), thick);
+            } else {
+                arc(middle, r, w.angle - half, w.angle + half, fade(kAmber, 0.28f), thick);
+            }
+            if (!hostile && w.notice > 0.02f) {
+                const float full = half * math::saturate(w.notice);
+                arc(middle, r, w.angle - full, w.angle + full, kAmber, thick);
+            }
+            // A small point on the outside: which way it is.
+            const vec2 d(std::sin(w.angle), -std::cos(w.angle)), side(-d.y, d.x);
+            const vec4 tip = hostile ? fade(kWhite, strength) : w.mood == Mood::Searching ? fade(kWhite, 0.55f) : kAmber;
+            const vec2 point = middle + d * (r + 24.0f + 5.0f * pulse);
+            outlined(point - d * 11.0f + side * 8.0f, point, tip, 3.5f);
+            outlined(point - d * 11.0f - side * 8.0f, point, tip, 3.5f);
+        }
+    }
+
+    void body() {
+        const HudState& s = h->s;
+        const float y = size.y - kMargin;
+        const float share = h->healthShown / std::max(s.maxHealth, 1.0f);
+        const vec4 colour = share < 0.35f ? kRed : kWhite;
+        const vec2 bars(320.0f, 12.0f);
+        bar({kMargin, y - bars.y}, bars, share, colour);
+        text(number("%.0f", std::ceil(std::max(s.health, 0.0f))), {kMargin, y - bars.y - 40.0f}, 30.0f, colour, Left, true);
+        if (h->noiseShown > 0.5f) { // how far away you can be heard
+            const std::string metres = number("Heard from %.0f m", h->noiseShown);
+            text(metres, {kMargin + bars.x, y - bars.y - 31.0f}, 19.0f, h->noiseShown >= 28.0f ? kAmber : kSoft, Right);
+        }
+        if (h->staminaShown > 0.01f) {
+            const float before = alpha;
+            alpha *= h->staminaShown;
+            const vec4 tint = s.exhausted ? fade(kRed, 0.75f + 0.25f * std::sin(h->time * 9.0f)) : color::hex(0x9fd3c7, 1.0f);
+            bar({kMargin, y + 8.0f}, {bars.x, 6.0f}, s.stamina / std::max(s.maxStamina, 1.0f), tint);
+            alpha = before;
+        }
+    }
+
+    void gun() {
+        const HudState& s = h->s;
+        const float right = size.x - kMargin, y = size.y - kMargin;
+        const bool low = s.ammo * 4 <= s.magazine;
+        const std::string all = " / " + std::to_string(s.magazine);
+        const float w = measure(all, 26.0f).x;
+        text(all, {right, y - 47.0f}, 26.0f, kSoft, Right);
+        text(std::to_string(s.ammo), {right - w, y - 66.0f}, 50.0f, s.ammo == 0 ? kRed : low ? kAmber : kWhite, Right, true);
+        const std::string doing = s.reload < 1.0f ? "Reloading" : s.swap < 1.0f ? "Changing gun" : s.ammo == 0 ? "Empty: press R to reload" : "";
+        text(weaponName(s.weapon), {right, y - 98.0f}, 26.0f, kWhite, Right, true);
+        if (!doing.empty()) text(doing, {right, y - 126.0f}, 19.0f, s.ammo == 0 && s.reload >= 1.0f ? kRed : kSoft, Right);
+        if (s.reload < 1.0f || s.swap < 1.0f) bar({right - 220.0f, y}, {220.0f, 6.0f}, s.reload < 1.0f ? s.reload : s.swap, s.reload < 1.0f ? kAmber : kWhite);
+    }
+
+    void place() {
+        const float t = h->areaTime;
+        const float show = std::min(math::saturate(t / 0.3f), math::saturate((7.0f - t) / 1.0f));
+        if (show <= 0.0f) return;
+        const float before = alpha;
+        alpha *= show;
+        const std::string name = areaName(h->s.area), hint = areaHint(h->s.area);
+        const float width = 560.0f;
+        const vec2 a = measure(name, 32.0f, true), b = measure(hint, 21.0f, false, width);
+        box({kMargin, kMargin}, {std::max(a.x, b.x) + 40.0f, a.y + b.y + 36.0f}, kBack, 8.0f);
+        box({kMargin, kMargin + 14.0f}, {4.0f, a.y + b.y + 8.0f}, kAmber, 2.0f);
+        text(name, {kMargin + 20.0f, kMargin + 14.0f}, 32.0f, kWhite, Left, true);
+        text(hint, {kMargin + 20.0f, kMargin + 20.0f + a.y}, 21.0f, kSoft, Left, false, width);
+        alpha = before;
+    }
+
+    void board() {
+        const RangeBoard& b = h->s.board;
+        const float w = 330.0f, line = 34.0f;
+        const vec2 at(size.x - kMargin - w, std::max(kMargin + 110.0f, size.y * 0.5f - 130.0f));
+        const std::pair<const char*, std::string> rows[] = {
+            {"Damage", b.damage > 0.0f ? number("%.0f", b.damage) : "0"},
+            {"Time to kill", b.timeToKill > 0.0f ? number("%.2f s", b.timeToKill) : "none yet"},
+            {"Hit rate", b.shots > 0 ? number("%.0f%%", 100.0 * std::min(b.hits, b.shots) / b.shots) + " of " + std::to_string(b.shots) : "no shots yet"},
+            {"Distance", b.distance > 0.0f ? number("%.1f m", b.distance) : "0 m"},
+            {"Last part", b.part.empty() ? "none yet" : b.part},
+        };
+        box(at, {w, 62.0f + line * static_cast<float>(std::size(rows))}, kBack, 8.0f);
+        text("Firing lane", at + vec2(20.0f, 14.0f), 24.0f, kAmber, Left, true);
+        float y = at.y + 52.0f;
+        for (const auto& [name, value] : rows) {
+            text(name, {at.x + 20.0f, y}, 21.0f, kSoft);
+            text(value, {at.x + w - 20.0f, y}, 21.0f, kWhite, Right, true);
+            y += line;
+        }
+    }
+
+    void corner() {
+        const HudState& s = h->s;
+        float y = kMargin;
+        if (s.showFps) y += text(number("%.0f fps", s.fps) + number("   %.1f ms", s.frameMs), {size.x - kMargin, y}, 19.0f, kSoft, Right) + 4.0f;
+        if (!s.line.empty()) text(s.line, {size.x - kMargin, y}, 19.0f, kSoft, Right);
+    }
+
+    void noticeLine() {
+        const float show = std::min(math::saturate(h->noticeTime / 0.15f), math::saturate((3.5f - h->noticeTime) / 0.6f));
+        if (show <= 0.0f || h->notice.empty()) return;
+        const float before = alpha;
+        alpha *= show;
+        const vec2 e = measure(h->notice, 23.0f, false, 760.0f);
+        const vec2 at((size.x - e.x) * 0.5f, size.y * 0.76f);
+        box(at - vec2(22.0f, 10.0f), e + vec2(44.0f, 20.0f), kBack, 8.0f);
+        text(h->notice, {size.x * 0.5f, at.y}, 23.0f, kWhite, Middle, false, 760.0f);
+        alpha = before;
+    }
+
+    void down(vec2 middle) {
+        const float t = math::saturate(h->downTime / 0.5f);
+        const float before = alpha;
+        alpha *= t;
+        box({0, 0}, size, vec4(0.03f, 0.03f, 0.035f, 0.66f));
+        text("You went down", {middle.x, middle.y - 70.0f}, 64.0f, kWhite, Middle, true);
+        text("Back to the start of this area in a moment.", {middle.x, middle.y + 20.0f}, 26.0f, kSoft, Middle);
+        alpha = before;
+    }
+};
+
+void applyUiLook(UiContext& ui, const std::filesystem::path& fonts) {
+    ui.setReferenceResolution({1920.0f, 1080.0f}, 0.5f);
+    UiTheme theme = ui.theme();
+    theme.font = Font::load((fonts / "Inter-Regular.ttf").generic_string());
+    theme.bold = Font::load((fonts / "Inter-SemiBold.ttf").generic_string());
+    theme.accent = theme.focusRing = kAmber;
+    ui.setTheme(theme);
+}
+
+void Hud::build(Scene& scene) {
+    m = std::make_shared<Impl>();
+    m->canvas = &scene.ui().root().add<Impl::Canvas>(*m);
+}
+
+void Hud::mark(Mark k) {
+    if (!m || k == Mark::None) return;
+    // A shotgun gives several at once: one of each kind is enough.
+    std::erase_if(m->marks, [k](const Impl::Flash& f) { return f.mark == k; });
+    m->marks.push_back({k});
+}
+
+void Hud::hurt(float angle, float damage) {
+    if (!m) return;
+    m->hurts.push_back({angle, damage});
+    if (m->hurts.size() > 8) m->hurts.erase(m->hurts.begin());
+    m->hurtFlash = std::min(m->hurtFlash + 0.25f + damage / 40.0f, 1.0f);
+}
+
+void Hud::update(const HudState& s, float dt) {
+    if (!m) return;
+    if (!m->started || s.area != m->s.area) m->areaTime = 0.0f;
+    if (!m->started) m->healthShown = s.health;
+    m->areaTime += dt;
+    m->time += dt;
+    m->noticeTime += dt;
+    if (!s.notice.empty() && s.notice != m->lastNotice) {
+        m->notice = s.notice;
+        m->noticeTime = 0.0f;
+    }
+    m->lastNotice = s.notice;
+    if (s.alive && m->started && !m->s.alive) { // back on your feet
+        m->hurts.clear();
+        m->hurtFlash = 0.0f;
+        m->areaTime = 0.0f;
+    }
+    m->downTime = s.alive ? 0.0f : m->downTime + dt;
+    m->healthShown = math::damp(m->healthShown, s.health, 14.0f, dt);
+    m->noiseShown = s.noise > m->noiseShown ? s.noise : math::damp(m->noiseShown, s.noise, 6.0f, dt);
+    m->staminaShown = math::saturate(m->staminaShown + (s.stamina < s.maxStamina - 0.5f ? 8.0f : -2.5f) * dt);
+    m->hurtFlash = std::max(m->hurtFlash - 2.2f * dt, 0.0f);
+    for (auto& f : m->marks) f.age += dt;
+    for (auto& e : m->hurts) e.age += dt;
+    std::erase_if(m->marks, [](const Impl::Flash& f) { return f.age >= lookOf(f.mark).life; });
+    std::erase_if(m->hurts, [](const Impl::Hurt& e) { return e.age >= 1.4f; });
+    m->s = s;
+    m->started = true;
+}
+
+void Hud::setVisible(bool visible) {
+    if (m && m->canvas) m->canvas->setVisible(visible);
+}
+
+} // namespace wl

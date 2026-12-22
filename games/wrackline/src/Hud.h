@@ -35,12 +35,16 @@ struct HudState {
     float fps = 0.0f, frameMs = 0.0f;
     bool showFps = false;
     std::string line;                    // state of the body for tuning, e.g. "Slide 7.4 m/s"
-    std::string notice;                  // one-off message such as "movement.json reloaded"
+    std::string notice;                  // one-off message such as "movement.json reloaded": set it for one frame
 };
+
+// Inter and the amber accent. `fonts` is a folder inside the assets ("fonts"). Once, before
+// anything is built: setting a theme restyles every widget that is already there.
+void applyUiLook(UiContext& ui, const std::filesystem::path& fonts);
 
 class Hud {
 public:
-    void build(Scene& scene, const std::filesystem::path& fonts);
+    void build(Scene& scene);
     void mark(Mark m);
     void hurt(float angle, float damage); // from where, radians clockwise from ahead
     void update(const HudState& s, float dt);
@@ -51,7 +55,9 @@ private:
     std::shared_ptr<Impl> m;
 };
 
-// The first screen and the pause screen are the same list of buttons.
+// The first screen and the pause screen: the areas, two sliders and the list of controls.
+// Mouse, arrow keys with Enter, and a gamepad all work; Esc or B on the pause screen resumes.
+// `settings` is read again on every show(), so it must outlive the menu.
 struct MenuActions {
     std::function<void()> resume, restart, quit, toMenu;
     std::function<void(Area)> go;
@@ -60,7 +66,7 @@ struct MenuActions {
 };
 class Menu {
 public:
-    void build(Scene& scene, const std::filesystem::path& fonts, bool mainMenu, MenuActions actions, const ControlSettings& settings);
+    void build(Scene& scene, bool mainMenu, MenuActions actions, const ControlSettings& settings);
     void show(bool visible);
     bool visible() const;
     void update(float dt); // keyboard and pad focus

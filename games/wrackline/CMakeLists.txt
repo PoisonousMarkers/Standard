@@ -6,21 +6,15 @@ add_library(wrackline_game STATIC ${WL_SOURCES})
 target_include_directories(wrackline_game PUBLIC src)
 target_link_libraries(wrackline_game PUBLIC Standard::Engine)
 
-if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp)
 add_executable(wrackline src/main.cpp)
 target_link_libraries(wrackline PRIVATE wrackline_game)
 if(WIN32)
   set_target_properties(wrackline PROPERTIES WIN32_EXECUTABLE $<CONFIG:Release>)
 endif()
-
-# Assets go to bin/wrackline_assets (main.cpp points the engine there): bin/ is shared by
-# every app, and the sandbox already owns bin/assets.
-add_custom_command(TARGET wrackline POST_BUILD
-  COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/assets $<TARGET_FILE_DIR:wrackline>/wrackline_assets)
+sd_add_assets(wrackline ${CMAKE_CURRENT_SOURCE_DIR}/assets) # -> bin/wrackline_assets
 
 # "gameplay: wrackline": a scripted run through the real scene (needs SD_RENDER_TESTS).
 sd_add_selftest(wrackline TARGET wrackline ARGS --selftest --hidden TIMEOUT 600)
-endif()
 
 if(SD_BUILD_TESTS)
   file(GLOB WL_TESTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_*.cpp)

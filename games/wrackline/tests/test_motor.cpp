@@ -286,6 +286,37 @@ TEST_CASE("crouching: under a low roof you stay down") {
     CHECK_FALSE(c.motor->crouched()); // up again by itself once there is room
 }
 
+TEST_CASE("crouch as a held key: letting go stands up, wherever it happens") {
+    Course c;
+    c.start();
+    c.in.holdToCrouch = c.in.crouchHeld = c.in.crouchPressed = true;
+    c.run(20);
+    CHECK(c.motor->crouched());
+    c.in.crouchHeld = false;
+    c.run(20);
+    CHECK_FALSE(c.motor->crouched());
+    // Let go in the air.
+    c.in.crouchHeld = c.in.crouchPressed = true;
+    c.run(20);
+    c.motor->teleport({0, 1.5f, 0});
+    c.in.crouchHeld = c.in.crouchPressed = true;
+    c.run(5);
+    c.in.crouchHeld = false;
+    c.run(60);
+    CHECK_FALSE(c.motor->crouched());
+    // Let go in a slide: it finishes, then you stand.
+    c.forward(true);
+    c.run(40);
+    c.in.crouchHeld = c.in.crouchPressed = true;
+    c.run(3);
+    CHECK(c.motor->state() == MoveState::Slide);
+    c.in.crouchHeld = false;
+    c.in.sprint = false;
+    c.run(90);
+    CHECK(c.motor->state() == MoveState::Ground);
+    CHECK_FALSE(c.motor->crouched());
+}
+
 TEST_CASE("stamina runs out, blocks sprinting, and comes back") {
     Course c;
     c.start();

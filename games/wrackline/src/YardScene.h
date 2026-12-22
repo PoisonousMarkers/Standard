@@ -1,0 +1,76 @@
+#pragma once
+// The playable test: reads the devices, runs the simulation and shows it.
+#include "Effects.h"
+#include "Hud.h"
+#include "PlayerModel.h"
+#include "Sounds.h"
+#include <memory>
+
+namespace wl {
+
+struct Options {
+    bool selftest = false;
+    int area = -1; // skip the menu and start here (0..4)
+    int shot = -1; // a staged moment for screenshots
+};
+extern int g_exitCode; // set by --selftest
+
+class YardScene : public Scene {
+public:
+    explicit YardScene(Options o) : m_options(o) {}
+    void onEnter() override;
+    void onExit() override;
+    void fixedUpdate(float dt) override;
+    void update(float dt) override;
+    void render(Renderer& renderer, float alpha) override;
+
+    Tuning& tuning() { return m_tuning; }
+
+private:
+    void look();
+    void buildMenus();
+    void watchTuning();
+    void loadSettings();
+    void saveSettings();
+    void gather();      // devices to m_input, once a frame, before the first step that needs it
+    void play(Area a);
+    void openMenu(bool mainMenu);
+    void closeMenus();
+    bool menuOpen() const { return m_mainMenu.visible() || m_pauseMenu.visible(); }
+    void draw(float alpha, float dt); // figure, tracers, camera
+    void updateHud(float dt);
+    vec2 toScreen(const vec3& p) const;
+    void stage();       // --shot
+    void selftestStep(); // --selftest
+
+    Options m_options;
+    Tuning m_tuning;
+    Art m_art;
+    std::unique_ptr<Sim> m_sim;
+    PlayerModel m_player;
+    Effects m_effects;
+    Sounds m_sounds;
+    Hud m_hud;
+    Menu m_mainMenu, m_pauseMenu;
+
+    PlayerInput m_input;
+    u64 m_gathered = ~u64(0); // frame the devices were last read on
+    bool m_fireWas = false, m_fireReady = true, m_sprintOn = false, m_aimOn = false, m_aimWas = false, m_crouchWas = false;
+    bool m_showInfo = true, m_hadFocus = false;
+    float m_reloadHold = 0.0f;
+    std::string m_notice;
+    std::vector<FxEvent> m_shown;
+    std::vector<Mark> m_marks;
+    float m_shake = 0.0f, m_menuTime = 0.0f;
+    std::vector<WatchId> m_watches;
+
+    // self-test
+    int m_step = 0, m_phase = 0, m_phaseStart = 0, m_failures = 0;
+    u64 m_pressFrame = 0;
+    int m_waited = 0;
+    bool m_fired = false, m_paused = false;
+    float m_before = 0.0f;
+    u32 m_seen = 0;
+};
+
+} // namespace wl

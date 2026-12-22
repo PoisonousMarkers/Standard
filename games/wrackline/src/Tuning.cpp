@@ -283,7 +283,15 @@ bool parseTuning(Tuning& t, const std::string& file, const std::string& text, st
         return false;
     }
     for (const TuningSection& s : tuningSections(t))
-        if (file == s.file && j.contains(s.name) && j[s.name].is_object()) fieldsFromJson(*s.info, s.data, j[s.name], {});
+        if (file == s.file && j.contains(s.name) && j[s.name].is_object()) {
+            fieldsFromJson(*s.info, s.data, j[s.name], {});
+            // The sliders' ranges hold for the files too: a 0 typed by mistake can't divide anything.
+            for (const Field& f : s.info->fields) {
+                if (!f.hasRange()) continue;
+                if (f.type == FieldType::Float) f.as<float>(s.data) = math::clamp(f.as<float>(s.data), f.min, f.max);
+                if (f.type == FieldType::Int) f.as<int>(s.data) = math::clamp(f.as<int>(s.data), static_cast<int>(f.min), static_cast<int>(f.max));
+            }
+        }
     return true;
 }
 

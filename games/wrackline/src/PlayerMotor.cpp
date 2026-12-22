@@ -331,6 +331,7 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
         }
 
         // --- Crouch, or slide out of a sprint ---
+        if (in.holdToCrouch && !in.crouchHeld && m_crouchBuffer <= 0.0f && m_state != MoveState::Slide) m_wantCrouch = false;
         if (m_crouchBuffer > 0.0f && m_state != MoveState::Air) {
             const bool fast = m_sprinting || (horizontalSpeed() > m_t->jogSpeed + 0.8f && m_state == MoveState::Ground);
             if (m_state == MoveState::Slide) {
@@ -346,7 +347,7 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
                 spend(m_t->slideCost);
                 ev.slideStarted = true;
             } else if (m_state == MoveState::Ground) {
-                m_wantCrouch = !m_wantCrouch;
+                m_wantCrouch = in.holdToCrouch || !m_wantCrouch;
             }
             m_crouchBuffer = 0.0f;
         }
@@ -451,6 +452,13 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
         }
     }
 
+    // Pushing against a wall is not walking: no steps, no noise, no sprint.
+    if (m_state == MoveState::Ground) {
+        const float travelled = glm::length(flat(m_body.feet() - feetBefore)) / dt, speed = horizontalSpeed();
+        if (speed > 0.1f && travelled < 0.6f * speed) m_velocity *= travelled / speed;
+        m_sprinting = m_sprinting && horizontalSpeed() > 0.5f * m_t->jogSpeed;
+    }
+
     if (m_sprinting && m_state == MoveState::Ground) spend(m_t->sprintCost * dt);
     m_sinceSprint = m_sprinting ? 0.0f : m_sinceSprint + dt;
 
@@ -466,11 +474,13 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
     m_crouchBlend = m_crouchBlend < to ? std::min(m_crouchBlend + rate, to) : std::max(m_crouchBlend - rate, to);
 
     // Footsteps.
+    m_strideStep = 0.0f;
     if (m_state == MoveState::Ground && horizontalSpeed() > 0.4f) {
         const float speed = horizontalSpeed();
         const float strideLength = 0.55f + 0.18f * speed; // metres a step: longer when faster
         m_strideDistance += speed * dt;
-        m_stride += math::kPi * speed * dt / strideLength;
+        m_strideStep = math::kPi * speed * dt / strideLength;
+        m_stride += m_strideStep;
         if (m_stride > math::kTau) m_stride -= math::kTau;
         if (m_strideDistance >= strideLength) {
             m_strideDistance = 0.0f;

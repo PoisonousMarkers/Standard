@@ -30,8 +30,8 @@ float GunRack::swapProgress() const {
     return m_swap > 0.0f ? 1.0f - m_swap / std::max(m_t->weapons[static_cast<size_t>(m_next)].swapTime, 0.01f) : 1.0f;
 }
 
-float GunRack::kick() const {
-    const float t = m_sinceShot / std::max(m_t->shooting.kickTime, 0.01f);
+float GunRack::kick(float ahead) const {
+    const float t = (m_sinceShot + ahead) / std::max(m_t->shooting.kickTime, 0.01f);
     return t >= 1.0f ? 0.0f : (1.0f - t) * (1.0f - t);
 }
 
@@ -111,6 +111,7 @@ GunEvents GunRack::step(const PlayerInput& in, const Stance& stance, float dt) {
             ev.fired = true;
             ev.weapon = m_current;
             ev.burstShot = m_burst++;
+            ev.spread = spread(stance);
             m_sinceShot = 0.0f;
         } else if (!m_reloading) {
             if (in.firePressed) ev.dryClick = g.ammo == 0;

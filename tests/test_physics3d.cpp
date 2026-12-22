@@ -523,6 +523,68 @@ TEST_CASE("physics: character controller walks, climbs a step, jumps and is bloc
     CHECK(body.onGround());
 }
 
+TEST_CASE("physics: a character crouches under a ceiling, is moved along a path and takes new speeds") {
+    World w;
+    PhysicsWorld p(w);
+    addFloor(w);
+    addCrate(w, {0.0f, 1.9f, -4.0f}, {2.0f, 0.5f, 2.0f}, RigidBody::fixed()); // underside at 1.4 m, z = -6..-2
+    CharacterSettings settings;
+    settings.height = 1.8f;
+    CharacterController body(p, {0.0f, 0.0f, 0.0f}, settings);
+    auto walk = [&](const vec3& v, int steps) {
+        for (int i = 0; i < steps; ++i) {
+            body.fixedUpdate(v, false, kDt);
+            p.step(kDt);
+        }
+    };
+    walk(vec3(0.0f), 30);
+
+    // Standing, the ceiling stops it.
+    walk({0.0f, 0.0f, -3.0f}, 90);
+    CHECK(body.feet().z > -2.0f);
+
+    // Lower, it fits, and the feet stay where they were.
+    const vec3 before = body.feet();
+    CHECK(body.setHeight(1.2f));
+    CHECK(glm::length(body.feet() - before) < 1.0e-3f);
+    CHECK(body.settings().height == doctest::Approx(1.2f));
+    walk({0.0f, 0.0f, -3.0f}, 60);
+    CHECK(body.feet().z < -3.0f);
+    CHECK(body.onGround());
+
+    // No room to stand up in there: refused, and it stays low.
+    CHECK_FALSE(body.setHeight(1.8f));
+    CHECK(body.settings().height == doctest::Approx(1.2f));
+    CHECK_FALSE(body.setHeight(0.0f));
+    walk({0.0f, 0.0f, 3.0f}, 90);
+    CHECK(body.setHeight(1.8f));
+    CHECK(body.settings().height == doctest::Approx(1.8f));
+
+    // moveFeet blends from where it was; setFeet jumps there.
+    const vec3 from = body.feet();
+    const vec3 to = from + vec3(0.0f, 0.5f, 0.0f);
+    body.moveFeet(to);
+    CHECK(glm::length(body.feet() - to) < 1.0e-3f);
+    CHECK(glm::length(body.interpolatedFeet(0.5f) - (from + vec3(0.0f, 0.25f, 0.0f))) < 1.0e-3f);
+    body.setFeet({3.0f, 0.0f, 0.0f});
+    CHECK(body.interpolatedFeet(0.0f).x == doctest::Approx(3.0f));
+
+    // New gravity counts from the next step, the body itself is kept.
+    CharacterSettings floaty = body.settings();
+    floaty.gravityScale = 0.0f;
+    floaty.height = 5.0f; // ignored
+    body.setMovement(floaty);
+    CHECK(body.settings().height == doctest::Approx(1.8f));
+    body.setFeet({3.0f, 2.0f, 0.0f});
+    body.setVelocity(vec3(0.0f));
+    walk(vec3(0.0f), 30);
+    CHECK(body.feet().y == doctest::Approx(2.0f).epsilon(0.01));
+    floaty.gravityScale = 1.0f;
+    body.setMovement(floaty);
+    walk(vec3(0.0f), 90);
+    CHECK(body.onGround());
+}
+
 TEST_CASE("physics: a character pushes dynamic bodies and can outlive stepping order") {
     World w;
     auto p = std::make_unique<PhysicsWorld>(w);

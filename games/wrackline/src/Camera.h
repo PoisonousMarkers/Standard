@@ -21,19 +21,20 @@ public:
     void swapShoulder() { m_left = !m_left; }
     bool leftShoulder() const { return m_left; }
     void snap() { m_fresh = true; }
+    float side(float alpha) const { return math::lerp(m_before.side, m_now.side, alpha); } // -1 left .. 1 right
     // Between steps, for the frame being drawn, and at alpha 1 for a shot.
-    CameraPose pose(const PhysicsWorld& physics, const PlayerMotor& motor, float aimBlend, float yaw, float pitch,
+    CameraPose pose(PhysicsWorld& physics, const PlayerMotor& motor, float aimBlend, float yaw, float pitch,
                     const CameraTuning& t, float alpha) const;
 
 private:
     struct State {
-        float side = 1.0f, stairs = 0.0f, dip = 0.0f, reach = 1.0f, fovKick = 0.0f;
+        float side = 1.0f, stairs = 0.0f, dip = 0.0f, fovKick = 0.0f;
+        float reach = 1.0f; // share of the full distance the camera may be at: in at once, out slowly
     };
     vec3 pivot(const PlayerMotor& motor, const State& s, const CameraTuning& t, float alpha) const;
-    State m_now, m_before;
+    mutable State m_now, m_before; // pose() pulls `reach` in when it finds a wall
     bool m_left = false, m_fresh = true;
     float m_lastFeetY = 0.0f, m_dipSpeed = 0.0f;
-    mutable float m_open = 1.0f; // share of the full distance that was free at the last query
 };
 
 // Where the gun sits and where its muzzle is, from the body and the look alone. The drawn gun

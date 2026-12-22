@@ -4,6 +4,7 @@
 #include "Camera.h"
 #include "Robots.h"
 #include <memory>
+#include <unordered_map>
 
 namespace wl {
 
@@ -25,10 +26,11 @@ struct RangeBoard {
     std::string part;          // last part hit
 };
 
+// Not copyable or movable: robots keep pointers into it.
 class Sim {
 public:
+    // Builds the yard and its navmesh into the world.
     Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tuning, const Art& art, u32 seed = 1);
-    ~Sim();
 
     void start(Area area);     // put the player at an area's start and reset everything in it
     void restart() { start(m_area); }
@@ -49,7 +51,7 @@ public:
     GunLine gun(float alpha) const;
     Stance stance() const;
     float spread() const { return m_guns->spread(stance()); } // degrees
-    float side() const;        // -1 left .. 1 right shoulder
+    float aimBlend(float alpha) const { return math::lerp(m_aimBefore, m_guns->aimBlend(), alpha); }
 
     // Where the dot points, and what is in the way of the gun if something is.
     struct Aim {
@@ -78,13 +80,15 @@ public:
 private:
     void spawnArea(Area a);
     void clearRobots(const std::function<bool(const Robot&)>& which);
-    Robot& spawn(RobotKind kind, const vec3& at, float yaw, const Zone& home, std::vector<vec3> route = {});
+    Robot& spawn(Area area, RobotKind kind, const vec3& at, float yaw, const Zone& home, std::vector<vec3> route = {});
     void fire(const GunEvents& e);
     void stepBullets(float dt);
     void hurt(float damage, const vec3& from);
     void rules(float dt); // things that come back
     Robot* find(int id);
-    RobotContext& context();
+    void refreshContext();
+    void emit(Fx type, const vec3& at, const vec3& normal = vec3(0, 1, 0), int value = 0, float strength = 1.0f);
+    void hitRobot(const Bullet& b, const RayHit& hit, const HitShape& shape, const vec3& direction);
 
     World& m_world;
     PhysicsWorld& m_physics;
@@ -97,12 +101,14 @@ private:
     CameraRig m_camera;
     RobotContext m_context;
     std::vector<std::unique_ptr<Robot>> m_robots;
+    std::unordered_map<int, Area> m_homes; // which area each robot belongs to
     std::vector<Bullet> m_bullets;
     std::vector<Noise> m_noises, m_nextNoises;
-    std::vector<PlayerView> m_past; // ring of the last second
+    std::vector<PlayerView> m_past; // one a step, newest last, about a second of them
     std::mt19937 m_rng;
     Entity m_playerEntity = kNullEntity;
     Area m_area = Area::Course;
+    float m_aimBefore = 0.0f;
     float m_yaw = 0.0f, m_pitch = 0.0f, m_health = 100.0f, m_sinceHurt = 10.0f, m_downTime = 0.0f, m_time = 0.0f;
     float m_noiseShown = 0.0f, m_arenaTimer = 0.0f;
     int m_nextId = 1, m_clears = 0;

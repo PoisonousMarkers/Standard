@@ -1,0 +1,425 @@
+#include "Sim.h"
+#include <algorithm>
+
+namespace wl {
+
+namespace {
+constexpr float kReach = 300.0f; // how far the dot looks
+constexpr u32 kShootable = kLayerWorld | kLayerRobotPart;
+
+// Shortest distance between two segments, and where on the first one.
+float segmentDistance(const vec3& p, const vec3& q, const vec3& a, const vec3& b, float& s) {
+    const vec3 d1 = q - p, d2 = b - a, r = p - a;
+    const float l1 = glm::dot(d1, d1), l2 = glm::dot(d2, d2), f = glm::dot(d2, r), c = glm::dot(d1, r), m = glm::dot(d1, d2);
+    const float denominator = l1 * l2 - m * m;
+    s = denominator > 1.0e-8f ? math::saturate((m * f - c * l2) / denominator) : 0.0f;
+    float t = l2 > 1.0e-8f ? (m * s + f) / l2 : 0.0f;
+    if (t < 0.0f || t > 1.0f) {
+        t = math::saturate(t);
+        s = l1 > 1.0e-8f ? math::saturate((m * t - c) / l1) : 0.0f;
+    }
+    return glm::length((p + d1 * s) - (a + d2 * t));
+}
+} // namespace
+
+Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tuning, const Art& art, u32 seed)
+    : m_world(world), m_physics(physics), m_nav(nav), m_t(tuning), m_rng(seed) {
+    m_yard.build(world, art);
+    physics.sync();
+    if (!nav.build(Yard::navigation())) SD_ERROR("WRACKLINE: the yard has no navmesh, so the robots will stand still");
+    m_playerEntity = world.create("Player");
+    m_guns = std::make_unique<GunRack>(tuning);
+    m_motor = std::make_unique<PlayerMotor>(physics, m_yard.start(Area::Course).position, m_playerEntity, tuning.move);
+
+    m_context.world = &world;
+    m_context.physics = &physics;
+    m_context.nav = &nav;
+    m_context.art = &art;
+    m_context.tuning = &tuning;
+    m_context.fx = &fx;
+    m_context.rng = &m_rng;
+    m_context.shoot = [this](const vec3& from, const vec3& direction) {
+        Bullet b;
+        b.position = b.previous = b.origin = from;
+        b.velocity = direction * m_t.robots.robotBulletSpeed;
+        b.gravity = 0.0f; // straight, so a dodge is judged on the line you can see
+        b.robot = true;
+        b.damage = m_t.robots.burstDamage;
+        m_bullets.push_back(b);
+    };
+    m_context.hurtPlayer = [this](float damage, const vec3& from) { hurt(damage, from); };
+    for (int a = 0; a < static_cast<int>(Area::Count); ++a) spawnArea(static_cast<Area>(a));
+    start(Area::Course);
+}
+
+void Sim::emit(Fx type, const vec3& at, const vec3& normal, int value, float strength) { fx.push_back({type, at, normal, value, strength}); }
+
+// --- Areas ----------------------------------------------------------------------------
+
+Robot& Sim::spawn(Area area, RobotKind kind, const vec3& at, float yaw, const Zone& home, std::vector<vec3> route) {
+    const int id = m_nextId++;
+    m_homes[id] = area;
+    m_robots.push_back(std::make_unique<Robot>(m_context, id, kind, at, yaw, home, std::move(route)));
+    return *m_robots.back();
+}
+
+void Sim::clearRobots(const std::function<bool(const Robot&)>& which) {
+    std::erase_if(m_robots, [&](const std::unique_ptr<Robot>& r) {
+        if (!which(*r)) return false;
+        r->remove(m_context);
+        m_homes.erase(r->id());
+        return true;
+    });
+}
+
+void Sim::spawnArea(Area area) {
+    refreshContext();
+    clearRobots([&](const Robot& r) { return m_homes[r.id()] == area; });
+    const float west = 0.5f * math::kPi;
+    switch (area) {
+    case Area::Range:
+        for (const vec3& p : m_yard.targetSpots) spawn(area, RobotKind::Board, p, west, m_yard.range);
+        for (const vec3& p : m_yard.plateSpots) spawn(area, RobotKind::RackPlate, p, west, m_yard.range);
+        spawn(area, RobotKind::Dummy, {-20.0f, 0.0f, -36.8f}, west, m_yard.range);
+        m_board = {};
+        break;
+    case Area::Pen: spawn(area, RobotKind::Drover, m_yard.penRoute[3], west, m_yard.pen, m_yard.penRoute); break;
+    case Area::Arena: {
+        const auto& s = m_yard.pickerSpots;
+        spawn(area, RobotKind::Drover, {48, 0, -14}, west, m_yard.arena, {{48, 0, -14}, {47, 0, -1}, {33, 0, 2}, {28, 0, -9}, {33, 0, -21}, {46, 0, -22}});
+        for (const float x : {30.0f, 48.0f}) spawn(area, RobotKind::Lark, {x, 7.5f, -10.0f}, west, m_yard.arena);
+        spawn(area, RobotKind::Picker, s[0], west, m_yard.arena, s);
+        spawn(area, RobotKind::Picker, s[3], west, m_yard.arena, s);
+        m_arenaTimer = 0.0f;
+        break;
+    }
+    default: break;
+    }
+}
+
+void Sim::start(Area area) {
+    m_area = area;
+    const Spot s = m_yard.start(area);
+    m_motor->teleport(s.position);
+    m_guns = std::make_unique<GunRack>(m_t);
+    m_aimBefore = 0.0f;
+    m_recoil.clear();
+    m_yaw = s.yaw;
+    m_pitch = 0.0f;
+    m_health = m_t.robots.playerHealth;
+    m_sinceHurt = 10.0f;
+    m_downTime = 0.0f;
+    m_bullets.clear();
+    m_noises.clear();
+    m_nextNoises.clear();
+    m_past.clear();
+    m_camera.snap();
+    m_camera.step(*m_motor, 0.0f, m_t.camera, 1.0f / 60.0f);
+    m_wasInWater = false;
+    spawnArea(area);
+}
+
+void Sim::rules(float dt) {
+    // Down: a moment to see what happened, then the area starts over.
+    if (!alive()) {
+        m_downTime += dt;
+        if (m_downTime > 2.5f) {
+            restart();
+            return;
+        }
+    } else {
+        m_sinceHurt += dt;
+        if (m_sinceHurt > m_t.robots.healDelay) m_health = std::min(m_health + m_t.robots.healRate * dt, m_t.robots.playerHealth);
+    }
+
+    // Single targets come back on their own, the arena when all of it is gone.
+    std::vector<std::pair<RobotKind, vec3>> again;
+    bool penEmpty = false, arenaLeft = false;
+    for (const auto& r : m_robots) {
+        const Area home = m_homes[r->id()];
+        if (home == Area::Arena) {
+            arenaLeft = arenaLeft || !r->finished();
+        } else if (r->finished() && r->finishedFor() > (home == Area::Pen ? 5.0f : 2.0f)) {
+            if (home == Area::Pen) penEmpty = true;
+            else again.emplace_back(r->kind(), r->position());
+        }
+    }
+    if (penEmpty) spawnArea(Area::Pen);
+    for (const auto& [kind, at] : again) {
+        clearRobots([&, k = kind, p = at](const Robot& r) { return r.finished() && r.kind() == k && glm::length(r.position() - p) < 0.1f; });
+        spawn(Area::Range, kind, at, 0.5f * math::kPi, m_yard.range);
+    }
+    if (!arenaLeft) {
+        if (m_arenaTimer == 0.0f) ++m_clears;
+        m_arenaTimer += dt;
+        if (m_arenaTimer > 4.0f) spawnArea(Area::Arena);
+    }
+}
+
+// --- Looking and aiming -----------------------------------------------------------------
+
+void Sim::look(vec2 degrees, bool triggerHeld, float dt) {
+    const vec2 recoil = m_recoil.update(m_t.shooting, degrees.y, triggerHeld, dt);
+    m_yaw -= math::radians(degrees.x + recoil.x);
+    if (m_yaw > math::kPi) m_yaw -= math::kTau;
+    if (m_yaw < -math::kPi) m_yaw += math::kTau;
+    m_pitch = math::clamp(m_pitch + math::radians(degrees.y + recoil.y), math::radians(m_t.camera.pitchMin), math::radians(m_t.camera.pitchMax));
+}
+
+CameraPose Sim::camera(float alpha) const {
+    return m_camera.pose(m_physics, *m_motor, aimBlend(alpha), m_yaw, m_pitch, m_t.camera, alpha);
+}
+
+GunLine Sim::gun(float alpha) const {
+    return gunLine(m_motor->feet(alpha), m_motor->crouchBlend(alpha), m_yaw, m_pitch, m_camera.side(alpha), m_guns->current());
+}
+
+Stance Sim::stance() const {
+    Stance s;
+    s.speed = m_motor->horizontalSpeed();
+    s.jogSpeed = m_t.move.jogSpeed;
+    s.airborne = m_motor->airborne();
+    s.crouched = m_motor->crouched();
+    s.gunLowered = m_motor->gunLowered() || !alive();
+    s.sinceSprint = m_motor->sinceSprint();
+    return s;
+}
+
+Sim::Aim Sim::aim(float alpha) const {
+    Aim a;
+    const CameraPose c = camera(alpha);
+    const GunLine g = gun(alpha);
+    const vec3 forward = c.forward();
+    // Nothing between the camera and the player's shoulder can be aimed at.
+    const float skip = std::max(glm::dot(g.grip - c.eye, forward), 0.0f);
+    const vec3 from = c.eye + forward * skip;
+    const RayHit hit = m_physics.raycast(Ray{from, forward}, kReach, kShootable);
+    a.distance = hit ? hit.distance : kReach;
+    a.point = from + forward * a.distance;
+    a.onRobot = hit && m_world.tryGet<HitShape>(hit.entity) != nullptr;
+    // Is something in front of the gun that is not what the dot is on?
+    if (const RayHit inside = m_physics.raycast(Ray{g.grip, g.direction}, glm::length(g.muzzle - g.grip), kLayerWorld)) {
+        a.blocked = glm::length(inside.point - a.point) > 0.35f;
+        a.blockedAt = inside.point;
+        return a;
+    }
+    const vec3 to = a.point - g.muzzle;
+    const float length = glm::length(to);
+    if (length > 0.5f && glm::dot(to, forward) > 0.0f) {
+        const RayHit block = m_physics.raycast(Ray{g.muzzle, to / length}, length, kShootable);
+        if (block && length - block.distance > 0.35f) {
+            a.blocked = true;
+            a.blockedAt = block.point;
+        }
+    }
+    return a;
+}
+
+// --- Shooting ---------------------------------------------------------------------------
+
+void Sim::fire(const GunEvents& e) {
+    const WeaponTuning& w = m_t.weapons[static_cast<size_t>(e.weapon)];
+    const CameraPose c = camera(1.0f);
+    const GunLine g = gun(1.0f);
+    const vec3 forward = c.forward();
+    const float skip = std::max(glm::dot(g.grip - c.eye, forward), 0.0f);
+    const vec3 from = c.eye + forward * skip;
+    // With the barrel in a wall the bullet starts at the shoulder, so it hits that wall.
+    const bool inWall = static_cast<bool>(m_physics.raycast(Ray{g.grip, g.direction}, glm::length(g.muzzle - g.grip), kLayerWorld));
+    for (int i = 0; i < std::max(w.pellets, 1); ++i) {
+        const vec3 d = spreadDirection(forward, e.spread, m_context.random(0, 1), m_context.random(0, 1));
+        const RayHit hit = m_physics.raycast(Ray{from, d}, kReach, kShootable);
+        const vec3 point = from + d * (hit ? hit.distance : kReach);
+        Bullet b;
+        b.origin = inWall || glm::dot(point - g.muzzle, forward) < 0.2f ? g.grip : g.muzzle;
+        b.position = b.previous = b.origin;
+        b.velocity = glm::normalize(point - b.origin + forward * 1.0e-4f) * w.bulletSpeed;
+        b.gravity = 9.81f * w.bulletDrop;
+        b.weapon = e.weapon;
+        m_bullets.push_back(b);
+    }
+    m_recoil.shot(w, e.burstShot, m_context.random(0, 1));
+    m_nextNoises.push_back({m_motor->feet(), w.noise, true});
+    if (m_area == Area::Range) ++m_board.shots;
+    emit(Fx::MuzzleFlash, g.muzzle, g.direction, e.weapon);
+}
+
+void Sim::hitRobot(const Bullet& b, const RayHit& hit, const HitShape& shape, const vec3& direction) {
+    Robot* r = find(shape.robot);
+    if (!r) return;
+    const WeaponTuning& w = m_t.weapons[static_cast<size_t>(b.weapon)];
+    const float metres = b.travelled + hit.distance;
+    if (r->firstHitAt < 0.0f) {
+        r->firstHitAt = m_time;
+        m_board.damage = 0.0f;
+    }
+    const std::string part = r->body().parts[static_cast<size_t>(shape.part)].name;
+    const bool wasDead = r->dead();
+    const HitResult h = r->hit(m_context, hit.entity, shape.part, damageAt(w, metres), w.plateDamage, hit.point, direction);
+    if (wasDead) return;
+    m_board.damage += h.damage + h.partDamage;
+    m_board.distance = metres;
+    m_board.part = part;
+    if (h.killed) m_board.timeToKill = m_time - r->firstHitAt;
+    marks.push_back(h.killed                       ? Mark::Kill
+                    : h.plateBroke                 ? Mark::PlateBreak
+                    : h.partBroke                  ? Mark::PartBreak
+                    : h.kind == PartKind::Weak     ? Mark::Weak
+                    : h.kind == PartKind::Plate    ? Mark::Plate
+                                                   : Mark::Hit);
+}
+
+void Sim::stepBullets(float dt) {
+    // One trigger pull counts once on the board however many pellets land.
+    int landed[kWeaponCount] = {};
+    for (Bullet& b : m_bullets) {
+        b.previous = b.position;
+        b.velocity.y -= b.gravity * dt;
+        const vec3 move = b.velocity * dt;
+        const float length = glm::length(move);
+        b.life += dt;
+        if (length < 1.0e-5f) continue;
+        const vec3 d = move / length;
+        const RayHit hit = m_physics.raycast(Ray{b.position, d}, length, b.robot ? kLayerWorld : kShootable);
+        if (b.robot && alive()) {
+            // The player as an upright capsule, a little slimmer than what bumps into walls.
+            const float radius = 0.26f, height = m_motor->crouchBlend() > 0.5f ? m_t.move.crouchHeight : m_t.move.standHeight;
+            const vec3 feet = m_motor->feet();
+            float s = 0.0f;
+            const float reach = hit ? hit.distance : length;
+            if (segmentDistance(b.position, b.position + d * reach, feet + vec3(0, radius, 0), feet + vec3(0, height - radius, 0), s) < radius) {
+                hurt(b.damage, b.origin);
+                b.life = 1.0e9f;
+                b.position += d * (reach * s);
+                continue;
+            }
+        }
+        if (hit) {
+            const HitShape* found = b.robot ? nullptr : m_world.tryGet<HitShape>(hit.entity);
+            if (found) {
+                const HitShape shape = *found; // the hit can knock the piece off
+                ++landed[b.weapon];
+                hitRobot(b, hit, shape, d);
+            } else {
+                emit(Fx::WallHit, hit.point, hit.normal, b.weapon);
+            }
+            b.position = hit.point;
+            b.life = 1.0e9f;
+            continue;
+        }
+        // Into the tank: the first centimetres of water stop it.
+        const vec3 next = b.position + move;
+        if (b.position.y >= Yard::kWater && next.y < Yard::kWater && m_yard.tank.contains(next)) {
+            const float k = (b.position.y - Yard::kWater) / std::max(b.position.y - next.y, 1.0e-4f);
+            b.position += move * k;
+            emit(Fx::Splash, b.position, {0, 1, 0}, 0, 0.25f);
+            b.life = 1.0e9f;
+            continue;
+        }
+        b.position = next;
+        b.travelled += length;
+    }
+    for (int w = 0; w < kWeaponCount; ++w)
+        if (landed[w] > 0 && m_area == Area::Range) m_board.hits = std::min(m_board.hits + std::max(landed[w] / std::max(m_t.weapons[static_cast<size_t>(w)].pellets, 1), 1), m_board.shots);
+}
+
+void Sim::hurt(float damage, const vec3& from) {
+    if (!alive() || damage <= 0.0f) return;
+    m_health = std::max(m_health - damage, 0.0f);
+    m_sinceHurt = 0.0f;
+    emit(Fx::PlayerHit, from, {0, 1, 0}, 0, damage);
+    if (!alive()) {
+        m_downTime = 0.0f;
+        emit(Fx::PlayerDown, m_motor->feet());
+    }
+}
+
+Robot* Sim::find(int id) {
+    for (const auto& r : m_robots)
+        if (r->id() == id) return r.get();
+    return nullptr;
+}
+
+// --- The step ----------------------------------------------------------------------------
+
+void Sim::refreshContext() {
+    PlayerView now;
+    now.feet = m_motor ? m_motor->feet() : vec3(0.0f);
+    now.velocity = m_motor ? m_motor->velocity() : vec3(0.0f);
+    now.crouched = m_motor && m_motor->crouched();
+    now.height = now.crouched ? m_t.move.crouchHeight : m_t.move.standHeight;
+    now.alive = alive();
+    m_past.push_back(now);
+    if (m_past.size() > 90) m_past.erase(m_past.begin());
+    m_context.player = now;
+    const size_t ago = static_cast<size_t>(std::lround(math::clamp(m_t.robots.aimLag, 0.0f, 1.4f) * 60.0f));
+    m_context.playerThen = m_past[m_past.size() - 1 - std::min(ago, m_past.size() - 1)];
+}
+
+void Sim::step(PlayerInput in, float dt) {
+    m_time += dt;
+    // A finished bullet stays for one step, so its last stretch is drawn.
+    std::erase_if(m_bullets, [](const Bullet& b) { return b.life > 4.0f; });
+
+    if (!alive()) in = PlayerInput{};
+    in.yaw = m_yaw;
+    in.pitch = m_pitch;
+
+    // --- Body ---
+    m_aimBefore = m_guns->aimBlend();
+    const GunEvents g = m_guns->step(in, stance(), dt);
+    const Footing footing = m_yard.footing(m_motor->feet());
+    const MotorEvents ev = m_motor->step(in, footing, m_guns->aimBlend(), g.fired || in.fireHeld, dt);
+    m_camera.step(*m_motor, m_guns->aimBlend(), m_t.camera, dt);
+    const vec3 feet = m_motor->feet();
+    const bool wet = m_motor->waterDepth() > 0.05f;
+    if (ev.landed) {
+        m_camera.landed(ev.landSpeed, m_t.camera);
+        emit(wet ? Fx::Splash : Fx::Land, feet, {0, 1, 0}, 0, math::saturate(ev.landSpeed / 10.0f));
+    } else if (wet && !m_wasInWater) {
+        emit(Fx::Splash, {feet.x, Yard::kWater, feet.z}, {0, 1, 0}, 0, 0.3f);
+    }
+    m_wasInWater = wet;
+    if (ev.footstep) emit(Fx::Footstep, feet, {0, 1, 0}, wet ? 1 : footing.silt ? 2 : 0, math::saturate(ev.noise / std::max(m_t.move.noiseSprint, 1.0f)));
+    if (ev.jumped) emit(Fx::Jump, feet);
+    if (ev.slideStarted) emit(Fx::Slide, feet);
+    if (ev.climbStarted) emit(Fx::Climb, feet);
+    if (ev.sidestepped) emit(Fx::Sidestep, feet);
+    if (ev.stroke) emit(Fx::Stroke, {feet.x, Yard::kWater, feet.z});
+    if (ev.noise > 0.0f) m_nextNoises.push_back({feet, ev.noise, false});
+    if (ev.fallDamage > 0.0f) hurt(ev.fallDamage, feet);
+    if (!m_yard.range.contains(feet) || m_area != Area::Range) m_area = m_yard.areaAt(feet);
+
+    // --- Gun: aimed and fired from where the body is now ---
+    const vec3 hands = gun(1.0f).grip;
+    if (g.fired) fire(g);
+    if (g.dryClick) emit(Fx::DryClick, hands, {0, 1, 0}, g.weapon);
+    if (g.reloadStarted) emit(Fx::ReloadStart, hands, {0, 1, 0}, g.weapon);
+    if (g.magazineOut) emit(Fx::MagazineOut, hands, {0, 1, 0}, g.weapon);
+    if (g.shellIn) emit(Fx::ShellIn, hands, {0, 1, 0}, g.weapon);
+    if (g.reloadDone) emit(Fx::ReloadDone, hands, {0, 1, 0}, g.weapon);
+    if (g.swapStarted) emit(Fx::Swap, hands, {0, 1, 0}, m_guns->next());
+    stepBullets(dt);
+
+    // --- Robots: only the area you are in is awake, unless something there is after you ---
+    m_noises = std::move(m_nextNoises);
+    m_nextNoises.clear();
+    float loudest = 0.0f;
+    for (const Noise& n : m_noises) loudest = std::max(loudest, n.radius);
+    m_noiseShown = std::max(loudest, m_noiseShown - std::max(m_noiseShown * 2.5f, 8.0f) * dt);
+    refreshContext();
+    const size_t before = fx.size();
+    for (const auto& r : m_robots) {
+        const bool here = m_homes[r->id()] == m_area;
+        m_context.noises = here ? m_noises : std::vector<Noise>{};
+        if (here || r->dead() || r->mood() != Mood::Working) r->step(m_context, dt);
+    }
+    for (size_t i = before; i < fx.size(); ++i) {
+        if (fx[i].type != Fx::LarkCall) continue;
+        for (const auto& r : m_robots)
+            if (glm::length(r->position() - fx[i].position) < m_t.robots.larkCall && m_homes[r->id()] == m_area) r->alert(m_context, feet);
+    }
+    rules(dt);
+}
+
+} // namespace wl

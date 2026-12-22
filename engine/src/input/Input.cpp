@@ -29,7 +29,10 @@ void Input::onKey(Key key, bool down) {
 
 void Input::onMouseButton(MouseButton button, bool down) {
     int i = idx(button);
-    if (i >= 0 && i < 5) m_mouse[i] = down;
+    if (i >= 0 && i < 5) {
+        if (down && !m_mouse[i]) m_latchedMouse[i] = true;
+        m_mouse[i] = down;
+    }
     m_lastDevice = InputDevice::KeyboardMouse;
 }
 
@@ -164,6 +167,7 @@ void Input::consumePress(GamepadButton b) {
 
 void Input::consumeStepEdges() {
     m_latchedPressed.fill(false);
+    m_latchedMouse.fill(false);
     for (Pad& p : m_pads) p.latched.fill(false);
 }
 

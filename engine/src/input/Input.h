@@ -116,7 +116,9 @@ public:
     // Fixed-step support: edges seen during a frame are latched until the next
     // fixed update consumes them, so a quick tap is never missed by the sim.
     bool pressedSinceLastStep(Key key) const { return valid(key) && m_latchedPressed[key]; }
-    /// Ends the fixed step: clears the latched presses of keys and gamepad buttons.
+    /// False while the UI has the mouse (blockMouse), like held and pressed.
+    bool pressedSinceLastStep(MouseButton b) const { return !m_mouseBlocked && m_latchedMouse[idx(b)]; }
+    /// Ends the fixed step: clears the latched presses of keys, mouse and gamepad buttons.
     void consumeStepEdges();
 
 private:
@@ -129,6 +131,7 @@ private:
     std::array<bool, kKeyCount> m_latchedPressed{};
     std::array<bool, 5> m_mouse{};
     std::array<bool, 5> m_prevMouse{};
+    std::array<bool, 5> m_latchedMouse{};
     vec2 m_mousePos{0.0f};
     vec2 m_mouseDelta{0.0f};
     float m_wheel = 0.0f;

@@ -20,6 +20,7 @@ struct GunEvents {
     bool swapStarted = false, swapDone = false;
     int weapon = 0;
     int burstShot = 0; // 0 for the first shot of a burst
+    float spread = 0.0f; // degrees, for this shot: what it was before the shot widened it
 };
 
 class GunRack {
@@ -40,7 +41,7 @@ public:
     float reloadProgress() const; // 0..1, 1 when not reloading
     bool swapping() const { return m_swap > 0.0f; }
     float swapProgress() const;   // 0..1, 1 when not swapping
-    float kick() const;           // 0..1, how far back the gun is right now
+    float kick(float ahead = 0.0f) const; // 0..1, how far back the gun is, `ahead` seconds after the last step
     // Largest angle a bullet can leave the aim by, in degrees.
     float spread(const Stance& stance) const;
 

@@ -41,6 +41,7 @@ public:
     Spot start(Area a) const;
     Area areaAt(const vec3& p) const; // the nearest one when between areas
     Footing footing(const vec3& feet) const;
+    static NavMeshSettings navigation(); // how to build the navmesh for its robots
 
     static constexpr float kWater = -0.05f; // height of the tank's surface
     Zone tank{{28, 12}, {56, 27}}, silt{{19, 12}, {26, 27}};

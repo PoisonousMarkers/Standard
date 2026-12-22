@@ -1,0 +1,606 @@
+#include "YardScene.h"
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_iostream.h>
+#include <SDL3/SDL_video.h>
+#include <algorithm>
+#include <cstdio>
+#include <random>
+
+namespace wl {
+
+int g_exitCode = 0;
+
+namespace {
+
+// A pale tile with a line every metre and a fainter one every half: distances read at a glance.
+TextureRef gridTexture(Renderer& r) {
+    constexpr u32 n = 256;
+    Image img;
+    img.width = img.height = n;
+    img.pixels.resize(static_cast<size_t>(n) * n * 4);
+    for (u32 y = 0; y < n; ++y) {
+        for (u32 x = 0; x < n; ++x) {
+            const auto from = [](u32 v) { return std::min(v, n - 1 - v); };
+            const auto half = [](u32 v) { return v > n / 2 ? v - n / 2 : n / 2 - v; };
+            float c = 0.80f;
+            if (((x / (n / 2)) ^ (y / (n / 2))) & 1u) c = 0.76f;
+            if (std::min(half(x), half(y)) < 1) c = 0.68f;
+            if (std::min(from(x), from(y)) < 2) c = 0.50f;
+            const auto v = static_cast<u8>(c * 255.0f);
+            const size_t i = (static_cast<size_t>(y) * n + x) * 4;
+            img.pixels[i] = img.pixels[i + 1] = img.pixels[i + 2] = v;
+            img.pixels[i + 3] = 255;
+        }
+    }
+    return r.createTexture(img, true);
+}
+
+// Through SDL, whose paths are UTF-8 on every system.
+std::string readFile(const std::string& path) {
+    size_t size = 0;
+    char* data = static_cast<char*>(SDL_LoadFile(path.c_str(), &size));
+    std::string text = data ? std::string(data, size) : std::string();
+    SDL_free(data);
+    return text;
+}
+
+std::string settingsPath(Application& app) {
+    char* pref = SDL_GetPrefPath(app.config().orgName.c_str(), app.config().appName.c_str());
+    std::string path = pref ? std::string(pref) + "settings.json" : std::string();
+    SDL_free(pref);
+    return path;
+}
+
+} // namespace
+
+// --- Setting up -----------------------------------------------------------------------------
+
+void YardScene::look() {
+    camera.nearPlane = 0.05f;
+    camera.farPlane = 400.0f;
+    Environment& e = environment;
+    e.sky = e.sun = e.sunShadows = true;
+    e.sunDirection = glm::normalize(vec3(-0.45f, -0.72f, -0.38f));
+    e.sunColor = vec3(1.0f, 0.93f, 0.82f);
+    e.sunIntensity = 2.6f;
+    e.ambient = vec3(0.52f, 0.58f, 0.66f);
+    e.skyHaze = 2.2f;
+    e.fog = true;
+    e.fogColor = vec3(0.62f, 0.66f, 0.70f);
+    e.fogStart = 40.0f;
+    e.fogEnd = 420.0f;
+    e.fogNoise = 0.0f;
+    e.sunVolumetric = 0.2f;
+    e.shadowDistance = 70.0f;
+    // One capture of the yard is enough: following the camera would redraw it as you run.
+    e.probeFollowsCamera = false;
+    e.probePosition = vec3(-14.0f, 6.0f, 9.0f);
+    PostProcess& p = e.post;
+    p.tonemapper = Tonemapper::AgX;
+    p.exposure = 1.05f;
+    p.bloomIntensity = 0.08f;
+    // Nothing that softens the picture or hides a target.
+    p.vignette = 0.0f;
+    p.filmGrain = 0.0f;
+    p.chromaticAberration = 0.0f;
+}
+
+void YardScene::onEnter() {
+    app().setDebugOverlayVisible(false); // F3 brings the engine stats back
+    Renderer& r = app().renderer();
+    r.settings().motionBlur = false;
+    look();
+    loadTuning(m_tuning);
+    if (!m_options.selftest) loadSettings();
+
+    m_art.make = [&r](const MeshData& d) { return r.createMesh(d); };
+    m_art.grid = gridTexture(r);
+    m_art.cube = r.createMesh(primitives::cube());
+    m_art.sphere = r.createMesh(primitives::sphere(0.5f, 24, 16));
+    m_art.cylinder = r.createMesh(Art::tube(0.5f, 20));
+    m_art.cone = r.createMesh(Art::tube(0.0f, 20));
+
+    m_sim = std::make_unique<Sim>(world(), physics(), navigation(), m_tuning, m_art, m_options.selftest || m_options.shot >= 0 ? 1u : std::random_device{}());
+    m_player.build(world(), m_art);
+    m_effects.build(world(), m_art);
+    m_sounds.build();
+    m_sounds.setVolume(m_tuning.controls.volume);
+    applyUiLook(ui(), "fonts");
+    m_hud.build(*this);
+    buildMenus();
+    watchTuning();
+
+    if (m_options.shot > 0) stage();
+    else if (m_options.selftest) play(Area::Range);
+    else if (m_options.area >= 0) play(static_cast<Area>(std::min(m_options.area, static_cast<int>(Area::Count) - 1)));
+    else openMenu(true);
+}
+
+void YardScene::onExit() {
+    for (const WatchId id : m_watches) app().assetWatcher().unwatch(id);
+    app().setTimeScale(1.0f);
+    app().window().setRelativeMouse(false);
+}
+
+void YardScene::buildMenus() {
+    MenuActions a;
+    a.resume = [this] { closeMenus(); };
+    a.restart = [this] { play(m_sim->area()); };
+    a.quit = [this] { app().quit(); };
+    a.toMenu = [this] { openMenu(true); };
+    a.go = [this](Area area) { play(area); };
+    a.sensitivity = [this](float v) { m_tuning.controls.sensitivity = v; };
+    a.volume = [this](float v) {
+        m_tuning.controls.volume = v;
+        m_sounds.setVolume(v);
+    };
+    a.changed = [this] { saveSettings(); };
+    m_mainMenu.build(*this, true, a, m_tuning.controls);
+    m_pauseMenu.build(*this, false, a, m_tuning.controls);
+    m_mainMenu.show(false);
+    m_pauseMenu.show(false);
+}
+
+// The numbers can be changed in assets/data while the game runs, in Release too.
+void YardScene::watchTuning() {
+    AssetWatcher& w = app().assetWatcher();
+    w.setEnabled(true);
+    for (const char* file : {"movement", "weapons", "robots"}) {
+        const std::string path = std::string("data/") + file + ".json";
+        m_watches.push_back(w.watch(path, [this, path, name = std::string(file)] {
+            std::string error;
+            const bool ok = parseTuning(m_tuning, name, readFile(assets::path(path)), &error);
+            if (name == "movement") loadSettings(); // your own mouse speed wins over the file
+            m_notice = ok ? name + ".json loaded" : name + ".json has a mistake: " + error;
+            if (!ok) SD_WARN("{}: {}", path, error);
+        }));
+    }
+}
+
+void YardScene::loadSettings() {
+    if (m_options.selftest) return;
+    const std::string path = settingsPath(app());
+    const std::string text = path.empty() ? std::string() : readFile(path);
+    std::string error;
+    if (!text.empty() && !parseTuning(m_tuning, "movement", text, &error)) SD_WARN("settings.json ignored: {}", error);
+}
+
+void YardScene::saveSettings() {
+    if (m_options.selftest || m_options.shot >= 0) return;
+    const std::string path = settingsPath(app());
+    if (path.empty()) return;
+    Json out;
+    // Only what the menu can change: everything else in "Controls" stays with movement.json.
+    const Json all = Json::parse(writeTuning(m_tuning, "movement"))["Controls"];
+    for (const char* key : {"Mouse Sensitivity", "Volume"}) out["Controls"][key] = all[key];
+    const std::string text = out.dump(2) + "\n";
+    if (!SDL_SaveFile(path.c_str(), text.data(), text.size())) SD_WARN("settings not saved: {}", SDL_GetError());
+}
+
+// --- Menus ----------------------------------------------------------------------------------
+
+void YardScene::play(Area a) {
+    m_effects.clear();
+    m_sim->start(a);
+    m_shown.clear();
+    closeMenus();
+}
+
+void YardScene::openMenu(bool mainMenu) {
+    m_mainMenu.show(mainMenu);
+    m_pauseMenu.show(!mainMenu);
+    m_hud.setVisible(false);
+    m_player.setVisible(!mainMenu);
+    app().setTimeScale(0.0f);
+    app().window().setRelativeMouse(false);
+}
+
+void YardScene::closeMenus() {
+    m_mainMenu.show(false);
+    m_pauseMenu.show(false);
+    m_hud.setVisible(true);
+    m_player.setVisible(true);
+    app().setTimeScale(1.0f);
+    app().window().setRelativeMouse(!m_options.selftest && m_options.shot < 0);
+    // What was pressed in the menu stays there: the click, B to go back, Alt+Tab.
+    Input& in = app().input();
+    in.consumeStepEdges();
+    m_crouchWas = in.held(SDL_SCANCODE_LCTRL) || in.held(SDL_SCANCODE_C) || in.held(SDL_GAMEPAD_BUTTON_EAST);
+    m_input = {};
+    m_fireReady = false;
+    m_sprintOn = m_aimOn = false;
+}
+
+// --- Devices --------------------------------------------------------------------------------
+
+void YardScene::gather() {
+    const u64 frame = app().timing().frameIndex;
+    if (m_gathered == frame) return;
+    m_gathered = frame;
+    if (menuOpen() || m_options.shot > 0) return; // a staged moment keeps its own input
+    Input& in = app().input();
+    const ControlSettings& c = m_tuning.controls;
+    const float dt = math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f);
+
+    // Down and up again within one frame still counts: the engine remembers it until the next step.
+    auto tapped = [&in](auto button) { return in.pressed(button) || in.pressedSinceLastStep(button); };
+
+    // --- Move ---
+    const vec2 stick = in.leftStick();
+    vec2 move(in.axis(SDL_SCANCODE_A, SDL_SCANCODE_D) + stick.x, in.axis(SDL_SCANCODE_S, SDL_SCANCODE_W) - stick.y);
+    if (glm::length(move) > 1.0f) move = glm::normalize(move);
+    m_input.move = move;
+    const bool sprintKey = in.held(SDL_SCANCODE_LSHIFT);
+    if (c.sprintToggle ? in.pressed(SDL_SCANCODE_LSHIFT) || in.pressed(SDL_GAMEPAD_BUTTON_LEFT_STICK) : in.pressed(SDL_GAMEPAD_BUTTON_LEFT_STICK))
+        m_sprintOn = !m_sprintOn; // a stick click can't be held while steering, so it always stays on
+    if (move.y < 0.3f) m_sprintOn = false;
+    m_input.sprint = m_sprintOn || (!c.sprintToggle && sprintKey);
+
+    m_input.jumpHeld = in.held(SDL_SCANCODE_SPACE) || in.held(SDL_GAMEPAD_BUTTON_SOUTH);
+    m_input.jumpPressed |= tapped(SDL_SCANCODE_SPACE) || tapped(SDL_GAMEPAD_BUTTON_SOUTH);
+    m_input.sidestepPressed |= tapped(SDL_SCANCODE_LALT) || tapped(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+    const bool crouch = in.held(SDL_SCANCODE_LCTRL) || in.held(SDL_SCANCODE_C) || in.held(SDL_GAMEPAD_BUTTON_EAST);
+    m_input.crouchHeld = crouch;
+    m_input.holdToCrouch = c.crouchHold;
+    m_input.crouchPressed |= (crouch && !m_crouchWas) || tapped(SDL_SCANCODE_LCTRL) || tapped(SDL_SCANCODE_C) || tapped(SDL_GAMEPAD_BUTTON_EAST);
+    m_crouchWas = crouch;
+
+    // --- Gun ---
+    const bool aim = in.held(MouseButton::Right) || in.leftTrigger() > 0.3f;
+    if (c.aimToggle && aim && !m_aimWas) m_aimOn = !m_aimOn;
+    m_aimWas = aim;
+    m_input.aim = c.aimToggle ? m_aimOn : aim;
+    const bool trigger = in.held(MouseButton::Left) || in.rightTrigger() > 0.3f;
+    if (!trigger) m_fireReady = true;
+    const bool fire = trigger && m_fireReady;
+    m_input.fireHeld = fire;
+    m_input.firePressed |= (fire && !m_fireWas) || (m_fireReady && tapped(MouseButton::Left));
+    m_fireWas = fire;
+    m_input.reloadPressed |= tapped(SDL_SCANCODE_R) || in.released(SDL_GAMEPAD_BUTTON_WEST);
+    for (int i = 0; i < kWeaponCount; ++i)
+        if (tapped(static_cast<Key>(SDL_SCANCODE_1 + i))) m_input.selectWeapon = i;
+    if (in.wheelDelta() != 0.0f) m_input.cycleWeapon = in.wheelDelta() < 0.0f ? 1 : -1;
+    if (in.pressed(SDL_GAMEPAD_BUTTON_NORTH)) m_input.cycleWeapon = 1;
+    if (in.pressed(SDL_SCANCODE_Q) || in.pressed(SDL_GAMEPAD_BUTTON_DPAD_UP)) m_sim->swapShoulder();
+
+    // --- Look: raw mouse counts, and the stick with a soft start ---
+    const float zoom = math::lerp(1.0f, c.aimSensitivity, m_sim->guns().aimBlend());
+    constexpr float kDegreesPerCount = 0.05f;
+    vec2 turn = m_options.selftest ? vec2(0.0f) : vec2(in.mouseDelta().x, -in.mouseDelta().y) * (kDegreesPerCount * c.sensitivity * zoom);
+    const vec2 right = in.rightStick();
+    const float amount = glm::length(right);
+    if (amount > 0.0f) turn += vec2(right.x, -right.y) * (std::min(amount, 1.0f) * c.stickSpeed * zoom * dt);
+    if (c.invertY) turn.y = -turn.y;
+    m_sim->look(turn, m_input.fireHeld, dt);
+}
+
+void YardScene::fixedUpdate(float dt) {
+    gather();
+    if (menuOpen()) return;
+    if (m_options.selftest) selftestStep();
+    m_sim->step(m_input, dt);
+    if (m_options.shot <= 0)
+        m_input.jumpPressed = m_input.crouchPressed = m_input.sidestepPressed = m_input.firePressed = m_input.reloadPressed = false;
+    m_input.selectWeapon = -1;
+    m_input.cycleWeapon = 0;
+    m_shown.insert(m_shown.end(), m_sim->fx.begin(), m_sim->fx.end());
+    m_marks.insert(m_marks.end(), m_sim->marks.begin(), m_sim->marks.end());
+    m_sim->fx.clear();
+    m_sim->marks.clear();
+}
+
+void YardScene::update(float dt) {
+    (void)dt;
+    gather();
+    Input& in = app().input();
+    const float real = math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f);
+    // Pause when you leave the window (Alt+Tab, minimise).
+    const bool focus = (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) != 0;
+    const bool left = m_hadFocus && !focus && !m_options.selftest && m_options.shot < 0;
+    m_hadFocus = focus;
+    const bool escape = left || in.pressed(SDL_SCANCODE_ESCAPE) || in.pressed(SDL_GAMEPAD_BUTTON_START);
+    if (escape && !menuOpen()) openMenu(false);
+    if (in.pressed(SDL_SCANCODE_F5) && !m_mainMenu.visible()) play(m_sim->area());
+    if (in.pressed(SDL_SCANCODE_F2)) m_showInfo = !m_showInfo;
+    if (m_options.selftest && m_pauseMenu.visible()) {
+        m_paused = true;
+        closeMenus();
+    }
+    m_mainMenu.update(real);
+    m_pauseMenu.update(real);
+}
+
+// --- Drawing --------------------------------------------------------------------------------
+
+vec2 YardScene::toScreen(const vec3& p) const {
+    auto& window = const_cast<YardScene*>(this)->app().window();
+    const vec2 size(static_cast<float>(window.width()), static_cast<float>(window.height()));
+    const vec4 c = camera.projection(size.x / std::max(size.y, 1.0f)) * camera.view() * vec4(p, 1.0f);
+    if (c.w <= 0.01f) return size * 0.5f;
+    return {(c.x / c.w * 0.5f + 0.5f) * size.x, (0.5f - c.y / c.w * 0.5f) * size.y};
+}
+
+void YardScene::draw(float alpha, float dt) {
+    if (m_mainMenu.visible()) {
+        // A slow look round the yard behind the menu.
+        m_menuTime += math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f);
+        const float a = 0.9f + m_menuTime * 0.03f;
+        camera.position = vec3(std::cos(a) * 58.0f, 26.0f, std::sin(a) * 46.0f);
+        camera.fovY = math::radians(50.0f);
+        camera.lookAt(vec3(0.0f, 0.0f, -4.0f));
+        return;
+    }
+    const PlayerMotor& motor = m_sim->motor();
+    const GunRack& guns = m_sim->guns();
+    const CameraPose c = m_sim->camera(alpha);
+    camera.position = c.eye;
+    camera.rotation = c.rotation();
+    camera.fovY = math::radians(c.fov);
+
+    PlayerPose p;
+    p.feet = motor.feet(alpha);
+    p.velocity = motor.velocity();
+    p.yaw = m_sim->yaw();
+    p.pitch = m_sim->pitch();
+    p.state = motor.state();
+    p.sprinting = motor.sprinting();
+    p.gunLowered = motor.gunLowered();
+    p.alive = m_sim->alive();
+    p.crouch = motor.crouchBlend(alpha);
+    p.aim = m_sim->aimBlend(alpha);
+    p.stride = motor.stridePhase(alpha);
+    p.climb = motor.climbProgress(alpha);
+    p.reload = guns.reloadProgress();
+    p.swap = guns.swapProgress();
+    p.kick = guns.kick(alpha / 60.0f);
+    p.weapon = guns.current();
+    p.nextWeapon = guns.next();
+    p.side = m_sim->cameraRig().side(alpha);
+    p.slideDirection = motor.slideDirection();
+    p.cameraDistance = glm::length(c.eye - c.pivot);
+    p.fadeDistance = m_tuning.camera.fadeDistance;
+    p.gun = m_sim->gun(alpha);
+    m_player.pose(p, dt);
+
+    const vec3 muzzle = m_player.muzzle();
+    m_effects.update(dt); // before the new ones, so a flash is drawn at full strength at least once
+    for (const FxEvent& e : m_shown) {
+        m_effects.play(e, muzzle);
+        m_sounds.play(app().audio(), e, camera.position);
+        if (e.type == Fx::PlayerHit) {
+            const vec3 d = e.position - motor.feet();
+            m_hud.hurt(std::atan2(glm::dot(d, yawRight(m_sim->yaw())), glm::dot(d, yawForward(m_sim->yaw()))), e.strength);
+        }
+        if (e.type == Fx::RobotFall) m_shake = std::max(m_shake, math::saturate(1.0f - glm::length(e.position - motor.feet()) / 15.0f));
+    }
+    m_shown.clear();
+    for (const Mark mark : m_marks) {
+        m_hud.mark(mark);
+        m_sounds.mark(app().audio(), static_cast<int>(mark));
+    }
+    m_marks.clear();
+    m_effects.drawBullets(m_sim->bullets(), alpha, muzzle);
+
+    // Heavy things falling nearby: up to 0.6 degrees for 0.3 s, and only if you want it.
+    m_shake = std::max(m_shake - dt / 0.3f, 0.0f);
+    if (m_shake > 0.0f && m_tuning.controls.shake) {
+        const float t = static_cast<float>(app().timing().timeSeconds) * 38.0f, amount = math::radians(0.6f) * m_shake * m_shake;
+        camera.rotation = camera.rotation * glm::angleAxis(std::sin(t) * amount, math::kUp) * glm::angleAxis(std::sin(t * 1.31f + 1.0f) * amount, math::kRight);
+    }
+}
+
+void YardScene::updateHud(float dt) {
+    const PlayerMotor& motor = m_sim->motor();
+    const GunRack& guns = m_sim->guns();
+    auto& window = app().window();
+    HudState s;
+    s.screen = {static_cast<float>(window.width()), static_cast<float>(window.height())};
+    const Sim::Aim aim = m_sim->aim();
+    s.showAim = m_sim->alive() && !motor.gunLowered();
+    s.spreadPixels = std::tan(math::radians(m_sim->spread())) / std::tan(0.5f * camera.fovY) * 0.5f * s.screen.y;
+    s.aimBlend = guns.aimBlend();
+    s.onRobot = aim.onRobot;
+    s.blocked = aim.blocked && s.showAim;
+    if (s.blocked) s.blockedAt = toScreen(aim.blockedAt);
+    s.weapon = guns.current();
+    s.ammo = guns.ammo();
+    s.magazine = guns.weapon().magazine;
+    s.reload = guns.reloadProgress();
+    s.swap = guns.swapProgress();
+    s.health = m_sim->health();
+    s.maxHealth = m_tuning.robots.playerHealth;
+    s.stamina = motor.stamina();
+    s.maxStamina = m_tuning.move.staminaMax;
+    s.exhausted = motor.exhausted();
+    s.alive = m_sim->alive();
+    s.noise = m_sim->lastNoise();
+    for (const auto& r : m_sim->robots()) {
+        if (r->dead() || (r->kind() != RobotKind::Drover && r->kind() != RobotKind::Lark)) continue;
+        if (r->notice() < 0.05f && r->mood() == Mood::Working) continue;
+        const vec3 d = r->position() - motor.feet();
+        s.watchers.push_back({std::atan2(glm::dot(d, yawRight(m_sim->yaw())), glm::dot(d, yawForward(m_sim->yaw()))), r->notice(), r->mood(), r->warning()});
+    }
+    s.area = m_sim->area();
+    s.showBoard = s.area == Area::Range;
+    s.board = m_sim->board();
+    s.showFps = m_showInfo;
+    s.fps = static_cast<float>(app().timing().fps);
+    s.frameMs = s.fps > 0.0f ? 1000.0f / s.fps : 0.0f;
+    if (m_showInfo) {
+        char line[96];
+        std::snprintf(line, sizeof(line), "%s  %.1f m/s", motor.sprinting() ? "Sprinting" : motor.state() == MoveState::Ground && motor.crouched() ? "Crouched" : moveStateName(motor.state()),
+                      static_cast<double>(motor.horizontalSpeed()));
+        s.line = line;
+    }
+    s.notice = std::exchange(m_notice, std::string());
+    m_hud.update(s, dt);
+}
+
+void YardScene::render(Renderer& renderer, float alpha) {
+    const float dt = menuOpen() ? 0.0f : math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f);
+    draw(alpha, dt);
+    if (!menuOpen()) updateHud(dt);
+    Scene::render(renderer, alpha);
+}
+
+// --- Screenshots ------------------------------------------------------------------------------
+
+void YardScene::stage() {
+    struct Stage { vec3 at; float yaw, pitch; int weapon; bool aim, fire; vec2 move; bool sprint; };
+    const float east = -0.5f * math::kPi, west = 0.5f * math::kPi;
+    const Stage stages[] = {
+        {{-54, 0, 17}, east, -0.05f, 0, false, false, {0, 1}, true},          // 1 running the course
+        {{-56.5f, 0, -35}, east + 0.02f, 0.0f, 0, true, true, {0, 0}, false}, // 2 firing lane, aiming
+        {{-41.5f, 0, -8.5f}, west - 0.5f, 0.03f, 0, false, true, {0, 0}, false}, // 3 face to face with the Drover
+        {{22, 0, -10.5f}, east, 0.04f, 1, false, false, {0, 0}, false},       // 4 the arena
+        {{34, 0, 19}, east, -0.12f, 0, false, false, {0, 1}, false},          // 5 wading in
+        {{-2, 3, 29}, west, -0.1f, 0, false, false, {0, 0}, false},           // 6 on the blocks, second leg
+        {{-24.5f, 0, -36.8f}, east, 0.02f, 1, false, false, {0, 0}, false},   // 7 the still Drover, close
+    };
+    const Stage& s = stages[std::clamp(m_options.shot, 1, static_cast<int>(std::size(stages))) - 1];
+    play(m_sim->yard().areaAt(s.at));
+    m_sim->motor().teleport(s.at);
+    m_sim->setLook(s.yaw, s.pitch);
+    m_input.move = s.move;
+    m_input.sprint = s.sprint;
+    m_input.aim = s.aim;
+    m_input.fireHeld = m_input.firePressed = s.fire;
+    m_input.selectWeapon = s.weapon;
+}
+
+// --- Self-test --------------------------------------------------------------------------------
+
+// Presses real keys on the real scene and checks what comes out. Counted in fixed steps, so it
+// is the same on a slow machine.
+void YardScene::selftestStep() {
+    // Through SDL's own queue, so they arrive like any other key: on the next frame.
+    auto press = [](SDL_Scancode key, bool down) {
+        SDL_Event e{};
+        e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+        e.key.scancode = key;
+        e.key.down = down;
+        SDL_PushEvent(&e);
+    };
+    auto click = [](Uint8 button, bool down) {
+        SDL_Event e{};
+        e.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+        e.button.button = button;
+        e.button.down = down;
+        SDL_PushEvent(&e);
+    };
+    const int t = m_step - m_phaseStart;
+    ++m_step;
+    auto check = [&](bool ok, const char* what) {
+        if (ok) SD_INFO("selftest: ok      {}", what);
+        else SD_ERROR("selftest: FAILED  {}", what);
+        if (!ok) ++m_failures;
+    };
+    auto next = [&] {
+        ++m_phase;
+        m_phaseStart = m_step;
+    };
+    const vec3 feet = m_sim->motor().feet();
+    switch (m_phase) {
+    case 0: // the firing lane: aim, shoot, reload
+        if (t == 0) {
+            m_sim->setLook(-0.5f * math::kPi, 0.0f);
+            const vec3 d = m_sim->yard().targetSpots[0] + vec3(0, 1.1f, 0) - m_sim->camera(1.0f).eye;
+            m_sim->setLook(std::atan2(-d.x, -d.z), std::atan2(d.y, glm::length(vec2(d.x, d.z))));
+            click(SDL_BUTTON_RIGHT, true);
+        }
+        if (t == 30) {
+            m_before = static_cast<float>(m_sim->guns().ammo());
+            click(SDL_BUTTON_LEFT, true);
+            m_pressFrame = app().timing().frameIndex;
+        }
+        // The press arrives with the next frame; the first step of that frame has to fire.
+        if (t > 30 && !m_fired) {
+            m_fired = static_cast<float>(m_sim->guns().ammo()) < m_before;
+            if (!m_fired && app().timing().frameIndex > m_pressFrame) ++m_waited;
+        }
+        if (t == 60) {
+            click(SDL_BUTTON_LEFT, false);
+            click(SDL_BUTTON_RIGHT, false);
+            check(m_sim->guns().ammo() < static_cast<int>(m_before), "the mouse button fires the rifle");
+            check(m_fired && m_waited <= 1, "in the first step after the press");
+            check(m_sim->board().hits > 0 && m_sim->board().damage > 0.0f, "and hits the target the dot is on");
+            press(SDL_SCANCODE_R, true);
+        }
+        if (t == 62) press(SDL_SCANCODE_R, false);
+        if (t == 64) check(m_sim->guns().reloading(), "R reloads");
+        if (t == 66) {
+            play(Area::Course);
+            next();
+        }
+        break;
+    case 1: // the course: sprint, climb, slide
+        if (t == 0) {
+            m_before = feet.x;
+            press(SDL_SCANCODE_W, true);
+            press(SDL_SCANCODE_LSHIFT, true);
+        }
+        if (t == 50) {
+            check(m_sim->motor().sprinting(), "W and Shift sprint");
+            press(SDL_SCANCODE_SPACE, true);
+        }
+        if (t > 50) m_seen |= 1u << static_cast<u32>(m_sim->motor().state());
+        if (t == 60) press(SDL_SCANCODE_SPACE, false); // over the first one
+        if (t == 110) press(SDL_SCANCODE_SPACE, true);  // and up the second
+        if (t == 190) {
+            press(SDL_SCANCODE_SPACE, false);
+            check(feet.x > m_before + 8.0f, "past the first hurdle");
+            check((m_seen & (1u << static_cast<u32>(MoveState::Climb))) != 0, "Space climbs it");
+        }
+        if (t == 210) press(SDL_SCANCODE_C, true);
+        if (t == 212) press(SDL_SCANCODE_C, false);
+        if (t == 240) {
+            press(SDL_SCANCODE_W, false);
+            press(SDL_SCANCODE_LSHIFT, false);
+            play(Area::Pen);
+            m_seen = 0;
+            next();
+        }
+        break;
+    case 2: // the pen: a shot in the air wakes the Drover
+        if (t == 5) click(SDL_BUTTON_LEFT, true);
+        if (t == 9) click(SDL_BUTTON_LEFT, false);
+        if (t == 40) {
+            bool awake = false;
+            for (const auto& r : m_sim->robots()) awake = awake || (r->kind() == RobotKind::Drover && r->mood() != Mood::Working);
+            check(awake, "the Drover hears a shot");
+            press(SDL_SCANCODE_ESCAPE, true);
+        }
+        if (t == 50) press(SDL_SCANCODE_ESCAPE, false);
+        if (t == 60) { // the pause menu stopped the steps in between: update() went on from there
+            check(m_paused, "Esc pauses");
+            play(Area::Arena);
+            next();
+        }
+        break;
+    case 3: // the arena and the tank run for a while
+        if (t == 0) {
+            int count = 0;
+            for (const auto& r : m_sim->robots()) count += r->dead() ? 0 : 1;
+            check(count >= 15, "all robots and targets are there");
+            press(SDL_SCANCODE_W, true);
+        }
+        if (t == 90) {
+            check(feet.x > 17.0f, "walked into the arena");
+            play(Area::Water);
+        }
+        if (t == 480) {
+            press(SDL_SCANCODE_W, false);
+            check(m_sim->motor().state() == MoveState::Swim || m_sim->motor().waterDepth() > 0.3f, "walked into the water");
+            check(world().valid(m_sim->robots().front()->root()), "robots still stand");
+            g_exitCode = m_failures ? 1 : 0;
+            SD_INFO("selftest: {}", m_failures ? "FAILED" : "all passed");
+            app().quit(g_exitCode);
+            next();
+        }
+        break;
+    default: break;
+    }
+}
+
+} // namespace wl

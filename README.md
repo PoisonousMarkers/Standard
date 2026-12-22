@@ -320,7 +320,9 @@ editor/      Dear ImGui editor (library + app)
 shaders/     HLSL sources, compiled to DXIL and SPIR-V at build time
 sandbox/     test app
 games/       games built on the engine: lamplit/ (LAMPLIT, an idle game with big numbers, a Luau UI and
-             offline progress; see games/lamplit/README.md)
+             offline progress; see games/lamplit/README.md) and
+             wrackline/ (WRACKLINE, a third-person robot shooter: the movement and shooting test; see
+             games/wrackline/README.md)
 tests/       unit tests (doctest)
 ```
 

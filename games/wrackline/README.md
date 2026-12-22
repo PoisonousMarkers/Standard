@@ -1,0 +1,77 @@
+# WRACKLINE (working title)
+
+The movement and shooting test for a solo extraction shooter against robots: does running, climbing,
+sliding and shooting feel right? Everything is grey boxes on purpose. One yard of 120 by 80 metres, five
+areas:
+
+1. **Movement course**: hurdles of 0.5, 1.0, 1.2 and 2.0 m, a crawl space, a wall too high to climb,
+   ramps, gaps of 4 and 6 m, drops of 3, 5 and 8 m.
+2. **Water tank**: 0.3, 0.7, 1.2 and 2 m deep, and a strip of silt.
+3. **Firing lane**: targets at 10, 25, 50 and 80 m, a rack of plates, a Drover that stands still, and a
+   board with damage, time to kill and hit rate.
+4. **Drover pen**: one Drover on patrol, with cover and a way round on both sides.
+5. **Mixed arena**: a Drover, two Larks and two Pickers around a ruin. They come back when cleared.
+
+Not in this test: inventory, extraction, the tide, rival scavengers, progression, the line gun, final art.
+
+## Build and run
+
+It builds with the engine (`SD_BUILD_GAMES`, on by default) as the target `wrackline`; its assets are
+copied to `bin/wrackline_assets/`.
+
+```sh
+cmake --preset windows && cmake --build --preset windows-release --target wrackline   # Windows
+cmake --preset ninja-render && cmake --build --preset ninja-render --target wrackline # Linux
+```
+
+## Controls
+
+| | Keyboard and mouse | Gamepad |
+|---|---|---|
+| Move, look | W A S D, mouse | sticks |
+| Sprint | Left Shift | L3 |
+| Jump, climb | Space (hold to climb) | A |
+| Crouch, slide out of a sprint | Left Ctrl or C | B |
+| Sidestep | Left Alt | RB |
+| Aim, fire | right, left mouse | LT, RT |
+| Reload | R | X |
+| Change gun | 1 2 3 or wheel | Y |
+| Swap shoulder | Q | D-pad up |
+| Restart the area | F5 | |
+| Pause, jump to an area | Esc | Start |
+| Speed and frame rate line, engine stats | F2, F3 | |
+
+## Changing the numbers while you play
+
+Every number is in `movement.json`, `weapons.json` and `robots.json` in `assets/data/`. The running game
+reads the copies next to it, in `bin/wrackline_assets/data/`: edit one, save, and it applies within half a
+second (also in Release). A file with a mistake is refused and says so on the screen. Carry the values you
+like back to `games/wrackline/assets/data/`, because the next build copies those over. The defaults in
+`src/Tuning.h` are the design document's, and a test keeps the shipped files equal to them; change both.
+
+Toggles for sprint, aim and crouch, inverted look and camera shake are under `Controls` in `movement.json`.
+Mouse speed and volume are in the menu, and are kept in `settings.json` in the SDL pref path
+(`%APPDATA%\Standard\Wrackline\` on Windows).
+
+## Command line
+
+| | |
+|---|---|
+| `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena |
+| `--shot N` | a staged moment for screenshots, 1 to 7, or 0 for the menu (with `--frames`, `--capture`) |
+| `--size W H` | window size |
+| `--selftest` | presses real keys on the real scene and exits 0 or 1 |
+
+## How it is built
+
+- `Tuning`: every number, described once with the engine's reflection.
+- `PlayerMotor`: the body, on the engine's `CharacterController`. `Guns`: ammunition, rhythm, spread, recoil,
+  and what a hit does to plates, weak points and parts. `Camera`: the shoulder camera and the gun's line.
+- `Robots`: the Drover, Lark, Picker and the targets. `Yard`: the level, in code.
+- `Sim`: all of that together, without a screen. The tests run it.
+- `YardScene`: devices in, picture and sound out, with `PlayerModel`, `Effects`, `Sounds`, `Hud` and `Menu`.
+
+The dot is honest: a shot looks along the camera first, then flies from the muzzle to that point as a real
+bullet with speed and drop. If something close is in the gun's way, an amber cross shows what it will hit.
+
+`ctest -R wrackline` runs the unit tests; `gameplay: wrackline` is the self-test (needs `SD_RENDER_TESTS`).

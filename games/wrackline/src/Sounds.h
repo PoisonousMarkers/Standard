@@ -11,7 +11,11 @@ public:
     void play(Audio& audio, const FxEvent& e, const vec3& listener);
     void mark(Audio& audio, int mark); // the small click of a hit marker (wl::Mark as int)
     void setVolume(float v) { m_volume = v; }
-    size_t count() const;
+    size_t count() const; // sounds made, variants included
+
+    // What play() and mark() choose from. `value` matters for MuzzleFlash only (the weapon).
+    const SoundGroup& sounds(Fx type, int value = 0) const;
+    const SoundGroup& markSounds(int mark) const;
 
 private:
     struct Impl;

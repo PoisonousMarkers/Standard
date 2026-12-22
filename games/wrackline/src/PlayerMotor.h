@@ -24,7 +24,8 @@ struct PlayerInput {
     vec2 move{0.0f};     // x right, y forward, length up to 1
     float yaw = 0.0f, pitch = 0.0f; // radians
     bool sprint = false, jumpHeld = false, aim = false, fireHeld = false;
-    bool jumpPressed = false, crouchPressed = false, crouchHeld = false, sidestepPressed = false;
+    bool jumpPressed = false, crouchPressed = false, sidestepPressed = false;
+    bool holdToCrouch = false, crouchHeld = false; // with holdToCrouch, letting go stands up
     bool firePressed = false, reloadPressed = false;
     int selectWeapon = -1, cycleWeapon = 0;
 };
@@ -73,9 +74,12 @@ public:
     bool exhausted() const { return m_exhausted; }
     float waterDepth() const { return m_waterDepth; }         // metres of water above the feet, 0 when dry
     float loadFactor() const;                                 // share of the speed left by the weight carried
-    float stridePhase() const { return m_stride; }            // radians, for the walk cycle
+    // Radians, for the walk cycle; it can be a little below 0 between steps.
+    float stridePhase(float alpha = 1.0f) const { return m_stride - (1.0f - alpha) * m_strideStep; }
     vec3 slideDirection() const { return m_slideDir; }
-    float climbProgress() const { return m_state == MoveState::Climb ? m_climbTime / m_climbDuration : 0.0f; }
+    float climbProgress(float alpha = 1.0f) const { // 0..1
+        return m_state == MoveState::Climb ? math::saturate((m_climbTime - (1.0f - alpha) / 60.0f) / m_climbDuration) : 0.0f;
+    }
 
 private:
     struct Ledge {
@@ -114,7 +118,7 @@ private:
     float m_peakY = 0.0f, m_supportY = 0.0f; // highest point of this fall; the last ground stood on
     float m_waterDepth = 0.0f;
     bool m_silt = false;
-    float m_stride = 0.0f, m_strideDistance = 0.0f;
+    float m_stride = 0.0f, m_strideStep = 0.0f, m_strideDistance = 0.0f; // m_strideStep: turned by the last step
     // slide
     vec3 m_slideDir{0.0f, 0.0f, -1.0f};
     float m_slideSpeed = 0.0f;
