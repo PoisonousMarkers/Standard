@@ -1,0 +1,58 @@
+// Everything that can be carried, by the kinds on board 07 of the design document.
+// From the design: the kinds, the names it lists, and the range of weights for each kind.
+// PLACEHOLDERS (nobody has chosen them): each item's own weight inside that range, "stack" (most in one slot)
+// and "found" (how many turn up together).
+//   cases: can lie in a supply case.   bulky: never fits the dry pouch, whatever it weighs.
+{
+  "items": [
+    {"id": "shell_plate",     "name": "Shell plate",     "kind": "scrap", "kg": 4.0, "stack": 3,  "found": [1, 2], "cases": true},
+    {"id": "copper_cable",    "name": "Copper cable",    "kind": "scrap", "kg": 2.0, "stack": 5,  "found": [1, 3], "cases": true},
+    {"id": "bolts",           "name": "Bolts",           "kind": "scrap", "kg": 1.0, "stack": 10, "found": [2, 5], "cases": true},
+    {"id": "ceramic_plate",   "name": "Ceramic plate",   "kind": "scrap", "kg": 3.5, "stack": 3,  "found": [1, 2]},
+    {"id": "wiring",          "name": "Wiring",          "kind": "scrap", "kg": 1.0, "stack": 10, "found": [1, 3]},
+
+    {"id": "wheel_motor",     "name": "Wheel motor",     "kind": "part",  "kg": 3.0, "stack": 2,  "found": [1, 1], "cases": true},
+    {"id": "camera_glass",    "name": "Camera glass",    "kind": "part",  "kg": 0.5, "stack": 4,  "found": [1, 2], "cases": true},
+    {"id": "gun_coil",        "name": "Gun coil",        "kind": "part",  "kg": 1.5, "stack": 3,  "found": [1, 2], "cases": true},
+    {"id": "pump_valve",      "name": "Pump valve",      "kind": "part",  "kg": 2.0, "stack": 3,  "found": [1, 2], "cases": true},
+    {"id": "fan_motor",       "name": "Fan motor",       "kind": "part",  "kg": 1.0, "stack": 3,  "found": [1, 1]},
+    {"id": "pulse_emitter",   "name": "Pulse emitter",   "kind": "part",  "kg": 0.8, "stack": 4,  "found": [1, 2]},
+    {"id": "battery",         "name": "Battery",         "kind": "part",  "kg": 1.0, "stack": 4,  "found": [1, 1]},
+    {"id": "gun_barrels",     "name": "Gun barrels",     "kind": "part",  "kg": 2.5, "stack": 2,  "found": [1, 1]},
+    {"id": "rocket_motor",    "name": "Rocket motor",    "kind": "part",  "kg": 1.5, "stack": 3,  "found": [1, 3]},
+    {"id": "beam_emitter",    "name": "Beam emitter",    "kind": "part",  "kg": 3.0, "stack": 1,  "found": [1, 1]},
+
+    // Same ids as gun-mods.json.
+    {"id": "halyard_barrel_long",       "name": "Long barrel, Halyard",       "kind": "mod", "kg": 0.9, "stack": 1, "cases": true, "bulky": true},
+    {"id": "halyard_barrel_muffled",    "name": "Muffled barrel, Halyard",    "kind": "mod", "kg": 0.8, "stack": 1, "cases": true, "bulky": true},
+    {"id": "halyard_magazine_long",     "name": "Long magazine, Halyard",     "kind": "mod", "kg": 0.7, "stack": 1, "cases": true},
+    {"id": "halyard_magazine_heavy",    "name": "Heavy rounds, Halyard",      "kind": "mod", "kg": 0.5, "stack": 1, "cases": true},
+    {"id": "halyard_sight_magnified",   "name": "Magnified sight, Halyard",   "kind": "mod", "kg": 0.4, "stack": 1, "cases": true},
+    {"id": "halyard_sight_open",        "name": "Open sight, Halyard",        "kind": "mod", "kg": 0.2, "stack": 1, "cases": true},
+    {"id": "scupper_barrel_choke",      "name": "Choke, Scupper",             "kind": "mod", "kg": 0.6, "stack": 1, "cases": true, "bulky": true},
+    {"id": "scupper_barrel_short",      "name": "Short barrel, Scupper",      "kind": "mod", "kg": 0.6, "stack": 1, "cases": true, "bulky": true},
+    {"id": "scupper_magazine_slug",     "name": "Slug cassette, Scupper",     "kind": "mod", "kg": 0.5, "stack": 1, "cases": true},
+    {"id": "scupper_magazine_large",    "name": "Large cassette, Scupper",    "kind": "mod", "kg": 0.8, "stack": 1, "cases": true},
+    {"id": "scupper_stock_heavy",       "name": "Heavy stock, Scupper",       "kind": "mod", "kg": 0.9, "stack": 1, "cases": true, "bulky": true},
+    {"id": "scupper_stock_folding",     "name": "Folding stock, Scupper",     "kind": "mod", "kg": 0.6, "stack": 1, "cases": true, "bulky": true},
+    {"id": "bodkin_barrel_long",        "name": "Long barrel, Bodkin",        "kind": "mod", "kg": 0.4, "stack": 1, "cases": true, "bulky": true},
+    {"id": "bodkin_barrel_muffled",     "name": "Muffled barrel, Bodkin",     "kind": "mod", "kg": 0.4, "stack": 1, "cases": true, "bulky": true},
+    {"id": "bodkin_magazine_long",      "name": "Long magazine, Bodkin",      "kind": "mod", "kg": 0.3, "stack": 1, "cases": true},
+    {"id": "bodkin_magazine_breaker",   "name": "Breaker rounds, Bodkin",     "kind": "mod", "kg": 0.3, "stack": 1, "cases": true},
+
+    {"id": "power_cell",      "name": "Power cell",      "kind": "power", "kg": 3.0, "stack": 2,  "found": [1, 1], "cases": true},
+    {"id": "capacitor_bank",  "name": "Capacitor bank",  "kind": "power", "kg": 6.0, "stack": 1,  "found": [1, 1], "cases": true},
+    {"id": "master_cell",     "name": "Master cell",     "kind": "power", "kg": 6.0, "stack": 1,  "found": [1, 1]},
+
+    {"id": "medicine",        "name": "Medicine",        "kind": "goods", "kg": 0.2, "stack": 5,  "found": [1, 3], "cases": true},
+    {"id": "books",           "name": "Books",           "kind": "goods", "kg": 0.8, "stack": 4,  "found": [1, 2], "cases": true},
+    {"id": "tools",           "name": "Tools",           "kind": "goods", "kg": 2.0, "stack": 2,  "found": [1, 1], "cases": true},
+    {"id": "tinned_food",     "name": "Tinned food",     "kind": "goods", "kg": 0.5, "stack": 6,  "found": [1, 4], "cases": true},
+
+    {"id": "weapon_drawing",  "name": "Weapon drawing",  "kind": "plan",  "kg": 0.1, "stack": 1,  "found": [1, 1], "cases": true},
+    {"id": "workshop_drawing","name": "Workshop drawing","kind": "plan",  "kg": 0.1, "stack": 1,  "found": [1, 1], "cases": true},
+
+    // Board 07 puts these in offices and with Mr Ames, so not in cases.
+    {"id": "ledger_page",     "name": "Ledger page",     "kind": "page",  "kg": 0.1, "stack": 10, "found": [1, 1]}
+  ]
+}

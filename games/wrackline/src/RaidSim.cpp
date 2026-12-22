@@ -23,7 +23,7 @@ void RaidSim::reset() {
     m_health = m_tuning.health.health;
     m_crouchAgain = false;
     m_camera.snap();
-    m_camera.step(*m_motor, 0.0f, m_tuning.camera, 1.0f / 60.0f);
+    m_camera.step(m_physics, *m_motor, 0.0f, m_yaw, m_pitch, m_tuning, 1.0f / 60.0f);
     m_machines.clear();
     int id = 1;
     for (std::vector<vec3>& round : m_ground.rounds()) m_machines.emplace_back(id++, std::move(round));
@@ -83,7 +83,7 @@ bool RaidSim::loadPlayer(const Json& j) {
     m_crouchAgain = crouched;
     if (left != m_camera.leftShoulder()) m_camera.swapShoulder();
     m_camera.snap();
-    m_camera.step(*m_motor, 0.0f, m_tuning.camera, 1.0f / 60.0f);
+    m_camera.step(m_physics, *m_motor, 0.0f, m_yaw, m_pitch, m_tuning, 1.0f / 60.0f);
     return true;
 }
 
@@ -185,7 +185,7 @@ void RaidSim::step(PlayerInput in, bool use, float dt) {
     const vec3 before = m_motor->feet();
     const Footing footing{water(), false};
     const MotorEvents ev = m_motor->step(in, footing, 0.0f, false, dt);
-    m_camera.step(*m_motor, 0.0f, m_tuning.camera, dt);
+    m_camera.step(m_physics, *m_motor, 0.0f, m_yaw, m_pitch, m_tuning, dt);
     if (ev.landed) m_camera.landed(ev.landSpeed, m_tuning.camera);
     const vec3 feet = m_motor->feet();
     if (m_motor->state() == MoveState::Ground || m_motor->state() == MoveState::Swim) m_stood = feet;

@@ -136,6 +136,8 @@ public:
     Hands hands() const;
     float waterAt(const vec3& p) const { return m_yard.tank.contains(p) ? Yard::kWater : -1.0e9f; }
 
+    void makeNoise(const Noise& n) { m_hearing.make(n.kind, n.position, n.radius, n.robot); } // heard by the robots in the next step
+
     float lastNoise() const { return m_noiseShown; } // metres, fading, for the screen display
     int arenaClears() const { return m_clears; }
 

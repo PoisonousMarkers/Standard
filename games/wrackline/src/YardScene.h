@@ -42,9 +42,9 @@ public:
 
     // For the slider panel: the live values once they are loaded, and who has the mouse.
     Tuning* tuning() { return m_sim ? &m_tuning : nullptr; }
-    bool wantsMouse() const { return m_sim && !menuOpen(); }
+    virtual bool wantsMouse() const { return m_sim && !menuOpen(); }
 
-private:
+protected: // for scenes that add to this one
     void buildMenus();
     void watchTuning();
     void loadGunMods(const std::string& text); // gun_mods.json
@@ -62,7 +62,7 @@ private:
     vec2 toScreen(const vec3& p) const;
     void stage();       // --shot
     void stageStep();   // the ones with gadgets go on
-    void selftestStep(); // --selftest
+    virtual void selftestStep(); // --selftest
 
     Options m_options;
     Tuning m_tuning;

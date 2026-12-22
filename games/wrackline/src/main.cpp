@@ -15,10 +15,13 @@
 //   --raid-shot N               a staged moment of a raid, 1..12
 //   --size W H                  window size
 //   --panel                     start with the slider panel open (F1 opens it too)
+//   --loot [--seed N]           the yard with supply cases, things to pick up and the pack (LootScene.h)
+//   --loot-shot N               a staged moment of that for screenshots, 1..6
 //   --selftest                  presses real keys on the real scene; exits 0 / 1
 // Plus the engine's own options (--frames, --capture, --hidden, --novsync ...).
 #include "FitScene.h"
 #include "LockerScene.h"
+#include "LootScene.h"
 #include "RaidScene.h"
 #include "ReelScene.h"
 #include "SessionLog.h"
@@ -67,6 +70,7 @@ std::unique_ptr<sd::TuningPanel> makePanel(sd::Application& app, const sd::AppCo
 
 int main(int argc, char** argv) {
     wl::Options opt;
+    wl::LootOptions loot;
     [[maybe_unused]] bool openPanel = false;
     bool tide = false, raid = false;
     wl::TideOptions tideOptions;
@@ -96,6 +100,9 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--shot") && more) opt.shot = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--raid")) raid = true;
         else if (!std::strcmp(a, "--raid-shot") && more) raid = true, raidShot = std::max(std::atoi(argv[++i]), 1);
+        else if (!std::strcmp(a, "--loot")) loot.on = true;
+        else if (!std::strcmp(a, "--seed") && more) loot.seed = std::strtoull(argv[++i], nullptr, 10);
+        else if (!std::strcmp(a, "--loot-shot") && more) loot.on = true, loot.shot = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--fit") && more) fit = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--locker") && more) locker = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--steps") && more) steps = std::atoi(argv[++i]);
@@ -117,6 +124,8 @@ int main(int argc, char** argv) {
         }
     }
     if (!reel.empty()) cfg.maxFrames = 1 << 30; // counted frames last a sixtieth of a second each; the reel ends by itself
+    if (loot.on && opt.area < 0) opt.area = 0;   // straight into the yard
+    if (loot.on && loot.shot > 0) opt.shot = 0; // as for any screenshot: the same every time, and no mouse
     cfg.assetsFolder = "wrackline_assets"; // bin/ is shared by every app
     cfg.orgName = "Standard";
     cfg.appName = opt.selftest ? "Wrackline-selftest" : "Wrackline";
@@ -146,6 +155,7 @@ int main(int argc, char** argv) {
         else if (!reel.empty()) app.setScene(std::make_unique<wl::ReelScene>(reel, reelOld, reelSide));
         else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
         else if (raid) app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{opt.selftest, raidShot}));
+        else if (loot.on) app.setScene(std::make_unique<wl::LootScene>(opt, loot));
         else app.setScene(std::make_unique<wl::YardScene>(opt));
 #if WL_TUNING_PANEL
         if (opt.panel) app.attachLayer(makePanel(app, cfg, openPanel));

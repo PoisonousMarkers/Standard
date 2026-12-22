@@ -26,7 +26,7 @@ and the drop tower are more. Firing, jumping, rolling, reloading or H again stop
 The roll covers 4 m in 0.6 s the way you are moving (backwards when standing still) and fits under the crawl
 space. It gives no protection, and the gun is ready 0.2 s after it.
 
-Not in this test: inventory, extraction, the tide, rival scavengers, progression, the line gun, final art.
+Not in this test: extraction, the tide, rival scavengers, progression, the line gun, final art.
 
 ## Build and run
 
@@ -137,7 +137,31 @@ under it means it crashed or was stopped from outside.
 | `--bench` | start at the gun bench with its screen open |
 | `--panel` | start with the slider panel open |
 | `--reel <folder> [--old] [--side]` | plays the same 21 second run every time and saves every picture of it, sixty for each second of the game; `tools/reel.sh <folder>` makes videos of it with version 3's movement and the new one side by side |
-| `--selftest` | presses real keys on the real scene and exits 0 or 1 |
+| `--loot` | the yard with loot in it, see below. `--seed N` decides the cases (1 if left out) |
+| `--loot-shot N` | a staged moment of that for screenshots, 1 to 6 |
+| `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot`: the loot's own run) |
+
+## Loot, the pack and supply cases (`--loot`)
+
+Three to five white cases stand in the yard. Hold E for three seconds to open one; machines hear it from 15 m.
+The movement and shooting test without `--loot` has none of this, and no weight on the legs.
+
+| | Keyboard and mouse | Gamepad |
+|---|---|---|
+| Pick up, open a case (hold) | E | hold X |
+| Open or close the pack | Tab | View |
+| In the pack: take and place a stack | click, drag, or arrows and Enter | stick or D-pad, A |
+| half of it | right click or F | X |
+| to or from the case, or the pouch | E | RB |
+| drop it on the ground | G, or drag it off the panels | Y |
+| put back, close | Esc | B |
+| Save the loot, load it | F6, F7 | |
+| New cases from the next seed | F8 | |
+| Parts of a broken machine (a stand-in, another kind each time) | F9 | |
+
+The game goes on behind the pack, and you can walk with W A S D. Items are in `assets/data/items.json`, the
+limits, the cases' places and what is in them in `assets/data/loot.json`; both apply while the game runs.
+
 
 ## A raid on the grey ground
 
@@ -186,6 +210,8 @@ let part of their state out and take none back:
 - `Hearing`: every sound on its way to the machines, and the rules on top of their own senses. `Smoke`, `Gadgets` and
   `Distractions`: clouds, what you throw and place, and what there is to break. `GadgetView` shows them. All off without `--gadgets`.
 - `Sim`: all of that together, without a screen. The tests run it.
+- `Items`, `Pack`, `Loot`: what can be carried, the slots, and the things in the world, without a screen.
+  `PackScreen` shows them, and `LootScene` adds them to the yard for `--loot`.
 - `YardScene`: devices in, picture and sound out, with `PlayerModel`, `Effects`, `Sounds`, `Hud` and `Menu`.
 
 The dot is honest: a shot looks along the camera first, then flies from the muzzle to that point as a real
@@ -194,4 +220,5 @@ bullet with speed and drop. If something close is in the gun's way, an amber cro
 `tests/Feel.h` plays moves at any frame rate and measures the drawn figure: how far feet glide, what jumps, how deep
 soles sink. `wrackline_tests -tc="feel table" --no-skip` prints it for every move.
 
-`ctest -R wrackline` runs the unit tests; `gameplay: wrackline` and `gameplay: wrackline_raid` are the self-tests (need `SD_RENDER_TESTS`).
+`ctest -R wrackline` runs the unit tests; `gameplay: wrackline`, `gameplay: wrackline_raid` and `gameplay: wrackline_loot`
+are the self-tests (need `SD_RENDER_TESTS`).
