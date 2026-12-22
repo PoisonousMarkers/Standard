@@ -24,8 +24,18 @@ PSOutput main(PSInput input) {
     float dist = length(toCamera);
     float3 V = toCamera / max(dist, 1e-4);
 
+    // Large water is seen from far away: there the waves a pixel cannot show make it duller
+    // instead of making it flicker.
+    bool large = WaterGridCell.x > 0.0;
+    LiquidLook look = WaterLook;
     float2 slope;
-    waterWaves(xz, 0.0, slope);
+    if (large) {
+        float lost;
+        slope = waterSlope(xz, ddx(xz), ddy(xz), lost);
+        look.params.y = pow(pow(look.params.y, 4.0) + 2.0 * lost, 0.25);  // roughness^4 = 2 * variance of the slope
+    } else {
+        waterWaves(xz, 0.0, slope);
+    }
 
     float rippleHeight = 0.0;
     if (Ripple.z > 0.0) {
@@ -59,6 +69,9 @@ PSOutput main(PSInput input) {
     h.thickness = -1.0;  // down to whatever is under the water
     h.maxThickness = WaterShape.z / max(abs(V.y), 0.25);
     h.noise = ign(pixel, frameIndex());
+    // On a bed that slopes 1 in 50 the constant bend of level water would show the bed
+    // several metres nearer to the shore, with a line where that runs out of water.
+    h.rest = large ? float3(0.0, 1.0, 0.0) : float3(0.0, 0.0, 0.0);
 
     // Foam where the water is shallow (shores, things standing in it) and where a splash
     // has thrown the surface up, broken up by a drifting pattern.
@@ -88,7 +101,7 @@ PSOutput main(PSInput input) {
         }
         o.color = float4(color, 1.0);
     } else {
-        o.color = float4(shadeLiquid(WaterLook, h), 1.0);
+        o.color = float4(shadeLiquid(look, h), 1.0);
     }
     o.depth = input.position.z;
     return o;

@@ -67,6 +67,7 @@ PSOutput main(PSInput input) {
     h.maxThickness = 1e6;
     h.foam = saturate(thick.g / max(thick.r, 1e-4)) * Look.params.w;
     h.noise = ign(input.position.xy, frameIndex());
+    h.rest = 0.0;
 
     PSOutput o;
     o.color = float4(shadeLiquid(Look, h), 1.0);

@@ -26,6 +26,7 @@ struct LiquidHit {
     float maxThickness; // upper limit of that path (a volume's bed)
     float foam;        // 0..1 white water
     float noise;
+    float3 rest;       // the normal that bends nothing: up on large water, 0 to count the whole tilt
 };
 
 float D_GGX(float NoH, float a) {
@@ -168,7 +169,7 @@ float3 shadeLiquid(LiquidLook look, LiquidHit h) {
     // and the shift shrinks with distance like everything else on screen.
     float sceneBehind = linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, h.uv, 0).r);
     float room = h.thickness >= 0.0 ? h.thickness : (sceneBehind - h.viewDepth) * rayScale;
-    float3 viewN = mul((float3x3)View, N);
+    float3 viewN = mul((float3x3)View, N - h.rest);
     float2 shift = viewN.xy * float2(1.0, -1.0) * (look.params.z * 0.07 * saturate(room * 3.0) * min(1.0, 2.5 / h.viewDepth));
     float2 uv = clamp(h.uv - shift, 0.002, 0.998);
     float behind = linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, uv, 0).r);

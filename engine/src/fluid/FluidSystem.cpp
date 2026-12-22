@@ -264,15 +264,18 @@ void FluidSystem::gatherColliders() {
     m_colliders.clear();
     m_owners.clear();
 
+    // Water volumes only act on what floats. The rest is for particle liquid: without any,
+    // a level's hundreds of static bodies are not worth a look every step.
+    const bool solids = !m_fluids.empty();
     auto bodies = world.view<Transform, RigidBody, CollisionShape>();
     if (bodies.begin() != bodies.end()) m_physics->sync(); // bodies of new entities exist from here on
     std::vector<vec3> triangles;
     for (auto [e, t, rb, shape] : bodies.each()) {
-        if (rb.isSensor || world.pendingDestroy(e)) continue;
+        const bool dynamic = rb.type == RigidBody::Type::Dynamic;
+        if (rb.isSensor || (!solids && !dynamic) || world.pendingDestroy(e)) continue;
         const Transform pose = worldPose(world, e, t);
         const vec3 s = glm::abs(pose.scale);
         const vec3 centre = pose.position + pose.rotation * (shape.offset * pose.scale);
-        const bool dynamic = rb.type == RigidBody::Type::Dynamic;
         FluidCollider c;
         bool made = false;
         switch (shape.type) {
@@ -363,25 +366,27 @@ void FluidSystem::gatherColliders() {
         m_owners.push_back(owner);
     }
 
-    // Plain Colliders on entities without a physics body: world-aligned boxes and spheres.
-    world.forEachCollider([&](Entity e, const Collider& shape) {
-        if (!shape.enabled || shape.isTrigger || world.pendingDestroy(e)) return;
-        if (world.has<RigidBody>(e) && world.has<CollisionShape>(e)) return; // already there as a body
-        const AABB box = world.colliderBounds(e, shape);
-        FluidCollider c = shape.shape == Collider::Shape::Sphere
-                              ? FluidCollider::sphere(box.center(), box.halfExtents().x)
-                              : FluidCollider::box(box.center(), quat(1.0f, 0.0f, 0.0f, 0.0f), glm::max(box.halfExtents(), vec3(1e-3f)));
-        c.user = shape.layer;
-        m_colliders.push_back(std::move(c));
-        m_owners.push_back({e, 0.0f, false});
-    });
+    if (solids) {
+        // Plain Colliders on entities without a physics body: world-aligned boxes and spheres.
+        world.forEachCollider([&](Entity e, const Collider& shape) {
+            if (!shape.enabled || shape.isTrigger || world.pendingDestroy(e)) return;
+            if (world.has<RigidBody>(e) && world.has<CollisionShape>(e)) return; // already there as a body
+            const AABB box = world.colliderBounds(e, shape);
+            FluidCollider c = shape.shape == Collider::Shape::Sphere
+                                  ? FluidCollider::sphere(box.center(), box.halfExtents().x)
+                                  : FluidCollider::box(box.center(), quat(1.0f, 0.0f, 0.0f, 0.0f), glm::max(box.halfExtents(), vec3(1e-3f)));
+            c.user = shape.layer;
+            m_colliders.push_back(std::move(c));
+            m_owners.push_back({e, 0.0f, false});
+        });
 
-    for (FluidCollider c : m_userColliders) {
-        c.updateBounds();
-        c.dynamic = false; // nobody would take the push
-        c.user = kLayerAll;
-        m_colliders.push_back(std::move(c));
-        m_owners.push_back({kNullEntity, 0.0f, false});
+        for (FluidCollider c : m_userColliders) {
+            c.updateBounds();
+            c.dynamic = false; // nobody would take the push
+            c.user = kLayerAll;
+            m_colliders.push_back(std::move(c));
+            m_owners.push_back({kNullEntity, 0.0f, false});
+        }
     }
 
     if (m_step % 120 == 0) {
