@@ -6,11 +6,13 @@
 //   --pass-02                   the robot models before Stage 03 (assets/models instead of assets/models/stage-03)
 //   --grey-player               boxes instead of the player's model
 //   --fit N [--outlines] [--steps N]  a robot, or the player with a gun, held in a pose (1 to 55), with what bullets hit drawn over it (FitScene.h)
+//   --reel <folder> [--old] [--side]  the same short run every time, every picture of it saved there (ReelScene.h, tools/reel.sh)
 //   --size W H                  window size
 //   --panel                     start with the slider panel open (F1 opens it too)
 //   --selftest                  presses real keys on the real scene; exits 0 / 1
 // Plus the engine's own options (--frames, --capture, --hidden, --novsync ...).
 #include "FitScene.h"
+#include "ReelScene.h"
 #include "SessionLog.h"
 #include "YardScene.h"
 #if WL_TUNING_PANEL
@@ -59,6 +61,8 @@ int main(int argc, char** argv) {
     int fit = 0, fitSteps = 0;
     bool outlines = false;
     wl::FitScene::View view;
+    std::string reel;
+    bool reelOld = false, reelSide = false;
     bool scripted = false; // nobody there to close a message box
     sd::AppConfig cfg;
     cfg.window.title = "WRACKLINE movement and shooting test";
@@ -83,22 +87,26 @@ int main(int argc, char** argv) {
             for (int k = 0; k < 3; ++k) to[k] = static_cast<float>(std::atof(argv[++i]));
             if (view.fov <= 0.0f) view.fov = 30.0f;
         } else if (!std::strcmp(a, "--fov") && more) view.fov = static_cast<float>(std::atof(argv[++i]));
+        else if (!std::strcmp(a, "--reel") && more) reel = argv[++i];
+        else if (!std::strcmp(a, "--old")) reelOld = true;
+        else if (!std::strcmp(a, "--side")) reelSide = true;
         else if (!std::strcmp(a, "--size") && i + 2 < argc) {
             cfg.window.width = std::atoi(argv[++i]);
             cfg.window.height = std::atoi(argv[++i]);
         }
     }
+    if (!reel.empty()) cfg.maxFrames = 1 << 30; // counted frames last a sixtieth of a second each; the reel ends by itself
     cfg.assetsFolder = "wrackline_assets"; // bin/ is shared by every app
     cfg.orgName = "Standard";
     cfg.appName = opt.selftest ? "Wrackline-selftest" : "Wrackline";
 #if WL_TUNING_PANEL
     // Screenshots and the self-test show the shipped values, not the ones being tried out.
-    opt.panel = openPanel || (!opt.selftest && opt.shot < 0 && fit == 0);
+    opt.panel = openPanel || (!opt.selftest && opt.shot < 0 && fit == 0 && reel.empty());
     cfg.srgbSwapchain = false; // the panel draws straight to it
 #endif
     // session.log says when and why the game closed. Not for scripted runs.
     std::string logPath;
-    if (!opt.selftest && opt.shot < 0 && fit == 0)
+    if (!opt.selftest && opt.shot < 0 && fit == 0 && reel.empty())
         if (char* pref = SDL_GetPrefPath(cfg.orgName.c_str(), cfg.appName.c_str())) {
             logPath = std::string(pref) + "session.log";
             SDL_free(pref);
@@ -107,6 +115,7 @@ int main(int argc, char** argv) {
     try {
         sd::Application app(cfg, argc, argv);
         if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, fitSteps, opt.pass02, view));
+        else if (!reel.empty()) app.setScene(std::make_unique<wl::ReelScene>(reel, reelOld, reelSide));
         else app.setScene(std::make_unique<wl::YardScene>(opt));
 #if WL_TUNING_PANEL
         if (opt.panel) app.attachLayer(makePanel(app, cfg, openPanel));

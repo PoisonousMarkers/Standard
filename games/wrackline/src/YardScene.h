@@ -19,6 +19,10 @@ struct Options {
 };
 extern int g_exitCode; // set by --selftest
 
+// The yard's light and picture, and what it is drawn with. The reel (ReelScene.h) uses the same.
+void yardLook(Scene& scene);
+void yardArt(Renderer& r, Art& art, bool pass02);
+
 class YardScene : public Scene {
 public:
     explicit YardScene(Options o) : m_options(o) {}
@@ -33,7 +37,6 @@ public:
     bool wantsMouse() const { return m_sim && !menuOpen(); }
 
 private:
-    void look();
     void buildMenus();
     void watchTuning();
     void loadSettings();

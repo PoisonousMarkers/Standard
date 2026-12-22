@@ -3,8 +3,7 @@
 // chosen frame rate without a window, and every drawn frame is kept. For tests, and for comparing the
 // two ways to move (MotionTuning in Tuning.h).
 #include "PlayerModel.h"
-#include "render/Model.h"
-#include <doctest/doctest.h>
+#include "Skeletons.h"
 #include <functional>
 #include <map>
 
@@ -37,8 +36,8 @@ public:
     std::vector<FeelFrame> frames;
 
     Feel() {
-        art.player = load("wracker");
-        art.guns = {load("halyard"), load("scupper"), load("bodkin")};
+        art.player = bonesFile("wracker");
+        art.guns = {bonesFile("halyard"), bonesFile("scupper"), bonesFile("bodkin")};
         sim = std::make_unique<Sim>(world, physics, nav, tuning, art, 7);
         for (auto [e, m] : world.registry().view<RobotModel>().each()) m_others.push_back(e);
     }
@@ -70,18 +69,7 @@ public:
     }
 
 private:
-    static ModelRef load(const std::string& name) {
-        auto data = gltf::parseFile(std::string(WL_DATA_DIR) + "/../models/stage-03/" + name + ".glb");
-        REQUIRE(data);
-        auto model = std::make_shared<Model>(); // bones and names; nothing on a GPU
-        model->name = name;
-        model->skeleton = data->skeleton;
-        for (const ModelData::Part& p : data->parts) model->parts.push_back({p.name, nullptr, p.material, p.transform});
-        for (const Joint& j : model->skeleton.joints)
-            model->restJointMatrices.push_back((j.parent < 0 ? mat4(1.0f) : model->restJointMatrices[static_cast<size_t>(j.parent)]) * j.preTransform * j.rest.matrix());
-        return model;
-    }
-
+    static ModelRef bonesFile(const std::string& name) { return bonesOf(modelFile(name), name); }
     void frame(float dt, bool keep) {
         constexpr float kStep = 1.0f / 60.0f;
         sim->look({turnRate * dt, 0.0f}, in.fireHeld, dt);

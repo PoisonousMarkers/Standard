@@ -57,10 +57,11 @@ std::string settingsPath(Application& app) {
 
 // --- Setting up -----------------------------------------------------------------------------
 
-void YardScene::look() {
-    camera.nearPlane = 0.1f; // keeps close faces apart further off; the camera stays 0.2 m from walls
-    camera.farPlane = 400.0f;
-    Environment& e = environment;
+void yardLook(Scene& scene) {
+    scene.app().renderer().settings().motionBlur = false;
+    scene.camera.nearPlane = 0.1f; // keeps close faces apart further off; the camera stays 0.2 m from walls
+    scene.camera.farPlane = 400.0f;
+    Environment& e = scene.environment;
     e.sky = e.sun = e.sunShadows = true;
     e.sunDirection = glm::normalize(vec3(-0.45f, -0.72f, -0.38f));
     e.sunColor = vec3(1.0f, 0.93f, 0.82f);
@@ -87,22 +88,24 @@ void YardScene::look() {
     p.chromaticAberration = 0.0f;
 }
 
+void yardArt(Renderer& r, Art& art, bool pass02) {
+    art.make = [&r](const MeshData& d) { return r.createMesh(d); };
+    art.grid = gridTexture(r);
+    art.cube = r.createMesh(primitives::cube());
+    art.sphere = r.createMesh(primitives::sphere(0.5f, 24, 16));
+    art.cylinder = r.createMesh(Art::tube(0.5f, 20));
+    art.wheel = r.createMesh(Art::tyre(20));
+    art.cone = r.createMesh(Art::tube(0.0f, 20));
+    art.loadModels(r, pass02);
+}
+
 void YardScene::onEnter() {
     app().setDebugOverlayVisible(false); // F3 brings the engine stats back
     Renderer& r = app().renderer();
-    r.settings().motionBlur = false;
-    look();
+    yardLook(*this);
     loadTuning(m_tuning);
     if (!m_options.selftest) loadSettings();
-
-    m_art.make = [&r](const MeshData& d) { return r.createMesh(d); };
-    m_art.grid = gridTexture(r);
-    m_art.cube = r.createMesh(primitives::cube());
-    m_art.sphere = r.createMesh(primitives::sphere(0.5f, 24, 16));
-    m_art.cylinder = r.createMesh(Art::tube(0.5f, 20));
-    m_art.wheel = r.createMesh(Art::tyre(20));
-    m_art.cone = r.createMesh(Art::tube(0.0f, 20));
-    m_art.loadModels(r, m_options.pass02);
+    yardArt(r, m_art, m_options.pass02);
 
     m_sim = std::make_unique<Sim>(world(), physics(), navigation(), m_tuning, m_art, m_options.selftest || m_options.shot >= 0 ? 1u : std::random_device{}());
     m_show.build(world(), m_art); // after the ways are baked: no robot comes here

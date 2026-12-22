@@ -83,6 +83,7 @@ under it means it crashed or was stopped from outside.
 | `--shot N` | a staged moment for screenshots, 1 to 11, or 0 for the menu (with `--frames`, `--capture`) |
 | `--size W H` | window size |
 | `--panel` | start with the slider panel open |
+| `--reel <folder> [--old] [--side]` | plays the same 21 second run every time and saves every picture of it, sixty for each second of the game; `tools/reel.sh <folder>` makes videos of it with version 3's movement and the new one side by side |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 |
 
 ## How it is built
