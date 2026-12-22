@@ -552,7 +552,7 @@ void LootHud::build(Scene& scene) {
     m->all = &all;
 
     m->prompt = &all.add<UiNode>();
-    m->prompt->anchorTo(anchor::Bottom, {0.0f, -190.0f}).setAlign(UiAlign::Center).setGap(10.0f);
+    m->prompt->anchorTo(anchor::Bottom, {0.0f, -150.0f}).setAlign(UiAlign::Center).setGap(10.0f);
     m->promptBox = &m->prompt->add<UiNode>();
     m->promptBox->setPadding(UiEdges(16.0f, 8.0f));
     flat(*m->promptBox, kBox, 6.0f);
