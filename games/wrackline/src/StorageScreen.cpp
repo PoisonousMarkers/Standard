@@ -518,7 +518,7 @@ struct StorageScreen::Impl {
         press(ready, "Put all away", "storage_put_away", [this] { all([this] { home->putAway(); }); });
         details = &middleRow->add<UiScrollView>();
         flat(*details, vec4(0.0f), 0.0f);
-        details->setPadding(UiEdges(0.0f)).setGap(8.0f);
+        details->setPadding(UiEdges(3.0f, 0.0f, 0.0f, 0.0f)).setGap(8.0f); // so that the edge cuts no letter
         UiNode& item = details->add<UiNode>();
         item.setGap(3.0f);
         itemName = &label(item, "", 21.0f, kCream, true);
@@ -533,7 +533,7 @@ struct StorageScreen::Impl {
             Row r{&table->add<UiNode>(), {}};
             r.line->row().setGap(6.0f);
             for (size_t c = 0; c < std::size(r.cells); ++c) {
-                r.cells[c] = &label(*r.line, "", i == 0 ? 14.0f : 16.0f, c == 1 ? kCream : kSoft, i > 0 && c == 1);
+                r.cells[c] = &label(*r.line, "", i == 0 ? 13.0f : 16.0f, c == 1 ? kCream : kSoft, i > 0 && c == 1);
                 r.cells[c]->wrap = false;
                 r.cells[c]->setWidth(px(c == 0 ? 118.0f : 72.0f));
             }
