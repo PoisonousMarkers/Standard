@@ -16,6 +16,7 @@ struct Art {
     ModelRef drover, lark, picker, bulwark; // boxes stand in without them
     ModelRef locker, gantry;                // only to look at, in the show area
     std::array<ModelRef, 3> guns;           // Halyard, Scupper, Bodkin
+    ModelRef player;
     void loadModels(Renderer& r, bool pass02); // Stage 03, or the set before it: Drover, Lark and Bulwark only
     static MeshData gridBox(const vec3& size);     // UVs in metres
     static MeshData tube(float topRadius, int sides); // 1 m tall, 1 m across at the bottom
@@ -43,7 +44,7 @@ struct Zone {
 // Where the models stand in the show area: on these spots.
 struct Stands {
     vec3 lark{15.0f, 1.0f, 53.0f}, picker{11.5f, 0.0f, 53.0f}, locker{8.0f, 0.0f, 53.0f}, drover{4.0f, 0.0f, 53.0f}, bulwark{-0.5f, 0.0f, 54.0f}, gantry{-12.0f, 0.0f, 61.0f};
-    vec3 halyard{16.0f, 1.0f, 47.0f}, scupper{17.7f, 1.0f, 47.0f}, bodkin{19.1f, 1.0f, 47.0f};
+    vec3 halyard{16.0f, 1.0f, 47.0f}, scupper{17.7f, 1.0f, 47.0f}, bodkin{19.1f, 1.0f, 47.0f}, player{18.5f, 0.0f, 53.0f};
 };
 inline constexpr Stands kStands{};
 

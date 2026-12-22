@@ -167,6 +167,16 @@ struct PlayerModel::Impl {
     };
     std::array<GunModel, kWeaponCount> models{};
     std::array<GunShape, kWeaponCount> shapes = kGunShapes;
+    // The body drawn from its file. Its joints are where the boxes have theirs, but for a shorter shin.
+    struct Bone {
+        Entity entity = kNullEntity;
+        Joint joint = kPelvisJ;
+        vec3 at{0.0f};                       // the pivot, in the joint's frame
+        quat rest{1.0f, 0.0f, 0.0f, 0.0f};   // from the bone's axes to the joint's, in the file's pose
+    };
+    Entity body = kNullEntity, spine = kNullEntity;
+    std::vector<Bone> bones;
+    float shin = kShin, hand = 0.0f;         // hand: from the wrist to what it holds
 
     // Eased between frames.
     float speed = 0.0f, forwardSpeed = 0.0f, sideSpeed = 0.0f;
@@ -215,6 +225,45 @@ struct PlayerModel::Impl {
         s.magazine = m.origin + at("magazine") + vec3(0.0f, -0.03f, 0.0f);
     }
 
+    void figure(const ModelRef& model) {
+        const auto node = [&] {
+            const Entity e = world->create(Transform{});
+            world->add<NoInterpolation>(e);
+            return e;
+        };
+        body = node();
+        RobotModel& drawn = world->add<RobotModel>(body);
+        drawn.set(model);
+        const auto pivot = [&](const std::string& bone) {
+            const int j = model->skeleton.find(bone);
+            return j < 0 ? vec3(0.0f) : vec3(model->restJointMatrices[static_cast<size_t>(j)][3]);
+        };
+        const auto bind = [&](const std::string& bone, Joint j, const vec3& at, const quat& rest = quat(1, 0, 0, 0)) {
+            const Entity e = node();
+            drawn.bind(bone, e);
+            bones.push_back({e, j, at, rest});
+        };
+        shin = glm::length(pivot("shin_L") - pivot("foot_L"));
+        hand = 0.085f;
+        bind("pelvis", kPelvisJ, vec3(0.0f));
+        spine = node();
+        drawn.bind("spine", spine);
+        bind("chest", kChestJ, {0.0f, -0.025f + pivot("chest").y - pivot("arm_L").y, 0.0f});
+        bind("head", kHeadJ, vec3(0.0f));
+        for (const int s : {0, 1}) {
+            const std::string side = s ? "_R" : "_L";
+            bind("thigh" + side, s ? kThighR : kThighL, {0.0f, 0.5f * kThigh, 0.0f});
+            bind("shin" + side, s ? kShinR : kShinL, {0.0f, 0.5f * shin, 0.0f});
+            bind("foot" + side, s ? kFootR : kFootL, vec3(0.0f));
+            // The arms hang out to the sides in the file.
+            const vec3 a = pivot("arm" + side), f = pivot("fore" + side), h = pivot("hand" + side);
+            const quat fore = glm::inverse(limb(f, h, {0, 0, -1}).turn);
+            bind("arm" + side, s ? kArmR : kArmL, {0.0f, 0.5f * kUpperArm, 0.0f}, glm::inverse(limb(a, f, {0, 0, -1}).turn));
+            bind("fore" + side, s ? kForeR : kForeL, {0.0f, 0.5f * kForearm, 0.0f}, fore);
+            bind("hand" + side, s ? kHandR : kHandL, vec3(0.0f), fore);
+        }
+    }
+
     void part(const Art& art, Joint j, const MeshRef& mesh, const vec3& at, const vec3& size, const vec3& colour, const quat& turn = quat(1, 0, 0, 0),
               float metallic = 0.0f, float glow = 0.0f, int magazineOf = -1) {
         (void)art;
@@ -244,46 +293,50 @@ void PlayerModel::build(World& world, const Art& art) {
     auto add = [&](Joint j, const MeshRef& mesh, const vec3& at, const vec3& size, const vec3& colour, const quat& turn = quat(1, 0, 0, 0),
                    float metallic = 0.0f, float glow = 0.0f, int magazineOf = -1) { b.part(art, j, mesh, at, size, colour, turn, metallic, glow, magazineOf); };
 
-    // Body.
-    add(kPelvisJ, box, {0, 0.0f, 0}, {0.30f, 0.18f, 0.20f}, kSuitDark);
-    add(kPelvisJ, box, {0, 0.08f, 0}, {0.33f, 0.06f, 0.23f}, kStrap);
-    add(kPelvisJ, box, {-0.17f, 0.02f, -0.02f}, {0.07f, 0.13f, 0.14f}, kVest); // pouch the reloads come from
-    add(kPelvisJ, box, {0.10f, 0.03f, 0.12f}, {0.12f, 0.10f, 0.05f}, kVest);
-    // The chest's origin is the middle of the shoulders.
-    add(kChestJ, box, {0, -0.31f, 0}, {0.28f, 0.18f, 0.19f}, kSuit);
-    add(kChestJ, box, {0, -0.11f, 0}, {0.37f, 0.28f, 0.23f}, kSuit);
-    add(kChestJ, box, {0, -0.13f, -0.105f}, {0.31f, 0.26f, 0.05f}, kVest);
-    add(kChestJ, box, {-0.115f, 0.035f, 0}, {0.05f, 0.03f, 0.26f}, kStrap);
-    add(kChestJ, box, {0.115f, 0.035f, 0}, {0.05f, 0.03f, 0.26f}, kStrap);
-    add(kChestJ, box, {0, -0.13f, 0.205f}, {0.32f, 0.38f, 0.17f}, kPack);
-    add(kChestJ, box, {0, 0.075f, 0.195f}, {0.29f, 0.05f, 0.14f}, kStrap);
-    add(kChestJ, box, {0, -0.20f, 0.305f}, {0.20f, 0.16f, 0.05f}, kPack * 0.75f);
-    add(kChestJ, tube, {0, -0.355f, 0.215f}, {0.11f, 0.36f, 0.11f}, kVest, rz(0.5f * math::kPi)); // bedroll
-    add(kChestJ, box, {0.12f, 0.12f, 0.26f}, {0.03f, 0.04f, 0.03f}, kMark, quat(1, 0, 0, 0), 0.0f, 2.5f); // marker lamp: find yourself in the dark
-    add(kChestJ, tube, {0, 0.07f, 0}, {0.13f, 0.12f, 0.13f}, kSuitDark); // neck
-    // Head: origin at the top of the neck.
-    add(kHeadJ, ball, {0, 0.10f, -0.01f}, {0.21f, 0.25f, 0.24f}, kSuitDark);
-    add(kHeadJ, ball, {0, 0.145f, 0.01f}, {0.275f, 0.225f, 0.30f}, kHelmet);
-    add(kHeadJ, box, {0, 0.115f, -0.115f}, {0.20f, 0.08f, 0.06f}, kVisor, quat(1, 0, 0, 0), 0.6f);
-    add(kHeadJ, box, {0, 0.195f, -0.12f}, {0.20f, 0.025f, 0.08f}, kHelmet * 0.85f);
-    add(kHeadJ, box, {0, 0.24f, 0.02f}, {0.05f, 0.04f, 0.24f}, kPack); // crest: which way you face, from behind
-    add(kHeadJ, box, {0.135f, 0.11f, 0.0f}, {0.03f, 0.10f, 0.09f}, kStrap);
-    add(kHeadJ, box, {-0.135f, 0.11f, 0.0f}, {0.03f, 0.10f, 0.09f}, kStrap);
-    for (const int s : {0, 1}) {
-        const Joint thigh = s ? kThighR : kThighL, shin = s ? kShinR : kShinL, foot = s ? kFootR : kFootL;
-        const Joint arm = s ? kArmR : kArmL, fore = s ? kForeR : kForeL, hand = s ? kHandR : kHandL;
-        const float out = s ? 1.0f : -1.0f;
-        add(thigh, box, {0, 0.0f, 0}, {0.155f, kThigh + 0.05f, 0.17f}, kSuit);
-        add(thigh, box, {0.075f * out, 0.02f, 0}, {0.05f, 0.18f, 0.13f}, kVest);
-        add(shin, box, {0, 0.0f, 0.01f}, {0.115f, kShin + 0.02f, 0.13f}, kSuitDark);
-        add(shin, box, {0, 0.5f * kShin - 0.01f, -0.06f}, {0.125f, 0.15f, 0.06f}, kVest); // knee pad
-        add(foot, box, {0, -0.035f, -0.055f}, {0.105f, 0.10f, 0.275f}, kBoot);
-        add(foot, box, {0, 0.04f, 0.02f}, {0.125f, 0.10f, 0.14f}, kBoot);
-        add(arm, box, {0, 0, 0}, {0.105f, kUpperArm + 0.03f, 0.115f}, kSuit);
-        add(arm, box, {0.02f * out, 0.10f, 0}, {0.125f, 0.13f, 0.145f}, kVest);
-        add(fore, box, {0, 0, 0}, {0.085f, kForearm + 0.01f, 0.095f}, kSuitDark);
-        add(hand, box, {0, -0.035f, 0}, {0.08f, 0.105f, 0.09f}, kGlove);
-    }
+    const auto boxes = [&] {
+        // Body.
+        add(kPelvisJ, box, {0, 0.0f, 0}, {0.30f, 0.18f, 0.20f}, kSuitDark);
+        add(kPelvisJ, box, {0, 0.08f, 0}, {0.33f, 0.06f, 0.23f}, kStrap);
+        add(kPelvisJ, box, {-0.17f, 0.02f, -0.02f}, {0.07f, 0.13f, 0.14f}, kVest); // pouch the reloads come from
+        add(kPelvisJ, box, {0.10f, 0.03f, 0.12f}, {0.12f, 0.10f, 0.05f}, kVest);
+        // The chest's origin is the middle of the shoulders.
+        add(kChestJ, box, {0, -0.31f, 0}, {0.28f, 0.18f, 0.19f}, kSuit);
+        add(kChestJ, box, {0, -0.11f, 0}, {0.37f, 0.28f, 0.23f}, kSuit);
+        add(kChestJ, box, {0, -0.13f, -0.105f}, {0.31f, 0.26f, 0.05f}, kVest);
+        add(kChestJ, box, {-0.115f, 0.035f, 0}, {0.05f, 0.03f, 0.26f}, kStrap);
+        add(kChestJ, box, {0.115f, 0.035f, 0}, {0.05f, 0.03f, 0.26f}, kStrap);
+        add(kChestJ, box, {0, -0.13f, 0.205f}, {0.32f, 0.38f, 0.17f}, kPack);
+        add(kChestJ, box, {0, 0.075f, 0.195f}, {0.29f, 0.05f, 0.14f}, kStrap);
+        add(kChestJ, box, {0, -0.20f, 0.305f}, {0.20f, 0.16f, 0.05f}, kPack * 0.75f);
+        add(kChestJ, tube, {0, -0.355f, 0.215f}, {0.11f, 0.36f, 0.11f}, kVest, rz(0.5f * math::kPi)); // bedroll
+        add(kChestJ, box, {0.12f, 0.12f, 0.26f}, {0.03f, 0.04f, 0.03f}, kMark, quat(1, 0, 0, 0), 0.0f, 2.5f); // marker lamp: find yourself in the dark
+        add(kChestJ, tube, {0, 0.07f, 0}, {0.13f, 0.12f, 0.13f}, kSuitDark); // neck
+        // Head: origin at the top of the neck.
+        add(kHeadJ, ball, {0, 0.10f, -0.01f}, {0.21f, 0.25f, 0.24f}, kSuitDark);
+        add(kHeadJ, ball, {0, 0.145f, 0.01f}, {0.275f, 0.225f, 0.30f}, kHelmet);
+        add(kHeadJ, box, {0, 0.115f, -0.115f}, {0.20f, 0.08f, 0.06f}, kVisor, quat(1, 0, 0, 0), 0.6f);
+        add(kHeadJ, box, {0, 0.195f, -0.12f}, {0.20f, 0.025f, 0.08f}, kHelmet * 0.85f);
+        add(kHeadJ, box, {0, 0.24f, 0.02f}, {0.05f, 0.04f, 0.24f}, kPack); // crest: which way you face, from behind
+        add(kHeadJ, box, {0.135f, 0.11f, 0.0f}, {0.03f, 0.10f, 0.09f}, kStrap);
+        add(kHeadJ, box, {-0.135f, 0.11f, 0.0f}, {0.03f, 0.10f, 0.09f}, kStrap);
+        for (const int s : {0, 1}) {
+            const Joint thigh = s ? kThighR : kThighL, shin = s ? kShinR : kShinL, foot = s ? kFootR : kFootL;
+            const Joint arm = s ? kArmR : kArmL, fore = s ? kForeR : kForeL, hand = s ? kHandR : kHandL;
+            const float out = s ? 1.0f : -1.0f;
+            add(thigh, box, {0, 0.0f, 0}, {0.155f, kThigh + 0.05f, 0.17f}, kSuit);
+            add(thigh, box, {0.075f * out, 0.02f, 0}, {0.05f, 0.18f, 0.13f}, kVest);
+            add(shin, box, {0, 0.0f, 0.01f}, {0.115f, kShin + 0.02f, 0.13f}, kSuitDark);
+            add(shin, box, {0, 0.5f * kShin - 0.01f, -0.06f}, {0.125f, 0.15f, 0.06f}, kVest); // knee pad
+            add(foot, box, {0, -0.035f, -0.055f}, {0.105f, 0.10f, 0.275f}, kBoot);
+            add(foot, box, {0, 0.04f, 0.02f}, {0.125f, 0.10f, 0.14f}, kBoot);
+            add(arm, box, {0, 0, 0}, {0.105f, kUpperArm + 0.03f, 0.115f}, kSuit);
+            add(arm, box, {0.02f * out, 0.10f, 0}, {0.125f, 0.13f, 0.145f}, kVest);
+            add(fore, box, {0, 0, 0}, {0.085f, kForearm + 0.01f, 0.095f}, kSuitDark);
+            add(hand, box, {0, -0.035f, 0}, {0.08f, 0.105f, 0.09f}, kGlove);
+        }
+    };
+    if (art.player) b.figure(art.player);
+    else boxes();
 
     const auto cloth = [&] {
         // Using a bandage: the roll in one hand, the turns of cloth on the other arm.
@@ -334,6 +387,7 @@ void PlayerModel::setVisible(bool visible) {
     if (!visible) {
         for (const Impl::GunModel& g : m->models)
             if (g.root != kNullEntity) m->world->get<RobotModel>(g.root).opacity = 0.0f;
+        if (m->body != kNullEntity) m->world->get<RobotModel>(m->body).opacity = 0.0f;
         for (const Impl::Piece& p : m->pieces)
             if (auto* mr = m->world->tryGet<MeshRenderer>(p.entity)) mr->visible = false;
     }
@@ -444,7 +498,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     const quat hipsTurn = ry(hipsYaw), lookTurn = ry(p.yaw);
 
     // --- Pelvis ---
-    float height = math::lerp(kPelvis, 0.49f, p.crouch);
+    float height = math::lerp(kPelvis - 0.75f * (kShin - b.shin), 0.49f, p.crouch); // shorter legs, lower hips
     const float bounce = std::cos(phase * 2.0f * math::kTau);
     height += walk * (-0.03f - 0.012f * b.speed / 4.4f) + effort * bounce * 0.030f;
     height += 1.6f * p.dip * ground; // the knees take a landing
@@ -452,7 +506,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     height = math::lerp(height, 0.30f, b.slide);
     height = math::lerp(height, 0.92f, b.climb);
     height = math::lerp(height, 1.02f, b.swim);
-    height = math::lerp(height, 0.16f, b.down);
+    height = math::lerp(height, b.body != kNullEntity ? 0.27f : 0.16f, b.down);
     height = math::lerp(height, 0.30f, tuck);
     const float leanForward = walk * (0.028f * b.forwardSpeed) + 0.16f * b.sprint + 0.16f * p.crouch * ground + b.push.at + run * 0.03f * std::cos(2.0f * cycle - 1.1f) - 0.9f * p.dip * ground; // radians
     const float leanSide = walk * (-0.022f * b.sideSpeed) - b.lean.at;
@@ -552,7 +606,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         toe = math::lerp(toe, 1.7f, b.swim);
         foot = math::lerp(foot, p.feet + hipsF * (0.75f + 0.05f * out) + hipsR * (out * 0.22f) + vec3(0, 0.10f, 0), b.down);
 
-        const Bend leg = reach(hip, foot, knee, kThigh, kShin);
+        const Bend leg = reach(hip, foot, knee, kThigh, b.shin);
         const vec3 shinFront = safeNormal(leg.middle - (hip + leg.end) * 0.5f, hipsF) + hipsF * 0.4f;
         j[s ? kThighR : kThighL] = limb(hip, leg.middle, shinFront);
         j[s ? kShinR : kShinL] = limb(leg.middle, leg.end, shinFront);
@@ -621,6 +675,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     }};
     if (b.models[0].root != kNullEntity) // longer than the boxes: lower, or the butt stands beside the head
         for (const int g : {kHalyard, kScupper}) carried[static_cast<size_t>(g)].at = carried[static_cast<size_t>(g)].point({0.0f, 0.0f, -0.08f});
+    if (b.body != kNullEntity) carried[kBodkin].at = pelvis.point({0.20f, 0.17f, 0.11f}); // behind the pouch on the thigh
     // Down past the hip and round to the back, or from there up: a curve, never through the body.
     const Frame passing{chest.point({0.36f * p.side, -0.20f, -0.10f}), chest.turn * ry(0.25f * p.side) * rx(-1.25f) * rz(0.4f * p.side)};
     for (int g = 0; g < kWeaponCount; ++g) {
@@ -698,7 +753,9 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         vec3& kept = b.elbows[static_cast<size_t>(s)];
         kept = safeNormal(math::damp(kept, point, 22.0f, dt), point);
         const vec3 elbow = chest.turn * kept;
-        const Bend arm = reach(shoulder, hand, elbow, kUpperArm, kForearm);
+        Bend arm = reach(shoulder, hand, elbow, kUpperArm, kForearm);
+        if (b.hand > 0.0f) // the wrist stops short of what the palm closes round
+            for (int i = 0; i < 3; ++i) arm = reach(shoulder, hand - safeNormal(arm.end - arm.middle, vec3(0, -1, 0)) * b.hand, elbow, kUpperArm, kForearm);
         const vec3 front = chest.turn * vec3(0, 0, -1) + chest.turn * vec3(0, 0.3f, 0);
         j[s ? kArmR : kArmL] = limb(shoulder, arm.middle, front);
         j[s ? kForeR : kForeL] = limb(arm.middle, arm.end, front);
@@ -751,6 +808,16 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
             mr->visible = shown && !shell && (!piece.bandage || b.bandage > 0.5f);
             mr->material.color.a = fade;
         }
+    }
+    if (b.body != kNullEntity) {
+        world.get<RobotModel>(b.body).opacity = shown ? fade : 0.0f;
+        const auto place = [&](Entity e, const vec3& at, const quat& turn) { world.get<Transform>(e) = Transform{at, glm::normalize(turn)}; };
+        place(b.body, p.feet, quat(1, 0, 0, 0));
+        for (const Impl::Bone& bone : b.bones) {
+            const Frame& f = j[static_cast<size_t>(bone.joint)];
+            place(bone.entity, f.point(bone.at), f.turn * bone.rest);
+        }
+        place(b.spine, j[kPelvisJ].point({0.0f, 0.16f, 0.0f}), glm::slerp(j[kPelvisJ].turn, j[kChestJ].turn, 0.5f));
     }
     for (size_t g = 0; g < b.models.size(); ++g) {
         const Impl::GunModel& drawn = b.models[g];

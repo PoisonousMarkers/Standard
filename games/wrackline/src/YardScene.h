@@ -14,6 +14,7 @@ struct Options {
     int area = -1; // skip the menu and start here (0..4)
     int shot = -1; // a staged moment for screenshots
     bool pass02 = false; // the robot models before Stage 03
+    bool greyPlayer = false; // boxes instead of the player's model
     bool panel = false; // F1 opens the slider panel (only said in the menu here)
 };
 extern int g_exitCode; // set by --selftest

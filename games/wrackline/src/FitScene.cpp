@@ -60,6 +60,7 @@ void FitScene::onEnter() {
     if (m_pose >= 17 && m_pose <= 20) from = m_pose == 20 ? vec3(1.8f, 1.1f, 2.4f) : vec3(1.6f, 0.9f, -2.2f), m_look.y = 0.25f;
     if (m_pose >= 21) from = m_pose == 22 || m_pose == 25 ? vec3(5.0f, 3.9f, 6.4f) : vec3(5.4f, 3.0f, -7.4f), m_look.y = 1.0f;
     if (m_pose >= 26) from = m_pose >= 35 ? vec3(-2.4f, 1.5f, -2.4f) : m_pose >= 32 ? vec3(2.4f, 1.7f, 2.6f) : vec3(3.4f, 1.6f, -1.6f), m_look.y = 1.15f;
+    if (m_pose >= 41) from = {3.6f, 1.5f, -2.6f}, m_look.y = 0.85f;
     camera.position = from;
     camera.lookAt({0, m_pose == 6 ? 0.6f : m_pose == 10 ? 0.35f : m_look.y, m_pose == 8 ? -0.1f : 0.0f});
     Environment& e = environment;
@@ -117,7 +118,30 @@ void FitScene::player(float dt) {
     PlayerPose p;
     p.weapon = p.nextWeapon = gun;
     p.gun = gunLine(p.feet, 0.0f, 0.0f, 0.0f, 1.0f, gun);
-    if (m_pose < 29 || (m_pose >= 35 && m_pose < 38)) p.aim = 1.0f, p.sinceShot = 0.0f;
+    if (m_pose >= 41) {
+        p.weapon = p.nextWeapon = 0;
+        const float t = static_cast<float>(m_steps) / 60.0f, once = t - std::floor(t);
+        const vec3 ahead = math::kForward;
+        const auto go = [&](MoveState state, float speed) { p.state = state, p.velocity = ahead * speed; };
+        switch (m_pose) {
+        case 41: p.crouch = p.aim = 1.0f, p.sinceShot = 0.0f; break;
+        case 42: p.crouch = 1.0f, go(MoveState::Ground, 2.0f), p.stride = t * 7.0f; break;
+        case 43: go(MoveState::Ground, 4.4f), p.stride = t * 10.0f; break;
+        case 44: go(MoveState::Ground, 6.6f), p.sprinting = true, p.stride = t * 12.0f; break;
+        case 45: go(MoveState::Slide, 7.0f), p.slideDirection = ahead, p.crouch = 1.0f; break;
+        case 46: go(MoveState::Roll, 6.0f), p.rollDirection = ahead, p.roll = std::min(t / 0.6f, 1.0f), p.crouch = 1.0f; break;
+        case 47: go(MoveState::Climb, 0.0f), p.climb = once, p.gunLowered = true; break;
+        case 48: go(MoveState::Swim, 2.0f), p.gunLowered = true; break;
+        case 49: p.bandage = 0.5f, p.gunLowered = true; break;
+        case 50: p.aim = 1.0f, p.sinceShot = 0.0f, p.pitch = 1.2f; break;
+        case 51: p.aim = 1.0f, p.sinceShot = 0.0f, p.pitch = -1.2f; break;
+        case 52: go(MoveState::Air, 0.0f), p.velocity = {0, -4.0f, -4.0f}; break;
+        case 53: p.swap = std::min(t / 0.45f, 1.0f), p.nextWeapon = 1; break;
+        case 54: p.alive = false; break;
+        default: p.side = -1.0f, p.aim = 1.0f, p.sinceShot = 0.0f; break;
+        }
+        p.gun = gunLine(p.feet, p.crouch, 0.0f, p.pitch, p.side, p.weapon);
+    } else if (m_pose < 29 || (m_pose >= 35 && m_pose < 38)) p.aim = 1.0f, p.sinceShot = 0.0f;
     else if (m_pose < 32 || m_pose >= 38) p.reload = static_cast<float>(m_steps % 120) / 120.0f;
     m_player.pose(p, dt);
 }

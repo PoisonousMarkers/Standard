@@ -6,7 +6,9 @@
 //                                      13 shut down through the radiator; 14 the Lark as it flies, 15 with a fan shot off, 16 shot down;
 //                                      17 the Picker, 18 broken, 19 shut down, 20 shut down through its battery;
 //                                      21 the Bulwark, 22 its back with the louvres open, 23 broken, 24 shut down, 25 through a radiator
-//                                      26 to 28 the player aiming each gun, 29 to 31 reloading it, 32 to 34 carrying it, 35 to 40 the first six from the left (with --pass-02: box guns)
+//                                      26 to 28 the player aiming each gun, 29 to 31 reloading it, 32 to 34 carrying it, 35 to 40 the first six from the left;
+//                                      41 crouched, 42 creeping, 43 running, 44 sprinting, 45 sliding, 46 rolling, 47 climbing, 48 swimming, 49 bandaging,
+//                                      50 aiming up, 51 down, 52 in the air, 53 changing guns, 54 dead, 55 on the left shoulder (with --pass-02: box guns)
 //   --steps N                        stops there, N sixtieths of a second in (what breaks breaks at 20)
 #include "PlayerModel.h"
 #include "Robots.h"

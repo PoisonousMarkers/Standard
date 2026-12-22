@@ -106,6 +106,7 @@ void YardScene::onEnter() {
 
     m_sim = std::make_unique<Sim>(world(), physics(), navigation(), m_tuning, m_art, m_options.selftest || m_options.shot >= 0 ? 1u : std::random_device{}());
     m_show.build(world(), m_art); // after the ways are baked: no robot comes here
+    if (m_options.greyPlayer) m_art.player = nullptr;
     m_player.build(world(), m_art);
     m_effects.build(world(), m_art);
     m_sounds.build();
@@ -628,7 +629,7 @@ void YardScene::selftestStep() {
             int count = 0;
             for (const auto& r : m_sim->robots()) count += r->dead() ? 0 : 1;
             check(count == 15, "all robots and targets are there");
-            check(m_show.exhibits().size() == (m_options.pass02 ? 3u : 9u), "every new model stands in the show area");
+            check(m_show.exhibits().size() == (m_options.pass02 ? 3u : 10u), "every new model stands in the show area");
             press(SDL_SCANCODE_W, true);
         }
         if (t == 90) {

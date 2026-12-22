@@ -1,6 +1,6 @@
 #pragma once
-// The grey-box player: a jointed figure of boxes, posed in code from what the body and the gun
-// are doing. The guns are models where there are any, else boxes too. A rigged player comes later.
+// The player and the three guns, posed in code from what the body and the gun are doing. Drawn
+// from their model files where there are any, else from boxes.
 #include "RobotModel.h"
 #include "Sim.h"
 
