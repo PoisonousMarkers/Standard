@@ -580,6 +580,10 @@ void YardScene::selftestStep() {
             check(m_sim->motor().sprinting(), "W and Shift sprint");
             press(SDL_SCANCODE_SPACE, true);
         }
+        if (t == 20 || t == 30) press(SDL_SCANCODE_F4, true);
+        if (t == 22 || t == 32) press(SDL_SCANCODE_F4, false);
+        if (t == 26) check(!m_tuning.motion.fluid, "F4 goes to the old movement");
+        if (t == 36) check(m_tuning.motion.fluid, "and back to the new one");
         if (t > 50) m_seen |= 1u << static_cast<u32>(m_sim->motor().state());
         if (t == 60) press(SDL_SCANCODE_SPACE, false); // over the first one
         if (t == 110) press(SDL_SCANCODE_SPACE, true);  // and up the second
