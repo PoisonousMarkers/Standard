@@ -119,7 +119,8 @@ ParticleEmitter makePuff(Puff kind) {
 
 namespace {
 const vec3 kThreat = color::hex(0xff2413);
-// A flat ring one metre in radius, seen from both sides.
+} // namespace
+
 MeshData ringMesh(int sides, float inside) {
     MeshData m;
     for (int i = 0; i <= sides; ++i) {
@@ -132,7 +133,6 @@ MeshData ringMesh(int sides, float inside) {
         for (const u32 k : {0u, 1u, 3u, 0u, 3u, 2u, 0u, 3u, 1u, 0u, 2u, 3u}) m.indices.push_back(i * 2 + k);
     return m;
 }
-} // namespace
 
 struct Effects::Impl {
     struct Emitter {
@@ -357,6 +357,36 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
     case Fx::Slide: b.puff(kDust, at + vec3(0, 0.08f, 0), math::kUp, 10); break;
     case Fx::Roll: b.puff(kDust, at + vec3(0, 0.05f, 0), math::kUp, 6); break;
     case Fx::BoardDown: b.puff(kDust, vec3(at.x, at.y * 0.5f, at.z), math::kUp, 6); break;
+    case Fx::GadgetLand: b.puff(kDust, at + n * 0.03f, n, 5); break;
+    case Fx::BellStroke: b.flash(at + vec3(0, 0.3f, 0), math::kUp, 0.02f, 1.5f, kAmberGlow, 0.08f); break;
+    case Fx::FogBurst: // the cloud itself is GadgetView's
+        b.puff(kSplash, at + vec3(0, 0.15f, 0), math::kUp, 24);
+        b.puff(kGunSmoke, at + vec3(0, 0.2f, 0), math::kUp, 20);
+        break;
+    case Fx::LimpetPlace: b.puff(kGreySparks, at + n * 0.03f, n, 6); break;
+    case Fx::LimpetTick: b.flash(at + n * 0.06f, n, 0.03f, 2.0f, kAmberGlow, 0.05f); break;
+    case Fx::LimpetBlast: // all of it goes into what it sat on
+        b.flash(at + n * 0.05f, n, 0.30f, 26.0f, kFlash, 0.09f);
+        b.flash(at + n * 0.05f, n, 0.18f, 12.0f, kAmberGlow, 0.16f);
+        b.puff(kAmberSparks, at + n * 0.05f, n, 42);
+        b.puff(kGreySparks, at + n * 0.05f, n, 30);
+        b.puff(kDust, at + n * 0.05f, n, 14);
+        b.puff(kSmoke, at + n * 0.1f, n, 4);
+        break;
+    case Fx::CableCut:
+        b.puff(kGreySparks, at + vec3(0, 1.65f, 0), math::kUp, 26); // where it hangs
+        b.puff(kAmberSparks, at + vec3(0, 1.65f, 0), math::kUp, 16);
+        b.flash(at + vec3(0, 1.65f, 0), math::kUp, 0.10f, 9.0f, kColdGlow, 0.08f);
+        break;
+    case Fx::CrateTip:
+        for (int i = 0; i < 3; ++i) { // from under it, on every side: inside it nobody would see any
+            const float a = math::kTau * static_cast<float>(i) / 3.0f + 0.5f;
+            const vec3 out(std::sin(a), 0.0f, std::cos(a));
+            b.puff(kDust, at + out * 0.6f + vec3(0, 0.08f, 0), out + 0.5f * math::kUp, 34);
+            b.puff(kSmoke, at + out * 0.6f + vec3(0, 0.1f, 0), out, 9);
+        }
+        b.puff(kChips, at + vec3(0, 1.6f, 0), math::kUp, 20); // off its lid
+        break;
     default: break; // sounds and screen marks only
     }
 }

@@ -12,6 +12,7 @@ namespace wl {
 struct Art {
     std::function<MeshRef(const MeshData&)> make; // uploads a mesh; empty = nothing is drawn
     TextureRef grid;
+    TextureRef puff; // one ragged puff of fog; only made for the gadgets
     MeshRef cube, sphere, cylinder, cone, wheel; // wheel: the cylinder on its side, along X
     ModelRef drover, lark, picker, bulwark; // boxes stand in without them
     ModelRef locker, gantry;                // only to look at, in the show area

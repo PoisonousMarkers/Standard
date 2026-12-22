@@ -147,6 +147,15 @@ Mix mixFor(Fx fx) {
     case Fx::BandageStart: return {0.45f, 3.0f, 15.0f, 0.04f, 170};
     case Fx::BandageDone: return {0.45f, 3.0f, 15.0f, 0.02f, 170};
     case Fx::PickUp: return {0.50f, 3.0f, 15.0f, 0.02f, 170};
+    case Fx::GadgetThrow: return {0.45f, 3.0f, 20.0f, 0.06f, 150};
+    case Fx::GadgetLand: return {0.55f, 4.0f, 40.0f, 0.08f, 140};
+    case Fx::BellStroke: return {0.9f, 12.0f, 75.0f, 0.004f, 200}; // still there where a machine just hears it
+    case Fx::FogBurst: return {0.8f, 6.0f, 60.0f, 0.03f, 180};
+    case Fx::LimpetPlace: return {0.7f, 4.0f, 30.0f, 0.03f, 180};
+    case Fx::LimpetTick: return {0.5f, 5.0f, 35.0f, 0.0f, 190};
+    case Fx::LimpetBlast: return {1.0f, 12.0f, 200.0f, 0.04f, 230};
+    case Fx::CableCut: return {0.9f, 7.0f, 90.0f, 0.04f, 190};
+    case Fx::CrateTip: return {0.95f, 7.0f, 90.0f, 0.05f, 190};
     case Fx::PlayerDown: return {0.9f, 6.0f, 60.0f, 0.0f, 240};
     }
     return {};
@@ -386,6 +395,51 @@ void Sounds::build() {
     set(Fx::ReloadDone, 1, [](u32 s) { return twoClicks(s, 1150, 820, 0.11f); });
     set(Fx::Swap, 2, [](u32 s) {
         return Clip(0.3f, s).noise(0.0f, 0.06f, 0.04f, 0.6f, 1800, 400, 3000).ring(0.17f, 980, 0.010f, 0.5f, {1.0f, 1.9f}).noise(0.17f, 0.0008f, 0.008f, 0.6f, 5000, 500).make(0.65f);
+    });
+
+    // --- Gadgets ---
+    set(Fx::GadgetThrow, 2, [](u32 s) { // a sleeve and what leaves the hand
+        return Clip(0.32f, s).noise(0.0f, 0.09f, 0.05f, 0.8f, 1400, 350, 3600).noise(0.0f, 0.02f, 0.03f, 0.3f, 900, 150).make(0.6f);
+    });
+    set(Fx::GadgetLand, 3, [](u32 s) { // a small heavy can on concrete
+        Clip c(0.35f, s);
+        const float f = c.random(420.0f, 560.0f);
+        return c.ring(0.0f, f, 0.035f, 0.6f, {1.0f, 1.71f, 2.63f}).noise(0.0f, 0.0006f, 0.012f, 0.9f, 3400, 200).tone(0.0f, 0.001f, 0.025f, 0.7f, 170, 80, 0.04f)
+            .ring(0.11f, f * 1.1f, 0.02f, 0.22f, {1.0f, 1.71f}).noise(0.11f, 0.0006f, 0.008f, 0.3f, 3000, 300).make(0.75f);
+    });
+    set(Fx::BellStroke, 2, [](u32 s) { // a hand bell: hum, strike note, the minor third and the high ones that fade first
+        Clip c(1.6f, s);
+        return c.tone(0.0f, 0.002f, 0.40f, 0.25f, 587, 587, 1.0f).ring(0.0f, 1175, 0.34f, 0.8f, {1.0f, 1.2f, 2.0f, 2.99f, 4.1f}).tone(0.0f, 0.001f, 0.30f, 0.3f, 1179, 1179, 1.0f) // against the strike note: it beats
+            .noise(0.0f, 0.0003f, 0.004f, 0.5f, 9000, 2500).make(0.85f);
+    });
+    set(Fx::FogBurst, 1, [](u32 s) { // the lid pops, then it hisses out
+        return Clip(1.9f, s).tone(0.0f, 0.001f, 0.03f, 0.9f, 240, 90, 0.05f).noise(0.0f, 0.0006f, 0.012f, 0.8f, 4000, 300).noise(0.02f, 0.06f, 0.42f, 0.6f, 9000, 1800, 3500)
+            .noise(0.02f, 0.10f, 0.35f, 0.35f, 900, 120, 350).make(0.75f);
+    });
+    set(Fx::LimpetPlace, 2, [](u32 s) { // the magnet takes it out of your hand
+        return Clip(0.4f, s).tone(0.0f, 0.001f, 0.035f, 1.0f, 150, 70, 0.05f, 0.3f).noise(0.0f, 0.0005f, 0.010f, 0.8f, 3000, 200).ring(0.0f, 610, 0.045f, 0.5f, {1.0f, 1.52f, 2.4f})
+            .ring(0.085f, 1500, 0.012f, 0.35f, {1.0f, 1.9f}).noise(0.085f, 0.0005f, 0.006f, 0.4f, 6000, 800).make(0.8f);
+    });
+    set(Fx::LimpetTick, 1, [](u32 s) { return Clip(0.09f, s).tone(0.0f, 0.002f, 0.022f, 0.8f, 1760, 1760, 0.05f, 0.25f).make(0.6f); });
+    set(Fx::LimpetBlast, 2, [](u32 s) { // sharper and shorter than a shell
+        return Clip(1.2f, s).noise(0.0f, 0.0003f, 0.016f, 1.3f, 14000, 1200).noise(0.001f, 0.001f, 0.055f, 1.0f, 3600, 120, 600).tone(0.0f, 0.001f, 0.11f, 1.2f, 125, 36, 0.14f, 0.3f)
+            .ring(0.004f, 470, 0.10f, 0.30f, {1.0f, 1.49f, 2.31f}).noise(0.05f, 0.03f, 0.20f, 0.22f, 1100, 60, 260).drive(1.9f).make(0.95f);
+    });
+    set(Fx::CableCut, 1, [](u32 s) { // a snap, and the end whips away
+        Clip c(1.0f, s);
+        c.noise(0.0f, 0.0003f, 0.010f, 1.0f, 12000, 1500).tone(0.0f, 0.001f, 0.03f, 0.7f, 260, 90, 0.05f);
+        c.tone(0.004f, 0.002f, 0.13f, 0.5f, 2600, 420, 0.38f, 0.5f).tone(0.004f, 0.002f, 0.12f, 0.35f, 2660, 455, 0.36f, 0.3f);
+        for (int i = 0; i < 9; ++i) c.noise(c.random(0.03f, 0.35f), 0.0004f, 0.005f, c.random(0.2f, 0.5f), 9000, 2500); // sparks
+        return c.drive(1.2f).make(0.85f);
+    });
+    set(Fx::CrateTip, 2, [](u32 s) { // boards on concrete, then what was in it
+        Clip c(1.3f, s);
+        c.tone(0.0f, 0.002f, 0.06f, 1.0f, 120, 48, 0.08f, 0.3f).noise(0.0f, 0.001f, 0.035f, 1.0f, 2600, 90);
+        for (int i = 0; i < 9; ++i) {
+            const float at = i ? c.random(0.02f, 0.55f) : 0.0f, f = c.random(210.0f, 520.0f), g = i ? 0.55f * (1.0f - at) : 0.8f;
+            c.tone(at, 0.001f, c.random(0.012f, 0.028f), g, f, f * 0.8f, 0.03f, 0.6f).noise(at, 0.0006f, 0.012f, g, c.random(1800.0f, 3800.0f), 250);
+        }
+        return c.drive(1.3f).make(0.9f);
     });
 
     // --- Hit marks: short, clean, told apart by pitch ---

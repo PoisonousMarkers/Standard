@@ -28,6 +28,8 @@
     "Limpet Reach": 2,
     "Throw Speed": 16,
     "Throw Lift": 10,
+    "Throw Carries": 0.5,
+    "Throw Bounces": 0.35,
     "Hands Busy": 0.35,
     "Bells": 2,
     "Fog Pots": 2,
