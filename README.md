@@ -306,7 +306,7 @@ From Luau, the `cutscene` library: `cutscene.play(e)`, `cutscene.stop(e)`, `cuts
 
 ## Sandbox controls
 
-WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), T pop the player (tween), M fade music, C crossfade between two music loops, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, F5 quicksave, F9 quickload, 1 back), 3 physics playground (WASD + mouse, Shift run, F or right mouse jump, Space or left mouse throw a ball, hold E to carry what you look at, F2 show physics shapes, F5 quicksave, F9 quickload, R reset, F1 free camera, 1 back), 4 skeletal animation (Z idle, X walk, C wave: the middle figure cross-fades to that clip; Space pause, Up/Down speed, Left/Right fade time, F1 free camera, 1 back), 5 Luau scripts (Space throw a ball, R reset, 1 back; the scripts are in `sandbox/assets/scripts/`), 6 particle presets (Z X C V B N toggle the six emitters, Space a burst of sparks, F1 free camera, 1 back), 7 navigation (WASD + mouse, Space jump, left mouse or G sends the blue agents to the point under the crosshair, B drops or lifts a barrier obstacle, F2 shows the navmesh and paths, 1 back; the orange agent follows you), 8 3D audio (WASD + mouse; a campfire, wind chimes, a generator behind a wall (occlusion), a drone circling fast (doppler) and a cave with a reverb zone and dripping water; F claps at your feet, M mutes the SFX bus, B the ambience bus, [ and ] master volume, F2 range rings, 1 back), 9 world streaming (a camera tour over a 6x6-cell level streamed around it; T toggles the tour, WASD + mouse fly, K kicks nearby crates, F2 cell bounds, F5 quicksave, F9 quickload, 1 back), 0 game UI (main menu, settings, HUD, dialogue, inventory; mouse, keyboard or gamepad; in game T talk, I inventory, H / J damage / heal, Esc pause; 1 back), F6 terrain (a generated valley with five painted layers, grass, pines, bushes and rocks; WASD + mouse, Shift run, Space jump, left / right mouse raise / lower the ground under the crosshair, F smooth, [ and ] brush size, F2 navmesh, 1 back; the blue agents wander the valley floor), F7 reading room (see [Ray tracing and DLSS](#ray-tracing-and-dlss)), F8 liquids (a pool with floating crates, a dam break, a stream and lava; WASD + mouse, Shift run, Space jump, left mouse throws a crate, right mouse pours liquid where you look, Q picks which liquid, E makes a splash or a blast, G releases the dam again, F2 fluid bounds, 1 back), Esc quit. `SD_SANDBOX_SCENE=walk`, `physics`, `anim`, `script`, `particles`, `nav`, `audio`, `stream`, `ui`, `terrain`, `room`, `fluid`, `storybook` or `title` picks the starting scene (`SD_UI_SCREEN=settings`, `game`, `inventory` or `dialogue` opens that screen of the UI demo).
+WASD move, Z/X lantern radius, Space spawn bubbles (with a sound), T pop the player (tween), M fade music, C crossfade between two music loops, F1 free-fly camera (hold right mouse to look), F3 stats, Tab switch scene, 2 first-person walk room (WASD + mouse, Shift run, E use, L lock, F5 quicksave, F9 quickload, 1 back), 3 physics playground (WASD + mouse, Shift run, F or right mouse jump, Space or left mouse throw a ball, hold E to carry what you look at, F2 show physics shapes, F5 quicksave, F9 quickload, R reset, F1 free camera, 1 back), 4 skeletal animation (Z idle, X walk, C wave: the middle figure cross-fades to that clip; Space pause, Up/Down speed, Left/Right fade time, F1 free camera, 1 back), 5 Luau scripts (Space throw a ball, R reset, 1 back; the scripts are in `sandbox/assets/scripts/`), 6 particle presets (Z X C V B N toggle the six emitters, Space a burst of sparks, F1 free camera, 1 back), 7 navigation (WASD + mouse, Space jump, left mouse or G sends the blue agents to the point under the crosshair, B drops or lifts a barrier obstacle, F2 shows the navmesh and paths, 1 back; the orange agent follows you), 8 3D audio (WASD + mouse; a campfire, wind chimes, a generator behind a wall (occlusion), a drone circling fast (doppler) and a cave with a reverb zone and dripping water; F claps at your feet, M mutes the SFX bus, B the ambience bus, [ and ] master volume, F2 range rings, 1 back), 9 world streaming (a camera tour over a 6x6-cell level streamed around it; T toggles the tour, WASD + mouse fly, K kicks nearby crates, F2 cell bounds, F5 quicksave, F9 quickload, 1 back), 0 game UI (main menu, settings, HUD, dialogue, inventory; mouse, keyboard or gamepad; in game T talk, I inventory, H / J damage / heal, Esc pause; 1 back), F6 terrain (a generated valley with five painted layers, grass, pines, bushes and rocks; WASD + mouse, Shift run, Space jump, left / right mouse raise / lower the ground under the crosshair, F smooth, [ and ] brush size, F2 navmesh, 1 back; the blue agents wander the valley floor), F7 reading room (see [Ray tracing and DLSS](#ray-tracing-and-dlss)), F8 liquids (a pool with floating crates, a dam break, a stream and lava; WASD + mouse, Shift run, Space jump, left mouse throws a crate, right mouse pours liquid where you look, Q picks which liquid, E makes a splash or a blast, G releases the dam again, F2 fluid bounds, 1 back), Esc quit. `SD_SANDBOX_SCENE=walk`, `physics`, `anim`, `script`, `particles`, `nav`, `audio`, `stream`, `ui`, `terrain`, `room`, `fluid`, `storybook`, `machines` or `title` picks the starting scene (`SD_UI_SCREEN=settings`, `game`, `inventory` or `dialogue` opens that screen of the UI demo).
 
 Command line: `--frames N` quits after N frames, `--capture out.png` saves the last frame, `--novsync`, `--hidden`, `--gpu-debug`. Set `SD_GPU_DRIVER=vulkan` or `direct3d12` to force a backend. `sandbox --split-scene <scene> <outputDir> [cellSize] [name]` splits a scene file into streaming cells and exits (see [Streaming](#streaming)).
 
@@ -338,6 +338,7 @@ engine/src/
   scene/     also Reflection (component registry), SceneFile (JSON scenes), SceneRegistry (scene types for Play)
   Standard.h one include for games
 editor/      Dear ImGui editor (library + app)
+tools/model_check/ lists the parts, lights and draws of a model (see Models built from parts)
 tools/tuning_panel/ live settings panel that games can attach (F1)
 shaders/     HLSL sources, compiled to DXIL and SPIR-V at build time
 sandbox/     test app
@@ -1004,7 +1005,39 @@ Entity e = world().create(Transform{{0, 0, 0}});
 world().add<ModelRenderer>(e, ModelRenderer{crate});
 ```
 
-Supported: meshes (triangles), node hierarchy transforms, base color (factor and texture, PNG/JPG embedded or external), emissive (with emissive strength), alpha blend, unlit. Not yet: animation, skinning, normal/roughness maps, KTX2 textures, Draco compression. Blender units are metres, matching the engine. `tools/make_sandbox_models.py` generates the sandbox's crate.glb.
+Supported: meshes (triangles), node hierarchy transforms, base color (factor and texture, PNG/JPG embedded or external), emissive (with emissive strength), alpha blend, unlit. Also normal, metal/roughness and occlusion maps, skins and animation clips (see Animation), empties, and point and spot lights. Not yet: KTX2 textures, Draco compression. Blender units are metres, matching the engine. `tools/make_sandbox_models.py` generates the sandbox's crate.glb.
+
+### Models built from parts
+
+For machines and guns whose parts move, glow, break off or are swapped on their own. Add a `ModelParts` (`scene/ModelParts.h`) next to the `ModelRenderer` and everything goes by the names in the file:
+
+```cpp
+auto& parts = world().add<ModelParts>(e, rover);
+parts.move("turret", Transform{{}, aim});             // a bone, an object or an empty, with all that hangs on it
+parts.follow("wheel_FL", wheelEntity);                // or carried by an entity (physics)
+parts.glow("eye_lamp", red, 4.0f);                    // its glowing material and the real light named after it
+parts.fit("barrel", longBarrel);                      // another model on the empty "slot_barrel"
+Loose plate = breakOff(world(), e, "plate_front");    // an entity of its own; "scar_plate_front" shows
+mat4 muzzle = nodeWorldMatrix(world(), e, "muzzle");  // the fitted barrel's, if that has one
+```
+
+| Name in Blender | What it does |
+| --- | --- |
+| `plate_front` | A piece. |
+| `plate_front.bolts` | More of the same piece: moves, hides and breaks off with it (on a bone of its own, it moves with that bone). In the same material it is joined into the same draw. |
+| `plate_front.detail_wires` | The same, but only drawn up close, without a shadow. |
+| `plate_front.lod1`, `.lod2` | Drawn instead of the whole piece when the model is small on screen (`DetailSteps`). |
+| `scar_plate_front` | Hidden until `plate_front` has broken off. `wreck_...` is hidden until the game shows it. |
+| `eye_lamp.light` | A point or spot light that goes with the piece, its glow included. |
+| `slot_barrel`, `mount` | An empty that takes another model; the empty in that model that goes on it (without one, its origin). |
+
+- **Cost:** a piece on one bone or object is drawn instanced, so a hundred machines take about as many draw calls as one. Only a piece skinned to several bones is a draw of its own per machine. Linked duplicates (Alt+D) share their mesh.
+- **Lights:** tick **Punctual Lights** and set Lighting Mode to **Unitless** when exporting; then 12.6 W is a brightness of 1 at one metre. They cast no shadows and fade out with distance. A frame draws 32 point and spot lights in all, so give a machine one or two and switch off what armour covers.
+- `model_check file.glb` lists pieces, draws, triangles, lights and slots, and names what won't work.
+
+**Interchangeable gun parts** (`gameplay/Loadout.h`): a JSON file of the game lists the slots of each gun, the parts, and what each part changes (`set`, `mul`, `add`). `fitPart` keeps to the rules or says why not, `applyLoadout` changes any struct described with `reflect` by field name, and `showLoadout` puts the models in the slots. All sets come first, then multiplications, then additions, then the limits, so the order of fitting never matters.
+
+`SD_SANDBOX_SCENE=machines` shows all of it with boxes from `tools/make_part_models.py`.
 
 Textures on their own: `Material{color, emissive, unlit, app().renderer().loadTexture("textures/stone.png")}`.
 

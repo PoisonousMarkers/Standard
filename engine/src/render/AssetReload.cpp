@@ -71,6 +71,9 @@ void RendererHotReload::watchModel(Renderer& renderer, const std::string& assetP
             waitForGpu(renderer);
             std::swap(target->parts, fresh->parts); // old meshes and textures die with `fresh`
             target->bounds = fresh->bounds;
+            std::swap(target->nodes, fresh->nodes);
+            std::swap(target->jointNodes, fresh->jointNodes);
+            std::swap(target->lights, fresh->lights);
             // Animators hold clip indices and pose buffers for the old skeleton; the new
             // revision makes them look their clips up by name again (animation/Animator.cpp).
             std::swap(target->skeleton, fresh->skeleton);

@@ -27,7 +27,10 @@ void MeshData::append(const MeshData& other, const mat4& transform) {
         out.normal = glm::normalize(normalMat * v.normal);
         vertices.push_back(out);
     }
+    const size_t first = indices.size();
     for (u32 i : other.indices) indices.push_back(base + i);
+    if (glm::determinant(mat3(transform)) < 0.0f) // mirrored: keep the front in front
+        for (size_t i = first; i + 2 < indices.size(); i += 3) std::swap(indices[i + 1], indices[i + 2]);
 }
 
 namespace primitives {

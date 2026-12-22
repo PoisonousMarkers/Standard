@@ -22,7 +22,8 @@ set(SD_RENDER_CASES
   "ui:ui:60"
   "terrain:terrain:60"
   "fluid:fluid:150"
-  "storybook:storybook:40")
+  "storybook:storybook:40"
+  "machines:machines:60")
 
 foreach(case IN LISTS SD_RENDER_CASES)
   string(REPLACE ":" ";" _c "${case}")
