@@ -11,9 +11,11 @@
 //
 // Files: Orchard.cpp (building the hill), OrchardPlay.cpp (player, verbs, the day),
 // OrchardBurr.cpp (the dog), OrchardHints.cpp (hint director), OrchardHud.cpp (HUD,
-// almanac, page turn), OrchardSave.cpp (the save file).
+// almanac, page turn), OrchardMenu.cpp (the Esc menu and settings), OrchardSave.cpp (the save
+// file).
 #include "Calendar.h"
 #include "OrchardUi.h"
+#include "PlayerSettings.h"
 #include "TreeSim.h"
 #include <Standard.h>
 #include <memory>
@@ -166,8 +168,19 @@ private:
     void showTitle(bool hasSave);
     void showNote();
 
+    // --- OrchardMenu.cpp ---
+    enum class MenuPage { None, Menu, Settings };
+    void openMenu(MenuPage which); // None closes it
+    void closeMenuPage();
+    void fillMenu(UiPanel& page);
+    void fillSettings(UiPanel& page);
+    void applySettings();
+    void loadSettings();
+    void saveSettings();
+
     // --- OrchardSave.cpp ---
     std::string savePath() const;
+    std::string settingsPath() const;
     bool saveGame();
     bool loadGame();
 
@@ -281,12 +294,18 @@ private:
     std::string m_captionText;
     float m_captionTime = 0.0f;
     std::function<void()> m_pageDone;
+    UiNode* m_menu = nullptr;      // the Esc menu or the settings, over everything else
+    MenuPage m_menuPage = MenuPage::None;
+    PlayerSettings m_settings, m_savedSettings;
+    float m_uiScale = 1.0f;        // m_settings.interfaceScale(), once the slider is let go
+    bool m_vsyncShown = true;
 
     // Selftest.
     float m_testTime = 0.0f;
     int m_testStep = 0;
     vec3 m_testFrom{0.0f};
     bool m_testFailed = false;
+    float m_testDay = 0.0f;
 };
 
 } // namespace ho

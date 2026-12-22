@@ -45,4 +45,10 @@ void Window::setRelativeMouse(bool enabled) { SDL_SetWindowRelativeMouseMode(m_w
 
 bool Window::relativeMouse() const { return SDL_GetWindowRelativeMouseMode(m_window); }
 
+void Window::setFullscreen(bool enabled) {
+    if (!SDL_SetWindowFullscreen(m_window, enabled)) SD_WARN("Could not change to {}: {}", enabled ? "full screen" : "a window", SDL_GetError());
+}
+
+bool Window::fullscreen() const { return (SDL_GetWindowFlags(m_window) & SDL_WINDOW_FULLSCREEN) != 0; }
+
 } // namespace sd

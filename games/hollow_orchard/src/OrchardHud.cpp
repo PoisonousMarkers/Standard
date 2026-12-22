@@ -341,7 +341,7 @@ void OrchardScene::showTitle(bool hasSave) {
     screen.setModal(true);
     UiPanel& page = screen.add<UiPanel>();
     m_art.dress(page, Skin::Page);
-    page.anchorTo(anchor::Center, {0, 40}).setWidth(px(900.0f)).setGap(12.0f).setAlign(UiAlign::Center);
+    page.anchorTo(anchor::Center, {0, 40}).setWidth(px(1020.0f)).setGap(12.0f).setAlign(UiAlign::Center);
     m_art.draw(screen, "branch_left", {780, 537}).anchorTo(anchor::TopLeft);
     m_art.draw(screen, "branch_right", {560, 455}).anchorTo(anchor::TopRight);
     m_art.write(page, Hand::Title, "Hollow Orchard", 96.0f).setAlign(TextAlign::Center).setMargin(UiEdges(0.0f, 14.0f, 0.0f, 0.0f));
@@ -358,6 +358,7 @@ void OrchardScene::showTitle(bool hasSave) {
         m_inputLocked = false;
         startGame(false);
     });
+    m_art.button(buttons, "Settings").onClick([this] { openMenu(MenuPage::Settings); });
     m_art.button(buttons, "Quit").onClick([this] { app().quit(); });
 
     const auto helpRow = [&](float above) -> UiNode& {
@@ -379,7 +380,7 @@ void OrchardScene::showTitle(bool hasSave) {
     hint(keys, nullptr, "E", "interact");
     hint(keys, nullptr, "1-3", "tools");
     hint(keys, nullptr, "J", "almanac");
-    hint(keys, nullptr, "Esc", "save and quit");
+    hint(keys, nullptr, "Esc", "menu");
     m_page = &screen;
     ui().focusFirst();
 }
@@ -389,7 +390,8 @@ void OrchardScene::updateHud(float dt) {
     if (!h.date) return;
     // Fit 16:9: wider windows follow the height, narrower ones the width, so nothing runs off.
     const vec2 window(app().window().width(), app().window().height());
-    ui().setReferenceResolution({1920, 1080}, window.x * 9.0f > window.y * 16.0f ? 1.0f : 0.0f);
+    if (!ui().captured()) m_uiScale = m_settings.interfaceScale(); // not under a slider being dragged
+    ui().setReferenceResolution(vec2(1920, 1080) / m_uiScale, window.x * 9.0f > window.y * 16.0f ? 1.0f : 0.0f);
     const bool show = m_playing && !m_sleeping && (m_opt.shot < 0 || m_opt.shotHud);
 
     h.night->setVisible(m_dayFade > 0.0f);

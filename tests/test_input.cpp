@@ -58,6 +58,15 @@ TEST_CASE("a mouse click within one frame is a press, then a release") {
     CHECK_FALSE(in.held(MouseButton::Left));
 }
 
+TEST_CASE("the mouse scale changes the delta, not the position") {
+    Input in;
+    in.beginFrame();
+    in.onMouseMove({40, 30}, {4, 6});
+    in.setMouseScale({2.0f, -0.5f});
+    CHECK(in.mouseDelta() == vec2(8, -3));
+    CHECK(in.mousePosition() == vec2(40, 30));
+}
+
 TEST_CASE("axis combines two keys") {
     Input in;
     in.onKey(SDL_SCANCODE_D, true);

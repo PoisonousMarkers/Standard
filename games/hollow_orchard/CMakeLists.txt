@@ -2,7 +2,7 @@
 # README.md). The game is a library (everything but main) so tests and an editor build can
 # link it too.
 add_library(hollow_orchard_game STATIC
-  src/OrchardUi.h src/OrchardUi.cpp
+  src/OrchardUi.h src/OrchardUi.cpp src/OrchardMenu.cpp src/PlayerSettings.h src/PlayerSettings.cpp
   src/Calendar.h src/TreeSim.cpp src/TreeSim.h src/TreeMesh.cpp src/TreeMesh.h
   src/Orchard.h src/Orchard.cpp src/OrchardPlay.cpp src/OrchardBurr.cpp src/OrchardHints.cpp
   src/OrchardHud.cpp src/OrchardSave.cpp
@@ -26,7 +26,7 @@ add_custom_command(TARGET hollow_orchard POST_BUILD
 sd_add_selftest(hollow-orchard TARGET hollow_orchard ARGS --selftest --hidden TIMEOUT 900)
 
 if(SD_BUILD_TESTS)
-  add_executable(hollow_orchard_tests tests/test_treesim.cpp)
+  add_executable(hollow_orchard_tests tests/test_treesim.cpp tests/test_settings.cpp)
   target_link_libraries(hollow_orchard_tests PRIVATE hollow_orchard_game doctest::doctest)
   include(${doctest_SOURCE_DIR}/scripts/cmake/doctest.cmake)
   doctest_discover_tests(hollow_orchard_tests TEST_PREFIX "hollow orchard: " PROPERTIES LABELS unit ADD_LABELS 1)

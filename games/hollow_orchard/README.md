@@ -26,7 +26,7 @@ Assets are copied next to the binary as `bin/hollow_orchard_assets/`.
 
 WASD / left stick to walk, mouse to look, hold right mouse (LT) to lean in and study,
 1–3 or the wheel for hands, shears and can, left mouse to cut, pour or pick, E to use,
-J for the almanac, Esc to save and quit. F8 sleeps, F9 skips a season (testing).
+J for the almanac, Esc (Start) for the menu: settings, the title page, save and quit. F8 sleeps, F9 skips a season (testing).
 
 ## Layout
 
@@ -36,6 +36,8 @@ J for the almanac, Esc to save and quit. F8 sleeps, F9 skips a season (testing).
 - `src/Orchard.cpp` – the hill, the house, the walls, the Old Grove and the row
 - `src/OrchardPlay.cpp` – player, tools, days and nights, environment, audio, selftest
 - `src/OrchardBurr.cpp`, `OrchardHints.cpp`, `OrchardHud.cpp`, `OrchardSave.cpp`
+- `src/OrchardMenu.cpp` – the Esc menu and the settings page; `src/PlayerSettings.*` – what is
+  chosen there, kept in `settings.json` beside the save
 - `src/OrchardUi.*` – what the interface is made of: painted paper, wood and leather, the
   lettering, key caps and icons; `OrchardHud.cpp` arranges them into the HUD and the pages
 - `tools/ui/` – paints every picture in `assets/ui/` from SVG with Playwright's Chromium:

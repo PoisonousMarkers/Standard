@@ -29,6 +29,8 @@ public:
     void setTitle(const std::string& title);
     void setRelativeMouse(bool enabled); // hide cursor and report raw deltas (FPS-style)
     bool relativeMouse() const;
+    void setFullscreen(bool enabled); // borderless, at the desktop's resolution
+    bool fullscreen() const;
 
 private:
     SDL_Window* m_window = nullptr;

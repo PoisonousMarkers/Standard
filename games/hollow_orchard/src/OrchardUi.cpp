@@ -85,6 +85,19 @@ UiTheme OrchardUi::theme(SoundRef hover, SoundRef click) const {
         v->borderWidth = 0.0f;
         v->accent = color::hex(0x8a6a44, 0.55f);
     }
+    // Settings: a line of pencil filled in copper with an apple to drag, and leaf-green switches.
+    for (UiVisual* v : {&t.slider.normal, &t.slider.hover, &t.slider.pressed, &t.slider.focused, &t.slider.disabled}) {
+        v->background = color::hex(0x8a6a44, 0.35f);
+        v->accent = color::hex(0xb87333, 1.0f);
+        v->text = color::hex(0xa8312a, 1.0f);
+    }
+    for (UiVisual* v : {&t.toggle.normal, &t.toggle.hover, &t.toggle.pressed, &t.toggle.focused, &t.toggle.disabled}) {
+        v->background = vec4(0.0f);
+        v->border = color::hex(0xb39a78, 1.0f);
+        v->accent = color::hex(0x6f8a4a, 1.0f);
+        v->text = ink::kInk;
+    }
+    t.toggle.fontSize = 23.0f;
     return t;
 }
 
