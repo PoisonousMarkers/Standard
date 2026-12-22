@@ -44,20 +44,35 @@ public:
     // For the screen and for tests.
     struct Source { int id = 0; Sound kind = Sound::Winch; vec3 at{0.0f}; float left = 0.0f; };
     const std::vector<Source>& sources() const { return m_sources; }
-    struct Errand { int robot = 0; vec3 at{0.0f}; float time = 0.0f; };
+    struct Errand {
+        int robot = 0;
+        vec3 at{0.0f};
+        float time = 0.0f;
+        bool fight = false;      // to a long fight: goes on through the gunfire
+        vec3 mark{1.0e9f};       // where it was when it last got on,
+        float markYaw = 0.0f, nearest = 1.0e9f, still = 0.0f; // and how long ago that is
+    };
     const std::vector<Errand>& errands() const { return m_errands; }
 
 private:
+    const Noise* bellFor(const Robot& r) const; // the nearest one ringing that it hears
+    bool hearsShot(const Robot& r, const Noise& shot) const; // as gunfire
+    bool called(const Robot& r) const;
+    Errand* errandOf(int robot);
+    void send(int robot, const vec3& at, bool fight);
+    void stepFight(const Robots& robots, const Noise* shot, const std::function<bool(const Robot&)>& awake, float dt);
+    bool goesOn(RobotContext& c, const Robots& robots, Errand& e, float dt) const;
+
     const HearingTuning* m_t;
     bool m_rules = false;
-    std::vector<Noise> m_next, m_now;
+    std::vector<Noise> m_next, m_now; // m_now: also one for each of the sources
     std::vector<Source> m_sources;
     std::vector<vec3> m_broken; // nobody has been sent yet
     std::vector<Errand> m_errands;
     int m_nextId = 1;
     float m_fight = 0.0f, m_sinceShot = 1.0e9f;
     bool m_long = false;
-    int m_sent = 0;             // heavy ones, in this fight
+    std::vector<int> m_called;  // the heavy ones that this fight brought
     std::vector<int> m_brought; // by the shots of this step, when only the nearest come
 };
 
