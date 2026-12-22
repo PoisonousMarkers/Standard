@@ -48,15 +48,29 @@ int Mixer::findFreeSlot() const {
     return -1;
 }
 
+namespace {
+// An entity at a NaN position ends up here as a NaN gain or rate. A NaN rate would read outside
+// the sound, and one NaN sample stays in the reverb for good.
+MixerVoiceParams finite(MixerVoiceParams p) {
+    if (!std::isfinite(p.gainLeft)) p.gainLeft = 0.0f;
+    if (!std::isfinite(p.gainRight)) p.gainRight = 0.0f;
+    if (!std::isfinite(p.rate)) p.rate = 1.0f;
+    if (!std::isfinite(p.lowPassHz)) p.lowPassHz = 22000.0f;
+    if (!std::isfinite(p.reverbSend)) p.reverbSend = 0.0f;
+    return p;
+}
+} // namespace
+
 void Mixer::start(int slot, const float* samples, i64 frames, int channels, double startFrame,
-                  const MixerVoiceParams& params) {
+                  const MixerVoiceParams& requested) {
+    const MixerVoiceParams params = finite(requested);
     Slot& s = m_slots[static_cast<size_t>(slot)];
     s = Slot{};
     s.state = SlotState::Playing;
     s.data = samples;
     s.frames = frames;
     s.channels = channels == 2 ? 2 : 1;
-    s.position = std::clamp(startFrame, 0.0, static_cast<double>(std::max<i64>(frames - 1, 0)));
+    s.position = std::clamp(std::isfinite(startFrame) ? startFrame : 0.0, 0.0, static_cast<double>(std::max<i64>(frames - 1, 0)));
     s.target = params;
     s.rate = params.rate;
     s.lowPassA = dsp::lowPassCoefficient(params.lowPassHz, static_cast<float>(m_sampleRate));
@@ -70,7 +84,7 @@ void Mixer::start(int slot, const float* samples, i64 frames, int channels, doub
 
 void Mixer::setParams(int slot, const MixerVoiceParams& params) {
     Slot& s = m_slots[static_cast<size_t>(slot)];
-    if (s.state == SlotState::Playing) s.target = params;
+    if (s.state == SlotState::Playing) s.target = finite(params);
 }
 
 void Mixer::release(int slot) {

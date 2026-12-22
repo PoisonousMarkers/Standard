@@ -335,6 +335,7 @@ private:
     bool m_available = false;
     AudioConfig m_config;
     SDL_AudioDeviceID m_device = 0;
+    bool m_ownsSubsystem = false; // SDL_InitSubSystem succeeded, to be paired in the destructor
     SDL_AudioSpec m_deviceSpec{};
     SDL_AudioStream* m_stream = nullptr;
     std::unique_ptr<Mixer> m_mixer;

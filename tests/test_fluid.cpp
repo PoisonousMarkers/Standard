@@ -15,6 +15,7 @@
 #include "scripting/ScriptEngine.h"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <vector>
 
 using namespace sd;
@@ -1036,4 +1037,23 @@ TEST_CASE("fluid: Luau bindings") {
         water.splash(vec3(0, 0, 0))
         fluid.reset()
     )", "bare"));
+}
+
+TEST_CASE("fluid solver: particles that are nowhere are refused or dropped") {
+    FluidSolver solver;
+    const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
+    CHECK_FALSE(solver.add(vec3(nan), vec3(0.0f)));
+    CHECK_FALSE(solver.add(vec3(0.0f), vec3(0.0f, inf, 0.0f)));
+    CHECK(solver.count() == 0);
+    solver.addBox(AABB{vec3(-0.3f), vec3(0.3f)});
+    const size_t count = solver.count();
+    REQUIRE(count > 0);
+    solver.params.gravity = vec3(0.0f, nan, 0.0f); // breaks every particle in one step
+    solver.step(kDt, {});
+    solver.params.gravity = vec3(0.0f, -9.81f, 0.0f);
+    solver.step(kDt, {}); // used to stretch the grid without end
+    CHECK(solver.count() < count);
+    CHECK(solver.add(vec3(0.0f), vec3(0.0f)));
+    solver.step(kDt, {});
+    CHECK(solver.count() == 1);
 }

@@ -629,9 +629,12 @@ int l_worldCreate(lua_State* L) {
 
 Key checkKey(lua_State* L, int idx) {
     const char* name = luaL_checkstring(L, idx);
+    // SDL compares the name with every key's, and scripts ask several times a frame.
+    static std::unordered_map<std::string, Key> known;
+    if (auto it = known.find(name); it != known.end()) return it->second;
     const Key key = SDL_GetScancodeFromName(name);
     if (key == SDL_SCANCODE_UNKNOWN) luaL_error(L, "unknown key '%s'", name);
-    return key;
+    return known[name] = key;
 }
 
 int l_inputDown(lua_State* L) {
