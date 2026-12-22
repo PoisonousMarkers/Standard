@@ -13,6 +13,7 @@
 // OrchardBurr.cpp (the dog), OrchardHints.cpp (hint director), OrchardHud.cpp (HUD,
 // almanac, page turn), OrchardSave.cpp (the save file).
 #include "Calendar.h"
+#include "OrchardUi.h"
 #include "TreeSim.h"
 #include <Standard.h>
 #include <memory>
@@ -81,7 +82,6 @@ public:
     void fixedUpdate(float dt) override;
     void update(float dt) override;
     void render(Renderer& renderer, float alpha) override;
-    void renderOverlay(Renderer& renderer) override;
 
     // For tests and the self-test.
     Calendar& calendar() { return m_cal; }
@@ -160,7 +160,9 @@ private:
     void buildHud();
     void updateHud(float dt);
     void openAlmanac(bool open);
-    void showPage(std::string title, std::vector<std::string> lines);
+    void showPage(std::string title, std::vector<std::string> lines); // the morning page
+    UiPanel& openPage(float width);                       // an empty sheet of paper (m_page)...
+    void finishPage(UiPanel& page, const std::string& go); // ...closed by a button, then m_pageDone
     void showTitle(bool hasSave);
     void showNote();
 
@@ -272,17 +274,10 @@ private:
     std::shared_ptr<std::unordered_map<std::string, SoundRef>> m_sounds = std::make_shared<std::unordered_map<std::string, SoundRef>>();
 
     // HUD.
-    UiNode* m_hudTop = nullptr;
-    UiLabel* m_hudDate = nullptr;
-    UiLabel* m_hudLetters = nullptr;
-    UiLabel* m_hudPrompt = nullptr;
-    UiLabel* m_hudCaption = nullptr;
-    UiLabel* m_hudBasket = nullptr;
-    UiNode* m_belt = nullptr;
-    std::vector<UiLabel*> m_beltSlots;
+    OrchardUi m_art;
+    HudNodes m_hud;
     UiNode* m_page = nullptr;      // page turn / note / title
     UiNode* m_almanacPanel = nullptr;
-    UiLabel* m_almanacText = nullptr;
     std::string m_captionText;
     float m_captionTime = 0.0f;
     std::function<void()> m_pageDone;
