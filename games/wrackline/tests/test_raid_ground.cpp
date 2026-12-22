@@ -2,6 +2,7 @@
 // and that machines and player have somewhere to go when the tide comes.
 #include "LootFiles.h"
 #include "RaidGround.h"
+#include "Robots.h"
 #include "RaidSea.h"
 #include "TideGround.h"
 #include <cstdio>
@@ -291,6 +292,69 @@ TEST_CASE("raid ground: machines stand on their own mesh and can drive their who
     CHECK(at.size() == 9);
 }
 
+// The real ones, with nobody about.
+TEST_CASE("raid ground: the real machines drive their rounds, and up to the embankment when called there") {
+    Ground& g = ground();
+    std::mt19937 rng{7};
+    std::vector<FxEvent> fx;
+    RobotContext c;
+    c.world = &g.world, c.physics = &g.physics, c.nav = &g.nav, c.wideNav = &g.wide, c.art = &g.art, c.tuning = &g.tuning, c.fx = &fx, c.rng = &rng;
+    c.hurtPlayer = [](float, const vec3&) { FAIL_CHECK("somebody was hurt"); };
+    c.player.feet = c.playerThen.feet = {0, 8, 26};
+    std::vector<std::unique_ptr<Robot>> robots;
+    for (const Post& p : g.field.posts) robots.push_back(std::make_unique<Robot>(c, static_cast<int>(robots.size()) + 1, p.kind, p.at.position, p.at.yaw, p.home, p.route));
+    std::vector<std::vector<bool>> seen;
+    for (const Post& p : g.field.posts) seen.emplace_back(p.route.size(), false);
+    const auto run = [&](float seconds, const std::function<void()>& each) {
+        for (float t = 0.0f; t < seconds; t += kDt) {
+            for (auto& r : robots) r->step(c, kDt);
+            fx.clear();
+            g.physics.step(kDt);
+            c.time += kDt;
+            each();
+        }
+    };
+    run(260.0f, [&] {
+        for (size_t i = 0; i < robots.size(); ++i) {
+            const Post& p = g.field.posts[i];
+            for (size_t k = 0; k < p.route.size(); ++k)
+                if (glm::length(robots[i]->position() - p.route[k]) < 2.0f) seen[i][k] = true;
+        }
+    });
+    for (size_t i = 0; i < robots.size(); ++i) {
+        const Post& p = g.field.posts[i];
+        CAPTURE(p.id);
+        CHECK(robots[i]->mood() == Mood::Working);
+        CHECK(p.home.contains(robots[i]->position()));
+        for (size_t k = 0; k < p.route.size(); ++k) {
+            CAPTURE(k);
+            CHECK(seen[i][k]);
+        }
+    }
+    // Something up there that wants looking at. A Locker does not listen; it has the Drover's mesh.
+    std::vector<float> nearest(robots.size(), 1.0e9f);
+    const auto up = [&](size_t i) {
+        const float at = g.field.posts[i].home.centre().z;
+        return vec3(39.5f, RaidGround::height(39.5f, at), at);
+    };
+    run(60.0f, [&] {
+        for (size_t i = 0; i < robots.size(); ++i) {
+            if (!robots[i]->hears() || g.field.posts[i].kind == RobotKind::Lark) continue;
+            robots[i]->attend(c, up(i));
+            nearest[i] = std::min(nearest[i], glm::length(robots[i]->position() - up(i)));
+        }
+    });
+    for (size_t i = 0; i < robots.size(); ++i) {
+        if (!robots[i]->hears() || g.field.posts[i].kind == RobotKind::Lark) continue;
+        CAPTURE(g.field.posts[i].id);
+        CHECK(nearest[i] < 8.0f); // a Bulwark stops at 7
+        CHECK(robots[i]->position().y > RaidGround::height(0, robots[i]->position().z) + 3.0f);
+    }
+    for (auto& r : robots) r->remove(c);
+    g.world.flushDestroyed(); // the other cases use this ground too
+    g.physics.sync();
+}
+
 TEST_CASE("raid ground: crates and cables stand free, near a machine's way and not in it") {
     Ground& g = ground();
     REQUIRE(g.field.distractions.size() >= 6);
@@ -390,7 +454,18 @@ TEST_CASE("raid ground: what is meant to be climbed can be climbed") {
     }
 }
 
-// Everything the player can get to he can leave: a mesh for somebody who climbs, and no ground that is cut off from it.
+// Whatever you can get to you can leave: a mesh for somebody who climbs, and no ground that is cut off from it.
+TEST_CASE("raid ground: walking off the embankment does not hurt") {
+    Ground& g = ground();
+    for (size_t i = 1; i < RaidGround::sites().size(); ++i) {
+        const float z = RaidGround::sites()[i].middle() - 21.0f; // past the ramp and the blocks to climb
+        CAPTURE(z);
+        Walker w(g, {38.0f, RaidGround::height(38.0f, z), z});
+        CHECK(w.to({33.0f, RaidGround::height(33.0f, z), z}));
+        CHECK(w.health == 100.0f);
+    }
+}
+
 TEST_CASE("raid ground: there is no hole to get stuck in") {
     Ground& g = ground();
     Navigation climber(g.world, g.physics);
