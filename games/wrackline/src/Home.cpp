@@ -8,7 +8,7 @@
 namespace wl {
 
 namespace {
-constexpr int kHomeVersion = 1;
+constexpr int kHomeVersion = 1, kMostRaids = 1000000000;
 void unmark(Stack& s) { s.own = s.free = 0; }
 } // namespace
 
@@ -254,7 +254,7 @@ Pack Home::setOut() {
     pack.mark();
     Pack p = pack;
     m_last = m_out = p.all();
-    ++m_raid;
+    m_raid = m_raid < kMostRaids ? m_raid + 1 : 1;
     m_isOut = true;
     pack.clear();
     fit();
@@ -307,32 +307,36 @@ bool Home::load(const Json& j, std::string* error) {
             const Things ready = thingsFrom(j.at("ready"), m_data, lost);
             read.m_last = thingsFrom(j.at("last"), m_data, lost);
             read.m_out = thingsFrom(j.at("with"), m_data, lost);
-            read.m_raid = j.at("raid").get<int>();
+            read.m_raid = wholeNumber(j.at("raid"), 0, kMostRaids, "the raid has an odd number");
             read.m_isOut = j.at("out").get<bool>();
-            if (read.m_raid < 0) throw std::runtime_error("the raid has an odd number");
             for (const Thing& t : read.pack.put(m_data, ready)) read.giveBack(t.stack);
         } catch (const std::exception& e) {
             if (error) *error = std::string("the storage could not be read: ") + e.what();
             return false;
         }
     if (lost > 0) SD_WARN("home: {} saved stacks or parts are of items that no longer exist, and were left out", lost);
-    storage = std::move(read.storage);
-    pack = std::move(read.pack);
-    m_last = std::move(read.m_last);
-    m_out = std::move(read.m_out);
-    m_raid = read.m_raid;
-    m_isOut = read.m_isOut;
+    become(read);
     fit();
     return true;
+}
+
+void Home::become(const Home& other) {
+    storage = other.storage;
+    pack = other.pack;
+    m_last = other.m_last;
+    m_out = other.m_out;
+    m_raid = other.m_raid;
+    m_isOut = other.m_isOut;
 }
 
 // --- The file ---------------------------------------------------------------------------------
 
 void HomeFile::add(Home& home) {
-    add({"home", [&home] { return home.save(); }, [&home](const Json& j, std::string* error) { return home.load(j, error); }});
+    add({"home", [&home] { return home.save(); }, [&home](const Json& j, std::string* error) { return home.load(j, error); },
+         [&home] { return [&home, was = home] { home.become(was); }; }});
 }
 
-bool HomeFile::exists() const { return m_saves.exists(m_slot); }
+bool HomeFile::exists() const { return m_saves.exists(m_slot) || m_saves.hasBackup(m_slot); }
 
 bool HomeFile::save(std::string* error) {
     if (m_locked) {
@@ -345,14 +349,15 @@ bool HomeFile::save(std::string* error) {
     d.game["sections"] = std::move(all);
     d.meta.summary = "High Staithe";
     d.meta.dataOnly = true;
+    d.meta.gameVersion = m_saves.gameVersion(); // write() leaves that to us
     const SaveResult r = m_saves.write(m_slot, std::move(d));
     if (!r && error) *error = r.error;
     return r.ok();
 }
 
 bool HomeFile::give(const Json& all, std::string* error) {
-    std::vector<Json> before;
-    for (const Section& s : m_sections) before.push_back(s.save());
+    std::vector<std::function<void()>> back;
+    for (const Section& s : m_sections) back.push_back(s.hold ? s.hold() : [&s, was = s.save()] { s.load(was, nullptr); });
     for (size_t i = 0; i < m_sections.size(); ++i) {
         const Section& s = m_sections[i];
         std::string why;
@@ -364,7 +369,7 @@ bool HomeFile::give(const Json& all, std::string* error) {
             why = e.what();
         }
         if (ok) continue;
-        for (size_t k = 0; k <= i; ++k) m_sections[k].load(before[k], nullptr);
+        for (size_t k = 0; k < i; ++k) back[k](); // this one has changed nothing
         if (error) *error = s.name + ": " + why;
         return false;
     }

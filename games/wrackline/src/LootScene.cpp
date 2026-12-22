@@ -1,4 +1,5 @@
 #include "LootScene.h"
+#include "StorageScene.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_video.h>
 #include <algorithm>
@@ -23,6 +24,11 @@ void LootScene::onEnter() {
     m_screen.setLeft([this] { return m_hadFocus && (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) == 0; });
     m_lootHud.build(*this);
     m_loot->start(m_lootOptions.seed, {{"yard", vec3(0.0f)}});
+    if (m_lootOptions.trip) {
+        m_loot->pack = m_lootOptions.trip->pack;
+        m_loot->pack.fit(m_data);
+        m_notice = "F10  go home with all you have.   Go down, and only the dry pouch comes home.";
+    }
     for (const char* file : {"data/items.json", "data/loot.json"})
         m_lootWatches.push_back(app().assetWatcher().watch(file, [this, file] {
             LootData next;
@@ -164,9 +170,18 @@ void LootScene::update(float dt) {
     Input& in = app().input();
     const bool playing = !m_mainMenu.visible();
     if (m_screen.visible() && in.pressed(SDL_SCANCODE_F5)) closePack();
+    // Once down it stays so, also when the area is started over meanwhile.
+    m_down |= m_lootOptions.trip && !m_sim->alive();
     YardScene::update(dt);
     if (m_screen.visible() && (menuOpen() || !m_sim->alive())) closePack();
     if (playing && !menuOpen()) {
+        const bool trip = m_lootOptions.trip != nullptr;
+        if (trip && !m_down && in.pressed(SDL_SCANCODE_F10)) endTrip(true);
+        // Saving in the middle would let you go out once and come home twice.
+        if (trip && (in.pressed(SDL_SCANCODE_F6) || in.pressed(SDL_SCANCODE_F7) || in.pressed(SDL_SCANCODE_F8))) {
+            m_notice = "Not while you are out from home";
+            for (const Key k : {SDL_SCANCODE_F6, SDL_SCANCODE_F7, SDL_SCANCODE_F8}) in.consumePress(k);
+        }
         if (in.pressed(SDL_SCANCODE_F6)) {
             const SaveResult r = app().saves().save(kSlot, *this, "Loot test", {.world = false, .thumbnail = false});
             m_notice = r ? "Loot saved" : "Not saved: " + r.error;
@@ -178,6 +193,10 @@ void LootScene::update(float dt) {
         }
         if (in.pressed(SDL_SCANCODE_F8)) newRaid(m_loot->seed() + 1);
         if (in.pressed(SDL_SCANCODE_F9)) fakeWreck();
+    }
+    if (m_down) {
+        m_downFor += dt;
+        if (m_downFor > 1.5f) endTrip(false);
     }
     if (m_screen.visible()) m_screen.update(in, {m_sim->motor().carried(), m_sim->motor().loadFactor()}, dt);
     // The pack shows a refusal itself; otherwise it goes where the game's own notices go.
@@ -207,6 +226,19 @@ void LootScene::hud() {
         else s.prompt = std::string(pad ? "Hold X   " : "E   ") + c.name;
     }
     m_lootHud.update(s);
+}
+
+void LootScene::endTrip(bool gotOut) {
+    Trip& trip = *m_lootOptions.trip;
+    if (m_tripOver) return;
+    m_tripOver = true;
+    trip.gotOut = gotOut;
+    trip.home = m_loot->pack.takeHome(gotOut ? Keep::All : Keep::Pouch);
+    LootOptions next = m_lootOptions;
+    next.trip = nullptr;
+    ++next.part;
+    ++next.seed; // other cases next time
+    app().setScene(std::make_unique<StorageScene>(m_options, next, m_lootOptions.trip));
 }
 
 void LootScene::newRaid(u64 seed) {
@@ -251,6 +283,19 @@ void LootScene::stageLoot() {
         for (const Stack& s : things) m_loot->pack.bag.add(m_data, s.item, s.count);
     };
     const int n = m_lootOptions.shot;
+    if (n == 7) { // with a kit on
+        Pack& p = m_loot->pack;
+        p.worn = true;
+        p.kit.slots[Pack::kGuns] = {.item = "halyard", .count = 1, .own = 1, .mods = {"halyard_barrel_long", "halyard_sight_open"}, .rounds = 28};
+        p.kit.slots[Pack::kGuns + 1] = {"bodkin", 1, 0, 1};
+        p.kit.slots[Pack::kQuick] = {"bandage", 2, 2};
+        p.kit.slots[Pack::kPack] = {"pack", 1, 1};
+        p.fit(m_data);
+        give({{"halyard_round", 60}, {"shell_plate", 2}, {"copper_cable", 3}, {"medicine", 2}});
+        p.pouch.add(m_data, "hatch_key", 1);
+        openPack(-1);
+        return;
+    }
     standAt(m_loot->cases().front(), n == 1 ? 3.2f : 1.1f);
     if (n >= 3) give({{"shell_plate", 2}, {"copper_cable", 4}, {"bolts", 7}, {"halyard_sight_open", 1}, {"medicine", 3}, {"tinned_food", 4}});
     if (n >= 3) m_loot->moveAny({Loot::Where::Pack, 4}, Loot::Where::Pouch, 3, -1);
@@ -271,8 +316,43 @@ void LootScene::stageLoot() {
 
 // --- Self-test ------------------------------------------------------------------------------
 
+// The yard's share of the storage's self-test, see StorageScene.
+void LootScene::tripSelftest() {
+    const auto check = [&](bool ok, const char* what) {
+        if (ok) SD_INFO("selftest: ok      {}", what);
+        else SD_ERROR("selftest: FAILED  {}", what);
+        if (!ok) ++m_lootOptions.failures;
+    };
+    const int t = m_step++;
+    const bool out = m_lootOptions.part == 1; // or else go down
+    Pack& pack = m_loot->pack;
+    if (t == 10) {
+        const Stack& gun = pack.kit.slots[Pack::kGuns];
+        check(!gun.empty() && gun.own == 1, out ? "the gun came along, as your own" : "and again");
+        check(std::abs(m_sim->motor().carried() - pack.load(m_data)) < 0.01f, "your legs carry what you took");
+        check(pack.bag.add(m_data, "wheel_motor", 1) == 1 && pack.bag.slots[0].found() == 1, "a thing from the yard counts as found");
+        pack.pouch.add(m_data, "medicine", 2);
+    }
+    SDL_Event e{};
+    e.type = t == 20 ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+    e.key.scancode = SDL_SCANCODE_F10;
+    e.key.down = t == 20;
+    if (out && (t == 20 || t == 24)) SDL_PushEvent(&e);
+    if (!out && t == 20) m_sim->setHealth(0.0f);
+    if (!out && (t == 40 || t == 44)) { // too late to go home
+        e.type = t == 40 ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+        e.key.down = t == 40;
+        SDL_PushEvent(&e);
+    }
+    if (t == 400) {
+        check(false, "the way home");
+        app().quit(g_exitCode = 1);
+    }
+}
+
 // Real keys on the real scene, as in YardScene.
 void LootScene::selftestStep() {
+    if (m_lootOptions.trip) return tripSelftest();
     auto press = [](SDL_Scancode key, bool down) {
         SDL_Event e{};
         e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;

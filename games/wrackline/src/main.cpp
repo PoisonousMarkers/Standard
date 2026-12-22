@@ -16,7 +16,9 @@
 //   --size W H                  window size
 //   --panel                     start with the slider panel open (F1 opens it too)
 //   --loot [--seed N]           the yard with supply cases, things to pick up and the pack (LootScene.h)
-//   --loot-shot N               a staged moment of that for screenshots, 1..6
+//   --loot-shot N               a staged moment of that for screenshots, 1..7
+//   --storage                   what you own at home, what you take along, and the way out to the yard and back (StorageScene.h)
+//   --storage-shot N            a staged moment of that for screenshots, 1..3
 //   --selftest                  presses real keys on the real scene; exits 0 / 1
 // Plus the engine's own options (--frames, --capture, --hidden, --novsync ...).
 #include "FitScene.h"
@@ -25,6 +27,7 @@
 #include "RaidScene.h"
 #include "ReelScene.h"
 #include "SessionLog.h"
+#include "StorageScene.h"
 #include "TideScene.h"
 #include "YardScene.h"
 #if WL_TUNING_PANEL
@@ -72,7 +75,7 @@ int main(int argc, char** argv) {
     wl::Options opt;
     wl::LootOptions loot;
     [[maybe_unused]] bool openPanel = false;
-    bool tide = false, raid = false;
+    bool tide = false, raid = false, storage = false;
     wl::TideOptions tideOptions;
     int fit = 0, locker = 0, steps = 0, raidShot = 0;
     bool outlines = false;
@@ -103,6 +106,8 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--loot")) loot.on = true;
         else if (!std::strcmp(a, "--seed") && more) loot.seed = std::strtoull(argv[++i], nullptr, 10);
         else if (!std::strcmp(a, "--loot-shot") && more) loot.on = true, loot.shot = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--storage")) storage = true;
+        else if (!std::strcmp(a, "--storage-shot") && more) storage = true, loot.storageShot = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--fit") && more) fit = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--locker") && more) locker = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--steps") && more) steps = std::atoi(argv[++i]);
@@ -124,9 +129,9 @@ int main(int argc, char** argv) {
         }
     }
     // Counted frames last a sixtieth of a second each, however slow they are drawn. The reel and the self-test end by themselves.
-    if (!reel.empty() || (loot.on && opt.selftest)) cfg.maxFrames = 1 << 30;
+    if (!reel.empty() || ((loot.on || storage) && opt.selftest)) cfg.maxFrames = 1 << 30;
     if (loot.on && opt.area < 0) opt.area = 0;   // straight into the yard
-    if (loot.on && loot.shot > 0) opt.shot = 0; // as for any screenshot: the same every time, and no mouse
+    if ((loot.on && loot.shot > 0) || loot.storageShot > 0) opt.shot = 0; // as for any screenshot: the same every time, and no mouse
     cfg.assetsFolder = "wrackline_assets"; // bin/ is shared by every app
     cfg.orgName = "Standard";
     cfg.appName = opt.selftest ? "Wrackline-selftest" : "Wrackline";
@@ -156,6 +161,7 @@ int main(int argc, char** argv) {
         else if (!reel.empty()) app.setScene(std::make_unique<wl::ReelScene>(reel, reelOld, reelSide));
         else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
         else if (raid) app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{opt.selftest, raidShot}));
+        else if (storage) app.setScene(std::make_unique<wl::StorageScene>(opt, loot));
         else if (loot.on) app.setScene(std::make_unique<wl::LootScene>(opt, loot));
         else app.setScene(std::make_unique<wl::YardScene>(opt));
 #if WL_TUNING_PANEL

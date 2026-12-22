@@ -65,6 +65,8 @@ public:
     std::string notice; // one line for the screen
 
 private:
+    friend class HomeFile;
+    void become(const Home& other); // what is owned and out, not the data
     int limit() const { return m_data.rules.storageSlots > 0 ? m_data.rules.storageSlots + moreRoom : 0; } // 0: none
     int store(Stack& s);          // up to the limit
     int toStorage(const Slot& from, int count);
@@ -83,7 +85,10 @@ public:
     struct Section {
         std::string name;
         std::function<Json()> save;
-        std::function<bool(const Json&, std::string*)> load; // null: a new game. False: it can't be read
+        std::function<bool(const Json&, std::string*)> load; // null: a new game. False: it can't be read, and nothing has changed
+        // Gives what puts everything back as it is now, for when a later section can't be read. Without it that is
+        // done with `save` and `load`, which leaves out items the data no longer has.
+        std::function<std::function<void()>()> hold = {};
     };
     explicit HomeFile(SaveSystem& saves, std::string slot = "home") : m_saves(saves), m_slot(std::move(slot)) {}
     void add(Section s) { m_sections.push_back(std::move(s)); }
