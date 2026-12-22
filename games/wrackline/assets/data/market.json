@@ -21,7 +21,7 @@
 
   // Of one. What is not in this list is neither bought nor sold; ledger pages are the story's.
   "worth": {
-    "bolts": 2, "wiring": 3, "copper_cable": 5, "ceramic_plate": 6, "shell_plate": 6,
+    "bolts": 2, "wiring": 3, "copper_cable": 5, "ceramic_plate": 24, "shell_plate": 6,
     "camera_glass": 14, "fan_motor": 14, "pump_valve": 14, "battery": 16, "pulse_emitter": 18, "wheel_motor": 20,
     "rocket_motor": 20, "gun_coil": 24, "gun_barrels": 26, "beam_emitter": 200,
     "power_cell": 45, "capacitor_bank": 70, "master_cell": 250,
@@ -32,8 +32,8 @@
     "scupper_barrel_choke": 90, "scupper_barrel_short": 80, "scupper_magazine_slug": 110, "scupper_magazine_large": 80,
     "scupper_stock_heavy": 80, "scupper_stock_folding": 80,
     "bodkin_barrel_long": 70, "bodkin_barrel_muffled": 80, "bodkin_magazine_long": 60, "bodkin_magazine_breaker": 70,
-    "bodkin": 60, "scupper": 220, "halyard": 300, "sprat": 340, "longshore": 480, "donkey": 700, "line_gun": 260,
-    "pack": 90, "big_pack": 200, "vest_50": 160, "vest_75": 320, "quiet_boots": 180,
+    "bodkin": 60, "scupper": 180, "halyard": 300, "sprat": 340, "longshore": 480, "donkey": 700, "line_gun": 260,
+    "pack": 70, "big_pack": 200, "vest_50": 160, "vest_75": 320, "quiet_boots": 180,
     "bodkin_round": 1, "scupper_round": 2, "halyard_round": 2, "sprat_round": 1, "longshore_round": 4, "donkey_round": 2,
     "bandage": 12, "stim": 18, "decoy_bell": 30, "fog_pot": 30, "limpet_charge": 45, "hatch_key": 160
   },
