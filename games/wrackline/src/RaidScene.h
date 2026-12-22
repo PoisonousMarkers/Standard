@@ -10,7 +10,7 @@ namespace wl {
 
 struct RaidOptions {
     bool selftest = false;
-    int shot = 0; // a staged moment for screenshots, 1..12; nothing is read or saved
+    int shot = 0; // a staged moment for screenshots, 1..12, or 13..19 for a site from above; nothing is read or saved
 };
 
 class RaidScene : public Scene {

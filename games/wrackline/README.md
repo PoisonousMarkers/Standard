@@ -165,9 +165,10 @@ limits, the cases' places and what is in them in `assets/data/loot.json`; both a
 
 ## A raid on the grey ground
 
-`wrackline --raid` starts a raid instead of the yard: seven grey steps down from the shore, at the heights of
-the design's seven sites, with the tide of board 02 over them and all four ways out. It is a test ground, not the
-map. Nothing can be shot here yet. It keeps its own files, apart from the yard's.
+`wrackline --raid` starts a raid instead of the yard: the design's seven sites in grey boxes, 90 m wide and 45 to
+55 m deep each, going down from the shore, with the tide of board 02 over them and all four ways out. A higher road
+runs along the right-hand wall, with a ramp from each site, so that machines get out of the water. It is a test
+ground, not the map. Nothing can be shot here yet. It keeps its own files, apart from the yard's.
 
 | | Keyboard | Gamepad |
 |---|---|---|
@@ -181,7 +182,10 @@ Every number is in `assets/data/raid.json`, with the defaults in `src/RaidRules.
 - `RaidParts`: what it needs from others, as interfaces: `RaidTide`, `Carried` (the pack) and `RaidPart`
   (anything that has to be saved). `StandInTide` and `StandInPack` fill them for now.
 - `RaidSave`: the profile and the checkpoint, in one file. `RaidSim`: all of it with a body on `RaidGround`.
-- `RaidScene`, `RaidHud`: devices, picture and pages. `--raid-shot N` (1 to 12) shows a staged moment.
+- `RaidScene`, `RaidHud`: devices, picture and pages. `--raid-shot N` (1 to 12) shows a staged moment,
+  13 to 19 the seven sites from above.
+- `RaidGround`: the boxes, both navmeshes, the machines' posts, the places for cases (`raid_...` in `loot.json`) and
+  what lies about. `RaidSea`: `RealTide`, the tide of `Tide.h` stretched over a raid's own phases.
 
 ### What saving still needs from the rest of the game
 

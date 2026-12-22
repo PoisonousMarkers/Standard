@@ -300,7 +300,7 @@ TEST_CASE("raid difficulty: it scales what hurts you and how soon you are notice
         REQUIRE(was.size() == is.size());
         int hurts = 0, notices = 0;
         for (size_t s = 0; s < was.size(); ++s)
-            for (const Field& f : was[s].info->fields) {
+            for (const sd::Field& f : was[s].info->fields) {
                 if (f.type != FieldType::Float) continue;
                 // By name, so an attack that somebody adds and forgets here fails this test.
                 const bool hurt = ((was[s].name == "Robots" || was[s].name == "Locker") && isIn(f.name, "Damage")) || f.name == "Fall Damage";

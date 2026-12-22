@@ -53,7 +53,46 @@
     "lightship": {"name": "Marigold lightship", "kinds": {"scrap": 2, "part": 2, "goods": 4}, "places": []},
     "pumphouse": {"name": "Pumphouse Nine", "kinds": {"scrap": 3, "part": 4}, "places": []},
     "ponds":     {"name": "Settling Ponds", "kinds": {"scrap": 2, "part": 2, "goods": 5}, "places": []},
-    "outfall":   {"name": "Outfall", "kinds": {"scrap": 2, "part": 5, "plan": 2}, "places": []}
+    "outfall":   {"name": "Outfall", "kinds": {"scrap": 2, "part": 5, "plan": 2}, "places": []},
+
+    // The same seven sites on the grey raid ground (RaidGround.cpp), which is far smaller than the layouts above,
+    // so it has places and numbers of cases of its own ("cases": fewest and most, instead of the 3 to 5 in "rules").
+    // "kinds" are those of the site above. x and z from the site's middle. PLACEHOLDERS, all of them.
+    "raid_causeway": {
+      "name": "Causeway", "cases": [1, 2],
+      "kinds": {"scrap": 3, "part": 1, "goods": 3},
+      "places": [[8, 0, -5.5, 0], [-26, 0, -12, 90], [-9.8, 0, -21.8, 0], [23, 0, -21.3, 0], [-43.5, 0, 2, -90]]
+    },
+    "raid_lightship": {
+      "name": "Marigold lightship", "cases": [1, 3],
+      "kinds": {"scrap": 2, "part": 2, "goods": 4},
+      "places": [[-26.5, 0, 3.5, -90], [2, 0, -3.5, 180], [-7, 3.5, 3, 0], [-30.5, 0, -23, 180], [13.8, 0, 13.8, 0], [-5, 0, -19.4, 0]]
+    },
+    "raid_pumphouse": {
+      "name": "Pumphouse Nine", "cases": [1, 3],
+      "kinds": {"scrap": 3, "part": 4},
+      "places": [[7.8, 0, 1.5, 0], [-9.8, 0, -12.5, -90], [-18, 0, 12.5, 0], [-43.5, 0, 6, -90], [17.5, 0, -19, 180], [12.5, 0, 21.5, 180]]
+    },
+    "raid_ponds": {
+      "name": "Settling Ponds", "cases": [1, 3],
+      "kinds": {"scrap": 2, "part": 2, "goods": 5},
+      "places": [[-15, 0, 18, 0], [7, 0, 18, 0], [-28, 0, -19, 180], [-5, 0, -19, 180], [21.6, 0, -8, 90], [-42.5, 0, -17, 0]]
+    },
+    "raid_cable_halls": {
+      "name": "Cable Halls", "cases": [1, 3],
+      "kinds": {"scrap": 4, "part": 4, "power": 2},
+      "places": [[-12.5, 0, 17, -90], [12.8, 0, 3.5, 90], [10.4, 0, -21, 90], [-4, 0, -21.8, 180], [22.5, 0, -6, 0], [-43, 0, 8, -90], [-22.5, 0, -17.5, 180]]
+    },
+    "raid_keelyard": {
+      "name": "Keelyard", "cases": [2, 3],
+      "kinds": {"scrap": 3, "part": 5, "power": 2, "plan": 1},
+      "places": [[-42.6, 0, -22, -90], [-10, 0, -2, 90], [6, 0, 12, -90], [-2, 0, 14.6, 180], [22, 0, -20.5, 0], [-43, 0, 1, -90], [22, 0, 22, 180]]
+    },
+    "raid_outfall": {
+      "name": "Outfall", "cases": [2, 3],
+      "kinds": {"scrap": 2, "part": 5, "plan": 2},
+      "places": [[-28, 0, -24, 180], [-9, 0, -24, 180], [4, 0, -24, 180], [14, 0, -24, 180], [-43.6, 0, -9, -90], [25, 0, 0, 90]]
+    }
   },
 
   // What board 03 says you take from each machine. The chances are PLACEHOLDERS.

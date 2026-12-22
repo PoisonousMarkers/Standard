@@ -70,7 +70,7 @@ std::string where(float z) {
 // As YardScene::look(), with the reflections taken over the ground.
 void RaidScene::look() {
     camera.nearPlane = 0.05f;
-    camera.farPlane = 400.0f;
+    camera.farPlane = 600.0f;
     Environment& e = environment;
     e.sky = e.sun = e.sunShadows = true;
     e.sunDirection = glm::normalize(vec3(-0.45f, -0.72f, -0.38f));
@@ -483,7 +483,7 @@ void RaidScene::buildProps() {
     sea.look.foam = 0.0f;
     world().add<WaterVolume>(m_water, sea);
 
-    Prop cable = prop({13.0f, kCable, 0.5f * (shore + barrage)});
+    Prop cable = prop({RaidGround::kSkips, kCable, 0.5f * (shore + barrage)});
     piece(cable, cube, {}, {0.08f, 0.08f, shore - barrage}, kDark);
 
     for (const ExitPlace& e : map.exits) {
@@ -655,6 +655,13 @@ void RaidScene::draw(float alpha, float dt) {
     p.cameraDistance = glm::length(c.eye - c.pivot);
     p.fadeDistance = m_tuning.camera.fadeDistance;
     m_player.pose(p, dt);
+    if (m_options.shot >= 13 && m_options.shot <= 19) { // a site from above
+        const RaidSite& s = RaidGround::sites()[static_cast<size_t>(m_options.shot - 13)];
+        camera.position = {-20.0f, s.height + 30.0f, s.from + 22.0f};
+        camera.fovY = math::radians(70.0f);
+        camera.lookAt({0.0f, s.height, s.middle() + 4.0f});
+        m_hud.setVisible(false);
+    }
 }
 
 void RaidScene::updateHud(float dt) {
@@ -672,7 +679,7 @@ void RaidScene::updateHud(float dt) {
     s.phase = std::string(phaseName(raid.phase())) + ", clock " + clockText(raid.seconds()) + " of " + clockText(static_cast<double>(raid.times().length));
     s.hurry = raid.phase() == Phase::LastWater;
 
-    const float ground = RaidGround::height(feet.z), water = raid.water();
+    const float ground = RaidGround::height(feet.x, feet.z), water = raid.water();
     s.place = where(feet.z);
     s.water = "Water " + metres(water) + (raid.phase() == Phase::Ebb ? ", falling" : raid.phase() == Phase::Slack ? ", at its lowest" : ", rising") + "; ground " + metres(ground);
     const double floods = raid.untilFlooded(ground);
@@ -739,12 +746,12 @@ void RaidScene::stage() {
         return;
     case 2: // at the gate at the start
         setOut(RaidSim::Kit::Free);
-        stand({-11.5f, 5.0f, -8.5f}, west - 0.12f, -0.02f);
+        stand({-36.5f, 5.0f, -16.5f}, west - 0.12f, -0.02f);
         break;
     case 3: // down the ground at slack water
         setOut(RaidSim::Kit::Free);
         m_sim->skipAhead(400.0f);
-        stand({0.0f, 5.0f, -22.0f}, 0.0f, -0.12f);
+        stand({-2.0f, 5.0f, -46.0f}, 0.0f, -0.08f);
         break;
     case 4: { // the skip is here
         const ExitPlace& p = map.exits[exit("Skip, lightship")];
@@ -806,6 +813,10 @@ void RaidScene::stage() {
         m_profile.pack = old;
         openStart();
         return;
+    case 13: case 14: case 15: case 16: case 17: case 18: case 19: // the seven sites from above, dry; see draw()
+        setOut(RaidSim::Kit::Free);
+        m_sim->skipAhead(400.0f);
+        break;
     default: // 12: as much on the screen as there can be
         m_profile.pack = old;
         setOut(RaidSim::Kit::Own);

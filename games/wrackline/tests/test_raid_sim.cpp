@@ -47,7 +47,7 @@ struct Play {
         return done();
     }
     // Turns that way, keeps forward pressed and lets go when it is there. Walks and swims.
-    bool go(float x, float z, float near = 0.3f, float limit = 60.0f) {
+    bool go(float x, float z, float near = 0.3f, float limit = 120.0f) {
         const auto off = [&] { return vec2(x - feet().x, z - feet().z); };
         in.move = {0, 1};
         const bool there = until(
@@ -73,8 +73,13 @@ struct Play {
     const RaidResult& result() const { return sim.raid()->result(); }
 };
 
-// Down the left side, past the cover, to a place on it.
-bool downTo(Play& p, float z) { return p.go(-15.0f, -30.0f) && p.go(-15.0f, z); }
+// Down one of the two lanes that are free of cover, to a place in it.
+bool downLeft(Play& p, float z) { return p.go(-36.0f, -12.0f) && p.go(-36.0f, z); }
+bool downRight(Play& p, float z) { return p.go(28.0f, -12.0f) && p.go(28.0f, z); }
+// From the start to the lightship's skip, to the radio valve, and to the swimmers' way to the Pumphouse's buoy.
+bool toSkip(Play& p) { return downRight(p, -83.0f) && p.go(20.0f, -83.0f); }
+bool toValve(Play& p) { return downRight(p, -89.5f); }
+bool toBuoy(Play& p) { return p.go(-36.0f, -146.5f, 0.5f) && p.go(-26.0f, -146.5f, 0.5f); }
 
 struct TempDir {
     std::filesystem::path path = std::filesystem::temp_directory_path() / "wrackline_test_raid_sim";
@@ -180,8 +185,8 @@ void die(Play& p) {
 }
 // Straight to the gate from the start: a raid with nothing in it.
 void leaveByGate(Play& p) {
-    p.go(-17.5f, -10.0f);
-    p.go(-17.5f, -6.0f);
+    p.go(-42.5f, -10.0f);
+    p.go(-42.5f, -14.0f);
     REQUIRE_FALSE(p.sim.running());
     REQUIRE(p.result().how == RaidEnd::Left);
 }
@@ -194,8 +199,7 @@ TEST_CASE("resumed after a walk with something found, everything goes on the sam
     Play a;
     RaidProfile p;
     a.sim.begin(p, RaidSim::Kit::Free, 11);
-    REQUIRE(a.go(6, -31));
-    REQUIRE(a.go(6, -45, 1.0f));
+    REQUIRE(toValve(a));
     a.step(true); // the radio valve
     REQUIRE(a.sim.taken(0));
     a.rest();
@@ -208,11 +212,10 @@ TEST_CASE("resumed while the skip is on its way, it comes when it would have and
     RaidProfile p = owning({{"scupper", 1, From::Own, false}});
     a.sim.begin(p, RaidSim::Kit::Own, 12);
     a.clock(300);
-    REQUIRE(a.go(13, -30));
-    REQUIRE(a.go(13, -41));
+    REQUIRE(toSkip(a));
     a.step(true);
     REQUIRE(a.has(RaidFx::SkipCalled));
-    REQUIRE(a.go(13, -36, 0.2f));
+    REQUIRE(a.go(20, -78, 0.2f));
     a.rest();
     REQUIRE(a.sim.raid()->exit(kLightshipSkip).state == Raid::ExitState::Coming);
     const Twins t = quitAndCompare(a, p, 60.0f, hold, Play::harmless());
@@ -225,9 +228,9 @@ TEST_CASE("resumed in the water while the boat waits, it leaves without you at t
     Play a(Play::harmless());
     RaidProfile p;
     a.sim.begin(p, RaidSim::Kit::Free, 13);
-    REQUIRE(a.go(-13, -45));
+    REQUIRE(downLeft(a, -100));
     REQUIRE(a.until([&] { a.clock(a.sim.raid()->seconds() + 1.0); return a.sim.raid()->open(kPumphouseBoat); }, 60.0f));
-    REQUIRE(a.go(-13, -70.5f, 0.5f));
+    REQUIRE(toBuoy(a));
     REQUIRE(a.sim.motor().state() == MoveState::Swim);
     a.step(true);
     REQUIRE(a.has(RaidFx::BellRung));
@@ -244,8 +247,7 @@ TEST_CASE("resumed in the middle of a fight, the same shots hit and you go down 
     RaidProfile p = owning({{"scupper", 1, From::Own, false}});
     a.sim.begin(p, RaidSim::Kit::Own, 14);
     a.clock(300);
-    REQUIRE(a.go(6, -31));
-    REQUIRE(a.go(0, -55));
+    REQUIRE(downRight(a, -112));
     const auto fighting = [&] { return a.sim.machines()[0].doing() == StandInMachine::Doing::Fighting; };
     REQUIRE(a.until(fighting, 60.0f));
     REQUIRE(a.until([&] { return a.sim.health() < 95.0f; }, 20.0f));
@@ -286,7 +288,7 @@ TEST_CASE("resumed in the last water, the sea comes at the same moment") {
     Play a;
     RaidProfile p = owning({{"scupper", 1, From::Own, false}});
     a.sim.begin(p, RaidSim::Kit::Own, 17);
-    REQUIRE(a.go(0, 10));
+    REQUIRE(a.go(0, 20));
     a.rest();
     a.clock(1400);
     REQUIRE(a.sim.raid()->phase() == Phase::LastWater);
@@ -301,8 +303,7 @@ TEST_CASE("a raid quit and resumed every four seconds goes like one that was nev
     RaidProfile p;
     a.sim.begin(p, RaidSim::Kit::Free, 171);
     a.clock(300);
-    REQUIRE(a.go(13, -30));
-    REQUIRE(a.go(13, -41));
+    REQUIRE(toSkip(a));
     a.step(true); // the skip: noise, both machines, and a car that leaves without you
     a.rest();
     auto b = std::make_unique<Play>(Play::harmless());
@@ -325,8 +326,7 @@ TEST_CASE("walking on after a resume is the same to within a stride, machines an
     RaidProfile p;
     a.sim.begin(p, RaidSim::Kit::Free, 18);
     a.clock(300);
-    REQUIRE(a.go(-15, -30));
-    REQUIRE(a.go(-15, -50));
+    REQUIRE(downLeft(a, -60));
     a.rest();
     const RaidProfile kept = quit(p, a.sim);
     Play b(Play::harmless());
@@ -383,7 +383,7 @@ TEST_CASE("resumed swimming, you swim in the same place and nothing hurt you") {
     Play a(Play::harmless());
     RaidProfile p;
     a.sim.begin(p, RaidSim::Kit::Free, 21);
-    REQUIRE(a.go(0, -34));
+    REQUIRE(downLeft(a, -62));
     a.clock(1300); // the sea has come up to where you stand
     REQUIRE(a.until([&] { return a.sim.motor().state() == MoveState::Swim; }, 30.0f));
     a.run(3.0f);
@@ -490,7 +490,7 @@ TEST_CASE("the game pauses, and the tide and everything else with it") {
 TEST_CASE("a damaged checkpoint is refused with a reason and leaves no raid") {
     Play a;
     RaidProfile p = owning({{"scupper", 1, From::Own, false}});
-    p.pack = LostPack{{2, 7, 5.3f}, StandInPack::write({{"medicine", 1, From::Found, false}}), 0};
+    p.pack = LostPack{{2, 7, 9.3f}, StandInPack::write({{"medicine", 1, From::Found, false}}), 0};
     a.sim.begin(p, RaidSim::Kit::Own, 26);
     a.run(3.0f);
     const RaidProfile good = quit(p, a.sim);
@@ -568,13 +568,13 @@ TEST_CASE("a refused checkpoint leaves no raid, also when one was being played")
 TEST_CASE("a lost pack that can't be read is noticed when the raid is resumed, not when you get there") {
     Play a;
     RaidProfile p;
-    p.pack = LostPack{{2, 7, 5.3f}, StandInPack::write({{"medicine", 1, From::Found, false}}), 0};
+    p.pack = LostPack{{2, 7, 9.3f}, StandInPack::write({{"medicine", 1, From::Found, false}}), 0};
     a.sim.begin(p, RaidSim::Kit::Free, 262);
     a.run(1.0f);
     p.raid = a.sim.checkpoint();
     p.raid["raid"]["pack"]["things"] = "medicine";
     if (!a.sim.resume(p)) return;
-    REQUIRE(a.go(2, 5.3f, 1.0f));
+    REQUIRE(a.go(2, 9.3f, 1.0f));
     a.step(true);
     CHECK_FALSE(a.sim.raid()->lostPack()); // else it lies there for good and never fits
 }
@@ -582,7 +582,7 @@ TEST_CASE("a lost pack that can't be read is noticed when the raid is resumed, n
 TEST_CASE("whichever value of a checkpoint is of the wrong kind, it is refused") {
     Play a;
     RaidProfile p = owning({{"scupper", 1, From::Own, false}});
-    p.pack = LostPack{{2, 7, 5.3f}, StandInPack::write({{"medicine", 1, From::Found, false}}), 0};
+    p.pack = LostPack{{2, 7, 9.3f}, StandInPack::write({{"medicine", 1, From::Found, false}}), 0};
     a.sim.begin(p, RaidSim::Kit::Own, 27);
     a.run(3.0f);
     p.raid = a.sim.checkpoint();
@@ -606,7 +606,7 @@ TEST_CASE("a raid that can't be resumed is undone: own kit and lost pack are bac
     Play a;
     RaidProfile p = owning({{"scupper", 1, From::Own, false}});
     p.raids = 6;
-    p.pack = LostPack{{2, 7, 5.3f}, StandInPack::write({{"medicine", 1, From::Found, false}}), 6};
+    p.pack = LostPack{{2, 7, 9.3f}, StandInPack::write({{"medicine", 1, From::Found, false}}), 6};
     a.sim.begin(p, RaidSim::Kit::Own, 28);
     a.run(1.0f);
     p.raid = a.sim.checkpoint();
@@ -624,7 +624,7 @@ TEST_CASE("a raid that can't be resumed is undone: own kit and lost pack are bac
     b.sim.begin(p, RaidSim::Kit::Own, 29);
     CHECK(b.sim.pack().count("scupper") == 1);
     REQUIRE(b.sim.raid()->lostPack());
-    CHECK(b.sim.raid()->lostPack()->at == vec3(2, 7, 5.3f));
+    CHECK(b.sim.raid()->lostPack()->at == vec3(2, 7, 9.3f));
 }
 
 // --- Going down, and the pack -----------------------------------------------------------------
@@ -634,8 +634,7 @@ TEST_CASE("you go down, and in the next raid your pack lies on the wrack line ab
     RaidProfile p = owning({{"scupper", 1, From::Own, false}, {"bandage", 3, From::Own, false}});
     g.sim.begin(p, RaidSim::Kit::Own, 30);
     CHECK(atHome(p, "scupper") == 0); // it is with you
-    REQUIRE(g.go(6, -31));
-    REQUIRE(g.go(6, -45, 1.0f));
+    REQUIRE(toValve(g));
     g.step(true); // the radio valve, in the dry pouch
     const vec3 fell = g.feet();
     p.raid = g.sim.checkpoint(); // as the game saves it now and then
@@ -786,8 +785,7 @@ TEST_CASE("machines and falls hurt 60, 100 and 130 % on the three settings") {
         fall[d] = 100.0f - g.sim.health();
         // On to the first machine, until its first hit.
         g.clock(300);
-        REQUIRE(g.go(6, -31));
-        REQUIRE(g.go(0, -55));
+        REQUIRE(downRight(g, -112));
         const float health = g.sim.health();
         REQUIRE(g.until([&] { return g.sim.health() < health; }, 90.0f));
         shot[d] = health - g.sim.health();
@@ -860,16 +858,15 @@ TEST_CASE("the bell and the winch bring a machine within their range, and none b
     std::vector<RaidEvent> heard;
     SUBCASE("the winch, 120 m") {
         g.clock(300);
-        REQUIRE(g.go(13, -30));
-        REQUIRE(g.go(13, -41));
+        REQUIRE(toSkip(g));
         g.step(true);
         g.run(10.0f);
         range = 120.0f;
     }
     SUBCASE("the bell, 200 m") {
-        REQUIRE(g.go(-13, -45));
+        REQUIRE(downLeft(g, -100));
         REQUIRE(g.until([&] { g.clock(g.sim.raid()->seconds() + 1.0); return g.sim.raid()->open(kPumphouseBoat); }, 60.0f));
-        REQUIRE(g.go(-13, -70.5f, 0.5f));
+        REQUIRE(toBuoy(g));
         g.step(true);
         range = 200.0f;
     }
@@ -895,8 +892,7 @@ TEST_CASE("on the ground itself, the lightship's skip is heard at the Pumphouse 
     RaidProfile p;
     g.sim.begin(p, RaidSim::Kit::Free, 61);
     g.clock(300);
-    REQUIRE(g.go(13, -30));
-    REQUIRE(g.go(13, -41));
+    REQUIRE(toSkip(g));
     const auto far = [&] { return glm::length(g.sim.machines()[1].position() - g.sim.raid()->place(kLightshipSkip).at) > 122.0f; };
     REQUIRE(g.until(far, 120.0f));
     REQUIRE(g.sim.machines()[0].doing() == StandInMachine::Doing::Round);
@@ -929,16 +925,16 @@ TEST_CASE("at slack water you can walk to the Outfall and back up to the gate") 
                 dry = dry && g.sim.motor().state() == MoveState::Ground;
                 return glm::length(off) < 0.3f || !g.sim.running();
             },
-            90.0f);
+            120.0f);
     };
     g.run(0.5f);
-    REQUIRE(along(-15, -30));
-    REQUIRE(along(-15, -178));
+    REQUIRE(along(-36, -12));
+    REQUIRE(along(-36, -405));
     CHECK(sites == std::vector<std::string>{"Causeway", "Marigold lightship", "Pumphouse Nine", "Settling Ponds", "Cable Halls", "Keelyard", "Outfall"});
     CHECK(g.feet().y == doctest::Approx(-8.0f).epsilon(0.01));
-    REQUIRE(along(-15, -30));
-    REQUIRE(along(-17.5f, -10));
-    along(-17.5f, -6);
+    REQUIRE(along(-36, -22));
+    REQUIRE(along(-42.5f, -20));
+    along(-42.5f, -14);
     CHECK(dry); // no hop, no swim
     REQUIRE_FALSE(g.sim.running());
     CHECK(g.result().how == RaidEnd::Left);
@@ -952,17 +948,18 @@ TEST_CASE("you can call a skip, wait for it and leave with what you found") {
     RaidProfile p;
     g.sim.begin(p, RaidSim::Kit::Free, 71);
     g.clock(250);
-    REQUIRE(downTo(g, -143));
-    REQUIRE(g.go(-5, -143, 1.0f));
+    REQUIRE(downLeft(g, -330.5f));
     g.step(true);
     REQUIRE(g.sim.pack().count("power_cell") == 1);
-    REQUIRE(g.go(13, -142));
-    REQUIRE(g.go(13, -146));
+    REQUIRE(g.go(-36, -305));
+    REQUIRE(g.go(28, -305));
+    REQUIRE(g.go(28, -328));
+    REQUIRE(g.go(20, -328));
     CHECK(g.sim.prompt() == "Call the skip, 40 s");
     g.step(true);
     REQUIRE(g.has(RaidFx::SkipCalled));
     const double called = g.sim.raid()->seconds();
-    REQUIRE(g.go(13, -142));
+    REQUIRE(g.go(20, -323));
     REQUIRE(g.until([&] { return !g.sim.running(); }, 60.0f));
     CHECK(g.result().how == RaidEnd::Left);
     CHECK(g.result().exit == g.sim.raid()->place(kKeelyardSkip).name);
@@ -975,15 +972,15 @@ TEST_CASE("on the flood you can swim to a bell buoy, ring, and leave with the bo
     Play g(Play::harmless());
     RaidProfile p;
     g.sim.begin(p, RaidSim::Kit::Free, 72);
-    REQUIRE(g.go(-13, -45));
+    REQUIRE(downLeft(g, -100));
     CHECK_FALSE(g.sim.raid()->open(kPumphouseBoat));
     REQUIRE(g.until([&] { g.clock(g.sim.raid()->seconds() + 1.0); return g.sim.raid()->open(kPumphouseBoat); }, 60.0f));
-    REQUIRE(g.go(-13, -70.5f, 0.5f));
+    REQUIRE(toBuoy(g));
     CHECK(g.sim.motor().state() == MoveState::Swim);
     CHECK(g.sim.prompt() == "Ring for the boat, 45 s");
     g.step(true);
     REQUIRE(g.has(RaidFx::BellRung));
-    REQUIRE(g.go(-13, -66, 0.5f));
+    REQUIRE(g.go(-26, -142, 0.5f));
     REQUIRE(g.until([&] { return !g.sim.running(); }, 60.0f));
     CHECK(g.has(RaidFx::BoatHere));
     CHECK(g.result().how == RaidEnd::Left);
@@ -997,18 +994,21 @@ TEST_CASE("you can find the hatch key, and the hatch opens for it and for nothin
     g.sim.begin(p, RaidSim::Kit::Free, 73);
     g.clock(250);
     const vec3 hatch = g.sim.raid()->place(kHatch).at;
-    REQUIRE(downTo(g, -78));
-    REQUIRE(g.go(hatch.x, hatch.z, 1.0f));
+    // Across the slope between the two sites, and back.
+    const auto toHatch = [&] { return g.go(-36, -178) && g.go(28, -178) && g.go(28, hatch.z) && g.go(hatch.x, hatch.z, 1.0f); };
+    REQUIRE(downLeft(g, -170));
+    REQUIRE(toHatch());
     g.step(true);
     CHECK(g.sim.running());
     CHECK(g.has(RaidFx::Refused));
-    REQUIRE(g.go(-8, -78));
-    REQUIRE(g.go(-8, -74, 1.0f));
+    REQUIRE(g.go(28, hatch.z));
+    REQUIRE(g.go(28, -178));
+    REQUIRE(g.go(-36, -178));
+    REQUIRE(g.go(-36, -161, 1.0f));
     CHECK(g.sim.prompt() == "Take: Hatch key");
     g.step(true);
     REQUIRE(g.sim.pack().count(kHatchKey) == 1);
-    REQUIRE(g.go(-8, -78));
-    REQUIRE(g.go(hatch.x, hatch.z, 1.0f));
+    REQUIRE(toHatch());
     CHECK(g.sim.prompt() == "Open the hatch and leave");
     g.step(true);
     REQUIRE_FALSE(g.sim.running());

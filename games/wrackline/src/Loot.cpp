@@ -87,7 +87,7 @@ void Loot::start(u64 seed, const std::vector<Site>& sites) {
         Dice dice(seed, s.id);
         std::vector<int> order(site.places.size());
         for (size_t i = 0; i < order.size(); ++i) order[i] = static_cast<int>(i);
-        const int want = std::min(dice.between(r.casesMin, r.casesMax), static_cast<int>(order.size()));
+        const int want = std::min(site.casesMax < 0 ? dice.between(r.casesMin, r.casesMax) : dice.between(site.casesMin, site.casesMax), static_cast<int>(order.size()));
         for (int i = 0; i < want; ++i) std::swap(order[static_cast<size_t>(i)], order[static_cast<size_t>(dice.between(i, static_cast<int>(order.size()) - 1))]);
         for (int i = 0; i < want; ++i) {
             const int place = order[static_cast<size_t>(i)];

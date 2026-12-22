@@ -12,7 +12,7 @@
 //   --locker N [--steps N]      a picture of the Locker's fight, played by the real rules and then held (1 to 9, LockerScene.h)
 //   --mods ID,ID                start with these gun mods fitted (the ids in gun_mods.json); --bench opens the gun bench at once
 //   --raid                      a raid on the grey ground instead of the yard (RaidScene.h); with --selftest, its own self-test
-//   --raid-shot N               a staged moment of a raid, 1..12
+//   --raid-shot N               a staged moment of a raid, 1..12; 13..19: the seven sites from above
 //   --size W H                  window size
 //   --panel                     start with the slider panel open (F1 opens it too)
 //   --loot [--seed N]           the yard with supply cases, things to pick up and the pack (LootScene.h)
