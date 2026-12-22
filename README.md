@@ -112,6 +112,24 @@ app.attachLayer(std::make_unique<sd::editor::Editor>(options));   // e.g. behind
 ```
 
 Field types: bool, int, float, std::string, vec2/3/4, quat, Entity, MeshRef, enums (with names), std::vector<std::string>; hints for colours, angles, ranges and tooltips. Without the editor, a game loads a scene with `sd::loadSceneFile(sd::assets::path("scenes/level.scene.json"), world(), &settings, {.meshes = &app().renderer().meshes()})` and finds its entities by name or component in `onEnter`. Give the context `.loadModel` and `.loadTexture` (e.g. `[&](const std::string& p, bool srgb) { return app().renderer().loadTexture(p, srgb); }`) to load ModelRenderer models and MeshRenderer texture maps; without them they are kept by path only when saving. `editor/app/main.cpp` is a complete example.
+## Model viewer
+
+Looks at a game's models as the engine draws them, painted storybook look included, and plays their animations.
+
+```powershell
+cmake --build --preset windows-release --target model_viewer
+.\build\windows\bin\RelWithDebInfo\model_viewer.exe
+```
+
+(Linux: `./build/release/bin/model_viewer`.) The list at the top left offers every game in `games/` that has an `assets` folder, plus the sandbox's and the editor's models; the folder button opens any other folder, and a folder or a `.glb` / `.gltf` can be dropped on the window. It opens where it was left. Models with animations show a running figure and how many clips they have; **Animated only** hides the rest.
+
+- **View:** drag to turn, right- or middle-drag to move, wheel to zoom, F (or a double-click) to frame, T for a turntable, Up / Down for the next model.
+- **Animations:** click a clip to play it. Space plays and pauses, Left / Right step one frame (1/30 s), `[` / `]` change clip, L toggles Loop, and the timeline can be dragged. Speed goes below zero to play backwards; Blend is how long one clip takes to fade into the next.
+- **Look:** Painted uses Hollow Orchard's light and post-processing for a season and time of day (`tools/model_viewer/src/Looks.cpp`, kept in step with the game by hand); Studio is neutral light without paint (P switches). Below them: colours only, normals, roughness, light on clay, wireframe.
+- **Show:** ground, grid (G), bones (B, with joint names under the mouse) and a 1.7 m person for scale, next to the model's size, triangles, textures and joints.
+
+A model that is exported again while it is on screen is reloaded in place. `--folder DIR --model NAME --clip NAME --time S` open it on something in particular, and with the engine's `--frames N --capture file.png` save a picture of it; `src/main.cpp` lists all options. `--self-test` (ctest `gameplay: model-viewer`) checks loading and playback.
+
 ## Tests
 
 Unit tests use doctest; every `tests/test_*.cpp` is picked up automatically (re-run configure after adding a file). Each `TEST_CASE` is its own CTest entry, labelled `unit` plus its `TEST_SUITE` name.
