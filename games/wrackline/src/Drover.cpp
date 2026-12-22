@@ -1,0 +1,535 @@
+// The Drover: four driven wheels, a turret that turns slower than you can run round it, and a
+// radiator in its back that it has to open up after firing.
+// Nodes and part names are those of models/drover.glb (art/.../model-conventions-style-c.md).
+#include "Robots.h"
+#include <algorithm>
+
+namespace wl {
+
+namespace {
+const vec3 kAmber = color::hex(0xff8a14), kLamp = color::hex(0xeaf1ff), kRed = color::hex(0xff2413);
+const vec3 kShell = color::hex(0xd9d5c8), kPlate = color::hex(0xc4bfb0), kDark = color::hex(0x2c2f31);
+
+// Front is -Z, +X is its right. Metres above the ground, all measured from the model.
+const vec3 kHull{0.0f, 0.865f, 0.0f}, kTurret{0.0f, 1.06f, 0.02f}, kGun{0.0f, 1.17f, -0.10f}, kBarrel{0.0f, 1.17f, -0.225f},
+    kMuzzle{0.0f, 1.17f, -1.06f}, kFlap{0.0f, 0.9375f, 0.697f};
+constexpr float kEye = 1.42f;
+constexpr float kFlapOpen = 105.0f; // degrees
+constexpr float kShutDown = 0.7f;   // seconds from the last hit to lying still
+
+ChassisSpec spec() {
+    ChassisSpec s;
+    s.hull = kHull;
+    struct End { const char* name; float x, z; };
+    for (const End& e : {End{"FL", -1, -1}, End{"FR", 1, -1}, End{"RL", -1, 1}, End{"RR", 1, 1}})
+        s.wheels.push_back({e.name, {0.357f * e.x, 0.8428f, 0.3649f * e.z}, {0.5885f * e.x, 0.7044f, 0.5999f * e.z}, {0.60f * e.x, 0.25f, 0.67f * e.z}});
+    return s;
+}
+
+float wrap(float a) { return std::remainder(a, math::kTau); }
+float yawTo(const vec3& d) { return std::atan2(-d.x, -d.z); }
+float flatDistance(const vec3& a, const vec3& b) { return glm::length(vec2(a.x - b.x, a.z - b.z)); }
+quat turnX(float a) { return glm::angleAxis(a, math::kRight); }
+quat turnY(float a) { return glm::angleAxis(a, math::kUp); }
+// Lays a box's length (-Z) along a direction.
+quat along(const vec3& d) {
+    const vec3 n = glm::normalize(d);
+    return turnY(std::atan2(-n.x, -n.z)) * turnX(std::asin(n.y));
+}
+float smooth(float x) { return x * x * (3.0f - 2.0f * x); }
+} // namespace
+
+void Robot::buildDrover(RobotContext& c) {
+    const RobotTuning& t = c.tuning->robots;
+    World& w = *c.world;
+    m_body.core = m_body.maxCore = t.droverCore;
+    const int core = m_body.add("body", PartKind::Core);
+    const int nose = m_body.add("plate_hull_F", PartKind::Plate, t.nosePlate);
+    const int left = m_body.add("plate_hull_L", PartKind::Plate, t.sidePlate), right = m_body.add("plate_hull_R", PartKind::Plate, t.sidePlate);
+    m_flapPart = m_body.add("plate_hull_B", PartKind::Plate, t.louvrePlate);
+    const int turretL = m_body.add("plate_turret_L", PartKind::Plate, t.turretPlate), turretR = m_body.add("plate_turret_R", PartKind::Plate, t.turretPlate);
+    const int vent = m_body.add("weak_vent", PartKind::Weak);
+    m_gunPart = m_body.add("part_gun", PartKind::Part, t.droverGun);
+    m_mastPart = m_body.add("part_mast", PartKind::Part, t.droverMast);
+
+    if (c.art->drover) w.add<RobotModel>(m_root).set(c.art->drover);
+    m_turretYaw = m_yaw;
+    m_chassis = std::make_unique<Chassis>();
+    const ChassisSpec s = spec();
+    m_chassis->build(w, m_root, s);
+    const Entity hull = m_chassis->hull();
+    m_torso = node(c, hull, kTurret - kHull, "turret");
+    m_gun = node(c, m_torso, kGun - kTurret, "gun");
+    m_barrel = node(c, m_gun, kBarrel - kGun, "barrel");
+    m_muzzle = node(c, m_barrel, kMuzzle - kBarrel, "muzzle");
+    m_flap = node(c, hull, kFlap - kHull, "louvre");
+
+    // What bullets hit, given where it is on the standing robot.
+    const auto box = [&](Entity parent, const vec3& origin, int part, const vec3& at, const vec3& size, const vec3& colour, const quat& turn = quat(1, 0, 0, 0)) {
+        piece(c, parent, part, Shape::Box, at - origin, size, colour, turn);
+    };
+    box(hull, kHull, core, {0, 0.865f, 0.0f}, {0.48f, 0.33f, 1.18f}, kShell);
+    box(hull, kHull, core, {0, 0.855f, 0.62f}, {0.43f, 0.22f, 0.07f}, kDark); // the frame round the radiator
+    lamp(c, hull, vent, Shape::Box, vec3(0, 0.855f, 0.668f) - kHull, {0.38f, 0.165f, 0.03f}, kAmber, 0.2f);
+    box(hull, kHull, nose, {0, 0.892f, -0.625f}, {0.364f, 0.124f, 0.07f}, kPlate);
+    for (const float side : {-1.0f, 1.0f}) {
+        box(hull, kHull, side < 0 ? left : right, {0.262f * side, 0.917f, 0}, {0.04f, 0.11f, 0.52f}, kPlate);
+        box(m_torso, kTurret, side < 0 ? turretL : turretR, {0.178f * side, 1.173f, 0.02f}, {0.044f, 0.122f, 0.454f}, kPlate);
+    }
+    box(m_flap, kFlap, m_flapPart, {0, 0.855f, 0.70f}, {0.40f, 0.184f, 0.03f}, kDark);
+    box(m_torso, kTurret, core, {0, 1.055f, 0.02f}, {0.40f, 0.05f, 0.40f}, kDark);
+    box(m_torso, kTurret, core, {0, 1.18f, 0.02f}, {0.31f, 0.21f, 0.76f}, kShell);
+    box(m_torso, kTurret, m_mastPart, {0, 1.38f, 0.14f}, {0.16f, 0.20f, 0.16f}, kDark);
+    m_eye = lamp(c, m_torso, -1, Shape::Box, vec3(0, 1.42f, 0.068f) - kTurret, {0.084f, 0.023f, 0.021f}, kLamp, 3.0f);
+    box(m_gun, kGun, m_gunPart, {0, 1.17f, -0.42f}, {0.12f, 0.10f, 0.16f}, kDark);
+    box(m_barrel, kBarrel, m_gunPart, {0, 1.17f, -0.75f}, {0.10f, 0.10f, 0.62f}, kDark);
+    for (size_t i = 0; i < s.wheels.size(); ++i) {
+        const ChassisSpec::Wheel& at = s.wheels[i];
+        const Chassis::Leg& leg = m_chassis->legs()[i];
+        const vec3 arm = at.knee - at.hip, shin = at.hub - at.knee;
+        const float out = at.hub.x < 0.0f ? -1.0f : 1.0f;
+        piece(c, leg.arm, core, Shape::Box, arm * 0.45f, {0.14f, 0.14f, glm::length(arm) + 0.12f}, kShell, along(arm));
+        piece(c, leg.shin, core, Shape::Box, shin * 0.42f + vec3(-0.045f * out, 0, 0), {0.11f, 0.15f, glm::length(shin) * 0.95f}, kShell, along(shin));
+        m_wheelParts.push_back(m_body.add(std::string("part_wheel_") + at.name, PartKind::Part, t.droverWheel));
+        // The shape does not spin: it is round.
+        piece(c, leg.hub, m_wheelParts.back(), Shape::Wheel, vec3(0.006f * out, 0, 0), {0.138f, 0.5f, 0.5f}, kDark);
+    }
+
+    if (auto* model = w.tryGet<RobotModel>(m_root)) {
+        model->bind("root", m_root);
+        model->bind("hull", hull);
+        model->bind("turret", m_torso);
+        model->bind("gun", m_gun);
+        model->bind("barrel", m_barrel);
+        model->bind("muzzle", m_muzzle);
+        model->bind("louvre", m_flap);
+        for (size_t i = 0; i < s.wheels.size(); ++i) {
+            const std::string end = s.wheels[i].name;
+            const Chassis::Leg& leg = m_chassis->legs()[i];
+            model->bind("arm_" + end, leg.arm);
+            model->bind("shin_" + end, leg.shin);
+            model->bind("wheel_" + end, leg.wheel);
+        }
+    }
+}
+
+// --- What it does with itself ------------------------------------------------------------
+
+float Robot::droverPace(RobotContext& c, float speed) const {
+    const int gone = m_chassis->lost();
+    return gone == 0 ? speed : speed * (gone == 1 ? c.tuning->robots.oneWheelGone : c.tuning->robots.moreWheelsGone);
+}
+
+void Robot::status(RobotContext& c, const vec3& colour, float power) {
+    lampColour(c, colour, power);
+    if (auto* model = c.world->tryGet<RobotModel>(m_root)) model->glow("eye_lamp", colour, power);
+}
+
+bool Robot::droverAims(RobotContext& c, const vec3& at, float dt) {
+    const RobotTuning& t = c.tuning->robots;
+    const vec3 pivot = m_position + vec3(0.0f, kGun.y, 0.0f);
+    const float off = wrap(yawTo(at - pivot) - m_turretYaw), limit = math::radians(t.turretTurn) * dt;
+    m_turretYaw = wrap(m_turretYaw + math::clamp(off, -limit, limit));
+    const float want = std::atan2(at.y - pivot.y, std::max(flatDistance(at, pivot), 0.3f));
+    const float pitch = math::clamp(want, -math::radians(t.gunDown), math::radians(t.gunUp));
+    m_gunPitch += math::clamp(pitch - m_gunPitch, -1.4f * dt, 1.4f * dt);
+    return std::abs(off) < 0.10f && std::abs(want - pitch) < 0.03f;
+}
+
+vec3 Robot::fightingSpot(RobotContext& c) {
+    const RobotTuning& t = c.tuning->robots;
+    vec3 best = m_position;
+    float bestScore = -1.0e9f;
+    for (int i = 0; i < 16; ++i) {
+        const float a = c.random(0.0f, math::kTau), r = c.random(t.droverNear + 1.0f, std::max(std::min(t.droverFar, 22.0f), t.droverNear + 2.0f));
+        vec3 p = m_home.clamp(c.player.feet + vec3(std::cos(a) * r, 0.0f, std::sin(a) * r), 1.5f);
+        const auto on = c.nav->nearestPoint(p);
+        if (!on) continue;
+        p = *on;
+        const float d = flatDistance(p, c.player.feet), way = flatDistance(p, m_position);
+        const vec3 from = p + vec3(0, kGun.y, 0), to = c.player.chest();
+        const float length = glm::length(to - from);
+        const bool sees = !c.physics->raycast(Ray{from, (to - from) / std::max(length, 0.01f)}, length, kLayerWorld);
+        float score = sees ? 6.0f : 0.0f;
+        if (d < t.droverNear) score -= (t.droverNear - d) * 1.5f;
+        if (d > t.droverFar) score -= d - t.droverFar;
+        score -= std::abs(way - 9.0f) * 0.25f;
+        if (way < 5.0f) score -= (5.0f - way) * 1.5f;                              // a shuffle is not a new spot
+        score -= 1.6f * std::abs(std::sin(wrap(yawTo(p - m_position) - m_yaw)));  // nor does it like turning on the spot
+        if (score > bestScore) {
+            bestScore = score;
+            best = p;
+        }
+    }
+    return best;
+}
+
+void Robot::droverShoot(RobotContext& c, float dt, bool sees) {
+    const RobotTuning& t = c.tuning->robots;
+    const bool onYou = droverAims(c, sees ? c.playerThen.chest() : m_lastSeen + vec3(0, 1.1f, 0), dt);
+    m_nextBurst -= dt;
+    const vec3 from = muzzle(*c.world);
+    if (m_shotsLeft > 0) {
+        m_shotTimer -= dt;
+        if (m_shotTimer > 0.0f) return;
+        m_shotTimer += 6.0f / 60.0f;
+        --m_shotsLeft;
+        // Where you were a moment ago (and, with Aim Lead, where that would have taken you), as far
+        // as the gun points there: run round it and the burst trails behind you.
+        const float flight = glm::length(c.playerThen.chest() - from) / std::max(t.robotBulletSpeed, 1.0f);
+        const vec3 at = c.playerThen.chest() + vec3(c.playerThen.velocity.x, 0.0f, c.playerThen.velocity.z) * ((t.aimLag + flight) * t.aimLead);
+        const vec3 to = at - from;
+        const float yaw = m_turretYaw + math::clamp(wrap(yawTo(to) - m_turretYaw), -0.07f, 0.07f);
+        const float pitch = math::clamp(std::atan2(to.y, std::max(glm::length(vec2(to.x, to.z)), 0.3f)), m_gunPitch - 0.07f, m_gunPitch + 0.07f);
+        const vec3 d = yawForward(yaw) * std::cos(pitch) + vec3(0, std::sin(pitch), 0);
+        c.shoot(from, spreadDirection(d, t.robotSpread, c.random(0, 1), c.random(0, 1)));
+        m_recoil = 1.0f;
+        m_chassis->kick(0.10f * std::cos(wrap(m_turretYaw - m_yaw)));
+        emit(c, Fx::RobotMuzzle, from, facing());
+        if (m_shotsLeft == 0) {
+            ++m_bursts;
+            ++m_sinceMove;
+        }
+        return;
+    }
+    if (m_warn > 0.0f) {
+        m_warn -= dt;
+        if (m_warn <= 0.0f) {
+            m_warn = 0.0f;
+            m_shotsLeft = std::max(t.burstShots, 1);
+            m_shotTimer = 0.0f;
+            m_nextBurst = std::max(t.burstEvery - t.burstWarning, 0.1f); // bursts start this far apart
+        }
+        return;
+    }
+    if (m_nextBurst <= 0.0f && sees && onYou && !m_dashing && m_sinceMove < 2) {
+        m_warn = std::max(t.burstWarning, 0.01f);
+        emit(c, Fx::RobotWarning, from);
+    }
+}
+
+void Robot::droverFight(RobotContext& c, float dt, bool sees) {
+    const RobotTuning& t = c.tuning->robots;
+    const float distance = flatDistance(m_position, c.player.feet);
+    droverShoot(c, dt, sees);
+    const bool busy = m_warn > 0.0f || m_shotsLeft > 0;
+    m_moveTime += dt;
+    if (m_dashing || m_moving) {
+        // Without the wheels for a dash it stands there and cools.
+        if (m_dashing && m_chassis->lost() >= 2 ? m_louvreTime <= 0.0f : arrived(c) || m_moveTime > 5.0f) m_dashing = m_moving = false;
+        return;
+    }
+    if (busy || (m_sinceMove < 2 && sees && distance < t.droverFar && distance > t.droverNear * 0.7f)) {
+        // Rolls slowly to and fro while it fires.
+        if (arrived(c) || m_moveTime > 3.0f) {
+            m_moveTime = 0.0f;
+            const vec3 to = glm::normalize(c.player.feet - m_position + vec3(0, 0, 1.0e-4f));
+            const vec3 side = vec3(-to.z, 0.0f, to.x) * (c.random(0, 1) < 0.5f ? -1.0f : 1.0f);
+            const float back = distance < t.droverNear + 2.0f ? -2.5f : distance > t.droverFar - 3.0f ? 2.5f : 0.0f;
+            if (const auto on = c.nav->nearestPoint(m_home.clamp(m_position + side * c.random(2.5f, 5.0f) + to * back, 1.5f)))
+                m_chassis->go(*c.nav, m_position, *on, droverPace(c, t.droverFiring), true);
+        }
+        return;
+    }
+    // Two bursts and it is too hot: off to another spot with the louvres open.
+    if (m_sinceMove >= 2) {
+        m_louvreTime = t.ventTime;
+        m_dashing = true;
+    }
+    m_sinceMove = 0;
+    m_moving = true;
+    m_moveTime = 0.0f;
+    if (m_dashing && m_chassis->lost() >= 2) {
+        halt(c);
+        return;
+    }
+    const vec3 spot = !sees && m_unseen > 1.0f ? m_home.clamp(m_lastSeen, 1.2f) : fightingSpot(c);
+    m_chassis->go(*c.nav, m_position, spot, droverPace(c, m_dashing ? t.droverDash : t.droverFight), true);
+}
+
+// The gun is gone: a straight run at you. Step aside, or up onto something.
+void Robot::droverRam(RobotContext& c, float dt, bool sees) {
+    const RobotTuning& t = c.tuning->robots;
+    const vec3 there = sees ? c.player.feet : m_lastSeen;
+    const float distance = flatDistance(m_position, there);
+    if (!m_ramming) droverAims(c, there + vec3(0, 0.9f, 0), dt);
+    if (m_ramRest > 0.0f) {
+        halt(c);
+        m_ramRest -= dt;
+        return;
+    }
+    if (m_chassis->lost() >= 2) { // can't: only follows you about
+        m_chassis->go(*c.nav, m_position, m_home.clamp(there, 1.2f), droverPace(c, t.droverFight), false);
+        return;
+    }
+    if (m_ramming) {
+        m_ramTime += dt;
+        const vec3 d = glm::inverse(turnY(m_yaw)) * (c.player.feet - m_position);
+        if (!m_ramHit && c.player.alive && std::abs(d.x) < 0.95f && d.z < 0.3f && d.z > -1.45f && std::abs(d.y) < 0.4f && m_chassis->speed() > 2.0f) {
+            m_ramHit = true;
+            emit(c, Fx::Melee, m_position + vec3(0, 0.8f, 0) + yawForward(m_yaw) * 0.9f);
+            c.hurtPlayer(t.ramDamage, m_position);
+            halt(c);
+        }
+        if (m_ramHit || arrived(c) || m_ramTime > 3.0f) {
+            m_ramming = false;
+            m_ramRest = t.ramRest;
+            m_louvreTime = t.ramRest;
+            halt(c);
+        }
+        return;
+    }
+    const float off = wrap(yawTo(there - m_position) - m_yaw);
+    if (m_ramWarn > 0.0f) {
+        halt(c);
+        // Keeps pointing at you until the last moment, then commits.
+        if (m_ramWarn > 0.2f) m_chassis->turn(math::clamp(off * 5.0f, -math::radians(t.droverTurn), math::radians(t.droverTurn)));
+        m_ramWarn -= dt;
+        if (m_ramWarn <= 0.0f) {
+            m_ramWarn = m_ramTime = 0.0f;
+            m_ramHit = false;
+            m_ramming = true;
+            const vec3 ahead = m_position + yawForward(m_yaw) * (distance + 4.0f);
+            const NavRayHit wall = c.nav->raycast(m_position, m_home.clamp(ahead, 1.0f));
+            m_chassis->go(*c.nav, m_position, wall ? wall.point : m_home.clamp(ahead, 1.0f), droverPace(c, t.ramSpeed), false);
+        }
+        return;
+    }
+    const bool straight = sees && !c.nav->raycast(m_position, there);
+    if (straight && distance < 11.0f) {
+        halt(c);
+        m_chassis->turn(math::clamp(off * 5.0f, -math::radians(t.droverTurn), math::radians(t.droverTurn)));
+        if (std::abs(off) < 0.12f) {
+            m_ramWarn = std::max(t.ramWarning, 0.01f);
+            emit(c, Fx::RobotWarning, eye());
+        }
+    } else {
+        m_chassis->go(*c.nav, m_position, m_home.clamp(there, 1.2f), droverPace(c, t.droverFight), false);
+    }
+}
+
+// --- Mind -----------------------------------------------------------------------------------
+
+void Robot::stepDrover(RobotContext& c, float dt) {
+    const RobotTuning& t = c.tuning->robots;
+    m_moodTime += dt;
+    m_clock += dt;
+    const bool mast = !lost(m_mastPart);
+
+    // --- Sight: a cone that follows the turret, and a short sense all round ---
+    const float range = mast ? t.droverSightRange : std::min(t.droverBlind, t.droverSightRange);
+    float seen = exposure(c, m_mood == Mood::Hostile ? 220.0f : t.droverSightCone, range);
+    if (seen <= 0.0f && mast && !c.player.crouched) seen = exposure(c, 360.0f, t.droverSenses);
+    if (seen > 0.0f) {
+        const float d = glm::length(c.player.chest() - eye());
+        float time = math::lerp(t.noticeNear, t.noticeFar, math::saturate((d - 5.0f) / std::max(t.droverSightRange - 5.0f, 1.0f)));
+        if (c.player.crouched) time *= 2.0f;
+        if (seen < 1.0f) time *= 1.5f;
+        m_notice = std::min(m_notice + dt / std::max(time, 0.01f), 1.0f);
+        m_lastSeen = c.player.feet;
+        m_unseen = 0.0f;
+        if (m_mood == Mood::Working && m_notice > 0.35f) setMood(c, Mood::Curious);
+        if (m_notice >= 1.0f && m_mood != Mood::Hostile) setMood(c, Mood::Hostile);
+    } else {
+        m_unseen += dt;
+        if (m_mood != Mood::Hostile) m_notice = std::max(m_notice - 0.5f * dt, 0.0f);
+    }
+    // --- Hearing ---
+    if (m_mood != Mood::Hostile && mast) {
+        for (const Noise& n : c.noises) {
+            if (glm::length(n.position - m_position) > n.radius) continue;
+            m_lastSeen = n.position;
+            if (n.gunfire) setMood(c, Mood::Searching);
+            else if (m_mood == Mood::Working || m_mood == Mood::Curious) setMood(c, Mood::Curious);
+            else setMood(c, Mood::Searching);
+        }
+    }
+
+    // --- What to do ---
+    const auto look = [&](float yaw, float share = 1.0f) { // turret, with the gun level
+        const float limit = math::radians(t.turretTurn) * share * dt;
+        m_turretYaw = wrap(m_turretYaw + math::clamp(wrap(yaw - m_turretYaw), -limit, limit));
+        m_gunPitch = math::damp(m_gunPitch, 0.0f, 3.0f, dt);
+    };
+    const float toLast = yawTo(m_lastSeen - m_position);
+    const auto drive = [&](const vec3& to, float speed) { m_chassis->go(*c.nav, m_position, to, droverPace(c, speed), false); };
+    switch (m_mood) {
+    case Mood::Working:
+        status(c, kLamp, 2.6f + 1.8f * std::sin(m_clock * 1.6f));
+        look(m_yaw + 1.05f * std::sin(m_clock * 0.9f), 0.8f);
+        if (!m_route.empty()) {
+            if (m_wait > 0.0f) {
+                m_wait -= dt;
+                m_louvreTime = 0.1f; // cools down at every stop
+            } else if (flatDistance(m_position, m_route[m_leg]) < 0.9f) {
+                m_leg = (m_leg + 1) % m_route.size();
+                m_wait = t.patrolStop;
+                halt(c);
+            } else {
+                drive(m_route[m_leg], t.droverPatrol);
+            }
+        }
+        break;
+    case Mood::Curious:
+        status(c, kLamp, 3.5f + 2.5f * std::sin(m_clock * 6.0f));
+        if (m_moodTime < 1.0f) {
+            halt(c);
+            look(toLast);
+        } else {
+            drive(m_home.clamp(m_lastSeen, 1.2f), t.droverPatrol);
+            look(flatDistance(m_lastSeen, m_position) > 2.0f ? toLast + 0.5f * std::sin(m_clock * 1.6f) : m_yaw + 1.2f * std::sin(m_clock * 0.9f));
+        }
+        if (m_moodTime > t.curiousTime) setMood(c, Mood::Working);
+        break;
+    case Mood::Hostile:
+        status(c, kRed, m_warn > 0.0f || m_ramWarn > 0.0f ? 14.0f : 6.0f);
+        if (m_disarmed) droverRam(c, dt, seen > 0.0f);
+        else droverFight(c, dt, seen > 0.0f);
+        if (m_unseen > t.loseSightTime || !c.player.alive) {
+            m_warn = m_ramWarn = 0.0f;
+            m_shotsLeft = 0;
+            m_dashing = m_ramming = false;
+            setMood(c, Mood::Searching);
+        }
+        break;
+    case Mood::Searching:
+        status(c, kLamp, 5.0f + 3.0f * std::sin(m_clock * 9.0f));
+        if (m_moodTime < 0.6f) {
+            halt(c);
+        } else if (m_searchStop < 3) {
+            if (m_searchStop == 0 || m_moving) {
+                if (m_searchStop == 0) {
+                    drive(m_home.clamp(m_lastSeen, 1.2f), t.droverFight * 0.8f);
+                    m_moving = true;
+                }
+                if (m_moodTime > 1.0f && arrived(c)) {
+                    m_moving = false;
+                    m_wait = 1.4f;
+                    ++m_searchStop;
+                }
+            } else {
+                m_wait -= dt;
+                if (m_wait <= 0.0f) { // then two places near it
+                    const auto p = c.nav->randomPoint(m_home.clamp(m_lastSeen, 1.2f), 9.0f);
+                    drive(p ? m_home.clamp(*p, 1.2f) : m_position, t.droverFight * 0.8f);
+                    m_moving = true;
+                }
+            }
+        }
+        look(m_searchStop == 0 && flatDistance(m_lastSeen, m_position) > 3.0f ? toLast + 0.4f * std::sin(m_clock * 2.0f) : m_yaw + 1.3f * std::sin(m_clock * 0.9f));
+        if (m_moodTime > t.searchTime) setMood(c, Mood::Working);
+        break;
+    }
+    droverPose(c, dt);
+}
+
+void Robot::stepDummy(RobotContext& c, float dt) {
+    // Turns slowly, so every side comes round, and opens up for three seconds in every seven.
+    m_clock += dt;
+    if (!m_held) m_chassis->turn(math::radians(24.0f));
+    m_turretYaw = m_yaw + m_heldTurret;
+    m_gunPitch = m_heldPitch;
+    if (m_held ? m_heldOpen : std::fmod(m_clock, 7.0f) > 4.0f) m_louvreTime = 0.1f;
+    status(c, kLamp, 3.0f);
+    droverPose(c, dt);
+}
+
+void Robot::droverPose(RobotContext& c, float dt) {
+    const RobotTuning& t = c.tuning->robots;
+    World& w = *c.world;
+    m_flinch = std::max(m_flinch - 4.0f * dt, 0.0f);
+    m_chassis->settle = m_warn > 0.0f || m_shotsLeft > 0 ? 0.055f : m_ramWarn > 0.0f || m_ramming ? 0.08f : 0.0f;
+    const vec3 before = m_position;
+    m_chassis->step(w, *c.physics, *c.nav, m_position, m_yaw, math::radians(t.droverTurn), m_ramming ? 11.0f : 5.0f, dt);
+    m_velocity = (m_position - before) / dt;
+    Transform& root = w.get<Transform>(m_root);
+    root.position = m_position;
+    root.rotation = turnY(m_yaw);
+    w.get<Transform>(m_torso).rotation = turnY(wrap(m_turretYaw - m_yaw));
+    if (m_disarmed) m_gunPitch = math::damp(m_gunPitch, -0.2f, 4.0f, dt);
+    w.get<Transform>(m_gun).rotation = turnX(m_gunPitch);
+    m_recoil = math::damp(m_recoil, 0.0f, 16.0f, dt);
+    w.get<Transform>(m_barrel).position = kBarrel - kGun + vec3(0, 0, 0.07f * m_recoil);
+
+    m_louvreTime = std::max(m_louvreTime - dt, 0.0f);
+    m_louvre = math::saturate(m_louvre + (m_louvreTime > 0.0f ? dt / 0.35f : -dt / 0.5f));
+    w.get<Transform>(m_flap).rotation = turnX(-math::radians(kFlapOpen) * smooth(m_louvre));
+    // The radiator only glows when you can hit it.
+    const float hot = lost(m_flapPart) ? 1.0f : m_louvre;
+    const float power = 0.15f + hot * (5.5f + 1.2f * std::sin(m_clock * 5.0f));
+    for (const Piece& p : m_pieces)
+        if (p.part >= 0 && p.lamp)
+            if (auto* mr = w.tryGet<MeshRenderer>(p.entity)) mr->material.emissiveIntensity = power;
+    if (auto* model = w.tryGet<RobotModel>(m_root)) model->glow("weak_vent", kAmber, power);
+}
+
+// --- Damage ---------------------------------------------------------------------------------
+
+void Robot::droverLosesPart(RobotContext& c, int part, const vec3& push) {
+    World& w = *c.world;
+    const std::string name = m_body.parts[static_cast<size_t>(part)].name;
+    auto* model = w.tryGet<RobotModel>(m_root);
+    bool first = true;
+    for (size_t i = 0; i < m_pieces.size();) {
+        const Piece p = m_pieces[i];
+        if (p.part != part || !w.valid(p.entity)) {
+            ++i;
+            continue;
+        }
+        m_pieces.erase(m_pieces.begin() + static_cast<std::ptrdiff_t>(i));
+        if (!model) {
+            loosen(c, p, push);
+            continue;
+        }
+        // One loose object that looks like all of it.
+        if (first) {
+            const Transform at = Transform::fromMatrix(w.worldMatrix(p.entity));
+            const Entity e = spawnDebris(c, at, nullptr, {}, push, c.random(8.0f, 12.0f), w.get<CollisionShape>(p.entity));
+            w.add<ModelPiece>(e, ModelPiece{model->model, model->partsOf(name), glm::inverse(p.rest)});
+            first = false;
+        }
+        w.remove<HitShape>(p.entity);
+        w.remove<RigidBody>(p.entity);
+        w.destroy(p.entity);
+    }
+    if (model) model->hide(name);
+    if (part == m_gunPart) {
+        m_disarmed = true;
+        m_warn = 0.0f;
+        m_shotsLeft = 0;
+        m_dashing = m_moving = false;
+        halt(c);
+    }
+    if (part == m_mastPart) {
+        if (model) model->hide("eye_lamp");
+        if (auto* mr = w.tryGet<MeshRenderer>(m_eye)) mr->visible = false;
+    }
+    for (size_t i = 0; i < m_wheelParts.size(); ++i) {
+        if (part != m_wheelParts[i]) continue;
+        m_chassis->lose(i);
+        m_crippled = true;
+        if (m_chassis->lost() >= 2) m_ramWarn = 0.0f, m_ramming = false;
+    }
+}
+
+// The wheels lock, the legs fold, the louvres fall open and the lamp goes out. It stays there.
+void Robot::droverShutsDown(RobotContext& c, float dt) {
+    const float before = m_deadTime - dt;
+    m_chassis->stop();
+    m_chassis->settle = 0.0f;
+    m_chassis->fold = smooth(math::saturate(m_deadTime / kShutDown));
+    m_louvreTime = 1.0f;
+    const float left = 1.0f - math::saturate(m_deadTime / 0.4f);
+    droverPose(c, dt);
+    m_gunPitch = math::damp(m_gunPitch, -0.24f, 5.0f, dt);
+    status(c, kRed, 6.0f * left);
+    if (auto* model = c.world->tryGet<RobotModel>(m_root)) model->glow("weak_vent", kAmber, 4.0f * left);
+    for (const Piece& p : m_pieces)
+        if (p.lamp)
+            if (auto* mr = c.world->tryGet<MeshRenderer>(p.entity)) mr->material.emissiveIntensity = 4.0f * left;
+    c.world->get<Transform>(m_hull).position.y = 0.62f - 0.40f * m_chassis->fold;
+    if (before < kShutDown * 0.55f && m_deadTime >= kShutDown * 0.55f) emit(c, Fx::RobotFall, m_position);
+    if (m_deadTime >= kShutDown + 0.5f) m_finished = true; // a wreck from now on
+}
+
+} // namespace wl

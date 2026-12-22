@@ -1,9 +1,11 @@
 #pragma once
-// The test targets: Drover (patrols, plates, vent, gun arm), Lark (flies, calls the others),
+// The test targets: Drover (four driven wheels, a turret, a radiator behind louvres), Lark (flies, calls the others),
 // Picker (runs away), and the firing lane's boards and plates. Bodies are built from boxes
 // whose hit shapes are kinematic physics bodies under the robot's root, so what you see is
 // what a bullet hits. They walk on the scene's navmesh.
+#include "Chassis.h"
 #include "Guns.h"
+#include "RobotModel.h"
 #include "Yard.h"
 #include <random>
 
@@ -80,6 +82,8 @@ public:
     // Someone (a Lark) says where the player is.
     void alert(RobotContext& ctx, const vec3& where);
     void remove(RobotContext& ctx);
+    // The still Drover: stay like this instead of turning round (radians; turret from straight ahead).
+    void hold(float turret, float gunPitch, bool open) { m_held = true; m_heldTurret = turret; m_heldPitch = gunPitch; m_heldOpen = open; }
 
     int id() const { return m_id; }
     RobotKind kind() const { return m_kind; }
@@ -92,9 +96,12 @@ public:
     bool finished() const { return m_finished; } // fallen apart: can be removed or brought back
     float finishedFor() const { return m_finishedTime; }
     bool warning() const { return m_warn > 0.0f; }
-    bool crippled() const { return m_crippled; } // slow leg, no fan, crawling
+    bool crippled() const { return m_crippled; } // wheels gone, no fan, crawling
     bool disarmed() const { return m_disarmed; }
     int bursts() const { return m_bursts; }
+    float louvre() const { return m_louvre; } // 0 shut, 1 open: the radiator behind is bare
+    const Chassis* chassis() const { return m_chassis.get(); }
+    vec3 muzzle(const World& world) const { return vec3(world.worldMatrix(m_muzzle)[3]); }
     float firstHitAt = -1.0f; // simulation time, for time to kill
     vec3 eye() const;
     vec3 facing() const;
@@ -106,8 +113,9 @@ private:
         bool lamp = false;
         vec3 glow{0.0f};
         float glowPower = 0.0f;
+        mat4 rest{1.0f};     // where it sits on the robot as built, without its scale
     };
-    enum class Shape { Box, Cylinder, Ball };
+    enum class Shape { Box, Cylinder, Ball, Wheel }; // Wheel: a cylinder lying along X
     Entity node(RobotContext& c, Entity parent, const vec3& at, const char* name = "");
     Entity piece(RobotContext& c, Entity parent, int part, Shape shape, const vec3& at, const vec3& size, const vec3& colour,
                  const quat& rotation = quat(1, 0, 0, 0), float metallic = 0.3f);
@@ -118,9 +126,19 @@ private:
     void buildBoard(RobotContext& c);
     void buildRackPlate(RobotContext& c);
 
+    // Drover.cpp
     void stepDrover(RobotContext& c, float dt);
+    void stepDummy(RobotContext& c, float dt);
     void droverFight(RobotContext& c, float dt, bool sees);
-    void droverCharge(RobotContext& c, float dt);
+    void droverShoot(RobotContext& c, float dt, bool sees);
+    void droverRam(RobotContext& c, float dt, bool sees);
+    void droverPose(RobotContext& c, float dt);
+    void droverShutsDown(RobotContext& c, float dt);
+    void droverLosesPart(RobotContext& c, int part, const vec3& push);
+    float droverPace(RobotContext& c, float speed) const; // with the wheels it has left
+    bool droverAims(RobotContext& c, const vec3& at, float dt); // turns turret and gun; true when on it
+    void status(RobotContext& c, const vec3& colour, float power);
+    bool lost(int part) const { return part >= 0 && m_body.parts[static_cast<size_t>(part)].broken; }
     void stepLark(RobotContext& c, float dt);
     void stepPicker(RobotContext& c, float dt);
     void stepDead(RobotContext& c, float dt);
@@ -143,21 +161,26 @@ private:
     std::vector<vec3> m_route;
     Body m_body;
     std::vector<Piece> m_pieces;
-    Entity m_root = kNullEntity, m_torso = kNullEntity, m_tail = kNullEntity, m_gun = kNullEntity, m_legL = kNullEntity,
+    Entity m_root = kNullEntity, m_torso = kNullEntity, m_tail = kNullEntity, m_gun = kNullEntity, m_barrel = kNullEntity, m_muzzle = kNullEntity, m_flap = kNullEntity, m_legL = kNullEntity,
            m_legR = kNullEntity, m_hull = kNullEntity, m_fan = kNullEntity, m_eye = kNullEntity, m_cargo = kNullEntity;
-    int m_gunPart = -1, m_kneeL = -1, m_kneeR = -1, m_fanPart = -1, m_legPart = -1, m_chestPart = -1;
+    int m_gunPart = -1, m_fanPart = -1, m_legPart = -1, m_mastPart = -1, m_flapPart = -1;
+    std::vector<int> m_wheelParts;
+    std::unique_ptr<Chassis> m_chassis;
 
     vec3 m_position{0.0f};
-    float m_yaw = 0.0f, m_torsoYaw = 0.0f, m_gunPitch = -0.9f;
+    float m_yaw = 0.0f, m_gunPitch = 0.0f;
     Mood m_mood = Mood::Working;
     float m_moodTime = 0.0f, m_notice = 0.0f, m_unseen = 0.0f, m_clock = 0.0f, m_flinch = 0.0f;
     vec3 m_lastSeen{0.0f};
     size_t m_leg = 0;        // where on the route
     float m_wait = 0.0f;
     // Drover
-    float m_nextBurst = 0.0f, m_warn = 0.0f, m_shotTimer = 0.0f, m_moveTime = 0.0f, m_swing = 0.0f, m_swingRest = 0.0f;
+    float m_nextBurst = 0.0f, m_warn = 0.0f, m_shotTimer = 0.0f, m_moveTime = 0.0f;
+    float m_turretYaw = 0.0f, m_louvre = 0.0f, m_louvreTime = 0.0f, m_recoil = 0.0f, m_ramWarn = 0.0f, m_ramTime = 0.0f, m_ramRest = 0.0f, m_scan = 0.0f;
     int m_shotsLeft = 0, m_sinceMove = 0, m_bursts = 0, m_searchStop = 0;
-    bool m_moving = false, m_crippled = false, m_disarmed = false;
+    bool m_moving = false, m_dashing = false, m_ramming = false, m_ramHit = false, m_crippled = false, m_disarmed = false;
+    bool m_held = false, m_heldOpen = false;
+    float m_heldTurret = 0.0f, m_heldPitch = 0.0f;
     // Lark
     vec3 m_velocity{0.0f};
     float m_angle = 0.0f, m_callTime = 0.0f, m_fanSpeed = 30.0f;
@@ -172,6 +195,6 @@ private:
 
 // A loose object made from an entity's place and look (plates, body parts, dropped cargo).
 Entity spawnDebris(RobotContext& c, const Transform& where, const Material* look, const MeshRef& mesh, const vec3& velocity, float life,
-                   bool round = false);
+                   const CollisionShape& shape = CollisionShape::box(vec3(0.5f)));
 
 } // namespace wl

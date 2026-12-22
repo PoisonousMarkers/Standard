@@ -1,0 +1,172 @@
+#include "Chassis.h"
+#include <algorithm>
+#include <numeric>
+
+namespace wl {
+
+namespace {
+float wrap(float a) { return std::remainder(a, math::kTau); }
+float angleOf(const vec2& v) { return std::atan2(v.y, v.x); } // of (y, z): what a turn about X adds to
+} // namespace
+
+void Chassis::build(World& world, Entity root, const ChassisSpec& spec) {
+    m_spec = spec;
+    const auto node = [&](Entity parent, const vec3& at, const std::string& name) {
+        const Entity e = world.create(Transform{at}, name);
+        world.setParent(e, parent, false);
+        return e;
+    };
+    m_hull = node(root, spec.hull, "hull");
+    for (const ChassisSpec::Wheel& w : spec.wheels) {
+        Leg leg;
+        const std::string end = w.name;
+        leg.arm = node(m_hull, w.hip - spec.hull, "arm_" + end);
+        leg.shin = node(leg.arm, w.knee - w.hip, "shin_" + end);
+        leg.hub = node(leg.shin, w.hub - w.knee, "hub_" + end);
+        leg.wheel = node(leg.hub, vec3(0.0f), "wheel_" + end);
+        m_legs.push_back(leg);
+    }
+}
+
+int Chassis::lost() const {
+    return static_cast<int>(std::count_if(m_legs.begin(), m_legs.end(), [](const Leg& l) { return l.lost; }));
+}
+
+void Chassis::go(const Navigation& nav, const vec3& from, const vec3& to, float speed, bool reverse) {
+    m_topSpeed = std::max(speed, 0.0f);
+    m_reverse = reverse;
+    if (going() && glm::length(to - m_target) < 0.3f && m_sincePath < 1.0f) return;
+    const bool fresh = !going() || glm::length(to - m_target) > 1.0f;
+    m_target = to;
+    m_sincePath = 0.0f;
+    m_path = nav.findPath(from, to, true);
+    m_corner = 1;
+    if (m_path.size() < 2) m_path.clear();
+    if (fresh) m_stuck = 0.0f;
+}
+
+void Chassis::stop() { m_path.clear(); }
+
+void Chassis::drive(const Navigation& nav, vec3& position, float& yaw, float turnRate, float acceleration, float dt) {
+    m_sincePath += dt;
+    float wantSpeed = 0.0f, wantTurn = m_turnOnly;
+    m_turnOnly = 0.0f;
+    // Corners already reached.
+    const auto to = [&](size_t i) { return vec3(m_path[i].x - position.x, 0.0f, m_path[i].z - position.z); };
+    while (going() && glm::length(to(m_corner)) < (m_corner + 1 < m_path.size() ? 0.5f : 0.35f))
+        if (++m_corner >= m_path.size()) m_path.clear();
+    if (going()) {
+        const vec3 d = to(m_corner);
+        const float ahead = wrap(std::atan2(-d.x, -d.z) - yaw);
+        // Which end leads: decided when it matters, and kept unless the other is much better.
+        if (!m_reverse) m_backwards = false;
+        else if (std::abs(ahead) > (m_backwards ? 1.3f : 1.85f)) m_backwards = true;
+        else m_backwards = false;
+        const float off = m_backwards ? wrap(ahead + math::kPi) : ahead;
+        wantTurn = math::clamp(off * 5.0f, -turnRate, turnRate);
+        float left = glm::length(d);
+        for (size_t i = m_corner + 1; i < m_path.size(); ++i) left += glm::length(m_path[i] - m_path[i - 1]);
+        // Slows down for the end, and turns before it drives.
+        const float aligned = math::saturate((1.0f - std::abs(off)) / 0.75f);
+        wantSpeed = std::min(m_topSpeed, std::sqrt(2.0f * 0.7f * acceleration * left)) * aligned;
+        // A corner tighter than it can turn at this speed.
+        if (std::abs(off) > 0.15f) wantSpeed = std::min(wantSpeed, std::max(0.5f * glm::length(d) * turnRate / std::sin(std::min(std::abs(off), 1.57f)), 0.3f));
+        if (m_backwards) wantSpeed = -wantSpeed;
+    }
+    const float before = m_speed;
+    const float gain = (std::abs(wantSpeed) < std::abs(m_speed) || wantSpeed * m_speed < 0.0f ? 1.6f : 1.0f) * acceleration * dt;
+    m_speed += math::clamp(wantSpeed - m_speed, -gain, gain);
+    m_turning += math::clamp(wantTurn - m_turning, -6.0f * dt, 6.0f * dt);
+    yaw = wrap(yaw + m_turning * dt);
+    if (std::abs(m_speed) > 1.0e-3f && nav.hasNavMesh()) {
+        const vec3 next = position + yawForward(yaw) * (m_speed * dt);
+        // Stays on the navmesh: along a wall it scrapes past, straight into one it stops.
+        if (const auto on = nav.nearestPoint(next, vec3(1.0f, 1.5f, 1.0f))) {
+            const vec3 moved(on->x - position.x, 0.0f, on->z - position.z);
+            const float got = glm::length(moved), asked = std::abs(m_speed) * dt;
+            if (got < 0.4f * asked) {
+                m_speed *= 0.8f;
+                m_stuck += dt;
+            } else {
+                m_stuck = 0.0f;
+            }
+            position.x = on->x;
+            position.z = on->z;
+        }
+        if (m_stuck > 0.8f) {
+            m_stuck = 0.0f;
+            stop();
+        }
+    }
+    m_gain = (m_speed - before) / dt;
+}
+
+void Chassis::pose(World& world, PhysicsWorld& physics, vec3& position, float yaw, float dt) {
+    const quat turn = glm::angleAxis(yaw, math::kUp);
+    // The ground under every wheel.
+    float mean = 0.0f, front = 0.0f, back = 0.0f, left = 0.0f, right = 0.0f, nFront = 0.0f, nLeft = 0.0f;
+    for (size_t i = 0; i < m_legs.size(); ++i) {
+        const vec3 hub = m_spec.wheels[i].hub;
+        const vec3 from = position + turn * vec3(hub.x, 0.0f, hub.z) + vec3(0.0f, 0.6f, 0.0f);
+        const RayHit g = physics.raycast(Ray{from, vec3(0, -1, 0)}, 1.4f, kLayerWorld);
+        const float y = g ? g.point.y : position.y;
+        m_legs[i].ground = y;
+        mean += y / static_cast<float>(m_legs.size());
+        if (hub.z < 0.0f) front += y, nFront += 1.0f;
+        else back += y;
+        if (hub.x < 0.0f) left += y, nLeft += 1.0f;
+        else right += y;
+    }
+    const float n = static_cast<float>(m_legs.size());
+    position.y = math::damp(position.y, mean, 14.0f, dt);
+
+    // The hull: with the slope, back when it pulls away, down on a corner that lost its wheel.
+    const float length = std::abs(m_spec.wheels.back().hub.z - m_spec.wheels.front().hub.z), width = 2.0f * std::abs(m_spec.wheels.front().hub.x);
+    float pitch = std::atan2(front / std::max(nFront, 1.0f) - back / std::max(n - nFront, 1.0f), length) + math::clamp(m_gain * 0.011f, -0.075f, 0.075f);
+    float roll = std::atan2(right / std::max(n - nLeft, 1.0f) - left / std::max(nLeft, 1.0f), width) + math::clamp(m_speed * m_turning * 0.008f, -0.05f, 0.05f);
+    for (size_t i = 0; i < m_legs.size(); ++i) {
+        if (!m_legs[i].lost) continue;
+        pitch += m_spec.wheels[i].hub.z < 0.0f ? -0.055f : 0.055f;
+        roll += m_spec.wheels[i].hub.x < 0.0f ? 0.065f : -0.065f;
+    }
+    m_height.to(-settle - fold * m_spec.foldTo - 0.02f * static_cast<float>(lost()), fold > 0.0f ? 9.0f : 11.0f, 0.75f, dt);
+    m_pitch.to(pitch * (1.0f - 0.7f * fold), 10.0f, 0.45f, dt);
+    m_roll.to(roll * (1.0f - 0.7f * fold), 10.0f, 0.5f, dt);
+    Transform& hull = world.get<Transform>(m_hull);
+    hull.position = m_spec.hull + vec3(0.0f, m_height.at, 0.0f);
+    hull.rotation = glm::angleAxis(m_pitch.at, math::kRight) * glm::angleAxis(m_roll.at, vec3(0, 0, 1));
+    const quat hullBack = glm::inverse(hull.rotation);
+
+    for (size_t i = 0; i < m_legs.size(); ++i) {
+        const ChassisSpec::Wheel& w = m_spec.wheels[i];
+        Leg& leg = m_legs[i];
+        // Where the hub goes, seen from the hull: on the ground, as far as the suspension reaches.
+        float y = w.hub.y + math::clamp(leg.ground - position.y, -m_spec.travelDown, m_spec.travelUp);
+        if (leg.lost) y = w.hub.y - m_spec.wheelRadius + 0.07f;
+        const vec3 hub = hullBack * (vec3(w.hub.x, y, w.hub.z) - hull.position) - (w.hip - m_spec.hull);
+        const vec2 arm(w.knee.y - w.hip.y, w.knee.z - w.hip.z), shin(w.hub.y - w.knee.y, w.hub.z - w.knee.z), rest = arm + shin;
+        const float a = glm::length(arm), b = glm::length(shin);
+        const vec2 want(hub.y, hub.z);
+        const float reach = math::clamp(glm::length(want), std::abs(a - b) + 0.01f, a + b - 0.003f);
+        // Two links to a point; the knee stays on the side it is on in the model.
+        const float side = wrap(angleOf(arm) - angleOf(rest)) > 0.0f ? 1.0f : -1.0f;
+        const float armAt = angleOf(want) + side * std::acos(math::clamp((a * a + reach * reach - b * b) / (2.0f * a * reach), -1.0f, 1.0f));
+        const vec2 knee = a * vec2(std::cos(armAt), std::sin(armAt));
+        const float shinAt = angleOf(want * (reach / std::max(glm::length(want), 1.0e-4f)) - knee);
+        const float armTurn = wrap(armAt - angleOf(arm)), shinTurn = wrap(shinAt - angleOf(shin) - armTurn);
+        world.get<Transform>(leg.arm).rotation = glm::angleAxis(armTurn, math::kRight);
+        world.get<Transform>(leg.shin).rotation = glm::angleAxis(shinTurn, math::kRight);
+        // Its side's share of driving and turning. Rolling forward turns the top toward -Z.
+        const float ground = m_speed + m_turning * w.hub.x;
+        leg.spin = wrap(leg.spin - ground / m_spec.wheelRadius * dt);
+        world.get<Transform>(leg.wheel).rotation = glm::angleAxis(leg.spin - armTurn - shinTurn, math::kRight);
+    }
+}
+
+void Chassis::step(World& world, PhysicsWorld& physics, const Navigation& nav, vec3& position, float& yaw, float turnRate, float acceleration, float dt) {
+    if (fold > 0.0f) stop();
+    drive(nav, position, yaw, turnRate, acceleration, dt);
+    pose(world, physics, position, yaw, dt);
+}
+
+} // namespace wl

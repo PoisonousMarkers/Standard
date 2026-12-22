@@ -94,16 +94,20 @@ struct ShootingTuning {
 
 struct RobotTuning {
     // Drover
-    float droverPatrol = 1.6f, droverFight = 3.4f, droverNear = 12.0f, droverFar = 25.0f;
+    float droverPatrol = 2.0f, droverFight = 4.5f, droverDash = 5.5f, droverFiring = 2.0f, droverNear = 12.0f, droverFar = 25.0f;
+    float droverTurn = 60.0f, turretTurn = 70.0f; // degrees a second
+    float gunUp = 25.0f, gunDown = 15.0f;         // degrees
+    float ventTime = 3.0f, patrolStop = 4.0f;     // louvres open after two bursts, and at each stop on patrol
+    float droverSenses = 8.0f, droverBlind = 20.0f; // notices you all round within this; how far it sees without its mast
     float droverSightRange = 45.0f, droverSightCone = 90.0f, noticeNear = 0.4f, noticeFar = 2.5f;
     int burstShots = 4;
     float burstDamage = 9.0f, burstEvery = 1.6f, burstWarning = 0.6f, aimLag = 0.25f, robotBulletSpeed = 90.0f;
     float aimLead = 0.0f;          // 0 aims where you were; 1 also adds the way you were moving
     float robotSpread = 0.6f;      // degrees
     float curiousTime = 8.0f, loseSightTime = 6.0f, searchTime = 20.0f;
-    float chargeSpeed = 4.6f, chargeDamage = 25.0f;
-    float droverCore = 240, chestPlate = 90, shoulderPlate = 60, thighPlate = 60, gunArm = 110, knee = 130;
-    float kneeSpeed = 0.4f;
+    float ramSpeed = 6.0f, ramDamage = 25.0f, ramWarning = 0.6f, ramRest = 1.2f;
+    float droverCore = 240, nosePlate = 90, sidePlate = 60, louvrePlate = 60, turretPlate = 60, droverGun = 110, droverMast = 40, droverWheel = 70;
+    float oneWheelGone = 0.7f, moreWheelsGone = 0.4f; // share of its speed
     // Lark
     float larkCore = 45, larkFan = 30, larkCircle = 3.0f, larkCall = 80.0f, larkLow = 6.0f, larkHigh = 9.0f;
     // Picker

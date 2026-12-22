@@ -1,0 +1,105 @@
+#include "FitScene.h"
+
+namespace wl {
+
+void FitScene::onEnter() {
+    app().setDebugOverlayVisible(false);
+    Renderer& r = app().renderer();
+    m_art.cube = r.createMesh(primitives::cube());
+    m_art.sphere = r.createMesh(primitives::sphere(0.5f, 24, 16));
+    m_art.cylinder = r.createMesh(Art::tube(0.5f, 20));
+    m_art.drover = r.loadModel("models/drover.glb");
+    loadTuning(m_tuning);
+
+    const auto slab = [&](const vec3& at, const vec3& size, u32 colour) {
+        const Entity e = world().create(Transform{at, quat(1, 0, 0, 0), size});
+        Material m;
+        m.color = color::hex(colour, 1.0f);
+        m.roughness = 0.9f;
+        world().add<MeshRenderer>(e, m_art.cube, m);
+        world().add<RigidBody>(e, RigidBody::fixed(kLayerWorld));
+        world().add<CollisionShape>(e, CollisionShape::box(vec3(0.5f)));
+    };
+    slab({0, -0.5f, 0}, {40, 1, 40}, 0x8f8f88);
+    for (int i = 0; i < 3; ++i) slab({-2.6f - 0.02f * static_cast<float>(i), 0.5f + static_cast<float>(i), 1.4f}, {0.05f, 0.98f, 0.05f}, i % 2 ? 0x30343a : 0xe0b43a); // a metre each
+    if (m_pose == 5) {
+        slab({-0.6f, 0.045f, -0.67f}, {0.5f, 0.09f, 0.6f}, 0x6d7a86);
+        slab({0.6f, 0.025f, 0.67f}, {0.5f, 0.05f, 0.6f}, 0x6d7a86);
+    }
+    physics().sync();
+
+    m_context.world = &world();
+    m_context.physics = &physics();
+    m_context.nav = &navigation();
+    m_context.art = &m_art;
+    m_context.tuning = &m_tuning;
+    m_context.fx = &m_fx;
+    m_context.rng = &m_rng;
+    m_context.player.feet = {0, 0, 200};
+    m_robot = std::make_unique<Robot>(m_context, 1, RobotKind::Dummy, vec3(0.0f), 0.0f, Zone{{-20, -20}, {20, 20}}, std::vector<vec3>{});
+    m_robot->hold(m_pose == 4 ? math::radians(-60.0f) : 0.0f, math::radians(m_pose == 4 ? 25.0f : 0.0f), m_pose == 3);
+
+    camera.nearPlane = 0.05f;
+    camera.farPlane = 200.0f;
+    camera.fovY = math::radians(30.0f);
+    vec3 from(2.7f, 1.9f, -3.9f);
+    if (m_pose == 2 || m_pose == 3) from = {1.7f, 1.7f, 4.0f};
+    if (m_pose == 5) from = {-3.2f, 1.2f, -3.9f};
+    if (m_pose == 8) from = {5.4f, 0.9f, -0.1f};
+    camera.position = from;
+    camera.lookAt({0, m_pose == 6 ? 0.6f : 0.82f, m_pose == 8 ? -0.1f : 0.0f});
+    Environment& e = environment;
+    e.sky = e.sun = e.sunShadows = true;
+    e.sunDirection = glm::normalize(from.z > 0.0f ? vec3(-0.5f, -0.8f, -0.5f) : vec3(-0.5f, -0.8f, 0.6f));
+    e.sunIntensity = 2.6f;
+    e.ambient = vec3(0.55f, 0.58f, 0.62f);
+    e.shadowDistance = 20.0f;
+    e.post.tonemapper = Tonemapper::AgX;
+    e.post.exposure = 1.15f;
+    e.post.vignette = 0.0f;
+    e.post.filmGrain = 0.0f;
+}
+
+void FitScene::fixedUpdate(float dt) {
+    ++m_steps;
+    m_context.player.feet = {0, 0, 200};
+    if (m_steps == 20 && m_pose == 6) m_robot->hit(m_context, kNullEntity, 0, 1000.0f, 1.0f, {0, 1, 0}, {0, 0, 1});
+    if (m_steps == 20 && m_pose == 7) {
+        const auto& parts = m_robot->body().parts;
+        for (size_t i = 0; i < parts.size(); ++i)
+            for (const char* name : {"part_gun", "part_wheel_FL", "plate_hull_F", "plate_turret_R"})
+                if (parts[i].name == name) m_robot->hit(m_context, kNullEntity, static_cast<int>(i), 115.0f, 1.0f, {0, 1, 0}, {-0.3f, 0, 1});
+    }
+    m_fx.clear();
+    m_robot->step(m_context, dt);
+}
+
+void FitScene::render(Renderer& renderer, float alpha) {
+    Scene::render(renderer, alpha);
+    drawRobotModels(world(), renderer, alpha);
+    if (!m_outlines) return;
+    std::vector<DebugLine> lines;
+    for (auto [e, shape, collision] : world().registry().view<HitShape, CollisionShape>().each()) {
+        const mat4 m = world().interpolatedWorldMatrix(e, alpha);
+        const PartKind kind = m_robot->body().parts[static_cast<size_t>(shape.part)].kind;
+        const vec4 colour = kind == PartKind::Core ? vec4(0.25f, 0.6f, 1, 1) : kind == PartKind::Plate ? vec4(0.2f, 1, 0.35f, 1) : kind == PartKind::Weak ? vec4(1, 0.6f, 0, 1) : vec4(1, 0.25f, 0.7f, 1);
+        const auto at = [&](const vec3& p) { return vec3(m * vec4(p, 1.0f)); };
+        if (collision.type == CollisionShape::Type::ConvexHull) { // a wheel
+            for (int i = 0; i < 16; ++i) {
+                const float a = math::kTau * static_cast<float>(i) / 16.0f, b = math::kTau * static_cast<float>(i + 1) / 16.0f;
+                for (const float x : {-0.5f, 0.5f})
+                    lines.push_back({at({x, 0.5f * std::cos(a), 0.5f * std::sin(a)}), at({x, 0.5f * std::cos(b), 0.5f * std::sin(b)}), colour});
+            }
+            continue;
+        }
+        for (int i = 0; i < 8; ++i)
+            for (const int axis : {1, 2, 4})
+                if (!(i & axis)) {
+                    const auto corner = [](int k) { return vec3(k & 1 ? 0.5f : -0.5f, k & 2 ? 0.5f : -0.5f, k & 4 ? 0.5f : -0.5f); };
+                    lines.push_back({at(corner(i)), at(corner(i | axis)), colour});
+                }
+    }
+    renderer.drawLines(lines);
+}
+
+} // namespace wl

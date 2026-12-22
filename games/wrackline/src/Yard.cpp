@@ -24,8 +24,8 @@ const char* areaHint(Area a) {
     switch (a) {
     case Area::Course: return "Yellow edges can be climbed: press Space as you reach one. Red edges are too high.";
     case Area::Water: return "Steps down to 0.3, 0.7, 1.2 and 2 metres. The dark strip is deep silt: slow, but quiet.";
-    case Area::Range: return "Targets at 10, 25, 50 and 80 metres, a rack of plates, and a Drover that stands still.";
-    case Area::Pen: return "One Drover on patrol. Its vent is in its back, and there is a way round on both sides.";
+    case Area::Range: return "Targets at 10, 25, 50 and 80 metres, a rack of plates, and a Drover that stands and turns.";
+    case Area::Pen: return "One Drover on patrol. Its radiator is in its back, behind louvres that open when it runs hot.";
     case Area::Arena: return "One Drover, two Larks, two Pickers. They come back when you have cleared them.";
     default: return "";
     }
@@ -264,9 +264,9 @@ void Yard::mixedArena() {
 
 NavMeshSettings Yard::navigation() {
     NavMeshSettings s;
-    s.agentRadius = 0.5f;
-    s.agentHeight = 2.1f;
-    s.maxClimb = 0.3f;
+    s.agentRadius = 0.9f; // a Drover from its middle to its wheels, a little less than to its corners
+    s.agentHeight = 1.7f;
+    s.maxClimb = 0.4f;
     s.maxSlopeDegrees = 30.0f;
     s.layerMask = kLayerWorld;
     s.includeMeshSources = false;
