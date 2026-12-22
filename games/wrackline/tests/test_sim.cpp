@@ -546,7 +546,7 @@ TEST_CASE("sim: what lies on a wreck falls down when the wreck is taken away") {
             }
             REQUIRE_FALSE(there());
             g.step(75);
-            // Nothing hangs in the air: straight below each piece is the floor or another piece.
+            // Nothing hangs in the air: straight below each piece is the floor, a block of cover or another piece.
             for (const auto& [e, high] : before) {
                 if (!g.world.valid(e) || !g.world.has<RigidBody>(e)) continue;
                 const Transform& t = g.world.get<Transform>(e);
@@ -554,7 +554,8 @@ TEST_CASE("sim: what lies on a wreck falls down when the wreck is taken away") {
                 CAPTURE(high);
                 CAPTURE(t.position.y);
                 CAPTURE(t.scale.x);
-                CHECK(t.position.y < 0.5f * glm::length(t.scale) + 0.05f);
+                const RayHit below = g.physics.raycast(Ray{t.position, vec3(0, -1, 0)}, 5.0f, kLayerWorld);
+                CHECK(t.position.y - (below ? below.point.y : 0.0f) < 0.5f * glm::length(t.scale) + 0.05f);
                 CHECK_FALSE((high > 0.6f && std::abs(high - t.position.y) < 0.01f && g.physics.sleeping(e)));
             }
         }
