@@ -316,6 +316,20 @@ TEST_CASE("pack screen: mouse") {
         REQUIRE(b.loot->ground().size() == 1);
         CHECK(b.loot->ground()[0].stack.count == 6);
     }
+    SUBCASE("leaving the window in the middle of a drag: back where it was") {
+        bool left = false;
+        b.screen.setLeft([&] { return left; });
+        b.mouse(b.at(kFirst));
+        b.in.onMouseButton(MouseButton::Left, true);
+        b.frame();
+        b.mouse({700, 500});
+        left = true;
+        b.in.onMouseButton(MouseButton::Left, false); // what Input does when the focus goes
+        b.frame();
+        CHECK(b.has(kFirst).count == 6);
+        CHECK(b.loot->ground().empty());
+        CHECK_FALSE(b.reads("Bolts x6"));
+    }
     SUBCASE("let go between the slots: back where it was") {
         b.drag(b.at(kFirst), b.node(kFirst)->screenRect().max() + vec2(4.0f, 4.0f));
         CHECK(b.has(kFirst).count == 6);

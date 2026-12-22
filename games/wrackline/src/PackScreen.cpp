@@ -130,6 +130,10 @@ struct PackScreen::Impl {
                 return;
             }
             if (m->held.count <= 0) return; // put back halfway
+            if (m->left && m->left()) {
+                m->held = {};
+                return;
+            }
             UiNode* under = ctx.hitTest(pixel);
             if (under == m->page) m->drop();
             else if (auto* to = dynamic_cast<SlotNode*>(under)) m->put(to->slot);
@@ -145,7 +149,7 @@ struct PackScreen::Impl {
         }
         const char* typeName() const override { return "pack_page"; }
         void pointerUp(UiContext& ctx, vec2 pixel, bool) override {
-            if (m->open && m->held.count > 0 && ctx.hitTest(pixel) == this) m->drop();
+            if (m->open && m->held.count > 0 && ctx.hitTest(pixel) == this && !(m->left && m->left())) m->drop();
         }
     };
     struct Held { // still in its slot until it is put somewhere
@@ -157,6 +161,7 @@ struct PackScreen::Impl {
     UiContext* ui = nullptr;
     Loot* loot = nullptr;
     std::function<void()> closed;
+    std::function<bool()> left;
     bool open = false;
     bool wait = false; // for the key that opened the screen to come up
     bool pad = false;
@@ -441,6 +446,10 @@ void PackScreen::build(Scene& scene, Loot& loot, std::function<void()> closed) {
 
     m->refresh({});
     m->page->setVisible(false);
+}
+
+void PackScreen::setLeft(std::function<bool()> left) {
+    if (m) m->left = std::move(left);
 }
 
 void PackScreen::open(int caseIndex) {

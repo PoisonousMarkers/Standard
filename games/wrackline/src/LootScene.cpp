@@ -1,7 +1,11 @@
 #include "LootScene.h"
 #include <SDL3/SDL_events.h>
+#include <SDL3/SDL_video.h>
 #include <algorithm>
 #include <cstdio>
+#include <iterator>
+#include <stdexcept>
+#include <utility>
 
 namespace wl {
 
@@ -16,6 +20,7 @@ void LootScene::onEnter() {
     YardScene::onEnter();
     m_loot = std::make_unique<Loot>(world(), physics(), m_art, m_data, &navigation());
     m_screen.build(*this, *m_loot, [this] { closePack(); });
+    m_screen.setLeft([this] { return m_hadFocus && (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) == 0; });
     m_lootHud.build(*this);
     m_loot->start(m_lootOptions.seed, {{"yard", vec3(0.0f)}});
     for (const char* file : {"data/items.json", "data/loot.json"})
@@ -39,19 +44,24 @@ void LootScene::read() {
     const u64 frame = app().timing().frameIndex;
     if (m_readFrame == frame) return;
     m_readFrame = frame;
+    Input& in = app().input();
+    const bool open = m_screen.visible();
+    if (open) in.consumePress(SDL_SCANCODE_Q); // the shoulder
     const float yaw = m_sim->yaw(), pitch = m_sim->pitch();
     gather();
     if (menuOpen()) {
         m_use = m_useHeld = false;
         return;
     }
-    Input& in = app().input();
-    const bool open = m_screen.visible();
     if (open) m_sim->setLook(yaw, pitch); // the mouse and the right stick belong to the pack
 
     // E, or X held on the pad: a tap of X still reloads.
     const bool x = in.held(SDL_GAMEPAD_BUTTON_WEST);
-    m_padHold = x ? m_padHold + static_cast<float>(app().timing().frameSeconds) : 0.0f;
+    if (m_padWait && !x) {
+        if (!in.pressed(SDL_SCANCODE_R)) m_input.reloadPressed = false;
+        m_padWait = false;
+    }
+    m_padHold = x && !open && !m_padWait ? m_padHold + static_cast<float>(app().timing().frameSeconds) : 0.0f;
     if (x && m_padHold >= kPadHold && m_loot->target().type != Loot::Target::Type::None) m_padUsed = true;
     if (m_padUsed && !x) {
         if (in.released(SDL_GAMEPAD_BUTTON_WEST) && !in.pressed(SDL_SCANCODE_R)) m_input.reloadPressed = false;
@@ -103,6 +113,9 @@ void LootScene::closePack() {
     in.consumeStepEdges();
     m_crouchWas = in.held(SDL_SCANCODE_LCTRL) || in.held(SDL_SCANCODE_C) || in.held(SDL_GAMEPAD_BUTTON_EAST);
     m_useWas = true; // let go of it first
+    m_padWait = in.held(SDL_GAMEPAD_BUTTON_WEST);
+    m_padHold = 0.0f;
+    m_sprintOn = m_aimOn = false;
     m_input = {};
     m_fireReady = false;
 }
@@ -125,7 +138,8 @@ void LootScene::fixedUpdate(float dt) {
     in.forward = c.forward();
     in.use = std::exchange(m_use, false);
     in.useHeld = m_useHeld;
-    in.able = m_sim->alive() && motor.state() == MoveState::Ground && !m_sim->bandaging() && !m_screen.visible();
+    in.afloat = motor.state() == MoveState::Swim;
+    in.able = m_sim->alive() && (motor.state() == MoveState::Ground || in.afloat) && !m_sim->bandaging() && !m_screen.visible();
     m_loot->step(in, dt);
     for (const Noise& n : m_loot->noises) m_sim->makeNoise(n);
     m_loot->noises.clear();
@@ -214,8 +228,9 @@ void LootScene::onSave(SaveData& data) {
 
 void LootScene::onLoad(const SaveData& data) {
     std::string error;
+    const int wrecks = data.game.value("wrecks", 0); // first: a mistake here has to change nothing
     if (m_loot->load(data.game.value("loot", Json()), &error)) {
-        m_wrecks = data.game.value("wrecks", 0);
+        m_wrecks = wrecks;
         m_notice = "Loot loaded";
     } else {
         m_notice = error;

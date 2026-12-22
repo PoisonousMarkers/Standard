@@ -266,12 +266,14 @@ TEST_CASE("cases: letting go, walking off or losing your hands starts it over") 
     SUBCASE("letting go") { r.in.useHeld = false; }
     SUBCASE("walking off") { r.standAt(0, 2.2f); }
     SUBCASE("going down") { r.in.able = false; }
+    SUBCASE("swimming") { r.in.afloat = true; }
     r.step();
     CHECK(r.loot->opening() == -1);
     CHECK(r.loot->openProgress() == 0.0f);
     CHECK(r.count(Ev::CaseStopped) == 1);
     const size_t heard = r.noises.size();
     r.in.able = true;
+    r.in.afloat = false;
     r.standAt(0);
     r.in.useHeld = true;
     r.step(60); // holding on is not enough: it takes a new press
@@ -479,6 +481,48 @@ TEST_CASE("ground: the one you look at, within reach, with your hands free") {
     r.stand(kField + vec3(0, 0, 2), kField + vec3(0.8f, 0, -1)); // 3 m off
     r.step();
     CHECK(r.loot->target().type == Loot::Target::Type::None);
+}
+
+TEST_CASE("ground: swimming leaves a hand for things, none for cases") {
+    Raid r;
+    r.loot->start(8, {{"yard", vec3(0.0f)}});
+    r.standAt(0);
+    r.in.afloat = true;
+    r.step();
+    CHECK(r.loot->target().type == Loot::Target::Type::None);
+    r.loot->place({"bolts", 2}, kField + vec3(0, 0.3f, -1));
+    r.stand(kField, kField + vec3(0, 0, -1));
+    r.step(60);
+    r.use();
+    CHECK(r.loot->ground().empty());
+    CHECK(r.loot->carried() == doctest::Approx(2.0f));
+}
+
+TEST_CASE("sorting: a refusal gives the reason that holds") {
+    Raid r;
+    using W = Loot::Where;
+    Store &bag = r.loot->pack.bag, &pouch = r.loot->pack.pouch;
+    const auto why = [&](Loot::Slot from, Loot::Slot to, int count) {
+        r.loot->notice.clear();
+        CHECK(r.loot->move(from, to, count, -1) == 0);
+        return r.loot->notice;
+    };
+    bag.slots[1] = {"tools", 1};
+    bag.slots[2] = {"bolts", 10};
+    bag.slots[3] = {"bolts", 4};
+    pouch.slots[0] = {"medicine", 5};
+    CHECK(why({W::Pouch, 0}, {W::Pack, 1}, 5) == "Too big for the dry pouch: Tools");
+    CHECK(why({W::Pack, 1}, {W::Pouch, 1}, 1) == "Too big for the dry pouch: Tools");
+    CHECK(why({W::Pouch, 0}, {W::Pack, 1}, 2) == "That slot is taken");
+    CHECK(why({W::Pack, 3}, {W::Pack, 2}, 4) == "That stack is full");
+    CHECK(why({W::Pack, 3}, {W::Pouch, 0}, 4) == "These two can't change places"); // four bolts are 4 kg
+    bag.slots[4] = {"capacitor_bank", 1};
+    bag.slots[5] = {"capacitor_bank", 1};
+    bag.slots[6] = {"capacitor_bank", 1};
+    bag.slots[7] = {"power_cell", 2};
+    bag.slots[8] = {"wheel_motor", 1}; // 43 kg
+    bag.slots[9] = {"tools", 1};       // 45
+    CHECK(why({W::Pouch, 0}, {W::Pack, 10}, 5) == "Too heavy for the pack: Medicine");
 }
 
 TEST_CASE("ground: nothing is reached through a wall") {
@@ -718,6 +762,8 @@ TEST_CASE("saving: a broken save says why and changes nothing") {
         {"ground turn", [](Json& j) { j["ground"][0]["turn"] = {0, 0, 0, 0}; }},
         {"ground count", [](Json& j) { j["ground"][0]["count"] = 0; }},
         {"ground null", [](Json& j) { j["ground"][0]["at"][1] = nullptr; }},
+        {"ground beyond numbers", [](Json& j) { j["ground"][0]["at"][0] = 1e39; }},
+        {"case turned beyond numbers", [](Json& j) { j["cases"][0]["yaw"] = 1e39; }},
         {"case size", [](Json& j) { j["cases"][0]["size"] = -1; }},
         {"case sealed", [](Json& j) { j["cases"][0]["sealed"] = "yes"; }},
         {"last case", [](Json& j) { j["cases"].back().erase("holds"); }},

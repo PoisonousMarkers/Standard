@@ -12,7 +12,8 @@ struct LootInput {
     vec3 feet{0.0f}, eye{0.0f}, forward{0, 0, -1}; // of the player; eye and forward of the camera
     bool use = false;     // pressed in this step
     bool useHeld = false;
-    bool able = true;     // on your feet, with your hands free
+    bool able = true;     // alive, with your hands free
+    bool afloat = false;  // one hand to swim: things can be picked up, cases need both
 };
 
 struct LootEvent {

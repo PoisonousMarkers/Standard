@@ -1,5 +1,6 @@
 #include "Loot.h"
 #include <algorithm>
+#include <cmath>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <utility>
@@ -14,9 +15,14 @@ const vec3 kCaseHalf(0.6f, 0.4f, 0.4f); // the loot_case of the environment brie
 
 Json write(const vec3& v) { return {v.x, v.y, v.z}; }
 Json write(const quat& q) { return {q.w, q.x, q.y, q.z}; }
-vec3 readVec(const Json& j) { return {j.at(0).get<float>(), j.at(1).get<float>(), j.at(2).get<float>()}; }
+float readNumber(const Json& j) {
+    const float v = j.get<float>();
+    if (!std::isfinite(v) || std::abs(v) > 1.0e5f) throw std::runtime_error("a number is out of range");
+    return v;
+}
+vec3 readVec(const Json& j) { return {readNumber(j.at(0)), readNumber(j.at(1)), readNumber(j.at(2))}; }
 quat readQuat(const Json& j) {
-    const quat q(j.at(0).get<float>(), j.at(1).get<float>(), j.at(2).get<float>(), j.at(3).get<float>());
+    const quat q(readNumber(j.at(0)), readNumber(j.at(1)), readNumber(j.at(2)), readNumber(j.at(3)));
     if (glm::length(q) < 0.1f) throw std::runtime_error("a rotation is zero");
     return glm::normalize(q);
 }
@@ -47,9 +53,14 @@ Loot::Loot(World& world, PhysicsWorld& physics, const Art& art, const LootData& 
 void Loot::clearWorld() {
     for (const Item& i : m_ground)
         if (m_world.valid(i.entity)) m_world.destroyImmediate(i.entity);
+    // At once, so that no old case is in the way of the new ones for a frame.
+    const auto remove = [this](auto& self, Entity e) -> void {
+        if (!m_world.valid(e)) return;
+        for (const Entity child : m_world.children(e)) self(self, child);
+        m_world.destroyImmediate(e);
+    };
     for (const Case& c : m_cases) {
-        for (const Entity e : {c.root, c.lid, c.lamp})
-            if (m_world.valid(e)) m_world.destroyWithChildren(e);
+        remove(remove, c.root);
         if (c.obstacle && m_nav) m_nav->removeObstacle(c.obstacle);
     }
     m_ground.clear();
@@ -310,7 +321,7 @@ Loot::Target Loot::find(const LootInput& in) const {
         const vec3 at = position(m_ground[i]), d = at - in.feet;
         if (glm::length(vec2(d.x, d.z)) <= m_data.rules.reach && d.y > -0.8f && d.y < 2.0f) weigh(at + vec3(0, 0.05f, 0), Target::Type::Item, static_cast<int>(i), m_ground[i].entity);
     }
-    for (size_t i = 0; i < m_cases.size(); ++i)
+    for (size_t i = 0; i < m_cases.size() && !in.afloat; ++i)
         if (nearCase(static_cast<int>(i)))
             weigh(m_cases[i].spot.position + vec3(0, m_cases[i].bag ? 0.3f : kCaseHalf.y, 0), Target::Type::Case, static_cast<int>(i), m_cases[i].root,
                   m_cases[i].sealed ? 0.0f : 0.25f); // once open it stands back for what lies at its foot
@@ -347,7 +358,7 @@ void Loot::step(const LootInput& in, float dt) {
     }
 
     if (m_opening >= 0) {
-        if (!in.useHeld || !in.able || !nearCase(m_opening)) stopOpening();
+        if (!in.useHeld || !in.able || in.afloat || !nearCase(m_opening)) stopOpening();
     }
     m_target = in.able ? find(in) : Target{};
     if (m_opening >= 0) m_target = {Target::Type::Case, m_opening};
@@ -398,13 +409,22 @@ int Loot::move(const Slot& from, const Slot& to, int count, int openCase) {
     const Stack s = at(from, openCase);
     const int n = wl::move(m_data, *a, from.index, *b, to.index, count);
     if (n > 0 || s.empty()) return n;
+    // Why not, for the screen.
     const ItemDef* d = m_data.find(s.item);
-    const Stack there = at(to, openCase);
     if (!d) return 0;
-    if (to.where == Where::Pouch && (d->bulky || (b->mostSlotKg > 0.0f && d->kg > b->mostSlotKg))) notice = "Too big for the dry pouch: " + d->name;
-    else if (!there.empty() && there.item != s.item && count < s.count) notice = "That slot is taken";
-    else if (!there.empty() && there.item == s.item) notice = "That stack is full";
+    const Stack there = at(to, openCase);
+    const bool swap = !there.empty() && there.item != s.item;
+    const ItemDef* e = swap ? m_data.find(there.item) : nullptr;
+    const auto tooBig = [](const Store& into, const ItemDef& what, int many) {
+        return into.smallOnly && (what.bulky || (into.mostSlotKg > 0.0f && what.kg * static_cast<float>(many) > into.mostSlotKg + 1.0e-3f));
+    };
+    if (tooBig(*b, *d, 1)) notice = "Too big for the dry pouch: " + d->name;
+    else if (swap && count < s.count) notice = "That slot is taken";
+    else if (e && tooBig(*a, *e, there.count)) notice = "Too big for the dry pouch: " + e->name;
+    else if (swap && (!e || tooBig(*b, *d, s.count) || a == b)) notice = "These two can't change places";
+    else if (!there.empty() && !swap && (there.count >= d->stack || tooBig(*b, *d, there.count + 1))) notice = "That stack is full";
     else if (to.where == Where::Pack && from.where != Where::Pack) notice = "Too heavy for the pack: " + d->name;
+    else if (e && from.where == Where::Pack) notice = "Too heavy for the pack: " + e->name;
     else notice = "These two can't change places";
     return 0;
 }
@@ -488,7 +508,7 @@ bool Loot::load(const Json& j, std::string* error) {
             Case c;
             c.site = s.at("site").get<std::string>();
             c.name = s.at("name").get<std::string>();
-            c.spot = {readVec(s.at("at")), s.at("yaw").get<float>()};
+            c.spot = {readVec(s.at("at")), readNumber(s.at("yaw"))};
             c.sealed = s.at("sealed").get<bool>();
             c.bag = s.at("bag").get<bool>();
             const int size = s.at("size").get<int>();

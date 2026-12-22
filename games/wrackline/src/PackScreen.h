@@ -16,6 +16,9 @@ public:
     void close();                  // puts back what was in the hand; does not run `closed`
     bool visible() const;
     int openCase() const;          // or -1
+    // Says whether the window has just been left (Alt+Tab): the mouse button that comes up then
+    // is nobody letting go, so what is held goes back.
+    void setLeft(std::function<bool()> left);
 
     // What the body makes of the weight, for the line under the slots.
     struct Load {
