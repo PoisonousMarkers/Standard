@@ -90,8 +90,10 @@ void UiDrawList::nineSlice(const Texture* texture, vec2 pos, vec2 size, vec4 sli
     const float fx = (b.x + b.z) > size.x && b.x + b.z > 0.0f ? size.x / (b.x + b.z) : 1.0f;
     const float fy = (b.y + b.w) > size.y && b.y + b.w > 0.0f ? size.y / (b.y + b.w) : 1.0f;
     b.x *= fx, b.z *= fx, b.y *= fy, b.w *= fy;
-    const float xs[4] = {pos.x, pos.x + b.x, pos.x + size.x - b.z, pos.x + size.x};
-    const float ys[4] = {pos.y, pos.y + b.y, pos.y + size.y - b.w, pos.y + size.y};
+    // The inner cuts lie on whole pixels: every quad fades its own edge, so two that met
+    // inside a pixel would both be partly clear there and leave a visible seam.
+    const float xs[4] = {pos.x, std::round(pos.x + b.x), std::round(pos.x + size.x - b.z), pos.x + size.x};
+    const float ys[4] = {pos.y, std::round(pos.y + b.y), std::round(pos.y + size.y - b.w), pos.y + size.y};
     const float us[4] = {0.0f, slice.x / tex.x, 1.0f - slice.z / tex.x, 1.0f};
     const float vs[4] = {0.0f, slice.y / tex.y, 1.0f - slice.w / tex.y, 1.0f};
     for (int j = 0; j < 3; ++j)

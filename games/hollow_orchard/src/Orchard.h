@@ -11,9 +11,13 @@
 //
 // Files: Orchard.cpp (building the hill), OrchardPlay.cpp (player, verbs, the day),
 // OrchardBurr.cpp (the dog), OrchardHints.cpp (hint director), OrchardHud.cpp (HUD,
-// almanac, page turn), OrchardSave.cpp (the save file).
+// almanac, page turn), OrchardMenu.cpp (the Esc menu and settings), OrchardSave.cpp (the save
+// file).
 #include "Calendar.h"
+#include "OrchardUi.h"
+#include "PlayerSettings.h"
 #include "TreeSim.h"
+#include "Tuning.h"
 #include <Standard.h>
 #include <memory>
 #include <array>
@@ -40,6 +44,9 @@ struct Options {
     int tool = 1;                // --tool N: start holding hands (1), shears (2) or the can (3)
     bool newGame = false;        // --new: ignore the save
     bool noTitle = false;        // --play: skip the title page
+    // What the player's settings have set so far (applySettings). Handed on with a new scene.
+    int qualityInUse = 2;        // sd::Quality::High, the engine's own
+    bool vsyncInUse = true;
 };
 
 struct TreeSlot {
@@ -81,11 +88,15 @@ public:
     void fixedUpdate(float dt) override;
     void update(float dt) override;
     void render(Renderer& renderer, float alpha) override;
-    void renderOverlay(Renderer& renderer) override;
 
     // For tests and the self-test.
     Calendar& calendar() { return m_cal; }
     std::vector<TreeSlot>& trees() { return m_trees; }
+
+    // Walking and looking about, not on a page or the title: the mouse turns the view.
+    bool wantsMouse() const { return m_playing && !m_inputLocked && m_opt.shot < 0; }
+
+    Tuning tuning; // read every frame: change it any time (the settings panel does)
 
 private:
     // --- Orchard.cpp: the hill ---
@@ -160,17 +171,34 @@ private:
     void buildHud();
     void updateHud(float dt);
     void openAlmanac(bool open);
-    void showPage(std::string title, std::vector<std::string> lines);
+    void showPage(std::string title, std::vector<std::string> lines); // the morning page
+    UiPanel& openPage(float width);                       // an empty sheet of paper (m_page)...
+    void finishPage(UiPanel& page, const std::string& go); // ...closed by a button, then m_pageDone
     void showTitle(bool hasSave);
     void showNote();
 
+    // --- OrchardMenu.cpp ---
+    enum class MenuPage { None, Menu, Settings };
+    void openMenu(MenuPage which); // None closes it
+    void closeMenuPage();
+    void fillMenu(UiPanel& page);
+    void fillSettings(UiPanel& page);
+    void applySettings();
+    void loadSettings();
+    void saveSettings();
+
     // --- OrchardSave.cpp ---
     std::string savePath() const;
+    std::string settingsPath() const;
     bool saveGame();
     bool loadGame();
 
     // --- selftest (OrchardPlay.cpp) ---
     void runSelftest(float dt);
+
+    // --- walking and looking (OrchardPlay.cpp) ---
+    void applyMoveTuning();
+    void placeEye(const vec3& feet, float dt);
 
     Options m_opt;
     Calendar m_cal;
@@ -199,7 +227,7 @@ private:
     };
     std::vector<LodProp> m_lodProps;
     std::unordered_map<const Model*, std::array<ModelRef, 2>> m_lods; // full model -> lighter ones
-    Entity m_glove = kNullEntity, m_gloveShears = kNullEntity, m_gloveCan = kNullEntity;
+    Entity m_glove = kNullEntity, m_gloveShears = kNullEntity, m_gloveCan = kNullEntity, m_arm = kNullEntity;
     bool m_gloveIsModel = false;
     std::array<Entity, 4> m_gloveParts{};
     Entity m_noteEntity = kNullEntity, m_doorShears = kNullEntity;
@@ -208,6 +236,10 @@ private:
     std::unique_ptr<CharacterController> m_body;
     float m_yaw = 0.0f, m_pitch = 0.0f;
     float m_fov = 75.0f;
+    vec2 m_lookOwed{0.0f};         // mouse turn not shown yet (Look Smoothing)
+    float m_eyeGround = 0.0f;      // the ground under the eye, with its bumps smoothed
+    bool m_eyeSettled = false;     // false: take the real ground at once (start, teleport)
+    float m_frameDt = 0.0f;
     Tool m_tool = Tool::Hands;
     bool m_hasShears = false, m_hasCan = false;
     float m_canWater = 0.0f;       // 0..1 of a full can
@@ -230,7 +262,9 @@ private:
     VoiceId m_pourVoice = kNoVoice;
     Entity m_heldTool = kNullEntity, m_heldShears = kNullEntity, m_heldCan = kNullEntity;
     bool m_heldModelsLoaded = false;
-    float m_bob = 0.0f;
+    float m_bob = 0.0f;            // radians, one turn per stride
+    float m_bobAmount = 0.0f;      // 0 standing .. 1 at a walk .. more running
+    vec2 m_sway{0.0f};             // radians the hand is behind the view: yaw, pitch
 
     // Inspect.
     bool m_inspecting = false;
@@ -272,26 +306,24 @@ private:
     std::shared_ptr<std::unordered_map<std::string, SoundRef>> m_sounds = std::make_shared<std::unordered_map<std::string, SoundRef>>();
 
     // HUD.
-    UiNode* m_hudTop = nullptr;
-    UiLabel* m_hudDate = nullptr;
-    UiLabel* m_hudLetters = nullptr;
-    UiLabel* m_hudPrompt = nullptr;
-    UiLabel* m_hudCaption = nullptr;
-    UiLabel* m_hudBasket = nullptr;
-    UiNode* m_belt = nullptr;
-    std::vector<UiLabel*> m_beltSlots;
+    OrchardUi m_art;
+    HudNodes m_hud;
     UiNode* m_page = nullptr;      // page turn / note / title
     UiNode* m_almanacPanel = nullptr;
-    UiLabel* m_almanacText = nullptr;
     std::string m_captionText;
     float m_captionTime = 0.0f;
     std::function<void()> m_pageDone;
+    UiNode* m_menu = nullptr;      // the Esc menu or the settings, over everything else
+    MenuPage m_menuPage = MenuPage::None;
+    PlayerSettings m_settings, m_savedSettings;
+    float m_uiScale = 1.0f;        // m_settings.interfaceScale(), once the slider is let go
 
     // Selftest.
     float m_testTime = 0.0f;
     int m_testStep = 0;
     vec3 m_testFrom{0.0f};
     bool m_testFailed = false;
+    float m_testDay = 0.0f;
 };
 
 } // namespace ho

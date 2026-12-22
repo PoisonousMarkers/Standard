@@ -13,7 +13,6 @@ namespace {
 constexpr float kReach = 2.8f;        // hands, shears and can
 constexpr float kLookReach = 16.0f;   // things you can study from a distance
 constexpr float kShearsMaxRadius = 0.045f;
-constexpr float kWalk = 3.0f, kRun = 5.0f;
 constexpr float kCanPerSecond = 0.45f;  // a full can empties in a little over 2 s
 constexpr float kWaterPerCan = 25.0f;   // GDD: a full can adds 25
 constexpr int kBasketSize = 30;         // GDD: a crate holds 30
@@ -139,6 +138,7 @@ void OrchardScene::onEnter() {
     environment.probePosition = vec3(0.0f, ground(0.0f, 12.0f) + 5.0f, 12.0f);
     buildBurr();
     buildHints();
+    loadSettings();
     buildHud();
     m_body = std::make_unique<CharacterController>(physics(), vec3(1.5f, ground(1.5f, 36.0f) + 0.1f, 36.0f));
     m_yaw = 0.0f;
@@ -154,6 +154,11 @@ void OrchardScene::onEnter() {
 
 void OrchardScene::onExit() {
     if (m_playing && !m_opt.selftest && m_opt.shot < 0) saveGame();
+    saveSettings();
+    // The title page may come next (the Esc menu): it starts quiet.
+    app().audio().stopAllSounds();
+    app().audio().stopMusic(1.0f);
+    app().audio().stopAmbience(1.0f);
     app().window().setRelativeMouse(false);
 }
 
@@ -296,20 +301,50 @@ void OrchardScene::fixedUpdate(float dt) {
         vec3 dir = f * (fwd - stick.y) + r * (side + stick.x);
         if (glm::length(dir) > 1.0f) dir = glm::normalize(dir);
         const bool run = in.held(SDL_SCANCODE_LSHIFT) || in.held(SDL_GAMEPAD_BUTTON_LEFT_STICK);
-        float speed = run ? kRun : kWalk;
-        if (m_cal.phase() == Phase::Night) speed *= 0.8f;
-        if (m_inspecting) speed *= 0.35f;
+        float speed = run ? tuning.move.runSpeed : tuning.move.walkSpeed;
+        if (m_cal.phase() == Phase::Night) speed *= tuning.move.nightSpeed;
+        if (m_inspecting) speed *= tuning.move.leanSpeed;
         wish = dir * speed;
     }
+    applyMoveTuning();
     m_body->fixedUpdate(wish, false, dt);
     m_stillTime = glm::length(wish) < 0.1f ? m_stillTime + dt : 0.0f;
-    m_bob += glm::length(vec2(m_body->velocity().x, m_body->velocity().z)) * dt;
+}
+
+// The controller takes its settings when it is made: a changed one gets a new controller in place.
+void OrchardScene::applyMoveTuning() {
+    CharacterSettings want = m_body->settings();
+    want.acceleration = tuning.move.acceleration;
+    want.stepHeight = tuning.move.stepHeight;
+    want.maxSlopeDegrees = tuning.move.maxSlope;
+    want.gravityScale = tuning.move.gravity;
+    const CharacterSettings& now = m_body->settings();
+    if (want.acceleration == now.acceleration && want.stepHeight == now.stepHeight && want.maxSlopeDegrees == now.maxSlopeDegrees &&
+        want.gravityScale == now.gravityScale)
+        return;
+    const vec3 feet = m_body->feet(), velocity = m_body->velocity();
+    m_body = std::make_unique<CharacterController>(physics(), feet, want);
+    m_body->setFeet(feet); // finds the ground it stands on
+    m_body->setVelocity(velocity);
+}
+
+// Puts the camera at the eye. The feet follow every facet of the ground and jump up steps, so
+// their height is smoothed; sideways the eye stays exactly on them.
+void OrchardScene::placeEye(const vec3& feet, float dt) {
+    const ViewTuning& view = tuning.view;
+    constexpr float kMostLag = 0.3f; // metres the eye may be above or below where it belongs
+    if (!m_eyeSettled || view.heightSmoothing <= 0.0f) m_eyeGround = feet.y;
+    else m_eyeGround = std::clamp(math::damp(m_eyeGround, feet.y, 1.0f / view.heightSmoothing, dt), feet.y - kMostLag, feet.y + kMostLag);
+    m_eyeSettled = true;
+    camera.rotation = yawPitch(m_yaw, m_pitch);
+    camera.position = vec3(feet.x, m_eyeGround + view.eyeHeight + std::sin(m_bob) * view.bobHeight * m_bobAmount, feet.z) +
+                      camera.right() * (std::sin(m_bob * 0.5f) * view.bobSide * m_bobAmount);
 }
 
 void OrchardScene::render(Renderer& renderer, float alpha) {
     if (m_body && m_opt.shot < 0) {
-        camera.position = m_body->interpolatedFeet(alpha) + vec3(0.0f, 1.62f, 0.0f);
-        camera.rotation = yawPitch(m_yaw, m_pitch);
+        placeEye(m_body->interpolatedFeet(alpha), m_frameDt);
+        m_frameDt = 0.0f;
     } else if (m_opt.shot >= 0) {
         // Fixed cameras for screenshots: {eye x, z, height above ground}, {target x, z, height above ground}.
         struct Shot {
@@ -340,14 +375,27 @@ void OrchardScene::render(Renderer& renderer, float alpha) {
 
 void OrchardScene::updatePlayer(float dt) {
     Input& in = app().input();
-    if (!m_playing || m_inputLocked || m_sleeping || m_opt.shot >= 0) return;
-    const vec2 md = in.mouseDelta();
-    const float sens = m_inspecting ? 0.0013f : 0.0022f;
-    m_yaw -= md.x * sens;
-    m_pitch = std::clamp(m_pitch - md.y * sens, -1.4f, 1.4f);
+    m_frameDt = dt;
+    if (m_body) { // steps taken since the last frame, for the bob
+        const float speed = glm::length(vec2(m_body->velocity().x, m_body->velocity().z));
+        m_bob += speed * dt * math::kTau / std::max(tuning.view.bobStride, 0.1f);
+        m_bobAmount = math::damp(m_bobAmount, std::min(speed / 3.0f, 1.6f), 8.0f, dt);
+    }
+    m_sway *= std::exp(-tuning.hand.swayReturn * dt);
+    if (!m_playing || m_inputLocked || m_sleeping || m_opt.shot >= 0) {
+        m_lookOwed = vec2(0.0f);
+        return;
+    }
+    const ViewTuning& view = tuning.view;
+    const float sens = glm::radians(view.mouseSpeed) * (m_inspecting ? view.leanMouse : 1.0f);
+    m_lookOwed -= in.mouseDelta() * sens;
+    const vec2 turn = m_lookOwed * (view.lookSmoothing > 0.0f ? 1.0f - std::exp(-dt / view.lookSmoothing) : 1.0f);
+    m_lookOwed -= turn;
     const vec2 rs = in.rightStick();
-    m_yaw -= rs.x * 2.6f * dt;
-    m_pitch = std::clamp(m_pitch - rs.y * 2.0f * dt, -1.4f, 1.4f);
+    const vec2 before{m_yaw, m_pitch};
+    m_yaw += turn.x - rs.x * 2.6f * dt;
+    m_pitch = std::clamp(m_pitch + turn.y - rs.y * 2.0f * dt, -1.4f, 1.4f);
+    m_sway = glm::clamp(m_sway + vec2(m_yaw, m_pitch) - before, vec2(-0.5f), vec2(0.5f));
     // Inspect: hold right mouse (or LT) to lean in and study; time slows a little.
     const bool inspect = in.held(MouseButton::Right) || in.leftTrigger() > 0.5f;
     if (inspect && !m_inspecting) {
@@ -358,11 +406,10 @@ void OrchardScene::updatePlayer(float dt) {
     } else if (!inspect) {
         m_inspecting = false;
     }
-    const float targetFov = m_inspecting ? 52.0f : 75.0f;
-    m_fov += (targetFov - m_fov) * std::min(1.0f, dt * 6.0f);
+    m_fov = math::damp(m_fov, m_inspecting ? view.leanFov : view.fov, view.leanRate, dt);
     camera.fovY = glm::radians(m_fov);
     // Tools: 1-3, the wheel, or the shoulder buttons.
-    const Tool before = m_tool;
+    const Tool held = m_tool;
     if (in.pressed(SDL_SCANCODE_1)) m_tool = Tool::Hands;
     if (in.pressed(SDL_SCANCODE_2) && m_hasShears) m_tool = Tool::Shears;
     if (in.pressed(SDL_SCANCODE_3) && m_hasCan) m_tool = Tool::Can;
@@ -378,7 +425,7 @@ void OrchardScene::updatePlayer(float dt) {
         i = (i + static_cast<int>(owned.size())) % static_cast<int>(owned.size());
         m_tool = owned[static_cast<size_t>(i)];
     }
-    if (m_tool != before) m_beltShown = 3.0f;
+    if (m_tool != held) m_beltShown = 3.0f;
 }
 
 // --- Aim: what the centre of the screen is on ---------------------------------------------
@@ -720,7 +767,7 @@ void OrchardScene::inspectFinished() {
         caption(readTree(s), 6.0f);
         if (s.interactive) addNote("Looked over " + s.label + ". " + readTree(s));
         // Tier 1 hint: a trunk hums under your hand (OrchardHints.cpp plays it).
-        if (glm::distance(camera.position - vec3(0, 1.62f, 0), s.base) < 1.6f && s.interactive && !flag("sketch:hum")) {
+        if (glm::distance(camera.position - vec3(0, tuning.view.eyeHeight, 0), s.base) < 1.6f && s.interactive && !flag("sketch:hum")) {
             setFlag("sketch:hum");
             addNote("[sketch] A hand flat on bark. Three short lines for a sound.", true);
         }
@@ -763,7 +810,7 @@ void OrchardScene::caption(std::string text, float seconds) {
 
 void OrchardScene::updateDay(float dt) {
     if (!m_playing || m_sleeping || m_inputLocked) return;
-    m_cal.seconds += dt * (m_inspecting ? 0.5f : 1.0f);
+    m_cal.seconds += dt * tuning.light.daySpeed * (m_inspecting ? 0.5f : 1.0f);
     if (m_cal.midnight()) {
         caption("Burr noses at your hand and leads you home.", 4.0f);
         sleep(true);
@@ -793,6 +840,7 @@ void OrchardScene::finishSleep() {
     refreshAllTrees();
     m_cal.seconds = 0.0f;
     m_body->setFeet(m_houseDoor + vec3(-1.6f, 0.1f, 0.0f));
+    m_eyeSettled = false;
     m_yaw = glm::radians(90.0f);
     m_pitch = 0.0f;
     m_burrPos = m_houseDoor + vec3(-1.6f, 0.0f, 1.2f);
@@ -842,15 +890,15 @@ void OrchardScene::updateEnvironment() {
     sunI = glm::mix(sunI, 0.35f, night);
     if (night > 0.0f) environment.sunDirection = glm::normalize(glm::mix(-toSun, vec3(0.3f, -0.8f, 0.4f), night));
     environment.sunColor = sunCol;
-    environment.sunIntensity = sunI;
+    environment.sunIntensity = sunI * tuning.light.sun;
     environment.ambient = glm::mix(amb, vec3(0.16f, 0.2f, 0.32f), night);
-    environment.ambientIntensity = glm::mix(1.0f, 0.5f, night);
+    environment.ambientIntensity = glm::mix(1.0f, 0.5f, night) * tuning.light.ambient;
     environment.fogColor = glm::mix(fog, vec3(0.08f, 0.1f, 0.16f), night);
-    environment.fogDensity = fogDensity;
-    environment.skyHaze = haze;
+    environment.fogDensity = fogDensity * tuning.light.fog;
+    environment.skyHaze = haze * tuning.light.haze;
     environment.skyIntensity = glm::mix(1.0f, 0.15f, night);
     environment.groundColor = glm::mix(fog, color::hex(0x8a9a6a), 0.35f); // past the hill's edge: lost in haze
-    environment.post.exposure = glm::mix(1.3f, 1.0f, night);
+    environment.post.exposure = glm::mix(1.3f, 1.0f, night) + tuning.light.exposure;
 }
 
 // --- Audio ---------------------------------------------------------------------------------
@@ -882,7 +930,8 @@ void OrchardScene::updateAudio(float /*dt*/) {
         m_musicPlaying = false;
     }
     // The almanac ducks music 6 dB.
-    audio.setBusVolume(Bus::Music, m_almanacPanel && m_almanacPanel->visible() ? 0.5f : 1.0f, 0.4f);
+    const float level = m_settings.music * m_settings.music;
+    audio.setBusVolume(Bus::Music, m_almanacPanel && m_almanacPanel->visible() ? 0.5f * level : level, 0.4f);
 }
 
 // --- The tool in your hands ----------------------------------------------------------------
@@ -894,11 +943,12 @@ void OrchardScene::updateHeldTool(float /*dt*/) {
         m.castShadows = false;
         m.roughness = 0.5f;
         world().add<MeshRenderer>(m_heldTool, m_cube, m);
+        world().add<NoInterpolation>(m_heldTool);
     }
     MeshRenderer& mr = world().get<MeshRenderer>(m_heldTool);
     Transform& t = world().get<Transform>(m_heldTool);
     mr.visible = m_playing && m_tool != Tool::Hands && (m_opt.shot < 0 || m_opt.shotHud) && !m_sleeping;
-    const float bob = std::sin(m_bob * 2.2f) * 0.012f;
+    const float bob = std::sin(m_bob) * tuning.hand.bobHeight * m_bobAmount;
     vec3 local{0.3f, -0.27f + bob, -0.55f};
     vec3 scale{0.05f, 0.05f, 0.28f};
     vec4 colour = color::hex(0xa8312a, 1.0f);
@@ -926,12 +976,18 @@ void OrchardScene::updateHeldTool(float /*dt*/) {
         m_heldCan = placeModel("watering_can.glb", vec3(0.0f), 0.0f, 1.0f, "Held can");
         m_gloveShears = placeModel("glove_shears.glb", vec3(0.0f), 0.0f, 1.0f, "Glove (shears)");
         m_gloveCan = placeModel("glove_can.glb", vec3(0.0f), 0.0f, 1.0f, "Glove (can)");
+        // They are placed from the camera every frame: blended between fixed steps as well, they
+        // would trail behind the view and shake.
+        m_arm = placeModel("arm_sleeve.glb", vec3(0.0f), 0.0f, 1.0f, "Arm");
+        for (Entity e : {m_heldShears, m_heldCan, m_gloveShears, m_gloveCan, m_arm})
+            if (e != kNullEntity) world().add<NoInterpolation>(e);
     }
     const bool showing = mr.visible;
     const Entity model = m_tool == Tool::Shears ? m_heldShears : m_tool == Tool::Can ? m_heldCan : kNullEntity;
     setShown(m_heldShears, showing && model == m_heldShears && model != kNullEntity);
     setShown(m_heldCan, showing && model == m_heldCan && model != kNullEntity);
     if (model == kNullEntity || !showing) {
+        setShown(m_arm, false);
         setShown(m_gloveShears, false);
         setShown(m_gloveCan, false);
         if (model == kNullEntity && m_gloveShears == kNullEntity) updateGlove(m_heldTool, showing);
@@ -953,31 +1009,55 @@ void OrchardScene::updateHeldTool(float /*dt*/) {
         const Entity glove = shears ? m_gloveShears : m_gloveCan;
         setShown(m_gloveShears, showing && shears);
         setShown(m_gloveCan, showing && !shears);
-        quat gRot;
-        vec3 gPos;
-        quat toolInGlove;
-        vec3 toolPosInGlove;
+        setShown(m_arm, showing);
+        const quat toolTurn = glm::quat_cast(mat3(vec3(-1, 0, 0), vec3(0, 0, 1), vec3(0, 1, 0))); // the tool's +Z along the grip
+        vec3 gPos, arm; // the wrist, and the way from it to the elbow
+        quat gRot, toolInGlove;
+        vec3 heldPoint; // the part of the tool that is in the fist
         if (shears) {
-            // Held up in front like the mockup: the fist low on the right, blades up and a little forward.
-            gRot = basis(vec3(-0.15f, 1.0f, -0.3f), vec3(0.45f, -0.7f, 1.0f)); // wrist down and back, off the bottom right
-            gPos = vec3(0.26f, -0.3f + bob, -0.58f);
-            if (m_cutHeld) gRot = glm::angleAxis(glm::radians(-6.0f), math::kRight) * gRot;
-            // Shears: blades (+Z) along the grip, flat face (+Y) to the wrist side, handles in the fist.
-            toolInGlove = glm::quat_cast(mat3(vec3(-1, 0, 0), vec3(0, 0, 1), vec3(0, 1, 0)));
-            toolPosInGlove = gripPoint - toolInGlove * vec3(0.0f, 0.011f, -0.075f); // the handles (the model is centred on its length)
+            // Held up in front like the mockup, blades up and a little to the left.
+            gPos = tuning.hand.shears;
+            gRot = basis(vec3(-0.45f, 1.0f, -0.1f), vec3(0.35f, 0.0f, 0.9f));
+            arm = gRot * vec3(0.0f, -0.616f, 0.788f); // straight out of the glove's bent cuff
+            toolInGlove = toolTurn;
+            heldPoint = vec3(0.0f, 0.011f, -0.075f); // the handles (the model is centred on its length)
         } else {
-            // Carried by the top handle, the can hanging below and the rose forward.
-            gRot = basis(vec3(0.0f, -0.15f, -1.0f), vec3(0.15f, 1.0f, 0.2f));
-            gPos = vec3(0.3f, -0.2f + bob, -0.62f);
-            if (m_pourVoice != kNoVoice) gRot = glm::angleAxis(glm::radians(-35.0f), math::kRight) * gRot;
-            toolInGlove = glm::quat_cast(mat3(vec3(-1, 0, 0), vec3(0, 0, 1), vec3(0, 1, 0)));
-            toolPosInGlove = gripPoint - toolInGlove * vec3(0.0f, 0.4f, 0.0f);
+            // Carried by the top handle. The hand is rolled round the bar so that the arm comes in
+            // from the side; the can hangs level whatever the hand does.
+            const vec3 bar(0.45f, -0.12f, -0.85f);
+            gPos = tuning.hand.can;
+            gRot = basis(bar, vec3(0.88f, 0.0f, 0.45f));
+            arm = gRot * vec3(0.0f, 0.0f, 1.0f);
+            toolInGlove = glm::inverse(gRot) * basis(bar, vec3(0.15f, 1.0f, 0.2f)) * toolTurn;
+            heldPoint = vec3(0.0f, 0.4f, 0.0f);
         }
+        // Glove, tool and arm turn about the wrist together, so the arm stays in the cuff.
+        const vec3 turn = glm::radians(tuning.hand.turn);
+        quat wrist = glm::angleAxis(turn.y, math::kUp) * glm::angleAxis(turn.x, math::kRight) * glm::angleAxis(turn.z, vec3(0, 0, 1));
+        if (shears && m_cutHeld) wrist = glm::angleAxis(glm::radians(-6.0f), math::kRight) * wrist;
+        gRot = wrist * gRot;
+        arm = wrist * arm;
+        // Pouring tips the can in the still hand.
+        if (!shears && m_pourVoice != kNoVoice) {
+            const quat tip = glm::angleAxis(glm::radians(-35.0f), math::kRight);
+            toolInGlove = glm::inverse(gRot) * tip * gRot * toolInGlove;
+        }
+        const vec3 toolPosInGlove = gripPoint - toolInGlove * heldPoint;
+        gPos += vec3(std::sin(m_bob * 0.5f) * tuning.hand.bobSide * m_bobAmount, bob, 0.0f);
+        // Trailing behind a turn: swung round the eye, back the way the view came from.
+        const quat trail = glm::angleAxis(-m_sway.x * tuning.hand.sway, math::kUp) * glm::angleAxis(-m_sway.y * tuning.hand.sway, math::kRight);
+        const quat view = camera.rotation * trail;
         Transform& gt = world().get<Transform>(glove);
-        gt.position = camera.position + camera.rotation * gPos;
-        gt.rotation = camera.rotation * gRot;
+        gt.position = camera.position + view * gPos;
+        gt.rotation = view * gRot;
         mt.position = gt.position + gt.rotation * toolPosInGlove;
         mt.rotation = gt.rotation * toolInGlove;
+        if (m_arm != kNullEntity) {
+            Transform& at = world().get<Transform>(m_arm);
+            const vec3 z = glm::normalize(arm), x = glm::normalize(glm::cross(gRot * math::kUp, z));
+            at.position = gt.position;
+            at.rotation = view * glm::quat_cast(mat3(x, glm::cross(z, x), z));
+        }
         return;
     }
     if (model == m_heldShears) {
@@ -997,10 +1077,9 @@ void OrchardScene::updateHeldTool(float /*dt*/) {
 void OrchardScene::update(float dt) {
     Input& in = app().input();
     if (m_opt.selftest) runSelftest(dt);
-    if (m_playing && !m_inputLocked && in.pressed(SDL_SCANCODE_ESCAPE)) {
-        saveGame();
-        app().quit();
-        return;
+    if (in.pressed(SDL_SCANCODE_ESCAPE) || in.pressed(SDL_GAMEPAD_BUTTON_START)) {
+        if (m_menu) closeMenuPage(); // Start; Esc has already closed it
+        else if (m_playing && !m_inputLocked && !m_sleeping) openMenu(MenuPage::Menu);
     }
     // Developer keys: F8 sleeps through to the next morning, F9 jumps a season.
     if (m_playing && !m_sleeping && !m_inputLocked) {
@@ -1013,8 +1092,7 @@ void OrchardScene::update(float dt) {
     }
     updatePlayer(dt);
     if (m_body && m_opt.shot < 0) {
-        camera.position = m_body->feet() + vec3(0.0f, 1.62f, 0.0f);
-        camera.rotation = yawPitch(m_yaw, m_pitch);
+        placeEye(m_body->feet(), 0.0f); // what you aim at; render() moves it between the fixed steps
     }
     updateAim();
     updateTools(dt);
@@ -1023,6 +1101,7 @@ void OrchardScene::update(float dt) {
     updateBurr(dt);
     updateHints(dt);
     updateAudio(dt);
+    if (m_opt.shot < 0) camera.fovY = glm::radians(m_fov * m_settings.viewAngle / PlayerSettings{}.viewAngle);
     updateHud(dt);
 }
 
@@ -1041,6 +1120,7 @@ void OrchardScene::runSelftest(float dt) {
         if (!ok) m_testFailed = true;
     };
     ++m_testStep;
+    const Input& in = app().input();
     const auto key = [](SDL_Scancode code, bool down) {
         SDL_Event e{};
         e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
@@ -1177,6 +1257,30 @@ void OrchardScene::runSelftest(float dt) {
         check(m_trees[1].tree.buds > 0, "buds formed over winter");
         break;
     }
+    case 45: key(SDL_SCANCODE_ESCAPE, true); break;
+    case 46: key(SDL_SCANCODE_ESCAPE, false); break;
+    case 48:
+        check(m_menuPage == MenuPage::Menu && m_inputLocked, "Esc opens the menu");
+        m_testDay = m_cal.seconds;
+        openMenu(MenuPage::Settings);
+        m_settings.interfaceSize = 3;
+        m_settings.mouseSpeed = 2.0f;
+        applySettings();
+        break;
+    case 50:
+        check(ui().size().y < 1000.0f && in.mouseScale().x == 2.0f, "settings take hold");
+        check(m_cal.seconds == m_testDay, "the day waits while the menu is open");
+        m_settings = PlayerSettings{};
+        applySettings();
+        key(SDL_SCANCODE_ESCAPE, true);
+        break;
+    case 51: key(SDL_SCANCODE_ESCAPE, false); break;
+    case 53:
+        check(m_menuPage == MenuPage::Menu, "Esc goes back from the settings to the menu");
+        key(SDL_SCANCODE_ESCAPE, true);
+        break;
+    case 54: key(SDL_SCANCODE_ESCAPE, false); break;
+    case 56: check(m_menuPage == MenuPage::None && !m_inputLocked, "and Esc again goes back to the hill"); break;
     case 60:
         SD_INFO("Hollow Orchard selftest: {}", m_testFailed ? "FAILED" : "PASSED");
         g_exitCode = m_testFailed ? 1 : 0;
