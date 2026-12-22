@@ -69,6 +69,7 @@ private:
     float m_topSpeed = 0.0f, m_sincePath = 0.0f, m_stuck = 0.0f;
     bool m_reverse = false, m_backwards = false;
     float m_speed = 0.0f, m_turning = 0.0f, m_turnOnly = 0.0f, m_gain = 0.0f;
+    float m_rolled = 0.0f; // how fast the ground really passes under it
 
     Sway m_height, m_pitch, m_roll;
 };

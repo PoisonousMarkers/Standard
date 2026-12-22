@@ -44,9 +44,9 @@ Kill kill(const Tuning& t, int weapon, Body body, int part, bool weak = false) {
 Body drover(const RobotTuning& r) {
     Body b;
     b.core = b.maxCore = r.droverCore;
-    b.add("chest plate", PartKind::Plate, r.chestPlate);
-    b.add("vent", PartKind::Weak);
-    b.add("gun arm", PartKind::Part, r.gunArm);
+    b.add("nose plate", PartKind::Plate, r.nosePlate);
+    b.add("radiator", PartKind::Weak);
+    b.add("gun", PartKind::Part, r.droverGun);
     return b;
 }
 Body simple(float core) {
@@ -62,7 +62,7 @@ TEST_CASE("kill times match the design table") {
     struct Row { std::string name; Body body; int part; Kill halyard, scupper, bodkin; };
     const Row rows[] = {
         {"drover from the front", drover(t.robots), 0, {23, 2.6f}, {4, 2.7f}, {21, 5.3f}},
-        {"drover on the vent", drover(t.robots), 1, {6, 0.6f}, {2, 0.9f}, {5, 0.8f}},
+        {"drover on the radiator", drover(t.robots), 1, {6, 0.6f}, {2, 0.9f}, {5, 0.8f}},
         {"lark", simple(t.robots.larkCore), 0, {3, 0.2f}, {1, 0.0f}, {3, 0.4f}},
         {"picker", simple(t.robots.pickerCore), 0, {4, 0.4f}, {1, 0.0f}, {3, 0.4f}},
         {"player", simple(100.0f), 0, {6, 0.6f}, {2, 0.9f}, {5, 0.8f}},

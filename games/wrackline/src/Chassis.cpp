@@ -42,12 +42,22 @@ void Chassis::go(const Navigation& nav, const vec3& from, const vec3& to, float 
     m_path = nav.findPath(from, to, true);
     m_corner = 1;
     if (m_path.size() < 2) m_path.clear();
+    // The shortest way touches every corner it passes; it swings a little wide of them instead.
+    for (size_t i = 1; i + 1 < m_path.size(); ++i) {
+        const vec3 in = m_path[i] - m_path[i - 1], out = m_path[i + 1] - m_path[i];
+        if (glm::length(in) < 0.05f || glm::length(out) < 0.05f) continue;
+        const vec3 wide = glm::normalize(in) - glm::normalize(out);
+        const float bend = glm::length(wide);
+        if (bend < 0.05f) continue;
+        if (const auto on = nav.nearestPoint(m_path[i] + wide * (0.45f * std::min(bend, 1.0f) / bend), vec3(0.6f, 1.0f, 0.6f))) m_path[i] = *on;
+    }
     if (fresh) m_stuck = 0.0f;
 }
 
 void Chassis::stop() { m_path.clear(); }
 
 void Chassis::drive(const Navigation& nav, vec3& position, float& yaw, float turnRate, float acceleration, float dt) {
+    const vec3 from = position;
     m_sincePath += dt;
     float wantSpeed = 0.0f, wantTurn = m_turnOnly;
     m_turnOnly = 0.0f;
@@ -98,6 +108,7 @@ void Chassis::drive(const Navigation& nav, vec3& position, float& yaw, float tur
             stop();
         }
     }
+    m_rolled = glm::dot(position - from, yawForward(yaw)) / dt;
     m_gain = (m_speed - before) / dt;
 }
 
@@ -157,7 +168,7 @@ void Chassis::pose(World& world, PhysicsWorld& physics, vec3& position, float ya
         world.get<Transform>(leg.arm).rotation = glm::angleAxis(armTurn, math::kRight);
         world.get<Transform>(leg.shin).rotation = glm::angleAxis(shinTurn, math::kRight);
         // Its side's share of driving and turning. Rolling forward turns the top toward -Z.
-        const float ground = m_speed + m_turning * w.hub.x;
+        const float ground = m_rolled + m_turning * w.hub.x;
         leg.spin = wrap(leg.spin - ground / m_spec.wheelRadius * dt);
         world.get<Transform>(leg.wheel).rotation = glm::angleAxis(leg.spin - armTurn - shinTurn, math::kRight);
     }
