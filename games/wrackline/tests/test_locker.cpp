@@ -423,6 +423,29 @@ TEST_CASE("a pod shot off in the middle of its salvo takes its marks with it") {
     }
 }
 
+TEST_CASE("the pod that waits its turn, shot off between the salvos, fires nothing") {
+    LockerFight f;
+    REQUIRE(f.until([&] { return f.gun().stage() == Locker::Stage::Between; }, 20.0f) >= 0.0f);
+    REQUIRE(f.count(Fx::Rocket) == 9);
+    CHECK(f.hit(f.it, f.gun().pod() == 0 ? "part_pod_R" : "part_pod_L", 70).partBroke);
+    f.run(4.0f);
+    CHECK(f.count(Fx::PodUp) == 1);
+    CHECK(f.count(Fx::Rocket) == 9);
+    CHECK(f.marks().empty());
+    CHECK(f.gun().stage() == Locker::Stage::Reload);
+    REQUIRE(f.warned(10.0f)); // and the other one goes on
+    CHECK((f.gun().pod() == 0 || f.gun().pod() == 1));
+}
+
+TEST_CASE("a Locker's second pod fires no farther than 45 m either") {
+    LockerFight f(43.0f, {250, 0, 0});
+    REQUIRE(f.until([&] { return f.count(Fx::Rocket) >= 1; }, 20.0f) >= 0.0f);
+    f.me.feet = f.it.position() + vec3(45.6f, 0, 0);
+    REQUIRE(f.warned(20.0f));
+    MESSAGE("the second warning from " << f.away() << " m");
+    CHECK(f.away() < 45.1f);
+}
+
 TEST_CASE("a Locker without pods rams for 20, once") {
     LockerFight f(12.0f);
     f.step();
@@ -594,14 +617,15 @@ TEST_CASE("a Locker goes to where it hears gunfire") {
 
 TEST_CASE("a Locker stops firing when you are dead") {
     LockerFight f;
-    REQUIRE(f.until([&] { return f.hurt > 0.0f; }, 25.0f) >= 0.0f);
-    f.me.alive = false;
+    REQUIRE(f.until([&] { return f.count(Fx::Rocket) >= 3; }, 25.0f) >= 0.0f);
+    f.me.alive = false; // in the middle of its salvo
     const int warnings = f.count(Fx::PodUp);
     const float cost = f.hurt;
-    f.run(1.5f); // the salvo under way may still end
     const int fired = f.count(Fx::Rocket);
-    CHECK(fired <= 9 * warnings);
-    f.run(12.0f);
+    CHECK(fired < 9 * warnings); // some have not left yet, and now they won't
+    f.step();
+    for (const Rocket& r : f.marks()) CHECK(r.state == Rocket::State::Flying);
+    f.run(13.5f);
     CHECK(f.count(Fx::PodUp) == warnings);
     CHECK(f.count(Fx::Rocket) == fired);
     CHECK(f.hurt == cost);

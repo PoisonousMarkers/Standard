@@ -266,7 +266,7 @@ bool Locker::busy(Robot& r, RobotContext& c, float dt, bool sees) {
     }
     case Stage::Between: {
         const float distance = flatDistance(r.m_position, at);
-        if (distance < t.closest || distance > t.far + 1.0f || m_time > 5.0f) { // drives first
+        if (distance < t.closest || distance > t.far || m_time > 5.0f) { // drives first
             enter(Stage::Ready);
             break;
         }
@@ -399,7 +399,7 @@ void Locker::loses(Robot& r, RobotContext& c, int part) {
             r.m_moving = false;
             enter(Stage::Ready);
             r.halt();
-        } else if (firing) {
+        } else if (firing || (m_stage == Stage::Between && nextPod(r) < 0)) { // the one that waited its turn is gone: nothing left to fire
             next(r);
         }
     }
