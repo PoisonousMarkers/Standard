@@ -33,7 +33,11 @@ struct GadgetThing {
     vec3 position{0.0f}, previous{0.0f}, velocity{0.0f}, normal{0.0f, 1.0f, 0.0f};
     bool flying = true;    // no: lies there, or sticks
     float time = 0.0f;     // s since it started working
+    bool working = false;  // rings, smokes or ticks
     int bounces = 0;
+    float air = 0.0f, touched = -1.0f; // s since it was thrown, and when it first touched something (below 0: not yet)
+    bool landed = false;   // has come to rest once
+    static constexpr float kRadius = 0.06f; // of what flies: `position` is its middle, this far above what it lies on
     // A limpet: what it sticks to
     Entity on = kNullEntity;
     int robot = -1, part = -1;
@@ -74,6 +78,11 @@ public:
 
 private:
     vec3 throwVelocity(const Hands& hands) const;
+    GadgetThing thrown(const Hands& hands) const; // as it leaves the hand
+    void letGo(const Hands& hands, std::vector<GadgetEvent>& events);
+    void stepThrown(GadgetThing& t, const std::function<float(const vec3&)>& water, float dt, std::vector<GadgetEvent>& events) const;
+    void stepLimpet(GadgetThing& t, float dt, std::vector<GadgetEvent>& events) const;
+    void settle(GadgetThing& t, const std::function<float(const vec3&)>& water) const; // enough: straight down to the ground
     // One step of flight. True when it touched something.
     bool fly(GadgetThing& t, const std::function<float(const vec3&)>& water, float dt) const;
 
@@ -82,7 +91,7 @@ private:
     const GadgetTuning* m_t;
     std::array<int, kGadgetCount> m_counts{};
     Gadget m_chosen = Gadget::DecoyBell;
-    bool m_aiming = false, m_cancelled = false; // cancelled: until the key is let go
+    bool m_aiming = false, m_cancelled = false; // cancelled, or nothing to take: until the key is let go
     float m_handsLeft = 0.0f;
     std::vector<GadgetThing> m_things;
     int m_nextId = 1;
