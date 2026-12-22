@@ -1,16 +1,18 @@
 // WRACKLINE (working title): the movement and shooting test, on the Standard engine.
 //
 //   wrackline                   the menu, then the yard
-//   --area N                    straight into an area: 0 course, 1 water, 2 firing lane, 3 Drover pen, 4 arena, 5 Bulwark ground, 6 the models side by side
-//   --shot N                    a staged moment for screenshots, 1..16 (with --frames / --capture), 0 = the menu
+//   --area N                    straight into an area: 0 course, 1 water, 2 firing lane, 3 Drover pen, 4 arena, 5 Bulwark ground, 6 the models side by side, 7 the Locker's lane
+//   --shot N                    a staged moment for screenshots, 1..17 (with --frames / --capture), 0 = the menu
 //   --pass-02                   the robot models before Stage 03 (assets/models instead of assets/models/stage-03)
 //   --grey-player               boxes instead of the player's model
 //   --fit N [--outlines] [--steps N]  a robot, or the player with a gun, held in a pose (1 to 55), with what bullets hit drawn over it (FitScene.h)
+//   --locker N [--steps N]      a picture of the Locker's fight, played by the real rules and then held (1 to 9, LockerScene.h)
 //   --size W H                  window size
 //   --panel                     start with the slider panel open (F1 opens it too)
 //   --selftest                  presses real keys on the real scene; exits 0 / 1
 // Plus the engine's own options (--frames, --capture, --hidden, --novsync ...).
 #include "FitScene.h"
+#include "LockerScene.h"
 #include "SessionLog.h"
 #include "YardScene.h"
 #if WL_TUNING_PANEL
@@ -56,7 +58,7 @@ std::unique_ptr<sd::TuningPanel> makePanel(sd::Application& app, const sd::AppCo
 int main(int argc, char** argv) {
     wl::Options opt;
     [[maybe_unused]] bool openPanel = false;
-    int fit = 0, fitSteps = 0;
+    int fit = 0, locker = 0, steps = 0;
     bool outlines = false;
     bool scripted = false; // nobody there to close a message box
     sd::AppConfig cfg;
@@ -74,7 +76,8 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--area") && more) opt.area = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--shot") && more) opt.shot = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--fit") && more) fit = std::atoi(argv[++i]);
-        else if (!std::strcmp(a, "--steps") && more) fitSteps = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--locker") && more) locker = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--steps") && more) steps = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--outlines")) outlines = true;
         else if (!std::strcmp(a, "--size") && i + 2 < argc) {
             cfg.window.width = std::atoi(argv[++i]);
@@ -86,12 +89,12 @@ int main(int argc, char** argv) {
     cfg.appName = opt.selftest ? "Wrackline-selftest" : "Wrackline";
 #if WL_TUNING_PANEL
     // Screenshots and the self-test show the shipped values, not the ones being tried out.
-    opt.panel = openPanel || (!opt.selftest && opt.shot < 0 && fit == 0);
+    opt.panel = openPanel || (!opt.selftest && opt.shot < 0 && fit == 0 && locker == 0);
     cfg.srgbSwapchain = false; // the panel draws straight to it
 #endif
     // session.log says when and why the game closed. Not for scripted runs.
     std::string logPath;
-    if (!opt.selftest && opt.shot < 0 && fit == 0)
+    if (!opt.selftest && opt.shot < 0 && fit == 0 && locker == 0)
         if (char* pref = SDL_GetPrefPath(cfg.orgName.c_str(), cfg.appName.c_str())) {
             logPath = std::string(pref) + "session.log";
             SDL_free(pref);
@@ -99,7 +102,8 @@ int main(int argc, char** argv) {
     wl::SessionLog log(logPath);
     try {
         sd::Application app(cfg, argc, argv);
-        if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, fitSteps, opt.pass02));
+        if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, steps, opt.pass02));
+        else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
         else app.setScene(std::make_unique<wl::YardScene>(opt));
 #if WL_TUNING_PANEL
         if (opt.panel) app.attachLayer(makePanel(app, cfg, openPanel));

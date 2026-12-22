@@ -13,6 +13,9 @@
 
 namespace wl {
 
+class Locker;
+class Rockets;
+
 // On every entity that belongs to a robot and can be shot.
 struct HitShape {
     int robot = -1;
@@ -24,6 +27,7 @@ struct HitShape {
 enum class Fx {
     MuzzleFlash, RobotMuzzle, WallHit, PlateHit, PlateBreak, CoreHit, WeakHit, PartBreak, Tear, RobotDown, RobotFall,
     RobotWarning, BarrelsSpin, PulseCharge, RobotPulse, RailCharge, RailLocked, Rail, Lob, Shell, RobotNotice, RobotHostile, LarkWarning, PlayerHit, Splash, Melee, BoardDown, BoardUp,
+    PodUp, Rocket, RocketBurst, // the Locker's
     // The player's own body and gun; `value` is the weapon where that makes sense.
     Footstep, Jump, Land, Slide, Climb, Roll, Stroke, DryClick, ReloadStart, MagazineOut, ShellIn, ReloadDone,
     Swap, BandageStart, BandageDone, PickUp, PlayerDown
@@ -49,7 +53,7 @@ struct PlayerView {
     vec3 chest() const { return feet + vec3(0.0f, height * 0.65f, 0.0f); }
 };
 
-enum class RobotKind { Drover, Lark, Picker, Board, RackPlate, Dummy, Bulwark };
+enum class RobotKind { Drover, Lark, Picker, Board, RackPlate, Dummy, Bulwark, Locker };
 const char* robotName(RobotKind k);
 enum class Mood { Working, Curious, Hostile, Searching };
 const char* moodName(Mood m);
@@ -73,6 +77,7 @@ struct RobotContext {
     std::function<void(const vec3& from, const vec3& way, float damage, float reach)> rail;
     // A shell that lands `to` after `flight` seconds and hurts within `radius`.
     std::function<void(const vec3& from, const vec3& to, float flight, float damage, float radius)> lob;
+    Rockets* rockets = nullptr; // the Locker's marks and what flies at them
     float time = 0.0f;
     // Robots take turns: only so many may start an attack within a second (RobotTuning::attacksPerSecond).
     bool mayAttack();
@@ -119,6 +124,7 @@ public:
     int bursts() const { return m_bursts; }
     float barrelSpin() const { return m_barrelSpin; } // turns a second
     float louvre() const { return m_louvre; } // 0 shut, 1 open: the radiator behind is bare
+    const Locker* locker() const { return m_locker.get(); }
     const Chassis* chassis() const { return m_chassis.get(); }
     vec3 muzzle(const World& world) const { return vec3(world.worldMatrix(m_muzzle)[3]); }
     vec3 gunWay(const World& world) const { return -glm::normalize(vec3(world.worldMatrix(m_muzzle)[2])); }
@@ -127,6 +133,7 @@ public:
     vec3 facing() const;
 
 private:
+    friend class Locker; // Locker.cpp: a Locker's own weapon, body and end
     struct Piece {
         Entity entity = kNullEntity;
         int part = -1;       // -1: decoration
@@ -229,6 +236,7 @@ private:
     std::vector<int> m_wheelParts;
     std::vector<size_t> m_wheelsGoing;
     std::unique_ptr<Chassis> m_chassis;
+    std::shared_ptr<Locker> m_locker; // only a Locker has one
 
     vec3 m_position{0.0f};
     float m_yaw = 0.0f, m_gunPitch = 0.0f;

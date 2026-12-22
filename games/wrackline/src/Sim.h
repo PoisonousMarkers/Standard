@@ -3,6 +3,7 @@
 // five areas. The scene feeds it input and draws what it reports; tests run it alone.
 #include "Camera.h"
 #include "Robots.h"
+#include "Rockets.h"
 #include <memory>
 #include <unordered_map>
 
@@ -92,6 +93,7 @@ public:
     RobotContext& context() { return m_context; } // for tests: fires what robots fire
     const std::vector<Bullet>& bullets() const { return m_bullets; }
     const std::vector<Shell>& shells() const { return m_shells; }
+    const Rockets& rockets() const { return m_rockets; }
     std::vector<RailLine> railLines() const; // where rail guns that are charging will hit
     const RangeBoard& board() const { return m_board; }
     const Yard& yard() const { return m_yard; }
@@ -142,6 +144,7 @@ private:
     void fireRail(const vec3& from, const vec3& way, float damage, float reach);
     void stepShells(float dt);
     std::vector<Shell> m_shells;
+    Rockets m_rockets;
     Navigation m_wideNav;
     std::vector<Bullet> m_bullets;
     std::vector<Noise> m_noises, m_nextNoises;

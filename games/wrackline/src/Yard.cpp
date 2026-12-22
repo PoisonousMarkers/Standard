@@ -18,6 +18,7 @@ const char* areaName(Area a) {
     case Area::Arena: return "Mixed arena";
     case Area::Heavy: return "Bulwark ground";
     case Area::Show: return "Model show";
+    case Area::Locker: return "Locker ground";
     default: return "";
     }
 }
@@ -31,6 +32,7 @@ const char* areaHint(Area a) {
     case Area::Arena: return "A Drover, a Lark, two Pickers. The Lark leaves you alone under a roof; ledges and jumps beat the Pickers' pulses.";
     case Area::Heavy: return "Get out of the red line before it freezes. Its radiators, back and roof, open after every shot.";
     case Area::Show: return "Every new model side by side. The Locker and the Gantry are only here, and only to look at.";
+    case Area::Locker: return "Its rockets land on the marks. Get behind solid cover, and go round it while it reloads.";
     default: return "";
     }
 }
@@ -160,6 +162,7 @@ void Yard::build(World& world, const Art& art) {
     showGround();
     // Beside the ways in, on the way round the pen, in the ruin, and where the drops land.
     bandageSpots = {{-17.0f, 0, -9.5f}, {-36.5f, 0, -25.7f}, {-36.5f, 0, -0.3f}, {15.0f, 0, -7.0f}, {43.0f, 0, -7.0f}, {54.5f, 0, -24.0f}, {39.5f, 0, 31.0f}, {55.5f, 0, -44.0f}, {2.0f, 0, -80.0f}};
+    lockerGround(); // adds one of its own
 }
 
 void Yard::course() {
@@ -365,12 +368,13 @@ Spot Yard::start(Area a) const {
     case Area::Arena: return {{13, 0, -10.5f}, east};
     case Area::Heavy: return {{48, 0, -43.5f}, 0.0f};
     case Area::Show: return {{4, 0, 42.5f}, math::kPi};
+    case Area::Locker: return {{-10.5f, 0, -66}, west};
     default: return {};
     }
 }
 
 Area Yard::areaAt(const vec3& p) const {
-    if (p.z < -kHalfZ) return Area::Heavy;
+    if (p.z < -kHalfZ) return p.x < -6.5f ? Area::Locker : Area::Heavy; // the gap between their walls
     if (p.z > kHalfZ) return Area::Show;
     if (range.contains(p)) return Area::Range;
     if (p.x < -14.0f && p.z < 8.0f) return Area::Pen;

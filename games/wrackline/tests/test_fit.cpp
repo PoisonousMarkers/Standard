@@ -23,7 +23,7 @@ struct Fitted : Fight {
         model->skeleton = file.skeleton;
         for (const ModelData::Part& p : file.parts) model->parts.push_back({p.name, nullptr, p.material, p.transform});
         model->restJointMatrices = rest;
-        art.drover = art.lark = art.picker = art.bulwark = model;
+        art.drover = art.lark = art.picker = art.bulwark = art.locker = model;
         if (kind == RobotKind::Bulwark) widen();
         robot = &add(kind, {0, 0, 0}, 0.0f, Zone{{-20, -20}, {20, 20}});
         for (auto e : world.registry().view<RobotModel>()) root = e;
@@ -59,6 +59,7 @@ TEST_CASE("the Stage 03 models fit the robots: bones, muzzles and hit boxes") {
         {RobotKind::Lark, "lark", {"eye", "muzzle_L", "muzzle_R"}},
         {RobotKind::Picker, "picker", {"gun", "battery_cell"}},
         {RobotKind::Bulwark, "bulwark", {"eye", "lamp", "vent", "smoke", "smoke_L", "smoke_R"}},
+        {RobotKind::Locker, "locker", {"core_cell"}},
     };
     for (const Row& row : rows) {
         CAPTURE(row.name);

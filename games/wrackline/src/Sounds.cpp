@@ -126,6 +126,9 @@ Mix mixFor(Fx fx) {
     case Fx::RobotNotice: return {0.5f, 6.0f, 60.0f, 0.03f, 180, true};
     case Fx::RobotHostile: return {0.75f, 8.0f, 90.0f, 0.02f, 215, true};
     case Fx::LarkWarning: return {0.9f, 14.0f, 160.0f, 0.02f, 230, true};
+    case Fx::PodUp: return {0.95f, 16.0f, 160.0f, 0.0f, 232, true}; // the only warning you hear before nine rockets
+    case Fx::Rocket: return {0.6f, 9.0f, 200.0f, 0.06f, 195, true}; // nine in a second
+    case Fx::RocketBurst: return {0.75f, 8.0f, 160.0f, 0.08f, 205};
     case Fx::PlayerHit: return {0.8f, 4.0f, 30.0f, 0.06f, 235};
     case Fx::Splash: return {0.6f, 3.0f, 40.0f, 0.08f, 130};
     case Fx::Melee: return {0.8f, 4.0f, 50.0f, 0.05f, 200};
@@ -313,6 +316,24 @@ void Sounds::build() {
         Clip c(1.1f, s);
         return c.tone(0.0f, 0.65f, 0.12f, 0.6f, 320, 1180, 0.80f, 0.7f).tone(0.0f, 0.65f, 0.12f, 0.45f, 327, 1215, 0.80f, 0.5f)
             .noise(0.0f, 0.60f, 0.16f, 0.35f, 4200, 700, 1200).drive(1.15f).make(0.8f);
+    });
+    set(Fx::PodUp, 1, [](u32 s) { // a servo lifts the pod, then it locks with a clank; as long as the warning
+        Clip c(1.0f, s);
+        c.tone(0.0f, 0.03f, 0.22f, 0.40f, 210, 620, 0.30f, 0.8f).tone(0.0f, 0.03f, 0.20f, 0.20f, 424, 1255, 0.30f, 0.3f).noise(0.0f, 0.04f, 0.10f, 0.20f, 3000, 700);
+        c.noise(0.33f, 0.0004f, 0.018f, 1.0f, 7500, 350).ring(0.33f, 372, 0.17f, 0.8f, {1.0f, 1.49f, 2.17f, 3.05f, 4.31f}).tone(0.33f, 0.001f, 0.06f, 1.0f, 170, 62, 0.08f);
+        c.noise(0.43f, 0.0004f, 0.010f, 0.5f, 6000, 600).ring(0.43f, 655, 0.07f, 0.35f, {1.0f, 1.62f, 2.7f}); // the latch
+        return c.drive(1.3f).make(0.9f);
+    });
+    set(Fx::Rocket, 3, [](u32 s) { // a hard whoosh: a crack, then hissing away
+        Clip c(0.42f, s);
+        const float f = c.random(0.9f, 1.12f);
+        return c.noise(0.0f, 0.0008f, 0.012f, 0.9f, 9000 * f, 700).noise(0.004f, 0.025f, 0.075f, 1.0f, 5200 * f, 380, 1300).tone(0.0f, 0.001f, 0.04f, 0.6f, 210 * f, 85, 0.07f, 0.3f).drive(1.5f).make(0.8f);
+    });
+    set(Fx::RocketBurst, 3, [](u32 s) { // a dry crack and a thud
+        Clip c(0.55f, s);
+        const float f = c.random(0.88f, 1.12f);
+        return c.noise(0.0f, 0.0004f, 0.011f, 1.0f, 11000 * f, 900).noise(0.001f, 0.001f, 0.045f, 0.8f, 2400 * f, 90, 600).tone(0.0f, 0.001f, 0.06f, 1.1f, 135 * f, 44, 0.09f, 0.3f)
+            .noise(0.05f, 0.02f, 0.06f, 0.18f, 3000, 600).drive(1.6f).make(0.9f);
     });
     set(Fx::Melee, 2, [](u32 s) {
         return Clip(0.5f, s).noise(0.0f, 0.07f, 0.04f, 0.6f, 900, 200, 2600).tone(0.10f, 0.002f, 0.06f, 1.0f, 120, 42, 0.08f).noise(0.10f, 0.001f, 0.03f, 0.8f, 2200, 100).make(0.85f);

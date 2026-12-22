@@ -82,6 +82,8 @@ TEST_CASE("kill times match the design table") {
         {"bulwark on a radiator", bulwark(t.robots), 1, {16, 1.8f}, {4, 2.7f}, {14, 3.9f}},
         {"picker on the battery", weak(t.robots.pickerCore), 0, {2, 0.1f}, {1, 0.0f}, {2, 0.2f}},
         {"lark on the camera", weak(t.robots.larkCore), 0, {1, 0.0f}, {1, 0.0f}, {1, 0.0f}},
+        {"locker, on the body", simple(t.locker.core), 0, {10, 1.1f}, {3, 1.8f}, {9, 1.6f}},
+        {"locker, on the core", weak(t.locker.core), 0, {4, 0.4f}, {1, 0.0f}, {4, 0.6f}},
         {"player", simple(100.0f), 0, {6, 0.6f}, {2, 0.9f}, {5, 0.8f}},
     };
     for (const Row& row : rows) {

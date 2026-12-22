@@ -12,8 +12,6 @@ namespace wl {
 
 int g_exitCode = 0;
 
-namespace {
-
 // A pale tile with a line every metre and a fainter one every half: distances read at a glance.
 TextureRef gridTexture(Renderer& r) {
     constexpr u32 n = 256;
@@ -36,6 +34,8 @@ TextureRef gridTexture(Renderer& r) {
     }
     return r.createTexture(img, true);
 }
+
+namespace {
 
 // Through SDL, whose paths are UTF-8 on every system.
 std::string readFile(const std::string& path) {
@@ -109,6 +109,7 @@ void YardScene::onEnter() {
     if (m_options.greyPlayer) m_art.player = nullptr;
     m_player.build(world(), m_art);
     m_effects.build(world(), m_art);
+    m_rocketView.build(world(), m_art);
     m_sounds.build();
     m_sounds.setVolume(m_tuning.controls.volume);
     applyUiLook(ui(), "fonts");
@@ -191,6 +192,7 @@ void YardScene::saveSettings() {
 
 void YardScene::play(Area a) {
     m_effects.clear();
+    m_rocketView.clear();
     m_sim->start(a);
     m_shown.clear();
     closeMenus();
@@ -373,6 +375,7 @@ void YardScene::draw(float alpha, float dt) {
     m_marks.clear();
     m_effects.drawBullets(m_sim->bullets(), alpha, muzzle);
     m_effects.drawThreats(m_sim->railLines(), m_sim->shells());
+    m_rocketView.draw(m_sim->rockets(), alpha, m_tuning.locker.radius);
 
     // Heavy things falling nearby: up to 0.6 degrees for 0.3 s, and only if you want it.
     m_shake = std::max(m_shake - dt / 0.3f, 0.0f);
@@ -483,6 +486,7 @@ void YardScene::stage() {
         {{-4, 0, 45}, math::kPi - 0.45f, 0.22f, 0, false, false, {0, 0}, false}, // 14 the Gantry
         {{17.5f, 0, 43.6f}, math::kPi, -0.15f, 0, false, false, {0, 0}, false}, // 15 the guns
         {{-59.4f, 0, 5}, east, 0.0f, 0, true, false, {0, 0}, false},            // 16 back to a wall: the figure turns glassy
+        {{-30, 0, -66}, west, 0.0f, 0, false, true, {0, 0}, false},             // 17 the Locker down its lane, woken by a shot
     };
     const Stage& s = stages[std::clamp(m_options.shot, 1, static_cast<int>(std::size(stages))) - 1];
     play(m_sim->yard().areaAt(s.at));
@@ -629,7 +633,7 @@ void YardScene::selftestStep() {
         if (t == 0) {
             int count = 0;
             for (const auto& r : m_sim->robots()) count += r->dead() ? 0 : 1;
-            check(count == 15, "all robots and targets are there");
+            check(count == 16, "all robots and targets are there");
             check(m_show.exhibits().size() == (m_options.pass02 ? 3u : 10u), "every new model stands in the show area");
             press(SDL_SCANCODE_W, true);
         }

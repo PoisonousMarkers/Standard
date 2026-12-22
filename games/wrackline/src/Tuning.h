@@ -3,7 +3,7 @@
 // reflection. The same description loads and saves them (assets/data/*.json, reloaded while
 // the game runs) and draws the sliders of the live panel. The defaults here are the values on
 // the "Build first" boards of the design document.
-#include <Standard.h>
+#include "LockerTuning.h"
 #include <array>
 #include <string>
 
@@ -145,6 +145,7 @@ struct Tuning {
     std::array<WeaponTuning, kWeaponCount> weapons;
     HealthTuning health;
     RobotTuning robots;
+    LockerTuning locker;
     Tuning();
 };
 

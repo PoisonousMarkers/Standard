@@ -3,6 +3,7 @@
 #include "Effects.h"
 #include "Hud.h"
 #include "PlayerModel.h"
+#include "RocketView.h"
 #include "Show.h"
 #include "Sounds.h"
 #include <memory>
@@ -11,13 +12,14 @@ namespace wl {
 
 struct Options {
     bool selftest = false;
-    int area = -1; // skip the menu and start here (0..6)
+    int area = -1; // skip the menu and start here (0..7)
     int shot = -1; // a staged moment for screenshots
     bool pass02 = false; // the robot models before Stage 03
     bool greyPlayer = false; // boxes instead of the player's model
     bool panel = false; // F1 opens the slider panel (only said in the menu here)
 };
 extern int g_exitCode; // set by --selftest
+TextureRef gridTexture(Renderer& r); // the yard's floors and walls: a line every metre
 
 class YardScene : public Scene {
 public:
@@ -56,6 +58,7 @@ private:
     std::unique_ptr<Sim> m_sim;
     PlayerModel m_player;
     Effects m_effects;
+    RocketView m_rocketView;
     Sounds m_sounds;
     Hud m_hud;
     Menu m_mainMenu, m_pauseMenu;

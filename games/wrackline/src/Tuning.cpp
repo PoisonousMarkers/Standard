@@ -352,6 +352,7 @@ std::vector<TuningSection> tuningSections(Tuning& t) {
     for (int i = 0; i < kWeaponCount; ++i)
         out.push_back({"weapons", weaponName(i), &weaponInfo(), &t.weapons[static_cast<size_t>(i)]});
     out.push_back({"robots", "Robots", &robotsInfo(), &t.robots});
+    out.push_back({"robots", "Locker", &lockerInfo(), &t.locker});
     return out;
 }
 
