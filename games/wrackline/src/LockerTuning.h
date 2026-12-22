@@ -9,7 +9,7 @@ using namespace sd;
 
 struct LockerTuning {
     float core = 180.0f, pod = 70.0f, wheel = 40.0f;
-    float speed = 2.5f, near = 20.0f, far = 45.0f; // m/s; keeps this far from you, m
+    float speed = 2.5f, keepFrom = 20.0f, keepWithin = 45.0f; // m/s; m from you
     float hullTurn = 45.0f, podSweep = 60.0f;      // degrees a second; degrees to each side without the wheels
     float warning = 1.0f, sweepTime = 1.0f, podGap = 2.5f; // s; gap: from one pod's first rocket to the other's
     float strip = 12.0f, damage = 14.0f, radius = 1.2f;    // m wide: nine marks, first to last

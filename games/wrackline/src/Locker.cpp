@@ -113,8 +113,8 @@ void Locker::takes(const Tuning& tuning) {
     Robot::Numbers& n = m_numbers;
     n.patrol = t.patrol;
     n.fight = n.dash = n.firing = t.speed;
-    n.keepFrom = t.near;
-    n.keepWithin = n.spots = t.far;
+    n.keepFrom = t.keepFrom;
+    n.keepWithin = n.spots = t.keepWithin;
     n.hullTurn = t.hullTurn;
     n.turretTurn = t.podTurn;
     n.sight = n.blind = t.sees;
@@ -286,7 +286,7 @@ bool Locker::busy(Robot& r, RobotContext& c, float dt, bool sees) {
     }
     case Stage::Between: {
         const float distance = flatDistance(r.m_position, at);
-        if (distance < t.closest || distance > t.far || m_time > 5.0f) { // drives first
+        if (distance < t.closest || distance > t.keepWithin || m_time > 5.0f) { // drives first
             enter(Stage::Ready);
             break;
         }
@@ -326,7 +326,7 @@ void Locker::fights(Robot& r, RobotContext& c, float dt, bool sees) {
     const auto drive = [&](const vec3& to, bool reverse) { r.m_chassis->go(*c.nav, r.m_position, r.within(c, to, 1.0f), r.droverPace(c, t.speed), reverse); };
     if (!sees) {
         // To where it saw you, but no closer than it likes.
-        if (r.m_unseen > 1.0f && distance > t.near) {
+        if (r.m_unseen > 1.0f && distance > t.keepFrom) {
             drive(at, false);
             return;
         }
@@ -334,11 +334,11 @@ void Locker::fights(Robot& r, RobotContext& c, float dt, bool sees) {
         if (!fits(r, t, at)) turnsTo(r, t, at); // you came at it from behind: round it comes
         return;
     }
-    if (distance > t.far) {
+    if (distance > t.keepWithin) {
         drive(at, false);
         return;
     }
-    if (distance < t.closest || (distance < t.near && m_moving < t.moves)) {
+    if (distance < t.closest || (distance < t.keepFrom && m_moving < t.moves)) {
         m_moving += dt;
         if (distance < t.closest) m_moving = 0.0f;
         if (r.m_turnTime <= 0.0f || r.arrived()) {
