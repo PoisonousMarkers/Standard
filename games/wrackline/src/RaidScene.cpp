@@ -76,7 +76,7 @@ void RaidScene::opened() {
         if (!m_saveError.empty()) save(); // else opening the pause page did it
         openStart();
     };
-    a.toYard = [this] { app().setScene(std::make_unique<YardScene>(Options{.panel = m_options.panel})); };
+    a.toYard = [this] { app().setScene(std::make_unique<YardScene>(Options{.gadgets = true, .panel = m_options.panel})); };
     a.saveAndQuit = [this] { // onQuit() tries again if the pause page could not save
         SessionLog::reason("Save and quit in the menu");
         app().quit();
@@ -105,7 +105,12 @@ void RaidScene::opened() {
 void RaidScene::onQuit() {
     const bool playing = m_page == Page::Play;
     if (playing || !m_saveError.empty()) save();
-    if (!m_options.selftest || !playing || m_failures > 0) return;
+    if (!m_options.selftest || m_failures > 0) return;
+    if (!playing || m_phase != -1) {
+        SD_ERROR("selftest: FAILED  it closed before its end");
+        g_exitCode = 1;
+        return;
+    }
     RaidProfile p;
     if (m_store->read(p) && p.raid == m_game->checkpoint()) {
         SD_INFO("selftest: ok      closing the window in a raid saves it");
@@ -272,8 +277,8 @@ void RaidScene::takeEvents() {
         std::string line = e.text;
         if (e.type == RaidFx::Horn) line = "The Barrage horn sounds";
         if (e.type == RaidFx::PhaseBegins) {
-            const Phase now = m_game->raid()->phase();
-            line += now == Phase::Slack ? ": the sea is at its lowest" : now == Phase::Flood ? ": the water is rising" : now == Phase::LastWater ? ": time to get out" : "";
+            const auto is = [&](Phase p) { return e.text == phaseName(p); };
+            line += is(Phase::Slack) ? ": the sea is at its lowest" : is(Phase::Flood) ? ": the water is rising" : is(Phase::LastWater) ? ": time to get out" : "";
         }
         m_raidHud.say(line);
     }
@@ -384,7 +389,8 @@ void RaidScene::updateHud(float dt) {
         s.packDistance = glm::length(raid.lostPack()->at - feet);
         s.packAngle = angleTo(raid.lostPack()->at);
     }
-    if (!m_screen.visible()) s.prompt = m_game->prompt();
+    s.packOpen = m_screen.visible();
+    if (!s.packOpen) s.prompt = m_game->prompt();
     // "Skip, lightship: Opens at 4:00" only says why not.
     s.canUse = std::none_of(s.exits.begin(), s.exits.end(), [&](const auto& e) { return s.prompt.starts_with(e.name + ":"); });
     m_raidHud.update(s, dt);

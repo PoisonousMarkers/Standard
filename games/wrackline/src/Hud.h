@@ -15,6 +15,7 @@ struct HudState {
     vec2 blockedAt{0.0f};                // pixels
     // Gun
     int weapon = 0, ammo = 0, magazine = 0;
+    int reserve = -1; // rounds you carry besides; below 0: endless
     float reload = 1.0f, swap = 1.0f;
     // Body
     float health = 100.0f, maxHealth = 100.0f, stamina = 100.0f, maxStamina = 100.0f;

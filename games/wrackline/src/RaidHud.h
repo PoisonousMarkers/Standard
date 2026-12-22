@@ -23,6 +23,7 @@ struct RaidHudState {
     // The lost pack
     bool lostPack = false;
     float packDistance = 0.0f, packAngle = 0.0f; // radians clockwise from straight ahead
+    bool packOpen = false; // its page covers the ways out
     std::string prompt;
     bool canUse = false; // the use key does what the prompt says
     std::string error;   // shown as long as it is there

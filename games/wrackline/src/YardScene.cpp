@@ -551,6 +551,7 @@ void YardScene::updateHud(float dt) {
     s.weapon = guns.current();
     s.ammo = guns.ammo();
     s.magazine = guns.weapon().magazine;
+    s.reserve = guns.reserve(guns.current());
     s.reload = guns.reloadProgress();
     s.swap = guns.swapProgress();
     s.health = m_sim->health();

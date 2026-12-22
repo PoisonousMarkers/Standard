@@ -308,11 +308,11 @@ struct Hud::Impl::Canvas : UiNode {
         const HudState& s = h->s;
         const float right = size.x - kMargin, y = size.y - kMargin;
         const bool low = s.ammo * 4 <= s.magazine;
-        const std::string all = " / " + std::to_string(s.magazine);
+        const std::string all = " / " + std::to_string(s.reserve >= 0 ? s.reserve : s.magazine);
         const float w = measure(all, 26.0f).x;
         text(all, {right, y - 47.0f}, 26.0f, kSoft, Right);
         text(std::to_string(s.ammo), {right - w, y - 66.0f}, 50.0f, s.ammo == 0 ? kRed : low ? kAmber : kWhite, Right, true);
-        const std::string doing = s.reload < 1.0f ? "Reloading" : s.swap < 1.0f ? "Changing gun" : s.ammo == 0 ? "Empty: press R to reload" : "";
+        const std::string doing = s.reload < 1.0f ? "Reloading" : s.swap < 1.0f ? "Changing gun" : s.ammo > 0 ? "" : s.reserve == 0 ? "No rounds left" : "Empty: press R to reload";
         text(weaponName(s.weapon), {right, y - 98.0f}, 26.0f, kWhite, Right, true);
         if (!doing.empty()) text(doing, {right, y - 126.0f}, 19.0f, s.ammo == 0 && s.reload >= 1.0f ? kRed : kSoft, Right);
         if (s.reload < 1.0f || s.swap < 1.0f) bar({right - 220.0f, y}, {220.0f, 6.0f}, s.reload < 1.0f ? s.reload : s.swap, s.reload < 1.0f ? kAmber : kWhite);

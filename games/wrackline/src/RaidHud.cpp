@@ -98,7 +98,7 @@ struct RaidHud::Impl::Canvas : UiNode {
         const float bottom = place();
         if (h->s.lostPack) lostPack(bottom + 12.0f);
         clock();
-        exits();
+        if (!h->s.packOpen) exits();
         middle();
     }
 
@@ -352,7 +352,7 @@ void RaidPages::build(Scene& scene, RaidPageActions actions) {
 void RaidPages::start(const RaidStartInfo& info, bool keepFocus) {
     Impl* self = m.get();
     m->pausing = false;
-    UiPanel& panel = m->begin("WRACKLINE", "A raid on a grey test ground: get in at low water, find things, and get out before the sea is back.", info.error, 1280.0f);
+    UiPanel& panel = m->begin("WRACKLINE", "A raid on a grey test ground: get in at low water, find things, and get out before the sea is back.", info.error, 1420.0f);
     auto [left, right] = Impl::columns(panel, 1.25f, 1.0f);
     UiButton* focus = nullptr;
     if (info.goOn > 0) {

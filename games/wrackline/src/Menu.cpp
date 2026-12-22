@@ -112,19 +112,26 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
     } else {
         UiButton& raid = button(left, "", true);
         raid.setPadding(UiEdges(18.0f, 11.0f)).setGap(1.0f);
-        label(raid, "Raid", 28.0f, kWhite, true);
-        label(raid, "Out onto the Flats while the tide is low: find things, and get out before the water is back.", 18.0f, kSoft).setWidth(fill());
+        label(raid, "Raid", 28.0f, kInk, true);
+        label(raid, "Out onto the Flats while the tide is low: find things, and get out before the water is back.", 18.0f, kInk).setWidth(fill());
         raid.onClick([self, run] { run(self->actions.raid); });
         m->first = &raid;
         label(left, "Or try one thing at a time in", 21.0f, kAmber, true).setMargin(UiEdges(0.0f, 6.0f, 0.0f, 0.0f));
     }
+    UiNode* pair = nullptr;
     for (int i = 0; i < static_cast<int>(Area::Count); ++i) {
         const auto area = static_cast<Area>(i);
-        UiButton& b = left.add<UiButton>("");
+        // Under the raid there is room for their names, two in a row.
+        if (mainMenu && i % 2 == 0) {
+            pair = &left.add<UiNode>();
+            pair->row().setGap(10.0f);
+        }
+        UiButton& b = (mainMenu ? *pair : left).add<UiButton>("");
         buttonLook(b, false);
         b.setPadding(UiEdges(18.0f, 9.0f)).setGap(1.0f);
         label(b, std::to_string(i + 1) + "   " + areaName(area), 24.0f, kWhite, true);
-        label(b, areaHint(area), 18.0f, kSoft).setWidth(fill());
+        if (mainMenu) b.setWidth(fill());
+        else label(b, areaHint(area), 18.0f, kSoft).setWidth(fill());
         b.onClick([self, area] {
             if (self->actions.go) self->actions.go(area);
         });

@@ -483,7 +483,8 @@ void LootHud::build(Scene& scene) {
     m->prompt->setVisible(false);
 
     m->weight = &all.add<Impl::Weight>();
-    m->weight->anchorTo(anchor::BottomRight, {-kMargin, -(kMargin + kGun.y + 12.0f)}).setPadding(UiEdges(12.0f, 6.0f));
+    m->weight->anchorTo(anchor::BottomRight, {-kMargin, -(kMargin + 214.0f)}) // over the row of gadgets
+        .setPadding(UiEdges(12.0f, 6.0f));
     flat(*m->weight, kBox, 6.0f);
     m->kg = &label(*m->weight, "", 21.0f, kCream, true);
     m->kg->wrap = false;
