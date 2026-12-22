@@ -281,10 +281,19 @@ float gbufferKind(PSInput input) {
 
 #ifdef PAINTMASK
 // Paint mask pass (paintmask.frag.hlsl): how much of the pixel has lost its paint, for the
-// painterly post-process. Only meshes with paint loss are drawn, over the prepass depth.
-float main(PSInput input) : SV_Target0 {
+// painterly post-process, and where on the mesh it is if the mesh moves (wet.w). Only meshes
+// with paint loss and moving ones are drawn, over the prepass depth.
+struct PaintMaskOutput {
+    float bare : SV_Target0;
+    float4 anchor : SV_Target1;  // xyz metres in the mesh's own space, w 1 = moving
+};
+PaintMaskOutput main(PSInput input) {
     float3 footprint = fwidth(input.localPos);
-    return paintFlakes(input.localPos, footprint, input.paint).bare;
+    PaintMaskOutput o;
+    o.bare = 0.0;
+    if (input.paint.x > 0.0) o.bare = paintFlakes(input.localPos, footprint, input.paint).bare;
+    o.anchor = float4(input.localPos, input.wet.w);
+    return o;
 }
 #else
 PrepassOutput main(PSInput input) {

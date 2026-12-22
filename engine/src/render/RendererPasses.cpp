@@ -205,7 +205,7 @@ void Renderer::fullscreen(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pi
     ci.store_op = SDL_GPU_STOREOP_STORE;
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &ci, 1, nullptr);
     SDL_BindGPUGraphicsPipeline(pass, pipeline);
-    SDL_GPUTextureSamplerBinding b[8];
+    SDL_GPUTextureSamplerBinding b[12];
     u32 n = 0;
     auto sIt = samplers.begin();
     for (SDL_GPUTexture* t : textures) {
@@ -743,11 +743,15 @@ void Renderer::passFog(SDL_GPUCommandBuffer* cmd) {
 }
 
 // 6. Fog composite + TAA resolve into the history buffer.
-void Renderer::passTemporal(SDL_GPUCommandBuffer* cmd) {
-    const Target& out = m_history[m_historyIndex];
+void Renderer::passTemporal(SDL_GPUCommandBuffer* cmd, Temporal part) {
+    const Target& out = part == Temporal::FogToPost ? m_post : m_history[m_historyIndex];
+    FrameConstants fc;
+    std::memcpy(&fc, m_frameData, sizeof(fc));
+    if (part == Temporal::FogOnly || part == Temporal::FogToPost) fc.temporal.y = 0.0f;
+    if (part == Temporal::Resolve) fc.fogParams.z = 0.0f; // it is in the picture already
     fullscreen(cmd, m_taaPipeline, out,
-               {m_hdr.texture, m_fogBlur.texture, m_sceneDepth.texture, m_history[m_historyIndex ^ 1u].texture}, m_frameData,
-               m_frameDataSize, 0, false, {m_pointClamp, m_linearClamp, m_pointClamp, m_linearClamp});
+               {part == Temporal::Resolve ? m_resolved->texture : m_hdr.texture, m_fogBlur.texture, m_sceneDepth.texture,
+                m_history[m_historyIndex ^ 1u].texture}, &fc, sizeof(fc), 0, false, {m_pointClamp, m_linearClamp, m_pointClamp, m_linearClamp});
     m_resolved = &out;
 }
 
@@ -831,43 +835,51 @@ void Renderer::passCameraEffects(SDL_GPUCommandBuffer* cmd) {
 bool Renderer::painterlyActive() const {
     return m_settings.painterly && m_env.post.painterly > 0.0f && m_settings.debugView == RenderSettings::Debug::None &&
            !m_settings.wireframe && m_paintMaskPipeline && m_skinnedPaintMaskPipeline && m_paintTensorPipeline &&
-           m_painterlyPipeline && m_paintMask.texture && m_painted.texture;
+           m_paintGuidePipeline && m_paintFlatPipeline && m_paintDabsPipeline && m_painterlyPipeline && m_paintMask.texture && m_painted.texture;
 }
 
-// Where meshes have lost their paint, so the repaint can leave those pixels crisp. Cleared
-// every painterly frame; only batches with paint loss are drawn, over the prepass depth.
+// Where meshes have lost their paint, so the repaint can leave those pixels crisp, and where on
+// a moving mesh each pixel is, so its brush strokes go with it. Only the batches that need one
+// or the other are drawn, over the prepass depth; with none of them there is no pass.
 void Renderer::passPaintMask(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque) {
-    m_paintMaskDrawn = false;
+    m_paintBare = m_paintMoving = false;
     if (!painterlyActive()) return;
     SD_PROFILE_SCOPE("Paint mask");
-    SDL_GPUColorTargetInfo ci{};
-    ci.texture = m_paintMask.texture;
-    ci.clear_color = {0, 0, 0, 0};
-    ci.load_op = SDL_GPU_LOADOP_CLEAR;
-    ci.store_op = SDL_GPU_STOREOP_STORE;
-    std::vector<Batch> flaking;
+    std::vector<Batch> drawn;
     const auto planes = frustumPlanes(m_viewProj);
-    for (const Batch& b : opaque)
-        if (b.paint && boxInFrustum(planes, b.worldBounds)) flaking.push_back(b);
+    for (const Batch& b : opaque) {
+        if ((!b.paint && !b.moves) || !boxInFrustum(planes, b.worldBounds)) continue;
+        drawn.push_back(b);
+        m_paintBare |= b.paint;
+        m_paintMoving |= b.moves;
+    }
+    if (drawn.empty()) return;
+    SDL_GPUColorTargetInfo ci[2]{};
+    ci[0].texture = m_paintMask.texture;
+    ci[1].texture = m_paintAnchor.texture;
+    for (SDL_GPUColorTargetInfo& c : ci) {
+        c.clear_color = {0, 0, 0, 0};
+        c.load_op = SDL_GPU_LOADOP_CLEAR;
+        c.store_op = SDL_GPU_STOREOP_STORE;
+    }
     SDL_GPUDepthStencilTargetInfo d{};
     d.texture = m_depth.texture;
     d.load_op = SDL_GPU_LOADOP_LOAD;
     d.store_op = SDL_GPU_STOREOP_STORE;
     d.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
     d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
-    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &ci, 1, flaking.empty() ? nullptr : &d);
-    if (!flaking.empty()) {
-        const MeshPipelines pipelines{m_paintMaskPipeline, m_skinnedPaintMaskPipeline};
-        SDL_BindGPUGraphicsPipeline(pass, pipelines.base);
-        bindMeshBuffers(pass, false, false);
-        drawBatches(pass, cmd, flaking, m_viewProj, true, 0, pipelines);
-    }
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, ci, 2, &d);
+    const MeshPipelines pipelines{m_paintMaskPipeline, m_skinnedPaintMaskPipeline};
+    SDL_BindGPUGraphicsPipeline(pass, pipelines.base);
+    bindMeshBuffers(pass, false, false);
+    drawBatches(pass, cmd, drawn, m_viewProj, true, 0, pipelines);
     SDL_EndGPURenderPass(pass);
-    m_paintMaskDrawn = true;
 }
 
-// The structure tensor at half resolution, then the repaint (shaders/painterly.frag.hlsl).
-void Renderer::passPainterly(SDL_GPUCommandBuffer* cmd) {
+// At half resolution the structure tensor, the stroke directions, the flattened picture and the
+// dabs, then the repaint (shaders/painterly.frag.hlsl). jitter: where this frame's jitter moved
+// the picture (uv), if it is still in there.
+void Renderer::passPainterly(SDL_GPUCommandBuffer* cmd, const vec2& jitter) {
     SD_PROFILE_SCOPE("Painterly");
     const PostProcess& pp = m_env.post;
     const Target& src = *m_resolved;
@@ -880,10 +892,11 @@ void Renderer::passPainterly(SDL_GPUCommandBuffer* cmd) {
     fullscreen(cmd, m_paintTensorPipeline, m_paintTensor, {src.texture, exposure}, &tensorParams, sizeof(tensorParams), 0,
                false, {m_linearClamp, m_pointClamp});
 
-    struct {
-        vec4 brush, ink, inkColor, size, proj;
+    struct { // shaders/painterly.hlsli
+        vec4 brush, ink, inkColor, size, proj, detail, camPos, camRight, camUp, camFwd, jitter;
     } u;
-    // About six samples along each half axis of the stroke, whatever its size.
+    // About six samples along each half axis of the stroke, whatever its size (the shader
+    // shortens the stride with the stroke where `detail` makes it smaller).
     const float stride = std::max(1.0f, radius / 3.0f);
     u.brush = vec4(std::clamp(pp.painterly, 0.0f, 1.0f), radius, std::max(pp.brushTexture, 0.0f), stride);
     u.ink = vec4(std::max(pp.inkLines, 0.0f), std::max(pp.inkWidth, 0.25f), std::max(pp.pigmentEdges, 0.0f), std::max(pp.paperGrain, 0.0f));
@@ -893,9 +906,27 @@ void Renderer::passPainterly(SDL_GPUCommandBuffer* cmd) {
     u.size = vec4(1.0f / src.width, 1.0f / src.height, std::fmod(seed, 1000.0f), px);
     const bool ortho = m_proj[2][3] == 0.0f;
     u.proj = vec4(m_proj[2][2], m_proj[3][2], ortho ? 1.0f : 0.0f, pp.exposure);
+    u.detail = vec4(std::clamp(pp.detail, 0.0f, 1.0f), m_paintBare ? 1.0f : 0.0f, m_paintMoving ? 1.0f : 0.0f, 0.0f);
+    // The camera, to lay the strokes out on the world: its axes are the rows of the view matrix.
+    const mat3 axes = glm::transpose(mat3(m_view));
+    const float halfW = 1.0f / m_proj[0][0], halfH = 1.0f / std::abs(m_proj[1][1]);
+    u.camPos = vec4(m_camera.position, 0.0f);
+    u.camRight = vec4(axes[0], halfW);
+    u.camUp = vec4(axes[1], halfH);
+    u.camFwd = vec4(-axes[2], 2.0f * halfH / static_cast<float>(src.height));
+    u.jitter = vec4(jitter, 0.0f, 0.0f);
+    fullscreen(cmd, m_paintGuidePipeline, m_paintGuide, {m_paintTensor.texture, m_sceneDepth.texture}, &u, sizeof(u), 0,
+               false, {m_linearClamp, m_pointClamp});
+    fullscreen(cmd, m_paintFlatPipeline, m_paintFlat, {src.texture, m_paintGuide.texture, m_paintMask.texture, exposure},
+               &u, sizeof(u), 0, false, {m_linearClamp, m_linearClamp, m_linearClamp, m_pointClamp});
+    fullscreen(cmd, m_paintDabsPipeline, m_paintDabs, {m_sceneDepth.texture, m_paintGuide.texture, m_paintAnchor.texture},
+               &u, sizeof(u), 0, false, {m_pointClamp, m_linearClamp, m_pointClamp});
     fullscreen(cmd, m_painterlyPipeline, m_painted,
-               {src.texture, m_paintTensor.texture, m_sceneDepth.texture, m_normals.texture, m_paintMask.texture, exposure},
-               &u, sizeof(u), 0, false, {m_linearClamp, m_linearClamp, m_pointClamp, m_pointClamp, m_linearClamp, m_pointClamp});
+               {src.texture, m_paintTensor.texture, m_sceneDepth.texture, m_normals.texture, m_paintMask.texture, exposure,
+                m_paintGuide.texture, m_paintFlat.texture, m_paintAnchor.texture, m_paintDabs.texture},
+               &u, sizeof(u), 0, false,
+               {m_linearClamp, m_linearClamp, m_pointClamp, m_pointClamp, m_linearClamp, m_pointClamp, m_linearClamp, m_linearClamp, m_pointClamp,
+                m_pointClamp});
     m_resolved = &m_painted;
 }
 

@@ -254,18 +254,19 @@ void Renderer::createPipelines() {
     m_prepassPipeline = SDL_CreateGPUGraphicsPipeline(dev, &info);
     m_skinnedPrepassPipeline = skinnedVariant(info);
 
-    // Paint mask (painted storybook): meshes that lost paint, over the prepass depth.
+    // Paint mask (painted storybook): meshes that lost paint or move, over the prepass depth.
     {
         SDL_GPUShader* maskFS = m_device.loadShader({"paintmask", SDL_GPU_SHADERSTAGE_FRAGMENT, 5, 0, 0, 0});
         if (maskFS) {
             SDL_GPUGraphicsPipelineCreateInfo mask = info;
-            SDL_GPUColorTargetDescription maskTarget{};
-            maskTarget.format = SDL_GPU_TEXTUREFORMAT_R8_UNORM;
+            SDL_GPUColorTargetDescription maskTargets[2]{};
+            maskTargets[0].format = SDL_GPU_TEXTUREFORMAT_R8_UNORM;
+            maskTargets[1].format = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT; // where on a moving mesh
             mask.fragment_shader = maskFS;
             mask.depth_stencil_state.enable_depth_write = false;
             mask.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
-            mask.target_info.color_target_descriptions = &maskTarget;
-            mask.target_info.num_color_targets = 1;
+            mask.target_info.color_target_descriptions = maskTargets;
+            mask.target_info.num_color_targets = 2;
             m_paintMaskPipeline = SDL_CreateGPUGraphicsPipeline(dev, &mask);
             m_skinnedPaintMaskPipeline = skinnedVariant(mask);
             SDL_ReleaseGPUShader(dev, maskFS);
@@ -484,7 +485,10 @@ void Renderer::createPipelines() {
     m_taaPipeline = makeFullscreenPipeline("taa", 4, hdr);
     m_cameraFxPipeline = makeFullscreenPipeline("camerafx", 3, hdr);
     m_paintTensorPipeline = makeFullscreenPipeline("paint_tensor", 2, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT);
-    m_painterlyPipeline = makeFullscreenPipeline("painterly", 6, hdr);
+    m_paintGuidePipeline = makeFullscreenPipeline("paint_guide", 2, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT);
+    m_paintFlatPipeline = makeFullscreenPipeline("paint_flat", 4, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT);
+    m_paintDabsPipeline = makeFullscreenPipeline("paint_dabs", 3, SDL_GPU_TEXTUREFORMAT_R8G8_UNORM);
+    m_painterlyPipeline = makeFullscreenPipeline("painterly", 10, hdr);
     m_dofCocPipeline = makeFullscreenPipeline("dof_coc", 2, SDL_GPU_TEXTUREFORMAT_R16_FLOAT);
     m_dofPrefilterPipeline = makeFullscreenPipeline("dof_prefilter", 2, hdr);
     m_dofGatherPipeline = makeFullscreenPipeline("dof_gather", 1, hdr);
@@ -544,7 +548,7 @@ void Renderer::releasePipelines() {
     SDL_GPUDevice* dev = m_device.handle();
     SDL_GPUGraphicsPipeline** all[] = {&m_opaquePipeline,  &m_transparentPipeline, &m_prepassPipeline,  &m_shadowPipeline,
                                        &m_overlayPipeline, &m_ssaoPipeline,        &m_ssaoBlurPipeline, &m_fogPipeline, &m_fogBlurPipeline, &m_probePipeline, &m_probeFilterPipeline, &m_sunShadowPipeline, &m_skyPipeline,
-                                       &m_paintMaskPipeline, &m_skinnedPaintMaskPipeline, &m_paintTensorPipeline, &m_painterlyPipeline,
+                                       &m_paintMaskPipeline, &m_skinnedPaintMaskPipeline, &m_paintTensorPipeline, &m_paintGuidePipeline, &m_paintFlatPipeline, &m_paintDabsPipeline, &m_painterlyPipeline,
                                        &m_taaPipeline,     &m_cameraFxPipeline,    &m_dofCocPipeline, &m_dofPrefilterPipeline, &m_dofGatherPipeline, &m_bloomDownPipeline, &m_bloomUpPipeline,
                                        &m_lumPipeline,     &m_lumDownPipeline,     &m_exposurePipeline, &m_compositePipeline,
                                        &m_skinnedOpaquePipeline, &m_skinnedTransparentPipeline, &m_skinnedPrepassPipeline,
@@ -757,7 +761,7 @@ void Renderer::releaseTarget(Target& t) {
 
 void Renderer::releaseTargets() {
     for (Target* t : {&m_depth, &m_sceneDepth, &m_normals, &m_ssao, &m_ssaoBlur, &m_hdr, &m_fog, &m_fogBlur, &m_history[0],
-                      &m_history[1], &m_gAlbedo, &m_gEmissive, &m_gMotion, &m_upscaled, &m_dof[0], &m_dof[1], &m_dofCoc[0], &m_dofCoc[1], &m_post, &m_paintMask, &m_paintTensor, &m_painted, &m_exposure[0], &m_exposure[1], &m_ldr})
+                      &m_history[1], &m_gAlbedo, &m_gEmissive, &m_gMotion, &m_upscaled, &m_dof[0], &m_dof[1], &m_dofCoc[0], &m_dofCoc[1], &m_post, &m_paintMask, &m_paintAnchor, &m_paintTensor, &m_paintGuide, &m_paintFlat, &m_paintDabs, &m_painted, &m_exposure[0], &m_exposure[1], &m_ldr})
         releaseTarget(*t);
     if (m_fluid) m_fluid->releaseTargets();
     for (Target& t : m_bloom) releaseTarget(t);
@@ -770,11 +774,12 @@ void Renderer::ensureTargets(u32 width, u32 height) {
     const ivec2 internal = internalSize(width, height);
     const u32 rw = static_cast<u32>(internal.x), rh = static_cast<u32>(internal.y);
     if (m_ldr.texture && width == m_width && height == m_height && rw == m_rw && rh == m_rh && m_builtGbuffer == m_gbufferOn &&
-        m_builtDlss == m_dlssOn && m_builtRt == m_rtOn)
+        m_builtDlss == m_dlssOn && m_builtRt == m_rtOn && m_builtRr == m_rrOn)
         return;
     m_builtGbuffer = m_gbufferOn;
     m_builtDlss = m_dlssOn;
     m_builtRt = m_rtOn;
+    m_builtRr = m_rrOn;
 
     // A UI may already have recorded the old final image for this frame, so keep the
     // old targets alive for a few frames instead of releasing them now.
@@ -783,7 +788,7 @@ void Renderer::ensureTargets(u32 width, u32 height) {
         t = {};
     };
     for (Target* t : {&m_depth, &m_sceneDepth, &m_normals, &m_ssao, &m_ssaoBlur, &m_hdr, &m_fog, &m_fogBlur, &m_history[0],
-                      &m_history[1], &m_gAlbedo, &m_gEmissive, &m_gMotion, &m_upscaled, &m_dof[0], &m_dof[1], &m_dofCoc[0], &m_dofCoc[1], &m_post, &m_paintMask, &m_paintTensor, &m_painted, &m_exposure[0], &m_exposure[1], &m_ldr})
+                      &m_history[1], &m_gAlbedo, &m_gEmissive, &m_gMotion, &m_upscaled, &m_dof[0], &m_dof[1], &m_dofCoc[0], &m_dofCoc[1], &m_post, &m_paintMask, &m_paintAnchor, &m_paintTensor, &m_paintGuide, &m_paintFlat, &m_paintDabs, &m_painted, &m_exposure[0], &m_exposure[1], &m_ldr})
         retire(*t);
     for (Target& t : m_bloom) retire(t);
     for (Target& t : m_lumChain) retire(t);
@@ -817,8 +822,12 @@ void Renderer::ensureTargets(u32 width, u32 height) {
     m_history[1] = makeTarget(rw, rh, m_hdrFormat, rt);
     m_post = makeTarget(pw, ph, m_hdrFormat, rt);
     m_paintMask = makeTarget(rw, rh, SDL_GPU_TEXTUREFORMAT_R8_UNORM, rt);
-    m_paintTensor = makeTarget(std::max(1u, (pw + 1) / 2), std::max(1u, (ph + 1) / 2), SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, rt);
-    m_painted = makeTarget(pw, ph, m_hdrFormat, rt);
+    m_paintAnchor = makeTarget(rw, rh, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, rt);
+    const u32 paintW = m_rrOn ? pw : rw, paintH = m_rrOn ? ph : rh; // where it runs: see renderFrame
+    for (Target* t : {&m_paintTensor, &m_paintGuide, &m_paintFlat})
+        *t = makeTarget(std::max(1u, (paintW + 1) / 2), std::max(1u, (paintH + 1) / 2), SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, rt);
+    m_paintDabs = makeTarget(m_paintTensor.width, m_paintTensor.height, SDL_GPU_TEXTUREFORMAT_R8G8_UNORM, rt);
+    m_painted = makeTarget(paintW, paintH, m_hdrFormat, rt);
     for (Target& t : m_dof) t = makeTarget(std::max(1u, (pw + 1) / 2), std::max(1u, (ph + 1) / 2), m_hdrFormat, rt);
     for (Target& t : m_dofCoc) t = makeTarget(m_dof[0].width, m_dof[0].height, SDL_GPU_TEXTUREFORMAT_R16_FLOAT, rt);
     m_dofCocReady = false;
@@ -1037,7 +1046,7 @@ Renderer::InstanceData Renderer::makeInstance(const mat4& model, const Material&
     inst.variation = vec4(std::clamp(material.antiTiling, 0.0f, 1.0f), std::clamp(material.macroVariation, 0.0f, 1.0f),
                           std::max(material.detailScale, 0.0f), std::clamp(material.detailStrength, 0.0f, 2.0f));
     inst.wet = vec4(std::clamp(material.wetness, 0.0f, 1.0f), std::clamp(material.puddles, 0.0f, 1.0f),
-                    std::max(material.puddleScale, 0.01f), 0.0f);
+                    std::max(material.puddleScale, 0.01f), material.paintMoves ? 1.0f : 0.0f);
     if (material.paintLoss > 0.0f) {
         // Flakes are laid out in the mesh's own space, scaled to metres (shaders/mesh.vert.hlsl):
         // they stay put on moving and skinned meshes.
@@ -1105,6 +1114,7 @@ void Renderer::drawSkinnedMesh(const Mesh& mesh, const mat4& model, const Materi
     const bool transparent = material.color.a < 0.999f || material.glass;
     DrawItem& item = transparent ? m_transparent.back() : m_opaque.back();
     item.firstJoint = m_lastJointOffset;
+    m_instances[item.instance].wet.w = 1.0f; // poses move it, wherever it stands
     AABB& bounds = m_instanceBounds[item.instance];
     bounds = skinnedBounds(mesh.jointBounds(), skinMatrices, model, bounds);
     if (transparent) {
@@ -1213,6 +1223,7 @@ void Renderer::buildBatches(std::vector<DrawItem>& items, bool sortByDistance, s
             batches.push_back({item.mesh, item.textures, slot, 1, ib, item.castShadows, item.firstJoint});
         }
         if (out.back().paint.x > 0.0f) batches.back().paint = true;
+        if (out.back().wet.w > 0.0f) batches.back().moves = true;
     }
 }
 
@@ -1584,18 +1595,33 @@ void Renderer::renderFrame() {
     }
     passFog(pc);
     passDone("Fog");
-    passTemporal(pc);
-    passDone(m_dlssOn ? "Fog composite" : "TAA");
+    // The painting goes under the temporal pass: its strokes are fixed to the world, so TAA and
+    // DLSS smooth and follow them like any texture, and with DLSS there are fewer pixels to
+    // paint. Ray Reconstruction wants the raw traced picture, so there it comes after.
+    const bool painted = painterlyActive();
+    if (painted && !m_rrOn) {
+        passTemporal(pc, m_dlssOn ? Temporal::FogOnly : Temporal::FogToPost);
+        passDone("Fog composite");
+        passPainterly(pc, m_jitter);
+        passDone("Painterly");
+        if (!m_dlssOn) {
+            passTemporal(pc, Temporal::Resolve);
+            passDone("TAA");
+        }
+    } else {
+        passTemporal(pc, Temporal::Full);
+        passDone(m_dlssOn ? "Fog composite" : "TAA");
+    }
     if (m_dlssOn) {
         passUpscale(pc);
         passDone(m_rrOn ? "DLSS Ray Reconstruction" : "DLSS");
     }
-    passCameraEffects(pc);
-    passDone("Camera effects");
-    if (painterlyActive()) {
-        passPainterly(pc);
+    if (painted && m_rrOn) {
+        passPainterly(pc, vec2(0.0f));
         passDone("Painterly");
     }
+    passCameraEffects(pc);
+    passDone("Camera effects");
     passBloom(pc);
     passDone("Bloom");
     passExposure(pc);
