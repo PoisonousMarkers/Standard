@@ -16,8 +16,8 @@ struct Fight : YardWorld {
     std::vector<std::unique_ptr<Robot>> robots;
     std::deque<PlayerView> past;
     PlayerView me;
-    struct Shot { float time; vec3 from, direction; float damage; };
-    std::vector<Shot> shots;
+    struct Shot { float time; vec3 from, direction; float damage, height = 0.0f; };
+    std::vector<Shot> shots, pulses; // pulses: `height` is what they fly at
     std::vector<std::pair<float, Fx>> log;
     float time = 0.0f, hurt = 0.0f;
 
@@ -30,6 +30,7 @@ struct Fight : YardWorld {
         ctx.fx = &fx;
         ctx.rng = &rng;
         ctx.shoot = [this](const vec3& from, const vec3& d, float damage) { shots.push_back({time, from, d, damage}); };
+        ctx.pulse = [this](const vec3& from, const vec3& d, float damage, float height) { pulses.push_back({time, from, d, damage, height}); };
         ctx.hurtPlayer = [this](float damage, const vec3&) { hurt += damage; };
         me.feet = {0, 0, 38}; // far away, behind walls
     }

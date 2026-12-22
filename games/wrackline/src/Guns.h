@@ -109,6 +109,7 @@ struct Body {
     std::vector<BodyPart> parts;
     bool dead() const { return core <= 0.0f; }
     int add(std::string name, PartKind kind, float health = 0.0f);
+    int find(std::string_view name) const; // -1: has none
     // A plate takes the whole hit, including the one that breaks it. A weak point multiplies.
     // A part loses health and passes a share on to the core. Anything broken counts as bare.
     HitResult hit(int part, float damage, float plateShare, const ShootingTuning& t);

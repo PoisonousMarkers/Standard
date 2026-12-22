@@ -15,6 +15,7 @@ struct ChassisSpec {
     std::vector<Wheel> wheels;
     float wheelRadius = 0.25f;
     float travelUp = 0.10f, travelDown = 0.06f;
+    float steering = 6.0f; // how quickly it starts and stops turning, rad/s²
     float foldTo = 0.66f; // how far the hull sinks when its legs give way
 };
 
@@ -43,6 +44,7 @@ public:
     float speed() const { return m_speed; } // m/s along its own forward, negative when reversing
     void lose(size_t wheel) { m_legs[wheel].lost = true; }
     int lost() const;
+    float radius() const { return m_spec.wheelRadius; }
     float settle = 0.0f; // metres it crouches, as a warning
     void buckle(size_t leg, float amount) { m_legs[leg].buckle = amount; }
     float sunk() const; // 0 up, 1 on its belly

@@ -1,8 +1,8 @@
 #pragma once
 // The test targets: Drover (four driven wheels, a turret, a radiator behind louvres), Lark (flies strafing runs),
-// Picker (runs away), and the firing lane's boards and plates. Bodies are built from boxes
+// Picker (rushes in), and the firing lane's boards and plates. Bodies are built from boxes
 // whose hit shapes are kinematic physics bodies under the robot's root, so what you see is
-// what a bullet hits. They walk on the scene's navmesh.
+// what a bullet hits. What drives does so on the scene's navmesh.
 #include "Breakup.h"
 #include "Chassis.h"
 #include "Guns.h"
@@ -23,7 +23,7 @@ struct HitShape {
 // each into sparks, sounds and marks on the screen.
 enum class Fx {
     MuzzleFlash, RobotMuzzle, WallHit, PlateHit, PlateBreak, CoreHit, WeakHit, PartBreak, Tear, RobotDown, RobotFall,
-    RobotWarning, BarrelsSpin, RobotNotice, RobotHostile, LarkWarning, PlayerHit, Splash, Melee, BoardDown, BoardUp,
+    RobotWarning, BarrelsSpin, PulseCharge, RobotPulse, RobotNotice, RobotHostile, LarkWarning, PlayerHit, Splash, Melee, BoardDown, BoardUp,
     // The player's own body and gun; `value` is the weapon where that makes sense.
     Footstep, Jump, Land, Slide, Climb, Roll, Stroke, DryClick, ReloadStart, MagazineOut, ShellIn, ReloadDone,
     Swap, BandageStart, BandageDone, PickUp, PlayerDown
@@ -65,6 +65,8 @@ struct RobotContext {
     std::vector<Noise> noises; // made last step
     std::vector<FxEvent>* fx = nullptr;
     std::function<void(const vec3& from, const vec3& direction, float damage)> shoot;
+    // A flat pulse: comes down to `height` (of the world) within a metre and flies level from there.
+    std::function<void(const vec3& from, const vec3& direction, float damage, float height)> pulse;
     float time = 0.0f;
     // Robots take turns: only so many may start an attack within a second (RobotTuning::attacksPerSecond).
     bool mayAttack();
@@ -101,6 +103,8 @@ public:
     bool warning() const { return m_warn > 0.0f; }
     bool diving() const { return m_pass == Pass::Dive; }
     bool climbing() const { return m_pass == Pass::Climb; }
+    bool leaving() const { return m_rush == Rush::Away; }
+    bool rushes() const { return m_rush == Rush::Ram; }
     bool crippled() const { return m_crippled; } // wheels gone, no fan, crawling
     bool disarmed() const { return m_disarmed; }
     int bursts() const { return m_bursts; }
@@ -140,10 +144,11 @@ private:
     void droverRam(RobotContext& c, float dt, bool sees);
     void droverPose(RobotContext& c, float dt);
     void droverShutsDown(RobotContext& c, float dt);
-    void droverLosesPart(RobotContext& c, int part, const vec3& push, float wait = 0.0f);
+    void losesPart(RobotContext& c, int part, const vec3& push, float wait = 0.0f);
     void droverDies(RobotContext& c);
     void droverHitsGround(RobotContext& c);
     void throwTurret(RobotContext& c, const vec3& push, const vec3& spin);
+    void wheelsLetGo(RobotContext& c);
     void throwPart(RobotContext& c, int part, const vec3& push, float wait);
     float droverPace(RobotContext& c, float speed) const; // with the wheels it has left
     bool droverAims(RobotContext& c, const vec3& at, float dt); // turns turret and gun; true when on it
@@ -159,19 +164,25 @@ private:
     void larkLosesFan(RobotContext& c, int part, const vec3& push);
     void larkPose(RobotContext& c, float dt);
     bool underRoof(RobotContext& c) const; // the player
+    // Picker.cpp
+    enum class Rush { Weave, Warn, Ram, Away };
     void stepPicker(RobotContext& c, float dt);
+    void pickerDoes(Rush what);
+    void pickerFights(RobotContext& c, float dt, bool sees);
+    void pickerFires(RobotContext& c);
+    void pickerPose(RobotContext& c, float dt);
+    void pickerShutsDown(RobotContext& c, float dt);
+    int emittersLeft() const;
     void stepDead(RobotContext& c, float dt);
     void setMood(RobotContext& c, Mood mood);
     float exposure(RobotContext& c, float coneDegrees, float range) const; // 0 hidden, 0.5 half covered, 1 in the open
     void turnBody(float yaw, float degreesPerSecond, float dt);
-    void go(RobotContext& c, const vec3& to, float speed);
-    void halt(RobotContext& c);
-    bool arrived(RobotContext& c) const;
+    void halt();
+    bool arrived() const;
     vec3 fightingSpot(RobotContext& c);
     void lampColour(RobotContext& c, const vec3& colour, float power);
     void loosen(RobotContext& c, const Piece& p, const vec3& push); // becomes a real object
     void die(RobotContext& c);
-    void fallApart(RobotContext& c);
     void emit(RobotContext& c, Fx fx, const vec3& at, const vec3& n = vec3(0, 1, 0)) const;
 
     int m_id;
@@ -180,9 +191,9 @@ private:
     std::vector<vec3> m_route;
     Body m_body;
     std::vector<Piece> m_pieces;
-    Entity m_root = kNullEntity, m_torso = kNullEntity, m_tail = kNullEntity, m_gun = kNullEntity, m_barrel = kNullEntity, m_muzzle = kNullEntity, m_flap = kNullEntity, m_legL = kNullEntity,
-           m_legR = kNullEntity, m_hull = kNullEntity, m_camera = kNullEntity, m_eye = kNullEntity, m_cargo = kNullEntity;
-    int m_gunPart = -1, m_legPart = -1, m_mastPart = -1, m_flapPart = -1;
+    Entity m_root = kNullEntity, m_torso = kNullEntity, m_tail = kNullEntity, m_gun = kNullEntity, m_barrel = kNullEntity, m_muzzle = kNullEntity, m_flap = kNullEntity, m_hull = kNullEntity,
+           m_camera = kNullEntity, m_eye = kNullEntity;
+    int m_gunPart = -1, m_mastPart = -1, m_flapPart = -1;
     std::vector<int> m_wheelParts;
     std::vector<size_t> m_wheelsGoing;
     std::unique_ptr<Chassis> m_chassis;
@@ -215,8 +226,11 @@ private:
     int m_pairs = 0;
     float m_angle = 0.0f, m_fanSpeed = 30.0f, m_fanTurn = 0.0f, m_pitch = 0.0f, m_roll = 0.0f;
     // Picker
-    bool m_fleeing = false;
-    float m_turnTime = 0.0f, m_calm = 0.0f;
+    Rush m_rush = Rush::Weave;
+    std::array<int, 2> m_emitters{-1, -1};
+    std::array<Entity, 2> m_glows{kNullEntity, kNullEntity}, m_muzzles{kNullEntity, kNullEntity};
+    float m_rushTime = 0.0f, m_turnTime = 0.0f, m_side = 1.0f;
+    bool m_blocked = false; // can't get any closer
     // End
     bool m_dead = false, m_finished = false;
     float m_deadTime = 0.0f, m_finishedTime = 0.0f;
@@ -225,7 +239,6 @@ private:
     bool m_burst = false;           // killed through its weak point
     std::vector<float> m_givesWay;  // when each leg does, in seconds after it died
     float m_landed = 0.0f;          // when its hull came down; zero before that
-    float m_stride = 0.0f;
 };
 
 // A loose object made from an entity's place and look (plates, body parts, dropped cargo).

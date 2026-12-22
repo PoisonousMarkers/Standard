@@ -41,6 +41,12 @@ MeshData Art::gridBox(const vec3& size) {
     return m;
 }
 
+MeshData Art::tyre(int sides) {
+    MeshData m;
+    m.append(tube(0.5f, sides), glm::mat4_cast(glm::angleAxis(0.5f * math::kPi, vec3(0, 0, 1))));
+    return m;
+}
+
 MeshData Art::tube(float top, int sides) {
     MeshData m;
     const float bottom = 0.5f;

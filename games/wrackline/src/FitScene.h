@@ -3,8 +3,9 @@
 // with or without the outlines of what bullets hit. For model makers and for screenshots:
 //   wrackline --fit N [--outlines]     1 front, 2 back, 3 louvres open, 4 turret and gun, 5 a bump, 6 shut down, 7 broken, 8 side
 //                                      9 and 10 Lark, posed and in pieces; 11 and 12 Bulwark, the same;
-//                                      13 shut down through the radiator; 14 the Lark as it flies, 15 with a fan shot off, 16 shot down
-//   --steps N                        stops there, N sixtieths of a second in (6, 7, 10, 12, 13, 15 and 16 begin at 20)
+//                                      13 shut down through the radiator; 14 the Lark as it flies, 15 with a fan shot off, 16 shot down;
+//                                      17 the Picker, 18 broken, 19 shut down, 20 shut down through its battery
+//   --steps N                        stops there, N sixtieths of a second in (what breaks breaks at 20)
 #include "Robots.h"
 
 namespace wl {

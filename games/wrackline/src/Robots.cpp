@@ -4,10 +4,9 @@
 namespace wl {
 
 namespace {
-const vec3 kAmber = color::hex(0xffa326), kWhite = color::hex(0xdbe9ff);
-const vec3 kShell = color::hex(0x5f6a63), kPlate = color::hex(0x8c8f86), kFrame = color::hex(0x3a3d3c), kRust = color::hex(0x7d4a33);
+const vec3 kAmber = color::hex(0xffa326);
+const vec3 kPlate = color::hex(0x8c8f86), kFrame = color::hex(0x3a3d3c);
 constexpr float kDroverEye = 1.42f; // the sensor drum: where it sees from
-constexpr float kLampFade = 0.4f;
 
 float wrap(float a) {
     while (a > math::kPi) a -= math::kTau;
@@ -68,7 +67,7 @@ Entity Robot::piece(RobotContext& c, Entity parent, int part, Shape shape, const
                     const quat& rotation, float metallic) {
     const Entity e = c.world->create(Transform{at, rotation, size});
     c.world->setParent(e, parent, false);
-    const MeshRef& mesh = shape == Shape::Box ? c.art->cube : shape == Shape::Ball ? c.art->sphere : c.art->cylinder;
+    const MeshRef& mesh = shape == Shape::Box ? c.art->cube : shape == Shape::Ball ? c.art->sphere : shape == Shape::Wheel ? c.art->wheel : c.art->cylinder;
     if (mesh && !c.world->tryGet<RobotModel>(m_root)) { // a model file draws itself
         Material m;
         m.color = vec4(colour, 1.0f);
@@ -104,34 +103,6 @@ Entity Robot::lamp(RobotContext& c, Entity parent, int part, Shape shape, const 
     return e;
 }
 
-void Robot::buildPicker(RobotContext& c) {
-    const RobotTuning& t = c.tuning->robots;
-    m_body.core = m_body.maxCore = t.pickerCore;
-    const int core = m_body.add("body", PartKind::Core);
-    const int hip = m_body.add("hip joint", PartKind::Weak);
-    m_legPart = m_body.add("leg", PartKind::Part, t.pickerLeg);
-    m_torso = node(c, m_root, {0, 0.44f, 0}, "Body");
-    piece(c, m_torso, core, Shape::Box, {0, 0.12f, 0}, {0.34f, 0.26f, 0.46f}, kRust);
-    piece(c, m_torso, core, Shape::Box, {0, 0.29f, -0.20f}, {0.18f, 0.14f, 0.20f}, kShell);
-    m_eye = lamp(c, m_torso, core, Shape::Box, {0, 0.30f, -0.31f}, {0.12f, 0.06f, 0.03f}, kAmber, 6.0f);
-    lamp(c, m_torso, hip, Shape::Ball, {0, -0.05f, 0.10f}, vec3(0.20f), kAmber, 6.0f);
-    for (const int side : {-1, 1}) {
-        const Entity leg = node(c, m_root, {0.17f * static_cast<float>(side), 0.42f, 0.06f}, "Leg");
-        (side < 0 ? m_legL : m_legR) = leg;
-        piece(c, leg, m_legPart, Shape::Box, {0, -0.10f, 0.05f}, {0.08f, 0.26f, 0.10f}, kFrame, turnX(0.5f));
-        piece(c, leg, m_legPart, Shape::Box, {0, -0.29f, 0.02f}, {0.06f, 0.24f, 0.07f}, kFrame, turnX(-0.4f));
-    }
-    m_cargo = piece(c, m_torso, -1, Shape::Box, {0, 0.36f, 0.12f}, {0.36f, 0.22f, 0.28f}, color::hex(0xc99a3a));
-    NavAgent agent;
-    agent.radius = 0.3f;
-    agent.height = 0.8f;
-    agent.maxSpeed = 2.0f;
-    agent.acceleration = 34.0f;
-    agent.stoppingDistance = 0.4f;
-    agent.faceMovement = false;
-    c.world->add<NavAgent>(m_root, agent);
-}
-
 void Robot::buildBoard(RobotContext& c) {
     // As tough as a Drover without its plates, so times on the board mean something.
     m_body.core = m_body.maxCore = c.tuning->robots.droverCore;
@@ -163,14 +134,15 @@ Robot::Robot(RobotContext& c, int id, RobotKind kind, const vec3& position, floa
     case RobotKind::Board: buildBoard(c); break;
     case RobotKind::RackPlate: buildRackPlate(c); break;
     }
-    if (kind == RobotKind::Drover || kind == RobotKind::Dummy) {
+    if (m_chassis) {
         // One smooth shape for the player to bump into.
-        m_hull = node(c, m_root, {0, 0.62f, 0}, "Collision");
+        const bool small = kind == RobotKind::Picker;
+        m_hull = node(c, m_root, {0, small ? 0.28f : 0.62f, 0}, "Collision");
         RigidBody rb = RigidBody::kinematic();
         rb.layer = kLayerRobotHull;
         rb.collidesWith = kLayerPlayer;
         c.world->add<RigidBody>(m_hull, rb);
-        c.world->add<CollisionShape>(m_hull, CollisionShape::box({0.60f, 0.52f, 0.86f}));
+        c.world->add<CollisionShape>(m_hull, CollisionShape::box(small ? vec3(0.28f, 0.24f, 0.44f) : vec3(0.60f, 0.52f, 0.86f)));
     }
     m_angle = c.random(0.0f, math::kTau);
     m_clock = c.random(0.0f, 3.0f);
@@ -194,7 +166,7 @@ vec3 Robot::facing() const { return yawForward(m_chassis ? m_turretYaw : m_yaw);
 
 vec3 Robot::eye() const {
     if (m_kind == RobotKind::Lark) return m_position;
-    return m_position + vec3(0.0f, m_kind == RobotKind::Picker ? 0.7f : kDroverEye, 0.0f);
+    return m_position + vec3(0.0f, m_kind == RobotKind::Picker ? 0.45f : kDroverEye, 0.0f);
 }
 
 float Robot::exposure(RobotContext& c, float cone, float range) const {
@@ -228,18 +200,11 @@ void Robot::turnBody(float yaw, float degreesPerSecond, float dt) {
     m_yaw = wrap(m_yaw + math::clamp(wrap(yaw - m_yaw), -limit, limit));
 }
 
-void Robot::go(RobotContext& c, const vec3& to, float speed) {
-    if (m_crippled) speed *= 0.15f;
-    if (auto* a = c.world->tryGet<NavAgent>(m_root)) a->maxSpeed = std::max(speed, 0.1f);
-    if (!c.nav->hasDestination(m_root) || flatDistance(c.nav->destination(m_root), to) > 0.3f) c.nav->setDestination(m_root, to);
-}
-
-void Robot::halt(RobotContext& c) {
+void Robot::halt() {
     if (m_chassis) m_chassis->stop();
-    else if (c.nav->hasDestination(m_root)) c.nav->stop(m_root);
 }
 
-bool Robot::arrived(RobotContext& c) const { return m_chassis ? !m_chassis->going() : c.nav->arrived(m_root); }
+bool Robot::arrived() const { return !m_chassis->going(); }
 
 // --- Damage --------------------------------------------------------------------------
 
@@ -272,41 +237,23 @@ HitResult Robot::hit(RobotContext& c, Entity shape, int part, float damage, floa
     if (m_kind == RobotKind::Lark && r.partBroke) {
         larkLosesFan(c, part, back);
     } else if (m_chassis && (r.plateBroke || r.partBroke)) {
-        droverLosesPart(c, part, back * c.random(1.5f, 3.0f) + vec3(c.random(-1, 1), c.random(2.0f, 3.5f), c.random(-1, 1)));
-    } else if (r.plateBroke || r.partBroke) {
-        for (size_t i = 0; i < m_pieces.size();) {
-            const Piece p = m_pieces[i];
-            const bool ring = part == m_legPart;
-            if (p.part == part && !ring) { // plates fly off; broken limbs stay on and hang
-                loosen(c, p, back * c.random(1.5f, 3.0f) + vec3(c.random(-1, 1), c.random(2.0f, 3.5f), c.random(-1, 1)));
-                m_pieces.erase(m_pieces.begin() + static_cast<std::ptrdiff_t>(i));
-            } else {
-                ++i;
-            }
-        }
+        losesPart(c, part, back * c.random(1.5f, 3.0f) + vec3(c.random(-1, 1), c.random(2.0f, 3.5f), c.random(-1, 1)));
+    } else if (r.plateBroke) { // on the rack
+        for (const Piece& p : m_pieces)
+            if (p.part == part) loosen(c, p, back * c.random(1.5f, 3.0f) + vec3(c.random(-1, 1), c.random(2.0f, 3.5f), c.random(-1, 1)));
+        std::erase_if(m_pieces, [&](const Piece& p) { return p.part == part; });
     }
     if (r.plateBroke) emit(c, Fx::PlateBreak, point, back);
     else if (r.kind == PartKind::Plate) emit(c, Fx::PlateHit, point, back);
     else if (r.kind == PartKind::Weak) emit(c, Fx::WeakHit, point, back);
     else emit(c, Fx::CoreHit, point, back);
-    if (r.partBroke) {
-        emit(c, Fx::PartBreak, point, back);
-        if (part == m_legPart) m_crippled = true;
-    }
-    if (m_kind == RobotKind::Picker && m_cargo != kNullEntity) {
-        for (size_t i = 0; i < m_pieces.size(); ++i) {
-            if (m_pieces[i].entity != m_cargo) continue;
-            const Piece p = m_pieces[i];
-            m_pieces.erase(m_pieces.begin() + static_cast<std::ptrdiff_t>(i));
-            loosen(c, p, vec3(c.random(-1, 1), 2.5f, c.random(-1, 1)));
-            break;
-        }
-        m_cargo = kNullEntity;
-        m_fleeing = true;
-        m_calm = 0.0f;
-    }
+    if (r.partBroke) emit(c, Fx::PartBreak, point, back);
     if (r.killed) {
         die(c);
+    } else if (m_kind == RobotKind::Picker && m_mood != Mood::Hostile) {
+        m_lastSeen = c.player.feet;
+        setMood(c, Mood::Hostile);
+        pickerDoes(Rush::Weave);
     } else if (m_kind == RobotKind::Drover && m_mood != Mood::Hostile) {
         m_lastSeen = c.player.feet;
         setMood(c, exposure(c, 360.0f, 200.0f) > 0.0f ? Mood::Hostile : Mood::Searching);
@@ -318,23 +265,9 @@ void Robot::die(RobotContext& c) {
     m_dead = true;
     m_deadTime = 0.0f;
     m_warn = 0.0f;
-    halt(c);
+    halt();
     if (m_chassis) droverDies(c);
     emit(c, m_kind == RobotKind::Board ? Fx::BoardDown : Fx::RobotDown, eye());
-}
-
-void Robot::fallApart(RobotContext& c) {
-    const vec3 middle = m_position + vec3(0.0f, 0.9f, 0.0f);
-    for (const Piece& p : m_pieces) {
-        if (!c.world->valid(p.entity)) continue;
-        const vec3 at = vec3(c.world->worldMatrix(p.entity)[3]);
-        const vec3 out = at - middle;
-        loosen(c, p, m_velocity * 0.5f + out * c.random(0.8f, 1.8f) + vec3(0.0f, c.random(0.0f, 1.0f), 0.0f));
-    }
-    m_pieces.clear();
-    emit(c, Fx::RobotFall, m_position);
-    c.world->destroyWithChildren(m_root);
-    m_root = kNullEntity;
 }
 
 void Robot::stepDead(RobotContext& c, float dt) {
@@ -355,28 +288,14 @@ void Robot::stepDead(RobotContext& c, float dt) {
         }
         return;
     }
-    if (m_chassis) {
-        droverShutsDown(c, dt);
-        return;
-    }
+    if (m_kind == RobotKind::Picker) pickerShutsDown(c, dt);
+    else if (m_chassis) droverShutsDown(c, dt);
     if (m_kind == RobotKind::Lark) {
         m_clock += dt;
         const float power = 6.0f * (1.0f - math::saturate(m_deadTime / 0.5f));
         status(c, color::hex(0xff2413), std::fmod(m_deadTime, 0.13f) < 0.07f ? power : 0.0f);
         larkFalls(c, dt);
         larkPose(c, dt);
-        return;
-    }
-    // Lamps go out, the body sags, then it drops as loose parts.
-    const float left = 1.0f - math::saturate(m_deadTime / kLampFade);
-    for (const Piece& p : m_pieces)
-        if (p.lamp)
-            if (auto* mr = c.world->tryGet<MeshRenderer>(p.entity)) mr->material.emissiveIntensity = p.glowPower * left * left;
-    if (m_torso != kNullEntity)
-        c.world->get<Transform>(m_torso).rotation = turnX(-0.35f * (1.0f - left));
-    if (m_deadTime >= kLampFade) {
-        fallApart(c);
-        m_finished = true;
     }
 }
 
@@ -419,75 +338,6 @@ void Robot::alert(RobotContext& c, const vec3& where) {
     if (m_dead || m_kind != RobotKind::Drover || m_mood == Mood::Hostile) return;
     m_lastSeen = where;
     setMood(c, Mood::Searching);
-}
-
-void Robot::stepPicker(RobotContext& c, float dt) {
-    const RobotTuning& t = c.tuning->robots;
-    World& w = *c.world;
-    m_position = w.get<Transform>(m_root).position;
-    m_clock += dt;
-    m_moodTime += dt;
-    const vec3 velocity = c.nav->velocity(m_root);
-    const float speed = glm::length(vec2(velocity.x, velocity.z));
-    bool scared = exposure(c, 360.0f, t.pickerSees) > 0.0f;
-    for (const Noise& n : c.noises) scared = scared || glm::length(n.position - m_position) < (n.gunfire ? std::min(n.radius, 40.0f) : n.radius * 0.6f);
-    if (scared) {
-        if (!m_fleeing) {
-            m_turnTime = 0.0f;
-            emit(c, Fx::RobotNotice, m_position);
-        }
-        m_fleeing = true;
-        m_calm = 0.0f;
-        m_mood = Mood::Hostile;
-    }
-    if (m_fleeing) {
-        m_calm += dt;
-        m_turnTime -= dt;
-        if (m_calm > 5.0f) {
-            m_fleeing = false;
-            m_mood = Mood::Working;
-        } else if (m_turnTime <= 0.0f || arrived(c)) {
-            // Away from you, with a sharp turn every one to two seconds.
-            m_turnTime = c.random(1.0f, 2.0f);
-            const vec3 away = glm::normalize(vec3(m_position.x - c.player.feet.x, 0.0f, m_position.z - c.player.feet.z) + vec3(1e-3f, 0, 0));
-            vec3 best = m_position;
-            float bestScore = -1e9f;
-            for (int i = 0; i < 8; ++i) {
-                const float turn = c.random(-1.5f, 1.5f);
-                const vec3 d = turnY(turn) * away;
-                const vec3 want = m_home.clamp(m_position + d * c.random(8.0f, 12.0f), 1.0f);
-                const auto p = c.nav->nearestPoint(want);
-                if (!p) continue;
-                const float score = flatDistance(*p, c.player.feet) + 0.6f * flatDistance(*p, m_position) + c.random(0.0f, 4.0f);
-                if (score > bestScore) {
-                    bestScore = score;
-                    best = *p;
-                }
-            }
-            go(c, best, t.pickerRun);
-        }
-    } else if (!m_route.empty()) {
-        if (m_wait > 0.0f) {
-            m_wait -= dt;
-        } else if (flatDistance(m_position, m_route[m_leg]) < 1.0f || m_moodTime > 20.0f) {
-            m_moodTime = 0.0f;
-            m_leg = static_cast<size_t>(c.random(0.0f, static_cast<float>(m_route.size()) - 0.01f));
-            m_wait = 1.2f;
-            halt(c);
-        } else {
-            go(c, m_route[m_leg], 2.0f);
-        }
-    }
-    if (speed > 0.2f) turnBody(yawTo(velocity), 540.0f, dt);
-    lampColour(c, m_fleeing ? kWhite : kAmber, 6.0f);
-    w.get<Transform>(m_root).rotation = turnY(m_yaw);
-    m_stride += speed * dt * 5.0f;
-    const float swing = std::sin(m_stride) * math::clamp(speed / 3.0f, 0.0f, 1.0f) * 0.8f;
-    w.get<Transform>(m_legL).rotation = turnX(m_crippled ? -1.3f : swing);
-    w.get<Transform>(m_legR).rotation = turnX(m_crippled ? -1.1f : -swing);
-    Transform& body = w.get<Transform>(m_torso);
-    body.position.y = math::damp(body.position.y, m_crippled ? 0.14f : 0.44f, 9.0f, dt);
-    body.rotation = turnX(m_crippled ? -0.15f + 0.08f * std::sin(m_clock * 9.0f) : -0.12f * math::clamp(speed / 6.0f, 0.0f, 1.0f));
 }
 
 void Robot::step(RobotContext& c, float dt) {

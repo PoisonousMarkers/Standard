@@ -59,8 +59,19 @@
     "Lark Shot Pairs": 12,
     "Lark Damage": 4,
     "Picker Core": 60,
-    "Picker Leg": 25,
+    "Picker Emitters": 30,
+    "Picker Wheel": 25,
     "Picker Run Speed": 6,
-    "Picker Sees You At": 14
+    "Picker Crawls At": 1.2,
+    "Picker Sees You At": 25,
+    "Picker Stops At": 5,
+    "Picker Warning": 0.6,
+    "Picker Drives Off For": 2,
+    "Picker Ram Damage": 10,
+    "Pulse Damage": 4,
+    "Pulse Reach": 8,
+    "Pulse Height": 0.35,
+    "Pulse Speed": 20,
+    "Pulse Width": 0.4
   }
 }

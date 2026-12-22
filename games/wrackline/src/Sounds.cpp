@@ -116,6 +116,8 @@ Mix mixFor(Fx fx) {
     case Fx::RobotFall: return {0.85f, 6.0f, 90.0f, 0.06f, 170};
     case Fx::RobotWarning: return {0.75f, 10.0f, 90.0f, 0.0f, 230, true}; // a warning must be heard
     case Fx::BarrelsSpin: return {0.8f, 10.0f, 90.0f, 0.0f, 230, true}; // so must this one
+    case Fx::PulseCharge: return {0.8f, 8.0f, 70.0f, 0.02f, 230, true};
+    case Fx::RobotPulse: return {0.7f, 6.0f, 120.0f, 0.04f, 190, true};
     case Fx::RobotNotice: return {0.5f, 6.0f, 60.0f, 0.03f, 180, true};
     case Fx::RobotHostile: return {0.75f, 8.0f, 90.0f, 0.02f, 215, true};
     case Fx::LarkWarning: return {0.9f, 14.0f, 160.0f, 0.02f, 230, true};
@@ -267,6 +269,17 @@ void Sounds::build() {
             c.noise(at, 0.0004f, 0.004f, 0.35f, 7000, 1800);
         }
         return c.drive(1.2f).make(0.8f);
+    });
+    set(Fx::PulseCharge, 1, [](u32 s) { // chirps that climb
+        Clip c(0.75f, s);
+        for (int i = 0; i < 6; ++i) {
+            const float f = 900.0f * std::pow(1.19f, static_cast<float>(i));
+            c.tone(0.1f * static_cast<float>(i), 0.004f, 0.035f, 0.35f + 0.07f * static_cast<float>(i), f, 1.35f * f, 0.05f, 0.25f);
+        }
+        return c.make(0.75f);
+    });
+    set(Fx::RobotPulse, 2, [](u32 s) { // a flat slap with a falling whistle
+        return Clip(0.40f, s).tone(0.0f, 0.001f, 0.05f, 0.9f, 1500, 160, 0.10f, 0.5f).noise(0.0f, 0.001f, 0.025f, 0.6f, 5000, 500).tone(0.0f, 0.002f, 0.06f, 0.8f, 120, 60, 0.08f).make(0.8f);
     });
     set(Fx::RobotNotice, 2, [](u32 s) {
         return Clip(0.34f, s).tone(0.0f, 0.005f, 0.05f, 0.7f, 620, 930, 0.08f, 0.15f).tone(0.13f, 0.005f, 0.05f, 0.7f, 780, 1170, 0.08f, 0.15f).make(0.65f);

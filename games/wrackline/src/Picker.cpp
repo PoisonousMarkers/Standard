@@ -1,0 +1,319 @@
+// The Picker: a low cart that weaves up to you, fires a fan of flat pulses across the ground and
+// drives off with its battery toward you.
+// There is no model of it yet, so it is plain boxes with the names and places the model will have.
+#include "Robots.h"
+#include <algorithm>
+
+namespace wl {
+
+namespace {
+const vec3 kAmber = color::hex(0xff8a14), kLamp = color::hex(0xeaf1ff), kRed = color::hex(0xff2413);
+const vec3 kShell = color::hex(0xd9d5c8), kDark = color::hex(0x2c2f31);
+
+// Metres above the ground, front is -Z.
+const vec3 kHull{0.0f, 0.241f, 0.0f}, kBattery{0.0f, 0.285f, 0.36f}, kMuzzle{0.198f, 0.451f, -0.554f};
+constexpr float kRadius = 0.125f;
+constexpr float kTurns = 360.0f;  // degrees a second
+constexpr float kGains = 20.0f;   // m/s²
+constexpr float kFan = 40.0f;     // degrees, from the first pulse to the last
+constexpr int kPulses = 3;        // from each side
+
+ChassisSpec spec() {
+    ChassisSpec s;
+    s.hull = kHull;
+    s.wheelRadius = kRadius;
+    s.travelUp = 0.06f;
+    s.travelDown = 0.04f;
+    s.foldTo = 0.13f;
+    s.steering = 30.0f;
+    struct End { const char* name; float x, z; };
+    for (const End& e : {End{"FL", -1, -1}, End{"FR", 1, -1}, End{"RL", -1, 1}, End{"RR", 1, 1}})
+        s.wheels.push_back({e.name, {0.18f * e.x, 0.223f, 0.194f * e.z}, {0.215f * e.x, 0.205f, 0.262f * e.z}, {0.25f * e.x, 0.125f, 0.289f * e.z}});
+    return s;
+}
+
+float wrap(float a) { return std::remainder(a, math::kTau); }
+float yawTo(const vec3& d) { return std::atan2(-d.x, -d.z); }
+float flatDistance(const vec3& a, const vec3& b) { return glm::length(vec2(a.x - b.x, a.z - b.z)); }
+vec3 flatWay(const vec3& from, const vec3& to) { return glm::normalize(vec3(to.x - from.x, 0.0f, to.z - from.z) + vec3(0, 0, 1.0e-4f)); }
+quat turnX(float a) { return glm::angleAxis(a, math::kRight); }
+quat turnY(float a) { return glm::angleAxis(a, math::kUp); }
+} // namespace
+
+void Robot::buildPicker(RobotContext& c) {
+    const RobotTuning& t = c.tuning->robots;
+    m_body.core = m_body.maxCore = t.pickerCore;
+    const int core = m_body.add("body", PartKind::Core);
+    const int battery = m_body.add("weak_battery", PartKind::Weak);
+    m_chassis = std::make_unique<Chassis>();
+    const ChassisSpec s = spec();
+    m_chassis->build(*c.world, m_root, s);
+    m_torso = m_chassis->hull();
+    const auto box = [&](int part, const vec3& at, const vec3& size, const vec3& colour) { piece(c, m_torso, part, Shape::Box, at - kHull, size, colour); };
+    box(core, {0, 0.250f, -0.02f}, {0.34f, 0.15f, 0.66f}, kShell);
+    box(core, {0, 0.350f, -0.10f}, {0.22f, 0.07f, 0.34f}, kDark);
+    box(core, {0, 0.400f, -0.36f}, {0.34f, 0.07f, 0.12f}, kDark); // carries the emitters
+    lamp(c, m_torso, battery, Shape::Box, kBattery - kHull, {0.26f, 0.14f, 0.16f}, kAmber, 6.0f);
+    m_eye = lamp(c, m_torso, -1, Shape::Box, vec3(0, 0.36f, -0.28f) - kHull, {0.12f, 0.03f, 0.02f}, kLamp, 3.0f);
+    for (size_t i = 0; i < 2; ++i) {
+        const float side = i == 0 ? -1.0f : 1.0f;
+        m_emitters[i] = m_body.add(i == 0 ? "part_emitter_L" : "part_emitter_R", PartKind::Part, t.pickerEmitter);
+        const Entity stack = node(c, m_torso, vec3(kMuzzle.x * side, kMuzzle.y, -0.40f) - kHull, i == 0 ? "emitter_L" : "emitter_R");
+        piece(c, stack, m_emitters[i], Shape::Box, {0, 0, 0}, {0.12f, 0.20f, 0.28f}, kDark);
+        m_glows[i] = lamp(c, stack, -1, Shape::Box, {0, 0, -0.145f}, {0.08f, 0.16f, 0.012f}, kLamp, 1.0f);
+        m_muzzles[i] = node(c, stack, {0, 0, kMuzzle.z + 0.40f}, i == 0 ? "muzzle_L" : "muzzle_R");
+    }
+    for (size_t i = 0; i < s.wheels.size(); ++i) {
+        const Chassis::Leg& leg = m_chassis->legs()[i];
+        m_wheelParts.push_back(m_body.add(std::string("part_wheel_") + s.wheels[i].name, PartKind::Part, t.pickerWheel));
+        piece(c, leg.shin, -1, Shape::Box, 0.5f * (s.wheels[i].hub - s.wheels[i].knee), {0.03f, 0.09f, 0.04f}, kDark);
+        piece(c, leg.hub, m_wheelParts.back(), Shape::Wheel, vec3(0.0f), {0.10f, 2.0f * kRadius, 2.0f * kRadius}, kDark);
+    }
+}
+
+// --- What it does with itself ---------------------------------------------------------------
+
+void Robot::pickerDoes(Rush what) {
+    m_rush = what;
+    m_rushTime = 0.0f;
+    m_turnTime = 0.0f;
+    m_warn = 0.0f;
+    m_blocked = false;
+}
+
+int Robot::emittersLeft() const { return (lost(m_emitters[0]) ? 0 : 1) + (lost(m_emitters[1]) ? 0 : 1); }
+
+void Robot::pickerFires(RobotContext& c) {
+    const RobotTuning& t = c.tuning->robots;
+    // One fan in front of it, each side its own half. Where it stops, that is where they are spread.
+    for (size_t i = 0; i < 2; ++i) {
+        if (lost(m_emitters[i])) continue;
+        const vec3 from = vec3(c.world->worldMatrix(m_muzzles[i])[3]);
+        for (int k = 0; k < kPulses; ++k) {
+            const float gap = kFan / static_cast<float>(2 * kPulses - 1);
+            const float angle = math::radians((static_cast<float>(k) + 0.5f) * gap) * (i == 0 ? 1.0f : -1.0f);
+            const vec3 to = m_position + yawForward(m_yaw + angle) * t.pickerStops;
+            c.pulse(from, flatWay(from, to), t.pulseDamage, m_position.y + t.pulseHeight);
+        }
+        emit(c, Fx::RobotPulse, from, yawForward(m_yaw));
+    }
+    m_recoil = 1.0f;
+    m_chassis->kick(0.5f, 0.0f, 0.0f);
+    ++m_bursts;
+}
+
+void Robot::pickerFights(RobotContext& c, float dt, bool sees) {
+    const RobotTuning& t = c.tuning->robots;
+    const float distance = flatDistance(m_position, m_lastSeen), pace = m_crippled ? t.pickerCrawl : t.pickerRun;
+    const float turns = math::radians(kTurns), off = wrap(yawTo(m_lastSeen - m_position) - m_yaw);
+    const bool ram = emittersLeft() == 0;
+    // A crawling one fires as soon as its pulses reach you.
+    const float stops = m_crippled ? std::max(t.pickerStops, t.pulseReach - 1.0f) : t.pickerStops;
+    m_rushTime += dt;
+    m_turnTime -= dt;
+    switch (m_rush) {
+    case Rush::Weave: {
+        const bool there = distance < stops + (m_crippled ? 0.1f : 0.75f); // it takes that much to stop
+        if (sees && (there || (m_blocked && distance < t.pulseReach))) {
+            halt();
+            if (std::abs(m_chassis->speed()) < 0.5f) m_chassis->turn(math::clamp(off * 9.0f, -turns, turns));
+            if (std::abs(m_chassis->speed()) < 0.3f && std::abs(off) < 0.10f && c.mayAttack()) {
+                pickerDoes(Rush::Warn);
+                m_warn = std::max(t.pickerWarning, 0.01f);
+                emit(c, Fx::PulseCharge, eye());
+            }
+            break;
+        }
+        if (m_turnTime > 0.0f && m_chassis->going()) break;
+        // To one side of you, then to the other, but never past you.
+        m_turnTime = c.random(1.0f, 2.0f);
+        const vec3 to = flatWay(m_position, m_lastSeen);
+        const float left = distance - (sees ? stops : 0.5f);
+        vec3 next = m_lastSeen - to * (sees ? stops : 0.0f);
+        if (left > 3.0f && !m_crippled) {
+            m_side = -m_side;
+            const vec3 aside = m_position + turnY(m_side * c.random(0.40f, 0.70f)) * to * std::min(pace * m_turnTime + 1.0f, left);
+            if (!c.nav->raycast(m_position, m_home.clamp(aside, 1.0f))) next = aside;
+            else m_turnTime = 0.6f;
+        }
+        const auto on = c.nav->nearestPoint(m_home.clamp(next, 1.0f));
+        m_blocked = !on || flatDistance(*on, m_position) < 0.6f; // no closer than this: you are up on something
+        if (!m_blocked) m_chassis->go(*c.nav, m_position, *on, pace, false);
+        break;
+    }
+    case Rush::Warn:
+        halt();
+        if (m_warn > 0.2f) m_chassis->turn(math::clamp(off * 6.0f, -0.35f * turns, 0.35f * turns)); // then it is committed
+        m_warn -= dt;
+        if (m_warn > 0.0f) break;
+        if (ram) {
+            pickerDoes(Rush::Ram);
+            const vec3 ahead = m_home.clamp(m_position + yawForward(m_yaw) * (distance + 2.0f), 0.8f);
+            const NavRayHit wall = c.nav->raycast(m_position, ahead);
+            m_chassis->go(*c.nav, m_position, wall ? wall.point : ahead, pace, false);
+        } else {
+            pickerFires(c);
+            pickerDoes(Rush::Away);
+        }
+        break;
+    case Rush::Ram: {
+        const vec3 d = glm::inverse(turnY(m_yaw)) * (c.player.feet - m_position);
+        const bool hits = c.player.alive && std::abs(d.x) < 0.55f && d.z < 0.2f && d.z > -0.95f && std::abs(d.y) < 0.3f;
+        if (hits) {
+            emit(c, Fx::Melee, m_position + vec3(0, 0.3f, 0) + yawForward(m_yaw) * 0.6f);
+            c.hurtPlayer(t.pickerRam, m_position);
+        }
+        if (hits || !m_chassis->going() || m_rushTime > 2.5f) pickerDoes(Rush::Away);
+        break;
+    }
+    case Rush::Away:
+        // Round, and off. Its battery faces you all the way.
+        if (m_rushTime >= t.pickerAway || m_crippled) {
+            if (m_crippled && m_rushTime < t.pickerAway) {
+                halt();
+                break;
+            }
+            pickerDoes(Rush::Weave);
+            break;
+        }
+        if (m_turnTime <= 0.0f || !m_chassis->going()) {
+            m_turnTime = 0.7f;
+            const vec3 away = flatWay(c.player.feet, m_position);
+            vec3 best = m_position;
+            float most = -1.0e9f;
+            for (int i = 0; i < 9; ++i) {
+                const float turn = 0.28f * static_cast<float>((i + 1) / 2) * (i % 2 ? 1.0f : -1.0f);
+                const vec3 way = m_home.clamp(m_position + turnY(turn) * away * 11.0f, 1.0f);
+                const NavRayHit wall = c.nav->raycast(m_position, way);
+                const vec3 to = wall ? wall.point : way;
+                const float score = flatDistance(to, m_position) - 3.0f * std::abs(turn);
+                if (score > most) {
+                    most = score;
+                    best = to;
+                }
+            }
+            m_chassis->go(*c.nav, m_position, best, pace, false);
+        }
+        break;
+    }
+}
+
+void Robot::stepPicker(RobotContext& c, float dt) {
+    const RobotTuning& t = c.tuning->robots;
+    m_clock += dt;
+    m_moodTime += dt;
+    const bool sees = exposure(c, 360.0f, t.pickerSees) > 0.0f;
+    if (sees) {
+        m_lastSeen = c.player.feet;
+        m_unseen = 0.0f;
+        m_notice = std::min(m_notice + dt / (c.player.crouched ? 1.2f : 0.6f), 1.0f);
+        if (m_notice >= 1.0f && m_mood != Mood::Hostile) {
+            setMood(c, Mood::Hostile);
+            pickerDoes(Rush::Weave);
+        }
+    } else {
+        m_unseen += dt;
+        if (m_mood != Mood::Hostile) m_notice = std::max(m_notice - 0.5f * dt, 0.0f);
+        const bool busy = m_rush == Rush::Warn || m_rush == Rush::Ram;
+        if (m_mood == Mood::Hostile && !busy && (m_unseen > t.loseSightTime || !c.player.alive)) setMood(c, Mood::Working);
+    }
+    if (m_mood != Mood::Hostile)
+        for (const Noise& n : c.noises)
+            if (n.gunfire && glm::length(n.position - m_position) < n.radius) {
+                m_lastSeen = n.position;
+                setMood(c, Mood::Curious);
+            }
+
+    const float pace = m_crippled ? t.pickerCrawl : 2.0f;
+    switch (m_mood) {
+    case Mood::Hostile: pickerFights(c, dt, sees); break;
+    case Mood::Working:
+        if (m_route.empty()) break;
+        if (m_wait > 0.0f) {
+            m_wait -= dt;
+        } else if (flatDistance(m_position, m_route[m_leg]) < 1.0f || m_moodTime > 25.0f) {
+            m_moodTime = 0.0f;
+            m_leg = static_cast<size_t>(c.random(0.0f, static_cast<float>(m_route.size()) - 0.01f));
+            m_wait = 1.2f;
+            halt();
+        } else {
+            m_chassis->go(*c.nav, m_position, m_route[m_leg], pace, false);
+        }
+        break;
+    default: // has heard something: goes to look
+        m_chassis->go(*c.nav, m_position, m_home.clamp(m_lastSeen, 1.0f), 2.0f * pace, false);
+        if (m_moodTime > t.curiousTime || flatDistance(m_position, m_lastSeen) < 1.5f) setMood(c, Mood::Working);
+        break;
+    }
+    if (m_mood == Mood::Hostile) status(c, kRed, m_warn > 0.0f ? 14.0f : 6.0f);
+    else status(c, kLamp, m_mood == Mood::Working ? 2.6f + 1.8f * std::sin(m_clock * 1.6f) : 4.0f + 3.0f * std::sin(m_clock * 6.0f));
+    pickerPose(c, dt);
+}
+
+void Robot::pickerPose(RobotContext& c, float dt) {
+    const RobotTuning& t = c.tuning->robots;
+    World& w = *c.world;
+    wheelsLetGo(c);
+    if (m_crippled) m_chassis->slow(t.pickerCrawl);
+    m_chassis->settle = m_warn > 0.0f ? 0.03f : 0.0f;
+    m_chassis->step(w, *c.physics, *c.nav, m_position, m_yaw, math::radians(kTurns), kGains, dt);
+    Transform& root = w.get<Transform>(m_root);
+    root.position = m_position;
+    root.rotation = turnY(m_yaw);
+    m_recoil = math::damp(m_recoil, 0.0f, 7.0f, dt);
+    // The emitters brighten as they charge.
+    const float charge = m_warn > 0.0f ? 1.0f - math::saturate(m_warn / std::max(t.pickerWarning, 0.01f)) : 0.0f;
+    for (size_t i = 0; i < 2; ++i) {
+        if (!w.valid(m_glows[i])) continue;
+        if (auto* mr = w.tryGet<MeshRenderer>(m_glows[i])) {
+            mr->material.emissive = charge > 0.0f || m_recoil > 0.05f ? kRed : kLamp;
+            mr->material.emissiveIntensity = m_dead || lost(m_emitters[i]) ? 0.0f : 1.0f + 16.0f * charge * charge + 20.0f * m_recoil;
+            mr->visible = !lost(m_emitters[i]);
+        }
+    }
+}
+
+// --- The end --------------------------------------------------------------------------------
+
+void Robot::pickerShutsDown(RobotContext& c, float dt) {
+    constexpr float kFall = 0.22f;
+    const float t = m_deadTime, before = t - dt;
+    const auto passes = [&](float when) { return before < when && t >= when; };
+    m_warn = 0.0f;
+    float last = 0.0f;
+    for (size_t i = 0; i < m_givesWay.size(); ++i) {
+        const float u = math::saturate((t - m_givesWay[i]) / kFall);
+        m_chassis->buckle(i, u * u * (i % 3 == 0 ? 1.0f : 0.8f));
+        last = std::max(last, m_givesWay[i] + kFall);
+    }
+    if (m_burst && passes(0.10f)) {
+        // The battery goes up and throws its back off the ground.
+        const vec3 back = -yawForward(m_yaw);
+        emit(c, Fx::PartBreak, vec3(c.world->worldMatrix(m_torso) * vec4(kBattery - kHull, 1.0f)), back);
+        throwPart(c, m_body.find("weak_battery"), back * 3.0f + vec3(0, 3.5f, 0), 0.0f);
+        m_chassis->kick(-2.5f, c.random(-1.0f, 1.0f), 1.0f);
+    }
+    pickerPose(c, dt);
+    if (m_landed == 0.0f && t >= last) {
+        m_landed = t;
+        emit(c, Fx::RobotFall, m_position);
+        m_chassis->kick(c.random(-0.8f, 0.8f), c.random(-1.0f, 1.0f), 0.3f);
+        int wheels = 0;
+        for (int part = 1; part < static_cast<int>(m_body.parts.size()); ++part) {
+            const PartKind kind = m_body.parts[static_cast<size_t>(part)].kind;
+            if (kind != PartKind::Part || lost(part)) continue;
+            const bool wheel = std::find(m_wheelParts.begin(), m_wheelParts.end(), part) != m_wheelParts.end();
+            if (wheel && (wheels >= 2 || c.random(0, 1) > 0.6f)) continue;
+            wheels += wheel;
+            losesPart(c, part, vec3(c.random(-0.8f, 0.8f), c.random(0.8f, 1.8f), c.random(-0.8f, 0.8f)), c.random(0.0f, 0.15f));
+        }
+    }
+    const float left = 1.0f - math::saturate(t / 0.5f);
+    status(c, kRed, std::fmod(t, 0.13f) < 0.07f ? 8.0f * left : 0.0f);
+    for (const Piece& p : m_pieces)
+        if (p.lamp && p.part >= 0)
+            if (auto* mr = c.world->tryGet<MeshRenderer>(p.entity)) mr->material.emissiveIntensity = 5.0f * (1.0f - math::saturate(t / 1.2f));
+    if (m_landed > 0.0f && t >= m_landed + 0.8f) m_finished = true;
+}
+
+} // namespace wl

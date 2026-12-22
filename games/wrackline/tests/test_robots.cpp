@@ -2,47 +2,6 @@
 
 using namespace wl;
 
-TEST_CASE("a Picker runs, drops its load and crawls") {
-    Fight f;
-    Robot& p = f.add(RobotKind::Picker, {33, 0, -24}, 0.0f, f.yard.arena, f.yard.pickerSpots);
-    f.run(4.0f);
-    CHECK(p.mood() == Mood::Working);
-    f.me.feet = p.position() + vec3(-5, 0, 0);
-    f.run(0.5f);
-    float travelled = 0.0f, fastest = 0.0f, turns = 0.0f;
-    vec3 before = p.position(), way(0.0f);
-    for (float t = 0; t < 8.0f; t += kDt) {
-        f.step();
-        f.me.feet = p.position() + glm::normalize(vec3(f.me.feet.x - p.position().x, 0, f.me.feet.z - p.position().z)) * 7.0f; // chased
-        const vec3 d = p.position() - before;
-        before = p.position();
-        const float step = glm::length(vec2(d.x, d.z));
-        travelled += step;
-        fastest = std::max(fastest, step / kDt);
-        if (step > 0.03f) {
-            const vec3 now = d / step;
-            if (glm::length(way) > 0.5f) turns += std::acos(math::clamp(glm::dot(now, way), -1.0f, 1.0f));
-            way = now;
-        }
-        CHECK_UNARY(f.yard.arena.contains(p.position()));
-    }
-    MESSAGE("average " << travelled / 8.0f << " m/s, fastest " << fastest << ", turned " << glm::degrees(turns) << " degrees");
-    CHECK(travelled / 8.0f > 3.5f);
-    CHECK(fastest < 6.6f);
-    CHECK(turns > 3.0f);
-    const int before2 = f.debris();
-    f.hit(p, "body", 5);
-    CHECK(f.debris() == before2 + 1); // its load
-    f.hit(p, "body", 5);
-    CHECK(f.debris() == before2 + 1); // only once
-    CHECK(f.hit(p, "leg", 30).partBroke);
-    f.run(1.0f);
-    before = p.position();
-    f.run(2.0f);
-    CHECK(flat(before, p.position()) / 2.0f < 1.3f);
-    CHECK(f.hit(p, "hip joint", 30).killed);
-}
-
 TEST_CASE("a target board falls and stands up again") {
     Fight f;
     Robot& b = f.add(RobotKind::Board, f.yard.targetSpots[0], 0.5f * math::kPi, f.yard.range);

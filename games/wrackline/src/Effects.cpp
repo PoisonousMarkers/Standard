@@ -262,6 +262,7 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
         b.flash(at, n, 0.16f, 14.0f, kColdGlow, 0.05f);
         b.puff(kGunSmoke, at, n, 4);
         break;
+    case Fx::RobotPulse: b.flash(at, n, 0.20f, 16.0f, kColdGlow, 0.07f); break;
     case Fx::WallHit:
         b.puff(kDust, at + n * 0.03f, n, 7);
         b.puff(kChips, at + n * 0.02f, n, 8);
@@ -321,7 +322,7 @@ void Effects::drawBullets(const std::vector<Bullet>& bullets, float alpha, const
         const vec3 head = math::lerp(bullet.previous, bullet.position, alpha);
         const vec3 direction = glm::length(bullet.velocity) > 1e-3f ? glm::normalize(bullet.velocity) : math::kForward;
         const float flown = glm::dot(head - bullet.origin, direction);
-        const float full = bullet.robot ? 1.3f : math::clamp(glm::length(bullet.velocity) * 0.012f, 1.2f, 5.0f);
+        const float full = bullet.pulse ? 0.22f : bullet.robot ? 1.3f : math::clamp(glm::length(bullet.velocity) * 0.012f, 1.2f, 5.0f);
         const float back = std::min(full, flown);
         if (back < 0.05f) continue;
         // Your own bullets start at the drawn barrel and join their true path within 12 metres.
@@ -338,7 +339,7 @@ void Effects::drawBullets(const std::vector<Bullet>& bullets, float alpha, const
         t.position = (a + z) * 0.5f;
         t.rotation = forwardTo(d / length);
         const float wide = bullet.robot ? 0.045f : bullet.weapon == kScupper ? 0.014f : 0.020f;
-        t.scale = vec3(wide, wide, length);
+        t.scale = bullet.pulse ? vec3(0.36f, 0.05f, length) : vec3(wide, wide, length);
         if (auto* mr = b.world->tryGet<MeshRenderer>(e)) {
             mr->visible = true;
             mr->material.emissive = bullet.robot ? kColdGlow : kFlash;

@@ -218,12 +218,12 @@ void Robot::droverFight(RobotContext& c, float dt, bool sees) {
     if (busy) m_chassis->slow(droverPace(c, t.droverFiring));
     if (m_dashing || m_moving) {
         // Without the wheels for a dash it stands there and cools.
-        if (m_dashing && m_chassis->lost() >= 2 ? m_louvreTime <= 0.0f : arrived(c) || m_moveTime > 5.0f) m_dashing = m_moving = false;
+        if (m_dashing && m_chassis->lost() >= 2 ? m_louvreTime <= 0.0f : arrived() || m_moveTime > 5.0f) m_dashing = m_moving = false;
         return;
     }
     if (busy || (m_sinceMove < 2 && sees && distance < t.droverFar && distance > t.droverNear * 0.7f)) {
         // Rolls slowly to and fro while it fires.
-        if (arrived(c) || m_moveTime > 3.0f) {
+        if (arrived() || m_moveTime > 3.0f) {
             m_moveTime = 0.0f;
             const vec3 to = glm::normalize(c.player.feet - m_position + vec3(0, 0, 1.0e-4f));
             const vec3 side = vec3(-to.z, 0.0f, to.x) * (c.random(0, 1) < 0.5f ? -1.0f : 1.0f);
@@ -242,7 +242,7 @@ void Robot::droverFight(RobotContext& c, float dt, bool sees) {
     m_moving = true;
     m_moveTime = 0.0f;
     if (m_dashing && m_chassis->lost() >= 2) {
-        halt(c);
+        halt();
         return;
     }
     const vec3 spot = !sees && m_unseen > 1.0f ? m_home.clamp(m_lastSeen, 1.2f) : fightingSpot(c);
@@ -256,7 +256,7 @@ void Robot::droverRam(RobotContext& c, float dt, bool sees) {
     const float distance = flatDistance(m_position, there);
     if (!m_ramming) droverAims(c, there + vec3(0, 0.9f, 0), dt);
     if (m_ramRest > 0.0f) {
-        halt(c);
+        halt();
         m_ramRest -= dt;
         return;
     }
@@ -271,19 +271,19 @@ void Robot::droverRam(RobotContext& c, float dt, bool sees) {
             m_ramHit = true;
             emit(c, Fx::Melee, m_position + vec3(0, 0.8f, 0) + yawForward(m_yaw) * 0.9f);
             c.hurtPlayer(t.ramDamage, m_position);
-            halt(c);
+            halt();
         }
-        if (m_ramHit || arrived(c) || m_ramTime > 3.0f) {
+        if (m_ramHit || arrived() || m_ramTime > 3.0f) {
             m_ramming = false;
             m_ramRest = t.ramRest;
             m_louvreTime = t.ramRest;
-            halt(c);
+            halt();
         }
         return;
     }
     const float off = wrap(yawTo(there - m_position) - m_yaw);
     if (m_ramWarn > 0.0f) {
-        halt(c);
+        halt();
         // Keeps pointing at you until the last moment, then commits.
         if (m_ramWarn > 0.2f) m_chassis->turn(math::clamp(off * 5.0f, -math::radians(t.droverTurn), math::radians(t.droverTurn)));
         m_ramWarn -= dt;
@@ -299,7 +299,7 @@ void Robot::droverRam(RobotContext& c, float dt, bool sees) {
     }
     const bool straight = sees && !c.nav->raycast(m_position, there);
     if (straight && distance < 11.0f) { // a ram waits for no turn: it has nothing else left
-        halt(c);
+        halt();
         m_chassis->turn(math::clamp(off * 5.0f, -math::radians(t.droverTurn), math::radians(t.droverTurn)));
         if (std::abs(off) < 0.12f) {
             m_ramWarn = std::max(t.ramWarning, 0.01f);
@@ -366,7 +366,7 @@ void Robot::stepDrover(RobotContext& c, float dt) {
             } else if (flatDistance(m_position, m_route[m_leg]) < 0.9f) {
                 m_leg = (m_leg + 1) % m_route.size();
                 m_wait = t.patrolStop;
-                halt(c);
+                halt();
             } else {
                 drive(m_route[m_leg], t.droverPatrol);
             }
@@ -375,7 +375,7 @@ void Robot::stepDrover(RobotContext& c, float dt) {
     case Mood::Curious:
         status(c, kLamp, 3.5f + 2.5f * std::sin(m_clock * 6.0f));
         if (m_moodTime < 1.0f) {
-            halt(c);
+            halt();
             look(toLast);
         } else {
             drive(m_home.clamp(m_lastSeen, 1.2f), t.droverPatrol);
@@ -397,14 +397,14 @@ void Robot::stepDrover(RobotContext& c, float dt) {
     case Mood::Searching:
         status(c, kLamp, 5.0f + 3.0f * std::sin(m_clock * 9.0f));
         if (m_moodTime < 0.6f) {
-            halt(c);
+            halt();
         } else if (m_searchStop < 3) {
             if (m_searchStop == 0 || m_moving) {
                 if (m_searchStop == 0) {
                     drive(m_home.clamp(m_lastSeen, 1.2f), t.droverFight * 0.8f);
                     m_moving = true;
                 }
-                if (m_moodTime > 1.0f && arrived(c)) {
+                if (m_moodTime > 1.0f && arrived()) {
                     m_moving = false;
                     m_wait = 1.4f;
                     ++m_searchStop;
@@ -436,10 +436,9 @@ void Robot::stepDummy(RobotContext& c, float dt) {
     droverPose(c, dt);
 }
 
-void Robot::droverPose(RobotContext& c, float dt) {
-    const RobotTuning& t = c.tuning->robots;
+// A leg carries on until its broken wheel is off.
+void Robot::wheelsLetGo(RobotContext& c) {
     World& w = *c.world;
-    m_flinch = std::max(m_flinch - 4.0f * dt, 0.0f);
     std::erase_if(m_wheelsGoing, [&](size_t i) {
         for (const Entity child : w.children(m_chassis->legs()[i].wheel))
             if (w.has<Hanging>(child)) return false;
@@ -447,6 +446,13 @@ void Robot::droverPose(RobotContext& c, float dt) {
         if (m_chassis->lost() >= 2) m_ramWarn = 0.0f, m_ramming = false;
         return true;
     });
+}
+
+void Robot::droverPose(RobotContext& c, float dt) {
+    const RobotTuning& t = c.tuning->robots;
+    World& w = *c.world;
+    m_flinch = std::max(m_flinch - 4.0f * dt, 0.0f);
+    wheelsLetGo(c);
     m_chassis->settle = m_warn > 0.0f || m_shotsLeft > 0 ? 0.055f : m_ramWarn > 0.0f || m_ramming ? 0.08f : 0.0f;
     const vec3 before = m_position;
     m_chassis->step(w, *c.physics, *c.nav, m_position, m_yaw, math::radians(t.droverTurn), m_ramming ? 11.0f : 5.0f, dt);
@@ -511,7 +517,7 @@ void Robot::throwPart(RobotContext& c, int part, const vec3& push, float wait) {
         const quat turn = turnY(m_yaw);
         const float side = leg.right ? 1.0f : -1.0f, speed = m_chassis->speed() + c.random(-1.2f, 1.2f);
         off.push = 0.25f * push + turn * vec3(side * c.random(0.5f, 1.1f), 0.0f, -speed * 0.5f);
-        off.spin = turn * vec3(-speed / 0.25f, 0.0f, 0.0f);
+        off.spin = turn * vec3(-speed / m_chassis->radius(), 0.0f, 0.0f);
     }
     if (const Entity e = comeLoose(c, off); e != kNullEntity) m_hanging.push_back(e);
     std::erase_if(m_pieces, [&](const Piece& p) {
@@ -523,7 +529,7 @@ void Robot::throwPart(RobotContext& c, int part, const vec3& push, float wait) {
     });
 }
 
-void Robot::droverLosesPart(RobotContext& c, int part, const vec3& push, float wait) {
+void Robot::losesPart(RobotContext& c, int part, const vec3& push, float wait) {
     m_body.parts[static_cast<size_t>(part)].broken = true;
     throwPart(c, part, push, wait);
     if (part == m_gunPart) {
@@ -531,7 +537,7 @@ void Robot::droverLosesPart(RobotContext& c, int part, const vec3& push, float w
         m_warn = 0.0f;
         m_shotsLeft = 0;
         m_dashing = m_moving = false;
-        halt(c);
+        halt();
     }
     for (size_t i = 0; i < m_wheelParts.size(); ++i) {
         if (part != m_wheelParts[i]) continue;
@@ -601,7 +607,7 @@ void Robot::droverHitsGround(RobotContext& c) {
         const bool plate = m_body.parts[static_cast<size_t>(part)].kind == PartKind::Plate && part != m_flapPart;
         if (!wheel && !plate) continue;
         if (c.random(0, 1) > (plate ? 0.7f : 0.5f) || (wheel && ++wheels > 2)) continue;
-        droverLosesPart(c, part, vec3(c.random(-0.6f, 0.6f), c.random(0.6f, 1.6f), c.random(-0.6f, 0.6f)), c.random(0.0f, 0.22f));
+        losesPart(c, part, vec3(c.random(-0.6f, 0.6f), c.random(0.6f, 1.6f), c.random(-0.6f, 0.6f)), c.random(0.0f, 0.22f));
     }
 }
 
@@ -627,7 +633,7 @@ void Robot::droverShutsDown(RobotContext& c, float dt) {
         // The radiator goes up: the louvres fly and the turret jumps off its ring.
         const vec3 at = vec3(c.world->worldMatrix(m_chassis->hull()) * vec4(0, 0, 0.6f, 1)), back = -yawForward(m_yaw);
         emit(c, Fx::PartBreak, at, back);
-        if (!lost(m_flapPart)) droverLosesPart(c, m_flapPart, back * 4.0f + vec3(0, 2.5f, 0));
+        if (!lost(m_flapPart)) losesPart(c, m_flapPart, back * 4.0f + vec3(0, 2.5f, 0));
         m_chassis->kick(-1.2f, 0.0f, 1.0f);
         throwTurret(c, vec3(c.random(-0.8f, 0.8f), c.random(3.8f, 4.8f), c.random(-0.8f, 0.8f)) - back * 0.6f, vec3(c.random(-4, 4), c.random(-2, 2), c.random(-4, 4)));
     }

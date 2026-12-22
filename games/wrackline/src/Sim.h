@@ -15,6 +15,8 @@ struct Bullet {
     int weapon = 0;
     bool robot = false;  // fired at the player
     float damage = 0.0f; // robots only; the player's comes from the weapon
+    bool pulse = false;  // a Picker's: flat, wide and short
+    float level = 0.0f;  // the height a pulse flies at
 };
 
 enum class Mark { None, Hit, Plate, PlateBreak, Weak, PartBreak, Kill };
@@ -73,6 +75,7 @@ public:
     bool bandageAt(size_t spot) const { return m_pickups[spot].away <= 0.0f; } // lying there, see Yard::bandageSpots
     Area area() const { return m_area; }
     const std::vector<std::unique_ptr<Robot>>& robots() const { return m_robots; }
+    RobotContext& context() { return m_context; } // for tests: fires what robots fire
     const std::vector<Bullet>& bullets() const { return m_bullets; }
     const RangeBoard& board() const { return m_board; }
     const Yard& yard() const { return m_yard; }

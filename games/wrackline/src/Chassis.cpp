@@ -99,7 +99,7 @@ void Chassis::drive(const Navigation& nav, vec3& position, float& yaw, float tur
     const float before = m_speed;
     const float gain = (std::abs(wantSpeed) < std::abs(m_speed) || wantSpeed * m_speed < 0.0f ? 1.6f : 1.0f) * acceleration * dt;
     m_speed += math::clamp(wantSpeed - m_speed, -gain, gain);
-    m_turning += math::clamp(wantTurn - m_turning, -6.0f * dt, 6.0f * dt);
+    m_turning += math::clamp(wantTurn - m_turning, -m_spec.steering * dt, m_spec.steering * dt);
     yaw = wrap(yaw + m_turning * dt);
     if (std::abs(m_speed) > 1.0e-3f && nav.hasNavMesh()) {
         const vec3 next = position + yawForward(yaw) * (m_speed * dt);

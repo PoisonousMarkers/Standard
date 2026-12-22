@@ -100,6 +100,7 @@ void YardScene::onEnter() {
     m_art.cube = r.createMesh(primitives::cube());
     m_art.sphere = r.createMesh(primitives::sphere(0.5f, 24, 16));
     m_art.cylinder = r.createMesh(Art::tube(0.5f, 20));
+    m_art.wheel = r.createMesh(Art::tyre(20));
     m_art.cone = r.createMesh(Art::tube(0.0f, 20));
     m_art.drover = r.loadModel("models/drover.glb");
     m_art.lark = r.loadModel("models/lark.glb");
@@ -407,7 +408,7 @@ void YardScene::updateHud(float dt) {
     s.alive = m_sim->alive();
     s.noise = m_sim->lastNoise();
     for (const auto& r : m_sim->robots()) {
-        if (r->dead() || (r->kind() != RobotKind::Drover && r->kind() != RobotKind::Lark)) continue;
+        if (r->dead() || r->kind() == RobotKind::Board || r->kind() == RobotKind::RackPlate || r->kind() == RobotKind::Dummy) continue;
         if (r->notice() < 0.05f && r->mood() == Mood::Working) continue;
         const vec3 d = r->position() - motor.feet();
         s.watchers.push_back({std::atan2(glm::dot(d, yawRight(m_sim->yaw())), glm::dot(d, yawForward(m_sim->yaw()))), r->notice(), r->mood(), r->warning()});

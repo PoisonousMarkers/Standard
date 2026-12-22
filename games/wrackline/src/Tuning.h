@@ -114,7 +114,9 @@ struct RobotTuning {
     float larkEvery = 6.0f, larkWarning = 0.8f, larkDiveSpeed = 9.0f, larkDive = 5.0f, larkClimb = 12.0f, larkDamage = 4.0f;
     int larkPairs = 12; // one a metre
     // Picker
-    float pickerCore = 60, pickerLeg = 25, pickerRun = 6.0f, pickerSees = 14.0f;
+    float pickerCore = 60, pickerEmitter = 30, pickerWheel = 25, pickerRun = 6.0f, pickerCrawl = 1.2f, pickerSees = 25.0f;
+    float pickerStops = 5.0f, pickerWarning = 0.6f, pickerAway = 2.0f, pickerRam = 10.0f;
+    float pulseDamage = 4.0f, pulseReach = 8.0f, pulseHeight = 0.35f, pulseSpeed = 20.0f, pulseWidth = 0.4f;
 };
 
 // You: nothing heals by itself, only bandages do.

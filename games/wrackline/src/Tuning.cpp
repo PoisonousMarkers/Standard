@@ -232,9 +232,20 @@ const ComponentInfo& robotsInfo() {
             .field("Lark Shot Pairs", &R::larkPairs, range(1, 40, 1, "One a metre of ground"))
             .field("Lark Damage", &R::larkDamage, range(0, 50, 0.5f, "Each shot"))
             .field("Picker Core", &R::pickerCore, range(5, 500, 5))
-            .field("Picker Leg", &R::pickerLeg, range(5, 500, 5))
+            .field("Picker Emitters", &R::pickerEmitter, range(5, 500, 5, "Each side"))
+            .field("Picker Wheel", &R::pickerWheel, range(5, 500, 5))
             .field("Picker Run Speed", &R::pickerRun, range(1, 12, 0.05f, "m/s"))
-            .field("Picker Sees You At", &R::pickerSees, range(2, 60, 0.5f, "m"));
+            .field("Picker Crawls At", &R::pickerCrawl, range(0, 12, 0.05f, "m/s, a wheel short"))
+            .field("Picker Sees You At", &R::pickerSees, range(2, 60, 0.5f, "m"))
+            .field("Picker Stops At", &R::pickerStops, range(1, 20, 0.1f, "m from you, to fire"))
+            .field("Picker Warning", &R::pickerWarning, range(0, 3, 0.05f, "s"))
+            .field("Picker Drives Off For", &R::pickerAway, range(0, 10, 0.1f, "s"))
+            .field("Picker Ram Damage", &R::pickerRam, range(0, 100, 1, "Without its emitters"))
+            .field("Pulse Damage", &R::pulseDamage, range(0, 50, 0.5f, "Each of six"))
+            .field("Pulse Reach", &R::pulseReach, range(1, 40, 0.1f, "m"))
+            .field("Pulse Height", &R::pulseHeight, range(0.05f, 2, 0.01f, "m above the ground: jump it"))
+            .field("Pulse Speed", &R::pulseSpeed, range(2, 100, 0.5f, "m/s"))
+            .field("Pulse Width", &R::pulseWidth, range(0, 2, 0.01f, "m, side to side"));
     });
 }
 

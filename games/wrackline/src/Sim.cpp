@@ -47,6 +47,16 @@ Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tun
         b.damage = damage;
         m_bullets.push_back(b);
     };
+    m_context.pulse = [this](const vec3& from, const vec3& direction, float damage, float height) {
+        Bullet b;
+        b.position = b.previous = b.origin = from;
+        b.velocity = direction * m_t.robots.pulseSpeed;
+        b.gravity = 0.0f;
+        b.robot = b.pulse = true;
+        b.damage = damage;
+        b.level = height;
+        m_bullets.push_back(b);
+    };
     m_context.hurtPlayer = [this](float damage, const vec3& from) { hurt(damage, from); };
     buildPickups(art);
     for (int a = 0; a < static_cast<int>(Area::Count); ++a) spawnArea(static_cast<Area>(a));
@@ -353,7 +363,11 @@ void Sim::stepBullets(float dt) {
     for (Bullet& b : m_bullets) {
         b.previous = b.position;
         b.velocity.y -= b.gravity * dt;
-        const vec3 move = b.velocity * dt;
+        vec3 move = b.velocity * dt;
+        if (b.pulse) { // down to its height within the first metre, then level
+            if (b.travelled >= m_t.robots.pulseReach) b.life = 1.0e9f;
+            move.y = -std::min(std::max(b.origin.y - b.level, 0.0f) * glm::length(move), std::max(b.position.y - b.level, 0.0f));
+        }
         const float length = glm::length(move);
         b.life += dt;
         if (length < 1.0e-5f) continue;
@@ -365,7 +379,13 @@ void Sim::stepBullets(float dt) {
             const vec3 feet = m_motor->feet();
             float s = 0.0f;
             const float reach = hit ? hit.distance : length;
-            if (segmentDistance(b.position, b.position + d * reach, feet + vec3(0, radius, 0), feet + vec3(0, height - radius, 0), s) < radius) {
+            bool touches = segmentDistance(b.position, b.position + d * reach, feet + vec3(0, radius, 0), feet + vec3(0, height - radius, 0), s) < radius;
+            if (b.pulse) { // wide, but flat: feet above it are safe
+                const vec2 along = vec2(d.x, d.z) * reach, to(feet.x - b.position.x, feet.z - b.position.z);
+                s = math::saturate(glm::dot(to, along) / std::max(glm::dot(along, along), 1.0e-8f));
+                touches = glm::length(to - along * s) < radius + 0.5f * m_t.robots.pulseWidth && b.position.y > feet.y && b.position.y < feet.y + height;
+            }
+            if (touches) {
                 hurt(b.damage, b.origin);
                 b.life = 1.0e9f;
                 b.position += d * (reach * s);

@@ -202,6 +202,12 @@ int Body::add(std::string name, PartKind kind, float health) {
     return static_cast<int>(parts.size()) - 1;
 }
 
+int Body::find(std::string_view name) const {
+    for (size_t i = 0; i < parts.size(); ++i)
+        if (parts[i].name == name) return static_cast<int>(i);
+    return -1;
+}
+
 HitResult Body::hit(int index, float damage, float plateShare, const ShootingTuning& t) {
     HitResult r;
     if (dead() || index < 0 || index >= static_cast<int>(parts.size())) return r;

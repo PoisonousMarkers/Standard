@@ -401,4 +401,61 @@ TEST_CASE("sim: the shipped numbers are the design's") {
     }
 }
 
+TEST_CASE("sim: a Picker's pulses hit you standing, not in the air, on a ledge or behind cover") {
+    Game g;
+    g.sim.start(Area::Course);
+    const vec3 at(-20.0f, 0.0f, -35.0f);
+    const auto fire = [&](float ahead) { // the whole fan, from 5 m off
+        const vec3 from = at + vec3(5, 0, 0);
+        for (const float side : {-1.0f, 1.0f})
+            for (const float angle : {4.0f, 12.0f, 20.0f}) {
+                const vec3 muzzle = from + vec3(-0.554f, 0.45f, 0.198f * side), to = from + 5.0f * vec3(-std::cos(math::radians(angle)), 0, side * std::sin(math::radians(angle)));
+                g.sim.context().pulse(muzzle, glm::normalize(vec3(to.x - muzzle.x, 0, to.z - muzzle.z)), 4.0f, 0.35f);
+            }
+        g.step(static_cast<int>(ahead));
+    };
+    const auto box = [&](const vec3& where, const vec3& size) {
+        const Entity e = g.world.create(Transform{where, quat(1, 0, 0, 0), size});
+        g.world.add<RigidBody>(e, RigidBody::fixed(kLayerWorld));
+        g.world.add<CollisionShape>(e, CollisionShape::box(vec3(0.5f)));
+        g.physics.sync();
+    };
+    const auto lost = [&] { return g.tuning.health.health - g.sim.health(); };
+    SUBCASE("standing: the two in the middle") {
+        g.sim.motor().teleport(at);
+        g.step(5);
+        fire(40);
+        CHECK(lost() == doctest::Approx(8.0f));
+    }
+    SUBCASE("in the air") {
+        g.sim.motor().teleport(at);
+        g.step(5);
+        g.in.jumpPressed = true;
+        g.step(8);
+        fire(40);
+        CHECK(lost() == 0.0f);
+    }
+    SUBCASE("on a ledge of 0.6 m") {
+        box(at + vec3(0, 0.3f, 0), {2, 0.6f, 2});
+        g.sim.motor().teleport(at + vec3(0, 0.62f, 0));
+        g.step(20);
+        fire(40);
+        CHECK(lost() == 0.0f);
+    }
+    SUBCASE("behind cover of 0.6 m") {
+        box(at + vec3(1.0f, 0.3f, 0), {0.4f, 0.6f, 2.6f});
+        g.sim.motor().teleport(at);
+        g.step(20);
+        fire(40);
+        CHECK(lost() == 0.0f);
+    }
+    SUBCASE("out of reach") {
+        g.sim.motor().teleport(at - vec3(4.5f, 0, 0));
+        g.step(5);
+        fire(60);
+        CHECK(lost() == 0.0f);
+        CHECK(g.sim.bullets().empty());
+    }
+}
+
 } // namespace wl
