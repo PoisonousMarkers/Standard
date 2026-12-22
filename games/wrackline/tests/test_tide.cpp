@@ -66,8 +66,8 @@ TEST_CASE("tide: how long a place has left") {
     CHECK(chart.untilFlooded(-4, mmss(18, 0)) == 0.0f);
     CHECK(chart.untilDry(-4, mmss(1, 0)) == doctest::Approx(67.3).epsilon(0.01));
     CHECK(chart.untilDry(-4, mmss(10, 0)) == 0.0f);
-    CHECK(chart.untilDry(-4, mmss(18, 0)) == kNever);
-    CHECK(chart.untilFlooded(8, 0) == kNever); // above high water
+    CHECK(chart.untilDry(-4, mmss(18, 0)) == TideChart::kNever);
+    CHECK(chart.untilFlooded(8, 0) == TideChart::kNever); // above high water
     CHECK(chart.untilFlooded(-10, 600) == 0.0f);
     CHECK_FALSE(chart.dry(-10));
 }

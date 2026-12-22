@@ -424,10 +424,10 @@ void TideScene::updateHud() {
         const float left = tide.untilFlooded(s.ground);
         if (water > s.ground) {
             const float dry = tide.untilDry(s.ground);
-            line.state = text("%.1f m under", static_cast<double>(water - s.ground)) + (dry < kNever ? ", dry in " + clockText(dry) : "");
+            line.state = text("%.1f m under", static_cast<double>(water - s.ground)) + (dry < TideChart::kNever ? ", dry in " + clockText(dry) : "");
             line.colour = kSea;
         } else {
-            line.state = left < kNever ? "floods in " + clockText(left) : "stays dry";
+            line.state = left < TideChart::kNever ? "floods in " + clockText(left) : "stays dry";
             line.colour = left < 60.0f ? kAmber : kWhite;
         }
         const vec4 c = view * vec4(TideGround::post(i).x, TideChart::kHigh + 3.0f, TideGround::post(i).z, 1.0f);

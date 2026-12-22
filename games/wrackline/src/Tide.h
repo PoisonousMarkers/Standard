@@ -17,7 +17,6 @@
 
 namespace wl {
 
-inline constexpr float kNever = std::numeric_limits<float>::infinity();
 
 enum class RaidLength { CalmWater, FairTide, SpringTide }; // board 09: 32, 25 and 20 minutes
 inline constexpr std::array kRaidLengths{RaidLength::CalmWater, RaidLength::FairTide, RaidLength::SpringTide};
@@ -38,6 +37,7 @@ inline constexpr std::array<TideSite, 7> kTideSites{{{"Causeway", 5}, {"Marigold
 class TideChart {
 public:
     static constexpr float kStart = 2.0f, kLow = -9.0f, kHigh = 7.0f; // m
+    static constexpr float kNever = std::numeric_limits<float>::infinity(); // s
 
     explicit TideChart(RaidLength length = RaidLength::FairTide);
     RaidLength raidLength() const { return m_raid; }

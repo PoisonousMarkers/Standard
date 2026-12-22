@@ -36,7 +36,7 @@ float TideWay::speedIn(float water) const {
 WayHome TideWay::home(const vec3& from, double leave, const TideChart& tide, bool swim) const {
     constexpr int kWays[][2] = {{1, 0}, {0, 1}, {1, 1}, {1, -1}, {2, 1}, {1, 2}, {2, -1}, {1, -2}};
     const int start = node(from), goal = node(TideGround::home());
-    std::vector<float> best(m_height.size(), kNever);
+    std::vector<float> best(m_height.size(), TideChart::kNever);
     std::vector<int> before(m_height.size(), -1);
     using Item = std::pair<float, int>;
     std::priority_queue<Item, std::vector<Item>, std::greater<>> open;
@@ -66,7 +66,7 @@ WayHome TideWay::home(const vec3& from, double leave, const TideChart& tide, boo
             }
     }
     WayHome way;
-    if (best[static_cast<size_t>(goal)] == kNever) return way;
+    if (best[static_cast<size_t>(goal)] == TideChart::kNever) return way;
     way.arrives = true;
     way.seconds = best[static_cast<size_t>(goal)];
     for (int n = goal; n >= 0; n = before[static_cast<size_t>(n)]) {
