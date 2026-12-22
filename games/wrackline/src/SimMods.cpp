@@ -1,4 +1,5 @@
 // The parts of Sim that belong to gun mods: fitting them, and what the sight does to the view.
+#include "GunArt.h"
 #include "Sim.h"
 #include <algorithm>
 
@@ -77,6 +78,7 @@ Sim::FitAnswer Sim::fitPart(int gun, GunSlot slot, const std::string& id, std::s
     if (!m_loadout.catalog().inTheField(slot)) return refuse("Barrels and stocks need the gun bench");
     if (bandaging()) return refuse("Finish the bandage first");
     if (m_motor->state() != MoveState::Ground || m_motor->horizontalSpeed() > kStill) return refuse("Stand still to change a part");
+    if (!m_guns->has(gun)) return refuse("Take that gun out of your pack first");
     m_change.start(gun, slot, id);
     return FitAnswer::Started;
 }
@@ -97,7 +99,17 @@ void Sim::stepPartChange(PlayerInput& in, float dt) {
         return;
     }
     in.aim = in.fireHeld = in.sprint = false;
-    if (!m_change.step(dt, m_loadout.catalog().fieldTime)) return;
+    if (m_guns->current() != m_change.gun() || m_guns->swapping()) { // into the hands with it first
+        if (m_guns->next() != m_change.gun()) in.selectWeapon = m_change.gun();
+        return;
+    }
+    const PartSwap before = partSwap(partProgress());
+    const bool finished = m_change.step(dt, m_loadout.catalog().fieldTime);
+    const PartSwap now = partSwap(partProgress());
+    const vec3 hands = gun(1.0f).grip;
+    if (before.out <= 0.0f && now.out > 0.0f) emit(Fx::MagazineOut, hands, {0, 1, 0}, m_change.gun());
+    if (now.fresh && before.out > 0.0f && now.out <= 0.0f) emit(Fx::ReloadDone, hands, {0, 1, 0}, m_change.gun());
+    if (!finished) return;
     const PartChange done = m_change;
     m_change.stop();
     putOn(done.gun(), done.slot(), done.id());

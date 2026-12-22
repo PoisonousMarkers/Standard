@@ -106,6 +106,13 @@ TEST_CASE("gun mods: sixteen, in the slots of the design") {
     CHECK_FALSE(c.inTheField(GunSlot::Barrel));
     CHECK_FALSE(c.inTheField(GunSlot::Stock));
     CHECK(c.fieldTime == 4.0f);
+    for (const GunMod& m : c.mods) { // what the page says about them: a few words
+        CAPTURE(m.id);
+        CHECK_FALSE(m.gain.empty());
+        CHECK_FALSE(m.cost.empty());
+        CHECK(m.gain.size() <= 26);
+        CHECK(m.cost.size() <= 26);
+    }
     for (int g = 0; g < kWeaponCount; ++g)
         for (const GunSlot s : c.slots[static_cast<size_t>(g)])
             CHECK(std::count_if(c.mods.begin(), c.mods.end(), [&](const GunMod& m) { return m.gun == g && m.slot == s; }) == 2);
@@ -126,14 +133,15 @@ TEST_CASE("gun mods: a file with a mistake is refused and says where") {
     contains(refusal("\"stat\": \"Heard From\", \"mul\": 0.6", "\"stat\": \"Heard From\", \"mul\": 0"), "above 0");
     contains(refusal("\"stat\": \"Damage To Plates\", \"mul\": 0.75", "\"stat\": \"Heard From\", \"add\": 1"), "changes \"Heard From\" twice");
     contains(refusal("\"set\": 25", "\"set\": 250"), "outside its limits, 20 to 55");
-    contains(refusal("\"muzzle\": 0.18, ", ""), "needs \"muzzle\"");
-    contains(refusal("\"eye\": [0, 0.115, -0.29], ", ""), "needs \"eye\"");
+    contains(refusal("\"muzzle\": 0.18,", ""), "needs \"muzzle\"");
+    contains(refusal("\"eye\": [0, 0.128, -0.272],", ""), "needs \"eye\"");
     contains(refusal("\"Swap Time\": [0.2, 0.8]", "\"Swap Time\": [0.8, 0.2]"), "low to high");
     contains(refusal("\"only\": \"whole reload\"", "\"only\": \"sometimes\""), "\"only\"");
     contains(refusal("\"mul\": 0.6", "\"mul\": 0.6, \"mul\": 6"), "\"mul\" is written twice");
     contains(refusal("\"note\"", "\"mods\": [], \"note\""), "\"mods\" is written twice");
-    contains(refusal("\"size\": [0.034", "\"size\": [-3"), "\"size\" must be from 0 to 1 m");
-    contains(refusal("\"eye\": [0, 0.115", "\"eye\": [0, 115"), "more than 1 m away");
+    contains(refusal("\"gain\": \"Reaches further\"", "\"gains\": \"Reaches further\""), "\"gains\"");
+    contains(refusal("\"cost\": \"Slower to aim\"", "\"cost\": 3"), "\"cost\"");
+    contains(refusal("\"eye\": [0, 0.128", "\"eye\": [0, 128"), "more than 1 m away");
     contains(refusal("{\"stat\": \"Weight\", \"add\": 0.6}", "{\"stat\": \"Weight\", \"set\": -5}"), "outside its limits, 0 to 100");
     // Two parts that go on together and both set the same number.
     contains(refusal("\"stat\": \"Aimed Spread\", \"mul\": 0.65", "\"stat\": \"Aimed Spread\", \"set\": 1.5"), "both set \"Aimed Spread\"");
@@ -300,7 +308,7 @@ TEST_CASE("gun mods: the bench fits any part at once, and a magazine empties the
     g.fit(kHalyard, GunSlot::Sight, "halyard_sight_magnified");
     CHECK(g.sim.guns().ammo() == 28); // these leave the rounds in
     CHECK(glm::length(g.sim.gun(1.0f).muzzle - g.sim.gun(1.0f).grip) == doctest::Approx(standard + 0.18f));
-    CHECK(glm::length(g.sim.eyeAt(1.0f) - eye) == doctest::Approx(glm::length(vec3(0, 0.029f, 0.11f))).epsilon(0.01));
+    CHECK(glm::length(g.sim.eyeAt(1.0f) - eye) == doctest::Approx(glm::length(vec3(0, 0.042f, 0.128f))).epsilon(0.01));
     g.fit(kHalyard, GunSlot::Magazine, "halyard_magazine_long");
     CHECK(g.sim.guns().ammo() == 0);
     CHECK(g.sim.returnedRounds(kHalyard) == 28);
@@ -315,8 +323,8 @@ TEST_CASE("gun mods: the bench fits any part at once, and a magazine empties the
     g.sim.setLook(1.0f, 0.4f);
     const GunLine line = g.sim.gun(1.0f);
     const vec3 to = g.sim.eyeAt(1.0f) - line.grip, across = yawRight(1.0f), up = glm::cross(across, line.direction);
-    CHECK(glm::dot(to, line.direction) == doctest::Approx(0.29f));
-    CHECK(glm::dot(to, up) == doctest::Approx(0.115f));
+    CHECK(glm::dot(to, line.direction) == doctest::Approx(0.272f));
+    CHECK(glm::dot(to, up) == doctest::Approx(0.128f));
     CHECK(std::abs(glm::dot(to, across)) < 1.0e-4f);
     // Taken out of the file while it is on the gun: the rounds come back too.
     GunModCatalog less = shipped();
@@ -411,6 +419,23 @@ TEST_CASE("gun mods: away from the bench only sights and magazines, standing sti
     g.step(30);
     CHECK(g.sim.fitPart(kHalyard, GunSlot::Sight, "halyard_sight_open", &why) == Sim::FitAnswer::Refused);
     CHECK(why == "Stand still to change a part");
+}
+
+TEST_CASE("gun mods: away from the bench the gun comes into the hands first") {
+    Game g;
+    REQUIRE(g.sim.guns().current() == kHalyard);
+    CHECK(g.sim.fitPart(kBodkin, GunSlot::Magazine, "bodkin_magazine_long") == Sim::FitAnswer::Started);
+    int swap = 0;
+    for (; g.sim.partProgress() <= 0.0f && swap < 120; ++swap) g.step();
+    CHECK(g.sim.partChange().active());
+    CHECK(g.sim.guns().current() == kBodkin);
+    CHECK_FALSE(g.sim.guns().swapping());
+    CHECK(swap > 10); // not in no time
+    g.step(236);
+    CHECK(g.sim.partChange().active()); // then the whole four seconds
+    g.step(4);
+    CHECK_FALSE(g.sim.partChange().active());
+    CHECK(g.sim.loadout().ids() == std::vector<std::string>{"bodkin_magazine_long"});
 }
 
 TEST_CASE("gun mods: the fitted numbers are the ones in play") {

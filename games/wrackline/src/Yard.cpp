@@ -1,4 +1,5 @@
 #include "Yard.h"
+#include "GunArt.h"
 
 namespace wl {
 
@@ -59,6 +60,7 @@ void Art::loadModels(Renderer& r, bool pass02) {
     gantry = r.loadModel(at + "gantry.glb");
     player = r.loadModel(at + "wracker.glb");
     guns = {r.loadModel(at + "halyard.glb"), r.loadModel(at + "scupper.glb"), r.loadModel(at + "bodkin.glb")};
+    gunArt = loadGunArt(r, guns);
 }
 
 MeshData Art::tyre(int sides) {

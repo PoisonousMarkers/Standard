@@ -154,8 +154,10 @@ GunMod readMod(const Json& j, size_t index, const GunModCatalog& c) {
     m.id = words(need(j, where, "id"), where + " \"id\"");
     where = "mod " + inQuotes(m.id);
     if (c.find(m.id)) throw Mistake(where + " is there twice");
-    onlyKeys(j, where, {"id", "gun", "slot", "name", "muzzle", "eye", "size", "changes"});
+    onlyKeys(j, where, {"id", "gun", "slot", "name", "gain", "cost", "muzzle", "eye", "changes"});
     m.name = words(need(j, where, "name"), where + " \"name\"");
+    m.gain = words(need(j, where, "gain"), where + " \"gain\"");
+    m.cost = words(need(j, where, "cost"), where + " \"cost\"");
     m.gun = gunNamed(words(need(j, where, "gun"), where + " \"gun\""), where);
     m.slot = slotNamed(words(need(j, where, "slot"), where + " \"slot\""), where);
     if (!c.has(m.gun, m.slot)) throw Mistake(where + " is a " + slotName(m.slot) + ", but the " + weaponName(m.gun) + " has no slot for one");
@@ -166,7 +168,6 @@ GunMod readMod(const Json& j, size_t index, const GunModCatalog& c) {
         if (std::abs(m.muzzle) > 0.4f) throw Mistake(where + " \"muzzle\" is more than 0.4 m");
     }
     if (j.contains("eye")) m.eye = metres(j["eye"], where + " \"eye\"", -1.0f, 1.0f);
-    if (j.contains("size")) m.size = metres(j["size"], where + " \"size\"", 0.0f, 1.0f);
     const Json& changes = list(need(j, where, "changes"), where + " \"changes\"");
     if (changes.empty()) throw Mistake(where + " changes nothing");
     for (const Json& one : changes) {

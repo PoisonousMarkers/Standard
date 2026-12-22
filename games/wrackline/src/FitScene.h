@@ -10,10 +10,11 @@
 //                                      41 crouched, 42 creeping, 43 running, 44 sprinting, 45 sliding, 46 rolling, 47 climbing, 48 swimming, 49 bandaging,
 //                                      50 aiming up, 51 down, 52 in the air, 53 changing guns, 54 dead, 55 on the left shoulder,
 //                                      56 to 58 each gun from the right shoulder to the left (with --pass-02: box guns)
+//                                      59 changing a part of a gun in four seconds: --swap ID, with --mods ID,ID on it before
 //   --eye X Y Z --look X Y Z [--fov N]   from there instead, for a close look at one place
 //   --no-shadows                     tells a pattern in the shadows from one in the model
 //   --steps N                        stops there, N sixtieths of a second in (what breaks breaks at 20)
-#include "PlayerModel.h"
+#include "GunParts.h"
 #include "Robots.h"
 
 namespace wl {
@@ -25,7 +26,8 @@ public:
         float fov = 0.0f; // degrees; 0: the pose's own view
         bool shadows = true;
     };
-    FitScene(int pose, bool outlines, int steps, bool pass02, const View& view) : m_pose(pose), m_until(steps), m_outlines(outlines), m_pass02(pass02), m_view(view) {}
+    FitScene(int pose, bool outlines, int steps, bool pass02, const View& view, std::string mods = {}, std::string swap = {})
+        : m_pose(pose), m_until(steps), m_outlines(outlines), m_pass02(pass02), m_view(view), m_mods(std::move(mods)), m_swap(std::move(swap)) {}
     void onEnter() override;
     void fixedUpdate(float dt) override;
     void render(Renderer& renderer, float alpha) override;
@@ -50,6 +52,9 @@ private:
     std::unique_ptr<Robot> m_robot;
     Entity m_model = kNullEntity;
     PlayerModel m_player;
+    std::string m_mods, m_swap; // ids of gun mods: on the guns, and going on
+    GunLoadout m_loadout{m_tuning};
+    GunParts m_parts;
     std::vector<Entity> m_hanging;
 };
 

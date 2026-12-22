@@ -81,9 +81,12 @@ the way home from every site by the time you leave, come from
 Each gun has slots: Halyard barrel, magazine and sight; Scupper barrel, magazine and stock; Bodkin barrel and
 magazine. One part goes in each, and an empty slot has the standard part. Press **G** at the gun bench, against the
 wall on your left at the firing line, to change any part at once. Anywhere else G offers only sights and magazines, and you
-stand still for 4 s while you change one. Another magazine empties the gun. All parts are there to try: finding,
-carrying and losing them is not in this test. The parts are plain coloured shapes, and a shorter barrel is only a
-collar, because the standard one can't be taken off the models.
+stand still for 4 s while you change one: the gun comes into your hands, the old part comes off, goes to your belt, and
+the new one goes on. The game goes on behind the page there: a hit, or W, A, S or D, closes it. Another magazine
+empties the gun. All parts are there to try: finding, carrying and losing them is not in this test.
+
+The page shows the gun, its slots and, for the slot you look at, a picture of each part with one thing it is good for
+and one it costs. All pictures are taken from the models.
 
 `assets/data/gun_mods.json` holds them all and is read again while you play. A file with any mistake is refused as a
 whole, and the message says where it is.
@@ -96,7 +99,13 @@ whole, and the message says where it is.
 | `mods` / `changes` | `stat` as in `weapons.json`, or `Aimed View` or `Weight`, with one of `set`, `mul` or `add` |
 | `only: whole reload` | leave this change out on a gun that loads one round at a time |
 | `muzzle` | barrels: metres the muzzle moves ahead |
-| `eye`, `size` | sights: where you look through; the plain shape's size in metres |
+| `eye` | sights: where you look through |
+| `gain`, `cost` | the few words on the page: what the part is good for, and what it costs |
+
+`assets/models/gun-parts/<id>.glb` is the model of a part. Its origin is where it meets the gun and the barrel runs along
+-Z; without one the standard part is shown. `assets/data/gun_pieces.json` says where each slot is on a gun and which
+loose pieces of the gun's model are its standard part. The models there now are stand-ins made by
+`tools/gun_parts.py` (needs Blender's `bpy`), which also checks the pieces; `--pictures <folder>` takes pictures.
 
 Every `set` comes first, then every `mul`, then every `add`, then the limits. `wrackline_mod_table <data folder>`
 prints kill times for every mod and combination. Weight and the eye position are worked out, but nothing uses them yet.
@@ -138,7 +147,8 @@ under it means it crashed or was stopped from outside.
 | `--locker N` | a picture of the Locker's fight, 1 to 9, played by the real rules and then held (with `--steps`, `--frames`, `--capture`) |
 | `--size W H` | window size |
 | `--mods ID,ID` | start with these gun mods fitted (ids in `gun_mods.json`) |
-| `--bench` | start at the gun bench with its screen open |
+| `--bench [--swap ID]` | start at the gun bench with its screen open, and put that part on |
+| `--fit 59 --swap ID [--steps N]` | the player changing that part in the hands, held after N sixtieths of a second (of 240) |
 | `--panel` | start with the slider panel open |
 | `--reel <folder> [--old] [--side]` | plays the same 21 second run every time and saves every picture of it, sixty for each second of the game; `tools/reel.sh <folder>` makes videos of it with version 3's movement and the new one side by side |
 | `--loot` | the yard with loot in it, see below. `--seed N` decides the cases (1 if left out) |

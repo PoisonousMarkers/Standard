@@ -39,7 +39,21 @@ void FitScene::onEnter() {
     m_context.fx = &m_fx;
     m_context.rng = &m_rng;
     m_context.player.feet = {0, 0, 200};
-    if (m_pose >= 26) m_player.build(world(), m_art);
+    if (m_pose >= 26) {
+        GunModCatalog catalog;
+        std::string error;
+        if (!parseGunMods(catalog, assets::readText("data/gun_mods.json").value_or(std::string()), &error)) SD_WARN("{}", error);
+        m_loadout.setCatalog(std::move(catalog));
+        for (size_t at = 0; at < m_mods.size();) {
+            const size_t end = std::min(m_mods.find(',', at), m_mods.size());
+            const GunMod* mod = m_loadout.catalog().find(m_mods.substr(at, end - at));
+            if (mod) m_loadout.fit(mod->gun, mod->slot, mod->id);
+            else SD_WARN("--mods: there is no gun mod '{}'", m_mods.substr(at, end - at));
+            at = end + 1;
+        }
+        m_player.build(world(), m_art);
+        m_parts.build(world(), m_art, m_player);
+    }
     else if (m_pose >= 9 && m_pose <= 12) standIn(m_pose < 11 ? m_art.lark : m_art.bulwark);
     else if (m_pose >= 14 && m_pose <= 16) m_robot = std::make_unique<Robot>(m_context, 1, RobotKind::Lark, vec3(0.0f, m_pose == 14 ? 0.9f : 2.6f, 0.0f), 0.0f, Zone{{-20, -20}, {20, 20}}, std::vector<vec3>{});
     else if (m_pose >= 17 && m_pose <= 20) m_robot = std::make_unique<Robot>(m_context, 1, RobotKind::Picker, vec3(0.0f), 0.0f, Zone{{-20, -20}, {20, 20}}, std::vector<vec3>{});
@@ -147,6 +161,9 @@ void FitScene::player(float dt) {
         case 53: p.swap = std::min(t / 0.45f, 1.0f), p.nextWeapon = 1; break;
         case 54: p.alive = false; break;
         case 55: p.side = -1.0f, p.aim = 1.0f, p.sinceShot = 0.0f; break;
+        case 59:
+            if (const GunMod* mod = m_loadout.catalog().find(m_swap)) p.weapon = p.nextWeapon = mod->gun, p.changing = mod->slot, p.change = std::min(t / 4.0f, 1.0f);
+            break;
         default: // over to the left shoulder in half a second, from 20 on
             p.weapon = p.nextWeapon = (m_pose - 56) % kWeaponCount;
             p.side = std::cos(math::kPi * math::saturate((t - 20.0f / 60.0f) / 0.5f)), p.aim = 1.0f, p.sinceShot = 0.0f;
@@ -157,6 +174,7 @@ void FitScene::player(float dt) {
     } else if (m_pose < 29 || (m_pose >= 35 && m_pose < 38)) p.aim = 1.0f, p.sinceShot = 0.0f;
     else if (m_pose < 32 || m_pose >= 38) p.reload = static_cast<float>(m_steps % 120) / 120.0f;
     m_player.pose(p, dt);
+    m_parts.pose(m_player, m_loadout, m_swap);
 }
 
 // Everything that has a mesh of its own, one after another, the hull last.
