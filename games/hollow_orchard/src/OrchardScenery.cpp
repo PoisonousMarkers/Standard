@@ -79,7 +79,7 @@ MeshData ringMesh(float r0, float r1, int rings, int segments, Fn&& height) {
     for (uint32_t i = 0; i < static_cast<uint32_t>(rings); ++i)
         for (uint32_t s = 0; s < static_cast<uint32_t>(segments); ++s) {
             const uint32_t a = i * row + s, b = a + row;
-            m.indices.insert(m.indices.end(), {a, b, a + 1, a + 1, b, b + 1});
+            m.indices.insert(m.indices.end(), {a, a + 1, b, a + 1, b + 1, b}); // facing up
         }
     return m;
 }
