@@ -5,12 +5,19 @@ add_library(hollow_orchard_game STATIC
   src/Calendar.h src/TreeSim.cpp src/TreeSim.h src/TreeMesh.cpp src/TreeMesh.h
   src/Orchard.h src/Orchard.cpp src/OrchardPlay.cpp src/OrchardBurr.cpp src/OrchardHints.cpp
   src/OrchardHud.cpp src/OrchardSave.cpp
-  src/OrchardScenery.cpp src/OrchardLod.cpp)
+  src/OrchardScenery.cpp src/OrchardLod.cpp src/Tuning.h src/Tuning.cpp)
 target_include_directories(hollow_orchard_game PUBLIC src)
 target_link_libraries(hollow_orchard_game PUBLIC Standard::Engine)
 
 add_executable(hollow_orchard src/main.cpp)
 target_link_libraries(hollow_orchard PRIVATE hollow_orchard_game)
+# The settings panel (F1) draws with the editor's ImGui and fonts: no editor, no panel.
+if(TARGET Standard::TuningPanel)
+  target_link_libraries(hollow_orchard PRIVATE Standard::TuningPanel)
+  target_compile_definitions(hollow_orchard PRIVATE HO_TUNING_PANEL=1)
+  add_custom_command(TARGET hollow_orchard POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/editor/fonts $<TARGET_FILE_DIR:hollow_orchard>/fonts)
+endif()
 if(WIN32)
   set_target_properties(hollow_orchard PROPERTIES WIN32_EXECUTABLE $<CONFIG:Release>)
 endif()
