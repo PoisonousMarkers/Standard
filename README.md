@@ -1024,7 +1024,7 @@ mat4 muzzle = nodeWorldMatrix(world(), e, "muzzle");  // the fitted barrel's, if
 | Name in Blender | What it does |
 | --- | --- |
 | `plate_front` | A piece. |
-| `plate_front.bolts` | More of the same piece: moves, hides and breaks off with it. In the same material it is joined into the same draw. |
+| `plate_front.bolts` | More of the same piece: moves, hides and breaks off with it (on a bone of its own, it moves with that bone). In the same material it is joined into the same draw. |
 | `plate_front.detail_wires` | The same, but only drawn up close, without a shadow. |
 | `plate_front.lod1`, `.lod2` | Drawn instead of the whole piece when the model is small on screen (`DetailSteps`). |
 | `scar_plate_front` | Hidden until `plate_front` has broken off. `wreck_...` is hidden until the game shows it. |

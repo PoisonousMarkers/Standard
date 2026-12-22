@@ -50,6 +50,7 @@ struct ModelLight {
 //
 //   plate_front               the piece itself
 //   plate_front.bolts         more of the same piece: it moves, hides and breaks off with it
+//                             (put on another bone than the piece, it moves with that one)
 //   plate_front.detail_wires  the same, but only drawn up close, and casts no shadow
 //   plate_front.lod1          drawn instead of the piece (all of it) from the first step of distance on
 //

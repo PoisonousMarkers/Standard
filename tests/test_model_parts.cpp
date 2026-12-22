@@ -138,6 +138,38 @@ TEST_CASE("sub-parts in one material are one draw, and copies share their mesh")
     CHECK(part("wheel_FL")->sharedMesh != part("wheel_FL.hub")->sharedMesh);
 }
 
+TEST_CASE("one piece can be on two bones") {
+    // As Blender exports objects parented to the bones gun > barrel.
+    ModelData data;
+    const auto node = [&](const char* name, int parent, const vec3& at) {
+        data.nodes.push_back({name, parent, glm::translate(mat4(1.0f), at), -1});
+        return static_cast<int>(data.nodes.size()) - 1;
+    };
+    const int turret = node("turret", -1, vec3(0.0f, 1.0f, 0.0f)), gun = node("gun", turret, vec3(0.0f)), barrel = node("barrel", gun, vec3(0, 0, -1));
+    for (const auto& [name, parent] : {std::pair{"part_gun", gun}, {"part_gun.barrels", barrel}, {"part_gun.bolts", gun}, {"part_gun.mount", turret}}) {
+        ModelData::Part part;
+        part.name = name;
+        part.mesh = primitives::cube();
+        part.materialIndex = 0;
+        part.node = node(name, parent, vec3(0.0f));
+        data.parts.push_back(std::move(part));
+    }
+    gltf::joinSubParts(data);
+    CHECK(data.parts.size() == 2); // the bolts and the mount are in "part_gun", the barrels can slide
+
+    World world;
+    const Entity e = rover(world, std::make_shared<Model>(gltf::withoutGpu(data)));
+    world.get<ModelParts>(e).move("barrel", Transform{{0.0f, 0.0f, 0.3f}});
+    const Drawn d = draw(world, e);
+    REQUIRE(d.part("part_gun.barrels"));
+    checkVec(middleOf(*d.part("part_gun.barrels")), vec3(0.0f, 1.0f, -0.7f));
+    checkVec(middleOf(*d.part("part_gun")), vec3(0.0f, 1.0f, 0.0f));
+    const Loose loose = breakOff(world, e, "part_gun"); // both at once
+    REQUIRE(loose);
+    CHECK(draw(world, loose.entity).frame.draws.size() == 2);
+    CHECK(draw(world, e).frame.draws.empty());
+}
+
 TEST_CASE("nothing moves until the game moves it, rigged or not") {
     for (const std::string& path : {kModels + "/rover.glb", kData + "/rover_rig.glb"}) {
         CAPTURE(path);

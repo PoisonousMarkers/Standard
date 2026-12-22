@@ -20,7 +20,8 @@ bool startsWith(std::string_view s, std::string_view lower) {
 }
 
 // Hangs "plate_front.bolts" on "plate_front" wherever it is in the file, without moving it, so
-// that it goes where its piece goes. Lights too. Bones stay where they are.
+// that it goes where its piece goes. Lights too. Bones stay where they are, and so does what sits on
+// something the piece doesn't: "part_gun.barrels" on the bone "barrel" slides with that bone.
 void hangOnPieces(ModelData& data) {
     std::vector<ModelNode>& nodes = data.nodes;
     std::vector<mat4> rest(nodes.size());
@@ -44,6 +45,10 @@ void hangOnPieces(ModelData& data) {
             return n >= 0;
         };
         if (isUnder(static_cast<int>(i), piece) || isUnder(piece, static_cast<int>(i))) continue;
+        int carrier = nodes[i].parent; // past other sub-parts, which only group things
+        while (carrier >= 0 && nodes[static_cast<size_t>(carrier)].joint < 0 && parsePartName(nodes[static_cast<size_t>(carrier)].name).sub)
+            carrier = nodes[static_cast<size_t>(carrier)].parent;
+        if (carrier >= 0 && !isUnder(piece, carrier)) continue;
         nodes[i].parent = piece;
         nodes[i].local = glm::inverse(rest[static_cast<size_t>(piece)]) * rest[i];
         changed = true;
