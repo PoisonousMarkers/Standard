@@ -27,6 +27,11 @@
 // Tiles only exist inside the bounds of the first build (or NavMeshSettings::bounds):
 // geometry added outside them is not walkable until the next full build().
 //
+// Rising water: with NavMeshSettings::bandHeight the ground is split into level bands when
+// it is built, and setFloodLevel() closes every band that lies below a height and opens it
+// again when the level falls. Nothing is rebuilt, so it is cheap at any map size and the
+// ground comes back exactly as it was. Closed ground does not exist for queries and agents.
+//
 // Agents: an entity with Transform + NavAgent joins the crowd (DetourCrowd) at the
 // next step(). The crowd steers it along its path, avoids other agents and writes
 // its Transform::position each step: the feet, snapped to the navmesh surface (and
@@ -42,6 +47,7 @@
 #include "math/Geometry.h"
 #include "render/DebugLine.h"
 #include "scene/World.h"
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -92,6 +98,10 @@ struct NavMeshSettings {
     int maxAgents = 128;
     // Area covered by tiles; empty (min == max) = the bounds of the geometry.
     AABB bounds{};
+    // m: ground is split where it crosses a whole multiple of this height, for
+    // setFloodLevel(). 0 = off. Heights are exact to about cellHeight. At most 62 bands
+    // above the lowest ground: what is higher never floods.
+    float bandHeight = 0.0f;
 };
 
 // Result of Navigation::raycast.
@@ -101,6 +111,13 @@ struct NavRayHit {
     vec3 point{0.0f};   // where it stopped (on the navmesh surface)
     vec3 normal{0.0f};  // normal of the navmesh edge it hit (horizontal)
     explicit operator bool() const { return hit; }
+};
+
+// Result of Navigation::nearestHighGround.
+struct NavHighGround {
+    vec3 point{0.0f};
+    float distance = 0.0f;   // m to walk there, roughly
+    bool highEnough = false; // false: nothing reachable was, and this is the highest there is
 };
 
 class Navigation {
@@ -175,6 +192,20 @@ public:
     // the first edge (wall, drop) in the way.
     NavRayHit raycast(const vec3& start, const vec3& end) const;
 
+    // The nearest ground, by walking, that is at least `minHeight` high (world y), within
+    // `radius` of `from`; the highest one found when none is. `accept` can turn places down
+    // (taken by someone else). Points are middles of navmesh polygons, so not the very first
+    // step onto high ground. nullopt if `from` is off the navmesh or every place is refused.
+    std::optional<NavHighGround> nearestHighGround(const vec3& from, float minHeight, float radius,
+                                                   const std::function<bool(const vec3&)>& accept = {}) const;
+
+    // --- Rising water (needs NavMeshSettings::bandHeight, see the top of this file) ---
+    // Closes the bands whose top is at or below `y` and opens the others. Costs nothing
+    // while no band changes, so call it every step. Kept across build() and load().
+    void setFloodLevel(float y);
+    float floodLevel() const { return m_floodLevel; }
+    size_t floodedPolygonCount() const;
+
     // --- Agents (entities with a NavAgent) ---
     // Walk to the navmesh point nearest `target`. False if the entity has no NavAgent
     // or the target is off the navmesh. Can be called before the agent's first step.
@@ -235,6 +266,7 @@ private:
     bool buildTile(Impl& im, const NavMeshSettings& s, int tx, int tz, const std::vector<float>& verts);
     void finishBuild();
     void syncAgents();
+    void applyFlood(Impl& im, const NavMeshSettings& s) const;
     void recreateCrowd();
 
     World* m_world;
@@ -248,6 +280,7 @@ private:
     u32 m_rng = 0x9e3779b9u;
     float m_lastBuildMs = 0.0f;
     int m_tileBudget = 0;
+    float m_floodLevel = -1.0e30f;
     bool m_lastBuildOk = false;
     bool m_debugDraw = false;
 };
