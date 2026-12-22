@@ -650,12 +650,22 @@ void Renderer::buildModel(const std::string& assetPath, ModelData& data, Model& 
         computeJointMatrices(model.skeleton, model.skeleton.restPose(), model.restJointMatrices);
         computeSkinMatrices(model.skeleton, model.restJointMatrices, model.restSkinMatrices);
     }
+    model.nodes = std::move(data.nodes);
+    model.jointNodes = std::move(data.jointNodes);
+    model.lights = std::move(data.lights);
+    std::unordered_map<int, MeshRef> sharedMeshes;
     bool first = true;
     for (auto& part : data.parts) {
         if (part.mesh.vertices.empty() || part.mesh.indices.empty()) continue;
         ModelPart out;
         out.name = part.name;
-        out.mesh = createMesh(part.mesh);
+        MeshRef& shared = sharedMeshes[part.sharedMesh]; // -1: this part's own
+        if (!shared || part.sharedMesh < 0) shared = createMesh(part.mesh);
+        out.mesh = shared;
+        out.node = part.node;
+        out.offset = part.offset;
+        out.bends = part.bends;
+        out.bounds = part.mesh.bounds();
         out.material = part.material;
         out.material.albedo = texture(part.albedoImage, true);
         out.material.normalMap = texture(part.normalImage, false);

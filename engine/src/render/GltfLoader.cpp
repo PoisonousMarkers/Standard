@@ -14,6 +14,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <optional>
 #include <span>
 #include <unordered_map>
@@ -194,6 +195,8 @@ bool nearlyEqual(const mat4& a, const mat4& b) {
 struct SkinTables {
     // For each glTF skin: its joint list as indices into ModelData::skeleton.
     std::vector<std::vector<u16>> skinJoints;
+    // For each glTF node: its index in ModelData::nodes, or -1.
+    std::vector<int> nodeIndex;
     // For each glTF node: the skeleton joints it drives (empty for non-joints; more than
     // one only when two skins bind the same node with different inverse bind matrices).
     std::vector<std::vector<int>> nodeJoints;
@@ -386,20 +389,79 @@ void loadAnimations(const fastgltf::Asset& gltf, const SkinTables& tables, Model
     }
 }
 
+// Every node of the file, parents first, bones and empties included.
+void buildNodes(const fastgltf::Asset& gltf, SkinTables& tables, ModelData& out) {
+    const size_t count = gltf.nodes.size();
+    tables.nodeIndex.assign(count, -1);
+    std::vector<bool> isChild(count, false);
+    for (const auto& node : gltf.nodes)
+        for (size_t c : node.children)
+            if (c < count) isChild[c] = true;
+    auto visit = [&](size_t i, int parent, auto& self) -> void {
+        if (i >= count || tables.nodeIndex[i] >= 0) return; // twice: a damaged file
+        const fastgltf::Node& n = gltf.nodes[i];
+        const int index = static_cast<int>(out.nodes.size());
+        tables.nodeIndex[i] = index;
+        ModelNode node;
+        node.name = std::string(n.name);
+        if (node.name.empty() && n.meshIndex && *n.meshIndex < gltf.meshes.size()) node.name = std::string(gltf.meshes[*n.meshIndex].name);
+        node.parent = parent;
+        node.local = toGlm(fastgltf::getLocalTransformMatrix(n));
+        if (i < tables.nodeJoints.size() && !tables.nodeJoints[i].empty()) node.joint = tables.nodeJoints[i].front();
+        out.nodes.push_back(std::move(node));
+        for (size_t c : n.children) self(c, index, self);
+    };
+    for (size_t i = 0; i < count; ++i)
+        if (!isChild[i]) visit(i, -1, visit);
+    out.jointNodes.assign(out.skeleton.joints.size(), -1);
+    for (size_t i = 0; i < tables.nodeJoints.size(); ++i)
+        for (int joint : tables.nodeJoints[i]) out.jointNodes[static_cast<size_t>(joint)] = tables.nodeIndex[i];
+}
+
+// glTF gives candela and may leave the range out; the engine's intensity is the brightness one
+// metre away (the same falloff), and every light ends somewhere.
+void buildLights(const fastgltf::Asset& gltf, const SkinTables& tables, ModelData& out) {
+    for (size_t i = 0; i < gltf.nodes.size(); ++i) {
+        const fastgltf::Node& node = gltf.nodes[i];
+        if (!node.lightIndex || *node.lightIndex >= gltf.lights.size() || tables.nodeIndex[i] < 0) continue;
+        const fastgltf::Light& l = gltf.lights[*node.lightIndex];
+        ModelLight light;
+        light.name = node.name.empty() ? std::string(l.name) : std::string(node.name);
+        light.node = tables.nodeIndex[i];
+        if (l.type == fastgltf::LightType::Directional) {
+            SD_WARN("glTF: light '{}' is a sun; models can only carry point and spot lights", light.name);
+            continue;
+        }
+        PointLight& p = light.light;
+        for (int c = 0; c < 3; ++c) p.color[c] = linearToSrgb(static_cast<float>(l.color[static_cast<size_t>(c)]));
+        p.intensity = std::max(static_cast<float>(l.intensity), 0.0f);
+        p.radius = l.range && *l.range > 0.0f ? static_cast<float>(*l.range) : std::clamp(std::sqrt(p.intensity / 0.02f), 0.5f, 20.0f);
+        p.castShadows = false; // only a few lights a frame get shadows: the scene's come first
+        if (l.type == fastgltf::LightType::Spot) {
+            const float outer = l.outerConeAngle ? static_cast<float>(*l.outerConeAngle) : 0.7854f;
+            const float inner = l.innerConeAngle ? static_cast<float>(*l.innerConeAngle) : 0.0f;
+            p.spotAngle = glm::degrees(2.0f * outer);
+            p.spotSoftness = outer > 1e-4f ? std::clamp(1.0f - inner / outer, 0.0f, 1.0f) : 0.0f;
+        }
+        out.lights.push_back(std::move(light));
+    }
+}
+
 class Loader {
 public:
     Loader(const fastgltf::Asset& asset, std::filesystem::path directory)
         : m_asset(asset), m_directory(std::move(directory)) {}
 
-    // Skeleton and animations, when the file has skins. Call before addNode.
-    void loadSkins() {
-        if (m_asset.skins.empty()) return;
-        buildSkeleton(m_asset, m_out.skeleton, m_skins);
-        if (m_out.skeleton.empty()) return;
-        loadAnimations(m_asset, m_skins, m_out);
+    // The node tree and lights; skeleton and animations when the file has skins. Call before addNode.
+    void loadNodes() {
+        if (!m_asset.skins.empty()) buildSkeleton(m_asset, m_out.skeleton, m_skins);
+        buildNodes(m_asset, m_skins, m_out);
+        buildLights(m_asset, m_skins, m_out);
+        if (!m_out.skeleton.empty()) loadAnimations(m_asset, m_skins, m_out);
     }
 
-    void addNode(const fastgltf::Node& node, const mat4& world) {
+    void addNode(size_t nodeIndex, const mat4& world) {
+        const fastgltf::Node& node = m_asset.nodes[nodeIndex];
         if (!node.meshIndex || *node.meshIndex >= m_asset.meshes.size()) return;
         const fastgltf::Mesh& mesh = m_asset.meshes[*node.meshIndex];
         for (size_t p = 0; p < mesh.primitives.size(); ++p) {
@@ -414,6 +476,11 @@ public:
                 loadSkin(mesh.primitives[p], m_skins.skinJoints[*node.skinIndex], part.mesh)) {
                 // A skinned mesh is placed by its joints alone (glTF ignores its node transform).
                 part.transform = mat4(1.0f);
+                findCarrier(part);
+            } else {
+                part.node = m_skins.nodeIndex[nodeIndex];
+                // Copies that share a mesh in the file (Blender's linked duplicates) share it on the GPU.
+                part.sharedMesh = m_meshNumbers.try_emplace({*node.meshIndex, p}, static_cast<int>(m_meshNumbers.size())).first->second;
             }
             m_out.parts.push_back(std::move(part));
         }
@@ -422,6 +489,19 @@ public:
     ModelData take() { return std::move(m_out); }
 
 private:
+    // The bone that moves most of a skinned part, and whether it is the only one.
+    void findCarrier(ModelData::Part& part) const {
+        std::map<int, float> pull;
+        for (const SkinVertex& v : part.mesh.skin)
+            for (int k = 0; k < 4; ++k)
+                if (v.weights[k] > 0.0f) pull[v.joints[k]] += v.weights[k];
+        if (pull.empty()) return;
+        const int joint = std::max_element(pull.begin(), pull.end(), [](const auto& a, const auto& b) { return a.second < b.second; })->first;
+        part.node = m_out.jointNodes[static_cast<size_t>(joint)];
+        part.offset = m_out.skeleton.joints[static_cast<size_t>(joint)].inverseBind;
+        part.bends = pull.size() > 1;
+    }
+
     bool loadPrimitive(const fastgltf::Primitive& prim, ModelData::Part& part) {
         if (prim.type != fastgltf::PrimitiveType::Triangles) {
             SD_WARN("glTF: only triangle primitives are supported");
@@ -483,6 +563,7 @@ private:
 
         if (prim.materialIndex && *prim.materialIndex < m_asset.materials.size()) {
             const auto& mat = m_asset.materials[*prim.materialIndex];
+            part.materialIndex = static_cast<int>(*prim.materialIndex);
             part.material = convertMaterial(mat);
             if (mat.pbrData.baseColorTexture)
                 part.albedoImage = imageForTexture(mat.pbrData.baseColorTexture->textureIndex);
@@ -579,6 +660,7 @@ private:
     ModelData m_out;
     SkinTables m_skins;
     std::unordered_map<size_t, int> m_imageMap; // glTF image -> ModelData::images index
+    std::map<std::pair<size_t, size_t>, int> m_meshNumbers; // glTF mesh and primitive -> Part::sharedMesh
 };
 
 } // namespace
@@ -602,7 +684,8 @@ std::optional<ModelData> parse(const std::vector<u8>& bytes, const std::string& 
                             fastgltf::Extensions::KHR_materials_emissive_strength |
                             fastgltf::Extensions::KHR_materials_unlit |
                             fastgltf::Extensions::KHR_materials_transmission |
-                            fastgltf::Extensions::KHR_materials_ior);
+                            fastgltf::Extensions::KHR_materials_ior |
+                            fastgltf::Extensions::KHR_lights_punctual);
     std::filesystem::path dir = directory.empty() ? std::filesystem::path(".") : std::filesystem::path(directory);
     auto asset = parser.loadGltf(data.get(), dir, fastgltf::Options::LoadExternalBuffers);
     if (asset.error() != fastgltf::Error::None) {
@@ -613,7 +696,7 @@ std::optional<ModelData> parse(const std::vector<u8>& bytes, const std::string& 
     const fastgltf::Asset& gltf = asset.get();
 
     Loader loader(gltf, dir);
-    loader.loadSkins();
+    loader.loadNodes();
     // Recursive walk computing node world transforms. A node has one place in the tree, so a
     // second visit means a damaged file (a cycle never ends).
     std::vector<bool> visited(gltf.nodes.size(), false);
@@ -622,7 +705,7 @@ std::optional<ModelData> parse(const std::vector<u8>& bytes, const std::string& 
         visited[nodeIndex] = true;
         const auto& node = gltf.nodes[nodeIndex];
         mat4 world = parent * toGlm(fastgltf::getLocalTransformMatrix(node));
-        loader.addNode(node, world);
+        loader.addNode(nodeIndex, world);
         for (size_t child : node.children) self(child, world, self);
     };
 
@@ -639,7 +722,9 @@ std::optional<ModelData> parse(const std::vector<u8>& bytes, const std::string& 
         for (size_t i = 0; i < gltf.nodes.size(); ++i)
             if (!isChild[i]) visit(i, mat4(1.0f), visit);
     }
-    return loader.take();
+    ModelData out = loader.take();
+    joinSubParts(out);
+    return out;
 }
 
 std::optional<ModelData> parseFile(const std::string& fullPath) {

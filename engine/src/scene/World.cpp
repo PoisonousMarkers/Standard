@@ -1,6 +1,7 @@
 #include "scene/World.h"
 #include "core/Profile.h"
 #include "animation/Animator.h"
+#include "scene/ModelParts.h"
 #include "fluid/FluidSystem.h"
 #include "particles/Particles.h"
 #include "render/Renderer.h"
@@ -367,6 +368,7 @@ void World::render(Renderer& renderer, float alpha) {
         renderer.drawMesh(*mr.mesh, world, mr.material);
     }
 
+    ModelParts::Frame partsFrame;
     for (auto [e, t, mr] : m_registry.view<Transform, ModelRenderer>().each()) {
         if (!mr.visible || !mr.model || pendingDestroy(e)) continue;
         mat4 world = interpolatedWorldMatrix(e, alpha);
@@ -382,6 +384,22 @@ void World::render(Renderer& renderer, float alpha) {
         const PaintLayer* paint = paintOf(e);
         if (paint && paint->loss <= 0.0f) paint = nullptr;
         const bool moves = carriesPaint(e, world);
+        if (ModelParts* parts = m_registry.try_get<ModelParts>(e)) { // moved and lit part by part
+            if (!parts->model) parts->model = mr.model;
+            partsFrame.draws.clear();
+            partsFrame.skins.clear();
+            partsFrame.lights.clear();
+            const Camera& camera = renderer.camera();
+            parts->collect(*this, e, world, alpha, {camera.position, camera.fovY, mr.tint}, partsFrame);
+            for (ModelParts::Draw& d : partsFrame.draws) {
+                if (paint) paint->apply(d.material);
+                d.material.paintMoves = true;
+                if (d.skin >= 0) renderer.drawSkinnedMesh(*d.part->mesh, d.at, d.material, partsFrame.skins[static_cast<size_t>(d.skin)]);
+                else renderer.drawMesh(*d.part->mesh, d.at, d.material);
+            }
+            for (const PointLight& light : partsFrame.lights) renderer.addPointLight(light);
+            continue;
+        }
         for (const ModelPart& part : mr.model->parts) {
             Material m = part.material;
             m.color *= mr.tint;

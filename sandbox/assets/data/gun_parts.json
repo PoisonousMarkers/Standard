@@ -1,0 +1,25 @@
+{
+  "slots": {"carbine": ["barrel", "magazine", "sight", "grip", "stock"]},
+  "limits": {"Spread": [0.2, 8], "Reload": [0.8, 5], "Time To Aim": [0.1, 0.6]},
+  "mods": [
+    {"id": "barrel_long", "gun": "carbine", "slot": "barrel", "name": "Long barrel", "model": "models/gun_barrel_long.glb",
+     "slots": ["muzzle"],
+     "changes": [{"stat": "Spread", "op": "mul", "value": 0.6}, {"stat": "Range", "op": "add", "value": 30},
+                 {"stat": "Time To Aim", "op": "add", "value": 0.08}, {"stat": "Weight", "op": "add", "value": 0.6}]},
+    {"id": "barrel_short", "gun": "carbine", "slot": "barrel", "name": "Short barrel", "model": "models/gun_barrel_short.glb",
+     "changes": [{"stat": "Spread", "op": "mul", "value": 1.6}, {"stat": "Range", "op": "add", "value": -15},
+                 {"stat": "Time To Aim", "op": "add", "value": -0.06}, {"stat": "Weight", "op": "add", "value": -0.3}]},
+    {"id": "muffler", "slot": "muzzle", "name": "Muffler", "model": "models/gun_muffler.glb",
+     "changes": [{"stat": "Heard From", "op": "mul", "value": 0.4}, {"stat": "Damage", "op": "mul", "value": 0.9},
+                 {"stat": "Weight", "op": "add", "value": 0.3}]},
+    {"id": "magazine_drum", "gun": "carbine", "slot": "magazine", "name": "Drum magazine", "model": "models/gun_magazine_drum.glb",
+     "changes": [{"stat": "Magazine", "op": "add", "value": 22}, {"stat": "Reload", "op": "mul", "value": 1.5},
+                 {"stat": "Weight", "op": "add", "value": 1.1}]},
+    {"id": "sight_dot", "gun": "carbine", "slot": "sight", "name": "Dot sight", "model": "models/gun_sight_dot.glb",
+     "changes": [{"stat": "Spread", "op": "mul", "value": 0.8}, {"stat": "Weight", "op": "add", "value": 0.2}]},
+    {"id": "grip_angled", "gun": "carbine", "slot": "grip", "name": "Angled grip", "model": "models/gun_grip_angled.glb",
+     "changes": [{"stat": "Recoil", "op": "mul", "value": 0.85}, {"stat": "Time To Aim", "op": "add", "value": 0.02}]},
+    {"id": "stock_heavy", "gun": "carbine", "slot": "stock", "name": "Heavy stock", "model": "models/gun_stock_heavy.glb",
+     "changes": [{"stat": "Recoil", "op": "mul", "value": 0.7}, {"stat": "Weight", "op": "add", "value": 0.7}]}
+  ]
+}
