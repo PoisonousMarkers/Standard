@@ -18,9 +18,9 @@ void Show::build(World& world, const Art& art) {
         {art.drover, "Drover", "Fights", "Fights in the Drover pen and in the mixed arena.", s.drover, 0.0f},
         {art.bulwark, "Bulwark", "Fights", "Fights on the Bulwark ground.", s.bulwark, 0.0f},
         {art.gantry, "Gantry", "Display only", "The model stands still here. Its fight and its movements are not made yet.", s.gantry, 0.0f},
-        {art.guns[0], "Halyard", "Display only", "The new rifle. The one in your hands is still the grey one.", s.halyard, across},
-        {art.guns[1], "Scupper", "Display only", "The new shotgun. The one in your hands is still the grey one.", s.scupper, across},
-        {art.guns[2], "Bodkin", "Display only", "The new pistol. The one in your hands is still the grey one.", s.bodkin, across},
+        {art.guns[0], "Halyard", "In your hands", "The rifle you carry, key 1.", s.halyard, across},
+        {art.guns[1], "Scupper", "In your hands", "The shotgun you carry, key 2.", s.scupper, across},
+        {art.guns[2], "Bodkin", "In your hands", "The pistol you carry, key 3.", s.bodkin, across},
     };
     for (const Place& p : places) {
         if (!p.model || p.model->parts.empty()) continue;

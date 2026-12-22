@@ -6,7 +6,9 @@
 //                                      13 shut down through the radiator; 14 the Lark as it flies, 15 with a fan shot off, 16 shot down;
 //                                      17 the Picker, 18 broken, 19 shut down, 20 shut down through its battery;
 //                                      21 the Bulwark, 22 its back with the louvres open, 23 broken, 24 shut down, 25 through a radiator
+//                                      26 to 28 the player aiming each gun, 29 to 31 reloading it, 32 to 34 carrying it, 35 to 40 the first six from the left (with --pass-02: box guns)
 //   --steps N                        stops there, N sixtieths of a second in (what breaks breaks at 20)
+#include "PlayerModel.h"
 #include "Robots.h"
 
 namespace wl {
@@ -24,6 +26,7 @@ private:
     void shoot(const char* part, const vec3& at, const vec3& direction);
     vec3 m_look{0.0f, 0.82f, 0.0f};
     void takeApart();
+    void player(float dt);
 
     int m_pose, m_until;
     bool m_outlines, m_pass02;
@@ -35,6 +38,7 @@ private:
     std::vector<FxEvent> m_fx;
     std::unique_ptr<Robot> m_robot;
     Entity m_model = kNullEntity;
+    PlayerModel m_player;
     std::vector<Entity> m_hanging;
 };
 

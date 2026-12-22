@@ -4,7 +4,7 @@
 //   --area N                    straight into an area: 0 course, 1 water, 2 firing lane, 3 Drover pen, 4 arena
 //   --shot N                    a staged moment for screenshots, 1..9 (with --frames / --capture), 0 = the menu
 //   --pass-02                   the robot models before Stage 03 (assets/models instead of assets/models/stage-03)
-//   --fit N [--outlines] [--steps N]  a robot held in a pose, 1..13, with what bullets hit drawn over it (FitScene.h)
+//   --fit N [--outlines] [--steps N]  a robot, or the player with a gun, held in a pose (1 to 40), with what bullets hit drawn over it (FitScene.h)
 //   --size W H                  window size
 //   --panel                     start with the slider panel open (F1 opens it too)
 //   --selftest                  presses real keys on the real scene; exits 0 / 1

@@ -55,7 +55,7 @@ std::vector<mat4> RobotModel::pose(const World& world, Entity root, float alpha)
 
 void drawRobotModels(const World& world, Renderer& renderer, float alpha) {
     for (auto [e, robot] : world.registry().view<RobotModel>().each()) {
-        if (!robot.model || robot.model->loading || world.pendingDestroy(e)) continue;
+        if (!robot.model || robot.model->loading || robot.opacity <= 0.0f || world.pendingDestroy(e)) continue;
         if (robot.joints.size() != robot.model->skeleton.joints.size() || robot.looks.size() != robot.model->parts.size()) continue;
         const mat4 at = world.interpolatedWorldMatrix(e, alpha);
         const std::vector<mat4> skin = robot.pose(world, e, alpha);
@@ -69,6 +69,7 @@ void drawRobotModels(const World& world, Renderer& renderer, float alpha) {
                 m.emissiveIntensity = look.glow;
                 m.color = vec4(look.colour * math::saturate(0.12f + look.glow * 0.2f), m.color.a);
             }
+            m.color.a *= robot.opacity;
             renderer.drawSkinnedMesh(*part.mesh, at, m, skin);
         }
     }

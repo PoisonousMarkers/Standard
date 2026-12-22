@@ -37,7 +37,8 @@ void FitScene::onEnter() {
     m_context.fx = &m_fx;
     m_context.rng = &m_rng;
     m_context.player.feet = {0, 0, 200};
-    if (m_pose >= 9 && m_pose <= 12) standIn(m_pose < 11 ? m_art.lark : m_art.bulwark);
+    if (m_pose >= 26) m_player.build(world(), m_art);
+    else if (m_pose >= 9 && m_pose <= 12) standIn(m_pose < 11 ? m_art.lark : m_art.bulwark);
     else if (m_pose >= 14 && m_pose <= 16) m_robot = std::make_unique<Robot>(m_context, 1, RobotKind::Lark, vec3(0.0f, m_pose == 14 ? 0.9f : 2.6f, 0.0f), 0.0f, Zone{{-20, -20}, {20, 20}}, std::vector<vec3>{});
     else if (m_pose >= 17 && m_pose <= 20) m_robot = std::make_unique<Robot>(m_context, 1, RobotKind::Picker, vec3(0.0f), 0.0f, Zone{{-20, -20}, {20, 20}}, std::vector<vec3>{});
     else if (m_pose >= 21) m_robot = std::make_unique<Robot>(m_context, 1, RobotKind::Bulwark, vec3(0.0f), 0.0f, Zone{{-20, -20}, {20, 20}}, m_pose == 22 ? std::vector<vec3>{vec3(0.0f)} : std::vector<vec3>{});
@@ -58,6 +59,7 @@ void FitScene::onEnter() {
     if (m_pose == 15 || m_pose == 16) from = {4.6f, 2.0f, -6.0f}, m_look.y = 1.3f;
     if (m_pose >= 17 && m_pose <= 20) from = m_pose == 20 ? vec3(1.8f, 1.1f, 2.4f) : vec3(1.6f, 0.9f, -2.2f), m_look.y = 0.25f;
     if (m_pose >= 21) from = m_pose == 22 || m_pose == 25 ? vec3(5.0f, 3.9f, 6.4f) : vec3(5.4f, 3.0f, -7.4f), m_look.y = 1.0f;
+    if (m_pose >= 26) from = m_pose >= 35 ? vec3(-2.4f, 1.5f, -2.4f) : m_pose >= 32 ? vec3(2.4f, 1.7f, 2.6f) : vec3(3.4f, 1.6f, -1.6f), m_look.y = 1.15f;
     camera.position = from;
     camera.lookAt({0, m_pose == 6 ? 0.6f : m_pose == 10 ? 0.35f : m_look.y, m_pose == 8 ? -0.1f : 0.0f});
     Environment& e = environment;
@@ -110,6 +112,16 @@ void FitScene::pose() {
     }
 }
 
+void FitScene::player(float dt) {
+    const int gun = (m_pose - 26) % kWeaponCount;
+    PlayerPose p;
+    p.weapon = p.nextWeapon = gun;
+    p.gun = gunLine(p.feet, 0.0f, 0.0f, 0.0f, 1.0f, gun);
+    if (m_pose < 29 || (m_pose >= 35 && m_pose < 38)) p.aim = 1.0f, p.sinceShot = 0.0f;
+    else if (m_pose < 32 || m_pose >= 38) p.reload = static_cast<float>(m_steps % 120) / 120.0f;
+    m_player.pose(p, dt);
+}
+
 // Everything that has a mesh of its own, one after another, the hull last.
 void FitScene::takeApart() {
     const RobotModel& robot = world().get<RobotModel>(m_model);
@@ -149,6 +161,7 @@ void FitScene::shoot(const char* part, const vec3& at, const vec3& direction) {
 void FitScene::fixedUpdate(float dt) {
     if (m_until > 0 && m_steps >= m_until) return;
     ++m_steps;
+    if (m_pose >= 26) return player(dt);
     if (m_model != kNullEntity) {
         if (m_pose == 9 || m_pose == 11) pose();
         else if (m_steps == 20) takeApart();

@@ -17,6 +17,7 @@ struct RobotModel {
         vec3 colour{1.0f};
     };
     std::vector<Look> looks; // one per part of the model
+    float opacity = 1.0f;    // of all of it; 0 is not drawn
 
     void set(ModelRef m);
     void bind(std::string_view bone, Entity node);

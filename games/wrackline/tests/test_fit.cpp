@@ -134,3 +134,29 @@ TEST_CASE("the Stage 03 Lark and Picker fire from the mouths of their guns") {
         CHECK(got == doctest::Approx(want).epsilon(lark ? 0.02 : 0.05));
     }
 }
+
+TEST_CASE("the three guns have the bones the hands and the shots need") {
+    struct Row { const char *name, *action; float gripToMuzzle; };
+    for (const Row& row : {Row{"halyard", "bolt", 0.703f}, Row{"scupper", "bolt", 0.635f}, Row{"bodkin", "slide", 0.223f}}) {
+        CAPTURE(std::string(row.name));
+        const auto file = gltf::parseFile(std::string(WL_DATA_DIR) + "/../models/stage-03/" + row.name + ".glb");
+        REQUIRE(file);
+        std::vector<mat4> rest;
+        for (const Joint& j : file->skeleton.joints) rest.push_back((j.parent < 0 ? mat4(1.0f) : rest[static_cast<size_t>(j.parent)]) * j.preTransform * j.rest.matrix());
+        const auto at = [&](const char* bone) {
+            const int j = file->skeleton.find(bone);
+            CAPTURE(std::string(bone));
+            REQUIRE(j >= 0);
+            return vec3(rest[static_cast<size_t>(j)][3]);
+        };
+        CHECK(at("grip").z - at("muzzle").z == doctest::Approx(row.gripToMuzzle).epsilon(0.005));
+        CHECK(std::abs(at("muzzle").x) < 0.001f);
+        CHECK(at("sight").y > at("muzzle").y);
+        CHECK(at("grip").y < at("muzzle").y);
+        for (const char* bone : {"support", "magazine", row.action}) at(bone);
+        // The barrel ends where the file says the shot leaves.
+        float front = 1e9f;
+        for (const ModelData::Part& p : file->parts) front = std::min(front, p.mesh.bounds().min.z);
+        CHECK(at("muzzle").z == doctest::Approx(front).epsilon(0.01));
+    }
+}
