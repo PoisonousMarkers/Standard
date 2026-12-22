@@ -70,7 +70,7 @@ std::string where(float z) {
 // As YardScene::look(), with the reflections taken over the ground.
 void RaidScene::look() {
     camera.nearPlane = 0.05f;
-    camera.farPlane = 400.0f;
+    camera.farPlane = 600.0f;
     Environment& e = environment;
     e.sky = e.sun = e.sunShadows = true;
     e.sunDirection = glm::normalize(vec3(-0.45f, -0.72f, -0.38f));
@@ -483,7 +483,7 @@ void RaidScene::buildProps() {
     sea.look.foam = 0.0f;
     world().add<WaterVolume>(m_water, sea);
 
-    Prop cable = prop({13.0f, kCable, 0.5f * (shore + barrage)});
+    Prop cable = prop({RaidGround::kSkips, kCable, 0.5f * (shore + barrage)});
     piece(cable, cube, {}, {0.08f, 0.08f, shore - barrage}, kDark);
 
     for (const ExitPlace& e : map.exits) {
@@ -672,7 +672,7 @@ void RaidScene::updateHud(float dt) {
     s.phase = std::string(phaseName(raid.phase())) + ", clock " + clockText(raid.seconds()) + " of " + clockText(static_cast<double>(raid.times().length));
     s.hurry = raid.phase() == Phase::LastWater;
 
-    const float ground = RaidGround::height(feet.z), water = raid.water();
+    const float ground = RaidGround::height(feet.x, feet.z), water = raid.water();
     s.place = where(feet.z);
     s.water = "Water " + metres(water) + (raid.phase() == Phase::Ebb ? ", falling" : raid.phase() == Phase::Slack ? ", at its lowest" : ", rising") + "; ground " + metres(ground);
     const double floods = raid.untilFlooded(ground);

@@ -160,6 +160,11 @@ bool LootData::parseLoot(const std::string& text, std::string* error) {
             }
             for (const Json& p : s.at("places"))
                 site.places.push_back({{p.at(0).get<float>(), p.at(1).get<float>(), p.at(2).get<float>()}, math::radians(p.at(3).get<float>())});
+            if (s.contains("cases")) { // fewest and most
+                site.casesMin = s["cases"].at(0).get<int>();
+                site.casesMax = s["cases"].at(1).get<int>();
+                if (site.casesMin < 0 || site.casesMax < site.casesMin) wrong(key + " has an odd number of cases");
+            }
             where[key] = std::move(site);
         }
         std::map<std::string, std::vector<Salvage>> broken;

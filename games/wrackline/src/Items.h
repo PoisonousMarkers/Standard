@@ -51,6 +51,7 @@ struct LootSite {
     std::string name;
     std::map<ItemKind, float> kinds; // shares of what lies in its cases
     std::vector<Spot> places;        // where a case can stand
+    int casesMin = -1, casesMax = -1; // cases here; -1: as LootRules says
 };
 
 struct Salvage {
