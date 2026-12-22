@@ -25,6 +25,7 @@ ScriptEngine& Scene::scripts() {
     if (!m_scripts) {
         m_scripts = std::make_unique<ScriptEngine>(m_world, m_physics);
         m_scripts->setNavigation(&m_navigation);
+        m_scripts->setEnvironment(&environment);
     }
     return *m_scripts;
 }
@@ -44,6 +45,8 @@ ScriptEngine* Scene::activeScripts() {
         m_scripts->setAssetWatcher(&m_app->assetWatcher());
         m_scripts->setSaveSystem(&m_app->saves());
         m_scripts->setUi(&ui());
+        Application* app = m_app;
+        m_scripts->setQuitHandler([app](int code) { app->quit(code); });
     }
     return m_scripts.get();
 }
@@ -62,6 +65,10 @@ void Scene::scriptUpdate(float dt) {
 
 void Scene::scriptCollectDestroyed() {
     if (m_scripts) m_scripts->collectDestroyed();
+}
+
+void Scene::scriptQuit() {
+    if (ScriptEngine* s = activeScripts()) s->notifyQuit();
 }
 
 } // namespace sd

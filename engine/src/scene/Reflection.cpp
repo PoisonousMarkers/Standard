@@ -459,7 +459,9 @@ void registerBuiltinComponents() {
         .field("Source Radius", &PointLightComponent::sourceRadius, {.min = 0, .max = 5, .speed = 0.002f, .tooltip = "Emitter size in metres"})
         .field("Spot Angle", &PointLightComponent::spotAngle,
                {.min = 0, .max = 179, .speed = 0.2f, .tooltip = "Full cone angle in degrees; 0 = point light. Shines along the entity's -Z"})
-        .field("Spot Softness", &PointLightComponent::spotSoftness, {.min = 0, .max = 1, .speed = 0.005f});
+        .field("Spot Softness", &PointLightComponent::spotSoftness, {.min = 0, .max = 1, .speed = 0.005f})
+        .field("Direction", &PointLightComponent::direction,
+               {.speed = 0.01f, .tooltip = "Spot direction relative to the entity; zero = the entity's -Z"});
 
     reflect<ReflectionProbe>("ReflectionProbe")
         .category("Rendering")

@@ -24,6 +24,9 @@
 //   onSave(self)                   a save game is about to capture self (save/SaveGame.h)
 //   onLoad(self)                   self was restored from a save game (start is not
 //                                  called again for it)
+//   onQuit(self)                   the app is about to close (window closed, Esc,
+//                                  app.quit(), Application::quit): save here. save.save
+//                                  requests made in it still run before the app exits
 // `self` is a table that belongs to one entity (self.entity is its handle); store
 // state in it. Functions of the returned table can be called as self:name(). The
 // file itself runs once and is shared by every entity that uses it.
@@ -38,12 +41,20 @@
 //   destroyed this frame (the entity is still valid inside the call).
 // Nothing runs while the simulation is paused (the editor's edit mode).
 //
-// Safety: scripts are sandboxed (no file, process or module access; `print` goes to
-// the log; the built-in libraries are read-only; every file has its own globals).
+// Safety: scripts are sandboxed (no file, process or module access beyond reading the
+// assets folder through data.load and require; `print` goes to the log; the built-in
+// libraries are read-only; every file has its own globals).
 // An error in a script is logged as "file:line: message" and never crashes the
 // engine; the instance that raised it is stopped until its file is reloaded. Each
 // call into a script has a time budget (callBudget), so an endless loop becomes an
-// error instead of a hang. Using a destroyed entity raises a script error.
+// error instead of a hang (a script may raise its own file's budget to at most 10 s
+// with script.setBudget). Using a destroyed entity raises a script error.
+//
+// require(path) runs another .luau file under the assets folder ("scripts/econ.luau";
+// the extension may be left out) once and returns what it returned, cached per
+// engine. A file required again while it is still loading (a cycle) raises an error.
+// When a required file changes on disk it loads again, and every file that required
+// it (directly or through others) is reloaded too.
 //
 // Hot reload: with an AssetWatcher (the Application's is used automatically) every
 // loaded file is watched. When one changes it is recompiled; if that fails, the
@@ -54,16 +65,19 @@
 // destroy(self) is not called on reload.
 //
 // Save games keep the same data fields of every `self` (numbers, strings, booleans,
-// vec3, quat, entity handles and tables of those; not functions, coroutines or
+// vec3, quat, big, entity handles and tables of those; not functions, coroutines or
 // module-level locals) and call onLoad(self) after restoring them.
 //
 // The script API (vec3, quat, world, entity methods, input, time, physics, nav,
-// audio, particles, cutscene, terrain, save, ui, log) is listed in the README, sections "Scripting" and "UI".
+// audio, particles, cutscene, terrain, save, ui, log, big, fmt, data, require, app,
+// script, env) is listed in the README, sections "Scripting" and "UI".
 #include "core/Types.h"
 #include "scene/World.h"
 #include "scripting/Script.h"
+#include <functional>
 #include <memory>
 #include <nlohmann/json_fwd.hpp>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -71,6 +85,7 @@ namespace sd {
 
 class AssetWatcher;
 class Audio;
+struct Environment;
 class Input;
 class MeshLibrary;
 class Navigation;
@@ -82,7 +97,9 @@ using Json = nlohmann::ordered_json; // as in scene/Reflection.h
 class ScriptEngine {
 public:
     ScriptEngine(World& world, PhysicsWorld& physics);
-    ~ScriptEngine(); // calls destroy(self) on every live instance
+    // Calls destroy(self) on every live instance; puts the wall clock back if a script
+    // moved it (time.setWallClockOffset).
+    ~ScriptEngine();
     ScriptEngine(const ScriptEngine&) = delete;
     ScriptEngine& operator=(const ScriptEngine&) = delete;
 
@@ -103,10 +120,14 @@ public:
     // Behind the `ui` library (ui.panel{...}, ui.button{...}, ui.find, node:setText, ...);
     // the Scene sets its own UiContext. Without one those calls raise a script error.
     void setUi(UiContext* ui);
+    // Behind the `env` library (env.get / env.set: sky colour, ambient light, fog, sun,
+    // exposure, ...); the Scene sets its own Scene::environment. Without one those calls
+    // raise a script error.
+    void setEnvironment(Environment* environment);
 
     // Longest time one call into a script may take before it is stopped with an
     // error. Default 0.1 s; 0 = no limit (e.g. while stepping through bindings in a
-    // debugger).
+    // debugger). A script's own script.setBudget(seconds) overrides it for its file.
     void setCallBudget(double seconds);
     double callBudget() const;
 
@@ -131,10 +152,19 @@ public:
     // An instance that has not started yet runs start(self) first.
     bool callFunction(Entity e, const std::string& function, const std::string& arg = {});
 
-    // Recompile a script file now (what the watcher does when the file changes).
-    // False if the file is not in use, cannot be read or does not compile; the old
-    // version then keeps running.
+    // Recompile a script file now (what the watcher does when the file changes), and
+    // reload the files that required it. False if the file is not in use, cannot be
+    // read or does not compile; the old version then keeps running.
     bool reload(const std::string& path);
+
+    // --- Lifecycle ---
+    // Calls onQuit(self) on every started instance (the Application does it when the
+    // app is about to close, before Scene::onQuit and the last save requests).
+    void notifyQuit();
+    // What app.quit(exitCode) calls (the Scene sets Application::quit). Without one the
+    // request is only recorded in quitRequest().
+    void setQuitHandler(std::function<void(int exitCode)> handler);
+    std::optional<int> quitRequest() const;
 
     // --- Save games (save/SaveGame.h) ---
     // Calls onSave(self) on every started instance, then returns their data fields:
@@ -144,7 +174,11 @@ public:
     // Script components the world has now, fills the `self` of those named in
     // `state` (marked started, so start(self) is skipped) and calls their
     // onLoad(self). Instances without saved data start normally at the next update.
-    void loadState(const Json& state);
+    // keepInstances (data-only loads, where the world is not rebuilt): the running
+    // instances stay as they are; those named in `state` get the saved fields written
+    // into their `self` (other fields keep their values) and onLoad(self). The others
+    // are left alone (start(self) does not run again).
+    void loadState(const Json& state, bool keepInstances = false);
 
     // --- Introspection ---
     size_t instanceCount() const;
@@ -154,6 +188,8 @@ public:
     bool failed(Entity e) const;
     // The script file is loaded (compiled and returned a table).
     bool loaded(const std::string& path) const;
+    // The file was loaded with require() and its value is cached.
+    bool required(const std::string& path) const;
     // Compiled bytecode of a loaded file, cached until it is reloaded ("" if not loaded).
     const std::string& bytecode(const std::string& path) const;
     // Errors (compile, load and runtime) since this engine was created, and the text

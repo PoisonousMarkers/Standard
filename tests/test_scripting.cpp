@@ -614,7 +614,8 @@ TEST_CASE("scripts are sandboxed") {
     CHECK(f.scripts.run(R"lua(
 assert(io == nil, "no io library")
 assert(os.execute == nil and os.remove == nil and os.rename == nil and os.exit == nil and os.getenv == nil)
-assert(loadstring == nil and load == nil and dofile == nil and loadfile == nil and require == nil)
+assert(loadstring == nil and load == nil and dofile == nil and loadfile == nil)
+assert(not pcall(require, "../outside.luau") and not pcall(require, "/etc/passwd")) -- require stays in the assets folder
 assert(package == nil and debug.getregistry == nil and debug.sethook == nil)
 -- The libraries and the entity API are read-only.
 assert(not pcall(function() string.rep = nil end))

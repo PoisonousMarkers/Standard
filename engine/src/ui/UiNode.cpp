@@ -376,6 +376,30 @@ void UiNode::playClick() {
     if (m_ctx) m_ctx->playSound(style.clickSound, style.soundVolume);
 }
 
+const TextLayout& UiNode::layoutTextCached(std::string_view text, const TextFormat& f, float maxWidth) const {
+    const u32 av = f.font ? f.font->atlasVersion() : 0;
+    const u32 bv = f.bold ? f.bold->atlasVersion() : 0;
+    auto same = [&](const TextCacheEntry& e) {
+        return e.valid && e.maxWidth == maxWidth && e.atlasVersion == av && e.boldAtlasVersion == bv &&
+               e.format.font == f.font && e.format.bold == f.bold && e.format.size == f.size &&
+               e.format.color == f.color && e.format.align == f.align && e.format.lineSpacing == f.lineSpacing &&
+               e.format.rich == f.rich && e.text == text;
+    };
+    for (const TextCacheEntry& e : m_textCache)
+        if (same(e)) return e.layout;
+    TextCacheEntry& e = m_textCache[m_textCacheNext];
+    m_textCacheNext = static_cast<u8>((m_textCacheNext + 1) % 2);
+    e.layout = layoutText(text, f, maxWidth);
+    // layoutText may rasterise new glyphs (bumping the atlas version): key on the version after.
+    e.atlasVersion = f.font ? f.font->atlasVersion() : 0;
+    e.boldAtlasVersion = f.bold ? f.bold->atlasVersion() : 0;
+    e.text.assign(text);
+    e.format = f;
+    e.maxWidth = maxWidth;
+    e.valid = true;
+    return e.layout;
+}
+
 TextFormat UiNode::textFormat(UiContext& ctx, float size) const {
     TextFormat f;
     f.font = style.bold ? ctx.boldFont() : ctx.font();
