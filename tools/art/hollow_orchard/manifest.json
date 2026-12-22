@@ -18,16 +18,17 @@
  },
  "shears": {
   "size_m": [
-   0.117,
-   0.022,
-   0.256
+   0.066,
+   0.02,
+   0.19
   ],
-  "triangles": 3218,
+  "triangles": 1390,
   "materials": [
+   "shear_black",
+   "shear_blade",
    "shear_edge",
    "shear_grip",
-   "shear_iron",
-   "shear_steel"
+   "shear_hook"
   ],
   "group": "tools",
   "note": "Hand pruning shears, forged, red painted grips."
@@ -103,9 +104,9 @@
   "size_m": [
    1.96,
    1.514,
-   1.218
+   1.212
   ],
-  "triangles": 14048,
+  "triangles": 14162,
   "materials": [
    "net_cord",
    "net_stone0",
@@ -181,7 +182,7 @@
    0.258,
    0.348
   ],
-  "triangles": 10188,
+  "triangles": 11340,
   "materials": [
    "apple_gold",
    "apple_green",
@@ -200,11 +201,11 @@
  },
  "terrace_wall": {
   "size_m": [
-   3.275,
-   0.99,
-   0.991
+   3.14,
+   1.045,
+   0.977
   ],
-  "triangles": 12664,
+  "triangles": 11208,
   "materials": [
    "wall_core",
    "wall_moss",
@@ -219,11 +220,11 @@
  },
  "fence_gate": {
   "size_m": [
-   4.733,
-   1.493,
-   0.404
+   4.723,
+   1.488,
+   0.39
   ],
-  "triangles": 2384,
+  "triangles": 2564,
   "materials": [
    "fence_iron",
    "fence_stone0",
@@ -240,11 +241,11 @@
  },
  "keepers_house": {
   "size_m": [
-   6.67,
-   6.006,
-   5.547
+   6.639,
+   5.994,
+   5.538
   ],
-  "triangles": 31100,
+  "triangles": 32830,
   "materials": [
    "house_clay",
    "house_glass",
@@ -266,11 +267,11 @@
  },
  "bee_wall": {
   "size_m": [
-   3.427,
-   1.788,
-   0.889
+   3.41,
+   1.856,
+   0.868
   ],
-  "triangles": 19438,
+  "triangles": 21351,
   "materials": [
    "bee_core",
    "bee_moss",
@@ -339,11 +340,11 @@
  },
  "sluice_gate": {
   "size_m": [
-   2.128,
-   2.715,
-   2.272
+   2.169,
+   2.733,
+   2.271
   ],
-  "triangles": 16044,
+  "triangles": 16404,
   "materials": [
    "sluice_core",
    "sluice_foam",
@@ -383,10 +384,10 @@
  "mabry_grave": {
   "size_m": [
    1.511,
-   1.052,
+   1.071,
    1.184
   ],
-  "triangles": 7422,
+  "triangles": 8136,
   "materials": [
    "grave_cut",
    "grave_grass0",
@@ -406,9 +407,9 @@
   "size_m": [
    0.228,
    0.544,
-   0.56
+   0.553
   ],
-  "triangles": 14450,
+  "triangles": 14455,
   "materials": [
    "hare_ear_in",
    "hare_ear_out",
@@ -421,11 +422,11 @@
  },
  "deer_reveal": {
   "size_m": [
-   0.358,
-   0.953,
-   1.369
+   0.365,
+   0.939,
+   1.264
   ],
-  "triangles": 21218,
+  "triangles": 21086,
   "materials": [
    "deer_ear_in",
    "deer_ear_out",
@@ -442,11 +443,11 @@
  },
  "rook_reveal": {
   "size_m": [
-   0.153,
+   0.16,
    0.337,
    0.492
   ],
-  "triangles": 11867,
+  "triangles": 11083,
   "materials": [
    "mech_cavity",
    "mech_copper",
@@ -464,11 +465,11 @@
  },
  "deer": {
   "size_m": [
-   0.358,
-   0.953,
-   1.369
+   0.367,
+   0.939,
+   1.264
   ],
-  "triangles": 18576,
+  "triangles": 18574,
   "materials": [
    "deer_ear_in",
    "deer_ear_out",
@@ -477,15 +478,15 @@
    "deer_hoof"
   ],
   "group": "animals",
-  "note": "Fallow-type doe, plain warm brown, grazing with her head in the grass and the near foreleg a step forward. ~0.9 m at the withers."
+  "note": "Fallow-type doe, plain warm brown, grazing with her head in the grass and the near foreleg a step forward. ~0.95 m at the croup."
  },
  "fox_reveal": {
   "size_m": [
-   0.232,
-   0.65,
-   1.291
+   0.239,
+   0.655,
+   1.338
   ],
-  "triangles": 20184,
+  "triangles": 18623,
   "materials": [
    "fox_ear_in",
    "fox_ear_out",
@@ -502,11 +503,11 @@
  },
  "songbird": {
   "size_m": [
-   0.065,
-   0.116,
+   0.068,
+   0.117,
    0.179
   ],
-  "triangles": 4889,
+  "triangles": 5407,
   "materials": [
    "songbird_beak",
    "songbird_eye",
@@ -521,9 +522,9 @@
   "size_m": [
    0.228,
    0.544,
-   0.56
+   0.553
   ],
-  "triangles": 14902,
+  "triangles": 14907,
   "materials": [
    "hare_ear_in",
    "hare_ear_out",
@@ -537,11 +538,11 @@
  },
  "rook": {
   "size_m": [
-   0.153,
+   0.161,
    0.337,
    0.492
   ],
-  "triangles": 9267,
+  "triangles": 8390,
   "materials": [
    "rook_beak",
    "rook_eye",
@@ -554,11 +555,11 @@
  },
  "deer_tell": {
   "size_m": [
-   0.358,
-   0.953,
-   1.369
+   0.367,
+   0.939,
+   1.264
   ],
-  "triangles": 19028,
+  "triangles": 19026,
   "materials": [
    "deer_ear_in",
    "deer_ear_out",
@@ -572,11 +573,11 @@
  },
  "fox": {
   "size_m": [
-   0.222,
-   0.65,
-   1.291
+   0.243,
+   0.655,
+   1.317
   ],
-  "triangles": 18514,
+  "triangles": 17607,
   "materials": [
    "fox_ear_in",
    "fox_ear_out",
@@ -588,11 +589,11 @@
  },
  "fox_tell": {
   "size_m": [
-   0.222,
-   0.65,
-   1.291
+   0.243,
+   0.655,
+   1.317
   ],
-  "triangles": 18966,
+  "triangles": 18059,
   "materials": [
    "fox_ear_in",
    "fox_ear_out",
@@ -605,11 +606,11 @@
  },
  "hare_reveal": {
   "size_m": [
-   0.234,
+   0.233,
    0.544,
-   0.56
+   0.553
   ],
-  "triangles": 16610,
+  "triangles": 16651,
   "materials": [
    "hare_ear_in",
    "hare_ear_out",
@@ -627,11 +628,11 @@
  },
  "rook_tell": {
   "size_m": [
-   0.153,
+   0.158,
    0.337,
    0.492
   ],
-  "triangles": 9719,
+  "triangles": 8894,
   "materials": [
    "rook_beak",
    "rook_eye",
@@ -645,11 +646,11 @@
  },
  "songbird_tell": {
   "size_m": [
-   0.065,
-   0.116,
+   0.068,
+   0.117,
    0.179
   ],
-  "triangles": 5341,
+  "triangles": 5859,
   "materials": [
    "songbird_beak",
    "songbird_eye",
@@ -699,11 +700,11 @@
  },
  "burr": {
   "size_m": [
-   0.646,
-   0.918,
-   1.016
+   0.657,
+   0.933,
+   1.003
   ],
-  "triangles": 21958,
+  "triangles": 27220,
   "materials": [
    "burr_ear",
    "burr_eye",
@@ -715,11 +716,11 @@
  },
  "burr_stand": {
   "size_m": [
-   0.346,
-   0.965,
-   1.183
+   0.341,
+   0.991,
+   1.156
   ],
-  "triangles": 23368,
+  "triangles": 28690,
   "materials": [
    "burr_ear",
    "burr_eye",
@@ -731,11 +732,11 @@
  },
  "burr_lie": {
   "size_m": [
-   0.618,
-   0.428,
-   1.19
+   0.636,
+   0.427,
+   1.123
   ],
-  "triangles": 22483,
+  "triangles": 23366,
   "materials": [
    "burr_ear",
    "burr_eye",
@@ -747,11 +748,11 @@
  },
  "burr_rigged": {
   "size_m": [
-   0.346,
-   0.965,
-   1.183
+   0.341,
+   0.991,
+   1.156
   ],
-  "triangles": 23368,
+  "triangles": 28690,
   "materials": [
    "burr_ear",
    "burr_eye",
@@ -759,7 +760,7 @@
    "burr_nose"
   ],
   "group": "animals",
-  "note": "Burr, rigged (26 joints, 4 weights). Clips at 30 fps: walk 1.0 s (0.65 m/s), trot 0.6 s (1.55 m/s), sit 1.0 s, lie 1.5 s, idle 2.0 s.",
+  "note": "Burr standing, skinned to a 26-joint armature (rig_burr.py). Clips at 30 fps, in place: walk 1.0 s loop (0.65 m/s), trot 0.6 s loop (1.55 m/s), sit 1.0 s and lie 1.5 s (transitions ending in a held pose), idle 2.0 s loop.",
   "clips": {
    "walk": [
     1.0,
@@ -790,42 +791,41 @@
  },
  "apple_tree_spring": {
   "size_m": [
-   4.584,
-   4.449,
-   4.662
+   4.575,
+   4.411,
+   4.547
   ],
-  "triangles": 82500,
+  "triangles": 88386,
   "materials": [
+   "apple_spring_blossom",
    "apple_spring_leaf",
    "bark",
-   "blossom_eye",
-   "blossom_pink",
-   "blossom_white"
+   "twig"
   ],
   "group": "trees",
   "note": "Apple tree in blossom, ~4.5 m."
  },
  "leaf_cluster_summer": {
   "size_m": [
-   0.702,
-   0.875,
-   0.837
+   0.829,
+   1.01,
+   0.893
   ],
-  "triangles": 836,
+  "triangles": 3068,
   "materials": [
    "cluster_summer_leaf",
-   "twig_bark"
+   "twig"
   ],
   "group": "trees",
   "note": "Game piece: leaf cluster."
  },
  "crooked_seedling": {
   "size_m": [
-   0.262,
-   0.454,
+   0.28,
+   0.447,
    0.2
   ],
-  "triangles": 590,
+  "triangles": 702,
   "materials": [
    "pebble",
    "seedling_bark",
@@ -837,76 +837,77 @@
  },
  "apple_tree_summer": {
   "size_m": [
-   4.141,
-   4.449,
-   4.383
+   4.572,
+   4.399,
+   4.418
   ],
-  "triangles": 71412,
+  "triangles": 66134,
   "materials": [
    "apple_blush",
    "apple_red",
    "apple_stem",
    "apple_summer_leaf",
-   "bark"
+   "bark",
+   "twig"
   ],
   "group": "trees",
   "note": "Apple tree fruiting, summer."
  },
  "leaf_cluster_spring": {
   "size_m": [
-   0.926,
-   0.875,
-   0.902
+   0.948,
+   1.054,
+   0.974
   ],
-  "triangles": 2726,
+  "triangles": 4915,
   "materials": [
-   "blossom_eye",
-   "blossom_pink",
-   "blossom_white",
    "cluster_spring_leaf",
-   "twig_bark"
+   "leaf_cluster_spring_blossom",
+   "twig"
   ],
   "group": "trees",
   "note": "Game piece: leaf cluster with blossom."
  },
  "apple_tree_autumn": {
   "size_m": [
-   4.104,
-   4.449,
-   4.105
+   4.35,
+   4.351,
+   4.487
   ],
-  "triangles": 53412,
+  "triangles": 47766,
   "materials": [
    "apple_autumn_leaf",
    "apple_blush",
    "apple_red",
    "apple_stem",
-   "bark"
+   "bark",
+   "twig"
   ],
   "group": "trees",
   "note": "Autumn colour and windfalls."
  },
  "apple_tree_winter": {
   "size_m": [
-   3.182,
-   3.885,
-   3.326
+   3.504,
+   4.016,
+   3.356
   ],
-  "triangles": 19824,
+  "triangles": 17274,
   "materials": [
    "bark",
-   "snow"
+   "snow",
+   "twig"
   ],
   "group": "trees",
   "note": "Bare winter tree with snow."
  },
  "apple_tree_tell": {
   "size_m": [
-   4.141,
-   4.449,
-   4.383
+   3.944,
+   4.355,
+   4.413
   ],
-  "triangles": 73300,
+  "triangles": 61828,
   "materials": [
    "apple_blush",
    "apple_red",
@@ -916,68 +917,70 @@
    "bark_limb",
    "tell_fibre",
    "tell_resin",
-   "tell_seam"
+   "tell_seam",
+   "twig"
   ],
   "group": "trees",
   "note": "Hint: a snapped limb shows pale fibre and amber resin; a too-straight bark seam."
  },
  "old_grove_apple": {
   "size_m": [
-   9.544,
-   7.975,
-   8.009
+   9.286,
+   8.238,
+   8.789
   ],
-  "triangles": 104230,
+  "triangles": 94390,
   "materials": [
+   "apple_spring_old_blossom",
    "apple_spring_old_leaf",
    "bark",
-   "blossom_eye",
-   "blossom_pink",
-   "blossom_white"
+   "twig"
   ],
   "group": "trees",
   "note": "The Old Grove apple: enormous, old, and too perfect (symmetric)."
  },
  "sapling": {
   "size_m": [
-   1.019,
-   1.804,
-   0.879
+   0.713,
+   1.621,
+   0.638
   ],
-  "triangles": 6562,
+  "triangles": 8758,
   "materials": [
    "sapling_bark",
    "sapling_leaf",
    "soil",
    "stake",
-   "tie"
+   "tie",
+   "twig"
   ],
   "group": "trees",
   "note": "Young staked apple whip in a soil ring."
  },
  "pear_tree": {
   "size_m": [
-   1.878,
-   5.062,
-   2.013
+   2.85,
+   4.891,
+   2.766
   ],
-  "triangles": 71392,
+  "triangles": 57526,
   "materials": [
    "apple_stem",
    "pear_bark",
    "pear_fruit",
-   "pear_leaf"
+   "pear_leaf",
+   "twig"
   ],
   "group": "trees",
   "note": "Upright pear tree with fruit."
  },
  "apple_trunk": {
   "size_m": [
-   2.499,
-   2.845,
-   1.912
+   2.429,
+   2.855,
+   1.872
   ],
-  "triangles": 4980,
+  "triangles": 7000,
   "materials": [
    "bark"
   ],
@@ -986,14 +989,14 @@
  },
  "leaf_cluster_autumn": {
   "size_m": [
-   0.702,
-   0.875,
-   0.837
+   0.863,
+   0.93,
+   0.798
   ],
-  "triangles": 836,
+  "triangles": 2652,
   "materials": [
    "cluster_autumn_leaf",
-   "twig_bark"
+   "twig"
   ],
   "group": "trees",
   "note": "Game piece: leaf cluster."
@@ -1030,88 +1033,69 @@
  },
  "blossom": {
   "size_m": [
-   0.176,
-   0.013,
+   0.174,
+   0.043,
    0.179
   ],
-  "triangles": 45,
+  "triangles": 133,
   "materials": [
-   "blossom_eye",
-   "blossom_pink",
-   "blossom_white"
+   "blossom_blossom"
   ],
   "group": "trees",
-  "note": "Game piece: one five-petal blossom, 0.18 m across (stylised, sized to match the leaf cards)."
+  "note": "Game piece: one cupped five-petal blossom, white blushed with pink, gold-tipped stamens."
  },
  "blossom_spray": {
   "size_m": [
-   0.263,
-   0.075,
-   0.3
+   0.287,
+   0.222,
+   0.284
   ],
-  "triangles": 225,
+  "triangles": 899,
   "materials": [
-   "blossom_eye",
-   "blossom_pink",
-   "blossom_white"
+   "blossom_spray_blossom",
+   "blossom_spray_leaf"
   ],
   "group": "trees",
-  "note": "Game piece: a spray of five blossoms, for branch tips in spring."
+  "note": "Game piece: a truss of five blossoms with buds and leaves, for branch tips in spring."
  },
  "glove_can": {
   "size_m": [
-   0.115,
-   0.124,
-   0.222
+   0.126,
+   0.117,
+   0.234
   ],
-  "triangles": 6220,
+  "triangles": 8999,
   "materials": [
-   "glove_cloth",
-   "glove_cuff",
-   "glove_leather",
-   "glove_seam"
+   "glove_cloth"
   ],
   "group": "hands",
-  "note": "First-person right glove closed round a handle (watering can). Wrist at origin, fingers toward -Z; handle axis runs up (+Y) through (-0.032, 0, -0.100).",
-  "grip": {
-   "point": [
-    -0.032,
-    0.0,
-    -0.1
-   ],
-   "axis": [
-    0,
-    1,
-    0
-   ]
-  }
+  "note": "First-person right glove closed round a handle (watering can). Wrist at origin, fingers toward -Z; handle axis runs up (+Y) through (-0.032, 0, -0.100)."
  },
  "glove_shears": {
   "size_m": [
-   0.108,
-   0.122,
-   0.229
+   0.145,
+   0.156,
+   0.252
   ],
-  "triangles": 5772,
+  "triangles": 9000,
   "materials": [
-   "glove_cloth",
-   "glove_cuff",
-   "glove_leather",
-   "glove_seam"
+   "glove_cloth"
   ],
   "group": "hands",
-  "note": "First-person right glove for the shears: fingers round the lower handle, thumb along the upper. Wrist at origin, fingers toward -Z.",
-  "grip": {
-   "point": [
-    -0.032,
-    0.0,
-    -0.1
-   ],
-   "axis": [
-    0,
-    1,
-    0
-   ]
-  }
+  "note": "First-person right glove for the shears: thumb across the front of the handles, fingers round behind them. Wrist at origin, fingers toward -Z."
+ },
+ "arm_sleeve": {
+  "size_m": [
+   0.119,
+   0.135,
+   0.671
+  ],
+  "triangles": 2086,
+  "materials": [
+   "forearm_skin",
+   "sleeve_linen"
+  ],
+  "group": "hands",
+  "note": "Bare forearm in a rolled shirt sleeve, for both gloves. Wrist at origin, elbow toward +Z, 0.65 m; starts inside the glove's cuff."
  }
 }

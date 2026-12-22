@@ -7,6 +7,7 @@ import random
 
 import bmesh
 from mathutils import Matrix, Vector, noise
+from mathutils.bvhtree import BVHTree
 
 import common as K
 import paint
@@ -14,11 +15,16 @@ from common import P
 
 # Every prop here is a real, hand-made thing, so its paint keeps loose, visible brush strokes (board 07).
 # A builder calls brush(scale) first: scale is the dab frequency in 1/metres (small tools ~30, a house ~5).
-BRUSH = {"scale": 9.0, "amt": 0.38, "dabs": 0.22}
+BRUSH = {"scale": 9.0, "amt": 0.38, "dabs": 0.22, "soft": False}
 
 
-def brush(scale, amt=0.38, dabs=0.22):
-    BRUSH.update(scale=scale, amt=amt, dabs=dabs)
+def brush(scale, amt=0.38, dabs=0.22, soft=False):
+    BRUSH.update(scale=scale, amt=amt, dabs=dabs, soft=soft)
+
+
+def soft_brush(scale, dabs=0.3):
+    """The storybook brush: broad flat patches with soft edges (scale = patches per metre), no speckle."""
+    brush(scale, 0.0, dabs, soft=True)
 
 
 def recipe(m, layers=(), dabs=None, **kw):
@@ -28,7 +34,12 @@ def recipe(m, layers=(), dabs=None, **kw):
     kw.setdefault("strokes", BRUSH["amt"])
     d = BRUSH["dabs"] if dabs is None else dabs
     layers = list(layers)
-    if d and not kw.get("even"):
+    if BRUSH["soft"]:
+        if d and not kw.get("even"):
+            sd = sum(map(ord, m.name)) % 17
+            layers += [("#fbe3b8", ("br", ss, 0.54, 0.64, (1, 1, 0.8), sd), d * 0.5),
+                       ("#3b3248", ("br", ss, 0.46, 0.36, (1, 1, 0.8), sd), d * 0.7)]
+    elif d and not kw.get("even"):
         sd = sum(map(ord, m.name)) % 17
         layers += [
             ("#f6dfb4", ("hx_cell", ss * 2.6, 0.7, 0.71, (1, 0.8, 0.55), sd), d * 0.9),
@@ -45,7 +56,13 @@ def _patch_paint():
         ("hx_edge", scale, width, stretch, seed)   1 along voronoi cell borders (mortar lines)
         ("hx_cell", scale, a, b, stretch, seed)    per-cell random value thresholded a..b (stone tints)
         ("hx_mnoise", scale, a, b, stretch, seed)  noise mirrored in x (exactly symmetric stains)
-        ("hx_lat", s, width)                        diamond lattice lines (netting)"""
+        ("hx_lat", s, width)                        diamond lattice lines (netting)
+        ("br", scale, a, b, stretch, seed, warp)   soft-edged brush patches, different on every loose piece
+        ("mbr", scale, a, b, stretch, seed, warp)  the same, mirrored in x and continuous
+        ("fn", (x, y, z), a, b)                     which way the flat facet faces (dot with a direction)
+        ("edge", radius, a, b)                      worn edges
+        ("gap", distance, a, b)                     openness, 1 = open: a > b picks the joints
+        ("isl", a, b)                               one random value for each loose piece (each stone, board)"""
     if getattr(paint.G, "_hx", False):
         return
     orig = paint.G.mask
@@ -58,6 +75,16 @@ def _patch_paint():
         self.l.new(self.scaled_coords(stretch, False, (seed * 3.17 + 0.013, seed * 1.3, seed * 7.1)),
                    vo.inputs["Vector"])
         return vo
+
+    def cache(self):
+        if not hasattr(self, "_hxc"):
+            self._hxc = {}
+        return self._hxc
+
+    def island(self):
+        if not hasattr(self, "_isl"):
+            self._isl = self.n.new("ShaderNodeNewGeometry").outputs["Random Per Island"]
+        return self._isl
 
     def mask(self, m):
         k = m[0]
@@ -77,6 +104,89 @@ def _patch_paint():
             stretch = m[4] if len(m) > 4 else (1, 1, 1)
             seed = m[5] if len(m) > 5 else 0
             return self.ramp(self.noise(m[1], stretch, seed, mirror=True), m[2], m[3])
+        if k == "brd":          # distance from the middle of each "br" patch: the shadow between leaf dabs
+            mask(self, ("br", m[1], 0.0, 1.0, m[4], m[5]))
+            seed = m[5] // 3
+            return self.ramp(cache(self)["dist", m[1], m[4], seed], m[2], m[3])
+        if k in ("br", "mbr"):
+            stretch = m[4] if len(m) > 4 else (1, 1, 1)
+            seed = m[5] if len(m) > 5 else 0
+            warp = m[6] if len(m) > 6 else 0.28
+            chan, seed = seed % 3, seed // 3            # one pattern gives three independent sets of patches
+            key = (k, m[1], stretch, seed, warp)
+            if key in cache(self):
+                return self.ramp(cache(self)[key].outputs[chan], m[2], m[3])
+            vec = self.scaled_coords(tuple(m[1] * q for q in stretch), k == "mbr", (seed * 3.17 + 0.013, seed * 1.3, seed * 7.1))
+            if k == "br":
+                sh = self.n.new("ShaderNodeVectorMath")
+                sh.operation = "ADD"
+                self.l.new(vec, sh.inputs[0])
+                self.l.new(self.math("MULTIPLY", island(self), 97.3), sh.inputs[1])
+                vec = sh.outputs[0]
+            nz = self.n.new("ShaderNodeTexNoise")       # ragged, hand-made edges
+            nz.inputs["Scale"].default_value = 2.6
+            nz.inputs["Detail"].default_value = 1.0
+            self.l.new(vec, nz.inputs["Vector"])
+            c = self.n.new("ShaderNodeVectorMath")
+            c.operation = "SUBTRACT"
+            self.l.new(nz.outputs["Color"], c.inputs[0])
+            c.inputs[1].default_value = (0.5, 0.5, 0.5)
+            sc = self.n.new("ShaderNodeVectorMath")
+            sc.operation = "SCALE"
+            self.l.new(c.outputs[0], sc.inputs[0])
+            sc.inputs["Scale"].default_value = warp * 3.0
+            ad = self.n.new("ShaderNodeVectorMath")
+            ad.operation = "ADD"
+            self.l.new(vec, ad.inputs[0])
+            self.l.new(sc.outputs[0], ad.inputs[1])
+            wn = self.n.new("ShaderNodeTexWhiteNoise")  # every bake sample lands a little off: a soft brush edge
+            wn.noise_dimensions = "3D"
+            big = self.n.new("ShaderNodeVectorMath")
+            big.operation = "SCALE"
+            self.l.new(self.tc.outputs["Object"], big.inputs[0])
+            big.inputs["Scale"].default_value = 9173.0
+            self.l.new(big.outputs[0], wn.inputs["Vector"])
+            c2 = self.n.new("ShaderNodeVectorMath")
+            c2.operation = "MULTIPLY_ADD"
+            self.l.new(wn.outputs["Color"], c2.inputs[0])
+            c2.inputs[1].default_value = (0.24, 0.24, 0.24)
+            self.l.new(ad.outputs[0], c2.inputs[2])
+            ad = c2
+            vo = self.n.new("ShaderNodeTexVoronoi")
+            vo.feature = "F1"
+            vo.inputs["Scale"].default_value = 1.0
+            self.l.new(ad.outputs[0], vo.inputs["Vector"])
+            sep = self.n.new("ShaderNodeSeparateColor")
+            self.l.new(vo.outputs["Color"], sep.inputs[0])
+            cache(self)[key] = sep
+            cache(self)["dist", m[1], stretch, seed] = vo.outputs["Distance"]
+            return self.ramp(sep.outputs[chan], m[2], m[3])
+        if k == "isl":
+            return self.ramp(island(self), m[1], m[2])
+        if k == "fn":
+            g = self.n.new("ShaderNodeNewGeometry")
+            d = self.n.new("ShaderNodeVectorMath")
+            d.operation = "DOT_PRODUCT"
+            self.l.new(g.outputs["True Normal"], d.inputs[0])
+            d.inputs[1].default_value = Vector(m[1]).normalized()
+            return self.ramp(d.outputs["Value"], m[2], m[3])
+        if k == "edge":
+            g = self.n.new("ShaderNodeNewGeometry")
+            bv = self.n.new("ShaderNodeBevel")
+            bv.samples = 2
+            bv.inputs["Radius"].default_value = m[1]
+            d = self.n.new("ShaderNodeVectorMath")
+            d.operation = "DOT_PRODUCT"
+            self.l.new(g.outputs["Normal"], d.inputs[0])
+            self.l.new(bv.outputs[0], d.inputs[1])
+            return self.ramp(self.math("SUBTRACT", 1.0, d.outputs["Value"]), m[2], m[3])
+        if k == "gap":
+            ao = cache(self).get(("ao", m[1]))
+            if ao is None:
+                ao = cache(self)["ao", m[1]] = self.n.new("ShaderNodeAmbientOcclusion")
+                ao.samples = 4
+                ao.inputs["Distance"].default_value = m[1]
+            return self.ramp(ao.outputs["AO"], m[2], m[3])
         if k == "hx_lat":
             s, w = m[1], m[2]
             Pp = self.pos.outputs
@@ -112,123 +222,138 @@ def _stretch(axis, k=0.1):
 
 def wood(name, hexc="#8f6b44", axis="z", n=3, s=30.0, grime=None, weather=0.0, seed=0, moss=0.0, wear=0.3,
          rough=0.85):
-    """n tone variants of a painted wood, grain streaks along `axis`. s = streaks per metre across the grain.
-    grime=(z0, z1): dirt fading out between z0 and z1. weather: silver-grey sun bleaching. moss: green on tops."""
-    st = _stretch(axis, 0.07)
-    s = s * 2.0
+    """n tone variants of the mockup's timber: warm brown, long soft brush strokes along `axis`, golden where the light
+    lands, dark cracks. s = strokes per metre across the grain. grime=(z0, z1): dirt fading out between z0 and z1.
+    weather: silver-grey sun bleaching. moss: green on tops."""
+    st, lng = _stretch(axis, 0.09), _stretch(axis, 0.035)
     out = []
     for i in range(n):
-        f = 1.0 + (i - (n - 1) / 2) * 0.13
-        m = K.mat(f"{name}_{axis}{i}", shade(hexc, f, warm=0.03 * (i % 2)), rough=rough)
+        f = 0.94 + (i - (n - 1) / 2) * 0.1
+        c = shade(hexc, f, warm=0.04)
+        m = K.mat(f"{name}_{axis}{i}", c, rough=rough)
+        A = lambda ch, a, b: ("br", s * 0.8, a, b, st, 3 * (seed + i) + ch, 0.12)
+        B = lambda ch, a, b: ("br", s * 1.9, a, b, st, 3 * (seed + i) + ch, 0.12)
         layers = [
-            (shade(hexc, 0.55), ("noise", s, 0.5, 0.62, st, seed + i * 3), 0.75),
-            (shade(hexc, 1.3), ("noise", s * 1.7, 0.54, 0.66, st, seed + i * 3 + 5), 0.5),
-            (shade(hexc, 0.42), ("noise", s * 3.5, 0.6, 0.7, st, seed + i + 11), 0.55),
+            (shade(c, 0.8, 0.03), ("isl", 0.36, 0.3), 0.6), (shade(c, 1.16), ("isl", 0.7, 0.76), 0.6),       # board by board
+            (shade(c, 0.66, 0.05), A(0, 0.42, 0.34), 0.75),
+            (shade(c, 1.28, 0.04), A(1, 0.6, 0.68), 0.65),
+            (shade(c, 0.6, 0.03), B(0, 0.24, 0.18), 0.6),
+            (shade(c, 1.45, 0.03), B(1, 0.78, 0.84), 0.5),
         ]
         if weather:
-            layers.append(("#a39d90", ("mul", ("noise", s * 0.12, 0.4, 0.62, (1, 1, 1), seed + 9),
-                                       ("noise", s * 0.8, 0.35, 0.6, st, seed + 13)), weather))
-            layers.append(("#b9b3a4", ("mul", ("nz", 0.5, 1.0), ("noise", s * 0.6, 0.4, 0.6, st, 4)),
-                           weather * 0.8))
-        if wear:
-            layers.append((shade(hexc, 1.45), ("nz", 0.7, 1.0), wear))
+            layers.append(("#988d7c", ("mul", A(2, 0.42, 0.56), ("fn", (0.2, -0.2, 1), -0.4, 0.5)), weather * 0.7))
+        layers += [
+            (shade(c, 0.55, 0.0), ("fn", (0, 0, 1), -0.35, -0.8), 0.5),
+            ("#c99650", ("mul", ("fn", (0.75, -0.25, 0.65), 0.3, 0.75), A(0, 0.2, 0.36)), 0.35 + wear * 0.6),    # the sunny side
+            ("#e8c07a", ("mul", ("fn", (0.75, -0.25, 0.65), 0.4, 0.8), B(2, 0.66, 0.74)), 0.5),
+            ("#d9ae6c", ("mul", ("edge", 0.35 / s, 0.03, 0.12), A(1, 0.25, 0.4)), 0.3 + wear * 0.5),
+            ("#2f2018", ("mul", ("hx_edge", s * 0.55, 0.03, lng, seed + i + 5), A(2, 0.5, 0.42)), 0.85),       # drying cracks
+        ]
         if moss:
-            layers.append(("#7d8a4e", ("mul", ("nz", 0.4, 0.95), ("noise", s * 0.3, 0.5, 0.6, (1, 1, 1), seed + 2)),
-                           moss))
+            layers.append(("#7d7a2c", ("mul", ("nz", 0.4, 0.95), ("br", s * 0.4, 0.5, 0.6, (1, 1, 1), 3 * seed + 2)), moss))
         if grime:
-            layers.append(("#3f3427", ("mul", ("z", grime[1], grime[0]), ("noise", s * 0.5, 0.3, 0.6, (1, 1, 1), 1)),
-                           0.65))
-        # brush marks follow the grain: long flat dabs of lighter and darker paint
-        ss = BRUSH["scale"] * 1.6
-        dst = _stretch(axis, 0.2)
-        d = BRUSH["dabs"]
-        layers += [(shade(hexc, 1.42, 0.03), ("hx_cell", ss * 3.2, 0.7, 0.71, dst, seed + i), d * 1.3),
-                   (shade(hexc, 0.56, -0.04), ("hx_cell", ss * 3.2, 0.3, 0.29, dst, seed + i), d * 1.4),
-                   ("#f2dcb0", ("hx_cell", ss * 5.5, 0.88, 0.89, dst, seed + i + 4), d * 0.8)]
-        recipe(m, layers, var=0.12, scale=s * 0.1, streak=st, grain=0.16, grain_scale=s * 2.2, dabs=0,
-               stroke_scale=ss)
+            layers.append(("#3f3022", ("mul", ("z", grime[1], grime[0]), A(1, 0.1, 0.6)), 0.65))
+        recipe(m, layers, var=0.06, scale=s * 0.1, streak=st, grain=0.05, grain_scale=s * 2.2, dabs=0, lift=0.08, strokes=0.0, ao=0.65)
         out.append(m)
     return out
 
 
-def iron(name, hexc="#4b4f52", s=30.0, rust=0.5, rough=0.55, metal=0.55, seed=0, grime=None):
-    m = K.mat(name, hexc, rough=rough, metal=metal)
+def _metal(m, c, s, rust, seed, streak, bright, grime=None, rust_c="#5e4331", edge=0.5):
+    """Hand-painted metal: a few broad soft patches, worn bright along the edges, rust in small islands."""
+    A = lambda ch, a, b: ("br", s * 0.55, a, b, streak, 3 * seed + ch)
+    B = lambda ch, a, b: ("br", s * 1.2, a, b, streak, 3 * seed + ch)
     layers = [
-        ("#8c5230", ("noise", s, 0.52, 0.68, (1, 1, 1), seed + 1), rust),
-        ("#b0703f", ("noise", s * 2.5, 0.6, 0.7, (1, 1, 1), seed + 4), rust * 0.6),
-        (shade(hexc, 0.55), ("noise", s * 4, 0.56, 0.7, (1, 1, 1), seed + 2), 0.5),
-        (shade(hexc, 1.7), ("nz", 0.65, 1.0), 0.3),
+        (shade(c, 0.68, -0.03), A(0, 0.42, 0.32), 0.5),
+        (shade(c, 1.2, 0.03), A(1, 0.6, 0.7), 0.5),
+        (shade(c, 1.45, 0.05), ("fn", (0.3, -0.2, 1), 0.35, 0.9), 0.4),
+        (shade(c, 0.6, -0.04), ("fn", (0, 0, 1), -0.3, -0.8), 0.5),
+        (shade(c, 1.5, 0.04), B(1, 0.82, 0.88), 0.45),
+        (rust_c, ("mul", A(2, 0.62, 0.7), B(0, 0.3, 0.42)), min(1.0, rust * 1.1)),
+        (shade(rust_c, 1.25), ("mul", A(2, 0.7, 0.76), B(2, 0.6, 0.68)), min(1.0, rust)),
+        (bright, ("mul", ("edge", 0.2 / s, 0.03, 0.12), B(0, 0.2, 0.3)), edge),
     ]
     if grime:
         layers.append(("#3a2f25", ("z", grime[1], grime[0]), 0.6))
-    recipe(m, layers, var=0.12, scale=s * 0.3, grain=0.1, grain_scale=s * 5, dabs=BRUSH["dabs"] * 0.5, strokes=BRUSH["amt"] * 0.6,
-           stroke_scale=BRUSH["scale"] * 1.6)
+    recipe(m, layers, var=0.05, scale=s * 0.2, grain=0.03, grain_scale=s * 5, dabs=0, strokes=0.0, lift=0.08)
     return m
 
 
-def steel(name, hexc="#aab0b1", s=60.0, rust=0.25, seed=0, streak=(1, 1, 1)):
-    m = K.mat(name, hexc, rough=0.38, metal=0.6)
-    recipe(m, [
-        ("#7a8286", ("noise", s, 0.48, 0.62, streak, seed + 1), 0.6),
-        ("#dfe3e2", ("noise", s * 2, 0.56, 0.68, streak, seed + 3), 0.55),
-        ("#8a5a3a", ("noise", s * 0.8, 0.62, 0.72, (1, 1, 1), seed + 6), rust),
-        ("#4a4f52", ("noise", s * 5, 0.62, 0.72, (1, 1, 1), seed + 8), 0.35),
-    ], var=0.1, scale=s * 0.3, streak=streak, grain=0.08, grain_scale=s * 5, dabs=BRUSH["dabs"] * 0.5, strokes=BRUSH["amt"] * 0.6,
-        stroke_scale=BRUSH["scale"] * 1.6)
-    return m
+def iron(name, hexc="#4b4f52", s=30.0, rust=0.5, rough=0.55, metal=0.55, seed=0, grime=None):
+    return _metal(K.mat(name, hexc, rough=rough, metal=metal), hexc, s, rust, seed, (1, 1, 1), "#8d9294", grime)
+
+
+def steel(name, hexc="#a3a8a6", s=60.0, rust=0.25, seed=0, streak=(1, 1, 1)):
+    return _metal(K.mat(name, hexc, rough=0.38, metal=0.6), hexc, s * 0.6, rust, seed, streak, "#ece8da", rust_c="#6e4f3a", edge=0.7)
 
 
 def brass(name="brass", s=60.0):
-    m = K.mat(name, "#b98b3e", rough=0.4, metal=0.7)
-    recipe(m, [("#7b5a26", ("noise", s, 0.5, 0.64, (1, 1, 1), 2), 0.6),
-               ("#e3c47a", ("nz", 0.55, 1.0), 0.4),
-               ("#6f7f5e", ("noise", s * 2, 0.64, 0.72, (1, 1, 1), 5), 0.4)],
-           var=0.1, scale=s * 0.3, grain=0.08, grain_scale=s * 4)
-    return m
+    return _metal(K.mat(name, "#b98b3e", rough=0.4, metal=0.7), "#b08439", s * 0.6, 0.35, 2, (1, 1, 1), "#f0d28a", rust_c="#6c5a2c", edge=0.7)
 
 
-def stone_mats(name, hexc="#9c968e", n=4, s=10.0, moss=0.5, lichen=0.4, grime=None, seed=0, mirror=False):
-    """n tone variants of a painted grey field stone: mottling, cool and warm colour drifts, pale and
-    yellow-green lichen blotches, moss on the top surfaces, damp at the base."""
-    tints = [(1.0, 0.0), (0.84, -0.02), (1.13, 0.02), (0.93, 0.05), (1.05, -0.03), (0.78, 0.01)]
-    nk = "hx_mnoise" if mirror else "noise"
+def stone_mats(name, hexc="#7b6d5f", n=4, s=10.0, moss=0.5, lichen=0.4, grime=None, seed=0, mirror=False, lit=1.0, wash=False):
+    """n tone variants of the mockup's field stone. Broad soft patches of brown, violet-grey and ochre on the sides;
+    tan and cream on the planes that face the sky; near black in the joints. s = patches per metre. wash: for big dressed faces, thin soft washes in place of patches."""
+    tints = [(1.0, 0.0), (0.88, -0.03), (1.1, 0.02), (0.94, 0.06), (1.04, -0.05), (0.82, 0.03)]
+    br = "mbr" if mirror else "br"
+    up = (0, 0, 1) if mirror else (0.28, -0.16, 1.0)      # the sun comes a little from one side
     out = []
     for i in range(n):
         f, w = tints[i % len(tints)]
         c = shade(hexc, f, warm=w)
-        m = K.mat(f"{name}{i}", c, rough=0.93)
-        layers = [
-            (shade(c, 0.7), (nk, s, 0.5, 0.64, (1, 1, 1), seed + i), 0.6),
-            (shade(c, 1.24), (nk, s * 2.2, 0.55, 0.68, (1, 1, 2), seed + i + 3), 0.5),
-            ("#6d6a7c", (nk, s * 0.45, 0.5, 0.66, (1, 1, 1), seed + i + 21), 0.3),
-            ("#a39478", (nk, s * 0.4, 0.52, 0.68, (1, 1, 1), seed + i + 31), 0.3),
-            ("#d2cfba", ("mul", (nk, s * 0.7, 0.57, 0.62, (1, 1, 1), seed + 7), (nk, s * 5, 0.38, 0.5, (1, 1, 1), 2)),
-             lichen),
-            ("#b9ad4c", ("mul", (nk, s * 0.6, 0.6, 0.65, (1, 1, 1), seed + 12), (nk, s * 6, 0.4, 0.5, (1, 1, 1), 4)),
-             lichen * 0.9),
-            (shade(c, 1.3), ("nz", 0.55, 1.0), 0.4),
+        m = K.mat(f"{name}{i}", c, rough=0.95)
+        layers = []
+        if not mirror:
+            layers += [(shade(hexc, 0.78, 0.07), ("isl", 0.36, 0.3), 0.55), (shade(hexc, 1.16, -0.03), ("isl", 0.7, 0.76), 0.6)]
+        A = lambda ch, a, b: (br, s, a, b, (1, 1, 1.2), 3 * (seed + i) + ch)             # broad patches
+        B = lambda ch, a, b: (br, s * 2.1, a, b, (1, 1, 1.2), 3 * (seed + i) + ch)       # smaller ones over them
+        if wash:
+            nk = "hx_mnoise" if mirror else "noise"
+
+            def soft(k, sd, a, b):
+                mid, w = 0.5 + ((a + b) / 2 - 0.5) * 0.42, 0.075 if b > a else -0.075
+                return (nk, k, mid - w, mid + w, (1, 1, 1.3), sd)
+            A = lambda ch, a, b: soft(s * 0.55, 3 * (seed + i) + ch, a, b)
+            B = lambda ch, a, b: soft(s * 1.5, 3 * (seed + i) + ch + 31, a, b)
+        layers += [
+            (shade(c, 0.72, 0.05), A(0, 0.42, 0.36), 0.8),
+            ("#7a727c", A(1, 0.58, 0.65), 0.6),
+            ("#8c6b42", ("mul", A(2, 0.55, 0.6), B(0, 0.35, 0.45)), 0.5),
+            (shade(c, 1.34, 0.02), B(1, 0.72, 0.76), 0.6),
+            (shade(c, 0.66, 0.04), B(2, 0.24, 0.2), 0.6),
+            ("#453c44", ("fn", up, 0.05, -0.7), 0.5),
+            ("#b5966a", ("fn", up, 0.34, 0.66), 0.85 * lit),
+            ("#e6c997", ("mul", ("fn", up, 0.5, 0.82), A(1, 0.3, 0.4)), 0.75 * lit),
+            ("#94826c", ("mul", ("fn", up, 0.55, 0.85), B(0, 0.3, 0.22)), 0.6),
+            ("#d9c19b", ("mul", ("edge", 0.014, 0.02, 0.09), B(1, 0.3, 0.38)), 0.55),
+            ("#cfc4a6", ("mul", A(0, 0.72, 0.78), B(2, 0.6, 0.66)), lichen * 0.6),
         ]
         if moss:
-            layers.append(("#75873a", ("mul", ("nz", 0.2, 0.8), (nk, s * 0.5, 0.42, 0.56, (1, 1, 1), seed + 5)),
-                           moss))
-            layers.append(("#a8a845", ("mul", ("nz", 0.45, 1.0), (nk, s * 1.5, 0.52, 0.64, (1, 1, 1), seed + 6)),
-                           moss * 0.8))
+            layers.append(("#7d7224", ("mul", ("nz", 0.1, 0.6), A(2, 0.58, 0.66)), moss * 0.8))
+            layers.append(("#b1932c", ("mul", ("nz", 0.45, 0.95), B(2, 0.68, 0.75)), moss * 0.7))
+            layers.append(("#5d5a24", ("mul", ("gap", 0.05, 0.62, 0.4), A(1, 0.5, 0.58)), moss * 0.8))
         if grime:
-            layers.append(("#45443a", ("mul", ("z", grime[1], grime[0]), (nk, s * 0.4, 0.25, 0.6, (1, 1, 1), 1)),
-                           0.6))
-        recipe(m, layers, var=0.13, scale=s * 0.5, grain=0.1, grain_scale=s * 8, ao=0.75)
+            layers.append(("#4a4030", ("mul", ("z", grime[1], grime[0]), A(0, 0.2, 0.6)), 0.55))
+        layers.append(("#241d1b", ("gap", 0.05, 0.42, 0.18), 0.85))
+        recipe(m, layers, var=0.0 if mirror else 0.05, scale=s * 0.5, grain=0.0 if mirror else 0.035, grain_scale=s * 8, ao=0.7, lift=0.0, strokes=0.0, dabs=0)
         out.append(m)
     return out
 
 
-def moss_mat(name="moss", s=14.0):
-    """Cushion moss: yellow-green on top, deep green underneath, laid on in crisp dabs."""
-    m = K.mat(name, "#93982f", rough=1.0)
-    recipe(m, [("#5d7426", ("hx_cell", s * 2.2, 0.38, 0.37, (1, 1, 1), 2), 0.75),
-               ("#c2b53a", ("hx_cell", s * 2.2, 0.66, 0.67, (1, 1, 1), 2), 0.75),
-               ("#dccb52", ("mul", ("nz", 0.5, 1.0), ("hx_cell", s * 3.4, 0.6, 0.61, (1, 1, 1), 8)), 0.7),
-               ("#47602a", ("nz", 0.3, -0.3), 0.75)],
-           var=0.12, scale=s * 0.5, grain=0.1, grain_scale=s * 9, ao=0.7, lift=0.25, dabs=0.12)
+def moss_mat(name="moss", s=34.0):
+    """Cushion moss in leafy dabs: gold where the sun lands, olive in the body, dark green underneath and in the folds.
+    s = leaf dabs per metre."""
+    m = K.mat(name, "#807228", rough=1.0)
+    A = lambda ch, a, b: ("br", s, a, b, (1, 1, 1), ch)
+    B = lambda ch, a, b: ("br", s * 0.5, a, b, (1, 1, 1), ch)
+    recipe(m, [("#5f5c1f", A(0, 0.36, 0.28), 0.8),
+               ("#a8922f", A(1, 0.56, 0.64), 0.85),
+               ("#c4a02e", ("mul", ("nz", 0.35, 0.8), A(2, 0.3, 0.42)), 0.85),
+               ("#e0bb42", ("mul", ("nz", 0.55, 0.9), A(1, 0.6, 0.68)), 0.8),
+               ("#4a4b19", ("brd", s, 0.42, 0.66, (1, 1, 1), 0), 0.75),                  # shadow between the leaves
+               ("#494a1a", ("nz", 0.05, -0.45), 0.7),
+               ("#55551d", B(0, 0.24, 0.16), 0.55),
+               ("#383b18", ("gap", 0.05, 0.6, 0.3), 0.7)],
+           var=0.06, scale=s * 0.3, grain=0.04, grain_scale=s * 5, ao=0.55, lift=0.0, strokes=0.0, dabs=0)
     return m
 
 
@@ -398,49 +523,222 @@ def stone(name, size, loc, material, rnd, rot=(0, 0, 0), jit=0.1, bevel=0.22, se
     return ob
 
 
-def fieldstone(name, size, loc, material, rnd, rot=(0, 0, 0), cuts=2, rnd_k=0.6, lump=0.14, skew=0.14, chops=3):
-    """A chunky, rounded, irregular field stone: a subdivided block pulled toward an ellipsoid, then made
-    lumpy and lopsided. rnd_k: 0 = block, 1 = ball. cuts=2 gives 108 triangles, cuts=1 gives 48."""
+def boulder(name, planes, material, bevel=0.02, M=None, weld=0.02, lump=0.0, rnd=None, open_back=None, unit=None):
+    """A convex stone cut out of space by planes (point, outward normal), its edges knocked off by one narrow bevel:
+    a few flat facets, soft corners. unit: a size to scale by after cutting (planes are then in a -1..1 box).
+    open_back: a direction; faces looking that way are hidden in the wall and left out."""
     bm = bmesh.new()
-    bmesh.ops.create_cube(bm, size=2.0)
-    if cuts:
-        bmesh.ops.subdivide_edges(bm, edges=list(bm.edges), cuts=cuts, use_grid_fill=True)
-    off = Vector((rnd.uniform(0, 60), rnd.uniform(0, 60), rnd.uniform(0, 60)))
-    k1, k2, k3 = (rnd.uniform(-skew, skew) for _ in range(3))
-    rk = rnd_k * rnd.uniform(0.85, 1.12)
-    planes = []
-    for _ in range(chops):      # split faces: flat facets where the stone broke
-        d = Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(-1, 1)))
-        if d.length > 0.2:
-            planes.append((d.normalized(), rnd.uniform(0.84, 1.0)))
-    for v in bm.verts:
-        p = v.co.copy()
-        q = p.lerp(p.normalized() * 1.12, rk)
-        q *= 1.0 + lump * noise.noise(q * 0.9 + off)
-        for d, t in planes:
-            e = q.dot(d) - t
-            if e > 0:
-                q -= d * e
-        q.z *= 1.0 + k1 * q.x + k3 * q.y
-        q.x *= 1.0 + k2 * q.z
-        q.y *= 1.0 - k3 * q.x
-        v.co = Vector((q.x * size[0] / 2, q.y * size[1] / 2, q.z * size[2] / 2))
+    bmesh.ops.create_cube(bm, size=6.0)
+    for p, d in planes:
+        r = bmesh.ops.bisect_plane(bm, geom=list(bm.verts) + list(bm.edges) + list(bm.faces), dist=1e-5, plane_co=p,
+                                   plane_no=d, clear_outer=True)
+        es = [g for g in r["geom_cut"] if isinstance(g, bmesh.types.BMEdge)]
+        if es:
+            bmesh.ops.edgenet_fill(bm, edges=es)
+    if unit is not None:
+        for v in bm.verts:
+            v.co = Vector((v.co.x * unit[0] / 2, v.co.y * unit[1] / 2, v.co.z * unit[2] / 2))
+    bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=weld)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    bm.transform(K.T(loc, rot))
+    if open_back is not None:
+        bm.normal_update()
+        dead = [f for f in bm.faces if f.normal.dot(Vector(open_back)) > 0.8]
+        bmesh.ops.delete(bm, geom=dead, context="FACES")
+    if bevel:
+        bmesh.ops.bevel(bm, geom=[e for e in bm.edges if len(e.link_faces) == 2], offset=bevel, segments=1, profile=0.5,
+                        affect="EDGES", clamp_overlap=True)
+        bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=bevel * 0.35)
+    if lump and rnd:
+        for v in bm.verts:
+            v.co += Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(-1, 1))) * lump
+    if M is not None:
+        bm.transform(M)
     ob = K.obj_from_bm(name, bm, material, True)
-    K.set_smooth(ob, True, 32)
+    K.set_smooth(ob, True, 34)
     return ob
 
 
-def moss_clump(name, loc, r, material, rnd, scale=(1.0, 1.0, 0.45), rot_z=0.0):
-    """A cushion of moss sitting on (and sunk a little into) whatever is under it."""
-    ob = K.ico(name, r, loc=loc, scale=scale, rot=(rnd.uniform(-10, 10), rnd.uniform(-10, 10), rot_z),
-               material=material, sub=2)
-    K.displace_noise(ob, r * 0.3, 2.6 / r, seed=rnd.randrange(50), octaves=2)
-    return ob
+def fieldstone(name, size, loc, material, rnd, rot=(0, 0, 0), cuts=2, rnd_k=0.6, lump=0.14, skew=0.14, chops=3):
+    """A field stone in a box of the given size: leaning flat faces with the edges and corners broken off.
+    rnd_k: 0 = squared block, 1 = boulder. cuts: 2 = more facets, 1 = plainer."""
+    planes = []
+    for ax in range(3):
+        for sg in (-1, 1):
+            d = Vector([rnd.uniform(-skew, skew) for _ in range(3)])
+            d[ax] = sg
+            c = Vector((0, 0, 0))
+            c[ax] = sg
+            planes.append((c * (1.0 - rnd.uniform(0, lump) * 0.4), d.normalized()))
+    edges = [Vector((x, 0, z)) for x in (-1, 1) for z in (-1, 1)]           # the outline seen from the front
+    more = [Vector((0, y, z)) for y in (-1, 1) for z in (-1, 1)] + [Vector((x, y, 0)) for x in (-1, 1) for y in (-1, 1)]
+    more += [Vector((x, y, 1)) for x in (-1, 1) for y in (-1, 1)]
+    rnd.shuffle(more)
+    if cuts < 2:
+        rnd.shuffle(edges)
+        edges = edges[:2]
+    for d in edges + more[:chops + (2 if cuts > 1 else 0)]:
+        full = d.length
+        t = full + (1.03 - full) * rnd_k * rnd.uniform(0.6, 1.1)
+        e = d + Vector([rnd.uniform(-0.3, 0.3) for _ in range(3)])
+        planes.append((d.normalized() * t, e.normalized()))
+    mn = min(size)
+    return boulder(name, planes, material, bevel=mn * 0.09, M=K.T(loc, rot), weld=mn * 0.09, unit=size)
 
 
-def moss_patch(name, loc, r, material, rnd, n=3, along=(1, 0, 0), scale=(1.0, 1.0, 0.45)):
+# ----------------------------------------------------------------------------- moss that lies on things
+def bvh_of(objs):
+    """One ray-cast tree over several objects."""
+    vs, fs = [], []
+    for o in objs:
+        o0 = len(vs)
+        vs += [o.matrix_world @ v.co for v in o.data.vertices]
+        fs += [[o0 + i for i in p.vertices] for p in o.data.polygons]
+    return BVHTree.FromPolygons(vs, fs)
+
+
+def drape_rays(depth, drop, r=0.09, n=4, top=0.6, step=0.034):
+    """Rays (origin, direction, length along the moss) that go forward over the top of a wall and down its face.
+    Local frame: y = 0 on the wall's face (-y is out), z = 0 at its top. depth: how far back on top, drop: how far down."""
+    out = []
+    k = max(2, round((depth - r) / step))
+    for i in range(k):
+        out.append((Vector((0, r + (depth - r) * (1 - i / k), top)), Vector((0, 0, -1))))
+    for i in range(n):
+        a = math.radians(90 * (i + 0.5) / n)
+        d = Vector((0, math.sin(a), -math.cos(a)))
+        out.append((Vector((0, r, -r)) - d * top, d))
+    k = max(1, round(drop / step))
+    for i in range(1, k + 1):
+        out.append((Vector((0, -top, -r - drop * i / k)), Vector((0, 1, 0))))
+    return out
+
+
+def _dome(p):
+    """Round cushions packed side by side: 1 at the middle of each, 0 in the folds between."""
+    return max(0.0, 1.0 - (noise.voronoi(p)[0][0] / 0.62) ** 2) ** 0.5
+
+
+def moss_drape(name, tree, origin, rays, half, material, rnd, step=0.034, thick=0.05, tufts=0.32, along=(1, 0, 0), M=None,
+               limit=0.12, wander=0.5):
+    """One thick continuous cushion of moss lying on whatever `tree` holds, bridging the joints, thin and ragged at its
+    rim, with leafy tufts. rays: from drape_rays (or your own); half: half its length in `along`."""
+    a = Vector(along).normalized()
+    o = Vector(origin)
+    M3 = M.to_3x3() if M is not None else None
+    ns, nt = max(4, round(2 * half / step)), len(rays)
+    ph = Vector((rnd.uniform(0, 50), rnd.uniform(0, 50), rnd.uniform(0, 50)))
+    H = [[None] * nt for _ in range(ns + 1)]
+    for i in range(ns + 1):
+        u = -half + 2 * half * i / ns
+        for j, (p, d) in enumerate(rays):
+            if M3 is not None:
+                p, d = M3 @ p, M3 @ d
+            q = o + a * u + p + Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(-1, 1))) * step * 0.2
+            hit = tree.ray_cast(q, d)
+            H[i][j] = [q, d, hit[3]]
+    # fill misses, then let the moss bridge the dips
+    known = [h[2] for r in H for h in r if h[2] is not None]
+    if not known:
+        return []
+    med = sorted(known)[len(known) // 2]
+    for r in H:
+        for h in r:
+            if h[2] is None or h[2] > med + limit * 3:
+                h[2] = None
+    for _ in range(ns + nt):
+        todo = [(i, j) for i in range(ns + 1) for j in range(nt) if H[i][j][2] is None]
+        if not todo:
+            break
+        for i, j in todo:
+            nb = [H[x][y][2] for x, y in ((i - 1, j), (i + 1, j), (i, j - 1), (i, j + 1)) if 0 <= x <= ns and 0 <= y < nt and H[x][y][2] is not None]
+            if nb:
+                H[i][j][2] = sum(nb) / len(nb)
+    raw = [[h[2] for h in r] for r in H]
+    cur = [r[:] for r in raw]
+    for _ in range(6):
+        nx = [r[:] for r in cur]
+        for i in range(ns + 1):
+            for j in range(nt):
+                nb = [cur[x][y] for x, y in ((i - 1, j), (i + 1, j), (i, j - 1), (i, j + 1)) if 0 <= x <= ns and 0 <= y < nt]
+                nx[i][j] = min(raw[i][j] + 0.012, 0.4 * cur[i][j] + 0.6 * sum(nb) / len(nb))       # hardly deeper than the stone
+        cur = nx
+    mean = [r[:] for r in raw]
+    for _ in range(5):
+        mean = [[(sum(mean[x][y] for x, y in ((i - 1, j), (i + 1, j), (i, j - 1), (i, j + 1)) if 0 <= x <= ns and 0 <= y < nt) + mean[i][j])
+                 / (1 + sum(0 <= x <= ns and 0 <= y < nt for x, y in ((i - 1, j), (i + 1, j), (i, j - 1), (i, j + 1))))
+                 for j in range(nt)] for i in range(ns + 1)]
+    bm = bmesh.new()
+    V = {}
+    E = {}
+    for i in range(ns + 1):
+        for j in range(nt):
+            q, d, _ = H[i][j]
+            u, v = 2 * i / ns - 1, 2 * j / (nt - 1) - 1
+            face = 1.0 + rays[j][1].z                      # 0 on top, 1 on the upright face
+            u += face * 0.55 * noise.noise(Vector((v * 1.6, 3.3, 0)) + ph)           # runs wander as they come down
+            u *= 1.0 + 0.55 * face * max(0.0, v)                                    # and narrow
+            w = Vector((u * half, v * nt * step / 2, 0))
+            rag = wander * (noise.noise(w * 4.5 + ph) * 1.5 + noise.noise(w * 13.0 + ph) * 0.55)
+            e = 0.92 - (abs(u) ** 2.4 + abs(v) ** 2.4) ** (1 / 2.4) + rag
+            joint = min(1.0, max(0.0, (raw[i][j] - mean[i][j]) / 0.03))
+            e += face * (0.5 * joint - 0.2)                                       # on the face it keeps to the joints
+            if i in (0, ns) or j in (0, nt - 1):
+                e = min(e, 0.0)
+            E[i, j] = e
+            t = min(1.0, max(0.0, e / 0.22))
+            t = t * (2 - t)
+            pt = q + d * cur[i][j]
+            dome = max(_dome(pt * 8.5 + ph), 0.8 * _dome(pt * 15.0 + ph))
+            lum = 0.3 + 1.05 * dome + 0.3 * noise.noise(pt * 5.0 + ph)
+            h = thick * t * lum if e > 0 else -0.012
+            V[i, j] = bm.verts.new(pt - d * (h - 0.004))
+    for i in range(ns):
+        for j in range(nt - 1):
+            ks = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
+            if max(E[k] for k in ks) <= 0:
+                continue
+            f = bm.faces.new([V[k] for k in ks])
+            out = -(H[i][j][1])
+            f.normal_update()
+            if f.normal.dot(out) < 0:
+                f.normal_flip()
+            em = sum(E[k] for k in ks) / 4
+            if em > 0.3 and rnd.random() > tufts * 0.9:
+                continue
+            if em <= 0.3 and rnd.random() > tufts * 2.6:
+                continue
+            # a leafy tuft: the face pulled out to a blunt point, over the rim where it is near one
+            c = f.calc_center_median()
+            ds, dt = V[ks[1]].co - V[ks[0]].co, V[ks[3]].co - V[ks[0]].co
+            gs, gt = E[ks[0]] + E[ks[3]] - E[ks[1]] - E[ks[2]], E[ks[0]] + E[ks[1]] - E[ks[2]] - E[ks[3]]
+            g = (gs * gs + gt * gt) ** 0.5 + 1e-6
+            k_ = rnd.uniform(0.35, 0.95) if em <= 0.3 else rnd.uniform(0.0, 0.35)
+            tip = bm.verts.new(c + f.normal * step * rnd.uniform(0.12, 0.3) + (ds * gs / g + dt * gt / g) * k_)
+            vs = list(f.verts)
+            bm.faces.remove(f)
+            for k in range(4):
+                bm.faces.new((vs[k], vs[(k + 1) % 4], tip))
+    for v in [v for v in bm.verts if not v.link_faces]:
+        bm.verts.remove(v)
+    ob = K.obj_from_bm(name, bm, material, True)
+    K.set_smooth(ob, True, 62)
+    return [ob]
+
+
+def moss_clump(name, loc, r, material, rnd, scale=(1.0, 1.0, 0.45), rot_z=0.0, tris=260):
+    """A tufty cushion of moss sitting on (and sunk a little into) whatever is under it."""
+    ob = K.ico(name, r, material=material, sub=3)
+    ph = Vector((rnd.uniform(0, 50), rnd.uniform(0, 50), rnd.uniform(0, 50)))
+    for v in ob.data.vertices:
+        d = v.co.normalized()
+        k = 0.72 + 0.4 * _dome(d * 1.7 + ph) + 0.25 * noise.noise(d * 1.2 + ph) + 0.1 * noise.noise(d * 6.0 + ph)
+        v.co = d * r * k
+    ob.data.transform(K.T(loc, (rnd.uniform(-10, 10), rnd.uniform(-10, 10), rot_z)) @ Matrix.Diagonal((*scale, 1.0)))
+    ob = K.decimate(ob, tris)
+    return K.set_smooth(ob, True, 60)
+
+
+def moss_patch(name, loc, r, material, rnd, n=3, along=(1, 0, 0), scale=(1.0, 1.0, 0.45), tris=260):
     """A ragged mass of moss: a few overlapping cushions of different sizes strung along `along`."""
     objs = []
     a = Vector(along).normalized()
@@ -448,7 +746,7 @@ def moss_patch(name, loc, r, material, rnd, n=3, along=(1, 0, 0), scale=(1.0, 1.
     for i in range(n):
         rr = r * rnd.uniform(0.6, 1.1)
         q = p + Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(-0.3, 0.3))) * r * 0.35
-        objs.append(moss_clump(f"{name}_{i}", q, rr, material, rnd, scale=scale, rot_z=rnd.uniform(0, 180)))
+        objs.append(moss_clump(f"{name}_{i}", q, rr, material, rnd, scale=scale, rot_z=rnd.uniform(0, 180), tris=tris))
         p += a * r * rnd.uniform(0.55, 0.95)
     return objs
 
@@ -488,19 +786,21 @@ def rot2(p, deg, c=(0.0, 0.0)):
 
 # ----------------------------------------------------------------------------- watering can
 def build_watering_can():
-    brush(22, 0.4, 0.2)
+    soft_brush(26)
     zinc = K.mat("zinc", "#9aa7ad", rough=0.45, metal=0.55)
+    A = lambda ch, a, b: ("br", 20, a, b, (1, 1, 0.55), ch)
+    B = lambda ch, a, b: ("br", 48, a, b, (1, 1, 0.7), ch)
     recipe(zinc, [
-        ("#c3cdd0", ("spots", 55, 0.3, False), 0.35),                                 # galvanising spangle
-        ("#7c898f", ("noise", 16, 0.48, 0.6, (1, 1, 0.25), 2), 0.6),                 # drip streaks
-        ("#d7dedf", ("noise", 40, 0.58, 0.7, (1, 1, 1), 5), 0.4),
-        ("#8a5a38", ("mul", ("z", 0.07, 0.0), ("noise", 30, 0.42, 0.6, (1, 1, 1), 3)), 0.8),   # rust at the foot
-        ("#59635f", ("z", 0.03, 0.0), 0.5),
-        ("#b9c4c9", ("nz", 0.5, 1.0), 0.35),
-    ], var=0.12, scale=8, streak=(1, 1, 0.3), grain=0.1, grain_scale=160)
-    zinc_dark = K.mat("zinc_dark", "#6f7b80", rough=0.5, metal=0.55)
-    recipe(zinc_dark, [("#8a5a38", ("noise", 45, 0.55, 0.68, (1, 1, 1), 3), 0.5),
-                       ("#aab5b8", ("nz", 0.5, 1.0), 0.45)], var=0.12, scale=20, grain=0.1, grain_scale=200)
+        ("#737f84", A(0, 0.42, 0.32), 0.65),
+        ("#b9c0bd", A(1, 0.6, 0.7), 0.6),
+        ("#d8d6c8", ("mul", ("fn", (0.5, -0.3, 0.8), 0.3, 0.85), A(2, 0.4, 0.55)), 0.55),                    # the lit shoulder
+        ("#5f6a72", ("fn", (0.5, -0.3, 0.8), -0.2, -0.8), 0.45),
+        ("#d5dad6", B(1, 0.84, 0.9), 0.4),
+        ("#6e4f3a", ("mul", ("z", 0.09, 0.0), B(0, 0.42, 0.55)), 0.75),                                      # rust at the foot
+        ("#5a5c55", ("z", 0.03, 0.0), 0.5),
+    ], var=0.05, scale=8, streak=(1, 1, 0.3), grain=0.03, grain_scale=160, dabs=0)
+    zinc_dark = K.mat("zinc_dark", "#6a757a", rough=0.5, metal=0.55)
+    _metal(zinc_dark, "#6a757a", 60, 0.35, 3, (1, 1, 1), "#c9ccc4")
     br = brass("brass", s=120)
     dark = K.mat("can_inside", "#23282b", rough=0.9)
     recipe(dark, [], var=0.05, lift=0.0)
@@ -542,58 +842,68 @@ def build_watering_can():
 
 
 # ----------------------------------------------------------------------------- shears
+# Outlines traced from the Painted storybook mockup, in pixels of a crop where 1 px is 0.2 mm.
+SHEAR_PIVOT, SHEAR_TURN, SHEAR_PX = (257, 343), 24.0, 0.0002
+
+
+def _shear(pts, n=0, closed=True):
+    """Mockup pixels to the model's flat XY: pivot at the origin, blades toward -Y, seen from +Z as painted."""
+    out = []
+    for px, py in pts:
+        x, y = rot2(((px - SHEAR_PIVOT[0]) * SHEAR_PX, (SHEAR_PIVOT[1] - py) * SHEAR_PX), -SHEAR_TURN)
+        out.append((-x + 0.0055, -y))
+    return [tuple(p[:2]) for p in spline([(*p, 0) for p in out], n, closed=closed)] if n else out
+
+
 def build_shears():
-    brush(55, 0.4, 0.14)
-    st = steel("shear_steel", s=160, rust=0.2)
-    ir = iron("shear_iron", "#565a5c", s=140, rust=0.35)
-    grip = K.mat("shear_grip", "#d2401f", rough=0.6)
-    recipe(grip, [("#7d2a1c", ("noise", 70, 0.5, 0.62, (1, 0.2, 1), 2), 0.6),
-                  ("#5d6062", ("noise", 50, 0.6, 0.66, (1, 1, 1), 5), 0.9),          # chipped paint
-                  ("#e8866a", ("nz", 0.6, 1.0), 0.4)], var=0.1, scale=30, grain=0.08, grain_scale=400)
-    TH = 9.0
-    objs = []
-    blade = [(-0.012, 0.012), (-0.0135, -0.01), (-0.0115, -0.035), (-0.006, -0.058), (0.003, -0.076),
-             (0.0065, -0.07), (0.011, -0.05), (0.014, -0.028), (0.0145, 0.0), (0.011, 0.016), (0.004, 0.03),
-             (-0.005, 0.03)]
-    hook = [(0.011, 0.012), (0.004, 0.0), (-0.003, -0.012), (-0.005, -0.03), (-0.002, -0.046), (0.005, -0.057),
-            (0.004, -0.066), (-0.007, -0.061), (-0.015, -0.045), (-0.018, -0.025), (-0.017, -0.005),
-            (-0.012, 0.014), (-0.004, 0.03), (0.005, 0.03)]
+    """Bypass secateurs: a hooked counter-blade over a broad cutting blade, bolt, coil spring, angular red grips."""
+    brush(38, 0.42, 0.18)
+    dark = K.mat("shear_blade", "#6d6b6a", rough=0.5, metal=0.35)
+    patina = [("#8f8c88", ("noise", 45, 0.5, 0.56, (1, 0.5, 1), 2), 0.7), ("#4a4543", ("noise", 38, 0.55, 0.62, (1, 0.6, 1), 7), 0.65),
+              ("#6e4a35", ("noise", 60, 0.6, 0.65, (1, 1, 1), 5), 0.7), ("#aaa59c", ("noise", 90, 0.62, 0.66, (1, 0.4, 1), 9), 0.5)]
+    recipe(dark, patina, var=0.1, scale=30, grain=0.08, grain_scale=400)
+    hookm = K.mat("shear_hook", "#5b5a5c", rough=0.5, metal=0.35)
+    recipe(hookm, patina[:3], var=0.1, scale=30, grain=0.08, grain_scale=400)
+    black = K.mat("shear_black", "#2c2a2b", rough=0.6, metal=0.2)
+    recipe(black, [("#57524f", ("nz", 0.3, 0.95), 0.6)], var=0.08, scale=60)
+    edge = K.mat("shear_edge", "#d6cfc2", rough=0.35, metal=0.3)
+    grip = K.mat("shear_grip", "#b5341d", rough=0.55)
+    recipe(grip, [("#8a2415", ("noise", 40, 0.5, 0.58, (1, 0.3, 1), 2), 0.6), ("#d0542f", ("nz", 0.75, 1.0), 0.35),
+                  ("#d86a42", ("noise", 60, 0.6, 0.64, (1, 0.3, 1), 8), 0.6), ("#6b5a52", ("noise", 110, 0.68, 0.7, (1, 1, 1), 5), 0.8)],
+           var=0.08, scale=30, grain=0.06, grain_scale=400)
     zc = 0.0105
-    for nm, outline, sgn, z0, z1, m in (("blade", blade, 1, zc, zc + 0.0028, st), ("hook", hook, -1, zc - 0.0045,
-                                                                                    zc, ir)):
-        pts = [rot2(p, sgn * TH) for p in spline(outline, 4, closed=True)]
-        objs.append(extrude_poly("shear_" + nm, pts, z0, z1, m, bevel=0.0008))
-        # handle: crosses to the other side behind the pivot
-        hp = [(-sgn * 0.001, 0.024), (-sgn * 0.016, 0.05), (-sgn * 0.027, 0.09), (-sgn * 0.028, 0.13),
-              (-sgn * 0.02, 0.168)]
-        hp3 = [Vector((*rot2(p, sgn * TH), zc)) for p in spline(hp, 5)]
-        n = len(hp3)
-        objs.append(sweep(f"shear_arm_{nm}", hp3, [0.0062 + 0.001 * math.sin(math.pi * i / (n - 1))
-                                                   for i in range(n)], ir, sides=8))
-        g = hp3[4:]
-        objs.append(sweep(f"shear_grip_{nm}", g, [0.0086 + 0.0028 * math.sin(math.pi * (i / (len(g) - 1)) ** 0.8)
-                                                  for i in range(len(g))], grip, sides=10, squash=1.0))
-    # pivot bolt and nut
-    objs.append(K.cyl("shear_bolt", 0.0062, 0.0062, 0.0135, loc=(0, 0.004, zc - 0.0065), material=ir, seg=12))
-    objs.append(K.cyl("shear_nut", 0.0085, 0.0085, 0.003, loc=(0, 0.004, zc + 0.0028), material=st, seg=6))
-    # spring between the arms
-    a = Vector((*rot2((-0.0145, 0.048), TH), zc))
-    b = Vector((*rot2((0.0145, 0.048), -TH), zc))
-    objs.append(sweep("shear_spring", helix(a, b, 0.0046, 9, per=8), 0.001, st, sides=5))
-    edge = [rot2(p, TH) for p in spline(blade[:5], 4)]
-    objs.append(sweep("shear_edge", [Vector((p[0] + 0.0012, p[1], zc + 0.0029)) for p in edge[2:-1]], 0.0011, K.mat("shear_edge", "#e4e8e8", rough=0.3, metal=0.6), sides=4))
-    # catch loop at the end of one arm
-    e = Vector((*rot2((0.02, 0.168), -TH), zc))
-    objs.append(K.torus("shear_catch", 0.011, 0.0014, loc=e + Vector((-0.008, 0.006, 0)), rot=(0, 0, 0), material=st,
-                        seg=16, rseg=5))
+    hook = [(65, 55), (49, 105), (52, 190), (85, 285), (135, 350), (190, 392), (245, 415), (290, 411), (330, 410), (385, 445),
+            (425, 480), (460, 430), (420, 365), (352, 315), (278, 284), (214, 283), (168, 240), (128, 180), (98, 118)]
+    blade = [(100, 45), (150, 78), (212, 132), (262, 195), (296, 250), (318, 305), (300, 380), (284, 425), (268, 520),
+             (205, 520), (197, 400), (205, 330), (190, 270), (150, 215), (118, 130)]
+    right = [(412, 357), (468, 376), (482, 402), (492, 470), (520, 530), (560, 610), (592, 690), (606, 780), (596, 850), (560, 856),
+             (536, 810), (505, 715), (462, 620), (425, 540), (393, 488), (374, 441)]
+    left = [(188, 488), (284, 499), (298, 522), (318, 580), (356, 660), (394, 745), (424, 830), (440, 905), (418, 936), (376, 925),
+            (352, 860), (318, 770), (282, 690), (248, 612), (186, 552)]
+    objs = [extrude_poly("shear_blade", _shear(blade), zc - 0.0042, zc - 0.0004, dark, bevel=0.0007),
+            extrude_poly("shear_hook", _shear(hook), zc + 0.0, zc + 0.0046, hookm, bevel=0.0011)]
+    for nm, outline in (("right", right), ("left", left)):        # chunky chamfered grips
+        objs.append(extrude_poly(f"shear_grip_{nm}", _shear(outline), zc - 0.0095, zc + 0.0095, grip, bevel=0.0038, smooth_angle=20))
+    # ground edges catching the light: along the inside of the hook and the back of the blade
+    for pts, z in (([(104, 52), (152, 84), (212, 137), (260, 198), (293, 250)], zc - 0.0003),
+                   ([(74, 72), (104, 126), (133, 184), (173, 244), (216, 288), (277, 289), (350, 320), (404, 356)], zc + 0.0044)):
+        objs.append(sweep("shear_shine", [Vector((*p, z)) for p in _shear(pts, 3, closed=False)], 0.0008, edge, sides=4))
+    objs.append(K.cyl("shear_washer", 0.0078, 0.0074, 0.0022, loc=(0.0055, 0, zc + 0.0046), material=black, seg=18))
+    objs.append(K.cyl("shear_bolt", 0.0046, 0.0042, 0.0034, loc=(0.0055, 0, zc + 0.0066), rot=(0, 0, 12), material=dark, seg=6))
+    objs.append(K.cyl("shear_nut", 0.006, 0.006, 0.004, loc=(0.0055, 0, zc - 0.0082), material=black, seg=6))
+    a, b = _shear([(280, 500)])[0], _shear([(392, 442)])[0]
+    a, b = Vector((*a, zc)), Vector((*b, zc))
+    objs.append(sweep("shear_spring", helix(a, b, 0.0056, 6, per=8), 0.0013, black, sides=5))
+    objs.append(sweep("shear_spring_core", [a, b], 0.0032, black, sides=6))
+    # the open pair is centred so the grips' middle sits at y = 0.075 (glTF z = -0.075): the game holds it there
     return objs
 
 
 # ----------------------------------------------------------------------------- pruning saw
 def build_pruning_saw():
-    brush(30, 0.4, 0.2)
+    soft_brush(45)
     st = steel("saw_steel", s=120, rust=0.3, streak=(1, 0.2, 1))
-    wd = wood("saw_wood", "#8a5a34", axis="y", n=1, s=110, wear=0.45)[0]
+    wd = wood("saw_wood", "#7c4e2c", axis="y", n=1, s=110, wear=0.2)[0]
     br = brass("saw_brass", s=200)
     L = 0.36
     back, teeth = [], []
@@ -627,14 +937,14 @@ def build_pruning_saw():
 
 # ----------------------------------------------------------------------------- spade
 def build_spade():
-    brush(18, 0.4, 0.2)
+    soft_brush(35)
     st = steel("spade_steel", "#8f979a", s=50, rust=0.45, streak=(1, 1, 0.3))
     recipe_extra = paint.RECIPES[st.name]["layers"]
-    recipe_extra.append(("#5a4632", ("mul", ("z", 0.16, 0.0), ("noise", 25, 0.35, 0.6, (1, 1, 1), 4)), 0.85))  # soil
+    recipe_extra.append(("#5a4632", ("mul", ("z", 0.16, 0.0), ("br", 30, 0.3, 0.45, (1, 1, 1), 4)), 0.8))  # soil
     recipe_extra.append(("#d5dadb", ("z", 0.035, 0.0), 0.5))                                                  # worn edge
     wd = wood("spade_wood", "#b08a58", axis="z", n=1, s=110, wear=0.2)[0]
-    paint.RECIPES[wd.name]["layers"].append(("#6e5335", ("mul", ("z", 0.6, 0.45), ("noise", 20, 0.3, 0.6)), 0.5))
-    paint.RECIPES[wd.name]["layers"].append(("#7a5a3a", ("z", 0.9, 1.04), 0.35))     # hand-darkened grip
+    paint.RECIPES[wd.name]["layers"].append(("#6e5335", ("mul", ("z", 0.6, 0.45), ("br", 30, 0.3, 0.5)), 0.4))
+    paint.RECIPES[wd.name]["layers"].append(("#7a5a3a", ("z", 0.9, 1.04), 0.3))     # hand-darkened grip
     ir = iron("spade_iron", s=80, rust=0.4)
     W, H, yb = 0.2, 0.3, 0.02
     bm = bmesh.new()
@@ -686,9 +996,9 @@ def build_spade():
 
 # ----------------------------------------------------------------------------- grafting knife
 def build_grafting_knife():
-    brush(45, 0.4, 0.2)
+    soft_brush(90)
     st = steel("knife_steel", s=220, rust=0.15, streak=(1, 0.25, 1))
-    wd = wood("knife_wood", "#6a4226", axis="y", n=1, s=260, wear=0.5)[0]
+    wd = wood("knife_wood", "#6a4226", axis="y", n=1, s=260, wear=0.1)[0]
     br = brass("knife_brass", s=300)
     hp = [(-0.0095, 0.0), (-0.0115, 0.03), (-0.0125, 0.07), (-0.0145, 0.1), (-0.009, 0.115), (0.004, 0.115),
           (0.0105, 0.102), (0.0095, 0.07), (0.0085, 0.03), (0.0085, 0.0), (0.0, -0.007)]
@@ -727,14 +1037,14 @@ def build_grafting_knife():
 
 # ----------------------------------------------------------------------------- wheelbarrow
 def build_wheelbarrow():
-    brush(10, 0.4, 0.22)
+    soft_brush(14)
     wz = wood("barrow_wood", "#8d6a45", axis="y", n=3, s=34, weather=0.35, wear=0.35)
     wv = wood("barrow_wood", "#84633f", axis="z", n=2, s=34, weather=0.3)
     wx = wood("barrow_wood", "#8d6a45", axis="x", n=2, s=34, weather=0.35)
     for m in wz + wv + wx:
-        paint.RECIPES[m.name]["layers"].append(("#4a3a2a", ("mul", ("z", 0.2, 0.0), ("noise", 14, 0.35, 0.6)), 0.6))
+        paint.RECIPES[m.name]["layers"].append(("#4a3a2a", ("mul", ("z", 0.2, 0.0), ("br", 12, 0.3, 0.5)), 0.6))
         paint.RECIPES[m.name]["layers"].append(("#4b3a28", ("mul", ("mul", ("nz", 0.3, 0.9), ("ax", 0.3, 0.2)),
-                                                           ("mul", ("z", 0.36, 0.42), ("noise", 9, 0.4, 0.58))), 0.8))
+                                                           ("mul", ("z", 0.36, 0.42), ("br", 9, 0.4, 0.55))), 0.65))
     ir = iron("barrow_iron", s=40, rust=0.55)
     rnd = random.Random(3)
     objs = []
@@ -851,7 +1161,7 @@ def net_mesh(name, path, width, cell, material, thick=0.005, fold=0.06, waves=5.
 
 
 def build_bird_net():
-    brush(10, 0.4, 0.2)
+    soft_brush(14)
     wv = wood("net_wood", "#94744d", axis="z", n=2, s=40, weather=0.4, grime=(0.0, 0.25))
     wx = wood("net_wood", "#9a7a52", axis="x", n=1, s=40, weather=0.4)
     wy = wood("net_wood", "#8c6c46", axis="y", n=1, s=40, weather=0.4, grime=(0.0, 0.1))
@@ -861,7 +1171,7 @@ def build_bird_net():
                   ("#6b5a3a", ("z", 0.12, 0.0), 0.5)], var=0.15, scale=6, grain=0.12, grain_scale=120, ao=0.3)
     twine = K.mat("net_twine", "#cdb27c", rough=0.95)
     recipe(twine, [("#9a7f4e", ("noise", 60, 0.5, 0.6), 0.6)], var=0.1)
-    st = stone_mats("net_stone", "#9b9484", n=2, s=14, moss=0.4)
+    st = stone_mats("net_stone", n=2, s=26, moss=0.4)
     rnd = random.Random(5)
     objs = []
     Hb = 1.42
@@ -888,14 +1198,14 @@ def build_bird_net():
         objs.append(K.torus(f"net_tie{i}", 0.03, 0.005, loc=(x, 0, Hb), rot=(0, 90, 0), material=twine, seg=12,
                             rseg=5))
     for i, (x, y, s) in enumerate(((-0.5, -0.66, 0.11), (0.1, -0.7, 0.14), (0.58, -0.63, 0.1))):
-        objs.append(stone(f"net_stone{i}", (s * 1.4, s, s * 0.7), (x, y, s * 0.36), st[i % 2], rnd,
-                          rot=(rnd.uniform(-8, 8), 0, rnd.uniform(0, 90)), jit=0.14, seg=2))
+        objs.append(fieldstone(f"net_stone{i}", (s * 1.4, s, s * 0.75), (x, y, s * 0.36), st[i % 2], rnd,
+                               rot=(rnd.uniform(-8, 8), 0, rnd.uniform(0, 90)), rnd_k=0.85, chops=4))
     return objs
 
 
 # ----------------------------------------------------------------------------- tripod ladder
 def build_ladder():
-    brush(9, 0.4, 0.22)
+    soft_brush(14)
     wv = wood("ladder_wood", "#a88a5e", axis="z", n=3, s=40, weather=0.45, grime=(0.0, 0.3))
     wx = wood("ladder_wood", "#b0915f", axis="x", n=3, s=40, weather=0.35, wear=0.5)
     ir = iron("ladder_iron", s=50, rust=0.5)
@@ -943,13 +1253,13 @@ def build_ladder():
 
 # ----------------------------------------------------------------------------- lantern
 def build_lantern():
-    brush(26, 0.4, 0.2)
-    tin = iron("lantern_tin", "#3f4344", s=90, rust=0.4, rough=0.6, metal=0.4)
+    soft_brush(40)
+    tin = iron("lantern_tin", "#3f4344", s=90, rust=0.25, rough=0.6, metal=0.4)
     br = brass("lantern_brass", s=110)
     glass = K.mat("lantern_glass", "#cfe0d8", rough=0.12)
     recipe(glass, [("#f7dfa0", ("sphere", (0, 0, 0.115), 0.035, 0.075), 0.9),
                    ("#fff3cf", ("sphere", (0, 0, 0.12), 0.012, 0.04), 0.8),
-                   ("#9fb5b0", ("noise", 30, 0.55, 0.7, (1, 1, 0.3), 2), 0.35),
+                   ("#a3b3a6", ("br", 26, 0.6, 0.7, (1, 1, 0.4), 2), 0.35),
                    ("#6d7a74", ("z", 0.07, 0.04), 0.4)], var=0.05, grain=0.03, ao=0.25, lift=0.05)
     wax = K.mat("lantern_wax", P["cream"], rough=0.6)
     recipe(wax, [("#e0c48e", ("z", 0.05, 0.11), 0.3)], var=0.05)

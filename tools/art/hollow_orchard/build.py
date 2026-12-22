@@ -1,6 +1,6 @@
 """Hollow Orchard model builder.
 
-    python build.py [--only a,b] [--out DIR] [--samples N] [--res N] [--no-render] [--list]
+    python build.py [--only a,b] [--out DIR] [--samples N] [--res N] [--no-render] [--detail 0|1|2] [--list]
 
 Each model is built from code in a fresh scene, exported as GLB to OUT/models/<name>.glb and
 rendered (Cycles) to OUT/previews/<name>.png. OUT/manifest.json collects sizes and triangle counts.
@@ -11,6 +11,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bloom  # noqa: E402
 import common as K  # noqa: E402
 import fauna  # noqa: E402
 import flora  # noqa: E402
@@ -35,6 +36,7 @@ OUT = os.path.abspath(arg("--out", os.path.join(os.path.dirname(os.path.abspath(
 K.OUT = OUT
 SAMPLES = int(arg("--samples", "64"))
 RES = int(arg("--res", "1000"))
+bloom.DETAIL = int(arg("--detail", "0"))          # 1 and 2: simpler leaves and flowers, input to lods.py
 RENDER = "--no-render" not in argv
 
 if "--list" in argv:

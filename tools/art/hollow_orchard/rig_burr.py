@@ -7,9 +7,9 @@ the standing pose, skins the mesh and authors the clips, then exports OUT/models
 skin, max 4 influences per vertex, normalised). --check re-imports the GLB, verifies skin and clips and renders test
 frames to OUT/previews/burr_rigged_*.png.
 
-Skinning: bone-heat weights on the body (the one closed fur shell). Every other island (locks of hair, ears, eyes,
-nose) copies the weights of the body skin nearest to it, so the locks ride on the skin they grow from and never
-tear away from it.
+Skinning: bone-heat weights on the body (the one closed fur shell). Ears, eyes and nose copy the weights of the skin
+nearest to them; locks of hair blend from the skin at their root to the skin under their tip, so the coat bends with
+the body.
 
 Clips (30 fps, in place: no root motion, the engine moves the dog):
     walk   1.0 s loop (frames 0-30, last = first)   lateral-sequence 4-beat walk, ground speed WALK_SPEED m/s
@@ -111,12 +111,16 @@ def build_armature():
 
 # ----------------------------------------------------------------------------- skinning
 def islands(me):
-    """Connected components of the mesh (by edges). Returns a list of vertex-index lists, largest first."""
+    """Connected components of the mesh (by edges; vertices at the same place count as joined, because a lock of hair
+    is split along its hard edges in the GLB). Returns a list of vertex-index lists, largest first."""
     bm = bmesh.new()
     bm.from_mesh(me)
     bm.verts.ensure_lookup_table()
     seen = [False] * len(bm.verts)
     out = []
+    here = {}
+    for v in bm.verts:
+        here.setdefault(tuple(round(x, 6) for x in v.co), []).append(v)
     for v0 in bm.verts:
         if seen[v0.index]:
             continue
@@ -125,8 +129,7 @@ def islands(me):
         while stack:
             v = stack.pop()
             comp.append(v.index)
-            for e in v.link_edges:
-                w = e.other_vert(v)
+            for w in [e.other_vert(v) for e in v.link_edges] + here[tuple(round(x, 6) for x in v.co)]:
                 if not seen[w.index]:
                     seen[w.index] = True
                     stack.append(w)
@@ -180,14 +183,41 @@ def skin(ob, arm):
     for i in body:
         _, j, _ = kd.find(me.vertices[i].co)
         W[i] = hw[j]
+    fur = {i for i, m in enumerate(me.materials) if m and m.name.startswith("burr_fur")}
+    hairy = [False] * len(me.vertices)
+    for p in me.polygons:
+        if p.material_index in fur:
+            for i in p.vertices:
+                hairy[i] = True
+
+    def soft(co):
+        """Weights averaged over the patch of skin round a point."""
+        acc = {}
+        near = kd.find_n(co, 28)
+        for _, j, d in near:
+            k = 1.0 / (0.02 + d)
+            for n, x in hw[j].items():
+                acc[n] = acc.get(n, 0.0) + x * k
+        t = sum(acc.values())
+        return {n: x / t for n, x in acc.items()}, near[0][2]
     for comp in isl[1:]:
         best = None
         for i in comp:
             co, j, d = kd.find(me.vertices[i].co)
             if best is None or d < best[1]:
                 best = (j, d)
+        if not hairy[comp[0]]:                      # ears, eyes, nose: rigid on the skin they sit on
+            for i in comp:
+                W[i] = hw[best[0]]
+            continue
+        # a lock is long: its root follows the skin it grows from, its tip half follows the skin it lies on, so the
+        # coat bends with the body in the sit and the trot and no lock is levered off like a stick
+        co0 = Vector(kd.find(min((me.vertices[i].co for i in comp), key=lambda c: kd.find(c)[2]))[0])
+        root, _ = soft(co0)
         for i in comp:
-            W[i] = hw[best[0]]
+            own, d = soft(me.vertices[i].co)
+            k = 0.65 * max(0.0, min(1.0, (0.09 - d) / 0.05))
+            W[i] = {n: root.get(n, 0.0) * (1 - k) + own.get(n, 0.0) * k for n in {*root, *own}}
     D.objects.remove(hob, do_unlink=True)
     D.meshes.remove(bme)
     # limit to 4 influences, drop slivers, normalise

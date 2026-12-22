@@ -5,6 +5,10 @@ Each one has the same parts in the same order as the full model, with fewer tria
 textures: the game puts the full model's materials on them (OrchardScene::lodModel), so a
 distance model costs no texture memory. Run it again after changing a model it lists.
 
+The trees, leaf clusters, walls and buildings are not listed: their distance models come ready
+made from the art set (tools/art/hollow_orchard/lods.py), which redraws each flower and leaf
+with fewer triangles instead of thinning them.
+
     pip install meshoptimizer numpy
     python3 games/hollow_orchard/tools/make_lods.py
 """
@@ -23,22 +27,7 @@ LOOSE = ("leaf", "blossom", "petal", "apple_red", "apple_blush", "apple_stem", "
 
 # name: per level (share of loose pieces kept, triangles per loose piece, share of solid triangles kept)
 LEVELS = {
-    "leaf_cluster_spring": [(0.6, 6, 0.5), (0.25, 4, 0.2)],
-    "leaf_cluster_summer": [(0.6, 4, 0.5), (0.25, 4, 0.2)],
-    "leaf_cluster_autumn": [(0.6, 4, 0.5), (0.25, 4, 0.2)],
-    "blossom_spray": [(1.0, 8, 0.5), (0.6, 4, 0.2)],
     "apple": [(1.0, 160, 0.2), (1.0, 40, 0.05)],
-    "apple_tree_spring": [(0.45, 6, 0.2), (0.2, 4, 0.05)],
-    "apple_tree_summer": [(0.45, 6, 0.2), (0.2, 4, 0.05)],
-    "apple_tree_autumn": [(0.5, 6, 0.2), (0.2, 4, 0.05)],
-    "apple_tree_winter": [(0.6, 6, 0.2), (0.3, 4, 0.05)],
-    "old_grove_apple": [(0.45, 6, 0.25), (0.16, 4, 0.06)],
-    "terrace_wall": [(1.0, 8, 0.3), (1.0, 8, 0.1)],
-    "bee_wall": [(1.0, 8, 0.3), (1.0, 8, 0.1)],
-    "keepers_house": [(1.0, 8, 0.4), (1.0, 8, 0.15)],
-    "grove_gate": [(1.0, 8, 0.4), (1.0, 8, 0.15)],
-    "mabry_grave": [(1.0, 8, 0.4), (0.5, 4, 0.15)],
-    "fruit_crate_full": [(1.0, 60, 0.4), (0.6, 24, 0.15)],
 }
 
 COMPONENT = {5121: np.uint8, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}

@@ -53,8 +53,8 @@ except by `--shot` and `--selftest`, which show the game's own unless `--panel` 
 - `tools/ui/` – paints every picture in `assets/ui/` from SVG with Playwright's Chromium:
   `node games/hollow_orchard/tools/ui/icons.mjs [name ...]`, and the same for `paper.mjs`
 - `tools/import_audio.py` – encodes the 48 kHz WAV set to Ogg Vorbis in `assets/audio/`
-- `tools/make_lods.py` – makes the distance models in `assets/models/lod/`; run it again after
-  changing a model it lists
+- `tools/make_lods.py` – makes the apple's distance models in `assets/models/lod/`; the others come
+  ready made from the art set (`tools/art/hollow_orchard/lods.py`)
 - `src/OrchardLod.cpp` – picks a full or a distance model for every tree, wall and apple
 
 Models come from the Hollow Orchard art set (`assets/models/`): leaf-card clusters, blossom
