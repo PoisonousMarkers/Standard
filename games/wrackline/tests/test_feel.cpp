@@ -30,8 +30,22 @@ const std::vector<Move> kMoves{
     {"sprint and stop", kOpen, 2.5f, [](Feel& f, float t) { f.in.sprint = t < 1.5f; f.in.move = {0, t < 1.5f ? 1.0f : 0.0f}; }},
     {"forward, then back", {-30, 0, 8}, 2.5f, [](Feel& f, float t) { f.in.move = {0, t < 1.2f ? 1.0f : -1.0f}; }},
     {"zigzag", kOpen, 3.0f, [](Feel& f, float t) { f.in.move = {std::fmod(t, 0.8f) < 0.4f ? 0.7f : -0.7f, 0.7f}; }},
+    {"a stick barely pushed", kOpen, 3.0f, [](Feel& f, float) { f.in.move = {0, 0.12f}; }},
+    {"taps", kOpen, 2.0f, [](Feel& f, float t) { f.in.move = {0, std::fmod(t, 0.3f) < 0.1f ? 1.0f : 0.0f}; }},
+    {"a flick right round", kOpen, 1.5f, [](Feel& f, float t) { f.turnRate = t < 0.3f ? 600.0f : 0.0f; }},
     {"turning on the spot", kOpen, 2.0f, [](Feel& f, float t) { f.turnRate = t < 0.5f ? 300.0f : t < 1.3f ? -120.0f : 0.0f; }},
 };
+// These leave the ground or go over the floor on something else than the feet.
+const std::vector<Move> kLeaps{
+    {"jump on the spot", kOpen, 1.8f, [](Feel& f, float t) { f.in.jumpPressed |= once(t, 0.0f); }},
+    {"jog and jump", kOpen, 2.5f, [](Feel& f, float t) { f.in.move = {0, 1}; f.in.jumpPressed |= once(t, 1.0f); }},
+    {"slide", kOpen, 2.8f, [](Feel& f, float t) { f.in.move = {0, 1}; f.in.sprint = true; f.in.crouchPressed |= once(t, 1.0f); }},
+    {"slide off a ramp", {-5.5f, 3, 29}, 3.0f, [](Feel& f, float t) { f.in.move = {0, 1}; f.in.sprint = true; f.in.crouchPressed |= once(t, 0.6f); }},
+    {"roll", kOpen, 2.2f, [](Feel& f, float t) { f.in.move = {0, 1}; f.in.rollPressed |= once(t, 1.0f); }},
+    {"climb 1 m", {-45, 0, 17}, 2.0f, climb},
+    {"up a ramp", {19, 0, 29}, 2.5f, [](Feel& f, float) { f.in.move = {0, 1}; }},
+};
+float facing(const Move& m) { return m.name.find("ramp") == std::string::npos ? kEast : -kEast; }
 constexpr float kRates[] = {30.0f, 60.0f, 144.0f};
 }
 
@@ -43,6 +57,11 @@ TEST_CASE("feet that bear weight stay where they are, at any frame rate") {
             CAPTURE(m.name);
             CAPTURE(hz);
             CHECK(s.mean < 0.25f); // m/s, a foot; the old way: 0.2 at a steady run, over 1 in every start and turn
+            // And they don't stay behind either.
+            for (const FeelFrame& x : f.frames) {
+                for (const size_t k : {size_t{0}, size_t{1}}) REQUIRE(glm::length(vec2(x.ankle[k].x - x.feet.x, x.ankle[k].z - x.feet.z)) < 0.72f);
+                REQUIRE(std::min(x.sole[0], x.sole[1]) < 0.22f);
+            }
             f.in = {};
         }
     }
@@ -59,7 +78,56 @@ TEST_CASE("nothing on the figure jumps, at any frame rate") {
             CHECK(j.first / hz < 9.0f); // m/s from one picture to the next
             f.in = {};
         }
+        for (const Move& m : kLeaps) { // quicker ones: no part of the body is further away in the next picture than a quick limb gets
+            const auto& frames = f.run(m.at, facing(m), hz, m.seconds, [&](float t) { m.play(f, t); });
+            float most = 0.0f;
+            for (size_t i = 1; i < frames.size(); ++i)
+                for (const auto& [name, at] : frames[i].joints) most = std::max(most, glm::length(at - frames[i - 1].joints.at(name)));
+            CAPTURE(m.name);
+            CAPTURE(hz);
+            CHECK(most * hz < (m.name == "roll" ? 20.0f : 15.0f)); // m/s
+            f.in = {};
+        }
     }
+}
+
+TEST_CASE("feet come along when the player is put somewhere else") {
+    Feel f;
+    for (const bool running : {false, true}) {
+        const auto& frames = f.run(kOpen, kEast, 60.0f, 2.0f, [&](float t) {
+            f.in.move = {0, running && t < 1.0f ? 1.0f : 0.0f};
+            if (once(t, 1.0f)) f.sim->restart();
+        });
+        for (const FeelFrame& x : frames)
+            if (x.time > 1.0f)
+                for (const size_t k : {size_t{0}, size_t{1}}) CHECK(glm::length(vec2(x.ankle[k].x - x.feet.x, x.ankle[k].z - x.feet.z)) < 0.6f);
+        f.in = {};
+    }
+}
+
+TEST_CASE("the last step of a stop comes down, it doesn't skim") {
+    Feel f;
+    for (const float hz : kRates) {
+        for (const size_t i : {size_t{0}, size_t{1}, size_t{4}, size_t{5}}) { // jog, backwards, aimed walk, sprint: they stop at 1.5 s
+            const Move& m = kMoves[i];
+            const Slip s = slip(f.run(m.at, kEast, hz, m.seconds, [&](float t) { m.play(f, t); }), 1.5f, 2.2f);
+            CAPTURE(m.name);
+            CAPTURE(hz);
+            CHECK(s.mean < 0.3f);
+            f.in = {};
+        }
+    }
+}
+
+TEST_CASE("changing between the old and the new way to move is no jump") {
+    Feel f;
+    const auto& frames = f.run(kOpen, kEast, 60.0f, 2.0f, [&](float t) {
+        f.in.move = {0, 1};
+        f.in.sprint = true;
+        f.tuning.motion.fluid = t < 1.0f || t > 1.5f;
+    });
+    for (size_t i = 1; i < frames.size(); ++i)
+        for (const auto& [name, at] : frames[i].joints) CHECK(glm::length(at - frames[i - 1].joints.at(name)) < 0.25f);
 }
 
 TEST_CASE("turning on the spot takes steps, a small look round doesn't") {

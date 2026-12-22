@@ -52,6 +52,7 @@ cmake --preset ninja-render && cmake --build --preset ninja-render --target wrac
 | Swap shoulder | Q | D-pad up |
 | Restart the area | F5 | |
 | Pause, jump to an area | Esc | Start |
+| Old or new movement | F4 | |
 | Speed and frame rate line, engine stats | F2, F3 | |
 
 ## Changing the numbers while you play
@@ -67,6 +68,11 @@ reads the copies next to it, in `bin/wrackline_assets/data/`: edit one, save, an
 second (also in Release). A file with a mistake is refused and says so on the screen. Carry the values you
 like back to `games/wrackline/assets/data/`, because the next build copies those over. The defaults in
 `src/Tuning.h` are the design document's, and a test keeps the shipped files equal to them; change both.
+
+**F4** changes between version 3's way to draw the movement and the new one, in the middle of a move too: feet that
+plant and step, a body that leans, a camera without edges. Speeds, jumps and where the body goes are the same in both.
+The `Motion` section has the numbers of the new one (how far you turn before the feet follow, step time, bounce, lean,
+how much the view drops back and tips); `Fluid` off is the old way.
 
 Toggles for sprint, aim and crouch, inverted look and camera shake are under `Controls` in `movement.json`.
 Mouse speed and volume are in the menu, and are kept in `settings.json` in the SDL pref path
@@ -91,6 +97,7 @@ under it means it crashed or was stopped from outside.
 - `Tuning`: every number, described once with the engine's reflection.
 - `PlayerMotor`: the body, on the engine's `CharacterController`. `Guns`: ammunition, rhythm, spread, recoil,
   and what a hit does to plates, weak points and parts. `Camera`: the shoulder camera and the gun's line.
+- `Footwork`: where the drawn feet stand and step. `PlayerModel` poses the rest of the body over them.
 - `Robots`: what all robots and targets share. `Drover`, `Lark`, `Picker` and `Bulwark`: how each one fights and dies.
   `Chassis`: bodies on wheels. `Breakup`: pieces that tear off. `Yard`: the level, in code.
 - `Sim`: all of that together, without a screen. The tests run it.
@@ -98,5 +105,8 @@ under it means it crashed or was stopped from outside.
 
 The dot is honest: a shot looks along the camera first, then flies from the muzzle to that point as a real
 bullet with speed and drop. If something close is in the gun's way, an amber cross shows what it will hit.
+
+`tests/Feel.h` plays moves at any frame rate and measures the drawn figure: how far feet glide, what jumps, how deep
+soles sink. `wrackline_tests -tc="feel table" --no-skip` prints it for every move.
 
 `ctest -R wrackline` runs the unit tests; `gameplay: wrackline` is the self-test (needs `SD_RENDER_TESTS`).
