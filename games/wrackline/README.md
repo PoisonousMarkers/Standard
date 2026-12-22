@@ -54,6 +54,20 @@ cmake --preset ninja-render && cmake --build --preset ninja-render --target wrac
 | Pause, jump to an area | Esc | Start |
 | Speed and frame rate line, engine stats | F2, F3 | |
 
+## The tide, on its own test ground
+
+`wrackline --tide` opens a grey 900 by 900 m of falling sand instead of the yard: the design's seven sites at
+their heights, a sea that follows the raid's clock, and boxes that stand in for a Drover, a Picker and a Bulwark at each
+site and leave for high ground when the water reaches their hull. The keys are on the screen; the useful ones are
+T (1, 10 or 60 times as fast), 1 to 5 (jump to a moment of the raid), G (the next site), F (fly), N (the navmesh) and P.
+
+K swaps the creeks: as they are in the layout, or deeper and with one across the roads, so that they fill first and
+cut off the straight way home (`--tide-creeks` starts with those). Which it should be is still open. The numbers for it,
+the way home from every site by the time you leave, come from
+`wrackline_tests -ns -tc="tide ground: the way home*"`.
+
+`--tide --measure --novsync` writes what the sea costs to the log and closes.
+
 ## Changing the numbers while you play
 
 **F1** opens a panel with a slider for every number, over the running game (when the editor is built too:
