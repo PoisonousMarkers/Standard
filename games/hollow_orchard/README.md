@@ -27,7 +27,7 @@ Assets are copied next to the binary as `bin/hollow_orchard_assets/`.
 
 WASD / left stick to walk, mouse to look, hold right mouse (LT) to lean in and study,
 1–3 or the wheel for hands, shears and can, left mouse to cut, pour or pick, E to use,
-J for the almanac, Esc to save and quit. F8 sleeps, F9 skips a season (testing).
+J for the almanac, Esc (Start) for the menu: settings, the title page, save and quit. F8 sleeps, F9 skips a season (testing).
 
 F1 opens the settings panel: sliders for walking, the view, the hand, focus, light, paint and
 quality, live. Click the game to play with it open, F1 to go back to the sliders, F1 again to
@@ -46,6 +46,12 @@ except by `--shot` and `--selftest`, which show the game's own unless `--panel` 
 - `src/Tuning.*` – the numbers for walking, view, hand and light, and their sliders; the defaults are
   in `Tuning.h`
 - `src/OrchardBurr.cpp`, `OrchardHints.cpp`, `OrchardHud.cpp`, `OrchardSave.cpp`
+- `src/OrchardMenu.cpp` – the Esc menu and the settings page; `src/PlayerSettings.*` – what is
+  chosen there, kept in `settings.json` beside the save
+- `src/OrchardUi.*` – what the interface is made of: painted paper, wood and leather, the
+  lettering, key caps and icons; `OrchardHud.cpp` arranges them into the HUD and the pages
+- `tools/ui/` – paints every picture in `assets/ui/` from SVG with Playwright's Chromium:
+  `node games/hollow_orchard/tools/ui/icons.mjs [name ...]`, and the same for `paper.mjs`
 - `tools/import_audio.py` – encodes the 48 kHz WAV set to Ogg Vorbis in `assets/audio/`
 - `tools/make_lods.py` – makes the distance models in `assets/models/lod/`; run it again after
   changing a model it lists
@@ -58,4 +64,7 @@ crates and the songbird; rigged Burr (walk, trot, sit, lie, idle); the shears, t
 gloves that hold them. The trunks and branches are grown by the simulation (pruning cuts them),
 and anything without a model falls back to a primitive shape.
 
-Fonts: Crimson Text and Inter, both under the SIL Open Font License (see `assets/fonts/`).
+Fonts, all under the SIL Open Font License (see `assets/fonts/`): Fraunces for the interface,
+Kalam for your own hand in the almanac, Caveat for Mabry's, and Inter as the engine's fallback.
+Fraunces, Kalam and Caveat are cut down to Latin letters, and Fraunces and Caveat are fixed
+weights of the variable fonts.

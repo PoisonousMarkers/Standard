@@ -58,7 +58,10 @@ public:
     bool gamepadReleased(int button) const { return released(static_cast<GamepadButton>(button)); }
 
     vec2 mousePosition() const { return m_mousePos; }
-    vec2 mouseDelta() const { return m_mouseDelta; }
+    vec2 mouseDelta() const { return m_mouseDelta * m_mouseScale; }
+    /// The player's mouse speed: mouseDelta() is multiplied by this (negative y flips up and down).
+    void setMouseScale(vec2 scale) { m_mouseScale = scale; }
+    vec2 mouseScale() const { return m_mouseScale; }
     float wheelDelta() const { return m_mouseBlocked ? 0.0f : m_wheel; }
 
     // -1, 0 or +1 from two keys; handy for movement axes.
@@ -129,8 +132,10 @@ private:
     std::array<bool, kKeyCount> m_latchedPressed{};
     std::array<bool, 5> m_mouse{};
     std::array<bool, 5> m_prevMouse{};
+    std::array<bool, 5> m_releaseNext{}; // released in the frame it was pressed: goes up next frame
     vec2 m_mousePos{0.0f};
     vec2 m_mouseDelta{0.0f};
+    vec2 m_mouseScale{1.0f};
     float m_wheel = 0.0f;
     bool m_mouseBlocked = false;
 

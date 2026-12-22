@@ -138,6 +138,7 @@ void OrchardScene::onEnter() {
     environment.probePosition = vec3(0.0f, ground(0.0f, 12.0f) + 5.0f, 12.0f);
     buildBurr();
     buildHints();
+    loadSettings();
     buildHud();
     m_body = std::make_unique<CharacterController>(physics(), vec3(1.5f, ground(1.5f, 36.0f) + 0.1f, 36.0f));
     m_yaw = 0.0f;
@@ -153,6 +154,11 @@ void OrchardScene::onEnter() {
 
 void OrchardScene::onExit() {
     if (m_playing && !m_opt.selftest && m_opt.shot < 0) saveGame();
+    saveSettings();
+    // The title page may come next (the Esc menu): it starts quiet.
+    app().audio().stopAllSounds();
+    app().audio().stopMusic(1.0f);
+    app().audio().stopAmbience(1.0f);
     app().window().setRelativeMouse(false);
 }
 
@@ -924,7 +930,8 @@ void OrchardScene::updateAudio(float /*dt*/) {
         m_musicPlaying = false;
     }
     // The almanac ducks music 6 dB.
-    audio.setBusVolume(Bus::Music, m_almanacPanel && m_almanacPanel->visible() ? 0.5f : 1.0f, 0.4f);
+    const float level = m_settings.music * m_settings.music;
+    audio.setBusVolume(Bus::Music, m_almanacPanel && m_almanacPanel->visible() ? 0.5f * level : level, 0.4f);
 }
 
 // --- The tool in your hands ----------------------------------------------------------------
@@ -1070,10 +1077,9 @@ void OrchardScene::updateHeldTool(float /*dt*/) {
 void OrchardScene::update(float dt) {
     Input& in = app().input();
     if (m_opt.selftest) runSelftest(dt);
-    if (m_playing && !m_inputLocked && in.pressed(SDL_SCANCODE_ESCAPE)) {
-        saveGame();
-        app().quit();
-        return;
+    if (in.pressed(SDL_SCANCODE_ESCAPE) || in.pressed(SDL_GAMEPAD_BUTTON_START)) {
+        if (m_menu) closeMenuPage(); // Start; Esc has already closed it
+        else if (m_playing && !m_inputLocked && !m_sleeping) openMenu(MenuPage::Menu);
     }
     // Developer keys: F8 sleeps through to the next morning, F9 jumps a season.
     if (m_playing && !m_sleeping && !m_inputLocked) {
@@ -1095,6 +1101,7 @@ void OrchardScene::update(float dt) {
     updateBurr(dt);
     updateHints(dt);
     updateAudio(dt);
+    if (m_opt.shot < 0) camera.fovY = glm::radians(m_fov * m_settings.viewAngle / PlayerSettings{}.viewAngle);
     updateHud(dt);
 }
 
@@ -1113,6 +1120,7 @@ void OrchardScene::runSelftest(float dt) {
         if (!ok) m_testFailed = true;
     };
     ++m_testStep;
+    const Input& in = app().input();
     const auto key = [](SDL_Scancode code, bool down) {
         SDL_Event e{};
         e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
@@ -1249,6 +1257,30 @@ void OrchardScene::runSelftest(float dt) {
         check(m_trees[1].tree.buds > 0, "buds formed over winter");
         break;
     }
+    case 45: key(SDL_SCANCODE_ESCAPE, true); break;
+    case 46: key(SDL_SCANCODE_ESCAPE, false); break;
+    case 48:
+        check(m_menuPage == MenuPage::Menu && m_inputLocked, "Esc opens the menu");
+        m_testDay = m_cal.seconds;
+        openMenu(MenuPage::Settings);
+        m_settings.interfaceSize = 3;
+        m_settings.mouseSpeed = 2.0f;
+        applySettings();
+        break;
+    case 50:
+        check(ui().size().y < 1000.0f && in.mouseScale().x == 2.0f, "settings take hold");
+        check(m_cal.seconds == m_testDay, "the day waits while the menu is open");
+        m_settings = PlayerSettings{};
+        applySettings();
+        key(SDL_SCANCODE_ESCAPE, true);
+        break;
+    case 51: key(SDL_SCANCODE_ESCAPE, false); break;
+    case 53:
+        check(m_menuPage == MenuPage::Menu, "Esc goes back from the settings to the menu");
+        key(SDL_SCANCODE_ESCAPE, true);
+        break;
+    case 54: key(SDL_SCANCODE_ESCAPE, false); break;
+    case 56: check(m_menuPage == MenuPage::None && !m_inputLocked, "and Esc again goes back to the hill"); break;
     case 60:
         SD_INFO("Hollow Orchard selftest: {}", m_testFailed ? "FAILED" : "PASSED");
         g_exitCode = m_testFailed ? 1 : 0;
