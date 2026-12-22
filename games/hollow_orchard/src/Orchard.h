@@ -113,10 +113,11 @@ private:
     Entity placeModel(const std::string& file, const vec3& pos, float yawDeg, float scale, const char* name);
     void setShown(Entity e, bool shown); // MeshRenderer or ModelRenderer
     // OrchardScenery.cpp: the meadow, the lower rows, the valley, mountains and clouds.
-    void registerSceneryMeshes();
     void buildBackdrop();
     void buildLowerRows();
     void refreshDecor();
+    void refreshMeadow();
+    void buildGroveLooks(const ModelRef& full);
     ModelRef optionalModel(const std::string& file); // null if the file isn't there
     // OrchardLod.cpp: lighter models for things further away.
     void registerLods(const std::string& file, const ModelRef& full); // reads models/lod/<name>_lod1 and _lod2.glb
@@ -218,6 +219,11 @@ private:
     ModelRef m_sprayModel, m_appleModel;
     std::array<ModelRef, 4> m_rowTreeModels{}; // whole trees for the lower rows, by season
     std::vector<Entity> m_rowTrees;
+    static constexpr float kFlowerDistance = 40.0f; // metres the meadow's wildflowers are drawn to
+    ModelRef m_flowerModel;                         // kept loaded while they are out of season
+    // The Old Grove tree through the year; all share the meshes of its one model.
+    enum class GroveLook { Blossom, Leaf, Summer, Autumn, Winter };
+    std::array<ModelRef, 5> m_groveLooks{};
     // A prop that stands still and has distance models (updateLods picks one).
     struct LodProp {
         Entity entity = kNullEntity;

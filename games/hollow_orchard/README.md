@@ -55,6 +55,7 @@ except by `--shot` and `--selftest`, which show the game's own unless `--panel` 
 - `tools/import_audio.py` – encodes the 48 kHz WAV set to Ogg Vorbis in `assets/audio/`
 - `tools/make_lods.py` – makes the distance models in `assets/models/lod/`; run it again after
   changing a model it lists
+- `tools/make_flowers.py` – makes the meadow's wildflower, at most 40 triangles a plant
 - `src/OrchardLod.cpp` – picks a full or a distance model for every tree, wall and apple
 
 Models come from the Hollow Orchard art set (`assets/models/`): leaf-card clusters, blossom
