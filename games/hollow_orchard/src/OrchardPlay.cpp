@@ -128,6 +128,7 @@ void OrchardScene::onEnter() {
     pp.sharpen = 0.0f;
     pp.painterly = 1.0f;
     pp.brushSize = 7.0f;
+    pp.detail = 0.85f; // small strokes on the leaves and flowers
     pp.paperGrain = 0.35f;
 
     preloadSounds();
