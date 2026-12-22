@@ -141,6 +141,7 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
         {"Use a bandage", "H", "D-pad down"},
         {"Change gun", "1 2 3 or wheel", "Y"},
         {"Swap shoulder", "Q", "D-pad up"},
+        {"Gun parts", "G", "D-pad left"},
         {"Restart area", "F5", ""},
         {"Pause", "Esc", "Start"},
     };

@@ -6,6 +6,7 @@
 //   --pass-02                   the robot models before Stage 03 (assets/models instead of assets/models/stage-03)
 //   --grey-player               boxes instead of the player's model
 //   --fit N [--outlines] [--steps N]  a robot, or the player with a gun, held in a pose (1 to 55), with what bullets hit drawn over it (FitScene.h)
+//   --mods ID,ID                start with these gun mods fitted (the ids in gun_mods.json); --bench opens the gun bench at once
 //   --size W H                  window size
 //   --panel                     start with the slider panel open (F1 opens it too)
 //   --selftest                  presses real keys on the real scene; exits 0 / 1
@@ -76,6 +77,8 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--fit") && more) fit = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--steps") && more) fitSteps = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--outlines")) outlines = true;
+        else if (!std::strcmp(a, "--bench")) opt.bench = true;
+        else if (!std::strcmp(a, "--mods") && more) opt.mods = argv[++i];
         else if (!std::strcmp(a, "--size") && i + 2 < argc) {
             cfg.window.width = std::atoi(argv[++i]);
             cfg.window.height = std::atoi(argv[++i]);

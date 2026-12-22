@@ -1,4 +1,5 @@
 #include "Sim.h"
+#include "GunParts.h"
 #include <algorithm>
 
 namespace wl {
@@ -23,13 +24,14 @@ float segmentDistance(const vec3& p, const vec3& q, const vec3& a, const vec3& b
 } // namespace
 
 Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tuning, const Art& art, u32 seed)
-    : m_world(world), m_physics(physics), m_nav(nav), m_t(tuning), m_rng(seed), m_wideNav(world, physics) {
+    : m_world(world), m_physics(physics), m_nav(nav), m_t(tuning), m_loadout(tuning), m_rng(seed), m_wideNav(world, physics) {
     m_yard.build(world, art);
+    buildGunBench(world, art, kBench);
     physics.sync();
     if (!nav.build(Yard::navigation())) SD_ERROR("WRACKLINE: the yard has no navmesh, so the robots will stand still");
     if (!m_wideNav.build(m_yard.wideNavigation())) SD_ERROR("WRACKLINE: no navmesh for the Bulwark, so it will stand still");
     m_playerEntity = world.create("Player");
-    m_guns = std::make_unique<GunRack>(tuning);
+    m_guns = std::make_unique<GunRack>(tuning, &m_loadout);
     m_motor = std::make_unique<PlayerMotor>(physics, m_yard.start(Area::Course).position, m_playerEntity, tuning.move);
 
     m_context.world = &world;
@@ -120,7 +122,11 @@ void Sim::start(Area area) {
     m_area = area;
     const Spot s = m_yard.start(area);
     m_motor->teleport(s.position);
-    m_guns = std::make_unique<GunRack>(m_t);
+    m_guns = std::make_unique<GunRack>(m_t, &m_loadout);
+    m_change.stop();
+    m_sinceChange = 10.0f;
+    m_returned = {};
+    m_nearBench = false;
     m_aimBefore = 0.0f;
     m_recoil.clear();
     m_yaw = s.yaw;
@@ -266,11 +272,13 @@ void Sim::look(vec2 degrees, bool triggerHeld, float dt) {
 }
 
 CameraPose Sim::camera(float alpha) const {
-    return m_camera.pose(m_physics, *m_motor, aimBlend(alpha), m_yaw, m_pitch, m_t.camera, alpha);
+    return m_camera.pose(m_physics, *m_motor, aimBlend(alpha), m_yaw, m_pitch, cameraTuning(alpha), alpha);
 }
 
 GunLine Sim::gun(float alpha) const {
-    return gunLine(m_motor->feet(alpha), m_motor->crouchBlend(alpha), m_yaw, m_pitch, m_camera.side(alpha), m_guns->current());
+    GunLine g = gunLine(m_motor->feet(alpha), m_motor->crouchBlend(alpha), m_yaw, m_pitch, m_camera.side(alpha), m_guns->current());
+    g.muzzle += g.direction * m_loadout.muzzleAhead(m_guns->current());
+    return g;
 }
 
 Stance Sim::stance() const {
@@ -279,8 +287,8 @@ Stance Sim::stance() const {
     s.jogSpeed = m_t.move.jogSpeed;
     s.airborne = m_motor->airborne();
     s.crouched = m_motor->crouched();
-    s.gunLowered = m_motor->gunLowered() || m_motor->state() == MoveState::Roll || bandaging() || !alive();
-    s.sinceSprint = std::min(m_motor->sinceSprint(), m_sinceBandage);
+    s.gunLowered = m_motor->gunLowered() || m_motor->state() == MoveState::Roll || bandaging() || m_change.active() || !alive();
+    s.sinceSprint = std::min({m_motor->sinceSprint(), m_sinceBandage, m_sinceChange});
     return s;
 }
 
@@ -317,7 +325,7 @@ Sim::Aim Sim::aim(float alpha) const {
 // --- Shooting ---------------------------------------------------------------------------
 
 void Sim::fire(const GunEvents& e) {
-    const WeaponTuning& w = m_t.weapons[static_cast<size_t>(e.weapon)];
+    const WeaponTuning& w = m_guns->weapon(e.weapon);
     const CameraPose c = camera(1.0f);
     const GunLine g = gun(1.0f);
     const vec3 forward = c.forward();
@@ -335,6 +343,7 @@ void Sim::fire(const GunEvents& e) {
         b.velocity = glm::normalize(point - b.origin + forward * 1.0e-4f) * w.bulletSpeed;
         b.gravity = 9.81f * w.bulletDrop;
         b.weapon = e.weapon;
+        b.gun = w;
         m_bullets.push_back(b);
     }
     m_recoil.shot(w, e.burstShot, m_context.random(0, 1));
@@ -346,7 +355,7 @@ void Sim::fire(const GunEvents& e) {
 void Sim::hitRobot(const Bullet& b, const RayHit& hit, const HitShape& shape, const vec3& direction) {
     Robot* r = find(shape.robot);
     if (!r) return;
-    const WeaponTuning& w = m_t.weapons[static_cast<size_t>(b.weapon)];
+    const WeaponTuning& w = b.gun;
     const float metres = b.travelled + hit.distance;
     if (r->firstHitAt < 0.0f) {
         r->firstHitAt = m_time;
@@ -429,7 +438,7 @@ void Sim::stepBullets(float dt) {
         b.travelled += length;
     }
     for (int w = 0; w < kWeaponCount; ++w)
-        if (landed[w] > 0 && m_area == Area::Range) m_board.hits = std::min(m_board.hits + std::max(landed[w] / std::max(m_t.weapons[static_cast<size_t>(w)].pellets, 1), 1), m_board.shots);
+        if (landed[w] > 0 && m_area == Area::Range) m_board.hits = std::min(m_board.hits + std::max(landed[w] / std::max(m_guns->weapon(w).pellets, 1), 1), m_board.shots);
 }
 
 void Sim::hurt(float damage, const vec3& from) {
@@ -531,10 +540,12 @@ void Sim::step(PlayerInput in, float dt) {
     in.pitch = m_pitch;
 
     stepBandage(in, dt);
+    stepPartChange(in, dt);
 
     // --- Body ---
     m_aimBefore = m_guns->aimBlend();
     const GunEvents g = m_guns->step(in, stance(), dt);
+    stepAimedView(dt);
     const Footing footing = m_yard.footing(m_motor->feet());
     const MotorEvents ev = m_motor->step(in, footing, m_guns->aimBlend(), g.fired || in.fireHeld, dt);
     m_camera.step(*m_motor, m_guns->aimBlend(), m_t.camera, dt);

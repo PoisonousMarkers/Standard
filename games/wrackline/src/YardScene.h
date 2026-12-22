@@ -1,6 +1,8 @@
 #pragma once
 // The playable test: reads the devices, runs the simulation and shows it.
 #include "Effects.h"
+#include "GunBench.h"
+#include "GunParts.h"
 #include "Hud.h"
 #include "PlayerModel.h"
 #include "Show.h"
@@ -15,6 +17,8 @@ struct Options {
     int shot = -1; // a staged moment for screenshots
     bool pass02 = false; // the robot models before Stage 03
     bool greyPlayer = false; // boxes instead of the player's model
+    bool bench = false; // open the gun bench at once
+    std::string mods;   // ids of gun mods to start with, with commas between
     bool panel = false; // F1 opens the slider panel (only said in the menu here)
 };
 extern int g_exitCode; // set by --selftest
@@ -36,13 +40,15 @@ private:
     void look();
     void buildMenus();
     void watchTuning();
+    void loadGunMods(const std::string& text); // gun_mods.json
+    void openBench();
     void loadSettings();
     void saveSettings();
     void gather();      // devices to m_input, once a frame, before the first step that needs it
     void play(Area a);
     void openMenu(bool mainMenu);
     void closeMenus();
-    bool menuOpen() const { return m_mainMenu.visible() || m_pauseMenu.visible(); }
+    bool menuOpen() const { return m_mainMenu.visible() || m_pauseMenu.visible() || m_bench.visible(); }
     void draw(float alpha, float dt); // figure, tracers, camera
     void updateHud(float dt);
     vec2 toScreen(const vec3& p) const;
@@ -59,6 +65,8 @@ private:
     Sounds m_sounds;
     Hud m_hud;
     Menu m_mainMenu, m_pauseMenu;
+    GunBench m_bench;
+    GunParts m_parts;
 
     PlayerInput m_input;
     u64 m_gathered = ~u64(0); // frame the devices were last read on
@@ -75,7 +83,7 @@ private:
     int m_step = 0, m_phase = 0, m_phaseStart = 0, m_failures = 0;
     u64 m_pressFrame = 0;
     int m_waited = 0;
-    bool m_fired = false, m_paused = false;
+    bool m_fired = false, m_paused = false, m_benched = false;
     float m_before = 0.0f;
     u32 m_seen = 0;
 };

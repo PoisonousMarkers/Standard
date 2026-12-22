@@ -105,9 +105,11 @@ void YardScene::onEnter() {
     m_art.loadModels(r, m_options.pass02);
 
     m_sim = std::make_unique<Sim>(world(), physics(), navigation(), m_tuning, m_art, m_options.selftest || m_options.shot >= 0 ? 1u : std::random_device{}());
+    loadGunMods(assets::readText("data/gun_mods.json").value_or(std::string()));
     m_show.build(world(), m_art); // after the ways are baked: no robot comes here
     if (m_options.greyPlayer) m_art.player = nullptr;
     m_player.build(world(), m_art);
+    m_parts.build(world(), m_art);
     m_effects.build(world(), m_art);
     m_sounds.build();
     m_sounds.setVolume(m_tuning.controls.volume);
@@ -120,6 +122,12 @@ void YardScene::onEnter() {
     else if (m_options.selftest) play(Area::Range);
     else if (m_options.area >= 0) play(static_cast<Area>(std::min(m_options.area, static_cast<int>(Area::Count) - 1)));
     else openMenu(true);
+    if (m_options.bench) {
+        play(Area::Range);
+        m_sim->motor().teleport(Sim::kBench + vec3(0, 0, 1.0f));
+        m_sim->setLook(0.0f, 0.0f);
+        openBench();
+    }
 }
 
 void YardScene::onExit() {
@@ -149,6 +157,33 @@ void YardScene::buildMenus() {
     m_pauseMenu.build(*this, false, a, m_tuning.controls);
     m_mainMenu.show(false);
     m_pauseMenu.show(false);
+    m_bench.build(*this, {[this](int gun, GunSlot slot, const std::string& id, std::string* why) { return m_sim->fitPart(gun, slot, id, why); }, [this] { closeMenus(); }});
+}
+
+// --- Gun mods -------------------------------------------------------------------------------
+
+void YardScene::loadGunMods(const std::string& text) {
+    GunModCatalog catalog = m_sim->loadout().catalog();
+    std::string error;
+    const bool ok = parseGunMods(catalog, text, &error);
+    if (ok) m_sim->setGunMods(std::move(catalog));
+    else SD_WARN("{}", error);
+    m_notice = !ok ? error : m_watches.empty() ? std::string() : "gun_mods.json loaded"; // not at the start
+    for (size_t at = 0; ok && at < m_options.mods.size();) { // --mods, once
+        const size_t end = std::min(m_options.mods.find(',', at), m_options.mods.size());
+        const std::string id = m_options.mods.substr(at, end - at);
+        if (!m_sim->startWith(id)) SD_WARN("--mods: there is no gun mod '{}'", id);
+        at = end + 1;
+    }
+    if (ok) m_options.mods.clear();
+}
+
+void YardScene::openBench() {
+    if (!m_sim->alive() || m_sim->loadout().catalog().mods.empty()) return;
+    m_bench.show(m_sim->loadout(), m_sim->guns().current(), m_sim->atBench());
+    m_hud.setVisible(false);
+    app().setTimeScale(0.0f);
+    app().window().setRelativeMouse(false);
 }
 
 // The numbers can be changed in assets/data while the game runs, in Release too.
@@ -165,6 +200,7 @@ void YardScene::watchTuning() {
             if (!ok) SD_WARN("{}: {}", path, error);
         }));
     }
+    m_watches.push_back(w.watch("data/gun_mods.json", [this] { loadGunMods(readFile(assets::path("data/gun_mods.json"))); }));
 }
 
 void YardScene::loadSettings() {
@@ -208,6 +244,7 @@ void YardScene::openMenu(bool mainMenu) {
 void YardScene::closeMenus() {
     m_mainMenu.show(false);
     m_pauseMenu.show(false);
+    m_bench.hide();
     m_hud.setVisible(true);
     m_player.setVisible(true);
     app().setTimeScale(1.0f);
@@ -275,7 +312,7 @@ void YardScene::gather() {
     if (in.pressed(SDL_SCANCODE_Q) || in.pressed(SDL_GAMEPAD_BUTTON_DPAD_UP)) m_sim->swapShoulder();
 
     // --- Look: raw mouse counts, and the stick with a soft start ---
-    const float zoom = math::lerp(1.0f, c.aimSensitivity, m_sim->guns().aimBlend());
+    const float zoom = math::lerp(1.0f, c.aimSensitivity, m_sim->guns().aimBlend()) * m_sim->aimedTurn();
     constexpr float kDegreesPerCount = 0.05f;
     vec2 turn = m_options.selftest ? vec2(0.0f) : vec2(in.mouseDelta().x, -in.mouseDelta().y) * (kDegreesPerCount * c.sensitivity * zoom);
     const vec2 right = in.rightStick();
@@ -313,14 +350,24 @@ void YardScene::update(float dt) {
     m_hadFocus = focus;
     const bool escape = left || in.pressed(SDL_SCANCODE_ESCAPE) || in.pressed(SDL_GAMEPAD_BUTTON_START);
     if (escape && !menuOpen()) openMenu(false);
+    if (in.pressed(SDL_SCANCODE_G) || (!menuOpen() && in.pressed(SDL_GAMEPAD_BUTTON_DPAD_LEFT))) {
+        if (m_bench.visible()) closeMenus();
+        else if (!menuOpen()) openBench();
+    }
     if (in.pressed(SDL_SCANCODE_F5) && !m_mainMenu.visible()) play(m_sim->area());
     if (in.pressed(SDL_SCANCODE_F2)) m_showInfo = !m_showInfo;
+    if (m_options.selftest && m_bench.visible() && !m_benched) { // no steps run while it is open
+        m_benched = m_sim->fitPart(kHalyard, GunSlot::Magazine, "halyard_magazine_long") == Sim::FitAnswer::Done;
+        closeMenus();
+    }
     if (m_options.selftest && m_pauseMenu.visible()) {
         m_paused = true;
         closeMenus();
     }
     m_mainMenu.update(real);
     m_pauseMenu.update(real);
+    m_bench.update();
+    m_bench.progress(m_sim->partChange(), m_sim->loadout(), menuOpen() ? 1.0f : m_sim->partProgress());
 }
 
 // --- Drawing --------------------------------------------------------------------------------
@@ -353,8 +400,9 @@ void YardScene::draw(float alpha, float dt) {
     p.cameraDistance = glm::length(c.eye - c.pivot);
     p.fadeDistance = m_tuning.camera.fadeDistance;
     m_player.pose(p, dt);
+    m_parts.pose(m_player, m_sim->loadout());
 
-    const vec3 muzzle = m_player.muzzle();
+    const vec3 muzzle = GunParts::muzzle(m_player, m_sim->loadout(), m_sim->guns().current());
     m_effects.update(dt); // before the new ones, so a flash is drawn at full strength at least once
     for (const FxEvent& e : m_shown) {
         m_effects.play(e, muzzle);
@@ -650,6 +698,21 @@ void YardScene::selftestStep() {
         if (t == 90) {
             press(SDL_SCANCODE_W, false);
             check(m_sim->area() == Area::Show && m_sim->motor().feet().z > 46.0f, "walked up to the models");
+            play(Area::Range);
+            m_sim->motor().teleport(Sim::kBench + vec3(0, 0, 1.0f));
+            next();
+        }
+        break;
+    case 6: // the gun bench: G opens it, a part goes on, G closes it (the steps stand still in between)
+        if (t == 10) press(SDL_SCANCODE_G, true);
+        if (t == 14) {
+            press(SDL_SCANCODE_G, false);
+            check(m_benched, "G opens the gun bench and closes it again");
+            check(m_sim->guns().weapon().magazine == 40, "a long magazine goes on there");
+            check(m_sim->returnedRounds(kHalyard) == 28, "and the rounds come back");
+        }
+        if (t == 240) {
+            check(m_sim->guns().ammo() == 40, "then the gun loads 40");
             g_exitCode = m_failures ? 1 : 0;
             SD_INFO("selftest: {}", m_failures ? "FAILED" : "all passed");
             app().quit(g_exitCode);

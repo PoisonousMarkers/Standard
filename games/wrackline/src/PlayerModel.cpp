@@ -135,7 +135,7 @@ PlayerPose playerPose(const Sim& sim, float alpha) {
     p.bandage = sim.bandageProgress();
     p.reload = guns.reloadProgress();
     p.swap = guns.swapProgress();
-    p.swapTime = sim.tuning().weapons[static_cast<size_t>(guns.next())].swapTime;
+    p.swapTime = guns.weapon(guns.next()).swapTime;
     p.sinceShot = guns.sinceShot();
     p.dip = sim.cameraRig().dip(alpha);
     p.kick = guns.kick(alpha / 60.0f);
@@ -835,6 +835,11 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         Frame loaded = f;
         if (mine && withMagazine > 0.0f) loaded = {magazine.at - magazine.turn * b.shapes[g].magazine, magazine.turn};
         place(drawn.magazine, matrix(loaded, vec3(0.0f)) * drawn.magazineRest);
+    }
+    for (size_t g = 0; g < m_gunFrames.size(); ++g) { // for the parts fitted to them
+        const Frame& f = j[static_cast<size_t>(kGun0) + g];
+        const bool out = static_cast<int>(g) == held && held != kScupper && withMagazine > 0.0f; // its cassette stays: single rounds go in
+        m_gunFrames[g] = {f.at, out ? magazine.at : f.point(b.shapes[g].magazine), f.turn, out ? magazine.turn : f.turn, b.shapes[g].muzzle, shown ? fade : 0.0f};
     }
 }
 

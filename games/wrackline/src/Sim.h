@@ -14,7 +14,8 @@ struct Bullet {
     float travelled = 0.0f, gravity = 9.81f, life = 0.0f;
     int weapon = 0;
     bool robot = false;  // fired at the player
-    float damage = 0.0f; // robots only; the player's comes from the weapon
+    float damage = 0.0f; // robots only; the player's comes from the gun
+    WeaponTuning gun;    // the player's, as it was when it fired
     bool pulse = false;  // a Picker's: flat, wide and short
     float level = 0.0f;  // the height a pulse flies at
 };
@@ -60,6 +61,23 @@ public:
     PlayerMotor& motor() { return *m_motor; }
     const GunRack& guns() const { return *m_guns; }
     const Tuning& tuning() const { return m_t; }
+
+    // --- Gun mods (SimMods.cpp) ---
+    const GunLoadout& loadout() const { return m_loadout; }
+    void setGunMods(GunModCatalog catalog) { m_loadout.setCatalog(std::move(catalog)); }
+    static constexpr vec3 kBench{-57.5f, 0.0f, -39.55f}; // the gun bench, against the wall of the firing lane
+    bool atBench() const;
+    bool startWith(const std::string& id); // fits a mod and fills the guns again, wherever you are; false: no such mod
+    enum class FitAnswer { Done, Started, Refused };
+    // Puts a part on a gun, "" for the standard one: at once at the bench, else over fieldTime seconds
+    // of standing still. `why`: a line for the screen when it is refused.
+    FitAnswer fitPart(int gun, GunSlot slot, const std::string& id, std::string* why = nullptr);
+    const PartChange& partChange() const { return m_change; }
+    float partProgress() const { return m_change.active() ? math::saturate(m_change.time() / std::max(m_loadout.catalog().fieldTime, 0.01f)) : 1.0f; } // 1 when not changing one
+    // Stand-in for the pack: rounds that came out of a gun with its magazine, since the area started.
+    int returnedRounds(int gun) const { return m_returned[static_cast<size_t>(gun)]; }
+    vec3 eyeAt(float alpha) const; // where the eye goes behind the fitted sight; nothing looks from there yet
+    float aimedTurn() const;       // times the mouse speed while aiming: 1 with the standard view, less with a closer one
     const CameraRig& cameraRig() const { return m_camera; }
     CameraPose camera(float alpha) const;
     float yaw() const { return m_yaw; }
@@ -120,6 +138,10 @@ private:
     void buildPickups(const Art& art);
     void stepPickups(float dt);
     void stepBandage(PlayerInput& in, float dt); // takes away what busy hands can't do
+    void stepPartChange(PlayerInput& in, float dt); // the same
+    void stepAimedView(float dt);
+    void putOn(int gun, GunSlot slot, const std::string& id);
+    CameraTuning cameraTuning(float alpha) const; // with the view of the fitted sight
     Robot* find(int id);
     void refreshContext();
     void emit(Fx type, const vec3& at, const vec3& normal = vec3(0, 1, 0), int value = 0, float strength = 1.0f);
@@ -131,6 +153,12 @@ private:
     const Tuning& m_t;
     Yard m_yard;
     std::unique_ptr<PlayerMotor> m_motor;
+    GunLoadout m_loadout;
+    PartChange m_change;
+    std::array<int, kWeaponCount> m_returned{};
+    float m_sinceChange = 10.0f;
+    float m_view = 0.0f, m_viewBefore = 0.0f; // degrees the sight adds to the aimed view
+    bool m_nearBench = false;
     std::unique_ptr<GunRack> m_guns;
     Recoil m_recoil;
     CameraRig m_camera;

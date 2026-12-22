@@ -23,6 +23,10 @@ sd_add_assets(wrackline ${CMAKE_CURRENT_SOURCE_DIR}/assets) # -> bin/wrackline_a
 # "gameplay: wrackline": a scripted run through the real scene (needs SD_RENDER_TESTS).
 sd_add_selftest(wrackline TARGET wrackline ARGS --selftest --hidden TIMEOUT 600)
 
+# Prints kill times for every gun mod and combination: wrackline_mod_table <data folder> [--design-scupper] [--csv]
+add_executable(wrackline_mod_table tools/mod_table.cpp)
+target_link_libraries(wrackline_mod_table PRIVATE wrackline_game)
+
 if(SD_BUILD_TESTS)
   file(GLOB WL_TESTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_*.cpp)
   add_executable(wrackline_tests ${WL_TESTS})
