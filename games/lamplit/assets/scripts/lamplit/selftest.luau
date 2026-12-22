@@ -612,7 +612,10 @@ local function checkLoad(kind)
         save.load(Persist.SLOT)
         await("load:hour")
     elseif kind == "hour" then
-        check(math.abs(r.counted - 3600) <= 3 and not r.capped, "offline seconds " .. r.counted .. ", expected about 3600")
+        -- The hour, plus the real seconds since the save (several on a slow software renderer).
+        local passed = os.time() - time.wallClockOffset() - (save.timestamp(Persist.SLOT) or 0)
+        check(r.counted >= 3599 and r.counted <= 3601 + passed and passed < 120 and not r.capped,
+            "offline seconds " .. r.counted .. ", expected 3600 and up to " .. passed .. " more")
         local rate = Econ.rate()
         check(near(r.gained, rate * (r.counted * eff), 1e-9), "offline Glow " .. N(r.gained))
         sameState(store.S, T.rich, "after an hour away", r.gained)
