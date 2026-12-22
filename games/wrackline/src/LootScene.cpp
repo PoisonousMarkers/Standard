@@ -190,7 +190,7 @@ void LootScene::hud() {
     LootHudState s;
     s.visible = !menuOpen() && !m_screen.visible() && m_sim->alive();
     s.kg = m_loot->carried();
-    s.mostKg = m_data.rules.packKg;
+    s.mostKg = m_loot->pack.carries;
     s.progress = m_loot->openProgress();
     const bool pad = app().input().lastDevice() == InputDevice::Gamepad;
     const Loot::Target t = m_loot->target();

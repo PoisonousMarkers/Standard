@@ -422,7 +422,8 @@ void Pack::fit(const LootRules& r) {
     };
     size(bag, r.packSlots + moreSlots);
     size(pouch, r.pouchSlots);
-    bag.mostKg = r.weightIsLimit ? r.packKg + moreKg : 0.0f;
+    carries = r.packKg + moreKg;
+    bag.mostKg = r.weightIsLimit ? carries : 0.0f;
     pouch.mostSlotKg = r.pouchSlotKg;
     pouch.smallOnly = true;
 }
@@ -436,7 +437,10 @@ void Pack::fit(const LootData& data) {
     }
     fit(r);
     // "Inside": what you wear and hold uses up part of the limit. Never all of it, because 0 means no limit.
-    if (bag.mostKg > 0.0f && r.kitWeight == LootRules::KitWeight::Inside) bag.mostKg = std::max(bag.mostKg - kit.weight(data), 0.01f);
+    if (r.kitWeight == LootRules::KitWeight::Inside) {
+        carries = std::max(carries - kit.weight(data), 0.01f);
+        if (bag.mostKg > 0.0f) bag.mostKg = carries;
+    }
 }
 
 float Pack::load(const LootData& data) const {

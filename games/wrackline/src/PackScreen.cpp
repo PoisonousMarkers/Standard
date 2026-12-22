@@ -1,4 +1,5 @@
 #include "PackScreen.h"
+#include "ItemUi.h"
 #include <algorithm>
 #include <cstdio>
 #include <utility>
@@ -6,113 +7,27 @@
 namespace wl {
 
 namespace {
-
-// The cream of the HUD page. No amber anywhere here: that means a weak point.
-const vec4 kCream = color::hex(0xece9e2, 1.0f), kSoft = color::hex(0xb4b6b2, 1.0f);
-const vec4 kPanel = vec4(0.035f, 0.045f, 0.05f, 0.90f), kBox = vec4(0.035f, 0.045f, 0.05f, 0.62f), kTrack = vec4(1.0f, 1.0f, 1.0f, 0.16f);
-constexpr float kMargin = 36.0f, kGap = 8.0f, kInset = 20.0f; // units
-const vec2 kSlot(116.0f, 100.0f);
+const vec4 kBox = vec4(0.035f, 0.045f, 0.05f, 0.62f);
+constexpr float kMargin = 36.0f, kInset = 20.0f; // units
 constexpr int kPackColumns = 5, kCaseColumns = 2, kBagColumns = 4; // a case has 8 slots, a lost pack up to 20
-constexpr float kDragStart = 6.0f; // units the mouse moves before a press becomes a drag
 const vec2 kGun(230.0f, 126.0f); // what Hud::gun takes up in the corner
 constexpr float kMessageTime = 4.0f, kFadeTime = 4.0f; // s
 
 using Where = Loot::Where;
-
-std::string number(const char* format, double v) {
-    char b[32];
-    std::snprintf(b, sizeof(b), format, v);
-    return b;
-}
-std::string kilos(float kg) { return number("%.1f kg", kg); }
-
-vec4 kindColour(ItemKind k) {
-    switch (k) {
-    case ItemKind::Scrap: return color::hex(0x9b958b, 1.0f);
-    case ItemKind::Part: return color::hex(0x6f8791, 1.0f);
-    case ItemKind::Mod: return color::hex(0xdfe4e6, 1.0f);
-    case ItemKind::Power: return color::hex(0x6fa9c9, 1.0f);
-    case ItemKind::Goods: return color::hex(0xc07a6c, 1.0f);
-    default: return color::hex(0xe6e0cf, 1.0f);
-    }
-}
-
-UiLabel& label(UiNode& parent, const std::string& text, float size, vec4 colour, bool bold = false) {
-    UiLabel& l = parent.add<UiLabel>(text);
-    l.setFontSize(size).setColor(colour);
-    l.rich = false;
-    l.bold = bold;
-    return l;
-}
-void setText(UiLabel& l, const std::string& t) {
-    if (l.text() != t) l.setText(t);
-}
-void flat(UiNode& n, vec4 back, float radius) {
-    n.style.normal = {};
-    n.style.normal.background = back;
-    n.style.hover = n.style.pressed = n.style.focused = n.style.disabled = n.style.normal;
-    n.style.shadowColor = vec4(0.0f);
-    n.style.radius = radius;
-}
-void buttonLook(UiStyle& s) {
-    s.radius = 6.0f;
-    s.shadowColor = vec4(0.0f);
-    s.normal = {};
-    s.normal.background = vec4(1.0f, 1.0f, 1.0f, 0.05f);
-    s.normal.text = kCream;
-    s.normal.border = vec4(1.0f, 1.0f, 1.0f, 0.10f);
-    s.normal.borderWidth = 1.5f;
-    s.hover = s.normal;
-    s.hover.background = vec4(1.0f, 1.0f, 1.0f, 0.11f);
-    s.hover.border = vec4(vec3(kCream), 0.55f);
-    s.pressed = s.focused = s.hover;
-    s.focused.border = kCream;
-    s.focused.borderWidth = 3.0f;
-}
-
-struct Bar : UiNode {
-    float share = 0.0f;
-    const char* typeName() const override { return "bar"; }
-    void draw(UiContext&, UiDrawList& list, const UiPaint& p) override {
-        const vec2 at = p.rect.pos, size = p.rect.size;
-        const float w = size.x * math::saturate(share), r = size.y * 0.5f;
-        list.rect(at, size, {vec3(kTrack), kTrack.a * p.opacity}, r);
-        if (w > 0.5f) list.rect(at, {std::max(w, size.y), size.y}, {vec3(kCream), p.opacity}, r);
-    }
-};
-
 } // namespace
 
 // --- The pack ---------------------------------------------------------------------------------
 
 struct PackScreen::Impl {
-    // One slot. It shows what lies in it and passes what the mouse and the keys do to it on.
-    struct SlotNode : UiButton {
+    // One slot. It passes what the mouse and the keys do to it on.
+    struct SlotNode : SlotBox {
         Impl* m;
         Loot::Slot slot;
-        UiNode* kind;
-        UiLabel *name, *count, *kg;
         vec2 from{0.0f};
         bool dragging = false;
 
-        SlotNode(Impl& owner, Loot::Slot s) : m(&owner), slot(s) {
-            focusRing = false; // its border shows it, in cream
-            setSize(px(kSlot.x), px(kSlot.y)).setPadding(UiEdges(10.0f, 6.0f, 6.0f, 6.0f));
-            kind = &add<UiNode>();
-            kind->anchorTo(anchor::TopLeft, {-6.0f, 1.0f}).setSize(px(3.0f), px(kSlot.y - 14.0f));
-            name = &label(*this, "", 17.0f, kCream);
-            name->setHeight(fill());
-            UiNode& foot = add<UiNode>();
-            foot.row().setJustify(UiJustify::SpaceBetween);
-            count = &label(foot, "", 17.0f, kCream, true);
-            kg = &label(foot, "", 16.0f, kSoft);
-            for (UiLabel* l : {count, kg}) l->wrap = false;
-        }
+        SlotNode(Impl& owner, Loot::Slot s) : m(&owner), slot(s) {}
         const char* typeName() const override { return "pack_slot"; }
-        void applyTheme(const UiTheme& theme) override {
-            UiButton::applyTheme(theme);
-            buttonLook(style);
-        }
         void activate(UiContext&) override { m->press(slot); }
         void pointerDown(UiContext&, vec2 pixel) override {
             from = pixel;
@@ -171,10 +86,10 @@ struct PackScreen::Impl {
     float messageLeft = 0.0f;
 
     Page* page = nullptr;
-    UiNode *casePanel = nullptr, *caseGrid = nullptr, *packGrid = nullptr, *pouchGrid = nullptr, *packPanel = nullptr;
-    std::vector<SlotNode*> caseSlots, packSlots, pouchSlots;
-    UiLabel *caseName = nullptr, *caseKg = nullptr, *packKg = nullptr, *loadLine = nullptr;
-    UiLabel *itemName = nullptr, *itemLine = nullptr, *messageLine = nullptr, *hints = nullptr;
+    UiNode *casePanel = nullptr, *caseGrid = nullptr, *kitPanel = nullptr, *kitGrid = nullptr, *packGrid = nullptr, *pouchGrid = nullptr, *packPanel = nullptr;
+    std::vector<SlotNode*> caseSlots, kitSlots, packSlots, pouchSlots;
+    UiLabel *caseName = nullptr, *caseKg = nullptr, *kitKg = nullptr, *packKg = nullptr, *loadLine = nullptr;
+    UiLabel *itemName = nullptr, *itemLine = nullptr, *whatLine = nullptr, *messageLine = nullptr, *hints = nullptr;
     Bar* bar = nullptr;
     UiNode* hand = nullptr;
     UiLabel* handText = nullptr;
@@ -219,9 +134,17 @@ struct PackScreen::Impl {
         act([&] { return loot->drop(held.from, held.count, index); });
         held = {};
     }
-    Where opposite(Where w) const { return w == Where::Case ? Where::Pack : index >= 0 ? Where::Case : w == Where::Pack ? Where::Pouch : Where::Pack; }
+    bool showsKit() const { return index < 0 && loot->pack.worn; }
+    Where opposite(const Loot::Slot& s) const {
+        if (s.where == Where::Case) return Where::Pack;
+        if (index >= 0) return Where::Case;
+        if (s.where != Where::Pack) return Where::Pack;
+        // What has a place in the kit goes there while there is one, the rest into the pouch.
+        const Stack stack = loot->at(s, index);
+        return showsKit() && loot->pack.kit.room(loot->data(), stack.item, 1) > 0 ? Where::Kit : Where::Pouch;
+    }
     void send() {
-        act([&] { return loot->moveAny(held.from, opposite(held.from.where), held.count, index); });
+        act([&] { return loot->moveAny(held.from, opposite(held.from), held.count, index); });
         held = {};
     }
     void takeAll() {
@@ -289,24 +212,21 @@ struct PackScreen::Impl {
         setText(*caseName, loot->cases()[static_cast<size_t>(index)].name);
         setText(*caseKg, store->empty() ? "Empty" : kilos(store->weight(loot->data())));
     }
+    void showKit() {
+        kitPanel->setVisible(showsKit());
+        fit(*kitGrid, kitSlots, Where::Kit, 3);
+        setText(*kitKg, kilos(loot->pack.kit.weight(loot->data())));
+    }
     void show(SlotNode& n) {
-        const Stack s = loot->at(n.slot, index);
-        const ItemDef* d = loot->data().find(s.item);
-        const int out = held.count > 0 && held.from == n.slot ? held.count : 0;
-        const int left = s.count - out;
-        const bool some = d && !s.empty();
-        setText(*n.name, some ? d->name : "");
-        setText(*n.count, some && (left > 1 || (out > 0 && left > 0)) ? "x" + std::to_string(left) : "");
-        setText(*n.kg, some ? kilos(d->kg * static_cast<float>(left > 0 ? left : s.count)) : "");
-        n.kind->setVisible(some);
-        if (some) flat(*n.kind, kindColour(d->kind), 1.5f);
-        for (const auto& c : n.children()) c->opacity = left > 0 ? 1.0f : 0.35f;
+        n.show(loot->data(), loot->at(n.slot, index), held.count > 0 && held.from == n.slot ? held.count : 0,
+               n.slot.where == Where::Kit ? takesName(loot->pack.kit.use(n.slot.index)) : "");
     }
     void refresh(const Load& load) {
         showCase();
+        showKit();
         fit(*packGrid, packSlots, Where::Pack, kPackColumns);
         fit(*pouchGrid, pouchSlots, Where::Pouch, std::max(static_cast<int>(loot->pack.pouch.slots.size()), 1));
-        for (const auto* slots : {&caseSlots, &packSlots, &pouchSlots})
+        for (const auto* slots : {&caseSlots, &kitSlots, &packSlots, &pouchSlots})
             for (SlotNode* s : *slots) show(*s);
 
         // A very wide screen is too low for the panel above the gun's block: beside it then.
@@ -314,7 +234,7 @@ struct PackScreen::Impl {
         packPanel->layout.offset.x = -(kMargin + (low ? kGun.x : 0.0f));
 
         const LootData& data = loot->data();
-        const float kg = loot->pack.bag.weight(data), most = data.rules.packKg;
+        const float kg = loot->pack.bag.weight(data), most = loot->pack.carries;
         setText(*packKg, number("%.1f", kg) + number(" of %.0f kg", most));
         bar->share = most > 0.0f ? kg / most : 0.0f;
         // The steps of the movement page of the design; PlayerMotor holds to them.
@@ -327,20 +247,15 @@ struct PackScreen::Impl {
         setText(*loadLine, line);
 
         const SlotNode* at = current();
-        const Stack s = held.count > 0 ? Stack{held.item, held.count} : at ? loot->at(at->slot, index) : Stack{};
+        Stack s = held.count > 0 ? loot->at(held.from, index) : at ? loot->at(at->slot, index) : Stack{};
+        if (held.count > 0) s = s.split(held.count);
         const ItemDef* d = s.empty() ? nullptr : data.find(s.item);
         setText(*itemName, d ? d->name : "");
-        if (d) {
-            std::string about = std::string(kindName(d->kind)) + ", " + kilos(d->kg) + " each";
-            if (s.count > 1) about += ", " + kilos(d->kg * static_cast<float>(s.count)) + " together";
-            about += d->stack > 1 ? ". Up to " + std::to_string(d->stack) + " in a slot." : ". One in a slot.";
-            setText(*itemLine, about);
-        } else {
-            setText(*itemLine, "");
-        }
+        setText(*itemLine, aboutItem(data, s));
+        setText(*whatLine, whatItDoes(data, s));
         setText(*messageLine, messageLeft > 0.0f ? message : "");
 
-        const char* to = index >= 0 ? "to or from the case" : "to or from the pouch";
+        const char* to = index >= 0 ? "to or from the case" : showsKit() ? "to its place" : "to or from the pouch";
         if (held.count > 0)
             setText(*hints, pad ? "A  put here     X  half     Y  drop\nB  put back"
                                 : "Enter or click  put here     F or right click  half     G  drop\nEsc  put back");
@@ -351,8 +266,7 @@ struct PackScreen::Impl {
     void showHand(vec2 mouse) {
         hand->setVisible(held.count > 0);
         if (held.count <= 0) return;
-        const ItemDef* d = loot->data().find(held.item);
-        setText(*handText, (d ? d->name : held.item) + (held.count > 1 ? " x" + std::to_string(held.count) : ""));
+        setText(*handText, nameOf(loot->data(), {held.item, held.count}));
         vec2 at = mouse / ui->scale() + vec2(18.0f, 14.0f);
         if (ui->focusVisible() && ui->focused()) {
             const UiRect& r = ui->focused()->rect();
@@ -398,13 +312,17 @@ void PackScreen::build(Scene& scene, Loot& loot, std::function<void()> closed) {
     head(left, "", m->caseName, m->caseKg);
     m->caseGrid = &left.add<UiNode>();
     m->caseGrid->row().setWrap().setGap(kGap);
-    UiButton& all = left.add<UiButton>("Take all");
-    buttonLook(all.style);
-    all.focusRing = false;
-    all.style.fontSize = 21.0f;
-    all.style.bold = true;
-    all.setPadding(UiEdges(16.0f, 9.0f)).setId("pack_take_all");
+    UiButton& all = button(left, "Take all");
+    all.setId("pack_take_all");
     all.onClick([self] { self->takeAll(); });
+
+    // Without a case, what you wear and hold is in its place.
+    UiPanel& worn = panel(anchor::Left, {kMargin, 0.0f});
+    m->kitPanel = &worn;
+    UiLabel* kitName = nullptr;
+    head(worn, "On you", kitName, m->kitKg);
+    m->kitGrid = &worn.add<UiNode>();
+    m->kitGrid->row().setWrap().setGap(kGap);
 
     // From the top, so it ends above the gun's block of the HUD.
     UiPanel& right = panel(anchor::TopRight, {-kMargin, kMargin});
@@ -431,6 +349,8 @@ void PackScreen::build(Scene& scene, Loot& loot, std::function<void()> closed) {
     m->itemName->setHeight(px(26.0f));
     m->itemLine = &label(item, "", 18.0f, kSoft);
     m->itemLine->setHeight(px(23.0f));
+    m->whatLine = &label(item, "", 18.0f, kSoft);
+    m->whatLine->setHeight(px(23.0f));
     m->messageLine = &label(right, "", 19.0f, kCream, true);
     m->messageLine->setHeight(px(24.0f));
     m->hints = &label(right, "", 17.0f, kSoft);
