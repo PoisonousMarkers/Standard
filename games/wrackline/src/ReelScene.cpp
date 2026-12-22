@@ -142,7 +142,7 @@ void ReelScene::playReload(float dt) {
 void ReelScene::begin(size_t part) {
     if (part >= (m_reloads ? std::size(kReloads) : std::size(kParts))) {
         m_done = true;
-        SD_INFO("reel: {} pictures, {:.2f} s", m_pictures, static_cast<double>(m_pictures) / 60.0);
+        SD_INFO("reel: {} pictures, {:.2f} s", m_pictures, static_cast<double>(m_pictures * m_every) / 60.0);
         app().quit();
         return;
     }

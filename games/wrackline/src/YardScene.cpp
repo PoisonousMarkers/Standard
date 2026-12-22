@@ -569,14 +569,21 @@ void YardScene::selftestStep() {
         }
         if (t == 62) press(SDL_SCANCODE_R, false);
         if (t == 64) check(m_sim->guns().reloading(), "R reloads");
-        if (t == 66 || t == 76) press(SDL_SCANCODE_F6, true);
-        if (t == 68 || t == 78) press(SDL_SCANCODE_F6, false);
-        if (t == 72) check(!m_tuning.reload.fresh, "F6 goes to the old reload");
-        if (t == 82) check(m_tuning.reload.fresh, "and back to the new one");
-        if (t == 84) check(m_sim->guns().reloading(), "in the middle of a reload");
-        if (t == 86) {
-            play(Area::Course);
-            next();
+        if (t >= 66) { // F6 in the middle of it, there and back; counted in frames, a slow machine takes several steps in one
+            const u64 frame = app().timing().frameIndex;
+            if (t > 66 && frame < m_pressFrame + 3) break;
+            m_pressFrame = frame;
+            switch (m_seen++) {
+            case 0: case 2: press(SDL_SCANCODE_F6, true); break;
+            case 1: check(!m_tuning.reload.fresh, "F6 goes to the old reload"); press(SDL_SCANCODE_F6, false); break;
+            default:
+                check(m_tuning.reload.fresh, "and back to the new one");
+                check(m_sim->guns().reloading(), "in the middle of a reload");
+                press(SDL_SCANCODE_F6, false);
+                m_seen = 0;
+                play(Area::Course);
+                next();
+            }
         }
         break;
     case 1: // the course: sprint, climb, slide
