@@ -11,12 +11,15 @@
 //   --tide [--tide-creeks] [--measure]  the tide on a grey 900 m test ground, by itself (TideScene.h; also takes --shot and --selftest)
 //   --locker N [--steps N]      a picture of the Locker's fight, played by the real rules and then held (1 to 9, LockerScene.h)
 //   --mods ID,ID                start with these gun mods fitted (the ids in gun_mods.json); --bench opens the gun bench at once
+//   --raid                      a raid on the grey ground instead of the yard (RaidScene.h); with --selftest, its own self-test
+//   --raid-shot N               a staged moment of a raid, 1..12
 //   --size W H                  window size
 //   --panel                     start with the slider panel open (F1 opens it too)
 //   --selftest                  presses real keys on the real scene; exits 0 / 1
 // Plus the engine's own options (--frames, --capture, --hidden, --novsync ...).
 #include "FitScene.h"
 #include "LockerScene.h"
+#include "RaidScene.h"
 #include "ReelScene.h"
 #include "SessionLog.h"
 #include "TideScene.h"
@@ -27,6 +30,7 @@
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_main.h>
 #include <SDL3/SDL_messagebox.h>
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 
@@ -64,9 +68,9 @@ std::unique_ptr<sd::TuningPanel> makePanel(sd::Application& app, const sd::AppCo
 int main(int argc, char** argv) {
     wl::Options opt;
     [[maybe_unused]] bool openPanel = false;
-    bool tide = false;
+    bool tide = false, raid = false;
     wl::TideOptions tideOptions;
-    int fit = 0, locker = 0, steps = 0;
+    int fit = 0, locker = 0, steps = 0, raidShot = 0;
     bool outlines = false;
     wl::FitScene::View view;
     std::string reel;
@@ -90,6 +94,8 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--hidden") || !std::strcmp(a, "--frames")) scripted = true;
         else if (!std::strcmp(a, "--area") && more) opt.area = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--shot") && more) opt.shot = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--raid")) raid = true;
+        else if (!std::strcmp(a, "--raid-shot") && more) raid = true, raidShot = std::max(std::atoi(argv[++i]), 1);
         else if (!std::strcmp(a, "--fit") && more) fit = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--locker") && more) locker = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--steps") && more) steps = std::atoi(argv[++i]);
@@ -114,14 +120,18 @@ int main(int argc, char** argv) {
     cfg.assetsFolder = "wrackline_assets"; // bin/ is shared by every app
     cfg.orgName = "Standard";
     cfg.appName = opt.selftest ? "Wrackline-selftest" : "Wrackline";
+    if (raid) {
+        cfg.appName = opt.selftest ? "Wrackline-raid-selftest" : "Wrackline-raid"; // files of its own
+        cfg.window.title = "WRACKLINE raid test";
+    }
 #if WL_TUNING_PANEL
     // Screenshots and the self-test show the shipped values, not the ones being tried out.
-    opt.panel = openPanel || (!opt.selftest && opt.shot < 0 && fit == 0 && locker == 0 && reel.empty() && !tide);
+    opt.panel = !raid && (openPanel || (!opt.selftest && opt.shot < 0 && fit == 0 && locker == 0 && reel.empty() && !tide)); // the panel only knows the yard
     cfg.srgbSwapchain = false; // the panel draws straight to it
 #endif
     // session.log says when and why the game closed. Not for scripted runs.
     std::string logPath;
-    if (!opt.selftest && opt.shot < 0 && fit == 0 && locker == 0 && reel.empty())
+    if (!opt.selftest && opt.shot < 0 && fit == 0 && locker == 0 && reel.empty() && raidShot == 0)
         if (char* pref = SDL_GetPrefPath(cfg.orgName.c_str(), cfg.appName.c_str())) {
             logPath = std::string(pref) + "session.log";
             SDL_free(pref);
@@ -135,6 +145,7 @@ int main(int argc, char** argv) {
         else if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, steps, opt.pass02, view));
         else if (!reel.empty()) app.setScene(std::make_unique<wl::ReelScene>(reel, reelOld, reelSide));
         else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
+        else if (raid) app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{opt.selftest, raidShot}));
         else app.setScene(std::make_unique<wl::YardScene>(opt));
 #if WL_TUNING_PANEL
         if (opt.panel) app.attachLayer(makePanel(app, cfg, openPanel));
