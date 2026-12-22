@@ -18,6 +18,8 @@ public:
     std::function<void()> changed; // something moved: a good time to save
     std::function<bool()> left;    // whether the window has just lost the focus, as for PackScreen
 
+    UiNode& corner(); // free space under the pouch, for the buttons of whoever shows this screen
+
     void open();
     void close(); // what was in the hand stays where it was; does not run `closed`
     bool visible() const;
