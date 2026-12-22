@@ -205,6 +205,7 @@ struct PlayerModel::Impl {
     Spring sit;                         // how far a slide has sat down, with a little swing in it
     Spring lift;                        // metres the gun hangs behind the rise and the fall of a jump
     std::array<Frame, kJointCount> drawn{}, before{}; // the last picture, from the feet; the last one of the other way to move
+    float feetY = 0.0f, below = 0.0f;   // metres the hips are still behind a step the body took at once, up or down
     float switching = 0.0f;             // 1 just after F4 .. 0
 
     void gun(int weapon, const ModelRef& model) {
@@ -456,6 +457,11 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     if (const float g = glm::length(gain); g > 25.0f) gain *= 25.0f / g;
     b.velocity = flat;
     const float onFeet = st == MoveState::Ground ? 1.0f : fluid && st == MoveState::Slide ? 0.7f : 0.0f;
+    // The body goes up a step of half a metre in one go; the hips take a moment longer.
+    const float up = b.fresh ? 0.0f : p.feet.y - b.feetY, slope = (0.7f * speed + 0.5f) * dt;
+    b.feetY = p.feet.y;
+    b.below = fluid && std::abs(up) < 0.7f && onFeet > 0.0f ? math::damp(b.below, 0.0f, 11.0f, dt) + math::clamp(up, -slope, slope) - up : 0.0f;
+    b.below = math::clamp(b.below, -0.45f, 0.30f);
     b.sit.to(st == MoveState::Slide ? 1.0f : 0.0f, 9.0f, 0.4f, dt);
     b.lift.to(st == MoveState::Air ? math::clamp(-0.011f * p.velocity.y, -0.06f, 0.07f) : 0.0f, 11.0f, 0.55f, dt);
     if (fluid) { // the same at every frame rate, further over, and with a little more weight in it
@@ -552,6 +558,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         height += walk * (-0.03f - 0.012f * b.speed / 4.4f) + effort * bounce * 0.030f;
         height += 1.6f * p.dip * ground; // the knees take a landing
     }
+    height += b.below;
     height += b.still * ground * 0.004f * std::sin(b.clock * 1.9f);
     height = math::lerp(height, fluid ? 0.30f + 0.07f * (1.0f - math::saturate((b.speed - 3.0f) / 4.5f)) : 0.30f, b.slide);
     height = math::lerp(height, 0.92f, b.climb);
@@ -766,7 +773,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     ready.turn = aimTurn * ry(free * (b.lagYaw.at + 0.05f * swing)) * rx(free * (b.lagPitch.at - 0.025f * std::cos(2.0f * cycle - 1.4f) * effort) - b.settle.at) *
                  rz(free * (0.05f * shift + 0.5f * b.lagYaw.at));
     ready.at = p.gun.grip + aimTurn * vec3(free * (-0.018f * shift + 0.10f * b.lagYaw.at), free * (0.020f * effort * std::cos(2.0f * cycle - 1.4f) + 0.004f * breath) - 0.35f * std::abs(b.settle.at), free * 0.25f * b.push.at);
-    if (fluid) ready.at.y += free * b.lift.at;
+    if (fluid) ready.at.y += free * b.lift.at + b.below;
     // Not about to shoot: lower, across the body, carried by the shoulders.
     const Frame easy{chest.point({0.15f * p.side, -0.15f + (fluid ? b.lift.at : 0.0f) + 0.016f * effort * std::cos(2.0f * cycle - 1.6f), -0.13f + 0.02f * swing}),
                      chest.turn * ry(0.42f * p.side) * rx(-0.34f - 0.06f * b.settle.at) * rz(0.05f * shift)};

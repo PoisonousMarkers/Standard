@@ -105,6 +105,19 @@ TEST_CASE("feet come along when the player is put somewhere else") {
     }
 }
 
+TEST_CASE("the hips ease up a step the body takes at once") {
+    Feel f;
+    float body = 0.0f, hips = 0.0f; // most in a picture, metres
+    const auto& frames = f.run({-52, 0, 17}, kEast, 60.0f, 1.2f, [&](float) { f.in.move = {0, 1}; f.in.sprint = true; }); // over the 0.5 m hurdle
+    for (size_t i = 1; i < frames.size(); ++i) {
+        const float up = frames[i].feet.y - frames[i - 1].feet.y;
+        body = std::max(body, up);
+        hips = std::max(hips, up + frames[i].joints.at("pelvis").y - frames[i - 1].joints.at("pelvis").y);
+    }
+    CHECK(body > 0.3f); // or there was no step to test
+    CHECK(hips < 0.15f);
+}
+
 TEST_CASE("the last step of a stop comes down, it doesn't skim") {
     Feel f;
     for (const float hz : kRates) {
