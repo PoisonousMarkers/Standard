@@ -24,8 +24,13 @@ SOLID = (0.22, 0.05)                              # share of a solid part's tria
 FRUIT = (0.5, 0.2)                                # apples are small and round: any fewer and they shrink away
 THIN = (0.6, 0.3)                                 # limbs of a bare tree: any fewer and its twigs float
 # share of the leaves and flowers kept at the second level; the kept ones grow to cover the gaps
-FAR_KEEP = {"apple_tree_spring": 0.55, "apple_tree_summer": 0.65, "apple_tree_autumn": 0.75, "old_grove_apple": 0.45,
-            "apple_tree_tell": 0.65, "pear_tree": 0.7}
+FAR_KEEP = {"apple_tree_spring": 0.36, "apple_tree_summer": 0.3, "apple_tree_autumn": 0.32, "old_grove_apple": 0.36,
+            "apple_tree_tell": 0.4, "pear_tree": 0.45, "leaf_cluster_spring": 0.5, "leaf_cluster_summer": 0.24,
+            "leaf_cluster_autumn": 0.26, "blossom_spray": 0.4}
+# and at the first level, for leaves alone (spring clusters keep every flower)
+NEAR_KEEP = {"leaf_cluster_summer": 0.7, "leaf_cluster_autumn": 0.75}
+# hung on the grown trees by the thousand: these use the simplest leaves and flowers from the first level on
+MANY = ("leaf_cluster_spring", "leaf_cluster_summer", "leaf_cluster_autumn", "blossom_spray")
 
 COMPONENT = {5121: np.uint8, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
 WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
@@ -119,7 +124,7 @@ def grow_and_thin(tris, position, keep):
 def build(out_dir, name, level, target):
     far = level > 1
     doc, blob = read_glb(out_dir / "models" / f"{name}.glb")
-    simple, simple_blob = read_glb(out_dir / f"detail{level}" / "models" / f"{name}.glb")
+    simple, simple_blob = read_glb(out_dir / f"detail{2 if name in MANY else level}" / "models" / f"{name}.glb")
     views, accessors, chunks, offset, total = [], [], [], 0, 0
 
     def add(array, component, kind, goal, **extra):
@@ -144,8 +149,9 @@ def build(out_dir, name, level, target):
             attributes = {k: accessor(src, src_blob, v).copy() for k, v in prim["attributes"].items() if k in ("POSITION", "NORMAL", "TEXCOORD_0")}
             tris = accessor(src, src_blob, prim["indices"]).reshape(-1, 3).astype(np.int64)
             if plant:
-                if far and "twig" not in part and name in FAR_KEEP:
-                    tris = grow_and_thin(tris, attributes["POSITION"], FAR_KEEP[name])
+                keep = (FAR_KEEP if far else NEAR_KEEP).get(name)
+                if keep and "twig" not in part:
+                    tris = grow_and_thin(tris, attributes["POSITION"], keep)
             else:
                 full, parts = tris, pieces(tris, attributes["POSITION"])
                 share = [(FRUIT if part in ("apple_red", "apple_blush", "pear_fruit") else THIN if bare and len(q) < 200 else SOLID)[level - 1] for q in parts]
