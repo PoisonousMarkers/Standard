@@ -204,6 +204,35 @@ TEST_CASE("tide ground: machines leave as water reaches their hull and wait wher
     }
 }
 
+TEST_CASE("tide ground: the shorter and the longer raid: nobody waits in the water, and the machines caught are Bulwarks") {
+    Ground& g = ground();
+    for (const RaidLength length : {RaidLength::SpringTide, RaidLength::CalmWater}) {
+        g.drill.setRaid(length);
+        const double end = g.drill.clock().chart().length();
+        CAPTURE(end);
+        g.drill.set(end * 0.5); // low water, everyone at their posts
+        std::vector<bool> stranded(g.drill.machines().size());
+        while (!g.drill.clock().over()) {
+            g.step(1.0f / 30.0f);
+            for (size_t i = 0; i < stranded.size(); ++i) {
+                const StandIn& m = g.drill.machines()[i];
+                if (m.rule().state() == TideRetreat::State::Stranded) stranded[i] = true;
+                if (m.rule().state() == TideRetreat::State::Waiting && g.water() - m.position(g.world).y > m.kind().hull + 0.02f) FAIL_CHECK("a machine waits in the water: ", kTideSites[m.site()].name, " ", m.kind().name);
+            }
+        }
+        int caught = 0;
+        for (size_t i = 0; i < stranded.size(); ++i) {
+            const StandIn& m = g.drill.machines()[i];
+            caught += stranded[i];
+            CAPTURE(std::string(kTideSites[m.site()].name));
+            if (stranded[i]) CHECK(std::string(m.kind().name) == "Bulwark");
+            else CHECK(m.rule().state() == TideRetreat::State::Waiting);
+        }
+        std::printf("tide ground, a raid of %.0f minutes: %d of %zu machines caught by the water\n", end / 60.0, caught, stranded.size());
+    }
+    g.drill.setRaid(RaidLength::FairTide);
+}
+
 TEST_CASE("tide ground: a machine with no higher ground to go to is stranded, and works again when the water has gone") {
     Ground& g = ground();
     g.drill.set(mmss(8, 0));
