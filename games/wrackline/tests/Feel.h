@@ -139,7 +139,7 @@ inline Slip slip(const std::vector<FeelFrame>& frames, float from, float to) {
         const FeelFrame &a = frames[i - 1], &b = frames[i];
         if (!between(b, from, to)) continue;
         for (size_t k = 0; k < 2; ++k) {
-            if (a.ball[k].y - a.ground[k] > 0.03f || b.ball[k].y - b.ground[k] > 0.03f) continue;
+            if (a.ball[k].y - a.ground[k] > 0.015f || b.ball[k].y - b.ground[k] > 0.015f) continue;
             const vec3 d = b.ball[k] - a.ball[k];
             const float moved = glm::length(vec2(d.x, d.z));
             s.distance += moved;

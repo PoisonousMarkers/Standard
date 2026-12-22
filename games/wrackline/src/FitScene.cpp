@@ -153,6 +153,7 @@ void FitScene::player(float dt) {
             break;
         }
         p.gun = gunLine(p.feet, p.crouch, 0.0f, p.pitch, p.side, p.weapon);
+        p.motion.fluid = p.velocity == vec3(0.0f); // walks on the spot here: feet that stand still on the floor would be left behind
     } else if (m_pose < 29 || (m_pose >= 35 && m_pose < 38)) p.aim = 1.0f, p.sinceShot = 0.0f;
     else if (m_pose < 32 || m_pose >= 38) p.reload = static_cast<float>(m_steps % 120) / 120.0f;
     m_player.pose(p, dt);

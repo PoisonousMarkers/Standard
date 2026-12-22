@@ -20,6 +20,8 @@ struct PlayerPose {
     float roll = 0.0f, bandage = 1.0f; // progress; not using a bandage = 1
     float cameraDistance = 2.6f, fadeDistance = 0.6f;
     GunLine gun;                     // where the gun must be when it is ready to fire
+    MotionTuning motion;             // how it carries its weight
+    PhysicsWorld* world = nullptr; // for the floor under the feet; without one it is flat
 };
 
 // What the body and the gun are doing between two steps, as a pose.

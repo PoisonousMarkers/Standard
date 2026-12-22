@@ -6,8 +6,121 @@ using namespace wl;
 namespace {
 const vec3 kOpen{-50.0f, 0.0f, 8.0f}; // the strip between the pen and the course, 65 m long
 const float kEast = -0.5f * math::kPi;
+// Onto the 1 m hurdle from in front of it.
+void climb(Feel& f, float) {
+    const float x = f.sim->motor().feet().x;
+    f.in.move = {0, 1};
+    f.in.jumpHeld = true;
+    f.in.jumpPressed = x > -42.2f && x < -41.6f && f.sim->motor().state() == MoveState::Ground;
+}
+// Every move there is, one after the other.
+struct Move {
+    std::string name;
+    vec3 at;
+    float seconds;
+    std::function<void(Feel&, float)> play;
+};
+bool once(float t, float at) { return std::abs(t - at) < 0.001f; }
+const std::vector<Move> kMoves{
+    {"jog and stop", kOpen, 2.5f, [](Feel& f, float t) { f.in.move = {0, t < 1.5f ? 1.0f : 0.0f}; }},
+    {"backwards and stop", {0, 0, 8}, 2.5f, [](Feel& f, float t) { f.in.move = {0, t < 1.5f ? -1.0f : 0.0f}; }},
+    {"sideways and stop", kOpen, 2.0f, [](Feel& f, float t) { f.in.move = {t < 1.0f ? 1.0f : 0.0f, 0}; }},
+    {"crouched", kOpen, 2.5f, [](Feel& f, float t) { f.in.crouchPressed |= once(t, 0.0f); f.in.move = {0, t < 1.5f ? 1.0f : 0.0f}; }},
+    {"aimed walk", kOpen, 2.5f, [](Feel& f, float t) { f.in.aim = true; f.in.move = {0, t < 1.5f ? 1.0f : 0.0f}; }},
+    {"sprint and stop", kOpen, 2.5f, [](Feel& f, float t) { f.in.sprint = t < 1.5f; f.in.move = {0, t < 1.5f ? 1.0f : 0.0f}; }},
+    {"forward, then back", {-30, 0, 8}, 2.5f, [](Feel& f, float t) { f.in.move = {0, t < 1.2f ? 1.0f : -1.0f}; }},
+    {"zigzag", kOpen, 3.0f, [](Feel& f, float t) { f.in.move = {std::fmod(t, 0.8f) < 0.4f ? 0.7f : -0.7f, 0.7f}; }},
+    {"turning on the spot", kOpen, 2.0f, [](Feel& f, float t) { f.turnRate = t < 0.5f ? 300.0f : t < 1.3f ? -120.0f : 0.0f; }},
+};
+constexpr float kRates[] = {30.0f, 60.0f, 144.0f};
 }
 
+TEST_CASE("feet that bear weight stay where they are, at any frame rate") {
+    Feel f;
+    for (const float hz : kRates) {
+        for (const Move& m : kMoves) {
+            const Slip s = slip(f.run(m.at, kEast, hz, m.seconds, [&](float t) { m.play(f, t); }), 0.0f, m.seconds);
+            CAPTURE(m.name);
+            CAPTURE(hz);
+            CHECK(s.mean < 0.25f); // m/s, a foot; the old way: 0.2 at a steady run, over 1 in every start and turn
+            f.in = {};
+        }
+    }
+}
+
+TEST_CASE("nothing on the figure jumps, at any frame rate") {
+    Feel f;
+    for (const float hz : {60.0f, 144.0f}) {
+        for (const Move& m : kMoves) {
+            const auto j = jolt(f.run(m.at, kEast, hz, m.seconds, [&](float t) { m.play(f, t); }), 0.0f, m.seconds);
+            CAPTURE(m.name);
+            CAPTURE(hz);
+            CAPTURE(j.second);
+            CHECK(j.first / hz < 9.0f); // m/s from one picture to the next
+            f.in = {};
+        }
+    }
+}
+
+TEST_CASE("turning on the spot takes steps, a small look round doesn't") {
+    Feel f;
+    const auto lifted = [](const std::vector<FeelFrame>& frames) {
+        float most = 0.0f;
+        for (const FeelFrame& x : frames) most = std::max({most, x.sole[0], x.sole[1]});
+        return most;
+    };
+    const auto& turn = f.run(kOpen, kEast, 60.0f, 1.5f, [&](float t) { f.turnRate = t < 0.3f ? 300.0f : 0.0f; });
+    CHECK(lifted(turn) > 0.03f);
+    CHECK(slip(turn, 0.0f, 1.5f).distance < 0.2f); // metres, both feet; the old way: 0.6
+    for (const float heading : turn.back().heading) CHECK(std::abs(std::remainder(heading - turn.back().yaw, math::kTau)) < math::radians(50.0f));
+    const auto& look = f.run(kOpen, kEast, 60.0f, 2.0f, [&](float t) { f.turnRate = std::fmod(t, 1.0f) < 0.5f ? 40.0f : -40.0f; });
+    CHECK(lifted(look) < 0.005f);
+    CHECK(slip(look, 0.0f, 2.0f).distance < 0.02f);
+}
+
+TEST_CASE("soles lie on slopes") {
+    Feel f;
+    const vec2 up = footing(f.run({19, 0, 29}, -kEast, 60.0f, 2.5f, [&](float) { f.in.move = {0, 1}; }), 1.0f, 2.5f);
+    CHECK(up.x > -0.03f); // the old way: 0.10 m in the ramp
+    f.in = {};
+    const vec2 still = footing(f.run({25, 1.5f, 36}, kEast, 60.0f, 1.0f, [&](float) {}), 0.5f, 1.0f);
+    CHECK(still.x > -0.01f);
+    CHECK(still.y < 0.01f);
+}
+
+TEST_CASE("the body leans the same at any frame rate") {
+    Feel f;
+    vec2 first(0.0f);
+    for (const float hz : kRates) {
+        vec2 lean(0.0f); // most forward in a start, most back in a stop, radians
+        for (const FeelFrame& x : f.run(kOpen, kEast, hz, 2.5f, [&](float t) { f.in.move = {0, t < 1.5f ? 1.0f : 0.0f}; })) {
+            if (x.time < 0.4f) lean.x = std::max(lean.x, -x.lean.z);
+            if (x.time > 1.5f) lean.y = std::min(lean.y, -x.lean.z);
+        }
+        if (hz == kRates[0]) first = lean;
+        CAPTURE(hz);
+        CHECK(lean.x > 0.2f);
+        CHECK(lean.y < -0.12f);
+        CHECK(glm::length(lean - first) < 0.03f);
+        f.in = {};
+    }
+}
+
+TEST_CASE("the old and the new way to move take the body to the same place") {
+    Feel f;
+    for (const Move& m : kMoves) {
+        vec3 end[2];
+        for (const bool fluid : {false, true}) {
+            f.tuning.motion.fluid = fluid;
+            end[fluid] = f.run(m.at, kEast, 60.0f, m.seconds, [&](float t) { m.play(f, t); }).back().feet;
+            f.in = {};
+        }
+        CAPTURE(m.name);
+        CHECK(glm::length(end[0] - end[1]) < 1e-4f);
+    }
+}
+
+// What the numbers above come from, for every move: wrackline_tests -tc="feel table" --no-skip
 TEST_CASE("feel table" * doctest::skip()) {
     Feel f;
     const auto row = [&](const char* name, const std::vector<FeelFrame>& fr, float a, float b) {
@@ -46,7 +159,7 @@ TEST_CASE("feel table" * doctest::skip()) {
         row("jog, jump, land", f.run(kOpen, kEast, hz, 3.0f, [&](float t) { f.in.move = {0, 1}; f.in.jumpPressed |= std::abs(t - 1.0f) < 0.001f; }), 0.9f, 3.0f);
         row("sprint, slide, up", f.run(kOpen, kEast, hz, 3.5f, [&](float t) { f.in.move = {0, 1}; f.in.sprint = true; f.in.crouchPressed |= std::abs(t - 1.0f) < 0.001f; }), 0.9f, 2.6f);
         row("jog, roll, jog", f.run(kOpen, kEast, hz, 2.5f, [&](float t) { f.in.move = {0, 1}; f.in.rollPressed |= std::abs(t - 1.0f) < 0.001f; }), 0.9f, 2.2f);
-        row("climb 1 m", f.run({-46, 0, 17}, kEast, hz, 2.5f, [&](float) { f.in.move = {0, 1}; f.in.jumpHeld = true; }), 0.5f, 2.0f);
+        row("climb 1 m", f.run({-45, 0, 17}, kEast, hz, 2.5f, [&](float t) { climb(f, t); }), 0.5f, 2.0f);
         row("crouch, stand", f.run(kOpen, kEast, hz, 2.0f, [&](float t) { f.in.crouchPressed |= std::abs(t - 0.5f) < 0.001f || std::abs(t - 1.25f) < 0.001f; }), 0.4f, 2.0f);
         row("jog, shoulder swap", f.run(kOpen, kEast, hz, 2.0f, [&](float t) { f.in.move = {0, 1}; if (t == 1.0f) f.sim->swapShoulder(); }), 0.9f, 1.8f);
         row("15 degrees up", f.run({19, 0, 29}, -kEast, hz, 3.0f, [&](float) { f.in.move = {0, 1}; }), 1.0f, 2.5f);
@@ -77,7 +190,7 @@ TEST_CASE("feel table" * doctest::skip()) {
         edge("crouch", f.run(kOpen, kEast, hz, 1.0f, [&](float t) { f.in.crouchPressed |= t == 0.0f; }), 0.0f, 1.0f);
         edge("slide", f.run(kOpen, kEast, hz, 2.5f, [&](float t) { f.in.move = {0, 1}; f.in.sprint = true; f.in.crouchPressed |= std::abs(t - 1.0f) < 0.001f; }), 0.9f, 2.5f);
         edge("roll", f.run(kOpen, kEast, hz, 2.5f, [&](float t) { f.in.move = {0, 1}; f.in.rollPressed |= std::abs(t - 1.0f) < 0.001f; }), 0.9f, 2.5f);
-        edge("climb", f.run({-46, 0, 17}, kEast, hz, 2.5f, [&](float) { f.in.move = {0, 1}; f.in.jumpHeld = true; }), 0.5f, 2.0f);
+        edge("climb", f.run({-45, 0, 17}, kEast, hz, 2.5f, [&](float t) { climb(f, t); }), 0.5f, 2.0f);
         edge("land from a jump", f.run(kOpen, kEast, hz, 2.0f, [&](float t) { f.in.jumpPressed |= t == 0.0f; }), 0.0f, 2.0f);
     }
 }
