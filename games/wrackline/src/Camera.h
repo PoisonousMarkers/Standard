@@ -41,7 +41,7 @@ private:
 };
 
 // Where the gun sits and where its muzzle is, from the body and the look alone. The drawn gun
-// is placed on the same line, so bullets leave from what you see.
+// is placed on the same line, so bullets leave from what you see (a little below it in a slide).
 struct GunLine {
     vec3 grip{0.0f}, direction{0.0f, 0.0f, -1.0f}, muzzle{0.0f};
 };

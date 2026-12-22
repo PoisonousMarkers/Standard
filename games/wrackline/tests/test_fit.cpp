@@ -1,7 +1,7 @@
 // The robots against their Stage 03 model files: every bone the game moves sits where the file has
 // it, and what bullets hit lies on what you see.
 #include "Fight.h"
-#include "render/Model.h"
+#include "Skeletons.h"
 
 using namespace wl;
 
@@ -12,19 +12,10 @@ struct Fitted : Fight {
     Entity root = kNullEntity;
     Robot* robot = nullptr;
 
-    Fitted(RobotKind kind, const std::string& name, const std::string& without = "") {
-        auto data = gltf::parseFile(std::string(WL_DATA_DIR) + "/../models/stage-03/" + name + ".glb");
-        REQUIRE(data);
-        file = std::move(*data);
-        for (const Joint& j : file.skeleton.joints)
-            rest.push_back((j.parent < 0 ? mat4(1.0f) : rest[static_cast<size_t>(j.parent)]) * j.preTransform * j.rest.matrix());
-        auto model = std::make_shared<Model>(); // bones and names; nothing on a GPU
-        model->name = name;
-        model->skeleton = file.skeleton;
-        for (const ModelData::Part& p : file.parts)
-            if (p.name != without) model->parts.push_back({p.name, nullptr, p.material, p.transform});
-        model->restJointMatrices = rest;
-        art.drover = art.lark = art.picker = art.bulwark = model;
+    Fitted(RobotKind kind, const std::string& name, const std::vector<std::string>& without = {}) {
+        file = modelFile(name);
+        art.drover = art.lark = art.picker = art.bulwark = bonesOf(file, name, without);
+        rest = art.drover->restJointMatrices;
         if (kind == RobotKind::Bulwark) widen();
         robot = &add(kind, {0, 0, 0}, 0.0f, Zone{{-20, -20}, {20, 20}});
         for (auto e : world.registry().view<RobotModel>()) root = e;
@@ -214,7 +205,7 @@ TEST_CASE("shots at a Bulwark's turret from the front meet its tiles, and what i
 TEST_CASE("the Drover's barrels turn while it fires, and the shots still leave from their middle") {
     for (const bool rotary : {true, false}) { // Pass 02 of the model has a square rail there, which must not turn
         CAPTURE(rotary);
-        Fitted f(RobotKind::Drover, "drover", rotary ? "" : "part_gun_barrels");
+        Fitted f(RobotKind::Drover, "drover", rotary ? std::vector<std::string>{} : std::vector<std::string>{"part_gun_barrels"});
         const RobotModel& model = f.world.get<RobotModel>(f.root);
         const Entity gun = model.joints[static_cast<size_t>(f.file.skeleton.find("gun"))], barrel = model.joints[static_cast<size_t>(f.file.skeleton.find("barrel"))];
         const vec3 rest = f.world.get<Transform>(barrel).position;
@@ -236,4 +227,13 @@ TEST_CASE("the Drover's barrels turn while it fires, and the shots still leave f
         CHECK(back > 0.03f);
         CHECK(aside < 1.0e-4f);
     }
+}
+
+TEST_CASE("a Bulwark model without tiles on the turret's front has none to shoot either") {
+    Fitted f(RobotKind::Bulwark, "bulwark", {"plate_turret_L_2", "plate_turret_R_2"}); // as Pass 02
+    CHECK(f.robot->tilesLeft() == 10);
+    f.hit(*f.robot, "plate_turret_L", 140);
+    CHECK(f.robot->tilesLeft() == 10); // one tile a side: it holds until the last
+    f.hit(*f.robot, "plate_turret_L", 10);
+    CHECK(f.robot->tilesLeft() == 9);
 }

@@ -99,7 +99,7 @@ const ComponentInfo& cameraInfo() {
             .field("Sprint Adds", &C::sprintFov, range(0, 20, 0.5f, "Degrees"))
             .field("Look Down Limit", &C::pitchMin, range(-85, 0, 1, "Degrees"))
             .field("Look Up Limit", &C::pitchMax, range(0, 85, 1, "Degrees"))
-            .field("Wall Clearance", &C::sweepRadius, range(0.1f, 0.28f, 0.01f, "m"))
+            .field("Wall Clearance", &C::sweepRadius, range(0.16f, 0.28f, 0.01f, "m"))
             .field("Ease Back Time", &C::returnTime, range(0.02f, 1, 0.01f, "Seconds to move out again after a wall"))
             .field("Hide Body Closer Than", &C::fadeDistance, range(0, 2, 0.02f, "m"))
             .field("Stair Smoothing", &C::stepSmoothing, range(3, 60, 0.5f, "Higher follows steps more tightly"))

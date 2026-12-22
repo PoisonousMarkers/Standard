@@ -2,6 +2,7 @@
 // next, in m/s, for the body, for the camera and for any piece of the drawn figure.
 #include "PlayerModel.h"
 #include "Sim.h"
+#include "Skeletons.h"
 #include <doctest/doctest.h>
 
 using namespace wl;
@@ -23,7 +24,12 @@ struct Flow {
     int known = 0;
     float body = 0.0f, view = 0.0f, figure = 0.0f; // worst so far: m/s, m/s, m/s
 
-    Flow(const vec3& at, float yaw) {
+    Flow(const vec3& at, float yaw, bool models = false) {
+        if (models) {
+            const auto load = [](const char* name) { return bonesOf(modelFile(name), name); };
+            art.player = load("wracker");
+            art.guns = {load("halyard"), load("scupper"), load("bodkin")};
+        }
         model.build(stage, art);
         sim.start(wl::Area::Course);
         sim.motor().teleport(at);
@@ -154,4 +160,40 @@ TEST_CASE("one move runs into the next") {
         c.step();
     }
     c.report("high climb, 2 m, and down", 4.5f, 5.0f, 26.0f);
+}
+
+TEST_CASE("one move runs into the next with the models, whatever the hands are doing") {
+    for (const bool slide : {false, true}) {
+        Flow g({-30, 0, 9}, kEast, true);
+        for (const int gun : {kScupper, kBodkin, kHalyard, kBodkin, kScupper, kHalyard}) {
+            if (slide) {
+                g.sim.motor().teleport({-30, 0, 9});
+                g.in = {};
+                g.in.move = {0, 1};
+                g.in.sprint = true;
+                g.run(60);
+                g.in.crouchPressed = true;
+                g.run(12);
+            } else {
+                g.in.aim = true;
+                g.run(60);
+            }
+            g.body = g.view = g.figure = 0.0f;
+            g.in.selectWeapon = gun;
+            g.run(40);
+            g.report(std::string(slide ? "in a slide, to the " : "aiming, to the ") + weaponName(gun), 0.2f, 5.0f, 7.0f);
+        }
+    }
+    Flow g({-30, 0, 9}, kEast, true);
+    g.in.aim = true;
+    g.run(60);
+    g.body = g.view = g.figure = 0.0f;
+    g.sim.swapShoulder();
+    g.run(60);
+    g.report("aiming, to the other shoulder", 0.1f, 5.0f, 10.0f);
+    g.in.selectWeapon = kBodkin; // and back again halfway
+    g.run(14);
+    g.in.selectWeapon = kHalyard;
+    g.run(60);
+    g.report("a change of mind", 0.1f, 5.0f, 11.0f);
 }
