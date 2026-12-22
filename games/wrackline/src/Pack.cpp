@@ -246,12 +246,15 @@ bool fitPart(const LootData& data, Store& from, int slot, Store& guns, int gun, 
         return true;
     }
     if (*old == part.item) return no("It is on the gun already");
-    Stack off{*old, 1, g.own};
-    if (part.count > 1 && from.room(data, off.item, 1) < 1) return no("No room for the part that comes off");
-    *old = part.split(1).item;
-    if (part.empty()) part = std::move(off);
-    else from.add(data, off);
+    // Tried on a copy: the part that comes off may be too big for the pouch, or too heavy.
+    Store after = from, hand;
+    hand.slots = {Stack{*old, 1, g.own}};
+    const Stack on = after.take(slot, 1);
+    if (move(data, hand, 0, after, slot, 1) == 0 && moveAny(data, hand, 0, after, 1) == 0) return no("No room for the part that comes off");
+    *old = on.item;
     std::sort(g.mods.begin(), g.mods.end());
+    if (&from == &guns) after.slots[static_cast<size_t>(gun)] = g;
+    from.slots = std::move(after.slots);
     return true;
 }
 
@@ -344,7 +347,7 @@ void tidy(const LootData& data, Store& s, Order order) {
         for (size_t k = 0; k < i && !s.slots[i].empty(); ++k)
             if (!s.slots[k].empty() && s.slots[k].item == s.slots[i].item) move(data, s, static_cast<int>(i), s, static_cast<int>(k), s.slots[i].count);
     std::vector<Stack> sorted;
-    for (const int i : listed(data, s, Shelf::All, order)) sorted.push_back(std::move(s.slots[static_cast<size_t>(i)]));
+    for (const int i : listed(data, s, Shelf::All, order)) sorted.push_back(std::exchange(s.slots[static_cast<size_t>(i)], {}));
     for (Stack& left : s.slots) // of items that no longer exist: kept, at the end
         if (!left.empty() && !data.find(left.item)) sorted.push_back(std::move(left));
     sorted.resize(s.slots.size());

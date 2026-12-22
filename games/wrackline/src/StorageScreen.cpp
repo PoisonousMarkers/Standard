@@ -1,0 +1,617 @@
+#include "StorageScreen.h"
+#include "ItemUi.h"
+#include <algorithm>
+#include <utility>
+
+namespace wl {
+
+namespace {
+constexpr float kSide = 36.0f, kEdge = 24.0f, kInset = 20.0f, kBetween = 12.0f; // units
+// A little narrower than in the pack, so that five columns of storage fit beside the rest on every screen.
+const vec2 kPlace(112.0f, 100.0f);
+constexpr int kPackColumns = 5, kPackRows = 5, kKitColumns = 3; // a pack with more rows than that scrolls
+constexpr float kMessageTime = 4.0f; // s
+constexpr size_t kFacts = 10, kRivals = 2;
+constexpr int kNew = -1; // the free slot at the end of the list
+
+float wide(int columns) { return static_cast<float>(columns) * (kPlace.x + kGap) - kGap; }
+float high(int rows) { return static_cast<float>(rows) * (kPlace.y + kGap) - kGap; }
+bool under(const UiNode* n, const UiNode* parent) {
+    for (; n; n = n->parent())
+        if (n == parent) return true;
+    return false;
+}
+// "Halyard" for the Halyard rifle, "Open sight" for the Open sight, Halyard.
+std::string shortName(const LootData& data, const Stack& s) {
+    const auto* d = data.find(s.item);
+    if (!d) return s.item;
+    const std::string name = d->name.substr(0, d->name.find(','));
+    return d->kind == ItemKind::Gun || name.size() > 11 ? name.substr(0, name.find(' ')) : name;
+}
+} // namespace
+
+struct StorageScreen::Impl {
+    // One slot. It passes what the mouse and the keys do to it on.
+    struct SlotNode : SlotBox {
+        Impl* m;
+        Slot slot;
+        vec2 from{0.0f};
+        bool dragging = false;
+
+        SlotNode(Impl& owner, Slot s) : SlotBox(kPlace), m(&owner), slot(s) {}
+        const char* typeName() const override { return "storage_slot"; }
+        void activate(UiContext&) override { m->press(slot); }
+        // Up and down stay in their own panel: the next thing below the pouch would be a row of the storage.
+        bool navigate(UiContext& ctx, int, int dy) override {
+            if (dy == 0) return false;
+            ctx.navigate(0, dy);
+            if (m->panelOf(ctx.focused()) != m->panelOf(this)) ctx.setFocus(this);
+            return true;
+        }
+        void pointerDown(UiContext&, vec2 pixel) override {
+            from = pixel;
+            dragging = false;
+        }
+        void pointerDrag(UiContext& ctx, vec2 pixel) override {
+            if (dragging || m->held.count > 0 || glm::length(pixel - from) < kDragStart * ctx.scale()) return;
+            dragging = true;
+            m->pick(slot, false);
+        }
+        void pointerUp(UiContext& ctx, vec2 pixel, bool inside) override {
+            if (!m->open) return;
+            if (!std::exchange(dragging, false)) {
+                if (inside) m->press(slot);
+                return;
+            }
+            if (m->held.count > 0 && !m->isLeft()) m->letGo(ctx.hitTest(pixel));
+            m->held = {}; // what did not fit stays where it was
+        }
+    };
+    // The storage. Anywhere between its slots is the storage too.
+    struct List : UiScrollView {
+        Impl* m;
+        explicit List(Impl& owner) : m(&owner) {}
+        void pointerUp(UiContext&, vec2, bool inside) override {
+            if (inside && m->open && m->held.count > 0) m->put({Where::Storage, kNew});
+        }
+    };
+    // All of the screen. A click beside the panels puts back what you hold.
+    struct Page : UiNode {
+        Impl* m;
+        explicit Page(Impl& owner) : m(&owner) {}
+        const char* typeName() const override { return "storage_page"; }
+        void pointerUp(UiContext&, vec2, bool) override { m->held = {}; }
+    };
+    struct Held { // still in its slot until it is put somewhere
+        Slot from;
+        std::string item;
+        int count = 0;
+        friend bool operator==(const Held&, const Held&) = default;
+    };
+
+    StorageScreen* screen = nullptr;
+    UiContext* ui = nullptr;
+    Home* home = nullptr;
+    const Tuning* tuning = nullptr;
+    bool open = false;
+    bool wait = false; // for the key that opened the screen to come up
+    bool tabWas = false;
+    bool pad = false;
+    Held held;
+    Shelf shelf = Shelf::All;
+    Order order = Order::Kind;
+    std::string message;
+    float messageLeft = 0.0f;
+
+    Page* page = nullptr;
+    UiNode *leftPanel = nullptr, *middlePanel = nullptr, *rightPanel = nullptr;
+    List* list = nullptr;
+    UiScrollView* packView = nullptr;
+    UiNode *listGrid = nullptr, *kitGrid = nullptr, *packGrid = nullptr, *pouchGrid = nullptr, *table = nullptr;
+    std::vector<SlotNode*> listSlots, kitSlots, packSlots, pouchSlots;
+    std::vector<UiButton*> tabs;
+    UiButton *orderButton = nullptr, *againButton = nullptr;
+    UiLabel *stored = nullptr, *kitKg = nullptr, *packKg = nullptr, *loadLine = nullptr;
+    UiLabel *itemName = nullptr, *itemLine = nullptr, *whatLine = nullptr, *haveLine = nullptr, *nowLine = nullptr;
+    UiLabel *messageLine = nullptr, *hints = nullptr;
+    struct Row {
+        UiNode* line;
+        UiLabel* cells[2 + kRivals];
+    };
+    std::vector<Row> rows; // the first is the head
+    Bar* bar = nullptr;
+    UiNode* hand = nullptr;
+    UiLabel* handText = nullptr;
+
+    // What the list was made from. With hundreds of stacks it is only made again when one of them changed.
+    std::vector<Stack> seen;
+    Held seenHeld;
+    size_t shownSlots = 0;
+    bool stale = true;
+
+    bool isLeft() const { return screen->left && screen->left(); }
+    const UiNode* panelOf(const UiNode* n) const {
+        for (const UiNode* p : {leftPanel, middlePanel, rightPanel})
+            if (under(n, p)) return p;
+        return nullptr;
+    }
+
+    // --- What can be done ---
+    void say(const std::string& text) {
+        message = text;
+        messageLeft = kMessageTime;
+    }
+    // Home says in `notice` what there is to say; update() shows it.
+    template <typename F> void act(F&& f) {
+        const std::vector<Stack> before = home->storage.slots;
+        const Things with = home->pack.all();
+        f();
+        if (screen->changed && (before != home->storage.slots || with != home->pack.all())) {
+            const auto changed = screen->changed;
+            changed();
+        }
+    }
+    void pick(const Slot& s, bool half) {
+        const Stack stack = home->at(s);
+        held = {};
+        if (!stack.empty()) held = {s, stack.item, half ? (stack.count + 1) / 2 : stack.count};
+    }
+    void put(const Slot& to) {
+        if (to == held.from) {
+            held = {};
+            return;
+        }
+        int n = 0;
+        act([&] { n = home->move(held.from, to, held.count); });
+        // All of the storage is one place. Only a part put on a gun does something there.
+        if (n == 0 && to.where == Where::Storage && held.from.where == Where::Storage) held = {};
+        if (n > 0 && to.where == Where::Storage) hidden(held.item);
+        if (n > 0) held.count -= n; // the rest stays in the hand
+        if (held.count <= 0) held = {};
+    }
+    // Somewhere in a panel is good enough.
+    void letGo(UiNode* at) {
+        if (const auto* to = dynamic_cast<SlotNode*>(at)) put(to->slot);
+        else if (under(at, leftPanel)) put({Where::Storage, kNew});
+        else if (under(at, middlePanel) && held.from.where != Where::Kit) act([&] { home->moveAny(held.from, Where::Kit, held.count); });
+        else if (under(at, rightPanel) && held.from.where != Where::Pack) act([&] { home->moveAny(held.from, Where::Pack, held.count); });
+    }
+    // It went where the list does not show it.
+    void hidden(const std::string& item) {
+        const auto* d = home->data().find(item);
+        if (d && home->notice.empty() && !onShelf(shelf, d->kind)) say("In the storage: " + d->name);
+    }
+    void press(const Slot& s) {
+        if (!open) return;
+        if (held.count > 0) put(s);
+        else pick(s, false);
+    }
+    void half(const Slot& s) {
+        if (held.count > 0) held.count = (held.count + 1) / 2;
+        else pick(s, true);
+    }
+    void send() {
+        const Held h = std::exchange(held, {});
+        int n = 0;
+        act([&] { n = home->send(h.from, h.count); });
+        if (n > 0 && h.from.where != Where::Storage) hidden(h.item);
+    }
+    void strip(const Slot& s) {
+        const Stack gun = home->at(s);
+        const auto* d = home->data().find(gun.item);
+        if (!d || d->kind != ItemKind::Gun) return say("Only guns have parts to take off");
+        if (gun.plain()) return say("It has only its standard parts");
+        held = {};
+        act([&] { home->strip(s); });
+    }
+    void choose(Shelf s) {
+        if (std::exchange(shelf, s) == s) return;
+        stale = true;
+        list->setScroll(0.0f);
+        const bool inList = under(ui->focused(), list);
+        refreshList();
+        if (inList) ui->setFocus(listSlots.front());
+    }
+    void nextOrder() {
+        order = static_cast<Order>((static_cast<int>(order) + 1) % static_cast<int>(Order::End));
+        stale = true;
+        list->setScroll(0.0f);
+    }
+    // Whatever was in the hand may be somewhere else after these.
+    template <typename F> void all(F&& f) {
+        held = {};
+        act(f);
+    }
+    bool back() {
+        if (held.count > 0) {
+            held = {};
+            return true;
+        }
+        if (!screen->closed) return false; // whoever holds this screen decides
+        const auto closed = screen->closed;
+        shut();
+        closed();
+        return true;
+    }
+    void shut() {
+        held = {};
+        open = false;
+        if (under(ui->focused(), page)) ui->setFocus(nullptr); // so Enter and the pad are the game's again
+        page->hide(UiTransition::None);
+        hand->setVisible(false);
+    }
+
+    // The slot the keys work on: the one with the focus, or under the mouse when that is what is used.
+    SlotNode* current() const {
+        SlotNode* focus = dynamic_cast<SlotNode*>(ui->focused());
+        if (focus && focus->m != this) focus = nullptr;
+        if (ui->focusVisible()) return focus;
+        SlotNode* mouse = dynamic_cast<SlotNode*>(ui->hovered());
+        return mouse && mouse->m == this ? mouse : focus;
+    }
+
+    // --- What it shows ---
+    void fit(UiNode& grid, std::vector<SlotNode*>& slots, Where w, size_t want) {
+        while (slots.size() < want) slots.push_back(&grid.add<SlotNode>(*this, Slot{w, static_cast<int>(slots.size())}));
+        for (size_t i = 0; i < slots.size(); ++i) slots[i]->setVisible(i < want);
+    }
+    void refreshList() {
+        const Store& s = home->storage;
+        const bool changed = stale || s.slots != seen;
+        if (!changed && held == seenHeld) return;
+        const LootData& data = home->data();
+        if (changed) {
+            const std::vector<int> at = listed(data, s, shelf, order);
+            shownSlots = at.size() + 1;
+            fit(*listGrid, listSlots, Where::Storage, shownSlots);
+            for (size_t i = 0; i < at.size(); ++i) listSlots[i]->slot.index = at[i];
+            listSlots[at.size()]->slot.index = kNew;
+            // The focus was on one that is gone now.
+            if (auto* f = dynamic_cast<SlotNode*>(ui->focused()); f && f->m == this && !f->visible()) ui->setFocus(listSlots[shownSlots - 1]);
+            const auto stacks = std::count_if(s.slots.begin(), s.slots.end(), [](const Stack& x) { return !x.empty(); });
+            setText(*stored, std::to_string(stacks) + (stacks == 1 ? " stack" : " stacks"));
+            seen = s.slots;
+            stale = false;
+        }
+        seenHeld = held;
+        for (size_t i = 0; i < shownSlots; ++i) show(*listSlots[i], shownSlots == 1 ? "Nothing here" : "");
+    }
+    SlotNode* firstSeen() const {
+        for (size_t i = 0; i < shownSlots; ++i)
+            if (listSlots[i]->rect().pos.y >= list->rect().pos.y - 1.0f) return listSlots[i];
+        return listSlots.front();
+    }
+    // Rows out of sight are not there for the arrow keys, except the next one from inside the list.
+    void reach() {
+        const UiRect view = list->rect();
+        const bool inside = under(ui->focused(), list);
+        const float more = inside ? kPlace.y + kGap : 0.0f;
+        for (size_t i = 0; i < shownSlots; ++i) {
+            const UiRect& r = listSlots[i]->rect();
+            const bool near = r.max().y > view.pos.y - more && r.pos.y < view.max().y + more;
+            listSlots[i]->setFocusable(near || listSlots[i] == ui->focused());
+        }
+    }
+    void show(SlotNode& n, const std::string& use) { n.show(home->data(), home->at(n.slot), held.count > 0 && held.from == n.slot ? held.count : 0, use); }
+
+    void showItem() {
+        const LootData& data = home->data();
+        const SlotNode* at = current();
+        const Slot from = held.count > 0 ? held.from : at ? at->slot : Slot{Where::Storage, kNew};
+        Stack s = home->at(from);
+        if (held.count > 0) s = s.split(held.count);
+        const auto* d = s.empty() ? nullptr : data.find(s.item);
+        setText(*itemName, d ? d->name : "");
+        setText(*itemLine, d ? aboutItem(data, s) : "Go to a thing to see what it does and how it compares with what you take along.");
+        std::string what = whatItDoes(data, s);
+        if (d && d->kind == ItemKind::Mod)
+            if (const auto* gun = data.find(d->gun)) what = "For the " + gun->name + ". " + what;
+        setText(*whatLine, what);
+        setText(*haveLine, d ? std::to_string(home->storage.count(s.item)) + " in the storage, " + std::to_string(home->pack.count(s.item)) + " with you" : "");
+
+        std::vector<Stack> others = d ? rivals(data, home->pack, s) : std::vector<Stack>{};
+        // Not against itself.
+        if (from.where == Where::Kit)
+            if (const auto same = std::find(others.begin(), others.end(), home->at(from)); same != others.end()) others.erase(same);
+        others.resize(std::min(others.size(), kRivals));
+        const bool part = d && d->kind == ItemKind::Mod;
+        nowLine->setVisible(part && !others.empty());
+        if (part && !others.empty()) setText(*nowLine, "On your gun now: " + shortName(data, others[0]) + ". " + whatItDoes(data, others[0]));
+
+        const bool numbers = d && (d->kind == ItemKind::Gun || d->kind == ItemKind::Pack || !others.empty());
+        table->setVisible(numbers);
+        if (!numbers) return;
+        const std::vector<Fact> mine = facts(data, *tuning, s);
+        std::vector<std::vector<Compared>> against;
+        for (const Stack& o : others) against.push_back(compare(mine, facts(data, *tuning, o)));
+        setText(*rows[0].cells[0], others.empty() ? "" : "+ better  \u2212 worse");
+        setText(*rows[0].cells[1], shortName(data, s));
+        for (size_t c = 0; c < kRivals; ++c) setText(*rows[0].cells[2 + c], c < others.size() ? shortName(data, others[c]) : "");
+        size_t row = 1;
+        for (size_t f = 0; f < mine.size() && row < rows.size(); ++f) {
+            if (mine[f].better == 0 && mine[f].value == 0.0f && mine[f].text != "0") continue; // words: they are above
+            Row& r = rows[row++];
+            r.line->setVisible(true);
+            setText(*r.cells[0], mine[f].name);
+            setText(*r.cells[1], mine[f].text);
+            for (size_t c = 0; c < kRivals; ++c) {
+                // The mark says how the thing you look at does against this one.
+                const Compared* k = c < against.size() ? &against[c][f] : nullptr;
+                setText(*r.cells[2 + c], !k || k->other.empty() ? "" : k->other + (k->verdict > 0 ? "  +" : k->verdict < 0 ? "  \u2212" : ""));
+            }
+        }
+        for (; row < rows.size(); ++row) rows[row].line->setVisible(false);
+    }
+    void refresh() {
+        refreshList();
+        const LootData& data = home->data();
+        const Pack& pack = home->pack;
+        fit(*kitGrid, kitSlots, Where::Kit, pack.kit.slots.size());
+        fit(*packGrid, packSlots, Where::Pack, pack.bag.slots.size());
+        fit(*pouchGrid, pouchSlots, Where::Pouch, pack.pouch.slots.size());
+        const int packRows = (static_cast<int>(pack.bag.slots.size()) + kPackColumns - 1) / kPackColumns;
+        packView->setHeight(px(high(std::clamp(packRows, 1, kPackRows))));
+        for (SlotNode* n : kitSlots) show(*n, takesName(pack.kit.use(n->slot.index)));
+        for (const auto* slots : {&packSlots, &pouchSlots})
+            for (SlotNode* n : *slots)
+                if (n->visible()) show(*n, "");
+
+        for (size_t i = 0; i < tabs.size(); ++i) {
+            const bool on = i == static_cast<size_t>(shelf);
+            tabs[i]->style.normal.background = on ? kCream : vec4(1.0f, 1.0f, 1.0f, 0.05f);
+            tabs[i]->style.normal.text = on ? kInk : kCream;
+            UiStyle& s = tabs[i]->style;
+            for (UiVisual* v : {&s.hover, &s.pressed, &s.focused}) {
+                v->text = s.normal.text;
+                v->background = on ? kCream : vec4(1.0f, 1.0f, 1.0f, 0.11f);
+            }
+            // A cream border on a cream tab would not be seen.
+            s.focused.border = on ? kSoft : kCream;
+        }
+        const std::string sorted = std::string("Sorted by ") + (order == Order::Kind ? "kind" : order == Order::Name ? "name" : order == Order::Weight ? "weight" : "count");
+        if (orderButton->text() != sorted) orderButton->setText(sorted);
+        againButton->setEnabled(home->canSameAgain());
+
+        setText(*kitKg, kilos(pack.kit.weight(data)));
+        const float kg = pack.bag.weight(data);
+        setText(*packKg, number("%.1f", kg) + number(" of %.0f kg", pack.carries));
+        bar->share = pack.carries > 0.0f ? kg / pack.carries : 0.0f;
+        // The steps of the movement page of the design.
+        const float load = pack.load(data);
+        setText(*loadLine, kilos(load) + " in all. " + (load > 45.0f ? "You can only walk." : load > 30.0f ? "Slower, and no slide." : load > 15.0f ? "A little slower." : "It does not slow you."));
+        showItem();
+        setText(*messageLine, messageLeft > 0.0f ? message : "");
+        if (held.count > 0)
+            setText(*hints, pad ? "A  put here     X  half     RB  to its place     B  put back"
+                                : "Enter or click  put here     F or right click  half     E  to its place     Esc  put back");
+        else
+            setText(*hints, pad ? "A  take     X  half     RB  to its place or back     Y  parts off     LB  next shelf     B  close"
+                                : "Enter or click  take     F or right click  half     E  to its place or back     R  parts off     1 to 6  shelves     Esc  close");
+    }
+    void showHand(vec2 mouse) {
+        hand->setVisible(held.count > 0);
+        if (held.count <= 0) return;
+        setText(*handText, nameOf(home->data(), {held.item, held.count}));
+        const vec2 origin = page->rect().pos;
+        vec2 at = mouse / ui->scale() + vec2(18.0f, 14.0f);
+        if (ui->focusVisible() && ui->focused()) {
+            const UiRect& r = ui->focused()->rect();
+            at = r.pos + vec2(12.0f, r.size.y - 14.0f);
+        }
+        const vec2 room = ui->size() - vec2(320.0f, 60.0f); // its size is only known after the layout
+        // Absolute nodes are placed inside the padding.
+        hand->anchorTo(anchor::TopLeft, glm::clamp(at, vec2(8.0f), glm::max(room, vec2(8.0f))) - origin - vec2(kSide, kEdge));
+    }
+
+    void make(UiNode& parent, bool alone) {
+        page = &parent.add<Page>(*this);
+        page->layout.absolute = true;
+        page->setSize(percent(100), percent(100)).setPadding(UiEdges(kSide, kEdge)).setGap(kBetween).setModal(alone).setBlocksInput(true);
+        page->onBack([this] { return back(); });
+        UiNode& main = page->add<UiNode>();
+        main.row().setGap(kBetween).setHeight(fill());
+        const auto panel = [&](UiSize width) -> UiNode& {
+            UiNode& p = main.add<UiPanel>();
+            p.setPadding(UiEdges(kInset, 16.0f)).setGap(10.0f).setWidth(width);
+            flat(p, kPanel, 10.0f);
+            return p;
+        };
+        const auto head = [&](UiNode& p, const char* title, UiLabel*& value) {
+            UiNode& row = p.add<UiNode>();
+            row.row().setAlign(UiAlign::End).setGap(12.0f);
+            label(row, title, 28.0f, kCream, true).setWidth(fill());
+            value = &label(row, "", 21.0f, kCream);
+            value->wrap = false;
+        };
+        const auto grid = [](UiNode& p) -> UiNode* {
+            UiNode& g = p.add<UiNode>();
+            g.row().setWrap().setGap(kGap);
+            return &g;
+        };
+        const auto press = [this](UiNode& p, const char* text, const char* id, auto f) -> UiButton* {
+            UiButton& b = button(p, text, 18.0f);
+            b.setPadding(UiEdges(10.0f, 7.0f)).setId(id);
+            b.onClick([this, f] {
+                if (open) f();
+            });
+            return &b;
+        };
+
+        leftPanel = &panel(fill());
+        head(*leftPanel, "Storage", stored);
+        UiNode& bars = *grid(*leftPanel);
+        for (int i = 0; i < static_cast<int>(Shelf::End); ++i) {
+            const Shelf s = static_cast<Shelf>(i);
+            tabs.push_back(press(bars, shelfName(s), "", [this, s] { choose(s); }));
+            tabs.back()->setId(std::string("storage_shelf_") + std::to_string(i));
+        }
+        UiNode& sorting = *grid(*leftPanel);
+        orderButton = press(sorting, "", "storage_order", [this] { nextOrder(); });
+        press(sorting, "Tidy up", "storage_tidy", [this] { all([this] { home->tidyStorage(order); }); });
+        list = &leftPanel->add<List>(*this);
+        flat(*list, vec4(0.0f), 0.0f);
+        list->style.normal.accent = vec4(vec3(kCream), 0.5f);
+        list->style.hover = list->style.pressed = list->style.focused = list->style.normal;
+        list->setPadding(UiEdges(0.0f, 0.0f, 18.0f, 0.0f)).setHeight(fill());
+        list->wheelSpeed = kPlace.y + kGap;
+        listGrid = grid(*list);
+
+        middlePanel = &panel(px(wide(kKitColumns) + 2.0f * kInset));
+        head(*middlePanel, "On you", kitKg);
+        kitGrid = grid(*middlePanel);
+        UiNode& ready = *grid(*middlePanel);
+        press(ready, "Free kit", "storage_free_kit", [this] { all([this] { home->freeKit(); }); });
+        againButton = press(ready, "Same again", "storage_same_again", [this] { all([this] { home->sameAgain(); }); });
+        press(ready, "Put all away", "storage_put_away", [this] { all([this] { home->putAway(); }); });
+        UiNode& item = middlePanel->add<UiNode>();
+        item.setGap(3.0f);
+        itemName = &label(item, "", 21.0f, kCream, true);
+        itemName->setHeight(px(26.0f));
+        itemLine = &label(item, "", 16.0f, kSoft);
+        whatLine = &label(item, "", 16.0f, kCream);
+        haveLine = &label(item, "", 16.0f, kSoft);
+        nowLine = &label(item, "", 16.0f, kSoft);
+        table = &middlePanel->add<UiNode>();
+        table->setGap(1.0f);
+        for (size_t i = 0; i <= kFacts; ++i) {
+            Row r{&table->add<UiNode>(), {}};
+            r.line->row().setGap(6.0f);
+            for (size_t c = 0; c < std::size(r.cells); ++c) {
+                r.cells[c] = &label(*r.line, "", i == 0 ? 14.0f : 16.0f, c == 1 ? kCream : kSoft, i > 0 && c == 1);
+                r.cells[c]->wrap = false;
+                r.cells[c]->setWidth(px(c == 0 ? 118.0f : 72.0f));
+            }
+            rows.push_back(r);
+        }
+
+        rightPanel = &panel(px(wide(kPackColumns) + 2.0f * kInset));
+        head(*rightPanel, "Pack", packKg);
+        bar = &rightPanel->add<Bar>();
+        bar->setHeight(px(8.0f));
+        packView = &rightPanel->add<UiScrollView>();
+        flat(*packView, vec4(0.0f), 0.0f);
+        packView->setPadding(UiEdges(0.0f));
+        packGrid = grid(*packView);
+        UiNode& pouch = rightPanel->add<UiNode>();
+        pouch.row().setGap(18.0f).setAlign(UiAlign::Center).setMargin(UiEdges(0.0f, 6.0f, 0.0f, 0.0f));
+        pouchGrid = grid(pouch);
+        pouchGrid->setWidth(px(wide(std::max(static_cast<int>(home->pack.pouch.slots.size()), 1))));
+        UiNode& about = pouch.add<UiNode>();
+        about.setWidth(fill()).setGap(3.0f);
+        label(about, "Dry pouch", 23.0f, kCream, true);
+        label(about, "Small things, up to " + number("%.0f kg", home->data().rules.pouchSlotKg) + " in a slot. It stays yours if you go down.", 17.0f, kSoft);
+        loadLine = &label(*rightPanel, "", 19.0f, kCream);
+
+        UiNode& foot = page->add<UiPanel>();
+        foot.row().setPadding(UiEdges(kInset, 8.0f)).setGap(24.0f).setAlign(UiAlign::Center).setHeight(px(40.0f));
+        flat(foot, kPanel, 10.0f);
+        messageLine = &label(foot, "", 19.0f, kCream, true);
+        messageLine->setWidth(fill());
+        messageLine->wrap = false;
+        hints = &label(foot, "", 16.0f, kSoft);
+        hints->wrap = false;
+
+        hand = &page->add<UiNode>();
+        hand->setPadding(UiEdges(10.0f, 5.0f));
+        hand->anchorTo(anchor::TopLeft);
+        flat(*hand, vec4(vec3(kCream), 0.96f), 5.0f);
+        handText = &label(*hand, "", 19.0f, kInk, true);
+        handText->wrap = false;
+        hand->setVisible(false);
+    }
+};
+
+void StorageScreen::build(Scene& scene, Home& home, const Tuning& tuning, UiNode* parent) {
+    m = std::make_shared<Impl>(); // the nodes live in the scene's tree, as in Menu
+    m->screen = this;
+    m->ui = &scene.ui();
+    m->home = &home;
+    m->tuning = &tuning;
+    m->make(parent ? *parent : scene.ui().root(), parent == nullptr);
+    m->refresh();
+    m->page->setVisible(false);
+}
+
+void StorageScreen::open() {
+    if (!m) return;
+    m->screen = this;
+    m->held = {};
+    m->message.clear();
+    m->messageLeft = 0.0f;
+    m->open = m->wait = m->stale = true;
+    m->refresh();
+    m->page->show(UiTransition::Fade, 0.10f);
+    m->ui->setFocusVisible(true); // until the mouse moves
+    m->ui->setFocus(m->listSlots.front());
+}
+
+void StorageScreen::close() {
+    if (visible()) m->shut();
+}
+
+bool StorageScreen::visible() const { return m && m->open; }
+
+void StorageScreen::update(Input& in, float dt) {
+    if (!visible()) return;
+    m->screen = this;
+    m->pad = in.lastDevice() == InputDevice::Gamepad;
+    m->messageLeft -= dt;
+    // The hand can't hold more than its slot still has.
+    if (m->held.count > 0) {
+        const Stack s = m->home->at(m->held.from);
+        if (s.empty() || s.item != m->held.item) m->held = {};
+        else m->held.count = std::min(m->held.count, s.count);
+    }
+
+    struct Act {
+        Key key;
+        GamepadButton button;
+        void (*run)(Impl&, const Slot&);
+    };
+    static constexpr Act kActs[] = {
+        {SDL_SCANCODE_F, SDL_GAMEPAD_BUTTON_WEST, [](Impl& i, const Slot& s) { i.half(s); }},
+        {SDL_SCANCODE_R, SDL_GAMEPAD_BUTTON_NORTH, [](Impl& i, const Slot& s) { i.strip(s); }},
+        {SDL_SCANCODE_E, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,
+         [](Impl& i, const Slot& s) {
+             if (i.held.count <= 0) i.pick(s, false);
+             if (i.held.count > 0) i.send();
+         }},
+    };
+    // The UI takes the press of Tab for its focus, so the change is found here.
+    const bool tab = in.held(SDL_SCANCODE_TAB), close = tab && !m->tabWas;
+    m->tabWas = tab;
+    if (m->wait) {
+        m->wait = tab || in.held(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) || std::any_of(std::begin(kActs), std::end(kActs), [&](const Act& a) { return in.held(a.key) || in.held(a.button); });
+        for (int i = 0; i < static_cast<int>(Shelf::End); ++i) m->wait |= in.held(static_cast<Key>(SDL_SCANCODE_1 + i));
+    }
+    const bool ready = !m->wait;
+    if (close && ready) {
+        m->back();
+        if (!visible()) return;
+    }
+    const Impl::SlotNode* at = m->current();
+    for (const Act& a : kActs) {
+        const bool now = in.pressed(a.key) || in.pressed(a.button);
+        in.consumePress(a.key);
+        in.consumePress(a.button);
+        if (now && ready && at) a.run(*m, at->slot);
+    }
+    for (int i = 0; i < static_cast<int>(Shelf::End); ++i) {
+        const Key k = static_cast<Key>(SDL_SCANCODE_1 + i);
+        if (in.pressed(k) && ready) m->choose(static_cast<Shelf>(i));
+        in.consumePress(k);
+    }
+    if (in.pressed(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) && ready) m->choose(static_cast<Shelf>((static_cast<int>(m->shelf) + 1) % static_cast<int>(Shelf::End)));
+    in.consumePress(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+    if (in.rawPressed(MouseButton::Right))
+        if (const auto* under = dynamic_cast<Impl::SlotNode*>(m->ui->hovered()); under && under->m == m.get()) m->half(under->slot);
+    if (!visible()) return; // `changed` may close it
+
+    if (!m->home->notice.empty()) m->say(std::exchange(m->home->notice, {}));
+    m->refresh();
+    if (!m->ui->focused()) m->ui->setFocus(m->firstSeen());
+    m->reach();
+    m->showHand(in.mousePosition());
+}
+
+} // namespace wl
