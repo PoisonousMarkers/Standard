@@ -130,6 +130,27 @@ cmake --build --preset windows-release --target model_viewer
 
 A model that is exported again while it is on screen is reloaded in place. `--folder DIR --model NAME --clip NAME --time S` open it on something in particular, and with the engine's `--frames N --capture file.png` save a picture of it; `src/main.cpp` lists all options. `--self-test` (ctest `gameplay: model-viewer`) checks loading and playback.
 
+## Tuning panel
+
+Sliders over a running game, for finding the values that feel right. `tools/tuning_panel` is an `AppLayer`, like the editor; Hollow Orchard has it for movement, view, hand, focus, light, paint and quality. Any struct described with `ComponentBuilder` can be a section, and so can the engine's `PostProcess`, `Environment` and `RenderSettings` (`scene/SettingsReflection.h`).
+
+```cpp
+cfg.srgbSwapchain = false; // before the Application is made: the panel draws straight to the swapchain
+
+auto panel = std::make_unique<sd::TuningPanel>(sd::TuningPanel::Config{.file = prefPath + "tuning.json"});
+panel->add({.name = "Movement", .info = &moveInfo(), .object = [&] { return &g_move; }, .open = true});
+panel->add({.name = "Look", .info = &sd::postProcessInfo(), .object = [&] { return &scene->environment.post; }, .except = {"Exposure"}});
+app.attachLayer(std::move(panel));
+```
+
+`only` picks the fields to show and their order; `except` leaves some out, such as those the game writes every frame. The game has to read the values as it runs, not once at the start. The panel uses the editor's ImGui, so it is only built with `SD_BUILD_EDITOR`: link `Standard::TuningPanel` inside `if(TARGET Standard::TuningPanel)`, as `games/hollow_orchard/CMakeLists.txt` does.
+
+- **Keys:** F1 (`Config::key`) opens the panel and frees the mouse. Click the game to play with the panel still up, F1 to go back to the sliders, F1 or Esc there to close it. Ctrl+click a slider to type a value.
+- **Saved:** only the values that differ from the game's own, as JSON in `Config::file`, just after each change. They are put back at the next start. Without a file nothing is kept.
+- **Making them the defaults:** **Copy changes** puts the same JSON on the clipboard. Write those numbers into the code, then press **Reset all**: until then the file still wins over the code.
+
+`ctest -R tuning-panel` (with `SD_RENDER_TESTS`) drives it with key and mouse events.
+
 ## Tests
 
 Unit tests use doctest; every `tests/test_*.cpp` is picked up automatically (re-run configure after adding a file). Each `TEST_CASE` is its own CTest entry, labelled `unit` plus its `TEST_SUITE` name.
@@ -317,6 +338,7 @@ engine/src/
   scene/     also Reflection (component registry), SceneFile (JSON scenes), SceneRegistry (scene types for Play)
   Standard.h one include for games
 editor/      Dear ImGui editor (library + app)
+tools/tuning_panel/ live settings panel that games can attach (F1)
 shaders/     HLSL sources, compiled to DXIL and SPIR-V at build time
 sandbox/     test app
 games/       games built on the engine: lamplit/ (LAMPLIT, an idle game with big numbers, a Luau UI and

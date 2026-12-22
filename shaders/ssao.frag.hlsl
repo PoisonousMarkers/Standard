@@ -11,6 +11,10 @@ float main(PSInput input) : SV_Target0 {
     float3 P = worldFromDepth(input.uv, depth, InvViewProj);
     float3 N = decodeNormal(Normals.SampleLevel(NormalsSampler, input.uv, 0).xy);
     float pLin = linearDepth(depth);
+    // Far off, the radius is under a pixel and a step of the depth buffer is larger than the
+    // 0.015 m threshold below, so rounding alone would shade the surface, differently each frame.
+    float fade = 1.0 - smoothstep(60.0, 100.0, pLin);
+    if (fade <= 0.0) return 1.0;
 
     float radius = 0.55;
     int samples = (int)Options3.w;
@@ -37,5 +41,5 @@ float main(PSInput input) : SV_Target0 {
         occlusion += (sceneLin < sLin - 0.015 ? 1.0 : 0.0) * rangeCheck;
     }
     float ao = 1.0 - occlusion / max(samples, 1);
-    return pow(saturate(ao), 1.6);
+    return lerp(1.0, pow(saturate(ao), 1.6), fade);
 }
