@@ -4,6 +4,8 @@
 #include "scene/World.h"
 #include "scripting/ScriptEngine.h"
 #include "ui/UiContext.h"
+#include "ui/UiDocument.h"
+#include "ui/UiWidgets.h"
 #include <cmath>
 
 using namespace sd;
@@ -237,6 +239,52 @@ TEST_CASE("layout: auto sizes follow content (labels wrap to the parent width)")
     CHECK(box.rect().size.y == label.rect().size.y);
 }
 
+TEST_CASE("layout: wrapped text in a fill-width child of a row gets the height it wraps to") {
+    // A list row: text that fills what a fixed-width button leaves. The text must wrap at
+    // that leftover width when the row measures its height, not at the row's whole width.
+    Ui ui;
+    auto& list = ui.ctx.root().add<UiNode>().setWidth(px(1000)); // column, auto height
+    auto& row = list.add<UiNode>();
+    row.row().setGap(20).setAlign(UiAlign::Center);
+    auto& text = row.add<UiNode>().setWidth(fill(1));
+    const char* sentence = "Buys the best-value lamp every second, forever";
+    auto& label = text.add<UiLabel>(sentence);
+    auto& button = row.add<UiNode>().setSize(px(500), px(30));
+    ui.frame();
+    const float line = testFont()->lineHeight(label.style.fontSize);
+    const float oneLine = measureText(sentence, fmt(label.style.fontSize)).x;
+    REQUIRE(oneLine > 490.0f);
+    REQUIRE(oneLine < 980.0f);
+    CHECK(near(text.rect().size.x, 480.0f));
+    CHECK(near(button.rect().pos.x, row.rect().pos.x + 500.0f));
+    REQUIRE(label.rect().size.y > line * 1.5f); // wraps at 480, would fit one line at 1000
+    CHECK(text.rect().size.y == label.rect().size.y);
+    CHECK(row.rect().size.y >= text.rect().size.y); // the row grew to hold it
+    CHECK(text.rect().max().y <= row.rect().max().y + 0.01f);
+}
+
+TEST_CASE("layout: a fill-width child's min width counts when its row measures its height") {
+    // The row measures the fill child at the width arrangeFlow gives it: the leftover
+    // (480) clamped to the child's min width (990), so the text is one line, not two.
+    Ui ui;
+    auto& list = ui.ctx.root().add<UiNode>().setWidth(px(1000));
+    auto& row = list.add<UiNode>();
+    row.row().setGap(20).setAlign(UiAlign::Start);
+    auto& text = row.add<UiNode>().setWidth(fill(1));
+    text.layout.minSize.x = 990.0f;
+    const char* sentence = "Buys the best-value lamp every second, forever";
+    auto& label = text.add<UiLabel>(sentence);
+    row.add<UiNode>().setSize(px(500), px(4));
+    ui.frame();
+    const float line = testFont()->lineHeight(label.style.fontSize);
+    const float oneLine = measureText(sentence, fmt(label.style.fontSize)).x;
+    REQUIRE(oneLine > 490.0f);
+    REQUIRE(oneLine < 980.0f);
+    CHECK(near(text.rect().size.x, 990.0f));
+    CHECK(label.rect().size.y < line * 1.5f); // one line at 990
+    CHECK(near(row.rect().size.y, text.rect().size.y)); // not the two lines it would wrap to at 480
+}
+
 TEST_CASE("layout: anchors pin HUD elements to corners; percent of the screen") {
     Ui ui;
     auto& br = ui.ctx.root().add<UiNode>().setSize(px(200), px(100)).anchorTo(anchor::BottomRight, vec2(-20, -10));
@@ -402,6 +450,55 @@ TEST_CASE("keyboard: focus moves by geometry, Enter activates and is consumed") 
         ui.frame();
     }
     CHECK(ui.ctx.focused() == &e);
+}
+
+TEST_CASE("keyboard: Space activates only a visibly focused widget; a mouse user's Space is the game's") {
+    Ui ui;
+    auto& panel = ui.ctx.root().add<UiPanel>().anchorTo(anchor::Center);
+    auto& a = panel.add<UiButton>("A");
+    auto& b = panel.add<UiButton>("B");
+    int clicksA = 0, clicksB = 0;
+    a.onClick([&] { ++clicksA; });
+    b.onClick([&] { ++clicksB; });
+    ui.frame();
+    // Nothing focused: Space is left to gameplay and focuses nothing.
+    ui.next();
+    ui.in.onKey(SDL_SCANCODE_SPACE, true);
+    ui.frame();
+    CHECK(ui.in.pressed(SDL_SCANCODE_SPACE));
+    CHECK(ui.ctx.focused() == nullptr);
+    ui.next();
+    ui.in.onKey(SDL_SCANCODE_SPACE, false);
+    ui.frame();
+    // A mouse click focuses B without a ring; Space then doesn't click it again.
+    ui.click(b.screenRect().center());
+    CHECK(clicksB == 1);
+    CHECK(ui.ctx.focused() == &b);
+    CHECK_FALSE(ui.ctx.focusVisible());
+    ui.next();
+    ui.in.onKey(SDL_SCANCODE_SPACE, true);
+    ui.frame();
+    CHECK(clicksB == 1);
+    CHECK(ui.in.pressed(SDL_SCANCODE_SPACE)); // not consumed
+    ui.next();
+    ui.in.onKey(SDL_SCANCODE_SPACE, false);
+    ui.frame();
+    // Keyboard navigation shows the ring: now Space activates and is consumed.
+    ui.tapKey(SDL_SCANCODE_UP);
+    CHECK(ui.ctx.focused() == &a);
+    CHECK(ui.ctx.focusVisible());
+    ui.next();
+    ui.in.onKey(SDL_SCANCODE_SPACE, true);
+    ui.frame();
+    CHECK(clicksA == 1);
+    CHECK_FALSE(ui.in.pressed(SDL_SCANCODE_SPACE));
+    ui.next();
+    ui.in.onKey(SDL_SCANCODE_SPACE, false);
+    ui.frame();
+    // Enter still activates a mouse-focused widget (unchanged).
+    ui.click(b.screenRect().center());
+    ui.tapKey(SDL_SCANCODE_RETURN);
+    CHECK(clicksB == 3);
 }
 
 TEST_CASE("buttons, toggles and sliders fire their events") {
@@ -885,6 +982,180 @@ TEST_CASE("Luau bindings build menus and wire callbacks") {
     ui.frame();
     CHECK_FALSE(scripts.run(R"(local n = ui.button("x"); n:remove(); n:setText("y"))", "ui_gone"));
     CHECK(scripts.lastError().find("removed") != std::string::npos);
+}
+
+TEST_CASE("Luau ui props: offsets and pivots as {x, y} tables, edges as tables") {
+    // Regression: toVec2 read the table at a relative index after pushing onto the stack,
+    // so `offset = {x, y}` crashed (found by games/lamplit).
+    World world;
+    PhysicsWorld physics(world);
+    ScriptEngine scripts(world, physics);
+    Ui ui;
+    scripts.setUi(&ui.ctx);
+    REQUIRE(scripts.run(R"(
+        ui.panel{id = "p", anchor = "topright", offset = {-24, 30}, pivot = {1, 0}, padding = {1, 2, 3, 4}, margin = {5, 6}}
+        ui.find("p"):set{offset = {7, 8}}
+    )", "ui_vec2"));
+    UiNode* p = ui.ctx.find("p");
+    REQUIRE(p);
+    CHECK(p->layout.offset == vec2(7.0f, 8.0f));
+    CHECK(p->layout.pivot == vec2(1.0f, 0.0f));
+    CHECK(p->layout.padding.left == 1.0f);
+    CHECK(p->layout.padding.bottom == 4.0f);
+    CHECK(p->layout.margin.left == 5.0f);
+    CHECK(p->layout.margin.top == 6.0f);
+
+    // Per-state backgrounds, border and shadow.
+    REQUIRE(scripts.run(R"(
+        ui.button{id = "b", text = "Tab", background = "#102030", hoverBackground = "#203040",
+                  pressedBackground = "#304050", disabledBackground = "#405060",
+                  borderColor = "#ff0000", borderWidth = 3, shadow = false}
+        ui.panel{id = "q", shadow = "#00000080"}
+    )", "ui_states"));
+    UiNode* b = ui.ctx.find("b");
+    REQUIRE(b);
+    CHECK(b->style.normal.background.r == doctest::Approx(0x10 / 255.0f));
+    CHECK(b->style.hover.background.r == doctest::Approx(0x20 / 255.0f));
+    CHECK(b->style.focused.background.r == doctest::Approx(0x20 / 255.0f));
+    CHECK(b->style.pressed.background.r == doctest::Approx(0x30 / 255.0f));
+    CHECK(b->style.disabled.background.r == doctest::Approx(0x40 / 255.0f));
+    CHECK(b->style.hover.border == vec4(1, 0, 0, 1));
+    CHECK(b->style.disabled.borderWidth == 3.0f);
+    CHECK(b->style.shadowColor.a == 0.0f);
+    CHECK(ui.ctx.find("q")->style.shadowColor.a == doctest::Approx(0x80 / 255.0f));
+
+    // Reordering siblings (sorting a list in place).
+    REQUIRE(scripts.run(R"(
+        local list = ui.node{id = "list", children = {ui.label{id = "a"}, ui.label{id = "b"}, ui.label{id = "c"}}}
+        assert(ui.find("c"):index() == 3)
+        ui.find("c"):setIndex(1)
+        assert(ui.find("c"):index() == 1 and ui.find("a"):index() == 2)
+    )", "ui_index"));
+    CHECK(ui.ctx.find("list")->children()[0]->id() == "c");
+}
+
+TEST_CASE("Luau ui.image: pictures with tint, and 9-slice backgrounds on any node") {
+    // games/lamplit needed icons and framed panels from Luau; there was no image constructor.
+    World world;
+    PhysicsWorld physics(world);
+    ScriptEngine scripts(world, physics);
+    Ui ui;
+    scripts.setUi(&ui.ctx);
+    std::vector<std::string> loaded;
+    const ui::TextureLoader previous = ui::defaultTextureLoader();
+    ui::setDefaultTextureLoader([&loaded](const std::string& path) {
+        loaded.push_back(path);
+        return TextureRef{}; // no GPU here: the path is what we check
+    });
+    REQUIRE(scripts.run(R"(
+        local row = ui.node{id = "row", direction = "row", children = {
+            ui.image{id = "icon", image = "ui/icon_glow.png", width = 48, height = 48, tint = "#ff800080",
+                     preserveAspect = true},
+        }}
+        assert(ui.find("icon"):type() == "image")
+        ui.panel{id = "framed", image = "ui/panel_frame.png", slice = 32, sliceScale = 0.5, background = "#ffffff"}
+        ui.image{id = "nine", image = "ui/row_frame.png", nineSlice = true, slice = {1, 2, 3, 4}}
+        ui.find("icon"):set{image = "ui/icon_ember.png", tint = "#ffffff"}
+    )", "ui_image"));
+    ui::setDefaultTextureLoader(previous);
+
+    auto* icon = dynamic_cast<UiImage*>(ui.ctx.find("icon"));
+    REQUIRE(icon);
+    CHECK(icon->parent() == ui.ctx.find("row"));
+    CHECK(icon->path == "ui/icon_ember.png");
+    CHECK(icon->tint == vec4(1.0f));
+    CHECK(icon->preserveAspect);
+    CHECK(icon->layout.width.value == 48.0f);
+    auto* nine = dynamic_cast<UiImage*>(ui.ctx.find("nine"));
+    REQUIRE(nine);
+    CHECK(nine->nineSlice);
+    CHECK(nine->style.imageSlice == vec4(1, 2, 3, 4));
+    UiNode* framed = ui.ctx.find("framed");
+    REQUIRE(framed);
+    CHECK(framed->style.imageSlice == vec4(32.0f));
+    CHECK(framed->style.imageScale == 0.5f);
+    CHECK(loaded == std::vector<std::string>{"ui/icon_glow.png", "ui/panel_frame.png", "ui/row_frame.png",
+                                             "ui/icon_ember.png"});
+    // A tint before the change was half-transparent orange.
+    REQUIRE(scripts.run(R"(ui.image{id = "t", tint = "#ff800080"})", "ui_tint"));
+    CHECK(dynamic_cast<UiImage*>(ui.ctx.find("t"))->tint.a == doctest::Approx(0x80 / 255.0f));
+}
+
+TEST_CASE("Luau ui.image: the image path stays inside the assets folder") {
+    World world;
+    PhysicsWorld physics(world);
+    ScriptEngine scripts(world, physics);
+    Ui ui;
+    scripts.setUi(&ui.ctx);
+    std::vector<std::string> loaded;
+    const ui::TextureLoader previous = ui::defaultTextureLoader();
+    ui::setDefaultTextureLoader([&loaded](const std::string& path) {
+        loaded.push_back(path);
+        return TextureRef{};
+    });
+    for (const char* bad : {"ui.image{image = '../../secret.png'}", "ui.panel{image = '/etc/x.png'}",
+                            "ui.image{id = 'ok', image = 'ui/a.png'}; ui.find('ok'):set{image = 'ui/../../b.png'}",
+                            "ui.image{image = 'C:/x.png'}"}) {
+        CAPTURE(bad);
+        CHECK_FALSE(scripts.run(bad, "ui_image_path"));
+        CHECK(scripts.lastError().find("not a path inside the assets folder") != std::string::npos);
+    }
+    CHECK(scripts.run("ui.image{image = ''}", "ui_image_empty")); // no picture
+    ui::setDefaultTextureLoader(previous);
+    CHECK(loaded == std::vector<std::string>{"ui/a.png"});
+}
+
+TEST_CASE("labels and buttons cache their text layout but follow every change") {
+    Ui ui;
+    auto& col = ui.ctx.root().add<UiNode>();
+    col.setAlign(UiAlign::Start); // children at their natural width
+    auto& l = col.add<UiLabel>("12");
+    auto& b = col.add<UiButton>("Buy");
+    ui.frame();
+    const float w1 = l.rect().size.x, bw1 = b.rect().size.x;
+    ui.frame(); // cached: same result
+    CHECK(l.rect().size.x == w1);
+    l.setText("12,345,678"); // longer text, wider label
+    b.setText("Buy x100");
+    ui.frame();
+    CHECK(l.rect().size.x > w1);
+    CHECK(b.rect().size.x > bw1);
+    const float w2 = l.rect().size.x;
+    l.fontSize = 56.0f; // format change
+    ui.frame();
+    CHECK(l.rect().size.x > w2 * 1.5f);
+    l.setText("12");
+    l.fontSize = 0.0f;
+    ui.frame();
+    CHECK(l.rect().size.x == doctest::Approx(w1));
+    // Wrapping width is part of the key: a narrow parent wraps the same text onto more lines.
+    auto& narrow = ui.ctx.root().add<UiNode>();
+    narrow.setWidth(px(60));
+    auto& wrapped = narrow.add<UiLabel>("one two three four five");
+    ui.frame();
+    const float tall = wrapped.rect().size.y;
+    narrow.setWidth(px(1000));
+    ui.frame();
+    CHECK(wrapped.rect().size.y < tall);
+}
+
+TEST_CASE("button text: every line is centred") {
+    Ui ui;
+    auto& b = ui.ctx.root().add<UiButton>("A much wider first line\nX");
+    b.setWidth(px(600));
+    ui.frame();
+    UiDrawList list;
+    ui.ctx.draw(list, ui.screen);
+    // The last glyph quad is the "X": it sits in the middle of the button, not at the left
+    // edge of the text block.
+    REQUIRE(list.vertices().size() >= 6);
+    float minX = 1e9f, maxX = -1e9f;
+    for (size_t i = list.vertices().size() - 6; i < list.vertices().size(); ++i) {
+        minX = std::min(minX, list.vertices()[i].position.x);
+        maxX = std::max(maxX, list.vertices()[i].position.x);
+    }
+    const UiRect r = b.screenRect();
+    CHECK((minX + maxX) * 0.5f == doctest::Approx(r.pos.x + r.size.x * 0.5f).epsilon(0.02));
 }
 
 TEST_CASE("Luau ui calls fail cleanly without a context; callbacks outlive the engine safely") {

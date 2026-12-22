@@ -1,3 +1,5 @@
+include(Assets) # sd_add_assets() for apps and games (cmake/Assets.cmake)
+
 file(GLOB_RECURSE SD_ENGINE_SOURCES CONFIGURE_DEPENDS src/*.cpp src/*.h)
 
 add_library(standard_engine STATIC ${SD_ENGINE_SOURCES})

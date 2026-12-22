@@ -84,6 +84,7 @@ UiSize toUiSize(lua_State* L, int idx) {
 }
 
 UiEdges toUiEdges(lua_State* L, int idx) {
+    idx = lua_absindex(L, idx);
     if (lua_isnumber(L, idx)) return UiEdges(static_cast<float>(lua_tonumber(L, idx)));
     if (lua_istable(L, idx)) {
         float v[4] = {0, 0, 0, 0};
@@ -101,6 +102,7 @@ UiEdges toUiEdges(lua_State* L, int idx) {
 }
 
 vec2 toVec2(lua_State* L, int idx) {
+    idx = lua_absindex(L, idx); // relative indices (-1) move once we push the elements
     if (const float* v = lua_tovector(L, idx)) return {v[0], v[1]};
     if (lua_istable(L, idx)) {
         lua_rawgeti(L, idx, 1);
@@ -233,6 +235,29 @@ void applyUiProps(lua_State* L, int idx, UiNode& n) {
         n.style.normal.background = c;
         if (!n.focusable()) n.style.hover.background = n.style.pressed.background = n.style.focused.background = c;
     }
+    // Per-state backgrounds, border and shadow (the theme sets these; scripts couldn't).
+    if (field("hoverBackground")) n.style.hover.background = n.style.focused.background = toColor(L, -1), lua_pop(L, 1);
+    if (field("pressedBackground")) n.style.pressed.background = toColor(L, -1), lua_pop(L, 1);
+    if (field("disabledBackground")) n.style.disabled.background = toColor(L, -1), lua_pop(L, 1);
+    if (field("borderColor")) {
+        const vec4 c = toColor(L, -1);
+        lua_pop(L, 1);
+        for (UiVisual* v : {&n.style.normal, &n.style.hover, &n.style.pressed, &n.style.focused, &n.style.disabled}) v->border = c;
+    }
+    if (field("borderWidth")) {
+        const float w = static_cast<float>(luaL_checknumber(L, -1));
+        lua_pop(L, 1);
+        for (UiVisual* v : {&n.style.normal, &n.style.hover, &n.style.pressed, &n.style.focused, &n.style.disabled})
+            v->borderWidth = w;
+    }
+    if (field("shadow")) { // false = none, or a colour
+        if (lua_isboolean(L, -1)) {
+            if (!lua_toboolean(L, -1)) n.style.shadowColor = vec4(0.0f);
+        } else {
+            n.style.shadowColor = toColor(L, -1);
+        }
+        lua_pop(L, 1);
+    }
     if (field("radius")) n.style.radius = static_cast<float>(luaL_checknumber(L, -1)), lua_pop(L, 1);
     if (auto* s = dynamic_cast<UiSlider*>(&n)) {
         if (field("min")) s->min = static_cast<float>(luaL_checknumber(L, -1)), lua_pop(L, 1);
@@ -259,6 +284,32 @@ void applyUiProps(lua_State* L, int idx, UiNode& n) {
     }
     if (auto* p = dynamic_cast<UiProgressBar*>(&n)) {
         if (field("showText")) p->showText = lua_toboolean(L, -1) != 0, lua_pop(L, 1);
+    }
+    // Images: `image` is the picture of a ui.image, and on any other node a 9-slice
+    // background (tinted by `background`; `slice` = border in texture pixels).
+    if (field("image")) {
+        const std::string path = luaL_checkstring(L, -1);
+        lua_pop(L, 1);
+        if (!path.empty() && !safeAssetPath(path)) luaL_error(L, "ui: image '%s' is not a path inside the assets folder", path.c_str());
+        const ui::TextureLoader& load = ui::defaultTextureLoader();
+        TextureRef tex = path.empty() || !load ? nullptr : load(path);
+        if (auto* im = dynamic_cast<UiImage*>(&n)) {
+            im->path = path;
+            im->texture = std::move(tex);
+        } else {
+            n.style.image = std::move(tex);
+        }
+    }
+    if (field("slice")) {
+        const UiEdges e = toUiEdges(L, -1);
+        lua_pop(L, 1);
+        n.style.imageSlice = vec4(e.left, e.top, e.right, e.bottom);
+    }
+    if (field("sliceScale")) n.style.imageScale = static_cast<float>(luaL_checknumber(L, -1)), lua_pop(L, 1);
+    if (auto* im = dynamic_cast<UiImage*>(&n)) {
+        if (field("tint")) im->tint = toColor(L, -1), lua_pop(L, 1);
+        if (field("preserveAspect")) im->preserveAspect = lua_toboolean(L, -1) != 0, lua_pop(L, 1);
+        if (field("nineSlice")) im->nineSlice = lua_toboolean(L, -1) != 0, lua_pop(L, 1);
     }
     if (field("value")) n.setValue(static_cast<float>(luaL_checknumber(L, -1))), lua_pop(L, 1);
     if (field("onClick")) {
@@ -423,6 +474,19 @@ int l_uiNodeAdd(lua_State* L) {
     return 1;
 }
 
+// node:index() / node:setIndex(i): position among its siblings, from 1 (drawn and laid out
+// in this order), e.g. to sort a list without rebuilding it.
+int l_uiNodeIndex(lua_State* L) {
+    lua_pushinteger(L, static_cast<int>(checkUiNode(L, 1).indexInParent()) + 1);
+    return 1;
+}
+
+int l_uiNodeSetIndex(lua_State* L) {
+    UiNode& n = checkUiNode(L, 1);
+    n.setIndexInParent(static_cast<size_t>(std::max(1, luaL_checkinteger(L, 2)) - 1));
+    return 0;
+}
+
 int l_uiNodeFind(lua_State* L) {
     pushUiNode(L, checkUiNode(L, 1).find(luaL_checkstring(L, 2)));
     return 1;
@@ -484,6 +548,7 @@ void openUiLibrary(lua_State* L) {
                                        {"remove", l_uiNodeRemove},   {"clear", l_uiNodeClear},
                                        {"click", l_uiNodeClick},     {"focus", l_uiNodeFocus},
                                        {"id", l_uiNodeId},           {"type", l_uiNodeType},
+                                       {"index", l_uiNodeIndex},     {"setIndex", l_uiNodeSetIndex},
                                        {nullptr, nullptr}};
     lua_createtable(L, 0, 5);
     lua_newtable(L);
@@ -504,6 +569,7 @@ void openUiLibrary(lua_State* L) {
     static const luaL_Reg kUi[] = {{"node", l_uiCreate<UiNode>},
                                    {"panel", l_uiCreate<UiPanel>},
                                    {"label", l_uiCreate<UiLabel>},
+                                   {"image", l_uiCreate<UiImage>},
                                    {"button", l_uiCreate<UiButton>},
                                    {"toggle", l_uiCreate<UiToggle>},
                                    {"slider", l_uiCreate<UiSlider>},

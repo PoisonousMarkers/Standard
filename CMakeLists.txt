@@ -57,3 +57,7 @@ endif()
 if(SD_BUILD_BENCH)
   add_subdirectory(bench)
 endif()
+
+if(SD_BUILD_GAMES)
+  add_subdirectory(games/lamplit) # LAMPLIT, an idle game that stress-tests the engine
+endif()

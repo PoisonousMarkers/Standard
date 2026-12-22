@@ -47,7 +47,7 @@ vec2 UiLabel::measureContent(UiContext& ctx, float maxWidth) {
     f.rich = rich;
     f.align = align;
     const bool limit = wrap && std::isfinite(maxWidth) && maxWidth > 0.0f;
-    return layoutText(m_text, f, limit ? maxWidth : 0.0f).size;
+    return layoutTextCached(m_text, f, limit ? maxWidth : 0.0f).size;
 }
 
 void UiLabel::draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) {
@@ -60,7 +60,7 @@ void UiLabel::draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) {
     f.rich = rich;
     f.align = align;
     if (color.a > 0.0f) f.color = color;
-    const TextLayout tl = layoutText(m_text, f, wrap ? inner.size.x / s + 0.5f : 0.0f);
+    const TextLayout& tl = layoutTextCached(m_text, f, wrap ? inner.size.x / s + 0.5f : 0.0f);
     vec2 pos = inner.pos;
     const vec2 size = tl.size * s;
     if (align == TextAlign::Center) pos.x += (inner.size.x - size.x) * 0.5f;
@@ -119,13 +119,19 @@ void UiButton::applyTheme(const UiTheme& theme) { style = theme.button; }
 
 vec2 UiButton::measureContent(UiContext& ctx, float maxWidth) {
     (void)maxWidth;
-    return layoutText(m_text, textFormat(ctx)).size;
+    return layoutTextCached(m_text, textFormat(ctx)).size;
+}
+
+TextFormat UiButton::textFormat(UiContext& ctx) const {
+    TextFormat f = UiNode::textFormat(ctx);
+    f.align = TextAlign::Center; // every line centred, not just the block ("Buy x10\n1.2K")
+    return f;
 }
 
 void UiButton::draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) {
     UiNode::draw(ctx, list, p);
     if (m_text.empty()) return;
-    drawTextIn(list, layoutText(m_text, textFormat(ctx)), inset(p.rect, layout.padding, p.scale), p.scale, p.opacity,
+    drawTextIn(list, layoutTextCached(m_text, textFormat(ctx)), inset(p.rect, layout.padding, p.scale), p.scale, p.opacity,
                TextAlign::Center);
 }
 
@@ -169,7 +175,7 @@ void UiToggle::update(UiContext& ctx, float dt) {
 
 vec2 UiToggle::measureContent(UiContext& ctx, float maxWidth) {
     (void)maxWidth;
-    const vec2 t = m_text.empty() ? vec2(0.0f) : layoutText(m_text, textFormat(ctx)).size;
+    const vec2 t = m_text.empty() ? vec2(0.0f) : layoutTextCached(m_text, textFormat(ctx)).size;
     return {t.x + (t.x > 0.0f ? 24.0f : 0.0f) + kTrack.x, std::max(t.y, kTrack.y)};
 }
 
@@ -179,7 +185,7 @@ void UiToggle::draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) {
     const UiRect inner = inset(p.rect, layout.padding, s);
     const UiVisual& v = p.visual;
     if (!m_text.empty())
-        drawTextIn(list, layoutText(m_text, textFormat(ctx)), inner, s, p.opacity, TextAlign::Left);
+        drawTextIn(list, layoutTextCached(m_text, textFormat(ctx)), inner, s, p.opacity, TextAlign::Left);
     const vec2 track = kTrack * s;
     const vec2 tp(inner.max().x - track.x, inner.pos.y + (inner.size.y - track.y) * 0.5f);
     const vec4 trackColor = glm::mix(v.border, v.accent, m_knob);
