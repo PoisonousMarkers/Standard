@@ -10,9 +10,10 @@ namespace {
 const vec3 kAmber = color::hex(0xff8a14), kLamp = color::hex(0xeaf1ff), kRed = color::hex(0xff2413);
 const vec3 kShell = color::hex(0xd9d5c8), kDark = color::hex(0x2c2f31);
 
-// Metres from its middle; front is -Z. The model has no guns yet: they fire from beside its nose.
+// Metres from its middle; front is -Z.
 const vec3 kCamera{0.0f, -0.123f, -0.11f}, kTail{0.0f, 0.012f, 0.23f};
-constexpr float kDuct = 0.078f, kFan = 0.29f, kSkid = 0.138f, kGuns = 0.12f;
+constexpr float kDuct = 0.078f, kFan = 0.29f, kSkid = 0.138f;
+const vec3 kGuns{0.09f, -0.055f, -0.585f}; // the mouth of the right one
 constexpr float kLead = 7.0f;        // how far ahead of itself it shoots the ground
 constexpr float kPairs = 1.0f;       // metres of ground from one pair of shots to the next
 constexpr float kMostBank = 25.0f;   // degrees
@@ -37,6 +38,7 @@ void Robot::buildLark(RobotContext& c) {
     m_camera = node(c, m_torso, kCamera, "camera");
     m_tail = node(c, m_torso, kTail, "tail");
     piece(c, m_torso, core, Shape::Box, {0, -0.005f, 0}, {0.34f, 0.17f, 0.66f}, kShell);
+    piece(c, m_torso, core, Shape::Box, {0, 0.013f, -0.26f}, {0.248f, 0.203f, 0.65f}, kDark); // the guns; they don't come off
     piece(c, m_tail, core, Shape::Box, {0, 0.05f, 0.06f}, {0.40f, 0.12f, 0.20f}, kShell);
     lamp(c, m_camera, camera, Shape::Ball, {0, -0.012f, 0}, vec3(0.16f), kAmber, 5.0f);
     m_eye = lamp(c, m_torso, -1, Shape::Box, {0, -0.02f, -0.335f}, {0.06f, 0.02f, 0.012f}, kLamp, 3.0f);
@@ -132,9 +134,9 @@ void Robot::larkFlies(RobotContext& c, float dt, bool sees) {
         pitch = -std::atan2(m_position.y - m_line.y, kLead);
         const float next = -half + kPairs * (static_cast<float>(m_pairs) + 0.5f);
         if (along >= next - kLead) {
-            const vec3 ground = m_line + m_lineWay * next, side = glm::cross(m_lineWay, math::kUp) * kGuns;
+            const vec3 ground = m_line + m_lineWay * next, side = glm::cross(m_lineWay, math::kUp) * kGuns.x;
             for (const float s : {-1.0f, 1.0f}) {
-                const vec3 from = vec3(c.world->worldMatrix(m_torso) * vec4(s * kGuns, -0.05f, -0.40f, 1.0f));
+                const vec3 from = vec3(c.world->worldMatrix(m_torso) * vec4(s * kGuns.x, kGuns.y, kGuns.z, 1.0f));
                 c.shoot(from, glm::normalize(ground + side * s - from), t.larkDamage);
             }
             emit(c, Fx::RobotMuzzle, m_position + yawForward(m_yaw) * 0.45f, glm::normalize(ground - m_position));
@@ -221,7 +223,7 @@ void Robot::larkCrashes(RobotContext& c) {
     }
     off(m_camera, {"weak_camera"}, {0, -0.012f, 0}, vec3(0.16f), {0, 0, -1.0f});
     off(m_tail, {"body_tail"}, {0, 0.05f, 0.06f}, {0.50f, 0.18f, 0.26f}, {0, 0, 1.2f});
-    off(m_torso, {"body_core", "eye_lamp"}, {0, -0.005f, 0}, {0.34f, 0.17f, 0.66f}, {0, 0, 0});
+    off(m_torso, {"body_core", "body_gun", "eye_lamp"}, {0, -0.005f, 0}, {0.34f, 0.17f, 0.66f}, {0, 0, 0});
     m_pieces.clear();
     w.destroyWithChildren(m_root);
     m_root = kNullEntity;

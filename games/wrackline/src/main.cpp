@@ -3,6 +3,7 @@
 //   wrackline                   the menu, then the yard
 //   --area N                    straight into an area: 0 course, 1 water, 2 firing lane, 3 Drover pen, 4 arena
 //   --shot N                    a staged moment for screenshots, 1..9 (with --frames / --capture), 0 = the menu
+//   --pass-02                   the robot models before Stage 03 (assets/models instead of assets/models/stage-03)
 //   --fit N [--outlines] [--steps N]  a robot held in a pose, 1..13, with what bullets hit drawn over it (FitScene.h)
 //   --size W H                  window size
 //   --panel                     start with the slider panel open (F1 opens it too)
@@ -66,6 +67,7 @@ int main(int argc, char** argv) {
         const bool more = i + 1 < argc;
         if (!std::strcmp(a, "--selftest")) opt.selftest = true;
         else if (!std::strcmp(a, "--panel")) openPanel = true;
+        else if (!std::strcmp(a, "--pass-02")) opt.pass02 = true;
         else if (!std::strcmp(a, "--hidden") || !std::strcmp(a, "--frames")) scripted = true;
         else if (!std::strcmp(a, "--area") && more) opt.area = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--shot") && more) opt.shot = std::atoi(argv[++i]);
@@ -95,7 +97,7 @@ int main(int argc, char** argv) {
     wl::SessionLog log(logPath);
     try {
         sd::Application app(cfg, argc, argv);
-        if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, fitSteps));
+        if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, fitSteps, opt.pass02));
         else app.setScene(std::make_unique<wl::YardScene>(opt));
 #if WL_TUNING_PANEL
         if (opt.panel) app.attachLayer(makePanel(app, cfg, openPanel));

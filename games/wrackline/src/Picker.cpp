@@ -1,6 +1,6 @@
 // The Picker: a low cart that weaves up to you, fires a fan of flat pulses across the ground and
 // drives off with its battery toward you.
-// There is no model of it yet, so it is plain boxes with the names and places the model will have.
+// Nodes and part names are those of models/stage-03/picker.glb (art/.../model-conventions-style-c.md).
 #include "Robots.h"
 #include <algorithm>
 
@@ -11,7 +11,7 @@ const vec3 kAmber = color::hex(0xff8a14), kLamp = color::hex(0xeaf1ff), kRed = c
 const vec3 kShell = color::hex(0xd9d5c8), kDark = color::hex(0x2c2f31);
 
 // Metres above the ground, front is -Z.
-const vec3 kHull{0.0f, 0.241f, 0.0f}, kBattery{0.0f, 0.285f, 0.36f}, kMuzzle{0.198f, 0.451f, -0.554f};
+const vec3 kHull{0.0f, 0.241f, 0.0f}, kBattery{0.0f, 0.286f, 0.348f}, kStack{0.13f, 0.42f, -0.031f}, kMuzzle{0.198f, 0.451f, -0.551f};
 constexpr float kRadius = 0.125f;
 constexpr float kTurns = 360.0f;  // degrees a second
 constexpr float kGains = 20.0f;   // m/s²
@@ -45,29 +45,44 @@ void Robot::buildPicker(RobotContext& c) {
     m_body.core = m_body.maxCore = t.pickerCore;
     const int core = m_body.add("body", PartKind::Core);
     const int battery = m_body.add("weak_battery", PartKind::Weak);
+    if (c.art->picker) c.world->add<RobotModel>(m_root).set(c.art->picker);
     m_chassis = std::make_unique<Chassis>();
     const ChassisSpec s = spec();
     m_chassis->build(*c.world, m_root, s);
     m_torso = m_chassis->hull();
     const auto box = [&](int part, const vec3& at, const vec3& size, const vec3& colour) { piece(c, m_torso, part, Shape::Box, at - kHull, size, colour); };
-    box(core, {0, 0.250f, -0.02f}, {0.34f, 0.15f, 0.66f}, kShell);
-    box(core, {0, 0.350f, -0.10f}, {0.22f, 0.07f, 0.34f}, kDark);
-    box(core, {0, 0.400f, -0.36f}, {0.34f, 0.07f, 0.12f}, kDark); // carries the emitters
-    lamp(c, m_torso, battery, Shape::Box, kBattery - kHull, {0.26f, 0.14f, 0.16f}, kAmber, 6.0f);
-    m_eye = lamp(c, m_torso, -1, Shape::Box, vec3(0, 0.36f, -0.28f) - kHull, {0.12f, 0.03f, 0.02f}, kLamp, 3.0f);
+    box(core, {0, 0.250f, 0.0f}, {0.36f, 0.23f, 0.64f}, kShell);
+    box(core, {0, 0.440f, -0.01f}, {0.21f, 0.20f, 0.62f}, kDark); // carries the emitters
+    lamp(c, m_torso, battery, Shape::Box, kBattery - kHull, {0.28f, 0.14f, 0.12f}, kAmber, 6.0f);
+    m_eye = lamp(c, m_torso, -1, Shape::Box, vec3(0, 0.474f, -0.335f) - kHull, {0.06f, 0.06f, 0.02f}, kLamp, 3.0f);
     for (size_t i = 0; i < 2; ++i) {
         const float side = i == 0 ? -1.0f : 1.0f;
         m_emitters[i] = m_body.add(i == 0 ? "part_emitter_L" : "part_emitter_R", PartKind::Part, t.pickerEmitter);
-        const Entity stack = node(c, m_torso, vec3(kMuzzle.x * side, kMuzzle.y, -0.40f) - kHull, i == 0 ? "emitter_L" : "emitter_R");
-        piece(c, stack, m_emitters[i], Shape::Box, {0, 0, 0}, {0.12f, 0.20f, 0.28f}, kDark);
-        m_glows[i] = lamp(c, stack, -1, Shape::Box, {0, 0, -0.145f}, {0.08f, 0.16f, 0.012f}, kLamp, 1.0f);
-        m_muzzles[i] = node(c, stack, {0, 0, kMuzzle.z + 0.40f}, i == 0 ? "muzzle_L" : "muzzle_R");
+        const vec3 out{side, 1.0f, 1.0f};
+        const Entity stack = node(c, m_torso, kStack * out - kHull, i == 0 ? "emitter_L" : "emitter_R");
+        piece(c, stack, m_emitters[i], Shape::Box, (vec3(0.198f, 0.447f, -0.16f) - kStack) * out, {0.188f, 0.218f, 0.787f}, kDark);
+        m_glows[i] = lamp(c, stack, -1, Shape::Box, (kMuzzle - kStack) * out, {0.08f, 0.16f, 0.012f}, kLamp, 1.0f);
+        m_muzzles[i] = node(c, stack, (kMuzzle - kStack) * out, i == 0 ? "muzzle_L" : "muzzle_R");
     }
     for (size_t i = 0; i < s.wheels.size(); ++i) {
         const Chassis::Leg& leg = m_chassis->legs()[i];
         m_wheelParts.push_back(m_body.add(std::string("part_wheel_") + s.wheels[i].name, PartKind::Part, t.pickerWheel));
         piece(c, leg.shin, -1, Shape::Box, 0.5f * (s.wheels[i].hub - s.wheels[i].knee), {0.03f, 0.09f, 0.04f}, kDark);
         piece(c, leg.hub, m_wheelParts.back(), Shape::Wheel, vec3(0.0f), {0.10f, 2.0f * kRadius, 2.0f * kRadius}, kDark);
+        m_arms.push_back(node(c, m_torso, s.wheels[i].hip - kHull, "Arm"));
+    }
+    if (auto* model = c.world->tryGet<RobotModel>(m_root)) {
+        model->bind("root", m_root);
+        model->bind("hull", m_torso);
+        for (size_t i = 0; i < 2; ++i) {
+            const std::string end = i == 0 ? "_L" : "_R";
+            model->bind("emitter" + end, c.world->parent(m_muzzles[i]));
+            model->bind("muzzle" + end, m_muzzles[i]);
+        }
+        for (size_t i = 0; i < s.wheels.size(); ++i) {
+            model->bind(std::string("arm_") + s.wheels[i].name, m_arms[i]);
+            model->bind(std::string("wheel_") + s.wheels[i].name, m_chassis->legs()[i].wheel);
+        }
     }
 }
 
@@ -260,10 +275,19 @@ void Robot::pickerPose(RobotContext& c, float dt) {
     Transform& root = w.get<Transform>(m_root);
     root.position = m_position;
     root.rotation = turnY(m_yaw);
+    // Each leg swings about its hip so that it points at its hub.
+    const ChassisSpec s = spec();
+    for (size_t i = 0; i < m_arms.size(); ++i) {
+        const vec3 rest = s.wheels[i].hub - s.wheels[i].hip;
+        const vec3 hub = vec3(glm::inverse(w.worldMatrix(m_torso)) * w.worldMatrix(m_chassis->legs()[i].hub)[3]) + kHull - s.wheels[i].hip;
+        w.get<Transform>(m_arms[i]).rotation = turnX(wrap(std::atan2(-hub.y, hub.z) - std::atan2(-rest.y, rest.z)));
+    }
     m_recoil = math::damp(m_recoil, 0.0f, 7.0f, dt);
     // The emitters brighten as they charge.
     const float charge = m_warn > 0.0f ? 1.0f - math::saturate(m_warn / std::max(t.pickerWarning, 0.01f)) : 0.0f;
+    auto* model = w.tryGet<RobotModel>(m_root);
     for (size_t i = 0; i < 2; ++i) {
+        if (model) model->glow(i == 0 ? "part_emitter_L" : "part_emitter_R", kRed, m_dead ? 0.0f : 0.3f + 14.0f * charge * charge + 18.0f * m_recoil);
         if (!w.valid(m_glows[i])) continue;
         if (auto* mr = w.tryGet<MeshRenderer>(m_glows[i])) {
             mr->material.emissive = charge > 0.0f || m_recoil > 0.05f ? kRed : kLamp;
@@ -313,6 +337,7 @@ void Robot::pickerShutsDown(RobotContext& c, float dt) {
     for (const Piece& p : m_pieces)
         if (p.lamp && p.part >= 0)
             if (auto* mr = c.world->tryGet<MeshRenderer>(p.entity)) mr->material.emissiveIntensity = 5.0f * (1.0f - math::saturate(t / 1.2f));
+    if (auto* model = c.world->tryGet<RobotModel>(m_root)) model->glow("weak_battery", kAmber, 5.0f * (1.0f - math::saturate(t / 1.2f)));
     if (m_landed > 0.0f && t >= m_landed + 0.8f) m_finished = true;
 }
 

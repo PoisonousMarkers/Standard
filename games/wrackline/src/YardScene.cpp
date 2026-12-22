@@ -102,9 +102,7 @@ void YardScene::onEnter() {
     m_art.cylinder = r.createMesh(Art::tube(0.5f, 20));
     m_art.wheel = r.createMesh(Art::tyre(20));
     m_art.cone = r.createMesh(Art::tube(0.0f, 20));
-    m_art.drover = r.loadModel("models/drover.glb");
-    m_art.lark = r.loadModel("models/lark.glb");
-    m_art.bulwark = r.loadModel("models/bulwark.glb");
+    m_art.loadRobots(r, m_options.pass02);
 
     m_sim = std::make_unique<Sim>(world(), physics(), navigation(), m_tuning, m_art, m_options.selftest || m_options.shot >= 0 ? 1u : std::random_device{}());
     m_player.build(world(), m_art);

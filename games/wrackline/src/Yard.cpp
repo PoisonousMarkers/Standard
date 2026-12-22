@@ -43,6 +43,14 @@ MeshData Art::gridBox(const vec3& size) {
     return m;
 }
 
+void Art::loadRobots(Renderer& r, bool pass02) {
+    const std::string at = pass02 ? "models/" : "models/stage-03/";
+    drover = r.loadModel(at + "drover.glb");
+    lark = r.loadModel(at + "lark.glb");
+    bulwark = r.loadModel(at + "bulwark.glb");
+    if (!pass02) picker = r.loadModel(at + "picker.glb");
+}
+
 MeshData Art::tyre(int sides) {
     MeshData m;
     m.append(tube(0.5f, sides), glm::mat4_cast(glm::angleAxis(0.5f * math::kPi, vec3(0, 0, 1))));

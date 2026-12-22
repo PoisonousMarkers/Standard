@@ -79,6 +79,7 @@ void drawRobotModels(const World& world, Renderer& renderer, float alpha) {
             if (i >= static_cast<int>(piece.model->parts.size())) continue;
             const ModelPart& part = piece.model->parts[static_cast<size_t>(i)];
             Material m = part.material;
+            if (glm::length(m.emissive) > 1.0e-3f) m.color = vec4(vec3(m.color) * 0.12f, m.color.a); // its light is out
             m.emissiveIntensity = 0.0f;
             renderer.drawSkinnedMesh(*part.mesh, at, m, piece.skin);
         }

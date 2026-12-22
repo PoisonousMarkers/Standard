@@ -12,7 +12,8 @@ struct Art {
     std::function<MeshRef(const MeshData&)> make; // uploads a mesh; empty = nothing is drawn
     TextureRef grid;
     MeshRef cube, sphere, cylinder, cone, wheel; // wheel: the cylinder on its side, along X
-    ModelRef drover, lark, bulwark; // boxes stand in without them
+    ModelRef drover, lark, picker, bulwark; // boxes stand in without them
+    void loadRobots(Renderer& r, bool pass02); // Stage 03, or the set before it (which has no Picker)
     static MeshData gridBox(const vec3& size);     // UVs in metres
     static MeshData tube(float topRadius, int sides); // 1 m tall, 1 m across at the bottom
     static MeshData tyre(int sides);                  // the same lying along X

@@ -116,12 +116,12 @@ void Robot::buildBulwark(RobotContext& c) {
         const float x = side == 0 ? -1.0f : 1.0f;
         static const char* names[2][3] = {{"plate_side_L_1", "plate_side_L_2", "plate_side_L_3"}, {"plate_side_R_1", "plate_side_R_2", "plate_side_R_3"}};
         for (int k = 0; k < 3; ++k) tile(hull, kHull, sides[side], names[side][k], {0.60f * x, 1.265f, 0.8f - 0.8f * static_cast<float>(k)}, {0.10f, 0.44f, 0.78f});
-        tile(m_torso, kTurret, turrets[side], side == 0 ? "plate_turret_L_1" : "plate_turret_R_1", {0.35f * x, 1.83f, -0.1f}, {0.22f, 0.36f, 1.35f});
+        tile(m_torso, kTurret, turrets[side], side == 0 ? "plate_turret_L_1" : "plate_turret_R_1", {0.345f * x, 1.83f, -0.1f}, {0.07f, 0.22f, 0.76f}); // only a cheek; the rest of the turret is bare
         m_tubes[static_cast<size_t>(side)] = node(c, m_torso, vec3(kTubes.x * x, kTubes.y, kTubes.z) - kTurret, side == 0 ? "smoke_L" : "smoke_R");
     }
     box(m_flap, kRear, m_flapPart, {0, 1.215f, 1.645f}, {0.84f, 0.42f, 0.06f}, kDark);
     box(m_roofFlap, kRoof, m_roofPart, {0, 1.655f, 1.02f}, {0.84f, 0.06f, 0.42f}, kDark);
-    box(m_torso, kTurret, core, {0, 1.86f, -0.10f}, {0.60f, 0.42f, 1.40f}, kShell);
+    box(m_torso, kTurret, core, {0, 1.85f, -0.10f}, {0.66f, 0.46f, 1.48f}, kShell);
     m_eye = lamp(c, m_torso, -1, Shape::Box, vec3(-0.1f, 2.37f, 0.355f) - kTurret, {0.084f, 0.023f, 0.021f}, kLamp, 3.0f);
     piece(c, m_torso, -1, Shape::Box, vec3(-0.1f, 2.25f, 0.43f) - kTurret, {0.10f, 0.40f, 0.10f}, kDark);
     box(m_camera, kSight, m_sightPart, {0.27f, 2.138f, -0.238f}, {0.21f, 0.20f, 0.23f}, kDark);

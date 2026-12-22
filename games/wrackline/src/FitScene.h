@@ -13,7 +13,7 @@ namespace wl {
 
 class FitScene : public Scene {
 public:
-    FitScene(int pose, bool outlines, int steps) : m_pose(pose), m_until(steps), m_outlines(outlines) {}
+    FitScene(int pose, bool outlines, int steps, bool pass02) : m_pose(pose), m_until(steps), m_outlines(outlines), m_pass02(pass02) {}
     void onEnter() override;
     void fixedUpdate(float dt) override;
     void render(Renderer& renderer, float alpha) override;
@@ -26,7 +26,7 @@ private:
     void takeApart();
 
     int m_pose, m_until;
-    bool m_outlines;
+    bool m_outlines, m_pass02;
     int m_steps = 0;
     Tuning m_tuning;
     Art m_art;

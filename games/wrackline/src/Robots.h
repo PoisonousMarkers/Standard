@@ -274,6 +274,7 @@ private:
     Rush m_rush = Rush::Weave;
     std::array<int, 2> m_emitters{-1, -1};
     std::array<Entity, 2> m_glows{kNullEntity, kNullEntity}, m_muzzles{kNullEntity, kNullEntity};
+    std::vector<Entity> m_arms; // the model's legs are one piece each, from hip to hub
     float m_rushTime = 0.0f, m_turnTime = 0.0f, m_side = 1.0f;
     bool m_blocked = false; // can't get any closer
     // End
