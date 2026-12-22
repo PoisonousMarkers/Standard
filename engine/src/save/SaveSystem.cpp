@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <utility>
 
 namespace sd {
 
@@ -40,6 +41,17 @@ bool readableSave(const std::string& path) {
 
 constexpr const char* kBackup = ".bak";
 constexpr const char* kCorrupt = ".corrupt";
+
+// Copies next to `to` and renames over it: a full disk leaves what was there before.
+bool replaceWithCopy(const std::string& from, const std::string& to, std::error_code& ec) {
+    const std::string temp = to + ".tmp";
+    fs::copy_file(from, temp, fs::copy_options::overwrite_existing, ec);
+    if (!ec) fs::rename(temp, to, ec);
+    if (!ec) return true;
+    std::error_code ignored;
+    fs::remove(temp, ignored);
+    return false;
+}
 } // namespace
 
 SaveSystem::SaveSystem(std::string organization, std::string application)
@@ -122,13 +134,6 @@ SaveResult SaveSystem::write(const std::string& slot, SaveData data) {
         r.error = std::string("can't encode the save: ") + ex.what();
         return r;
     }
-    // The old save becomes the backup (a damaged one is set aside instead).
-    if (fs::is_regular_file(path, ec)) {
-        const bool good = readableSave(path);
-        fs::copy_file(path, path + (good ? kBackup : kCorrupt), fs::copy_options::overwrite_existing, ec);
-        if (ec) SD_WARN("Saves: can't keep a backup of '{}': {}", path, ec.message());
-        ec.clear();
-    }
     // Write next to the target and rename over it: the old save survives any failure.
     {
         std::ofstream file(temp, std::ios::binary | std::ios::trunc);
@@ -139,6 +144,13 @@ SaveResult SaveSystem::write(const std::string& slot, SaveData data) {
             fs::remove(temp, ec);
             return r;
         }
+    }
+    // Only now, with the new save safely written, the old one becomes the backup (a damaged one
+    // is set aside instead).
+    if (fs::is_regular_file(path, ec)) {
+        if (!replaceWithCopy(path, path + (readableSave(path) ? kBackup : kCorrupt), ec))
+            SD_WARN("Saves: can't keep a backup of '{}': {}", path, ec.message());
+        ec.clear();
     }
     fs::rename(temp, path, ec);
     if (ec) {
@@ -217,12 +229,15 @@ SaveResult SaveSystem::restoreBackup(const std::string& slot) {
         return r;
     }
     const std::string path = pathOf(slot);
+    if (!readableSave(path + kBackup)) {
+        r.error = "the backup of '" + slot + "' is damaged";
+        SD_ERROR("{}", r.error);
+        return r;
+    }
     std::error_code ec;
-    if (fs::is_regular_file(path, ec) && !readableSave(path))
-        fs::copy_file(path, path + kCorrupt, fs::copy_options::overwrite_existing, ec);
+    if (fs::is_regular_file(path, ec) && !readableSave(path)) replaceWithCopy(path, path + kCorrupt, ec);
     ec.clear();
-    fs::copy_file(path + kBackup, path, fs::copy_options::overwrite_existing, ec);
-    if (ec) r.error = "can't restore the backup of '" + slot + "': " + ec.message();
+    if (!replaceWithCopy(path + kBackup, path, ec)) r.error = "can't restore the backup of '" + slot + "': " + ec.message();
     if (r) SD_INFO("Restored the backup of slot '{}'", slot);
     else SD_ERROR("{}", r.error);
     return r;
@@ -233,9 +248,11 @@ std::vector<SaveMeta> SaveSystem::list(std::vector<std::string>* problems) const
     const std::string dir = resolveDirectory();
     std::error_code ec;
     if (dir.empty() || !fs::is_directory(dir, ec)) return out;
-    for (const fs::directory_entry& entry : fs::directory_iterator(dir, ec)) {
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        const fs::directory_entry& entry = *it;
+        std::error_code fileEc;
         const fs::path& p = entry.path();
-        if (p.extension() != kExtension || !entry.is_regular_file(ec)) continue;
+        if (p.extension() != kExtension || !entry.is_regular_file(fileEc)) continue;
         const std::string slot = p.stem().string();
         if (!validSlotName(slot)) continue;
         std::string text, error;
@@ -316,7 +333,8 @@ SaveResult SaveSystem::load(const std::string& slot, Scene& scene) {
 }
 
 bool SaveSystem::autosave(Scene& scene, double minIntervalSeconds, const std::string& summary, SaveOptions options) {
-    if (m_lastAutosave && m_playTime - *m_lastAutosave < minIntervalSeconds) return false;
+    // Play time that went back is a new game: its first autosave is due.
+    if (m_lastAutosave && m_playTime >= *m_lastAutosave && m_playTime - *m_lastAutosave < minIntervalSeconds) return false;
     m_lastAutosave = m_playTime;
     return save(kAutoSlot, scene, summary, options).ok();
 }
@@ -324,17 +342,15 @@ bool SaveSystem::autosave(Scene& scene, double minIntervalSeconds, const std::st
 // --- Deferred -----------------------------------------------------------------------
 
 void SaveSystem::requestSave(const std::string& slot, const std::string& summary, SaveOptions options) {
-    m_pendingSave = PendingSave{slot, summary, options};
+    // One per slot: the last request for a slot wins, others are all written.
+    std::erase_if(m_pendingSaves, [&](const PendingSave& p) { return p.slot == slot; });
+    m_pendingSaves.push_back({slot, summary, options});
 }
 
 void SaveSystem::requestLoad(const std::string& slot) { m_pendingLoad = slot; }
 
 void SaveSystem::processRequests(Scene& scene) {
-    if (m_pendingSave) {
-        const PendingSave p = *m_pendingSave;
-        m_pendingSave.reset();
-        save(p.slot, scene, p.summary, p.options);
-    }
+    for (const PendingSave& p : std::exchange(m_pendingSaves, {})) save(p.slot, scene, p.summary, p.options);
     if (m_pendingLoad) {
         const std::string slot = *m_pendingLoad;
         m_pendingLoad.reset();
@@ -344,11 +360,7 @@ void SaveSystem::processRequests(Scene& scene) {
 
 void SaveSystem::processRequests(Application& app) {
     if (!hasRequests() || !app.scene()) return;
-    if (m_pendingSave) {
-        const PendingSave p = *m_pendingSave;
-        m_pendingSave.reset();
-        save(p.slot, *app.scene(), p.summary, p.options);
-    }
+    for (const PendingSave& p : std::exchange(m_pendingSaves, {})) save(p.slot, *app.scene(), p.summary, p.options);
     if (m_pendingLoad) {
         const std::string slot = *m_pendingLoad;
         m_pendingLoad.reset();

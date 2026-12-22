@@ -12,6 +12,7 @@
 #include "save/SaveSystem.h"
 #include "scene/SceneFile.h"
 #include "scripting/ScriptEngine.h"
+#include <SDL3/SDL_filesystem.h>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -326,6 +327,17 @@ TEST_CASE("slots: save, load, globals and play time") {
     CHECK_FALSE(saves.load("slot1", level));
 }
 
+TEST_CASE("saves work in a folder whose name isn't ASCII") { // SDL's paths are UTF-8 on every platform
+    TempDir tmp;
+    const std::string dir = tmp.saves() + "/Jos\xc3\xa9 \xe3\x82\xbb";
+    SaveSystem saves(dir);
+    Level level;
+    REQUIRE(saves.save("slot1", level));
+    CHECK(SDL_GetPathInfo((dir + "/slot1.save").c_str(), nullptr));
+    CHECK(saves.list().size() == 1);
+    CHECK(saves.load("slot1", level));
+}
+
 TEST_CASE("slot listing is newest first with metadata") {
     TempDir tmp;
     SaveSystem saves(tmp.saves());
@@ -400,14 +412,15 @@ TEST_CASE("corrupt saves are reported, skipped and leave the scene alone") {
     writeText(saves.pathOf("binary"), std::string("\x00\x01\x02\xff", 4));
     writeText(saves.pathOf("wrongshape"), R"({"format": "standard.save", "meta": {"formatVersion": 1}, "world": {"entities": [{"id": "x"}]}})");
     writeText(saves.pathOf("notasave"), R"({"hello": "world"})");
+    writeText(saves.pathOf("oddformat"), R"({"format": 5, "meta": {"formatVersion": 1}})");
 
     std::vector<std::string> problems;
     CHECK(saves.list(&problems).size() == 2); // good, and wrongshape (its meta is fine)
-    CHECK(problems.size() == 3);
+    CHECK(problems.size() == 4);
 
     level.step(10);
     const vec3 before = level.world().get<Transform>(level.a).position;
-    for (const char* slot : {"garbage", "binary", "wrongshape", "notasave", "missing"}) {
+    for (const char* slot : {"garbage", "binary", "wrongshape", "notasave", "oddformat", "missing"}) {
         CAPTURE(slot);
         SaveResult r = saves.load(slot, level);
         CHECK_FALSE(r);

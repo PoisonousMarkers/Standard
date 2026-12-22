@@ -41,7 +41,7 @@ struct RtInstance {
 struct RtFrame {
     std::span<const RtInstance> instances;
     std::span<const mat4> joints;
-    const void* constants = nullptr; // FrameFS (shaders/frame.hlsli), at most 2048 bytes
+    const void* constants = nullptr; // FrameFS (shaders/frame.hlsli)
     u32 constantsSize = 0;
     u32 width = 0, height = 0;       // render resolution
     // G-buffer (render resolution, SAMPLER usage).

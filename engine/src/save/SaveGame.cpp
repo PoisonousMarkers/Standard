@@ -587,7 +587,9 @@ std::string saveDataToString(const SaveData& data) {
 
 SaveResult saveMetaFromJson(const Json& j, SaveMeta& out) {
     SaveResult r;
-    if (!j.is_object() || j.value("format", std::string()) != kSaveFormat) {
+    std::string format;
+    if (j.is_object()) readValue(j, "format", format);
+    if (format != kSaveFormat) {
         r.error = "not a save file";
         return r;
     }
@@ -650,7 +652,33 @@ SaveResult saveDataFromJson(const Json& j, SaveData& out) {
     }
 }
 
+namespace {
+// How deep the brackets of a JSON text go. The parser takes any depth, but copying what it
+// returns is recursive, and no save comes near this limit.
+constexpr int kMaxNesting = 256;
+bool nestedTooDeep(const std::string& text) {
+    int depth = 0;
+    bool quoted = false;
+    for (size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        if (quoted) {
+            if (c == '\\') ++i;
+            else if (c == '"') quoted = false;
+        } else if (c == '"') quoted = true;
+        else if (c == '[' || c == '{') {
+            if (++depth > kMaxNesting) return true;
+        } else if (c == ']' || c == '}') --depth;
+    }
+    return false;
+}
+} // namespace
+
 SaveResult saveDataFromString(const std::string& text, SaveData& out) {
+    if (nestedTooDeep(text)) {
+        SaveResult r;
+        r.error = "the save is nested too deep (damaged file?)";
+        return r;
+    }
     Json j = Json::parse(text, nullptr, false);
     if (j.is_discarded()) {
         SaveResult r;

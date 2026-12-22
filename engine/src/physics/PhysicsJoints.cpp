@@ -231,6 +231,7 @@ void PhysicsWorld::Impl::removeJoint(Entity e) {
 }
 
 void PhysicsWorld::Impl::removeJointsOf(Entity body) {
+    if (joints.empty()) return;
     std::vector<Entity> doomed;
     for (const auto& [e, rec] : joints)
         if (e == body || rec.otherEntity == body) doomed.push_back(e);

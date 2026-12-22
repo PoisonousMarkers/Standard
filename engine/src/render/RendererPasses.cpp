@@ -223,18 +223,55 @@ void Renderer::fullscreen(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pi
     m_stats.drawCalls++;
 }
 
-// 1. Shadow cube maps for the selected lights.
+namespace {
+void hashWords(u64& h, const void* data, size_t bytes) { // whole u32s
+    const u8* p = static_cast<const u8*>(data);
+    for (size_t i = 0; i + 4 <= bytes; i += 4) {
+        u32 w;
+        std::memcpy(&w, p + i, 4);
+        h = (h ^ w) * 0x9E3779B97F4A7C15ull;
+        h ^= h >> 29;
+    }
+}
+} // namespace
+
+// Identifies everything that reaches a shadow cube: the meshes, where they are and how they
+// are posed. An instance outside the light's range can't leave a mark (its depth clamps to
+// "far"), so whatever happens out there doesn't count.
+u64 Renderer::shadowCasters(const std::vector<const Batch*>& casters, const vec3& position, float range) const {
+    u64 h = 0xCBF29CE484222325ull;
+    for (const Batch* b : casters) {
+        const u64 mesh = b->mesh->id();
+        for (u32 i = b->firstInstance; i < b->firstInstance + b->count; ++i) {
+            const mat4& model = m_orderedInstances[i].model;
+            if (b->count > 1 && !boxTouchesSphere(geom::transformBounds(b->mesh->bounds(), model), position, range)) continue;
+            hashWords(h, &mesh, sizeof(mesh));
+            hashWords(h, &model, sizeof(model));
+        }
+        if (b->firstJoint != kNotSkinned)
+            hashWords(h, &m_joints[b->firstJoint], std::min(b->mesh->jointBounds().size(), m_joints.size() - b->firstJoint) * sizeof(mat4));
+    }
+    m_terrain->hashCasters(position, range, [&](const void* data, size_t bytes) { hashWords(h, data, bytes); });
+    return h;
+}
+
+// 1. Shadow cube maps for the selected lights. Most lights and what stands around them don't
+// move, so a cube is kept until something in it does.
 void Renderer::passShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque) {
     SD_PROFILE_SCOPE("Point shadows");
-    if (m_shadowSlots.empty()) return;
-    const mat4 proj = math::perspective(math::radians(90.0f), 1.0f, 0.02f, 1.0f);
+    std::vector<const Batch*> casters, visible;
     for (size_t s = 0; s < m_shadowSlots.size(); ++s) {
-        const ShadowSlot& slot = m_shadowSlots[s];
+        ShadowSlot& slot = m_shadowSlots[s];
+        if (slot.light < 0) continue;
         const mat4 faceProj = math::perspective(math::radians(90.0f), 1.0f, 0.02f, std::max(slot.range, 0.05f));
-        (void)proj;
-        std::vector<const Batch*> casters;
+        casters.clear();
         for (const Batch& b : opaque)
             if (b.castShadows && boxTouchesSphere(b.worldBounds, slot.position, slot.range)) casters.push_back(&b);
+        const u64 content = shadowCasters(casters, slot.position, slot.range);
+        if (slot.drawn && slot.casters == content) continue;
+        slot.drawn = true;
+        slot.casters = content;
+        m_stats.shadowCubes++;
 
         for (int face = 0; face < 6; ++face) {
             const mat4 vp = faceProj * cubeFaceView(face, slot.position);
@@ -252,9 +289,9 @@ void Renderer::passShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& 
             SDL_BindGPUVertexStorageBuffers(pass, 0, &m_instanceBuffer, 1);
             vec4 lightPos(slot.position, slot.range);
             SDL_PushGPUFragmentUniformData(cmd, 0, &lightPos, sizeof(lightPos));
-            std::vector<Batch> visible;
+            visible.clear();
             for (const Batch* b : casters)
-                if (boxInFrustum(planes, b->worldBounds)) visible.push_back(*b);
+                if (boxInFrustum(planes, b->worldBounds)) visible.push_back(b);
             if (!visible.empty()) drawBatches(pass, cmd, visible, vp, false, 0, {m_shadowPipeline, m_skinnedShadowPipeline});
             if (!m_terrain->empty()) {
                 TerrainRenderer::PassInfo ti;
@@ -282,6 +319,7 @@ void Renderer::setupCascades(const std::vector<Batch>& opaque) {
     const u32 count = std::min(m_cascadeLayers, kMaxCascades);
     const vec3 dir = glm::normalize(m_env.sunDirection);
     const vec3 up = std::abs(dir.y) > 0.99f ? vec3(1, 0, 0) : vec3(0, 1, 0);
+    const float distance = m_env.shadowDistance > 0.0f ? m_env.shadowDistance : m_settings.shadowDistance;
 
     // Extent of the casters along the light, to pull each box's near plane back far enough.
     float casterMin = 0.0f;
@@ -299,14 +337,13 @@ void Renderer::setupCascades(const std::vector<Batch>& opaque) {
         // A terrain is huge: only the part that can shade the view matters, so reach back
         // from the camera by its height range instead of to its far corner.
         const float span = (tb.max.y - tb.min.y) / std::max(std::abs(dir.y), 0.1f);
-        const float d = glm::dot(m_camera.position, dir) - span - m_settings.shadowDistance;
+        const float d = glm::dot(m_camera.position, dir) - span - distance;
         casterMin = anyCaster ? std::min(casterMin, d) : d;
         anyCaster = true;
     }
     if (!anyCaster) return;
 
     const float nearPlane = m_camera.nearPlane;
-    const float distance = m_env.shadowDistance > 0.0f ? m_env.shadowDistance : m_settings.shadowDistance;
     const float farPlane = std::min(std::max(distance, nearPlane + 1.0f), m_camera.farPlane);
     const float aspect = static_cast<float>(m_rw) / static_cast<float>(m_rh);
     const float tanY = std::tan(m_camera.fovY * 0.5f), tanX = tanY * aspect;
@@ -364,9 +401,9 @@ void Renderer::passSunShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch
     for (u32 i = 0; i < m_activeCascades; ++i) {
         const mat4& vp = m_cascadeMatrices[i];
         const auto planes = frustumPlanes(vp);
-        std::vector<Batch> visible;
+        std::vector<const Batch*> visible;
         for (const Batch& b : opaque)
-            if (b.castShadows && boxInFrustum(planes, b.worldBounds)) visible.push_back(b);
+            if (b.castShadows && boxInFrustum(planes, b.worldBounds)) visible.push_back(&b);
         SDL_GPUDepthStencilTargetInfo d{};
         d.texture = m_cascades.texture;
         d.clear_depth = 1.0f;
@@ -482,9 +519,9 @@ void Renderer::renderProbeFace(SDL_GPUCommandBuffer* cmd, const std::vector<Batc
     }
     if (!opaque.empty()) {
         const auto planes = frustumPlanes(vp);
-        std::vector<Batch> visible;
+        std::vector<const Batch*> visible;
         for (const Batch& b : opaque)
-            if (boxInFrustum(planes, b.worldBounds)) visible.push_back(b);
+            if (boxInFrustum(planes, b.worldBounds)) visible.push_back(&b);
         SDL_BindGPUGraphicsPipeline(pass, m_probePipeline);
         SDL_BindGPUVertexStorageBuffers(pass, 0, &m_instanceBuffer, 1);
         SDL_PushGPUFragmentUniformData(cmd, 0, &fc, sizeof(fc));
@@ -564,9 +601,9 @@ void Renderer::passPrepass(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& 
     }
     if (!opaque.empty()) {
         const auto planes = frustumPlanes(m_viewProj);
-        std::vector<Batch> visible;
+        std::vector<const Batch*> visible;
         for (const Batch& b : opaque)
-            if (boxInFrustum(planes, b.worldBounds)) visible.push_back(b);
+            if (boxInFrustum(planes, b.worldBounds)) visible.push_back(&b);
         const MeshPipelines pipelines = m_gbufferOn ? MeshPipelines{m_gbufferPipeline, m_skinnedGbufferPipeline, true}
                                                     : MeshPipelines{m_prepassPipeline, m_skinnedPrepassPipeline};
         SDL_BindGPUGraphicsPipeline(pass, pipelines.base);
@@ -656,10 +693,11 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
             };
             SDL_BindGPUFragmentSamplers(pass, 5, shared, 8);
         };
+        std::vector<const Batch*> visible;
         if (drawOpaque && !opaque.empty()) {
-            std::vector<Batch> visible;
+            visible.clear();
             for (const Batch& b : opaque)
-                if (boxInFrustum(planes, b.worldBounds)) visible.push_back(b);
+                if (boxInFrustum(planes, b.worldBounds)) visible.push_back(&b);
             SDL_BindGPUGraphicsPipeline(pass, wireframe ? m_wireframePipeline : m_opaquePipeline);
             SDL_BindGPUVertexStorageBuffers(pass, 0, &m_instanceBuffer, 1);
             bindShared();
@@ -671,7 +709,10 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
             SDL_BindGPUGraphicsPipeline(pass, wireframe ? m_wireframePipeline : m_transparentPipeline);
             SDL_BindGPUVertexStorageBuffers(pass, 0, &m_instanceBuffer, 1);
             bindShared();
-            drawBatches(pass, cmd, transparent, m_viewProj, true, 0,
+            visible.clear(); // still farthest first
+            for (const Batch& b : transparent)
+                if (boxInFrustum(planes, b.worldBounds)) visible.push_back(&b);
+            drawBatches(pass, cmd, visible, m_viewProj, true, 0,
                         wireframe ? MeshPipelines{m_wireframePipeline, m_skinnedWireframePipeline}
                                   : MeshPipelines{m_transparentPipeline, m_skinnedTransparentPipeline});
         }

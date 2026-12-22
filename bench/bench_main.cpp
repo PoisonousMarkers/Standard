@@ -8,11 +8,16 @@
 #include "game/FirstPersonController.h"
 #include "input/Input.h"
 #include "math/Geometry.h"
+#include "navigation/Navigation.h"
 #include "physics/PhysicsWorld.h"
 #include "render/Mesh.h"
 #include "render/Model.h"
 #include "render/Overlay2D.h"
 #include "scene/World.h"
+#include "terrain/Terrain.h"
+#include "terrain/TerrainData.h"
+#include "ui/UiContext.h"
+#include "ui/UiWidgets.h"
 
 #include <SDL3/SDL.h>
 #include <cmath>
@@ -57,6 +62,55 @@ BENCH("world/create+destroy 1k entities") {
         for (Entity e : es) w.destroy(e);
         w.flushDestroyed();
         bench::keep(w.size());
+    }
+}
+
+// A level being torn down in one frame.
+BENCH("world/destroy 5k entities at once") {
+    state.items = 5000;
+    std::vector<Entity> es(5000);
+    for (std::uint64_t i = 0; i < state.iters; ++i) {
+        World w;
+        for (Entity& e : es) e = w.create();
+        for (Entity e : es) w.destroy(e);
+        std::size_t pending = 0;
+        for (Entity e : es) pending += w.pendingDestroy(e); // as rendering, scripts and queries ask
+        bench::keep(pending);
+        w.flushDestroyed();
+    }
+}
+
+// Props of a parent and three parts each, a tenth of them destroyed.
+BENCH("world/destroyWithChildren, 100 of 1k props") {
+    state.items = 100;
+    for (std::uint64_t i = 0; i < state.iters; ++i) {
+        World w;
+        std::vector<Entity> props;
+        for (int k = 0; k < 1000; ++k) {
+            const Entity prop = w.create();
+            for (int c = 0; c < 3; ++c) w.add<Parent>(w.create(), Parent{prop});
+            props.push_back(prop);
+        }
+        for (int k = 0; k < 100; ++k) w.destroyWithChildren(props[static_cast<std::size_t>(k) * 10]);
+        w.flushDestroyed();
+        bench::keep(w.size());
+    }
+}
+
+BENCH("world/interpolatedWorldMatrix, 10k resting") {
+    World w;
+    std::vector<Entity> es;
+    for (int k = 0; k < 10000; ++k) {
+        Transform t;
+        t.position = vec3(float(k % 100), 0.0f, float(k / 100));
+        t.rotation = glm::angleAxis(float(k), vec3(0, 1, 0));
+        es.push_back(w.create(t));
+    }
+    state.items = es.size();
+    for (std::uint64_t i = 0; i < state.iters; ++i) {
+        float sum = 0.0f;
+        for (Entity e : es) sum += w.interpolatedWorldMatrix(e, 0.5f)[3].x;
+        bench::keep(sum);
     }
 }
 
@@ -130,6 +184,82 @@ BENCH("controller/fixedUpdate in 1k-collider level") {
         c.fixedUpdate(w, in, 1.0f / 60.0f);
     }
     bench::keep(c.feet());
+}
+
+// ----- Physics and navigation ---------------------------------------------------------------
+
+namespace {
+// A floor and side * side pillars, all static bodies.
+void buildPhysicsLevel(World& w, int side) {
+    const float half = float(side) * 1.5f + 2.0f;
+    const Entity floor = w.create(Transform{{0.0f, -0.5f, 0.0f}});
+    w.add<RigidBody>(floor).type = RigidBody::Type::Static;
+    w.add<CollisionShape>(floor, CollisionShape::box(vec3(half, 0.5f, half)));
+    for (int x = 0; x < side; ++x)
+        for (int z = 0; z < side; ++z) {
+            const Entity e = w.create(Transform{{(float(x) - float(side) * 0.5f) * 3.0f, 1.0f, (float(z) - float(side) * 0.5f) * 3.0f}});
+            w.add<RigidBody>(e).type = RigidBody::Type::Static;
+            w.add<CollisionShape>(e, CollisionShape::box(vec3(0.4f, 1.0f, 0.4f)));
+        }
+}
+} // namespace
+
+// Levels that take long to set up are made once and left as they are, so that only the
+// iterations are measured.
+struct StaticLevel {
+    World world;
+    PhysicsWorld physics{world};
+    Navigation nav{world, physics};
+};
+
+BENCH("physics/step, 4k static bodies at rest") {
+    static StaticLevel level;
+    if (level.physics.bodyCount() == 0) {
+        buildPhysicsLevel(level.world, 64);
+        level.physics.step(1.0f / 60.0f);
+    }
+    for (std::uint64_t i = 0; i < state.iters; ++i) level.physics.step(1.0f / 60.0f);
+    bench::keep(level.physics.bodyCount());
+}
+
+BENCH("navigation/step, 4k static bodies, nothing changed") {
+    static StaticLevel level;
+    if (!level.nav.hasNavMesh()) {
+        buildPhysicsLevel(level.world, 64);
+        NavMeshSettings s;
+        s.cellSize = 0.4f;
+        s.cellHeight = 0.2f;
+        level.nav.build(s);
+    }
+    for (std::uint64_t i = 0; i < state.iters; ++i) level.nav.step(1.0f / 60.0f);
+    bench::keep(level.nav.polygonCount());
+}
+
+BENCH("navigation/build, 1k pillars") {
+    World w;
+    buildPhysicsLevel(w, 32);
+    PhysicsWorld physics(w);
+    Navigation nav(w, physics);
+    for (std::uint64_t i = 0; i < state.iters; ++i) nav.build();
+    bench::keep(nav.polygonCount());
+}
+
+// A door closing or a tree falling on a 512 m terrain.
+BENCH("navigation/rebuild one tile of a terrain") {
+    static StaticLevel level;
+    if (!level.nav.hasNavMesh()) {
+        Terrain& t = level.world.add<Terrain>(level.world.create(Transform{{-256.0f, 0.0f, -256.0f}}));
+        t.size = vec2(512.0f);
+        t.resolution = 513;
+        t.ensureData();
+        NavMeshSettings s;
+        s.cellSize = 0.5f;
+        s.cellHeight = 0.25f;
+        s.tileSize = 64;
+        level.nav.build(s);
+    }
+    for (std::uint64_t i = 0; i < state.iters; ++i) level.nav.rebuildArea(AABB{{15.0f, 0.0f, 15.0f}, {16.0f, 1.0f, 16.0f}});
+    bench::keep(level.nav.polygonCount());
 }
 
 // ----- Liquids -------------------------------------------------------------------------------
@@ -221,6 +351,32 @@ BENCH("text/wrapText 500-char paragraph") {
     std::string text;
     while (text.size() < 500) text += "The lanterns along this road were lit by hand, one by one, every evening. ";
     for (std::uint64_t i = 0; i < state.iters; ++i) bench::keep(ov.wrapText(text, 480.0f, 2.0f).size());
+}
+
+// An inventory screen: 40 rows with a name, a wrapped description and a button. One frame.
+BENCH("ui/layout and draw, 120 widgets") {
+    UiContext ctx;
+    UiTheme theme = UiTheme::dark();
+    theme.font = Font::fromFile(SD_BENCH_DATA_DIR "/../../sandbox/assets/fonts/Inter-Regular.ttf");
+    theme.bold = theme.font;
+    ctx.setTheme(theme);
+    UiPanel& list = ctx.root().add<UiPanel>();
+    for (int i = 0; i < 40; ++i) {
+        UiPanel& row = list.add<UiPanel>();
+        row.layout.direction = UiDirection::Row;
+        row.add<UiLabel>("Item number " + std::to_string(i));
+        UiLabel& about = row.add<UiLabel>("A description that is long enough to need a second line at this width, " + std::to_string(i));
+        about.wrap = true;
+        about.layout.width = px(400.0f);
+        row.add<UiButton>("Use " + std::to_string(i));
+    }
+    UiDrawList draw;
+    for (std::uint64_t i = 0; i < state.iters; ++i) {
+        draw.clear();
+        ctx.layout({1920.0f, 1080.0f});
+        ctx.draw(draw, {1920.0f, 1080.0f});
+        bench::keep(draw.vertices().size());
+    }
 }
 
 BENCH("mesh/primitives::sphere 64x32") {

@@ -86,7 +86,9 @@ public:
     // lists every problem (bad JSON, unknown action type, condition parse errors),
     // and everything that did parse is kept.
     bool load(const std::filesystem::path& root, std::vector<std::string>* errors = nullptr);
-    // Writes <root>/data, removing npc / sequence files whose ids no longer exist.
+    // Writes <root>/data, removing npc / sequence files whose ids no longer exist. Files that
+    // load can't read are never lost: they are left alone, or kept as "<name>.bak" when a new
+    // file takes their place.
     bool save(const std::filesystem::path& root) const;
 
     // Whole-data JSON (used by the editor's undo snapshots).

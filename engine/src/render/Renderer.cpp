@@ -83,15 +83,6 @@ float halton(u32 index, u32 base) {
     return r;
 }
 
-AABB transformBounds(const AABB& b, const mat4& m) {
-    vec3 c = vec3(m * vec4(b.center(), 1.0f));
-    vec3 e = (b.max - b.min) * 0.5f;
-    vec3 r{0.0f};
-    for (int i = 0; i < 3; ++i)
-        for (int j = 0; j < 3; ++j) r[i] += std::abs(m[j][i]) * e[j];
-    return {c - r, c + r};
-}
-
 } // namespace
 
 Renderer::Renderer(GpuDevice& device)
@@ -673,7 +664,7 @@ void Renderer::buildModel(const std::string& assetPath, ModelData& data, Model& 
         out.material.emissiveMap = texture(part.emissiveImage, true);
         out.transform = part.transform;
 
-        AABB b = transformBounds(part.mesh.bounds(), part.transform);
+        AABB b = geom::transformBounds(part.mesh.bounds(), part.transform);
         if (out.mesh->skinned()) // where the rest pose puts it, which need not be where the raw vertices are
             b = skinnedBounds(out.mesh->jointBounds(), model.restSkinMatrices, mat4(1.0f), b);
         if (first) {
@@ -876,6 +867,7 @@ void Renderer::ensureShadowMaps() {
     m_shadowMaps.format = m_shadowFormat;
     m_shadowCount = count;
     m_shadowRes = res;
+    m_shadowSlots.clear(); // nothing drawn yet
 
     // Clear to "far" so unused slots read as unshadowed.
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(m_device.handle());
@@ -1036,7 +1028,7 @@ const FluidRenderStats& Renderer::fluidStats() const {
 Renderer::InstanceData Renderer::makeInstance(const mat4& model, const Material& material) {
     InstanceData inst;
     inst.model = model;
-    inst.normalMatrix = glm::transpose(glm::inverse(model));
+    inst.normalMatrix = mat4(glm::transpose(glm::inverse(mat3(model)))); // the shaders only use the 3x3
     inst.color = color::toLinear(material.color);
     inst.emissive = vec4(color::toLinear(material.emissive) * material.emissiveIntensity, material.unlit ? 1.0f : material.glass ? 0.4f : 0.0f); // 0.4: KIND_GLASS in the shaders
     inst.surface = vec4(std::clamp(material.metallic, 0.0f, 1.0f), std::clamp(material.roughness, 0.02f, 1.0f),
@@ -1046,7 +1038,7 @@ Renderer::InstanceData Renderer::makeInstance(const mat4& model, const Material&
     inst.variation = vec4(std::clamp(material.antiTiling, 0.0f, 1.0f), std::clamp(material.macroVariation, 0.0f, 1.0f),
                           std::max(material.detailScale, 0.0f), std::clamp(material.detailStrength, 0.0f, 2.0f));
     inst.wet = vec4(std::clamp(material.wetness, 0.0f, 1.0f), std::clamp(material.puddles, 0.0f, 1.0f),
-                    std::max(material.puddleScale, 0.01f), material.paintMoves ? 1.0f : 0.0f);
+                    std::max(material.puddleScale, 0.01f), 0.0f);
     if (material.paintLoss > 0.0f) {
         // Flakes are laid out in the mesh's own space, scaled to metres (shaders/mesh.vert.hlsl):
         // they stay put on moving and skinned meshes.
@@ -1057,6 +1049,7 @@ Renderer::InstanceData Renderer::makeInstance(const mat4& model, const Material&
     } else {
         inst.paint = inst.under = inst.seam = vec4(0.0f);
     }
+    inst.seam.w = material.paintMoves ? 1.0f : 0.0f;
     return inst;
 }
 
@@ -1065,7 +1058,7 @@ void Renderer::drawMesh(const Mesh& mesh, const mat4& model, const Material& mat
     const InstanceData inst = makeInstance(model, material);
     u32 index = static_cast<u32>(m_instances.size());
     m_instances.push_back(inst);
-    m_instanceBounds.push_back(transformBounds(mesh.bounds(), model));
+    m_instanceBounds.push_back(geom::transformBounds(mesh.bounds(), model));
 
     TextureSet tex{material.albedo.get(), material.normalMap.get(), material.metallicRoughness.get(),
                    material.occlusion.get(), material.emissiveMap.get()};
@@ -1114,7 +1107,7 @@ void Renderer::drawSkinnedMesh(const Mesh& mesh, const mat4& model, const Materi
     const bool transparent = material.color.a < 0.999f || material.glass;
     DrawItem& item = transparent ? m_transparent.back() : m_opaque.back();
     item.firstJoint = m_lastJointOffset;
-    m_instances[item.instance].wet.w = 1.0f; // poses move it, wherever it stands
+    m_instances[item.instance].seam.w = 1.0f; // poses move it, wherever it stands
     AABB& bounds = m_instanceBounds[item.instance];
     bounds = skinnedBounds(mesh.jointBounds(), skinMatrices, model, bounds);
     if (transparent) {
@@ -1257,7 +1250,7 @@ void Renderer::buildBatches(std::vector<DrawItem>& items, bool sortByDistance, s
             batches.push_back({item.mesh, item.textures, slot, 1, ib, item.castShadows, item.firstJoint});
         }
         if (out.back().paint.x > 0.0f) batches.back().paint = true;
-        if (out.back().wet.w > 0.0f) batches.back().moves = true;
+        if (out.back().seam.w > 0.0f) batches.back().moves = true;
     }
 }
 
@@ -1281,7 +1274,7 @@ void Renderer::bindMeshBuffers(SDL_GPURenderPass* pass, bool skinned, bool motio
     SDL_BindGPUVertexStorageBuffers(pass, 0, b, n);
 }
 
-void Renderer::drawBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& batches,
+void Renderer::drawBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const std::vector<const Batch*>& batches,
                            const mat4& viewProj, bool bindMaterials, u32 materialSlot,
                            const MeshPipelines& pipelines) {
     struct FrameVS {
@@ -1289,7 +1282,8 @@ void Renderer::drawBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, c
         glm::uvec4 batch; // first instance, first joint matrix
     };
     bool skinnedBound = false; // the caller bound pipelines.base
-    for (const Batch& b : batches) {
+    for (const Batch* batch : batches) {
+        const Batch& b = *batch;
         if (b.mesh->indexCount() == 0) continue;
         const bool skinned = b.firstJoint != kNotSkinned && m_jointBuffer && b.mesh->skinned();
         if (skinned != skinnedBound) {
@@ -1311,8 +1305,19 @@ void Renderer::drawBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, c
     }
 }
 
+void Renderer::drawBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& batches,
+                           const mat4& viewProj, bool bindMaterials, u32 materialSlot,
+                           const MeshPipelines& pipelines) {
+    std::vector<const Batch*> all;
+    all.reserve(batches.size());
+    for (const Batch& b : batches) all.push_back(&b);
+    drawBatches(pass, cmd, all, viewProj, bindMaterials, materialSlot, pipelines);
+}
+
 void Renderer::selectShadowLights() {
-    m_shadowSlots.clear();
+    m_shadowSlots.resize(m_shadowCount);
+    for (ShadowSlot& s : m_shadowSlots) s.light = -1;
+    m_stats.shadowedLights = 0;
     if (!m_settings.shadows) return;
     struct Candidate {
         int index;
@@ -1329,10 +1334,30 @@ void Renderer::selectShadowLights() {
         c.push_back({static_cast<int>(i), score});
     }
     std::sort(c.begin(), c.end(), [](const Candidate& a, const Candidate& b) { return a.score > b.score; });
-    for (size_t i = 0; i < c.size() && i < m_shadowCount; ++i) {
-        const PointLight& l = m_lights[c[i].index];
-        m_shadowSlots.push_back({c[i].index, l.position, l.radius});
+    if (c.size() > m_shadowCount) c.resize(m_shadowCount);
+    m_stats.shadowedLights = static_cast<u32>(c.size());
+
+    // Lights that still have a cube keep it; the others take one that is empty, or else the one
+    // unused for longest.
+    std::vector<int> homeless;
+    for (const Candidate& k : c) {
+        const PointLight& l = m_lights[k.index];
+        auto it = std::find_if(m_shadowSlots.begin(), m_shadowSlots.end(), [&](const ShadowSlot& s) {
+            return s.light < 0 && s.drawn && s.position == l.position && s.range == l.radius;
+        });
+        if (it != m_shadowSlots.end()) it->light = k.index;
+        else homeless.push_back(k.index);
     }
+    for (int index : homeless) {
+        ShadowSlot* best = nullptr;
+        for (ShadowSlot& s : m_shadowSlots) {
+            if (s.light >= 0) continue;
+            if (!best || std::pair(s.drawn, s.lastUsed) < std::pair(best->drawn, best->lastUsed)) best = &s;
+        }
+        *best = {index, m_lights[index].position, m_lights[index].radius}; // drawn = false
+    }
+    for (ShadowSlot& s : m_shadowSlots)
+        if (s.light >= 0) s.lastUsed = m_frameIndex;
 }
 
 void Renderer::setGpuTiming(bool on) {
@@ -1492,7 +1517,8 @@ void Renderer::renderFrame() {
     if (m_rtOn) gatherRtInstances();
 
     // --- Gather instance data into draw order ---
-    std::vector<InstanceData> ordered;
+    std::vector<InstanceData>& ordered = m_orderedInstances;
+    ordered.clear();
     ordered.reserve(m_instances.size());
     std::vector<Batch> opaqueBatches, transparentBatches;
     buildBatches(m_opaque, false, ordered, opaqueBatches);
@@ -1510,7 +1536,6 @@ void Renderer::renderFrame() {
     }
     m_stats.lights = static_cast<u32>(m_lights.size());
     selectShadowLights();
-    m_stats.shadowedLights = static_cast<u32>(m_shadowSlots.size());
 
     m_overlay.finalize(vec2(static_cast<float>(width), static_cast<float>(height))); // fades go last
     const auto& overlayVerts = m_overlay.vertices();
@@ -1578,7 +1603,7 @@ void Renderer::renderFrame() {
     }
 
     uploadMotion(pc);
-    m_terrain->prepare(cmd); // height / weight uploads and chunk selection
+    m_terrain->prepare(pc);  // height / weight uploads and chunk selection
     m_fluid->prepare(pc);    // particles and ripple heights
 
     // --- The frame ---

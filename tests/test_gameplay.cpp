@@ -613,6 +613,39 @@ TEST_CASE("game data: missing folders are empty data; broken files are reported 
     CHECK_FALSE(fs::exists(dir.path.parent_path() / "escape.json"));
 }
 
+TEST_CASE("game data: saving never loses a file that could not be read") {
+    TempDir dir("sd_test_gamedata_unread");
+    const fs::path data = dir.path / "data";
+    auto textOf = [](const fs::path& p) {
+        std::ifstream file(p, std::ios::binary);
+        return std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    };
+    REQUIRE(sampleData().save(dir.path));
+    // A typo made by hand in each kind of file.
+    { std::ofstream(data / "items.json") << "[{\"id\": \"lantern\",}]"; }
+    { std::ofstream(data / "npcs" / "ada.json") << "{\"id\": \"ada\" \"name\": \"ADA\"}"; }
+    { std::ofstream(data / "npcs" / "wick.json") << "{ also broken"; }
+
+    GameData d;
+    CHECK_FALSE(d.load(dir.path));
+    CHECK(d.items.empty());
+    CHECK(d.npcs.empty());
+
+    // Something else is edited and saved: the npcs that didn't load are still there, and the
+    // files that had to be written again left a copy behind.
+    d.items.push_back(sampleData().items[0]);
+    d.npcs.push_back({});
+    d.npcs[0].id = "wick";
+    REQUIRE(d.save(dir.path));
+    CHECK(textOf(data / "npcs" / "ada.json") == "{\"id\": \"ada\" \"name\": \"ADA\"}");
+    CHECK(textOf(data / "npcs" / "wick.json.bak") == "{ also broken");
+    CHECK(textOf(data / "items.json.bak") == "[{\"id\": \"lantern\",}]");
+    GameData back;
+    CHECK_FALSE(back.load(dir.path)); // ada is still broken
+    CHECK(back.items.size() == 1);
+    CHECK(back.findNpc("wick"));
+}
+
 TEST_CASE("game data: lint") {
     GameData d = sampleData();
     CHECK(d.lint().empty());

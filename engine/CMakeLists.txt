@@ -15,6 +15,12 @@ target_compile_definitions(standard_engine PUBLIC
   SD_HAVE_DXIL=$<BOOL:${SD_HAVE_DXIL}>)
 if(WIN32)
   target_link_libraries(standard_engine PUBLIC ws2_32) # net/LocalSocket
+  if(MSVC)
+    # Paths are UTF-8 strings (SDL's too). Programs that link the engine also get them read as
+    # UTF-8 by the C++ library, so saves work for a player whose user name isn't ASCII.
+    target_sources(standard_engine INTERFACE
+      "$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:${CMAKE_CURRENT_SOURCE_DIR}/platform/utf8.manifest>")
+  endif()
 endif()
 if(SD_PROFILE)
   target_link_libraries(standard_engine PUBLIC Tracy::TracyClient) # brings TRACY_ENABLE

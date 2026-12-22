@@ -47,6 +47,7 @@ struct LuaCallback {
     int ref = LUA_NOREF;
     std::weak_ptr<bool> alive;
     Impl* impl = nullptr;
+    const Module* module = nullptr; // whose script made it: its budget applies (modules are never dropped)
     ~LuaCallback() {
         if (!alive.expired() && ref != LUA_NOREF) lua_unref(L, ref);
     }
@@ -54,7 +55,7 @@ struct LuaCallback {
         if (alive.expired()) return false;
         lua_getref(L, ref);
         push();
-        return impl->pcall(L, nargs, nresults);
+        return impl->pcall(L, nargs, nresults, module ? module->budget : -1.0);
     }
 };
 
@@ -67,6 +68,8 @@ std::shared_ptr<LuaCallback> refFunction(lua_State* L, int idx) {
     lua_pop(L, 1);
     cb->alive = s.uiAlive;
     cb->impl = &s;
+    if (s.current) cb->module = s.current->module;
+    else if (auto it = s.modules.find(callingFile(L)); it != s.modules.end()) cb->module = it->second.get(); // from another callback
     return cb;
 }
 

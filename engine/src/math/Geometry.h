@@ -37,6 +37,9 @@ struct Contact {
 
 namespace geom {
 
+// The box around `b` moved by `m`.
+AABB transformBounds(const AABB& b, const mat4& m);
+
 inline bool overlaps(const AABB& a, const AABB& b) {
     return a.min.x <= b.max.x && a.max.x >= b.min.x && a.min.y <= b.max.y && a.max.y >= b.min.y &&
            a.min.z <= b.max.z && a.max.z >= b.min.z;

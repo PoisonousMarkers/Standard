@@ -45,6 +45,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace sd {
@@ -229,10 +230,12 @@ private:
         AABB bounds() const;
     };
     struct PendingBuild;
+    struct TriangleGrid;
     void markDirty(const AABB& area);
     void trackStatics();
+    std::unordered_map<Entity, AABB> staticBodies(u32 layerMask) const;
     void gatherGeometry(const NavMeshSettings& s, const AABB* area, std::vector<float>& verts) const;
-    bool buildTile(Impl& im, const NavMeshSettings& s, int tx, int tz, const std::vector<float>& verts);
+    bool buildTile(Impl& im, const NavMeshSettings& s, int tx, int tz, const TriangleGrid& triangles);
     void finishBuild();
     void syncAgents();
     void recreateCrowd();

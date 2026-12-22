@@ -79,6 +79,10 @@ bool overlapsXZ(const AABB& a, const AABB& b) {
     return a.min.x <= b.max.x && a.max.x >= b.min.x && a.min.z <= b.max.z && a.max.z >= b.min.z;
 }
 
+// How far beyond its edges a tile looks at the geometry.
+int tileBorderCells(const NavMeshSettings& s) { return static_cast<int>(std::ceil(s.agentRadius / s.cellSize)) + 3; }
+float tileBorder(const NavMeshSettings& s) { return static_cast<float>(tileBorderCells(s)) * s.cellSize; }
+
 AABB unite(const AABB& a, const AABB& b) { return {glm::min(a.min, b.min), glm::max(a.max, b.max)}; }
 
 dtCrowdAgentParams agentParams(const NavAgent& a) {
@@ -119,6 +123,7 @@ struct Navigation::Impl {
 
     std::set<std::pair<int, int>> dirty;
     std::unordered_map<Entity, AABB> statics; // static bodies as of the last check
+    u64 staticsRevision = 0;     // PhysicsWorld::staticsRevision() then; 0 = check again
 
     struct Agent {
         int idx = -1;            // in the crowd; -1 = not added yet
@@ -140,10 +145,44 @@ struct Navigation::Impl {
     }
 };
 
+// Triangles (nine floats each) listed by the tiles they may touch, so that building a tile
+// doesn't go through all of the scene's.
+struct Navigation::TriangleGrid {
+    std::vector<float> verts;
+    std::vector<u32> first; // per tile (row-major), where its part of `items` starts; one more at the end
+    std::vector<u32> items; // triangle indices, ascending within a tile
+
+    // pad: how far beyond its edges a tile looks.
+    void bin(const Impl& im, float pad) {
+        const size_t count = verts.size() / 9;
+        const auto cell = [&](float v, float origin, int tiles) { // any float is fine, NaN too
+            const float c = std::floor((v - origin) / im.tileWorld);
+            return c > -1.0f ? static_cast<int>(std::min(c, static_cast<float>(tiles))) : -1;
+        };
+        const auto forTiles = [&](size_t t, auto&& fn) {
+            const float* v = &verts[t * 9];
+            const float slack = pad + im.tileWorld * 1e-3f; // buildTile has the exact test
+            const int x0 = std::max(0, cell(std::min({v[0], v[3], v[6]}) - slack, im.origin.x, im.tilesX));
+            const int x1 = std::min(im.tilesX - 1, cell(std::max({v[0], v[3], v[6]}) + slack, im.origin.x, im.tilesX));
+            const int z0 = std::max(0, cell(std::min({v[2], v[5], v[8]}) - slack, im.origin.z, im.tilesZ));
+            const int z1 = std::min(im.tilesZ - 1, cell(std::max({v[2], v[5], v[8]}) + slack, im.origin.z, im.tilesZ));
+            for (int z = z0; z <= z1; ++z)
+                for (int x = x0; x <= x1; ++x) fn(static_cast<size_t>(z) * static_cast<size_t>(im.tilesX) + static_cast<size_t>(x));
+        };
+        first.assign(static_cast<size_t>(im.tilesX) * static_cast<size_t>(im.tilesZ) + 1, 0);
+        for (size_t t = 0; t < count; ++t) forTiles(t, [&](size_t tile) { ++first[tile + 1]; });
+        for (size_t i = 1; i < first.size(); ++i) first[i] += first[i - 1];
+        items.resize(first.back());
+        std::vector<u32> at(first.begin(), first.end() - 1);
+        for (size_t t = 0; t < count; ++t) forTiles(t, [&](size_t tile) { items[at[tile]++] = static_cast<u32>(t); });
+    }
+};
+
 struct Navigation::PendingBuild {
     std::unique_ptr<Impl> impl; // the new navmesh, tiles added as they are built
     NavMeshSettings settings;
-    std::vector<float> verts;   // the scene's triangles, gathered by beginBuild
+    TriangleGrid triangles;     // the scene's, gathered by beginBuild
+    std::vector<AABB> changed;  // since then: these areas are rebuilt after the build
     int next = 0;               // next tile (row-major)
     float workMs = 0.0f;
 };
@@ -183,7 +222,7 @@ void Navigation::gatherGeometry(const NavMeshSettings& s, const AABB* area, std:
         if (rb.type != RigidBody::Type::Static || rb.isSensor || !(rb.layer & s.layerMask)) continue;
         if (m_world->pendingDestroy(e)) continue;
         if (area && !geom::overlaps(m_physics->bodyBounds(e), *area)) continue;
-        m_physics->bodyTriangles(e, tris);
+        m_physics->bodyTriangles(e, tris, area);
     }
     if (s.includeMeshSources || s.includeAllMeshes) {
         MeshLibrary builtIns; // CPU copies of "cube", "sphere", "plane" without a GPU
@@ -222,7 +261,7 @@ void Navigation::gatherGeometry(const NavMeshSettings& s, const AABB* area, std:
     }
 }
 
-bool Navigation::buildTile(Impl& im, const NavMeshSettings& s, int tx, int tz, const std::vector<float>& verts) {
+bool Navigation::buildTile(Impl& im, const NavMeshSettings& s, int tx, int tz, const TriangleGrid& triangles) {
     // Whatever was there goes; an empty result leaves a hole.
     if (const dtTileRef old = im.mesh->getTileRefAt(tx, tz, 0)) im.mesh->removeTile(old, nullptr, nullptr);
 
@@ -239,13 +278,13 @@ bool Navigation::buildTile(Impl& im, const NavMeshSettings& s, int tx, int tz, c
     cfg.mergeRegionArea = 20 * 20;
     cfg.maxVertsPerPoly = 6;
     cfg.tileSize = s.tileSize;
-    cfg.borderSize = cfg.walkableRadius + 3;
+    cfg.borderSize = tileBorderCells(s);
     cfg.width = cfg.tileSize + cfg.borderSize * 2;
     cfg.height = cfg.tileSize + cfg.borderSize * 2;
     cfg.detailSampleDist = cfg.cs * 6.0f;
     cfg.detailSampleMaxError = cfg.ch;
 
-    const float pad = static_cast<float>(cfg.borderSize) * cfg.cs;
+    const float pad = tileBorder(s);
     AABB tile;
     tile.min = im.origin + vec3(static_cast<float>(tx) * im.tileWorld, 0.0f, static_cast<float>(tz) * im.tileWorld);
     tile.max = tile.min + vec3(im.tileWorld, 0.0f, im.tileWorld);
@@ -255,8 +294,9 @@ bool Navigation::buildTile(Impl& im, const NavMeshSettings& s, int tx, int tz, c
     // Triangles touching the tile (with its border), and their height range.
     std::vector<float> local;
     float ymin = 1e30f, ymax = -1e30f;
-    for (size_t i = 0; i + 9 <= verts.size(); i += 9) {
-        const float* v = &verts[i];
+    const size_t tileIndex = static_cast<size_t>(tz) * static_cast<size_t>(im.tilesX) + static_cast<size_t>(tx);
+    for (u32 k = triangles.first[tileIndex]; k < triangles.first[tileIndex + 1]; ++k) {
+        const float* v = &triangles.verts[static_cast<size_t>(triangles.items[k]) * 9];
         const float minX = std::min({v[0], v[3], v[6]}), maxX = std::max({v[0], v[3], v[6]});
         const float minZ = std::min({v[2], v[5], v[8]}), maxZ = std::max({v[2], v[5], v[8]});
         if (maxX < tile.min.x || minX > tile.max.x || maxZ < tile.min.z || minZ > tile.max.z) continue;
@@ -382,6 +422,10 @@ bool Navigation::beginBuild(const NavMeshSettings& settings) {
     s.cellHeight = std::max(s.cellHeight, 0.01f);
     s.tileSize = std::clamp(s.tileSize, 8, 256);
     m_physics->sync();
+    // What the build starts from; finishBuild() looks for changes since.
+    if (m_impl && m_settings.trackStatics) trackStatics();
+    else
+        for (auto [e, terrain] : m_world->view<Terrain>().each()) terrain.navDirty.clear();
     auto fail = [&] {
         m_impl.reset();
         m_settings = s;
@@ -427,7 +471,9 @@ bool Navigation::beginBuild(const NavMeshSettings& settings) {
     m_pending = std::make_unique<PendingBuild>();
     m_pending->impl = std::move(impl);
     m_pending->settings = s;
-    m_pending->verts = std::move(verts);
+    m_pending->triangles.verts = std::move(verts);
+    m_pending->triangles.bin(*m_pending->impl, tileBorder(s));
+    m_pending->impl->statics = staticBodies(s.layerMask);
     m_pending->workMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
     return true;
 }
@@ -438,7 +484,7 @@ bool Navigation::buildStep(float budgetMs) {
     const auto t0 = std::chrono::steady_clock::now();
     const int total = p.impl->tilesX * p.impl->tilesZ;
     while (p.next < total) {
-        buildTile(*p.impl, p.settings, p.next % p.impl->tilesX, p.next / p.impl->tilesX, p.verts);
+        buildTile(*p.impl, p.settings, p.next % p.impl->tilesX, p.next / p.impl->tilesX, p.triangles);
         ++p.next;
         if (std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count() >= budgetMs) break;
     }
@@ -471,8 +517,9 @@ void Navigation::finishBuild() {
     }
     const auto t0 = std::chrono::steady_clock::now();
     recreateCrowd();
-    trackStatics(); // snapshot, nothing dirty yet
-    m_impl->dirty.clear();
+    trackStatics(); // whatever changed while the build was spread over frames is still to do
+    if (!m_settings.trackStatics) m_impl->dirty.clear();
+    for (const AABB& area : p->changed) markDirty(area);
     m_lastBuildMs = p->workMs + std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
     m_lastBuildOk = true;
     SD_INFO("Navigation: built {} tiles, {} polygons in {:.1f} ms", tileCount(), polygonCount(), m_lastBuildMs);
@@ -531,6 +578,7 @@ size_t Navigation::polygonCount() const {
 // --- Incremental changes ---------------------------------------------------------
 
 void Navigation::markDirty(const AABB& area) {
+    if (m_pending) m_pending->changed.push_back(area);
     if (!hasNavMesh()) return;
     Impl& im = *m_impl;
     const float pad = m_settings.agentRadius + m_settings.cellSize;
@@ -566,11 +614,12 @@ int Navigation::updateTiles(int maxTiles) {
     const float pad = m_settings.cellSize * static_cast<float>(std::ceil(m_settings.agentRadius / m_settings.cellSize) + 4.0f);
     area.min -= vec3(pad, 1e6f, pad);
     area.max += vec3(pad, 1e6f, pad);
-    std::vector<float> verts;
-    gatherGeometry(m_settings, &area, verts);
+    TriangleGrid triangles;
+    gatherGeometry(m_settings, &area, triangles.verts);
+    triangles.bin(im, tileBorder(m_settings));
     int n = 0;
     for (const auto& tile : batch) {
-        buildTile(im, m_settings, tile.first, tile.second, verts);
+        buildTile(im, m_settings, tile.first, tile.second, triangles);
         im.dirty.erase(tile);
         ++n;
     }
@@ -579,27 +628,37 @@ int Navigation::updateTiles(int maxTiles) {
 
 size_t Navigation::dirtyTileCount() const { return m_impl ? m_impl->dirty.size() : 0; }
 
-void Navigation::trackStatics() {
-    Impl& im = *m_impl;
-    std::unordered_map<Entity, AABB> now;
+std::unordered_map<Entity, AABB> Navigation::staticBodies(u32 layerMask) const {
+    std::unordered_map<Entity, AABB> out;
     for (auto [e, rb, shape] : m_world->view<const RigidBody, const CollisionShape>().each()) {
         (void)shape;
-        if (rb.type != RigidBody::Type::Static || rb.isSensor || !(rb.layer & m_settings.layerMask)) continue;
+        if (rb.type != RigidBody::Type::Static || rb.isSensor || !(rb.layer & layerMask)) continue;
         if (!m_physics->hasBody(e) || m_world->pendingDestroy(e)) continue;
-        now.emplace(e, m_physics->bodyBounds(e));
+        out.emplace(e, m_physics->bodyBounds(e));
     }
-    for (const auto& [e, b] : now) {
-        auto it = im.statics.find(e);
-        if (it == im.statics.end()) {
-            markDirty(b);
-        } else if (it->second.min != b.min || it->second.max != b.max) {
-            markDirty(it->second);
-            markDirty(b);
+    return out;
+}
+
+void Navigation::trackStatics() {
+    Impl& im = *m_impl;
+    // Entities about to be destroyed count as gone already, but their bodies aren't yet.
+    const u64 revision = m_world->pendingDestroyCount() == 0 ? m_physics->staticsRevision() : 0;
+    if (revision == 0 || revision != im.staticsRevision) {
+        std::unordered_map<Entity, AABB> now = staticBodies(m_settings.layerMask);
+        for (const auto& [e, b] : now) {
+            auto it = im.statics.find(e);
+            if (it == im.statics.end()) {
+                markDirty(b);
+            } else if (it->second.min != b.min || it->second.max != b.max) {
+                markDirty(it->second);
+                markDirty(b);
+            }
         }
+        for (const auto& [e, b] : im.statics)
+            if (!now.count(e)) markDirty(b);
+        im.statics = std::move(now);
+        im.staticsRevision = revision;
     }
-    for (const auto& [e, b] : im.statics)
-        if (!now.count(e)) markDirty(b);
-    im.statics = std::move(now);
     // A sculpted terrain keeps its bounds: it reports the areas whose heights changed.
     for (auto [e, terrain] : m_world->view<Terrain>().each()) {
         (void)e;
@@ -707,6 +766,9 @@ bool Navigation::load(const std::string& path) {
     get(&params, sizeof params);
     get(&count, sizeof count);
     impl->mesh = dtAllocNavMesh();
+    // A damaged file must not leave a grid that rebuilding tiles would divide by or index with.
+    ok = ok && std::isfinite(impl->tileWorld) && impl->tileWorld > 0.0f && settings.cellSize > 0.0f && settings.cellHeight > 0.0f &&
+         impl->tilesX > 0 && impl->tilesZ > 0 && static_cast<i64>(impl->tilesX) * impl->tilesZ <= (1 << 22);
     ok = ok && impl->mesh && dtStatusSucceed(impl->mesh->init(&params));
     for (int i = 0; ok && i < count; ++i) {
         dtTileRef ref = 0;
