@@ -306,8 +306,12 @@ void Locker::fights(Robot& r, RobotContext& c, float dt, bool sees) {
     const auto drive = [&](const vec3& to, bool reverse) { r.m_chassis->go(*c.nav, r.m_position, r.m_home.clamp(to, 1.0f), r.droverPace(c, t.speed), reverse); };
     if (!sees) {
         // To where it saw you, but no closer than it likes.
-        if (r.m_unseen > 1.0f && distance > t.near) drive(at, false);
-        else r.halt();
+        if (r.m_unseen > 1.0f && distance > t.near) {
+            drive(at, false);
+            return;
+        }
+        r.halt();
+        if (!fits(r, t, at)) turnsTo(r, t, at); // you came at it from behind: round it comes
         return;
     }
     if (distance > t.far) {

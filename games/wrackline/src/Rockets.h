@@ -40,7 +40,7 @@ public:
 
 private:
     struct Tally { int salvo = 0, hits = 0; };
-    // Its height over the ground after `s` of `length` metres.
+    // Where it is after `s` metres: level at `cruise`, then down onto its mark.
     static vec3 along(const Rocket& r, float s, float cruise);
     void foresee(RobotContext& c, Rocket& r) const;
     void burst(RobotContext& c, Rocket& r, const vec3& at, const vec3& normal, bool onYou);

@@ -319,11 +319,12 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
         b.puff(kGunSmoke, at + n * 0.05f, n, 12);
         break;
     case Fx::RocketBurst:
-        b.flash(at + n * 0.25f, n, 0.42f, 22.0f, kFlash, 0.10f);
+        b.flash(at + n * 0.12f, n, 0.30f, 22.0f, kFlash, 0.08f);
         b.puff(kDust, at + n * 0.08f, n, 11);
         b.puff(kChips, at + n * 0.06f, n, 9);
         b.puff(kAmberSparks, at + n * 0.10f, n, 9);
-        if (e.value != 1) b.mark(at, n, 0.45f); // 1: it burst on you
+        // 1: it burst on you. On a wall lower and smaller: rockets come in just under the edge of low cover.
+        if (e.value != 1) n.y > 0.7f ? b.mark(at, n, 0.45f) : b.mark(at - math::kUp * 0.2f, n, 0.30f);
         break;
     case Fx::RobotPulse: b.flash(at, n, 0.20f, 16.0f, kColdGlow, 0.07f); break;
     case Fx::WallHit:

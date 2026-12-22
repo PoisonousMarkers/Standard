@@ -21,15 +21,15 @@ struct Picture {
     float fov;
 };
 // The open west end, z -90 to -42, has no cover: all nine marks lie free. The Locker starts at (-53.5, 0, -66).
-const vec3 kOpenEnd{-52.5f, 0.0f, -45.0f};
+const vec3 kOpenEnd{-52.5f, 0.0f, -45.0f}, kNearer{-52.5f, 0.0f, -49.5f};
 const Picture kPictures[] = {
-    {kOpenEnd, On::Line, {1.5f, 1.75f, 2.7f}, {-0.35f, 0.25f, -7.0f}, 48.0f},          // 1 the warning, over its raised pod
-    {kOpenEnd, On::Line, {-11.0f, 3.4f, -11.0f}, {0.0f, 0.4f, -11.0f}, 68.0f},         // 2 the sweep from the side
+    {kNearer, On::Line, {2.4f, 3.7f, 4.4f}, {-0.5f, 0.0f, -7.5f}, 40.0f},              // 1 the warning, over its raised pod
+    {kNearer, On::You, {4.6f, 3.0f, 3.6f}, {-1.4f, 0.3f, -4.5f}, 60.0f},               // 2 the sweep, from beside you
     {kOpenEnd, On::Body, {-2.6f, 1.7f, 5.2f}, {0.25f, 0.65f, 0.6f}, 42.0f},            // 3 it reloads, you behind it
     {kOpenEnd, On::Body, {-2.3f, 1.5f, -3.1f}, {0.0f, 0.25f, 0.0f}, 36.0f},            // 4 the wreck
-    {kOpenEnd, On::You, {1.6f, 2.5f, 5.2f}, {-0.3f, 0.3f, -5.0f}, 55.0f},              // 5 the warning from your end
-    {kOpenEnd, On::Body, {-3.2f, 1.6f, -3.2f}, {-0.55f, 0.35f, 0.0f}, 38.0f},          // 6 a pod shot off
-    {kOpenEnd, On::Body, {-2.3f, 1.6f, 3.1f}, {0.0f, 0.25f, 0.0f}, 38.0f},             // 7 the wreck after a kill through the core
+    {kNearer, On::You, {1.1f, 2.3f, 4.2f}, {-0.2f, 0.4f, -5.0f}, 58.0f},               // 5 the warning from your end
+    {kOpenEnd, On::Body, {-3.9f, 2.4f, -4.4f}, {-0.6f, 0.2f, -0.3f}, 46.0f},          // 6 a pod shot off
+    {kOpenEnd, On::Body, {-2.9f, 2.1f, 3.9f}, {0.0f, 0.2f, 0.0f}, 48.0f},              // 7 the wreck after a kill through the core
     {{-36.0f, 0.0f, -66.0f}, On::World, {-34.0f, 60.0f, -62.0f}, {-34.0f, 0.0f, -65.5f}, 50.0f}, // 8 the ground from above
     {{-39.2f, 0.0f, -68.0f}, On::You, {4.2f, 1.9f, 0.6f}, {0.0f, 0.7f, -1.2f}, 50.0f}, // 9 rockets stopped by cover of 1.2 m
 };
@@ -164,7 +164,7 @@ void LockerScene::stage() {
     switch (m_picture) {
     case 3: m_sim->motor().teleport(placed(r->position(), flatWay(r->facing()), {1.3f, 0.0f, 3.2f})); break; // you came round
     case 4: shoot(r->body().parts.front().name.c_str(), 1000.0f, {-0.5f, 0.6f, -0.5f}); break;
-    case 6: shoot("part_pod_L", m_tuning.locker.pod + 5.0f, {0.0f, 0.75f, 0.0f}); break;
+    case 6: shoot("part_pod_L", m_tuning.locker.pod + 5.0f, {-0.9f, 0.7f, -1.4f}); break;
     case 7: shoot("weak_core", 1000.0f, {0.0f, 0.6f, 0.5f}); break;
     case 9: m_input.crouchPressed = true; break; // its marks are out: down
     default: break;

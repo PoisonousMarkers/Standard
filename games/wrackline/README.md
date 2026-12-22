@@ -82,7 +82,8 @@ under it means it crashed or was stopped from outside.
 | | |
 |---|---|
 | `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena, 5 Bulwark, 6 models, 7 Locker |
-| `--shot N` | a staged moment for screenshots, 1 to 11, or 0 for the menu (with `--frames`, `--capture`) |
+| `--shot N` | a staged moment for screenshots, 1 to 17, or 0 for the menu (with `--frames`, `--capture`) |
+| `--locker N` | a picture of the Locker's fight, 1 to 9, played by the real rules and then held (with `--steps`, `--frames`, `--capture`) |
 | `--size W H` | window size |
 | `--panel` | start with the slider panel open |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 |

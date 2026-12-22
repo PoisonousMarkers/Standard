@@ -291,6 +291,20 @@ TEST_CASE("a Locker cannot fire at you within 8 m, and backs away until it can")
     }
 }
 
+TEST_CASE("a Locker shot from behind comes round and fires") {
+    for (const float side : {-1.0f, 1.0f}) {
+        LockerFight f(-25.0f, {300, 0, 0});
+        f.me.feet.z = 4.0f * side;
+        f.run(0.5f);
+        CHECK(f.it.mood() == Mood::Working); // it has not seen you
+        f.hit(f.it, f.it.body().parts.front().name.c_str(), 5);
+        const float took = f.until([&] { return f.count(Fx::PodUp) > 0; }, 20.0f);
+        MESSAGE("its first warning " << took << " s after the shot");
+        CHECK(took >= 0.0f);
+        CHECK(took < 8.0f);
+    }
+}
+
 TEST_CASE("a Locker closes in on you beyond 45 m before it fires") {
     LockerFight f(48.0f, {260, 0, 0});
     REQUIRE(f.until([&] { return f.it.mood() == Mood::Hostile; }, 20.0f) >= 0.0f);
