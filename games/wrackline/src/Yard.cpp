@@ -26,7 +26,7 @@ const char* areaHint(Area a) {
     case Area::Water: return "Steps down to 0.3, 0.7, 1.2 and 2 metres. The dark strip is deep silt: slow, but quiet.";
     case Area::Range: return "Targets at 10, 25, 50 and 80 metres, a rack of plates, and a Drover that stands and turns.";
     case Area::Pen: return "One Drover on patrol. Its radiator is in its back, behind louvres that open when it runs hot.";
-    case Area::Arena: return "One Drover, two Larks, two Pickers. They come back when you have cleared them.";
+    case Area::Arena: return "A Drover, a Lark, two Pickers. The Lark leaves you alone under a roof; ledges and jumps beat the Pickers' pulses.";
     default: return "";
     }
 }
@@ -265,6 +265,15 @@ void Yard::mixedArena() {
     }
     for (const vec3& p : {vec3(29, 0, -26), vec3(46, 0, -26), vec3(54, 0, 5), vec3(23, 0, 5)})
         box({p.x - 0.9f, 0, p.z - 0.9f}, {p.x + 0.9f, 2.6f, p.z + 0.9f}, kCover);
+    // A roof over one corner, on a post, and somewhere to step up out of the pulses.
+    box({shelter.min.x, 2.9f, shelter.min.y}, {shelter.max.x, 3.1f, shelter.max.y}, kRuin);
+    box({shelter.min.x, 0, shelter.max.y - 0.35f}, {shelter.min.x + 0.35f, 2.9f, shelter.max.y}, kRuin);
+    ledges = {{{18, -4.4f}, {21, -2}}, {{52.3f, -14.2f}, {54.7f, -11.8f}}, {{37, 1.6f}, {40, 4}}, {{38.8f, -30}, {41.8f, -27.6f}}};
+    for (const Zone& l : ledges) {
+        box({l.min.x, 0, l.min.y}, {l.max.x, 0.6f, l.max.y}, kCover);
+        edge({l.min.x - 0.01f, 0.5f, l.min.y - 0.01f}, {l.max.x + 0.01f, 0.605f, l.max.y + 0.01f}, kClimb);
+    }
+    arenaRoute = {{48.6f, 0, -14}, {47, 0, -1}, {33, 0, 2}, {28, 0, -9}, {33, 0, -21}, {46, 0, -22}};
     pickerSpots = {{33, 0, -24}, {55, 0, -26}, {55, 0, 0}, {41, 0, 7}, {27, 0, 1}, {39, 0, -8}, {21, 0, -26}};
 }
 

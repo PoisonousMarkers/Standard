@@ -97,8 +97,8 @@ void Sim::spawnArea(Area area) {
     case Area::Pen: spawn(area, RobotKind::Drover, m_yard.penRoute[3], west, m_yard.pen, m_yard.penRoute); break;
     case Area::Arena: {
         const auto& s = m_yard.pickerSpots;
-        spawn(area, RobotKind::Drover, {48, 0, -14}, west, m_yard.arena, {{48, 0, -14}, {47, 0, -1}, {33, 0, 2}, {28, 0, -9}, {33, 0, -21}, {46, 0, -22}});
-        for (const float x : {30.0f, 48.0f}) spawn(area, RobotKind::Lark, {x, 7.5f, -10.0f}, west, m_yard.arena);
+        spawn(area, RobotKind::Drover, {48, 0, -14}, west, m_yard.arena, m_yard.arenaRoute);
+        spawn(area, RobotKind::Lark, {42, 7.5f, -10}, west, m_yard.arena);
         spawn(area, RobotKind::Picker, s[0], west, m_yard.arena, s);
         spawn(area, RobotKind::Picker, s[3], west, m_yard.arena, s);
         m_arenaTimer = 0.0f;

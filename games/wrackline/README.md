@@ -10,7 +10,8 @@ areas:
 3. **Firing lane**: targets at 10, 25, 50 and 80 m, a rack of plates, a Drover that stands still, and a
    board with damage, time to kill and hit rate.
 4. **Drover pen**: one Drover on patrol, with cover and a way round on both sides.
-5. **Mixed arena**: a Drover, two Larks and two Pickers around a ruin. They come back when cleared.
+5. **Mixed arena**: a Drover, a Lark and two Pickers around a ruin, with a roofed corner the Lark won't dive
+   at and ledges of 0.6 m that lift you over the Pickers' pulses. They come back when cleared.
 
 Health only comes back from items: a bandage gives 40 over three seconds, while you can walk but not shoot.
 You start each area with two and can carry four; the pale tins with an ochre band around the pen, the arena
@@ -74,7 +75,7 @@ under it means it crashed or was stopped from outside.
 | | |
 |---|---|
 | `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena |
-| `--shot N` | a staged moment for screenshots, 1 to 9, or 0 for the menu (with `--frames`, `--capture`) |
+| `--shot N` | a staged moment for screenshots, 1 to 10, or 0 for the menu (with `--frames`, `--capture`) |
 | `--size W H` | window size |
 | `--panel` | start with the slider panel open |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 |
@@ -84,7 +85,8 @@ under it means it crashed or was stopped from outside.
 - `Tuning`: every number, described once with the engine's reflection.
 - `PlayerMotor`: the body, on the engine's `CharacterController`. `Guns`: ammunition, rhythm, spread, recoil,
   and what a hit does to plates, weak points and parts. `Camera`: the shoulder camera and the gun's line.
-- `Robots`: the Drover, Lark, Picker and the targets. `Yard`: the level, in code.
+- `Robots`: what all robots and targets share. `Drover`, `Lark` and `Picker`: how each one fights and dies.
+  `Chassis`: bodies on wheels. `Breakup`: pieces that tear off. `Yard`: the level, in code.
 - `Sim`: all of that together, without a screen. The tests run it.
 - `YardScene`: devices in, picture and sound out, with `PlayerModel`, `Effects`, `Sounds`, `Hud` and `Menu`.
 

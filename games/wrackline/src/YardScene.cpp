@@ -452,6 +452,7 @@ void YardScene::stage() {
         {{-24.5f, 0, -36.8f}, east, 0.02f, 1, false, false, {0, 0}, false},   // 7 the still Drover, close
         {{-20, 0, 9}, east, -0.1f, 0, false, false, {0, 1}, false, true},     // 8 rolling, over and over
         {{-18, 0, -12}, west + 0.5f, -0.1f, 0, false, false, {0, 0}, false, false, true}, // 9 using a bandage
+        {{35, 0, -27}, math::kPi, 0.05f, 0, false, false, {0, 0}, false}, // 10 the arena from its long side
     };
     const Stage& s = stages[std::clamp(m_options.shot, 1, static_cast<int>(std::size(stages))) - 1];
     play(m_sim->yard().areaAt(s.at));

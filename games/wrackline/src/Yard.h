@@ -48,7 +48,9 @@ public:
     static constexpr float kWater = -0.05f; // height of the tank's surface
     Zone tank{{28, 12}, {56, 27}}, silt{{19, 12}, {26, 27}};
     Zone range{{-59, -39}, {30, -31}}, pen{{-52, -28}, {-22, 2}}, arena{{18, -30}, {58, 10}};
-    std::vector<vec3> penRoute, pickerSpots, targetSpots, plateSpots;
+    Zone shelter{{52, -30}, {58, -24}};  // the arena's roofed corner: no Lark dives at you there
+    std::vector<Zone> ledges;            // 0.6 m high, against the Pickers
+    std::vector<vec3> penRoute, arenaRoute, pickerSpots, targetSpots, plateSpots;
     std::vector<vec3> bandageSpots; // on open ground: walk over one to take it
 
 private:
