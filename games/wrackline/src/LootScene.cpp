@@ -170,11 +170,13 @@ void LootScene::update(float dt) {
     Input& in = app().input();
     const bool playing = !m_mainMenu.visible();
     if (m_screen.visible() && in.pressed(SDL_SCANCODE_F5)) closePack();
+    // Once down it stays so, also when the area is started over meanwhile.
+    m_down |= m_lootOptions.trip && !m_sim->alive();
     YardScene::update(dt);
     if (m_screen.visible() && (menuOpen() || !m_sim->alive())) closePack();
     if (playing && !menuOpen()) {
         const bool trip = m_lootOptions.trip != nullptr;
-        if (trip && in.pressed(SDL_SCANCODE_F10)) endTrip(true);
+        if (trip && !m_down && in.pressed(SDL_SCANCODE_F10)) endTrip(true);
         // Saving in the middle would let you go out once and come home twice.
         if (trip && (in.pressed(SDL_SCANCODE_F6) || in.pressed(SDL_SCANCODE_F7) || in.pressed(SDL_SCANCODE_F8))) {
             m_notice = "Not while you are out from home";
@@ -192,7 +194,7 @@ void LootScene::update(float dt) {
         if (in.pressed(SDL_SCANCODE_F8)) newRaid(m_loot->seed() + 1);
         if (in.pressed(SDL_SCANCODE_F9)) fakeWreck();
     }
-    if (m_lootOptions.trip && !m_sim->alive()) {
+    if (m_down) {
         m_downFor += dt;
         if (m_downFor > 1.5f) endTrip(false);
     }
@@ -337,6 +339,11 @@ void LootScene::tripSelftest() {
     e.key.down = t == 20;
     if (out && (t == 20 || t == 24)) SDL_PushEvent(&e);
     if (!out && t == 20) m_sim->setHealth(0.0f);
+    if (!out && (t == 40 || t == 44)) { // too late to go home
+        e.type = t == 40 ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+        e.key.down = t == 40;
+        SDL_PushEvent(&e);
+    }
     if (t == 400) {
         check(false, "the way home");
         app().quit(g_exitCode = 1);

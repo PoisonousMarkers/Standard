@@ -58,17 +58,22 @@ Json toJson(const Stack& s) {
     return j;
 }
 
+int wholeNumber(const Json& j, int least, int most, const char* what) {
+    // An unsigned one above the signed range would come out negative.
+    if (!j.is_number_integer() || (j.is_number_unsigned() && j.get<u64>() > static_cast<u64>(std::max(most, 0)))) throw std::runtime_error(what);
+    const i64 n = j.get<i64>();
+    if (n < least || n > most) throw std::runtime_error(what);
+    return static_cast<int>(n);
+}
+
 Stack stackFrom(const Json& j, const LootData& data, int& lost) {
     Stack s;
     s.item = j.at("item").get<std::string>();
-    s.count = j.at("count").get<int>();
-    s.own = j.value("own", 0);
-    s.free = j.value("free", 0);
+    s.count = wholeNumber(j.at("count"), 1, 9999, "a count is out of range");
+    s.own = wholeNumber(j.value("own", Json(0)), 0, s.count, "more of a stack is marked than there is");
+    s.free = wholeNumber(j.value("free", Json(0)), 0, s.count - s.own, "more of a stack is marked than there is");
     s.mods = j.value("mods", std::vector<std::string>());
-    s.rounds = j.value("rounds", 0);
-    if (s.count < 1 || s.count > 9999) throw std::runtime_error("a count is out of range");
-    if (s.own < 0 || s.free < 0 || s.own > s.count || s.free > s.count - s.own) throw std::runtime_error("more of a stack is marked than there is");
-    if (s.rounds < 0 || s.rounds > 9999) throw std::runtime_error("a gun has an odd number of rounds");
+    s.rounds = wholeNumber(j.value("rounds", Json(0)), 0, 9999, "a gun has an odd number of rounds");
     if (!s.plain() && s.count != 1) throw std::runtime_error("a gun with parts is one of a kind");
     const ItemDef* d = data.find(s.item);
     if (!d) {
@@ -235,6 +240,7 @@ bool fitPart(const LootData& data, Store& from, int slot, Store& guns, int gun, 
     if (!p || !d || p->kind != ItemKind::Mod || d->kind != ItemKind::Gun || g.count != 1) return no("");
     if (p->gun != g.item) return no("That part does not fit the " + d->name);
     if (g.free > 0) return no("The free kit's gun keeps its own parts");
+    if (part.free > 0) return no("The free kit's parts can't go on your gun");
     const auto old = std::find_if(g.mods.begin(), g.mods.end(), [&](const std::string& m) {
         const ItemDef* o = data.find(m);
         return o && o->part == p->part;
@@ -250,7 +256,9 @@ bool fitPart(const LootData& data, Store& from, int slot, Store& guns, int gun, 
     Store after = from, hand;
     hand.slots = {Stack{*old, 1, g.own}};
     const Stack on = after.take(slot, 1);
-    if (move(data, hand, 0, after, slot, 1) == 0 && moveAny(data, hand, 0, after, 1) == 0) return no("No room for the part that comes off");
+    // Into the slot it left, unless there are more of them: those would change places with it.
+    const bool left = after.slots[static_cast<size_t>(slot)].empty();
+    if ((!left || move(data, hand, 0, after, slot, 1) == 0) && moveAny(data, hand, 0, after, 1) == 0) return no("No room for the part that comes off");
     *old = on.item;
     std::sort(g.mods.begin(), g.mods.end());
     if (&from == &guns) after.slots[static_cast<size_t>(gun)] = g;
@@ -370,8 +378,7 @@ void Store::load(const Json& j, const LootData& data, int& lost) {
     if (!j.is_array()) throw std::runtime_error("slots are not a list");
     std::vector<Stack> read(slots.size());
     for (const Json& s : j) {
-        const int slot = s.at("slot").get<int>();
-        if (slot < 0 || slot > 9999) throw std::runtime_error("a slot has a number out of range");
+        const int slot = wholeNumber(s.at("slot"), 0, 9999, "a slot has a number out of range");
         Stack stack = stackFrom(s, data, lost);
         if (stack.empty()) continue;
         if (static_cast<size_t>(slot) >= read.size()) read.resize(static_cast<size_t>(slot) + 1); // saved with a bigger pack
@@ -418,10 +425,13 @@ Pack::Pack() {
 
 void Pack::fit(const LootRules& r) {
     const auto size = [](Store& s, int want) {
-        size_t n = static_cast<size_t>(std::max(want, 0));
-        for (size_t i = n; i < s.slots.size(); ++i)
-            if (!s.slots[i].empty()) n = i + 1; // still in use
-        s.slots.resize(n);
+        const size_t most = static_cast<size_t>(std::max(want, 0));
+        while (s.slots.size() > most) {
+            const auto free = std::find_if(s.slots.rbegin(), s.slots.rend(), [](const Stack& x) { return x.empty(); });
+            if (free == s.slots.rend()) return; // all still in use
+            s.slots.erase(std::next(free).base());
+        }
+        s.slots.resize(most);
     };
     size(bag, r.packSlots + moreSlots);
     size(pouch, r.pouchSlots);

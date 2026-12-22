@@ -638,3 +638,28 @@ TEST_CASE("storage screen: a frame with a long list") {
         CHECK(ms < 30.0); // far above what it takes: only a mistake gets there
     }
 }
+
+TEST_CASE("storage screen: Tab with something in the hand does one thing") {
+    Bench b;
+    b.home.add("bolts", 6);
+    b.home.add("books", 1);
+    b.open();
+    b.key(SDL_SCANCODE_RETURN);
+    b.key(SDL_SCANCODE_TAB);
+    CHECK_FALSE(b.screen.visible());
+    CHECK(b.closed == 1);
+    CHECK(b.home.count("bolts") == 6);
+    b.open();
+    CHECK_FALSE(b.reads("Bolts x6")); // nothing in the hand
+}
+
+TEST_CASE("storage screen: data read again shows at once") {
+    Bench b;
+    b.home.add("bolts", 6);
+    b.open();
+    for (auto& i : b.data.items)
+        if (i.id == "bolts") i.name = "Rivets";
+    b.screen.dataChanged();
+    b.frame();
+    CHECK(b.says(kFirst) == "Rivets");
+}

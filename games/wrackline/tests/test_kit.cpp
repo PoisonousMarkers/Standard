@@ -222,8 +222,9 @@ TEST_CASE("kit: how much goes in depends on the pack you wear") {
     p.bag.add(d, "shell_plate", 9);
     p.kit.slots[Pack::kPack] = {};
     p.fit(d);
-    CHECK(p.bag.slots.size() == 18);
+    CHECK(p.bag.slots.size() == 4);
     CHECK(p.count("shell_plate") == 9);
+    CHECK(p.count("bolts") == 10);
     CHECK(p.bag.room(d, "ledger_page", 1) == 0);
     // Not worn: the usual pack, whatever is in the kit.
     p = worn(d, "small_pack");
@@ -680,4 +681,63 @@ TEST_CASE("raid: going down with a kit leaves a bag with all of it but the free 
     CHECK(f.loot.pack.bag.slots.size() == 20);
     CHECK(f.loot.pack.count("halyard_round") == 50);
     CHECK(f.loot.pack.kit.count("halyard") == 1);
+}
+
+// --- Found in review ---------------------------------------------------------------------------
+
+TEST_CASE("parts: changing one of several leaves the others") {
+    LootData d = shippedLoot();
+    for (auto& i : d.items)
+        if (i.id == "halyard_sight_magnified") i.stack = 3;
+    Store from = box(4, {stack("halyard_sight_magnified", 3, 3)}), guns = box(1, {gun("halyard", {"halyard_sight_open"}, 0, 1)});
+    REQUIRE(fitPart(d, from, 0, guns, 0));
+    CHECK(from.count("halyard_sight_magnified") == 2);
+    CHECK(from.count("halyard_sight_open") == 1);
+    CHECK(guns.slots[0].mods == std::vector<std::string>{"halyard_sight_magnified"});
+    // No room for the one that comes off: nothing changes.
+    from = box(1, {stack("halyard_sight_magnified", 3, 3)});
+    guns.slots[0].mods = {"halyard_sight_open"};
+    CHECK_FALSE(fitPart(d, from, 0, guns, 0));
+    CHECK(from.count("halyard_sight_magnified") == 3);
+    CHECK(guns.slots[0].mods == std::vector<std::string>{"halyard_sight_open"});
+}
+
+TEST_CASE("parts: the free kit's do not go on your own gun") {
+    const LootData d = shippedLoot();
+    Store from = box(1, {stack("bodkin_magazine_long", 1, 0, 1)}), guns = box(1, {gun("bodkin")});
+    REQUIRE(d.find("bodkin_magazine_long"));
+    std::string why;
+    CHECK_FALSE(fitPart(d, from, 0, guns, 0, &why));
+    CHECK_FALSE(why.empty());
+    CHECK(from.slots[0].free == 1);
+    CHECK(guns.slots[0].mods.empty());
+}
+
+TEST_CASE("pack: a thing far down does not keep the free slots of a pack you took off") {
+    const LootData d = shippedLoot();
+    Pack p = worn(d);
+    p.bag.slots[19] = stack("ledger_page", 1);
+    p.kit.slots[Pack::kPack] = {};
+    p.fit(d);
+    CHECK(static_cast<int>(p.bag.slots.size()) == d.rules.pocketSlots);
+    CHECK(p.bag.count("ledger_page") == 1);
+    // More things than pockets: all stay, and there is no room beside them.
+    p = worn(d);
+    for (int i = 0; i < 12; i += 2) p.bag.slots[static_cast<size_t>(i)] = stack("ledger_page", 10);
+    p.kit.slots[Pack::kPack] = {};
+    p.fit(d);
+    CHECK(p.bag.slots.size() == 6);
+    CHECK(p.bag.count("ledger_page") == 60);
+    CHECK(p.bag.room(d, "bolts", 1) == 0);
+}
+
+TEST_CASE("saving: numbers that are not whole or not in range are refused") {
+    const LootData d = shippedLoot();
+    int lost = 0;
+    CHECK(stackFrom(Json{{"item", "bolts"}, {"count", 3}}, d, lost).count == 3);
+    for (const Json& n : {Json(4294967297ll), Json(18446744073709551615ull), Json(1.9), Json(true), Json(1e300), Json("3"), Json(), Json(0), Json(-1)}) {
+        INFO(n.dump());
+        CHECK_THROWS(stackFrom(Json{{"item", "bolts"}, {"count", n}}, d, lost));
+        if (n != Json(0)) CHECK_THROWS(stackFrom(Json{{"item", "bolts"}, {"count", 3}, {"own", n}}, d, lost));
+    }
 }

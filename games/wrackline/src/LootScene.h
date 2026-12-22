@@ -65,7 +65,7 @@ private:
     bool m_stagedUse = false;
     int m_wrecks = 0;
     float m_downFor = 0.0f; // s
-    bool m_tripOver = false;
+    bool m_down = false, m_tripOver = false;
 
     // self-test
     Json m_saved;

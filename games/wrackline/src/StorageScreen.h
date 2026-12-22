@@ -23,6 +23,7 @@ public:
     void open();
     void close(); // what was in the hand stays where it was; does not run `closed`
     bool visible() const;
+    void dataChanged(); // items.json or loot.json was read again
     // Every frame: keys, the held stack, and what the slots show.
     void update(Input& input, float dt);
 

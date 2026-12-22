@@ -459,13 +459,11 @@ TEST_CASE("pack: a smaller one never throws anything out") {
     d.rules.packSlots = 5;
     d.rules.packKg = 4.0f;
     p.fit(d.rules);
-    CHECK(p.bag.slots.size() == 14); // up to the last one in use
+    CHECK(p.bag.slots.size() == 5); // what lay further down has moved up
     CHECK(countOf(p.bag, "bolts") == 10);
     CHECK(p.bag.add(d, "ledger_page", 1) == 0); // already too heavy
-    CHECK(move(d, p.bag, 13, p.bag, 0, 10) == 10);
-    p.fit(d.rules);
-    CHECK(p.bag.slots.size() == 5);
-    CHECK(moveAny(d, p.bag, 0, p.pouch, 1) == 1); // out is always allowed
+    CHECK(p.bag.slots[4].item == "bolts");
+    CHECK(moveAny(d, p.bag, 4, p.pouch, 1) == 1); // out is always allowed
 }
 
 TEST_CASE("pack: going down empties it, the pouch stays yours") {

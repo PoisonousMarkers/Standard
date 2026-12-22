@@ -65,6 +65,7 @@ void StorageScene::onEnter() {
             if (next.load(&why)) {
                 m_data = std::move(next);
                 m_home->fit();
+                m_screen.dataChanged();
                 m_home->notice = std::string(file) + " loaded";
             } else {
                 m_home->notice = std::string(file) + " has a mistake: " + why;
