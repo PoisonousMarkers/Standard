@@ -655,6 +655,13 @@ void RaidScene::draw(float alpha, float dt) {
     p.cameraDistance = glm::length(c.eye - c.pivot);
     p.fadeDistance = m_tuning.camera.fadeDistance;
     m_player.pose(p, dt);
+    if (m_options.shot >= 13 && m_options.shot <= 19) { // a site from above
+        const RaidSite& s = RaidGround::sites()[static_cast<size_t>(m_options.shot - 13)];
+        camera.position = {-20.0f, s.height + 30.0f, s.from + 22.0f};
+        camera.fovY = math::radians(70.0f);
+        camera.lookAt({0.0f, s.height, s.middle() + 4.0f});
+        m_hud.setVisible(false);
+    }
 }
 
 void RaidScene::updateHud(float dt) {
@@ -739,12 +746,12 @@ void RaidScene::stage() {
         return;
     case 2: // at the gate at the start
         setOut(RaidSim::Kit::Free);
-        stand({-11.5f, 5.0f, -8.5f}, west - 0.12f, -0.02f);
+        stand({-36.5f, 5.0f, -16.5f}, west - 0.12f, -0.02f);
         break;
     case 3: // down the ground at slack water
         setOut(RaidSim::Kit::Free);
         m_sim->skipAhead(400.0f);
-        stand({0.0f, 5.0f, -22.0f}, 0.0f, -0.12f);
+        stand({-2.0f, 5.0f, -46.0f}, 0.0f, -0.08f);
         break;
     case 4: { // the skip is here
         const ExitPlace& p = map.exits[exit("Skip, lightship")];
@@ -806,6 +813,10 @@ void RaidScene::stage() {
         m_profile.pack = old;
         openStart();
         return;
+    case 13: case 14: case 15: case 16: case 17: case 18: case 19: // the seven sites from above, dry; see draw()
+        setOut(RaidSim::Kit::Free);
+        m_sim->skipAhead(400.0f);
+        break;
     default: // 12: as much on the screen as there can be
         m_profile.pack = old;
         setOut(RaidSim::Kit::Own);
