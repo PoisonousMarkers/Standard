@@ -51,7 +51,7 @@ PlayerMotor::PlayerMotor(PhysicsWorld& physics, const vec3& feet, Entity entity,
 void PlayerMotor::teleport(const vec3& feet) {
     m_body.setFeet(feet);
     m_body.setVelocity(vec3(0.0f));
-    m_velocity = vec3(0.0f);
+    m_velocity = m_prevVelocity = vec3(0.0f);
     m_state = MoveState::Air;
     m_peakY = m_supportY = feet.y;
     m_stamina = m_t->staminaMax;
@@ -319,6 +319,7 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
     m_silt = footing.silt;
     m_waterDepth = std::max(footing.waterSurface - feetBefore.y, 0.0f);
     m_prevCrouchBlend = m_crouchBlend;
+    m_prevVelocity = m_velocity;
 
     // Remembered presses.
     auto remember = [&](float& timer, bool pressed) { timer = pressed ? m_t->bufferTime + dt * 0.5f : std::max(timer - dt, 0.0f); };

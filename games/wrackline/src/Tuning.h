@@ -58,6 +58,18 @@ struct CameraTuning {
     float landDip = 0.06f;         // metres the view drops on a 5 m/s landing
 };
 
+// How the body and the view carry their weight. None of it changes a speed, a distance or a time in
+// MovementTuning: it is how the same movement looks. `fluid` off is the test as Ryan played it in version 3.
+struct MotionTuning {
+    bool fluid = true;
+    float footTurn = 40.0f;        // degrees you can look round before the feet step after you
+    float stepTime = 0.26f;        // seconds such a step takes
+    float bounce = 1.0f;           // how much the body rises and sinks in a run, times
+    float lean = 1.0f;             // how much it leans into a start, a stop and a turn, times
+    float cameraBack = 0.25f;      // metres the view drops back in a sprint
+    float cameraRoll = 1.0f;       // degrees the view tips into a turn at full speed
+};
+
 struct ControlSettings {
     float sensitivity = 1.0f, aimSensitivity = 0.75f, stickSpeed = 180.0f;
     bool invertY = false, sprintToggle = false, crouchHold = false, aimToggle = false, shake = true;
@@ -140,6 +152,7 @@ const char* weaponName(int id);
 struct Tuning {
     MovementTuning move;
     CameraTuning camera;
+    MotionTuning motion;
     ControlSettings controls;
     ShootingTuning shooting;
     std::array<WeaponTuning, kWeaponCount> weapons;

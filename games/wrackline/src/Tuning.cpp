@@ -108,6 +108,19 @@ const ComponentInfo& cameraInfo() {
     });
 }
 
+const ComponentInfo& motionInfo() {
+    using M = MotionTuning;
+    return describe<M>("Motion", [](ComponentBuilder<M>& b) {
+        b.field("Fluid", &M::fluid)
+            .field("Feet Stay Up To", &M::footTurn, range(10, 80, 1, "Degrees you can look round before the feet step after you"))
+            .field("Step Time", &M::stepTime, range(0.12f, 0.6f, 0.01f, "s"))
+            .field("Bounce", &M::bounce, range(0, 2, 0.05f, "Times"))
+            .field("Lean", &M::lean, range(0, 2, 0.05f, "Times"))
+            .field("View Drops Back", &M::cameraBack, range(0, 1, 0.01f, "m, in a sprint"))
+            .field("View Tips In Turns", &M::cameraRoll, range(0, 4, 0.1f, "Degrees"));
+    });
+}
+
 const ComponentInfo& controlsInfo() {
     using C = ControlSettings;
     return describe<C>("Controls", [](ComponentBuilder<C>& b) {
@@ -346,6 +359,7 @@ Tuning::Tuning() {
 std::vector<TuningSection> tuningSections(Tuning& t) {
     std::vector<TuningSection> out{{"movement", "Movement", &movementInfo(), &t.move},
                                    {"movement", "Camera", &cameraInfo(), &t.camera},
+                                   {"movement", "Motion", &motionInfo(), &t.motion},
                                    {"movement", "Controls", &controlsInfo(), &t.controls},
                                    {"movement", "Health", &healthInfo(), &t.health},
                                    {"weapons", "Shooting", &shootingInfo(), &t.shooting}};

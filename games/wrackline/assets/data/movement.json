@@ -79,6 +79,15 @@
     "Follow": 14,
     "Landing Dip": 0.06
   },
+  "Motion": {
+    "Fluid": true,
+    "Feet Stay Up To": 40,
+    "Step Time": 0.26,
+    "Bounce": 1,
+    "Lean": 1,
+    "View Drops Back": 0.25,
+    "View Tips In Turns": 1
+  },
   "Controls": {
     "Mouse Sensitivity": 1,
     "Aiming Sensitivity": 0.75,

@@ -315,6 +315,10 @@ void YardScene::update(float dt) {
     if (escape && !menuOpen()) openMenu(false);
     if (in.pressed(SDL_SCANCODE_F5) && !m_mainMenu.visible()) play(m_sim->area());
     if (in.pressed(SDL_SCANCODE_F2)) m_showInfo = !m_showInfo;
+    if (in.pressed(SDL_SCANCODE_F4)) {
+        m_tuning.motion.fluid = !m_tuning.motion.fluid;
+        m_notice = m_tuning.motion.fluid ? "New movement (F4 switches)" : "Movement as in version 3 (F4 switches)";
+    }
     if (m_options.selftest && m_pauseMenu.visible()) {
         m_paused = true;
         closeMenus();

@@ -61,6 +61,7 @@ public:
     vec3 feet() const { return m_body.feet(); }
     vec3 feet(float alpha) const { return m_body.interpolatedFeet(alpha); }
     vec3 velocity() const { return m_velocity; }
+    vec3 velocity(float alpha) const { return math::lerp(m_prevVelocity, m_velocity, alpha); } // between two steps
     float horizontalSpeed() const { return glm::length(vec2(m_velocity.x, m_velocity.z)); }
     MoveState state() const { return m_state; }
     bool sprinting() const { return m_sprinting; }
@@ -114,7 +115,7 @@ private:
     CharacterController m_body;
 
     MoveState m_state = MoveState::Air;
-    vec3 m_velocity{0.0f};
+    vec3 m_velocity{0.0f}, m_prevVelocity{0.0f};
     bool m_sprinting = false, m_crouched = false, m_wantCrouch = false;
     float m_crouchBlend = 0.0f, m_prevCrouchBlend = 0.0f;
     float m_sinceSprint = 10.0f, m_sinceGround = 0.0f, m_airTime = 0.0f, m_unsupported = 0.0f;

@@ -142,6 +142,7 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
         {"Change gun", "1 2 3 or wheel", "Y"},
         {"Swap shoulder", "Q", "D-pad up"},
         {"Restart area", "F5", ""},
+        {"Old or new movement", "F4", ""},
         {"Pause", "Esc", "Start"},
     };
     UiNode& list = right.add<UiNode>();
