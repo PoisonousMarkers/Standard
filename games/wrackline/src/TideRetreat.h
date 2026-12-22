@@ -14,12 +14,16 @@
 // the Gantry, which goes the other way.
 #include "Tide.h"
 #include <Standard.h>
+#include <nlohmann/json_fwd.hpp>
 #include <span>
 
 namespace wl {
 
 struct RetreatNumbers {
     float hull = 0.7f;      // m from the ground to its underside: water this deep sends it away
+    // s before the water is that high. 0 is the design's rule. A slow machine on level ground can
+    // then be overtaken on its way: more gives it a start.
+    float early = 0.0f;
     // PLACEHOLDERS, the design has no numbers for these:
     float staysDry = 240.0f; // s its hull should stay dry where it goes, so it doesn't move house all the time
     float apart = 4.0f;      // m between machines on the same high ground
@@ -49,7 +53,13 @@ public:
     int moves() const { return m_moves; }            // times it chose a new place
     const RetreatNumbers& numbers() const { return m_numbers; }
 
+    // For a save in the middle of a raid; the numbers are not in it. load() leaves the rule
+    // alone and says false when the data is not one's.
+    nlohmann::ordered_json save() const;
+    bool load(const nlohmann::ordered_json& data);
+
 private:
+    float highEnough(const TideClock& tide) const; // m
     State look(const sd::vec3& feet, const TideClock& tide, const sd::Navigation& nav, std::span<const sd::vec3> taken);
 
     RetreatNumbers m_numbers;
