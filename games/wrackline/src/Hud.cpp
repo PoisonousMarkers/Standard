@@ -146,6 +146,7 @@ struct Hud::Impl::Canvas : UiNode {
         const vec2 middle = size * 0.5f;
         if (h->s.alive) {
             if (h->s.showAim) aim(middle);
+            else if (h->s.gadgetDot) dot(middle, kWhite);
             if (h->s.bandage < 1.0f) {
                 arc(middle, 46.0f, 0.0f, math::kTau, fade(kWhite, 0.16f), 4.0f);
                 if (h->s.bandage > 0.01f) arc(middle, 46.0f, 0.0f, math::kTau * h->s.bandage, kCloth, 4.0f);
@@ -154,9 +155,11 @@ struct Hud::Impl::Canvas : UiNode {
             hurtArcs(middle);
             watchers(middle);
             labels();
+            if (!h->s.doing.empty()) handsLine();
         }
         body();
         gun();
+        if (h->s.gadgets) gadgets();
         place();
         if (h->s.showBoard) board();
         corner();
@@ -164,11 +167,14 @@ struct Hud::Impl::Canvas : UiNode {
         if (!h->s.alive) down(middle);
     }
 
+    void dot(vec2 middle, vec4 colour) {
+        box(middle - vec2(3.6f), vec2(7.2f), vec4(0, 0, 0, 0.5f), 3.6f);
+        box(middle - vec2(2.4f), vec2(4.8f), colour, 2.4f);
+    }
+
     void aim(vec2 middle) {
         const HudState& s = h->s;
-        const vec4 dot = s.onRobot ? kAmber : kWhite;
-        box(middle - vec2(3.6f), vec2(7.2f), vec4(0, 0, 0, 0.5f), 3.6f);
-        box(middle - vec2(2.4f), vec2(4.8f), dot, 2.4f);
+        dot(middle, s.onRobot ? kAmber : kWhite);
         const float out = std::max(s.spreadPixels / k, 5.0f);
         const vec4 tick = fade(kWhite, s.blocked ? 0.35f : 0.9f);
         const float length = math::lerp(9.0f, 6.0f, s.aimBlend);
@@ -310,6 +316,54 @@ struct Hud::Impl::Canvas : UiNode {
         text(weaponName(s.weapon), {right, y - 98.0f}, 26.0f, kWhite, Right, true);
         if (!doing.empty()) text(doing, {right, y - 126.0f}, 19.0f, s.ammo == 0 && s.reload >= 1.0f ? kRed : kSoft, Right);
         if (s.reload < 1.0f || s.swap < 1.0f) bar({right - 220.0f, y}, {220.0f, 6.0f}, s.reload < 1.0f ? s.reload : s.swap, s.reload < 1.0f ? kAmber : kWhite);
+    }
+
+    // A row over the gun: a small picture of each, how many are left, and its key.
+    void gadgets() {
+        const HudState& s = h->s;
+        const float wide = 74.0f, before = alpha;
+        const vec2 first(size.x - kMargin - wide * static_cast<float>(kGadgetCount) + 14.0f, size.y - kMargin - 202.0f);
+        for (int i = 0; i < kGadgetCount; ++i) {
+            const vec2 at = first + vec2(wide * static_cast<float>(i), 0.0f);
+            const int left = s.gadgetCounts[static_cast<size_t>(i)];
+            const bool chosen = i == s.gadget;
+            alpha = before * (left == 0 ? 0.35f : chosen ? 1.0f : 0.8f);
+            icon(static_cast<Gadget>(i), at);
+            text(std::to_string(left), at + vec2(38.0f, 1.0f), 24.0f, kWhite, Left, true);
+            text(std::to_string(4 + i), at + vec2(15.0f, 33.0f), 18.0f, chosen ? kAmber : kSoft, Middle, true);
+            if (chosen) box(at + vec2(0.0f, 57.0f), {60.0f, 3.0f}, s.gadgetAimed ? kAmber : fade(kWhite, 0.7f), 1.5f);
+        }
+        alpha = before;
+    }
+
+    // 30 by 30 units, as they look in the hand.
+    void icon(Gadget g, vec2 at) {
+        const vec4 dark = color::hex(0x565e62, 1.0f), brass = color::hex(0xd9a441, 1.0f);
+        switch (g) {
+        case Gadget::DecoyBell:
+            box(at + vec2(12.0f, 1.0f), {6.0f, 6.0f}, kSoft, 3.0f);
+            box(at + vec2(7.0f, 5.0f), {16.0f, 18.0f}, brass, 7.0f);
+            box(at + vec2(4.0f, 17.0f), {22.0f, 6.0f}, brass, 2.0f);
+            box(at + vec2(6.0f, 25.0f), {18.0f, 4.0f}, dark, 1.0f);
+            break;
+        case Gadget::FogPot:
+            box(at + vec2(11.0f, 2.0f), {8.0f, 5.0f}, kSoft, 1.5f);
+            box(at + vec2(4.0f, 6.0f), {22.0f, 23.0f}, dark, 3.0f);
+            box(at + vec2(4.0f, 13.0f), {22.0f, 7.0f}, kCloth);
+            break;
+        case Gadget::LimpetCharge:
+            box(at + vec2(2.0f, 3.0f), {26.0f, 26.0f}, dark, 13.0f);
+            arc(at + vec2(15.0f, 16.0f), 9.0f, 0.0f, math::kTau, fade(kSoft, 0.8f), 1.5f);
+            box(at + vec2(11.0f, 12.0f), {8.0f, 8.0f}, kAmber, 4.0f);
+            break;
+        }
+    }
+
+    void handsLine() {
+        const vec2 e = measure(h->s.doing, 23.0f);
+        const vec2 at((size.x - e.x) * 0.5f, size.y * 0.825f); // under the notices, clear of the ring of those who watch you
+        box(at - vec2(22.0f, 10.0f), e + vec2(44.0f, 20.0f), kBack, 8.0f);
+        text(h->s.doing, {size.x * 0.5f, at.y}, 23.0f, kWhite, Middle);
     }
 
     void place() {

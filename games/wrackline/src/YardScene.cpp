@@ -37,6 +37,37 @@ TextureRef gridTexture(Renderer& r) {
     return r.createTexture(img, true);
 }
 
+// A white puff with ragged edges: its alpha is lumpy noise that ends well inside the picture.
+TextureRef puffTexture(Renderer& r) {
+    constexpr int n = 128;
+    const auto random = [](int x, int y, int cells, u32 layer) { // the same at both ends
+        u32 h = static_cast<u32>(x % cells) * 374761393u + static_cast<u32>(y % cells) * 668265263u + layer * 2147483647u;
+        h = (h ^ (h >> 13)) * 1274126177u;
+        return static_cast<float>((h ^ (h >> 16)) & 0xffffu) / 65535.0f;
+    };
+    const auto noise = [&](float u, float v, int cells, u32 layer) {
+        const float x = u * static_cast<float>(cells), y = v * static_cast<float>(cells);
+        const int i = static_cast<int>(x), j = static_cast<int>(y);
+        const float a = glm::smoothstep(0.0f, 1.0f, x - static_cast<float>(i)), b = glm::smoothstep(0.0f, 1.0f, y - static_cast<float>(j));
+        return math::lerp(math::lerp(random(i, j, cells, layer), random(i + 1, j, cells, layer), a), math::lerp(random(i, j + 1, cells, layer), random(i + 1, j + 1, cells, layer), a), b);
+    };
+    Image img;
+    img.width = img.height = n;
+    img.pixels.resize(static_cast<size_t>(n) * n * 4);
+    for (int y = 0; y < n; ++y) {
+        for (int x = 0; x < n; ++x) {
+            const float u = (static_cast<float>(x) + 0.5f) / n, v = (static_cast<float>(y) + 0.5f) / n;
+            const float lumps = 0.5f * noise(u, v, 4, 1) + 0.3f * noise(u, v, 8, 2) + 0.2f * noise(u, v, 16, 3); // 0..1, mostly near a half
+            const float d = 2.0f * glm::length(vec2(u - 0.5f, v - 0.5f)) + 0.9f * (0.5f - lumps);
+            const float a = (1.0f - glm::smoothstep(0.15f, 0.95f, d)) * (1.0f - glm::smoothstep(0.8f, 0.98f, 2.0f * glm::length(vec2(u - 0.5f, v - 0.5f))));
+            const size_t i = static_cast<size_t>(y * n + x) * 4;
+            img.pixels[i] = img.pixels[i + 1] = img.pixels[i + 2] = static_cast<u8>(255.0f * (0.86f + 0.14f * math::saturate(0.5f + 1.6f * (lumps - 0.5f))));
+            img.pixels[i + 3] = static_cast<u8>(255.0f * math::saturate(a) + 0.5f);
+        }
+    }
+    return r.createTexture(img, true);
+}
+
 // Through SDL, whose paths are UTF-8 on every system.
 std::string readFile(const std::string& path) {
     size_t size = 0;
@@ -45,6 +76,8 @@ std::string readFile(const std::string& path) {
     SDL_free(data);
     return text;
 }
+
+constexpr float kUseHold = 0.35f; // placeholder: s that X is held on a gamepad to use something
 
 std::string settingsPath(Application& app) {
     char* pref = SDL_GetPrefPath(app.config().orgName.c_str(), app.config().appName.c_str());
@@ -100,18 +133,22 @@ void yardArt(Renderer& r, Art& art, bool pass02) {
 }
 
 void YardScene::onEnter() {
+    if (m_options.shot >= 17) m_options.gadgets = true; // staged moments of theirs
     app().setDebugOverlayVisible(false); // F3 brings the engine stats back
     Renderer& r = app().renderer();
     yardLook(*this);
     loadTuning(m_tuning);
     if (!m_options.selftest) loadSettings();
     yardArt(r, m_art, m_options.pass02);
+    if (m_options.gadgets) m_art.puff = puffTexture(r);
 
     m_sim = std::make_unique<Sim>(world(), physics(), navigation(), m_tuning, m_art, m_options.selftest || m_options.shot >= 0 ? 1u : std::random_device{}());
+    if (m_options.gadgets) m_sim->tryGadgets();
     m_show.build(world(), m_art); // after the ways are baked: no robot comes here
     if (m_options.greyPlayer) m_art.player = nullptr;
     m_player.build(world(), m_art);
     m_effects.build(world(), m_art);
+    if (m_options.gadgets) m_gadgetView.build(world(), physics(), m_art);
     m_sounds.build();
     m_sounds.setVolume(m_tuning.controls.volume);
     applyUiLook(ui(), "fonts");
@@ -148,6 +185,7 @@ void YardScene::buildMenus() {
     };
     a.changed = [this] { saveSettings(); };
     a.panel = m_options.panel;
+    a.gadgets = m_options.gadgets;
     m_mainMenu.build(*this, true, a, m_tuning.controls);
     m_pauseMenu.build(*this, false, a, m_tuning.controls);
     m_mainMenu.show(false);
@@ -158,7 +196,7 @@ void YardScene::buildMenus() {
 void YardScene::watchTuning() {
     AssetWatcher& w = app().assetWatcher();
     w.setEnabled(true);
-    for (const char* file : {"movement", "weapons", "robots"}) {
+    for (const char* file : {"movement", "weapons", "robots", "gadgets"}) {
         const std::string path = std::string("data/") + file + ".json";
         m_watches.push_back(w.watch(path, [this, path, name = std::string(file)] {
             std::string error;
@@ -194,6 +232,7 @@ void YardScene::saveSettings() {
 
 void YardScene::play(Area a) {
     m_effects.clear();
+    m_gadgetView.clear();
     m_sim->start(a);
     m_shown.clear();
     closeMenus();
@@ -220,6 +259,7 @@ void YardScene::closeMenus() {
     in.consumeStepEdges();
     m_crouchWas = in.held(SDL_SCANCODE_LCTRL) || in.held(SDL_SCANCODE_C) || in.held(SDL_GAMEPAD_BUTTON_EAST);
     m_input = {};
+    m_sim->gadgetInput = {.cancel = true};
     m_fireReady = false;
     m_sprintOn = m_aimOn = false;
 }
@@ -270,7 +310,24 @@ void YardScene::gather() {
     m_input.firePressed |= (fire && !m_fireWas) || (m_fireReady && tapped(MouseButton::Left));
     m_fireWas = fire;
     m_input.healPressed |= tapped(SDL_SCANCODE_H) || tapped(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
-    m_input.reloadPressed |= tapped(SDL_SCANCODE_R) || in.released(SDL_GAMEPAD_BUTTON_WEST);
+    // X: tapped it reloads, held it uses what is in front of you.
+    const float held = m_useHold;
+    m_useHold = in.held(SDL_GAMEPAD_BUTTON_WEST) ? m_useHold + dt : 0.0f;
+    const bool usesX = m_options.gadgets && held >= kUseHold;
+    m_input.reloadPressed |= tapped(SDL_SCANCODE_R) || (in.released(SDL_GAMEPAD_BUTTON_WEST) && !usesX);
+    if (m_options.gadgets) {
+        GadgetInput& g = m_sim->gadgetInput;
+        g.held = in.held(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+        // Leaving the window lets go of every key before the pause menu is there: that is not a throw.
+        g.cancel |= m_hadFocus && !m_options.selftest && (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) == 0;
+        for (int i = 0; i < kGadgetCount; ++i) {
+            const Key key = static_cast<Key>(SDL_SCANCODE_4 + i);
+            if (tapped(key)) g.select = i;
+            g.held |= in.held(key) || tapped(key); // a tap within one frame still throws
+        }
+        g.cycle |= tapped(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+        g.usePressed |= tapped(SDL_SCANCODE_E) || (held < kUseHold && m_useHold >= kUseHold);
+    }
     for (int i = 0; i < kWeaponCount; ++i)
         if (tapped(static_cast<Key>(SDL_SCANCODE_1 + i))) m_input.selectWeapon = i;
     if (in.wheelDelta() != 0.0f) m_input.cycleWeapon = in.wheelDelta() < 0.0f ? 1 : -1;
@@ -291,6 +348,7 @@ void YardScene::gather() {
 void YardScene::fixedUpdate(float dt) {
     gather();
     if (menuOpen()) return;
+    if (m_options.shot >= 17) stageStep();
     if (m_options.selftest) selftestStep();
     m_sim->step(m_input, dt);
     if (m_options.shot <= 0)
@@ -380,6 +438,7 @@ void YardScene::draw(float alpha, float dt) {
     m_marks.clear();
     m_effects.drawBullets(m_sim->bullets(), alpha, muzzle);
     m_effects.drawThreats(m_sim->railLines(), m_sim->shells());
+    if (m_options.gadgets) m_gadgetView.update(*m_sim, alpha, dt);
 
     // Heavy things falling nearby: up to 0.6 degrees for 0.3 s, and only if you want it.
     m_shake = std::max(m_shake - dt / 0.3f, 0.0f);
@@ -445,6 +504,20 @@ void YardScene::updateHud(float dt) {
         }
         if (looked >= 0) s.labels[static_cast<size_t>(looked)].looked = true;
     }
+    if (m_options.gadgets) {
+        const Gadgets& g = m_sim->gadgets();
+        s.gadgets = true;
+        for (int i = 0; i < kGadgetCount; ++i) s.gadgetCounts[static_cast<size_t>(i)] = g.count(static_cast<Gadget>(i));
+        s.gadget = static_cast<int>(g.chosen());
+        s.gadgetAimed = g.aiming();
+        if (g.aiming()) {
+            s.gadgetDot = g.chosen() == Gadget::LimpetCharge;
+            const bool there = !s.gadgetDot || g.spot(m_sim->hands()).found;
+            s.doing = std::string(gadgetName(g.chosen())) + (!there ? ": nothing in reach to stick it to" : s.gadgetDot ? ": let go to stick it on, R to put it away" : ": let go to throw, R to put it away");
+        } else if (m_sim->hands().free) {
+            if (const auto thing = m_sim->distractions().inReach(motor.feet(), yawForward(m_sim->yaw()))) s.doing = *thing == BreakKind::Cable ? "E   Cut the cable" : "E   Tip the crate";
+        }
+    }
     s.showBoard = s.area == Area::Range;
     s.board = m_sim->board();
     s.showFps = m_showInfo;
@@ -466,6 +539,7 @@ void YardScene::render(Renderer& renderer, float alpha) {
     if (!menuOpen()) updateHud(dt);
     Scene::render(renderer, alpha);
     drawRobotModels(world(), renderer, alpha);
+    if (m_options.gadgets) m_gadgetView.drawFog(renderer);
 }
 
 // --- Screenshots ------------------------------------------------------------------------------
@@ -490,6 +564,12 @@ void YardScene::stage() {
         {{-4, 0, 45}, math::kPi - 0.45f, 0.22f, 0, false, false, {0, 0}, false}, // 14 the Gantry
         {{17.5f, 0, 43.6f}, math::kPi, -0.15f, 0, false, false, {0, 0}, false}, // 15 the guns
         {{-59.4f, 0, 5}, east, 0.0f, 0, true, false, {0, 0}, false},            // 16 back to a wall: the figure turns glassy
+        {{-23.2f, 0, -10.2f}, west - 0.12f, 0.02f, 0, false, false, {0, 0}, false},      // 17 about to throw a bell into the pen
+        {{-39.5f, 0, -7.4f}, west - 0.5f, 0.0f, 0, false, false, {0, 0}, false}, // 18 fog between you and the Drover
+        {{-22.2f, 0, -37.2f}, east, -0.38f, 0, false, false, {0, 0}, false},     // 19 a limpet on the still Drover
+        {{20.1f, 0, -27.9f}, -0.1f, -0.1f, 0, false, false, {0, 0}, false},      // 20 a crate to tip
+        {{-36.0f, 0, -13.0f}, west, 0.0f, 0, false, false, {0, 0}, false},       // 21 inside the fog
+        {{20.0f, 0, -19.2f}, west + 0.1f, 0.0f, 0, false, false, {0, 0}, false}, // 22 a cable to cut
     };
     const Stage& s = stages[std::clamp(m_options.shot, 1, static_cast<int>(std::size(stages))) - 1];
     play(m_sim->yard().areaAt(s.at));
@@ -503,6 +583,28 @@ void YardScene::stage() {
     m_input.aim = s.aim;
     m_input.fireHeld = m_input.firePressed = s.fire;
     m_input.selectWeapon = s.weapon;
+}
+
+// The gadgets' moments go on: one step at a time, so they are the same on a slow machine.
+void YardScene::stageStep() {
+    GadgetInput& g = m_sim->gadgetInput;
+    const int t = m_stageStep++;
+    if (t == 0) m_tuning.gadgets.limpetFuse = 60.0f; // it is still there however long the picture takes
+    if (m_options.shot == 17) {
+        if (t == 0) g.select = static_cast<int>(Gadget::DecoyBell);
+        g.held = t > 2;
+    } else if (m_options.shot == 18 && t == 0) {
+        m_sim->smoke().add({-44.5f, 0, -10.2f}, m_tuning.gadgets.fogWidth, m_tuning.gadgets.fogGrow, 60.0f);
+    } else if (m_options.shot == 19) {
+        if (t == 0) {
+            g.select = static_cast<int>(Gadget::LimpetCharge);
+            for (const auto& r : m_sim->robots())
+                if (r->kind() == RobotKind::Dummy) r->hold(-0.6f, 0.1f, false); // its nose stays towards you
+        }
+        g.held = t > 2 && t < 12;
+    } else if (m_options.shot == 21 && t == 0) {
+        m_sim->smoke().add(m_sim->motor().feet(), m_tuning.gadgets.fogWidth, m_tuning.gadgets.fogGrow, 60.0f);
+    }
 }
 
 // --- Self-test --------------------------------------------------------------------------------
@@ -535,6 +637,12 @@ void YardScene::selftestStep() {
     auto next = [&] {
         ++m_phase;
         m_phaseStart = m_step;
+    };
+    auto finish = [&] {
+        g_exitCode = m_failures ? 1 : 0;
+        SD_INFO("selftest: {}", m_failures ? "FAILED" : "all passed");
+        app().quit(g_exitCode);
+        m_phase = -1;
     };
     const vec3 feet = m_sim->motor().feet();
     switch (m_phase) {
@@ -661,12 +769,90 @@ void YardScene::selftestStep() {
         if (t == 90) {
             press(SDL_SCANCODE_W, false);
             check(m_sim->area() == Area::Show && m_sim->motor().feet().z > 46.0f, "walked up to the models");
-            g_exitCode = m_failures ? 1 : 0;
-            SD_INFO("selftest: {}", m_failures ? "FAILED" : "all passed");
-            app().quit(g_exitCode);
+            if (m_options.gadgets) {
+                play(Area::Pen);
+                next();
+            } else {
+                finish();
+            }
+        }
+        break;
+    case 6: { // --gadgets: into the pen with a bell and a fog pot
+        const Gadgets& g = m_sim->gadgets();
+        const auto left = [&g](Gadget kind) { return static_cast<float>(g.count(kind)); };
+        if (t == 0) {
+            m_sim->setLook(0.5f * math::kPi, 0.1f);
+            m_before = left(Gadget::DecoyBell);
+        }
+        if (t == 5) press(SDL_SCANCODE_4, true);
+        if (t == 20) {
+            check(g.aiming() && m_sim->stance().gunLowered, "holding 4 takes a bell in the hand");
+            press(SDL_SCANCODE_R, true);
+        }
+        if (t == 22) press(SDL_SCANCODE_R, false);
+        if (t == 30) press(SDL_SCANCODE_4, false);
+        if (t == 40) {
+            check(!g.aiming() && left(Gadget::DecoyBell) == m_before && g.things().empty(), "R puts it away");
+            press(SDL_SCANCODE_4, true);
+        }
+        if (t == 55) {
+            check(g.aiming(), "4 takes it out again");
+            m_paused = false;
+            press(SDL_SCANCODE_ESCAPE, true);
+        }
+        if (t == 65) press(SDL_SCANCODE_ESCAPE, false);
+        if (t == 70) press(SDL_SCANCODE_4, false);
+        if (t == 80) {
+            check(m_paused && !g.aiming() && left(Gadget::DecoyBell) == m_before && g.things().empty(), "so does the pause menu");
+            press(SDL_SCANCODE_4, true);
+        }
+        if (t == 90) press(SDL_SCANCODE_4, false);
+        if (t == 100) {
+            check(left(Gadget::DecoyBell) == m_before - 1.0f && g.things().size() == 1 && g.things().front().kind == Gadget::DecoyBell, "letting go of 4 throws it");
+            m_before = left(Gadget::FogPot);
+            press(SDL_SCANCODE_5, true);
+        }
+        if (t == 130) press(SDL_SCANCODE_5, false);
+        if (t == 330) {
+            check(left(Gadget::FogPot) == m_before - 1.0f && m_sim->smoke().clouds().size() == 1, "5 makes a cloud");
+            play(Area::Range);
+            m_sim->motor().teleport({-22.2f, 0, -37.2f});
+            m_sim->setLook(-0.5f * math::kPi, -0.38f);
             next();
         }
         break;
+    }
+    case 7: { // a charge on the still Drover
+        const Gadgets& g = m_sim->gadgets();
+        if (t == 0) m_before = static_cast<float>(g.count(Gadget::LimpetCharge));
+        if (t == 10) press(SDL_SCANCODE_6, true);
+        if (t == 25) press(SDL_SCANCODE_6, false);
+        if (t == 35) {
+            check(static_cast<float>(g.count(Gadget::LimpetCharge)) == m_before - 1.0f && g.things().size() == 1 && g.things().front().robot >= 0, "6 sticks a charge on the still Drover");
+            m_before = m_sim->board().damage;
+        }
+        if (t == 220) {
+            check(g.things().empty(), "which goes off");
+            play(Area::Arena);
+            m_sim->motor().teleport({21.0f, 0, -27.6f});
+            m_sim->setLook(0.0f, 0.0f);
+            next();
+        }
+        break;
+    }
+    case 8: { // a crate
+        const auto reach = [&] { return m_sim->distractions().inReach(feet, yawForward(m_sim->yaw())); };
+        if (t == 10) {
+            check(reach() == BreakKind::Crate, "a crate is in reach");
+            press(SDL_SCANCODE_E, true);
+        }
+        if (t == 12) press(SDL_SCANCODE_E, false);
+        if (t == 20) {
+            check(!reach(), "E tips it");
+            finish();
+        }
+        break;
+    }
     default: break;
     }
 }

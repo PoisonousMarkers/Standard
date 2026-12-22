@@ -111,6 +111,11 @@ void Robot::larkFlies(RobotContext& c, float dt, bool sees) {
         break;
     }
     case Pass::Warn: {
+        if (!sees && c.inSmoke(m_position, c.player.chest())) { // nothing to dive at
+            larkPass(Pass::Circle);
+            m_sinceDive = 0.0f;
+            break;
+        }
         // Stops, turns its nose to you and dips it.
         yaw = yawTo(m_lastSeen - m_position);
         pitch = -0.45f * math::saturate(m_passTime / 0.4f);

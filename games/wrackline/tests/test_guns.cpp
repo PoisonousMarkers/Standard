@@ -298,7 +298,7 @@ TEST_CASE("the same values survive a trip through the files") {
     a.robots.burstShots = 7;
     a.controls.invertY = true;
     Tuning b;
-    for (const char* f : {"movement", "weapons", "robots"}) CHECK(parseTuning(b, f, writeTuning(a, f)));
+    for (const char* f : {"movement", "weapons", "robots", "gadgets"}) CHECK(parseTuning(b, f, writeTuning(a, f)));
     CHECK(b.move.jogSpeed == 5.25f);
     CHECK(b.weapons[kBodkin] == a.weapons[kBodkin]);
     CHECK(b.robots.burstShots == 7);

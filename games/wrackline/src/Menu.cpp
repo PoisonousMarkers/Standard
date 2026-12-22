@@ -148,6 +148,12 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
     UiNode& list = right.add<UiNode>();
     list.setGap(7.0f);
     std::vector<Control> controls(std::begin(kControls), std::end(kControls));
+    if (m->actions.gadgets) {
+        // With the other things in your hands, before the two that are not about playing.
+        const Control more[] = {{"Throw or place", "Hold 4 5 6, let go", "Hold D-pad right"}, {"Pick a gadget", "4 5 6", "D-pad left"}, {"Cut, tip", "E", "Hold X"}};
+        controls.insert(controls.end() - 2, std::begin(more), std::end(more));
+        list.setGap(4.0f);
+    }
     if (m->actions.panel) controls.push_back({"Live sliders", "F1", ""});
     for (const Control& c : controls) {
         UiNode& row = list.add<UiNode>();

@@ -390,7 +390,7 @@ TEST_CASE("sim: the shipped numbers are the design's") {
     loaded.move.jogSpeed = 1.0f;
     loaded.weapons[0].damage = 1.0f;
     loaded.robots.droverCore = 1.0f;
-    for (const char* file : {"movement", "weapons", "robots"}) {
+    for (const char* file : {"movement", "weapons", "robots", "gadgets"}) {
         std::ifstream in(std::string(WL_DATA_DIR) + "/" + file + ".json");
         REQUIRE(in.good());
         std::stringstream text;

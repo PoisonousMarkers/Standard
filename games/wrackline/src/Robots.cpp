@@ -184,7 +184,7 @@ float Robot::exposure(RobotContext& c, float cone, float range) const {
     auto clear = [&](float height) {
         const vec3 to = c.player.feet + vec3(0.0f, height, 0.0f);
         const float length = glm::length(to - from);
-        return !c.physics->raycast(Ray{from, (to - from) / length}, length - 0.05f, kLayerWorld);
+        return !c.physics->raycast(Ray{from, (to - from) / length}, length - 0.05f, kLayerWorld) && !c.inSmoke(from, to);
     };
     const bool head = clear(c.player.height - 0.15f), middle = clear(c.player.height * 0.6f), low = clear(0.3f);
     if (!head && !middle) return 0.0f;
@@ -353,6 +353,7 @@ void Robot::step(RobotContext& c, float dt) {
     } else {
         stepMind(c, dt);
     }
+    m_attends = false;
 }
 
 void Robot::stepMind(RobotContext& c, float dt) {
