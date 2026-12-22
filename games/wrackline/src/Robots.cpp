@@ -6,6 +6,7 @@ namespace wl {
 namespace {
 const vec3 kAmber = color::hex(0xffa326), kWhite = color::hex(0xdbe9ff);
 const vec3 kShell = color::hex(0x5f6a63), kPlate = color::hex(0x8c8f86), kFrame = color::hex(0x3a3d3c), kRust = color::hex(0x7d4a33);
+constexpr float kDroverEye = 1.70f; // height of its eye lamp: where it sees from
 constexpr float kLampFade = 0.4f;
 
 float wrap(float a) {
@@ -131,10 +132,12 @@ void Robot::buildDrover(RobotContext& c) {
     piece(c, m_torso, core, Shape::Box, {0, 0.40f, 0.24f}, {0.50f, 0.50f, 0.07f}, kFrame);
     lamp(c, m_torso, vent, Shape::Box, {0, 0.40f, 0.29f}, {0.36f, 0.36f, 0.07f}, kAmber, 6.0f);
     for (int i = 0; i < 3; ++i) piece(c, m_torso, -1, Shape::Box, {0, 0.29f + 0.11f * static_cast<float>(i), 0.33f}, {0.38f, 0.03f, 0.02f}, kFrame);
-    // Head and eye lamp.
-    m_head = node(c, m_torso, {0, 0.72f, -0.02f}, "Head");
-    piece(c, m_head, core, Shape::Box, {0, 0.13f, 0}, {0.34f, 0.24f, 0.34f}, kShell);
-    m_eye = lamp(c, m_head, core, Shape::Box, {0, 0.14f, -0.18f}, {0.24f, 0.09f, 0.04f}, kAmber, 6.0f);
+    // No head: the eye lamp sits on the body and looks out through the chest plate, so it stays
+    // when the plate goes. It has no hit shape of its own, or it would be a hole in the plate.
+    m_eye = lamp(c, m_torso, -1, Shape::Box, {-0.17f, kDroverEye - 1.08f, -0.26f}, {0.18f, 0.08f, 0.13f}, kAmber, 6.0f);
+    // The lifting frame on top.
+    for (const float side : {-1.0f, 1.0f}) piece(c, m_torso, core, Shape::Box, {0.21f * side, 0.855f, 0.06f}, {0.09f, 0.33f, 0.10f}, kFrame);
+    piece(c, m_torso, -1, Shape::Box, {0, 0.94f, 0.06f}, {0.36f, 0.04f, 0.04f}, kFrame);
     // Gun arm.
     m_gun = node(c, m_torso, {0.46f, 0.52f, 0}, "Gun arm");
     piece(c, m_gun, m_gunPart, Shape::Box, {0, 0, -0.16f}, {0.19f, 0.21f, 0.52f}, kRust);
@@ -171,8 +174,11 @@ void Robot::buildLark(RobotContext& c) {
     m_torso = node(c, m_root, vec3(0.0f), "Body");
     piece(c, m_torso, core, Shape::Ball, {0, 0, -0.05f}, {0.42f, 0.34f, 0.62f}, kShell);
     m_eye = lamp(c, m_torso, core, Shape::Ball, {0, -0.05f, -0.34f}, {0.16f, 0.12f, 0.10f}, kAmber, 6.0f);
-    piece(c, m_torso, core, Shape::Box, {0, 0.02f, 0.36f}, {0.07f, 0.07f, 0.32f}, kFrame);
-    lamp(c, m_torso, tail, Shape::Ball, {0, 0.02f, 0.58f}, vec3(0.20f), kAmber, 6.0f);
+    // The sensor tail: a jointed arm hanging underneath, amber at the tip.
+    m_tail = node(c, m_torso, {0, -0.15f, 0}, "Tail");
+    piece(c, m_tail, core, Shape::Box, {0, -0.09f, 0.05f}, {0.07f, 0.22f, 0.07f}, kFrame, turnX(-0.5f));
+    piece(c, m_tail, core, Shape::Box, {0, -0.25f, 0.05f}, {0.06f, 0.20f, 0.06f}, kFrame, turnX(0.5f));
+    lamp(c, m_tail, tail, Shape::Ball, {0, -0.42f, 0}, vec3(0.20f), kAmber, 6.0f);
     // The ring: eight blocks and a spinning blade.
     for (int i = 0; i < 8; ++i) {
         const float a = math::kTau * static_cast<float>(i) / 8.0f;
@@ -273,7 +279,7 @@ vec3 Robot::facing() const { return yawForward(m_yaw + m_torsoYaw); }
 
 vec3 Robot::eye() const {
     if (m_kind == RobotKind::Lark) return m_position;
-    return m_position + vec3(0.0f, m_kind == RobotKind::Picker ? 0.7f : 1.95f, 0.0f);
+    return m_position + vec3(0.0f, m_kind == RobotKind::Picker ? 0.7f : kDroverEye, 0.0f);
 }
 
 float Robot::exposure(RobotContext& c, float cone, float range) const {
@@ -330,7 +336,7 @@ vec3 Robot::fightingSpot(RobotContext& c) {
         if (!on) continue;
         p = *on;
         const float d = flatDistance(p, c.player.feet), walk = flatDistance(p, m_position);
-        const vec3 from = p + vec3(0, 1.95f, 0), to = c.player.chest();
+        const vec3 from = p + vec3(0, kDroverEye, 0), to = c.player.chest();
         const float length = glm::length(to - from);
         const bool sees = !c.physics->raycast(Ray{from, (to - from) / std::max(length, 0.01f)}, length, kLayerWorld);
         float score = sees ? 6.0f : 0.0f;
@@ -736,8 +742,6 @@ void Robot::stepDrover(RobotContext& c, float dt) {
     if (m_disarmed) gunPitch = -1.45f; // hangs
     m_gunPitch = math::damp(m_gunPitch, gunPitch, m_disarmed ? 5.0f : 9.0f, dt);
     w.get<Transform>(m_gun).rotation = turnX(m_gunPitch);
-    if (m_mood == Mood::Working) w.get<Transform>(m_head).rotation = turnY(0.35f * std::sin(m_clock * 0.7f));
-    else w.get<Transform>(m_head).rotation = quat(1, 0, 0, 0);
 }
 
 void Robot::stepLark(RobotContext& c, float dt) {
@@ -810,7 +814,9 @@ void Robot::stepLark(RobotContext& c, float dt) {
     root.position = m_position;
     root.rotation = turnY(m_yaw);
     const vec3 local = glm::inverse(turnY(m_yaw)) * m_velocity;
-    w.get<Transform>(m_torso).rotation = turnX(math::clamp(local.z * 0.05f, -0.4f, 0.4f)) * glm::angleAxis(math::clamp(-local.x * 0.05f, -0.4f, 0.4f), vec3(0, 0, 1));
+    const quat tilt = turnX(math::clamp(local.z * 0.05f, -0.4f, 0.4f)) * glm::angleAxis(math::clamp(-local.x * 0.05f, -0.4f, 0.4f), vec3(0, 0, 1));
+    w.get<Transform>(m_torso).rotation = tilt;
+    w.get<Transform>(m_tail).rotation = glm::inverse(tilt); // hangs straight down
     Transform& fan = w.get<Transform>(m_fan);
     fan.rotation = glm::normalize(fan.rotation * turnY(m_fanSpeed * dt));
 }

@@ -98,7 +98,7 @@ struct RobotTuning {
     float aimLead = 0.0f;          // 0 aims where you were; 1 also adds the way you were moving
     float robotSpread = 0.6f;      // degrees
     float curiousTime = 8.0f, loseSightTime = 6.0f, searchTime = 20.0f;
-    float chargeSpeed = 4.6f, chargeDamage = 30.0f;
+    float chargeSpeed = 4.6f, chargeDamage = 25.0f;
     float droverCore = 240, chestPlate = 90, shoulderPlate = 60, thighPlate = 60, gunArm = 110, knee = 130;
     float kneeSpeed = 0.4f;
     // Lark

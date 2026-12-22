@@ -143,7 +143,7 @@ private:
     std::vector<vec3> m_route;
     Body m_body;
     std::vector<Piece> m_pieces;
-    Entity m_root = kNullEntity, m_torso = kNullEntity, m_head = kNullEntity, m_gun = kNullEntity, m_legL = kNullEntity,
+    Entity m_root = kNullEntity, m_torso = kNullEntity, m_tail = kNullEntity, m_gun = kNullEntity, m_legL = kNullEntity,
            m_legR = kNullEntity, m_hull = kNullEntity, m_fan = kNullEntity, m_eye = kNullEntity, m_cargo = kNullEntity;
     int m_gunPart = -1, m_kneeL = -1, m_kneeR = -1, m_fanPart = -1, m_legPart = -1, m_chestPart = -1;
 

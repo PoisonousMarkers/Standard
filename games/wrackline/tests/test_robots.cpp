@@ -242,7 +242,13 @@ TEST_CASE("what is drawn is what a bullet hits") {
     };
     CHECK(look({-24, 1.45f, -34}, {-30, 1.45f, -34}) == "chest plate");
     CHECK(look({-36, 1.48f, -34}, {-30, 1.48f, -34}) == "vent");
-    CHECK(look({-24, 1.95f, -34}, {-30, 1.95f, -34}) == "body"); // the head
+    // The eye looks out through the chest plate, which still stops a bullet there.
+    const vec3 eye(-30, 1.70f, -34.17f), before = eye + vec3(6, 0, 0);
+    CHECK(look(before, eye) == "chest plate");
+    f.hit(d, "chest plate", 100);
+    f.physics.step(kDt);
+    CHECK(look(before, eye) == "body");
+    CHECK(look({-24, 1.95f, -34.21f}, {-30, 1.95f, -34.21f}) == "body"); // the frame on top
     CHECK(look({-24, 0.48f, -34.21f}, {-30, 0.48f, -34.21f}) == "left knee");
     CHECK(look({-24, 2.6f, -34}, {-30, 2.6f, -34}) == "nothing");
 }
@@ -273,7 +279,7 @@ TEST_CASE("a Drover without its gun arm charges") {
     const float reached = f.until([&] { return f.hurt > 0.0f; }, 10.0f);
     MESSAGE("struck after " << reached << " s");
     CHECK(reached > 2.0f);
-    CHECK(f.hurt == doctest::Approx(30.0f));
+    CHECK(f.hurt == doctest::Approx(25.0f));
     CHECK(f.shots.size() == fired);
 }
 
