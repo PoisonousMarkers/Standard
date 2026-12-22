@@ -1,4 +1,5 @@
 #include "YardScene.h"
+#include "SessionLog.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_iostream.h>
@@ -127,7 +128,10 @@ void YardScene::buildMenus() {
     MenuActions a;
     a.resume = [this] { closeMenus(); };
     a.restart = [this] { play(m_sim->area()); };
-    a.quit = [this] { app().quit(); };
+    a.quit = [this] {
+        SessionLog::reason("Quit in the menu");
+        app().quit();
+    };
     a.toMenu = [this] { openMenu(true); };
     a.go = [this](Area area) { play(area); };
     a.sensitivity = [this](float v) { m_tuning.controls.sensitivity = v; };
@@ -240,7 +244,7 @@ void YardScene::gather() {
 
     m_input.jumpHeld = in.held(SDL_SCANCODE_SPACE) || in.held(SDL_GAMEPAD_BUTTON_SOUTH);
     m_input.jumpPressed |= tapped(SDL_SCANCODE_SPACE) || tapped(SDL_GAMEPAD_BUTTON_SOUTH);
-    m_input.sidestepPressed |= tapped(SDL_SCANCODE_LALT) || tapped(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+    m_input.rollPressed |= tapped(SDL_SCANCODE_LALT) || tapped(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
     const bool crouch = in.held(SDL_SCANCODE_LCTRL) || in.held(SDL_SCANCODE_C) || in.held(SDL_GAMEPAD_BUTTON_EAST);
     m_input.crouchHeld = crouch;
     m_input.holdToCrouch = c.crouchHold;
@@ -258,6 +262,7 @@ void YardScene::gather() {
     m_input.fireHeld = fire;
     m_input.firePressed |= (fire && !m_fireWas) || (m_fireReady && tapped(MouseButton::Left));
     m_fireWas = fire;
+    m_input.healPressed |= tapped(SDL_SCANCODE_H) || tapped(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
     m_input.reloadPressed |= tapped(SDL_SCANCODE_R) || in.released(SDL_GAMEPAD_BUTTON_WEST);
     for (int i = 0; i < kWeaponCount; ++i)
         if (tapped(static_cast<Key>(SDL_SCANCODE_1 + i))) m_input.selectWeapon = i;
@@ -282,9 +287,11 @@ void YardScene::fixedUpdate(float dt) {
     if (m_options.selftest) selftestStep();
     m_sim->step(m_input, dt);
     if (m_options.shot <= 0)
-        m_input.jumpPressed = m_input.crouchPressed = m_input.sidestepPressed = m_input.firePressed = m_input.reloadPressed = false;
+        m_input.jumpPressed = m_input.crouchPressed = m_input.rollPressed = m_input.firePressed = m_input.reloadPressed = false;
+    m_input.healPressed = false;
     m_input.selectWeapon = -1;
     m_input.cycleWeapon = 0;
+    if (!m_sim->notice.empty()) m_notice = std::exchange(m_sim->notice, std::string());
     m_shown.insert(m_shown.end(), m_sim->fx.begin(), m_sim->fx.end());
     m_marks.insert(m_marks.end(), m_sim->marks.begin(), m_sim->marks.end());
     m_sim->fx.clear();
@@ -346,12 +353,15 @@ void YardScene::draw(float alpha, float dt) {
     p.pitch = m_sim->pitch();
     p.state = motor.state();
     p.sprinting = motor.sprinting();
-    p.gunLowered = motor.gunLowered();
+    p.gunLowered = motor.gunLowered() || m_sim->bandaging();
     p.alive = m_sim->alive();
     p.crouch = motor.crouchBlend(alpha);
     p.aim = m_sim->aimBlend(alpha);
     p.stride = motor.stridePhase(alpha);
     p.climb = motor.climbProgress(alpha);
+    p.roll = motor.rollProgress(alpha);
+    p.rollDirection = motor.rollDirection();
+    p.bandage = m_sim->bandageProgress();
     p.reload = guns.reloadProgress();
     p.swap = guns.swapProgress();
     p.kick = guns.kick(alpha / 60.0f);
@@ -398,7 +408,7 @@ void YardScene::updateHud(float dt) {
     HudState s;
     s.screen = {static_cast<float>(window.width()), static_cast<float>(window.height())};
     const Sim::Aim aim = m_sim->aim();
-    s.showAim = m_sim->alive() && !motor.gunLowered();
+    s.showAim = !m_sim->stance().gunLowered;
     s.spreadPixels = std::tan(math::radians(m_sim->spread())) / std::tan(0.5f * camera.fovY) * 0.5f * s.screen.y;
     s.aimBlend = guns.aimBlend();
     s.onRobot = aim.onRobot;
@@ -410,7 +420,9 @@ void YardScene::updateHud(float dt) {
     s.reload = guns.reloadProgress();
     s.swap = guns.swapProgress();
     s.health = m_sim->health();
-    s.maxHealth = m_tuning.robots.playerHealth;
+    s.maxHealth = m_tuning.health.health;
+    s.bandages = m_sim->bandages();
+    s.bandage = m_sim->bandageProgress();
     s.stamina = motor.stamina();
     s.maxStamina = m_tuning.move.staminaMax;
     s.exhausted = motor.exhausted();
@@ -448,7 +460,7 @@ void YardScene::render(Renderer& renderer, float alpha) {
 // --- Screenshots ------------------------------------------------------------------------------
 
 void YardScene::stage() {
-    struct Stage { vec3 at; float yaw, pitch; int weapon; bool aim, fire; vec2 move; bool sprint; };
+    struct Stage { vec3 at; float yaw, pitch; int weapon; bool aim, fire; vec2 move; bool sprint, roll = false, bandage = false; };
     const float east = -0.5f * math::kPi, west = 0.5f * math::kPi;
     const Stage stages[] = {
         {{-54, 0, 17}, east, -0.05f, 0, false, false, {0, 1}, true},          // 1 running the course
@@ -458,6 +470,8 @@ void YardScene::stage() {
         {{34, 0, 19}, east, -0.12f, 0, false, false, {0, 1}, false},          // 5 wading in
         {{-2, 3, 29}, west, -0.1f, 0, false, false, {0, 0}, false},           // 6 on the blocks, second leg
         {{-24.5f, 0, -36.8f}, east, 0.02f, 1, false, false, {0, 0}, false},   // 7 the still Drover, close
+        {{-20, 0, 9}, east, -0.1f, 0, false, false, {0, 1}, false, true},     // 8 rolling, over and over
+        {{-18, 0, -12}, west + 0.5f, -0.1f, 0, false, false, {0, 0}, false, false, true}, // 9 using a bandage
     };
     const Stage& s = stages[std::clamp(m_options.shot, 1, static_cast<int>(std::size(stages))) - 1];
     play(m_sim->yard().areaAt(s.at));
@@ -465,6 +479,9 @@ void YardScene::stage() {
     m_sim->setLook(s.yaw, s.pitch);
     m_input.move = s.move;
     m_input.sprint = s.sprint;
+    m_input.rollPressed = s.roll;
+    m_input.healPressed = s.bandage;
+    if (s.bandage) m_sim->setHealth(35.0f);
     m_input.aim = s.aim;
     m_input.fireHeld = m_input.firePressed = s.fire;
     m_input.selectWeapon = s.weapon;
@@ -558,12 +575,30 @@ void YardScene::selftestStep() {
         if (t == 240) {
             press(SDL_SCANCODE_W, false);
             press(SDL_SCANCODE_LSHIFT, false);
+            play(Area::Water);
+            m_seen = 0;
+            next();
+        }
+        break;
+    case 2: // beside the tank: a roll, then a bandage
+        if (t == 5) press(SDL_SCANCODE_LALT, true);
+        if (t == 7) press(SDL_SCANCODE_LALT, false);
+        if (t < 60) m_seen |= 1u << static_cast<u32>(m_sim->motor().state());
+        if (t == 60) {
+            check((m_seen & (1u << static_cast<u32>(MoveState::Roll))) != 0, "Alt rolls");
+            m_sim->setHealth(50.0f);
+            press(SDL_SCANCODE_H, true);
+        }
+        if (t == 62) press(SDL_SCANCODE_H, false);
+        if (t == 70) check(m_sim->bandaging(), "H uses a bandage");
+        if (t == 260) {
+            check(std::abs(m_sim->health() - 90.0f) < 0.1f, "which gives 40 health");
             play(Area::Pen);
             m_seen = 0;
             next();
         }
         break;
-    case 2: // the pen: a shot in the air wakes the Drover
+    case 3: // the pen: a shot in the air wakes the Drover
         if (t == 5) click(SDL_BUTTON_LEFT, true);
         if (t == 9) click(SDL_BUTTON_LEFT, false);
         if (t == 40) {
@@ -579,7 +614,7 @@ void YardScene::selftestStep() {
             next();
         }
         break;
-    case 3: // the arena and the tank run for a while
+    case 4: // the arena and the tank run for a while
         if (t == 0) {
             int count = 0;
             for (const auto& r : m_sim->robots()) count += r->dead() ? 0 : 1;

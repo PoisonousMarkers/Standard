@@ -97,6 +97,7 @@ struct PlayerModel::Impl {
         vec3 at{0.0f}, size{1.0f};
         quat turn{1.0f, 0.0f, 0.0f, 0.0f};
         int magazineOf = -1; // shown with this gun only
+        bool bandage = false; // shown while using one
     };
     World* world = nullptr;
     std::vector<Piece> pieces;
@@ -104,7 +105,7 @@ struct PlayerModel::Impl {
 
     // Eased between frames.
     float hips = 0.0f, chest = 0.0f, speed = 0.0f, forwardSpeed = 0.0f, sideSpeed = 0.0f;
-    float sprint = 0.0f, air = 0.0f, slide = 0.0f, climb = 0.0f, dodge = 0.0f, swim = 0.0f, stowed = 0.0f, down = 0.0f, still = 1.0f;
+    float sprint = 0.0f, air = 0.0f, slide = 0.0f, climb = 0.0f, roll = 0.0f, bandage = 0.0f, swim = 0.0f, stowed = 0.0f, down = 0.0f, still = 1.0f;
     float clock = 0.0f, rise = 0.0f;
 
     void part(const Art& art, Joint j, const MeshRef& mesh, const vec3& at, const vec3& size, const vec3& colour, const quat& turn = quat(1, 0, 0, 0),
@@ -123,7 +124,7 @@ struct PlayerModel::Impl {
             }
             world->add<MeshRenderer>(e, mesh, m);
         }
-        pieces.push_back({e, j, at, size, turn, magazineOf});
+        pieces.push_back({e, j, at, size, turn, magazineOf, false});
     }
 };
 
@@ -205,6 +206,12 @@ void PlayerModel::build(World& world, const Art& art) {
     add(kMagazine, box, {0, -0.03f, 0}, {0.032f, 0.17f, 0.07f}, kSteel * 0.7f, rx(0.12f), 0.6f, 0.0f, kHalyard);
     add(kMagazine, tube, {0, 0, 0}, {0.032f, 0.085f, 0.032f}, kPack, along, 0.0f, 0.0f, kScupper);
     add(kMagazine, box, {0, 0, 0}, {0.022f, 0.10f, 0.038f}, kSteel * 0.7f, rx(-0.2f), 0.6f, 0.0f, kBodkin);
+    // Using a bandage: the roll in one hand, the turns of cloth on the other arm.
+    const vec3 cloth = color::hex(0xe9e4d4);
+    add(kHandR, tube, {0, -0.10f, -0.02f}, {0.075f, 0.07f, 0.075f}, cloth, rz(0.5f * math::kPi));
+    b.pieces.back().bandage = true;
+    add(kForeL, box, {0, -0.02f, 0}, {0.10f, 0.15f, 0.11f}, cloth);
+    b.pieces.back().bandage = true;
 }
 
 void PlayerModel::setVisible(bool visible) {
@@ -233,13 +240,18 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     ease(b.air, st == MoveState::Air ? 1.0f : 0.0f, 14.0f);
     ease(b.slide, st == MoveState::Slide ? 1.0f : 0.0f, 16.0f);
     ease(b.climb, st == MoveState::Climb ? 1.0f : 0.0f, 20.0f);
-    ease(b.dodge, st == MoveState::Sidestep ? 1.0f : 0.0f, 22.0f);
+    ease(b.roll, st == MoveState::Roll ? 1.0f : 0.0f, 22.0f);
+    ease(b.bandage, p.bandage < 1.0f && p.alive ? 1.0f : 0.0f, 12.0f);
     ease(b.swim, st == MoveState::Swim ? 1.0f : 0.0f, 8.0f);
     ease(b.stowed, p.gunLowered || !p.alive ? 1.0f : 0.0f, 14.0f);
     ease(b.down, p.alive ? 0.0f : 1.0f, 7.0f);
     ease(b.still, speed < 0.35f && st == MoveState::Ground ? 1.0f : 0.0f, 10.0f);
     ease(b.rise, p.velocity.y, 12.0f);
     b.clock += dt;
+    // A roll: into a ball, once round, out of it again.
+    const bool rolling = st == MoveState::Roll;
+    const float tuck = rolling ? bump(p.roll, 0.0f, 0.20f, 0.72f, 1.0f) : 0.0f;
+    const bool backwards = rolling && glm::dot(p.rollDirection, lookF) < -0.35f;
 
     // Hips turn toward the way you walk, up to a point; walking back they turn the other way.
     float hipsTo = p.yaw;
@@ -249,13 +261,17 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         hipsTo += math::clamp(travel, -0.85f, 0.85f);
     }
     if (st == MoveState::Slide) hipsTo = std::atan2(-p.slideDirection.x, -p.slideDirection.z);
+    if (rolling) {
+        const vec3 front = backwards ? -p.rollDirection : p.rollDirection;
+        hipsTo = std::atan2(-front.x, -front.z);
+    }
     if (b.fresh) b.hips = hipsTo;
-    b.hips = wrap(b.hips + wrap(hipsTo - b.hips) * (1.0f - std::exp(-11.0f * dt)));
+    b.hips = wrap(b.hips + wrap(hipsTo - b.hips) * (1.0f - std::exp((rolling ? -28.0f : -11.0f) * dt)));
     b.fresh = false;
 
     const float land = 1.0f - std::max({b.air, b.slide, b.climb, b.swim, b.down});
     const float ground = math::saturate(land);
-    const float walk = ground * math::saturate(b.speed / 1.2f) * (1.0f - b.dodge);
+    const float walk = ground * math::saturate(b.speed / 1.2f) * (1.0f - b.roll);
     const vec3 along = speed > 0.2f ? flat / speed : yawForward(b.hips);
     const float strideLength = 0.55f + 0.18f * b.speed; // as in PlayerMotor
     const float phase = p.stride / math::kTau;          // 0..1, two steps
@@ -266,12 +282,13 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     // --- Pelvis ---
     float height = math::lerp(kPelvis, 0.49f, p.crouch);
     const float bounce = std::cos(phase * 2.0f * math::kTau);
-    height += walk * (-0.025f - 0.012f * b.speed / 4.4f + bounce * (0.012f + 0.006f * b.speed / 4.4f)) - 0.05f * b.dodge;
+    height += walk * (-0.025f - 0.012f * b.speed / 4.4f + bounce * (0.012f + 0.006f * b.speed / 4.4f));
     height += b.still * ground * 0.004f * std::sin(b.clock * 1.9f);
     height = math::lerp(height, 0.30f, b.slide);
     height = math::lerp(height, 0.92f, b.climb);
     height = math::lerp(height, 1.02f, b.swim);
     height = math::lerp(height, 0.16f, b.down);
+    height = math::lerp(height, 0.30f, tuck);
     const float leanForward = walk * (0.02f * b.forwardSpeed) + 0.16f * b.sprint + 0.16f * p.crouch * ground; // radians
     const float leanSide = walk * (-0.022f * b.sideSpeed);
     Frame& pelvis = j[kPelvisJ];
@@ -280,6 +297,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     pelvis.turn = glm::slerp(pelvis.turn, ry(b.hips) * rx(0.75f), b.slide);
     pelvis.turn = glm::slerp(pelvis.turn, lookTurn * rx(-1.05f), b.swim);
     pelvis.turn = glm::slerp(pelvis.turn, ry(b.hips) * rx(1.45f), b.down);
+    pelvis.turn = glm::slerp(pelvis.turn, ry(b.hips) * rx(0.15f), tuck);
 
     // --- Chest and head ---
     const float pitchShare = 0.45f * p.pitch * (1.0f - std::max({b.swim, b.climb, b.down}));
@@ -291,11 +309,11 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     chestTurn = glm::slerp(chestTurn, lookTurn * rx(-1.05f), b.swim);
     chestTurn = glm::slerp(chestTurn, lookTurn * rx(-0.25f), b.climb);
     chestTurn = glm::slerp(chestTurn, ry(b.hips) * rx(1.5f), b.down);
-    if (b.dodge > 0.0f) chestTurn = lookTurn * rz(-0.25f * b.dodge * math::clamp(across / 5.0f, -1.0f, 1.0f)) * rx(-0.25f * b.dodge) * glm::inverse(lookTurn) * chestTurn;
+    chestTurn = glm::slerp(chestTurn, ry(b.hips) * rx(-0.95f), tuck); // curled over the knees
     Frame& chest = j[kChestJ];
     chest.at = pelvis.at + pelvis.turn * vec3(0, 0.16f, 0) + chestTurn * vec3(0, kToShoulder - 0.16f, 0);
     const quat upperFree = ry(p.yaw - p.side * 0.18f + sway) * rx(-leanForward + pitchShare) * rz(leanSide);
-    chest.turn = glm::slerp(upperFree, chestTurn, std::max({b.slide * 0.55f, b.swim, b.climb, b.down}));
+    chest.turn = glm::slerp(upperFree, chestTurn, std::max({b.slide * 0.55f, b.swim, b.climb, b.down, tuck}));
 
     Frame& head = j[kHeadJ];
     head.at = chest.point({0, 0.095f, -0.015f});
@@ -303,6 +321,8 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     quat headTurn = ry(p.yaw) * rx(math::clamp(p.pitch, -0.9f, 0.9f) * 0.85f) * rz(-0.16f * cheek * p.side);
     headTurn = glm::slerp(headTurn, chest.turn * rx(0.9f), b.swim);
     headTurn = glm::slerp(headTurn, chest.turn, b.down);
+    headTurn = glm::slerp(headTurn, chest.turn * rx(-0.75f), tuck);
+    headTurn = glm::slerp(headTurn, ry(p.yaw) * rx(-0.45f), 0.8f * b.bandage); // looking at the arm
     head.turn = headTurn;
     head.at += head.turn * vec3(0.045f * p.side, -0.03f, -0.03f) * cheek;
 
@@ -349,11 +369,10 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         const vec3 climbFoot = p.feet + lookR * (out * 0.13f) + lookF * (0.04f + 0.22f * up) + vec3(0, kAnkle + 0.42f * up - 0.05f * (1.0f - up), 0);
         foot = math::lerp(foot, climbFoot, b.climb);
         toe = math::lerp(toe, 0.35f, b.climb);
-        // Sidestep: wide and low, pushing off.
-        const float reachOut = (out * across > 0.0f ? 0.42f : 0.36f);
-        const vec3 dodgeFoot = p.feet + lookR * (out * reachOut * math::saturate(std::abs(across) / 3.0f)) + lookR * (out * 0.09f) +
-                               along * (0.30f * (ahead1 > 0.0f ? 1.0f : -1.0f) * math::saturate(std::abs(ahead) / 3.0f)) + vec3(0, kAnkle, 0);
-        foot = math::lerp(foot, dodgeFoot, b.dodge);
+        // Rolling: heels to the seat, knees to the chest.
+        foot = math::lerp(foot, pelvis.at + hipsF * 0.20f + hipsR * (out * 0.10f) + vec3(0, -0.17f, 0), tuck);
+        knee = math::lerp(knee, hipsF + vec3(0, 0.9f, 0) + hipsR * (out * 0.25f), tuck);
+        toe = math::lerp(toe, 0.5f, tuck);
         // Swimming: a slow kick behind.
         const float kick = std::sin(b.clock * (3.0f + 2.0f * b.speed) + (s ? math::kPi : 0.0f));
         foot = math::lerp(foot, pelvis.point({out * 0.12f, -0.78f, 0.05f + 0.20f * kick}), b.swim);
@@ -367,7 +386,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         Frame& f = j[s ? kFootR : kFootL];
         f.at = leg.end;
         f.turn = ry(b.hips - out * 0.12f * (1.0f - walk)) * rx(-toe);
-        f.at.y += 0.10f * std::max(toe, 0.0f) * (1.0f - std::max({b.air, b.swim, b.slide, b.climb})); // on the toes: heel and ankle rise
+        f.at.y += 0.10f * std::max(toe, 0.0f) * (1.0f - std::max({b.air, b.swim, b.slide, b.climb, tuck})); // on the toes: heel and ankle rise
         if (b.swim > 0.0f) f.turn = glm::slerp(f.turn, pelvis.turn * rx(-0.9f), b.swim);
     }
 
@@ -386,7 +405,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     const Frame lowered{chest.point({0.13f * p.side + 0.02f * pump, -0.10f - 0.02f * std::abs(pump), -0.16f}), chest.turn * ry(0.95f * p.side) * rx(-0.55f)};
     const Frame tilted{ready.at - math::kUp * 0.035f + yawForward(p.yaw) * 0.02f, ready.turn * rx(0.22f) * rz(-0.55f * p.side)};
     Frame inHands = Frame::mix(ready, tilted, reloadTilt);
-    inHands = Frame::mix(inHands, lowered, smooth(b.sprint) * (1.0f - reloadTilt));
+    inHands = Frame::mix(inHands, lowered, std::max(smooth(b.sprint) * (1.0f - reloadTilt), tuck));
     // Kick: straight back, muzzle a touch up.
     inHands.at -= p.gun.direction * (0.04f * p.kick);
     inHands.turn = inHands.turn * rx(0.035f * p.kick);
@@ -441,6 +460,13 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         const float stroke = b.clock * (1.6f + 1.4f * b.speed), open = 0.5f - 0.5f * std::cos(stroke);
         hand = math::lerp(hand, chest.point({out * (0.10f + 0.42f * open), 0.42f - 0.36f * open, -0.16f}), b.swim);
         hand = math::lerp(hand, chest.point({out * 0.48f, -0.30f, 0.02f}), b.down);
+        // Bandaging: the left arm held out in front, the right hand going round it.
+        if (b.bandage > 0.0f) {
+            const float round = b.clock * 9.0f;
+            const vec3 held = chest.point({0.02f, -0.24f, -0.36f});
+            const vec3 wrapping = s == 0 ? held : j[kForeL].at + chest.turn * vec3(0.05f, 0.0f, 0.0f) + chest.turn * vec3(0.02f, 0.11f * std::sin(round), 0.11f * std::cos(round));
+            hand = math::lerp(hand, wrapping, smooth(b.bandage));
+        }
 
         const vec3 elbow = chest.turn * vec3(out * 0.55f, -1.0f, 0.35f);
         const Bend arm = reach(shoulder, hand, elbow, kUpperArm, kForearm);
@@ -456,6 +482,26 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         magazine.at = hand.at + gun.turn * vec3(0, 0.05f, 0);
     }
 
+    // --- Once round ---
+    // The whole tucked figure turns about its middle, and is set on the ground by its lowest point.
+    if (rolling) {
+        const float turned = math::kTau * smooth((p.roll - 0.05f) / 0.83f);
+        const quat over = glm::angleAxis(turned, safeNormal(glm::cross(math::kUp, p.rollDirection), vec3(1, 0, 0)));
+        const vec3 centre = p.feet + vec3(0, 0.42f, 0);
+        for (Frame& f : j) f = {centre + over * (f.at - centre), glm::normalize(over * f.turn)};
+        float lowest = 1e9f;
+        auto under = [&](const vec3& at, float radius) { lowest = std::min(lowest, at.y - radius); };
+        under(j[kHeadJ].point({0, 0.14f, 0.0f}), 0.14f);
+        under(j[kChestJ].point({0, -0.02f, 0.24f}), 0.07f);
+        under(j[kChestJ].point({0, -0.33f, 0.24f}), 0.07f);
+        under(j[kPelvisJ].at, 0.10f);
+        for (const Joint k : {kFootL, kFootR}) under(j[k].at, kAnkle);
+        for (const Joint k : {kShinL, kShinR}) under(j[k].point({0, 0.5f * kShin, 0}), 0.07f);
+        const float up = p.feet.y - lowest;
+        for (Frame& f : j) f.at.y += up > 0.0f ? up : up * tuck;
+        m_muzzle = j[static_cast<size_t>(kGun0 + held)].point({0.0f, 0.0f, -gunLength(held)});
+    }
+
     // --- Place the pieces ---
     // Close to the camera the figure turns glassy, then goes.
     const float fade = p.fadeDistance > 0.0f ? math::saturate((p.cameraDistance - 0.45f * p.fadeDistance) / (0.55f * p.fadeDistance)) : 1.0f;
@@ -468,7 +514,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         t.scale = piece.size;
         if (auto* mr = world.tryGet<MeshRenderer>(piece.entity)) {
             const bool shell = piece.magazineOf == kScupper && withMagazine <= 0.0f; // shells only show in the hand
-            mr->visible = shown && !shell && (piece.magazineOf < 0 || piece.magazineOf == held);
+            mr->visible = shown && !shell && (!piece.bandage || b.bandage > 0.5f) && (piece.magazineOf < 0 || piece.magazineOf == held);
             mr->material.color.a = fade;
         }
     }

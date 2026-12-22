@@ -64,6 +64,12 @@ public:
 
     float health() const { return m_health; }
     bool alive() const { return m_health > 0.0f; }
+    void setHealth(float health) { m_health = health; } // tests and staged screenshots
+    // Health only comes back from bandages: found in the yard, used with both hands.
+    int bandages() const { return m_bandages; }
+    bool bandaging() const { return m_bandageTime >= 0.0f; }
+    float bandageProgress() const { return bandaging() ? math::saturate(m_bandageTime / std::max(m_t.health.bandageTime, 0.1f)) : 1.0f; } // 1 when not using one
+    bool bandageAt(size_t spot) const { return m_pickups[spot].away <= 0.0f; } // lying there, see Yard::bandageSpots
     Area area() const { return m_area; }
     const std::vector<std::unique_ptr<Robot>>& robots() const { return m_robots; }
     const std::vector<Bullet>& bullets() const { return m_bullets; }
@@ -76,8 +82,14 @@ public:
     // Since the last call; the caller empties them.
     std::vector<FxEvent> fx;
     std::vector<Mark> marks;
+    std::string notice; // one line for the screen
 
 private:
+    struct Pickup {
+        vec3 at{0.0f};
+        float away = 0.0f; // seconds until it is back
+        std::vector<Entity> pieces;
+    };
     void spawnArea(Area a);
     void clearRobots(const std::function<bool(const Robot&)>& which);
     Robot& spawn(Area area, RobotKind kind, const vec3& at, float yaw, const Zone& home, std::vector<vec3> route = {});
@@ -85,6 +97,9 @@ private:
     void stepBullets(float dt);
     void hurt(float damage, const vec3& from);
     void rules(float dt); // things that come back
+    void buildPickups(const Art& art);
+    void stepPickups(float dt);
+    void stepBandage(PlayerInput& in, float dt); // takes away what busy hands can't do
     Robot* find(int id);
     void refreshContext();
     void emit(Fx type, const vec3& at, const vec3& normal = vec3(0, 1, 0), int value = 0, float strength = 1.0f);
@@ -109,9 +124,11 @@ private:
     Entity m_playerEntity = kNullEntity;
     Area m_area = Area::Course;
     float m_aimBefore = 0.0f;
-    float m_yaw = 0.0f, m_pitch = 0.0f, m_health = 100.0f, m_sinceHurt = 10.0f, m_downTime = 0.0f, m_time = 0.0f;
+    float m_yaw = 0.0f, m_pitch = 0.0f, m_health = 100.0f, m_downTime = 0.0f, m_time = 0.0f;
     float m_noiseShown = 0.0f, m_arenaTimer = 0.0f;
-    int m_nextId = 1, m_clears = 0;
+    int m_nextId = 1, m_clears = 0, m_bandages = 0;
+    float m_bandageTime = -1.0f, m_sinceBandage = 10.0f; // seconds into using one, below 0 when not
+    std::vector<Pickup> m_pickups;
     bool m_wasInWater = false;
     RangeBoard m_board;
 };

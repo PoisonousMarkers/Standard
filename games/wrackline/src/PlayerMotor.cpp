@@ -32,7 +32,7 @@ const char* moveStateName(MoveState s) {
     case MoveState::Air: return "In the air";
     case MoveState::Slide: return "Sliding";
     case MoveState::Climb: return "Climbing";
-    case MoveState::Sidestep: return "Sidestep";
+    case MoveState::Roll: return "Rolling";
     case MoveState::Swim: return "Swimming";
     }
     return "";
@@ -51,7 +51,7 @@ void PlayerMotor::teleport(const vec3& feet) {
     m_peakY = m_supportY = feet.y;
     m_stamina = m_t->staminaMax;
     m_exhausted = m_sprinting = m_wantCrouch = false;
-    m_jumpBuffer = m_crouchBuffer = m_stepBuffer = 0.0f;
+    m_jumpBuffer = m_crouchBuffer = m_rollBuffer = 0.0f;
     m_airTime = m_sinceGround = 0.0f;
     stand();
 }
@@ -284,7 +284,7 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
     auto remember = [&](float& timer, bool pressed) { timer = pressed ? m_t->bufferTime + dt * 0.5f : std::max(timer - dt, 0.0f); };
     remember(m_jumpBuffer, in.jumpPressed);
     remember(m_crouchBuffer, in.crouchPressed);
-    remember(m_stepBuffer, in.sidestepPressed);
+    remember(m_rollBuffer, in.rollPressed);
 
     const float wishLength = std::min(glm::length(in.move), 1.0f);
     const vec2 move = wishLength > 1.0e-3f ? glm::normalize(in.move) * wishLength : vec2(0.0f);
@@ -307,7 +307,7 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
     }
 
     const bool walking = m_state == MoveState::Ground || m_state == MoveState::Air || m_state == MoveState::Slide ||
-                         m_state == MoveState::Sidestep;
+                         m_state == MoveState::Roll;
     if (walking && m_waterDepth > kSwimDepth + 0.02f) {
         if (m_state == MoveState::Air) land(ev);
         m_state = MoveState::Swim;
@@ -320,7 +320,7 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
         // --- Sprint ---
         const float facing = wishLength > 0.1f ? glm::degrees(std::acos(math::clamp(move.y / std::max(glm::length(move), 1e-4f), -1.0f, 1.0f))) : 180.0f;
         const bool maySprint = in.sprint && facing <= m_t->sprintCone && wishLength > 0.5f && !firing && aimBlend <= 0.0f && !in.aim &&
-                               !m_exhausted && !tooHeavy && shallow && !m_silt && m_state != MoveState::Sidestep;
+                               !m_exhausted && !tooHeavy && shallow && !m_silt && !in.walkOnly && m_state != MoveState::Roll;
         if (m_state == MoveState::Ground) {
             if (maySprint && m_wantCrouch && !in.crouchPressed && m_crouchBuffer <= 0.0f) m_wantCrouch = false; // sprinting gets you up
             m_sprinting = maySprint && (!m_crouched || roomAt(feetBefore, m_t->standHeight));
@@ -332,7 +332,7 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
 
         // --- Crouch, or slide out of a sprint ---
         if (in.holdToCrouch && !in.crouchHeld && m_crouchBuffer <= 0.0f && m_state != MoveState::Slide) m_wantCrouch = false;
-        if (m_crouchBuffer > 0.0f && m_state != MoveState::Air) {
+        if (m_crouchBuffer > 0.0f && m_state != MoveState::Air && m_state != MoveState::Roll) { // remembered to the end of a roll
             const bool fast = m_sprinting || (horizontalSpeed() > m_t->jogSpeed + 0.8f && m_state == MoveState::Ground);
             if (m_state == MoveState::Slide) {
                 m_state = MoveState::Ground; // a second press stands up
@@ -352,24 +352,24 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
             m_crouchBuffer = 0.0f;
         }
 
-        // --- Sidestep ---
+        // --- Roll ---
         const float freeOfWater = 0.7f;
-        if (m_stepBuffer > 0.0f && (m_state == MoveState::Ground || m_state == MoveState::Slide) && !m_exhausted &&
+        if (m_rollBuffer > 0.0f && (m_state == MoveState::Ground || m_state == MoveState::Slide) && !m_exhausted &&
             m_waterDepth <= freeOfWater && !tooHeavy) {
-            m_state = MoveState::Sidestep;
-            m_stepDir = wishLength > 0.1f ? wishDir : -yawForward(in.yaw);
-            m_stepTime = 0.0f;
-            m_stepBuffer = 0.0f;
+            m_state = MoveState::Roll;
+            m_rollDir = wishLength > 0.1f ? wishDir : -yawForward(in.yaw);
+            m_rollTime = 0.0f;
+            m_rollBuffer = 0.0f;
             m_sprinting = false;
             m_wantCrouch = false;
-            spend(m_t->sidestepCost);
-            ev.sidestepped = true;
-            ev.noise = std::max(ev.noise, m_t->noiseSidestep);
+            spend(m_t->rollCost);
+            ev.rolled = true;
+            ev.noise = std::max(ev.noise, m_t->noiseRoll);
         }
 
         // --- Climb and jump ---
         const bool wantsUp = m_jumpBuffer > 0.0f || (m_state == MoveState::Air && in.jumpHeld);
-        if (wantsUp && wishLength > 0.3f && m_state != MoveState::Sidestep) {
+        if (wantsUp && wishLength > 0.3f && m_state != MoveState::Roll) {
             if (const Ledge ledge = findLedge(wishDir); ledge.found && !(m_exhausted && ledge.height > m_t->mantleLowMax)) startClimb(ledge, ev);
         }
         if (m_state != MoveState::Climb && m_jumpBuffer > 0.0f && !tooHeavy) {
@@ -389,19 +389,20 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
             stepSlide(in, wish, dt, ev);
             if (m_state == MoveState::Ground) m_wantCrouch = !in.sprint; // still holding sprint: up and running
         } else {
-            if (m_state == MoveState::Sidestep) {
-                stand();
+            if (m_state == MoveState::Roll) {
+                crouch(); // tucked in: fits wherever a crouch does
                 // Quick start, easing off to a jog.
                 auto at = [](float t) { return 1.35f * t - 0.35f * t * t; };
-                const float duration = std::max(m_t->sidestepTime, 0.05f);
-                const float t0 = math::saturate(m_stepTime / duration), t1 = math::saturate((m_stepTime + dt) / duration);
-                const vec3 v = m_stepDir * (m_t->sidestepDistance * (at(t1) - at(t0)) / dt);
-                m_stepTime += dt;
+                const float duration = std::max(m_t->rollTime, 0.05f);
+                const float t0 = math::saturate(m_rollTime / duration), t1 = math::saturate((m_rollTime + dt) / duration);
+                const vec3 v = m_rollDir * (m_t->rollDistance * (at(t1) - at(t0)) / dt);
+                m_rollTime += dt;
                 m_body.setVelocity(vec3(v.x, m_body.velocity().y, v.z));
                 m_body.fixedUpdate(v, false, dt);
-                if (m_stepTime >= duration - 1.0e-4f) {
+                if (m_rollTime >= duration - 1.0e-4f) {
                     m_state = MoveState::Ground;
-                    const vec3 keep = m_stepDir * m_t->jogSpeed * (glm::dot(wishDir, m_stepDir) > 0.3f ? 1.0f : 0.4f);
+                    m_wantCrouch = in.holdToCrouch && in.crouchHeld;
+                    const vec3 keep = m_rollDir * m_t->jogSpeed * (glm::dot(wishDir, m_rollDir) > 0.3f ? 1.0f : 0.4f);
                     m_body.setVelocity(vec3(keep.x, m_body.velocity().y, keep.z));
                 }
             } else {
@@ -413,7 +414,7 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
                 else if (m_crouched) speed = m_t->crouchSpeed;
                 else {
                     if (move.y < 0.0f) speed = math::lerp(m_t->jogSpeed, m_t->backSpeed, -move.y / std::max(wishLength, 1e-4f));
-                    speed = math::lerp(speed, std::min(speed, m_t->aimSpeed), aimBlend);
+                    speed = math::lerp(speed, std::min(speed, m_t->aimSpeed), in.walkOnly ? 1.0f : aimBlend);
                 }
                 speed *= loadFactor();
                 if (m_silt) speed *= m_t->siltSpeed;
@@ -460,7 +461,7 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
     }
 
     if (m_sprinting && m_state == MoveState::Ground) spend(m_t->sprintCost * dt);
-    m_sinceSprint = m_sprinting ? 0.0f : m_sinceSprint + dt;
+    m_sinceSprint = m_sprinting || m_state == MoveState::Roll ? 0.0f : m_sinceSprint + dt; // after either the gun has to come up again
 
     // Stamina.
     m_stamina = std::min(m_stamina, m_t->staminaMax);
@@ -485,7 +486,7 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
         if (m_strideDistance >= strideLength) {
             m_strideDistance = 0.0f;
             ev.footstep = true;
-            ev.noise = std::max(ev.noise, walkNoise(aimBlend));
+            ev.noise = std::max(ev.noise, walkNoise(in.walkOnly ? 1.0f : aimBlend));
         }
     }
     return ev;

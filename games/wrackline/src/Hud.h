@@ -19,6 +19,8 @@ struct HudState {
     // Body
     float health = 100.0f, maxHealth = 100.0f, stamina = 100.0f, maxStamina = 100.0f;
     bool exhausted = false, alive = true;
+    int bandages = 0;
+    float bandage = 1.0f;                // progress; 1 = not using one
     float noise = 0.0f;                  // metres it can be heard from
     // Robots that are noticing or fighting you
     struct Watcher {

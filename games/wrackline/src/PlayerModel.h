@@ -15,7 +15,8 @@ struct PlayerPose {
     float reload = 1.0f, swap = 1.0f, kick = 0.0f;                // progress; 1 = not doing it
     int weapon = 0, nextWeapon = 0;
     float side = 1.0f;               // shoulder, -1..1
-    vec3 slideDirection{0.0f, 0.0f, -1.0f};
+    vec3 slideDirection{0.0f, 0.0f, -1.0f}, rollDirection{0.0f, 0.0f, -1.0f};
+    float roll = 0.0f, bandage = 1.0f; // progress; not using a bandage = 1
     float cameraDistance = 2.6f, fadeDistance = 0.6f;
     GunLine gun;                     // where the gun must be when it is ready to fire
 };

@@ -135,9 +135,10 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
         {"Sprint", "Left Shift", "L3"},
         {"Jump, climb", "Space (hold to climb)", "A"},
         {"Crouch, slide", "Left Ctrl or C", "B"},
-        {"Sidestep", "Left Alt", "RB"},
+        {"Roll", "Left Alt", "RB"},
         {"Aim, fire", "Right, left mouse", "LT, RT"},
         {"Reload", "R", "X"},
+        {"Use a bandage", "H", "D-pad down"},
         {"Change gun", "1 2 3 or wheel", "Y"},
         {"Swap shoulder", "Q", "D-pad up"},
         {"Restart area", "F5", ""},
@@ -152,7 +153,7 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
         row.row().setGap(12.0f);
         label(row, c.what, 19.0f, kSoft).setWidth(px(142.0f));
         label(row, c.keys, 19.0f, kWhite).setWidth(fill());
-        label(row, c.pad, 19.0f, kWhite).setWidth(px(92.0f));
+        label(row, c.pad, 19.0f, kWhite).setWidth(px(110.0f));
     }
 
     label(right, "Settings", 21.0f, kAmber, true).setMargin(UiEdges(0.0f, 14.0f, 0.0f, 0.0f));

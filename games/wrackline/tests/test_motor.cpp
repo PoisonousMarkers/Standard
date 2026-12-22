@@ -36,7 +36,7 @@ struct Course {
     void step() {
         ev = motor->step(in, footing, in.aim ? 1.0f : 0.0f, false, kDt);
         physics.step(kDt);
-        in.jumpPressed = in.crouchPressed = in.sidestepPressed = false;
+        in.jumpPressed = in.crouchPressed = in.rollPressed = false;
         damage += ev.fallDamage;
         noise = std::max(noise, ev.noise);
         jumps += ev.jumped;
@@ -249,21 +249,64 @@ TEST_CASE("a low climb keeps most of the speed") {
     CHECK(c.motor->horizontalSpeed() == doctest::Approx(before * 0.7f).epsilon(0.05));
 }
 
-TEST_CASE("sidestep covers three metres in 0.35 s") {
+TEST_CASE("a roll covers four metres in 0.6 s, any way you are moving") {
+    for (const vec2 move : {vec2(1, 0), vec2(0, 1), vec2(-1, 0), vec2(0, -1), vec2(0, 0)}) {
+        CAPTURE(move.x);
+        CAPTURE(move.y);
+        Course c;
+        c.start();
+        c.in.move = move;
+        c.run(1);
+        const vec3 from = c.motor->feet();
+        c.in.rollPressed = true;
+        int steps = 0;
+        float heard = 0.0f;
+        do {
+            c.step();
+            heard = std::max(heard, c.ev.noise);
+            if (steps == 15) CHECK(c.motor->rollProgress() == doctest::Approx(16.0f / 36.0f).epsilon(0.02));
+            ++steps;
+        } while (c.motor->state() == MoveState::Roll && steps < 100);
+        const vec3 d = c.motor->feet() - from;
+        CHECK(glm::length(vec2(d.x, d.z)) == doctest::Approx(4.0f).epsilon(0.05));
+        const vec2 way = glm::length(move) > 0.0f ? move : vec2(0, -1); // standing still: backwards
+        CHECK(d.x * way.x - d.z * way.y > 3.8f);
+        CHECK(static_cast<float>(steps) * kDt == doctest::Approx(0.60f).epsilon(0.04));
+        CHECK(c.motor->stamina() == doctest::Approx(75.0f).epsilon(0.02));
+        CHECK(heard == doctest::Approx(20.0f));
+        CHECK(c.motor->rollProgress() == 0.0f);
+        c.run(20);
+        CHECK_FALSE(c.motor->crouched()); // up again by itself
+    }
+}
+
+TEST_CASE("a roll fits under a low roof, and stays down there") {
+    Course c;
+    c.box({0, 1.8f, -6.0f}, {6, 1, 6}); // roof at 1.3 m from z = -3 to -9
+    c.start();
+    c.forward();
+    c.run(90);
+    const float outside = c.z();
+    CHECK(outside > -3.0f);
+    c.in.rollPressed = true;
+    c.run(40);
+    CHECK(c.z() < outside - 3.0f);
+    CHECK(c.motor->state() == MoveState::Ground);
+    CHECK(c.motor->crouched());
+}
+
+TEST_CASE("a crouch pressed during a roll waits for its end") {
     Course c;
     c.start();
-    c.in.move = {1, 0};
-    c.run(1);
-    const float x0 = c.motor->feet().x;
-    c.in.sidestepPressed = true;
-    int steps = 0;
-    do {
-        c.step();
-        ++steps;
-    } while (c.motor->state() == MoveState::Sidestep && steps < 100);
-    CHECK(c.motor->feet().x - x0 == doctest::Approx(3.0f).epsilon(0.05));
-    CHECK(static_cast<float>(steps) * kDt == doctest::Approx(0.35f).epsilon(0.06));
-    CHECK(c.motor->stamina() == doctest::Approx(75.0f).epsilon(0.02));
+    c.forward();
+    c.in.rollPressed = true;
+    c.run(32);
+    REQUIRE(c.motor->state() == MoveState::Roll);
+    c.in.crouchPressed = true;
+    c.in.move = {0, 0};
+    c.run(20);
+    CHECK(c.motor->state() == MoveState::Ground);
+    CHECK(c.motor->crouched());
 }
 
 TEST_CASE("crouching: under a low roof you stay down") {

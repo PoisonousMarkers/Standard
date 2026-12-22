@@ -48,8 +48,8 @@ const ComponentInfo& movementInfo() {
             .field("Low Climb Time", &M::mantleLowTime, range(0.1f, 2, 0.01f, "s"))
             .field("High Climb Time", &M::mantleHighTime, range(0.1f, 2, 0.01f, "s"))
             .field("Climb Keeps Speed", &M::mantleKeepSpeed, range(0, 1, 0.01f, "Share kept after a low climb"))
-            .field("Sidestep Distance", &M::sidestepDistance, range(0.5f, 8, 0.05f, "m"))
-            .field("Sidestep Time", &M::sidestepTime, range(0.1f, 1, 0.01f, "s"))
+            .field("Roll Distance", &M::rollDistance, range(0.5f, 8, 0.05f, "m"))
+            .field("Roll Time", &M::rollTime, range(0.1f, 1, 0.01f, "s"))
             .field("Stamina", &M::staminaMax, range(10, 400, 1))
             .field("Stamina Refill", &M::staminaRefill, range(0, 100, 0.5f, "Per second"))
             .field("Stamina Delay", &M::staminaDelay, range(0, 4, 0.05f, "Seconds without using any before it refills"))
@@ -58,7 +58,7 @@ const ComponentInfo& movementInfo() {
             .field("Slide Cost", &M::slideCost, range(0, 100, 0.5f))
             .field("Jump Cost", &M::jumpCost, range(0, 100, 0.5f))
             .field("High Climb Cost", &M::mantleHighCost, range(0, 100, 0.5f))
-            .field("Sidestep Cost", &M::sidestepCost, range(0, 100, 0.5f))
+            .field("Roll Cost", &M::rollCost, range(0, 100, 0.5f))
             .field("Safe Fall", &M::fallSafe, range(0, 20, 0.1f, "m"))
             .field("Fall Damage", &M::fallDamage, range(0, 50, 0.5f, "Health for each metre past it"))
             .field("Carried Weight", &M::carried, range(0, 60, 0.5f, "kg: slower past 15, no slide past 30, walking only past 45"))
@@ -74,7 +74,7 @@ const ComponentInfo& movementInfo() {
             .field("Heard: Jump", &M::noiseJump, range(0, 200, 1, "m"))
             .field("Heard: Low Climb", &M::noiseMantleLow, range(0, 200, 1, "m"))
             .field("Heard: High Climb", &M::noiseMantleHigh, range(0, 200, 1, "m"))
-            .field("Heard: Sidestep", &M::noiseSidestep, range(0, 200, 1, "m"))
+            .field("Heard: Roll", &M::noiseRoll, range(0, 200, 1, "m"))
             .field("Heard: Shallow Water Adds", &M::noiseSplash, range(0, 200, 1, "m"))
             .field("Heard: Wading", &M::noiseWade, range(0, 200, 1, "m"))
             .field("Heard: Swimming", &M::noiseSwim, range(0, 200, 1, "m"))
@@ -207,10 +207,19 @@ const ComponentInfo& robotsInfo() {
             .field("Picker Core", &R::pickerCore, range(5, 500, 5))
             .field("Picker Leg", &R::pickerLeg, range(5, 500, 5))
             .field("Picker Run Speed", &R::pickerRun, range(1, 12, 0.05f, "m/s"))
-            .field("Picker Sees You At", &R::pickerSees, range(2, 60, 0.5f, "m"))
-            .field("Your Health", &R::playerHealth, range(10, 1000, 5))
-            .field("Heal Delay", &R::healDelay, range(0, 30, 0.5f, "Seconds without damage (test yard only)"))
-            .field("Heal Rate", &R::healRate, range(0, 100, 1, "Health a second (test yard only)"));
+            .field("Picker Sees You At", &R::pickerSees, range(2, 60, 0.5f, "m"));
+    });
+}
+
+const ComponentInfo& healthInfo() {
+    using H = HealthTuning;
+    return describe<H>("Health", [](ComponentBuilder<H>& b) {
+        b.field("Your Health", &H::health, range(10, 1000, 5))
+            .field("Bandage Heals", &H::bandageHeals, range(1, 1000, 1, "Health, spread over the time it takes"))
+            .field("Bandage Time", &H::bandageTime, range(0.2f, 15, 0.05f, "s"))
+            .field("Bandages At Start", &H::bandagesAtStart, range(0, 20, 1))
+            .field("Bandages You Can Carry", &H::bandagesMost, range(0, 20, 1))
+            .field("Bandages Come Back", &H::bandageReturns, range(1, 300, 1, "s after you pick one up (test yard only)"));
     });
 }
 
@@ -269,6 +278,7 @@ std::vector<TuningSection> tuningSections(Tuning& t) {
     std::vector<TuningSection> out{{"movement", "Movement", &movementInfo(), &t.move},
                                    {"movement", "Camera", &cameraInfo(), &t.camera},
                                    {"movement", "Controls", &controlsInfo(), &t.controls},
+                                   {"movement", "Health", &healthInfo(), &t.health},
                                    {"weapons", "Shooting", &shootingInfo(), &t.shooting}};
     for (int i = 0; i < kWeaponCount; ++i)
         out.push_back({"weapons", weaponName(i), &weaponInfo(), &t.weapons[static_cast<size_t>(i)]});

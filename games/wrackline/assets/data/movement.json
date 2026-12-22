@@ -25,8 +25,8 @@
     "Low Climb Time": 0.45,
     "High Climb Time": 0.95,
     "Climb Keeps Speed": 0.7,
-    "Sidestep Distance": 3,
-    "Sidestep Time": 0.35,
+    "Roll Distance": 4,
+    "Roll Time": 0.6,
     "Stamina": 100,
     "Stamina Refill": 20,
     "Stamina Delay": 0.8,
@@ -35,7 +35,7 @@
     "Slide Cost": 12,
     "Jump Cost": 8,
     "High Climb Cost": 10,
-    "Sidestep Cost": 25,
+    "Roll Cost": 25,
     "Safe Fall": 4,
     "Fall Damage": 12,
     "Carried Weight": 8,
@@ -51,7 +51,7 @@
     "Heard: Jump": 18,
     "Heard: Low Climb": 10,
     "Heard: High Climb": 14,
-    "Heard: Sidestep": 20,
+    "Heard: Roll": 20,
     "Heard: Shallow Water Adds": 6,
     "Heard: Wading": 28,
     "Heard: Swimming": 12,
@@ -86,5 +86,13 @@
     "Aim Is A Toggle": false,
     "Screen Shake": true,
     "Volume": 0.8
+  },
+  "Health": {
+    "Your Health": 100,
+    "Bandage Heals": 40,
+    "Bandage Time": 3,
+    "Bandages At Start": 2,
+    "Bandages You Can Carry": 4,
+    "Bandages Come Back": 20
   }
 }

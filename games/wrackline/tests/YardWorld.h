@@ -34,7 +34,7 @@ struct YardWorld {
     }
     void stepPlayer() {
         ev = motor->step(in, yard.footing(motor->feet()), in.aim ? 1.0f : 0.0f, false, kDt);
-        in.jumpPressed = in.crouchPressed = in.sidestepPressed = false;
+        in.jumpPressed = in.crouchPressed = in.rollPressed = false;
     }
 };
 

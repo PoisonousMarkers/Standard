@@ -48,6 +48,7 @@ Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tun
         m_bullets.push_back(b);
     };
     m_context.hurtPlayer = [this](float damage, const vec3& from) { hurt(damage, from); };
+    buildPickups(art);
     for (int a = 0; a < static_cast<int>(Area::Count); ++a) spawnArea(static_cast<Area>(a));
     start(Area::Course);
 }
@@ -106,8 +107,11 @@ void Sim::start(Area area) {
     m_recoil.clear();
     m_yaw = s.yaw;
     m_pitch = 0.0f;
-    m_health = m_t.robots.playerHealth;
-    m_sinceHurt = 10.0f;
+    m_health = m_t.health.health;
+    m_bandages = m_t.health.bandagesAtStart;
+    m_bandageTime = -1.0f;
+    m_sinceBandage = 10.0f;
+    for (Pickup& p : m_pickups) p.away = 0.0f;
     m_downTime = 0.0f;
     m_bullets.clear();
     m_noises.clear();
@@ -127,10 +131,8 @@ void Sim::rules(float dt) {
             restart();
             return;
         }
-    } else {
-        m_sinceHurt += dt;
-        if (m_sinceHurt > m_t.robots.healDelay) m_health = std::min(m_health + m_t.robots.healRate * dt, m_t.robots.playerHealth);
     }
+    stepPickups(dt);
 
     // Single targets come back on their own, the arena when all of it is gone.
     std::vector<std::pair<RobotKind, vec3>> again;
@@ -154,6 +156,82 @@ void Sim::rules(float dt) {
         m_arenaTimer += dt;
         if (m_arenaTimer > 4.0f) spawnArea(Area::Arena);
     }
+}
+
+// --- Bandages -------------------------------------------------------------------------------
+
+void Sim::buildPickups(const Art& art) {
+    const vec3 cloth = color::hex(0xe9e4d4), ochre = color::hex(0xe0b43a);
+    for (const vec3& at : m_yard.bandageSpots) {
+        Pickup p{at, 0.0f, {}};
+        // A pale tin with an ochre band, lit a little so it can be found.
+        const auto box = [&](const vec3& centre, const vec3& size, const vec3& colour, float glow) {
+            const Entity e = m_world.create(Transform{at + centre, glm::angleAxis(0.5f, math::kUp), size});
+            Material m;
+            m.color = vec4(colour, 1.0f);
+            m.roughness = 0.6f;
+            m.emissive = colour;
+            m.emissiveIntensity = glow;
+            m_world.add<MeshRenderer>(e, art.cube, m);
+            p.pieces.push_back(e);
+        };
+        if (art.cube) {
+            box({0, 0.13f, 0}, {0.42f, 0.26f, 0.28f}, cloth, 0.12f);
+            box({0, 0.13f, 0}, {0.12f, 0.27f, 0.29f}, ochre, 0.9f);
+            box({0, 0.28f, 0}, {0.16f, 0.03f, 0.05f}, color::hex(0x2b2f33), 0.0f);
+        }
+        m_pickups.push_back(std::move(p));
+    }
+}
+
+void Sim::stepPickups(float dt) {
+    const vec3 feet = m_motor->feet();
+    for (Pickup& p : m_pickups) {
+        p.away = std::max(p.away - dt, 0.0f);
+        const vec3 d = p.at - feet;
+        if (alive() && p.away <= 0.0f && glm::length(vec2(d.x, d.z)) < 0.9f && std::abs(d.y) < 1.0f) {
+            if (m_bandages < m_t.health.bandagesMost) {
+                ++m_bandages;
+                p.away = m_t.health.bandageReturns;
+                emit(Fx::PickUp, p.at);
+                notice = "Bandage picked up: press H to use one";
+            } else {
+                notice = "You can't carry more bandages";
+            }
+        }
+        for (const Entity e : p.pieces) m_world.get<MeshRenderer>(e).visible = p.away <= 0.0f;
+    }
+}
+
+void Sim::stepBandage(PlayerInput& in, float dt) {
+    m_sinceBandage += dt;
+    const HealthTuning& h = m_t.health;
+    const MoveState body = m_motor->state();
+    const bool onFeet = body == MoveState::Ground || body == MoveState::Air;
+    if (bandaging()) {
+        // Anything that needs the hands or the whole body ends it; what it has healed stays.
+        const bool other = in.healPressed || in.firePressed || in.reloadPressed || in.jumpPressed || in.rollPressed || in.selectWeapon >= 0 || in.cycleWeapon != 0;
+        if (other || !onFeet || !alive()) m_bandageTime = -1.0f;
+    } else if (in.healPressed && alive()) {
+        if (m_bandages <= 0) notice = "No bandages left";
+        else if (m_health >= h.health) notice = "You are not hurt";
+        else if (onFeet) {
+            --m_bandages;
+            m_bandageTime = 0.0f;
+            emit(Fx::BandageStart, m_motor->feet() + vec3(0, 1, 0));
+        }
+    }
+    if (!bandaging()) return;
+    m_sinceBandage = 0.0f;
+    const float time = std::max(h.bandageTime, 0.1f);
+    m_health = std::min(m_health + h.bandageHeals * std::min(dt, time - m_bandageTime) / time, h.health);
+    m_bandageTime += dt;
+    if (m_bandageTime >= time - 1.0e-4f || m_health >= h.health) {
+        m_bandageTime = -1.0f;
+        emit(Fx::BandageDone, m_motor->feet() + vec3(0, 1, 0));
+    }
+    in.aim = in.fireHeld = in.sprint = false;
+    in.walkOnly = true;
 }
 
 // --- Looking and aiming -----------------------------------------------------------------
@@ -180,8 +258,8 @@ Stance Sim::stance() const {
     s.jogSpeed = m_t.move.jogSpeed;
     s.airborne = m_motor->airborne();
     s.crouched = m_motor->crouched();
-    s.gunLowered = m_motor->gunLowered() || !alive();
-    s.sinceSprint = m_motor->sinceSprint();
+    s.gunLowered = m_motor->gunLowered() || m_motor->state() == MoveState::Roll || bandaging() || !alive();
+    s.sinceSprint = std::min(m_motor->sinceSprint(), m_sinceBandage);
     return s;
 }
 
@@ -326,7 +404,6 @@ void Sim::stepBullets(float dt) {
 void Sim::hurt(float damage, const vec3& from) {
     if (!alive() || damage <= 0.0f) return;
     m_health = std::max(m_health - damage, 0.0f);
-    m_sinceHurt = 0.0f;
     emit(Fx::PlayerHit, from, {0, 1, 0}, 0, damage);
     if (!alive()) {
         m_downTime = 0.0f;
@@ -365,6 +442,8 @@ void Sim::step(PlayerInput in, float dt) {
     in.yaw = m_yaw;
     in.pitch = m_pitch;
 
+    stepBandage(in, dt);
+
     // --- Body ---
     m_aimBefore = m_guns->aimBlend();
     const GunEvents g = m_guns->step(in, stance(), dt);
@@ -384,7 +463,7 @@ void Sim::step(PlayerInput in, float dt) {
     if (ev.jumped) emit(Fx::Jump, feet);
     if (ev.slideStarted) emit(Fx::Slide, feet);
     if (ev.climbStarted) emit(Fx::Climb, feet);
-    if (ev.sidestepped) emit(Fx::Sidestep, feet);
+    if (ev.rolled) emit(Fx::Roll, feet);
     if (ev.stroke) emit(Fx::Stroke, {feet.x, Yard::kWater, feet.z});
     if (ev.noise > 0.0f) m_nextNoises.push_back({feet, ev.noise, false});
     if (ev.fallDamage > 0.0f) hurt(ev.fallDamage, feet);

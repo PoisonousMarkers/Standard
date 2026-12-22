@@ -12,6 +12,12 @@ areas:
 4. **Drover pen**: one Drover on patrol, with cover and a way round on both sides.
 5. **Mixed arena**: a Drover, two Larks and two Pickers around a ruin. They come back when cleared.
 
+Health only comes back from items: a bandage gives 40 over three seconds, while you can walk but not shoot.
+You start each area with two and can carry four; the pale tins with an ochre band around the pen, the arena
+and the drop tower are more. Firing, jumping, rolling, reloading or H again stops it and keeps what it gave.
+The roll covers 4 m in 0.6 s the way you are moving (backwards when standing still) and fits under the crawl
+space. It gives no protection, and the gun is ready 0.2 s after it.
+
 Not in this test: inventory, extraction, the tide, rival scavengers, progression, the line gun, final art.
 
 ## Build and run
@@ -32,9 +38,10 @@ cmake --preset ninja-render && cmake --build --preset ninja-render --target wrac
 | Sprint | Left Shift | L3 |
 | Jump, climb | Space (hold to climb) | A |
 | Crouch, slide out of a sprint | Left Ctrl or C | B |
-| Sidestep | Left Alt | RB |
+| Roll | Left Alt | RB |
 | Aim, fire | right, left mouse | LT, RT |
 | Reload | R | X |
+| Use a bandage | H | D-pad down |
 | Change gun | 1 2 3 or wheel | Y |
 | Swap shoulder | Q | D-pad up |
 | Restart the area | F5 | |
@@ -59,12 +66,15 @@ Toggles for sprint, aim and crouch, inverted look and camera shake are under `Co
 Mouse speed and volume are in the menu, and are kept in `settings.json` in the SDL pref path
 (`%APPDATA%\Standard\Wrackline\` on Windows).
 
+`session.log` in the same folder says when the game started, when it closed and why. A start with no end
+under it means it crashed or was stopped from outside.
+
 ## Command line
 
 | | |
 |---|---|
 | `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena |
-| `--shot N` | a staged moment for screenshots, 1 to 7, or 0 for the menu (with `--frames`, `--capture`) |
+| `--shot N` | a staged moment for screenshots, 1 to 9, or 0 for the menu (with `--frames`, `--capture`) |
 | `--size W H` | window size |
 | `--panel` | start with the slider panel open |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 |

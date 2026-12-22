@@ -67,6 +67,20 @@ TEST_CASE("every start is on open ground in its own area") {
     }
 }
 
+TEST_CASE("every bandage lies on open ground, away from where you start") {
+    YardWorld y;
+    REQUIRE_FALSE(y.yard.bandageSpots.empty());
+    for (const vec3& p : y.yard.bandageSpots) {
+        CAPTURE(p.x);
+        CAPTURE(p.z);
+        y.place(p);
+        CHECK(y.motor->grounded());
+        CHECK(y.motor->feet().y == doctest::Approx(0.0f).epsilon(0.03));
+        CHECK(flat(y.motor->feet(), p) < 0.05f); // nothing pushed it
+        for (int a = 0; a < static_cast<int>(wl::Area::Count); ++a) CHECK(flat(p, y.yard.start(static_cast<wl::Area>(a)).position) > 1.5f);
+    }
+}
+
 TEST_CASE("the course can be run from start to end without getting stuck") {
     Runner r;
     const Spot s = r.y.yard.start(wl::Area::Course);

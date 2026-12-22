@@ -127,7 +127,7 @@ Mix mixFor(Fx fx) {
     case Fx::Land: return {0.55f, 3.0f, 30.0f, 0.06f, 130};
     case Fx::Slide: return {0.50f, 3.0f, 30.0f, 0.05f, 130};
     case Fx::Climb: return {0.40f, 3.0f, 25.0f, 0.05f, 120};
-    case Fx::Sidestep: return {0.45f, 3.0f, 25.0f, 0.06f, 130};
+    case Fx::Roll: return {0.45f, 3.0f, 25.0f, 0.06f, 130};
     case Fx::Stroke: return {0.40f, 3.0f, 25.0f, 0.08f, 120};
     case Fx::DryClick: return {0.40f, 3.0f, 15.0f, 0.02f, 180};
     case Fx::ReloadStart: return {0.35f, 3.0f, 15.0f, 0.03f, 150};
@@ -135,6 +135,9 @@ Mix mixFor(Fx fx) {
     case Fx::ShellIn: return {0.45f, 3.0f, 15.0f, 0.05f, 150};
     case Fx::ReloadDone: return {0.50f, 3.0f, 15.0f, 0.02f, 160};
     case Fx::Swap: return {0.35f, 3.0f, 15.0f, 0.03f, 140};
+    case Fx::BandageStart: return {0.45f, 3.0f, 15.0f, 0.04f, 170};
+    case Fx::BandageDone: return {0.45f, 3.0f, 15.0f, 0.02f, 170};
+    case Fx::PickUp: return {0.50f, 3.0f, 15.0f, 0.02f, 170};
     case Fx::PlayerDown: return {0.9f, 6.0f, 60.0f, 0.0f, 240};
     }
     return {};
@@ -290,8 +293,23 @@ void Sounds::build() {
     set(Fx::Climb, 2, [](u32 s) {
         return Clip(0.5f, s).noise(0.0f, 0.002f, 0.020f, 0.9f, 1400, 100).noise(0.10f, 0.08f, 0.08f, 0.45f, 2400, 500).tone(0.0f, 0.002f, 0.03f, 0.6f, 130, 70, 0.05f).make(0.7f);
     });
-    set(Fx::Sidestep, 2, [](u32 s) {
-        return Clip(0.4f, s).noise(0.0f, 0.05f, 0.05f, 0.8f, 1200, 250, 3200).noise(0.24f, 0.003f, 0.02f, 0.6f, 1300, 90).make(0.7f);
+    set(Fx::Roll, 2, [](u32 s) {
+        // Cloth all the way round, the shoulder early on and the feet near the end.
+        return Clip(0.75f, s).noise(0.0f, 0.16f, 0.12f, 0.6f, 1100, 220, 2400).tone(0.13f, 0.004f, 0.040f, 0.8f, 95, 55, 0.06f).noise(0.13f, 0.004f, 0.035f, 0.7f, 900, 70)
+            .tone(0.46f, 0.002f, 0.025f, 0.6f, 120, 62, 0.04f).noise(0.46f, 0.003f, 0.022f, 0.6f, 1300, 90).make(0.7f);
+    });
+    set(Fx::BandageStart, 2, [](u32 s) { // tearing the packet, then cloth drawn off the roll
+        Clip c(1.1f, s);
+        for (int i = 0; i < 12; ++i) c.noise(0.012f * static_cast<float>(i), 0.001f, 0.006f, c.random(0.4f, 0.9f), 6500, 1200);
+        for (const float at : {0.32f, 0.62f}) c.noise(at, 0.10f, 0.05f, 0.45f, 2600, 600, 3800);
+        return c.make(0.6f);
+    });
+    set(Fx::BandageDone, 1, [](u32 s) { // pulled tight, patted down
+        return Clip(0.45f, s).noise(0.0f, 0.06f, 0.03f, 0.6f, 2200, 500, 4200).tone(0.15f, 0.003f, 0.03f, 0.7f, 150, 90, 0.05f).noise(0.15f, 0.003f, 0.02f, 0.6f, 1200, 120)
+            .tone(0.20f, 0.01f, 0.06f, 0.25f, 660, 880, 0.10f).make(0.6f);
+    });
+    set(Fx::PickUp, 1, [](u32 s) {
+        return Clip(0.4f, s).noise(0.0f, 0.02f, 0.02f, 0.5f, 3000, 500).ring(0.03f, 540, 0.02f, 0.5f, {1.0f, 1.8f}).tone(0.08f, 0.004f, 0.05f, 0.35f, 740, 990, 0.08f).make(0.6f);
     });
     auto water = [](float seconds, float body) {
         return [seconds, body](u32 s) {

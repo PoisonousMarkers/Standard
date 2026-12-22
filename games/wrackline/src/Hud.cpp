@@ -8,6 +8,7 @@ namespace {
 
 const vec4 kWhite = color::hex(0xf2f4f5, 1.0f), kSoft = color::hex(0xaeb7bb, 1.0f), kAmber = color::hex(0xffa326, 1.0f);
 const vec4 kRed = color::hex(0xff5a4a, 1.0f), kBack = vec4(0.035f, 0.045f, 0.05f, 0.62f), kTrack = vec4(1.0f, 1.0f, 1.0f, 0.16f);
+const vec4 kCloth = color::hex(0xf0e6c8, 1.0f);
 const vec4 kShadow = vec4(0.0f, 0.0f, 0.0f, 0.45f);
 constexpr float kMargin = 36.0f; // units from the edge of the screen
 
@@ -145,6 +146,11 @@ struct Hud::Impl::Canvas : UiNode {
         const vec2 middle = size * 0.5f;
         if (h->s.alive) {
             if (h->s.showAim) aim(middle);
+            if (h->s.bandage < 1.0f) {
+                arc(middle, 46.0f, 0.0f, math::kTau, fade(kWhite, 0.16f), 4.0f);
+                if (h->s.bandage > 0.01f) arc(middle, 46.0f, 0.0f, math::kTau * h->s.bandage, kCloth, 4.0f);
+                text("Bandaging", middle + vec2(0.0f, 58.0f), 21.0f, kCloth, Middle);
+            }
             hurtArcs(middle);
             watchers(middle);
         }
@@ -256,6 +262,7 @@ struct Hud::Impl::Canvas : UiNode {
         const vec2 bars(320.0f, 12.0f);
         bar({kMargin, y - bars.y}, bars, share, colour);
         text(number("%.0f", std::ceil(std::max(s.health, 0.0f))), {kMargin, y - bars.y - 40.0f}, 30.0f, colour, Left, true);
+        bandages({kMargin + 74.0f, y - bars.y - 35.0f});
         if (h->noiseShown > 0.5f) { // how far away you can be heard
             const std::string metres = number("Heard from %.0f m", h->noiseShown);
             text(metres, {kMargin + bars.x, y - bars.y - 31.0f}, 19.0f, h->noiseShown >= 28.0f ? kAmber : kSoft, Right);
@@ -267,6 +274,18 @@ struct Hud::Impl::Canvas : UiNode {
             bar({kMargin, y + 8.0f}, {bars.x, 6.0f}, s.stamina / std::max(s.maxStamina, 1.0f), tint);
             alpha = before;
         }
+    }
+
+    // The tin as it lies in the yard, how many are left, and the key once you could do with one.
+    void bandages(vec2 at) {
+        const HudState& s = h->s;
+        const float before = alpha;
+        if (s.bandages == 0) alpha *= 0.45f;
+        box(at + vec2(0.0f, 5.0f), {30.0f, 20.0f}, kCloth, 3.0f);
+        box(at + vec2(11.0f, 5.0f), {8.0f, 20.0f}, kAmber);
+        text(std::to_string(s.bandages), at + vec2(38.0f, 1.0f), 24.0f, kWhite, Left, true);
+        if (s.alive && s.bandages > 0 && s.bandage >= 1.0f && s.health < 0.65f * s.maxHealth) text("H", at + vec2(60.0f, 4.0f), 19.0f, kAmber, Left, true);
+        alpha = before;
     }
 
     void gun() {

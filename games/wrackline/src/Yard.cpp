@@ -131,6 +131,8 @@ void Yard::build(World& world, const Art& art) {
     lane();
     droverPen();
     mixedArena();
+    // Beside the ways in, on the way round the pen, in the ruin, and where the drops land.
+    bandageSpots = {{-17.0f, 0, -9.5f}, {-36.5f, 0, -25.7f}, {-36.5f, 0, -0.3f}, {15.0f, 0, -7.0f}, {43.0f, 0, -7.0f}, {54.5f, 0, -24.0f}, {39.5f, 0, 31.0f}};
 }
 
 void Yard::course() {

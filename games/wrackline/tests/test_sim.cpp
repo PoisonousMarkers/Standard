@@ -31,7 +31,7 @@ struct Game {
             marks.insert(marks.end(), sim.marks.begin(), sim.marks.end());
             sim.fx.clear();
             sim.marks.clear();
-            in.firePressed = in.jumpPressed = in.reloadPressed = false;
+            in.firePressed = in.jumpPressed = in.reloadPressed = in.rollPressed = in.healPressed = false;
             in.selectWeapon = -1;
         }
     }
@@ -183,7 +183,7 @@ TEST_CASE("sim: the pen Drover fights back, you go down and the area starts over
     CHECK(glm::length(g.sim.motor().feet() - g.sim.yard().start(Area::Pen).position) < 0.5f);
 }
 
-TEST_CASE("sim: health comes back after a rest") {
+TEST_CASE("sim: health only comes back from a bandage") {
     Game g;
     g.sim.start(Area::Course);
     g.sim.motor().teleport({0.0f, 6.5f, 10.0f});
@@ -191,10 +191,129 @@ TEST_CASE("sim: health comes back after a rest") {
     const float hurt = g.sim.health();
     CHECK(hurt < 80.0f);
     CHECK(hurt > 60.0f);
-    g.step(60 * 5);
+    g.step(60 * 15);
     CHECK(g.sim.health() == doctest::Approx(hurt));
-    g.step(60 * 4);
+
+    g.sim.setHealth(30.0f);
+    REQUIRE(g.sim.bandages() == 2);
+    g.in.healPressed = true;
+    g.in.move = {0, 1};
+    g.in.sprint = g.in.aim = true;
+    g.step(90);
+    CHECK(g.sim.bandaging());
+    CHECK(g.sim.bandageProgress() == doctest::Approx(0.5f).epsilon(0.02));
+    CHECK(g.sim.health() == doctest::Approx(50.0f).epsilon(0.02));
+    CHECK(g.sim.bandages() == 1);
+    CHECK(g.sim.motor().horizontalSpeed() == doctest::Approx(g.tuning.move.aimSpeed).epsilon(0.05)); // walking, not sprinting
+    CHECK(g.sim.guns().aimBlend() == 0.0f);
+    g.step(89);
+    CHECK(g.sim.bandaging());
+    g.step(2);
+    CHECK_FALSE(g.sim.bandaging());
+    CHECK(g.sim.health() == doctest::Approx(70.0f));
+    CHECK(g.count(Fx::BandageStart) == 1);
+    CHECK(g.count(Fx::BandageDone) == 1);
+
+    // Close to full: it stops there.
+    g.sim.setHealth(90.0f);
+    g.in.healPressed = true;
+    g.step(60);
+    CHECK_FALSE(g.sim.bandaging());
     CHECK(g.sim.health() == doctest::Approx(100.0f));
+    CHECK(g.sim.bandages() == 0);
+    g.sim.setHealth(50.0f);
+    g.in.healPressed = true;
+    g.step(10);
+    CHECK(g.sim.health() == doctest::Approx(50.0f));
+    CHECK(g.sim.notice == "No bandages left");
+}
+
+TEST_CASE("sim: what stops a bandage, and that it is not spent for nothing") {
+    Game g;
+    g.sim.start(Area::Course);
+    g.step(20);
+    g.in.healPressed = true;
+    g.step(5);
+    CHECK_FALSE(g.sim.bandaging()); // not hurt
+    CHECK(g.sim.bandages() == 2);
+    using Press = bool PlayerInput::*;
+    for (const Press stop : {&PlayerInput::firePressed, &PlayerInput::jumpPressed, &PlayerInput::rollPressed, &PlayerInput::healPressed}) {
+        g.sim.start(Area::Course);
+        g.step(20);
+        g.sim.setHealth(50.0f);
+        g.in.healPressed = true;
+        g.step(60);
+        REQUIRE(g.sim.bandaging());
+        const float kept = g.sim.health();
+        CHECK(kept > 60.0f);
+        g.in.*stop = true;
+        g.step(60);
+        CHECK_FALSE(g.sim.bandaging());
+        CHECK(g.sim.health() == doctest::Approx(kept));
+        CHECK(g.sim.bandages() == 1);
+    }
+}
+
+TEST_CASE("sim: the gun waits for a roll and for a bandage") {
+    Game g;
+    g.sim.start(Area::Range);
+    g.step(20);
+    const int full = g.sim.guns().ammo();
+    // Trigger held all the way through: the first shot comes 0.2 s after the roll.
+    g.in.rollPressed = true;
+    g.step();
+    REQUIRE(g.sim.motor().state() == MoveState::Roll);
+    g.in.fireHeld = true;
+    int rolling = 0, after = 0;
+    while (g.sim.motor().state() == MoveState::Roll) {
+        g.step();
+        ++rolling;
+        CHECK(g.sim.guns().ammo() == full);
+    }
+    while (g.sim.guns().ammo() == full && after < 60) {
+        g.step();
+        ++after;
+    }
+    CHECK(rolling >= 34);
+    CHECK(static_cast<float>(after) * kDt == doctest::Approx(0.2f).epsilon(0.12));
+    g.in.fireHeld = false;
+
+    g.sim.setHealth(80.0f);
+    g.in.healPressed = true;
+    g.step(30);
+    REQUIRE(g.sim.bandaging());
+    const int left = g.sim.guns().ammo();
+    g.in.fireHeld = true; // held only: the bandage goes on
+    g.step(30);
+    CHECK(g.sim.bandaging());
+    CHECK(g.sim.guns().ammo() == left);
+}
+
+TEST_CASE("sim: bandages lie in the yard, can be carried up to a limit and come back") {
+    Game g;
+    g.sim.start(Area::Pen);
+    const auto& spots = g.sim.yard().bandageSpots;
+    REQUIRE(spots.size() >= 4);
+    const auto visit = [&](size_t i) {
+        g.sim.motor().teleport(spots[i]);
+        g.step(3);
+    };
+    visit(0);
+    CHECK(g.sim.bandages() == 3);
+    CHECK_FALSE(g.sim.bandageAt(0));
+    visit(0);
+    CHECK(g.sim.bandages() == 3);
+    visit(3);
+    CHECK(g.sim.bandages() == 4);
+    visit(4);
+    CHECK(g.sim.bandages() == 4); // full: it stays there
+    CHECK(g.sim.bandageAt(4));
+    CHECK(g.count(Fx::PickUp) == 2);
+    g.sim.motor().teleport({-54, 0, 17});
+    g.step(60 * 19);
+    CHECK_FALSE(g.sim.bandageAt(0));
+    g.step(60 * 2);
+    CHECK(g.sim.bandageAt(0));
 }
 
 TEST_CASE("sim: plates, targets and the arena come back") {
@@ -235,13 +354,14 @@ TEST_CASE("sim: ten minutes of a bot running about breaks nothing") {
                 g.in.sprint = pick(0, 1) < 0.5f;
                 g.in.jumpHeld = g.in.jumpPressed = pick(0, 1) < 0.4f;
                 g.in.crouchPressed = pick(0, 1) < 0.2f;
-                g.in.sidestepPressed = pick(0, 1) < 0.15f;
+                g.in.rollPressed = pick(0, 1) < 0.15f;
+                g.in.healPressed = pick(0, 1) < 0.15f;
                 g.in.fireHeld = g.in.firePressed = pick(0, 1) < 0.4f;
                 g.in.aim = pick(0, 1) < 0.3f;
                 if (pick(0, 1) < 0.1f) g.in.selectWeapon = static_cast<int>(pick(0, 2.99f));
             }
             g.step();
-            g.in.crouchPressed = g.in.sidestepPressed = false;
+            g.in.crouchPressed = false;
             const vec3 f = g.sim.motor().feet();
             falls += f.y < -2.6f || std::abs(f.x) > 60.5f || std::abs(f.z) > 40.5f;
             bad += !std::isfinite(f.x + f.y + f.z + g.sim.yaw() + g.sim.pitch());

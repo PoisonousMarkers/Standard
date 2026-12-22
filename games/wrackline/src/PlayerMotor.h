@@ -1,5 +1,5 @@
 #pragma once
-// The body: jog, sprint, crouch, jump, slide, climb, sidestep, wade and swim, with stamina,
+// The body: jog, sprint, crouch, jump, slide, climb, roll, wade and swim, with stamina,
 // landing damage and how far away it can be heard. It drives the engine's CharacterController
 // and knows nothing about rendering or devices, so tests can run it on a bare physics world.
 #include "Tuning.h"
@@ -24,10 +24,11 @@ struct PlayerInput {
     vec2 move{0.0f};     // x right, y forward, length up to 1
     float yaw = 0.0f, pitch = 0.0f; // radians
     bool sprint = false, jumpHeld = false, aim = false, fireHeld = false;
-    bool jumpPressed = false, crouchPressed = false, sidestepPressed = false;
+    bool jumpPressed = false, crouchPressed = false, rollPressed = false, healPressed = false;
     bool holdToCrouch = false, crouchHeld = false; // with holdToCrouch, letting go stands up
     bool firePressed = false, reloadPressed = false;
     int selectWeapon = -1, cycleWeapon = 0;
+    bool walkOnly = false; // hands busy: no faster than the aimed walk
 };
 
 // What the body stands in, looked up by the caller each step.
@@ -36,12 +37,12 @@ struct Footing {
     bool silt = false;
 };
 
-enum class MoveState { Ground, Air, Slide, Climb, Sidestep, Swim };
+enum class MoveState { Ground, Air, Slide, Climb, Roll, Swim };
 const char* moveStateName(MoveState s);
 
 // Things that happened in a step, for sounds, noise and the camera.
 struct MotorEvents {
-    bool jumped = false, landed = false, slideStarted = false, climbStarted = false, sidestepped = false;
+    bool jumped = false, landed = false, slideStarted = false, climbStarted = false, rolled = false;
     bool footstep = false, stroke = false;
     float landSpeed = 0.0f;  // m/s downward
     float fallDamage = 0.0f; // health lost to a fall
@@ -77,6 +78,10 @@ public:
     // Radians, for the walk cycle; it can be a little below 0 between steps.
     float stridePhase(float alpha = 1.0f) const { return m_stride - (1.0f - alpha) * m_strideStep; }
     vec3 slideDirection() const { return m_slideDir; }
+    vec3 rollDirection() const { return m_rollDir; }
+    float rollProgress(float alpha = 1.0f) const { // 0..1
+        return m_state == MoveState::Roll ? math::saturate((m_rollTime - (1.0f - alpha) / 60.0f) / std::max(m_t->rollTime, 0.05f)) : 0.0f;
+    }
     float climbProgress(float alpha = 1.0f) const { // 0..1
         return m_state == MoveState::Climb ? math::saturate((m_climbTime - (1.0f - alpha) / 60.0f) / m_climbDuration) : 0.0f;
     }
@@ -112,7 +117,7 @@ private:
     bool m_sprinting = false, m_crouched = false, m_wantCrouch = false;
     float m_crouchBlend = 0.0f, m_prevCrouchBlend = 0.0f;
     float m_sinceSprint = 10.0f, m_sinceGround = 0.0f, m_airTime = 0.0f, m_unsupported = 0.0f;
-    float m_jumpBuffer = 0.0f, m_crouchBuffer = 0.0f, m_stepBuffer = 0.0f; // seconds left of a remembered press
+    float m_jumpBuffer = 0.0f, m_crouchBuffer = 0.0f, m_rollBuffer = 0.0f; // seconds left of a remembered press
     float m_stamina = 100.0f, m_sinceStamina = 10.0f;
     bool m_exhausted = false;
     float m_peakY = 0.0f, m_supportY = 0.0f; // highest point of this fall; the last ground stood on
@@ -122,9 +127,9 @@ private:
     // slide
     vec3 m_slideDir{0.0f, 0.0f, -1.0f};
     float m_slideSpeed = 0.0f;
-    // sidestep
-    vec3 m_stepDir{0.0f};
-    float m_stepTime = 0.0f;
+    // roll
+    vec3 m_rollDir{0.0f};
+    float m_rollTime = 0.0f;
     // climb
     vec3 m_climbFrom{0.0f}, m_climbTo{0.0f}, m_climbDir{0.0f};
     float m_climbTime = 0.0f, m_climbDuration = 1.0f, m_climbExitSpeed = 0.0f;

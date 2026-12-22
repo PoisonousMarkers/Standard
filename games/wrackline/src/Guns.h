@@ -10,8 +10,8 @@ struct Stance {
     float speed = 0.0f;       // m/s along the ground
     float jogSpeed = 4.4f;
     bool airborne = false, crouched = false;
-    bool gunLowered = false;  // swimming, on a high climb
-    float sinceSprint = 10.0f;
+    bool gunLowered = false;  // swimming, on a high climb, rolling, bandaging
+    float sinceSprint = 10.0f; // seconds since the hands were last busy: sprinting, rolling, bandaging
 };
 
 struct GunEvents {

@@ -302,7 +302,7 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
         if (e.strength > 0.25f) b.puff(kDust, at + vec3(0, 0.05f, 0), math::kUp, 3 + static_cast<int>(9.0f * math::saturate(e.strength)));
         break;
     case Fx::Slide: b.puff(kDust, at + vec3(0, 0.08f, 0), math::kUp, 10); break;
-    case Fx::Sidestep: b.puff(kDust, at + vec3(0, 0.05f, 0), math::kUp, 6); break;
+    case Fx::Roll: b.puff(kDust, at + vec3(0, 0.05f, 0), math::kUp, 6); break;
     case Fx::BoardDown: b.puff(kDust, vec3(at.x, at.y * 0.5f, at.z), math::kUp, 6); break;
     default: break; // sounds and screen marks only
     }

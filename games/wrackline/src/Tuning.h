@@ -28,11 +28,11 @@ struct MovementTuning {
     // Climbing
     float mantleMin = 0.5f, mantleLowMax = 1.2f, mantleMax = 2.2f;
     float mantleLowTime = 0.45f, mantleHighTime = 0.95f, mantleKeepSpeed = 0.7f;
-    // Sidestep
-    float sidestepDistance = 3.0f, sidestepTime = 0.35f;
+    // Roll
+    float rollDistance = 4.0f, rollTime = 0.6f;
     // Stamina
     float staminaMax = 100.0f, staminaRefill = 20.0f, staminaDelay = 0.8f, staminaUnblock = 20.0f;
-    float sprintCost = 10.0f, slideCost = 12.0f, jumpCost = 8.0f, mantleHighCost = 10.0f, sidestepCost = 25.0f;
+    float sprintCost = 10.0f, slideCost = 12.0f, jumpCost = 8.0f, mantleHighCost = 10.0f, rollCost = 25.0f;
     // Falling
     float fallSafe = 4.0f, fallDamage = 12.0f;
     // Load, water and silt
@@ -40,7 +40,7 @@ struct MovementTuning {
     float wadeSpeed = 0.75f, deepWadeSpeed = 0.5f, swimSpeed = 1.8f, siltSpeed = 0.7f;
     // Heard from, metres
     float noiseJog = 18, noiseSprint = 30, noiseAim = 8, noiseCrouch = 4, noiseSlide = 22, noiseJump = 18;
-    float noiseMantleLow = 10, noiseMantleHigh = 14, noiseSidestep = 20;
+    float noiseMantleLow = 10, noiseMantleHigh = 14, noiseRoll = 20;
     float noiseSplash = 6, noiseWade = 28, noiseSwim = 12, noiseSilt = 8;
 };
 
@@ -105,8 +105,14 @@ struct RobotTuning {
     float larkCore = 45, larkFan = 30, larkCircle = 3.0f, larkCall = 80.0f, larkLow = 6.0f, larkHigh = 9.0f;
     // Picker
     float pickerCore = 60, pickerLeg = 25, pickerRun = 6.0f, pickerSees = 14.0f;
-    // Player in the test yard
-    float playerHealth = 100.0f, healDelay = 6.0f, healRate = 25.0f;
+};
+
+// You: nothing heals by itself, only bandages do.
+struct HealthTuning {
+    float health = 100.0f;
+    float bandageHeals = 40.0f, bandageTime = 3.0f;
+    int bandagesAtStart = 2, bandagesMost = 4;
+    float bandageReturns = 20.0f;  // seconds until a picked up one is back (test yard only)
 };
 
 enum WeaponId { kHalyard = 0, kScupper = 1, kBodkin = 2, kWeaponCount = 3 };
@@ -118,6 +124,7 @@ struct Tuning {
     ControlSettings controls;
     ShootingTuning shooting;
     std::array<WeaponTuning, kWeaponCount> weapons;
+    HealthTuning health;
     RobotTuning robots;
     Tuning();
 };

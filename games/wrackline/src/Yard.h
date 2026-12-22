@@ -47,6 +47,7 @@ public:
     Zone tank{{28, 12}, {56, 27}}, silt{{19, 12}, {26, 27}};
     Zone range{{-59, -39}, {30, -31}}, pen{{-52, -28}, {-22, 2}}, arena{{18, -30}, {58, 10}};
     std::vector<vec3> penRoute, pickerSpots, targetSpots, plateSpots;
+    std::vector<vec3> bandageSpots; // on open ground: walk over one to take it
 
 private:
     Entity box(const vec3& min, const vec3& max, const vec3& colour, float roughness = 0.85f);
