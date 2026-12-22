@@ -189,15 +189,17 @@ TEST_CASE("the body leans the same at any frame rate") {
 
 TEST_CASE("the old and the new way to move take the body to the same place") {
     Feel f;
-    for (const Move& m : kMoves) {
-        vec3 end[2];
-        for (const bool fluid : {false, true}) {
-            f.tuning.motion.fluid = fluid;
-            end[fluid] = f.run(m.at, kEast, 60.0f, m.seconds, [&](float t) { m.play(f, t); }).back().feet;
-            f.in = {};
+    for (const auto* moves : {&kMoves, &kLeaps}) {
+        for (const Move& m : *moves) {
+            vec3 end[2];
+            for (const bool fluid : {false, true}) {
+                f.tuning.motion.fluid = fluid;
+                end[fluid] = f.run(m.at, facing(m), 60.0f, m.seconds, [&](float t) { m.play(f, t); }).back().feet;
+                f.in = {};
+            }
+            CAPTURE(m.name);
+            CHECK(glm::length(end[0] - end[1]) < 1e-4f);
         }
-        CAPTURE(m.name);
-        CHECK(glm::length(end[0] - end[1]) < 1e-4f);
     }
 }
 
