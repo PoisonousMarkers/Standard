@@ -52,6 +52,41 @@ std::span<const std::byte> bufferBytes(const fastgltf::Buffer& buffer) {
         buffer.data);
 }
 
+// The accessor, or null if it doesn't exist or points outside the file's data. fastgltf reads
+// through accessors without looking, so every one used goes through here first.
+const fastgltf::Accessor* usableAccessor(const fastgltf::Asset& gltf, size_t index) {
+    if (index >= gltf.accessors.size()) return nullptr;
+    const fastgltf::Accessor& acc = gltf.accessors[index];
+    // `count` elements of `size` bytes, `stride` apart, from byteOffset within a buffer view.
+    const auto fits = [&](size_t viewIndex, size_t byteOffset, size_t count, size_t size, size_t stride) {
+        if (viewIndex >= gltf.bufferViews.size()) return false;
+        const fastgltf::BufferView& view = gltf.bufferViews[viewIndex];
+        if (view.bufferIndex >= gltf.buffers.size()) return false;
+        const size_t bytes = bufferBytes(gltf.buffers[view.bufferIndex]).size();
+        if (view.byteOffset > bytes || view.byteLength > bytes - view.byteOffset) return false;
+        if (count == 0) return true;
+        if (size == 0 || byteOffset > view.byteLength || size > view.byteLength - byteOffset) return false;
+        return stride == 0 || (count - 1) <= (view.byteLength - byteOffset - size) / stride;
+    };
+    const size_t size = fastgltf::getElementByteSize(acc.type, acc.componentType);
+    if (size == 0) return nullptr;
+    if (acc.bufferViewIndex) {
+        const size_t view = *acc.bufferViewIndex;
+        const size_t stride = view < gltf.bufferViews.size() ? gltf.bufferViews[view].byteStride.value_or(size) : size;
+        if (!fits(view, acc.byteOffset, acc.count, size, stride)) return nullptr;
+    } else if (acc.count > (size_t{1} << 26)) {
+        return nullptr; // all zeros, so nothing in the file backs the size it claims
+    }
+    if (acc.sparse) {
+        const fastgltf::SparseAccessor& sp = *acc.sparse;
+        const size_t indexSize = fastgltf::getComponentByteSize(sp.indexComponentType);
+        if (sp.count > acc.count || !fits(sp.indicesBufferView, sp.indicesByteOffset, sp.count, indexSize, indexSize) ||
+            !fits(sp.valuesBufferView, sp.valuesByteOffset, sp.count, size, size))
+            return nullptr;
+    }
+    return &acc;
+}
+
 std::optional<std::vector<u8>> readFile(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) return std::nullopt;
@@ -74,9 +109,11 @@ std::optional<Image> decodeImage(const fastgltf::Asset& asset, const fastgltf::I
         [&](const auto& src) -> std::optional<Image> {
             using T = std::decay_t<decltype(src)>;
             if constexpr (std::is_same_v<T, fastgltf::sources::BufferView>) {
+                if (src.bufferViewIndex >= asset.bufferViews.size()) return std::nullopt;
                 const auto& view = asset.bufferViews[src.bufferViewIndex];
+                if (view.bufferIndex >= asset.buffers.size()) return std::nullopt;
                 auto bytes = bufferBytes(asset.buffers[view.bufferIndex]);
-                if (view.byteOffset + view.byteLength > bytes.size()) return std::nullopt;
+                if (view.byteOffset > bytes.size() || view.byteLength > bytes.size() - view.byteOffset) return std::nullopt;
                 return decodeSpan(bytes.subspan(view.byteOffset, view.byteLength));
             } else if constexpr (std::is_same_v<T, fastgltf::sources::URI>) {
                 if (!src.uri->isLocalPath()) return std::nullopt;
@@ -225,10 +262,10 @@ void buildSkeleton(const fastgltf::Asset& gltf, Skeleton& skeleton, SkinTables& 
     for (size_t s = 0; s < gltf.skins.size(); ++s) {
         const auto& skin = gltf.skins[s];
         std::vector<mat4> inverseBind(skin.joints.size(), mat4(1.0f));
-        if (skin.inverseBindMatrices && *skin.inverseBindMatrices < gltf.accessors.size()) {
-            const auto& acc = gltf.accessors[*skin.inverseBindMatrices];
-            if (acc.type == fastgltf::AccessorType::Mat4 && acc.count >= skin.joints.size())
-                fastgltf::iterateAccessorWithIndex<mat4>(gltf, acc, [&](const mat4& m, size_t i) {
+        if (skin.inverseBindMatrices) {
+            const fastgltf::Accessor* acc = usableAccessor(gltf, *skin.inverseBindMatrices);
+            if (acc && acc->type == fastgltf::AccessorType::Mat4 && acc->count >= skin.joints.size())
+                fastgltf::iterateAccessorWithIndex<mat4>(gltf, *acc, [&](const mat4& m, size_t i) {
                     if (i < inverseBind.size()) inverseBind[i] = m;
                 });
             else
@@ -264,11 +301,10 @@ void buildSkeleton(const fastgltf::Asset& gltf, Skeleton& skeleton, SkinTables& 
 // Keyframe times of an animation sampler; empty if they are unusable.
 std::vector<float> readTimes(const fastgltf::Asset& gltf, size_t accessorIndex) {
     std::vector<float> times;
-    if (accessorIndex >= gltf.accessors.size()) return times;
-    const auto& acc = gltf.accessors[accessorIndex];
-    if (acc.type != fastgltf::AccessorType::Scalar) return times;
-    times.resize(acc.count);
-    fastgltf::iterateAccessorWithIndex<float>(gltf, acc, [&](float t, size_t i) { times[i] = t; });
+    const fastgltf::Accessor* acc = usableAccessor(gltf, accessorIndex);
+    if (!acc || acc->type != fastgltf::AccessorType::Scalar) return times;
+    times.resize(acc->count);
+    fastgltf::iterateAccessorWithIndex<float>(gltf, *acc, [&](float t, size_t i) { times[i] = t; });
     return times;
 }
 
@@ -277,9 +313,9 @@ std::vector<float> readTimes(const fastgltf::Asset& gltf, size_t accessorIndex) 
 template <typename T, typename Source, typename Convert>
 bool readTrack(const fastgltf::Asset& gltf, const fastgltf::AnimationSampler& sampler, fastgltf::AccessorType type,
                Track<T>& track, Convert&& convert) {
-    if (sampler.outputAccessor >= gltf.accessors.size()) return false;
-    const auto& acc = gltf.accessors[sampler.outputAccessor];
-    if (acc.type != type) return false;
+    const fastgltf::Accessor* output = usableAccessor(gltf, sampler.outputAccessor);
+    if (!output || output->type != type) return false;
+    const fastgltf::Accessor& acc = *output;
     std::vector<float> times = readTimes(gltf, sampler.inputAccessor);
     const bool cubic = sampler.interpolation == fastgltf::AnimationInterpolation::CubicSpline;
     const size_t stride = cubic ? 3 : 1;
@@ -364,7 +400,7 @@ public:
     }
 
     void addNode(const fastgltf::Node& node, const mat4& world) {
-        if (!node.meshIndex) return;
+        if (!node.meshIndex || *node.meshIndex >= m_asset.meshes.size()) return;
         const fastgltf::Mesh& mesh = m_asset.meshes[*node.meshIndex];
         for (size_t p = 0; p < mesh.primitives.size(); ++p) {
             ModelData::Part part;
@@ -396,8 +432,9 @@ private:
             SD_WARN("glTF: primitive has no POSITION attribute");
             return false;
         }
-        const auto& posAccessor = m_asset.accessors[posIt->accessorIndex];
-        if (posAccessor.type != fastgltf::AccessorType::Vec3) return false;
+        const fastgltf::Accessor* positions = usableAccessor(m_asset, posIt->accessorIndex);
+        if (!positions || positions->type != fastgltf::AccessorType::Vec3) return false;
+        const fastgltf::Accessor& posAccessor = *positions;
 
         MeshData& mesh = part.mesh;
         mesh.vertices.resize(posAccessor.count, Vertex{vec3(0.0f), vec3(0.0f), vec2(0.0f)});
@@ -407,28 +444,29 @@ private:
         bool hasNormals = false;
         auto normIt = prim.findAttribute("NORMAL");
         if (normIt != prim.attributes.end()) {
-            const auto& acc = m_asset.accessors[normIt->accessorIndex];
-            if (acc.type == fastgltf::AccessorType::Vec3 && acc.count == posAccessor.count) {
+            const fastgltf::Accessor* acc = usableAccessor(m_asset, normIt->accessorIndex);
+            if (acc && acc->type == fastgltf::AccessorType::Vec3 && acc->count == posAccessor.count) {
                 fastgltf::iterateAccessorWithIndex<vec3>(
-                    m_asset, acc, [&](vec3 n, size_t i) { mesh.vertices[i].normal = n; });
+                    m_asset, *acc, [&](vec3 n, size_t i) { mesh.vertices[i].normal = n; });
                 hasNormals = true;
             }
         }
 
         auto uvIt = prim.findAttribute("TEXCOORD_0");
         if (uvIt != prim.attributes.end()) {
-            const auto& acc = m_asset.accessors[uvIt->accessorIndex];
-            if (acc.type == fastgltf::AccessorType::Vec2 && acc.count == posAccessor.count)
+            const fastgltf::Accessor* acc = usableAccessor(m_asset, uvIt->accessorIndex);
+            if (acc && acc->type == fastgltf::AccessorType::Vec2 && acc->count == posAccessor.count)
                 fastgltf::iterateAccessorWithIndex<vec2>(
-                    m_asset, acc, [&](vec2 uv, size_t i) { mesh.vertices[i].uv = uv; });
+                    m_asset, *acc, [&](vec2 uv, size_t i) { mesh.vertices[i].uv = uv; });
         }
 
         if (prim.indicesAccessor) {
-            const auto& acc = m_asset.accessors[*prim.indicesAccessor];
-            mesh.indices.resize(acc.count);
+            const fastgltf::Accessor* acc = usableAccessor(m_asset, *prim.indicesAccessor);
+            if (!acc || acc->type != fastgltf::AccessorType::Scalar) return false;
+            mesh.indices.resize(acc->count);
             // Converts u8 / u16 / u32 component types to u32.
             fastgltf::iterateAccessorWithIndex<u32>(
-                m_asset, acc, [&](u32 idx, size_t i) { mesh.indices[i] = idx; });
+                m_asset, *acc, [&](u32 idx, size_t i) { mesh.indices[i] = idx; });
             for (u32 idx : mesh.indices) {
                 if (idx >= mesh.vertices.size()) {
                     SD_WARN("glTF: index {} out of range", idx);
@@ -443,7 +481,7 @@ private:
 
         if (!hasNormals) computeNormals(mesh);
 
-        if (prim.materialIndex) {
+        if (prim.materialIndex && *prim.materialIndex < m_asset.materials.size()) {
             const auto& mat = m_asset.materials[*prim.materialIndex];
             part.material = convertMaterial(mat);
             if (mat.pbrData.baseColorTexture)
@@ -463,8 +501,10 @@ private:
         auto jointIt = prim.findAttribute("JOINTS_0");
         auto weightIt = prim.findAttribute("WEIGHTS_0");
         if (jointIt == prim.attributes.end() || weightIt == prim.attributes.end() || skinJoints.empty()) return false;
-        const auto& jointAcc = m_asset.accessors[jointIt->accessorIndex];
-        const auto& weightAcc = m_asset.accessors[weightIt->accessorIndex];
+        const fastgltf::Accessor* jointData = usableAccessor(m_asset, jointIt->accessorIndex);
+        const fastgltf::Accessor* weightData = usableAccessor(m_asset, weightIt->accessorIndex);
+        if (!jointData || !weightData) return false;
+        const fastgltf::Accessor &jointAcc = *jointData, &weightAcc = *weightData;
         const size_t count = mesh.vertices.size();
         if (jointAcc.type != fastgltf::AccessorType::Vec4 || weightAcc.type != fastgltf::AccessorType::Vec4 ||
             jointAcc.count != count || weightAcc.count != count) {
@@ -519,6 +559,7 @@ private:
             return -1;
         }
         size_t imageIndex = *texture.imageIndex;
+        if (imageIndex >= m_asset.images.size()) return -1;
         if (auto it = m_imageMap.find(imageIndex); it != m_imageMap.end()) return it->second;
 
         int result = -1;
@@ -573,9 +614,12 @@ std::optional<ModelData> parse(const std::vector<u8>& bytes, const std::string& 
 
     Loader loader(gltf, dir);
     loader.loadSkins();
-    // Recursive walk computing node world transforms.
+    // Recursive walk computing node world transforms. A node has one place in the tree, so a
+    // second visit means a damaged file (a cycle never ends).
+    std::vector<bool> visited(gltf.nodes.size(), false);
     auto visit = [&](size_t nodeIndex, const mat4& parent, auto& self) -> void {
-        if (nodeIndex >= gltf.nodes.size()) return;
+        if (nodeIndex >= gltf.nodes.size() || visited[nodeIndex]) return;
+        visited[nodeIndex] = true;
         const auto& node = gltf.nodes[nodeIndex];
         mat4 world = parent * toGlm(fastgltf::getLocalTransformMatrix(node));
         loader.addNode(node, world);
