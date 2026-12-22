@@ -20,10 +20,19 @@ float segmentDistance(const vec3& p, const vec3& q, const vec3& a, const vec3& b
     }
     return glm::length((p + d1 * s) - (a + d2 * t));
 }
+
+Mark markOf(const HitResult& h) {
+    return h.killed                       ? Mark::Kill
+           : h.plateBroke                 ? Mark::PlateBreak
+           : h.partBroke                  ? Mark::PartBreak
+           : h.kind == PartKind::Weak     ? Mark::Weak
+           : h.kind == PartKind::Plate    ? Mark::Plate
+                                          : Mark::Hit;
+}
 } // namespace
 
 Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tuning, const Art& art, u32 seed)
-    : m_world(world), m_physics(physics), m_nav(nav), m_t(tuning), m_rng(seed), m_wideNav(world, physics) {
+    : m_world(world), m_physics(physics), m_nav(nav), m_t(tuning), m_wideNav(world, physics), m_hearing(tuning.hearing), m_gadgets(world, physics, tuning.gadgets), m_rng(seed) {
     m_yard.build(world, art);
     physics.sync();
     if (!nav.build(Yard::navigation())) SD_ERROR("WRACKLINE: the yard has no navmesh, so the robots will stand still");
@@ -64,6 +73,7 @@ Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tun
         const RayHit top = m_physics.raycast(Ray{to + vec3(0, 25, 0), vec3(0, -1, 0)}, 30.0f, kLayerWorld);
         m_shells.push_back({from, top ? top.point : to, 0.0f, std::max(flight, 0.1f), damage, radius});
     };
+    m_context.smoked = [this](const vec3& from, const vec3& to) { return m_smoke.blocks(from, to, m_t.gadgets.seesThrough); };
     m_context.hurtPlayer = [this](float damage, const vec3& from) { hurt(damage, from); };
     buildPickups(art);
     for (int a = 0; a < static_cast<int>(Area::Count); ++a) spawnArea(static_cast<Area>(a));
@@ -133,8 +143,10 @@ void Sim::start(Area area) {
     m_downTime = 0.0f;
     m_bullets.clear();
     m_shells.clear();
-    m_noises.clear();
-    m_nextNoises.clear();
+    m_hearing.clear();
+    m_gadgets.reset();
+    m_smoke.clear();
+    m_distractions.reset();
     m_past.clear();
     m_camera.snap();
     m_camera.step(*m_motor, 0.0f, m_t.camera, 1.0f / 60.0f);
@@ -279,7 +291,7 @@ Stance Sim::stance() const {
     s.jogSpeed = m_t.move.jogSpeed;
     s.airborne = m_motor->airborne();
     s.crouched = m_motor->crouched();
-    s.gunLowered = m_motor->gunLowered() || m_motor->state() == MoveState::Roll || bandaging() || !alive();
+    s.gunLowered = m_motor->gunLowered() || m_motor->state() == MoveState::Roll || bandaging() || m_gadgets.busy() || !alive();
     s.sinceSprint = std::min(m_motor->sinceSprint(), m_sinceBandage);
     return s;
 }
@@ -338,7 +350,7 @@ void Sim::fire(const GunEvents& e) {
         m_bullets.push_back(b);
     }
     m_recoil.shot(w, e.burstShot, m_context.random(0, 1));
-    m_nextNoises.push_back({m_motor->feet(), w.noise, true});
+    m_hearing.make(Sound::Gunfire, m_motor->feet(), w.noise);
     if (m_area == Area::Range) ++m_board.shots;
     emit(Fx::MuzzleFlash, g.muzzle, g.direction, e.weapon);
 }
@@ -360,12 +372,7 @@ void Sim::hitRobot(const Bullet& b, const RayHit& hit, const HitShape& shape, co
     m_board.distance = metres;
     m_board.part = part;
     if (h.killed) m_board.timeToKill = m_time - r->firstHitAt;
-    marks.push_back(h.killed                       ? Mark::Kill
-                    : h.plateBroke                 ? Mark::PlateBreak
-                    : h.partBroke                  ? Mark::PartBreak
-                    : h.kind == PartKind::Weak     ? Mark::Weak
-                    : h.kind == PartKind::Plate    ? Mark::Plate
-                                                   : Mark::Hit);
+    marks.push_back(markOf(h));
 }
 
 void Sim::stepBullets(float dt) {
@@ -411,6 +418,8 @@ void Sim::stepBullets(float dt) {
                 hitRobot(b, hit, shape, d);
             } else {
                 emit(Fx::WallHit, hit.point, hit.normal, b.weapon);
+                if (m_gadgetsOn && !b.robot)
+                    if (const auto thing = m_distractions.shot(hit.entity, d)) broke(*thing);
             }
             b.position = hit.point;
             b.life = 1.0e9f;
@@ -446,6 +455,80 @@ Robot* Sim::find(int id) {
     for (const auto& r : m_robots)
         if (r->id() == id) return r.get();
     return nullptr;
+}
+
+// --- Gadgets ------------------------------------------------------------------------------
+
+void Sim::tryGadgets() {
+    m_gadgetsOn = true;
+    m_hearing.setRules(true);
+    const float north = 0.0f, east = -0.5f * math::kPi, south = math::kPi, west = 0.5f * math::kPi;
+    m_distractions.build(m_world, *m_context.art,
+                         {{BreakKind::Crate, {-36.0f, 0, 1.2f}, north}, {BreakKind::Crate, {-31.0f, 0, -27.2f}, south}, {BreakKind::Cable, {-22.6f, 0, -5.5f}, east},
+                          {BreakKind::Crate, {35.0f, 0, 9.2f}, north}, {BreakKind::Crate, {21.0f, 0, -29.2f}, south}, {BreakKind::Cable, {57.4f, 0, -17.0f}, east},
+                          {BreakKind::Cable, {18.6f, 0, -20.0f}, west}});
+    m_physics.sync();
+    restart();
+}
+
+Hands Sim::hands() const {
+    Hands h;
+    const CameraPose c = camera(1.0f);
+    const MoveState body = m_motor->state();
+    h.grip = gun(1.0f).grip;
+    h.forward = c.forward();
+    h.eye = c.eye + h.forward * std::max(glm::dot(h.grip - c.eye, h.forward), 0.0f);
+    h.chest = m_motor->feet() + vec3(0.0f, 0.65f * (m_motor->crouched() ? m_t.move.crouchHeight : m_t.move.standHeight), 0.0f);
+    h.velocity = m_motor->velocity();
+    h.free = alive() && !bandaging() && !m_motor->gunLowered() && body != MoveState::Climb && body != MoveState::Roll;
+    return h;
+}
+
+void Sim::stepGadgets(float dt) {
+    m_smoke.step(dt);
+    const GadgetInput in = std::exchange(gadgetInput, GadgetInput{.held = gadgetInput.held});
+    if (!m_gadgetsOn) return;
+    const Hands h = hands();
+    for (const GadgetEvent& e : m_gadgets.step(in, h, [this](const vec3& p) { return waterAt(p); }, dt)) {
+        const GadgetThing& t = e.thing;
+        const int kind = static_cast<int>(t.kind);
+        switch (e.what) {
+        case GadgetEvent::Thrown: emit(Fx::GadgetThrow, t.position, t.normal, kind); break;
+        case GadgetEvent::Bounced:
+        case GadgetEvent::Landed: emit(t.position.y <= waterAt(t.position) + 0.05f ? Fx::Splash : Fx::GadgetLand, t.position, t.normal, kind, 0.3f); break;
+        case GadgetEvent::BellStarts: m_hearing.start(Sound::DecoyBell, t.position, m_t.gadgets.bellTime); break;
+        case GadgetEvent::BellStroke: emit(Fx::BellStroke, t.position); break;
+        case GadgetEvent::BellEnds: break;
+        case GadgetEvent::Fog:
+            m_smoke.add(t.position, m_t.gadgets.fogWidth, m_t.gadgets.fogGrow, m_t.gadgets.fogTime);
+            emit(Fx::FogBurst, t.position);
+            break;
+        case GadgetEvent::Placed: emit(Fx::LimpetPlace, t.position, t.normal); break;
+        case GadgetEvent::Tick: emit(Fx::LimpetTick, t.position, t.normal); break;
+        case GadgetEvent::Blast: blast(t); break;
+        case GadgetEvent::None: notice = std::string("No ") + gadgetName(t.kind) + " left"; break;
+        case GadgetEvent::OutOfReach: notice = "Nothing in reach to stick it to"; break;
+        }
+    }
+    if (in.usePressed && h.free)
+        if (const auto thing = m_distractions.use(m_motor->feet(), yawForward(m_yaw))) broke(*thing);
+}
+
+void Sim::blast(const GadgetThing& t) {
+    emit(Fx::LimpetBlast, t.position, t.normal);
+    m_hearing.make(Sound::Blast, t.position);
+    if (m_world.valid(t.on))
+        if (const auto thing = m_distractions.shot(t.on, -t.normal)) broke(*thing);
+    Robot* r = find(t.robot);
+    if (!r || r->dead()) return;
+    if (r->firstHitAt < 0.0f) r->firstHitAt = m_time;
+    // All of it on the one plate or part under it.
+    marks.push_back(markOf(r->hit(m_context, t.on, t.part, m_t.gadgets.limpetDamage, 1.0f, t.position, -t.normal)));
+}
+
+void Sim::broke(const Distractions::Broken& what) {
+    emit(what.kind == BreakKind::Cable ? Fx::CableCut : Fx::CrateTip, what.at);
+    m_hearing.broke(what.at);
 }
 
 // --- The step ----------------------------------------------------------------------------
@@ -531,6 +614,12 @@ void Sim::step(PlayerInput in, float dt) {
     in.pitch = m_pitch;
 
     stepBandage(in, dt);
+    if (m_gadgets.busy()) { // a gadget in the hand: the gun is down
+        gadgetInput.cancel |= in.reloadPressed || in.selectWeapon >= 0 || in.cycleWeapon != 0;
+        in.fireHeld = in.firePressed = in.reloadPressed = in.aim = false;
+        in.selectWeapon = -1;
+        in.cycleWeapon = 0;
+    }
 
     // --- Body ---
     m_aimBefore = m_guns->aimBlend();
@@ -553,7 +642,7 @@ void Sim::step(PlayerInput in, float dt) {
     if (ev.climbStarted) emit(Fx::Climb, feet);
     if (ev.rolled) emit(Fx::Roll, feet);
     if (ev.stroke) emit(Fx::Stroke, {feet.x, Yard::kWater, feet.z});
-    if (ev.noise > 0.0f) m_nextNoises.push_back({feet, ev.noise, false});
+    if (ev.noise > 0.0f) m_hearing.make(Sound::Body, feet, ev.noise);
     if (ev.fallDamage > 0.0f) hurt(ev.fallDamage, feet);
     if (!m_yard.range.contains(feet) || m_area != Area::Range) m_area = m_yard.areaAt(feet);
 
@@ -568,18 +657,16 @@ void Sim::step(PlayerInput in, float dt) {
     if (g.swapStarted) emit(Fx::Swap, hands, {0, 1, 0}, m_guns->next());
     stepBullets(dt);
     stepShells(dt);
+    stepGadgets(dt);
 
     // --- Robots: only the area you are in is awake, unless something there is after you ---
-    m_noises = std::move(m_nextNoises);
-    m_nextNoises.clear();
-    float loudest = 0.0f;
-    for (const Noise& n : m_noises) loudest = std::max(loudest, n.radius);
-    m_noiseShown = std::max(loudest, m_noiseShown - std::max(m_noiseShown * 2.5f, 8.0f) * dt);
     refreshContext();
     m_context.time += dt;
+    m_hearing.step(m_context, m_robots, [this](const Robot& r) { return m_homes[r.id()] == m_area; }, dt);
+    m_noiseShown = std::max(m_hearing.loudest(), m_noiseShown - std::max(m_noiseShown * 2.5f, 8.0f) * dt);
     for (const auto& r : m_robots) {
         const bool here = m_homes[r->id()] == m_area;
-        m_context.noises = here ? m_noises : std::vector<Noise>{};
+        m_context.noises = here ? m_hearing.heardBy(*r) : std::vector<Noise>{};
         if (here || r->dead() || r->mood() != Mood::Working) r->step(m_context, dt);
     }
     rules(dt);

@@ -257,7 +257,7 @@ void Robot::stepPicker(RobotContext& c, float dt) {
         break;
     default: // has heard something: goes to look
         m_chassis->go(*c.nav, m_position, m_home.clamp(m_lastSeen, 1.0f), 2.0f * pace, false);
-        if (m_moodTime > t.curiousTime || flatDistance(m_position, m_lastSeen) < 1.5f) setMood(c, Mood::Working);
+        if (m_moodTime > t.curiousTime || (flatDistance(m_position, m_lastSeen) < 1.5f && !m_attends)) setMood(c, Mood::Working);
         break;
     }
     if (m_mood == Mood::Hostile) status(c, kRed, m_warn > 0.0f ? 14.0f : 6.0f);

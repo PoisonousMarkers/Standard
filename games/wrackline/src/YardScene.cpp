@@ -46,6 +46,8 @@ std::string readFile(const std::string& path) {
     return text;
 }
 
+constexpr float kUseHold = 0.35f; // s
+
 std::string settingsPath(Application& app) {
     char* pref = SDL_GetPrefPath(app.config().orgName.c_str(), app.config().appName.c_str());
     std::string path = pref ? std::string(pref) + "settings.json" : std::string();
@@ -105,10 +107,12 @@ void YardScene::onEnter() {
     m_art.loadModels(r, m_options.pass02);
 
     m_sim = std::make_unique<Sim>(world(), physics(), navigation(), m_tuning, m_art, m_options.selftest || m_options.shot >= 0 ? 1u : std::random_device{}());
+    if (m_options.gadgets) m_sim->tryGadgets();
     m_show.build(world(), m_art); // after the ways are baked: no robot comes here
     if (m_options.greyPlayer) m_art.player = nullptr;
     m_player.build(world(), m_art);
     m_effects.build(world(), m_art);
+    if (m_options.gadgets) m_gadgetView.build(world(), m_art);
     m_sounds.build();
     m_sounds.setVolume(m_tuning.controls.volume);
     applyUiLook(ui(), "fonts");
@@ -155,7 +159,7 @@ void YardScene::buildMenus() {
 void YardScene::watchTuning() {
     AssetWatcher& w = app().assetWatcher();
     w.setEnabled(true);
-    for (const char* file : {"movement", "weapons", "robots"}) {
+    for (const char* file : {"movement", "weapons", "robots", "gadgets"}) {
         const std::string path = std::string("data/") + file + ".json";
         m_watches.push_back(w.watch(path, [this, path, name = std::string(file)] {
             std::string error;
@@ -191,6 +195,7 @@ void YardScene::saveSettings() {
 
 void YardScene::play(Area a) {
     m_effects.clear();
+    m_gadgetView.clear();
     m_sim->start(a);
     m_shown.clear();
     closeMenus();
@@ -217,6 +222,7 @@ void YardScene::closeMenus() {
     in.consumeStepEdges();
     m_crouchWas = in.held(SDL_SCANCODE_LCTRL) || in.held(SDL_SCANCODE_C) || in.held(SDL_GAMEPAD_BUTTON_EAST);
     m_input = {};
+    m_sim->gadgetInput = {.cancel = true};
     m_fireReady = false;
     m_sprintOn = m_aimOn = false;
 }
@@ -267,7 +273,22 @@ void YardScene::gather() {
     m_input.firePressed |= (fire && !m_fireWas) || (m_fireReady && tapped(MouseButton::Left));
     m_fireWas = fire;
     m_input.healPressed |= tapped(SDL_SCANCODE_H) || tapped(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
-    m_input.reloadPressed |= tapped(SDL_SCANCODE_R) || in.released(SDL_GAMEPAD_BUTTON_WEST);
+    // X: tapped it reloads, held it uses what is in front of you.
+    const float held = m_useHold;
+    m_useHold = in.held(SDL_GAMEPAD_BUTTON_WEST) ? m_useHold + dt : 0.0f;
+    const bool usesX = m_options.gadgets && held >= kUseHold;
+    m_input.reloadPressed |= tapped(SDL_SCANCODE_R) || (in.released(SDL_GAMEPAD_BUTTON_WEST) && !usesX);
+    if (m_options.gadgets) {
+        GadgetInput& g = m_sim->gadgetInput;
+        g.held = in.held(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+        for (int i = 0; i < kGadgetCount; ++i) {
+            const Key key = static_cast<Key>(SDL_SCANCODE_4 + i);
+            if (tapped(key)) g.select = i;
+            g.held |= in.held(key) || tapped(key); // a tap within one frame still throws
+        }
+        g.cycle |= tapped(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+        g.usePressed |= tapped(SDL_SCANCODE_E) || (held < kUseHold && m_useHold >= kUseHold);
+    }
     for (int i = 0; i < kWeaponCount; ++i)
         if (tapped(static_cast<Key>(SDL_SCANCODE_1 + i))) m_input.selectWeapon = i;
     if (in.wheelDelta() != 0.0f) m_input.cycleWeapon = in.wheelDelta() < 0.0f ? 1 : -1;
@@ -373,6 +394,7 @@ void YardScene::draw(float alpha, float dt) {
     m_marks.clear();
     m_effects.drawBullets(m_sim->bullets(), alpha, muzzle);
     m_effects.drawThreats(m_sim->railLines(), m_sim->shells());
+    if (m_options.gadgets) m_gadgetView.update(*m_sim, alpha, dt);
 
     // Heavy things falling nearby: up to 0.6 degrees for 0.3 s, and only if you want it.
     m_shake = std::max(m_shake - dt / 0.3f, 0.0f);

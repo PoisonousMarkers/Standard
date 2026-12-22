@@ -6,6 +6,7 @@
 #include "Breakup.h"
 #include "Chassis.h"
 #include "Guns.h"
+#include "Noise.h"
 #include "RobotModel.h"
 #include "Yard.h"
 #include <array>
@@ -26,7 +27,10 @@ enum class Fx {
     RobotWarning, BarrelsSpin, PulseCharge, RobotPulse, RailCharge, RailLocked, Rail, Lob, Shell, RobotNotice, RobotHostile, LarkWarning, PlayerHit, Splash, Melee, BoardDown, BoardUp,
     // The player's own body and gun; `value` is the weapon where that makes sense.
     Footstep, Jump, Land, Slide, Climb, Roll, Stroke, DryClick, ReloadStart, MagazineOut, ShellIn, ReloadDone,
-    Swap, BandageStart, BandageDone, PickUp, PlayerDown
+    Swap, BandageStart, BandageDone, PickUp,
+    // Gadgets.h and Distractions.h
+    GadgetThrow, GadgetLand, BellStroke, FogBurst, LimpetPlace, LimpetTick, LimpetBlast, CableCut, CrateTip,
+    PlayerDown
 };
 struct FxEvent {
     Fx type;
@@ -34,12 +38,6 @@ struct FxEvent {
     int value = 0;         // weapon id, or robot kind
     // Rail: `normal` is its way and `strength` its length
     float strength = 1.0f; // 0..1 for footsteps and landings; damage for PlayerHit
-};
-
-struct Noise {
-    vec3 position{0.0f};
-    float radius = 0.0f;
-    bool gunfire = false;
 };
 
 struct PlayerView {
@@ -79,6 +77,9 @@ struct RobotContext {
     std::vector<float> attacks; // when they started
     std::function<void(float damage, const vec3& from)> hurtPlayer;
     std::mt19937* rng = nullptr;
+    // Is there smoke in the way of this line of sight (Smoke.h)? Also for a Locker's aim.
+    std::function<bool(const vec3& from, const vec3& to)> smoked;
+    bool inSmoke(const vec3& from, const vec3& to) const { return smoked && smoked(from, to); }
     float random(float lo, float hi) { return std::uniform_real_distribution<float>(lo, hi)(*rng); }
 };
 
@@ -91,6 +92,10 @@ public:
     HitResult hit(RobotContext& ctx, Entity shape, int part, float damage, float plateShare, const vec3& point, const vec3& direction);
     // Sends a Drover to look there.
     void alert(RobotContext& ctx, const vec3& where);
+    // Hearing.cpp. Goes to look there, like for a sound it heard: call it every step for as long as it goes on.
+    // One that fights goes only once it has not seen you for `unseen` seconds. False: it does not go.
+    bool attend(RobotContext& ctx, const vec3& where, float unseen = 1.0e9f);
+    bool hears() const; // it moves, and has what it hears with
     void remove(RobotContext& ctx);
     // The still Drover: stay like this instead of turning round (radians; turret from straight ahead).
     void hold(float turret, float gunPitch, bool open) { m_held = true; m_heldTurret = turret; m_heldPitch = gunPitch; m_heldOpen = open; }
@@ -245,6 +250,7 @@ private:
     bool m_held = false, m_heldOpen = false;
     float m_heldTurret = 0.0f, m_heldPitch = 0.0f, m_barrelSpin = 0.0f, m_barrelTurn = 0.0f;
     bool m_ramWall = false;
+    bool m_attends = false; // for this step: stays with what draws it
     // Bulwark
     struct Tile {
         Entity entity = kNullEntity;

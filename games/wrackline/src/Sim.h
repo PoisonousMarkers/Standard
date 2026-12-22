@@ -2,7 +2,10 @@
 // The test itself, without a screen: player, guns, bullets, robots, noise and the rules of the
 // five areas. The scene feeds it input and draws what it reports; tests run it alone.
 #include "Camera.h"
-#include "Robots.h"
+#include "Distractions.h"
+#include "Gadgets.h"
+#include "Hearing.h"
+#include "Smoke.h"
 #include <memory>
 #include <unordered_map>
 
@@ -96,6 +99,21 @@ public:
     const RangeBoard& board() const { return m_board; }
     const Yard& yard() const { return m_yard; }
     float time() const { return m_time; }
+    // --- Gadgets, smoke and the rules for hearing ---
+    // Off until this is called: the Stage 03 test stays as it is without it. Starts the area over.
+    void tryGadgets();
+    bool gadgetsOn() const { return m_gadgetsOn; }
+    GadgetInput gadgetInput;   // for the next step, which clears the presses
+    const Gadgets& gadgets() const { return m_gadgets; }
+    Gadgets& gadgets() { return m_gadgets; }
+    const Smoke& smoke() const { return m_smoke; }
+    Smoke& smoke() { return m_smoke; }
+    const Distractions& distractions() const { return m_distractions; }
+    Hearing& hearing() { return m_hearing; } // for winches, supply cases and whatever else makes noise
+    const Hearing& hearing() const { return m_hearing; }
+    Hands hands() const;
+    float waterAt(const vec3& p) const { return m_yard.tank.contains(p) ? Yard::kWater : -1.0e9f; }
+
     float lastNoise() const { return m_noiseShown; } // metres, fading, for the screen display
     int arenaClears() const { return m_clears; }
 
@@ -144,7 +162,14 @@ private:
     std::vector<Shell> m_shells;
     Navigation m_wideNav;
     std::vector<Bullet> m_bullets;
-    std::vector<Noise> m_noises, m_nextNoises;
+    Hearing m_hearing;
+    bool m_gadgetsOn = false;
+    Gadgets m_gadgets;
+    Smoke m_smoke;
+    Distractions m_distractions;
+    void stepGadgets(float dt);
+    void blast(const GadgetThing& limpet);
+    void broke(const Distractions::Broken& what);
     std::vector<PlayerView> m_past; // one a step, newest last, about a second of them
     std::mt19937 m_rng;
     Entity m_playerEntity = kNullEntity;

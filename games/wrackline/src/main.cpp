@@ -4,6 +4,7 @@
 //   --area N                    straight into an area: 0 course, 1 water, 2 firing lane, 3 Drover pen, 4 arena, 5 Bulwark ground, 6 the models side by side
 //   --shot N                    a staged moment for screenshots, 1..16 (with --frames / --capture), 0 = the menu
 //   --pass-02                   the robot models before Stage 03 (assets/models instead of assets/models/stage-03)
+//   --gadgets                   decoy bell, fog pot, limpet charge, things to break, and the rules for what machines hear
 //   --grey-player               boxes instead of the player's model
 //   --fit N [--outlines] [--steps N]  a robot, or the player with a gun, held in a pose (1 to 55), with what bullets hit drawn over it (FitScene.h)
 //   --size W H                  window size
@@ -69,6 +70,7 @@ int main(int argc, char** argv) {
         if (!std::strcmp(a, "--selftest")) opt.selftest = true;
         else if (!std::strcmp(a, "--panel")) openPanel = true;
         else if (!std::strcmp(a, "--pass-02")) opt.pass02 = true;
+        else if (!std::strcmp(a, "--gadgets")) opt.gadgets = true;
         else if (!std::strcmp(a, "--grey-player")) opt.greyPlayer = true;
         else if (!std::strcmp(a, "--hidden") || !std::strcmp(a, "--frames")) scripted = true;
         else if (!std::strcmp(a, "--area") && more) opt.area = std::atoi(argv[++i]);

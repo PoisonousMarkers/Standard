@@ -3,6 +3,7 @@
 // reflection. The same description loads and saves them (assets/data/*.json, reloaded while
 // the game runs) and draws the sliders of the live panel. The defaults here are the values on
 // the "Build first" boards of the design document.
+#include "GadgetTuning.h"
 #include <Standard.h>
 #include <array>
 #include <string>
@@ -145,19 +146,21 @@ struct Tuning {
     std::array<WeaponTuning, kWeaponCount> weapons;
     HealthTuning health;
     RobotTuning robots;
+    HearingTuning hearing; // GadgetTuning.h
+    GadgetTuning gadgets;
     Tuning();
 };
 
 // One named group of values: what the JSON files and the live panel are made of.
 struct TuningSection {
-    const char* file;  // "movement", "weapons" or "robots"
+    const char* file;  // "movement", "weapons", "robots" or "gadgets"
     std::string name;  // key in the file, title in the panel
     const ComponentInfo* info;
     void* data;
 };
 std::vector<TuningSection> tuningSections(Tuning& t);
 
-// Reads assets/data/{movement,weapons,robots}.json over `t`. Missing files and keys keep
+// Reads assets/data/{movement,weapons,robots,gadgets}.json over `t`. Missing files and keys keep
 // their value; a broken file is reported and skipped. False if any file was broken.
 bool loadTuning(Tuning& t);
 bool parseTuning(Tuning& t, const std::string& file, const std::string& text, std::string* error = nullptr);

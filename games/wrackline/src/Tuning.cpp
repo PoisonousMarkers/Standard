@@ -352,6 +352,8 @@ std::vector<TuningSection> tuningSections(Tuning& t) {
     for (int i = 0; i < kWeaponCount; ++i)
         out.push_back({"weapons", weaponName(i), &weaponInfo(), &t.weapons[static_cast<size_t>(i)]});
     out.push_back({"robots", "Robots", &robotsInfo(), &t.robots});
+    out.push_back({"gadgets", "Hearing", &hearingInfo(), &t.hearing});
+    out.push_back({"gadgets", "Gadgets", &gadgetsInfo(), &t.gadgets});
     return out;
 }
 
@@ -387,7 +389,7 @@ std::string writeTuning(Tuning& t, const std::string& file) {
 
 bool loadTuning(Tuning& t) {
     bool ok = true;
-    for (const char* file : {"movement", "weapons", "robots"}) {
+    for (const char* file : {"movement", "weapons", "robots", "gadgets"}) {
         const auto text = assets::readText(std::string("data/") + file + ".json");
         if (!text) continue;
         std::string error;

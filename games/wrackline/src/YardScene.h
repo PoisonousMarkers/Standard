@@ -1,6 +1,7 @@
 #pragma once
 // The playable test: reads the devices, runs the simulation and shows it.
 #include "Effects.h"
+#include "GadgetView.h"
 #include "Hud.h"
 #include "PlayerModel.h"
 #include "Show.h"
@@ -15,6 +16,7 @@ struct Options {
     int shot = -1; // a staged moment for screenshots
     bool pass02 = false; // the robot models before Stage 03
     bool greyPlayer = false; // boxes instead of the player's model
+    bool gadgets = false; // the gadgets, and the rules for what machines hear
     bool panel = false; // F1 opens the slider panel (only said in the menu here)
 };
 extern int g_exitCode; // set by --selftest
@@ -56,6 +58,8 @@ private:
     std::unique_ptr<Sim> m_sim;
     PlayerModel m_player;
     Effects m_effects;
+    GadgetView m_gadgetView;
+    float m_useHold = 0.0f; // how long X has been down on a gamepad
     Sounds m_sounds;
     Hud m_hud;
     Menu m_mainMenu, m_pauseMenu;

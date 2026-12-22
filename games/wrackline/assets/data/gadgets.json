@@ -1,0 +1,37 @@
+{
+  "Hearing": {
+    "Winch": 120,
+    "Winch Time": 40,
+    "Supply Case": 15,
+    "Supply Case Time": 3,
+    "Bell Buoy": 200,
+    "Bell Buoy Time": 45,
+    "Decoy Bell": 60,
+    "Broken Thing": 60,
+    "Limpet Blast": 100,
+    "Broken Thing Limit": 40,
+    "Bell Takes After": 1,
+    "Fight Gap": 10,
+    "Long Fight": 30,
+    "Heavies A Fight": 1,
+    "Heavy Hears": 30,
+    "A Shot Brings": 0
+  },
+  "Gadgets": {
+    "Bell Time": 12,
+    "Fog Width": 6,
+    "Fog Time": 15,
+    "Limpet Damage": 150,
+    "Limpet Fuse": 2,
+    "Fog Grows": 0.8,
+    "Sees Through": 1.5,
+    "Limpet Reach": 2,
+    "Throw Speed": 16,
+    "Throw Lift": 10,
+    "Hands Busy": 0.35,
+    "Bells": 2,
+    "Fog Pots": 2,
+    "Limpets": 2,
+    "Most Of Each": 3
+  }
+}
