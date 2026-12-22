@@ -3,6 +3,7 @@
 // mark on the ground. Rules only; RocketView draws them. A mark lies where its rocket will really
 // come down, so one behind solid cover is at the foot of that cover.
 #include <Standard.h>
+#include <algorithm>
 #include <vector>
 
 namespace wl {
@@ -30,6 +31,7 @@ struct Rocket {
 class Rockets {
 public:
     int salvo() { return ++m_salvos; } // a number for the next nine
+    void taken(int salvo) { m_salvos = std::max(m_salvos, salvo); } // by a Locker that was loaded
     // Marks where one will land. `due`: seconds until it leaves its tube.
     void mark(RobotContext& c, int salvo, int number, const vec3& from, const vec3& to, float floor, float due);
     void launch(RobotContext& c, int salvo, int number, const vec3& from);

@@ -1,7 +1,8 @@
 #pragma once
 // A body on driven wheels, each on a jointed arm. It steers by driving its two sides at
 // different speeds, so it can turn on the spot but never slides sideways. The arms put every
-// wheel on the ground under it, and the hull sways on them.
+// wheel on the ground under it, and the hull sways on them. On a slope the whole of it stands
+// square to the ground.
 #include "PlayerMotor.h"
 
 namespace wl {
@@ -37,9 +38,23 @@ public:
     void slow(float speed) { m_topSpeed = std::min(m_topSpeed, speed); } // for the way it is on
     bool going() const { return !m_path.empty(); }
     const vec3& target() const { return m_target; }
+    // The lowest ground it drives down onto: the edge of the water. Always out of it, never further in.
+    void wade(float lowest) { m_lowest = lowest; }
+    bool atWater() const { return m_atWater; } // that is what stopped it in the last step
 
     // turnRate in radians a second, acceleration in m/s².
     void step(World& world, PhysicsWorld& physics, const Navigation& nav, vec3& position, float& yaw, float turnRate, float acceleration, float dt);
+    // Puts every node where it belongs as things are, without any time passing: after load().
+    void settleIn(World& world, PhysicsWorld& physics, vec3 position, float yaw) { pose(world, physics, position, yaw, 0.0f); }
+
+    // The slope it stands on, in its own frame: how its hull leans on top of its sway. Nothing on level ground.
+    bool leans() const { return m_lean != vec2(0.0f); }
+    quat lean() const { return leans() ? glm::angleAxis(m_lean.x, math::kRight) * glm::angleAxis(m_lean.y, vec3(0, 0, 1)) : quat(1, 0, 0, 0); }
+
+    // For a save in the middle of a raid. load() leaves it alone and says false when the data is not
+    // that of a chassis with as many wheels.
+    Json save() const;
+    bool load(const Json& j);
 
     float speed() const { return m_speed; } // m/s along its own forward, negative when reversing
     void lose(size_t wheel) { m_legs[wheel].lost = true; }
@@ -63,6 +78,8 @@ private:
     };
     void drive(const Navigation& nav, vec3& position, float& yaw, float turnRate, float acceleration, float dt);
     void pose(World& world, PhysicsWorld& physics, vec3& position, float yaw, float dt);
+    float rises(const vec3& at) const { return at.x * std::tan(m_lean.y) - at.z * std::tan(m_lean.x); } // the slope under a place on it
+    template <class Self, class Visitor> static void visit(Self& s, Visitor& v); // RobotSave.cpp
 
     ChassisSpec m_spec;
     Entity m_hull = kNullEntity;
@@ -76,6 +93,10 @@ private:
     float m_speed = 0.0f, m_turning = 0.0f, m_turnOnly = 0.0f, m_gain = 0.0f;
     float m_scrape = 0.0f; // how far its heading is off the wall it is sliding along
     float m_rolled = 0.0f; // how fast the ground really passes under it
+    float m_lowest = -1.0e9f;
+    bool m_atWater = false;
+    vec2 m_lean{0.0f}; // up at the front, up at its right; radians
+    bool m_stands = false; // it has stood on its ground before
 
     Sway m_height, m_pitch, m_roll;
 };

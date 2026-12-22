@@ -3,11 +3,16 @@
 // Picker (rushes in), and the firing lane's boards and plates. Bodies are built from boxes
 // whose hit shapes are kinematic physics bodies under the robot's root, so what you see is
 // what a bullet hits. What drives does so on the scene's navmesh.
+//
+// The ground may slope and need not be at 0, and with a tide in the context (RobotContext::tide)
+// what drives leaves for high ground before the water reaches its hull (RobotTide.cpp). Every robot
+// can be saved in the middle of anything and put back (RobotSave.cpp).
 #include "Breakup.h"
 #include "Chassis.h"
 #include "Guns.h"
 #include "Noise.h"
 #include "RobotModel.h"
+#include "TideRetreat.h"
 #include "Yard.h"
 #include <array>
 #include <random>
@@ -84,6 +89,20 @@ struct RobotContext {
     std::mt19937* rng = nullptr;
     // Is there smoke in the way of this line of sight (Smoke.h)? Also for a Locker's aim.
     std::function<bool(const vec3& from, const vec3& to)> smoked;
+    // --- The coast. All of it left alone, as in the yard, there is no sea ---
+    const TideClock* tide = nullptr;
+    // Height of the bare ground there, without what stands on it. Left empty it is the lowest solid
+    // thing under the place, which is wrong where the ground has something under it. With neither
+    // this nor a tide the ground is level at 0, as in the yard.
+    std::function<float(const vec3&)> ground;
+    // Where the machines stand or are going to, so that no two choose the same high ground. The
+    // robots keep this list themselves.
+    struct Taken { int robot = 0; vec3 at{0.0f}; };
+    std::vector<Taken> taken;
+    float water() const { return tide ? tide->water() : -1.0e9f; }
+    float groundAt(const vec3& p, float otherwise) const; // `otherwise`: where there is none
+    // A place that was reached by going level from `from`, put on the slope between the two.
+    vec3 onSlope(const vec3& p, const vec3& from) const;
     bool inSmoke(const vec3& from, const vec3& to) const { return smoked && smoked(from, to); }
     float random(float lo, float hi) { return std::uniform_real_distribution<float>(lo, hi)(*rng); }
 };
@@ -102,6 +121,17 @@ public:
     bool attend(RobotContext& ctx, const vec3& where, float unseen = 1.0e9f);
     bool hears() const; // it moves, and has what it hears with
     void remove(RobotContext& ctx);
+    // For a raid that begins with the sea in: puts a new robot where it would have gone, if its post
+    // is under water now. Call it once for each, when all have been built.
+    void startWithTide(RobotContext& ctx);
+
+    // Everything about it, in the middle of whatever it is doing. load() is for a robot just built
+    // with the same kind, id, home and route, and says false when the data is damaged; then the robot
+    // is as it was. What was coming off when it was saved is gone afterwards, and so is what lay
+    // around it: a wreck comes back as it lay, but without its loose parts. The random numbers, the time
+    // (RobotContext) and the robots' own turns to attack are the caller's to save.
+    Json save() const;
+    bool load(RobotContext& ctx, const Json& j);
     // The still Drover: stay like this instead of turning round (radians; turret from straight ahead).
     void hold(float turret, float gunPitch, bool open) { m_held = true; m_heldTurret = turret; m_heldPitch = gunPitch; m_heldOpen = open; }
 
@@ -129,6 +159,8 @@ public:
     int bursts() const { return m_bursts; }
     float barrelSpin() const { return m_barrelSpin; } // turns a second
     float louvre() const { return m_louvre; } // 0 shut, 1 open: the radiator behind is bare
+    TideRetreat::State tideState() const; // Working in the yard
+    const TideRetreat& tide() const { return m_tide; }
     const Locker* locker() const { return m_locker.get(); }
     const Chassis* chassis() const { return m_chassis.get(); }
     vec3 muzzle(const World& world) const { return vec3(world.worldMatrix(m_muzzle)[3]); }
@@ -176,6 +208,7 @@ private:
     void throwPart(RobotContext& c, int part, const vec3& push, float wait);
     float droverPace(RobotContext& c, float speed) const; // with the wheels it has left
     bool droverAims(RobotContext& c, const vec3& at, float dt); // turns turret and gun; true when on it
+    void turretPose(World& w, float turretTurn); // turret and gun, so that they point right on a hull that leans
     void status(RobotContext& c, const vec3& colour, float power);
     bool lost(int part) const { return part >= 0 && m_body.parts[static_cast<size_t>(part)].broken; }
     // Shared by the two robots with a turret.
@@ -188,7 +221,8 @@ private:
         float ramSpeed = 0, ramDamage = 0, ramWarning = 0, ramRest = 0, ramCrash = 0, ramFrom = 0; // crash: the rest after hitting a wall
     };
     Numbers numbers(const RobotTuning& t) const;
-    bool canRam() const;
+    bool canRam() const { return canRam(*m_chassis); }
+    bool canRam(const Chassis& on) const;
     void tankPose(RobotContext& c, float dt);
     // Bulwark.cpp
     static Numbers bulwarkNumbers(const RobotTuning& t);
@@ -196,7 +230,8 @@ private:
     void bulwarkLobs(RobotContext& c, float dt, bool sees);
     void bulwarkPose(RobotContext& c, float dt);
     void bulwarkSheds(RobotContext& c, int part, const vec3& point, const vec3& push);
-    bool bulwarkDrives() const;
+    bool bulwarkDrives() const { return bulwarkDrives(*m_chassis); }
+    static bool bulwarkDrives(const Chassis& on);
     float railFreeze(const RobotTuning& t) const;
     // Lark.cpp
     enum class Pass { Circle, Warn, Dive, Climb };
@@ -217,6 +252,34 @@ private:
     void pickerPose(RobotContext& c, float dt);
     void pickerShutsDown(RobotContext& c, float dt);
     int emittersLeft() const;
+    // RobotTide.cpp
+    bool retreats() const; // it drives, so the tide drives it off
+    float hullHeight() const;
+    TideRetreat::State stepTide(RobotContext& c, float dt);
+    void breaksOff(RobotContext& c); // what it was doing, to leave
+    void droverLeaves(RobotContext& c, float dt, bool sees);
+    // Where it may go, of what it would like: in its home, or close to where it waits for the ebb.
+    // `from`: the place that p was reached from by going level.
+    vec3 within(RobotContext& c, const vec3& p, float inside, const vec3& from) const;
+    vec3 within(RobotContext& c, const vec3& p, float inside) const { return within(c, p, inside, p); }
+    bool dry(const vec3& p) const { return p.y > m_wet; } // a place to fight from
+    bool waits() const { return m_tide.state() == TideRetreat::State::Waiting; }
+    bool stranded() const { return tideState() == TideRetreat::State::Stranded; }
+    void nextStop(RobotContext& c); // the next one of its round that is dry
+    // RobotSave.cpp
+    template <class Self, class Visitor> static void visit(Self& s, Visitor& v);
+    std::vector<std::string> meshesOf(int part) const; // of the model, that go with it
+    std::vector<std::string> turretMeshes() const;
+    void takeOff(RobotContext& c, const std::function<bool(const Piece&)>& which); // without a trace
+    void poseNow(RobotContext& c); // everything where it belongs
+    void goesDark(RobotContext& c);
+    float hullShapeAt() const; // how high the shape that you bump into is
+    void hullShapePose(World& w);
+    void wreckCollides(World& w); // the hull is there for what falls on it
+    bool onTurret(const World& w, const Piece& p) const;
+    void boardPose(World& w);
+    float boardUp() const; // 1: it stands again
+    quat upright() const;  // as it stands on its ground, heading and slope
     void stepDead(RobotContext& c, float dt);
     void setMood(RobotContext& c, Mood mood);
     float exposure(RobotContext& c, float coneDegrees, float range) const; // 0 hidden, 0.5 half covered, 1 in the open
@@ -242,6 +305,8 @@ private:
     std::vector<size_t> m_wheelsGoing;
     std::unique_ptr<Chassis> m_chassis;
     std::shared_ptr<Locker> m_locker; // only a Locker has one
+    TideRetreat m_tide;
+    float m_wet = -1.0e9f; // ground below this is under water, or soon will be
 
     vec3 m_position{0.0f};
     float m_yaw = 0.0f, m_gunPitch = 0.0f;
@@ -302,6 +367,8 @@ private:
     bool m_burst = false;           // killed through its weak point
     std::vector<float> m_givesWay;  // when each leg does, in seconds after it died
     float m_landed = 0.0f;          // when its hull came down; zero before that
+    bool m_turretOff = false;
+    quat m_looks{1, 0, 0, 0};       // the Bulwark's sight, the Lark's camera
 };
 
 // A loose object made from an entity's place and look (plates, body parts, dropped cargo).

@@ -185,17 +185,13 @@ Every number is in `assets/data/raid.json`, with the defaults in `src/RaidRules.
 
 ### What saving still needs from the rest of the game
 
-A raid with stand-in machines goes on exactly as it was. A real fight can't yet, because these classes only
-let part of their state out and take none back:
+A raid with stand-in machines goes on exactly as it was. `Robot` and `Hearing` give back everything too
+(`save()` and `load()`, in `RobotSave`), but for rockets in the air and a wreck's loose parts. A real fight
+can't go on yet, because these classes only let part of their state out and take none back:
 
-- `Robot`: a `save()` and `load()` for health and broken parts, mood and what it last saw or heard, where it is on
-  its route, its timers (bursts, venting, ramming, dives, rail and shells), turret and chassis, and for wrecks what
-  has come off. `saveRobot()` in `RaidMachines` writes what can be read from outside; `restoreRobot()` can only make a
-  fresh one in the same place.
 - `PlayerMotor`: stamina, speed and the move it is in. Now you come back standing where you last stood, with full stamina.
 - `GunRack`: rounds in each magazine, a reload under way, and spare rounds, which it does not count at all.
 - `Sim`: the bandage in use, bullets and shells in the air, its random numbers, and what has been picked up.
-- `Lark` and `Picker` have their notice times in the code, so the difficulty does not reach them.
 
 ## How it is built
 
@@ -207,6 +203,8 @@ let part of their state out and take none back:
   `GunParts` the plain shapes, `KillTimes` the balance table.
 - `Robots`: what all robots and targets share. `Drover`, `Lark`, `Picker` and `Bulwark`: how each one fights and dies.
   `Chassis`: bodies on wheels. `Breakup`: pieces that tear off. `Yard`: the level, in code.
+- `RobotTide`: what drives leaves for high ground before the sea, by the rule in `TideRetreat`. `RobotSave`: robots in a saved
+  raid; a new member that lasts longer than a step belongs in its list there.
 - `Hearing`: every sound on its way to the machines, and the rules on top of their own senses. `Smoke`, `Gadgets` and
   `Distractions`: clouds, what you throw and place, and what there is to break. `GadgetView` shows them. All off without `--gadgets`.
 - `Sim`: all of that together, without a screen. The tests run it.

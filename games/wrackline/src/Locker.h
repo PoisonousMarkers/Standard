@@ -19,6 +19,7 @@ public:
         Reload,  // stands still with the pods level
     };
     static constexpr int kTubes = 9;
+    static constexpr float kHull = 0.143f; // m from the ground to its underside, as built
 
     static void build(Robot& r, RobotContext& c);
     Robot::Numbers numbers() const { return m_numbers; }
@@ -29,6 +30,11 @@ public:
     void pose(Robot& r, RobotContext& c, float dt);
     void loses(Robot& r, RobotContext& c, int part);
     void shutsDown(Robot& r, RobotContext& c, float dt);
+    void breaksOff(Robot& r, RobotContext& c); // the tide sends it away
+    // For a save in the middle of a raid. The rockets it has marked come back with it, those in the
+    // air don't. load() leaves it alone and says false when the data is not a Locker's.
+    Json save() const;
+    bool load(Robot& r, RobotContext& c, const Json& j);
 
     Stage stage() const { return m_stage; }
     float stageTime() const { return m_time; }
@@ -48,6 +54,8 @@ private:
     void warns(Robot& r, RobotContext& c, int pod, const vec3& at);
     void stops(Robot& r, RobotContext& c); // nothing more comes of this salvo
     void next(Robot& r);                   // the other pod, or reload
+    void marks(Robot& r, RobotContext& c, int first, float wait); // from this one on; wait: until number 0 is due
+    template <class Self, class Visitor> static void visit(Self& s, Visitor& v); // RobotSave.cpp
     void takes(const Tuning& t);
     void glows(Robot& r, RobotContext& c, float power) const; // its core
     vec3 away(Robot& r, RobotContext& c) const;

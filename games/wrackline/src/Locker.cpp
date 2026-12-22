@@ -169,9 +169,10 @@ vec3 Locker::away(Robot& r, RobotContext& c) const {
     float most = -1.0e9f;
     for (int i = 0; i < 11; ++i) {
         const float turn = 0.28f * static_cast<float>((i + 1) / 2) * (i % 2 ? 1.0f : -1.0f);
-        const vec3 way = r.m_home.clamp(r.m_position + turnY(turn) * back * 10.0f, 1.0f);
+        const vec3 way = r.within(c, r.m_position + turnY(turn) * back * 10.0f, 1.0f, r.m_position);
         const NavRayHit wall = c.nav->raycast(r.m_position, way);
         const vec3 to = wall ? wall.point : way;
+        if (!r.dry(to)) continue;
         const float score = flatDistance(to, r.m_position) - 3.0f * std::abs(turn);
         if (score > most) {
             most = score;
@@ -195,14 +196,33 @@ void Locker::warns(Robot& r, RobotContext& c, int pod, const vec3& at) {
     const vec3 to = flatWay(r.m_position, at), side = vec3(-to.z, 0.0f, to.x) * (pod == 0 ? 1.0f : -1.0f);
     for (int k = 0; k < kTubes; ++k) {
         const float along = static_cast<float>(k) / static_cast<float>(kTubes - 1);
-        vec3 mark = at + side * (t.strip * (along - 0.5f));
+        vec3 mark = c.onSlope(at + side * (t.strip * (along - 0.5f)), at);
         const RayHit floor = c.physics->raycast(Ray{mark + vec3(0, 1.0f, 0), vec3(0, -1, 0)}, 6.0f, kLayerWorld);
         if (floor && floor.distance > 0.01f) mark.y = floor.point.y;
+        mark.y = std::max(mark.y, c.water()); // it bursts on the water
         m_marks[static_cast<size_t>(k)] = mark;
-        const vec3 from = r.m_position + turnY(yawTo(mark - r.m_position)) * mouth(pod, k);
-        if (c.rockets) c.rockets->mark(c, m_salvo, k, from, mark, r.m_position.y, t.warning + along * t.sweepTime);
     }
+    marks(r, c, 0, t.warning);
     r.emit(c, Fx::PodUp, vec3(c.world->worldMatrix(m_pods[static_cast<size_t>(pod)])[3]));
+}
+
+void Locker::marks(Robot& r, RobotContext& c, int first, float wait) {
+    if (!c.rockets) return;
+    for (int k = first; k < kTubes; ++k) {
+        const vec3 mark = m_marks[static_cast<size_t>(k)];
+        const float along = static_cast<float>(k) / static_cast<float>(kTubes - 1);
+        const vec3 from = r.m_position + turnY(yawTo(mark - r.m_position)) * mouth(m_pod, k);
+        c.rockets->mark(c, m_salvo, k, from, mark, r.m_position.y, wait + along * c.tuning->locker.sweepTime);
+    }
+}
+
+void Locker::breaksOff(Robot& r, RobotContext& c) {
+    if (m_stage == Stage::Ready || m_stage == Stage::Reload) return;
+    if (m_stage != Stage::Between) {
+        stops(r, c); // what is in the air stays there
+        if (m_fired > 0) m_loaded[static_cast<size_t>(m_pod)] = false;
+    }
+    enter(Stage::Ready);
 }
 
 void Locker::stops(Robot& r, RobotContext& c) {
@@ -303,7 +323,7 @@ void Locker::fights(Robot& r, RobotContext& c, float dt, bool sees) {
         return;
     }
     aims(r, t, yawTo(at - r.m_position), dt);
-    const auto drive = [&](const vec3& to, bool reverse) { r.m_chassis->go(*c.nav, r.m_position, r.m_home.clamp(to, 1.0f), r.droverPace(c, t.speed), reverse); };
+    const auto drive = [&](const vec3& to, bool reverse) { r.m_chassis->go(*c.nav, r.m_position, r.within(c, to, 1.0f), r.droverPace(c, t.speed), reverse); };
     if (!sees) {
         // To where it saw you, but no closer than it likes.
         if (r.m_unseen > 1.0f && distance > t.near) {
@@ -349,10 +369,11 @@ void Locker::pose(Robot& r, RobotContext& c, float dt) {
     r.m_chassis->settle = r.m_dead ? 0.0f : r.m_warn > 0.0f || m_stage == Stage::Sweep ? 0.02f : r.m_ramWarn > 0.0f || r.m_ramming ? 0.03f : 0.0f;
     const vec3 before = r.m_position;
     r.m_chassis->step(w, *c.physics, *c.nav, r.m_position, r.m_yaw, math::radians(t.hullTurn), r.m_ramming ? 9.0f : kGains, dt);
-    r.m_velocity = (r.m_position - before) / dt;
+    if (dt > 0.0f) r.m_velocity = (r.m_position - before) / dt;
     Transform& root = w.get<Transform>(r.m_root);
     root.position = r.m_position;
     root.rotation = turnY(r.m_yaw);
+    r.hullShapePose(w);
     // Whoever turned it, the mount goes no further than this.
     const float most = math::radians(t.podSweep);
     if (m_stage == Stage::Reload && !r.m_dead) r.m_turretYaw = wrap(r.m_yaw + m_kept);
@@ -439,10 +460,7 @@ void Locker::shutsDown(Robot& r, RobotContext& c, float dt) {
         r.m_landed = t;
         r.emit(c, Fx::RobotFall, r.m_position);
         r.m_chassis->kick(c.random(-0.6f, 0.6f), c.random(-0.7f, 0.7f), 0.4f);
-        // The hull is there for what falls on it.
-        for (const Robot::Piece& p : r.m_pieces)
-            if (w.valid(p.entity) && w.parent(p.entity) == r.m_chassis->hull())
-                if (auto* rb = w.tryGet<RigidBody>(p.entity)) rb->collidesWith = kLayerDebris;
+        r.wreckCollides(w);
         // The pod that hung lower tears off, and a wheel or two.
         const int pod = r.m_id % 2;
         if (has(r, pod)) r.losesPart(c, m_parts[static_cast<size_t>(pod)], yawRight(r.m_turretYaw) * (pod == 0 ? -1.4f : 1.4f) + vec3(0, 0.9f, 0), 0.05f);
@@ -456,7 +474,6 @@ void Locker::shutsDown(Robot& r, RobotContext& c, float dt) {
     // The lamp stutters out and the core cools.
     const float left = 1.0f - math::saturate(t / 0.5f);
     r.status(c, kRed, std::fmod(t, 0.13f) < 0.07f ? 8.0f * left : 0.0f);
-    w.get<Transform>(r.m_hull).position.y = 0.53f - 0.12f * r.m_chassis->sunk();
     glows(r, c, (r.m_burst ? 8.0f : 4.0f) * (1.0f - math::saturate(t / 1.4f)));
     if (r.m_landed > 0.0f && t >= r.m_landed + 0.9f) r.m_finished = true;
 }

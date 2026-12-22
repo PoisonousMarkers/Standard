@@ -141,12 +141,18 @@ Robot::Robot(RobotContext& c, int id, RobotKind kind, const vec3& position, floa
     if (m_chassis) {
         // One smooth shape for the player to bump into.
         const bool little = kind == RobotKind::Picker, heavy = kind == RobotKind::Bulwark, low = kind == RobotKind::Locker;
-        m_hull = node(c, m_root, {0, little ? 0.28f : heavy ? 1.0f : low ? 0.53f : 0.62f, 0}, "Collision");
+        m_hull = node(c, m_root, {0, hullShapeAt(), 0}, "Collision");
         RigidBody rb = RigidBody::kinematic();
         rb.layer = kLayerRobotHull;
         rb.collidesWith = kLayerPlayer;
         c.world->add<RigidBody>(m_hull, rb);
         c.world->add<CollisionShape>(m_hull, CollisionShape::box(little ? vec3(0.28f, 0.24f, 0.44f) : heavy ? vec3(1.20f, 0.62f, 1.76f) : low ? vec3(0.58f, 0.42f, 0.50f) : vec3(0.60f, 0.52f, 0.86f)));
+    }
+    if (retreats()) {
+        RetreatNumbers n;
+        n.hull = hullHeight();
+        n.early = c.tuning->robots.leavesEarly;
+        m_tide = TideRetreat(n);
     }
     m_angle = c.random(0.0f, math::kTau);
     m_clock = c.random(0.0f, 3.0f);
@@ -162,6 +168,24 @@ Robot::Robot(RobotContext& c, int id, RobotKind kind, const vec3& position, floa
 void Robot::remove(RobotContext& c) {
     if (c.world->valid(m_root)) c.world->destroyWithChildren(m_root);
     m_pieces.clear();
+    std::erase_if(c.taken, [&](const RobotContext::Taken& t) { return t.robot == m_id; });
+}
+
+float Robot::hullShapeAt() const {
+    const float sunk = m_chassis->sunk();
+    switch (m_kind) {
+    case RobotKind::Picker: return 0.28f;
+    case RobotKind::Bulwark: return 1.0f - 0.65f * sunk;
+    case RobotKind::Locker: return 0.53f - 0.12f * sunk;
+    default: return 0.62f - 0.45f * sunk;
+    }
+}
+
+// It leans with the ground, but does not sway.
+void Robot::hullShapePose(World& w) {
+    Transform& t = w.get<Transform>(m_hull);
+    t.rotation = m_chassis->lean();
+    t.position = t.rotation * vec3(0.0f, hullShapeAt(), 0.0f);
 }
 
 // --- Senses --------------------------------------------------------------------------
@@ -170,7 +194,8 @@ vec3 Robot::facing() const { return yawForward(m_chassis ? m_turretYaw : m_yaw);
 
 vec3 Robot::eye() const {
     if (m_kind == RobotKind::Lark) return m_position;
-    return m_position + vec3(0.0f, m_kind == RobotKind::Picker ? 0.45f : m_kind == RobotKind::Bulwark ? 2.18f : m_kind == RobotKind::Locker ? 0.69f : kDroverEye, 0.0f);
+    const vec3 up(0.0f, m_kind == RobotKind::Picker ? 0.45f : m_kind == RobotKind::Bulwark ? 2.18f : m_kind == RobotKind::Locker ? 0.69f : kDroverEye, 0.0f);
+    return m_position + (m_chassis && m_chassis->leans() ? upright() * up : up);
 }
 
 float Robot::exposure(RobotContext& c, float cone, float range) const {
@@ -196,6 +221,8 @@ float Robot::exposure(RobotContext& c, float cone, float range) const {
 void Robot::emit(RobotContext& c, Fx fx, const vec3& at, const vec3& n) const {
     if (c.fx) c.fx->push_back({fx, at, n, static_cast<int>(m_kind)});
 }
+
+quat Robot::upright() const { return turnY(m_yaw) * m_chassis->lean(); }
 
 // --- Moving --------------------------------------------------------------------------
 
@@ -273,7 +300,16 @@ void Robot::die(RobotContext& c) {
     m_warn = 0.0f;
     halt();
     if (m_chassis) droverDies(c);
+    std::erase_if(c.taken, [&](const RobotContext::Taken& t) { return t.robot == m_id; });
     emit(c, m_kind == RobotKind::Board ? Fx::BoardDown : Fx::RobotDown, eye());
+}
+
+float Robot::boardUp() const { return math::saturate((m_deadTime - 2.0f) / 0.3f); }
+
+// Falls over backwards, stands up again after two seconds.
+void Robot::boardPose(World& w) {
+    const float down = math::saturate(m_deadTime / 0.25f);
+    w.get<Transform>(m_torso).rotation = turnX(0.48f * math::kPi * (down * down - boardUp()));
 }
 
 void Robot::stepDead(RobotContext& c, float dt) {
@@ -283,10 +319,8 @@ void Robot::stepDead(RobotContext& c, float dt) {
         return;
     }
     if (m_kind == RobotKind::Board) {
-        // Falls over backwards, stands up again after two seconds.
-        const float down = math::saturate(m_deadTime / 0.25f), up = math::saturate((m_deadTime - 2.0f) / 0.3f);
-        c.world->get<Transform>(m_torso).rotation = turnX(0.48f * math::kPi * (down * down - up));
-        if (up >= 1.0f) {
+        boardPose(*c.world);
+        if (boardUp() >= 1.0f) {
             m_dead = false;
             m_body.core = m_body.maxCore;
             firstHitAt = -1.0f;

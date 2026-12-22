@@ -42,6 +42,12 @@ public:
     float fightTime() const { return m_fight; } // seconds from the first shot of this fight to the last
     bool longFight() const { return m_long; }
 
+    // For a save in the middle of a raid: what still sounds, who is on his way to what, the fight,
+    // and what the machines hear in the next step. They are known by their ids, which have to be the
+    // same again. load() leaves it alone and says false when the data is damaged.
+    Json save() const;
+    bool load(const Json& j);
+
     // For the screen and for tests.
     struct Source { int id = 0; Sound kind = Sound::Winch; vec3 at{0.0f}; float left = 0.0f; };
     const std::vector<Source>& sources() const { return m_sources; }

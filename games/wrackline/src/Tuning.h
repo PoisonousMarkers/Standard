@@ -114,6 +114,7 @@ struct RobotTuning {
     float ventTime = 3.0f, patrolStop = 4.0f;     // louvres open after two bursts, and at each stop on patrol
     float droverSenses = 8.0f, droverBlind = 20.0f; // notices you all round within this; how far it sees without its mast
     float droverSightRange = 45.0f, droverSightCone = 90.0f, noticeNear = 0.4f, noticeFar = 2.5f;
+    float leavesEarly = 0.0f;  // s before the water is at its hull that a machine leaves for high ground. OPEN QUESTION: do the slow ones need it?
     int attacksPerSecond = 2; // how many robots may start an attack within a second; 0: all of them
     int burstShots = 12;
     float burstDamage = 3.0f, burstTime = 0.3f, burstEvery = 1.6f, burstWarning = 0.6f, aimLag = 0.25f, robotBulletSpeed = 90.0f;
@@ -132,10 +133,12 @@ struct RobotTuning {
           shellRadius = 3.0f;
     // Lark
     float larkCore = 45, larkFan = 30, larkSees = 40.0f, larkLow = 6.0f, larkHigh = 9.0f, larkSpeed = 6.0f;
+    float larkNotice = 1.5f;   // s; twice that when you crouch
     float larkEvery = 6.0f, larkWarning = 0.8f, larkDiveSpeed = 9.0f, larkDive = 5.0f, larkClimb = 12.0f, larkDamage = 4.0f;
     int larkPairs = 12; // one a metre
     // Picker
     float pickerCore = 60, pickerEmitter = 30, pickerWheel = 25, pickerRun = 6.0f, pickerCrawl = 1.2f, pickerSees = 25.0f;
+    float pickerNotice = 0.6f; // s; twice that when you crouch
     float pickerStops = 5.0f, pickerWarning = 0.6f, pickerAway = 2.0f, pickerRam = 10.0f;
     float pulseDamage = 4.0f, pulseReach = 8.0f, pulseHeight = 0.35f, pulseSpeed = 20.0f, pulseWidth = 0.4f;
 };

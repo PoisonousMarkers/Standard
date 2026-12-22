@@ -303,7 +303,7 @@ TEST_CASE("raid difficulty: it scales what hurts you and how soon you are notice
             for (const Field& f : was[s].info->fields) {
                 if (f.type != FieldType::Float) continue;
                 // By name, so an attack that somebody adds and forgets here fails this test.
-                const bool hurt = (was[s].name == "Robots" && isIn(f.name, "Damage")) || f.name == "Fall Damage";
+                const bool hurt = ((was[s].name == "Robots" || was[s].name == "Locker") && isIn(f.name, "Damage")) || f.name == "Fall Damage";
                 const bool notice = isIn(f.name, "Notice Time");
                 hurts += hurt;
                 notices += notice;
@@ -311,8 +311,8 @@ TEST_CASE("raid difficulty: it scales what hurts you and how soon you are notice
                 CAPTURE(f.name);
                 CHECK(f.as<float>(is[s].data) == doctest::Approx(share * f.as<float>(was[s].data)));
             }
-        CHECK(hurts == 9);
-        CHECK(notices == 2);
+        CHECK(hurts == 11);
+        CHECK(notices == 4);
         CHECK(writeTuning(before, "weapons") == writeTuning(after, "weapons"));
     }
     CHECK(tuningFor(Tuning{}, rules.rules(Difficulty::Calm)).robots.railDamage == doctest::Approx(42.0f));   // of 70
@@ -344,10 +344,7 @@ TEST_CASE("raid difficulty: a Drover and a Bulwark notice you later on Calm Wate
     SUBCASE("Bulwark") { noticesByTheRules(RobotKind::Bulwark); }
 }
 
-// Known gap: Lark.cpp and Picker.cpp have their notice times written in, not in the tuning. Those
-// files are being worked on elsewhere, so this waits. Once they are fixed it fails here as
-// "should have failed": then take should_fail() off.
-TEST_CASE("raid difficulty: a Lark and a Picker notice you later on Calm Water, sooner on Spring Tide" * doctest::should_fail()) {
+TEST_CASE("raid difficulty: a Lark and a Picker notice you later on Calm Water, sooner on Spring Tide") {
     SUBCASE("Lark") { noticesByTheRules(RobotKind::Lark); }
     SUBCASE("Picker") { noticesByTheRules(RobotKind::Picker); }
 }

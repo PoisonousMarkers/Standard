@@ -96,26 +96,4 @@ bool StandInMachine::load(const Json& j) {
     return true;
 }
 
-// --- Real robots ------------------------------------------------------------------------------
-
-Json saveRobot(const Robot& r) {
-    Json parts = Json::array();
-    for (const BodyPart& p : r.body().parts) parts.push_back({{"name", p.name}, {"health", p.health}, {"broken", p.broken}});
-    return {{"kind", static_cast<int>(r.kind())}, {"position", toSave(r.position())}, {"yaw", r.yaw()},   {"mood", static_cast<int>(r.mood())},
-            {"notice", r.notice()},               {"core", r.body().core},            {"dead", r.dead()}, {"parts", std::move(parts)}};
-}
-
-bool restoreRobot(RobotContext& ctx, const Json& j, const Zone& home, std::vector<vec3> route, std::unique_ptr<Robot>& out, bool& gone) {
-    int kind = 0;
-    vec3 at;
-    float yaw = 0.0f;
-    bool dead = false;
-    if (!j.is_object() || !fromSave(j, "kind", kind) || kind < 0 || kind > static_cast<int>(RobotKind::Bulwark) || !fromSave(j, "position", at) || !fromSave(j, "yaw", yaw) || !fromSave(j, "dead", dead))
-        return false;
-    static int s_next = 100000; // out of the way of the ids Sim gives
-    gone = dead;
-    out = dead ? nullptr : std::make_unique<Robot>(ctx, s_next++, static_cast<RobotKind>(kind), at, yaw, home, std::move(route));
-    return true;
-}
-
 } // namespace wl

@@ -1,13 +1,12 @@
 #pragma once
-// Machines in a raid, as far as stopping and resuming goes. A stand-in that can be saved whole, to
-// prove the saving, and what can be kept of a real Robot from outside it.
+// The stand-in for a machine in a raid, from before the real ones could be saved (Robot::save).
 #include "RaidParts.h"
 #include "Robots.h"
 
 namespace wl {
 
 // A box that drives its round, looks where a noise came from, and shoots at you once it has
-// noticed you. It keeps to dry ground. Not a robot of the game: those can't be saved yet.
+// noticed you. It keeps to dry ground. Not a robot of the game.
 class StandInMachine {
 public:
     enum class Doing { Round, Listening, Fighting };
@@ -43,12 +42,5 @@ private:
     int m_leg = 0;
     Doing m_doing = Doing::Round;
 };
-
-// What a real robot lets out today: its kind, place, heading, mood, health and broken parts.
-Json saveRobot(const Robot& r);
-// The most that can be put back today: a new one of the same kind at the same place and heading,
-// unhurt and calm; one that was dead stays away (`gone`). False if `j` can't be read.
-// README.md lists what Robot has to offer before this can be exact.
-bool restoreRobot(RobotContext& ctx, const Json& j, const Zone& home, std::vector<vec3> route, std::unique_ptr<Robot>& out, bool& gone);
 
 } // namespace wl

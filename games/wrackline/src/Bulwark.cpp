@@ -187,7 +187,7 @@ void Robot::bulwarkLobs(RobotContext& c, float dt, bool sees) {
     const vec3 to = glm::normalize(vec3(m_lastSeen.x - m_position.x, 0, m_lastSeen.z - m_position.z) + vec3(0, 0, 1.0e-4f)), side(-to.z, 0, to.x);
     const float turn = c.random(-0.6f, 0.6f);
     for (int i = 0; i < 3; ++i) {
-        const vec3 at = m_lastSeen + turnY(turn) * side * (t.shellRadius * 1.1f * static_cast<float>(i - 1));
+        const vec3 at = c.onSlope(m_lastSeen + turnY(turn) * side * (t.shellRadius * 1.1f * static_cast<float>(i - 1)), m_lastSeen);
         const Entity tube = m_tubes[static_cast<size_t>(i % 2)];
         const vec3 from = vec3(c.world->worldMatrix(tube)[3]);
         c.lob(from, at, kFlight, t.shellDamage, t.shellRadius);
@@ -242,15 +242,15 @@ void Robot::bulwarkFight(RobotContext& c, float dt, bool sees) {
     m_moving = true;
     m_moveTime = 0.0f;
     if (!sees && m_unseen < 1.0f) return;
-    const vec3 spot = !sees ? m_home.clamp(m_lastSeen, 2.0f) : distance < n.keepFrom || distance > n.keepWithin || c.random(0, 1) < 0.6f ? fightingSpot(c) : m_position;
+    const vec3 spot = !sees ? within(c, m_lastSeen, 2.0f) : distance < n.keepFrom || distance > n.keepWithin || c.random(0, 1) < 0.6f ? fightingSpot(c) : m_position;
     m_chassis->go(*c.nav, m_position, spot, droverPace(c, n.fight), true);
 }
 
 // --- Its body ---------------------------------------------------------------------------------
 
-bool Robot::bulwarkDrives() const {
+bool Robot::bulwarkDrives(const Chassis& on) {
     int left = 0, right = 0;
-    for (const Chassis::Leg& leg : m_chassis->legs()) (leg.right ? right : left) += leg.lost ? 1 : 0;
+    for (const Chassis::Leg& leg : on.legs()) (leg.right ? right : left) += leg.lost ? 1 : 0;
     return left < 3 && right < 3;
 }
 
@@ -262,20 +262,20 @@ void Robot::bulwarkPose(RobotContext& c, float dt) {
     m_chassis->settle = m_warn > 0.0f ? 0.10f : m_ramWarn > 0.0f || m_ramming ? 0.14f : 0.0f;
     const vec3 before = m_position;
     m_chassis->step(w, *c.physics, *c.nav, m_position, m_yaw, bulwarkDrives() ? math::radians(t.bulwarkTurn) : 0.0f, m_ramming ? 7.0f : 3.0f, dt);
-    m_velocity = (m_position - before) / dt;
+    if (dt > 0.0f) m_velocity = (m_position - before) / dt;
     Transform& root = w.get<Transform>(m_root);
     root.position = m_position;
     root.rotation = turnY(m_yaw);
-    w.get<Transform>(m_torso).rotation = turnY(m_turretYaw - m_yaw);
     if (m_disarmed) m_gunPitch = math::damp(m_gunPitch, -0.14f, 4.0f, dt);
-    w.get<Transform>(m_gun).rotation = turnX(m_gunPitch);
+    turretPose(w, m_turretYaw - m_yaw);
+    hullShapePose(w);
     m_recoil = math::damp(m_recoil, 0.0f, 5.0f, dt);
     w.get<Transform>(m_barrel).position = kBarrel - kGun + vec3(0, 0, 0.28f * m_recoil);
     // The sight looks at you on its own.
     const vec3 to = c.player.chest() - (m_position + kSight);
     const float look = m_mood == Mood::Hostile && !m_dead ? math::clamp(std::remainder(yawTo(to) - m_turretYaw, math::kTau), -0.7f, 0.7f) : 0.5f * std::sin(m_clock * 0.7f);
-    Transform& sight = w.get<Transform>(m_camera);
-    sight.rotation = glm::slerp(sight.rotation, turnY(m_dead ? 0.0f : look), 1.0f - std::exp(-5.0f * dt));
+    if (dt > 0.0f) m_looks = glm::slerp(m_looks, turnY(m_dead ? 0.0f : look), 1.0f - std::exp(-5.0f * dt));
+    w.get<Transform>(m_camera).rotation = m_looks;
 
     m_louvreTime = std::max(m_louvreTime - dt, 0.0f);
     m_louvre = math::saturate(m_louvre + (m_louvreTime > 0.0f ? dt / 0.45f : -dt / 0.6f));

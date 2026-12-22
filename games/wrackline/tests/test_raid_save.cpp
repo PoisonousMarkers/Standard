@@ -1,4 +1,4 @@
-// The file a raid is kept in, and what is and isn't kept of a real robot.
+// The file a raid is kept in. Robots in it: test_robot_save.cpp.
 #include "Fight.h"
 #include "RaidMachines.h"
 #include "RaidSave.h"
@@ -220,82 +220,4 @@ TEST_CASE("undoing a raid begun with the free kit brings no free kit home") {
     CHECK_FALSE(p.pack);
     REQUIRE(pack.load(p.home));
     CHECK(pack.items().empty());
-}
-
-// --- Real robots ------------------------------------------------------------------------------
-
-namespace {
-struct Restored {
-    Fight f;
-    std::unique_ptr<Robot> robot;
-    bool gone = false, ok = false;
-    explicit Restored(const Json& j) { ok = restoreRobot(f.ctx, Json::parse(j.dump()), f.yard.pen, f.yard.penRoute, robot, gone); }
-};
-} // namespace
-
-TEST_CASE("a real Drover keeps its kind, its place and its heading") {
-    Fight f;
-    Robot& d = f.add(RobotKind::Drover, f.yard.penRoute[0], 0.0f, f.yard.pen, f.yard.penRoute);
-    f.run(7.3f); // somewhere on its round
-    REQUIRE(flat(d.position(), f.yard.penRoute[0]) > 2.0f);
-    Restored r(saveRobot(d));
-    REQUIRE(r.ok);
-    CHECK_FALSE(r.gone);
-    REQUIRE(r.robot);
-    CHECK(r.robot->kind() == RobotKind::Drover);
-    CHECK(glm::length(r.robot->position() - d.position()) < 0.01f);
-    CHECK(std::abs(std::remainder(r.robot->yaw() - d.yaw(), math::kTau)) < 1.0e-4f);
-    // And it goes on with a round.
-    const vec3 from = r.robot->position();
-    r.f.robots.push_back(std::move(r.robot));
-    CHECK(r.f.until([&] { return flat(r.f.robots[0]->position(), from) > 4.0f; }, 30.0f) > 0.0f);
-}
-
-TEST_CASE("a real Drover does not keep its health, its broken parts or its mood yet, only the file does") {
-    Fight f;
-    Robot& d = f.add(RobotKind::Drover, {-42, 0, -37}, kEast, kOpen);
-    f.run(0.5f);
-    const auto broken = [](const Robot& r) { return std::count_if(r.body().parts.begin(), r.body().parts.end(), [](const BodyPart& p) { return p.broken; }); };
-    size_t wheel = 0;
-    while (wheel < d.body().parts.size() && d.body().parts[wheel].name.find("heel") == std::string::npos) ++wheel;
-    REQUIRE(wheel < d.body().parts.size());
-    f.hit(d, d.body().parts[wheel].name.c_str(), 75.0f);
-    f.run(0.5f);
-    REQUIRE(broken(d) == 1);
-    REQUIRE(d.mood() != Mood::Working);
-    REQUIRE_FALSE(d.dead());
-
-    const Json j = saveRobot(d);
-    CHECK(j["core"].get<float>() == d.body().core);
-    CHECK(j["mood"].get<int>() == static_cast<int>(d.mood()));
-    CHECK(j["parts"][wheel]["broken"].get<bool>());
-
-    Restored r(j);
-    REQUIRE(r.robot);
-    CHECK(broken(*r.robot) == 0);
-    CHECK(r.robot->body().core > d.body().core);
-    CHECK(r.robot->mood() == Mood::Working);
-    CHECK(r.robot->notice() == 0.0f);
-}
-
-TEST_CASE("a real Drover that was dead stays away, and a damaged one is refused") {
-    Fight f;
-    Robot& d = f.add(RobotKind::Drover, {-42, 0, -37}, kEast, kOpen);
-    f.run(0.2f);
-    const Json alive = saveRobot(d);
-    for (int i = 0; i < 200 && !d.dead(); ++i) f.hit(d, d.body().parts[static_cast<size_t>(i) % d.body().parts.size()].name.c_str(), 100.0f);
-    REQUIRE(d.dead());
-    Restored r(saveRobot(d));
-    CHECK(r.ok);
-    CHECK(r.gone);
-    CHECK_FALSE(r.robot);
-
-    for (const char* key : {"kind", "position", "yaw", "dead"}) {
-        CAPTURE(key);
-        Json j = alive;
-        j[key] = "?";
-        Restored bad(j);
-        CHECK_FALSE(bad.ok);
-        CHECK_FALSE(bad.robot);
-    }
 }

@@ -19,6 +19,7 @@ constexpr float kPairs = 1.0f;       // metres of ground from one pair of shots 
 constexpr float kMostBank = 25.0f;   // degrees
 constexpr float kCircle = 25.0f;     // middle of 20 to 30 m
 constexpr float kShortest = kLead + 7.0f; // a run needs this much room before you
+constexpr float kOverSea = 2.5f;     // PLACEHOLDER: m over the water, however low its dive would take it
 
 float wrap(float a) { return std::remainder(a, math::kTau); }
 float yawTo(const vec3& d) { return std::atan2(-d.x, -d.z); }
@@ -92,13 +93,16 @@ void Robot::larkFlies(RobotContext& c, float dt, bool sees) {
     float quick = 3.0f, yaw = yawTo(m_velocity), pitch = 0.0f;
     switch (m_pass) {
     case Pass::Circle: {
-        const vec3 centre = working ? m_home.centre() : m_lastSeen;
+        vec3 centre = working ? m_home.centre() : m_lastSeen;
         const float radius = working ? 12.0f : m_mood == Mood::Hostile ? kCircle : 10.0f;
         const float pace = working ? 3.5f : t.larkSpeed;
         m_angle += pace / radius * dt * (m_id % 2 ? 1.0f : -1.0f);
         const float height = m_mood == Mood::Hostile ? t.larkHigh : 0.5f * (t.larkLow + t.larkHigh) + 0.5f * (t.larkHigh - t.larkLow) * std::sin(m_clock * 0.8f + static_cast<float>(m_id));
         const vec3 target = m_home.clamp(centre + vec3(std::cos(m_angle), 0.0f, std::sin(m_angle)) * radius, 1.0f);
-        want = (vec3(target.x, centre.y + height, target.z) - m_position) * 1.6f;
+        // At work it follows the ground, and over the sea the water. Round you it keeps to your height, and clear of the hill.
+        const float under = std::max(c.groundAt(target, 0.0f), c.water());
+        if (working) centre.y = under;
+        want = (vec3(target.x, std::max(centre.y + height, under + t.larkDive), target.z) - m_position) * 1.6f;
         const float length = glm::length(want);
         if (length > pace) want *= pace / length;
         pitch = -0.02f * glm::length(flat(m_velocity));
@@ -131,16 +135,17 @@ void Robot::larkFlies(RobotContext& c, float dt, bool sees) {
     case Pass::Dive: {
         const float along = glm::dot(flat(m_position - m_line), m_lineWay);
         const float half = 0.5f * kPairs * static_cast<float>(t.larkPairs);
-        // Down to its height by the first pair, and level from there.
+        // Down to its height by the first pair, and along the ground from there.
         const float left = std::max(-half - kLead - along, 0.5f);
-        const float height = m_line.y + t.larkDive;
+        const float low = c.onSlope({m_position.x, m_line.y, m_position.z}, m_line).y;
+        const float height = std::max(low + t.larkDive, c.water() + kOverSea);
         want = m_lineWay * t.larkDiveSpeed + vec3(0.0f, math::clamp((height - m_position.y) * t.larkDiveSpeed / left, -8.0f, 8.0f), 0.0f);
         quick = 7.0f;
         yaw = yawTo(m_lineWay);
-        pitch = -std::atan2(m_position.y - m_line.y, kLead);
+        pitch = -std::atan2(m_position.y - low, kLead);
         const float next = -half + kPairs * (static_cast<float>(m_pairs) + 0.5f);
         if (along >= next - kLead) {
-            const vec3 ground = m_line + m_lineWay * next, side = glm::cross(m_lineWay, math::kUp) * kGuns.x;
+            const vec3 ground = c.onSlope(m_line + m_lineWay * next, m_line), side = glm::cross(m_lineWay, math::kUp) * kGuns.x;
             for (const float s : {-1.0f, 1.0f}) {
                 const vec3 from = vec3(c.world->worldMatrix(m_torso) * vec4(s * kGuns.x, kGuns.y, kGuns.z, 1.0f));
                 c.shoot(from, glm::normalize(ground + side * s - from), t.larkDamage);
@@ -168,7 +173,12 @@ void Robot::larkFlies(RobotContext& c, float dt, bool sees) {
     }
     const vec3 before = m_velocity;
     m_velocity = math::damp(m_velocity, want, quick, dt);
-    const vec3 next = m_position + m_velocity * dt, kept = m_home.clamp(next, 1.0f);
+    vec3 next = m_position + m_velocity * dt;
+    if (const float lowest = std::max(c.groundAt(next, -1.0e9f), c.water()) + 1.0f; next.y < lowest) { // the hill is steeper than it climbs
+        next.y = lowest;
+        m_velocity.y = std::max(m_velocity.y, 0.0f);
+    }
+    const vec3 kept = m_home.clamp(next, 1.0f);
     m_position = vec3(kept.x, next.y, kept.z);
     if (flat(kept - next) != vec3(0.0f)) m_velocity = (m_position - (next - m_velocity * dt)) / dt;
     turnBody(yaw, m_pass == Pass::Circle ? 200.0f : 320.0f, dt);
@@ -195,7 +205,9 @@ void Robot::larkFalls(RobotContext& c, float dt) {
     const float length = std::max(glm::length(next - m_position), 1.0e-4f);
     const RayHit ground = c.physics->raycast(Ray{m_position, (next - m_position) / length}, length + 0.18f, kLayerWorld);
     m_position = next;
-    if (ground || m_position.y < 0.15f) larkCrashes(c);
+    const bool splash = m_position.y < c.water();
+    if (splash) emit(c, Fx::Splash, {m_position.x, c.water(), m_position.z});
+    if (ground || splash || m_position.y < c.groundAt(m_position, 0.0f) + 0.15f) larkCrashes(c);
 }
 
 void Robot::larkCrashes(RobotContext& c) {
@@ -279,8 +291,8 @@ void Robot::larkPose(RobotContext& c, float dt) {
     const vec3 down(0, -1, 0);
     const float off = std::acos(math::clamp(glm::dot(way, down), -1.0f, 1.0f)), most = math::radians(60.0f);
     if (off > most) way = glm::normalize(math::lerp(down, way, most / off));
-    Transform& camera = w.get<Transform>(m_camera);
-    camera.rotation = glm::slerp(camera.rotation, glm::rotation(down, way), 1.0f - std::exp(-6.0f * dt));
+    if (dt > 0.0f) m_looks = glm::slerp(m_looks, glm::rotation(down, way), 1.0f - std::exp(-6.0f * dt));
+    w.get<Transform>(m_camera).rotation = m_looks;
 }
 
 void Robot::stepLark(RobotContext& c, float dt) {
@@ -296,12 +308,13 @@ void Robot::stepLark(RobotContext& c, float dt) {
     for (const Noise& n : c.noises)
         if (n.gunfire && glm::length(n.position - m_position) < n.radius && m_mood == Mood::Working) {
             m_lastSeen = n.position;
+            m_unseen = 0.0f; // else it would be back at work in the same step
             setMood(c, Mood::Curious);
         }
     if (seen > 0.0f) {
         m_lastSeen = c.player.feet;
         m_unseen = 0.0f;
-        m_notice = std::min(m_notice + dt / (c.player.crouched ? 3.0f : 1.5f), 1.0f);
+        m_notice = std::min(m_notice + dt / std::max(t.larkNotice * (c.player.crouched ? 2.0f : 1.0f), 0.01f), 1.0f);
         if (m_notice >= 1.0f && m_mood != Mood::Hostile) {
             setMood(c, Mood::Hostile);
             const vec3 from = flat(m_position - m_lastSeen);

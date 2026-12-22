@@ -296,8 +296,7 @@ TEST_CASE("hearing: a Lark flies to where a shot was") {
         f.shot(at);
         f.step();
         f.step();
-        CHECK(l.mood() == (rules ? Mood::Curious : Mood::Working));
-        if (!rules) continue;
+        CHECK(l.mood() == Mood::Curious);
         const float away = flat(l.position(), at);
         f.run(5.0f);
         CHECK(flat(l.position(), at) < away - 8.0f);

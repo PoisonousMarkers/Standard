@@ -104,11 +104,16 @@ void Robot::pickerFires(RobotContext& c) {
     for (size_t i = 0; i < 2; ++i) {
         if (lost(m_emitters[i])) continue;
         const vec3 from = vec3(c.world->worldMatrix(m_muzzles[i])[3]);
+        const vec3 under(from.x, m_position.y, from.z);
+        const float level = c.onSlope(under, m_position).y + t.pulseHeight;
         for (int k = 0; k < kPulses; ++k) {
             const float gap = kFan / static_cast<float>(2 * kPulses - 1);
             const float angle = math::radians((static_cast<float>(k) + 0.5f) * gap) * (i == 0 ? 1.0f : -1.0f);
             const vec3 to = m_position + yawForward(m_yaw + angle) * t.pickerStops;
-            c.pulse(from, flatWay(from, to), t.pulseDamage, m_position.y + t.pulseHeight);
+            // Along the ground, up hill and down: `way` rises as the ground does.
+            vec3 way = flatWay(from, to);
+            if (const float rise = c.onSlope(to, m_position).y - to.y; rise != 0.0f) way = glm::normalize(way + vec3(0.0f, rise / t.pickerStops, 0.0f));
+            c.pulse(from, way, t.pulseDamage, level);
         }
         emit(c, Fx::RobotPulse, from, yawForward(m_yaw));
     }
@@ -129,7 +134,7 @@ void Robot::pickerFights(RobotContext& c, float dt, bool sees) {
     switch (m_rush) {
     case Rush::Weave: {
         const bool there = distance < stops + (m_crippled ? 0.1f : 0.75f); // it takes that much to stop
-        if (sees && (there || (m_blocked && distance < t.pulseReach))) {
+        if (sees && (there || ((m_blocked || m_chassis->atWater()) && distance < t.pulseReach))) {
             halt();
             if (std::abs(m_chassis->speed()) < 0.5f) m_chassis->turn(math::clamp(off * 9.0f, -turns, turns));
             if (std::abs(m_chassis->speed()) < 0.3f && std::abs(off) < 0.10f && c.mayAttack()) {
@@ -148,10 +153,10 @@ void Robot::pickerFights(RobotContext& c, float dt, bool sees) {
         if (left > 3.0f && !m_crippled) {
             m_side = -m_side;
             const vec3 aside = m_position + turnY(m_side * c.random(0.40f, 0.70f)) * to * std::min(pace * m_turnTime + 1.0f, left);
-            if (!c.nav->raycast(m_position, m_home.clamp(aside, 1.0f))) next = aside;
+            if (const vec3 beside = within(c, aside, 1.0f, m_position); !c.nav->raycast(m_position, beside)) next = beside;
             else m_turnTime = 0.6f;
         }
-        const auto on = c.nav->nearestPoint(m_home.clamp(next, 1.0f));
+        const auto on = c.nav->nearestPoint(within(c, next, 1.0f));
         m_blocked = !on || flatDistance(*on, m_position) < 0.6f; // no closer than this: you are up on something
         if (!m_blocked) m_chassis->go(*c.nav, m_position, *on, pace, false);
         break;
@@ -163,7 +168,7 @@ void Robot::pickerFights(RobotContext& c, float dt, bool sees) {
         if (m_warn > 0.0f) break;
         if (ram) {
             pickerDoes(Rush::Ram);
-            const vec3 ahead = m_home.clamp(m_position + yawForward(m_yaw) * (distance + 2.0f), 0.8f);
+            const vec3 ahead = within(c, m_position + yawForward(m_yaw) * (distance + 2.0f), 0.8f, m_position);
             const NavRayHit wall = c.nav->raycast(m_position, ahead);
             m_chassis->go(*c.nav, m_position, wall ? wall.point : ahead, pace, false);
         } else {
@@ -172,7 +177,7 @@ void Robot::pickerFights(RobotContext& c, float dt, bool sees) {
         }
         break;
     case Rush::Ram: {
-        const vec3 d = glm::inverse(turnY(m_yaw)) * (c.player.feet - m_position);
+        const vec3 d = glm::inverse(m_chassis->leans() ? upright() : turnY(m_yaw)) * (c.player.feet - m_position);
         const bool hits = c.player.alive && std::abs(d.x) < 0.55f && d.z < 0.2f && d.z > -0.95f && std::abs(d.y) < 0.3f;
         if (hits) {
             emit(c, Fx::Melee, m_position + vec3(0, 0.3f, 0) + yawForward(m_yaw) * 0.6f);
@@ -198,9 +203,10 @@ void Robot::pickerFights(RobotContext& c, float dt, bool sees) {
             float most = -1.0e9f;
             for (int i = 0; i < 9; ++i) {
                 const float turn = 0.28f * static_cast<float>((i + 1) / 2) * (i % 2 ? 1.0f : -1.0f);
-                const vec3 way = m_home.clamp(m_position + turnY(turn) * away * 11.0f, 1.0f);
+                const vec3 way = within(c, m_position + turnY(turn) * away * 11.0f, 1.0f, m_position);
                 const NavRayHit wall = c.nav->raycast(m_position, way);
                 const vec3 to = wall ? wall.point : way;
+                if (!dry(to)) continue;
                 const float score = flatDistance(to, m_position) - 3.0f * std::abs(turn);
                 if (score > most) {
                     most = score;
@@ -221,7 +227,7 @@ void Robot::stepPicker(RobotContext& c, float dt) {
     if (sees) {
         m_lastSeen = c.player.feet;
         m_unseen = 0.0f;
-        m_notice = std::min(m_notice + dt / (c.player.crouched ? 1.2f : 0.6f), 1.0f);
+        m_notice = std::min(m_notice + dt / std::max(t.pickerNotice * (c.player.crouched ? 2.0f : 1.0f), 0.01f), 1.0f);
         if (m_notice >= 1.0f && m_mood != Mood::Hostile) {
             setMood(c, Mood::Hostile);
             pickerDoes(Rush::Weave);
@@ -240,15 +246,24 @@ void Robot::stepPicker(RobotContext& c, float dt) {
             }
 
     const float pace = m_crippled ? t.pickerCrawl : 2.0f;
-    switch (m_mood) {
+    const auto tide = stepTide(c, dt);
+    if (tide == TideRetreat::State::Leaving) { // whatever its mood; of that, only its patience runs on
+        m_chassis->go(*c.nav, m_position, m_tide.goal(), m_crippled ? t.pickerCrawl : t.pickerRun, false);
+        if (m_mood == Mood::Curious && m_moodTime > t.curiousTime) setMood(c, Mood::Working);
+    } else switch (m_mood) {
     case Mood::Hostile: pickerFights(c, dt, sees); break;
     case Mood::Working:
-        if (m_route.empty()) break;
+        if (tide == TideRetreat::State::Waiting) { // for the ebb
+            if (flatDistance(m_position, m_tide.goal()) > 2.0f) m_chassis->go(*c.nav, m_position, m_tide.goal(), pace, false);
+            break;
+        }
+        if (m_route.empty() || tide == TideRetreat::State::Stranded) break;
         if (m_wait > 0.0f) {
             m_wait -= dt;
-        } else if (flatDistance(m_position, m_route[m_leg]) < 1.0f || m_moodTime > 25.0f) {
+        } else if (flatDistance(m_position, m_route[m_leg]) < 1.0f || m_moodTime > 25.0f || m_chassis->atWater()) {
             m_moodTime = 0.0f;
             m_leg = static_cast<size_t>(c.random(0.0f, static_cast<float>(m_route.size()) - 0.01f));
+            if (c.tide && !dry(m_route[m_leg])) nextStop(c);
             m_wait = 1.2f;
             halt();
         } else {
@@ -256,10 +271,11 @@ void Robot::stepPicker(RobotContext& c, float dt) {
         }
         break;
     default: // has heard something: goes to look
-        m_chassis->go(*c.nav, m_position, m_home.clamp(m_lastSeen, 1.0f), 2.0f * pace, false);
+        m_chassis->go(*c.nav, m_position, within(c, m_lastSeen, 1.0f), 2.0f * pace, false);
         if (m_moodTime > t.curiousTime || (flatDistance(m_position, m_lastSeen) < 1.5f && !m_attends)) setMood(c, Mood::Working);
         break;
     }
+    if (stranded()) halt(); // in the water: it only turns
     if (m_mood == Mood::Hostile) status(c, kRed, m_warn > 0.0f ? 14.0f : 6.0f);
     else status(c, kLamp, m_mood == Mood::Working ? 2.6f + 1.8f * std::sin(m_clock * 1.6f) : 4.0f + 3.0f * std::sin(m_clock * 6.0f));
     pickerPose(c, dt);
@@ -275,6 +291,7 @@ void Robot::pickerPose(RobotContext& c, float dt) {
     Transform& root = w.get<Transform>(m_root);
     root.position = m_position;
     root.rotation = turnY(m_yaw);
+    hullShapePose(w);
     // Each leg swings about its hip so that it points at its hub.
     const ChassisSpec s = spec();
     for (size_t i = 0; i < m_arms.size(); ++i) {

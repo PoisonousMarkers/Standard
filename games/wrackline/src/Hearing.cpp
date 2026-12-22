@@ -1,5 +1,7 @@
 #include "Hearing.h"
+#include "SaveFields.h"
 #include <algorithm>
+#include <nlohmann/json.hpp>
 
 namespace wl {
 
@@ -178,7 +180,7 @@ void Hearing::step(RobotContext& c, const Robots& robots, const std::function<bo
             }
             if (shot && hearsShot(*r, *shot)) {
                 if (errand && !errand->fight) leaveIt();
-                // Its own code only turns it Curious, and it is back at work in the same step.
+                // Its own code only minds the first shot, while it is at work.
                 if (r->kind() == RobotKind::Lark && calm(*r)) r->attend(c, shot->position);
                 continue;
             }
@@ -299,6 +301,107 @@ bool Hearing::goesOn(RobotContext& c, const Robots& robots, Errand& e, float dt)
         e.still = 0.0f;
     }
     return d > closeTo(r.kind()) && e.still < kStill && e.time < m_t->errandLimit; // then its own patience does the rest
+}
+
+// --- Saving ------------------------------------------------------------------------------
+
+namespace {
+constexpr size_t kMostSaved = 1000; // of anything
+constexpr double kFar = 1.0e9;      // an errand that has just begun has been nowhere yet
+
+template <class T, class Visitor> void visitNoise(T& n, Visitor& v) {
+    v("at", n.position);
+    v("radius", n.radius);
+    v("gunfire", n.gunfire);
+    v.pick("kind", n.kind, static_cast<int>(Sound::Count));
+    v("robot", n.robot, -1);
+}
+template <class T, class Visitor> void visitSource(T& s, Visitor& v) {
+    v("id", s.id, 0);
+    v.pick("kind", s.kind, static_cast<int>(Sound::Count));
+    v("at", s.at);
+    v("left", s.left);
+}
+template <class T, class Visitor> void visitErrand(T& e, Visitor& v) {
+    v("robot", e.robot);
+    v("at", e.at);
+    v("time", e.time);
+    v("fight", e.fight);
+    v("markX", e.mark.x, kFar);
+    v("markY", e.mark.y, kFar);
+    v("markZ", e.mark.z, kFar);
+    v("markYaw", e.markYaw);
+    v("nearest", e.nearest, kFar);
+    v("still", e.still);
+}
+template <class T, class Visit> Json writeAll(const std::vector<T>& all, Visit visit) {
+    Json out = Json::array();
+    for (const T& t : all) {
+        Json one = Json::object();
+        FieldWriter w{one};
+        visit(t, w);
+        out.push_back(std::move(one));
+    }
+    return out;
+}
+template <class T, class Visit> bool readAll(const Json& j, const char* key, std::vector<T>& all, Visit visit) {
+    const auto it = j.find(key);
+    if (it == j.end() || !it->is_array() || it->size() > kMostSaved) return false;
+    all.clear();
+    for (const Json& one : *it) {
+        FieldReader r{one, true};
+        visit(all.emplace_back(), r);
+        if (!r.ok) return false;
+    }
+    return true;
+}
+bool readIds(const Json& j, const char* key, std::vector<int>& ids) {
+    const auto it = j.find(key);
+    if (it == j.end() || !it->is_array() || it->size() > kMostSaved) return false;
+    ids.clear();
+    for (const Json& id : *it) {
+        if (!id.is_number_integer()) return false;
+        ids.push_back(id.get<int>());
+    }
+    return true;
+}
+} // namespace
+
+Json Hearing::save() const {
+    Json j = Json::object();
+    FieldWriter w{j};
+    w("nextId", m_nextId);
+    w("fight", m_fight);
+    w("sinceShot", m_sinceShot);
+    w("long", m_long);
+    j["called"] = m_called;
+    j["next"] = writeAll(m_next, [](const auto& n, auto& v) { visitNoise(n, v); });
+    j["sources"] = writeAll(m_sources, [](const auto& s, auto& v) { visitSource(s, v); });
+    j["errands"] = writeAll(m_errands, [](const auto& e, auto& v) { visitErrand(e, v); });
+    j["broken"] = Json::array();
+    for (const vec3& at : m_broken) j["broken"].push_back(writePlace(at));
+    return j;
+}
+
+bool Hearing::load(const Json& j) {
+    if (!j.is_object()) return false;
+    Hearing n = *this;
+    n.clear();
+    FieldReader r{j, true};
+    r("nextId", n.m_nextId, 1);
+    r("fight", n.m_fight);
+    r("sinceShot", n.m_sinceShot, kFar);
+    r("long", n.m_long);
+    if (!r.ok || !readIds(j, "called", n.m_called)) return false;
+    if (!readAll(j, "next", n.m_next, [](auto& x, auto& v) { visitNoise(x, v); }) || !readAll(j, "sources", n.m_sources, [](auto& x, auto& v) { visitSource(x, v); }) ||
+        !readAll(j, "errands", n.m_errands, [](auto& x, auto& v) { visitErrand(x, v); }))
+        return false;
+    const auto broken = j.find("broken");
+    if (broken == j.end() || !broken->is_array() || broken->size() > kMostSaved) return false;
+    for (const Json& at : *broken)
+        if (!readPlace(at, n.m_broken.emplace_back())) return false;
+    *this = std::move(n);
+    return true;
 }
 
 // --- What the robot does about it --------------------------------------------------------
