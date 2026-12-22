@@ -38,12 +38,12 @@ TEST_CASE("a Drover on patrol drives its round, stops and opens its louvres") {
 
 TEST_CASE("a Drover's wheels stand on the ground and turn as far as it drives") {
     Fight f;
-    Robot& d = f.add(RobotKind::Drover, {-46, 0, -33}, kEast, kOpen);
+    Robot& d = f.add(RobotKind::Drover, {-42, 0, -37}, kEast, kOpen);
     f.run(1.0f);
     const Chassis& c = *d.chassis();
     REQUIRE(c.legs().size() == 4);
     for (const Chassis::Leg& leg : c.legs()) CHECK(at(f, leg.wheel).y == doctest::Approx(0.25f).epsilon(0.03));
-    d.alert(f.ctx, {-26, 0, -33});
+    d.alert(f.ctx, {-22, 0, -37});
     f.run(2.0f);
     const vec3 from = d.position();
     float turned = 0.0f, last = c.legs()[0].spin;
@@ -192,7 +192,7 @@ TEST_CASE("a Drover warns, fires four, and after two bursts dashes off with its 
 TEST_CASE("a Drover's turret cannot keep up with someone sprinting round it") {
     auto missed = [](float radius, float speed) {
         Fight f;
-        Robot& d = f.add(RobotKind::Drover, {-37, 0, -8}, kEast, f.yard.pen);
+        Robot& d = f.add(RobotKind::Drover, {-6, 0, -20}, kEast, Zone{{-7, -21}, {-5, -19}}); // the open middle
         f.me.feet = d.position() + vec3(radius, 0, 0);
         f.until([&] { return d.mood() == Mood::Hostile; }, 3.0f);
         float a = 0.0f, worst = 0.0f;
@@ -357,10 +357,10 @@ TEST_CASE("a Drover without its gun rams: step aside or up") {
 TEST_CASE("a Drover gets slower with every wheel it loses") {
     auto pace = [](int gone) {
         Fight f;
-        Robot& d = f.add(RobotKind::Drover, {-46, 0, -34}, kEast, kOpen);
+        Robot& d = f.add(RobotKind::Drover, {-42, 0, -37}, kEast, kOpen);
         const char* wheels[] = {"part_wheel_FL", "part_wheel_RR"};
         for (int i = 0; i < gone; ++i) f.hit(d, wheels[i], 75);
-        d.alert(f.ctx, {24, 0, -34});
+        d.alert(f.ctx, {24, 0, -37});
         f.run(3.0f);
         const vec3 a = d.position();
         f.run(3.0f);

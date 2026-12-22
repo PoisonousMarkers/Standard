@@ -6,6 +6,7 @@ namespace wl {
 
 namespace {
 float wrap(float a) { return std::remainder(a, math::kTau); }
+float yawTo(const vec3& d) { return std::atan2(-d.x, -d.z); }
 float angleOf(const vec2& v) { return std::atan2(v.y, v.x); } // of (y, z): what a turn about X adds to
 } // namespace
 
@@ -81,8 +82,13 @@ void Chassis::drive(const Navigation& nav, vec3& position, float& yaw, float tur
         wantSpeed = std::min(m_topSpeed, std::sqrt(2.0f * 0.7f * acceleration * left)) * aligned;
         // A corner tighter than it can turn at this speed.
         if (std::abs(off) > 0.15f) wantSpeed = std::min(wantSpeed, std::max(0.5f * glm::length(d) * turnRate / std::sin(std::min(std::abs(off), 1.57f)), 0.3f));
+        if (m_scrape != 0.0f) { // glancing off a wall: ease off and turn along it
+            wantTurn = math::clamp(m_scrape * 6.0f, -turnRate, turnRate);
+            wantSpeed = std::min(wantSpeed, 0.6f);
+        }
         if (m_backwards) wantSpeed = -wantSpeed;
     }
+    m_scrape = 0.0f;
     const float before = m_speed;
     const float gain = (std::abs(wantSpeed) < std::abs(m_speed) || wantSpeed * m_speed < 0.0f ? 1.6f : 1.0f) * acceleration * dt;
     m_speed += math::clamp(wantSpeed - m_speed, -gain, gain);
@@ -94,6 +100,9 @@ void Chassis::drive(const Navigation& nav, vec3& position, float& yaw, float tur
         if (const auto on = nav.nearestPoint(next, vec3(1.0f, 1.5f, 1.0f))) {
             const vec3 moved(on->x - position.x, 0.0f, on->z - position.z);
             const float got = glm::length(moved), asked = std::abs(m_speed) * dt;
+            const float across = glm::dot(moved, glm::cross(yawForward(yaw), math::kUp));
+            m_scrape = std::abs(across) > 0.12f * dt ? wrap(yawTo(moved) + (m_speed < 0.0f ? math::kPi : 0.0f) - yaw) : 0.0f;
+            if (std::abs(across) > 0.25f * dt) m_speed *= 0.86f;
             if (got < 0.4f * asked) {
                 m_speed *= 0.8f;
                 m_stuck += dt;
