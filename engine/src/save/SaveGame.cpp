@@ -446,7 +446,9 @@ std::string saveDataToString(const SaveData& data) {
 
 SaveResult saveMetaFromJson(const Json& j, SaveMeta& out) {
     SaveResult r;
-    if (!j.is_object() || j.value("format", std::string()) != kSaveFormat) {
+    std::string format;
+    if (j.is_object()) readValue(j, "format", format);
+    if (format != kSaveFormat) {
         r.error = "not a save file";
         return r;
     }

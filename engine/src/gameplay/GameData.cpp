@@ -200,18 +200,6 @@ bool writeFile(const fs::path& path, const std::string& text) {
     return true;
 }
 
-// Unchanged files are left alone, so saving doesn't touch every file's timestamp.
-bool writeIfChanged(const fs::path& path, const std::string& text) {
-    std::ifstream file(path, std::ios::binary);
-    if (file) {
-        std::stringstream existing;
-        existing << file.rdbuf();
-        if (existing.str() == text) return true;
-    }
-    file.close();
-    return writeFile(path, text);
-}
-
 // Reads and parses a JSON file. Returns false (with a message) if it can't be.
 bool readJson(const fs::path& path, Json& out, std::string& error) {
     std::ifstream file(path, std::ios::binary);
@@ -228,6 +216,38 @@ bool readJson(const fs::path& path, Json& out, std::string& error) {
         error = std::string("invalid JSON: ") + ex.what();
         return false;
     }
+}
+
+// A file `load` could not use: not JSON, or not the kind of value it holds. What is in it is not
+// in the data being saved, so saving must not throw it away.
+bool unusable(const fs::path& path, bool wantArray) {
+    Json j;
+    std::string error;
+    return !readJson(path, j, error) || (wantArray ? !j.is_array() : !j.is_object());
+}
+
+// Unchanged files are left alone, so saving doesn't touch every file's timestamp. A file that
+// could not be loaded is kept beside the new one, as "<name>.bak".
+bool writeIfChanged(const fs::path& path, const std::string& text, bool isArray) {
+    std::ifstream file(path, std::ios::binary);
+    if (file) {
+        std::stringstream existing;
+        existing << file.rdbuf();
+        file.close();
+        if (existing.str() == text) return true;
+        if (unusable(path, isArray)) {
+            fs::path backup = path;
+            backup += ".bak";
+            std::error_code ec;
+            fs::rename(path, backup, ec);
+            if (ec) {
+                SD_ERROR("GameData: '{}' can't be read and can't be moved to '{}' ({}); not saved", path.string(), backup.string(), ec.message());
+                return false;
+            }
+            SD_WARN("GameData: '{}' could not be read; kept as '{}'", path.string(), backup.string());
+        }
+    }
+    return writeFile(path, text);
 }
 
 // An id becomes a file name, so it has to be a plain one on every platform.
@@ -254,7 +274,8 @@ std::vector<fs::path> jsonFiles(const fs::path& dir) {
     return files;
 }
 
-// One file per id in `dir`; .json files of ids that no longer exist are removed.
+// One file per id in `dir`; .json files of ids that no longer exist are removed. Files that
+// could not be loaded stay: their ids are missing from the data because of the error in them.
 template <typename T> bool saveFolder(const fs::path& dir, const std::vector<T>& list, const char* what) {
     bool ok = true;
     std::error_code ec;
@@ -273,10 +294,14 @@ template <typename T> bool saveFolder(const fs::path& dir, const std::vector<T>&
         fs::create_directories(dir, ec);
         Json j;
         toJson(v, j);
-        ok &= writeIfChanged(dir / (v.id + ".json"), pretty(j));
+        ok &= writeIfChanged(dir / (v.id + ".json"), pretty(j), false);
     }
     for (const fs::path& file : jsonFiles(dir)) {
         if (written.count(file.stem().string())) continue;
+        if (unusable(file, false)) {
+            SD_WARN("GameData: '{}' can't be read, so it was left as it is", file.string());
+            continue;
+        }
         fs::remove(file, ec);
         if (ec) {
             SD_ERROR("GameData: can't remove '{}': {}", file.string(), ec.message());
@@ -603,7 +628,7 @@ bool GameData::save(const std::filesystem::path& root) const {
         sd::toJson(v, j);
         itemList.push_back(std::move(j));
     }
-    ok &= writeIfChanged(dir / "items.json", pretty(itemList));
+    ok &= writeIfChanged(dir / "items.json", pretty(itemList), true);
     ok &= saveFolder(dir / "npcs", npcs, "npc");
     ok &= saveFolder(dir / "sequences", sequences, "sequence");
     return ok;
