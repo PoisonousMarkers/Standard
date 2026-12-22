@@ -96,6 +96,7 @@ public:
     const RangeBoard& board() const { return m_board; }
     const Yard& yard() const { return m_yard; }
     float time() const { return m_time; }
+    void makeNoise(const Noise& n) { m_nextNoises.push_back(n); } // heard by the robots in the next step
     float lastNoise() const { return m_noiseShown; } // metres, fading, for the screen display
     int arenaClears() const { return m_clears; }
 

@@ -8,9 +8,12 @@
 //   --fit N [--outlines] [--steps N]  a robot, or the player with a gun, held in a pose (1 to 55), with what bullets hit drawn over it (FitScene.h)
 //   --size W H                  window size
 //   --panel                     start with the slider panel open (F1 opens it too)
+//   --loot [--seed N]           the yard with supply cases, things to pick up and the pack (LootScene.h)
+//   --loot-shot N               a staged moment of that for screenshots, 1..6
 //   --selftest                  presses real keys on the real scene; exits 0 / 1
 // Plus the engine's own options (--frames, --capture, --hidden, --novsync ...).
 #include "FitScene.h"
+#include "LootScene.h"
 #include "SessionLog.h"
 #include "YardScene.h"
 #if WL_TUNING_PANEL
@@ -55,6 +58,7 @@ std::unique_ptr<sd::TuningPanel> makePanel(sd::Application& app, const sd::AppCo
 
 int main(int argc, char** argv) {
     wl::Options opt;
+    wl::LootOptions loot;
     [[maybe_unused]] bool openPanel = false;
     int fit = 0, fitSteps = 0;
     bool outlines = false;
@@ -73,6 +77,9 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--hidden") || !std::strcmp(a, "--frames")) scripted = true;
         else if (!std::strcmp(a, "--area") && more) opt.area = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--shot") && more) opt.shot = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--loot")) loot.on = true;
+        else if (!std::strcmp(a, "--seed") && more) loot.seed = std::strtoull(argv[++i], nullptr, 10);
+        else if (!std::strcmp(a, "--loot-shot") && more) loot.on = true, loot.shot = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--fit") && more) fit = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--steps") && more) fitSteps = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--outlines")) outlines = true;
@@ -81,6 +88,8 @@ int main(int argc, char** argv) {
             cfg.window.height = std::atoi(argv[++i]);
         }
     }
+    if (loot.on && opt.area < 0) opt.area = 0;   // straight into the yard
+    if (loot.on && loot.shot > 0) opt.shot = 0; // as for any screenshot: the same every time, and no mouse
     cfg.assetsFolder = "wrackline_assets"; // bin/ is shared by every app
     cfg.orgName = "Standard";
     cfg.appName = opt.selftest ? "Wrackline-selftest" : "Wrackline";
@@ -100,6 +109,7 @@ int main(int argc, char** argv) {
     try {
         sd::Application app(cfg, argc, argv);
         if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, fitSteps, opt.pass02));
+        else if (loot.on) app.setScene(std::make_unique<wl::LootScene>(opt, loot));
         else app.setScene(std::make_unique<wl::YardScene>(opt));
 #if WL_TUNING_PANEL
         if (opt.panel) app.attachLayer(makePanel(app, cfg, openPanel));

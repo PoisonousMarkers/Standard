@@ -1,0 +1,61 @@
+// Where loot comes from and what limits the pack. Read again while the game runs, like the other numbers.
+{
+  "rules": {
+    // From the design document.
+    "Pack Slots": 20,
+    "Pack Weight": 45,
+    "Pouch Slots": 2,
+    "Pouch Slot Weight": 1,
+    "Case Open Time": 3,
+    "Case Heard From": 15,
+    "Fewest Cases": 3,
+    "Most Cases": 5,
+    "Mod In A Case": 0.33,
+    // PLACEHOLDERS
+    "Weight Is A Limit": true,       // the pack takes nothing past 45 kg. false: it does, and you can only walk
+    "Case Keeps Progress": false,    // letting go starts the 3 seconds over
+    "Fewest In A Case": 2,           // stacks, without the mod
+    "Most In A Case": 4,
+    "Reach": 1.9                     // m
+  },
+
+  // Places are [x, y, z, degrees] on the site's own ground. "kinds" are shares, PLACEHOLDERS throughout;
+  // which kinds a site has comes from board 07. Mods are drawn on their own.
+  "sites": {
+    "yard": {
+      "name": "Test yard",
+      "kinds": {"scrap": 3, "part": 3, "power": 1, "goods": 3, "plan": 1},
+      "places": [[-50, 0, 11.5, 180], [-38, 0, 4, 180], [-26, 0, 11.5, 180], [-13, 0, 4, 180], [-2, 0, 11, 180],
+                 [5, 0, 1.5, 180], [9, 0, 24, -90], [18, 0, 32.5, 0], [-35.5, 0, 23.5, 180], [-23.3, 0, -26.5, 90]]
+    },
+    // The ten and nine case spots of the grey layouts of 22 December. The way they face is a placeholder.
+    "cable_halls": {
+      "name": "Cable Halls",
+      "kinds": {"scrap": 4, "part": 4, "power": 2},
+      "places": [[-22, 3.6, 20, 0], [41.6, 0, 20.5, 90], [38.8, 0, -18.4, 90], [17.2, 3.6, -8, 90], [32.5, 0, -40, 0],
+                 [-41, 0, 30.5, 0], [-6, 0, -31, 0], [30, 0, 34.9, 0], [11.2, -1.6, 16.4, 90], [9.6, -1.6, 19.4, 0]]
+    },
+    "keelyard": {
+      "name": "Keelyard",
+      "kinds": {"scrap": 3, "part": 5, "power": 2, "plan": 1},
+      "places": [[3.6, 3, -28.1, 0], [-4.4, 0, 22, 90], [0, 0, -14.6, 0], [35, 0, -38, 0], [69, 0, 28, 0],
+                 [100, 0, -28, 0], [-31, 0, 11, 0], [-58, 1, -28, 0], [-7.8, -2, 34.5, 0]]
+    },
+    // No layout yet, so no places and no cases.
+    "causeway":  {"name": "Causeway", "kinds": {"scrap": 3, "part": 1, "goods": 3}, "places": []},
+    "lightship": {"name": "Marigold lightship", "kinds": {"scrap": 2, "part": 2, "goods": 4}, "places": []},
+    "pumphouse": {"name": "Pumphouse Nine", "kinds": {"scrap": 3, "part": 4}, "places": []},
+    "ponds":     {"name": "Settling Ponds", "kinds": {"scrap": 2, "part": 2, "goods": 5}, "places": []},
+    "outfall":   {"name": "Outfall", "kinds": {"scrap": 2, "part": 5, "plan": 2}, "places": []}
+  },
+
+  // What board 03 says you take from each machine. The chances are PLACEHOLDERS.
+  "machines": {
+    "lark":    [{"item": "camera_glass", "chance": 0.8}, {"item": "fan_motor", "chance": 0.6}],
+    "picker":  [{"item": "pulse_emitter", "chance": 0.8}, {"item": "battery", "chance": 0.6}],
+    "drover":  [{"item": "wheel_motor", "chance": 0.8}, {"item": "shell_plate", "chance": 1.0}, {"item": "gun_barrels", "chance": 0.5}],
+    "locker":  [{"item": "rocket_motor", "chance": 0.9}, {"item": "wiring", "chance": 0.8}],
+    "bulwark": [{"item": "gun_coil", "chance": 1.0}, {"item": "ceramic_plate", "chance": 1.0}, {"item": "power_cell", "chance": 0.7}],
+    "gantry":  [{"item": "beam_emitter", "chance": 1.0}, {"item": "master_cell", "chance": 1.0}]
+  }
+}

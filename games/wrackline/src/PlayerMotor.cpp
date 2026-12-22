@@ -64,7 +64,7 @@ void PlayerMotor::teleport(const vec3& feet) {
 }
 
 float PlayerMotor::loadFactor() const {
-    const float kg = m_t->carried;
+    const float kg = carried();
     return kg <= 15.0f ? 1.0f : math::lerp(1.0f, 0.88f, math::saturate((kg - 15.0f) / 15.0f));
 }
 
@@ -272,7 +272,7 @@ void PlayerMotor::stepSlide(const PlayerInput& in, const vec3& wish, float dt, M
 
 void PlayerMotor::stepSwim(const vec3& wish, const Footing& footing, float dt, MotorEvents& ev) {
     applyTuning(0.0f);
-    const float over = std::max(m_t->carried - 15.0f, 0.0f);
+    const float over = std::max(carried() - 15.0f, 0.0f);
     const float speed = std::max(m_t->swimSpeed - 0.2f * over / 10.0f, 0.4f);
     const vec3 target = wish * speed;
     // Hang at the surface, higher where the floor comes up so the feet find it.
@@ -331,7 +331,7 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
     const vec3 wish = yawRight(in.yaw) * move.x + yawForward(in.yaw) * move.y;
     const vec3 wishDir = wishLength > 1.0e-3f ? glm::normalize(wish) : vec3(0.0f);
 
-    const bool heavy = m_t->carried > 30.0f, tooHeavy = m_t->carried > 45.0f;
+    const bool heavy = carried() > 30.0f, tooHeavy = carried() > 45.0f;
     const bool shallow = m_waterDepth <= 0.3f;
 
     const bool climbing = m_state == MoveState::Climb; // its last step is a whole step too

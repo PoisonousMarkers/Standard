@@ -74,6 +74,9 @@ public:
     float stamina() const { return m_stamina; }
     bool exhausted() const { return m_exhausted; }
     float waterDepth() const { return m_waterDepth; }         // metres of water above the feet, 0 when dry
+    // Weight on top of MovementTuning::carried, kg. Nothing unless someone sets it.
+    void setLoad(float kg) { m_load = kg; }
+    float carried() const { return m_t->carried + m_load; }
     float loadFactor() const;                                 // share of the speed left by the weight carried
     // Radians, for the walk cycle; it can be a little below 0 between steps.
     float stridePhase(float alpha = 1.0f) const { return m_stride - (1.0f - alpha) * m_strideStep; }
@@ -124,6 +127,7 @@ private:
     float m_peakY = 0.0f, m_supportY = 0.0f; // highest point of this fall; the last ground stood on
     float m_peakHold = 0.0f; // how much longer the peak stays put while going over an edge
     float m_waterDepth = 0.0f;
+    float m_load = 0.0f;
     bool m_silt = false;
     float m_stride = 0.0f, m_strideStep = 0.0f, m_strideDistance = 0.0f; // m_strideStep: turned by the last step
     // slide

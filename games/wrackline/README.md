@@ -24,7 +24,7 @@ and the drop tower are more. Firing, jumping, rolling, reloading or H again stop
 The roll covers 4 m in 0.6 s the way you are moving (backwards when standing still) and fits under the crawl
 space. It gives no protection, and the gun is ready 0.2 s after it.
 
-Not in this test: inventory, extraction, the tide, rival scavengers, progression, the line gun, final art.
+Not in this test: extraction, the tide, rival scavengers, progression, the line gun, final art.
 
 ## Build and run
 
@@ -83,7 +83,30 @@ under it means it crashed or was stopped from outside.
 | `--shot N` | a staged moment for screenshots, 1 to 11, or 0 for the menu (with `--frames`, `--capture`) |
 | `--size W H` | window size |
 | `--panel` | start with the slider panel open |
-| `--selftest` | presses real keys on the real scene and exits 0 or 1 |
+| `--loot` | the yard with loot in it, see below. `--seed N` decides the cases (1 if left out) |
+| `--loot-shot N` | a staged moment of that for screenshots, 1 to 6 |
+| `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot`: the loot's own run) |
+
+## Loot, the pack and supply cases (`--loot`)
+
+Three to five white cases stand in the yard. Hold E for three seconds to open one; machines hear it from 15 m.
+The movement and shooting test without `--loot` has none of this, and no weight on the legs.
+
+| | Keyboard and mouse | Gamepad |
+|---|---|---|
+| Pick up, open a case (hold) | E | hold X |
+| Open or close the pack | Tab | View |
+| In the pack: take and place a stack | click, drag, or arrows and Enter | stick or D-pad, A |
+| half of it | right click or F | X |
+| to or from the case, or the pouch | E | RB |
+| drop it on the ground | G, or drag it off the panels | Y |
+| put back, close | Esc | B |
+| Save the loot, load it | F6, F7 | |
+| New cases from the next seed | F8 | |
+| Parts of a broken machine (a stand-in, another kind each time) | F9 | |
+
+The game goes on behind the pack, and you can walk with W A S D. Items are in `assets/data/items.json`, the
+limits, the cases' places and what is in them in `assets/data/loot.json`; both apply while the game runs.
 
 ## How it is built
 
@@ -93,9 +116,12 @@ under it means it crashed or was stopped from outside.
 - `Robots`: what all robots and targets share. `Drover`, `Lark`, `Picker` and `Bulwark`: how each one fights and dies.
   `Chassis`: bodies on wheels. `Breakup`: pieces that tear off. `Yard`: the level, in code.
 - `Sim`: all of that together, without a screen. The tests run it.
+- `Items`, `Pack`, `Loot`: what can be carried, the slots, and the things in the world, without a screen.
+  `PackScreen` shows them, and `LootScene` adds them to the yard for `--loot`.
 - `YardScene`: devices in, picture and sound out, with `PlayerModel`, `Effects`, `Sounds`, `Hud` and `Menu`.
 
 The dot is honest: a shot looks along the camera first, then flies from the muzzle to that point as a real
 bullet with speed and drop. If something close is in the gun's way, an amber cross shows what it will hit.
 
-`ctest -R wrackline` runs the unit tests; `gameplay: wrackline` is the self-test (needs `SD_RENDER_TESTS`).
+`ctest -R wrackline` runs the unit tests; `gameplay: wrackline` and `gameplay: wrackline_loot` are the self-tests
+(need `SD_RENDER_TESTS`).
