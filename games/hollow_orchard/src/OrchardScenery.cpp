@@ -122,8 +122,11 @@ void OrchardScene::buildBackdrop() {
         const float a = std::atan2(z, x);
         const float ridge = 0.5f + 0.5f * terrain::fbm(vec2(std::cos(a), std::sin(a)) * 3.2f, 5, 31);
         const float peaks = 1.0f - std::abs(terrain::fbm(vec2(std::cos(a), std::sin(a)) * 7.0f, 3, 32));
+        // By direction alone, the slopes would be straight folds from the foot to the top, each
+        // one lit as a vertical band.
+        const float spurs = 22.0f * terrain::fbm(vec2(x, z) * 0.009f, 4, 33);
         const float rise = smoothstep01((r - 470.0f) / 260.0f);
-        return glm::mix(land(x, z), 10.0f + 120.0f * ridge + 50.0f * peaks * ridge, rise);
+        return glm::mix(land(x, z), 10.0f + 120.0f * ridge + 50.0f * peaks * ridge + spurs, rise);
     };
     Material meadow{color::hex(0xa9ae6e, 1.0f)};
     meadow.roughness = 0.95f;

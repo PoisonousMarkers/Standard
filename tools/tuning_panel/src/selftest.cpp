@@ -19,13 +19,14 @@ struct Values {
     float speed = 2.0f;
     float written = 1.0f; // a field the "game" owns
     bool on = false;
+    vec3 place{1.0f, 2.0f, 3.0f}; // no range
 };
 
 const ComponentInfo& valuesInfo() {
     static const ComponentInfo info = [] {
         ComponentInfo i;
         i.name = "Values";
-        ComponentBuilder<Values>(i).field("On", &Values::on).field("Written", &Values::written).field("Speed", &Values::speed, {.min = 0, .max = 10});
+        ComponentBuilder<Values>(i).field("On", &Values::on).field("Place", &Values::place).field("Written", &Values::written).field("Speed", &Values::speed, {.min = 0, .max = 10});
         return i;
     }();
     return info;

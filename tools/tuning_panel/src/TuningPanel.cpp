@@ -8,6 +8,7 @@
 
 #include <SDL3/SDL.h>
 #include <imgui.h>
+#include <imgui_internal.h> // ClearActiveID
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_sdlgpu3.h>
 #include <imgui_stdlib.h>
@@ -59,7 +60,8 @@ bool edit(const Field& f, void* object) {
     // Wide ranges (metres of fog, map sizes) are hopeless as sliders: drag those.
     const bool slider = f.hasRange() && f.max - f.min <= 120.0f;
     const float lo = f.hasRange() ? f.min : 0.0f, hi = f.hasRange() ? f.max : 0.0f;
-    constexpr ImGuiSliderFlags kClamp = ImGuiSliderFlags_AlwaysClamp;
+    // Without a range the limits are 0 and 0, which AlwaysClamp would hold every value to.
+    const ImGuiSliderFlags kClamp = f.hasRange() ? ImGuiSliderFlags_AlwaysClamp : ImGuiSliderFlags_None;
     switch (f.type) {
     case FieldType::Bool: return ImGui::Checkbox("##v", &f.as<bool>(object));
     case FieldType::Int: {
@@ -106,6 +108,7 @@ struct TuningPanel::Section {
     TuningSection desc;
     std::vector<const Field*> fields;
     void* bound = nullptr; // the object the values below were taken from
+    bool shown = false;    // it is there now
     Json defaults;         // the game's own values
     Json values;           // the ones that differ: what is saved
 };
@@ -180,9 +183,9 @@ void TuningPanel::onDetach() {
 void TuningPanel::bindSections() {
     for (auto& s : m_sections) {
         void* object = s->desc.object ? s->desc.object() : nullptr;
-        if (object == s->bound) continue;
+        s->shown = object != nullptr;
+        if (!object || object == s->bound) continue; // gone for a while: its values are still known when it is back
         s->bound = object;
-        if (!object) continue;
         s->defaults = Json::object();
         fieldsToJson(*s->desc.info, object, s->defaults, {});
         fieldsFromJson(*s->desc.info, object, s->values, {});
@@ -195,11 +198,16 @@ void TuningPanel::takeMouse() {
     m_hasMouse = true;
     m_gameWantsMouse = m_app->window().relativeMouse();
     m_app->window().setRelativeMouse(false);
+    float x = 0.0f, y = 0.0f; // a click may come before the mouse has moved
+    SDL_GetMouseState(&x, &y);
+    ImGui::GetIO().AddMousePosEvent(x, y);
 }
 
 void TuningPanel::giveMouseBack() {
     m_hasMouse = false;
-    ImGuiIO& io = ImGui::GetIO(); // it won't see the releases, so nothing may stay held
+    if (ImGui::GetIO().WantTextInput) SDL_StopTextInput(m_app->window().handle()); // a value was being typed
+    ImGui::ClearActiveID();
+    ImGuiIO& io = ImGui::GetIO(); // nothing may stay held while the game has the mouse
     io.ClearEventsQueue();
     io.ClearInputKeys();
     io.ClearInputMouse();
@@ -220,8 +228,10 @@ bool TuningPanel::onEvent(SDL_Event& ev) {
         }
         return true;
     }
+    // Releases always: the press may have been the click that gave the mouse back.
+    const bool release = ev.type == SDL_EVENT_MOUSE_BUTTON_UP || ev.type == SDL_EVENT_KEY_UP;
+    if (m_hasMouse || release) ImGui_ImplSDL3_ProcessEvent(&ev);
     if (!m_visible || !m_hasMouse) return false;
-    ImGui_ImplSDL3_ProcessEvent(&ev);
     const ImGuiIO& io = ImGui::GetIO();
     switch (ev.type) {
     case SDL_EVENT_KEY_DOWN:
@@ -254,6 +264,7 @@ void TuningPanel::onFrame(float dt) {
     if (!m_visible) return;
     if (m_config.visible && !m_hasMouse) takeMouse(); // open from the start
     m_config.visible = false;
+    if (m_hasMouse && m_config.gameWantsMouse) m_gameWantsMouse = m_config.gameWantsMouse();
     if (m_hasMouse && m_app->window().relativeMouse()) { // the game took it meanwhile (closed a menu)
         m_gameWantsMouse = true;
         m_app->window().setRelativeMouse(false);
@@ -295,7 +306,7 @@ void TuningPanel::onFrame(float dt) {
             for (size_t i = 0; i < m_sections.size(); ++i) {
                 Section& s = *m_sections[i];
                 if (i == 0 || m_sections[i - 1]->desc.name != s.desc.name) open = drawHeading(s);
-                if (open && s.bound) drawSection(s);
+                if (open && s.shown) drawSection(s);
             }
         }
         ImGui::EndChild();
@@ -367,7 +378,7 @@ void TuningPanel::resetAll() {
         Json own = Json::object();
         for (const Field* f : s->fields)
             if (s->defaults.contains(f->name)) own[f->name] = s->defaults[f->name];
-        if (s->bound) fieldsFromJson(*s->desc.info, s->bound, own, {});
+        if (s->shown) fieldsFromJson(*s->desc.info, s->bound, own, {});
     }
     m_saveIn = kSaveDelay;
 }
@@ -404,11 +415,16 @@ void TuningPanel::load() {
 void TuningPanel::save() {
     m_saveIn = 0.0f;
     if (m_config.file.empty()) return;
-    std::ofstream out(fromUtf8(m_config.file), std::ios::trunc);
+    // Written beside it and moved over it, so a crash can't leave half a file.
+    const fs::path path = fromUtf8(m_config.file), fresh = fromUtf8(m_config.file + ".new");
+    std::ofstream out(fresh, std::ios::trunc);
     out << changedJson() << '\n';
     out.close();
-    m_message = out ? "Saved" : "Could not save";
-    if (!out) SD_ERROR("Tuning panel: cannot write {}", m_config.file);
+    std::error_code error;
+    if (out) fs::rename(fresh, path, error);
+    const bool ok = out && !error;
+    m_message = ok ? "Saved" : "Could not save";
+    if (!ok) SD_ERROR("Tuning panel: cannot write {}", m_config.file);
 }
 
 } // namespace sd

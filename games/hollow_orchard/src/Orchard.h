@@ -88,6 +88,9 @@ public:
     Calendar& calendar() { return m_cal; }
     std::vector<TreeSlot>& trees() { return m_trees; }
 
+    // Walking and looking about, not on a page or the title: the mouse turns the view.
+    bool wantsMouse() const { return m_playing && !m_inputLocked && m_opt.shot < 0; }
+
     Tuning tuning; // read every frame: change it any time (the settings panel does)
 
 private:
@@ -178,7 +181,6 @@ private:
     // --- walking and looking (OrchardPlay.cpp) ---
     void applyMoveTuning();
     void placeEye(const vec3& feet, float dt);
-    float bobPhase() const; // radians, one turn per stride
 
     Options m_opt;
     Calendar m_cal;
@@ -207,7 +209,7 @@ private:
     };
     std::vector<LodProp> m_lodProps;
     std::unordered_map<const Model*, std::array<ModelRef, 2>> m_lods; // full model -> lighter ones
-    Entity m_glove = kNullEntity, m_gloveShears = kNullEntity, m_gloveCan = kNullEntity;
+    Entity m_glove = kNullEntity, m_gloveShears = kNullEntity, m_gloveCan = kNullEntity, m_arm = kNullEntity;
     bool m_gloveIsModel = false;
     std::array<Entity, 4> m_gloveParts{};
     Entity m_noteEntity = kNullEntity, m_doorShears = kNullEntity;
@@ -242,7 +244,7 @@ private:
     VoiceId m_pourVoice = kNoVoice;
     Entity m_heldTool = kNullEntity, m_heldShears = kNullEntity, m_heldCan = kNullEntity;
     bool m_heldModelsLoaded = false;
-    float m_bob = 0.0f;            // metres walked
+    float m_bob = 0.0f;            // radians, one turn per stride
     float m_bobAmount = 0.0f;      // 0 standing .. 1 at a walk .. more running
     vec2 m_sway{0.0f};             // radians the hand is behind the view: yaw, pitch
 

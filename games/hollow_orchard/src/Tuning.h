@@ -32,8 +32,8 @@ struct ViewTuning {
 };
 
 struct HandTuning {
-    sd::vec3 shears{0.26f, -0.3f, -0.58f}; // the wrist: right, up, back from the eye
-    sd::vec3 can{0.3f, -0.2f, -0.62f};
+    sd::vec3 shears{0.24f, -0.22f, -0.42f}; // the wrist: right, up, back from the eye
+    sd::vec3 can{0.28f, -0.24f, -0.6f};
     sd::vec3 turn{0.0f}; // degrees added to the wrist: nod, turn, roll
     float bobHeight = 0.012f;
     float bobSide = 0.006f;

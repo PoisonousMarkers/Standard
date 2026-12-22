@@ -326,17 +326,14 @@ void OrchardScene::applyMoveTuning() {
 // their height is smoothed; sideways the eye stays exactly on them.
 void OrchardScene::placeEye(const vec3& feet, float dt) {
     const ViewTuning& view = tuning.view;
-    constexpr float kTeleport = 1.0f; // metres of height no step or slope makes in a frame
-    if (!m_eyeSettled || view.heightSmoothing <= 0.0f || std::abs(feet.y - m_eyeGround) > kTeleport) m_eyeGround = feet.y;
-    else m_eyeGround = math::damp(m_eyeGround, feet.y, 1.0f / view.heightSmoothing, dt);
+    constexpr float kMostLag = 0.3f; // metres the eye may be above or below where it belongs
+    if (!m_eyeSettled || view.heightSmoothing <= 0.0f) m_eyeGround = feet.y;
+    else m_eyeGround = std::clamp(math::damp(m_eyeGround, feet.y, 1.0f / view.heightSmoothing, dt), feet.y - kMostLag, feet.y + kMostLag);
     m_eyeSettled = true;
     camera.rotation = yawPitch(m_yaw, m_pitch);
-    const float phase = bobPhase();
-    camera.position = vec3(feet.x, m_eyeGround + view.eyeHeight + std::sin(phase) * view.bobHeight * m_bobAmount, feet.z) +
-                      camera.right() * (std::sin(phase * 0.5f) * view.bobSide * m_bobAmount);
+    camera.position = vec3(feet.x, m_eyeGround + view.eyeHeight + std::sin(m_bob) * view.bobHeight * m_bobAmount, feet.z) +
+                      camera.right() * (std::sin(m_bob * 0.5f) * view.bobSide * m_bobAmount);
 }
-
-float OrchardScene::bobPhase() const { return m_bob * 2.0f * math::kPi / std::max(tuning.view.bobStride, 0.1f); }
 
 void OrchardScene::render(Renderer& renderer, float alpha) {
     if (m_body && m_opt.shot < 0) {
@@ -375,11 +372,14 @@ void OrchardScene::updatePlayer(float dt) {
     m_frameDt = dt;
     if (m_body) { // steps taken since the last frame, for the bob
         const float speed = glm::length(vec2(m_body->velocity().x, m_body->velocity().z));
-        m_bob += speed * dt;
+        m_bob += speed * dt * math::kTau / std::max(tuning.view.bobStride, 0.1f);
         m_bobAmount = math::damp(m_bobAmount, std::min(speed / 3.0f, 1.6f), 8.0f, dt);
     }
     m_sway *= std::exp(-tuning.hand.swayReturn * dt);
-    if (!m_playing || m_inputLocked || m_sleeping || m_opt.shot >= 0) return;
+    if (!m_playing || m_inputLocked || m_sleeping || m_opt.shot >= 0) {
+        m_lookOwed = vec2(0.0f);
+        return;
+    }
     const ViewTuning& view = tuning.view;
     const float sens = glm::radians(view.mouseSpeed) * (m_inspecting ? view.leanMouse : 1.0f);
     m_lookOwed -= in.mouseDelta() * sens;
@@ -941,7 +941,7 @@ void OrchardScene::updateHeldTool(float /*dt*/) {
     MeshRenderer& mr = world().get<MeshRenderer>(m_heldTool);
     Transform& t = world().get<Transform>(m_heldTool);
     mr.visible = m_playing && m_tool != Tool::Hands && (m_opt.shot < 0 || m_opt.shotHud) && !m_sleeping;
-    const float bob = std::sin(bobPhase()) * tuning.hand.bobHeight * m_bobAmount;
+    const float bob = std::sin(m_bob) * tuning.hand.bobHeight * m_bobAmount;
     vec3 local{0.3f, -0.27f + bob, -0.55f};
     vec3 scale{0.05f, 0.05f, 0.28f};
     vec4 colour = color::hex(0xa8312a, 1.0f);
@@ -971,7 +971,8 @@ void OrchardScene::updateHeldTool(float /*dt*/) {
         m_gloveCan = placeModel("glove_can.glb", vec3(0.0f), 0.0f, 1.0f, "Glove (can)");
         // They are placed from the camera every frame: blended between fixed steps as well, they
         // would trail behind the view and shake.
-        for (Entity e : {m_heldShears, m_heldCan, m_gloveShears, m_gloveCan})
+        m_arm = placeModel("arm_sleeve.glb", vec3(0.0f), 0.0f, 1.0f, "Arm");
+        for (Entity e : {m_heldShears, m_heldCan, m_gloveShears, m_gloveCan, m_arm})
             if (e != kNullEntity) world().add<NoInterpolation>(e);
     }
     const bool showing = mr.visible;
@@ -979,6 +980,7 @@ void OrchardScene::updateHeldTool(float /*dt*/) {
     setShown(m_heldShears, showing && model == m_heldShears && model != kNullEntity);
     setShown(m_heldCan, showing && model == m_heldCan && model != kNullEntity);
     if (model == kNullEntity || !showing) {
+        setShown(m_arm, false);
         setShown(m_gloveShears, false);
         setShown(m_gloveCan, false);
         if (model == kNullEntity && m_gloveShears == kNullEntity) updateGlove(m_heldTool, showing);
@@ -1000,36 +1002,55 @@ void OrchardScene::updateHeldTool(float /*dt*/) {
         const Entity glove = shears ? m_gloveShears : m_gloveCan;
         setShown(m_gloveShears, showing && shears);
         setShown(m_gloveCan, showing && !shears);
-        quat gRot;
-        vec3 gPos;
-        quat toolInGlove;
-        vec3 toolPosInGlove;
+        setShown(m_arm, showing);
+        const quat toolTurn = glm::quat_cast(mat3(vec3(-1, 0, 0), vec3(0, 0, 1), vec3(0, 1, 0))); // the tool's +Z along the grip
+        vec3 gPos, arm; // the wrist, and the way from it to the elbow
+        quat gRot, toolInGlove;
+        vec3 heldPoint; // the part of the tool that is in the fist
         if (shears) {
-            // Held up in front like the mockup: the fist low on the right, blades up and a little forward.
-            gRot = basis(vec3(-0.15f, 1.0f, -0.3f), vec3(0.45f, -0.7f, 1.0f)); // wrist down and back, off the bottom right
+            // Held up in front like the mockup, blades up and a little to the left.
             gPos = tuning.hand.shears;
-            if (m_cutHeld) gRot = glm::angleAxis(glm::radians(-6.0f), math::kRight) * gRot;
-            // Shears: blades (+Z) along the grip, flat face (+Y) to the wrist side, handles in the fist.
-            toolInGlove = glm::quat_cast(mat3(vec3(-1, 0, 0), vec3(0, 0, 1), vec3(0, 1, 0)));
-            toolPosInGlove = gripPoint - toolInGlove * vec3(0.0f, 0.011f, -0.075f); // the handles (the model is centred on its length)
+            gRot = basis(vec3(-0.45f, 1.0f, -0.1f), vec3(0.35f, 0.0f, 0.9f));
+            arm = gRot * vec3(0.0f, -0.616f, 0.788f); // straight out of the glove's bent cuff
+            toolInGlove = toolTurn;
+            heldPoint = vec3(0.0f, 0.011f, -0.075f); // the handles (the model is centred on its length)
         } else {
-            // Carried by the top handle, the can hanging below and the rose forward.
-            gRot = basis(vec3(0.0f, -0.15f, -1.0f), vec3(0.15f, 1.0f, 0.2f));
+            // Carried by the top handle. The hand is rolled round the bar so that the arm comes in
+            // from the side; the can hangs level whatever the hand does.
+            const vec3 bar(0.45f, -0.12f, -0.85f);
             gPos = tuning.hand.can;
-            if (m_pourVoice != kNoVoice) gRot = glm::angleAxis(glm::radians(-35.0f), math::kRight) * gRot;
-            toolInGlove = glm::quat_cast(mat3(vec3(-1, 0, 0), vec3(0, 0, 1), vec3(0, 1, 0)));
-            toolPosInGlove = gripPoint - toolInGlove * vec3(0.0f, 0.4f, 0.0f);
+            gRot = basis(bar, vec3(0.88f, 0.0f, 0.45f));
+            arm = gRot * vec3(0.0f, 0.0f, 1.0f);
+            toolInGlove = glm::inverse(gRot) * basis(bar, vec3(0.15f, 1.0f, 0.2f)) * toolTurn;
+            heldPoint = vec3(0.0f, 0.4f, 0.0f);
         }
+        // Glove, tool and arm turn about the wrist together, so the arm stays in the cuff.
         const vec3 turn = glm::radians(tuning.hand.turn);
-        gRot = glm::angleAxis(turn.y, math::kUp) * glm::angleAxis(turn.x, math::kRight) * glm::angleAxis(turn.z, vec3(0, 0, 1)) * gRot;
-        gPos += vec3(std::sin(bobPhase() * 0.5f) * tuning.hand.bobSide * m_bobAmount, bob, 0.0f);
+        quat wrist = glm::angleAxis(turn.y, math::kUp) * glm::angleAxis(turn.x, math::kRight) * glm::angleAxis(turn.z, vec3(0, 0, 1));
+        if (shears && m_cutHeld) wrist = glm::angleAxis(glm::radians(-6.0f), math::kRight) * wrist;
+        gRot = wrist * gRot;
+        arm = wrist * arm;
+        // Pouring tips the can in the still hand.
+        if (!shears && m_pourVoice != kNoVoice) {
+            const quat tip = glm::angleAxis(glm::radians(-35.0f), math::kRight);
+            toolInGlove = glm::inverse(gRot) * tip * gRot * toolInGlove;
+        }
+        const vec3 toolPosInGlove = gripPoint - toolInGlove * heldPoint;
+        gPos += vec3(std::sin(m_bob * 0.5f) * tuning.hand.bobSide * m_bobAmount, bob, 0.0f);
         // Trailing behind a turn: swung round the eye, back the way the view came from.
         const quat trail = glm::angleAxis(-m_sway.x * tuning.hand.sway, math::kUp) * glm::angleAxis(-m_sway.y * tuning.hand.sway, math::kRight);
+        const quat view = camera.rotation * trail;
         Transform& gt = world().get<Transform>(glove);
-        gt.position = camera.position + camera.rotation * (trail * gPos);
-        gt.rotation = camera.rotation * trail * gRot;
+        gt.position = camera.position + view * gPos;
+        gt.rotation = view * gRot;
         mt.position = gt.position + gt.rotation * toolPosInGlove;
         mt.rotation = gt.rotation * toolInGlove;
+        if (m_arm != kNullEntity) {
+            Transform& at = world().get<Transform>(m_arm);
+            const vec3 z = glm::normalize(arm), x = glm::normalize(glm::cross(gRot * math::kUp, z));
+            at.position = gt.position;
+            at.rotation = view * glm::quat_cast(mat3(x, glm::cross(z, x), z));
+        }
         return;
     }
     if (model == m_heldShears) {

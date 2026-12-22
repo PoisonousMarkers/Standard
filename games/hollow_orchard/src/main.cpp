@@ -36,8 +36,9 @@ std::unique_ptr<TuningPanel> makePanel(Application& app, bool open) {
         cfg.file = std::string(pref) + "tuning.json";
         SDL_free(pref);
     }
-    auto panel = std::make_unique<TuningPanel>(std::move(cfg));
     const auto scene = [&app] { return dynamic_cast<ho::OrchardScene*>(app.scene()); };
+    cfg.gameWantsMouse = [scene] { return scene() && scene()->wantsMouse(); };
+    auto panel = std::make_unique<TuningPanel>(std::move(cfg));
     const auto tuning = [scene](auto member) {
         return [scene, member]() -> void* { return scene() ? &(scene()->tuning.*member) : nullptr; };
     };

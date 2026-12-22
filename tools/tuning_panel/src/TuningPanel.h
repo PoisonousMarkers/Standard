@@ -28,7 +28,8 @@ struct TuningSection {
     // share both (their field names must differ).
     std::string name;
     const ComponentInfo* info = nullptr;
-    // Where the values are now; asked every frame, so it may move or be null (hidden) for a while.
+    // Where the values are now; asked every frame, so it may be null (hidden) for a while. A new
+    // address is taken for a new object with the game's own values.
     std::function<void*()> object = {};
     std::vector<std::string> only = {};   // these fields, in this order; empty = all of them
     std::vector<std::string> except = {}; // left out: fields the game itself writes every frame
@@ -41,6 +42,10 @@ public:
         std::string file = {}; // UTF-8 path; empty = nothing is loaded or saved
         SDL_Scancode key = SDL_SCANCODE_F1;
         bool visible = false; // open at the start
+        // Whether the game would have the mouse captured now (playing, not in a menu). Needed by
+        // a game that opens menus while the panel is up; without it, what the mouse was when the
+        // panel took it counts.
+        std::function<bool()> gameWantsMouse = {};
     };
 
     explicit TuningPanel(Config config);
