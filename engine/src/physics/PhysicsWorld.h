@@ -169,10 +169,14 @@ public:
     // --- Geometry (navmesh building, tools) ---
     // World-space triangles of the entity's body shape, three points per triangle,
     // counter-clockwise seen from outside (spheres and capsules are tessellated).
-    // Appends to `out`; false (nothing added) when the entity has no body.
-    bool bodyTriangles(Entity e, std::vector<vec3>& out) const;
+    // Appends to `out`; false (nothing added) when the entity has no body. With `area`, big
+    // shapes (terrain, meshes) may leave out triangles that don't touch it.
+    bool bodyTriangles(Entity e, std::vector<vec3>& out, const AABB* area = nullptr) const;
     // World-space bounds of the entity's body; an empty box at the origin without one.
     AABB bodyBounds(Entity e) const;
+    // Changes whenever a static body is added, removed, moved or given other settings, so
+    // whoever keeps something derived from them can tell that there is nothing to do.
+    u64 staticsRevision() const;
 
     // --- Debug drawing ---
     // When on, the Application draws every body as wireframe (grey static, green
