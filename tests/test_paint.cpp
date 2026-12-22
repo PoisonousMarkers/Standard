@@ -65,12 +65,15 @@ TEST_CASE("the painterly settings are part of the scene's post-processing, off b
 
     pp.painterly = 0.8f;
     pp.brushSize = 11.0f;
+    CHECK(pp.detail == doctest::Approx(0.6f));
+    pp.detail = 0.9f;
     pp.inkColor = {0.5f, 0.25f, 0.125f};
     pp.boil = 4.0f;
     Json j;
     fieldsToJson(postProcessInfo(), &pp, j, {});
     CHECK(j["Painterly"].template get<float>() == doctest::Approx(0.8f));
     CHECK(j.contains("Brush Size"));
+    CHECK(j["Detail"].template get<float>() == doctest::Approx(0.9f));
     CHECK(j.contains("Ink Lines"));
     CHECK(j.contains("Paper Grain"));
 
@@ -78,6 +81,7 @@ TEST_CASE("the painterly settings are part of the scene's post-processing, off b
     fieldsFromJson(postProcessInfo(), &back, j, {});
     CHECK(back.painterly == doctest::Approx(0.8f));
     CHECK(back.brushSize == doctest::Approx(11.0f));
+    CHECK(back.detail == doctest::Approx(0.9f));
     CHECK(back.inkColor == pp.inkColor);
     CHECK(back.boil == doctest::Approx(4.0f));
 

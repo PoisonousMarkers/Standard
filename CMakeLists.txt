@@ -14,6 +14,7 @@ option(SD_BUILD_SANDBOX "Build the sandbox app" ON)
 option(SD_BUILD_TESTS "Build unit tests" ON)
 option(SD_BUILD_EDITOR "Build the editor" ON)
 option(SD_BUILD_BENCH "Build the engine CPU benchmarks (bench/)" ON)
+option(SD_BUILD_GAMES "Build the games in games/" ON)
 option(SD_PROFILE "Build with the Tracy profiler client (connect the Tracy GUI to a running game)" OFF)
 set(SD_SANITIZE "" CACHE STRING "Sanitizers for engine, sandbox and tests, e.g. address,undefined (GCC/Clang) or address (MSVC)")
 
@@ -41,6 +42,11 @@ endif()
 if(SD_BUILD_EDITOR)
   add_subdirectory(editor)
   add_subdirectory(tools/mcp) # MCP server that connects Claude to the editor
+  add_subdirectory(tools/model_viewer) # look at a game's models and play their animations
+endif()
+
+if(SD_BUILD_GAMES)
+  add_subdirectory(games/hollow_orchard) # HOLLOW ORCHARD, the orchard sim
 endif()
 
 if(SD_BUILD_TESTS)
@@ -49,4 +55,8 @@ endif()
 
 if(SD_BUILD_BENCH)
   add_subdirectory(bench)
+endif()
+
+if(SD_BUILD_GAMES)
+  add_subdirectory(games/lamplit) # LAMPLIT, an idle game that stress-tests the engine
 endif()

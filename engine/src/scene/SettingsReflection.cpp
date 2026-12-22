@@ -93,6 +93,7 @@ const ComponentInfo& postProcessInfo() {
             .field("Painterly", &PostProcess::painterly, {.min = 0, .max = 1, .speed = 0.005f, .tooltip = "Painted storybook look: 0 off .. 1 fully painted"})
             .field("Brush Size", &PostProcess::brushSize, {.min = 1, .max = 24, .speed = 0.05f, .tooltip = "Stroke radius in pixels at 1080p"})
             .field("Brush Texture", &PostProcess::brushTexture, {.min = 0, .max = 2, .speed = 0.005f, .tooltip = "Bristle streaks along the strokes"})
+            .field("Detail", &PostProcess::detail, {.min = 0, .max = 1, .speed = 0.005f, .tooltip = "Smaller, more varied strokes where the picture is busy; broad ones stay in the calm areas"})
             .field("Ink Lines", &PostProcess::inkLines, {.min = 0, .max = 2, .speed = 0.005f, .tooltip = "Outlines on silhouettes and creases"})
             .field("Ink Width", &PostProcess::inkWidth, {.min = 0.25f, .max = 6, .speed = 0.01f, .tooltip = "Pixels at 1080p"})
             .field("Ink Color", &PostProcess::inkColor, {.hint = Hint::Color, .tooltip = "Lines are this colour, tinted by the paint under them"})

@@ -153,12 +153,13 @@ public:
     bool available() const { return m_available; }
     int sampleRate() const { return m_mixer ? m_mixer->sampleRate() : 0; }
 
-    // Load a WAV file from the assets folder ("sounds/spark.wav"). nullptr on failure.
+    // Load a WAV or Ogg Vorbis file from the assets folder ("sounds/spark.wav",
+    // "music/night.ogg"). nullptr on failure.
     SoundRef load(const std::string& assetPath);
     // Like load(), but each path is read once and kept (failures too).
     SoundRef loadCached(const std::string& assetPath);
     // Load from an absolute path or one relative to the working directory.
-    SoundRef loadFile(const std::string& fullPath);
+    static SoundRef loadFile(const std::string& fullPath);
     // Wrap raw PCM data (for generated sounds).
     static SoundRef fromPcm(const SDL_AudioSpec& spec, std::vector<u8> data);
 

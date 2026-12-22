@@ -566,7 +566,9 @@ TEST_CASE("cells load on worker threads") {
     REQUIRE(s.loadManifest((tmp.dir / "row.streaming.json").string()));
     s.addSource({15.0f, 0.0f, 5.0f});
     s.update();
-    CHECK(s.stats().loading == 3);
+    // All three started; a worker may already have parsed one, which the same update
+    // then instantiates, so count both.
+    CHECK(s.stats().loading + s.stats().loaded == 3);
     REQUIRE(pumpUntil([&] { return s.stats().loaded == 3; }, [&] { s.update(); }));
     CHECK(world.size() == 9);
     // A missing file fails once, without retrying every frame.

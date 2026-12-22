@@ -2,6 +2,7 @@
 #include "animation/Animator.h"
 #include "app/Scene.h"
 #include "core/Log.h"
+#include "core/WallClock.h"
 #include "navigation/Navigation.h"
 #include "particles/Particles.h"
 #include "physics/PhysicsComponents.h"
@@ -9,6 +10,10 @@
 #include "scene/SceneFile.h"
 #include "scripting/ScriptEngine.h"
 #include <algorithm>
+#include <charconv>
+#include <cmath>
+#include <optional>
+#include <limits>
 #include <ctime>
 #include <unordered_map>
 #include <unordered_set>
@@ -21,6 +26,15 @@ constexpr const char* kSaveFormat = "standard.save";
 using EntityId = std::underlying_type_t<Entity>;
 
 std::string idKey(Entity e) { return std::to_string(entt::to_integral(e)); }
+
+// "12" -> 12; nothing for text that is not a whole entity id (0 is a valid id).
+std::optional<EntityId> parseId(const std::string& key) {
+    EntityId raw = 0;
+    const char* end = key.data() + key.size();
+    auto [ptr, ec] = std::from_chars(key.data(), end, raw);
+    if (key.empty() || ec != std::errc() || ptr != end) return std::nullopt;
+    return raw;
+}
 
 template <typename T> void readValue(const Json& obj, const char* key, T& out) {
     auto it = obj.find(key);
@@ -114,13 +128,9 @@ void applyRuntime(Scene& scene, const Json& runtime, const std::unordered_map<En
     }
     if (!runtime.is_object()) return;
     for (auto it = runtime.begin(); it != runtime.end(); ++it) {
-        EntityId raw = 0;
-        try {
-            raw = static_cast<EntityId>(std::stoul(it.key()));
-        } catch (const std::exception&) {
-            continue;
-        }
-        auto found = ids.find(static_cast<Entity>(raw));
+        const std::optional<EntityId> raw = parseId(it.key());
+        if (!raw) continue;
+        auto found = ids.find(static_cast<Entity>(*raw));
         if (found == ids.end() || !world.valid(found->second) || !it->is_object()) continue;
         const Entity e = found->second;
         const Json& j = *it;
@@ -208,18 +218,47 @@ bool SaveGlobals::getBool(const std::string& key, bool fallback) const {
     return v && std::holds_alternative<bool>(*v) ? std::get<bool>(*v) : fallback;
 }
 
+namespace {
+// Any of the number types as a double.
+bool numberOf(const SaveGlobals::Value* v, double& out) {
+    if (!v) return false;
+    if (const int* i = std::get_if<int>(v)) out = *i;
+    else if (const float* f = std::get_if<float>(v)) out = *f;
+    else if (const double* d = std::get_if<double>(v)) out = *d;
+    else if (const BigNum* b = std::get_if<BigNum>(v)) out = b->toDouble();
+    else return false;
+    return true;
+}
+} // namespace
+
 int SaveGlobals::getInt(const std::string& key, int fallback) const {
     const Value* v = find(key);
     if (v && std::holds_alternative<int>(*v)) return std::get<int>(*v);
-    if (v && std::holds_alternative<float>(*v)) return static_cast<int>(std::get<float>(*v));
-    return fallback;
+    double d = 0.0;
+    if (!numberOf(v, d) || !std::isfinite(d)) return fallback;
+    return static_cast<int>(std::clamp(d, -2147483648.0, 2147483647.0));
 }
 
 float SaveGlobals::getFloat(const std::string& key, float fallback) const {
+    double d = 0.0;
+    return numberOf(find(key), d) ? static_cast<float>(d) : fallback;
+}
+
+double SaveGlobals::getDouble(const std::string& key, double fallback) const {
+    double d = 0.0;
+    return numberOf(find(key), d) ? d : fallback;
+}
+
+BigNum SaveGlobals::getBig(const std::string& key, const BigNum& fallback) const {
     const Value* v = find(key);
-    if (v && std::holds_alternative<float>(*v)) return std::get<float>(*v);
-    if (v && std::holds_alternative<int>(*v)) return static_cast<float>(std::get<int>(*v));
-    return fallback;
+    if (v && std::holds_alternative<BigNum>(*v)) return std::get<BigNum>(*v);
+    double d = 0.0;
+    return numberOf(v, d) ? BigNum(d) : fallback;
+}
+
+Json SaveGlobals::getData(const std::string& key, const Json& fallback) const {
+    const Value* v = find(key);
+    return v && std::holds_alternative<Json>(*v) ? std::get<Json>(*v) : fallback;
 }
 
 std::string SaveGlobals::getString(const std::string& key, const std::string& fallback) const {
@@ -242,7 +281,12 @@ Json SaveGlobals::toJson() const {
                 if constexpr (std::is_same_v<T, bool>) j["bool"] = x;
                 else if constexpr (std::is_same_v<T, int>) j["int"] = x;
                 else if constexpr (std::is_same_v<T, float>) j["float"] = sd::toJson(x);
+                else if constexpr (std::is_same_v<T, double>) {
+                    if (std::isfinite(x)) j["double"] = x;
+                    else j["double"] = std::isnan(x) ? "nan" : (x > 0.0 ? "inf" : "-inf"); // JSON has no inf
+                } else if constexpr (std::is_same_v<T, BigNum>) j["big"] = x.toString();
                 else if constexpr (std::is_same_v<T, std::string>) j["string"] = x;
+                else if constexpr (std::is_same_v<T, Json>) j["data"] = x;
                 else j["vec3"] = sd::toJson(x);
             },
             value);
@@ -266,8 +310,18 @@ bool SaveGlobals::fromJson(const Json& j) {
             if (type == "bool" && x.is_boolean()) setBool(it.key(), x.get<bool>());
             else if (type == "int" && x.is_number_integer()) setInt(it.key(), x.get<int>());
             else if (type == "float" && sd::fromJson(x, f)) setFloat(it.key(), f);
+            else if (type == "double" && x.is_number()) setDouble(it.key(), x.get<double>());
+            else if (type == "double" && x.is_string() &&
+                     (x == "inf" || x == "-inf" || x == "nan")) {
+                const std::string t = x.get<std::string>();
+                const double inf = std::numeric_limits<double>::infinity();
+                setDouble(it.key(), t == "inf" ? inf : t == "-inf" ? -inf : std::numeric_limits<double>::quiet_NaN());
+            }
+            else if (type == "big" && x.is_string() && BigNum::parse(x.get<std::string>()))
+                setBig(it.key(), *BigNum::parse(x.get<std::string>()));
             else if (type == "string" && x.is_string()) setString(it.key(), x.get<std::string>());
             else if (type == "vec3" && sd::fromJson(x, v3)) setVec3(it.key(), v3);
+            else if (type == "data") setData(it.key(), x);
             else ok = false;
         }
         if (!ok) SD_WARN("Save load: global '{}' has an unknown type, skipped", it.key());
@@ -280,7 +334,7 @@ bool SaveGlobals::fromJson(const Json& j) {
 SaveData captureScene(Scene& scene, const SerializeContext& ctx) {
     SaveData data;
     data.meta.sceneName = scene.name;
-    data.meta.timestamp = static_cast<i64>(std::time(nullptr));
+    data.meta.timestamp = wallClockSeconds();
     // Scripts first: their onSave(self) may still change the world.
     Json scripts = scene.hasScripts() ? scene.scripts().saveState() : Json::object();
     SceneSettings settings;
@@ -295,7 +349,93 @@ SaveData captureScene(Scene& scene, const SerializeContext& ctx) {
     return data;
 }
 
+SaveData captureSceneData(Scene& scene) {
+    SaveData data;
+    data.meta.sceneName = scene.name;
+    data.meta.timestamp = wallClockSeconds();
+    data.meta.dataOnly = true;
+    Json scripts = scene.hasScripts() ? scene.scripts().saveState() : Json::object();
+    // Who each script belongs to, so a load can find the entity again in a rebuilt scene.
+    Json keys = Json::object();
+    World& world = scene.world();
+    for (auto it = scripts.begin(); it != scripts.end(); ++it) {
+        const std::optional<EntityId> raw = parseId(it.key());
+        if (!raw) continue;
+        const Entity e = static_cast<Entity>(*raw);
+        if (!world.valid(e)) continue;
+        Json key = Json::object();
+        if (const Name* n = world.tryGet<Name>(e)) key["name"] = n->value;
+        if (const Script* sc = world.tryGet<Script>(e)) key["script"] = sc->path;
+        keys[it.key()] = std::move(key);
+    }
+    data.world = Json::object();
+    data.world["scripts"] = std::move(scripts);
+    data.world["scriptKeys"] = std::move(keys);
+    scene.onSave(data);
+    return data;
+}
+
+SaveResult restoreSceneData(Scene& scene, const SaveData& data) {
+    SaveResult result;
+    try {
+        static const Json kEmpty = Json::object();
+        auto scriptsIt = data.world.find("scripts");
+        auto keysIt = data.world.find("scriptKeys");
+        const Json& scripts = scriptsIt != data.world.end() && scriptsIt->is_object() ? *scriptsIt : kEmpty;
+        const Json& keys = keysIt != data.world.end() && keysIt->is_object() ? *keysIt : kEmpty;
+        World& world = scene.world();
+        // Saved id -> entity now: same name and script file, else the same id with that file.
+        std::vector<std::pair<Entity, std::string>> scripted; // entity, name
+        for (auto [e, sc] : world.view<Script>().each()) {
+            (void)sc;
+            if (world.pendingDestroy(e)) continue;
+            const Name* n = world.tryGet<Name>(e);
+            scripted.emplace_back(e, n ? n->value : std::string());
+        }
+        Json remapped = Json::object();
+        std::unordered_set<Entity> taken;
+        for (auto it = scripts.begin(); it != scripts.end(); ++it) {
+            std::string name, path;
+            if (auto k = keys.find(it.key()); k != keys.end() && k->is_object()) {
+                name = k->value("name", std::string());
+                path = k->value("script", std::string());
+            }
+            Entity target = kNullEntity;
+            int matches = 0;
+            for (const auto& [e, n] : scripted) {
+                if (taken.count(e) || (!path.empty() && world.get<Script>(e).path != path)) continue;
+                if (!name.empty() && n == name) {
+                    target = e;
+                    matches++;
+                }
+            }
+            if (matches != 1) {
+                target = kNullEntity;
+                const std::optional<EntityId> raw = parseId(it.key());
+                const Entity same = raw ? static_cast<Entity>(*raw) : kNullEntity;
+                if (raw && world.valid(same) && world.has<Script>(same) && !world.pendingDestroy(same) &&
+                    !taken.count(same) && (path.empty() || world.get<Script>(same).path == path))
+                    target = same;
+            }
+            if (target == kNullEntity) {
+                SD_WARN("Save load: no entity for the script data of '{}' ({}), skipped", name, path);
+                continue;
+            }
+            taken.insert(target);
+            remapped[idKey(target)] = it.value();
+        }
+        // Everything that can fail is done: now the scene and the scripts see the save.
+        scene.onLoad(data);
+        auto view = world.view<Script>();
+        if (scene.hasScripts() || view.begin() != view.end()) scene.scripts().loadState(remapped, /*keepInstances*/ true);
+    } catch (const std::exception& ex) {
+        result.error = std::string("restoring the save failed: ") + ex.what();
+    }
+    return result;
+}
+
 SaveResult restoreScene(Scene& scene, const SaveData& data, const SerializeContext& userCtx) {
+    if (data.meta.dataOnly) return restoreSceneData(scene, data);
     SaveResult result = validateWorld(data.world);
     if (!result) return result;
     try {
@@ -431,6 +571,7 @@ Json saveDataToJson(const SaveData& data) {
     meta["timestamp"] = data.meta.timestamp;
     meta["playTime"] = data.meta.playTime;
     meta["thumbnail"] = data.meta.thumbnail;
+    if (data.meta.dataOnly) meta["dataOnly"] = true;
     Json j = Json::object();
     j["format"] = kSaveFormat;
     j["meta"] = std::move(meta);
@@ -476,6 +617,7 @@ SaveResult saveMetaFromJson(const Json& j, SaveMeta& out) {
     readValue(*meta, "timestamp", m.timestamp);
     readValue(*meta, "playTime", m.playTime);
     readValue(*meta, "thumbnail", m.thumbnail);
+    readValue(*meta, "dataOnly", m.dataOnly);
     out = std::move(m);
     return r;
 }
@@ -490,12 +632,16 @@ SaveResult saveDataFromJson(const Json& j, SaveData& out) {
             return r;
         }
         auto w = j.find("world");
-        if (w == j.end()) {
-            r.error = "the save has no world";
-            return r;
+        if (data.meta.dataOnly) {
+            if (w != j.end() && w->is_object()) data.world = *w;
+        } else {
+            if (w == j.end()) {
+                r.error = "the save has no world";
+                return r;
+            }
+            if (r = validateWorld(*w); !r) return r;
+            data.world = *w;
         }
-        if (r = validateWorld(*w); !r) return r;
-        data.world = *w;
         if (auto g = j.find("game"); g != j.end()) data.game = *g;
         out = std::move(data);
         return r;

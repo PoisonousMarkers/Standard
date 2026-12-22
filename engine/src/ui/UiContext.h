@@ -16,7 +16,8 @@
 //             the mouse buttons and wheel from gameplay for the frame.
 //   keys/pad  arrows / d-pad / left stick move focus by geometry (to the nearest
 //             focusable widget in that direction), Tab / Shift+Tab in tree order,
-//             Enter / Space / A activate, Esc / B go back (the focused node's onBack,
+//             Enter / Space / A activate (Space only while the focus ring shows, so a
+//             mouse user's Space stays the game's), Esc / B go back (the focused node's onBack,
 //             then its ancestors', then UiContext::onBack). Keys and buttons the UI
 //             uses are consumed (Input::consumePress) so gameplay doesn't see them.
 //   modal     while a modal node is shown, focus and clicks stay inside it.

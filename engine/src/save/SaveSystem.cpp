@@ -2,6 +2,7 @@
 #include "app/Application.h"
 #include "app/Scene.h"
 #include "core/Log.h"
+#include "core/WallClock.h"
 #include "scene/SceneRegistry.h"
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_stdinc.h>
@@ -27,6 +28,18 @@ bool readFile(const std::string& path, std::string& out) {
     out = text.str();
     return static_cast<bool>(file) || file.eof();
 }
+
+// The file is a save this engine can read the meta data of (what a backup must be).
+bool readableSave(const std::string& path) {
+    std::string text;
+    if (!readFile(path, text)) return false;
+    const Json j = Json::parse(text, nullptr, false);
+    SaveMeta meta;
+    return !j.is_discarded() && saveMetaFromJson(j, meta).ok();
+}
+
+constexpr const char* kBackup = ".bak";
+constexpr const char* kCorrupt = ".corrupt";
 } // namespace
 
 SaveSystem::SaveSystem(std::string organization, std::string application)
@@ -96,7 +109,7 @@ SaveResult SaveSystem::write(const std::string& slot, SaveData data) {
         return r;
     }
     data.meta.slot = slot;
-    if (data.meta.timestamp == 0) data.meta.timestamp = static_cast<i64>(std::time(nullptr));
+    if (data.meta.timestamp == 0) data.meta.timestamp = wallClockSeconds();
     std::error_code ec;
     fs::create_directories(dir, ec);
 
@@ -108,6 +121,13 @@ SaveResult SaveSystem::write(const std::string& slot, SaveData data) {
     } catch (const std::exception& ex) {
         r.error = std::string("can't encode the save: ") + ex.what();
         return r;
+    }
+    // The old save becomes the backup (a damaged one is set aside instead).
+    if (fs::is_regular_file(path, ec)) {
+        const bool good = readableSave(path);
+        fs::copy_file(path, path + (good ? kBackup : kCorrupt), fs::copy_options::overwrite_existing, ec);
+        if (ec) SD_WARN("Saves: can't keep a backup of '{}': {}", path, ec.message());
+        ec.clear();
     }
     // Write next to the target and rename over it: the old save survives any failure.
     {
@@ -152,6 +172,24 @@ SaveResult SaveSystem::read(const std::string& slot, SaveData& out) const {
     return r;
 }
 
+SaveResult SaveSystem::readMeta(const std::string& slot, SaveMeta& out) const {
+    SaveResult r;
+    std::string text;
+    if (!validSlotName(slot)) r.error = "invalid slot name '" + slot + "'";
+    else if (!readFile(pathOf(slot), text)) r.error = "no save in slot '" + slot + "'";
+    if (!r) return r;
+    const Json j = Json::parse(text, nullptr, false);
+    if (j.is_discarded()) {
+        r.error = slot + ": the save is not valid JSON (damaged file?)";
+        return r;
+    }
+    SaveMeta meta;
+    if (r = saveMetaFromJson(j, meta); !r) return r;
+    meta.slot = slot;
+    out = std::move(meta);
+    return r;
+}
+
 bool SaveSystem::exists(const std::string& slot) const {
     std::error_code ec;
     return validSlotName(slot) && fs::is_regular_file(pathOf(slot), ec);
@@ -162,7 +200,32 @@ bool SaveSystem::remove(const std::string& slot) {
     std::error_code ec;
     const bool removed = fs::remove(pathOf(slot), ec);
     fs::remove(resolveDirectory() + slot + ".png", ec);
+    fs::remove(pathOf(slot) + kBackup, ec);
+    fs::remove(pathOf(slot) + kCorrupt, ec);
     return removed;
+}
+
+bool SaveSystem::hasBackup(const std::string& slot) const {
+    std::error_code ec;
+    return validSlotName(slot) && fs::is_regular_file(pathOf(slot) + kBackup, ec);
+}
+
+SaveResult SaveSystem::restoreBackup(const std::string& slot) {
+    SaveResult r;
+    if (!hasBackup(slot)) {
+        r.error = validSlotName(slot) ? "no backup of slot '" + slot + "'" : "invalid slot name '" + slot + "'";
+        return r;
+    }
+    const std::string path = pathOf(slot);
+    std::error_code ec;
+    if (fs::is_regular_file(path, ec) && !readableSave(path))
+        fs::copy_file(path, path + kCorrupt, fs::copy_options::overwrite_existing, ec);
+    ec.clear();
+    fs::copy_file(path + kBackup, path, fs::copy_options::overwrite_existing, ec);
+    if (ec) r.error = "can't restore the backup of '" + slot + "': " + ec.message();
+    if (r) SD_INFO("Restored the backup of slot '{}'", slot);
+    else SD_ERROR("{}", r.error);
+    return r;
 }
 
 std::vector<SaveMeta> SaveSystem::list(std::vector<std::string>* problems) const {
@@ -206,19 +269,20 @@ std::vector<SaveMeta> SaveSystem::list(std::vector<std::string>* problems) const
 
 // --- Scenes -------------------------------------------------------------------------
 
-SaveResult SaveSystem::save(const std::string& slot, Scene& scene, const std::string& summary) {
+SaveResult SaveSystem::save(const std::string& slot, Scene& scene, const std::string& summary, SaveOptions options) {
     SaveResult r;
     if (!validSlotName(slot)) {
         r.error = "invalid slot name '" + slot + "'";
     } else {
-        SaveData data = captureScene(scene, m_ctx);
+        SaveData data = options.world ? captureScene(scene, m_ctx) : captureSceneData(scene);
         data.meta.gameVersion = m_gameVersion;
         data.meta.playTime = m_playTime;
         if (!summary.empty()) data.meta.summary = summary;
         data.globals = m_globals;
-        if (m_thumbnail) data.meta.thumbnail = slot + ".png";
+        const bool thumbnail = m_thumbnail && m_thumbnailsEnabled && options.thumbnail;
+        if (thumbnail) data.meta.thumbnail = slot + ".png";
         r = write(slot, std::move(data));
-        if (r && m_thumbnail) m_thumbnail(resolveDirectory() + slot + ".png");
+        if (r && thumbnail) m_thumbnail(resolveDirectory() + slot + ".png");
     }
     if (r) SD_INFO("Saved slot '{}'", slot);
     else SD_ERROR("Save to slot '{}' failed: {}", slot, r.error);
@@ -229,10 +293,19 @@ SaveResult SaveSystem::save(const std::string& slot, Scene& scene, const std::st
 SaveResult SaveSystem::load(const std::string& slot, Scene& scene) {
     SaveData data;
     SaveResult r = read(slot, data);
-    if (r) r = restoreScene(scene, data, m_ctx);
     if (r) {
+        // Before the restore, so Scene::onLoad and the scripts' onLoad(self) see them.
+        SaveGlobals oldGlobals = std::move(m_globals);
+        const double oldPlayTime = m_playTime;
         m_globals = data.globals;
         m_playTime = data.meta.playTime;
+        r = restoreScene(scene, data, m_ctx);
+        if (!r) {
+            m_globals = std::move(oldGlobals);
+            m_playTime = oldPlayTime;
+        }
+    }
+    if (r) {
         m_lastAutosave = m_playTime;
         SD_INFO("Loaded slot '{}'", slot);
     } else {
@@ -242,24 +315,39 @@ SaveResult SaveSystem::load(const std::string& slot, Scene& scene) {
     return r;
 }
 
-bool SaveSystem::autosave(Scene& scene, double minIntervalSeconds, const std::string& summary) {
+bool SaveSystem::autosave(Scene& scene, double minIntervalSeconds, const std::string& summary, SaveOptions options) {
     if (m_lastAutosave && m_playTime - *m_lastAutosave < minIntervalSeconds) return false;
     m_lastAutosave = m_playTime;
-    return save(kAutoSlot, scene, summary).ok();
+    return save(kAutoSlot, scene, summary, options).ok();
 }
 
 // --- Deferred -----------------------------------------------------------------------
 
-void SaveSystem::requestSave(const std::string& slot, const std::string& summary) { m_pendingSave.emplace(slot, summary); }
+void SaveSystem::requestSave(const std::string& slot, const std::string& summary, SaveOptions options) {
+    m_pendingSave = PendingSave{slot, summary, options};
+}
 
 void SaveSystem::requestLoad(const std::string& slot) { m_pendingLoad = slot; }
+
+void SaveSystem::processRequests(Scene& scene) {
+    if (m_pendingSave) {
+        const PendingSave p = *m_pendingSave;
+        m_pendingSave.reset();
+        save(p.slot, scene, p.summary, p.options);
+    }
+    if (m_pendingLoad) {
+        const std::string slot = *m_pendingLoad;
+        m_pendingLoad.reset();
+        load(slot, scene);
+    }
+}
 
 void SaveSystem::processRequests(Application& app) {
     if (!hasRequests() || !app.scene()) return;
     if (m_pendingSave) {
-        const auto [slot, summary] = *m_pendingSave;
+        const PendingSave p = *m_pendingSave;
         m_pendingSave.reset();
-        save(slot, *app.scene(), summary);
+        save(p.slot, *app.scene(), p.summary, p.options);
     }
     if (m_pendingLoad) {
         const std::string slot = *m_pendingLoad;

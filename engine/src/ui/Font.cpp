@@ -2,7 +2,6 @@
 #include "assets/Assets.h"
 #include "core/Log.h"
 #include <algorithm>
-#include <atomic>
 #include <cstring>
 
 #if defined(__GNUC__)
@@ -127,8 +126,6 @@ Ref<Font> Font::fromMemory(std::vector<u8> bytes, std::string name) {
 }
 
 Font::Font(std::vector<u8> bytes, std::string name) : m_bytes(std::move(bytes)), m_name(std::move(name)) {
-    static std::atomic<u64> nextId{1};
-    m_id = nextId++;
     m_info = new stbtt_fontinfo{};
     if (m_bytes.empty()) return;
     const int offset = stbtt_GetFontOffsetForIndex(m_bytes.data(), 0);

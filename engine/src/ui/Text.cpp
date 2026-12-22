@@ -1,8 +1,6 @@
 #include "ui/Text.h"
 #include <algorithm>
 #include <cstdlib>
-#include <string>
-#include <unordered_map>
 
 namespace sd {
 
@@ -143,9 +141,7 @@ std::string stripRichText(std::string_view text, bool rich) {
     return out;
 }
 
-namespace {
-
-TextLayout shapeText(std::string_view text, const TextFormat& format, float maxWidth) {
+TextLayout layoutText(std::string_view text, const TextFormat& format, float maxWidth) {
     TextLayout out;
     Font* regular = format.font.get();
     Font* boldFont = format.bold ? format.bold.get() : regular;
@@ -277,58 +273,6 @@ TextLayout shapeText(std::string_view text, const TextFormat& format, float maxW
         }
     }
     return out;
-}
-
-// The layouts asked for lately. Two generations: when the newer one is full the older one
-// goes, so what is still in use stays without keeping track of when each was used.
-class LayoutCache {
-public:
-    // The result is valid until the next call.
-    const TextLayout& get(std::string_view text, const TextFormat& format, float maxWidth) {
-        makeKey(text, format, maxWidth);
-        if (auto it = m_recent.find(m_key); it != m_recent.end()) return it->second;
-        TextLayout layout;
-        if (auto it = m_older.find(m_key); it != m_older.end()) layout = std::move(it->second);
-        else layout = shapeText(text, format, maxWidth);
-        if (m_recent.size() >= kGeneration) {
-            m_older = std::move(m_recent);
-            m_recent.clear();
-        }
-        return m_recent.insert_or_assign(m_key, std::move(layout)).first->second;
-    }
-
-private:
-    static constexpr size_t kGeneration = 512;
-
-    // Everything the layout depends on, as bytes.
-    void makeKey(std::string_view text, const TextFormat& f, float maxWidth) {
-        const auto put = [this](const auto& value) { m_key.append(reinterpret_cast<const char*>(&value), sizeof(value)); };
-        m_key.clear();
-        put(f.font ? f.font->id() : u64{0});
-        put(f.bold ? f.bold->id() : u64{0});
-        for (float v : {f.size, f.color.r, f.color.g, f.color.b, f.color.a, f.lineSpacing, maxWidth}) put(v);
-        put(f.align);
-        put(f.rich);
-        m_key.append(text);
-    }
-
-    std::string m_key;
-    std::unordered_map<std::string, TextLayout> m_recent, m_older;
-};
-
-LayoutCache& layoutCache() {
-    thread_local LayoutCache cache;
-    return cache;
-}
-
-} // namespace
-
-TextLayout layoutText(std::string_view text, const TextFormat& format, float maxWidth) {
-    return layoutCache().get(text, format, maxWidth);
-}
-
-vec2 measureText(std::string_view text, const TextFormat& format, float maxWidth) {
-    return layoutCache().get(text, format, maxWidth).size;
 }
 
 } // namespace sd

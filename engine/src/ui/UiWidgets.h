@@ -79,6 +79,7 @@ protected:
     void applyTheme(const UiTheme& theme) override;
     vec2 measureContent(UiContext& ctx, float maxWidth) override;
     void draw(UiContext& ctx, UiDrawList& list, const UiPaint& paint) override;
+    TextFormat textFormat(UiContext& ctx) const; // centred lines
 };
 
 /// On / off switch with a label on the left. value() is 0 or 1.

@@ -10,7 +10,7 @@
 #ifndef SD_COMMON_HLSLI
 #define SD_COMMON_HLSLI
 
-#define MAX_POINT_LIGHTS 16
+#define MAX_POINT_LIGHTS 32 // Renderer::kMaxPointLights
 #define PI 3.14159265359
 #define INV_PI 0.31830988618
 

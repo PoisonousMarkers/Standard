@@ -1,6 +1,7 @@
 #include "app/Application.h"
 #include "animation/Animator.h"
 #include "app/Scene.h"
+#include "assets/Assets.h"
 #include "audio/Audio.h"
 #include "audio/AudioComponents.h"
 #include "cinematic/Cutscene.h"
@@ -105,6 +106,12 @@ Application::Application(AppConfig config, int argc, char** argv)
         else if (!std::strcmp(argv[i], "--gpu-timing")) gpuTiming = true;
     }
 
+    if (!m_config.assetsFolder.empty()) {
+        const std::string& f = m_config.assetsFolder;
+        const bool absolute = f[0] == '/' || f[0] == '\\' || (f.size() > 1 && f[1] == ':');
+        assets::setRoot(absolute ? f : assets::baseDir() + f);
+    }
+
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         SD_ERROR("SDL_Init failed: {}", SDL_GetError());
         throw std::runtime_error("SDL_Init failed");
@@ -168,6 +175,13 @@ void Application::setScene(std::unique_ptr<Scene> scene) {
 void Application::quit() {
     for (auto& layer : m_layers)
         if (layer->onQuitRequested()) return;
+    m_running = false;
+}
+
+void Application::quit(int exitCode) {
+    for (auto& layer : m_layers)
+        if (layer->onQuitRequested()) return;
+    m_exitCode = exitCode;
     m_running = false;
 }
 
@@ -355,6 +369,7 @@ void Application::updateBenchmark(double frame) {
                 static_cast<double>(sorted.size()) * 1000.0 / total, static_cast<double>(slow) * 1000.0 / slowTotal, sorted[sorted.size() / 2],
                 sorted.size(), s.renderSize.x, s.renderSize.y, m_renderer->frameSize().x, m_renderer->frameSize().y, s.rayTracing ? "on" : "off",
                 s.dlss ? "on" : "off", s.rayReconstruction ? "on" : "off");
+        SD_INFO("  {} draws, {} instances, {} triangles", s.drawCalls, s.instances, s.triangles);
         for (const auto& [name, ms] : m_benchmarkPasses) SD_INFO("  {:<26}{:7.3f} ms", name, ms / static_cast<double>(m_benchmarkGpuFrames));
         m_running = false;
     } else if (m_benchmarkTime >= kWarmUp + m_config.benchmarkSeconds) {
@@ -484,7 +499,16 @@ int Application::run() {
         m_timing.frameIndex++;
         if (m_config.maxFrames > 0 && m_timing.frameIndex >= static_cast<u64>(m_config.maxFrames)) m_running = false;
     }
-    return 0;
+    // Closing: the scripts and the scene may save (save.save in onQuit runs right here).
+    if (m_scene) {
+        m_scene->scriptQuit();
+        m_scene->onQuit();
+        m_saves->cancelLoadRequest();
+        m_saves->setThumbnailsEnabled(false); // no frame follows to capture one
+        m_saves->processRequests(*this);
+        m_saves->setThumbnailsEnabled(true);
+    }
+    return m_exitCode;
 }
 
 } // namespace sd

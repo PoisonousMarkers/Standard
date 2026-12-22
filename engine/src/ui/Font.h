@@ -48,7 +48,6 @@ public:
 
     bool valid() const { return m_valid; }
     const std::string& name() const { return m_name; }
-    u64 id() const { return m_id; } // never reused, unlike the address
 
     // --- Metrics at a font size in pixels ---
     float ascent(float size) const { return m_ascent * size; }   // above the baseline, > 0
@@ -81,7 +80,6 @@ private:
     bool m_valid = false;
     float m_unitsToEm = 0.0f;
     float m_ascent = 0.0f, m_descent = 0.0f, m_lineGap = 0.0f; // in ems
-    u64 m_id = 0;
     std::unordered_map<u32, Glyph> m_glyphs;
     std::unordered_map<u64, float> m_kerning; // by codepoint pair, in ems: the font's tables are slow to search
     std::vector<u8> m_atlas;
