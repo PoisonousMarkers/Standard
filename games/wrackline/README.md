@@ -43,6 +43,12 @@ cmake --preset ninja-render && cmake --build --preset ninja-render --target wrac
 
 ## Changing the numbers while you play
 
+**F1** opens a panel with a slider for every number, over the running game (when the editor is built too:
+`SD_BUILD_EDITOR`, on by default). Click the game to play with the panel still up. Changes are kept in
+`tuning.json` in the player's folder; **Copy changes** puts them on the clipboard, **Reset all** goes back.
+
+The same numbers are text files, for when there is no panel:
+
 Every number is in `movement.json`, `weapons.json` and `robots.json` in `assets/data/`. The running game
 reads the copies next to it, in `bin/wrackline_assets/data/`: edit one, save, and it applies within half a
 second (also in Release). A file with a mistake is refused and says so on the screen. Carry the values you
@@ -60,6 +66,7 @@ Mouse speed and volume are in the menu, and are kept in `settings.json` in the S
 | `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena |
 | `--shot N` | a staged moment for screenshots, 1 to 7, or 0 for the menu (with `--frames`, `--capture`) |
 | `--size W H` | window size |
+| `--panel` | start with the slider panel open |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 |
 
 ## How it is built

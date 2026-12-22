@@ -136,6 +136,7 @@ void YardScene::buildMenus() {
         m_sounds.setVolume(v);
     };
     a.changed = [this] { saveSettings(); };
+    a.panel = m_options.panel;
     m_mainMenu.build(*this, true, a, m_tuning.controls);
     m_pauseMenu.build(*this, false, a, m_tuning.controls);
     m_mainMenu.show(false);

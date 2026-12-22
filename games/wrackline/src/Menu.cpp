@@ -145,7 +145,9 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
     };
     UiNode& list = right.add<UiNode>();
     list.setGap(7.0f);
-    for (const Control& c : kControls) {
+    std::vector<Control> controls(std::begin(kControls), std::end(kControls));
+    if (m->actions.panel) controls.push_back({"Live sliders", "F1", ""});
+    for (const Control& c : controls) {
         UiNode& row = list.add<UiNode>();
         row.row().setGap(12.0f);
         label(row, c.what, 19.0f, kSoft).setWidth(px(142.0f));

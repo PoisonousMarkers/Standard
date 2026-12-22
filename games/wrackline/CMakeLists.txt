@@ -8,6 +8,13 @@ target_link_libraries(wrackline_game PUBLIC Standard::Engine)
 
 add_executable(wrackline src/main.cpp)
 target_link_libraries(wrackline PRIVATE wrackline_game)
+# The slider panel (F1) draws with the editor's ImGui and fonts: no editor, no panel.
+if(TARGET Standard::TuningPanel)
+  target_link_libraries(wrackline PRIVATE Standard::TuningPanel)
+  target_compile_definitions(wrackline PRIVATE WL_TUNING_PANEL=1)
+  add_custom_command(TARGET wrackline POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/editor/fonts $<TARGET_FILE_DIR:wrackline>/fonts)
+endif()
 if(WIN32)
   set_target_properties(wrackline PROPERTIES WIN32_EXECUTABLE $<CONFIG:Release>)
 endif()

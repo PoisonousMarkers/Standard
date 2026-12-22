@@ -12,6 +12,7 @@ struct Options {
     bool selftest = false;
     int area = -1; // skip the menu and start here (0..4)
     int shot = -1; // a staged moment for screenshots
+    bool panel = false; // F1 opens the slider panel (only said in the menu here)
 };
 extern int g_exitCode; // set by --selftest
 
@@ -24,7 +25,9 @@ public:
     void update(float dt) override;
     void render(Renderer& renderer, float alpha) override;
 
-    Tuning& tuning() { return m_tuning; }
+    // For the slider panel: the live values once they are loaded, and who has the mouse.
+    Tuning* tuning() { return m_sim ? &m_tuning : nullptr; }
+    bool wantsMouse() const { return m_sim && !menuOpen(); }
 
 private:
     void look();

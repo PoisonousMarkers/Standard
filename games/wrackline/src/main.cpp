@@ -4,15 +4,52 @@
 //   --area N                    straight into an area: 0 course, 1 water, 2 firing lane, 3 Drover pen, 4 arena
 //   --shot N                    a staged moment for screenshots, 1..7 (with --frames / --capture), 0 = the menu
 //   --size W H                  window size
+//   --panel                     start with the slider panel open (F1 opens it too)
 //   --selftest                  presses real keys on the real scene; exits 0 / 1
 // Plus the engine's own options (--frames, --capture, --hidden, --novsync ...).
 #include "YardScene.h"
+#if WL_TUNING_PANEL
+#include "TuningPanel.h"
+#endif
+#include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_main.h>
 #include <cstdlib>
 #include <cstring>
 
+#if WL_TUNING_PANEL
+namespace {
+
+// Sliders for every number, over the running game. What you change is kept in tuning.json in the
+// player's folder and put back over the data files at the next start.
+std::unique_ptr<sd::TuningPanel> makePanel(sd::Application& app, const sd::AppConfig& game, bool open) {
+    sd::TuningPanel::Config cfg;
+    cfg.visible = open;
+    if (char* pref = SDL_GetPrefPath(game.orgName.c_str(), game.appName.c_str())) {
+        cfg.file = std::string(pref) + "tuning.json";
+        SDL_free(pref);
+    }
+    const auto scene = [&app] { return dynamic_cast<wl::YardScene*>(app.scene()); };
+    cfg.gameWantsMouse = [scene] { return scene() && scene()->wantsMouse(); };
+    auto panel = std::make_unique<sd::TuningPanel>(std::move(cfg));
+    wl::Tuning names;
+    const auto sections = wl::tuningSections(names);
+    for (size_t i = 0; i < sections.size(); ++i) {
+        const auto values = [scene, i]() -> void* {
+            wl::Tuning* t = scene() ? scene()->tuning() : nullptr;
+            return t ? wl::tuningSections(*t)[i].data : nullptr;
+        };
+        // The menu has its own sliders for these two, and keeps them itself.
+        panel->add({.name = sections[i].name, .info = sections[i].info, .object = values, .except = {"Mouse Sensitivity", "Volume"}, .open = i == 0});
+    }
+    return panel;
+}
+
+} // namespace
+#endif
+
 int main(int argc, char** argv) {
     wl::Options opt;
+    [[maybe_unused]] bool openPanel = false;
     sd::AppConfig cfg;
     cfg.window.title = "WRACKLINE movement and shooting test";
     cfg.window.width = 1600;
@@ -21,6 +58,7 @@ int main(int argc, char** argv) {
         const char* a = argv[i];
         const bool more = i + 1 < argc;
         if (!std::strcmp(a, "--selftest")) opt.selftest = true;
+        else if (!std::strcmp(a, "--panel")) openPanel = true;
         else if (!std::strcmp(a, "--area") && more) opt.area = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--shot") && more) opt.shot = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--size") && i + 2 < argc) {
@@ -31,8 +69,16 @@ int main(int argc, char** argv) {
     cfg.assetsFolder = "wrackline_assets"; // bin/ is shared by every app
     cfg.orgName = "Standard";
     cfg.appName = opt.selftest ? "Wrackline-selftest" : "Wrackline";
+#if WL_TUNING_PANEL
+    // Screenshots and the self-test show the shipped values, not the ones being tried out.
+    opt.panel = openPanel || (!opt.selftest && opt.shot < 0);
+    cfg.srgbSwapchain = false; // the panel draws straight to it
+#endif
     sd::Application app(cfg, argc, argv);
     app.setScene(std::make_unique<wl::YardScene>(opt));
+#if WL_TUNING_PANEL
+    if (opt.panel) app.attachLayer(makePanel(app, cfg, openPanel));
+#endif
     const int code = app.run();
     return code != 0 ? code : wl::g_exitCode;
 }

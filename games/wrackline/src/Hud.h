@@ -63,6 +63,7 @@ struct MenuActions {
     std::function<void(Area)> go;
     std::function<void(float)> sensitivity, volume;
     std::function<void()> changed; // a setting was moved
+    bool panel = false;            // list the key of the slider panel
 };
 class Menu {
 public:
