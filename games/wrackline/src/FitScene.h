@@ -19,7 +19,7 @@ public:
     void render(Renderer& renderer, float alpha) override;
 
 private:
-    void standIn(const char* file); // a model without a robot behind it yet
+    void standIn(const ModelRef& model); // a model without a robot behind it yet
     void pose();
     void shoot(const char* part, const vec3& at, const vec3& direction);
     vec3 m_look{0.0f, 0.82f, 0.0f};

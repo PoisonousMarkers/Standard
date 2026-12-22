@@ -38,7 +38,8 @@ void Robot::buildLark(RobotContext& c) {
     m_camera = node(c, m_torso, kCamera, "camera");
     m_tail = node(c, m_torso, kTail, "tail");
     piece(c, m_torso, core, Shape::Box, {0, -0.005f, 0}, {0.34f, 0.17f, 0.66f}, kShell);
-    piece(c, m_torso, core, Shape::Box, {0, 0.013f, -0.26f}, {0.248f, 0.203f, 0.65f}, kDark); // the guns; they don't come off
+    if (!c.art->lark || !c.world->get<RobotModel>(m_root).partsOf("body_gun").empty()) // pass 02 has no guns
+        piece(c, m_torso, core, Shape::Box, {0, 0.013f, -0.26f}, {0.248f, 0.203f, 0.65f}, kDark); // they don't come off
     piece(c, m_tail, core, Shape::Box, {0, 0.05f, 0.06f}, {0.40f, 0.12f, 0.20f}, kShell);
     lamp(c, m_camera, camera, Shape::Ball, {0, -0.012f, 0}, vec3(0.16f), kAmber, 5.0f);
     m_eye = lamp(c, m_torso, -1, Shape::Box, {0, -0.02f, -0.335f}, {0.06f, 0.02f, 0.012f}, kLamp, 3.0f);
@@ -139,7 +140,7 @@ void Robot::larkFlies(RobotContext& c, float dt, bool sees) {
                 const vec3 from = vec3(c.world->worldMatrix(m_torso) * vec4(s * kGuns.x, kGuns.y, kGuns.z, 1.0f));
                 c.shoot(from, glm::normalize(ground + side * s - from), t.larkDamage);
             }
-            emit(c, Fx::RobotMuzzle, m_position + yawForward(m_yaw) * 0.45f, glm::normalize(ground - m_position));
+            emit(c, Fx::RobotMuzzle, vec3(c.world->worldMatrix(m_torso) * vec4(0, kGuns.y, kGuns.z, 1.0f)), glm::normalize(ground - m_position));
             if (++m_pairs == 1) ++m_bursts;
         }
         if (m_pairs >= t.larkPairs || m_passTime > 6.0f) {

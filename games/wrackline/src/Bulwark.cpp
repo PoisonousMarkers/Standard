@@ -107,9 +107,11 @@ void Robot::buildBulwark(RobotContext& c) {
         m_tiles.push_back({box(parent, origin, part, at, size, kPlate), part, mesh});
     };
     box(hull, kHull, core, {0, 1.22f, -0.10f}, {1.10f, 0.72f, 2.80f}, kShell);
-    box(hull, kHull, core, {0, 1.22f, 1.44f}, {0.86f, 0.44f, 0.30f}, kDark); // the frame round the radiators
-    lamp(c, hull, rear, Shape::Box, vec3(0, 1.215f, 1.60f) - kHull, {0.79f, 0.38f, 0.05f}, kAmber, 0.2f);
-    lamp(c, hull, roof, Shape::Box, vec3(0, 1.605f, 1.02f) - kHull, {0.79f, 0.05f, 0.38f}, kAmber, 0.2f);
+    box(hull, kHull, core, {0, 1.22f, 1.445f}, {0.86f, 0.44f, 0.31f}, kDark); // the frame round the radiators
+    box(hull, kHull, core, {0, 1.59f, 1.02f}, {0.85f, 0.06f, 0.44f}, kDark);
+    // Thinner than their louvres, so that nothing reaches them from the side while those are shut.
+    lamp(c, hull, rear, Shape::Box, vec3(0, 1.215f, 1.616f) - kHull, {0.79f, 0.38f, 0.03f}, kAmber, 0.2f);
+    lamp(c, hull, roof, Shape::Box, vec3(0, 1.628f, 1.02f) - kHull, {0.79f, 0.03f, 0.38f}, kAmber, 0.2f);
     tile(hull, kHull, front, "plate_front_1", {-0.217f, 1.29f, -1.567f}, {0.43f, 0.36f, 0.12f});
     tile(hull, kHull, front, "plate_front_2", {0.217f, 1.29f, -1.567f}, {0.43f, 0.36f, 0.12f});
     for (const int side : {0, 1}) {
@@ -119,8 +121,8 @@ void Robot::buildBulwark(RobotContext& c) {
         tile(m_torso, kTurret, turrets[side], side == 0 ? "plate_turret_L_1" : "plate_turret_R_1", {0.345f * x, 1.83f, -0.1f}, {0.07f, 0.22f, 0.76f}); // only a cheek; the rest of the turret is bare
         m_tubes[static_cast<size_t>(side)] = node(c, m_torso, vec3(kTubes.x * x, kTubes.y, kTubes.z) - kTurret, side == 0 ? "smoke_L" : "smoke_R");
     }
-    box(m_flap, kRear, m_flapPart, {0, 1.215f, 1.645f}, {0.84f, 0.42f, 0.06f}, kDark);
-    box(m_roofFlap, kRoof, m_roofPart, {0, 1.655f, 1.02f}, {0.84f, 0.06f, 0.42f}, kDark);
+    box(m_flap, kRear, m_flapPart, {0, 1.215f, 1.637f}, {0.84f, 0.42f, 0.074f}, kDark);
+    box(m_roofFlap, kRoof, m_roofPart, {0, 1.645f, 1.02f}, {0.84f, 0.066f, 0.42f}, kDark);
     box(m_torso, kTurret, core, {0, 1.85f, -0.10f}, {0.66f, 0.46f, 1.48f}, kShell);
     m_eye = lamp(c, m_torso, -1, Shape::Box, vec3(-0.1f, 2.37f, 0.355f) - kTurret, {0.084f, 0.023f, 0.021f}, kLamp, 3.0f);
     piece(c, m_torso, -1, Shape::Box, vec3(-0.1f, 2.25f, 0.43f) - kTurret, {0.10f, 0.40f, 0.10f}, kDark);
@@ -163,9 +165,9 @@ void Robot::buildBulwark(RobotContext& c) {
 float Robot::railFreeze(const RobotTuning& t) const { return lost(m_sightPart) ? t.railFreezeBlind : t.railFreeze; }
 
 // While it charges: from the muzzle to where the shot will end.
-bool Robot::railLine(vec3& from, vec3& way, bool& frozen, const World& world, const RobotTuning& t) const {
+bool Robot::railLine(vec3& from, vec3& way, bool& frozen, const World& world) const {
     if (m_kind != RobotKind::Bulwark || m_dead || m_disarmed || m_warn <= 0.0f) return false;
-    frozen = m_warn <= railFreeze(t);
+    frozen = m_railLocked;
     from = frozen ? m_railFrom : muzzle(world);
     way = frozen ? m_railWay : gunWay(world);
     return true;
@@ -199,11 +201,10 @@ void Robot::bulwarkFight(RobotContext& c, float dt, bool sees) {
     m_moveTime += dt;
     if (m_warn > 0.0f) {
         halt();
-        const float before = m_warn;
         m_warn -= dt;
-        const float freeze = railFreeze(t);
-        if (m_warn > freeze) droverAims(c, sees ? c.player.chest() : m_lastSeen + vec3(0, 1.1f, 0), dt);
-        else if (before > freeze) {
+        if (!m_railLocked && m_warn > railFreeze(t)) droverAims(c, sees ? c.player.chest() : m_lastSeen + vec3(0, 1.1f, 0), dt);
+        else if (!m_railLocked) { // also when its sight goes in the middle of a charge
+            m_railLocked = true;
             m_railFrom = muzzle(*c.world);
             m_railWay = gunWay(*c.world);
             emit(c, Fx::RailLocked, m_railFrom);
@@ -224,6 +225,7 @@ void Robot::bulwarkFight(RobotContext& c, float dt, bool sees) {
     const bool onYou = droverAims(c, sees ? c.player.chest() : m_lastSeen + vec3(0, 1.1f, 0), dt);
     if (m_nextBurst <= 0.0f && sees && onYou && c.mayAttack()) {
         m_warn = std::max(t.railCharge, 0.01f);
+        m_railLocked = false;
         emit(c, Fx::RailCharge, muzzle(*c.world));
         halt();
         return;

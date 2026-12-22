@@ -49,7 +49,7 @@ TEST_CASE("a Bulwark charges for 1.5 s, its line follows you and freezes for the
         while (f.rails.empty() && charged < 3.0f) {
             f.step();
             charged += kDt;
-            if (!f.it.railLine(from, way, frozen, f.world, f.tuning.robots)) continue;
+            if (!f.it.railLine(from, way, frozen, f.world)) continue;
             const float turned = glm::length(way - before) / kDt;
             before = way;
             if (frozen) still += kDt;
@@ -80,7 +80,7 @@ TEST_CASE("a Bulwark hits you when you stand and misses when you leave the line 
     BulwarkFight moves;
     vec3 a, b;
     bool frozen = false;
-    REQUIRE(moves.until([&] { return moves.it.railLine(a, b, frozen, moves.world, moves.tuning.robots) && frozen; }, 15.0f) >= 0.0f);
+    REQUIRE(moves.until([&] { return moves.it.railLine(a, b, frozen, moves.world) && frozen; }, 15.0f) >= 0.0f);
     moves.me.velocity = {0, 0, -4.0f};
     REQUIRE(moves.until([&] { return !moves.rails.empty(); }, 2.0f) >= 0.0f);
     MESSAGE("misses by " << passes(moves) << " m");
@@ -209,8 +209,61 @@ TEST_CASE("a Bulwark comes down and leaves a wreck in its own pieces") {
         CHECK(f.debris() >= 3);
         CHECK(f.it.chassis()->sunk() > 0.9f);
         CHECK(f.rails.empty());
+        for (const Chassis::Leg& leg : f.it.chassis()->legs()) CHECK((leg.lost || f.world.worldMatrix(leg.hub)[3].y > 0.44f - 0.06f)); // on the ground, not in it
         f.run(2.0f);
         for (auto e : f.world.registry().view<Debris, Transform>()) CHECK(f.world.get<Transform>(e).position.y > -0.3f);
     }
 }
 
+
+TEST_CASE("a Bulwark that loses its sight in the middle of a charge still fires along its line") {
+    for (const float left : {1.0f, 0.6f, 0.2f}) {
+        CAPTURE(left);
+        BulwarkFight f;
+        REQUIRE(f.until([&] { return f.it.warning(); }, 15.0f) >= 0.0f);
+        f.run(1.5f - left);
+        f.hit(f.it, "part_sight", 60);
+        f.step();
+        vec3 from, way;
+        bool frozen = false;
+        REQUIRE(f.it.railLine(from, way, frozen, f.world));
+        CHECK(frozen == (left < 0.8f));
+        REQUIRE(f.until([&] { return !f.rails.empty(); }, 2.0f) >= 0.0f);
+        CHECK(glm::length(f.rails[0].from - f.it.muzzle(f.world)) < 0.4f); // it has kicked back since
+        CHECK(glm::length(f.rails[0].direction) == doctest::Approx(1.0f));
+        CHECK(f.count(Fx::RailLocked) == 1);
+    }
+}
+
+TEST_CASE("a Bulwark lobs again every twelve seconds while you hide") {
+    BulwarkFight f(28.0f);
+    REQUIRE(f.until([&] { return !f.rails.empty(); }, 15.0f) >= 0.0f);
+    f.me.feet = {48, 0, -36}; // behind the outer wall
+    REQUIRE(f.until([&] { return f.lobs.size() >= 6; }, 20.0f) >= 0.0f);
+    CHECK(f.lobs[3].time - f.lobs[0].time == doctest::Approx(12.0f).epsilon(0.02));
+}
+
+TEST_CASE("a Bulwark's radiators cannot be hit while its louvres are shut") {
+    BulwarkFight f;
+    f.it.hold(0.0f, 0.0f, false);
+    f.physics.sync();
+    const int rear = f.it.body().find("weak_radiator_rear"), roof = f.it.body().find("weak_radiator_roof");
+    REQUIRE(f.it.louvre() < 0.01f);
+    int hits = 0, weak = 0;
+    const vec3 middle = f.it.position();
+    for (int turn = 0; turn < 24; ++turn)
+        for (const float down : {0.0f, 0.1f, 0.3f})
+            for (float y = 0.95f; y < 1.72f; y += 0.01f)
+                for (float x = -1.6f; x < 1.61f; x += 0.1f) {
+                    const float a = static_cast<float>(turn) * math::kTau / 24.0f;
+                    const vec3 way = glm::normalize(yawForward(a) - vec3(0, down, 0)), side = yawRight(a);
+                    const RayHit hit = f.physics.raycast(Ray{middle + vec3(0, y, 0) + side * x - way * 6.0f, way}, 12.0f, kLayerRobotPart);
+                    if (!hit) continue;
+                    const auto* shape = f.world.tryGet<HitShape>(hit.entity);
+                    if (!shape) continue;
+                    ++hits;
+                    weak += shape->part == rear || shape->part == roof;
+                }
+    CHECK(hits > 10000);
+    CHECK(weak == 0);
+}

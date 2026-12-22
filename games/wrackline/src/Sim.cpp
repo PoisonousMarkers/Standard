@@ -473,7 +473,7 @@ std::vector<RailLine> Sim::railLines() const {
     for (const auto& r : m_robots) {
         RailLine l;
         vec3 way;
-        if (!r->railLine(l.from, way, l.frozen, m_world, m_t.robots)) continue;
+        if (!r->railLine(l.from, way, l.frozen, m_world)) continue;
         l.to = railEnd(l.from, way, m_t.robots.railReach);
         lines.push_back(l);
     }

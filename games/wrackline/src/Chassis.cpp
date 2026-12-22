@@ -184,8 +184,11 @@ void Chassis::pose(World& world, PhysicsWorld& physics, vec3& position, float ya
         const vec3 hub = hullBack * (vec3(w.hub.x, y, w.hub.z) - hull.position) - (w.hip - m_spec.hull);
         const vec2 arm(w.knee.y - w.hip.y, w.knee.z - w.hip.z), shin(w.hub.y - w.knee.y, w.hub.z - w.knee.z), rest = arm + shin;
         const float a = glm::length(arm), b = glm::length(shin);
-        const vec2 want(hub.y, hub.z);
-        const float reach = math::clamp(glm::length(want), std::abs(a - b) + 0.01f, a + b - 0.003f);
+        const float least = std::abs(a - b) + 0.01f;
+        vec2 want(hub.y, hub.z);
+        // Too close to fold up further: the wheel slides out along the ground instead of into it.
+        if (glm::length(want) < least && std::abs(want.x) < least) want.y = std::copysign(std::sqrt(least * least - want.x * want.x), want.y);
+        const float reach = math::clamp(glm::length(want), least, a + b - 0.003f);
         // Two links to a point; the knee stays on the side it is on in the model.
         const float side = wrap(angleOf(arm) - angleOf(rest)) > 0.0f ? 1.0f : -1.0f;
         const float armAt = angleOf(want) + side * std::acos(math::clamp((a * a + reach * reach - b * b) / (2.0f * a * reach), -1.0f, 1.0f));

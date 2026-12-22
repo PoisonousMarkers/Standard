@@ -110,7 +110,7 @@ public:
     bool diving() const { return m_pass == Pass::Dive; }
     bool climbing() const { return m_pass == Pass::Climb; }
     // The red line of a rail gun that is charging; false when there is none.
-    bool railLine(vec3& from, vec3& way, bool& frozen, const World& world, const RobotTuning& t) const;
+    bool railLine(vec3& from, vec3& way, bool& frozen, const World& world) const;
     size_t tilesLeft() const { return m_tiles.size(); }
     bool leaving() const { return m_rush == Rush::Away; }
     bool rushes() const { return m_rush == Rush::Ram; }
@@ -257,6 +257,7 @@ private:
     int m_roofPart = -1, m_sightPart = -1;
     float m_sinceLob = 1.0e3f;
     vec3 m_railFrom{0.0f}, m_railWay{0.0f}; // the line once it stands still
+    bool m_railLocked = false;
     // Lark
     vec3 m_velocity{0.0f};
     struct LarkFan {

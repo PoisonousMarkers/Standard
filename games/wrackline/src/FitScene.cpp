@@ -37,7 +37,7 @@ void FitScene::onEnter() {
     m_context.fx = &m_fx;
     m_context.rng = &m_rng;
     m_context.player.feet = {0, 0, 200};
-    if (m_pose >= 9 && m_pose <= 12) standIn(m_pose < 11 ? "models/lark.glb" : "models/bulwark.glb");
+    if (m_pose >= 9 && m_pose <= 12) standIn(m_pose < 11 ? m_art.lark : m_art.bulwark);
     else if (m_pose >= 14 && m_pose <= 16) m_robot = std::make_unique<Robot>(m_context, 1, RobotKind::Lark, vec3(0.0f, m_pose == 14 ? 0.9f : 2.6f, 0.0f), 0.0f, Zone{{-20, -20}, {20, 20}}, std::vector<vec3>{});
     else if (m_pose >= 17 && m_pose <= 20) m_robot = std::make_unique<Robot>(m_context, 1, RobotKind::Picker, vec3(0.0f), 0.0f, Zone{{-20, -20}, {20, 20}}, std::vector<vec3>{});
     else if (m_pose >= 21) m_robot = std::make_unique<Robot>(m_context, 1, RobotKind::Bulwark, vec3(0.0f), 0.0f, Zone{{-20, -20}, {20, 20}}, m_pose == 22 ? std::vector<vec3>{vec3(0.0f)} : std::vector<vec3>{});
@@ -73,8 +73,7 @@ void FitScene::onEnter() {
 }
 
 // Every bone a node of its own, where the file has it.
-void FitScene::standIn(const char* file) {
-    const ModelRef model = app().renderer().loadModel(file);
+void FitScene::standIn(const ModelRef& model) {
     if (!model) return;
     m_model = world().create(Transform{{0, m_pose < 11 ? 0.9f : 0.0f, 0}}, "Model");
     RobotModel& robot = world().add<RobotModel>(m_model);

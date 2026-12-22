@@ -434,6 +434,7 @@ void Robot::stepDrover(RobotContext& c, float dt) {
         break;
     case Mood::Searching:
         status(c, kLamp, 5.0f + 3.0f * std::sin(m_clock * 9.0f));
+        if (m_kind == RobotKind::Bulwark) bulwarkLobs(c, dt, seen > 0.0f);
         if (m_moodTime < 0.6f) {
             halt();
         } else if (m_searchStop < 3) {
@@ -628,6 +629,12 @@ void Robot::throwTurret(RobotContext& c, const vec3& push, const vec3& spin) {
     if (!lost(m_gunPart))
         for (const float x : {-0.04f, 0.04f})
             for (const float y : {-0.05f, 0.05f}) off.ends.push_back(vec3(w.worldMatrix(m_muzzle) * vec4(x, y, 0, 1)));
+    // It must not lie with its sensor head in the ground either.
+    const bool heavy = m_kind == RobotKind::Bulwark;
+    const vec3 head = heavy ? vec3(-0.10f, 0.79f, 0.53f) : vec3(0.0f, 0.413f, 0.11f); // from the turret's pivot
+    if (heavy || !lost(m_mastPart))
+        for (const float x : {-0.07f, 0.07f})
+            for (const float z : {-0.07f, 0.07f}) off.ends.push_back(vec3(w.worldMatrix(m_torso) * vec4(head + vec3(x, 0, z), 1)));
     off.push = push;
     off.spin = spin;
     off.life = c.random(14.0f, 20.0f);
