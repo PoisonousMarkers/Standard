@@ -4,7 +4,7 @@
 // game; the engine knows which part fits where and how changes add up.
 //
 //   LoadoutCatalogue catalogue;
-//   for (const std::string& p : catalogue.loadFile(assets.resolve("data/gun-mods.json"))) SD_WARN("{}", p);
+//   for (const std::string& p : catalogue.loadFile(assets::path("data/gun-mods.json"))) SD_WARN("{}", p);
 //   Loadout mine{"halyard"};
 //   FitResult r = fitPart(catalogue, mine, "halyard_barrel_long");  // r.why says why not
 //   WeaponTuning now = standardHalyard;                             // always from the standard numbers

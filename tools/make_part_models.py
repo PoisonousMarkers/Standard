@@ -158,7 +158,7 @@ def point(color, intensity, reach):
     return {"type": "point", "color": list(color), "intensity": intensity, "range": reach}
 
 
-WHITE, AMBER = (0.9, 0.95, 1.0), (1.0, 0.45, 0.06)
+WHITE, AMBER = (0.9, 0.95, 1.0), (1.0, 0.22, 0.01)
 
 
 def bolts(places, axis, radius=0.022, length=0.03):
@@ -178,8 +178,8 @@ def make_rover(path, rigged=False):
     f.material("rubber", (0.02, 0.02, 0.022), 0.0, 0.9)
     f.material("steel", (0.45, 0.45, 0.46), 0.9, 0.35)
     f.material("burnt", (0.03, 0.022, 0.018), 0.0, 0.95)
-    f.material("lamp", (0.75, 0.78, 0.8), 0.0, 0.3, WHITE, 5.0)
-    f.material("core", (0.8, 0.36, 0.05), 0.0, 0.4, AMBER, 5.0)
+    f.material("lamp", (0.16, 0.17, 0.18), 0.0, 0.3, WHITE, 5.0)
+    f.material("core", (0.16, 0.06, 0.01), 0.0, 0.4, AMBER, 1.6)
 
     f.add("root")
     f.add("hull", "root", (0, 0.72, 0))
@@ -205,7 +205,8 @@ def make_rover(path, rigged=False):
 
     # The weak point sits behind the front plate and is the only thing that is amber.
     f.part("weak_core", "hull", Shape().rod("z", 0.15, 0.06, sides=16), "core", (0, 0, -1.115))
-    f.add("weak_core.light", "hull", (0, 0, -1.3), point(AMBER, 1.6, 3.0))
+    # Its light is well in front of it: right on top it would bleach the core white.
+    f.add("weak_core.light", "hull", (0, 0.05, -1.6), point(AMBER, 0.9, 2.5))
 
     f.add("turret", "hull", (0, 0.41, 0.15))
     f.part("body_ring", "hull", Shape().rod("y", 0.36, 0.06, sides=20), "dark", (0, 0.42, 0.15))

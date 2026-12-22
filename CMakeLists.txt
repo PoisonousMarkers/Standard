@@ -43,6 +43,7 @@ if(SD_BUILD_EDITOR)
   add_subdirectory(editor)
   add_subdirectory(tools/mcp) # MCP server that connects Claude to the editor
   add_subdirectory(tools/model_viewer) # look at a game's models and play their animations
+  add_subdirectory(tools/model_check) # list the parts, lights and draws of a model
   add_subdirectory(tools/tuning_panel) # live settings panel that games can attach
 endif()
 
