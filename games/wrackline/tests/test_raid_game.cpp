@@ -293,6 +293,29 @@ TEST_CASE("raid: the hatch opens for the key, which lies in the hut by the ponds
     CHECK(a.result().how == RaidEnd::Left);
 }
 
+TEST_CASE("raid: a full lost pack fits when you come for it with the free kit") {
+    Play a(true);
+    RaidProfile p = fresh();
+    a.game.begin(p, RaidGame::Kit::Own, 18);
+    a.place(on(0, -60));
+    for (const char* id : {"books", "tools", "copper_cable", "medicine"}) REQUIRE(a.pack().bag.add(items(), id, 1) == 1);
+    const std::vector<std::string> kinds{"halyard", "scupper", "halyard_round", "scupper_round", "bandage", "decoy_bell", "fog_pot", "limpet_charge", "books", "tools", "copper_cable", "medicine", "pack"};
+    std::vector<int> had;
+    for (const std::string& id : kinds) had.push_back(a.pack().count(id));
+    die(a);
+    p.finish(a.result());
+    REQUIRE(p.pack);
+    a.game.begin(p, RaidGame::Kit::Free, 19);
+    std::vector<int> free;
+    for (const std::string& id : kinds) free.push_back(a.pack().count(id));
+    a.place(a.game.raid()->lostPack()->at + vec3(0.5f, 0.1f, 0));
+    a.press();
+    CHECK_FALSE(a.game.raid()->lostPack());
+    for (size_t i = 0; i < kinds.size(); ++i) CHECK_MESSAGE(a.pack().count(kinds[i]) == had[i] + free[i], kinds[i]);
+    CHECK(a.pack().kit.slots[Pack::kPack].item == "pack"); // on your back, with the small one in it
+    CHECK(a.pack().count("small_pack") == 1);
+}
+
 TEST_CASE("raid: a machine that comes apart leaves its parts, once") {
     Play a(true);
     RaidProfile p = fresh();

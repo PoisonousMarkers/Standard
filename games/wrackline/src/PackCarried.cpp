@@ -25,8 +25,15 @@ std::optional<Things> PackCarried::read(const Json& things) const {
 }
 
 Json PackCarried::add(const Json& things) {
-    const std::optional<Things> t = read(things);
+    std::optional<Things> t = read(things);
     if (!t) return things;
+    // A bigger pack goes on your back, and the one you wear into it: the free kit's is too small for a lost one's things.
+    Stack& worn = m_pack.kit.slots[Pack::kPack];
+    for (Thing& x : *t) {
+        if (x.slot.where != Where::Kit || x.slot.index != Pack::kPack) continue;
+        const ItemDef *found = m_data.find(x.stack.item), *on = m_data.find(worn.item);
+        if (found && on && found->slots > on->slots) std::swap(x.stack, worn);
+    }
     m_pack.fit(m_data);
     const Things left = m_pack.put(m_data, *t);
     m_pack.fit(m_data);

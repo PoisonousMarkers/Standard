@@ -197,8 +197,9 @@ TEST_CASE("carried: a lost pack that is too heavy comes in parts, and what is le
     l.find("shell_plate", 9); // 36 kg
     l.goDown();
     l.back();
-    l.home.freeKit(); // takes 25
+    l.home.freeKit();
     l.begin();
+    l.find("copper_cable", 8); // 16 kg, and the lost pack itself takes 45
     l.stand = l.raid->lostPack()->at;
     l.step(true);
     REQUIRE(l.raid->lostPack());
@@ -209,7 +210,7 @@ TEST_CASE("carried: a lost pack that is too heavy comes in parts, and what is le
         for (const Thing& t : there) n += t.stack.item == "shell_plate" ? t.stack.count : 0;
         return n;
     };
-    CHECK(l.pack.bag.weight(l.data) <= 25.001f);
+    CHECK(l.pack.bag.weight(l.data) <= 45.001f);
     CHECK(l.pack.count("shell_plate") > 0);
     CHECK(l.pack.count("shell_plate") + lying() == 9);
     const int had = l.pack.count("shell_plate");
