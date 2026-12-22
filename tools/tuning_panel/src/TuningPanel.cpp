@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -273,8 +274,9 @@ void TuningPanel::onFrame(float dt) {
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
     const ImVec2 screen = ImGui::GetIO().DisplaySize;
-    ImGui::SetNextWindowPos({12.0f * m_scale, 64.0f * m_scale}, ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize({std::min(430.0f * m_scale, screen.x * 0.5f), screen.y - 128.0f * m_scale}, ImGuiCond_FirstUseEver);
+    const float top = std::round(screen.y * 0.12f); // clear of what games show in the corner
+    ImGui::SetNextWindowPos({12.0f * m_scale, top}, ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize({std::min(430.0f * m_scale, screen.x * 0.5f), screen.y - top - 24.0f * m_scale}, ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowBgAlpha(m_hasMouse ? 0.94f : 0.6f);
     if (ImGui::Begin("Settings", nullptr, ImGuiWindowFlags_NoCollapse)) {
         const char* key = SDL_GetScancodeName(m_config.key);
