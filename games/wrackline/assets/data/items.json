@@ -3,6 +3,7 @@
 // PLACEHOLDERS (nobody has chosen them): each item's own weight inside that range, "stack" (most in one slot)
 // and "found" (how many turn up together).
 //   cases: can lie in a supply case.   bulky: never fits the dry pouch, whatever it weighs.
+//   Mods: "fitted" is what the gun gains in kg (board 13; gun_mods.json has the same number as "Weight").
 {
   "items": [
     {"id": "shell_plate",     "name": "Shell plate",     "kind": "scrap", "kg": 4.0, "stack": 3,  "found": [1, 2], "cases": true},
@@ -23,22 +24,38 @@
     {"id": "beam_emitter",    "name": "Beam emitter",    "kind": "part",  "kg": 3.0, "stack": 1,  "found": [1, 1]},
 
     // Same ids as gun-mods.json.
-    {"id": "halyard_barrel_long",       "name": "Long barrel, Halyard",       "kind": "mod", "kg": 0.9, "stack": 1, "cases": true, "bulky": true},
-    {"id": "halyard_barrel_muffled",    "name": "Muffled barrel, Halyard",    "kind": "mod", "kg": 0.8, "stack": 1, "cases": true, "bulky": true},
-    {"id": "halyard_magazine_long",     "name": "Long magazine, Halyard",     "kind": "mod", "kg": 0.7, "stack": 1, "cases": true},
-    {"id": "halyard_magazine_heavy",    "name": "Heavy rounds, Halyard",      "kind": "mod", "kg": 0.5, "stack": 1, "cases": true},
-    {"id": "halyard_sight_magnified",   "name": "Magnified sight, Halyard",   "kind": "mod", "kg": 0.4, "stack": 1, "cases": true},
-    {"id": "halyard_sight_open",        "name": "Open sight, Halyard",        "kind": "mod", "kg": 0.2, "stack": 1, "cases": true},
-    {"id": "scupper_barrel_choke",      "name": "Choke, Scupper",             "kind": "mod", "kg": 0.6, "stack": 1, "cases": true, "bulky": true},
-    {"id": "scupper_barrel_short",      "name": "Short barrel, Scupper",      "kind": "mod", "kg": 0.6, "stack": 1, "cases": true, "bulky": true},
-    {"id": "scupper_magazine_slug",     "name": "Slug cassette, Scupper",     "kind": "mod", "kg": 0.5, "stack": 1, "cases": true},
-    {"id": "scupper_magazine_large",    "name": "Large cassette, Scupper",    "kind": "mod", "kg": 0.8, "stack": 1, "cases": true},
-    {"id": "scupper_stock_heavy",       "name": "Heavy stock, Scupper",       "kind": "mod", "kg": 0.9, "stack": 1, "cases": true, "bulky": true},
-    {"id": "scupper_stock_folding",     "name": "Folding stock, Scupper",     "kind": "mod", "kg": 0.6, "stack": 1, "cases": true, "bulky": true},
-    {"id": "bodkin_barrel_long",        "name": "Long barrel, Bodkin",        "kind": "mod", "kg": 0.4, "stack": 1, "cases": true, "bulky": true},
-    {"id": "bodkin_barrel_muffled",     "name": "Muffled barrel, Bodkin",     "kind": "mod", "kg": 0.4, "stack": 1, "cases": true, "bulky": true},
-    {"id": "bodkin_magazine_long",      "name": "Long magazine, Bodkin",      "kind": "mod", "kg": 0.3, "stack": 1, "cases": true},
-    {"id": "bodkin_magazine_breaker",   "name": "Breaker rounds, Bodkin",     "kind": "mod", "kg": 0.3, "stack": 1, "cases": true},
+    {"id": "halyard_barrel_long",       "name": "Long barrel, Halyard",       "kind": "mod", "kg": 0.9, "stack": 1, "cases": true, "bulky": true,
+     "gun": "halyard", "part": "barrel", "fitted": 0.6, "gain": "Full damage to 60 m, tighter aimed fire", "cost": "Slower to aim and to swap"},
+    {"id": "halyard_barrel_muffled",    "name": "Muffled barrel, Halyard",    "kind": "mod", "kg": 0.8, "stack": 1, "cases": true, "bulky": true,
+     "gun": "halyard", "part": "barrel", "fitted": 0.4, "gain": "Heard from 108 m instead of 180", "cost": "Less to plates, full damage only to 25 m"},
+    {"id": "halyard_magazine_long",     "name": "Long magazine, Halyard",     "kind": "mod", "kg": 0.7, "stack": 1, "cases": true,
+     "gun": "halyard", "part": "magazine", "fitted": 0.7, "gain": "40 rounds instead of 28", "cost": "Slower reload"},
+    {"id": "halyard_magazine_heavy",    "name": "Heavy rounds, Halyard",      "kind": "mod", "kg": 0.5, "stack": 1, "cases": true,
+     "gun": "halyard", "part": "magazine", "fitted": 0.3, "gain": "26 damage instead of 18", "cost": "20 rounds, slower fire, more recoil"},
+    {"id": "halyard_sight_magnified",   "name": "Magnified sight, Halyard",   "kind": "mod", "kg": 0.4, "stack": 1, "cases": true,
+     "gun": "halyard", "part": "sight", "fitted": 0.4, "gain": "Far targets look 1.6 times bigger", "cost": "You see less around you, slower to aim"},
+    {"id": "halyard_sight_open",        "name": "Open sight, Halyard",        "kind": "mod", "kg": 0.2, "stack": 1, "cases": true,
+     "gun": "halyard", "part": "sight", "fitted": 0, "gain": "Quicker to aim, wider view", "cost": "Wider aimed fire"},
+    {"id": "scupper_barrel_choke",      "name": "Choke, Scupper",             "kind": "mod", "kg": 0.6, "stack": 1, "cases": true, "bulky": true,
+     "gun": "scupper", "part": "barrel", "fitted": 0.3, "gain": "Tighter fire, full damage to 14 m", "cost": "Less to plates"},
+    {"id": "scupper_barrel_short",      "name": "Short barrel, Scupper",      "kind": "mod", "kg": 0.6, "stack": 1, "cases": true, "bulky": true,
+     "gun": "scupper", "part": "barrel", "fitted": -0.5, "gain": "Quicker to aim", "cost": "Wider fire, full damage only to 6 m"},
+    {"id": "scupper_magazine_slug",     "name": "Slug cassette, Scupper",     "kind": "mod", "kg": 0.5, "stack": 1, "cases": true,
+     "gun": "scupper", "part": "magazine", "fitted": 0, "gain": "One 70 damage slug, full damage to 30 m", "cost": "4 rounds, less to plates, more recoil"},
+    {"id": "scupper_magazine_large",    "name": "Large cassette, Scupper",    "kind": "mod", "kg": 0.8, "stack": 1, "cases": true,
+     "gun": "scupper", "part": "magazine", "fitted": 0.8, "gain": "9 rounds instead of 6", "cost": "Slower reload"},
+    {"id": "scupper_stock_heavy",       "name": "Heavy stock, Scupper",       "kind": "mod", "kg": 0.9, "stack": 1, "cases": true, "bulky": true,
+     "gun": "scupper", "part": "stock", "fitted": 0.8, "gain": "40% less recoil", "cost": "Slower to swap"},
+    {"id": "scupper_stock_folding",     "name": "Folding stock, Scupper",     "kind": "mod", "kg": 0.6, "stack": 1, "cases": true, "bulky": true,
+     "gun": "scupper", "part": "stock", "fitted": -0.4, "gain": "Quicker to swap", "cost": "40% more recoil"},
+    {"id": "bodkin_barrel_long",        "name": "Long barrel, Bodkin",        "kind": "mod", "kg": 0.4, "stack": 1, "cases": true, "bulky": true,
+     "gun": "bodkin", "part": "barrel", "fitted": 0.2, "gain": "Full damage to 40 m, tighter aimed fire", "cost": "Slower to aim and to swap"},
+    {"id": "bodkin_barrel_muffled",     "name": "Muffled barrel, Bodkin",     "kind": "mod", "kg": 0.4, "stack": 1, "cases": true, "bulky": true,
+     "gun": "bodkin", "part": "barrel", "fitted": 0.2, "gain": "Heard from 44 m instead of 110", "cost": "Full damage only to 15 m, slower bullets"},
+    {"id": "bodkin_magazine_long",      "name": "Long magazine, Bodkin",      "kind": "mod", "kg": 0.3, "stack": 1, "cases": true,
+     "gun": "bodkin", "part": "magazine", "fitted": 0.3, "gain": "18 rounds instead of 12", "cost": "Slower reload"},
+    {"id": "bodkin_magazine_breaker",   "name": "Breaker rounds, Bodkin",     "kind": "mod", "kg": 0.3, "stack": 1, "cases": true,
+     "gun": "bodkin", "part": "magazine", "fitted": 0, "gain": "110% to plates instead of 50%", "cost": "17 damage instead of 20, 8 rounds"},
 
     {"id": "power_cell",      "name": "Power cell",      "kind": "power", "kg": 3.0, "stack": 2,  "found": [1, 1], "cases": true},
     {"id": "capacitor_bank",  "name": "Capacitor bank",  "kind": "power", "kg": 6.0, "stack": 1,  "found": [1, 1], "cases": true},
@@ -53,6 +70,41 @@
     {"id": "workshop_drawing","name": "Workshop drawing","kind": "plan",  "kg": 0.1, "stack": 1,  "found": [1, 1], "cases": true},
 
     // Board 07 puts these in offices and with Mr Ames, so not in cases.
-    {"id": "ledger_page",     "name": "Ledger page",     "kind": "page",  "kg": 0.1, "stack": 10, "found": [1, 1]}
+    {"id": "ledger_page",     "name": "Ledger page",     "kind": "page",  "kg": 0.1, "stack": 10, "found": [1, 1]},
+
+    // Guns, board 06. The first three can be fired today. Loot does not turn them up yet: that is a question for the design.
+    {"id": "halyard",         "name": "Halyard rifle",         "kind": "gun", "kg": 4.0,  "stack": 1, "bulky": true},
+    {"id": "scupper",         "name": "Scupper shotgun",       "kind": "gun", "kg": 4.0,  "stack": 1, "bulky": true},
+    {"id": "bodkin",          "name": "Bodkin pistol",         "kind": "gun", "kg": 1.0,  "stack": 1, "bulky": true},
+    {"id": "sprat",           "name": "Sprat machine pistol",  "kind": "gun", "kg": 2.5,  "stack": 1, "bulky": true},
+    {"id": "longshore",       "name": "Longshore rifle",       "kind": "gun", "kg": 5.5,  "stack": 1, "bulky": true},
+    {"id": "donkey",          "name": "Donkey belt gun",       "kind": "gun", "kg": 14.0, "stack": 1, "bulky": true},
+
+    // Ammunition for each gun. The design gives no weights: PLACEHOLDERS.
+    {"id": "halyard_round",   "name": "Halyard rounds",   "kind": "ammo", "gun": "halyard",   "kg": 0.02, "stack": 60},
+    {"id": "scupper_round",   "name": "Scupper shells",   "kind": "ammo", "gun": "scupper",   "kg": 0.05, "stack": 24},
+    {"id": "bodkin_round",    "name": "Bodkin rounds",    "kind": "ammo", "gun": "bodkin",    "kg": 0.01, "stack": 60},
+    {"id": "sprat_round",     "name": "Sprat rounds",     "kind": "ammo", "gun": "sprat",     "kg": 0.01, "stack": 96},
+    {"id": "longshore_round", "name": "Longshore rounds", "kind": "ammo", "gun": "longshore", "kg": 0.04, "stack": 30},
+    {"id": "donkey_round",    "name": "Donkey belt",      "kind": "ammo", "gun": "donkey",    "kg": 0.02, "stack": 160},
+
+    // Quick slots, board 06. Weights are PLACEHOLDERS; 3 of each gadget is the gadget work's own placeholder.
+    {"id": "bandage",         "name": "Bandage",          "kind": "aid",    "kg": 0.1, "stack": 5, "gain": "40 health in 3 s"},
+    {"id": "stim",            "name": "Stim",             "kind": "aid",    "kg": 0.1, "stack": 5, "gain": "Full stamina"},
+    {"id": "decoy_bell",      "name": "Decoy bell",       "kind": "gadget", "kg": 0.8, "stack": 3, "gain": "Rings for 12 s: machines go to it first"},
+    {"id": "fog_pot",         "name": "Fog pot",          "kind": "gadget", "kg": 0.6, "stack": 3, "gain": "6 m of smoke for 15 s"},
+    {"id": "limpet_charge",   "name": "Limpet charge",    "kind": "gadget", "kg": 1.0, "stack": 3, "gain": "150 to one plate after 2 s"},
+    {"id": "line_gun",        "name": "Line gun",         "kind": "tool",   "kg": 3.0, "stack": 1, "bulky": true, "gain": "Strips plates, trips machines, makes a way across"},
+    {"id": "hatch_key",       "name": "Hatch key",        "kind": "key",    "kg": 0.1, "stack": 5, "gain": "Opens a service hatch once"},
+
+    // What you carry it in. 20 slots and 45 kg are the design's; the small and the big one are PLACEHOLDERS.
+    {"id": "small_pack",      "name": "Small pack",       "kind": "pack", "kg": 0.5, "stack": 1, "bulky": true, "slots": 12, "most": 25},
+    {"id": "pack",            "name": "Pack",             "kind": "pack", "kg": 1.0, "stack": 1, "bulky": true, "slots": 20, "most": 45},
+    {"id": "big_pack",        "name": "Bigger pack",      "kind": "pack", "kg": 1.5, "stack": 1, "bulky": true, "slots": 25, "most": 55},
+
+    // From the Net loft, board 08. Nothing reads their effect yet. Weights are PLACEHOLDERS.
+    {"id": "vest_50",         "name": "Vest, 50 points",  "kind": "wear", "part": "vest",  "kg": 3.0, "stack": 1, "bulky": true, "gain": "Takes 50 damage"},
+    {"id": "vest_75",         "name": "Vest, 75 points",  "kind": "wear", "part": "vest",  "kg": 4.0, "stack": 1, "bulky": true, "gain": "Takes 75 damage"},
+    {"id": "quiet_boots",     "name": "Quiet boots",      "kind": "wear", "part": "boots", "kg": 1.0, "stack": 1, "bulky": true, "gain": "Quieter steps"}
   ]
 }

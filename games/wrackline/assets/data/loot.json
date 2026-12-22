@@ -16,8 +16,15 @@
     "Case Keeps Progress": false,    // letting go starts the 3 seconds over
     "Fewest In A Case": 2,           // stacks, without the mod
     "Most In A Case": 4,
-    "Reach": 1.9                     // m
+    "Reach": 1.9,                    // m
+    "Kit Weight": "on top",          // guns and gear: "on top" of the pack's limit, "inside" it, or "none" (they weigh nothing)
+    "Storage Slots": 0,              // at home. 0: no limit
+    "Pocket Slots": 4,               // when you wear no pack
+    "Pocket Weight": 10
   },
+
+  // Board 09, and the same as in raid.json: free every time, and handed back after the raid.
+  "free kit": [{"item": "bodkin"}, {"item": "bodkin_round", "count": 24}, {"item": "bandage"}, {"item": "small_pack"}],
 
   // Places are [x, y, z, degrees] on the site's own ground. "kinds" are shares, PLACEHOLDERS throughout;
   // which kinds a site has comes from board 07. Mods are drawn on their own.

@@ -126,7 +126,8 @@ void LootScene::fixedUpdate(float dt) {
     read();
     if (menuOpen()) return;
     busyHands();
-    m_sim->motor().setLoad(m_loot->carried());
+    // Without a kit the guns weigh what movement.json says; with one, what they weigh.
+    m_sim->motor().setLoad(m_loot->pack.worn ? m_loot->pack.load(m_data) - m_tuning.move.carried : m_loot->carried());
     YardScene::fixedUpdate(dt);
     m_input.walkOnly = false;
 

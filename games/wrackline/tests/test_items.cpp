@@ -35,11 +35,14 @@ std::string swapped(std::string text, const std::string& from, const std::string
 
 // --- The files ---------------------------------------------------------------------------------
 
-TEST_CASE("items: every weight lies in the range board 07 gives its kind") {
+TEST_CASE("items: every weight lies in the range for its kind") {
     const LootData d = shippedLoot();
     struct Range { ItemKind kind; float least, most; };
     const Range ranges[] = {{ItemKind::Scrap, 1.0f, 4.0f}, {ItemKind::Part, 0.5f, 3.0f}, {ItemKind::Mod, 0.2f, 0.9f}, {ItemKind::Power, 1.0f, 6.0f},
-                            {ItemKind::Goods, 0.2f, 2.0f}, {ItemKind::Plan, 0.1f, 0.1f}, {ItemKind::Page, 0.1f, 0.1f}};
+                            {ItemKind::Goods, 0.2f, 2.0f}, {ItemKind::Plan, 0.1f, 0.1f}, {ItemKind::Page, 0.1f, 0.1f},
+                            // Board 06 for the guns. The rest are placeholders, so only that they are light enough to take along.
+                            {ItemKind::Gun, 1.0f, 14.0f}, {ItemKind::Ammo, 0.005f, 0.5f}, {ItemKind::Aid, 0.05f, 0.5f}, {ItemKind::Gadget, 0.3f, 2.0f},
+                            {ItemKind::Tool, 0.5f, 3.0f}, {ItemKind::Key, 0.05f, 0.5f}, {ItemKind::Pack, 0.3f, 3.0f}, {ItemKind::Wear, 0.3f, 8.0f}};
     REQUIRE(std::size(ranges) == static_cast<size_t>(ItemKind::Count));
     for (const Range& r : ranges) {
         int n = 0;

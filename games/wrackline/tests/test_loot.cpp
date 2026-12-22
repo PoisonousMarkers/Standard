@@ -747,7 +747,10 @@ TEST_CASE("saving: a broken save says why and changes nothing") {
     const std::pair<const char*, Break> breaks[] = {
         {"nothing", [](Json& j) { j = Json(); }},
         {"a list", [](Json& j) { j = Json::array(); }},
-        {"version", [](Json& j) { j["version"] = 2; }},
+        {"later version", [](Json& j) { j["version"] = 3; }},
+        {"no such version", [](Json& j) { j["version"] = 0; }},
+        {"no kit", [](Json& j) { j.erase("kit"); }},
+        {"worn", [](Json& j) { j["worn"] = "yes"; }},
         {"no version", [](Json& j) { j.erase("version"); }},
         {"no seed", [](Json& j) { j.erase("seed"); }},
         {"no pack", [](Json& j) { j.erase("pack"); }},
