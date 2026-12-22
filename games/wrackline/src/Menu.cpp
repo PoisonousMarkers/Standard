@@ -89,7 +89,7 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
     UiNode& head = panel.add<UiNode>();
     head.setGap(2.0f);
     label(head, mainMenu ? "WRACKLINE" : "Paused", mainMenu ? 64.0f : 48.0f, kWhite, true);
-    label(head, mainMenu ? "Movement and shooting test. Grey boxes, working title." : "The game waits until you come back.", 23.0f, kSoft);
+    label(head, mainMenu ? "Movement and shooting test with the new robot models. Working title." : "The game waits until you come back.", 23.0f, kSoft);
 
     UiNode& columns = panel.add<UiNode>();
     columns.row().setGap(48.0f).setAlign(UiAlign::Start);

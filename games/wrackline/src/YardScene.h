@@ -3,6 +3,7 @@
 #include "Effects.h"
 #include "Hud.h"
 #include "PlayerModel.h"
+#include "Show.h"
 #include "Sounds.h"
 #include <memory>
 
@@ -50,6 +51,7 @@ private:
     Options m_options;
     Tuning m_tuning;
     Art m_art;
+    Show m_show;
     std::unique_ptr<Sim> m_sim;
     PlayerModel m_player;
     Effects m_effects;

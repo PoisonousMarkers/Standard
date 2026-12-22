@@ -17,6 +17,7 @@ const char* areaName(Area a) {
     case Area::Pen: return "Drover pen";
     case Area::Arena: return "Mixed arena";
     case Area::Heavy: return "Bulwark ground";
+    case Area::Show: return "Model show";
     default: return "";
     }
 }
@@ -29,6 +30,7 @@ const char* areaHint(Area a) {
     case Area::Pen: return "One Drover on patrol. Its radiator is in its back, behind louvres that open when it runs hot.";
     case Area::Arena: return "A Drover, a Lark, two Pickers. The Lark leaves you alone under a roof; ledges and jumps beat the Pickers' pulses.";
     case Area::Heavy: return "Get out of the red line before it freezes. Its radiators, back and roof, open after every shot.";
+    case Area::Show: return "Every new model side by side. The Locker and the Gantry are only here, and only to look at.";
     default: return "";
     }
 }
@@ -43,12 +45,16 @@ MeshData Art::gridBox(const vec3& size) {
     return m;
 }
 
-void Art::loadRobots(Renderer& r, bool pass02) {
+void Art::loadModels(Renderer& r, bool pass02) {
     const std::string at = pass02 ? "models/" : "models/stage-03/";
     drover = r.loadModel(at + "drover.glb");
     lark = r.loadModel(at + "lark.glb");
     bulwark = r.loadModel(at + "bulwark.glb");
-    if (!pass02) picker = r.loadModel(at + "picker.glb");
+    if (pass02) return;
+    picker = r.loadModel(at + "picker.glb");
+    locker = r.loadModel(at + "locker.glb");
+    gantry = r.loadModel(at + "gantry.glb");
+    guns = {r.loadModel(at + "halyard.glb"), r.loadModel(at + "scupper.glb"), r.loadModel(at + "bodkin.glb")};
 }
 
 MeshData Art::tyre(int sides) {
@@ -140,7 +146,8 @@ void Yard::build(World& world, const Art& art) {
     const float h = 4.5f;
     box({-kHalfX - 1, 0, -kHalfZ - 1}, {44, h, -kHalfZ}, kWall); // a gap of 8 m to the Bulwark's ground
     box({52, 0, -kHalfZ - 1}, {kHalfX + 1, h, -kHalfZ}, kWall);
-    box({-kHalfX - 1, 0, kHalfZ}, {kHalfX + 1, h, kHalfZ + 1}, kWall);
+    box({-kHalfX - 1, 0, kHalfZ}, {-4, h, kHalfZ + 1}, kWall); // and one to the models
+    box({4, 0, kHalfZ}, {kHalfX + 1, h, kHalfZ + 1}, kWall);
     box({-kHalfX - 1, 0, -kHalfZ}, {-kHalfX, h, kHalfZ}, kWall);
     box({kHalfX, 0, -kHalfZ}, {kHalfX + 1, h, kHalfZ}, kWall);
     course();
@@ -149,6 +156,7 @@ void Yard::build(World& world, const Art& art) {
     droverPen();
     mixedArena();
     heavyGround();
+    showGround();
     // Beside the ways in, on the way round the pen, in the ruin, and where the drops land.
     bandageSpots = {{-17.0f, 0, -9.5f}, {-36.5f, 0, -25.7f}, {-36.5f, 0, -0.3f}, {15.0f, 0, -7.0f}, {43.0f, 0, -7.0f}, {54.5f, 0, -24.0f}, {39.5f, 0, 31.0f}, {55.5f, 0, -44.0f}, {2.0f, 0, -80.0f}};
 }
@@ -313,6 +321,18 @@ void Yard::heavyGround() {
     heavyRoute = {{36, 0, -61}, {19, 0, -60.5f}, {17.5f, 0, -71}, {33, 0, -73}};
 }
 
+// Bare ground of 44 by 29 m, and something to put the small ones on.
+void Yard::showGround() {
+    const float x = 22, z0 = kHalfZ, z1 = 70, h = 4.5f;
+    box({-x, -3, z0}, {x, 0, z1}, kGround);
+    box({-x - 1, 0, z0 + 1}, {-x, h, z1 + 1}, kWall);
+    box({x, 0, z0 + 1}, {x + 1, h, z1 + 1}, kWall);
+    box({-x, 0, z1}, {x, h, z1 + 1}, kWall);
+    const Stands& s = kStands;
+    box({s.lark.x - 0.8f, 0, s.lark.z - 0.6f}, {s.lark.x + 0.8f, s.lark.y, s.lark.z + 0.6f}, kCover);
+    box({s.halyard.x - 0.8f, 0, s.halyard.z - 0.25f}, {s.bodkin.x + 0.5f, s.halyard.y, s.halyard.z + 0.25f}, kCover);
+}
+
 NavMeshSettings Yard::wideNavigation() const {
     NavMeshSettings s = navigation();
     s.agentRadius = 1.5f; // gaps of 3 m
@@ -343,12 +363,14 @@ Spot Yard::start(Area a) const {
     case Area::Pen: return {{-18.5f, 0, -13}, west};
     case Area::Arena: return {{13, 0, -10.5f}, east};
     case Area::Heavy: return {{48, 0, -43.5f}, 0.0f};
+    case Area::Show: return {{4, 0, 42.5f}, math::kPi};
     default: return {};
     }
 }
 
 Area Yard::areaAt(const vec3& p) const {
     if (p.z < -kHalfZ) return Area::Heavy;
+    if (p.z > kHalfZ) return Area::Show;
     if (range.contains(p)) return Area::Range;
     if (p.x < -14.0f && p.z < 8.0f) return Area::Pen;
     if (p.x > 8.0f && p.z < 11.0f) return Area::Arena;

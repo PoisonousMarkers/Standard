@@ -3,6 +3,7 @@
 // firing lane, a pen with one Drover and an arena with a mixed group. Built in code from
 // boxes, 1 m to a grid square, so distances can be read off the walls.
 #include "PlayerMotor.h"
+#include <array>
 #include <functional>
 
 namespace wl {
@@ -13,13 +14,15 @@ struct Art {
     TextureRef grid;
     MeshRef cube, sphere, cylinder, cone, wheel; // wheel: the cylinder on its side, along X
     ModelRef drover, lark, picker, bulwark; // boxes stand in without them
-    void loadRobots(Renderer& r, bool pass02); // Stage 03, or the set before it (which has no Picker)
+    ModelRef locker, gantry;                // only to look at, in the show area
+    std::array<ModelRef, 3> guns;           // Halyard, Scupper, Bodkin
+    void loadModels(Renderer& r, bool pass02); // Stage 03, or the set before it: Drover, Lark and Bulwark only
     static MeshData gridBox(const vec3& size);     // UVs in metres
     static MeshData tube(float topRadius, int sides); // 1 m tall, 1 m across at the bottom
     static MeshData tyre(int sides);                  // the same lying along X
 };
 
-enum class Area { Course, Water, Range, Pen, Arena, Heavy, Count };
+enum class Area { Course, Water, Range, Pen, Arena, Heavy, Show, Count };
 const char* areaName(Area a);
 const char* areaHint(Area a);
 
@@ -36,6 +39,13 @@ struct Zone {
     }
     vec3 centre() const { return {(min.x + max.x) * 0.5f, 0.0f, (min.y + max.y) * 0.5f}; }
 };
+
+// Where the models stand in the show area: on these spots.
+struct Stands {
+    vec3 lark{15.0f, 1.0f, 53.0f}, picker{11.5f, 0.0f, 53.0f}, locker{8.0f, 0.0f, 53.0f}, drover{4.0f, 0.0f, 53.0f}, bulwark{-0.5f, 0.0f, 54.0f}, gantry{-12.0f, 0.0f, 61.0f};
+    vec3 halyard{16.0f, 1.0f, 47.0f}, scupper{17.7f, 1.0f, 47.0f}, bodkin{19.1f, 1.0f, 47.0f};
+};
+inline constexpr Stands kStands{};
 
 class Yard {
 public:
@@ -65,6 +75,7 @@ private:
     void droverPen();
     void mixedArena();
     void heavyGround();
+    void showGround();
     World* m_world = nullptr;
     const Art* m_art = nullptr;
 };

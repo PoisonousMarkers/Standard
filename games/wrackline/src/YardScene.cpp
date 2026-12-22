@@ -102,9 +102,10 @@ void YardScene::onEnter() {
     m_art.cylinder = r.createMesh(Art::tube(0.5f, 20));
     m_art.wheel = r.createMesh(Art::tyre(20));
     m_art.cone = r.createMesh(Art::tube(0.0f, 20));
-    m_art.loadRobots(r, m_options.pass02);
+    m_art.loadModels(r, m_options.pass02);
 
     m_sim = std::make_unique<Sim>(world(), physics(), navigation(), m_tuning, m_art, m_options.selftest || m_options.shot >= 0 ? 1u : std::random_device{}());
+    m_show.build(world(), m_art); // after the ways are baked: no robot comes here
     m_player.build(world(), m_art);
     m_effects.build(world(), m_art);
     m_sounds.build();
@@ -414,6 +415,28 @@ void YardScene::updateHud(float dt) {
         s.watchers.push_back({std::atan2(glm::dot(d, yawRight(m_sim->yaw())), glm::dot(d, yawForward(m_sim->yaw()))), r->notice(), r->mood(), r->warning()});
     }
     s.area = m_sim->area();
+    if (s.area == Area::Show) {
+        // Names over the models ahead of you, and a line more for the one you look at.
+        // The nearest first: a name that would cover a nearer one is left out.
+        const vec3 ahead = camera.rotation * vec3(0, 0, -1);
+        std::vector<const Show::Exhibit*> order;
+        for (const Show::Exhibit& e : m_show.exhibits())
+            if (glm::dot(e.top - camera.position, ahead) > 0.5f) order.push_back(&e);
+        std::sort(order.begin(), order.end(), [&](const auto* a, const auto* b) { return glm::length(a->top - camera.position) < glm::length(b->top - camera.position); });
+        const vec2 room = vec2(0.075f, 0.075f) * s.screen.y;
+        float best = 0.90f;
+        int looked = -1;
+        for (const Show::Exhibit* e : order) {
+            vec2 at = toScreen(e->top);
+            at.y = std::max(at.y, 0.09f * s.screen.y); // the Gantry's stays in the picture
+            if (std::any_of(s.labels.begin(), s.labels.end(), [&](const auto& l) { return std::abs(l.at.x - at.x) < 1.6f * room.x && std::abs(l.at.y - at.y) < room.y; })) continue;
+            const vec3 foot = world().get<Transform>(e->entity).position + vec3(0.0f, 0.3f, 0.0f);
+            const float facing = std::max(glm::dot(glm::normalize(e->top - camera.position), ahead), glm::dot(glm::normalize(foot - camera.position), ahead));
+            if (facing > best) best = facing, looked = static_cast<int>(s.labels.size());
+            s.labels.push_back({at, e->name, e->state, e->more, false});
+        }
+        if (looked >= 0) s.labels[static_cast<size_t>(looked)].looked = true;
+    }
     s.showBoard = s.area == Area::Range;
     s.board = m_sim->board();
     s.showFps = m_showInfo;
@@ -454,6 +477,10 @@ void YardScene::stage() {
         {{-18, 0, -12}, west + 0.5f, -0.1f, 0, false, false, {0, 0}, false, false, true}, // 9 using a bandage
         {{35, 0, -27}, math::kPi, 0.05f, 0, false, false, {0, 0}, false}, // 10 the arena from its long side
         {{30, 0, -46}, -0.35f, 0.02f, 0, false, true, {0, 0}, false}, // 11 the Bulwark, woken by a shot
+        {{2, 0, 43}, math::kPi + 0.05f, 0.12f, 0, false, false, {0, 0}, false}, // 12 the models side by side
+        {{9.5f, 0, 47}, math::kPi, -0.05f, 0, false, false, {0, 0}, false},     // 13 the small ones
+        {{-4, 0, 45}, math::kPi - 0.45f, 0.22f, 0, false, false, {0, 0}, false}, // 14 the Gantry
+        {{17.5f, 0, 43.6f}, math::kPi, -0.15f, 0, false, false, {0, 0}, false}, // 15 the guns
     };
     const Stage& s = stages[std::clamp(m_options.shot, 1, static_cast<int>(std::size(stages))) - 1];
     play(m_sim->yard().areaAt(s.at));
@@ -601,6 +628,7 @@ void YardScene::selftestStep() {
             int count = 0;
             for (const auto& r : m_sim->robots()) count += r->dead() ? 0 : 1;
             check(count == 15, "all robots and targets are there");
+            check(m_show.exhibits().size() == (m_options.pass02 ? 3u : 9u), "every new model stands in the show area");
             press(SDL_SCANCODE_W, true);
         }
         if (t == 90) {

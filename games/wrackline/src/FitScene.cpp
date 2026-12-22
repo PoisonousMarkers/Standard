@@ -9,7 +9,7 @@ void FitScene::onEnter() {
     m_art.sphere = r.createMesh(primitives::sphere(0.5f, 24, 16));
     m_art.cylinder = r.createMesh(Art::tube(0.5f, 20));
     m_art.wheel = r.createMesh(Art::tyre(20));
-    m_art.loadRobots(r, m_pass02);
+    m_art.loadModels(r, m_pass02);
     loadTuning(m_tuning);
 
     const auto slab = [&](const vec3& at, const vec3& size, u32 colour) {

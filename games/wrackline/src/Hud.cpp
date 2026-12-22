@@ -153,6 +153,7 @@ struct Hud::Impl::Canvas : UiNode {
             }
             hurtArcs(middle);
             watchers(middle);
+            labels();
         }
         body();
         gun();
@@ -251,6 +252,15 @@ struct Hud::Impl::Canvas : UiNode {
             const vec2 point = middle + d * (r + 24.0f + 5.0f * pulse);
             outlined(point - d * 11.0f + side * 8.0f, point, tip, 3.5f);
             outlined(point - d * 11.0f - side * 8.0f, point, tip, 3.5f);
+        }
+    }
+
+    void labels() {
+        for (const HudState::Label& n : h->s.labels) {
+            const vec2 at = n.at / k;
+            text(n.name, at - vec2(0.0f, 44.0f), 24.0f, kWhite, Middle, true);
+            text(n.state, at - vec2(0.0f, 18.0f), 18.0f, n.state == "Display only" ? kAmber : kSoft, Middle);
+            if (n.looked) text(n.more, {size.x * 0.5f, size.y - 150.0f}, 22.0f, kWhite, Middle);
         }
     }
 

@@ -30,6 +30,13 @@ struct HudState {
         bool warning = false;            // about to fire
     };
     std::vector<Watcher> watchers;
+    // Names over the models in the show area
+    struct Label {
+        vec2 at{0.0f}; // pixels
+        std::string name, state, more;
+        bool looked = false;
+    };
+    std::vector<Label> labels;
     // Place
     Area area = Area::Course;
     bool showBoard = false;
