@@ -79,6 +79,11 @@ struct AppConfig {
     double benchmarkSeconds = 0.0;
     // Save games go to SDL_GetPrefPath(orgName, appName)/saves (Application::saves()).
     // An empty appName uses the window title.
+    // The app's assets folder, relative to the executable's folder (assets::setRoot). Every
+    // app builds into the same bin/ folder, so give each game its own (copy them there with
+    // sd_add_assets in CMake, cmake/Assets.cmake). "" keeps the default <exe dir>/assets/
+    // (or a root set with assets::setRoot before the Application is made).
+    std::string assetsFolder;
     // Background jobs (core/Jobs.h): worker threads (-1 = cores - 2, at least 1) and
     // the time per frame for main-thread continuations of finished jobs.
     int jobWorkers = -1;
@@ -109,8 +114,19 @@ public:
     Application(const Application&) = delete;
     Application& operator=(const Application&) = delete;
 
+    // Runs the main loop until quit; returns the exit code (quit(exitCode), default 0).
+    // Before it returns: scripts' onQuit(self), Scene::onQuit, then pending save requests.
+    //
+    // While the window is unfocused the loop keeps running at full speed (vsync paces
+    // it). While it is minimised nothing is drawn and the loop sleeps ~16 ms a frame, but
+    // the simulation keeps running in real time. A frame longer than 0.25 s (the OS
+    // suspended the process, a debugger break) adds only 0.25 s of fixed steps; update(dt)
+    // gets the real time. Idle games should measure time away with the wall clock
+    // (os.time, core/WallClock.h), not by counting frames.
     int run();
     void quit();
+    void quit(int exitCode); // quit() that makes run() return exitCode (ignored if a layer refuses)
+    int exitCode() const { return m_exitCode; }
 
     // Switches at the end of the current frame (onExit old, onEnter new).
     void setScene(std::unique_ptr<Scene> scene);
@@ -209,6 +225,7 @@ private:
     std::vector<float> m_benchmarkFrames; // ms
     std::vector<std::pair<std::string, double>> m_benchmarkPasses; // GPU ms, summed
     u64 m_benchmarkGpuFrames = 0, m_benchmarkGpuLast = 0;
+    int m_exitCode = 0;
 };
 
 } // namespace sd

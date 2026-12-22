@@ -24,6 +24,11 @@ public:
 
     virtual void onEnter() {}
     virtual void onExit() {}
+    // The app is about to close (window closed, Application::quit, app.quit from a script,
+    // the end of a --frames run). Runs after the scripts' onQuit(self) and before the
+    // save requests still pending (save.save from onQuit) and onExit. Not called when the
+    // scene is only replaced by another.
+    virtual void onQuit() {}
     // Fixed-rate simulation step (default 60 Hz). Gameplay and collision go here.
     // Script fixedUpdate hooks run right after it and physics() is stepped after those,
     // so velocities and forces set here apply at once.
@@ -77,6 +82,7 @@ public:
     void scriptContacts();
     void scriptUpdate(float dt);
     void scriptCollectDestroyed();
+    void scriptQuit(); // onQuit(self) of every script
 
     // Registered name (SceneRegistry.h), set by createScene; saves record it so that
     // loading one can switch to the right scene. Empty for scenes made directly.

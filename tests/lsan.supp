@@ -5,3 +5,12 @@ leak:libdbus
 leak:libX11
 leak:libasound
 leak:ALSA_OpenDevice
+# Xlib's input method and resource database, allocated through SDL's X11 video
+# backend. SDL unloads libX11 at SDL_Quit, so these stacks have no libX11 frames left
+# by the time LeakSanitizer reports; match them by SDL's own functions instead.
+leak:X11_InitIM
+leak:X11_GetGlobalContentScale
+# Running a GPU program (lamplit, the sandbox) under LeakSanitizer with Mesa's lavapipe:
+# the Vulkan loader unloads the driver before the leak check, which turns the driver's
+# own still-referenced worker-thread allocations into unsymbolised "leaks". Keep it
+# loaded with LD_PRELOAD=libvulkan_lvp.so for such runs (the unit tests need nothing).
