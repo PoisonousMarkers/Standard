@@ -185,3 +185,13 @@ TEST_CASE("distractions: they stand clear of everything in the yard") {
         CHECK((standing(1.4f) || (s.kind == BreakKind::Cable && standing(-1.4f)))); // a cable has no front
     }
 }
+
+TEST_CASE("distractions: not through a wall") {
+    YardWorld y;
+    Distractions things;
+    things.build(y.world, y.physics, y.art, {{BreakKind::Crate, {-40, 0, 1.2f}, 0.0f}}); // inside the pen, by its wall
+    y.physics.sync();
+    CHECK(things.inReach({-40, 0, -0.3f}, {0, 0, 1}));
+    CHECK_FALSE(things.inReach({-40, 0, 2.8f}, {0, 0, -1})); // from outside
+    CHECK_FALSE(things.use({-40, 0, 2.8f}, {0, 0, -1}));
+}

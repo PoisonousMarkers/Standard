@@ -19,6 +19,7 @@ struct Noise {
     float radius = 0.0f;
     bool gunfire = false;
     Sound kind = Sound::Body;
+    int robot = -1; // it came from this one, which does not go to look at itself
 };
 
 } // namespace wl

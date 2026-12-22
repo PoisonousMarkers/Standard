@@ -77,7 +77,7 @@ std::string readFile(const std::string& path) {
     return text;
 }
 
-constexpr float kUseHold = 0.35f; // s
+constexpr float kUseHold = 0.35f; // placeholder: s that X is held on a gamepad to use something
 
 std::string settingsPath(Application& app) {
     char* pref = SDL_GetPrefPath(app.config().orgName.c_str(), app.config().appName.c_str());

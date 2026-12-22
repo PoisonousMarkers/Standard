@@ -100,18 +100,27 @@ TEST_CASE("smoke: a Drover does not notice you across a cloud, and does when it 
     CHECK(after > 0.1f);
 }
 
-TEST_CASE("smoke: a Drover still sees you at the edge of a cloud, not deeper in") {
+TEST_CASE("smoke: a Drover sees you through a wisp of it, not through more") {
     for (const float deep : {0.8f, 2.8f}) {
         Foggy f;
         f.me.feet = {-10, 0, -35};
         Robot& d = f.add(RobotKind::Drover, {-24, 0, -35}, kEast, kOpen);
-        // At the height of your chest the ball is a little narrower than on the ground.
-        const float reach = std::sqrt(9.0f - 1.17f * 1.17f);
-        f.fog({-10.0f - deep + reach, 0, -35}, 100.0f);
+        // The line goes past the middle of a ball halfway, `deep` metres of it inside.
+        const float height = 0.5f * (d.eye().y + f.me.chest().y);
+        f.fog({-17, 0, -35 + std::sqrt(9.0f - height * height - 0.25f * deep * deep)}, 100.0f);
         CHECK(f.smoke.through(d.eye(), f.me.chest()) == doctest::Approx(deep).epsilon(0.2));
         f.runFoggy(6.0f);
         CHECK((d.mood() == Mood::Hostile) == (deep < f.tuning.gadgets.seesThrough));
     }
+}
+
+TEST_CASE("smoke: in a cloud you are hidden from its edge to its middle, but not from close by") {
+    Smoke s;
+    s.add({0, 0, 0}, 6.0f, 0.0f, 15.0f);
+    const vec3 lark(12, 8, 0);
+    for (const float out : {0.0f, 1.0f, 2.0f, 2.5f}) CHECK(s.blocks(lark, {out, 1.1f, 0}, 1.5f)); // also from above
+    CHECK_FALSE(s.blocks(lark, {3.2f, 1.1f, 0}, 1.5f));
+    CHECK_FALSE(s.blocks({1.2f, 1, 0}, {0, 1, 0}, 1.5f)); // it bumps into you
 }
 
 TEST_CASE("smoke: a Bulwark keeps its line where it last saw you, and starts no other while the smoke is there") {
@@ -177,5 +186,20 @@ TEST_CASE("smoke: a Lark calls its dive off when it loses you while it warns") {
         if (!foggy) continue;
         CHECK_FALSE(l.warning());
         CHECK(f.untilFoggy([&] { return l.diving(); }, 15.0f) >= 0.0f); // later it does
+    }
+}
+
+TEST_CASE("smoke: at the edge of a cloud a Lark makes up its mind") {
+    for (const float out : {0.5f, 1.0f, 1.5f, 2.0f, 2.5f, 3.0f}) {
+        CAPTURE(out);
+        Foggy f;
+        Robot& l = f.add(RobotKind::Lark, {10.0f, 9.0f, -35.0f}, 0.5f * math::kPi, {{-60, -45}, {40, -25}});
+        f.me.feet = {-15, 0, -35};
+        REQUIRE(f.untilFoggy([&] { return l.mood() == Mood::Hostile; }, 15.0f) >= 0.0f);
+        f.fog(f.me.feet + vec3(out, 0, 0), 15.0f);
+        const int before = f.count(Fx::LarkWarning);
+        f.runFoggy(14.5f);
+        CHECK(f.count(Fx::LarkWarning) - before <= 2); // no warning after warning that comes to nothing
+        if (out <= 2.0f) CHECK(f.shots.empty());
     }
 }

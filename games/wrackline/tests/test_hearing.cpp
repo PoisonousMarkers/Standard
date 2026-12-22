@@ -805,13 +805,70 @@ TEST_CASE("hearing: in the game a long fight in the arena wakes the Bulwark, and
     const vec3 before = b.position();
     for (int i = 0; i < 7; ++i) shoot();
     CHECK(g.sim.hearing().longFight());
-    CHECK(b.mood() == Mood::Curious);
+    CHECK(b.mood() == Mood::Searching); // on its way, it hears the shots like any other
     CHECK(g.sim.hearing().errands().size() == 1);
     g.step(300);
     CHECK(flat(b.position(), before) > 2.0f);
     g.sim.restart();
     CHECK(g.sim.hearing().errands().empty());
     CHECK(g.sim.hearing().fightTime() == 0.0f);
+}
+
+TEST_CASE("hearing: in the game a bell also works on a Drover that has followed you out of its area") {
+    Game g;
+    g.sim.tryGadgets();
+    g.sim.start(Area::Pen);
+    const Robot* found = nullptr;
+    for (const auto& r : g.sim.robots())
+        if (r->kind() == RobotKind::Drover && r->position().x < 0.0f) found = r.get();
+    REQUIRE(found);
+    const Robot& d = *found;
+    for (int i = 0; i < 1800 && d.mood() != Mood::Hostile; ++i) {
+        if (i % 60 == 0) g.sim.motor().teleport(d.position() + yawForward(d.yaw()) * 5.0f);
+        g.sim.setHealth(100.0f);
+        g.step();
+    }
+    REQUIRE(d.mood() == Mood::Hostile);
+    g.sim.motor().teleport({-12, 0, 5}); // the course is nearer than the pen
+    g.step(3);
+    CHECK(g.sim.area() != Area::Pen);
+    const vec3 at{-46, 0, -20.5f};
+    g.sim.hearing().start(Sound::DecoyBell, at, 12.0f);
+    float nearest = 1.0e9f;
+    for (int i = 0; i < 720; ++i) {
+        g.step();
+        nearest = std::min(nearest, flat(d.position(), at));
+    }
+    CHECK(nearest < 3.0f);
+}
+
+TEST_CASE("hearing: in the game shooting at targets is no fight") {
+    Game g;
+    g.tuning.hearing.fightLong = 3.0f;
+    g.sim.tryGadgets();
+    g.sim.start(Area::Range);
+    for (int i = 0; i < 8; ++i) {
+        g.in.firePressed = g.in.fireHeld = true;
+        g.step();
+        g.in.fireHeld = false;
+        g.step(59);
+    }
+    CHECK(g.sim.hearing().fightTime() == 0.0f);
+    CHECK(g.robot(RobotKind::Bulwark).mood() == Mood::Working);
+}
+
+TEST_CASE("hearing: a machine does not go to look at the charge that went off on it, and a winch does not cover your shots") {
+    Loud f;
+    Robot& d = f.add(RobotKind::Drover, {-20, 0, -35}, kEast, kOpen);
+    f.hearing.make(Sound::Blast, d.position(), 100.0f, d.id());
+    f.step();
+    CHECK(d.mood() == Mood::Working);
+    f.hearing.make(Sound::Gunfire, {0, 0, -35}, 100.0f);
+    f.step();
+    REQUIRE(d.mood() == Mood::Searching);
+    f.hearing.start(Sound::Winch, {-45, 0, -35});
+    f.run(4.0f);
+    CHECK(d.position().x > -14.0f); // toward the shot
 }
 
 } // namespace wl

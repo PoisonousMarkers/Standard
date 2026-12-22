@@ -1,4 +1,5 @@
 #include "Distractions.h"
+#include <algorithm>
 
 namespace wl {
 
@@ -182,6 +183,16 @@ std::optional<Distractions::Broken> Distractions::shot(Entity e, const vec3& dir
     return {};
 }
 
+// Something solid between you and it, other than itself.
+bool Distractions::walled(const Thing& t, const vec3& feet) const {
+    const vec3 from = feet + vec3(0, 1.2f, 0), to = vec3(t.spot.at.x, from.y, t.spot.at.z);
+    const float length = glm::length(to - from);
+    if (length < 0.01f) return false;
+    for (const RayHit& hit : m_physics->raycastAll(Ray{from, (to - from) / length}, length, kLayerWorld))
+        if (std::none_of(t.pieces.begin(), t.pieces.end(), [&](const Piece& p) { return p.entity == hit.entity; })) return true;
+    return false;
+}
+
 int Distractions::nearest(const vec3& feet, const vec3& forward) const {
     int found = -1;
     float least = kReach;
@@ -192,6 +203,7 @@ int Distractions::nearest(const vec3& feet, const vec3& forward) const {
         const float d = glm::length(to);
         if (t.broken || d > least || std::abs(t.spot.at.y - feet.y) > 1.5f) continue; // not from a roof
         if (d > 0.2f && glm::dot(to, way) < 0.5f * d * glm::length(way)) continue; // 60 degrees to either side
+        if (walled(t, feet)) continue;
         least = d;
         found = static_cast<int>(i);
     }

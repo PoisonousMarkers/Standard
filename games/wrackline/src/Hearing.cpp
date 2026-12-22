@@ -4,6 +4,7 @@
 namespace wl {
 
 namespace {
+// Placeholders, like closeTo(): the design has no numbers for these.
 constexpr float kStill = 3.0f; // s without getting on, after which it is as close as it can come
 constexpr float kNever = 1.0e9f;
 
@@ -70,9 +71,9 @@ float Hearing::length(Sound kind) const {
     }
 }
 
-void Hearing::make(Sound kind, const vec3& at, float metres) {
+void Hearing::make(Sound kind, const vec3& at, float metres, int robot) {
     if (kind == Sound::Breakage) broke(at); // that one draws only the nearest
-    else m_next.push_back({at, metres, kind == Sound::Gunfire, kind});
+    else m_next.push_back({at, metres, kind == Sound::Gunfire, kind, robot});
 }
 
 int Hearing::start(Sound kind, const vec3& at, float seconds) {
@@ -161,7 +162,7 @@ void Hearing::step(RobotContext& c, const Robots& robots, const std::function<bo
         if (n.kind == Sound::Gunfire) shot = &n;
         others = others || !byItself(n.kind);
     }
-    stepFight(robots, shot, awake, dt);
+    stepFight(robots, m_practice ? nullptr : shot, awake, dt);
 
     const float bellTakes = m_t->bellTakesAfter > 100.0f ? kNever : m_t->bellTakesAfter;
     if (shot || others)
@@ -184,7 +185,9 @@ void Hearing::step(RobotContext& c, const Robots& robots, const std::function<bo
             if (errand) continue;
             const Noise* nearest = nullptr;
             float least = 0.0f;
+            const bool searching = r->mood() == Mood::Searching;
             for (const Noise& n : m_now) {
+                if (n.robot == r->id() || (searching && n.kind != Sound::Blast)) continue; // a winch that runs on is no cover for your shots
                 const float d = glm::length(n.position - r->position());
                 if (byItself(n.kind) || d >= n.radius || (nearest && d >= least)) continue;
                 nearest = &n;

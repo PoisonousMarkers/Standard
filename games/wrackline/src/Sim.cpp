@@ -516,14 +516,21 @@ void Sim::stepGadgets(float dt) {
 
 void Sim::blast(const GadgetThing& t) {
     emit(Fx::LimpetBlast, t.position, t.normal);
-    m_hearing.make(Sound::Blast, t.position);
+    m_hearing.make(Sound::Blast, t.position, m_hearing.distance(Sound::Blast), t.robot);
     if (m_world.valid(t.on))
         if (const auto thing = m_distractions.shot(t.on, -t.normal)) broke(*thing);
     Robot* r = find(t.robot);
     if (!r || r->dead()) return;
-    if (r->firstHitAt < 0.0f) r->firstHitAt = m_time;
+    if (r->firstHitAt < 0.0f) {
+        r->firstHitAt = m_time;
+        m_board.damage = 0.0f;
+    }
+    m_board.part = r->body().parts[static_cast<size_t>(t.part)].name;
     // All of it on the one plate or part under it.
-    marks.push_back(markOf(r->hit(m_context, t.on, t.part, m_t.gadgets.limpetDamage, 1.0f, t.position, -t.normal)));
+    const HitResult h = r->hit(m_context, t.on, t.part, m_t.gadgets.limpetDamage, 1.0f, t.position, -t.normal);
+    m_board.damage += h.damage + h.partDamage;
+    if (h.killed) m_board.timeToKill = m_time - r->firstHitAt;
+    marks.push_back(markOf(h));
 }
 
 void Sim::broke(const Distractions::Broken& what) {
@@ -615,10 +622,9 @@ void Sim::step(PlayerInput in, float dt) {
 
     stepBandage(in, dt);
     if (m_gadgets.busy()) { // a gadget in the hand: the gun is down
-        gadgetInput.cancel |= in.reloadPressed || in.selectWeapon >= 0 || in.cycleWeapon != 0;
-        in.fireHeld = in.firePressed = in.reloadPressed = in.aim = false;
-        in.selectWeapon = -1;
-        in.cycleWeapon = 0;
+        const bool away = m_gadgets.aiming() && (in.reloadPressed || in.selectWeapon >= 0 || in.cycleWeapon != 0);
+        gadgetInput.cancel |= away;
+        in.fireHeld = in.firePressed = in.reloadPressed = in.aim = false; // a change of gun goes on
     }
 
     // --- Body ---
@@ -662,11 +668,14 @@ void Sim::step(PlayerInput in, float dt) {
     // --- Robots: only the area you are in is awake, unless something there is after you ---
     refreshContext();
     m_context.time += dt;
-    m_hearing.step(m_context, m_robots, [this](const Robot& r) { return m_homes[r.id()] == m_area; }, dt);
+    // With the gadgets a machine that has come after you hears you wherever you are: a bell has to work on it.
+    const auto listens = [this](const Robot& r) { return m_homes[r.id()] == m_area || (m_gadgetsOn && r.mood() != Mood::Working); };
+    m_hearing.practice(m_area == Area::Range);
+    m_hearing.step(m_context, m_robots, listens, dt);
     m_noiseShown = std::max(m_hearing.loudest(), m_noiseShown - std::max(m_noiseShown * 2.5f, 8.0f) * dt);
     for (const auto& r : m_robots) {
         const bool here = m_homes[r->id()] == m_area;
-        m_context.noises = here ? m_hearing.heardBy(*r) : std::vector<Noise>{};
+        m_context.noises = listens(*r) ? m_hearing.heardBy(*r) : std::vector<Noise>{};
         if (here || r->dead() || r->mood() != Mood::Working) r->step(m_context, dt);
     }
     rules(dt);

@@ -15,13 +15,14 @@ public:
     explicit Hearing(const HearingTuning& tuning) : m_t(&tuning) {}
     void setRules(bool on) { m_rules = on; }
     bool rules() const { return m_rules; }
+    void practice(bool on) { m_practice = on; } // shots at the targets of the firing lane are no fight
     void clear();
 
     // --- Making noise ---
     float distance(Sound kind) const; // metres, from the tuning; 0 for Body and Gunfire
     float length(Sound kind) const;   // seconds, 0 for what is over at once
     void make(Sound kind, const vec3& at) { make(kind, at, distance(kind)); }
-    void make(Sound kind, const vec3& at, float metres);
+    void make(Sound kind, const vec3& at, float metres, int robot = -1);
     // One that goes on: heard in every step until its time is over or stop(). `seconds` below 0: length(kind).
     int start(Sound kind, const vec3& at, float seconds = -1.0f);
     void stop(int id);
@@ -64,7 +65,7 @@ private:
     bool goesOn(RobotContext& c, const Robots& robots, Errand& e, float dt) const;
 
     const HearingTuning* m_t;
-    bool m_rules = false;
+    bool m_rules = false, m_practice = false;
     std::vector<Noise> m_next, m_now; // m_now: also one for each of the sources
     std::vector<Source> m_sources;
     std::vector<vec3> m_broken; // nobody has been sent yet

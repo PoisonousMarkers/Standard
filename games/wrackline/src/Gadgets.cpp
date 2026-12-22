@@ -7,6 +7,7 @@ namespace {
 constexpr u32 kSolid = kLayerWorld | kLayerRobotPart;
 constexpr float kRadius = GadgetThing::kRadius;
 constexpr float kGravity = 9.81f;
+// How it rolls, waits, rings and beeps: placeholders, the design has no numbers for these.
 constexpr float kSkin = 0.002f;     // m it stays clear of what it touches
 constexpr float kBounceFrom = 1.2f; // m/s into a surface; slower than that it rolls
 constexpr int kBounces = 4;         // and after so many it only rolls

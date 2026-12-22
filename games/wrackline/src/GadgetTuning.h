@@ -28,7 +28,7 @@ struct HearingTuning {
 struct GadgetTuning {
     float bellTime = 12.0f, fogWidth = 6.0f, fogTime = 15.0f, limpetDamage = 150.0f, limpetFuse = 2.0f;
     float fogGrow = 0.8f;        // placeholder: s until a cloud has its full size
-    float seesThrough = 1.5f;    // placeholder: m of smoke a machine still sees through
+    float seesThrough = 1.5f;    // placeholder: m of smoke a machine still sees through, and from how near it sees you in a cloud
     float limpetReach = 2.0f;    // placeholder: m from your chest
     float throwSpeed = 16.0f;    // placeholder: m/s
     float throwLift = 10.0f;     // placeholder: degrees above where you look

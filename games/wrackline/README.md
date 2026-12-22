@@ -62,7 +62,7 @@ cmake --preset ninja-render && cmake --build --preset ninja-render --target wrac
 
 The same numbers are text files, for when there is no panel:
 
-Every number is in `movement.json`, `weapons.json` and `robots.json` in `assets/data/`. The running game
+Every number is in `movement.json`, `weapons.json`, `robots.json` and `gadgets.json` in `assets/data/`. The running game
 reads the copies next to it, in `bin/wrackline_assets/data/`: edit one, save, and it applies within half a
 second (also in Release). A file with a mistake is refused and says so on the screen. Carry the values you
 like back to `games/wrackline/assets/data/`, because the next build copies those over. The defaults in
@@ -80,7 +80,8 @@ under it means it crashed or was stopped from outside.
 | | |
 |---|---|
 | `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena, 5 Bulwark |
-| `--shot N` | a staged moment for screenshots, 1 to 11, or 0 for the menu (with `--frames`, `--capture`) |
+| `--gadgets` | the decoy bell, fog pot and limpet charge, cables and crates to break, and the rules for what machines hear |
+| `--shot N` | a staged moment for screenshots, 1 to 22, or 0 for the menu (with `--frames`, `--capture`) |
 | `--size W H` | window size |
 | `--panel` | start with the slider panel open |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 |
@@ -92,6 +93,8 @@ under it means it crashed or was stopped from outside.
   and what a hit does to plates, weak points and parts. `Camera`: the shoulder camera and the gun's line.
 - `Robots`: what all robots and targets share. `Drover`, `Lark`, `Picker` and `Bulwark`: how each one fights and dies.
   `Chassis`: bodies on wheels. `Breakup`: pieces that tear off. `Yard`: the level, in code.
+- `Hearing`: every sound on its way to the machines, and the rules on top of their own senses. `Smoke`, `Gadgets` and
+  `Distractions`: clouds, what you throw and place, and what there is to break. `GadgetView` shows them. All off without `--gadgets`.
 - `Sim`: all of that together, without a screen. The tests run it.
 - `YardScene`: devices in, picture and sound out, with `PlayerModel`, `Effects`, `Sounds`, `Hud` and `Menu`.
 

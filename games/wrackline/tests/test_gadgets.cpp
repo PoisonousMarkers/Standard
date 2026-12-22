@@ -647,6 +647,23 @@ TEST_CASE("gadgets: in play, a bell takes the gun down while you aim and for a m
     CHECK(g.count(Fx::BellStroke) >= 3);
 }
 
+TEST_CASE("gadgets: in play, the gun keys work right after a throw, and while one is in the hand") {
+    for (const bool thrown : {true, false}) {
+        Play g;
+        g.sim.start(wl::Area::Range);
+        g.step(30);
+        g.sim.gadgetInput = {.select = 0, .held = true};
+        g.step(5);
+        g.sim.gadgetInput.held = !thrown;
+        g.step(3);
+        REQUIRE(g.sim.gadgets().busy());
+        g.in.selectWeapon = kScupper;
+        g.step(90);
+        CHECK(g.sim.guns().current() == kScupper);
+        CHECK(g.count(Fx::GadgetThrow) == (thrown ? 1 : 0));
+    }
+}
+
 TEST_CASE("gadgets: in play, a gun key or a roll puts it away") {
     Play g;
     g.sim.start(wl::Area::Range);

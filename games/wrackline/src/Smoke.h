@@ -19,7 +19,9 @@ public:
     const std::vector<Cloud>& clouds() const { return m_clouds; }
     // Metres of smoke on the way from one point to the other; where clouds overlap it counts once.
     float through(const vec3& from, const vec3& to) const;
-    bool blocks(const vec3& from, const vec3& to, float seesThrough) const { return !m_clouds.empty() && through(from, to) > seesThrough; }
+    // What stands in a cloud can't be seen from further than `seesThrough`, whichever side you look from;
+    // what is behind one is seen as long as no more smoke than that is in between.
+    bool blocks(const vec3& from, const vec3& to, float seesThrough) const;
 
 private:
     std::vector<Cloud> m_clouds;

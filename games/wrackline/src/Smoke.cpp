@@ -20,6 +20,13 @@ void Smoke::step(float dt) {
     std::erase_if(m_clouds, [](const Cloud& c) { return c.age >= c.life; });
 }
 
+bool Smoke::blocks(const vec3& from, const vec3& to, float seesThrough) const {
+    if (m_clouds.empty()) return false;
+    const auto inside = [&](const Cloud& c) { return glm::length(to - c.at) < c.radius(); };
+    if (glm::length(to - from) > seesThrough && std::any_of(m_clouds.begin(), m_clouds.end(), inside)) return true;
+    return through(from, to) > seesThrough;
+}
+
 float Smoke::through(const vec3& from, const vec3& to) const {
     const float length = glm::length(to - from);
     if (m_clouds.empty() || length < 1.0e-4f) return 0.0f;

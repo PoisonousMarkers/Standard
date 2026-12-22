@@ -18,7 +18,7 @@ public:
     std::optional<Broken> use(const vec3& feet, const vec3& forward);         // by hand
     std::optional<BreakKind> inReach(const vec3& feet, const vec3& forward) const; // for a line on the screen
     std::vector<Spot> spots() const; // where they stand
-    static constexpr float kReach = 1.8f; // m
+    static constexpr float kReach = 1.8f; // placeholder: m
 
 private:
     // Every piece is a box of one metre, scaled.
@@ -44,6 +44,7 @@ private:
     void buildCable(Thing& t, const Art& art);
     void stand(const Piece& p); // whole, where it was built
     void loosen(const Piece& p, float weight, u32 meets);
+    bool walled(const Thing& t, const vec3& feet) const;
     int nearest(const vec3& feet, const vec3& forward) const; // -1: none in reach
     Broken breaks(Thing& t, const vec3& push);
     World* m_world = nullptr;

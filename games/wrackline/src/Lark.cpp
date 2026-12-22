@@ -111,8 +111,9 @@ void Robot::larkFlies(RobotContext& c, float dt, bool sees) {
         break;
     }
     case Pass::Warn: {
-        if (c.inSmoke(m_position, c.player.chest())) { // nothing to dive at
+        if (!sees && c.inSmoke(m_position, c.player.chest())) { // nothing to dive at
             larkPass(Pass::Circle);
+            m_sinceDive = 0.0f;
             break;
         }
         // Stops, turns its nose to you and dips it.
