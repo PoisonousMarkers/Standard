@@ -616,16 +616,17 @@ scene.bakedLighting = sd::BakedLighting::loadShared(sd::BakedLighting::pathForSc
 
 ## Painted storybook look
 
-The renderer can paint the frame like a storybook illustration: `RenderSettings::painterly` (on by default) allows it and `PostProcess::painterly` (0 to 1, off by default, so existing scenes look the same) sets how strong it is. The pass runs after the camera effects and before bloom: a half-resolution structure tensor follows the image's edges, an anisotropic Kuwahara filter lays the colour down in brush dabs along them, and ink lines are drawn from the depth and normal buffers. All of it is in the scene's post-process settings (scene file, inspector, remote control):
+The renderer can paint the frame like a storybook illustration: `RenderSettings::painterly` (on by default) allows it and `PostProcess::painterly` (0 to 1, off by default, so existing scenes look the same) sets how strong it is. At half resolution, a structure tensor finds the picture's edges, an anisotropic Kuwahara filter flattens it into patches along them, and each place looks up the brush dab that lies on it; the repaint at full resolution then draws the dabs, the ink lines (from the depth and normal buffers) and the paper. Nothing is fixed to the screen: dabs, paper and pen pressure are laid out in 3D on the world, on the mesh itself for things that move or are skinned, and on the directions of the sky, in sizes that follow the distance. The passes run under TAA and DLSS, which keep strokes and lines smooth while the view moves (after DLSS with Ray Reconstruction). All of it is in the scene's post-process settings (scene file, inspector, remote control):
 
 | Field | Default | |
 |---|---|---|
 | `painterly` | 0 | strength of the whole effect |
 | `brushSize` | 8 | dab radius in pixels at 1080p (scales with the resolution, 1 to 24) |
 | `brushTexture` | 0.5 | bristle streaks inside the dabs |
+| `detail` | 0.6 | how much of the picture's small detail the brush keeps: 0 paints everything with the one brush size; towards 1, busy and far-off places (leaves, blossom, stones, slates) get smaller dabs and a smaller filter, the fine structure is put back into the strokes, gentler creases get an ink line, far lines thin out, and dabs vary more in colour and loading. Calm areas keep the broad strokes |
 | `inkLines`, `inkWidth`, `inkColor` | 0.8, 1.8, dark brown | outline strength, width in pixels at 1080p and colour |
 | `pigmentEdges` | 0.4 | darker pigment pooling at the edges of colour areas |
-| `paperGrain` | 0.3 | paper texture showing through |
+| `paperGrain` | 0.3 | paper texture showing through, on the painted things |
 | `wobble` | 1.5 | how far the lines wander, in pixels |
 | `boil` | 0 | redraws the wobble this many times a second (hand-animated "boiling" lines); 0 keeps it still |
 
@@ -635,7 +636,7 @@ The editor's viewport menu has a **Painterly** toggle to look at the unpainted f
 
 **Storybook orchard** (`SD_SANDBOX_SCENE=storybook`): an orchard with a deer, a hare and a scarecrow that are slowly losing their paint. P turns the painted look on and off, 1 to 5 set how much paint the deer has lost, G lights the seams, B boils the lines, [ and ] change the brush size, C switches between three camera shots, F1 free camera, H hides the help. `SD_STORYBOOK_SHOT=0`..`2` holds a shot and `SD_STORYBOOK_PAINT` sets the strength, for captures.
 
-Limits: the dabs are laid out in screen space, so a moving camera can show a slight "shower door" crawl over large flat areas; the under-grid only resolves within a few metres at 720p; only opaque meshes are kept clean of brush strokes where their paint is gone. The code: `render/RendererPasses.cpp` (`passPaintMask`, `passPainterly`), `shaders/painterly.frag.hlsl`, `shaders/paint_tensor.frag.hlsl` and `shaders/paint.hlsli`.
+Limits: as you walk towards something its dabs give way to finer ones one at a time, so a little of the pattern changes while you move; surfaces seen edge on lose their dabs and paper, which would shimmer there; the under-grid only resolves within a few metres at 720p; only opaque meshes are kept clean of brush strokes where their paint is gone. The code: `render/RendererPasses.cpp` (`passPaintMask`, `passPainterly`) and, in `shaders/`, `painterly.hlsli` (how patterns are anchored), `paint_tensor`, `paint_guide`, `paint_flat`, `paint_dabs` and `painterly.frag.hlsl` in the order they run, and `paint.hlsli` for the flakes.
 
 ## Ray tracing and DLSS
 
