@@ -5,6 +5,7 @@
 #include "PlayerModel.h"
 #include "Show.h"
 #include "Sounds.h"
+#include "Soundscape.h"
 #include <memory>
 
 namespace wl {
@@ -57,6 +58,7 @@ private:
     PlayerModel m_player;
     Effects m_effects;
     Sounds m_sounds;
+    Soundscape m_soundscape;
     Hud m_hud;
     Menu m_mainMenu, m_pauseMenu;
 
