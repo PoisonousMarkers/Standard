@@ -406,7 +406,7 @@ void OrchardScene::updateHud(float dt) {
 
     // The date and the window on the hill.
     const float hour = m_cal.clockHours();
-    h.date->setVisible(show);
+    h.date->setVisible(show && !app().debugOverlayVisible()); // the F3 stats go in the same corner
     h.season->texture = m_art.picture(seasonPicture(m_cal.season()));
     setText(*h.day, dayText(m_cal));
     setText(*h.time, "Year " + std::to_string(m_cal.year()) + "  ·  " + clockText(hour));

@@ -34,6 +34,30 @@ TEST_CASE("a tap between fixed steps is latched until consumed") {
     CHECK_FALSE(in.pressedSinceLastStep(SDL_SCANCODE_SPACE));
 }
 
+TEST_CASE("a mouse click within one frame is a press, then a release") {
+    Input in;
+    in.beginFrame();
+    in.onMouseButton(MouseButton::Left, true);
+    in.onMouseButton(MouseButton::Left, false);
+    CHECK(in.pressed(MouseButton::Left));
+    CHECK(in.held(MouseButton::Left));
+
+    in.beginFrame();
+    CHECK_FALSE(in.pressed(MouseButton::Left));
+    CHECK_FALSE(in.held(MouseButton::Left));
+    CHECK(in.released(MouseButton::Left));
+
+    in.beginFrame();
+    CHECK_FALSE(in.released(MouseButton::Left));
+
+    // Losing the window's focus drops a click that is waiting for its release.
+    in.onMouseButton(MouseButton::Left, true);
+    in.onMouseButton(MouseButton::Left, false);
+    in.onFocusLost();
+    in.beginFrame();
+    CHECK_FALSE(in.held(MouseButton::Left));
+}
+
 TEST_CASE("axis combines two keys") {
     Input in;
     in.onKey(SDL_SCANCODE_D, true);

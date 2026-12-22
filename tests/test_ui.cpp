@@ -371,6 +371,18 @@ TEST_CASE("mouse: hit testing, click, capture and input consumption") {
     ui.in.onMouseButton(MouseButton::Left, false);
     ui.frame();
     CHECK(clicks == 1); // released outside: no click
+
+    // A click quicker than a frame still counts.
+    ui.next();
+    ui.moveMouse(inBtn);
+    ui.in.onMouseButton(MouseButton::Left, true);
+    ui.in.onMouseButton(MouseButton::Left, false);
+    ui.frame();
+    ui.next();
+    ui.frame();
+    CHECK(clicks == 2);
+    clicks = 1;
+    ui.moveMouse({1500, 900});
     ui.next();
     ui.in.onMouseButton(MouseButton::Left, true);
     ui.frame();

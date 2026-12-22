@@ -129,6 +129,7 @@ private:
     std::array<bool, kKeyCount> m_latchedPressed{};
     std::array<bool, 5> m_mouse{};
     std::array<bool, 5> m_prevMouse{};
+    std::array<bool, 5> m_releaseNext{}; // released in the frame it was pressed: goes up next frame
     vec2 m_mousePos{0.0f};
     vec2 m_mouseDelta{0.0f};
     float m_wheel = 0.0f;
