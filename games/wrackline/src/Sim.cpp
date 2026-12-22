@@ -137,7 +137,7 @@ void Sim::start(Area area) {
     m_nextNoises.clear();
     m_past.clear();
     m_camera.snap();
-    m_camera.step(*m_motor, 0.0f, m_t.camera, 1.0f / 60.0f);
+    m_camera.step(m_physics, *m_motor, 0.0f, m_yaw, m_pitch, m_t, 1.0f / 60.0f);
     m_wasInWater = false;
     spawnArea(area);
 }
@@ -537,7 +537,7 @@ void Sim::step(PlayerInput in, float dt) {
     const GunEvents g = m_guns->step(in, stance(), dt);
     const Footing footing = m_yard.footing(m_motor->feet());
     const MotorEvents ev = m_motor->step(in, footing, m_guns->aimBlend(), g.fired || in.fireHeld, dt);
-    m_camera.step(*m_motor, m_guns->aimBlend(), m_t.camera, dt);
+    m_camera.step(m_physics, *m_motor, m_guns->aimBlend(), m_yaw, m_pitch, m_t, dt);
     const vec3 feet = m_motor->feet();
     const bool wet = m_motor->waterDepth() > 0.05f;
     if (ev.landed) {
