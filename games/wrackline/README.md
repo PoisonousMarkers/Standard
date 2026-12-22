@@ -3,7 +3,7 @@
 The movement and shooting test for a solo extraction shooter against robots: does running, climbing,
 sliding and shooting feel right? The yard is grey boxes; the robots, the guns and
 the player are the Stage 03 models (`--pass-02` brings the three robots and the boxes from before back,
-`--grey-player` only the boxed player). One yard of 120 by 80 metres and a field on two sides, seven areas:
+`--grey-player` only the boxed player). One yard of 120 by 80 metres and a field on two sides, eight areas:
 
 1. **Movement course**: hurdles of 0.5, 1.0, 1.2 and 2.0 m, a crawl space, a wall too high to climb,
    ramps, gaps of 4 and 6 m, drops of 3, 5 and 8 m.
@@ -17,6 +17,8 @@ the player are the Stage 03 models (`--pass-02` brings the three robots and the 
    two sheets of metal its rail gun shoots through, and a platform of 3 m to drop onto its roof from.
 7. **Model show**: all six robots, the player and the three guns standing still, with their names. The Locker and the Gantry
    are only here: they have no fight and no animation yet.
+8. **Locker ground**: a lane 12 m wide and 34 m long with the Locker at its far end, solid cover of 1.2 and 2.5 m
+   along it, and a way round on both sides to the core on its back.
 
 Health only comes back from items: a bandage gives 40 over three seconds, while you can walk but not shoot.
 You start each area with two and can carry four; the pale tins with an ochre band around the pen, the arena
@@ -99,9 +101,10 @@ under it means it crashed or was stopped from outside.
 
 | | |
 |---|---|
-| `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena, 5 Bulwark |
+| `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena, 5 Bulwark, 6 models, 7 Locker |
 | `--gadgets` | the decoy bell, fog pot and limpet charge, cables and crates to break, and the rules for what machines hear |
-| `--shot N` | a staged moment for screenshots, 1 to 22, or 0 for the menu (with `--frames`, `--capture`) |
+| `--shot N` | a staged moment for screenshots, 1 to 23, or 0 for the menu (with `--frames`, `--capture`) |
+| `--locker N` | a picture of the Locker's fight, 1 to 9, played by the real rules and then held (with `--steps`, `--frames`, `--capture`) |
 | `--size W H` | window size |
 | `--panel` | start with the slider panel open |
 | `--reel <folder> [--old] [--side]` | plays the same 21 second run every time and saves every picture of it, sixty for each second of the game; `tools/reel.sh <folder>` makes videos of it with version 3's movement and the new one side by side |

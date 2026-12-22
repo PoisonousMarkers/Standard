@@ -49,6 +49,7 @@ Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tun
     m_context.tuning = &tuning;
     m_context.fx = &fx;
     m_context.rng = &m_rng;
+    m_context.rockets = &m_rockets;
     m_context.shoot = [this](const vec3& from, const vec3& direction, float damage) {
         Bullet b;
         b.position = b.previous = b.origin = from;
@@ -113,6 +114,7 @@ void Sim::spawnArea(Area area) {
         break;
     case Area::Pen: spawn(area, RobotKind::Drover, m_yard.penRoute[3], west, m_yard.pen, m_yard.penRoute); break;
     case Area::Heavy: spawn(area, RobotKind::Bulwark, m_yard.heavyRoute[0], west, m_yard.heavy, m_yard.heavyRoute); break;
+    case Area::Locker: spawn(area, RobotKind::Locker, m_yard.lockerRoute[0], -west, m_yard.locker, m_yard.lockerRoute); break;
     case Area::Arena: {
         const auto& s = m_yard.pickerSpots;
         spawn(area, RobotKind::Drover, {48, 0, -14}, west, m_yard.arena, m_yard.arenaRoute);
@@ -147,6 +149,7 @@ void Sim::start(Area area) {
     m_gadgets.reset();
     m_smoke.clear();
     m_distractions.reset();
+    m_rockets.clear();
     m_past.clear();
     m_camera.snap();
     m_camera.step(m_physics, *m_motor, 0.0f, m_yaw, m_pitch, m_t, 1.0f / 60.0f);
@@ -167,19 +170,21 @@ void Sim::rules(float dt) {
 
     // Single targets come back on their own, the arena when all of it is gone.
     std::vector<std::pair<RobotKind, vec3>> again;
-    bool penEmpty = false, heavyEmpty = false, arenaLeft = false;
+    bool penEmpty = false, heavyEmpty = false, lockerEmpty = false, arenaLeft = false;
     for (const auto& r : m_robots) {
         const Area home = m_homes[r->id()];
         if (home == Area::Arena) {
             arenaLeft = arenaLeft || !r->finished();
-        } else if (r->finished() && r->finishedFor() > (home == Area::Heavy ? 10.0f : home == Area::Pen ? 5.0f : 2.0f)) {
+        } else if (r->finished() && r->finishedFor() > (home == Area::Heavy || home == Area::Locker ? 10.0f : home == Area::Pen ? 5.0f : 2.0f)) {
             if (home == Area::Pen) penEmpty = true;
             else if (home == Area::Heavy) heavyEmpty = true;
+            else if (home == Area::Locker) lockerEmpty = true;
             else again.emplace_back(r->kind(), r->position());
         }
     }
     if (penEmpty) spawnArea(Area::Pen);
     if (heavyEmpty) spawnArea(Area::Heavy);
+    if (lockerEmpty) spawnArea(Area::Locker);
     for (const auto& [kind, at] : again) {
         clearRobots([&, k = kind, p = at](const Robot& r) { return r.finished() && r.kind() == k && glm::length(r.position() - p) < 0.1f; });
         spawn(Area::Range, kind, at, 0.5f * math::kPi, m_yard.range);
@@ -678,6 +683,7 @@ void Sim::step(PlayerInput in, float dt) {
         m_context.noises = listens(*r) ? m_hearing.heardBy(*r) : std::vector<Noise>{};
         if (here || r->dead() || r->mood() != Mood::Working) r->step(m_context, dt);
     }
+    m_rockets.step(m_context, dt);
     rules(dt);
 }
 

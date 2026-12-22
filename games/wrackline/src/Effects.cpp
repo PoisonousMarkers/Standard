@@ -17,7 +17,8 @@ quat forwardTo(const vec3& direction) {
 }
 
 enum Puff { kGreySparks, kAmberSparks, kChips, kDust, kSmoke, kSplash, kDrops, kGunSmoke, kPuffCount };
-constexpr std::array<int, kPuffCount> kPoolSize{4, 4, 3, 4, 3, 2, 2, 3};
+// Nine rockets a second leave and nine burst: enough emitters that none is taken back while its puff still shows.
+constexpr std::array<int, kPuffCount> kPoolSize{4, 9, 9, 11, 3, 2, 2, 9};
 
 ParticleEmitter makePuff(Puff kind) {
     ParticleEmitter e = ParticleEmitter::preset(kind == kGreySparks || kind == kAmberSparks ? "sparks" : "smoke");
@@ -309,6 +310,21 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
         b.puff(kChips, at + vec3(0, 0.1f, 0), math::kUp, 30);
         b.puff(kAmberSparks, at + vec3(0, 0.2f, 0), math::kUp, 24);
         b.mark(at, math::kUp, 1.2f);
+        break;
+    case Fx::PodUp: // the dust of the yard off its hinge
+        b.puff(kDust, at, math::kUp, 5);
+        break;
+    case Fx::Rocket: // normal: the way it leaves the tube
+        b.flash(at, n, 0.20f, 14.0f, kFlash, 0.06f);
+        b.puff(kGunSmoke, at + n * 0.05f, n, 12);
+        break;
+    case Fx::RocketBurst:
+        b.flash(at + n * 0.12f, n, 0.30f, 22.0f, kFlash, 0.08f);
+        b.puff(kDust, at + n * 0.08f, n, 11);
+        b.puff(kChips, at + n * 0.06f, n, 9);
+        b.puff(kAmberSparks, at + n * 0.10f, n, 9);
+        // 1: it burst on you. On a wall lower and smaller: rockets come in just under the edge of low cover.
+        if (e.value != 1) n.y > 0.7f ? b.mark(at, n, 0.45f) : b.mark(at - math::kUp * 0.2f, n, 0.30f);
         break;
     case Fx::RobotPulse: b.flash(at, n, 0.20f, 16.0f, kColdGlow, 0.07f); break;
     case Fx::WallHit:

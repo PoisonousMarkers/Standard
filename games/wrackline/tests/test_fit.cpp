@@ -14,7 +14,7 @@ struct Fitted : Fight {
 
     Fitted(RobotKind kind, const std::string& name, const std::vector<std::string>& without = {}) {
         file = modelFile(name);
-        art.drover = art.lark = art.picker = art.bulwark = bonesOf(file, name, without);
+        art.drover = art.lark = art.picker = art.bulwark = art.locker = bonesOf(file, name, without);
         rest = art.drover->restJointMatrices;
         if (kind == RobotKind::Bulwark) widen();
         robot = &add(kind, {0, 0, 0}, 0.0f, Zone{{-20, -20}, {20, 20}});
@@ -51,6 +51,7 @@ TEST_CASE("the Stage 03 models fit the robots: bones, muzzles and hit boxes") {
         {RobotKind::Lark, "lark", {"eye", "muzzle_L", "muzzle_R"}},
         {RobotKind::Picker, "picker", {"gun", "battery_cell"}},
         {RobotKind::Bulwark, "bulwark", {"eye", "lamp", "vent", "smoke", "smoke_L", "smoke_R"}},
+        {RobotKind::Locker, "locker", {"core_cell"}},
     };
     for (const Row& row : rows) {
         CAPTURE(row.name);

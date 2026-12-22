@@ -1,4 +1,4 @@
-#include "Robots.h"
+#include "Locker.h"
 #include <algorithm>
 
 namespace wl {
@@ -28,6 +28,7 @@ const char* robotName(RobotKind k) {
     case RobotKind::RackPlate: return "Plate";
     case RobotKind::Bulwark: return "Bulwark";
     case RobotKind::Dummy: return "Still Drover";
+    case RobotKind::Locker: return "Locker";
     }
     return "";
 }
@@ -133,18 +134,19 @@ Robot::Robot(RobotContext& c, int id, RobotKind kind, const vec3& position, floa
     case RobotKind::Lark: buildLark(c); break;
     case RobotKind::Picker: buildPicker(c); break;
     case RobotKind::Bulwark: buildBulwark(c); break;
+    case RobotKind::Locker: Locker::build(*this, c); break;
     case RobotKind::Board: buildBoard(c); break;
     case RobotKind::RackPlate: buildRackPlate(c); break;
     }
     if (m_chassis) {
         // One smooth shape for the player to bump into.
-        const bool little = kind == RobotKind::Picker, heavy = kind == RobotKind::Bulwark;
-        m_hull = node(c, m_root, {0, little ? 0.28f : heavy ? 1.0f : 0.62f, 0}, "Collision");
+        const bool little = kind == RobotKind::Picker, heavy = kind == RobotKind::Bulwark, low = kind == RobotKind::Locker;
+        m_hull = node(c, m_root, {0, little ? 0.28f : heavy ? 1.0f : low ? 0.53f : 0.62f, 0}, "Collision");
         RigidBody rb = RigidBody::kinematic();
         rb.layer = kLayerRobotHull;
         rb.collidesWith = kLayerPlayer;
         c.world->add<RigidBody>(m_hull, rb);
-        c.world->add<CollisionShape>(m_hull, CollisionShape::box(little ? vec3(0.28f, 0.24f, 0.44f) : heavy ? vec3(1.20f, 0.62f, 1.76f) : vec3(0.60f, 0.52f, 0.86f)));
+        c.world->add<CollisionShape>(m_hull, CollisionShape::box(little ? vec3(0.28f, 0.24f, 0.44f) : heavy ? vec3(1.20f, 0.62f, 1.76f) : low ? vec3(0.58f, 0.42f, 0.50f) : vec3(0.60f, 0.52f, 0.86f)));
     }
     m_angle = c.random(0.0f, math::kTau);
     m_clock = c.random(0.0f, 3.0f);
@@ -168,7 +170,7 @@ vec3 Robot::facing() const { return yawForward(m_chassis ? m_turretYaw : m_yaw);
 
 vec3 Robot::eye() const {
     if (m_kind == RobotKind::Lark) return m_position;
-    return m_position + vec3(0.0f, m_kind == RobotKind::Picker ? 0.45f : m_kind == RobotKind::Bulwark ? 2.18f : kDroverEye, 0.0f);
+    return m_position + vec3(0.0f, m_kind == RobotKind::Picker ? 0.45f : m_kind == RobotKind::Bulwark ? 2.18f : m_kind == RobotKind::Locker ? 0.69f : kDroverEye, 0.0f);
 }
 
 float Robot::exposure(RobotContext& c, float cone, float range) const {
@@ -258,7 +260,7 @@ HitResult Robot::hit(RobotContext& c, Entity shape, int part, float damage, floa
         m_lastSeen = c.player.feet;
         setMood(c, Mood::Hostile);
         pickerDoes(Rush::Weave);
-    } else if ((m_kind == RobotKind::Drover || m_kind == RobotKind::Bulwark) && m_mood != Mood::Hostile) {
+    } else if ((m_kind == RobotKind::Drover || m_kind == RobotKind::Bulwark || m_locker) && m_mood != Mood::Hostile) {
         m_lastSeen = c.player.feet;
         setMood(c, exposure(c, 360.0f, 200.0f) > 0.0f ? Mood::Hostile : Mood::Searching);
     }
@@ -293,6 +295,7 @@ void Robot::stepDead(RobotContext& c, float dt) {
         return;
     }
     if (m_kind == RobotKind::Picker) pickerShutsDown(c, dt);
+    else if (m_locker) m_locker->shutsDown(*this, c, dt);
     else if (m_chassis) droverShutsDown(c, dt);
     if (m_kind == RobotKind::Lark) {
         m_clock += dt;
@@ -364,6 +367,7 @@ void Robot::stepMind(RobotContext& c, float dt) {
     }
     switch (m_kind) {
     case RobotKind::Bulwark:
+    case RobotKind::Locker:
     case RobotKind::Drover: stepDrover(c, dt); break;
     case RobotKind::Lark: stepLark(c, dt); break;
     case RobotKind::Picker: stepPicker(c, dt); break;

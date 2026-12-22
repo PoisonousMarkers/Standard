@@ -1,7 +1,7 @@
 // The Drover: four driven wheels, a turret that turns slower than you can run round it, and a
 // radiator in its back that it has to open up after firing.
 // Nodes and part names are those of models/drover.glb (art/.../model-conventions-style-c.md).
-#include "Robots.h"
+#include "Locker.h"
 #include <algorithm>
 
 namespace wl {
@@ -120,6 +120,7 @@ void Robot::buildDrover(RobotContext& c) {
 // What the Drover and the Bulwark do alike, each with its own numbers.
 Robot::Numbers Robot::numbers(const RobotTuning& t) const {
     if (m_kind == RobotKind::Bulwark) return bulwarkNumbers(t);
+    if (m_locker) return m_locker->numbers();
     Numbers n;
     n.patrol = t.droverPatrol;
     n.fight = t.droverFight;
@@ -384,6 +385,8 @@ void Robot::stepDrover(RobotContext& c, float dt) {
         }
     }
 
+    if (m_locker && m_locker->busy(*this, c, dt, seen > 0.0f)) return;
+
     // --- What to do ---
     const auto look = [&](float yaw, float share = 1.0f) { // turret, with the gun level
         const float limit = math::radians(n.turretTurn) * share * dt;
@@ -424,6 +427,7 @@ void Robot::stepDrover(RobotContext& c, float dt) {
         status(c, kRed, m_warn > 0.0f || m_ramWarn > 0.0f ? 14.0f : 6.0f);
         if (m_disarmed) droverRam(c, dt, seen > 0.0f);
         else if (m_kind == RobotKind::Bulwark) bulwarkFight(c, dt, seen > 0.0f);
+        else if (m_locker) m_locker->fights(*this, c, dt, seen > 0.0f);
         else droverFight(c, dt, seen > 0.0f);
         if (m_disarmed && m_kind == RobotKind::Bulwark) bulwarkLobs(c, dt, seen > 0.0f);
         if (m_unseen > t.loseSightTime || !c.player.alive) {
@@ -490,6 +494,7 @@ void Robot::wheelsLetGo(RobotContext& c) {
 
 void Robot::tankPose(RobotContext& c, float dt) {
     if (m_kind == RobotKind::Bulwark) bulwarkPose(c, dt);
+    else if (m_locker) m_locker->pose(*this, c, dt);
     else droverPose(c, dt);
 }
 
@@ -584,6 +589,7 @@ void Robot::losesPart(RobotContext& c, int part, const vec3& push, float wait) {
         return;
     }
     throwPart(c, part, push, wait);
+    if (m_locker) m_locker->loses(*this, c, part);
     if (part == m_gunPart) {
         m_disarmed = true;
         m_warn = 0.0f;

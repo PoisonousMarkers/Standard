@@ -24,7 +24,7 @@ struct Art {
     static MeshData tyre(int sides);                  // the same lying along X
 };
 
-enum class Area { Course, Water, Range, Pen, Arena, Heavy, Show, Count };
+enum class Area { Course, Water, Range, Pen, Arena, Heavy, Show, Locker, Count };
 const char* areaName(Area a);
 const char* areaHint(Area a);
 
@@ -61,10 +61,10 @@ public:
 
     static constexpr float kWater = -0.05f; // height of the tank's surface
     Zone tank{{28, 12}, {56, 27}}, silt{{19, 12}, {26, 27}};
-    Zone range{{-59, -39}, {30, -31}}, pen{{-52, -28}, {-22, 2}}, arena{{18, -30}, {58, 10}}, heavy{{-4, -89}, {59, -42}};
+    Zone range{{-59, -39}, {30, -31}}, pen{{-52, -28}, {-22, 2}}, arena{{18, -30}, {58, 10}}, heavy{{-4, -89}, {59, -42}}, locker{{-59, -89}, {-9, -42}};
     Zone shelter{{52, -30}, {58, -24}};  // the arena's roofed corner: no Lark dives at you there
     std::vector<Zone> ledges;            // 0.6 m high, against the Pickers
-    std::vector<vec3> penRoute, arenaRoute, heavyRoute, pickerSpots, targetSpots, plateSpots;
+    std::vector<vec3> penRoute, arenaRoute, heavyRoute, lockerRoute, pickerSpots, targetSpots, plateSpots;
     std::vector<vec3> bandageSpots; // on open ground: walk over one to take it
 
 private:
@@ -78,6 +78,7 @@ private:
     void mixedArena();
     void heavyGround();
     void showGround();
+    void lockerGround(); // LockerGround.cpp
     World* m_world = nullptr;
     const Art* m_art = nullptr;
 };

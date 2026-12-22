@@ -4,6 +4,7 @@
 // the game runs) and draws the sliders of the live panel. The defaults here are the values on
 // the "Build first" boards of the design document.
 #include "GadgetTuning.h"
+#include "LockerTuning.h"
 #include <Standard.h>
 #include <array>
 #include <string>
@@ -159,6 +160,7 @@ struct Tuning {
     std::array<WeaponTuning, kWeaponCount> weapons;
     HealthTuning health;
     RobotTuning robots;
+    LockerTuning locker;
     HearingTuning hearing; // GadgetTuning.h
     GadgetTuning gadgets;
     Tuning();

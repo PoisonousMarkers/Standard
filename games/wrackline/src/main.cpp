@@ -1,19 +1,21 @@
 // WRACKLINE (working title): the movement and shooting test, on the Standard engine.
 //
 //   wrackline                   the menu, then the yard
-//   --area N                    straight into an area: 0 course, 1 water, 2 firing lane, 3 Drover pen, 4 arena, 5 Bulwark ground, 6 the models side by side
-//   --shot N                    a staged moment for screenshots, 1..22 (with --frames / --capture), 0 = the menu
+//   --area N                    straight into an area: 0 course, 1 water, 2 firing lane, 3 Drover pen, 4 arena, 5 Bulwark ground, 6 the models side by side, 7 the Locker's lane
+//   --shot N                    a staged moment for screenshots, 1..23 (with --frames / --capture), 0 = the menu
 //   --pass-02                   the robot models before Stage 03 (assets/models instead of assets/models/stage-03)
 //   --gadgets                   decoy bell, fog pot, limpet charge, things to break, and the rules for what machines hear
 //   --grey-player               boxes instead of the player's model
 //   --fit N [--outlines] [--steps N]  a robot, or the player with a gun, held in a pose (1 to 55), with what bullets hit drawn over it (FitScene.h)
 //   --reel <folder> [--old] [--side]  the same short run every time, every picture of it saved there (ReelScene.h, tools/reel.sh)
 //   --tide [--tide-creeks] [--measure]  the tide on a grey 900 m test ground, by itself (TideScene.h; also takes --shot and --selftest)
+//   --locker N [--steps N]      a picture of the Locker's fight, played by the real rules and then held (1 to 9, LockerScene.h)
 //   --size W H                  window size
 //   --panel                     start with the slider panel open (F1 opens it too)
 //   --selftest                  presses real keys on the real scene; exits 0 / 1
 // Plus the engine's own options (--frames, --capture, --hidden, --novsync ...).
 #include "FitScene.h"
+#include "LockerScene.h"
 #include "ReelScene.h"
 #include "SessionLog.h"
 #include "TideScene.h"
@@ -63,7 +65,7 @@ int main(int argc, char** argv) {
     [[maybe_unused]] bool openPanel = false;
     bool tide = false;
     wl::TideOptions tideOptions;
-    int fit = 0, fitSteps = 0;
+    int fit = 0, locker = 0, steps = 0;
     bool outlines = false;
     wl::FitScene::View view;
     std::string reel;
@@ -88,7 +90,8 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--area") && more) opt.area = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--shot") && more) opt.shot = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--fit") && more) fit = std::atoi(argv[++i]);
-        else if (!std::strcmp(a, "--steps") && more) fitSteps = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--locker") && more) locker = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--steps") && more) steps = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--outlines")) outlines = true;
         else if (!std::strcmp(a, "--no-shadows")) view.shadows = false;
         else if ((!std::strcmp(a, "--eye") || !std::strcmp(a, "--look")) && i + 3 < argc) {
@@ -110,12 +113,12 @@ int main(int argc, char** argv) {
     cfg.appName = opt.selftest ? "Wrackline-selftest" : "Wrackline";
 #if WL_TUNING_PANEL
     // Screenshots and the self-test show the shipped values, not the ones being tried out.
-    opt.panel = openPanel || (!opt.selftest && opt.shot < 0 && fit == 0 && reel.empty() && !tide);
+    opt.panel = openPanel || (!opt.selftest && opt.shot < 0 && fit == 0 && locker == 0 && reel.empty() && !tide);
     cfg.srgbSwapchain = false; // the panel draws straight to it
 #endif
     // session.log says when and why the game closed. Not for scripted runs.
     std::string logPath;
-    if (!opt.selftest && opt.shot < 0 && fit == 0 && reel.empty())
+    if (!opt.selftest && opt.shot < 0 && fit == 0 && locker == 0 && reel.empty())
         if (char* pref = SDL_GetPrefPath(cfg.orgName.c_str(), cfg.appName.c_str())) {
             logPath = std::string(pref) + "session.log";
             SDL_free(pref);
@@ -126,8 +129,9 @@ int main(int argc, char** argv) {
         tideOptions.selftest = opt.selftest;
         tideOptions.shot = opt.shot;
         if (tide) app.setScene(std::make_unique<wl::TideScene>(tideOptions));
-        else if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, fitSteps, opt.pass02, view));
+        else if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, steps, opt.pass02, view));
         else if (!reel.empty()) app.setScene(std::make_unique<wl::ReelScene>(reel, reelOld, reelSide));
+        else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
         else app.setScene(std::make_unique<wl::YardScene>(opt));
 #if WL_TUNING_PANEL
         if (opt.panel) app.attachLayer(makePanel(app, cfg, openPanel));
