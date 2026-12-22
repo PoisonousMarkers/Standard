@@ -47,6 +47,7 @@ endif()
 
 if(SD_BUILD_GAMES)
   add_subdirectory(games/hollow_orchard) # HOLLOW ORCHARD, the orchard sim
+  add_subdirectory(games/wrackline)      # WRACKLINE, the robot shooter: movement and shooting test
 endif()
 
 if(SD_BUILD_TESTS)

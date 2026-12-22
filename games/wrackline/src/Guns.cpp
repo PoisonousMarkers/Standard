@@ -1,0 +1,232 @@
+#include "Guns.h"
+#include <algorithm>
+
+namespace wl {
+
+namespace {
+constexpr float kMagazineOut = 0.4f; // share of the reload after which the old magazine is out
+}
+
+void GunRack::refill() {
+    for (int i = 0; i < kWeaponCount; ++i) m_guns[static_cast<size_t>(i)] = {m_t->weapons[static_cast<size_t>(i)].magazine, false, 0.0f};
+    m_reloading = false;
+    m_bloom = 0.0f;
+    m_cooldown = 0;
+}
+
+float GunRack::reloadTime() const {
+    const WeaponTuning& w = weapon();
+    const Gun& g = m_guns[static_cast<size_t>(m_current)];
+    if (w.shellByShell) return w.reload;
+    return g.ammo == 0 ? w.reloadEmpty : w.reload;
+}
+
+float GunRack::reloadProgress() const {
+    if (!m_reloading) return 1.0f;
+    return math::saturate(m_guns[static_cast<size_t>(m_current)].reloadDone / std::max(m_reloadLength, 0.01f));
+}
+
+float GunRack::swapProgress() const {
+    return m_swap > 0.0f ? 1.0f - m_swap / std::max(m_t->weapons[static_cast<size_t>(m_next)].swapTime, 0.01f) : 1.0f;
+}
+
+float GunRack::kick() const {
+    const float t = m_sinceShot / std::max(m_t->shooting.kickTime, 0.01f);
+    return t >= 1.0f ? 0.0f : (1.0f - t) * (1.0f - t);
+}
+
+void GunRack::stopReload() {
+    if (!m_reloading) return;
+    m_reloading = false;
+    Gun& g = gun();
+    // With the old magazine out the reload picks up from there; before that it starts over.
+    if (!g.magazineOut) g.reloadDone = 0.0f;
+    else g.reloadDone = m_reloadLength * kMagazineOut;
+}
+
+float GunRack::spread(const Stance& s) const {
+    const WeaponTuning& w = weapon();
+    const ShootingTuning& t = m_t->shooting;
+    const float moving = math::saturate(s.speed / std::max(s.jogSpeed, 0.1f));
+    float hip = w.hipSpread + m_bloom + t.moveSpreadHip * moving;
+    float aim = std::min(w.aimSpread + m_bloom, std::max(w.aimSpreadMax, w.aimSpread)) + t.moveSpreadAim * moving;
+    float out = math::lerp(hip, aim, m_aim);
+    if (s.airborne) out += t.airSpread;
+    if (s.crouched) out *= t.crouchSpread;
+    return out;
+}
+
+GunEvents GunRack::step(const PlayerInput& in, const Stance& stance, float dt) {
+    GunEvents ev;
+    ev.weapon = m_current;
+    m_sinceShot += dt;
+    if (m_cooldown > 0) --m_cooldown;
+
+    // --- Swapping ---
+    int wanted = in.selectWeapon;
+    if (wanted < 0 && in.cycleWeapon != 0)
+        wanted = ((m_swap > 0.0f ? m_next : m_current) + (in.cycleWeapon > 0 ? 1 : kWeaponCount - 1)) % kWeaponCount;
+    if (wanted >= 0 && wanted < kWeaponCount && wanted != (m_swap > 0.0f ? m_next : m_current)) {
+        stopReload();
+        m_next = wanted;
+        m_swap = std::max(m_t->weapons[static_cast<size_t>(wanted)].swapTime, 0.01f);
+        m_burst = 0;
+        ev.swapStarted = true;
+    }
+    if (m_swap > 0.0f) {
+        m_swap -= dt;
+        // The new gun is in the hands from halfway.
+        if (m_current != m_next && m_swap <= 0.5f * m_t->weapons[static_cast<size_t>(m_next)].swapTime) {
+            m_current = m_next;
+            m_bloom = 0.0f;
+            m_cooldown = 0;
+        }
+        if (m_swap <= 0.0f) {
+            m_swap = 0.0f;
+            ev.swapDone = true;
+        }
+    }
+    const WeaponTuning& w = weapon();
+    Gun& g = gun();
+    g.ammo = std::min(g.ammo, w.magazine);
+
+    // --- Aiming ---
+    const bool canAim = in.aim && m_swap <= 0.0f && !stance.gunLowered;
+    const float aimRate = dt / std::max(w.aimTime, 0.02f);
+    m_aim = canAim ? std::min(m_aim + aimRate, 1.0f) : std::max(m_aim - aimRate, 0.0f);
+
+    if (stance.gunLowered) stopReload();
+
+    // --- Firing ---
+    m_fireBuffer = in.firePressed ? 0.12f : std::max(m_fireBuffer - dt, 0.0f); // a press just before the gun is ready counts
+    const bool trigger = w.automatic ? (in.fireHeld || in.firePressed) : m_fireBuffer > 0.0f;
+    if (!in.fireHeld && m_cooldown == 0) m_burst = 0;
+    const bool ready = m_swap <= 0.0f && !stance.gunLowered && stance.sinceSprint >= m_t->shooting.sprintToFire - 1.0e-4f && m_cooldown == 0;
+    if (trigger && ready) {
+        if (g.ammo > 0 && !g.magazineOut && (!m_reloading || w.shellByShell)) {
+            stopReload();
+            --g.ammo;
+            m_cooldown = std::max(w.stepsBetweenShots, 1);
+            m_fireBuffer = 0.0f;
+            ev.fired = true;
+            ev.weapon = m_current;
+            ev.burstShot = m_burst++;
+            m_sinceShot = 0.0f;
+        } else if (!m_reloading) {
+            if (in.firePressed) ev.dryClick = g.ammo == 0;
+        }
+    }
+
+    // --- Reloading ---
+    const bool wantsReload = in.reloadPressed || g.ammo == 0 || g.magazineOut;
+    if (!m_reloading && !ev.fired && wantsReload && (g.ammo < w.magazine || g.magazineOut) && m_swap <= 0.0f && !stance.gunLowered) {
+        m_reloading = true;
+        m_reloadLength = reloadTime();
+        ev.reloadStarted = true;
+    }
+    if (m_reloading) {
+        g.reloadDone += dt;
+        if (w.shellByShell) {
+            if (g.reloadDone >= m_reloadLength) {
+                g.reloadDone = 0.0f;
+                g.ammo = std::min(g.ammo + 1, w.magazine);
+                ev.shellIn = true;
+                if (g.ammo >= w.magazine) {
+                    m_reloading = false;
+                    ev.reloadDone = true;
+                }
+            }
+        } else {
+            if (!g.magazineOut && g.reloadDone >= m_reloadLength * kMagazineOut) {
+                g.magazineOut = true;
+                g.ammo = 0;
+                ev.magazineOut = true;
+            }
+            if (g.reloadDone >= m_reloadLength) {
+                g = {w.magazine, false, 0.0f};
+                m_reloading = false;
+                ev.reloadDone = true;
+            }
+        }
+    }
+
+    // --- Spread ---
+    if (ev.fired) m_bloom = std::min(m_bloom + w.spreadPerShot, std::max(w.aimSpreadMax - w.aimSpread, 0.0f));
+    else if (m_cooldown == 0) m_bloom = std::max(m_bloom - m_t->shooting.spreadSettle * dt, 0.0f); // settles between bursts
+    return ev;
+}
+
+void Recoil::shot(const WeaponTuning& w, int burstShot, float random01) {
+    // The first four shots of an automatic always climb the same way, so a burst can be learned.
+    static constexpr float kPattern[] = {0.25f, -0.35f, 0.55f, 0.8f};
+    const float side = w.automatic && burstShot < 4 ? kPattern[std::max(burstShot, 0)] : random01 * 2.0f - 1.0f;
+    const vec2 kick(-side * w.recoilSide, w.recoilUp);
+    m_pending += kick;
+    m_return += kick;
+    m_since = 0.0f;
+    m_quiet = static_cast<float>(w.stepsBetweenShots) / 60.0f + 0.03f;
+}
+
+vec2 Recoil::update(const ShootingTuning& t, float lookPitch, bool triggerHeld, float dt) {
+    m_since += dt;
+    // Up over about three frames: sharp, but not a jump cut.
+    const vec2 now = m_pending * (1.0f - std::exp(-55.0f * dt));
+    m_pending -= now;
+    vec2 out = now;
+    if (lookPitch < 0.0f) m_return.y = std::max(m_return.y + lookPitch / std::max(t.recoilReturn, 0.01f), 0.0f);
+    const bool resting = m_since > m_quiet || (!triggerHeld && m_since > 0.06f);
+    if (resting) {
+        const vec2 back = m_return * (1.0f - std::exp(-3.0f * dt / std::max(t.recoilReturnTime, 0.02f))); // 95% within the time
+        m_return -= back;
+        out -= back * t.recoilReturn;
+    }
+    return out;
+}
+
+float damageAt(const WeaponTuning& w, float metres) {
+    const float span = std::max(w.falloffEnd - w.falloffStart, 0.01f);
+    return w.damage * math::lerp(1.0f, w.falloffDamage, math::saturate((metres - w.falloffStart) / span));
+}
+
+vec3 spreadDirection(const vec3& forward, float degrees, float a, float b) {
+    const vec3 f = glm::normalize(forward);
+    const vec3 side = glm::normalize(std::abs(f.y) < 0.99f ? glm::cross(f, math::kUp) : glm::cross(f, math::kRight));
+    const vec3 up = glm::cross(side, f);
+    const float r = std::tan(math::radians(degrees)) * a, angle = b * math::kTau;
+    return glm::normalize(f + (side * std::cos(angle) + up * std::sin(angle)) * r);
+}
+
+int Body::add(std::string name, PartKind kind, float health) {
+    parts.push_back({std::move(name), kind, health, health, false});
+    return static_cast<int>(parts.size()) - 1;
+}
+
+HitResult Body::hit(int index, float damage, float plateShare, const ShootingTuning& t) {
+    HitResult r;
+    if (dead() || index < 0 || index >= static_cast<int>(parts.size())) return r;
+    BodyPart& p = parts[static_cast<size_t>(index)];
+    r.kind = p.broken ? PartKind::Core : p.kind;
+    float toCore = damage;
+    if (r.kind == PartKind::Plate) {
+        r.partDamage = damage * plateShare;
+        p.health -= r.partDamage;
+        toCore = 0.0f;
+        if (p.health <= 1.0e-3f) p.broken = r.plateBroke = true;
+    } else if (r.kind == PartKind::Weak) {
+        toCore = damage * t.weakPoint;
+    } else if (r.kind == PartKind::Part) {
+        r.partDamage = damage;
+        p.health -= damage;
+        toCore = damage * t.partToCore;
+        if (p.health <= 1.0e-3f) p.broken = r.partBroke = true;
+    }
+    r.damage = std::min(toCore, core);
+    core -= toCore;
+    if (core <= 1.0e-3f) {
+        core = 0.0f;
+        r.killed = true;
+    }
+    return r;
+}
+
+} // namespace wl

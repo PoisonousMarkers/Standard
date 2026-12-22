@@ -1,0 +1,484 @@
+#include "PlayerMotor.h"
+#include <algorithm>
+
+namespace wl {
+
+namespace {
+constexpr float kRadius = 0.3f;
+constexpr float kGravity = 9.81f;
+constexpr float kSwimDepth = 1.2f;  // deeper than this you swim
+constexpr float kFloatDepth = 1.3f; // how far the feet hang under the surface
+
+vec3 flat(const vec3& v) { return {v.x, 0.0f, v.z}; }
+float smooth(float t) { return t * t * (3.0f - 2.0f * t); }
+
+CharacterSettings bodySettings(const MovementTuning& t, Entity e) {
+    CharacterSettings s;
+    s.radius = kRadius;
+    s.height = t.standHeight;
+    s.acceleration = t.acceleration;
+    s.airControl = t.airControl;
+    s.jumpSpeed = t.jumpSpeed;
+    s.layer = kLayerPlayer;
+    s.collidesWith = kLayerWorld | kLayerRobotHull;
+    s.entity = e;
+    return s;
+}
+} // namespace
+
+const char* moveStateName(MoveState s) {
+    switch (s) {
+    case MoveState::Ground: return "On foot";
+    case MoveState::Air: return "In the air";
+    case MoveState::Slide: return "Sliding";
+    case MoveState::Climb: return "Climbing";
+    case MoveState::Sidestep: return "Sidestep";
+    case MoveState::Swim: return "Swimming";
+    }
+    return "";
+}
+
+PlayerMotor::PlayerMotor(PhysicsWorld& physics, const vec3& feet, Entity entity, const MovementTuning& tuning)
+    : m_physics(&physics), m_t(&tuning), m_entity(entity), m_body(physics, feet, bodySettings(tuning, entity)) {
+    teleport(feet);
+}
+
+void PlayerMotor::teleport(const vec3& feet) {
+    m_body.setFeet(feet);
+    m_body.setVelocity(vec3(0.0f));
+    m_velocity = vec3(0.0f);
+    m_state = MoveState::Air;
+    m_peakY = m_supportY = feet.y;
+    m_stamina = m_t->staminaMax;
+    m_exhausted = m_sprinting = m_wantCrouch = false;
+    m_jumpBuffer = m_crouchBuffer = m_stepBuffer = 0.0f;
+    m_airTime = m_sinceGround = 0.0f;
+    stand();
+}
+
+float PlayerMotor::loadFactor() const {
+    const float kg = m_t->carried;
+    return kg <= 15.0f ? 1.0f : math::lerp(1.0f, 0.88f, math::saturate((kg - 15.0f) / 15.0f));
+}
+
+void PlayerMotor::applyTuning(float gravityScale) {
+    CharacterSettings s = bodySettings(*m_t, m_entity);
+    s.gravityScale = gravityScale;
+    m_body.setMovement(s);
+}
+
+void PlayerMotor::spend(float cost) {
+    if (cost <= 0.0f) return;
+    m_stamina = std::max(m_stamina - cost, 0.0f);
+    m_sinceStamina = 0.0f;
+    if (m_stamina <= 0.0f) m_exhausted = true;
+}
+
+void PlayerMotor::stand() {
+    if (m_body.setHeight(m_t->standHeight)) m_crouched = false;
+}
+
+void PlayerMotor::crouch() {
+    m_body.setHeight(m_t->crouchHeight);
+    m_crouched = true;
+}
+
+bool PlayerMotor::roomAt(const vec3& feet, float height) const {
+    // A box a little slimmer than the body, lifted off the surface it stands on.
+    const float lift = 0.08f, r = kRadius * 0.75f;
+    const vec3 half(r, 0.5f * (height - lift) - 0.02f, r);
+    return m_physics->overlapBox(feet + vec3(0.0f, lift + half.y, 0.0f), half, quat(1, 0, 0, 0), kLayerWorld, false).empty();
+}
+
+PlayerMotor::Ledge PlayerMotor::findLedge(const vec3& dir) const {
+    Ledge best;
+    const vec3 feet = m_body.feet();
+    const bool air = m_state == MoveState::Air || m_state == MoveState::Swim;
+    const float low = air ? 0.12f : m_t->mantleMin - 0.04f; // in the air a ledge can be at any height
+    const float high = m_t->mantleMax + 0.03f;
+    // Something has to be in the way: probe forward at a few heights.
+    float wall = 1.0e9f;
+    vec3 wallNormal(0.0f);
+    for (float h = low + 0.02f; h <= high; h += 0.18f) {
+        const RayHit hit = m_physics->raycast(Ray{feet + vec3(0.0f, h, 0.0f), dir}, kRadius + 0.42f, kLayerWorld);
+        if (hit && hit.distance > 0.0f && hit.distance < wall && std::abs(hit.normal.y) < 0.35f) {
+            wall = hit.distance;
+            wallNormal = hit.normal;
+        }
+    }
+    if (wall > 1.0e8f || glm::dot(dir, -wallNormal) < 0.55f) return best; // nothing, or only brushing past it
+    // Look down onto the top, a little way in from the face. A ray that starts inside the wall
+    // reports distance 0, so walls that are too tall fall out here.
+    for (const float in : {0.06f, 0.25f}) {
+        const vec3 over = feet + dir * (wall + in) + vec3(0.0f, high + 0.02f, 0.0f);
+        const RayHit top = m_physics->raycast(Ray{over, vec3(0.0f, -1.0f, 0.0f)}, high - low + 0.04f, kLayerWorld);
+        if (!top || top.distance <= 0.0f || top.normal.y < 0.7f) continue;
+        const float height = top.point.y - feet.y;
+        // A jump doesn't make a wall climbable: measured from the ground you left, too.
+        if (height < low || height > high || top.point.y - m_supportY > high) continue;
+        const vec3 stand(feet.x + dir.x * (wall + kRadius * 0.9f), top.point.y + 0.02f, feet.z + dir.z * (wall + kRadius * 0.9f));
+        const bool standing = roomAt(stand, m_t->standHeight);
+        if (!standing && !roomAt(stand, m_t->crouchHeight)) continue;
+        // Nothing over the head on the way up.
+        const float bodyTop = m_crouched || !standing ? m_t->crouchHeight : m_t->standHeight;
+        const vec3 head = feet + vec3(0.0f, bodyTop - 0.25f, 0.0f);
+        if (m_physics->sphereCast(head, kRadius * 0.7f, vec3(0.0f, 1.0f, 0.0f), std::max(height, 0.01f), kLayerWorld)) continue;
+        best = {true, stand, height, !standing};
+        return best;
+    }
+    return best;
+}
+
+void PlayerMotor::startClimb(const Ledge& ledge, MotorEvents& ev) {
+    m_state = MoveState::Climb;
+    m_climbHigh = ledge.height > m_t->mantleLowMax + 0.02f;
+    m_climbDuration = std::max(m_climbHigh ? m_t->mantleHighTime : m_t->mantleLowTime, 0.05f);
+    m_climbTime = 0.0f;
+    m_climbFrom = m_body.feet();
+    m_climbTo = ledge.top;
+    m_climbDir = glm::normalize(flat(ledge.top - m_climbFrom) + vec3(0.0f, 0.0f, 1.0e-5f));
+    m_climbExitSpeed = m_climbHigh ? 0.0f : horizontalSpeed() * m_t->mantleKeepSpeed;
+    m_climbCrouch = ledge.crouchOnly;
+    m_sprinting = false;
+    m_jumpBuffer = 0.0f;
+    crouch(); // tuck the legs: a shorter body on the way over
+    if (m_climbHigh) spend(m_t->mantleHighCost);
+    ev.climbStarted = true;
+    ev.noise = std::max(ev.noise, m_climbHigh ? m_t->noiseMantleHigh : m_t->noiseMantleLow);
+}
+
+void PlayerMotor::stepClimb(float dt, MotorEvents& ev) {
+    (void)ev;
+    m_climbTime += dt;
+    const float t = math::saturate(m_climbTime / m_climbDuration);
+    // Up first, then over the edge.
+    const float up = smooth(math::saturate(t / 0.72f));
+    const float over = smooth(math::saturate((t - 0.45f) / 0.55f));
+    vec3 p(math::lerp(m_climbFrom.x, m_climbTo.x, over), math::lerp(m_climbFrom.y, m_climbTo.y, up),
+           math::lerp(m_climbFrom.z, m_climbTo.z, over));
+    m_velocity = (p - m_body.feet()) / dt;
+    m_body.moveFeet(p);
+    if (t < 1.0f) return;
+    m_velocity = m_climbDir * m_climbExitSpeed;
+    m_body.setVelocity(m_velocity);
+    m_state = MoveState::Ground;
+    m_supportY = m_peakY = p.y;
+    m_sinceGround = m_airTime = 0.0f;
+    m_wantCrouch = m_climbCrouch;
+}
+
+void PlayerMotor::jump(MotorEvents& ev) {
+    // Half a step of gravity on top, so the height is the design's v*v / 2g at 60 steps a second.
+    vec3 v = m_velocity;
+    v.y = m_t->jumpSpeed + 0.5f * kGravity / 60.0f;
+    m_body.setVelocity(v);
+    m_velocity = v;
+    m_state = MoveState::Air;
+    m_peakY = m_body.feet().y;
+    m_airTime = 0.0f;
+    m_sinceGround = 1.0f; // no second jump out of the late-jump window
+    m_jumpBuffer = 0.0f;
+    spend(m_t->jumpCost);
+    ev.jumped = true;
+    ev.noise = std::max(ev.noise, m_t->noiseJump);
+}
+
+void PlayerMotor::land(MotorEvents& ev) {
+    // The controller reports the ground a little before the feet reach it: measure to the ground.
+    float groundY = m_body.feet().y;
+    if (const RayHit g = m_physics->raycast(Ray{m_body.feet() + vec3(0.0f, 0.3f, 0.0f), vec3(0, -1, 0)}, 0.8f, kLayerWorld))
+        groundY = std::min(groundY, g.point.y);
+    const float fell = m_peakY - groundY;
+    ev.landed = m_airTime > 0.12f;
+    ev.landSpeed = std::sqrt(std::max(2.0f * kGravity * fell, 0.0f));
+    if (fell > m_t->fallSafe) {
+        ev.fallDamage = (fell - m_t->fallSafe) * m_t->fallDamage;
+        if (m_waterDepth >= 1.5f) ev.fallDamage *= 0.5f;
+    }
+    if (ev.landed) ev.noise = std::max(ev.noise, m_t->noiseJump * math::clamp(ev.landSpeed / 5.0f, 0.4f, 2.0f));
+}
+
+void PlayerMotor::stepSlide(const PlayerInput& in, const vec3& wish, float dt, MotorEvents& ev) {
+    (void)in;
+    const vec3 n = m_body.groundNormal();
+    // Slope along the slide: positive is downhill.
+    const float downhill = n.y > 0.2f ? math::degrees(std::atan2(glm::dot(flat(n), m_slideDir), n.y)) : 0.0f;
+    float slowing = (m_t->slideSpeed - m_t->slideEndSpeed) / std::max(m_t->slideTime, 0.05f);
+    if (downhill >= m_t->slideKeepSlope) slowing = -kGravity * std::sin(math::radians(downhill)) * 0.35f; // picks up again
+    else if (downhill < -2.0f) slowing *= 1.0f - downhill / 8.0f;
+    m_slideSpeed = std::min(m_slideSpeed - slowing * dt, std::max(m_t->slideSpeed * 1.15f, m_t->slideSpeed));
+    // Steering turns the slide, it doesn't push it.
+    if (glm::length(wish) > 0.2f) {
+        const vec3 w = glm::normalize(wish);
+        const float angle = std::atan2(m_slideDir.z * w.x - m_slideDir.x * w.z, glm::dot(m_slideDir, w));
+        const float turn = math::clamp(angle, -math::radians(m_t->slideSteer) * dt, math::radians(m_t->slideSteer) * dt);
+        m_slideDir = glm::normalize(glm::angleAxis(turn, math::kUp) * m_slideDir);
+    }
+    const float before = m_slideSpeed;
+    const vec3 v = m_slideDir * m_slideSpeed;
+    m_body.setVelocity(vec3(v.x, m_body.velocity().y, v.z));
+    m_body.fixedUpdate(v, false, dt);
+    const vec3 moved = (m_body.feet() - m_body.interpolatedFeet(0.0f)) / dt;
+    m_velocity = moved;
+    if (glm::length(flat(moved)) < before * 0.5f) m_slideSpeed = 0.0f; // ran into something
+    m_unsupported = m_body.onGround() ? 0.0f : m_unsupported + dt;
+    ev.noise = std::max(ev.noise, m_t->noiseSlide);
+    if (m_unsupported > 0.1f) {
+        m_state = MoveState::Air;
+        m_peakY = m_body.feet().y;
+        m_airTime = 0.0f;
+        m_sinceGround = 0.0f;
+        m_body.setVelocity(vec3(v.x, m_body.velocity().y, v.z));
+    } else if (m_slideSpeed <= m_t->slideEndSpeed) {
+        m_state = MoveState::Ground;
+    }
+}
+
+void PlayerMotor::stepSwim(const vec3& wish, const Footing& footing, float dt, MotorEvents& ev) {
+    applyTuning(0.0f);
+    const float over = std::max(m_t->carried - 15.0f, 0.0f);
+    const float speed = std::max(m_t->swimSpeed - 0.2f * over / 10.0f, 0.4f);
+    const vec3 target = wish * speed;
+    // Hang at the surface, higher where the floor comes up so the feet find it.
+    const vec3 feet = m_body.feet();
+    float depth = kFloatDepth;
+    const vec3 ahead = glm::length(wish) > 0.1f ? glm::normalize(wish) * 0.45f : vec3(0.0f);
+    for (const vec3& p : {feet, feet + ahead}) {
+        const vec3 from(p.x, footing.waterSurface + 0.1f, p.z);
+        if (const RayHit floor = m_physics->raycast(Ray{from, vec3(0, -1, 0)}, 2.0f, kLayerWorld))
+            depth = std::min(depth, std::max(floor.distance - 0.1f - 0.03f, 0.2f));
+    }
+    const float rise = math::clamp((footing.waterSurface - depth - feet.y) * 5.0f, -2.0f, 2.0f);
+    vec3 v = m_body.velocity();
+    v.y = math::damp(v.y, rise, 8.0f, dt);
+    const vec3 h = math::damp(flat(v), target, 4.0f, dt);
+    m_body.setVelocity({h.x, v.y, h.z});
+    m_body.fixedUpdate(h, false, dt);
+    m_velocity = m_body.velocity();
+    if (glm::length(wish) > 0.1f) ev.noise = std::max(ev.noise, m_t->noiseSwim);
+    m_strideDistance += horizontalSpeed() * dt;
+    if (m_strideDistance > 1.4f) {
+        m_strideDistance = 0.0f;
+        ev.stroke = true;
+    }
+    m_peakY = m_supportY = std::max(m_body.feet().y, footing.waterSurface - 0.6f); // climb out measured from the surface
+}
+
+float PlayerMotor::walkNoise(float aimBlend) const {
+    if (m_silt) return m_t->noiseSilt;
+    if (m_waterDepth > 0.3f) return m_t->noiseWade;
+    float n = m_sprinting ? m_t->noiseSprint : m_crouched ? m_t->noiseCrouch : aimBlend > 0.5f ? m_t->noiseAim : m_t->noiseJog;
+    if (m_waterDepth > 0.02f) n += m_t->noiseSplash;
+    return n;
+}
+
+MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, float aimBlend, bool firing, float dt) {
+    MotorEvents ev;
+    applyTuning();
+    const vec3 feetBefore = m_body.feet();
+    m_silt = footing.silt;
+    m_waterDepth = std::max(footing.waterSurface - feetBefore.y, 0.0f);
+    m_prevCrouchBlend = m_crouchBlend;
+
+    // Remembered presses.
+    auto remember = [&](float& timer, bool pressed) { timer = pressed ? m_t->bufferTime + dt * 0.5f : std::max(timer - dt, 0.0f); };
+    remember(m_jumpBuffer, in.jumpPressed);
+    remember(m_crouchBuffer, in.crouchPressed);
+    remember(m_stepBuffer, in.sidestepPressed);
+
+    const float wishLength = std::min(glm::length(in.move), 1.0f);
+    const vec2 move = wishLength > 1.0e-3f ? glm::normalize(in.move) * wishLength : vec2(0.0f);
+    const vec3 wish = yawRight(in.yaw) * move.x + yawForward(in.yaw) * move.y;
+    const vec3 wishDir = wishLength > 1.0e-3f ? glm::normalize(wish) : vec3(0.0f);
+
+    const bool heavy = m_t->carried > 30.0f, tooHeavy = m_t->carried > 45.0f;
+    const bool shallow = m_waterDepth <= 0.3f;
+
+    if (m_state == MoveState::Climb) {
+        stepClimb(dt, ev);
+    } else if (m_state == MoveState::Swim) {
+        if (m_waterDepth < kSwimDepth - 0.05f && m_body.onGround()) {
+            m_state = MoveState::Ground;
+        } else {
+            if ((in.jumpHeld || in.jumpPressed) && wishLength > 0.3f)
+                if (const Ledge ledge = findLedge(wishDir); ledge.found) startClimb(ledge, ev);
+            if (m_state == MoveState::Swim) stepSwim(wish, footing, dt, ev);
+        }
+    }
+
+    const bool walking = m_state == MoveState::Ground || m_state == MoveState::Air || m_state == MoveState::Slide ||
+                         m_state == MoveState::Sidestep;
+    if (walking && m_waterDepth > kSwimDepth + 0.02f) {
+        if (m_state == MoveState::Air) land(ev);
+        m_state = MoveState::Swim;
+        m_sprinting = false;
+        m_wantCrouch = false;
+        stand();
+        ev.landed = ev.landed || feetBefore.y < m_supportY - 0.3f;
+        stepSwim(wish, footing, dt, ev);
+    } else if (walking) {
+        // --- Sprint ---
+        const float facing = wishLength > 0.1f ? glm::degrees(std::acos(math::clamp(move.y / std::max(glm::length(move), 1e-4f), -1.0f, 1.0f))) : 180.0f;
+        const bool maySprint = in.sprint && facing <= m_t->sprintCone && wishLength > 0.5f && !firing && aimBlend <= 0.0f && !in.aim &&
+                               !m_exhausted && !tooHeavy && shallow && !m_silt && m_state != MoveState::Sidestep;
+        if (m_state == MoveState::Ground) {
+            if (maySprint && m_wantCrouch && !in.crouchPressed && m_crouchBuffer <= 0.0f) m_wantCrouch = false; // sprinting gets you up
+            m_sprinting = maySprint && (!m_crouched || roomAt(feetBefore, m_t->standHeight));
+        } else if (m_state == MoveState::Air) {
+            m_sprinting = m_sprinting && maySprint;
+        } else {
+            m_sprinting = false;
+        }
+
+        // --- Crouch, or slide out of a sprint ---
+        if (m_crouchBuffer > 0.0f && m_state != MoveState::Air) {
+            const bool fast = m_sprinting || (horizontalSpeed() > m_t->jogSpeed + 0.8f && m_state == MoveState::Ground);
+            if (m_state == MoveState::Slide) {
+                m_state = MoveState::Ground; // a second press stands up
+                m_wantCrouch = false;
+            } else if (fast && m_state == MoveState::Ground && !heavy && shallow && !m_silt && !m_exhausted && wishLength > 0.1f) {
+                m_state = MoveState::Slide;
+                m_slideDir = glm::normalize(flat(m_velocity) + wishDir * 0.01f);
+                m_slideSpeed = std::max(m_t->slideSpeed, horizontalSpeed());
+                m_unsupported = 0.0f;
+                m_wantCrouch = true;
+                m_sprinting = false;
+                spend(m_t->slideCost);
+                ev.slideStarted = true;
+            } else if (m_state == MoveState::Ground) {
+                m_wantCrouch = !m_wantCrouch;
+            }
+            m_crouchBuffer = 0.0f;
+        }
+
+        // --- Sidestep ---
+        const float freeOfWater = 0.7f;
+        if (m_stepBuffer > 0.0f && (m_state == MoveState::Ground || m_state == MoveState::Slide) && !m_exhausted &&
+            m_waterDepth <= freeOfWater && !tooHeavy) {
+            m_state = MoveState::Sidestep;
+            m_stepDir = wishLength > 0.1f ? wishDir : -yawForward(in.yaw);
+            m_stepTime = 0.0f;
+            m_stepBuffer = 0.0f;
+            m_sprinting = false;
+            m_wantCrouch = false;
+            spend(m_t->sidestepCost);
+            ev.sidestepped = true;
+            ev.noise = std::max(ev.noise, m_t->noiseSidestep);
+        }
+
+        // --- Climb and jump ---
+        const bool wantsUp = m_jumpBuffer > 0.0f || (m_state == MoveState::Air && in.jumpHeld);
+        if (wantsUp && wishLength > 0.3f && m_state != MoveState::Sidestep) {
+            if (const Ledge ledge = findLedge(wishDir); ledge.found && !(m_exhausted && ledge.height > m_t->mantleLowMax)) startClimb(ledge, ev);
+        }
+        if (m_state != MoveState::Climb && m_jumpBuffer > 0.0f && !tooHeavy) {
+            const bool onFeet = m_state == MoveState::Ground || m_state == MoveState::Slide;
+            const bool late = m_state == MoveState::Air && m_sinceGround <= m_t->coyoteTime + dt * 0.5f;
+            if ((onFeet || late) && (!m_crouched || roomAt(feetBefore, m_t->standHeight))) {
+                m_wantCrouch = false;
+                jump(ev);
+            }
+        }
+
+        // --- Move ---
+        if (m_state == MoveState::Climb) {
+            stepClimb(dt, ev);
+        } else if (m_state == MoveState::Slide) {
+            crouch();
+            stepSlide(in, wish, dt, ev);
+            if (m_state == MoveState::Ground) m_wantCrouch = !in.sprint; // still holding sprint: up and running
+        } else {
+            if (m_state == MoveState::Sidestep) {
+                stand();
+                // Quick start, easing off to a jog.
+                auto at = [](float t) { return 1.35f * t - 0.35f * t * t; };
+                const float duration = std::max(m_t->sidestepTime, 0.05f);
+                const float t0 = math::saturate(m_stepTime / duration), t1 = math::saturate((m_stepTime + dt) / duration);
+                const vec3 v = m_stepDir * (m_t->sidestepDistance * (at(t1) - at(t0)) / dt);
+                m_stepTime += dt;
+                m_body.setVelocity(vec3(v.x, m_body.velocity().y, v.z));
+                m_body.fixedUpdate(v, false, dt);
+                if (m_stepTime >= duration - 1.0e-4f) {
+                    m_state = MoveState::Ground;
+                    const vec3 keep = m_stepDir * m_t->jogSpeed * (glm::dot(wishDir, m_stepDir) > 0.3f ? 1.0f : 0.4f);
+                    m_body.setVelocity(vec3(keep.x, m_body.velocity().y, keep.z));
+                }
+            } else {
+                if (m_wantCrouch) crouch();
+                else if (m_crouched) stand();
+                // Wanted speed: backwards is slower, blended in as you turn away.
+                float speed = m_t->jogSpeed;
+                if (m_sprinting) speed = heavy ? std::min(m_t->sprintSpeed, 5.4f) : m_t->sprintSpeed;
+                else if (m_crouched) speed = m_t->crouchSpeed;
+                else {
+                    if (move.y < 0.0f) speed = math::lerp(m_t->jogSpeed, m_t->backSpeed, -move.y / std::max(wishLength, 1e-4f));
+                    speed = math::lerp(speed, std::min(speed, m_t->aimSpeed), aimBlend);
+                }
+                speed *= loadFactor();
+                if (m_silt) speed *= m_t->siltSpeed;
+                else if (m_waterDepth > 0.7f) speed *= m_t->deepWadeSpeed;
+                else if (m_waterDepth > 0.3f) speed *= m_t->wadeSpeed;
+                vec3 target = wish * speed;
+                if (m_state == MoveState::Air) {
+                    // Speed carries through the air: steering bends it, letting go keeps it.
+                    const vec3 now = flat(m_body.velocity());
+                    if (wishLength < 0.1f) target = now;
+                    else target = wishDir * std::max(speed * wishLength, glm::dot(now, wishDir));
+                }
+                m_body.fixedUpdate(target, false, dt);
+            }
+            m_velocity = m_body.velocity();
+            if (m_body.onGround() && !ev.jumped) {
+                if (m_state == MoveState::Air) {
+                    m_state = MoveState::Ground;
+                    land(ev);
+                    m_peakY = m_body.feet().y;
+                }
+                m_velocity.y = 0.0f;
+                m_supportY = m_body.feet().y;
+                // Rolling over an edge counts from the top of it: the peak lags behind on the way down.
+                m_peakY = std::max(m_supportY, m_peakY - 3.0f * dt);
+                m_sinceGround = m_airTime = 0.0f;
+            } else if (m_state == MoveState::Ground) {
+                m_state = MoveState::Air;
+                m_airTime = 0.0f;
+            }
+        }
+        if (m_state == MoveState::Air) {
+            m_peakY = std::max(m_peakY, m_body.feet().y);
+            m_airTime += dt;
+            m_sinceGround += dt;
+        }
+    }
+
+    if (m_sprinting && m_state == MoveState::Ground) spend(m_t->sprintCost * dt);
+    m_sinceSprint = m_sprinting ? 0.0f : m_sinceSprint + dt;
+
+    // Stamina.
+    m_stamina = std::min(m_stamina, m_t->staminaMax);
+    m_sinceStamina += dt;
+    if (m_sinceStamina > m_t->staminaDelay) m_stamina = std::min(m_stamina + m_t->staminaRefill * dt, m_t->staminaMax);
+    if (m_exhausted && m_stamina >= std::min(m_t->staminaUnblock, m_t->staminaMax)) m_exhausted = false;
+
+    // Visual height of the body.
+    const float to = m_crouched && m_state != MoveState::Climb ? 1.0f : m_crouched ? 0.6f : 0.0f;
+    const float rate = dt / std::max(m_t->crouchTime, 0.01f);
+    m_crouchBlend = m_crouchBlend < to ? std::min(m_crouchBlend + rate, to) : std::max(m_crouchBlend - rate, to);
+
+    // Footsteps.
+    if (m_state == MoveState::Ground && horizontalSpeed() > 0.4f) {
+        const float speed = horizontalSpeed();
+        const float strideLength = 0.55f + 0.18f * speed; // metres a step: longer when faster
+        m_strideDistance += speed * dt;
+        m_stride += math::kPi * speed * dt / strideLength;
+        if (m_stride > math::kTau) m_stride -= math::kTau;
+        if (m_strideDistance >= strideLength) {
+            m_strideDistance = 0.0f;
+            ev.footstep = true;
+            ev.noise = std::max(ev.noise, walkNoise(aimBlend));
+        }
+    }
+    return ev;
+}
+
+} // namespace wl

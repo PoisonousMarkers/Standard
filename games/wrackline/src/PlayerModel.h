@@ -1,0 +1,36 @@
+#pragma once
+// The grey-box player: a jointed figure of boxes and three box guns, posed in code from what
+// the body and the gun are doing. Rigged models replace it later.
+#include "Camera.h"
+#include "Yard.h"
+
+namespace wl {
+
+struct PlayerPose {
+    vec3 feet{0.0f}, velocity{0.0f}; // interpolated for the frame
+    float yaw = 0.0f, pitch = 0.0f;  // where the player looks
+    MoveState state = MoveState::Ground;
+    bool sprinting = false, gunLowered = false, alive = true;
+    float crouch = 0.0f, aim = 0.0f, stride = 0.0f, climb = 0.0f; // stride in radians, the rest 0..1
+    float reload = 1.0f, swap = 1.0f, kick = 0.0f;                // progress; 1 = not doing it
+    int weapon = 0, nextWeapon = 0;
+    float side = 1.0f;               // shoulder, -1..1
+    vec3 slideDirection{0.0f, 0.0f, -1.0f};
+    float cameraDistance = 2.6f, fadeDistance = 0.6f;
+    GunLine gun;                     // where the gun must be when it is ready to fire
+};
+
+class PlayerModel {
+public:
+    void build(World& world, const Art& art);
+    void pose(const PlayerPose& p, float dt); // every drawn frame
+    void setVisible(bool visible);
+    vec3 muzzle() const { return m_muzzle; }
+
+private:
+    struct Impl;
+    std::shared_ptr<Impl> m;
+    vec3 m_muzzle{0.0f};
+};
+
+} // namespace wl

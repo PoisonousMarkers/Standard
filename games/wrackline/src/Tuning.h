@@ -1,0 +1,140 @@
+#pragma once
+// Every number that decides how the test feels, in plain structs described with the engine's
+// reflection. The same description loads and saves them (assets/data/*.json, reloaded while
+// the game runs) and draws the sliders of the live panel. The defaults here are the values on
+// the "Build first" boards of the design document.
+#include <Standard.h>
+#include <array>
+#include <string>
+
+namespace wl {
+
+using namespace sd;
+
+struct MovementTuning {
+    // Speeds, m/s
+    float jogSpeed = 4.4f, backSpeed = 3.6f, sprintSpeed = 6.6f, aimSpeed = 2.4f, crouchSpeed = 2.0f;
+    float sprintCone = 50.0f;      // degrees either side of the look direction
+    float acceleration = 12.0f;    // sharpness on the ground
+    float airControl = 0.25f;      // share of it in the air
+    // Body
+    float standHeight = 1.8f, crouchHeight = 1.2f, crouchTime = 0.18f;
+    // Jump
+    float jumpSpeed = 5.0f, coyoteTime = 0.10f, bufferTime = 0.12f;
+    // Slide
+    float slideSpeed = 8.0f, slideEndSpeed = 3.0f, slideTime = 0.9f;
+    float slideKeepSlope = 8.0f;   // degrees downhill that keep it going
+    float slideSteer = 70.0f;      // degrees a second
+    // Climbing
+    float mantleMin = 0.5f, mantleLowMax = 1.2f, mantleMax = 2.2f;
+    float mantleLowTime = 0.45f, mantleHighTime = 0.95f, mantleKeepSpeed = 0.7f;
+    // Sidestep
+    float sidestepDistance = 3.0f, sidestepTime = 0.35f;
+    // Stamina
+    float staminaMax = 100.0f, staminaRefill = 20.0f, staminaDelay = 0.8f, staminaUnblock = 20.0f;
+    float sprintCost = 10.0f, slideCost = 12.0f, jumpCost = 8.0f, mantleHighCost = 10.0f, sidestepCost = 25.0f;
+    // Falling
+    float fallSafe = 4.0f, fallDamage = 12.0f;
+    // Load, water and silt
+    float carried = 8.0f;          // kg
+    float wadeSpeed = 0.75f, deepWadeSpeed = 0.5f, swimSpeed = 1.8f, siltSpeed = 0.7f;
+    // Heard from, metres
+    float noiseJog = 18, noiseSprint = 30, noiseAim = 8, noiseCrouch = 4, noiseSlide = 22, noiseJump = 18;
+    float noiseMantleLow = 10, noiseMantleHigh = 14, noiseSidestep = 20;
+    float noiseSplash = 6, noiseWade = 28, noiseSwim = 12, noiseSilt = 8;
+};
+
+struct CameraTuning {
+    float distance = 2.6f, aimDistance = 1.3f;
+    float shoulder = 0.45f, aimShoulder = 0.38f, shoulderTime = 0.18f;
+    float pivotHeight = 1.55f, crouchPivot = 0.95f;
+    float fov = 55.0f, aimFov = 40.0f, sprintFov = 5.0f;
+    float pitchMin = -70.0f, pitchMax = 75.0f;
+    float sweepRadius = 0.2f, returnTime = 0.25f, fadeDistance = 0.6f;
+    float stepSmoothing = 16.0f;   // how fast the view follows a stair
+    float landDip = 0.06f;         // metres the view drops on a 5 m/s landing
+};
+
+struct ControlSettings {
+    float sensitivity = 1.0f, aimSensitivity = 0.75f, stickSpeed = 180.0f;
+    bool invertY = false, sprintToggle = false, crouchHold = false, aimToggle = false, shake = true;
+    float volume = 0.8f;
+};
+
+struct WeaponTuning {
+    float damage = 18.0f;          // per pellet
+    int pellets = 1;
+    int stepsBetweenShots = 7;     // fixed steps of 1/60 s
+    bool automatic = true;
+    int magazine = 28;
+    float reload = 2.2f, reloadEmpty = 2.7f;
+    bool shellByShell = false;     // reload is then the time per shell
+    float bulletSpeed = 420.0f, bulletDrop = 1.0f; // m/s, share of gravity
+    float falloffStart = 40.0f, falloffEnd = 80.0f, falloffDamage = 0.7f;
+    float plateDamage = 0.6f;      // share of the damage a plate takes
+    float aimTime = 0.22f;
+    float hipSpread = 2.4f, aimSpread = 0.15f, spreadPerShot = 0.22f, aimSpreadMax = 1.6f; // degrees
+    float recoilUp = 0.55f, recoilSide = 0.25f; // degrees
+    float noise = 180.0f;          // metres
+    float swapTime = 0.45f;
+    friend bool operator==(const WeaponTuning&, const WeaponTuning&) = default;
+};
+
+struct ShootingTuning {
+    float weakPoint = 2.5f, partToCore = 0.5f;
+    float recoilReturn = 0.6f, recoilReturnTime = 0.25f;
+    float moveSpreadHip = 0.8f, moveSpreadAim = 0.3f, airSpread = 3.0f, crouchSpread = 0.75f;
+    float spreadSettle = 6.0f;     // degrees a second
+    float sprintToFire = 0.20f;
+    float kick = 0.04f, kickTime = 0.12f;
+};
+
+struct RobotTuning {
+    // Drover
+    float droverPatrol = 1.6f, droverFight = 3.4f, droverNear = 12.0f, droverFar = 25.0f;
+    float droverSightRange = 45.0f, droverSightCone = 90.0f, noticeNear = 0.4f, noticeFar = 2.5f;
+    int burstShots = 4;
+    float burstDamage = 9.0f, burstEvery = 1.6f, burstWarning = 0.6f, aimLag = 0.25f, robotBulletSpeed = 90.0f;
+    float aimLead = 0.0f;          // 0 aims where you were; 1 also adds the way you were moving
+    float robotSpread = 0.6f;      // degrees
+    float curiousTime = 8.0f, loseSightTime = 6.0f, searchTime = 20.0f;
+    float chargeSpeed = 4.6f, chargeDamage = 30.0f;
+    float droverCore = 240, chestPlate = 90, shoulderPlate = 60, thighPlate = 60, gunArm = 110, knee = 130;
+    float kneeSpeed = 0.4f;
+    // Lark
+    float larkCore = 45, larkFan = 30, larkCircle = 3.0f, larkCall = 80.0f, larkLow = 6.0f, larkHigh = 9.0f;
+    // Picker
+    float pickerCore = 60, pickerLeg = 25, pickerRun = 6.0f, pickerSees = 14.0f;
+    // Player in the test yard
+    float playerHealth = 100.0f, healDelay = 6.0f, healRate = 25.0f;
+};
+
+enum WeaponId { kHalyard = 0, kScupper = 1, kBodkin = 2, kWeaponCount = 3 };
+const char* weaponName(int id);
+
+struct Tuning {
+    MovementTuning move;
+    CameraTuning camera;
+    ControlSettings controls;
+    ShootingTuning shooting;
+    std::array<WeaponTuning, kWeaponCount> weapons;
+    RobotTuning robots;
+    Tuning();
+};
+
+// One named group of values: what the JSON files and the live panel are made of.
+struct TuningSection {
+    const char* file;  // "movement", "weapons" or "robots"
+    std::string name;  // key in the file, title in the panel
+    const ComponentInfo* info;
+    void* data;
+};
+std::vector<TuningSection> tuningSections(Tuning& t);
+
+// Reads assets/data/{movement,weapons,robots}.json over `t`. Missing files and keys keep
+// their value; a broken file is reported and skipped. False if any file was broken.
+bool loadTuning(Tuning& t);
+bool parseTuning(Tuning& t, const std::string& file, const std::string& text, std::string* error = nullptr);
+std::string writeTuning(Tuning& t, const std::string& file);
+
+} // namespace wl

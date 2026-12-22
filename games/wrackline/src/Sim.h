@@ -1,0 +1,113 @@
+#pragma once
+// The test itself, without a screen: player, guns, bullets, robots, noise and the rules of the
+// five areas. The scene feeds it input and draws what it reports; tests run it alone.
+#include "Camera.h"
+#include "Robots.h"
+#include <memory>
+
+namespace wl {
+
+struct Bullet {
+    vec3 position{0.0f}, previous{0.0f}, velocity{0.0f};
+    vec3 origin{0.0f};
+    float travelled = 0.0f, gravity = 9.81f, life = 0.0f;
+    int weapon = 0;
+    bool robot = false;  // fired at the player
+    float damage = 0.0f; // robots only; the player's comes from the weapon
+};
+
+enum class Mark { None, Hit, Plate, PlateBreak, Weak, PartBreak, Kill };
+struct RangeBoard {
+    float damage = 0.0f;       // dealt since the first hit of this target
+    float timeToKill = 0.0f;   // of the last target downed
+    float distance = 0.0f;     // of the last hit
+    int shots = 0, hits = 0;   // trigger pulls and those that touched something
+    std::string part;          // last part hit
+};
+
+class Sim {
+public:
+    Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tuning, const Art& art, u32 seed = 1);
+    ~Sim();
+
+    void start(Area area);     // put the player at an area's start and reset everything in it
+    void restart() { start(m_area); }
+
+    // Every frame, before the steps: turns the view (degrees, mouse or stick) and applies recoil.
+    void look(vec2 degrees, bool triggerHeld, float dt);
+    void swapShoulder() { m_camera.swapShoulder(); }
+    void step(PlayerInput in, float dt); // yaw and pitch are filled in here
+
+    const PlayerMotor& motor() const { return *m_motor; }
+    PlayerMotor& motor() { return *m_motor; }
+    const GunRack& guns() const { return *m_guns; }
+    const CameraRig& cameraRig() const { return m_camera; }
+    CameraPose camera(float alpha) const;
+    float yaw() const { return m_yaw; }
+    float pitch() const { return m_pitch; }
+    void setLook(float yaw, float pitch) { m_yaw = yaw; m_pitch = pitch; }
+    GunLine gun(float alpha) const;
+    Stance stance() const;
+    float spread() const { return m_guns->spread(stance()); } // degrees
+    float side() const;        // -1 left .. 1 right shoulder
+
+    // Where the dot points, and what is in the way of the gun if something is.
+    struct Aim {
+        vec3 point{0.0f};
+        float distance = 300.0f;
+        bool onRobot = false, blocked = false;
+        vec3 blockedAt{0.0f};
+    };
+    Aim aim(float alpha = 1.0f) const;
+
+    float health() const { return m_health; }
+    bool alive() const { return m_health > 0.0f; }
+    Area area() const { return m_area; }
+    const std::vector<std::unique_ptr<Robot>>& robots() const { return m_robots; }
+    const std::vector<Bullet>& bullets() const { return m_bullets; }
+    const RangeBoard& board() const { return m_board; }
+    const Yard& yard() const { return m_yard; }
+    float time() const { return m_time; }
+    float lastNoise() const { return m_noiseShown; } // metres, fading, for the screen display
+    int arenaClears() const { return m_clears; }
+
+    // Since the last call; the caller empties them.
+    std::vector<FxEvent> fx;
+    std::vector<Mark> marks;
+
+private:
+    void spawnArea(Area a);
+    void clearRobots(const std::function<bool(const Robot&)>& which);
+    Robot& spawn(RobotKind kind, const vec3& at, float yaw, const Zone& home, std::vector<vec3> route = {});
+    void fire(const GunEvents& e);
+    void stepBullets(float dt);
+    void hurt(float damage, const vec3& from);
+    void rules(float dt); // things that come back
+    Robot* find(int id);
+    RobotContext& context();
+
+    World& m_world;
+    PhysicsWorld& m_physics;
+    Navigation& m_nav;
+    const Tuning& m_t;
+    Yard m_yard;
+    std::unique_ptr<PlayerMotor> m_motor;
+    std::unique_ptr<GunRack> m_guns;
+    Recoil m_recoil;
+    CameraRig m_camera;
+    RobotContext m_context;
+    std::vector<std::unique_ptr<Robot>> m_robots;
+    std::vector<Bullet> m_bullets;
+    std::vector<Noise> m_noises, m_nextNoises;
+    std::vector<PlayerView> m_past; // ring of the last second
+    std::mt19937 m_rng;
+    Entity m_playerEntity = kNullEntity;
+    Area m_area = Area::Course;
+    float m_yaw = 0.0f, m_pitch = 0.0f, m_health = 100.0f, m_sinceHurt = 10.0f, m_downTime = 0.0f, m_time = 0.0f;
+    float m_noiseShown = 0.0f, m_arenaTimer = 0.0f;
+    int m_nextId = 1, m_clears = 0;
+    bool m_wasInWater = false;
+    RangeBoard m_board;
+};
+
+} // namespace wl

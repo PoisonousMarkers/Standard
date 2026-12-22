@@ -1,0 +1,315 @@
+#include "Tuning.h"
+#include <nlohmann/json.hpp>
+
+namespace wl {
+
+namespace {
+
+template <typename T, typename Fn> const ComponentInfo& describe(const char* name, Fn fn) {
+    static const ComponentInfo info = [&] {
+        ComponentInfo i;
+        i.name = name;
+        ComponentBuilder<T> b(i);
+        fn(b);
+        return i;
+    }();
+    return info;
+}
+
+FieldOptions range(float min, float max, float speed, const char* tip = "") {
+    return {.min = min, .max = max, .speed = speed, .tooltip = tip};
+}
+
+const ComponentInfo& movementInfo() {
+    using M = MovementTuning;
+    return describe<M>("Movement", [](ComponentBuilder<M>& b) {
+        b.field("Jog Speed", &M::jogSpeed, range(1, 10, 0.05f, "m/s"))
+            .field("Backwards Speed", &M::backSpeed, range(1, 10, 0.05f, "m/s"))
+            .field("Sprint Speed", &M::sprintSpeed, range(2, 14, 0.05f, "m/s"))
+            .field("Aimed Walk Speed", &M::aimSpeed, range(0.5f, 8, 0.05f, "m/s"))
+            .field("Crouch Speed", &M::crouchSpeed, range(0.5f, 8, 0.05f, "m/s"))
+            .field("Sprint Cone", &M::sprintCone, range(10, 90, 1, "Degrees either side of the look direction"))
+            .field("Acceleration", &M::acceleration, range(2, 40, 0.1f, "How sharply you reach a speed on the ground"))
+            .field("Air Control", &M::airControl, range(0, 1, 0.01f, "Share of that in the air"))
+            .field("Standing Height", &M::standHeight, range(1.4f, 2.2f, 0.01f, "m"))
+            .field("Crouched Height", &M::crouchHeight, range(0.8f, 1.6f, 0.01f, "m"))
+            .field("Crouch Time", &M::crouchTime, range(0.02f, 0.6f, 0.01f, "s"))
+            .field("Jump Speed", &M::jumpSpeed, range(1, 10, 0.05f, "m/s upward; 5 rises 1.27 m"))
+            .field("Late Jump", &M::coyoteTime, range(0, 0.4f, 0.01f, "Seconds a jump still works after leaving a ledge"))
+            .field("Early Press", &M::bufferTime, range(0, 0.4f, 0.01f, "Seconds a press is remembered before landing"))
+            .field("Slide Speed", &M::slideSpeed, range(3, 14, 0.05f, "m/s at the start"))
+            .field("Slide End Speed", &M::slideEndSpeed, range(1, 8, 0.05f, "m/s when it ends"))
+            .field("Slide Time", &M::slideTime, range(0.2f, 3, 0.01f, "s on flat ground"))
+            .field("Slide Keep Slope", &M::slideKeepSlope, range(0, 30, 0.5f, "Degrees downhill that keep it going"))
+            .field("Slide Steering", &M::slideSteer, range(0, 240, 1, "Degrees a second"))
+            .field("Lowest Climb", &M::mantleMin, range(0.3f, 1, 0.01f, "m"))
+            .field("Low Climb Up To", &M::mantleLowMax, range(0.6f, 1.8f, 0.01f, "m"))
+            .field("High Climb Up To", &M::mantleMax, range(1.2f, 3, 0.01f, "m"))
+            .field("Low Climb Time", &M::mantleLowTime, range(0.1f, 2, 0.01f, "s"))
+            .field("High Climb Time", &M::mantleHighTime, range(0.1f, 2, 0.01f, "s"))
+            .field("Climb Keeps Speed", &M::mantleKeepSpeed, range(0, 1, 0.01f, "Share kept after a low climb"))
+            .field("Sidestep Distance", &M::sidestepDistance, range(0.5f, 8, 0.05f, "m"))
+            .field("Sidestep Time", &M::sidestepTime, range(0.1f, 1, 0.01f, "s"))
+            .field("Stamina", &M::staminaMax, range(10, 400, 1))
+            .field("Stamina Refill", &M::staminaRefill, range(0, 100, 0.5f, "Per second"))
+            .field("Stamina Delay", &M::staminaDelay, range(0, 4, 0.05f, "Seconds without using any before it refills"))
+            .field("Stamina To Sprint Again", &M::staminaUnblock, range(0, 100, 1, "After it has hit zero"))
+            .field("Sprint Cost", &M::sprintCost, range(0, 50, 0.5f, "Per second"))
+            .field("Slide Cost", &M::slideCost, range(0, 100, 0.5f))
+            .field("Jump Cost", &M::jumpCost, range(0, 100, 0.5f))
+            .field("High Climb Cost", &M::mantleHighCost, range(0, 100, 0.5f))
+            .field("Sidestep Cost", &M::sidestepCost, range(0, 100, 0.5f))
+            .field("Safe Fall", &M::fallSafe, range(0, 20, 0.1f, "m"))
+            .field("Fall Damage", &M::fallDamage, range(0, 50, 0.5f, "Health for each metre past it"))
+            .field("Carried Weight", &M::carried, range(0, 60, 0.5f, "kg: slower past 15, no slide past 30, walking only past 45"))
+            .field("Wading Speed", &M::wadeSpeed, range(0.1f, 1, 0.01f, "Share, 0.3 to 0.7 m deep"))
+            .field("Deep Wading Speed", &M::deepWadeSpeed, range(0.1f, 1, 0.01f, "Share, 0.7 to 1.2 m deep"))
+            .field("Swim Speed", &M::swimSpeed, range(0.2f, 6, 0.05f, "m/s"))
+            .field("Silt Speed", &M::siltSpeed, range(0.1f, 1, 0.01f, "Share"))
+            .field("Heard: Jog", &M::noiseJog, range(0, 200, 1, "m"))
+            .field("Heard: Sprint", &M::noiseSprint, range(0, 200, 1, "m"))
+            .field("Heard: Aimed Walk", &M::noiseAim, range(0, 200, 1, "m"))
+            .field("Heard: Crouch", &M::noiseCrouch, range(0, 200, 1, "m"))
+            .field("Heard: Slide", &M::noiseSlide, range(0, 200, 1, "m"))
+            .field("Heard: Jump", &M::noiseJump, range(0, 200, 1, "m"))
+            .field("Heard: Low Climb", &M::noiseMantleLow, range(0, 200, 1, "m"))
+            .field("Heard: High Climb", &M::noiseMantleHigh, range(0, 200, 1, "m"))
+            .field("Heard: Sidestep", &M::noiseSidestep, range(0, 200, 1, "m"))
+            .field("Heard: Shallow Water Adds", &M::noiseSplash, range(0, 200, 1, "m"))
+            .field("Heard: Wading", &M::noiseWade, range(0, 200, 1, "m"))
+            .field("Heard: Swimming", &M::noiseSwim, range(0, 200, 1, "m"))
+            .field("Heard: Silt", &M::noiseSilt, range(0, 200, 1, "m"));
+    });
+}
+
+const ComponentInfo& cameraInfo() {
+    using C = CameraTuning;
+    return describe<C>("Camera", [](ComponentBuilder<C>& b) {
+        b.field("Distance", &C::distance, range(0.8f, 6, 0.02f, "m behind you"))
+            .field("Aiming Distance", &C::aimDistance, range(0.5f, 4, 0.02f, "m"))
+            .field("Shoulder Offset", &C::shoulder, range(0, 1.2f, 0.01f, "m"))
+            .field("Aiming Shoulder Offset", &C::aimShoulder, range(0, 1.2f, 0.01f, "m"))
+            .field("Shoulder Swap Time", &C::shoulderTime, range(0.02f, 1, 0.01f, "s"))
+            .field("Height", &C::pivotHeight, range(0.8f, 2.2f, 0.01f, "m"))
+            .field("Crouched Height", &C::crouchPivot, range(0.4f, 1.6f, 0.01f, "m"))
+            .field("Field Of View", &C::fov, range(50, 70, 0.5f, "Degrees, top to bottom"))
+            .field("Aiming Field Of View", &C::aimFov, range(15, 70, 0.5f, "Degrees"))
+            .field("Sprint Adds", &C::sprintFov, range(0, 20, 0.5f, "Degrees"))
+            .field("Look Down Limit", &C::pitchMin, range(-85, 0, 1, "Degrees"))
+            .field("Look Up Limit", &C::pitchMax, range(0, 85, 1, "Degrees"))
+            .field("Wall Clearance", &C::sweepRadius, range(0.1f, 0.28f, 0.01f, "m"))
+            .field("Ease Back Time", &C::returnTime, range(0.02f, 1, 0.01f, "Seconds to move out again after a wall"))
+            .field("Hide Body Closer Than", &C::fadeDistance, range(0, 2, 0.02f, "m"))
+            .field("Stair Smoothing", &C::stepSmoothing, range(3, 60, 0.5f, "Higher follows steps more tightly"))
+            .field("Landing Dip", &C::landDip, range(0, 0.4f, 0.005f, "m"));
+    });
+}
+
+const ComponentInfo& controlsInfo() {
+    using C = ControlSettings;
+    return describe<C>("Controls", [](ComponentBuilder<C>& b) {
+        b.field("Mouse Sensitivity", &C::sensitivity, range(0.1f, 5, 0.01f))
+            .field("Aiming Sensitivity", &C::aimSensitivity, range(0.1f, 5, 0.01f))
+            .field("Stick Speed", &C::stickSpeed, range(30, 500, 1, "Degrees a second"))
+            .field("Invert Up And Down", &C::invertY)
+            .field("Sprint Is A Toggle", &C::sprintToggle)
+            .field("Crouch Is Held", &C::crouchHold)
+            .field("Aim Is A Toggle", &C::aimToggle)
+            .field("Screen Shake", &C::shake)
+            .field("Volume", &C::volume, range(0, 1, 0.01f));
+    });
+}
+
+const ComponentInfo& shootingInfo() {
+    using S = ShootingTuning;
+    return describe<S>("Shooting", [](ComponentBuilder<S>& b) {
+        b.field("Weak Point Damage", &S::weakPoint, range(1, 10, 0.05f, "Times the damage"))
+            .field("Part Damage To Core", &S::partToCore, range(0, 1, 0.01f, "Share"))
+            .field("Recoil Returns", &S::recoilReturn, range(0, 1, 0.01f, "Share that comes back by itself"))
+            .field("Recoil Return Time", &S::recoilReturnTime, range(0.05f, 1, 0.01f, "s"))
+            .field("Moving Spread, Hip", &S::moveSpreadHip, range(0, 6, 0.05f, "Degrees added at a jog"))
+            .field("Moving Spread, Aiming", &S::moveSpreadAim, range(0, 6, 0.05f, "Degrees added at a jog"))
+            .field("Air Spread", &S::airSpread, range(0, 10, 0.05f, "Degrees added off the ground"))
+            .field("Crouch Spread", &S::crouchSpread, range(0.1f, 1, 0.01f, "Share left when crouched"))
+            .field("Spread Settles", &S::spreadSettle, range(1, 30, 0.1f, "Degrees a second"))
+            .field("Sprint To Fire", &S::sprintToFire, range(0, 1, 0.01f, "s"))
+            .field("Gun Kick", &S::kick, range(0, 0.2f, 0.002f, "m"))
+            .field("Gun Kick Time", &S::kickTime, range(0.02f, 0.5f, 0.01f, "s"));
+    });
+}
+
+const ComponentInfo& weaponInfo() {
+    using W = WeaponTuning;
+    return describe<W>("Weapon", [](ComponentBuilder<W>& b) {
+        b.field("Damage", &W::damage, range(1, 200, 0.5f, "Per bullet or pellet"))
+            .field("Pellets", &W::pellets, range(1, 24, 1))
+            .field("Steps Between Shots", &W::stepsBetweenShots, range(1, 120, 1, "Sixtieths of a second"))
+            .field("Automatic", &W::automatic)
+            .field("Magazine", &W::magazine, range(1, 100, 1))
+            .field("Reload", &W::reload, range(0.1f, 6, 0.05f, "s, or s for each shell"))
+            .field("Reload From Empty", &W::reloadEmpty, range(0.1f, 6, 0.05f, "s"))
+            .field("Shell By Shell", &W::shellByShell)
+            .field("Bullet Speed", &W::bulletSpeed, range(20, 1000, 5, "m/s"))
+            .field("Bullet Drop", &W::bulletDrop, range(0, 4, 0.05f, "Times gravity"))
+            .field("Full Damage To", &W::falloffStart, range(0, 300, 1, "m"))
+            .field("Least Damage From", &W::falloffEnd, range(0, 300, 1, "m"))
+            .field("Least Damage", &W::falloffDamage, range(0, 1, 0.01f, "Share"))
+            .field("Damage To Plates", &W::plateDamage, range(0, 4, 0.05f, "Share"))
+            .field("Time To Aim", &W::aimTime, range(0.02f, 1, 0.01f, "s"))
+            .field("Hip Spread", &W::hipSpread, range(0, 12, 0.05f, "Degrees"))
+            .field("Aimed Spread", &W::aimSpread, range(0, 12, 0.01f, "Degrees"))
+            .field("Spread Per Shot", &W::spreadPerShot, range(0, 5, 0.01f, "Degrees"))
+            .field("Most Aimed Spread", &W::aimSpreadMax, range(0, 12, 0.05f, "Degrees"))
+            .field("Recoil Up", &W::recoilUp, range(0, 10, 0.05f, "Degrees a shot"))
+            .field("Recoil Sideways", &W::recoilSide, range(0, 5, 0.05f, "Degrees either side"))
+            .field("Heard From", &W::noise, range(0, 400, 5, "m"))
+            .field("Swap Time", &W::swapTime, range(0.05f, 2, 0.01f, "s"));
+    });
+}
+
+const ComponentInfo& robotsInfo() {
+    using R = RobotTuning;
+    return describe<R>("Robots", [](ComponentBuilder<R>& b) {
+        b.field("Drover Patrol Speed", &R::droverPatrol, range(0.2f, 8, 0.05f, "m/s"))
+            .field("Drover Fight Speed", &R::droverFight, range(0.2f, 10, 0.05f, "m/s"))
+            .field("Drover Keeps From", &R::droverNear, range(2, 40, 0.5f, "m"))
+            .field("Drover Keeps Within", &R::droverFar, range(4, 60, 0.5f, "m"))
+            .field("Sight Range", &R::droverSightRange, range(5, 100, 1, "m"))
+            .field("Sight Cone", &R::droverSightCone, range(20, 360, 1, "Degrees"))
+            .field("Notice Time Close", &R::noticeNear, range(0.05f, 5, 0.05f, "s at 5 m"))
+            .field("Notice Time Far", &R::noticeFar, range(0.05f, 10, 0.05f, "s at the end of its sight"))
+            .field("Burst Shots", &R::burstShots, range(1, 20, 1))
+            .field("Burst Damage", &R::burstDamage, range(0, 100, 0.5f, "Each shot"))
+            .field("Burst Every", &R::burstEvery, range(0.5f, 6, 0.05f, "s"))
+            .field("Burst Warning", &R::burstWarning, range(0, 2, 0.05f, "s"))
+            .field("Aim Lag", &R::aimLag, range(0, 1, 0.01f, "Seconds ago you were where it aims"))
+            .field("Aim Lead", &R::aimLead, range(0, 1, 0.05f, "0 aims where you were, 1 also follows how you were moving"))
+            .field("Robot Bullet Speed", &R::robotBulletSpeed, range(10, 400, 5, "m/s"))
+            .field("Robot Spread", &R::robotSpread, range(0, 8, 0.05f, "Degrees"))
+            .field("Curious Time", &R::curiousTime, range(1, 30, 0.5f, "s"))
+            .field("Lose Sight Time", &R::loseSightTime, range(0.5f, 30, 0.5f, "s"))
+            .field("Search Time", &R::searchTime, range(1, 60, 0.5f, "s"))
+            .field("Charge Speed", &R::chargeSpeed, range(1, 10, 0.05f, "m/s with the gun arm gone"))
+            .field("Charge Damage", &R::chargeDamage, range(0, 100, 1))
+            .field("Drover Core", &R::droverCore, range(10, 1000, 5))
+            .field("Chest Plate", &R::chestPlate, range(5, 500, 5))
+            .field("Shoulder Plate", &R::shoulderPlate, range(5, 500, 5))
+            .field("Thigh Plate", &R::thighPlate, range(5, 500, 5))
+            .field("Gun Arm", &R::gunArm, range(5, 500, 5))
+            .field("Knee", &R::knee, range(5, 500, 5))
+            .field("Speed On A Broken Knee", &R::kneeSpeed, range(0, 1, 0.01f, "Share"))
+            .field("Lark Core", &R::larkCore, range(5, 500, 5))
+            .field("Lark Fan", &R::larkFan, range(5, 500, 5))
+            .field("Lark Circles For", &R::larkCircle, range(0.5f, 20, 0.1f, "s before it calls"))
+            .field("Lark Call Range", &R::larkCall, range(5, 200, 1, "m"))
+            .field("Lark Lowest", &R::larkLow, range(2, 20, 0.1f, "m up"))
+            .field("Lark Highest", &R::larkHigh, range(2, 30, 0.1f, "m up"))
+            .field("Picker Core", &R::pickerCore, range(5, 500, 5))
+            .field("Picker Leg", &R::pickerLeg, range(5, 500, 5))
+            .field("Picker Run Speed", &R::pickerRun, range(1, 12, 0.05f, "m/s"))
+            .field("Picker Sees You At", &R::pickerSees, range(2, 60, 0.5f, "m"))
+            .field("Your Health", &R::playerHealth, range(10, 1000, 5))
+            .field("Heal Delay", &R::healDelay, range(0, 30, 0.5f, "Seconds without damage (test yard only)"))
+            .field("Heal Rate", &R::healRate, range(0, 100, 1, "Health a second (test yard only)"));
+    });
+}
+
+} // namespace
+
+const char* weaponName(int id) {
+    static const char* names[] = {"HALYARD", "SCUPPER", "BODKIN"};
+    return id >= 0 && id < kWeaponCount ? names[id] : "";
+}
+
+Tuning::Tuning() {
+    WeaponTuning& s = weapons[kScupper];
+    s.damage = 9.0f;
+    s.pellets = 9;
+    s.stepsBetweenShots = 54;
+    s.automatic = false;
+    s.magazine = 5;
+    s.reload = s.reloadEmpty = 0.55f;
+    s.shellByShell = true;
+    s.bulletSpeed = 300.0f;
+    s.falloffStart = 10.0f;
+    s.falloffEnd = 22.0f;
+    s.falloffDamage = 0.3f;
+    s.plateDamage = 1.4f;
+    s.aimTime = 0.24f;
+    s.hipSpread = 3.0f;
+    s.aimSpread = 2.4f;
+    s.spreadPerShot = 0.0f;
+    s.aimSpreadMax = 2.4f;
+    s.recoilUp = 3.2f;
+    s.recoilSide = 0.6f;
+    s.noise = 150.0f;
+    WeaponTuning& p = weapons[kBodkin];
+    p.damage = 20.0f;
+    p.stepsBetweenShots = 12;
+    p.automatic = false;
+    p.magazine = 12;
+    p.reload = p.reloadEmpty = 1.5f;
+    p.bulletSpeed = 340.0f;
+    p.falloffStart = 25.0f;
+    p.falloffEnd = 50.0f;
+    p.falloffDamage = 0.6f;
+    p.plateDamage = 0.5f;
+    p.aimTime = 0.16f;
+    p.hipSpread = 1.8f;
+    p.aimSpread = 0.25f;
+    p.spreadPerShot = 0.5f;
+    p.aimSpreadMax = 2.0f;
+    p.recoilUp = 1.1f;
+    p.recoilSide = 0.3f;
+    p.noise = 110.0f;
+    p.swapTime = 0.30f;
+}
+
+std::vector<TuningSection> tuningSections(Tuning& t) {
+    std::vector<TuningSection> out{{"movement", "Movement", &movementInfo(), &t.move},
+                                   {"movement", "Camera", &cameraInfo(), &t.camera},
+                                   {"movement", "Controls", &controlsInfo(), &t.controls},
+                                   {"weapons", "Shooting", &shootingInfo(), &t.shooting}};
+    for (int i = 0; i < kWeaponCount; ++i)
+        out.push_back({"weapons", weaponName(i), &weaponInfo(), &t.weapons[static_cast<size_t>(i)]});
+    out.push_back({"robots", "Robots", &robotsInfo(), &t.robots});
+    return out;
+}
+
+bool parseTuning(Tuning& t, const std::string& file, const std::string& text, std::string* error) {
+    const Json j = Json::parse(text, nullptr, false, true); // comments allowed
+    if (j.is_discarded() || !j.is_object()) {
+        if (error) *error = "data/" + file + ".json is not valid JSON, so it was not applied";
+        return false;
+    }
+    for (const TuningSection& s : tuningSections(t))
+        if (file == s.file && j.contains(s.name) && j[s.name].is_object()) fieldsFromJson(*s.info, s.data, j[s.name], {});
+    return true;
+}
+
+std::string writeTuning(Tuning& t, const std::string& file) {
+    Json j = Json::object();
+    for (const TuningSection& s : tuningSections(t)) {
+        if (file != s.file) continue;
+        Json values = Json::object();
+        fieldsToJson(*s.info, s.data, values, {});
+        j[s.name] = std::move(values);
+    }
+    return j.dump(2) + "\n";
+}
+
+bool loadTuning(Tuning& t) {
+    bool ok = true;
+    for (const char* file : {"movement", "weapons", "robots"}) {
+        const auto text = assets::readText(std::string("data/") + file + ".json");
+        if (!text) continue;
+        std::string error;
+        if (!parseTuning(t, file, *text, &error)) {
+            SD_WARN("{}", error);
+            ok = false;
+        }
+    }
+    return ok;
+}
+
+} // namespace wl

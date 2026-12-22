@@ -1,0 +1,130 @@
+#pragma once
+// The body: jog, sprint, crouch, jump, slide, climb, sidestep, wade and swim, with stamina,
+// landing damage and how far away it can be heard. It drives the engine's CharacterController
+// and knows nothing about rendering or devices, so tests can run it on a bare physics world.
+#include "Tuning.h"
+
+namespace wl {
+
+inline constexpr u32 kLayerWorld = kLayerDefault;
+inline constexpr u32 kLayerPlayer = 1u << 4;
+inline constexpr u32 kLayerRobotPart = 1u << 5; // what bullets hit
+inline constexpr u32 kLayerRobotHull = 1u << 6; // what the player bumps into
+inline constexpr u32 kLayerDebris = 1u << 7;
+
+// Yaw 0 looks down -Z; pitch is up.
+inline vec3 yawForward(float yaw) { return {-std::sin(yaw), 0.0f, -std::cos(yaw)}; }
+inline vec3 yawRight(float yaw) { return {std::cos(yaw), 0.0f, -std::sin(yaw)}; }
+inline vec3 lookDirection(float yaw, float pitch) {
+    return yawForward(yaw) * std::cos(pitch) + vec3(0.0f, std::sin(pitch), 0.0f);
+}
+
+// What the player asks for in one fixed step. Presses are true for one step only.
+struct PlayerInput {
+    vec2 move{0.0f};     // x right, y forward, length up to 1
+    float yaw = 0.0f, pitch = 0.0f; // radians
+    bool sprint = false, jumpHeld = false, aim = false, fireHeld = false;
+    bool jumpPressed = false, crouchPressed = false, crouchHeld = false, sidestepPressed = false;
+    bool firePressed = false, reloadPressed = false;
+    int selectWeapon = -1, cycleWeapon = 0;
+};
+
+// What the body stands in, looked up by the caller each step.
+struct Footing {
+    float waterSurface = -1.0e9f; // world height of the water above or below the feet
+    bool silt = false;
+};
+
+enum class MoveState { Ground, Air, Slide, Climb, Sidestep, Swim };
+const char* moveStateName(MoveState s);
+
+// Things that happened in a step, for sounds, noise and the camera.
+struct MotorEvents {
+    bool jumped = false, landed = false, slideStarted = false, climbStarted = false, sidestepped = false;
+    bool footstep = false, stroke = false;
+    float landSpeed = 0.0f;  // m/s downward
+    float fallDamage = 0.0f; // health lost to a fall
+    float noise = 0.0f;      // metres: the loudest thing this step (0 = silent)
+};
+
+class PlayerMotor {
+public:
+    PlayerMotor(PhysicsWorld& physics, const vec3& feet, Entity entity, const MovementTuning& tuning);
+
+    // aimBlend 0..1; firing: a shot left the gun this step or the trigger is down.
+    MotorEvents step(const PlayerInput& in, const Footing& footing, float aimBlend, bool firing, float dt);
+    void teleport(const vec3& feet);
+
+    CharacterController& body() { return m_body; }
+    vec3 feet() const { return m_body.feet(); }
+    vec3 feet(float alpha) const { return m_body.interpolatedFeet(alpha); }
+    vec3 velocity() const { return m_velocity; }
+    float horizontalSpeed() const { return glm::length(vec2(m_velocity.x, m_velocity.z)); }
+    MoveState state() const { return m_state; }
+    bool sprinting() const { return m_sprinting; }
+    bool crouched() const { return m_crouched; }              // low: crouched or sliding
+    float crouchBlend(float alpha = 1.0f) const { return math::lerp(m_prevCrouchBlend, m_crouchBlend, alpha); }
+    bool grounded() const { return m_state != MoveState::Air && m_state != MoveState::Climb && m_state != MoveState::Swim; }
+    bool airborne() const { return m_state == MoveState::Air; }
+    // No gun in the hands: swimming or on a high climb.
+    bool gunLowered() const { return m_state == MoveState::Swim || (m_state == MoveState::Climb && m_climbHigh); }
+    float sinceSprint() const { return m_sinceSprint; }
+    float stamina() const { return m_stamina; }
+    bool exhausted() const { return m_exhausted; }
+    float waterDepth() const { return m_waterDepth; }         // metres of water above the feet, 0 when dry
+    float loadFactor() const;                                 // share of the speed left by the weight carried
+    float stridePhase() const { return m_stride; }            // radians, for the walk cycle
+    vec3 slideDirection() const { return m_slideDir; }
+    float climbProgress() const { return m_state == MoveState::Climb ? m_climbTime / m_climbDuration : 0.0f; }
+
+private:
+    struct Ledge {
+        bool found = false;
+        vec3 top{0.0f};    // where the feet end up
+        float height = 0.0f; // above the feet now
+        bool crouchOnly = false;
+    };
+    Ledge findLedge(const vec3& direction) const;
+    bool roomAt(const vec3& feet, float height) const;
+    void startClimb(const Ledge& ledge, MotorEvents& ev);
+    void stepClimb(float dt, MotorEvents& ev);
+    void stepSlide(const PlayerInput& in, const vec3& wish, float dt, MotorEvents& ev);
+    void stepSwim(const vec3& wish, const Footing& footing, float dt, MotorEvents& ev);
+    void jump(MotorEvents& ev);
+    void land(MotorEvents& ev);
+    void stand();
+    void crouch();
+    void spend(float cost);
+    void applyTuning(float gravityScale = 1.0f);
+    float walkNoise(float aimBlend) const;
+
+    PhysicsWorld* m_physics;
+    const MovementTuning* m_t;
+    Entity m_entity;
+    CharacterController m_body;
+
+    MoveState m_state = MoveState::Air;
+    vec3 m_velocity{0.0f};
+    bool m_sprinting = false, m_crouched = false, m_wantCrouch = false;
+    float m_crouchBlend = 0.0f, m_prevCrouchBlend = 0.0f;
+    float m_sinceSprint = 10.0f, m_sinceGround = 0.0f, m_airTime = 0.0f, m_unsupported = 0.0f;
+    float m_jumpBuffer = 0.0f, m_crouchBuffer = 0.0f, m_stepBuffer = 0.0f; // seconds left of a remembered press
+    float m_stamina = 100.0f, m_sinceStamina = 10.0f;
+    bool m_exhausted = false;
+    float m_peakY = 0.0f, m_supportY = 0.0f; // highest point of this fall; the last ground stood on
+    float m_waterDepth = 0.0f;
+    bool m_silt = false;
+    float m_stride = 0.0f, m_strideDistance = 0.0f;
+    // slide
+    vec3 m_slideDir{0.0f, 0.0f, -1.0f};
+    float m_slideSpeed = 0.0f;
+    // sidestep
+    vec3 m_stepDir{0.0f};
+    float m_stepTime = 0.0f;
+    // climb
+    vec3 m_climbFrom{0.0f}, m_climbTo{0.0f}, m_climbDir{0.0f};
+    float m_climbTime = 0.0f, m_climbDuration = 1.0f, m_climbExitSpeed = 0.0f;
+    bool m_climbHigh = false, m_climbCrouch = false;
+};
+
+} // namespace wl

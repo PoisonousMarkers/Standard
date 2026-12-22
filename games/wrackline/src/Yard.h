@@ -1,0 +1,63 @@
+#pragma once
+// The Slip: a grey-box yard of 120 by 80 metres with a movement course, a water tank, a
+// firing lane, a pen with one Drover and an arena with a mixed group. Built in code from
+// boxes, 1 m to a grid square, so distances can be read off the walls.
+#include "PlayerMotor.h"
+#include <functional>
+
+namespace wl {
+
+// Meshes and textures for drawing. Empty in tests, where only the physics matters.
+struct Art {
+    std::function<MeshRef(const MeshData&)> make; // uploads a mesh; empty = nothing is drawn
+    TextureRef grid;
+    MeshRef cube, sphere, cylinder, cone;
+    static MeshData gridBox(const vec3& size);     // UVs in metres
+    static MeshData tube(float topRadius, int sides); // 1 m tall, 1 m across at the bottom
+};
+
+enum class Area { Course, Water, Range, Pen, Arena, Count };
+const char* areaName(Area a);
+const char* areaHint(Area a);
+
+struct Spot {
+    vec3 position{0.0f};
+    float yaw = 0.0f;
+};
+
+struct Zone {
+    vec2 min{0.0f}, max{0.0f}; // x, z
+    bool contains(const vec3& p) const { return p.x >= min.x && p.x <= max.x && p.z >= min.y && p.z <= max.y; }
+    vec3 clamp(const vec3& p, float inside = 0.0f) const {
+        return {math::clamp(p.x, min.x + inside, max.x - inside), p.y, math::clamp(p.z, min.y + inside, max.y - inside)};
+    }
+    vec3 centre() const { return {(min.x + max.x) * 0.5f, 0.0f, (min.y + max.y) * 0.5f}; }
+};
+
+class Yard {
+public:
+    void build(World& world, const Art& art);
+
+    Spot start(Area a) const;
+    Area areaAt(const vec3& p) const; // the nearest one when between areas
+    Footing footing(const vec3& feet) const;
+
+    static constexpr float kWater = -0.05f; // height of the tank's surface
+    Zone tank{{28, 12}, {56, 27}}, silt{{19, 12}, {26, 27}};
+    Zone range{{-59, -39}, {30, -31}}, pen{{-52, -28}, {-22, 2}}, arena{{18, -30}, {58, 10}};
+    std::vector<vec3> penRoute, pickerSpots, targetSpots, plateSpots;
+
+private:
+    Entity box(const vec3& min, const vec3& max, const vec3& colour, float roughness = 0.85f);
+    Entity ramp(float x0, float x1, float z0, float z1, float y0, float y1, const vec3& colour); // rises from y0 at x0 to y1 at x1
+    void edge(const vec3& min, const vec3& max, const vec3& colour); // paint: drawn, not solid
+    void course();
+    void water();
+    void lane();
+    void droverPen();
+    void mixedArena();
+    World* m_world = nullptr;
+    const Art* m_art = nullptr;
+};
+
+} // namespace wl
