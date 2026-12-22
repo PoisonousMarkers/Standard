@@ -1,6 +1,7 @@
 #pragma once
 // The guns in the player's hands (ammunition, rhythm, reloads, swapping, spread, recoil) and
 // what a bullet does to a body made of plates, weak points and parts. No rendering, no world.
+#include "GunMods.h"
 #include "PlayerMotor.h"
 
 namespace wl {
@@ -25,14 +26,17 @@ struct GunEvents {
 
 class GunRack {
 public:
-    explicit GunRack(const Tuning& t) : m_t(&t) { refill(); }
+    // With a loadout the numbers are those of the guns with their mods, else the standard ones.
+    explicit GunRack(const Tuning& t, const GunLoadout* fitted = nullptr) : m_t(&t), m_fitted(fitted) { refill(); }
     void refill();
+    int unload(int w); // empties a gun, for another magazine; returns the rounds that were in it
 
     GunEvents step(const PlayerInput& in, const Stance& stance, float dt);
 
     int current() const { return m_current; }
     int next() const { return m_next; }
-    const WeaponTuning& weapon() const { return m_t->weapons[static_cast<size_t>(m_current)]; }
+    const WeaponTuning& weapon() const { return weapon(m_current); }
+    const WeaponTuning& weapon(int w) const { return m_fitted ? m_fitted->weapon(w) : m_t->weapons[static_cast<size_t>(w)]; }
     int ammo(int w) const { return m_guns[static_cast<size_t>(w)].ammo; }
     int ammo() const { return ammo(m_current); }
     float aimBlend() const { return m_aim; }
@@ -57,6 +61,7 @@ private:
     void stopReload();
 
     const Tuning* m_t;
+    const GunLoadout* m_fitted;
     std::array<Gun, kWeaponCount> m_guns{};
     int m_current = kHalyard, m_next = kHalyard;
     float m_aim = 0.0f, m_bloom = 0.0f, m_swap = 0.0f, m_sinceShot = 10.0f, m_fireBuffer = 0.0f;

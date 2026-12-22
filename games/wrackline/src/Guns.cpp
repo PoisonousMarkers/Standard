@@ -8,10 +8,18 @@ constexpr float kMagazineOut = 0.4f; // share of the reload after which the old 
 }
 
 void GunRack::refill() {
-    for (int i = 0; i < kWeaponCount; ++i) m_guns[static_cast<size_t>(i)] = {m_t->weapons[static_cast<size_t>(i)].magazine, false, 0.0f};
+    for (int i = 0; i < kWeaponCount; ++i) m_guns[static_cast<size_t>(i)] = {weapon(i).magazine, false, 0.0f};
     m_reloading = false;
     m_bloom = 0.0f;
     m_cooldown = 0;
+}
+
+int GunRack::unload(int w) {
+    if (w == m_current) m_reloading = false;
+    Gun& g = m_guns[static_cast<size_t>(w)];
+    const int rounds = g.ammo;
+    g = {};
+    return rounds;
 }
 
 float GunRack::reloadTime() const {
@@ -27,7 +35,7 @@ float GunRack::reloadProgress() const {
 }
 
 float GunRack::swapProgress() const {
-    return m_swap > 0.0f ? 1.0f - m_swap / std::max(m_t->weapons[static_cast<size_t>(m_next)].swapTime, 0.01f) : 1.0f;
+    return m_swap > 0.0f ? math::saturate(1.0f - m_swap / std::max(weapon(m_next).swapTime, 0.01f)) : 1.0f; // a stock can change it halfway
 }
 
 float GunRack::kick(float ahead) const {
@@ -69,14 +77,14 @@ GunEvents GunRack::step(const PlayerInput& in, const Stance& stance, float dt) {
     if (wanted >= 0 && wanted < kWeaponCount && wanted != (m_swap > 0.0f ? m_next : m_current)) {
         stopReload();
         m_next = wanted;
-        m_swap = std::max(m_t->weapons[static_cast<size_t>(wanted)].swapTime, 0.01f);
+        m_swap = std::max(weapon(wanted).swapTime, 0.01f);
         m_burst = 0;
         ev.swapStarted = true;
     }
     if (m_swap > 0.0f) {
         m_swap -= dt;
         // The new gun is in the hands from halfway.
-        if (m_current != m_next && m_swap <= 0.5f * m_t->weapons[static_cast<size_t>(m_next)].swapTime) {
+        if (m_current != m_next && m_swap <= 0.5f * weapon(m_next).swapTime) {
             m_current = m_next;
             m_bloom = 0.0f;
             m_cooldown = 0;

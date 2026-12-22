@@ -10,6 +10,7 @@
 //   --reel <folder> [--old] [--side]  the same short run every time, every picture of it saved there (ReelScene.h, tools/reel.sh)
 //   --tide [--tide-creeks] [--measure]  the tide on a grey 900 m test ground, by itself (TideScene.h; also takes --shot and --selftest)
 //   --locker N [--steps N]      a picture of the Locker's fight, played by the real rules and then held (1 to 9, LockerScene.h)
+//   --mods ID,ID                start with these gun mods fitted (the ids in gun_mods.json); --bench opens the gun bench at once
 //   --size W H                  window size
 //   --panel                     start with the slider panel open (F1 opens it too)
 //   --selftest                  presses real keys on the real scene; exits 0 / 1
@@ -102,6 +103,8 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--reel") && more) reel = argv[++i];
         else if (!std::strcmp(a, "--old")) reelOld = true;
         else if (!std::strcmp(a, "--side")) reelSide = true;
+        else if (!std::strcmp(a, "--bench")) opt.bench = true;
+        else if (!std::strcmp(a, "--mods") && more) opt.mods = argv[++i];
         else if (!std::strcmp(a, "--size") && i + 2 < argc) {
             cfg.window.width = std::atoi(argv[++i]);
             cfg.window.height = std::atoi(argv[++i]);

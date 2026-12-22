@@ -27,17 +27,26 @@ struct PlayerPose {
 // What the body and the gun are doing between two steps, as a pose.
 PlayerPose playerPose(const Sim& sim, float alpha);
 
+// Where a gun is drawn this frame, for the parts fitted to it (GunParts).
+struct GunFrame {
+    vec3 at{0.0f}, magazineAt{0.0f}; // the shoulder end; the barrel runs down -Z
+    quat turn{1.0f, 0.0f, 0.0f, 0.0f}, magazineTurn{1.0f, 0.0f, 0.0f, 0.0f};
+    float muzzle = 0.0f, opacity = 0.0f; // metres from `at` to the standard muzzle; 0 is not drawn
+};
+
 class PlayerModel {
 public:
     void build(World& world, const Art& art);
     void pose(const PlayerPose& p, float dt); // every drawn frame
     void setVisible(bool visible);
     vec3 muzzle() const { return m_muzzle; }
+    const GunFrame& gunFrame(int weapon) const { return m_gunFrames[static_cast<size_t>(weapon)]; }
 
 private:
     struct Impl;
     std::shared_ptr<Impl> m;
     vec3 m_muzzle{0.0f};
+    std::array<GunFrame, kWeaponCount> m_gunFrames{};
 };
 
 } // namespace wl

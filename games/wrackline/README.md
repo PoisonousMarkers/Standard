@@ -52,6 +52,7 @@ cmake --preset ninja-render && cmake --build --preset ninja-render --target wrac
 | Use a bandage | H | D-pad down |
 | Change gun | 1 2 3 or wheel | Y |
 | Swap shoulder | Q | D-pad up |
+| Change gun parts | G | D-pad left |
 | Restart the area | F5 | |
 | Pause, jump to an area | Esc | Start |
 | Old or new movement | F4 | |
@@ -70,6 +71,31 @@ the way home from every site by the time you leave, come from
 `wrackline_tests -ns -tc="tide ground: the way home*"`.
 
 `--tide --measure --novsync` writes what the sea costs to the log and closes.
+
+## Gun mods
+
+Each gun has slots: Halyard barrel, magazine and sight; Scupper barrel, magazine and stock; Bodkin barrel and
+magazine. One part goes in each, and an empty slot has the standard part. Press **G** at the gun bench, against the
+wall on your left at the firing line, to change any part at once. Anywhere else G offers only sights and magazines, and you
+stand still for 4 s while you change one. Another magazine empties the gun. All parts are there to try: finding,
+carrying and losing them is not in this test. The parts are plain coloured shapes, and a shorter barrel is only a
+collar, because the standard one can't be taken off the models.
+
+`assets/data/gun_mods.json` holds them all and is read again while you play. A file with any mistake is refused as a
+whole, and the message says where it is.
+
+| Key | Means |
+|---|---|
+| `slots`, `in the field`, `seconds in the field` | which gun has which slots, and which can be changed away from the bench |
+| `weight`, `eye` | of the standard guns: kg, and where you look through (metres; the shoulder end is 0, the barrel runs along -Z) |
+| `limits` | the lowest and highest a changed number can get |
+| `mods` / `changes` | `stat` as in `weapons.json`, or `Aimed View` or `Weight`, with one of `set`, `mul` or `add` |
+| `only: whole reload` | leave this change out on a gun that loads one round at a time |
+| `muzzle` | barrels: metres the muzzle moves ahead |
+| `eye`, `size` | sights: where you look through; the plain shape's size in metres |
+
+Every `set` comes first, then every `mul`, then every `add`, then the limits. `wrackline_mod_table <data folder>`
+prints kill times for every mod and combination. Weight and the eye position are worked out, but nothing uses them yet.
 
 ## Changing the numbers while you play
 
@@ -106,6 +132,8 @@ under it means it crashed or was stopped from outside.
 | `--shot N` | a staged moment for screenshots, 1 to 23, or 0 for the menu (with `--frames`, `--capture`) |
 | `--locker N` | a picture of the Locker's fight, 1 to 9, played by the real rules and then held (with `--steps`, `--frames`, `--capture`) |
 | `--size W H` | window size |
+| `--mods ID,ID` | start with these gun mods fitted (ids in `gun_mods.json`) |
+| `--bench` | start at the gun bench with its screen open |
 | `--panel` | start with the slider panel open |
 | `--reel <folder> [--old] [--side]` | plays the same 21 second run every time and saves every picture of it, sixty for each second of the game; `tools/reel.sh <folder>` makes videos of it with version 3's movement and the new one side by side |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 |
@@ -116,6 +144,8 @@ under it means it crashed or was stopped from outside.
 - `PlayerMotor`: the body, on the engine's `CharacterController`. `Guns`: ammunition, rhythm, spread, recoil,
   and what a hit does to plates, weak points and parts. `Camera`: the shoulder camera and the gun's line.
 - `Footwork`: where the drawn feet stand and step. `PlayerModel` poses the rest of the body over them.
+- `GunMods`: the parts, what they change and which are fitted. `SimMods`: fitting them. `GunBench` is the screen,
+  `GunParts` the plain shapes, `KillTimes` the balance table.
 - `Robots`: what all robots and targets share. `Drover`, `Lark`, `Picker` and `Bulwark`: how each one fights and dies.
   `Chassis`: bodies on wheels. `Breakup`: pieces that tear off. `Yard`: the level, in code.
 - `Hearing`: every sound on its way to the machines, and the rules on top of their own senses. `Smoke`, `Gadgets` and
