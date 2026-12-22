@@ -9,6 +9,9 @@ namespace {
 constexpr float kSide = 36.0f, kEdge = 24.0f, kInset = 20.0f, kBetween = 12.0f; // units
 // A little narrower than in the pack, so that five columns of storage fit beside the rest on every screen.
 const vec2 kPlace(112.0f, 100.0f);
+// Inside another screen there is less height. Where there is width instead, what you know of a thing goes beside
+// the kit; else the kit's slots are lower.
+constexpr float kLow = 860.0f, kWide = 2000.0f, kLowSlot = 88.0f;
 constexpr int kPackColumns = 5, kPackRows = 5, kKitColumns = 3; // a pack with more rows than that scrolls
 constexpr float kMessageTime = 4.0f; // s
 constexpr size_t kFacts = 10, kRivals = 2;
@@ -104,6 +107,9 @@ struct StorageScreen::Impl {
     float messageLeft = 0.0f;
 
     Page* page = nullptr;
+    vec2 edge{0.0f};
+    UiNode *main = nullptr, *middleRow = nullptr, *kitColumn = nullptr;
+    UiScrollView* details = nullptr;
     UiNode *leftPanel = nullptr, *middlePanel = nullptr, *rightPanel = nullptr;
     List* list = nullptr;
     UiScrollView* packView = nullptr;
@@ -129,6 +135,8 @@ struct StorageScreen::Impl {
     std::vector<Stack> seen;
     Held seenHeld;
     size_t shownSlots = 0;
+    Slot shownFrom; // what the details are of
+    std::string shownItem;
     bool stale = true;
 
     bool isLeft() const { return screen->left && screen->left(); }
@@ -306,6 +314,9 @@ struct StorageScreen::Impl {
         Stack s = home->at(from);
         if (held.count > 0) s = s.split(held.count);
         const auto* d = s.empty() ? nullptr : data.find(s.item);
+        if (from != shownFrom || s.item != shownItem) details->setScroll(0.0f);
+        shownFrom = from;
+        shownItem = s.item;
         setText(*itemName, d ? d->name : "");
         setText(*itemLine, d ? aboutItem(data, s) : "Go to a thing to see what it does and how it compares with what you take along.");
         std::string what = whatItDoes(data, s);
@@ -353,6 +364,27 @@ struct StorageScreen::Impl {
         }
         for (; row < rows.size(); ++row) rows[row].line->setVisible(false);
     }
+    // By what the last frame laid out, so a change of size takes one frame to follow.
+    void arrange(int packRows) {
+        const vec2 room = main->rect().size;
+        const bool low = room.y > 0.0f && room.y < kLow, beside = low && room.x >= kWide;
+        const float kit = wide(kKitColumns);
+        if (beside) middleRow->row();
+        else middleRow->column();
+        kitColumn->setWidth(px(kit));
+        details->setWidth(px(kit)).setHeight(beside ? percent(100) : fill());
+        middlePanel->setWidth(px((beside ? 2.0f * kit + kInset : kit) + 2.0f * kInset));
+        for (SlotNode* n : kitSlots) n->setHigh(low && !beside ? kLowSlot : kPlace.y);
+        // The pack scrolls when the pouch and what is under it need the room.
+        float most = high(kPackRows);
+        if (low) {
+            float rest = 2.0f * 16.0f;
+            for (const auto& c : rightPanel->children())
+                if (c.get() != packView && c->visible()) rest += c->rect().size.y + 10.0f + c->layout.margin.top + c->layout.margin.bottom;
+            most = std::max(std::min(most, room.y - rest), high(1));
+        }
+        packView->setHeight(px(std::min(high(std::max(packRows, 1)), most)));
+    }
     void refresh() {
         refreshList();
         const LootData& data = home->data();
@@ -361,7 +393,7 @@ struct StorageScreen::Impl {
         fit(*packGrid, packSlots, Where::Pack, pack.bag.slots.size());
         fit(*pouchGrid, pouchSlots, Where::Pouch, pack.pouch.slots.size());
         const int packRows = (static_cast<int>(pack.bag.slots.size()) + kPackColumns - 1) / kPackColumns;
-        packView->setHeight(px(high(std::clamp(packRows, 1, kPackRows))));
+        arrange(packRows);
         for (SlotNode* n : kitSlots) show(*n, takesName(pack.kit.use(n->slot.index)));
         for (const auto* slots : {&packSlots, &pouchSlots})
             for (SlotNode* n : *slots)
@@ -394,18 +426,21 @@ struct StorageScreen::Impl {
         setText(*loadLine, kilos(load) + " in all. " + (load > 45.0f ? "You can only walk." : load > 30.0f ? "Slower, and no slide." : load > 15.0f ? "A little slower." : "It does not slow you."));
         showItem();
         setText(*messageLine, messageLeft > 0.0f ? message : "");
+        const std::string more = details->maxScroll() < 1.0f ? "" : pad ? "Right stick  more     " : "PgDn  more     ";
+        // Without `closed` Esc is the surrounding screen's, which says so itself.
+        const std::string end = !screen->closed ? "" : pad ? "     B  close" : "     Esc  close";
         if (held.count > 0)
             setText(*hints, pad ? "A  put here     X  half     RB  to its place     B  put back"
                                 : "Enter or click  put here     F or right click  half     E  to its place     Esc  put back");
         else
-            setText(*hints, pad ? "A  take     X  half     RB  to its place or back     Y  parts off     LB  next shelf     B  close"
-                                : "Enter or click  take     F or right click  half     E  to its place or back     R  parts off     1 to 6  shelves     Esc  close");
+            setText(*hints, more + (pad ? "A  take     X  half     RB  to its place or back     Y  parts off     LB  next shelf"
+                                        : "Enter or click  take     F or right click  half     E  to its place or back     R  parts off     1 to 6  shelves") + end);
     }
     void showHand(vec2 mouse) {
         hand->setVisible(held.count > 0);
         if (held.count <= 0) return;
         setText(*handText, nameOf(home->data(), {held.item, held.count}));
-        const vec2 origin = page->rect().pos;
+        const vec2 origin = page->rect().pos + edge;
         vec2 at = mouse / ui->scale() + vec2(18.0f, 14.0f);
         if (ui->focusVisible() && ui->focused()) {
             const UiRect& r = ui->focused()->rect();
@@ -413,18 +448,19 @@ struct StorageScreen::Impl {
         }
         const vec2 room = ui->size() - vec2(320.0f, 60.0f); // its size is only known after the layout
         // Absolute nodes are placed inside the padding.
-        hand->anchorTo(anchor::TopLeft, glm::clamp(at, vec2(8.0f), glm::max(room, vec2(8.0f))) - origin - vec2(kSide, kEdge));
+        hand->anchorTo(anchor::TopLeft, glm::clamp(at, vec2(8.0f), glm::max(room, vec2(8.0f))) - origin);
     }
 
     void make(UiNode& parent, bool alone) {
+        edge = alone ? vec2(kSide, kEdge) : vec2(0.0f); // another screen has its own margin
         page = &parent.add<Page>(*this);
         page->layout.absolute = true;
-        page->setSize(percent(100), percent(100)).setPadding(UiEdges(kSide, kEdge)).setGap(kBetween).setModal(alone).setBlocksInput(true);
+        page->setSize(percent(100), percent(100)).setPadding(UiEdges(edge.x, edge.y)).setGap(kBetween).setModal(alone).setBlocksInput(true);
         page->onBack([this] { return back(); });
-        UiNode& main = page->add<UiNode>();
-        main.row().setGap(kBetween).setHeight(fill());
+        main = &page->add<UiNode>();
+        main->row().setGap(kBetween).setHeight(fill());
         const auto panel = [&](UiSize width) -> UiNode& {
-            UiNode& p = main.add<UiPanel>();
+            UiNode& p = main->add<UiPanel>();
             p.setPadding(UiEdges(kInset, 16.0f)).setGap(10.0f).setWidth(width);
             flat(p, kPanel, 10.0f);
             return p;
@@ -471,12 +507,19 @@ struct StorageScreen::Impl {
 
         middlePanel = &panel(px(wide(kKitColumns) + 2.0f * kInset));
         head(*middlePanel, "On you", kitKg);
-        kitGrid = grid(*middlePanel);
-        UiNode& ready = *grid(*middlePanel);
+        middleRow = &middlePanel->add<UiNode>();
+        middleRow->setGap(10.0f).setHeight(fill());
+        kitColumn = &middleRow->add<UiNode>();
+        kitColumn->setGap(10.0f);
+        kitGrid = grid(*kitColumn);
+        UiNode& ready = *grid(*kitColumn);
         press(ready, "Free kit", "storage_free_kit", [this] { all([this] { home->freeKit(); }); });
         againButton = press(ready, "Same again", "storage_same_again", [this] { all([this] { home->sameAgain(); }); });
         press(ready, "Put all away", "storage_put_away", [this] { all([this] { home->putAway(); }); });
-        UiNode& item = middlePanel->add<UiNode>();
+        details = &middleRow->add<UiScrollView>();
+        flat(*details, vec4(0.0f), 0.0f);
+        details->setPadding(UiEdges(3.0f, 0.0f, 0.0f, 0.0f)).setGap(8.0f); // so that the edge cuts no letter
+        UiNode& item = details->add<UiNode>();
         item.setGap(3.0f);
         itemName = &label(item, "", 21.0f, kCream, true);
         itemName->setHeight(px(26.0f));
@@ -484,13 +527,13 @@ struct StorageScreen::Impl {
         whatLine = &label(item, "", 16.0f, kCream);
         haveLine = &label(item, "", 16.0f, kSoft);
         nowLine = &label(item, "", 16.0f, kSoft);
-        table = &middlePanel->add<UiNode>();
-        table->setGap(1.0f);
+        table = &details->add<UiNode>();
+        table->setGap(0.0f);
         for (size_t i = 0; i <= kFacts; ++i) {
             Row r{&table->add<UiNode>(), {}};
             r.line->row().setGap(6.0f);
             for (size_t c = 0; c < std::size(r.cells); ++c) {
-                r.cells[c] = &label(*r.line, "", i == 0 ? 14.0f : 16.0f, c == 1 ? kCream : kSoft, i > 0 && c == 1);
+                r.cells[c] = &label(*r.line, "", i == 0 ? 13.0f : 16.0f, c == 1 ? kCream : kSoft, i > 0 && c == 1);
                 r.cells[c]->wrap = false;
                 r.cells[c]->setWidth(px(c == 0 ? 118.0f : 72.0f));
             }
@@ -625,6 +668,12 @@ void StorageScreen::update(Input& in, float dt) {
     if (in.rawPressed(MouseButton::Right))
         if (const auto* under = dynamic_cast<Impl::SlotNode*>(m->ui->hovered()); under && under->m == m.get()) m->half(under->slot);
     if (!visible()) return; // `changed` may close it
+    // The details are nothing to select, so they have keys of their own.
+    const float page = 0.8f * m->details->rect().size.y;
+    float by = in.rightStick().y * 900.0f * dt;
+    if (in.pressed(SDL_SCANCODE_PAGEDOWN)) by += page;
+    if (in.pressed(SDL_SCANCODE_PAGEUP)) by -= page;
+    if (by != 0.0f) m->details->setScroll(m->details->scroll() + by);
 
     if (!m->home->notice.empty()) m->say(std::exchange(m->home->notice, {}));
     m->refresh();

@@ -125,6 +125,7 @@ brings you home with everything, and going down leaves you only what is in the p
 | to its place in the kit or the pack, or back | E | RB |
 | put a part on a gun | place it on the gun | the same |
 | take all parts off a gun | R | Y |
+| read on, when what a thing does is longer than its place | Page Down, Page Up | right stick |
 | all, guns, gear, salvage, goods, papers | 1 to 6 | LB for the next |
 | put back, close | Esc | B |
 | start over with sample things | F8 | |
