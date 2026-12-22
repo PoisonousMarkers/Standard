@@ -11,7 +11,7 @@ namespace wl {
 
 struct Options {
     bool selftest = false;
-    int area = -1; // skip the menu and start here (0..4)
+    int area = -1; // skip the menu and start here (0..6)
     int shot = -1; // a staged moment for screenshots
     bool pass02 = false; // the robot models before Stage 03
     bool greyPlayer = false; // boxes instead of the player's model

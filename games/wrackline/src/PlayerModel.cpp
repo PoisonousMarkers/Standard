@@ -343,7 +343,8 @@ void PlayerModel::build(World& world, const Art& art) {
         const vec3 white = color::hex(0xe9e4d4);
         add(kHandR, tube, {0, -0.10f, -0.02f}, {0.075f, 0.07f, 0.075f}, white, rz(0.5f * math::kPi));
         b.pieces.back().bandage = true;
-        add(kForeL, box, {0, -0.02f, 0}, {0.10f, 0.15f, 0.11f}, white);
+        if (art.player) add(kForeL, tube, {0, -0.05f, 0}, {0.165f, 0.12f, 0.165f}, white); // over the sleeve
+        else add(kForeL, box, {0, -0.02f, 0}, {0.10f, 0.15f, 0.11f}, white);
         b.pieces.back().bandage = true;
     };
     cloth();
@@ -674,7 +675,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         {pelvis.point({0.20f, 0.16f, 0.02f}), pelvis.turn * rx(-0.5f * math::kPi + 0.15f)},
     }};
     if (b.models[0].root != kNullEntity) // longer than the boxes: lower, or the butt stands beside the head
-        for (const int g : {kHalyard, kScupper}) carried[static_cast<size_t>(g)].at = carried[static_cast<size_t>(g)].point({0.0f, 0.0f, -0.08f});
+        for (const int g : {kHalyard, kScupper}) carried[static_cast<size_t>(g)].at = carried[static_cast<size_t>(g)].point({0.0f, 0.0f, -0.13f});
     if (b.body != kNullEntity) carried[kBodkin].at = pelvis.point({0.20f, 0.17f, 0.11f}); // behind the pouch on the thigh
     // Down past the hip and round to the back, or from there up: a curve, never through the body.
     const Frame passing{chest.point({0.36f * p.side, -0.20f, -0.10f}), chest.turn * ry(0.25f * p.side) * rx(-1.25f) * rz(0.4f * p.side)};
@@ -765,7 +766,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     magazine = {magazineAt, gun.turn};
     if (withMagazine > 0.0f) {
         const Frame& hand = j[left > 0.5f ? kHandR : kHandL];
-        magazine.at = hand.at + gun.turn * vec3(0, 0.05f, 0);
+        magazine.at = hand.point({0.0f, -b.hand, 0.0f}) + gun.turn * vec3(0, 0.05f, 0); // in the palm
     }
 
     // --- Once round ---
@@ -782,7 +783,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         under(j[kChestJ].point({0, -0.33f, 0.24f}), 0.07f);
         under(j[kPelvisJ].at, 0.10f);
         for (const Joint k : {kFootL, kFootR}) under(j[k].at, kAnkle);
-        for (const Joint k : {kShinL, kShinR}) under(j[k].point({0, 0.5f * kShin, 0}), 0.07f);
+        for (const Joint k : {kShinL, kShinR}) under(j[k].point({0, 0.5f * b.shin, 0}), 0.07f);
         const float up = p.feet.y - lowest;
         for (Frame& f : j) f.at.y += up > 0.0f ? up : up * tuck;
         m_muzzle = j[static_cast<size_t>(kGun0 + held)].point({0.0f, 0.0f, -shape.muzzle});

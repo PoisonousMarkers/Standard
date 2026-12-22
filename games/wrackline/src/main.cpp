@@ -1,8 +1,8 @@
 // WRACKLINE (working title): the movement and shooting test, on the Standard engine.
 //
 //   wrackline                   the menu, then the yard
-//   --area N                    straight into an area: 0 course, 1 water, 2 firing lane, 3 Drover pen, 4 arena
-//   --shot N                    a staged moment for screenshots, 1..9 (with --frames / --capture), 0 = the menu
+//   --area N                    straight into an area: 0 course, 1 water, 2 firing lane, 3 Drover pen, 4 arena, 5 Bulwark ground, 6 the models side by side
+//   --shot N                    a staged moment for screenshots, 1..16 (with --frames / --capture), 0 = the menu
 //   --pass-02                   the robot models before Stage 03 (assets/models instead of assets/models/stage-03)
 //   --grey-player               boxes instead of the player's model
 //   --fit N [--outlines] [--steps N]  a robot, or the player with a gun, held in a pose (1 to 55), with what bullets hit drawn over it (FitScene.h)

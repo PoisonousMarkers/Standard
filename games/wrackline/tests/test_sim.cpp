@@ -363,7 +363,7 @@ TEST_CASE("sim: ten minutes of a bot running about breaks nothing") {
             g.step();
             g.in.crouchPressed = false;
             const vec3 f = g.sim.motor().feet();
-            falls += f.y < -2.6f || std::abs(f.x) > 60.5f || f.z > 70.5f || f.z < -90.5f; // the outer walls
+            falls += f.y < -2.6f || std::abs(f.x) > 60.5f || f.z > 70.5f || (f.z > 40.5f && std::abs(f.x) > 22.5f) || f.z < -90.5f; // the outer walls
             bad += !std::isfinite(f.x + f.y + f.z + g.sim.yaw() + g.sim.pitch());
         }
     }

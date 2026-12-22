@@ -1,4 +1,6 @@
 #include "FitScene.h"
+#include <algorithm>
+#include <cmath>
 
 namespace wl {
 

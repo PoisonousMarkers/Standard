@@ -324,7 +324,7 @@ void Yard::heavyGround() {
 
 // Bare ground of 44 by 29 m, and something to put the small ones on.
 void Yard::showGround() {
-    const float x = 22, z0 = kHalfZ, z1 = 70, h = 4.5f;
+    const float x = 22, z0 = kHalfZ, z1 = 70, h = 6.0f; // higher than from the Gantry's feet
     box({-x, -3, z0}, {x, 0, z1}, kGround);
     box({-x - 1, 0, z0 + 1}, {-x, h, z1 + 1}, kWall);
     box({x, 0, z0 + 1}, {x + 1, h, z1 + 1}, kWall);

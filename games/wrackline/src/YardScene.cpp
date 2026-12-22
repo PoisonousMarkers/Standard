@@ -482,6 +482,7 @@ void YardScene::stage() {
         {{9.5f, 0, 47}, math::kPi, -0.05f, 0, false, false, {0, 0}, false},     // 13 the small ones
         {{-4, 0, 45}, math::kPi - 0.45f, 0.22f, 0, false, false, {0, 0}, false}, // 14 the Gantry
         {{17.5f, 0, 43.6f}, math::kPi, -0.15f, 0, false, false, {0, 0}, false}, // 15 the guns
+        {{-59.4f, 0, 5}, east, 0.0f, 0, true, false, {0, 0}, false},            // 16 back to a wall: the figure turns glassy
     };
     const Stage& s = stages[std::clamp(m_options.shot, 1, static_cast<int>(std::size(stages))) - 1];
     play(m_sim->yard().areaAt(s.at));
@@ -640,6 +641,15 @@ void YardScene::selftestStep() {
             press(SDL_SCANCODE_W, false);
             check(m_sim->motor().state() == MoveState::Swim || m_sim->motor().waterDepth() > 0.3f, "walked into the water");
             check(world().valid(m_sim->robots().front()->root()), "robots still stand");
+            play(Area::Show);
+            next();
+        }
+        break;
+    case 5: // between the models
+        if (t == 2) press(SDL_SCANCODE_W, true);
+        if (t == 90) {
+            press(SDL_SCANCODE_W, false);
+            check(m_sim->area() == Area::Show && m_sim->motor().feet().z > 46.0f, "walked up to the models");
             g_exitCode = m_failures ? 1 : 0;
             SD_INFO("selftest: {}", m_failures ? "FAILED" : "all passed");
             app().quit(g_exitCode);

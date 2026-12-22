@@ -18,7 +18,7 @@ void Show::build(World& world, const Art& art) {
         {art.drover, "Drover", "Fights", "Fights in the Drover pen and in the mixed arena.", s.drover, 0.0f},
         {art.bulwark, "Bulwark", "Fights", "Fights on the Bulwark ground.", s.bulwark, 0.0f},
         {art.gantry, "Gantry", "Display only", "The model stands still here. Its fight and its movements are not made yet.", s.gantry, 0.0f},
-        {art.player, "Wracker", "You", "The sealed suit you wear in this demo.", s.player, 0.0f},
+        {art.player, "Wracker", "Player", "The sealed suit: the player's model in this demo.", s.player, 0.0f},
         {art.guns[0], "Halyard", "In your hands", "The rifle you carry, key 1.", s.halyard, across},
         {art.guns[1], "Scupper", "In your hands", "The shotgun you carry, key 2.", s.scupper, across},
         {art.guns[2], "Bodkin", "In your hands", "The pistol you carry, key 3.", s.bodkin, across},
