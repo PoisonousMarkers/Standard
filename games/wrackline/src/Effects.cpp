@@ -379,8 +379,13 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
         b.flash(at + vec3(0, 1.65f, 0), math::kUp, 0.10f, 9.0f, kColdGlow, 0.08f);
         break;
     case Fx::CrateTip:
-        b.puff(kDust, at + vec3(0, 0.1f, 0), math::kUp, 30);
-        b.puff(kChips, at + vec3(0, 0.3f, 0), math::kUp, 22);
+        for (int i = 0; i < 3; ++i) { // from under it, on every side: inside it nobody would see any
+            const float a = math::kTau * static_cast<float>(i) / 3.0f + 0.5f;
+            const vec3 out(std::sin(a), 0.0f, std::cos(a));
+            b.puff(kDust, at + out * 0.6f + vec3(0, 0.08f, 0), out + 0.5f * math::kUp, 34);
+            b.puff(kSmoke, at + out * 0.6f + vec3(0, 0.1f, 0), out, 9);
+        }
+        b.puff(kChips, at + vec3(0, 1.6f, 0), math::kUp, 20); // off its lid
         break;
     default: break; // sounds and screen marks only
     }

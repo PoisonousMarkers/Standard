@@ -9,7 +9,6 @@ namespace {
 const vec3 kAmberGlow = color::hex(0xffa326), kPale = color::hex(0xf2f4f5), kBrass = color::hex(0xc8963c), kDark = color::hex(0x26292b), kCloth = color::hex(0xe9e4d4);
 constexpr float kFogFades = 1.5f; // s after the cloud is gone
 constexpr int kDots = 40;
-constexpr float kLies = 0.06f; // m
 constexpr float kTicks[] = {0.0f, 0.3f, 0.55f, 0.75f, 0.875f, 0.95f}; // of the fuse: when Gadgets.cpp has the charge beep
 
 quat upTo(const vec3& normal) {
@@ -184,7 +183,7 @@ struct GadgetView::Impl {
                 m.turned += std::min(speed / 0.13f, 11.0f) * dt;
                 turn = glm::angleAxis(m.turned, speed > 0.05f ? glm::cross(math::kUp, flat / speed) : math::kRight);
             }
-            if (g.kind == Gadget::DecoyBell && g.time > 0.0f && g.time < t.bellTime) {
+            if (g.kind == Gadget::DecoyBell && g.working && g.time < t.bellTime) {
                 const float since = std::fmod(g.time, 0.5f); // since the last stroke
                 const float swing = std::exp(-5.0f * since);
                 if (!g.flying) turn = turn * glm::angleAxis(0.20f * swing * std::sin(46.0f * since), glm::normalize(vec3(1.0f, 0.0f, 0.6f)));
@@ -195,7 +194,7 @@ struct GadgetView::Impl {
                     if (const float since = g.time - tick * t.limpetFuse; since >= 0.0f && since < 0.09f) power = 14.0f;
             }
             // What was thrown is a small ball to the rules: its middle is that far above the ground.
-            const vec3 centre(0.0f, g.flying ? 0.1f : g.kind == Gadget::LimpetCharge ? 0.0f : kLies, 0.0f);
+            const vec3 centre(0.0f, g.flying ? 0.1f : g.kind == Gadget::LimpetCharge ? 0.0f : GadgetThing::kRadius, 0.0f);
             for (size_t i = 0; i < m.parts.size(); ++i) put(m.parts[i], at + turn * (m.rest[i].position - centre), turn, m.rest[i].scale);
             if (m.light != kNullEntity) glow(m, power, at + turn * vec3(0.0f, 0.25f, 0.0f));
         }
@@ -241,7 +240,7 @@ struct GadgetView::Impl {
                     const vec3 from = way[way.size() - 2], last = way.back() - from;
                     const vec3 into = glm::length(last) > 1.0e-4f ? glm::normalize(last) : -math::kUp;
                     vec3 at = way.back(), n = math::kUp;
-                    if (const RayHit hit = physics->sphereCast(from, 0.9f * kLies, into, glm::length(last) + 0.3f, kLayerWorld | kLayerRobotPart); hit && hit.distance > 0.0f) at = hit.point, n = hit.normal;
+                    if (const RayHit hit = physics->sphereCast(from, 0.9f * GadgetThing::kRadius, into, glm::length(last) + 0.3f, kLayerWorld | kLayerRobotPart); hit && hit.distance > 0.0f) at = hit.point, n = hit.normal;
                     at += n * 0.03f;
                     const float away = glm::length(at - hands.eye);
                     const float size = 0.32f + 0.022f * away;
@@ -249,7 +248,7 @@ struct GadgetView::Impl {
                     if (sim.gadgets().chosen() == Gadget::FogPot) {
                         wideOn = true;
                         const float r = 0.5f * sim.tuning().gadgets.fogWidth;
-                        put(wide, way.back() + vec3(0.0f, 0.03f - kLies, 0.0f), quat(1, 0, 0, 0), vec3(r, 1.0f, r));
+                        put(wide, way.back() + vec3(0.0f, 0.03f - GadgetThing::kRadius, 0.0f), quat(1, 0, 0, 0), vec3(r, 1.0f, r));
                     }
                 }
             }
