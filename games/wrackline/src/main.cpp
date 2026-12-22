@@ -2,7 +2,7 @@
 //
 //   wrackline                   the menu, then the yard
 //   --area N                    straight into an area: 0 course, 1 water, 2 firing lane, 3 Drover pen, 4 arena, 5 Bulwark ground, 6 the models side by side
-//   --shot N                    a staged moment for screenshots, 1..16 (with --frames / --capture), 0 = the menu
+//   --shot N                    a staged moment for screenshots, 1..22 (with --frames / --capture), 0 = the menu
 //   --pass-02                   the robot models before Stage 03 (assets/models instead of assets/models/stage-03)
 //   --gadgets                   decoy bell, fog pot, limpet charge, things to break, and the rules for what machines hear
 //   --grey-player               boxes instead of the player's model

@@ -5,6 +5,9 @@
 
 namespace wl {
 
+// A flat ring one metre in radius, seen from both sides; `inside` 0 to 1 is the hole.
+MeshData ringMesh(int sides, float inside);
+
 class Effects {
 public:
     void build(World& world, const Art& art);

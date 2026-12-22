@@ -49,6 +49,7 @@ private:
     void updateHud(float dt);
     vec2 toScreen(const vec3& p) const;
     void stage();       // --shot
+    void stageStep();   // the ones with gadgets go on
     void selftestStep(); // --selftest
 
     Options m_options;
@@ -80,6 +81,7 @@ private:
     u64 m_pressFrame = 0;
     int m_waited = 0;
     bool m_fired = false, m_paused = false;
+    int m_stageStep = 0; // steps since a staged moment began
     float m_before = 0.0f;
     u32 m_seen = 0;
 };

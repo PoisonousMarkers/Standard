@@ -7,8 +7,9 @@ namespace wl {
 
 class GadgetView {
 public:
-    void build(World& world, const Art& art);
+    void build(World& world, PhysicsWorld& physics, const Art& art);
     void update(const Sim& sim, float alpha, float dt);
+    void drawFog(Renderer& renderer); // after the world
     void clear();
 
 private:

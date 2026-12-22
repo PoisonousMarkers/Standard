@@ -22,6 +22,12 @@ struct HudState {
     int bandages = 0;
     float bandage = 1.0f;                // progress; 1 = not using one
     float noise = 0.0f;                  // metres it can be heard from
+    // Gadgets, only when they are tried out
+    bool gadgets = false;
+    std::array<int, kGadgetCount> gadgetCounts{};
+    int gadget = 0;                      // the chosen one
+    bool gadgetAimed = false, gadgetDot = false; // one is in the hand; and it goes where a dot shows
+    std::string doing;                   // what your hands could do, or are about to
     // Robots that are noticing or fighting you
     struct Watcher {
         float angle = 0.0f;              // radians clockwise from straight ahead
@@ -73,6 +79,7 @@ struct MenuActions {
     std::function<void(float)> sensitivity, volume;
     std::function<void()> changed; // a setting was moved
     bool panel = false;            // list the key of the slider panel
+    bool gadgets = false;          // and those of the gadgets
 };
 class Menu {
 public:
