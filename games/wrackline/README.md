@@ -79,11 +79,46 @@ under it means it crashed or was stopped from outside.
 
 | | |
 |---|---|
+| `--raid` | a raid on the grey ground instead of the yard; with `--selftest`, its own self-test |
 | `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena, 5 Bulwark |
 | `--shot N` | a staged moment for screenshots, 1 to 11, or 0 for the menu (with `--frames`, `--capture`) |
 | `--size W H` | window size |
 | `--panel` | start with the slider panel open |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 |
+
+## A raid on the grey ground
+
+`wrackline --raid` starts a raid instead of the yard: seven grey steps down from the shore, at the heights of
+the design's seven sites, with the tide of board 02 over them and all four ways out. It is a test ground, not the
+map. Nothing can be shot here yet. It keeps its own files, apart from the yard's.
+
+| | Keyboard | Gamepad |
+|---|---|---|
+| Use: call, ring, open, take | E | X |
+| Only for trying things out: one minute ahead, lose 50 health | T, K | |
+
+Every number is in `assets/data/raid.json`, with the defaults in `src/RaidRules.h`; the ones marked
+"Placeholder" there are not in the design. It is read when the game starts.
+
+- `Raid`: one raid without a screen. The clock, the phases, the exits, the lost pack, going down, the sea.
+- `RaidParts`: what it needs from others, as interfaces: `RaidTide`, `Carried` (the pack) and `RaidPart`
+  (anything that has to be saved). `StandInTide` and `StandInPack` fill them for now.
+- `RaidSave`: the profile and the checkpoint, in one file. `RaidSim`: all of it with a body on `RaidGround`.
+- `RaidScene`, `RaidHud`: devices, picture and pages. `--raid-shot N` (1 to 12) shows a staged moment.
+
+### What saving still needs from the rest of the game
+
+A raid with stand-in machines goes on exactly as it was. A real fight can't yet, because these classes only
+let part of their state out and take none back:
+
+- `Robot`: a `save()` and `load()` for health and broken parts, mood and what it last saw or heard, where it is on
+  its route, its timers (bursts, venting, ramming, dives, rail and shells), turret and chassis, and for wrecks what
+  has come off. `saveRobot()` in `RaidMachines` writes what can be read from outside; `restoreRobot()` can only make a
+  fresh one in the same place.
+- `PlayerMotor`: stamina, speed and the move it is in. Now you come back standing where you last stood, with full stamina.
+- `GunRack`: rounds in each magazine, a reload under way, and spare rounds, which it does not count at all.
+- `Sim`: the bandage in use, bullets and shells in the air, its random numbers, and what has been picked up.
+- `Lark` and `Picker` have their notice times in the code, so the difficulty does not reach them.
 
 ## How it is built
 
@@ -98,4 +133,4 @@ under it means it crashed or was stopped from outside.
 The dot is honest: a shot looks along the camera first, then flies from the muzzle to that point as a real
 bullet with speed and drop. If something close is in the gun's way, an amber cross shows what it will hit.
 
-`ctest -R wrackline` runs the unit tests; `gameplay: wrackline` is the self-test (needs `SD_RENDER_TESTS`).
+`ctest -R wrackline` runs the unit tests; `gameplay: wrackline` and `gameplay: wrackline_raid` are the self-tests (need `SD_RENDER_TESTS`).
