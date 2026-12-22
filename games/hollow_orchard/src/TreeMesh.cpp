@@ -89,7 +89,7 @@ void clump(MeshData& m, const vec3& c, const vec3& radii, uint32_t seed) {
 // read as old orchard stock (the GDD mockup); cutting still uses the simulated radius.
 float drawnRadius(const Tree& tree, size_t i, float r) {
     const int order = tree.limbs[i].order;
-    return r * (order == 0 ? 1.75f : order == 1 ? 1.3f : 1.0f);
+    return r * (order == 0 ? 2.25f : order == 1 ? 1.7f : 1.2f);
 }
 
 MeshData branchMesh(const Tree& tree, const std::vector<int>* limbs, const vec3& origin) {

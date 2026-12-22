@@ -109,19 +109,19 @@ void OrchardScene::onEnter() {
     environment.sunVolumetric = 0.3f;
     environment.shadowDistance = 60.0f;
     PostProcess& pp = environment.post;
-    pp.tonemapper = Tonemapper::AgX;
+    pp.tonemapper = Tonemapper::ACES; // deep shadows and full colours; AgX greys them
     pp.exposure = 1.3f;
-    pp.contrast = 1.04f;
-    // Warm and soft, as the Painted storybook mockup: modest saturation, warm highlights,
-    // a little cool in the shadows, gentle ink.
-    pp.saturation = 1.06f;
-    pp.temperature = 0.14f;
+    pp.contrast = 1.05f;
+    // As the Painted storybook mockup: rich colour, warm highlights, a little cool in the
+    // shadows, gentle ink.
+    pp.saturation = 1.12f;
+    pp.temperature = 0.05f; // more turns the evening sky green
     pp.highlightTint = vec3(0.05f, 0.025f, 0.0f);
     pp.shadowTint = vec3(0.0f, 0.012f, 0.03f);
     pp.inkLines = 0.45f;
     pp.pigmentEdges = 0.3f;
     pp.bloomIntensity = 0.1f;
-    pp.vignette = 0.12f;
+    pp.vignette = 0.06f;
     pp.filmGrain = 0.0f;
     pp.chromaticAberration = 0.0f;
     pp.sharpen = 0.0f;
@@ -870,20 +870,20 @@ void OrchardScene::updateEnvironment() {
     const float az = glm::mix(-1.2f, 1.2f, dayT);
     const vec3 toSun = glm::normalize(vec3(std::cos(az) * -1.0f, std::max(elev, 0.02f) * 1.2f, 0.55f + 0.3f * std::sin(az)));
     const float night = std::clamp((h - 20.0f) / 1.5f, 0.0f, 1.0f) + std::clamp((5.7f - h) / 0.7f, 0.0f, 1.0f);
-    const float low = 1.0f - std::clamp(elev / 0.5f, 0.0f, 1.0f); // golden near the horizon
+    const float low = 1.0f - std::clamp(elev / 0.62f, 0.0f, 1.0f); // golden near the horizon
     environment.sunDirection = -toSun;
-    vec3 sunCol = glm::mix(vec3(1.0f, 0.9f, 0.74f), vec3(1.0f, 0.62f, 0.32f), low);
-    float sunI = glm::mix(3.4f, 3.0f, low);
+    vec3 sunCol = glm::mix(vec3(1.0f, 0.92f, 0.8f), vec3(1.0f, 0.73f, 0.47f), low); // the sky takes this colour too
+    float sunI = glm::mix(7.4f, 6.6f, low); // strong against the sky light, so shade is dark
     // Season palettes (board 07): spring hazy and pink, summer high and clear, autumn low and
     // gold, winter flat and foggy.
     vec3 fog = color::hex(0xdfe6d2), amb = color::hex(0xa9b8a0);
-    float fogDensity = 0.004f, haze = 1.4f;
+    float fogDensity = 0.002f, haze = 0.5f;
     switch (season) {
-    case Season::Spring: fog = color::hex(0xf0dcc4); amb = color::hex(0xc4bca4); fogDensity = 0.0016f; haze = 0.8f; break;
-    case Season::Summer: fog = color::hex(0xe6e2cc); amb = color::hex(0xb5bea2); fogDensity = 0.0014f; haze = 0.7f; break;
-    case Season::Autumn: fog = color::hex(0xe9d3a8); amb = color::hex(0xbca88a); fogDensity = 0.0045f; haze = 2.0f;
+    case Season::Spring: fog = color::hex(0xf0dcc4); amb = color::hex(0xc4bca4); fogDensity = 0.0008f; haze = 0.2f; break;
+    case Season::Summer: fog = color::hex(0xe6e2cc); amb = color::hex(0xb5bea2); fogDensity = 0.0007f; haze = 0.25f; break;
+    case Season::Autumn: fog = color::hex(0xe9d3a8); amb = color::hex(0xbca88a); fogDensity = 0.0025f; haze = 0.9f;
         sunCol = glm::mix(sunCol, vec3(1.0f, 0.75f, 0.45f), 0.35f); break;
-    case Season::Winter: fog = color::hex(0xc9d0d6); amb = color::hex(0xa8b0b8); fogDensity = 0.011f; haze = 3.0f; sunI *= 0.6f; break;
+    case Season::Winter: fog = color::hex(0xc9d0d6); amb = color::hex(0xa8b0b8); fogDensity = 0.009f; haze = 2.4f; sunI *= 0.5f; break;
     }
     // Night: a cold moon, a dark blue hill.
     sunCol = glm::mix(sunCol, vec3(0.55f, 0.65f, 0.9f), night);
@@ -892,13 +892,24 @@ void OrchardScene::updateEnvironment() {
     environment.sunColor = sunCol;
     environment.sunIntensity = sunI * tuning.light.sun;
     environment.ambient = glm::mix(amb, vec3(0.16f, 0.2f, 0.32f), night);
-    environment.ambientIntensity = glm::mix(1.0f, 0.5f, night) * tuning.light.ambient;
+    environment.ambientIntensity = glm::mix(0.45f, 0.4f, night) * tuning.light.ambient;
     environment.fogColor = glm::mix(fog, vec3(0.08f, 0.1f, 0.16f), night);
-    environment.fogDensity = fogDensity * tuning.light.fog;
+    environment.fogDensity = std::max(fogDensity * tuning.light.fog, 1e-6f); // 0 would mean "work it out from fogStart and fogEnd"
     environment.skyHaze = haze * tuning.light.haze;
-    environment.skyIntensity = glm::mix(1.0f, 0.15f, night);
+    environment.skyIntensity = glm::mix(0.6f, 0.09f, night);
     environment.groundColor = glm::mix(fog, color::hex(0x8a9a6a), 0.35f); // past the hill's edge: lost in haze
-    environment.post.exposure = glm::mix(1.3f, 1.0f, night) + tuning.light.exposure;
+    environment.post.exposure = glm::mix(0.8f, 0.55f, night) + tuning.light.exposure;
+    // The clouds light themselves, so they follow the hour here: cream, peach at the ends of the
+    // day, and dim blue shapes at night.
+    if (m_clouds != kNullEntity) {
+        Material& puff = world().get<MeshRenderer>(m_clouds).material;
+        puff.color = vec4(glm::mix(glm::mix(color::hex(0xfbefe3), color::hex(0xffd2a8), low), color::hex(0x141c30), night), 1.0f);
+        puff.emissive = vec3(puff.color);
+        puff.emissiveIntensity = glm::mix(1.6f, 0.0f, night);
+    }
+    // In the eye's night exposure the pale far rock would glow like snow.
+    if (m_farMountains != kNullEntity)
+        world().get<MeshRenderer>(m_farMountains).material.color = vec4(glm::mix(color::hex(0x9ba2c0), color::hex(0x2e3650), night), 1.0f);
 }
 
 // --- Audio ---------------------------------------------------------------------------------

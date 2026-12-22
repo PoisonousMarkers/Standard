@@ -108,6 +108,7 @@ void OrchardScene::buildBackdrop() {
     rock.castShadows = false;
     Entity hills = world().create(Transform{}, "Far mountains");
     world().add<MeshRenderer>(hills, r.createMesh(ringMesh(480.0f, 1150.0f, 36, 200, mountains, 0.75f)), rock);
+    m_farMountains = hills;
     // The lake: still water catching the sky.
     MeshData disc = primitives::sphere(1.0f, 48, 4);
     for (Vertex& v : disc.vertices) {

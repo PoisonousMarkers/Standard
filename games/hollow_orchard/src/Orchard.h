@@ -215,6 +215,7 @@ private:
     std::vector<TreeSlot> m_decor;        // the grown lower-row trees (not tended, not saved)
     std::vector<DecorTree> m_decorCopies; // the rest of the lower rows
     Entity m_clouds = kNullEntity;
+    Entity m_farMountains = kNullEntity;
     std::array<ModelRef, 3> m_leafModels{}; // spring, summer, autumn leaf-card clusters
     ModelRef m_sprayModel, m_appleModel;
     std::array<ModelRef, 4> m_rowTreeModels{}; // whole trees for the lower rows, by season

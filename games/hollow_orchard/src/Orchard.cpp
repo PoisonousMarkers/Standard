@@ -475,7 +475,7 @@ void OrchardScene::addTree(Tree tree, const vec3& base, float yaw, std::string l
     slot.bark = child("Bark");
     slot.leaves = child("Leaves");
     slot.blossom = child("Blossom");
-    Material bark{color::hex(0x6b4a2f, 1.0f)};
+    Material bark{color::hex(0x66564a, 1.0f)}; // grey-brown: the low sun adds the red
     bark.roughness = 0.95f;
     bark.macroVariation = 0.5f;
     world().add<MeshRenderer>(slot.bark, MeshRef{}, bark);
