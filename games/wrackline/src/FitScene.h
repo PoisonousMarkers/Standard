@@ -8,7 +8,10 @@
 //                                      21 the Bulwark, 22 its back with the louvres open, 23 broken, 24 shut down, 25 through a radiator
 //                                      26 to 28 the player aiming each gun, 29 to 31 reloading it, 32 to 34 carrying it, 35 to 40 the first six from the left;
 //                                      41 crouched, 42 creeping, 43 running, 44 sprinting, 45 sliding, 46 rolling, 47 climbing, 48 swimming, 49 bandaging,
-//                                      50 aiming up, 51 down, 52 in the air, 53 changing guns, 54 dead, 55 on the left shoulder (with --pass-02: box guns)
+//                                      50 aiming up, 51 down, 52 in the air, 53 changing guns, 54 dead, 55 on the left shoulder,
+//                                      56 to 58 each gun from the right shoulder to the left (with --pass-02: box guns)
+//   --eye X Y Z --look X Y Z [--fov N]   from there instead, for a close look at one place
+//   --no-shadows                     tells a pattern in the shadows from one in the model
 //   --steps N                        stops there, N sixtieths of a second in (what breaks breaks at 20)
 #include "PlayerModel.h"
 #include "Robots.h"
@@ -17,7 +20,12 @@ namespace wl {
 
 class FitScene : public Scene {
 public:
-    FitScene(int pose, bool outlines, int steps, bool pass02) : m_pose(pose), m_until(steps), m_outlines(outlines), m_pass02(pass02) {}
+    struct View {
+        vec3 eye{0.0f}, look{0.0f};
+        float fov = 0.0f; // degrees; 0: the pose's own view
+        bool shadows = true;
+    };
+    FitScene(int pose, bool outlines, int steps, bool pass02, const View& view) : m_pose(pose), m_until(steps), m_outlines(outlines), m_pass02(pass02), m_view(view) {}
     void onEnter() override;
     void fixedUpdate(float dt) override;
     void render(Renderer& renderer, float alpha) override;
@@ -32,6 +40,7 @@ private:
 
     int m_pose, m_until;
     bool m_outlines, m_pass02;
+    View m_view;
     int m_steps = 0;
     Tuning m_tuning;
     Art m_art;

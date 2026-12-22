@@ -121,20 +121,28 @@ TEST_CASE("a Bulwark lobs three shells when you stay out of its sight") {
 TEST_CASE("a Bulwark's tiles fall one by one, and the last at zero") {
     BulwarkFight f;
     f.run(0.1f);
-    CHECK(f.it.tilesLeft() == 10);
+    CHECK(f.it.tilesLeft() == 12);
     CHECK_FALSE(f.hit(f.it, "plate_side_R", 40).plateBroke); // 110 of 150
-    CHECK(f.it.tilesLeft() == 10);
+    CHECK(f.it.tilesLeft() == 12);
     f.hit(f.it, "plate_side_R", 20); // 90
-    CHECK(f.it.tilesLeft() == 9);
+    CHECK(f.it.tilesLeft() == 11);
     f.hit(f.it, "plate_side_R", 45); // 45
-    CHECK(f.it.tilesLeft() == 8);
+    CHECK(f.it.tilesLeft() == 10);
     CHECK(f.hit(f.it, "plate_side_R", 45).plateBroke);
-    CHECK(f.it.tilesLeft() == 7);
+    CHECK(f.it.tilesLeft() == 9);
     CHECK(f.it.body().core == doctest::Approx(700.0f));
     CHECK(f.hit(f.it, "plate_front", 200).plateBroke);
+    CHECK(f.it.tilesLeft() == 7);
+    // The turret's front tile shares the health of its own side, and only that.
+    CHECK_FALSE(f.hit(f.it, "plate_turret_L", 74).plateBroke); // 76 of 150
+    CHECK(f.it.tilesLeft() == 7);
+    CHECK_FALSE(f.hit(f.it, "plate_turret_L", 2).plateBroke); // 74
+    CHECK(f.it.tilesLeft() == 6);
+    CHECK(f.hit(f.it, "plate_turret_L", 74).plateBroke);
     CHECK(f.it.tilesLeft() == 5);
+    CHECK(f.it.body().parts[static_cast<size_t>(f.part(f.it, "plate_turret_R"))].health == doctest::Approx(150.0f));
     f.run(1.5f);
-    CHECK(f.debris() == 5);
+    CHECK(f.debris() == 7);
 }
 
 TEST_CASE("a Bulwark loses speed with every wheel, and cannot drive without one side") {

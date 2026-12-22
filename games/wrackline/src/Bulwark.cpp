@@ -102,8 +102,11 @@ void Robot::buildBulwark(RobotContext& c) {
     const auto box = [&](Entity parent, const vec3& origin, int part, const vec3& at, const vec3& size, const vec3& colour) {
         return piece(c, parent, part, Shape::Box, at - origin, size, colour);
     };
-    // One tile of a group that shares its health.
+    // One tile of a group that shares its health. Pass 02 of the model has none on the turret's front.
+    m_tilesOf.assign(m_body.parts.size(), 0);
     const auto tile = [&](Entity parent, const vec3& origin, int part, const char* mesh, const vec3& at, const vec3& size) {
+        if (const auto* model = w.tryGet<RobotModel>(m_root); model && model->partsOf(mesh).empty()) return;
+        ++m_tilesOf[static_cast<size_t>(part)];
         m_tiles.push_back({box(parent, origin, part, at, size, kPlate), part, mesh});
     };
     box(hull, kHull, core, {0, 1.22f, -0.10f}, {1.10f, 0.72f, 2.80f}, kShell);
@@ -118,7 +121,8 @@ void Robot::buildBulwark(RobotContext& c) {
         const float x = side == 0 ? -1.0f : 1.0f;
         static const char* names[2][3] = {{"plate_side_L_1", "plate_side_L_2", "plate_side_L_3"}, {"plate_side_R_1", "plate_side_R_2", "plate_side_R_3"}};
         for (int k = 0; k < 3; ++k) tile(hull, kHull, sides[side], names[side][k], {0.60f * x, 1.265f, 0.8f - 0.8f * static_cast<float>(k)}, {0.10f, 0.44f, 0.78f});
-        tile(m_torso, kTurret, turrets[side], side == 0 ? "plate_turret_L_1" : "plate_turret_R_1", {0.345f * x, 1.83f, -0.1f}, {0.07f, 0.22f, 0.76f}); // only a cheek; the rest of the turret is bare
+        tile(m_torso, kTurret, turrets[side], side == 0 ? "plate_turret_L_1" : "plate_turret_R_1", {0.345f * x, 1.83f, -0.1f}, {0.07f, 0.22f, 0.76f}); // a cheek
+        tile(m_torso, kTurret, turrets[side], side == 0 ? "plate_turret_L_2" : "plate_turret_R_2", {0.24f * x, 1.85f, -0.86f}, {0.20f, 0.222f, 0.13f}); // beside the gun
         m_tubes[static_cast<size_t>(side)] = node(c, m_torso, vec3(kTubes.x * x, kTubes.y, kTubes.z) - kTurret, side == 0 ? "smoke_L" : "smoke_R");
     }
     box(m_flap, kRear, m_flapPart, {0, 1.215f, 1.637f}, {0.84f, 0.42f, 0.074f}, kDark);
@@ -293,7 +297,7 @@ void Robot::bulwarkSheds(RobotContext& c, int part, const vec3& point, const vec
     World& w = *c.world;
     const BodyPart& group = m_body.parts[static_cast<size_t>(part)];
     const auto mine = [&](const Tile& t) { return t.part == part; };
-    const int all = part == m_body.find("plate_front") ? 2 : part == m_body.find("plate_turret_L") || part == m_body.find("plate_turret_R") ? 1 : 3;
+    const int all = m_tilesOf[static_cast<size_t>(part)];
     const int keep = group.broken ? 0 : static_cast<int>(std::ceil(group.health / std::max(group.maxHealth, 1.0f) * static_cast<float>(all) - 1.0e-4f));
     while (static_cast<int>(std::count_if(m_tiles.begin(), m_tiles.end(), mine)) > keep) {
         size_t nearest = m_tiles.size();

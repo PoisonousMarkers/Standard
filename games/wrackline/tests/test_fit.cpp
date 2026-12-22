@@ -12,7 +12,7 @@ struct Fitted : Fight {
     Entity root = kNullEntity;
     Robot* robot = nullptr;
 
-    Fitted(RobotKind kind, const std::string& name) {
+    Fitted(RobotKind kind, const std::string& name, const std::string& without = "") {
         auto data = gltf::parseFile(std::string(WL_DATA_DIR) + "/../models/stage-03/" + name + ".glb");
         REQUIRE(data);
         file = std::move(*data);
@@ -21,7 +21,8 @@ struct Fitted : Fight {
         auto model = std::make_shared<Model>(); // bones and names; nothing on a GPU
         model->name = name;
         model->skeleton = file.skeleton;
-        for (const ModelData::Part& p : file.parts) model->parts.push_back({p.name, nullptr, p.material, p.transform});
+        for (const ModelData::Part& p : file.parts)
+            if (p.name != without) model->parts.push_back({p.name, nullptr, p.material, p.transform});
         model->restJointMatrices = rest;
         art.drover = art.lark = art.picker = art.bulwark = model;
         if (kind == RobotKind::Bulwark) widen();
@@ -89,7 +90,7 @@ TEST_CASE("the Stage 03 models fit the robots: bones, muzzles and hit boxes") {
                 if (hit.part == static_cast<int>(part) || name == "body") boxes.push_back(f.onRobot(e));
             REQUIRE_FALSE(boxes.empty());
             // Of the body, all you see has to be hit, whichever part it counts as.
-            const bool group = name == "body" || name.starts_with("plate_front") || (name.starts_with("plate_side") || name.starts_with("plate_turret"));
+            const bool group = name == "body" || name == "part_gun" || name.starts_with("plate_front") || (name.starts_with("plate_side") || name.starts_with("plate_turret"));
             float area = 0.0f, covered = 0.0f, farthest = 0.0f;
             f.eachTriangle(mesh, group, [&](const vec3& at, float size) {
                 float gap = 1.0e9f;
@@ -158,5 +159,81 @@ TEST_CASE("the three guns have the bones the hands and the shots need") {
         float front = 1e9f;
         for (const ModelData::Part& p : file->parts) front = std::min(front, p.mesh.bounds().min.z);
         CHECK(at("muzzle").z == doctest::Approx(front).epsilon(0.01));
+    }
+}
+
+TEST_CASE("nothing of a lost gun or turret stays behind in the air") {
+    struct Row { RobotKind kind; std::string name; };
+    for (const Row& row : {Row{RobotKind::Drover, "drover"}, Row{RobotKind::Bulwark, "bulwark"}})
+        for (const bool whole : {false, true}) { // the gun alone, then the robot with its turret
+            CAPTURE(row.name);
+            CAPTURE(whole);
+            Fitted f(row.kind, row.name);
+            const auto left = [&] { // what still hangs on those bones
+                std::string names;
+                const RobotModel& model = f.world.get<RobotModel>(f.root);
+                for (size_t i = 0; i < f.file.parts.size(); ++i) {
+                    const ModelData::Part& p = f.file.parts[i];
+                    const bool there = std::any_of(p.mesh.skin.begin(), p.mesh.skin.end(), [&](const auto& v) {
+                        for (int j = v.joints[0]; j >= 0; j = f.file.skeleton.joints[static_cast<size_t>(j)].parent)
+                            if (f.file.skeleton.joints[static_cast<size_t>(j)].name == (whole ? "turret" : "barrel")) return true;
+                        return false;
+                    });
+                    if (there && !model.looks[i].hidden) names += p.name + " ";
+                }
+                return names;
+            };
+            CHECK_FALSE(left().empty());
+            f.hit(*f.robot, whole ? "body" : "part_gun", 5000.0f);
+            f.run(6.0f);
+            CHECK(left() == "");
+        }
+}
+
+TEST_CASE("shots at a Bulwark's turret from the front meet its tiles, and what is behind once they are off") {
+    Fitted f(RobotKind::Bulwark, "bulwark");
+    f.robot->hold(0.0f, 0.0f, false);
+    f.physics.sync();
+    const auto at = [&](const vec3& from, const vec3& way) -> std::string {
+        const RayHit hit = f.physics.raycast(Ray{f.robot->position() + from, way}, 12.0f, kLayerRobotPart);
+        const auto* shape = hit ? f.world.tryGet<HitShape>(hit.entity) : nullptr;
+        return shape ? f.robot->body().parts[static_cast<size_t>(shape->part)].name : "nothing";
+    };
+    for (const float y : {1.76f, 1.85f, 1.94f})
+        for (const float x : {0.16f, 0.24f, 0.32f}) {
+            CHECK(at({-x, y, -5}, {0, 0, 1}) == "plate_turret_L");
+            CHECK(at({x, y, -5}, {0, 0, 1}) == "plate_turret_R");
+        }
+    CHECK(at({0, 1.86f, -5}, {0, 0, 1}) == "part_gun");
+    f.hit(*f.robot, "plate_turret_R", 150);
+    f.run(1.5f);
+    CHECK(at({0.24f, 1.85f, -5}, {0, 0, 1}) == "body");
+    CHECK(at({-0.24f, 1.85f, -5}, {0, 0, 1}) == "plate_turret_L");
+}
+
+TEST_CASE("the Drover's barrels turn while it fires, and the shots still leave from their middle") {
+    for (const bool rotary : {true, false}) { // Pass 02 of the model has a square rail there, which must not turn
+        CAPTURE(rotary);
+        Fitted f(RobotKind::Drover, "drover", rotary ? "" : "part_gun_barrels");
+        const RobotModel& model = f.world.get<RobotModel>(f.root);
+        const Entity gun = model.joints[static_cast<size_t>(f.file.skeleton.find("gun"))], barrel = model.joints[static_cast<size_t>(f.file.skeleton.find("barrel"))];
+        const vec3 rest = f.world.get<Transform>(barrel).position;
+        f.me.feet = {0, 0, -14};
+        float turned = 0.0f, back = 0.0f, aside = 0.0f;
+        quat before = f.world.get<Transform>(barrel).rotation;
+        REQUIRE(f.until([&] {
+            const Transform& t = f.world.get<Transform>(barrel);
+            turned += 2.0f * std::acos(std::min(std::abs(glm::dot(before, t.rotation)), 1.0f));
+            before = t.rotation;
+            back = std::max(back, t.position.z - rest.z);
+            aside = std::max(aside, glm::length(vec2(t.position - rest)));
+            const mat4 inGun = glm::inverse(f.world.worldMatrix(gun)) * f.world.worldMatrix(barrel);
+            aside = std::max(aside, 1.0f - glm::dot(-vec3(inGun[2]), vec3(0, 0, -1)));
+            return f.shots.size() >= 10;
+        }, 30.0f) >= 0.0f);
+        MESSAGE("turned " << turned / math::kTau << " times, kicked back " << back << " m");
+        CHECK((rotary ? turned > 2.0f * math::kTau : turned < 0.01f));
+        CHECK(back > 0.03f);
+        CHECK(aside < 1.0e-4f);
     }
 }

@@ -40,7 +40,8 @@ struct Hanging {
 // What comes off: pieces of the model on the robot's root, or a plain box where there is no model.
 struct TearOff {
     Entity root = kNullEntity, node = kNullEntity; // the node it is attached to: the model's bone
-    std::vector<std::string> meshes;               // the first one gives its size
+    std::vector<std::string> meshes;               // the first ones give its size
+    size_t sizedBy = 1;                            // how many of them
     vec3 at{0.0f}, size{1.0f};                     // the box, on the node, without a model
     const MeshRenderer* look = nullptr;
     Tear how = Tear::Plate;

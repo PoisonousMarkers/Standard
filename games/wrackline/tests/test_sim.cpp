@@ -514,4 +514,52 @@ TEST_CASE("sim: you can drop onto the Bulwark's roof and stand there") {
     CHECK(up < 1.75f);
 }
 
+TEST_CASE("sim: what lies on a wreck falls down when the wreck is taken away") {
+    int held = 0;
+    for (const Area area : {Area::Heavy, Area::Pen})
+        for (int turn = 0; turn < 6; ++turn) {
+            CAPTURE(static_cast<int>(area));
+            CAPTURE(turn);
+            Game g;
+            g.sim.start(area);
+            g.step(30 + 40 * turn); // another spot and another random fall each time
+            // The robot of this area: there is a second Drover in the arena.
+            const RobotKind kind = area == Area::Heavy ? RobotKind::Bulwark : RobotKind::Drover;
+            const vec3 home = area == Area::Heavy ? g.sim.yard().heavyRoute[0] : g.sim.yard().penRoute[3];
+            const auto nearest = std::min_element(g.sim.robots().begin(), g.sim.robots().end(), [&](const auto& a, const auto& b) {
+                const auto away = [&](const Robot& o) { return o.kind() == kind ? glm::length(o.position() - home) : 1.0e9f; };
+                return away(*a) < away(*b);
+            });
+            Robot& r = **nearest;
+            REQUIRE(r.kind() == kind);
+            const int id = r.id();
+            const char* vent = area == Area::Heavy ? "weak_radiator_roof" : "weak_vent";
+            r.hit(g.sim.context(), kNullEntity, r.body().find(turn % 2 ? vent : "body"), 5000.0f, 1.0f, r.position() + vec3(0, 1.2f, 0), {1, 0, 0});
+            const auto there = [&] { return std::any_of(g.sim.robots().begin(), g.sim.robots().end(), [&](const auto& o) { return o->id() == id; }); };
+            int steps = 0;
+            std::vector<std::pair<Entity, float>> before;
+            while (there() && steps++ < 1200) {
+                before.clear();
+                for (auto [e, debris, t] : g.world.view<Debris, Transform>().each())
+                    if (debris.life > 2.0f) before.emplace_back(e, t.position.y);
+                g.step();
+            }
+            REQUIRE_FALSE(there());
+            g.step(75);
+            // Nothing hangs in the air: straight below each piece is the floor or another piece.
+            for (const auto& [e, high] : before) {
+                if (!g.world.valid(e) || !g.world.has<RigidBody>(e)) continue;
+                const Transform& t = g.world.get<Transform>(e);
+                held += high - t.position.y > 0.15f;
+                CAPTURE(high);
+                CAPTURE(t.position.y);
+                CAPTURE(t.scale.x);
+                CHECK(t.position.y < 0.5f * glm::length(t.scale) + 0.05f);
+                CHECK_FALSE((high > 0.6f && std::abs(high - t.position.y) < 0.01f && g.physics.sleeping(e)));
+            }
+        }
+    MESSAGE(held << " pieces dropped when their wreck went");
+    CHECK(held > 0);
+}
+
 } // namespace wl

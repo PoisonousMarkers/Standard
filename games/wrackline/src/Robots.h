@@ -244,6 +244,7 @@ private:
     bool m_moving = false, m_dashing = false, m_ramming = false, m_ramHit = false, m_crippled = false, m_disarmed = false;
     bool m_held = false, m_heldOpen = false;
     float m_heldTurret = 0.0f, m_heldPitch = 0.0f, m_barrelSpin = 0.0f, m_barrelTurn = 0.0f;
+    bool m_barrelsTurn = false; // the model has a rotary gun
     bool m_ramWall = false;
     // Bulwark
     struct Tile {
@@ -252,6 +253,7 @@ private:
         const char* mesh = "";
     };
     std::vector<Tile> m_tiles; // still on it
+    std::vector<int> m_tilesOf; // how many each part had
     Entity m_roofFlap = kNullEntity;
     std::array<Entity, 2> m_tubes{kNullEntity, kNullEntity};
     int m_roofPart = -1, m_sightPart = -1;

@@ -110,7 +110,7 @@ struct GunFit {
     float ahead, front, slide;
     const char* action;
 };
-constexpr std::array<GunFit, kWeaponCount> kGunFits{{{0.43f, -0.55f, 0.051f, "bolt"}, {0.40f, -0.50f, 0.051f, "bolt"}, {0.27f, 0.0f, 0.028f, "slide"}}};
+constexpr std::array<GunFit, kWeaponCount> kGunFits{{{0.46f, -0.55f, 0.051f, "bolt"}, {0.43f, -0.46f, 0.051f, "bolt"}, {0.27f, 0.0f, 0.028f, "slide"}}};
 
 } // namespace
 
@@ -540,7 +540,13 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     Frame& chest = j[kChestJ];
     chest.at = pelvis.at + pelvis.turn * vec3(0, 0.16f, 0) + chestTurn * vec3(0, kToShoulder - 0.16f, 0);
     chest.at += math::kUp * (0.012f * effort * std::cos(2.0f * cycle - 1.2f) + 0.003f * breath); // the spine gives a little, late
-    const quat upperFree = ry(b.chest.at - p.side * (0.18f + 0.14f * loose) + sway) * rx(nod + pitchShare) * rz(roll);
+    // With the butt of a long gun at the shoulder you stand side on and a little behind it, or it
+    // would go through the chest and the helmet.
+    const int upNow = p.swap < 1.0f ? p.nextWeapon : p.weapon;
+    const float shouldered = b.body == kNullEntity || upNow == kBodkin ? 0.0f
+                             : (1.0f - loose) * (1.0f - b.sprint) * (1.0f - smooth(b.out[static_cast<size_t>(upNow)])) * (1.0f - std::max({b.swim, b.climb, b.down, tuck}));
+    chest.at += (yawForward(p.yaw) * -0.055f - lookR * (0.02f * p.side)) * shouldered;
+    const quat upperFree = ry(b.chest.at - p.side * (0.18f + 0.14f * loose + 0.30f * shouldered) + sway) * rx(nod + pitchShare) * rz(roll);
     chest.turn = glm::slerp(upperFree, chestTurn, std::max({b.slide * 0.55f, b.swim, b.climb, b.down, tuck}));
 
     Frame& head = j[kHeadJ];
@@ -664,7 +670,18 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
                         chest.turn * ry(0.95f * p.side + 0.09f * pump) * rx(-0.55f + 0.05f * std::cos(2.0f * cycle - 1.6f)) * rz(0.07f * pump)};
     const Frame tilted{ready.at - math::kUp * 0.035f + yawForward(p.yaw) * 0.02f, ready.turn * rx(0.22f) * rz(-0.55f * p.side)};
     Frame inHands = Frame::mix(ready, tilted, reloadTilt);
-    inHands = Frame::mix(inHands, lowered, std::max(smooth(b.sprint) * (1.0f - reloadTilt), tuck));
+    inHands = Frame::mix(inHands, lowered, smooth(b.sprint) * (1.0f - reloadTilt));
+    if (b.body != kNullEntity && held != kBodkin) {
+        // Halfway from one shoulder to the other: held out in front, or the butt goes through the neck.
+        const float across = 1.0f - p.side * p.side;
+        inHands.at += (p.gun.direction * 0.17f - math::kUp * 0.05f) * (across * (1.0f - loose));
+        inHands.at += chest.turn * vec3(0.0f, 0.0f, -0.10f) * (across * loose);
+        // Sitting back in a slide the shoulder is lower than the line of the shot.
+        inHands.at -= math::kUp * (0.15f * b.slide);
+    }
+    // Rolling: along the side, clear of the knees.
+    const Frame tucked{chest.point({0.33f * p.side, -0.10f, -0.08f}), chest.turn * ry(-0.05f * p.side) * rx(-0.45f)};
+    inHands = Frame::mix(inHands, b.body != kNullEntity ? Frame::mix(lowered, tucked, smooth(2.0f * tuck - 1.0f)) : lowered, tuck);
     // Kick: straight back, muzzle a touch up.
     inHands.at -= p.gun.direction * (0.05f * p.kick);
     inHands.turn = inHands.turn * rx(0.035f * p.kick);

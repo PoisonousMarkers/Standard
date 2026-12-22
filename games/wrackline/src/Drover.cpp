@@ -15,8 +15,8 @@ const vec3 kHull{0.0f, 0.865f, 0.0f}, kTurret{0.0f, 1.06f, 0.02f}, kGun{0.0f, 1.
     kMuzzle{0.0f, 1.17f, -1.06f}, kFlap{0.0f, 0.9445f, 0.677f};
 constexpr float kEye = 1.42f;
 constexpr float kFlapOpen = 105.0f; // degrees
-constexpr float kBarrelsAt = 6.0f;   // turns a second while it fires
-constexpr bool kBarrelsTurn = false; // set with the model that has the rotary gun
+constexpr float kBarrelsAt = 4.0f;   // turns a second while it fires; six barrels at more than 5 look as if they turned back
+const char* const kBarrels = "part_gun_barrels"; // the mesh that turns; Pass 02 of the model has a square rail there, which must not
 
 ChassisSpec spec() {
     ChassisSpec s;
@@ -102,6 +102,7 @@ void Robot::buildDrover(RobotContext& c) {
         model->bind("turret", m_torso);
         model->bind("gun", m_gun);
         model->bind("barrel", m_barrel);
+        m_barrelsTurn = !model->partsOf(kBarrels).empty();
         model->bind("muzzle", m_muzzle);
         model->bind("louvre", m_flap);
         for (size_t i = 0; i < s.wheels.size(); ++i) {
@@ -507,10 +508,9 @@ void Robot::droverPose(RobotContext& c, float dt) {
     w.get<Transform>(m_torso).rotation = turnY(wrap(m_turretYaw - m_yaw));
     if (m_disarmed) m_gunPitch = math::damp(m_gunPitch, -0.2f, 4.0f, dt);
     w.get<Transform>(m_gun).rotation = turnX(m_gunPitch);
-    // The barrels are up to speed when the warning ends. Pass 02 of the model has a square rail
-    // there, which must not turn; the rotary gun will.
+    // The barrels are up to speed when the warning ends.
     m_barrelSpin = m_warn > 0.0f || m_shotsLeft > 0 ? std::min(m_barrelSpin + kBarrelsAt / std::max(t.burstWarning, 0.05f) * dt, kBarrelsAt) : math::damp(m_barrelSpin, 0.0f, 2.0f, dt);
-    if (kBarrelsTurn) m_barrelTurn = wrap(m_barrelTurn + m_barrelSpin * math::kTau * dt);
+    if (m_barrelsTurn) m_barrelTurn = wrap(m_barrelTurn + m_barrelSpin * math::kTau * dt);
     w.get<Transform>(m_barrel).rotation = glm::angleAxis(m_barrelTurn, vec3(0, 0, 1));
     m_recoil = math::damp(m_recoil, 0.0f, 16.0f, dt);
     w.get<Transform>(m_barrel).position = kBarrel - kGun + vec3(0, 0, 0.07f * m_recoil);
@@ -547,7 +547,11 @@ void Robot::throwPart(RobotContext& c, int part, const vec3& push, float wait) {
         off.look = w.tryGet<MeshRenderer>(p.entity);
     }
     if (off.node == kNullEntity) return;
-    if (part == m_gunPart) off.how = Tear::Droop;
+    if (part == m_gunPart) {
+        off.how = Tear::Droop;
+        off.meshes.push_back(kBarrels);
+        off.sizedBy = 2;
+    }
     if (part == m_mastPart) {
         off.how = Tear::Tip;
         off.meshes.push_back("eye_lamp");
@@ -616,11 +620,11 @@ void Robot::throwTurret(RobotContext& c, const vec3& push, const vec3& spin) {
     TearOff off;
     off.root = m_root;
     off.node = m_torso;
-    off.meshes = {"body_turret", "plate_turret_L", "plate_turret_R", "part_gun", "part_mast", "eye_lamp"};
+    off.meshes = {"body_turret", "plate_turret_L", "plate_turret_R", "part_gun", kBarrels, "part_mast", "eye_lamp"};
     off.at = vec3(0, 0.12f, 0);
     off.size = {0.44f, 0.30f, 0.78f};
     if (m_kind == RobotKind::Bulwark) {
-        off.meshes = {"body_turret", "plate_turret_L_1", "plate_turret_R_1", "part_gun", "part_mast", "part_sight", "eye_lamp", "body_launcher"};
+        off.meshes = {"body_turret", "plate_turret_L_1", "plate_turret_R_1", "plate_turret_L_2", "plate_turret_R_2", "part_gun", "part_mast", "part_sight", "eye_lamp", "body_launcher"};
         off.at = vec3(0, 0.20f, 0);
         off.size = {0.90f, 0.48f, 1.51f};
         std::erase_if(m_tiles, [&](const Tile& t) { return w.parent(t.entity) == m_torso; });

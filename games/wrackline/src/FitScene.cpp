@@ -47,7 +47,7 @@ void FitScene::onEnter() {
     else m_robot = std::make_unique<Robot>(m_context, 1, RobotKind::Dummy, vec3(0.0f), 0.0f, Zone{{-20, -20}, {20, 20}}, std::vector<vec3>{});
     if (m_robot) m_robot->hold(m_pose == 4 ? math::radians(-60.0f) : 0.0f, math::radians(m_pose == 4 ? 25.0f : 0.0f), m_pose == 3);
 
-    camera.nearPlane = 0.05f;
+    camera.nearPlane = 0.1f;
     camera.farPlane = 200.0f;
     camera.fovY = math::radians(30.0f);
     vec3 from(2.7f, 1.9f, -3.9f);
@@ -65,8 +65,14 @@ void FitScene::onEnter() {
     if (m_pose >= 41) from = {3.6f, 1.5f, -2.6f}, m_look.y = 0.85f;
     camera.position = from;
     camera.lookAt({0, m_pose == 6 ? 0.6f : m_pose == 10 ? 0.35f : m_look.y, m_pose == 8 ? -0.1f : 0.0f});
+    if (m_view.fov > 0.0f) {
+        camera.fovY = math::radians(m_view.fov);
+        camera.position = m_view.eye;
+        camera.lookAt(m_view.look);
+    }
     Environment& e = environment;
-    e.sky = e.sun = e.sunShadows = true;
+    e.sky = e.sun = true;
+    e.sunShadows = m_view.shadows;
     e.sunDirection = glm::normalize(from.z > 0.0f ? vec3(-0.5f, -0.8f, -0.5f) : vec3(-0.5f, -0.8f, 0.6f));
     e.sunIntensity = 2.6f;
     e.ambient = vec3(0.55f, 0.58f, 0.62f);
@@ -140,7 +146,11 @@ void FitScene::player(float dt) {
         case 52: go(MoveState::Air, 0.0f), p.velocity = {0, -4.0f, -4.0f}; break;
         case 53: p.swap = std::min(t / 0.45f, 1.0f), p.nextWeapon = 1; break;
         case 54: p.alive = false; break;
-        default: p.side = -1.0f, p.aim = 1.0f, p.sinceShot = 0.0f; break;
+        case 55: p.side = -1.0f, p.aim = 1.0f, p.sinceShot = 0.0f; break;
+        default: // over to the left shoulder in half a second, from 20 on
+            p.weapon = p.nextWeapon = (m_pose - 56) % kWeaponCount;
+            p.side = std::cos(math::kPi * math::saturate((t - 20.0f / 60.0f) / 0.5f)), p.aim = 1.0f, p.sinceShot = 0.0f;
+            break;
         }
         p.gun = gunLine(p.feet, p.crouch, 0.0f, p.pitch, p.side, p.weapon);
     } else if (m_pose < 29 || (m_pose >= 35 && m_pose < 38)) p.aim = 1.0f, p.sinceShot = 0.0f;

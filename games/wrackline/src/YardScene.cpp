@@ -58,7 +58,7 @@ std::string settingsPath(Application& app) {
 // --- Setting up -----------------------------------------------------------------------------
 
 void YardScene::look() {
-    camera.nearPlane = 0.05f;
+    camera.nearPlane = 0.1f; // keeps close faces apart further off; the camera stays 0.2 m from walls
     camera.farPlane = 400.0f;
     Environment& e = environment;
     e.sky = e.sun = e.sunShadows = true;

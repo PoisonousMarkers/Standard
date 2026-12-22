@@ -26,6 +26,7 @@ void dropIt(RobotContext& c, Entity e, const CollisionShape& shape, const vec3& 
     rb.collidesWith = kLayerWorld | kLayerDebris | kLayerRobotPart; // of robots, only wrecks answer
     rb.friction = 0.6f;
     rb.restitution = 0.25f;
+    rb.allowSleep = false; // asleep, it would hang in the air once the wreck under it is taken away
     w.add<RigidBody>(e, rb);
     w.add<CollisionShape>(e, shape);
     w.add<Debris>(e, Debris{life});
@@ -47,11 +48,14 @@ Entity comeLoose(RobotContext& c, const TearOff& what) {
         piece.skin = model->pose(w, what.root, -1.0f);
         // The mesh's own box, on the bone it hangs on.
         vec3 lo(1.0e9f), hi(-1.0e9f);
-        for (const int i : model->partsOf(what.meshes.front())) {
-            const AABB& box = model->model->parts[static_cast<size_t>(i)].mesh->bounds();
-            lo = glm::min(lo, box.min);
-            hi = glm::max(hi, box.max);
-        }
+        for (size_t k = 0; k < std::min(what.sizedBy, what.meshes.size()); ++k)
+            for (const int i : model->partsOf(what.meshes[k])) {
+                const MeshRef& mesh = model->model->parts[static_cast<size_t>(i)].mesh;
+                if (!mesh) continue; // a test, with nothing on a GPU
+                const AABB& box = mesh->bounds();
+                lo = glm::min(lo, box.min);
+                hi = glm::max(hi, box.max);
+            }
         const auto bone = std::find(model->joints.begin(), model->joints.end(), what.node);
         const vec3 pivot = bone == model->joints.end() ? vec3(0.0f) : vec3(model->model->restJointMatrices[static_cast<size_t>(bone - model->joints.begin())][3]);
         at = 0.5f * (lo + hi) - pivot;
