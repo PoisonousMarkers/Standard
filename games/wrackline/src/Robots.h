@@ -3,6 +3,7 @@
 // Picker (runs away), and the firing lane's boards and plates. Bodies are built from boxes
 // whose hit shapes are kinematic physics bodies under the robot's root, so what you see is
 // what a bullet hits. They walk on the scene's navmesh.
+#include "Breakup.h"
 #include "Chassis.h"
 #include "Guns.h"
 #include "RobotModel.h"
@@ -16,15 +17,11 @@ struct HitShape {
     int robot = -1;
     int part = 0;
 };
-// A loose piece on its way out.
-struct Debris {
-    float life = 10.0f;
-};
 
 // Everything that can be seen or heard happening. The simulation lists them; the scene turns
 // each into sparks, sounds and marks on the screen.
 enum class Fx {
-    MuzzleFlash, RobotMuzzle, WallHit, PlateHit, PlateBreak, CoreHit, WeakHit, PartBreak, RobotDown, RobotFall,
+    MuzzleFlash, RobotMuzzle, WallHit, PlateHit, PlateBreak, CoreHit, WeakHit, PartBreak, Tear, RobotDown, RobotFall,
     RobotWarning, RobotNotice, RobotHostile, LarkCall, PlayerHit, Splash, Melee, BoardDown, BoardUp,
     // The player's own body and gun; `value` is the weapon where that makes sense.
     Footstep, Jump, Land, Slide, Climb, Roll, Stroke, DryClick, ReloadStart, MagazineOut, ShellIn, ReloadDone,
@@ -134,7 +131,11 @@ private:
     void droverRam(RobotContext& c, float dt, bool sees);
     void droverPose(RobotContext& c, float dt);
     void droverShutsDown(RobotContext& c, float dt);
-    void droverLosesPart(RobotContext& c, int part, const vec3& push);
+    void droverLosesPart(RobotContext& c, int part, const vec3& push, float wait = 0.0f);
+    void droverDies(RobotContext& c);
+    void droverHitsGround(RobotContext& c);
+    void throwTurret(RobotContext& c, const vec3& push, const vec3& spin);
+    void throwPart(RobotContext& c, int part, const vec3& push, float wait);
     float droverPace(RobotContext& c, float speed) const; // with the wheels it has left
     bool droverAims(RobotContext& c, const vec3& at, float dt); // turns turret and gun; true when on it
     void status(RobotContext& c, const vec3& colour, float power);
@@ -165,6 +166,7 @@ private:
            m_legR = kNullEntity, m_hull = kNullEntity, m_fan = kNullEntity, m_eye = kNullEntity, m_cargo = kNullEntity;
     int m_gunPart = -1, m_fanPart = -1, m_legPart = -1, m_mastPart = -1, m_flapPart = -1;
     std::vector<int> m_wheelParts;
+    std::vector<size_t> m_wheelsGoing;
     std::unique_ptr<Chassis> m_chassis;
 
     vec3 m_position{0.0f};
@@ -190,6 +192,11 @@ private:
     // End
     bool m_dead = false, m_finished = false;
     float m_deadTime = 0.0f, m_finishedTime = 0.0f;
+    std::vector<Entity> m_hanging;  // broken, but not off yet
+    vec3 m_lastHit{0.0f}, m_lastPush{0.0f};
+    bool m_burst = false;           // killed through its weak point
+    std::vector<float> m_givesWay;  // when each leg does, in seconds after it died
+    float m_landed = 0.0f;          // when its hull came down; zero before that
     float m_stride = 0.0f;
 };
 

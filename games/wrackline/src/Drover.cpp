@@ -12,10 +12,9 @@ const vec3 kShell = color::hex(0xd9d5c8), kPlate = color::hex(0xc4bfb0), kDark =
 
 // Front is -Z, +X is its right. Metres above the ground, all measured from the model.
 const vec3 kHull{0.0f, 0.865f, 0.0f}, kTurret{0.0f, 1.06f, 0.02f}, kGun{0.0f, 1.17f, -0.10f}, kBarrel{0.0f, 1.17f, -0.225f},
-    kMuzzle{0.0f, 1.17f, -1.06f}, kFlap{0.0f, 0.9375f, 0.697f};
+    kMuzzle{0.0f, 1.17f, -1.06f}, kFlap{0.0f, 0.9445f, 0.677f};
 constexpr float kEye = 1.42f;
 constexpr float kFlapOpen = 105.0f; // degrees
-constexpr float kShutDown = 0.7f;   // seconds from the last hit to lying still
 
 ChassisSpec spec() {
     ChassisSpec s;
@@ -71,14 +70,14 @@ void Robot::buildDrover(RobotContext& c) {
     box(hull, kHull, core, {0, 0.865f, 0.0f}, {0.48f, 0.33f, 1.18f}, kShell);
     box(hull, kHull, core, {0, 0.855f, 0.62f}, {0.43f, 0.22f, 0.07f}, kDark); // the frame round the radiator
     lamp(c, hull, vent, Shape::Box, vec3(0, 0.855f, 0.668f) - kHull, {0.38f, 0.165f, 0.03f}, kAmber, 0.2f);
-    box(hull, kHull, nose, {0, 0.892f, -0.625f}, {0.364f, 0.124f, 0.07f}, kPlate);
+    box(hull, kHull, nose, {0, 0.865f, -0.675f}, {0.56f, 0.33f, 0.11f}, kPlate);
     for (const float side : {-1.0f, 1.0f}) {
-        box(hull, kHull, side < 0 ? left : right, {0.262f * side, 0.917f, 0}, {0.04f, 0.11f, 0.52f}, kPlate);
-        box(m_torso, kTurret, side < 0 ? turretL : turretR, {0.178f * side, 1.173f, 0.02f}, {0.044f, 0.122f, 0.454f}, kPlate);
+        box(hull, kHull, side < 0 ? left : right, {0.265f * side, 0.865f, 0}, {0.05f, 0.31f, 0.56f}, kPlate);
+        box(m_torso, kTurret, side < 0 ? turretL : turretR, {0.16f * side, 1.195f, -0.065f}, {0.14f, 0.21f, 0.63f}, kPlate);
     }
-    box(m_flap, kFlap, m_flapPart, {0, 0.855f, 0.70f}, {0.40f, 0.184f, 0.03f}, kDark);
+    box(m_flap, kFlap, m_flapPart, {0, 0.855f, 0.69f}, {0.42f, 0.19f, 0.06f}, kDark);
     box(m_torso, kTurret, core, {0, 1.055f, 0.02f}, {0.40f, 0.05f, 0.40f}, kDark);
-    box(m_torso, kTurret, core, {0, 1.18f, 0.02f}, {0.31f, 0.21f, 0.76f}, kShell);
+    box(m_torso, kTurret, core, {0, 1.20f, 0.045f}, {0.38f, 0.26f, 0.73f}, kShell);
     box(m_torso, kTurret, m_mastPart, {0, 1.38f, 0.14f}, {0.16f, 0.20f, 0.16f}, kDark);
     m_eye = lamp(c, m_torso, -1, Shape::Box, vec3(0, 1.42f, 0.068f) - kTurret, {0.084f, 0.023f, 0.021f}, kLamp, 3.0f);
     box(m_gun, kGun, m_gunPart, {0, 1.17f, -0.42f}, {0.12f, 0.10f, 0.16f}, kDark);
@@ -214,6 +213,7 @@ void Robot::droverFight(RobotContext& c, float dt, bool sees) {
     droverShoot(c, dt, sees);
     const bool busy = m_warn > 0.0f || m_shotsLeft > 0;
     m_moveTime += dt;
+    if (busy) m_chassis->slow(droverPace(c, t.droverFiring));
     if (m_dashing || m_moving) {
         // Without the wheels for a dash it stands there and cools.
         if (m_dashing && m_chassis->lost() >= 2 ? m_louvreTime <= 0.0f : arrived(c) || m_moveTime > 5.0f) m_dashing = m_moving = false;
@@ -438,6 +438,13 @@ void Robot::droverPose(RobotContext& c, float dt) {
     const RobotTuning& t = c.tuning->robots;
     World& w = *c.world;
     m_flinch = std::max(m_flinch - 4.0f * dt, 0.0f);
+    std::erase_if(m_wheelsGoing, [&](size_t i) {
+        for (const Entity child : w.children(m_chassis->legs()[i].wheel))
+            if (w.has<Hanging>(child)) return false;
+        m_chassis->lose(i);
+        if (m_chassis->lost() >= 2) m_ramWarn = 0.0f, m_ramming = false;
+        return true;
+    });
     m_chassis->settle = m_warn > 0.0f || m_shotsLeft > 0 ? 0.055f : m_ramWarn > 0.0f || m_ramming ? 0.08f : 0.0f;
     const vec3 before = m_position;
     m_chassis->step(w, *c.physics, *c.nav, m_position, m_yaw, math::radians(t.droverTurn), m_ramming ? 11.0f : 5.0f, dt);
@@ -465,34 +472,53 @@ void Robot::droverPose(RobotContext& c, float dt) {
 
 // --- Damage ---------------------------------------------------------------------------------
 
-void Robot::droverLosesPart(RobotContext& c, int part, const vec3& push) {
+void Robot::throwPart(RobotContext& c, int part, const vec3& push, float wait) {
     World& w = *c.world;
-    const std::string name = m_body.parts[static_cast<size_t>(part)].name;
-    auto* model = w.tryGet<RobotModel>(m_root);
-    bool first = true;
-    for (size_t i = 0; i < m_pieces.size();) {
-        const Piece p = m_pieces[i];
-        if (p.part != part || !w.valid(p.entity)) {
-            ++i;
-            continue;
-        }
-        m_pieces.erase(m_pieces.begin() + static_cast<std::ptrdiff_t>(i));
-        if (!model) {
-            loosen(c, p, push);
-            continue;
-        }
-        // One loose object that looks like all of it.
-        if (first) {
-            const Transform at = Transform::fromMatrix(w.worldMatrix(p.entity));
-            const Entity e = spawnDebris(c, at, nullptr, {}, push, c.random(8.0f, 12.0f), w.get<CollisionShape>(p.entity));
-            w.add<ModelPiece>(e, ModelPiece{model->model, model->partsOf(name), glm::inverse(p.rest)});
-            first = false;
-        }
+    const std::string& name = m_body.parts[static_cast<size_t>(part)].name;
+    TearOff off;
+    off.root = m_root;
+    off.meshes = {name};
+    off.push = push;
+    off.wait = wait;
+    off.life = c.random(14.0f, 20.0f);
+    const auto wheel = std::find(m_wheelParts.begin(), m_wheelParts.end(), part);
+    for (const Piece& p : m_pieces) {
+        if (p.part != part || !w.valid(p.entity) || off.node != kNullEntity) continue;
+        off.node = w.parent(p.entity);
+        off.at = w.get<Transform>(p.entity).position;
+        off.size = w.get<Transform>(p.entity).scale;
+        off.look = w.tryGet<MeshRenderer>(p.entity);
+    }
+    if (off.node == kNullEntity) return;
+    if (part == m_gunPart) off.how = Tear::Droop;
+    if (part == m_mastPart) {
+        off.how = Tear::Tip;
+        off.meshes.push_back("eye_lamp");
+        if (auto* mr = w.tryGet<MeshRenderer>(m_eye)) mr->visible = false;
+    }
+    if (wheel != m_wheelParts.end()) {
+        // Rolls on the way it was going.
+        const Chassis::Leg& leg = m_chassis->legs()[static_cast<size_t>(wheel - m_wheelParts.begin())];
+        off.how = Tear::Wheel;
+        off.node = leg.wheel;
+        const quat turn = turnY(m_yaw);
+        const float side = leg.right ? 1.0f : -1.0f, speed = m_chassis->speed() + c.random(-1.2f, 1.2f);
+        off.push = 0.25f * push + turn * vec3(side * c.random(0.5f, 1.1f), 0.0f, -speed * 0.5f);
+        off.spin = turn * vec3(-speed / 0.25f, 0.0f, 0.0f);
+    }
+    if (const Entity e = comeLoose(c, off); e != kNullEntity) m_hanging.push_back(e);
+    std::erase_if(m_pieces, [&](const Piece& p) {
+        if (p.part != part || !w.valid(p.entity)) return false;
         w.remove<HitShape>(p.entity);
         w.remove<RigidBody>(p.entity);
         w.destroy(p.entity);
-    }
-    if (model) model->hide(name);
+        return true;
+    });
+}
+
+void Robot::droverLosesPart(RobotContext& c, int part, const vec3& push, float wait) {
+    m_body.parts[static_cast<size_t>(part)].broken = true;
+    throwPart(c, part, push, wait);
     if (part == m_gunPart) {
         m_disarmed = true;
         m_warn = 0.0f;
@@ -500,36 +526,125 @@ void Robot::droverLosesPart(RobotContext& c, int part, const vec3& push) {
         m_dashing = m_moving = false;
         halt(c);
     }
-    if (part == m_mastPart) {
-        if (model) model->hide("eye_lamp");
-        if (auto* mr = w.tryGet<MeshRenderer>(m_eye)) mr->visible = false;
-    }
     for (size_t i = 0; i < m_wheelParts.size(); ++i) {
         if (part != m_wheelParts[i]) continue;
-        m_chassis->lose(i);
         m_crippled = true;
-        if (m_chassis->lost() >= 2) m_ramWarn = 0.0f, m_ramming = false;
+        m_wheelsGoing.push_back(i); // the leg carries on until the wheel is off
     }
 }
 
-// The wheels lock, the legs fold, the louvres fall open and the lamp goes out. It stays there.
-void Robot::droverShutsDown(RobotContext& c, float dt) {
-    const float before = m_deadTime - dt;
-    m_chassis->stop();
-    m_chassis->settle = 0.0f;
-    m_chassis->fold = smooth(math::saturate(m_deadTime / kShutDown));
-    m_louvreTime = 1.0f;
-    const float left = 1.0f - math::saturate(m_deadTime / 0.4f);
-    droverPose(c, dt);
-    m_gunPitch = math::damp(m_gunPitch, -0.24f, 5.0f, dt);
-    status(c, kRed, 6.0f * left);
-    if (auto* model = c.world->tryGet<RobotModel>(m_root)) model->glow("weak_vent", kAmber, 4.0f * left);
+// --- The end --------------------------------------------------------------------------------
+
+// The power goes, then one leg after another, the one nearest the last hit first.
+void Robot::droverDies(RobotContext& c) {
+    const size_t n = m_chassis->legs().size();
+    std::vector<size_t> order(n);
+    for (size_t i = 0; i < n; ++i) order[i] = i;
+    const auto away = [&](size_t i) { return flatDistance(vec3(c.world->worldMatrix(m_chassis->legs()[i].hub)[3]), m_lastHit); };
+    std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return away(a) < away(b); });
+    m_givesWay.assign(n, 0.0f);
+    for (size_t i = 0; i < n; ++i) m_givesWay[order[i]] = m_burst ? 0.22f + 0.05f * static_cast<float>(i) : 0.24f + 0.14f * static_cast<float>(i) + c.random(0.0f, 0.05f);
+    m_landed = 0.0f;
+    const vec3 push = glm::inverse(turnY(m_yaw)) * m_lastPush;
+    m_chassis->kick(push.z * 0.9f, -push.x * 0.9f);
+}
+
+// The turret with everything that is still on it, as one piece.
+void Robot::throwTurret(RobotContext& c, const vec3& push, const vec3& spin) {
+    World& w = *c.world;
+    TearOff off;
+    off.root = m_root;
+    off.node = m_torso;
+    off.meshes = {"body_turret", "plate_turret_L", "plate_turret_R", "part_gun", "part_mast", "eye_lamp"};
+    off.at = vec3(0, 0.12f, 0);
+    off.size = {0.44f, 0.30f, 0.78f};
+    off.how = Tear::Lift;
+    if (!lost(m_gunPart))
+        for (const float x : {-0.04f, 0.04f})
+            for (const float y : {-0.05f, 0.05f}) off.ends.push_back(vec3(w.worldMatrix(m_muzzle) * vec4(x, y, 0, 1)));
+    off.push = push;
+    off.spin = spin;
+    off.life = c.random(14.0f, 20.0f);
+    if (const Entity e = comeLoose(c, off); e != kNullEntity) m_hanging.push_back(e);
+    std::erase_if(m_pieces, [&](const Piece& p) {
+        if (!w.valid(p.entity)) return true;
+        const Entity on = w.parent(p.entity);
+        if (on != m_torso && on != m_gun && on != m_barrel) return false;
+        if (p.part > 0) m_body.parts[static_cast<size_t>(p.part)].broken = true;
+        w.remove<HitShape>(p.entity);
+        w.remove<RigidBody>(p.entity);
+        w.destroy(p.entity);
+        return true;
+    });
+}
+
+// What was still holding on comes off with the blow.
+void Robot::droverHitsGround(RobotContext& c) {
+    World& w = *c.world;
+    emit(c, Fx::RobotFall, m_position);
+    m_chassis->kick(c.random(-0.5f, 0.5f), c.random(-0.6f, 0.6f), 0.9f);
+    // The hull is there for what falls on it.
     for (const Piece& p : m_pieces)
-        if (p.lamp)
-            if (auto* mr = c.world->tryGet<MeshRenderer>(p.entity)) mr->material.emissiveIntensity = 4.0f * left;
-    c.world->get<Transform>(m_hull).position.y = 0.62f - 0.40f * m_chassis->fold;
-    if (before < kShutDown * 0.55f && m_deadTime >= kShutDown * 0.55f) emit(c, Fx::RobotFall, m_position);
-    if (m_deadTime >= kShutDown + 0.5f) m_finished = true; // a wreck from now on
+        if (w.valid(p.entity) && w.parent(p.entity) == m_chassis->hull())
+            if (auto* rb = w.tryGet<RigidBody>(p.entity)) rb->collidesWith = kLayerDebris;
+    int wheels = 0;
+    for (int part = 1; part < static_cast<int>(m_body.parts.size()); ++part) {
+        if (lost(part)) continue;
+        const bool wheel = std::find(m_wheelParts.begin(), m_wheelParts.end(), part) != m_wheelParts.end();
+        const bool plate = m_body.parts[static_cast<size_t>(part)].kind == PartKind::Plate && part != m_flapPart;
+        if (!wheel && !plate) continue;
+        if (c.random(0, 1) > (plate ? 0.7f : 0.5f) || (wheel && ++wheels > 2)) continue;
+        droverLosesPart(c, part, vec3(c.random(-0.6f, 0.6f), c.random(0.6f, 1.6f), c.random(-0.6f, 0.6f)), c.random(0.0f, 0.22f));
+    }
+}
+
+void Robot::droverShutsDown(RobotContext& c, float dt) {
+    constexpr float kFall = 0.36f; // how long a leg takes to give way
+    const float t = m_deadTime, before = t - dt;
+    const auto passes = [&](float when) { return before < when && t >= when; };
+    m_chassis->settle = 0.0f;
+    m_warn = m_ramWarn = 0.0f;
+    m_shotsLeft = 0;
+    float last = 0.0f;
+    for (size_t i = 0; i < m_givesWay.size(); ++i) {
+        const float u = math::saturate((t - m_givesWay[i]) / kFall);
+        m_chassis->buckle(i, u * u * (i % 3 == 0 ? 1.0f : 0.93f)); // it never lies quite level
+        last = std::max(last, m_givesWay[i] + kFall);
+        if (passes(m_givesWay[i])) emit(c, Fx::Tear, vec3(c.world->worldMatrix(m_chassis->legs()[i].shin)[3]));
+    }
+    // The turret runs down, the gun sinks and the louvres fall open.
+    m_turretYaw = wrap(m_turretYaw + 0.9f * std::exp(-3.0f * t) * dt * (m_id % 2 ? 1.0f : -1.0f));
+    m_gunPitch = math::damp(m_gunPitch, -0.30f, 3.5f, dt);
+    m_louvreTime = 1.0f;
+    if (m_burst && passes(0.16f)) {
+        // The radiator goes up: the louvres fly and the turret jumps off its ring.
+        const vec3 at = vec3(c.world->worldMatrix(m_chassis->hull()) * vec4(0, 0, 0.6f, 1)), back = -yawForward(m_yaw);
+        emit(c, Fx::PartBreak, at, back);
+        if (!lost(m_flapPart)) droverLosesPart(c, m_flapPart, back * 4.0f + vec3(0, 2.5f, 0));
+        m_chassis->kick(-1.2f, 0.0f, 1.0f);
+        throwTurret(c, vec3(c.random(-0.8f, 0.8f), c.random(3.8f, 4.8f), c.random(-0.8f, 0.8f)) - back * 0.6f, vec3(c.random(-4, 4), c.random(-2, 2), c.random(-4, 4)));
+    }
+    droverPose(c, dt);
+    if (m_landed == 0.0f && t >= last) {
+        m_landed = t;
+        droverHitsGround(c);
+    }
+    // Then the turret slides off to the lower side.
+    if (m_landed > 0.0f && !m_burst && passes(m_landed + 0.14f)) {
+        const vec3 low = glm::inverse(glm::quat_cast(mat3(withoutScale(c.world->worldMatrix(m_chassis->hull()))))) * vec3(0, -1, 0);
+        const vec3 side = turnY(m_yaw) * (std::abs(low.x) > std::abs(low.z) ? vec3(low.x < 0 ? -1 : 1, 0, 0) : vec3(0, 0, low.z < 0 ? -1 : 1));
+        throwTurret(c, side * 1.5f + vec3(0, 0.9f, 0), glm::cross(math::kUp, side) * 2.5f);
+    }
+    // The lamp stutters out and the radiator cools.
+    const float left = 1.0f - math::saturate(t / 0.55f);
+    status(c, kRed, std::fmod(t, 0.13f) < 0.07f ? 8.0f * left : 0.0f);
+    const float hot = (m_burst ? 9.0f : 4.0f) * (1.0f - math::saturate(t / 1.6f));
+    if (auto* model = c.world->tryGet<RobotModel>(m_root)) model->glow("weak_vent", kAmber, hot);
+    for (const Piece& p : m_pieces)
+        if (p.lamp && p.part >= 0)
+            if (auto* mr = c.world->tryGet<MeshRenderer>(p.entity)) mr->material.emissiveIntensity = hot;
+    c.world->get<Transform>(m_hull).position.y = 0.62f - 0.45f * m_chassis->sunk();
+    if (m_landed > 0.0f && t >= m_landed + 1.0f) m_finished = true; // a wreck from now on
 }
 
 } // namespace wl

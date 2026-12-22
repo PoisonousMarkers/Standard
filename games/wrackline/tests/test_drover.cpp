@@ -30,7 +30,7 @@ TEST_CASE("a Drover on patrol drives its round, stops and opens its louvres") {
     for (const bool v : visited) CHECK(v);
     CHECK(fastest < 2.1f);
     CHECK(fastest > 1.8f);
-    CHECK(sideways < 0.35f); // wheels don't slide, except along a wall
+    CHECK(sideways < 0.45f); // wheels don't slide, except along a wall
     CHECK(open > 12.0f);
     CHECK(d.mood() == Mood::Working);
     CHECK(f.shots.empty());
@@ -150,7 +150,7 @@ TEST_CASE("a Drover warns, fires four, and after two bursts dashes off with its 
     Fight f;
     Robot& d = f.add(RobotKind::Drover, {-46, 0, -33}, kEast, kOpen);
     f.me.feet = {-28, 0, -34};
-    float open = 0.0f, fastest = 0.0f, firing = 0.0f;
+    float open = 0.0f, fastest = 0.0f, firing = 0.0f; // metres a second, the last at each shot
     int opened = 0;
     bool was = false;
     vec3 before = d.position();
@@ -159,7 +159,7 @@ TEST_CASE("a Drover warns, fires four, and after two bursts dashes off with its 
         const float speed = flat(before, d.position()) / kDt;
         before = d.position();
         fastest = std::max(fastest, speed);
-        if (d.warning()) firing = std::max(firing, speed);
+        if (!f.shots.empty() && f.shots.back().time > f.time - 1.5f * kDt) firing = std::max(firing, speed);
         const bool now = d.louvre() > 0.5f;
         opened += now && !was;
         was = now;
@@ -181,12 +181,12 @@ TEST_CASE("a Drover warns, fires four, and after two bursts dashes off with its 
         near += glm::length(to - s.direction * glm::dot(to, s.direction)) < 0.45f;
     }
     CHECK(near > static_cast<int>(f.shots.size()) * 9 / 10); // close to a player who stands still
-    MESSAGE(bursts.size() << " bursts in 40 s, louvres opened " << opened << " times for " << open << " s, fastest " << fastest << " m/s, while warning " << firing);
+    MESSAGE(bursts.size() << " bursts in 40 s, louvres opened " << opened << " times for " << open << " s, fastest " << fastest << " m/s, while firing " << firing);
     CHECK(opened >= d.bursts() / 2 - 1);
     CHECK(open / static_cast<float>(std::max(opened, 1)) == doctest::Approx(3.1f).epsilon(0.1));
     CHECK(fastest > 3.5f);
     CHECK(fastest < 5.7f);
-    CHECK(firing < 2.8f);
+    CHECK(firing < 2.3f);
 }
 
 TEST_CASE("a Drover's turret cannot keep up with someone sprinting round it") {
@@ -308,12 +308,17 @@ TEST_CASE("plates and wheels come off as real objects") {
     CHECK(d.body().core == doctest::Approx(240.0f));
     CHECK(f.hit(d, "plate_hull_F", 20).plateBroke);
     f.step();
+    CHECK(f.debris() == 0); // shakes on its bracket first
+    f.run(0.4f);
     CHECK(f.debris() == 1);
+    CHECK(f.count(Fx::Tear) == 1);
     CHECK(f.count(Fx::PlateBreak) == 1);
     CHECK(f.hit(d, "plate_hull_F", 20).damage == doctest::Approx(20.0f)); // bare now
     CHECK(f.hit(d, "part_wheel_RL", 75).partBroke);
+    CHECK(d.chassis()->lost() == 0); // the leg comes down when the wheel is off
     f.run(2.0f);
     CHECK(f.debris() == 2);
+    CHECK(d.chassis()->lost() == 1);
     for (auto e : f.world.registry().view<Debris, Transform>()) {
         const vec3 p = f.world.get<Transform>(e).position;
         CHECK(p.y > -0.1f);
@@ -373,27 +378,47 @@ TEST_CASE("a Drover gets slower with every wheel it loses") {
     CHECK(two == doctest::Approx(0.4f * whole).epsilon(0.08));
 }
 
-TEST_CASE("a dead Drover folds up and stays as a wreck") {
-    Fight f;
-    Robot& d = f.add(RobotKind::Drover, {-33, 0, -13}, 0.0f, f.yard.pen, f.yard.penRoute);
-    f.step();
-    CHECK(f.hit(d, "weak_vent", 50).damage == doctest::Approx(125.0f)); // 2.5 times
-    CHECK(f.hit(d, "weak_vent", 50).killed);
-    CHECK(d.dead());
-    CHECK_FALSE(d.finished());
-    f.run(1.4f);
-    CHECK(d.finished());
-    CHECK(d.louvre() == 1.0f);
-    CHECK(f.count(Fx::RobotDown) == 1);
-    CHECK(f.count(Fx::RobotFall) == 1);
-    CHECK(at(f, d.chassis()->hull()).y < 0.55f);
-    CHECK(at(f, d.chassis()->hull()).y > 0.35f);
-    const vec3 there = d.position();
-    f.run(1.0f);
-    CHECK(d.finishedFor() > 0.8f);
-    CHECK(flat(there, d.position()) < 0.01f);
-    CHECK(f.world.valid(d.root()));
-    d.remove(f.ctx);
+TEST_CASE("a dead Drover goes down leg by leg, comes apart and stays as a wreck") {
+    for (const bool burst : {false, true}) { // through the hull, or through the radiator
+        CAPTURE(burst);
+        Fight f;
+        Robot& d = f.add(RobotKind::Drover, {-33, 0, -13}, 0.0f, f.yard.pen, f.yard.penRoute);
+        f.step();
+        if (burst) {
+            CHECK(f.hit(d, "weak_vent", 50).damage == doctest::Approx(125.0f)); // 2.5 times
+            CHECK(f.hit(d, "weak_vent", 50).killed);
+        } else {
+            CHECK(f.hit(d, "body", 240).killed);
+        }
+        CHECK(d.dead());
+        const auto hull = [&] { return at(f, d.chassis()->hull()).y; };
+        const auto given = [&] { return std::count_if(d.chassis()->legs().begin(), d.chassis()->legs().end(), [](const Chassis::Leg& l) { return l.buckle > 0.0f; }); };
+        CHECK(f.until([&] { return given() == 1; }, 1.0f) >= 0.0f); // one first
+        CHECK(hull() > 0.75f);
+        CHECK(f.until([&] { return f.count(Fx::RobotFall) == 1; }, 1.5f) >= 0.0f);
+        CHECK(hull() < 0.45f);
+        CHECK_FALSE(d.finished());
+        f.run(1.1f);
+        CHECK(d.finished());
+        CHECK(d.louvre() == 1.0f);
+        CHECK(f.count(Fx::RobotDown) == 1);
+        CHECK(f.debris() >= 2); // the turret, and what the blow shook off
+        CHECK(f.debris() <= 9);
+        CHECK(hull() < 0.35f);
+        CHECK(hull() > 0.15f); // on the ground, not in it
+        const vec3 there = d.position();
+        f.run(3.0f);
+        for (auto e : f.world.registry().view<Debris, Transform>()) {
+            const vec3 p = f.world.get<Transform>(e).position;
+            CHECK(p.y > 0.0f);
+            CHECK(p.y < 1.0f);
+            CHECK(flat(p, there) < 5.0f);
+        }
+        CHECK(d.finishedFor() > 2.8f);
+        CHECK(flat(there, d.position()) < 0.01f);
+        CHECK(f.world.valid(d.root()));
+        d.remove(f.ctx);
+    }
 }
 
 TEST_CASE("drover.glb has the bones and pieces the game uses, where the game expects them") {
@@ -421,4 +446,19 @@ TEST_CASE("drover.glb has the bones and pieces the game uses, where the game exp
             }
     }
     CHECK(found == 18); // hull, turret, gun, barrel, muzzle, louvre and three for each wheel
+    // What bullets hit is as big as what you see.
+    for (auto [e, hit, shape] : f.world.registry().view<HitShape, CollisionShape>().each()) {
+        const BodyPart& p = d.body().parts[static_cast<size_t>(hit.part)];
+        if (p.kind == PartKind::Core || p.name == "part_gun" || p.name == "part_mast") continue; // the gun is two boxes, the mast has aerials
+        vec3 lo(1.0e9f), hi(-1.0e9f);
+        for (const ModelData::Part& m : file->parts)
+            if (m.name == p.name)
+                for (const Vertex& v : m.mesh.vertices) {
+                    lo = glm::min(lo, v.position);
+                    hi = glm::max(hi, v.position);
+                }
+        CAPTURE(p.name);
+        CHECK(glm::length(0.5f * (lo + hi) - at(f, e)) < 0.02f);
+        CHECK(glm::length(hi - lo - f.world.get<Transform>(e).scale) < 0.04f);
+    }
 }

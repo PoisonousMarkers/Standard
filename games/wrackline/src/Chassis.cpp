@@ -21,6 +21,7 @@ void Chassis::build(World& world, Entity root, const ChassisSpec& spec) {
     for (const ChassisSpec::Wheel& w : spec.wheels) {
         Leg leg;
         const std::string end = w.name;
+        leg.right = w.hub.x > 0.0f;
         leg.arm = node(m_hull, w.hip - spec.hull, "arm_" + end);
         leg.shin = node(leg.arm, w.knee - w.hip, "shin_" + end);
         leg.hub = node(leg.shin, w.hub - w.knee, "hub_" + end);
@@ -31,6 +32,12 @@ void Chassis::build(World& world, Entity root, const ChassisSpec& spec) {
 
 int Chassis::lost() const {
     return static_cast<int>(std::count_if(m_legs.begin(), m_legs.end(), [](const Leg& l) { return l.lost; }));
+}
+
+float Chassis::sunk() const {
+    float all = 0.0f;
+    for (const Leg& l : m_legs) all += l.buckle / static_cast<float>(m_legs.size());
+    return all;
 }
 
 void Chassis::go(const Navigation& nav, const vec3& from, const vec3& to, float speed, bool reverse) {
@@ -149,9 +156,20 @@ void Chassis::pose(World& world, PhysicsWorld& physics, vec3& position, float ya
         pitch += m_spec.wheels[i].hub.z < 0.0f ? -0.055f : 0.055f;
         roll += m_spec.wheels[i].hub.x < 0.0f ? 0.065f : -0.065f;
     }
-    m_height.to(-settle - fold * m_spec.foldTo - 0.02f * static_cast<float>(lost()), fold > 0.0f ? 9.0f : 11.0f, 0.75f, dt);
-    m_pitch.to(pitch * (1.0f - 0.7f * fold), 10.0f, 0.45f, dt);
-    m_roll.to(roll * (1.0f - 0.7f * fold), 10.0f, 0.5f, dt);
+    // A leg that gives way takes its corner down.
+    const float down = sunk();
+    float nose = 0.0f, lean = 0.0f;
+    for (size_t i = 0; i < m_legs.size(); ++i) {
+        const float drop = (m_legs[i].buckle - down) * m_spec.foldTo * 2.0f / n;
+        nose += m_spec.wheels[i].hub.z < 0.0f ? -drop : drop;
+        lean += m_spec.wheels[i].hub.x < 0.0f ? drop : -drop;
+    }
+    pitch = pitch * (1.0f - down) + std::atan2(nose, length);
+    roll = roll * (1.0f - down) + std::atan2(lean, width);
+    const float quick = down > 0.0f ? 2.2f : 1.0f; // it falls faster than it sways
+    m_height.to(-settle - down * m_spec.foldTo - 0.02f * static_cast<float>(lost()) * (1.0f - down), 11.0f * quick, 0.75f, dt);
+    m_pitch.to(pitch, 10.0f * quick, 0.45f, dt);
+    m_roll.to(roll, 10.0f * quick, 0.5f, dt);
     Transform& hull = world.get<Transform>(m_hull);
     hull.position = m_spec.hull + vec3(0.0f, m_height.at, 0.0f);
     hull.rotation = glm::angleAxis(m_pitch.at, math::kRight) * glm::angleAxis(m_roll.at, vec3(0, 0, 1));
@@ -184,7 +202,7 @@ void Chassis::pose(World& world, PhysicsWorld& physics, vec3& position, float ya
 }
 
 void Chassis::step(World& world, PhysicsWorld& physics, const Navigation& nav, vec3& position, float& yaw, float turnRate, float acceleration, float dt) {
-    if (fold > 0.0f) stop();
+    if (sunk() > 0.0f) stop();
     drive(nav, position, yaw, turnRate, acceleration, dt);
     pose(world, physics, position, yaw, dt);
 }

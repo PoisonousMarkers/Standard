@@ -284,6 +284,10 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
         b.puff(kSmoke, at, n, 5);
         b.flash(at + n * 0.1f, n, 0.12f, 12.0f, kAmberGlow, 0.10f);
         break;
+    case Fx::Tear:
+        b.puff(kAmberSparks, at, n, 5 + static_cast<int>(12.0f * e.strength));
+        b.puff(kGreySparks, at, n, 6);
+        break;
     case Fx::RobotDown: b.puff(kAmberSparks, at, math::kUp, 16); break;
     case Fx::RobotFall:
         b.puff(kSmoke, at + vec3(0, 0.5f, 0), math::kUp, 16);

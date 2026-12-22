@@ -3,7 +3,7 @@
 //   wrackline                   the menu, then the yard
 //   --area N                    straight into an area: 0 course, 1 water, 2 firing lane, 3 Drover pen, 4 arena
 //   --shot N                    a staged moment for screenshots, 1..9 (with --frames / --capture), 0 = the menu
-//   --fit N [--outlines]        a robot held in a pose, 1..8, with what bullets hit drawn over it (FitScene.h)
+//   --fit N [--outlines] [--steps N]  a robot held in a pose, 1..13, with what bullets hit drawn over it (FitScene.h)
 //   --size W H                  window size
 //   --panel                     start with the slider panel open (F1 opens it too)
 //   --selftest                  presses real keys on the real scene; exits 0 / 1
@@ -54,7 +54,7 @@ std::unique_ptr<sd::TuningPanel> makePanel(sd::Application& app, const sd::AppCo
 int main(int argc, char** argv) {
     wl::Options opt;
     [[maybe_unused]] bool openPanel = false;
-    int fit = 0;
+    int fit = 0, fitSteps = 0;
     bool outlines = false;
     bool scripted = false; // nobody there to close a message box
     sd::AppConfig cfg;
@@ -70,6 +70,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--area") && more) opt.area = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--shot") && more) opt.shot = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--fit") && more) fit = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--steps") && more) fitSteps = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--outlines")) outlines = true;
         else if (!std::strcmp(a, "--size") && i + 2 < argc) {
             cfg.window.width = std::atoi(argv[++i]);
@@ -94,7 +95,7 @@ int main(int argc, char** argv) {
     wl::SessionLog log(logPath);
     try {
         sd::Application app(cfg, argc, argv);
-        if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines));
+        if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, fitSteps));
         else app.setScene(std::make_unique<wl::YardScene>(opt));
 #if WL_TUNING_PANEL
         if (opt.panel) app.attachLayer(makePanel(app, cfg, openPanel));

@@ -111,6 +111,7 @@ Mix mixFor(Fx fx) {
     case Fx::CoreHit: return {0.6f, 8.0f, 90.0f, 0.10f, 150};
     case Fx::WeakHit: return {0.9f, 10.0f, 140.0f, 0.06f, 200};
     case Fx::PartBreak: return {0.95f, 10.0f, 140.0f, 0.05f, 200};
+    case Fx::Tear: return {0.65f, 7.0f, 90.0f, 0.10f, 165};
     case Fx::RobotDown: return {0.8f, 8.0f, 120.0f, 0.03f, 190};
     case Fx::RobotFall: return {0.85f, 6.0f, 90.0f, 0.06f, 170};
     case Fx::RobotWarning: return {0.75f, 10.0f, 90.0f, 0.0f, 230, true}; // a warning must be heard
@@ -238,6 +239,13 @@ void Sounds::build() {
         Clip c(0.9f, s);
         for (int i = 0; i < 14; ++i) c.noise(c.random(0.0f, 0.22f), 0.0005f, c.random(0.006f, 0.02f), c.random(0.3f, 0.9f), c.random(1500.0f, 5000.0f), 200);
         return c.tone(0.0f, 0.001f, 0.09f, 1.0f, 140, 45, 0.12f, 0.5f).ring(0.03f, 390, 0.08f, 0.35f, {1.0f, 1.37f, 2.2f}).drive(1.5f).make(0.9f);
+    });
+
+    set(Fx::Tear, 3, [](u32 s) { // a bracket bends, then snaps
+        Clip c(0.5f, s);
+        const float f = c.random(240.0f, 330.0f);
+        c.tone(0.0f, 0.02f, 0.05f, 0.45f, f, f * 1.7f, 0.10f, 0.9f).noise(0.0f, 0.01f, 0.05f, 0.3f, 2600, 500, 300);
+        return c.noise(0.10f, 0.0005f, 0.012f, 0.9f, 6000, 700).ring(0.10f, c.random(700.0f, 1100.0f), 0.07f, 0.5f, {1.0f, 1.43f, 2.3f}).drive(1.2f).make(0.7f);
     });
 
     // --- Robots ---

@@ -36,18 +36,22 @@ void FitScene::onEnter() {
     m_context.fx = &m_fx;
     m_context.rng = &m_rng;
     m_context.player.feet = {0, 0, 200};
-    m_robot = std::make_unique<Robot>(m_context, 1, RobotKind::Dummy, vec3(0.0f), 0.0f, Zone{{-20, -20}, {20, 20}}, std::vector<vec3>{});
-    m_robot->hold(m_pose == 4 ? math::radians(-60.0f) : 0.0f, math::radians(m_pose == 4 ? 25.0f : 0.0f), m_pose == 3);
+    if (m_pose >= 9 && m_pose <= 12) standIn(m_pose < 11 ? "models/lark.glb" : "models/bulwark.glb");
+    else m_robot = std::make_unique<Robot>(m_context, 1, RobotKind::Dummy, vec3(0.0f), 0.0f, Zone{{-20, -20}, {20, 20}}, std::vector<vec3>{});
+    if (m_robot) m_robot->hold(m_pose == 4 ? math::radians(-60.0f) : 0.0f, math::radians(m_pose == 4 ? 25.0f : 0.0f), m_pose == 3);
 
     camera.nearPlane = 0.05f;
     camera.farPlane = 200.0f;
     camera.fovY = math::radians(30.0f);
     vec3 from(2.7f, 1.9f, -3.9f);
     if (m_pose == 2 || m_pose == 3) from = {1.7f, 1.7f, 4.0f};
+    if (m_pose == 13) from = {3.6f, 1.9f, 3.9f};
     if (m_pose == 5) from = {-3.2f, 1.2f, -3.9f};
     if (m_pose == 8) from = {5.4f, 0.9f, -0.1f};
+    if (m_pose == 9 || m_pose == 10) from = {2.1f, m_pose == 9 ? 0.7f : 2.4f, -3.0f};
+    if (m_pose == 11 || m_pose == 12) from = {5.0f, 3.4f, -6.4f};
     camera.position = from;
-    camera.lookAt({0, m_pose == 6 ? 0.6f : 0.82f, m_pose == 8 ? -0.1f : 0.0f});
+    camera.lookAt({0, m_pose == 6 ? 0.6f : m_pose == 10 ? 0.35f : 0.82f, m_pose == 8 ? -0.1f : 0.0f});
     Environment& e = environment;
     e.sky = e.sun = e.sunShadows = true;
     e.sunDirection = glm::normalize(from.z > 0.0f ? vec3(-0.5f, -0.8f, -0.5f) : vec3(-0.5f, -0.8f, 0.6f));
@@ -60,10 +64,93 @@ void FitScene::onEnter() {
     e.post.filmGrain = 0.0f;
 }
 
+// Every bone a node of its own, where the file has it.
+void FitScene::standIn(const char* file) {
+    const ModelRef model = app().renderer().loadModel(file);
+    if (!model) return;
+    m_model = world().create(Transform{{0, m_pose < 11 ? 0.9f : 0.0f, 0}}, "Model");
+    RobotModel& robot = world().add<RobotModel>(m_model);
+    robot.set(model);
+    std::vector<Entity> nodes;
+    for (const Joint& j : model->skeleton.joints) {
+        const Entity e = world().create(Transform::fromMatrix(j.preTransform * j.rest.matrix()), j.name);
+        world().setParent(e, j.parent < 0 ? m_model : nodes[static_cast<size_t>(j.parent)], false);
+        nodes.push_back(e);
+    }
+    world().get<RobotModel>(m_model).joints = nodes;
+}
+
+// Moves what the game will move, as far as it goes.
+void FitScene::pose() {
+    const RobotModel& robot = world().get<RobotModel>(m_model);
+    const auto turn = [&](const char* bone, float degrees, const vec3& axis) {
+        const int j = robot.model->skeleton.find(bone);
+        if (j >= 0) world().get<Transform>(robot.joints[static_cast<size_t>(j)]).rotation = glm::angleAxis(math::radians(degrees), axis);
+        else SD_WARN("no bone '{}'", bone);
+    };
+    if (m_pose == 9) {
+        turn("body", 25, {0, 0, 1});
+        turn("fan_L", 40, math::kUp);
+        turn("fan_R", -40, math::kUp);
+        turn("camera", 35, math::kRight);
+    } else {
+        turn("turret", 35, math::kUp);
+        turn("gun", 20, math::kRight);
+        turn("sight", 40, math::kUp);
+        turn("louvre_rear", -105, math::kRight);
+        turn("louvre_roof", -80, math::kRight);
+        for (const char* wheel : {"wheel_FL", "wheel_MR", "wheel_RL"}) turn(wheel, 30, math::kRight);
+    }
+}
+
+// Everything that has a mesh of its own, one after another, the hull last.
+void FitScene::takeApart() {
+    const RobotModel& robot = world().get<RobotModel>(m_model);
+    const ModelRef model = robot.model;
+    const std::vector<Entity> joints = robot.joints;
+    int n = 0;
+    for (const char* kind : {"plate_", "part_", "weak_", "eye_", "body_"})
+        for (const ModelPart& p : model->parts) {
+            if (!p.name.starts_with(kind)) continue;
+            // The bone that moves most of it.
+            size_t bone = 0;
+            float most = 0.0f;
+            const auto& boxes = p.mesh->jointBounds();
+            for (size_t j = 0; j < boxes.size(); ++j) {
+                const vec3 size = boxes[j].max - boxes[j].min;
+                if (size.x >= 0.0f && glm::length(size) > most) most = glm::length(size), bone = j;
+            }
+            TearOff off;
+            off.root = m_model;
+            off.node = joints[bone];
+            off.meshes = {p.name};
+            off.how = p.name.starts_with("part_wheel") ? Tear::Wheel : p.name == "part_gun" ? Tear::Droop : p.name == "part_mast" || p.name == "part_sight" ? Tear::Tip
+                      : p.name.starts_with("body_duct") ? Tear::Twist : p.name == "body_turret" ? Tear::Lift : Tear::Plate;
+            off.wait = 0.05f * static_cast<float>(n++);
+            off.life = 60.0f;
+            off.push = {m_context.random(-0.8f, 0.8f), 0.8f, m_context.random(-0.8f, 0.8f)};
+            if (const Entity e = comeLoose(m_context, off); e != kNullEntity) m_hanging.push_back(e);
+        }
+}
+
 void FitScene::fixedUpdate(float dt) {
+    if (m_until > 0 && m_steps >= m_until) return;
     ++m_steps;
+    if (m_model != kNullEntity) {
+        if (m_pose == 9 || m_pose == 11) pose();
+        else if (m_steps == 20) takeApart();
+        stepHanging(m_context, m_hanging, dt);
+        m_fx.clear();
+        return;
+    }
+    if (!m_robot) return;
     m_context.player.feet = {0, 0, 200};
     if (m_steps == 20 && m_pose == 6) m_robot->hit(m_context, kNullEntity, 0, 1000.0f, 1.0f, {0, 1, 0}, {0, 0, 1});
+    if (m_steps == 20 && m_pose == 13) {
+        const auto& parts = m_robot->body().parts;
+        for (size_t i = 0; i < parts.size(); ++i)
+            if (parts[i].name == "weak_vent") m_robot->hit(m_context, kNullEntity, static_cast<int>(i), 1000.0f, 1.0f, {0.1f, 0.85f, 0.7f}, {0, 0, -1});
+    }
     if (m_steps == 20 && m_pose == 7) {
         const auto& parts = m_robot->body().parts;
         for (size_t i = 0; i < parts.size(); ++i)
@@ -77,7 +164,7 @@ void FitScene::fixedUpdate(float dt) {
 void FitScene::render(Renderer& renderer, float alpha) {
     Scene::render(renderer, alpha);
     drawRobotModels(world(), renderer, alpha);
-    if (!m_outlines) return;
+    if (!m_outlines || !m_robot) return;
     std::vector<DebugLine> lines;
     for (auto [e, shape, collision] : world().registry().view<HitShape, CollisionShape>().each()) {
         const mat4 m = world().interpolatedWorldMatrix(e, alpha);

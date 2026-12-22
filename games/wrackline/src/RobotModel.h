@@ -24,13 +24,16 @@ struct RobotModel {
     // Only the materials of the piece that glow in the file.
     void glow(std::string_view piece, const vec3& colour, float power);
     std::vector<int> partsOf(std::string_view piece) const;
+    // One matrix a bone for drawSkinnedMesh, seen from `root`, the entity this is on.
+    std::vector<mat4> pose(const World& world, Entity root, float alpha) const; // alpha below zero: right now
 };
 
-// On a loose object: some pieces of a model, as they sit in the file, moved along with it.
+// On a loose object: some pieces of a model, in the pose they came off in, moved along with it.
 struct ModelPiece {
     ModelRef model;
     std::vector<int> parts;
-    mat4 fit{1.0f}; // from the model's space to the object's, without its scale
+    std::vector<mat4> skin; // as RobotModel::pose()
+    mat4 fit{1.0f};         // from the model's space to the object's, without its scale
 };
 
 mat4 withoutScale(const mat4& m);

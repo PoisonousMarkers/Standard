@@ -15,14 +15,15 @@ struct ChassisSpec {
     std::vector<Wheel> wheels;
     float wheelRadius = 0.25f;
     float travelUp = 0.10f, travelDown = 0.06f;
-    float foldTo = 0.42f; // how far the hull sinks when it shuts down
+    float foldTo = 0.66f; // how far the hull sinks when its legs give way
 };
 
 class Chassis {
 public:
     struct Leg {
         Entity arm = kNullEntity, shin = kNullEntity, hub = kNullEntity, wheel = kNullEntity;
-        bool lost = false;
+        bool right = false, lost = false;
+        float buckle = 0.0f; // 0 carries its share, 1 has given way
         float spin = 0.0f, ground = 0.0f;
     };
 
@@ -32,6 +33,7 @@ public:
     void go(const Navigation& nav, const vec3& from, const vec3& to, float speed, bool reverse);
     void turn(float radiansPerSecond) { m_turnOnly = radiansPerSecond; } // on the spot, for one step
     void stop();
+    void slow(float speed) { m_topSpeed = std::min(m_topSpeed, speed); } // for the way it is on
     bool going() const { return !m_path.empty(); }
     const vec3& target() const { return m_target; }
 
@@ -41,9 +43,10 @@ public:
     float speed() const { return m_speed; } // m/s along its own forward, negative when reversing
     void lose(size_t wheel) { m_legs[wheel].lost = true; }
     int lost() const;
-    // Lowers the hull: a warning (metres), or 0..1 of the way to lying on its belly.
-    float settle = 0.0f, fold = 0.0f;
-    void kick(float pitch) { m_pitch.speed += pitch; } // recoil
+    float settle = 0.0f; // metres it crouches, as a warning
+    void buckle(size_t leg, float amount) { m_legs[leg].buckle = amount; }
+    float sunk() const; // 0 up, 1 on its belly
+    void kick(float pitch, float roll = 0.0f, float up = 0.0f) { m_pitch.speed += pitch, m_roll.speed += roll, m_height.speed += up; }
 
     Entity hull() const { return m_hull; }
     const std::vector<Leg>& legs() const { return m_legs; }

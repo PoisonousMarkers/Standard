@@ -40,22 +40,25 @@ void RobotModel::glow(std::string_view piece, const vec3& colour, float power) {
     }
 }
 
+std::vector<mat4> RobotModel::pose(const World& world, Entity root, float alpha) const {
+    const auto now = [&](Entity e) { return alpha < 0.0f ? world.worldMatrix(e) : world.interpolatedWorldMatrix(e, alpha); };
+    const std::vector<Joint>& bones = model->skeleton.joints;
+    const mat4 back = glm::inverse(now(root));
+    std::vector<mat4> at(bones.size()), skin(bones.size());
+    for (size_t j = 0; j < bones.size(); ++j) {
+        const mat4 parent = bones[j].parent >= 0 ? at[static_cast<size_t>(bones[j].parent)] : mat4(1.0f);
+        at[j] = joints[j] != kNullEntity && world.valid(joints[j]) ? back * now(joints[j]) : parent * bones[j].preTransform * bones[j].rest.matrix();
+        skin[j] = at[j] * bones[j].inverseBind;
+    }
+    return skin;
+}
+
 void drawRobotModels(const World& world, Renderer& renderer, float alpha) {
-    std::vector<mat4> bones, skin;
     for (auto [e, robot] : world.registry().view<RobotModel>().each()) {
         if (!robot.model || robot.model->loading || world.pendingDestroy(e)) continue;
-        const auto& joints = robot.model->skeleton.joints;
-        if (joints.size() != robot.joints.size() || robot.looks.size() != robot.model->parts.size()) continue;
-        const mat4 at = world.interpolatedWorldMatrix(e, alpha), back = glm::inverse(at);
-        bones.resize(joints.size());
-        skin.resize(joints.size());
-        for (size_t j = 0; j < joints.size(); ++j) {
-            const Entity node = robot.joints[j];
-            const mat4 parent = joints[j].parent >= 0 ? bones[static_cast<size_t>(joints[j].parent)] : mat4(1.0f);
-            bones[j] = node != kNullEntity && world.valid(node) ? back * world.interpolatedWorldMatrix(node, alpha)
-                                                                : parent * joints[j].preTransform * joints[j].rest.matrix();
-            skin[j] = bones[j] * joints[j].inverseBind;
-        }
+        if (robot.joints.size() != robot.model->skeleton.joints.size() || robot.looks.size() != robot.model->parts.size()) continue;
+        const mat4 at = world.interpolatedWorldMatrix(e, alpha);
+        const std::vector<mat4> skin = robot.pose(world, e, alpha);
         for (size_t i = 0; i < robot.looks.size(); ++i) {
             const RobotModel::Look& look = robot.looks[i];
             if (look.hidden) continue;
@@ -77,7 +80,7 @@ void drawRobotModels(const World& world, Renderer& renderer, float alpha) {
             const ModelPart& part = piece.model->parts[static_cast<size_t>(i)];
             Material m = part.material;
             m.emissiveIntensity = 0.0f;
-            renderer.drawSkinnedMesh(*part.mesh, at, m, piece.model->restSkinMatrices);
+            renderer.drawSkinnedMesh(*part.mesh, at, m, piece.skin);
         }
     }
 }

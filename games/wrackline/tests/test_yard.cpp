@@ -194,6 +194,7 @@ TEST_CASE("robots can walk everywhere they are sent") {
         const vec3 a = y.yard.penRoute[i], b = y.yard.penRoute[(i + 1) % y.yard.penRoute.size()];
         const auto on = y.nav.nearestPoint(a);
         REQUIRE(on);
+        INFO("nearest ", on->x, ", ", on->z);
         CHECK(flat(*on, a) < 0.15f);
         CHECK(std::abs(on->y) < 0.2f);
         CHECK(y.nav.isReachable(a, b));

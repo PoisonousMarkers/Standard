@@ -18,15 +18,6 @@ float yawTo(const vec3& d) { return std::atan2(-d.x, -d.z); }
 float flatDistance(const vec3& a, const vec3& b) { return glm::length(vec2(a.x - b.x, a.z - b.z)); }
 quat turnY(float a) { return glm::angleAxis(a, math::kUp); }
 quat turnX(float a) { return glm::angleAxis(a, math::kRight); }
-// A wheel one metre across and one wide, along X.
-std::vector<vec3> rim() {
-    std::vector<vec3> points;
-    for (int i = 0; i < 16; ++i) {
-        const float a = math::kTau * static_cast<float>(i) / 16.0f;
-        for (const float x : {-0.5f, 0.5f}) points.push_back({x, 0.5f * std::cos(a), 0.5f * std::sin(a)});
-    }
-    return points;
-}
 } // namespace
 
 const char* robotName(RobotKind k) {
@@ -54,18 +45,7 @@ const char* moodName(Mood m) {
 Entity spawnDebris(RobotContext& c, const Transform& where, const Material* look, const MeshRef& mesh, const vec3& velocity, float life, const CollisionShape& shape) {
     const Entity e = c.world->create(where);
     if (look && mesh) c.world->add<MeshRenderer>(e, mesh, *look);
-    const float volume = std::abs(where.scale.x * where.scale.y * where.scale.z);
-    RigidBody rb = RigidBody::dynamic(math::clamp(volume * 600.0f, 1.5f, 60.0f));
-    rb.layer = kLayerDebris;
-    rb.collidesWith = kLayerWorld | kLayerDebris;
-    rb.friction = 0.6f;
-    rb.restitution = 0.25f;
-    c.world->add<RigidBody>(e, rb);
-    c.world->add<CollisionShape>(e, shape);
-    c.world->add<Debris>(e, Debris{life});
-    c.physics->sync();
-    c.physics->setLinearVelocity(e, velocity);
-    c.physics->setAngularVelocity(e, vec3(c.random(-7, 7), c.random(-7, 7), c.random(-7, 7)));
+    dropIt(c, e, shape, velocity, vec3(c.random(-7, 7), c.random(-7, 7), c.random(-7, 7)), life);
     return e;
 }
 
@@ -94,7 +74,7 @@ Entity Robot::piece(RobotContext& c, Entity parent, int part, Shape shape, const
         rb.layer = kLayerRobotPart;
         rb.collidesWith = 0; // only bullets care
         c.world->add<RigidBody>(e, rb);
-        c.world->add<CollisionShape>(e, shape == Shape::Ball ? CollisionShape::sphere(0.5f) : shape == Shape::Wheel ? CollisionShape::convexHull(rim()) : CollisionShape::box(vec3(0.5f)));
+        c.world->add<CollisionShape>(e, shape == Shape::Ball ? CollisionShape::sphere(0.5f) : shape == Shape::Wheel ? wheelShape() : CollisionShape::box(vec3(0.5f)));
         c.world->add<HitShape>(e, HitShape{m_id, part});
     }
     Piece made{e, part};
@@ -301,6 +281,9 @@ HitResult Robot::hit(RobotContext& c, Entity shape, int part, float damage, floa
     (void)shape;
     const HitResult r = m_body.hit(part, damage, plateShare, c.tuning->shooting);
     if (m_dead) return r;
+    m_lastHit = point;
+    m_lastPush = direction;
+    m_burst = r.kind == PartKind::Weak;
     m_flinch = std::min(m_flinch + (r.damage > 0.0f ? 0.5f : 0.25f), 1.0f);
     const vec3 back = -direction;
     if (m_chassis && (r.plateBroke || r.partBroke)) {
@@ -351,6 +334,7 @@ void Robot::die(RobotContext& c) {
     m_deadTime = 0.0f;
     m_warn = 0.0f;
     halt(c);
+    if (m_chassis) droverDies(c);
     emit(c, m_kind == RobotKind::Board ? Fx::BoardDown : Fx::RobotDown, eye());
 }
 
@@ -596,6 +580,7 @@ void Robot::stepPicker(RobotContext& c, float dt) {
 }
 
 void Robot::step(RobotContext& c, float dt) {
+    stepHanging(c, m_hanging, dt);
     if (m_dead) {
         stepDead(c, dt);
         return;
