@@ -1163,6 +1163,37 @@ void Renderer::addPointLight(const PointLight& light) {
     m_lights.push_back(light);
 }
 
+// Passes cull whole batches, so one mesh repeated across a landscape would be drawn everywhere
+// for as long as any copy is in view. Heavy runs are put in order of place, and buildBatches
+// starts a new batch where the place changes (splitsHere).
+namespace {
+constexpr float kBatchCell = 12.0f;       // metres
+constexpr u32 kBatchTriangles = 24'000;   // lighter batches aren't worth another draw call
+
+glm::ivec3 batchCell(const AABB& b) { return glm::ivec3(glm::floor(b.center() / kBatchCell)); }
+} // namespace
+
+void Renderer::groupByPlace(std::vector<DrawItem>& items) const {
+    for (size_t first = 0; first < items.size();) {
+        const DrawItem& a = items[first];
+        size_t last = first + 1;
+        while (last < items.size() && items[last].mesh == a.mesh && items[last].textures == a.textures && items[last].castShadows == a.castShadows) ++last;
+        if (a.firstJoint == kNotSkinned && a.mesh->indexCount() / 3 * (last - first) > kBatchTriangles)
+            std::stable_sort(items.begin() + static_cast<std::ptrdiff_t>(first), items.begin() + static_cast<std::ptrdiff_t>(last),
+                             [this](const DrawItem& x, const DrawItem& y) {
+                                 const glm::ivec3 p = batchCell(m_instanceBounds[x.instance]), q = batchCell(m_instanceBounds[y.instance]);
+                                 return p.x != q.x ? p.x < q.x : p.z != q.z ? p.z < q.z : p.y < q.y;
+                             });
+        first = last;
+    }
+}
+
+bool Renderer::splitsHere(const Batch& batch, const AABB& next) const {
+    if (batch.mesh->indexCount() / 3 * batch.count < kBatchTriangles) return false;
+    const AABB grown{glm::min(batch.worldBounds.min, next.min), glm::max(batch.worldBounds.max, next.max)};
+    return glm::length(grown.max - grown.min) > kBatchCell * 1.5f;
+}
+
 void Renderer::buildBatches(std::vector<DrawItem>& items, bool sortByDistance, std::vector<InstanceData>& out,
                             std::vector<Batch>& batches) {
     SD_PROFILE_SCOPE("Build batches");
@@ -1173,6 +1204,7 @@ void Renderer::buildBatches(std::vector<DrawItem>& items, bool sortByDistance, s
             if (a.castShadows != b.castShadows) return a.castShadows > b.castShadows;
             return a.mesh != b.mesh ? a.mesh < b.mesh : a.textures < b.textures;
         });
+        groupByPlace(items);
     }
     for (const DrawItem& item : items) {
         u32 slot = static_cast<u32>(out.size());
@@ -1181,7 +1213,8 @@ void Renderer::buildBatches(std::vector<DrawItem>& items, bool sortByDistance, s
         const bool skinned = item.firstJoint != kNotSkinned; // one draw each: every pose is different
         if (!skinned && !batches.empty() && batches.back().firstJoint == kNotSkinned &&
             batches.back().mesh == item.mesh && batches.back().textures == item.textures &&
-            batches.back().castShadows == item.castShadows && batches.back().firstInstance + batches.back().count == slot) {
+            batches.back().castShadows == item.castShadows && batches.back().firstInstance + batches.back().count == slot &&
+            (sortByDistance || !splitsHere(batches.back(), ib))) {
             Batch& b = batches.back();
             b.count++;
             b.worldBounds.min = glm::min(b.worldBounds.min, ib.min);

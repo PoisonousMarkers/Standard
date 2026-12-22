@@ -1,4 +1,5 @@
 #include "audio/Audio.h"
+#include "audio/OggVorbis.h"
 #include "assets/Assets.h"
 #include "core/Log.h"
 #include "core/Profile.h"
@@ -161,15 +162,35 @@ SoundRef Audio::fromPcm(const SDL_AudioSpec& spec, std::vector<u8> data) {
     return std::make_shared<Sound>(spec, std::move(data));
 }
 
+// WAV (any PCM format SDL reads) or Ogg Vorbis, told apart by their first bytes.
 SoundRef Audio::loadFile(const std::string& fullPath) {
-    SDL_AudioSpec spec{};
-    Uint8* buf = nullptr;
-    Uint32 len = 0;
-    if (!SDL_LoadWAV(fullPath.c_str(), &spec, &buf, &len)) {
+    size_t fileSize = 0;
+    void* file = SDL_LoadFile(fullPath.c_str(), &fileSize);
+    if (!file) {
         SD_WARN("Could not load sound '{}': {}", fullPath, SDL_GetError());
         return nullptr;
     }
-    std::vector<u8> data(buf, buf + len);
+    SDL_AudioSpec spec{};
+    std::vector<u8> data;
+    if (looksLikeOgg(file, fileSize)) {
+        std::string error;
+        const bool ok = decodeOggVorbis(file, fileSize, spec, data, error);
+        SDL_free(file);
+        if (!ok) {
+            SD_WARN("Could not load sound '{}': {}", fullPath, error);
+            return nullptr;
+        }
+        return fromPcm(spec, std::move(data));
+    }
+    Uint8* buf = nullptr;
+    Uint32 len = 0;
+    const bool ok = SDL_LoadWAV_IO(SDL_IOFromConstMem(file, fileSize), true, &spec, &buf, &len);
+    SDL_free(file);
+    if (!ok) {
+        SD_WARN("Could not load sound '{}': {}", fullPath, SDL_GetError());
+        return nullptr;
+    }
+    data.assign(buf, buf + len);
     SDL_free(buf);
     return fromPcm(spec, std::move(data));
 }

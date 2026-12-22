@@ -585,6 +585,8 @@ private:
     Target makeTarget(u32 w, u32 h, SDL_GPUTextureFormat fmt, SDL_GPUTextureUsageFlags usage, u32 levels = 1);
     void releaseTarget(Target& t);
     void ensureBuffer(SDL_GPUBuffer*& buffer, u32& capacity, u32 needed, SDL_GPUBufferUsageFlags usage);
+    void groupByPlace(std::vector<DrawItem>& items) const;           // heavy runs of one mesh, in order of place
+    bool splitsHere(const Batch& batch, const AABB& next) const; // too far from the batch to be culled with it
     void buildBatches(std::vector<DrawItem>& items, bool sortByDistance, std::vector<InstanceData>& out,
                       std::vector<Batch>& batches);
     void collectGpuTimings();
