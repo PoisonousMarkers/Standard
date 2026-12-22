@@ -1,0 +1,112 @@
+// Money, traders, contracts and morale in High Staithe.
+// From the design document (boards 07 and 08): scrap brings "small sales", goods are for contracts and town
+// morale, and the target is something new every two raids.
+// EVERYTHING ELSE IS A PLACEHOLDER: the name of the money, all prices, who trades, what they stock, whether
+// prices move, the contracts and the steps of morale. Nobody has chosen any of it. The prices were set with
+// wrackline_market_sim, which plays many raids (see README.md).
+{
+  "rules": {
+    "One Coin": "chit",
+    "Coins": "chits",
+    "Start Money": 60,
+    "Traders Pay": 0.5,                // of an item's worth
+    "Traders Ask": 1.0,
+    "Prices Fall": true,               // a trader pays less for the next one of the same. false: always the same price
+    "Fall Per Stack": 0.2,             // that much less for each full stack sold
+    "Lowest Pay": 0.4,                 // but never less than this share of the usual price
+    "Stacks Forgotten Each Raid": 1,   // how fast the price comes back
+    "Open Contracts": 3,
+    "Choose From A Drawing": true      // false: a drawing teaches one of its things by chance
+  },
+
+  // Of one. What is not in this list is neither bought nor sold; ledger pages are the story's.
+  "worth": {
+    "bolts": 2, "wiring": 3, "copper_cable": 5, "ceramic_plate": 24, "shell_plate": 6,
+    "camera_glass": 14, "fan_motor": 14, "pump_valve": 14, "battery": 16, "pulse_emitter": 18, "wheel_motor": 20,
+    "rocket_motor": 20, "gun_coil": 24, "gun_barrels": 26, "beam_emitter": 200,
+    "power_cell": 45, "capacitor_bank": 70, "master_cell": 250,
+    "medicine": 10, "books": 8, "tools": 16, "tinned_food": 6,
+    "weapon_drawing": 90, "workshop_drawing": 90,
+    "halyard_barrel_long": 110, "halyard_barrel_muffled": 110, "halyard_magazine_long": 90, "halyard_magazine_heavy": 90,
+    "halyard_sight_magnified": 90, "halyard_sight_open": 70,
+    "scupper_barrel_choke": 90, "scupper_barrel_short": 80, "scupper_magazine_slug": 110, "scupper_magazine_large": 80,
+    "scupper_stock_heavy": 80, "scupper_stock_folding": 80,
+    "bodkin_barrel_long": 70, "bodkin_barrel_muffled": 80, "bodkin_magazine_long": 60, "bodkin_magazine_breaker": 70,
+    "bodkin": 60, "scupper": 180, "halyard": 300, "sprat": 340, "longshore": 480, "donkey": 700, "line_gun": 260,
+    "pack": 70, "big_pack": 200, "vest_50": 160, "vest_75": 320, "quiet_boots": 180,
+    "bodkin_round": 1, "scupper_round": 2, "halyard_round": 2, "sprat_round": 1, "longshore_round": 4, "donkey_round": 2,
+    "bandage": 12, "stim": 18, "decoy_bell": 30, "fog_pot": 30, "limpet_charge": 45, "hatch_key": 160
+  },
+
+  // "buys": kinds of items.json, or single items. "stock": fewest and most after a raid.
+  // Without a "price" an item costs its worth times "Traders Ask".
+  "traders": [
+    {
+      "id": "breaker", "name": "Breaker's yard", "about": "Takes machines apart. Buys scrap, parts and power.",
+      "buys": ["scrap", "part", "power"],
+      "sells": [
+        {"item": "bolts", "stock": [5, 15]},
+        {"item": "wiring", "stock": [3, 8]},
+        {"item": "copper_cable", "stock": [2, 6]},
+        {"item": "shell_plate", "stock": [1, 4]},
+        {"item": "camera_glass", "stock": [1, 2], "chance": 0.4},
+        {"item": "fan_motor", "stock": [1, 2], "chance": 0.4},
+        {"item": "battery", "stock": [1, 2], "chance": 0.4},
+        {"item": "wheel_motor", "stock": [1, 1], "chance": 0.3},
+        {"item": "gun_coil", "stock": [1, 1], "chance": 0.25},
+        {"item": "power_cell", "stock": [1, 1], "chance": 0.2, "needs": {"raids": 5}}
+      ]
+    },
+    {
+      "id": "gunsmith", "name": "Gunsmith", "about": "Buys guns, mods and drawings. Sells rounds, but never takes them back.",
+      "buys": ["gun", "mod", "plan", "tool", "limpet_charge"],
+      "sells": [
+        {"item": "bodkin_round", "stock": [40, 80]},
+        {"item": "scupper_round", "stock": [15, 30]},
+        {"item": "halyard_round", "stock": [40, 90], "needs": {"workshops": {"gun_bench": 2}}},
+        {"item": "sprat_round", "stock": [50, 100], "needs": {"workshops": {"gun_bench": 3}}},
+        {"item": "longshore_round", "stock": [10, 25], "needs": {"workshops": {"gun_bench": 3}}},
+        {"item": "donkey_round", "stock": [40, 100], "needs": {"workshops": {"gun_bench": 3}}},
+        {"item": "bodkin", "stock": [1, 1]},
+        {"item": "limpet_charge", "stock": [1, 2], "chance": 0.4, "needs": {"raids": 4}},
+        {"item": "bodkin_magazine_long", "stock": [1, 1], "chance": 0.15},
+        {"item": "scupper_barrel_choke", "stock": [1, 1], "chance": 0.1, "needs": {"raids": 5}},
+        {"item": "halyard_sight_open", "stock": [1, 1], "chance": 0.1, "needs": {"raids": 8}}
+      ]
+    },
+    {
+      "id": "chandler", "name": "Ship's chandler", "about": "Buys goods. Sells what you need on the Flats.",
+      "buys": ["goods", "aid", "decoy_bell", "fog_pot", "key", "pack", "wear"],
+      "sells": [
+        {"item": "bandage", "stock": [2, 5]},
+        {"item": "stim", "stock": [1, 2], "chance": 0.5},
+        {"item": "decoy_bell", "stock": [1, 2], "chance": 0.5},
+        {"item": "fog_pot", "stock": [1, 2], "chance": 0.3, "needs": {"raids": 4}},
+        {"item": "tools", "stock": [1, 2], "chance": 0.4},
+        {"item": "hatch_key", "stock": [1, 1], "chance": 0.15, "needs": {"morale": 10}}
+      ]
+    }
+  ],
+
+  // What the town asks for. One that is done makes way for another after the next raid.
+  "contracts": [
+    {"id": "infirmary", "name": "Fill the infirmary", "about": "The shelves are down to salt and gauze.", "wants": {"medicine": 5}, "money": 60, "morale": 2},
+    {"id": "winter_stores", "name": "Winter stores", "about": "Tins keep. Fish does not.", "wants": {"tinned_food": 8}, "money": 55, "morale": 2},
+    {"id": "school", "name": "Books for the school", "about": "Any subject. Dry pages, please.", "wants": {"books": 4}, "money": 45, "morale": 2},
+    {"id": "deck_repairs", "name": "Deck repairs", "about": "The car deck leaks again.", "wants": {"shell_plate": 4, "bolts": 10}, "money": 65, "morale": 1},
+    {"id": "carpenter", "name": "Tools for the carpenter", "wants": {"tools": 2}, "money": 45, "morale": 1},
+    {"id": "lamps", "name": "Lights on the ramp", "wants": {"wiring": 5, "copper_cable": 4, "battery": 1}, "money": 80, "morale": 2},
+    {"id": "pumps", "name": "Keep the bilge dry", "wants": {"pump_valve": 2, "wheel_motor": 1}, "money": 75, "morale": 1},
+    {"id": "ward_power", "name": "Power for the ward", "about": "One night without a generator is enough.", "wants": {"power_cell": 1, "medicine": 3}, "money": 120, "morale": 3, "needs": {"raids": 5}},
+    {"id": "library", "name": "A library on the bridge", "wants": {"books": 10, "tools": 1}, "money": 120, "morale": 4, "once": true, "needs": {"morale": 10}},
+    {"id": "feast", "name": "The harvest supper", "wants": {"tinned_food": 15, "medicine": 2}, "money": 60, "morale": 6, "gives": {"hatch_key": 1}, "once": true, "needs": {"morale": 20}}
+  ],
+
+  // Morale never falls. What it does besides opening offers and contracts above is not decided.
+  "morale": [
+    {"at": 0, "name": "Low"},
+    {"at": 10, "name": "Steady"},
+    {"at": 25, "name": "Good"},
+    {"at": 50, "name": "High"}
+  ]
+}

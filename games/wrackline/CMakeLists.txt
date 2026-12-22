@@ -25,6 +25,7 @@ sd_add_selftest(wrackline TARGET wrackline ARGS --selftest --hidden TIMEOUT 600)
 sd_add_selftest(wrackline_raid TARGET wrackline ARGS --raid --selftest --hidden TIMEOUT 600)
 sd_add_selftest(wrackline_loot TARGET wrackline ARGS --loot --selftest --hidden TIMEOUT 600)
 sd_add_selftest(wrackline_storage TARGET wrackline ARGS --storage --selftest --hidden TIMEOUT 600)
+sd_add_selftest(wrackline_home TARGET wrackline ARGS --home --selftest --hidden TIMEOUT 600)
 
 # Prints kill times for every gun mod and combination: wrackline_mod_table <data folder> [--design-scupper] [--csv]
 add_executable(wrackline_mod_table tools/mod_table.cpp)
@@ -37,4 +38,9 @@ if(SD_BUILD_TESTS)
   target_compile_definitions(wrackline_tests PRIVATE WL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/data")
   include(${doctest_SOURCE_DIR}/scripts/cmake/doctest.cmake)
   doctest_discover_tests(wrackline_tests TEST_PREFIX "wrackline: " PROPERTIES LABELS unit ADD_LABELS 1)
+
+  # Plays many raids in a row and reports how the prices of High Staithe hold up. Run by hand, not a test.
+  add_executable(wrackline_market_sim tools/market_sim.cpp)
+  target_link_libraries(wrackline_market_sim PRIVATE wrackline_game)
+  target_compile_definitions(wrackline_market_sim PRIVATE WL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/data")
 endif()

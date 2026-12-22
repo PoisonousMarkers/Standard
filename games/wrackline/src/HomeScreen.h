@@ -1,0 +1,48 @@
+#pragma once
+// High Staithe on the screen, between raids: trading, contracts, workshops, and building with drawings.
+// The rules are in Town; this shows them and passes on what you choose. Mouse, keyboard and gamepad each do
+// everything alone.
+#include "Town.h"
+#include <functional>
+#include <memory>
+
+namespace wl {
+
+class HomeScreen {
+public:
+    struct Actions {
+        std::function<void()> goOut;   // to the next raid; the screen stays open until close()
+        std::function<void()> closed;  // the player left it, and it is shut already
+        std::function<void()> changed; // after anything that alters the town, so the scene can save
+    };
+    // A page that somebody else fills, such as the storage. `parent` is a column as large as the page.
+    // Q, W, LT and RT change the page and are not for `update`; it is asked before G and View (the way to
+    // "Go out"), so it can use those itself with Input::consumePress. Esc asks its nodes' onBack first.
+    struct Page {
+        std::string name;
+        std::function<void(UiNode& parent)> build;
+        std::function<void(bool shown)> show;
+        std::function<void(Input&, float)> update;
+    };
+    void addPage(Page page); // before build; these come first among the tabs
+
+    // `town` must outlive the screen.
+    void build(Scene& scene, Town& town, Actions actions);
+
+    void open(const std::string& page = {}); // by name, such as "Trade"; empty or unknown: the first
+    void close();                            // does not run `closed`
+    bool visible() const;
+    const std::string& page() const;
+
+    void update(Input& input, float dt); // each frame, after the UI had its turn
+    void say(const std::string& text);   // a line that stays a few seconds
+
+    // What happened in the town since the last call. The screen takes it out of Town::news to show it.
+    std::vector<TownNews> takeNews();
+
+private:
+    struct Impl;
+    std::shared_ptr<Impl> m;
+};
+
+} // namespace wl

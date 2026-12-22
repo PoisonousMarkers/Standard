@@ -1,0 +1,97 @@
+// The five workshops of High Staithe and what can be built in them.
+// From the design document: the workshops, their three levels and what each level brings (board 08), that sights
+// and magazines come before barrels and stocks, and that drawings teach a thing for good (boards 07 and 13).
+// PLACEHOLDERS (nobody has chosen them): every cost, the levels you start with, how many rounds you get at
+// once, the guns' and vests' own costs, and where decoy bells, limpet charges and stims are made, which the design does not say.
+{
+  "workshops": [
+    {
+      "id": "gun_bench", "name": "Gun bench", "about": "Rounds, guns and the parts that go on them.", "start": 1,
+      "levels": [
+        {"gives": "Make rounds, fit mods, build the Scupper"},
+        {"gives": "Build the Halyard. Sights and magazines from drawings",
+         "cost": {"bolts": 10, "wheel_motor": 2, "gun_coil": 1}, "money": 200},
+        {"gives": "Build the Longshore, Sprat and Donkey. Barrels and stocks from drawings",
+         "cost": {"gun_barrels": 2, "gun_coil": 4, "power_cell": 2, "workshop_drawing": 1}, "money": 380}
+      ]
+    },
+    {
+      "id": "net_loft", "name": "Net loft", "about": "Everything you wear and carry.",
+      "levels": [
+        {"gives": "Bandages and a real pack", "cost": {"bolts": 5, "copper_cable": 3, "tools": 1}, "money": 30},
+        {"gives": "Vest of 50 points, fog pots", "cost": {"ceramic_plate": 2, "tools": 2, "fan_motor": 1}, "money": 220},
+        {"gives": "Vest of 75 points, quiet boots", "cost": {"ceramic_plate": 2, "pulse_emitter": 2, "workshop_drawing": 1}, "money": 420}
+      ]
+    },
+    {
+      "id": "winch_room", "name": "Winch room", "about": "The line gun and all that pulls.",
+      "levels": [
+        {"gives": "The line gun", "cost": {"copper_cable": 6, "wheel_motor": 1, "power_cell": 1}, "money": 130, "numbers": {"Line Length": 25}},
+        {"gives": "A longer line and a faster winch", "cost": {"copper_cable": 10, "wheel_motor": 3, "pump_valve": 2}, "money": 260, "numbers": {"Line Length": 35, "Winch Time": 1.8}},
+        {"gives": "Two lines at once", "cost": {"wheel_motor": 4, "capacitor_bank": 1, "workshop_drawing": 1}, "money": 420, "numbers": {"Lines": 2}}
+      ]
+    },
+    {
+      "id": "radio_room", "name": "Radio room", "about": "What the bay is about to do.",
+      "levels": [
+        {"gives": "Tide and weather forecast", "cost": {"wiring": 6, "camera_glass": 2, "battery": 1}, "money": 80, "numbers": {"Forecast": 1}},
+        // Board 05 leaves this one open. The text is the proposal that stands there.
+        {"gives": "Not decided. Proposal: where heavy machines will patrol", "cost": {"wiring": 8, "pulse_emitter": 2, "camera_glass": 3}, "money": 220, "numbers": {"Heavy Patrols": 1}},
+        {"gives": "Hear where the Gantry is", "cost": {"pulse_emitter": 3, "capacitor_bank": 1, "workshop_drawing": 1}, "money": 380, "numbers": {"Hear Gantry": 1}}
+      ]
+    },
+    {
+      "id": "boathouse", "name": "Boathouse", "about": "The boats that fetch you.", "start": 1,
+      "levels": [
+        {"gives": "Boats come in 45 s", "numbers": {"Boat Wait": 45}},
+        {"gives": "Boats come in 30 s", "cost": {"fan_motor": 2, "pump_valve": 3, "power_cell": 1}, "money": 230, "numbers": {"Boat Wait": 30}},
+        {"gives": "Choose where one boat waits", "cost": {"wheel_motor": 3, "power_cell": 2, "workshop_drawing": 1}, "money": 400, "numbers": {"Waiting Boat": 1}}
+      ]
+    }
+  ],
+
+  // "something new": the first one counts towards the target of something new every two raids.
+  "recipes": [
+    {"makes": "bodkin_round", "count": 24, "workshop": "gun_bench", "cost": {"bolts": 4, "wiring": 1}},
+    {"makes": "scupper_round", "count": 12, "workshop": "gun_bench", "cost": {"bolts": 5, "wiring": 1}},
+    {"makes": "halyard_round", "count": 28, "workshop": "gun_bench", "level": 2, "cost": {"bolts": 8, "copper_cable": 2}},
+    {"makes": "bodkin", "workshop": "gun_bench", "cost": {"bolts": 6, "gun_coil": 1}, "money": 10},
+    {"makes": "scupper", "workshop": "gun_bench", "cost": {"bolts": 8, "shell_plate": 2, "wheel_motor": 1, "gun_coil": 1}, "money": 40, "something new": true},
+    {"makes": "halyard", "workshop": "gun_bench", "level": 2, "cost": {"gun_coil": 3, "camera_glass": 1, "gun_barrels": 1, "power_cell": 1}, "money": 130, "something new": true},
+    {"makes": "sprat", "workshop": "gun_bench", "level": 3, "cost": {"gun_barrels": 1, "gun_coil": 2, "camera_glass": 1}, "money": 220, "something new": true},
+    {"makes": "longshore", "workshop": "gun_bench", "level": 3, "cost": {"gun_barrels": 2, "gun_coil": 4, "camera_glass": 3, "power_cell": 1}, "money": 300, "something new": true},
+    {"makes": "donkey", "workshop": "gun_bench", "level": 3, "cost": {"gun_barrels": 4, "gun_coil": 6, "capacitor_bank": 1}, "money": 420, "something new": true},
+    {"makes": "sprat_round", "count": 32, "workshop": "gun_bench", "level": 3, "cost": {"bolts": 6, "copper_cable": 1}},
+    {"makes": "longshore_round", "count": 12, "workshop": "gun_bench", "level": 3, "cost": {"bolts": 6, "copper_cable": 3}},
+    {"makes": "donkey_round", "count": 80, "workshop": "gun_bench", "level": 3, "cost": {"bolts": 20, "copper_cable": 5}},
+    {"makes": "limpet_charge", "workshop": "gun_bench", "level": 2, "cost": {"rocket_motor": 1, "battery": 1}, "money": 5},
+
+    {"makes": "bandage", "workshop": "net_loft", "count": 2, "cost": {"medicine": 1}},
+    {"makes": "pack", "workshop": "net_loft", "cost": {"tools": 1, "copper_cable": 2}, "money": 20, "something new": true},
+    {"makes": "vest_50", "workshop": "net_loft", "level": 2, "cost": {"ceramic_plate": 2, "tools": 1}, "money": 140, "something new": true},
+    {"makes": "vest_75", "workshop": "net_loft", "level": 3, "cost": {"ceramic_plate": 3, "tools": 2}, "money": 400, "something new": true},
+    {"makes": "quiet_boots", "workshop": "net_loft", "level": 3, "cost": {"wiring": 4, "tools": 1}, "money": 240, "something new": true},
+    {"makes": "line_gun", "workshop": "winch_room", "cost": {"copper_cable": 5, "wheel_motor": 1, "gun_coil": 1}, "money": 90, "something new": true},
+    {"makes": "fog_pot", "workshop": "net_loft", "level": 2, "cost": {"medicine": 1, "battery": 1}},
+    {"makes": "stim", "workshop": "net_loft", "level": 2, "cost": {"medicine": 1}, "money": 5},
+    {"makes": "decoy_bell", "workshop": "winch_room", "cost": {"copper_cable": 2, "battery": 1}},
+
+    {"makes": "halyard_sight_magnified", "workshop": "gun_bench", "level": 2, "drawing": "weapon_drawing", "cost": {"camera_glass": 3, "bolts": 2}, "money": 20},
+    {"makes": "halyard_sight_open", "workshop": "gun_bench", "level": 2, "drawing": "weapon_drawing", "cost": {"camera_glass": 2, "bolts": 2}, "money": 10},
+    {"makes": "halyard_magazine_long", "workshop": "gun_bench", "level": 2, "drawing": "weapon_drawing", "cost": {"shell_plate": 2, "gun_coil": 2}, "money": 20},
+    {"makes": "halyard_magazine_heavy", "workshop": "gun_bench", "level": 2, "drawing": "weapon_drawing", "cost": {"shell_plate": 1, "gun_coil": 2}, "money": 30},
+    {"makes": "scupper_magazine_slug", "workshop": "gun_bench", "level": 2, "drawing": "weapon_drawing", "cost": {"shell_plate": 2, "gun_coil": 3}, "money": 30},
+    {"makes": "scupper_magazine_large", "workshop": "gun_bench", "level": 2, "drawing": "weapon_drawing", "cost": {"shell_plate": 2, "wheel_motor": 1}, "money": 20},
+    {"makes": "bodkin_magazine_long", "workshop": "gun_bench", "level": 2, "drawing": "weapon_drawing", "cost": {"shell_plate": 1, "gun_coil": 1}, "money": 15},
+    {"makes": "bodkin_magazine_breaker", "workshop": "gun_bench", "level": 2, "drawing": "weapon_drawing", "cost": {"ceramic_plate": 1, "gun_coil": 1}, "money": 20},
+
+    {"makes": "halyard_barrel_long", "workshop": "gun_bench", "level": 3, "drawing": "weapon_drawing", "cost": {"gun_barrels": 2, "gun_coil": 1}, "money": 30},
+    {"makes": "halyard_barrel_muffled", "workshop": "gun_bench", "level": 3, "drawing": "weapon_drawing", "cost": {"gun_barrels": 1, "fan_motor": 2}, "money": 30},
+    {"makes": "scupper_barrel_choke", "workshop": "gun_bench", "level": 3, "drawing": "weapon_drawing", "cost": {"gun_barrels": 1, "wheel_motor": 1}, "money": 25},
+    {"makes": "scupper_barrel_short", "workshop": "gun_bench", "level": 3, "drawing": "weapon_drawing", "cost": {"gun_barrels": 1, "bolts": 4}, "money": 25},
+    {"makes": "scupper_stock_heavy", "workshop": "gun_bench", "level": 3, "drawing": "weapon_drawing", "cost": {"shell_plate": 3, "wheel_motor": 1}, "money": 20},
+    {"makes": "scupper_stock_folding", "workshop": "gun_bench", "level": 3, "drawing": "weapon_drawing", "cost": {"wheel_motor": 2, "bolts": 4}, "money": 20},
+    {"makes": "bodkin_barrel_long", "workshop": "gun_bench", "level": 3, "drawing": "weapon_drawing", "cost": {"gun_barrels": 1, "bolts": 2}, "money": 20},
+    {"makes": "bodkin_barrel_muffled", "workshop": "gun_bench", "level": 3, "drawing": "weapon_drawing", "cost": {"gun_barrels": 1, "fan_motor": 1}, "money": 20}
+  ]
+}

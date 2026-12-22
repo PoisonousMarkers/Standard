@@ -130,6 +130,10 @@ SlotBox::SlotBox(vec2 size) {
     m_kg = &label(foot, "", 16.0f, kSoft);
     for (UiLabel* l : {m_count, m_kg}) l->wrap = false;
 }
+void SlotBox::setHigh(float units) {
+    setHeight(px(units));
+    m_kind->setHeight(px(units - 14.0f));
+}
 void SlotBox::applyTheme(const UiTheme& theme) {
     UiButton::applyTheme(theme);
     buttonLook(style);

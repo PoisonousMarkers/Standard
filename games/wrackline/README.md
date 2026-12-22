@@ -142,8 +142,12 @@ under it means it crashed or was stopped from outside.
 | `--panel` | start with the slider panel open |
 | `--reel <folder> [--old] [--side]` | plays the same 21 second run every time and saves every picture of it, sixty for each second of the game; `tools/reel.sh <folder>` makes videos of it with version 3's movement and the new one side by side |
 | `--loot` | the yard with loot in it, see below. `--seed N` decides the cases (1 if left out) |
-| `--loot-shot N` | a staged moment of that for screenshots, 1 to 6 |
-| `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot`: the loot's own run) |
+| `--loot-shot N` | a staged moment of that for screenshots, 1 to 7 |
+| `--storage` | what you own at home and what you take along, see below |
+| `--storage-shot N` | a staged moment of that for screenshots, 1 to 3 |
+| `--home` | High Staithe between raids, see below. `--seed N` decides a new game's stock, contracts and raids |
+| `--home-shot N` | a staged moment of that for screenshots, 1 to 10 |
+| `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot`, `--storage` or `--home`: that part's own run) |
 
 ## Loot, the pack and supply cases (`--loot`)
 
@@ -156,7 +160,7 @@ The movement and shooting test without `--loot` has none of this, and no weight 
 | Open or close the pack | Tab | View |
 | In the pack: take and place a stack | click, drag, or arrows and Enter | stick or D-pad, A |
 | half of it | right click or F | X |
-| to or from the case, or the pouch | E | RB |
+| to or from the case, or else its place on you or the pouch | E | RB |
 | drop it on the ground | G, or drag it off the panels | Y |
 | put back, close | Esc | B |
 | Save the loot, load it | F6, F7 | |
@@ -204,6 +208,52 @@ Every number is in `assets/data/raid.json`, with the defaults in `src/RaidRules.
 A saved raid leaves out what lasts for moments: bullets and rockets in the air, gadgets at work, smoke, and loose pieces
 of wrecks.
 
+## What you own, and what you take along (`--storage`)
+
+Your storage on the left, what you wear and hold in the middle, the pack and the dry pouch on the right. It starts
+with sample things. **Set out to the yard** takes the kit into the loot yard, which stands in for a raid: F10 there
+brings you home with everything, and going down leaves you only what is in the pouch.
+
+| | Keyboard and mouse | Gamepad |
+|---|---|---|
+| Take and place a stack | click, drag, or arrows and Enter | stick or D-pad, A |
+| half of it | right click or F | X |
+| to its place in the kit or the pack, or back | E | RB |
+| put a part on a gun | place it on the gun | the same |
+| take all parts off a gun | R | Y |
+| read on, when what a thing does is longer than its place | Page Down, Page Up | right stick |
+| all, guns, gear, salvage, goods, papers | 1 to 6 | LB for the next |
+| put back, close | Esc | B |
+| start over with sample things | F8 | |
+
+It is saved after every change, in `storage-test.save` in the player's folder. The guns you fire in the yard are
+still the test's own, whatever you packed.
+
+## High Staithe between raids (`--home`)
+
+The storage, three traders, the town's contracts, five workshops, and building with what you learned from drawings.
+**Go out** is a raid nobody plays: the game opens real cases, breaks machines and fills the pack within its limits,
+and two in three come home. Then the traders restock and new contracts come up.
+
+| | Keyboard and mouse | Gamepad |
+|---|---|---|
+| Page to the left, to the right | Q, W, or click | LT, RT |
+| Choose, then how many | arrows, Enter, or click | stick or D-pad, A |
+| One more or less, ten | Left Right, Up Down | the same |
+| The most | F | Y |
+| Next trader | X | X |
+| To "Go out" | G | View |
+| Back, close | Esc | B |
+| Start over; some of everything and 500 chits | F8; F9 | |
+
+It is saved after every change, in `home-test.save` in the player's folder. Prices, stock and contracts are in
+`assets/data/market.json`, workshops and recipes in `assets/data/workshop.json`; both apply while the game runs, and
+a mistake in one leaves the old numbers in place and says where it is.
+
+`wrackline_market_sim` plays many raids with a simple player and prints how often something new comes, how the money
+goes and what is missing. Try numbers with it before you play them: `--seeds N`, `--raids N`,
+`--raider slow|usual|good`, `--data DIR`. It is built with the tests.
+
 ## How it is built
 
 - `Tuning`: every number, described once with the engine's reflection.
@@ -221,6 +271,11 @@ of wrecks.
 - `Sim`: all of that together, without a screen. The tests run it. `SimField`: the same on a raid's ground, and saving it.
 - `Items`, `Pack`, `Loot`: what can be carried, the slots, and the things in the world, without a screen.
   `PackScreen` shows them. `PackScene` adds them to the yard's scene, for `LootScene` (`--loot`) and `RaidScene`.
+  each part of the game at home. `Compare`: two things side by side in numbers. `StorageScreen` shows it,
+  `StorageScene` runs it for `--storage`, and `ItemUi` is the look of a slot on every screen.
+- `TownData`, `Town`: money, traders, contracts, morale, workshops, drawings and building, without a screen. `Town`
+  reaches the storage through `Holdings`. `HomeScreen` shows it and takes other screens as pages, `PretendRaid` is the
+  raid nobody plays, and `HomeScene` runs all of it for `--home`.
 - `YardScene`: devices in, picture and sound out, with `PlayerModel`, `Effects`, `Sounds`, `Hud` and `Menu`.
 
 The dot is honest: a shot looks along the camera first, then flies from the muzzle to that point as a real
@@ -229,5 +284,5 @@ bullet with speed and drop. If something close is in the gun's way, an amber cro
 `tests/Feel.h` plays moves at any frame rate and measures the drawn figure: how far feet glide, what jumps, how deep
 soles sink. `wrackline_tests -tc="feel table" --no-skip` prints it for every move.
 
-`ctest -R wrackline` runs the unit tests; `gameplay: wrackline`, `gameplay: wrackline_raid` and `gameplay: wrackline_loot`
-are the self-tests (need `SD_RENDER_TESTS`).
+`ctest -R wrackline` runs the unit tests; `gameplay: wrackline`, `gameplay: wrackline_raid`, `gameplay: wrackline_loot`,
+`gameplay: wrackline_storage` and `gameplay: wrackline_home` are the self-tests (need `SD_RENDER_TESTS`).

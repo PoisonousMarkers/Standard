@@ -663,3 +663,57 @@ TEST_CASE("storage screen: data read again shows at once") {
     b.frame();
     CHECK(b.says(kFirst) == "Rivets");
 }
+
+TEST_CASE("storage screen: fits inside another screen, with the longest comparison") {
+    for (const vec2 size : {vec2(1920, 1080), vec2(1600, 900), vec2(1280, 720), vec2(1280, 800), vec2(1024, 768), vec2(2560, 1080), vec2(3440, 1440), vec2(5120, 1440)}) {
+        CAPTURE(size.x);
+        CAPTURE(size.y);
+        Bench b; // its own screen stays closed
+        b.size = size;
+        UiNode& tab = b.ui().root().add<UiNode>(); // what is left under the head and over the foot of the home screen
+        tab.layout.absolute = true;
+        tab.setSize(percent(100), percent(100)).setPadding(UiEdges(36.0f, 145.0f, 36.0f, 95.0f));
+        UiNode& body = tab.add<UiNode>();
+        body.setHeight(fill());
+        for (const auto& d : b.data.items) b.home.add(d.id, d.stack);
+        b.home.pack.kit.slots[Pack::kPack] = {"big_pack", 1};
+        b.home.pack.kit.slots[0] = {"halyard", 1, 0, 0, {"halyard_barrel_long", "halyard_sight_open"}, 28};
+        b.home.pack.kit.slots[1] = {"scupper", 1};
+        b.home.fit();
+        StorageScreen inner;
+        inner.build(b.scene, b.home, b.tuning, &body);
+        inner.open();
+        for (int i = 0; i < 4; ++i) {
+            b.ui().update(b.in, b.size, 1.0f / 60.0f);
+            inner.update(b.in, 1.0f / 60.0f);
+            b.in.beginFrame();
+        }
+        const UiRect room = body.screenRect();
+        REQUIRE(room.size.y > 100.0f);
+        int facts = 0, slots = 0;
+        b.walk(body, [&](UiNode& n) {
+            const std::string text = n.text();
+            INFO(n.typeName(), " ", text);
+            const UiRect r = n.screenRect(), seen = n.clipRect();
+            // Nothing is drawn outside, whatever scrolls.
+            if (seen.size.y > 0.0f) {
+                CHECK(seen.pos.y >= room.pos.y - 0.5f);
+                CHECK(seen.max().y <= room.max().y + 0.5f);
+                CHECK(seen.max().x <= room.max().x + 0.5f);
+            }
+            // The facts are all in sight.
+            for (const char* fact : {"Damage", "Reload", "Parts fitted", "Weight"})
+                if (text == fact) {
+                    ++facts;
+                    CHECK(std::abs(r.size.y - seen.size.y) < 1.0f);
+                }
+            if (text.find("Esc") != std::string::npos) CHECK(text.empty()); // the other screen says that
+            slots += std::string(n.typeName()) == "storage_slot";
+        });
+        CHECK(facts == 4);
+        CHECK(slots > 9 + 25 + 2);
+        // The pouch is not pushed out by the pack.
+        const auto low = b.slots().back()->screenRect();
+        CHECK(low.max().y < room.max().y - 40.0f * b.ui().scale());
+    }
+}

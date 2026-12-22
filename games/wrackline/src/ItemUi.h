@@ -36,6 +36,7 @@ struct SlotBox : UiButton {
     explicit SlotBox(vec2 size = kSlot);
     // `out` of them are in the hand. `use` names an empty slot that is for something: "Gun".
     void show(const LootData& data, const Stack& s, int out = 0, const std::string& use = {});
+    void setHigh(float units);
     void applyTheme(const UiTheme& theme) override;
 
 private:
