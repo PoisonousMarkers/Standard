@@ -44,6 +44,9 @@ struct Options {
     int tool = 1;                // --tool N: start holding hands (1), shears (2) or the can (3)
     bool newGame = false;        // --new: ignore the save
     bool noTitle = false;        // --play: skip the title page
+    // What the player's settings have set so far (applySettings). Handed on with a new scene.
+    int qualityInUse = 2;        // sd::Quality::High, the engine's own
+    bool vsyncInUse = true;
 };
 
 struct TreeSlot {
@@ -314,7 +317,6 @@ private:
     MenuPage m_menuPage = MenuPage::None;
     PlayerSettings m_settings, m_savedSettings;
     float m_uiScale = 1.0f;        // m_settings.interfaceScale(), once the slider is let go
-    bool m_vsyncShown = true;
 
     // Selftest.
     float m_testTime = 0.0f;

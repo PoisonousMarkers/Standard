@@ -216,13 +216,14 @@ void OrchardScene::applySettings() {
     audio.setBusVolume(Bus::Voice, s.effects * s.effects); // pages and buttons; updateAudio sets the music
     app().input().setMouseScale(vec2(s.mouseSpeed, s.flipMouse ? -s.mouseSpeed : s.mouseSpeed));
     if (app().window().fullscreen() != s.fullScreen) app().window().setFullscreen(s.fullScreen);
-    if (m_vsyncShown != s.vsync) app().gpu().setVsync(s.vsync);
-    m_vsyncShown = s.vsync;
-    // The quality's own values, keeping what the command line chose (ray tracing, DLSS).
-    RenderSettings& now = app().renderer().settings();
-    const Quality quality = static_cast<Quality>(s.quality);
-    if (now.quality != quality) {
-        RenderSettings next = RenderSettings::forQuality(quality);
+    // These two only when they change: the F1 panel and the command line have a say in them too.
+    if (m_opt.vsyncInUse != s.vsync) app().gpu().setVsync(s.vsync);
+    m_opt.vsyncInUse = s.vsync;
+    if (m_opt.qualityInUse != s.quality) {
+        m_opt.qualityInUse = s.quality;
+        RenderSettings& now = app().renderer().settings();
+        RenderSettings next = RenderSettings::forQuality(static_cast<Quality>(s.quality));
+        next.depthOfField = now.depthOfField;
         next.antiAliasing = now.antiAliasing;
         next.dlssMode = now.dlssMode;
         next.rayTracing = now.rayTracing;
