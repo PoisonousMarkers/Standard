@@ -1,0 +1,1117 @@
+{
+ "watering_can": {
+  "size_m": [
+   0.223,
+   0.424,
+   0.656
+  ],
+  "triangles": 3504,
+  "materials": [
+   "brass",
+   "can_inside",
+   "can_rose_face",
+   "zinc",
+   "zinc_dark"
+  ],
+  "group": "tools",
+  "note": "Galvanised can with a brass rose."
+ },
+ "shears": {
+  "size_m": [
+   0.117,
+   0.022,
+   0.256
+  ],
+  "triangles": 3218,
+  "materials": [
+   "shear_edge",
+   "shear_grip",
+   "shear_iron",
+   "shear_steel"
+  ],
+  "group": "tools",
+  "note": "Hand pruning shears, forged, red painted grips."
+ },
+ "pruning_saw": {
+  "size_m": [
+   0.109,
+   0.029,
+   0.536
+  ],
+  "triangles": 1380,
+  "materials": [
+   "saw_brass",
+   "saw_steel",
+   "saw_wood_y0"
+  ],
+  "group": "tools",
+  "note": "Curved pruning saw, wooden pistol handle."
+ },
+ "spade": {
+  "size_m": [
+   0.202,
+   1.048,
+   0.05
+  ],
+  "triangles": 1464,
+  "materials": [
+   "spade_iron",
+   "spade_steel",
+   "spade_wood_z0"
+  ],
+  "group": "tools",
+  "note": "Spade with a split wooden D grip."
+ },
+ "grafting_knife": {
+  "size_m": [
+   0.046,
+   0.017,
+   0.207
+  ],
+  "triangles": 2160,
+  "materials": [
+   "knife_brass",
+   "knife_edge",
+   "knife_nick",
+   "knife_steel",
+   "knife_wood_y0"
+  ],
+  "group": "tools",
+  "note": "Folding grafting knife, hooked blade, brass bolsters."
+ },
+ "wheelbarrow": {
+  "size_m": [
+   0.77,
+   0.817,
+   1.972
+  ],
+  "triangles": 3740,
+  "materials": [
+   "barrow_iron",
+   "barrow_wood_x0",
+   "barrow_wood_x1",
+   "barrow_wood_y0",
+   "barrow_wood_y1",
+   "barrow_wood_y2",
+   "barrow_wood_z0",
+   "barrow_wood_z1"
+  ],
+  "group": "tools",
+  "note": "Wooden barrow with an iron-tyred wheel."
+ },
+ "bird_net": {
+  "size_m": [
+   1.96,
+   1.514,
+   1.218
+  ],
+  "triangles": 14048,
+  "materials": [
+   "net_cord",
+   "net_stone0",
+   "net_stone1",
+   "net_twine",
+   "net_wood_x0",
+   "net_wood_y0",
+   "net_wood_z0",
+   "net_wood_z1"
+  ],
+  "group": "tools",
+  "note": "Tarred bird netting hung on a pole rack."
+ },
+ "ladder": {
+  "size_m": [
+   1.166,
+   2.45,
+   1.794
+  ],
+  "triangles": 1200,
+  "materials": [
+   "ladder_iron",
+   "ladder_rope",
+   "ladder_wood_x0",
+   "ladder_wood_x1",
+   "ladder_wood_x2",
+   "ladder_wood_z0",
+   "ladder_wood_z1",
+   "ladder_wood_z2"
+  ],
+  "group": "tools",
+  "note": "Three-legged orchard tripod ladder."
+ },
+ "lantern": {
+  "size_m": [
+   0.201,
+   0.388,
+   0.248
+  ],
+  "triangles": 2436,
+  "materials": [
+   "lantern_brass",
+   "lantern_flame",
+   "lantern_glass",
+   "lantern_tin",
+   "lantern_wax"
+  ],
+  "group": "tools",
+  "note": "Hand lantern, door open on the candle."
+ },
+ "fruit_crate": {
+  "size_m": [
+   0.508,
+   0.258,
+   0.348
+  ],
+  "triangles": 2508,
+  "materials": [
+   "crate_nail",
+   "crate_wood_x0",
+   "crate_wood_x1",
+   "crate_wood_x2",
+   "crate_wood_y0",
+   "crate_wood_y1",
+   "crate_wood_z0"
+  ],
+  "group": "props",
+  "note": "Slatted wooden fruit crate, empty."
+ },
+ "fruit_crate_full": {
+  "size_m": [
+   0.508,
+   0.258,
+   0.348
+  ],
+  "triangles": 10188,
+  "materials": [
+   "apple_gold",
+   "apple_green",
+   "apple_red",
+   "apple_stem",
+   "crate_nail",
+   "crate_wood_x0",
+   "crate_wood_x1",
+   "crate_wood_x2",
+   "crate_wood_y0",
+   "crate_wood_y1",
+   "crate_wood_z0"
+  ],
+  "group": "props",
+  "note": "Fruit crate heaped with apples."
+ },
+ "terrace_wall": {
+  "size_m": [
+   3.275,
+   0.99,
+   0.991
+  ],
+  "triangles": 12664,
+  "materials": [
+   "wall_core",
+   "wall_moss",
+   "wall_stone0",
+   "wall_stone1",
+   "wall_stone2",
+   "wall_stone3",
+   "wall_stone4"
+  ],
+  "group": "props",
+  "note": "Dry-stone terrace wall section: rounded field stones, moss along the top."
+ },
+ "fence_gate": {
+  "size_m": [
+   4.733,
+   1.493,
+   0.404
+  ],
+  "triangles": 2384,
+  "materials": [
+   "fence_iron",
+   "fence_stone0",
+   "fence_stone1",
+   "fence_wood_x0",
+   "fence_wood_x1",
+   "fence_wood_x2",
+   "fence_wood_z0",
+   "fence_wood_z1",
+   "fence_wood_z2"
+  ],
+  "group": "props",
+  "note": "Post-and-rail fence section with a five-bar gate."
+ },
+ "keepers_house": {
+  "size_m": [
+   6.67,
+   6.006,
+   5.547
+  ],
+  "triangles": 31100,
+  "materials": [
+   "house_clay",
+   "house_glass",
+   "house_iron",
+   "house_moss",
+   "house_paint_z0",
+   "house_slate0",
+   "house_slate1",
+   "house_stone0",
+   "house_stone1",
+   "house_stone2",
+   "house_timber_x0",
+   "house_timber_z0",
+   "house_under",
+   "house_wall"
+  ],
+  "group": "props",
+  "note": "Keeper's stone cottage: slate roof, chimney, plank door, two shuttered windows."
+ },
+ "bee_wall": {
+  "size_m": [
+   3.427,
+   1.788,
+   0.889
+  ],
+  "triangles": 19438,
+  "materials": [
+   "bee_core",
+   "bee_moss",
+   "bee_slab0",
+   "bee_slab1",
+   "bee_stone0",
+   "bee_stone1",
+   "bee_stone2",
+   "bee_stone3",
+   "skep_board_x0",
+   "skep_dark",
+   "skep_straw"
+  ],
+  "group": "props",
+  "note": "Bee-bole wall: three niches holding coiled straw skeps."
+ },
+ "rail_cart": {
+  "size_m": [
+   1.485,
+   1.524,
+   2.978
+  ],
+  "triangles": 8692,
+  "materials": [
+   "cart_iron",
+   "cart_wood_x0",
+   "cart_wood_x1",
+   "cart_wood_x2",
+   "cart_wood_y0",
+   "cart_wood_y1",
+   "cart_wood_z0",
+   "cart_wood_z1",
+   "rail_ballast",
+   "rail_iron",
+   "rail_sleeper_x0",
+   "rail_sleeper_x1",
+   "rail_sleeper_x2"
+  ],
+  "group": "props",
+  "note": "Hand-pushed narrow-gauge orchard cart on a length of track."
+ },
+ "cider_press": {
+  "size_m": [
+   1.899,
+   2.409,
+   1.725
+  ],
+  "triangles": 6962,
+  "materials": [
+   "press_bucket_z0",
+   "press_iron",
+   "press_juice",
+   "press_oak_x0",
+   "press_oak_x1",
+   "press_oak_y0",
+   "press_oak_y1",
+   "press_oak_z0",
+   "press_oak_z1",
+   "press_pomace",
+   "press_stave_z0",
+   "press_stave_z1",
+   "press_stave_z2"
+  ],
+  "group": "props",
+  "note": "Oak screw press with slatted basket, tray, spout and bucket."
+ },
+ "sluice_gate": {
+  "size_m": [
+   2.128,
+   2.715,
+   2.272
+  ],
+  "triangles": 16044,
+  "materials": [
+   "sluice_core",
+   "sluice_foam",
+   "sluice_gauge_z0",
+   "sluice_iron",
+   "sluice_moss",
+   "sluice_oak_x0",
+   "sluice_oak_x1",
+   "sluice_oak_z0",
+   "sluice_oak_z1",
+   "sluice_oak_z2",
+   "sluice_stone0",
+   "sluice_stone1",
+   "sluice_stone2",
+   "sluice_stone3",
+   "sluice_water"
+  ],
+  "group": "props",
+  "note": "Timber sluice gate in a stone channel, rack lift with hand wheel."
+ },
+ "grove_gate": {
+  "size_m": [
+   4.08,
+   3.34,
+   0.88
+  ],
+  "triangles": 14288,
+  "materials": [
+   "grove_gilt",
+   "grove_iron",
+   "grove_stone0",
+   "grove_stone1"
+  ],
+  "group": "props",
+  "note": "Old Grove gate: wrought iron between ashlar pillars, exactly mirrored."
+ },
+ "mabry_grave": {
+  "size_m": [
+   1.511,
+   1.052,
+   1.184
+  ],
+  "triangles": 7422,
+  "materials": [
+   "grave_cut",
+   "grave_grass0",
+   "grave_grass1",
+   "grave_heart",
+   "grave_jar",
+   "grave_moss",
+   "grave_petal",
+   "grave_rock0",
+   "grave_rock1",
+   "grave_stone0"
+  ],
+  "group": "props",
+  "note": "Mabry Holm's headstone in the Old Grove: hand-cut, leaning, mossed, a jar of wildflowers."
+ },
+ "hare": {
+  "size_m": [
+   0.228,
+   0.544,
+   0.56
+  ],
+  "triangles": 14450,
+  "materials": [
+   "hare_ear_in",
+   "hare_ear_out",
+   "hare_eye",
+   "hare_fur",
+   "hare_nose"
+  ],
+  "group": "animals",
+  "note": "Brown hare, alert sit. ~0.5 m to ear tips."
+ },
+ "deer_reveal": {
+  "size_m": [
+   0.358,
+   0.953,
+   1.369
+  ],
+  "triangles": 21218,
+  "materials": [
+   "deer_ear_in",
+   "deer_ear_out",
+   "deer_eye",
+   "deer_fur",
+   "deer_hoof",
+   "deer_seam_m",
+   "mech_amber",
+   "mech_fibre",
+   "mech_resin"
+  ],
+  "group": "animals",
+  "note": "Reveal: the right foreleg bends backwards at the knee on a clean pale ball joint, the cannon angled forward to the hoof; paint gone from the haunch, neck, cheek and round the knee."
+ },
+ "rook_reveal": {
+  "size_m": [
+   0.153,
+   0.337,
+   0.492
+  ],
+  "triangles": 11867,
+  "materials": [
+   "mech_cavity",
+   "mech_copper",
+   "mech_fibre",
+   "mech_resin",
+   "rook_beak",
+   "rook_eye",
+   "rook_leg",
+   "rook_plume",
+   "rook_seam_m",
+   "rook_wing"
+  ],
+  "group": "animals",
+  "note": "Reveal: a hatch stands open in its back on copper wiring (the only copper in an animal); paint gone from cheek, wing and thigh."
+ },
+ "deer": {
+  "size_m": [
+   0.358,
+   0.953,
+   1.369
+  ],
+  "triangles": 18576,
+  "materials": [
+   "deer_ear_in",
+   "deer_ear_out",
+   "deer_eye",
+   "deer_fur",
+   "deer_hoof"
+  ],
+  "group": "animals",
+  "note": "Fallow-type doe, plain warm brown, grazing with her head in the grass and the near foreleg a step forward. ~0.9 m at the withers."
+ },
+ "fox_reveal": {
+  "size_m": [
+   0.232,
+   0.65,
+   1.291
+  ],
+  "triangles": 20184,
+  "materials": [
+   "fox_ear_in",
+   "fox_ear_out",
+   "fox_eye",
+   "fox_fur",
+   "fox_seam_m",
+   "mech_amber",
+   "mech_cavity",
+   "mech_fibre",
+   "mech_resin"
+  ],
+  "group": "animals",
+  "note": "Reveal: half the face and the brush are bare faceted geometry; flank open on fibre and amber resin."
+ },
+ "songbird": {
+  "size_m": [
+   0.065,
+   0.116,
+   0.179
+  ],
+  "triangles": 4889,
+  "materials": [
+   "songbird_beak",
+   "songbird_eye",
+   "songbird_leg",
+   "songbird_plume",
+   "songbird_wing"
+  ],
+  "group": "animals",
+  "note": "Robin-type songbird for the windbreak, 14 cm."
+ },
+ "hare_tell": {
+  "size_m": [
+   0.228,
+   0.544,
+   0.56
+  ],
+  "triangles": 14902,
+  "materials": [
+   "hare_ear_in",
+   "hare_ear_out",
+   "hare_eye",
+   "hare_fur",
+   "hare_nose",
+   "hare_seam_m"
+  ],
+  "group": "animals",
+  "note": "Subtle: ticking is an exact mirror, hairline seam round the neck, one toe's paint thins to clean geometry."
+ },
+ "rook": {
+  "size_m": [
+   0.153,
+   0.337,
+   0.492
+  ],
+  "triangles": 9267,
+  "materials": [
+   "rook_beak",
+   "rook_eye",
+   "rook_leg",
+   "rook_plume",
+   "rook_wing"
+  ],
+  "group": "animals",
+  "note": "Rook: glossy black, bare pale face. ~0.45 m beak to tail."
+ },
+ "deer_tell": {
+  "size_m": [
+   0.358,
+   0.953,
+   1.369
+  ],
+  "triangles": 19028,
+  "materials": [
+   "deer_ear_in",
+   "deer_ear_out",
+   "deer_eye",
+   "deer_fur",
+   "deer_hoof",
+   "deer_seam_m"
+  ],
+  "group": "animals",
+  "note": "Subtle: faint summer spots along the back in a perfect, mirrored lattice; a hairline seam round the right gaskin; paint thinning on the point of the hock."
+ },
+ "fox": {
+  "size_m": [
+   0.222,
+   0.65,
+   1.291
+  ],
+  "triangles": 18514,
+  "materials": [
+   "fox_ear_in",
+   "fox_ear_out",
+   "fox_eye",
+   "fox_fur"
+  ],
+  "group": "animals",
+  "note": "Red fox, standing: lean, deep-chested, tucked waist. ~1.25 m nose to brush tip."
+ },
+ "fox_tell": {
+  "size_m": [
+   0.222,
+   0.65,
+   1.291
+  ],
+  "triangles": 18966,
+  "materials": [
+   "fox_ear_in",
+   "fox_ear_out",
+   "fox_eye",
+   "fox_fur",
+   "fox_seam_m"
+  ],
+  "group": "animals",
+  "note": "Subtle: seam where the brush joins, the brush tip's paint thins."
+ },
+ "hare_reveal": {
+  "size_m": [
+   0.234,
+   0.544,
+   0.56
+  ],
+  "triangles": 16610,
+  "materials": [
+   "hare_ear_in",
+   "hare_ear_out",
+   "hare_eye",
+   "hare_fur",
+   "hare_nose",
+   "hare_seam_m",
+   "mech_amber",
+   "mech_cavity",
+   "mech_fibre",
+   "mech_resin"
+  ],
+  "group": "animals",
+  "note": "Reveal: paint flaked from haunch, ear and cheek over faceted pale geometry; flank open on pale fibre and amber resin."
+ },
+ "rook_tell": {
+  "size_m": [
+   0.153,
+   0.337,
+   0.492
+  ],
+  "triangles": 9719,
+  "materials": [
+   "rook_beak",
+   "rook_eye",
+   "rook_leg",
+   "rook_plume",
+   "rook_seam_m",
+   "rook_wing"
+  ],
+  "group": "animals",
+  "note": "Subtle: hairline seam round the neck, paint thinning on the crown and a tail tip."
+ },
+ "songbird_tell": {
+  "size_m": [
+   0.065,
+   0.116,
+   0.179
+  ],
+  "triangles": 5341,
+  "materials": [
+   "songbird_beak",
+   "songbird_eye",
+   "songbird_leg",
+   "songbird_plume",
+   "songbird_seam_m",
+   "songbird_wing"
+  ],
+  "group": "animals",
+  "note": "Subtle: neck seam, tail tip and crown thinning to clean geometry."
+ },
+ "bees": {
+  "size_m": [
+   0.196,
+   0.158,
+   0.134
+  ],
+  "triangles": 3976,
+  "materials": [
+   "bee_amber",
+   "bee_dark",
+   "bee_eye",
+   "bee_fuzz",
+   "bee_wing"
+  ],
+  "group": "animals",
+  "note": "Seven honeybees in a loose cluster (drawn ~1.9x life). Origin 0.2 m below the cluster."
+ },
+ "bees_frozen": {
+  "size_m": [
+   0.173,
+   0.183,
+   0.027
+  ],
+  "triangles": 2992,
+  "materials": [
+   "bee_amber",
+   "bee_clean",
+   "bee_clean_wing",
+   "bee_dark",
+   "bee_eye",
+   "bee_fuzz",
+   "bee_wing"
+  ],
+  "group": "animals",
+  "note": "Reveal: the bees hang dead still on a hexagon, all facing one way, wings level; three are bare clean geometry."
+ },
+ "burr": {
+  "size_m": [
+   0.646,
+   0.918,
+   1.016
+  ],
+  "triangles": 21958,
+  "materials": [
+   "burr_ear",
+   "burr_eye",
+   "burr_fur",
+   "burr_nose"
+  ],
+  "group": "animals",
+  "note": "Burr: old grey shaggy wolfhound-lurcher, sitting, head turned. The one real animal: loose strokes, asymmetric, no variants."
+ },
+ "burr_stand": {
+  "size_m": [
+   0.346,
+   0.965,
+   1.183
+  ],
+  "triangles": 23368,
+  "materials": [
+   "burr_ear",
+   "burr_eye",
+   "burr_fur",
+   "burr_nose"
+  ],
+  "group": "animals",
+  "note": "Burr standing on all four, relaxed, head up looking ahead, tail low with a slight curl. Same coat and head as `burr`; the base mesh for burr_rigged (rig_burr.py)."
+ },
+ "burr_lie": {
+  "size_m": [
+   0.618,
+   0.428,
+   1.19
+  ],
+  "triangles": 22483,
+  "materials": [
+   "burr_ear",
+   "burr_eye",
+   "burr_fur",
+   "burr_nose"
+  ],
+  "group": "animals",
+  "note": "Burr lying down, sphinx-like with his hips rolled a little to his right, head resting on his forepaws, tail laid round to his left."
+ },
+ "burr_rigged": {
+  "size_m": [
+   0.346,
+   0.965,
+   1.183
+  ],
+  "triangles": 23368,
+  "materials": [
+   "burr_ear",
+   "burr_eye",
+   "burr_fur",
+   "burr_nose"
+  ],
+  "group": "animals",
+  "note": "Burr, rigged (26 joints, 4 weights). Clips at 30 fps: walk 1.0 s (0.65 m/s), trot 0.6 s (1.55 m/s), sit 1.0 s, lie 1.5 s, idle 2.0 s.",
+  "clips": {
+   "walk": [
+    1.0,
+    true,
+    0.65
+   ],
+   "trot": [
+    0.6,
+    true,
+    1.55
+   ],
+   "sit": [
+    1.0,
+    false,
+    0
+   ],
+   "lie": [
+    1.5,
+    false,
+    0
+   ],
+   "idle": [
+    2.0,
+    true,
+    0
+   ]
+  }
+ },
+ "apple_tree_spring": {
+  "size_m": [
+   4.584,
+   4.449,
+   4.662
+  ],
+  "triangles": 82500,
+  "materials": [
+   "apple_spring_leaf",
+   "bark",
+   "blossom_eye",
+   "blossom_pink",
+   "blossom_white"
+  ],
+  "group": "trees",
+  "note": "Apple tree in blossom, ~4.5 m."
+ },
+ "leaf_cluster_summer": {
+  "size_m": [
+   0.702,
+   0.875,
+   0.837
+  ],
+  "triangles": 836,
+  "materials": [
+   "cluster_summer_leaf",
+   "twig_bark"
+  ],
+  "group": "trees",
+  "note": "Game piece: leaf cluster."
+ },
+ "crooked_seedling": {
+  "size_m": [
+   0.262,
+   0.454,
+   0.2
+  ],
+  "triangles": 590,
+  "materials": [
+   "pebble",
+   "seedling_bark",
+   "seedling_leaf",
+   "soil_real"
+  ],
+  "group": "trees",
+  "note": "The only real plant: crooked, nibbled and spotted, loose strokes."
+ },
+ "apple_tree_summer": {
+  "size_m": [
+   4.141,
+   4.449,
+   4.383
+  ],
+  "triangles": 71412,
+  "materials": [
+   "apple_blush",
+   "apple_red",
+   "apple_stem",
+   "apple_summer_leaf",
+   "bark"
+  ],
+  "group": "trees",
+  "note": "Apple tree fruiting, summer."
+ },
+ "leaf_cluster_spring": {
+  "size_m": [
+   0.926,
+   0.875,
+   0.902
+  ],
+  "triangles": 2726,
+  "materials": [
+   "blossom_eye",
+   "blossom_pink",
+   "blossom_white",
+   "cluster_spring_leaf",
+   "twig_bark"
+  ],
+  "group": "trees",
+  "note": "Game piece: leaf cluster with blossom."
+ },
+ "apple_tree_autumn": {
+  "size_m": [
+   4.104,
+   4.449,
+   4.105
+  ],
+  "triangles": 53412,
+  "materials": [
+   "apple_autumn_leaf",
+   "apple_blush",
+   "apple_red",
+   "apple_stem",
+   "bark"
+  ],
+  "group": "trees",
+  "note": "Autumn colour and windfalls."
+ },
+ "apple_tree_winter": {
+  "size_m": [
+   3.182,
+   3.885,
+   3.326
+  ],
+  "triangles": 19824,
+  "materials": [
+   "bark",
+   "snow"
+  ],
+  "group": "trees",
+  "note": "Bare winter tree with snow."
+ },
+ "apple_tree_tell": {
+  "size_m": [
+   4.141,
+   4.449,
+   4.383
+  ],
+  "triangles": 73300,
+  "materials": [
+   "apple_blush",
+   "apple_red",
+   "apple_stem",
+   "apple_summer_tell_leaf",
+   "bark",
+   "bark_limb",
+   "tell_fibre",
+   "tell_resin",
+   "tell_seam"
+  ],
+  "group": "trees",
+  "note": "Hint: a snapped limb shows pale fibre and amber resin; a too-straight bark seam."
+ },
+ "old_grove_apple": {
+  "size_m": [
+   9.544,
+   7.975,
+   8.009
+  ],
+  "triangles": 104230,
+  "materials": [
+   "apple_spring_old_leaf",
+   "bark",
+   "blossom_eye",
+   "blossom_pink",
+   "blossom_white"
+  ],
+  "group": "trees",
+  "note": "The Old Grove apple: enormous, old, and too perfect (symmetric)."
+ },
+ "sapling": {
+  "size_m": [
+   1.019,
+   1.804,
+   0.879
+  ],
+  "triangles": 6562,
+  "materials": [
+   "sapling_bark",
+   "sapling_leaf",
+   "soil",
+   "stake",
+   "tie"
+  ],
+  "group": "trees",
+  "note": "Young staked apple whip in a soil ring."
+ },
+ "pear_tree": {
+  "size_m": [
+   1.878,
+   5.062,
+   2.013
+  ],
+  "triangles": 71392,
+  "materials": [
+   "apple_stem",
+   "pear_bark",
+   "pear_fruit",
+   "pear_leaf"
+  ],
+  "group": "trees",
+  "note": "Upright pear tree with fruit."
+ },
+ "apple_trunk": {
+  "size_m": [
+   2.499,
+   2.845,
+   1.912
+  ],
+  "triangles": 4980,
+  "materials": [
+   "bark"
+  ],
+  "group": "trees",
+  "note": "Game piece: trunk + first two branch orders."
+ },
+ "leaf_cluster_autumn": {
+  "size_m": [
+   0.702,
+   0.875,
+   0.837
+  ],
+  "triangles": 836,
+  "materials": [
+   "cluster_autumn_leaf",
+   "twig_bark"
+  ],
+  "group": "trees",
+  "note": "Game piece: leaf cluster."
+ },
+ "apple": {
+  "size_m": [
+   0.08,
+   0.065,
+   0.08
+  ],
+  "triangles": 1824,
+  "materials": [
+   "apple_red",
+   "apple_stem",
+   "fruit_leaf"
+  ],
+  "group": "trees",
+  "note": "Game piece: one apple with stem and leaf."
+ },
+ "pear": {
+  "size_m": [
+   0.079,
+   0.105,
+   0.079
+  ],
+  "triangles": 2080,
+  "materials": [
+   "apple_stem",
+   "fruit_leaf",
+   "pear_fruit"
+  ],
+  "group": "trees",
+  "note": "Game piece: one pear with stem and leaf."
+ },
+ "blossom": {
+  "size_m": [
+   0.176,
+   0.013,
+   0.179
+  ],
+  "triangles": 45,
+  "materials": [
+   "blossom_eye",
+   "blossom_pink",
+   "blossom_white"
+  ],
+  "group": "trees",
+  "note": "Game piece: one five-petal blossom, 0.18 m across (stylised, sized to match the leaf cards)."
+ },
+ "blossom_spray": {
+  "size_m": [
+   0.263,
+   0.075,
+   0.3
+  ],
+  "triangles": 225,
+  "materials": [
+   "blossom_eye",
+   "blossom_pink",
+   "blossom_white"
+  ],
+  "group": "trees",
+  "note": "Game piece: a spray of five blossoms, for branch tips in spring."
+ },
+ "glove_can": {
+  "size_m": [
+   0.115,
+   0.124,
+   0.222
+  ],
+  "triangles": 6220,
+  "materials": [
+   "glove_cloth",
+   "glove_cuff",
+   "glove_leather",
+   "glove_seam"
+  ],
+  "group": "hands",
+  "note": "First-person right glove closed round a handle (watering can). Wrist at origin, fingers toward -Z; handle axis runs up (+Y) through (-0.032, 0, -0.100).",
+  "grip": {
+   "point": [
+    -0.032,
+    0.0,
+    -0.1
+   ],
+   "axis": [
+    0,
+    1,
+    0
+   ]
+  }
+ },
+ "glove_shears": {
+  "size_m": [
+   0.108,
+   0.122,
+   0.229
+  ],
+  "triangles": 5772,
+  "materials": [
+   "glove_cloth",
+   "glove_cuff",
+   "glove_leather",
+   "glove_seam"
+  ],
+  "group": "hands",
+  "note": "First-person right glove for the shears: fingers round the lower handle, thumb along the upper. Wrist at origin, fingers toward -Z.",
+  "grip": {
+   "point": [
+    -0.032,
+    0.0,
+    -0.1
+   ],
+   "axis": [
+    0,
+    1,
+    0
+   ]
+  }
+ }
+}
