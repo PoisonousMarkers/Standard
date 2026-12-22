@@ -149,7 +149,7 @@ struct GunBench::Impl {
             if (actions.has && !actions.has(g, "")) continue;
             UiButton& tab = button(head, weaponName(g), 24.0f);
             tab.setPadding(UiEdges(26.0f, 10.0f));
-            if (g == gun) tab.style.normal.background = vec4(vec3(kCream), 0.16f), tab.style.normal.border = vec4(vec3(kCream), 0.75f);
+            if (g == gun) ceramicLook(tab.style);
             clickable(tab, "gun/" + std::to_string(g), [this, g] {
                 lookAt(g);
                 rebuild();
@@ -173,8 +173,8 @@ struct GunBench::Impl {
             b.focusRing = false;
             b.setWidth(px(330.0f)).setPadding(UiEdges(16.0f, 9.0f)).setGap(0.0f).setAlign(UiAlign::Center).setJustify(UiJustify::Center);
             if (!allowed(s)) b.opacity = 0.45f;
-            if (s == slot) b.style.normal.background = vec4(vec3(kCream), 0.16f), b.style.normal.border = vec4(vec3(kCream), 0.75f);
-            label(b, heading(s), 22.0f, s == slot ? kCream : kSoft, true);
+            if (s == slot) ceramicLook(b.style);
+            label(b, heading(s), 22.0f, s == slot ? kInk : kSoft, true);
             clickable(b, std::string("slot/") + slotName(s), [this, s] {
                 slot = s;
                 message.clear();
@@ -269,7 +269,7 @@ void GunBench::build(Scene& scene, GunBenchActions actions, std::shared_ptr<cons
     m->panel = &panel;
     panel.setWidth(percent(96)).setPadding(UiEdges(28.0f, 22.0f)).setGap(12.0f);
     panel.layout.maxSize.x = kPageWidth;
-    flat(panel, vec4(vec3(kPanel), 0.94f), 10.0f);
+    panelLook(panel);
     page.setVisible(false);
 
     // Over the game, out of the way of the dot.
