@@ -140,6 +140,35 @@ TEST_CASE("text measuring scales with size; wrapping and line breaks") {
     CHECK(minX > centred.size.x * 0.3f);
 }
 
+TEST_CASE("text layouts are kept apart by everything that shapes them") {
+    const std::string text = "Repeated <b>every</b> frame";
+    const TextLayout plain = layoutText(text, fmt());
+    const TextLayout again = layoutText(text, fmt());
+    REQUIRE(again.glyphs.size() == plain.glyphs.size());
+    CHECK(again.size == plain.size);
+    CHECK(again.glyphs.back().pos == plain.glyphs.back().pos);
+    CHECK(measureText(text, fmt()) == plain.size);
+
+    CHECK(layoutText(text, fmt(40.0f)).size.x > plain.size.x * 1.5f);
+    CHECK(layoutText(text, fmt(), plain.size.x * 0.6f).lines.size() == 2);
+    TextFormat f = fmt();
+    f.color = vec4(1.0f, 0.0f, 0.0f, 1.0f);
+    CHECK(layoutText(text, f).glyphs[0].color == f.color);
+    f.rich = false;
+    CHECK(layoutText(text, f).glyphs.size() > plain.glyphs.size()); // the tags are drawn
+    // A font made anew, whatever its address, doesn't get glyphs of the old one's atlas.
+    for (int i = 0; i < 3; ++i) {
+        TextFormat own;
+        own.font = Font::fromFile(SD_TEST_DATA_DIR "/../../sandbox/assets/fonts/Inter-Regular.ttf");
+        const TextLayout l = layoutText("abc", own);
+        CHECK(l.glyphs[0].font == own.font.get());
+        CHECK(own.font->glyphCount() == 3);
+    }
+    // More texts than are kept.
+    for (int i = 0; i < 2000; ++i) measureText(std::to_string(i), fmt());
+    CHECK(layoutText(text, fmt()).size == plain.size);
+}
+
 TEST_CASE("rich text: color, bold, size, escapes and malformed tags") {
     TextFormat f = fmt(20);
     f.color = vec4(1.0f);

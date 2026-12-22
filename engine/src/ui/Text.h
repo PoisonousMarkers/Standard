@@ -69,10 +69,11 @@ struct TextLayout {
 /// by characters); '\n' always breaks. size is the widest line by the total line height,
 /// and lines are aligned within that width (place the block in a wider box yourself).
 /// An empty text has size (0, one line height).
+///
+/// Widgets ask for the same text several times a frame, every frame, so recent layouts are
+/// kept (per thread). measureText only looks one up; prefer it when the size is all you need.
 TextLayout layoutText(std::string_view text, const TextFormat& format, float maxWidth = 0.0f);
-inline vec2 measureText(std::string_view text, const TextFormat& format, float maxWidth = 0.0f) {
-    return layoutText(text, format, maxWidth).size;
-}
+vec2 measureText(std::string_view text, const TextFormat& format, float maxWidth = 0.0f);
 
 /// Parses "#rgb", "#rrggbb" or "#rrggbbaa" (the '#' is optional). False if malformed.
 bool parseHexColor(std::string_view hex, vec4& out);

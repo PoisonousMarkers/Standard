@@ -2,6 +2,7 @@
 #include "assets/Assets.h"
 #include "core/Log.h"
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 
 #if defined(__GNUC__)
@@ -126,6 +127,8 @@ Ref<Font> Font::fromMemory(std::vector<u8> bytes, std::string name) {
 }
 
 Font::Font(std::vector<u8> bytes, std::string name) : m_bytes(std::move(bytes)), m_name(std::move(name)) {
+    static std::atomic<u64> nextId{1};
+    m_id = nextId++;
     m_info = new stbtt_fontinfo{};
     if (m_bytes.empty()) return;
     const int offset = stbtt_GetFontOffsetForIndex(m_bytes.data(), 0);
@@ -150,8 +153,12 @@ float Font::advance(u32 codepoint, float size) { return glyph(codepoint).advance
 
 float Font::kerning(u32 left, u32 right, float size) {
     if (!m_valid) return 0.0f;
-    const int a = glyph(left).index, b = glyph(right).index;
-    return static_cast<float>(stbtt_GetGlyphKernAdvance(&info(m_info), a, b)) * m_unitsToEm * size;
+    const auto [it, added] = m_kerning.try_emplace((static_cast<u64>(left) << 32) | right, 0.0f);
+    if (added) {
+        const int a = glyph(left).index, b = glyph(right).index;
+        it->second = static_cast<float>(stbtt_GetGlyphKernAdvance(&info(m_info), a, b)) * m_unitsToEm;
+    }
+    return it->second * size;
 }
 
 bool Font::place(int w, int h, int& x, int& y) {

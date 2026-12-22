@@ -47,7 +47,7 @@ vec2 UiLabel::measureContent(UiContext& ctx, float maxWidth) {
     f.rich = rich;
     f.align = align;
     const bool limit = wrap && std::isfinite(maxWidth) && maxWidth > 0.0f;
-    return layoutText(m_text, f, limit ? maxWidth : 0.0f).size;
+    return measureText(m_text, f, limit ? maxWidth : 0.0f);
 }
 
 void UiLabel::draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) {
@@ -119,7 +119,7 @@ void UiButton::applyTheme(const UiTheme& theme) { style = theme.button; }
 
 vec2 UiButton::measureContent(UiContext& ctx, float maxWidth) {
     (void)maxWidth;
-    return layoutText(m_text, textFormat(ctx)).size;
+    return measureText(m_text, textFormat(ctx));
 }
 
 void UiButton::draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) {
@@ -169,7 +169,7 @@ void UiToggle::update(UiContext& ctx, float dt) {
 
 vec2 UiToggle::measureContent(UiContext& ctx, float maxWidth) {
     (void)maxWidth;
-    const vec2 t = m_text.empty() ? vec2(0.0f) : layoutText(m_text, textFormat(ctx)).size;
+    const vec2 t = m_text.empty() ? vec2(0.0f) : measureText(m_text, textFormat(ctx));
     return {t.x + (t.x > 0.0f ? 24.0f : 0.0f) + kTrack.x, std::max(t.y, kTrack.y)};
 }
 
@@ -495,8 +495,8 @@ const std::string& UiDropdown::text() const {
 vec2 UiDropdown::measureContent(UiContext& ctx, float maxWidth) {
     (void)maxWidth;
     vec2 size(0.0f);
-    for (const std::string& o : options) size = glm::max(size, layoutText(o, textFormat(ctx)).size);
-    if (options.empty()) size.y = layoutText(" ", textFormat(ctx)).size.y;
+    for (const std::string& o : options) size = glm::max(size, measureText(o, textFormat(ctx)));
+    if (options.empty()) size.y = measureText(" ", textFormat(ctx)).y;
     return {size.x + 44.0f, size.y};
 }
 
