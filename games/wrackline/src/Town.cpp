@@ -1,0 +1,430 @@
+#include "Town.h"
+#include <algorithm>
+#include <cmath>
+#include <nlohmann/json.hpp>
+#include <stdexcept>
+#include <utility>
+
+namespace wl {
+
+namespace {
+constexpr i64 kRichest = 1'000'000'000;
+constexpr double kHair = 1.0e-6; // 0.7 of 10 is a little under 7 in floats
+const std::string kNothing;
+
+int find(const std::map<std::string, std::map<std::string, int>>& all, const std::string& trader, const std::string& item) {
+    const auto t = all.find(trader);
+    if (t == all.end()) return 0;
+    const auto i = t->second.find(item);
+    return i == t->second.end() ? 0 : i->second;
+}
+} // namespace
+
+// --- The storage -------------------------------------------------------------------------------
+
+bool HomeHoldings::swap(const Bill& out, int times, const std::string& item, int count, bool really) {
+    const Store before = m_home.storage;
+    bool ok = true;
+    for (const Amount& a : out) ok = ok && m_home.take(a.item, a.count * times);
+    ok = ok && m_home.room(item, count) >= count && m_home.add(item, count) == count;
+    if (!ok || !really) m_home.storage = before;
+    return ok;
+}
+
+void HomeHoldings::giveBack(const std::string& item, int count) {
+    const ItemDef* d = m_home.data().find(item);
+    for (; d && count > 0; count -= d->stack) {
+        Stack s;
+        s.item = item;
+        s.count = std::min(count, d->stack);
+        m_home.giveBack(std::move(s));
+    }
+}
+
+// --- Beginning, and coming home ----------------------------------------------------------------
+
+void Town::start(u64 seed) {
+    m_seed = seed;
+    m_raids = m_morale = m_contractsDone = 0;
+    m_money = m_data.rules.startMoney;
+    m_stock.clear();
+    m_sold.clear();
+    m_contracts.clear();
+    m_done.clear();
+    m_levels.clear();
+    m_learned.clear();
+    m_built.clear();
+    news.clear();
+    for (const Workshop& w : m_data.workshops) m_levels[w.id] = w.start;
+    restock();
+    openContracts();
+}
+
+void Town::fit() {
+    for (auto* counts : {&m_stock, &m_sold}) {
+        std::erase_if(*counts, [&](const auto& t) { return !m_data.trader(t.first); });
+        for (auto& [trader, of] : *counts) std::erase_if(of, [&](const auto& i) { return !m_items.find(i.first) || i.second <= 0; });
+    }
+    for (auto& [trader, of] : m_stock) {
+        const Trader& t = *m_data.trader(trader);
+        std::erase_if(of, [&](const auto& i) { return std::none_of(t.sells.begin(), t.sells.end(), [&](const Offer& o) { return o.item == i.first; }); });
+    }
+    std::erase_if(m_levels, [&](const auto& l) { return !m_data.workshop(l.first); });
+    for (const Workshop& w : m_data.workshops) {
+        int& level = m_levels.try_emplace(w.id, w.start).first->second;
+        level = std::clamp(level, w.start, static_cast<int>(w.levels.size()));
+    }
+    for (auto* ids : {&m_learned, &m_built}) std::erase_if(*ids, [&](const std::string& id) { return !m_data.recipe(id); });
+    std::erase_if(m_done, [&](const std::string& id) { return !m_data.contract(id); });
+    if (std::erase_if(m_contracts, [&](const std::string& id) { return !m_data.contract(id) || m_done.count(id); }) > 0) openContracts();
+}
+
+void Town::raidOver() {
+    ++m_raids;
+    for (auto& [trader, of] : m_sold) {
+        for (auto& [item, n] : of) {
+            const ItemDef* d = m_items.find(item);
+            n -= static_cast<int>(std::ceil(m_data.rules.forgetPerRaid * (d ? d->stack : 1) - kHair));
+        }
+        std::erase_if(of, [](const auto& i) { return i.second <= 0; });
+    }
+    restock();
+    openContracts();
+}
+
+void Town::restock() {
+    m_stock.clear();
+    for (const Trader& t : m_data.traders)
+        for (const Offer& o : t.sells) {
+            // A stream for each, so a new entry in the file doesn't change all the others.
+            Dice dice(m_seed, "stock " + std::to_string(m_raids) + " " + t.id + " " + o.item);
+            const bool there = dice.share() < o.chance;
+            const int n = dice.between(o.least, o.most);
+            if (there && n > 0 && met(o.needs)) m_stock[t.id][o.item] = n;
+        }
+}
+
+void Town::openContracts() {
+    const size_t most = static_cast<size_t>(m_data.rules.contractsOpen);
+    Dice dice(m_seed, "contracts " + std::to_string(m_raids));
+    while (m_contracts.size() < most) {
+        std::vector<const Contract*> could;
+        for (const Contract& c : m_data.contracts)
+            if (!m_done.count(c.id) && met(c.needs) && std::find(m_contracts.begin(), m_contracts.end(), c.id) == m_contracts.end()) could.push_back(&c);
+        if (could.empty()) return;
+        m_contracts.push_back(could[static_cast<size_t>(dice.between(0, static_cast<int>(could.size()) - 1))]->id);
+    }
+}
+
+Can Town::met(const Needs& n) const {
+    for (const auto& [id, want] : n.workshops)
+        if (level(id) < want) {
+            const Workshop* w = m_data.workshop(id);
+            return {"Needs " + (w ? w->name : id) + " level " + std::to_string(want)};
+        }
+    if (m_morale < n.morale) {
+        std::string name = std::to_string(n.morale);
+        for (const MoraleStep& s : m_data.morale)
+            if (s.at == n.morale) name = "\"" + s.name + "\"";
+        return {"Needs town morale " + name};
+    }
+    if (m_raids < n.raids) return {"Comes after " + std::to_string(n.raids) + (n.raids == 1 ? " raid" : " raids")};
+    return {};
+}
+
+// --- Money and trade ---------------------------------------------------------------------------
+
+void Town::earn(i64 amount) { m_money = std::clamp<i64>(m_money + std::clamp<i64>(amount, -kRichest, kRichest), 0, kRichest); }
+
+std::string Town::coins(i64 amount) const { return std::to_string(amount) + " " + (amount == 1 ? m_data.rules.coin : m_data.rules.coins); }
+
+int Town::stock(const std::string& trader, const std::string& item) const { return find(m_stock, trader, item); }
+
+int Town::askPrice(const std::string& trader, const std::string& item) const {
+    const Trader* t = m_data.trader(trader);
+    if (!t) return 0;
+    for (const Offer& o : t->sells)
+        if (o.item == item) return o.price > 0 ? o.price : std::max(static_cast<int>(std::ceil(static_cast<double>(m_data.worthOf(item)) * m_data.rules.ask - kHair)), 1);
+    return 0;
+}
+
+int Town::payFor(const std::string& item, int soldBefore) const {
+    const ItemDef* d = m_items.find(item);
+    const MarketRules& r = m_data.rules;
+    double share = r.pay;
+    if (r.pricesFall && d) share *= std::max(1.0 - static_cast<double>(r.fallPerStack) * soldBefore / d->stack, static_cast<double>(r.payLeast));
+    // Rounded down, and what traders ask is rounded up: never a coin from nothing. What was worth a coin at first
+    // stays worth one, so ten bolts can be sold like one.
+    const auto coins = [&](double part) { return static_cast<int>(std::floor(m_data.worthOf(item) * part + kHair)); };
+    return std::max(coins(share), std::min(coins(r.pay), 1));
+}
+
+int Town::payPrice(const std::string& trader, const std::string& item) const {
+    const Trader* t = m_data.trader(trader);
+    const ItemDef* d = m_items.find(item);
+    return t && d && m_data.buys(*t, *d) ? payFor(item, find(m_sold, trader, item)) : 0;
+}
+
+Deal Town::quoteBuy(const std::string& trader, const std::string& item, int count) const {
+    const int price = askPrice(trader, item);
+    if (price <= 0) return {0, 0, "Not sold here"};
+    if (count <= 0) return {};
+    Deal d{count, 0, {}};
+    const auto limit = [&](i64 most, const char* why) {
+        if (most < d.count) d.count = static_cast<int>(std::max<i64>(most, 0)), d.why = why;
+    };
+    const int there = stock(trader, item);
+    limit(there, there > 0 ? "There are no more of them" : "Sold out until after the next raid");
+    limit(m_money / price, "You don't have the money");
+    if (d.count > 0) limit(m_holdings.room(item, d.count), "There is no room for it in your storage");
+    d.money = static_cast<i64>(d.count) * price;
+    return d;
+}
+
+Deal Town::quoteSell(const std::string& trader, const std::string& item, int count) const {
+    if (payPrice(trader, item) <= 0) return {0, 0, "Not bought here"};
+    if (count <= 0) return {};
+    const int have = m_holdings.count(item);
+    Deal d{std::min(count, have), 0, {}};
+    if (have < count) d.why = have > 0 ? "You have no more of them" : "You have none";
+    const int before = find(m_sold, trader, item);
+    for (int i = 0; i < d.count; ++i) d.money += payFor(item, before + i);
+    if (m_money + d.money > kRichest) return {0, 0, "Your purse is full"};
+    return d;
+}
+
+Deal Town::buy(const std::string& trader, const std::string& item, int count) {
+    Deal d = quoteBuy(trader, item, count);
+    if (!d) return d;
+    const int n = m_holdings.add(item, d.count);
+    if (n < d.count) d = {n, static_cast<i64>(n) * askPrice(trader, item), "There is no room for it in your storage"};
+    m_money -= d.money;
+    m_stock[trader][item] -= n;
+    return d;
+}
+
+Deal Town::sell(const std::string& trader, const std::string& item, int count) {
+    const Deal d = quoteSell(trader, item, count);
+    if (!d) return d;
+    if (!m_holdings.take(item, d.count)) return {0, 0, "You have no more of them"};
+    m_money += d.money;
+    m_sold[trader][item] += d.count;
+    return d;
+}
+
+// --- Bills -------------------------------------------------------------------------------------
+
+Can Town::affords(const Bill& bill, i64 money, int times) const {
+    for (const Amount& a : bill) {
+        const i64 want = static_cast<i64>(a.count) * times, have = m_holdings.count(a.item);
+        if (have < want) {
+            const ItemDef* d = m_items.find(a.item);
+            return {"Needs " + std::to_string(want - have) + " more " + (d ? d->name : a.item)};
+        }
+    }
+    if (m_money < money * times) return {"Needs " + coins(money * times - m_money) + " more"};
+    return {};
+}
+
+void Town::spend(const Bill& bill, i64 money, int times) {
+    for (const Amount& a : bill)
+        if (!m_holdings.take(a.item, a.count * times)) throw std::logic_error("the storage did not give what it said it had");
+    m_money -= money * times;
+}
+
+// --- Contracts and morale ----------------------------------------------------------------------
+
+Can Town::canDeliver(const std::string& contract) const {
+    const Contract* c = m_data.contract(contract);
+    if (!c || std::find(m_contracts.begin(), m_contracts.end(), contract) == m_contracts.end()) return {"This contract is not open"};
+    return affords(c->wants, 0, 1);
+}
+
+Can Town::deliver(const std::string& contract) {
+    if (const Can can = canDeliver(contract); !can) return can;
+    const Contract& c = *m_data.contract(contract);
+    spend(c.wants, 0, 1);
+    // What it gives goes in even when the storage is full: it is not a thing to turn down.
+    for (const Amount& a : c.gives) m_holdings.giveBack(a.item, a.count);
+    earn(c.money);
+    std::erase(m_contracts, contract); // another one comes up after the next raid
+    if (c.once) m_done.insert(contract);
+    ++m_contractsDone;
+    news.push_back({TownNews::Type::Contract, "Done: " + c.name});
+    addMorale(c.morale);
+    return {};
+}
+
+const std::string& Town::moraleName() const {
+    const std::string* name = &kNothing;
+    for (const MoraleStep& s : m_data.morale)
+        if (m_morale >= s.at) name = &s.name;
+    return *name;
+}
+
+void Town::addMorale(int n) {
+    const std::string before = moraleName();
+    m_morale = static_cast<int>(std::clamp<i64>(static_cast<i64>(m_morale) + n, 0, kRichest));
+    if (moraleName() != before) news.push_back({TownNews::Type::Morale, "Town morale is now \"" + moraleName() + "\""});
+}
+
+// --- Workshops ---------------------------------------------------------------------------------
+
+int Town::level(const std::string& workshop) const {
+    const auto it = m_levels.find(workshop);
+    return it == m_levels.end() ? 0 : it->second;
+}
+
+const WorkshopLevel* Town::next(const std::string& workshop) const {
+    const Workshop* w = m_data.workshop(workshop);
+    const size_t at = static_cast<size_t>(level(workshop));
+    return w && at < w->levels.size() ? &w->levels[at] : nullptr;
+}
+
+Can Town::canUpgrade(const std::string& workshop) const {
+    const WorkshopLevel* l = next(workshop);
+    if (!l) return {m_data.workshop(workshop) ? "This is the highest level" : "There is no such workshop"};
+    if (const Can can = met(l->needs); !can) return can;
+    return affords(l->cost, l->money, 1);
+}
+
+Can Town::upgrade(const std::string& workshop) {
+    if (const Can can = canUpgrade(workshop); !can) return can;
+    const WorkshopLevel& l = *next(workshop);
+    spend(l.cost, l.money, 1);
+    const int now = ++m_levels[workshop];
+    news.push_back({TownNews::Type::Level, m_data.workshop(workshop)->name + " is now level " + std::to_string(now)});
+    return {};
+}
+
+float Town::number(const std::string& name, float otherwise) const {
+    float v = otherwise;
+    for (const Workshop& w : m_data.workshops)
+        for (int i = 0; i < std::min(level(w.id), static_cast<int>(w.levels.size())); ++i)
+            if (const auto it = w.levels[static_cast<size_t>(i)].numbers.find(name); it != w.levels[static_cast<size_t>(i)].numbers.end()) v = it->second;
+    return v;
+}
+
+// --- Drawings and building ---------------------------------------------------------------------
+
+std::vector<const Recipe*> Town::teaches(const std::string& drawing) const {
+    std::vector<const Recipe*> out;
+    for (const Recipe& r : m_data.recipes)
+        if (!drawing.empty() && r.drawing == drawing && !knows(r)) out.push_back(&r);
+    return out;
+}
+
+const Recipe* Town::study(const std::string& drawing, const std::string& recipe, std::string* why) {
+    const auto no = [&](const char* text) {
+        if (why) *why = text;
+        return nullptr;
+    };
+    const std::vector<const Recipe*> could = teaches(drawing);
+    if (could.empty()) return no("There is nothing more to learn from it");
+    const Recipe* r = nullptr;
+    if (m_data.rules.chooseFromDrawing) {
+        for (const Recipe* c : could)
+            if (c->id == recipe) r = c;
+        if (!r) return no("This drawing does not teach that");
+    } else {
+        // Fixed by what you have learned so far, so loading again teaches the same.
+        Dice dice(m_seed, "drawing " + std::to_string(m_learned.size()) + " " + drawing);
+        r = could[static_cast<size_t>(dice.between(0, static_cast<int>(could.size()) - 1))];
+    }
+    if (!m_holdings.take(drawing, 1)) return no("You have no such drawing");
+    m_learned.insert(r->id);
+    const ItemDef* d = m_items.find(r->makes.item);
+    news.push_back({TownNews::Type::Learned, "Learned to build: " + (d ? d->name : r->id)});
+    return r;
+}
+
+Can Town::canBuild(const std::string& recipe, int times) const {
+    const Recipe* r = m_data.recipe(recipe);
+    if (!r || times < 1 || times > 9999) return {"This can't be built"};
+    if (!knows(*r)) {
+        const ItemDef* d = m_items.find(r->drawing);
+        return {"Not learned yet. It takes a " + (d ? d->name : r->drawing)};
+    }
+    if (const Can can = met({{{r->workshop, r->level}}, 0, 0}); !can) return can;
+    if (const Can can = affords(r->cost, r->money, times); !can) return can;
+    if (static_cast<i64>(r->makes.count) * times > 9999 || !m_holdings.swap(r->cost, times, r->makes.item, r->makes.count * times, false)) return {"There is no room for it in your storage"};
+    return {};
+}
+
+Can Town::build(const std::string& recipe, int times) {
+    if (const Can can = canBuild(recipe, times); !can) return can;
+    const Recipe& r = *m_data.recipe(recipe);
+    if (!m_holdings.swap(r.cost, times, r.makes.item, r.makes.count * times)) return {"There is no room for it in your storage"};
+    m_money -= static_cast<i64>(r.money) * times;
+    if (m_built.insert(r.id).second && r.something) {
+        const ItemDef* d = m_items.find(r.makes.item);
+        news.push_back({TownNews::Type::FirstBuilt, "Built your first " + (d ? d->name : r.id)});
+    }
+    return {};
+}
+
+// --- Saving ------------------------------------------------------------------------------------
+
+Json Town::save() const {
+    return {{"version", 1}, {"seed", m_seed}, {"raids", m_raids}, {"money", m_money}, {"morale", m_morale},
+            {"contracts done", m_contractsDone}, {"stock", m_stock}, {"sold", m_sold}, {"contracts", m_contracts},
+            {"done", m_done}, {"levels", m_levels}, {"learned", m_learned}, {"built", m_built}};
+}
+
+bool Town::load(const Json& j, std::string* error) {
+    try {
+        if (j.at("version") != Json(1)) throw std::runtime_error("it is from another version");
+        Town t(m_data, m_items, m_holdings);
+        const auto number = [&](const char* key, i64 most) {
+            const Json& v = j.at(key);
+            if (!v.is_number_integer() || v.get<i64>() < 0 || v.get<i64>() > most) throw std::runtime_error(std::string(key) + " is out of range");
+            return v.get<i64>();
+        };
+        const auto whole = [](const Json& all, i64 most) {
+            for (const auto& [id, n] : all.items())
+                if (!n.is_number_integer() || n < 0 || n > most) throw std::runtime_error(id + " is out of range");
+        };
+        if (!j.at("seed").is_number_unsigned()) throw std::runtime_error("seed is out of range");
+        for (const char* key : {"stock", "sold"})
+            for (const auto& [trader, of] : j.at(key).items()) whole(of, 1'000'000'000);
+        whole(j.at("levels"), 1'000'000);
+        t.m_seed = j.at("seed").get<u64>();
+        t.m_raids = static_cast<int>(number("raids", 1'000'000));
+        t.m_money = number("money", kRichest);
+        t.m_morale = static_cast<int>(number("morale", kRichest));
+        t.m_contractsDone = static_cast<int>(number("contracts done", 1'000'000'000));
+        j.at("stock").get_to(t.m_stock);
+        j.at("sold").get_to(t.m_sold);
+        for (const auto* counts : {&t.m_stock, &t.m_sold})
+            for (const auto& [trader, of] : *counts)
+                for (const auto& [item, n] : of)
+                    if (n < 0 || n > 1'000'000'000) throw std::runtime_error("a trader's " + item + " is out of range");
+        j.at("contracts").get_to(t.m_contracts);
+        for (size_t i = 0; i < t.m_contracts.size(); ++i)
+            if (std::find(t.m_contracts.begin(), t.m_contracts.begin() + static_cast<std::ptrdiff_t>(i), t.m_contracts[i]) != t.m_contracts.begin() + static_cast<std::ptrdiff_t>(i)) throw std::runtime_error("a contract is there twice");
+        j.at("done").get_to(t.m_done);
+        j.at("levels").get_to(t.m_levels);
+        j.at("learned").get_to(t.m_learned);
+        j.at("built").get_to(t.m_built);
+        t.fit();
+        m_seed = t.m_seed;
+        m_raids = t.m_raids;
+        m_money = t.m_money;
+        m_morale = t.m_morale;
+        m_contractsDone = t.m_contractsDone;
+        m_stock = std::move(t.m_stock);
+        m_sold = std::move(t.m_sold);
+        m_contracts = std::move(t.m_contracts);
+        m_done = std::move(t.m_done);
+        m_levels = std::move(t.m_levels);
+        m_learned = std::move(t.m_learned);
+        m_built = std::move(t.m_built);
+        news.clear();
+        return true;
+    } catch (const std::exception& e) {
+        if (error) *error = std::string("the town's save: ") + e.what();
+        return false;
+    }
+}
+
+} // namespace wl
