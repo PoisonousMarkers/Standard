@@ -75,6 +75,17 @@ Mouse speed and volume are in the menu, and are kept in `settings.json` in the S
 `session.log` in the same folder says when the game started, when it closed and why. A start with no end
 under it means it crashed or was stopped from outside.
 
+## Sound
+
+The recordings are in `assets/audio/`, and `sounds.json` there says which event of the game plays which of them,
+how loud and how far. `"RobotNotice:2"` is a notice by robot kind 2 only; `"RobotNotice"` is for every kind without a line
+of its own. An event with no recording gets a sound made from noise and sine waves, so nothing new is ever silent.
+
+Everything was made with ElevenLabs. `tools/audio_list.json` holds the prompt, the takes that were kept and the level of
+each one; `tools/import_audio.py` turns the takes into the files, and writes `sounds.json` too, so change the list and not
+the catalogue. Many of the recordings wait for mechanics that are not in this test yet (the tide, the horns, the Locker).
+The theme on the main menu stands in for the walk out: `Soundscape::setMenuMusic(false)` takes it away.
+
 ## Command line
 
 | | |
@@ -93,7 +104,9 @@ under it means it crashed or was stopped from outside.
 - `Robots`: what all robots and targets share. `Drover`, `Lark`, `Picker` and `Bulwark`: how each one fights and dies.
   `Chassis`: bodies on wheels. `Breakup`: pieces that tear off. `Yard`: the level, in code.
 - `Sim`: all of that together, without a screen. The tests run it.
-- `YardScene`: devices in, picture and sound out, with `PlayerModel`, `Effects`, `Sounds`, `Hud` and `Menu`.
+- `YardScene`: devices in, picture and sound out, with `PlayerModel`, `Effects`, `Sounds`, `Soundscape`, `Hud` and `Menu`.
+- `Sounds`: one sound for every event of `Sim`. `Soundscape`: what goes on sounding (machines, shells coming down, breath
+  and heart, the flats, the radio, music). `SoundBank`: the recordings and which event gets which. `Radio`: one voice at a time.
 
 The dot is honest: a shot looks along the camera first, then flies from the muzzle to that point as a real
 bullet with speed and drop. If something close is in the gun's way, an amber cross shows what it will hit.
