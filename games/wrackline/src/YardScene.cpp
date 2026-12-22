@@ -176,10 +176,11 @@ void YardScene::loadGunMods(const std::string& text) {
         at = end + 1;
     }
     if (ok) m_options.mods.clear();
+    m_bench.refresh(m_notice, !ok);
 }
 
 void YardScene::openBench() {
-    if (!m_sim->alive() || m_sim->loadout().catalog().mods.empty()) return;
+    if (!m_sim->alive()) return;
     m_bench.show(m_sim->loadout(), m_sim->guns().current(), m_sim->atBench());
     m_hud.setVisible(false);
     app().setTimeScale(0.0f);
@@ -198,6 +199,7 @@ void YardScene::watchTuning() {
             if (name == "movement") loadSettings(); // your own mouse speed wins over the file
             m_notice = ok ? name + ".json loaded" : name + ".json has a mistake: " + error;
             if (!ok) SD_WARN("{}: {}", path, error);
+            m_bench.refresh(m_notice, !ok);
         }));
     }
     m_watches.push_back(w.watch("data/gun_mods.json", [this] { loadGunMods(readFile(assets::path("data/gun_mods.json"))); }));
@@ -237,6 +239,7 @@ void YardScene::openMenu(bool mainMenu) {
     m_pauseMenu.show(!mainMenu);
     m_hud.setVisible(false);
     m_player.setVisible(!mainMenu);
+    m_parts.setVisible(!mainMenu);
     app().setTimeScale(0.0f);
     app().window().setRelativeMouse(false);
 }
@@ -357,8 +360,16 @@ void YardScene::update(float dt) {
     if (in.pressed(SDL_SCANCODE_F5) && !m_mainMenu.visible()) play(m_sim->area());
     if (in.pressed(SDL_SCANCODE_F2)) m_showInfo = !m_showInfo;
     if (m_options.selftest && m_bench.visible() && !m_benched) { // no steps run while it is open
-        m_benched = m_sim->fitPart(kHalyard, GunSlot::Magazine, "halyard_magazine_long") == Sim::FitAnswer::Done;
-        closeMenus();
+        if (UiNode* card = ui().root().find("bench/magazine/halyard_magazine_long"); card && !m_benchClosing) card->click();
+        if (m_benchClosing) { // the G that opened it is up again, so this one closes it
+            SDL_Event e{};
+            e.type = in.held(SDL_SCANCODE_G) ? SDL_EVENT_KEY_UP : SDL_EVENT_KEY_DOWN;
+            e.key.scancode = SDL_SCANCODE_G;
+            e.key.down = !in.held(SDL_SCANCODE_G);
+            m_benched = e.key.down;
+            SDL_PushEvent(&e);
+        }
+        m_benchClosing = true;
     }
     if (m_options.selftest && m_pauseMenu.visible()) {
         m_paused = true;

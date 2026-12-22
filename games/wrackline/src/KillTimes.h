@@ -32,8 +32,12 @@ KillTime tableKill(const Tuning& t, int gun, const GunNumbers& n, const KillTarg
 // Standing still and aiming. Each bullet does its damage times its chance to hit, by the game's
 // spread. Fires at whichever pace is quickest, from all out to waiting for the spread to settle.
 // Seconds from raising the gun to the last bullet's arrival, reloads included. Leaves out recoil,
-// bullet drop, targets that move and mistakes, so it is the best a player could do.
+// bullet drop, targets that move and mistakes. The gun is only reloaded when it is empty, so
+// someone who reloads at a good moment can be a little quicker.
 KillTime aimedKill(const Tuning& t, int gun, const GunNumbers& n, const KillTarget& target, float metres);
+
+// Of one bullet with this spread, on a disc aimed at its middle.
+float hitChance(float radius, float degrees, float metres);
 
 // Every way to fit one gun, the standard one first.
 struct GunBuild {

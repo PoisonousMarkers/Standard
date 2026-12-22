@@ -15,6 +15,7 @@ public:
     void build(Scene& scene, GunBenchActions actions);
     // Reads the loadout again after every change, so it must outlive the screen.
     void show(const GunLoadout& loadout, int gun, bool atBench);
+    void refresh(const std::string& message, bool mistake); // a number file was read again: shows it, if the page is open
     void hide();
     bool visible() const;
     void update(); // keyboard and pad focus

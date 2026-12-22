@@ -1,8 +1,10 @@
 // The kill times used to balance gun mods.
 #include "KillTimes.h"
+#include "Guns.h"
 #include <cmath>
 #include <doctest/doctest.h>
 #include <fstream>
+#include <random>
 #include <sstream>
 
 namespace wl {
@@ -39,6 +41,25 @@ TEST_CASE("kill times: the table method gives the design's table") {
             CHECK(k.shots == want[i][g].shots);
             CHECK(std::abs(k.seconds - want[i][g].seconds) < 0.08f);
         }
+}
+
+TEST_CASE("kill times: the chance to hit is that of the game's own spread") {
+    std::mt19937 rng(5);
+    std::uniform_real_distribution<float> any(0.0f, 1.0f);
+    for (const float metres : {10.0f, 40.0f}) {
+        int hits = 0;
+        for (int i = 0; i < 40000; ++i) {
+            const vec3 d = spreadDirection({0, 0, -1}, 1.6f, any(rng), any(rng));
+            hits += glm::length(vec2(d) / -d.z) * metres < 0.15f;
+        }
+        CHECK(hitChance(0.15f, 1.6f, metres) == doctest::Approx(static_cast<float>(hits) / 40000.0f).epsilon(0.05));
+    }
+    // And the aimed times use it: a target half as wide takes longer from far off, not from up close.
+    const Tuning t;
+    KillTarget wide = killTargets(t.robots)[kLarkBody], narrow = wide;
+    narrow.radius *= 0.5f;
+    CHECK(aimedKill(t, kScupper, standard(t, kScupper), narrow, 25.0f).seconds > 1.5f * aimedKill(t, kScupper, standard(t, kScupper), wide, 25.0f).seconds);
+    CHECK(aimedKill(t, kHalyard, standard(t, kHalyard), narrow, 10.0f).seconds == aimedKill(t, kHalyard, standard(t, kHalyard), wide, 10.0f).seconds);
 }
 
 TEST_CASE("kill times: aimed fire") {

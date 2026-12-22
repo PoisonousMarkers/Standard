@@ -58,7 +58,7 @@
     {"stat": "Weight", "add": 0.3}
    ]},
   {"id": "halyard_sight_magnified", "gun": "HALYARD", "slot": "sight", "name": "Magnified sight",
-   "eye": [0, 0.115, -0.29], "size": [0.05, 0.05, 0.24],
+   "eye": [0, 0.115, -0.29], "size": [0.07, 0.07, 0.26],
    "changes": [
     {"stat": "Aimed View", "set": 25},
     {"stat": "Time To Aim", "add": 0.08},
@@ -83,7 +83,7 @@
     {"stat": "Weight", "add": 0.3}
    ]},
   {"id": "scupper_barrel_short", "gun": "SCUPPER", "slot": "barrel", "name": "Short barrel",
-   "muzzle": -0.2, "size": [0.088, 0.088, 0.05],
+   "muzzle": -0.2, "size": [0.12, 0.12, 0.06],
    "changes": [
     {"stat": "Time To Aim", "add": -0.07},
     {"stat": "Aimed Spread", "mul": 1.4},
@@ -116,7 +116,7 @@
     {"stat": "Weight", "add": 0.8}
    ]},
   {"id": "scupper_stock_heavy", "gun": "SCUPPER", "slot": "stock", "name": "Heavy stock",
-   "size": [0.064, 0.15, 0.2],
+   "size": [0.085, 0.18, 0.2],
    "changes": [
     {"stat": "Recoil Up", "mul": 0.6},
     {"stat": "Recoil Sideways", "mul": 0.6},

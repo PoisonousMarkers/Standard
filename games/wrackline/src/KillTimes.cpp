@@ -18,11 +18,6 @@ Body bodyOf(const KillTarget& t) {
     return b;
 }
 
-float chance(float radius, float degrees, float metres) { // spreadDirection() is even along the radius
-    const float reach = std::tan(math::radians(degrees)) * metres;
-    return reach <= radius ? 1.0f : radius / reach;
-}
-
 // The gun alone, with these numbers, in the hands and ready.
 struct Shooter {
     Tuning tuning;
@@ -56,7 +51,7 @@ KillTime aimedAt(const Tuning& t, int gun, const GunNumbers& n, const KillTarget
         const GunEvents ev = s.rack.step(s.in, Stance{}, kStep);
         if (!ev.fired) continue;
         ++k.shots;
-        const float spot = chance(target.radius, ev.spread, metres), all = std::max(chance(target.around, ev.spread, metres), spot);
+        const float spot = hitChance(target.radius, ev.spread, metres), all = std::max(hitChance(target.around, ev.spread, metres), spot);
         for (int p = 0; p < w.pellets; ++p) {
             body.hit(kSpot, damage * spot, w.plateDamage, t.shooting);
             if (target.around > 0.0f && all > spot) body.hit(kAround, damage * (all - spot), w.plateDamage, t.shooting);
@@ -71,6 +66,11 @@ KillTime aimedAt(const Tuning& t, int gun, const GunNumbers& n, const KillTarget
 }
 
 } // namespace
+
+float hitChance(float radius, float degrees, float metres) { // spreadDirection() is even along the radius
+    const float reach = std::tan(math::radians(degrees)) * metres;
+    return reach <= radius ? 1.0f : radius / reach;
+}
 
 std::vector<KillTarget> killTargets(const RobotTuning& r) {
     return {

@@ -15,6 +15,15 @@ bool Sim::atBench() const {
     return glm::length(vec2(std::max(d.x, 0.0f), std::max(d.z, 0.0f))) < kReach && d.y < 1.0f;
 }
 
+void Sim::setGunMods(GunModCatalog catalog) {
+    std::array<bool, kWeaponCount> had{};
+    for (int g = 0; g < kWeaponCount; ++g) had[static_cast<size_t>(g)] = m_loadout.fitted(g, GunSlot::Magazine) != nullptr;
+    m_loadout.setCatalog(std::move(catalog));
+    for (int g = 0; g < kWeaponCount; ++g)
+        if (had[static_cast<size_t>(g)] && !m_loadout.fitted(g, GunSlot::Magazine)) m_returned[static_cast<size_t>(g)] += m_guns->unload(g);
+    if (m_change.active() && !m_loadout.fits(m_change.gun(), m_change.slot(), m_change.id())) m_change.stop();
+}
+
 void Sim::putOn(int gun, GunSlot slot, const std::string& id) {
     const GunModCatalog& c = m_loadout.catalog();
     if (!m_loadout.fit(gun, slot, id)) return; // the file changed meanwhile

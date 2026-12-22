@@ -35,7 +35,7 @@ float GunRack::reloadProgress() const {
 }
 
 float GunRack::swapProgress() const {
-    return m_swap > 0.0f ? 1.0f - m_swap / std::max(weapon(m_next).swapTime, 0.01f) : 1.0f;
+    return m_swap > 0.0f ? math::saturate(1.0f - m_swap / std::max(weapon(m_next).swapTime, 0.01f)) : 1.0f; // a stock can change it halfway
 }
 
 float GunRack::kick(float ahead) const {

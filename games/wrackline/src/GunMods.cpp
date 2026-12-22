@@ -11,6 +11,7 @@ namespace {
 constexpr const char* kSlotNames[] = {"barrel", "magazine", "sight", "stock"};
 constexpr const char* kAimedView = "Aimed View";
 constexpr const char* kWeight = "Weight";
+constexpr float kViewMin = 15.0f, kViewMax = 70.0f; // degrees, as the Aiming Field Of View slider
 
 // The same description weapons.json is read with, so the names can't drift apart.
 const ComponentInfo& weaponInfo() {
@@ -41,7 +42,7 @@ float read(GunNumbers& n, const std::string& stat) {
 }
 
 void write(GunNumbers& n, const std::string& stat, float v) {
-    if (stat == kAimedView) { n.aimedView = v; return; }
+    if (stat == kAimedView) { n.aimedView = math::clamp(v, kViewMin, kViewMax); return; }
     if (stat == kWeight) { n.weight = std::max(v, 0.0f); return; }
     const Field* f = weaponField(stat);
     if (!f) return;
@@ -83,9 +84,12 @@ const Json& list(const Json& j, const std::string& where, size_t length = 0) {
     return j;
 }
 
-vec3 metres(const Json& j, const std::string& where) {
+vec3 metres(const Json& j, const std::string& where, float min, float max) {
     list(j, where, 3);
-    return {number(j[0], where), number(j[1], where), number(j[2], where)};
+    const vec3 v{number(j[0], where), number(j[1], where), number(j[2], where)};
+    for (int i = 0; i < 3; ++i)
+        if (v[i] < min || v[i] > max) throw Mistake(where + (min < 0.0f ? " is more than 1 m away" : " must be from 0 to 1 m each way"));
+    return v;
 }
 
 int gunNamed(const std::string& name, const std::string& where) {
@@ -130,6 +134,8 @@ GunMod::Change readChange(const Json& j, const std::string& where, const GunModC
     if (out.op == GunMod::Op::Set) {
         float lo = -INFINITY, hi = INFINITY;
         if (const Field* f = weaponField(out.stat); f && f->hasRange()) lo = f->min, hi = f->max;
+        if (out.stat == kAimedView) lo = kViewMin, hi = kViewMax;
+        if (out.stat == kWeight) lo = 0.0f, hi = 100.0f;
         for (const auto& l : c.limits)
             if (l.stat == out.stat) lo = std::max(lo, l.min), hi = std::min(hi, l.max);
         if (out.value < lo || out.value > hi) {
@@ -159,8 +165,8 @@ GunMod readMod(const Json& j, size_t index, const GunModCatalog& c) {
         m.muzzle = number(j["muzzle"], where + " \"muzzle\"");
         if (std::abs(m.muzzle) > 0.4f) throw Mistake(where + " \"muzzle\" is more than 0.4 m");
     }
-    if (j.contains("eye")) m.eye = metres(j["eye"], where + " \"eye\"");
-    if (j.contains("size")) m.size = metres(j["size"], where + " \"size\"");
+    if (j.contains("eye")) m.eye = metres(j["eye"], where + " \"eye\"", -1.0f, 1.0f);
+    if (j.contains("size")) m.size = metres(j["size"], where + " \"size\"", 0.0f, 1.0f);
     const Json& changes = list(need(j, where, "changes"), where + " \"changes\"");
     if (changes.empty()) throw Mistake(where + " changes nothing");
     for (const Json& one : changes) {
@@ -189,7 +195,7 @@ GunModCatalog readCatalog(const Json& j) {
         c.weight[static_cast<size_t>(g)] = number(v, where);
         if (c.weight[static_cast<size_t>(g)] <= 0.0f) throw Mistake(where + " must be above 0");
     });
-    eachGun(need(j, file, "eye"), "\"eye\"", [&](int g, const Json& v, const std::string& where) { c.eye[static_cast<size_t>(g)] = metres(v, where); });
+    eachGun(need(j, file, "eye"), "\"eye\"", [&](int g, const Json& v, const std::string& where) { c.eye[static_cast<size_t>(g)] = metres(v, where, -1.0f, 1.0f); });
     const Json& limits = need(j, file, "limits");
     if (!limits.is_object()) throw Mistake("\"limits\" must be { \"Swap Time\": [0.2, 0.8], ... }");
     for (const auto& [stat, v] : limits.items()) {
@@ -231,8 +237,22 @@ bool GunModCatalog::has(int gun, GunSlot slot) const {
 bool GunModCatalog::inTheField(GunSlot slot) const { return std::find(field.begin(), field.end(), slot) != field.end(); }
 
 bool parseGunMods(GunModCatalog& out, const std::string& text, std::string* error) {
-    const Json j = Json::parse(text, nullptr, false, true); // comments allowed
+    // The parser would quietly keep the last of two equal keys, so they are looked for on the way.
+    std::vector<std::vector<std::string>> open;
+    std::string twice;
+    const auto keys = [&](int, Json::parse_event_t event, Json& value) {
+        if (event == Json::parse_event_t::object_start) open.emplace_back();
+        if (event == Json::parse_event_t::object_end && !open.empty()) open.pop_back();
+        if (event == Json::parse_event_t::key && !open.empty()) {
+            const std::string key = value.get<std::string>();
+            if (std::find(open.back().begin(), open.back().end(), key) != open.back().end() && twice.empty()) twice = key;
+            open.back().push_back(key);
+        }
+        return true;
+    };
+    const Json j = Json::parse(text, keys, false, true); // comments allowed
     try {
+        if (!j.is_discarded() && !twice.empty()) throw Mistake(inQuotes(twice) + " is written twice in the same place");
         if (j.is_discarded() || !j.is_object()) throw Mistake("it is not valid JSON");
         out = readCatalog(j);
         return true;

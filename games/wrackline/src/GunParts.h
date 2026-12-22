@@ -13,6 +13,7 @@ public:
     void build(World& world, const Art& art);
     // After PlayerModel::pose(). The standard barrel can't be taken off the models, so a shorter one is a collar.
     void pose(const PlayerModel& player, const GunLoadout& loadout);
+    void setVisible(bool visible); // off: until the next pose()
     // Where the shot shows: the drawn muzzle, moved with the barrel of the gun in the hands.
     static vec3 muzzle(const PlayerModel& player, const GunLoadout& loadout, int gun);
 

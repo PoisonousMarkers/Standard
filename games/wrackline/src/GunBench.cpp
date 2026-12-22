@@ -74,6 +74,7 @@ struct GunBench::Impl {
 
     // All the buttons come through here, so the focus finds its way back.
     void clickable(UiButton& b, std::string key, std::function<void()> fn) {
+        b.setId("bench/" + key);
         if (key == at) target = &b;
         b.onClick([this, key = std::move(key), fn = std::move(fn)] {
             at = key;
@@ -220,7 +221,8 @@ void GunBench::build(Scene& scene, GunBenchActions actions) {
 
     UiPanel& panel = page.add<UiPanel>();
     m->panel = &panel;
-    panel.setWidth(px(1780.0f)).setPadding(UiEdges(34.0f, 24.0f)).setGap(14.0f);
+    panel.setWidth(percent(96)).setPadding(UiEdges(34.0f, 24.0f)).setGap(14.0f);
+    panel.layout.maxSize.x = 1780.0f;
     panel.style.normal.background = panel.style.hover.background = vec4(0.055f, 0.066f, 0.072f, 0.95f);
     panel.style.normal.border = panel.style.hover.border = vec4(1.0f, 1.0f, 1.0f, 0.03f);
     panel.style.radius = 10.0f;
@@ -255,6 +257,13 @@ void GunBench::show(const GunLoadout& loadout, int gun, bool atBench) {
     if (m->open) return;
     m->open = true;
     m->page->show(UiTransition::Fade, 0.12f);
+}
+
+void GunBench::refresh(const std::string& message, bool mistake) {
+    if (!m || !m->open) return;
+    m->message = message;
+    m->refused = mistake;
+    m->rebuild();
 }
 
 void GunBench::hide() {

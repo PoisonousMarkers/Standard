@@ -130,6 +130,11 @@ TEST_CASE("gun mods: a file with a mistake is refused and says where") {
     contains(refusal("\"eye\": [0, 0.115, -0.29], ", ""), "needs \"eye\"");
     contains(refusal("\"Swap Time\": [0.2, 0.8]", "\"Swap Time\": [0.8, 0.2]"), "low to high");
     contains(refusal("\"only\": \"whole reload\"", "\"only\": \"sometimes\""), "\"only\"");
+    contains(refusal("\"mul\": 0.6", "\"mul\": 0.6, \"mul\": 6"), "\"mul\" is written twice");
+    contains(refusal("\"note\"", "\"mods\": [], \"note\""), "\"mods\" is written twice");
+    contains(refusal("\"size\": [0.034", "\"size\": [-3"), "\"size\" must be from 0 to 1 m");
+    contains(refusal("\"eye\": [0, 0.115", "\"eye\": [0, 115"), "more than 1 m away");
+    contains(refusal("{\"stat\": \"Weight\", \"add\": 0.6}", "{\"stat\": \"Weight\", \"set\": -5}"), "outside its limits, 0 to 100");
     // Two parts that go on together and both set the same number.
     contains(refusal("\"stat\": \"Aimed Spread\", \"mul\": 0.65", "\"stat\": \"Aimed Spread\", \"set\": 1.5"), "both set \"Aimed Spread\"");
 }
@@ -306,12 +311,28 @@ TEST_CASE("gun mods: the bench fits any part at once, and a magazine empties the
     g.step(60);
     CHECK(g.sim.camera(1.0f).fov == doctest::Approx(25.0f).epsilon(0.01));
     CHECK(g.sim.aimedTurn() == doctest::Approx(0.609f).epsilon(0.01));
+    // The eye turns with the view: behind the muzzle's line, above it, wherever you look.
+    g.sim.setLook(1.0f, 0.4f);
+    const GunLine line = g.sim.gun(1.0f);
+    const vec3 to = g.sim.eyeAt(1.0f) - line.grip, across = yawRight(1.0f), up = glm::cross(across, line.direction);
+    CHECK(glm::dot(to, line.direction) == doctest::Approx(0.29f));
+    CHECK(glm::dot(to, up) == doctest::Approx(0.115f));
+    CHECK(std::abs(glm::dot(to, across)) < 1.0e-4f);
+    // Taken out of the file while it is on the gun: the rounds come back too.
+    GunModCatalog less = shipped();
+    std::erase_if(less.mods, [](const GunMod& m) { return m.id == "halyard_magazine_long"; });
+    g.sim.setGunMods(less);
+    CHECK(g.sim.guns().ammo() == 0);
+    CHECK(g.sim.returnedRounds(kHalyard) == 68);
+    g.sim.setGunMods(shipped());
+    g.fit(kHalyard, GunSlot::Magazine, "halyard_magazine_long");
     std::string why;
     CHECK(g.sim.fitPart(kHalyard, GunSlot::Barrel, "halyard_barrel_long", &why) == Sim::FitAnswer::Refused);
     CHECK(why == "That part is on the gun already");
     // The parts stay on when the area starts over.
     g.sim.restart();
     CHECK(g.sim.guns().ammo() == 40);
+    CHECK(g.sim.returnedRounds(kHalyard) == 0);
 }
 
 TEST_CASE("gun mods: away from the bench only sights and magazines, standing still for 4 s") {
@@ -338,6 +359,22 @@ TEST_CASE("gun mods: away from the bench only sights and magazines, standing sti
     g.step(180);
     CHECK(g.sim.guns().ammo() == 20);
 
+    // The gun is ready 0.2 s after the hands are free.
+    g.step(60);
+    CHECK(g.sim.fitPart(kHalyard, GunSlot::Sight, "halyard_sight_magnified") == Sim::FitAnswer::Started);
+    g.step(240);
+    CHECK(g.sim.loadout().fitted(kHalyard, GunSlot::Sight) != nullptr);
+    g.in.fireHeld = true;
+    int wait = 0;
+    for (; g.sim.guns().ammo() == 20 && wait < 60; ++wait) g.step();
+    CHECK(wait >= 11);
+    CHECK(wait <= 13);
+    g.in = {};
+    g.step(60);
+    CHECK(g.sim.fitPart(kHalyard, GunSlot::Sight, "") == Sim::FitAnswer::Started); // and off again
+    g.step(240);
+    CHECK(g.sim.loadout().fitted(kHalyard, GunSlot::Sight) == nullptr);
+
     // Anything else stops it, and the old part is still on.
     const auto stopped = [&](const char* what, const std::function<void()>& by) {
         CAPTURE(what);
@@ -354,6 +391,16 @@ TEST_CASE("gun mods: away from the bench only sights and magazines, standing sti
     stopped("walking", [&] { g.in.move = {0, 1}; });
     stopped("firing", [&] { g.in.firePressed = true; });
     stopped("jumping", [&] { g.in.jumpPressed = true; });
+    stopped("reloading", [&] { g.in.reloadPressed = true; });
+    stopped("a bandage", [&] {
+        g.sim.setHealth(50.0f);
+        g.in.healPressed = true;
+    });
+    CHECK(g.sim.bandaging());
+    CHECK(g.sim.fitPart(kHalyard, GunSlot::Sight, "halyard_sight_open", &why) == Sim::FitAnswer::Refused);
+    CHECK(why == "Finish the bandage first");
+    g.step(200);
+    stopped("starting over", [&] { g.sim.restart(); });
     stopped("rolling", [&] { g.in.rollPressed = true; });
     stopped("changing guns", [&] { g.in.selectWeapon = g.sim.guns().current() == kHalyard ? kBodkin : kHalyard; });
     stopped("going down", [&] { g.sim.setHealth(0.0f); });
@@ -412,7 +459,28 @@ TEST_CASE("gun mods: the fitted numbers are the ones in play") {
         while (g.sim.guns().swapping());
         CHECK(static_cast<float>(steps) * kDt == doctest::Approx(0.28f).epsilon(0.05));
     }
-    SUBCASE("damage and reach, and the part on the gun when it fired counts") {
+    SUBCASE("a bullet in the air keeps the numbers it was fired with") {
+        g.fit(kScupper, GunSlot::Magazine, "scupper_magazine_slug");
+        g.take(kScupper);
+        g.step(200);
+        const vec3 at = g.sim.yard().targetSpots[0] + vec3(0.0f, 1.25f, 0.0f);
+        g.in.aim = true;
+        g.step(40);
+        for (int i = 0; i < 6; ++i) {
+            const vec3 d = glm::normalize(at - g.sim.camera(1.0f).eye);
+            g.sim.setLook(std::atan2(-d.x, -d.z), std::asin(d.y));
+        }
+        g.marks.clear();
+        g.in.firePressed = true;
+        g.step();
+        REQUIRE(g.sim.bullets().size() == 1);
+        REQUIRE(g.marks.empty());
+        g.fit(kScupper, GunSlot::Magazine, "");
+        g.step(8);
+        REQUIRE(g.marks.size() == 1);
+        CHECK(g.sim.board().damage >= 70.0f); // one pellet of the standard cassette does 9
+    }
+    SUBCASE("damage and reach") {
         g.fit(kHalyard, GunSlot::Magazine, "halyard_magazine_heavy");
         g.step(180);
         g.sim.motor().teleport({-56.5f, 0, -35});

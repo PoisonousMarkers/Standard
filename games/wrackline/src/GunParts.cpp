@@ -48,6 +48,12 @@ void GunParts::build(World& world, const Art& art) {
         }
 }
 
+void GunParts::setVisible(bool visible) {
+    for (const auto& gun : m_parts)
+        for (const Entity e : gun)
+            if (e != kNullEntity && !visible) m_world->get<MeshRenderer>(e).visible = false;
+}
+
 vec3 GunParts::muzzle(const PlayerModel& player, const GunLoadout& loadout, int gun) {
     return player.muzzle() + player.gunFrame(gun).turn * vec3(0.0f, 0.0f, -loadout.muzzleAhead(gun));
 }

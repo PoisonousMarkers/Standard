@@ -64,7 +64,7 @@ public:
 
     // --- Gun mods (SimMods.cpp) ---
     const GunLoadout& loadout() const { return m_loadout; }
-    void setGunMods(GunModCatalog catalog) { m_loadout.setCatalog(std::move(catalog)); }
+    void setGunMods(GunModCatalog catalog); // also while playing: a magazine that is gone gives its rounds back
     static constexpr vec3 kBench{-57.5f, 0.0f, -39.55f}; // the gun bench, against the wall of the firing lane
     bool atBench() const;
     bool startWith(const std::string& id); // fits a mod and fills the guns again, wherever you are; false: no such mod

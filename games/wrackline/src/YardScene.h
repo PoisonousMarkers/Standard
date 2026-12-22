@@ -83,7 +83,7 @@ private:
     int m_step = 0, m_phase = 0, m_phaseStart = 0, m_failures = 0;
     u64 m_pressFrame = 0;
     int m_waited = 0;
-    bool m_fired = false, m_paused = false, m_benched = false;
+    bool m_fired = false, m_paused = false, m_benched = false, m_benchClosing = false;
     float m_before = 0.0f;
     u32 m_seen = 0;
 };
