@@ -7,6 +7,8 @@ namespace sd {
 void Input::beginFrame() {
     m_prevKeys = m_keys;
     m_prevMouse = m_mouse;
+    for (size_t i = 0; i < m_mouse.size(); ++i)
+        if (m_releaseNext[i]) m_mouse[i] = m_releaseNext[i] = false;
     m_mouseDelta = vec2(0.0f);
     m_wheel = 0.0f;
     m_mouseBlocked = false;
@@ -28,10 +30,13 @@ void Input::onKey(Key key, bool down) {
 }
 
 void Input::onMouseButton(MouseButton button, bool down) {
-    int i = idx(button);
-    if (i >= 0 && i < 5) {
+    const auto i = static_cast<size_t>(idx(button));
+    if (i < m_mouse.size()) {
         if (down && !m_mouse[i]) m_latchedMouse[i] = true;
-        m_mouse[i] = down;
+        // Pressed and released within one frame (a quick click, or a slow frame): keep it down
+        // until the next frame, so there is a press to see and then a release.
+        m_releaseNext[i] = !down && m_mouse[i] && !m_prevMouse[i];
+        if (!m_releaseNext[i]) m_mouse[i] = down;
     }
     m_lastDevice = InputDevice::KeyboardMouse;
 }
@@ -47,6 +52,7 @@ void Input::onMouseWheel(float dy) { m_wheel += dy; }
 void Input::onFocusLost() {
     m_keys.fill(false);
     m_mouse.fill(false);
+    m_releaseNext.fill(false);
     for (Pad& p : m_pads) p.buttons.fill(false);
 }
 

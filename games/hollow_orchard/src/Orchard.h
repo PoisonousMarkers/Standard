@@ -11,8 +11,11 @@
 //
 // Files: Orchard.cpp (building the hill), OrchardPlay.cpp (player, verbs, the day),
 // OrchardBurr.cpp (the dog), OrchardHints.cpp (hint director), OrchardHud.cpp (HUD,
-// almanac, page turn), OrchardSave.cpp (the save file).
+// almanac, page turn), OrchardMenu.cpp (the Esc menu and settings), OrchardSave.cpp (the save
+// file).
 #include "Calendar.h"
+#include "OrchardUi.h"
+#include "PlayerSettings.h"
 #include "TreeSim.h"
 #include "Tuning.h"
 #include <Standard.h>
@@ -41,6 +44,9 @@ struct Options {
     int tool = 1;                // --tool N: start holding hands (1), shears (2) or the can (3)
     bool newGame = false;        // --new: ignore the save
     bool noTitle = false;        // --play: skip the title page
+    // What the player's settings have set so far (applySettings). Handed on with a new scene.
+    int qualityInUse = 2;        // sd::Quality::High, the engine's own
+    bool vsyncInUse = true;
 };
 
 struct TreeSlot {
@@ -82,7 +88,6 @@ public:
     void fixedUpdate(float dt) override;
     void update(float dt) override;
     void render(Renderer& renderer, float alpha) override;
-    void renderOverlay(Renderer& renderer) override;
 
     // For tests and the self-test.
     Calendar& calendar() { return m_cal; }
@@ -166,12 +171,25 @@ private:
     void buildHud();
     void updateHud(float dt);
     void openAlmanac(bool open);
-    void showPage(std::string title, std::vector<std::string> lines);
+    void showPage(std::string title, std::vector<std::string> lines); // the morning page
+    UiPanel& openPage(float width);                       // an empty sheet of paper (m_page)...
+    void finishPage(UiPanel& page, const std::string& go); // ...closed by a button, then m_pageDone
     void showTitle(bool hasSave);
     void showNote();
 
+    // --- OrchardMenu.cpp ---
+    enum class MenuPage { None, Menu, Settings };
+    void openMenu(MenuPage which); // None closes it
+    void closeMenuPage();
+    void fillMenu(UiPanel& page);
+    void fillSettings(UiPanel& page);
+    void applySettings();
+    void loadSettings();
+    void saveSettings();
+
     // --- OrchardSave.cpp ---
     std::string savePath() const;
+    std::string settingsPath() const;
     bool saveGame();
     bool loadGame();
 
@@ -288,26 +306,24 @@ private:
     std::shared_ptr<std::unordered_map<std::string, SoundRef>> m_sounds = std::make_shared<std::unordered_map<std::string, SoundRef>>();
 
     // HUD.
-    UiNode* m_hudTop = nullptr;
-    UiLabel* m_hudDate = nullptr;
-    UiLabel* m_hudLetters = nullptr;
-    UiLabel* m_hudPrompt = nullptr;
-    UiLabel* m_hudCaption = nullptr;
-    UiLabel* m_hudBasket = nullptr;
-    UiNode* m_belt = nullptr;
-    std::vector<UiLabel*> m_beltSlots;
+    OrchardUi m_art;
+    HudNodes m_hud;
     UiNode* m_page = nullptr;      // page turn / note / title
     UiNode* m_almanacPanel = nullptr;
-    UiLabel* m_almanacText = nullptr;
     std::string m_captionText;
     float m_captionTime = 0.0f;
     std::function<void()> m_pageDone;
+    UiNode* m_menu = nullptr;      // the Esc menu or the settings, over everything else
+    MenuPage m_menuPage = MenuPage::None;
+    PlayerSettings m_settings, m_savedSettings;
+    float m_uiScale = 1.0f;        // m_settings.interfaceScale(), once the slider is let go
 
     // Selftest.
     float m_testTime = 0.0f;
     int m_testStep = 0;
     vec3 m_testFrom{0.0f};
     bool m_testFailed = false;
+    float m_testDay = 0.0f;
 };
 
 } // namespace ho

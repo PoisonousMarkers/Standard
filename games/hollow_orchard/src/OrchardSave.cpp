@@ -88,6 +88,11 @@ std::string OrchardScene::savePath() const {
     return path;
 }
 
+std::string OrchardScene::settingsPath() const {
+    const std::string save = savePath();
+    return save.substr(0, save.size() - std::string("orchard.json").size()) + "settings.json";
+}
+
 bool OrchardScene::saveGame() {
     json j;
     j["format"] = "hollow-orchard.save";

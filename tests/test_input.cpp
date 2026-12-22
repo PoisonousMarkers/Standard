@@ -39,7 +39,6 @@ TEST_CASE("a click shorter than a frame is latched until consumed, unless the UI
     in.beginFrame();
     in.onMouseButton(MouseButton::Left, true);
     in.onMouseButton(MouseButton::Left, false);
-    CHECK_FALSE(in.pressed(MouseButton::Left));
     CHECK(in.pressedSinceLastStep(MouseButton::Left));
     CHECK_FALSE(in.pressedSinceLastStep(MouseButton::Right));
     in.beginFrame();
@@ -49,6 +48,39 @@ TEST_CASE("a click shorter than a frame is latched until consumed, unless the UI
     in.beginFrame();
     in.consumeStepEdges();
     CHECK_FALSE(in.pressedSinceLastStep(MouseButton::Left));
+}
+
+TEST_CASE("a mouse click within one frame is a press, then a release") {
+    Input in;
+    in.beginFrame();
+    in.onMouseButton(MouseButton::Left, true);
+    in.onMouseButton(MouseButton::Left, false);
+    CHECK(in.pressed(MouseButton::Left));
+    CHECK(in.held(MouseButton::Left));
+
+    in.beginFrame();
+    CHECK_FALSE(in.pressed(MouseButton::Left));
+    CHECK_FALSE(in.held(MouseButton::Left));
+    CHECK(in.released(MouseButton::Left));
+
+    in.beginFrame();
+    CHECK_FALSE(in.released(MouseButton::Left));
+
+    // Losing the window's focus drops a click that is waiting for its release.
+    in.onMouseButton(MouseButton::Left, true);
+    in.onMouseButton(MouseButton::Left, false);
+    in.onFocusLost();
+    in.beginFrame();
+    CHECK_FALSE(in.held(MouseButton::Left));
+}
+
+TEST_CASE("the mouse scale changes the delta, not the position") {
+    Input in;
+    in.beginFrame();
+    in.onMouseMove({40, 30}, {4, 6});
+    in.setMouseScale({2.0f, -0.5f});
+    CHECK(in.mouseDelta() == vec2(8, -3));
+    CHECK(in.mousePosition() == vec2(40, 30));
 }
 
 TEST_CASE("axis combines two keys") {
