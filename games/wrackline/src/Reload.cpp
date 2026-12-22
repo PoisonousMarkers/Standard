@@ -1,0 +1,134 @@
+#include "Reload.h"
+
+namespace wl {
+
+namespace {
+
+float smooth(float t) {
+    t = math::saturate(t);
+    return t * t * (3.0f - 2.0f * t);
+}
+float span(float t, float from, float to) { return math::saturate((t - from) / std::max(to - from, 1e-4f)); }
+// From 0 to 1, setting off and arriving with these speeds.
+float glide(float u, float off, float on) {
+    u = math::saturate(u);
+    return u * (off + u * (3.0f - 2.0f * off - on + u * (off + on - 2.0f)));
+}
+// The knock a gun gets, `s` seconds after it: up within 35 ms, then dying away.
+float knock(float s) {
+    constexpr float kRise = 0.035f;
+    return s <= 0.0f ? 0.0f : s / kRise * std::exp(1.0f - s / kRise);
+}
+
+// How each gun is held while it is worked on, against the line of the shot. Turned out to the side it is on:
+// from behind the shoulder, where the player looks from, the body would hide all of it. Not so far that it
+// stands before the middle of the view.
+struct Hold {
+    vec3 shift, turn;
+    float out, rock; // how far the magazine has to come out before it can go anywhere, and how much it tips on the way
+    float weight;    // how hard knocks move it
+};
+constexpr std::array<Hold, kWeaponCount> kHolds{{
+    {{0.05f, -0.03f, 0.03f}, {0.42f, -0.28f, 0.60f}, 0.17f, 0.10f, 1.0f},
+    {{0.04f, -0.06f, 0.08f}, {0.36f, -0.22f, 0.45f}, 0.18f, 0.35f, 1.1f},
+    {{0.07f, 0.01f, 0.04f}, {0.40f, -0.12f, 0.40f}, 0.12f, 0.00f, 0.8f},
+}};
+
+} // namespace
+
+const ReloadBeats& reloadBeats(int weapon, bool dry) {
+    static const std::array<std::array<ReloadBeats, 2>, kWeaponCount> beats = [] {
+        std::array<std::array<ReloadBeats, 2>, kWeaponCount> b{};
+        // From empty the Halyard's bolt is locked back first and knocked shut at the end.
+        b[kHalyard][1] = {.grip = 0.31f, .pull = 0.335f, .stow = 0.53f, .draw = 0.565f, .up = 0.685f, .in = 0.735f, .front = 0.96f,
+                          .reach = 0.125f, .back = 0.19f, .slap = 0.835f, .home = 0.86f};
+        b[kScupper][0] = {.grip = 0.16f, .pull = 0.29f, .stow = 0.56f, .draw = 0.60f, .up = 0.75f, .in = 0.815f, .front = 0.94f};
+        b[kScupper][1] = b[kScupper][0], b[kScupper][1].home = 0.89f;
+        b[kBodkin][0] = {.grip = 0.22f, .pull = 0.30f, .stow = 0.56f, .draw = 0.60f, .up = 0.74f, .in = 0.80f, .front = 0.95f};
+        b[kBodkin][1] = b[kBodkin][0], b[kBodkin][1].home = 0.88f;
+        return b;
+    }();
+    return beats[static_cast<size_t>(weapon)][dry ? 1 : 0];
+}
+
+ReloadPose reloadPose(const ReloadView& v, int weapon) {
+    using P = ReloadPose;
+    ReloadPose p;
+    p.action = v.open[static_cast<size_t>(weapon)] ? 1.0f : 0.0f;
+    if (!v.active) return p;
+    const Hold& hold = kHolds[static_cast<size_t>(weapon)];
+    const float t = v.at;
+    if (v.shells) {
+        // The first one brings the gun over and fetches a handful; the others are in the hand already.
+        const bool first = v.loaded == 0;
+        p.work = first ? smooth(t / 0.45f) : 1.0f;
+        if (first && t < 0.44f) p.from = P::Front, p.to = P::Pouch, p.way = glide(t / 0.40f, 0.0f, 0.0f);
+        else if (first) p.from = P::Pouch, p.to = P::Port, p.way = glide(span(t, 0.46f, 1.0f), 0.0f, 0.4f);
+        else p.from = P::Port, p.to = P::Magazine, p.way = 0.45f * std::sin(math::kPi * glide(t, 1.0f, 1.0f)); // back a little for the next
+        p.dig = first ? smooth(t / 0.40f) * (1.0f - smooth(span(t, 0.46f, 0.9f))) : 0.0f;
+        p.look = 0.8f * p.work;
+        p.shift = hold.shift * p.work;
+        p.turn = hold.turn * p.work;
+        if (!first) p.shift.y += 0.006f * knock(t * v.length);
+        return p;
+    }
+
+    const ReloadBeats& b = reloadBeats(weapon, v.dry);
+    const auto since = [&](float beat) { return beat < 0.0f ? -1.0f : (t - beat) * v.length; }; // seconds
+    p.work = smooth(t / (0.9f * std::min(b.grip, 0.20f))) * (1.0f - smooth(span(t, std::max(b.in, b.home) + 0.02f, 0.995f)));
+
+    // --- The magazine ---
+    constexpr float kPullEnds = 1.0f; // it leaves the gun moving, and the hand goes on with it
+    if (t < kMagazineOut) p.pulled = v.resumed ? hold.out : hold.out * glide(span(t, b.pull, kMagazineOut), 0.0f, 1.0f + kPullEnds);
+    else if (t < b.up) p.pulled = hold.out;
+    else p.pulled = hold.out * (1.0f - glide(span(t, b.up, b.in), 0.6f, 1.6f));
+    p.rock = hold.rock * smooth(p.pulled / hold.out);
+    if (t < b.stow) p.carried = glide(span(t, kMagazineOut, b.stow), 1.0f, 0.0f);
+    else p.carried = 1.0f - glide(span(t, b.draw, b.up), 0.0f, 0.5f);
+    const float half = 0.5f * (b.stow + b.draw);
+    p.inPouch = smooth(span(t, b.stow - 0.02f, half)) * (1.0f - smooth(span(t, half, b.draw + 0.02f)));
+
+    // --- The hand ---
+    const auto on = [&](P::Place from, P::Place to, float start, float end) { p.from = from, p.to = to, p.way = smooth(span(t, start, end)); };
+    const bool bolt = b.reach >= 0.0f;
+    if (bolt && t < b.reach) on(P::Front, P::Bolt, 0.02f, b.reach);
+    else if (bolt && t < b.back + 0.01f) on(P::Bolt, P::Bolt, b.reach, b.back);
+    else if (t < b.grip) on(bolt ? P::Bolt : P::Front, P::Magazine, bolt ? b.back + 0.01f : 0.02f, b.grip);
+    else if (t < b.in + 0.01f) on(P::Magazine, P::Magazine, b.grip, b.in);
+    else if (b.slap >= 0.0f && t < b.slap) on(P::Magazine, P::Bolt, b.in + 0.01f, b.slap);
+    else if (b.slap >= 0.0f && t < b.home + 0.01f) on(P::Bolt, P::Bolt, b.slap, b.home);
+    else on(b.slap >= 0.0f ? P::Bolt : P::Magazine, P::Front, (b.slap >= 0.0f ? b.home : b.in) + 0.01f, b.front);
+    if (b.slap >= 0.0f) p.lift = 0.07f * smooth(span(t, b.in, b.slap)) * (1.0f - std::pow(span(t, b.slap, b.home), 2.0f)); // over it, and down on it
+
+    // --- The action ---
+    if (v.dry && b.home >= 0.0f) {
+        const float shut = span(t, b.home - 0.02f / std::max(v.length, 0.1f), b.home); // a spring does that: 20 ms
+        p.action = (bolt ? smooth(span(t, b.reach, b.back)) : 1.0f) * (1.0f - shut);
+        if (v.resumed && t < b.home) p.action = 1.0f - shut;
+    } else p.action = 0.0f;
+
+    // --- The gun ---
+    const float w = hold.weight;
+    p.shift = hold.shift * p.work;
+    p.turn = hold.turn * p.work;
+    if (!v.resumed) {
+        // It leans against the pull, and jumps when it lets go.
+        const float pull = smooth(span(t, b.grip, b.pull)) * (1.0f - smooth(span(t, b.pull, kMagazineOut)));
+        p.shift.y -= 0.014f * w * pull;
+        p.turn.x -= 0.035f * w * pull;
+        p.turn.x += 0.020f * w * knock(since(kMagazineOut));
+        p.shift.z += 0.016f * w * knock(since(b.back));
+    }
+    p.shift.y += 0.020f * w * knock(since(b.in));
+    p.turn.x += 0.040f * w * knock(since(b.in));
+    p.turn.z -= 0.050f * w * knock(since(b.in));
+    p.shift.z -= 0.012f * w * knock(since(b.home));
+    p.turn.x -= 0.030f * w * knock(since(b.home));
+
+    // --- The rest of the body ---
+    p.dig = p.carried;
+    p.look = p.work * (1.0f - 0.65f * p.dig);
+    return p;
+}
+
+} // namespace wl

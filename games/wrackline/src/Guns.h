@@ -2,6 +2,7 @@
 // The guns in the player's hands (ammunition, rhythm, reloads, swapping, spread, recoil) and
 // what a bullet does to a body made of plates, weak points and parts. No rendering, no world.
 #include "PlayerMotor.h"
+#include "Reload.h"
 
 namespace wl {
 
@@ -17,6 +18,7 @@ struct Stance {
 struct GunEvents {
     bool fired = false, dryClick = false;
     bool reloadStarted = false, magazineOut = false, shellIn = false, reloadDone = false;
+    bool magazineFree = false, magazineIn = false, boltBack = false, boltHome = false; // the new reload only
     bool swapStarted = false, swapDone = false;
     int weapon = 0;
     int burstShot = 0; // 0 for the first shot of a burst
@@ -39,6 +41,7 @@ public:
     bool aiming() const { return m_aim > 0.5f; }
     bool reloading() const { return m_reloading; }
     float reloadProgress() const; // 0..1, 1 when not reloading
+    ReloadView reloadView(float ahead = 0.0f) const; // for drawing it, `ahead` seconds after the last step
     bool swapping() const { return m_swap > 0.0f; }
     float swapProgress() const;   // 0..1, 1 when not swapping
     float sinceShot() const { return m_sinceShot; } // seconds
@@ -50,10 +53,12 @@ private:
     struct Gun {
         int ammo = 0;
         bool magazineOut = false;
+        bool dry = false; // shot empty: nothing in the chamber either
         float reloadDone = 0.0f; // seconds of the reload already done, kept when it is interrupted
     };
     Gun& gun() { return m_guns[static_cast<size_t>(m_current)]; }
     float reloadTime() const;
+    float beat(float ahead = 0.0f) const; // how far the reload is on its beats, 0..1
     void stopReload();
 
     const Tuning* m_t;
@@ -62,7 +67,10 @@ private:
     float m_aim = 0.0f, m_bloom = 0.0f, m_swap = 0.0f, m_sinceShot = 10.0f, m_fireBuffer = 0.0f;
     int m_cooldown = 0, m_burst = 0;
     bool m_reloading = false, m_shellFromEmpty = false;
-    float m_reloadLength = 1.0f;
+    float m_reloadLength = 1.0f, m_reloadLeft = 0.0f; // m_reloadLeft: taken up again, what is still to do; else 0
+    float m_wantsReload = 0.0f; // seconds a press of the key is still remembered
+    int m_shells = 0;           // put in since this reload started
+    bool m_dry = false, m_seated = false; // it started with the gun shot empty; the new magazine's rounds are in already
 };
 
 // Recoil turns the real aim. Feed it each shot; every frame it returns how far to turn.

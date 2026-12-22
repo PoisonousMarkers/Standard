@@ -322,6 +322,10 @@ void YardScene::update(float dt) {
         m_tuning.motion.fluid = !m_tuning.motion.fluid;
         m_notice = m_tuning.motion.fluid ? "New movement (F4 switches)" : "Movement as in version 3 (F4 switches)";
     }
+    if (in.pressed(SDL_SCANCODE_F6)) {
+        m_tuning.reload.fresh = !m_tuning.reload.fresh;
+        m_notice = m_tuning.reload.fresh ? "New reload (F6 switches)" : "Reload as in version 4 (F6 switches)";
+    }
     if (m_options.selftest && m_pauseMenu.visible()) {
         m_paused = true;
         closeMenus();
@@ -565,7 +569,12 @@ void YardScene::selftestStep() {
         }
         if (t == 62) press(SDL_SCANCODE_R, false);
         if (t == 64) check(m_sim->guns().reloading(), "R reloads");
-        if (t == 66) {
+        if (t == 66 || t == 76) press(SDL_SCANCODE_F6, true);
+        if (t == 68 || t == 78) press(SDL_SCANCODE_F6, false);
+        if (t == 72) check(!m_tuning.reload.fresh, "F6 goes to the old reload");
+        if (t == 82) check(m_tuning.reload.fresh, "and back to the new one");
+        if (t == 84) check(m_sim->guns().reloading(), "in the middle of a reload");
+        if (t == 86) {
             play(Area::Course);
             next();
         }

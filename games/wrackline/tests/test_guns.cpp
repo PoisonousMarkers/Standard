@@ -78,7 +78,7 @@ TEST_CASE("kill times match the design table") {
         {"drover on the radiator", drover(t.robots), 1, {6, 0.6f}, {2, 0.9f}, {5, 0.8f}},
         {"lark", simple(t.robots.larkCore), 0, {3, 0.2f}, {1, 0.0f}, {3, 0.4f}},
         {"picker", simple(t.robots.pickerCore), 0, {4, 0.4f}, {1, 0.0f}, {3, 0.4f}},
-        {"bulwark from the front", bulwark(t.robots), 0, {58, 11.88f}, {11, 9.0f}, {55, 16.13f}}, // the sheet has 10.5 s for the Scupper, from its next magazine
+        {"bulwark from the front", bulwark(t.robots), 0, {58, 11.88f}, {11, 10.53f}, {55, 16.13f}},
         {"bulwark on a radiator", bulwark(t.robots), 1, {16, 1.8f}, {4, 2.7f}, {14, 3.9f}},
         {"picker on the battery", weak(t.robots.pickerCore), 0, {2, 0.1f}, {1, 0.0f}, {2, 0.2f}},
         {"lark on the camera", weak(t.robots.larkCore), 0, {1, 0.0f}, {1, 0.0f}, {1, 0.0f}},
@@ -164,7 +164,9 @@ TEST_CASE("one press is one shot, and an early press is kept") {
 }
 
 TEST_CASE("reloads: times, and picking up where the magazine came out") {
-    const Tuning t;
+    Tuning t;
+    WeaponTuning& singles = t.weapons[kScupper]; // it now changes its whole drum; one at a time is still there to be tuned back to
+    singles.magazine = 5, singles.reload = singles.reloadEmpty = 0.55f, singles.shellByShell = true;
     GunRack rack(t);
     PlayerInput in;
     in.fireHeld = true;
@@ -209,7 +211,7 @@ TEST_CASE("reloads: times, and picking up where the magazine came out") {
     }
     CHECK(static_cast<float>(steps) * kDt < 0.45f + 2.2f * 0.65f);
 
-    // The shotgun loads a shell at a time and can fire in between.
+    // A gun that loads a shell at a time can fire in between.
     in.selectWeapon = kScupper;
     rack.step(in, kStill, kDt);
     in.selectWeapon = -1;

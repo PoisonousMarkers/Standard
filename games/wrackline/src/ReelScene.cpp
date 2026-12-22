@@ -55,6 +55,27 @@ const Part kParts[] = {
     {"Stop on the ramp", 1.0f},
 };
 
+// The reloads. Each part starts afresh, with the gun in the hands and so many rounds left in it.
+struct ReloadPart {
+    const char* name;
+    int gun;
+    int left;           // rounds in the gun when the pictures start; all of them are fired
+    bool key;           // press the reload key, else the gun is empty and does it by itself
+    float seconds;
+    vec2 move{0.0f};
+    bool aim = false, leftShoulder = false;
+    float roll = -1.0f; // seconds in: roll, which breaks the reload off
+};
+const ReloadPart kReloads[] = {
+    {"Halyard, some rounds left", kHalyard, 12, true, 3.0f},
+    {"Halyard, from empty", kHalyard, 3, false, 3.5f},
+    {"Scupper, from empty", kScupper, 1, false, 3.2f},
+    {"Bodkin, from empty", kBodkin, 1, false, 2.0f},
+    {"Halyard, jogging", kHalyard, 12, true, 2.8f, {0, 1}},
+    {"Halyard, a roll in the middle", kHalyard, 12, true, 4.0f, {0, 1}, false, false, 1.75f},
+    {"Scupper, left shoulder", kScupper, 1, false, 3.2f, {}, false, true},
+};
+
 int steps(const Part& p) { return static_cast<int>(std::lround(p.seconds * 60.0f)); }
 
 } // namespace
@@ -64,17 +85,62 @@ void ReelScene::onEnter() {
     Renderer& r = app().renderer();
     yardLook(*this);
     loadTuning(m_tuning); // as shipped: nobody's own settings
-    m_tuning.motion.fluid = !m_old;
+    if (!m_reloads) m_tuning.motion.fluid = !m_old;
+    else if (m_old) {
+        m_tuning.reload.fresh = false;
+        WeaponTuning& s = m_tuning.weapons[kScupper];
+        s.magazine = 5, s.reload = s.reloadEmpty = 0.55f, s.shellByShell = true;
+    }
     yardArt(r, m_art, false);
     m_sim = std::make_unique<Sim>(world(), physics(), navigation(), m_tuning, m_art, 1u);
     m_show.build(world(), m_art);
     m_player.build(world(), m_art);
     m_effects.build(world(), m_art);
-    begin(0);
+    begin(static_cast<size_t>(std::max(m_only, 0)));
+}
+
+void ReelScene::beginReload(size_t part) {
+    const ReloadPart& p = kReloads[part];
+    SD_INFO("reel: {:6.2f} s  {}", static_cast<double>(m_pictures * m_every) / 60.0, p.name);
+    m_sim->start(Area::Course);
+    m_sim->motor().teleport({-50, 0, 9});
+    m_sim->setLook(-0.5f * math::kPi, 0.0f);
+    if (p.leftShoulder) m_sim->swapShoulder();
+    // Off the record: the gun up, and fired until it has as many rounds as it should.
+    PlayerInput in;
+    in.selectWeapon = p.gun;
+    for (int i = 0; i < 2400; ++i) {
+        const GunRack& guns = m_sim->guns();
+        const bool fire = i > 60 && guns.current() == p.gun && guns.ammo() > p.left;
+        in.fireHeld = fire;
+        in.firePressed = fire && (guns.weapon().automatic ? guns.ammo() == guns.weapon().magazine : true);
+        m_sim->step(in, 1.0f / 60.0f);
+        in.selectWeapon = -1;
+        if (i > 60 && guns.ammo() <= p.left) break;
+    }
+    m_sim->fx.clear();
+    m_sim->marks.clear();
+    m_effects.clear();
+    m_settle = kSettle + 60;
+}
+
+void ReelScene::playReload(float dt) {
+    const ReloadPart& p = kReloads[m_part];
+    const GunRack& guns = m_sim->guns();
+    const float t = static_cast<float>(m_step) / 60.0f;
+    const bool fire = t >= 0.15f && t < 0.6f && guns.ammo() > (p.key ? p.left - 3 : 0) && !guns.reloading();
+    m_input.move = p.move;
+    m_input.aim = p.aim;
+    m_input.fireHeld = fire;
+    m_input.firePressed = fire && (!guns.weapon().automatic || t < 0.17f);
+    m_input.reloadPressed = p.key && m_step == 36;
+    m_input.rollPressed = p.roll > 0.0f && m_step == static_cast<int>(p.roll * 60.0f);
+    m_sim->look({0.0f, 0.0f}, fire, dt);
+    ++m_step;
 }
 
 void ReelScene::begin(size_t part) {
-    if (part >= std::size(kParts)) {
+    if (part >= (m_reloads ? std::size(kReloads) : std::size(kParts))) {
         m_done = true;
         SD_INFO("reel: {} pictures, {:.2f} s", m_pictures, static_cast<double>(m_pictures) / 60.0);
         app().quit();
@@ -82,6 +148,7 @@ void ReelScene::begin(size_t part) {
     }
     m_part = part;
     m_step = 0;
+    if (m_reloads) return beginReload(part);
     const Part& p = kParts[part];
     SD_INFO("reel: {:6.2f} s  {}", static_cast<double>(m_pictures) / 60.0, p.name);
     if (part > 0 && !p.ramp) return;
@@ -100,10 +167,11 @@ void ReelScene::fixedUpdate(float dt) {
     m_input = {};
     if (m_settle > 0) --m_settle;
     else {
-        if (m_step >= steps(kParts[m_part])) begin(m_part + 1);
+        if (m_step >= (m_reloads ? static_cast<int>(kReloads[m_part].seconds * 60.0f) : steps(kParts[m_part]))) begin(m_only < 0 ? m_part + 1 : std::size(kParts));
         if (m_done) return;
     }
-    if (m_settle == 0) {
+    if (m_settle == 0 && m_reloads) playReload(dt);
+    else if (m_settle == 0) {
         const Part& p = kParts[m_part];
         const bool first = m_step == 0;
         m_input.move = glm::length(p.move) > 1.0f ? glm::normalize(p.move) : p.move;
@@ -145,11 +213,19 @@ void ReelScene::render(Renderer& renderer, float alpha) {
         camera.fovY = math::radians(c.fov);
         p.cameraDistance = glm::length(c.eye - c.pivot);
         p.fadeDistance = m_tuning.camera.fadeDistance;
+    } else if (m_reloads) { // where both hands show, from chest height
+        const float side = kReloads[m_part].leftShoulder ? 1.0f : -1.0f;
+        const vec3 ahead = yawForward(m_sim->yaw()), right = yawRight(m_sim->yaw());
+        camera.position = p.feet + ahead * 1.75f + right * (1.9f * side) + vec3(0, 1.45f, 0);
+        camera.lookAt(p.feet + ahead * 0.22f + vec3(0, 1.12f, 0));
+        camera.fovY = math::radians(38.0f);
     } else watch(p.feet, dt);
     m_player.pose(p, dt);
     m_effects.update(dt);
     for (const FxEvent& e : m_shown) m_effects.play(e, m_player.muzzle());
     m_shown.clear();
+    if (m_settle == 0 && !m_done && m_frames++ % m_every) return; // left out
+    if (m_every > 1 && m_settle > 8) return;
     Scene::render(renderer, alpha);
     drawRobotModels(world(), renderer, alpha);
     if (m_done || m_settle > 0) return;
@@ -160,7 +236,7 @@ void ReelScene::render(Renderer& renderer, float alpha) {
 
 void ReelScene::renderOverlay(Renderer& renderer) {
     char line[64];
-    std::snprintf(line, sizeof(line), "%5.2f s  %s", static_cast<double>(m_pictures) / 60.0, kParts[m_part].name);
+    std::snprintf(line, sizeof(line), "%5.2f s  %s", static_cast<double>(m_pictures * m_every) / 60.0, m_reloads ? kReloads[m_part].name : kParts[m_part].name);
     Overlay2D& o = renderer.overlay();
     const float scale = std::max(std::round(static_cast<float>(app().window().height()) / 270.0f), 1.0f);
     const vec2 size = o.measureText(line, scale), at(8.0f * scale, static_cast<float>(app().window().height()) - size.y - 8.0f * scale);

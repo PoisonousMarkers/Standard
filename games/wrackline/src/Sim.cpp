@@ -561,10 +561,15 @@ void Sim::step(PlayerInput in, float dt) {
     const vec3 hands = gun(1.0f).grip;
     if (g.fired) fire(g);
     if (g.dryClick) emit(Fx::DryClick, hands, {0, 1, 0}, g.weapon);
-    if (g.reloadStarted) emit(Fx::ReloadStart, hands, {0, 1, 0}, g.weapon);
-    if (g.magazineOut) emit(Fx::MagazineOut, hands, {0, 1, 0}, g.weapon);
+    const bool fresh = m_t.reload.fresh;
+    if (g.reloadStarted) emit(fresh ? Fx::ReloadHands : Fx::ReloadStart, hands, {0, 1, 0}, g.weapon);
+    if (g.magazineFree) emit(Fx::MagazineFree, hands, {0, 1, 0}, g.weapon);
+    if (g.magazineOut && !fresh) emit(Fx::MagazineOut, hands, {0, 1, 0}, g.weapon);
     if (g.shellIn) emit(Fx::ShellIn, hands, {0, 1, 0}, g.weapon);
-    if (g.reloadDone) emit(Fx::ReloadDone, hands, {0, 1, 0}, g.weapon);
+    if (g.magazineIn) emit(Fx::MagazineIn, hands, {0, 1, 0}, g.weapon);
+    if (g.boltBack) emit(Fx::BoltBack, hands, {0, 1, 0}, g.weapon);
+    if (g.boltHome) emit(Fx::BoltHome, hands, {0, 1, 0}, g.weapon);
+    if (g.reloadDone) emit(fresh ? Fx::ReloadHands : Fx::ReloadDone, hands, {0, 1, 0}, g.weapon);
     if (g.swapStarted) emit(Fx::Swap, hands, {0, 1, 0}, m_guns->next());
     stepBullets(dt);
     stepShells(dt);

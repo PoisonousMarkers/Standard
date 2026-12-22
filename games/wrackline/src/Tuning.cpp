@@ -154,6 +154,15 @@ const ComponentInfo& shootingInfo() {
     });
 }
 
+const ComponentInfo& reloadInfo() {
+    using R = ReloadTuning;
+    return describe<R>("Reload", [](ComponentBuilder<R>& b) {
+        b.field("New Reload", &R::fresh)
+            .field("Seated Magazine Counts", &R::seatedCounts)
+            .field("Broken Off Keeps Its Time", &R::keepsTime);
+    });
+}
+
 const ComponentInfo& weaponInfo() {
     using W = WeaponTuning;
     return describe<W>("Weapon", [](ComponentBuilder<W>& b) {
@@ -318,9 +327,8 @@ Tuning::Tuning() {
     s.pellets = 9;
     s.stepsBetweenShots = 54;
     s.automatic = false;
-    s.magazine = 5;
-    s.reload = s.reloadEmpty = 0.55f;
-    s.shellByShell = true;
+    s.magazine = 6;
+    s.reload = s.reloadEmpty = 2.4f;
     s.bulletSpeed = 300.0f;
     s.falloffStart = 10.0f;
     s.falloffEnd = 22.0f;
@@ -362,7 +370,8 @@ std::vector<TuningSection> tuningSections(Tuning& t) {
                                    {"movement", "Motion", &motionInfo(), &t.motion},
                                    {"movement", "Controls", &controlsInfo(), &t.controls},
                                    {"movement", "Health", &healthInfo(), &t.health},
-                                   {"weapons", "Shooting", &shootingInfo(), &t.shooting}};
+                                   {"weapons", "Shooting", &shootingInfo(), &t.shooting},
+                                   {"weapons", "Reloading", &reloadInfo(), &t.reload}};
     for (int i = 0; i < kWeaponCount; ++i)
         out.push_back({"weapons", weaponName(i), &weaponInfo(), &t.weapons[static_cast<size_t>(i)]});
     out.push_back({"robots", "Robots", &robotsInfo(), &t.robots});

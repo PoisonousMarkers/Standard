@@ -2,19 +2,27 @@
 // Plays the same short run through the yard every time and saves every picture of it, sixty for each
 // second of the game however slow the machine is. For looking at how the player moves, and for putting
 // two ways of moving side by side (MotionTuning in Tuning.h); tools/reel.sh makes the videos.
-//   wrackline --reel <folder> [--old] [--side] [--size W H]
+//   wrackline --reel <folder> [--old] [--side] [--reloads] [--every N] [--part N] [--size W H]
 //   --old    the movement as in version 3, else the new one
 //   --side   seen from beside the player, feet and all, else through the game's own camera
+//   --reloads  another run: every gun reloaded, on the spot, on the move and broken off. --old is then the reload
+//              of version 4 with its five single shells, --side from ahead and to the left; tools/reload-reel.sh
+//   --every N  only each Nth picture, for a quick look; --part N only that part, counted from 0
 // The parts of the run and when they start go to the log and stand in the pictures.
 #include "Effects.h"
 #include "PlayerModel.h"
 #include "Show.h"
+#include <algorithm>
 
 namespace wl {
 
 class ReelScene : public Scene {
 public:
-    ReelScene(std::string folder, bool old, bool side) : m_folder(std::move(folder)), m_old(old), m_side(side) {}
+    struct Options {
+        bool old = false, side = false, reloads = false;
+        int every = 1, only = -1;
+    };
+    ReelScene(std::string folder, const Options& o) : m_folder(std::move(folder)), m_old(o.old), m_side(o.side), m_reloads(o.reloads), m_every(std::max(o.every, 1)), m_only(o.only) {}
     void onEnter() override;
     void fixedUpdate(float dt) override;
     void render(Renderer& renderer, float alpha) override;
@@ -22,10 +30,13 @@ public:
 
 private:
     void begin(size_t part);
+    void beginReload(size_t part);
+    void playReload(float dt);
     void watch(const vec3& feet, float dt); // the camera of --side
 
     std::string m_folder;
-    bool m_old, m_side;
+    bool m_old, m_side, m_reloads;
+    int m_every, m_only, m_frames = 0;
     Tuning m_tuning;
     Art m_art;
     Show m_show;
