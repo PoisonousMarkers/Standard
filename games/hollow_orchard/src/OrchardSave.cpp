@@ -105,6 +105,7 @@ bool OrchardScene::loadGame() {
         const json& p = j.at("player");
         const json& feet = p.at("feet");
         if (m_body) m_body->setFeet({feet.at(0).get<float>(), feet.at(1).get<float>() + 0.05f, feet.at(2).get<float>()});
+        m_eyeSettled = false;
         m_yaw = p.at("yaw").get<float>();
         m_pitch = p.at("pitch").get<float>();
         m_tool = static_cast<Tool>(p.at("tool").get<int>());

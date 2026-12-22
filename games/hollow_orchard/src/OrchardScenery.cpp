@@ -267,6 +267,7 @@ void OrchardScene::updateGlove(Entity tool, bool shown) {
     if (m_glove == kNullEntity) {
         {
             m_glove = world().create("Glove");
+            world().add<NoInterpolation>(m_glove);
             Material cloth{color::hex(0x6b6a3c, 1.0f)};
             cloth.roughness = 0.95f;
             cloth.castShadows = false;
