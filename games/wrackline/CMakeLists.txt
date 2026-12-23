@@ -34,6 +34,10 @@ sd_add_selftest(wrackline_home TARGET wrackline ARGS --home --selftest --hidden 
 add_executable(wrackline_mod_table tools/mod_table.cpp)
 target_link_libraries(wrackline_mod_table PRIVATE wrackline_game)
 
+# Watches the machines on the real map without a screen: wrackline_fight_lab <assets folder> --plan fight --site keelyard
+add_executable(wrackline_fight_lab EXCLUDE_FROM_ALL tools/fight_lab.cpp)
+target_link_libraries(wrackline_fight_lab PRIVATE wrackline_game)
+
 if(SD_BUILD_TESTS)
   file(GLOB WL_TESTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_*.cpp)
   add_executable(wrackline_tests ${WL_TESTS})
