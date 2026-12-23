@@ -315,6 +315,7 @@ bool onShelf(Shelf s, ItemKind k) {
     case ItemKind::Wear: return s == Shelf::All || s == Shelf::Gear;
     case ItemKind::Scrap:
     case ItemKind::Part:
+    case ItemKind::Core:
     case ItemKind::Power: return s == Shelf::All || s == Shelf::Salvage;
     case ItemKind::Goods: return s == Shelf::All || s == Shelf::Goods;
     case ItemKind::Plan:
@@ -334,7 +335,7 @@ std::vector<int> listed(const LootData& data, const Store& s, Shelf shelf, Order
     };
     // What a player would reach for first comes first.
     static constexpr ItemKind kFirst[] = {ItemKind::Gun, ItemKind::Mod, ItemKind::Ammo, ItemKind::Aid, ItemKind::Gadget, ItemKind::Tool, ItemKind::Key, ItemKind::Pack,
-                                          ItemKind::Wear, ItemKind::Power, ItemKind::Part, ItemKind::Scrap, ItemKind::Goods, ItemKind::Plan, ItemKind::Page};
+                                          ItemKind::Wear, ItemKind::Core, ItemKind::Power, ItemKind::Part, ItemKind::Scrap, ItemKind::Goods, ItemKind::Plan, ItemKind::Page};
     static_assert(std::size(kFirst) == static_cast<size_t>(ItemKind::Count));
     std::vector<Row> rows;
     for (size_t i = 0; i < s.slots.size(); ++i) {

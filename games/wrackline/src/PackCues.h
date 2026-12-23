@@ -1,7 +1,7 @@
 #pragma once
-// What the hands are heard doing with loot: things picked up, a supply case coming open, its lid, and the small
-// blip of a case that is still shut nearby. The pages of the pack have their own sounds (UiSounds.h). It looks
-// at the loot and never changes it. Without the recordings it is silent.
+// What the hands are heard doing with loot: things picked up, a supply case coming open, its lid, each
+// thing that turns up in it, and the small blip of a case that is still shut nearby. The pages of the pack have
+// their own sounds (UiSounds.h). It looks at the loot and never changes it. Without the recordings it is silent.
 //
 //   cues.before(loot);                              // before each step: what lies there now
 //   cues.tell(audio, bank, loot, volume, inPack);   // after it: the loot's events, before they are emptied

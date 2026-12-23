@@ -110,6 +110,7 @@ struct Reader {
                 o.item = item(s.at("item").get<std::string>(), d.id);
                 const std::string where = d.id + ", " + o.item;
                 at = where;
+                if (items.find(o.item)->kind == ItemKind::Core) wrong(where + " is a core, which no trader sells: it only comes from a wreck");
                 only(s, where, {"item", "stock", "chance", "price", "needs"});
                 o.least = whole(s.at("stock").at(0), where, 0);
                 o.most = whole(s.at("stock").at(1), where, std::max(o.least, 1));

@@ -33,7 +33,8 @@ inline const std::string kSmallItems = R"({"items": [
     {"id": "lamp", "name": "Lamp", "kind": "goods", "kg": 1, "stack": 1},
     {"id": "radio", "name": "Radio", "kind": "tool", "kg": 1, "stack": 1},
     {"id": "sketch", "name": "Sketch", "kind": "plan", "kg": 1, "stack": 1},
-    {"id": "relic", "name": "Relic", "kind": "page", "kg": 1, "stack": 1}
+    {"id": "relic", "name": "Relic", "kind": "page", "kg": 1, "stack": 1},
+    {"id": "heart", "name": "Heart", "kind": "core", "kg": 1, "stack": 1}
 ]})";
 
 inline const std::string kSmallMarket = R"({

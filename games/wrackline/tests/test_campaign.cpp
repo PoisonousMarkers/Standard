@@ -302,7 +302,7 @@ TEST_CASE("campaign: a lost pack is there in the next raid, and given back if th
     }
     SUBCASE("fetched") {
         g.raid.sim().motor().teleport(g.raid.raid()->lostPack()->at + vec3(0, 0.1f, 0));
-        g.raid.step({}, {true, false, true}, kDt);
+        g.raid.step({}, {true}, kDt);
         CHECK_FALSE(g.raid.raid()->lostPack().has_value());
         g.leave();
         const RaidReport r = a.game.finish(g.raid);
@@ -541,7 +541,7 @@ TEST_CASE("campaign: a broken machine and an open case are counted") {
     g.raid.sim().setLook(std::atan2(front.x, front.z), -0.4f);
     g.run(0.3f);
     for (float t = 0.0f; t < shipped().items.rules.openTime + 1.0f; t += kDt) {
-        g.raid.step({}, {t == 0.0f, true, true}, kDt);
+        g.raid.step({}, {t == 0.0f}, kDt);
         g.physics.step(kDt);
     }
     CHECK(g.raid.casesOpened() == 1);
@@ -551,6 +551,15 @@ TEST_CASE("campaign: a broken machine and an open case are counted") {
     CHECK(g.raid.machinesBroken() == 1);
     g.run(6.0f); // it has come apart
     CHECK(g.raid.machinesBroken() == 1);
+
+    // Its wreck can be searched too, and is no supply case.
+    const auto& all = g.raid.loot().cases();
+    const auto wreck = std::find_if(all.begin(), all.end(), [](const Loot::Case& c) { return !c.machine.empty(); });
+    REQUIRE(wreck != all.end());
+    Json j = g.raid.loot().save();
+    j["cases"][static_cast<size_t>(wreck - all.begin())]["sealed"] = false;
+    REQUIRE(g.raid.loot().load(j));
+    CHECK(g.raid.casesOpened() == 1);
 }
 
 // --- What the workshops change ------------------------------------------------------------------
@@ -636,7 +645,9 @@ TEST_CASE("campaign: the Radio room's forecast is what the raid then does") {
         a.game.callOff();
     }
     const std::vector<HeavyPatrol> heavy = heavyPatrols();
-    REQUIRE(heavy.size() == 2);
-    CHECK(heavy.back().machine == "Bulwark");
-    CHECK(heavy.back().site == "Outfall");
+    REQUIRE(heavy.size() == 3);
+    const auto at = [&](const char* machine) { return std::find_if(heavy.begin(), heavy.end(), [&](const HeavyPatrol& p) { return p.machine == machine; })->site; };
+    CHECK(at("Locker") == "Keelyard");
+    CHECK(at("Bulwark") == "Outfall");
+    CHECK(at("Gantry") == "Outfall");
 }

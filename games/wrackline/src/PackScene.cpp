@@ -5,7 +5,6 @@
 namespace wl {
 
 namespace {
-constexpr float kPadHold = 0.25f; // s: longer than a tap for reloading
 } // namespace
 
 void PackScene::buildPack(Loot& loot) {
@@ -33,19 +32,19 @@ void PackScene::read() {
     }
     if (open) m_sim->setLook(yaw, pitch); // the mouse and the right stick belong to the pack
 
-    // E, or X held on the pad: a tap of X still reloads.
+    // E, or X held on the pad: a tap of X still reloads, except at a case.
     const bool x = in.held(SDL_GAMEPAD_BUTTON_WEST);
     if (m_padWait && !x) {
         if (!in.pressed(SDL_SCANCODE_R)) m_input.reloadPressed = false;
         m_padWait = false;
     }
-    m_padHold = x && !open && !m_padWait ? m_padHold + static_cast<float>(app().timing().frameSeconds) : 0.0f;
-    if (x && m_padHold >= kPadHold && m_loot->target().type != Loot::Target::Type::None) m_padUsed = true;
+    const bool ahead = m_loot->target().type != Loot::Target::Type::None || m_options.gadgets; // or a way out, a crate, a cable
+    if (m_padUse.step(x && !open && !m_padWait, tapOpens(), ahead, static_cast<float>(app().timing().frameSeconds))) m_padUsed = true;
     if (m_padUsed && !x) {
         if (in.released(SDL_GAMEPAD_BUTTON_WEST) && !in.pressed(SDL_SCANCODE_R)) m_input.reloadPressed = false;
         m_padUsed = false;
     }
-    m_useHeld = in.held(SDL_SCANCODE_E) || m_padUsed || m_stagedUse;
+    m_useHeld = in.held(SDL_SCANCODE_E) || m_padUsed || std::exchange(m_stagedUse, false);
     m_use |= (m_useHeld && !m_useWas) || in.pressedSinceLastStep(SDL_SCANCODE_E);
     m_useWas = m_useHeld;
     if (open) m_use = false;
@@ -57,6 +56,13 @@ void PackScene::read() {
         else if (m_sim->alive()) openPack(-1);
     }
     m_packWas = pack;
+}
+
+bool PackScene::tapOpens() const {
+    const Loot::Target t = m_loot->target();
+    if (t.type != Loot::Target::Type::Case) return false;
+    const Loot::Case& c = m_loot->cases()[static_cast<size_t>(t.index)];
+    return c.sealed || m_loot->searching(c);
 }
 
 void PackScene::busyHands() {
@@ -93,7 +99,7 @@ void PackScene::closePack() {
     m_crouchWas = in.held(SDL_SCANCODE_LCTRL) || in.held(SDL_SCANCODE_C) || in.held(SDL_GAMEPAD_BUTTON_EAST);
     m_useWas = true; // let go of it first
     m_padWait = in.held(SDL_GAMEPAD_BUTTON_WEST);
-    m_padHold = 0.0f;
+    m_padUse = {};
     m_sprintOn = m_aimOn = false;
     m_input = {};
     m_fireReady = false;
@@ -130,9 +136,9 @@ void PackScene::lootHud(bool other) {
         s.prompt = std::string(pad ? "Hold X   " : "E   ") + (d ? d->name : stack.item) + (stack.count > 1 ? " x" + std::to_string(stack.count) : "") + kg;
     } else if (t.type == Loot::Target::Type::Case) {
         const Loot::Case& c = m_loot->cases()[static_cast<size_t>(t.index)];
-        if (m_loot->opening() >= 0) s.prompt = "Opening the supply case";
-        else if (c.sealed) s.prompt = std::string(pad ? "Hold X" : "Hold E") + "   Open the supply case";
-        else s.prompt = std::string(pad ? "Hold X   " : "E   ") + c.name;
+        const bool wreck = !c.machine.empty();
+        if (m_loot->opening() >= 0) s.prompt = wreck ? "Getting into the wreck" : "Opening the supply case";
+        else s.prompt = std::string(!pad ? "E" : tapOpens() ? "X" : "Hold X") + "   " + (!c.sealed ? c.name + (c.holds.empty() ? ", empty" : "") : wreck ? "Search the " + c.name : "Open the supply case");
     }
     m_lootHud.update(s);
 }

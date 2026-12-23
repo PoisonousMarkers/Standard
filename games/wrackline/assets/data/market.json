@@ -24,7 +24,8 @@
     "bolts": 2, "wiring": 3, "copper_cable": 5, "ceramic_plate": 24, "shell_plate": 6,
     "camera_glass": 14, "fan_motor": 14, "pump_valve": 14, "battery": 16, "pulse_emitter": 18, "wheel_motor": 20,
     "rocket_motor": 20, "gun_coil": 24, "gun_barrels": 26, "beam_emitter": 200,
-    "power_cell": 45, "capacitor_bank": 70, "master_cell": 250,
+    "power_cell": 45, "capacitor_bank": 70,
+    "lark_core": 35, "picker_core": 35, "drover_core": 50, "locker_core": 70, "bulwark_core": 90, "master_cell": 250,
     "medicine": 10, "books": 8, "tools": 16, "tinned_food": 6,
     "weapon_drawing": 90, "workshop_drawing": 90,
     "halyard_barrel_long_1": 45, "halyard_barrel_long": 110, "halyard_barrel_long_3": 220,
@@ -52,11 +53,11 @@
   },
 
   // "buys": kinds of items.json, or single items. "stock": fewest and most after a raid.
-  // Without a "price" an item costs its worth times "Traders Ask".
+  // Without a "price" an item costs its worth times "Traders Ask". No trader may sell a core: they only come from wrecks.
   "traders": [
     {
-      "id": "breaker", "name": "Breaker's yard", "about": "Takes machines apart. Buys scrap, parts and power.",
-      "buys": ["scrap", "part", "power"],
+      "id": "breaker", "name": "Breaker's yard", "about": "Takes machines apart. Buys scrap, parts, power and cores.",
+      "buys": ["scrap", "part", "power", "core"],
       "sells": [
         {"item": "bolts", "stock": [5, 15]},
         {"item": "wiring", "stock": [3, 8]},
@@ -109,6 +110,8 @@
     {"id": "lamps", "name": "Lights on the ramp", "wants": {"wiring": 5, "copper_cable": 4, "battery": 1}, "money": 80, "morale": 2},
     {"id": "pumps", "name": "Keep the bilge dry", "wants": {"pump_valve": 2, "wheel_motor": 1}, "money": 75, "morale": 1},
     {"id": "ward_power", "name": "Power for the ward", "about": "One night without a generator is enough.", "wants": {"power_cell": 1, "medicine": 3}, "money": 120, "morale": 3, "needs": {"raids": 5}},
+    {"id": "level_lamp", "name": "A lamp that hangs level", "about": "Ours swings with every sea. A Lark never does.", "wants": {"lark_core": 1}, "money": 70, "morale": 2, "needs": {"raids": 2}},
+    {"id": "stern_ramp", "name": "Drive the stern ramp", "about": "Twelve people haul it up by hand. A Drover would not notice.", "wants": {"drover_core": 1, "wiring": 3}, "money": 100, "morale": 3, "needs": {"raids": 6}},
     {"id": "library", "name": "A library on the bridge", "wants": {"books": 10, "tools": 1}, "money": 120, "morale": 4, "once": true, "needs": {"morale": 10}},
     {"id": "feast", "name": "The harvest supper", "wants": {"tinned_food": 15, "medicine": 2}, "money": 60, "morale": 6, "gives": {"hatch_key": 1}, "once": true, "needs": {"morale": 20}}
   ],

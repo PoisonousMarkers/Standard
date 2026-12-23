@@ -207,7 +207,7 @@ struct UpgradeScreen::Impl {
         some->setVisible(s != nullptr || table);
         if (!s && !table) return;
         plate.box->setVisible(s != nullptr);
-        if (s) plate.show(s->item, fullName(home->data(), *s), aboutItem(home->data(), *s), whatItDoes(home->data(), *s));
+        if (s) plate.show(home->data().find(s->item), fullName(home->data(), *s), aboutItem(home->data(), *s), whatItDoes(home->data(), *s));
         for (int l = 1; l <= kMostLevel; ++l) {
             UiLabel& mark = *marks[static_cast<size_t>(l - 1)];
             mark.parent()->setVisible(s != nullptr);

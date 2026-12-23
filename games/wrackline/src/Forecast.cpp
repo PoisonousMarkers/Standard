@@ -26,10 +26,10 @@ Forecast forecast(const RaidRules& rules, Difficulty d) {
 }
 
 std::vector<HeavyPatrol> heavyPatrols() {
-    // PLACEHOLDER: which machines count as heavy. The two that stand in your way instead of walking past.
+    // PLACEHOLDER: which machines count as heavy. The two that stand in your way, and the Gantry.
     std::vector<HeavyPatrol> out;
     for (const Post& p : RaidGround().field().posts)
-        if (p.kind == RobotKind::Bulwark || p.kind == RobotKind::Locker) out.push_back({robotName(p.kind), RaidGround::siteAt(p.route.empty() ? p.at.position.z : p.route.front().z)});
+        if (p.kind == RobotKind::Bulwark || p.kind == RobotKind::Locker || p.kind == RobotKind::Gantry) out.push_back({robotName(p.kind), RaidGround::siteAt(p.route.empty() ? p.at.position.z : p.route.front().z)});
     return out;
 }
 

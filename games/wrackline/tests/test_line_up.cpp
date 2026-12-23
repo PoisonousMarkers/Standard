@@ -209,17 +209,23 @@ TEST_CASE("levels: each brings what the plan says, on top of those before it") {
 TEST_CASE("levels: they cost what the plan says, by the gun's tier") {
     const TownFiles f = shippedTown();
     const GunLevels& l = f.data.gunLevels;
-    const auto same = [](const GunLevels::Cost& c, const Json& want) {
+    const auto same = [&f](const GunLevels::Cost& c, const Json& want) {
         CHECK(c.money == want["chits"].get<int>());
-        CHECK(c.parts.size() == want["parts"].size());
-        for (const Amount& a : c.parts) CHECK(want["parts"].value(a.item, 0) == a.count);
+        size_t others = 0; // the plan is older than the cores: III and IV take one on top of it
+        for (const Amount& a : c.parts)
+            if (f.items.find(a.item)->kind != ItemKind::Core) {
+                CHECK(want["parts"].value(a.item, 0) == a.count);
+                ++others;
+            }
+        CHECK(others == want["parts"].size());
+        return c.parts.size() - others;
     };
-    same(l.table, plan()["levels"]["upgrade table cost"]);
+    CHECK(same(l.table, plan()["levels"]["upgrade table cost"]) == 0);
     for (int g = 0; g < kWeaponCount; ++g)
         for (int level = 2; level <= kMostLevel; ++level) {
             CAPTURE(weaponName(g));
             CAPTURE(level);
-            same(l.cost(g, level), plan()["levels"]["cost by the gun's tier"][std::to_string(plan()["guns"][weaponName(g)]["Tier"].get<int>())][levelName(level)]);
+            CHECK(same(l.cost(g, level), plan()["levels"]["cost by the gun's tier"][std::to_string(plan()["guns"][weaponName(g)]["Tier"].get<int>())][levelName(level)]) == (level >= 3 ? 1u : 0u));
         }
     CHECK(l.step(2).bench == 0);
     CHECK(l.step(3).bench == 2);

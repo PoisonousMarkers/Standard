@@ -72,25 +72,34 @@ TEST_CASE("pack cues: what is picked up sounds like what it is") {
     }
 }
 
-TEST_CASE("pack cues: a case is heard for as long as you hold on, and then its lid") {
+TEST_CASE("pack cues: a case is heard while it opens, then its lid, then each thing in it") {
     Hands h;
     const int index = h.sealed();
     h.standAt(index);
-    h.in.use = h.in.useHeld = true;
-    for (int i = 0; i < 60; ++i) h.step();
+    h.in.use = true;
+    for (int i = 0; i < 30; ++i) h.step();
     CHECK(h.heard("case_open") == 1);
     CHECK(h.audio.activeVoices() == 1);
-    h.in.useHeld = false; // let go
+    h.in.able = false;
     h.step();
+    h.in.able = true;
     for (int i = 0; i < 30; ++i) h.audio.update(kDt);
     CHECK(h.audio.activeVoices() == 0);
     CHECK(h.heard("case_lid") == 0);
 
-    h.in.use = h.in.useHeld = true;
-    for (int i = 0; i < 190; ++i) h.step();
+    h.in.use = true;
+    for (int i = 0; i < 70; ++i) h.step();
     CHECK_FALSE(h.loot.cases()[static_cast<size_t>(index)].sealed);
     CHECK(h.heard("case_open") == 2);
     CHECK(h.heard("case_lid") == 1);
+
+    h.cues.played.clear();
+    h.in.looking = index;
+    int things = 0;
+    for (const Stack& s : h.loot.cases()[static_cast<size_t>(index)].holds.slots) things += !s.empty();
+    for (int i = 0; i < 400; ++i) h.step(true);
+    CHECK(static_cast<int>(h.cues.played.size()) == things);
+    CHECK(h.heard("item_metal") + h.heard("item_soft") == things);
 }
 
 TEST_CASE("pack cues: a shut case nearby blips once for each time you come to it") {

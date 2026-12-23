@@ -13,7 +13,7 @@
         {"gives": "Build the Halyard, Sprat and Fid. Tier 2 gun parts from drawings",
          "cost": {"bolts": 10, "wheel_motor": 2, "gun_coil": 1}, "money": 200},
         {"gives": "Build the six heaviest guns, such as the Longshore. Tier 3 gun parts",
-         "cost": {"gun_barrels": 2, "gun_coil": 4, "power_cell": 2, "workshop_drawing": 1}, "money": 380}
+         "cost": {"locker_core": 1, "gun_barrels": 2, "gun_coil": 4, "workshop_drawing": 1}, "money": 440}
       ]
     },
     {
@@ -21,7 +21,7 @@
       "levels": [
         {"gives": "Bandages and a real pack", "cost": {"bolts": 5, "copper_cable": 3, "tools": 1}, "money": 30},
         {"gives": "Vest of 50 points, fog pots", "cost": {"ceramic_plate": 2, "tools": 2, "fan_motor": 1}, "money": 220},
-        {"gives": "Vest of 75 points, quiet boots, a bigger pack", "cost": {"ceramic_plate": 2, "pulse_emitter": 2, "workshop_drawing": 1}, "money": 420}
+        {"gives": "Vest of 75 points, quiet boots, a bigger pack", "cost": {"picker_core": 2, "ceramic_plate": 2, "workshop_drawing": 1}, "money": 440}
       ]
     },
     {
@@ -29,7 +29,7 @@
       "levels": [
         {"gives": "The line gun", "cost": {"copper_cable": 6, "wheel_motor": 1, "power_cell": 1}, "money": 130, "numbers": {"Line Length": 25}},
         {"gives": "A longer line and a faster winch", "cost": {"copper_cable": 10, "wheel_motor": 3, "pump_valve": 2}, "money": 260, "numbers": {"Line Length": 35, "Winch Time": 1.8}},
-        {"gives": "Two lines at once", "cost": {"wheel_motor": 4, "capacitor_bank": 1, "workshop_drawing": 1}, "money": 420, "numbers": {"Lines": 2}}
+        {"gives": "Two lines at once", "cost": {"drover_core": 1, "wheel_motor": 4, "workshop_drawing": 1}, "money": 460, "numbers": {"Lines": 2}}
       ]
     },
     {
@@ -38,7 +38,7 @@
         {"gives": "Tide and weather forecast", "cost": {"wiring": 6, "camera_glass": 2, "battery": 1}, "money": 80, "numbers": {"Forecast": 1}},
         // Board 05 leaves this one open. The text is the proposal that stands there.
         {"gives": "Not decided. Proposal: where heavy machines will patrol", "cost": {"wiring": 8, "pulse_emitter": 2, "camera_glass": 3}, "money": 220, "numbers": {"Heavy Patrols": 1}},
-        {"gives": "Hear where the Gantry is", "cost": {"pulse_emitter": 3, "capacitor_bank": 1, "workshop_drawing": 1}, "money": 380, "numbers": {"Hear Gantry": 1}}
+        {"gives": "Hear where the Gantry is", "cost": {"lark_core": 2, "pulse_emitter": 3, "workshop_drawing": 1}, "money": 420, "numbers": {"Hear Gantry": 1}}
       ]
     },
     {
@@ -46,7 +46,7 @@
       "levels": [
         {"gives": "Boats come in 45 s", "numbers": {"Boat Wait": 45}},
         {"gives": "Boats come in 30 s", "cost": {"fan_motor": 2, "pump_valve": 3, "power_cell": 1}, "money": 230, "numbers": {"Boat Wait": 30}},
-        {"gives": "Choose where one boat waits", "cost": {"wheel_motor": 3, "power_cell": 2, "workshop_drawing": 1}, "money": 400, "numbers": {"Waiting Boat": 1}}
+        {"gives": "Choose where one boat waits", "cost": {"bulwark_core": 1, "wheel_motor": 3, "workshop_drawing": 1}, "money": 440, "numbers": {"Waiting Boat": 1}}
       ]
     }
   ],
@@ -66,9 +66,9 @@
     {"makes": "gaff", "workshop": "gun_bench", "cost": {"bolts": 8, "shell_plate": 2, "camera_glass": 1, "gun_coil": 1}, "money": 50, "something new": true},
     {"makes": "fid", "workshop": "gun_bench", "level": 2, "cost": {"gun_barrels": 1, "gun_coil": 2}, "money": 110, "something new": true},
     {"makes": "windlass", "workshop": "gun_bench", "level": 3, "cost": {"gun_barrels": 2, "gun_coil": 3, "wheel_motor": 2}, "money": 280, "something new": true},
-    {"makes": "keelson", "workshop": "gun_bench", "level": 3, "cost": {"gun_barrels": 3, "gun_coil": 5, "camera_glass": 3, "capacitor_bank": 1}, "money": 480, "something new": true},
-    {"makes": "bollard", "workshop": "gun_bench", "level": 3, "cost": {"gun_barrels": 4, "gun_coil": 4, "wheel_motor": 3, "capacitor_bank": 1}, "money": 460, "something new": true},
-    {"makes": "kedge", "workshop": "gun_bench", "level": 3, "cost": {"gun_barrels": 2, "gun_coil": 5, "fan_motor": 2, "capacitor_bank": 1}, "money": 400, "something new": true},
+    {"makes": "keelson", "workshop": "gun_bench", "level": 3, "cost": {"bulwark_core": 1, "master_cell": 1, "gun_barrels": 3, "gun_coil": 5, "camera_glass": 3, "capacitor_bank": 1}, "money": 480, "something new": true},
+    {"makes": "bollard", "workshop": "gun_bench", "level": 3, "cost": {"locker_core": 1, "gun_barrels": 4, "gun_coil": 4, "wheel_motor": 3, "capacitor_bank": 1}, "money": 460, "something new": true},
+    {"makes": "kedge", "workshop": "gun_bench", "level": 3, "cost": {"picker_core": 2, "gun_barrels": 2, "gun_coil": 5, "fan_motor": 2, "capacitor_bank": 1}, "money": 400, "something new": true},
     {"makes": "longshore_round", "count": 12, "workshop": "gun_bench", "level": 3, "cost": {"bolts": 6, "copper_cable": 3}},
     {"makes": "limpet_charge", "workshop": "gun_bench", "level": 2, "cost": {"rocket_motor": 1, "battery": 1}, "money": 5},
 
@@ -130,8 +130,8 @@
     {"makes": "bodkin_barrel_muffled_3", "workshop": "gun_bench", "level": 3, "known with": "bodkin_barrel_muffled", "cost": {"gun_barrels": 1, "fan_motor": 1, "ceramic_plate": 1, "pulse_emitter": 1}, "money": 60},
     {"makes": "bodkin_magazine_long_3", "workshop": "gun_bench", "level": 3, "known with": "bodkin_magazine_long", "cost": {"shell_plate": 1, "gun_coil": 1, "ceramic_plate": 1, "pulse_emitter": 1}, "money": 55},
 
-    {"makes": "halyard_magazine_heavy", "workshop": "gun_bench", "level": 3, "drawing": "beam_emitter", "cost": {"shell_plate": 1, "gun_coil": 2, "power_cell": 1}, "money": 70},
-    {"makes": "scupper_magazine_slug", "workshop": "gun_bench", "level": 3, "drawing": "beam_emitter", "cost": {"shell_plate": 2, "gun_coil": 3, "power_cell": 1}, "money": 70},
-    {"makes": "bodkin_magazine_breaker", "workshop": "gun_bench", "level": 3, "drawing": "beam_emitter", "cost": {"ceramic_plate": 1, "gun_coil": 1, "power_cell": 1}, "money": 60}
+    {"makes": "halyard_magazine_heavy", "workshop": "gun_bench", "level": 3, "drawing": "beam_emitter", "cost": {"bulwark_core": 1, "shell_plate": 1, "gun_coil": 2}, "money": 70},
+    {"makes": "scupper_magazine_slug", "workshop": "gun_bench", "level": 3, "drawing": "beam_emitter", "cost": {"locker_core": 1, "shell_plate": 2, "gun_coil": 3}, "money": 70},
+    {"makes": "bodkin_magazine_breaker", "workshop": "gun_bench", "level": 3, "drawing": "beam_emitter", "cost": {"picker_core": 2, "ceramic_plate": 1, "gun_coil": 1}, "money": 60}
   ]
 }

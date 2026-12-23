@@ -358,7 +358,7 @@ void RaidScene::fixedUpdate(float dt) {
     if (skip) m_game->skipAhead(60.0f);
     if (std::exchange(m_hurt, false)) m_game->hurt(50.0f, m_sim->motor().feet() + yawForward(m_sim->yaw()) * 3.0f);
     busyHands();
-    m_game->step(m_input, {std::exchange(m_use, false), m_useHeld, !m_screen.visible()}, dt);
+    m_game->step(m_input, {std::exchange(m_use, false), !m_screen.visible(), m_screen.openCase()}, dt);
     m_input.walkOnly = false;
     stepped();
     lootEvents();
@@ -492,10 +492,10 @@ void RaidScene::stage() {
     };
     const auto run = [&](float seconds, bool use = false) {
         for (float t = 0.0f; t < seconds; t += dt) {
-            m_game->step(m_input, {std::exchange(use, false), m_stagedUse, true}, dt);
+            m_game->step(m_input, {std::exchange(use, false), !m_screen.visible(), m_screen.openCase()}, dt);
             physics().step(dt);
+            lootEvents();
         }
-        lootEvents();
     };
     const auto stand = [&](const vec3& at, float yaw, float pitch) {
         m_sim->motor().teleport(at);
@@ -610,13 +610,12 @@ void RaidScene::stage() {
         run(1.6f);
         break;
     case 21: // opening a supply case
-    case 22: // and what is in it, next to the pack
+    case 22: // and looking through it, next to the pack
         setOut(RaidGame::Kit::Own);
         give({{"copper_cable", 3}, {"bolts", 7}});
         standAt(0);
-        m_stagedUse = true;
         run(dt, true);
-        run(m_raidShot == 21 ? 1.6f : m_data.rules.openTime + 0.2f);
+        run(m_raidShot == 21 ? 0.7f : m_data.rules.openTime + 1.7f);
         break;
     case 23: // the parts for a gun, out of the pack
         setOut(RaidGame::Kit::Own);
@@ -627,6 +626,25 @@ void RaidScene::stage() {
         setOut(RaidGame::Kit::Own);
         m_game->skipAhead(1050.0f);
         stand(on(40, -120), 0.0f, -0.12f);
+        break;
+    }
+    case 26: // the wreck of a Lark, a Picker, a Drover, a Locker
+    case 27:
+    case 28:
+    case 29: {
+        setOut(RaidGame::Kit::Own);
+        const RobotKind kind = std::array{RobotKind::Lark, RobotKind::Picker, RobotKind::Drover, RobotKind::Locker}[static_cast<size_t>(m_raidShot - 26)];
+        const auto& robots = m_sim->robots();
+        const auto one = std::find_if(robots.begin(), robots.end(), [&](const auto& r) { return r->kind() == kind; });
+        if (one == robots.end()) break;
+        for (int i = 0; i < 400 && !(*one)->dead(); ++i) (*one)->hit(m_sim->context(), kNullEntity, 0, 1000.0f, 1.0f, (*one)->position() + vec3(0, 0.6f, 0), {1, 0, 0});
+        const size_t before = m_loot->cases().size();
+        for (int i = 0; i < 40 && m_loot->cases().size() == before; ++i) run(0.5f);
+        if (m_loot->cases().size() == before) break;
+        const Spot& s = m_loot->cases().back().spot;
+        const vec3 half = m_data.machines.at(m_loot->cases().back().machine).half;
+        const float yaw = s.yaw + 0.5f;
+        stand(s.position - yawForward(yaw) * (std::max(half.x, half.z) + 1.4f) - yawRight(yaw) * 0.6f + vec3(0, 0.3f, 0), yaw, -0.3f);
         break;
     }
     default: // 12: as much on the screen as there can be
@@ -869,9 +887,8 @@ void RaidScene::selftestStep() {
             check(m_raidHud.waysShown() == raid->exits(), "holding V, all of them");
             press(SDL_SCANCODE_V, false);
         }
-        if (m_sub == 0 && t == 10) press(SDL_SCANCODE_E, true);
-        if (m_sub == 0 && t > 10 && until(m_screen.visible(), "holding E opens the supply case, and what is in it")) {
-            press(SDL_SCANCODE_E, false);
+        if (m_sub == 0 && t == 10) tap(SDL_SCANCODE_E);
+        if (m_sub == 0 && t > 10 && until(m_screen.visible() && !m_loot->searching(m_loot->cases().front()), "one press of E opens the supply case, and it is searched")) {
             const Store& holds = m_loot->cases().front().holds;
             for (size_t i = 0; i < holds.slots.size() && m_found.empty(); ++i)
                 if (const Stack s = holds.slots[i]; !s.empty() && m_loot->moveAny({Where::Case, static_cast<int>(i)}, Where::Pack, s.count, 0) > 0) m_found = s.item;

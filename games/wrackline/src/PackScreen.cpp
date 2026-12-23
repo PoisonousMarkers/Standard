@@ -13,6 +13,7 @@ constexpr float kMargin = 36.0f, kInset = 20.0f; // units
 constexpr int kPackColumns = 5, kCaseColumns = 2, kBagColumns = 4; // a case has 8 slots, a lost pack up to 20
 const vec2 kGun(294.0f, 104.0f); // what Hud::gun takes up in the corner
 constexpr float kMessageTime = 4.0f, kFadeTime = 4.0f; // s
+constexpr float kShowTime = 0.35f; // s: a thing that was found comes up
 
 using Where = Loot::Where;
 } // namespace
@@ -26,10 +27,39 @@ struct PackScreen::Impl {
         Loot::Slot slot;
         vec2 from{0.0f};
         bool dragging = false;
+        bool hidden = false;    // in a case, and not found yet
+        float looking = 0.0f;   // 0..1 until it is
+        float age = kShowTime;  // s since it was
+        vec3 colour{1.0f};      // of the light it comes with
 
         SlotNode(Impl& owner, Loot::Slot s) : m(&owner), slot(s) {}
         const char* typeName() const override { return "pack_slot"; }
         void activate(UiContext&) override { m->press(slot); }
+        void update(UiContext& ctx, float dt) override {
+            SlotBox::update(ctx, dt);
+            age = std::min(age + dt, kShowTime);
+        }
+        void draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) override {
+            const float s = p.scale;
+            const vec2 at = p.rect.pos, size = p.rect.size;
+            if (hidden) {
+                SlotBox::draw(ctx, list, p);
+                // Something under a cover: strips, and a line that fills on the one that is being looked for.
+                const float inset = 12.0f * s, high = std::round(5.0f * s), step = std::round(15.0f * s);
+                for (float y = at.y + 0.24f * size.y; y < at.y + 0.72f * size.y; y += step) list.rect({at.x + inset, y}, {size.x - 2.0f * inset, high}, {vec3(kSoft), (looking > 0.0f ? 0.34f : 0.16f) * p.opacity}, 2.0f * s);
+                if (looking > 0.0f) list.rect({at.x + inset, at.y + size.y - 14.0f * s}, {(size.x - 2.0f * inset) * looking, std::round(4.0f * s)}, {vec3(kCream), p.opacity});
+                return;
+            }
+            const float t = age / kShowTime;
+            if (t >= 1.0f) return SlotBox::draw(ctx, list, p);
+            UiPaint q = p; // it comes forward out of the dark, with a flash
+            const float grow = 1.0f - 0.22f * (1.0f - t) * (1.0f - t);
+            q.rect.size = size * grow;
+            q.rect.pos = at + (size - q.rect.size) * 0.5f;
+            q.opacity *= math::saturate(t * 2.5f);
+            SlotBox::draw(ctx, list, q);
+            list.rect(q.rect.pos, q.rect.size, {colour, 0.55f * (1.0f - t) * (1.0f - t) * p.opacity}, 5.0f * s);
+        }
         void pointerDown(UiContext&, vec2 pixel) override {
             from = pixel;
             dragging = false;
@@ -84,6 +114,8 @@ struct PackScreen::Impl {
     int index = -1; // of the case
     bool asPack = false; // opened without a case, which has a sound of its own
     Held held;
+    bool takingAll = false; // what turns up goes straight into the pack
+    int taken = 0;          // so far in the search
     std::string message;
     float messageLeft = 0.0f;
 
@@ -160,12 +192,19 @@ struct PackScreen::Impl {
         const Store* from = loot->store(Where::Case, index);
         if (!from) return;
         if (from->empty()) return say("There is nothing left in it");
+        const Loot::Case& c = loot->cases()[static_cast<size_t>(index)];
+        takingAll = loot->searching(c);
+        taken = c.searched;
+        bool left = false;
         act([&] {
             int n = 0;
-            for (int i = 0; i < static_cast<int>(from->slots.size()); ++i) n += loot->moveAny({Where::Case, i}, Where::Pack, 1 << 20, index);
+            for (int i = 0; i < static_cast<int>(from->slots.size()); ++i) {
+                n += loot->moveAny({Where::Case, i}, Where::Pack, 1 << 20, index);
+                left |= !loot->at({Where::Case, i}, index).empty();
+            }
             return n;
         });
-        if (!from->empty()) say("The rest does not fit in the pack");
+        if (left) say(takingAll ? "Not all of it fits in the pack" : "The rest does not fit in the pack");
     }
     void leave() {
         shut();
@@ -177,6 +216,7 @@ struct PackScreen::Impl {
     void shut() {
         uiCue(asPack ? "pack_close" : "ui_back");
         held = {};
+        takingAll = false;
         index = -1;
         open = false;
         ui->setFocus(nullptr); // so Enter and the pad are the game's again
@@ -218,8 +258,11 @@ struct PackScreen::Impl {
         casePanel->setVisible(store != nullptr);
         if (!store) return;
         fit(*caseGrid, caseSlots, Where::Case, store->slots.size() > 8 ? kBagColumns : kCaseColumns);
-        setText(*caseName, loot->cases()[static_cast<size_t>(index)].name);
-        setText(*caseKg, store->empty() ? "Empty" : kilos(store->weight(loot->data())));
+        const Loot::Case& c = loot->cases()[static_cast<size_t>(index)];
+        setText(*caseName, c.name);
+        float kg = 0.0f; // of what you have seen
+        for (size_t i = 0; i < store->slots.size(); ++i) kg += kgOf(loot->data(), loot->at({Where::Case, static_cast<int>(i)}, index));
+        setText(*caseKg, loot->searching(c) ? "Searching" : store->empty() ? "Empty" : kilos(kg));
     }
     void showKit() {
         kitPanel->setVisible(showsKit());
@@ -227,6 +270,16 @@ struct PackScreen::Impl {
         setText(*kitKg, kilos(loot->pack.kit.weight(loot->data())));
     }
     void show(SlotNode& n) {
+        const bool was = std::exchange(n.hidden, loot->hidden(n.slot, index));
+        if (n.slot.where == Where::Case) {
+            const Loot::Case* c = index >= 0 ? &loot->cases()[static_cast<size_t>(index)] : nullptr;
+            n.looking = c && n.hidden && n.slot.index == c->searched ? std::max(loot->searchProgress(*c), 0.02f) : 0.0f;
+            if (was && !n.hidden && c) {
+                const ItemDef* d = loot->data().find(loot->at(n.slot, index).item);
+                n.colour = d && d->kind == ItemKind::Core ? vec3(kCore) : vec3(kCream);
+                n.age = 0.0f;
+            }
+        }
         n.show(loot->data(), loot->at(n.slot, index), held.count > 0 && held.from == n.slot ? held.count : 0,
                n.slot.where == Where::Kit ? takesName(loot->pack.kit.use(n.slot.index)) : "");
     }
@@ -259,11 +312,11 @@ struct PackScreen::Impl {
         Stack s = held.count > 0 ? loot->at(held.from, index) : at ? loot->at(at->slot, index) : Stack{};
         if (held.count > 0) s = s.split(held.count);
         const ItemDef* d = s.empty() ? nullptr : data.find(s.item);
-        if (d) plate.show(s.item, fullName(data, s), aboutItem(data, s), whatItDoes(data, s));
+        if (d) plate.show(d, fullName(data, s), aboutItem(data, s), whatItDoes(data, s));
         plate.box->opacity = d ? 1.0f : 0.0f; // it keeps its place, so nothing jumps
         setText(*messageLine, messageLeft > 0.0f ? message : "");
 
-        const char* to = index >= 0 ? "to or from the case" : showsKit() ? "to its place" : "to or from the pouch";
+        const char* to = index >= 0 ? (loot->cases()[static_cast<size_t>(index)].machine.empty() ? "to or from the case" : "to or from the wreck") : showsKit() ? "to its place" : "to or from the pouch";
         if (held.count > 0)
             setText(*hints, pad ? "A  put here     X  half     Y  drop\nB  put back"
                                 : "Enter or click  put here     F or right click  half     G  drop\nEsc  put back");
@@ -384,6 +437,7 @@ void PackScreen::open(int caseIndex) {
     m->message.clear();
     m->messageLeft = 0.0f;
     m->index = m->loot->store(Where::Case, caseIndex) ? caseIndex : -1;
+    for (Impl::SlotNode* s : m->caseSlots) s->hidden = false, s->age = kShowTime; // of the case before
     m->open = m->wait = true;
     if ((m->asPack = m->index < 0)) uiCue("pack_open");
     m->refresh({m->loot->carried(), 1.0f});
@@ -447,6 +501,7 @@ void PackScreen::update(Input& in, const Load& load, float dt) {
     if (in.rawPressed(MouseButton::Right))
         if (const auto* under = dynamic_cast<Impl::SlotNode*>(m->ui->hovered())) m->half(under->slot);
 
+    if (m->takingAll && m->index >= 0 && m->held.count == 0 && m->loot->cases()[static_cast<size_t>(m->index)].searched != m->taken) m->takeAll();
     m->refresh(load);
     if (!m->ui->focused()) m->setStart();
     m->showHand(in.mousePosition());

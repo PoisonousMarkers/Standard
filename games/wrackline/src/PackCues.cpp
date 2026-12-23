@@ -6,7 +6,7 @@ namespace wl {
 
 namespace {
 constexpr float kHands = 0.6f;    // things going into the pack, against the rest of the game. A placeholder.
-constexpr float kCaseFade = 0.12f; // s: letting go of a case
+constexpr float kCaseFade = 0.12f; // s: leaving a case half open
 constexpr float kSame = 0.5f;     // m: an item falls or rolls this far in a step at most
 } // namespace
 
@@ -66,8 +66,13 @@ void PackCues::tell(Audio& audio, SoundBank& bank, const Loot& loot, float volum
         case LootEvent::Type::CaseOpened:
             audio.stop(m_opening, kCaseFade);
             m_opening = kNoVoice;
-            play(audio, bank, "case_lid", e.at, volume);
+            if (loot.cases()[static_cast<size_t>(e.index)].machine.empty()) play(audio, bank, "case_lid", e.at, volume);
             break;
+        case LootEvent::Type::ItemFound: {
+            const ItemDef* d = loot.data().find(e.item);
+            play(audio, bank, d ? moveSound(d->kind) : "pickup", e.at, kHands * volume);
+            break;
+        }
         case LootEvent::Type::CaseLooked: break; // it stands open
         }
     }
@@ -88,7 +93,7 @@ void PackCues::update(Audio& audio, SoundBank& bank, const Loot& loot, const vec
         const Loot::Case& c = loot.cases()[i];
         const float far = glm::length(c.spot.position - eye);
         if (m_lit[i] && far > kLightAgain) m_lit[i] = false;
-        if (m_lit[i] || c.bag || !c.sealed || far > kLightHeard) continue;
+        if (m_lit[i] || c.bag || !c.machine.empty() || !c.sealed || far > kLightHeard) continue;
         m_lit[i] = true;
         if (static_cast<int>(i) != loot.opening()) play(audio, bank, "case_light", c.spot.position, volume);
     }

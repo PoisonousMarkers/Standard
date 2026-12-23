@@ -52,7 +52,6 @@ public:
     vec3 muzzle(const World& world) const { return vec3(world.worldMatrix(m_muzzle)[3]); }
     vec3 eye() const { return m_eye; }
     vec3 core(const World& world) const { return vec3(world.worldMatrix(m_cell)[3]); }
-    vec3 remains(const Robot& r) const; // where its wreck can be reached
 
 private:
     struct Foot {

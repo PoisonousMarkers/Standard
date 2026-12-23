@@ -543,10 +543,6 @@ TEST_CASE("its wreck: comes down on its turret, loses pieces, and lets you out f
         f.run(2.0f); // and now it is as solid as it looks
         CHECK(flat(f.me.feet, f.it.position()) > 1.6f);
         CHECK(f.rockets.all().empty());
-        // What is left of it can be got at.
-        const vec3 at = f.it.remains();
-        CHECK(flat(at, f.it.position()) > 2.4f);
-        CHECK(flat(at, f.it.position()) < 4.5f);
     }
 }
 

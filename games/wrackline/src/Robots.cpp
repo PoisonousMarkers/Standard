@@ -195,8 +195,6 @@ void Robot::hullShapePose(World& w) {
 
 vec3 Robot::facing() const { return yawForward(m_chassis ? m_turretYaw : m_yaw); }
 
-vec3 Robot::remains() const { return m_gantry ? m_gantry->remains(*this) : m_position; }
-
 vec3 Robot::eye() const {
     if (m_kind == RobotKind::Lark) return m_position;
     if (m_gantry) return m_gantry->eye();

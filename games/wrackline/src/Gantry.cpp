@@ -155,8 +155,6 @@ void Gantry::settles(Robot& r, RobotContext& c) {
     pose(r, c);
 }
 
-vec3 Gantry::remains(const Robot& r) const { return r.m_position - yawForward(r.m_yaw) * (kColumn.z + 1.4f); }
-
 vec3 Gantry::tube(const World& w, int number) const {
     // The banks take turns, each from its first tube to its last.
     return vec3(w.worldMatrix(m_tubes[static_cast<size_t>(number % 2 * kBank + number / 2)])[3]);
