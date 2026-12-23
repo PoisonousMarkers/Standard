@@ -126,6 +126,7 @@ class Site:
             else: out["solids"].append(d)
         for q in s.turned: out["turned"].append(dict(kind=q["kind"], at=r3((q["at"][0], q["at"][1] + q["size"][1] / 2, q["at"][2])), size=r3(q["size"]), yaw=round(q["yaw"], 2)))
         fix = lambda d: {k: (r3(v) if k in ("at", "lo", "hi", "eye", "look", "board", "color") else [r3(p) for p in v] if k == "route" else v) for k, v in d.items() if k != "mount"}
+        if getattr(s, "start", None): out["start"] = dict(at=r3(s.start["at"]), yaw=s.start["yaw"])      # where the player begins: the Causeway
         for k, v in dict(lamps=s.lamps, rooms=s.rooms, posts=s.posts, loot=s.loots, things=s.things, exits=s.exits, shots=s.shots).items(): out[k] = [fix(d) for d in v]
         return out
 
