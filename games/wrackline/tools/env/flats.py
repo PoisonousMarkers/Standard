@@ -18,6 +18,7 @@ from props import boxes, put
 import dress as D
 import hulks as K
 import groundworks as GW
+import far as FAR
 
 GAME = Path(__file__).resolve().parents[2]
 SIZE, N = 900.0, 1025
@@ -524,23 +525,6 @@ def wrecks():
 
 
 # --- The rest: walls at the edges, the Barrage, pylons, cover -------------------------------------------------------------------
-def panels(m, prof, a, b, axis, pitch, base, gap=.04, style="wall", off=lambda k: 0.0, skip=()):
-    """A long wall from its section: prof is a list of (across, up). Drawn in panels `pitch` long with thin gaps.
-    axis x: across is z. The wall looks to where across gets smaller, or larger for a section given from top to bottom."""
-    n = max(1, round((b - a) / pitch)); us = np.linspace(a, b, n + 1); P = (lambda u, p: (u, p[1], p[0])) if axis == "x" else (lambda u, p: (p[0], p[1], u))
-    for p, q in zip(prof, prof[1:]):
-        d = np.array([-(q[1] - p[1]), q[0] - p[0]], float); L = np.hypot(*d)
-        if L < 1e-6: continue
-        d /= L; nrm = (0, d[1], d[0]) if axis == "x" else (d[0], d[1], 0); e = (np.array(q, float) - p) / L * min(gap, L * .2); back = d * -gap
-        for i in range(n):
-            if i in skip: continue
-            u0, u1 = us[i], us[i + 1]; c0, c1 = np.array(p) + e, np.array(q) - e
-            m.face([P(u0 + gap, c0), P(u1 - gap, c0), P(u1 - gap, c1), P(u0 + gap, c1)], nrm, base=base, style=style)
-            if L > 1.5:                                              # the gap between two panels falls back 45 degrees
-                r0, r1 = np.array(p) + back, np.array(q) + back; side = np.array(P(1, (0, 0))) - np.array(P(0, (0, 0)))
-                m.face([P(u0, r0), P(u0 + gap, c0), P(u0 + gap, c1), P(u0, r1)], np.array(nrm) - side, base=base, style=style); m.face([P(u1, r0), P(u1 - gap, c0), P(u1 - gap, c1), P(u1, r1)], np.array(nrm) + side, base=base, style=style)
-
-
 DAM = dict(face=884 - 450, low=-9.2, sill=-8.25, top=14.5, pitch=36.0, first=322 - 450, mouths=(340, 376, 412, 448, 484, 520))    # local z of its foot, heights
 def dam_solids(s):
     f, mouth = DAM["face"], [x - 450 for x in DAM["mouths"]]; at = -450
@@ -554,99 +538,11 @@ def dam_solids(s):
 def piers(): return [x for x in DAM["first"] + DAM["pitch"] * np.arange(-9, 17) if -450 < x < 450]
 
 
-def draw_dam(m):
-    """A wall of cast panels with a thick foot and a head that leans out over it, between piers with sealed housings on top."""
-    f, top, base = DAM["face"], DAM["top"], DAM["low"]; mouth = [x - 450 for x in DAM["mouths"]]; P = piers(); ends = [-450.0, *P, 450.0]
-    foot_ = [(f, base), (f, -4.6), (f + 1.1, -3.5)]; wall_ = [(f + 1.1, -3.5), (f + 1.1, 1.6), (f + 1.1, 6.7), (f + 1.1, 10.2), (f - .9, 12.2), (f - .9, top), (f - .3, top + .6)]
-    for a, b in zip(ends, ends[1:]):
-        a, b = max(a + 4.5, -450) if a > -450 else a, b - 4.5 if b < 450 else b
-        if b - a < 1: continue
-        c = (a + b) / 2; hole = next((x for x in mouth if abs(x - c) < 2), None)
-        if hole is None:
-            panels(m, foot_, a, b, "x", 9, base); panels(m, wall_, a, b, "x", 9, base)
-            for x in (a + (b - a) / 3, a + 2 * (b - a) / 3): m.prism([(f - .15, 10.0), (f + 1.2, 8.4), (f + 1.2, 10.4), (f - .15, 11.6)], "x", x - .6, x + .6, base=base, style="clean")
-        else:                                                        # a turbine mouth: 17 x 15 x 9.4, sealed at the back
-            y0, y1, xa, xb, k = DAM["sill"], DAM["sill"] + 9.4, hole - 8.5, hole + 8.5, 2.2
-            panels(m, foot_, a, xa, "x", 9, base); panels(m, foot_, xb, b, "x", 9, base); up = [(f + 1.1, -3.5), (f + 1.1, 1.15)]; panels(m, up, a, xa, "x", 9, base); panels(m, up, xb, b, "x", 9, base); panels(m, [(f + 1.1, 1.15), *wall_[2:]], a, b, "x", 9, base)
-            F = f + 1.1
-            for sg in (-1, 1):                                       # cut corners, and the frame that stands out round it
-                x = hole + sg * 8.5; m.face([(x, y1, F), (x - sg * k, y1, F), (x, y1 - k, F)], (0, 0, -1), base=base); m.face([(x - sg * k, y1, F), (x, y1 - k, F), (x, y1 - k, f + 15), (x - sg * k, y1, f + 15)], (-sg, -1, 0), base=base, style="clean")
-                for z0, z1 in ((F, f + 5.5), (f + 5.5, f + 10), (f + 10, f + 15)): m.face([(x, y0, z0 + .03), (x, y0, z1 - .03), (x, y1 - k, z1 - .03), (x, y1 - k, z0 + .03)], (-sg, 0, 0), base=y0)
-                m.face([(x, y0, f), (x, y0, F), (x, -3.5, F), (x, -4.6, f)], (-sg, 0, 0), base=y0)
-            m.face([(xa + k, y1, F), (xb - k, y1, F), (xb - k, y1, f + 15), (xa + k, y1, f + 15)], (0, -1, 0)); m.face([(xa, y0, f - 1.2), (xb, y0, f - 1.2), (xb, y0, f + 15), (xa, y0, f + 15)], (0, 1, 0), "deep"); m.face([(xa, y0, f - 1.2), (xb, y0, f - 1.2), (xb, y0 - 1.2, f - 1.2), (xa, y0 - 1.2, f - 1.2)], (0, 0, -1), base=y0 - .5)
-            B = f + 14.9; c = np.array([hole, y0 + 4.5]); m.face([(xa, y0, B), (xb, y0, B), (xb, y1, B), (xa, y1, B)], (0, 0, -1), base=y0)
-            m.lathe((hole, c[1], B - .1), "z", [(.1, 4.35), (-.9, 4.35), (-.9, 3.9), (-.35, 3.7), (-.35, 3.45), (.0, 3.4)], 28, "steel"); m.lathe((hole, c[1], B - .1), "z", [(-.02, 3.5), (-.02, 0)], 28, "seal")
-            for i in range(9):                                       # the closed blades of the shutter
-                t = i * math.tau / 9; u, v = np.array([math.cos(t), math.sin(t)]), np.array([-math.sin(t), math.cos(t)]); q = [u * .7 - v * .1, u * 3.42 - v * .95, u * 3.42 + v * 1.15, u * .9 + v * .32]; m.face([(hole + p[0], c[1] + p[1], B - .28 - .1 * (k_ in (1, 2))) for k_, p in enumerate(q)], (0, 0, -1), "steel")
-            m.lathe((hole, c[1], B - .1), "z", [(.0, .95), (-.7, .95), (-1.0, .6), (-1.0, 0)], 16, "steel")
-    m.face([(-450, top + .6, f - .3), (450, top + .6, f - .3), (450, top + .6, f + 17), (-450, top + .6, f + 17)], (0, 1, 0)); m.face([(-450, -8, f + 17), (450, -8, f + 17), (450, top + .6, f + 17), (-450, top + .6, f + 17)], (0, 0, 1), style="clean")
-    for i, x in enumerate(P):
-        w, y, z0, z1, c = 4.5, 18.6, f - 10, f + 2, 1.2                # 9 x 12 x 27
-        out = [(x - w, z1), (x - w, z0 + c), (x - w + c, z0), (x + w - c, z0), (x + w, z0 + c), (x + w, z1)]
-        for p, q in zip(out, out[1:]):
-            n = (q[1] - p[1], 0, -(q[0] - p[0]))
-            for ya, yb in ((base, -1.0), (-1.0, 6.0), (6.0, 12.6)):
-                e = .05; m.face([(p[0], ya + e, p[1]), (q[0], ya + e, q[1]), (q[0], yb - e, q[1]), (p[0], yb - e, p[1])], n, base=base)
-        core = [(x + (p[0] - x) * .985, p[1] + .07) for p in out]
-        for p, q in zip(core, core[1:]): m.face([(p[0], base, p[1]), (q[0], base, q[1]), (q[0], 13.4, q[1]), (p[0], 13.4, p[1])], (q[1] - p[1], 0, -(q[0] - p[0])), "seal")
-        # the housing: a dark slot all round, then a head that slopes back, like the shells of the machines
-        W2, D2 = w + .12, .5; y0, y1 = 13.3, y
-        m.prism([(z0 - D2, y0 + .9), (z0 - D2 + .9, y0), (z1 + 4, y0), (z1 + 4, y1), (z0 + 3.4, y1), (z0 - D2, y1 - 2.9)], "x", x - W2, x + W2, base=base, style="clean")
-        m.box((x - w * .62, y0 + 1.0, z0 - D2 - .12), (x + w * .62, y0 + 2.0, z0 - D2 + .3), .2, base=base, style="clean"); m.box((x - w * .5, y0 + 1.4, z0 - D2 - .17), (x + w * .5, y0 + 1.62, z0 - D2), .02, "seal", skip="")
-        for sg in (-1, 1): m.box((x + sg * 2.2 - .35, base, z0 - .14), (x + sg * 2.2 + .35, 12.4, z0 + .1), .1, base=base)
-    # the hoist house: one long sealed block on three legs over the turbine mouths, so that you can tell from anywhere where the Outfall is
-    c = 430 - 450; z0, z1 = f - 7.5, f + 13
-    for x in (c - 36, c, c + 36):
-        m.box((x - 2.6, y - .2, z0 + 1.5), (x + 2.6, 30.4, z1 - 1), .7, style="clean", base=base)
-        for sg in (-1, 1): m.prism([(x + sg * 2.5, 30.2), (x + sg * 6.4, 30.2), (x + sg * 2.5, 26.3)], "z", z0 + 2.6, z1 - 2, style="clean", base=base)
-    k = 3.0; xs = [c - 46, c - 27, c - 9, c + 9, c + 27, c + 46]; sec = [(z0 + .8, 30.2), (z0, 31.0), (z0, 36.6), (z0 + k, 39.6), (z1 - k, 39.6), (z1, 36.6), (z1, 30.2)]
-    for a, b in zip(xs, xs[1:]): m.prism(sec, "x", a + .12, b - .12, style="clean", base=base)
-    m.prism([(p[0] + (.3 if p[0] < f else -.3), p[1] + (.3 if p[1] < 33 else -.3)) for p in sec], "x", xs[0] + .3, xs[-1] - .3, "seal", caps=False)
-    m.box((c - 40, 33.2, z0 - .12), (c + 40, 33.7, z0 + .2), .04, "seal", skip="s")
-
-
-def edge(rng, side):
-    """The training wall along a side: sections of 18 m as (z0, z1, foot, top, broken). side -1 west, 1 east."""
-    out = []
-    for i, z in enumerate(np.arange(-450, DAM["face"] - 1, 18.0)):
-        z1 = min(z + 18, DAM["face"]); g = [G(side * 440, q) for q in np.linspace(z, z1, 5)]; low = i > 2 and rng.uniform() < (.30 if side > 0 else .16)
-        out.append((z, z1, min(g) - .6, max(g) + (3.4 if low else 7.6 - 1.5 * (side > 0) + (z + 450) / 900 * 3), low))
-    return out
 def edges():
-    rng = np.random.default_rng(77); return {-1: edge(rng, -1), 1: edge(rng, 1)}
+    """The training walls along the sides, for each side its sections as (z0, z1, foot, top, broken). far.py says what they are and draws them."""
+    return {q: [x[:5] for x in FAR.sections(q)] for q in (-1, 1)}
 
 
-def draw_edges(m):
-    for sd, secs in edges().items():
-        for z0, z1, y0, y1, low in secs:
-            x = sd * 442.0; o = lambda k: x + sd * k                  # across, from the foot outward
-            if low:                                                  # broken down to its foot, bars and lumps where it was
-                prof = [(o(-1.6), y0), (o(-1.6), y0 + 2.2), (o(-.4), y0 + 3.4), (o(-.4), y1)]; panels(m, prof if sd > 0 else [p for p in prof], z0, z1, "z", 9, y0 + .5) if sd > 0 else panels_flip(m, prof, z0, z1, 9, y0 + .5)
-                m.rebar = lambda *a, **k: None; D.broken_edge(m, z0, z1, y1 - .7, y1, o(1.2), -sd, 1.7, "z"); del m.rebar; m.face([(o(1.2), y1, z0), (o(4), y1, z0), (o(4), y1, z1), (o(1.2), y1, z1)], (0, 1, 0))
-                for z in (z0 + 5, z0 + 13): bars(m, o(1.5), y1, z, 3, ("z", 2.0), (0, 1, 0), 1.6, .02)
-            else:
-                prof = [(o(-1.6), y0), (o(-1.6), y0 + 2.2), (o(-.4), y0 + 3.4), (o(-.4), y1 - 1.6), (o(-1.3), y1 - .7), (o(-1.3), y1), (o(-.9), y1 + .4)]
-                (panels if sd > 0 else panels_flip)(m, prof, z0, z1, "z" if sd > 0 else 9, 9 if sd > 0 else y0 + .5, *([y0 + .5] if sd > 0 else []))
-                m.face([(o(-.9), y1 + .4, z0), (o(4), y1 + .4, z0), (o(4), y1 + .4, z1), (o(-.9), y1 + .4, z1)], (0, 1, 0))
-            t = y1 + (.4 if not low else 0)
-            for z, n in ((z0, -1), (z1, 1)): m.face([(o(-.4), y0, z), (o(4), y0, z), (o(4), t, z), (o(-.4), t, z)], (0, 0, n), base=y0 + .5)
-            m.box((min(o(-2.1), o(2)), y0, z0 - 1.0), (max(o(-2.1), o(2)), t - (1.3 if not low else .5), z0 + 1.0), .5, base=y0 + .5, style="wall")
-def panels_flip(m, prof, a, b, pitch, base):
-    """The same for a wall that looks the other way along x."""
-    class Mirror:
-        def face(s, pts, n, *k, **kw): m.face([(-p[0], p[1], p[2]) for p in pts], (-n[0], n[1], n[2]), *k, **kw)
-    panels(Mirror(), [(-p[0], p[1]) for p in prof], a, b, "z", pitch, base)
-
-
-def draw_bank(m):
-    """The sea wall behind the Causeway: a steep face with a lip that throws the waves back, and a rib every 18 m."""
-    top = BANK
-    for x in np.arange(-450, 450, 18.0):
-        g = min(G(q, -446) for q in np.linspace(x, x + 18, 5)); y0 = g - .6; prof = [(-446.4, y0), (-446.4, y0 + 1.6), (-447.4, y0 + 2.6), (-448.2, top - 2.4), (-446.6, top - .8), (-446.6, top)]
-        class Turn:
-            def face(s, pts, n, *k, **kw): m.face([(p[0], p[1], -p[2]) for p in pts], (n[0], n[1], -n[2]), *k, **kw)
-        panels(Turn(), [(-p[0], p[1]) for p in prof], x, x + 18, "x", 9, g)
-        m.face([(x, top, -446.6), (x + 18, top, -446.6), (x + 18, top, -456), (x, top, -456)], (0, 1, 0)); m.box((x - .9, y0, -449), (x + .9, top - 3.2, -445.6), .5, base=g, style="wall")
 BANK = 17.5
 
 
@@ -821,12 +717,12 @@ def shelter_wall(m, lo, hi, q): D.canopy_wall(m, lo, hi, q)
 
 
 # --- Props: how they stand, and the stories they tell -----------------------------------------------------------------------------
-# what stands along each road, in turn. "stump": a piece of broken wall, low and high turn about
-ALONG = [("site_causeway_barrier", "prop_concrete_a", "prop_container", "prop_bollard", "prop_concrete_d", "prop_slab", "site_causeway_lorry"),
-         ("prop_pipe_straight", "prop_concrete_f", "hall_cable_coil", "prop_rudder", "hall_duct_covers", "prop_concrete_a", "prop_sinker_c", "prop_valve", "prop_concrete_e", "prop_pipe_broken", "site_outfall_head", "prop_slab"),
-         ("site_causeway_barrier", "prop_concrete_b", "prop_skiff", "prop_bollard", "prop_concrete_d", "prop_slab", "prop_junction_box", "site_ponds_tank", "prop_pipe_bend"),
+# what stands along each road, in turn. "block": two mooring blocks, one on the other
+ALONG = [("site_causeway_barrier", "prop_concrete_a", "prop_container", "prop_bollard", "block", "prop_slab", "site_causeway_lorry"),
+         ("prop_pipe_straight", "block", "hall_cable_coil", "prop_rudder", "hall_duct_covers", "prop_concrete_a", "prop_sinker_c", "prop_valve", "block", "prop_pipe_broken", "site_outfall_head", "prop_slab"),
+         ("site_causeway_barrier", "prop_concrete_b", "prop_skiff", "prop_bollard", "block", "prop_slab", "prop_junction_box", "site_ponds_tank", "prop_pipe_bend"),
          ("site_keel_shores", "prop_concrete_f", "prop_ship_engine", "site_keel_shaft"),
-         ("site_causeway_barrier", "prop_channel_buoy", "prop_concrete_a", "prop_sinker_a", "prop_wreck_bow", "prop_sinker_b", "prop_concrete_d")]
+         ("site_causeway_barrier", "prop_channel_buoy", "prop_concrete_a", "prop_sinker_a", "prop_wreck_bow", "prop_sinker_b", "block")]
 
 
 @lru_cache(None)
@@ -1013,9 +909,10 @@ def infill(s, rng, gap=22.8):
         c = np.flatnonzero(far > max(gap, top * .82)); x, z = P[c[int(rng.integers(len(c)))]] + rng.uniform(-1, 1, 2); px, pz = x + 450, z + 450
         zone = "bank" if pz + 25 * math.sin(px / 90) < 265 else "middle" if pz + 30 * math.sin(px / 70) < 640 else "dam"
         yaw, seed, u = rng.uniform(0, 360), int(rng.integers(1, 1 << 30)), rng.uniform(); square = 7 + 9 * math.sin(px / 170) + rng.uniform(-4, 4) + 90 * (rng.uniform() < .5); n[zone] += 1; i = n[zone]; cover(x, z, 1.4)
-        if i % 7 == 5: name = TALL[zone][i // 7 % len(TALL[zone])]; stand(s, name, px, pz, yaw, .04)
-        elif i % 7 == 2 and zone != "bank": slab_on_edge(s, rng, x, z, square, seed, False) if zone == "dam" else s.turn("clump", "concrete", x, z, 2.5, 2.2, 2.5, square, foot(x, z, 2.5, 2.2, square), rise=1, seed=seed)
-        elif u < (.40 if zone == "bank" else .30): name = SINGLE[zone][i % len(SINGLE[zone])]; stand(s, name, px, pz, yaw, rng.uniform(.03, .14))
+        if i % 14 == 5: name = TALL[zone][i // 14 % len(TALL[zone])]; stand(s, name, px, pz, yaw, .04)
+        elif i % 7 == 2 and zone == "dam": slab_on_edge(s, rng, x, z, square, seed, False)
+        elif i % 7 in (2, 5): s.turn("clump", "concrete", x, z, 2.5, 2.2, 2.5, square, foot(x, z, 2.5, 2.2, square), rise=1, seed=seed)
+        elif u < (.26 if zone == "bank" else .22): name = SINGLE[zone][i % len(SINGLE[zone])]; stand(s, name, px, pz, yaw, rng.uniform(.03, .14))
         elif u < .62: w, d = rng.uniform(2.2, 2.7), rng.uniform(1.9, 2.3); s.turn("clump", "concrete", x, z, w, d, 1.2, square, foot(x, z, w, d, square), rise=1, seed=seed, chain=rng.uniform(2.5, 5) if zone == "middle" and rng.uniform() < .35 else 0)
         else:                                                        # long: it covers more ground than it takes to see
             w, d = rng.uniform(6.2, 9.2), rng.uniform(2.0, 2.5); f = foot(x, z, w, d, square)
@@ -1083,8 +980,7 @@ def layout():
                 if field("away", x, z) > 4:
                     if not taken(s, x, z, 7):
                         name = own[turn % len(own)]; turn += 1
-                        if name == "stump":
-                            w = rng.uniform(3, 5); s.turn("stump", "concrete", x, z, w, .8, 2.5 if turn % 2 else 1.25, yaw + rng.uniform(-9, 9), foot(x, z, w, .8, yaw), rise=1, seed=int(rng.integers(1, 1 << 30)))
+                        if name == "block": s.turn("clump", "concrete", x, z, 2.5, 2.2, 2.5, yaw + rng.uniform(-9, 9), foot(x, z, 2.5, 2.2, yaw), rise=1, seed=int(rng.integers(1, 1 << 30)))
                         else: stand(s, name, px, pz, yaw + rng.uniform(-24, 24) + 180 * (k % 3 == 0), .05)
                     if k % 2 == 0:
                         x, z = W(ax + ux * (d + 9) + sg * uz * 5.6, az + uz * (d + 9) - sg * ux * 5.6)
@@ -1139,7 +1035,7 @@ def layout():
     for q in s.turned:                                               # stood on the lowest ground, but as high as it says over the ground at its middle
         x, y, z = map(float, q["at"]); q["at"] = (x, y, z)
         if q.get("rise"): w, h, d = q["size"]; q["size"] = (w, h + max(0.0, G(x, z) - y), d)
-    shots(s); return s
+    shots(s); FAR.place(s); return s
 
 
 def shots(s):
@@ -1231,7 +1127,7 @@ def ruts(m, line, gauge=1.7, wide=.34):
 
 def extras(s, m):
     """Everything that is more than a box with a look."""
-    draw_dam(m); draw_edges(m); draw_bank(m); draw_lines(m); slabs(m)
+    FAR.dam(m); FAR.edges(m); FAR.bank(m); draw_lines(m); slabs(m)
     for w in wrecks().values(): w.draw(m)
     for q in s.turned:
         if q.get("tilted"): x, z, f = q["own"]; m.push(x, f, z, q["yaw"]); tilted_look(m, None, None, q); m.pop()
@@ -1340,5 +1236,6 @@ def check():
 
 
 if __name__ == "__main__":
+    sys.modules["flats"] = sys.modules["__main__"]                    # far.py asks for this module by its name
     if sys.argv[1:] == ["check"]: sys.exit(not check())
     L = write_land(); print("height", L["h"].min().round(2), L["h"].max().round(2), "steepest", L["slope"].max().round(2), "over .4:", f"{(L['slope'] > .4).mean():.2%}")
