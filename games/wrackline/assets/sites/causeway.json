@@ -375,7 +375,7 @@
     {"model": "models/env/hall_oilskins.glb", "at": [15.65, 0.0, -1.35], "yaw": 180.0},
     {"model": "models/env/trace_meal.glb", "at": [10.6, 1.23, -0.6], "yaw": 8.0},
     {"model": "models/env/trace_workbench.glb", "at": [18.9, 0.0, 6.9], "yaw": 0.0},
-    {"model": "models/env/prop_net_heap.glb", "at": [27.4, -1.6, -9.2], "yaw": 10.0},
+    {"model": "models/env/prop_net_heap.glb", "at": [23.4, -1.6, -9.4], "yaw": 10.0},
     {"model": "models/env/prop_pots.glb", "at": [21.7, -2.0, -5.9], "yaw": 80.0},
     {"model": "models/env/prop_grille.glb", "at": [-18.8, -1.6, -9.6], "yaw": 0.0},
     {"model": "models/env/prop_wave_breaker.glb", "at": [-55.0, 0.0, 28.4], "yaw": 40.0},

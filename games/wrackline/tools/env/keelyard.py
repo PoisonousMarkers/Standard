@@ -16,7 +16,7 @@ DECK_END = 6.0                                              # where the barge's 
 
 
 def layout():
-    s = Site("keelyard", "Keelyard", -6, -70, 106, -50, 50, floor=-2.8); DRIFT[0] = "silt"
+    s = Site("keelyard", "Keelyard", -6, -70, 106, -50, 50, floor=-2.8); DRIFT[0] = "sand"
     # --- Dry dock: floor 2 m down, walls 3 m up, steps of 1 m whose corners are cut 45 degrees ---
     s.cut(-12, 12, -20, 36, -2)
     s.box("dock_wall", "concrete", -16, -12, -30, 36, 0, 3); s.box("dock_wall", "concrete", 12, 16, -30, 36, 0, 3)
@@ -106,7 +106,7 @@ def layout():
     cover(s, "low_stack", 42.4, 22, "x", 3, .9); cover(s, "high_stack", 34.4, 29.4, "x", 3, 1.0); put(s, "prop_sinker_a", 38.8, 37.0, 28); cover(s, "high_stem", 29.2, -3.8, "x", 3, 1.2); cover(s, "high_posts", 20.2, -7.6, "x", 4, 1.1); cover(s, "low_heap", 48.6, 37, "x", 2.4, 1.2); cover(s, "high_torn", 34.2, 40.4, "x", 4)
     cover(s, "high_basket", 45.4, -27, "z", 4, 1.1); pipes(s, 28, -13, "z", 4); keel(38.8, -13, "z", 4, 2.5); keel(34.6, .2, "x", 4, 2.5); cover(s, "high_stem", 46.4, -1, "x", 4, 1.2); cover(s, "high_posts", 26, 15.4, "x", 4, 1.1); cover(s, "high_torn", 38, 15, "z", 4); cover(s, "high_stack", 46.8, 26.6, "x", 4, 1.0); cover(s, "high_torn", 21.4, 39.6, "z", 4)
     s.turn("boom", "thin", 42.6, 32, 12, 1.1, 1.2, -24); put(s, "prop_chain_pile", 37.6, 28.4, 0, solid=False)
-    put(s, "site_keel_shaft", 32.4, 9.6, -16); put(s, "prop_propeller", 29.9, 10.6, 74); put(s, "site_keel_shores", 23.6, -26.4, 74); put(s, "site_keel_shores", 35.6, 22.4, 96); put(s, "trace_tool_cart", 26.8, -26.6, 200); put(s, "trace_lamp_stand", 33.4, -27.6, 40); put(s, "trace_workbench", 33.6, -40.1, 180); put(s, "trace_waders", 36.6, -39.4, 40, solid=False); put(s, "trace_meal", 47.4, -9.4, 100, solid=False)
+    put(s, "site_keel_shaft", 33.6, 8.5, -16); put(s, "prop_propeller", 31.1, 9.5, 74); put(s, "site_keel_shores", 23.6, -26.4, 74); put(s, "site_keel_shores", 35.6, 22.4, 96); put(s, "trace_tool_cart", 26.8, -26.6, 200); put(s, "trace_lamp_stand", 33.4, -27.6, 40); put(s, "trace_workbench", 33.6, -40.1, 180); put(s, "trace_waders", 36.6, -39.4, 40, solid=False); put(s, "trace_meal", 47.4, -9.4, 100, solid=False)
     put(s, "old_bulwark_wheels", 47.6, -21.4, 24); put(s, "old_shells", 45.0, -20.4, 60, solid=False); put(s, "old_drover_hull", 20.2, 25.6, -40); put(s, "prop_barrel_a", 19.4, -30.8, 0)
     shelter(s, "culvert", 44, 14.2); shelter(s, "sheets", 35, -38); shelter(s, "fallen", 26, 3.6, 5, 5, "z"); shelter(s, "culvert", 26, 36.5); shelter(s, "sheets", 46, -11, 6, 4.6)
     shelter(s, "sheets", -31, 11); shelter(s, "culvert", -30, 32.4); shelter(s, "boat", 46, 42); s.canopy(-40, -36); s.canopy(-35.6, -13, 5, 5, "z"); shelter(s, "fallen", -54, 28)
@@ -743,7 +743,7 @@ def anchor(m, lo, hi, q):
 
 # --- What belongs to this place alone -----------------------------------------------------------------------------------
 def extras(s, m):
-    settle(m, s); shelters(m, s); pipe_piles(m, s); side_pieces(m, s)
+    settle(m, s, "sand"); shelters(m, s); pipe_piles(m, s); side_pieces(m, s)
     dock_floor(m); dock_steps(m); barge(m, s)
     # repair bays: frames, pipes, a chain hoist, floor grates
     for a, b in zip(BAYS, BAYS[1:]):

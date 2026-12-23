@@ -338,7 +338,7 @@ def shelters(m, s):
             m.tube([(-a + .2, .1, -b + .15), (0, H1 - .2, -b + .15)], .03, 5, "steel"); m.box((-.45, H0 - .06, -.06), (.45, H0 + .03, .06), .02, "lamp", skip="t")
             for i, (u0, u1) in enumerate(D.segments(-a, a, 1.1)):
                 e = .035 * (i % 2); o0, o1 = r(0, .3), r(0, .25); q = [(u0 - .03, f(-b - o0) + e, -b - o0), (u1 + .03, f(-b - o0) + e, -b - o0), (u1 + .03, f(b + o1) + e, b + o1), (u0 - .03, f(b + o1) + e, b + o1)]
-                m.face(q, (0, 1, 0), "steel"); m.face(np.array(q) - (0, .03, 0), (0, -1, 0), "steel"); m.face([q[0], q[1], np.subtract(q[1], (0, .03, 0)), np.subtract(q[0], (0, .03, 0))], (0, 0, -1), "steel")
+                m.face(q, (0, 1, 0), "steel"); m.face(np.array(q) - (0, .03, 0), (0, -1, 0), "hull", 0); m.face([q[0], q[1], np.subtract(q[1], (0, .03, 0)), np.subtract(q[0], (0, .03, 0))], (0, 0, -1), "steel")
                 lean(m, (u0 + u1) / 2, 0, b - .12 + e, 0, 0, r(-1.5, 1.5)); g = (u1 - u0) / 2 + .02; t = 2.5 + r(-.25, .08); m.box((-g, r(.0, .12), -.03), (g, t, .0), 0, "hull", base=0, skip=""); m.pop()
             for u, v in ((-a * .5, -.6), (a * .4, .7), (a * .8, -.2)): lean(m, u, f(v) + .04, v, r(0, 90)); m.box((-.22, 0, -.14), (.22, .2, .14), .05, style="clean"); m.pop()     # stones hold the roof down
             m.heap(0, b + .25, a, .8, .34, 0, "silt", sides=12, rings=2); m.weed((-a, b), (a, b), (0, 1), 0, .4, 2.5); m.heap(-a, 0, 1, b * .7, .16, 0, "silt", sides=12, rings=2)
@@ -467,7 +467,7 @@ def layout():
     # at the wall and the towers: a winch and its chain, tools by the door; upstairs somebody waited out a tide
     put(s, "hall_winch", -17.4, -15.9, 188); chains(s, -19.3, -16.1, 187, 2); put(s, "prop_bollard", -30.6, -12.1, 0); put(s, "prop_bollard", 12.6, -12.2, 0); put(s, "trace_tool_cart", 9.9, -15.7, 200); put(s, "trace_ladder", -13.6, -15.6, 12, solid=False); put(s, "prop_barrel_a", 8.3, -16.4, 30)
     put(s, "trace_plate_arrow", 3.9, -11.7, 180); put(s, "trace_plate_tally", -25.0, 2.7, -80); put(s, "trace_cairn", -24.4, 4.4, 0); put(s, "trace_meal", -29.5, 7.4, 20, 3.6, solid=False); put(s, "trace_waders", -27.7, 6.1, 130, 3.6, solid=False); put(s, "trace_lamp_stand", -28.1, 9.4, 60, 3.6)
-    put(s, "hall_tide_board", 13.86, 4.6, 90); put(s, "hall_oilskins", 15.65, -1.35, 180); put(s, "trace_meal", 10.6, -.6, 8, 1.23, solid=False); put(s, "trace_workbench", 18.9, 6.9, 0); put(s, "prop_net_heap", 27.4, -9.2, 10, -1.6, solid=False); put(s, "prop_pots", 21.7, -5.9, 80, -2.0); put(s, "prop_grille", -18.8, -9.6, 0, -1.6)
+    put(s, "hall_tide_board", 13.86, 4.6, 90); put(s, "hall_oilskins", 15.65, -1.35, 180); put(s, "trace_meal", 10.6, -.6, 8, 1.23, solid=False); put(s, "trace_workbench", 18.9, 6.9, 0); put(s, "prop_net_heap", 23.4, -9.4, 10, -1.6, solid=False); put(s, "prop_pots", 21.7, -5.9, 80, -2.0); put(s, "prop_grille", -18.8, -9.6, 0, -1.6)
     # the breakers that the wall was meant to have, in heaps along the seaward edge
     for x, z, a, h in ((-57.6, 27.2, 20, 1.8), (-52.6, 28.3, 5, 1.5), (-47.4, 28, 33, 1.8), (-36.4, 28.3, 55, 1.9), (-57.8, -12.6, 30, 1.8), (45.2, 28.2, 40, 1.8), (39.4, 28.4, 62, 1.5), (31.8, 28.5, 75, 1.8), (25.2, 28.3, 48, 1.7), (57.8, -14.6, 18, 1.8), (37.4, -23.9, 35, 1.8), (50.6, -24, 10, 1.8)):
         s.turn("breaker", "concrete", x, z, h, h, h, a)
