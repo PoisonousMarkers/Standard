@@ -16,8 +16,8 @@ public:
     bool active() const { return m_active; }
 
 private:
-    bool m_active = false, m_opening = false, m_told = false;
-    int m_id = -1;
+    bool m_active = false, m_told = false;
+    int m_id = -1, m_phase = 0;
     float m_lost = 0.0f, m_time = 0.0f, m_stuck = 0.0f; // seconds
     vec3 m_to{0.0f}, m_was{0.0f};
     vec3 m_middle{0.0f}, m_half{0.0f}; // of the thing, to walk round it

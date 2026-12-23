@@ -33,17 +33,17 @@ void StepUp::at(const Loot& loot, int looking, const vec3& feet, PhysicsWorld& w
         return;
     }
     m_lost = 0.0f;
-    if (v.id == m_id && (v.opening == m_opening || m_told)) return;
-    const bool closer = v.id == m_id; // it is open now: a small step in
-    if (!closer) m_told = false;
-    m_id = v.id, m_opening = v.opening;
-    m_to = standBefore(v, feet, &world).at;
+    if (v.id == m_id && (v.phase() == m_phase || m_told)) return;
+    const bool same = v.id == m_id, next = same && !m_active; // it is on its way, or open: a small step
+    if (!same) m_told = false;
+    m_id = v.id, m_phase = v.phase();
+    m_to = standBefore(v, feet, &world, same ? &m_to : nullptr).at;
     m_middle = v.at, m_yaw = v.yaw;
     m_half = v.kind == SearchView::Kind::Case && v.mount < 0.5f ? v.half : vec3(0.0f); // the rest is walked up to on its own side
     const float far = glm::length(vec2(m_to.x - feet.x, m_to.z - feet.z));
-    m_active = far > 0.06f && far < (closer ? 0.6f : 4.0f) && std::abs(feet.y - v.at.y) < 0.6f;
-    m_time = m_stuck = 0.0f, m_was = feet;
-    m_quick = closer ? 1.5f : 0.0f;
+    m_active = (same && m_active) || (far > 0.06f && far < (next ? 0.6f : 4.0f) && std::abs(feet.y - v.at.y) < 0.6f);
+    m_stuck = 0.0f, m_was = feet;
+    if (!same || next) m_time = 0.0f, m_quick = next ? 1.5f : 0.0f;
 }
 
 void StepUp::step(PlayerInput& in, const PlayerMotor& body, PhysicsWorld& world, float dt) {

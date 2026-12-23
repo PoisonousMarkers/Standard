@@ -210,13 +210,18 @@ TEST_CASE("chest: a hand is on every grip while its part moves") {
             if (std::getenv("SAY") && s.hz == 60.0f && x.at.how && x.at.opening && std::string(std::getenv("SAY")) == s.what) {
                 std::printf("%5.2f open %.2f feet %.2f", static_cast<double>(x.time), static_cast<double>(x.open), static_cast<double>(glm::length(vec2(x.feet.x - standBefore(x.at, x.feet, nullptr).at.x, x.feet.z - standBefore(x.at, x.feet, nullptr).at.z))));
                 for (const Opening::Grip& grip : x.at.how->grips) std::printf("  %.2f/%.2f", static_cast<double>(toGrip(x, "_L", grip)), static_cast<double>(toGrip(x, "_R", grip)));
+                const auto say = [&](const char* n) { const vec3 q = x.at.local(x.joints.at(n).position); std::printf("  %s %.2f %.2f %.2f", n, static_cast<double>(q.x), static_cast<double>(q.y), static_cast<double>(q.z)); };
+                say("chest"), say("pelvis"), say("hand_L"), say("hand_R");
                 std::printf("\n");
             }
             if (!x.at.opening || !x.at.how) continue;
             for (size_t g = 0; g < x.at.how->grips.size(); ++g) {
                 const Opening::Grip& grip = x.at.how->grips[g];
                 const Opening::Part& part = x.at.how->parts[static_cast<size_t>(grip.on)];
-                if (x.open < std::max(part.from, grip.from) + 0.08f || x.open > std::min({part.to, grip.to, 0.55f})) continue;
+                float late = 0.08f; // of the whole: the part has hardly moved by then
+                for (const Opening::Grip& before : x.at.how->grips) // the hand comes from another one; until then the other hand has it
+                    if (before.to < grip.from + 0.01f) late = 0.30f;
+                if (x.open < std::max(part.from, grip.from) + late || x.open > std::min({part.to, grip.to, 0.55f})) continue;
                 ++n[g];
                 worst[g] = std::max(worst[g], std::min(toGrip(x, "_L", grip), toGrip(x, "_R", grip)));
             }
@@ -279,10 +284,13 @@ TEST_CASE("chest: the body walks up to it by itself, and stands there") {
     for (const Script& s : everywhere()) {
         if (s.what == "case" && s.from.y < 0.0f && std::abs(s.from.x) > 1.0f) continue; // round the corner, below
         o.run(s);
-        const vec3 to = standBefore(o.seen.back().at, o.seen.front().feet, nullptr).at;
+        SearchView before = o.seen.back().at;
+        const vec3 to = standBefore(before, o.seen.front().feet, nullptr).at; // where it searches
+        before.opening = true, before.open = 0.0f;
+        const vec3 first = standBefore(before, o.seen.front().feet, nullptr).at; // and where it opens it, a little further off
         float there = 9.0f;
         for (const Seen& x : o.seen)
-            if (there > 8.0f && glm::length(vec2(x.feet.x - to.x, x.feet.z - to.z)) < 0.10f) there = x.time;
+            if (there > 8.0f && glm::length(vec2(x.feet.x - first.x, x.feet.z - first.z)) < 0.10f) there = x.time;
         CAPTURE(s.what); CAPTURE(s.from.x); CAPTURE(s.from.y);
         CHECK(there < (s.from.y < -1.0f ? 0.80f : 0.50f));
         CHECK(glm::length(vec2(o.seen.back().feet.x - to.x, o.seen.back().feet.z - to.z)) < 0.06f);
@@ -408,11 +416,19 @@ TEST_CASE("chest: knees and feet stay out of the case") {
 
 TEST_CASE("chest: nothing jumps, whenever it is broken off") {
     Chest o;
-    for (const char* what : {"case", "crew_locker", "tool_drawers", "steel_drum", "drover", "lark", "bag"})
+    for (const std::string what : {"case", "crew_locker", "tool_drawers", "steel_drum", "drover", "lark", "bag"})
         for (const bool walk : {true, false})
-            for (float leave = 0.05f; leave < 2.6f; leave += what == std::string("case") ? 0.15f : 0.35f) {
+            for (float leave = 0.05f; leave < 2.6f; leave += what == "case" ? 0.15f : 0.35f) {
                 o.run({.what = what, .seconds = leave + 0.8f, .leave = leave, .walk = walk});
                 const Hardest h = hardest(o.seen, -0.1f, 9.0f);
+                if (std::getenv("SAY") && h.jolt > 450.0f)
+                    for (const Seen& x : o.seen) {
+                        if (std::abs(x.time - h.whenJolt) > 0.09f) continue;
+                        const Transform& c = x.joints.at("chest");
+                        const auto in = [&](const char* n) { return glm::inverse(c.rotation) * (x.joints.at(n).position - c.position); };
+                        const vec3 a = in("hand_R"), e = in("fore_R");
+                        std::printf("%s %d leave %.2f  %.2f  hand %.2f %.2f %.2f  fore %.2f %.2f %.2f\n", what.c_str(), walk, static_cast<double>(leave), static_cast<double>(x.time), static_cast<double>(a.x), static_cast<double>(a.y), static_cast<double>(a.z), static_cast<double>(e.x), static_cast<double>(e.y), static_cast<double>(e.z));
+                    }
                 CAPTURE(what); CAPTURE(walk); CAPTURE(leave); CAPTURE(h.who); CAPTURE(h.when); CAPTURE(h.whoJolt); CAPTURE(h.whenJolt);
                 CHECK(h.speed < 12.0f);
                 CHECK(h.jolt < 450.0f); // 7.5 m/s from one picture to the next at 60 Hz; test_feel.cpp allows 9

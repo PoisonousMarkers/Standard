@@ -89,7 +89,7 @@ private:
     float m_clock = 0.0f, m_since = 0.0f, m_still = 1.0f, m_there = 0.0f; // seconds: all along; of this thing; standing still; standing before it
     float m_done = 0.0f;             // seconds since the last thing turned up with nothing more to come
     int m_n = 0, m_foundWas = 0;     // things that turned up
-    float m_sinceFound = 9.0f, m_leaving = 0.0f, m_gunOut = 1.0f, m_openWas = 0.0f;
+    float m_stepped = 9.0f, m_sinceFound = 9.0f, m_leaving = 0.0f, m_gunOut = 1.0f, m_openWas = 0.0f;
     float m_yawWas = 0.0f, m_dt = 0.0f;
     bool m_fresh = true;
     std::array<vec3, 2> m_shoulder{};

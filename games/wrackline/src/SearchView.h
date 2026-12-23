@@ -25,6 +25,7 @@ struct SearchView {
     int found = 0;            // goes up with each
     std::string item;         // what the next one is
 
+    int phase() const; // 0: getting hold of it, 1: it comes open, 2: it is open
     vec3 point(const vec3& local) const { return at + glm::angleAxis(yaw, math::kUp) * local; }
     vec3 local(const vec3& world) const { return glm::inverse(glm::angleAxis(yaw, math::kUp)) * (world - at); }
 };
@@ -43,6 +44,7 @@ struct Stand {
     float work = 0.6f, brace = 0.6f; // m over the floor: where the hands are at a wreck, and where one holds on
 };
 // Someone who is at `feet` would stand here. `world`: to find the hull of a wreck; without one it is as big as its box.
-Stand standBefore(const SearchView& v, const vec3& feet, PhysicsWorld* world);
+// `stood`: where it stood until now; it comes closer or goes back, but not to the side.
+Stand standBefore(const SearchView& v, const vec3& feet, PhysicsWorld* world, const vec3* stood = nullptr);
 
 } // namespace wl

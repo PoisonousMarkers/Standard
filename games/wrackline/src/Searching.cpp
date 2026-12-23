@@ -344,7 +344,7 @@ Searching::Aim Searching::insideAim(int s) {
     if (n > 0 && turn(n - 1) == s && m_sinceFound < 0.30f) { // away with it: over the shoulder into the pack, or into the pouch on the hip
         const bool pack = (n % 3) == 1;
         const float hips = m_feet.y + math::lerp(0.98f, 0.50f, m_low.at);
-        if (pack) a.at = {m_shoulder[static_cast<size_t>(s)] + up * 0.13f - ahead * 0.05f + right * (0.02f * out), normal(-ahead * 0.7f + up * 0.3f, -ahead), normal(-up * 0.6f - right * (0.6f * out), -up), 0.8f}, a.round = ahead * 0.10f + right * (0.05f * out);
+        if (pack) a.at = {m_shoulder[static_cast<size_t>(s)] + up * 0.25f + ahead * 0.03f + right * (0.03f * out), normal(-ahead * 0.8f + up * 0.1f, -ahead), normal(-up * 0.6f - right * (0.6f * out), -up), 0.8f}, a.round = ahead * 0.08f + right * (0.05f * out);
         else a.at = {vec3(m_feet.x, hips - 0.03f, m_feet.z) + right * (0.215f * out) + ahead * (0.05f + 0.6f * m_ahead.at), normal(-up * 0.9f + ahead * 0.2f, -up), normal(-right * out, -right * out), 0.7f}, a.round = right * (0.08f * out);
         a.shape = mix(kHeld, kOpen, smooth((m_sinceFound - 0.20f) / 0.08f));
         a.task = 102 + 4 * n, a.time = 0.26f;
@@ -360,7 +360,7 @@ void Searching::work(int s, Grasp& hand, HandShape& shape, const vec3& shoulder,
     const bool trigger = (s == 1) == (m_side > 0.0f);
     Aim a;
     a.at = hand, a.shape = shape, a.time = m_active ? 0.18f : 0.23f;
-    if (m_active && (!trigger || m_gunOut > 0.52f || h.task != 0)) // until then it has the gun
+    if (m_active && (!trigger || m_gunOut > 0.44f || h.task != 0)) // until then it has the gun
         a = m_v.kind == SearchView::Kind::Bag ? bagAim(s) : m_v.kind == SearchView::Kind::Wreck ? (m_v.opening ? plateAim(s) : insideAim(s)) : m_v.opening ? openAim(s) : insideAim(s);
     h.on = a.task >= 10 && a.task < 40;
     h.aim = a.at.at;
@@ -379,6 +379,11 @@ void Searching::work(int s, Grasp& hand, HandShape& shape, const vec3& shoulder,
         if (h.turnOff.w < 0.0f) h.turnOff = -h.turnOff;
         h.freeFrom = h.free;
         h.time = a.time + 0.10f * std::max(glm::length(h.off) - 0.45f, 0.0f), h.round = jump ? vec3(0.0f) : a.round * math::saturate(glm::length(h.off) / 0.25f);
+        if (!jump) { // not past the shoulder: there an arm has nowhere to go
+            const vec3 way = a.at.at - h.last, on = h.last + way * math::saturate(glm::dot(shoulder - h.last, way) / std::max(glm::dot(way, way), 1e-4f)), off = on - shoulder;
+            const float out = s ? 1.0f : -1.0f, near = 0.36f - glm::length(off);
+            if (near > 0.0f) h.round += normal(off * 3.0f + yawForward(m_facing) + yawRight(m_facing) * (0.8f * out) + math::kUp * 0.2f, math::kUp) * near;
+        }
         h.u = jump ? 1.0f : 0.0f;
         h.task = a.task;
     }
@@ -392,6 +397,11 @@ void Searching::work(int s, Grasp& hand, HandShape& shape, const vec3& shoulder,
     vec3 now = a.at.at + h.off * left + h.push * (h.time * slope) + h.round * (16.0f * u * u * (1.0f - u) * (1.0f - u));
     const vec3 d = now - shoulder;
     if (const float far = glm::length(d); far > length) now = shoulder + d * (length / far);
+    else if (constexpr float kRoom = 0.36f; far < kRoom) { // right at the shoulder an elbow wouldn't know where to go
+        const float out = s ? 1.0f : -1.0f, w = a.task == 0 ? left : 1.0f;
+        const vec3 clear = shoulder + normal(d + (yawForward(m_facing) + yawRight(m_facing) * (0.6f * out)) * (0.4f * (kRoom - far)), math::kUp) * (0.8f * kRoom + 0.2f * far * far / kRoom);
+        now = math::lerp(now, clear, w);
+    }
     if (dt > 1e-5f && h.known) {
         h.speed = (now - h.last) / dt;
         if (const float v = glm::length(h.speed); v > 5.0f) h.speed *= 5.0f / v;
@@ -592,14 +602,15 @@ PlayerPose Searching::begin(const PlayerPose& p, float dt) {
     m_feet = p.feet, m_velocity = {p.velocity.x, 0.0f, p.velocity.z};
     const bool can = p.motion.fluid && p.alive && p.state == MoveState::Ground && p.search.id >= 0;
     const float speed = glm::length(m_velocity);
-    m_still = speed > 0.6f && !p.stepsUp ? 0.0f : m_still + dt;
+    m_stepped = p.stepsUp ? 0.0f : m_stepped + dt;
+    m_still = speed > 0.6f && m_stepped > 0.12f ? 0.0f : m_still + dt; // the last of its own steps still carries it
     const bool was = m_active;
     m_active = can && (m_still > 0.02f || p.stepsUp);
     if (m_active) {
-        const bool other = !was || m_v.id != p.search.id, opened = m_v.opening && !p.search.opening;
+        const bool other = !was || m_v.id != p.search.id, steps = m_v.phase() != p.search.phase();
         m_v = p.search;
-        if (opened) { // it steps in to it
-            const Stand s = standBefore(m_v, p.feet, p.world);
+        if (steps) { // back before what comes, or in to it
+            const Stand s = standBefore(m_v, p.feet, p.world, &m_stand.at);
             m_stand.at = s.at;
         }
         if (other) {
