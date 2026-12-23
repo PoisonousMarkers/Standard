@@ -41,6 +41,7 @@ def patch(m, P, mat, uv=None, out=(0, 1, 0), near=False):
     P = np.asarray(P, float); a, b = P.shape[:2]; du, dv = np.gradient(P, axis=0), np.gradient(P, axis=1); N = np.cross(du, dv)
     N /= np.maximum(np.linalg.norm(N, axis=2, keepdims=True), 1e-9); O = np.broadcast_to(np.asarray(out, float), P.shape); turn = (N * O).sum() < 0
     if turn: N = -N
+    N = np.where(np.linalg.norm(N, axis=2, keepdims=True) > .5, N, O)      # where points fall together, as in the middle of a bowl
     w, h = MATERIALS.get(mat, (1, 1)); uv = np.stack([P[..., 0] / w, -P[..., 2] / h], -1) if uv is None else np.asarray(uv, float)
     idx = []
     for i in range(a - 1):
