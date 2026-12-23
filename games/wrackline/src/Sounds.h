@@ -15,6 +15,7 @@ public:
     void play(Audio& audio, const FxEvent& e, const vec3& listener);
     void mark(Audio& audio, int mark); // the small click of a hit marker (wl::Mark as int)
     void setVolume(float v) { m_volume = v; }
+    void setIndoors(bool indoors) { m_indoors = indoors; } // a shot rings in the room, not over the flats
 
     // What the ground and the walls are made of. The simulation only knows water and silt under the feet, so
     // everything else sounds as concrete until whoever knows more says so here, for a step or a hit.
@@ -36,6 +37,7 @@ private:
     struct Impl;
     std::shared_ptr<Impl> m;
     float m_volume = 0.8f;
+    bool m_indoors = false;
     std::function<Surface(const FxEvent&)> m_surface;
 };
 

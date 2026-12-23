@@ -23,6 +23,7 @@ constexpr std::pair<Fx, const char*> kFxNames[] = {
     {Fx::LarkWarning, "LarkWarning"}, {Fx::PlayerHit, "PlayerHit"}, {Fx::Splash, "Splash"}, {Fx::Melee, "Melee"}, {Fx::BoardDown, "BoardDown"},
     {Fx::BoardUp, "BoardUp"}, {Fx::Footstep, "Footstep"}, {Fx::Jump, "Jump"}, {Fx::Land, "Land"}, {Fx::Slide, "Slide"}, {Fx::Climb, "Climb"},
     {Fx::Roll, "Roll"}, {Fx::Stroke, "Stroke"}, {Fx::DryClick, "DryClick"}, {Fx::ReloadStart, "ReloadStart"}, {Fx::MagazineOut, "MagazineOut"},
+    {Fx::ReloadHands, "ReloadHands"}, {Fx::MagazineFree, "MagazineFree"}, {Fx::MagazineIn, "MagazineIn"}, {Fx::BoltBack, "BoltBack"}, {Fx::BoltHome, "BoltHome"},
     {Fx::ShellIn, "ShellIn"}, {Fx::ReloadDone, "ReloadDone"}, {Fx::Swap, "Swap"}, {Fx::BandageStart, "BandageStart"}, {Fx::BandageDone, "BandageDone"},
     {Fx::PickUp, "PickUp"}, {Fx::PodUp, "PodUp"}, {Fx::Rocket, "Rocket"}, {Fx::RocketBurst, "RocketBurst"}, {Fx::GadgetThrow, "GadgetThrow"},
     {Fx::GadgetLand, "GadgetLand"}, {Fx::BellStroke, "BellStroke"}, {Fx::FogBurst, "FogBurst"}, {Fx::LimpetPlace, "LimpetPlace"},
@@ -266,7 +267,7 @@ struct Sounds::Impl {
     std::array<std::array<SoundGroup, kWeaponCount>, 5> reloads; // from Fx::ReloadHands to Fx::BoltHome
     std::array<SoundGroup, kMarkCount> marks;
     std::map<std::pair<Fx, int>, SoundGroup> recorded;
-    SoundGroup tail; // what the open flats give back of a shot
+    SoundGroup tail, tailIndoor; // what the open flats give back of a shot, and what a room does
     SoundGroup past; // a rail shot going by
 };
 
@@ -548,6 +549,7 @@ void Sounds::use(SoundBank& bank) {
     for (const auto& [mark, name] : kMarkNames)
         if (const SoundGroup& g = bank.group(bank.forMark(name)); !g.empty()) m->marks[static_cast<size_t>(mark)] = g;
     m->tail = bank.group("tail_open");
+    m->tailIndoor = bank.group("tail_indoor");
     m->past = bank.group("rail_past");
 }
 
@@ -623,14 +625,14 @@ void Sounds::play(Audio& audio, const FxEvent& e, const vec3& listener) {
     // Nine pellets on one wall are one sound, not nine.
     if (e.type == Fx::WallHit || e.type == Fx::PlateHit || e.type == Fx::CoreHit || e.type == Fx::WeakHit) p.cooldown = 0.03f;
     audio.play3D(group, e.position, p);
-    if (e.type == Fx::MuzzleFlash && !m->tail.empty()) {
+    if (const SoundGroup& tail = m_indoors && !m->tailIndoor.empty() ? m->tailIndoor : m->tail; e.type == Fx::MuzzleFlash && !tail.empty()) {
         // Shots in a row share their echo: a new one every so often, never a pile of them.
         p.volume *= 0.5f;
         p.priority = 120;
         p.cooldown = 0.12f;
         p.maxInstances = 3;
         p.spread = 0.7f;
-        audio.play3D(m->tail, e.position, p);
+        audio.play3D(tail, e.position, p);
     }
 }
 

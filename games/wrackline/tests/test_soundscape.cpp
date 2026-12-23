@@ -333,6 +333,25 @@ TEST_CASE("radio: a horn cuts chatter short") {
     CHECK(t.said == std::vector<std::string>{"radio_out_1", "radio_horn_1300"});
 }
 
+TEST_CASE("radio: a line waits for the shooting to stop, but a horn does not and nothing waits for ever") {
+    Talk t;
+    const auto under = [&](float seconds) {
+        for (float s = 0.0f; s < seconds; s += 0.1f) t.radio.shots(), t.run(0.1f);
+    };
+    t.radio.say("radio_out_1");
+    under(3.0f);
+    CHECK_FALSE(t.radio.talking());
+    t.run(Radio::kAfterShots + 0.5f);
+    CHECK(t.radio.line() == "radio_out_1");
+    t.run(5.0f);
+    t.radio.say("radio_out_2");
+    under(Radio::kWaitsLongest + 1.0f);
+    CHECK(t.radio.talking());
+    t.radio.say("radio_horn_1300", true);
+    under(1.0f);
+    CHECK(t.radio.line() == "radio_horn_1300");
+}
+
 TEST_CASE("radio: past Pumphouse Nine the voice breaks up and nothing new is said") {
     Talk t;
     t.radio.say("radio_out_1");

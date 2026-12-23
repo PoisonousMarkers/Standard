@@ -6,6 +6,7 @@
 #include <cmath>
 #include <filesystem>
 #include <set>
+#include <vector>
 
 using namespace wl;
 
@@ -118,7 +119,7 @@ TEST_CASE("recordings: what comes many times over is short, and what you hold a 
         }
 }
 
-TEST_CASE("recordings: the beats of the new reload are mapped by name, for when the game has them") {
+TEST_CASE("recordings: the beats of the new reload are recorded, each gun its own") {
     SoundBank& bank = shipped();
     for (const char* event : {"ReloadHands", "MagazineFree", "MagazineIn", "BoltBack", "BoltHome"})
         for (const int gun : {kHalyard, kScupper, kBodkin}) {
@@ -126,6 +127,11 @@ TEST_CASE("recordings: the beats of the new reload are mapped by name, for when 
             CAPTURE(gun);
             CHECK(bank.find(bank.forEvent(event, gun)));
         }
+    Sounds sounds;
+    sounds.build();
+    sounds.use(bank);
+    for (const Fx beat : {Fx::ReloadHands, Fx::MagazineFree, Fx::MagazineIn, Fx::BoltBack, Fx::BoltHome})
+        for (const int gun : {kHalyard, kScupper, kBodkin}) CHECK(sounds.recorded(beat, gun));
     CHECK(bank.forEvent("MagazineIn", kScupper) == "scupper_mag_seat");
     CHECK(bank.forEvent("BoltHome", kBodkin) == "bodkin_bolt_home");
     CHECK(bank.forEvent("BoltBack", kHalyard) == "halyard_bolt_back");
@@ -149,5 +155,22 @@ TEST_CASE("recordings: everything the soundscape and the radio ask for by name e
     for (const char* n : {"radio_out_1", "radio_out_2", "radio_out_3", "radio_drover", "radio_lark", "radio_bulwark", "radio_hurt"}) {
         REQUIRE_MESSAGE(bank.find(n), n);
         CHECK_FALSE(bank.find(n)->text.empty());
+    }
+}
+
+TEST_CASE("recordings: a shot rings on over the flats, and only briefly in a room") {
+    Sounds sounds;
+    sounds.build();
+    sounds.use(shipped());
+    for (const bool indoors : {false, true}) {
+        CAPTURE(indoors);
+        Audio audio(AudioConfig{.device = false});
+        sounds.setIndoors(indoors);
+        sounds.play(audio, FxEvent{.type = Fx::MuzzleFlash, .value = kHalyard}, vec3(0.0f));
+        CHECK(audio.activeVoices() == 2);
+        std::vector<float> out(2 * 44100 * 2);
+        audio.render(out.data(), static_cast<int>(out.size() / 2));
+        audio.update(0.0f);
+        CHECK(audio.activeVoices() == (indoors ? 0 : 1));
     }
 }
