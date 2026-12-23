@@ -3,7 +3,7 @@ Uses the file's own `shots`, or x,y,z:x,y,z[:fov] for another view. PNGs go to b
 import json, math, sys
 from pathlib import Path
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 GAME = Path(__file__).resolve().parents[2]; OUT = GAME.parents[1] / "build/env-preview"; OUT.mkdir(parents=True, exist_ok=True)
 key, *want = sys.argv[1:]
@@ -11,6 +11,13 @@ data = json.loads((GAME / f"assets/sites/{key}.json").read_text())
 B = lambda p: Vector((p[0], -p[2], p[1]))
 bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene
 for f in data["models"]: bpy.ops.import_scene.gltf(filepath=str(GAME / "assets" / f))
+ready = {}                                                   # the ready-made pieces: read once, then copied; their `col_` boxes are not shown
+for q in data.get("props", []):
+    if q["model"] not in ready:
+        had = set(bpy.data.objects); bpy.ops.import_scene.gltf(filepath=str(GAME / "assets" / q["model"])); new = [o for o in bpy.data.objects if o not in had]; ready[q["model"]] = [(o.data, o.matrix_world.copy()) for o in new if o.type == "MESH" and not o.name.startswith("col_")]
+        for o in new: bpy.data.objects.remove(o)
+    place = Matrix.Translation(B(q["at"])) @ Matrix.Rotation(math.radians(q["yaw"]), 4, "Z")
+    for d, own in ready[q["model"]]: o = bpy.data.objects.new("prop", d); o.matrix_world = place @ own; sc.collection.objects.link(o)
 for l in data["lamps"]:
     d = bpy.data.lights.new("lamp", "SPOT" if l["down"] else "POINT"); d.energy = l["intensity"] * 14; d.color = l["color"]; d.shadow_soft_size = .3
     if l["down"]: d.spot_size = math.radians(140); d.spot_blend = .6
