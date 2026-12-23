@@ -133,6 +133,7 @@ const ComponentInfo& controlsInfo() {
             .field("Crouch Is Held", &C::crouchHold)
             .field("Aim Is A Toggle", &C::aimToggle)
             .field("Screen Shake", &C::shake)
+            .field("Hints", &C::hints)
             .field("Volume", &C::volume, range(0, 1, 0.01f));
     });
 }

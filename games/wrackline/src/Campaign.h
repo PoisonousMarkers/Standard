@@ -2,6 +2,7 @@
 // The game from the first raid to the last, without a screen: High Staithe, what you own there, and the raid you
 // are in, all in one file. So a thing is at home or out with you, never both and never neither, whenever the game
 // stops: you are out exactly as long as the file has a raid to go on with.
+#include "FirstRaids.h"
 #include "Forecast.h"
 #include "RaidGame.h"
 #include "Town.h"
@@ -15,6 +16,7 @@ struct RaidReport {
     i64 worth = 0;                      // about what the traders give for what you found
     std::vector<std::string> contracts; // that can be delivered now, with something you found
     bool freeKit = false;               // you had it with you
+    std::optional<FirstRaids::Outcome> first; // it was one of the first four
 };
 
 class Campaign {
@@ -27,6 +29,7 @@ public:
         LootData items;
         TownData market;
         RaidRules rules;
+        FirstRaidData firsts = {}; // none: a new game begins with the usual raids
         bool load(std::string* error = nullptr); // from the assets
     };
     Campaign(SaveSystem& saves, Data all, std::string slot = kSlot);
@@ -39,6 +42,7 @@ public:
     Town town;
     RaidProfile profile; // its list of things at home stays empty: those are in `home`
     std::string boat;    // the buoy where one waits, once the Boathouse can do that
+    FirstRaids first;    // the four that teach the game, and how far you are in them
     u64 seed = 0;        // of the next new game; 0: another one each time
 
     // --- The file ---
@@ -56,10 +60,11 @@ public:
 
     // --- Out and back ---
     bool out() const { return home.out(); }
-    Pack ready() const;                // what you would go out with: the free kit when nothing is packed
-    RaidRules rules() const;           // with what the workshops change
+    Pack ready() const;                // what you would go out with: the free kit when nothing is packed, or what a first raid gives
+    RaidRules rules() const;           // with what the workshops change, and a first raid
     TownHelp help() const;
     u32 raidSeed() const;              // the same raid however often you try it by loading
+    void prepare(RaidGame& game) const { first.set(game, data.items); } // the ground of the raid that comes next, or that you are in
     void goOut(RaidGame& game);        // begins it; save() after that
     // Goes on where the file was made. False: it can't, and you are at home with all you set out with.
     bool resume(RaidGame& game, std::string* error = nullptr);

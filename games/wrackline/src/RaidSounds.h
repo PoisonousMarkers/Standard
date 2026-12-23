@@ -25,6 +25,8 @@ public:
     void tell(const RaidEvent& e) { m_told.push_back(e); }
     void update(Audio& audio, Soundscape& scape, const RaidGame& game, Place place, const vec3& eye, float dt);
 
+    bool radio = true; // no: nothing of High Staithe is heard on the way (the first raid)
+
     // --- Its rules, without a sound ---
     // Of the place where these feet stand. The levels change smoothly from one site to the next.
     static std::vector<Soundscape::Air> airAt(const vec3& feet, const vec3& eye, float water, Phase phase, bool indoors);

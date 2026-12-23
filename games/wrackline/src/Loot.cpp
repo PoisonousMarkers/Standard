@@ -169,6 +169,24 @@ int Loot::leaveBag(const std::string& name, const Spot& where, const std::vector
     return static_cast<int>(m_cases.size()) - 1;
 }
 
+int Loot::putCase(const std::string& site, const Spot& where, const std::vector<Stack>& things) {
+    auto at = std::find_if(m_cases.begin(), m_cases.end(), [&](const Case& c) { return !c.bag && c.sealed && glm::length(c.spot.position - where.position) < 0.5f; });
+    const bool there = at != m_cases.end();
+    if (!there) {
+        Case c;
+        c.site = site;
+        c.name = "Supply case";
+        c.spot = where;
+        build(c);
+        m_cases.push_back(std::move(c));
+        at = m_cases.end() - 1;
+        m_physics.sync();
+    }
+    at->holds.slots.assign(kCaseSlots, {});
+    for (Stack s : things) at->holds.add(m_data, s);
+    return static_cast<int>(at - m_cases.begin());
+}
+
 void Loot::build(Case& c) {
     const quat turn = glm::angleAxis(c.spot.yaw, math::kUp);
     c.root = m_world.create(Transform{c.spot.position, turn, vec3(1.0f)}, c.name);
