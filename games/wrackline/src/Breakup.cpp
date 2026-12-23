@@ -58,11 +58,13 @@ Entity comeLoose(RobotContext& c, const TearOff& what) {
             }
         const auto bone = std::find(model->joints.begin(), model->joints.end(), what.node);
         const vec3 pivot = bone == model->joints.end() ? vec3(0.0f) : vec3(model->model->restJointMatrices[static_cast<size_t>(bone - model->joints.begin())][3]);
-        at = 0.5f * (lo + hi) - pivot;
-        size = glm::max(hi - lo, vec3(0.02f));
+        if (std::abs(what.turn.w) > 0.9999f) { // else that box would be too big, and askew to what you see
+            at = 0.5f * (lo + hi) - pivot;
+            size = glm::max(hi - lo, vec3(0.02f));
+        }
         for (const std::string& name : what.meshes) model->hide(name);
     }
-    const Entity e = w.create(Transform{at, quat(1, 0, 0, 0), size}, "Loose");
+    const Entity e = w.create(Transform{at, what.turn, size}, "Loose");
     w.setParent(e, what.node, false);
     if (piece.model) {
         piece.fit = glm::inverse(withoutScale(w.worldMatrix(e))) * w.worldMatrix(what.root);
@@ -73,6 +75,7 @@ Entity comeLoose(RobotContext& c, const TearOff& what) {
 
     Hanging h;
     h.at = at;
+    h.stood = what.turn;
     for (const vec3& p : what.ends) h.ends.push_back(vec3(glm::inverse(w.worldMatrix(e)) * vec4(p, 1.0f)));
     h.push = what.push;
     h.spin = what.spin;
@@ -81,8 +84,8 @@ Entity comeLoose(RobotContext& c, const TearOff& what) {
     h.before = vec3(w.worldMatrix(e)[3]);
     const float some = c.random(0.85f, 1.2f), side = c.random(0, 1) < 0.5f ? -1.0f : 1.0f;
     const auto swing = [&](const vec3& hinge, const vec3& out) { // about an edge, so that its middle goes `out`
-        h.hinge = hinge;
-        h.axis = glm::normalize(glm::cross(-hinge, out));
+        h.hinge = what.turn * hinge;
+        h.axis = glm::normalize(glm::cross(-h.hinge, out));
     };
     switch (what.how) {
     case Tear::Plate: {
@@ -156,7 +159,7 @@ void stepHanging(RobotContext& c, std::vector<Entity>& hanging, float dt) {
         const float angle = h.time <= 0.0f ? 0.0f : h.angle * u * u + h.shake * std::sin(h.time * 55.0f) * (1.0f - u);
         const quat turn = glm::angleAxis(angle, h.axis);
         Transform& t = w.get<Transform>(e);
-        t.rotation = turn;
+        t.rotation = turn * h.stood;
         t.position = h.at + h.hinge - turn * h.hinge;
         const mat4 now = w.worldMatrix(e);
         const vec3 at = vec3(now[3]);
@@ -180,7 +183,7 @@ void stepHanging(RobotContext& c, std::vector<Entity>& hanging, float dt) {
             shape = CollisionShape::convexHull(points);
         }
         dropIt(c, e, shape, velocity + done.push,
-               turned * done.axis * rate + done.spin + vec3(c.random(-1, 1), c.random(-1, 1), c.random(-1, 1)), done.life);
+               turned * glm::inverse(done.stood) * done.axis * rate + done.spin + vec3(c.random(-1, 1), c.random(-1, 1), c.random(-1, 1)), done.life);
         if (c.fx && !done.quiet) c.fx->push_back({Fx::Tear, at, math::kUp, 0, math::saturate(4.0f * free.scale.x * free.scale.y + free.scale.z * free.scale.y)});
         return true;
     });
