@@ -230,6 +230,7 @@ void Renderer::gatherRtInstances() {
     m_rtInstances.clear();
     m_rtInstances.reserve(m_opaque.size() + 4);
     for (const DrawItem& item : m_opaque) {
+        if (item.shadowMaps == ShadowMaps::Proxy) continue;
         const InstanceData& d = m_instances[item.instance];
         RtInstance r;
         r.mesh = item.mesh;

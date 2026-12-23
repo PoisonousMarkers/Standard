@@ -44,6 +44,7 @@ class AssetWatcher;
 class RenderPipeline;
 class AsyncLoader;
 struct ModelData;
+struct ModelEdit;
 struct Terrain;
 class TerrainRenderer;
 class FluidRenderer;
@@ -51,6 +52,11 @@ class RayTracer;
 class Dlss;
 struct RtInstance;
 struct RtFrame;
+
+// Who is in the shadow maps for a mesh that casts shadows. Where many meshes stand still together, one plain mesh of the
+// same shape can stand in for them there: they are Proxied, it is a Proxy, and nobody sees it. (Ray tracing leaves
+// proxies out and traces the shadows of what they stand for.)
+enum class ShadowMaps : u8 { Self, Proxied, Proxy };
 
 // Metal/roughness PBR material (glTF 2.0 model). Colours are sRGB.
 // Alpha < 1 draws the mesh as transparent (sorted, no depth write).
@@ -67,6 +73,7 @@ struct Material {
     float normalScale = 1.0f;       // strength of the normal map
     float occlusionStrength = 1.0f; // strength of the baked AO map
     bool castShadows = true;
+    ShadowMaps shadowMaps = ShadowMaps::Self;
 
     TextureRef normalMap = {};           // optional; tangent-space, OpenGL (+Y) convention (linear)
     TextureRef metallicRoughness = {};   // optional; glTF packing: G = roughness, B = metallic (linear)
@@ -328,7 +335,8 @@ struct RenderStats {
     u32 lights = 0;         // drawn (at most Renderer::kMaxPointLights)
     u32 droppedLights = 0;  // submitted but left out this frame (least important first)
     u32 shadowedLights = 0;
-    u32 shadowDraws = 0;
+    u32 shadowDraws = 0;    // into shadow maps, of the sun and of lamps
+    u32 sunShadowDraws = 0; // those of them for the sun
     u32 probeDraws = 0;
     u32 particles = 0;        // particle instances drawn
     u32 particleDraws = 0;    // one per emitter
@@ -434,6 +442,10 @@ public:
     // that is still loading finishes it on the spot. Without a JobSystem
     // (asyncLoader().setJobSystem, done by the Application) they load synchronously.
     Ref<Model> loadModelAsync(const std::string& assetPath);
+    // The same with a change to what was read before it goes to the GPU (ModelEdit, render/Model.h), such as merging
+    // parts. Each edit of a file is a model of its own in the cache.
+    Ref<Model> loadModel(const std::string& assetPath, const ModelEdit& edit);
+    Ref<Model> loadModelAsync(const std::string& assetPath, const ModelEdit& edit);
     TextureRef loadTextureAsync(const std::string& assetPath, bool srgb = true);
     // Budget, stats and the per-frame upload step (the Application calls update()).
     AsyncLoader& asyncLoader() { return *m_async; }
@@ -619,6 +631,7 @@ private:
         u32 firstJoint = kNotSkinned; // index into m_joints of this draw's first skin matrix
         float ior = 0.0f;             // > 0: glass
         float tintDistance = 0.0f;
+        ShadowMaps shadowMaps = ShadowMaps::Self;
     };
 
     struct Batch {
@@ -631,6 +644,7 @@ private:
         u32 firstJoint = kNotSkinned; // skinned batches hold exactly one instance
         bool paint = false;           // an instance has lost paint (the paint mask pass draws it)
         bool moves = false;           // an instance carries its brush strokes along (so does that pass)
+        ShadowMaps shadowMaps = ShadowMaps::Self;
     };
 
     // The static and the skinned variant of one mesh pipeline (same state, other vertex shader).
@@ -650,6 +664,9 @@ private:
         int light = -1;   // index into m_lights
         vec3 position{0.0f};
         float range = 1.0f;
+        u32 id = 0;       // PointLight::id
+        vec3 direction{0.0f, -1.0f, 0.0f};
+        float angle = 0.0f; // of a spot light, degrees; 0: all around
     };
 
     void createPipelines();
@@ -678,9 +695,9 @@ private:
     void updateFrameConstants();
 
     // Passes (RendererPasses.cpp)
-    void passShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
-    void setupCascades(const std::vector<Batch>& opaque);
-    void passSunShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
+    void passShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& casters, const std::vector<InstanceData>& instances);
+    void setupCascades(const std::vector<Batch>& casters);
+    void passSunShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& casters);
     void ensureCascades();
     bool skyVisible() const {
         return m_env.sky && m_env.sun && glm::length(m_env.sunDirection) > 1e-5f &&
@@ -921,6 +938,7 @@ private:
     SDL_GPUBuffer* m_decalBuffer = nullptr;
     SDL_GPUTransferBuffer* m_decalUpload = nullptr;
     u32 m_decalCapacity = 0, m_decalUploadCapacity = 0;
+    std::array<u64, kMaxShadowedLights> m_shadowDrawn{}; // what each slot's maps were drawn from; 0: nothing
     struct ParticleBatch {
         ParticleDrawParams params;
         u32 first = 0;

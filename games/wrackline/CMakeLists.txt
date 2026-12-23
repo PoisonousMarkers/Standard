@@ -23,6 +23,7 @@ sd_add_assets(wrackline ${CMAKE_CURRENT_SOURCE_DIR}/assets) # -> bin/wrackline_a
 # "gameplay: wrackline": a scripted run through the real scene (needs SD_RENDER_TESTS).
 sd_add_selftest(wrackline TARGET wrackline ARGS --selftest --hidden TIMEOUT 600)
 sd_add_selftest(wrackline_raid TARGET wrackline ARGS --raid --selftest --hidden TIMEOUT 600)
+sd_add_selftest(wrackline_flats TARGET wrackline ARGS --flats --selftest --hidden --size 480 270 TIMEOUT 1800)
 sd_add_selftest(wrackline_loot TARGET wrackline ARGS --loot --selftest --hidden TIMEOUT 600)
 sd_add_selftest(wrackline_storage TARGET wrackline ARGS --storage --selftest --hidden TIMEOUT 600)
 sd_add_selftest(wrackline_game TARGET wrackline ARGS --game --selftest --hidden TIMEOUT 900)

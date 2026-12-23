@@ -452,6 +452,19 @@ void Loot::shine(Case& c) {
     m_world.add<PointLightComponent>(glow, light);
 }
 
+void Loot::show(const vec3& eye, float zoom) {
+    constexpr float kFurniture = 110.0f, kItem = 60.0f; // m, PLACEHOLDER
+    const auto see = [&](auto&& self, Entity e, bool visible) -> void {
+        if (auto* r = m_world.tryGet<MeshRenderer>(e)) r->visible = visible;
+        for (const Entity child : m_world.children(e)) self(self, child, visible);
+    };
+    const auto near = [&](const vec3& at, float far) { return glm::length(at - eye) * zoom < far; };
+    for (Case& c : m_cases)
+        if (c.root != kNullEntity && c.shown != near(c.spot.position, kFurniture)) see(see, c.root, c.shown = !c.shown);
+    for (Item& i : m_ground)
+        if (i.entity != kNullEntity && i.shown != near(position(i), kItem)) see(see, i.entity, i.shown = !i.shown);
+}
+
 void Loot::dress(Case& c) {
     // The lid: the seal lets go with a jolt, it sticks a moment, and then it swings up.
     const float give = math::saturate(c.lift / 0.12f), swing = math::saturate((c.lift - 0.28f) / 0.72f);

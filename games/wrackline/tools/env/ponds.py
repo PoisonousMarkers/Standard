@@ -5,6 +5,7 @@ import numpy as np
 from place import Site
 import dress as D
 from causeway import W, E, N, S, big_roof, cast_tower, cowl, flange, bend, litter, loft, octagon, rail, road, stairs
+from pieces import bars, drifts, links, ragged, shelter, stand, wall
 from pumphouse import tank
 
 COL = dict(a=(-42, -20), b=(-14, 8), c=(14, 36)); ROW = {1: (-42, -18), 2: (-12, 12), 3: (18, 42)}
@@ -74,8 +75,15 @@ def layout():
     for x in (-6.1, -.5):
         for z in (-43, 43): s.at("sluice_pier", "concrete", x, z, 1.3, 1.3, 4.6)
     for z in (-43, 43): s.box("sluice_head", "concrete", -6.9, .3, z - .65, z + .65, 4.6, 5.7, axis="x")
-    s.low(-17, -29, "x"); s.high(11.2, -28, "z"); s.low(11.4, 26, "z"); s.high(-16.6, 38, "x"); s.low(-24.6, -15.6, "z"); s.low(3.4, 15.6, "z"); s.low(17.6, 14.4, "z"); s.high(30.6, -15.4, "z"); s.low(-10.4, -15.2, "z"); s.high(-38, 15.4, "z")
-    s.high(-30, -46.6, "x", 4); s.low(-16, -45.6, "x"); s.low(8.6, -46.4, "z"); s.canopy(20, -46.4, 5, 5); s.low(32, -47, "x"); s.low(-28, 46, "x"); s.high(-14, 46.4, "x", 4); s.low(10, 45.4, "x"); s.high(25, 46, "x", 4); s.canopy(-44, -46.6, 5, 5); s.canopy(-42.6, 46.6, 5, 5)
+    stand(s, "hall_valve_block", -17, -29, 4); wall(s, "broken", 11.2, -28, "z", 2); stand(s, "prop_pump", 11.4, 26, 86); wall(s, "rib", -16.6, 38, "x", 2); stand(s, "prop_sinker_c", -24.8, -15.6, 84); stand(s, "prop_valve", 3.4, 16.3, 20); stand(s, "hall_duct_covers", 17.8, 14.4, 80); wall(s, "sunk", 30.6, -15.4, "z", 2); stand(s, "hall_drain_pump", -10.9, -16.0, 100); wall(s, "broken", -38, 15.4, "z", 2)
+    # the bank side, and the side to the sea
+    wall(s, "course", -30, -46.6); stand(s, "prop_pipe_straight", -16, -46, 6, sink=.1); stand(s, "prop_slab", 8.6, -46.4, 80); shelter(s, "torn", 20, -46.4, 5, 5); stand(s, "site_causeway_barrier", 32, -47, 4); shelter(s, "ribbed", -44, -46.6, 5, 5)
+    stand(s, "prop_sinker_a", -28, 46, 12); wall(s, "sunk", -14, 46.4); stand(s, "prop_pipe_broken", 10, 45.4, 170); wall(s, "broken", 25, 46); shelter(s, "vault", -42.6, 46.6, 5, 5)
+    # What high water carried in and low water left in the basins: a boat, a container, a buoy. And the arms of the scrapers, where they broke off
+    stand(s, "prop_container_open", 27, -39.4, 6, -2.0, .12); stand(s, "prop_wreck_keel", -36.6, 21.4, 12, -2.0, .1); stand(s, "prop_channel_buoy", -35.4, -21.8, 30, -1.2, .1); stand(s, "prop_skiff", -9.6, -39.6, 160, -1.6, .1)
+    stand(s, "site_ponds_scraper", -26, -8.8, 8, -1.6, .1); stand(s, "site_ponds_scraper", 30.6, -8, -22, -1.2, .08); stand(s, "prop_tyres", 5.4, -10, 30, -2.0); stand(s, "prop_barrel_b", 17.2, 20.6, 60, -1.6); stand(s, "prop_grille", 21.6, 19.2, 176, -1.6); stand(s, "prop_sluice_plate", -5.6, 22.6, 100, -1.6)
+    for q in (("trace_waders", 3.0, 36.6, 200, -1.6), ("trace_ladder", -36.6, -39.6, 80, -1.2), ("trace_stakes", -1.8, 36, 86, -1.6), ("trace_stakes", -1.6, 24, 96, -1.6), ("prop_net_heap", 34, -21.4, 0, -2.0), ("prop_net_heap", -23.4, 24.6, 60, -2.0), ("trace_plate_arrow", -6.6, -47.2, 262), ("trace_plate_water", -.2, 46.8, 180), ("trace_plate_tally", -14.8, -12.6, 200), ("trace_meal", -18.6, -13.8, 100), ("prop_chain_pile", 11, -12.4, 0)): stand(s, *q, solid=False, drift=0)
+    stand(s, "trace_tool_cart", 38.2, 32.6, 250, drift=0); stand(s, "trace_lamp_stand", 38.6, 28.0, 90, drift=0)
     # --- The filter hall: beds on both sides, the backwash gallery under the middle ---
     s.cut(-59.6, -57, -29, -23.8, -2.8); s.cut(-59.6, -55.4, -23.8, -9, -2.8, True); s.cut(-55.4, -42, -11, -9.4, -1.6, True); s.at("step", "concrete", -56.2, -10.2, 1.6, 1.6, .7, -2.8)
     stairs(s, -59.6, -57, -29, -24.8, 0, -2.8, "z"); rail(s, -59.7, -59.6, -29, -23.8); rail(s, -57, -56.9, -29, -23.8); rail(s, -59.6, -57, -23.8, -23.7)
@@ -86,14 +94,20 @@ def layout():
     for x0, x1, z0, z1 in ((-65.6, -60.6, -30, -23), (-65.6, -60.6, -20.6, -13.6), (-65.6, -60.6, -3.6, 4), (-65.6, -60.6, 19, 28.6), (-54, -49, -29.4, -23.6), (-54, -49, -16, -9), (-54, -49, -4, 1), (-54, -49, 7.4, 14), (-54, -49, 18.4, 22.6)): s.box("filter_bed", "concrete", x0, x1, z0, z1, 0, 1.2)
     s.at("fallen_slab", "concrete", -58, 8, 5, 4, 1.0); s.at("fallen_slab", "concrete", -59.4, 7.4, 2, 3, 2.1); s.at("fallen_slab", "concrete", -66, 12.6, 3, 2, 1.2)
     for z in (-1, 5.2, 10.8): s.box("portal_beam", "roof", -67.7, -47.3, z - .4, z + .4, H - 1, H, leg=(.7, .7), foot=2.6)
-    s.low(-57.4, -12.4, "x"); s.high(-56.8, 23.4, "x"); s.low(-52, 29.6, "x"); s.high(-50, 14.9, "x")
+    I = dict(drift=0, sink=0); stand(s, "hall_valve_block", -57.4, -12.4, 0, **I); s.high(-56.8, 23.4, "x"); stand(s, "hall_drain_pump", -52, 29.4, 180, **I); wall(s, "rib", -50, 14.9, "x", 2)
+    stand(s, "trace_tool_cart", -48.4, 25.2, 80, **I); stand(s, "trace_ladder", -56.8, 9.8, 60, .1, solid=False, **I); stand(s, "trace_lamp_stand", -48.6, 6.6, 220, **I); stand(s, "hall_oilskins", -63.0, -31.2, 0, **I); stand(s, "prop_barrel_a", -47.9, -30.6, 0, **I)
     # --- The control hut and the hatch, the silos ---
     s.wall("hut_wall", 44, 56, -8, -8, 3.8, [(47.2, 1.2, 2.2)], t=.6); s.wall("hut_wall", 44, 56, 4, 4, 3.8, [(53, 2, 2.4)], t=.6); s.wall("hut_wall", 44, 44, -7.7, 3.7, 3.8, [(-1, 2, 2.4)], t=.6); s.wall("hut_wall", 56, 56, -7.7, 3.7, 3.8, t=.6); s.wall("hut_wall", 50.2, 50.2, -7.7, 3.7, 3.8, [(1.8, 1.2, 2.2)], t=.5)
     s.box("hut_roof", "roof", 42.4, 57.6, -9.6, 5.6, 3.8, 4.5); s.box("hut_head", "concrete", 46.6, 53.4, -5.4, 1.4, 4.5, 7.6)
     s.at("console", "concrete", 46.8, -4.4, 3, 1, 1.2)
     s.box("court_wall", "concrete", 44, 44.6, 8.6, 17.4, 0, 2.5); s.box("court_wall", "concrete", 47.4, 56, 17.4, 18, 0, 2.5); s.box("court_wall", "concrete", 55.4, 56, 11, 17.4, 0, 2.5)
     tank(s, 61.5, -36, 5, 9.5); tank(s, 48.6, -37, 4.6, 8); tank(s, 62.5, 39, 4.6, 6)
-    s.canopy(48, -21, 6, 5); s.canopy(53, 29, 5, 5); s.high(63.4, -22, "x", 4); s.low(41.8, -28, "z"); s.high(53, -28.6, "z"); s.low(41.4, 13, "z"); s.high(43, 24.6, "z", 4); s.low(50.4, 40, "x"); s.high(37.8, 12, "z") ; s.low(38, -9, "z"); s.high(56, -16, "x", 4)
+    # east: the dosing tanks that fed the silos, one still up, one rolled off its place; the rest of the yard
+    shelter(s, "vault", 48, -21, 6, 5); shelter(s, "torn", 53, 29, 5, 5); wall(s, "course", 63.4, -22); stand(s, "prop_junction_box", 41.8, -28, 88); stand(s, "site_ponds_tank", 53, -28.8, 20, sink=.0); stand(s, "site_ponds_tank", 55.8, -29.8, 130, sink=.08); stand(s, "prop_pipe_bend", 50.4, -30.6, 60); stand(s, "site_ponds_tank", 65.6, -28.4, 250, sink=.08)
+    stand(s, "hall_duct_covers", 41.6, 13.4, 86); wall(s, "broken", 43, 24.6, "z"); stand(s, "prop_sinker_b", 50.4, 40); wall(s, "sunk", 37.8, 12, "z", 2); stand(s, "prop_bollard", 38, -9, 90); wall(s, "rib", 56, -16)
+    stand(s, "prop_slab", 51.6, 21.6, 14); stand(s, "prop_sluice_plate", 66.4, -14.6, 100); stand(s, "prop_boiler", 47.6, 46.4, 6, sink=.2); stand(s, "prop_ship_engine", 60.8, -46, 14, sink=.1); stand(s, "prop_pump", 57.6, 41.8, 100)
+    for q in (("hall_test_desk", 45.0, .6, -90), ("hall_oilskins", 49.2, 3.2, 0), ("hall_tide_board", 45.4, -7.2, 180)): stand(s, *q, **I)
+    for q in (("trace_meal", 48.6, -3.2, 90), ("trace_plate_tally", 57.2, 3.0, 270), ("trace_waders", 52.0, 3.0, 20), ("trace_plate_arrow", 43.0, 7.4, 200), ("trace_stakes", 59.4, 20.6, 10), ("prop_chain_pile", 52.4, 13.4, 0)): stand(s, *q, solid=False, drift=0)
     road(s, [(26, -49.6), (39.6, -40), (39.8, 20), (42.6, 49.6)], seed=9, across=1, w=4.0, keep=.8, clear=[(14, 36, -42, 42)])
 
     # --- Loot, machines, the hatch ---
@@ -136,7 +150,12 @@ D.LOOKS["court_wall"] = D.block
 def baffle_look(m, lo, hi, q):
     """A thin cast wall that made the water go round: a foot, pieces of 3 m, a steel lip for it to run over."""
     ax = 0 if hi[0] - lo[0] > hi[2] - lo[2] else 2; cr = 2 - ax; p, r = lo.copy(), hi.copy(); r[1] = lo[1] + .26; m.box(p, r, .06)
+    top = np.array(hi); k = 0
     for a, b in D.segments(lo[ax], hi[ax], 3.0):
+        k += 1; u = (abs(lo[0] * 3 + lo[2] * 7) * .37 + k * .61) % 1         # one length in three has given way: broken down, or out of line
+        if u < .22:
+            m.push(lo[0] if ax == 2 else (a + b) / 2, lo[1], (a + b) / 2 if ax == 2 else lo[2], 90 if ax == 2 else 0); w = (b - a) / 2; t = hi[cr] - lo[cr]; H = hi[1] - lo[1]; z0, z1 = ((.08, t - .08)); n = 7; f = H - .3 * H * np.sin(np.linspace(.2, 2.9, n + 1)) * m.rng.uniform(.7, 1.2, n + 1); ragged(m, -w, w, z0, z1, .24, f); bars(m, 0, f.min(), t / 2, 6, .45, w * .7); m.pop(); continue
+        if u < .4: top[1] = hi[1] - .06
         p, r = lo.copy(), hi.copy(); p[ax], r[ax] = a, b; p[1] += .24; p[cr] += .08; r[cr] -= .08; m.box(p, r, .05, base=lo[1])
     p, r = lo.copy(), hi.copy(); p[1], r[1] = hi[1] - .22, hi[1] - .1; p[ax] += .1; r[ax] -= .1; p[cr] += .05; r[cr] -= .05; m.box(p, r, .015, "steel", skip=""); D.fringe(m, lo, hi, .4, 2.5)
 
@@ -215,7 +234,9 @@ def filter_bed(m, lo, hi, q):
 
 def extras(s, m):
     from pumphouse import console                             # its look is there
-    H = 8
+    H = 8; drifts(s, m)
+    # chains still hold the blade under the bridge; one hangs off the second bridge into the basin, with a hook on it
+    links(m, [(-4.2, 3.4, -2.2), (-4.3, 1.2, -2.3), (-4.8, -1.75, -2.6), (-6.4, -1.86, -3.6), (-7.6, -1.86, -3.2)], .32, .034); links(m, [(22.6, 3.4, 28.2), (22.6, .4, 28.15), (22.7, -1.35, 28.1)], .32, .034); links(m, [(11.4, .3, -12.3), (12.6, .05, -11.6), (13.8, .06, -11.0), (14.3, -.5, -10.9), (14.5, -1.12, -10.6), (15.6, -1.12, -9.4)], .32, .034)
     for w in s.walls:
         if w["name"] == "hall_wall":
             out = (-1 if w["at"] in (-68, -32) else 1); D.pilasters(m, w, 4.0, .14, 1.0, (out,), 2.0 if w["axis"] == "z" else 2.5); D.coping(m, w, .2, .7)

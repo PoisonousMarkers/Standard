@@ -3,6 +3,7 @@
 #include "SessionLog.h"
 #include <SDL3/SDL_events.h>
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <random>
@@ -13,7 +14,7 @@ namespace wl {
 namespace {
 
 constexpr float kSeeTheEnd = 2.0f; // seconds
-constexpr float kDarkRoom = 0.88f, kDimRoom = 0.6f; // how much of the light of the sky is missing in the rooms of the sites
+constexpr float kDarkRoom = 0.76f, kDimRoom = 0.5f; // how much of the light of the sky is missing in the rooms of the sites
 
 std::string metres(float v) {
     char b[24];
@@ -56,8 +57,11 @@ Sim& RaidScene::makeSim(u32) {
     else m_land = greyLand();
     if (!m_how.siteShot.empty()) {
         std::string why;
-        m_siteShot = land->shot(m_how.siteShot, &why);
-        if (!m_siteShot) throw std::runtime_error(why);
+        m_pictures = land->pictures(m_how.siteShot, &why);
+        if (m_pictures.empty()) throw std::runtime_error(why);
+        // A raid's clock only goes forward.
+        std::stable_sort(m_pictures.begin(), m_pictures.end(), [](const auto& a, const auto& b) { return a.shot->minute < b.shot->minute; });
+        m_siteShot = m_pictures.front().shot;
     }
     m_game = std::make_unique<RaidGame>(world(), physics(), navigation(), m_tuning, m_rules, m_data, m_art, m_land);
     if (land) m_sites = std::make_unique<SiteView>(world(), app().renderer(), *land);
@@ -163,10 +167,6 @@ void RaidScene::leaveTo(const std::string& notice) {
 }
 
 void RaidScene::onQuit() {
-    if (m_siteShot) {
-        const RenderStats& r = app().renderer().stats();
-        SD_INFO("{}: {} draw calls, {} of them for lamp shadows and {} for reflections; {} lights, {}k triangles", m_how.siteShot, r.drawCalls, r.shadowDraws, r.probeDraws, r.lights, r.triangles / 1000);
-    }
     const bool playing = m_page == Page::Play;
     if (playing || !m_saveError.empty()) save();
     if (!m_options.selftest || m_failures > 0) return;
@@ -430,6 +430,7 @@ void RaidScene::fixedUpdate(float dt) {
 
 void RaidScene::update(float dt) {
     if (m_options.selftest) selftestStep();
+    if (m_siteShot && !m_how.picturesTo.empty()) takePictures();
     read();
     const Input& in = app().input();
     if (m_page == Page::Play && !menuOpen() && !m_bench.visible() && m_raidShot <= 0 && !real()) { // for trying things out
@@ -463,7 +464,7 @@ void RaidScene::draw(float alpha, float dt) {
             const vec3 ahead = yawForward(s.yaw);
             camera.position = s.position - ahead * 18.0f + vec3(std::sin(m_menuTime * 0.05f) * 12.0f, 17.0f, 0.0f);
             camera.lookAt(s.position + ahead * 90.0f);
-            m_sites->update(camera.position);
+            m_sites->update(camera.position, camera.fovY);
         }
         return;
     }
@@ -481,7 +482,10 @@ void RaidScene::draw(float alpha, float dt) {
         camera.fovY = math::radians(m_siteShot->fov);
         camera.lookAt(m_siteShot->look);
     }
-    if (m_sites) m_sites->update(camera.position);
+    if (m_sites) {
+        m_sites->update(camera.position, camera.fovY);
+        m_loot->show(camera.position, std::tan(0.5f * camera.fovY) / std::tan(math::radians(30.0f)));
+    }
 }
 
 void RaidScene::updateHud(float dt) {
@@ -594,8 +598,8 @@ void RaidScene::stage() {
     case kSiteShot: // the file's minutes are those of a raid on Fair Tide
         m_profile.difficulty = Difficulty::Fair;
         setOut(RaidGame::Kit::Free);
-        m_game->skipAhead(m_siteShot->minute * 60.0f);
         m_sites->finish(app().renderer());
+        showPicture();
         break;
     case 1:
         openStart();
@@ -745,6 +749,46 @@ void RaidScene::stage() {
     }
     m_props.place(m_game->raid(), true);
     m_shown.clear(); // what happened before the picture was taken
+}
+
+void RaidScene::showPicture() {
+    m_siteShot = m_pictures[m_picture].shot;
+    m_pictureFrame = 0;
+    m_sim->setHealth(100.0f);
+    m_game->skipAhead(m_siteShot->minute * 60.0f - static_cast<float>(m_game->raid()->seconds()));
+    m_props.place(m_game->raid(), true);
+    m_shown.clear();
+}
+
+// Some frames for each, until everything stands where it belongs, and the last of them are drawn, also with a hidden
+// window. In the first of those the eye and the reflections start anew.
+void RaidScene::takePictures() {
+    namespace fs = std::filesystem;
+    constexpr int kSettle = 14, kDrawn = 2;
+    if (m_pictureFrame == kSettle) { // it was taken with the last frame
+        const RenderStats& r = app().renderer().stats();
+        SD_INFO("{}: {} draw calls, {} of them for the sun's shadows, {} for those of lamps and {} for reflections; {} lights, {}k triangles", m_pictures[m_picture].name, r.drawCalls, r.sunShadowDraws, r.shadowDraws - r.sunShadowDraws, r.probeDraws, r.lights, r.triangles / 1000);
+        if (++m_picture == m_pictures.size()) {
+            app().quit();
+            return;
+        }
+        showPicture();
+    }
+    if (m_pictureFrame <= kSettle - kDrawn) app().renderer().resetHistory();
+    if (++m_pictureFrame < kSettle) {
+        if (m_pictureFrame > kSettle - kDrawn) app().renderer().requestCapture({});
+        return;
+    }
+    fs::path file = m_how.picturesTo;
+    if (m_pictures.size() > 1 || !file.has_filename() || fs::is_directory(file)) {
+        std::string name = m_pictures[m_picture].name;
+        std::replace(name.begin(), name.end(), ':', '_');
+        std::replace(name.begin(), name.end(), ' ', '-');
+        std::error_code ec;
+        fs::create_directories(file, ec);
+        file /= name + ".png";
+    }
+    app().renderer().requestCapture(file.string());
 }
 
 // --- Self-test --------------------------------------------------------------------------------

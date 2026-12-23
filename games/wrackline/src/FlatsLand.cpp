@@ -116,16 +116,27 @@ const SiteFile* FlatsLand::site(const std::string& key) const {
     return s == m_sites.end() ? nullptr : &*s;
 }
 
-const SiteFile::Shot* FlatsLand::shot(const std::string& name, std::string* why) const {
-    std::string all;
+std::vector<FlatsLand::Picture> FlatsLand::pictures(const std::string& list, std::string* why) const {
+    std::vector<Picture> all, out;
     for (const SiteFile& s : m_sites)
-        for (const SiteFile::Shot& p : s.shots) {
-            const std::string full = s.key + ":" + p.name;
-            if (full == name) return &p;
-            all += (all.empty() ? "" : ", ") + full;
+        for (const SiteFile::Shot& p : s.shots) all.push_back({s.key + ":" + p.name, &p});
+    for (size_t at = 0; at <= list.size();) {
+        const size_t end = std::min(list.find(',', at), list.size());
+        std::string name = list.substr(at, end - at);
+        name.erase(0, name.find_first_not_of(' '));
+        name.erase(name.find_last_not_of(' ') + 1);
+        at = end + 1;
+        const size_t before = out.size();
+        for (const Picture& p : all)
+            if (name == "all" || p.name == name || p.name.starts_with(name + ":")) out.push_back(p);
+        if (out.size() > before) continue;
+        if (why) {
+            *why = "there is no picture \"" + name + "\", only: ";
+            for (const Picture& p : all) *why += (&p == &all.front() ? "" : ", ") + p.name;
         }
-    if (why) *why = "there is no \"" + name + "\", only: " + all;
-    return nullptr;
+        return {};
+    }
+    return out;
 }
 
 float FlatsLand::height(float x, float z) const {
@@ -199,14 +210,15 @@ std::vector<RaidThing> FlatsLand::things() const {
     std::vector<RaidThing> out;
     for (const SiteFile& s : m_sites)
         for (const SiteFile::Thing& t : s.things) out.push_back({t.item, t.count, t.at});
-    // A hatch nobody left a key for: it lies with what else is about in that site, the farthest from the hatch.
-    if (std::any_of(out.begin(), out.end(), [](const RaidThing& t) { return t.item == kHatchKey; })) return out;
-    for (const SiteFile& s : m_sites)
+    // A hatch nobody left a key for in its site: it lies with what else is about there, the farthest from the hatch.
+    for (const SiteFile& s : m_sites) {
+        if (s.things.empty() || std::any_of(s.things.begin(), s.things.end(), [](const SiteFile::Thing& t) { return t.item == kHatchKey; })) continue;
         for (const ExitPlace& e : s.exits) {
-            if (e.kind != ExitKind::Hatch || s.things.empty()) continue;
+            if (e.kind != ExitKind::Hatch) continue;
             const auto far = std::max_element(s.things.begin(), s.things.end(), [&](const SiteFile::Thing& a, const SiteFile::Thing& b) { return glm::length(a.at - e.at) < glm::length(b.at - e.at); });
             out.push_back({kHatchKey, 1, far->at + vec3(0.0f, 0.25f, 0.0f)});
         }
+    }
     return out;
 }
 
@@ -280,18 +292,20 @@ void FlatsLand::build(World& world, const Art& art) const {
         t.castShadows = false;
         t.visible = static_cast<bool>(art.make);
         t.antiTiling = 0.6f;
-        t.macroVariation = 0.35f;
+        t.macroVariation = 0.7f;
         t.textureSize = 1024;
-        const auto layer = [](const char* name, float roughness) {
+        const auto layer = [](const char* name) {
             TerrainLayer l;
             l.name = name;
-            l.albedo = "textures/env/" + std::string(name) + ".jpg";
-            l.normal = "textures/env/" + std::string(name) + "_n.jpg";
-            l.tiling = 8.0f;
-            l.roughness = roughness;
+            l.albedo = "textures/env/" + std::string(name) + "_t.png"; // alpha: height
+            l.normal = "textures/env/" + std::string(name) + "_tn.png"; // alpha: roughness
+            l.tiling = 6.0f;
+            l.normalStrength = 1.4f;
+            l.roughness = 1.0f;
+            l.heightBlend = 0.8f; // water stands between the ripples where a pool begins
             return l;
         };
-        t.layers = {layer("sand", 0.85f), layer("silt", 0.55f), layer("deep", 0.35f), layer("road", 0.8f)}; // the lower, the wetter
+        t.layers = {layer("sand"), layer("silt"), layer("deep"), layer("road")}; // the lower, the wetter
         t.data = m_data;
         world.add<Terrain>(e, std::move(t));
         world.add<RigidBody>(e, RigidBody::fixed(kLayerWorld));
@@ -301,6 +315,8 @@ void FlatsLand::build(World& world, const Art& art) const {
         world.add<RigidBody>(e, RigidBody::fixed(kLayerSolid));
         world.add<CollisionShape>(e, shape);
         if (kind == SiteFile::Solid::Thin) world.add<ThinCover>(e);
+        world.add<FixedInPlace>(e); // thousands of them, and none ever moves
+        world.remove<PreviousTransform>(e);
     };
     for (const SiteFile& s : m_sites) {
         for (const SiteFile::Box& b : s.solids) solid(Transform{0.5f * (b.lo + b.hi)}, CollisionShape::box(0.5f * (b.hi - b.lo)), b.kind);
@@ -351,23 +367,46 @@ u64 FlatsLand::fingerprint(const NavMeshSettings& s) const {
     return h;
 }
 
+std::string FlatsLand::wayFile(const NavMeshSettings& s) const {
+    char name[40];
+    std::snprintf(name, sizeof(name), "ways-%016llx.nav", static_cast<unsigned long long>(fingerprint(s)));
+    return name;
+}
+
+bool FlatsLand::readWays(const std::string& folder, const std::vector<std::pair<Navigation*, NavMeshSettings>>& ways) const {
+    std::error_code ec;
+    const auto file = [&](const NavMeshSettings& s) { return std::filesystem::path(folder) / wayFile(s); };
+    if (!std::all_of(ways.begin(), ways.end(), [&](const auto& w) { return std::filesystem::exists(file(w.second), ec); })) return false;
+    return std::all_of(ways.begin(), ways.end(), [&](const auto& w) { return w.first->load(file(w.second).string()); });
+}
+
+bool FlatsLand::waysShipped() const {
+    const Field f = field();
+    std::error_code ec;
+    return std::filesystem::exists(assets::path("sites/ways/" + wayFile(f.nav)), ec) && std::filesystem::exists(assets::path("sites/ways/" + wayFile(f.wideNav)), ec) &&
+           std::filesystem::exists(assets::path("sites/ways/" + wayFile(*f.smallNav)), ec);
+}
+
+bool FlatsLand::bakeWays(const std::string& folder) {
+    const auto land = load(folder);
+    const Field f = land->field();
+    World world;
+    PhysicsWorld physics(world);
+    Navigation nav(world, physics), wide(world, physics), small(world, physics);
+    f.build(world, Art{});
+    physics.sync();
+    return f.navigate(world, physics, nav, wide, small) && land->readWays(folder, {{&nav, f.nav}, {&wide, f.wideNav}, {&small, *f.smallNav}});
+}
+
 // Every second sample of the terrain is enough for machines, and what loot stands on is no way for them: both are
 // only there while the ways are baked. All the meshes at the same time, and in tiles large enough that not every
 // one of them has to go through all the triangles.
 bool FlatsLand::navigate(World& world, PhysicsWorld& physics, const std::vector<std::pair<Navigation*, NavMeshSettings>>& ways) const {
     namespace fs = std::filesystem;
-    std::vector<fs::path> files;
-    for (const auto& [nav, settings] : ways) {
-        char name[40];
-        std::snprintf(name, sizeof(name), "ways-%016llx.nav", static_cast<unsigned long long>(fingerprint(settings)));
-        files.push_back(fs::path(m_keep) / name);
-    }
+    const std::string shipped = assets::path("sites/ways");
+    if ((shipped != m_keep && readWays(shipped, ways)) || (!m_keep.empty() && readWays(m_keep, ways))) return true;
+    SD_INFO("The ways of the machines are baked, because the Flats are not as they were: this takes seconds. See --bake-ways");
     std::error_code ec;
-    if (!m_keep.empty() && std::all_of(files.begin(), files.end(), [&](const fs::path& f) { return fs::exists(f, ec); })) {
-        bool read = true;
-        for (size_t i = 0; i < ways.size(); ++i) read = read && ways[i].first->load(files[i].string());
-        if (read) return true;
-    }
     std::vector<Entity> only;
     {
         constexpr int kHalfSamples = (kSamples - 1) / 2 + 1;
@@ -417,8 +456,13 @@ bool FlatsLand::navigate(World& world, PhysicsWorld& physics, const std::vector<
     fs::create_directories(m_keep, ec);
     for (const fs::directory_entry& old : fs::directory_iterator(m_keep, ec)) // of the map as it was
         if (old.path().filename().string().starts_with("ways-")) fs::remove(old.path(), ec);
-    for (size_t i = 0; i < ways.size(); ++i)
-        if (!ways[i].first->save(files[i].string())) fs::remove(files[i], ec); // half a file would be taken for a whole one
+    for (const auto& [nav, settings] : ways) {
+        const fs::path file = fs::path(m_keep) / wayFile(settings);
+        if (nav->save(file.string())) continue;
+        fs::remove(file, ec); // half a file would be taken for a whole one
+        ok = false;
+    }
+    if (!ok) SD_WARN("the ways can't be kept in {}", m_keep);
     return true;
 }
 

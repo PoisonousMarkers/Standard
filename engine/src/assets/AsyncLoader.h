@@ -18,8 +18,12 @@
 // returned object, load() returns that same object. finish(key) completes one load
 // right away (the synchronous APIs use it when asked for an asset that is still
 // loading). Without a JobSystem everything happens inside load().
+//
+// Not more is decoded ahead than update() gets rid of in a few frames: what has been decoded lies in memory until it
+// is uploaded, and a scene can ask for a gigabyte at once.
 #include "core/Jobs.h"
 #include "core/Types.h"
+#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -63,6 +67,8 @@ public:
     // Per-frame upload budget; at least one upload runs per update() whatever the size.
     // 0 = unlimited. Default: 24 MiB and 4 ms.
     void setBudget(u64 bytesPerFrame, double msPerFrame);
+    // Decoding pauses while this much waits to be uploaded (0 = never). Default: 96 MiB.
+    void setAhead(u64 bytes) { m_ahead = bytes; }
 
     // Starts a load unless `key` is already in flight (then returns false). `decode`
     // runs on a worker; the Decoded::upload it returns runs on the main thread.
@@ -107,17 +113,23 @@ public:
 
 private:
     struct Entry {
+        std::function<Decoded()> decode; // empty once somebody has begun with it
         JobHandle job;
         bool decoded = false;
         Decoded result;
         u64 order = 0;
     };
     void runUpload(const std::string& key, Decoded& result);
+    void begin(); // hands waiting loads to the workers, as many as there is room for
+    void work(const std::string& key, const std::function<Decoded()>& decode); // any thread
 
     JobSystem* m_jobs = nullptr;
     mutable std::mutex m_mutex;
     std::unordered_map<std::string, Entry> m_entries; // in flight
     std::vector<std::string> m_ready;                 // decoded, in completion order
+    std::deque<std::string> m_waiting;                // not begun, in request order; may name ones finish() has taken
+    u64 m_ahead = 96ull << 20, m_readyBytes = 0;
+    size_t m_working = 0;
     u64 m_nextOrder = 0;
     u64 m_budgetBytes = 24ull << 20;
     double m_budgetMs = 4.0;

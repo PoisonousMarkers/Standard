@@ -499,6 +499,8 @@ float3 traceReflection(float3 P, float3 N, float3 V, float roughness, float nois
     float prevDiff = -1.0;
     float2 hitUv = 0.0;
     bool hit = false;
+    // Seen at a low angle one pixel covers metres of ground: without this it would mirror itself.
+    float bias = 0.0008 * length(CameraPos.xyz - P) / max(dot(N, V), 0.01);
 
     [loop] for (float i = 0.0; i < steps; i += 1.0) {
         float t = (i + noise) / steps;
@@ -510,7 +512,7 @@ float3 traceReflection(float3 P, float3 N, float3 V, float roughness, float nois
         float rayZ = linearDepth(proj.z);
         float diff = rayZ - sceneZ;
         float thickness = 0.15 + dist * 0.08;
-        if (diff > 0.0 && diff < thickness) {
+        if (diff > bias && diff < thickness + bias) {
             // Refine between the last two samples.
             float3 a = prevRay, b = ray;
             [unroll] for (int k = 0; k < 5; ++k) {

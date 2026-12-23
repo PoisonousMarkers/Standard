@@ -17,7 +17,8 @@ struct RaidOptions {
     int shot = 0; // a staged moment for screenshots, see stage(); nothing is read or saved
     bool panel = false; // of the yard, for the way back there
     bool flats = false; // the next raid is on the real Flats; one you are in goes on where it is
-    std::string siteShot = {}; // "cable-halls:yard", a picture that a site's file asks for: only what the place looks like
+    std::string siteShot = {}; // "cable-halls:yard, flats:giant" or "all", pictures that a site's file asks for: only what the place looks like
+    std::string picturesTo = {}; // where they go, one after the other: a folder, or the file for one; "": the first stays on the screen
     std::optional<RaidGame::Kit> setOut = {}; // at once, with this
     bool now = false; // no start page: on with the raid you are in, or a new one with the free kit
     int weather = -1;   // as in the yard's Options
@@ -39,12 +40,16 @@ public:
     Tuning* tuning() override { return nullptr; } // the difficulty is on it, so it is not for changing and saving
 
 public:
-    // For the self-test of the whole game (LoopTest.h).
+    // For the self-tests from outside (LoopTest.h, FlatsTest.h).
     RaidGame& game() { return *m_game; }
     Campaign* campaign() { return m_campaign.get(); }
     bool playing() const { return m_page == Page::Play; }
     bool paused() const { return m_page == Page::Pause; }
     bool reporting() const { return m_page == Page::End; }
+    const std::optional<RaidResult>& result() const { return m_result; }
+    bool starting() const { return m_page == Page::Start; }
+    bool searching() const { return m_screen.visible(); } // the pack is open, or a case
+    bool rideThere(size_t exit) const { return m_props.rideThere(exit); } // a car or boat to be seen
 
 private:
     enum class Page { Start, Play, Pause, Ending, End }; // Ending: a moment to see it before the last page
@@ -84,6 +89,8 @@ private:
     void stage();                       // --raid-shot
     void stageTracks();                 // 40 and up: footprints and tyre tracks (MarkShots.cpp)
     void viewMarks() override;
+    void showPicture();                 // --site-shot: the next of them
+    void takePictures();
     void selftestStep() override;       // --selftest
 
     // The ground (RaidLand.h)
@@ -94,7 +101,10 @@ private:
     RaidOptions m_how;
     LandRef m_land;
     std::unique_ptr<SiteView> m_sites; // none on the grey ground
-    const SiteFile::Shot* m_siteShot = nullptr;
+    std::vector<FlatsLand::Picture> m_pictures; // --site-shot
+    size_t m_picture = 0;
+    int m_pictureFrame = 0;
+    const SiteFile::Shot* m_siteShot = nullptr; // the one of them you see
     int m_raidShot;
     bool m_showAll = false; // screenshots: as if the key for all ways out were held
     LootData m_data;

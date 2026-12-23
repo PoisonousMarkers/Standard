@@ -231,4 +231,9 @@ struct ExtraColliders {
 // (held items, things attached to the camera) so they don't lag or smear.
 struct NoInterpolation {};
 
+// Tag for Static bodies: a promise that this entity's Transform, RigidBody and CollisionShape stay as they are for as long as it has the
+// tag. Physics makes the body of a Fixed entity and then never looks at it again, so that the thousands of walls of a
+// large level cost nothing in each step. Take the tag off to move or change one. Destroying it is fine at any time.
+struct FixedInPlace {};
+
 } // namespace sd

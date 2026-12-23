@@ -59,12 +59,13 @@ WeatherWet weatherWet(float3 P, float3 geomN, float flatness) {
     if (WetParams.x + WetParams.y + WetLine.z <= 0.0) return w;
     float open = RoomParams.x > 0.0 ? 1.0 - roomAt(P, geomN).x : 1.0;
     float upward = saturate((geomN.y - 0.75) * 4.0);
-    w.wet = WetParams.x * open * lerp(0.7, 1.0, upward);
+    float stays = lerp(0.45, 1.0, upward);  // it runs off a wall and leaves it damp, not under a film
+    w.wet = WetParams.x * open * stays;
     float pools = WetParams.y * open;
     if (WetLine.z > 0.0) {
         float ragged = (valueNoise(P * float3(0.7, 0.2, 0.7)) - 0.5) * WetLine.y * 1.5;
         float below = 1.0 - smoothstep(WetLine.x - WetLine.y, WetLine.x + WetLine.y, P.y + ragged);
-        w.wet = max(w.wet, below * WetLine.z);
+        w.wet = max(w.wet, below * WetLine.z * stays);
         pools = max(pools, below * WetLine.w);
     }
     if (pools * upward * flatness > 0.0) {

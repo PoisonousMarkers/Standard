@@ -210,7 +210,7 @@ void applySky(const SkyLook& s, Environment& e) {
     e.wetLine = s.wetLine;
     e.wetLineSoft = kWetLineSoft;
     e.wetLineStrength = std::min(s.wetLineStrength, kMostWet);
-    e.wetLinePuddles = s.wetLineStrength > 0.0f ? 0.55f : 0.0f;
+    e.wetLinePuddles = s.wetLineStrength > 0.0f ? 0.42f : 0.0f;
 
     // Every field, every time: ScreenFx changes them for a frame.
     PostProcess p;

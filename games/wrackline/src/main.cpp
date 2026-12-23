@@ -15,9 +15,12 @@
 //   --mods ID,ID                start with these gun mods fitted (the ids in gun_mods.json); --bench opens the gun bench at once,
 //                               and --swap ID then puts that one on
 //   --raid                      a raid on the grey ground instead of the yard (RaidScene.h); with --selftest, its own self-test
-//   --flats                     a raid on the real Long Flats (assets/sites, ENVIRONMENTS.md)
+//   --flats                     a raid on the real Long Flats (assets/sites, ENVIRONMENTS.md); with --selftest, a whole raid
+//                               there on foot and every way out once (FlatsTest.h), with --screenshot FOLDER/ in pictures
 //   --set-out                   with --raid or --flats: past the start page, on with the raid you are in or a new one with the free kit
-//   --site-shot SITE:NAME       a picture that a site's file asks for, "cable-halls:yard"; a wrong name lists them all
+//   --site-shot SITE:NAME       a picture that a site's file asks for, "cable-halls:yard"; a wrong name lists them all.
+//                               Several in one run: "cable-halls:yard,flats:giant", "cable-halls" (all of that site's) or
+//                               "all", with --screenshot FOLDER/, where they are called cable-halls_yard.png and so on
 //   --screenshot FILE           saves what it looks like after some frames and ends: --frames 40 --capture FILE
 //   --raid-shot N               a staged moment of a raid, 1..31; 13..19 are the seven sites from above, 26..29 wrecks, 30 and 31 a hall without sky
 //   --weather N [--sky-at S]    this weather for a picture: 0 overcast, 1 clear haze, 2 drizzle, 3 squall, 4 sea mist, S from 0 to 1: as at that share of a raid
@@ -37,9 +40,12 @@
 //   --graphics-page             opens the graphics page: --shot 0 in the main menu, --shot N in the pause menu, --raid-shot 9 in a raid's
 //   --bench-graphics [file]     what a frame costs here, to a table and a JSON (GraphicsBench.h), at --quality or at all four;
 //                               --bench-frames N (200), --bench-short leaves out the single features. Esc stops it.
+//   --bake-ways FOLDER          writes the machines' ways over the Flats as the assets have them now, for assets/sites/ways
+//                               (ENVIRONMENTS.md); shows nothing
 //   --selftest                  presses real keys on the real scene; exits 0 / 1
 // Plus the engine's own options (--frames, --capture, --hidden, --novsync ...).
 #include "FitScene.h"
+#include "FlatsTest.h"
 #include "FxScene.h"
 #include "GraphicsBench.h"
 #include "HomeScene.h"
@@ -102,7 +108,7 @@ int main(int argc, char** argv) {
     bool tide = false, raid = false, storage = false, game = false;
     wl::TideOptions tideOptions;
     bool flats = false, setOut = false;
-    std::string siteShot;
+    std::string siteShot, bakeWays;
     int fit = 0, locker = 0, steps = 0, raidShot = 0;
     bool outlines = false;
     wl::FitScene::View view;
@@ -139,6 +145,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--set-out")) setOut = true;
         else if (!std::strcmp(a, "--site-shot") && more) raid = true, raidShot = 1, siteShot = argv[++i];
         else if (!std::strcmp(a, "--screenshot") && more) cfg.capturePath = argv[++i], cfg.maxFrames = 40, scripted = true;
+        else if (!std::strcmp(a, "--bake-ways") && more) bakeWays = argv[++i];
         else if (!std::strcmp(a, "--loot")) loot.on = true;
         else if (!std::strcmp(a, "--seed") && more) loot.seed = home.seed = opt.seed = std::strtoull(argv[++i], nullptr, 10);
         else if (!std::strcmp(a, "--loot-shot") && more) loot.on = true, loot.shot = std::atoi(argv[++i]);
@@ -205,8 +212,14 @@ int main(int argc, char** argv) {
         if (!sized) cfg.window.width = 1920, cfg.window.height = 1080;
         scripted = true;
     }
-    const bool loop = game && opt.selftest; // the scenes play as always, and LoopTest is at the keys
-    if (loop) opt.selftest = false, opt.gadgets = true, opt.seed = 1, cfg.maxFrames = 1 << 30;
+    if (!bakeWays.empty()) {
+        sd::assets::setRoot(sd::assets::baseDir() + "wrackline_assets/");
+        const bool ok = wl::FlatsLand::bakeWays(bakeWays);
+        std::printf("%s %s\n", ok ? "the ways are in" : "the ways could not be written to", bakeWays.c_str());
+        return ok ? 0 : 1;
+    }
+    const bool loop = game && opt.selftest, walk = flats && opt.selftest; // the scenes play as always, and LoopTest or FlatsTest is at the keys
+    if (loop || walk) opt.selftest = false, opt.gadgets = true, opt.seed = 1, cfg.maxFrames = 1 << 30;
     // Counted frames last a sixtieth of a second each, however slow they are drawn. The reel and the self-test end by themselves.
     if (!reel.empty() || !effects.empty() || ((loot.on || storage || raid) && opt.selftest)) cfg.maxFrames = 1 << 30;
     // The demo has the gadgets everywhere; --pass-02 stays as it was.
@@ -218,23 +231,29 @@ int main(int argc, char** argv) {
     cfg.appName = opt.selftest ? "Wrackline-selftest" : "Wrackline";
     if (raid && opt.selftest) cfg.appName = "Wrackline-raid-selftest";
     if (loop) cfg.appName = "Wrackline-game-selftest";
+    if (walk) cfg.appName = "Wrackline-flats-selftest";
 #if WL_TUNING_PANEL
     // Screenshots and the self-test show the shipped values, not the ones being tried out.
-    opt.panel = (openPanel || (!opt.selftest && !loop && opt.shot < 0 && fit == 0 && locker == 0 && reel.empty() && effects.empty() && !tide && raidShot == 0 && !bench)); // the panel only knows the yard
+    opt.panel = (openPanel || (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && reel.empty() && effects.empty() && !tide && raidShot == 0 && !bench)); // the panel only knows the yard
     cfg.srgbSwapchain = false; // the panel draws straight to it
 #endif
     // session.log says when and why the game closed. Not for scripted runs.
     std::string logPath;
-    if (!opt.selftest && !loop && opt.shot < 0 && fit == 0 && locker == 0 && reel.empty() && effects.empty() && raidShot == 0 && !bench)
+    if (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && reel.empty() && effects.empty() && raidShot == 0 && !bench)
         if (char* pref = SDL_GetPrefPath(cfg.orgName.c_str(), cfg.appName.c_str())) {
             logPath = std::string(pref) + "session.log";
             SDL_free(pref);
         }
+    std::string picturesTo;
+    if (!siteShot.empty() && !cfg.capturePath.empty()) picturesTo = std::exchange(cfg.capturePath, {}), cfg.maxFrames = 1 << 30; // the scene takes them
+    if (walk) picturesTo = std::exchange(cfg.capturePath, {});
     wl::SessionLog log(logPath);
     try {
         sd::Application app(cfg, argc, argv);
         wl::LoopTest* test = nullptr; // before the first scene, which looks for a saved game
         if (loop) test = static_cast<wl::LoopTest*>(app.attachLayer(std::make_unique<wl::LoopTest>()));
+        wl::FlatsTest* walker = nullptr;
+        if (walk) walker = static_cast<wl::FlatsTest*>(app.attachLayer(std::make_unique<wl::FlatsTest>(picturesTo)));
         tideOptions.selftest = opt.selftest;
         tideOptions.shot = opt.shot;
         if (bench) {
@@ -246,7 +265,7 @@ int main(int argc, char** argv) {
         else if (!effects.empty()) app.setScene(std::make_unique<wl::FxScene>(effects, reelHow.only));
         else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
         else if (raid)
-            app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .flats = flats && !opt.selftest, .siteShot = siteShot, .now = setOut, .weather = opt.weather, .skyAt = opt.skyAt, .graphics = opt.graphics, .screen = opt.screen, .graphicsPage = opt.graphicsPage}));
+            app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .flats = flats, .siteShot = siteShot, .picturesTo = walk ? std::string() : picturesTo, .now = setOut, .weather = opt.weather, .skyAt = opt.skyAt, .graphics = opt.graphics, .screen = opt.screen, .graphicsPage = opt.graphicsPage}));
         else if (home.on) app.setScene(std::make_unique<wl::HomeScene>(opt, home));
         else if (storage) app.setScene(std::make_unique<wl::StorageScene>(opt, loot));
         else if (loot.on) app.setScene(std::make_unique<wl::LootScene>(opt, loot));
@@ -256,6 +275,7 @@ int main(int argc, char** argv) {
 #endif
         const int code = app.run();
         if (test) return test->finish();
+        if (walker) return walker->finish();
         return code != 0 ? code : wl::g_exitCode;
     } catch (const std::exception& e) {
         SD_ERROR("WRACKLINE stopped: {}", e.what());

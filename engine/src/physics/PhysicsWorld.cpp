@@ -639,14 +639,28 @@ void PhysicsWorld::sync() { syncBodies(0.0f, false); }
 
 void PhysicsWorld::syncBodies(float dt, bool full) {
     terrain::syncColliders(*m_world); // terrains keep their height field bodies up to date
-    auto view = m_world->registry().view<Transform, RigidBody, CollisionShape>();
-    m_dirty = false;
-    if (!m_impl && view.begin() == view.end()) return; // no physics in this world: stay unallocated
+    entt::registry& reg = m_world->registry();
+    const bool fresh = std::exchange(m_dirty, false);
+    // No physics in this world: stay unallocated.
+    if (auto any = reg.view<Transform, RigidBody, CollisionShape>(); !m_impl && any.begin() == any.end()) return;
     Impl& im = impl();
     JPH::BodyInterface& bodies = im.bodyInterface();
 
     int added = 0;
-    for (auto [e, local, rbComponent, shape] : view.each()) {
+    // What keeps its promise to stay as it is (FixedInPlace) only needs a body, once.
+    if (fresh)
+        for (auto [e, local, rb, shape] : reg.view<Transform, RigidBody, CollisionShape, FixedInPlace>().each()) {
+            if (im.find(e)) continue;
+            RigidBody layered = rb;
+            if (rb.layer == kLayerDefault)
+                if (const EntityLayer* layer = reg.try_get<EntityLayer>(e); layer && layer->index > 0) layered.layer = layer->bit();
+            bool parented = false;
+            if (im.createBody(e, bodyTransform(e, local, &parented), layered, shape)) {
+                ++added;
+                im.bodies[e].parented = parented;
+            }
+        }
+    for (auto [e, local, rbComponent, shape] : reg.view<Transform, RigidBody, CollisionShape>(entt::exclude<FixedInPlace>).each()) {
         // A body left on the Default layer bit takes the entity's Layer (scene/Components.h).
         RigidBody rb = rbComponent;
         if (rb.layer == kLayerDefault)

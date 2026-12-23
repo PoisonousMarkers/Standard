@@ -20,6 +20,8 @@ struct RobotModel {
     std::vector<Look> looks; // one per part of the model
     float opacity = 1.0f;    // of all of it; 0 is not drawn
     float seed = 1.0f;       // where the scorched patches are
+    // The same with fewer parts and corners, for the distance: loaded when first seen there (SiteMesh::machine).
+    mutable ModelRef far, farther;
 
     void set(ModelRef m);
     void bind(std::string_view bone, Entity node);
