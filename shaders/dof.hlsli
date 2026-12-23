@@ -6,6 +6,7 @@
 // Circle of confusion in pixels of the full image: negative in front of the focus plane.
 float circleOfConfusion(float depth) {
     float z = linearDepth(depth);
-    return clamp((1.0 / DepthOfField.x - 1.0 / z) * DepthOfField.y, -DepthOfField.z, DepthOfField.z);
+    const float most = DepthOfField.w > 1.5 ? 0.0 : DepthOfField.z; // PostProcess::focusNearOnly: nothing behind it
+    return clamp((1.0 / DepthOfField.x - 1.0 / z) * DepthOfField.y, -DepthOfField.z, most);
 }
 #endif

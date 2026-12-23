@@ -150,6 +150,7 @@ Renderer::~Renderer() {
     m_meshes.clear();
     for (const Retired& r : m_retired) SDL_ReleaseGPUTexture(dev, r.texture);
     m_white.reset();
+    m_lensDirt.reset();
     m_flatNormal.reset();
     if (m_sampler) SDL_ReleaseGPUSampler(dev, m_sampler);
     if (m_linearClamp) SDL_ReleaseGPUSampler(dev, m_linearClamp);
@@ -497,7 +498,7 @@ void Renderer::createPipelines() {
     m_lumPipeline = makeFullscreenPipeline("lum", 1, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT);
     m_lumDownPipeline = makeFullscreenPipeline("lum_down", 1, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT);
     m_exposurePipeline = makeFullscreenPipeline("exposure", 2, SDL_GPU_TEXTUREFORMAT_R32_FLOAT);
-    m_compositePipeline = makeFullscreenPipeline("composite", 3, m_ldrFormat);
+    m_compositePipeline = makeFullscreenPipeline("composite", 5, m_ldrFormat);
     createLinePipeline();
 
     SDL_GPUGraphicsPipeline* all[] = {m_opaquePipeline,   m_transparentPipeline, m_prepassPipeline, m_shadowPipeline,
