@@ -59,7 +59,7 @@ void LootScene::fixedUpdate(float dt) {
     in.eye = c.eye;
     in.forward = c.forward();
     in.use = std::exchange(m_use, false);
-    in.useHeld = m_useHeld;
+    in.looking = m_screen.openCase();
     in.afloat = motor.state() == MoveState::Swim;
     in.able = m_sim->alive() && (motor.state() == MoveState::Ground || in.afloat) && !m_sim->bandaging() && !m_screen.visible();
     m_loot->step(in, dt);
@@ -95,7 +95,7 @@ void LootScene::update(float dt) {
             if (!r) m_notice = "Not loaded: " + r.error;
         }
         if (in.pressed(SDL_SCANCODE_F8)) newRaid(m_loot->seed() + 1);
-        if (in.pressed(SDL_SCANCODE_F9)) fakeWreck();
+        if (in.pressed(SDL_SCANCODE_F9)) fakeWreck(m_sim->motor().feet() + yawForward(m_sim->yaw()) * 2.5f, m_sim->yaw());
     }
     if (m_down) {
         m_downFor += dt;
@@ -124,11 +124,11 @@ void LootScene::newRaid(u64 seed) {
     m_notice = "New cases, seed " + std::to_string(seed) + ": " + std::to_string(m_loot->cases().size());
 }
 
-void LootScene::fakeWreck() {
+void LootScene::fakeWreck(const vec3& at, float yaw) {
     static constexpr const char* kKinds[] = {"lark", "picker", "drover", "locker", "bulwark", "gantry"};
     const char* kind = kKinds[static_cast<size_t>(m_wrecks) % std::size(kKinds)];
-    const int n = m_loot->machineBroke({kind, "stand-in " + std::to_string(++m_wrecks), m_sim->motor().feet() + yawForward(m_sim->yaw()) * 2.5f});
-    m_notice = std::string("Stand-in for a broken ") + kind + ": " + std::to_string(n) + (n == 1 ? " thing" : " things");
+    const int n = m_loot->machineBroke({kind, "stand-in " + std::to_string(++m_wrecks), at, yaw, true});
+    m_notice = std::string("Stand-in for a broken ") + kind + ": " + std::to_string(n) + (n == 1 ? " thing in it" : " things in it");
 }
 
 void LootScene::onSave(SaveData& data) {
@@ -177,17 +177,17 @@ void LootScene::stageLoot() {
     if (n >= 3) give({{"shell_plate", 2}, {"copper_cable", 4}, {"bolts", 7}, {"halyard_sight_open", 1}, {"medicine", 3}, {"tinned_food", 4}});
     if (n >= 3) m_loot->moveAny({Loot::Where::Pack, 4}, Loot::Where::Pouch, 3, -1);
     if (n == 4) give({{"wheel_motor", 2}, {"weapon_drawing", 1}, {"books", 2}, {"camera_glass", 3}, {"pump_valve", 3}});
-    if (n == 2 || n == 3) m_stagedUse = true; // 2: caught in the middle, 3: until it is open
+    if (n == 2 || n == 3) m_stagedUse = true; // 2: caught in the middle, 3: until it is searched
     if (n == 4) openPack(-1);
     if (n == 5 || n == 6) {
-        m_sim->setLook(m_sim->yaw() + math::kPi, -0.35f);
-        if (n == 6) m_wrecks = 4;
-        fakeWreck();
-        if (n == 5) fakeWreck(), fakeWreck();
-        for (const char* id : {"halyard_barrel_long", "tinned_food", "power_cell", "ledger_page"}) {
-            const float side = 0.45f * static_cast<float>(m_count++) - 0.7f;
-            m_loot->place({id, 1}, m_sim->motor().feet() + yawForward(m_sim->yaw()) * 1.5f + yawRight(m_sim->yaw()) * side + vec3(0, 0.6f, 0));
-        }
+        if (n == 5) m_sim->motor().teleport({-34, 0, -35}); // the empty lane
+        const float yaw = n == 5 ? 0.5f * math::kPi : m_sim->yaw() + math::kPi;
+        const vec3 feet = m_sim->motor().feet(), ahead = yawForward(yaw), right = yawRight(yaw);
+        m_sim->setLook(yaw, n == 5 ? -0.2f : -0.35f);
+        m_wrecks = n == 5 ? 14 : 4; // a Drover, a Bulwark; with the usual seed both have their core
+        if (n == 5) fakeWreck(feet + ahead * 3.6f + right * 0.9f, yaw + math::kPi + 0.5f), m_notice.clear();
+        else fakeWreck(feet + ahead * 2.6f + right * 0.5f, yaw + math::kPi + 0.4f);
+        m_stagedUse = n == 6; // until it is searched
     }
 }
 
@@ -256,28 +256,33 @@ void LootScene::selftestStep() {
     const auto filled = [](const Store& s) { return static_cast<int>(std::count_if(s.slots.begin(), s.slots.end(), [](const Stack& x) { return !x.empty(); })); };
     const Loot::Case& c = m_loot->cases().front();
     switch (m_phase) {
-    case 0: // a case: let go too soon, then the whole three seconds
+    case 0: // a case: walk off too soon, then stay the whole second
         if (t == 0) {
             check(m_loot->cases().size() >= 3 && m_loot->cases().size() <= 5, "three to five cases stand in the yard");
             check(m_loot->carried() == 0.0f, "the pack starts empty");
             standAt(c);
         }
         if (t == 20) check(m_loot->target().type == Loot::Target::Type::Case, "the case ahead can be used");
-        if (t == 20) press(SDL_SCANCODE_E, true);
-        if (t == 100) {
-            check(m_loot->opening() == 0 && m_loot->openProgress() > 0.3f, "holding E opens it");
+        tap(20, SDL_SCANCODE_E);
+        if (t == 60) {
+            check(m_loot->opening() == 0 && m_loot->openProgress() > 0.3f && c.lift > 0.3f, "one press of E opens it, and the lid moves");
             check(m_sim->lastNoise() > 13.0f, "which can be heard");
-            press(SDL_SCANCODE_E, false);
+            standAt(c, 4.0f);
         }
-        if (t == 110) check(m_loot->opening() < 0 && c.sealed, "letting go stops it");
-        if (t == 120) press(SDL_SCANCODE_E, true);
-        if (t == 290) check(c.sealed, "not open just before three seconds");
-        if (t == 310) {
-            check(!c.sealed && m_screen.visible() && m_screen.openCase() == 0, "open after three seconds, with the pack beside it");
-            press(SDL_SCANCODE_E, false);
+        if (t == 90) check(m_loot->opening() < 0 && c.sealed && c.lift == 0.0f, "walking off stops it, and the lid falls shut");
+        if (t == 90) standAt(c);
+        tap(120, SDL_SCANCODE_E);
+        if (t == 170) check(c.sealed, "not open just before a second");
+        if (t == 190) {
+            check(!c.sealed && m_screen.visible() && m_screen.openCase() == 0, "open after a second, with the pack beside it");
+            check(m_loot->searching(c) && m_loot->hidden({Loot::Where::Case, 0}, 0), "and it has to be searched first");
+        }
+        if (t > 190 && t < 600 && !m_loot->searching(c)) {
+            check(!m_loot->at({Loot::Where::Case, 0}, 0).empty(), "its things turn up one after another");
             m_count = filled(c.holds);
             next();
         }
+        if (t == 600) check(false, "the search comes to an end"), next();
         break;
     case 1: // move something over, close with Tab
         tap(10, SDL_SCANCODE_E);
@@ -338,17 +343,45 @@ void LootScene::selftestStep() {
             next();
         }
         break;
-    case 4: // what machines leave
+    case 4: { // what machines leave: walk up to a wreck, search it, look inside
+        const Loot::Case& wreck = m_loot->cases().back();
+        const auto wrecks = [&] { return std::count_if(m_loot->cases().begin(), m_loot->cases().end(), [](const Loot::Case& x) { return !x.machine.empty(); }); };
+        const int last = static_cast<int>(m_loot->cases().size()) - 1;
+        if (t == 0) m_loot->pack.bag.slots.assign(m_loot->pack.bag.slots.size(), {});
         if (t == 20) m_count = static_cast<int>(m_loot->ground().size());
-        for (int i = 0; i < 6; ++i) tap(21 + 10 * i, SDL_SCANCODE_F9);
-        if (t == 140) {
-            check(static_cast<int>(m_loot->ground().size()) > m_count + 3, "broken machines leave parts on the ground");
+        tap(21, SDL_SCANCODE_F9);
+        if (t == 30) {
+            check(wrecks() == 1 && wreck.machine == "lark" && wreck.sealed && static_cast<int>(m_loot->ground().size()) == m_count, "a broken machine leaves a wreck, and nothing on the ground");
+            check(m_loot->target().type == Loot::Target::Type::None, "out of reach from where you stand");
+            press(SDL_SCANCODE_W, true);
+        }
+        if (t == 45) press(SDL_SCANCODE_W, false);
+        if (t == 60) {
+            check(m_loot->target().type == Loot::Target::Type::Case && m_loot->target().index == last, "a few steps, and it can be searched");
+        }
+        tap(61, SDL_SCANCODE_E);
+        if (t == 110) {
+            check(m_loot->opening() == last && wreck.sealed && !m_screen.visible(), "one press of E gets into it");
+            check(m_sim->lastNoise() > 18.0f, "which can be heard");
+        }
+        if (t == 165) {
+            check(!wreck.sealed && m_screen.visible() && m_screen.openCase() == last, "the pack opens beside what is in it");
+            m_count = filled(wreck.holds);
+            check(m_count > 0, "and it is not empty");
+        }
+        tap(175, SDL_SCANCODE_E);
+        if (t == 185) check(filled(wreck.holds) == m_count - 1 && m_loot->carried() > 0.0f, "E moves a part of it into the pack");
+        tap(190, SDL_SCANCODE_TAB);
+        for (int i = 0; i < 5; ++i) tap(200 + 10 * i, SDL_SCANCODE_F9);
+        if (t == 260) {
+            check(!m_screen.visible() && wrecks() == 6, "and so for each kind of machine");
             g_exitCode = m_failures ? 1 : 0;
             SD_INFO("selftest: {}", m_failures ? "FAILED" : "all passed");
             app().quit(g_exitCode);
             next();
         }
         break;
+    }
     default: break;
     }
 }

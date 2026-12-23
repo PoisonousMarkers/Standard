@@ -205,21 +205,24 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--reel <folder> [--old] [--side]` | plays the same 21 second run every time and saves every picture of it, sixty for each second of the game; `tools/reel.sh <folder>` makes videos of it with version 3's movement and the new one side by side |
 | `--reel <folder> --reloads [--old] [--side] [--every N] [--part N] [--mods ID,ID]` | the same for the reloads, seven short parts, with these gun parts on; `tools/reload-reel.sh <folder>` makes videos of the old and the new ones side by side |
 | `--loot` | the yard with loot in it, see below. `--seed N` decides the cases (1 if left out) |
-| `--loot-shot N` | a staged moment of that for screenshots, 1 to 7 |
+| `--loot-shot N` | a staged moment of that for screenshots, 1 to 7 (5: a Drover's wreck with its core, 6: a Bulwark's, searched; give 6 some 240 `--frames`) |
 | `--storage` | what you own at home and what you take along, see below |
-| `--storage-shot N` | a staged moment of that for screenshots, 1 to 3 |
+| `--storage-shot N` | a staged moment of that for screenshots, 1 to 4 (4: the robot cores) |
 | `--home` | High Staithe between raids, the test town, see below |
 | `--home-shot N` | a staged moment of that for screenshots, 1 to 13; 12 and 13 are the go-out page of the game |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot`, `--storage` or `--home`: that part's own run) |
 
 ## Loot, the pack and supply cases (`--loot`)
 
-Three to five white cases stand in the yard. Hold E for three seconds to open one; machines hear it from 15 m.
+Three to five white cases stand in the yard. Press E once to open one: the lid takes a second, and
+then its things turn up one after another while the page is open, half a second each. Machines hear both from 15 m.
+Walking off stops it.
 The movement and shooting test without `--loot` has none of this, and no weight on the legs.
 
 | | Keyboard and mouse | Gamepad |
 |---|---|---|
-| Pick up, open a case (hold) | E | hold X |
+| Open a case, search a wreck | E | X |
+| Pick up | E | hold X |
 | Open or close the pack | Tab | View |
 | In the pack: take and place a stack | click, drag, or arrows and Enter | stick or D-pad, A |
 | half of it | right click or F | X |
@@ -228,10 +231,14 @@ The movement and shooting test without `--loot` has none of this, and no weight 
 | put back, close | Esc | B |
 | Save the loot, load it | F6, F7 | |
 | New cases from the next seed | F8 | |
-| Parts of a broken machine (a stand-in, another kind each time) | F9 | |
+| The wreck of a broken machine ahead of you (a stand-in, another kind each time) | F9 | |
 
 The game goes on behind the pack, and you can walk with W A S D. Items are in `assets/data/items.json`, the
 limits, the cases' places and what is in them in `assets/data/loot.json`; both apply while the game runs.
+
+A broken machine is searched where it lies. The bigger it is the longer that takes, and machines hear it from 20 m.
+There is always something in it, and sometimes its core, which nothing else has: then the wreck glows violet until you
+take the core out. The machines of the yard leave none, so F9 stands in for them here; in a raid they do.
 
 
 ## A raid on the grey ground
@@ -270,7 +277,7 @@ Every number is in `assets/data/raid.json`, with the defaults in `src/RaidRules.
   tests of the rules.
 - `RaidSave`: the profile and the checkpoint, in one file.
 - `RaidScene`, `RaidHud`, `RaidProps`: devices, pages, and the sea and ways out as you see them. `--raid-shot N`
-  (1 to 24) shows a staged moment, 13 to 19 the seven sites from above.
+  (1 to 29) shows a staged moment, 13 to 19 the seven sites from above, 26 to 29 wrecks.
 - `RaidGround`: the boxes, both navmeshes, the machines' posts, the places for cases (`raid_...` in `loot.json`) and
   what lies about. `RaidSea`: `RealTide`, the tide of `Tide.h` stretched over a raid's own phases.
 
@@ -318,6 +325,10 @@ and two in three come home. Then the traders restock and new contracts come up.
 It is saved after every change; the test town in `home-test.save` in the player's folder. Prices, stock and contracts are in
 `assets/data/market.json`, workshops and recipes in `assets/data/workshop.json`; both apply while the game runs, and
 a mistake in one leaves the old numbers in place and says where it is.
+
+Robot cores come only out of the wreck of their robot: no case holds one, and a trader that sells one is refused as a
+mistake. The breaker buys them, two contracts ask for one, and the third level of every workshop and the tier 4 gun
+parts need them. They are violet on every page, and nothing else is.
 
 `wrackline_market_sim` plays many raids with a simple player and prints how often something new comes, how the money
 goes and what is missing. Try numbers with it before you play them: `--seeds N`, `--raids N`,

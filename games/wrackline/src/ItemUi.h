@@ -15,6 +15,7 @@ inline const vec4 kCream = color::hex(0xece9e2, 1.0f), kSoft = color::hex(0xc3c6
 inline const vec4 kPanel = vec4(0.035f, 0.045f, 0.05f, 0.90f), kTrack = vec4(1.0f, 1.0f, 1.0f, 0.16f);
 inline const vec4 kInkSoft = color::hex(0x51585a, 1.0f), kCeramic = color::hex(0xdedad1, 1.0f); // small text on a plate, and the plate
 inline const vec4 kPlayer = color::hex(0x4da3ff, 1.0f); // you, and your ways out
+inline const vec4 kCore = color::hex(kCoreGlow, 1.0f); // what only a robot has in it
 inline const vec2 kSlot(116.0f, 100.0f); // units
 inline constexpr float kGap = 8.0f;
 inline constexpr float kDragStart = 6.0f; // units the mouse moves before a press becomes a drag
@@ -36,6 +37,7 @@ struct Picture : UiNode {
     vec2 middle{0.5f, 0.5f};  // of the picture: what Cover keeps
     float radius = 0.0f;
     bool behind = false;      // it fills what it is in, padding too
+    bool core = false;        // it shows a core: see drawCore
     const char* typeName() const override { return "picture"; }
     void draw(UiContext&, UiDrawList& list, const UiPaint& p) override;
 };
@@ -45,6 +47,9 @@ Picture& backdrop(UiNode& parent, const std::string& file, vec2 middle = vec2(0.
 // Over that, so text can be read: from nothing to `most` of the ink, downwards or from the right to the left.
 void shade(UiNode& parent, float most, bool fromLeft = false, float radius = 0.0f);
 void drawPicture(UiDrawList& list, const TextureRef& image, UiRect box, vec4 tint, float opacity); // whole, in the middle
+// A core: in its own light, and with a mark where there is no picture of it.
+void drawCore(UiDrawList& list, const TextureRef& image, UiRect box, float opacity);
+bool isCore(const ItemDef* d); // null: no
 void drawCover(UiDrawList& list, const TextureRef& image, UiRect box, vec2 middle, vec4 tint, float opacity, float radius);
 
 // A line in the typeface of the cover, for the names of places and pages.
@@ -106,7 +111,7 @@ struct ItemPlate {
     UiNode* box = nullptr;
     UiLabel *name = nullptr, *line = nullptr, *more = nullptr;
     void build(UiNode& parent, float pictureSize, float nameSize = 28.0f, float lineSize = 19.0f, bool tall = false); // tall: the picture above the words
-    void show(const std::string& item, const std::string& nameText, const std::string& lineText, const std::string& moreText = {});
+    void show(const ItemDef* item, const std::string& nameText, const std::string& lineText, const std::string& moreText = {}); // null: no picture
     void setPicture(float size); // units
 
 private:
@@ -143,6 +148,7 @@ private:
     int m_tier = 0; // of a gun's part, 1 to 3
     vec4 m_colour{1.0f}; // of its kind
     float m_seen = 1.0f; // of the picture: less while all of it is in the hand
+    bool m_core = false; // it stands out: a violet edge and a stronger light
     OneLine* m_name;
     UiLabel *m_count, *m_kg;
 };

@@ -6,6 +6,7 @@
 #include <doctest/doctest.h>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <sstream>
 
 using namespace wl;
@@ -230,11 +231,12 @@ TEST_CASE("raid: a supply case is heard, and what was in it goes home through th
     a.game.sim().setLook(std::atan2(-(c.spot.position - a.feet()).x, -(c.spot.position - a.feet()).z), -0.5f);
     a.run(0.5f);
     REQUIRE(a.game.loot().target().type == Loot::Target::Type::Case);
-    a.use.held = true;
     a.press();
     CHECK(a.game.loot().opening() == 0);
     REQUIRE(a.until([&] { return !a.game.loot().cases().front().sealed; }, 12.0f));
-    a.use.held = false;
+    a.use.looking = 0;
+    REQUIRE(a.until([&] { return !a.game.loot().searching(a.game.loot().cases().front()); }, 12.0f));
+    a.use.looking = -1;
     Loot& l = a.game.loot();
     std::string found;
     int count = 0;
@@ -316,26 +318,115 @@ TEST_CASE("raid: a full lost pack fits when you come for it with the free kit") 
     CHECK(a.pack().count("small_pack") == 1);
 }
 
-TEST_CASE("raid: a machine that comes apart leaves its parts, once") {
+namespace {
+std::vector<int> wrecks(Play& p) { // which of the cases are
+    std::vector<int> out;
+    for (size_t i = 0; i < p.game.loot().cases().size(); ++i)
+        if (!p.game.loot().cases()[i].machine.empty()) out.push_back(static_cast<int>(i));
+    return out;
+}
+const Loot::Case& caseOf(Play& p, int i) { return p.game.loot().cases()[static_cast<size_t>(i)]; }
+size_t robotOf(Play& p, RobotKind kind) {
+    const auto& robots = p.game.sim().robots();
+    const auto it = std::find_if(robots.begin(), robots.end(), [&](const auto& r) { return r->kind() == kind; });
+    REQUIRE(it != robots.end());
+    return static_cast<size_t>(it - robots.begin());
+}
+// Beside it, looking at it: from whichever of its sides there is room on.
+void standBy(Play& p, int index) {
+    const Loot::Case c = caseOf(p, index);
+    const vec3 half = items().machines.at(c.machine).half;
+    for (const vec3& side : {vec3(half.x + 0.9f, 0, 0), vec3(-half.x - 0.9f, 0, 0), vec3(0, 0, half.z + 0.9f), vec3(0, 0, -half.z - 0.9f)}) {
+        const vec3 at = c.spot.position + glm::angleAxis(c.spot.yaw, math::kUp) * side;
+        p.place(at + vec3(0, 0.3f, 0));
+        p.run(0.4f);
+        for (int i = 0; i < 4; ++i) { // the camera swings as you turn
+            const vec3 d = c.spot.position + vec3(0, half.y, 0) - p.game.sim().camera(1.0f).eye;
+            p.game.sim().setLook(std::atan2(-d.x, -d.z), std::atan2(d.y, glm::length(vec2(d.x, d.z))));
+            p.run(0.1f);
+        }
+        if (p.game.loot().target().type == Loot::Target::Type::Case && p.game.loot().target().index == index) return;
+    }
+}
+} // namespace
+
+TEST_CASE("raid: a machine that comes apart leaves one wreck where it lies, to be searched") {
     Play a(true);
     RaidProfile p = fresh();
     a.game.begin(p, RaidGame::Kit::Own, 7);
     const auto& robots = a.game.sim().robots();
     REQUIRE(robots.size() == 9);
-    // The Keelyard's Locker, seen from the embankment.
-    size_t locker = 0;
-    for (size_t i = 0; i < robots.size(); ++i)
-        if (robots[i]->kind() == RobotKind::Locker) locker = i;
-    REQUIRE(robots[locker]->kind() == RobotKind::Locker);
-    const size_t before = a.game.loot().ground().size();
+    const size_t locker = robotOf(a, RobotKind::Locker); // the Keelyard's, seen from the embankment
+    const size_t before = a.game.loot().ground().size(), cases = a.game.loot().cases().size();
+    CHECK(wrecks(a).empty());
     a.place(on(40, -347));
     a.breakUp(locker);
-    REQUIRE(a.until([&] { return robots.size() <= locker || robots[locker]->finished(); }, 20.0f));
+    REQUIRE(a.until([&] { return robots[locker]->finished(); }, 20.0f));
+    a.run(4.0f);
+    CHECK(a.game.loot().ground().size() == before); // nothing falls out
+    CHECK(a.game.loot().cases().size() == cases + 1);
+    REQUIRE(wrecks(a).size() == 1);
+    const int w = wrecks(a).front();
+    const Loot::Case c = caseOf(a, w);
+    CHECK(c.machine == "locker");
+    CHECK(c.sealed);
+    CHECK_FALSE(c.body); // the robot itself lies there
+    CHECK(glm::length(c.spot.position - robots[locker]->position()) < 0.3f);
+    CHECK(c.spot.yaw == robots[locker]->yaw());
+
+    standBy(a, w);
+    REQUIRE(a.game.loot().target().type == Loot::Target::Type::Case);
+    REQUIRE(a.game.loot().target().index == w);
+    a.press();
+    CHECK(a.game.loot().opening() == w);
+    a.run(0.5f);
+    const Json heard = a.game.sim().hearing().save()["next"]; // what the machines hear in the next step
+    CHECK(std::any_of(heard.begin(), heard.end(), [](const Json& n) { return n["radius"] == items().rules.searchNoise; }));
+    a.run(items().machines.at("locker").openTime - 0.5f + 0.1f);
+    CHECK_FALSE(caseOf(a, w).sealed);
+    CHECK(a.game.loot().searching(caseOf(a, w)));
+    a.use.looking = w;
+    REQUIRE(a.until([&] { return !a.game.loot().searching(caseOf(a, w)); }, 12.0f));
+    a.use.looking = -1;
+    // The first thing goes into the pack and stays out of the wreck, also when you go on another day.
+    const Stack first = c.holds.slots[0];
+    a.pack().bag.slots.assign(a.pack().bag.slots.size(), {});
+    CHECK(a.game.loot().moveAny({Where::Case, 0}, Where::Pack, first.count, w) == first.count);
+    CHECK(a.pack().bag.count(first.item) == first.count);
+    const RaidProfile kept = quit(p, a.game);
+    Play b(true);
+    std::string error;
+    REQUIRE_MESSAGE(b.game.resume(kept, &error), error);
+    b.run(2.0f);
+    REQUIRE(wrecks(b) == std::vector<int>{w});
+    CHECK_FALSE(caseOf(b, w).sealed);
+    CHECK(caseOf(b, w).holds.slots[0].empty());
+    CHECK(caseOf(b, w).holds.slots == caseOf(a, w).holds.slots);
+}
+
+TEST_CASE("raid: every kind of machine leaves its own wreck, and each can be got at") {
+    Play a(true);
+    RaidProfile p = fresh();
+    a.game.begin(p, RaidGame::Kit::Own, 20);
+    const auto& robots = a.game.sim().robots();
+    for (size_t i = 0; i < robots.size(); ++i) a.breakUp(i);
+    REQUIRE(a.until([&] { return std::all_of(robots.begin(), robots.end(), [](const auto& r) { return r->finished(); }); }, 30.0f));
     a.run(1.0f);
-    const size_t after = a.game.loot().ground().size();
-    MESSAGE((after - before) << " stacks fell out");
-    a.run(3.0f);
-    CHECK(a.game.loot().ground().size() == after);
+    a.clock(500); // one Lark went down in the sea, and lies dry now
+    std::map<std::string, int> kinds;
+    for (const int w : wrecks(a)) {
+        const Loot::Case& c = caseOf(a, w);
+        INFO(c.machine, " at ", c.spot.position.x, ", ", c.spot.position.y, ", ", c.spot.position.z);
+        ++kinds[c.machine];
+        CHECK(c.body == (c.machine == "lark")); // only of a Lark nothing stays
+        CHECK(a.physics.raycast(Ray{c.spot.position + vec3(0, 0.3f, 0), vec3(0, -1, 0)}, 0.7f, kLayerWorld)); // on the ground, or on what stands there
+        a.game.sim().setHealth(100.0f);
+        standBy(a, w);
+        CHECK(a.game.loot().nearCase(w));
+        CHECK(a.game.loot().target().type == Loot::Target::Type::Case);
+        CHECK(a.game.loot().target().index == w);
+    }
+    CHECK(kinds == std::map<std::string, int>{{"bulwark", 1}, {"drover", 2}, {"lark", 2}, {"locker", 1}, {"picker", 3}});
 }
 
 TEST_CASE("raid: a gun part out of the pack goes on in the field, and the old one goes into the pack") {
@@ -474,7 +565,7 @@ TEST_CASE("raid: quit while swimming, you swim there again and nothing hurt you"
     CHECK(b.game.sim().health() == doctest::Approx(health).epsilon(0.02));
 }
 
-TEST_CASE("raid: a machine that was broken stays broken, and its parts lie where they fell") {
+TEST_CASE("raid: a machine that was broken stays broken, and its wreck lies where it was") {
     Play a(true);
     RaidProfile p = fresh();
     a.game.begin(p, RaidGame::Kit::Own, 14);
@@ -484,7 +575,8 @@ TEST_CASE("raid: a machine that was broken stays broken, and its parts lie where
     a.breakUp(2);
     a.run(12.0f);
     CHECK(alive(a) == 8);
-    const size_t lies = a.game.loot().ground().size();
+    REQUIRE(wrecks(a).size() == 1);
+    const Loot::Case lies = caseOf(a, wrecks(a).front());
     const RaidProfile kept = quit(p, a.game);
     Play b;
     std::string error;
@@ -492,7 +584,31 @@ TEST_CASE("raid: a machine that was broken stays broken, and its parts lie where
     CHECK(alive(b) == 8);
     b.run(2.0f);
     CHECK(alive(b) == 8);
-    CHECK(b.game.loot().ground().size() == lies);
+    REQUIRE(wrecks(b).size() == 1);
+    const Loot::Case& still = caseOf(b, wrecks(b).front());
+    CHECK(still.sealed);
+    CHECK(still.machine == lies.machine);
+    CHECK(still.spot.position == lies.spot.position);
+    CHECK(still.spot.yaw == lies.spot.yaw);
+    CHECK(still.holds.slots == lies.holds.slots);
+}
+
+TEST_CASE("raid: quit while a machine is still falling, it leaves its wreck when you go on") {
+    Play a(true);
+    RaidProfile p = fresh();
+    a.game.begin(p, RaidGame::Kit::Own, 21);
+    a.breakUp(robotOf(a, RobotKind::Bulwark));
+    a.step();
+    REQUIRE(wrecks(a).empty());
+    const RaidProfile kept = quit(p, a.game);
+    Play b(true);
+    std::string error;
+    REQUIRE_MESSAGE(b.game.resume(kept, &error), error);
+    b.run(12.0f);
+    a.run(12.0f);
+    REQUIRE(wrecks(a).size() == 1);
+    REQUIRE(wrecks(b).size() == 1);
+    CHECK(caseOf(b, wrecks(b).front()).holds.slots == caseOf(a, wrecks(a).front()).holds.slots);
 }
 
 TEST_CASE("raid: a damaged checkpoint is refused with a reason, and undoing it gives everything back") {

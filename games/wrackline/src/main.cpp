@@ -14,14 +14,14 @@
 //   --mods ID,ID                start with these gun mods fitted (the ids in gun_mods.json); --bench opens the gun bench at once,
 //                               and --swap ID then puts that one on
 //   --raid                      a raid on the grey ground instead of the yard (RaidScene.h); with --selftest, its own self-test
-//   --raid-shot N               a staged moment of a raid, 1..25; 13..19 are the seven sites from above
+//   --raid-shot N               a staged moment of a raid, 1..29; 13..19 are the seven sites from above, 26..29 wrecks
 //   --size W H                  window size
 //   --panel                     start with the slider panel open (F1 opens it too)
 //   --seed N                    of a new game: its stock, contracts and raids
 //   --loot [--seed N]           the yard with supply cases, things to pick up and the pack (LootScene.h)
 //   --loot-shot N               a staged moment of that for screenshots, 1..7
 //   --storage                   what you own at home, what you take along, and the way out to the yard and back (StorageScene.h)
-//   --storage-shot N            a staged moment of that for screenshots, 1..3
+//   --storage-shot N            a staged moment of that for screenshots, 1..4
 //   --home [--seed N]           High Staithe between raids: storage, traders, contracts, workshops, building (HomeScene.h)
 //   --home-shot N               a staged moment of that for screenshots, 1..13; from 12 on of the real game
 //   --selftest                  presses real keys on the real scene; exits 0 / 1

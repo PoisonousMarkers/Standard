@@ -121,6 +121,7 @@ struct Row : Button {
     UiLabel *name, *a, *b;
     TextureRef image; // of the thing, at the left end
     std::string of;
+    bool core = false;
     Row() {
         row().setAlign(UiAlign::Center).setPadding(UiEdges(12.0f + kRowPicture + 12.0f, 5.0f, 14.0f, 5.0f)).setGap(10.0f);
         layout.minSize.y = kRowPicture + 6.0f;
@@ -135,14 +136,20 @@ struct Row : Button {
         Button::draw(ctx, list, p);
         const float s = p.scale;
         const UiRect tray = {p.rect.pos + vec2(9.0f * s, 0.5f * (p.rect.size.y - kRowPicture * s)), vec2(kRowPicture * s)};
-        if (image && well) list.nineSlice(well.get(), glm::round(tray.pos), glm::round(tray.size), vec4(14.0f), {1.0f, 1.0f, 1.0f, p.opacity}, 0.5f * s);
-        drawPicture(list, image, tray, vec4(1.0f), p.opacity * name->opacity);
+        if ((image || core) && well) list.nineSlice(well.get(), glm::round(tray.pos), glm::round(tray.size), vec4(14.0f), {1.0f, 1.0f, 1.0f, p.opacity}, 0.5f * s);
+        if (core) {
+            drawCore(list, image, tray, p.opacity * name->opacity);
+            drawEdge(list, tray, s, {vec3(kCore), 0.95f * p.opacity * name->opacity});
+        } else {
+            drawPicture(list, image, tray, vec4(1.0f), p.opacity * name->opacity);
+        }
     }
-    void show(const std::string& item, const std::string& n, const std::string& first, const std::string& second, bool dim, bool isChosen) {
-        if (item != of) {
+    void show(const ItemDef* d, const std::string& n, const std::string& first, const std::string& second, bool dim, bool isChosen) {
+        if (const std::string item = d ? d->id : ""; item != of) {
             of = item;
             image = pictureOf(item);
         }
+        core = isCore(d);
         wl::setText(*name, n);
         wl::setText(*a, first);
         wl::setText(*b, second);
@@ -231,7 +238,7 @@ struct BillView {
         box = &parent.add<UiNode>();
         box->setGap(4.0f);
     }
-    void line(size_t i, const std::string& item, const std::string& name, i64 have, i64 want) {
+    void line(size_t i, const std::string& item, const std::string& name, i64 have, i64 want, bool core = false) {
         while (lines.size() <= i) {
             UiNode& row = box->add<UiNode>();
             row.row().setAlign(UiAlign::Center).setGap(10.0f);
@@ -252,6 +259,7 @@ struct BillView {
             l.image->image = item.empty() ? sign("chits") : pictureOf(item);
             l.image->setVisible(pictures);
             l.image->tint = item.empty() ? kSoft : vec4(1.0f);
+            l.image->core = core;
         }
         setText(*l.name, name);
         setText(*l.count, std::to_string(have) + " / " + std::to_string(want));
@@ -261,7 +269,7 @@ struct BillView {
         size_t n = 0;
         for (const Amount& a : bill) {
             const ItemDef* d = town.items().find(a.item);
-            line(n++, a.item, d ? d->name : a.item, town.holdings().count(a.item), a.count * count);
+            line(n++, a.item, d ? d->name : a.item, town.holdings().count(a.item), a.count * count, isCore(d));
         }
         if (money > 0) line(n++, "", capital(town.data().rules.coins), town.money(), money * count);
         for (; n < lines.size(); ++n) lines[n].box->setVisible(false);
@@ -364,8 +372,9 @@ struct HomeScreen::Impl {
     Button* out = nullptr;
 
     // --- Names and lines ---
+    const ItemDef* thing(const std::string& id) const { return town->items().find(id); }
     std::string itemName(const std::string& id) const {
-        const ItemDef* d = town->items().find(id);
+        const ItemDef* d = thing(id);
         return d ? d->name : id;
     }
     std::string workshopName(const std::string& id) const {
@@ -388,9 +397,12 @@ struct HomeScreen::Impl {
         for (const std::string& id : town->contracts())
             if (const Contract* c = town->data().contract(id))
                 if (const int n = in(c->wants, item)) add("Contract \"" + c->name + "\" needs " + std::to_string(n));
-        for (const Workshop& w : town->data().workshops)
-            if (const WorkshopLevel* l = town->next(w.id))
-                if (const int n = in(l->cost, item)) add(w.name + " level " + std::to_string(town->level(w.id) + 1) + " needs " + std::to_string(n));
+        const size_t ahead = isCore(thing(item)) ? 99 : 1; // a core is rare enough to keep for a level further on
+        for (const Workshop& w : town->data().workshops) {
+            const size_t now = static_cast<size_t>(town->level(w.id));
+            for (size_t i = now; i < std::min(w.levels.size(), now + ahead); ++i)
+                if (const int n = in(w.levels[i].cost, item)) add(w.name + " level " + std::to_string(i + 1) + " needs " + std::to_string(n));
+        }
         int fewest = 0, most = 0; // for a gun part: there are too many to name them all
         for (const Recipe& r : town->data().recipes) {
             const int n = town->knows(r) ? in(r.cost, item) : 0;
@@ -676,12 +688,12 @@ struct HomeScreen::Impl {
 
         for (size_t i = 0; i < t.theySell.keys.size(); ++i) {
             const std::string& id = t.theySell.keys[i];
-            t.theySell.rows[i]->show(id, itemName(id), std::to_string(town->stock(who->id, id)), std::to_string(town->askPrice(who->id, id)), town->askPrice(who->id, id) > town->money(), !t.selling && id == t.item);
+            t.theySell.rows[i]->show(thing(id), itemName(id), std::to_string(town->stock(who->id, id)), std::to_string(town->askPrice(who->id, id)), town->askPrice(who->id, id) > town->money(), !t.selling && id == t.item);
         }
         for (size_t i = 0; i < t.theyBuy.keys.size(); ++i) {
             const std::string& id = t.theyBuy.keys[i];
             const int pay = town->payPrice(who->id, id);
-            t.theyBuy.rows[i]->show(id, itemName(id), std::to_string(town->holdings().count(id)), std::to_string(pay), pay <= 0, t.selling && id == t.item);
+            t.theyBuy.rows[i]->show(thing(id), itemName(id), std::to_string(town->holdings().count(id)), std::to_string(pay), pay <= 0, t.selling && id == t.item);
         }
 
         const bool some = who && !t.item.empty();
@@ -692,7 +704,7 @@ struct HomeScreen::Impl {
         const int n = t.amount.value;
         const Deal d = quote(n);
         t.plate.setPicture(ui->size().y < 1000.0f ? 120.0f : 210.0f); // a very wide window is low
-        t.plate.show(t.item, itemName(t.item), kindLine(t.item), whatItDoes(town->items(), Stack{.item = t.item, .count = 1}));
+        t.plate.show(thing(t.item), itemName(t.item), kindLine(t.item), whatItDoes(town->items(), Stack{.item = t.item, .count = 1}));
         const std::string wants = wantedFor(t.item);
         t.wantedHead->setVisible(!wants.empty());
         setLine(*t.wanted, wants);
@@ -873,7 +885,7 @@ struct HomeScreen::Impl {
                 }
                 for (size_t n = 0; n < c.wanted.size(); ++n) {
                     c.wanted[n]->parent()->setVisible(n < k->wants.size());
-                    if (n < k->wants.size()) c.wanted[n]->image = pictureOf(k->wants[n].item);
+                    if (n < k->wants.size()) c.wanted[n]->image = pictureOf(k->wants[n].item), c.wanted[n]->core = isCore(thing(k->wants[n].item));
                 }
             }
             c.bill.pictures = false; // they are above it, large
@@ -1133,7 +1145,7 @@ struct HomeScreen::Impl {
             if (isDrawingKey(key)) {
                 const std::string item = key.substr(1);
                 const size_t n = town->teaches(item).size();
-                row.show(item, itemName(item), n > 0 ? "Teaches 1 of " + std::to_string(n) : forLevels(item) ? "Wanted for the workshops" : "Nothing to learn", std::to_string(town->holdings().count(item)), n == 0 && !forLevels(item), key == b.key);
+                row.show(thing(item), itemName(item), n > 0 ? "Teaches 1 of " + std::to_string(n) : forLevels(item) ? "Wanted for the workshops" : "Nothing to learn", std::to_string(town->holdings().count(item)), n == 0 && !forLevels(item), key == b.key);
                 continue;
             }
             const Recipe& r = *data.recipe(key);
@@ -1143,7 +1155,7 @@ struct HomeScreen::Impl {
             const bool locked = !state.empty();
             const int most = mostTimes(r);
             if (!locked) state = most > 0 ? "Can build " + std::to_string(most) : partsFor(r) > 0 ? "No room for it" : "Not enough yet";
-            row.show(r.makes.item, itemName(r.makes.item), state, std::to_string(town->holdings().count(r.makes.item)), locked || most == 0, key == b.key);
+            row.show(thing(r.makes.item), itemName(r.makes.item), state, std::to_string(town->holdings().count(r.makes.item)), locked || most == 0, key == b.key);
         }
 
         b.some->setVisible(!b.key.empty());
@@ -1151,7 +1163,7 @@ struct HomeScreen::Impl {
         const std::string item = r ? r->makes.item : drawing();
         b.recipe->setVisible(r != nullptr);
         b.drawing->setVisible(!r && !item.empty());
-        b.plate.show(item, itemName(item), kindLine(item), whatItDoes(town->items(), Stack{.item = item, .count = 1}));
+        b.plate.show(thing(item), itemName(item), kindLine(item), whatItDoes(town->items(), Stack{.item = item, .count = 1}));
         if (r) {
             b.tiers->setVisible(tierOf(*r, 1) != nullptr);
             for (size_t i = 0; i < b.tier.size(); ++i)
@@ -1187,7 +1199,7 @@ struct HomeScreen::Impl {
             if (b.lessons.set(std::move(ids), ui->focused(), want) && atLesson && !want) want = makingStart();
             for (size_t i = 0; i < b.lessons.keys.size(); ++i) {
                 const Recipe& c = *data.recipe(b.lessons.keys[i]);
-                b.lessons.rows[i]->show(c.makes.item, itemName(c.makes.item), "", levelMissing(c) ? "Needs level " + std::to_string(c.level) : "", false, false);
+                b.lessons.rows[i]->show(thing(c.makes.item), itemName(c.makes.item), "", levelMissing(c) ? "Needs level " + std::to_string(c.level) : "", false, false);
             }
             if (ui->focused() == b.study && !b.study->visible()) want = makingStart();
         }
