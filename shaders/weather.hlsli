@@ -87,6 +87,10 @@ WeatherWet weatherWet(float3 P, float3 geomN, float flatness, float relief) {
     return w;
 }
 
+// How much of its shine wet ground keeps. Damp concrete is no mirror towards a low sun: water stands in its pores
+// and not over its grains, which shade one another. Without this damp slabs look like snow against the light.
+static float gShine = 1.0;
+
 // Water in the pores of rough things (concrete, silt, cloth) makes them darker; smooth hard
 // ones only get glossier (Lagarde, "Water drop"). moves: a machine's shell stays light.
 void applyWeather(inout float3 albedo, inout float roughness, inout float3 normal, inout float occlusion, float metallic,
@@ -106,7 +110,7 @@ void applyWeather(inout float3 albedo, inout float roughness, inout float3 norma
     // Floors that nobody has swept since the sea was here: dull all over, or their dry parts look like snow in lamplight.
     soaked = lerp(soaked, 0.55 + 0.45 * soaked, w.roofed * flatness);
     albedo *= lerp(1.0, lerp(1.0, 0.64, porous * lerp(0.5, 1.0, flatness)), soaked);
-    roughness = lerp(roughness, min(roughness, lerp(0.22, 0.36, porous)), smoothstep(0.3, 0.9, max(w.wet, w.damp * 0.8)));
+    roughness = lerp(roughness, min(roughness, lerp(0.22, 0.42, porous)), smoothstep(0.3, 0.9, max(w.wet, w.damp * 0.8)));
     // Wet ground far off and seen flat: only the wet crests show, level with one another, and mirror the sky.
     float3 toEye = CameraPos.xyz - P;
     float grazing = 1.0 - saturate(abs(toEye.y) / max(length(toEye), 0.1) * 5.0);
@@ -117,6 +121,7 @@ void applyWeather(inout float3 albedo, inout float roughness, inout float3 norma
     roughness = lerp(roughness, 0.03, w.puddle);
     normal = normalize(lerp(normal, float3(-w.slope.x, 1.0, -w.slope.y), w.puddle));
     occlusion = lerp(occlusion, 1.0, w.puddle);
+    gShine = lerp(1.0, 0.24, (1.0 - metallic) * flatness * (1.0 - w.puddle));
 }
 
 #endif

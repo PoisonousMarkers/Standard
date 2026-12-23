@@ -57,7 +57,7 @@ float3 traceReflection(float3 P, float3 N, float3 V, float roughness, float nois
     float2 hitUv = uv0 + delta * hit;
     float3 hitWorld = worldFromDepth(hitUv, SceneDepth.SampleLevel(SceneDepthSampler, hitUv, 0).r, InvViewProj);
     float2 prevUv = projectToUv(hitWorld, PrevViewProj).xy;
-    float2 edge = smoothstep(0.0, 0.12, min(hitUv, 1.0 - hitUv)) * smoothstep(0.0, 0.02, min(prevUv, 1.0 - prevUv));
+    float2 edge = smoothstep(0.0, 0.05, min(hitUv, 1.0 - hitUv)) * smoothstep(0.0, 0.02, min(prevUv, 1.0 - prevUv));
     confidence = edge.x * edge.y * sure;
     confidence *= saturate(1.0 - (roughness - 0.25) / 0.35);                   // fade out on rough surfaces
     confidence *= saturate(1.0 + way.w * 3.0);                                 // what faces away from the eye is not in the picture

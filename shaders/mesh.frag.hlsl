@@ -581,6 +581,12 @@ float4 main(PSInput input) : SV_Target0 {
         float3 f0 = lerp(0.04, s.albedo, s.metallic);
         float2 ab = envBRDFApprox(s.roughness, NoV);
         float3 specWeight = f0 * ab.x + ab.y;
+#if defined(TERRAIN)
+        const float shine = 1.0;  // silt keeps its film
+#else
+        const float shine = gShine;
+#endif
+        specWeight *= shine;
         // Energy compensation for multiple scattering on rough metals.
         float3 energy = 1.0 + f0 * (1.0 / max(ab.x + ab.y, 1e-3) - 1.0);
 
@@ -620,7 +626,7 @@ float4 main(PSInput input) : SV_Target0 {
             float aLight = saturate(a + light.params.w / (2.0 * max(dist, 0.05)));
             float normalization = pow2(a / max(aLight, 1e-4));
             float3 F = F_Schlick(f0, VoH);
-            float3 spec = D_GGX(NoH, aLight) * normalization * V_SmithGGXCorrelated(NoV, NoL, a) * F * energy;
+            float3 spec = D_GGX(NoH, aLight) * normalization * V_SmithGGXCorrelated(NoV, NoL, a) * F * energy * shine;
             float3 diff = diffuseColor * INV_PI * (1.0 - F);
             direct += (diff + spec) * radiance * NoL;
         }
@@ -647,7 +653,7 @@ float4 main(PSInput input) : SV_Target0 {
                     float aLight = saturate(a + SunParams.z * 0.5);
                     float normalization = pow2(a / max(aLight, 1e-4));
                     float3 F = F_Schlick(f0, VoH);
-                    float3 spec = D_GGX(NoH, aLight) * normalization * V_SmithGGXCorrelated(NoV, NoL, a) * F * energy;
+                    float3 spec = D_GGX(NoH, aLight) * normalization * V_SmithGGXCorrelated(NoV, NoL, a) * F * energy * shine;
                     float3 diff = diffuseColor * INV_PI * (1.0 - F);
                     direct += (diff + spec) * SunColor.rgb * shadow * NoL;
                 }
