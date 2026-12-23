@@ -2,6 +2,7 @@
 #include "Hud.h" // Mark
 #include <algorithm>
 #include <cstring>
+#include <map>
 
 namespace wl {
 
@@ -10,6 +11,22 @@ namespace {
 constexpr int kRate = 44100;
 constexpr size_t kFxCount = static_cast<size_t>(Fx::PlayerDown) + 1;
 constexpr size_t kMarkCount = static_cast<size_t>(Mark::Kill) + 1;
+constexpr int kMostValues = 16; // weapons, robot kinds and grounds an event can tell apart
+
+// The names sounds.json uses. An event that is not here keeps its made-up sound.
+constexpr std::pair<Fx, const char*> kFxNames[] = {
+    {Fx::MuzzleFlash, "MuzzleFlash"}, {Fx::RobotMuzzle, "RobotMuzzle"}, {Fx::WallHit, "WallHit"}, {Fx::PlateHit, "PlateHit"},
+    {Fx::PlateBreak, "PlateBreak"}, {Fx::CoreHit, "CoreHit"}, {Fx::WeakHit, "WeakHit"}, {Fx::PartBreak, "PartBreak"}, {Fx::Tear, "Tear"},
+    {Fx::RobotDown, "RobotDown"}, {Fx::RobotFall, "RobotFall"}, {Fx::RobotWarning, "RobotWarning"}, {Fx::BarrelsSpin, "BarrelsSpin"},
+    {Fx::PulseCharge, "PulseCharge"}, {Fx::RobotPulse, "RobotPulse"}, {Fx::RailCharge, "RailCharge"}, {Fx::RailLocked, "RailLocked"},
+    {Fx::Rail, "Rail"}, {Fx::Lob, "Lob"}, {Fx::Shell, "Shell"}, {Fx::RobotNotice, "RobotNotice"}, {Fx::RobotHostile, "RobotHostile"},
+    {Fx::LarkWarning, "LarkWarning"}, {Fx::PlayerHit, "PlayerHit"}, {Fx::Splash, "Splash"}, {Fx::Melee, "Melee"}, {Fx::BoardDown, "BoardDown"},
+    {Fx::BoardUp, "BoardUp"}, {Fx::Footstep, "Footstep"}, {Fx::Jump, "Jump"}, {Fx::Land, "Land"}, {Fx::Slide, "Slide"}, {Fx::Climb, "Climb"},
+    {Fx::Roll, "Roll"}, {Fx::Stroke, "Stroke"}, {Fx::DryClick, "DryClick"}, {Fx::ReloadStart, "ReloadStart"}, {Fx::MagazineOut, "MagazineOut"},
+    {Fx::ShellIn, "ShellIn"}, {Fx::ReloadDone, "ReloadDone"}, {Fx::Swap, "Swap"}, {Fx::BandageStart, "BandageStart"}, {Fx::BandageDone, "BandageDone"},
+    {Fx::PickUp, "PickUp"}, {Fx::PlayerDown, "PlayerDown"}};
+constexpr std::pair<Mark, const char*> kMarkNames[] = {{Mark::Hit, "Hit"}, {Mark::Plate, "Plate"}, {Mark::PlateBreak, "PlateBreak"},
+                                                       {Mark::Weak, "Weak"}, {Mark::PartBreak, "PartBreak"}, {Mark::Kill, "Kill"}};
 
 // A mono clip being mixed together from simple sources.
 class Clip {
@@ -212,6 +229,8 @@ struct Sounds::Impl {
     std::array<SoundGroup, kFxCount> fx;
     std::array<SoundGroup, kWeaponCount> shots;
     std::array<SoundGroup, kMarkCount> marks;
+    std::map<std::pair<Fx, int>, SoundGroup> recorded;
+    SoundGroup tail; // what the open flats give back of a shot
 };
 
 void Sounds::build() {
@@ -476,6 +495,19 @@ void Sounds::build() {
     mark(Mark::Kill, [](u32 s) { return Clip(0.3f, s).tone(0.0f, 0.001f, 0.028f, 0.8f, 520, 510, 0.05f, 0.2f).tone(0.085f, 0.001f, 0.045f, 0.8f, 390, 380, 0.08f, 0.2f).make(0.7f); });
 }
 
+void Sounds::use(SoundBank& bank) {
+    if (!m) build();
+    m->recorded.clear();
+    for (const auto& [fx, name] : kFxNames)
+        for (int value = 0; value < kMostValues; ++value)
+            if (const SoundGroup& g = bank.group(bank.forEvent(name, value)); !g.empty()) m->recorded[{fx, value}] = g;
+    for (const auto& [mark, name] : kMarkNames)
+        if (const SoundGroup& g = bank.group(bank.forMark(name)); !g.empty()) m->marks[static_cast<size_t>(mark)] = g;
+    m->tail = bank.group("tail_open");
+}
+
+bool Sounds::recorded(Fx type, int value) const { return m && m->recorded.count({type, math::clamp(value, 0, kMostValues - 1)}) > 0; }
+
 size_t Sounds::count() const {
     if (!m) return 0;
     size_t n = 0;
@@ -489,6 +521,7 @@ size_t Sounds::count() const {
 const SoundGroup& Sounds::sounds(Fx type, int value) const {
     static const SoundGroup none;
     if (!m) return none;
+    if (const auto it = m->recorded.find({type, math::clamp(value, 0, kMostValues - 1)}); it != m->recorded.end()) return it->second;
     if (type == Fx::MuzzleFlash) return m->shots[static_cast<size_t>(math::clamp(value, 0, static_cast<int>(kWeaponCount) - 1))];
     return m->fx[static_cast<size_t>(type)];
 }
@@ -499,7 +532,8 @@ const SoundGroup& Sounds::markSounds(int mark) const {
 }
 
 void Sounds::play(Audio& audio, const FxEvent& e, const vec3& listener) {
-    const SoundGroup& group = sounds(e.type, e.value);
+    // Something heavy going in is another sound than a bullet or a foot.
+    const SoundGroup& group = sounds(e.type, e.type == Fx::Splash && e.strength > 0.5f ? 1 : e.value);
     const Mix mix = mixFor(e.type);
     if (group.empty() || m_volume <= 0.0f || glm::length(e.position - listener) > mix.farthest) return;
     PlayParams p;
@@ -515,6 +549,15 @@ void Sounds::play(Audio& audio, const FxEvent& e, const vec3& listener) {
     // Nine pellets on one wall are one sound, not nine.
     if (e.type == Fx::WallHit || e.type == Fx::PlateHit || e.type == Fx::CoreHit || e.type == Fx::WeakHit) p.cooldown = 0.03f;
     audio.play3D(group, e.position, p);
+    if (e.type == Fx::MuzzleFlash && !m->tail.empty()) {
+        // Shots in a row share their echo: a new one every so often, never a pile of them.
+        p.volume *= 0.5f;
+        p.priority = 120;
+        p.cooldown = 0.12f;
+        p.maxInstances = 3;
+        p.spread = 0.7f;
+        audio.play3D(m->tail, e.position, p);
+    }
 }
 
 void Sounds::mark(Audio& audio, int mark) {

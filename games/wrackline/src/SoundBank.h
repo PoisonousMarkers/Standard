@@ -1,0 +1,51 @@
+#pragma once
+// The recorded sounds: assets/audio/sounds.json names every one of them, with its files and
+// how it is heard. Files are read the first time a sound is wanted, or ahead with prepare().
+#include <Standard.h>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace wl {
+
+using namespace sd;
+
+struct SoundSpec {
+    std::string name;
+    std::vector<std::string> files; // in assets/audio/, one per take
+    bool loop = false;
+    float volume = 1.0f;
+    float nearest = 3.0f, farthest = 40.0f; // metres at full volume, and to silence
+    std::string text;                       // what is said, for a voice line
+};
+
+class SoundBank {
+public:
+    // `folder` holds sounds.json and the files. False when there is no catalogue or it has a mistake:
+    // the bank is then empty, and everything that asks it for a sound gets silence.
+    bool load(const std::string& folder, std::string* error = nullptr);
+    bool parse(const std::string& text, std::string* error = nullptr);
+
+    const SoundSpec* find(const std::string& name) const;
+    const SoundGroup& group(const std::string& name); // empty when unknown or unreadable
+    SoundRef first(const std::string& name);          // for sounds with one take: loops, lines, music
+    void prepare(const std::vector<std::string>& names);
+    std::vector<std::string> names() const;
+
+    // Which recording an event of the simulation gets: "MuzzleFlash:0" for the first gun, "Jump" for any
+    // value. "" when there is none.
+    std::string forEvent(const std::string& event, int value) const;
+    std::string forMark(const std::string& mark) const;
+
+private:
+    struct Entry {
+        SoundSpec spec;
+        SoundGroup group;
+        bool read = false;
+    };
+    std::string m_folder;
+    std::map<std::string, Entry> m_entries;
+    std::map<std::string, std::string> m_events, m_marks;
+};
+
+} // namespace wl

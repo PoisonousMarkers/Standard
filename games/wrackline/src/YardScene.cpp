@@ -155,8 +155,11 @@ void YardScene::onEnter() {
     if (m_options.gadgets) m_gadgetView.build(world(), physics(), m_art);
     m_rocketView.build(world(), m_art);
     m_sounds.build();
+    if (std::string error; m_soundscape.load(assets::path("audio"), &error)) m_sounds.use(m_soundscape.bank());
+    else SD_WARN("no recorded sounds: {}", error);
     m_sounds.setVolume(m_tuning.controls.volume);
     useArt(*this);
+    m_soundscape.setVolume(m_tuning.controls.volume);
     applyUiLook(ui(), "fonts");
     m_hud.build(*this);
     buildMenus();
@@ -184,6 +187,7 @@ void YardScene::opened() {
 }
 
 void YardScene::onExit() {
+    m_soundscape.stop(app().audio());
     for (const WatchId id : m_watches) app().assetWatcher().unwatch(id);
     app().setTimeScale(1.0f);
     app().window().setRelativeMouse(false);
@@ -208,6 +212,7 @@ void YardScene::buildMenus() {
     a.volume = [this](float v) {
         m_tuning.controls.volume = v;
         m_sounds.setVolume(v);
+        m_soundscape.setVolume(v);
     };
     a.changed = [this] { saveSettings(); };
     a.panel = m_options.panel;
@@ -293,6 +298,7 @@ void YardScene::clearShow() {
     m_rocketView.clear();
     m_shown.clear();
     m_marks.clear();
+    m_soundscape.arrive(app().audio());
 }
 
 void YardScene::play(Area a) {
@@ -648,6 +654,7 @@ void YardScene::updateHud(float dt) {
 void YardScene::render(Renderer& renderer, float alpha) {
     const float dt = menuOpen() ? 0.0f : math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f);
     draw(alpha, dt);
+    m_soundscape.update(app().audio(), *m_sim, m_mainMenu.visible() ? Soundscape::Place::Menu : menuOpen() ? Soundscape::Place::Paused : Soundscape::Place::Playing, dt);
     if (!menuOpen() && !m_bench.visible()) updateHud(dt);
     Scene::render(renderer, alpha);
     drawRobotModels(world(), renderer, alpha);

@@ -148,6 +148,17 @@ Mouse speed and volume are in the menu, and are kept in `settings.json` in the S
 `session.log` in the same folder says when the game started, when it closed and why. A start with no end
 under it means it crashed or was stopped from outside.
 
+## Sound
+
+The recordings are in `assets/audio/`, and `sounds.json` there says which event of the game plays which of them,
+how loud and how far. `"RobotNotice:2"` is a notice by robot kind 2 only; `"RobotNotice"` is for every kind without a line
+of its own. An event with no recording gets a sound made from noise and sine waves, so nothing new is ever silent.
+
+Everything was made with ElevenLabs. `tools/audio_list.json` holds the prompt, the takes that were kept and the level of
+each one; `tools/import_audio.py` turns the takes into the files, and writes `sounds.json` too, so change the list and not
+the catalogue. Many of the recordings wait for mechanics that are not in this test yet (the tide, the horns, the Locker).
+The theme on the main menu stands in for the walk out: `Soundscape::setMenuMusic(false)` takes it away.
+
 ## Command line
 
 | | |
@@ -293,6 +304,7 @@ goes and what is missing. Try numbers with it before you play them: `--seeds N`,
 - `Sim`: all of that together, without a screen. The tests run it. `SimField`: the same on a raid's ground, and saving it.
 - `Items`, `Pack`, `Loot`: what can be carried, the slots, and the things in the world, without a screen.
   `PackScreen` shows them. `PackScene` adds them to the yard's scene, for `LootScene` (`--loot`) and `RaidScene`.
+- `Home`: the storage, the kit you get ready, going out and coming back; and `HomeFile`, one file with a section for
   each part of the game at home. `Compare`: two things side by side in numbers. `StorageScreen` shows it,
   `StorageScene` runs it for `--storage`, and `ItemUi` is the look of all menus: ceramic plates, dark glass, slots,
   signs, titles, and `pictureOf(item)`. `Fittings` is what is painted on those and screwed to them: wear, a sea chart
@@ -301,7 +313,9 @@ goes and what is missing. Try numbers with it before you play them: `--seeds N`,
 - `TownData`, `Town`: money, traders, contracts, morale, workshops, drawings and building, without a screen. `Town`
   reaches the storage through `Holdings`. `HomeScreen` shows it and takes other screens as pages, `PretendRaid` is the
   raid nobody plays, and `HomeScene` runs all of it for `--home`.
-- `YardScene`: devices in, picture and sound out, with `PlayerModel`, `Effects`, `Sounds`, `Hud` and `Menu`.
+- `YardScene`: devices in, picture and sound out, with `PlayerModel`, `Effects`, `Sounds`, `Soundscape`, `Hud` and `Menu`.
+- `Sounds`: one sound for every event of `Sim`. `Soundscape`: what goes on sounding (machines, shells coming down, breath
+  and heart, the flats, the radio, music). `SoundBank`: the recordings and which event gets which. `Radio`: one voice at a time.
 
 The dot is honest: a shot looks along the camera first, then flies from the muzzle to that point as a real
 bullet with speed and drop. If something close is in the gun's way, an amber cross shows what it will hit.

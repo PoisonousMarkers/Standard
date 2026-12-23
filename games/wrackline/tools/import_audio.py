@@ -1,0 +1,323 @@
+#!/usr/bin/env python3
+"""WRACKLINE: turns the ElevenLabs recordings into the files in assets/audio/.
+
+    python3 games/wrackline/tools/import_audio.py MASTERS_DIR [--only NAME ...]   make the files and sounds.json
+    python3 games/wrackline/tools/import_audio.py MASTERS_DIR --choose            rank the takes, keep the best
+    python3 games/wrackline/tools/import_audio.py --check                         measure what is in assets/audio/
+
+audio_list.json, next to this script, is the list: what was asked of ElevenLabs for every sound, which takes
+are kept (their generation ids), how loud each one should be and how far it carries, and which event of the
+game plays it. MASTERS_DIR holds the takes as they were delivered: <name>/<generation id>.mp3.
+
+What is done to a take (Python 3, numpy, ffmpeg and oggenc):
+  * decoded at 48 kHz; mono, except the ambiences and the music;
+  * a one-shot loses the silence before its first sound and after its last, and is faded at the end;
+    where the game has a fixed time (a warning of 0.6 s) it is cut to `exact` seconds;
+  * a loop has its end crossfaded into its start;
+  * the radio goes through a narrow band and a little overload, the machines' log through a small loudspeaker;
+  * levelled to `db`: the loudest tenth of a second (0.4 s for speech), K-weighted as in ITU-R BS.1770.
+    For the sounds that replaced a synthesised one it is that sound's level, so the game's mix still holds.
+    Peaks are rounded off under -1 dBFS;
+  * written as Ogg Vorbis, <name>_<n>.ogg.
+
+--choose can't listen. It drops takes that are broken for certain (silent, clipped, starting late, much too
+short, or with a second sound after the first) and ranks the rest by how little is wrong with them.
+"""
+import argparse
+import json
+import math
+import os
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+LIST = os.path.join(HERE, "audio_list.json")
+OUT = os.path.join(HERE, "..", "assets", "audio")
+RATE = 48000
+PEAK = 10 ** (-1.0 / 20)
+
+
+# --- Reading, measuring ---------------------------------------------------------------------
+
+def decode(path, channels=1):
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-f", "f32le", "-ac", str(channels), "-ar", str(RATE), "-"],
+                         check=True, stdout=subprocess.PIPE).stdout
+    return np.frombuffer(raw, "<f4").reshape(-1, channels).astype(np.float64)
+
+
+def spectrum_filter(x, response):
+    """Filters along time with response(frequencies), a complex or real gain."""
+    n = 1 << math.ceil(math.log2(len(x) + RATE // 10))
+    gain = response(np.fft.rfftfreq(n, 1 / RATE))
+    return np.fft.irfft(np.fft.rfft(x, n, axis=0) * gain[:, None], n, axis=0)[:len(x)]
+
+
+def k_weight(x):
+    def biquad(b, a, f):
+        z = np.exp(-2j * np.pi * f / RATE)
+        return (b[0] + b[1] * z + b[2] * z * z) / (a[0] + a[1] * z + a[2] * z * z)
+    # The standard's own coefficients, for 48 kHz.
+    return spectrum_filter(x, lambda f: biquad((1.53512485958697, -2.69169618940638, 1.19839281085285), (1, -1.69065929318241, 0.73248077421585), f)
+                           * biquad((1, -2, 1), (1, -1.99004745483398, 0.99007225036621), f))
+
+
+def loudness(x, window=0.1):
+    """The loudest `window` seconds, in LUFS."""
+    power = (k_weight(x) ** 2).sum(axis=1)
+    n = int(window * RATE)
+    if len(power) < n:
+        power = np.pad(power, (0, n - len(power)))
+    c = np.concatenate([[0.0], np.cumsum(power)])
+    return -0.691 + 10 * math.log10(max((c[n:] - c[:-n]).max() / n, 1e-12))
+
+
+def envelope(x, seconds=0.005):
+    n = max(int(seconds * RATE), 1)
+    power = (x ** 2).mean(axis=1)
+    k = len(power) // n
+    return np.sqrt(power[:k * n].reshape(k, n).mean(axis=1) + 1e-14)
+
+
+# --- Shaping --------------------------------------------------------------------------------
+
+def trim(x, head_db, tail_db=-52.0):
+    env = envelope(x)
+    top = env.max()
+    first = np.flatnonzero(env > top * 10 ** (head_db / 20))[0]
+    last = np.flatnonzero(env > top * 10 ** (tail_db / 20))[-1]
+    n = int(0.005 * RATE)
+    return x[max(first - 1, 0) * n:(last + 2) * n]
+
+
+def fade(x, start, end):
+    x = x.copy()
+    a, b = min(int(start * RATE), len(x) // 4), min(int(end * RATE), len(x) // 2)
+    if a:
+        x[:a] *= (0.5 - 0.5 * np.cos(np.linspace(0, np.pi, a)))[:, None]
+    if b:
+        x[-b:] *= (0.5 + 0.5 * np.cos(np.linspace(0, np.pi, b)))[:, None]
+    return x
+
+
+def make_loop(x, seconds):
+    n = min(int(seconds * RATE), len(x) // 4)
+    t = np.linspace(0, np.pi / 2, n)[:, None]
+    out = x[:len(x) - n].copy()
+    out[:n] = x[:n] * np.sin(t) + x[-n:] * np.cos(t)
+    return out
+
+
+def band(x, low, high, order=4):
+    f = lambda v: 1 / np.sqrt(1 + (low / np.maximum(v, 1e-3)) ** (2 * order)) / np.sqrt(1 + (v / high) ** (2 * order))
+    return spectrum_filter(x, f)
+
+
+def over_the_radio(x):
+    x = band(x, 380, 3100)
+    x = np.tanh(x / np.abs(x).max() * 2.2)
+    hiss = np.random.default_rng(1).normal(size=x.shape)
+    return band(x + band(hiss, 700, 3500) * 0.012, 330, 3400)
+
+
+def small_loudspeaker(x):
+    x = band(x, 240, 5200)
+    x = np.tanh(x / np.abs(x).max() * 1.4)
+    out = np.concatenate([x, np.zeros((int(0.25 * RATE), x.shape[1]))])
+    for ms, gain in ((11, 0.28), (23, 0.2), (41, 0.13), (67, 0.08)):  # a bare metal room
+        d = int(ms * RATE / 1000)
+        out[d:d + len(x)] += x * gain
+    return out
+
+
+def level(x, db, window):
+    """Up to `db`; what goes over the ceiling is rounded off, not clipped."""
+    for _ in range(4):
+        x = x * 10 ** ((db - loudness(x, window)) / 20)
+        knee = 0.6 * PEAK
+        over = np.abs(x) > knee
+        if not over.any():
+            break
+        x[over] = np.sign(x[over]) * (knee + (PEAK - knee) * np.tanh((np.abs(x[over]) - knee) / (PEAK - knee)))
+    return x
+
+
+def shape(entry, path):
+    kind = entry["kind"]
+    x = decode(path, 2 if entry.get("stereo") else 1)
+    if kind == "loop":
+        x = make_loop(x, entry.get("crossfade", 0.5))
+        return level(x, entry["db"], 0.4)
+    if kind == "music":
+        return level(fade(trim(x, -50.0), 0.02, entry.get("fade", 1.5)), entry["db"], 0.4)
+    if kind == "voice":
+        x = fade(trim(x, -38.0, -45.0), 0.01, 0.05)
+        x = {"radio": over_the_radio, "log": small_loudspeaker}.get(entry["who"], lambda v: band(v, 90, 16000, 2))(x)
+        return level(fade(x, 0.005, 0.03), entry["db"], 0.4)
+    x = trim(x, entry.get("head", -32.0))
+    longest = entry.get("exact") or entry.get("longest")
+    if longest:
+        x = x[:int(longest * RATE)]
+        if entry.get("exact") and len(x) < int(longest * RATE):
+            x = np.concatenate([x, np.zeros((int(longest * RATE) - len(x), x.shape[1]))])
+    return level(fade(x, 0.001, min(0.25 * len(x) / RATE, 0.12)), entry["db"], 0.1)
+
+
+def write(x, path):
+    raw = (np.clip(x, -1, 1) * 32767).round().astype("<i2").tobytes()
+    subprocess.run(["oggenc", "-Q", "-r", "-B", "16", "-C", str(x.shape[1]), "-R", str(RATE), "-q", "5", "-s", "1", "-o", path, "-"],
+                   input=raw, check=True)
+
+
+# --- Choosing -------------------------------------------------------------------------------
+
+def faults(entry, path):
+    """(points against a take, why). 100 or more: not to be used."""
+    x = decode(path)
+    env = envelope(x)
+    top = env.max()
+    if top < 1e-3:
+        return 100.0, ["silent"]
+    points, why = 0.0, []
+
+    def against(p, text):
+        nonlocal points
+        if p > 0:
+            points += p
+            why.append(text)
+    flat = np.mean(np.abs(x) > 0.985)
+    against(min(flat * 4000, 40), f"clipped {100 * flat:.2f}%")
+    if entry["kind"] == "loop":
+        seconds = envelope(x, 0.5)
+        swing = 20 * np.log10(seconds.max() / max(seconds.min(), 1e-6))
+        against(max(swing - 12, 0) * 2, f"uneven {swing:.0f} dB")
+        jump = abs(20 * np.log10(seconds[0] / max(seconds[-1], 1e-9)))
+        against(max(jump - 4, 0) * 3, f"ends {jump:.0f} dB apart")
+        return points, why
+    if entry["kind"] in ("voice", "music"):
+        return points, why
+    db = 20 * np.log10(env / top)
+    onset = np.flatnonzero(db > -32)[0] * 0.005
+    against(max(onset - 0.12, 0) * 60, f"starts at {onset:.2f} s")
+    if entry.get("single"):  # one bang, one click: nothing after it
+        after = db[int((np.argmax(env) * 0.005 + entry["single"]) / 0.005):]
+        # a second attack: 10 ms that jump up 9 dB from the 30 ms before, and are loud
+        for i in range(8, len(after)):
+            if after[i] > -16 and after[i] - after[i - 8:i - 2].max() > 9:
+                against(35, "a second sound after it")
+                break
+    length = np.flatnonzero(db > -45)[-1] * 0.005 - onset
+    if entry.get("exact"):
+        against(max(entry["exact"] * 0.6 - length, 0) * 80, f"only {length:.2f} s")
+    quiet = 20 * np.log10(np.median(env) / top)
+    if entry.get("single"):
+        against(max(quiet + 22, 0) * 1.0, "noise under it")
+    return points, why
+
+
+def choose(items, masters):
+    for name, e in items.items():
+        folder = os.path.join(masters, name)
+        takes = sorted(f[:-4] for f in os.listdir(folder) if f.endswith(".mp3")) if os.path.isdir(folder) else []
+        if not takes:
+            continue
+        ranked = sorted((faults(e, os.path.join(folder, t + ".mp3")) + (t,) for t in takes), key=lambda r: r[0])
+        kept = [r for r in ranked if r[0] < 30][:e["keep"]] or ranked[:1]
+        e["takes"] = [r[2] for r in kept]
+        notes = [f"{r[2]}: {', '.join(r[1])} ({r[0]:.0f})" for r in ranked if r[0] >= 10]
+        print(f"{name}: kept {len(kept)} of {len(takes)}" + ("; " + "; ".join(notes) if notes else ""))
+
+
+# --- The catalogue the game reads -------------------------------------------------------------
+
+def catalogue(data):
+    sounds = {}
+    for name, e in data["sounds"].items():
+        files = [f"{name}_{i + 1}.ogg" for i in range(len(e.get("takes", [])))]
+        files = [f for f in files if os.path.exists(os.path.join(OUT, f))]
+        if not files:
+            continue
+        s = {"files": files}
+        for key in ("volume", "nearest", "farthest"):
+            if key in e:
+                s[key] = e[key]
+        if e["kind"] in ("loop",):
+            s["loop"] = True
+        if e["kind"] == "voice":
+            s["text"] = e["said"]
+        sounds[name] = s
+    pick = lambda table: {k: v for k, v in table.items() if v in sounds}
+    return {"sounds": sounds, "events": pick(data["events"]), "marks": pick(data["marks"])}
+
+
+def dump(data, path, wide=()):
+    """One line per sound: a list people can read, and git can compare."""
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("{\n")
+        parts = []
+        for key, table in data.items():
+            rows = ",\n".join(f"    {json.dumps(k, ensure_ascii=False)}: {json.dumps(v, ensure_ascii=False)}" for k, v in table.items())
+            parts.append(f'  "{key}": {{\n{rows}\n  }}')
+        f.write(",\n".join(parts) + "\n}\n")
+
+
+def check():
+    bad = 0
+    total = 0
+    for f in sorted(os.listdir(OUT)):
+        if not f.endswith(".ogg"):
+            continue
+        path = os.path.join(OUT, f)
+        total += os.path.getsize(path)
+        channels = int(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=channels", "-of", "csv=p=0", path], check=True,
+                                      stdout=subprocess.PIPE, text=True).stdout.strip().split()[0])
+        x = decode(path, channels)
+        peak = np.abs(x).max()
+        ends = max(np.abs(x[:3]).max(), np.abs(x[-3:]).max())
+        seam = np.abs(x[0] - x[-1]).max()
+        note = "" if peak <= 1.0 else "  OVER"
+        bad += bool(note)
+        print(f"{f:32} {channels} ch {len(x) / RATE:7.2f} s  peak {20 * math.log10(max(peak, 1e-6)):6.1f} dB  loudest {loudness(x):6.1f} LUFS  ends {ends:.3f}  seam {seam:.3f}{note}")
+    print(f"{total / 1e6:.1f} MB")
+    return bad
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("masters", nargs="?")
+    p.add_argument("--only", nargs="*")
+    p.add_argument("--choose", action="store_true")
+    p.add_argument("--check", action="store_true")
+    a = p.parse_args()
+    if a.check:
+        sys.exit(1 if check() else 0)
+    if not a.masters:
+        p.error("MASTERS_DIR is needed")
+    with open(LIST, encoding="utf-8") as f:
+        data = json.load(f)
+    items = {k: v for k, v in data["sounds"].items() if not a.only or k in a.only}
+    if a.choose:
+        choose(items, a.masters)
+        dump(data, LIST)
+        return
+    os.makedirs(OUT, exist_ok=True)
+
+    def one(job):
+        name, e, i, take = job
+        source = os.path.join(a.masters, name, take + ".mp3")
+        if not os.path.exists(source):
+            return f"{name}: {take}.mp3 is missing"
+        write(shape(e, source), os.path.join(OUT, f"{name}_{i + 1}.ogg"))
+    jobs = [(n, e, i, t) for n, e in items.items() for i, t in enumerate(e.get("takes", []))]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        missing = [m for m in pool.map(one, jobs) if m]
+    for m in missing:
+        print(m)
+    dump(catalogue(data), os.path.join(OUT, "sounds.json"))
+    print(f"{len(jobs) - len(missing)} files")
+
+
+if __name__ == "__main__":
+    main()
