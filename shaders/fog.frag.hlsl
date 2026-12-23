@@ -9,6 +9,9 @@ SD_TEXTURE2D(SceneDepth, 0);
 SD_TEXTURECUBEARRAY(ShadowMaps, 1);
 SD_TEXTURE2DARRAY(SunShadow, 2);
 #include "sun.hlsli"
+SD_TEXTURE2D(SkyMap, 3);
+#include "skymap.hlsli"
+#include "haze.hlsli"
 
 float phaseHG(float cosTheta, float g) {
     float g2 = g * g;
@@ -28,6 +31,8 @@ float fogDensity(float3 p, float distFromCamera) {
     return d;
 }
 
+static const float kGlowMetres = 160.0;  // how far out lamps and sunbeams are looked for in haze that has the sky's colour
+
 float4 main(PSInput input) : SV_Target0 {
     float depth = SceneDepth.SampleLevel(SceneDepthSampler, input.uv, 0).r;
     float3 target = worldFromDepth(input.uv, min(depth, 0.999999), InvViewProj);
@@ -38,6 +43,8 @@ float4 main(PSInput input) : SV_Target0 {
     float maxDist = max(FogParams.y * 1.6, FogParams.x + 4.0 / max(FogColor.w, 1e-3));
     // With a sky, its own model already includes the atmosphere: fog only the first stretch.
     if (SkyParams.x > 0.5) maxDist = min(maxDist, max(FogParams.y, 50.0));
+    const bool ofSky = SkyLight.y > 0.5;
+    if (ofSky) maxDist = kGlowMetres;
     float marchDist = depth >= 1.0 ? maxDist : min(sceneDist, maxDist);
 
     int steps = (int)Options2.w;
@@ -49,6 +56,7 @@ float4 main(PSInput input) : SV_Target0 {
     float3 scatter = 0.0;
     float transmittance = 1.0;
     float prevT = 0.0;
+    float plain = 0.0, wisps = 0.0;  // of the haze on the way: even, and as its wisps make it
     // Cloud shadows change slowly along the ray: its two ends are enough.
     float cloudNear = cloudShadow(origin), cloudFar = cloudShadow(origin + dir * marchDist);
     [loop] for (int i = 0; i < steps; ++i) {
@@ -62,8 +70,12 @@ float4 main(PSInput input) : SV_Target0 {
         float3 p = origin + dir * tMid;
         float sigma = fogDensity(p, tMid);
         if (sigma <= 1e-5) continue;
+        if (ofSky && FogNoise.w > 0.0) {
+            plain += dt;
+            wisps += dt * sigma / max(FogColor.w * exp(-max(p.y - FogParams2.z, 0.0) * FogParams2.y), 1e-6);
+        }
 
-        float3 inscatter = FogColor.rgb;  // ambient: the fog's own colour
+        float3 inscatter = ofSky ? float3(0.0, 0.0, 0.0) : FogColor.rgb;  // ambient: the fog's own colour
         [loop] for (int li = 0; li < MAX_POINT_LIGHTS; ++li) {
             if (li >= lightCount) break;
             Light light = Lights[li];
@@ -91,6 +103,13 @@ float4 main(PSInput input) : SV_Target0 {
         scatter += transmittance * inscatter * (1.0 - stepT);
         transmittance *= stepT;
         if (transmittance < 0.003) { transmittance = 0.0; break; }
+    }
+    if (ofSky) {
+        // What is far takes the colour of the sky behind it. The sky itself has its haze already.
+        if (depth >= 1.0) return float4(scatter, 1.0);
+        float left = hazeLeft(origin, dir, sceneDist);
+        if (plain > 0.0) left = pow(left, wisps / plain);
+        return float4(scatter + SKY_HAZE(dir) * (1.0 - left), left);
     }
     return float4(scatter, transmittance);
 }

@@ -30,7 +30,10 @@ SD_TEXTURE2D(EmissiveMap, 4);
 SD_TEXTURECUBEARRAY(ShadowMaps, 5);
 SD_TEXTURECUBE(EnvProbe, 6);
 SD_TEXTURE2DARRAY(SunShadow, 7);
+SD_TEXTURE2D(SkyMap, 8);
 #include "sun.hlsli"
+#include "skymap.hlsli"
+#include "haze.hlsli"
 #elif !defined(PREPASS)
 SD_TEXTURE2D(SsaoTex, 5);
 SD_TEXTURECUBEARRAY(ShadowMaps, 6);
@@ -41,7 +44,10 @@ SD_TEXTURE2DARRAY(SunShadow, 10);
 // Baked lighting (render/BakedLighting.h): local reflection probes and light probe volumes.
 SD_TEXTURECUBEARRAY(BakedProbes, 11);
 SD_TEXTURE3D(LightVolume, 12);
+SD_TEXTURE2D(SkyMap, 13);  // the live sky in all directions (skymap.hlsli)
 #include "sun.hlsli"
+#include "skymap.hlsli"
+#include "haze.hlsli"
 #define MAX_LOCAL_PROBES 8
 #define MAX_LIGHT_VOLUMES 8
 // Probe boxes and volumes are oriented boxes: a centre, half extents along the box's own axes
@@ -691,6 +697,11 @@ float4 main(PSInput input) : SV_Target0 {
             // replaces the constant term (which would wash every reflection out evenly).
             reflection = sampleProbe(input.worldPos, r, s.roughness * Probe.w) * ProbeParams.x;
         }
+        if (SkyLight.x > 0.0) {  // outdoors: the sky as it is now, cool from above, the ground's own colour from below
+            ambient = lerp(ambient, SkyMap.SampleLevel(SkyMapSampler, skyMapUv(n), SkyMapParams.y).rgb, SkyLight.x);
+            bounce *= 1.0 - SkyLight.x;
+            reflection = lerp(reflection, SKY_MAP(r, skyMapLod(a)).rgb * ProbeParams.x, SkyLight.x);
+        }
 #if !defined(PROBE)
         // Baked reflection probe of this mesh: box projected, fading into the camera probe.
         if (localProbe >= 0 && localProbe < (int)LocalInfo.x) {
@@ -736,8 +747,14 @@ float4 main(PSInput input) : SV_Target0 {
 
     if (FogParams.z > 0.5 && FogParams.z < 1.5) {
         float dist = length(CameraPos.xyz - input.worldPos);
-        float t = exp(-FogColor.w * max(dist - FogParams.x, 0.0));
-        result = result * t + FogColor.rgb * (1.0 - t);
+        if (SkyLight.y > 0.5) {
+            float3 dir = (input.worldPos - CameraPos.xyz) / max(dist, 1e-4);
+            float left = hazeLeft(CameraPos.xyz, dir, dist);
+            result = result * left + SKY_HAZE(dir) * (1.0 - left);
+        } else {
+            float t = exp(-FogColor.w * max(dist - FogParams.x, 0.0));
+            result = result * t + FogColor.rgb * (1.0 - t);
+        }
     }
 
     if (dbg == 1) result = s.albedo;

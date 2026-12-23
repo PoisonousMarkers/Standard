@@ -88,13 +88,13 @@ TerrainRenderer::TerrainRenderer(Renderer& renderer) : m_renderer(renderer), m_d
         m_heightFormat = SDL_GPU_TEXTUREFORMAT_R32_FLOAT;
 
     SDL_GPUShader* vs = device.loadShader({"terrain", SDL_GPU_SHADERSTAGE_VERTEX, 1, 1, 0, 0});
-    SDL_GPUShader* litFS = device.loadShader({"terrain", SDL_GPU_SHADERSTAGE_FRAGMENT, 13, 3, 0, 0});
+    SDL_GPUShader* litFS = device.loadShader({"terrain", SDL_GPU_SHADERSTAGE_FRAGMENT, 14, 3, 0, 0});
     SDL_GPUShader* prepassFS = device.loadShader({"terrain_prepass", SDL_GPU_SHADERSTAGE_FRAGMENT, 5, 3, 0, 0});
-    SDL_GPUShader* probeFS = device.loadShader({"terrain_probe", SDL_GPU_SHADERSTAGE_FRAGMENT, 8, 3, 0, 0});
+    SDL_GPUShader* probeFS = device.loadShader({"terrain_probe", SDL_GPU_SHADERSTAGE_FRAGMENT, 9, 3, 0, 0});
     SDL_GPUShader* shadowFS = device.loadShader({"shadow", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1, 0, 0});
     SDL_GPUShader* sunFS = device.loadShader({"sun_shadow", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0, 0, 0});
     SDL_GPUShader* grassVS = device.loadShader({"foliage", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 1, 0});
-    SDL_GPUShader* grassFS = device.loadShader({"foliage", SDL_GPU_SHADERSTAGE_FRAGMENT, 13, 2, 0, 0});
+    SDL_GPUShader* grassFS = device.loadShader({"foliage", SDL_GPU_SHADERSTAGE_FRAGMENT, 14, 2, 0, 0});
     SDL_GPUShader* grassPrepassFS = device.loadShader({"foliage_prepass", SDL_GPU_SHADERSTAGE_FRAGMENT, 5, 0, 0, 0});
     SDL_GPUShader* all[] = {vs, litFS, prepassFS, probeFS, shadowFS, sunFS, grassVS, grassFS, grassPrepassFS};
     const bool ok = std::all_of(std::begin(all), std::end(all), [](SDL_GPUShader* s) { return s != nullptr; });

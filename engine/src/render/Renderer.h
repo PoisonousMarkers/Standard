@@ -231,6 +231,16 @@ struct Environment {
     vec2 cloudOffset{0.0f};                  // metres it has drifted besides: for games that move it by their own clock
     float cloudHorizon = 14.0f;              // how low the haze at the horizon stays: 4 half the sky .. 30 a thin band
     float cloudShadows = 0.0f;               // share of the sunlight that thick cloud keeps from the ground
+    float cloudBreak = 0.0f;                 // > 0: far out the layer opens and light comes in under it, up to about this many degrees
+    float cloudBreakOpen = 0.8f;             // how open it is there: 0 as overhead .. 1 hardly a cloud left
+    // Light from the sky as it is (clouds, sun side, horizon) instead of `ambient` and the probe's: 0 .. 1.
+    // For outdoors; what is wet or smooth then mirrors the sky wherever it stands.
+    float skyLight = 0.0f;
+    // Fog has the colour of the sky behind it instead of fogColor, so that nothing far ends in a step against
+    // the sky. fogColor and fogSunColor are then the horizon itself, away from the sun and towards it.
+    bool fogOfSky = false;
+    vec3 fogSunColor{0.0f};                  // sRGB; black: the same all round
+    float fogSunNarrow = 3.0f;               // 1 half the horizon .. 8 only round the sun
 
     // Wet weather, on every mesh and terrain, on top of what each Material has itself. Rough things
     // (concrete, sand, cloth) get darker, smooth ones only glossier. Meshes that move hold no puddles.
@@ -719,6 +729,7 @@ private:
     void passDecals(SDL_GPUCommandBuffer* cmd); // on the traced scene
     void passProbe(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
     void passSkyMap(SDL_GPUCommandBuffer* cmd);
+    void createCloudNoise();
     // Baked lighting (RendererBake.cpp).
     void renderProbeFace(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque, SDL_GPUTexture* cube,
                          SDL_GPUTexture* depth, int face, const vec3& position, u32 size);
@@ -795,6 +806,7 @@ private:
     SDL_GPUGraphicsPipeline* m_sunShadowPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_skyPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_skyMapPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_skyLightPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_probeFilterPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_taaPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_cameraFxPipeline = nullptr;
@@ -876,9 +888,13 @@ private:
     Target m_probe;                  // cube, mip i = GGX roughness i / (mips - 1)
     Target m_probeDepth;
     // The sky alone in all directions, clouds as they are now, for what mirrors it anywhere on the map (the
-    // probe stands in one place): shaders/skymap.hlsli. Drawn again every few frames. Without a sky: one black texel.
-    static constexpr u32 kSkyMapSize = 256, kSkyMapMips = 7, kSkyMapEvery = 4;
-    Target m_skyMap;
+    // probe stands in one place): shaders/skymap.hlsli. The next one is drawn a share each frame while this one is
+    // read, and what is seen moves on with the clouds in between. Without a sky: one black texel.
+    static constexpr u32 kSkyMapShares = 16, kSkyLightSize = 8, kCloudNoiseSize = 64;
+    Target m_skyMap, m_skyMapNext, m_skyLight;
+    Target m_cloudNoise;             // CloudNoise.h
+    u32 m_skyMapShare = 0;           // of the next one
+    std::vector<u8> m_skyMapFrame, m_skyMapNextFrame; // the frame's constants when each was begun
     u32 m_probeRes = 0, m_probeMips = 0;
     int m_probeFace = 0;             // next face to capture
     bool m_probeReady = false;       // m_probe holds a complete capture

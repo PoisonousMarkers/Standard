@@ -1,6 +1,6 @@
-// A drifting layer of cloud: a flat sheet of noise high over the ground, seen in the sky
-// (atmosphere.hlsli) and as soft shadows on the sunlight (cloudShadow). Both read the same
-// field, so the shadow on the ground belongs to the cloud above it. All of it is off while
+// A drifting layer of cloud high over the ground, seen in the sky (atmosphere.hlsli) and as soft
+// shadows on the sunlight (cloudShadow). Both start from the same field, so the shadow on the ground
+// belongs to the cloud above it. All of it is off while
 // CloudParams.x is 0. Include frame.hlsli first.
 #ifndef SD_CLOUDS_HLSLI
 #define SD_CLOUDS_HLSLI
@@ -54,55 +54,133 @@ float cloudShadow(float3 P) {
     return 1.0 - CloudParams.w * cloudThickness(cloudFbm(cloudPoint(xz), 2, 0.0));
 }
 
-// Lays the clouds over the sky in a direction above the horizon. sunLight: as skyWithoutSun.
-// 13 noise samples. viewT: what the sun's disk is dimmed by.
-float3 cloudsOver(float3 sky, float3 dir, float3 sunDir, float3 sunLight, inout float3 viewT) {
-    float mu = dot(dir, sunDir);
-    // Far away the layer and the ground both end in the same haze: what the fog looks like there.
-    float3 haze = CloudColor.rgb;
-    if (FogParams.z > 0.5) {
-        const float g = FogParams2.x;
-        float phase = (1.0 - g * g) / (4.0 * PI * pow(max(1.0 + g * g - 2.0 * g * mu, 1e-4), 1.5));
-        haze = FogColor.rgb + (FogParams.z > 1.5 ? SunColor.rgb * (phase * SunColor.w * FogParams2.w) : float3(0.0, 0.0, 0.0));
+// --- The layer as it is seen ---------------------------------------------------------------------
+// Marched through as a volume (skymap.frag.hlsl, a few texels a frame), so that its underside hangs in
+// lumps, near ones hide far ones, and the light finds the thin places.
+
+static const float kCloudDeep = 620.0;       // m from its base to the top of the thickest cloud
+static const float kCloudBend = 1.6e-6;      // 1 / m: how the layer curves down to the horizon
+static const float kCloudLump = 1900.0;      // m, one repeat of the volume noise (four lumps across)
+static const float kCloudFine = 460.0;       // m, one repeat of the small billows
+#ifndef CLOUD_STEPS
+#define CLOUD_STEPS 44
+#endif
+
+// r: big lumps, g: billows, b: fine billows, all about a half. lod: in texels of the texture, doubling.
+#ifdef CLOUD_NOISE
+float3 cloudVolume(float3 q, float lod) { return CloudNoise.SampleLevel(CloudNoiseSampler, q, max(lod, 0.0)).rgb; }
+static const float kCloudTexels = 64.0;      // Renderer::kCloudNoiseSize
+#else
+float3 cloudVolume(float3 q, float lod) {    // ray tracing: no texture there, and a small map
+    float n = valueNoise(q * 4.0) * 0.65 + valueNoise(q * 9.1 + 5.3) * 0.35;
+    return float3(n, valueNoise(q * 8.0 + 1.7), 0.5);
+}
+static const float kCloudTexels = 64.0;
+#endif
+
+// How closed the layer is over a point: below 0 a gap, 1 thick. Towards the horizon it can end, so that
+// light comes in under it: distance is metres along the ground from the eye.
+float cloudClosed(float2 xz, float distance, float footprint) {
+    float n = cloudFbm(xz * CloudDrift.z, 4, footprint * CloudDrift.z);
+    float closed = (n - lerp(0.70, 0.17, CloudParams.x)) / 0.36;
+    if (SkyLight.z > 0.0) {
+        float ends = kCloudHeight / SkyLight.z;
+        closed -= SkyLight.w * smoothstep(0.45, 1.5, distance / ends);
     }
-    // Under a closing sky the blue overhead and the red of a low sun go: only the light stays.
-    sky = lerp(sky, CloudColor.rgb * (luminance(sky) / max(luminance(CloudColor.rgb), 1e-3)), saturate(CloudParams.x * 1.15));
-    viewT = lerp(viewT, luminance(viewT), saturate(CloudParams.x * 1.15));
-    float up = max(dir.y, 0.0);
-    float distant = exp(-up * CloudDrift.w);
+    return closed;
+}
+
+// Water in the air at a point, 0..1. high: 0 at the layer's base, 1 at the top of the thickest cloud.
+float cloudWater(float3 p, float high, float closed, float lod, bool fine) {
+    float c = saturate(closed);
+    float3 n = cloudVolume(p / kCloudLump, lod);
+    high += (n.g - 0.5) * 0.30;  // the base hangs in lumps
+    float top = 0.30 + 0.70 * c;
+    float body = c * smoothstep(0.0, 0.16, high) * (1.0 - smoothstep(top - 0.30, top, high));
+    float d = saturate((n.r * 1.25 - (1.0 - body)) / max(body, 0.05));
+    if (fine && d > 0.0) {
+        float3 f = cloudVolume(p / kCloudFine + 0.37, lod + 2.0);
+        d = saturate(d - (0.55 * f.g + 0.45 * f.b) * (1.0 - d) * 0.75);
+    }
+    return d;
+}
+
+// The haze that the ground, the layer and everything far away end in: cool, and warm towards the sun.
+float3 hazeBase(float3 dir) {
+    float3 haze = FogColor.rgb;
+    if (FogSun.w > 0.0) {
+        float towards = saturate(dot(normalize(float3(dir.x, 0.0, dir.z) + 1e-5), normalize(float3(SunDirection.x, 0.0, SunDirection.z) + 1e-5)) * 0.5 + 0.5);
+        haze = lerp(haze, FogSun.rgb, pow(towards, FogSun.w));
+    }
+    return haze;
+}
+
+// Lays the clouds over the sky in a direction. sunLight: as skyWithoutSun. viewT: what the sun's disk is dimmed by.
+float3 cloudsOver(float3 sky, float3 dir, float3 sunDir, float3 sunLight, inout float3 viewT) {
+    float3 haze = hazeBase(dir);
     float whole = saturate(CloudParams.x * 4.0);  // the first bit of cover fades it all in
-    if (up <= 0.0) {
+    float up = max(dir.y, 0.0);
+    if (dir.y <= 0.0) {
         viewT *= 1.0 - whole;
         return lerp(sky, haze, whole * (1.0 - smoothstep(0.0, 0.12, -dir.y)));
     }
+    float towards = saturate(dot(dir, sunDir));
+    float air = exp(-up * CloudDrift.w);  // share of what is seen there that is haze
 
-    float t = kCloudHeight / (up + 0.06);  // + a little: the layer curves down to the horizon
-    float2 p = cloudPoint(CameraPos.xz + dir.xz * t);
-    float footprint = t * t / kCloudHeight * 2.0 * RenderSize.w * CloudDrift.z;
-    // Bent by a slow noise first: billows and streaks instead of round blobs.
-    float2 bend = float2(cloudFbm(p * 0.8 + 3.1, 1, footprint), cloudFbm(p * 0.8 + 41.7, 1, footprint)) - 0.5;
-    float2 q = p + bend * 0.8;
-    float thick = cloudThickness(cloudFbm(q, 5, footprint));
-    float2 toSun = sunDir.xz / max(length(sunDir.xz), 1e-3);
-    float before = cloudThickness(cloudFbm(q + toSun * 0.16, 3, footprint));  // the cloud the sunlight has crossed to get here
-    float veil = cloudFbm(p * float2(0.45, 1.1) + 91.3, 3, footprint * 1.1);  // a thin sheet above, in the gaps
+    // The gaps: the sky, milky from thin cloud high above that is drawn out into streaks.
+    float texel = 4.0 * RenderSize.w;  // radians, in the sky map
+    float th = 2.0 * 5200.0 / (up + sqrt(up * up + 4.0 * 5200.0 * kCloudBend));
+    float2 hp = (CameraPos.xz + dir.xz * th + CloudDrift.xy * 1.6) / 5200.0;
+    float veil = cloudFbm(mul(kCloudTurn, hp) * float2(0.55, 1.7) + 91.3, 5, th * texel / 5200.0);
+    veil = smoothstep(0.30, 0.72, veil);
+    float3 milk = CloudColor.rgb * (1.30 + 0.5 * veil) + sunLight * (0.10 + 0.55 * pow(towards, 8.0)) * veil;
+    float3 behind = lerp(sky, milk, saturate(0.25 + 0.65 * veil) * saturate(CloudParams.x * 1.4));
+    float3 open = viewT * lerp(1.0, 0.35, veil * saturate(CloudParams.x * 1.4));
 
-    float depth = CloudParams.y * 7.0;
-    float cover = 1.0 - exp(-thick * depth);
-    float through = exp(-(before * 0.7 + thick * 0.3) * depth * 0.55);
-    // Seen from below: thin cloud glows, thick cloud is dark underneath.
-    float under = lerp(1.0, 0.46, CloudParams.y) + (1.0 - lerp(1.0, 0.46, CloudParams.y)) * exp(-thick * 2.2);
-    float relief = 1.0 + (thick - before) * 0.7;  // sides turned to the sun are a little lighter
-    float towards = saturate(mu);
-    float glow = 0.10 + 0.55 * pow(towards, 6.0) + 2.2 * pow(towards, 60.0);
-    float3 cloud = CloudColor.rgb * under * relief + sunLight * (through * glow);
-    // The bright rim: thin edges in front of the sun.
-    cloud += sunLight * (cover * (1.0 - cover) * 4.0 * pow(towards, 14.0) * 0.8);
-
-    float3 gap = lerp(sky, CloudColor.rgb * 1.25 + sunLight * 0.5 * pow(towards, 8.0), saturate(CloudParams.x * 1.2) * smoothstep(0.2, 0.75, veil));
-    float3 result = lerp(gap, cloud, cover);
-    viewT *= lerp(1.0, exp(-thick * depth * 2.0) * (1.0 - 0.8 * smoothstep(0.2, 0.75, veil) * CloudParams.x), whole);
-    return lerp(sky, lerp(result, haze, distant), whole);
+    // Through the layer.
+    const float r2 = 4.0 * kCloudBend;
+    float t0 = 2.0 * kCloudHeight / (up + sqrt(up * up + r2 * kCloudHeight));
+    float t1 = 2.0 * (kCloudHeight + kCloudDeep) / (up + sqrt(up * up + r2 * (kCloudHeight + kCloudDeep)));
+    float dt = min(t1 - t0, 5200.0) / CLOUD_STEPS;
+    float thick = lerp(0.006, 0.020, CloudParams.y);  // extinction per metre of full cloud
+    float2 drift = CameraPos.xz + CloudDrift.xy;
+    float3 light = 0.0;
+    float through = 1.0;
+    // Droplets throw light forwards: thin cloud glows round the sun, and lights up a little everywhere.
+    float ahead = 0.30 + 0.9 * pow(towards, 5.0) + 3.4 * pow(towards, 40.0);
+    // Steps grow with the distance; a fixed half step in, because nothing averages noise in this map.
+    [loop] for (int i = 0; i < CLOUD_STEPS; ++i) {
+        float t = t0 + dt * (i + 0.5);
+        float high = (dir.y * t + kCloudBend * t * t * (1.0 - dir.y * dir.y) - kCloudHeight) / kCloudDeep;
+        float2 xz = dir.xz * t;
+        float footprint = max(t * texel, dt * 0.35);
+        float closed = cloudClosed(xz + drift, length(xz), footprint);
+        if (closed <= 0.0) continue;
+        float3 p = float3(xz.x + drift.x, high * kCloudDeep * 1.5, xz.y + drift.y);
+        float lod = log2(footprint * kCloudTexels / kCloudLump);
+        float d = cloudWater(p, high, closed, lod, true);
+        if (d <= 0.004) continue;
+        // Optical depth towards the sun: two looks, and what the layer has on average beyond them.
+        float3 q = p + float3(sunDir.x, sunDir.y * 1.5, sunDir.z) * 90.0;
+        float d1 = cloudWater(q, high + sunDir.y * 90.0 / kCloudDeep, closed, lod + 0.7, false);
+        q += float3(sunDir.x, sunDir.y * 1.5, sunDir.z) * 210.0;
+        float d2 = cloudWater(q, high + sunDir.y * 300.0 / kCloudDeep, closed, lod + 1.2, false);
+        float top = 0.30 + 0.70 * saturate(closed);
+        float over = max(top - high, 0.0) * kCloudDeep * saturate(closed) * 0.55;  // metres of cloud straight above
+        float toSun = (d * 40.0 + d1 * 130.0 + d2 * 190.0 + max(over - 200.0, 0.0) * 0.8) * thick;
+        float sunIn = 0.60 * exp(-toSun) + 0.28 * exp(-toSun * 0.30) + 0.12 * exp(-toSun * 0.08);  // light that has bounced gets further
+        float skyIn = 0.22 + 0.78 * exp(-(over * 0.7 + d * 60.0) * thick * 0.42);
+        float3 shade = lerp(float3(0.80, 0.90, 1.16), float3(1.0, 1.0, 1.0), skyIn);  // what is left deep inside is blue
+        float3 s = CloudColor.rgb * skyIn * shade + sunLight * sunIn * ahead;
+        s = lerp(s, haze, 1.0 - exp(-t * 1.2e-5));
+        float pass = exp(-d * thick * dt);
+        light += s * (through * (1.0 - pass));
+        through *= pass;
+        if (through < 0.01) { through = 0.0; break; }
+    }
+    float3 result = light + behind * through;
+    viewT = lerp(viewT, open * through * through, whole);
+    return lerp(sky, lerp(result, haze, air), whole);
 }
 
 #endif

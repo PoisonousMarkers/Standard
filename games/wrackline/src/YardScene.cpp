@@ -89,7 +89,7 @@ constexpr float kUseHold = 0.35f; // placeholder: s that X is held on a gamepad 
 void yardLook(Scene& scene) {
     scene.app().renderer().settings().motionBlur = false;
     scene.camera.nearPlane = 0.1f; // keeps close faces apart further off; the camera stays 0.2 m from walls
-    scene.camera.farPlane = 400.0f;
+    scene.camera.farPlane = 1800.0f;
     Environment& e = scene.environment;
     applySky(skyLook({}), e);
     // One capture of the yard is enough: following the camera would redraw it as you run.

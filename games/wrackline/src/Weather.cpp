@@ -34,37 +34,41 @@ Kind kindOf(WeatherKind k) {
     SkyLook& a = w.calm;
     SkyLook& b = w.rough;
     switch (k) {
-    case WeatherKind::ClearHaze: // thin torn cloud, the most sun
-        a.sun = 3.3f, a.sunSize = 1.6f, a.cover = 0.42f, a.heavy = 0.35f, a.cloudShadow = 0.45f, a.haze = 2.8f;
-        a.cloud = {0.70f, 0.71f, 0.715f}, a.fog = {0.63f, 0.64f, 0.645f}, a.fogDensity = 0.0045f, a.shafts = 0.40f;
-        a.wet = 0.32f, a.puddles = 0.24f, a.exposure = 0.20f;
+    case WeatherKind::Overcast: // dark cloud with weight in it, a cream band under its far edge; it closes with the sea
         b = a;
-        b.sun = 2.7f, b.cover = 0.70f, b.heavy = 0.6f, b.cloud = {0.60f, 0.615f, 0.63f}, b.fog = {0.555f, 0.57f, 0.585f}, b.wet = 0.4f, b.wind = {10.0f, 4.0f};
-        b.exposure = -0.10f;
+        b.sun = 0.9f, b.sunSize = 5.0f, b.cover = 0.97f, b.heavy = 1.0f, b.cloud = {0.44f, 0.475f, 0.54f}, b.fog = {0.41f, 0.455f, 0.52f}, b.fogSun = {0.74f, 0.69f, 0.60f};
+        b.opens = 5.5f, b.open = 0.8f, b.fogDensity = 0.0015f, b.fogNarrow = 4.0f, b.cloudShadow = 0.5f;
+        b.wet = 0.6f, b.puddles = 0.45f, b.wind = {11.0f, 4.0f}, b.exposure = -0.15f, b.contrast = 1.16f;
         break;
-    case WeatherKind::Overcast:
+    case WeatherKind::ClearHaze: // thin torn cloud, the most sun, blue between; gold when the sea is back
+        a.sun = 3.3f, a.sunSize = 1.4f, a.sunColor = {1.0f, 0.93f, 0.82f}, a.cover = 0.47f, a.heavy = 0.35f, a.cloudShadow = 0.6f, a.haze = 1.8f;
+        a.cloud = {0.74f, 0.765f, 0.80f}, a.fog = {0.63f, 0.70f, 0.77f}, a.fogSun = {0.93f, 0.87f, 0.75f}, a.fogDensity = 0.0008f, a.shafts = 0.35f;
+        a.opens = 16.0f, a.open = 0.45f, a.horizon = 11.0f, a.wet = 0.32f, a.puddles = 0.24f, a.exposure = 0.05f;
         b = a;
-        b.sun = 1.9f, b.sunSize = 5.0f, b.cover = 0.95f, b.heavy = 0.85f, b.cloud = {0.555f, 0.57f, 0.585f}, b.fog = {0.50f, 0.515f, 0.53f}, b.fogDensity = 0.0055f;
-        b.ambient = {0.33f, 0.37f, 0.42f}, b.wet = 0.6f, b.puddles = 0.45f, b.wind = {11.0f, 4.0f}, b.exposure = -0.15f, b.contrast = 1.16f;
+        b.sun = 2.6f, b.sunColor = {1.0f, 0.84f, 0.64f}, b.cover = 0.62f, b.heavy = 0.6f, b.cloud = {0.62f, 0.625f, 0.66f}, b.fog = {0.55f, 0.59f, 0.65f}, b.fogSun = {0.95f, 0.78f, 0.55f};
+        b.fogDensity = 0.0010f, b.wet = 0.4f, b.wind = {10.0f, 4.0f}, b.exposure = -0.10f;
         break;
-    case WeatherKind::Drizzle:
-        a.sun = 1.8f, a.sunSize = 5.0f, a.cover = 0.92f, a.heavy = 0.7f, a.cloud = {0.60f, 0.62f, 0.635f}, a.fog = {0.555f, 0.57f, 0.58f}, a.fogDensity = 0.0060f, a.fogTop = 0.02f;
-        a.rain = 0.22f, a.wet = 0.62f, a.puddles = 0.45f, a.exposure = 0.15f;
+    case WeatherKind::Drizzle: // low, soft and green-grey, hardly a horizon
+        a.sun = 0.8f, a.sunSize = 6.0f, a.sunColor = {1.0f, 0.98f, 0.94f}, a.cover = 0.94f, a.heavy = 0.6f, a.cloud = {0.555f, 0.585f, 0.605f}, a.fog = {0.52f, 0.555f, 0.575f}, a.fogSun = {0.635f, 0.65f, 0.635f};
+        a.opens = 4.0f, a.open = 0.35f, a.horizon = 7.0f, a.fogDensity = 0.0030f, a.fogTop = 0.012f, a.rain = 0.22f, a.wet = 0.62f, a.puddles = 0.45f, a.exposure = 0.0f, a.saturation = 0.92f;
         b = a;
-        b.sun = 1.2f, b.sunSize = 7.0f, b.cover = 1.0f, b.heavy = 0.9f, b.cloud = {0.49f, 0.505f, 0.515f}, b.fog = {0.455f, 0.47f, 0.48f}, b.fogDensity = 0.0085f;
-        b.rain = 0.65f, b.wet = 0.74f, b.puddles = 0.55f, b.ambient = {0.33f, 0.37f, 0.42f}, b.wind = {12.0f, 4.0f}, b.exposure = -0.25f, b.contrast = 1.18f;
+        b.sun = 0.5f, b.cover = 1.0f, b.heavy = 0.85f, b.cloud = {0.43f, 0.46f, 0.485f}, b.fog = {0.40f, 0.43f, 0.455f}, b.fogSun = {0.49f, 0.505f, 0.50f}, b.fogDensity = 0.0048f;
+        b.rain = 0.65f, b.wet = 0.74f, b.puddles = 0.55f, b.wind = {12.0f, 4.0f}, b.exposure = -0.25f, b.contrast = 1.16f;
         break;
-    case WeatherKind::Squall: // fair until the sea turns, then the worst there is
-        a.sun = 2.9f, a.sunSize = 2.2f, a.cover = 0.62f, a.heavy = 0.6f, a.cloudShadow = 0.5f, a.wet = 0.42f, a.puddles = 0.30f, a.wind = {9.0f, 5.0f};
+    case WeatherKind::Squall: // fair until the sea turns, then the worst there is: near black, with a last cold line of light under it
+        a.sun = 2.6f, a.sunSize = 2.2f, a.cover = 0.60f, a.heavy = 0.9f, a.cloudShadow = 0.7f, a.cloud = {0.61f, 0.64f, 0.70f}, a.opens = 11.0f, a.wet = 0.42f, a.puddles = 0.30f, a.wind = {9.0f, 5.0f};
         b = a;
-        b.sun = 1.0f, b.sunSize = 7.0f, b.cover = 1.0f, b.heavy = 1.0f, b.cloud = {0.425f, 0.44f, 0.455f}, b.fog = {0.40f, 0.415f, 0.425f}, b.fogDensity = 0.0100f, b.fogTop = 0.02f, b.fogWisps = 0.3f;
-        b.rain = 1.0f, b.wet = kMostWet, b.puddles = 0.6f, b.ambient = {0.31f, 0.35f, 0.40f}, b.wind = {18.0f, 9.0f}, b.shafts = 0.1f, b.exposure = -0.50f, b.contrast = 1.20f;
+        b.sun = 0.45f, b.sunSize = 7.0f, b.cover = 1.0f, b.heavy = 1.0f, b.cloud = {0.30f, 0.335f, 0.385f}, b.fog = {0.27f, 0.305f, 0.35f}, b.fogSun = {0.52f, 0.535f, 0.52f}, b.fogNarrow = 5.0f;
+        b.opens = 4.0f, b.open = 0.9f, b.fogDensity = 0.0048f, b.fogTop = 0.01f, b.fogWisps = 0.3f;
+        b.rain = 1.0f, b.wet = kMostWet, b.puddles = 0.6f, b.wind = {18.0f, 9.0f}, b.shafts = 0.1f, b.exposure = -0.50f, b.contrast = 1.20f;
         break;
-    case WeatherKind::SeaMist:
-        a.sun = 2.3f, a.sunSize = 6.0f, a.cover = 0.75f, a.heavy = 0.35f, a.cloudShadow = 0.2f, a.cloud = {0.67f, 0.68f, 0.685f}, a.fog = {0.62f, 0.63f, 0.635f};
-        a.fogDensity = 0.0100f, a.fogFrom = 26.0f, a.fogTop = 0.06f, a.fogWisps = 0.4f, a.shafts = 0.5f, a.wet = 0.5f, a.puddles = 0.32f, a.wind = {3.0f, 1.0f}, a.exposure = 0.15f;
+    case WeatherKind::SeaMist: // the sun a pale coin, things come out of white one by one
+        a.sun = 1.7f, a.sunSize = 6.0f, a.cover = 0.62f, a.heavy = 0.35f, a.cloudShadow = 0.2f, a.cloud = {0.68f, 0.70f, 0.72f}, a.fog = {0.62f, 0.655f, 0.685f}, a.fogSun = {0.83f, 0.81f, 0.76f};
+        a.opens = 10.0f, a.open = 0.5f, a.horizon = 3.2f, a.fogDensity = 0.0085f, a.fogFrom = 26.0f, a.fogTop = 0.045f, a.fogWisps = 0.4f, a.shafts = 0.5f;
+        a.wet = 0.5f, a.puddles = 0.32f, a.wind = {3.0f, 1.0f}, a.exposure = 0.05f, a.saturation = 0.92f;
         b = a;
-        b.sun = 1.6f, b.cloud = {0.57f, 0.585f, 0.60f}, b.fog = {0.53f, 0.545f, 0.56f}, b.fogDensity = 0.0135f, b.fogTop = 0.04f, b.wet = 0.6f, b.puddles = 0.4f, b.exposure = -0.15f, b.contrast = 1.16f;
+        b.sun = 1.1f, b.cloud = {0.55f, 0.575f, 0.60f}, b.fog = {0.50f, 0.535f, 0.565f}, b.fogSun = {0.68f, 0.665f, 0.62f}, b.fogDensity = 0.0115f, b.fogTop = 0.03f;
+        b.wet = 0.6f, b.puddles = 0.4f, b.exposure = -0.15f, b.contrast = 1.14f;
         break;
     }
     return w;
@@ -77,9 +81,9 @@ SkyLook mix(const SkyLook& a, const SkyLook& b, float t) {
     const auto of = [&](auto SkyLook::* f) { r.*f = glm::mix(a.*f, b.*f, t); };
     for (const auto f : {&SkyLook::sunHeight, &SkyLook::sunSide, &SkyLook::sun, &SkyLook::sunSize, &SkyLook::cover, &SkyLook::heavy, &SkyLook::cloudShadow, &SkyLook::bounce,
                          &SkyLook::haze, &SkyLook::fogDensity, &SkyLook::fogFrom, &SkyLook::fogTop, &SkyLook::fogWisps, &SkyLook::shafts, &SkyLook::rain, &SkyLook::wet,
-                         &SkyLook::puddles, &SkyLook::wetLine, &SkyLook::wetLineStrength, &SkyLook::exposure, &SkyLook::contrast, &SkyLook::saturation})
+                         &SkyLook::puddles, &SkyLook::wetLine, &SkyLook::wetLineStrength, &SkyLook::exposure, &SkyLook::contrast, &SkyLook::saturation, &SkyLook::fogNarrow, &SkyLook::opens, &SkyLook::open, &SkyLook::horizon})
         of(f);
-    for (const auto f : {&SkyLook::sunColor, &SkyLook::cloud, &SkyLook::ambient, &SkyLook::fog}) of(f);
+    for (const auto f : {&SkyLook::sunColor, &SkyLook::cloud, &SkyLook::ambient, &SkyLook::fog, &SkyLook::fogSun}) of(f);
     of(&SkyLook::wind);
     return r;
 }
@@ -182,19 +186,25 @@ void applySky(const SkyLook& s, Environment& e) {
     e.reflectionIntensity = 1.0f;
     e.skyHaze = s.haze;
     e.skyIntensity = 1.0f;
-    e.groundColor = vec3(0.30f, 0.28f, 0.25f);
+    e.groundColor = vec3(0.34f, 0.31f, 0.28f);
     e.cloudCover = s.cover;
     e.cloudDensity = s.heavy;
     e.cloudColor = s.cloud;
-    e.cloudScale = 620.0f;
-    e.cloudHorizon = 11.0f;
+    e.cloudScale = 1300.0f;
+    e.cloudHorizon = s.horizon;
+    e.cloudBreak = s.opens;
+    e.cloudBreakOpen = s.open;
+    e.skyLight = 1.0f;
+    e.fogOfSky = true;
+    e.fogSunColor = s.fogSun;
+    e.fogSunNarrow = s.fogNarrow;
     e.cloudShadows = s.cloudShadow;
     e.cloudWind = s.wind;
     e.cloudOffset = vec2(0.0f);
     e.fog = true;
     e.fogColor = s.fog;
     e.fogStart = s.fogFrom;
-    e.fogEnd = 420.0f;
+    e.fogEnd = 1800.0f;
     e.fogDensity = s.fogDensity;
     e.fogHeight = 3.0f;
     e.fogHeightFalloff = s.fogTop;
