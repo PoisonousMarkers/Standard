@@ -1260,7 +1260,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         aimed.at += aimed.turn * (0.20f * closer);
         Frame f = Frame::mix(aimed, low, loose * math::saturate(1.0f - std::max({b.climb, b.swim, b.down})) * (1.0f - b.sprint));
         // Sliding: low against the front, along the leg that is ahead.
-        if (b.slide > 0.0f) f = Frame::mix(f, {chest.point(vec3(0.19f, -0.25f, -0.10f) * mirror), lookTurn * turned({0.10f, -0.10f + 0.5f * rattle, -0.25f})}, loose * b.slide);
+        if (b.slide > 0.0f) f = Frame::mix(f, {chest.point(vec3(0.19f, -0.25f, -0.10f) * mirror), lookTurn * turned({0.10f, -0.10f + 0.025f * shaken, -0.25f})}, loose * b.slide);
         if (fresh) {
             const vec3 s = gunShift, r = gunTurn;
             // Brought in to the chest to be worked on. It is never quite still there.
