@@ -157,22 +157,19 @@ ArmPose solveArm(const ArmAsk& a, ArmKept& kept, float dt) {
     std::array<float, kWays> costs;
     float least = 1e9f;
     // Of what is solid, only what this arm can come to.
-    std::vector<std::vector<uint8_t>> about(a.solid ? a.solid->size() : 0);
-    for (size_t n = 0; n < about.size(); ++n) {
-        const Obstacle& o = (*a.solid)[n];
-        if (!o.solid || !o.solid->shape()) continue;
-        if (o.counts.empty()) about[n].assign(o.solid->shape()->names.size(), 1);
-        else about[n] = o.counts;
-        o.solid->near((a.shoulder + wrist) * 0.5f, 0.36f, about[n]);
-        if (std::find(about[n].begin(), about[n].end(), 1) == about[n].end()) about[n].clear();
-    }
+    std::vector<std::pair<const Obstacle*, Solid::Bones>> about;
+    if (a.solid)
+        for (const Obstacle& o : *a.solid) {
+            if (!o.solid || !o.solid->shape()) continue;
+            Solid::Bones near;
+            o.solid->among((a.shoulder + wrist) * 0.5f, 0.36f, o.counts, near);
+            if (!near.empty()) about.push_back({&o, std::move(near)});
+        }
     const auto deep = [&](const vec3& at, float thick) { // metres
         float most = 0.0f;
-        for (size_t n = 0; n < about.size(); ++n) {
-            if (about[n].empty()) continue;
-            const Obstacle& o = (*a.solid)[n];
-            const float within = thick + o.room + 0.006f;
-            most = std::max(most, within - o.solid->touch(at, within, about[n]).distance);
+        for (const auto& [o, near] : about) {
+            const float within = thick + o->room + 0.006f;
+            most = std::max(most, within - o->solid->distance(at, within, near));
         }
         return most;
     };

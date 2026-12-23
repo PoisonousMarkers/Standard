@@ -249,51 +249,91 @@ std::shared_ptr<const FigureShapes> FigureShapes::load(const std::function<std::
 void Solid::set(std::shared_ptr<const Shape> shape) {
     m_shape = std::move(shape);
     const size_t n = m_shape ? m_shape->names.size() : 0;
-    m_to.assign(n, mat4(1.0f)), m_from.assign(n, mat4(1.0f)), m_there.assign(n, 0);
+    m_to.assign(n, mat4(1.0f)), m_from.assign(n, mat4(1.0f)), m_ball.assign(n, vec4(0.0f, 0.0f, 0.0f, -1.0f)), m_there.assign(n, 0);
+}
+
+void Solid::placed(size_t i) {
+    const AABB& box = m_shape->about[i];
+    m_there[i] = 1;
+    m_ball[i] = box.min.x > box.max.x ? vec4(0.0f, 0.0f, 0.0f, -1.0f) : vec4(vec3(m_to[i] * vec4((box.min + box.max) * 0.5f, 1.0f)), 0.5f * glm::length(box.max - box.min));
 }
 
 void Solid::put(int bone, const mat4& world) {
     const size_t i = static_cast<size_t>(bone);
     m_to[i] = world * m_shape->unposed[i];
     m_from[i] = glm::inverse(m_to[i]);
-    m_there[i] = 1;
+    placed(i);
 }
 
 void Solid::moveAll(const mat4& world) {
     const mat4 back = glm::inverse(world);
-    for (size_t i = 0; i < m_to.size(); ++i) m_to[i] = world, m_from[i] = back, m_there[i] = 1;
+    for (size_t i = 0; i < m_to.size(); ++i) m_to[i] = world, m_from[i] = back, placed(i);
 }
 
 void Solid::leave(int bone) { m_there[static_cast<size_t>(bone)] = 0; }
 
 void Solid::rest() {
     for (size_t i = 0; i < m_to.size(); ++i)
-        if (const int up = m_shape->parents[i]; !m_there[i] && up >= 0 && m_there[static_cast<size_t>(up)]) m_to[i] = m_to[static_cast<size_t>(up)], m_from[i] = m_from[static_cast<size_t>(up)], m_there[i] = 1;
+        if (const int up = m_shape->parents[i]; !m_there[i] && up >= 0 && m_there[static_cast<size_t>(up)]) m_to[i] = m_to[static_cast<size_t>(up)], m_from[i] = m_from[static_cast<size_t>(up)], placed(i);
 }
 
-void Solid::near(const vec3& at, float radius, std::vector<uint8_t>& counts) const {
+void Solid::among(const vec3& at, float radius, const std::vector<uint8_t>& counts, Bones& found) const {
+    found.clear();
     for (size_t i = 0; i < m_to.size(); ++i) {
-        if (!counts[i]) continue;
+        const vec4& ball = m_ball[i];
+        if (ball.w < 0.0f || !m_there[i] || (!counts.empty() && !counts[i])) continue;
+        const vec3 to = at - vec3(ball);
+        if (glm::dot(to, to) > (radius + ball.w) * (radius + ball.w)) continue;
         const AABB& box = m_shape->about[i];
         const vec3 p = vec3(m_from[i] * vec4(at, 1.0f)), off = p - glm::clamp(p, box.min, box.max);
-        counts[i] = m_there[i] && box.min.x <= box.max.x && glm::dot(off, off) <= radius * radius;
+        if (glm::dot(off, off) <= radius * radius) found.push_back(static_cast<uint8_t>(i));
     }
 }
 
-Solid::Touch Solid::touch(const vec3& at, float near, const std::vector<uint8_t>& counts) const {
+Solid::Touch Solid::touch(const vec3& at, float near, const Bones& bones) const {
+    std::vector<mat4> ways;
+    for (const uint8_t i : bones) ways.push_back(m_from[i]);
+    return touch(at, ways, near, bones);
+}
+
+Solid::Touch Solid::touch(const vec3& at, const std::vector<mat4>& ways, float near, const Bones& bones) const {
     Touch best;
     best.distance = near;
-    for (size_t i = 0; i < m_to.size(); ++i) {
-        if (!m_there[i] || (!counts.empty() && !counts[i])) continue;
+    vec3 where(0.0f);
+    for (size_t n = 0; n < bones.size(); ++n) {
+        const uint8_t i = bones[n];
         const AABB& box = m_shape->about[i];
-        const vec3 p = vec3(m_from[i] * vec4(at, 1.0f));
-        if (glm::any(glm::lessThan(p, box.min)) || glm::any(glm::greaterThan(p, box.max))) continue;
+        const mat4& way = ways[n];
+        const vec3 p = vec3(way[0]) * at.x + vec3(way[1]) * at.y + vec3(way[2]) * at.z + vec3(way[3]);
+        if (p.x < box.min.x || p.y < box.min.y || p.z < box.min.z || p.x > box.max.x || p.y > box.max.y || p.z > box.max.z) continue;
         const float d = m_shape->distance(p);
         if (d >= best.distance || m_shape->bone(p) != static_cast<int>(i)) continue;
-        best.distance = d, best.bone = static_cast<int>(i);
-        best.out = mat3(m_to[i]) * m_shape->outward(p);
+        best.distance = d, best.bone = i, where = p;
     }
+    if (best.bone != Shape::kNoBone) best.out = mat3(m_to[static_cast<size_t>(best.bone)]) * m_shape->outward(where);
     return best;
+}
+
+float Solid::distance(const vec3& at, float near, const Bones& bones) const {
+    for (const uint8_t i : bones) {
+        const vec3 to = at - vec3(m_ball[i]);
+        if (glm::dot(to, to) > (near + m_ball[i].w) * (near + m_ball[i].w)) continue;
+        const vec3 p = vec3(m_from[i] * vec4(at, 1.0f));
+        if (const float d = m_shape->distance(p); d < near && m_shape->bone(p) == static_cast<int>(i)) near = d;
+    }
+    return near;
+}
+
+bool Solid::close(const vec3& at, float near, const Bones& bones) const {
+    for (const uint8_t i : bones)
+        if (const vec3 p = vec3(m_from[i] * vec4(at, 1.0f)); m_shape->distance(p) < near && m_shape->bone(p) == static_cast<int>(i)) return true;
+    return false;
+}
+
+Solid::Touch Solid::touch(const vec3& at, float near) const {
+    Bones all;
+    among(at, 0.0f, {}, all);
+    return touch(at, near, all);
 }
 
 mat4 yielded(const mat4& frame, const vec3& about, const Yield& y) {
@@ -315,26 +355,43 @@ float yield(Solid& thing, const std::vector<uint8_t>& counts, const mat4& frame,
         lumps.push_back({vec3(to * vec4(c.centre, 1.0f)), &c, to});
     }
     constexpr float kLever = 0.25f; // metres: a turn counts as much as moving this far from what it turns about
+    constexpr float kSpare = 0.03f; // metres it may go before what is near each clump is looked for again
+    struct Pair { size_t lump; const Obstacle* with; Solid::Bones bones; };
+    std::vector<Pair> pairs;
+    std::vector<mat4> ways; // from the file of `thing` to that of what is in its way, by bone
+    Yield looked;
     float worst = 0.0f;
-    std::vector<uint8_t> near;
     for (int round = 0; round <= rounds; ++round) {
         const mat4 now = yielded(frame, about, kept);
         const mat3 back = glm::transpose(mat3(now));
+        if (round == 0 || glm::length(kept.move - looked.move) + 0.8f * glm::length(kept.turn - looked.turn) > kSpare) {
+            pairs.clear(), looked = kept;
+            Solid::Bones found;
+            for (size_t l = 0; l < lumps.size(); ++l) {
+                const vec3 centre = vec3(now * vec4(lumps[l].centre, 1.0f));
+                for (const Obstacle& o : obstacles) {
+                    if (!o.solid || !o.solid->shape()) continue;
+                    o.solid->among(centre, lumps[l].of->radius + kSpare, o.counts, found);
+                    if (!found.empty()) pairs.push_back({l, &o, found});
+                }
+            }
+        }
         float m[6][7]{}, all = 0.0f;
         worst = 0.0f;
-        for (const Lump& l : lumps) {
+        for (const Pair& pair : pairs) {
+            const Lump& l = lumps[pair.lump];
             const vec3 centre = vec3(now * vec4(l.centre, 1.0f));
-            for (const Obstacle& o : obstacles) {
-                if (!o.solid || !o.solid->shape()) continue;
-                if (o.counts.empty()) near.assign(o.solid->shape()->names.size(), 1);
-                else near = o.counts;
-                o.solid->near(centre, l.of->radius, near);
-                if (std::find(near.begin(), near.end(), 1) == near.end()) continue;
-                if (o.solid->touch(centre, l.of->radius + 0.011f, near).bone == Shape::kNoBone) continue;
+            {
+                const Obstacle& o = *pair.with;
+                const Solid::Bones& near = pair.bones;
+                if (!o.solid->close(centre, l.of->radius + 0.011f, near)) continue;
+                ways.clear();
+                const mat4 there = now * l.to;
+                for (const uint8_t b : near) ways.push_back(o.solid->from(b) * there);
                 for (size_t i = l.of->from; i < l.of->to; ++i) {
-                    const vec3 local = vec3(l.to * vec4(shape.few[i], 1.0f));
-                    const Solid::Touch t = o.solid->touch(vec3(now * vec4(local, 1.0f)), o.room, near);
+                    const Solid::Touch t = o.solid->touch(shape.few[i], ways, o.room, near);
                     if (t.bone == Shape::kNoBone) continue;
+                    const vec3 local = vec3(l.to * vec4(shape.few[i], 1.0f));
                     const float need = o.room - t.distance;
                     worst = std::max(worst, need);
                     const vec3 n = back * t.out, spin = glm::cross(local - about - kept.move, n) / kLever;
@@ -345,7 +402,7 @@ float yield(Solid& thing, const std::vector<uint8_t>& counts, const mat4& frame,
                 }
             }
         }
-        if (worst <= 0.0f || round == rounds) break;
+        if (worst <= 0.0005f || round == rounds) break;
         float x[6]{};
         for (int a = 0; a < 6; ++a) {
             const float free = std::max((a < 3 ? willing.move[a] : willing.turn[a - 3]), 1e-4f);

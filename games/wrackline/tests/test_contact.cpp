@@ -62,14 +62,26 @@ TEST_CASE("contact table" * doctest::skip()) {
 }
 
 TEST_CASE("contact cost" * doctest::skip()) {
-    for (const char* n : {"wracker", "pack", "vest_75", "halyard", "donkey", "windlass", "bodkin"}) {
-        const auto a = std::chrono::steady_clock::now();
-        const ModelData d = modelFile(n);
-        const auto b = std::chrono::steady_clock::now();
-        const auto s = Shape::of(d, std::string(n).size() == 7 && n[0] == 'w' && n[1] == 'r' ? 0.01f : 0.008f);
-        const auto c = std::chrono::steady_clock::now();
-        const auto ms = [](auto x) { return static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(x).count()); };
-        std::printf("%s read %d ms, shape %d ms, %d points\n", n, ms(b - a), ms(c - b), static_cast<int>(s->skin.size()));
+    for (const bool shapes : {false, true}) {
+        Touching f;
+        if (!shapes) f.art.shapes = nullptr;
+        for (const char* what : {"jog", "aim", "roll", "swap"})
+            for (const Doing& d : doings())
+                if (std::string(d.name) == what) {
+                    double most = 0.0, sum = 0.0;
+                    int n = 0;
+                    auto last = std::chrono::steady_clock::now();
+                    f.run(kOpen, kEast, 60.0f, d.to, [&](float t) {
+                        if (t < 0.001f) f.give({kHalyard, kScupper, kBodkin}, kHalyard);
+                        const auto now = std::chrono::steady_clock::now();
+                        const double ms = std::chrono::duration<double, std::milli>(now - last).count();
+                        last = now;
+                        if (t > 0.2f) most = std::max(most, ms), sum += ms, ++n;
+                        d.play(f, t);
+                    });
+                    f.in = {};
+                    std::printf("%s %s: %.2f ms a picture, most %.2f\n", shapes ? "solid" : "before", what, sum / n, most);
+                }
     }
 }
 

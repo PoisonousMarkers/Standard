@@ -73,6 +73,7 @@ public:
     void rest(); // bones that were never put go with their parents
     vec3 world(const Shape::Point& p) const { return vec3(m_to[static_cast<size_t>(p.bone)] * vec4(p.at, 1.0f)); }
     const mat4& of(int bone) const { return m_to[static_cast<size_t>(bone)]; } // from the file's space at rest to the world
+    const mat4& from(int bone) const { return m_from[static_cast<size_t>(bone)]; } // and back
     bool there(int bone) const { return m_there[static_cast<size_t>(bone)] != 0; }
 
     struct Touch {
@@ -80,16 +81,23 @@ public:
         vec3 out{0.0f, 1.0f, 0.0f};
         int bone = Shape::kNoBone;
     };
-    // The nearest skin within `near`, of the bones that `counts` says yes to (by index; empty: all).
-    Touch touch(const vec3& at, float near, const std::vector<uint8_t>& counts = {}) const;
-
-    // Those bones that come within `radius` of a place, for many questions about it: `counts` for touch().
-    void near(const vec3& at, float radius, std::vector<uint8_t>& counts) const;
+    // Those of its bones that come within `radius` of a place, for many questions about it.
+    // `counts`: only of these (by index, 1 for yes; empty: all).
+    using Bones = std::vector<uint8_t>;
+    void among(const vec3& at, float radius, const std::vector<uint8_t>& counts, Bones& found) const;
+    // The nearest skin within `near`, of those bones, or of all.
+    Touch touch(const vec3& at, float near, const Bones& bones) const;
+    Touch touch(const vec3& at, const std::vector<mat4>& ways, float near, const Bones& bones) const; // `ways`: from the space of `at` to that of the file, by those bones
+    Touch touch(const vec3& at, float near) const;
+    float distance(const vec3& at, float near, const Bones& bones) const; // only how far, `near` at most
+    bool close(const vec3& at, float near, const Bones& bones) const; // is there any skin so near
 
 private:
     std::shared_ptr<const Shape> m_shape;
     std::vector<mat4> m_to, m_from; // between the file's space at rest and the world
+    std::vector<vec4> m_ball; // round what goes with each bone, in the world
     std::vector<uint8_t> m_there;
+    void placed(size_t bone);
 };
 
 // What something stiff must stay out of.

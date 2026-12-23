@@ -410,6 +410,7 @@ struct PlayerModel::Impl {
     std::array<Frame, kWeaponCount> gunMeant{};   // where its file's origin was meant to be in the last picture, seen from the chest
     std::array<Yield, 2> holsterYields{};
     Yield headYields;
+    float aheadFound = 0.0f;                      // as it was found in the last picture
     Spring comesAhead;                            // metres a gun that is up stands further ahead than its line begins, for its butt to be before the shoulder
     std::array<Yield, 2> shoulderYields{};
     std::array<std::vector<uint8_t>, 2> shoulderBones{};
@@ -1746,10 +1747,19 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                             return yield(s, withoutMagazine(g), there, about, behind, willing, none, 0) <= 0.0f;
                         };
                         constexpr float kMost = 0.24f;
-                        while (ahead < kMost && !free1(ahead)) ahead += 0.03f;
+                        // From where it was found last: it changes little from one picture to the next.
+                        float step = starting ? 0.03f : 0.006f;
+                        ahead = starting ? 0.0f : b.aheadFound;
+                        if (free1(ahead)) {
+                            while (ahead > 0.0f && free1(std::max(ahead - step, 0.0f))) ahead = std::max(ahead - step, 0.0f), step *= 2.0f;
+                        } else {
+                            do ahead += step, step *= 2.0f;
+                            while (ahead < kMost && !free1(ahead));
+                            step *= 0.5f;
+                        }
                         if (ahead > 0.0f && ahead < kMost)
-                            for (float step = 0.015f; step > 0.0015f; step *= 0.5f) ahead += free1(ahead - step) ? -step : 0.0f;
-                        ahead = std::min(ahead, kMost);
+                            for (step *= 0.5f; step > 0.0015f; step *= 0.5f) ahead -= ahead > step && free1(ahead - step) ? step : 0.0f;
+                        b.aheadFound = ahead = std::min(ahead, kMost);
                     }
                     if (starting) b.comesAhead.put(ahead);
                     ahead = b.comesAhead.to(ahead, 32.0f, 1.0f, dt) * line;
@@ -1777,7 +1787,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                     const mat4 on = glm::translate(mat4(1.0f), chest.at + chest.turn * there.at) * glm::mat4_cast(chest.turn * there.turn);
                     s.moveAll(on);
                     gives.move = fromThere * gives.move, gives.turn = fromThere * gives.turn;
-                    yield(s, parts, on, about, in, willing, gives, step == steps ? 5 : 3);
+                    yield(s, parts, on, about, in, willing, gives, step == steps ? 3 : 2);
                     if (step == steps) f = b.gunFrom(g, yielded(on, about, gives));
                     gives.move = there.turn * gives.move, gives.turn = there.turn * gives.turn;
                 }
@@ -1791,13 +1801,13 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         if (inHand[0].solid == &b.gunSolid[hand0]) {
             b.headYields.ease(9.0f, dt);
             const mat4 head = matrixOf(j[kHeadJ]);
-            yield(b.flesh, b.bonesOfLimbs({Impl::Skull}), head, vec3(0.0f, -0.05f, 0.02f), inHand, {vec3(0.25f), vec3(0.6f), 0.05f, 0.45f}, b.headYields);
+            yield(b.flesh, b.bonesOfLimbs({Impl::Skull}), head, vec3(0.0f, -0.05f, 0.02f), inHand, {vec3(0.25f), vec3(0.6f), 0.05f, 0.45f}, b.headYields, 2);
             j[kHeadJ].at = vec3(yielded(head, vec3(0.0f, -0.05f, 0.02f), b.headYields)[3]), j[kHeadJ].turn = glm::normalize(glm::quat_cast(mat3(yielded(head, vec3(0.0f, -0.05f, 0.02f), b.headYields))));
             const mat4 trunk = matrixOf(chest);
             for (const size_t s : {size_t(0), size_t(1)}) {
                 Yield& gives = b.shoulderYields[s];
                 gives.ease(9.0f, dt);
-                yield(b.flesh, b.shoulderBones[s], trunk, vec3(0.0f), inHand, {vec3(1.0f), vec3(0.0f), 0.065f, 0.0f}, gives);
+                yield(b.flesh, b.shoulderBones[s], trunk, vec3(0.0f), inHand, {vec3(1.0f), vec3(0.0f), 0.065f, 0.0f}, gives, 2);
             }
         }
         // The arms go round all of it.
