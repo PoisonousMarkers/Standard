@@ -569,7 +569,7 @@ void Sounds::use(SoundBank& bank) {
     m->past = bank.group("rail_past");
 }
 
-bool Sounds::recorded(Fx type, int value) const { return m && m->recorded.count({type, math::clamp(value, 0, kMostValues - 1)}) > 0; }
+bool Sounds::recorded(Fx type, int value) const { return m && m->recorded.count({type, std::clamp(value, 0, kMostValues - 1)}) > 0; }
 
 size_t Sounds::count() const {
     if (!m) return 0;
@@ -586,7 +586,7 @@ size_t Sounds::count() const {
 const SoundGroup& Sounds::sounds(Fx type, int value) const {
     static const SoundGroup none;
     if (!m) return none;
-    if (const auto it = m->recorded.find({type, math::clamp(value, 0, kMostValues - 1)}); it != m->recorded.end()) return it->second;
+    if (const auto it = m->recorded.find({type, std::clamp(value, 0, kMostValues - 1)}); it != m->recorded.end()) return it->second;
     const size_t gun = static_cast<size_t>(math::clamp(value, 0, static_cast<int>(kWeaponCount) - 1));
     if (type == Fx::MuzzleFlash) return m->shots[gun];
     if (type >= Fx::ReloadHands && type <= Fx::BoltHome) return m->reloads[static_cast<size_t>(type) - static_cast<size_t>(Fx::ReloadHands)][gun];
@@ -596,7 +596,7 @@ const SoundGroup& Sounds::sounds(Fx type, int value) const {
 std::vector<Sounds::Heard> Sounds::heard(Fx type, int value, float metres) const {
     const SoundGroup& near = sounds(type, value);
     if (near.empty()) return {};
-    const auto it = m->distant.find({type, math::clamp(value, 0, kMostValues - 1)});
+    const auto it = m->distant.find({type, std::clamp(value, 0, kMostValues - 1)});
     if (it == m->distant.end()) return {{&near}};
     std::vector<Heard> out;
     constexpr float kLeast = 0.08f; // softer than this under the other one is not worth a voice
