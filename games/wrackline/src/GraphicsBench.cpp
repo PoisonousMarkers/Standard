@@ -4,6 +4,8 @@
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 #include <numeric>
 
 namespace wl {
@@ -124,7 +126,11 @@ public:
             result().frameMs = m_times.average();
             result().lowMs = m_times.low();
             result().stats = r.stats();
-            r.setGpuTiming(true); // from here on the frames themselves are a little slower
+            r.setGpuTiming(timesPasses()); // from here on the frames themselves are a little slower
+        }
+        if (at >= plain && software()) {
+            if (!timesPasses()) return next();
+            SDL_WaitForGPUIdle(m_app->gpu().handle());
         }
         if (at > plain + settle) {
             const GpuFrameTiming& gpu = r.gpuFrameTiming();
@@ -174,53 +180,79 @@ private:
         m_frame = 0;
         const Job before = m_jobs[m_job];
         if (++m_job == m_jobs.size()) return finish(false);
+        write(true); // as far as it is: a driver that gives up later takes nothing away
         const Job& now = m_jobs[m_job];
         const bool same = before.feature && now.feature && before.moment == now.moment;
         if (same) return;
+        if (fullUp()) {
+            SD_WARN("bench-graphics: the processor's Vulkan has no room for another scene. Measure one --quality at a time here.");
+            return finish(true);
+        }
         m_app->setSimulationPaused(false);
         m_app->setScene(sceneOf(now));
         m_waiting = true;
     }
 
-    void finish(bool stopped) {
-        m_done = true;
-        if (stopped && !m_results.empty() && result().frameMs <= 0.0f) m_results.pop_back();
-        else if (stopped && !m_results.empty()) result().gpuMs = 0.0f, result().passes.clear(); // half measured
+    std::string gpuText(const char* key) const { return SDL_GetStringProperty(SDL_GetGPUDeviceProperties(m_app->gpu().handle()), key, ""); }
+    bool software() const {
+        const std::string gpu = gpuText(SDL_PROP_GPU_DEVICE_NAME_STRING);
+        return gpu.find("llvmpipe") != std::string::npos || gpu.find("SwiftShader") != std::string::npos || gpu.find("Basic Render") != std::string::npos;
+    }
+
+    // SDL keeps every descriptor set a submission ever needed. That is nothing to a graphics card, but the processor's
+    // Vulkan maps each into memory, Linux allows a program 65530 of those, and beyond that it crashes. So there only
+    // the single features, which come last, are timed by pass (each pass is a submission of its own then) ...
+    bool timesPasses() const { return m_jobs[m_job].feature || !software(); }
+    // ... and it ends in time: another scene takes up to ten thousand.
+    bool fullUp() const {
+        if (!software()) return false;
+        std::ifstream maps("/proc/self/maps"); // not there on other systems
+        return std::count(std::istreambuf_iterator<char>(maps), std::istreambuf_iterator<char>(), '\n') > 54000;
+    }
+
+    // The table and the JSON of what there is so far.
+    bool write(bool stopped) {
         BenchMachine m;
-        const SDL_PropertiesID props = SDL_GetGPUDeviceProperties(m_app->gpu().handle());
-        const auto text = [&](const char* key) { return std::string(SDL_GetStringProperty(props, key, "")); };
-        m.gpu = text(SDL_PROP_GPU_DEVICE_NAME_STRING);
-        m.driver = text(SDL_PROP_GPU_DEVICE_DRIVER_NAME_STRING);
+        m.gpu = gpuText(SDL_PROP_GPU_DEVICE_NAME_STRING);
+        m.driver = gpuText(SDL_PROP_GPU_DEVICE_DRIVER_NAME_STRING);
         for (const char* key : {SDL_PROP_GPU_DEVICE_DRIVER_VERSION_STRING, SDL_PROP_GPU_DEVICE_DRIVER_INFO_STRING})
-            if (const std::string more = text(key); !more.empty()) m.driver += (m.driver.empty() ? "" : ", ") + more;
+            if (const std::string more = gpuText(key); !more.empty()) m.driver += (m.driver.empty() ? "" : ", ") + more;
         m.backend = m_app->gpu().backendName();
         m.system = std::string(SDL_GetPlatform()) + line(", %d GB of memory", SDL_GetSystemRAM() / 1024);
         m.cores = SDL_GetNumLogicalCPUCores();
         m.width = m_app->renderer().frameSize().x;
         m.height = m_app->renderer().frameSize().y;
         m.frames = m_options.frames;
-        m.software = m.gpu.find("llvmpipe") != std::string::npos || m.gpu.find("SwiftShader") != std::string::npos || m.gpu.find("Basic Render") != std::string::npos;
+        m.software = software();
         m.stopped = stopped;
 
-        std::string file = m_options.file;
-        const auto beside = [](const std::string& name) {
-            const size_t dot = name.find_last_of('.'), slash = name.find_last_of("/\\");
-            return (dot == std::string::npos || (slash != std::string::npos && dot < slash) ? name : name.substr(0, dot)) + ".json";
+        m_table = benchTable(m, m_results);
+        const std::string json = benchJson(m, m_results).dump(2) + "\n";
+        const auto save = [&](const std::string& to) {
+            return SDL_SaveFile(to.c_str(), m_table.data(), m_table.size()) && SDL_SaveFile(beside(to).c_str(), json.data(), json.size());
         };
-        const std::string table = benchTable(m, m_results), json = benchJson(m, m_results).dump(2) + "\n";
-        const auto write = [&](const std::string& to) {
-            return SDL_SaveFile(to.c_str(), table.data(), table.size()) && SDL_SaveFile(beside(to).c_str(), json.data(), json.size());
-        };
-        bool ok = write(file);
-        if (!ok) // a folder nobody may write to
-            if (char* pref = SDL_GetPrefPath(m_app->config().orgName.c_str(), m_app->config().appName.c_str())) {
-                file = std::string(pref) + "wrackline-bench.txt";
-                SDL_free(pref);
-                ok = write(file);
-            }
-        SD_INFO("\n{}", table);
-        if (ok) SD_INFO("bench-graphics: written to {} and {}", file, beside(file));
-        else SD_ERROR("bench-graphics: {} can't be written: {}", file, SDL_GetError());
+        if (save(m_options.file)) return true;
+        char* pref = SDL_GetPrefPath(m_app->config().orgName.c_str(), m_app->config().appName.c_str()); // that was a folder nobody may write to
+        if (!pref) return false;
+        const std::string instead = std::string(pref) + "wrackline-bench.txt";
+        SDL_free(pref);
+        if (!save(instead)) return false;
+        m_options.file = instead;
+        return true;
+    }
+    static std::string beside(const std::string& name) {
+        const size_t dot = name.find_last_of('.'), slash = name.find_last_of("/\\");
+        return (dot == std::string::npos || (slash != std::string::npos && dot < slash) ? name : name.substr(0, dot)) + ".json";
+    }
+
+    void finish(bool stopped) {
+        m_done = true;
+        if (stopped && !m_results.empty() && result().frameMs <= 0.0f) m_results.pop_back();
+        else if (stopped && m_frame > 0 && !m_results.empty()) result().gpuMs = 0.0f, result().passes.clear(); // half measured
+        const bool ok = write(stopped);
+        SD_INFO("\n{}", m_table);
+        if (ok) SD_INFO("bench-graphics: written to {} and {}", m_options.file, beside(m_options.file));
+        else SD_ERROR("bench-graphics: {} can't be written: {}", m_options.file, SDL_GetError());
         m_app->quit(ok ? 0 : 1);
     }
 
@@ -228,6 +260,7 @@ private:
     std::vector<Job> m_jobs;
     std::vector<BenchResult> m_results;
     FrameTimes m_times;
+    std::string m_table;
     Application* m_app = nullptr;
     size_t m_job = 0;
     int m_frame = 0, m_gpuFrames = 0;
@@ -250,9 +283,9 @@ float FrameTimes::low() const {
 std::string benchTable(const BenchMachine& m, const std::vector<BenchResult>& results) {
     std::string t = "WRACKLINE, what a frame costs\n\n";
     t += "Graphics card  " + (m.gpu.empty() ? "unknown" : m.gpu) + "\nDriver         " + m.driver + "\nThrough        " + m.backend + "\nMachine        " + m.system + line(", %d threads", m.cores) + "\n";
-    t += line("Window         %d x %d, no vsync, %d frames each\n", m.width, m.height, m.frames);
+    t += line("Window         %d x %d, no vsync, %d frame%s each\n", m.width, m.height, m.frames, m.frames == 1 ? "" : "s");
     if (m.software) t += "\nNO GRAPHICS CARD: the processor drew this. Only how the numbers compare means anything.\n";
-    if (m.stopped) t += "\nStopped before its end.\n";
+    if (m.stopped) t += m.software ? "\nStopped before its end. Without a graphics card, measure one --quality at a time.\n" : "\nStopped before its end.\n";
     t += "\nms: thousandths of a second; 16.7 is 60 frames a second. \"1% low\": the slowest hundredth of the frames.\n"
          "\"Card\": the graphics card alone. Where it is far below the frame, the processor or the screen sets the pace.\n";
 
@@ -283,7 +316,7 @@ std::string benchTable(const BenchMachine& m, const std::vector<BenchResult>& re
         t += line("  %-40s%9s%9s%9s%9s%8s%8s%8s%11s%10s\n", "", "frame ms", "1% low", "a second", "card ms", "draws", "shadow", "probe", "triangles", "particles");
         for (size_t i = 0; i < rows.size(); ++i) {
             const BenchResult& r = *rows[i];
-            t += line("  %-40s%9.2f%9.2f%9.0f%9.2f%8u%8u%8u%11u%10u\n", (line("(%d) ", static_cast<int>(i) + 1) + r.moment).c_str(), wide(r.frameMs), wide(r.lowMs), wide(perSecond(r.frameMs)), wide(r.gpuMs), r.stats.drawCalls,
+            t += line("  %-40s%9.2f%9.2f%9.0f%9s%8u%8u%8u%11u%10u\n", (line("(%d) ", static_cast<int>(i) + 1) + r.moment).c_str(), wide(r.frameMs), wide(r.lowMs), wide(perSecond(r.frameMs)), r.gpuMs > 0.0f ? line("%.2f", wide(r.gpuMs)).c_str() : "-", r.stats.drawCalls,
                       r.stats.shadowDraws, r.stats.probeDraws, r.stats.triangles, r.stats.particles);
         }
         passes(rows);
@@ -297,6 +330,14 @@ std::string benchTable(const BenchMachine& m, const std::vector<BenchResult>& re
             t += line("  %-30s%9s%9s%9s%12s%12s\n", "", "frame ms", "1% low", "card ms", "frame +/-", "card +/-");
         }
         t += line("  %-30s%9.2f%9.2f%9.2f%+12.2f%+12.2f\n", r.feature.c_str(), wide(r.frameMs), wide(r.lowMs), wide(r.gpuMs), wide(r.frameMs - as->frameMs), wide(r.gpuMs - as->gpuMs));
+    }
+    if (m.software) { // the moments above have none there
+        std::vector<const BenchResult*> rows;
+        std::string names;
+        for (const BenchResult& r : results)
+            if (!r.feature.empty() && (rows.empty() || rows.back()->moment != r.moment)) rows.push_back(&r), names += line("\n  (%d) ", static_cast<int>(rows.size())) + r.moment;
+        if (!rows.empty()) t += "\n" + names + "\n";
+        passes(rows);
     }
     return t;
 }

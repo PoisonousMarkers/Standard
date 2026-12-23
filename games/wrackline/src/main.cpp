@@ -2,7 +2,7 @@
 //
 //   wrackline                   the menu, then the yard
 //   --area N                    straight into an area: 0 course, 1 water, 2 firing lane, 3 Drover pen, 4 arena, 5 Bulwark ground, 6 the models side by side, 7 the Locker's lane
-//   --shot N                    a staged moment for screenshots, 1..23 (with --frames / --capture), 0 = the menu
+//   --shot N                    a staged moment for screenshots, 1..24 (with --frames / --capture), 0 = the menu
 //   --pass-02                   the robot models before Stage 03 (assets/models instead of assets/models/stage-03)
 //   --gadgets                   decoy bell, fog pot, limpet charge, things to break, and the rules for what machines hear
 //   --grey-player               boxes instead of the player's model
@@ -24,6 +24,7 @@
 //   --home-shot N               a staged moment of that for screenshots, 1..11
 //   --quality Q                 low, medium, high or ultra for this start, whatever is in the settings; for screenshots too
 //   --scale N                   with it: the picture's size, 0.5 to 1
+//   --focus-blur                with it: the focus blur down the sight, which is off otherwise
 //   --screen NAME               a screen effect held for a picture: hit, low, down, under, wet or blast (with --shot or --raid-shot)
 //   --graphics-page             opens the graphics page: --shot 0 in the main menu, --shot N in the pause menu, --raid-shot 9 in a raid's
 //   --bench-graphics [file]     what a frame costs here, to a table and a JSON (GraphicsBench.h), at --quality or at all four;
@@ -99,6 +100,7 @@ int main(int argc, char** argv) {
     wl::BenchOptions benchHow;
     bool sized = false;
     float scale = 0.0f;
+    bool focusBlur = false;
     bool scripted = false; // nobody there to close a message box
     sd::AppConfig cfg;
     cfg.window.title = "WRACKLINE movement and shooting test";
@@ -155,6 +157,7 @@ int main(int argc, char** argv) {
             opt.graphics = wl::withQuality({}, *q);
             benchHow.qualities = {*q};
         } else if (!std::strcmp(a, "--scale") && more) scale = std::clamp(static_cast<float>(std::atof(argv[++i])), 0.5f, 1.0f);
+        else if (!std::strcmp(a, "--focus-blur")) focusBlur = true;
         else if (!std::strcmp(a, "--screen") && more) opt.screen = argv[++i];
         else if (!std::strcmp(a, "--graphics-page")) opt.graphicsPage = true;
         else if (!std::strcmp(a, "--bench-graphics")) {
@@ -168,9 +171,10 @@ int main(int argc, char** argv) {
             cfg.window.height = std::atoi(argv[++i]);
         }
     }
-    if (scale > 0.0f) {
+    if (scale > 0.0f || focusBlur) {
         if (!opt.graphics) opt.graphics.emplace();
-        opt.graphics->renderScale = scale;
+        if (scale > 0.0f) opt.graphics->renderScale = scale;
+        opt.graphics->focusBlur = focusBlur;
     }
     if (bench) {
         benchHow.warmUp = std::min(benchHow.warmUp, benchHow.frames * 2); // a short run is short

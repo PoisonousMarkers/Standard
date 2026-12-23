@@ -26,7 +26,7 @@ constexpr float kDownFollows = 2.4f, kDownColour = 0.95f, kDownContrast = 0.10f,
 
 // --- Under water ---
 // The engine's water_under pass tints, veils and sways what is in the water already. This is only what the eye does.
-constexpr float kUnderFollows = 9.0f, kUnderColour = 0.25f, kUnderDark = 0.35f, kUnderBloom = 0.22f, kUnderShade = 0.35f, kUnderSways = 0.35f;
+constexpr float kUnderFollows = 9.0f, kUnderColour = 0.75f, kUnderGreen = 0.35f, kUnderWarm = 0.12f, kUnderDark = 0.8f, kUnderBloom = 0.22f, kUnderShade = 0.35f, kUnderSways = 0.35f;
 constexpr float kWetTime = 1.9f;                    // that the drops need to run off after coming up
 
 // --- A blast ---
@@ -67,7 +67,7 @@ struct ScreenFx::Impl {
     bool changed = false;
 
     template <typename F> static void each(F&& f) { // every field this class writes
-        f(&PostProcess::exposure), f(&PostProcess::contrast), f(&PostProcess::saturation), f(&PostProcess::sharpen);
+        f(&PostProcess::exposure), f(&PostProcess::contrast), f(&PostProcess::saturation), f(&PostProcess::tint), f(&PostProcess::temperature), f(&PostProcess::sharpen);
         f(&PostProcess::bloomIntensity), f(&PostProcess::bloomRadius), f(&PostProcess::lensDirt), f(&PostProcess::lensHalo), f(&PostProcess::filmGrain);
         f(&PostProcess::focusBlur), f(&PostProcess::focusNearOnly), f(&PostProcess::focusDistance), f(&PostProcess::aperture), f(&PostProcess::autoFocus);
         f(&PostProcess::edgeShade), f(&PostProcess::edgeShadeFrom), f(&PostProcess::lensWater), f(&PostProcess::lensWobble);
@@ -173,6 +173,8 @@ void ScreenFx::apply(PostProcess& p, const quat& look, const ScreenState& given,
 
         p.saturation *= (1.0f - kLowColour * i.low) * (1.0f - kDownColour * i.down) * (1.0f - kUnderColour * i.under);
         p.contrast *= (1.0f + kHitContrast * struck + kBlastContrast * shaken) * (1.0f - kDownContrast * i.down);
+        p.tint -= kUnderGreen * i.under; // silt, whatever colour the water is from above
+        p.temperature += kUnderWarm * i.under;
         p.exposure -= kDownDark * i.down + kUnderDark * i.under;
         p.bloomIntensity = math::lerp(p.bloomIntensity, kUnderBloom, i.under); // light in water is a glow, not a point
         p.sharpen *= 1.0f - i.under;

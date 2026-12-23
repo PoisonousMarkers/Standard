@@ -286,15 +286,15 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
     if (!mainMenu) {
         UiNode& foot = rightColumn->add<UiNode>();
         foot.row().setGap(10.0f).setMargin(UiEdges(0.0f, 14.0f, 0.0f, 0.0f));
-        SignButton& graphics = button(foot, "Graphics", "settings");
-        graphics.setWidth(fill());
+        SignButton& graphics = button(foot, "Graphics", "settings", false, "", 20.0f);
+        graphics.setWidth(fill(1.1f));
         graphics.onClick([self] { self->turn(!self->graphics->visible()); });
         m->toGraphics = &graphics;
-        UiButton& back = button(foot, "Main menu", "menu");
-        back.setWidth(fill());
+        UiButton& back = button(foot, "Main menu", "menu", false, "", 20.0f);
+        back.setWidth(fill(1.2f));
         back.onClick([self, run] { run(self->actions.toMenu); });
-        UiButton& quit = button(foot, "Quit", "quit");
-        quit.setWidth(fill());
+        UiButton& quit = button(foot, "Quit", "quit", false, "", 20.0f);
+        quit.setWidth(fill(0.75f));
         quit.onClick([self, run] { run(self->actions.quit); });
     }
 

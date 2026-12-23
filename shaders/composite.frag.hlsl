@@ -84,12 +84,12 @@ float2 dropsBend(float2 uv) {
         q.x += 0.25 * sin(q.y * 0.9 + layer * 2.0);                     // not in straight lines
         const float2 cell = floor(q);
         const float2 r = float2(hash12(cell + 17.0 * layer), hash12(cell.yx + 41.3 + 9.0 * layer));
-        const float radius = 0.14 + 0.24 * r.x;
-        float2 d = frac(q) - 0.5 - (r - 0.5) * 0.3;
-        d.y *= 0.72;                                                     // longer than wide
-        const float inside = 1.0 - smoothstep(radius * 0.7, radius, length(d));
-        const float there = step(1.0 - 0.75 * amount, hash12(cell * 1.7 + 5.0));
-        bend -= d * inside * there * (layer == 0 ? 0.16 : 0.09);         // like a small lens, upside down
+        const float radius = 0.16 + 0.26 * r.x * r.x;
+        float2 d = frac(q) - 0.5 - (r - 0.5) * 0.2;
+        d.y *= d.y < 0.0 ? 0.45 : 0.9;                                   // round below, with a tail above
+        const float body = saturate(1.0 - dot(d, d) / (radius * radius)); // thick in the middle, no edge to see
+        const float there = step(1.0 - 0.55 * amount, hash12(cell * 1.7 + 5.0));
+        bend -= d * body * body * there * (layer == 0 ? 0.20 : 0.11);     // like a small lens, upside down
     }
     // The film of water between them.
     bend += float2(sin(p.y * 23.0 + Wet.y * 3.0), cos(p.x * 19.0 - Wet.y * 2.3)) * 0.0035 * amount * Wet.x;

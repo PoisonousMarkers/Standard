@@ -52,7 +52,6 @@ UiNode& graphicsPage(UiNode& parent, const GraphicsActions& actions) {
     for (int i = 0; i < kQualities; ++i) {
         UiButton& b = four.add<UiButton>(qualityName(static_cast<Quality>(i)));
         b.setId(std::string("graphics/") + qualityName(static_cast<Quality>(i)));
-        b.focusRing = false;
         b.setPadding(UiEdges(4.0f, 7.0f)).setWidth(fill());
         page->qualities[static_cast<size_t>(i)] = &b;
         b.onClick([page, i] {
@@ -86,9 +85,9 @@ UiNode& graphicsPage(UiNode& parent, const GraphicsActions& actions) {
     const auto toggle = [&](const char* name, const char* about, bool GraphicsSettings::*field) {
         UiToggle& t = parent.add<UiToggle>(name, page->g.*field);
         t.setId(std::string("graphics/") + name);
-        t.setWidth(percent(100));
+        t.setWidth(percent(100)).setPadding(UiEdges(0.0f, 2.0f, 10.0f, 2.0f)); // in line with the names above
         t.style.fontSize = kText;
-        for (UiVisual* v : {&t.style.normal, &t.style.hover, &t.style.pressed, &t.style.focused}) v->text = kSoft, v->accent = kCream;
+        for (UiVisual* v : {&t.style.normal, &t.style.hover, &t.style.pressed, &t.style.focused}) v->text = kSoft, v->accent = kCream, v->border = kTrack;
         t.style.hover.text = t.style.focused.text = kCream;
         t.setTooltip(about);
         t.onChange([page, field](float v) {

@@ -769,6 +769,7 @@ void YardScene::stage() {
         {{-36.0f, 0, -13.0f}, west, 0.0f, 0, false, false, {0, 0}, false},       // 21 inside the fog
         {{20.0f, 0, -19.2f}, west + 0.1f, 0.0f, 0, false, false, {0, 0}, false}, // 22 a cable to cut
         {{-30, 0, -66}, west, 0.0f, 0, false, true, {0, 0}, false},             // 23 the Locker down its lane, woken by a shot
+        {{47.0f, 0, 19}, east, 0.55f, 0, false, false, {0, 0}, false},          // 24 in the tank, looking up from under the water
     };
     const Stage& s = stages[std::clamp(m_options.shot, 1, static_cast<int>(std::size(stages))) - 1];
     play(m_sim->yard().areaAt(s.at));
