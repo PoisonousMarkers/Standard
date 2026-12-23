@@ -568,7 +568,7 @@
     {"piece": "loot_case", "at": [42.0, 0.0, 10.6], "yaw": 90, "tier": 1, "label": "any"}
   ],
   "things": [
-    {"item": "pulse_emitter", "count": 1, "at": [12.6, -0.9, 42.4]},
+    {"item": "pulse_emitter", "count": 1, "at": [12.6, -0.31, 42.4]},
     {"item": "workshop_drawing", "count": 1, "at": [-53.0, 0.0, 11.2]},
     {"item": "capacitor_bank", "count": 1, "at": [26.0, -0.9, 34.0]},
     {"item": "bodkin_round", "count": 24, "at": [-14.0, -0.9, -15.0]},
