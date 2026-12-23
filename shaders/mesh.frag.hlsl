@@ -504,6 +504,12 @@ float3 probeColor(int i) {
 #include "ssr.hlsli"
 #endif
 
+#ifdef TERRAIN
+static const float kSelfBias = 0.999;  // open ground: nothing is made up beyond the edge of the picture (ssr.hlsli)
+#else
+static const float kSelfBias = 1.0;
+#endif
+
 // Contact shadows: march a short way towards the light through the depth buffer; a hit
 // means something small between the surface and the light that the shadow map missed.
 float contactShadow(float3 P, float3 N, float3 L, float noise) {
@@ -612,7 +618,7 @@ float4 main(PSInput input) : SV_Target0 {
             float atten = lightFalloff(dist, light.positionRadius.w, Ambient.w) * spotFactor(light, l);
             if (atten <= 0.0) continue;
             float shadow = sampleShadow(light, input.worldPos, normalize(input.normal), noise, 16);
-            if (shadow > 0.0) shadow *= contactShadow(input.worldPos, normalize(input.normal), l, noise);
+            if (shadow > 0.0 && dist > 0.8) shadow *= contactShadow(input.worldPos, normalize(input.normal), l, noise);
             debugShadow = min(debugShadow, shadow);
             if (shadow <= 0.0) continue;
 
@@ -720,7 +726,7 @@ float4 main(PSInput input) : SV_Target0 {
             float conf;
             // A grain that is not a mirror itself would send each pixel's ray somewhere else, and the picture sparkle.
             float3 traced = normalize(lerp(n, normalize(input.normal) * (input.frontFace ? 1.0 : -1.0), 0.85 * smoothstep(0.06, 0.25, s.roughness)));
-            float3 ssr = traceReflection(input.worldPos, traced, v, s.roughness, noise, 1.0, conf);
+            float3 ssr = traceReflection(input.worldPos, traced, v, s.roughness, noise, kSelfBias, conf);
             reflection = lerp(reflection, ssr, conf);
         }
 #endif

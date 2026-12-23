@@ -179,7 +179,7 @@ void ScreenFx::apply(PostProcess& p, const quat& look, const ScreenState& given,
         p.bloomIntensity = math::lerp(p.bloomIntensity, kUnderBloom, i.under); // light in water is a glow, not a point
         p.sharpen *= 1.0f - i.under;
         p.lensWobble = kUnderSways * i.under;
-        p.lensWater = wet;
+        p.lensWater = 0.6f * wet;
 
         // Dark edges: all round for those that last, from its side for a hit. No side is lost in the other.
         const float beat = 0.5f - 0.5f * std::cos(2.0f * math::kPi * i.pulse);

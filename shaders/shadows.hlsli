@@ -31,7 +31,7 @@ float sampleShadow(Light light, float3 worldPos, float3 normal, float noise, int
 
     if (taps <= 1) {
         float stored = ShadowMaps.SampleLevel(ShadowMapsSampler, float4(dir, slot), 0).r;
-        return ref <= stored ? 1.0 : 0.0;
+        return ref <= stored || stored < 0.32 / radius ? 1.0 : 0.0;
     }
 
     // Poisson disk on the plane perpendicular to the lookup direction, rotated per pixel.
@@ -46,6 +46,7 @@ float sampleShadow(Light light, float3 worldPos, float3 normal, float noise, int
     // Lit at a low angle a wall comes towards the lamp within the disk: every tap is held against the wall where the
     // tap meets it, or the wall would lie in its own shadow (a comb under the ceiling lamps).
     float face = dot(normal, v);
+    float fitting = min(0.32, 0.5 * dist) / radius;  // the lamp's own casing throws no shadow
     [loop] for (int i = 0; i < taps; ++i) {
         float2 o = kPoisson16[i];
         o = float2(o.x * c - o.y * s, o.x * s + o.y * c) * filterRadius;
@@ -53,7 +54,7 @@ float sampleShadow(Light light, float3 worldPos, float3 normal, float noise, int
         float stored = ShadowMaps.SampleLevel(ShadowMapsSampler, float4(sdir, slot), 0).r;
         float onto = dot(normal, sdir);
         float at = face < 0.0 && onto < 0.0 ? min(ref, ref * clamp(face * length(sdir) / (d * onto), 0.5, 1.0)) : ref;
-        lit += at <= stored ? 1.0 : 0.0;
+        lit += at <= stored || stored < fitting ? 1.0 : 0.0;
     }
     return lit / taps;
 }

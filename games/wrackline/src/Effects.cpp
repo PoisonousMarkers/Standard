@@ -101,7 +101,7 @@ ParticleEmitter makeKind(Kind kind) {
         break;
     case kChips: // bits of wall, shell and mud
         versions(e, "fx/fx_chips.png", 2);
-        e.intensity = 1.0f / 0.34f;
+        e.intensity = 1.0f / 0.5f;
         e.shape = EmitterShape::Point;
         e.angle = 50.0f;
         e.lifetime = {0.5f, 1.2f};

@@ -52,13 +52,23 @@ float3 traceReflection(float3 P, float3 N, float3 V, float roughness, float nois
         zBefore = z;
         if (s >= last) break;
     }
-    if (hit < 0.0) return 0.0;
+    // Out at the left or right of the picture: what stands there goes on beyond the edge more often than it gives way
+    // to open sky, and the sky would lie on the ground as a white wedge in the corner.
+    float beside = 1.0;
+    if (hit < 0.0) {
+        if (selfBias < 1.0 || last >= 1.0 || leave.x > leave.y) return 0.0;  // water shows the seam
+        hit = last * 0.998;
+        float z = linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, uv0 + delta * hit, 0).r);
+        beside = saturate(2.0 - z / (0.5 * kReach));
+        if (beside <= 0.0) return 0.0;
+    }
 
     float2 hitUv = uv0 + delta * hit;
     float3 hitWorld = worldFromDepth(hitUv, SceneDepth.SampleLevel(SceneDepthSampler, hitUv, 0).r, InvViewProj);
+    if (beside < 1.0 || hit == last * 0.998) beside *= saturate((hitWorld.y - P.y) * 2.5 - 0.5);  // ground is no wall
     float2 prevUv = projectToUv(hitWorld, PrevViewProj).xy;
-    float2 edge = smoothstep(0.0, 0.05, min(hitUv, 1.0 - hitUv)) * smoothstep(0.0, 0.02, min(prevUv, 1.0 - prevUv));
-    confidence = edge.x * edge.y * sure;
+    float2 edge = float2(1.0, smoothstep(0.0, 0.05, min(hitUv.y, 1.0 - hitUv.y))) * float2(1.0, smoothstep(0.0, 0.02, min(prevUv.y, 1.0 - prevUv.y)));
+    confidence = edge.x * edge.y * sure * beside;
     confidence *= saturate(1.0 - (roughness - 0.25) / 0.35);                   // fade out on rough surfaces
     confidence *= saturate(1.0 + way.w * 3.0);                                 // what faces away from the eye is not in the picture
     confidence *= saturate((1.0 - length(hitWorld - P) / kReach) * 4.0);

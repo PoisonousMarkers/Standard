@@ -41,7 +41,7 @@ float4 main(PSInput input) : SV_Target0 {
         float clouds = valueNoise(CameraPos.xyz * 0.35 + dir * 1.6 + float3(time * 0.05, time * 0.02, 0.0));
         float3 veil = max(Look.tint.rgb, 0.002) * sky * (0.75 + 0.5 * clouds) * (0.35 + 1.5 * pow(0.5 + 0.5 * dir.y, 3.0)) * exp(-clears * (deep * 0.8));
         float3 left = exp(-clears * dist * (0.85 + 0.3 * clouds));
-        return float4(max(scene * left + veil * 3.4 * (1.0 - left), 0.0), 1.0);
+        return float4(max(scene * left + veil * float3(4.2, 4.6, 3.3) * (1.0 - left), 0.0), 1.0);  // weed and silt: olive
     }
 
     float3 tint = max(Look.tint.rgb, 0.002);

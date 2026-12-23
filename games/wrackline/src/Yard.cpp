@@ -235,6 +235,8 @@ void Yard::water() {
         w.depth = 2.0f;
         w.waveHeight = 0.02f;
         w.waveLength = 3.0f;
+        w.look.color = vec3(0.36f, 0.37f, 0.33f); // sea water that has stood here: clearer than outside, never blue
+        w.look.tintDistance = 1.1f;
         m_world->add<WaterVolume>(e, w);
         // Deep silt: darker and glossy.
         const Entity s = m_world->create(Transform{silt.centre() + vec3(0, 0.004f, 0), quat(1, 0, 0, 0),
