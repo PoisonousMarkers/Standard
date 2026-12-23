@@ -236,7 +236,7 @@ TEST_CASE("soundscape: the heart is heard only when you are badly hurt, and noth
     g.sim.start(Area::Course);
     // Which sounds are playing: voices are numbered from 1.
     auto beating = [&] {
-        const Sound* heart = g.scape.bank().first("heart_low").get();
+        const sd::Sound* heart = g.scape.bank().first("heart_low").get();
         for (VoiceId v = 1; v < 200; ++v)
             if (g.audio.voiceInfo(v).sound == heart) return true;
         return false;
