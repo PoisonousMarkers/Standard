@@ -30,6 +30,8 @@ void HomeScene::onEnter() {
     loadTuning(m_tuning);
     useArt(*this);
     applyUiLook(ui(), "fonts");
+    useUiSounds(*this, m_tuning.controls.volume);
+    m_rooms.load();
 
     m_home = std::make_unique<Home>(m_items);
     m_holdings = std::make_unique<HomeHoldings>(*m_home);
@@ -99,6 +101,7 @@ void HomeScene::onEnter() {
 }
 
 void HomeScene::onExit() {
+    m_rooms.stop(app().audio());
     for (const WatchId id : m_watches) app().assetWatcher().unwatch(id);
 }
 
@@ -176,6 +179,7 @@ void HomeScene::update(float dt) {
         m_screen.say("Some of everything, and 500 chits");
     }
     m_screen.update(in, dt);
+    m_rooms.update(app().audio(), m_screen.visible() ? m_screen.page() : "", m_screen.goingOut(), m_tuning.controls.volume, dt);
     m_hadFocus = (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) != 0;
 }
 

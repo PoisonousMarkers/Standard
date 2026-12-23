@@ -56,7 +56,7 @@ void fill(const Folder& f) {
         if (!sounds.empty()) sounds += ",\n";
         sounds += "\"" + name + "\": {\"files\": [\"" + name + ".wav\"], \"farthest\": 80, \"loop\": " + (loop ? "true" : "false") + "}";
     };
-    for (const char* n : {"drover_drive", "lark_fly", "picker_run", "bulwark_drive", "breath_tired", "heart_low", "amb_flats_slack", "music_walk_out"}) add(n, 0.5f, true);
+    for (const char* n : {"drover_drive", "lark_fly", "picker_run", "bulwark_drive", "locker_drive", "breath_tired", "heart_low", "amb_flats_slack", "music_walk_out"}) add(n, 0.5f, true);
     for (const char* n : {"drover_louvre_open", "drover_louvre_shut", "bulwark_vent", "shell_fall", "amb_wind_gust", "flats_creak", "flats_bird", "tail_open", "shot"}) add(n, 0.5f, false);
     for (const char* n : {"radio_open", "radio_close", "radio_lost"}) add(n, 0.2f, false);
     for (const char* n : {"radio_out_1", "radio_out_2", "radio_out_3", "radio_drover", "radio_lark", "radio_bulwark", "radio_hurt", "radio_horn_1300"}) add(n, 1.0f, false);
@@ -189,11 +189,11 @@ TEST_CASE("soundscape: machines are heard while they live, pause with the game a
               return !r->dead() && r->kind() != RobotKind::Board && r->kind() != RobotKind::RackPlate && r->kind() != RobotKind::Dummy;
           })));
     CHECK(living > 0);
-    CHECK(g.audio.ambiencePlaying());
+    CHECK(g.scape.air("amb_flats_slack") > 0.0f);
     CHECK_FALSE(g.audio.musicPlaying()); // never in the field
     g.run(0.5f, Soundscape::Place::Paused);
     CHECK(g.scape.machines() == 0);
-    CHECK(g.audio.ambiencePlaying());
+    CHECK(g.scape.air("amb_flats_slack") > 0.0f);
     CHECK_FALSE(g.audio.musicPlaying());
     g.run(0.2f);
     CHECK(g.scape.machines() == living);
@@ -210,6 +210,48 @@ TEST_CASE("soundscape: machines are heard while they live, pause with the game a
     g.scape.stop(g.audio);
     for (int i = 0; i < 60; ++i) mix(g.audio);
     CHECK(g.audio.activeVoices() == 0);
+}
+
+TEST_CASE("soundscape: one air fades into the other, a loop stays with its place, and one track follows another") {
+    Folder f("air");
+    fill(f);
+    Game g;
+    REQUIRE(g.scape.load(f.path()));
+    g.sim.start(Area::Course);
+    g.run(2.5f);
+    CHECK(g.scape.air("amb_flats_slack") == doctest::Approx(1.0f));
+    CHECK_FALSE(g.audio.ambiencePlaying()); // the engine's one channel is free for others
+    g.scape.setAir({{"heart_low", 1.0f}, {"no_such_air", 1.0f}});
+    g.run(1.0f);
+    CHECK(g.scape.air("amb_flats_slack") == doctest::Approx(0.5f).epsilon(0.03));
+    CHECK(g.scape.air("heart_low") == doctest::Approx(0.5f).epsilon(0.03));
+    g.run(1.2f);
+    CHECK(g.scape.air("amb_flats_slack") == 0.0f);
+    CHECK(g.scape.air("no_such_air") == 0.0f);
+
+    const vec3 at = g.sim.motor().feet() + vec3(5, 0, 0);
+    g.scape.setLoops({{"winch", "drover_drive", at}});
+    g.run(0.2f);
+    const VoiceId v = g.scape.loop("winch");
+    CHECK(g.audio.playing(v));
+    g.scape.setLoops({{"winch", "drover_drive", at + vec3(3, 0, 0)}});
+    g.run(0.1f);
+    CHECK(g.scape.loop("winch") == v);
+    CHECK(g.audio.voiceInfo(v).position.x == doctest::Approx(at.x + 3.0f));
+    g.run(0.5f, Soundscape::Place::Paused);
+    CHECK_FALSE(g.audio.playing(v));
+    g.run(0.1f);
+    CHECK(g.audio.playing(g.scape.loop("winch")));
+    g.scape.setLoops({});
+    g.run(0.5f);
+    CHECK(g.scape.loop("winch") == kNoVoice);
+
+    g.scape.setMusic("music_walk_out");
+    g.run(0.1f);
+    CHECK(g.audio.musicPlaying());
+    g.scape.setMusic("");
+    g.run(2.0f);
+    CHECK_FALSE(g.audio.musicPlaying());
 }
 
 TEST_CASE("soundscape: every shell is heard falling once") {

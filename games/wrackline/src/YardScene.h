@@ -63,6 +63,7 @@ protected: // for scenes that add to this one
     virtual void openMenu(bool mainMenu);
     virtual void closeMenus();
     void takeMouse(); // the game has the devices again, without what was pressed on a page
+    virtual Soundscape::Place soundPlace() const { return m_mainMenu.visible() ? Soundscape::Place::Menu : menuOpen() ? Soundscape::Place::Paused : Soundscape::Place::Playing; }
     virtual bool menuOpen() const { return m_mainMenu.visible() || m_pauseMenu.visible() || benchPauses(); }
     bool benchPauses() const { return m_bench.visible() && m_bench.atBench(); } // away from the bench the game goes on
     void stepped();     // after a step: what happened is shown, what was pressed is used up
