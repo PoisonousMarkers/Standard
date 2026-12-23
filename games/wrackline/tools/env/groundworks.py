@@ -79,15 +79,15 @@ def sheetpile(m, lo, hi, q):
     """A length of old groyne: two rows of folded steel pile with stone between, a walings' bar outside, the top rusted ragged."""
     g = np.random.default_rng(q["seed"]); L, W, H = hi[0], hi[2], hi[1]; p = .62; n = max(2, round(2 * L / p)); us = np.linspace(-L, L, n + 1); low = H < 1; tops = H - np.abs(g.normal(0, .10 if H > 1 else .03, n)); tops[int(g.integers(n))] = H
     if H > 2: tops -= .5 * np.clip((np.arange(n) / n - g.uniform(.5, .9)) * 3, 0, 1) * g.uniform(.2, 1, n)
-    lean = g.uniform(-2.2, 2.2); spin(m, 0, 0, 0, 0, lean, 0); a = K.Pile()
+    lean = g.uniform(-2.2, 2.2); spin(m, 0, 0, 0, 0, lean, 0); a, inn = K.Pile(), K.Pile()
     for sg in (-1, 1):
         pts = []
         for i in range(n): d = W - (.0 if i % 2 else .13); w = us[i + 1] - us[i]; pts.append((us[i] + w * .16, us[i + 1] - w * .16, d, tops[i]))
         for i, (u0, u1, d, t) in enumerate(pts):
-            quad = lambda ua, da, ta, ub, db, tb, n_: (a.add([(ua, -.4, sg * da), (ub, -.4, sg * db), (ub, tb, sg * db), (ua, ta, sg * da)], n_, [(ua / 4, -.1), (ub / 4, -.1), (ub / 4, tb / 4), (ua / 4, ta / 4)]), a.add([(ua, -.4, sg * (da - .04)), (ub, -.4, sg * (db - .04)), (ub, tb, sg * (db - .04)), (ua, ta, sg * (da - .04))], -np.asarray(n_, float), [(ua / 4, 0), (ub / 4, 0), (ub / 4, tb / 4), (ua / 4, ta / 4)]) if H > 1 else None)
+            quad = lambda ua, da, ta, ub, db, tb, n_: (a.add([(ua, -.4, sg * da), (ub, -.4, sg * db), (ub, tb, sg * db), (ua, ta, sg * da)], n_, [(ua / 4, -.1), (ub / 4, -.1), (ub / 4, tb / 4), (ua / 4, ta / 4)]), inn.add([(ua, .2, sg * (da - .04)), (ub, .2, sg * (db - .04)), (ub, tb, sg * (db - .04)), (ua, ta, sg * (da - .04))], -np.asarray(n_, float), [(ua / 4, 0), (ub / 4, 0), (ub / 4, tb / 4), (ua / 4, ta / 4)]) if H > 1 else None)
             quad(u0, d, t, u1, d, t - g.uniform(0, .05), (0, 0, sg)); a.add([(u0, t, sg * d), (u1, t, sg * d), (u1, t - .03, sg * (d - .05)), (u0, t - .03, sg * (d - .05))], (0, 1, 0), [(0, 0), (.1, 0), (.1, .02), (0, .02)])
             if i + 1 < n: v0, _, e, t2 = pts[i + 1]; quad(u1, d, t, v0, e, t2, unit((sg * 0 + (1 if e < d else -1) * .8, 0, sg)))
-    a.put(m, "steel"); fill = max(.2, H - (.55 if H > 1 else .12))
+    a.put(m, "steel"); inn.put(m, "steel", True); fill = max(.2, H - (.55 if H > 1 else .12))
     m.face([(-L, fill, -W + .1), (L, fill - .06, -W + .1), (L, fill - .1, W - .1), (-L, fill, W - .1)], (0, 1, 0), "silt")
     for u, d in ((-L, -1), (L, 1)): m.face([(u - d * .06, -.4, -W + .08), (u - d * .06, -.4, W - .08), (u - d * .06, fill, W - .08), (u - d * .06, fill, -W + .08)], (d, 0, 0), "concrete", base=0, style="block")
     if H > 1:

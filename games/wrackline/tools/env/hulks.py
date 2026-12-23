@@ -58,7 +58,7 @@ def plating(m, P, on, uv, mid, bare=None, rng=None, dish=.075, lap=.06, seam=Tru
     F = np.empty((2 * ni + 1, nj + 1, 3)); M = np.empty_like(F); V = np.empty((2 * ni + 1, nj + 1, 2)); F[::2], M[::2], V[::2] = P, N, uv; F[1::2] = (P[:-1] + P[1:]) / 2; M[1::2] = norm(N[:-1] + N[1:]); V[1::2] = (uv[:-1] + uv[1:]) / 2
     deep = dish * rng.uniform(.4, 1.5, (ni, nj + 1)) * (1 + 2.2 * (rng.uniform(size=(ni, nj + 1)) < .07)); flat = np.linalg.norm(P[:-1] - P[1:], axis=-1); deep *= np.clip(flat / 1.4, 0, 1)
     F[1::2] -= M[1::2] * deep[..., None]; A = norm(np.gradient(P, axis=0)); A2 = np.empty_like(F); A2[::2] = A; A2[1::2] = norm(A[:-1] + A[1:])
-    front, naked, inner, edge, strap = Pile(), Pile(), Pile(), Pile(), Pile(); heads, hn = [], []
+    front, naked, inner, edge, strap, fine = Pile(), Pile(), Pile(), Pile(), Pile(), Pile(); heads, hn = [], []
     tilt = np.zeros((2 * ni + 1, nj + 1, 1)); tilt[1::2, :, 0] = 0
     # the normals lean with the dish, so that the light shows each frame
     lean = np.zeros_like(F); d2 = deep / np.maximum(flat / 2, .2)
@@ -67,13 +67,13 @@ def plating(m, P, on, uv, mid, bare=None, rng=None, dish=.075, lap=.06, seam=Tru
             if not on[i, j]: continue
             o = lap * (j % 2) if seam else 0.0; k = 2 * i; b = bare is not None and bare[i, j]; rep = np.array(REP["steel" if b else "hull"]); pile = naked if b else front
             for a, s0, s1 in ((k, 1, .0), (k + 1, .0, -1)):      # from the frame down into the dish, and out of it again
-                c = [(a, j), (a + 1, j), (a + 1, j + 1), (a, j + 1)]; pts = [F[q] + M[q] * o for q in c]; w = [s0, s1, s1, s0]; nn = np.stack([unit(M[q] + A2[q] * d2[i, q[1]] * e * 1.7) for q, e in zip(c, w)]); pile.add(pts, nn, [V[q] / rep for q in c], want=nn.sum(0)); r2 = np.array(REP[back])
-                inner.add([F[q] - M[q] * .02 for q in c], -np.stack([M[q] for q in c]), [V[q] / r2 for q in c])
+                c = [(a, j), (a + 1, j), (a + 1, j + 1), (a, j + 1)]; pts = [F[q] + M[q] * o for q in c]; w = [s0, s1, s1, s0]; nn = np.stack([unit(M[q] + A2[q] * d2[i, q[1]] * e * 1.7) for q, e in zip(c, w)]); pile.add(pts, nn, [V[q] / rep for q in c], want=nn.sum(0))
                 if o:                                                # the edge of an outer strake
-                    for q, r in ((c[0], c[1]), (c[3], c[2])): e = unit(F[q] - F[(q[0], j + 1 if q[1] == j else j)]); edge.add([F[q] - M[q] * .01, F[r] - M[r] * .01, F[r] + M[r] * o, F[q] + M[q] * o], e, [(0, 0), (.2, 0), (.2, .02), (0, .02)])
+                    for q, r in ((c[0], c[1]), (c[3], c[2])): e = unit(F[q] - F[(q[0], j + 1 if q[1] == j else j)]); fine.add([F[q] - M[q] * .01, F[r] - M[r] * .01, F[r] + M[r] * o, F[q] + M[q] * o], e, [(0, 0), (.2, 0), (.2, .02), (0, .02)])
+            c = [(k, j), (k + 2, j), (k + 2, j + 1), (k, j + 1)]; in_ = .03 + deep[i, j:j + 2].max(); inner.add([F[q] - M[q] * in_ for q in c], -np.stack([M[q] for q in c]), [V[q] / np.array(REP[back]) for q in c])
             if seam and (i + 2 * (j % 2)) % 4 == 0 and i and on[i - 1, j]:      # a butt strap
                 h = .13; q0, q1 = P[i, j] * .97 + P[i, j + 1] * .03, P[i, j] * .03 + P[i, j + 1] * .97; n = unit(N[i, j] + N[i, j + 1]); t = A[i, j]; pts = [q0 - t * h, q0 + t * h, q1 + t * h, q1 - t * h]; pts = [q + n * (o + .022) for q in pts]; strap.add(pts, n, [V[2 * i, j] / REP["hull"] + (dx, dy) for dx, dy in ((0, 0), (.02, 0), (.02, .1), (0, .1))])
-                for sg in (-1, 1): e0, e1 = (pts[0], pts[3]) if sg < 0 else (pts[1], pts[2]); edge.add([e0, e1, e1 - n * .03, e0 - n * .03], t * sg, [(0, 0), (0, .2), (.02, .2), (.02, 0)])
+                for sg in (-1, 1): e0, e1 = (pts[0], pts[3]) if sg < 0 else (pts[1], pts[2]); fine.add([e0, e1, e1 - n * .03, e0 - n * .03], t * sg, [(0, 0), (0, .2), (.02, .2), (.02, 0)])
                 if clear(q0) < 3.6:
                     for f in np.arange(.08, .96, .17):
                         for sg in (-.07, .07): heads.append(q0 + (q1 - q0) * f + t * sg + n * (o + .022)); hn.append(n)
@@ -91,15 +91,16 @@ def plating(m, P, on, uv, mid, bare=None, rng=None, dish=.075, lap=.06, seam=Tru
                 if size == 0: edge.add([p, q, q - n * .05, p - n * .05], d, [(0, 0), (.3, 0), (.3, .02), (0, .02)]); continue
                 for z in range(k):
                     quad = [root[z], root[z + 1], tip[z + 1], tip[z]]; r = [(u0 + (f[g] * L * .7, h)) / 4 for g, h in ((z, 0), (z + 1, 0), (z + 1, reach[z + 1]), (z, reach[z]))]; naked.add(quad, n, r); inner.add([g - n * .025 for g in quad], -n, r); edge.add([tip[z], tip[z + 1], tip[z + 1] - n * .025, tip[z] - n * .025], d, [(0, 0), (.1, 0), (.1, .01), (0, .01)])
-    for pile, mat in ((front, "hull"), (naked, "steel"), (inner, back), (edge, "steel"), (strap, "hull")): split(m, pile, mat)
+    for pile, mat in ((front, "hull"), (naked, "steel"), (inner, back), (edge, "steel")): split(m, pile, mat)
+    split(m, strap, "hull", near=True); split(m, fine, "steel", near=True)
     if heads: near_split(m, heads, hn)
 
 
-def split(m, pile, mat, cell=24.0):
+def split(m, pile, mat, cell=24.0, near=False):
     """Hands a pile to the mesh in pieces of `cell` metres along her, so that they can be culled."""
     if not pile.p: return
     P, N, U, I = np.array(pile.p), np.array(pile.n), np.array(pile.u), np.array(pile.i).reshape(-1, 3); key = np.floor(P[I[:, 0], 2] / cell).astype(int)
-    for k in np.unique(key): t = I[key == k]; q, inv = np.unique(t, return_inverse=True); m.raw(P[q], N[q], U[q], inv.reshape(-1), mat)
+    for k in np.unique(key): t = I[key == k]; q, inv = np.unique(t, return_inverse=True); m.raw(P[q], N[q], U[q], inv.reshape(-1), mat, near)
 
 
 def near_split(m, pts, nrm, cell=18.0):

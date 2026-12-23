@@ -345,8 +345,8 @@ class Wreck:
                         u, v = r.uniform(0, 1, 2); p = (a * (1 - u) + b * u) * (1 - v) + (d * (1 - u) + c * u) * v; h = over(p)
                         if .25 < h < line_ * 1.5 and r.uniform() < (1.0 if h < line_ * .75 else .28): weed.append((p, n, max(0, 1 - h / (line_ * 1.3))))
         K.skirt(m, weed)
-        for p, r_, _, how in w.bars:
-            if isinstance(how, np.ndarray): K.frame_bar(m, p, how, web=.18 + r_, t=.04, fl=.10 + r_ * .5)
+        for p, r_, solid, how in w.bars:                             # frames behind whole plating are seen from near only
+            if isinstance(how, np.ndarray): K.frame_bar(m, p, how, web=.18 + r_, t=.04, fl=.10 + r_ * .5, near=not solid)
             elif how == "rail": K.flat_bar(m, p, (0, 1, 0), .26, .07)
             elif how == "beam": K.frame_bar(m, p, np.repeat(np.array([[0, -1.0, 0]]), len(p), 0), web=.30, t=.05, fl=.18)
             else: m.tube(p, r_, 6, "steel")

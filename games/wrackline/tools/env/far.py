@@ -338,12 +338,12 @@ def wrack(k, a, b, over, rng, density=4.0, high=.95):
         for _ in range(int(rng.integers(3, 6))):
             f = rng.uniform(.0, .8); q = x + rng.normal(0, .10); w = rng.uniform(.028, .062); l = min(run, high * rng.uniform(.25, 1.0)); dx = rng.normal(0, .06); out = rng.uniform(.01, .05); u = rng.uniform(0, 1); o = len(P)
             row = [(q, y0 + (y1 - y0) * f + .015, z0 + (z1 - z0) * f), (q + dx * .3, y1 + .02, z1 - out), (q + dx, y1 - l * .55, z1 + (z2 - z1) * l * .55 / run - out * .8), (q + dx * 1.6, y1 - l, z1 + (z2 - z1) * l / run - .006)]
-            for i, c in enumerate(row): ww = w * (.7, 1, 1.15, .25)[i]; P += [(c[0] - ww, c[1], c[2]), (c[0] + ww, c[1], c[2])]; N += [(0, .75, -.66) if i < 2 else (0, .25, -.97)] * 2; U += [(u, i * .3), (u + w * 2, i * .3)]
+            for i, c in enumerate(row): ww = w * (.7, 1, 1.15, .25)[i]; P += [(c[0] - ww, c[1], c[2]), (c[0] + ww, c[1], c[2])]; N += [(0, .75, -.66) if i < 2 else (0, .25, -.97)] * 2; U += [(u, .125 - i * .022), (u + w / 8, .125 - i * .022)]
             for i in range(3): j = o + 2 * i; I += [j, j + 2, j + 1, j + 1, j + 2, j + 3]
         x += rng.uniform(.2, .8) / density * 4
     if P:
         e = np.cross(np.subtract(P[I[1]], P[I[0]]), np.subtract(P[I[2]], P[I[0]])); I = I if e @ np.array([0, .6, -1.0]) > 0 else [q for t in range(0, len(I), 3) for q in (I[t], I[t + 2], I[t + 1])]
-        k.raw(P, N, U, I, "wrack", True)
+        k.raw(P, N, U, I, "far_wall", True)
 
 
 def sheetpile(k, L, g, y0, top, rng, i, lean):
@@ -680,7 +680,7 @@ def ridge(i, x): z, h, u, over, seed = RIDGES[i]; return h + u * wavy(x, over, s
 
 def ground(k, f, xs, zs, mat, uv, flip=False):
     """A sheet of land: f(x, z) is its height."""
-    nx, nz = len(xs), len(zs); P = np.array([[(x, f(x, z), z) for x in xs] for z in zs], float); du, dv = np.gradient(P, axis=1), np.gradient(P, axis=0); N = np.cross(dv, du); N *= np.sign(N[..., 1:2]); N /= np.linalg.norm(N, axis=2, keepdims=True)
+    nx, nz = len(xs), len(zs); P = np.array([[(x, f(x, z), z) for x in xs] for z in zs], float); du, dv = np.gradient(P, axis=1), np.gradient(P, axis=0); N = np.cross(dv, du); N *= np.sign(N[..., 1:2]); N /= np.linalg.norm(N, axis=2, keepdims=True); N += (0, 1.3 if mat == "far_hills" else 0, 0); N /= np.linalg.norm(N, axis=2, keepdims=True)
     U = np.array([uv(*p) for p in P.reshape(-1, 3)]); I = []
     for j in range(nz - 1):
         for i in range(nx - 1):
@@ -691,7 +691,7 @@ def ground(k, f, xs, zs, mat, uv, flip=False):
 def woods(k, line, rng, high, step, look, mat="far_hill", bare=.35):
     """A wood on the skyline, too far for branches: a dark mass between the stems, and over it the rods of bare crowns of all
     sizes, close together, with gaps where the wood ends."""
-    look = unit(look); P, N, I = [], [], []; pts = [np.asarray(p, float) for p in line]; s = np.r_[0, np.cumsum([np.linalg.norm(b - a) for a, b in zip(pts, pts[1:])])]; at = lambda q: np.array([np.interp(q, s, [p[i] for p in pts]) for i in range(3)]); side = unit(pts[-1] - pts[0]); n_ = unit(look + (0, .6, 0)); L = s[-1]
+    look = unit(look); P, N, I = [], [], []; pts = [np.asarray(p, float) for p in line]; s = np.r_[0, np.cumsum([np.linalg.norm(b - a) for a, b in zip(pts, pts[1:])])]; at = lambda q: np.array([np.interp(q, s, [p[i] for p in pts]) for i in range(3)]); side = unit(pts[-1] - pts[0]); n_ = unit(look * .5 + (0, 1.0, 0)); L = s[-1]
     env = lambda q: high * (.80 + .15 * math.sin(q / 31 + L) + .10 * math.sin(q / 11 + 2 * L)) * min(1, .30 + min(q, L - q) / (2.2 * high))
     def tri(a, b, c): o = len(P); P.extend((a, b, c)); N.extend([n_] * 3); I.extend((o, o + 1, o + 2) if np.cross(b - a, c - a) @ look > 0 else (o, o + 2, o + 1))
     q = 0.0; low = at(0) - (0, 1.5, 0); up = np.array([0, 1.0, 0])
@@ -863,9 +863,10 @@ def put(T, name, rgb, normal, rough, metal=0.0, small=1):
     T.save(name, rgb); T.save(name, None, shrink(normal, small) if small > 1 else normal, shrink(rough, small) if small > 1 else rough, metal if np.isscalar(metal) or small == 1 else shrink(metal, small))
 
 
-def soaked(c, rgb, r, high):
-    """The weed, darker and duller: the game wets it, and it would shine like the sky."""
-    t = smooth(high + .5 * c.noise(1.2) - c.z, -.6, 1.4); m = np.clip(.62 + .36 * c.noise(.9, .8) + .22 * c.noise(.16), 0, 1); return rgb * (1 - (t * (.35 + .55 * m))[..., None] * np.array([1, .84, 1.02], "f4")), r + (.86 - r) * t * (.5 + .4 * m)
+def soaked(c, high):
+    """How much of the wall is weed. It goes into the metal: a wet dark thing mirrors the sky as brightly as pale concrete does,
+    and only a metal mirrors in its own colour. So weed stays as dark and as green as it is."""
+    return smooth(high + .55 * c.noise(1.2) + .25 * c.noise(.18) - c.z, -.5, 1.1) * np.clip(.72 + .24 * c.noise(.9, .8) + .16 * c.noise(.16), 0, 1) * .94
 
 
 def tex_wall(T):
@@ -883,8 +884,8 @@ def tex_wall(T):
     lime = np.maximum(runs((19.4, 14.0), 2.6, .10, .18), runs((23.4, 17.2), 4.0, .22, -.05)) * smooth(c.z, 6, 13); rgb = T.mix(rgb, np.array([.50, .495, .47], "f4"), lime * .62)
     rust = np.maximum(runs((21.6, 17.2), 2.4, .09, -.18), runs((14.0, 11.0), 1.6, .07, -.1)); rgb = T.mix(rgb, T.RUST * .85, rust * .75)
     rgb = rgb * (1 + .07 * c.noise(7, .5, 2.2) + .04 * c.noise(2.2))[..., None]
-    rgb, h, r = T.drowned(c, rgb, h, r, 5.6, 3.0); rgb, r = soaked(c, rgb, r, 5.0)
-    put(T, "far_wall", rgb, c.normal(h, False), r, 0.0, 2)
+    rgb, h, r = T.drowned(c, rgb, h, r, 5.6, 3.0)
+    put(T, "far_wall", rgb, c.normal(h, False), r, soaked(c, 4.9), 2)
 
 
 def tex_steel(T):
@@ -892,8 +893,8 @@ def tex_steel(T):
     c = T.Canvas(43, 2048, 2048, 16, 16); cloud, blot, grain = c.noise(4), c.noise(.9), c.noise(.12, slope=.7); base = np.array([.150, .152, .150], "f4") * (1 + .10 * cloud + .10 * blot + .06 * grain)[..., None]
     eaten = smooth(c.noise(1.6) * .6 + c.noise(.35) * .45 + c.noise(.09, slope=.7) * .22 + .35 * smooth(9 - c.z, 0, 6), .35, 1.0); rustc = T.mix(np.broadcast_to(T.RUST_DARK * .92, base.shape), T.RUST * (.86 + .14 * c.noise(.2))[..., None], np.clip(.42 + .33 * c.noise(.5), 0, 1))
     rgb = T.mix(base, rustc, eaten * .82); run = c.runs((2.3, 4.7, 7.3, 10.1, 13.8, 15.8), 1.5, .12, .5); rgb = T.mix(rgb, T.RUST_DARK * .7, run * .6); lime = c.runs((4.7, 10.1, 13.8), 1.1, .07, -.1); rgb = T.mix(rgb, np.array([.34, .335, .32], "f4"), lime * .45)
-    r = .58 + .16 * eaten - run * .12 + grain * .02; h = eaten * .0016 + grain * .0004; dark = smooth(8.5 + .5 * cloud - c.z, 0, 6); rgb = rgb * (1 - .40 * dark[..., None]); rgb, h, r = T.drowned(c, rgb, h, r, 3.2, 1.3); rgb, r = soaked(c, rgb, r, 3.0)
-    put(T, "far_steel", rgb, c.normal(h, False), r, 0.0, 2)
+    r = .58 + .16 * eaten - run * .12 + grain * .02; h = eaten * .0016 + grain * .0004; dark = smooth(8.5 + .5 * cloud - c.z, 0, 6); rgb = rgb * (1 - .40 * dark[..., None]); rgb, h, r = T.drowned(c, rgb, h, r, 3.2, 1.3)
+    put(T, "far_steel", rgb, c.normal(h, False), r, soaked(c, 2.9), 2)
 
 
 def tex_side(T):
@@ -902,7 +903,7 @@ def tex_side(T):
     rgb = rgb * (1 - damp[..., None] * np.array([.52, .49, .54], "f4")); r = r - damp * .14; film = smooth(5.6 + 1.3 * c.noise(2.0, .5) + .6 * c.noise(.14, .05, 1.0) - c.z, -1, 2.6) * np.clip(.55 + .3 * c.noise(.8, .5), 0, 1); rgb = T.mix(rgb, T.SLIME * (.58 + .1 * c.noise(.3)[..., None]), film * .6)
     for z, much in ((8.2, .5), (7.0, .4), (5.7, .45), (4.6, .3)): d = c.z - z - c.noise(2.6, 1, 2.2) * .07; band = np.exp(-(d / .03) ** 2) * np.clip(.45 + .55 * c.noise(.7), 0, 1); rgb = T.mix(rgb, rgb * 1.35 + .03, np.clip(band, 0, 1) * much)
     soot = np.maximum(c.runs((9.7,), 3.6, .40, .85), c.runs((9.7, 7.3), 1.8, .14, .5)); rgb = rgb * (1 - soot[..., None] * .62); lime = c.runs((9.2, 7.2, 4.8), 1.8, .12, .1) * smooth(c.z, 3, 6); rgb = T.mix(rgb, np.array([.47, .465, .44], "f4"), lime * .55); rust = c.runs((9.3, 7.2), 1.8, .08, -.12); rgb = T.mix(rgb, T.RUST * .8, rust * .75)
-    rgb = rgb * (1 + .08 * c.noise(5, .6, 2.2))[..., None]; rgb, h, r = T.drowned(c, rgb, h, r, 4.3, 2.2); rgb, r = soaked(c, rgb, r, 3.9); put(T, "far_side", rgb, c.normal(h, False), r, 0.0, 2)
+    rgb = rgb * (1 + .08 * c.noise(5, .6, 2.2))[..., None]; rgb, h, r = T.drowned(c, rgb, h, r, 4.3, 2.2); put(T, "far_side", rgb, c.normal(h, False), r, soaked(c, 3.8), 2)
 
 
 def tex_grass(T):
@@ -930,7 +931,7 @@ def tex_roof(T):
 def tex_hills(T):
     """Three depths of hills, one over the other: fields with hedges, woods and bare tops. The farthest, on top... is the palest."""
     out = []
-    for i, (haze, seed) in enumerate(((.10, 50), (.38, 51), (.64, 52))):
+    for i, (haze, seed) in enumerate(((.22, 50), (.46, 51), (.68, 52))):
         c = T.Canvas(seed, 2048, 256, 2600, 130); warp = c.noise(500, .5) * 26; x, z = c.x + warp, c.z * 2.6 + c.noise(380, .5) * 20; cell = np.floor(x / 118).astype(int) * 7 + np.floor((z + 31 * np.sin(np.floor(x / 118))) / 70).astype(int) * 13; tone = np.random.default_rng(seed).uniform(-1, 1, 997).astype("f4")[cell % 997]; fx, fz = (x / 118) % 1, ((z + 31 * np.sin(np.floor(x / 118))) / 70) % 1; hedge = np.maximum(np.exp(-(np.minimum(fx, 1 - fx) / .030) ** 2), np.exp(-(np.minimum(fz, 1 - fz) / .055) ** 2)) * np.clip(.7 + .5 * c.noise(40), 0, 1)
         base = np.array([.160, .158, .112], "f4") * (1 + .24 * tone + .10 * c.noise(60) + .08 * c.noise(12))[..., None]; wood = smooth(c.noise(210, .7) + .25 * c.noise(30), .35, .7); base = T.mix(base, np.array([.070, .068, .058], "f4") * (1 + .3 * c.noise(9))[..., None], np.maximum(hedge * .8, wood * .85)); base = T.mix(base, np.array([.150, .130, .105], "f4") * (1 + .15 * c.noise(25))[..., None], smooth(c.z, 85, 125) * .7); out.append(T.mix(base, np.array([.40, .415, .43], "f4"), np.full(tone.shape, haze, "f4")))
     rgb = np.concatenate(out[::-1][::1]); rgb = np.concatenate([out[2], out[1], out[0]]); n = np.zeros(rgb.shape, "f4") + np.array([.5, .5, 1], "f4"); put(T, "far_hills", rgb, n, np.full(rgb.shape[:2], .92, "f4"))
