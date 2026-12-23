@@ -22,6 +22,7 @@ struct Gait {
     vec3 feet{0.0f}, velocity{0.0f}; // of the body
     float look = 0.0f, travel = 0.0f; // where you look, and where the hips point when you go somewhere, radians
     float stride = 0.0f;     // PlayerMotor's, radians: two steps in a turn
+    float shorter = 1.0f;    // times the usual length of a step; `stride` goes on that much faster
     float crouch = 0.0f, aim = 0.0f, sprint = 0.0f;
     float lead = 1.0f;       // which foot stands back: 1 the right one, -1 the left one
     vec3 way{0.0f};          // in a slide or a roll: where it goes

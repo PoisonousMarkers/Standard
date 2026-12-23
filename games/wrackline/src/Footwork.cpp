@@ -74,7 +74,7 @@ Footwork::Stride Footwork::strideOf(const Gait& g) const {
     const float along = glm::dot(dir, ahead(g.travel)), across = glm::dot(dir, aside(g.travel));
     r.back = smooth((0.35f - along) / 0.7f);
     r.aside = smooth((std::abs(across) - 0.25f) / 0.55f);
-    r.step = stepLength(speed, glm::dot(dir, ahead(g.look)));
+    r.step = g.shorter * stepLength(speed, glm::dot(dir, ahead(g.look)));
     // What a leg can reach, not what the step is long. Backwards and sideways that is less.
     r.reach = std::min((0.86f + 0.018f * speed + 0.07f * (1.0f - math::saturate((speed - 2.4f) / 1.5f))) * (1.0f - 0.20f * std::max(r.back, 0.8f * r.aside)), 1.2f * r.step);
     r.front = math::lerp(0.37f - 0.045f * math::saturate((speed - 2.0f) / 2.4f), 0.42f, std::max(r.back, r.aside));

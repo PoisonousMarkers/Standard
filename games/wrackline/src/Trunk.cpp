@@ -9,7 +9,6 @@ float smooth(float t) {
     t = math::saturate(t);
     return t * t * (3.0f - 2.0f * t);
 }
-float bump(float t, float a, float b, float c, float d) { return smooth((t - a) / (b - a)) * (1.0f - smooth((t - c) / (d - c))); }
 
 // -1..1, the same for the same number.
 float scatter(int n, int what) {
@@ -305,28 +304,6 @@ ThighSlide thighSlide(float since, float quick, float up, float give) {
     r.folded = math::lerp(r.folded, vec3(0.10f, 0.19f, -0.38f), u), r.foldedHeel = math::lerp(r.foldedHeel, 1.0f, u);
     r.foldedKnee = math::lerp(r.foldedKnee, vec3(0.35f, 0.1f, 1.0f), first);
     r.lies = 1.0f - smooth(1.8f * u);
-    return r;
-}
-
-ShoulderRoll shoulderRoll(float q, bool backwards) {
-    ShoulderRoll r;
-    q = math::saturate(q);
-    r.tuck = bump(q, 0.0f, 0.18f, 0.74f, 1.0f);
-    // Gets going at once, goes round evenly, runs out on the foot.
-    const float u = math::saturate(q / 0.97f), through = math::lerp(smooth(u), u, 0.60f * smooth(4.0f * u) * smooth(5.0f * (1.0f - u)));
-    const float dive = backwards ? 0.0f : bump(q, 0.0f, 0.12f, 0.20f, 0.42f), rises = smooth((q - 0.57f) / 0.32f);
-    r.over = math::kTau * through;
-    r.tilt = 0.66f * bump(through, 0.10f, 0.36f, 0.70f, 0.97f);
-    r.lead = backwards ? 0.0f : 0.50f * bump(through, 0.03f, 0.26f, 0.45f, 0.80f);
-    r.curl = math::lerp(math::lerp(1.10f, 1.05f, dive), 0.45f, smooth((q - 0.58f) / 0.34f));
-    r.hips = math::lerp(math::lerp(0.30f, 0.80f, dive), 0.66f, rises);
-    r.bow = math::lerp(0.25f, -0.15f, dive);
-    r.up = rises;
-    r.touch = smooth(q / 0.10f) * (1.0f - smooth((q - 0.92f) / 0.08f));
-    const auto pushes = [&](float out, float leg, float behind) { return vec3(out, -leg * std::cos(r.over - behind), leg * std::sin(r.over - behind)); };
-    // The feet stay on the ground behind it in the dive, so the hips go over high; drawn in unevenly; at the end the right one takes the ground and the left stays folded.
-    r.foot[0] = math::lerp(math::lerp(vec3(-0.12f, -0.36f, 0.10f), pushes(-0.10f, 0.86f, 0.70f), dive), vec3(-0.11f, -0.50f, -0.30f), rises);
-    r.foot[1] = math::lerp(math::lerp(vec3(0.13f, -0.42f, 0.32f), pushes(0.10f, 0.76f, 0.90f), dive), vec3(0.11f, -0.68f, 0.24f), rises);
     return r;
 }
 

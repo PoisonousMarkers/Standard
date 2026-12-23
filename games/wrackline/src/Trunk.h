@@ -83,21 +83,6 @@ private:
     int m_seen = 0;
 };
 
-// A roll forward over the right shoulder, across the back to the left hip, and up on the right foot.
-// `q` is its progress. A roll backwards goes the same way round the other way.
-struct ShoulderRoll {
-    float tuck = 0.0f;      // 0..1: how far the body is drawn in
-    float over = 0.0f;      // radians the whole of it has turned
-    float tilt = 0.0f;      // radians it lies over to the left, so that the shoulder takes the ground and not the head
-    float lead = 0.0f;      // radians the right shoulder goes ahead
-    float curl = 0.0f;      // radians the chest bends over the knees
-    float hips = 0.0f, bow = 0.0f; // metres they are over the ground before the turn; radians they tip back
-    float up = 0.0f;        // 0..1: getting up on the right foot
-    float touch = 0.0f;     // 0..1: how firmly it is held to the ground
-    std::array<vec3, 2> foot{}; // left, right: right, up and ahead of the hips, in the hips' frame
-};
-ShoulderRoll shoulderRoll(float q, bool backwards);
-
 // A slide on the outside of one thigh: that leg is folded under, its shin on the ground, the other one
 // goes long ahead on its heel; the back leans away over the folded side. Seen from the middle of the
 // body along the way it goes; `out` and `over` are to the folded side.
