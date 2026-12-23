@@ -101,6 +101,10 @@ float3 perturbNormal(float3 n, float3 p, float2 uv, float3 tangentNormal) {
     float2 duv1 = ddx(uv), duv2 = ddy(uv);
     float3 dp2perp = cross(dp2, n);
     float3 dp1perp = cross(n, dp1);
+    // ddy runs down the screen here, so the frame comes out mirrored unless its handedness is checked.
+    float hand = dot(cross(dp1, dp2), n) < 0.0 ? -1.0 : 1.0;
+    dp2perp *= hand;
+    dp1perp *= hand;
     float3 t = dp2perp * duv1.x + dp1perp * duv2.x;
     float3 b = dp2perp * duv1.y + dp1perp * duv2.y;
     float invmax = rsqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
