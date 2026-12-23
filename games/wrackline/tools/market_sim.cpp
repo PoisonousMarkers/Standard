@@ -371,9 +371,9 @@ private:
         }
         stockUp("bandage", 2);
         // Without a pack of one's own the free one is the only one there is.
-        if (!gun || have("pack") == 0) m_home.freeKit();
-        for (const char* wear : {"pack", "vest_75", "vest_50", "quiet_boots", "line_gun"})
-            if (have(wear) > 0 && !(std::string(wear) == "vest_50" && have("vest_75") > 0)) pack(wear, 1);
+        if (!gun || (have("pack") == 0 && have("big_pack") == 0)) m_home.freeKit();
+        for (const char* wear : {"big_pack", "pack", "vest_75", "vest_50", "quiet_boots", "line_gun"})
+            if (have(wear) > 0 && !(std::string(wear) == "vest_50" && have("vest_75") > 0) && !(std::string(wear) == "pack" && have("big_pack") > 0)) pack(wear, 1);
         if (gun) {
             ++m_life.ownGun;
             pack(gun->id, 1);

@@ -2,7 +2,8 @@
 // From the design document: the workshops, their three levels and what each level brings (board 08), that
 // drawings teach a thing for good (boards 07 and 13).
 // PLACEHOLDERS (nobody has chosen them): every cost, the levels you start with, how many rounds you get at
-// once, the guns' and vests' own costs, and where decoy bells, limpet charges and stims are made, which the design does not say.
+// once, the guns' and vests' own costs, and where decoy bells, limpet charges,
+// stims and the bigger pack are made, which the design does not say.
 {
   "workshops": [
     {
@@ -20,7 +21,7 @@
       "levels": [
         {"gives": "Bandages and a real pack", "cost": {"bolts": 5, "copper_cable": 3, "tools": 1}, "money": 30},
         {"gives": "Vest of 50 points, fog pots", "cost": {"ceramic_plate": 2, "tools": 2, "fan_motor": 1}, "money": 220},
-        {"gives": "Vest of 75 points, quiet boots", "cost": {"ceramic_plate": 2, "pulse_emitter": 2, "workshop_drawing": 1}, "money": 420}
+        {"gives": "Vest of 75 points, quiet boots, a bigger pack", "cost": {"ceramic_plate": 2, "pulse_emitter": 2, "workshop_drawing": 1}, "money": 420}
       ]
     },
     {
@@ -71,6 +72,7 @@
     {"makes": "vest_50", "workshop": "net_loft", "level": 2, "cost": {"ceramic_plate": 2, "tools": 1}, "money": 140, "something new": true},
     {"makes": "vest_75", "workshop": "net_loft", "level": 3, "cost": {"ceramic_plate": 3, "tools": 2}, "money": 400, "something new": true},
     {"makes": "quiet_boots", "workshop": "net_loft", "level": 3, "cost": {"wiring": 4, "tools": 1}, "money": 240, "something new": true},
+    {"makes": "big_pack", "workshop": "net_loft", "level": 3, "cost": {"tools": 2, "copper_cable": 8}, "money": 260, "something new": true},
     {"makes": "line_gun", "workshop": "winch_room", "cost": {"copper_cable": 5, "wheel_motor": 1, "gun_coil": 1}, "money": 90, "something new": true},
     {"makes": "fog_pot", "workshop": "net_loft", "level": 2, "cost": {"medicine": 1, "battery": 1}},
     {"makes": "stim", "workshop": "net_loft", "level": 2, "cost": {"medicine": 1}, "money": 5},
