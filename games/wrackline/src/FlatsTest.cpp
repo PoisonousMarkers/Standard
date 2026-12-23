@@ -203,7 +203,7 @@ void FlatsTest::script() {
             const Loot& loot = raid()->game().loot();
             return !loot.searching(loot.cases()[static_cast<size_t>(m_case)]);
         }
-        face(spot().position + vec3(0.0f, 0.4f, 0.0f));
+        face(raid()->game().loot().middle(m_case));
         return false;
     }, [this] {
         picture("2 a case");

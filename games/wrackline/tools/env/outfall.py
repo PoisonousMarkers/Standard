@@ -112,10 +112,14 @@ def layout():
     s.box("fallen_slab", "concrete", -3.9, .4, 31.4, 33.8, LOW, LOW + 1.2)
 
     # --- Loot, machines ---
-    s.loot("loot_case", -1.2, 42.9, y=LOW, yaw=N, tier=3, label="turbine control"); s.loot("loot_cabinet", 1.6, 43.2, y=LOW, yaw=N, tier=3, label="turbine control"); s.loot("loot_case", 3.6, 34.2, y=LOW, yaw=W, tier=3, label="gate motor"); s.loot("loot_case", 31.6, 33.6, y=LOW, yaw=W, tier=3, label="sump")
-    s.loot("loot_case", 51.3, 28.4, y=LOW, yaw=W, tier=3, label="washed into the drain"); s.loot("loot_case", -31.0, 34.2, yaw=N, tier=2, label="turbine spares"); s.loot("loot_crate", -11.6, 35.2, yaw=N, tier=2, label="turbine spares"); s.loot("loot_case", 11.0, 35.2, yaw=N, tier=2, label="turbine spares"); s.loot("loot_cabinet", 9.0, 28.0 - 1.2, yaw=E, tier=2, label="gate motor")
-    s.loot("loot_cabinet", -61.3, 17.6, yaw=E, tier=2, label="valve controls"); s.loot("loot_cabinet", -61.3, 22.4, yaw=E, tier=2, label="valve controls"); s.loot("loot_case", -47.2, 21.4, yaw=W, tier=2, label="valve controls")
-    s.loot("loot_case", 70, 6, yaw=N, tier=2, label="any"); s.loot("loot_case", -60, -33, yaw=E, tier=1, label="any"); s.loot("loot_case", 14, -16.6, y=LOW, yaw=S, tier=2, label="any"); s.loot("loot_case", 42.0, 10.6, yaw=W, tier=1, label="any")
+    s.loot("switch_cabinet", -1.2, 43.34, LOW, yaw=N, tier=3, label="turbine control", supply=True); s.loot("wall_box", 1.6, 43.47, LOW, yaw=N, tier=3, label="turbine control")
+    s.loot("switch_cabinet", 3.8, 35.74, LOW, yaw=N, tier=3, label="gate motor", supply=True); s.loot("steel_drum", 32.95, 33.4, LOW, yaw=80, tier=3, label="sump", supply=True)
+    s.loot("wood_crate", 51.3, 28.7, LOW, yaw=100, tier=3, label="washed into the drain", supply=True); s.loot("sealed_case", -31.1, 34.5, yaw=-5, tier=2, label="turbine spares", supply=True)
+    s.loot("stores_box", -11.6, 35.65, yaw=N, tier=2, label="turbine spares"); s.loot("cargo_box", 11.2, 35.3, yaw=N, tier=2, label="turbine spares", supply=True)
+    s.loot("wall_box", 8.63, 26.8, yaw=E, tier=2, label="gate motor"); s.loot("switch_cabinet", -61.44, 17.6, yaw=E, tier=2, label="valve controls")
+    s.loot("wall_box", -61.57, 22.4, yaw=E, tier=2, label="valve controls"); s.loot("chart_drawers", -46.685, 21.6, yaw=W, tier=2, label="valve controls", supply=True)
+    s.loot("sealed_case", 70.6, 7.2, yaw=7, tier=2, label="any", supply=True); s.loot("wood_crate", -61.75, -32.2, yaw=-84, label="any", supply=True)
+    s.loot("sealed_case", 15.9, -16.4, LOW, yaw=94, tier=2, label="any", supply=True); s.loot("steel_drum", 43, 9.85, yaw=172, label="any", supply=True)
     s.thing("pulse_emitter", 12.6, 42.4, -.31); s.thing("workshop_drawing", -53, 11.2); s.thing("capacitor_bank", 26, 34, LOW); s.thing("bodkin_round", -14, -15, LOW, 24); s.thing("stim", -48, 29); s.thing("limpet_charge", 50, 9.4, LOW, 2); s.thing("bandage", -33, -37, count=2); s.thing("longshore_round", 17.8, 34.6, count=8); s.thing("gun_coil", -12, 12)
     s.post("outfall bulwark 1", "Bulwark", 0, 2.1, yaw=N, route=[(-28, 2.1), (-21.5, LOW, -10.2), (-1.5, LOW, -10.2)])
     s.post("outfall bulwark 2", "Bulwark", -22, -36.5, yaw=S, route=[(-6, -31), (22, -29.5), (4, -31)])

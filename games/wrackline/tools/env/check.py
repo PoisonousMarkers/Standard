@@ -112,7 +112,7 @@ def run(key):
     for x0, x1, z0, z1 in getattr(s, "lanes", []):
         b = g.S[round((.7 - g.y0) / V):round((1.1 - g.y0) / V)].any(0)[int((x0 - s.x0) / C):int((x1 - s.x0) / C), int((z0 - s.z0) / C):int((z1 - s.z0) / C)]
         out["locker_lanes"].append(dict(wide=x1 - x0, long=z1 - z0, blocked=[(round(x0 + a * C, 1), round(z0 + q * C, 1)) for a, q in list(zip(*np.where(b)))[:3]]))
-    out["case_spots"] = sum(q["name"] == "loot_case" for q in s.solids)
+    out["case_spots"] = sum("supply" in l for l in s.loots)
     # sight lines at 1.5 m and distance to cover
     L = g.S[round((1.5 - g.y0) / V)]; solid = g.S & ~g.thin; low = solid[round((.9 - g.y0) / V)]; dcov = edt(~low) * C
     over = np.zeros_like(low); k0 = round((2.6 - g.y0) / V); over = g.S[k0:].any(0); dover = edt(~over) * C

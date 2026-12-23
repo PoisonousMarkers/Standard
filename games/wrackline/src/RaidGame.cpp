@@ -318,7 +318,7 @@ int RaidGame::machinesBroken() const {
 }
 int RaidGame::casesOpened() const {
     const auto& all = m_loot.cases();
-    return static_cast<int>(std::count_if(all.begin(), all.end(), [](const Loot::Case& c) { return !c.bag && c.machine.empty() && c.piece == "loot_case" && !c.sealed; }));
+    return static_cast<int>(std::count_if(all.begin(), all.end(), [](const Loot::Case& c) { return c.supply && !c.sealed; }));
 }
 
 std::string RaidGame::prompt() const { return running() && m_sim.alive() ? m_raid->prompt({m_sim.motor().feet(), true, false}) : std::string(); }

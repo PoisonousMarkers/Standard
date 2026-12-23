@@ -121,7 +121,7 @@ TEST_CASE("loot.json: the limits of the design, and sites that make sense") {
             CHECK(std::any_of(d.items.begin(), d.items.end(), [&, k = kind](const ItemDef& i) { return i.kind == k && i.inCases; }));
         }
         for (size_t a = 0; a < site.places.size(); ++a)
-            for (size_t b = 0; b < a; ++b) CHECK(glm::distance(site.places[a].position, site.places[b].position) > 2.0f);
+            for (size_t b = 0; b < a; ++b) CHECK(glm::distance(site.places[a].spot.position, site.places[b].spot.position) > 2.0f);
     }
     CHECK(d.sites.at("cable_halls").places.size() == 10);
     CHECK(d.sites.at("keelyard").places.size() == 9);
@@ -195,6 +195,7 @@ TEST_CASE("items: a mistake in a file is refused, explained, and changes nothing
         swapped(goodLoot, R"("scrap": 3)", R"("scrap": -3)"),
         swapped(goodLoot, R"("scrap": 3)", R"("scraps": 3)"),
         swapped(goodLoot, "[-50, 0, 11.5, 180]", "[-50, 0, 11.5]"),
+        swapped(goodLoot, R"("wood_crate"])", R"("wooden_crate"])"), // no such container
         swapped(goodLoot, R"("item": "fan_motor")", R"("item": "fan_engine")"),
         swapped(goodLoot, R"("core": "lark_core")", R"("core": "no_such_core")"),
         swapped(goodLoot, R"("core": "lark_core")", R"("core": "bolts")"),

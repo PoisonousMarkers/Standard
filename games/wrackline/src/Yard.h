@@ -23,7 +23,7 @@ struct Art {
     ModelRef smallPack, bigPack, vest50, vest75, quietBoots; // the rest it can wear, on the same skeleton
     std::shared_ptr<const struct FigureShapes> shapes; // the real shapes of the figure, its gear and the guns (Contact.h); none: they go through each other
     std::vector<PlateRule> playerPlates; // how the plates of its armour turn with the limbs (Rig.h)
-    std::shared_ptr<class Props> props;     // small things: loot, the supply case, gadgets
+    std::shared_ptr<class Props> props;     // small things: loot, containers, gadgets
     // What burns or is about to, painted white with the shape in the alpha (ThreatFx.h).
     TextureRef warnRing, warnClose, beam, beamGround;
     TextureRef beamMouth, beamMouthGlow; // what the Gantry's beam comes out of, and where that is alight
