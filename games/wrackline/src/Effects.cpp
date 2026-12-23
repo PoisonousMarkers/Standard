@@ -13,7 +13,7 @@ vec4 tint(unsigned rgb, float alpha = 1.0f) { return vec4(color::toLinear(color:
 const vec4 kWhiteHot = tint(0xfff4e4), kWhite = tint(0xffffff), kCold = tint(0xcfe2ff), kAmber = tint(0xffa01c);
 const vec3 kMuzzleLight = color::hex(0xffe8cc), kWhiteLight = color::hex(0xfff3e2);
 // What is thrown up is as pale or dark as what it comes off; the scene lights it.
-const vec4 kConcrete = tint(0xb9b8b3), kConcreteChip = tint(0xc2bfb6), kSilt = tint(0x5d5344), kMud = tint(0x4a4136), kShellChip = tint(0xe4e1d6);
+const vec4 kConcrete = tint(0xb9b8b3), kDampConcrete = tint(0x6f6d68), kConcreteChip = tint(0xc2bfb6), kSilt = tint(0x5d5344), kMud = tint(0x4a4136), kShellChip = tint(0xe4e1d6);
 const vec4 kPaleSmoke = tint(0xb4b5b6), kGreySmoke = tint(0x7f8082), kDarkSmoke = tint(0x3a3a3c), kFoam = tint(0xd6dcdc), kBrass = tint(0xb8ae96);
 
 quat forwardTo(const vec3& direction) {
@@ -357,6 +357,12 @@ struct Effects::Impl {
     Ground groundAt(const vec3& at, const vec3& n) const {
         return sim && n.y > 0.7f ? wl::groundAt(*sim, at) : Ground::Concrete;
     }
+    // What is stirred up from the floor: silt, or the dust of concrete. Out on the Flats the sea has only
+    // just left, so that dust is dark and there is less of it.
+    vec4 floorDust(const vec3& at, float alpha) const {
+        if (groundAt(at, math::kUp) == Ground::Silt) return vec4(vec3(kSilt), alpha);
+        return sim && sim->field() ? vec4(vec3(kDampConcrete), 0.55f * alpha) : vec4(vec3(kConcrete), alpha);
+    }
 
     void shot(const vec3& at, const vec3& way, int gun) {
         const GunFlash& g = kGunFlashes[static_cast<size_t>(std::clamp<int>(gun, 0, 2))];
@@ -476,7 +482,7 @@ struct Effects::Impl {
         for (int i = 0; i < std::max(static_cast<int>(std::lround(static_cast<float>(ways) * detail)), 2); ++i) {
             const float w = turn + math::kTau * static_cast<float>(i) / static_cast<float>(ways);
             const vec3 out(std::sin(w), 0.0f, std::cos(w));
-            ParticleSpray d = from(at + out * (0.25f * size) + vec3(0, 0.08f, 0), math::kUp, vec4(soft ? vec3(kSilt) : 1.2f * vec3(kConcrete), 0.95f), size);
+            ParticleSpray d = from(at + out * (0.25f * size) + vec3(0, 0.08f, 0), math::kUp, floorDust(at, 0.95f), size);
             d.velocity = out * (random(0.8f, 1.7f) * size);
             d.life = soft ? 0.6f : 0.9f;
             d.firstFrame = kGrown - 2;
@@ -531,7 +537,7 @@ struct Effects::Impl {
         }
         if (motor.state() == MoveState::Slide && deep < 0.03f) {
             const bool soft = groundAt(feet, math::kUp) == Ground::Silt;
-            ParticleSpray d = from(feet + vec3(0, 0.07f, 0), math::kUp, vec4(vec3(soft ? kSilt : kConcrete), 0.8f), 0.9f);
+            ParticleSpray d = from(feet + vec3(0, 0.07f, 0), math::kUp, floorDust(feet, 0.8f), 0.9f);
             d.velocity = 0.25f * motor.velocity();
             d.count = due(28.0f, dt);
             emit(kDust, d);
@@ -562,7 +568,7 @@ struct Effects::Impl {
             }
             const bool soft = groundAt(under + vec3(0, 0.02f, 0), math::kUp) == Ground::Silt;
             const float big = 0.5f + 1.6f * on.radius();
-            ParticleSpray d = from(under + back * (0.6f * on.radius()) + vec3(0, 0.08f, 0), math::kUp, vec4(vec3(soft ? kSilt : kConcrete), soft ? 0.55f : 0.7f), big * (soft ? 0.8f : 1.1f));
+            ParticleSpray d = from(under + back * (0.6f * on.radius()) + vec3(0, 0.08f, 0), math::kUp, floorDust(under + vec3(0, 0.02f, 0), soft ? 0.55f : 0.7f), big * (soft ? 0.8f : 1.1f));
             d.velocity = back * (0.18f * speed);
             d.count = due(1.7f * speed * share, dt);
             emit(kDust, d);
@@ -676,7 +682,7 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
         puff(kSmoke, at, up, 5, vec4(vec3(kPaleSmoke), 0.6f), 0.7f);
         break;
     case Fx::Shell:
-        b.blast(at, up, 1.0f, true, b.groundAt(at, up) == Ground::Silt ? kSilt : kConcrete);
+        b.blast(at, up, 1.0f, true, b.floorDust(at, 1.0f));
         m_marks.scorch(at, up, 1.2f);
         break;
     case Fx::PodUp: // the dust of the yard off its hinge
@@ -688,7 +694,7 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
         puff(kSmoke, at + n * 0.05f, -n, 3, vec4(vec3(kPaleSmoke), 0.6f), 0.55f);
         break;
     case Fx::RocketBurst:
-        b.blast(at, n, 0.30f, false, b.groundAt(at, n) == Ground::Silt ? kSilt : kConcrete);
+        b.blast(at, n, 0.30f, false, n.y > 0.7f ? b.floorDust(at, 1.0f) : kConcrete);
         // 1: it burst on you. On a wall lower and smaller: rockets come in just under the edge of low cover.
         if (e.value != 1) n.y > 0.7f ? m_marks.scorch(at, n, 0.45f) : m_marks.scorch(at - up * 0.2f, n, 0.30f);
         break;
@@ -738,7 +744,7 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
     case Fx::RobotFall:
         b.thump(at, 1.5f, 11);
         {
-            ParticleSpray s = Impl::from(at + vec3(0, 0.4f, 0), up, vec4(vec3(kGreySmoke), 0.5f));
+            ParticleSpray s = Impl::from(at + vec3(0, 0.4f, 0), up, vec4(vec3(kDarkSmoke), 0.6f)); // as dark as the column RobotSigns starts from it
             s.radius = 8.0f;
             b.spray(kSmoke, 6, s);
         }
@@ -761,14 +767,14 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
             c.speed = 0.35f;
             c.ground = at.y;
             b.spray(kChips, 3, c);
-        } else if (e.strength > 0.45f) puff(kDust, at + vec3(0, 0.05f, 0), up, 1, vec4(vec3(kConcrete), 0.45f), 0.6f);
+        } else if (e.strength > 0.45f) puff(kDust, at + vec3(0, 0.05f, 0), up, 1, b.floorDust(at, 0.45f), 0.6f);
         break;
     case Fx::Land:
         if (e.strength > 0.25f) b.thump(at, 0.35f + 0.7f * math::saturate(e.strength), 4 + static_cast<int>(6.0f * math::saturate(e.strength)));
         break;
     case Fx::Slide: break; // follow() has it, for as long as it lasts
     case Fx::Roll: b.thump(at, 0.7f, 5); break;
-    case Fx::BoardDown: puff(kDust, vec3(at.x, at.y * 0.5f, at.z), up, 4, vec4(vec3(kConcrete), 0.6f), 0.8f); break;
+    case Fx::BoardDown: puff(kDust, vec3(at.x, at.y * 0.5f, at.z), up, 4, b.floorDust(at, 0.6f), 0.8f); break;
     case Fx::GadgetLand: puff(kDust, at + n * 0.03f, n, 3, vec4(vec3(kConcrete), 0.6f), 0.5f); break;
     case Fx::BellStroke: b.light(at + vec3(0, 0.3f, 0), 1.5f, kAmberGlow, 0.08f); break; // its own lamp
     case Fx::FogBurst: // the cloud itself is GadgetView's
@@ -789,7 +795,7 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
         for (int i = 0; i < 3; ++i) { // from under it, on every side: inside it nobody would see any
             const float a = math::kTau * static_cast<float>(i) / 3.0f + 0.5f;
             const vec3 out(std::sin(a), 0.0f, std::cos(a));
-            ParticleSpray d = Impl::from(at + out * 0.6f + vec3(0, 0.1f, 0), up, kConcrete, 1.7f);
+            ParticleSpray d = Impl::from(at + out * 0.6f + vec3(0, 0.1f, 0), up, b.floorDust(at, 1.0f), 1.7f);
             d.velocity = out * 1.4f;
             d.radius = 6.0f;
             d.life = 1.4f;
@@ -870,13 +876,18 @@ void Effects::drawThreats(const std::vector<RailLine>& lines, const std::vector<
     }
 }
 
+void Effects::on(const Sim& sim) {
+    if (!m) return;
+    m->physics = &sim.physics();
+    m->sim = &sim;
+    m->water = sim.waterAt(sim.motor().feet());
+}
+
 void Effects::follow(const Sim& sim, float water, float dt) {
     m_marks.follow(sim, water, dt);
     if (!m) return;
     Impl& b = *m;
-    b.physics = &sim.physics();
-    b.sim = &sim;
-    b.water = sim.waterAt(sim.motor().feet());
+    on(sim);
     b.aim = sim.aimBlend(1.0f);
     if (dt <= 0.0f) return; // everything stands still
     b.gun(dt);

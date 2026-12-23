@@ -11,6 +11,7 @@ MeshData ringMesh(int sides, float inside);
 class Effects {
 public:
     void build(World& world, const Art& art);
+    void on(const Sim& sim); // the ground they are on, for what is played before the first follow()
     void play(const FxEvent& e, const vec3& muzzle); // muzzle: of the drawn gun, for the flash
     void drawBullets(const std::vector<Bullet>& bullets, float alpha, const vec3& muzzle);
     // The red line of a charging rail gun, and shells with the circles they will land in.
