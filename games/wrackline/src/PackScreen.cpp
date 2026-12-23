@@ -113,6 +113,7 @@ struct PackScreen::Impl {
     int index = -1; // of the case
     Held held;
     bool takingAll = false; // what turns up goes straight into the pack
+    int taken = 0;          // so far in the search
     std::string message;
     float messageLeft = 0.0f;
 
@@ -185,7 +186,9 @@ struct PackScreen::Impl {
         const Store* from = loot->store(Where::Case, index);
         if (!from) return;
         if (from->empty()) return say("There is nothing left in it");
-        takingAll = loot->searching(loot->cases()[static_cast<size_t>(index)]);
+        const Loot::Case& c = loot->cases()[static_cast<size_t>(index)];
+        takingAll = loot->searching(c);
+        taken = c.searched;
         bool left = false;
         act([&] {
             int n = 0;
@@ -195,9 +198,7 @@ struct PackScreen::Impl {
             }
             return n;
         });
-        if (!left) return;
-        say("The rest does not fit in the pack");
-        takingAll = false;
+        if (left) say(takingAll ? "Not all of it fits in the pack" : "The rest does not fit in the pack");
     }
     void leave() {
         shut();
@@ -492,11 +493,7 @@ void PackScreen::update(Input& in, const Load& load, float dt) {
     if (in.rawPressed(MouseButton::Right))
         if (const auto* under = dynamic_cast<Impl::SlotNode*>(m->ui->hovered())) m->half(under->slot);
 
-    if (m->takingAll && m->index >= 0 && m->held.count == 0) {
-        const Loot::Case& c = m->loot->cases()[static_cast<size_t>(m->index)];
-        if (!c.holds.empty()) m->takeAll();
-        else m->takingAll = false;
-    }
+    if (m->takingAll && m->index >= 0 && m->held.count == 0 && m->loot->cases()[static_cast<size_t>(m->index)].searched != m->taken) m->takeAll();
     m->refresh(load);
     if (!m->ui->focused()) m->setStart();
     m->showHand(in.mousePosition());

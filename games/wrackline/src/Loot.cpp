@@ -215,44 +215,52 @@ void Loot::build(Case& c) {
 }
 
 // The robot lies there itself and is what you see. This is only the light of a core, and a body where nothing is left.
+// A part of a wreck: a box, or a model if there is one.
+Entity Loot::addBox(const Case& c, const vec3& at, const vec3& size, const quat& turn, u32 colour) {
+    Material m;
+    m.color = vec4(color::hex(colour), 1.0f);
+    m.roughness = 0.5f;
+    m.metallic = 0.5f;
+    const Entity e = m_world.create(Transform{at, turn, size});
+    m_world.add<MeshRenderer>(e, m_art.cube, m);
+    m_world.setParent(e, c.root, false);
+    return e;
+}
+
+Entity Loot::addModel(const Case& c, const std::string& name, const Transform& where) {
+    const Prop* prop = m_art.props ? m_art.props->find(name) : nullptr;
+    if (!prop) return kNullEntity;
+    const Entity root = m_world.create(where);
+    for (const PropPart& p : prop->parts) {
+        const Entity e = m_world.create(Transform::fromMatrix(p.rest));
+        Material m = p.material;
+        if (p.name.starts_with("glow")) m.emissiveIntensity = kCoreShine;
+        m_world.add<MeshRenderer>(e, p.mesh, m);
+        m_world.setParent(e, root, false);
+    }
+    m_world.setParent(root, c.root, false);
+    return root;
+}
+
 void Loot::buildWreck(Case& c) {
     if (!m_art.cube) return;
     const vec3 half = halfOf(c);
-    const auto box = [&](const vec3& at, const vec3& size, const quat& turn, u32 colour) {
-        Material m;
-        m.color = vec4(color::hex(colour), 1.0f);
-        m.roughness = 0.5f;
-        m.metallic = 0.5f;
-        const Entity e = m_world.create(Transform{at, turn, size});
-        m_world.add<MeshRenderer>(e, m_art.cube, m);
-        m_world.setParent(e, c.root, false);
-        return e;
-    };
-    const auto model = [&](const std::string& name, const Transform& where) {
-        const Prop* prop = m_art.props ? m_art.props->find(name) : nullptr;
-        if (!prop) return kNullEntity;
-        const Entity root = m_world.create(where);
-        for (const PropPart& p : prop->parts) {
-            const Entity e = m_world.create(Transform::fromMatrix(p.rest));
-            Material m = p.material;
-            if (p.name.starts_with("glow")) m.emissiveIntensity = kCoreShine;
-            m_world.add<MeshRenderer>(e, p.mesh, m);
-            m_world.setParent(e, root, false);
-        }
-        m_world.setParent(root, c.root, false);
-        return root;
-    };
     // On its side, with a skid and the torn duct on the ground.
-    if (c.body && model("wreck_" + c.machine, Transform{{0.0f, 0.07f, 0.0f}, glm::angleAxis(0.4f, vec3(0, 0, 1)) * glm::angleAxis(-0.07f, math::kRight)}) == kNullEntity) {
+    if (c.body && addModel(c, "wreck_" + c.machine, Transform{{0.0f, 0.07f, 0.0f}, glm::angleAxis(0.4f, vec3(0, 0, 1)) * glm::angleAxis(-0.07f, math::kRight)}) == kNullEntity) {
         const quat tilt = glm::angleAxis(0.35f, math::kForward); // STAND-IN: a hull and a torn plate
-        box({0.0f, half.y * 0.55f, 0.0f}, {half.x * 1.1f, half.y * 1.0f, half.z * 1.3f}, tilt, 0x30363a);
-        box({half.x * 0.7f, half.y * 0.2f, -half.z * 0.2f}, {half.x * 0.7f, 0.04f, half.z * 0.7f}, glm::angleAxis(0.25f, math::kRight), 0xcfcdc4);
+        addBox(c, {0.0f, half.y * 0.55f, 0.0f}, {half.x * 1.1f, half.y * 1.0f, half.z * 1.3f}, tilt, 0x30363a);
+        addBox(c, {half.x * 0.7f, half.y * 0.2f, -half.z * 0.2f}, {half.x * 0.7f, 0.04f, half.z * 0.7f}, glm::angleAxis(0.25f, math::kRight), 0xcfcdc4);
     }
-    if (!holdsCore(c)) return;
-    // The core shows on top of it, larger than it is.
+    dress(c);
+}
+
+// The core lies on top of its wreck, larger than it is.
+void Loot::showCore(Case& c) {
+    if (!m_art.cube) return;
+    const vec3 half = halfOf(c);
     const Transform on{{0.0f, half.y * 1.1f, 0.0f}, glm::angleAxis(0.35f, glm::normalize(vec3(1, 0, 1))), vec3(1.5f)};
-    c.lamp = model("item_" + machineOf(c)->core, on);
-    if (c.lamp == kNullEntity) c.lamp = box(on.position, vec3(0.1f + 0.25f * half.y), on.rotation, 0x2a2438);
+    c.lamp = addModel(c, "item_" + machineOf(c)->core, on);
+    if (c.lamp == kNullEntity) c.lamp = addBox(c, on.position, vec3(0.1f + 0.25f * half.y), on.rotation, 0x2a2438);
     PointLightComponent light;
     light.color = color::hex(kCoreGlow);
     light.intensity = 2.5f;
@@ -318,15 +326,15 @@ void Loot::dress(Case& c) {
     // The lid: the seal lets go with a jolt, it sticks a moment, and then it swings up.
     const float give = math::saturate(c.lift / 0.12f), swing = math::saturate((c.lift - 0.28f) / 0.72f);
     if (c.lid != kNullEntity) m_world.get<Transform>(c.lid).rotation = glm::angleAxis(math::radians(4.0f * give + 74.0f * swing * swing * (3.0f - 2.0f * swing)), math::kRight);
-    if (c.lamp == kNullEntity) return;
-    if (!c.machine.empty()) {
-        if (holdsCore(c)) { // its light swells as you get into it
-            if (c.glow != kNullEntity) m_world.get<PointLightComponent>(c.glow).intensity = 2.5f + 3.0f * c.lift;
-            return;
-        }
-        for (Entity* e : {&c.lamp, &c.glow}) m_world.destroyWithChildren(std::exchange(*e, kNullEntity));
+    if (!c.machine.empty()) { // the core shows in it until it is taken out
+        const bool core = holdsCore(c);
+        if (core && c.lamp == kNullEntity) showCore(c);
+        if (c.lamp == kNullEntity) return;
+        if (core) m_world.get<PointLightComponent>(c.glow).intensity = 2.5f + 3.0f * c.lift; // its light swells as you get into it
+        else for (Entity* e : {&c.lamp, &c.glow}) m_world.destroyWithChildren(std::exchange(*e, kNullEntity));
         return;
     }
+    if (c.lamp == kNullEntity) return;
     Material& m = m_world.get<MeshRenderer>(c.lamp).material;
     m.emissive = vec3(1.0f);
     m.emissiveIntensity = c.sealed ? 6.0f : 0.0f; // steady: a white light that pulses is a calm machine
@@ -530,7 +538,7 @@ void Loot::step(const LootInput& in, float dt) {
     Case& c = m_cases[static_cast<size_t>(m_opening)];
     c.progress += dt;
     noises.push_back({c.spot.position + vec3(0, 0.5f, 0), c.machine.empty() ? m_data.rules.openNoise : m_data.rules.searchNoise, false, Sound::SupplyCase});
-    c.lift = std::max(c.lift, openProgress());
+    c.lift = std::max(c.lift, std::min(c.lift + dt / 0.2f, openProgress()));
     dress(c);
     if (c.progress < timeFor(c) - 0.5f * dt) return;
     c.progress = 0.0f;
@@ -557,7 +565,7 @@ void Loot::skipEmpty(Case& c) const {
 }
 
 void Loot::search(float dt) {
-    if (m_in.looking < 0 || !nearCase(m_in.looking)) return;
+    if (m_in.looking < 0 || m_in.afloat || !nearCase(m_in.looking)) return;
     Case& c = m_cases[static_cast<size_t>(m_in.looking)];
     if (!searching(c)) return;
     c.progress += dt;
@@ -699,6 +707,7 @@ bool Loot::load(const Json& j, std::string* error) {
             if (c.searched < 0 || c.searched > size) throw std::runtime_error("more of a case has been searched than there is");
             c.holds.slots.assign(static_cast<size_t>(size), {});
             c.holds.load(s.at("holds"), m_data, lost);
+            if (!c.sealed) skipEmpty(c);
             cases.push_back(std::move(c));
         }
     } catch (const std::exception& e) {

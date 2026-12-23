@@ -2,6 +2,7 @@
 // The yard's scene with a pack: its page on its key, the use key for what lies about, and what you can't do with
 // your hands full. For the yard with loot (LootScene.h) and for a raid (RaidScene.h), which step the loot.
 #include "PackScreen.h"
+#include "PadUse.h"
 #include "YardScene.h"
 
 namespace wl {
@@ -15,6 +16,7 @@ protected:
     void buildPack(Loot& loot); // it must outlive the scene's last frame
     bool keysTaken() const override { return m_screen.visible(); } // G drops a stack there
     void read();      // once a frame: what the pack changes about the devices
+    bool tapOpens() const; // a tap of X is enough for the case ahead
     void busyHands(); // before each step: what you can't do with the pack open or a hand on a case
     void openPack(int caseIndex);
     void closePack(); // and back to the game
@@ -31,7 +33,7 @@ protected:
     bool m_packWas = false;                                  // Tab or View was down
     bool m_padUsed = false;                                  // this hold of X was a use, not a reload
     bool m_padWait = false;                                  // X was down when the pack closed: it has to come up first
-    float m_padHold = 0.0f;
+    PadUse m_padUse;
     bool m_stagedUse = false;
 };
 

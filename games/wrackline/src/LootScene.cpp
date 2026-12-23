@@ -358,15 +358,14 @@ void LootScene::selftestStep() {
         if (t == 45) press(SDL_SCANCODE_W, false);
         if (t == 60) {
             check(m_loot->target().type == Loot::Target::Type::Case && m_loot->target().index == last, "a few steps, and it can be searched");
-            press(SDL_SCANCODE_E, true);
         }
+        tap(61, SDL_SCANCODE_E);
         if (t == 110) {
-            check(m_loot->opening() == last && wreck.sealed && !m_screen.visible(), "holding E searches it");
+            check(m_loot->opening() == last && wreck.sealed && !m_screen.visible(), "one press of E gets into it");
             check(m_sim->lastNoise() > 18.0f, "which can be heard");
         }
         if (t == 165) {
             check(!wreck.sealed && m_screen.visible() && m_screen.openCase() == last, "the pack opens beside what is in it");
-            press(SDL_SCANCODE_E, false);
             m_count = filled(wreck.holds);
             check(m_count > 0, "and it is not empty");
         }

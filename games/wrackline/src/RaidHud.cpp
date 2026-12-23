@@ -290,7 +290,7 @@ void controls(UiNode& parent) {
         {"Move, look", "W A S D, mouse", "Sticks"}, {"Sprint", "Left Shift", "L3"},   {"Jump, climb", "Space", "A"},    {"Crouch, slide", "Left Ctrl or C", "B"},
         {"Roll", "Left Alt", "RB"},                 {"Aim, fire", "Right, left mouse", "LT, RT"}, {"Reload", "R", "X"},
         {"Change gun", "1 2 3 or wheel", "Y"},      {"Gun parts", "G", "D-pad left"},   {"Bandage", "H", "D-pad down"},     {"Throw or place", "Hold 4 5 6, let go", "Hold D-pad right"},
-        {"Pick up, open, use", "E", "Hold X"},      {"Your pack", "Tab", "View"},        {"Swap shoulder", "Q", "D-pad up"}, {"Pause", "Esc", "Start"},
+        {"Open, search", "E", "X"},         {"Pick up, use", "E", "Hold X"},      {"Your pack", "Tab", "View"},        {"Swap shoulder", "Q", "D-pad up"}, {"Pause", "Esc", "Start"},
     };
     UiNode& list = parent.add<UiNode>();
     list.setGap(4.0f);

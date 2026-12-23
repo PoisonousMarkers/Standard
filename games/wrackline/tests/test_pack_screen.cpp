@@ -590,3 +590,47 @@ TEST_CASE("loot hud: the prompt, the case's progress and the weight") {
     b.hud.update(s);
     CHECK_FALSE(b.reads("25 of 45 kg"));
 }
+
+TEST_CASE("pack screen: Take all during a search takes what turns up, also after something that does not fit") {
+    Bench b;
+    REQUIRE(b.loot->machineBroke({.kind = "bulwark", .id = "one", .at = vec3(0, 0, -3.0f)}) > 0);
+    const int wreck = static_cast<int>(b.loot->cases().size()) - 1;
+    b.body.forward = glm::normalize(vec3(0, -0.3f, -1));
+    b.body.use = true;
+    b.frame();
+    b.body.use = false;
+    for (int i = 0; i < 100; ++i) b.frame();
+    const Loot::Case& c = b.loot->cases()[static_cast<size_t>(wreck)];
+    REQUIRE(b.loot->searching(c));
+    const float core = b.loot->data().kg("bulwark_core");
+    float rest = 0.0f, least = 100.0f;
+    for (size_t i = 1; i < c.holds.slots.size(); ++i)
+        if (const Stack& s = c.holds.slots[i]; !s.empty()) rest += b.loot->data().kg(s.item) * static_cast<float>(s.count), least = std::min(least, b.loot->data().kg(s.item));
+    bool room = true;
+    SUBCASE("there is room") {}
+    SUBCASE("the core is too heavy") { room = false; }
+    if (!room) { // for the lightest thing, not for the core
+        b.data.rules.weightIsLimit = true;
+        b.data.rules.packKg = core - 0.1f;
+        REQUIRE(least < core - 0.1f);
+        b.frame();
+    }
+    b.screen.open(wreck);
+    b.frame();
+
+    // A hidden thing does nothing, whatever you press on it.
+    b.focus(kThere);
+    for (const Key k : {SDL_SCANCODE_RETURN, SDL_SCANCODE_E, SDL_SCANCODE_F, SDL_SCANCODE_G}) b.key(k);
+    CHECK(b.loot->pack.bag.empty());
+    CHECK(b.loot->ground().empty());
+    CHECK(b.reads("Searching"));
+
+    b.body.looking = wreck;
+    b.click(b.ui().find("pack_take_all")->screenRect().center());
+    for (int i = 0; i < 400; ++i) b.frame();
+    CHECK_FALSE(b.loot->searching(c));
+    CHECK(b.loot->pack.count("bulwark_core") == (room ? 1 : 0));
+    CHECK(c.holds.empty() == room);
+    if (room) CHECK(b.loot->carried() == doctest::Approx(core + rest));
+    else CHECK(b.loot->carried() >= least);
+}

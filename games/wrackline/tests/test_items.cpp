@@ -104,7 +104,8 @@ TEST_CASE("loot.json: the limits of the design, and sites that make sense") {
     CHECK(r.packKg == 45.0f);
     CHECK(r.pouchSlots == 2);
     CHECK(r.pouchSlotKg == 1.0f);
-    CHECK(r.openTime == 3.0f);
+    CHECK(r.openTime == 1.0f); // Mark-Ryan, 23 December; the design said 3
+    CHECK(r.itemTime == 0.5f);
     CHECK(r.openNoise == 15.0f);
     CHECK(r.casesMin == 3);
     CHECK(r.casesMax == 5);
@@ -204,7 +205,7 @@ TEST_CASE("items: a mistake in a file is refused, explained, and changes nothing
         swapped(goodLoot, "[0.6, 0.4, 0.8]", "[0.6, 0, 0.8]"),
         swapped(goodLoot, "[0.6, 0.4, 0.8]", "[0.6, 0.4]"),
         swapped(goodLoot, R"("name": "Lark",)", R"("name": "",)"),
-        swapped(goodLoot, R"("search": 4.0)", R"("search": -4.0)"),
+        swapped(goodLoot, R"("open": 2.0)", R"("open": -2.0)"),
     };
     for (const std::string& text : badLoot) {
         std::string error;

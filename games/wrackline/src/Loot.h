@@ -128,6 +128,9 @@ private:
     void fill(Case& c, const LootSite& site, Dice dice) const;
     void build(Case& c);  // body, look and light
     void buildWreck(Case& c);
+    void showCore(Case& c);
+    Entity addBox(const Case& c, const vec3& at, const vec3& size, const quat& turn, u32 colour);
+    Entity addModel(const Case& c, const std::string& name, const Transform& where);
     const Machine* machineOf(const Case& c) const; // null: not a wreck
     vec3 halfOf(const Case& c) const;
     float timeFor(const Case& c) const; // s to open it

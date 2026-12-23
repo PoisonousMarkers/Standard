@@ -1,5 +1,6 @@
 // Loot in the yard: supply cases, things on the ground, what machines leave, saving, and the weight on your back.
 #include "Fight.h"
+#include "PadUse.h"
 #include "Loot.h"
 #include "LootFiles.h"
 #include "Sim.h"
@@ -343,6 +344,50 @@ TEST_CASE("cases: its things turn up one after another while you look, and only 
     r.step(60);
     CHECK(r.noises.size() == heard); // done, and quiet
     CHECK(r.loot->moveAny({Loot::Where::Pack, 5}, Loot::Where::Case, 3, 0) == 3);
+}
+
+TEST_CASE("cases: nothing turns up while you swim") {
+    Raid r;
+    r.loot->start(8, {{"yard", vec3(0.0f)}});
+    r.standAt(0);
+    r.use();
+    r.step(65);
+    r.in.looking = 0;
+    r.in.afloat = true;
+    r.step(100);
+    CHECK(r.count(Ev::ItemFound) == 0);
+    r.in.afloat = false;
+    r.step(35);
+    CHECK(r.count(Ev::ItemFound) == 1);
+}
+
+TEST_CASE("saving: a half-searched case whose next thing no longer exists goes on with the one after it") {
+    Raid a, b;
+    a.loot->start(8, {{"yard", vec3(0.0f)}});
+    a.standAt(0);
+    a.use();
+    a.step(65);
+    Json j = a.loot->save();
+    Json& holds = j["cases"][0]["holds"];
+    REQUIRE(holds.size() >= 2);
+    const int next = holds[1]["slot"].get<int>();
+    holds[0]["item"] = "no_such_thing";
+    REQUIRE(b.loot->load(j));
+    CHECK(b.loot->searching(b.loot->cases()[0]));
+    CHECK(b.loot->cases()[0].searched == next);
+}
+
+TEST_CASE("pad: a tap opens what is ahead when X goes down, holding uses it, and else it is a reload") {
+    constexpr float dt = 1.0f / 60.0f;
+    PadUse x;
+    CHECK(x.step(true, true, true, dt)); // at a shut case: at once
+    CHECK_FALSE(x.step(false, true, true, dt));
+    CHECK_FALSE(x.step(true, false, false, dt)); // running past one with X down
+    for (int i = 0; i < 60; ++i) CHECK_FALSE(x.step(true, true, false, dt));
+    x.step(false, false, false, dt);
+    int frames = 0;
+    while (!x.step(true, false, true, dt) && frames < 100) ++frames; // a thing on the ground, or a searched case
+    CHECK(frames == doctest::Approx(PadUse::kHold / dt).epsilon(0.1));
 }
 
 TEST_CASE("cases: walking off or losing your hands starts it over") {

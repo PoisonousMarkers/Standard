@@ -418,8 +418,8 @@ void RaidScene::stage() {
         for (float t = 0.0f; t < seconds; t += dt) {
             m_game->step(m_input, {std::exchange(use, false), !m_screen.visible(), m_screen.openCase()}, dt);
             physics().step(dt);
+            lootEvents();
         }
-        lootEvents();
     };
     const auto stand = [&](const vec3& at, float yaw, float pitch) {
         m_sim->motor().teleport(at);
