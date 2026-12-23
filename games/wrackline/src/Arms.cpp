@@ -121,7 +121,7 @@ const GunGrasps& gunGrasps(int weapon) {
         {rightHand({0.0f, -0.066f, 0.022f}, 0.031f, 0.12f, 0.05f), over(0.054f), true}, // Fid
         {clear, under({-0.028f, -0.036f, -0.185f})},           // Longshore
         {clear, round({0.0f, -0.082f, -0.290f}, 0.022f), true}, // Windlass: the stop ahead of its drum
-        {clear, round({0.0f, -0.074f, -0.219f}, 0.023f), true}, // Donkey: its front grip
+        {clear, {{-0.099f, -0.190f, -0.152f}, glm::normalize(vec3(0.64f, -0.25f, -0.84f)), glm::normalize(vec3(0.14f, 0.95f, -0.11f)), 0.80f}}, // Donkey: under its drum, which hangs where an arm would go to the front grip
         {beside, under({-0.036f, -0.046f, -0.165f})},          // Keelson
         {clear, under({-0.026f, -0.060f, -0.270f})},           // Bollard: the bar ahead of the drum
         {pistol, over(0.050f), true},

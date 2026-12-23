@@ -1466,7 +1466,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
     }
     // Rolling: along the side, clear of the knees.
     Frame tucked{chest.point({0.33f * p.side, -0.10f, -0.08f}), chest.turn * ry(-0.05f * p.side) * rx(-0.45f)};
-    if (fluid) tucked = {chest.point({0.14f * p.side, 0.02f, -0.17f}), chest.turn * ry(1.25f * p.side) * rx(-0.45f)}; // flat across the body, clear of the thighs
+    if (fluid) tucked = {chest.point({tune(18, -0.01f) * p.side, tune(19, 0.09f), tune(20, -0.22f)}), chest.turn * ry(tune(21, 1.29f) * p.side) * rx(tune(22, -0.39f))}; // flat across the body, clear of the thighs
     inHands = Frame::mix(inHands, b.body != kNullEntity ? Frame::mix(lowered, tucked, smooth(2.0f * close - 1.0f)) : lowered, close);
     // Kick: straight back, muzzle a touch up.
     if (!fluid) {
@@ -1604,7 +1604,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                 const quat turn = rx(-tilt) * facing(barrel, {std::cos(slant), std::sin(slant), 0.0f});
                 carried[i] = {pack.point(middle + vec3(0.0f, 0.0f, 0.44f * std::max(tilt, 0.0f)) + turn * vec3(0.0f, 0.03f, 0.46f)), pack.turn * turn};
                 // Rolling: round to the side that stays off the ground, along the bent back, or the figure would stand on its ends.
-                carried[i] = Frame::mix(carried[i], {chest.point({both > 0.5f ? 0.20f : -0.20f, 0.17f, 0.17f}), chest.turn * rx(-0.5f * math::kPi + 0.52f)}, close);
+                carried[i] = Frame::mix(carried[i], {chest.point({(both > 0.5f ? 1.0f : -1.0f) * tune(23, 0.38f), tune(24, 0.12f), tune(25, 0.10f)}), chest.turn * rx(-0.5f * math::kPi + tune(26, 0.37f))}, close);
                 carried[i].at += chest.turn * vec3(both > 0.5f ? 0.10f : -0.10f, 0.0f, 0.05f) * std::sin(math::kPi * close);
                 round[i] = 0.42f;
             }
@@ -1613,7 +1613,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                 const float under = b.slide * (b.first ? 1.0f : 0.0f) * (1.0f - close); // in a slide on that side it would drag along the ground
                 carried[i] = {pack.point({-0.232f - aside - 0.024f * under, 0.03f + 0.15f * under, 0.055f}), pack.turn * rz(0.03f + b.slingAside.at * (1.0f - under)) * rx(-0.5f * math::kPi - back - 0.30f * under)};
                 // Rolling: drawn up along the bent back, or the figure would stand on its ends.
-                carried[i] = Frame::mix(carried[i], {chest.point({-0.20f, 0.17f, 0.17f}), chest.turn * rx(-0.5f * math::kPi + 0.52f)}, close);
+                carried[i] = Frame::mix(carried[i], {chest.point({-tune(23, 0.38f), tune(24, 0.12f), tune(25, 0.10f)}), chest.turn * rx(-0.5f * math::kPi + tune(26, 0.37f))}, close);
                 round[i] = math::lerp(0.42f, 0.10f + 0.55f * math::saturate(0.5f + 0.5f * p.side), moved);
                 if (moved < 0.999f) carried[i] = Frame::mix(across, carried[i], moved), carried[i].at += pack.turn * vec3(-0.10f, 0.0f, 0.10f) * std::sin(math::kPi * moved); // round the corner of the pack
             }
@@ -1752,6 +1752,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                     s.moveAll(at);
                 } else {
                     willing.turn = vec3(0.35f);
+                    if (b.outEased[i].at > 0.90f) in.push_back({&b.flesh, b.bonesOfLimbs({Impl::UpperArms}), -0.004f});
                     for (const Obstacle& o : gunsNow) in.push_back(o);
                 }
                 const bool magazineOff = fresh && (p.load.out[i] || (inHandsNow && p.load.active));
