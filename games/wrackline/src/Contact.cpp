@@ -404,6 +404,7 @@ float yield(Solid& thing, const std::vector<uint8_t>& counts, const mat4& frame,
         }
         float stretched = 0.0f;
         for (const Reach& arm : arms) {
+            if (worst > 0.002f && round + 1 >= rounds && rounds > 1) break; // the body has the last word
             const vec3 at = vec3(now * vec4(arm.at, 1.0f)), to = arm.shoulder - at;
             const float far = std::max(glm::length(to), 1e-4f), off = far > arm.most ? far - arm.most : std::max(arm.least - far, 0.0f);
             if (off <= 0.0f) continue;

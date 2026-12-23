@@ -417,8 +417,13 @@ struct PlayerModel::Impl {
     Yield headYields;
     std::array<float, kWeaponCount> sideOn{};      // radians more side on behind this gun than usual, for the front arm to keep its bend
     std::array<vec3, 2> shoulderAtChest{};       // the shoulders as they were a moment ago, seen from the chest
+    std::vector<Entity> ownNodes;                 // of Rig::own()
+    std::array<std::array<std::array<float, 3>, HandBends::kFingers>, 2> fingerThick{}; // radius of each piece of each finger
+    std::array<float, 2> holdsGun{};              // 0..1: the hand is on the gun
     std::array<float, 2> reached{};               // metres from each shoulder to where its hand is wanted, on a gun; 0 elsewhere
     float aheadFound = 0.0f;                      // as it was found in the last picture
+    std::array<float, 7> didBefore{};
+    float newDoing = 1.0f;                        // 1: just began to do something else .. 0: at it for a while
     Spring sideTurn;
     Spring comesAhead;                            // metres a gun that is up stands further ahead than its line begins, for its butt to be before the shoulder
     std::array<Yield, 2> shoulderYields{};
@@ -434,6 +439,11 @@ struct PlayerModel::Impl {
             for (size_t i = 0; i < all.size(); ++i) all[i] |= limbs[l][i];
         return all;
     }
+    static bool rigHas(std::string_view name) {
+        for (int i = 0; i < Rig::kMain; ++i) if (Rig::name(static_cast<Rig::Main>(i)) == name) return true;
+        for (int i = 0; i < Rig::kMore; ++i) if (Rig::name(static_cast<Rig::More>(i)) == name) return true;
+        return false;
+    }
     void solids(const std::shared_ptr<const FigureShapes>& shapes) {
         if (!shapes || !shapes->body || !rig.ready()) return;
         shapesOf = shapes;
@@ -443,11 +453,21 @@ struct PlayerModel::Impl {
         for (std::vector<uint8_t>& l : limbs) l.assign(shapes->body->names.size(), 0);
         const auto starts = [](const std::string& bone, std::initializer_list<const char*> with) { return std::any_of(with.begin(), with.end(), [&](const char* w) { return bone.starts_with(w); }); };
         for (size_t i = 0; i < shapes->body->names.size(); ++i) {
-            const std::string& n = shapes->body->names[i];
+            // One it doesn't know, such as a plate, goes with what carries it.
+            size_t of = i;
+            while (!rigHas(shapes->body->names[of]) && shapes->body->parents[of] >= 0) of = static_cast<size_t>(shapes->body->parents[of]);
+            const std::string& n = shapes->body->names[of];
             const Limb l = starts(n, {"hand", "thumb", "index", "grip"}) ? Hands : starts(n, {"fore"}) ? Forearms : starts(n, {"arm", "elbow"}) ? UpperArms
                          : starts(n, {"thigh", "shin", "foot", "toe", "knee", "hip_", "pouch"}) ? Legs : starts(n, {"head", "neck"}) ? Skull : Torso;
             limbs[l][i] = 1;
         }
+        JointFrame open; // each hand as it is in the file
+        for (const size_t s : {size_t(0), size_t(1)})
+            for (int f = 0; f < HandBends::kFingers; ++f) {
+                open.at = rig.rest(static_cast<Rig::Main>(Rig::HandL + s));
+                const std::array<vec3, 4> at = rig.finger(f, s, open, {});
+                for (size_t n = 0; n < 3; ++n) fingerThick[s][static_cast<size_t>(f)][n] = math::clamp(-shapes->body->distance((at[n] + at[n + 1]) * 0.5f), 0.006f, 0.013f);
+            }
         for (const size_t s : {size_t(0), size_t(1)}) {
             shoulderBones[s].assign(shapes->body->names.size(), 0);
             for (size_t i = 0; i < shapes->body->names.size(); ++i)
@@ -458,6 +478,31 @@ struct PlayerModel::Impl {
             foreThick[s] = {thick(math::lerp(elbow, wrist, 0.15f)), thick(math::lerp(elbow, wrist, 0.40f)), thick(math::lerp(elbow, wrist, 0.65f)), thick(math::lerp(elbow, wrist, 0.88f))};
         }
     }
+    // A finger shuts joint by joint, from the knuckle on, each until it lies on `on` or is bent by `most`.
+    std::array<float, 3> closed(int finger, size_t side, const JointFrame& hand, const std::array<float, 3>& most, const Solid& on) const {
+        Solid::Bones near;
+        on.among(hand.at, 0.24f, {}, near);
+        if (near.empty()) return most;
+        std::array<float, 3> bends{-0.12f, 0.0f, 0.0f};
+        for (size_t n = 0; n < 3; ++n) {
+            const float thick = fingerThick[side][static_cast<size_t>(finger)][n];
+            const auto free = [&](float bend) {
+                std::array<float, 3> b = bends;
+                b[n] = bend;
+                const std::array<vec3, 4> at = rig.finger(finger, side, hand, b);
+                for (const float t : {0.55f, 1.0f})
+                    if (on.distance(math::lerp(at[n], at[n + 1], t), 0.03f, near) < thick) return false;
+                return true;
+            };
+            float is = bends[n], step = 0.16f;
+            if (!free(is)) continue;
+            while (is < most[n] && free(std::min(is + step, most[n]))) is = std::min(is + step, most[n]);
+            if (is < most[n])
+                for (int i = 0; i < 4; ++i) step *= 0.5f, is += is + step < most[n] && free(is + step) ? step : 0.0f;
+            bends[n] = is;
+        }
+        return bends;
+    }
     // Puts the figure's bones where a pose has them.
     void stand(const std::array<Frame, kJointCount>& j, const std::array<bool, kWears>& on) {
         std::array<JointFrame, Rig::kMain> main;
@@ -466,6 +511,7 @@ struct PlayerModel::Impl {
             main[i] = {f.point(bones[i].at), glm::normalize(f.turn * bones[i].rest)};
         }
         const auto rest = rig.solve(main, life);
+        const auto own = rig.solveOwn(main, rest, life);
         const auto put = [&](Solid& s) {
             const auto one = [&](std::string_view name, const JointFrame& f) {
                 const auto& names = s.shape()->names;
@@ -473,6 +519,7 @@ struct PlayerModel::Impl {
             };
             for (size_t i = 0; i < main.size(); ++i) one(Rig::name(static_cast<Rig::Main>(i)), main[i]);
             for (size_t i = 0; i < rest.size(); ++i) one(Rig::name(static_cast<Rig::More>(i)), rest[i]);
+            for (size_t i = 0; i < own.size(); ++i) one(rig.own()[i], own[i]);
             s.rest();
         };
         put(flesh);
@@ -539,7 +586,7 @@ struct PlayerModel::Impl {
             }
     }
 
-    void figure(const ModelRef& model, const std::array<ModelRef, kWears>& wear) {
+    void figure(const ModelRef& model, const std::array<ModelRef, kWears>& wear, const std::vector<PlateRule>& plates) {
         const auto node = [&] {
             const Entity e = world->create(Transform{});
             world->add<NoInterpolation>(e);
@@ -574,6 +621,8 @@ struct PlayerModel::Impl {
         for (const int s : {0, 1}) bind("fore" + sides[static_cast<size_t>(s)], s ? kForeR : kForeL, {0.0f, 0.5f * kForearm, 0.0f}, armTurn(s, "fore", "hand"));
         for (const int s : {0, 1}) bind("hand" + sides[static_cast<size_t>(s)], s ? kHandR : kHandL, vec3(0.0f), armTurn(s, "fore", "hand"));
         if (!rig.take(model->skeleton)) return;
+        rig.takeOwn(model->skeleton, plates);
+        for (const std::string& name : rig.own()) ownNodes.push_back(node()), drawn.bind(name, ownNodes.back());
         for (size_t i = 0; i < more.size(); ++i) {
             more[i] = i == Rig::Spine ? spine : node();
             if (i != Rig::Spine) drawn.bind(Rig::name(static_cast<Rig::More>(i)), more[i]);
@@ -587,6 +636,7 @@ struct PlayerModel::Impl {
             gear.opacity = 0.0f;
             for (size_t i = 0; i < bones.size(); ++i) gear.bind(Rig::name(static_cast<Rig::Main>(i)), bones[i].entity);
             for (size_t i = 0; i < more.size(); ++i) gear.bind(Rig::name(static_cast<Rig::More>(i)), more[i]);
+            for (size_t i = 0; i < ownNodes.size(); ++i) gear.bind(rig.own()[i], ownNodes[i]);
         }
     }
 
@@ -668,7 +718,7 @@ void PlayerModel::build(World& world, const Art& art) {
             add(hand, box, {0, -0.035f, 0}, {0.08f, 0.105f, 0.09f}, kGlove);
         }
     };
-    if (art.player) b.figure(art.player, {art.smallPack, art.pack, art.bigPack, art.vest50, art.vest75, art.quietBoots}), b.solids(art.shapes);
+    if (art.player) b.figure(art.player, {art.smallPack, art.pack, art.bigPack, art.vest50, art.vest75, art.quietBoots}, art.playerPlates), b.solids(art.shapes);
     else boxes();
 
     const auto cloth = [&] {
@@ -1727,7 +1777,13 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             for (size_t i = 0; i < all.size(); ++i) all[i] = b.gunSolid[static_cast<size_t>(g)].shape()->names[i] != "magazine";
             return all;
         };
-        const float rough = math::saturate(b.roll + b.slide + b.air);
+        // Where the body has pushed a gun it mostly stays: the next step would push it there again. Only when something
+        // else begins does it come back quickly.
+        const std::array<float, 7> doing{loose, b.sprint, p.crouch, b.slide + b.roll, handling, b.air, b.stowed};
+        float begins = 0.0f;
+        for (size_t i = 0; i < doing.size(); ++i) begins += std::abs(doing[i] - b.didBefore[i]) / std::max(dt, 1e-4f);
+        b.didBefore = doing;
+        b.newDoing = std::max(b.newDoing * std::exp(-5.0f * dt), math::saturate(0.6f * begins));
         for (const bool inHandsNow : {false, true})
             for (int g = 0; g < kWeaponCount; ++g) {
                 const size_t i = static_cast<size_t>(g);
@@ -1738,7 +1794,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                 Frame& f = j[static_cast<size_t>(kGun0) + i];
                 mat4 at = b.ofGun(g, f);
                 s.moveAll(at);
-                gives.ease(math::lerp(9.0f, 16.0f, rough), dt);
+                gives.ease(math::lerp(1.0f, 14.0f, std::max(b.newDoing, bump(b.outEased[i].at, 0.0f, 0.1f, 0.9f, 1.0f))), dt);
                 const Yield gaveBefore = gives;
                 const quat fromChest = glm::inverse(f.turn) * chest.turn; // kept as seen from the chest: the gun itself may turn right round
                 gives.move = fromChest * gives.move, gives.turn = fromChest * gives.turn;
@@ -1827,7 +1883,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                     const mat4 on = glm::translate(mat4(1.0f), chest.at + chest.turn * there.at) * glm::mat4_cast(chest.turn * there.turn);
                     s.moveAll(on);
                     gives.move = fromThere * gives.move, gives.turn = fromThere * gives.turn;
-                    yield(s, parts, on, about, in, willing, gives, step == steps ? 3 : 2, arms);
+                    yield(s, parts, on, about, in, willing, gives, step == steps ? static_cast<int>(tune(0, 3.0f)) : 2, arms);
                     if (step == steps) f = b.gunFrom(g, yielded(on, about, gives));
                     gives.move = there.turn * gives.move, gives.turn = there.turn * gives.turn;
                 }
@@ -2129,6 +2185,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             if (starting) b.shoulderUp[s].put(lift), b.shoulderForward[s].put(ahead);
             const vec3 shoulder = chest.point(shoulderAt(rest, b.shoulderUp[s].to(lift, 24.0f, 0.8f, dt), b.shoulderForward[s].to(ahead, 24.0f, 0.8f, dt), out) + (solid ? b.shoulderYields[s].move : vec3(0.0f)));
 
+            b.holdsGun[s] = math::saturate(onGun * (trigger > 0.5f ? 1.0f : 1.0f - smooth(2.0f * handling)));
             b.shoulderAtChest[s] = glm::inverse(chest.turn) * (shoulder - chest.at);
             b.reached[s] = trigger < 0.5f && onGun > 0.9f && handling < 0.1f ? glm::length(hand.at - shoulder) : 0.0f;
 
@@ -2332,9 +2389,21 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         }
         if (b.rig.ready()) {
             for (size_t i = 0; i < shapes.size(); ++i) { // they open and close in a moment, never at once
-                HandShape& h = b.life.hands[i];
+                HandBends& h = b.life.hands[i];
                 const float quick = grasping && !starting ? 1.0f - std::exp(-24.0f * dt) : 1.0f;
-                h = {math::lerp(h.grip, shapes[i].grip, quick), math::lerp(h.index, shapes[i].index, quick), math::lerp(h.thumb, shapes[i].thumb, quick)};
+                HandBends to = HandBends::from(shapes[i]);
+                if (solid && grasping && b.gunSolid[hand0].shape()) {
+                    const bool trigger = i != offHand;
+                    for (int f = 0; f < HandBends::kFingers; ++f) {
+                        std::array<float, 3>& most = to.of[static_cast<size_t>(f)];
+                        // On a gun each finger closes as far as it can.
+                        if (!(trigger && f == 0))
+                            for (float& m1 : most) m1 = math::lerp(m1, std::min(1.5f * m1 + 0.15f, 1.85f), b.holdsGun[i]);
+                        most = b.closed(f, i, main[Rig::HandL + i], most, b.gunSolid[hand0]);
+                    }
+                }
+                for (size_t f = 0; f < h.of.size(); ++f)
+                    for (size_t n = 0; n < 3; ++n) h.of[f][n] = math::lerp(h.of[f][n], to.of[f][n], quick);
             }
             if (fluid) {
                 // The pack is heavy and tied on, the pouches are light, the hose is a hose.
@@ -2351,6 +2420,8 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             } else b.life.pack = b.life.pouches[0] = b.life.pouches[1] = quat(1, 0, 0, 0), b.life.hose = vec3(0.0f);
             const auto more = b.rig.solve(main, b.life);
             for (size_t i = 0; i < more.size(); ++i) place(b.more[i], more[i].at, more[i].turn);
+            const auto own = b.rig.solveOwn(main, more, b.life);
+            for (size_t i = 0; i < own.size(); ++i) place(b.ownNodes[i], own[i].at, own[i].turn);
         } else place(b.spine, j[kPelvisJ].point({0.0f, 0.16f, 0.0f}), glm::slerp(j[kPelvisJ].turn, j[kChestJ].turn, 0.5f));
     }
     for (size_t g = 0; g < b.models.size(); ++g) {

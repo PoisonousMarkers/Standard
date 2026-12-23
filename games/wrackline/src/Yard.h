@@ -2,6 +2,7 @@
 // The Slip: a grey-box yard of 120 by 80 metres with a movement course, a water tank, a
 // firing lane, a pen with one Drover and an arena with a mixed group. Built in code from
 // boxes, 1 m to a grid square, so distances can be read off the walls.
+#include "Rig.h"
 #include "PlayerMotor.h"
 #include <array>
 #include <functional>
@@ -21,6 +22,7 @@ struct Art {
     ModelRef player, pack;                  // the figure, and what it wears on its back
     ModelRef smallPack, bigPack, vest50, vest75, quietBoots; // the rest it can wear, on the same skeleton
     std::shared_ptr<const struct FigureShapes> shapes; // the real shapes of the figure, its gear and the guns (Contact.h); none: they go through each other
+    std::vector<PlateRule> playerPlates; // how the plates of its armour turn with the limbs (Rig.h)
     std::shared_ptr<class Props> props;     // small things: loot, the supply case, gadgets
     // What burns or is about to, painted white with the shape in the alpha (ThreatFx.h).
     TextureRef warnRing, warnClose, beam, beamGround;

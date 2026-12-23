@@ -2,6 +2,9 @@
 #include "Contact.h"
 #include "GunArt.h"
 #include "Props.h"
+#include "Rig.h"
+#include <fstream>
+#include <iterator>
 #include <filesystem>
 
 namespace wl {
@@ -67,7 +70,8 @@ void Art::loadModels(Renderer& r, bool pass02) {
     picker = r.loadModel(at + "picker.glb");
     locker = r.loadModel(at + "locker.glb");
     gantry = r.loadModel(at + "gantry.glb");
-    player = r.loadModel(at + "wracker.glb");
+    player = r.loadModel(at + (std::getenv("WRACKER") ? std::getenv("WRACKER") : "wracker") + ".glb");
+    if (std::ifstream file(assets::path(at + (std::getenv("WRACKER") ? std::getenv("WRACKER") : "wracker") + ".json")); file) playerPlates = readPlates(std::string(std::istreambuf_iterator<char>(file), {}));
     pack = r.loadModel(at + "pack.glb");
     smallPack = r.loadModel(at + "small_pack.glb");
     bigPack = r.loadModel(at + "big_pack.glb");

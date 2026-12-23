@@ -10,7 +10,9 @@
 namespace wl {
 using namespace sd;
 
-inline ModelData modelFile(const std::string& name) {
+inline std::string privateName(const std::string& n) { const char* w = n == "wracker" ? std::getenv("WRACKER") : nullptr; return w ? w : n; } // PRIVATE
+inline ModelData modelFile(const std::string& name1) {
+    const std::string name = privateName(name1);
     auto data = gltf::parseFile(std::string(WL_DATA_DIR) + "/../models/stage-03/" + name + ".glb");
     REQUIRE(data);
     return std::move(*data);
@@ -33,7 +35,7 @@ inline std::shared_ptr<const FigureShapes> figureShapes() {
         for (int g = 0; g < kWeaponCount; ++g) names.push_back(weaponItem(g));
         return FigureShapes::load([](const std::string& name) -> std::optional<ModelData> {
             for (const char* folder : {"stage-03/", "props/"})
-                if (const std::string file = std::string(WL_DATA_DIR) + "/../models/" + folder + name + ".glb"; std::filesystem::exists(file)) return gltf::parseFile(file, gltf::Images::Shared);
+                if (const std::string file = std::string(WL_DATA_DIR) + "/../models/" + folder + privateName(name) + ".glb"; std::filesystem::exists(file)) return gltf::parseFile(file, gltf::Images::Shared);
             return std::nullopt;
         }, names);
     }();

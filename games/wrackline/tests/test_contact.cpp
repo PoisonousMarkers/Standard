@@ -126,3 +126,12 @@ TEST_CASE("gun profile" * doctest::skip()) {
         std::printf("\n");
     }
 }
+
+TEST_CASE("shape slice" * doctest::skip()) {
+    const auto all = figureShapes();
+    const float y = static_cast<float>(std::atof(std::getenv("SLICE")));
+    for (float z = -0.24f; z < 0.24f; z += 0.02f) {
+        for (float x = -0.30f; x < 0.30f; x += 0.01f) { const float d = all->body->distance({x, y, z}); std::printf("%c", d > 0.0f ? '.' : static_cast<char>('0' + std::min(static_cast<int>(-d * 100.0f), 9))); }
+        std::printf("\n");
+    }
+}
