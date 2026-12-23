@@ -15,8 +15,8 @@ the player are the Stage 03 models (`--pass-02` brings the three robots and the 
    at and ledges of 0.6 m that lift you over the Pickers' pulses. They come back when cleared.
 6. **Bulwark ground**: 63 by 47 m of open ground with the Bulwark on patrol, concrete blocks of 1.2 and 2.5 m,
    two sheets of metal its rail gun shoots through, and a platform of 3 m to drop onto its roof from.
-7. **Model show**: all six robots, the player and the three guns standing still, with their names. The Locker and the Gantry
-   are only here: they have no fight and no animation yet.
+7. **Model show**: all six robots, the player and the three guns standing still, with their names. The Locker has its
+   fight in 8; the Gantry's is in a raid, and `--gantry N` shows it.
 8. **Locker ground**: a lane 12 m wide and 34 m long with the Locker at its far end, solid cover of 1.2 and 2.5 m
    along it, and a way round on both sides to the core on its back.
 
@@ -30,8 +30,7 @@ space. It gives no protection, and the gun is ready 0.2 s after it.
 [A raid on the grey ground](#a-raid-on-the-grey-ground). "High Staithe" under it opens the town, and Close there leads back.
 What you own in the town is not yet what you take into that raid.
 
-Not in this test: choosing what you take along before a raid, the market, rival scavengers, the line gun, the Gantry's
-fight, final art.
+Not in this test: choosing what you take along before a raid, the market, rival scavengers, the line gun, final art.
 
 ## Build and run
 
@@ -177,6 +176,7 @@ The theme on the main menu stands in for the walk out: `Soundscape::setMenuMusic
 | `--gadgets` | the decoy bell, fog pot and limpet charge, cables and crates to break, and the rules for what machines hear |
 | `--shot N` | a staged moment for screenshots, 1 to 23, or 0 for the menu (with `--frames`, `--capture`) |
 | `--locker N` | a picture of the Locker's fight, 1 to 9, played by the real rules and then held (with `--steps`, `--frames`, `--capture`) |
+| `--gantry N` | the same of the Gantry's fight, 1 to 10: its round, the ring, the beam, the missiles, kneeling (5), the wreck (6, 7), its far missiles, under it, the ring from inside |
 | `--size W H` | window size |
 | `--mods ID,ID` | start with these gun mods fitted (ids in `gun_mods.json`) |
 | `--bench [--swap ID]` | start at the gun bench with its screen open, and put that part on |
@@ -219,7 +219,7 @@ limits, the cases' places and what is in them in `assets/data/loot.json`; both a
 "Raid" on the main menu, or `wrackline --raid`: the design's seven sites in grey boxes, 90 m wide and 45 to
 55 m deep each, going down from the shore, with the tide of board 02 over them and all four ways out. A higher road
 runs along the right-hand wall, with a ramp from each site, so that machines get out of the water. It is a test
-ground, not the map. Nine robots are on it: two Drovers, three Pickers, two Larks, a Bulwark and the Locker. Movement, guns,
+ground, not the map. Ten robots are on it: two Drovers, three Pickers, two Larks, a Bulwark, the Locker and the Gantry. Movement, guns,
 parts and gadgets are the yard's. Rounds, bandages and gadgets come out of the pack, and go back into it.
 
 | | Keyboard | Gamepad |
@@ -236,6 +236,11 @@ going down.
 Every number is in `assets/data/raid.json`, with the defaults in `src/RaidRules.h`; the ones marked
 "Placeholder" there are not in the design. It is read when the game starts. What is at home the first time is in
 `RaidGame::firstHome()`, also a placeholder.
+
+The Gantry (`Gantry.h`, its numbers under "Gantry" in `robots.json`) walks a round in the open part of the Outfall from 4:00 and
+goes to the deepest stop of it at 20:00, to wait for the sea. `RaidGame::gantryAt()` says where it is, for whoever wants to hear of it.
+It follows its stops in straight lines and knows no navmesh, so a route needs 6 m to each side with nothing higher than cover to
+climb.
 
 - `RaidGame`: a whole raid without a screen. It joins `Sim`, `Loot`, the pack (`PackCarried`), the sea and `Raid`.
 - `Raid`: its rules. The clock, the phases, the exits, the lost pack, going down, the sea.
