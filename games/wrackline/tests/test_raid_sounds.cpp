@@ -518,7 +518,7 @@ TEST_CASE("raid sounds: how it ended is what High Staithe says, and the band pla
         p.clock(1499.5);
         p.run(1.0f);
         REQUIRE(p.game.raid()->ended());
-        CHECK(p.played("splash_big") == 1);
+        CHECK(p.played("sea_down") == 1);
         CHECK(p.scape.air("amb_underwater") > 0.9f);
     }
 }

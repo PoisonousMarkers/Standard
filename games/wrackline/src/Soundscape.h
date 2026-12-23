@@ -67,7 +67,7 @@ private:
         VoiceId loop = kNoVoice;
         vec3 last{0.0f};
         float speed = 0.0f; // smoothed
-        bool open = false, seen = false, hostile = false;
+        bool open = false, seen = false, hostile = false, reloading = false;
     };
     struct Own { VoiceId loop = kNoVoice; float level = 0.0f; };
 

@@ -112,7 +112,7 @@ const std::vector<RaidSounds::Speaker>& RaidSounds::speakers() {
 }
 
 std::vector<std::string> RaidSounds::names() {
-    std::vector<std::string> all{"amb_flats_slack", "amb_flats_ebb", "amb_flood_near", "amb_flood_roar", "amb_underwater", "water_rise", "splash_big", "skip_call", "skip_winch", "skip_arrive",
+    std::vector<std::string> all{"amb_flats_slack", "amb_flats_ebb", "amb_flood_near", "amb_flood_roar", "amb_underwater", "water_rise", "sea_down", "skip_call", "skip_winch", "skip_arrive",
                                  "buoy_bell", "boat_engine", "boat_arrive", "boat_come", "boat_wait", "boat_heavy", "boat_last", "boat_away", "hatch_open", "hatch_close", "gate_walk", "pack_open",
                                  "ui_deny", "tail_indoor", "radio_ebb_ponds", "radio_ebb_outfall", "radio_slack", "radio_case", "radio_home_good", "radio_home_plain", "radio_home_empty",
                                  "radio_home_lost", "music_walk_out", "music_band"};
@@ -223,8 +223,7 @@ void RaidSounds::ended(Audio& audio, Soundscape& scape, const RaidGame& game) {
     m_band = r.how == RaidEnd::Left && goodReturn(home);
     if (r.how != RaidEnd::Left) {
         if (r.how == RaidEnd::Sea) {
-            play(audio, scape, "water_rise", feet, How::Thing);
-            play(audio, scape, "splash_big", feet, How::Thing);
+            play(audio, scape, "sea_down", feet, How::Page);
         } // Down has its own sound already: Fx::PlayerDown
         // "It'll turn up on the wrack line" is only true when there is a pack to find.
         m_home = r.pack ? "radio_home_lost" : "radio_home_empty";

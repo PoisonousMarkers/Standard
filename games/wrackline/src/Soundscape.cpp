@@ -1,4 +1,5 @@
 #include "Soundscape.h"
+#include "Locker.h"
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -46,7 +47,7 @@ const char* warningFor(RobotKind k) {
 bool Soundscape::load(const std::string& folder, std::string* error) {
     if (!m_bank.load(folder, error)) return false;
     // The yard's own sounds now; the rest waits in the catalogue for the mechanics that want it.
-    m_bank.prepare({"drover_drive", "lark_fly", "picker_run", "bulwark_drive", "locker_drive", "drover_louvre_open", "drover_louvre_shut", "bulwark_vent", "shell_fall", "breath_tired",
+    m_bank.prepare({"drover_drive", "lark_fly", "picker_run", "bulwark_drive", "locker_drive", "locker_reload", "drover_louvre_open", "drover_louvre_shut", "bulwark_vent", "shell_fall", "breath_tired",
                     "heart_low", "amb_flats_slack", "amb_wind_gust", "flats_creak", "flats_bird", "radio_open", "radio_close", "radio_lost", "radio_out_1", "radio_out_2",
                     "radio_out_3", "radio_drover", "radio_lark", "radio_bulwark", "radio_hurt", "music_walk_out"});
     return true;
@@ -81,7 +82,8 @@ void Soundscape::machinesSound(Audio& audio, const Sim& sim, float dt) {
         m.seen = true;
         const vec3 at = r->position();
         const bool open = r->louvre() > 0.15f;
-        if (fresh) m.last = at, m.open = open;
+        const bool reloading = r->locker() && r->locker()->stage() == Locker::Stage::Reload; // its pods are empty: go
+        if (fresh) m.last = at, m.open = open, m.reloading = reloading;
         const float now = dt > 0.0f ? std::min(glm::length(at - m.last) / dt, 15.0f) : m.speed;
         m.last = at;
         m.speed += (now - m.speed) * math::saturate(dt / 0.15f); // the simulation steps, the picture does not
@@ -112,6 +114,8 @@ void Soundscape::machinesSound(Audio& audio, const Sim& sim, float dt) {
             if (r->kind() == RobotKind::Drover) once(audio, open ? "drover_louvre_open" : "drover_louvre_shut", at);
             if (r->kind() == RobotKind::Bulwark && open) once(audio, "bulwark_vent", at);
         }
+        if (reloading && !m.reloading) once(audio, "locker_reload", at);
+        m.reloading = reloading;
         m.open = open;
         m.hostile = r->mood() == Mood::Hostile;
     }

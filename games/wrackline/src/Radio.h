@@ -21,6 +21,10 @@ public:
     bool inReach() const { return m_reach; }
     void setVolume(float v) { m_volume = v; }
 
+    // Shots are flying: a line that is not important waits until it can be understood, but not for ever.
+    static constexpr float kAfterShots = 1.2f, kWaitsLongest = 8.0f; // seconds. Placeholders.
+    void shots() { m_shots = kAfterShots; }
+
     void update(Audio& audio, SoundBank& bank, float dt); // dt: 0 while the game is paused
     void silence(Audio& audio);                           // stops at once and forgets what was waiting
     void reset() { m_said.clear(); }
@@ -40,7 +44,7 @@ private:
     std::string m_line;
     State m_state = State::Quiet;
     bool m_important = false, m_reach = true;
-    float m_left = 0.0f, m_pause = 0.0f, m_volume = 0.8f;
+    float m_left = 0.0f, m_pause = 0.0f, m_volume = 0.8f, m_shots = 0.0f, m_held = 0.0f;
     VoiceId m_voice = kNoVoice;
 };
 
