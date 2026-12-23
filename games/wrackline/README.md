@@ -177,7 +177,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--raid` | a raid on the grey ground instead of the yard; with `--selftest`, its own self-test |
 | `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena, 5 Bulwark, 6 models, 7 Locker |
 | `--gadgets` | the decoy bell, fog pot and limpet charge, cables and crates to break, and the rules for what machines hear |
-| `--shot N` | a staged moment for screenshots, 1 to 23, or 0 for the menu (with `--frames`, `--capture`) |
+| `--shot N` | a staged moment for screenshots, 1 to 24, or 0 for the menu (with `--frames`, `--capture`) |
 | `--locker N` | a picture of the Locker's fight, 1 to 9, played by the real rules and then held (with `--steps`, `--frames`, `--capture`) |
 | `--size W H` | window size |
 | `--mods ID,ID` | start with these gun mods fitted (ids in `gun_mods.json`) |
