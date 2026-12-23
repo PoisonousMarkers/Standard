@@ -64,7 +64,7 @@ struct Play {
     void step() {
         game.step(in, use, kDt);
         physics.step(kDt);
-        in.jumpPressed = in.crouchPressed = in.reloadPressed = in.healPressed = false;
+        in.jumpPressed = in.crouchPressed = in.reloadPressed = in.healPressed = in.stimPressed = false;
         in.selectWeapon = -1;
         use.pressed = false;
         for (RaidEvent& e : game.events) seen.push_back(std::move(e));
@@ -205,6 +205,164 @@ TEST_CASE("raid: bandages and gadgets come out of the pack") {
     a.run(1.0f);
     CHECK(a.pack().count("decoy_bell") == bells - 1);
     CHECK(a.game.sim().gadgets().count(Gadget::DecoyBell) == bells - 1);
+}
+
+TEST_CASE("raid: a stim comes out of the pack") {
+    Play a(true);
+    RaidProfile p = fresh();
+    a.game.begin(p, RaidGame::Kit::Own, 2);
+    const int stims = a.pack().count("stim");
+    REQUIRE(stims > 0);
+    a.run(0.2f);
+    a.game.sim().motor().setStamina(0.0f);
+    a.in.stimPressed = true;
+    a.run(1.0f);
+    CHECK(a.game.sim().stimming());
+    CHECK(a.pack().count("stim") == stims - 1); // as soon as it is opened
+    const float before = a.game.sim().motor().stamina();
+    CHECK(before < 0.5f * a.tuning.move.staminaMax);
+    a.run(0.6f);
+    CHECK(a.game.sim().motor().stamina() == doctest::Approx(a.tuning.move.staminaMax));
+    CHECK(a.pack().count("stim") == stims - 1);
+}
+
+namespace {
+RaidProfile withVest(const char* vest = "vest_50") {
+    RaidProfile p = fresh();
+    p.home.push_back(toJson(Things{{{Where::Storage, 0}, {vest, 1, 1}}})[0]);
+    return p;
+}
+} // namespace
+
+TEST_CASE("raid: the vest you wear takes the hits, and its wear stays with it") {
+    Play a(true);
+    RaidProfile p = withVest();
+    a.game.begin(p, RaidGame::Kit::Own, 3);
+    a.run(0.2f);
+    Stack& on = a.pack().kit.slots[Pack::kVest];
+    REQUIRE(on.item == "vest_50");
+    const Sim& sim = a.game.sim();
+    CHECK(sim.vest() == 50.0f);
+    const auto hit = [&](float damage) {
+        a.game.hurt(damage, a.feet() + vec3(2, 1, 0));
+        a.step();
+    };
+    hit(20.0f);
+    CHECK(sim.vest() == doctest::Approx(30.0f));
+    CHECK(sim.health() == 100.0f);
+    a.run(5.0f);
+    CHECK(sim.vest() == doctest::Approx(30.0f)); // nothing mends it here
+
+    // Off: the next hit is yours. On again: as it was.
+    Loot& loot = a.game.loot();
+    const Loot::Slot kit{Where::Kit, Pack::kVest};
+    REQUIRE(loot.moveAny(kit, Where::Pack, 1, -1) == 1);
+    hit(10.0f);
+    CHECK(sim.vestMost() == 0.0f);
+    CHECK(sim.health() == doctest::Approx(90.0f));
+    const auto inBag = [&] {
+        for (size_t i = 0; i < a.pack().bag.slots.size(); ++i)
+            if (a.pack().bag.slots[i].item == "vest_50") return static_cast<int>(i);
+        return -1;
+    };
+    REQUIRE(loot.move({Where::Pack, inBag()}, kit, 1, -1) == 1);
+    a.step();
+    CHECK(sim.vest() == doctest::Approx(30.0f));
+
+    // On the ground and up again.
+    REQUIRE(loot.drop(kit, 1, -1) == 1);
+    a.step();
+    CHECK(sim.vestMost() == 0.0f);
+    const auto lying = std::find_if(loot.ground().begin(), loot.ground().end(), [](const auto& i) { return i.stack.item == "vest_50"; });
+    REQUIRE(lying != loot.ground().end());
+    CHECK(lying->stack.worn == doctest::Approx(20.0f));
+
+    // A better one over it, and used up to the last point.
+    on = {"vest_75", 1};
+    a.step();
+    CHECK(sim.vest() == 75.0f);
+    hit(80.0f);
+    CHECK(sim.vest() == 0.0f);
+    CHECK(sim.vestMost() == 75.0f);
+    CHECK(sim.health() == doctest::Approx(85.0f));
+    hit(5.0f);
+    CHECK(sim.health() == doctest::Approx(80.0f));
+}
+
+TEST_CASE("raid: a worn vest is saved with the raid, and whole in the next one") {
+    Play a(true);
+    RaidProfile p = withVest();
+    a.game.begin(p, RaidGame::Kit::Own, 3);
+    a.game.hurt(33.3f, a.feet() + vec3(2, 1, 0));
+    // Not even a step between the hit and the save.
+    const RaidProfile kept = quit(p, a.game);
+    {
+        Play b(true);
+        std::string error;
+        REQUIRE_MESSAGE(b.game.resume(kept, &error), error);
+        CHECK(b.game.checkpoint() == a.game.checkpoint());
+        CHECK(b.game.sim().vest() == doctest::Approx(16.7f));
+        b.run(0.5f);
+        CHECK(b.game.sim().vest() == doctest::Approx(16.7f));
+        CHECK(b.game.sim().health() == 100.0f);
+    }
+    leaveByGate(a);
+    p.finish(a.result());
+    CHECK(atHome(p, "vest_50") == 1);
+    a.game.begin(p, RaidGame::Kit::Own, 4);
+    a.step();
+    CHECK(a.game.sim().vest() == 50.0f);
+
+    // The one in a lost pack too.
+    a.place(on(0, -60));
+    die(a);
+    p.finish(a.result());
+    REQUIRE(p.pack);
+    a.game.begin(p, RaidGame::Kit::Free, 5);
+    a.place(a.game.raid()->lostPack()->at + vec3(0.5f, 0.1f, 0));
+    a.press();
+    REQUIRE(a.pack().count("vest_50") == 1);
+    a.step();
+    CHECK(a.game.sim().vest() == 50.0f);
+}
+
+TEST_CASE("raid: quiet boots on your feet are quieter, in the pack they are not") {
+    Play a(true);
+    RaidProfile p;
+    a.game.begin(p, RaidGame::Kit::Free, 3);
+    a.in.move = {0, 1};
+    const auto heard = [&] {
+        float most = 0.0f;
+        a.run(1.0f);
+        for (int i = 0; i < 60; ++i) {
+            a.step();
+            most = std::max(most, a.game.sim().lastNoise());
+        }
+        return most;
+    };
+    Stack boots{"quiet_boots", 1};
+    const float bare = heard();
+    REQUIRE(bare > 10.0f);
+    REQUIRE(a.pack().bag.add(items(), boots) == 1);
+    CHECK(heard() == doctest::Approx(bare));
+    a.pack().kit.slots[Pack::kBoots] = {"quiet_boots", 1};
+    CHECK(heard() == doctest::Approx(0.6f * bare).epsilon(0.05));
+}
+
+TEST_CASE("raid: the settings chosen while one runs are there in the next") {
+    Play a(true);
+    RaidProfile p;
+    a.game.begin(p, RaidGame::Kit::Free, 3);
+    a.tuning.camera.fov = 66.0f;
+    a.tuning.controls.invertY = true;
+    a.run(0.2f);
+    leaveByGate(a);
+    p.finish(a.result());
+    a.game.begin(p, RaidGame::Kit::Free, 4);
+    CHECK(a.tuning.camera.fov == 66.0f);
+    CHECK(a.tuning.controls.invertY);
+    a.run(0.5f);
+    CHECK(a.game.sim().camera(1.0f).fov == doctest::Approx(66.0f).epsilon(0.01));
 }
 
 TEST_CASE("raid: what you carry slows you down") {

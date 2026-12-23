@@ -185,7 +185,6 @@ TEST_CASE("town files: every level, recipe, offer and contract can be reached") 
     CHECK(morale >= d.morale.back().at);
     for (const auto& [item, worth] : d.worth) {
         INFO(item);
-        if (item == "big_pack") continue; // where it comes from is an open question
         CHECK(have.count(item) == 1);
     }
 }

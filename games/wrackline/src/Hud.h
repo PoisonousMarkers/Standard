@@ -22,6 +22,9 @@ struct HudState {
     bool exhausted = false, alive = true;
     int bandages = 0;
     float bandage = 1.0f;                // progress; 1 = not using one
+    int stims = -1;                      // the same; below 0: there are none here at all
+    float stim = 1.0f;
+    float vest = 0.0f, maxVest = 0.0f;   // points left; maxVest 0 = you wear none
     float noise = 0.0f;                  // metres it can be heard from
     // Gadgets, only when they are tried out
     bool gadgets = false;
@@ -62,7 +65,7 @@ class Hud {
 public:
     void build(Scene& scene);
     void mark(Mark m);
-    void hurt(float angle, float damage); // from where, radians clockwise from ahead
+    void hurt(float angle, float damage, VestTook vest = kVestNone); // from where, radians clockwise from ahead
     void update(const HudState& s, float dt);
     void setVisible(bool visible);
 
@@ -71,28 +74,25 @@ private:
     std::shared_ptr<Impl> m;
 };
 
-// The first screen and the pause screen: the areas, two sliders and the list of controls.
+// The first screen and the pause screen: the areas and the list of controls. The settings have their own page (SettingsPage.h).
 // Mouse, arrow keys with Enter, and a gamepad all work; Esc or B on the pause screen resumes.
-// `settings` is read again on every show(), so it must outlive the menu.
 struct MenuGame { // what the main menu says about the game you are in
     bool there = false; // no: there is only a new one
     std::string where;  // "High Staithe, after 4 raids"
     std::string error;  // it can't be gone on with, and why
 };
 struct MenuActions {
-    std::function<void()> resume, restart, quit, toMenu;
+    std::function<void()> resume, restart, quit, toMenu, settings;
     std::function<void(Area)> go;
     std::function<MenuGame()> game;           // asked each time the main menu opens
     std::function<void()> goOn, newGame;      // the real game
     std::function<void()> raid, home;         // the test pages of the two, among the test areas
-    std::function<void(float)> sensitivity, volume;
-    std::function<void()> changed; // a setting was moved
     bool panel = false;            // list the key of the slider panel
     bool gadgets = false;          // and those of the gadgets
 };
 class Menu {
 public:
-    void build(Scene& scene, bool mainMenu, MenuActions actions, const ControlSettings& settings);
+    void build(Scene& scene, bool mainMenu, MenuActions actions);
     void show(bool visible);
     bool visible() const;
     void update(float dt); // keyboard and pad focus

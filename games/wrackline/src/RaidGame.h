@@ -1,7 +1,7 @@
 #pragma once
 // A raid with the real parts, without a screen: the simulation on the raid's ground (Sim on a Field), the raid's
 // clock and ways out (Raid), the tide (RealTide), and what lies about and what you carry (Loot, with its pack).
-// It carries things from one to the other: rounds, bandages and gadgets out of the pack, parts out of broken
+// It carries things from one to the other: rounds, bandages, stims and gadgets out of the pack, hits to the vest, parts out of broken
 // machines, noise to the machines. (RaidSim is the same raid with stand-ins, for the tests of the raid's rules.)
 #include "Loot.h"
 #include "PackCarried.h"
@@ -43,7 +43,7 @@ public:
     void step(PlayerInput in, const RaidUse& use, float dt);
     // For trying things out: the raid's clock runs on by this much at once while you stand still.
     void skipAhead(float seconds);
-    void hurt(float damage, const vec3& from) { m_sim.context().hurtPlayer(damage, from); }
+    void hurt(float damage, const vec3& from);
 
     bool running() const { return m_raid && !m_raid->ended(); }
     const Raid* raid() const { return m_raid.get(); }
@@ -81,6 +81,7 @@ private:
     void useUp();                   // and what was used, out of the pack
     bool takePart(int gun, GunSlot slot, const std::string& id, std::string* why);
     Stack* gunInKit(int gun);
+    Stack* vestOn(float* points = nullptr); // null: you wear none
     void takeEvents();
     std::vector<RaidPart> parts() const;
 

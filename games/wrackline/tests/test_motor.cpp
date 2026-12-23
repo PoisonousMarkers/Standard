@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 #include "PlayerMotor.h"
+#include <functional>
 #include <memory>
 
 using namespace wl;
@@ -451,4 +452,63 @@ TEST_CASE("how far away you are heard") {
     c.in.crouchPressed = true;
     c.run(10);
     CHECK(loudest(60) == doctest::Approx(4.0f));
+}
+
+TEST_CASE("quiet boots: steps, landings and slides are heard from less far, water and the rest are not") {
+    struct Heard { float jog, sprint, aimed, crouched, slide, landing, jump, roll, wade, swim; };
+    const auto listen = [](bool boots) {
+        const auto loudest = [boots](const std::function<void(Course&)>& go, float water, int before) {
+            Course c;
+            c.footing.waterSurface = water;
+            c.start();
+            c.motor->setQuiet(boots);
+            go(c);
+            c.run(before);
+            c.noise = 0.0f;
+            c.run(60);
+            return c.noise;
+        };
+        constexpr float kDry = -1.0e9f;
+        Heard h;
+        h.jog = loudest([](Course& c) { c.forward(); }, kDry, 30);
+        h.sprint = loudest([](Course& c) { c.forward(true); }, kDry, 60);
+        h.aimed = loudest([](Course& c) { c.forward(), c.in.aim = true; }, kDry, 30);
+        h.crouched = loudest([](Course& c) { c.forward(), c.in.crouchPressed = true; }, kDry, 60);
+        h.wade = loudest([](Course& c) { c.forward(); }, 0.6f, 30);
+        h.swim = loudest([](Course& c) { c.forward(); }, 2.0f, 120);
+        h.roll = loudest([](Course& c) { c.in.rollPressed = true; }, kDry, 0);
+        Course c;
+        c.start();
+        c.motor->setQuiet(boots);
+        c.forward(true);
+        c.run(60);
+        c.in.crouchPressed = true;
+        c.run(3);
+        REQUIRE(c.motor->state() == MoveState::Slide);
+        c.noise = 0.0f;
+        c.run(5);
+        h.slide = c.noise;
+        c.start();
+        c.motor->setQuiet(boots);
+        c.in = {};
+        c.in.jumpPressed = true;
+        c.step();
+        h.jump = c.ev.noise;
+        c.noise = 0.0f;
+        c.run(90);
+        REQUIRE(c.motor->state() == MoveState::Ground);
+        h.landing = c.noise;
+        return h;
+    };
+    const Heard bare = listen(false), quiet = listen(true);
+    CHECK(bare.sprint == doctest::Approx(30.0f));
+    CHECK(bare.landing > 5.0f);
+    for (const auto what : {&Heard::jog, &Heard::sprint, &Heard::aimed, &Heard::crouched, &Heard::slide, &Heard::landing}) {
+        REQUIRE(bare.*what > 0.0f);
+        CHECK(quiet.*what == doctest::Approx(0.6f * bare.*what));
+    }
+    for (const auto what : {&Heard::jump, &Heard::roll, &Heard::wade, &Heard::swim}) {
+        REQUIRE(bare.*what > 0.0f);
+        CHECK(quiet.*what == bare.*what);
+    }
 }

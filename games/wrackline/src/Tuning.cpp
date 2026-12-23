@@ -80,7 +80,8 @@ const ComponentInfo& movementInfo() {
             .field("Heard: Shallow Water Adds", &M::noiseSplash, range(0, 200, 1, "m"))
             .field("Heard: Wading", &M::noiseWade, range(0, 200, 1, "m"))
             .field("Heard: Swimming", &M::noiseSwim, range(0, 200, 1, "m"))
-            .field("Heard: Silt", &M::noiseSilt, range(0, 200, 1, "m"));
+            .field("Heard: Silt", &M::noiseSilt, range(0, 200, 1, "m"))
+            .field("Heard: In Quiet Boots", &M::quietBoots, range(0, 1, 0.01f, "Share of the distance: steps, landings and slides"));
     });
 }
 
@@ -313,7 +314,8 @@ const ComponentInfo& healthInfo() {
             .field("Bandage Time", &H::bandageTime, range(0.2f, 15, 0.05f, "s"))
             .field("Bandages At Start", &H::bandagesAtStart, range(0, 20, 1))
             .field("Bandages You Can Carry", &H::bandagesMost, range(0, 20, 1))
-            .field("Bandages Come Back", &H::bandageReturns, range(1, 300, 1, "s after you pick one up (test yard only)"));
+            .field("Bandages Come Back", &H::bandageReturns, range(1, 300, 1, "s after you pick one up (test yard only)"))
+            .field("Stim Time", &H::stimTime, range(0.1f, 10, 0.05f, "s"));
     });
 }
 

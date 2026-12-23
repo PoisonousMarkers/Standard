@@ -31,7 +31,7 @@ struct Game {
             marks.insert(marks.end(), sim.marks.begin(), sim.marks.end());
             sim.fx.clear();
             sim.marks.clear();
-            in.firePressed = in.jumpPressed = in.reloadPressed = in.rollPressed = in.healPressed = false;
+            in.firePressed = in.jumpPressed = in.reloadPressed = in.rollPressed = in.healPressed = in.stimPressed = false;
             in.selectWeapon = -1;
         }
     }
@@ -251,6 +251,117 @@ TEST_CASE("sim: what stops a bandage, and that it is not spent for nothing") {
         CHECK_FALSE(g.sim.bandaging());
         CHECK(g.sim.health() == doctest::Approx(kept));
         CHECK(g.sim.bandages() == 1);
+    }
+}
+
+TEST_CASE("sim: the vest takes hits before your health, but no fall") {
+    Game g;
+    g.sim.start(Area::Course);
+    g.step(20);
+    const vec3 from = g.sim.motor().feet() + vec3(3, 1, 0);
+    const auto hit = [&](float damage) {
+        g.fx.clear();
+        g.sim.context().hurtPlayer(damage, from);
+        g.step();
+        for (const FxEvent& e : g.fx)
+            if (e.type == Fx::PlayerHit) return e.value;
+        return -1;
+    };
+    CHECK(g.sim.vestMost() == 0.0f);
+    CHECK(hit(10.0f) == kVestNone);
+    CHECK(g.sim.health() == doctest::Approx(90.0f));
+
+    g.sim.wearVest(50.0f, 50.0f);
+    CHECK(hit(30.0f) == kVestAll);
+    CHECK(g.sim.vest() == doctest::Approx(20.0f));
+    CHECK(g.sim.health() == doctest::Approx(90.0f));
+    CHECK(hit(30.0f) == kVestSome); // what is over goes through
+    CHECK(g.sim.vest() == 0.0f);
+    CHECK(g.sim.health() == doctest::Approx(80.0f));
+    CHECK(g.sim.notice == "Your vest is used up");
+    CHECK(hit(10.0f) == kVestNone);
+    CHECK(g.sim.health() == doctest::Approx(70.0f));
+
+    // It never comes back by itself.
+    g.sim.wearVest(20.0f, 50.0f);
+    g.step(600);
+    CHECK(g.sim.vest() == doctest::Approx(20.0f));
+    CHECK(g.sim.health() == doctest::Approx(70.0f));
+
+    // Off something high: all of it on your legs.
+    g.sim.motor().teleport(g.sim.motor().feet() + vec3(0, 7, 0));
+    g.step(150);
+    CHECK(g.sim.motor().state() == MoveState::Ground);
+    CHECK(g.sim.vest() == doctest::Approx(20.0f));
+    CHECK(g.sim.health() < 60.0f);
+
+    g.sim.context().hurtPlayer(1000.0f, from);
+    CHECK_FALSE(g.sim.alive());
+}
+
+TEST_CASE("sim: a stim fills up your stamina at its end, and you only walk until then") {
+    Game g;
+    g.sim.start(Area::Course);
+    g.step(20);
+    Sim::Supplies has = g.sim.supplies();
+    has.stims = 2;
+    g.sim.supply(has);
+    g.in.stimPressed = true;
+    g.step(5);
+    CHECK_FALSE(g.sim.stimming()); // nothing to gain
+    CHECK(g.sim.stims() == 2);
+
+    g.tuning.move.staminaRefill = 0.0f; // so that all there is comes from it
+    g.sim.motor().setStamina(5.0f);
+    g.in.stimPressed = true;
+    g.in.move = {0, 1};
+    g.in.sprint = g.in.aim = true;
+    g.step(80); // of 90
+    CHECK(g.sim.stimming());
+    CHECK(g.sim.stims() == 1);
+    CHECK(g.sim.motor().stamina() == doctest::Approx(5.0f));
+    CHECK(g.sim.motor().horizontalSpeed() == doctest::Approx(g.tuning.move.aimSpeed).epsilon(0.05));
+    CHECK(g.sim.guns().aimBlend() == 0.0f);
+    CHECK(g.sim.stance().gunLowered);
+    g.in.move = {0, 0};
+    g.in.sprint = g.in.aim = false;
+    g.step(12);
+    CHECK_FALSE(g.sim.stimming());
+    CHECK(g.sim.motor().stamina() == doctest::Approx(g.tuning.move.staminaMax));
+    CHECK(g.count(Fx::BandageStart) == 1);
+    CHECK(g.count(Fx::BandageDone) == 1);
+}
+
+TEST_CASE("sim: what stops a stim, which is then used up for nothing") {
+    using Press = bool PlayerInput::*;
+    const Press stops[] = {&PlayerInput::firePressed, &PlayerInput::jumpPressed, &PlayerInput::rollPressed, &PlayerInput::reloadPressed, &PlayerInput::stimPressed, &PlayerInput::healPressed};
+    for (size_t i = 0; i < std::size(stops) + 1; ++i) {
+        CAPTURE(i);
+        Game g;
+        g.tuning.move.staminaRefill = 0.0f;
+        g.sim.start(Area::Course);
+        g.step(20);
+        Sim::Supplies has = g.sim.supplies();
+        has.stims = 1;
+        g.sim.supply(has);
+        g.sim.setHealth(50.0f);
+        g.sim.motor().setStamina(40.0f);
+        g.in.stimPressed = true;
+        g.step(45);
+        REQUIRE(g.sim.stimming());
+        if (i < std::size(stops)) g.in.*stops[i] = true;
+        else g.in.selectWeapon = kScupper;
+        g.step(2);
+        CHECK_FALSE(g.sim.stimming());
+        CHECK(g.sim.stims() == 0);
+        g.step(100);
+        CHECK(g.sim.motor().stamina() <= 40.0f);
+        CHECK(g.count(Fx::BandageDone) == 0);
+        // H goes on to a bandage: one pair of hands, one of them at a time.
+        CHECK(g.sim.bandaging() == (i == 5));
+        g.in.stimPressed = true;
+        g.step();
+        CHECK(g.sim.notice == "No stims left");
     }
 }
 

@@ -3,6 +3,7 @@
 #include "ItemUi.h"
 #include "RaidScene.h"
 #include "SessionLog.h"
+#include "UiSounds.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_iostream.h>
@@ -81,13 +82,6 @@ std::string readFile(const std::string& path) {
 
 constexpr float kUseHold = 0.35f; // placeholder: s that X is held on a gamepad to use something
 
-std::string settingsPath(Application& app) {
-    char* pref = SDL_GetPrefPath(app.config().orgName.c_str(), app.config().appName.c_str());
-    std::string path = pref ? std::string(pref) + "settings.json" : std::string();
-    SDL_free(pref);
-    return path;
-}
-
 } // namespace
 
 // --- Setting up -----------------------------------------------------------------------------
@@ -140,7 +134,7 @@ void YardScene::onEnter() {
     Renderer& r = app().renderer();
     yardLook(*this);
     loadTuning(m_tuning);
-    if (!m_options.selftest) loadSettings();
+    if (!m_options.selftest) loadSettings(app(), m_tuning);
     yardArt(r, m_art, m_options.pass02);
     if (m_options.gadgets) m_art.puff = puffTexture(r);
 
@@ -229,17 +223,12 @@ void YardScene::buildMenus() {
         const Options back{.gadgets = m_options.gadgets, .panel = m_options.panel};
         app().setScene(std::make_unique<HomeScene>(Options{}, HomeOptions{.on = true, .back = [back] { return std::make_unique<YardScene>(back); }}));
     };
-    a.sensitivity = [this](float v) { m_tuning.controls.sensitivity = v; };
-    a.volume = [this](float v) {
-        m_tuning.controls.volume = v;
-        m_sounds.setVolume(v);
-        m_soundscape.setVolume(v);
-    };
-    a.changed = [this] { saveSettings(); };
+    a.settings = [this] { openSettings(); };
     a.panel = m_options.panel;
     a.gadgets = m_options.gadgets;
-    m_mainMenu.build(*this, true, a, m_tuning.controls);
-    m_pauseMenu.build(*this, false, a, m_tuning.controls);
+    useUiSounds(*this, m_tuning.controls.volume); // for every page of the yard and the raid
+    m_mainMenu.build(*this, true, a);
+    m_pauseMenu.build(*this, false, a);
     m_mainMenu.show(false);
     m_pauseMenu.show(false);
     m_bench.build(*this, {[this](int gun, GunSlot slot, const std::string& id, std::string* why) { return m_sim->fitPart(gun, slot, id, why); }, [this] { closeMenus(); }, benchHas()}, m_art.gunArt);
@@ -288,7 +277,7 @@ void YardScene::watchTuning() {
         m_watches.push_back(w.watch(path, [this, path, name = std::string(file)] {
             std::string error;
             const bool ok = parseTuning(m_tuning, name, readFile(assets::path(path)), &error);
-            if (name == "movement") loadSettings(); // your own mouse speed wins over the file
+            if (name == "movement" && !m_options.selftest) loadSettings(app(), m_tuning); // your own mouse speed wins over the file
             m_notice = ok ? name + ".json loaded" : name + ".json has a mistake: " + error;
             if (!ok) SD_WARN("{}: {}", path, error);
             m_bench.refresh(m_notice, !ok);
@@ -297,24 +286,12 @@ void YardScene::watchTuning() {
     m_watches.push_back(w.watch("data/gun_mods.json", [this] { loadGunMods(readFile(assets::path("data/gun_mods.json"))); }));
 }
 
-void YardScene::loadSettings() {
-    if (m_options.selftest) return;
-    const std::string path = settingsPath(app());
-    const std::string text = path.empty() ? std::string() : readFile(path);
-    std::string error;
-    if (!text.empty() && !parseTuning(m_tuning, "movement", text, &error)) SD_WARN("settings.json ignored: {}", error);
-}
-
-void YardScene::saveSettings() {
-    if (m_options.selftest || m_options.shot >= 0) return;
-    const std::string path = settingsPath(app());
-    if (path.empty()) return;
-    Json out;
-    // Only what the menu can change: everything else in "Controls" stays with movement.json.
-    const Json all = Json::parse(writeTuning(m_tuning, "movement"))["Controls"];
-    for (const char* key : {"Mouse Sensitivity", "Volume"}) out["Controls"][key] = all[key];
-    const std::string text = out.dump(2) + "\n";
-    if (!SDL_SaveFile(path.c_str(), text.data(), text.size())) SD_WARN("settings not saved: {}", SDL_GetError());
+void YardScene::openSettings() {
+    m_settings.open(*this, m_tuning, {.changed = [this] {
+                                          m_sounds.setVolume(m_tuning.controls.volume);
+                                          m_soundscape.setVolume(m_tuning.controls.volume);
+                                      },
+                                      .keep = !m_options.selftest && m_options.shot < 0});
 }
 
 // --- Menus ----------------------------------------------------------------------------------
@@ -345,6 +322,7 @@ void YardScene::openMenu(bool mainMenu) {
 }
 
 void YardScene::closeMenus() {
+    m_settings.close();
     m_mainMenu.show(false);
     m_pauseMenu.show(false);
     m_bench.hide();
@@ -421,6 +399,7 @@ void YardScene::gather() {
     m_input.firePressed |= (fire && !m_fireWas) || (m_fireReady && tapped(MouseButton::Left));
     m_fireWas = fire;
     m_input.healPressed |= tapped(SDL_SCANCODE_H) || tapped(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    m_input.stimPressed |= tapped(SDL_SCANCODE_J) || tapped(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER); // placeholder: the first keys that were free
     // X: tapped it reloads, held it uses what is in front of you.
     const float held = m_useHold;
     m_useHold = in.held(SDL_GAMEPAD_BUTTON_WEST) ? m_useHold + dt : 0.0f;
@@ -459,7 +438,7 @@ void YardScene::gather() {
 void YardScene::fixedUpdate(float dt) {
     gather();
     if (menuOpen()) return;
-    if (m_options.shot >= 17 && m_options.shot <= 22) stageStep();
+    if ((m_options.shot >= 17 && m_options.shot <= 22) || m_options.shot == 25) stageStep();
     if (m_options.selftest) selftestStep();
     m_sim->step(m_input, dt);
     stepped();
@@ -468,7 +447,7 @@ void YardScene::fixedUpdate(float dt) {
 void YardScene::stepped() {
     if (m_options.shot <= 0)
         m_input.jumpPressed = m_input.crouchPressed = m_input.rollPressed = m_input.firePressed = m_input.reloadPressed = false;
-    m_input.healPressed = false;
+    m_input.healPressed = m_input.stimPressed = false;
     m_input.selectWeapon = -1;
     m_input.cycleWeapon = 0;
     if (!m_sim->notice.empty()) m_notice = std::exchange(m_sim->notice, std::string());
@@ -525,7 +504,11 @@ void YardScene::update(float dt) {
         m_benchClosing = true;
     }
     if (m_options.selftest && m_pauseMenu.visible()) {
-        m_paused = true;
+        // The settings open over it, and closing them leads back to it.
+        if (UiNode* set = ui().find("pause/settings")) set->click();
+        m_paused = m_settings.visible();
+        m_settings.close();
+        m_paused = m_paused && m_pauseMenu.visible();
         closeMenus();
     }
     m_mainMenu.update(real);
@@ -561,6 +544,10 @@ void YardScene::draw(float alpha, float dt) {
     camera.fovY = math::radians(c.fov);
 
     PlayerPose p = playerPose(*m_sim, alpha);
+    if (m_sim->stimming()) { // the bandage's pose, until it has its own
+        p.gunLowered = true;
+        p.bandage = m_sim->stimProgress();
+    }
     p.cameraDistance = glm::length(c.eye - c.pivot);
     p.fadeDistance = m_tuning.camera.fadeDistance;
     m_player.pose(p, dt);
@@ -575,7 +562,7 @@ void YardScene::draw(float alpha, float dt) {
         if (e.type == Fx::MuzzleFlash || e.type == Fx::RobotMuzzle) m_soundscape.radio().shots();
         if (e.type == Fx::PlayerHit) {
             const vec3 d = e.position - motor.feet();
-            m_hud.hurt(std::atan2(glm::dot(d, yawRight(m_sim->yaw())), glm::dot(d, yawForward(m_sim->yaw()))), e.strength);
+            m_hud.hurt(std::atan2(glm::dot(d, yawRight(m_sim->yaw())), glm::dot(d, yawForward(m_sim->yaw()))), e.strength, static_cast<VestTook>(e.value));
         }
         if (e.type == Fx::RobotFall) m_shake = std::max(m_shake, math::saturate(1.0f - glm::length(e.position - motor.feet()) / 15.0f));
     }
@@ -621,6 +608,10 @@ void YardScene::updateHud(float dt) {
     s.maxHealth = m_tuning.health.health;
     s.bandages = m_sim->bandages();
     s.bandage = m_sim->bandageProgress();
+    s.stims = m_sim->field() || m_sim->stims() > 0 ? m_sim->stims() : -1; // the yard has none
+    s.stim = m_sim->stimProgress();
+    s.vest = m_sim->vest();
+    s.maxVest = m_sim->vestMost();
     s.stamina = motor.stamina();
     s.maxStamina = m_tuning.move.staminaMax;
     s.exhausted = motor.exhausted();
@@ -724,6 +715,8 @@ void YardScene::stage() {
         {{20.0f, 0, -19.2f}, west + 0.1f, 0.0f, 0, false, false, {0, 0}, false}, // 22 a cable to cut
         {{-30, 0, -66}, west, 0.0f, 0, false, true, {0, 0}, false},             // 23 the Locker down its lane, woken by a shot
         {{-56.4f, 0, -37.6f}, 0.25f, -0.1f, 0, false, false, {0, 0}, false},     // 24 the gun bench
+        {{-20, 0, 9}, east, -0.1f, 0, false, false, {0, 0}, false},             // 25 a hit that the vest takes, and stims
+        {{-54, 0, 17}, east, -0.05f, 0, false, false, {0, 0}, false},           // 26 the settings, over the main menu
     };
     const Stage& s = stages[std::clamp(m_options.shot, 1, static_cast<int>(std::size(stages))) - 1];
     play(m_sim->yard().areaAt(s.at));
@@ -737,9 +730,10 @@ void YardScene::stage() {
     m_input.aim = s.aim;
     m_input.fireHeld = m_input.firePressed = s.fire;
     m_input.selectWeapon = s.weapon;
+    if (m_options.shot == 26) openMenu(true), openSettings();
 }
 
-// The gadgets' moments go on: one step at a time, so they are the same on a slow machine.
+// These moments go on: one step at a time, so they are the same on a slow machine.
 void YardScene::stageStep() {
     GadgetInput& g = m_sim->gadgetInput;
     const int t = m_stageStep++;
@@ -756,6 +750,14 @@ void YardScene::stageStep() {
                 if (r->kind() == RobotKind::Dummy) r->hold(-0.6f, 0.1f, false); // its nose stays towards you
         }
         g.held = t > 2 && t < 12;
+    } else if (m_options.shot == 25 && t % 30 == 0) { // over and over, so that any picture has it
+        Sim::Supplies has = m_sim->supplies();
+        has.guns.guns.fill(true);
+        has.guns.rounds.fill(120);
+        has.stims = 1;
+        has.vest = has.vestMost = 50.0f;
+        m_sim->supply(has);
+        m_sim->context().hurtPlayer(18.0f, m_sim->motor().feet() + vec3(-1, 1, 5));
     } else if (m_options.shot == 21 && t == 0) {
         m_sim->smoke().add(m_sim->motor().feet(), m_tuning.gadgets.fogWidth, m_tuning.gadgets.fogGrow, 60.0f);
     }
@@ -905,7 +907,7 @@ void YardScene::selftestStep() {
         }
         if (t == 50) press(SDL_SCANCODE_ESCAPE, false);
         if (t == 60) { // the pause menu stopped the steps in between: update() went on from there
-            check(m_paused, "Esc pauses");
+            check(m_paused, "Esc pauses, and the settings open and close over that");
             play(Area::Arena);
             next();
         }

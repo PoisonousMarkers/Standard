@@ -63,7 +63,7 @@ void PackScene::busyHands() {
     m_cues.before(*m_loot);
     const bool open = m_screen.visible();
     if (!open && m_loot->opening() < 0) return;
-    m_input.aim = m_input.fireHeld = m_input.firePressed = m_input.reloadPressed = m_input.healPressed = false;
+    m_input.aim = m_input.fireHeld = m_input.firePressed = m_input.reloadPressed = m_input.healPressed = m_input.stimPressed = false;
     m_input.sprint = m_input.rollPressed = false;
     m_input.selectWeapon = -1;
     m_input.cycleWeapon = 0;

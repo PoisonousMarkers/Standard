@@ -50,7 +50,6 @@ void heading(UiNode& parent, const std::string& icon, const std::string& text, f
 struct Menu::Impl {
     UiNode* page = nullptr;
     UiContext* ui = nullptr;
-    UiSlider *sensitivity = nullptr, *volume = nullptr;
     UiButton* first = nullptr;
     UiNode* side = nullptr; // on the main menu: the controls and settings, when asked for
     // The main menu's own: one of the three is there at a time.
@@ -58,7 +57,6 @@ struct Menu::Impl {
     UiButton *goOn = nullptr, *fresh = nullptr, *toTests = nullptr, *firstTest = nullptr, *keep = nullptr;
     UiLabel *where = nullptr, *error = nullptr;
     MenuGame game;
-    const ControlSettings* settings = nullptr;
     MenuActions actions;
     bool open = false;
 
@@ -79,12 +77,10 @@ struct Menu::Impl {
     }
 };
 
-void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const ControlSettings& settings) {
+void Menu::build(Scene& scene, bool mainMenu, MenuActions actions) {
     UiContext& ui = scene.ui();
-    useUiSounds(scene, settings.volume); // for every page of the yard and the raid
     m = std::make_shared<Impl>();
     m->ui = &ui;
-    m->settings = &settings;
     m->actions = std::move(actions);
     Impl* self = m.get(); // the callbacks live in the tree; a copy of the shared pointer there would never end
     const auto run = [](const std::function<void()>& f) {
@@ -302,30 +298,10 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
         label(row, c.pad, 19.0f, kCream).setWidth(px(110.0f));
     }
 
-    heading(right, "settings", "Settings", 12.0f);
-    const auto slider = [&](const char* name, float lo, float hi, float value, float step, int decimals) -> UiSlider& {
-        UiNode& row = right.add<UiNode>();
-        row.row().setGap(12.0f).setAlign(UiAlign::Center);
-        label(row, name, 19.0f, kSoft).setWidth(px(142.0f));
-        UiSlider& s = row.add<UiSlider>(lo, hi, value, step);
-        s.setWidth(fill());
-        s.decimals = decimals;
-        s.style.fontSize = 19.0f;
-        s.style.normal.accent = s.style.hover.accent = s.style.pressed.accent = s.style.focused.accent = kCream;
-        return s;
-    };
-    UiSlider& sensitivity = slider("Look speed", 0.1f, 3.0f, settings.sensitivity, 0.05f, 2);
-    sensitivity.onChange([self, run](float v) {
-        if (self->actions.sensitivity) self->actions.sensitivity(v);
-        run(self->actions.changed);
-    });
-    UiSlider& volume = slider("Volume", 0.0f, 1.0f, settings.volume, 0.05f, 0);
-    volume.onChange([self, run](float v) {
-        if (self->actions.volume) self->actions.volume(v);
-        run(self->actions.changed);
-    });
-    m->sensitivity = &sensitivity;
-    m->volume = &volume;
+    UiButton& set = button(right, "Settings", "settings", false, "Look speed, what is held and what is pressed once, view, volume.", 22.0f);
+    set.setId(mainMenu ? "menu/settings" : "pause/settings");
+    set.setMargin(UiEdges(0.0f, 12.0f, 0.0f, 0.0f));
+    set.onClick([self, run] { run(self->actions.settings); });
 
     if (!mainMenu) {
         UiNode& foot = right.add<UiNode>();
@@ -345,8 +321,6 @@ void Menu::show(bool visible) {
     if (!m || m->open == visible) return;
     m->open = visible;
     if (visible) {
-        m->sensitivity->setValue(m->settings->sensitivity);
-        m->volume->setValue(m->settings->volume);
         if (m->side) m->side->setVisible(false);
         m->page->show(UiTransition::Fade, 0.12f);
         if (m->front) m->ready();

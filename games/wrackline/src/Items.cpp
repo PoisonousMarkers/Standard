@@ -89,6 +89,7 @@ bool LootData::parseItems(const std::string& text, std::string* error) {
             d.fittedKg = i.value("fitted", 0.0f);
             d.slots = i.value("slots", 0);
             d.most = i.value("most", 0.0f);
+            d.points = i.value("points", 0.0f);
             d.gain = i.value("gain", std::string());
             d.cost = i.value("cost", std::string());
             if (d.id.empty()) wrong("an item has no id");
@@ -96,6 +97,8 @@ bool LootData::parseItems(const std::string& text, std::string* error) {
             if ((d.kind == ItemKind::Mod || d.kind == ItemKind::Wear) && d.part.empty()) wrong(d.id + " does not say where it goes: \"part\"");
             if (d.kind == ItemKind::Mod && (d.tier < 1 || d.tier > 4)) wrong(d.id + " needs a \"tier\" from 1 to 4");
             if (d.kind == ItemKind::Pack && (d.slots < 1 || d.slots > 25 || d.most <= 0.0f)) wrong(d.id + " needs 1 to 25 \"slots\" and a \"most\" in kg");
+            if (const bool vest = d.kind == ItemKind::Wear && d.part == "vest"; vest ? !(d.points > 0.0f) : d.points != 0.0f)
+                wrong(d.id + (vest ? " needs its \"points\": how much damage it takes" : " is no vest, so it has no \"points\""));
             if (d.kind == ItemKind::Gun && d.stack != 1) wrong(d.id + " is a gun, so its stack is 1");
             if (d.kg <= 0.0f) wrong(d.id + " weighs nothing");
             if (d.stack < 1) wrong(d.id + " needs a stack of at least 1");

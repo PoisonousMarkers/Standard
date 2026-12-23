@@ -1,5 +1,6 @@
 // What you wear and hold: whose a thing is, the places of the kit, parts on guns, sorting, and what comes home.
 #include "Compare.h"
+#include "ItemUi.h"
 #include "Loot.h"
 #include "LootFiles.h"
 #include <map>
@@ -116,6 +117,43 @@ TEST_CASE("stack: written and read back, and nonsense is refused") {
     j["mods"] = {"halyard_barrel_long", "old_part", "scupper_barrel_choke"};
     CHECK(stackFrom(j, d, lost) == gun("halyard", {"halyard_barrel_long"}, 13, 1));
     CHECK(lost == 3);
+}
+
+TEST_CASE("a vest: its points are a number of its own, the text agrees, and its wear is saved with it") {
+    const LootData d = shippedLoot();
+    for (const auto& [id, points] : {std::pair<const char*, float>{"vest_50", 50.0f}, {"vest_75", 75.0f}}) {
+        const auto* v = d.find(id);
+        REQUIRE(v);
+        CHECK(v->points == points);
+        CHECK(v->gain.find(std::to_string(static_cast<int>(points))) != std::string::npos);
+    }
+    int lost = 0;
+    Stack worn{"vest_50", 1, 1};
+    CHECK(stackFrom(toJson(worn), d, lost) == worn);
+    CHECK(whatItDoes(d, worn) == "Takes 50 damage.");
+    worn.worn = 12.3f;
+    CHECK(stackFrom(toJson(worn), d, lost) == worn);
+    CHECK(whatItDoes(d, worn) == "Takes 50 damage, 38 left.");
+    Json j = toJson(worn);
+    j["worn"] = 80.0; // it had more points once
+    CHECK(stackFrom(j, d, lost).worn == 50.0f);
+    for (const Json& bad : {Json(-1), Json("much"), Json(), Json(1.0e30)}) {
+        j["worn"] = bad;
+        CHECK_THROWS_AS(stackFrom(j, d, lost), std::exception);
+    }
+    CHECK(lost == 0);
+
+    // It keeps the wear wherever it goes, and is whole once the raid is over, home or lost.
+    Pack p;
+    p.fit(d.rules);
+    p.kit.slots[Pack::kVest] = worn;
+    REQUIRE(move(d, p.kit, Pack::kVest, p.bag, 3, 1) == 1);
+    CHECK(p.bag.slots[3].worn == 12.3f);
+    REQUIRE(move(d, p.bag, 3, p.kit, Pack::kVest, 1) == 1);
+    CHECK(p.kit.slots[Pack::kVest] == worn);
+    Pack q = p;
+    CHECK(p.takeHome(Keep::All).at(0).stack == Stack{"vest_50", 1, 1});
+    CHECK(q.rest().at(0).stack == Stack{"vest_50", 1, 1});
 }
 
 TEST_CASE("things: a list that can be joined with another, and nonsense is refused") {

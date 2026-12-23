@@ -7,6 +7,7 @@
 #include "Hud.h"
 #include "PlayerModel.h"
 #include "RocketView.h"
+#include "SettingsPage.h"
 #include "Show.h"
 #include "Sounds.h"
 #include "Soundscape.h"
@@ -61,8 +62,7 @@ protected: // for scenes that add to this one
     void openBench();
     virtual std::function<bool(int gun, const std::string& part)> benchHas() { return {}; } // which guns and parts there are; none: all
     bool padBench() const;
-    void loadSettings();
-    void saveSettings();
+    void openSettings(); // over whatever page is open: the menus' and a raid's
     void gather();      // devices to m_input, once a frame, before the first step that needs it
     void play(Area a);
     virtual void openMenu(bool mainMenu);
@@ -99,6 +99,7 @@ protected: // for scenes that add to this one
     Menu m_mainMenu, m_pauseMenu;
     std::shared_ptr<Campaign> m_campaign; // the game that the main menu offers
     std::string m_gameNote;               // what there was to say when it was read
+    SettingsPage m_settings;
     GunBench m_bench;
     GunParts m_parts;
     float m_benchHealth = 0.0f; // when the page of the parts was opened

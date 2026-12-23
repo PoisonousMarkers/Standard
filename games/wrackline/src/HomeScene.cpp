@@ -57,6 +57,7 @@ std::string HomeScene::testGame() {
 void HomeScene::onEnter() {
     app().setDebugOverlayVisible(false); // F3 brings the engine stats back
     loadTuning(m_tuning);
+    if (!m_options.selftest && m_homeOptions.shot == 0) loadSettings(app(), m_tuning); // the volume and the look speed you chose
     useArt(*this);
     applyUiLook(ui(), "fonts");
     useUiSounds(*this, m_tuning.controls.volume);

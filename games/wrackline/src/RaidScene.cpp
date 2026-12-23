@@ -61,6 +61,7 @@ void RaidScene::opened() {
     };
     a.setOut = [this](bool own) { setOut(own ? RaidGame::Kit::Own : RaidGame::Kit::Free); };
     a.resume = [this] { goPlay(); };
+    a.settings = [this] { openSettings(); };
     const auto yard = [this] { app().setScene(std::make_unique<YardScene>(Options{.gadgets = true, .panel = m_options.panel})); };
     a.toStart = [this, yard] {
         if (!m_saveError.empty()) save(); // else opening the pause page did it
@@ -361,7 +362,7 @@ void RaidScene::update(float dt) {
     if (m_screen.visible() && (menuOpen() || !m_sim->alive())) closePack();
     updatePack(dt);
     lootHud(!m_game->prompt().empty());
-    m_pages.update();
+    if (!m_settings.visible()) m_pages.update();
 }
 
 // --- Drawing ----------------------------------------------------------------------------------

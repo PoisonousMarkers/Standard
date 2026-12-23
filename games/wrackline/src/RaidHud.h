@@ -87,7 +87,7 @@ struct RaidPageActions {
     std::function<void()> goOn;             // the raid from the file
     std::function<void(Difficulty)> choose;
     std::function<void(bool own)> setOut;
-    std::function<void()> resume, toStart, toYard, saveAndQuit, quit;
+    std::function<void()> resume, toStart, toYard, saveAndQuit, quit, settings;
     // The real game: a town to come back to, the main menu in place of the start page, and no keys for trying
     // things out.
     bool real = false;

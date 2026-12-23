@@ -36,6 +36,7 @@ struct Shell {
         return math::lerp(from, to, u) + vec3(0.0f, 32.0f * u * (1.0f - u), 0.0f); // 8 m up at its highest
     }
 };
+enum VestTook { kVestNone = 0, kVestAll = 1, kVestSome = 2 };
 struct RailLine {
     vec3 from{0.0f}, to{0.0f};
     bool frozen = false;
@@ -69,8 +70,9 @@ public:
     // was used.
     struct Supplies {
         GunRack::Carried guns;
-        int bandages = 0;
+        int bandages = 0, stims = 0;
         std::array<int, kGadgetCount> gadgets{};
+        float vest = 0.0f, vestMost = 0.0f; // points left of the vest you wear, and of a whole one; 0: none
         friend bool operator==(const Supplies&, const Supplies&) = default;
     };
     void supply(const Supplies& s);
@@ -137,10 +139,19 @@ public:
     float health() const { return m_health; }
     bool alive() const { return m_health > 0.0f; }
     void setHealth(float health) { m_health = health; } // tests and staged screenshots
+    // What it takes is not taken from your health. Only a raid has one, and nothing gives it points again there.
+    float vest() const { return m_vest; }
+    float vestMost() const { return m_vestMost; } // 0: you wear none
+    void wearVest(float left, float most) { m_vest = left, m_vestMost = most; }
     // Health only comes back from bandages: found in the yard, used with both hands.
     int bandages() const { return m_bandages; }
     bool bandaging() const { return m_bandageTime >= 0.0f; }
     float bandageProgress() const { return bandaging() ? math::saturate(m_bandageTime / std::max(m_t.health.bandageTime, 0.1f)) : 1.0f; } // 1 when not using one
+    // A stim fills up your stamina at its end, and is gone if it is stopped before that.
+    int stims() const { return m_stims; }
+    bool stimming() const { return m_stimTime >= 0.0f; }
+    float stimProgress() const { return stimming() ? math::saturate(m_stimTime / std::max(m_t.health.stimTime, 0.1f)) : 1.0f; } // 1 when not using one
+    bool tending() const { return bandaging() || stimming(); } // both hands are on one of them
     bool bandageAt(size_t spot) const { return m_pickups[spot].away <= 0.0f; } // lying there, see Yard::bandageSpots
     Area area() const { return m_area; }
     const std::vector<std::unique_ptr<Robot>>& robots() const { return m_robots; }
@@ -190,11 +201,12 @@ private:
     Robot& spawn(Area area, RobotKind kind, const vec3& at, float yaw, const Zone& home, std::vector<vec3> route = {});
     void fire(const GunEvents& e);
     void stepBullets(float dt);
-    void hurt(float damage, const vec3& from);
+    void hurt(float damage, const vec3& from, bool pastVest = false);
     void rules(float dt); // things that come back
     void buildPickups(const Art& art);
     void stepPickups(float dt);
     void stepBandage(PlayerInput& in, float dt); // takes away what busy hands can't do
+    void stepStim(PlayerInput& in, float dt);       // the same, after it
     void stepPartChange(PlayerInput& in, float dt); // the same
     void stepAimedView(float dt);
     void putOn(int gun, GunSlot slot, const std::string& id);
@@ -250,8 +262,10 @@ private:
     float m_aimBefore = 0.0f;
     float m_yaw = 0.0f, m_pitch = 0.0f, m_health = 100.0f, m_downTime = 0.0f, m_time = 0.0f;
     float m_noiseShown = 0.0f, m_arenaTimer = 0.0f;
-    int m_nextId = 1, m_clears = 0, m_bandages = 0;
-    float m_bandageTime = -1.0f, m_sinceBandage = 10.0f; // seconds into using one, below 0 when not
+    int m_nextId = 1, m_clears = 0, m_bandages = 0, m_stims = 0;
+    float m_bandageTime = -1.0f, m_stimTime = -1.0f; // seconds into using one, below 0 when not
+    float m_sinceTending = 10.0f;                    // since either
+    float m_vest = 0.0f, m_vestMost = 0.0f;
     std::vector<Pickup> m_pickups;
     bool m_wasInWater = false;
     RangeBoard m_board;

@@ -1,4 +1,5 @@
 #include "Pack.h"
+#include "SaveFields.h"
 #include <algorithm>
 #include <cmath>
 #include <nlohmann/json.hpp>
@@ -55,6 +56,7 @@ Json toJson(const Stack& s) {
     if (s.free > 0) j["free"] = s.free;
     if (!s.mods.empty()) j["mods"] = s.mods;
     if (s.rounds > 0) j["rounds"] = s.rounds;
+    if (s.worn > 0.0f) j["worn"] = s.worn;
     return j;
 }
 
@@ -74,13 +76,16 @@ Stack stackFrom(const Json& j, const LootData& data, int& lost) {
     s.free = wholeNumber(j.value("free", Json(0)), 0, s.count - s.own, "more of a stack is marked than there is");
     s.mods = j.value("mods", std::vector<std::string>());
     s.rounds = wholeNumber(j.value("rounds", Json(0)), 0, 9999, "a gun has an odd number of rounds");
-    if (!s.plain() && s.count != 1) throw std::runtime_error("a gun with parts is one of a kind");
+    const Json worn = j.value("worn", Json(0));
+    if (!readNumber(worn, s.worn) || s.worn < 0.0f) throw std::runtime_error("a vest is worn by an odd amount");
+    if (!s.plain() && s.count != 1) throw std::runtime_error("a gun with parts and a worn vest are one of a kind");
     const ItemDef* d = data.find(s.item);
     if (!d) {
         ++lost;
         return {};
     }
-    if (!s.plain() && d->kind != ItemKind::Gun) throw std::runtime_error(s.item + " is no gun, but has parts or rounds");
+    s.worn = std::min(s.worn, d->points); // the file may have changed since
+    if ((!s.mods.empty() || s.rounds > 0) && d->kind != ItemKind::Gun) throw std::runtime_error(s.item + " is no gun, but has parts or rounds");
     std::vector<std::string> places;
     std::erase_if(s.mods, [&](const std::string& m) {
         const ItemDef* part = data.find(m);
@@ -524,6 +529,7 @@ Things Pack::takeHome(Keep keep) {
         Stack& at = store(t.slot.where)->slots[static_cast<size_t>(t.slot.index)];
         at.split(at.free); // handed back
         if (at.empty()) continue;
+        at.worn = 0.0f;
         if (keep == Keep::All || t.slot.where == Where::Pouch) {
             out.push_back({t.slot, std::exchange(at, {})});
         } else if (keep == Keep::PouchAndOwn && at.own > 0) {
@@ -538,6 +544,7 @@ Things Pack::rest() {
     Things out;
     for (Thing& t : all()) {
         t.stack.split(t.stack.free);
+        t.stack.worn = 0.0f;
         if (!t.stack.empty()) out.push_back(std::move(t));
     }
     clear();

@@ -3,7 +3,7 @@
 //   wrackline                   the main menu: the game (Campaign.h), and the test areas
 //   --game --selftest           plays the whole game with real keys: menu, town, raids, report, stop and go on (LoopTest.h)
 //   --area N                    straight into an area: 0 course, 1 water, 2 firing lane, 3 Drover pen, 4 arena, 5 Bulwark ground, 6 the models side by side, 7 the Locker's lane
-//   --shot N                    a staged moment for screenshots, 1..24 (with --frames / --capture), 0 = the menu
+//   --shot N                    a staged moment for screenshots, 1..26 (with --frames / --capture), 0 = the menu
 //   --pass-02                   the robot models before Stage 03 (assets/models instead of assets/models/stage-03)
 //   --gadgets                   decoy bell, fog pot, limpet charge, things to break, and the rules for what machines hear
 //   --grey-player               boxes instead of the player's model
@@ -69,8 +69,8 @@ std::unique_ptr<sd::TuningPanel> makePanel(sd::Application& app, const sd::AppCo
             wl::Tuning* t = scene() ? scene()->tuning() : nullptr;
             return t ? wl::tuningSections(*t)[i].data : nullptr;
         };
-        // The menu has its own sliders for these two, and keeps them itself.
-        panel->add({.name = sections[i].name, .info = sections[i].info, .object = values, .except = {"Mouse Sensitivity", "Volume"}, .open = i == 0});
+        // The settings page changes these, and keeps them itself.
+        panel->add({.name = sections[i].name, .info = sections[i].info, .object = values, .except = wl::settingNames(), .open = i == 0});
     }
     return panel;
 }

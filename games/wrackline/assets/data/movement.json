@@ -57,7 +57,8 @@
     "Heard: Shallow Water Adds": 6,
     "Heard: Wading": 28,
     "Heard: Swimming": 12,
-    "Heard: Silt": 8
+    "Heard: Silt": 8,
+    "Heard: In Quiet Boots": 0.6
   },
   "Camera": {
     "Distance": 2.6,
@@ -105,6 +106,7 @@
     "Bandage Time": 3,
     "Bandages At Start": 2,
     "Bandages You Can Carry": 4,
-    "Bandages Come Back": 20
+    "Bandages Come Back": 20,
+    "Stim Time": 1.5
   }
 }

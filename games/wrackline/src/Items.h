@@ -29,6 +29,7 @@ struct ItemDef {
     float fittedKg = 0.0f;         // Mod: what the gun gains by having it instead of its own part
     int slots = 0;                 // Pack: how much it takes
     float most = 0.0f;             // Pack: kg
+    float points = 0.0f;           // a vest: how much damage it takes
     std::string gain, cost;        // for the screen, when no number says it
 };
 

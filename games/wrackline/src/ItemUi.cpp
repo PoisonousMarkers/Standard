@@ -2,6 +2,7 @@
 #include "Fittings.h"
 #include <Standard.h>
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <map>
 #include <utility>
@@ -266,6 +267,7 @@ std::string whatItDoes(const LootData& data, const Stack& s) {
     if (!d) return {};
     std::string t = d->gain;
     if (!d->cost.empty()) t += ". " + d->cost;
+    if (s.worn > 0.0f) t += ", " + number("%.0f", std::ceil(d->points - s.worn)) + " left";
     if (d->kind == ItemKind::Pack) t = std::to_string(d->slots) + " slots, up to " + number("%.0f kg", d->most);
     if (d->kind == ItemKind::Ammo)
         if (const ItemDef* gun = data.find(d->gun)) t = "For the " + gun->name;
