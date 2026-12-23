@@ -328,6 +328,9 @@ void Footwork::step(const Gait& g, const MotionTuning& t, float dt) {
                 swing(f.now.at.x, f.speed.x, there.x, across, dt);
                 swing(f.now.at.z, f.speed.z, there.z, across, dt);
             }
+            // The body may turn round and run away from it: it is never further off than a leg goes.
+            const vec3 from = flat(f.now.at) - flat(g.feet);
+            if (const float off = glm::length(from); off > 0.62f) f.now.at += from * ((0.62f + 0.06f * std::tanh((off - 0.62f) / 0.06f)) / off - 1.0f);
             swing(f.floor, f.rise, to.y, to.y > f.floor ? std::max(0.6f * due, dt) : due, dt); // up early, down late
             f.u = due <= dt ? 1.0f : f.u + (1.0f - f.u) * dt / due;
             f.left = after;
