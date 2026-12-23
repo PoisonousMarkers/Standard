@@ -21,6 +21,7 @@ struct Grasp {
 // What the hands hold each gun by, in the space of its file, for the right shoulder.
 struct GunGrasps {
     Grasp grip, front;
+    bool closed = false; // the front hand is shut round it, not open under it
 };
 const GunGrasps& gunGrasps(int weapon);
 Grasp mirrored(const Grasp& g, float side); // for the other shoulder

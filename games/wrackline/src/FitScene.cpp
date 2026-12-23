@@ -176,7 +176,14 @@ void FitScene::player(float dt) {
         p.gun = gunLine(p.feet, p.crouch, 0.0f, p.pitch, p.side, p.weapon);
         p.motion.fluid = p.velocity == vec3(0.0f); // walks on the spot here: feet that stand still on the floor would be left behind
     } else if (m_pose < 29 || (m_pose >= 35 && m_pose < 38)) p.aim = 1.0f, p.sinceShot = 0.0f;
-    else if (m_pose < 32 || m_pose >= 38) p.reload = static_cast<float>(m_steps % 120) / 120.0f;
+    else if (m_pose < 32 || m_pose >= 38) { // from empty, over and over
+        p.load.fresh = p.load.active = p.load.dry = true;
+        p.load.length = 2.4f;
+        p.load.at = p.reload = static_cast<float>(m_steps % 144) / 144.0f;
+        p.load.out[static_cast<size_t>(gun)] = p.load.at >= kMagazineOut && p.load.at < reloadBeats(gun, true).in;
+        p.load.open[static_cast<size_t>(gun)] = staysOpen(gun);
+        p.aim = 0.0f, p.sinceShot = 0.5f;
+    }
     m_player.pose(p, dt);
     m_parts.pose(m_player, m_loadout, m_swap);
 }
@@ -220,7 +227,10 @@ void FitScene::shoot(const char* part, const vec3& at, const vec3& direction) {
 void FitScene::fixedUpdate(float dt) {
     if (m_until > 0 && m_steps >= m_until) return;
     ++m_steps;
-    if (m_pose >= 26) return player(dt);
+    if (m_pose >= 26) { // to the moment asked for in one go
+        for (player(dt); m_steps < m_until; ++m_steps) player(dt);
+        return;
+    }
     if (m_model != kNullEntity) {
         if (m_pose == 9 || m_pose == 11) pose();
         else if (m_steps == 20) takeApart();

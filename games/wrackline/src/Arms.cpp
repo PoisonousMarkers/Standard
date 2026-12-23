@@ -104,12 +104,26 @@ Grasp Grasp::mix(const Grasp& a, const Grasp& b, float t) {
 }
 
 const GunGrasps& gunGrasps(int weapon) {
-    // The magazine of the Halyard stands right behind its grip: the wrist passes beside it. The front hand
-    // of the Scupper takes the guard behind the drum, the one of the Bodkin lies over the other's fingers.
+    // The magazine of the Halyard stands right behind its grip, and so does the Keelson's: the wrist passes beside it.
+    const Grasp beside = rightHand({0.0f, -0.100f, 0.146f}, 0.030f, 0.38f, 0.02f), clear = rightHand({0.0f, -0.100f, 0.146f}, 0.030f, 0.30f, 0.02f);
+    const Grasp pistol = rightHand({0.0f, -0.066f, 0.022f}, 0.027f, 0.12f, 0.05f);
+    // Under the fore end, the barrel in the open hand; round something that stands down from the gun; over the other hand's fingers.
+    const auto under = [](const vec3& at) { return Grasp{at, glm::normalize(vec3(0.62f, -0.36f, -0.70f)), glm::normalize(vec3(0.50f, 0.86f, 0.0f)), 0.35f}; };
+    const auto round = [](const vec3& at, float thick) { return mirrored(rightHand(at, thick, 0.45f, -0.10f), -1.0f); };
+    const auto over = [](float thick) { return mirrored(rightHand({0.0f, -0.074f, 0.004f}, thick, 0.50f, 0.42f), -1.0f); };
     static const std::array<GunGrasps, kWeaponCount> grasps{{
-        {rightHand({0.0f, -0.100f, 0.146f}, 0.030f, 0.38f, 0.02f), {{-0.026f, -0.052f, -0.112f}, glm::normalize(vec3(0.62f, -0.36f, -0.70f)), glm::normalize(vec3(0.50f, 0.86f, 0.0f)), 0.35f}},
-        {rightHand({0.0f, -0.100f, 0.146f}, 0.030f, 0.30f, 0.02f), mirrored(rightHand({0.0f, -0.092f, 0.018f}, 0.022f, 0.45f, -0.10f), -1.0f)},
-        {rightHand({0.0f, -0.066f, 0.022f}, 0.027f, 0.12f, 0.05f), mirrored(rightHand({0.0f, -0.074f, 0.004f}, 0.050f, 0.50f, 0.42f), -1.0f)},
+        {beside, under({-0.026f, -0.052f, -0.112f})},
+        {clear, round({0.0f, -0.092f, 0.018f}, 0.022f), true}, // the guard behind the drum
+        {pistol, over(0.050f), true},
+        {clear, under({-0.024f, -0.030f, -0.165f})},           // Gaff: in front of the magazine
+        {pistol, round({0.0f, -0.030f, -0.178f}, 0.018f), true}, // Sprat: the short stop under its front
+        {rightHand({0.0f, -0.066f, 0.022f}, 0.031f, 0.12f, 0.05f), over(0.054f), true}, // Fid
+        {clear, under({-0.028f, -0.036f, -0.185f})},           // Longshore
+        {clear, round({0.0f, -0.082f, -0.290f}, 0.022f), true}, // Windlass: the stop ahead of its drum
+        {clear, round({0.0f, -0.074f, -0.219f}, 0.023f), true}, // Donkey: its front grip
+        {beside, under({-0.036f, -0.046f, -0.165f})},          // Keelson
+        {clear, under({-0.026f, -0.060f, -0.270f})},           // Bollard: the bar ahead of the drum
+        {pistol, over(0.050f), true},
     }};
     return grasps[static_cast<size_t>(weapon)];
 }

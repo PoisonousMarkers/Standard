@@ -276,6 +276,26 @@ void Effects::build(World& world, const Art& art) {
     b.beam = b.thing(art.cube, glow);
 }
 
+// What leaves the muzzle: metres across, light, puffs of smoke. In the order of WeaponId.
+struct Blast {
+    float size, light;
+    int smoke;
+};
+static constexpr std::array<Blast, kWeaponCount> kBlasts{{
+    {0.12f, 12.0f, 4},  // Halyard
+    {0.19f, 22.0f, 14}, // Scupper
+    {0.085f, 7.0f, 4},  // Bodkin
+    {0.11f, 11.0f, 4},  // Gaff
+    {0.075f, 6.0f, 3},  // Sprat
+    {0.15f, 14.0f, 8},  // Fid
+    {0.16f, 17.0f, 9},  // Longshore
+    {0.18f, 19.0f, 9},  // Windlass
+    {0.14f, 14.0f, 4},  // Donkey
+    {0.15f, 16.0f, 6},  // Keelson
+    {0.25f, 28.0f, 20}, // Bollard
+    {0.03f, 1.2f, 5},   // Kedge: its tube swallows it
+}};
+
 void Effects::play(const FxEvent& e, const vec3& muzzle) {
     if (!m) return;
     Impl& b = *m;
@@ -283,10 +303,9 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
     const vec3 at = e.position;
     switch (e.type) {
     case Fx::MuzzleFlash: { // normal: the way the gun points
-        const int gun = gunLike(e.value);
-        const float size = gun == kScupper ? 0.19f : gun == kBodkin ? 0.085f : 0.12f;
-        b.flash(muzzle, n, size, gun == kScupper ? 22.0f : gun == kBodkin ? 7.0f : 12.0f, kFlash, 0.045f);
-        b.puff(kGunSmoke, muzzle + n * 0.05f, n, gun == kScupper ? 14 : 4);
+        const Blast& blast = kBlasts[static_cast<size_t>(math::clamp(e.value, 0, static_cast<int>(kWeaponCount) - 1))];
+        b.flash(muzzle, n, blast.size, blast.light, kFlash, 0.045f);
+        b.puff(kGunSmoke, muzzle + n * 0.05f, n, blast.smoke);
         break;
     }
     case Fx::RobotMuzzle:

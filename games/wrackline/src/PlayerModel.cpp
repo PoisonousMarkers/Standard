@@ -166,8 +166,21 @@ const std::array<Carry, 3> kRunning{{{{0.22f, -0.085f, -0.190f}, {0.98f, -0.24f,
 struct Push {
     float back, up, yaw, roll;
 };
-constexpr std::array<Push, 3> kPush{{{0.022f, 0.020f, 0.007f, 0.025f}, {0.060f, 0.095f, 0.016f, 0.060f}, {0.020f, 0.085f, 0.014f, 0.050f}}};
-constexpr vec3 kBoltHandle{0.085f, 0.068f, 0.150f}; // of the two long guns, in the model's space
+constexpr std::array<Push, kWeaponCount> kPush{{
+    {0.022f, 0.020f, 0.007f, 0.025f}, // Halyard
+    {0.060f, 0.095f, 0.016f, 0.060f}, // Scupper
+    {0.020f, 0.085f, 0.014f, 0.050f}, // Bodkin
+    {0.021f, 0.026f, 0.009f, 0.028f}, // Gaff: light, so it moves more
+    {0.012f, 0.032f, 0.012f, 0.030f}, // Sprat: little and often
+    {0.034f, 0.150f, 0.022f, 0.075f}, // Fid
+    {0.052f, 0.062f, 0.010f, 0.035f}, // Longshore
+    {0.045f, 0.058f, 0.014f, 0.050f}, // Windlass
+    {0.018f, 0.012f, 0.009f, 0.018f}, // Donkey: its weight holds it down
+    {0.038f, 0.036f, 0.009f, 0.030f}, // Keelson
+    {0.085f, 0.125f, 0.020f, 0.075f}, // Bollard
+    {0.014f, 0.055f, 0.010f, 0.035f}, // Kedge: the long tube is heavy in front
+}};
+constexpr vec3 kBoltHandle{0.085f, 0.068f, 0.150f}; // of the first two long guns, in the model's space; the others have a joint there
 const GunFit& fitOf(size_t gun) { return kGunFits[static_cast<size_t>(gunLike(static_cast<int>(gun)))]; }
 
 // Longer along the barrel, from the shoulder end. The front hand stays where the arm reaches.
@@ -241,6 +254,7 @@ struct PlayerModel::Impl {
     struct GunModel {
         Entity root = kNullEntity, action = kNullEntity, magazine = kNullEntity;
         mat4 actionRest{1.0f}, magazineRest{1.0f}; // in the model's space
+        vec3 handle = kBoltHandle;                 // what the free hand cocks it by, out to the right
         vec3 origin{0.0f};                         // of the model, in the gun's
         float length = 1.0f;                       // a borrowed model is drawn this much longer
         vec3 point(const vec3& inModel) const { return (origin + inModel) * vec3(1.0f, 1.0f, length); } // in the gun's space
@@ -346,6 +360,7 @@ struct PlayerModel::Impl {
         drawn.bind(action, m.action);
         drawn.bind("magazine", m.magazine);
         m.actionRest = rest(action), m.magazineRest = rest("magazine");
+        if (own && model->skeleton.find("handle") >= 0) m.handle = at("handle") + vec3(0.012f, 0.0f, 0.0f);
         m.origin = {0.0f, -at("muzzle").y, -fit.ahead};
         GunShape& s = shapes[g];
         s.grip = m.origin + at("grip");
@@ -1032,7 +1047,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         if (p.sinceShot < 0.1f && p.sinceShot < b.sinceShot - 1e-4f && !starting) {
             uint32_t n = ++b.shots * 2654435761u;
             const auto chance = [&] { n ^= n >> 15, n *= 2246822519u, n ^= n >> 13; return static_cast<float>(n & 0xffffu) / 32767.5f - 1.0f; }; // -1..1
-            const Push& r = kPush[static_cast<size_t>(gunLike(held))];
+            const Push& r = kPush[static_cast<size_t>(held)];
             b.kickBack.speed += 57.0f * r.back * (1.0f + 0.20f * chance());
             b.kickUp.speed += 42.0f * r.up * (1.0f + 0.25f * chance());
             b.kickYaw.speed += 42.0f * r.yaw * (0.3f * p.side + chance());
@@ -1261,7 +1276,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         const auto placed = [&](ReloadPose::Place at) {
             const float s = p.side < 0.0f ? -1.0f : 1.0f;
             switch (at) {
-            case ReloadPose::Bolt: return gun.point(b.models[hand0].point({-kBoltHandle.x * s, kBoltHandle.y + script.lift, kBoltHandle.z + fit.slide * script.action}));
+            case ReloadPose::Bolt: return gun.point(b.models[hand0].point(b.models[hand0].handle * vec3(-s, 1.0f, 1.0f) + vec3(0.0f, script.lift, fit.slide * script.action)));
             case ReloadPose::Magazine: if (!p.load.shells) return carriedMagazine.point(fit.palm); return gun.point(shape.magazine + vec3(-0.20f * s, -0.03f, 0.02f));
             case ReloadPose::Pouch: return pelvis.point({-0.23f * p.side, 0.05f, -0.09f});
             case ReloadPose::Port: return gun.point(shape.magazine + vec3(-0.11f * s, 0.01f, 0.0f));
@@ -1307,7 +1322,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
 
             // --- What it does ---
             Grasp front = frontOn[s];
-            const HandShape round = gunLike(held) == kHalyard ? HandShape{0.50f, 0.46f, 0.35f} : gunLike(held) == kScupper ? HandShape{0.72f, 0.66f, 0.6f} : HandShape{0.62f, 0.58f, 0.35f};
+            const HandShape round = isPistol(held) && held != kSprat ? HandShape{0.62f, 0.58f, 0.35f} : gunGrasps(held).closed ? HandShape{0.72f, 0.66f, 0.6f} : HandShape{0.50f, 0.46f, 0.35f};
             shape1 = round;
             // On its way to the next gun it is open.
             shaped({0.18f, 0.12f, 0.2f}, 1.0f - smooth(b.support));
@@ -1412,7 +1427,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
             ask.elbow = vec3(out * (0.42f - 0.16f * shoulderedNow * trigger + 0.6f * upright), -1.0f + 0.8f * upright, 0.35f + 0.5f * upright);
             ask.elbow += vec3(0.0f, -0.10f * effort * std::cos(2.0f * cycle - 2.6f), 0.12f * swing * out) * run;
             if (handling > 0.0f && !isPistol(held)) ask.elbow += vec3(0.8f * out, 0.35f, 0.0f) * (handling * trigger); // out of the magazine's way
-            if (gunLike(held) == kHalyard && trigger > 0.5f && offGun < 0.5f) { // it stands right behind the grip
+            if ((held == kHalyard || held == kKeelson) && trigger > 0.5f && offGun < 0.5f) { // it stands right behind the grip
                 const vec3 at = b.models[hand0].origin + vec3(0.0f, 0.0f, 0.265f);
                 ask.clear[0] = gun.point(at + vec3(0, -0.06f, 0)), ask.clear[1] = gun.point(at + vec3(0, -0.18f, 0)), ask.room = 0.105f;
             }
