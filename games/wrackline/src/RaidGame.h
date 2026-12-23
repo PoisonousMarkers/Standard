@@ -18,6 +18,14 @@ struct RaidUse {
     int looking = -1;     // beside this case, which is being searched
 };
 
+// What the workshops of High Staithe change in a raid, besides its rules (Campaign::raidRules). The last two are
+// for the machines: nobody asks for them yet.
+struct TownHelp {
+    std::string boat;          // the exit where a boat waits for you (Boathouse 3); empty: none
+    bool heavyPatrols = false; // you know where heavy machines go (Radio room 2)
+    bool hearGantry = false;   // you hear where the Gantry is (Radio room 3)
+};
+
 class RaidGame {
 public:
     // Builds the ground into the world. `tuning` is the one in use: a raid puts its difficulty on it. All of them
@@ -26,6 +34,8 @@ public:
 
     enum class Kit { Free, Own }; // Own: the gear you have at home, as much of it as you can wear and carry
     void begin(RaidProfile& p, Kit kit, u32 seed);
+    void begin(RaidProfile& p, Pack pack, u32 seed); // with what Home::setOut gave
+    TownHelp help; // set it before begin() or resume(); without a town there is none
     // Goes on where the profile's checkpoint was made. False: it could not be, and there is no raid.
     bool resume(const RaidProfile& p, std::string* error = nullptr);
     Json checkpoint() const;
@@ -49,6 +59,9 @@ public:
     float water() const { return m_sim.water(); }
     // What the use key does here, when it is the raid's: an exit or your lost pack. It goes before everything else.
     std::string prompt() const;
+    // For the report: how many machines you broke, and how many supply cases you opened.
+    int machinesBroken() const;
+    int casesOpened() const;
     // Is one of these parts in the pack? For the page that changes parts.
     bool hasPart(const std::string& id) const { return m_loot.pack.bag.count(id) + m_loot.pack.pouch.count(id) + m_loot.pack.kit.count(id) > 0; }
 
@@ -57,6 +70,8 @@ public:
     // The gear you would set out with, and what stays.
     static Pack ownKit(const LootData& data, const Json& home, Json* stays = nullptr);
     static Pack freeKit(const LootData& data);
+    // Whether you went out on the raid you are in with it.
+    static bool withFreeKit(const LootData& data, const RaidProfile& p);
 
     std::vector<RaidEvent> events; // the caller empties them
 

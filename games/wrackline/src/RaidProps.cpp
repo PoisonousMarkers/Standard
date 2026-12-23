@@ -172,8 +172,8 @@ void RaidProps::build(World& world, const Art& art, const RaidMap& map, const Ra
 
     // Tall enough to be seen from anywhere on the ground.
     m_packProp = prop({});
-    piece(m_packProp, cube, {0.0f, 0.3f, 0.0f}, {0.75f, 0.6f, 0.5f}, 0x8a5a2c);
-    piece(m_packProp, cube, {0.0f, 6.0f, 0.0f}, {0.12f, 12.0f, 0.12f}, kAmberPaint, true);
+    piece(m_packProp, cube, {0.0f, 6.5f, 0.0f}, {0.12f, 11.0f, 0.12f}, kAmberPaint, true); // from over the pack; first: what packThere() asks
+    if (!model(m_packProp, "loot_lost_pack", 0)) piece(m_packProp, cube, {0.0f, 0.3f, 0.0f}, {0.75f, 0.6f, 0.5f}, 0x8a5a2c);
 
 }
 

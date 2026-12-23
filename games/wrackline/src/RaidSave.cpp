@@ -1,5 +1,5 @@
 #include "RaidSave.h"
-#include "save/SaveSystem.h"
+#include "SaveVersion.h"
 #include <algorithm>
 
 namespace wl {
@@ -24,6 +24,10 @@ void RaidProfile::undo(Carried& carried) {
         home.insert(home.end(), own.begin(), own.end());
     }
     carried.clear();
+    callOff();
+}
+
+void RaidProfile::callOff() {
     pack = std::exchange(packThen, std::nullopt);
     raid = setOut = Json();
     raids = std::max(raids - 1, 0);
@@ -76,6 +80,7 @@ bool loadCheckpoint(const Json& j, Raid& raid, Carried& carried, const std::vect
 }
 
 bool RaidStore::write(const RaidProfile& p, std::string* error) {
+    const SaveVersion ours(m_saves, kVersion, kVersion);
     SaveData d;
     d.meta.gameVersion = kVersion;
     d.meta.dataOnly = true;
@@ -88,6 +93,7 @@ bool RaidStore::write(const RaidProfile& p, std::string* error) {
 
 bool RaidStore::read(RaidProfile& p, std::string* error) const {
     if (!m_saves.exists(kSlot)) return true;
+    const SaveVersion ours(m_saves, kVersion, kVersion);
     SaveData d;
     const SaveResult r = m_saves.read(kSlot, d);
     if (r && RaidProfile::fromJson(d.game, p)) return true;

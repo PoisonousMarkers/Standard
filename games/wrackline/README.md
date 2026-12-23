@@ -15,8 +15,8 @@ the player are the Stage 03 models (`--pass-02` brings the three robots and the 
    at and ledges of 0.6 m that lift you over the Pickers' pulses. They come back when cleared.
 6. **Bulwark ground**: 63 by 47 m of open ground with the Bulwark on patrol, concrete blocks of 1.2 and 2.5 m,
    two sheets of metal its rail gun shoots through, and a platform of 3 m to drop onto its roof from.
-7. **Model show**: all six robots, the player and the three guns standing still, with their names. The Locker and the Gantry
-   are only here: they have no fight and no animation yet.
+7. **Model show**: all six robots, the player and the three guns standing still, with their names. The Gantry
+   is only here: it has no fight and no animation yet.
 8. **Locker ground**: a lane 12 m wide and 34 m long with the Locker at its far end, solid cover of 1.2 and 2.5 m
    along it, and a way round on both sides to the core on its back.
 
@@ -26,12 +26,10 @@ and the drop tower are more. Firing, jumping, rolling, reloading or H again stop
 The roll covers 4 m in 0.6 s the way you are moving (backwards when standing still) and fits under the crawl
 space. It gives no protection, and the gun is ready 0.2 s after it.
 
-"Raid" on the main menu joins all of it with the tide, supply cases, the pack and the ways out: see
-[A raid on the grey ground](#a-raid-on-the-grey-ground). "High Staithe" under it opens the town, and Close there leads back.
-What you own in the town is not yet what you take into that raid.
+These are under "Test areas" on the main menu, with a test raid and a test town that have files of their own. The game
+itself is [the first two buttons](#the-game).
 
-Not in this test: choosing what you take along before a raid, the market, rival scavengers, the line gun, the Gantry's
-fight, final art.
+Not in it yet: the first raids that teach you, the line gun, the Gantry's fight, final art.
 
 ## Build and run
 
@@ -158,6 +156,24 @@ Mouse speed and volume are in the menu, and are kept in `settings.json` in the S
 `session.log` in the same folder says when the game started, when it closed and why. A start with no end
 under it means it crashed or was stopped from outside.
 
+## The game
+
+"New game" starts in High Staithe with an empty storage and the town's first money; "Continue" says where you are and goes
+on there, in a raid too. There is one game, in `wrackline-game.save` in the player's folder, and a new one asks first.
+
+From the town, **Go out** (G) leads to a page with the difficulty, what you take, a pack you lost last time, and what the
+workshops know: the Radio room forecasts the water, the ways out and when each site floods (1) and names the heavy
+machines (2); the Boathouse sends boats in 30 s (2) and lets one wait where you choose (3). With nothing packed you go
+with the free kit. Then the raid (see [below](#a-raid-on-the-grey-ground)), its report, and home with what you carried.
+Pausing a raid saves it.
+
+`Campaign` is all of that without a screen: `Home`, `Town`, `RaidProfile` and one `HomeFile` with a section for each. You
+are out exactly as long as the file has a raid to go on with, so a crash never doubles or loses a thing. A raid that can't
+be read is called off, and you have what you set out with. A file that is damaged gives way to the one before it; one that
+can't be read at all, or is from a newer version, is refused and stays, and a new game puts it aside as `.save.kept`.
+`Forecast` works out the go-out page's times with the raid's own rules. `TownHelp` (in `RaidGame.h`) carries what else the
+workshops change into a raid; `hearGantry` and `heavyPatrols` wait there for the machines.
+
 ## Sound
 
 The recordings are in `assets/audio/`, and `sounds.json` there says which event of the game plays which of them,
@@ -174,6 +190,8 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 
 | | |
 |---|---|
+| `--game --selftest` | plays the game with real keys: menu, new game, town, three raids, stop and go on (`LoopTest`) |
+| `--seed N` | of a new game: its stock, contracts and raids |
 | `--raid` | a raid on the grey ground instead of the yard; with `--selftest`, its own self-test |
 | `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena, 5 Bulwark, 6 models, 7 Locker |
 | `--gadgets` | the decoy bell, fog pot and limpet charge, cables and crates to break, and the rules for what machines hear |
@@ -190,8 +208,8 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--loot-shot N` | a staged moment of that for screenshots, 1 to 7 (5: a Drover's wreck with its core, 6: a Bulwark's, searched; give 6 some 240 `--frames`) |
 | `--storage` | what you own at home and what you take along, see below |
 | `--storage-shot N` | a staged moment of that for screenshots, 1 to 4 (4: the robot cores) |
-| `--home` | High Staithe between raids, see below. `--seed N` decides a new game's stock, contracts and raids |
-| `--home-shot N` | a staged moment of that for screenshots, 1 to 11 |
+| `--home` | High Staithe between raids, the test town, see below |
+| `--home-shot N` | a staged moment of that for screenshots, 1 to 13; 12 and 13 are the go-out page of the game |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot`, `--storage` or `--home`: that part's own run) |
 
 ## Loot, the pack and supply cases (`--loot`)
@@ -225,7 +243,7 @@ take the core out. The machines of the yard leave none, so F9 stands in for them
 
 ## A raid on the grey ground
 
-"Raid" on the main menu, or `wrackline --raid`: the design's seven sites in grey boxes, 90 m wide and 45 to
+Where the game's raids are. On its own: "Test raid" among the test areas, or `wrackline --raid`. The design's seven sites in grey boxes, 90 m wide and 45 to
 55 m deep each, going down from the shore, with the tide of board 02 over them and all four ways out. A higher road
 runs along the right-hand wall, with a ramp from each site, so that machines get out of the water. It is a test
 ground, not the map. Nine robots are on it: two Drovers, three Pickers, two Larks, a Bulwark and the Locker. Movement, guns,
@@ -236,7 +254,7 @@ parts and gadgets are the yard's. Rounds, bandages and gadgets come out of the p
 | Use: call, ring, open, take | E | X |
 | The pack | Tab | View |
 | Gun parts: only what you carry | G | D-pad left |
-| Only for trying things out: one minute ahead, lose 50 health | T, K | |
+| Only in the test raid: one minute ahead, lose 50 health | T, K | |
 
 What you find is yours once you are out. Go down and what you carried is lost, but for the dry pouch; the pack lies on
 the wrack line in the next raid. The raid saves itself, and quitting goes on where you were. Neither that nor F5 undoes
@@ -281,10 +299,10 @@ brings you home with everything, and going down leaves you only what is in the p
 It is saved after every change, in `storage-test.save` in the player's folder. The guns you fire in the yard are
 still the test's own, whatever you packed.
 
-## High Staithe between raids (`--home`)
+## High Staithe between raids
 
 The storage, three traders, the town's contracts, five workshops, and building with what you learned from drawings.
-**Go out** is a raid nobody plays: the game opens real cases, breaks machines and fills the pack within its limits,
+In the test town (`--home`, or "Test town" among the test areas) **Go out** is a raid nobody plays: the game opens real cases, breaks machines and fills the pack within its limits,
 and two in three come home. Then the traders restock and new contracts come up.
 
 | | Keyboard and mouse | Gamepad |
@@ -295,10 +313,10 @@ and two in three come home. Then the traders restock and new contracts come up.
 | The most | F | Y |
 | Next trader | X | X |
 | To "Go out" | G | View |
-| Back, close | Esc | B |
-| Start over; some of everything and 500 chits | F8; F9 | |
+| Back, close (in the game: to the main menu) | Esc | B |
+| Only in the test town: start over; some of everything and 500 chits | F8; F9 | |
 
-It is saved after every change, in `home-test.save` in the player's folder. Prices, stock and contracts are in
+It is saved after every change; the test town in `home-test.save` in the player's folder. Prices, stock and contracts are in
 `assets/data/market.json`, workshops and recipes in `assets/data/workshop.json`; both apply while the game runs, and
 a mistake in one leaves the old numbers in place and says where it is.
 
@@ -338,6 +356,7 @@ goes and what is missing. Try numbers with it before you play them: `--seeds N`,
 - `TownData`, `Town`: money, traders, contracts, morale, workshops, drawings and building, without a screen. `Town`
   reaches the storage through `Holdings`. `HomeScreen` shows it and takes other screens as pages, `PretendRaid` is the
   raid nobody plays, and `HomeScene` runs all of it for `--home`.
+- `Campaign`, `Forecast`: the whole game without a screen, see [The game](#the-game). `SaveVersion`: each file keeps a version of its own.
 - `YardScene`: devices in, picture and sound out, with `PlayerModel`, `Effects`, `Sounds`, `Soundscape`, `Hud` and `Menu`.
 - `Props`: the small models of `assets/models/props`: loot (`item_<id>`), the supply case, gadgets, bandages. Without one a box
   stands in. Meshes called `col_...` in a file are never drawn; what is solid is in the code. `loot_cabinet`, `loot_crate`

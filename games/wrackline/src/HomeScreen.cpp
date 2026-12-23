@@ -1425,7 +1425,7 @@ struct HomeScreen::Impl {
         messageLine = &label(foot, "", 20.0f, kCream, true);
         messageLine->setWidth(fill());
         hints = &foot.add<KeyHints>();
-        mouseButton(foot, "Close", [this] { leave(); }, 18.0f).setPadding(UiEdges(16.0f, 5.0f)).setId("home_close"); // so the mouse alone can leave
+        mouseButton(foot, actions.leave, [this] { leave(); }, 18.0f).setPadding(UiEdges(16.0f, 5.0f)).setId("home_close"); // so the mouse alone can leave
 
         buildDialog();
     }

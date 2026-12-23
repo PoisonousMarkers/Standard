@@ -15,6 +15,7 @@ constexpr float kSays = 7.0f; // seconds a line stays
 
 vec4 fade(vec4 c, float a) { return {c.r, c.g, c.b, c.a * a}; }
 std::string metres(float d) { return std::to_string(static_cast<int>(std::lround(d))) + " m"; }
+std::string shareText(float share) { return std::to_string(static_cast<int>(std::lround(share * 100.0f))) + "%"; }
 
 } // namespace
 
@@ -27,7 +28,7 @@ struct RaidHud::Impl {
     RaidHudState s;
     Canvas* canvas = nullptr;
     std::vector<Line> lines;
-    bool started = false;
+    bool started = false, tests = true;
 };
 
 // One node over the whole screen that draws everything itself. All helpers take UI units.
@@ -205,7 +206,7 @@ struct RaidHud::Impl::Canvas : UiNode {
             }
             text(s.prompt, {from + key, top + 27.0f - 0.5f * e.y}, 27.0f, s.canUse ? kWhite : kSoft, Left, true);
         }
-        if (s.packOpen) return;
+        if (s.packOpen || !h->tests) return;
         const std::string keys = "Only for trying things out:  T  one minute ahead,  K  hurts you by 50";
         const float w = measure(keys, kSmall).x + 36.0f;
         pane({x - 0.5f * w, size.y - kMargin - 28.0f}, {w, 34.0f});
@@ -213,8 +214,9 @@ struct RaidHud::Impl::Canvas : UiNode {
     }
 };
 
-void RaidHud::build(Scene& scene) {
+void RaidHud::build(Scene& scene, bool tests) {
     m = std::make_shared<Impl>();
+    m->tests = tests;
     m->canvas = &scene.ui().root().add<Impl::Canvas>(*m);
 }
 
@@ -243,6 +245,18 @@ void RaidHud::setVisible(bool visible) {
 }
 
 // --- Pages ------------------------------------------------------------------------------------
+
+// What a setting changes, from its numbers.
+std::string difficultyText(const DifficultyRules& d) {
+    char line[128];
+    const char* notice = d.noticeTime == 1.0f ? "Machines notice you as usual." : d.noticeTime > 1.0f ? "Machines notice you later." : "Machines notice you sooner.";
+    std::snprintf(line, sizeof(line), "%g minutes. %s damage. %s\n", static_cast<double>(d.minutes), d.damageTaken == 1.0f ? "Normal" : shareText(d.damageTaken).c_str(), notice);
+    switch (d.whenDown) {
+    case WhenDown::KeepAllButLoot: return std::string(line) + "Go down and you lose only what you found.";
+    case WhenDown::OneRaidToFetch: return std::string(line) + "Go down and your pack waits on the wrack line for one raid.";
+    default: return std::string(line) + "Go down and your pack is gone for good.";
+    }
+}
 
 namespace {
 
@@ -281,7 +295,7 @@ std::string joined(const std::vector<PackCarried::Line>& lines) {
     return all;
 }
 
-void controls(UiNode& parent) {
+void controls(UiNode& parent, bool tests) {
     heading(parent, "controls", "Controls");
     struct Control {
         const char *what, *keys, *pad;
@@ -301,7 +315,7 @@ void controls(UiNode& parent) {
         label(row, c.keys, 20.0f, kWhite).setWidth(fill());
         label(row, c.pad, 20.0f, kWhite).setWidth(px(160.0f));
     }
-    label(parent, "Only for trying things out: T jumps one minute ahead, K hurts you by 50.", 20.0f, kSoft).setWidth(fill());
+    if (tests) label(parent, "Only for trying things out: T jumps one minute ahead, K hurts you by 50.", 20.0f, kSoft).setWidth(fill());
 }
 
 } // namespace
@@ -311,11 +325,13 @@ struct RaidPages::Impl {
     UiPanel* page = nullptr;
     UiButton* first = nullptr;
     RaidPageActions actions;
-    bool open = false, pausing = false;
+    bool open = false;
+    std::function<void()> back; // Esc or B; none: they do nothing
 
     UiPanel& begin(const std::string& title, const std::string& line, const std::string& error, float width, bool scene = false) {
         page->clearChildren();
         first = nullptr;
+        back = {};
         if (scene) {
             backdrop(*page, "scenes/flats.jpg", {0.62f, 0.5f});
             page->add<Mist>().high = 0.62f;
@@ -369,15 +385,15 @@ void RaidPages::build(Scene& scene, RaidPageActions actions) {
     page.style.radius = 0.0f;
     page.setModal(true);
     page.onBack([self] {
-        if (self->pausing) self->actions.resume();
-        return self->pausing;
+        const auto back = self->back; // it may well close the page
+        if (back) back();
+        return back != nullptr;
     });
     page.setVisible(false);
 }
 
 void RaidPages::start(const RaidStartInfo& info, bool keepFocus) {
     Impl* self = m.get();
-    m->pausing = false;
     UiPanel& panel = m->begin("WRACKLINE", "A raid on a grey test ground: get in at low water, find things, and get out before the sea is back.", info.error, 1460.0f, true);
     auto [left, right] = Impl::columns(panel, 1.25f, 1.0f);
     UiButton* focus = nullptr;
@@ -410,7 +426,7 @@ void RaidPages::start(const RaidStartInfo& info, bool keepFocus) {
         heading(*right, "pack", "A lost pack waits on the wrack line");
         label(*right, joined(info.pack) + ". It is there in the next raid only.", 20.0f, kWhite).setWidth(fill()).setMargin(UiEdges(0.0f, 0.0f, 0.0f, 12.0f));
     }
-    controls(*right);
+    controls(*right, true);
     UiNode& foot = right->add<UiNode>();
     foot.row().setGap(10.0f).setMargin(UiEdges(0.0f, 10.0f, 0.0f, 0.0f));
     UiButton& yard = button(foot, "To the test yard", "", "firing");
@@ -424,20 +440,19 @@ void RaidPages::start(const RaidStartInfo& info, bool keepFocus) {
 
 void RaidPages::pause(const std::string& error) {
     Impl* self = m.get();
-    m->pausing = true;
     UiPanel& panel = m->begin("Paused", error.empty() ? "The clock and the sea stand still. The raid is saved." : "The clock and the sea stand still.", error, 1220.0f);
+    m->back = m->actions.resume;
     auto [left, right] = Impl::columns(panel, 1.0f, 1.15f);
     UiButton& on = button(*left, "Go on", "", "play", true);
     on.onClick([self] { self->actions.resume(); });
-    button(*left, "Save and go to the start page", "", "menu").onClick([self] { self->actions.toStart(); });
+    button(*left, m->actions.real ? "Save and go to the main menu" : "Save and go to the start page", "", "menu").onClick([self] { self->actions.toStart(); });
     button(*left, "Save and quit", "", "quit").onClick([self] { self->actions.saveAndQuit(); });
-    controls(*right);
+    controls(*right, !m->actions.real);
     m->show(on);
 }
 
 void RaidPages::end(const RaidEndInfo& info) {
     Impl* self = m.get();
-    m->pausing = false;
     UiPanel& panel = m->begin(info.title, "", info.error, 1080.0f, true);
     UiNode& facts = panel.add<UiNode>();
     facts.setGap(6.0f);
@@ -470,14 +485,81 @@ void RaidPages::end(const RaidEndInfo& info) {
         notes.setGap(6.0f);
         for (const std::string& n : info.notes) label(notes, n, 22.0f, kSoft).setWidth(fill());
     }
-    UiButton& on = button(panel, "To the start page", "", "menu", true);
-    on.onClick([self] { self->actions.toStart(); });
+    UiButton& on = button(panel, m->actions.real ? "To High Staithe" : "To the start page", "", m->actions.real ? "staithe" : "menu", true);
+    on.onClick([self] { self->actions.real ? self->actions.toTown() : self->actions.toStart(); });
     m->show(on);
 }
 
+void RaidPages::out(const RaidOutInfo& info, RaidOutFocus from) {
+    Impl* self = m.get();
+    UiPanel& panel = m->begin("Raid " + std::to_string(info.raid), "Go in at low water, find things, and get out before the sea is back.", info.error, 1500.0f, true);
+    m->back = m->actions.toTown;
+    auto [left, right] = Impl::columns(panel, 1.2f, 1.0f);
+    heading(*left, "raids", "Difficulty");
+    UiButton* focus = nullptr;
+    for (size_t i = 0; i < kDifficulties; ++i) {
+        const auto d = static_cast<Difficulty>(i);
+        UiButton& b = button(*left, info.difficulties[i].first + (d == info.chosen ? ", chosen" : ""), info.difficulties[i].second, "", false, d == info.chosen);
+        b.setId("out_difficulty_" + std::to_string(i));
+        b.onClick([self, d] { self->actions.choose(d); });
+        if (from == RaidOutFocus::Difficulty && d == info.chosen) focus = &b;
+    }
+    heading(*left, "kit", info.freeKit ? "You take the free kit" : "You take").setMargin(UiEdges(0.0f, 8.0f, 0.0f, 0.0f));
+    label(*left, joined(info.take) + (info.freeKit ? ". Always there, never lost. Pack your own things on the page Storage." : "."), 20.0f, kWhite).setWidth(fill());
+    pictures(*left, info.take, 11);
+    if (!info.load.empty()) label(*left, info.load, 20.0f, kSoft).setWidth(fill());
+    if (!info.boats.empty()) {
+        heading(*left, "out", "A boat waits for you at").setMargin(UiEdges(0.0f, 8.0f, 0.0f, 0.0f));
+        UiNode& row = left->add<UiNode>();
+        row.row().setGap(10.0f);
+        for (size_t i = 0; i < info.boats.size(); ++i) {
+            const std::string& name = info.boats[i]; // "Boat, Cable Halls"
+            const size_t comma = name.find(", ");
+            const bool on = name == info.boat;
+            UiButton& b = button(row, comma == std::string::npos ? name : name.substr(comma + 2), "", "", false, on);
+            b.setWidth(fill());
+            b.setId("out_boat_" + std::to_string(i));
+            b.onClick([self, name] { self->actions.boat(name); });
+            if (from == RaidOutFocus::Boat && on) focus = &b;
+        }
+    }
+    UiNode& foot = left->add<UiNode>();
+    foot.row().setGap(10.0f).setMargin(UiEdges(0.0f, 10.0f, 0.0f, 0.0f));
+    UiButton& go = button(foot, "Go out", "", "raid", true);
+    go.setWidth(fill(1.3f));
+    go.setId("out_go");
+    go.onClick([self] { self->actions.goOut(); });
+    UiButton& back = button(foot, "Not yet", "", "staithe");
+    back.setWidth(fill());
+    back.setId("out_back");
+    back.onClick([self] { self->actions.toTown(); });
+
+    if (!info.pack.empty()) {
+        heading(*right, "pack", "A lost pack waits on the wrack line");
+        label(*right, joined(info.pack) + ". " + info.packNote, 20.0f, kWhite).setWidth(fill()).setMargin(UiEdges(0.0f, 0.0f, 0.0f, 10.0f));
+    }
+    heading(*right, "clock", "Forecast");
+    if (info.forecast.empty()) label(*right, "Nobody knows more than the tide table. A Radio room would tell you when each way out opens and when the sea is back.", 20.0f, kSoft).setWidth(fill());
+    UiNode& times = right->add<UiNode>();
+    times.setGap(3.0f);
+    for (const auto& [what, when] : info.forecast) {
+        UiNode& row = times.add<UiNode>();
+        row.row().setGap(12.0f);
+        label(row, what, 20.0f, when.empty() ? kCream : kSoft, when.empty()).setWidth(when.empty() ? fill() : px(250.0f));
+        if (!when.empty()) label(row, when, 20.0f, kWhite).setWidth(fill());
+    }
+    if (!info.patrols.empty()) {
+        heading(*right, "machine", "Heavy machines").setMargin(UiEdges(0.0f, 8.0f, 0.0f, 0.0f));
+        label(*right, info.patrols, 20.0f, kWhite).setWidth(fill());
+    }
+    m->show(focus ? *focus : go);
+}
+
+bool RaidPages::visible() const { return m && m->open; }
+
 void RaidPages::close() {
     if (!m->open) return;
-    m->open = m->pausing = false;
+    m->open = false;
     m->first = nullptr;
     m->ui->setFocus(nullptr); // so Space and Enter are the game's again
     m->page->hide(UiTransition::Fade, 0.10f);

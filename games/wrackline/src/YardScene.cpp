@@ -203,6 +203,27 @@ void YardScene::buildMenus() {
     };
     a.toMenu = [this] { openMenu(true); };
     a.go = [this](Area area) { play(area); };
+    a.game = [this]() -> MenuGame {
+        if (m_options.shot >= 0) return {}; // a picture is the same on every machine
+        std::string note;
+        if (!m_campaign) {
+            Campaign::Data data;
+            if (!data.load(&note)) throw std::runtime_error("the game's files: " + note);
+            m_campaign = std::make_shared<Campaign>(app().saves(), std::move(data));
+            m_campaign->seed = m_options.seed;
+        }
+        m_gameNote.clear();
+        switch (m_campaign->open(&note)) {
+        case Campaign::File::None: return {};
+        case Campaign::File::Refused: return {.there = true, .error = "Your game can't be read, and is left as it is: " + note + ". A new game puts it aside."};
+        default: m_gameNote = note; return {.there = true, .where = m_campaign->where()};
+        }
+    };
+    a.goOn = [this] { enterGame(m_gameNote); };
+    a.newGame = [this] {
+        if (std::string error; !m_campaign->startNew(&error)) return m_mainMenu.showError(error);
+        enterGame("A new game. Pack what you own, or go out with the free kit: it is always there.");
+    };
     a.raid = [this] { app().setScene(std::make_unique<RaidScene>(RaidOptions{})); };
     a.home = [this] {
         const Options back{.gadgets = m_options.gadgets, .panel = m_options.panel};
@@ -222,6 +243,12 @@ void YardScene::buildMenus() {
     m_mainMenu.show(false);
     m_pauseMenu.show(false);
     m_bench.build(*this, {[this](int gun, GunSlot slot, const std::string& id, std::string* why) { return m_sim->fitPart(gun, slot, id, why); }, [this] { closeMenus(); }, benchHas()}, m_art.gunArt);
+}
+
+// Where the game is: in a raid, or in High Staithe.
+void YardScene::enterGame(const std::string& notice) {
+    if (m_campaign->out()) app().setScene(std::make_unique<RaidScene>(RaidOptions{.panel = m_options.panel, .game = m_campaign}));
+    else app().setScene(std::make_unique<HomeScene>(Options{.gadgets = true, .panel = m_options.panel}, HomeOptions{.on = true, .game = m_campaign, .notice = notice}));
 }
 
 // --- Gun mods -------------------------------------------------------------------------------
