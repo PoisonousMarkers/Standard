@@ -340,6 +340,7 @@ struct PlayerModel::Impl {
     Dangling packSwing, hoseSwing;       // what hangs on the body
     std::array<Dangling, 2> pouchSwing{};
     std::array<Weight, 3> hoseLag{};
+    Searching search;                   // at a case, a wreck or a bag
     Weight rollUp;                      // metres the hips come up out of a roll
     bool wasRolling = false;
     float rolled = 0.0f;                // progress of the last roll
@@ -644,9 +645,10 @@ void PlayerModel::setVisible(bool visible) {
     }
 }
 
-void PlayerModel::pose(const PlayerPose& p, float dt) {
+void PlayerModel::pose(const PlayerPose& asked, float dt) {
     if (!m) return;
     Impl& b = *m;
+    const PlayerPose p = b.search.begin(asked, dt);
     World& world = *b.world;
     if (b.models[0].root != kNullEntity)
         for (int g = 0; g < kWeaponCount; ++g)
@@ -827,6 +829,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         in.rise = b.rise, in.dip = p.dip, in.slope = b.steps.slope();
         in.side = p.side, in.sinceShot = p.sinceShot, in.weapon = p.weapon;
         body = b.trunk.step(in, p.motion, dt);
+        b.search.trunk(body);
         height += body.height + b.steps.drop() * ground;
     } else {
         height += walk * (-0.03f - 0.012f * b.speed / 4.4f) + effort * bounce * 0.030f;
@@ -1263,7 +1266,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         b.sling.to(math::clamp(2.2f * lag.y, -0.10f, 0.10f), 13.0f, 0.35f, dt);
         b.slingAside.to(math::clamp(2.2f * lag.x, -0.08f, 0.08f), 13.0f, 0.35f, dt);
         // Low down the muzzles would be in the ground: they swing out behind.
-        const float back = 0.07f + 0.50f * p.crouch * ground + 0.75f * b.slide + b.sling.at;
+        const float back = 0.07f + 0.50f * p.crouch * ground * b.search.swingsOut() + 0.75f * b.slide + b.sling.at;
         for (int g = 0; g < kWeaponCount; ++g) {
             if (isPistol(g)) continue;
             const size_t i = static_cast<size_t>(g);
@@ -1509,6 +1512,8 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
                             {0.35f + 0.3f * at, 0.35f + 0.3f * at, 0.35f + 0.35f * at}, w);
                 }
             }
+            if (const float at = math::saturate(b.search.hand(static_cast<int>(s))); at > 0.0f) // at a case
+                instead(b.search.grasp(static_cast<int>(s), chest.point(shoulderAt({out * kShoulderWidth, -0.025f, 0.0f}, b.shoulderUp[s].at, b.shoulderForward[s].at, out)), kUpperArm + kForearm + 0.07f), b.search.shape(static_cast<int>(s)), at);
 
             // --- The shoulder ---
             // Up and forward into the butt of a gun that is up, down when nothing is asked of it; it goes along

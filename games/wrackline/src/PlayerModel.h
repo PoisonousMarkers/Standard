@@ -4,6 +4,7 @@
 #include "GunArt.h"
 #include "GunKinds.h"
 #include "RobotModel.h"
+#include "Searching.h"
 #include "Sim.h"
 
 namespace wl {
@@ -31,6 +32,7 @@ struct PlayerPose {
     float cameraDistance = 2.6f, fadeDistance = 0.6f;
     GunLine gun;                     // where the gun must be when it is ready to fire
     MotionTuning motion;             // how it carries its weight
+    SearchView search;               // a case, a wreck or a bag it opens or looks through
     PhysicsWorld* world = nullptr; // for the floor under the feet; without one it is flat
 };
 

@@ -466,8 +466,8 @@ void Loot::show(const vec3& eye, float zoom) {
 }
 
 void Loot::dress(Case& c) {
-    // The lid: the seal lets go with a jolt, it sticks a moment, and then it swings up.
-    const float give = math::saturate(c.lift / 0.12f), swing = math::saturate((c.lift - 0.28f) / 0.72f);
+    // The lid: once there are hands on it the seal lets go with a jolt, it sticks a moment, and then it swings up.
+    const float give = math::saturate((c.lift - 0.38f) / 0.08f), swing = math::saturate((c.lift - 0.49f) / 0.51f);
     if (c.lid != kNullEntity) m_world.get<Transform>(c.lid).rotation = glm::angleAxis(math::radians(4.0f * give + 74.0f * swing * swing * (3.0f - 2.0f * swing)), math::kRight);
     for (size_t i = 0; i < c.doors.size(); ++i)
         if (c.doors[i] != kNullEntity) m_world.get<Transform>(c.doors[i]).rotation = glm::angleAxis((i == 0 ? 1.0f : -1.0f) * math::radians(3.0f * give + 97.0f * swing * swing * (3.0f - 2.0f * swing)), math::kUp);

@@ -616,6 +616,7 @@ void YardScene::draw(float alpha, float dt) {
     dress(p);
     p.cameraDistance = glm::length(c.eye - c.pivot);
     p.fadeDistance = m_tuning.camera.fadeDistance;
+    dressPose(p, alpha);
     m_player.pose(p, dt);
     m_parts.pose(m_player, m_sim->loadout(), m_sim->partChange().id());
     m_effects.marks().feet(*m_sim, m_player.steps(), skyClock().water);

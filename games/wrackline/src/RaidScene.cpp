@@ -733,9 +733,13 @@ void RaidScene::stage() {
     case 26: // the wreck of a Lark, a Picker, a Drover, a Locker
     case 27:
     case 28:
-    case 29: {
+    case 29:
+    case 32: // and looking through those four
+    case 33:
+    case 34:
+    case 35: {
         setOut(RaidGame::Kit::Own);
-        const RobotKind kind = std::array{RobotKind::Lark, RobotKind::Picker, RobotKind::Drover, RobotKind::Locker}[static_cast<size_t>(m_raidShot - 26)];
+        const RobotKind kind = std::array{RobotKind::Lark, RobotKind::Picker, RobotKind::Drover, RobotKind::Locker}[static_cast<size_t>(m_raidShot < 30 ? m_raidShot - 26 : m_raidShot - 32)];
         const auto& robots = m_sim->robots();
         const auto one = std::find_if(robots.begin(), robots.end(), [&](const auto& r) { return r->kind() == kind; });
         if (one == robots.end()) break;
@@ -747,6 +751,7 @@ void RaidScene::stage() {
         const vec3 half = m_data.machines.at(m_loot->cases().back().machine).half;
         const float yaw = s.yaw + 0.5f;
         stand(s.position - yawForward(yaw) * (std::max(half.x, half.z) + 1.4f) - yawRight(yaw) * 0.6f + vec3(0, 0.3f, 0), yaw, -0.3f);
+        if (m_raidShot >= 32) run(dt, true), run(1.9f);
         break;
     }
     case 30: // in the first cable hall, looking out of it, with the light of a hall (Weather::setRooms)
