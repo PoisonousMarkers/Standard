@@ -12,6 +12,7 @@ void FitScene::onEnter() {
     m_art.cylinder = r.createMesh(Art::tube(0.5f, 20));
     m_art.wheel = r.createMesh(Art::tyre(20));
     m_art.loadModels(r, m_pass02);
+    m_signs.build(r);
     loadTuning(m_tuning);
 
     const auto slab = [&](const vec3& at, const vec3& size, u32 colour) {
@@ -247,7 +248,10 @@ void FitScene::fixedUpdate(float dt) {
 
 void FitScene::render(Renderer& renderer, float alpha) {
     Scene::render(renderer, alpha);
+    const Robot* robot = m_robot.get();
+    m_signs.update(std::span(&robot, robot ? 1u : 0u), world(), camera, {}, alpha, m_until > 0 && m_steps >= m_until ? 0.0f : static_cast<float>(app().timing().frameSeconds));
     drawRobotModels(world(), renderer, alpha);
+    m_signs.draw(renderer, world(), alpha);
     if (!m_outlines || !m_robot) return;
     std::vector<DebugLine> lines;
     for (auto [e, shape, collision] : world().registry().view<HitShape, CollisionShape>().each()) {

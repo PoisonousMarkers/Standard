@@ -6,6 +6,7 @@
 #include "GunParts.h"
 #include "Hud.h"
 #include "PlayerModel.h"
+#include "RobotSigns.h"
 #include "RocketView.h"
 #include "Show.h"
 #include "Sounds.h"
@@ -88,6 +89,7 @@ protected: // for scenes that add to this one
     GadgetView m_gadgetView;
     float m_useHold = 0.0f; // how long X has been down on a gamepad
     RocketView m_rocketView;
+    RobotSigns m_signs;
     Sounds m_sounds;
     Soundscape m_soundscape;
     Hud m_hud;
