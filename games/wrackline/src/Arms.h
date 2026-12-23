@@ -1,6 +1,7 @@
 #pragma once
 // Arms with a real elbow and wrist: the palm lies on what it holds, the wrist bends no further than a
 // wrist does, and the elbow goes where that is easiest.
+#include "Contact.h"
 #include "Rig.h"
 
 namespace wl {
@@ -39,6 +40,9 @@ struct ArmAsk {
     float upper = 0.3f, lower = 0.3f;
     vec3 clear[2]{};     // the forearm keeps away from what lies between these two
     float room = 0.0f;   // by so much
+    const std::vector<Obstacle>* solid = nullptr; // what is really there, for the arm to go round; `clear` is for when nothing is known
+    std::array<float, 3> upperThick{0.05f, 0.05f, 0.05f}; // radius of the upper arm at 0.45, 0.70 and 0.95 of it
+    std::array<float, 4> foreThick{0.05f, 0.05f, 0.04f, 0.035f}; // of the forearm at 0.15, 0.40, 0.65 and 0.88
 };
 
 // What an arm remembers from one picture to the next.

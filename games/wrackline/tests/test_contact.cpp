@@ -1,0 +1,95 @@
+// The body and the guns are solid to each other.
+#include "Touching.h"
+#include <cstdio>
+#include <cstdlib>
+
+using namespace wl;
+
+namespace {
+const vec3 kOpen{-50.0f, 0.0f, 8.0f};
+const float kEast = -0.5f * math::kPi;
+}
+
+TEST_CASE("a shape knows what is inside of it") {
+    ModelData ball;
+    ball.parts.push_back({"ball", primitives::sphere(0.2f, 48, 24), {}});
+    const auto s = Shape::of(ball, 0.01f);
+    for (const vec3 way : {vec3(1, 0, 0), glm::normalize(vec3(1, 2, -1)), glm::normalize(vec3(-1, 0.3f, 0.7f))})
+        for (const float r : {0.02f, 0.10f, 0.18f, 0.21f, 0.24f}) {
+            CAPTURE(r);
+            CHECK(s->distance(way * r) == doctest::Approx(r - 0.2f).epsilon(0.03));
+            if (r > 0.05f) CHECK(glm::dot(s->outward(way * r), way) > 0.99f);
+        }
+    CHECK(s->skin.size() > 200);
+}
+
+// Not a check: prints how deep every gun is in the body, in millimetres. CONTACT_GUN, CONTACT_DO: only these.
+TEST_CASE("contact table" * doctest::skip()) {
+    Touching f;
+    const char *only = std::getenv("CONTACT_GUN"), *what = std::getenv("CONTACT_DO");
+    for (int g = 0; g < kWeaponCount; ++g) {
+        if (only && std::string(",") .append(only).append(",").find("," + std::to_string(g) + ",") == std::string::npos) continue;
+        for (const Doing& d : doings()) {
+            if (what && std::string(d.name).find(what) == std::string::npos) continue;
+            std::array<Touching::Row, 2> worst;
+            const int other = g == kHalyard ? kScupper : kHalyard;
+            int n = 0;
+            f.run(kOpen, kEast, 60.0f, d.to, [&](float t) {
+                if (t < 0.001f) isPistol(g) ? f.give({g, kHalyard, kScupper}, g) : f.give({g, other, kBodkin}, g);
+                if (t > d.from && n++ % 3 == 0) {
+                    const auto now = f.now(t);
+                    for (size_t w = 0; w < 2; ++w)
+                        for (size_t o = 0; o < Touching::kOf; ++o)
+                            if (now[w][o].depth > worst[w][o].depth) worst[w][o] = now[w][o];
+                }
+                d.play(f, t);
+            });
+            f.in = {};
+            for (size_t w = 0; w < 2; ++w) {
+                std::printf("%-10s %-18s %s", weaponItem(g), d.name, w ? "back " : "hands");
+                for (size_t o = 0; o < Touching::kOf; ++o) {
+                    const Overlap& x = worst[w][o];
+                    if (x.depth > 0.0005f) std::printf("  %s %.0f (%s %.2f)", Touching::name(static_cast<int>(o)), static_cast<double>(1000.0f * x.depth), x.where.c_str(), static_cast<double>(x.time));
+                }
+                std::printf("\n");
+            }
+        }
+    }
+}
+
+TEST_CASE("contact cost" * doctest::skip()) {
+    for (const char* n : {"wracker", "pack", "vest_75", "halyard", "donkey", "windlass", "bodkin"}) {
+        const auto a = std::chrono::steady_clock::now();
+        const ModelData d = modelFile(n);
+        const auto b = std::chrono::steady_clock::now();
+        const auto s = Shape::of(d, std::string(n).size() == 7 && n[0] == 'w' && n[1] == 'r' ? 0.01f : 0.008f);
+        const auto c = std::chrono::steady_clock::now();
+        const auto ms = [](auto x) { return static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(x).count()); };
+        std::printf("%s read %d ms, shape %d ms, %d points\n", n, ms(b - a), ms(c - b), static_cast<int>(s->skin.size()));
+    }
+}
+
+// Prints where a gun touches at one moment: CONTACT_GUN, CONTACT_DO, CONTACT_AT.
+TEST_CASE("contact spots" * doctest::skip()) {
+    Touching f;
+    const int g = std::atoi(std::getenv("CONTACT_GUN"));
+    const float at = static_cast<float>(std::atof(std::getenv("CONTACT_AT")));
+    for (const Doing& d : doings()) {
+        if (std::string(d.name) != std::getenv("CONTACT_DO")) continue;
+        f.run(kOpen, kEast, 60.0f, at, [&](float t) {
+            if (t < 0.001f) f.give({g, g == kHalyard ? kScupper : kHalyard, kBodkin}, g);
+            d.play(f, t);
+        });
+        const Solid body = f.worn(f.art.player, f.bodyShape), gun = f.gunNow(g);
+        std::map<std::string, std::vector<std::pair<float, vec3>>> spots;
+        for (const Shape::Point& p : gun.shape()->skin)
+            if (const Solid::Touch t = body.touch(gun.world(p), 0.012f); t.bone != Shape::kNoBone) spots[body.shape()->names[static_cast<size_t>(t.bone)]].push_back({t.distance, p.at});
+        for (auto& [bone, v] : spots) {
+            std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            std::printf("%-14s %4d points, deepest %.0f mm at gun %.2f %.2f %.2f\n", bone.c_str(), static_cast<int>(v.size()), static_cast<double>(1000 * v[0].first), static_cast<double>(v[0].second.x), static_cast<double>(v[0].second.y), static_cast<double>(v[0].second.z));
+        }
+        const mat4 chest = body.of(f.bodyShape->names.size() ? static_cast<int>(std::find(f.bodyShape->names.begin(), f.bodyShape->names.end(), "chest") - f.bodyShape->names.begin()) : 0);
+        const vec3 o = vec3(glm::inverse(chest) * f.figure.gunFrame(g).body * vec4(0, 0, 0, 1));
+        std::printf("gun origin in the figure at rest: %.3f %.3f %.3f\n", static_cast<double>(o.x), static_cast<double>(o.y), static_cast<double>(o.z));
+    }
+}

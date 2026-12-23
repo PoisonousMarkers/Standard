@@ -52,6 +52,7 @@ public:
     Feel() {
         art.player = bonesFile("wracker");
         for (int g = 0; g < kWeaponCount; ++g) art.guns[static_cast<size_t>(g)] = bonesFile(weaponItem(g));
+        art.shapes = figureShapes();
         sim = std::make_unique<Sim>(world, physics, nav, tuning, art, 7);
         for (auto [e, m] : world.registry().view<RobotModel>().each()) m_others.push_back(e);
     }

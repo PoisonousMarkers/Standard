@@ -1,5 +1,6 @@
 #include "Arms.h"
 #include "Tuning.h"
+#include <algorithm>
 
 namespace wl {
 
@@ -152,6 +153,29 @@ ArmPose solveArm(const ArmAsk& a, ArmKept& kept, float dt) {
     const vec3 across = glm::cross(to, hang);
     vec3 sum(0.0f);
     constexpr int kWays = 20;
+    std::array<vec3, kWays> poles;
+    std::array<float, kWays> costs;
+    float least = 1e9f;
+    // Of what is solid, only what this arm can come to.
+    std::vector<std::vector<uint8_t>> about(a.solid ? a.solid->size() : 0);
+    for (size_t n = 0; n < about.size(); ++n) {
+        const Obstacle& o = (*a.solid)[n];
+        if (!o.solid || !o.solid->shape()) continue;
+        if (o.counts.empty()) about[n].assign(o.solid->shape()->names.size(), 1);
+        else about[n] = o.counts;
+        o.solid->near((a.shoulder + wrist) * 0.5f, 0.36f, about[n]);
+        if (std::find(about[n].begin(), about[n].end(), 1) == about[n].end()) about[n].clear();
+    }
+    const auto deep = [&](const vec3& at, float thick) { // metres
+        float most = 0.0f;
+        for (size_t n = 0; n < about.size(); ++n) {
+            if (about[n].empty()) continue;
+            const Obstacle& o = (*a.solid)[n];
+            const float within = thick + o.room + 0.006f;
+            most = std::max(most, within - o.solid->touch(at, within, about[n]).distance);
+        }
+        return most;
+    };
     for (int i = 0; i < kWays; ++i) {
         const float angle = math::kTau * static_cast<float>(i) / static_cast<float>(kWays);
         const vec3 pole = hang * std::cos(angle) + across * std::sin(angle);
@@ -160,11 +184,22 @@ ArmPose solveArm(const ArmAsk& a, ArmKept& kept, float dt) {
         float cost = a.hang * (1.0f - std::cos(angle));
         cost += 0.55f * (w.aside * w.aside / (kAside * kAside) + w.bend * w.bend / (kBend * kBend)) + 0.30f * w.roll * w.roll / (kRoll * kRoll);
         // Not into the trunk.
-        const vec3 e = toChest * (b.elbow - a.middle);
-        cost += 5.0f * math::saturate(1.0f - std::sqrt(e.x * e.x / (0.27f * 0.27f) + e.z * e.z / (0.20f * 0.20f)));
-        if (a.room > 0.0f) cost += 4.0f * math::saturate(1.0f - apart(b.elbow, b.wrist, a.clear[0], a.clear[1]) / a.room);
-        sum += pole * std::exp(-3.5f * cost);
+        if (a.solid) {
+            constexpr std::array<float, 3> kUpper{0.45f, 0.70f, 0.95f};
+            constexpr std::array<float, 4> kFore{0.15f, 0.40f, 0.65f, 0.88f}, kMatters{1.0f, 1.0f, 0.8f, 0.5f};
+            float in = 0.0f;
+            for (size_t k = 0; k < kUpper.size(); ++k) { const float d = deep(math::lerp(a.shoulder, b.elbow, kUpper[k]), a.upperThick[k]); in += d * d; }
+            for (size_t k = 0; k < kFore.size(); ++k) { const float d = deep(math::lerp(b.elbow, b.wrist, kFore[k]), a.foreThick[k]); in += kMatters[k] * d * d; }
+            cost += in * 2600.0f; // 2 cm: 1
+            if (!kept.fresh) cost += 0.5f * (1.0f - glm::dot(pole, a.chest * kept.elbowTo)); // round one side of it, not half each
+        } else {
+            const vec3 e = toChest * (b.elbow - a.middle);
+            cost += 5.0f * math::saturate(1.0f - std::sqrt(e.x * e.x / (0.27f * 0.27f) + e.z * e.z / (0.20f * 0.20f)));
+        }
+        if (a.room > 0.0f && !a.solid) cost += 4.0f * math::saturate(1.0f - apart(b.elbow, b.wrist, a.clear[0], a.clear[1]) / a.room);
+        poles[static_cast<size_t>(i)] = pole, costs[static_cast<size_t>(i)] = cost, least = std::min(least, cost);
     }
+    for (size_t i = 0; i < poles.size(); ++i) sum += poles[i] * std::exp(-3.5f * (costs[i] - least));
     const vec3 best = toChest * normal(sum, hang);
     if (kept.fresh) kept.elbow = kept.elbowTo = best;
     kept.elbowTo = normal(math::damp(kept.elbowTo, best, 30.0f, dt), best);
