@@ -8,6 +8,9 @@ namespace {
 
 const vec3 kAmberGlow = color::hex(0xffa326), kPale = color::hex(0xf2f4f5), kBrass = color::hex(0xc8963c), kDark = color::hex(0x26292b), kCloth = color::hex(0xe9e4d4);
 constexpr float kFogFades = 1.5f; // s after the cloud is gone
+// Codex's puff is thin (its alpha ends at 0.37) and a little greyer than the one drawn in code, which the cloud was
+// tuned with: this much more makes one puff hide as much, and as pale, as before.
+constexpr float kPuffAlpha = 3.3f, kPuffPale = 1.06f;
 constexpr int kDots = 40;
 constexpr float kTicks[] = {0.0f, 0.3f, 0.55f, 0.75f, 0.875f, 0.95f}; // of the fuse: when Gadgets.cpp has the charge beep
 
@@ -71,6 +74,8 @@ struct GadgetView::Impl {
     std::vector<Entity> dots;
     Entity landing = kNullEntity, wide = kNullEntity, stick = kNullEntity, middle = kNullEntity;
     std::vector<Fog> fogs;
+    TextureRef puff; // Codex's, or the one drawn in code
+    bool painted = false;
     int seed = 1;
 
     void show(Entity e, bool on) {
@@ -312,6 +317,11 @@ void GadgetView::update(const Sim& sim, float alpha, float dt) {
 // from edge to edge, and nothing outside the ball that would hide you when they still see you.
 void GadgetView::drawFog(Renderer& renderer) {
     if (!m || m->fogs.empty()) return;
+    if (!m->puff) {
+        m->puff = renderer.loadTexture("fx/fx_fog_puff.png");
+        m->painted = m->puff != nullptr;
+        if (!m->painted) m->puff = m->art.puff;
+    }
     const Camera& cam = renderer.camera();
     const vec3 ahead = cam.forward();
     const vec3 sunward = glm::normalize(vec3(0.45f, 0.72f, 0.38f)); // YardScene::look()
@@ -335,10 +345,11 @@ void GadgetView::drawFog(Renderer& renderer) {
             const float depth = glm::dot(at - cam.position, ahead);
             a *= glm::smoothstep(0.1f, 1.3f, depth) * math::lerp(0.18f, 1.0f, glm::smoothstep(1.5f, 5.0f, depth));
             if (a * p.color.a < 0.01f) continue;
-            p.color.a *= a;
+            p.color.a *= a * (m->painted ? kPuffAlpha : 1.0f);
             // They have no shape of their own: lighter where the sun comes from, darker below.
-            const float light = 0.5f + 0.5f * glm::dot(out / std::max(r, off), sunward);
-            p.color = vec4(vec3(p.color) * math::lerp(0.50f, 1.05f, light), p.color.a);
+            // Every puff has a tone of its own as well, or they would melt into one smooth dome.
+            const float light = 0.5f + 0.5f * glm::dot(out / std::max(r, off), sunward), tone = m->painted ? 1.0f + 0.30f * std::sin(9.0f * p.velocityRotation.w) : 1.0f;
+            p.color = vec4(vec3(p.color) * (tone * math::lerp(0.50f, 1.05f, light) * (m->painted ? kPuffPale : 1.0f)), p.color.a);
             all.push_back(p);
         }
         if (all.size() == before) continue;
@@ -355,7 +366,8 @@ void GadgetView::drawFog(Renderer& renderer) {
     params.blend = look.blend;
     params.softness = look.softness;
     params.lit = look.lit;
-    params.texture = look.loadedTexture;
+    params.texture = m->puff;
+    params.roundness = m->painted ? 1.0f : 0.0f;
     params.bounds = bounds;
     renderer.drawParticles(all, params);
 }
