@@ -216,7 +216,11 @@ void Footwork::step(const Gait& g, const MotionTuning& t, float dt) {
     }
     // The knees take a landing: the body goes on down as fast as it came, softly to a stop, and up again.
     if (!g.onFeet) m_fall = std::max(-g.rise, 0.0f);
-    if (landed && !m_fresh) m_sinkSpeed = -math::clamp(m_fall, 0.0f, 9.0f);
+    if (landed && !m_fresh) { // from higher up deeper and slower
+        const float fall = math::clamp(m_fall, 0.0f, 9.5f), deep = 0.0185f * std::pow(fall, 1.42f);
+        m_sinkQuick = 1.0f / (0.070f + 0.006f * fall), m_riseQuick = 9.5f - 0.45f * fall;
+        m_sinkSpeed = -2.718f * deep * m_sinkQuick;
+    }
     if (m_fresh || !g.onFeet) m_sinkSpeed = 0.0f;
     m_was = m_fresh ? 0.0f : std::max(speed, math::damp(m_was, speed, 5.0f, dt));
     m_sinceStop = !m_going && wasGoing && g.onFeet ? 0.0f : std::min(m_sinceStop + dt, 9.0f);
@@ -241,7 +245,7 @@ void Footwork::step(const Gait& g, const MotionTuning& t, float dt) {
         for (int i = 0; i < parts; ++i) {
             m_giveSpeed += (22.0f * 22.0f * (give - m_give) - 2.0f * 22.0f * m_giveSpeed) * h;
             m_give += m_giveSpeed * h;
-            const float quick = m_sinkSpeed < 0.0f ? 22.0f : 9.0f;
+            const float quick = m_sinkSpeed < 0.0f ? m_sinkQuick : m_riseQuick;
             m_sinkSpeed += (-quick * quick * m_sink - 2.0f * quick * m_sinkSpeed) * h;
             m_sink += m_sinkSpeed * h;
         }

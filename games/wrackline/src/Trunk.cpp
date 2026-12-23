@@ -196,12 +196,12 @@ const TrunkPose& Trunk::step(const TrunkInput& in, const MotionTuning& t, float 
     // --- Off the ground and down again ---
     // Bent over the knee that drives up as it leaves the floor, open at the top, folded again over the legs that reach for the ground.
     const float high = math::clamp(in.rise / 5.0f, -1.3f, 1.0f);
-    const float fold = in.air * (high > 0.0f ? 1.00f * high * high - 0.24f : 0.95f * high * high - 0.24f);
+    const float fold = in.air * (high > 0.0f ? 0.46f * high * high - 0.05f : 0.20f * in.reach - 0.05f);
     m_fold.to(fold, 17.0f, 0.75f, dt);
     m_headFold.to(m_fold.at, 13.0f, 0.65f, dt);
     o.chest.x += 1.1f * m_fold.at;
     o.pelvis.x += 0.75f * m_fold.at;
-    o.head.x += 0.25f * m_headFold.at + 0.24f * in.air * math::saturate(-high); // looks where it will land
+    o.head.x += 0.25f * m_headFold.at + 0.30f * in.air * std::max(in.reach, 0.8f * math::saturate(-high)); // looks where it will land
     // The hips turn with the leg that drives and later with the one that comes through, the shoulders against them.
     const float driven = in.air * in.knee * math::lerp(0.26f, -0.10f, smooth(1.25f * in.leap)), against = in.air * in.knee * math::lerp(-0.30f, 0.16f, smooth(1.25f * in.leap - 0.18f));
     m_leapHips.to(driven, 16.0f, 0.80f, dt), m_leapChest.to(against, 12.0f, 0.75f, dt);
@@ -211,7 +211,6 @@ const TrunkPose& Trunk::step(const TrunkInput& in, const MotionTuning& t, float 
     m_land.to(-in.dip * in.ground, 21.0f, 0.60f, dt);
     m_chestLand.to(m_land.at, 15.0f, 0.60f, dt);
     m_headLand.to(m_chestLand.at, 14.0f, 0.55f, dt);
-    o.height += 2.4f * in.dip * in.ground;
     o.pelvis.x += 1.6f * m_land.at;
     o.chest.x += 4.2f * m_chestLand.at;
     o.head.x += 2.8f * m_headLand.at;
@@ -274,21 +273,22 @@ quat Dangling::step(const vec3& at, const quat& turn, const Nature& n, bool fres
 
 ThighSlide thighSlide(float since, float quick, float up, float give) {
     ThighSlide r;
-    const float settled = smooth(since / 0.50f), late = smooth(1.15f * (1.0f - quick));
-    // Down hard and far back; then it sinks onto that hip and turns on it, and sits up little by little as the way runs out.
-    r.hips = 0.262f - 0.016f * settled - 0.034f * give;
-    r.behind = 0.05f - 0.03f * late;
-    r.out = 0.05f;
-    r.seat = 0.84f - 0.12f * settled - 0.16f * late;
-    r.seatOver = 0.20f + 0.18f * settled + 0.06f * late;
-    r.open = 0.06f + 0.20f * settled + 0.26f * late;
-    r.back = 0.82f - 0.10f * settled - 0.26f * late - 0.26f * give;
-    r.over = 0.10f + 0.16f * settled + 0.12f * late;
-    r.leadHeel = -0.56f + 0.24f * late;
+    const float settled = smooth(since / 0.32f), slows = 1.0f - quick, late = slows * slows * (3.0f - 2.0f * slows), brakes = math::lerp(slows, late, 0.5f);
+    // Down hard and far back; then it sinks onto that hip and turns on it, and all the way it comes up over
+    // the leg ahead: the heel digs in, that knee gives, and the back swings forward against the slowing.
+    r.hips = 0.268f - 0.020f * settled - 0.045f * give + 0.012f * brakes;
+    r.behind = 0.07f - 0.09f * brakes;
+    r.out = 0.06f + 0.05f * settled + 0.02f * brakes;
+    r.seat = 0.90f - 0.10f * settled - 0.34f * brakes;
+    r.seatOver = 0.14f + 0.20f * settled + 0.10f * brakes;
+    r.open = 0.08f + 0.36f * settled + 0.22f * brakes;
+    r.back = 0.95f - 0.06f * settled - 0.52f * brakes - 0.34f * give;
+    r.over = 0.06f + 0.16f * settled + 0.16f * brakes;
+    r.leadHeel = -0.62f + 0.34f * brakes;
     const float toes = -r.leadHeel;
-    r.lead = {0.08f + 0.06f * late, 0.092f * std::cos(toes) + 0.062f * std::sin(toes), 0.79f - 0.14f * late};
-    r.folded = {-0.03f + 0.02f * late, 0.065f, 0.17f - 0.03f * late};
-    r.leadKnee = {0.15f, 1.0f, 0.2f};
+    r.lead = {0.08f + 0.11f * settled + 0.05f * brakes, 0.092f * std::cos(toes) + 0.062f * std::sin(toes), 0.83f - 0.23f * brakes};
+    r.folded = {-0.03f + 0.03f * brakes, 0.065f, 0.18f - 0.10f * brakes};
+    r.leadKnee = {0.15f + 0.25f * settled + 0.15f * brakes, 1.0f, 0.2f};
     r.foldedKnee = {1.0f, 0.05f, 0.75f};
     r.foldedHeel = 0.3f;
     r.lies = 1.0f;

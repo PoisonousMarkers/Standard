@@ -42,6 +42,7 @@ public:
     const Foothold& foot(int side) const { return m_feet[static_cast<size_t>(side)].now; } // 0 left, 1 right
     float hips() const { return m_hips; }       // where they point
     float drop() const { return m_drop + m_give + m_sink; } // metres the hips sink: so that the lower foot reaches the floor, into a start, a stop and a landing
+    float sunk() const { return -m_sink; }      // metres of that a landing took
     float slope() const { return m_slope; }     // radians the floor rises toward where you go
     float phase() const { return m_sway; }      // 0..1, two steps, for the rest of the body; the left foot comes down at 0
     float share() const { return m_share; }     // of those two steps that one foot stands: under a half both leave the floor
@@ -95,7 +96,7 @@ private:
     int m_brakeFoot = 0;     // stands out ahead at the end of a run
     float m_brake = 0.0f, m_brakeAt = 0.0f, m_sinceStop = 9.0f, m_sinceGo = 9.0f, m_was = 0.0f; // how hard that was; seconds; the speed of the last moments
     vec3 m_brakeWay{0.0f};
-    float m_sink = 0.0f, m_sinkSpeed = 0.0f; // the knees taking a landing
+    float m_sink = 0.0f, m_sinkSpeed = 0.0f, m_sinkQuick = 15.0f, m_riseQuick = 9.0f; // the knees taking a landing
     float m_give = 0.0f, m_giveSpeed = 0.0f;
     vec3 m_velocity{0.0f}, m_pushed{0.0f}; // of the body; m/s^2 it is pushed to the side, eased
     float m_fall = 0.0f;     // m/s down, the last moment in the air

@@ -24,7 +24,7 @@ struct TrunkInput {
     float yaw = 0.0f, turning = 0.0f;          // the look, and how fast it turns
     float sprint = 0.0f, aim = 0.0f, loose = 1.0f, crouch = 0.0f, air = 0.0f; // 0..1; loose: not about to shoot
     float ground = 1.0f, still = 1.0f;         // 0..1: on the feet; going nowhere
-    float rise = 0.0f, dip = 0.0f, slope = 0.0f; // m/s; metres a landing pushes the view down; radians
+    float rise = 0.0f, dip = 0.0f, reach = 0.0f, slope = 0.0f; // m/s; how hard a landing goes into the back; 0..1: the legs go out for the ground; radians
     float side = 1.0f;        // shoulder, -1..1
     vec2 feet{0.0f};          // metres the middle between the feet is right of and ahead of the body
     float sinceShot = 10.0f;
