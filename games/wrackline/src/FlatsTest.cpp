@@ -197,12 +197,15 @@ void FlatsTest::script() {
         SD_INFO("selftest: {:.0f} m in {:.0f} s of the raid", m_walked, g.raid()->seconds());
         check(g.ground().siteAt(g.sim().motor().feet()) == "Cable Halls", "which is where you are");
     });
-    then("holding E opens it", [this] { press(SDL_SCANCODE_E, true); }, [this, spot] {
-        if (raid()->searching()) return true;
+    then("E opens it, and it is searched thing by thing", [this] { press(SDL_SCANCODE_E, true); }, [this, spot] {
+        if (raid()->searching()) {
+            press(SDL_SCANCODE_E, false);
+            const Loot& loot = raid()->game().loot();
+            return !loot.searching(loot.cases()[static_cast<size_t>(m_case)]);
+        }
         face(spot().position + vec3(0.0f, 0.4f, 0.0f));
         return false;
     }, [this] {
-        press(SDL_SCANCODE_E, false);
         picture("2 a case");
         Loot& loot = raid()->game().loot();
         const Store& holds = loot.cases()[static_cast<size_t>(m_case)].holds;
