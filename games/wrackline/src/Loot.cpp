@@ -1,5 +1,6 @@
 #include "Loot.h"
 #include "ItemModel.h"
+#include "SearchView.h"
 #include "Props.h"
 #include "Yard.h"
 #include <algorithm>
@@ -582,7 +583,9 @@ void Loot::step(const LootInput& in, float dt) {
         const bool now = m_opening >= 0 && &c == &m_cases[static_cast<size_t>(m_opening)];
         const bool falls = c.sealed && !now && c.lift > 0.0f;
         if (falls) c.lift = std::max(c.lift - dt / 0.25f, 0.0f); // it falls shut
-        if (falls || !c.machine.empty()) dress(c); // the light of a wreck goes out with its core
+        const bool rises = !c.sealed && c.lift < 1.0f;
+        if (rises) c.lift = std::min(c.lift + dt / 0.5f, 1.0f);
+        if (falls || rises || !c.machine.empty()) dress(c); // the light of a wreck goes out with its core
         // The engine draws 32 lights at a time, and the Flats have more to search than that.
         const float far = glm::distance(c.spot.position, in.eye);
         if (c.glow != kNullEntity) m_world.get<PointLightComponent>(c.glow).enabled = far < kGlows;
@@ -618,12 +621,12 @@ void Loot::step(const LootInput& in, float dt) {
     Case& c = m_cases[static_cast<size_t>(m_opening)];
     c.progress += dt;
     noises.push_back({c.spot.position + vec3(0, 0.5f, 0), c.machine.empty() ? m_data.rules.openNoise : m_data.rules.searchNoise, false, Sound::SupplyCase});
-    c.lift = std::max(c.lift, std::min(c.lift + dt / 0.2f, openProgress()));
+    const vec3 off = glm::max(glm::abs(glm::inverse(glm::angleAxis(c.spot.yaw, math::kUp)) * (in.feet - c.spot.position)) - halfOf(c), vec3(0.0f));
+    c.lift = partsOpen(c.lift, openProgress(), glm::length(vec2(off.x, off.z)), dt);
     dress(c);
     if (c.progress < timeFor(c) - 0.5f * dt) return;
     c.progress = 0.0f;
-    c.lift = 1.0f;
-    c.sealed = false;
+    c.sealed = false; // who has walked off sees it go up the rest of the way
     skipEmpty(c);
     dress(c);
     events.push_back({LootEvent::Type::CaseOpened, c.spot.position, m_opening});
