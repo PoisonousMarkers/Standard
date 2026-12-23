@@ -122,6 +122,9 @@ def layout():
     # outside the halls
     put(s, "prop_concrete_e", -52, -8, 86); pieces.wall(s, "sunk", -52, 24, "z", 4); pieces.wall(s, "broken", 50, -20, "z", 4); s.at("plinth", "concrete", 51, 10, 4, 4, 1.0, carries="drum"); put(s, "prop_concrete_d", 50, 26, 95)
 
+    s.at("tensioner", "hull", -35.5, 7.1, 1.1, 2.8, 1.2)
+    for q in s.solids:
+        if q["name"] == "cable_rack": q["name"] = "hall_rack"
     # --- What was left standing. The shore drum is the landmark: 23 m, over both roofs, with a lane under it along x ---
     put(s, "landmark_shore_drum", 2, -40)
     for name, x, z, yaw in (("hall_valve_block", 11, -26.6, 80), ("hall_tensioner", -16, -11, 0), ("hall_duct_covers", 14.4, 5, 90), ("prop_pipe_straight", -15.8, 3, 90),       # yard
@@ -182,10 +185,48 @@ def layout():
     s.lanes = [(1, 13, -18, 27)]; s.upper = [("Hall A gallery", -23.6, -20.4, -29.8, 29.8, 5.1), ("Hall B gallery", 16.4, 19.2, -19.6, 18, 5.1)]
     s.zones = [("Hall A", -43.4, -20.6, -31.4, 31.4), ("Hall B", 16.6, 39.4, -19.4, 24.6), ("Yard", -19.6, 15.6, -30, 30)]
     s.shot("drum", (-17, 1.7, -6), (2, 9, -40), 68, 9); s.shot("from the bank", (-19, 2.2, -62), (3, 7, -34), 62, 9); s.shot("landing", (16, 1.7, 46), (-6, 4, 4), 65, 9); s.shot("switch room", (29.6, 1.7, 27.4), (38, 1.2, 34), 70, 9)
-    s.shot("yard", (-14.5, 1.75, 27.6), (-12.6, 2.5, 0), 52, 9); s.shot("yard east", (8.5, 1.7, 37.6), (6.5, 3.0, 4), 55, 9); s.shot("hall b", (22.5, 1.7, 32), (31, 3.2, -8), 65, 9); s.shot("hall a", (-33.4, 1.7, 29), (-32.6, 2.2, -6), 62, 9)
+    s.shot("yard", (-14.5, 1.75, 27.6), (-12.6, 2.5, 0), 52, 9); s.shot("yard east", (3.2, 1.75, 38.4), (12.6, 3.0, 6), 55, 9); s.shot("hall b", (22.5, 1.7, 32), (31, 3.2, -8), 65, 9); s.shot("hall a", (-33.4, 1.7, 29), (-32.6, 2.2, -6), 62, 9); s.shot("line", (-38.0, 1.7, 10.4), (-35.0, .5, 5.8), 62, 9)
     s.shot("trench", (-10.2, -.4, 34), (-9.6, .6, 0), 65, 9); s.shot("bridge", (-17, 5.3, -4), (10, 4.9, -4), 65, 9); s.shot("over", (52, 26, 46), (0, 0, -4), 55, 9)
     s.hall = [w for w in s.walls if w["name"] == "hall_wall"]; s.walls = [w for w in s.walls if w["name"] != "hall_wall"]      # drawn below
     return s
+
+
+@D.look("hall_rack")
+def hall_rack(m, lo, hi, q):
+    """Steel uprights with arms, and lengths of cable on them, some levels full, some robbed. You can see and shoot through."""
+    al = q["along"]; L = (hi[2] - lo[2]) if al == "z" else (hi[0] - lo[0]); c = (lo + hi) / 2; r = m.rng; m.push(c[0], lo[1], c[2], 0 if al == "z" else 90); H = hi[1] - lo[1]; w = .5; zs = np.linspace(-L / 2 + .08, L / 2 - .08, max(2, round(L / 2.6) + 1))
+    for z in zs:
+        for x in (-w + .05, w - .05): m.box((x - .05, 0, z - .05), (x + .05, H, z + .05), 0, "steel", skip="b")
+        m.box((-w, H - .08, z - .04), (w, H, z + .04), 0, "steel", skip=""); m.box((-w - .06, 0, z - .1), (w + .06, .05, z + .1), .015, "steel")
+        for y in (.42, .92, 1.42, 1.92): m.box((-w + .1, y - .06, z - .035), (w - .1, y, z + .035), 0, "steel", skip="we", near=True)
+    for y in (.42, .92, 1.42, 1.92):
+        x = -w + .13; full = r.choice((.95, .8, .35))
+        while x < w - .14:
+            q_ = float(r.choice((.05, .07, .09, .12)));
+            if r.uniform() < full and x + 2 * q_ < w - .06: e = r.uniform(-.25, .2, 2); m.tube([(x + q_, y + q_, -L / 2 - e[0]), (x + q_ + r.uniform(-.01, .01), y + q_ - .02, 0), (x + q_, y + q_, L / 2 + e[1])], q_, 7 if q_ > .1 else 6, "cable")
+            x += 2 * q_ + .015
+    m.pop(); D.fringe(m, lo, hi, .3, 1.5)
+
+
+@D.look("tensioner")
+def tensioner(m, lo, hi, q):
+    """The tensioning machine of the cable line: two short tracks that grip the cable between them, a drive at one side, on skids."""
+    c = (lo + hi) / 2; m.push(c[0], lo[1], c[2]); w, d, h = (hi[0] - lo[0]) / 2, (hi[2] - lo[2]) / 2, hi[1] - lo[1]
+    for sg in (-1, 1): m.box((sg * w - sg * .16, 0, -d), (sg * w, .16, d), .02, "steel"); m.box((sg * (w - .18) - .02, .14, -d + .15), (sg * (w - .18) + .02, h - .02, d - .15), .01, "steel", skip="")
+    for y0, s_ in ((.42, 1), (.88, -1)):                     # the tracks: wheels at both ends, pads round them
+        P = [(-d + .42 - .17 * math.sin(t), y0 + .17 * math.cos(t)) for t in np.linspace(0, math.pi, 7)] + [(d - .42 + .17 * math.sin(t), y0 - .17 * math.cos(t)) for t in np.linspace(0, math.pi, 7)]
+        for (z0, a), (z1, b) in zip(P, P[1:] + P[:1]):
+            n = max(1, round(math.hypot(z1 - z0, b - a) / .13)); nn = unit((0, z0 - z1, b - a)) if True else 0
+            o = np.array([0, (a + b) / 2 - y0, (z0 + z1) / 2 - np.clip((z0 + z1) / 2, -d + .42, d - .42)])
+            for k in range(n):
+                e, f = (k + .06) / n, (k + .94) / n; q0, q1 = np.array([0, a + (b - a) * e, z0 + (z1 - z0) * e]), np.array([0, a + (b - a) * f, z0 + (z1 - z0) * f]); u = unit(o) * .035
+                m.face([q0 + (-.17, 0, 0) + u, q0 + (.17, 0, 0) + u, q1 + (.17, 0, 0) + u, q1 + (-.17, 0, 0) + u], o, "rubber")
+                for x in (-.17, .17): m.face([q0 + (x, 0, 0) + u, q1 + (x, 0, 0) + u, q1 + (x, 0, 0) - u, q0 + (x, 0, 0) - u], (x, 0, 0), "rubber", near=True)
+        for z in (-d + .42, d - .42): m.lathe((0, y0, z), "x", [(-.15, 0), (-.15, .14), (.15, .14), (.15, 0)], 12, "steel")
+        for z in np.linspace(-d + .8, d - .8, 5): m.lathe((0, y0, z), "x", [(-.13, 0), (-.13, .09), (.13, .09), (.13, 0)], 8, "steel", True)
+    m.box((w - .16, .5, -.45), (w + .0, 1.0, .35), .05, "steel", skip="w"); m.box((-w, h - .06, -d + .1), (w, h, -d + .26), .01, "steel", skip=""); m.box((-w, h - .06, d - .26), (w, h, d - .1), .01, "steel", skip="")
+    for z in (-.5, .5): m.lathe((0, h - .02, z), "y", [(-.2, .03), (.0, .03), (.0, .08), (.05, .08), (.05, 0)], 10, "iron")
+    m.pop(); D.fringe(m, lo, hi, .25, 2)
 
 
 @D.look("cable_ramp")
@@ -222,7 +263,7 @@ def duct_stack(m, lo, hi, q):
     for x in (-L * .7, L * .1, L * .75): m.box((x - .07, 0, -d + .06), (x + .07, .1, d - .06), .01, "timber")
     for i in range(cols):
         for j in range(rows):
-            x, y = -L + (i + .5) * w, .1 + j * H_; e = r.uniform(-.03, .03) if j else 0; a, b = w / 2 - .008, H_ - .012; m.box((x - a, y, -d + .05 + e), (x + a, y + b, d - .05 + e), .035, base=0, skip="ns")
+            x, y = -L + (i + .5) * w, .1 + j * H_; e = r.uniform(-.03, .03) if j else 0; a, b = w / 2 - .008, H_ - .012; m.box((x - a, y, -d + .05 + e), (x + a, y + b, d - .05 + e), .012, base=0, skip="ns")
             for sg in (-1, 1):
                 f = sg * (d - .05) + e
                 for o in (-1, 1):                            # half a face with a round way through it
@@ -233,6 +274,7 @@ def duct_stack(m, lo, hi, q):
                         if abs(O[k][0] - O[k2][0]) > 1e-6 and abs(O[k][1] - O[k2][1]) > 1e-6: P.insert(3, (cx + hw * np.sign(math.cos(ang[k] + math.pi / 8)), cy + hh * np.sign(math.sin(ang[k] + math.pi / 8)), f))
                         m.face(P, (0, 0, sg), base=0, style="block"); m.face([(*C[k], f), (*C[k2], f), (*C[k2], f - sg * .16), (*C[k], f - sg * .16)], (cx - (C[k][0] + C[k2][0]) / 2, cy - (C[k][1] + C[k2][1]) / 2, 0), base=0, style="clean")
                     m.face([(*c, f - sg * .16) for c in C], (0, 0, sg), "seal")
+    m.box((-L + .06, .14, -d + .26), (L - .06, h - .06, d - .26), 0, "seal", skip="")      # no daylight through the joints
     for x in (-L * .45, L * .5):
         m.box((x - .03, .06, -d + .0), (x + .03, h + .012, -d + .012), 0, "iron", skip=""); m.box((x - .03, .06, d - .012), (x + .03, h + .012, d), 0, "iron", skip=""); m.box((x - .03, h - .004, -d), (x + .03, h + .014, d), 0, "iron", skip="")
     for _ in range(3):                                       # ends of cable left in the ways
@@ -251,6 +293,7 @@ def kiosk_wall(m, lo, hi, q):
             m.face([(x + e * k, y0, Z(o0)), (x, y0, Z(o0 - k)), (x, y1, Z(o1 - k)), (x + e * k, y1, Z(o1))], (-e, 0, sg), base=0, style="block"); m.face([(x, y0, Z(o0 - k)), (x, y0, Z(.1)), (x, y1, Z(.1)), (x, y1, Z(o1 - k))], (-e, 0, 0), base=0, style="block")
     for x, e in ((x0, 1), (x1, -1)): m.face([(x, 0, Z(.1)), (x + e * .1, 0, Z(0)), (x + e * .1, 3, Z(0)), (x, 3, Z(.1))], (-e, 0, -sg), base=0, style="block")
     for a, b in D.segments(x0 + .1, x1 - .1, 2.4): m.face([(a + .006, 0, zi), (b - .006, 0, zi), (b - .006, 3, zi), (a + .006, 3, zi)], (0, 0, -sg), base=0, style="block")
+    a, b = sorted((Z(.05), Z(.58))); m.box((x0 + .12, 0, a), (x1 - .12, 2.99, b), 0, "seal", skip="b")      # no daylight through the joints
     with W.On(m, zi, "S" if sg < 0 else "N") as o:           # inside: conduits, a box, a shelf bracket
         c = o.u((x0 + x1) / 2); W.bundle(m, c - 1.1, .1, 2.9, 3, .03, .085); W.box(m, c + .5, 1.55, .7, .9, .14); W.bundle(m, c + .5, 2.0, 2.95, 2, .025, .1)
     D.fringe(m, lo, hi, .6, 5); m.pop()
@@ -380,7 +423,7 @@ def tower(m):
     x0, x1, z0, z1, top = TOWER; k = .45; z = (z0 + z1) / 2
     out = [(x0 - .5, z0), (x1 - k, z0), (x1, z0 + k), (x1, z1 - k), (x1 - k, z1), (x0 - .5, z1)]
     for y0, y1 in ((0, 4), (4, 8), (8, top - .9)):
-        for (a, b), (c, d) in zip(out, out[1:]): n = (b * 0 + (d - b), 0, a - c); n = (abs(n[0]) if (a + c) / 2 > x0 else 0, 0, -1 if (b + d) / 2 < z else 1) if abs(b - d) < k + .01 else (1, 0, 0); m.face([(a, y0 + (.02 if y0 else 0), b), (c, y0 + (.02 if y0 else 0), d), (c, y1 - .02, d), (a, y1 - .02, b)], n)
+        for (a, b), (c, d) in zip(out, out[1:]): n = (b * 0 + (d - b), 0, a - c); n = (abs(n[0]) if (a + c) / 2 > x0 else 0, 0, -1 if (b + d) / 2 < z else 1) if abs(b - d) < k + .01 else (1, 0, 0); m.face([(a, y0, b), (c, y0, d), (c, y1, d), (a, y1, b)], n)
     m.box((x0 - 2.6, top - .95, z0 - .12), (x1 + .12, top - .55, z1 + .12), .12, style="clean", skip=""); m.box((x0 - 2.5, 10.4, z0 - .0), (x0 - .4, top - .9, z1), .05, style="clean", skip="b")
     for a, b, c, d in ((x0 - 2.6, x1 + .1, z0 - .1, z0 + .2), (x0 - 2.6, x1 + .1, z1 - .2, z1 + .1), (x1 - .2, x1 + .1, z0 + .2, z1 - .2)): m.box((a, top - .6, c), (b, top, d), .05, style="clean", skip="b")
     with W.On(m, x1, "E") as o:
@@ -441,9 +484,13 @@ def lantern(m):
     """Over Hall A stood a row of frames too, for a roof light. Three are left, the far ones shorter, and the kerb they stood on."""
     X = lambda z: (lambda a, y, k: (a, y, z + k))
     for a, b in D.segments(-13.4, 8.4, 3.6): m.box((-20.62, H + .4, a + .01), (-19.98, H + .98 + m.rng.uniform(-.1, .05), b - .01), .07, style="clean", skip="b")
-    for z, pts, n in ((7.0, [(-20.3, 10.4), (-20.3, 12.7), (-21.7, 14.1), (-25.8, 14.7)], 11), (.6, [(-20.3, 10.4), (-20.3, 12.9), (-21.6, 14.2), (-23.4, 14.5)], 10), (-6.0, [(-20.3, 10.4), (-20.3, 13.2)], 9), (-12.6, [(-20.3, 10.4), (-20.3, 12.0)], 8)): W.beam(m, pts, .85, .8, X(z), bars=n, long=1.3)
-    W.beam(m, [(7.0, 12.55), (2.9, 12.35)], .5, .45, lambda a, y, k: (-20.3 + k, y, a), (False, True), 7, long=.9)
-    for z in (7.0, .6): m.prism([(-20.6, 10.5), (-22.4, 10.5), (-20.6, 12.2)], "z", z - .22, z + .22, style="clean")
+    # each frame stood on the wall with one arm over the hall and one over the yard; the arms broke at different lengths
+    for z, foot, west, east in ((7.0, 12.7, [(-20.3, 12.4), (-21.7, 14.1), (-25.8, 14.7)], [(-20.3, 12.4), (-18.9, 13.8), (-15.9, 14.35)]), (.6, 12.9, [(-20.3, 12.6), (-21.6, 14.2), (-23.4, 14.5)], [(-20.3, 12.6), (-19.0, 13.9), (-17.6, 14.2)]), (-6.0, 13.2, None, [(-20.3, 12.5), (-18.8, 13.9), (-15.2, 14.5)]), (-12.6, 12.0, None, None), (13.2, 11.6, None, None)):
+        W.beam(m, [(-20.3, 10.2), (-20.3, foot)], .95, .8, X(z), (False, west is None or east is None), 9, long=1.0)
+        for arm in (west, east):
+            if arm: W.beam(m, arm, .85, .8, X(z), bars=11, long=1.5)
+        for sg in ((-1, 1) if foot > 12.5 else ()): m.prism([(-20.3 + sg * .4, 10.5), (-20.3 + sg * (1.7 if sg < 0 else .62), 10.5), (-20.3 + sg * .4, 12.0)], "z", z - .22, z + .22, style="clean")
+    W.beam(m, [(7.0, 14.45), (2.2, 14.2)], .5, .45, lambda a, y, k: (-17.2 + k, y, a), (False, True), 8, long=1.0); W.beam(m, [(.6, 14.0), (-3.6, 13.7)], .5, .45, lambda a, y, k: (-18.4 + k, y, a), (False, True), 7, long=.9)
 
 
 def cable_store(m):
@@ -480,9 +527,12 @@ def cable_store(m):
                 u = -.38
                 while u < .34:
                     q = r.choice((.06, .08, .11, .13)); u += q
-                    if r.uniform() < .74 and u < .4: a, b = zc - 4 - r.uniform(-.2, .5), zc + 4 + r.uniform(-.2, .5); m.tube([(x + u, y + q, a), (x + u, y + q - .02, zc - 2), (x + u + r.uniform(-.01, .01), y + q, zc), (x + u, y + q - .025, zc + 2), (x + u, y + q, b)], q, 7, "cable")
+                    if r.uniform() < .74 and u < .4: a, b = zc - 4 - r.uniform(-.2, .5), zc + 4 + r.uniform(-.2, .5); m.tube([(x + u, y + q, a), (x + u, y + q - .03, zc - 2), (x + u, y + q, b)], q, 7 if q > .1 else 6, "cable")
                     u += q + .015
             if r.uniform() < .7: e = r.choice((-1, 1)); m.tube([(x + e * .42, 3.5, zc - 2.4), (x + e * .6, 3.05, zc - 1.6), (x + e * .62, 2.72, zc - .6), (x + e * .56, 3.1, zc + .7), (x + e * .42, 3.5, zc + 1.4)], .045, 6, "cable")
+    # the tensioning line: out of the rack, through the machine, over two rollers and into the next rack
+    m.tube([(-35.5, .62, 10.6), (-35.5, .64, 9.4), (-35.5, .65, 8.4), (-35.5, .65, 5.8), (-35.5, .60, 4.7), (-35.5, .53, 3.4)], .07, 9, "cable")
+    for z_ in (9.35, 4.75): m.lathe((-35.5, .5, z_), "x", [(-.3, 0), (-.3, .11), (-.24, .06), (.24, .06), (.3, .11), (.3, 0)], 10, "steel"); [m.box((-35.5 + e - .025, 0, z_ - .05), (-35.5 + e + .025, .58, z_ + .05), 0, "steel") for e in (-.33, .33)]
     # trays along the west wall and under the roof, and what drops from them into the racks
     with W.On(m, -43.7, "E") as o:
         for a, b in ((-31.4, -6.4), (-5.6, 31.4)): W.tray(m, a, b, 5.2, 6, .7, .07); W.tray(m, a, b, 6.1, 4, .5, .05)
