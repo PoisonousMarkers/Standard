@@ -679,6 +679,31 @@ void Renderer::drawSky(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const
     m_stats.drawCalls++;
 }
 
+void Renderer::passSkyMap(SDL_GPUCommandBuffer* cmd) {
+    const bool sky = skyVisible() && m_skyMapPipeline;
+    const u32 size = sky ? kSkyMapSize : 1u;
+    if (m_skyMap.texture && m_skyMap.width == size && (!sky || (m_frameIndex % kSkyMapEvery != 0 && !m_resetHistory))) return;
+    if (!m_skyMap.texture || m_skyMap.width != size) {
+        if (m_skyMap.texture) m_retired.push_back({m_skyMap.texture, m_frameIndex});
+        m_skyMap = makeTarget(size, size, m_hdrFormat, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER, sky ? kSkyMapMips : 1u);
+        if (!m_skyMap.texture) return;
+    }
+    if (!sky) {
+        SDL_GPUColorTargetInfo ci{};
+        ci.texture = m_skyMap.texture;
+        ci.load_op = SDL_GPU_LOADOP_CLEAR;
+        ci.store_op = SDL_GPU_STOREOP_STORE;
+        ci.clear_color = {0, 0, 0, 1};
+        SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, &ci, 1, nullptr));
+        return;
+    }
+    FrameConstants fc;
+    std::memcpy(&fc, m_frameData, sizeof(fc));
+    fc.renderSize = vec4(vec2(static_cast<float>(size)), 1.0f / 85.0f, 1.0f / 85.0f); // as many lines as a picture 60 degrees high has at this width of a texel
+    fullscreen(cmd, m_skyMapPipeline, m_skyMap, {}, &fc, sizeof(fc));
+    SDL_GenerateMipmapsForGPUTexture(cmd, m_skyMap.texture);
+}
+
 // 4. Forward PBR lighting into the HDR target.
 void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque,
                             const std::vector<Batch>& transparent, int part) {

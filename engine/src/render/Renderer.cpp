@@ -163,6 +163,7 @@ Renderer::~Renderer() {
     releaseTarget(m_probeRaw);
     releaseTarget(m_probe);
     releaseTarget(m_probeDepth);
+    releaseTarget(m_skyMap);
     releaseBakedLighting();
     releaseTarget(m_cascades);
     releaseTarget(m_previewColor);
@@ -487,6 +488,7 @@ void Renderer::createPipelines() {
         if (vs) SDL_ReleaseGPUShader(dev, vs);
         if (fs) SDL_ReleaseGPUShader(dev, fs);
     }
+    m_skyMapPipeline = makeFullscreenPipeline("skymap", 0, hdr);
     m_taaPipeline = makeFullscreenPipeline("taa", 4, hdr);
     m_cameraFxPipeline = makeFullscreenPipeline("camerafx", 3, hdr);
     m_paintTensorPipeline = makeFullscreenPipeline("paint_tensor", 2, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT);
@@ -552,7 +554,7 @@ SDL_GPUGraphicsPipeline* Renderer::makeFullscreenPipeline(const char* fragName, 
 void Renderer::releasePipelines() {
     SDL_GPUDevice* dev = m_device.handle();
     SDL_GPUGraphicsPipeline** all[] = {&m_opaquePipeline,  &m_transparentPipeline, &m_prepassPipeline,  &m_shadowPipeline,
-                                       &m_overlayPipeline, &m_ssaoPipeline,        &m_ssaoBlurPipeline, &m_fogPipeline, &m_fogBlurPipeline, &m_probePipeline, &m_probeFilterPipeline, &m_sunShadowPipeline, &m_skyPipeline,
+                                       &m_overlayPipeline, &m_ssaoPipeline,        &m_ssaoBlurPipeline, &m_fogPipeline, &m_fogBlurPipeline, &m_probePipeline, &m_probeFilterPipeline, &m_sunShadowPipeline, &m_skyPipeline, &m_skyMapPipeline,
                                        &m_paintMaskPipeline, &m_skinnedPaintMaskPipeline, &m_paintTensorPipeline, &m_paintGuidePipeline, &m_paintFlatPipeline, &m_paintDabsPipeline, &m_painterlyPipeline,
                                        &m_taaPipeline,     &m_cameraFxPipeline,    &m_dofCocPipeline, &m_dofPrefilterPipeline, &m_dofGatherPipeline, &m_bloomDownPipeline, &m_bloomUpPipeline,
                                        &m_lumPipeline,     &m_lumDownPipeline,     &m_exposurePipeline, &m_compositePipeline,
@@ -1644,6 +1646,7 @@ void Renderer::renderFrame() {
     setupCascades(casters);
     updateFrameConstants();
     passDone("Upload");
+    passSkyMap(pc);
     // With ray tracing, shadow maps and the probe are only for what is still rasterized:
     // transparent meshes, lit particles, liquids and the fog.
     const bool litParticles = std::ranges::any_of(m_particleBatches, [](const ParticleBatch& b) { return b.params.lit > 0.0f; });

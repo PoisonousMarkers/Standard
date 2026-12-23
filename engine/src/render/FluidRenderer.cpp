@@ -176,7 +176,7 @@ FluidRenderer::FluidRenderer(Renderer& renderer) : m_renderer(renderer), m_devic
     GpuDevice& device = renderer.m_device;
     SDL_GPUShader* fullscreenVS = device.loadShader({"fullscreen", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 0, 0});
     SDL_GPUShader* waterVS = device.loadShader({"water", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 0, 0});
-    SDL_GPUShader* waterFS = device.loadShader({"water", SDL_GPU_SHADERSTAGE_FRAGMENT, 8, 2, 0, 0});
+    SDL_GPUShader* waterFS = device.loadShader({"water", SDL_GPU_SHADERSTAGE_FRAGMENT, 9, 2, 0, 0});
     SDL_GPUShader* underFS = device.loadShader({"water_under", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 2, 0, 0});
     SDL_GPUShader* particleVS = device.loadShader({"fluid_particle", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 1, 0});
     SDL_GPUShader* depthFS = device.loadShader({"fluid_depth", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1, 0, 0});
@@ -560,7 +560,7 @@ void FluidRenderer::drawWaters(SDL_GPUCommandBuffer* cmd) {
             c.look = gpuLook(water->look);
             SDL_PushGPUVertexUniformData(cmd, 0, &c, sizeof(c));
             SDL_PushGPUFragmentUniformData(cmd, 1, &c, sizeof(c));
-            SDL_GPUTextureSamplerBinding textures[8] = {
+            SDL_GPUTextureSamplerBinding textures[9] = {
                 {m_sceneColor.texture, r.m_linearClamp},
                 {m_sceneDepth.texture, r.m_pointClamp},
                 {r.m_probe.texture, r.m_trilinearClamp},
@@ -569,8 +569,9 @@ void FluidRenderer::drawWaters(SDL_GPUCommandBuffer* cmd) {
                 {r.m_history[r.m_historyIndex ^ 1u].texture, r.m_linearClamp},
                 {ripple, r.m_linearClamp},
                 {m_detail->handle(), r.m_sampler},
+                {r.m_skyMap.texture, r.m_trilinearClamp},
             };
-            SDL_BindGPUFragmentSamplers(pass, 0, textures, 8);
+            SDL_BindGPUFragmentSamplers(pass, 0, textures, 9);
             SDL_DrawGPUPrimitives(pass, grid.triangles() * 3, 1, 0, 0);
             r.m_stats.drawCalls++;
             r.m_stats.triangles += grid.triangles();

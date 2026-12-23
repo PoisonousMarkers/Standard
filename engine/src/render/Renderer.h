@@ -718,6 +718,7 @@ private:
     void drawDecalBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd);
     void passDecals(SDL_GPUCommandBuffer* cmd); // on the traced scene
     void passProbe(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
+    void passSkyMap(SDL_GPUCommandBuffer* cmd);
     // Baked lighting (RendererBake.cpp).
     void renderProbeFace(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque, SDL_GPUTexture* cube,
                          SDL_GPUTexture* depth, int face, const vec3& position, u32 size);
@@ -793,6 +794,7 @@ private:
     SDL_GPUGraphicsPipeline* m_probePipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_sunShadowPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_skyPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_skyMapPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_probeFilterPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_taaPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_cameraFxPipeline = nullptr;
@@ -873,6 +875,10 @@ private:
     Target m_probeRaw;               // cube, full mip chain
     Target m_probe;                  // cube, mip i = GGX roughness i / (mips - 1)
     Target m_probeDepth;
+    // The sky alone in all directions, clouds as they are now, for what mirrors it anywhere on the map (the
+    // probe stands in one place): shaders/skymap.hlsli. Drawn again every few frames. Without a sky: one black texel.
+    static constexpr u32 kSkyMapSize = 256, kSkyMapMips = 7, kSkyMapEvery = 4;
+    Target m_skyMap;
     u32 m_probeRes = 0, m_probeMips = 0;
     int m_probeFace = 0;             // next face to capture
     bool m_probeReady = false;       // m_probe holds a complete capture
