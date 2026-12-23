@@ -136,7 +136,7 @@ struct GunFit {
     vec3 well, palm; // which way the magazine comes out; where the palm takes it, from GunShape::magazine
 };
 const std::array<GunFit, kWeaponCount> kGunFits{{{0.46f, -0.55f, 0.051f, "bolt", {0.0f, -1.0f, 0.0f}, {0.0f, -0.085f, 0.03f}},
-                                                 {0.43f, -0.46f, 0.051f, "bolt", {0.0f, -1.0f, 0.0f}, {0.0f, -0.055f, 0.01f}},
+                                                 {0.43f, -0.43f, 0.051f, "bolt", {0.0f, -1.0f, 0.0f}, {0.0f, -0.055f, 0.01f}},
                                                  {0.27f, 0.0f, 0.028f, "slide", {0.0f, -0.955f, 0.297f}, {0.0f, -0.05f, 0.018f}}}};
 constexpr vec3 kBoltHandle{0.085f, 0.068f, 0.150f}; // of the two long guns, in the model's space
 
