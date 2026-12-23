@@ -12,6 +12,18 @@ constexpr float kSplit = 0.75f;      // metres: longer waves are the wide tile's
 constexpr float kTension = 7.4e-5f;  // of water, over its density (m3/s2): ripples of a few cm run faster for it
 constexpr float kAgainst = 0.06f;    // share of the waves' height that runs against the wind
 
+// cos and sin of an angle, right to a thousandth: there are 32,000 of these a frame, and std::polar took half the time.
+std::complex<float> turned(float angle) {
+    const float turns = angle * (0.5f / math::kPi);
+    const float x = turns - std::floor(turns + 0.5f);      // -0.5 .. 0.5 of a turn
+    const auto wave = [](float t) {                        // sin of t turns, t -0.5 .. 0.5
+        const float y = 8.0f * t - 16.0f * t * std::abs(t); // a parabola, then its error taken out
+        return 0.225f * (y * std::abs(y) - y) + y;
+    };
+    const float c = x + 0.25f;
+    return {wave(c > 0.5f ? c - 1.0f : c), wave(x)};
+}
+
 } // namespace
 
 SeaWaves::SeaWaves() {
@@ -126,7 +138,7 @@ void SeaWaves::update(float seconds, float windAngle) {
         const auto& waves = m_waves[static_cast<size_t>(t)];
         for (size_t j = 0; j < n; ++j) {
             const Wave& w = waves[j];
-            const Complex turn = std::polar(1.0f, std::fmod(w.frequency * seconds, 2.0f * math::kPi));
+            const Complex turn = turned(w.frequency * seconds);
             const Complex h = w.to * std::conj(turn) + w.from * turn;
             // Two real fields at once: slope along x in the real part, along z in the other; the height likewise.
             m_slope[t][j] = i * h * w.kx - h * w.kz;

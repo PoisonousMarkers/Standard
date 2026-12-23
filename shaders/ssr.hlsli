@@ -28,6 +28,7 @@ float3 traceReflection(float3 P, float3 N, float3 V, float roughness, float nois
     float bias = 0.02 + selfBias * 0.0010 * from.w / max(dot(N, V), 0.01);
     float steps = Options.w;
     float before = 0.0, zBefore = from.w, hit = -1.0, sure = 1.0;
+    float zClear = from.w;  // how far off the ray was when last seen in front of everything
     [loop] for (float i = 0.0; i < steps; i += 1.0) {
         float x = (i + 0.35 + 0.65 * noise) / steps;
         float s = last * min(max(x * x * 0.9 + x * 0.1, (i + 1.0) / pixels), 1.0);
@@ -47,6 +48,14 @@ float3 traceReflection(float3 P, float3 N, float3 V, float roughness, float nois
                 sure = saturate(2.0 - 2.0 * off / thickness);  // one that only just touches it, half: no speckled edge between a hit and none
                 break;
             }
+        }
+        if (z <= sceneZ + bias) {
+            zClear = z;
+        } else if (z > sceneZ + thickness && sceneZ > zClear + bias) {
+            // Out from behind something nearer, and already beyond this: it went through while nobody could see.
+            // Without this the wall behind a machine is lost under the machine, and bright sky lies there instead.
+            hit = s;
+            break;
         }
         before = s;
         zBefore = z;

@@ -736,22 +736,26 @@ void Renderer::createCloudNoise() {
     SDL_ReleaseGPUTransferBuffer(dev, upload);
 }
 
+void Renderer::ensureRoomLight() {
+    if (m_roomLight.texture) return;
+    constexpr ivec3 most = Environment::kMaxRoomPoints;
+    SDL_GPUTextureCreateInfo info{};
+    info.type = SDL_GPU_TEXTURETYPE_3D;
+    info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    info.width = static_cast<u32>(most.x);
+    info.height = static_cast<u32>(most.y);
+    info.layer_count_or_depth = static_cast<u32>(most.z * Environment::kMaxDarkRooms);
+    info.num_levels = 1;
+    m_roomLight.texture = SDL_CreateGPUTexture(m_device.handle(), &info);
+}
+
 // The daylight in the dark rooms, whenever one of them is another room than before.
 void Renderer::uploadRoomLight(SDL_GPUCommandBuffer* cmd) {
     constexpr ivec3 most = Environment::kMaxRoomPoints;
     SDL_GPUDevice* dev = m_device.handle();
-    if (!m_roomLight.texture) {
-        SDL_GPUTextureCreateInfo info{};
-        info.type = SDL_GPU_TEXTURETYPE_3D;
-        info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-        info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
-        info.width = static_cast<u32>(most.x);
-        info.height = static_cast<u32>(most.y);
-        info.layer_count_or_depth = static_cast<u32>(most.z * Environment::kMaxDarkRooms);
-        info.num_levels = 1;
-        m_roomLight.texture = SDL_CreateGPUTexture(dev, &info);
-        if (!m_roomLight.texture) return;
-    }
+    ensureRoomLight();
+    if (!m_roomLight.texture) return;
     for (int i = 0; i < m_env.darkRoomCount && i < Environment::kMaxDarkRooms; ++i) {
         const auto& lit = m_env.darkRooms[static_cast<size_t>(i)].daylight;
         auto& held = m_roomLit[static_cast<size_t>(i)];
@@ -1450,7 +1454,12 @@ Image Renderer::renderPreview(const PreviewScene& scene, u32 size) {
     if (!m_shadowMaps.texture) ensureShadowMaps();
     if (!m_probe.texture) ensureProbe();
     if (!m_cascades.texture) ensureCascades();
-    if (!m_shadowMaps.texture || !m_probe.texture || !m_cascades.texture) return out;
+    ensureRoomLight();
+    if (!m_skyMap.texture) {
+        m_skyMap = makeTarget(1u, 1u, m_hdrFormat, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
+        m_skyMap.width = 0; // of no size the first frame knows, which so makes and fills its own
+    }
+    if (!m_shadowMaps.texture || !m_probe.texture || !m_cascades.texture || !m_roomLight.texture || !m_skyMap.texture) return out;
 
     // Twice the size in each direction: the 2x2 box filter below is the anti-aliasing.
     const u32 res = size * 2;

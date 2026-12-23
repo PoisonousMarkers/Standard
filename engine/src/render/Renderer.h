@@ -739,6 +739,7 @@ private:
     void passProbe(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
     void passSkyMap(SDL_GPUCommandBuffer* cmd);
     void createCloudNoise();
+    void ensureRoomLight();
     void uploadRoomLight(SDL_GPUCommandBuffer* cmd);
     // Baked lighting (RendererBake.cpp).
     void renderProbeFace(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque, SDL_GPUTexture* cube,
