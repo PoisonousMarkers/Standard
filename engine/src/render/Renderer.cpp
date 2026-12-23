@@ -178,6 +178,7 @@ Renderer::~Renderer() {
     for (SDL_GPUTransferBuffer* b : m_focusDownload)
         if (b) SDL_ReleaseGPUTransferBuffer(dev, b);
     releaseLines();
+    releaseDecals();
 }
 
 void Renderer::createPipelines() {
@@ -452,6 +453,8 @@ void Renderer::createPipelines() {
         if (fs) SDL_ReleaseGPUShader(dev, fs);
     }
 
+    createDecalPipeline();
+
     // Fullscreen passes.
     const auto hdr = m_hdrFormat;
     m_ssaoPipeline = makeFullscreenPipeline("ssao", 2, SDL_GPU_TEXTUREFORMAT_R8_UNORM);
@@ -555,7 +558,7 @@ void Renderer::releasePipelines() {
                                        &m_gbufferPipeline, &m_skinnedGbufferPipeline,
                                        &m_skinnedShadowPipeline, &m_skinnedSunShadowPipeline, &m_skinnedProbePipeline,
                                        &m_particleAddPipeline, &m_particleOverPipeline,
-                                       &m_linePipeline, &m_uiPipeline};
+                                       &m_linePipeline, &m_uiPipeline, &m_decalPipeline};
     for (auto** p : all) {
         if (*p) SDL_ReleaseGPUGraphicsPipeline(dev, *p);
         *p = nullptr;
@@ -1005,6 +1008,8 @@ void Renderer::beginFrame(const Camera& camera, const Environment& env) {
     m_lights.clear();
     m_particles.clear();
     m_particleBatches.clear();
+    m_decals.clear();
+    m_decalBatches.clear();
     m_overlay.clear();
     m_ui.clear();
     m_lineVertices.clear();
@@ -1578,6 +1583,7 @@ void Renderer::renderFrame() {
     }
 
     uploadMotion(pc);
+    uploadDecals(pc);
     m_terrain->prepare(cmd); // height / weight uploads and chunk selection
     m_fluid->prepare(pc);    // particles and ripple heights
 
@@ -1618,6 +1624,7 @@ void Renderer::renderFrame() {
         passDone("Ray tracing");
         m_rayTracer->resolve(pc, rt);
         passDone(m_rrOn ? "RT composite" : "Denoise");
+        if (!m_decalBatches.empty()) passDecals(pc);
         if (liquids) { // rasterised onto the traced scene
             m_fluid->draw(pc);
             passDone("Liquids");
