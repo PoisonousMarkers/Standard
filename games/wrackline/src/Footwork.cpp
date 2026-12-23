@@ -288,7 +288,7 @@ void Footwork::step(const Gait& g, const MotionTuning& t, float dt) {
             if (m_going) {
                 // Its time is up, or the body has got away from it.
                 const bool behind = glm::dot(flat(f.now.at) - flat(g.feet), v) < 0.0f;
-                if ((place >= m_share && place < 0.90f) || (far > 0.60f && behind) || far > 0.75f) lift(f, (1.0f - (place < 0.85f ? place : 0.5f)) * cycleTime);
+                if ((place >= m_share && place < 0.90f) || (far > 0.60f && behind) || far > 0.69f) lift(f, (1.0f - (place < 0.85f ? place : 0.5f)) * cycleTime);
             } else {
                 // One foot at a time, the worse one first; hurried when the view runs away from them.
                 const vec3 miss = rest(s) - flat(f.now.at), missOther = rest(1 - s) - flat(other.now.at);
