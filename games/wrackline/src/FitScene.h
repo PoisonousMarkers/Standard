@@ -13,6 +13,8 @@
 //                                      59 changing a part of a gun in four seconds: --swap ID, with --mods ID,ID on it before
 //   --eye X Y Z --look X Y Z [--fov N]   from there instead, for a close look at one place
 //   --no-shadows                     tells a pattern in the shadows from one in the model
+//                                      60 a stim, from its start
+//   --wears BPV                      with quiet boots (1), pack 0 to 3, vest 0 to 3 (3: the light one, spent); 20 is how it starts
 //   --steps N                        stops there, N sixtieths of a second in (what breaks breaks at 20)
 #include "GunParts.h"
 #include "RobotSigns.h"
@@ -25,6 +27,7 @@ public:
         vec3 eye{0.0f}, look{0.0f};
         float fov = 0.0f; // degrees; 0: the pose's own view
         bool shadows = true;
+        int wears = 20;   // boots, pack 0..3, vest: 0 none, 1 and 2 the two, 3 the first when it is spent
     };
     FitScene(int pose, bool outlines, int steps, bool pass02, const View& view, std::string mods = {}, std::string swap = {})
         : m_pose(pose), m_until(steps), m_outlines(outlines), m_pass02(pass02), m_view(view), m_mods(std::move(mods)), m_swap(std::move(swap)) {}

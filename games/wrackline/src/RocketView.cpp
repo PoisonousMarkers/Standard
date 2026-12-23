@@ -1,4 +1,6 @@
 #include "RocketView.h"
+#include "Props.h"
+#include "ThreatFx.h"
 #include <algorithm>
 
 namespace wl {
@@ -7,21 +9,8 @@ namespace {
 
 constexpr size_t kMarks = 58, kRockets = 40; // a Locker's four salvos and two, and all of a Gantry's
 constexpr float kLong = 0.45f, kThick = 0.09f, kTail = 0.55f, kStoppedRadius = 0.35f;
-const vec3 kThreat = color::hex(0xff2413), kHot = color::hex(0xffc27a);
-
-// Flat and one metre in radius, seen from both sides. inside 0: a disc.
-MeshData flatRing(int sides, float inside) {
-    MeshData m;
-    for (int i = 0; i <= sides; ++i) {
-        const float a = math::kTau * static_cast<float>(i) / static_cast<float>(sides);
-        const vec3 d(std::cos(a), 0.0f, std::sin(a));
-        m.vertices.push_back({d * inside, math::kUp, {0, 0}});
-        m.vertices.push_back({d, math::kUp, {1, 0}});
-    }
-    for (u32 i = 0; i < static_cast<u32>(sides); ++i)
-        for (const u32 k : {0u, 1u, 3u, 0u, 3u, 2u, 0u, 3u, 1u, 0u, 2u, 3u}) m.indices.push_back(i * 2 + k);
-    return m;
-}
+constexpr float kBigger = 1.45f; // a Gantry's missile, against a Locker's rocket
+const vec3 kFlame = color::hex(0xffa24e);
 
 // Along `way`, with -Z in front.
 quat along(const vec3& way) { return math::fromYawPitch(std::atan2(-way.x, -way.z), std::asin(math::clamp(way.y, -1.0f, 1.0f))); }
@@ -46,9 +35,10 @@ ParticleEmitter smokeTrail() {
 } // namespace
 
 struct RocketView::Impl {
-    struct Mark { Entity ring = kNullEntity, closing = kNullEntity, centre = kNullEntity; };
+    struct Mark { Entity ring = kNullEntity, closing = kNullEntity; };
     struct Flyer {
-        Entity body = kNullEntity, tail = kNullEntity, smoke = kNullEntity;
+        std::vector<Entity> small, big; // a Locker's rocket and a Gantry's missile, a mesh for each material
+        Entity tail = kNullEntity, smoke = kNullEntity;
         int salvo = -1, number = -1; // the rocket it draws
         bool flying = false, ends = false, seen = false; // ends: the last stretch of smoke is still to come
         vec3 at{0.0f}, lands{0.0f};
@@ -59,6 +49,7 @@ struct RocketView::Impl {
     std::vector<Flyer> flyers;
     ParticleEmitter look;
     u64 uses = 0;
+    bool modelled = false; // else a cylinder stands in
 
     Entity thing(const MeshRef& mesh, const Material& material) {
         const Entity e = world->create(Transform{});
@@ -68,6 +59,11 @@ struct RocketView::Impl {
     }
     void show(Entity e, bool on) {
         if (auto* mr = world->tryGet<MeshRenderer>(e)) mr->visible = on;
+    }
+    void hide(const Flyer& f) {
+        for (const auto* body : {&f.small, &f.big})
+            for (const Entity e : *body) show(e, false);
+        show(f.tail, false);
     }
     void glow(Entity e, float power) {
         if (auto* mr = world->tryGet<MeshRenderer>(e)) mr->material.emissiveIntensity = power;
@@ -101,25 +97,29 @@ void RocketView::build(World& world, const Art& art) {
     Impl& b = *m;
     b.world = &world;
     b.look = smokeTrail();
-    Material red;
-    red.color = vec4(0.0f, 0.0f, 0.0f, 1.0f);
-    red.unlit = true;
-    red.castShadows = false;
-    red.emissive = kThreat;
-    red.emissiveIntensity = 7.0f;
-    // Thin: nine of them overlap.
-    const MeshRef ring = art.make ? art.make(flatRing(56, 0.965f)) : nullptr, closing = art.make ? art.make(flatRing(48, 0.95f)) : nullptr,
-                  disc = art.make ? art.make(flatRing(20, 0.0f)) : nullptr;
-    for (size_t i = 0; i < kMarks; ++i) b.marks.push_back({b.thing(ring, red), b.thing(closing, red), b.thing(disc, red)});
+    const MeshRef flat = art.make ? art.make(threatDecal()) : nullptr;
+    for (size_t i = 0; i < kMarks; ++i) b.marks.push_back({b.thing(flat, threatPaint(art.warnRing, kThreat, 2.0f)), b.thing(flat, threatPaint(art.warnClose, kThreat, 2.0f))});
     Material dark;
     dark.color = vec4(0.06f, 0.06f, 0.065f, 1.0f);
     dark.roughness = 0.6f;
-    Material hot = red;
-    hot.emissive = kHot;
-    hot.emissiveIntensity = 26.0f;
+    Material hot;
+    hot.color = vec4(0, 0, 0, 1);
+    hot.unlit = true;
+    hot.castShadows = false;
+    hot.emissive = kFlame;
+    hot.emissiveIntensity = 22.0f;
+    const auto bodies = [&](const char* name) {
+        std::vector<Entity> out;
+        if (const Prop* p = art.props ? art.props->find(name) : nullptr)
+            for (const PropPart& part : p->parts) out.push_back(b.thing(part.mesh, part.material));
+        if (out.empty()) out.push_back(b.thing(art.cylinder, dark));
+        return out;
+    };
+    b.modelled = art.props && art.props->find("shot_rocket") && art.props->find("shot_missile");
     for (size_t i = 0; i < kRockets; ++i) {
         Impl::Flyer f;
-        f.body = b.thing(art.cylinder, dark);
+        f.small = bodies("shot_rocket");
+        f.big = bodies("shot_missile");
         f.tail = b.thing(art.sphere, hot);
         f.smoke = world.create(Transform{});
         world.add<NoInterpolation>(f.smoke);
@@ -155,9 +155,8 @@ void RocketView::draw(const Rockets& rockets, float alpha) {
                 b.glow(e, power);
                 b.show(e, true);
             };
-            flat(k.ring, 0.0f, size, 5.0f);
-            flat(k.closing, 0.0005f, std::max(size * left, 0.02f), math::lerp(12.0f, 5.0f, left)); // brighter as it comes
-            flat(k.centre, 0.001f, r.stopped ? 0.05f : 0.09f, math::lerp(12.0f, 5.0f, left));
+            flat(k.ring, 0.0f, size, math::lerp(3.4f, 1.6f, left)); // brighter as it comes
+            flat(k.closing, 0.0005f, std::max(size * left, 0.04f), math::lerp(3.6f, 2.0f, left));
         }
         if (r.state != Rocket::State::Flying) continue;
         // --- The rocket ---
@@ -168,22 +167,25 @@ void RocketView::draw(const Rockets& rockets, float alpha) {
         f->at = at;
         f->lands = r.lands;
         const quat turn = along(way);
-        world.get<Transform>(f->body) = Transform{at, turn * glm::angleAxis(-0.5f * math::kPi, math::kRight), vec3(kThick, kLong, kThick)};
-        world.get<Transform>(f->tail) = Transform{at - way * (0.5f * kLong + 0.35f * kTail), turn, vec3(0.8f * kThick, 0.8f * kThick, kTail)};
-        b.show(f->body, true);
+        const bool big = r.kind.arc >= 0.0f; // they come down from above
+        const float size = big ? kBigger : 1.0f, end = 0.5f * kLong * size;
+        for (const Entity e : big ? f->big : f->small) {
+            world.get<Transform>(e) = b.modelled ? Transform{at, turn, vec3(1.0f)} : Transform{at, turn * glm::angleAxis(-0.5f * math::kPi, math::kRight), vec3(kThick * size, kLong * size, kThick * size)};
+            b.show(e, true);
+        }
+        world.get<Transform>(f->tail) = Transform{at - way * (end + 0.35f * kTail * size), turn, vec3(0.7f * kThick * size, 0.7f * kThick * size, kTail * size)};
         b.show(f->tail, true);
         // The emitter's first update has to find it at the tube: from there on it fills in the way between.
-        if (world.get<ParticleEmitter>(f->smoke).started()) world.get<Transform>(f->smoke).position = at - way * (0.5f * kLong);
+        if (world.get<ParticleEmitter>(f->smoke).started()) world.get<Transform>(f->smoke).position = at - way * end;
     }
     for (size_t i = used; i < b.marks.size(); ++i)
-        for (const Entity e : {b.marks[i].ring, b.marks[i].closing, b.marks[i].centre}) b.show(e, false);
+        for (const Entity e : {b.marks[i].ring, b.marks[i].closing}) b.show(e, false);
 
     // --- Gone: its smoke goes on to where it burst, and stays ---
     for (Impl::Flyer& f : b.flyers) {
         if (!f.flying || f.seen) continue;
         f.flying = false;
-        b.show(f.body, false);
-        b.show(f.tail, false);
+        b.hide(f);
         if (glm::length(f.lands - f.at) < 6.0f) { // else it did not get there: everything started over
             world.get<Transform>(f.smoke).position = f.lands;
             f.ends = true;
@@ -197,11 +199,10 @@ void RocketView::clear() {
     if (!m) return;
     Impl& b = *m;
     for (const Impl::Mark& k : b.marks)
-        for (const Entity e : {k.ring, k.closing, k.centre}) b.show(e, false);
+        for (const Entity e : {k.ring, k.closing}) b.show(e, false);
     for (Impl::Flyer& f : b.flyers) {
         b.world->get<ParticleEmitter>(f.smoke).stop(true);
-        b.show(f.body, false);
-        b.show(f.tail, false);
+        b.hide(f);
         f.flying = f.ends = f.seen = false;
         f.salvo = f.number = -1;
         f.used = 0;

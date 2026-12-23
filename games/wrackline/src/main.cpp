@@ -135,6 +135,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--home")) home.on = true;
         else if (!std::strcmp(a, "--home-shot") && more) home.on = true, home.shot = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--fit") && more) fit = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--wears") && more) view.wears = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--locker") && more) locker = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--gantry") && more) gantry = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--steps") && more) steps = std::atoi(argv[++i]);

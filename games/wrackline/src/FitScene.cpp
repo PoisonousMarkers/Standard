@@ -144,6 +144,8 @@ void FitScene::player(float dt) {
     p.has[static_cast<size_t>(gun)] = true;
     p.weapon = p.nextWeapon = gun;
     p.gun = gunLine(p.feet, 0.0f, 0.0f, 0.0f, 1.0f, gun);
+    p.pack = static_cast<PlayerPose::Pack>(m_view.wears / 10 % 10), p.quietBoots = m_view.wears >= 100; // --wears BPV: boots, pack 0..3, vest 0 1 2 3 (3: the first, spent)
+    p.vestMost = m_view.wears % 10 == 0 ? 0.0f : m_view.wears % 10 == 2 ? 75.0f : 50.0f, p.vest = m_view.wears % 10 == 3 ? 0.0f : p.vestMost;
     if (m_pose >= 41) {
         p.weapon = p.nextWeapon = std::max(m_gun, 0);
         const float t = static_cast<float>(m_steps) / 60.0f, once = t - std::floor(t);
@@ -165,6 +167,7 @@ void FitScene::player(float dt) {
         case 53: p.swap = std::min(t / 0.45f, 1.0f), p.nextWeapon = 1; break;
         case 54: p.alive = false; break;
         case 55: p.side = -1.0f, p.aim = 1.0f, p.sinceShot = 0.0f; break;
+        case 60: p.stim = std::min(t / 1.5f, 0.999f), p.gunLowered = true; break; // from its start, then it stays in the thigh
         case 59:
             if (const GunMod* mod = m_loadout.catalog().find(m_swap)) p.weapon = p.nextWeapon = mod->gun, p.changing = mod->slot, p.change = std::min(t / 4.0f, 1.0f);
             break;

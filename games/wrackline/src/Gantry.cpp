@@ -5,7 +5,7 @@
 namespace wl {
 
 namespace {
-const vec3 kAmber = color::hex(0xff8a14), kLamp = color::hex(0xeaf1ff), kRed = color::hex(0xff2413);
+const vec3 kMouth = color::hex(0xff2a10), kAmber = color::hex(0xff8a14), kLamp = color::hex(0xeaf1ff), kRed = color::hex(0xff2413);
 const vec3 kShell = color::hex(0xd9d5c8), kDark = color::hex(0x2c2f31);
 
 // Front is -Z, +X is its right. Metres above the ground, all measured from the model. The legs are
@@ -666,7 +666,12 @@ void Gantry::step(Robot& r, RobotContext& c, float dt) {
 }
 
 void Gantry::glows(Robot& r, RobotContext& c, float power) const {
-    if (auto* model = c.world->tryGet<RobotModel>(r.m_root)) model->glow("weak_core", kAmber, power);
+    if (auto* model = c.world->tryGet<RobotModel>(r.m_root)) {
+        model->glow("weak_core", kAmber, power);
+        // The mouth of its beam: barely alight, then it fills up while the ring closes. That is the thing to look at.
+        const float fills = m_stage == Stage::Ring ? math::saturate(m_time / std::max(c.tuning->gantry.ringWarning, 0.01f)) : 0.0f;
+        model->glow("body_mount_turret", kMouth, r.dead() ? 0.0f : burns() ? 7.0f : 0.25f + 3.5f * fills * fills);
+    }
     for (const Robot::Piece& p : r.m_pieces)
         if (p.lamp && p.part >= 0)
             if (auto* mr = c.world->tryGet<MeshRenderer>(p.entity)) mr->material.emissiveIntensity = power;

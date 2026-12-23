@@ -566,10 +566,7 @@ void YardScene::draw(float alpha, float dt) {
     camera.fovY = math::radians(c.fov);
 
     PlayerPose p = playerPose(*m_sim, alpha);
-    if (m_sim->stimming()) { // the bandage's pose, until it has its own
-        p.gunLowered = true;
-        p.bandage = m_sim->stimProgress();
-    }
+    dress(p);
     p.cameraDistance = glm::length(c.eye - c.pivot);
     p.fadeDistance = m_tuning.camera.fadeDistance;
     m_player.pose(p, dt);

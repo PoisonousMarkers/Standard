@@ -110,7 +110,7 @@ float hipsFor(float travel, float steady, float side) {
 }
 
 enum Joint { kPelvisJ, kChestJ, kHeadJ, kThighL, kThighR, kShinL, kShinR, kFootL, kFootR, kArmL, kArmR, kForeL, kForeR, kHandL, kHandR,
-             kGun0, kGun1, kGun2, kMagazine = kGun0 + kWeaponCount, kJointCount };
+             kGun0, kGun1, kGun2, kMagazine = kGun0 + kWeaponCount, kHolsterR, kHolsterL, kJointCount };
 
 // Values that follow a script, and don't jump when the script is broken off or taken up in the middle:
 // what they were off by, and how fast they went, dies away.
@@ -208,7 +208,7 @@ PlayerPose playerPose(const Sim& sim, float alpha) {
     p.pitch = sim.pitch();
     p.state = motor.state();
     p.sprinting = motor.sprinting();
-    p.gunLowered = motor.gunLowered() || sim.bandaging();
+    p.gunLowered = motor.gunLowered() || sim.tending();
     p.alive = sim.alive();
     p.crouch = motor.crouchBlend(alpha);
     p.aim = sim.aimBlend(alpha);
@@ -217,6 +217,9 @@ PlayerPose playerPose(const Sim& sim, float alpha) {
     p.roll = motor.rollProgress(alpha);
     p.rollDirection = motor.rollDirection();
     p.bandage = sim.bandageProgress();
+    p.stim = sim.stimProgress();
+    p.vest = sim.vest();
+    p.vestMost = sim.vestMost();
     p.reload = guns.reloadProgress();
     p.load = guns.reloadView(alpha / 60.0f);
     p.swap = guns.swapProgress();
@@ -245,6 +248,8 @@ struct PlayerModel::Impl {
         quat turn{1.0f, 0.0f, 0.0f, 0.0f};
         int magazineOf = -1; // shown with this gun only
         bool bandage = false; // shown while using one
+        bool stim = false;    // the same
+        int holster = -1;     // 0 or 1: shown with a pistol that belongs on that hip
         bool fresh = false;   // the new reload only
     };
     World* world = nullptr;
@@ -272,7 +277,19 @@ struct PlayerModel::Impl {
     };
     Entity body = kNullEntity, spine = kNullEntity;
     std::vector<Bone> bones;
-    std::vector<Entity> worn;                // the pack, and what else has the same skeleton
+    // What it can wear, on the same skeleton. Only what the pose names is drawn.
+    enum Wear { SmallPack, StandardPack, BigPack, Vest50, Vest75, QuietBoots, kWears };
+    std::array<Entity, kWears> worn{};
+    static bool wears(const PlayerPose& p, int what) {
+        switch (what) {
+        case SmallPack: return p.pack == PlayerPose::Pack::Small;
+        case StandardPack: return p.pack == PlayerPose::Pack::Standard;
+        case BigPack: return p.pack == PlayerPose::Pack::Big;
+        case Vest50: return p.vestMost > 0.0f && p.vestMost < 60.0f;
+        case Vest75: return p.vestMost >= 60.0f;
+        default: return p.quietBoots;
+        }
+    }
     Rig rig;                                 // the joints beyond the nineteen, if the file has them
     std::array<Entity, Rig::kMore> more{};
     RigLife life;
@@ -293,7 +310,7 @@ struct PlayerModel::Impl {
     std::array<vec3, 2> elbows{vec3(-0.5f, -1.0f, 0.3f), vec3(0.5f, -1.0f, 0.3f)}; // which way they point, seen from the chest
     float support = 1.0f;               // the front hand is on the gun
     int inHand = 0;
-    float sprint = 0.0f, air = 0.0f, slide = 0.0f, climb = 0.0f, roll = 0.0f, bandage = 0.0f, swim = 0.0f, stowed = 0.0f, down = 0.0f, still = 1.0f;
+    float sprint = 0.0f, air = 0.0f, slide = 0.0f, climb = 0.0f, roll = 0.0f, bandage = 0.0f, stim = 0.0f, swim = 0.0f, stowed = 0.0f, down = 0.0f, still = 1.0f;
     float clock = 0.0f, rise = 0.0f, climbed = 0.0f;
     Footwork steps;                     // the fluid way to move only
     int first = 1;                      // the leg ahead in a jump or a slide: 0 left, 1 right
@@ -372,7 +389,7 @@ struct PlayerModel::Impl {
         s.front = isPistol(weapon) ? s.grip + vec3(-0.02f, -0.01f, -0.01f) : vec3(0.0f, m.origin.y + at("support").y, front);
     }
 
-    void figure(const ModelRef& model, const ModelRef& pack) {
+    void figure(const ModelRef& model, const std::array<ModelRef, kWears>& wear) {
         const auto node = [&] {
             const Entity e = world->create(Transform{});
             world->add<NoInterpolation>(e);
@@ -411,12 +428,22 @@ struct PlayerModel::Impl {
             more[i] = i == Rig::Spine ? spine : node();
             if (i != Rig::Spine) drawn.bind(Rig::name(static_cast<Rig::More>(i)), more[i]);
         }
-        if (!pack) return;
-        worn.push_back(node());
-        RobotModel& gear = world->add<RobotModel>(worn.back());
-        gear.set(pack);
-        for (size_t i = 0; i < bones.size(); ++i) gear.bind(Rig::name(static_cast<Rig::Main>(i)), bones[i].entity);
-        for (size_t i = 0; i < more.size(); ++i) gear.bind(Rig::name(static_cast<Rig::More>(i)), more[i]);
+        for (size_t n = 0; n < worn.size(); ++n) {
+            worn[n] = kNullEntity;
+            if (!wear[n]) continue;
+            worn[n] = node();
+            RobotModel& gear = world->add<RobotModel>(worn[n]);
+            gear.set(wear[n]);
+            gear.opacity = 0.0f;
+            for (size_t i = 0; i < bones.size(); ++i) gear.bind(Rig::name(static_cast<Rig::Main>(i)), bones[i].entity);
+            for (size_t i = 0; i < more.size(); ++i) gear.bind(Rig::name(static_cast<Rig::More>(i)), more[i]);
+        }
+    }
+
+    void bare(std::string_view piece, bool off) {
+        RobotModel& drawn = world->get<RobotModel>(body);
+        for (size_t i = 0; i < drawn.looks.size(); ++i)
+            if (drawn.model->parts[i].name == piece) drawn.looks[i].hidden = off;
     }
 
     void part(const Art& art, Joint j, const MeshRef& mesh, const vec3& at, const vec3& size, const vec3& colour, const quat& turn = quat(1, 0, 0, 0),
@@ -490,7 +517,7 @@ void PlayerModel::build(World& world, const Art& art) {
             add(hand, box, {0, -0.035f, 0}, {0.08f, 0.105f, 0.09f}, kGlove);
         }
     };
-    if (art.player) b.figure(art.player, art.pack);
+    if (art.player) b.figure(art.player, {art.smallPack, art.pack, art.bigPack, art.vest50, art.vest75, art.quietBoots});
     else boxes();
 
     const auto cloth = [&] {
@@ -512,6 +539,20 @@ void PlayerModel::build(World& world, const Art& art) {
         b.pieces.back().bandage = true;
     };
     cloth();
+    // A stim, shut in the right hand with its nozzle out below the little finger.
+    if (const Prop* model = art.player && art.props ? art.props->find("item_stim") : nullptr)
+        for (const PropPart& p : model->parts) {
+            add(kHandR, p.mesh, palmOf(1.0f) + vec3(-0.018f, 0.0f, -0.045f), vec3(1.0f), vec3(1.0f), rx(0.5f * math::kPi));
+            b.pieces.back().stim = true;
+            if (auto* mr = world.tryGet<MeshRenderer>(b.pieces.back().entity)) mr->material = p.material;
+        }
+    if (const Prop* model = art.player && art.props ? art.props->find("gear_holster") : nullptr)
+        for (const int hip : {0, 1})
+            for (const PropPart& p : model->parts) {
+                add(hip ? kHolsterL : kHolsterR, p.mesh, vec3(0.0f), vec3(1.0f), vec3(1.0f));
+                b.pieces.back().holster = hip;
+                if (auto* mr = world.tryGet<MeshRenderer>(b.pieces.back().entity)) mr->material = p.material;
+            }
     m->gunArt = art.gunArt;
     if (art.guns[0] && art.guns[1] && art.guns[2]) {
         b.files = art.guns;
@@ -557,7 +598,8 @@ void PlayerModel::setVisible(bool visible) {
         for (const Impl::GunModel& g : m->models)
             if (g.root != kNullEntity) m->world->get<RobotModel>(g.root).opacity = 0.0f;
         if (m->body != kNullEntity) m->world->get<RobotModel>(m->body).opacity = 0.0f;
-        for (const Entity e : m->worn) m->world->get<RobotModel>(e).opacity = 0.0f;
+        for (const Entity e : m->worn)
+            if (e != kNullEntity) m->world->get<RobotModel>(e).opacity = 0.0f;
         for (const Impl::Piece& p : m->pieces)
             if (auto* mr = m->world->tryGet<MeshRenderer>(p.entity)) mr->visible = false;
     }
@@ -610,6 +652,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     ease(b.climb, st == MoveState::Climb ? 1.0f : 0.0f, 20.0f);
     ease(b.roll, st == MoveState::Roll ? 1.0f : 0.0f, 22.0f);
     ease(b.bandage, p.bandage < 1.0f && p.alive ? 1.0f : 0.0f, 12.0f);
+    ease(b.stim, p.stim < 1.0f && p.alive ? 1.0f : 0.0f, 12.0f);
     ease(b.swim, st == MoveState::Swim ? 1.0f : 0.0f, 8.0f);
     ease(b.stowed, p.gunLowered || !p.alive ? 1.0f : 0.0f, 14.0f);
     ease(b.down, p.alive ? 0.0f : 1.0f, 7.0f);
@@ -829,6 +872,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     headTurn = glm::slerp(headTurn, chest.turn, b.down);
     headTurn = glm::slerp(headTurn, fluid ? chest.turn * rx(-0.70f) * ry(0.35f * tuck) * rz(0.30f * tuck) : chest.turn * rx(-0.75f), tuck); // chin in, and away from the shoulder that takes the ground
     headTurn = glm::slerp(headTurn, ry(p.yaw) * rx(-0.45f), 0.8f * b.bandage); // looking at the arm
+    headTurn = glm::slerp(headTurn, ry(p.yaw - 0.30f) * rx(-0.42f), 0.75f * b.stim * (1.0f - smooth((p.stim - 0.72f) / 0.2f))); // and at the thigh
     head.turn = headTurn;
     head.at += head.turn * vec3(0.045f * p.side, -0.03f, -0.03f) * cheek;
 
@@ -1141,6 +1185,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
             places[hip].turn = glm::slerp(pelvis.turn, j[hip == 2 ? kThighR : kThighL].turn, 0.20f + 0.45f * b.slide) * rx(-0.5f * math::kPi + 0.15f);
     std::array<Frame, kWeaponCount> carried;
     std::array<bool, 4> taken{};
+    std::array<bool, 2> holsters{};
     for (int g = 0; g < kWeaponCount; ++g) {
         const size_t i = static_cast<size_t>(g);
         if (!p.has[i] && g != held && b.out[i] >= 1.0f) continue; // you don't have it
@@ -1148,6 +1193,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         if (taken[place]) place ^= 1u;
         taken[place] = true;
         carried[i] = places[place];
+        if (place >= 2 && p.has[i]) holsters[place - 2] = true, j[place == 2 ? kHolsterR : kHolsterL] = {places[place].point(b.models[i].origin), places[place].turn};
     }
     std::array<float, kWeaponCount> round{}; // metres further back the way of a gun goes, round behind the pack to the other side
     if (straps) {
@@ -1400,6 +1446,24 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
                 }
             }
 
+            // A stim: out of the pouch, up in front where the other hand pulls its cap, down into the thigh, and held there.
+            if (b.stim > 0.0f) {
+                const float t = p.stim, out1 = smooth(t / 0.18f), up = smooth((t - 0.14f) / 0.20f), hit = smooth((t - 0.50f) / 0.10f), done = smooth((t - 0.86f) / 0.14f);
+                const float w = smooth(b.stim) * (1.0f - 0.8f * done);
+                const Frame& thigh = j[kThighR];
+                const vec3 in = safeNormal(thigh.turn * vec3(-0.62f, -0.70f, 0.34f), vec3(-0.7f, -0.7f, 0.0f)), knuckles = safeNormal(thigh.turn * vec3(0.0f, 0.0f, -1.0f), lookF);
+                const Grasp pouch{pelvis.point({0.21f, 0.03f, -0.08f}), pelvis.turn * vec3(-0.1f, -1.0f, -0.1f), pelvis.turn * vec3(-1.0f, 0.0f, 0.0f), 0.6f};
+                const Grasp shows{chest.point({0.085f, -0.20f + 0.10f * bump(t, 0.40f, 0.49f, 0.50f, 0.56f), -0.37f}), inChest({-0.35f, 0.15f, -0.92f}), inChest({-0.92f, 0.0f, 0.35f}), 0.7f};
+                const Grasp thrust{thigh.point({0.088f, 0.06f, -0.045f}) - in * (0.108f - 0.012f * bump(t, 0.60f, 0.66f, 0.80f, 0.86f)), knuckles, glm::cross(knuckles, in), 0.3f};
+                if (s == 1) instead(Grasp::mix(Grasp::mix(pouch, shows, up), thrust, hit), {math::lerp(0.25f, 0.80f, out1), math::lerp(0.2f, 0.78f, out1), math::lerp(0.2f, 0.85f, out1)}, w);
+                else {
+                    // The other one takes the cap off below it and lets it go, then stays low.
+                    const float at = bump(t, 0.18f, 0.32f, 0.38f, 0.52f), pulls = smooth((t - 0.36f) / 0.08f);
+                    instead({chest.point(math::lerp(vec3(-0.25f, -0.44f, -0.20f), vec3(0.055f - 0.10f * pulls, -0.315f - 0.05f * pulls, -0.37f), at)), inChest({0.75f, 0.1f, -0.65f}), inChest({0.35f, 0.75f, 0.1f}), 0.8f},
+                            {0.35f + 0.3f * at, 0.35f + 0.3f * at, 0.35f + 0.35f * at}, w);
+                }
+            }
+
             // --- The shoulder ---
             // Up and forward into the butt of a gun that is up, down when nothing is asked of it; it goes along
             // with a hand that reaches far, gives under a shot and has its part in every step.
@@ -1465,6 +1529,8 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
             const vec3 wrapping = s == 0 ? held : j[kForeL].at + chest.turn * vec3(0.05f, 0.0f, 0.0f) + chest.turn * vec3(0.02f, 0.11f * std::sin(round), 0.11f * std::cos(round));
             hand = math::lerp(hand, wrapping, smooth(b.bandage));
         }
+
+        if (s == 1 && b.stim > 0.0f) hand = math::lerp(hand, j[kThighR].point({0.15f, 0.08f, -0.05f}), smooth(b.stim));
 
         // Elbows point down, and outward when the arm itself goes straight up or down; they swing round, never flip.
         const vec3 armTo = glm::inverse(chest.turn) * safeNormal(hand - shoulder, vec3(0, -1, 0));
@@ -1581,7 +1647,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
             const bool shell = piece.magazineOf == kScupper && withMagazine <= 0.0f; // shells only show in the hand
             const int gun = ofHeld ? held : piece.magazineOf >= 0 ? piece.magazineOf : static_cast<int>(piece.joint) - static_cast<int>(kGun0);
             const bool has = gun < 0 || gun >= kWeaponCount || p.has[static_cast<size_t>(gun)];
-            mr->visible = shown && has && (piece.fresh ? shellInHand : !shell) && (!piece.bandage || b.bandage > 0.5f);
+            mr->visible = shown && has && (piece.fresh ? shellInHand : !shell) && (!piece.bandage || b.bandage > 0.5f) && (piece.holster < 0 || holsters[static_cast<size_t>(piece.holster)]) && (!piece.stim || (b.stim > 0.3f && p.stim > 0.10f && p.stim < 0.93f));
             mr->material.color.a = fade;
         }
     }
@@ -1596,8 +1662,18 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
             place(bone.entity, f.point(bone.at), f.turn * bone.rest);
             main[i] = {f.point(bone.at), glm::normalize(f.turn * bone.rest)};
         }
-        for (const Entity e : b.worn) {
-            world.get<RobotModel>(e).opacity = shown ? fade : 0.0f;
+        for (size_t n = 0; n < b.worn.size(); ++n) {
+            const Entity e = b.worn[n];
+            if (e == kNullEntity) continue;
+            const bool on = Impl::wears(p, static_cast<int>(n));
+            RobotModel& gear = world.get<RobotModel>(e);
+            gear.opacity = shown && on ? fade : 0.0f;
+            // Plates that have taken hits look it: black where it struck, all over once they are spent.
+            if (n == Impl::Vest50 || n == Impl::Vest75)
+                for (RobotModel::Look& look : gear.looks) look.scorch = p.vestMost > 0.0f ? 0.75f * (1.0f - math::saturate(p.vest / p.vestMost)) : 0.0f;
+            // It has its own straps and soles, and those of the suit stay under it.
+            const char* under = n == Impl::Vest50 || n == Impl::Vest75 ? "body_harness" : n == Impl::QuietBoots ? "body_boots" : nullptr;
+            if (under && (on || n != Impl::Vest75)) b.bare(under, on);
             place(e, p.feet, quat(1, 0, 0, 0));
         }
         if (b.rig.ready()) {
