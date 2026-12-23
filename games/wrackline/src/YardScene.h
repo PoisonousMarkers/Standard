@@ -73,6 +73,7 @@ protected: // for scenes that add to this one
     bool benchPauses() const { return m_bench.visible() && m_bench.atBench(); } // away from the bench the game goes on
     void stepped();     // after a step: what happened is shown, what was pressed is used up
     virtual void draw(float alpha, float dt); // figure, tracers, camera
+    virtual void dressPose(PlayerPose&, float) {} // what else the figure is busy with
     virtual void updateHud(float dt);
     virtual bool useTaken() const { return false; }  // the use key has something else to do than cut or tip
     virtual bool handsFull() const { return false; } // a page of what you carry is open: no aim and no gadgets under it

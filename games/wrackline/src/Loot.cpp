@@ -323,8 +323,8 @@ void Loot::shine(Case& c) {
 }
 
 void Loot::dress(Case& c) {
-    // The lid: the seal lets go with a jolt, it sticks a moment, and then it swings up.
-    const float give = math::saturate(c.lift / 0.12f), swing = math::saturate((c.lift - 0.28f) / 0.72f);
+    // The lid: once there are hands on it the seal lets go with a jolt, it sticks a moment, and then it swings up.
+    const float give = math::saturate((c.lift - 0.38f) / 0.08f), swing = math::saturate((c.lift - 0.49f) / 0.51f);
     if (c.lid != kNullEntity) m_world.get<Transform>(c.lid).rotation = glm::angleAxis(math::radians(4.0f * give + 74.0f * swing * swing * (3.0f - 2.0f * swing)), math::kRight);
     if (!c.machine.empty()) { // the core shows in it until it is taken out
         const bool core = holdsCore(c);

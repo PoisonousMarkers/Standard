@@ -9,12 +9,13 @@
 //   --grey-player               boxes instead of the player's model
 //   --fit N [--outlines] [--steps N]  a robot, or the player with a gun, held in a pose (1 to 55), with what bullets hit drawn over it (FitScene.h)
 //   --reel <folder> [--old] [--side] [--reloads] [--every N] [--part N]  the same short run every time, every picture of it saved there (ReelScene.h, tools/reel.sh)
+//   --reel <folder> --openings [--side] [--every N] [--part N]  cases, wrecks and a bag opened and searched (OpeningReel.h)
 //   --tide [--tide-creeks] [--measure]  the tide on a grey 900 m test ground, by itself (TideScene.h; also takes --shot and --selftest)
 //   --locker N [--steps N]      a picture of the Locker's fight, played by the real rules and then held (1 to 9, LockerScene.h)
 //   --mods ID,ID                start with these gun mods fitted (the ids in gun_mods.json); --bench opens the gun bench at once,
 //                               and --swap ID then puts that one on
 //   --raid                      a raid on the grey ground instead of the yard (RaidScene.h); with --selftest, its own self-test
-//   --raid-shot N               a staged moment of a raid, 1..29; 13..19 are the seven sites from above, 26..29 wrecks
+//   --raid-shot N               a staged moment of a raid, 1..33; 13..19 are the seven sites from above, 26..29 wrecks, 30..33 the same searched
 //   --size W H                  window size
 //   --panel                     start with the slider panel open (F1 opens it too)
 //   --seed N                    of a new game: its stock, contracts and raids
@@ -31,6 +32,7 @@
 #include "LockerScene.h"
 #include "LoopTest.h"
 #include "LootScene.h"
+#include "OpeningReel.h"
 #include "RaidScene.h"
 #include "ReelScene.h"
 #include "SessionLog.h"
@@ -90,6 +92,7 @@ int main(int argc, char** argv) {
     wl::FitScene::View view;
     std::string reel;
     wl::ReelScene::Options reelHow;
+    bool openings = false;
     bool scripted = false; // nobody there to close a message box
     sd::AppConfig cfg;
     cfg.window.title = "WRACKLINE";
@@ -133,6 +136,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--old")) reelHow.old = true;
         else if (!std::strcmp(a, "--side")) reelHow.side = true;
         else if (!std::strcmp(a, "--reloads")) reelHow.reloads = true;
+        else if (!std::strcmp(a, "--openings")) openings = true;
         else if (!std::strcmp(a, "--part") && more) reelHow.only = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--every") && more) reelHow.every = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--bench")) opt.bench = true;
@@ -177,6 +181,7 @@ int main(int argc, char** argv) {
         tideOptions.shot = opt.shot;
         if (tide) app.setScene(std::make_unique<wl::TideScene>(tideOptions));
         else if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, steps, opt.pass02, view, opt.mods, opt.swap));
+        else if (!reel.empty() && openings) app.setScene(std::make_unique<wl::OpeningReel>(reel, reelHow));
         else if (!reel.empty()) reelHow.mods = opt.mods, app.setScene(std::make_unique<wl::ReelScene>(reel, reelHow));
         else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
         else if (raid) app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{opt.selftest, raidShot, opt.panel}));

@@ -563,6 +563,7 @@ void YardScene::draw(float alpha, float dt) {
     PlayerPose p = playerPose(*m_sim, alpha);
     p.cameraDistance = glm::length(c.eye - c.pivot);
     p.fadeDistance = m_tuning.camera.fadeDistance;
+    dressPose(p, alpha);
     m_player.pose(p, dt);
     m_parts.pose(m_player, m_sim->loadout(), m_sim->partChange().id());
 

@@ -627,9 +627,13 @@ void RaidScene::stage() {
     case 26: // the wreck of a Lark, a Picker, a Drover, a Locker
     case 27:
     case 28:
-    case 29: {
+    case 29:
+    case 30: // and looking through those four
+    case 31:
+    case 32:
+    case 33: {
         setOut(RaidGame::Kit::Own);
-        const RobotKind kind = std::array{RobotKind::Lark, RobotKind::Picker, RobotKind::Drover, RobotKind::Locker}[static_cast<size_t>(m_raidShot - 26)];
+        const RobotKind kind = std::array{RobotKind::Lark, RobotKind::Picker, RobotKind::Drover, RobotKind::Locker}[static_cast<size_t>((m_raidShot - 26) % 4)];
         const auto& robots = m_sim->robots();
         const auto one = std::find_if(robots.begin(), robots.end(), [&](const auto& r) { return r->kind() == kind; });
         if (one == robots.end()) break;
@@ -641,6 +645,7 @@ void RaidScene::stage() {
         const vec3 half = m_data.machines.at(m_loot->cases().back().machine).half;
         const float yaw = s.yaw + 0.5f;
         stand(s.position - yawForward(yaw) * (std::max(half.x, half.z) + 1.4f) - yawRight(yaw) * 0.6f + vec3(0, 0.3f, 0), yaw, -0.3f);
+        if (m_raidShot >= 30) run(dt, true), run(1.9f);
         break;
     }
     default: // 12: as much on the screen as there can be
