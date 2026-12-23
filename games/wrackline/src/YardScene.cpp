@@ -379,6 +379,7 @@ void YardScene::gather() {
         const bool low = m_input.crouchHeld;
         m_input = {};
         m_input.crouchHeld = low;
+        m_sim->lineInput = {.cancel = true};
         return;
     }
     const ControlSettings& c = m_tuning.controls;
