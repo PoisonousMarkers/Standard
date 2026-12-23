@@ -2,6 +2,7 @@
 // What a raid adds to the screen: the time left, the water, the ways out and where your lost pack
 // lies. Also the pages before, during and after one.
 #include "GraphicsPage.h"
+#include <optional>
 #include "PackCarried.h"
 #include "Raid.h"
 #include "Yard.h"
@@ -9,6 +10,27 @@
 namespace wl {
 
 struct RaidHudState {
+    // The tide's whole curve and where you are on it
+    double seconds = 0.0, length = 0.0;  // of this raid
+    std::vector<float> tide;             // the water's height at even steps from its start to its end, 0 lowest to 1 highest
+    float heading = 0.0f;                // where you look, radians clockwise from north
+    struct Danger {                      // machines, for the compass
+        float angle = 0.0f;              // radians clockwise from straight ahead, as everywhere here
+        bool hostile = false;            // else it only looks for you
+    };
+    std::vector<Danger> dangers;
+    // Where something stands: on the compass, and over the thing itself when it is in the picture.
+    struct Spot {
+        float angle = 0.0f, metres = 0.0f, rise = 0.0f; // rise: m it is higher than you
+        std::optional<vec2> at;          // pixels; none: behind you
+    };
+    struct Task {                        // what a teaching raid, or a contract, asks of you now
+        std::string title, line, key;    // "Way out", "Ring the bell at the buoy", "E"
+        int count = 0, of = 0;           // of 0: it is not counted
+        std::optional<Spot> where;
+        bool done = false;               // it shows so for a moment
+    };
+    std::optional<Task> task;
     // The clock
     std::string left, phase; // "21:00 left", "Slack water"
     std::string clock;       // "4:00 of 25:00"
@@ -25,6 +47,8 @@ struct RaidHudState {
         bool now = false; // on its way or here
         bool open = false;
         double opens = 0.0; // seconds from now; kNever: it will not
+        double closes = kNever; // the same
+        Spot spot;
     };
     std::vector<Exit> exits;
     bool all = false;     // while its key is held: every way out, the water's numbers and the clock
@@ -32,9 +56,8 @@ struct RaidHudState {
     // The lost pack
     bool lostPack = false;
     float packDistance = 0.0f, packAngle = 0.0f; // radians clockwise from straight ahead
+    Spot packSpot;
     bool packOpen = false; // its page covers the ways out
-    std::string prompt;
-    bool canUse = false; // the use key does what the prompt says
     std::string error;   // shown as long as it is there
     std::string ending;  // "You went down"; everything else is hidden then
 };

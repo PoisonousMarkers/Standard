@@ -561,11 +561,6 @@ void RaidScene::updateHud(float dt) {
         s.packAngle = angleTo(raid.lostPack()->at);
     }
     s.packOpen = m_screen.visible();
-    if (!s.packOpen) s.prompt = m_game->prompt();
-    // "Skip, lightship: Opens at 4:00" only says why not.
-    s.canUse = true;
-    for (const RaidHudState::Exit& e : s.exits)
-        if (s.prompt.starts_with(e.name + ":")) s.canUse = false, s.prompt = e.name + ": " + e.status;
     m_raidHud.update(s, dt);
 }
 

@@ -1,21 +1,19 @@
 #include "RaidHud.h"
 #include "Fittings.h"
+#include "HudTop.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 
 namespace wl {
 
+using hud::kRed, hud::kSmall, hud::kWhite;
+
 namespace {
 
-const vec4 kWhite = color::hex(0xf2f4f5, 1.0f), kRed = color::hex(0xff6a5a, 1.0f), kGreen = color::hex(0x8fd6a0, 1.0f);
-constexpr float kMargin = 36.0f; // units from the edge of the screen
-constexpr float kSmall = 21.0f, kLine = 28.0f; // the smallest text and its line height
 constexpr float kSays = 5.5f, kSaysLeast = 2.6f; // seconds a line stays; and when others wait
 constexpr size_t kMostLines = 4;
 
-vec4 fade(vec4 c, float a) { return {c.r, c.g, c.b, c.a * a}; }
-std::string metres(float d) { return std::to_string(static_cast<int>(std::lround(d))) + " m"; }
 std::string shareText(float share) { return std::to_string(static_cast<int>(std::lround(share * 100.0f))) + "%"; }
 
 } // namespace
@@ -73,214 +71,44 @@ float RaidSays::shown() const {
 struct RaidHud::Impl {
     struct Canvas;
     RaidHudState s;
+    HudTop top;
     Canvas* canvas = nullptr;
     RaidSays says;
     std::vector<size_t> near; // the ways out that show
+    float time = 0.0f;
     bool started = false, tests = true;
 };
 
-// One node over the whole screen that draws everything itself. All helpers take UI units.
+// One node over the whole screen that draws everything itself.
 struct RaidHud::Impl::Canvas : UiNode {
     explicit Canvas(Impl& owner) : h(&owner) {
         layout.absolute = true;
         setSize(percent(100), percent(100));
+        setBlocksInput(false);
     }
     const char* typeName() const override { return "wrackline_raid_hud"; }
 
     Impl* h;
-    UiContext* c = nullptr;
-    UiDrawList* l = nullptr;
-    float k = 1.0f, alpha = 1.0f; // pixels per unit, opacity
-    vec2 size{0.0f};              // of the screen, units
-
-    enum Side { Left, Middle, Right };
-    TextFormat format(float points, bool bold, Side side = Left) {
-        TextFormat f;
-        f.font = bold ? c->boldFont() : c->font();
-        f.bold = c->boldFont();
-        f.size = points;
-        f.rich = false;
-        f.align = side == Middle ? TextAlign::Center : side == Right ? TextAlign::Right : TextAlign::Left;
-        return f;
-    }
-    vec2 measure(const std::string& t, float points, bool bold = false, float width = 0.0f) { return layoutText(t, format(points, bold), width).size; }
-    void text(const std::string& t, vec2 at, float points, vec4 colour, Side side = Left, bool bold = false, float width = 0.0f) {
-        TextFormat f = format(points, bold, side);
-        f.color = vec4(0.0f, 0.0f, 0.0f, 0.55f);
-        const TextLayout shadow = layoutText(t, f, width);
-        f.color = colour;
-        const vec2 p = {at.x - (side == Middle ? 0.5f : side == Right ? 1.0f : 0.0f) * shadow.size.x, at.y};
-        l->text(shadow, glm::round((p + vec2(1.0f, 1.5f)) * k), alpha, static_cast<size_t>(-1), k);
-        l->text(layoutText(t, f, width), glm::round(p * k), alpha, static_cast<size_t>(-1), k);
-    }
-    void box(vec2 at, vec2 extent, vec4 colour, float radius = 0.0f) { l->rect(at * k, extent * k, fade(colour, alpha), radius * k); }
-    void pane(vec2 at, vec2 extent) { drawPane(*l, {at * k, extent * k}, k, alpha); }
-    void image(const TextureRef& t, vec2 at, vec2 extent, vec4 tint = vec4(1.0f)) { drawPicture(*l, t, {at * k, extent * k}, tint, alpha); }
-    void stroke(vec2 a, vec2 b, vec4 colour, float thick) { l->line(a * k, b * k, fade(colour, alpha), std::max(thick * k, 1.4f)); }
-    // Part of a circle, angles in radians clockwise from straight up.
-    void arc(vec2 centre, float radius, float from, float to, vec4 colour, float thick) {
-        const int n = std::max(2, static_cast<int>(std::ceil(std::abs(to - from) * radius * k / 7.0f)));
-        const auto at = [&](int i) {
-            const float a = math::lerp(from, to, static_cast<float>(i) / static_cast<float>(n));
-            return centre + vec2(std::sin(a), -std::cos(a)) * radius;
-        };
-        for (int i = 0; i < n; ++i) stroke(at(i), at(i + 1), colour, thick);
-    }
+    HudInk ink;
 
     void draw(UiContext& ctx, UiDrawList& list, const UiPaint& paint) override {
         if (!h->started) return;
-        c = &ctx;
-        l = &list;
-        k = std::max(ctx.scale(), 1e-3f);
-        alpha = paint.opacity;
-        size = paint.rect.size / k;
+        ink.begin(ctx, list, paint, h->time);
+        const vec2 middle = ink.size * 0.5f;
         if (!h->s.ending.empty()) {
-            box({0, 0}, size, vec4(0.03f, 0.03f, 0.035f, 0.35f));
-            text(h->s.ending, {size.x * 0.5f, size.y * 0.5f - 60.0f}, 64.0f, kWhite, Middle, true);
+            ink.box({0, 0}, ink.size, vec4(0.03f, 0.03f, 0.035f, 0.35f));
+            ink.text(h->s.ending, {middle.x, middle.y - 60.0f}, 64.0f, kWhite, HudInk::Middle, HudInk::Bold);
             return;
         }
-        const float bottom = place();
-        if (h->s.lostPack) lostPack(bottom + 12.0f);
-        clock();
-        if (!h->s.packOpen) exits();
-        middle();
-    }
-
-    void clock() {
-        const RaidHudState& s = h->s;
-        const std::string under = s.all ? s.phase + ", " + s.clock : s.phase;
-        const vec2 a = measure(s.left, 46.0f, true), b = measure(under, kSmall);
-        const float w = std::max({a.x, b.x, 250.0f}) + 30.0f, x = size.x * 0.5f;
-        pane({x - 0.5f * w, kMargin}, {w, 112.0f});
-        text(s.left, {x, kMargin + 6.0f}, 46.0f, kWhite, Middle, true);
-        text(under, {x, kMargin + 62.0f}, kSmall, s.hurry ? kWhite : kSoft, Middle);
-        // The time that is left, by minutes as good as.
-        drawGauge(*l, {vec2(x - 0.5f * w + 18.0f, kMargin + 95.0f) * k, vec2(w - 36.0f, 6.0f) * k}, s.leftShare, 25, k, s.hurry ? kWhite : kSoft, alpha);
-    }
-
-    // A tide staff: the sea, and you on your ground beside it.
-    void staff(vec2 at, float high) {
-        constexpr float kLow = -9.0f, kHigh = 7.0f; // m: the deepest channel and the highest wall
-        const RaidHudState& s = h->s;
-        const float wide = 22.0f;
-        const auto y = [&](float m) { return at.y + high * (1.0f - math::saturate((m - kLow) / (kHigh - kLow))); };
-        const vec4 sea = color::hex(0x6f9fa3, 1.0f);
-        box(at, {wide, high}, vec4(0.0f, 0.0f, 0.0f, 0.45f));
-        const float top = y(s.waterAt);
-        box({at.x, top}, {wide, at.y + high - top}, fade(sea, 0.62f));
-        box({at.x, top - 1.0f}, {wide, 2.5f}, kWhite);
-        for (int m = static_cast<int>(kLow); m <= static_cast<int>(kHigh); ++m) box({at.x, y(static_cast<float>(m))}, {m % 5 == 0 ? 12.0f : 6.0f, 1.2f}, fade(kWhite, 0.55f));
-        const float you = y(s.groundAt);
-        for (int i = 0; i < 7; ++i) box({at.x + wide + 3.0f + static_cast<float>(i), you - static_cast<float>(i)}, {1.4f, 2.0f * static_cast<float>(i) + 1.0f}, kPlayer);
-    }
-
-    float place() {
-        const RaidHudState& s = h->s;
-        const float in = 66.0f;
-        const float w = std::max({measure(s.place, 26.0f, true).x, s.all ? measure(s.water, kSmall).x : 0.0f, measure(s.floods, kSmall).x, 236.0f}) + in + 20.0f;
-        const float high = 24.0f + 36.0f + (s.all ? 2.0f : 1.0f) * kLine;
-        pane({kMargin, kMargin}, {w, high});
-        staff({kMargin + 16.0f, kMargin + 13.0f}, high - 26.0f);
-        text(s.place, {kMargin + in, kMargin + 12.0f}, 26.0f, kWhite, Left, true);
-        text(s.floods, {kMargin + in, kMargin + 48.0f}, kSmall, s.floodsSoon ? kWhite : kSoft);
-        if (s.all) text(s.water, {kMargin + in, kMargin + 48.0f + kLine}, kSmall, kSoft);
-        return kMargin + high;
-    }
-
-    void lostPack(float y) {
-        const RaidHudState& s = h->s;
-        pane({kMargin, y}, {340.0f, 80.0f});
-        // An arrow that points at it: up is straight ahead.
-        const vec2 at(kMargin + 42.0f, y + 40.0f), d(std::sin(s.packAngle), -std::cos(s.packAngle)), side(-d.y, d.x);
-        stroke(at - d * 20.0f, at + d * 18.0f, kWhite, 5.0f);
-        stroke(at + d * 22.0f, at + d * 5.0f + side * 13.0f, kWhite, 5.0f);
-        stroke(at + d * 22.0f, at + d * 5.0f - side * 13.0f, kWhite, 5.0f);
-        text("Your lost pack, " + metres(s.packDistance), {kMargin + 80.0f, y + 12.0f}, 23.0f, kWhite, Left, true);
-        text("Under the orange beam", {kMargin + 80.0f, y + 43.0f}, kSmall, kSoft);
-    }
-
-    // A key as it is on the keyboard, 32 high and as wide as its letters need.
-    float key(const std::string& name, vec2 at) {
-        const vec2 letter = measure(name, 21.0f, true);
-        const float w = std::max(letter.x + 16.0f, 30.0f);
-        drawSlice(*l, "chip.png", 16.0f, 0.5f * k, {at * k, vec2(w, 30.0f) * k}, vec4(1.0f, 1.0f, 1.0f, alpha), fade(kCeramic, alpha));
-        TextFormat f = format(21.0f, true);
-        f.color = kInk;
-        l->text(layoutText(name, f, 0.0f), glm::round(vec2(at.x + 0.5f * (w - letter.x), at.y + 15.0f - 0.5f * letter.y) * k), alpha, static_cast<size_t>(-1), k);
-        return w;
-    }
-
-    void exits() {
-        const RaidHudState& s = h->s;
-        std::vector<size_t> rows = h->near;
-        if (s.all) {
-            rows.resize(s.exits.size());
-            for (size_t i = 0; i < rows.size(); ++i) rows[i] = i;
+        h->top.draw(ink, h->says);
+        if (!h->s.error.empty()) {
+            const vec2 e = ink.measure(h->s.error, 23.0f, HudInk::Plain, 860.0f);
+            const float top = ink.size.y * 0.70f - e.y;
+            ink.plate({middle.x - 0.5f * e.x - 22.0f, top - 10.0f}, e + vec2(44.0f, 20.0f));
+            ink.text(h->s.error, {middle.x, top}, 23.0f, kWhite, HudInk::Middle, HudInk::Plain, 860.0f);
         }
-        float name = 0.0f, status = 190.0f; // so the box keeps its width while numbers run
-        for (const size_t i : rows) {
-            name = std::max(name, measure(s.exits[i].name, kSmall).x);
-            status = std::max(status, measure(s.exits[i].status, kSmall).x);
-        }
-        const float in = 44.0f, w = std::max(in + name + 24.0f + status + 24.0f + 64.0f + 20.0f, 440.0f), x = size.x - kMargin - w;
-        pane({x, kMargin}, {w, 58.0f + kLine * static_cast<float>(rows.size())});
-        image(sign("out"), {x + 15.0f, kMargin + 12.0f}, vec2(28.0f), kPlayer);
-        text(s.all ? "Ways out" : "Nearest ways out", {x + 52.0f, kMargin + 12.0f}, 23.0f, kPlayer, Left, true);
-        if (!s.all && s.exits.size() > rows.size()) {
-            const std::string more = "all " + std::to_string(s.exits.size());
-            const float wide = measure(more, kSmall).x, letters = std::max(measure(s.allKey, 21.0f, true).x + 16.0f, 30.0f);
-            text(more, {x + w - 20.0f, kMargin + 13.0f}, kSmall, kSoft, Right);
-            key(s.allKey, {x + w - 28.0f - wide - letters, kMargin + 11.0f});
-        }
-        float y = kMargin + 48.0f;
-        for (const size_t i : rows) {
-            const RaidHudState::Exit& e = s.exits[i];
-            const vec4 light = e.now ? kPlayer : e.open ? kGreen : kSoft; // its sign, lit when it can be used
-            constexpr const char* kSigns[] = {"exit_gate", "exit_skip", "exit_boat", "exit_hatch"}; // as ExitKind
-            image(sign(kSigns[static_cast<size_t>(e.kind)]), {x + 14.0f, y + 1.0f}, vec2(24.0f), fade(light, e.now || e.open ? 1.0f : 0.5f));
-            text(e.name, {x + in, y}, kSmall, e.open || e.now ? kWhite : kSoft);
-            text(e.status, {x + in + 24.0f + name, y}, kSmall, e.now ? kPlayer : e.open ? kGreen : kSoft);
-            text(metres(e.distance), {x + w - 20.0f, y}, kSmall, e.open || e.now ? kWhite : kSoft, Right);
-            y += kLine;
-        }
-    }
-
-    void middle() {
-        const RaidHudState& s = h->s;
-        const float x = size.x * 0.5f, before = alpha;
-        if (const std::string& line = h->says.line(); !line.empty()) {
-            alpha = before * h->says.shown();
-            const float y = kMargin + 120.0f;
-            const vec2 e = measure(line, 23.0f);
-            pane({x - 0.5f * e.x - 18.0f, y}, {e.x + 36.0f, 38.0f});
-            text(line, {x, y + 5.0f}, 23.0f, kWhite, Middle);
-        }
-        alpha = before;
-        if (!s.error.empty()) {
-            const vec2 e = measure(s.error, 23.0f, false, 860.0f);
-            const float top = size.y * 0.70f - e.y;
-            pane({x - 0.5f * e.x - 22.0f, top - 10.0f}, e + vec2(44.0f, 20.0f));
-            text(s.error, {x, top}, 23.0f, kRed, Middle, false, 860.0f);
-        }
-        if (!s.prompt.empty()) {
-            const float key = s.canUse ? 46.0f : 0.0f;
-            const vec2 e = measure(s.prompt, 27.0f, true);
-            const float w = e.x + key, top = size.y * 0.76f, from = x - 0.5f * w;
-            pane({from - 20.0f, top}, {w + 40.0f, 54.0f});
-            if (s.canUse) {
-                drawSlice(*l, "chip.png", 16.0f, 0.5f * k, {vec2(from, top + 11.0f) * k, vec2(32.0f) * k}, vec4(1.0f, 1.0f, 1.0f, alpha), fade(kCeramic, alpha));
-                const vec2 letter = measure("E", 23.0f, true);
-                TextFormat f = format(23.0f, true);
-                f.color = kInk;
-                l->text(layoutText("E", f, 0.0f), glm::round(vec2(from + 16.0f - 0.5f * letter.x, top + 27.0f - 0.5f * letter.y) * k), alpha, static_cast<size_t>(-1), k);
-            }
-            text(s.prompt, {from + key, top + 27.0f - 0.5f * e.y}, 27.0f, s.canUse ? kWhite : kSoft, Left, true);
-        }
-        if (s.packOpen || !h->tests) return;
-        const std::string keys = "Only for trying things out:  T  one minute ahead,  K  hurts you by 50";
-        const float w = measure(keys, kSmall).x + 36.0f;
-        pane({x - 0.5f * w, size.y - kMargin - 28.0f}, {w, 34.0f});
-        text(keys, {x, size.y - kMargin - 24.0f}, kSmall, kSoft, Middle);
+        if (h->s.packOpen || !h->tests) return;
+        ink.text("Only for trying things out:  T  one minute ahead,  K  hurts you by 50", {middle.x, ink.size.y - 28.0f}, kSmall, kSoft, HudInk::Middle, HudInk::Plain, 0.0f, true);
     }
 };
 
@@ -304,6 +132,9 @@ void RaidHud::update(const RaidHudState& s, float dt) {
     if (!m) return;
     m->says.update(dt);
     m->near = nearestExits(s.exits, m->near);
+    if (!m->started) m->top.start(s);
+    m->top.update(s, m->near, dt);
+    m->time += dt;
     m->s = s;
     m->started = true;
 }

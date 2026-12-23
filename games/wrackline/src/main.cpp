@@ -57,6 +57,7 @@
 #include "LootScene.h"
 #include "RaidScene.h"
 #include "ReelScene.h"
+#include "HudStage.h"
 #include "SessionLog.h"
 #include "StorageScene.h"
 #include "TideScene.h"
@@ -118,6 +119,7 @@ int main(int argc, char** argv) {
     wl::FitScene::View view;
     std::string reel, effects;
     wl::ReelScene::Options reelHow;
+    wl::HudStageOptions hud;
     std::optional<wl::BenchOptions> bench;
     wl::BenchOptions benchHow;
     bool sized = false;
@@ -163,6 +165,9 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--locker") && more) locker = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--gantry") && more) gantry = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--steps") && more) steps = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--hud") && more) hud.situation = std::max(std::atoi(argv[++i]), 1), scripted = true;
+        else if (!std::strcmp(a, "--hud-back") && more) hud.back = argv[++i];
+        else if (!std::strcmp(a, "--hud-bare")) hud.bare = true;
         else if (!std::strcmp(a, "--outlines")) outlines = true;
         else if (!std::strcmp(a, "--no-shadows")) view.shadows = false;
         else if ((!std::strcmp(a, "--eye") || !std::strcmp(a, "--look")) && i + 3 < argc) {
@@ -241,12 +246,12 @@ int main(int argc, char** argv) {
     if (walk) cfg.appName = "Wrackline-flats-selftest";
 #if WL_TUNING_PANEL
     // Screenshots and the self-test show the shipped values, not the ones being tried out.
-    opt.panel = (openPanel || (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && !tide && raidShot == 0 && !bench)); // the panel only knows the yard
+    opt.panel = (openPanel || (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && !tide && raidShot == 0 && hud.situation == 0 && !bench)); // the panel only knows the yard
     cfg.srgbSwapchain = false; // the panel draws straight to it
 #endif
     // session.log says when and why the game closed. Not for scripted runs.
     std::string logPath;
-    if (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && raidShot == 0 && !bench)
+    if (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && raidShot == 0 && hud.situation == 0 && !bench)
         if (char* pref = SDL_GetPrefPath(cfg.orgName.c_str(), cfg.appName.c_str())) {
             logPath = std::string(pref) + "session.log";
             SDL_free(pref);
@@ -266,7 +271,8 @@ int main(int argc, char** argv) {
         if (bench) {
             app.attachLayer(wl::makeGraphicsBench(*bench));
             app.setScene(wl::firstBenchScene(*bench));
-        } else if (tide) app.setScene(std::make_unique<wl::TideScene>(tideOptions));
+        } else if (hud.situation > 0) app.setScene(std::make_unique<wl::HudStage>(hud));
+        else if (tide) app.setScene(std::make_unique<wl::TideScene>(tideOptions));
         else if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, steps, opt.pass02, view, opt.mods, opt.swap));
         else if (!reel.empty()) reelHow.mods = opt.mods, app.setScene(std::make_unique<wl::ReelScene>(reel, reelHow));
         else if (!effects.empty()) app.setScene(std::make_unique<wl::FxScene>(effects, reelHow.only));

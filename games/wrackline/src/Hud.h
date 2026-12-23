@@ -3,8 +3,28 @@
 // stamina, who has noticed you, the area's name and the firing lane's numbers. Also the menus.
 #include "GraphicsPage.h"
 #include "Sim.h"
+#include <optional>
 
 namespace wl {
+
+// What the use key does here, or why it does nothing.
+struct HudPrompt {
+    std::string key;            // "E", "Hold X"; "" when the key does nothing
+    std::string verb, thing;    // "Take", "Copper cable"
+    std::string more;           // "2.0 kg", "Opens in 4:10"
+    std::string item, sign;     // its picture (items.json) or a sign; may both be empty
+    int count = 1;
+    float held = 0.0f;          // how far holding the key, or the work itself, is: 0 to 1
+    std::optional<vec2> at;     // pixels: the thing itself, when it is in the picture
+    bool empty() const { return verb.empty() && thing.empty(); }
+};
+// Something that came into the pack.
+struct HudFind {
+    std::string item, name;     // "copper_cable", "Copper cable"
+    int count = 1;
+    float kg = 0.0f;            // of all of them
+    int rare = 0;               // 0 to 3 pips
+};
 
 struct HudState {
     vec2 screen{1920.0f, 1080.0f};       // pixels
@@ -13,12 +33,19 @@ struct HudState {
     float spreadPixels = 20.0f;          // radius of the spread on the screen
     float aimBlend = 0.0f;
     bool onRobot = false, blocked = false;
+    bool onWeak = false;                 // a shot would hit a weak point: the only time the aim is amber
+    float aimMetres = -1.0f;             // to what you aim at; below 0: too far to say
     vec2 blockedAt{0.0f};                // pixels
     // Gun
     int weapon = 0, ammo = 0, magazine = 0;
     int level = 1; // of the gun, shown from II on
     int reserve = -1; // rounds you carry besides; below 0: endless
     float reload = 1.0f, swap = 1.0f;
+    int gunKey = 1;                      // the key of the gun in your hands
+    struct Carried {
+        int weapon = 0, level = 1, ammo = 0, magazine = 0, reserve = -1, key = 2;
+    };
+    std::vector<Carried> others;         // the guns on your back and hip, by their keys
     // Body
     float health = 100.0f, maxHealth = 100.0f, stamina = 100.0f, maxStamina = 100.0f;
     bool exhausted = false, alive = true;
@@ -28,6 +55,9 @@ struct HudState {
     float stim = 1.0f;
     float vest = 0.0f, maxVest = 0.0f;   // points left; maxVest 0 = you wear none
     float noise = 0.0f;                  // metres it can be heard from
+    float load = -1.0f, loadMost = 0.0f; // kg you carry in the pack, and can; below 0: there is no pack here
+    float loadFactor = 1.0f;             // of your speed, under all you carry
+    HudPrompt prompt;
     // Gadgets, only when they are tried out
     bool gadgets = false;
     std::array<int, kGadgetCount> gadgetCounts{};
@@ -40,6 +70,9 @@ struct HudState {
         float notice = 0.0f;             // 0..1
         Mood mood = Mood::Working;
         bool warning = false;            // about to fire
+        RobotKind kind = RobotKind::Drover;
+        float metres = 0.0f;
+        bool inView = false;             // it is in the picture, with nothing before it
     };
     std::vector<Watcher> watchers;
     vec2 figureFrom{0.0f}, figureTo{0.0f}; // pixels: the box your figure is in; the marks around the aim keep off it
@@ -74,6 +107,7 @@ class Hud {
 public:
     void build(Scene& scene);
     void mark(Mark m);
+    void took(const HudFind& find);
     void hurt(float angle, float damage, VestTook vest = kVestNone); // from where, radians clockwise from ahead
     void update(const HudState& s, float dt);
     void setVisible(bool visible);
