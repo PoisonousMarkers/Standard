@@ -47,7 +47,7 @@ constexpr Keys kForward{
     /*sees*/  {1.0f,  0.95f, 0.70f, 0.30f, 0.0f,  0.0f,  0.0f,  0.20f, 0.60f, 0.92f, 1.0f,  1.0f,  1.0f,  1.0f},
     /*hips*/{0.94f, 0.86f, 0.73f, 0.60f, 0.45f, 0.10f, 0.10f, 0.15f, 0.31f, 0.52f, 0.68f, 0.80f, 0.88f, 0.93f},
     /*ahead*/{0.03f, 0.03f, 0.00f, -0.08f, -0.14f, -0.06f, 0.08f, 0.12f, 0.02f, -0.10f, -0.13f, -0.06f, 0.02f, 0.03f},
-    /*reach*/ {0.0f,  0.35f, 0.85f, 0.80f, 0.45f, 0.17f, 0.03f,  0.0f,  0.0f,  0.0f,  0.0f,  0.0f,  0.0f,  0.0f},
+    /*reach*/ {0.0f,  0.35f, 0.85f, 0.74f, 0.48f, 0.22f, 0.07f,  0.0f,  0.0f,  0.0f,  0.0f,  0.0f,  0.0f,  0.0f},
     {{{20.0f, 20.0f, 28.0f, 42.0f, 58.0f, 82.0f, 102.f, 114.f, 116.f, 104.f, 80.0f, 40.0f, 20.0f, 20.0f},
       {20.0f, 24.0f, 40.0f, 56.0f, 66.0f, 84.0f, 100.f, 108.f, 106.f, 96.0f, 80.0f, 40.0f, 20.0f, 20.0f}}},
     {{{30.0f, 30.0f, 30.0f, 36.0f, 66.0f, 100.f, 120.f, 130.f, 132.f, 120.f, 90.0f, 50.0f, 30.0f, 30.0f},
@@ -86,7 +86,7 @@ RollPose rollPose(float q, bool backwards) {
     r.over = turn(k.over), r.curl = turn(k.curl), r.tilt = turn(k.tilt), r.lead = turn(k.lead), r.nod = turn(k.nod);
     r.sees = at(k.sees), r.hips = at(k.hips), r.ahead = at(k.ahead), r.reach = at(k.reach);
     const float lands = backwards ? 0.70f : 0.60f;
-    r.legs = smooth((q - 0.05f) / 0.19f) * (1.0f - smooth((q - lands + 0.12f) / 0.16f));
+    r.legs = smooth((q - 0.05f) / 0.19f) * (1.0f - smooth((q - lands + 0.12f) / (backwards ? 0.20f : 0.16f)));
     r.through = smooth((q - 0.05f) / 0.19f) * (1.0f - smooth((q - lands + 0.06f) / 0.26f));
     r.shorter = 1.0f - 0.36f * smooth((q - lands + 0.1f) / 0.1f) * (1.0f - smooth((q - 1.0f) / 0.3f));
     r.gun = smooth(q / 0.24f) * (1.0f - smooth((q - 0.62f) / 0.40f));

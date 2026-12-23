@@ -106,10 +106,10 @@ const TrunkPose& Trunk::step(const TrunkInput& in, const MotionTuning& t, float 
     m_headCarry.to(m_carry.at, 17.0f, 0.50f, dt);
     // Slowing down hard he leans against it: the feet get ahead, the hips sit back over them, the back comes up
     // straight, and when it is over it nods forward once.
-    m_brace.to(0.0092f * t.lean * std::max(in.gain.x, -26.0f) * std::min(in.gain.x < 0.0f ? 1.0f : 0.0f, 1.0f) * in.ground * std::max(in.forwards, 0.0f), 13.0f, 0.62f, dt);
+    m_brace.to(0.0080f * t.lean * std::max(in.gain.x, -26.0f) * std::min(in.gain.x < 0.0f ? 1.0f : 0.0f, 1.0f) * in.ground * std::max(in.forwards, 0.0f), 13.0f, 0.62f, dt);
     const float slope = 0.60f * in.slope * in.walk * in.forwards;
     const float hipForward = m_hipLean.at + m_hipPush.at + slope, chestForward = m_chestLean.at + m_chestPush.at + slope;
-    const float brace = m_brace.at, up = m_chestBrace.to(brace, 13.0f, 0.75f, dt); // the hips first, the chest carries on a moment
+    const float brace = m_brace.at, up = m_chestBrace.to(brace, 11.0f, 0.75f, dt); // the hips first, the chest carries on a moment
     o.pelvis.x += 0.55f * hipForward - 0.20f * m_carry.at;
     o.chest.x += 1.15f * chestForward + m_carry.at;
     o.head.x += 0.32f * m_chestLean.at + 0.25f * m_chestPush.at + 0.75f * m_headCarry.at;
@@ -129,7 +129,7 @@ const TrunkPose& Trunk::step(const TrunkInput& in, const MotionTuning& t, float 
 
     // Where it stands, it stands over its feet, wherever they are.
     const float halts = in.ground * smooth(1.35f - std::hypot(in.ahead, in.across) / 1.2f);
-    m_overAcross.to(halts * within(in.feet.x, 0.24f), 14.0f, 0.90f, dt), m_overAhead.to(halts * (within(in.feet.y, 0.24f) + 0.022f), 11.0f, 0.90f, dt);
+    m_overAcross.to(halts * within(in.feet.x, 0.24f), 14.0f, 0.90f, dt), m_overAhead.to(halts * (within(in.feet.y, 0.24f) + 0.022f), 12.5f, 0.90f, dt);
     o.across += m_overAcross.at, o.ahead += m_overAhead.at;
 
     // --- Breath ---
@@ -185,7 +185,7 @@ const TrunkPose& Trunk::step(const TrunkInput& in, const MotionTuning& t, float 
     o.height -= 0.004f * rest;
     // The gun is up: a little lower and over it. Walking so, the knees stay bent and take up the steps.
     const float ready = in.ground * upright * (1.0f - in.loose) * (1.0f - in.sprint);
-    o.height -= (0.006f * ready + 0.006f * in.aim * in.ground * upright);
+    o.height -= (0.006f * ready + 0.004f * in.aim * in.ground * upright);
     o.chest.x += 0.030f * ready + 0.075f * in.aim * in.ground;
     o.pelvis.x += 0.030f * ready + 0.130f * in.aim * in.ground;
     o.ahead -= 0.058f * in.aim * in.ground * upright; // the shoulder stays where the gun is, the hips go back under it
@@ -198,7 +198,7 @@ const TrunkPose& Trunk::step(const TrunkInput& in, const MotionTuning& t, float 
     // --- Off the ground and down again ---
     // Bent over the knee that drives up as it leaves the floor, open at the top, folded again over the legs that reach for the ground.
     const float high = math::clamp(in.rise / 5.0f, -1.3f, 1.0f);
-    const float fold = in.air * (high > 0.0f ? 0.75f * high * high - 0.09f : 0.20f * in.reach - 0.05f);
+    const float fold = in.air * (high > 0.0f ? 0.85f * high * high - 0.12f : 0.20f * in.reach - 0.05f);
     m_fold.to(fold, 17.0f, 0.75f, dt);
     m_headFold.to(m_fold.at, 13.0f, 0.65f, dt);
     o.chest.x += 1.1f * m_fold.at;

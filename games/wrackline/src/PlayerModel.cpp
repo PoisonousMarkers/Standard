@@ -360,6 +360,8 @@ struct PlayerModel::Impl {
     float slid = 0.0f, flying = 9.0f;   // seconds since a slide, a jump began
     Spring gather;                      // metres the hips stay behind as a jump leaves the floor
     std::array<vec3, 2> pushedAt{};     // where the feet that push it off stand
+    std::array<vec3, 2> footWas{}, footLate{}; // the ankles, from the body; what is left of where they were before a climb
+    std::array<bool, 2> legsClimb{};
     vec2 pushedHeel{0.0f};              // and how far their heels are up
     float leftFrom = 0.0f;              // how high the floor was
     std::array<bool, 2> pushes{};       // which ones do
@@ -760,7 +762,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
     b.sit.to(st == MoveState::Slide ? 1.0f : 0.0f, 9.0f, 0.4f, dt);
     b.slid = st != MoveState::Slide ? b.slid : b.lastState == MoveState::Slide ? b.slid + dt : 0.0f; // it holds while the pose lets go
     b.flying = st != MoveState::Air ? 9.0f : b.lastState == MoveState::Air ? b.flying + dt : 0.0f;
-    if (fluid) b.lift.to(st == MoveState::Air ? math::clamp(0.02f - 0.022f * p.velocity.y, -0.07f, 0.13f) : -0.5f * p.dip, st == MoveState::Air ? 9.0f : 12.0f, 0.45f, dt);
+    if (fluid) b.lift.to(st == MoveState::Air ? math::clamp(0.02f - 0.022f * p.velocity.y, -0.07f, 0.13f) : -0.9f * b.steps.sunk(), st == MoveState::Air ? 9.0f : 17.0f, 0.55f, dt);
     else b.lift.to(st == MoveState::Air ? math::clamp(-0.011f * p.velocity.y, -0.06f, 0.07f) : 0.0f, 11.0f, 0.55f, dt);
     if (fluid) { // the same at every frame rate, further over, and with a little more weight in it
         b.push.to(0.017f * p.motion.lean * onFeet * glm::dot(gain, lookF), 9.5f, 0.65f, dt);
@@ -1125,14 +1127,14 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         }
         foot = math::lerp(foot, airFoot, b.air);
         toe = math::lerp(toe, airHeel, b.air);
-        if (fluid && st == MoveState::Air) {
+        if (fluid && (st == MoveState::Air || (b.air > 0.01f && ground < 1.0f && st == MoveState::Ground))) {
             const quat turn = ry(hold.heading);
             const auto on = [&](const vec3& floor, float heel) { // the ankle over a boot that stands there
                 const vec3 touch(0.0f, -kAnkle, heel > 0.0f ? -kBallAhead : kHeelBehind);
                 return floor + turn * (vec3(0, kAnkle, 0) + touch - rx(-heel) * touch);
             };
             // Long before the ground comes the legs go out for it: nearly straight, the heel of the one ahead first in a run, both toes on the spot.
-            if (const float reach = math::saturate(b.reachDown.at); reach > 0.0f) {
+            if (const float reach = math::saturate(b.reachDown.at) * (st == MoveState::Air ? 1.0f : smooth(1.3f * b.air)); reach > 0.0f) {
                 const float runs = math::saturate((b.speed - 0.8f) / 2.0f);
                 const vec3 stands = p.feet + (hold.at - p.feet) * vec3(1, 0, 1), runsOn = p.feet + b.along * (first ? 0.31f : -0.16f) * (forwards > 0.0f ? 1.0f : 0.8f) + hipsR * (out * 0.075f) + vec3(0, first ? 0.0f : 0.17f, 0);
                 const float heel = math::lerp(0.40f, first ? (forwards > 0.0f ? -0.12f : 0.30f) : 0.75f, runs);
@@ -1149,7 +1151,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             }
         }
         if (fluid && b.air > 0.0f && b.flying > 0.06f) // the ground is not to be stepped into, however low the hips come
-            foot.y = std::max(foot.y, (st == MoveState::Air ? p.feet.y - std::max(b.over, 0.0f) : std::min(p.feet.y, hold.at.y)) + kAnkle + 0.11f * std::max(std::sin(toe), 0.0f));
+            foot.y = math::lerp(foot.y, std::max(foot.y, (st == MoveState::Air ? p.feet.y - std::max(b.over, 0.0f) : std::min(p.feet.y, hold.at.y)) + kAnkle + 0.11f * std::max(std::sin(toe), 0.0f)), st == MoveState::Air ? math::saturate(b.reachDown.at) : smooth(3.0f * b.air));
         // Sliding: one leg out ahead, the other folded under.
         const vec3 slideF = p.slideDirection, slideR = yawRight(hipsYaw);
         vec3 slideFoot = ahead1 > 0.0f ? p.feet + slideF * 0.82f + slideR * 0.10f + vec3(0, 0.12f, 0) : p.feet + slideF * 0.18f - slideR * 0.24f + vec3(0, 0.10f, 0);
@@ -1195,6 +1197,16 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         toe = math::lerp(toe, 1.7f, b.swim);
         foot = math::lerp(foot, p.feet + hipsF * (0.75f + 0.05f * out) + hipsR * (out * 0.22f) + vec3(0, 0.10f, 0), b.down);
 
+        if (fluid) { // a climb takes them over from wherever they are
+            vec3 &was = b.footWas[static_cast<size_t>(s)], &late = b.footLate[static_cast<size_t>(s)];
+            const vec3 seen = foot - p.feet;
+            const bool climbs = st == MoveState::Climb;
+            if (climbs && !b.legsClimb[static_cast<size_t>(s)] && !starting) late = was - seen;
+            b.legsClimb[static_cast<size_t>(s)] = climbs;
+            late = starting ? vec3(0.0f) : math::damp(late, vec3(0.0f), 16.0f, dt);
+            was = seen + late;
+            foot += late;
+        }
         if (fluid) { // it straightens softly instead of snapping to its full length
             const float full = 0.995f * (kThigh + b.shin), soft = (0.048f - 0.030f * body.rest) * full, far = glm::length(foot - hip);
             if (far > full - soft) foot = hip + (foot - hip) * ((full - soft * std::exp(-(far - full + soft) / soft)) / far);
@@ -1215,7 +1227,8 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         const auto overFloor = [&](const vec3& at) { return glm::dot(at - p.feet, b.floor * math::kUp); };
         if (lowDown > 0.0f) { // a knee near the ground swings up round the leg's own line until it is clear
             const vec3 line = safeNormal(foot - hip, vec3(0, -1, 0)), bends = safeNormal(knee - line * glm::dot(knee, line), hipsF), high = safeNormal(math::kUp - line * line.y, bends);
-            const float round = math::clamp(std::atan2(glm::dot(glm::cross(bends, high), line), glm::dot(bends, high)), -0.55f, 0.55f);
+            const float off = std::atan2(glm::dot(glm::cross(bends, high), line), glm::dot(bends, high));
+            const float round = math::clamp(off, -0.55f, 0.55f) * (1.0f - smooth((std::abs(off) - 2.1f) / 0.9f)); // one that points right down has no better side
             const auto swung = [&](float by) { return reach(hip, foot, glm::angleAxis(round * by, line) * bends, kThigh, b.shin); };
             if (overFloor(leg.middle) < 0.060f) {
                 float less = 0.0f, more = 1.0f;
@@ -1484,7 +1497,8 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                 carried[i].at += chest.turn * vec3(both > 0.5f ? 0.10f : -0.10f, 0.0f, 0.05f) * std::sin(math::kPi * close);
                 round[i] = 0.42f;
             } else {
-                carried[i] = {pack.point({-0.232f - aside, 0.03f, 0.055f}), pack.turn * rz(0.03f + b.slingAside.at) * rx(-0.5f * math::kPi - back)};
+                const float under = b.slide * (b.first ? 1.0f : 0.0f) * (1.0f - close); // in a slide on that side it would drag along the ground
+                carried[i] = {pack.point({-0.232f - aside - 0.024f * under, 0.03f + 0.15f * under, 0.055f}), pack.turn * rz(0.03f + b.slingAside.at * (1.0f - under)) * rx(-0.5f * math::kPi - back - 0.30f * under)};
                 // Rolling: drawn up along the bent back, or the figure would stand on its ends.
                 carried[i] = Frame::mix(carried[i], {chest.point({-0.20f, 0.17f, 0.17f}), chest.turn * rx(-0.5f * math::kPi + 0.52f)}, close);
                 round[i] = 0.10f + 0.55f * math::saturate(0.5f + 0.5f * p.side);

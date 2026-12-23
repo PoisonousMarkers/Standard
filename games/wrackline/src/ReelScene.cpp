@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
 #include <iterator>
 
 namespace wl {
@@ -22,7 +25,29 @@ struct Part {
     bool ramp = false;  // a cut: from here on at the foot of the ramp
 };
 
-const Part kParts[] = {
+struct Priv { Part p; bool cut = false; vec3 at{0.0f}; float yaw = 0.0f; };
+std::vector<Priv>& priv() {
+    static std::vector<Priv> all = [] {
+        std::vector<Priv> r;
+        static std::vector<std::string> names; names.reserve(500);
+        if (const char* f = std::getenv("REEL_PARTS")) {
+            std::ifstream in(f); std::string line; bool cut = false; vec3 at(0); float yaw = 0;
+            while (std::getline(in, line)) {
+                std::istringstream s(line);
+                if (line.empty() || line[0] == '#') continue;
+                if (line[0] == '@') { char c; s >> c >> at.x >> at.y >> at.z >> yaw; cut = true; continue; }
+                Priv q; std::string k, n; s >> q.p.seconds >> q.p.move.x >> q.p.move.y >> k >> q.p.turn; std::getline(s, n);
+                names.push_back(n); q.p.name = names.back().c_str();
+                for (char c : k) q.p.keys |= c == 'c' ? 1 : c == 'r' ? 2 : c == 'j' ? 4 : c == 'o' ? 8 : c == 's' ? 16 : c == 'a' ? 32 : 0;
+                q.cut = cut; q.at = at; q.yaw = yaw; cut = false; r.push_back(q);
+            }
+        }
+        return r;
+    }();
+    return all;
+}
+
+const Part kParts0[] = {
     {"Stand", 0.5f},
     {"Look right", 0.6f, {}, kNothing, 40.0f},
     {"Look left", 0.9f, {}, kNothing, -80.0f},
@@ -54,6 +79,8 @@ const Part kParts[] = {
     {"Up the ramp", 2.0f, {0, 1}},
     {"Stop on the ramp", 1.0f},
 };
+
+struct AllParts { size_t size() const { return priv().empty() ? std::size(kParts0) : priv().size(); } const Part& operator[](size_t i) const { return priv().empty() ? kParts0[i] : priv()[i].p; } } kParts;
 
 // The reloads. Each part starts afresh, with the gun in the hands and so many rounds left in it.
 struct ReloadPart {
@@ -150,7 +177,7 @@ void ReelScene::playReload(float dt) {
 }
 
 void ReelScene::begin(size_t part) {
-    if (part >= (m_reloads ? std::size(kReloads) : std::size(kParts))) {
+    if (part >= (m_reloads ? std::size(kReloads) : kParts.size())) {
         m_done = true;
         SD_INFO("reel: {} pictures, {:.2f} s", m_pictures, static_cast<double>(m_pictures * m_every) / 60.0);
         app().quit();
@@ -161,12 +188,13 @@ void ReelScene::begin(size_t part) {
     if (m_reloads) return beginReload(part);
     const Part& p = kParts[part];
     SD_INFO("reel: {:6.2f} s  {}", static_cast<double>(m_pictures) / 60.0, p.name);
-    if (part > 0 && !p.ramp) return;
+    const bool mine = !priv().empty();
+    if (mine ? !priv()[part].cut : part > 0 && !p.ramp) return;
     m_sim->start(Area::Course);
     // All of it lies in the course's area, where no robot is awake.
-    const vec3 at = p.ramp ? vec3(17.6f, 0, 29) : vec3(-50, 0, 9);
+    const vec3 at = mine ? priv()[part].at : p.ramp ? vec3(17.6f, 0, 29) : vec3(-50, 0, 9);
     m_sim->motor().teleport(at);
-    m_sim->setLook(p.ramp ? 0.5f * math::kPi : -0.5f * math::kPi, 0.0f);
+    m_sim->setLook(mine ? math::radians(priv()[part].yaw) : p.ramp ? 0.5f * math::kPi : -0.5f * math::kPi, 0.0f);
     m_watched = {at.y, at.z};
     m_effects.clear();
     m_settle = kSettle;
@@ -177,7 +205,7 @@ void ReelScene::fixedUpdate(float dt) {
     m_input = {};
     if (m_settle > 0) --m_settle;
     else {
-        if (m_step >= (m_reloads ? static_cast<int>(kReloads[m_part].seconds * 60.0f) : steps(kParts[m_part]))) begin(m_only < 0 ? m_part + 1 : std::size(kParts));
+        if (m_step >= (m_reloads ? static_cast<int>(kReloads[m_part].seconds * 60.0f) : steps(kParts[m_part]))) begin(m_only < 0 ? m_part + 1 : kParts.size());
         if (m_done) return;
     }
     if (m_settle == 0 && m_reloads) playReload(dt);
@@ -211,6 +239,11 @@ void ReelScene::watch(const vec3& feet, float dt) {
     camera.position = {feet.x, m_watched.x + 0.65f, m_watched.y + 4.0f};
     camera.lookAt({feet.x, m_watched.x + 0.92f, m_watched.y});
     camera.fovY = math::radians(36.0f);
+    static const float cam = std::getenv("REEL_CAM") ? math::radians(static_cast<float>(std::atof(std::getenv("REEL_CAM")))) : -9.0f; // private
+    if (cam > -8.0f) {
+        camera.position = {feet.x + 4.0f * std::sin(cam), m_watched.x + 0.9f, m_watched.y + 4.0f * std::cos(cam)};
+        camera.lookAt({feet.x, m_watched.x + 0.92f, m_watched.y});
+    }
 }
 
 void ReelScene::render(Renderer& renderer, float alpha) {
@@ -238,6 +271,8 @@ void ReelScene::render(Renderer& renderer, float alpha) {
     m_shown.clear();
     if (m_settle == 0 && !m_done && m_frames++ % m_every) return; // left out
     if (m_every > 1 && m_settle > 8) return;
+    static const int from = std::getenv("REEL_FROM") ? std::atoi(std::getenv("REEL_FROM")) : 0; // private: pictures before it are only counted
+    if (m_settle == 0 && !m_done && m_pictures < from) { ++m_pictures; return; }
     Scene::render(renderer, alpha);
     drawRobotModels(world(), renderer, alpha);
     m_effects.marks().draw(renderer, alpha);

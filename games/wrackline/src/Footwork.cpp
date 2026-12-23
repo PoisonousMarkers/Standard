@@ -50,7 +50,7 @@ Footwork::Floor Footwork::floorUnder(const Gait& g, const vec3& p, float heading
 
 vec3 Footwork::restAt(const Gait& g, int side, float yaw) const {
     const float out = side ? 1.0f : -1.0f;
-    return flat(g.feet) + aside(yaw) * (out * (0.140f + 0.015f * g.crouch)) + ahead(yaw) * ((side != m_front ? -0.105f - 0.135f * g.crouch : 0.125f + 0.095f * g.crouch) - 0.05f * g.aim * (1.0f - g.crouch));
+    return flat(g.feet) + aside(yaw) * (out * (0.134f + 0.021f * g.crouch)) + ahead(yaw) * ((side != m_front ? -0.115f - 0.125f * g.crouch : 0.115f + 0.105f * g.crouch) - 0.05f * g.aim * (1.0f - g.crouch));
 }
 
 // On its way from `at`, going `speed`, to rest at `to` in `left` seconds: one step further. From rest it
@@ -82,7 +82,7 @@ Footwork::Stride Footwork::strideOf(const Gait& g) const {
     r.heading = g.travel - 0.5f * along * across;
     // Side by side over the way; going sideways the leading foot stays ahead of the other one, and
     // they pass one before the other.
-    const float width = math::lerp(0.085f, 0.055f, g.sprint) + 0.03f * g.crouch;
+    const float width = math::lerp(0.085f, 0.055f, g.sprint) + 0.03f * g.crouch + 0.004f * r.back;
     const vec3 beside(-dir.z, 0.0f, dir.x);
     const float clear = math::lerp(width, 0.135f, r.aside);
     r.off = beside * (clear * math::clamp(3.0f * along, -1.0f, 1.0f)) + dir * (0.13f * across * r.aside);
@@ -187,9 +187,10 @@ void Footwork::step(const Gait& g, const MotionTuning& t, float dt) {
             // Only just lifted, it may as well make the whole first step.
             place = math::lerp(place, 1.0f - math::clamp(on.left * speed / (2.0f * m_go.step), 0.05f, 1.0f - m_share), smooth(on.u));
         } else {
-            // The one further ahead: the other one stands and pushes. In a wide stand the one behind comes through.
+            // The one behind comes through. To the side it is the one on that side, or the legs would cross.
             const float ahead0 = glm::dot(m_feet[0].now.at - m_feet[1].now.at, v) / speed;
-            first = (ahead0 > 0.0f) == (std::abs(ahead0) < math::lerp(0.15f, 0.40f, m_go.aside)) ? 0 : 1;
+            const float across = glm::dot(v, aside(m_hips)) / speed;
+            first = std::abs(across) > 0.3f && std::abs(ahead0) < 0.45f ? (across > 0.0f ? 1 : 0) : ahead0 > 0.0f ? 1 : 0;
         }
         m_offset = place - 0.5f * static_cast<float>(first) - motor;
         m_offset -= std::round(m_offset);
@@ -368,7 +369,7 @@ void Footwork::step(const Gait& g, const MotionTuning& t, float dt) {
             f.u = due <= dt ? 1.0f : f.u + (1.0f - f.u) * dt / due;
             f.left = after;
             // Going forward it is high while it is still behind, and low as it comes ahead. Backwards and sideways it stays low.
-            const float lifted = math::lerp(0.045f + 0.150f * smooth((speed - 1.8f) / 2.8f) + 0.17f * g.sprint, 0.05f + 0.006f * speed, std::max(m_go.back, 0.6f * m_go.aside));
+            const float lifted = math::lerp(0.045f + 0.150f * smooth((speed - 1.8f) / 2.8f) + 0.163f * g.sprint, 0.05f + 0.006f * speed, std::max(m_go.back, 0.6f * m_go.aside));
             const float high = m_going ? lifted * (1.0f + 0.05f * f.higher) * (1.0f + 0.35f * g.crouch * (1.0f - m_go.back)) * (1.0f - 0.35f * math::saturate(m_slope / 0.26f)) : 0.04f + 0.10f * math::saturate(glm::length(there - flat(f.now.at)));
             f.high = f.high <= 0.0f ? high : m_going ? math::damp(f.high, high, 12.0f, dt) : std::max(f.high, 0.0f);
             const float bow = std::sin(math::kPi * std::pow(f.u, m_going ? math::lerp(0.60f, 0.76f, slow) : 1.0f));
