@@ -2,14 +2,19 @@
 #include "Effects.h" // ringMesh
 #include "Props.h"
 #include <algorithm>
+#include <cmath>
 
 namespace wl {
 
 namespace {
-const vec3 kSteel = color::hex(0x5c6468), kDark = color::hex(0x26292b), kPaint = color::hex(0xb8452f), kBrass = color::hex(0xc8963c), kRope = color::hex(0x060708);
-const vec3 kAmber = color::hex(0xffa326), kPale = color::hex(0xf2f4f5);
-constexpr float kRopeThick = 0.007f, kRopeMore = 0.0013f; // m, and more for each metre from your eye, so that it still shows
-constexpr int kPieces = 14;          // of one line
+const vec3 kRope = color::hex(0x2c261d), kAmber = color::hex(0xffa326), kPale = color::hex(0xf2f4f5);
+constexpr float kRopeThick = 0.006f, kRopeMore = 0.0016f; // m, and more for each metre from your eye, so that it still shows
+constexpr int kPieces = 24;          // of one line
+constexpr float kDrumRound = 0.060f; // m from the drum's middle to the line on it
+// The hook, in the space of its file: its point is the origin and it goes ahead in -Z.
+constexpr float kHinge = 0.021f, kHingeBack = 0.075f, kTail = 0.226f; // of the claws, out and back; the eye the line is tied to
+constexpr float kShut = -0.27f, kOpen = 0.62f, kBites = 0.16f;       // radians a claw stands out: in the mouth of the gun, in the air, in something
+constexpr float kDeep = 0.035f;      // m its point goes in
 
 quat upTo(const vec3& way) {
     const vec3 n = glm::length(way) > 1e-4f ? glm::normalize(way) : math::kUp;
@@ -22,25 +27,25 @@ quat ahead(const vec3& way) { // -Z goes there
 }
 } // namespace
 
-LineGunHold lineGunHeld(const GunLine& gun, float side) {
-    LineGunHold h;
-    h.turn = ahead(gun.direction);
-    h.at = gun.grip + h.turn * vec3(0.13f * side, -0.05f, -0.22f); // a little out to the side, where you see it past your arm
-    return h;
-}
-
 struct LineGunView::Impl {
     struct Model {
         std::vector<Entity> parts;
-        std::vector<Transform> rest;
+        std::vector<mat4> rest;
+        std::vector<std::string> names;
+    };
+    struct Hook {
+        Model shank;
+        std::array<Model, 4> claws;
     };
     World* world = nullptr;
     Art art;
     Model gun, trolley;
-    std::vector<Model> hooks, anchors;
+    std::vector<Hook> hooks;
+    std::vector<Model> anchors;
     std::vector<Entity> rope;
     size_t roped = 0;
     Entity mark = kNullEntity;
+    float turned = 0.0f, paidOut = 0.0f, tight = 0.0f, clock = 0.0f; // the drum; m of line that is out; the pull has it straight
 
     void show(Entity e, bool on) {
         if (auto* mr = world->tryGet<MeshRenderer>(e)) mr->visible = on;
@@ -58,89 +63,66 @@ struct LineGunView::Impl {
         m.roughness = roughness;
         return m;
     }
-    void part(Model& m, const MeshRef& mesh, const vec3& at, const vec3& size, const vec3& colour, const quat& turn = quat(1, 0, 0, 0), float metallic = 0.6f) {
-        m.parts.push_back(thing(mesh, plain(colour, metallic, 0.45f)));
-        m.rest.push_back({at, turn, size});
+    Model make(const char* name, const char* only = nullptr, const char* without = nullptr) {
+        Model m;
+        if (const Prop* prop = art.props ? art.props->find(name) : nullptr)
+            for (const PropPart& p : prop->parts) {
+                if ((only && p.name != only) || (without && p.name == without)) continue;
+                m.parts.push_back(thing(p.mesh, p.material));
+                m.rest.push_back(p.rest);
+                m.names.push_back(p.name);
+            }
+        return m;
     }
-    bool model(Model& m, const char* name) {
-        const Prop* prop = art.props ? art.props->find(name) : nullptr;
-        if (!prop) return false;
-        for (const PropPart& p : prop->parts) m.parts.push_back(thing(p.mesh, p.material)), m.rest.push_back(Transform{vec3(p.rest[3])});
-        return true;
+    Hook makeHook() {
+        Hook h;
+        h.shank = make("line_hook", nullptr, "claw");
+        for (Model& c : h.claws) c = make("line_hook", "claw");
+        return h;
     }
-    void put(Model& m, const vec3& at, const quat& turn) {
+    void put(Model& m, const vec3& at, const quat& turn, float opacity = 1.0f) {
+        const mat4 to = glm::translate(mat4(1.0f), at) * glm::mat4_cast(turn);
         for (size_t i = 0; i < m.parts.size(); ++i) {
-            world->get<Transform>(m.parts[i]) = Transform{at + turn * m.rest[i].position, turn * m.rest[i].rotation, m.rest[i].scale};
-            show(m.parts[i], true);
+            mat4 rest = m.rest[i];
+            if (m.names[i] == "drum") rest = rest * glm::mat4_cast(glm::angleAxis(turned, math::kRight));
+            world->get<Transform>(m.parts[i]) = Transform::fromMatrix(to * rest);
+            if (auto* mr = world->tryGet<MeshRenderer>(m.parts[i])) mr->visible = opacity > 0.02f, mr->material.color.a = opacity;
         }
     }
     void hide(Model& m) {
         for (const Entity e : m.parts) show(e, false);
     }
-
-    Model makeGun() {
-        Model m;
-        if (model(m, "line_gun")) return m;
-        const quat across = glm::angleAxis(0.5f * math::kPi, vec3(0, 0, 1)), along = glm::angleAxis(0.5f * math::kPi, math::kRight);
-        part(m, art.cube, {0, -0.02f, 0.02f}, {0.04f, 0.13f, 0.06f}, kDark, glm::angleAxis(-0.25f, math::kRight), 0.1f); // grip
-        part(m, art.cube, {0, 0.05f, -0.10f}, {0.07f, 0.08f, 0.36f}, kPaint, quat(1, 0, 0, 0), 0.3f);
-        part(m, art.cylinder, {0, -0.02f, -0.18f}, {0.20f, 0.085f, 0.20f}, kRope, across, 0.1f); // the line on its drum
-        for (const float side : {-1.0f, 1.0f}) part(m, art.cylinder, {0.05f * side, -0.02f, -0.18f}, {0.24f, 0.014f, 0.24f}, kSteel, across);
-        part(m, art.cylinder, {0.085f, -0.02f, -0.18f}, {0.05f, 0.05f, 0.05f}, kBrass, across);
-        part(m, art.cylinder, {0, 0.05f, -0.42f}, {0.055f, 0.34f, 0.055f}, kSteel, along);
-        part(m, art.cylinder, {0, 0.05f, -0.56f}, {0.08f, 0.05f, 0.08f}, kDark, along);
-        part(m, art.cube, {0, -0.03f, -0.36f}, {0.035f, 0.12f, 0.045f}, kDark, quat(1, 0, 0, 0), 0.1f); // for the other hand
-        return m;
-    }
-    Model makeHook() { // its point is at the origin, its way in -Z
-        Model m;
-        if (model(m, "line_hook")) return m;
-        const quat along = glm::angleAxis(0.5f * math::kPi, math::kRight);
-        part(m, art.cylinder, {0, 0, 0.09f}, {0.028f, 0.20f, 0.028f}, kSteel, along, 0.8f);
-        for (int i = 0; i < 3; ++i) {
-            const quat round = glm::angleAxis(math::kTau * static_cast<float>(i) / 3.0f, vec3(0, 0, 1));
-            part(m, art.cube, round * vec3(0, 0.045f, 0.045f), {0.018f, 0.018f, 0.12f}, kBrass, round * glm::angleAxis(-0.7f, math::kRight), 0.8f);
+    void put(Hook& h, const vec3& at, const quat& turn, float open) {
+        put(h.shank, at, turn);
+        for (size_t i = 0; i < h.claws.size(); ++i) {
+            const quat round = glm::angleAxis(math::kPi * (0.25f + 0.5f * static_cast<float>(i)), vec3(0, 0, 1));
+            put(h.claws[i], at + turn * (round * vec3(0.0f, kHinge, 0.0f) + vec3(0.0f, 0.0f, kHingeBack)), turn * round * glm::angleAxis(open, math::kRight));
         }
-        return m;
     }
-    Model makeAnchor() { // stands on the origin
-        Model m;
-        if (model(m, "line_anchor")) return m;
-        part(m, art.cylinder, {0, 0.85f, 0}, {0.05f, 1.70f, 0.05f}, kSteel, quat(1, 0, 0, 0), 0.8f);
-        part(m, art.cylinder, {0, 0.02f, 0}, {0.30f, 0.04f, 0.30f}, kDark);
-        part(m, art.cylinder, {0, 1.70f, 0}, {0.10f, 0.06f, 0.10f}, kPaint, quat(1, 0, 0, 0), 0.3f);
-        for (int i = 0; i < 3; ++i) { // legs
-            const quat round = glm::angleAxis(math::kTau * static_cast<float>(i) / 3.0f, math::kUp);
-            part(m, art.cylinder, round * vec3(0, 0.30f, 0.16f), {0.03f, 0.68f, 0.03f}, kDark, round * glm::angleAxis(-0.5f, math::kRight));
-        }
-        return m;
-    }
-    Model makeTrolley() { // the line goes through the origin, along Z
-        Model m;
-        if (model(m, "line_trolley")) return m;
-        const quat across = glm::angleAxis(0.5f * math::kPi, vec3(0, 0, 1));
-        for (const float z : {-0.07f, 0.07f}) part(m, art.cylinder, {0, 0.025f, z}, {0.07f, 0.03f, 0.07f}, kBrass, across, 0.8f);
-        part(m, art.cube, {0, -0.01f, 0}, {0.05f, 0.07f, 0.24f}, kPaint, quat(1, 0, 0, 0), 0.3f);
-        part(m, art.cylinder, {0, -0.06f, 0}, {0.03f, 0.40f, 0.03f}, kDark, across); // to hold on to
-        return m;
+    void hide(Hook& h) {
+        hide(h.shank);
+        for (Model& c : h.claws) hide(c);
     }
 
     // One straight piece of it.
     void stretch(const vec3& a, const vec3& b, const vec3& eye) {
         const float length = glm::length(b - a);
         if (length < 1.0e-3f) return;
-        if (roped == rope.size()) rope.push_back(thing(art.cylinder, plain(kRope, 0.0f, 0.9f)));
+        if (roped == rope.size()) rope.push_back(thing(art.cylinder, plain(kRope, 0.0f, 0.95f)));
         const Entity e = rope[roped++];
         const float thick = kRopeThick + kRopeMore * glm::length(0.5f * (a + b) - eye);
-        world->get<Transform>(e) = Transform{0.5f * (a + b), upTo(b - a), {thick, length, thick}};
+        world->get<Transform>(e) = Transform{0.5f * (a + b), upTo(b - a), {thick, length + 0.4f * thick, thick}};
         show(e, true);
     }
-    // From the drum to the hook: slack while it flies or comes back, straight while the winch pulls.
-    void hang(const vec3& a, const vec3& b, float sag, const vec3& eye) {
+    // From the gun to the hook. Loose it hangs through and runs in waves that die away towards both ends.
+    void hang(const vec3& a, const vec3& b, float sag, float waves, const vec3& eye) {
+        const vec3 way = b - a;
+        const float length = glm::length(way);
+        const quat turn = ahead(way);
         vec3 before = a;
         for (int i = 1; i <= kPieces; ++i) {
-            const float u = static_cast<float>(i) / static_cast<float>(kPieces);
-            const vec3 p = math::lerp(a, b, u) - math::kUp * (4.0f * sag * u * (1.0f - u));
+            const float u = static_cast<float>(i) / static_cast<float>(kPieces), free = 4.0f * u * (1.0f - u), along = 5.5f * u * length - 26.0f * clock;
+            const vec3 p = math::lerp(a, b, u) - math::kUp * (sag * free) + turn * vec3(std::sin(along), std::cos(1.3f * along), 0.0f) * (waves * free);
             stretch(before, p, eye);
             before = p;
         }
@@ -152,8 +134,8 @@ void LineGunView::build(World& world, const Art& art) {
     Impl& b = *m;
     b.world = &world;
     b.art = art;
-    b.gun = b.makeGun();
-    b.trolley = b.makeTrolley();
+    b.gun = b.make("line_gun");
+    b.trolley = b.make("line_trolley");
     Material glow = Impl::plain(vec3(0.0f), 0.0f, 1.0f);
     glow.unlit = true;
     glow.castShadows = false;
@@ -162,65 +144,99 @@ void LineGunView::build(World& world, const Art& art) {
     b.mark = b.thing(art.make ? art.make(ringMesh(40, 0.8f)) : nullptr, glow);
 }
 
-void LineGunView::update(const Sim& sim, float alpha) {
+void LineGunView::update(const Sim& sim, const PlayerModel& player, float alpha, float dt) {
     if (!m) return;
     Impl& b = *m;
+    b.clock = std::fmod(b.clock + dt, 1000.0f);
     const LineGun& line = sim.line();
     const vec3 eye = sim.camera(alpha).eye;
     b.roped = 0;
     size_t hooks = 0;
-    const auto hook = [&](const vec3& at, const vec3& way) {
+    const auto hook = [&](const vec3& at, const vec3& way, float open) {
         if (hooks == b.hooks.size()) b.hooks.push_back(b.makeHook());
-        b.put(b.hooks[hooks++], at, ahead(way));
+        b.put(b.hooks[hooks++], at, ahead(way), open);
+        return at - ahead(way) * vec3(0, 0, -kTail);
     };
 
-    // --- In the hands, with its line out ---
-    const GunLine g = sim.gun(alpha);
-    LineGunHold held = lineGunHeld(g, sim.cameraRig().side(alpha));
-    if (line.busy()) {
-        if (line.pulling()) held.at += held.turn * vec3(0.0f, 0.0f, -0.012f * std::sin(sim.time() * 47.0f)); // it strains
-        b.put(b.gun, held.at, held.turn);
-    } else {
-        b.hide(b.gun);
-    }
-    const vec3 tip = line.busy() ? held.point(kLineGunTip) : g.grip - math::kUp * 0.5f; // from the hip while it winds in with the gun up
+    // --- The gun, on the pack or in the hands, with its line out ---
+    const PlayerModel::ToolFrame& gun = player.toolFrame();
+    const auto on = [&](const vec3& p) { return gun.at + gun.turn * p; };
+    const vec3 tip = on(kLineGunTip);
+    float out = 0.0f;
     if (line.out()) {
         vec3 at = math::lerp(line.hookBefore(), line.hook(), alpha);
-        float sag = 0.02f;
+        const vec3 mouth = on(kLineGunPoint);
+        vec3 way = at - tip;
+        float open = kOpen, sag = 0.0f, waves = 0.0f;
+        const float far = glm::length(way);
+        b.tight = line.pulling() ? math::damp(b.tight, 1.0f, 22.0f, dt) : 0.0f;
         if (line.state() == LineGun::State::Reeling) {
-            const float u = math::saturate(1.6f * line.ready());
-            at = math::lerp(at, tip, u * u);
-            sag = 0.05f * (1.0f - u);
+            const float u = math::saturate(1.35f * line.ready()), drawn = u * u * (3.0f - 2.0f * u);
+            // Out of what it was in, down to the ground if it is far, and back to the mouth of the gun.
+            at = math::lerp(at, mouth, drawn);
+            at.y -= std::min(0.05f * far, 0.7f) * 4.0f * drawn * (1.0f - drawn);
+            way = at - tip;
+            sag = 0.05f * (1.0f - u), waves = 0.05f * (1.0f - u);
+            open = math::lerp(kOpen, kShut, math::saturate(2.0f * u));
         } else if (line.pulling()) {
-            sag = 0.0f;
+            sag = 0.03f * (1.0f - b.tight);
+            waves = 0.030f * (1.0f - b.tight) + 0.0035f;
+            open = kBites;
+        } else { // the claws spring out as soon as they are free of the mouth
+            open = math::lerp(kShut, kOpen, math::saturate((far - 0.4f) / 1.8f));
+            sag = 0.022f, waves = 0.012f + 0.004f * far;
         }
-        if (glm::length(at - tip) > 0.05f) {
-            hook(at, at - tip);
-            b.hang(tip, at, sag * glm::length(at - tip), eye);
+        if (far > 0.05f && glm::length(way) > 0.12f) {
+            const vec3 tail = hook(line.pulling() ? at + glm::normalize(way) * kDeep : at, way, open);
+            b.hang(tip, tail, sag * glm::length(way), std::min(waves, 0.10f), eye);
+            out = glm::length(way);
         }
-    } else if (line.aiming()) {
-        hook(held.point(kLineGunTip + vec3(0, 0.03f, -0.04f)), g.direction);
+    } else {
+        b.tight = 0.0f;
+        if (gun.opacity > 0.5f && line.has()) { // loaded, its eye held by a short loop from the rollers
+            const quat turn = gun.turn;
+            hook(on(kLineGunPoint), turn * vec3(0, 0, -1), kShut);
+            b.stretch(tip, on(kLineGunPoint + vec3(0.0f, -0.040f, 0.055f)), eye);
+        }
     }
+    // The drum gives out what is needed; the motor winds it back.
+    b.turned = std::fmod(b.turned + (out - b.paidOut) / kDrumRound, math::kTau);
+    b.paidOut = out;
+    if (gun.opacity > 0.02f) b.put(b.gun, gun.at, gun.turn, gun.opacity);
+    else b.hide(b.gun);
 
     // --- Lines that hang ---
     size_t anchors = 0;
-    for (const FixedLine& l : line.lines()) {
-        if (anchors == b.anchors.size()) b.anchors.push_back(b.makeAnchor());
-        const vec3 out = l.to - l.from;
-        b.put(b.anchors[anchors++], l.from - math::kUp * 1.7f, glm::angleAxis(std::atan2(-out.x, -out.z), math::kUp));
-        hook(l.to, out);
+    const LineGun::Ride* ride = line.riding();
+    for (size_t n = 0; n < line.lines().size(); ++n) {
+        const FixedLine& l = line.lines()[n];
+        if (anchors == b.anchors.size()) b.anchors.push_back(b.make("line_anchor"));
+        const vec3 way = l.to - l.from;
         const float length = l.length();
-        vec3 before = l.at(0.0f);
-        for (int i = 1; i <= kPieces; ++i) {
-            const vec3 p = l.at(length * static_cast<float>(i) / static_cast<float>(kPieces));
-            b.stretch(before, p, eye);
-            before = p;
+        const vec3 into = glm::normalize(way);
+        b.put(b.anchors[anchors++], l.from - math::kUp * 1.7f, glm::angleAxis(std::atan2(-way.x, -way.z), math::kUp));
+        hook(l.to + into * kDeep, l.to - l.at(length - 0.3f), kBites);
+        // Someone's weight draws it down where they hang, straight to both ends.
+        const float hangsAt = ride && ride->line == static_cast<int>(n) ? ride->at : -1.0f;
+        std::vector<vec3> points;
+        const float end = length - kTail + kDeep;
+        for (int i = 0; i <= kPieces; ++i) points.push_back(l.at(end * static_cast<float>(i) / static_cast<float>(kPieces)));
+        if (hangsAt >= 0.0f) {
+            points.push_back(l.at(hangsAt));
+            std::sort(points.begin(), points.end(), [&](const vec3& p, const vec3& q) { return glm::dot(p, into) < glm::dot(q, into); });
+            const vec3 weight = l.at(hangsAt);
+            const float here = glm::dot(weight - l.from, into);
+            for (vec3& p : points) { // both halves go straight from their end to the hands
+                const float at = glm::dot(p - l.from, into), u = at < here ? at / std::max(here, 1e-3f) : (length - at) / std::max(length - here, 1e-3f);
+                p = math::lerp(at < here ? l.from : l.to, weight, math::saturate(u));
+            }
         }
+        for (size_t i = 1; i < points.size(); ++i) b.stretch(points[i - 1], points[i], eye);
     }
-    if (const LineGun::Ride* ride = line.riding(); ride && ride->slides) { // hand over hand there is only the line
+    if (ride && ride->slides) { // hand over hand there is only the line
         const FixedLine& l = line.lines()[static_cast<size_t>(ride->line)];
         const float at = ride->at - (ride->out ? 1.0f : -1.0f) * ride->speed * (1.0f - alpha) / 60.0f;
-        b.put(b.trolley, l.at(at), ahead(l.at(at + 0.1f) - l.at(at)));
+        b.put(b.trolley, l.at(at), ahead((l.at(at + 0.1f) - l.at(at)) * (ride->out ? 1.0f : -1.0f)));
     } else {
         b.hide(b.trolley);
     }

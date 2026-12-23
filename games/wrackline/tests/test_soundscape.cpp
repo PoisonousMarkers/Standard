@@ -7,6 +7,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <set>
 
 namespace wl {
 
@@ -56,8 +57,8 @@ void fill(const Folder& f) {
         if (!sounds.empty()) sounds += ",\n";
         sounds += "\"" + name + "\": {\"files\": [\"" + name + ".wav\"], \"farthest\": 80, \"loop\": " + (loop ? "true" : "false") + "}";
     };
-    for (const char* n : {"drover_drive", "lark_fly", "picker_run", "bulwark_drive", "locker_drive", "breath_tired", "heart_low", "amb_flats_slack", "music_walk_out"}) add(n, 0.5f, true);
-    for (const char* n : {"drover_louvre_open", "drover_louvre_shut", "bulwark_vent", "shell_fall", "amb_wind_gust", "flats_creak", "flats_bird", "tail_open", "shot"}) add(n, 0.5f, false);
+    for (const char* n : {"drover_drive", "lark_fly", "picker_run", "bulwark_drive", "locker_drive", "heart_low", "amb_flats_slack", "music_walk_out"}) add(n, 0.5f, true);
+    for (const char* n : {"drover_louvre_open", "drover_louvre_shut", "bulwark_vent", "shell_fall", "amb_wind_gust", "flats_creak", "flats_bird", "tail_open", "shot", "drover_talk", "lark_talk", "picker_talk", "bulwark_talk", "locker_talk"}) add(n, 0.5f, false);
     for (const char* n : {"radio_open", "radio_close", "radio_lost"}) add(n, 0.2f, false);
     for (const char* n : {"radio_out_1", "radio_out_2", "radio_out_3", "radio_drover", "radio_lark", "radio_bulwark", "radio_hurt", "radio_horn_1300"}) add(n, 1.0f, false);
     f.text("sounds.json", "{\"sounds\": {" + sounds + "}, \"events\": {\"MuzzleFlash:0\": \"shot\", \"Jump\": \"shot\"}, \"marks\": {\"Kill\": \"shot\"}}");
@@ -323,6 +324,34 @@ TEST_CASE("soundscape: every shell is heard falling once") {
     g.run(0.2f);
     CHECK(g.sim.shells().size() == 2);
     CHECK(g.audio.activeVoices() == before + 2);
+}
+
+TEST_CASE("soundscape: a calm machine talks to itself, one at a time, and says nothing once it has seen you") {
+    Folder f("talk");
+    fill(f);
+    Game g;
+    REQUIRE(g.scape.load(f.path()));
+    g.sim.start(Area::Pen);
+    std::set<const sd::Sound*> talk;
+    for (const char* n : {"drover_talk", "lark_talk", "picker_talk", "bulwark_talk", "locker_talk"}) talk.insert(g.scape.bank().first(n).get());
+    std::set<VoiceId> heard;
+    auto listen = [&](float seconds) {
+        heard.clear();
+        size_t most = 0;
+        for (float t = 0.0f; t < seconds; t += 0.1f) {
+            g.run(0.1f);
+            size_t now = 0;
+            for (VoiceId v = 1; v < 4000; ++v)
+                if (talk.contains(g.audio.voiceInfo(v).sound)) ++now, heard.insert(v);
+            most = std::max(most, now);
+        }
+        return most;
+    };
+    auto calm = [&] { return std::count_if(g.sim.robots().begin(), g.sim.robots().end(), [](const auto& r) { return !r->dead() && r->mood() == Mood::Working; }); };
+    REQUIRE(calm() > 0);
+    CHECK(listen(40.0f) == 1); // never two together
+    CHECK(heard.size() >= 3);
+    CHECK(heard.size() <= 16);
 }
 
 TEST_CASE("soundscape: the heart is heard only when you are badly hurt, and nothing beats when you are down") {

@@ -47,7 +47,7 @@ void GantryScene::look() {
     e.sunVolumetric = 0.2f;
     e.shadowDistance = 80.0f;
     e.probeFollowsCamera = false;
-    e.probePosition = vec3(0.0f, RaidGround::height(-370.0f) + 8.0f, -370.0f);
+    e.probePosition = vec3(0.0f, RaidGround::height(-370.0f) + 24.0f, -370.0f);
     PostProcess& p = e.post;
     p.tonemapper = Tonemapper::AgX;
     p.exposure = 1.05f;
@@ -75,6 +75,7 @@ void GantryScene::onEnter() {
     m_sim = std::make_unique<Sim>(world(), physics(), navigation(), m_tuning, m_art, field, 1u);
     m_player.build(world(), m_art);
     m_effects.build(world(), m_art);
+    m_effects.marks().build(world(), r);
     m_rocketView.build(world(), m_art);
     m_gantryView.build(world(), m_art);
 
@@ -220,13 +221,16 @@ void GantryScene::render(Renderer& renderer, float alpha) {
     const float dt = m_held ? 0.0f : math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f);
     if (!m_held) view();
     m_player.pose(playerPose(*m_sim, alpha), dt);
+    const vec3 muzzle = m_player.muzzle();
     m_effects.update(dt);
-    for (const FxEvent& e : m_fx) m_effects.play(e, m_player.muzzle());
+    m_effects.follow(*m_sim, m_tide.water(), dt);
+    for (const FxEvent& e : m_fx) m_effects.play(e, muzzle);
     m_fx.clear();
     m_rocketView.draw(m_sim->rockets(), alpha);
     m_gantryView.draw(*m_sim, dt);
     Scene::render(renderer, alpha);
     drawRobotModels(world(), renderer, alpha);
+    m_effects.marks().draw(renderer, alpha);
 }
 
 } // namespace wl

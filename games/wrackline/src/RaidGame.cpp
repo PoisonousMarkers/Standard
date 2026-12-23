@@ -39,8 +39,8 @@ bool gear(ItemKind k) { // what you set out with; the rest is to sell and build 
 }
 } // namespace
 
-RaidGame::RaidGame(World& world, PhysicsWorld& physics, Navigation& nav, Tuning& tuning, const RaidRules& rules, const LootData& data, const Art& art)
-    : m_tuning(tuning), m_base(tuning), m_rules(rules), m_data(data), m_map(m_ground.map()), m_sim(world, physics, nav, tuning, art, m_ground.field()), m_loot(world, physics, art, data, &nav),
+RaidGame::RaidGame(World& world, PhysicsWorld& physics, Navigation& nav, Tuning& tuning, const RaidRules& rules, const LootData& data, const Art& art, LandRef land)
+    : m_tuning(tuning), m_base(tuning), m_rules(rules), m_data(data), m_land(std::move(land)), m_map(m_land->map()), m_sim(world, physics, nav, tuning, art, m_land->field()), m_loot(world, physics, art, data, m_land->ownObstacles() ? nullptr : &nav),
       m_carried(m_loot.pack, data) {
     m_sim.takePart = [this](int gun, GunSlot slot, const std::string& id, std::string* why) { return takePart(gun, slot, id, why); };
     m_loot.pack.worn = true;
@@ -164,8 +164,14 @@ void RaidGame::begin(RaidProfile& p, Pack pack, u32 seed) {
     prepare(p.difficulty);
     m_sim.reseed(seed);
     follow(true);
-    m_loot.start(seed, m_ground.lootSites());
-    for (const RaidThing& t : m_ground.things()) m_loot.place({t.item, t.count}, t.at + vec3(0, 0.3f, 0));
+    m_loot.start(seed, m_land->lootSites());
+    for (const RaidThing& t : m_land->things()) {
+        if (m_data.find(t.item)) m_loot.place({t.item, t.count}, t.at + vec3(0, 0.3f, 0));
+        else SD_WARN("raid: \"{}\" lies about, but is not an item", t.item);
+    }
+    // A pack lost on other ground: the sea has brought it here, to where you set out.
+    if (p.pack && p.ground != m_land->key()) p.pack->at = m_map.wrack(m_land->start().position, m_rules.times.wrackLine);
+    p.ground = m_land->key();
     m_loot.pack = std::move(pack);
     std::optional<LostPack> lost = p.begin(m_carried);
     m_raid = std::make_unique<Raid>(m_rules, p.difficulty, *m_tide, m_map, m_carried, p.raids, std::move(lost));
@@ -201,6 +207,10 @@ bool RaidGame::resume(const RaidProfile& p, std::string* error) {
     const Json& j = p.raid;
     if (!j.is_object() || !j.contains("raid") || !j["raid"].is_object() || !fromSave(j["raid"], "difficulty", d) || d < 0 || d >= static_cast<int>(Difficulty::Count)) {
         if (error) *error = "The saved raid can't be resumed: it is damaged";
+        return false;
+    }
+    if (p.ground != m_land->key()) {
+        if (error) *error = "The saved raid can't be resumed: it is on other ground";
         return false;
     }
     prepare(static_cast<Difficulty>(d));
@@ -313,7 +323,7 @@ int RaidGame::machinesBroken() const {
 }
 int RaidGame::casesOpened() const {
     const auto& all = m_loot.cases();
-    return static_cast<int>(std::count_if(all.begin(), all.end(), [](const Loot::Case& c) { return !c.bag && c.machine.empty() && !c.sealed; }));
+    return static_cast<int>(std::count_if(all.begin(), all.end(), [](const Loot::Case& c) { return !c.bag && c.machine.empty() && c.piece == "loot_case" && !c.sealed; }));
 }
 
 std::string RaidGame::prompt() const { return running() && m_sim.alive() && !m_sim.line().riding() ? m_raid->prompt({m_sim.motor().feet(), true, false}) : std::string(); }

@@ -8,6 +8,7 @@
 #include "RaidHud.h"
 #include "RaidProps.h"
 #include "RaidSounds.h"
+#include "SiteView.h"
 
 namespace wl {
 
@@ -16,6 +17,16 @@ struct RaidOptions {
     int shot = 0; // a staged moment for screenshots, see stage(); nothing is read or saved
     bool panel = false; // of the yard, for the way back there
     std::string guns = {}; // to try them: what RaidGame::withGuns puts with your things
+    bool flats = false; // the next raid is on the real Flats; one you are in goes on where it is
+    std::string siteShot = {}; // "cable-halls:yard, flats:giant" or "all", pictures that a site's file asks for: only what the place looks like
+    std::string picturesTo = {}; // where they go, one after the other: a folder, or the file for one; "": the first stays on the screen
+    std::optional<RaidGame::Kit> setOut = {}; // at once, with this
+    bool now = false; // no start page: on with the raid you are in, or a new one with the free kit
+    int weather = -1;   // as in the yard's Options
+    float skyAt = -1.0f;
+    std::optional<GraphicsSettings> graphics; // as in the yard's Options
+    std::string screen;
+    bool graphicsPage = false;
     std::shared_ptr<Campaign> game = nullptr; // the real game: straight into the raid it is in or goes out to, and home after it
 };
 
@@ -30,18 +41,23 @@ public:
     Tuning* tuning() override { return nullptr; } // the difficulty is on it, so it is not for changing and saving
 
 public:
-    // For the self-test of the whole game (LoopTest.h).
+    // For the self-tests from outside (LoopTest.h, FlatsTest.h).
     RaidGame& game() { return *m_game; }
     Campaign* campaign() { return m_campaign.get(); }
     bool playing() const { return m_page == Page::Play; }
     bool paused() const { return m_page == Page::Pause; }
     bool reporting() const { return m_page == Page::End; }
+    const std::optional<RaidResult>& result() const { return m_result; }
+    bool starting() const { return m_page == Page::Start; }
+    bool searching() const { return m_screen.visible(); } // the pack is open, or a case
+    bool rideThere(size_t exit) const { return m_props.rideThere(exit); } // a car or boat to be seen
 
 private:
-    enum class Page { Start, Play, Pause, Ending, End }; // Ending: a moment to see it before the last page
+    enum class Page { Start, Arrive, Play, Pause, Ending, End }; // Arrive: the ground is still coming in. Ending: a moment to see it before the last page
 
     // What the yard's scene asks
     Sim& makeSim(u32 seed) override;
+    SkyClock skyClock() const override;
     void opened() override;
     bool restarts() const override { return false; } // what happens in a raid has happened
     bool testKeys() const override { return !real(); }
@@ -60,6 +76,7 @@ private:
     enum class Which { Found, Own, All }; // All: but not the free kit
     std::vector<RaidEndInfo::Thing> summed(const Json& things, Which which); // one for each item, with what it is worth in town
     void goPlay();
+    void arrive(); // the same, once the ground is there
     void begin();   // the real game's raid
     void setOut(RaidGame::Kit kit);
     void started(); // after either
@@ -73,10 +90,25 @@ private:
     void takeEvents();
     float angleTo(const vec3& p) const; // radians clockwise from straight ahead
     void stage();                       // --raid-shot
+    void stageTracks();                 // 40 and up: footprints and tyre tracks (MarkShots.cpp)
+    void viewMarks() override;
+    void showPicture();                 // --site-shot: the next of them
+    void takePictures();
     void selftestStep() override;       // --selftest
 
+    // The ground (RaidLand.h)
+    bool elsewhere() const; // the next raid is on other ground than this
+    void change(std::optional<RaidGame::Kit> setOut); // to that ground
+    std::string where(const vec3& p) const;
+
+    RaidOptions m_how;
+    LandRef m_land;
+    std::unique_ptr<SiteView> m_sites; // none on the grey ground
+    std::vector<FlatsLand::Picture> m_pictures; // --site-shot
+    size_t m_picture = 0;
+    int m_pictureFrame = 0;
+    const SiteFile::Shot* m_siteShot = nullptr; // the one of them you see
     int m_raidShot;
-    std::string m_guns;
     bool m_showAll = false; // screenshots: as if the key for all ways out were held
     LootData m_data;
     RaidRules m_rules;
@@ -92,6 +124,7 @@ private:
     Page m_page = Page::Start;
     bool m_skip = false, m_hurt = false;
     std::string m_saveError, m_error; // m_error: said once, on the start page
+    float m_arriving = 0.0f; // s
     float m_sinceSave = 0.0f, m_ending = 0.0f;
     std::optional<RaidResult> m_result;
     RaidReport m_report; // the real game's

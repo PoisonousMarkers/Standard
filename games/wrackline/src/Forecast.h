@@ -2,7 +2,7 @@
 // What the Radio room in High Staithe knows of the next raid before you go: how long it is, when the water is
 // lowest, when each way out opens and closes, and when the sea is back at each site. The same rules and the same
 // tide as the raid itself, so it is never wrong.
-#include "RaidGround.h"
+#include "RaidLand.h"
 
 namespace wl {
 
@@ -22,12 +22,12 @@ struct Forecast {
     };
     std::vector<Site> sites;
 };
-Forecast forecast(const RaidRules& rules, Difficulty d);
+Forecast forecast(const RaidLand& land, const RaidRules& rules, Difficulty d);
 
 // Where heavy machines go, for the Radio room's level 2: "Outfall: Bulwark".
 struct HeavyPatrol {
     std::string machine, site;
 };
-std::vector<HeavyPatrol> heavyPatrols();
+std::vector<HeavyPatrol> heavyPatrols(const RaidLand& land);
 
 } // namespace wl

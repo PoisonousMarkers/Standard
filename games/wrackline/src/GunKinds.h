@@ -1,6 +1,6 @@
 #pragma once
-// What a gun is held, reloaded, heard and seen like. Three guns have a model and sounds of their own; each of the
-// others borrows from the nearest of them until it has its own.
+// What a gun is held, reloaded, heard and seen like. Every gun has a model of its own (tools/guns); what else
+// it has no file for, its sounds above all, it borrows from the nearest of the first three.
 #include "Tuning.h"
 
 namespace wl {

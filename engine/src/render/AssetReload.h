@@ -11,10 +11,12 @@ namespace sd {
 class Renderer;
 class Texture;
 struct Model;
+struct ModelEdit;
 
 struct RendererHotReload {
     static void watchTexture(Renderer& renderer, const std::string& assetPath, bool srgb, const Ref<Texture>& texture);
-    static void watchModel(Renderer& renderer, const std::string& assetPath, const Ref<Model>& model);
+    // `key`: what the renderer's cache calls it.
+    static void watchModel(Renderer& renderer, const std::string& assetPath, const ModelEdit& edit, const std::string& key, const Ref<Model>& model);
 };
 
 } // namespace sd

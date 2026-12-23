@@ -17,6 +17,8 @@ the player are the Stage 03 models (`--pass-02` brings the three robots and the 
    two sheets of metal its rail gun shoots through, and a platform of 3 m to drop onto its roof from.
 7. **Model show**: all six robots, the player and the three guns standing still, with their names. The Locker has its
    fight in 8; the Gantry has its in a raid, and `--gantry N` shows it.
+   The robots' surfaces (seams, bolts, marks, wear, silt) are baked onto the plain models by `tools/robot_surface.py`:
+    `robot_surface.py plain/locker.glb assets/models/stage-03/locker.glb`, then again with `--check`; its header says the rest.
 8. **Locker ground**: a lane 12 m wide and 34 m long with the Locker at its far end, solid cover of 1.2 and 2.5 m
    along it, and a way round on both sides to the core on its back.
 
@@ -162,9 +164,10 @@ key 2 the second. `wrackline --raid --guns gaff,donkey:3` puts a Gaff and a leve
 - **Levels** I to IV belong to one single gun and are in `gun_levels.json`. Order: the gun's numbers in `weapons.json`,
   every level up to its own, its parts, the limits in `gun_mods.json`. They are raised at the upgrade table, the last
   page of `--home`, which is bought first. A raised gun can't be sold or used up, and the free kit's can't be raised.
-- **Models**: only the first three guns have one. The others borrow the nearest, made longer (`GunKinds.h`), with its
-  sounds and reload. Put `assets/models/stage-03/<item id>.glb` there and it is used; it needs the bones `grip`, `support`,
-  `muzzle`, `magazine` and `slide` or `bolt`, as the first three have. For a sound of its own add `MuzzleFlash:<number>`
+- **Models**: all twelve are drawn by `tools/guns/guns_c.py`, the source of the approved weapon sheet, and made into
+  `assets/models/stage-03/<item id>.glb` by `tools/guns/export_guns.py` (it needs `pip install bpy`). A gun without a file
+  borrows the nearest one's model (`GunKinds.h`). A file needs the bones `grip`, `support`, `muzzle`, `magazine`, `slide` or
+  `bolt`, and `handle` where the free hand cocks it. What the hands do on each is in `Arms.cpp`. For a sound of its own add `MuzzleFlash:<number>`
   to `sounds.json`; the number is the gun's place in `WeaponId`. The nine have no gun parts.
 
 ## Changing the numbers while you play
@@ -227,8 +230,8 @@ how loud and how far. `"RobotNotice:2"` is a notice by robot kind 2 only; `"Robo
 of its own. An event with no recording gets a sound made from noise and sine waves, so nothing new is ever silent.
 
 Everything was made with ElevenLabs. `tools/audio_list.json` holds the prompt, the takes that were kept and the level of
-each one; `tools/import_audio.py` turns the takes into the files, and writes `sounds.json` too, so change the list and not
-the catalogue. The recordings that wait are for the Gantry, three guns that do not exist yet, and floors of silt or metal
+each one, or the layers it is built from; `tools/import_audio.py` turns the takes into the files, and writes `sounds.json` too, so change the list and not
+the catalogue. The recordings that wait are for the Gantry, nine guns that do not exist yet (`MuzzleFlash:3` to `:11`), and floors of silt or metal
 (`Sounds::setSurface`). The winch and the slide along a line run from `Soundscape`, because they stop when the pull or the ride does. The theme plays on the start page and on the walk out, the band after a good return, and nothing
 in between. The numbers nobody has decided yet stand together at the top of `RaidSounds.cpp`.
 
@@ -239,14 +242,27 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--game --selftest` | plays the game with real keys: menu, new game, town, three raids, stop and go on (`LoopTest`) |
 | `--seed N` | of a new game: its stock, contracts and raids |
 | `--raid` | a raid on the grey ground instead of the yard; with `--selftest`, its own self-test |
+| `--flats` | a raid on the real Long Flats, see below |
+| `--set-out` | with `--raid` or `--flats`: past the start page, on with the raid you are in or a new one with the free kit |
+| `--site-shot SITE:NAME` | a picture that a site's file asks for, such as `cable-halls:yard`; a wrong name lists them all |
+| `--screenshot FILE` | ends after 40 frames and saves the last one |
 | `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena, 5 Bulwark, 6 models, 7 Locker |
+| `--beside DEG` | with `--shot`: the player seen from this many degrees round them, 0 from behind |
 | `--gadgets` | the decoy bell, fog pot, limpet charge and line gun, cables and crates to break, and the rules for what machines hear |
-| `--shot N` | a staged moment for screenshots, 1 to 29 (25 a hit on the vest, 26 the settings, 27 to 30 the line gun), or 0 for the menu (with `--frames`, `--capture`) |
+| `--shot N` | a staged moment for screenshots, 1 to 35 (26 a hit on the vest, 27 the settings, 28 to 35 the line gun), or 0 for the menu (with `--frames`, `--capture`) |
+| `--raid-shot N` | a staged moment of a raid, 1 to 31, or 40 to 42 for marks and tracks; `--shot 40` to `46` are those of the yard |
+| `--weather N [--sky-at S]` | this weather for a picture: 0 overcast, 1 clear haze, 2 drizzle, 3 squall, 4 sea mist; S from 0 to 1 is how far the raid has got |
+| `--quality Q [--scale N] [--focus-blur]` | low, medium, high or ultra for this start, whatever is in the settings, with the picture's size from 0.5 to 1 |
+| `--screen NAME` | a screen effect held for a picture: hit, low, down, under, wet or blast |
+| `--graphics-page` | opens the graphics page, with `--shot 0`, another `--shot`, or `--raid-shot 9` |
+| `--fx <folder> [--part N]` | the effects, one by one, as pictures |
+| `--bench-graphics [file]` | what a frame costs here; `--bench-frames N`, `--bench-short` |
 | `--locker N` | a picture of the Locker's fight, 1 to 9, played by the real rules and then held (with `--steps`, `--frames`, `--capture`) |
 | `--gantry N` | the same of the Gantry's fight, 1 to 10: its round, the ring, the beam, the missiles, kneeling (5), the wreck (6, 7), its far missiles, under it, the ring from inside |
 | `--size W H` | window size |
 | `--mods ID,ID` | start with these gun mods fitted (ids in `gun_mods.json`) |
 | `--bench [--swap ID]` | start at the gun bench with its screen open, and put that part on |
+| `--fit 26 --mods <gun> [--wears BPV]` | the player with any gun, held in a pose; the list of poses, and what `--wears` puts on, are in `FitScene.h` |
 | `--fit 59 --swap ID [--steps N]` | the player changing that part in the hands, held after N sixtieths of a second (of 240) |
 | `--panel` | start with the slider panel open |
 | `--reel <folder> [--old] [--side]` | plays the same 21 second run every time and saves every picture of it, sixty for each second of the game; `tools/reel.sh <folder>` makes videos of it with version 3's movement and the new one side by side |
@@ -340,12 +356,27 @@ climb.
   tests of the rules.
 - `RaidSave`: the profile and the checkpoint, in one file.
 - `RaidScene`, `RaidHud`, `RaidProps`: devices, pages, and the sea and ways out as you see them. `--raid-shot N`
-  (1 to 29) shows a staged moment, 13 to 19 the seven sites from above, 26 to 29 wrecks.
+  (1 to 31) shows a staged moment, 13 to 19 the seven sites from above, 26 to 29 wrecks, 30 and 31 a hall without sky;
+  40 to 42 marks and tracks.
 - `RaidGround`: the boxes, both navmeshes, the machines' posts, the places for cases (`raid_...` in `loot.json`) and
   what lies about. `RaidSea`: `RealTide`, the tide of `Tide.h` stretched over a raid's own phases.
 
 A saved raid leaves out what lasts for moments: bullets and rockets in the air, gadgets at work, smoke, loose pieces
 of wrecks, and a line gun's hook that flies, pulls or is wound in. Lines that hang are in it, and so are you if you hang from one.
+
+## A raid on the real Flats
+
+`wrackline --flats` is the same raid on 900 x 900 m, dressed from `assets/sites/*.json` and `assets/models/env`
+([ENVIRONMENTS.md](ENVIRONMENTS.md) says what is in them). A site that is missing is left out, and what is wrong in a file is
+in the log. The first start builds the navmeshes, which takes some seconds; they are then kept in `flats/` beside the
+saves until a file changes. A saved raid goes on where it is, whichever ground you ask for.
+
+- `RaidLand`: what the game asks of either ground. `greyLand()` is the strip.
+- `SiteFile`: reads and checks a file. `FlatsLand`: the ground, what is solid, the ways, the machines, the loot, the exits.
+- `SiteView`: the models, a part at a time, and the nearest 14 lamps.
+- The words on a site's loot ("filters", "optics") are looked up under `labels` in `loot.json`; one that is not there
+  counts as anything.
+- `--site-shot "cable-halls:hall a" --screenshot out.png` takes a picture without devices, at the shot's minute.
 
 ## What you own, and what you take along (`--storage`)
 
@@ -431,13 +462,14 @@ goes and what is missing. Try numbers with it before you play them: `--seeds N`,
 - `Campaign`, `Forecast`: the whole game without a screen, see [The game](#the-game). `SaveVersion`: each file keeps a version of its own.
 - `YardScene`: devices in, picture and sound out, with `PlayerModel`, `Effects`, `Sounds`, `Soundscape`, `Hud` and `Menu`.
 - `Props`: the small models of `assets/models/props`: loot (`item_<id>`), the supply case, gadgets, bandages. Without one a box
-  stands in. Meshes called `col_...` in a file are never drawn; what is solid is in the code. `loot_cabinet`, `loot_crate`
-  and `loot_drawer` wait there for the real sites, and `shot_shell` and `shot_rocket` for `Effects` and `RocketView`.
+  stands in. Meshes called `col_...` in a file are never drawn; what is solid is in the code. `shot_rocket` and
+  `shot_missile` fly in `RocketView`, `gear_holster` (`tools/guns/export_holster.py`) sits on the hip.
+- `ThreatFx`: the paint of rings, beams and what else warns you; `tools/warn_ring.py` and `tools/beam_mouth.py` make its pictures.
 - `SettingsPage`: the settings and `settings.json`. Any scene opens it over its own page with
   `m_settings.open(*this, m_tuning)` (the yard and a raid: `openSettings()`); `add(sign, name, fill)` before that gives it
   one more part.
-- `Sounds`: one sound for every event of `Sim`. `Soundscape`: what goes on sounding (machines, shells coming down, breath
-  and heart, the flats, the radio, music). `SoundBank`: the recordings and which event gets which. `Radio`: one voice at a time.
+- `Sounds`: one sound for every event of `Sim`. `Soundscape`: what goes on sounding (machines, the machines talking, shells coming down, the
+  heart, the flats, the radio, music). `SoundBank`: the recordings and which event gets which. `Radio`: one voice at a time.
 - `RaidSounds`: the raid on top of that: the air of each site, the horns, the ways out, what High Staithe says and the
   company's loudspeakers. `TownSounds`: the rooms of High Staithe. `UiSounds`: every button. `PackCues`: loot in the hands.
 

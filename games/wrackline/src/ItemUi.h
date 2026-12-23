@@ -117,6 +117,7 @@ struct ItemPlate {
 
 private:
     Picture* m_picture = nullptr;
+    float m_size = 0.0f;
 };
 
 // One line that always fits its node: smaller when it has to be, then cut short with dots. It can show less than its

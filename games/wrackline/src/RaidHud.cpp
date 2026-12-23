@@ -392,10 +392,12 @@ void controls(UiNode& parent, bool tests) {
 } // namespace
 
 struct RaidPages::Impl {
+    std::string about;
     UiContext* ui = nullptr;
     UiPanel* page = nullptr;
     UiButton* first = nullptr;
     RaidPageActions actions;
+    UiNode* bar = nullptr; // of arrive()
     bool open = false;
     std::function<void()> back; // Esc or B; none: they do nothing
 
@@ -403,6 +405,7 @@ struct RaidPages::Impl {
     UiPanel& begin(const std::string& title, const std::string& line, const std::string& error, float width, Behind behind = Behind::Game) {
         page->clearChildren();
         first = nullptr;
+        bar = nullptr;
         back = {};
         const bool sunk = behind == Behind::Sunk;
         if (behind != Behind::Game) {
@@ -414,7 +417,7 @@ struct RaidPages::Impl {
         }
         // Beside the picture's own subject, where there is room for both.
         const bool beside = (behind == Behind::Ferry || sunk) && ui->size().x > width + 520.0f;
-        page->setAlign(beside ? UiAlign::End : UiAlign::Center).setPadding(beside ? UiEdges(0.0f, 0.0f, 60.0f, 0.0f) : UiEdges(0.0f));
+        page->setAlign(beside ? UiAlign::End : UiAlign::Center).setJustify(UiJustify::Center).setPadding(beside ? UiEdges(0.0f, 0.0f, 60.0f, 0.0f) : UiEdges(0.0f));
         UiPanel& panel = page->add<UiPanel>();
         panel.setWidth(px(width)).setPadding(UiEdges(30.0f)).setGap(20.0f);
         panelLook(panel);
@@ -455,8 +458,9 @@ struct RaidPages::Impl {
     }
 };
 
-void RaidPages::build(Scene& scene, RaidPageActions actions) {
+void RaidPages::build(Scene& scene, RaidPageActions actions, const std::string& about) {
     m = std::make_shared<Impl>();
+    m->about = about;
     m->ui = &scene.ui();
     m->actions = std::move(actions);
     Impl* self = m.get();
@@ -480,7 +484,7 @@ void RaidPages::build(Scene& scene, RaidPageActions actions) {
 
 void RaidPages::start(const RaidStartInfo& info, bool keepFocus) {
     Impl* self = m.get();
-    UiPanel& panel = m->begin("WRACKLINE", "A raid on a grey test ground: get in at low water, find things, and get out before the sea is back.", info.error, 1460.0f, Impl::Behind::Flats);
+    UiPanel& panel = m->begin("WRACKLINE", "A raid on " + m->about + ": get in at low water, find things, and get out before the sea is back.", info.error, 1460.0f, Impl::Behind::Flats);
     auto [left, right] = Impl::columns(panel, 1.25f, 1.0f);
     UiButton* focus = nullptr;
     if (info.goOn > 0) {
@@ -524,7 +528,36 @@ void RaidPages::start(const RaidStartInfo& info, bool keepFocus) {
     m->show(*focus);
 }
 
-void RaidPages::pause(const std::string& error) {
+void RaidPages::arrive(const std::string& tide) {
+    UiPanel& page = *m->page;
+    page.clearChildren();
+    m->first = nullptr;
+    m->back = {};
+    backdrop(page, "scenes/flats.jpg", {0.62f, 0.5f});
+    page.add<Mist>().high = 0.62f;
+    shade(page, 0.75f);
+    page.setAlign(UiAlign::Start).setJustify(UiJustify::End).setPadding(UiEdges(90.0f, 0.0f, 0.0f, 84.0f)); // down where it is dark
+    UiNode& words = page.add<UiNode>();
+    words.setGap(12.0f).setWidth(px(760.0f));
+    std::string name = m->about;
+    if (!name.empty()) name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+    wl::title(words, name, 72.0f, kCream);
+    label(words, tide + ". The water is off the ground. Get out before the sea is back.", 24.0f, kCream).setWidth(fill());
+    UiNode& groove = words.add<UiNode>();
+    groove.setWidth(px(460.0f)).setHeight(px(5.0f));
+    groove.style.normal.background = {vec3(kSoft), 0.25f};
+    m->bar = &groove.add<UiNode>();
+    m->bar->setWidth(percent(0)).setHeight(px(5.0f));
+    m->bar->style.normal.background = kPlayer;
+    m->ui->setFocus(nullptr);
+    if (!m->open) page.show(UiTransition::Fade, 0.12f);
+    m->open = true;
+}
+void RaidPages::arriving(float share) {
+    if (m->bar) m->bar->setWidth(percent(100.0f * math::saturate(share)));
+}
+
+void RaidPages::pause(const std::string& error, bool graphics) {
     Impl* self = m.get();
     UiPanel& panel = m->begin("Paused", error.empty() ? "The clock and the sea stand still. The raid is saved." : "The clock and the sea stand still.", error, 1220.0f);
     m->back = m->actions.resume;
@@ -532,10 +565,21 @@ void RaidPages::pause(const std::string& error) {
     UiButton& on = button(*left, "Go on", "", "play", true);
     on.onClick([self] { self->actions.resume(); });
     button(*left, m->actions.real ? "Save and go to the main menu" : "Save and go to the start page", "", "menu").onClick([self] { self->actions.toStart(); });
+    UiNode *keys = &right->add<UiNode>(), *settings = &right->add<UiNode>();
+    keys->setGap(10.0f);
+    controls(*keys, !m->actions.real);
+    settings->setGap(8.0f).setVisible(false);
+    UiButton& turn = button(*left, "Graphics", "", "settings");
+    turn.onClick([self, keys, settings] {
+        const bool there = !settings->visible();
+        if (there) self->ui->setFocus(&graphicsPage(*settings, self->actions.graphics));
+        settings->setVisible(there);
+        keys->setVisible(!there);
+    });
     button(*left, "Save and quit", "", "quit").onClick([self] { self->actions.saveAndQuit(); });
     if (m->actions.settings) button(*left, "Settings", "", "settings").onClick([self] { self->actions.settings(); });
-    controls(*right, !m->actions.real);
     m->show(on);
+    if (graphics) turn.click();
 }
 
 namespace {

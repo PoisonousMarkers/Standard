@@ -94,6 +94,22 @@ TEST_CASE("glTF: .gltf with external buffer/image and node hierarchy") {
     CHECK(o.z == doctest::Approx(0.0f).epsilon(1e-5));
 }
 
+TEST_CASE("glTF: pictures in files of their own can be left to the caller, embedded ones are always decoded") {
+    auto model = gltf::parseFile(kData + "/twoparts.gltf", gltf::Images::Shared);
+    REQUIRE(model);
+    REQUIRE(model->images.size() == 1);
+    CHECK(model->parts[0].albedoImage == 0);
+    CHECK(model->images[0].pixels.empty());
+    REQUIRE(model->imageFiles.size() == 1);
+    CHECK(model->imageFiles[0].ends_with("checker.png"));
+    CHECK(std::ifstream(model->imageFiles[0], std::ios::binary).good());
+
+    auto cube = gltf::parseFile(kData + "/cube.glb", gltf::Images::Shared);
+    REQUIRE(cube);
+    CHECK(cube->images[0].width == 4);
+    CHECK((cube->imageFiles.empty() || cube->imageFiles[0].empty()));
+}
+
 TEST_CASE("glTF: in-memory bytes and invalid input") {
     std::ifstream file(kData + "/cube.glb", std::ios::binary);
     std::vector<u8> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());

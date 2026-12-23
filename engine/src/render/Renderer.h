@@ -44,6 +44,7 @@ class AssetWatcher;
 class RenderPipeline;
 class AsyncLoader;
 struct ModelData;
+struct ModelEdit;
 struct Terrain;
 class TerrainRenderer;
 class FluidRenderer;
@@ -51,6 +52,11 @@ class RayTracer;
 class Dlss;
 struct RtInstance;
 struct RtFrame;
+
+// Who is in the shadow maps for a mesh that casts shadows. Where many meshes stand still together, one plain mesh of the
+// same shape can stand in for them there: they are Proxied, it is a Proxy, and nobody sees it. (Ray tracing leaves
+// proxies out and traces the shadows of what they stand for.)
+enum class ShadowMaps : u8 { Self, Proxied, Proxy };
 
 // Metal/roughness PBR material (glTF 2.0 model). Colours are sRGB.
 // Alpha < 1 draws the mesh as transparent (sorted, no depth write).
@@ -67,6 +73,7 @@ struct Material {
     float normalScale = 1.0f;       // strength of the normal map
     float occlusionStrength = 1.0f; // strength of the baked AO map
     bool castShadows = true;
+    ShadowMaps shadowMaps = ShadowMaps::Self;
 
     TextureRef normalMap = {};           // optional; tangent-space, OpenGL (+Y) convention (linear)
     TextureRef metallicRoughness = {};   // optional; glTF packing: G = roughness, B = metallic (linear)
@@ -214,6 +221,38 @@ struct Environment {
     float skyHaze = 1.0f;                    // aerosols: 0 crisp blue .. 4 hazy, bright horizon
     vec3 groundColor{0.25f, 0.22f, 0.2f};    // sRGB albedo below the horizon
 
+    // Clouds: one drifting layer on the sky, also in reflections (needs `sky`). cloudCover 0: none,
+    // the sky is exactly the atmosphere above. Towards the horizon the layer ends in the fog's colour.
+    float cloudCover = 0.0f;                 // 0 none .. 0.5 broken .. 1 closed
+    float cloudDensity = 0.6f;               // 0 a thin bright veil .. 1 heavy, dark underneath
+    float cloudScale = 700.0f;               // metres across the big clumps
+    vec3 cloudColor{0.62f, 0.65f, 0.68f};    // sRGB; the underside where it is thin
+    vec2 cloudWind{5.0f, 2.0f};              // m/s over the ground, along x and z
+    vec2 cloudOffset{0.0f};                  // metres it has drifted besides: for games that move it by their own clock
+    float cloudHorizon = 14.0f;              // how low the haze at the horizon stays: 4 half the sky .. 30 a thin band
+    float cloudShadows = 0.0f;               // share of the sunlight that thick cloud keeps from the ground
+
+    // Wet weather, on every mesh and terrain, on top of what each Material has itself. Rough things
+    // (concrete, sand, cloth) get darker, smooth ones only glossier. Meshes that move hold no puddles.
+    float wetness = 0.0f;                    // 0 dry .. 1 soaked
+    float puddles = 0.0f;                    // 0 none .. 1: how much of the level ground stands in water
+    float puddleScale = 0.3f;                // puddles per metre
+    float rain = 0.0f;                       // 0 .. 1: rings on puddles and on water volumes (the drops are the game's)
+    // What a falling sea has left wet: everything below a world height.
+    float wetLine = 0.0f;                    // m
+    float wetLineSoft = 0.4f;                // m to either side, ragged
+    float wetLineStrength = 0.0f;            // wetness below it; 0 = off
+    float wetLinePuddles = 0.0f;             // puddles below it
+
+    // Rooms the sky does not reach: ambient light, probe reflections and rain stay out of them.
+    struct DarkRoom {
+        AABB box;
+        float dark = 1.0f;                   // 0 as outside .. 1 no light but the lamps
+    };
+    static constexpr int kMaxDarkRooms = 6;
+    std::array<DarkRoom, kMaxDarkRooms> darkRooms{};
+    int darkRoomCount = 0;
+
     // Reflection probe (also needs RenderSettings::reflectionProbe). The scene is captured
     // around probePosition, or around the camera when probeFollowsCamera is set. For a room,
     // set the box to its walls: reflections then line up with the room (parallax correction).
@@ -246,6 +285,8 @@ enum class ParticleBlend : u8 {
 enum class ParticleRenderMode : u8 {
     Billboard, // square facing the camera, rotated by the particle's rotation
     Stretched, // long along the particle's velocity (sparks, rain)
+    Upright,   // standing on end and turning to the camera only sideways (splashes)
+    Level,     // lying flat, turned by the particle's rotation (rings on water)
 };
 
 // One particle as the GPU draws it (shaders/particle.vert.hlsl).
@@ -253,7 +294,7 @@ struct ParticleInstance {
     vec4 positionSize;     // world-space centre, size in metres
     vec4 color;            // linear rgb (HDR), alpha
     vec4 velocityRotation; // world velocity (m/s), rotation (radians)
-    vec4 frame;            // x = flipbook frame, yzw unused
+    vec4 frame;            // x = flipbook frame, y = the one it fades into, z = how far (0..1), w = 1: flipped left to right
 };
 static_assert(sizeof(ParticleInstance) == 64);
 
@@ -267,8 +308,23 @@ struct ParticleDrawParams {
     int flipbookRows = 1;
     float softness = 0.25f;  // depth fade distance in metres (soft particles); 0 = hard
     float lit = 0.0f;        // 0 unlit .. 1 lit by ambient, sun and point lights
+    vec2 pivot{0.0f};        // the point of the quad that sits on the particle, -1..1 from its middle
+    bool blendFrames = false; // use the instances' second frame, and never sample a neighbouring frame
+    float roundness = 0.0f;  // lit: 0 flat, 1 shaded like a ball by the sun and the sky
     AABB bounds{};           // world bounds, for sorting between emitters
 };
+
+// A mark on a surface (bullet hole, footprint, tyre track): a flat box that holds the surface; what
+// lies in it takes the picture (render/RendererDecals.cpp, shaders/decal.*.hlsl). The box may
+// stand off the surface or hang over an edge: nothing shows there.
+struct DecalInstance {
+    vec4 centerStrength;  // world middle; strength at the start (v0): 0 nothing, 1 as in the atlas
+    vec4 acrossHalfWidth; // unit axis along u; half width in metres
+    vec4 alongHalfLength; // unit axis along v, square to the other; the surface's normal is cross(across, along)
+    vec4 uv{0.0f, 0.0f, 1.0f, 1.0f}; // in the atlas: u0, v0 (at the start), u1, v1. v may run on past 1: it repeats
+    vec4 shape{0.05f, 0.0f, 0.0f, 1.0f}; // half depth in metres; metres that the start and the end run along per metre across; strength at the end
+};
+static_assert(sizeof(DecalInstance) == 80);
 
 struct RenderStats {
     u32 drawCalls = 0;
@@ -279,10 +335,12 @@ struct RenderStats {
     u32 lights = 0;         // drawn (at most Renderer::kMaxPointLights)
     u32 droppedLights = 0;  // submitted but left out this frame (least important first)
     u32 shadowedLights = 0;
-    u32 shadowDraws = 0;
+    u32 shadowDraws = 0;    // into shadow maps, of the sun and of lamps
+    u32 sunShadowDraws = 0; // those of them for the sun
     u32 probeDraws = 0;
     u32 particles = 0;        // particle instances drawn
     u32 particleDraws = 0;    // one per emitter
+    u32 decals = 0;           // decal boxes drawn
     u32 localProbes = 0;      // baked reflection probes in use this frame
     u32 probeInstances = 0;   // meshes lit by one of them
     bool lightVolume = false; // a baked light probe volume is in use
@@ -373,7 +431,8 @@ public:
     const TextureRef& whiteTexture() const { return m_white; }
     // Load a glTF 2.0 model (.glb / .gltf, e.g. exported from Blender) from the assets folder.
     // PBR materials (base colour, metallic-roughness, normal, occlusion, emissive) come along.
-    // Cached by path; nullptr on failure.
+    // Cached by path; nullptr on failure. Pictures in files of their own go through loadTexture(),
+    // so models that share them share the texture.
     Ref<Model> loadModel(const std::string& assetPath);
     // Asynchronous loads: return at once, read and decode on a JobSystem worker and
     // upload to the GPU on the main thread within the asyncLoader() budget. Until then
@@ -383,6 +442,10 @@ public:
     // that is still loading finishes it on the spot. Without a JobSystem
     // (asyncLoader().setJobSystem, done by the Application) they load synchronously.
     Ref<Model> loadModelAsync(const std::string& assetPath);
+    // The same with a change to what was read before it goes to the GPU (ModelEdit, render/Model.h), such as merging
+    // parts. Each edit of a file is a model of its own in the cache.
+    Ref<Model> loadModel(const std::string& assetPath, const ModelEdit& edit);
+    Ref<Model> loadModelAsync(const std::string& assetPath, const ModelEdit& edit);
     TextureRef loadTextureAsync(const std::string& assetPath, bool srgb = true);
     // Budget, stats and the per-frame upload step (the Application calls update()).
     AsyncLoader& asyncLoader() { return *m_async; }
@@ -452,6 +515,11 @@ public:
     // Draw one emitter's particles (one instanced draw, after the transparent meshes,
     // blended, depth-tested without depth writes). The data is copied.
     void drawParticles(std::span<const ParticleInstance> particles, const ParticleDrawParams& params);
+    // Marks on the opaque surfaces, one instanced draw per call, under liquids, glass and particles.
+    // They multiply the lit picture, so they need no lighting. `atlas` is not a colour texture: red
+    // is the factor (0.5 changes nothing, 0 is black, 1 twice as bright), green and blue the slope of the dent
+    // across and along (0.5 flat); `relief` is how much its walls catch of the sun. The data is copied.
+    void drawDecals(std::span<const DecalInstance> decals, const TextureRef& atlas, float relief = 0.0f);
     // The camera of the frame being recorded (beginFrame).
     const Camera& camera() const { return m_camera; }
     // Whether world-space bounds touch the view frustum of the frame being recorded.
@@ -533,7 +601,7 @@ private:
     friend class TerrainRenderer;    // render/TerrainRenderer.cpp
     friend class FluidRenderer;      // render/FluidRenderer.cpp
     // GPU part of loadModel: meshes and textures of `data` into `model` (which has no parts yet).
-    void buildModel(const std::string& assetPath, ModelData& data, Model& model);
+    void buildModel(const std::string& assetPath, ModelData& data, Model& model, bool async);
     struct InstanceData {
         mat4 model;
         mat4 normalMatrix;
@@ -542,7 +610,7 @@ private:
         vec4 surface;   // metallic, roughness, normalScale, occlusionStrength
         vec4 flags;     // x = has normal map, y = has metal/rough map, z = has AO map, w = has emissive map
         vec4 variation; // anti-tiling, macro variation, detail scale, detail strength
-        vec4 wet;       // wetness, puddles, puddle scale, 1 = the mesh moves (Material::paintMoves)
+        vec4 wet;       // wetness, puddles, puddle scale (below 0: the mesh moves), 1 = the mesh moves (until RendererBake.cpp fills it)
         vec4 paint;     // paint loss, flakes per metre, seed, grid on the bare surface
         vec4 under;     // linear colour under the paint, its roughness
         vec4 seam;      // linear glow along the flake edges * intensity, unused
@@ -563,6 +631,7 @@ private:
         u32 firstJoint = kNotSkinned; // index into m_joints of this draw's first skin matrix
         float ior = 0.0f;             // > 0: glass
         float tintDistance = 0.0f;
+        ShadowMaps shadowMaps = ShadowMaps::Self;
     };
 
     struct Batch {
@@ -575,6 +644,7 @@ private:
         u32 firstJoint = kNotSkinned; // skinned batches hold exactly one instance
         bool paint = false;           // an instance has lost paint (the paint mask pass draws it)
         bool moves = false;           // an instance carries its brush strokes along (so does that pass)
+        ShadowMaps shadowMaps = ShadowMaps::Self;
     };
 
     // The static and the skinned variant of one mesh pipeline (same state, other vertex shader).
@@ -594,6 +664,9 @@ private:
         int light = -1;   // index into m_lights
         vec3 position{0.0f};
         float range = 1.0f;
+        u32 id = 0;       // PointLight::id
+        vec3 direction{0.0f, -1.0f, 0.0f};
+        float angle = 0.0f; // of a spot light, degrees; 0: all around
     };
 
     void createPipelines();
@@ -622,9 +695,9 @@ private:
     void updateFrameConstants();
 
     // Passes (RendererPasses.cpp)
-    void passShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
-    void setupCascades(const std::vector<Batch>& opaque);
-    void passSunShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
+    void passShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& casters, const std::vector<InstanceData>& instances);
+    void setupCascades(const std::vector<Batch>& casters);
+    void passSunShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& casters);
     void ensureCascades();
     bool skyVisible() const {
         return m_env.sky && m_env.sun && glm::length(m_env.sunDirection) > 1e-5f &&
@@ -638,6 +711,12 @@ private:
     // timing splits it in two.
     void passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque, const std::vector<Batch>& transparent, int part = 0);
     void drawParticleBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd);
+    // Marks on surfaces (RendererDecals.cpp).
+    void createDecalPipeline();
+    void releaseDecals();
+    void uploadDecals(SDL_GPUCommandBuffer* cmd);
+    void drawDecalBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd);
+    void passDecals(SDL_GPUCommandBuffer* cmd); // on the traced scene
     void passProbe(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
     // Baked lighting (RendererBake.cpp).
     void renderProbeFace(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque, SDL_GPUTexture* cube,
@@ -706,6 +785,7 @@ private:
     SDL_GPUGraphicsPipeline* m_uiPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_particleAddPipeline = nullptr;  // additive
     SDL_GPUGraphicsPipeline* m_particleOverPipeline = nullptr; // alpha / premultiplied
+    SDL_GPUGraphicsPipeline* m_decalPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_ssaoPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_ssaoBlurPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_fogPipeline = nullptr;
@@ -741,6 +821,7 @@ private:
     SDL_GPUSampler* m_pointClamp = nullptr;   // depth, exact texel reads
     SDL_GPUSampler* m_trilinearClamp = nullptr; // blends mips (reflection probe roughness)
     TextureRef m_white;
+    TextureRef m_lensDirt; // made when a scene first asks for it
     TextureRef m_flatNormal;
     std::unordered_map<std::string, std::weak_ptr<Texture>> m_textureCache;
     std::unordered_map<std::string, std::weak_ptr<Model>> m_modelCache;
@@ -847,6 +928,17 @@ private:
     std::vector<PointLight> m_lights;
     std::vector<u32> m_keptLightIds; // keepImportantLights: the ids kept last frame (sorted)
     std::vector<ShadowSlot> m_shadowSlots;
+    struct DecalBatch {
+        TextureRef atlas;
+        float relief = 0.0f;
+        u32 first = 0, count = 0;
+    };
+    std::vector<DecalInstance> m_decals;
+    std::vector<DecalBatch> m_decalBatches;
+    SDL_GPUBuffer* m_decalBuffer = nullptr;
+    SDL_GPUTransferBuffer* m_decalUpload = nullptr;
+    u32 m_decalCapacity = 0, m_decalUploadCapacity = 0;
+    std::array<u64, kMaxShadowedLights> m_shadowDrawn{}; // what each slot's maps were drawn from; 0: nothing
     struct ParticleBatch {
         ParticleDrawParams params;
         u32 first = 0;

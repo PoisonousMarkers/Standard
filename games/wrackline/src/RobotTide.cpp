@@ -111,7 +111,7 @@ void Robot::nextStop(RobotContext& c) {
 
 void Robot::startWithTide(RobotContext& c) {
     if (m_gantry) m_gantry->startWithTide(*this, c); // it does the opposite
-    Navigation* nav = m_kind == RobotKind::Bulwark && c.wideNav ? c.wideNav : c.nav;
+    Navigation* nav = c.navFor(m_kind);
     if (!c.tide || !nav || m_dead || !retreats()) return;
     std::vector<vec3> others;
     for (const RobotContext::Taken& t : c.taken)

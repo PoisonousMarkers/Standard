@@ -91,30 +91,10 @@ void yardLook(Scene& scene) {
     scene.camera.nearPlane = 0.1f; // keeps close faces apart further off; the camera stays 0.2 m from walls
     scene.camera.farPlane = 400.0f;
     Environment& e = scene.environment;
-    e.sky = e.sun = e.sunShadows = true;
-    e.sunDirection = glm::normalize(vec3(-0.45f, -0.72f, -0.38f));
-    e.sunColor = vec3(1.0f, 0.93f, 0.82f);
-    e.sunIntensity = 2.6f;
-    e.ambient = vec3(0.52f, 0.58f, 0.66f);
-    e.skyHaze = 2.2f;
-    e.fog = true;
-    e.fogColor = vec3(0.62f, 0.66f, 0.70f);
-    e.fogStart = 40.0f;
-    e.fogEnd = 420.0f;
-    e.fogNoise = 0.0f;
-    e.sunVolumetric = 0.2f;
-    e.shadowDistance = 70.0f;
+    applySky(skyLook({}), e);
     // One capture of the yard is enough: following the camera would redraw it as you run.
     e.probeFollowsCamera = false;
     e.probePosition = vec3(-14.0f, 6.0f, 9.0f);
-    PostProcess& p = e.post;
-    p.tonemapper = Tonemapper::AgX;
-    p.exposure = 1.05f;
-    p.bloomIntensity = 0.08f;
-    // Nothing that softens the picture or hides a target.
-    p.vignette = 0.0f;
-    p.filmGrain = 0.0f;
-    p.chromaticAberration = 0.0f;
 }
 
 void yardArt(Renderer& r, Art& art, bool pass02) {
@@ -129,12 +109,13 @@ void yardArt(Renderer& r, Art& art, bool pass02) {
 }
 
 void YardScene::onEnter() {
-    if ((m_options.shot >= 17 && m_options.shot <= 22) || m_options.shot >= 27) m_options.gadgets = true; // staged moments of theirs
+    if ((m_options.shot >= 17 && m_options.shot <= 22) || (m_options.shot >= 28 && m_options.shot <= 35)) m_options.gadgets = true; // staged moments of theirs
     app().setDebugOverlayVisible(false); // F3 brings the engine stats back
     Renderer& r = app().renderer();
     yardLook(*this);
     loadTuning(m_tuning);
     if (!m_options.selftest) loadSettings(app(), m_tuning);
+    loadGraphics();
     yardArt(r, m_art, m_options.pass02);
     if (m_options.gadgets) m_art.puff = puffTexture(r);
 
@@ -147,12 +128,19 @@ void YardScene::onEnter() {
     m_player.build(world(), m_art);
     m_parts.build(world(), m_art, m_player);
     m_effects.build(world(), m_art);
+    m_effects.marks().build(world(), r);
+    m_weather.build(*this, m_art);
+    m_weather.hold(m_options.weather, m_options.skyAt);
+    m_screenFx.build(*this);
+    if (!m_options.screen.empty() && !m_screenFx.hold(m_options.screen)) SD_WARN("--screen: there is no '{}'", m_options.screen);
+    useGraphics();
     if (m_options.gadgets) {
         m_gadgetView.build(world(), physics(), m_art);
         m_lineView.build(world(), m_art);
     }
     m_rocketView.build(world(), m_art);
     m_gantryView.build(world(), m_art);
+    m_signs.build(r);
     m_sounds.build();
     if (std::string error; m_soundscape.load(assets::path("audio"), &error)) m_sounds.use(m_soundscape.bank());
     else SD_WARN("no recorded sounds: {}", error);
@@ -176,6 +164,10 @@ void YardScene::opened() {
     else if (m_options.selftest) play(Area::Range);
     else if (m_options.area >= 0) play(static_cast<Area>(std::min(m_options.area, static_cast<int>(Area::Count) - 1)));
     else openMenu(true);
+    if (m_options.graphicsPage) {
+        openMenu(m_options.shot <= 0);
+        (m_options.shot <= 0 ? m_mainMenu : m_pauseMenu).showGraphics(true);
+    }
     if (m_options.bench) {
         play(Area::Range);
         m_sim->motor().teleport(Sim::kBench + vec3(0, 0, 1.0f));
@@ -186,6 +178,7 @@ void YardScene::opened() {
 }
 
 void YardScene::onExit() {
+    if (m_showGpu) app().renderer().setGpuTiming(false);
     m_soundscape.stop(app().audio());
     for (const WatchId id : m_watches) app().assetWatcher().unwatch(id);
     app().setTimeScale(1.0f);
@@ -223,12 +216,13 @@ void YardScene::buildMenus() {
         if (std::string error; !m_campaign->startNew(&error)) return m_mainMenu.showError(error);
         enterGame("A new game. Pack what you own, or go out with the free kit: it is always there.");
     };
-    a.raid = [this] { app().setScene(std::make_unique<RaidScene>(RaidOptions{})); };
+    a.raid = [this] { app().setScene(std::make_unique<RaidScene>(RaidOptions{.graphics = m_options.graphics})); };
     a.home = [this] {
-        const Options back{.gadgets = m_options.gadgets, .panel = m_options.panel};
-        app().setScene(std::make_unique<HomeScene>(Options{}, HomeOptions{.on = true, .back = [back] { return std::make_unique<YardScene>(back); }}));
+        const Options back{.gadgets = m_options.gadgets, .panel = m_options.panel, .graphics = m_options.graphics};
+        app().setScene(std::make_unique<HomeScene>(Options{.graphics = m_options.graphics}, HomeOptions{.on = true, .back = [back] { return std::make_unique<YardScene>(back); }}));
     };
     a.settings = [this] { openSettings(); };
+    a.graphics = graphicsActions();
     a.panel = m_options.panel;
     a.gadgets = m_options.gadgets;
     useUiSounds(*this, m_tuning.controls.volume); // for every page of the yard and the raid
@@ -241,8 +235,8 @@ void YardScene::buildMenus() {
 
 // Where the game is: in a raid, or in High Staithe.
 void YardScene::enterGame(const std::string& notice) {
-    if (m_campaign->out()) app().setScene(std::make_unique<RaidScene>(RaidOptions{.panel = m_options.panel, .game = m_campaign}));
-    else app().setScene(std::make_unique<HomeScene>(Options{.gadgets = true, .panel = m_options.panel}, HomeOptions{.on = true, .game = m_campaign, .notice = notice}));
+    if (m_campaign->out()) app().setScene(std::make_unique<RaidScene>(RaidOptions{.panel = m_options.panel, .graphics = m_options.graphics, .game = m_campaign}));
+    else app().setScene(std::make_unique<HomeScene>(Options{.gadgets = true, .panel = m_options.panel, .graphics = m_options.graphics}, HomeOptions{.on = true, .game = m_campaign, .notice = notice}));
 }
 
 // --- Gun mods -------------------------------------------------------------------------------
@@ -312,13 +306,64 @@ void YardScene::openSettings() {
                                       .keep = !m_options.selftest && m_options.shot < 0});
 }
 
+// Pictures, self-tests and anything with counted frames show the defaults, never the player's own.
+void YardScene::loadGraphics() {
+    m_graphics = m_ownGraphics = {};
+    if (!m_options.selftest && m_options.shot < 0 && app().config().maxFrames <= 0) {
+        std::string problem;
+        const std::string path = settingsPath(app());
+        m_graphics = m_ownGraphics = readGraphics(path.empty() ? std::string() : readFile(path), &problem);
+        if (!problem.empty()) SD_WARN("settings.json, graphics: {}. The defaults are used for that.", problem);
+    }
+    if (m_options.graphics) m_graphics = *m_options.graphics;
+}
+
+void YardScene::useGraphics() {
+    applyGraphics(m_graphics, app().renderer());
+    m_effects.setDetail(m_graphics.effects);
+    m_weather.setDetail(m_graphics.effects, m_graphics.weather);
+    m_screenFx.setGraphics(m_graphics);
+}
+
+void YardScene::setGraphics(const GraphicsSettings& g) {
+    m_graphics = g;
+    useGraphics();
+}
+
+GraphicsActions YardScene::graphicsActions() {
+    GraphicsActions a;
+    a.now = [this] { return m_graphics; };
+    a.set = [this](const GraphicsSettings& g) {
+        setGraphics(g);
+        m_options.graphics.reset(); // chosen here: from now on it is the player's own
+        m_ownGraphics = g;
+        saveGraphics();
+    };
+    a.support = [this] { return GraphicsSupport{app().renderer().dlssSupported(), app().renderer().rayTracingSupported()}; };
+    return a;
+}
+
+void YardScene::saveGraphics() {
+    if (m_options.selftest || m_options.shot >= 0) return;
+    const std::string path = settingsPath(app());
+    if (path.empty()) return;
+    Json out = Json::parse(readFile(path), nullptr, false, true); // the other settings are in there too (SettingsPage.h)
+    if (!out.is_object()) out = Json::object();
+    out["Graphics"] = writeGraphics(m_ownGraphics);
+    const std::string text = out.dump(2) + "\n";
+    if (!SDL_SaveFile(path.c_str(), text.data(), text.size())) SD_WARN("settings not saved: {}", SDL_GetError());
+}
+
 // --- Menus ----------------------------------------------------------------------------------
 
 void YardScene::clearShow() {
     m_effects.clear();
+    m_weather.clear();
+    m_screenFx.clear();
     m_gadgetView.clear();
     m_rocketView.clear();
     m_gantryView.clear();
+    m_signs.clear();
     m_shown.clear();
     m_marks.clear();
     m_soundscape.arrive(app().audio());
@@ -467,7 +512,7 @@ void YardScene::gather() {
 void YardScene::fixedUpdate(float dt) {
     gather();
     if (menuOpen()) return;
-    if ((m_options.shot >= 17 && m_options.shot <= 22) || m_options.shot == 25 || m_options.shot >= 27) stageStep();
+    if ((m_options.shot >= 17 && m_options.shot <= 22) || m_options.shot == 26 || (m_options.shot >= 28 && m_options.shot <= 35)) stageStep();
     if (m_options.selftest) selftestStep();
     m_sim->step(m_input, dt);
     stepped();
@@ -510,7 +555,11 @@ void YardScene::update(float dt) {
         else if (!menuOpen()) openBench();
     }
     if (restarts() && in.pressed(SDL_SCANCODE_F5) && !m_mainMenu.visible()) play(m_sim->area());
-    if (testKeys() && in.pressed(SDL_SCANCODE_F2)) m_showInfo = !m_showInfo;
+    if (testKeys() && in.pressed(SDL_SCANCODE_F2)) { // nothing, frames a second, and the graphics card's time too (measuring it costs a little)
+        m_showGpu = m_showInfo && !m_showGpu;
+        m_showInfo = m_showGpu || !m_showInfo;
+        app().renderer().setGpuTiming(m_showGpu);
+    }
     if (testKeys() && in.pressed(SDL_SCANCODE_F4)) {
         m_tuning.motion.fluid = !m_tuning.motion.fluid;
         m_notice = m_tuning.motion.fluid ? "New movement (F4 switches)" : "Movement as in version 3 (F4 switches)";
@@ -571,22 +620,29 @@ void YardScene::draw(float alpha, float dt) {
     camera.position = c.eye;
     camera.rotation = c.rotation();
     camera.fovY = math::radians(c.fov);
+    if (m_options.beside) { // level with the chest, a little way off
+        const float a = m_sim->yaw() + math::radians(*m_options.beside);
+        const vec3 at = motor.feet() + vec3(0, 1.25f, 0);
+        camera.position = at - 2.6f * yawForward(a) + vec3(0, 0.25f, 0);
+        camera.fovY = math::radians(45.0f);
+        camera.lookAt(at);
+    }
 
     PlayerPose p = playerPose(*m_sim, alpha);
-    if (m_sim->stimming()) { // the bandage's pose, until it has its own
-        p.gunLowered = true;
-        p.bandage = m_sim->stimProgress();
-    }
+    dress(p);
     p.cameraDistance = glm::length(c.eye - c.pivot);
     p.fadeDistance = m_tuning.camera.fadeDistance;
     m_player.pose(p, dt);
     m_parts.pose(m_player, m_sim->loadout(), m_sim->partChange().id());
+    m_effects.marks().feet(*m_sim, m_player.steps(), skyClock().water);
 
     const vec3 muzzle = GunParts::muzzle(m_player, m_sim->loadout(), m_sim->guns().current());
     m_effects.update(dt); // before the new ones, so a flash is drawn at full strength at least once
     m_sounds.setIndoors(m_soundscape.indoors());
+    m_effects.on(*m_sim);
     for (const FxEvent& e : m_shown) {
         m_effects.play(e, muzzle);
+        m_screenFx.play(e, camera.position);
         m_sounds.play(app().audio(), e, camera.position);
         if (e.type == Fx::MuzzleFlash || e.type == Fx::RobotMuzzle) m_soundscape.radio().shots();
         if (e.type == Fx::PlayerHit) {
@@ -601,11 +657,12 @@ void YardScene::draw(float alpha, float dt) {
         m_sounds.mark(app().audio(), static_cast<int>(mark));
     }
     m_marks.clear();
+    m_effects.follow(*m_sim, skyClock().water, dt);
     m_effects.drawBullets(m_sim->bullets(), alpha, muzzle);
     m_effects.drawThreats(m_sim->railLines(), m_sim->shells());
     if (m_options.gadgets) {
         m_gadgetView.update(*m_sim, alpha, dt);
-        m_lineView.update(*m_sim, alpha);
+        m_lineView.update(*m_sim, m_player, alpha, dt);
     }
     m_rocketView.draw(m_sim->rockets(), alpha);
     m_gantryView.draw(*m_sim, dt);
@@ -735,6 +792,11 @@ void YardScene::updateHud(float dt) {
         std::snprintf(line, sizeof(line), "%s  %.1f m/s", motor.sprinting() ? "Sprinting" : motor.state() == MoveState::Ground && motor.crouched() ? "Crouched" : moveStateName(motor.state()),
                       static_cast<double>(motor.horizontalSpeed()));
         s.line = line;
+        if (const GpuFrameTiming& gpu = app().renderer().gpuFrameTiming(); m_showGpu && gpu.frame != 0) {
+            m_gpuMs = m_gpuMs > 0.0f ? math::damp(m_gpuMs, gpu.gpuMs, 4.0f, dt) : gpu.gpuMs;
+            std::snprintf(line, sizeof(line), "Graphics card %.1f ms  ", static_cast<double>(m_gpuMs));
+            s.line = line + s.line;
+        }
     }
     s.notice = std::exchange(m_notice, std::string());
     m_hud.update(s, dt);
@@ -743,10 +805,26 @@ void YardScene::updateHud(float dt) {
 void YardScene::render(Renderer& renderer, float alpha) {
     const float dt = menuOpen() ? 0.0f : math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f);
     draw(alpha, dt);
+    if (m_options.shot >= 40 && m_options.shot < 99) viewMarks(); // 99: a site's own picture, see RaidScene
+    m_weather.update(*this, skyClock(), dt);
+    {
+        ScreenState s;
+        s.playing = !menuOpen();
+        s.health = math::saturate(m_sim->health() / std::max(m_tuning.health.health, 1.0f));
+        s.alive = m_sim->alive();
+        s.underWater = std::max(m_sim->waterAt(camera.position) - camera.position.y, 0.0f);
+        s.aim = m_sim->guns().aimBlend();
+        s.aimDistance = glm::length(m_sim->aim().point - camera.position);
+        m_screenFx.update(*this, s, dt);
+    }
     m_soundscape.update(app().audio(), *m_sim, soundPlace(), math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f));
     if (!menuOpen() && !m_bench.visible()) updateHud(dt);
     Scene::render(renderer, alpha);
+    m_signs.update(*m_sim, world(), camera, alpha, dt);
     drawRobotModels(world(), renderer, alpha);
+    m_signs.draw(renderer, world(), alpha);
+    m_effects.marks().draw(renderer, alpha);
+    m_weather.draw(renderer);
     if (m_options.gadgets) m_gadgetView.drawFog(renderer);
 }
 
@@ -780,13 +858,19 @@ void YardScene::stage() {
         {{20.0f, 0, -19.2f}, west + 0.1f, 0.0f, 0, false, false, {0, 0}, false}, // 22 a cable to cut
         {{-30, 0, -66}, west, 0.0f, 0, false, true, {0, 0}, false},             // 23 the Locker down its lane, woken by a shot
         {{-56.4f, 0, -37.6f}, 0.25f, -0.1f, 0, false, false, {0, 0}, false},     // 24 the gun bench
-        {{-20, 0, 9}, east, -0.1f, 0, false, false, {0, 0}, false},             // 25 a hit that the vest takes, and stims
-        {{-54, 0, 17}, east, -0.05f, 0, false, false, {0, 0}, false},           // 26 the settings, over the main menu
-        {{-23.4f, 0, -37.8f}, east, -0.10f, 0, false, false, {0, 0}, false},     // 27 the line gun pulls at a plate of the still Drover
-        {{-23.4f, 0, -37.8f}, east, -0.10f, 0, false, false, {0, 0}, false},     // 28 aiming it at the next one
-        {{-10.4f, 3, 29}, west, -0.05f, 0, false, false, {0, 0}, false},        // 29 sliding down a line (give it 100 frames)
-        {{-10.4f, 3, 29}, west, -0.05f, 0, false, false, {0, 0}, false},        // 30 the same, hand over hand
+        {{47.0f, 0, 19}, east, 0.55f, 0, false, false, {0, 0}, false},          // 25 in the tank, looking up from under the water
+        {{-20, 0, 9}, east, -0.1f, 0, false, false, {0, 0}, false},             // 26 a hit that the vest takes, and stims
+        {{-54, 0, 17}, east, -0.05f, 0, false, false, {0, 0}, false},           // 27 the settings, over the main menu
+        {{-23.4f, 0, -37.8f}, east, -0.10f, 0, false, false, {0, 0}, false},     // 28 the line gun pulls at a plate of the still Drover
+        {{-23.4f, 0, -37.8f}, east, -0.10f, 0, false, false, {0, 0}, false},     // 29 aiming it at the next one
+        {{-10.4f, 3, 29}, west, -0.05f, 0, false, false, {0, 0}, false},        // 30 sliding down a line (give it 100 frames)
+        {{-10.4f, 3, 29}, west, -0.05f, 0, false, false, {0, 0}, false},        // 31 the same, hand over hand
+        {{-23.4f, 0, -37.8f}, east, -0.10f, 0, false, false, {0, 0}, false},     // 32 the line gun from the back into the hands, a plate off, and away again (240 frames)
+        {{-35.0f, 0, -7.4f}, west, -0.05f, 0, false, false, {0, 0}, false},      // 33 the Drover in the pen trips over the line (240 frames)
+        {{-10.4f, 3, 29}, west, -0.05f, 0, false, false, {0, 0}, false},        // 34 all the way down a line (240 frames)
+        {{-10.4f, 3, 29}, west, -0.05f, 0, false, false, {0, 0}, false},        // 35 the same, hand over hand (600 frames)
     };
+    if (m_options.shot >= 40) return stageMarks();
     const Stage& s = stages[std::clamp(m_options.shot, 1, static_cast<int>(std::size(stages))) - 1];
     play(m_sim->yard().areaAt(s.at));
     m_sim->motor().teleport(s.at);
@@ -799,7 +883,7 @@ void YardScene::stage() {
     m_input.aim = s.aim;
     m_input.fireHeld = m_input.firePressed = s.fire;
     m_input.selectWeapon = s.weapon;
-    if (m_options.shot == 26) openMenu(true), openSettings();
+    if (m_options.shot == 27) openMenu(true), openSettings();
 }
 
 // These moments go on: one step at a time, so they are the same on a slow machine.
@@ -819,7 +903,7 @@ void YardScene::stageStep() {
                 if (r->kind() == RobotKind::Dummy) r->hold(-0.6f, 0.1f, false); // its nose stays towards you
         }
         g.held = t > 2 && t < 12;
-    } else if (m_options.shot == 25 && t % 30 == 0) { // over and over, so that any picture has it
+    } else if (m_options.shot == 26 && t % 30 == 0) { // over and over, so that any picture has it
         Sim::Supplies has = m_sim->supplies();
         has.guns.guns.fill(true);
         has.guns.rounds.fill(120);
@@ -827,37 +911,48 @@ void YardScene::stageStep() {
         has.vest = has.vestMost = 50.0f;
         m_sim->supply(has);
         m_sim->context().hurtPlayer(18.0f, m_sim->motor().feet() + vec3(-1, 1, 5));
-    } else if (m_options.shot == 27 || m_options.shot == 28) {
+    } else if (m_options.shot == 28 || m_options.shot == 29) {
         if (t == 0) {
             m_tuning.lineGun.winchTime = 60.0f; // it still pulls however long the picture takes
             for (const auto& r : m_sim->robots())
                 if (r->kind() == RobotKind::Dummy) r->hold(0.0f, 0.1f, false);
         }
-        if (t == 5) aimLineAtPlate();
-        m_sim->lineInput.held = t > 5 && (t < 12 || m_options.shot == 28);
-    } else if (m_options.shot >= 29) { // over the gap between the blocks, and there it stays
+        if (t == 5) aimLineAt(LineOn::Plate);
+        m_sim->lineInput.held = t > 5 && (t < 12 || m_options.shot == 29);
+    } else if (m_options.shot == 32) {
+        if (t == 0)
+            for (const auto& r : m_sim->robots())
+                if (r->kind() == RobotKind::Dummy) r->hold(0.0f, 0.1f, false);
+        if (t == 40) aimLineAt(LineOn::Plate);
+        m_sim->lineInput.held = t > 20 && t < 65;
+    } else if (m_options.shot == 33) {
+        if (t < 60) m_input.fireHeld = m_input.firePressed = false;
+        if (t >= 40 && t < 100 && m_sim->line().aiming()) m_lineOnIt = aimLineAt(LineOn::Wheel);
+        m_sim->lineInput.held = t > 10 && !(t > 60 && m_lineOnIt) && t < 100;
+    } else if (m_options.shot >= 30) { // over the gap between the blocks, and there it stays
         LineGunTuning& tune = m_tuning.lineGun;
-        if (t == 0 && m_options.shot == 30) tune.slidesFrom = 90.0f;
+        if (t == 0 && m_options.shot % 2 == 1) tune.slidesFrom = 90.0f;
         if (t < 5) {
             const vec3 d = glm::normalize(vec3(-17.0f, 2.7f, 29.0f) - m_sim->camera(1.0f).eye);
             m_sim->setLook(std::atan2(-d.x, -d.z), std::asin(d.y));
         }
         m_sim->lineInput.held = t > 5 && t < 10;
-        m_sim->gadgetInput.usePressed = !m_sim->line().riding() && !m_sim->line().lines().empty();
-        if (const auto* ride = m_sim->line().riding(); ride && ride->at > 0.45f * m_sim->line().lines().front().length()) tune.handOverHand = tune.slideSpeed = 0.0f;
+        m_lineOnIt |= m_options.shot >= 34 && m_sim->line().riding();
+        m_sim->gadgetInput.usePressed = !m_lineOnIt && !m_sim->line().riding() && !m_sim->line().lines().empty();
+        if (const auto* ride = m_sim->line().riding(); m_options.shot < 32 && ride && ride->at > 0.45f * m_sim->line().lines().front().length()) tune.handOverHand = tune.slideSpeed = 0.0f;
     } else if (m_options.shot == 21 && t == 0) {
         m_sim->smoke().add(m_sim->motor().feet(), m_tuning.gadgets.fogWidth, m_tuning.gadgets.fogGrow, 60.0f);
     }
 }
 
-// Turns to a plate of the still Drover that the hook would hold on to, for the pictures and the self-test.
-bool YardScene::aimLineAtPlate() {
+// Turns to a place that is this to the hook, for the pictures and the self-test.
+bool YardScene::aimLineAt(LineOn what) {
     const float yaw = m_sim->yaw(), pitch = m_sim->pitch();
     for (float down = 0.0f; down < 0.5f; down += 0.04f)
         for (float side = 0.0f; side < 0.6f; side += 0.04f)
             for (const float to : {side, -side}) {
                 m_sim->setLook(yaw + to, -down);
-                if (m_sim->lineAim().on == LineOn::Plate) return true;
+                if (m_sim->lineAim().on == what) return true;
             }
     m_sim->setLook(yaw, pitch);
     return false;
@@ -1153,7 +1248,7 @@ void YardScene::selftestStep() {
             return static_cast<float>(count);
         };
         if (t == 0) m_before = plates();
-        if (t == 10) check(aimLineAtPlate(), "a plate is in reach of the line gun");
+        if (t == 10) check(aimLineAt(LineOn::Plate), "a plate is in reach of the line gun");
         if (t == 12) press(SDL_SCANCODE_F, true);
         if (t == 25) {
             check(line.aiming() && m_sim->stance().gunLowered, "holding F takes the line gun in hand");

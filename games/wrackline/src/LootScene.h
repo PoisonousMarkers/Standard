@@ -35,6 +35,7 @@ public:
 
 private:
     void selftestStep() override;
+    void dress(PlayerPose& p) const override;
     void newRaid(u64 seed);
     void endTrip(bool gotOut);
     void tripSelftest();

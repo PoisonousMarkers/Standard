@@ -18,8 +18,12 @@ struct Art {
     ModelRef locker, gantry;
     std::array<ModelRef, kWeaponCount> guns; // by WeaponId; none: it borrows the model of gunLike()
     std::shared_ptr<struct GunArt> gunArt;  // the same taken apart, with the parts that can go on
-    ModelRef player;
+    ModelRef player, pack;                  // the figure, and what it wears on its back
+    ModelRef smallPack, bigPack, vest50, vest75, quietBoots; // the rest it can wear, on the same skeleton
     std::shared_ptr<class Props> props;     // small things: loot, the supply case, gadgets
+    // What burns or is about to, painted white with the shape in the alpha (ThreatFx.h).
+    TextureRef warnRing, warnClose, beam, beamGround;
+    TextureRef beamMouth, beamMouthGlow; // what the Gantry's beam comes out of, and where that is alight
     void loadModels(Renderer& r, bool pass02); // Stage 03, or the set before it: Drover, Lark and Bulwark only
     static MeshData gridBox(const vec3& size);     // UVs in metres
     static MeshData tube(float topRadius, int sides); // 1 m tall, 1 m across at the bottom

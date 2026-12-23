@@ -12,6 +12,7 @@ void Sim::setTide(const TideClock& tide, bool jump) {
     m_tide = tide;
     m_water = tide.water();
     floodGround(m_water, m_nav, m_wideNav);
+    if (m_context.smallNav) m_smallNav.setFloodLevel(floodLevelFor(m_water, kPickerHull));
     if (!jump) return;
     m_context.taken.clear();
     for (const auto& r : m_robots) r->startWithTide(m_context);

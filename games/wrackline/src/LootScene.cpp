@@ -68,6 +68,16 @@ void LootScene::fixedUpdate(float dt) {
     lootEvents();
 }
 
+// What the kit shows on the figure.
+void LootScene::dress(PlayerPose& p) const {
+    const Pack& pack = m_loot->pack;
+    if (!pack.worn) return; // a trial without a kit
+    const auto& on = pack.kit.slots;
+    const std::string& bag = on[Pack::kPack].item;
+    p.pack = bag == "small_pack" ? PlayerPose::Pack::Small : bag == "pack" ? PlayerPose::Pack::Standard : bag == "big_pack" ? PlayerPose::Pack::Big : PlayerPose::Pack::None;
+    p.quietBoots = on[Pack::kBoots].item == "quiet_boots";
+}
+
 void LootScene::update(float dt) {
     read();
     Input& in = app().input();

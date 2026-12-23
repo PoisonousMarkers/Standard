@@ -52,6 +52,8 @@ struct RangeBoard {
     std::string part;          // last part hit
 };
 
+inline constexpr float kLineUp = 0.75f; // of the way the view comes in for an aimed gun, it comes in for the line gun
+
 // Not copyable or movable: robots keep pointers into it.
 class Sim {
 public:
@@ -130,6 +132,7 @@ public:
     Stance stance() const;
     float spread() const { return m_guns->spread(stance()); } // degrees
     float aimBlend(float alpha) const { return math::lerp(m_aimBefore, m_guns->aimBlend(), alpha); }
+    float lineBlend(float alpha) const { return math::lerp(m_lineUpBefore, m_lineUp, alpha); } // the same with the line gun: the view comes in most of the way
 
     // Where the dot points, and what is in the way of the gun if something is.
     struct Aim {
@@ -254,7 +257,8 @@ private:
     void stepShells(float dt);
     std::vector<Shell> m_shells;
     Rockets m_rockets;
-    Navigation m_wideNav;
+    Navigation m_wideNav, m_smallNav;
+    u32 m_steps = 0;
     std::vector<Bullet> m_bullets;
     Hearing m_hearing;
     bool m_gadgetsOn = false;
@@ -265,6 +269,7 @@ private:
     void blast(const GadgetThing& limpet);
     void struck(Robot& r, Entity shape, int part, float damage, const vec3& at, const vec3& way); // all of it on that one plate or part
     LineGun m_line;
+    float m_lineUp = 0.0f, m_lineUpBefore = 0.0f;
     bool m_lineAsked = false; // the key was down in the last step
     LineOn lineOn(const HitShape& shape) const;
     void stepLineHands(PlayerInput& in, float dt); // takes away what busy hands can't do, and moves you along a line

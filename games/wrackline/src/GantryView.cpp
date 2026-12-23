@@ -1,24 +1,15 @@
 #include "GantryView.h"
 #include "Gantry.h"
+#include "ThreatFx.h"
 
 namespace wl {
 
 namespace {
-const vec3 kThreat = color::hex(0xff2413), kHot = color::hex(0xffd9c4);
-
-// Flat and one metre in radius, seen from both sides. inside 0: a disc.
-MeshData flatRing(int sides, float inside) {
-    MeshData m;
-    for (int i = 0; i <= sides; ++i) {
-        const float a = math::kTau * static_cast<float>(i) / static_cast<float>(sides);
-        const vec3 d(std::cos(a), 0.0f, std::sin(a));
-        m.vertices.push_back({d * inside, math::kUp, {0, 0}});
-        m.vertices.push_back({d, math::kUp, {1, 0}});
-    }
-    for (u32 i = 0; i < static_cast<u32>(sides); ++i)
-        for (const u32 k : {0u, 1u, 3u, 0u, 3u, 2u, 0u, 3u, 1u, 0u, 2u, 3u}) m.indices.push_back(i * 2 + k);
-    return m;
-}
+const vec3 kSear = color::hex(0xff5a2a); // between the red and the white of it
+constexpr float kMouthRadius = 1.70f; // m, over the plate of the model
+constexpr int kRuns = 8;        // pictures of the beam that follow each other
+constexpr float kCools = 3.5f;  // s the ground goes on glowing after the beam
+constexpr float kRunRate = 48.0f; // of them a second
 
 ParticleEmitter steam() { // where it burns
     ParticleEmitter e = ParticleEmitter::preset("smoke");
@@ -36,13 +27,30 @@ ParticleEmitter steam() { // where it burns
     e.colorOverLife = ColorGradient{{0.0f, vec4(0.95f, 0.70f, 0.62f, 0.0f)}, {0.12f, vec4(0.90f, 0.72f, 0.66f, 0.30f)}, {1.0f, vec4(0.72f, 0.72f, 0.72f, 0.0f)}};
     return e;
 }
+
+ParticleEmitter spatter() { // what it throws off the ground
+    ParticleEmitter e = ParticleEmitter::preset("sparks");
+    e.autoPlay = e.prewarm = false;
+    e.burstCount = 0;
+    e.rate = 170.0f;
+    e.maxParticles = 260;
+    e.lifetime = {0.35f, 0.95f};
+    e.angle = 68.0f;
+    e.speed = {3.0f, 9.5f};
+    e.size = {0.02f, 0.045f};
+    e.intensity = 9.0f;
+    return e;
+}
 } // namespace
 
 struct GantryView::Impl {
     World* world = nullptr;
-    // Ring: its edge. Closing: shrinks from the edge to the middle while it only warns. Floor: what burns.
-    Entity ring = kNullEntity, closing = kNullEntity, floor = kNullEntity, core = kNullEntity, glow = kNullEntity, light = kNullEntity, smoke = kNullEntity;
-    float clock = 0.0f;
+    // Ring: its edge. Thick: the edge again, just inside it, when there is no time left. Scar: what glows on after the beam. Closing: shrinks from the edge to the middle while it only warns. Floor: what burns.
+    // Core, sheath and haze: the beam from the inside out.
+    Entity mouth = kNullEntity, ring = kNullEntity, thick = kNullEntity, scar = kNullEntity, closing = kNullEntity, floor = kNullEntity, core = kNullEntity, sheath = kNullEntity, haze = kNullEntity, light = kNullEntity, smoke = kNullEntity,
+           sparks = kNullEntity;
+    std::array<MeshRef, kRuns> runs;
+    float clock = 0.0f, glows = 0.0f; // glows: 1 while it burns, then down to nothing
     bool burning = false;
 
     Entity thing(const MeshRef& mesh, const Material& material) {
@@ -58,10 +66,14 @@ struct GantryView::Impl {
         if (power >= 0.0f) mr->material.emissiveIntensity = power;
     }
     void hide() {
-        for (const Entity e : {ring, closing, floor, core, glow}) show(e, false);
+        for (const Entity e : {ring, thick, closing, floor, core, sheath, haze}) show(e, false);
         world->get<PointLightComponent>(light).enabled = false;
-        if (burning) world->get<ParticleEmitter>(smoke).stop();
-        burning = false;
+        burn(false);
+    }
+    void burn(bool on) {
+        if (on == burning) return;
+        for (const Entity e : {smoke, sparks}) on ? world->get<ParticleEmitter>(e).play() : world->get<ParticleEmitter>(e).stop();
+        burning = on;
     }
 };
 
@@ -69,23 +81,26 @@ void GantryView::build(World& world, const Art& art) {
     m = std::make_shared<Impl>();
     Impl& b = *m;
     b.world = &world;
-    Material red;
-    red.color = vec4(0.0f, 0.0f, 0.0f, 1.0f);
-    red.unlit = true;
-    red.castShadows = false;
-    red.emissive = kThreat;
-    red.emissiveIntensity = 7.0f;
-    Material thin = red; // you can see the ground, and yourself, through it
-    thin.color = vec4(0.30f, 0.02f, 0.01f, 0.30f);
-    thin.emissiveIntensity = 1.0f;
-    Material hot = red;
-    hot.emissive = kHot;
     const auto mesh = [&](const MeshData& d) { return art.make ? art.make(d) : nullptr; };
-    b.ring = b.thing(mesh(flatRing(96, 0.95f)), red);
-    b.closing = b.thing(mesh(flatRing(96, 0.975f)), red);
-    b.floor = b.thing(mesh(flatRing(64, 0.0f)), thin);
+    const MeshRef flat = mesh(threatDecal());
+    for (int i = 0; i < kRuns; ++i) b.runs[static_cast<size_t>(i)] = mesh(threatSheets(1.3f, -static_cast<float>(i) / kRuns));
+    Material blades;
+    blades.albedo = art.beamMouth;
+    blades.emissiveMap = art.beamMouthGlow;
+    blades.metallic = 0.5f;
+    blades.roughness = 0.45f;
+    blades.castShadows = false;
+    b.mouth = b.thing(mesh(threatMouth(64)), blades);
+    b.ring = b.thing(flat, threatPaint(art.warnRing, kThreat, 2.6f));
+    b.thick = b.thing(flat, threatPaint(art.warnRing, kThreat, 4.0f));
+    b.scar = b.thing(flat, threatPaint(art.beamGround, kSear, 1.0f));
+    b.closing = b.thing(flat, threatPaint(art.warnClose, kThreat, 3.0f));
+    b.floor = b.thing(flat, threatPaint(art.beamGround, kThreat, 1.0f));
+    b.haze = b.thing(b.runs[0], threatPaint(art.beam, kThreat, 1.2f));
+    b.sheath = b.thing(b.runs[0], threatPaint(art.beam, kSear, 5.0f));
+    Material hot = threatPaint(nullptr, kThreatHot, 26.0f);
+    hot.color = vec4(0, 0, 0, 1);
     b.core = b.thing(art.cylinder, hot);
-    b.glow = b.thing(art.cone ? art.cone : art.cylinder, thin); // as wide as the ring at the ground
     b.light = world.create(Transform{});
     world.add<NoInterpolation>(b.light);
     PointLightComponent light;
@@ -96,27 +111,52 @@ void GantryView::build(World& world, const Art& art) {
     b.smoke = world.create(Transform{});
     world.add<NoInterpolation>(b.smoke);
     world.add<ParticleEmitter>(b.smoke, steam());
+    b.sparks = world.create(Transform{});
+    world.add<NoInterpolation>(b.sparks);
+    world.add<ParticleEmitter>(b.sparks, spatter());
 }
 
 void GantryView::clear() {
     if (!m) return;
     m->hide();
-    m->world->get<ParticleEmitter>(m->smoke).stop(true);
+    m->show(m->mouth, false);
+    m->show(m->scar, false);
+    m->glows = 0.0f;
+    for (const Entity e : {m->smoke, m->sparks}) m->world->get<ParticleEmitter>(e).stop(true);
 }
 
 void GantryView::draw(Sim& sim, float dt) {
     if (!m) return;
     Impl& b = *m;
     World& world = *b.world;
+    const GantryTuning& t = sim.tuning().gantry;
     const Gantry* g = nullptr; // there is one in a raid
     for (const auto& r : sim.robots())
-        if (r->gantry() && !r->dead() && r->gantry()->ringLit()) g = r->gantry();
-    if (!g) {
+        if (r->gantry() && !r->dead()) g = r->gantry();
+    b.show(b.mouth, g != nullptr);
+    if (g) {
+        // The mouth of its beam: barely alight, then it fills up while the ring closes. That is the thing to look at.
+        const float fills = g->stage() == Gantry::Stage::Ring ? math::saturate(g->stageTime() / std::max(t.ringWarning, 0.01f)) : 0.0f;
+        if (auto* mr = world.tryGet<MeshRenderer>(b.mouth)) {
+            mr->material.emissive = glm::mix(kThreat, kSear, g->burns() ? 1.0f : fills * fills);
+            mr->material.emissiveIntensity = g->burns() ? 16.0f : 0.9f + 9.0f * fills * fills;
+        }
+        const mat4 mount = g->mouth(world);
+        world.get<Transform>(b.mouth) = Transform{vec3(mount[3]) - vec3(mount[1]) * 0.03f, glm::normalize(glm::quat_cast(mat3(mount)) * glm::angleAxis(1.3f * fills, math::kUp)), vec3(kMouthRadius, 1.0f, kMouthRadius)};
+    }
+    if (!g || !g->burns()) { // the ground cools: from the red of the beam to dark
+        b.glows = std::max(b.glows - dt / kCools, 0.0f);
+        b.show(b.scar, b.glows > 0.0f, 3.0f * b.glows * b.glows);
+        if (auto* mr = world.tryGet<MeshRenderer>(b.scar)) {
+            mr->material.emissive = glm::mix(kThreat, kSear, b.glows);
+            mr->material.color.a = 0.9f * std::sqrt(b.glows);
+        }
+    }
+    if (!g || !g->ringLit()) {
         b.hide();
         return;
     }
     b.clock += dt;
-    const GantryTuning& t = sim.tuning().gantry;
     const float radius = 0.5f * t.ring, left = g->burns() ? 0.0f : 1.0f - math::saturate(g->stageTime() / std::max(t.ringWarning, 0.01f));
     // It lies on the slope, not in it.
     RobotContext& c = sim.context();
@@ -126,34 +166,47 @@ void GantryView::draw(Sim& sim, float dt) {
     const quat lies = at.y > c.water() + 0.01f && slope.y > 0.8f ? glm::rotation(math::kUp, slope) : quat(1, 0, 0, 0);
     const auto flat = [&](Entity e, float up, float across) { world.get<Transform>(e) = Transform{at + vec3(0, up, 0), lies, vec3(across, 1.0f, across)}; };
     const float beat = 0.5f + 0.5f * std::sin(b.clock * (g->burns() ? 40.0f : 14.0f));
+    // The last half second: thicker and brighter, and no longer beating. Now is the time to be out of it.
+    const float now = g->burns() ? 1.0f : math::saturate(1.0f - left * t.ringWarning / 0.5f);
     flat(b.ring, 0.05f, radius);
-    b.show(b.ring, true, g->burns() ? 14.0f : 7.0f + 4.0f * beat);
+    b.show(b.ring, true, g->burns() ? 3.6f : math::lerp(2.4f + 1.4f * beat, 5.5f, now));
+    flat(b.thick, 0.052f, radius * (1.0f - 0.030f * now));
+    b.show(b.thick, now > 0.0f, 5.5f * now);
     flat(b.closing, 0.055f, std::max(radius * left, 0.02f));
-    b.show(b.closing, left > 0.0f, 12.0f);
+    b.show(b.closing, left > 0.0f, 3.2f + 2.5f * now);
     flat(b.floor, 0.045f, radius);
-    b.show(b.floor, true, g->burns() ? 2.2f + 0.5f * beat : 0.5f + 1.0f * (1.0f - left));
+    b.show(b.floor, true, g->burns() ? 5.0f + 1.5f * beat : 0.4f + 0.8f * (1.0f - left));
+    if (auto* mr = world.tryGet<MeshRenderer>(b.floor)) {
+        mr->material.emissive = g->burns() ? kSear : kThreat;
+        mr->material.color.a = g->burns() ? 0.95f : 0.25f + 0.35f * (1.0f - left);
+    }
 
     const bool burns = g->burns();
-    b.show(b.core, burns, 24.0f + 6.0f * beat);
-    b.show(b.glow, burns, 1.5f + 0.4f * beat);
+    // Two beats that never meet: it boils, and doesn't tick.
+    const float boil = 0.5f + 0.27f * std::sin(b.clock * 47.0f) + 0.23f * std::sin(b.clock * 29.3f + 1.3f);
+    b.show(b.core, burns, 20.0f + 14.0f * boil);
+    b.show(b.sheath, burns, 5.0f + 4.0f * boil);
+    b.show(b.haze, burns, 1.5f + 0.8f * boil);
     PointLightComponent& light = world.get<PointLightComponent>(b.light);
     light.enabled = true;
-    light.intensity = burns ? 60.0f + 15.0f * beat : 6.0f + 10.0f * (1.0f - left);
+    light.intensity = burns ? 50.0f + 40.0f * boil : 6.0f + 10.0f * (1.0f - left);
     world.get<Transform>(b.light).position = at + vec3(0, 1.0f, 0);
-    if (!burns) {
-        if (b.burning) world.get<ParticleEmitter>(b.smoke).stop();
-        b.burning = false;
-        return;
-    }
-    // From the muzzle to the ring, or to what stops it: a hot core, and a cone as wide as what it burns.
+    b.burn(burns);
+    if (!burns) return;
+    // From the muzzle to the ring, or to what stops it: a white-hot thread in a sheath that runs down it, and haze.
     const vec3 from = g->muzzle(world), to = g->beamEnd(), way = to - from;
-    const float length = std::max(glm::length(way), 0.1f), whole = std::max(glm::length(at - from), 0.1f), wide = 2.0f * radius * math::saturate(length / whole);
+    const float length = std::max(glm::length(way), 0.1f);
     const quat along = glm::rotation(math::kUp, -way / length);
-    world.get<Transform>(b.core) = Transform{0.5f * (from + to), along, vec3(0.45f + 0.10f * beat, length, 0.45f + 0.10f * beat)};
-    world.get<Transform>(b.glow) = Transform{0.5f * (from + to), along, vec3(wide, length, wide)};
-    world.get<Transform>(b.smoke).position = to + vec3(0, 0.1f, 0);
-    if (!b.burning) world.get<ParticleEmitter>(b.smoke).play();
-    b.burning = true;
+    const auto down = [&](Entity e, float wide, float turn) { world.get<Transform>(e) = Transform{0.5f * (from + to), along * glm::angleAxis(turn, math::kUp), vec3(wide, length, wide)}; };
+    const int run = static_cast<int>(b.clock * kRunRate) % kRuns;
+    if (auto* mr = world.tryGet<MeshRenderer>(b.sheath)) mr->mesh = b.runs[static_cast<size_t>(run)];
+    if (auto* mr = world.tryGet<MeshRenderer>(b.haze)) mr->mesh = b.runs[static_cast<size_t>(kRuns - 1 - run)];
+    down(b.core, 0.27f + 0.12f * boil, 0.0f);
+    down(b.sheath, 1.75f + 0.35f * boil, b.clock * 2.1f);
+    down(b.haze, 1.25f * radius, -b.clock * 0.7f);
+    b.glows = 1.0f;
+    world.get<Transform>(b.scar) = Transform{to + vec3(0, 0.04f, 0), lies, vec3(0.62f * radius, 1.0f, 0.62f * radius)};
+    for (const Entity e : {b.smoke, b.sparks}) world.get<Transform>(e).position = to + vec3(0, 0.1f, 0);
 }
 
 } // namespace wl

@@ -25,9 +25,10 @@ void Props::load(Renderer& r) {
     m_props.clear();
     // All of these carry the same small picture of the palette, so it goes to the graphics card once.
     std::vector<std::pair<Image, TextureRef>> pictures;
-    const auto texture = [&](const ModelData& data, int image) -> TextureRef {
+    const auto texture = [&](const ModelData& data, int image, bool colour = true) -> TextureRef {
         if (image < 0 || static_cast<size_t>(image) >= data.images.size()) return nullptr;
         const Image& own = data.images[static_cast<size_t>(image)];
+        if (!colour) return r.createTexture(own, false);
         for (const auto& [seen, t] : pictures)
             if (seen.width == own.width && seen.height == own.height && seen.pixels == own.pixels) return t;
         pictures.emplace_back(own, r.createTexture(own));
@@ -42,10 +43,16 @@ void Props::load(Renderer& r) {
         const auto data = gltf::parseFile(file.string());
         if (!data) continue; // it has said why
         Prop prop;
+        std::map<int, TextureRef> surfaces;
         for (const ModelData::Part& p : data->parts) {
             if (solidOnly(p.name)) continue;
             Material m = p.material;
             m.albedo = texture(*data, p.albedoImage);
+            if (p.metallicRoughnessImage >= 0) { // the few that carry one (the line gun) have the shade of their corners in it too
+                m.metallicRoughness = surfaces.try_emplace(p.metallicRoughnessImage).first->second;
+                if (!m.metallicRoughness) m.metallicRoughness = surfaces[p.metallicRoughnessImage] = texture(*data, p.metallicRoughnessImage, false);
+                if (p.occlusionImage == p.metallicRoughnessImage) m.occlusion = m.metallicRoughness;
+            }
             include(prop.bounds, p.mesh.bounds(), p.transform, prop.parts.empty());
             prop.parts.push_back({p.name, r.createMesh(p.mesh), m, p.transform});
         }

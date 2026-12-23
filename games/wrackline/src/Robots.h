@@ -72,6 +72,11 @@ struct RobotContext {
     PhysicsWorld* physics = nullptr;
     Navigation* nav = nullptr;
     Navigation* wideNav = nullptr; // for the Bulwark, which needs 3 m
+    Navigation* smallNav = nullptr; // for the Picker, on ground that has one
+    Navigation* navFor(RobotKind k) const {
+        Navigation* own = k == RobotKind::Bulwark ? wideNav : k == RobotKind::Picker ? smallNav : nullptr;
+        return own ? own : nav;
+    }
     const Art* art = nullptr;
     const Tuning* tuning = nullptr;
     PlayerView player;      // now
@@ -162,6 +167,11 @@ public:
     bool finished() const { return m_finished; } // fallen apart: can be removed or brought back
     float finishedFor() const { return m_finishedTime; }
     bool warning() const { return m_warn > 0.0f; }
+    // For the drawing (RobotSigns.h).
+    bool threatens() const { return !m_dead && (m_warn > 0.0f || m_ramWarn > 0.0f || m_ramming || m_rush == Rush::Ram); } // an attack is on its way
+    bool rams() const { return m_ramming || m_rush == Rush::Ram; }
+    float deadFor() const { return m_deadTime; }
+    Entity lamp() const { return m_eye; }
     bool diving() const { return m_pass == Pass::Dive; }
     bool climbing() const { return m_pass == Pass::Climb; }
     // The red line of a rail gun that is charging; false when there is none.

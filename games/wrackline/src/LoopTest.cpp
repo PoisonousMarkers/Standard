@@ -131,8 +131,9 @@ void LoopTest::script() {
         RaidGame& g = raid()->game();
         g.loot().pack.bag.add(g.loot().data(), "copper_cable", 3); // as if found on the way
         g.loot().pack.bag.add(g.loot().data(), "scupper", 1);
-        g.sim().motor().teleport(g.map().exits.front().at + vec3(4.0f, 0.05f, 0.0f));
-        g.sim().setLook(0.5f * math::kPi, 0.0f);
+        const ExitPlace& gate = g.map().exits.front();
+        g.sim().motor().teleport(gate.at - yawForward(gate.yaw) * 4.0f + vec3(0.0f, 0.05f, 0.0f)); // on the land's side of it
+        g.sim().setLook(gate.yaw, 0.0f);
         press(SDL_SCANCODE_W, true);
     }, reporting, [this] {
         press(SDL_SCANCODE_W, false);

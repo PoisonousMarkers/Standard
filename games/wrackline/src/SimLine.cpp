@@ -32,6 +32,8 @@ LineAim Sim::lineAim() const {
 
 // Before the body moves: what the hands can't do now, and where a line has you.
 void Sim::stepLineHands(PlayerInput& in, float dt) {
+    m_lineUpBefore = m_lineUp;
+    m_lineUp = math::clamp(m_lineUp + (m_line.busy() ? dt : -dt) * kLineUp / 0.24f, 0.0f, kLineUp);
     if (!m_gadgetsOn) return;
     if (m_line.busy()) {
         lineInput.cancel |= in.reloadPressed || in.selectWeapon >= 0 || in.cycleWeapon != 0;

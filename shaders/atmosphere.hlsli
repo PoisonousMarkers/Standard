@@ -2,6 +2,7 @@
 // Used by the sky pass and by ray tracing (rt_sky.comp.hlsl). Include frame.hlsli first.
 #ifndef SD_ATMOSPHERE_HLSLI
 #define SD_ATMOSPHERE_HLSLI
+#include "clouds.hlsli"
 
 static const float kEarth = 6360e3;
 static const float kAtmosphere = 6420e3;
@@ -82,7 +83,7 @@ float3 atmosphere(float3 dir, float3 sunDir, float haze, out float3 viewTransmit
     return inscatter;
 }
 
-// Sky colour in a direction, without the sun disk and before SkyParams.y (intensity).
+// Sky colour in a direction (clouds included), without the sun disk and before SkyParams.y (intensity).
 float3 skyWithoutSun(float3 dir, float3 sunDir, float3 sunLight, out float3 viewT) {
     float3 sky = atmosphere(dir, sunDir, SkyParams.z, viewT) * sunLight * 24.0;
     // Far ground fades into the haze at the horizon instead of ending on a hard band.
@@ -92,7 +93,7 @@ float3 skyWithoutSun(float3 dir, float3 sunDir, float3 sunLight, out float3 view
         float3 horizon = atmosphere(horizonDir, sunDir, SkyParams.z, horizonT) * sunLight * 24.0;
         sky = lerp(horizon, sky, smoothstep(0.0, 0.12, -dir.y));
     }
-
+    if (CloudParams.x > 0.0) sky = cloudsOver(sky, dir, sunDir, sunLight, viewT);
     return sky;
 }
 

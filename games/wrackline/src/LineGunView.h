@@ -1,23 +1,20 @@
 #pragma once
-// How the line gun, its hook, the lines and the trolley you hang from look. Stand-ins from the art kit until
-// there are models: line_gun, line_hook, line_anchor and line_trolley in Props take their place.
-#include "Sim.h"
+// How the line gun, its hook, the lines and the trolley you hang from look: line_gun, line_hook, line_anchor and
+// line_trolley in Props (tools/guns/export_line_gun.py). Without the files there is only the line.
+#include "Arms.h"
+#include "PlayerModel.h"
 
 namespace wl {
 
-// Where the line gun is held; its front is -Z, and its origin where the right hand is.
-struct LineGunHold {
-    vec3 at{0.0f};
-    quat turn{1.0f, 0.0f, 0.0f, 0.0f};
-    vec3 point(const vec3& p) const { return at + turn * p; }
-};
-LineGunHold lineGunHeld(const GunLine& gun, float side); // side: of the shoulder, -1..1
-inline constexpr vec3 kLineGunFront{0.0f, -0.06f, -0.36f}, kLineGunTip{0.0f, 0.02f, -0.62f}; // the other hand; where the hook sits
+// In the space of its file, as the guns are: the front is -Z and the hand at the trigger where it is on every long gun.
+// Its mouth, where the point of a hook that is loaded stands; the rollers the line leaves from; the middle of the drum.
+inline constexpr vec3 kLineGunPoint{0.0f, 0.052f, -0.520f}, kLineGunTip{0.0f, -0.006f, -0.450f}, kLineGunDrum{0.0f, -0.052f, -0.090f};
+inline constexpr float kTrolleyBar = -0.092f; // m from the line to the bar you hang from
 
 class LineGunView {
 public:
     void build(World& world, const Art& art);
-    void update(const Sim& sim, float alpha); // every drawn frame
+    void update(const Sim& sim, const PlayerModel& player, float alpha, float dt); // every drawn frame, after the player
 
 private:
     struct Impl;

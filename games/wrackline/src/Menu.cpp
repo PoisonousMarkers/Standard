@@ -52,6 +52,8 @@ struct Menu::Impl {
     UiContext* ui = nullptr;
     UiButton* first = nullptr;
     UiNode* side = nullptr; // on the main menu: the controls and settings, when asked for
+    UiNode *controls = nullptr, *graphics = nullptr; // one of them shows
+    SignButton* toGraphics = nullptr;
     // The main menu's own: one of the three is there at a time.
     UiNode *front = nullptr, *tests = nullptr, *ask = nullptr;
     UiButton *goOn = nullptr, *fresh = nullptr, *toTests = nullptr, *firstTest = nullptr, *keep = nullptr;
@@ -60,6 +62,21 @@ struct Menu::Impl {
     MenuActions actions;
     bool open = false;
 
+    // The graphics in place of the controls, or back.
+    void turnSide(bool toThem) {
+        if (toThem) {
+            UiNode& begin = graphicsPage(*graphics, actions.graphics);
+            controls->setVisible(false);
+            graphics->setVisible(true);
+            ui->setFocus(&begin);
+        } else {
+            const bool was = graphics->visible();
+            graphics->setVisible(false);
+            controls->setVisible(true);
+            if (was) ui->setFocus(toGraphics);
+        }
+    }
+    // One of the main menu's own three in place of the others.
     void turn(UiNode* to) {
         UiNode* from = tests->visible() ? tests : ask->visible() ? ask : front;
         for (UiNode* n : {front, tests, ask}) n->setVisible(n == to);
@@ -99,7 +116,11 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions) {
         backdrop(page, "scenes/flats.jpg", {0.62f, 0.5f});
         page.add<Mist>().high = 0.62f;
         page.onBack([self] {
-            if (self->side->visible()) return self->side->setVisible(false), true;
+            if (self->side->visible()) {
+                self->side->setVisible(false);
+                self->ui->setFocus(self->first);
+                return true;
+            }
             if (self->front->visible()) return false;
             self->turn(self->front);
             return true;
@@ -131,7 +152,8 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions) {
     } else {
         page.setAlign(UiAlign::Center).setJustify(UiJustify::Center);
         page.onBack([self, run] {
-            run(self->actions.resume);
+            if (self->graphics->visible()) self->turnSide(false);
+            else run(self->actions.resume);
             return true;
         });
         UiPanel& panel = page.add<UiPanel>();
@@ -153,7 +175,11 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions) {
         rightColumn = &columns.add<UiNode>();
         rightColumn->setWidth(fill(1.0f)).setGap(8.0f);
     }
-    UiNode &left = *leftColumn, &right = *rightColumn;
+    UiNode &left = *leftColumn, &right = rightColumn->add<UiNode>();
+    right.setGap(8.0f);
+    m->controls = &right;
+    m->graphics = &rightColumn->add<UiNode>();
+    m->graphics->setGap(8.0f).setVisible(false);
 
     if (!mainMenu) {
         UiNode& row = left.add<UiNode>();
@@ -250,11 +276,21 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions) {
         m->toTests = &tests;
         UiNode& row = m->front->add<UiNode>();
         row.row().setGap(10.0f);
-        UiButton& more = button(row, "Controls and settings", "settings", false, "", 22.0f);
-        more.setWidth(fill());
-        more.onClick([self] { self->side->setVisible(!self->side->visible()); });
+        // Each opens its page at the side; pressed again it closes it.
+        const auto side = [self](bool graphics) {
+            const bool close = self->side->visible() && self->graphics->visible() == graphics;
+            self->side->setVisible(!close);
+            if (!close) self->turnSide(graphics);
+        };
+        UiButton& more = button(row, "Controls", "controls", false, "", 22.0f);
+        more.setWidth(fill(1.15f));
+        more.onClick([side] { side(false); });
+        SignButton& graphics = button(row, "Graphics", "settings", false, "", 22.0f);
+        graphics.setWidth(fill(1.15f));
+        graphics.onClick([side] { side(true); });
+        m->toGraphics = &graphics;
         UiButton& quit = button(row, "Quit", "quit", false, "", 22.0f);
-        quit.setWidth(fill());
+        quit.setWidth(fill(0.8f));
         quit.onClick([self, run] { run(self->actions.quit); });
     }
 
@@ -304,13 +340,17 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions) {
     set.onClick([self, run] { run(self->actions.settings); });
 
     if (!mainMenu) {
-        UiNode& foot = right.add<UiNode>();
+        UiNode& foot = rightColumn->add<UiNode>();
         foot.row().setGap(10.0f).setMargin(UiEdges(0.0f, 14.0f, 0.0f, 0.0f));
-        UiButton& back = button(foot, "Main menu", "menu");
-        back.setWidth(fill());
+        SignButton& graphics = button(foot, "Graphics", "settings", false, "", 20.0f);
+        graphics.setWidth(fill(1.1f));
+        graphics.onClick([self] { self->turnSide(!self->graphics->visible()); });
+        m->toGraphics = &graphics;
+        UiButton& back = button(foot, "Main menu", "menu", false, "", 20.0f);
+        back.setWidth(fill(1.2f));
         back.onClick([self, run] { run(self->actions.toMenu); });
-        UiButton& quit = button(foot, "Quit", "quit");
-        quit.setWidth(fill());
+        UiButton& quit = button(foot, "Quit", "quit", false, "", 20.0f);
+        quit.setWidth(fill(0.75f));
         quit.onClick([self, run] { run(self->actions.quit); });
     }
 
@@ -322,6 +362,7 @@ void Menu::show(bool visible) {
     m->open = visible;
     if (visible) {
         if (m->side) m->side->setVisible(false);
+        m->turnSide(false);
         m->page->show(UiTransition::Fade, 0.12f);
         if (m->front) m->ready();
         else m->ui->setFocus(m->first);
@@ -329,6 +370,12 @@ void Menu::show(bool visible) {
         m->ui->setFocus(nullptr); // so Space and Enter are the game's again
         m->page->hide(UiTransition::Fade, 0.10f);
     }
+}
+
+void Menu::showGraphics(bool visible) {
+    if (!m || !m->open) return;
+    if (m->side) m->side->setVisible(visible);
+    m->turnSide(visible);
 }
 
 void Menu::showError(const std::string& text) {

@@ -1,6 +1,6 @@
 #pragma once
 // What goes on sounding, as opposed to the one-shots in Sounds: machines driving and flying, louvres,
-// shells on their way down, your own breath and heart, the flats around you, the radio and the music.
+// shells on their way down, your own heart, the flats around you, the radio and the music.
 // It only looks at the simulation and never changes it. Without the recordings it is silent.
 //
 // Everything that loops has its one owner here: the air of a place, the machines, loops at places and the music.
@@ -67,7 +67,8 @@ private:
         VoiceId loop = kNoVoice, far = kNoVoice; // up close, and what carries over the flats
         VoiceId beam = kNoVoice; // of the Gantry
         vec3 last{0.0f};
-        float speed = 0.0f; // smoothed
+        float speed = 0.0f;  // smoothed
+        float talkIn = 0.0f; // until it talks to itself again
         bool open = false, seen = false, hostile = false, reloading = false;
     };
     struct Own { VoiceId loop = kNoVoice; float level = 0.0f; };
@@ -107,9 +108,11 @@ private:
     float m_roofIn = 0.0f;
     std::unordered_map<int, Machine> m_machines; // by robot id
     std::vector<vec3> m_falling;                 // where the shells in the air will land
-    Own m_breath, m_heart, m_trolley;
+    Own m_heart, m_trolley;
+    float m_talkIn = 0.0f; // until the next machine may talk
     VoiceId m_winch = kNoVoice;
     bool m_winches = false;
+    int m_grabs = 0; // hand over hand: how often a hand has taken hold
     float m_nextGust = 6.0f, m_nextDetail = 9.0f;
     std::mt19937 m_rng{7}; // only for when a gust comes, never for the game
 };

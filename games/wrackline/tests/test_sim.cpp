@@ -106,6 +106,19 @@ TEST_CASE("sim: the camera stays out of walls and the dot is honest") {
     }
 }
 
+TEST_CASE("sim: looking up while you swim doesn't put the camera under the water") {
+    Game g;
+    g.sim.start(Area::Range);
+    g.sim.motor().teleport({52.0f, -1.5f, 19.5f});
+    g.step(60);
+    REQUIRE(g.sim.motor().state() == MoveState::Swim);
+    for (int i = 0; i < 16; ++i) {
+        g.sim.setLook(math::kTau * static_cast<float>(i) / 16.0f - math::kPi, 0.2f + 0.2f * static_cast<float>(i % 5));
+        g.step();
+        CHECK(g.sim.camera(1.0f).eye.y > Yard::kWater + 0.2f);
+    }
+}
+
 TEST_CASE("sim: a wall in front of the gun is shown and takes the bullet") {
     Game g;
     g.sim.start(Area::Pen);

@@ -3,6 +3,7 @@
 // leads to a page about the raid ahead and then to that raid. On its own (--home), to try things, it has a file of
 // its own and a raid that nobody plays (PretendRaid.h).
 #include "Campaign.h"
+#include "FlatsLand.h"
 #include "HomeScreen.h"
 #include "ItemUi.h"
 #include "RaidHud.h"
@@ -69,6 +70,7 @@ private:
     HomeFile* m_file = nullptr; // null in the real game: Campaign::save
     bool m_unsaved = false;     // the last try failed
     RaidPages m_out;
+    LandRef m_land; // where the next raid goes; read when it is first asked about
     StorageScreen m_storage;
     UpgradeScreen m_upgrades;
     HomeScreen m_screen;

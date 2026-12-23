@@ -134,8 +134,8 @@ void HomeScene::onEnter() {
             m_out.close();
             m_screen.open("Storage");
         };
-        a.goOut = [this] { app().setScene(std::make_unique<RaidScene>(RaidOptions{.panel = m_options.panel, .game = m_homeOptions.game})); };
-        m_out.build(*this, std::move(a));
+        a.goOut = [this] { app().setScene(std::make_unique<RaidScene>(RaidOptions{.panel = m_options.panel, .graphics = m_options.graphics, .game = m_homeOptions.game})); };
+        m_out.build(*this, std::move(a), "the Long Flats");
     }
 
     m_screen.open();
@@ -174,7 +174,7 @@ void HomeScene::leave() {
         m_screen.open();
         return m_screen.say("This could not be saved. It is tried again when you leave, or close the window.");
     }
-    if (real()) return app().setScene(std::make_unique<YardScene>(Options{.gadgets = true, .panel = m_options.panel})); // the main menu
+    if (real()) return app().setScene(std::make_unique<YardScene>(Options{.gadgets = true, .panel = m_options.panel, .graphics = m_options.graphics})); // the main menu
     if (m_homeOptions.back) app().setScene(m_homeOptions.back());
     else app().quit();
 }
@@ -189,6 +189,8 @@ void HomeScene::save() {
 
 void HomeScene::openOut(RaidOutFocus from) {
     const Campaign& g = *m_homeOptions.game;
+    if (!m_land) m_land = FlatsLand::load();
+    const RaidLand& land = *m_land;
     const RaidRules rules = g.rules();
     const TownHelp help = g.help();
     Pack pack = g.ready();
@@ -204,12 +206,12 @@ void HomeScene::openOut(RaidOutFocus from) {
     if (g.profile.pack) {
         o.pack = carried.lines(g.profile.pack->things);
         o.packNote = std::string("At ") + [&] {
-            const std::string site = RaidGround::siteAt(g.profile.pack->at.z);
+            const std::string site = land.siteAt(g.profile.pack->at);
             return site.empty() ? std::string("the wall, between two sites") : site;
         }() + ". It is there in this raid only.";
     }
     if (g.town.number("Forecast", 0.0f) > 0.0f) {
-        const Forecast f = forecast(rules, g.profile.difficulty);
+        const Forecast f = forecast(land, rules, g.profile.difficulty);
         char low[64];
         std::snprintf(low, sizeof(low), " to %s, %.1f m", clockText(f.lowTo).c_str(), static_cast<double>(f.lowest));
         o.forecast.push_back({"The raid lasts", clockText(f.length)});
@@ -221,9 +223,9 @@ void HomeScene::openOut(RaidOutFocus from) {
         for (const Forecast::Site& s : f.sites) o.forecast.push_back({s.name, s.floods >= kNever || s.floods >= f.length ? "not in this raid" : clockText(std::round(s.floods))});
     }
     if (help.heavyPatrols)
-        for (const HeavyPatrol& p : heavyPatrols()) o.patrols += (o.patrols.empty() ? "" : "\n") + p.site + ": " + p.machine;
+        for (const HeavyPatrol& p : heavyPatrols(land)) o.patrols += (o.patrols.empty() ? "" : "\n") + p.site + ": " + p.machine;
     if (g.town.number("Waiting Boat", 0.0f) > 0.0f)
-        for (const ExitPlace& e : RaidGround().map().exits)
+        for (const ExitPlace& e : land.map().exits)
             if (e.kind == ExitKind::Boat) o.boats.push_back(e.name);
     if (!o.boats.empty() && std::find(o.boats.begin(), o.boats.end(), g.boat) == o.boats.end()) m_homeOptions.game->boat = o.boats.front();
     o.boat = g.boat;

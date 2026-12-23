@@ -624,7 +624,7 @@ TEST_CASE("campaign: the Radio room's forecast is what the raid then does") {
     CHECK(a.game.help().hearGantry);
     for (const Difficulty hard : {Difficulty::Calm, Difficulty::Fair, Difficulty::Spring}) {
         CAPTURE(static_cast<int>(hard));
-        const Forecast f = forecast(a.game.rules(), hard);
+        const Forecast f = forecast(*greyLand(), a.game.rules(), hard);
         a.game.profile.difficulty = hard;
         Ground g(a.game);
         a.game.goOut(g.raid);
@@ -644,7 +644,7 @@ TEST_CASE("campaign: the Radio room's forecast is what the raid then does") {
             if (f.sites[i].floods < f.length) CHECK(raid.seconds() + raid.untilFlooded(RaidGround::sites()[i].height) == doctest::Approx(f.sites[i].floods).epsilon(0.001));
         a.game.callOff();
     }
-    const std::vector<HeavyPatrol> heavy = heavyPatrols();
+    const std::vector<HeavyPatrol> heavy = heavyPatrols(*greyLand());
     REQUIRE(heavy.size() == 3);
     const auto at = [&](const char* machine) { return std::find_if(heavy.begin(), heavy.end(), [&](const HeavyPatrol& p) { return p.machine == machine; })->site; };
     CHECK(at("Locker") == "Keelyard");
