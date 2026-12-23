@@ -126,6 +126,7 @@ void ReelScene::beginReload(size_t part) {
         in.selectWeapon = -1;
         if (i > 60 && guns.ammo() <= p.left) break;
     }
+    m_sim->setLook(-0.5f * math::kPi, 0.0f); // the kick of all those shots
     m_sim->fx.clear();
     m_sim->marks.clear();
     m_effects.clear();
@@ -230,8 +231,9 @@ void ReelScene::render(Renderer& renderer, float alpha) {
     } else watch(p.feet, dt);
     m_player.pose(p, dt);
     m_parts.pose(m_player, m_sim->loadout());
-    m_effects.update(dt);
-    for (const FxEvent& e : m_shown) m_effects.play(e, m_player.muzzle());
+    const vec3 muzzle = m_player.muzzle();
+    m_effects.update(dt, &muzzle);
+    for (const FxEvent& e : m_shown) m_effects.play(e, muzzle);
     m_shown.clear();
     if (m_settle == 0 && !m_done && m_frames++ % m_every) return; // left out
     if (m_every > 1 && m_settle > 8) return;

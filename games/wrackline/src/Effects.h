@@ -15,7 +15,7 @@ public:
     void drawBullets(const std::vector<Bullet>& bullets, float alpha, const vec3& muzzle);
     // The red line of a charging rail gun, and shells with the circles they will land in.
     void drawThreats(const std::vector<RailLine>& lines, const std::vector<Shell>& shells);
-    void update(float dt);
+    void update(float dt, const vec3* muzzle = nullptr); // muzzle: where it is now; the flash of the last shot stays on it
     void clear();
 
 private:

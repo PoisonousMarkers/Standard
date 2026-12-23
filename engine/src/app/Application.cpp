@@ -26,6 +26,8 @@
 namespace sd {
 
 namespace {
+int s_captureFrom = -1; // --capture-from: the first picture that is saved, -1 = only the last
+
 MouseButton toMouseButton(Uint8 b) {
     switch (b) {
     case SDL_BUTTON_LEFT: return MouseButton::Left;
@@ -83,6 +85,7 @@ Application::Application(AppConfig config, int argc, char** argv)
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--frames") && i + 1 < argc) m_config.maxFrames = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--capture") && i + 1 < argc) m_config.capturePath = argv[++i];
+        else if (!std::strcmp(argv[i], "--capture-from") && i + 1 < argc) s_captureFrom = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--hidden")) m_config.window.hidden = true;
         else if (!std::strcmp(argv[i], "--novsync")) m_config.vsync = false;
         else if (!std::strcmp(argv[i], "--size") && i + 1 < argc) {
@@ -470,6 +473,14 @@ int Application::run() {
         if (!m_window->minimized()) {
             bool lastFrame = m_config.maxFrames > 0 && m_timing.frameIndex + 1 >= static_cast<u64>(m_config.maxFrames);
             if ((lastFrame || m_benchmarkLast) && !m_config.capturePath.empty()) m_renderer->requestCapture(m_config.capturePath);
+            else if (s_captureFrom >= 0 && m_timing.frameIndex >= static_cast<u64>(s_captureFrom) && !m_config.capturePath.empty()) {
+                // --capture-from 200 --capture a.png: every picture from there on, a.00200.png and so on, to look for flicker.
+                char number[16];
+                std::snprintf(number, sizeof(number), ".%05llu", static_cast<unsigned long long>(m_timing.frameIndex));
+                std::string path = m_config.capturePath;
+                const size_t dot = path.rfind('.');
+                m_renderer->requestCapture(path.insert(dot == std::string::npos ? path.size() : dot, number));
+            }
             const float alpha = m_paused ? 1.0f : static_cast<float>(m_timestep.alpha());
             {
                 SD_PROFILE_SCOPE("Scene render");

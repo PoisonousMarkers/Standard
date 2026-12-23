@@ -56,6 +56,9 @@ void Art::loadModels(Renderer& r, bool pass02) {
     warnClose = r.loadTexture("fx/fx_warn_close.png");
     beam = r.loadTexture("fx/fx_beam.png");
     beamGround = r.loadTexture("fx/fx_beam_ground.png");
+    for (size_t i = 0; i < muzzleStars.size(); ++i)
+        muzzleStars[i] = r.loadTexture(std::string("fx/fx_muzzle_") + (i < 4 ? "bodkin_" : i < 8 ? "halyard_" : "scupper_") + std::to_string(i % 4 + 1) + ".png");
+    for (size_t i = 0; i < muzzleJets.size(); ++i) muzzleJets[i] = r.loadTexture("fx/fx_muzzle_jet_" + std::to_string(i + 1) + ".png");
     beamMouth = r.loadTexture("fx/fx_beam_mouth.png");
     beamMouthGlow = r.loadTexture("fx/fx_beam_mouth_glow.png");
     const std::string at = pass02 ? "models/" : "models/stage-03/";

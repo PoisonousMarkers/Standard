@@ -573,7 +573,7 @@ void YardScene::draw(float alpha, float dt) {
     m_parts.pose(m_player, m_sim->loadout(), m_sim->partChange().id());
 
     const vec3 muzzle = GunParts::muzzle(m_player, m_sim->loadout(), m_sim->guns().current());
-    m_effects.update(dt); // before the new ones, so a flash is drawn at full strength at least once
+    m_effects.update(dt, &muzzle); // before the new ones, so a flash is drawn at full strength at least once
     m_sounds.setIndoors(m_soundscape.indoors());
     for (const FxEvent& e : m_shown) {
         m_effects.play(e, muzzle);

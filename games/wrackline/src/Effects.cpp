@@ -1,5 +1,6 @@
 #include "Effects.h"
 #include "GunKinds.h"
+#include "ThreatFx.h"
 #include <algorithm>
 
 namespace wl {
@@ -119,10 +120,6 @@ ParticleEmitter makePuff(Puff kind) {
 
 } // namespace
 
-namespace {
-const vec3 kThreat = color::hex(0xff2413);
-} // namespace
-
 MeshData ringMesh(int sides, float inside) {
     MeshData m;
     for (int i = 0; i <= sides; ++i) {
@@ -143,8 +140,10 @@ struct Effects::Impl {
     };
     struct Flash {
         Entity light = kNullEntity;
-        std::array<Entity, 2> petals{kNullEntity, kNullEntity};
+        Entity star = kNullEntity, jet = kNullEntity; // seen from the front, or from anywhere; from the side
         float left = 0.0f, length = 0.05f, power = 0.0f;
+        bool own = false; // stays at the player's muzzle
+        vec3 at{0.0f}, direction{0.0f};
     };
     struct Mark {
         Entity entity = kNullEntity;
@@ -161,6 +160,9 @@ struct Effects::Impl {
     std::vector<Landing> landings;
     Entity beam = kNullEntity;
     float beamLeft = 0.0f;
+    MeshRef flat, burst;
+    std::array<TextureRef, 12> stars;
+    std::array<TextureRef, 3> jets;
     size_t nextFlash = 0, nextMark = 0;
     float clock = 0.0f;
     u32 seed = 7;
@@ -195,25 +197,40 @@ struct Effects::Impl {
         e.emit(count);
     }
 
-    void flash(const vec3& at, const vec3& direction, float size, float power, const vec3& colour, float seconds) {
+    // From a muzzle the star is square to the barrel and a flame stands out of it; anything else bursts every way.
+    Flash& flash(const vec3& at, const vec3& direction, float size, float power, const vec3& colour, float seconds, bool muzzle = false) {
         Flash& f = flashes[nextFlash];
         nextFlash = (nextFlash + 1) % flashes.size();
         f.left = f.length = seconds;
         f.power = power;
+        f.own = false;
+        f.at = at;
+        f.direction = direction;
         world->setTransformImmediate(f.light, Transform{at + direction * 0.1f});
         auto& light = world->get<PointLightComponent>(f.light);
         light.color = colour;
         light.intensity = power;
         light.enabled = true;
         const float roll = random() * math::kTau;
-        for (size_t i = 0; i < f.petals.size(); ++i) {
-            const float length = size * (i == 0 ? 2.6f : 1.0f), wide = size * (i == 0 ? 0.55f : 1.15f);
-            Transform& t = world->get<Transform>(f.petals[i]);
-            t.position = at + direction * (length * 0.45f);
-            t.rotation = forwardTo(direction) * glm::angleAxis(roll + static_cast<float>(i) * 0.8f, vec3(0, 0, 1));
-            t.scale = vec3(wide, wide, length);
-            show(f.petals[i], true);
-        }
+        const auto paint = [&](Entity e, const MeshRef& mesh, const TextureRef& picture, const Transform& where) {
+            world->get<Transform>(e) = where;
+            auto* mr = world->tryGet<MeshRenderer>(e);
+            if (!mr) return;
+            if (mesh) mr->mesh = mesh;
+            mr->material.albedo = picture;
+            mr->material.emissive = colour;
+            mr->visible = true;
+        };
+        const quat way = forwardTo(direction);
+        const size_t kind = size < 0.10f ? 0 : size < 0.145f ? 1 : 2; // the picture's own middle is wider from one to the next
+        const float across = size * (kind == 0 ? 5.2f : kind == 1 ? 4.4f : 2.9f);
+        paint(f.star, muzzle ? flat : burst, stars[4 * kind + static_cast<size_t>(random() * 3.99f)],
+              {at + direction * (muzzle ? 0.12f * size : 0.3f * size), way * glm::angleAxis(roll, vec3(0, 0, 1)), vec3(across)});
+        if (!muzzle) return f;
+        const float length = size * (2.1f + 1.3f * random());
+        paint(f.jet, nullptr, jets[static_cast<size_t>(random() * 2.99f)],
+              {at + direction * (0.5f * length), way * glm::angleAxis(roll, vec3(0, 0, 1)) * glm::angleAxis(-0.5f * math::kPi, math::kRight), vec3(1.5f * size, length, 1.5f * size)});
+        return f;
     }
 
     void mark(const vec3& at, const vec3& normal, float size) {
@@ -249,6 +266,11 @@ void Effects::build(World& world, const Art& art) {
     glow.castShadows = false;
     glow.emissive = kFlash;
     glow.emissiveIntensity = 14.0f;
+    b.flat = art.make ? art.make(threatStar(false)) : nullptr;
+    b.burst = art.make ? art.make(threatStar(true)) : nullptr;
+    const MeshRef jet = art.make ? art.make(threatSheets(1.0f, 0.0f)) : nullptr;
+    b.stars = art.muzzleStars;
+    b.jets = art.muzzleJets;
     for (Impl::Flash& f : b.flashes) {
         f.light = world.create(Transform{});
         world.add<NoInterpolation>(f.light);
@@ -258,7 +280,8 @@ void Effects::build(World& world, const Art& art) {
         light.enabled = false;
         light.sourceRadius = 0.08f;
         world.add<PointLightComponent>(f.light, light);
-        for (Entity& e : f.petals) e = b.thing(art.sphere, glow);
+        f.star = b.thing(b.burst, threatPaint(b.stars[0], kFlash, 16.0f));
+        f.jet = b.thing(jet, threatPaint(b.jets[0], kFlash, 11.0f));
     }
     Material hole;
     hole.color = vec4(0.055f, 0.055f, 0.06f, 1.0f);
@@ -268,9 +291,9 @@ void Effects::build(World& world, const Art& art) {
     glow.emissiveIntensity = 7.0f;
     for (int i = 0; i < 64; ++i) b.tracers.push_back(b.thing(art.cube, glow));
     glow.emissive = kThreat;
-    const MeshRef ring = art.make ? art.make(ringMesh(48, 0.94f)) : nullptr;
+    const MeshRef decal = art.make ? art.make(threatDecal()) : nullptr;
     for (int i = 0; i < 2; ++i) b.lines.push_back(b.thing(art.cube, glow));
-    for (int i = 0; i < 6; ++i) b.landings.push_back({b.thing(ring, glow), b.thing(ring, glow), b.thing(art.sphere, hole)});
+    for (int i = 0; i < 6; ++i) b.landings.push_back({b.thing(decal, threatPaint(art.warnRing, kThreat, 2.6f)), b.thing(decal, threatPaint(art.warnClose, kThreat, 3.0f)), b.thing(art.sphere, hole)});
     glow.emissive = kColdGlow;
     glow.emissiveIntensity = 30.0f;
     b.beam = b.thing(art.cube, glow);
@@ -304,12 +327,12 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
     switch (e.type) {
     case Fx::MuzzleFlash: { // normal: the way the gun points
         const Blast& blast = kBlasts[static_cast<size_t>(math::clamp(e.value, 0, static_cast<int>(kWeaponCount) - 1))];
-        b.flash(muzzle, n, blast.size, blast.light, kFlash, 0.045f);
+        b.flash(muzzle, n, blast.size, blast.light, kFlash, 0.045f, true).own = true;
         b.puff(kGunSmoke, muzzle + n * 0.05f, n, blast.smoke);
         break;
     }
     case Fx::RobotMuzzle:
-        b.flash(at, n, 0.16f, 14.0f, kColdGlow, 0.05f);
+        b.flash(at, n, 0.16f, 14.0f, kColdGlow, 0.05f, true);
         b.puff(kGunSmoke, at, n, 4);
         break;
     case Fx::Rail: {
@@ -491,7 +514,7 @@ void Effects::drawThreats(const std::vector<RailLine>& lines, const std::vector<
     }
 }
 
-void Effects::update(float dt) {
+void Effects::update(float dt, const vec3* muzzle) {
     if (!m) return;
     Impl& b = *m;
     World& world = *b.world;
@@ -504,10 +527,18 @@ void Effects::update(float dt) {
         auto& light = world.get<PointLightComponent>(f.light);
         light.intensity = f.power * t;
         light.enabled = on;
-        for (const Entity e : f.petals) {
-            if (!on) b.show(e, false);
-            else world.get<Transform>(e).scale *= std::exp(-18.0f * dt);
+        if (!on) {
+            for (const Entity e : {f.star, f.jet}) b.show(e, false);
+            continue;
         }
+        const vec3 moved = f.own && muzzle ? *muzzle - f.at : vec3(0.0f);
+        f.at += moved;
+        const float less = std::exp(-18.0f * dt);
+        Transform &star = world.get<Transform>(f.star), &jet = world.get<Transform>(f.jet);
+        star.position += moved, star.scale *= less;
+        jet.scale *= less;
+        jet.position = f.at + f.direction * (0.5f * jet.scale.y); // its foot stays in the muzzle
+        world.setTransformImmediate(f.light, Transform{f.at + f.direction * 0.1f});
     }
     if (b.beamLeft > 0.0f) {
         b.beamLeft -= dt;
@@ -551,7 +582,7 @@ void Effects::clear() {
     for (Impl::Flash& f : b.flashes) {
         f.left = 0.0f;
         b.world->get<PointLightComponent>(f.light).enabled = false;
-        for (const Entity e : f.petals) b.show(e, false);
+        for (const Entity e : {f.star, f.jet}) b.show(e, false);
     }
     for (Impl::Mark& k : b.marks) {
         k.age = -1.0f;

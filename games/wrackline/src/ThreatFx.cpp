@@ -41,6 +41,16 @@ MeshData threatSheets(float up, float from) {
     return m;
 }
 
+MeshData threatStar(bool everyWay) {
+    MeshData m;
+    const float h = 0.5f;
+    sheet(m, {-h, -h, 0}, {h, -h, 0}, {h, h, 0}, {-h, h, 0}, {0, 0, 1});
+    if (!everyWay) return m;
+    sheet(m, {0, -h, -h}, {0, -h, h}, {0, h, h}, {0, h, -h}, {1, 0, 0});
+    sheet(m, {-h, 0, h}, {h, 0, h}, {h, 0, -h}, {-h, 0, -h}, math::kUp);
+    return m;
+}
+
 Material threatPaint(const TextureRef& picture, const vec3& colour, float power) {
     Material m;
     m.unlit = true;

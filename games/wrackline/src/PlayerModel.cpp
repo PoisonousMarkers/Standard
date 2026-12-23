@@ -693,7 +693,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     // About to shoot, or not: then the gun hangs lower and moves with the body.
     const bool busy = p.aim > 0.0f || p.sinceShot < 1.1f || p.reload < 1.0f || p.swap < 1.0f;
     if (b.fresh) b.relaxed.put(busy ? 0.0f : 1.0f);
-    b.relaxed.to(busy ? 0.0f : 1.0f, p.sinceShot < 0.1f ? 45.0f : busy ? 20.0f : 7.0f, 1.0f, dt);
+    b.relaxed.to(busy ? 0.0f : 1.0f, p.sinceShot < 0.1f ? 110.0f : busy ? 20.0f : 7.0f, 1.0f, dt); // up within the flash of the first shot
     const float loose = math::saturate(b.relaxed.at);
     const float stiff = std::max(p.aim, 0.6f * (1.0f - loose)); // what steadies the gun
 

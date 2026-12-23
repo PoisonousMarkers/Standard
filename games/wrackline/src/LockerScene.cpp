@@ -241,8 +241,9 @@ void LockerScene::render(Renderer& renderer, float alpha) {
     const float dt = m_held ? 0.0f : math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f);
     if (!m_held) view();
     m_player.pose(playerPose(*m_sim, alpha), dt);
-    m_effects.update(dt);
-    for (const FxEvent& e : m_fx) m_effects.play(e, m_player.muzzle());
+    const vec3 muzzle = m_player.muzzle();
+    m_effects.update(dt, &muzzle);
+    for (const FxEvent& e : m_fx) m_effects.play(e, muzzle);
     m_fx.clear();
     m_effects.drawBullets(m_sim->bullets(), alpha, m_player.muzzle());
     m_effects.drawThreats(m_sim->railLines(), m_sim->shells());
