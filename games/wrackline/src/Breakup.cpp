@@ -41,6 +41,7 @@ Entity comeLoose(RobotContext& c, const TearOff& what) {
     ModelPiece piece;
     if (auto* model = w.tryGet<RobotModel>(what.root)) {
         piece.model = model->model;
+        piece.from = what.root;
         for (const std::string& name : what.meshes)
             for (const int i : model->partsOf(name))
                 if (!model->looks[static_cast<size_t>(i)].hidden) piece.parts.push_back(i);

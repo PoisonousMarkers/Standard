@@ -15,9 +15,11 @@ struct RobotModel {
         bool hidden = false;
         float glow = -1.0f; // emissive intensity; -1 leaves the material alone
         vec3 colour{1.0f};
+        float scorch = 0.0f, heat = 0.0f, tone = 1.0f; // RobotWounds.h
     };
     std::vector<Look> looks; // one per part of the model
     float opacity = 1.0f;    // of all of it; 0 is not drawn
+    float seed = 1.0f;       // where the scorched patches are
 
     void set(ModelRef m);
     void bind(std::string_view bone, Entity node);
@@ -35,6 +37,8 @@ struct ModelPiece {
     std::vector<int> parts;
     std::vector<mat4> skin; // as RobotModel::pose()
     mat4 fit{1.0f};         // from the model's space to the object's, without its scale
+    Entity from = kNullEntity; // the robot it was on
+    float scorch = 0.0f, heat = 0.0f, tone = 1.0f, seed = 1.0f; // RobotWounds.h
 };
 
 mat4 withoutScale(const mat4& m);
