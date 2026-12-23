@@ -15,7 +15,7 @@
 //   --no-shadows                     tells a pattern in the shadows from one in the model
 //   --steps N                        stops there, N sixtieths of a second in (what breaks breaks at 20)
 #include "GunParts.h"
-#include "Robots.h"
+#include "RobotSigns.h"
 
 namespace wl {
 
@@ -56,6 +56,7 @@ private:
     GunLoadout m_loadout{m_tuning};
     GunParts m_parts;
     std::vector<Entity> m_hanging;
+    RobotSigns m_signs;
 };
 
 } // namespace wl

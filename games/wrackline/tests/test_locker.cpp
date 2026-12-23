@@ -557,6 +557,32 @@ TEST_CASE("a Locker comes down and leaves a wreck in its own pieces") {
     }
 }
 
+TEST_CASE("a Locker's pod comes off as the box it was, not as a bigger one that stands level") {
+    LockerFight f;
+    f.run(1.0f);
+    const int pod = f.part(f.it, "part_pod_L");
+    mat4 was(0.0f);
+    for (auto [e, h] : f.world.registry().view<HitShape>().each())
+        if (h.part == pod) was = f.world.worldMatrix(e);
+    REQUIRE(was[3].w == 1.0f);
+    f.hit(f.it, "part_pod_L", f.tuning.locker.pod + 5.0f); // no more: it lives on
+    int loose = 0;
+    for (auto [e, h] : f.world.registry().view<Hanging>().each()) {
+        const mat4 now = f.world.worldMatrix(e);
+        for (int i = 0; i < 4; ++i) CHECK(glm::length(now[i] - was[i]) < 0.01f);
+        ++loose;
+    }
+    CHECK(loose == 1);
+    f.run(4.0f);
+    int lying = 0;
+    for (auto e : f.world.registry().view<Debris, Transform>()) { // on one of its sides, not on an edge
+        const mat3 turn = glm::mat3_cast(f.world.get<Transform>(e).rotation);
+        if (std::max({std::abs(turn[0].y), std::abs(turn[1].y), std::abs(turn[2].y)}) > 0.98f) ++lying;
+    }
+    CHECK(f.debris() == 1);
+    CHECK(lying == 1);
+}
+
 TEST_CASE("a dead Locker fires nothing more") {
     for (const int left : {0, 3}) { // in the warning, in the sweep
         CAPTURE(left);

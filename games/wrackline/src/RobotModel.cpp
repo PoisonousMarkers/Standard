@@ -1,4 +1,5 @@
 #include "RobotModel.h"
+#include "RobotWounds.h"
 
 namespace wl {
 
@@ -69,6 +70,7 @@ void drawRobotModels(const World& world, Renderer& renderer, float alpha) {
                 m.emissiveIntensity = look.glow;
                 m.color = vec4(look.colour * math::saturate(0.12f + look.glow * 0.2f), m.color.a);
             }
+            if (look.glow < 0.0f) scorched(m, look.scorch, look.heat, robot.seed, look.tone);
             m.color.a *= robot.opacity;
             renderer.drawSkinnedMesh(*part.mesh, at, m, skin);
         }
@@ -82,6 +84,7 @@ void drawRobotModels(const World& world, Renderer& renderer, float alpha) {
             Material m = part.material;
             if (glm::length(m.emissive) > 1.0e-3f) m.color = vec4(vec3(m.color) * 0.12f, m.color.a); // its light is out
             m.emissiveIntensity = 0.0f;
+            scorched(m, piece.scorch, piece.heat, piece.seed, piece.tone);
             renderer.drawSkinnedMesh(*part.mesh, at, m, piece.skin);
         }
     }
