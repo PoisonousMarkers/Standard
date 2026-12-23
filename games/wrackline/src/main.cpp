@@ -7,6 +7,7 @@
 //   --pass-02                   the robot models before Stage 03 (assets/models instead of assets/models/stage-03)
 //   --gadgets                   decoy bell, fog pot, limpet charge, things to break, and the rules for what machines hear
 //   --grey-player               boxes instead of the player's model
+//   --colours ID                the player's suit in this set of colours, by its id or its number from 1 (PlayerColours.h); in the yard F7 shows the next
 //   --fit N [--outlines] [--steps N]  a robot, or the player with a gun, held in a pose (1 to 55), with what bullets hit drawn over it (FitScene.h)
 //   --reel <folder> [--old] [--side] [--reloads] [--every N] [--part N]  the same short run every time, every picture of it saved there (ReelScene.h, tools/reel.sh)
 //   --fx <folder> [--part N]    every effect by itself, with pictures of it at set times saved there (FxScene.h, tools/fx_sheet.py)
@@ -55,6 +56,7 @@
 #include "LockerScene.h"
 #include "LoopTest.h"
 #include "LootScene.h"
+#include "PlayerColours.h"
 #include "RaidScene.h"
 #include "ReelScene.h"
 #include "SessionLog.h"
@@ -139,6 +141,16 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--pass-02")) opt.pass02 = true;
         else if (!std::strcmp(a, "--gadgets")) opt.gadgets = true;
         else if (!std::strcmp(a, "--grey-player")) opt.greyPlayer = true;
+        else if (!std::strcmp(a, "--colours") && more) {
+            const int set = wl::findPlayerColours(argv[++i]);
+            if (set < 0) {
+                std::fprintf(stderr, "--colours: '%s' is not one of", argv[i]);
+                for (const wl::PlayerColours& c : wl::playerColours()) std::fprintf(stderr, " %s", std::string(c.id).c_str());
+                std::fprintf(stderr, ", or its number from 1\n");
+                return 1;
+            }
+            wl::choosePlayerColours(set);
+        }
         else if (!std::strcmp(a, "--hidden") || !std::strcmp(a, "--frames")) scripted = true;
         else if (!std::strcmp(a, "--area") && more) opt.area = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--shot") && more) opt.shot = std::atoi(argv[++i]);

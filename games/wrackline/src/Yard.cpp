@@ -1,5 +1,6 @@
 #include "Yard.h"
 #include "GunArt.h"
+#include "PlayerColours.h"
 #include "Props.h"
 #include <filesystem>
 
@@ -73,6 +74,7 @@ void Art::loadModels(Renderer& r, bool pass02) {
     vest50 = r.loadModel(at + "vest_50.glb");
     vest75 = r.loadModel(at + "vest_75.glb");
     quietBoots = r.loadModel(at + "quiet_boots.glb");
+    paintPlayer(r, *this);
     // The first three guns have to be there. Any other gets its own model as soon as there is a file of its name.
     for (int g = 0; g < kWeaponCount; ++g)
         if (const std::string file = at + weaponItem(g) + ".glb"; g < kYardGuns || std::filesystem::exists(assets::path(file))) guns[static_cast<size_t>(g)] = r.loadModel(file);

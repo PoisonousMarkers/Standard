@@ -1,6 +1,7 @@
 #include "YardScene.h"
 #include "HomeScene.h"
 #include "ItemUi.h"
+#include "PlayerColours.h"
 #include "RaidScene.h"
 #include "SessionLog.h"
 #include "UiSounds.h"
@@ -10,6 +11,7 @@
 #include <SDL3/SDL_video.h>
 #include <algorithm>
 #include <cstdio>
+#include <format>
 #include <random>
 
 namespace wl {
@@ -558,6 +560,12 @@ void YardScene::update(float dt) {
     if (testKeys() && in.pressed(SDL_SCANCODE_F6)) {
         m_tuning.reload.fresh = !m_tuning.reload.fresh;
         m_notice = m_tuning.reload.fresh ? "New reload (F6 switches)" : "Reload as in version 4 (F6 switches)";
+    }
+    if (testKeys() && m_art.player && in.pressed(SDL_SCANCODE_F7)) {
+        const auto sets = playerColours();
+        choosePlayerColours((chosenPlayerColours() + 1) % static_cast<int>(sets.size()));
+        paintPlayer(app().renderer(), m_art);
+        m_notice = std::format("Suit {}: {} (F7 for the next)", chosenPlayerColours() + 1, sets[static_cast<size_t>(chosenPlayerColours())].name);
     }
     if (m_options.selftest && m_bench.visible() && !m_benched) { // no steps run while it is open
         if (UiNode* slot = ui().root().find("bench/slot/magazine"); slot && !m_benchClosing) slot->click();

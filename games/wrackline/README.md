@@ -63,6 +63,7 @@ cmake --preset ninja-render && cmake --build --preset ninja-render --target wrac
 | Pause, jump to an area | Esc | Start |
 | Old or new movement | F4 | |
 | Old or new reload | F6 | |
+| Next suit colours | F7 | |
 | Speed and frame rate line, engine stats | F2, F3 | |
 
 ## The tide, on its own test ground

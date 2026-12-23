@@ -66,7 +66,7 @@ protected: // for scenes that add to this one
     virtual Sim& makeSim(u32 seed);  // builds the ground too
     virtual void opened();           // everything is built: what comes first
     virtual bool restarts() const { return true; } // F5 starts the area over
-    virtual bool testKeys() const { return true; } // F2 frames a second, F4 and F6 the old movement and reload
+    virtual bool testKeys() const { return true; } // F2 frames a second, F4 and F6 the old movement and reload, F7 the next suit colours
     void buildMenus();
     void enterGame(const std::string& notice);
     void watchTuning();
