@@ -5,7 +5,7 @@
 // machines, noise to the machines. (RaidSim is the same raid with stand-ins, for the tests of the raid's rules.)
 #include "Loot.h"
 #include "PackCarried.h"
-#include "RaidGround.h"
+#include "RaidLand.h"
 #include "RaidSave.h"
 #include "RaidSea.h"
 #include "Sim.h"
@@ -21,7 +21,7 @@ class RaidGame {
 public:
     // Builds the ground into the world. `tuning` is the one in use: a raid puts its difficulty on it. All of them
     // must outlive it.
-    RaidGame(World& world, PhysicsWorld& physics, Navigation& nav, Tuning& tuning, const RaidRules& rules, const LootData& data, const Art& art);
+    RaidGame(World& world, PhysicsWorld& physics, Navigation& nav, Tuning& tuning, const RaidRules& rules, const LootData& data, const Art& art, LandRef land = greyLand());
 
     enum class Kit { Free, Own }; // Own: the gear you have at home, as much of it as you can wear and carry
     void begin(RaidProfile& p, Kit kit, u32 seed);
@@ -42,7 +42,7 @@ public:
     const Sim& sim() const { return m_sim; }
     Loot& loot() { return m_loot; }
     const Loot& loot() const { return m_loot; }
-    const RaidGround& ground() const { return m_ground; }
+    const RaidLand& ground() const { return *m_land; }
     const RaidMap& map() const { return m_map; }
     const PackCarried& carried() const { return m_carried; } // describes things
     float water() const { return m_sim.water(); }
@@ -73,7 +73,7 @@ private:
     Tuning m_base; // before the difficulty
     const RaidRules& m_rules;
     const LootData& m_data;
-    RaidGround m_ground;
+    LandRef m_land;
     RaidMap m_map;
     Sim m_sim;
     Loot m_loot;

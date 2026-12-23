@@ -307,6 +307,7 @@ void controls(UiNode& parent) {
 } // namespace
 
 struct RaidPages::Impl {
+    std::string about;
     UiContext* ui = nullptr;
     UiPanel* page = nullptr;
     UiButton* first = nullptr;
@@ -353,8 +354,9 @@ struct RaidPages::Impl {
     }
 };
 
-void RaidPages::build(Scene& scene, RaidPageActions actions) {
+void RaidPages::build(Scene& scene, RaidPageActions actions, const std::string& about) {
     m = std::make_shared<Impl>();
+    m->about = about;
     m->ui = &scene.ui();
     m->actions = std::move(actions);
     Impl* self = m.get();
@@ -378,7 +380,7 @@ void RaidPages::build(Scene& scene, RaidPageActions actions) {
 void RaidPages::start(const RaidStartInfo& info, bool keepFocus) {
     Impl* self = m.get();
     m->pausing = false;
-    UiPanel& panel = m->begin("WRACKLINE", "A raid on a grey test ground: get in at low water, find things, and get out before the sea is back.", info.error, 1460.0f, true);
+    UiPanel& panel = m->begin("WRACKLINE", "A raid on " + m->about + ": get in at low water, find things, and get out before the sea is back.", info.error, 1460.0f, true);
     auto [left, right] = Impl::columns(panel, 1.25f, 1.0f);
     UiButton* focus = nullptr;
     if (info.goOn > 0) {

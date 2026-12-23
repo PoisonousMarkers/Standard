@@ -5,7 +5,8 @@
 namespace wl {
 
 namespace {
-constexpr float kCable = 14.0f; // height of the skips' cable
+constexpr float kCable = 14.0f; // height of the skips' cable on the grey ground
+constexpr float kCableOver = 15.0f; // on the Flats: over the place where you board
 constexpr u32 kAmberPaint = 0xffa326, kSteel = 0x5d666b, kDark = 0x2a3034, kGold = 0xe3b23c;
 } // namespace
 
@@ -37,16 +38,18 @@ void RaidProps::put(Prop& p, const vec3& at, bool visible, bool jump, float yaw)
     for (const Entity e : p.pieces) m_world->get<MeshRenderer>(e).visible = visible;
 }
 
-void RaidProps::build(World& world, const Art& art, const RaidMap& map, const RaidRules& rules) {
+void RaidProps::build(World& world, const Art& art, const RaidMap& map, const RaidRules& rules, const RaidLand& land) {
     m_world = &world;
     m_map = map;
+    m_flats = land.key() == std::string(kFlatsLand);
+    const RaidLand::Sea wide = land.sea();
     m_low = rules.tide.start;
     const MeshRef cube = art.cube, ball = art.sphere, tube = art.cylinder;
     constexpr float w = RaidGround::kHalfWidth, shore = RaidGround::kShore, barrage = RaidGround::kBarrage;
 
-    m_water = m_world->create(Transform{{0.0f, m_low, 0.5f * (shore + barrage)}}, "Sea");
+    m_water = m_world->create(Transform{{wide.middle.x, m_low, wide.middle.y}}, "Sea");
     WaterVolume sea;
-    sea.size = {2.0f * w, shore - barrage};
+    sea.size = wide.size;
     sea.depth = 20.0f;
     sea.waveHeight = 0.07f;
     sea.waveLength = 5.0f;
@@ -59,12 +62,15 @@ void RaidProps::build(World& world, const Art& art, const RaidMap& map, const Ra
     sea.look.foam = 0.0f;
     m_world->add<WaterVolume>(m_water, sea);
 
-    Prop cable = prop({RaidGround::kSkips, kCable, 0.5f * (shore + barrage)});
-    piece(cable, cube, {}, {0.08f, 0.08f, shore - barrage}, kDark);
+    if (!m_flats) { // there it is in the land's model
+        Prop cable = prop({RaidGround::kSkips, kCable, 0.5f * (shore + barrage)});
+        piece(cable, cube, {}, {0.08f, 0.08f, shore - barrage}, kDark);
+    }
 
     for (const ExitPlace& e : map.exits) {
         Prop thing, ride;
-        switch (e.kind) {
+        if (m_flats) flatsExit(e, art, thing, ride);
+        else switch (e.kind) {
         case ExitKind::Gate: {
             // An arch on the left wall; you leave over the plate in front of it.
             Prop arch = prop({-w, e.at.y, e.at.z});
@@ -144,15 +150,16 @@ void RaidProps::place(const Raid* raid, bool jump) {
 
     for (size_t i = 0; i < m_exitProps.size(); ++i) {
         const ExitPlace& place = raid ? raid->place(i) : m_map.exits[i];
-        if (place.kind == ExitKind::Gate) paint(m_gateLamp.pieces[0], !raid || raid->open(i) ? 0x9dffb8 : 0xff5a4a);
+        if (place.kind == ExitKind::Gate)
+            for (const Entity e : m_gateLamp.pieces) paint(e, !raid || raid->open(i) ? 0x9dffb8 : 0xff5a4a);
         const auto afloat = [&](const vec3& at) { return vec3(at.x, std::max(at.y, sea.position.y), at.z); };
-        if (m_exitProps[i].root != kNullEntity) put(m_exitProps[i], afloat(place.at), true, jump);
+        if (m_exitProps[i].root != kNullEntity) put(m_exitProps[i], afloat(place.at), true, jump, place.yaw);
         if (m_rides[i].root == kNullEntity) continue;
         const vec3 at = afloat(place.board);
         const bool here = raid && raid->exit(i).state == Raid::ExitState::Here;
-        put(m_rides[i], at, here, jump);
+        put(m_rides[i], at, here, jump, place.yaw);
         if (place.kind == ExitKind::Skip) {
-            const float rod = kCable - at.y - 2.4f;
+            const float rod = (m_flats ? place.board.y + kCableOver : kCable) - at.y - 2.4f;
             m_world->setTransformImmediate(m_rides[i].pieces.back(), Transform{{0.0f, 2.4f + 0.5f * rod, 0.0f}, quat(1, 0, 0, 0), {0.08f, rod, 0.08f}});
         }
     }

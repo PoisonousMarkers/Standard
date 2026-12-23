@@ -173,6 +173,10 @@ The theme on the main menu stands in for the walk out: `Soundscape::setMenuMusic
 | | |
 |---|---|
 | `--raid` | a raid on the grey ground instead of the yard; with `--selftest`, its own self-test |
+| `--flats` | a raid on the real Long Flats, see below |
+| `--set-out` | with `--raid` or `--flats`: past the start page, on with the raid you are in or a new one with the free kit |
+| `--site-shot SITE:NAME` | a picture that a site's file asks for, such as `cable-halls:yard`; a wrong name lists them all |
+| `--screenshot FILE` | ends after 40 frames and saves the last one |
 | `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena, 5 Bulwark, 6 models, 7 Locker |
 | `--gadgets` | the decoy bell, fog pot and limpet charge, cables and crates to break, and the rules for what machines hear |
 | `--shot N` | a staged moment for screenshots, 1 to 23, or 0 for the menu (with `--frames`, `--capture`) |
@@ -250,6 +254,20 @@ Every number is in `assets/data/raid.json`, with the defaults in `src/RaidRules.
 
 A saved raid leaves out what lasts for moments: bullets and rockets in the air, gadgets at work, smoke, and loose pieces
 of wrecks.
+
+## A raid on the real Flats
+
+`wrackline --flats` is the same raid on 900 x 900 m, dressed from `assets/sites/*.json` and `assets/models/env`
+([ENVIRONMENTS.md](ENVIRONMENTS.md) says what is in them). A site that is missing is left out, and what is wrong in a file is
+in the log. The first start builds the navmeshes, which takes some seconds; they are then kept in `flats/` beside the
+saves until a file changes. A saved raid goes on where it is, whichever ground you ask for.
+
+- `RaidLand`: what the game asks of either ground. `greyLand()` is the strip.
+- `SiteFile`: reads and checks a file. `FlatsLand`: the ground, what is solid, the ways, the machines, the loot, the exits.
+- `SiteView`: the models, a part at a time, and the nearest 14 lamps.
+- The words on a site's loot ("filters", "optics") are looked up under `labels` in `loot.json`; one that is not there
+  counts as anything.
+- `--site-shot "cable-halls:hall a" --screenshot out.png` takes a picture without machines or devices, at the shot's minute.
 
 ## What you own, and what you take along (`--storage`)
 

@@ -12,6 +12,7 @@ struct RaidProfile {
     Json home = Json::array();                  // a stand-in for High Staithe: a list of what you own
     std::optional<LostPack> pack;               // lies on the wrack line in the next raid
     Json raid;                                  // the checkpoint of the raid you are in; null at home
+    std::string ground = "grey";                // that raid's, or the last one's, where the pack lies: RaidLand::key()
     Json setOut;                                // what you left home with, and the pack that lay there:
     std::optional<LostPack> packThen;           // given back if that checkpoint can ever not be read
 
