@@ -29,6 +29,8 @@ struct PSOutput {
 static const float3 kSeaClears = float3(1.0, 1.12, 1.45);  // how fast silty water swallows red, green and blue, to one another
 static const float kSeaFinest = 0.0022;                    // spread of the slopes too small for the tiles (squared)
 
+static const float kSeaRings = 1.8;                        // rings and wakes, stronger than life: under a grey sky the real ones hardly show
+
 // Slopes of the faces of rough water that can be seen, along the view: at a low angle those that lean away are
 // hidden behind those that lean here, so far water shows more of the higher, darker sky and less of a mirror.
 // t: tangent of the angle the water is seen at; s: spread of the slopes along the view.
@@ -69,7 +71,14 @@ float4 seaSurface(float2 pixel, float3 P, float3 V, float dist, float viewDepth,
     wide.xyw *= kSeaRange; fine.xyw *= kSeaRange;
     wide.z *= kSeaRange * kSeaRange; fine.z *= kSeaRange * kSeaRange;
     float2 much = float2(SeaWind.z * shallows.x, ruffle * 1.25 * shallows.y);
-    float2 slope = trains + wide.xy * much.x * (1.0 + 0.22 * clamp(wide.w, -2.0, 2.5)) + fine.xy * much.y * (1.0 + 0.25 * clamp(wide.w, -2.0, 2.5)) + ripple;
+    float2 slope = trains + wide.xy * much.x * (1.0 + 0.22 * clamp(wide.w, -2.0, 2.5)) + fine.xy * much.y * (1.0 + 0.25 * clamp(wide.w, -2.0, 2.5)) + ripple * kSeaRings;
+    // Close by there are wrinkles a hand wide and less: the short waves once more, a quarter of their size and turned.
+    float close = 1.0 - smoothstep(4.0, 14.0, dist);
+    if (close > 0.0) {
+        float2 turned = float2(dot(xz, float2(0.819, 0.574)), dot(xz, float2(-0.574, 0.819)));
+        float2 least = SeaTiles.Sample(SeaTilesSampler, float3(turned / (kSeaTile.y * 0.23), 1.0)).xy * (kSeaRange * 0.55 * much.y * close);
+        slope += float2(dot(least, float2(0.819, -0.574)), dot(least, float2(0.574, 0.819)));
+    }
     float rest = kSeaFinest + 2.0 * lost + max(wide.z - dot(wide.xy, wide.xy), 0.0) * much.x * much.x + max(fine.z - dot(fine.xy, fine.xy), 0.0) * much.y * much.y;
     if (WetParams.z > 0.0) {
         slope += rainRings(xz, time, WetParams.z) * saturate(1.8 - dist * 0.1);
@@ -123,8 +132,8 @@ float4 seaSurface(float2 pixel, float3 P, float3 V, float dist, float viewDepth,
     }
     if (Options.y > 0.5) {
         float found;
-        float lean = (ign(pixel.yx + 17.0, frameIndex()) - 0.5) * 1.6 * spread;
-        float3 image = traceReflection(P, normalize(F + here * lean), V, 0.0, noise, found);
+        float lean = (ign(pixel.yx + 17.0, frameIndex()) - 0.5) * 0.9 * spread;
+        float3 image = traceReflection(P, normalize(F + here * lean), V, 0.0, noise, 0.03, found);
         seen = lerp(seen, image, found);
     }
     mirror *= film;

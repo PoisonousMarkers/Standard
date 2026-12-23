@@ -109,6 +109,7 @@ void RaidProps::build(World& world, const Art& art, const RaidMap& map, const Ra
     sea.waveHeight = 0.07f;
     sea.waveLength = 5.0f;
     sea.windAngle = kSeaWind;
+    sea.rippleCell = 0.08f; // fine enough for the rings of a drop, and 20 m of them round the eye
     sea.wind = 5.0f; // from setWind() on, the weather's
     sea.buoyancy = sea.absorbFluid = false;
     sea.look.color = vec3(0.345f, 0.33f, 0.285f); // silt: grey-brown, never green or blue

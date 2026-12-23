@@ -996,7 +996,7 @@ void Renderer::passParticles(SDL_GPUCommandBuffer* cmd) {
     struct ParticleFS {
         vec4 params;  // blend (0 add, 1 alpha, 2 premultiplied), softness, lit, has texture
         vec4 params2; // flipbook columns, rows, blend frames, roundness
-        vec4 params3; // gas, glow
+        vec4 params3; // gas, glow, foot of what stands on end
     };
     const vec3 right = m_camera.right();
     const vec3 up = m_camera.up();
@@ -1024,7 +1024,7 @@ void Renderer::passParticles(SDL_GPUCommandBuffer* cmd) {
         fs.params = vec4(static_cast<float>(p.blend), std::max(p.softness, 0.0f), std::clamp(p.lit, 0.0f, 1.0f),
                          p.texture ? 1.0f : 0.0f);
         fs.params2 = vec4(vs.flipbook.x, vs.flipbook.y, p.blendFrames ? 1.0f : 0.0f, std::clamp(p.roundness, 0.0f, 1.0f));
-        fs.params3 = vec4(p.gas ? 1.0f : 0.0f, std::max(p.glow, 0.0f), 0.0f, 0.0f);
+        fs.params3 = vec4(p.gas ? 1.0f : 0.0f, std::max(p.glow, 0.0f), p.gas && p.mode == ParticleRenderMode::Stretched && p.pivot.y < 0.0f ? 0.5f + 0.5f * p.pivot.y : 0.0f, 0.0f);
         SDL_PushGPUFragmentUniformData(cmd, 1, &fs, sizeof(fs));
         SDL_GPUTextureSamplerBinding tex[3] = {
             {p.texture ? p.texture->handle() : m_white->handle(), m_trilinearClamp},

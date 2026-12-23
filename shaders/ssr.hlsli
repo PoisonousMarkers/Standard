@@ -6,7 +6,7 @@
 // Walk along the reflected ray over the picture, from pixel to pixel in growing
 // steps, and read last frame's image where the ray goes behind something. What is not found is for the caller
 // to fill with the sky, which is also what most rays outdoors end in: so every end here fades into it.
-float3 traceReflection(float3 P, float3 N, float3 V, float roughness, float noise, out float confidence) {
+float3 traceReflection(float3 P, float3 N, float3 V, float roughness, float noise, float selfBias, out float confidence) {
     confidence = 0.0;
     float3 R = reflect(-V, N);
     static const float kReach = 140.0;  // m
@@ -24,7 +24,8 @@ float3 traceReflection(float3 P, float3 N, float3 V, float roughness, float nois
     if (pixels < 2.0) return 0.0;
 
     // Seen at a low angle one pixel covers metres of ground: without this it would mirror itself.
-    float bias = 0.02 + 0.0010 * from.w / max(dot(N, V), 0.01);
+    // selfBias: 1 for what is in the depth picture itself, less for water, which is drawn over it.
+    float bias = 0.02 + selfBias * 0.0010 * from.w / max(dot(N, V), 0.01);
     float steps = Options.w;
     float before = 0.0, zBefore = from.w, hit = -1.0;
     [loop] for (float i = 0.0; i < steps; i += 1.0) {

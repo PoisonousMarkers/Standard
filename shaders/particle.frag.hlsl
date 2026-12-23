@@ -12,7 +12,7 @@ SD_TEXTURE2D(Fog, 2);
 cbuffer ParticleFS : register(b1, space3) {
     float4 Params;  // x blend (0 additive, 1 alpha, 2 premultiplied), y soft distance (m), z lit 0..1, w has texture
     float4 Params2; // x flipbook columns, y rows, z 1 = blend frames, w roundness 0..1
-    float4 Params3; // x 1 = gas, y how bright its heat shines
+    float4 Params3; // x 1 = gas, y how bright its heat shines, z how far up the picture its foot is (what stands on end)
 };
 
 struct PSInput {
@@ -58,7 +58,19 @@ float4 picture(float4 inFrame, float4 frames) {
 }
 
 float4 main(PSInput input) : SV_Target0 {
-    float4 tex = picture(input.inFrame, input.frames);
+    // What stands on the ground or on water is round and the picture is flat: seen from above, the side towards
+    // us stands lower, so its foot is a bow and not a straight cut. It thins out into what it stands on.
+    float4 inFrame = input.inFrame;
+    float foot = 1.0;
+    if (Params3.z > 0.0) {
+        float across = (inFrame.x - 0.5) / 0.34;
+        float bow = (0.26 * saturate(input.upWay.z)) * step(0.3, input.upWay.y) * sqrt(saturate(1.0 - across * across));
+        float up = 1.0 - Params3.z - inFrame.y; // over the foot
+        inFrame.y -= bow * saturate(1.0 - up / 0.35);
+        foot = smoothstep(-0.005, 0.055, 1.0 - Params3.z - inFrame.y);
+        if (inFrame.y > 1.0) return 0.0;
+    }
+    float4 tex = picture(inFrame, input.frames);
     float2 screenUv = input.position.xy * RenderSize.zw;
 
     // Soft particles: fade out where the particle comes close to the surface behind it, and where it comes close to the eye.
@@ -78,7 +90,7 @@ float4 main(PSInput input) : SV_Target0 {
         fire = lerp(kEmber, kFire, tex.b) * (tex.b * tex.b * Params3.y);
         tex.rgb = 1.0;
         // What fades is eaten away from its thin places, instead of paling all over.
-        float gone = 0.4 * (1.0 - saturate(input.color.a));
+        float gone = max(0.4 * (1.0 - saturate(input.color.a)), 0.75 * (1.0 - foot));
         tex.a = saturate((tex.a - gone) / (1.0 - gone));
     } else if (Params.z > 0.0) {
         // No normal: the light is wrapped half way round (a sprite seen in a volume). A round one is a ball of it.

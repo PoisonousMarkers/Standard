@@ -96,6 +96,7 @@ void YardScene::onEnter() {
     m_player.build(world(), m_art);
     m_parts.build(world(), m_art, m_player);
     m_effects.build(world(), m_art);
+    m_effects.water(fluids());
     m_effects.marks().build(world(), r);
     m_weather.build(*this, m_art);
     m_weather.hold(m_options.weather, m_options.skyAt);

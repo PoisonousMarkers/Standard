@@ -386,6 +386,7 @@ struct Effects::Impl {
     PhysicsWorld* physics = nullptr;
     std::vector<std::pair<vec3, Ground>> things; // where each that stands about has its origin
     const Sim* sim = nullptr;
+    FluidSystem* sea = nullptr; // whose surface dents
     float water = -1.0e9f, aim = 0.0f; // where the player is
     // Going on.
     vec3 muzzle{0.0f};
@@ -393,6 +394,33 @@ struct Effects::Impl {
     Marks* marks = nullptr;
     float seared = 0.0f; // s the beam has been burning
     float walked = 0.0f, wet = 0.0f;      // m waded since the last ring; s it goes on dripping
+
+    // Real rings: the surface dents here, and the waves run out from it. `dent`: metres.
+    void dent(const vec3& at, float deep, float wide) {
+        if (sea) sea->splash(at, deep, wide);
+    }
+    // What was thrown up falls back in the middle, twice, each time less: that is where the rings behind the first come from.
+    struct Dent {
+        vec3 at;
+        float in, deep, wide; // s from now
+    };
+    std::vector<Dent> dents;
+    void plunge(const vec3& at, float deep, float wide) {
+        dent(at, deep, wide);
+        const float beat = 0.22f + 0.32f * std::sqrt(wide);
+        dents.push_back({at, beat, -0.6f * deep, 0.7f * wide});
+        dents.push_back({at, 1.7f * beat, 0.5f * deep, 0.6f * wide});
+        dents.push_back({at, 2.5f * beat, -0.25f * deep, 0.55f * wide});
+        for (int i = static_cast<int>(3.0f + 9.0f * wide); i > 0; --i) { // and the drops, all round it
+            const float w = random(0.0f, math::kTau), out = wide * random(0.8f, 2.6f);
+            dents.push_back({at + vec3(std::sin(w) * out, 0.0f, std::cos(w) * out), random(0.6f, 2.2f) * beat, random(0.10f, 0.22f) * deep, 0.12f});
+        }
+    }
+    void fallBack(float dt) {
+        for (Dent& d : dents)
+            if ((d.in -= dt) <= 0.0f) dent(d.at, d.deep, d.wide);
+        std::erase_if(dents, [](const Dent& d) { return d.in <= 0.0f; });
+    }
 
     float random() { // 0..1
         seed = seed * 1664525u + 1013904223u;
@@ -642,6 +670,7 @@ struct Effects::Impl {
         mist.life = 1.2f;
         spray(kDust, 3 + static_cast<int>(4.0f * size), mist);
         emit(kRings, from(at + vec3(0, kWaterJump, 0), math::kUp, kFoam, 4.0f * size));
+        plunge(at, 0.16f + 0.14f * size, 0.6f + 0.7f * size);
     }
     // Is there water over the ground where it burst?
     bool inWater(const vec3& at, vec3& surface) const {
@@ -656,7 +685,8 @@ struct Effects::Impl {
         ParticleSpray d = from(at + vec3(0, 0.05f, 0), math::kUp, kFoam, 0.7f + 0.5f * s);
         d.speed = 0.6f + 0.8f * s;
         spray(kDrops, 2 + static_cast<int>(12.0f * s), d);
-        emit(kRings, from(at + vec3(0, kWaterJump, 0), math::kUp, kFoam, 0.7f + 1.6f * s));
+        emit(kRings, from(at + vec3(0, kWaterJump, 0), math::kUp, vec4(vec3(kFoam), 0.35f + 0.5f * s), 0.7f + 1.6f * s));
+        plunge(at, 0.02f + 0.16f * s, 0.20f + 0.45f * s);
     }
     // Something heavy or fast on the ground: a low ring of dust, or of mud.
     void thump(const vec3& at, float size, int ways) {
@@ -700,10 +730,18 @@ struct Effects::Impl {
             wet = std::min(wet + 2.0f * dt, deep > 0.25f ? 4.0f : 1.0f);
             const vec3 at(feet.x, water + kWaterJump, feet.z);
             walked += speed * dt;
-            if (walked > 0.45f) { // the wake
+            // The legs push the water up in front and leave a hollow behind: that makes the bow wave and the wake.
+            const float push = math::saturate(speed / 5.0f);
+            if (push > 0.05f) {
+                const vec3 way = motor.velocity() / std::max(speed, 0.01f);
+                dent(at + 0.28f * vec3(way.x, 0.0f, way.z), -0.42f * push * dt, 0.30f);
+                dent(at - 0.22f * vec3(way.x, 0.0f, way.z), 0.42f * push * dt, 0.30f);
+            }
+            if (walked > 0.45f) { // the foam on it
                 walked = 0.0f;
-                const float s = math::saturate(speed / 5.0f);
-                emit(kRings, from(at, math::kUp, vec4(vec3(kFoam), 0.8f), 0.8f + 1.1f * s));
+                const float s = push;
+                dent(at + vec3(random(-0.14f, 0.14f), 0.0f, random(-0.14f, 0.14f)), 0.012f + 0.03f * s, 0.20f); // a leg goes in
+                emit(kRings, from(at, math::kUp, vec4(vec3(kFoam), 0.2f + 0.45f * s), 0.8f + 1.1f * s));
                 if (speed > 1.5f) {
                     const vec3 way = motor.velocity() / speed;
                     emit(kCrown, from(at + way * 0.25f + vec3(random(-0.15f, 0.15f), 0, random(-0.15f, 0.15f)), math::kUp, vec4(vec3(kFoam), 0.55f), 0.35f + 0.55f * s));
@@ -744,6 +782,9 @@ struct Effects::Impl {
             if (sea > under.y + 0.04f) {
                 if (sea > middle.y + 2.0f * on.radius()) continue; // far under
                 const vec3 at(middle.x, sea + kWaterJump, middle.z);
+                const float push = math::saturate(speed / 6.0f) * dt;
+                dent(at - 0.8f * on.radius() * back, -0.5f * push, 0.8f * on.radius());
+                dent(at + 0.8f * on.radius() * back, 0.5f * push, 0.8f * on.radius());
                 if (due(1.6f * speed * share, dt) > 0) emit(kRings, from(at, math::kUp, vec4(vec3(kFoam), 0.8f), 1.2f + 2.0f * on.radius()));
                 if (due(1.3f * speed * share, dt) > 0) emit(kCrown, from(at, math::kUp, vec4(vec3(kFoam), 0.8f), 0.45f + 1.1f * on.radius()));
                 continue;
@@ -974,14 +1015,16 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
     case Fx::Splash: b.splash(at, math::saturate(e.strength)); break;
     case Fx::Stroke:
         b.emit(kCrown, Impl::from(at, up, kFoam, 0.7f));
-        b.emit(kRings, Impl::from(at + vec3(0, kWaterJump, 0), up, kFoam, 1.4f));
+        b.emit(kRings, Impl::from(at + vec3(0, kWaterJump, 0), up, vec4(vec3(kFoam), 0.6f), 1.4f));
+        b.dent(at, 0.05f, 0.35f);
         break;
     case Fx::Footstep: // value: 1 in water, 2 on silt
         if (e.value == 1) {
             const vec3 on(at.x, std::max(b.water, at.y), at.z);
             b.emit(kCrown, Impl::from(on, up, kFoam, 0.35f + 0.45f * e.strength));
             b.spray(kDrops, 3, Impl::from(on + vec3(0, 0.04f, 0), up, kFoam, 0.6f));
-            b.emit(kRings, Impl::from(on + vec3(0, kWaterJump, 0), up, kFoam, 0.6f + 0.5f * e.strength));
+            b.emit(kRings, Impl::from(on + vec3(0, kWaterJump, 0), up, vec4(vec3(kFoam), 0.4f), 0.6f + 0.5f * e.strength));
+            b.dent(on, 0.02f + 0.035f * e.strength, 0.22f);
         } else if (e.value == 2 || b.groundAt(at, up) == Ground::Silt) {
             if (e.strength < 0.35f) break;
             ParticleSpray c = Impl::from(at + vec3(0, 0.03f, 0), up, kMud, 0.55f);
@@ -1098,6 +1141,10 @@ void Effects::drawThreats(const std::vector<RailLine>& lines, const std::vector<
     }
 }
 
+void Effects::water(FluidSystem& sea) {
+    if (m) m->sea = &sea;
+}
+
 void Effects::standing(const std::vector<SiteFile>& sites) {
     if (!m) return;
     m->things.clear();
@@ -1120,6 +1167,7 @@ void Effects::follow(const Sim& sim, float water, float dt) {
     b.aim = sim.aimBlend(1.0f);
     if (dt <= 0.0f) return; // everything stands still
     b.gun(dt);
+    b.fallBack(dt);
     b.body(sim, dt);
     b.machines(sim, dt);
     b.marks = &m_marks;

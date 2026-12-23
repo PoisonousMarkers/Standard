@@ -117,6 +117,7 @@ VSOutput main(uint vertexId : SV_VertexID, uint instanceId : SV_InstanceID) {
         axisX = CameraRight.xyz * co + CameraUp.xyz * s;
         axisY = CameraUp.xyz * co - CameraRight.xyz * s;
     }
+    if (Flipbook.w < 0.0 && c.y < 0.0) c.y = -1.35; // room under its foot for the bow of the near side (particle.frag)
     float3 world = center + axisX * ((c.x - Flipbook.z) * extent.x) + axisY * ((c.y - Flipbook.w) * extent.y);
 
     // Flipbook: frames left to right, top to bottom.
@@ -125,6 +126,11 @@ VSOutput main(uint vertexId : SV_VertexID, uint instanceId : SV_InstanceID) {
 
     VSOutput o;
     o.position = mul(ViewProj, float4(world, 1.0));
+    if (Flipbook.w < 0.0) { // stands on its foot: the near side of that is in front of the water or ground there
+        float3 nearer = CameraPos.xyz - world;
+        float4 closer = mul(ViewProj, float4(world + nearer * min(0.7 * p.positionSize.w / max(length(nearer), 1e-3), 0.5), 1.0));
+        o.position.z = closer.z / closer.w * o.position.w;
+    }
     o.color = p.color;
     o.frames = float4(frameCell(p.frame.x, cols, rows), frameCell(p.frame.y, cols, rows));
     o.inFrame = float4(flip * c.x * 0.5 + 0.5, 0.5 - c.y * 0.5, p.frame.z, length(CameraPos.xyz - world));

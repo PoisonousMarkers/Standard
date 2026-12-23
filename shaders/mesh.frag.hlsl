@@ -701,7 +701,7 @@ float4 main(PSInput input) : SV_Target0 {
 #ifndef PROBE
         if (Options.y > 0.5 && s.roughness < 0.6) {
             float conf;
-            float3 ssr = traceReflection(input.worldPos, n, v, s.roughness, noise, conf);
+            float3 ssr = traceReflection(input.worldPos, n, v, s.roughness, noise, 1.0, conf);
             reflection = lerp(reflection, ssr, conf);
         }
 #endif

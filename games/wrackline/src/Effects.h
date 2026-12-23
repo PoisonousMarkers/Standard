@@ -3,6 +3,10 @@
 // for the eye only: removing it changes nothing in the simulation.
 #include "Marks.h"
 
+namespace sd {
+class FluidSystem;
+}
+
 namespace wl {
 
 // A flat ring one metre in radius, seen from both sides; `inside` 0 to 1 is the hole.
@@ -13,6 +17,7 @@ struct SiteFile;
 class Effects {
 public:
     void build(World& world, const Art& art);
+    void water(FluidSystem& sea); // whose surface gets rings and wakes
     void standing(const std::vector<SiteFile>& sites); // the things that stand about: which are steel and which are wood
     void on(const Sim& sim); // the ground they are on, for what is played before the first follow()
     void play(const FxEvent& e, const vec3& muzzle); // muzzle: of the drawn gun, for the flash
