@@ -51,7 +51,7 @@ public:
 
     Feel() {
         art.player = bonesFile("wracker");
-        art.guns = {bonesFile("halyard"), bonesFile("scupper"), bonesFile("bodkin")};
+        for (int g = 0; g < kWeaponCount; ++g) art.guns[static_cast<size_t>(g)] = bonesFile(weaponItem(g));
         sim = std::make_unique<Sim>(world, physics, nav, tuning, art, 7);
         for (auto [e, m] : world.registry().view<RobotModel>().each()) m_others.push_back(e);
     }
@@ -75,10 +75,7 @@ public:
         heard.clear();
         m_now = -1.0f;
         m_guns.fill(kNullEntity);
-        for (auto [e, m] : world.registry().view<RobotModel>().each())
-            for (size_t g = 0; g < m_guns.size(); ++g)
-                if (m.model == art.guns[g] && std::find(m_others.begin(), m_others.end(), e) == m_others.end()) m_guns[g] = e;
-        for (const Entity e : m_guns) m_others.push_back(e);
+        findGuns();
         for (int i = 0; i < static_cast<int>(1.5f * hz); ++i) frame(1.0f / hz, false); // settle
         const int count = static_cast<int>(std::lround(seconds * hz));
         for (int i = 0; i < count; ++i) {
@@ -90,6 +87,16 @@ public:
     }
 
 private:
+    // The figure makes a gun when it has it for the first time.
+    void findGuns() {
+        for (auto [e, m] : world.registry().view<RobotModel>().each())
+            for (size_t g = 0; g < m_guns.size(); ++g)
+                if (m_guns[g] == kNullEntity && m.model == art.guns[g] && std::find(m_others.begin(), m_others.end(), e) == m_others.end()) {
+                    m_guns[g] = e;
+                    m_others.push_back(e);
+                    break;
+                }
+    }
     static ModelRef bonesFile(const std::string& name) { return bonesOf(modelFile(name), name); }
     void frame(float dt, bool keep) {
         constexpr float kStep = 1.0f / 60.0f;
@@ -143,6 +150,7 @@ private:
             f.toe[i] = 2.0f * std::atan2(bent.x, bent.w);
         }
         f.weapon = p.weapon, f.ammo = sim->guns().ammo(), f.reload = p.reload;
+        if (m_guns[static_cast<size_t>(p.weapon)] == kNullEntity) findGuns();
         const RobotModel& gun = world.get<RobotModel>(m_guns[static_cast<size_t>(p.weapon)]);
         const mat4 root = world.get<Transform>(m_guns[static_cast<size_t>(p.weapon)]).matrix(), toGun = glm::inverse(root);
         const auto moved = [&](const char* bone) { // from its place in the gun
@@ -155,7 +163,7 @@ private:
         f.gun.magazine = moved("magazine");
         f.gun.held = back * (magazine.position - p.feet);
         f.gun.magazineSize = magazine.scale.y;
-        f.gun.action = moved(p.weapon == kBodkin ? "slide" : "bolt").z;
+        f.gun.action = moved(gun.model->skeleton.find("slide") >= 0 ? "slide" : "bolt").z;
         frames.push_back(std::move(f));
     }
 

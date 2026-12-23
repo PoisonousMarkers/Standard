@@ -13,6 +13,7 @@ namespace wl {
 namespace {
 
 constexpr float kSeeTheEnd = 2.0f; // seconds
+constexpr float kDarkRoom = 0.88f, kDimRoom = 0.6f; // how much of the light of the sky is missing in the rooms of the sites
 
 std::string metres(float v) {
     char b[24];
@@ -26,7 +27,7 @@ constexpr int kSiteShot = 99; // as a --raid-shot
 // --- Setting up -------------------------------------------------------------------------------
 
 RaidScene::RaidScene(RaidOptions o)
-    : PackScene({.selftest = o.selftest, .shot = !o.siteShot.empty() ? kSiteShot : o.shot > 0 ? o.shot : -1, .gadgets = true, .panel = o.panel}), m_how(o), m_raidShot(o.siteShot.empty() ? o.shot : kSiteShot), m_campaign(std::move(o.game)) {}
+    : PackScene({.selftest = o.selftest, .shot = !o.siteShot.empty() ? kSiteShot : o.shot > 0 ? o.shot : -1, .gadgets = true, .panel = o.panel, .weather = o.weather, .skyAt = o.skyAt, .graphics = o.graphics, .screen = o.screen, .graphicsPage = o.graphicsPage}), m_how(o), m_raidShot(o.siteShot.empty() ? o.shot : kSiteShot), m_campaign(std::move(o.game)) {}
 
 void RaidScene::onEnter() {
     std::string error;
@@ -34,6 +35,13 @@ void RaidScene::onEnter() {
     if (real()) m_rules = m_campaign->rules(); // with what the workshops change
     else loadRaidRules(m_rules);
     PackScene::onEnter();
+    if (const auto* land = dynamic_cast<const FlatsLand*>(m_land.get())) { // the halls and holds that no sky gets into
+        std::vector<SkyRoom> rooms;
+        for (const SiteFile& site : land->files())
+            for (const SiteFile::Room& r : site.rooms) rooms.push_back({{r.lo, r.hi}, r.mood == "dark" ? kDarkRoom : kDimRoom, r.mood == "dark" ? 0.4f : 0.25f});
+        m_weather.setRooms(std::move(rooms));
+    }
+    m_sounds.setSurface([this](const FxEvent& e) { return groundAt(*m_sim, e.position) == Ground::Silt ? Sounds::Silt : Sounds::Concrete; });
 }
 
 Sim& RaidScene::makeSim(u32) {
@@ -69,6 +77,17 @@ std::string RaidScene::where(const vec3& p) const {
     return site.empty() ? "Between two sites" : site;
 }
 
+SkyClock RaidScene::skyClock() const {
+    SkyClock c;
+    c.seed = static_cast<u32>(m_profile.raids) + 1u;
+    if (const Raid* raid = m_game ? m_game->raid() : nullptr) {
+        c.seconds = raid->seconds();
+        c.length = raid->times().length;
+        c.water = raid->water();
+    }
+    return c;
+}
+
 void RaidScene::opened() {
     m_showInfo = false; // F2 brings the frames a second
     m_benched = true;   // the yard's self-test is not run here
@@ -88,7 +107,7 @@ void RaidScene::opened() {
     a.setOut = [this](bool own) { setOut(own ? RaidGame::Kit::Own : RaidGame::Kit::Free); };
     a.resume = [this] { goPlay(); };
     a.settings = [this] { openSettings(); };
-    const auto yard = [this] { app().setScene(std::make_unique<YardScene>(Options{.gadgets = true, .panel = m_options.panel})); };
+    const auto yard = [this] { app().setScene(std::make_unique<YardScene>(Options{.gadgets = true, .panel = m_options.panel, .graphics = m_options.graphics})); };
     a.toStart = [this, yard] {
         if (!m_saveError.empty()) save(); // else opening the pause page did it
         if (!real() && elsewhere() && !m_profile.inRaid()) return change({});
@@ -110,6 +129,7 @@ void RaidScene::opened() {
         SessionLog::reason("Quit in the menu");
         app().quit();
     };
+    a.graphics = graphicsActions();
     m_pages.build(*this, std::move(a), m_land->about());
 
     if (m_raidShot > 0) {
@@ -141,7 +161,7 @@ void RaidScene::begin() {
 }
 
 void RaidScene::leaveTo(const std::string& notice) {
-    app().setScene(std::make_unique<HomeScene>(Options{.gadgets = true, .panel = m_options.panel}, HomeOptions{.on = true, .game = m_campaign, .notice = notice}));
+    app().setScene(std::make_unique<HomeScene>(Options{.gadgets = true, .panel = m_options.panel, .graphics = m_options.graphics}, HomeOptions{.on = true, .game = m_campaign, .notice = notice}));
 }
 
 void RaidScene::onQuit() {
@@ -225,7 +245,7 @@ void RaidScene::openMenu(bool) {
     if (m_page != Page::Play) return;
     save();
     halt(Page::Pause);
-    m_pages.pause(m_saveError);
+    m_pages.pause(m_saveError, m_options.graphicsPage);
 }
 
 // Also what closes the page of the gun's parts.
@@ -572,6 +592,7 @@ void RaidScene::stage() {
     const Things lost = {{{Where::Kit, Pack::kGuns}, {"scupper", 1, 1}}, {{Where::Pack, 0}, {"scupper_round", 24, 24}}, {{Where::Pack, 1}, {"copper_cable", 3}}};
     const LostPack old{map.wrack({4.0f, 0.0f, -70.0f}, m_rules.times.wrackLine), toJson(lost), 2};
 
+    if (m_raidShot >= 40 && m_raidShot != kSiteShot) return stageTracks();
     switch (m_raidShot) {
     case kSiteShot: // the file's minutes are those of a raid on Fair Tide
         m_profile.difficulty = Difficulty::Fair;
@@ -707,6 +728,14 @@ void RaidScene::stage() {
         stand(s.position - yawForward(yaw) * (std::max(half.x, half.z) + 1.4f) - yawRight(yaw) * 0.6f + vec3(0, 0.3f, 0), yaw, -0.3f);
         break;
     }
+    case 30: // in the first cable hall, looking out of it, with the light of a hall (Weather::setRooms)
+    case 31: // and from outside, looking in
+        setOut(RaidGame::Kit::Own);
+        m_weather.setRooms({{{{-14.0f, -4.3f, -265.0f}, {14.0f, 0.6f, -247.0f}}, 0.85f, 0.4f}});
+        m_game->skipAhead(500.0f);
+        if (m_raidShot == 30) stand(on(-4.0f, -262.5f), math::kPi + 0.15f, 0.02f);
+        else stand(on(-10.0f, -236.0f), -0.2f, -0.03f);
+        break;
     default: // 12: as much on the screen as there can be
         m_profile.pack = old;
         setOut(RaidGame::Kit::Own);

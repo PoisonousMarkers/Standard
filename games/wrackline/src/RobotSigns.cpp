@@ -8,17 +8,13 @@ namespace {
 const vec3 kWhite = color::hex(0xeaf1ff), kRed = color::hex(0xff2413);
 const vec3 kPaleSpark{9.0f, 9.6f, 11.0f}, kHotSpark{12.0f, 6.6f, 2.2f}; // linear
 
-// What the machines differ in here. gauge and tyre as in RobotTraces.
-struct Build {
-    float size, gauge, tyre;
-};
-Build buildOf(RobotKind k) {
+float sizeOf(RobotKind k) { // the Drover is 1
     switch (k) {
-    case RobotKind::Bulwark: return {1.6f, 2.224f, 0.276f};
-    case RobotKind::Locker: return {0.85f, 0.984f, 0.170f};
-    case RobotKind::Picker: return {0.6f, 0.509f, 0.089f};
-    case RobotKind::Lark: return {0.6f, 1.0f, 0.1f};
-    default: return {1.0f, 1.20f, 0.138f};
+    case RobotKind::Bulwark: return 1.6f;
+    case RobotKind::Locker: return 0.85f;
+    case RobotKind::Picker: return 0.6f;
+    case RobotKind::Lark: return 0.6f;
+    default: return 1.0f;
     }
 }
 bool isMachine(const Robot& r) { return r.kind() != RobotKind::Board && r.kind() != RobotKind::RackPlate; }
@@ -28,7 +24,6 @@ float hash(int n) { // 0..1, always the same for a robot
     h = (h ^ (h >> 13)) * 1274126177u;
     return static_cast<float>((h ^ (h >> 16)) & 0xffffu) / 65535.0f;
 }
-float wrap(float a) { return std::remainder(a, math::kTau); }
 
 // A small bright middle that covers what is behind it, and a wide glow that only adds light. Premultiplied.
 TextureRef haloTexture(Renderer& r) {
@@ -84,7 +79,6 @@ float RobotSigns::smokesFor(int robot) { return math::lerp(kSmokesAtLeast, kSmok
 
 void RobotSigns::build(Renderer& r) {
     m_motes.build(r);
-    m_traces.build(r);
     m_halo = haloTexture(r);
     m_soot = r.loadTexture("fx/fx_scorch.png");
     m_sootMesh = r.createMesh(sootMesh());
@@ -99,7 +93,6 @@ RobotSigns::Record& RobotSigns::recordOf(const Robot& robot) {
     r.id = robot.id();
     r.mood = robot.mood(); // it was like this before anybody looked
     r.clock = 4.0f * hash(robot.id());
-    r.yaw = robot.yaw();
     m_records.push_back(std::move(r));
     return m_records.back();
 }
@@ -137,7 +130,7 @@ void RobotSigns::lamp(const Robot& robot, Record& r, World& world, const vec3& e
     l.at = vec3(on[3]);
     l.way = -glm::normalize(vec3(on[2]));
     l.away = glm::length(l.at - eye);
-    l.size = buildOf(robot.kind()).size;
+    l.size = sizeOf(robot.kind());
     l.id = r.id;
     if (l.away < kHaloReach) m_lamps.push_back(l);
 }
@@ -176,14 +169,11 @@ void RobotSigns::skin(const Robot& robot, Record& r, World& world, float dt) {
 }
 
 void RobotSigns::wreck(const Robot& robot, Record& r, World& world, const SignsGround& ground, float alpha, float dt) {
-    const float size = buildOf(robot.kind()).size;
+    const float size = sizeOf(robot.kind());
     const Entity hull = robot.chassis() ? robot.chassis()->hull() : kNullEntity;
     const vec3 low = robot.position();
     const vec3 middle = hull != kNullEntity && world.valid(hull) ? vec3(world.interpolatedWorldMatrix(hull, alpha)[3]) : low + vec3(0, 0.12f, 0);
     const bool drowned = ground.water && ground.water(low) > low.y + 0.1f;
-    if (robot.finished() || r.deadFor > 1.2f) {
-        if (!drowned && r.deadFor < 60.0f) m_traces.scorch(r.id, low, 1.55f * std::sqrt(size), math::kTau * hash(r.id + 77), ground.height);
-    }
     if (drowned || dt <= 0.0f) return;
 
     // Embers off its middle, while there is fire in it.
@@ -217,94 +207,11 @@ void RobotSigns::wreck(const Robot& robot, Record& r, World& world, const SignsG
     }
 }
 
-// Tracks behind its wheels, and what they throw up: more when it turns, brakes, pulls away or rams.
-void RobotSigns::wheels(const Robot& robot, Record& r, World& world, const SignsGround& ground, float away, float dt) {
-    const Chassis* c = robot.chassis();
-    if (!c || r.dead || away > 75.0f) {
-        m_traces.lifts(r.id);
-        return;
-    }
-    if (dt <= 0.0f) return;
-    const Build b = buildOf(robot.kind());
-    // The axle at the back, or the next one where a wheel is gone.
-    const mat4 back = glm::inverse(world.worldMatrix(robot.root()));
-    const Chassis::Leg* side[2]{};
-    float at[2]{-1.0e9f, -1.0e9f};
-    for (const Chassis::Leg& leg : c->legs()) {
-        if (leg.lost || !world.valid(leg.hub)) continue;
-        const float z = (back * world.worldMatrix(leg.hub)[3]).z;
-        const size_t s = leg.right ? 1 : 0;
-        if (z > at[s]) at[s] = z, side[s] = &leg;
-    }
-    if (!side[0] || !side[1]) return m_traces.lifts(r.id);
-    const auto touches = [&](const Chassis::Leg& leg) {
-        const vec3 hub(world.worldMatrix(leg.hub)[3]);
-        return vec3(hub.x, leg.ground, hub.z);
-    };
-    const quat stands = glm::angleAxis(robot.yaw(), math::kUp) * c->lean();
-    const Axle axle{touches(*side[0]), touches(*side[1]), stands * math::kUp, b.gauge, b.tyre};
-    const vec3 low = 0.5f * (axle.left + axle.right);
-    const float water = ground.water ? ground.water(low) : -1.0e9f;
-    if (water > low.y + 0.01f) m_traces.lifts(r.id);
-    else m_traces.rolls(r.id, axle);
-
-    const float speed = c->speed(), turning = std::abs(wrap(robot.yaw() - r.yaw)) / dt, pull = std::abs(speed - r.speed) / dt;
-    r.yaw = robot.yaw();
-    r.speed = speed;
-    const float moves = std::abs(speed);
-    float effort = 0.16f * moves + 0.35f * turning + (moves > 0.2f ? 0.10f * std::min(pull, 8.0f) : 0.0f);
-    if (robot.rams()) effort += 1.2f;
-    if (moves < 0.15f && turning < 0.15f) effort = 0.0f;
-    r.effort = math::damp(r.effort, std::min(effort, 2.5f), 8.0f, dt);
-    r.dust += dt * 22.0f * std::sqrt(b.size) * r.effort;
-    for (; r.dust >= 1.0f; r.dust -= 1.0f) {
-        const auto pick = std::min(static_cast<size_t>(m_motes.random() * static_cast<float>(c->legs().size())), c->legs().size() - 1);
-        const Chassis::Leg& leg = c->legs()[pick];
-        if (leg.lost || !world.valid(leg.hub)) continue;
-        const vec3 to = touches(leg), behind = stands * vec3(0, 0, speed >= 0.0f ? 1.0f : -1.0f), across = stands * math::kRight;
-        const float deep = ground.water ? ground.water(to) - to.y : -1.0f, strong = std::min(r.effort, 1.5f);
-        Mote m;
-        m.at = to + vec3(0, 0.04f, 0) + behind * (0.5f * c->radius()) + across * m_motes.random(-0.5f, 0.5f) * b.tyre;
-        if (deep > 0.0f || to.y < ground.wet) {
-            if (deep > 0.5f) continue;
-            for (int i = 0; i < 2; ++i) {
-                Mote d = m;
-                d.at.y = std::max(to.y, to.y + deep) + 0.03f;
-                d.speed = behind * m_motes.random(0.3f, 0.6f + 0.5f * moves) + across * m_motes.random(-0.7f, 0.7f) + vec3(0, m_motes.random(0.8f, 1.6f + 0.9f * strong), 0);
-                d.life = m_motes.random(0.25f, 0.55f);
-                d.size = m_motes.random(0.025f, 0.06f);
-                d.grown = 0.8f * d.size;
-                d.colour = d.later = deep > 0.0f ? vec3(0.75f, 0.80f, 0.82f) : vec3(0.075f, 0.066f, 0.052f); // water, or wet silt
-                d.alpha = 0.9f;
-                m_motes.add(MoteKind::Spray, d);
-            }
-            m.colour = m.later = deep > 0.0f ? vec3(0.75f, 0.80f, 0.82f) : vec3(0.22f, 0.21f, 0.19f);
-            m.alpha = 0.10f + 0.12f * strong;
-        } else {
-            m.colour = m.later = vec3(1.05f, 0.92f, 0.74f); // paler than the ground, or nobody sees it
-            m.alpha = 0.26f + 0.34f * strong;
-        }
-        m.speed = behind * m_motes.random(0.1f, 0.4f + 0.35f * moves) + across * m_motes.random(-0.35f, 0.35f) + vec3(0, m_motes.random(0.25f, 0.6f + 0.3f * strong), 0);
-        m.life = m_motes.random(0.7f, 1.3f + 0.7f * strong);
-        m.size = m_motes.random(0.40f, 0.65f) * std::sqrt(b.size);
-        m.at.y += 0.25f * m.size; // a puff that lies half in the ground is not seen
-        m.grown = m.size * m_motes.random(2.4f, 3.6f);
-        m.turn = m_motes.random(0.0f, math::kTau);
-        m.spin = m_motes.random(-0.6f, 0.6f);
-        m.frame = std::floor(m_motes.random(2.0f, 9.99f));
-        m_motes.add(MoteKind::Dust, m);
-    }
-}
-
 void RobotSigns::update(const Sim& sim, World& world, const Camera& camera, float alpha, float dt) {
     std::vector<const Robot*> robots;
     for (const auto& r : sim.robots()) robots.push_back(r.get());
     SignsGround ground;
     ground.water = [&sim](const vec3& p) { return sim.waterAt(p); };
-    if (const Field* field = sim.field()) {
-        ground.height = field->ground;
-        ground.wet = 7.0f; // the top of the tide: RaidTimes::wrackLine
-    }
     update(robots, world, camera, ground, alpha, dt);
 }
 
@@ -312,7 +219,6 @@ void RobotSigns::update(std::span<const Robot* const> robots, World& world, cons
     const vec3 eye = camera.position;
     m_lamps.clear();
     m_motes.update(dt);
-    m_traces.update(dt);
     for (Record& r : m_records) r.seen = false;
     std::vector<std::pair<float, const Robot*>> smoking;
     for (const Robot* robot : robots) {
@@ -325,7 +231,6 @@ void RobotSigns::update(std::span<const Robot* const> robots, World& world, cons
         const float away = glm::length(robot->position() - eye);
         if (!r.dead) lamp(*robot, r, world, eye, alpha, dt);
         skin(*robot, r, world, dt);
-        wheels(*robot, r, world, ground, away, dt);
         if (r.dead) {
             wreck(*robot, r, world, ground, alpha, dt);
             if (r.deadFor > 0.4f && r.deadFor < smokesFor(r.id) && away < 180.0f && !(ground.water && ground.water(robot->position()) > robot->position().y + 0.1f)) smoking.push_back({r.deadFor, robot});
@@ -346,17 +251,14 @@ void RobotSigns::update(std::span<const Robot* const> robots, World& world, cons
             }
         }
     }
-    std::erase_if(m_records, [&](const Record& r) {
-        if (!r.seen) m_traces.lifts(r.id);
-        return !r.seen;
-    });
+    std::erase_if(m_records, [](const Record& r) { return !r.seen; });
 
     // The column: thick at first, and thinner and paler until it stops. The latest wrecks have it.
     std::sort(smoking.begin(), smoking.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     if (smoking.size() > kMostSmoking) smoking.resize(kMostSmoking);
     for (const auto& [since, robot] : smoking) {
         Record& r = recordOf(*robot);
-        const float left = 1.0f - since / smokesFor(r.id), size = buildOf(robot->kind()).size;
+        const float left = 1.0f - since / smokesFor(r.id), size = sizeOf(robot->kind());
         r.smoke += dt * math::lerp(2.6f, 6.5f, left);
         const Entity hull = robot->chassis() ? robot->chassis()->hull() : kNullEntity;
         const vec3 from = hull != kNullEntity && world.valid(hull) ? vec3(world.interpolatedWorldMatrix(hull, alpha)[3]) : robot->position();
@@ -475,7 +377,6 @@ void RobotSigns::draw(Renderer& r, const World& world, float alpha) const {
             soot.color = vec4(0.75f, 0.72f, 0.70f, 0.96f * math::saturate((40.0f - away) / 8.0f));
             r.drawMesh(*m_sootMesh, on * glm::translate(mat4(1.0f), vec3(0, 0.006f, 0)) * glm::scale(mat4(1.0f), vec3(1.35f * t.size.x, 1.0f, 1.35f * t.size.y)), soot);
         }
-    m_traces.draw(r);
     m_motes.draw(r);
 }
 
@@ -484,7 +385,6 @@ void RobotSigns::clear() {
     m_lamps.clear();
     m_lights = 0;
     m_motes.clear();
-    m_traces.clear();
 }
 
 } // namespace wl

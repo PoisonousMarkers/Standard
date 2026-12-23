@@ -49,6 +49,8 @@ float4 main(PSInput input) : SV_Target0 {
     float3 scatter = 0.0;
     float transmittance = 1.0;
     float prevT = 0.0;
+    // Cloud shadows change slowly along the ray: its two ends are enough.
+    float cloudNear = cloudShadow(origin), cloudFar = cloudShadow(origin + dir * marchDist);
     [loop] for (int i = 0; i < steps; ++i) {
         // Denser samples near the camera, where detail matters.
         float u = (i + noise) / steps;
@@ -81,7 +83,7 @@ float4 main(PSInput input) : SV_Target0 {
 
         if (SunDirection.w > 0.5 && SunColor.w > 0.0) {
             float shadow = shafts ? sampleSunShadow(p, 0.0, 0.0, 1) : 1.0;
-            inscatter += SunColor.rgb * phaseHG(dot(dir, SunDirection.xyz), g) * shadow * SunColor.w * FogParams2.w;
+            inscatter += SunColor.rgb * phaseHG(dot(dir, SunDirection.xyz), g) * shadow * lerp(cloudNear, cloudFar, tMid / max(marchDist, 1e-3)) * SunColor.w * FogParams2.w;
         }
 
         // Energy-conserving integration over the step (Hillaire 2015).

@@ -89,8 +89,13 @@ void ParticleEmitter::emit(int count) {
     if (count > 0) m_pendingEmit += count;
 }
 
+void ParticleEmitter::emit(const ParticleSpray& spray) {
+    if (spray.count > 0) m_sprays.push_back(spray);
+}
+
 void ParticleEmitter::clear() {
     m_count = 0;
+    m_sprays.clear();
     m_bounds = AABB{};
 }
 
@@ -141,16 +146,32 @@ void ParticleEmitter::kill(size_t i) {
         m_particles.size[i] = m_particles.size[last];
         m_particles.rotation[i] = m_particles.rotation[last];
         m_particles.spin[i] = m_particles.spin[last];
+        m_particles.picture[i] = m_particles.picture[last];
+        m_particles.tint[i] = m_particles.tint[last];
+        m_particles.ground[i] = m_particles.ground[last];
     }
     --m_count;
+}
+
+// Lets go of the n particles that have the smallest share of their life left.
+void ParticleEmitter::makeRoom(size_t n) {
+    for (; n > 0 && m_count > 0; --n) {
+        size_t oldest = 0;
+        for (size_t i = 1; i < m_count; ++i)
+            if (m_particles.age[i] * m_particles.lifetime[oldest] > m_particles.age[oldest] * m_particles.lifetime[i]) oldest = i;
+        kill(oldest);
+    }
 }
 
 // Spawn n particles spread over the frame: particle i starts at fraction (i + 1) / n of
 // the way from `from` to `to` and has already lived the rest of the frame, so a moving
 // emitter leaves an even trail instead of clumps.
-void ParticleEmitter::spawn(int n, const mat4& from, const mat4& to, const vec3& emitterVelocity, float dt) {
+// A spray's are spread over its line instead, and all of them are new.
+void ParticleEmitter::spawn(int n, const mat4& from, const mat4& to, const vec3& emitterVelocity, float dt, const ParticleSpray* spray) {
     const size_t cap = static_cast<size_t>(std::max(maxParticles, 0));
-    if (n <= 0 || m_count >= cap) return;
+    if (n <= 0 || cap == 0) return;
+    if (const size_t need = std::min(static_cast<size_t>(n), cap); recycle && m_count + need > cap) makeRoom(m_count + need - cap);
+    if (m_count >= cap) return;
     const size_t want = std::min(static_cast<size_t>(n), cap - m_count);
     if (m_particles.position.size() < cap) {
         m_particles.position.resize(cap);
@@ -160,13 +181,18 @@ void ParticleEmitter::spawn(int n, const mat4& from, const mat4& to, const vec3&
         m_particles.size.resize(cap);
         m_particles.rotation.resize(cap);
         m_particles.spin.resize(cap);
+        m_particles.picture.resize(cap);
+        m_particles.tint.resize(cap);
+        m_particles.ground.resize(cap);
     }
     const bool local = space == ParticleSpace::Local;
     vec3 dir = glm::length(direction) > 1e-5f ? glm::normalize(direction) : vec3(0, 1, 0);
     const vec3 perpA = anyPerpendicular(dir);
     const vec3 perpB = glm::cross(dir, perpA);
     const float cosMax = std::cos(math::radians(std::clamp(angle, 0.0f, 180.0f)));
-    const vec3 inherit = emitterVelocity * inheritVelocity;
+    const vec3 inherit = spray ? spray->velocity : emitterVelocity * inheritVelocity;
+    const ParticleSpray plain;
+    const ParticleSpray& factor = spray ? *spray : plain;
 
     for (size_t k = 0; k < want; ++k) {
         // Shape: a local position and direction.
@@ -207,9 +233,10 @@ void ParticleEmitter::spawn(int n, const mat4& from, const mat4& to, const vec3&
             break;
         }
         }
-        const float spd = randomRange(speed);
+        const float spd = randomRange(speed) * factor.speed;
+        pos *= factor.radius;
         const float frac = static_cast<float>(k + 1) / static_cast<float>(want);
-        const float preAge = (1.0f - frac) * dt;
+        const float preAge = spray ? 0.0f : (1.0f - frac) * dt;
 
         vec3 p, v;
         if (local) {
@@ -228,10 +255,19 @@ void ParticleEmitter::spawn(int n, const mat4& from, const mat4& to, const vec3&
         m_particles.position[i] = p + v * preAge;
         m_particles.velocity[i] = v;
         m_particles.age[i] = preAge;
-        m_particles.lifetime[i] = std::max(randomRange(lifetime), 1e-3f);
-        m_particles.size[i] = std::max(randomRange(size), 0.0f);
+        m_particles.lifetime[i] = std::max(randomRange(lifetime) * factor.life, 1e-3f);
+        m_particles.size[i] = std::max(randomRange(size) * factor.size, 0.0f);
         m_particles.rotation[i] = math::radians(randomRange(rotation));
         m_particles.spin[i] = math::radians(randomRange(angularVelocity));
+        m_particles.picture[i] = randomFrame || mirror ? nextRandom() : 0u; // others keep their random sequence
+        if (factor.frames > 0) {
+            u32& bits = m_particles.picture[i];
+            bits = (bits & 0xffff0000u) | (static_cast<u32>(factor.firstFrame) + (bits & 0xffffu) % static_cast<u32>(factor.frames));
+        } else if (!randomFrame) {
+            m_particles.picture[i] = (m_particles.picture[i] & 0xffff0000u) | (static_cast<u32>(factor.firstFrame) & 0xffffu);
+        }
+        m_particles.tint[i] = factor.tint;
+        m_particles.ground[i] = factor.ground;
     }
 }
 
@@ -267,8 +303,9 @@ void ParticleEmitter::simulate(float dt, const mat4& emitterWorld, const World* 
         const vec3 from = pos[i];
         vec3 to = from + vel[i] * dt;
         if (collision == ParticleCollision::Ground) {
-            if (to.y < 0.0f && vel[i].y < 0.0f) {
-                to.y = -to.y * keepNormal;
+            const float ground = P.ground[i];
+            if (to.y < ground && vel[i].y < 0.0f) {
+                to.y = ground - (to.y - ground) * keepNormal;
                 vel[i] = vec3(vel[i].x * keepTangent, -vel[i].y * keepNormal, vel[i].z * keepTangent);
             }
         } else {
@@ -346,6 +383,16 @@ void ParticleEmitter::update(const mat4& emitterWorld, float dt, const World* wo
         }
     }
     spawn(n, from, emitterWorld, emitterVelocity, dt);
+    if (space == ParticleSpace::World) {
+        for (const ParticleSpray& s : m_sprays) {
+            const float length = glm::length(s.up);
+            const vec3 up = length > 1e-5f ? s.up / length : math::kUp;
+            const quat turn = up.y < -0.9999f ? glm::angleAxis(math::kPi, math::kRight) : glm::rotation(math::kUp, up);
+            const mat4 begin = glm::translate(mat4(1.0f), s.from) * glm::mat4_cast(turn), end = glm::translate(mat4(1.0f), s.to) * glm::mat4_cast(turn);
+            spawn(s.count, begin, end, vec3(0.0f), dt, &s);
+        }
+    }
+    m_sprays.clear();
     m_lastWorld = emitterWorld;
     m_haveLastWorld = true;
 
@@ -366,7 +413,8 @@ void ParticleEmitter::update(const mat4& emitterWorld, float dt, const World* wo
     float sizeScale = 0.0f;
     for (int k = 0; k < std::clamp(sizeOverLife.count, 1, FloatCurve::kMaxKeys); ++k)
         sizeScale = std::max(sizeScale, sizeOverLife.keys[static_cast<size_t>(k)].y);
-    const float pad = maxSize * sizeScale * 0.75f + std::sqrt(maxSpeed2) * std::max(stretch, 0.0f) * 0.5f;
+    const float off = std::max(std::abs(pivot.x), std::abs(pivot.y)); // a quad that stands beside its particle
+    const float pad = maxSize * sizeScale * (0.75f + 0.5f * off) + std::sqrt(maxSpeed2) * std::max(stretch, 0.0f) * 0.5f;
     m_bounds = AABB{lo - vec3(pad), hi + vec3(pad)};
 }
 
@@ -421,19 +469,28 @@ void buildParticleInstances(const ParticleEmitter& emitter, const mat4& emitterW
             p = vec3(emitterWorld * vec4(p, 1.0f));
             v = vec3(emitterWorld * vec4(v, 0.0f));
         }
-        float frame = 0.0f;
-        if (frames > 1) {
+        float frame = 0.0f, next = 0.0f, fade = 0.0f;
+        if (frames > 1 && emitter.randomFrame) {
+            frame = next = static_cast<float>((P.picture[i] & 0xffffu) % static_cast<u32>(frames));
+        } else if (frames > 1 && emitter.blendFrames) {
+            // Once over the life: the last frame is reached as it ends.
+            const float end = static_cast<float>(frames - 1), begin = std::min(static_cast<float>(P.picture[i] & 0xffffu), end);
+            const float at = begin + (emitter.flipbookFps > 0.0f ? P.age[i] * emitter.flipbookFps : std::clamp(life, 0.0f, 1.0f) * (end - begin));
+            frame = std::floor(at);
+            next = emitter.flipbookFps > 0.0f ? frame + 1.0f : std::min(frame + 1.0f, static_cast<float>(frames - 1));
+            fade = at - frame;
+        } else if (frames > 1) {
             frame = emitter.flipbookFps > 0.0f ? std::floor(P.age[i] * emitter.flipbookFps)
                                                : std::min(std::floor(life * static_cast<float>(frames)), static_cast<float>(frames - 1));
         }
         ParticleInstance& g = out[i];
         g.positionSize = vec4(p, P.size[i] * s * localScale);
-        g.color = c;
+        g.color = c * P.tint[i];
         g.velocityRotation = vec4(v, P.rotation[i]);
-        g.frame = vec4(frame, 0.0f, 0.0f, 0.0f);
+        g.frame = vec4(frame, next, fade, emitter.mirror && (P.picture[i] >> 31u) != 0u ? 1.0f : 0.0f);
     }
 
-    if (emitter.blend == ParticleBlend::Additive) return; // order-independent
+    if (emitter.blend == ParticleBlend::Additive && emitter.splitDepth <= 0.0f) return; // order-independent
     // Back to front along the view direction.
     std::vector<float> depth(n);
     std::vector<u32> order(n);
@@ -443,6 +500,22 @@ void buildParticleInstances(const ParticleEmitter& emitter, const mat4& emitterW
     std::vector<ParticleInstance> sorted(n);
     for (size_t i = 0; i < n; ++i) sorted[i] = out[order[i]];
     out.swap(sorted);
+}
+
+std::vector<size_t> splitParticleInstances(std::span<const ParticleInstance> sorted, const vec3& cameraPosition,
+                                           const vec3& cameraForward, float gap, int most) {
+    std::vector<size_t> ends;
+    if (sorted.empty()) return ends;
+    std::vector<std::pair<float, size_t>> gaps; // how wide, and where the next piece begins
+    const auto depth = [&](size_t i) { return glm::dot(vec3(sorted[i].positionSize) - cameraPosition, cameraForward); };
+    for (size_t i = 1; i < sorted.size(); ++i)
+        if (const float wide = depth(i - 1) - depth(i); wide > gap) gaps.push_back({wide, i});
+    std::stable_sort(gaps.begin(), gaps.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    if (gaps.size() > static_cast<size_t>(std::max(most, 1) - 1)) gaps.resize(static_cast<size_t>(std::max(most, 1) - 1));
+    for (const auto& g : gaps) ends.push_back(g.second);
+    std::sort(ends.begin(), ends.end());
+    ends.push_back(sorted.size());
+    return ends;
 }
 
 void drawParticles(World& world, Renderer& renderer, float alpha) {
@@ -486,8 +559,27 @@ void drawParticles(World& world, Renderer& renderer, float alpha) {
         params.flipbookRows = emitter.flipbookRows;
         params.softness = emitter.softness;
         params.lit = emitter.lit;
+        params.pivot = emitter.pivot;
+        params.blendFrames = emitter.blendFrames || emitter.randomFrame; // either way no frame shows its neighbour
+        params.roundness = emitter.roundness;
         params.bounds = bounds;
-        renderer.drawParticles(instances, params);
+        if (emitter.splitDepth <= 0.0f) {
+            renderer.drawParticles(instances, params);
+            continue;
+        }
+        size_t first = 0;
+        for (const size_t end : splitParticleInstances(instances, cam.position, forward, emitter.splitDepth, ParticleEmitter::kMaxSplits)) {
+            const std::span<const ParticleInstance> piece(instances.data() + first, end - first);
+            first = end;
+            params.bounds = AABB{vec3(std::numeric_limits<float>::max()), vec3(-std::numeric_limits<float>::max())};
+            for (const ParticleInstance& p : piece) {
+                // Generous: a streak reaches as far as it flies, and a quad may stand on its edge.
+                const float reach = 1.5f * p.positionSize.w + (emitter.renderMode == ParticleRenderMode::Stretched ? 0.5f * emitter.stretch * glm::length(vec3(p.velocityRotation)) : 0.0f);
+                params.bounds.min = glm::min(params.bounds.min, vec3(p.positionSize) - vec3(reach));
+                params.bounds.max = glm::max(params.bounds.max, vec3(p.positionSize) + vec3(reach));
+            }
+            if (renderer.inView(params.bounds)) renderer.drawParticles(piece, params);
+        }
     }
 }
 

@@ -312,6 +312,24 @@ TEST_CASE("flats: on foot from the start to the nearest site") {
     b.world.destroyImmediate(body);
 }
 
+TEST_CASE("flats: concrete, steel and roads are hard, silt and sand are not") {
+    useAssets();
+    const auto land = FlatsLand::load();
+    const SiteFile &gate = *land->site("causeway"), &halls = *land->site("cable-halls"), &wreck = *land->site("marigold");
+    CHECK(land->hard(land->start().position.x, land->start().position.z)); // the road through the gate
+    CHECK(land->hard(gate.at.x, gate.at.z - 14.0f));
+    CHECK_FALSE(land->hard(gate.at.x - 40.0f, gate.at.z + 15.0f)); // beside it
+    int floor = 0, silt = 0;
+    for (float x = -30.0f; x < 30.0f; x += 1.0f) {
+        floor += land->hard(halls.at.x + x, halls.at.z) ? 1 : 0;
+        silt += land->hard(wreck.at.x + x, wreck.at.z + 25.0f) ? 0 : 1;
+    }
+    CHECK(floor > 45); // but for what has drifted in
+    CHECK(silt > 50);
+    CHECK_FALSE(land->hard(300.0f, 0.0f)); // open flats
+    CHECK_FALSE(land->hard(1.0e4f, -1.0e4f)); // nothing there
+}
+
 TEST_CASE("flats: loot of a real site: some supply cases, all the furniture, and the same after a save") {
     const LootData data = shippedLoot();
     World world;

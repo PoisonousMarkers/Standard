@@ -47,7 +47,7 @@ void GantryScene::look() {
     e.sunVolumetric = 0.2f;
     e.shadowDistance = 80.0f;
     e.probeFollowsCamera = false;
-    e.probePosition = vec3(0.0f, RaidGround::height(-370.0f) + 8.0f, -370.0f);
+    e.probePosition = vec3(0.0f, RaidGround::height(-370.0f) + 24.0f, -370.0f);
     PostProcess& p = e.post;
     p.tonemapper = Tonemapper::AgX;
     p.exposure = 1.05f;
@@ -221,7 +221,8 @@ void GantryScene::render(Renderer& renderer, float alpha) {
     if (!m_held) view();
     m_player.pose(playerPose(*m_sim, alpha), dt);
     const vec3 muzzle = m_player.muzzle();
-    m_effects.update(dt, &muzzle);
+    m_effects.update(dt);
+    m_effects.on(*m_sim);
     for (const FxEvent& e : m_fx) m_effects.play(e, muzzle);
     m_fx.clear();
     m_rocketView.draw(m_sim->rockets(), alpha);

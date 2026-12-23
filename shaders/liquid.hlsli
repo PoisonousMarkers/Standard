@@ -112,7 +112,7 @@ float3 liquidLight(float3 P, float3 N, float3 V, float roughness, float noise, o
 
     if (SunDirection.w > 0.5) {
         float3 L = SunDirection.xyz;
-        float shadow = sampleSunShadow(P, N, noise, 8);
+        float shadow = sampleSunShadow(P, N, noise, 8) * cloudShadow(P);
         if (shadow > 0.0) {
             // Light gets into a liquid from the side too: wrap it half way round.
             float wrap = saturate(dot(N, L) * 0.6 + 0.4);

@@ -3,6 +3,7 @@
 #ifndef SD_SUN_HLSLI
 #define SD_SUN_HLSLI
 #include "shadows.hlsli"
+#include "clouds.hlsli"
 
 // 1 = lit, 0 = in shadow. normal may be zero (fog samples). taps: 1 (hard) .. 16.
 float sampleSunShadow(float3 worldPos, float3 normal, float noise, int taps) {

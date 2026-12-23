@@ -1,6 +1,7 @@
 // Water volume surface (see liquid.hlsli for the shading): wave, ripple and detail normals,
 // shore foam, and the underside when the camera is under water.
 #include "liquid.hlsli"
+#include "weather.hlsli"
 SD_TEXTURE2D(RippleTex, 6);     // r = interactive ripple height (m)
 SD_TEXTURE2D(DetailTex, 7);     // rg = slope of small ripples, b = foam pattern; tiles
 #define WATER_REGISTER register(b1, space3)
@@ -56,6 +57,8 @@ PSOutput main(PSInput input) {
     float3 d1 = DetailTex.Sample(DetailTexSampler, (xz - drift) * 0.37 + float2(0.031, 0.017) * time).rgb;
     float3 d2 = DetailTex.Sample(DetailTexSampler, (float2(xz.y, -xz.x) - drift.yx) * 0.21 + float2(-0.012, 0.027) * time).rgb;
     slope += ((d1.xy - 0.5) + (d2.xy - 0.5)) * 0.9 * detail;
+
+    if (WetParams.z > 0.0 && dist < 18.0) slope += rainRings(xz, time, WetParams.z) * saturate(1.8 - dist * 0.1);
 
     float3 N = normalize(float3(-slope.x, 1.0, -slope.y));
     bool underside = CameraPos.y < input.worldPos.y;

@@ -148,7 +148,7 @@ TEST_CASE("the three guns have the bones the hands and the shots need") {
         };
         CHECK(at("grip").z - at("muzzle").z == doctest::Approx(row.gripToMuzzle).epsilon(0.005));
         CHECK(std::abs(at("muzzle").x) < 0.001f);
-        CHECK(at("sight").y > at("muzzle").y);
+        if (std::string(row.name) != "bodkin") CHECK(at("eye").y > at("muzzle").y); // a pistol has none
         CHECK(at("grip").y < at("muzzle").y);
         for (const char* bone : {"support", "magazine", row.action}) at(bone);
         // The barrel ends where the file says the shot leaves.

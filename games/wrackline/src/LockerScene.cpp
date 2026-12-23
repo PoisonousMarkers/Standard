@@ -89,6 +89,7 @@ void LockerScene::onEnter() {
     m_sim = std::make_unique<Sim>(world(), physics(), navigation(), m_tuning, m_art, 1u);
     m_player.build(world(), m_art);
     m_effects.build(world(), m_art);
+    m_effects.marks().build(world(), app().renderer());
     m_rocketView.build(world(), m_art);
     m_signs.build(r);
 
@@ -242,7 +243,7 @@ void LockerScene::render(Renderer& renderer, float alpha) {
     if (!m_held) view();
     m_player.pose(playerPose(*m_sim, alpha), dt);
     const vec3 muzzle = m_player.muzzle();
-    m_effects.update(dt, &muzzle);
+    m_effects.update(dt);
     for (const FxEvent& e : m_fx) m_effects.play(e, muzzle);
     m_fx.clear();
     m_effects.drawBullets(m_sim->bullets(), alpha, m_player.muzzle());
@@ -252,6 +253,7 @@ void LockerScene::render(Renderer& renderer, float alpha) {
     m_signs.update(*m_sim, world(), camera, alpha, dt);
     drawRobotModels(world(), renderer, alpha);
     m_signs.draw(renderer, world(), alpha);
+    m_effects.marks().draw(renderer, alpha);
 }
 
 } // namespace wl

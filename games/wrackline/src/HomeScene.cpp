@@ -134,7 +134,7 @@ void HomeScene::onEnter() {
             m_out.close();
             m_screen.open("Storage");
         };
-        a.goOut = [this] { app().setScene(std::make_unique<RaidScene>(RaidOptions{.panel = m_options.panel, .game = m_homeOptions.game})); };
+        a.goOut = [this] { app().setScene(std::make_unique<RaidScene>(RaidOptions{.panel = m_options.panel, .graphics = m_options.graphics, .game = m_homeOptions.game})); };
         m_out.build(*this, std::move(a), "the Long Flats");
     }
 
@@ -174,7 +174,7 @@ void HomeScene::leave() {
         m_screen.open();
         return m_screen.say("This could not be saved. It is tried again when you leave, or close the window.");
     }
-    if (real()) return app().setScene(std::make_unique<YardScene>(Options{.gadgets = true, .panel = m_options.panel})); // the main menu
+    if (real()) return app().setScene(std::make_unique<YardScene>(Options{.gadgets = true, .panel = m_options.panel, .graphics = m_options.graphics})); // the main menu
     if (m_homeOptions.back) app().setScene(m_homeOptions.back());
     else app().quit();
 }

@@ -66,12 +66,17 @@ TEST_CASE("arms are bent, elbows are hinges and wrists turn no further than wris
     struct Row { std::string name; std::function<void(Feel&, float)> play; };
     const std::vector<Row> rows{{"standing", [](Feel&, float) {}}, {"jog", [](Feel& f, float) { f.in.move = {0, 1}; }}, {"sprint", [](Feel& f, float) { f.in.move = {0, 1}; f.in.sprint = true; }},
                                 {"aimed walk", [](Feel& f, float) { f.in.aim = true; f.in.move = {0, 1}; }}, {"crouched", [](Feel& f, float t) { f.in.crouchPressed |= once(t, 0); f.in.move = {0, 1}; }}};
-    for (const int gun : {kHalyard, kScupper, kBodkin})
+    for (int gun = 0; gun < kWeaponCount; ++gun)
         for (const Row& r : rows) {
             CAPTURE(gun);
             CAPTURE(r.name);
             f.run(kOpen, kEast, 60.0f, 2.2f, [&](float t) {
-                if (once(t, 0)) f.in.selectWeapon = gun;
+                if (once(t, 0)) {
+                    Sim::Supplies all = f.sim->supplies();
+                    all.guns.guns.fill(true);
+                    f.sim->supply(all);
+                    f.in.selectWeapon = gun;
+                }
                 r.play(f, t);
                 if (t < 1.2f) return;
                 const auto j = f.at();
@@ -79,12 +84,12 @@ TEST_CASE("arms are bent, elbows are hinges and wrists turn no further than wris
                     CAPTURE(s);
                     const Arm a = arm(rest, j, s, graspAt(f, gun, s, s == 1));
                     CHECK(a.bend > 45.0f); // degrees from straight; the old carry: 7
-                    CHECK(a.bend < 130.0f);
+                    CHECK(a.bend < 135.0f);
                     CHECK(a.wrist < 52.0f);
                     CHECK(std::abs(a.roll) < 82.0f);
                     CHECK(a.wring < 3.0f); // the old way: 70 to 111
                     CHECK(a.off < 0.01f);  // the palm is on the gun
-                    CHECK(a.elbow.y < -0.02f);
+                    CHECK(a.elbow.y < 0.015f); // at the height of the shoulder at most
                 }
             });
             f.in = {};

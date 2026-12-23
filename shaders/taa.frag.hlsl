@@ -4,6 +4,7 @@
 #include "frame.hlsli"
 #include "post.hlsli"
 
+// Temporal.y: 0 no TAA (the fog only), 1 on, 2 with the sharper history filter (RenderSettings::crisp).
 SD_TEXTURE2D(Scene, 0);
 SD_TEXTURE2D(Fog, 1);
 SD_TEXTURE2D(SceneDepth, 2);
@@ -49,6 +50,26 @@ float3 sceneColor(float2 uv) {
 float3 tonemapWeight(float3 c) { return c / (1.0 + luminance(c)); }
 float3 untonemapWeight(float3 c) { return c / max(1.0 - luminance(c), 1e-4); }
 
+// Catmull-Rom through five linear samples: read linearly again every frame, the history would go soft as soon
+// as the view moves. It comes back weighted, as the clipping wants it.
+float3 historySharp(float2 uv) {
+    float2 size;
+    History.GetDimensions(size.x, size.y);
+    const float2 texel = 1.0 / size, pos = uv * size, mid = floor(pos - 0.5) + 0.5, f = pos - mid;
+    const float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (1.5 * f - 2.5);
+    const float2 w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (0.5 * f - 0.5);
+    const float2 w12 = w1 + w2, a = (mid - 1.0) * texel, b = (mid + w2 / w12) * texel, c = (mid + 2.0) * texel;
+    const float2 at[5] = {float2(b.x, a.y), float2(a.x, b.y), b, float2(c.x, b.y), float2(b.x, c.y)};
+    const float w[5] = {w12.x * w0.y, w0.x * w12.y, w12.x * w12.y, w3.x * w12.y, w12.x * w3.y};
+    float3 sum = 0.0;
+    float total = 0.0;
+    [unroll] for (int i = 0; i < 5; ++i) {
+        sum += tonemapWeight(History.SampleLevel(HistorySampler, at[i], 0).rgb) * w[i];
+        total += w[i];
+    }
+    return max(sum / total, 0.0);
+}
+
 float4 main(PSInput input) : SV_Target0 {
     float2 uv = input.uv;
     float3 current = sceneColor(uv);
@@ -80,8 +101,7 @@ float4 main(PSInput input) : SV_Target0 {
 
     if (Temporal.x < 0.5 || any(prevUv < 0.0) || any(prevUv > 1.0)) return float4(current, 1.0);
 
-    float3 history = History.SampleLevel(HistorySampler, prevUv, 0).rgb;
-    float3 h = toYCoCg(tonemapWeight(history));
+    float3 h = toYCoCg(Temporal.y > 1.5 ? historySharp(prevUv) : tonemapWeight(History.SampleLevel(HistorySampler, prevUv, 0).rgb));
     // Clip towards the mean (tighter when moving).
     float motion = length(velocity * RenderSize.xy);
     float gamma = lerp(1.25, 0.75, saturate(motion / 8.0));

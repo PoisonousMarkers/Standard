@@ -1,5 +1,5 @@
 #pragma once
-// The dust, spray, smoke, embers and sparks that belong to the robots, all of them in one place: a fixed
+// The smoke, embers and sparks that belong to the robots, all of them in one place: a fixed
 // number of motes of each kind, and one draw for a kind however many robots there are.
 // For the eye only: they have their own random numbers and touch nothing in the world.
 #include <Standard.h>
@@ -10,8 +10,6 @@ namespace wl {
 using namespace sd;
 
 enum class MoteKind {
-    Dust,  // off the wheels on dry ground
-    Spray, // off the wheels on wet ground
     Smoke, // the column over a wreck
     Ember,
     Spark,
@@ -32,7 +30,7 @@ struct Mote {
 class RobotMotes {
 public:
     // The most there are of each kind at any time.
-    static constexpr std::array<size_t, kMoteKinds> kMost{120, 90, 170, 60, 110};
+    static constexpr std::array<size_t, kMoteKinds> kMost{170, 60, 110};
 
     void build(Renderer& r); // the pictures; without it nothing is drawn, everything else works
     void add(MoteKind kind, const Mote& m); // when there are too many, instead of the oldest

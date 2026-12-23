@@ -21,6 +21,11 @@ struct RaidOptions {
     std::string siteShot = {}; // "cable-halls:yard", a picture that a site's file asks for: only what the place looks like
     std::optional<RaidGame::Kit> setOut = {}; // at once, with this
     bool now = false; // no start page: on with the raid you are in, or a new one with the free kit
+    int weather = -1;   // as in the yard's Options
+    float skyAt = -1.0f;
+    std::optional<GraphicsSettings> graphics; // as in the yard's Options
+    std::string screen;
+    bool graphicsPage = false;
     std::shared_ptr<Campaign> game = nullptr; // the real game: straight into the raid it is in or goes out to, and home after it
 };
 
@@ -47,6 +52,7 @@ private:
 
     // What the yard's scene asks
     Sim& makeSim(u32 seed) override;
+    SkyClock skyClock() const override;
     void opened() override;
     bool restarts() const override { return false; } // what happens in a raid has happened
     bool testKeys() const override { return !real(); }
@@ -78,6 +84,8 @@ private:
     void takeEvents();
     float angleTo(const vec3& p) const; // radians clockwise from straight ahead
     void stage();                       // --raid-shot
+    void stageTracks();                 // 40 and up: footprints and tyre tracks (MarkShots.cpp)
+    void viewMarks() override;
     void selftestStep() override;       // --selftest
 
     // The ground (RaidLand.h)

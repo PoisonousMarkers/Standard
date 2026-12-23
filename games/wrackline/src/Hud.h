@@ -1,6 +1,7 @@
 #pragma once
 // What is on the screen while playing: the dot and its spread, hit marks, ammunition, health,
 // stamina, who has noticed you, the area's name and the firing lane's numbers. Also the menus.
+#include "GraphicsPage.h"
 #include "Sim.h"
 
 namespace wl {
@@ -82,7 +83,8 @@ private:
     std::shared_ptr<Impl> m;
 };
 
-// The first screen and the pause screen: the areas and the list of controls. The settings have their own page (SettingsPage.h).
+// The first screen and the pause screen: the areas and the list of controls, or the graphics in its place. The settings have
+// their own page (SettingsPage.h).
 // Mouse, arrow keys with Enter, and a gamepad all work; Esc or B on the pause screen resumes.
 struct MenuGame { // what the main menu says about the game you are in
     bool there = false; // no: there is only a new one
@@ -95,6 +97,7 @@ struct MenuActions {
     std::function<MenuGame()> game;           // asked each time the main menu opens
     std::function<void()> goOn, newGame;      // the real game
     std::function<void()> raid, home;         // the test pages of the two, among the test areas
+    GraphicsActions graphics;
     bool panel = false;            // list the key of the slider panel
     bool gadgets = false;          // and those of the gadgets
 };
@@ -102,6 +105,7 @@ class Menu {
 public:
     void build(Scene& scene, bool mainMenu, MenuActions actions);
     void show(bool visible);
+    void showGraphics(bool visible); // its page, in place of the list of controls
     bool visible() const;
     void update(float dt); // keyboard and pad focus
     void showError(const std::string& text); // on the main menu, until it opens again

@@ -13,6 +13,7 @@ namespace wl {
 // --- settings.json ----------------------------------------------------------------------------
 void loadSettings(Application& app, Tuning& t);
 void saveSettings(Application& app, Tuning& t);
+std::string settingsPath(Application& app); // empty: there is no such folder
 // The same as text. Only what the page changes is read and written: what else is in the file stays in it.
 bool readSettings(Tuning& t, const std::string& text, std::string* error = nullptr);
 std::string writeSettings(Tuning& t, const std::string& before = {});

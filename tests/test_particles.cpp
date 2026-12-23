@@ -5,6 +5,8 @@
 #include "scene/SceneFile.h"
 #include "scene/World.h"
 #include "scripting/ScriptEngine.h"
+#include <algorithm>
+#include <cmath>
 #include <nlohmann/json.hpp>
 #include <string>
 
@@ -370,4 +372,253 @@ TEST_CASE("particles: script bindings") {
     world.create("Plain");
     CHECK_FALSE(scripts.run("particles.emit(world.find('Plain'), 3)"));
     CHECK(scripts.run("world.find('Plain'):addParticles()"));
+}
+
+// --- Pictures: versions, fading frames, quads that stand -------------------------------------
+
+TEST_CASE("particles: versions, fading frames and pivots change nothing until they are asked for") {
+    ParticleEmitter plain = counting(0.0f), rich = plain;
+    rich.mirror = false;
+    plain.flipbookColumns = plain.flipbookRows = rich.flipbookColumns = rich.flipbookRows = 4;
+    plain.lifetime = rich.lifetime = {1.0f, 1.0f};
+    CHECK_FALSE(plain.blendFrames);
+    CHECK_FALSE(plain.randomFrame);
+    CHECK_FALSE(plain.mirror);
+    CHECK(plain.pivot == vec2(0.0f));
+    CHECK(plain.roundness == 0.0f);
+    plain.emit(5);
+    run(plain, 0.55f);
+    std::vector<ParticleInstance> out;
+    buildParticleInstances(plain, kIdentity, vec3(0, 0, 5), vec3(0, 0, -1), out);
+    REQUIRE(out.size() == 5);
+    for (const ParticleInstance& p : out) CHECK(p.frame == vec4(std::floor(0.55f * 16.0f), 0.0f, 0.0f, 0.0f));
+}
+
+TEST_CASE("particles: fading frames end on the last one") {
+    ParticleEmitter e = counting(0.0f);
+    e.flipbookColumns = e.flipbookRows = 4;
+    e.blendFrames = true;
+    e.lifetime = {1.0f, 1.0f};
+    e.emit(1);
+    float before = -1.0f;
+    std::vector<ParticleInstance> out;
+    for (int i = 0; i < 59; ++i) {
+        e.update(kIdentity, kDt);
+        buildParticleInstances(e, kIdentity, vec3(0, 0, 5), vec3(0, 0, -1), out);
+        REQUIRE(out.size() == 1);
+        const vec4 f = out[0].frame;
+        CHECK(f.y == std::min(f.x + 1.0f, 15.0f));
+        CHECK(f.z >= 0.0f);
+        CHECK(f.z < 1.0f);
+        const float at = f.x + f.z;
+        if (before >= 0.0f) CHECK(at - before == doctest::Approx(15.0f / 60.0f).epsilon(0.01));
+        before = at;
+    }
+    CHECK(before > 14.4f);
+    CHECK(before <= 15.0f);
+}
+
+TEST_CASE("particles: a random version stays with its particle, also when others die") {
+    ParticleEmitter e = counting(0.0f);
+    e.flipbookColumns = e.flipbookRows = 2;
+    e.randomFrame = e.mirror = true;
+    e.lifetime = {0.2f, 2.0f};
+    e.speed = {0.0f, 0.0f};
+    e.shape = EmitterShape::Box;
+    e.boxSize = vec3(10.0f);
+    e.blend = ParticleBlend::Additive; // not sorted
+    e.emit(200);
+    e.update(kIdentity, kDt);
+    std::vector<ParticleInstance> first, later;
+    buildParticleInstances(e, kIdentity, vec3(0, 0, 5), vec3(0, 0, -1), first);
+    std::array<int, 4> of{};
+    int flipped = 0;
+    for (const ParticleInstance& p : first) {
+        REQUIRE(p.frame.x >= 0.0f);
+        REQUIRE(p.frame.x < 4.0f);
+        ++of[static_cast<size_t>(p.frame.x)];
+        flipped += p.frame.w > 0.5f;
+        CHECK(p.frame.z == 0.0f);
+    }
+    for (const int n : of) CHECK(n > 25);
+    CHECK(flipped > 60);
+    CHECK(flipped < 140);
+    run(e, 1.0f);
+    buildParticleInstances(e, kIdentity, vec3(0, 0, 5), vec3(0, 0, -1), later);
+    CHECK(later.size() < first.size());
+    CHECK(later.size() > 20);
+    for (const ParticleInstance& p : later) {
+        const auto same = std::find_if(first.begin(), first.end(), [&](const ParticleInstance& q) { return vec3(q.positionSize) == vec3(p.positionSize); });
+        REQUIRE(same != first.end());
+        CHECK(same->frame == p.frame);
+    }
+}
+
+TEST_CASE("particles: picking pictures leaves the rest of an emitter's random sequence alone") {
+    ParticleEmitter a = counting(0.0f), b = a;
+    a.emit(1);
+    b.emit(1);
+    b.flipbookColumns = 2;
+    b.randomFrame = true;
+    a.update(kIdentity, kDt);
+    b.update(kIdentity, kDt);
+    CHECK(a.particles().position[0] == b.particles().position[0]);
+    CHECK(a.particles().size[0] == b.particles().size[0]);
+}
+
+TEST_CASE("particles: bounds hold a quad that stands on its bottom edge") {
+    ParticleEmitter e = counting(0.0f);
+    e.shape = EmitterShape::Point;
+    e.speed = {0.0f, 0.0f};
+    e.size = {1.0f, 1.0f};
+    e.pivot = {0.0f, -1.0f};
+    e.renderMode = ParticleRenderMode::Upright;
+    e.emit(1);
+    e.update(kIdentity, kDt);
+    CHECK(e.bounds().max.y >= 1.0f);
+}
+
+// --- One emitter for a whole scene ------------------------------------------------------------
+
+TEST_CASE("particles: a spray starts where it says, whichever way it points") {
+    ParticleEmitter e = counting(0.0f);
+    e.shape = EmitterShape::Point;
+    e.angle = 0.0f;
+    e.speed = {2.0f, 2.0f};
+    e.size = {0.5f, 0.5f};
+    e.lifetime = {4.0f, 4.0f};
+    ParticleSpray s;
+    s.from = s.to = {10, 1, -3};
+    s.up = {5, 0, 0};
+    s.count = 3;
+    s.size = 2.0f;
+    s.speed = 1.5f;
+    s.life = 0.5f;
+    s.velocity = {0, 1, 0};
+    s.tint = {0.5f, 0.25f, 1.0f, 0.5f};
+    e.emit(s);
+    CHECK(e.pending());
+    CHECK(e.alive());
+    e.update(kIdentity, 0.0f); // also with no time passing, so that it shows in the same picture
+    CHECK_FALSE(e.pending());
+    REQUIRE(e.particleCount() == 3);
+    const auto& P = e.particles();
+    for (size_t i = 0; i < 3; ++i) {
+        CHECK(glm::length(P.position[i] - vec3(10, 1, -3)) < 1e-4f);
+        CHECK(glm::length(P.velocity[i] - vec3(3, 1, 0)) < 1e-3f);
+        CHECK(P.size[i] == doctest::Approx(1.0f));
+        CHECK(P.lifetime[i] == doctest::Approx(2.0f));
+        CHECK(P.age[i] == 0.0f);
+    }
+    e.colorOverLife = ColorGradient{{0.0f, vec4(1.0f)}, {1.0f, vec4(1.0f)}};
+    std::vector<ParticleInstance> out;
+    buildParticleInstances(e, kIdentity, vec3(0), vec3(0, 0, -1), out);
+    CHECK(glm::length(out[0].color - s.tint) < 1e-4f);
+
+    // Straight down, and along a line: evenly.
+    ParticleEmitter line = counting(0.0f);
+    line.shape = EmitterShape::Point;
+    line.angle = 0.0f;
+    line.speed = {1.0f, 1.0f};
+    s = {};
+    s.to = {4, 0, 0};
+    s.up = {0, -1, 0};
+    s.count = 4;
+    line.emit(s);
+    line.update(kIdentity, kDt);
+    REQUIRE(line.particleCount() == 4);
+    for (size_t i = 0; i < 4; ++i) {
+        CHECK(line.particles().position[i].x == doctest::Approx(static_cast<float>(i + 1)));
+        CHECK(line.particles().velocity[i].y == doctest::Approx(-1.0f));
+    }
+}
+
+TEST_CASE("particles: when full the oldest make room, or nothing comes") {
+    for (const bool recycle : {false, true}) {
+        ParticleEmitter e = counting(0.0f);
+        e.maxParticles = 10;
+        e.recycle = recycle;
+        e.speed = {0.0f, 0.0f};
+        ParticleSpray s;
+        s.count = 6;
+        e.emit(s);
+        run(e, 0.5f);
+        s.from = s.to = {50, 0, 0};
+        e.emit(s);
+        e.update(kIdentity, kDt);
+        CHECK(e.particleCount() == 10);
+        int fresh = 0;
+        for (size_t i = 0; i < e.particleCount(); ++i) fresh += e.particles().position[i].x > 40.0f;
+        CHECK(fresh == (recycle ? 6 : 4));
+        s.count = 500;
+        e.emit(s);
+        e.update(kIdentity, kDt);
+        CHECK(e.particleCount() == 10);
+        e.emit(s);
+        e.clear();
+        CHECK(e.particleCount() == 0); // and what was asked for is dropped (the emitter itself plays on)
+        CHECK_FALSE(e.pending());
+    }
+}
+
+TEST_CASE("particles: a spray picks from some of the versions, and lands on its own ground") {
+    ParticleEmitter e = counting(0.0f);
+    e.flipbookColumns = e.flipbookRows = 4;
+    e.randomFrame = true;
+    e.gravity = 1.0f;
+    e.speed = {0.0f, 0.0f};
+    e.collision = ParticleCollision::Ground;
+    ParticleSpray s;
+    s.from = s.to = {0, 9, 0};
+    s.ground = 7.0f;
+    s.count = 60;
+    s.firstFrame = 8;
+    s.frames = 4;
+    e.emit(s);
+    for (int i = 0; i < 180; ++i) {
+        e.update(kIdentity, kDt);
+        for (size_t k = 0; k < e.particleCount(); ++k) REQUIRE(e.particles().position[k].y >= 7.0f);
+    }
+    std::vector<ParticleInstance> out;
+    buildParticleInstances(e, kIdentity, vec3(0), vec3(0, 0, -1), out);
+    REQUIRE(out.size() == 60);
+    std::array<int, 4> of{};
+    for (const ParticleInstance& p : out) {
+        REQUIRE(p.frame.x >= 8.0f);
+        REQUIRE(p.frame.x < 12.0f);
+        ++of[static_cast<size_t>(p.frame.x) - 8];
+    }
+    for (const int n : of) CHECK(n > 4);
+}
+
+TEST_CASE("particles: the pictures of a spray can begin further on") {
+    ParticleEmitter e = counting(0.0f);
+    e.flipbookColumns = e.flipbookRows = 4;
+    e.blendFrames = e.mirror = true;
+    e.lifetime = {1.0f, 1.0f};
+    ParticleSpray s;
+    s.count = 8;
+    s.firstFrame = 5;
+    e.emit(s);
+    e.update(kIdentity, 0.0f);
+    std::vector<ParticleInstance> out;
+    buildParticleInstances(e, kIdentity, vec3(0), vec3(0, 0, -1), out);
+    REQUIRE(out.size() == 8);
+    for (const ParticleInstance& p : out) CHECK(p.frame.x == 5.0f);
+    e.update(kIdentity, 0.5f);
+    buildParticleInstances(e, kIdentity, vec3(0), vec3(0, 0, -1), out);
+    REQUIRE(out.size() == 8);
+    for (const ParticleInstance& p : out) CHECK(p.frame.x + p.frame.z == doctest::Approx(10.0f)); // half way to 15
+}
+
+TEST_CASE("particles: a draw is cut at the widest gaps in depth") {
+    std::vector<ParticleInstance> far(9);
+    const float depths[] = {60, 59, 40, 39.5f, 39, 12, 11, 2, 1.5f};
+    for (size_t i = 0; i < far.size(); ++i) far[i].positionSize = {0, 0, -depths[i], 0.2f};
+    using Ends = std::vector<size_t>;
+    CHECK(splitParticleInstances(far, vec3(0), vec3(0, 0, -1), 4.0f, 4) == Ends{2, 5, 7, 9});
+    CHECK(splitParticleInstances(far, vec3(0), vec3(0, 0, -1), 4.0f, 2) == Ends{5, 9}); // 27 m, between 39 and 12
+    CHECK(splitParticleInstances(far, vec3(0), vec3(0, 0, -1), 100.0f, 4) == Ends{9});
+    CHECK(splitParticleInstances(far, vec3(0), vec3(0, 0, -1), 4.0f, 1) == Ends{9});
+    CHECK(splitParticleInstances({}, vec3(0), vec3(0, 0, -1), 4.0f, 4).empty());
 }

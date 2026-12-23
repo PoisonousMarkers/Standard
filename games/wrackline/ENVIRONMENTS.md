@@ -97,6 +97,8 @@ stays under about 150 000 triangles, near ones included.
   over the full 900 m. Height in metres = -16 + value / 65535 * 32. Under a site with `own_ground` it is NOT lowered: the
   game does that, from 2 m inside `bounds`.
 - `assets/sites/flats.layers.png`: 1025 x 1025 RGBA, how much there is of sand, silt, deep and road (the textures' names).
+- `assets/sites/flats.hard.png`: 3600 x 3600, one bit, white where the ground is concrete, steel or road. `tools/env/ground.py`
+  reads it out of the sites' models: run it again after a site or the land has changed. Marks, dust and footsteps go by it.
 
 ## The ways out
 

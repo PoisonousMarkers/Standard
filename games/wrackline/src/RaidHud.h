@@ -1,6 +1,7 @@
 #pragma once
 // What a raid adds to the screen: the time left, the water, the ways out and where your lost pack
 // lies. Also the pages before, during and after one.
+#include "GraphicsPage.h"
 #include "PackCarried.h"
 #include "Raid.h"
 #include "Yard.h"
@@ -127,6 +128,7 @@ struct RaidPageActions {
     std::function<void(Difficulty)> choose;
     std::function<void(bool own)> setOut;
     std::function<void()> resume, toStart, toYard, saveAndQuit, quit, settings;
+    GraphicsActions graphics;
     // The real game: a town to come back to, the main menu in place of the start page, and no keys for trying
     // things out.
     bool real = false;
@@ -140,7 +142,7 @@ public:
     void build(Scene& scene, RaidPageActions actions, const std::string& about); // about: the ground
     void start(const RaidStartInfo& info, bool keepFocus = false); // keepFocus: on the difficulty chosen
     void out(const RaidOutInfo& info, RaidOutFocus focus = RaidOutFocus::Go); // needs choose, goOut, toTown and boat
-    void pause(const std::string& error);
+    void pause(const std::string& error, bool graphics = false); // graphics: their page in place of the controls
     void end(const RaidEndInfo& info);
     void close();
     bool visible() const;
