@@ -748,7 +748,7 @@ void YardScene::updateHud(float dt) {
 void YardScene::render(Renderer& renderer, float alpha) {
     const float dt = menuOpen() ? 0.0f : math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f);
     draw(alpha, dt);
-    if (m_options.shot >= 40) viewMarks();
+    if (m_options.shot >= 40 && m_options.shot < 99) viewMarks(); // 99: a site's own picture, see RaidScene
     m_weather.update(*this, skyClock(), dt);
     {
         ScreenState s;

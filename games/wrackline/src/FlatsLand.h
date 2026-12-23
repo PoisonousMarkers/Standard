@@ -15,8 +15,8 @@ public:
     // From the assets; what is missing is left out, with a warning. `keep`: a folder where the machines' ways are kept
     // from one start to the next, because baking them takes seconds; "": baked every time.
     static std::shared_ptr<const FlatsLand> load(const std::string& keep = "");
-    // `heights` and `layers`: flats.height and flats.layers.png as they are, or empty.
-    FlatsLand(std::vector<SiteFile> sites, const std::vector<u8>& heights, const std::vector<u8>& layers);
+    // `heights`, `layers` and `hard`: flats.height, flats.layers.png and flats.hard.png as they are, or empty.
+    FlatsLand(std::vector<SiteFile> sites, const std::vector<u8>& heights, const std::vector<u8>& layers, const std::vector<u8>& hard = {});
 
     const char* key() const override { return kFlatsLand; }
     const char* about() const override { return "the Long Flats"; }
@@ -26,12 +26,13 @@ public:
     std::vector<Loot::Site> lootSites() const override;
     std::vector<RaidThing> things() const override;
     float height(float x, float z) const override;
+    bool hard(float x, float z) const; // concrete, steel or road, not silt, sand or weed
     std::string siteAt(const vec3& p) const override;
     Sea sea() const override { return {vec2(0.0f), vec2(kSize)}; }
     bool ownObstacles() const override { return true; }
 
     static constexpr float kSize = 900.0f, kDatum = -16.0f, kRange = 32.0f; // m; kDatum: the terrain's zero
-    static constexpr int kSamples = 1025;
+    static constexpr int kSamples = 1025, kHardSamples = 3600;
     const std::vector<SiteFile>& sites() const { return m_sites; }
     const SiteFile* site(const std::string& key) const;
     // "cable-halls:yard"; null, and `why` lists what there is, when there is no such picture.
@@ -47,6 +48,7 @@ private:
 
     std::vector<SiteFile> m_sites;
     std::shared_ptr<TerrainData> m_data; // lowered under the sites
+    std::vector<bool> m_hard; // kHardSamples a side; empty: only the roads are
     Spot m_start;
     std::string m_keep;
 };

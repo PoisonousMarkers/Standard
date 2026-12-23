@@ -43,12 +43,12 @@ std::shared_ptr<const FlatsLand> FlatsLand::load(const std::string& keep) {
         if (!b) SD_WARN("{} is not there: the tide test's ground instead", file);
         return b.value_or(std::vector<u8>{});
     };
-    auto land = std::make_shared<FlatsLand>(loadSites(), bytes("sites/flats.height"), bytes("sites/flats.layers.png"));
+    auto land = std::make_shared<FlatsLand>(loadSites(), bytes("sites/flats.height"), bytes("sites/flats.layers.png"), bytes("sites/flats.hard.png"));
     land->m_keep = keep;
     return land;
 }
 
-FlatsLand::FlatsLand(std::vector<SiteFile> sites, const std::vector<u8>& heights, const std::vector<u8>& layers)
+FlatsLand::FlatsLand(std::vector<SiteFile> sites, const std::vector<u8>& heights, const std::vector<u8>& layers, const std::vector<u8>& hard)
     : m_sites(std::move(sites)), m_data(std::make_shared<TerrainData>(kSamples, vec2(kSize), kRange)) {
     TerrainData& d = *m_data;
     const TerrainRect all = d.fullRect();
@@ -75,6 +75,10 @@ FlatsLand::FlatsLand(std::vector<SiteFile> sites, const std::vector<u8>& heights
     }
     d.setSplat(all, paint);
     lower();
+    if (const std::optional<Image> p = hard.empty() ? std::nullopt : Image::decode(hard.data(), hard.size()); p && p->width == kHardSamples && p->height == kHardSamples) {
+        m_hard.resize(static_cast<size_t>(kHardSamples) * kHardSamples);
+        for (size_t i = 0; i < m_hard.size(); ++i) m_hard[i] = p->pixels[i * 4] > 127;
+    } else if (!hard.empty()) SD_WARN("sites/flats.hard.png is not {} x {}: only the roads are hard", kHardSamples, kHardSamples);
 
     const SiteFile *between = site("flats"), *causeway = site("causeway");
     if (between && between->start) m_start = *between->start;
@@ -128,6 +132,12 @@ float FlatsLand::height(float x, float z) const {
     for (const SiteFile& s : m_sites)
         if (const std::optional<float> own = s.ground(x, z)) return *own;
     return m_data->height(x + kHalf, z + kHalf) + kDatum;
+}
+
+bool FlatsLand::hard(float x, float z) const {
+    if (m_hard.empty()) return m_data->layerWeight(3, x + kHalf, z + kHalf) > 0.5f; // the road, see build()
+    const auto cell = [](float v) { return static_cast<size_t>(std::clamp(static_cast<int>((v + kHalf) / kSize * kHardSamples), 0, kHardSamples - 1)); };
+    return m_hard[cell(z) * kHardSamples + cell(x)];
 }
 
 std::string FlatsLand::siteAt(const vec3& p) const {
@@ -228,7 +238,7 @@ Field FlatsLand::field() const {
     f.drowsy = 150.0f;
     f.start = m_start;
     f.ground = [self](const vec3& p) { return self->height(p.x, p.z); };
-    f.hard = [self](const vec3& p) { return self->m_data->layerWeight(3, p.x + kHalf, p.z + kHalf) > 0.5f; }; // the road, see build()
+    f.hard = [self](const vec3& p) { return self->hard(p.x, p.z); };
     f.place = [self](const vec3& p) {
         for (const SiteFile& s : self->m_sites)
             if (!s.land() && s.bounds.contains(p)) return s.name.c_str();

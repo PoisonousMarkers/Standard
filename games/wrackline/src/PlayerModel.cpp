@@ -1359,7 +1359,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
             // Elbows hang, a little outward; the arm that goes straight up or down has them out to the side.
             const vec3 armTo = glm::inverse(chest.turn) * safeNormal(hand.at - shoulder, vec3(0, -1, 0));
             const float upright = armTo.y * armTo.y;
-            ask.elbow = vec3(out * (0.42f - 0.16f * shoulderedNow * trigger + 0.6f * upright), -1.0f + 0.8f * upright, 0.35f + 0.5f * upright);
+            ask.elbow = vec3(out * (0.42f - 0.50f * shoulderedNow * trigger + 0.6f * upright), -1.0f + 0.8f * upright, 0.35f + 0.5f * upright - 0.25f * shoulderedNow * trigger);
             ask.elbow += vec3(0.0f, -0.10f * effort * std::cos(2.0f * cycle - 2.6f), 0.12f * swing * out) * run;
             if (handling > 0.0f && held != kBodkin) ask.elbow += vec3(0.8f * out, 0.35f, 0.0f) * (handling * trigger); // out of the magazine's way
             if (held == kHalyard && trigger > 0.5f && offGun < 0.5f) { // it stands right behind the grip

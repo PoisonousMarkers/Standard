@@ -17,16 +17,25 @@ float4 main(PSInput input) : SV_Target0 {
     // whole ground would flicker with every gap that passes in front of it.
     if (CloudParams.z > 0.5) return float4(sky * SkyParams.y, 1.0);
 
-    // Sun disk with limb darkening, kept within a range bloom can handle.
-    float cosR = cos(max(SunParams.z, 0.002));
+    // Sun disk with limb darkening, kept within a range bloom can handle. The sun is never seen wider than it is
+    // (0.53 degrees): a larger angle is light that thin cloud spreads, a glow without an edge round a paler disk.
+    static const float kSunRadius = 0.0047;
+    float spread = max(SunParams.z, 0.002);
+    float cosR = cos(min(spread, kSunRadius));
+    float veiled = saturate((spread - kSunRadius) / 0.02);
     float mu = dot(dir, sunDir);
     // Glare: forward scattering in the eye and lens, a tight core and a wider halo.
     float halo = pow(saturate(mu), 3000.0) * 6.0 + pow(saturate(mu), 300.0) * 0.6;
-    sky += viewT * sunLight * halo * 24.0 * saturate(SkyParams.z * 4.0);  // less glare in crisp air
+    sky += viewT * sunLight * halo * 24.0 * saturate(SkyParams.z * 4.0) * (1.0 - 0.75 * veiled);  // less glare in crisp air
+    if (veiled > 0.0) {
+        float off = sqrt(max(2.0 * (1.0 - mu), 0.0)) / spread;  // 1: at the edge of the spread light
+        sky += viewT * sunLight * veiled * (7.0 * exp(-off * off * 1.1) + 1.6 * exp(-off * 0.75));
+    }
     if (mu > cosR) {
         float r = saturate((1.0 - mu) / (1.0 - cosR));
         float limb = 1.0 - 0.6 * (1.0 - sqrt(1.0 - r * r));
-        sky += viewT * sunLight * 2000.0 * limb;  // bright enough for bloom to make a glow
+        float3 seen = viewT * lerp(1.0, viewT * 0.05, veiled);
+        sky += seen * sunLight * 2000.0 * limb;  // bright enough for bloom to make a glow
     }
     return float4(sky * SkyParams.y, 1.0);
 }
