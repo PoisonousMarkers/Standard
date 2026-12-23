@@ -1,6 +1,7 @@
 #include "PlayerModel.h"
 #include "Props.h"
 #include "Footwork.h"
+#include "Rig.h"
 #include <algorithm>
 #include <array>
 
@@ -214,6 +215,10 @@ struct PlayerModel::Impl {
     };
     Entity body = kNullEntity, spine = kNullEntity;
     std::vector<Bone> bones;
+    std::vector<Entity> worn;                // the pack, and what else has the same skeleton
+    Rig rig;                                 // the joints beyond the nineteen, if the file has them
+    std::array<Entity, Rig::kMore> more{};
+    RigLife life;
     float shin = kShin, hand = 0.0f;         // hand: from the wrist to what it holds
 
     // Eased between frames.
@@ -279,7 +284,7 @@ struct PlayerModel::Impl {
         s.magazine = m.origin + at("magazine") + vec3(0.0f, -0.03f, 0.0f);
     }
 
-    void figure(const ModelRef& model) {
+    void figure(const ModelRef& model, const ModelRef& pack) {
         const auto node = [&] {
             const Entity e = world->create(Transform{});
             world->add<NoInterpolation>(e);
@@ -304,18 +309,26 @@ struct PlayerModel::Impl {
         drawn.bind("spine", spine);
         bind("chest", kChestJ, {0.0f, -0.025f + pivot("chest").y - pivot("arm_L").y, 0.0f});
         bind("head", kHeadJ, vec3(0.0f));
-        for (const int s : {0, 1}) {
-            const std::string side = s ? "_R" : "_L";
-            bind("thigh" + side, s ? kThighR : kThighL, {0.0f, 0.5f * kThigh, 0.0f});
-            bind("shin" + side, s ? kShinR : kShinL, {0.0f, 0.5f * shin, 0.0f});
-            bind("foot" + side, s ? kFootR : kFootL, vec3(0.0f));
-            // The arms hang out to the sides in the file.
-            const vec3 a = pivot("arm" + side), f = pivot("fore" + side), h = pivot("hand" + side);
-            const quat fore = glm::inverse(limb(f, h, {0, 0, -1}).turn);
-            bind("arm" + side, s ? kArmR : kArmL, {0.0f, 0.5f * kUpperArm, 0.0f}, glm::inverse(limb(a, f, {0, 0, -1}).turn));
-            bind("fore" + side, s ? kForeR : kForeL, {0.0f, 0.5f * kForearm, 0.0f}, fore);
-            bind("hand" + side, s ? kHandR : kHandL, vec3(0.0f), fore);
+        const std::array<std::string, 2> sides{"_L", "_R"}; // in the order of Rig::Main
+        for (const int s : {0, 1}) bind("thigh" + sides[static_cast<size_t>(s)], s ? kThighR : kThighL, {0.0f, 0.5f * kThigh, 0.0f});
+        for (const int s : {0, 1}) bind("shin" + sides[static_cast<size_t>(s)], s ? kShinR : kShinL, {0.0f, 0.5f * shin, 0.0f});
+        for (const int s : {0, 1}) bind("foot" + sides[static_cast<size_t>(s)], s ? kFootR : kFootL, vec3(0.0f));
+        // The arms hang out to the sides in the file.
+        const auto armTurn = [&](int s, const char* from, const char* to) { return glm::inverse(limb(pivot(from + sides[static_cast<size_t>(s)]), pivot(to + sides[static_cast<size_t>(s)]), {0, 0, -1}).turn); };
+        for (const int s : {0, 1}) bind("arm" + sides[static_cast<size_t>(s)], s ? kArmR : kArmL, {0.0f, 0.5f * kUpperArm, 0.0f}, armTurn(s, "arm", "fore"));
+        for (const int s : {0, 1}) bind("fore" + sides[static_cast<size_t>(s)], s ? kForeR : kForeL, {0.0f, 0.5f * kForearm, 0.0f}, armTurn(s, "fore", "hand"));
+        for (const int s : {0, 1}) bind("hand" + sides[static_cast<size_t>(s)], s ? kHandR : kHandL, vec3(0.0f), armTurn(s, "fore", "hand"));
+        if (!rig.take(model->skeleton)) return;
+        for (size_t i = 0; i < more.size(); ++i) {
+            more[i] = i == Rig::Spine ? spine : node();
+            if (i != Rig::Spine) drawn.bind(Rig::name(static_cast<Rig::More>(i)), more[i]);
         }
+        if (!pack) return;
+        worn.push_back(node());
+        RobotModel& gear = world->add<RobotModel>(worn.back());
+        gear.set(pack);
+        for (size_t i = 0; i < bones.size(); ++i) gear.bind(Rig::name(static_cast<Rig::Main>(i)), bones[i].entity);
+        for (size_t i = 0; i < more.size(); ++i) gear.bind(Rig::name(static_cast<Rig::More>(i)), more[i]);
     }
 
     void part(const Art& art, Joint j, const MeshRef& mesh, const vec3& at, const vec3& size, const vec3& colour, const quat& turn = quat(1, 0, 0, 0),
@@ -389,7 +402,7 @@ void PlayerModel::build(World& world, const Art& art) {
             add(hand, box, {0, -0.035f, 0}, {0.08f, 0.105f, 0.09f}, kGlove);
         }
     };
-    if (art.player) b.figure(art.player);
+    if (art.player) b.figure(art.player, art.pack);
     else boxes();
 
     const auto cloth = [&] {
@@ -455,6 +468,7 @@ void PlayerModel::setVisible(bool visible) {
         for (const Impl::GunModel& g : m->models)
             if (g.root != kNullEntity) m->world->get<RobotModel>(g.root).opacity = 0.0f;
         if (m->body != kNullEntity) m->world->get<RobotModel>(m->body).opacity = 0.0f;
+        for (const Entity e : m->worn) m->world->get<RobotModel>(e).opacity = 0.0f;
         for (const Impl::Piece& p : m->pieces)
             if (auto* mr = m->world->tryGet<MeshRenderer>(p.entity)) mr->visible = false;
     }
@@ -1101,11 +1115,22 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         world.get<RobotModel>(b.body).opacity = shown ? fade : 0.0f;
         const auto place = [&](Entity e, const vec3& at, const quat& turn) { world.get<Transform>(e) = Transform{at, glm::normalize(turn)}; };
         place(b.body, p.feet, quat(1, 0, 0, 0));
-        for (const Impl::Bone& bone : b.bones) {
+        std::array<JointFrame, Rig::kMain> main;
+        for (size_t i = 0; i < b.bones.size(); ++i) {
+            const Impl::Bone& bone = b.bones[i];
             const Frame& f = j[static_cast<size_t>(bone.joint)];
             place(bone.entity, f.point(bone.at), f.turn * bone.rest);
+            main[i] = {f.point(bone.at), glm::normalize(f.turn * bone.rest)};
         }
-        place(b.spine, j[kPelvisJ].point({0.0f, 0.16f, 0.0f}), glm::slerp(j[kPelvisJ].turn, j[kChestJ].turn, 0.5f));
+        for (const Entity e : b.worn) {
+            world.get<RobotModel>(e).opacity = shown ? fade : 0.0f;
+            place(e, p.feet, quat(1, 0, 0, 0));
+        }
+        if (b.rig.ready()) {
+            for (HandShape& h : b.life.hands) h = {0.62f, 0.55f, 0.7f};
+            const auto more = b.rig.solve(main, b.life);
+            for (size_t i = 0; i < more.size(); ++i) place(b.more[i], more[i].at, more[i].turn);
+        } else place(b.spine, j[kPelvisJ].point({0.0f, 0.16f, 0.0f}), glm::slerp(j[kPelvisJ].turn, j[kChestJ].turn, 0.5f));
     }
     for (size_t g = 0; g < b.models.size(); ++g) {
         const Impl::GunModel& drawn = b.models[g];
