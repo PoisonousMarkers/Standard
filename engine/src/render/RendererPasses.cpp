@@ -69,6 +69,7 @@ struct FrameConstants {
     vec4 skyMapParams;
     vec4 skyLight;
     vec4 fogSun;
+    vec4 roomGrid[Environment::kMaxDarkRooms];
     LightGPU lights[Renderer::kMaxPointLights];
 };
 static_assert(sizeof(FrameConstants) <= 4096); // copied into Renderer::m_frameData
@@ -202,6 +203,7 @@ void Renderer::updateFrameConstants() {
         const Environment::DarkRoom& room = m_env.darkRooms[static_cast<size_t>(i)];
         fc.roomMin[i] = vec4(room.box.min, share(room.dark));
         fc.roomMax[i] = vec4(room.box.max, 0.0f);
+        if (room.daylight) fc.roomGrid[i] = vec4(vec3(room.daylight->counts), 1.0f);
     }
 
     for (size_t i = 0; i < m_lights.size(); ++i) {
@@ -559,16 +561,17 @@ void Renderer::renderProbeFace(SDL_GPUCommandBuffer* cmd, const std::vector<Batc
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &ci, 1, &d);
     drawSky(pass, cmd, &fc, sizeof(fc));
     if (!m_terrain->empty()) {
-        SDL_GPUTextureSamplerBinding shared[4] = {{m_shadowMaps.texture, m_pointClamp},
+        SDL_GPUTextureSamplerBinding shared[5] = {{m_shadowMaps.texture, m_pointClamp},
                                                   {m_probe.texture, m_trilinearClamp},
                                                   {m_cascades.texture, m_pointClamp},
-                                                  {m_skyMap.texture, m_trilinearClamp}};
+                                                  {m_skyMap.texture, m_trilinearClamp},
+                                                  {m_roomLight.texture, m_linearClamp}};
         TerrainRenderer::PassInfo ti;
         ti.pass = TerrainRenderer::Pass::Probe;
         ti.viewProj = vp;
         ti.viewPosition = position;
         ti.shared = shared;
-        ti.sharedCount = 4;
+        ti.sharedCount = 5;
         ti.frame = &fc;
         ti.frameSize = sizeof(fc);
         m_terrain->draw(pass, cmd, ti);
@@ -582,11 +585,12 @@ void Renderer::renderProbeFace(SDL_GPUCommandBuffer* cmd, const std::vector<Batc
         SDL_BindGPUVertexStorageBuffers(pass, 0, &m_instanceBuffer, 1);
         SDL_PushGPUFragmentUniformData(cmd, 0, &fc, sizeof(fc));
         // The previous capture lights this one: bounce light builds up over a few cycles.
-        SDL_GPUTextureSamplerBinding shared[4] = {{m_shadowMaps.texture, m_pointClamp},
+        SDL_GPUTextureSamplerBinding shared[5] = {{m_shadowMaps.texture, m_pointClamp},
                                                   {m_probe.texture, m_trilinearClamp},
                                                   {m_cascades.texture, m_pointClamp},
-                                                  {m_skyMap.texture, m_trilinearClamp}};
-        SDL_BindGPUFragmentSamplers(pass, 5, shared, 4);
+                                                  {m_skyMap.texture, m_trilinearClamp},
+                                                  {m_roomLight.texture, m_linearClamp}};
+        SDL_BindGPUFragmentSamplers(pass, 5, shared, 5);
         drawBatches(pass, cmd, visible, vp, true, 0, {m_probePipeline, m_skinnedProbePipeline});
         m_stats.probeDraws += static_cast<u32>(visible.size());
     }
@@ -729,8 +733,51 @@ void Renderer::createCloudNoise() {
     SDL_ReleaseGPUTransferBuffer(dev, upload);
 }
 
+// The daylight in the dark rooms, whenever one of them is another room than before.
+void Renderer::uploadRoomLight(SDL_GPUCommandBuffer* cmd) {
+    constexpr ivec3 most = Environment::kMaxRoomPoints;
+    SDL_GPUDevice* dev = m_device.handle();
+    if (!m_roomLight.texture) {
+        SDL_GPUTextureCreateInfo info{};
+        info.type = SDL_GPU_TEXTURETYPE_3D;
+        info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+        info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        info.width = static_cast<u32>(most.x);
+        info.height = static_cast<u32>(most.y);
+        info.layer_count_or_depth = static_cast<u32>(most.z * Environment::kMaxDarkRooms);
+        info.num_levels = 1;
+        m_roomLight.texture = SDL_CreateGPUTexture(dev, &info);
+        if (!m_roomLight.texture) return;
+    }
+    for (int i = 0; i < m_env.darkRoomCount && i < Environment::kMaxDarkRooms; ++i) {
+        const auto& lit = m_env.darkRooms[static_cast<size_t>(i)].daylight;
+        auto& held = m_roomLit[static_cast<size_t>(i)];
+        if (!lit || lit == held) continue;
+        held = lit;
+        const ivec3 n = lit->counts;
+        if (glm::any(glm::greaterThan(n, most)) || glm::any(glm::lessThan(n, ivec3(1))) || lit->points.size() < static_cast<size_t>(n.x) * n.y * n.z * 4) continue;
+        SDL_GPUTransferBufferCreateInfo ti{};
+        ti.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+        ti.size = static_cast<u32>(n.x * n.y * n.z * 4);
+        SDL_GPUTransferBuffer* upload = SDL_CreateGPUTransferBuffer(dev, &ti);
+        if (!upload) return;
+        std::memcpy(SDL_MapGPUTransferBuffer(dev, upload, false), lit->points.data(), ti.size);
+        SDL_UnmapGPUTransferBuffer(dev, upload);
+        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+        const SDL_GPUTextureTransferInfo from{.transfer_buffer = upload, .offset = 0, .pixels_per_row = 0, .rows_per_layer = 0};
+        SDL_GPUTextureRegion to{};
+        to.texture = m_roomLight.texture;
+        to.z = static_cast<u32>(i * most.z);
+        to.w = static_cast<u32>(n.x), to.h = static_cast<u32>(n.y), to.d = static_cast<u32>(n.z);
+        SDL_UploadToGPUTexture(copy, &from, &to, false);
+        SDL_EndGPUCopyPass(copy);
+        SDL_ReleaseGPUTransferBuffer(dev, upload);
+    }
+}
+
 // The next picture of the sky, a share of it, or all of it when the sky has jumped (a cut, a new scene).
 void Renderer::passSkyMap(SDL_GPUCommandBuffer* cmd) {
+    uploadRoomLight(cmd);
     const bool sky = skyVisible() && m_skyMapPipeline && m_skyLightPipeline;
     const bool clouds = sky && m_env.cloudCover > 0.0f;
     const u32 size = clouds ? std::clamp(m_settings.skyMapSize, 256u, 2048u) : sky ? 256u : 1u;
@@ -826,7 +873,7 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
     if (first) drawSky(pass, cmd, m_frameData, m_frameDataSize);
     const bool wireframe = m_settings.wireframe && m_wireframePipeline && m_skinnedWireframePipeline;
     if (drawOpaque && !m_terrain->empty()) {
-        SDL_GPUTextureSamplerBinding shared[9] = {
+        SDL_GPUTextureSamplerBinding shared[10] = {
             {m_ssaoBlur.texture, m_linearClamp},
             {m_shadowMaps.texture, m_pointClamp},
             {m_sceneDepth.texture, m_pointClamp},
@@ -836,13 +883,14 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
             {m_bakedProbes.texture, m_trilinearClamp},
             {m_lightVolume.texture, m_linearClamp},
             {m_skyMap.texture, m_trilinearClamp},
+            {m_roomLight.texture, m_linearClamp},
         };
         TerrainRenderer::PassInfo ti;
         ti.pass = TerrainRenderer::Pass::Lit;
         ti.viewProj = m_viewProj;
         ti.viewPosition = m_camera.position;
         ti.shared = shared;
-        ti.sharedCount = 9;
+        ti.sharedCount = 10;
         ti.frame = m_frameData;
         ti.frameSize = m_frameDataSize;
         ti.local = m_localData;
@@ -855,7 +903,7 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
         SDL_PushGPUFragmentUniformData(cmd, 1, m_localData, sizeof(m_localData)); // baked probes and light volume
         const auto planes = frustumPlanes(m_viewProj);
         auto bindShared = [&]() {
-            SDL_GPUTextureSamplerBinding shared[9] = {
+            SDL_GPUTextureSamplerBinding shared[10] = {
                 {m_ssaoBlur.texture, m_linearClamp},
                 {m_shadowMaps.texture, m_pointClamp},
                 {m_sceneDepth.texture, m_pointClamp},
@@ -865,8 +913,9 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
                 {m_bakedProbes.texture, m_trilinearClamp},
                 {m_lightVolume.texture, m_linearClamp},
                 {m_skyMap.texture, m_trilinearClamp},
+                {m_roomLight.texture, m_linearClamp},
             };
-            SDL_BindGPUFragmentSamplers(pass, 5, shared, 9);
+            SDL_BindGPUFragmentSamplers(pass, 5, shared, 10);
         };
         if (drawOpaque && !opaque.empty()) {
             std::vector<Batch> visible;
@@ -954,8 +1003,8 @@ void Renderer::drawParticleBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer
 // 5. Volumetric fog (half resolution).
 void Renderer::passFog(SDL_GPUCommandBuffer* cmd) {
     if (!m_env.fog || !m_settings.volumetricFog || m_settings.debugView != RenderSettings::Debug::None) return;
-    fullscreen(cmd, m_fogPipeline, m_fog, {m_sceneDepth.texture, m_shadowMaps.texture, m_cascades.texture, m_skyMap.texture}, m_frameData,
-               m_frameDataSize, 0, false, {m_pointClamp, m_pointClamp, m_pointClamp, m_trilinearClamp});
+    fullscreen(cmd, m_fogPipeline, m_fog, {m_sceneDepth.texture, m_shadowMaps.texture, m_cascades.texture, m_skyMap.texture, m_roomLight.texture}, m_frameData,
+               m_frameDataSize, 0, false, {m_pointClamp, m_pointClamp, m_pointClamp, m_trilinearClamp, m_linearClamp});
     fullscreen(cmd, m_fogBlurPipeline, m_fogBlur, {m_fog.texture, m_sceneDepth.texture}, m_frameData, m_frameDataSize,
                0, false, {m_pointClamp, m_pointClamp});
 }
@@ -1480,11 +1529,12 @@ Image Renderer::renderPreview(const PreviewScene& scene, u32 size) {
     SDL_BindGPUGraphicsPipeline(pass, m_probePipeline);
     SDL_BindGPUVertexStorageBuffers(pass, 0, &m_previewInstances, 1);
     SDL_PushGPUFragmentUniformData(cmd, 0, &fc, sizeof(fc));
-    SDL_GPUTextureSamplerBinding shared[4] = {{m_shadowMaps.texture, m_pointClamp},
+    SDL_GPUTextureSamplerBinding shared[5] = {{m_shadowMaps.texture, m_pointClamp},
                                               {m_probe.texture, m_trilinearClamp},
                                               {m_cascades.texture, m_pointClamp},
-                                                  {m_skyMap.texture, m_trilinearClamp}};
-    SDL_BindGPUFragmentSamplers(pass, 5, shared, 4);
+                                                  {m_skyMap.texture, m_trilinearClamp},
+                                                  {m_roomLight.texture, m_linearClamp}};
+    SDL_BindGPUFragmentSamplers(pass, 5, shared, 5);
     drawBatches(pass, cmd, batches, vp, true, 0, {m_probePipeline, m_probePipeline}); // previews are never skinned
     SDL_EndGPURenderPass(pass);
     m_stats = stats;

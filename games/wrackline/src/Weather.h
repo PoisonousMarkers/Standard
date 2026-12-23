@@ -34,7 +34,6 @@ struct SkyLook {
     float cover = 0.84f, heavy = 0.8f, cloudShadow = 0.4f;
     vec3 cloud{0.62f, 0.655f, 0.71f};
     vec2 wind{6.0f, 2.5f}; // m/s, of the clouds; rain leans with it
-    vec3 ambient{0.36f, 0.40f, 0.45f};
     float bounce = 0.55f, haze = 2.2f;
     vec3 fog{0.56f, 0.62f, 0.68f}, fogSun{0.86f, 0.83f, 0.76f}; // the horizon away from the sun, and under it
     float fogNarrow = 2.6f;                             // how narrow that is, 1 .. 8

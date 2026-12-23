@@ -163,7 +163,7 @@ Renderer::~Renderer() {
     releaseTarget(m_probeRaw);
     releaseTarget(m_probe);
     releaseTarget(m_probeDepth);
-    for (Target* t : {&m_skyMap, &m_skyMapNext, &m_skyLight, &m_cloudNoise}) releaseTarget(*t);
+    for (Target* t : {&m_skyMap, &m_skyMapNext, &m_skyLight, &m_cloudNoise, &m_roomLight}) releaseTarget(*t);
     releaseBakedLighting();
     releaseTarget(m_cascades);
     releaseTarget(m_previewColor);
@@ -191,10 +191,10 @@ void Renderer::createPipelines() {
     // Skinned meshes: the same shader with joint indices / weights from a second vertex
     // buffer and the frame's skin matrices in a second storage buffer.
     SDL_GPUShader* skinVS = m_device.loadShader({"mesh_skinned", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 2, 0});
-    SDL_GPUShader* meshFS = m_device.loadShader({"mesh", SDL_GPU_SHADERSTAGE_FRAGMENT, 14, 2, 0, 0});
+    SDL_GPUShader* meshFS = m_device.loadShader({"mesh", SDL_GPU_SHADERSTAGE_FRAGMENT, 15, 2, 0, 0});
     SDL_GPUShader* prepassFS = m_device.loadShader({"prepass", SDL_GPU_SHADERSTAGE_FRAGMENT, 5, 0, 0, 0});
     SDL_GPUShader* shadowFS = m_device.loadShader({"shadow", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1, 0, 0});
-    SDL_GPUShader* probeFS = m_device.loadShader({"probe", SDL_GPU_SHADERSTAGE_FRAGMENT, 9, 1, 0, 0});
+    SDL_GPUShader* probeFS = m_device.loadShader({"probe", SDL_GPU_SHADERSTAGE_FRAGMENT, 10, 1, 0, 0});
     SDL_GPUShader* sunShadowFS = m_device.loadShader({"sun_shadow", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0, 0, 0});
     SDL_GPUShader* ovVS = m_device.loadShader({"overlay", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 0, 0});
     SDL_GPUShader* ovFS = m_device.loadShader({"overlay", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1, 0, 0});
@@ -462,7 +462,7 @@ void Renderer::createPipelines() {
     const auto hdr = m_hdrFormat;
     m_ssaoPipeline = makeFullscreenPipeline("ssao", 2, SDL_GPU_TEXTUREFORMAT_R8_UNORM);
     m_ssaoBlurPipeline = makeFullscreenPipeline("ssao_blur", 2, SDL_GPU_TEXTUREFORMAT_R8_UNORM);
-    m_fogPipeline = makeFullscreenPipeline("fog", 4, hdr);
+    m_fogPipeline = makeFullscreenPipeline("fog", 5, hdr);
     m_fogBlurPipeline = makeFullscreenPipeline("fog_blur", 2, hdr);
     m_probeFilterPipeline = makeFullscreenPipeline("probe_filter", 1, hdr);
     {

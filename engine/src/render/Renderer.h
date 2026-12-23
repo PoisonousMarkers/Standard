@@ -255,8 +255,15 @@ struct Environment {
     float wetLinePuddles = 0.0f;             // puddles below it
 
     // Rooms the sky does not reach: ambient light, probe reflections and rain stay out of them.
+    // How much daylight gets to each place in a room, through its doors and holes, and from where: shaders/rooms.hlsli.
+    struct RoomDaylight {
+        ivec3 counts{0};                     // points along each side, the first and last on the walls; at most kMaxRoomPoints
+        std::vector<u8> points;              // 4 bytes each, x fastest, then y: rgb the side it comes from (0.5: from everywhere), a its root
+    };
+    static constexpr ivec3 kMaxRoomPoints{24, 10, 40};
     struct DarkRoom {
         AABB box;
+        std::shared_ptr<const RoomDaylight> daylight; // null: `dark` alone, the same all over the room
         float dark = 1.0f;                   // 0 as outside .. 1 no light but the lamps
     };
     static constexpr int kMaxDarkRooms = 6;
@@ -730,6 +737,7 @@ private:
     void passProbe(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
     void passSkyMap(SDL_GPUCommandBuffer* cmd);
     void createCloudNoise();
+    void uploadRoomLight(SDL_GPUCommandBuffer* cmd);
     // Baked lighting (RendererBake.cpp).
     void renderProbeFace(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque, SDL_GPUTexture* cube,
                          SDL_GPUTexture* depth, int face, const vec3& position, u32 size);
@@ -893,6 +901,8 @@ private:
     static constexpr u32 kSkyMapShares = 16, kSkyLightSize = 8, kCloudNoiseSize = 64;
     Target m_skyMap, m_skyMapNext, m_skyLight;
     Target m_cloudNoise;             // CloudNoise.h
+    Target m_roomLight;              // Environment::RoomDaylight of each dark room, one behind the other along z
+    std::array<std::shared_ptr<const Environment::RoomDaylight>, Environment::kMaxDarkRooms> m_roomLit;
     u32 m_skyMapShare = 0;           // of the next one
     std::vector<u8> m_skyMapFrame, m_skyMapNextFrame; // the frame's constants when each was begun
     u32 m_probeRes = 0, m_probeMips = 0;

@@ -51,9 +51,11 @@ struct WeatherWet {
     float2 slope;  // of that water, from the rain
 };
 
-// flat: 1 on ground that can hold a puddle, 0 on things that move and on grass.
-WeatherWet weatherWet(float3 P, float3 geomN, float flatness) {
+// flatness: 1 on ground that can hold a puddle, 0 on things that move and on grass. relief: how high this spot
+// stands in the material's own bumps, 0 a dent .. 1 a crest: water lies in the dents and leaves the crests dry.
+WeatherWet weatherWet(float3 P, float3 geomN, float flatness, float relief) {
     WeatherWet w;
+    float blur = min(length(fwidth(P.xz)) * WetParams.w * 0.5, 0.3);  // a pixel far off sees many edges of pools at once
     w.wet = w.damp = w.puddle = 0.0;
     w.slope = 0.0;
     if (WetParams.x + WetParams.y + WetLine.z <= 0.0) return w;
@@ -66,15 +68,17 @@ WeatherWet weatherWet(float3 P, float3 geomN, float flatness) {
         float ragged = (valueNoise(P * float3(0.7, 0.2, 0.7)) - 0.5) * WetLine.y * 1.5;
         float below = 1.0 - smoothstep(WetLine.x - WetLine.y, WetLine.x + WetLine.y, P.y + ragged);
         w.wet = max(w.wet, below * WetLine.z * stays);
-        pools = max(pools, below * WetLine.w);
+        pools = max(pools, below * WetLine.w * lerp(0.6, 1.0, open));  // a floor under a roof drips dry
     }
     if (pools * upward * flatness > 0.0) {
+        // Water finds the lowest places: wide sinks, pools in them, and an edge that follows every bump.
         float2 q = P.xz * WetParams.w;
-        float m = valueNoise(float3(q, 1.7)) * 0.62 + valueNoise(float3(q.y * 3.1, q.x * 2.3, 4.2)) * 0.38;
-        float level = lerp(0.86, 0.36, pools);
-        float hold = smoothstep(0.9, 1.0, geomN.y) * flatness;  // water runs off a slope
-        w.puddle = smoothstep(level, level + 0.05, m) * hold;
-        w.damp = smoothstep(level - 0.18, level, m) * hold * 0.9;
+        float m = valueNoise(float3(q * 0.31, 8.1)) * 0.36 + valueNoise(float3(q, 1.7)) * 0.38 + valueNoise(float3(q.y * 3.1, q.x * 2.3, 4.2)) * 0.26;
+        float level = lerp(0.80, 0.40, pools);
+        float deep = m - level + (0.5 - relief) * 0.17;
+        float hold = smoothstep(0.93, 0.995, geomN.y) * flatness;  // water runs off a slope
+        w.puddle = smoothstep(-blur, 0.018 + blur, deep) * hold;
+        w.damp = smoothstep(-0.20 - blur, 0.0, deep) * hold;
         float close = saturate(1.8 - length(P - CameraPos.xyz) * 0.1);  // to 18 m; the rings are too small beyond
         if (WetParams.z * open * w.puddle * close > 0.0) w.slope = rainRings(P.xz, timeSeconds(), WetParams.z * open) * close;
     }
@@ -84,16 +88,23 @@ WeatherWet weatherWet(float3 P, float3 geomN, float flatness) {
 // Water in the pores of rough things (concrete, silt, cloth) makes them darker; smooth hard
 // ones only get glossier (Lagarde, "Water drop"). moves: a machine's shell stays light.
 void applyWeather(inout float3 albedo, inout float roughness, inout float3 normal, inout float occlusion, float metallic,
-                  float3 P, float3 geomN, float flatness) {
-    WeatherWet w = weatherWet(P, geomN, flatness);
+                  float3 P, float3 geomN, float flatness, float relief) {
+    WeatherWet w = weatherWet(P, geomN, flatness, relief);
     if (w.wet + w.puddle <= 0.0) return;
     float porous = (1.0 - metallic) * saturate((roughness - 0.45) / 0.35);
     // Darker sooner than glossier: a half-wet edge must not shine more than what is wet through.
     float soaked = max(max(w.damp, w.puddle), w.wet * (2.0 - w.wet));
     albedo *= lerp(1.0, lerp(1.0, 0.42, porous * lerp(0.5, 1.0, flatness)), soaked);
-    roughness = lerp(roughness, min(roughness, lerp(0.22, 0.36, porous)), smoothstep(0.3, 0.9, w.wet));
-    roughness = lerp(roughness, 0.045, w.puddle);
-    normal = normalize(lerp(normal, geomN - float3(w.slope.x, 0.0, w.slope.y), w.puddle));
+    roughness = lerp(roughness, min(roughness, lerp(0.22, 0.36, porous)), smoothstep(0.3, 0.9, max(w.wet, w.damp * 0.8)));
+    // Wet ground far off and seen flat: only the wet crests show, level with one another, and mirror the sky.
+    float3 toEye = CameraPos.xyz - P;
+    float grazing = 1.0 - saturate(abs(toEye.y) / max(length(toEye), 0.1) * 5.0);
+    float film = w.wet * grazing * smoothstep(0.93, 0.995, geomN.y) * flatness;
+    roughness = lerp(roughness, min(roughness, 0.14), film * 0.85);
+    normal = normalize(lerp(normal, geomN, film * 0.6));
+    // The water itself is level whatever the ground under it does.
+    roughness = lerp(roughness, 0.03, w.puddle);
+    normal = normalize(lerp(normal, float3(-w.slope.x, 1.0, -w.slope.y), w.puddle));
     occlusion = lerp(occlusion, 1.0, w.puddle);
 }
 
