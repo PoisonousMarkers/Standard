@@ -8,8 +8,8 @@
 namespace wl {
 
 namespace {
-// The files say how strong a lamp is among the others. PLACEHOLDER: a hall you can find your way in, no more.
-constexpr float kLampPower = 0.35f;
+// The files say how strong a lamp is among the others. In a hall as dark as shaders/rooms.hlsli leaves it they are what you go by.
+constexpr float kLampPower = 1.1f;
 
 // A part is not drawn when it is smaller than this share of its distance: 8 pixels of 1080. A prop, which goes as a
 // whole and not a corner of a wall, a little sooner.

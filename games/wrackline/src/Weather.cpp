@@ -39,7 +39,7 @@ Kind kindOf(WeatherKind k) {
     case WeatherKind::Overcast: // dark cloud with weight in it, a cream band under its far edge; it closes with the sea
         b = a;
         b.sun = 0.9f, b.sunSize = 5.0f, b.cover = 0.97f, b.heavy = 1.0f, b.cloud = {0.44f, 0.475f, 0.54f}, b.fog = {0.41f, 0.455f, 0.52f}, b.fogSun = {0.74f, 0.69f, 0.60f};
-        b.opens = 5.5f, b.open = 0.8f, b.fogDensity = 0.0015f, b.fogNarrow = 4.0f, b.cloudShadow = 0.5f;
+        b.opens = 5.5f, b.open = 0.8f, b.fogDensity = 0.0015f, b.fogNarrow = 4.0f, b.cloudShadow = 0.8f;
         b.wet = 0.6f, b.puddles = 0.45f, b.wind = {11.0f, 4.0f}, b.exposure = -0.15f, b.contrast = 1.16f;
         break;
     case WeatherKind::ClearHaze: // thin torn cloud, the most sun, blue between; gold when the sea is back
@@ -229,8 +229,8 @@ void applySky(const SkyLook& s, Environment& e) {
     p.tonemapper = Tonemapper::AgX;
     p.exposure = s.exposure;
     p.autoExposure = true;
-    p.minExposure = -1.6f; // the eye adjusts a little: a dark hall stays dark
-    p.maxExposure = 1.4f;
+    p.minExposure = -1.6f; // the eye adjusts a little: rooms.hlsli keeps a dark hall readable, this keeps it dark
+    p.maxExposure = 2.2f;
     p.exposureTarget = 0.14f;
     p.bloomIntensity = 0.07f;
     p.contrast = s.contrast;
@@ -419,7 +419,6 @@ void Weather::update(Scene& scene, const SkyClock& now, float dt) {
         thick = std::max(thick, deep * r.fog);
     }
     s.shafts *= 1.0f + 1.5f * thick; // where the light does come in it shows
-    s.exposure -= 0.25f * dark;
 
     Environment& e = scene.environment;
     applySky(s, e);

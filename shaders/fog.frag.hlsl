@@ -33,7 +33,7 @@ float fogDensity(float3 p, float distFromCamera) {
     return d;
 }
 
-static const float kRoomHaze = 0.010;     // per metre: dust and damp that hang in a room
+static const float kRoomHaze = 0.007;     // per metre: dust and damp that hang in a room
 static const float kGlowMetres = 160.0;  // how far out lamps and sunbeams are looked for in haze that has the sky's colour
 
 float4 main(PSInput input) : SV_Target0 {

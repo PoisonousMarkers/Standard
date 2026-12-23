@@ -30,8 +30,8 @@ WeatherKind weatherOf(u32 seed);
 struct SkyLook {
     float sunHeight = 20.0f, sunSide = 60.0f; // degrees: over the horizon; from straight out to sea (-z) towards +x
     float sun = 1.7f, sunSize = 3.0f;          // strength; degrees across, which makes shadows soft
-    vec3 sunColor{1.0f, 0.945f, 0.86f};
-    float cover = 0.84f, heavy = 0.8f, cloudShadow = 0.4f;
+    vec3 sunColor{1.0f, 0.955f, 0.89f};
+    float cover = 0.84f, heavy = 0.8f, cloudShadow = 0.72f;
     vec3 cloud{0.62f, 0.655f, 0.71f};
     vec2 wind{6.0f, 2.5f}; // m/s, of the clouds; rain leans with it
     float bounce = 0.55f, haze = 2.2f;

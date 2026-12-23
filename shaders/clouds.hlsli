@@ -81,7 +81,7 @@ static const float kCloudTexels = 64.0;
 // How closed the layer is over a point: below 0 a gap, 1 thick. Towards the horizon it can end, so that
 // light comes in under it: distance is metres along the ground from the eye.
 float cloudClosed(float2 xz, float distance, float footprint) {
-    float n = cloudFbm(xz * CloudDrift.z, 4, footprint * CloudDrift.z);
+    float n = cloudFbm(xz * CloudDrift.z, 3, footprint * CloudDrift.z);
     float closed = (n - lerp(0.70, 0.17, CloudParams.x)) / 0.36;
     if (SkyLight.z > 0.0) {
         float ends = kCloudHeight / SkyLight.z;
@@ -94,13 +94,16 @@ float cloudClosed(float2 xz, float distance, float footprint) {
 float cloudWater(float3 p, float high, float closed, float lod, bool fine) {
     float c = saturate(closed);
     float3 n = cloudVolume(p / kCloudLump, lod);
-    high += (n.g - 0.5) * 0.30;  // the base hangs in lumps
-    float top = 0.30 + 0.70 * c;
-    float body = c * smoothstep(0.0, 0.16, high) * (1.0 - smoothstep(top - 0.30, top, high));
-    float d = saturate((n.r * 1.25 - (1.0 - body)) / max(body, 0.05));
+    high += (n.g - 0.5) * 0.34;  // the base hangs in lumps
+    // A bank of cloud stays whole up to its edge, and only there it is torn: no lone tufts in the gaps.
+    float body = smoothstep(0.0, 0.30, c) * (0.72 + 0.28 * c);
+    float top = 0.26 + 0.74 * c;
+    body *= smoothstep(0.0, 0.16, high) * (1.0 - smoothstep(top - 0.30, top, high));
+    float d = saturate((n.r * 1.15 - (1.0 - body)) / max(body, 0.05));
     if (fine && d > 0.0) {
-        float3 f = cloudVolume(p / kCloudFine + 0.37, lod + 2.0);
-        d = saturate(d - (0.55 * f.g + 0.45 * f.b) * (1.0 - d) * 0.75);
+        float3 f = cloudVolume(p / kCloudFine + (n.gbr - 0.5) * 0.35, lod + 2.0);
+        float torn = 0.45 * f.r + 0.35 * f.g + 0.20 * f.b;
+        d = saturate((d - torn * (1.0 - d) * 0.9) * 1.25);
     }
     return d;
 }
@@ -134,6 +137,7 @@ float3 cloudsOver(float3 sky, float3 dir, float3 sunDir, float3 sunLight, inout 
     float veil = cloudFbm(mul(kCloudTurn, hp) * float2(0.55, 1.7) + 91.3, 5, th * texel / 5200.0);
     veil = smoothstep(0.30, 0.72, veil);
     float3 milk = CloudColor.rgb * (1.30 + 0.5 * veil) + sunLight * (0.10 + 0.55 * pow(towards, 8.0)) * veil;
+    sky *= float3(1.02, 0.93, 1.0);  // one bounce of light makes a low sun's blue too green
     float3 behind = lerp(sky, milk, saturate(0.25 + 0.65 * veil) * saturate(CloudParams.x * 1.4));
     float3 open = viewT * lerp(1.0, 0.35, veil * saturate(CloudParams.x * 1.4));
 
@@ -147,7 +151,7 @@ float3 cloudsOver(float3 sky, float3 dir, float3 sunDir, float3 sunLight, inout 
     float3 light = 0.0;
     float through = 1.0;
     // Droplets throw light forwards: thin cloud glows round the sun, and lights up a little everywhere.
-    float ahead = 0.30 + 0.9 * pow(towards, 5.0) + 3.4 * pow(towards, 40.0);
+    float ahead = 0.42 + 0.16 * pow(saturate(-dot(dir, sunDir)), 2.0) + 0.9 * pow(towards, 5.0) + 3.4 * pow(towards, 40.0);
     // Steps grow with the distance; a fixed half step in, because nothing averages noise in this map.
     [loop] for (int i = 0; i < CLOUD_STEPS; ++i) {
         float t = t0 + dt * (i + 0.5);

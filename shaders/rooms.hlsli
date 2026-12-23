@@ -6,6 +6,8 @@
 
 static const float3 kRoomPoints = float3(24.0, 10.0, 40.0);  // Environment::kMaxRoomPoints
 
+static const float kRoomLeast = 0.022;  // what lamps throw back from the walls, everywhere
+
 struct RoomDay {
     float inside;  // 0 outdoors .. 1 in a room
     float amount;  // of the open sky's light, from all sides
@@ -23,6 +25,8 @@ RoomDay roomDay(float3 at) {
         if (i >= count) break;
         float3 lo = RoomMin[i].xyz, hi = RoomMax[i].xyz;
         float3 d = min(at - lo, hi - at);
+        // Pits and trenches in its floor belong to a room, unless another room is down there.
+        if (at.y < lo.y) d.y = max(d.y, min(at.y - lo.y + 3.0, 0.0) - 0.02);
         float inside = saturate(min(d.x, min(d.y, d.z)) * 1.6 + 1.0);
         if (inside <= r.inside) continue;
         r.inside = inside;
@@ -32,7 +36,8 @@ RoomDay roomDay(float3 at) {
             float3 grid = saturate((at - lo) / (hi - lo)) * (RoomGrid[i].xyz - 1.0) + 0.5;
             grid.z += i * kRoomPoints.z;
             float4 t = RoomLight.SampleLevel(RoomLightSampler, grid / float3(kRoomPoints.xy, kRoomPoints.z * MAX_DARK_ROOMS), 0);
-            r.amount = t.a * t.a;
+            // The eye reads a dark hall better than any screen can show it: the dark end is lifted, never to daylight.
+            r.amount = pow(t.a, 1.25) * 0.85 + kRoomLeast;
             r.side = t.rgb * 2.0 - 1.0;
         }
     }
