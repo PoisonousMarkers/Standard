@@ -4,6 +4,8 @@ import numpy as np
 from place import Site
 from kit import unit
 import dress as D
+from props import put
+from causeway import DRIFT, chains, cover, foot, lean, pipe_piles, pipes, settle, shelter, shelters, track
 
 BAYS = (-36, -20, -4, 12)
 BRIDGES = (-34, -18)                                        # over the trench, at these z
@@ -14,7 +16,7 @@ DECK_END = 6.0                                              # where the barge's 
 
 
 def layout():
-    s = Site("keelyard", "Keelyard", -6, -70, 106, -50, 50, floor=-2.8)
+    s = Site("keelyard", "Keelyard", -6, -70, 106, -50, 50, floor=-2.8); DRIFT[0] = "silt"
     # --- Dry dock: floor 2 m down, walls 3 m up, steps of 1 m whose corners are cut 45 degrees ---
     s.cut(-12, 12, -20, 36, -2)
     s.box("dock_wall", "concrete", -16, -12, -30, 36, 0, 3); s.box("dock_wall", "concrete", 12, 16, -30, 36, 0, 3)
@@ -74,7 +76,9 @@ def layout():
     for z in BAYS: s.at("hall_pier", "concrete", bx1 + .6, z, 1.2, 1.6, 8)
     for a, b in zip(BAYS, BAYS[1:]): s.box("bay_lintel", "roof", bx1 + .2, bx1 + 1.0, a + .8, b - .8, 7, 8)
     s.pad(-58, -28, 5, 4); s.pad(-57, 5, 5, 4); s.rack(-52, -33, "x"); s.rack(-62.6, -12, "z"); s.at("bay_bench", "thin", -55, -8, 4, 1.2, 1.2)
-    s.low(-52, -14, "z"); s.high(-51, 0, "z"); s.high(-58, -14, "x"); s.low(-51, -26, "z")
+    # in the bays: a pump housing opened up, a drover that somebody took apart, shores and a shaft put by
+    cover(s, "low_stack", -52, -14, "z", 2, .8); put(s, "hall_winch", -51.6, .4, 82); put(s, "site_pump_housing", -58.6, -14.2, 8); put(s, "site_keel_shores", -51.2, -26, 88); put(s, "old_drover_hull", -54.6, -16.2, 32); put(s, "trace_tool_cart", -56.6, -11.0, -24); put(s, "trace_lamp_stand", -53.0, -18.2, 40); put(s, "old_shells", -56.2, -17.6, 20, solid=False)
+    put(s, "site_keel_shaft", -59.4, -34.2, 0); put(s, "hall_oilskins", -60.6, 11.3, 0); put(s, "trace_workbench", -52.6, 10.9, 0); put(s, "hall_sheave", -62.9, -1.2, 90); put(s, "trace_meal", -54.4, -8.1, 8, 1.23, solid=False); put(s, "trace_plate_tally", -47.2, -20.9, 0)
     s.box("pipe_run", "hull", -62, -50, -38.5, -37.5, 0, 1.0)
     # crane rail from the bays to the dock, on a post in the yard and a portal on the dock wall
     s.box("crane_rail", "roof", bx1 + 1.2, -8.6, -12.6, -11.4, 7.6, 8.5); s.at("crane_post", "concrete", -30, -12, 1.2, 1.2, 7.6)
@@ -91,23 +95,33 @@ def layout():
         for b, c in stops + [(-8, 0)]: s.box("kerb", "concrete", x0, x1, a, b, 0, .8); a = c
     for z, x in ((-7, -25.5), (-25, -26.4), (-41, -24.6)): s.at("step", "concrete", x, z, 3 if z == -7 else 1.2, 2, .4, -.8)
     s.ramp("ramp", -27, -24, -50, -45.5, 0, -.8, "z", base=-2.8)
-    s.low(-40, -30, "z"); s.high(-36, -22, "z", 4); s.low(-42, -16, "x"); s.high(-38, -5, "x", 4); s.low(-18.6, -24, "z"); s.pad(-30, 3); s.low(-47.6, 6, "z"); s.high(-24, 5, "z", 4); s.low(-20.5, 13, "x")
-    s.at("scrap_row", "thin", -30, 18, 8, 2, 2.4); s.at("scrap_row", "thin", -48, 24, 2, 8, 2.4); s.high(-27, 26, "x", 4); s.low(-34.4, 27, "z"); s.pad(-60, 38); s.low(-24, 36, "x"); s.high(-44, 42, "x", 4); s.low(-20, -38, "x"); s.high(-50, -42, "x", 4); s.low(-56, -43, "x"); s.low(-60, 22, "x")
-    s.high(-14, 43, "x", 4); s.low(-7, -38, "x"); s.high(6, -42, "x", 4); s.low(12, 44, "x")
-    # --- East apron: the Bulwark's ground ---
-    for x, z, a in ((26, -36, "x"), (40, -34, "z"), (22.5, -20, "z"), (34, -20, "x"), (47, -19, "x"), (27, -6, "x"), (40, -4, "z"), (22.5, 8, "z"), (48, 7, "z"), (33, 9, "x"), (42, 22, "x"), (32, 30, "x"), (49.4, 33, "z"), (34, 41, "x")): s.low(x, z, a, 4 if (x + z) % 4 == 0 else 2)
-    for x, z, a in ((32, -29, "x"), (45, -27, "z"), (28, -13, "z"), (39, -13, "z"), (33, 0, "z"), (46, -1, "x"), (27, 15, "x"), (38, 15, "z"), (31, 23, "z"), (47, 27, "x"), (39, 32, "x"), (22, 40, "z")): s.high(x, z, a, 4)
-    s.canopy(44, 14); s.canopy(35, -38); s.canopy(26, 4, 5, 5, "z"); s.canopy(26, 36.5); s.canopy(46, -11)
-    s.canopy(-31, 11); s.canopy(-30, 32); s.canopy(46, 41); s.canopy(-40, -36); s.canopy(-35.6, -13, 5, 5, "z"); s.canopy(-54, 28)
+    keel = lambda x, z, a="x", n=2, h=1.2: s.at("keel_stack", "concrete", x, z, n if a == "x" else .8, .8 if a == "x" else n, h)
+    put(s, "prop_sinker_c", -40, -30, 84); cover(s, "high_stack", -36, -22, "z", 4, 1.0); cover(s, "low_stack", -42, -16, "x", 2.4, .8); cover(s, "high_stem", -37, -5, "x", 4, 1.2); cover(s, "low_torn", -18.4, -25, "z", 2.4); s.pad(-30, 3); put(s, "prop_ship_engine", -30.2, 3.1, 18, 1.0); put(s, "prop_sinker_b", -47.8, 6, 0); cover(s, "high_posts", -24, 5, "z", 4, 1.1); put(s, "prop_pipe_bend", -20.6, 12.4, 200)
+    s.at("scrap_row", "thin", -30, 18, 8, 2, 2.4); s.at("scrap_row", "thin", -48, 24, 2, 8, 2.4); pipes(s, -27.4, 27, "x", 4); cover(s, "low_heap", -33.7, 27, "z", 2.4, 1.1); s.pad(-60, 38); put(s, "prop_rudder", -60, 38.2, 16, 1.0); cover(s, "low_sunk", -24, 36, "x", 2); cover(s, "high_torn", -44, 42, "x", 4); put(s, "prop_sinker_a", -20, -38, 12); cover(s, "high_basket", -50, -42, "x", 3, 1.1); put(s, "prop_slab", -56, -43, 6); cover(s, "low_heap", -60, 22, "x", 2.6, 1.2)
+    cover(s, "high_stem", -14, 43, "x", 4, 1.2); put(s, "prop_pipe_straight", -7.4, -38.4, 9); cover(s, "high_torn", 6, -42, "x", 4); put(s, "prop_bollard", 12, 44, 0); put(s, "prop_bollard", 9.2, 42.6, 0)
+    put(s, "trace_tool_cart", -33.6, 6.0, 140); put(s, "old_picker", -32.6, 23.6, 70); put(s, "prop_tyres", -50.0, 18.6, 20); cover(s, "high_basket", -31.4, -2.6, "x", 4, 1.1); put(s, "prop_barrel_b", -36.2, 21.6, 8); put(s, "trace_plate_arrow", -21.6, -45.4, 170); put(s, "prop_pots", -26.4, -37.4, 84, -.8); put(s, "prop_net_heap", -25.2, -42.6, 30, -.8, solid=False); put(s, "trace_ladder", -22.4, -28.8, 84, solid=False)
+    # --- East apron: the Bulwark's ground. Two pieces of a ship's side stand shored up here, a boom came down across it ---
+    side_piece(s, 29.6, -29.2, "x", 10, -1); side_piece(s, 31.4, 20, "z", 8, 1)
+    cover(s, "low_stack", 26, -36.4, "x", 3, .9); cover(s, "high_torn", 40.6, -35.2, "x", 3); cover(s, "low_stack", 22.4, -20, "z", 2.4, .9); put(s, "site_causeway_barrier", 34, -20.4, 6); cover(s, "low_sunk", 47, -18.4, "x", 4); keel(27, -6); cover(s, "low_torn", 40, -4, "z", 4); cover(s, "low_basket", 22.5, 9.4, "z", 2, .9); cover(s, "low_heap", 48.4, 7, "z", 2.4, 1.1)
+    cover(s, "low_stack", 42.4, 22, "x", 3, .9); cover(s, "high_stack", 34.4, 29.4, "x", 3, 1.0); put(s, "prop_sinker_a", 38.8, 37.0, 28); cover(s, "high_stem", 29.2, -3.8, "x", 3, 1.2); cover(s, "high_posts", 20.2, -7.6, "x", 4, 1.1); cover(s, "low_heap", 48.6, 37, "x", 2.4, 1.2); cover(s, "high_torn", 34.2, 40.4, "x", 4)
+    cover(s, "high_basket", 45.4, -27, "z", 4, 1.1); pipes(s, 28, -13, "z", 4); keel(38.8, -13, "z", 4, 2.5); keel(34.6, .2, "x", 4, 2.5); cover(s, "high_stem", 46.4, -1, "x", 4, 1.2); cover(s, "high_posts", 26, 15.4, "x", 4, 1.1); cover(s, "high_torn", 38, 15, "z", 4); cover(s, "high_stack", 46.8, 26.6, "x", 4, 1.0); cover(s, "high_torn", 21.4, 39.6, "z", 4)
+    s.turn("boom", "thin", 42.6, 32, 12, 1.1, 1.2, -24); put(s, "prop_chain_pile", 37.6, 28.4, 0, solid=False)
+    put(s, "site_keel_shaft", 32.4, 9.6, -16); put(s, "prop_propeller", 29.9, 10.6, 74); put(s, "site_keel_shores", 23.6, -26.4, 74); put(s, "site_keel_shores", 35.6, 22.4, 96); put(s, "trace_tool_cart", 26.8, -26.6, 200); put(s, "trace_lamp_stand", 33.4, -27.6, 40); put(s, "trace_workbench", 33.6, -40.1, 180); put(s, "trace_waders", 36.6, -39.4, 40, solid=False); put(s, "trace_meal", 47.4, -9.4, 100, solid=False)
+    put(s, "old_bulwark_wheels", 47.6, -21.4, 24); put(s, "old_shells", 45.0, -20.4, 60, solid=False); put(s, "old_drover_hull", 20.2, 25.6, -40); put(s, "prop_barrel_a", 19.4, -30.8, 0)
+    shelter(s, "culvert", 44, 14.2); shelter(s, "sheets", 35, -38); shelter(s, "fallen", 26, 3.6, 5, 5, "z"); shelter(s, "culvert", 26, 36.5); shelter(s, "sheets", 46, -11, 6, 4.6)
+    shelter(s, "sheets", -31, 11); shelter(s, "culvert", -30, 32.4); shelter(s, "boat", 46, 42); s.canopy(-40, -36); s.canopy(-35.6, -13, 5, 5, "z"); shelter(s, "fallen", -54, 28)
     # --- The Gantry's ground: 40 x 40 m open, cover round the edge ---
-    for x, z, a, hi in ((64, -16, "z", 1), (64, -6, "z", 0), (64, 5, "z", 1), (64, 16, "z", 0), (70, -21.5, "x", 0), (98, -21.5, "x", 1), (70, 21.5, "x", 1), (98, 21.5, "x", 0), (105, -12, "z", 1), (105, 1, "z", 0), (105, 13, "z", 1)): (s.high if hi else s.low)(x, z, a, 4)
-    s.canopy(69, -28); s.canopy(100, 28); s.canopy(69, 28); s.canopy(100, -28)
-    s.low(72, -40, "x"); s.high(97, -40, "x", 4); s.low(72, 40, "x"); s.high(98, 41, "x", 4); s.high(57, -30, "x", 4); s.low(57, -41, "x"); s.high(57, 40, "x", 4)
+    for look, x, z, a, w in (("high_torn", 64, -16, "z", .8), ("low_sunk", 64, -6, "z", .6), ("high_stem", 64, 5, "z", 1.2), ("low_heap", 64, 16, "z", 1.2), ("low_basket", 70, -21.5, "x", .9), ("high_torn", 98, -21.5, "x", .8), ("high_posts", 70, 21.5, "x", 1.1), ("low_torn", 98, 21.5, "x", .6), ("high_stem", 104.8, -12, "z", 1.2), ("low_stack", 104.8, 1, "z", .9), ("high_basket", 104.8, 13, "z", 1.1)): cover(s, look, x, z, a, 4, w)
+    s.canopy(69, -28); shelter(s, "fallen", 100, 28); shelter(s, "culvert", 69, 28); shelter(s, "sheets", 100, -28)
+    put(s, "prop_sinker_a", 72, -40, 10); cover(s, "high_torn", 97, -40, "x", 4); put(s, "prop_slab", 72, 40, 8); cover(s, "high_stem", 98, 41, "x", 4, 1.2); pipes(s, 57, -31, "x", 4); put(s, "prop_sinker_c", 57, -41, 5); cover(s, "high_posts", 57, 40, "x", 4, 1.1)
+    # an older one lost a wheel here; what it fired lies about
+    put(s, "old_gantry_wheel", 71.4, 13.0, 34); put(s, "old_shells", 73.8, 15.6, 15, solid=False); put(s, "old_shells", 95.6, -16.4, 70, solid=False); put(s, "old_gantry_wheel", 99.6, -15.6, -60); put(s, "old_picker", 77.6, -22.6, 30); put(s, "trace_plate_water", 66.0, -11.6, 100)
     for x in (73.5, 94.5):                                  # tall marks where the Gantry's lane enters its ground
         for z in (-26, 26): s.at("lane_mark", "concrete", x, z, 1.6, 1.6, 7)
     s.at("propeller", "hull", -57, 5, 1.6, 1.6, .9, 1); s.at("anchor", "hull", 17.0, 7, 1.6, 2.4, 1.6)
-    for i, q in enumerate(q for q in s.solids if q["name"] in ("block_low", "block_high") and q["lo"][0] > 16 and q["hi"][0] < 63):      # spare keel blocks do for some of the cover here
-        if i % 3 == 1: q["name"] = "keel_stack"
+    # in the dock, on its walls and in the cabin
+    put(s, "trace_tool_cart", 9.6, 34.9, 170, -2); put(s, "trace_lamp_stand", -10.4, 34.6, 40, -2); chains(s, -7.4, 24.6, 82, 2, -2.0); put(s, "prop_net_heap", 7.4, 10, 70, -2, solid=False); put(s, "trace_ladder", 7.6, -11.4, 86, -2, solid=False); put(s, "prop_chain_pile", -13.0, 11.2, 0, 3, solid=False); put(s, "trace_tool_cart", -14.6, 7.6, 100, 3); put(s, "prop_barrel_a", -14.9, 5.6, 0, 3)
+    put(s, "hall_oilskins", .6, -28.25, 180, 3); put(s, "hall_test_desk", 4.3, -25.4, 90, 3); put(s, "trace_meal", -1.9, -25.4, 82, 4.23, solid=False); put(s, "trace_waders", -4.3, -23.0, 40, 3, solid=False); put(s, "trace_workbench", 4.6, 10.4, 90)
     for x, z, yaw in ((-18.4, 33, 90), (18.6, -16, -90), (18.6, 14, -90), (-45.6, -39, -90), (66, -24.5, -90), (66, 24.5, -90)):    # lamp posts
         a = math.radians(yaw); s.at("lamp_post", "thin", x, z, .3, .3, 5.4); s.lamp(x - 1.1 * math.sin(a), 5.12, z - 1.1 * math.cos(a), 9, 16, mount="none")
 
@@ -138,7 +152,7 @@ def layout():
     s.room("Barge hold", -5.6, 5.6, -15.6, DECK_END, 0, 7); s.room("Under the barge", -6, 6, -16, 24, -2, -.6); s.room("Control cabin", -4.8, 4.8, -28.6, -22.4, 3, 6)
     s.lamp(3.6, 6.55, -9.5, 11, 14); s.lamp(-3.8, 6.55, -5, 9, 13); s.lamp(-5.4, 2.6, -12.5, 4, 8, down=False, mount="wall", yaw=E); s.lamp(-1, 3.4, -3.34, 4, 8, down=False, mount="wall", yaw=N); s.lamp(0, 3.2, -2.66, 4, 8, down=False, mount="wall", yaw=S); s.lamp(-3.5, 2.6, .5, 5, 8); s.lamp(1, 6.55, 1.5, 9, 13); s.lamp(3.2, 2.6, 3.6, 5, 8); s.lamp(2.2, 5.86, -25.4, 10, 10); s.lamp(-2.6, 5.86, -24.2, 10, 10); s.lamp(4.78, 5.2, -27.4, 3, 7, down=False, mount="wall", yaw=W)
     for x, y, z, yaw in ((-16.02, 2.7, -20, W), (-16.02, 2.7, 6, W), (16.02, 2.7, -6, E), (16.02, 2.7, 28, E), (3, 5.72, -21.98, S), (-3, 5.72, -29.02, N), (-5.46, 4.6, 14.5, E), (5.46, 4.2, 12, W), (-3.6, 3.0, 8.78, N)): s.lamp(x, y, z, 3, 8, down=False, mount="wall", yaw=yaw)
-    for x, z in ((44, 14), (-31, 11), (-40, -36), (69, 28), (100, -28), (35, -38)): s.lamp(x, 2.8, z, 3, 6)
+    for x, z in ((44, 14), (-31, 11), (-40, -36), (69, 28), (100, -28), (35, -38)): s.lamp(x, 2.6, z, 3, 6, mount="ceiling" if x == -40 else "none")
     # --- For check.py ---
     s.routes = [("open", "Quick and open", [(-6, -49), (18.5, -33), (25, -25), (37, -16), (43.5, 3), (36, 19), (30, 28), (20, 45), (18, 49)]),
                 ("covered", "Covered and slow", [(-25.5, -49, -.2), (-25.5, -20, -.8), (-25.5, -7, -.4), (-19, -12), (-18.4, -12, 1.2), (-13.8, -12, 3), (-13.8, 2, 3), (-4, 2, 3), (4, 2, 3), (14, 2, 3), (14, 20, 3), (18.4, 22, 1.2), (20, 36), (18, 49)]),
@@ -153,6 +167,54 @@ def layout():
     s.shot("over", (62, 34, 62), (-4, 0, -2), 50, 9)
     s.hull = [w for w in s.walls if w["kind"] == "hull"]; s.walls = [w for w in s.walls if w["kind"] != "hull"]      # drawn below, plate by plate
     return s
+
+
+# --- Pieces of a ship's side, cut out and shored up -------------------------------------------------------------------------
+def side_piece(s, x, z, along, L, back):
+    """A standing piece of plating, 6 m high. `back`: the side (+1 or -1 across it) where its frames and the shores are."""
+    A = lambda u, v, w, d, h, y=0, k="hull": s.at("side_piece", k, x + (u if along == "x" else v), z + (v if along == "x" else u), w if along == "x" else d, d if along == "x" else w, h, y, draw=False)
+    A(0, 0, L, .7, 6); s.sides = getattr(s, "sides", []) + [(x, z, along, L, back)]
+    for u in (-L * .32, L * .32): A(u, back * 2.5, .3, 1.5, 2.1, 0, "thin")
+
+
+def side_pieces(m, s):
+    r = m.rng.uniform
+    for x, z, along, L, back in getattr(s, "sides", []):
+        m.push(x, 0, z, {("x", 1): 0, ("x", -1): 180, ("z", 1): 90, ("z", -1): -90}[(along, back)]); a = L / 2; n = round(L / 1.25); us = np.linspace(-a, a, n + 1); f = lambda y: -.3 - .0 * y + .42 * max(0, 1.5 - y) ** 2 / 2.25 * .9      # turn of the bilge at the foot
+        ys = [-.1, .5, 1.0, 1.5, 2.6, 3.8, 5.0]; top = 5.9 + r(-.45, .3, n + 1); cut = lambda i: float(top[i])
+        for j in range(len(ys)):
+            for i in range(n):
+                ya0 = ya1 = ys[j]; yb0, yb1 = (ys[j + 1],) * 2 if j < len(ys) - 1 else (cut(i), cut(i + 1)); e = .014 * ((j + i // 3) % 2)
+                if (i, j) in ((n - 2, 4),): continue           # a plate is missing: you see through
+                for d, k in ((-1, -e), (1, .05 - e)): m.face([(us[i], ya0, f(ya0) + k), (us[i + 1], ya1, f(ya1) + k), (us[i + 1], yb1, f(yb1) + k), (us[i], yb0, f(yb0) + k)], (0, 0, d), "hull", 0)
+        for i in range(n): m.face([(us[i], cut(i), -.31), (us[i + 1], cut(i + 1), -.31), (us[i + 1], cut(i + 1), -.25), (us[i], cut(i), -.25)], (0, 1, 0), "steel")
+        for i, u in enumerate(us):                           # frames, with a flange
+            u = min(max(u, -a + .08), a - .08); t = cut(i) - r(0, .5); P = [(u, y, f(y) + .03) for y in (0, .5, 1.0, 1.5, 3.8, t)]
+            for p, q in zip(P, P[1:]):
+                for d in (-1, 1): m.face([(p[0] + d * .02, p[1], p[2]), (q[0] + d * .02, q[1], q[2]), (q[0] + d * .02, q[1], q[2] + .3), (p[0] + d * .02, p[1], p[2] + .3)], (d, 0, 0), "steel")
+                m.face([(p[0] - .09, p[1], p[2] + .3), (p[0] + .09, p[1], p[2] + .3), (q[0] + .09, q[1], q[2] + .3), (q[0] - .09, q[1], q[2] + .3)], (0, 0, 1), "steel")
+        m.box((-a, 2.9, -.27), (a, 3.02, .32), .01, "steel", skip=""); m.box((-a * .7, 4.35, -.27), (a * .86, 4.43, .95), .01, "steel", skip=""); torn(m, -a * .7, a * .86, 4.35, 4.43, .95, 1, .7)      # a stringer, and what is left of a deck
+        for y in (1.62, 3.4): m.box((-a, y, -.37), (a, y + .09, -.3), .02, "steel", skip="s")
+        for u in (-L * .32, L * .32):                        # the shores
+            m.tube([(u, .1, 3.3), (u, 3.85, .15)], .14, 8, "steel"); m.box((u - .35, -.05, 3.05), (u + .35, .34, 3.7), .06, base=0); m.tube([(u, 1.4, 2.2), (u, 1.4, .1)], .06, 6, "steel"); m.box((u - .3, 3.62, .02), (u + .3, 4.05, .2), .03, "steel", skip="")
+        for u in (-a * .8, -a * .1, a * .7): m.box((u - .45, -.05, -.62), (u + .45, .36, -.28), .06, base=0)
+        for u in (-a * .55, a * .35): m.tube([(u, 5.55, -.34), (u, 5.8, -.5), (u, 5.55, -.55)], .03, 5, "steel", True)      # lifting lugs
+        m.heap(-.5, -.75, a * .95, .7, .34, 0, "silt", 2); m.heap(0, .9, a * .8, 1.0, .16, 0, "silt", -3); m.weed((-a, -.3), (a, -.3), (0, -1), 0, .5, 3); m.pop()
+
+
+@D.look("boom")
+def boom(m, lo, hi, q):
+    """The jib of the yard's crane, where it fell: four chords and their lacing, bent once."""
+    L, H, W = hi - lo; a = L / 2; bend_ = lambda u: -.12 + .22 * abs(u / a) + (.1 if u > 0 else 0); w = lambda u: W / 2 - .08 - .16 * max(0, abs(u / a) - .7) / .3
+    us = np.linspace(-a, a, round(L / .95) + 1); C = lambda u, i, j: (u, bend_(u) + (.08 if not j else H - .1 - .2 * max(0, abs(u / a) - .7)), (i - .5) * 2 * w(u))
+    for i in (0, 1):
+        for j in (0, 1): m.tube([C(u, i, j) for u in us], .065, 6, "steel")
+        for k, (u, v) in enumerate(zip(us, us[1:])): m.tube([C(u, i, k % 2), C(v, i, 1 - k % 2)], .03, 5, "steel")
+    for j in (0, 1):
+        for k, (u, v) in enumerate(zip(us, us[1:])): m.tube([C(u, k % 2, j), C(v, 1 - k % 2, j)], .026, 5, "steel", j == 0)
+    for u in (us[0], us[-1]): m.tube([C(u, 0, 0), C(u, 0, 1), C(u, 1, 1), C(u, 1, 0)], .06, 6, "steel", closed=True)
+    m.lathe((a - .3, .72, 0), "z", [(-.07, 0), (-.07, .42), (-.03, .36), (.03, .36), (.07, .42), (.07, 0)], 18, "steel"); m.tube([(a - .3, 1.1, 0), (a * .4, 1.18, .1), (0, .9, .5), (-a * .4, .1, .9), (-a, .03, 1.6), (-a - 1.2, .03, 1.2)], .02, 5, "steel")
+    m.heap(-a * .2, W * .5, a * .7, .7, .3, 0, "silt"); m.heap(a * .7, -W * .3, 1.2, .8, .24, 0, "silt"); m.weed((-a, -W / 2), (a, -W / 2), (0, -1), 0, .35, 2)
 
 
 # --- Tools of this place ---------------------------------------------------------------------------------------------
@@ -236,7 +298,7 @@ def turntable(m, x, z, r):
 
 def puddle(m, x, z, rx, rz, yaw=0.0, y=0.0, lip="silt"):
     """A shallow hollow: a dark wet bed inside an uneven rim of silt."""
-    n = 20; ph = m.rng.uniform(0, 6.28, 3); ca, sa = math.cos(math.radians(yaw)), math.sin(math.radians(yaw)); ring = []
+    n = 14; ph = m.rng.uniform(0, 6.28, 3); ca, sa = math.cos(math.radians(yaw)), math.sin(math.radians(yaw)); ring = []
     for i in range(n):
         a = i * math.tau / n; e = 1 + .2 * math.sin(2 * a + ph[0]) + .12 * math.sin(3 * a + ph[1]) + .07 * math.sin(5 * a + ph[2]); px, pz = rx * e * math.cos(a), rz * e * math.sin(a); ring.append((px * ca - pz * sa, px * sa + pz * ca))
     at = lambda p, k, h: (x + p[0] * k, y + h, z + p[1] * k)
@@ -681,6 +743,7 @@ def anchor(m, lo, hi, q):
 
 # --- What belongs to this place alone -----------------------------------------------------------------------------------
 def extras(s, m):
+    settle(m, s); shelters(m, s); pipe_piles(m, s); side_pieces(m, s)
     dock_floor(m); dock_steps(m); barge(m, s)
     # repair bays: frames, pipes, a chain hoist, floor grates
     for a, b in zip(BAYS, BAYS[1:]):
@@ -730,7 +793,7 @@ def extras(s, m):
                                 (-62.6, 1, 1.2, 3, .14, 0, 0), (-58, -18.6, 4, 1.2, .12, 0, 0), (-49, -34, 2.2, 1.4, .14, 30, 0), (-34, 20, 7, 1.3, .16, 4, 0), (-46.2, 28, 1.0, 5, .14, 0, 0), (-28, 40, 9, 2.4, .2, 0, 0), (-60, 30, 4, 2.2, .18, 20, 0), (-34, -45, 5, 2, .2, 0, 0),
                                 (30, 41.6, 8, 1.6, .2, 0, 0), (48.8, -30, 1.4, 5, .2, 0, 0), (50.5, 14, 1.4, 7, .2, 0, 0), (28, -41, 9, 1.6, .2, 0, 0), (66, 0, 2, 9, .2, 0, 0), (103, 6, 2, 8, .2, 0, 0), (70, -23, 6, 1.6, .2, 0, 0), (97, 23, 6, 1.6, .2, 0, 0), (60, -36, 6, 3, .2, 20, 0), (95, -33, 7, 2.4, .2, -10, 0), (74, 33, 5, 2.2, .2, 10, 0),
                                 (-9.6, 34.8, 2.4, 1.2, .2, 0, -2), (9.4, 34.9, 2.4, 1.3, .22, 0, -2), (5.6, 39.6, 1.0, 2.0, .01, 0, 0), (0, -17.0, 6, 1.0, .16, 0, -2), (-3.4, 6, 1.6, 5, .1, 0, -2), (3.2, 17, 1.8, 4, .1, 0, -2), (8.0, 21, .8, 6, .12, 0, -2), (-8.1, 9, .7, 7, .12, 0, -2),
-                                (-4.4, 15.2, 1.1, 2.4, .12, 0, 0), (4.4, 21.6, 1.2, 1.8, .14, 0, 0), (0, 22.8, 4.4, .8, .12, 0, 0), (4.2, 6, 1.2, 2.6, .1, 0, 0), (-3.6, -13.8, 1.8, 1.4, .1, 0, 0), (0, 3, 3, 1.5, .08, 20, 0), (-25.5, -30, 1.2, 3, .1, 0, -.8), (-25.5, -13, 1.2, 3, .1, 0, -.8), (-13.2, 26, .7, 3, .06, 0, 3), (13.2, -22, .8, 3, .06, 0, 3), (8.4, -28.6, 2.4, 1, .08, 0, 3), (-9, -21.4, 2.4, .9, .07, 0, 3)): m.heap(x, z, rx, rz, h, y, "silt", a)
-    for x, z, r, n, y in ((-30, 21, 3, 30, 0), (-46, 24, 2.5, 26, 0), (2, 12, 4, 40, 0), (0, 7.4, 3, 24, 0), (6, 34, 3, 26, -2), (-9.4, 30, 1.8, 14, -2), (-57, 5, 5, 24, 0), (-54, -9, 3, 18, 0), (18.4, 26, 2, 14, 0), (31, -28, 3, 16, 0), (46, 26, 3, 16, 0), (65, 5, 2.4, 14, 0), (99, 21, 3, 14, 0)): m.rubble(x, z, r, n, y)
+                                (-4.4, 15.2, 1.1, 2.4, .12, 0, 0), (4.4, 21.6, 1.2, 1.8, .14, 0, 0), (0, 22.8, 4.4, .8, .12, 0, 0), (4.2, 6, 1.2, 2.6, .1, 0, 0), (-3.6, -13.8, 1.8, 1.4, .1, 0, 0), (0, 3, 3, 1.5, .08, 20, 0), (-25.5, -30, 1.2, 3, .1, 0, -.8), (-25.5, -13, 1.2, 3, .1, 0, -.8), (-13.2, 26, .7, 3, .06, 0, 3), (13.2, -22, .8, 3, .06, 0, 3), (8.4, -28.6, 2.4, 1, .08, 0, 3), (-9, -21.4, 2.4, .9, .07, 0, 3)): m.heap(x, z, rx, rz, h, y, "silt", a, 12, 2)
+    for x, z, r, n, y in ((-30, 21, 3, 30, 0), (-46, 24, 2.5, 26, 0), (2, 12, 4, 40, 0), (0, 7.4, 3, 24, 0), (6, 34, 3, 26, -2), (-9.4, 30, 1.8, 14, -2), (-57, 5, 5, 24, 0), (-54, -9, 3, 18, 0), (18.4, 26, 2, 14, 0), (31, -28, 3, 16, 0), (46, 26, 3, 16, 0), (65, 5, 2.4, 14, 0), (99, 21, 3, 14, 0)): m.rubble(x, z, r, int(n * .36), y)
     for x, z, y in ((-57.4, -8.4, 0), (-32, 15.9, 0), (1.4, 10.2, 0), (-24.5, 20.3, 0)):       # sheets that lie about, walked over
         m.push(x, y + .012, z, m.rng.uniform(0, 90)); m.box((-.8, 0, -.5), (.8, .03, .5), .008, "steel", near=True); m.pop()
