@@ -1,4 +1,5 @@
 #include "Loot.h"
+#include "ItemModel.h"
 #include "Props.h"
 #include "Yard.h"
 #include <algorithm>
@@ -11,25 +12,35 @@ namespace wl {
 
 namespace {
 
-constexpr int kCaseSlots = 8, kSaveVersion = 3; // 1 had no kit, and no marks for what is your own; 2 had no wrecks
+constexpr int kCaseSlots = 8, kSaveVersion = 4; // 1 had no kit, and no marks for what is your own; 2 had no wrecks; 3 had four kinds of boxes
 constexpr float kCoreShine = 9.0f; // of the light in a core that lies in its wreck
 constexpr const char* kStillSearching = "Nothing goes in until you have looked through it";
 constexpr float kLost = -30.0f; // m: fell out of the world
-constexpr float kGlows = 60.0f;  // m, how far the light of a sealed case is drawn
+constexpr float kGlows = 60.0f, kLampGlows = 12.0f; // m: how far off the light of a core is drawn, and that of a case's lamp
+constexpr vec3 kBag(0.6f, 0.4f, 0.4f); // half of it, with room to reach
 
-// Things to open and search, with the sizes of the environment brief. Only the supply case has a white lamp.
-struct PieceKind {
-    const char *piece, *name;
-    vec3 half;
-    int stacksMin, stacksMax; // PLACEHOLDERS; the supply case's are in loot.json
+// A kind that has gone from the file while you play: a plain box, so that what is in it can still be had.
+const Container& orBox(const Container* kind) {
+    static const Container box = [] {
+        Container c;
+        c.name = "Box";
+        c.sound = "case";
+        c.opening.parts.push_back({.node = "lid", .hinge = {0.0f, 0.5f, 0.28f}, .angle = 1.2f});
+        c.opening.grips.push_back({.at = {0.0f, 0.5f, -0.32f}});
+        c.opening.inside = {0.0f, 0.3f, 0.0f};
+        return c;
+    }();
+    return kind ? *kind : box;
+}
+
+// Saves up to version 3 knew four, and the first of them was the supply case.
+struct OldPiece {
+    const char *was, *now;
 };
-constexpr PieceKind kPieces[] = {{"loot_case", "Supply case", {0.6f, 0.4f, 0.4f}, 0, 0},
-                                 {"loot_cabinet", "Cabinet", {0.4f, 0.9f, 0.25f}, 1, 2},
-                                 {"loot_crate", "Crate", {1.0f, 0.6f, 0.6f}, 2, 3},
-                                 {"loot_drawer", "Drawer", {0.3f, 0.1f, 0.3f}, 1, 1}};
-const PieceKind& pieceKind(const std::string& piece) {
-    const auto k = std::find_if(std::begin(kPieces), std::end(kPieces), [&](const PieceKind& p) { return p.piece == piece; });
-    return k == std::end(kPieces) ? kPieces[0] : *k;
+constexpr OldPiece kOldPieces[] = {{"loot_case", kSealedCase}, {"loot_cabinet", "crew_locker"}, {"loot_crate", "cargo_box"}, {"loot_drawer", "tool_drawers"}};
+std::string pieceNow(const std::string& was) {
+    const auto p = std::find_if(std::begin(kOldPieces), std::end(kOldPieces), [&](const OldPiece& o) { return was == o.was; });
+    return p == std::end(kOldPieces) ? kSealedCase : p->now;
 }
 
 Json write(const vec3& v) { return {v.x, v.y, v.z}; }
@@ -44,24 +55,6 @@ quat readQuat(const Json& j) {
     const quat q(readNumber(j.at(0)), readNumber(j.at(1)), readNumber(j.at(2)), readNumber(j.at(3)));
     if (glm::length(q) < 0.1f) throw std::runtime_error("a rotation is zero");
     return glm::normalize(q);
-}
-
-// How big a kind of thing is, for a kilogram of it, and its colour. No amber: that is a weak point.
-struct Look {
-    vec3 size, colour;
-    float metallic, roughness;
-    float glow = 0.0f; // of kCoreGlow
-};
-Look lookOf(ItemKind k) {
-    switch (k) {
-    case ItemKind::Scrap: return {{0.24f, 0.09f, 0.19f}, color::hex(0x6f6a63), 0.6f, 0.6f};
-    case ItemKind::Part: return {{0.18f, 0.16f, 0.18f}, color::hex(0x3c4347), 0.7f, 0.45f};
-    case ItemKind::Core: return {{0.17f, 0.17f, 0.17f}, color::hex(0x2a2438), 0.4f, 0.3f, 2.5f};
-    case ItemKind::Mod: return {{0.34f, 0.10f, 0.12f}, color::hex(0x24282b), 0.5f, 0.4f};
-    case ItemKind::Power: return {{0.13f, 0.20f, 0.13f}, color::hex(0x4d6a7c), 0.3f, 0.4f};
-    case ItemKind::Goods: return {{0.22f, 0.17f, 0.16f}, color::hex(0x8a4b3e), 0.0f, 0.8f};
-    default: return {{0.62f, 0.07f, 0.46f}, color::hex(0xe6e0cf), 0.0f, 0.9f}; // paper
-    }
 }
 
 } // namespace
@@ -90,7 +83,7 @@ void Loot::clearWorld() {
     m_opening = -1;
 }
 
-// --- A raid's cases ---------------------------------------------------------------------------
+// --- A raid's containers ---------------------------------------------------------------------------
 
 void Loot::start(u64 seed, const std::vector<Site>& sites) {
     clearWorld();
@@ -115,10 +108,13 @@ void Loot::start(u64 seed, const std::vector<Site>& sites) {
         for (int i = 0; i < want; ++i) std::swap(order[static_cast<size_t>(i)], order[static_cast<size_t>(dice.between(i, static_cast<int>(order.size()) - 1))]);
         for (int i = 0; i < want; ++i) {
             const int place = order[static_cast<size_t>(i)];
+            const LootPlace& p = site.places[static_cast<size_t>(place)];
             Case c;
             c.site = s.id;
-            c.name = "Supply case";
-            c.spot = site.places[static_cast<size_t>(place)];
+            c.piece = p.piece;
+            c.name = orBox(kindOf(c)).name;
+            c.supply = true;
+            c.spot = p.spot;
             c.spot.position += s.origin;
             fill(c, site, Dice(seed, s.id + "/" + std::to_string(place)));
             build(c);
@@ -187,13 +183,11 @@ void Loot::fill(Case& c, const LootSite& site, Dice dice) const {
 
 // --- Real layouts -----------------------------------------------------------------------------
 
-vec3 Loot::pieceSize(const std::string& piece) { return 2.0f * pieceKind(piece).half; }
-
 void Loot::furnish(const Site& s, const LootSite& site) {
     const LootRules& r = m_data.rules;
     Dice dice(m_seed, s.id);
     std::vector<size_t> there, maybe;
-    for (size_t i = 0; i < s.places.size(); ++i) (s.places[i].piece == "loot_case" ? maybe : there).push_back(i);
+    for (size_t i = 0; i < s.places.size(); ++i) (s.places[i].supply ? maybe : there).push_back(i);
     for (int want = dice.between(r.casesMin, r.casesMax); want > 0 && !maybe.empty(); --want) {
         float all = 0.0f;
         for (const size_t i : maybe) all += static_cast<float>(s.places[i].tier);
@@ -208,8 +202,9 @@ void Loot::furnish(const Site& s, const LootSite& site) {
         const Site::Place& p = s.places[i];
         Case c;
         c.site = s.id;
-        c.piece = pieceKind(p.piece).piece;
-        c.name = pieceKind(p.piece).name;
+        c.piece = p.piece;
+        c.name = orBox(kindOf(c)).name;
+        c.supply = p.supply;
         c.spot = p.spot;
         fillPlace(c, p, site, Dice(m_seed, s.id + "/" + std::to_string(i)));
         build(c);
@@ -220,18 +215,17 @@ void Loot::furnish(const Site& s, const LootSite& site) {
 // Two of three stacks are what the label says, the others what the site has. The tier: more in it, and better mods.
 void Loot::fillPlace(Case& c, const Site::Place& p, const LootSite& site, Dice dice) const {
     const LootRules& r = m_data.rules;
-    const PieceKind& k = pieceKind(p.piece);
-    const bool sealed = c.piece == "loot_case";
+    const Container& k = orBox(kindOf(c));
     const int over = std::clamp(p.tier, 1, 4) - 1;
     c.holds.slots.assign(kCaseSlots, {});
-    if (sealed && dice.share() < r.modChance * (0.7f + 0.4f * static_cast<float>(over))) {
+    if (p.supply && dice.share() < r.modChance * (0.7f + 0.4f * static_cast<float>(over))) {
         std::array<float, 4> shares = r.modTiers;
         for (int i = 0; i < 4; ++i) shares[static_cast<size_t>(i)] *= i < over ? 0.4f : 1.0f;
         putMod(c, shares, dice);
     }
     const std::vector<const ItemDef*> own = labelled(p.label);
     const float all = sum(site.kinds);
-    const int least = sealed ? r.stacksMin : k.stacksMin, most = sealed ? r.stacksMax : k.stacksMax;
+    const int least = p.supply ? r.stacksMin : k.stacksMin, most = p.supply ? r.stacksMax : k.stacksMax;
     for (int n = dice.between(least, most) + over / 2; n > 0; --n) {
         const bool label = dice.share() < 0.67f;
         if (!own.empty() && (label || all <= 0.0f)) put(c, own, dice);
@@ -278,63 +272,43 @@ int Loot::leaveBag(const std::string& name, const Spot& where, const std::vector
     return static_cast<int>(m_cases.size()) - 1;
 }
 
+namespace {
+CollisionShape drum(const vec3& half) {
+    std::vector<vec3> rim;
+    for (int i = 0; i < 16; ++i) {
+        const float a = static_cast<float>(i) * math::kTau / 16.0f;
+        for (const float y : {-half.y, half.y}) rim.push_back({half.x * std::sin(a), y, half.z * std::cos(a)});
+    }
+    return CollisionShape::convexHull(std::move(rim));
+}
+} // namespace
+
 void Loot::build(Case& c) {
     const quat turn = glm::angleAxis(c.spot.yaw, math::kUp);
     c.root = m_world.create(Transform{c.spot.position, turn, vec3(1.0f)}, c.name);
     c.lift = c.sealed ? 0.0f : 1.0f;
     if (!c.machine.empty()) return buildWreck(c);
-    const vec3 half = pieceKind(c.piece).half;
     if (!c.bag) { // solid: cover, and something to climb
+        const Container& kind = orBox(kindOf(c));
+        const vec3 half = kind.half(), middle = kind.middle();
         m_world.add<RigidBody>(c.root, RigidBody::fixed(kLayerWorld));
-        CollisionShape shape = CollisionShape::box(half);
-        shape.offset = vec3(0.0f, half.y, 0.0f);
+        CollisionShape shape = kind.round ? drum(half) : CollisionShape::box(half);
+        shape.offset = middle;
         m_world.add<CollisionShape>(c.root, shape);
-        if (m_nav && m_nav->hasNavMesh()) c.obstacle = m_nav->addBoxObstacle(c.spot.position + vec3(0, half.y, 0), half, c.spot.yaw);
+        // What hangs on a wall is in no machine's way that the wall isn't in already.
+        if (kind.mount <= 0.0f && m_nav && m_nav->hasNavMesh()) c.obstacle = m_nav->addBoxObstacle(c.spot.position + middle, half, c.spot.yaw);
+        c.view.build(m_world, m_art, kind, c.root);
+        return dress(c);
     }
     if (!m_art.cube) return;
-    if (const Prop* model = c.bag || !m_art.props ? nullptr : m_art.props->find(c.piece); model && fromModel(c, *model)) return dress(c);
-    const auto box = [&](Entity parent, const vec3& at, const vec3& size, const vec3& colour, float roughness, float metallic) {
-        const Entity e = m_world.create(Transform{at, quat(1, 0, 0, 0), size});
-        Material m;
-        m.color = vec4(colour, 1.0f);
-        m.roughness = roughness;
-        m.metallic = metallic;
-        m_world.add<MeshRenderer>(e, m_art.cube, m);
-        m_world.setParent(e, parent, false);
-        return e;
+    const auto box = [&](const vec3& at, const vec3& size, u32 colour) {
+        const Entity e = addBox(c, at, size, quat(1, 0, 0, 0), colour);
+        Material& m = m_world.get<MeshRenderer>(e).material;
+        m.roughness = 0.95f;
+        m.metallic = 0.0f;
     };
-    const vec3 shell = color::hex(0xcfcdc4), seal = color::hex(0x23272a), cloth = color::hex(0x4a5358);
-    if (c.bag) {
-        box(c.root, {0, 0.17f, 0}, {0.55f, 0.34f, 0.38f}, cloth, 0.95f, 0.0f);
-        box(c.root, {0, 0.35f, 0}, {0.42f, 0.04f, 0.26f}, seal, 0.9f, 0.0f);
-        return;
-    }
-    if (c.piece != "loot_case") {
-        // Plain stand-ins, front -Z: a body, its doors or lid by a dark gap, and handles.
-        const vec3 size = 2.0f * half;
-        box(c.root, {0, half.y, 0.01f}, size - vec3(0.0f, 0.0f, 0.02f), color::hex(0xa9a8a0), 0.6f, 0.0f);
-        if (c.piece == "loot_cabinet") {
-            box(c.root, {0, half.y, -half.z}, {0.02f, size.y - 0.12f, 0.02f}, seal, 0.8f, 0.0f);
-            for (const float x : {-0.07f, 0.07f}) box(c.root, {x, half.y + 0.1f, -half.z - 0.015f}, {0.03f, 0.22f, 0.03f}, seal, 0.5f, 0.4f);
-        } else {
-            box(c.root, {0, size.y * 0.72f, 0}, {size.x + 0.01f, 0.03f, size.z + 0.01f}, seal, 0.8f, 0.0f);
-            box(c.root, {0, size.y * 0.45f, -half.z - 0.015f}, {0.16f, 0.035f, 0.03f}, seal, 0.5f, 0.4f);
-        }
-        return;
-    }
-    // Front is -Z. A tub with a dark seal round its rim, runners under it, and the lid hinged at the back.
-    box(c.root, {0, 0.30f, 0}, {1.20f, 0.48f, 0.80f}, shell, 0.55f, 0.0f);
-    box(c.root, {0, 0.56f, 0}, {1.16f, 0.06f, 0.76f}, seal, 0.8f, 0.0f);
-    for (const float x : {-0.42f, 0.42f}) box(c.root, {x, 0.04f, 0}, {0.14f, 0.08f, 0.74f}, seal, 0.8f, 0.0f);
-    c.lid = m_world.create(Transform{{0, 0.58f, 0.39f}, quat(1, 0, 0, 0), vec3(1.0f)});
-    m_world.setParent(c.lid, c.root, false);
-    box(c.lid, {0, 0.11f, -0.39f}, {1.20f, 0.22f, 0.80f}, shell, 0.55f, 0.0f);
-    for (const float x : {-0.42f, 0.42f}) box(c.lid, {x, 0.0f, -0.80f}, {0.10f, 0.20f, 0.03f}, seal, 0.5f, 0.4f); // latches
-    // The lamp stays on the tub, so it is still in view under a raised lid.
-    box(c.root, {0, 0.40f, -0.405f}, {0.30f, 0.10f, 0.02f}, seal, 0.6f, 0.0f);
-    c.lamp = box(c.root, {0, 0.40f, -0.42f}, {0.20f, 0.045f, 0.02f}, color::hex(0x8d9092), 0.3f, 0.0f);
-    shine(c);
-    dress(c);
+    box({0, 0.17f, 0}, {0.55f, 0.34f, 0.38f}, 0x4a5358);
+    box({0, 0.35f, 0}, {0.42f, 0.04f, 0.26f}, 0x23272a);
 }
 
 // The robot lies there itself and is what you see. This is only the light of a core, and a body where nothing is left.
@@ -382,8 +356,8 @@ void Loot::showCore(Case& c) {
     if (!m_art.cube) return;
     const vec3 half = halfOf(c);
     const Transform on{{0.0f, half.y * 1.1f, 0.0f}, glm::angleAxis(0.35f, glm::normalize(vec3(1, 0, 1))), vec3(1.5f)};
-    c.lamp = addModel(c, "item_" + machineOf(c)->core, on);
-    if (c.lamp == kNullEntity) c.lamp = addBox(c, on.position, vec3(0.1f + 0.25f * half.y), on.rotation, 0x2a2438);
+    c.core = addModel(c, "item_" + machineOf(c)->core, on);
+    if (c.core == kNullEntity) c.core = addBox(c, on.position, vec3(0.1f + 0.25f * half.y), on.rotation, 0x2a2438);
     PointLightComponent light;
     light.color = color::hex(kCoreGlow);
     light.intensity = 2.5f;
@@ -400,9 +374,15 @@ const Machine* Loot::machineOf(const Case& c) const {
     const auto found = m_data.machines.find(c.machine);
     return found == m_data.machines.end() ? nullptr : &found->second;
 }
+const Container* Loot::kindOf(const Case& c) const { return c.piece.empty() ? nullptr : m_data.container(c.piece); }
 vec3 Loot::halfOf(const Case& c) const {
     const Machine* m = machineOf(c);
-    return m ? m->half : pieceKind(c.piece).half;
+    return m ? m->half : c.bag ? kBag : orBox(kindOf(c)).half();
+}
+vec3 Loot::middle(int index) const {
+    const Case& c = m_cases[static_cast<size_t>(index)];
+    if (c.piece.empty()) return c.spot.position + vec3(0.0f, c.bag ? 0.3f : halfOf(c).y, 0.0f);
+    return c.spot.position + orBox(kindOf(c)).middle();
 }
 float Loot::timeFor(const Case& c) const {
     const Machine* m = machineOf(c);
@@ -415,43 +395,6 @@ bool Loot::holdsCore(const Case& c) const {
     });
 }
 
-// The lid and its latches turn together about the hinge, each door about its own; the lamp stays on the tub, so it is
-// still in view under a raised lid.
-bool Loot::fromModel(Case& c, const Prop& model) {
-    if (model.parts.empty()) return false;
-    const auto hinge = [&](const char* name) -> Entity {
-        const auto p = std::find_if(model.parts.begin(), model.parts.end(), [&](const PropPart& part) { return part.name == name; });
-        if (p == model.parts.end()) return kNullEntity;
-        const Entity e = m_world.create(Transform{vec3(p->rest[3])});
-        m_world.setParent(e, c.root, false);
-        return e;
-    };
-    c.lid = hinge("lid");
-    c.doors = {hinge("door_L"), hinge("door_R")};
-    for (const PropPart& p : model.parts) {
-        const Entity on = p.name == "door_L" ? c.doors[0] : p.name == "door_R" ? c.doors[1] : p.name == "lid" || p.name.starts_with("latch") ? c.lid : kNullEntity;
-        const bool turns = on != kNullEntity;
-        const Entity e = m_world.create(Transform::fromMatrix(turns ? glm::translate(mat4(1.0f), -m_world.get<Transform>(on).position) * p.rest : p.rest));
-        m_world.add<MeshRenderer>(e, p.mesh, p.material);
-        m_world.setParent(e, turns ? on : c.root, false);
-        if (p.name == "lamp") c.lamp = e;
-    }
-    if (c.lamp != kNullEntity) shine(c);
-    return true;
-}
-
-void Loot::shine(Case& c) {
-    PointLightComponent light;
-    light.color = vec3(1.0f);
-    light.intensity = 0.9f;
-    light.radius = 4.0f;
-    light.offset = vec3(0.0f);
-    light.castShadows = false;
-    const Entity glow = c.glow = m_world.create(Transform{{0, 0.45f, -0.62f}, quat(1, 0, 0, 0), vec3(1.0f)});
-    m_world.setParent(glow, c.root, false);
-    m_world.add<PointLightComponent>(glow, light);
-}
-
 void Loot::show(const vec3& eye, float zoom) {
     constexpr float kFurniture = 110.0f, kItem = 60.0f; // m, PLACEHOLDER
     const auto see = [&](auto&& self, Entity e, bool visible) -> void {
@@ -460,30 +403,23 @@ void Loot::show(const vec3& eye, float zoom) {
     };
     const auto near = [&](const vec3& at, float far) { return glm::length(at - eye) * zoom < far; };
     for (Case& c : m_cases)
-        if (c.root != kNullEntity && c.shown != near(c.spot.position, kFurniture)) see(see, c.root, c.shown = !c.shown);
+        if (c.root != kNullEntity && c.shown != near(c.spot.position, kFurniture)) {
+            see(see, c.root, c.shown = !c.shown);
+            if (c.shown) dress(c); // its tag may be off
+        }
     for (Item& i : m_ground)
         if (i.entity != kNullEntity && i.shown != near(position(i), kItem)) see(see, i.entity, i.shown = !i.shown);
 }
 
 void Loot::dress(Case& c) {
-    // The lid: the seal lets go with a jolt, it sticks a moment, and then it swings up.
-    const float give = math::saturate(c.lift / 0.12f), swing = math::saturate((c.lift - 0.28f) / 0.72f);
-    if (c.lid != kNullEntity) m_world.get<Transform>(c.lid).rotation = glm::angleAxis(math::radians(4.0f * give + 74.0f * swing * swing * (3.0f - 2.0f * swing)), math::kRight);
-    for (size_t i = 0; i < c.doors.size(); ++i)
-        if (c.doors[i] != kNullEntity) m_world.get<Transform>(c.doors[i]).rotation = glm::angleAxis((i == 0 ? 1.0f : -1.0f) * math::radians(3.0f * give + 97.0f * swing * swing * (3.0f - 2.0f * swing)), math::kUp);
-    if (!c.machine.empty()) { // the core shows in it until it is taken out
-        const bool core = holdsCore(c);
-        if (core && c.lamp == kNullEntity) showCore(c);
-        if (c.lamp == kNullEntity) return;
-        if (core) m_world.get<PointLightComponent>(c.glow).intensity = 2.5f + 3.0f * c.lift; // its light swells as you get into it
-        else for (Entity* e : {&c.lamp, &c.glow}) m_world.destroyWithChildren(std::exchange(*e, kNullEntity));
-        return;
-    }
-    if (c.lamp == kNullEntity) return;
-    Material& m = m_world.get<MeshRenderer>(c.lamp).material;
-    m.emissive = vec3(1.0f);
-    m.emissiveIntensity = c.sealed ? 6.0f : 0.0f; // steady: a white light that pulses is a calm machine
-    m_world.get<PointLightComponent>(c.glow).enabled = c.sealed;
+    if (c.bag) return;
+    if (c.machine.empty()) return c.view.dress(m_world, orBox(kindOf(c)), c.lift, c.sealed);
+    // The core of a wreck shows in it until it is taken out.
+    const bool core = holdsCore(c);
+    if (core && c.core == kNullEntity) showCore(c);
+    if (c.core == kNullEntity) return;
+    if (core) m_world.get<PointLightComponent>(c.glow).intensity = 2.5f + 3.0f * c.lift; // its light swells as you get into it
+    else for (Entity* e : {&c.core, &c.glow}) m_world.destroyWithChildren(std::exchange(*e, kNullEntity));
 }
 
 // --- Things on the ground ---------------------------------------------------------------------
@@ -491,30 +427,9 @@ void Loot::dress(Case& c) {
 vec3 Loot::position(const Item& i) const { return m_world.get<Transform>(i.entity).position; }
 
 void Loot::spawn(Item& i, const Transform& where, const vec3& velocity) {
-    const ItemDef* d = m_data.find(i.stack.item);
-    const Look look = lookOf(d ? d->kind : ItemKind::Scrap);
     const float kg = std::max(kgOf(m_data, i.stack), 0.05f);
-    Transform t = where;
-    const std::optional<Prop> model = propOf(m_art, i.stack.item, i.stack.mods);
-    vec3 half(0.5f);
-    if (model) half = glm::max(model->bounds.halfExtents(), vec3(0.025f));
-    else t.scale = glm::max(look.size * std::cbrt(kg), vec3(0.05f));
-    i.entity = m_world.create(t, d ? d->name : i.stack.item);
-    if (model) { // about its middle, as the box it falls as
-        for (const PropPart& p : model->parts) {
-            const Entity e = m_world.create(Transform::fromMatrix(glm::translate(mat4(1.0f), -model->bounds.center()) * p.rest));
-            m_world.add<MeshRenderer>(e, p.mesh, p.material);
-            m_world.setParent(e, i.entity, false);
-        }
-    } else if (m_art.cube) {
-        Material m;
-        m.color = vec4(look.colour, 1.0f);
-        m.metallic = look.metallic;
-        m.roughness = look.roughness;
-        m.emissive = color::hex(kCoreGlow);
-        m.emissiveIntensity = look.glow;
-        m_world.add<MeshRenderer>(i.entity, m_art.cube, m);
-    }
+    vec3 half;
+    i.entity = drawItem(m_world, m_art, m_data, i.stack, where, half); // about its middle, as the box it falls as
     RigidBody rb = RigidBody::dynamic(kg);
     rb.layer = kLayerDebris;
     rb.collidesWith = kLayerWorld | kLayerDebris;
@@ -595,7 +510,7 @@ bool Loot::clear(const vec3& from, const vec3& to, Entity except) const {
 bool Loot::nearCase(int index) const {
     if (index < 0 || index >= static_cast<int>(m_cases.size())) return false;
     const Case& c = m_cases[static_cast<size_t>(index)];
-    // From its nearest side, not its middle.
+    // From its nearest side, not its middle. What hangs on a wall is measured from below it.
     const vec3 local = glm::inverse(glm::angleAxis(c.spot.yaw, math::kUp)) * (m_in.feet - c.spot.position);
     const vec3 out = glm::max(glm::abs(local) - halfOf(c), vec3(0.0f));
     return glm::length(vec2(out.x, out.z)) <= m_data.rules.reach && std::abs(local.y) < 1.5f;
@@ -619,10 +534,23 @@ Loot::Target Loot::find(const LootInput& in) const {
         if (glm::length(vec2(d.x, d.z)) <= m_data.rules.reach && d.y > -0.8f && d.y < 2.0f) weigh(at + vec3(0, 0.05f, 0), Target::Type::Item, static_cast<int>(i), m_ground[i].entity);
     }
     for (size_t i = 0; i < m_cases.size() && !in.afloat; ++i)
-        if (nearCase(static_cast<int>(i)))
-            weigh(m_cases[i].spot.position + vec3(0, m_cases[i].bag ? 0.3f : halfOf(m_cases[i]).y, 0), Target::Type::Case, static_cast<int>(i), m_cases[i].root,
-                  m_cases[i].sealed ? 0.0f : 0.25f); // once open it stands back for what lies at its foot
+        if (nearCase(static_cast<int>(i))) {
+            const Case& c = m_cases[i];
+            const auto [at, body] = aimAt(c, in);
+            weigh(at, Target::Type::Case, static_cast<int>(i), body, c.sealed ? 0.0f : 0.25f); // once open it stands back for what lies at its foot
+        }
     return best;
+}
+
+// A wreck or a bag: its middle. A container: where you look at its front, so that a wide one, a tall one and one on a
+// wall are all as easy to hit. Doors and drawers are in the way of themselves for someone who stands behind them.
+std::pair<vec3, Entity> Loot::aimAt(const Case& c, const LootInput& in) const {
+    if (c.piece.empty()) return {c.spot.position + vec3(0, c.bag ? 0.3f : halfOf(c).y, 0), c.root};
+    const Container& kind = orBox(kindOf(c));
+    const quat turn = glm::angleAxis(c.spot.yaw, math::kUp), back = glm::inverse(turn);
+    const vec3 at = kind.aim(back * (in.eye - c.spot.position), back * in.forward);
+    const bool front = kind.fromFront();
+    return {c.spot.position + turn * (at - vec3(0.0f, 0.0f, front ? 0.05f : 0.0f)), front ? kNullEntity : c.root};
 }
 
 float Loot::openProgress() const {
@@ -655,14 +583,20 @@ void Loot::step(const LootInput& in, float dt) {
         const bool falls = c.sealed && !now && c.lift > 0.0f;
         if (falls) c.lift = std::max(c.lift - dt / 0.25f, 0.0f); // it falls shut
         if (falls || !c.machine.empty()) dress(c); // the light of a wreck goes out with its core
-        // The engine draws 32 lights at a time, and the Flats have more cases than that.
-        if (c.glow != kNullEntity) m_world.get<PointLightComponent>(c.glow).enabled = (c.sealed || !c.machine.empty()) && glm::distance(c.spot.position, in.eye) < kGlows;
+        // The engine draws 32 lights at a time, and the Flats have more to search than that.
+        const float far = glm::distance(c.spot.position, in.eye);
+        if (c.glow != kNullEntity) m_world.get<PointLightComponent>(c.glow).enabled = far < kGlows;
+        if (c.piece.empty()) continue;
+        c.view.light(m_world, c.sealed && far < kLampGlows);
+        if (c.sealed && far < 1.5f * kTagTo) c.view.glint(m_world, in.eye, in.forward);
     }
 
     if (m_opening >= 0) {
         if (!in.able || in.afloat || !nearCase(m_opening)) stopOpening();
     }
     search(dt);
+    for (Case& c : m_cases) // what turned up is seen at once, what you took is gone at once
+        if (!c.piece.empty() && !c.sealed && c.shown) c.view.fill(m_world, m_art, m_data, orBox(kindOf(c)), c.holds, c.searched);
     m_target = in.able ? find(in) : Target{};
     if (m_opening >= 0) m_target = {Target::Type::Case, m_opening};
 
@@ -799,7 +733,7 @@ Json Loot::save() const {
     for (const Case& c : m_cases) {
         cases.push_back({{"site", c.site}, {"name", c.name}, {"at", write(c.spot.position)}, {"yaw", c.spot.yaw}, {"sealed", c.sealed},
                          {"bag", c.bag}, {"machine", c.machine}, {"body", c.body}, {"searched", c.searched}, {"size", c.holds.slots.size()}, {"holds", c.holds.save()}});
-        if (c.piece != "loot_case") cases.back()["piece"] = c.piece;
+        if (!c.piece.empty()) cases.back()["piece"] = c.piece, cases.back()["supply"] = c.supply;
     }
     return j;
 }
@@ -849,7 +783,18 @@ bool Loot::load(const Json& j, std::string* error) {
                 c.body = s.at("body").get<bool>();
                 if (!c.machine.empty() && !machineOf(c)) throw std::runtime_error("there is no machine \"" + c.machine + "\"");
             }
-            c.piece = pieceKind(s.value("piece", c.piece)).piece;
+            if (!c.bag && c.machine.empty()) {
+                if (version > 3) {
+                    c.piece = s.at("piece").get<std::string>();
+                    c.supply = s.at("supply").get<bool>();
+                    if (!kindOf(c)) throw std::runtime_error("there is no container \"" + c.piece + "\"");
+                } else {
+                    const std::string was = s.value("piece", "loot_case");
+                    c.piece = pieceNow(was);
+                    c.supply = was == kOldPieces[0].was;
+                    c.name = orBox(kindOf(c)).name;
+                }
+            }
             const int size = s.at("size").get<int>();
             if (size < 0 || size > 999) throw std::runtime_error("a case has an odd size");
             c.searched = version > 2 ? s.at("searched").get<int>() : c.sealed ? 0 : size;

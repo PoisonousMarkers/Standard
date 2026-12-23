@@ -219,19 +219,22 @@ TEST_CASE("raid ground: every place for a case is free, level and can be opened 
         CHECK(site.name == RaidGround::siteAt(s.origin.z));
         for (const auto& [id, other] : data.sites) // the same things in them as on the real one
             if (id != s.id && other.name == site.name) CHECK(other.kinds == site.kinds);
-        for (const Spot& place : site.places) {
+        for (const auto& [place, piece] : site.places) {
+            const Container& kind = *data.container(piece);
+            const vec3 half = kind.half();
+            CAPTURE(piece);
             const vec3 p = place.position + s.origin;
             const quat turn = glm::angleAxis(place.yaw, math::kUp);
             CAPTURE(place.position.x);
             CAPTURE(place.position.z);
             CHECK(std::string(RaidGround::siteAt(p.z)) == site.name);
-            CHECK(g.physics.overlapBox(p + vec3(0, 0.42f, 0), {0.6f, 0.4f, 0.4f}, turn, kLayerWorld).empty());
-            for (const vec3& corner : {vec3(0.55f, 0.5f, 0.35f), vec3(-0.55f, 0.5f, 0.35f), vec3(0.55f, 0.5f, -0.35f), vec3(-0.55f, 0.5f, -0.35f)}) {
-                const RayHit hit = g.physics.raycast(Ray{p + turn * corner, vec3(0, -1, 0)}, 2.0f, kLayerWorld);
+            CHECK(g.physics.overlapBox(p + vec3(0, half.y + 0.02f, 0), half, turn, kLayerWorld).empty());
+            for (const vec3& corner : {vec3(1, 0.5f, 1), vec3(-1, 0.5f, 1), vec3(1, 0.5f, -1), vec3(-1, 0.5f, -1)}) {
+                const RayHit hit = g.physics.raycast(Ray{p + turn * (corner * vec3(half.x - 0.05f, 1.0f, half.z - 0.05f)), vec3(0, -1, 0)}, 2.0f, kLayerWorld);
                 REQUIRE(hit);
                 CHECK(hit.distance == doctest::Approx(0.5f).epsilon(0.02));
             }
-            const vec3 front = p + turn * vec3(0, 0, -1.0f);
+            const vec3 front = p + turn * vec3(0, 0, -half.z - 0.6f);
             CHECK(g.free(front, {0.35f, 0.9f, 0.35f}));
             if (place.position.y > 0.1f) ++high; // the climbs are walked below
             else CHECK(g.reached(g.nav, front, 0.8f));

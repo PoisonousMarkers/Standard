@@ -2,7 +2,7 @@
 // From the design: the kinds, the names it lists, and the range of weights for each kind.
 // PLACEHOLDERS (nobody has chosen them): each item's own weight inside that range, "stack" (most in one slot)
 // and "found" (how many turn up together).
-//   cases: can lie in a supply case.   bulky: never fits the dry pouch, whatever it weighs.
+//   cases: can lie in a container.   bulky: never fits the dry pouch, whatever it weighs.
 //   Mods: "tier" as in gun_mods.json, and "fitted" is what the gun gains in kg (there: "Weight").
 {
   "items": [
