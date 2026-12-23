@@ -4,7 +4,7 @@
 namespace wl {
 
 namespace {
-const vec3 kSoot = color::hex(0x24201d), kHeat = color::hex(0xff5a14);
+const vec3 kSoot = color::hex(0x24201d);
 
 struct Chance {
     u32 seed;
@@ -43,21 +43,20 @@ void sheet(MeshData& m, const vec3& a, const vec3& b, const vec3& c, const vec3&
 float burntBy(float since) { return glm::smoothstep(0.05f, 1.2f, since); }
 float heatAt(float since) { return since < 0.0f ? 0.0f : math::saturate(since / 0.25f) * std::exp(-0.30f * since) * math::saturate((16.0f - since) / 4.0f); }
 
-void scorched(Material& m, float scorch, float heat, float seed, float tone) {
+void scorched(Material& m, float scorch, float seed, float tone) {
     if (scorch <= 0.0f) return;
     m.color = vec4(vec3(m.color) * math::lerp(vec3(1.0f), vec3(1.0f, 0.95f, 0.89f) * tone, scorch), m.color.a);
     m.roughness = math::lerp(m.roughness, 0.96f, 0.85f * scorch);
     m.metallic *= 1.0f - 0.6f * scorch;
     m.macroVariation = std::max(m.macroVariation, scorch);
-    // The fired skin has burst off in patches: soot is under it, and their edges glow for a while.
-    m.paintLoss = scorch * math::lerp(0.74f, 0.42f, math::saturate((tone - 0.30f) / 0.40f)); // the darker, the more of it
-    m.flakeSize = 0.055f;
+    // The fired skin has burst off in patches, with soot under it. No glow along their edges: outlines read as lava or rust.
+    m.paintLoss = scorch * math::lerp(0.52f, 0.24f, math::saturate((tone - 0.30f) / 0.40f)); // the darker, the more of it
+    m.flakeSize = 0.11f;
     m.paintSeed = seed;
     m.underColor = kSoot;
     m.underRoughness = 0.97f;
     m.underGrid = 0.0f;
-    m.seamColor = kHeat;
-    m.seamGlow = 0.6f * std::pow(heat, 5.0f);
+    m.seamGlow = 0.0f;
 }
 
 mat4 Torn::on(const World& world, float alpha) const {

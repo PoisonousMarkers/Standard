@@ -32,10 +32,8 @@ GAME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FONT = os.path.join(GAME, "assets/fonts/Inter-SemiBold.ttf")
 MARK = "wracklineSurface"  # in asset.extras of a finished file
 WORKERS = 3
-# The normal map itself is an ordinary glTF one. perturbNormal() in shaders/mesh.frag.hlsl builds its tangents from ddy(),
-# which runs down the screen, and so gets both of them backwards: a dent would be lit like a bump. -1 turns them round
-# again. Once the shader is put right this has to be 1, and the files made again.
-NORMAL_SCALE = -1
+# An ordinary glTF normal map at full strength.
+NORMAL_SCALE = 1
 
 # `unit` scales the small things (seams, bolts, chips): 1 for a machine of a metre. `panel` is the longest side of a
 # plate. `silt` is how high the wet silt climbs. `seams` False: the model has its own plates, it is only weathered.

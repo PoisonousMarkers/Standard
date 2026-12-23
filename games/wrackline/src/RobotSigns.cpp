@@ -159,7 +159,7 @@ void RobotSigns::skin(const Robot& robot, Record& r, World& world, float dt) {
     }
     for (float& t : r.tornFor) t += dt;
 
-    const float burnt = r.dead ? burntBy(r.deadFor) : 0.0f, heat = r.dead ? heatAt(r.deadFor) : 0.0f;
+    const float burnt = r.dead ? burntBy(r.deadFor) : 0.0f;
     const Body& body = robot.body();
     const float core = 0.45f * math::saturate(1.0f - body.core / std::max(body.maxCore, 1.0f));
     model->seed = 1.0f + 9.0f * hash(r.id);
@@ -170,7 +170,6 @@ void RobotSigns::skin(const Robot& robot, Record& r, World& world, float dt) {
             if (p.maxHealth > 0.0f && !p.broken && name.starts_with(p.name)) worn = 0.6f * math::saturate(1.0f - p.health / p.maxHealth);
         RobotModel::Look& look = model->looks[i];
         look.scorch = std::max(worn, burnt);
-        look.heat = heat;
         // Not one flat grey: every part has its own share of the soot.
         look.tone = math::lerp(0.85f, 0.28f + 0.46f * hash(r.id * 131 + static_cast<int>(i) * 7), burnt);
     }
@@ -385,7 +384,6 @@ void RobotSigns::update(std::span<const Robot* const> robots, World& world, cons
         piece.seed = 1.0f + 9.0f * hash(of->id);
         const float burnt = of->dead ? burntBy(of->deadFor) : 0.0f;
         piece.scorch = std::max({piece.scorch, 0.35f, burnt});
-        piece.heat = of->dead ? heatAt(of->deadFor) : 0.0f;
         piece.tone = math::lerp(0.8f, 0.45f + 0.3f * hash(of->id + static_cast<int>(piece.parts.size()) * 17), burnt);
     }
 
@@ -457,7 +455,7 @@ void RobotSigns::draw(Renderer& r, const World& world, float alpha) const {
     Material metal;
     metal.roughness = 0.75f;
     metal.metallic = 0.6f;
-    metal.emissive = color::hex(0xff5a14);
+    metal.emissive = color::hex(0xff8a3a);
     Material soot;
     soot.albedo = m_soot;
     soot.roughness = 0.97f;
@@ -471,7 +469,7 @@ void RobotSigns::draw(Renderer& r, const World& world, float alpha) const {
             const float away = glm::length(vec3(on[3]) - eye);
             if (away > 80.0f) continue;
             metal.color = vec4(vec3(rec.dead ? 0.10f : 0.13f), 1.0f);
-            metal.emissiveIntensity = rec.dead ? 0.55f * heatAt(rec.deadFor) * heatAt(rec.deadFor) : 0.0f;
+            metal.emissiveIntensity = rec.dead ? 0.9f * glm::smoothstep(0.70f, 1.0f, heatAt(rec.deadFor)) : 0.0f;
             r.drawMesh(*mesh, on * glm::scale(mat4(1.0f), vec3(t.size.x, std::min({t.size.x, t.size.y, 0.45f}), t.size.y)), metal);
             if (away > 40.0f || rec.dead) continue; // a wreck is black all over
             soot.color = vec4(0.75f, 0.72f, 0.70f, 0.96f * math::saturate((40.0f - away) / 8.0f));

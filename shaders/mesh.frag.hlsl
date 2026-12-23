@@ -103,7 +103,10 @@ float3 perturbNormal(float3 n, float3 p, float2 uv, float3 tangentNormal) {
     float3 dp1perp = cross(n, dp1);
     float3 t = dp2perp * duv1.x + dp1perp * duv2.x;
     float3 b = dp2perp * duv1.y + dp1perp * duv2.y;
-    float invmax = rsqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
+    // The screen's y runs down (and probe faces are mirrored), so the two steps can turn the
+    // other way round the normal than the formula expects: dents would be lit as bumps.
+    float turn = dot(cross(dp1, dp2), n) < 0.0 ? -1.0 : 1.0;
+    float invmax = turn * rsqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
     // glTF UVs run top-down while normal maps are +Y up, hence -b.
     float3 r = t * invmax * tangentNormal.x - b * invmax * tangentNormal.y + n * tangentNormal.z;
     return normalize(r);

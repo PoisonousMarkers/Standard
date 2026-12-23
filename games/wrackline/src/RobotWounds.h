@@ -6,9 +6,9 @@
 
 namespace wl {
 
-// Soot and chipped ceramic. scorch 0 .. 1, heat 0 .. 1: glowing edges of what burnt away. The seed is
-// one number for a whole robot, so that the burnt patches run on from part to part.
-void scorched(Material& m, float scorch, float heat, float seed, float tone);
+// Soot and chipped ceramic. scorch 0 .. 1. The seed is one number
+// for a whole robot, so that the burnt patches run on from part to part.
+void scorched(Material& m, float scorch, float seed, float tone);
 
 // How far a dead robot is burnt and how hot it still is, `since` seconds after it died.
 float burntBy(float since);
