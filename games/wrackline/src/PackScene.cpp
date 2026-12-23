@@ -12,6 +12,7 @@ void PackScene::buildPack(Loot& loot) {
     m_screen.build(*this, loot, [this] { closePack(); });
     m_screen.setLeft([this] { return m_hadFocus && (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) == 0; });
     m_lootHud.build(*this);
+    PackCues::prepare(m_soundscape.bank());
 }
 
 // --- Devices --------------------------------------------------------------------------------
@@ -65,6 +66,7 @@ bool PackScene::tapOpens() const {
 }
 
 void PackScene::busyHands() {
+    m_cues.before(*m_loot);
     const bool open = m_screen.visible();
     if (!open && m_loot->opening() < 0) return;
     m_input.aim = m_input.fireHeld = m_input.firePressed = m_input.reloadPressed = m_input.healPressed = false;
@@ -104,23 +106,14 @@ void PackScene::closePack() {
 }
 
 void PackScene::lootEvents() {
-    // Sounds the game already has, until these have their own.
-    for (const LootEvent& e : m_loot->events) {
-        switch (e.type) {
-        case LootEvent::Type::PickedUp: m_shown.push_back({Fx::PickUp, e.at}); break;
-        case LootEvent::Type::Dropped: m_shown.push_back({.type = Fx::Land, .position = e.at, .strength = 0.2f}); break;
-        case LootEvent::Type::CaseStarted: m_shown.push_back({Fx::ReloadStart, e.at}); break;
-        case LootEvent::Type::CaseOpened: m_shown.push_back({Fx::ReloadDone, e.at}); [[fallthrough]];
-        case LootEvent::Type::CaseLooked: openPack(e.index); break;
-        case LootEvent::Type::ItemFound: m_shown.push_back({Fx::ShellIn, e.at}); break;
-        case LootEvent::Type::CaseStopped:
-        case LootEvent::Type::NoRoom: break;
-        }
-    }
+    m_cues.tell(app().audio(), m_soundscape.bank(), *m_loot, m_soundscape.volume(), m_screen.visible());
+    for (const LootEvent& e : m_loot->events)
+        if (e.type == LootEvent::Type::CaseOpened || e.type == LootEvent::Type::CaseLooked) openPack(e.index);
     m_loot->events.clear();
 }
 
 void PackScene::updatePack(float dt) {
+    m_cues.update(app().audio(), m_soundscape.bank(), *m_loot, camera.position, m_soundscape.volume(), !menuOpen());
     if (m_screen.visible()) m_screen.update(app().input(), {m_sim->motor().carried(), m_sim->motor().loadFactor()}, dt);
     // The pack shows a refusal itself; otherwise it goes where the game's own notices go.
     if (!m_loot->notice.empty() && !m_screen.visible()) m_notice = m_loot->notice;

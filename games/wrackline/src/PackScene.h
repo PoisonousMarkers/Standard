@@ -1,6 +1,7 @@
 #pragma once
 // The yard's scene with a pack: its page on its key, the use key for what lies about, and what you can't do with
 // your hands full. For the yard with loot (LootScene.h) and for a raid (RaidScene.h), which step the loot.
+#include "PackCues.h"
 #include "PackScreen.h"
 #include "PadUse.h"
 #include "YardScene.h"
@@ -27,6 +28,7 @@ protected:
     Loot* m_loot = nullptr;
     PackScreen m_screen;
     LootHud m_lootHud;
+    PackCues m_cues;
 
     u64 m_readFrame = ~u64(0);
     bool m_use = false, m_useHeld = false, m_useWas = false; // the use key, or X on the pad

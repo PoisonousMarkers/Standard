@@ -117,7 +117,8 @@ whole, and the message says where it is.
 
 `assets/models/gun-parts/<id>.glb` is the model of a part. Its origin is where it meets the gun and the barrel runs along
 -Z; without one the standard part is shown. `assets/data/gun_pieces.json` says where each slot is on a gun and which
-loose pieces of the gun's model are its standard part. The models there now are stand-ins made by
+loose pieces of the gun's model are its standard part. The Halyard's file comes in pieces: meshes called `body`, `bolt` and
+after the slots are taken as they are, without those boxes. The models there now are stand-ins made by
 `tools/gun_parts.py` (needs Blender's `bpy`), which also checks the pieces; `--pictures <folder>` takes pictures.
 
 Every `set` comes first, then every `mul`, then every `add`, then the limits. `wrackline_mod_table <data folder>`
@@ -165,8 +166,9 @@ of its own. An event with no recording gets a sound made from noise and sine wav
 
 Everything was made with ElevenLabs. `tools/audio_list.json` holds the prompt, the takes that were kept and the level of
 each one; `tools/import_audio.py` turns the takes into the files, and writes `sounds.json` too, so change the list and not
-the catalogue. Many of the recordings wait for mechanics that are not in this test yet (the tide, the horns, the Locker).
-The theme on the main menu stands in for the walk out: `Soundscape::setMenuMusic(false)` takes it away.
+the catalogue. The recordings that wait are for the Gantry, the line gun, three guns that do not exist yet, and floors of silt or metal
+(`Sounds::setSurface`). The theme plays on the start page and on the walk out, the band after a good return, and nothing
+in between. The numbers nobody has decided yet stand together at the top of `RaidSounds.cpp`.
 
 ## Command line
 
@@ -175,7 +177,7 @@ The theme on the main menu stands in for the walk out: `Soundscape::setMenuMusic
 | `--raid` | a raid on the grey ground instead of the yard; with `--selftest`, its own self-test |
 | `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena, 5 Bulwark, 6 models, 7 Locker |
 | `--gadgets` | the decoy bell, fog pot and limpet charge, cables and crates to break, and the rules for what machines hear |
-| `--shot N` | a staged moment for screenshots, 1 to 23, or 0 for the menu (with `--frames`, `--capture`) |
+| `--shot N` | a staged moment for screenshots, 1 to 24, or 0 for the menu (with `--frames`, `--capture`) |
 | `--locker N` | a picture of the Locker's fight, 1 to 9, played by the real rules and then held (with `--steps`, `--frames`, `--capture`) |
 | `--size W H` | window size |
 | `--mods ID,ID` | start with these gun mods fitted (ids in `gun_mods.json`) |
@@ -342,6 +344,8 @@ goes and what is missing. Try numbers with it before you play them: `--seeds N`,
   and `loot_drawer` wait there for the real sites, and `shot_shell` and `shot_rocket` for `Effects` and `RocketView`.
 - `Sounds`: one sound for every event of `Sim`. `Soundscape`: what goes on sounding (machines, shells coming down, breath
   and heart, the flats, the radio, music). `SoundBank`: the recordings and which event gets which. `Radio`: one voice at a time.
+- `RaidSounds`: the raid on top of that: the air of each site, the horns, the ways out, what High Staithe says and the
+  company's loudspeakers. `TownSounds`: the rooms of High Staithe. `UiSounds`: every button. `PackCues`: loot in the hands.
 
 The dot is honest: a shot looks along the camera first, then flies from the muzzle to that point as a real
 bullet with speed and drop. If something close is in the gun's way, an amber cross shows what it will hit.

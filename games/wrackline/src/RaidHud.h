@@ -18,6 +18,7 @@ struct RaidHudState {
     float waterAt = 0.0f, groundAt = 0.0f; // m, over the chart's zero
     struct Exit {
         std::string name, status;
+        ExitKind kind = ExitKind::Gate;
         float distance = 0.0f;
         bool now = false; // on its way or here
         bool open = false;

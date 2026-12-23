@@ -23,8 +23,12 @@ constexpr std::pair<Fx, const char*> kFxNames[] = {
     {Fx::LarkWarning, "LarkWarning"}, {Fx::PlayerHit, "PlayerHit"}, {Fx::Splash, "Splash"}, {Fx::Melee, "Melee"}, {Fx::BoardDown, "BoardDown"},
     {Fx::BoardUp, "BoardUp"}, {Fx::Footstep, "Footstep"}, {Fx::Jump, "Jump"}, {Fx::Land, "Land"}, {Fx::Slide, "Slide"}, {Fx::Climb, "Climb"},
     {Fx::Roll, "Roll"}, {Fx::Stroke, "Stroke"}, {Fx::DryClick, "DryClick"}, {Fx::ReloadStart, "ReloadStart"}, {Fx::MagazineOut, "MagazineOut"},
+    {Fx::ReloadHands, "ReloadHands"}, {Fx::MagazineFree, "MagazineFree"}, {Fx::MagazineIn, "MagazineIn"}, {Fx::BoltBack, "BoltBack"}, {Fx::BoltHome, "BoltHome"},
     {Fx::ShellIn, "ShellIn"}, {Fx::ReloadDone, "ReloadDone"}, {Fx::Swap, "Swap"}, {Fx::BandageStart, "BandageStart"}, {Fx::BandageDone, "BandageDone"},
-    {Fx::PickUp, "PickUp"}, {Fx::PlayerDown, "PlayerDown"}};
+    {Fx::PickUp, "PickUp"}, {Fx::PodUp, "PodUp"}, {Fx::Rocket, "Rocket"}, {Fx::RocketBurst, "RocketBurst"}, {Fx::GadgetThrow, "GadgetThrow"},
+    {Fx::GadgetLand, "GadgetLand"}, {Fx::BellStroke, "BellStroke"}, {Fx::FogBurst, "FogBurst"}, {Fx::LimpetPlace, "LimpetPlace"},
+    {Fx::LimpetTick, "LimpetTick"}, {Fx::LimpetBlast, "LimpetBlast"}, {Fx::CableCut, "CableCut"}, {Fx::CrateTip, "CrateTip"},
+    {Fx::PlayerDown, "PlayerDown"}};
 constexpr std::pair<Mark, const char*> kMarkNames[] = {{Mark::Hit, "Hit"}, {Mark::Plate, "Plate"}, {Mark::PlateBreak, "PlateBreak"},
                                                        {Mark::Weak, "Weak"}, {Mark::PartBreak, "PartBreak"}, {Mark::Kill, "Kill"}};
 
@@ -263,7 +267,8 @@ struct Sounds::Impl {
     std::array<std::array<SoundGroup, kWeaponCount>, 5> reloads; // from Fx::ReloadHands to Fx::BoltHome
     std::array<SoundGroup, kMarkCount> marks;
     std::map<std::pair<Fx, int>, SoundGroup> recorded;
-    SoundGroup tail; // what the open flats give back of a shot
+    SoundGroup tail, tailIndoor; // what the open flats give back of a shot, and what a room does
+    SoundGroup past; // a rail shot going by
 };
 
 void Sounds::build() {
@@ -544,6 +549,8 @@ void Sounds::use(SoundBank& bank) {
     for (const auto& [mark, name] : kMarkNames)
         if (const SoundGroup& g = bank.group(bank.forMark(name)); !g.empty()) m->marks[static_cast<size_t>(mark)] = g;
     m->tail = bank.group("tail_open");
+    m->tailIndoor = bank.group("tail_indoor");
+    m->past = bank.group("rail_past");
 }
 
 bool Sounds::recorded(Fx type, int value) const { return m && m->recorded.count({type, math::clamp(value, 0, kMostValues - 1)}) > 0; }
@@ -575,9 +582,34 @@ const SoundGroup& Sounds::markSounds(int mark) const {
     return m && mark >= 0 && mark < static_cast<int>(kMarkCount) ? m->marks[static_cast<size_t>(mark)] : none;
 }
 
+int Sounds::heardAs(const FxEvent& e) const {
+    // Something heavy going in is another sound than a bullet or a foot. A gadget's splash carries its own number.
+    if (e.type == Fx::Splash) return e.strength > 0.5f ? 1 : 0;
+    // The value of a hit on a wall is the gun it came from, which makes no difference to the wall.
+    if (e.type == Fx::WallHit) return m_surface ? m_surface(e) : Concrete;
+    if (e.type == Fx::Footstep && e.value == Concrete && m_surface) return m_surface(e);
+    return e.value;
+}
+
+bool Sounds::railPasses(const FxEvent& rail, const vec3& listener, vec3* at) {
+    const float along = glm::dot(listener - rail.position, rail.normal); // its strength is its length
+    if (along < kPastFrom || along > rail.strength - kPastFrom) return false;
+    const vec3 near = rail.position + rail.normal * along;
+    if (at) *at = near;
+    return glm::length(listener - near) <= kPastWithin;
+}
+
 void Sounds::play(Audio& audio, const FxEvent& e, const vec3& listener) {
-    // Something heavy going in is another sound than a bullet or a foot.
-    const SoundGroup& group = sounds(e.type, e.type == Fx::Splash && e.strength > 0.5f ? 1 : e.value);
+    if (vec3 at(0.0f); e.type == Fx::Rail && m && !m->past.empty() && m_volume > 0.0f && railPasses(e, listener, &at)) {
+        PlayParams p;
+        p.volume = m_volume;
+        p.priority = 236;
+        p.minDistance = 0.5f * kPastWithin;
+        p.maxDistance = 30.0f;
+        p.dopplerFactor = 0.0f;
+        audio.play3D(m->past, at, p);
+    }
+    const SoundGroup& group = sounds(e.type, heardAs(e));
     const Mix mix = mixFor(e.type);
     if (group.empty() || m_volume <= 0.0f || glm::length(e.position - listener) > mix.farthest) return;
     PlayParams p;
@@ -593,14 +625,14 @@ void Sounds::play(Audio& audio, const FxEvent& e, const vec3& listener) {
     // Nine pellets on one wall are one sound, not nine.
     if (e.type == Fx::WallHit || e.type == Fx::PlateHit || e.type == Fx::CoreHit || e.type == Fx::WeakHit) p.cooldown = 0.03f;
     audio.play3D(group, e.position, p);
-    if (e.type == Fx::MuzzleFlash && !m->tail.empty()) {
+    if (const SoundGroup& tail = m_indoors && !m->tailIndoor.empty() ? m->tailIndoor : m->tail; e.type == Fx::MuzzleFlash && !tail.empty()) {
         // Shots in a row share their echo: a new one every so often, never a pile of them.
         p.volume *= 0.5f;
         p.priority = 120;
         p.cooldown = 0.12f;
         p.maxInstances = 3;
         p.spread = 0.7f;
-        audio.play3D(m->tail, e.position, p);
+        audio.play3D(tail, e.position, p);
     }
 }
 

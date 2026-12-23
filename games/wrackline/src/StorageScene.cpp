@@ -27,6 +27,8 @@ void StorageScene::onEnter() {
     loadTuning(m_tuning);
     useArt(*this);
     applyUiLook(ui(), "fonts");
+    useUiSounds(*this, m_tuning.controls.volume);
+    m_rooms.load();
     UiNode& back = ui().root().add<UiNode>();
     back.layout.absolute = true;
     back.setSize(percent(100), percent(100));
@@ -86,6 +88,7 @@ void StorageScene::onEnter() {
 }
 
 void StorageScene::onExit() {
+    m_rooms.stop(app().audio());
     for (const WatchId id : m_watches) app().assetWatcher().unwatch(id);
 }
 
@@ -138,6 +141,7 @@ void StorageScene::update(float dt) {
         ++m_frame;
     }
     m_screen.update(in, dt);
+    m_rooms.update(app().audio(), "Storage", false, m_tuning.controls.volume, dt);
     m_hadFocus = (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) != 0;
 }
 

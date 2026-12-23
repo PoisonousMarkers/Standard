@@ -22,6 +22,9 @@ inline constexpr size_t kGunBody = kSlotCount, kGunAction = kSlotCount + 1, kGun
 using GunCuts = std::array<MeshData, kGunCuts>;
 // Which of kGunCuts each triangle of a gun belongs to. action: the bone of the bolt or slide.
 std::vector<size_t> cutGun(const MeshData& gun, const std::array<GunPlace, kSlotCount>& places, int action);
+// The same for one mesh of a gun's file, which it gives at rest. A file whose meshes are called after the slots, and "bolt"
+// or "slide", comes in pieces already; one that is a single mesh is cut by the boxes.
+std::vector<size_t> cutMesh(const ModelData& gun, size_t part, const std::array<GunPlace, kSlotCount>& places, MeshData& whole);
 // A model part as it stands in its file, without bones.
 MeshData atRest(const ModelData& model, size_t part);
 

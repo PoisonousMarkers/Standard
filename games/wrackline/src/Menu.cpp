@@ -1,5 +1,6 @@
 #include "Hud.h"
 #include "Fittings.h"
+#include "UiSounds.h"
 
 namespace wl {
 
@@ -59,6 +60,7 @@ struct Menu::Impl {
 
 void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const ControlSettings& settings) {
     UiContext& ui = scene.ui();
+    useUiSounds(scene, settings.volume); // for every page of the yard and the raid
     m = std::make_shared<Impl>();
     m->ui = &ui;
     m->settings = &settings;

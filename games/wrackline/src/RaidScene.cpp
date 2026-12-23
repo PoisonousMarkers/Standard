@@ -64,6 +64,7 @@ void RaidScene::opened() {
     m_props.build(world(), m_art, m_game->map(), m_rules);
     m_props.place(nullptr, true);
     m_raidHud.build(*this);
+    RaidSounds::prepare(m_soundscape.bank());
     RaidPageActions a;
     a.goOn = [this] { goOn(); };
     a.choose = [this](Difficulty d) {
@@ -196,6 +197,7 @@ void RaidScene::setOut(RaidGame::Kit kit) {
     m_result.reset();
     m_raidHud.clear();
     clearShow();
+    m_raidSounds.arrive(app().audio(), m_soundscape, *m_game);
     goPlay();
     save();
     m_props.place(m_game->raid(), true);
@@ -215,6 +217,7 @@ void RaidScene::goOn() {
     if (m_options.selftest) m_resumed = m_game->checkpoint();
     m_result.reset();
     clearShow();
+    m_raidSounds.arrive(app().audio(), m_soundscape, *m_game);
     goPlay();
     m_sinceSave = 0.0f;
     m_props.place(m_game->raid(), true);
@@ -274,6 +277,7 @@ std::function<bool(int, const std::string&)> RaidScene::benchHas() {
 
 void RaidScene::takeEvents() {
     for (const RaidEvent& e : m_game->events) {
+        m_raidSounds.tell(e);
         std::string line = e.text;
         if (e.type == RaidFx::Horn) line = "The Barrage horn sounds";
         if (e.type == RaidFx::PhaseBegins) {
@@ -385,7 +389,7 @@ void RaidScene::updateHud(float dt) {
         const ExitPlace& place = raid.place(i);
         const bool now = state == Raid::ExitState::Coming || state == Raid::ExitState::Here;
         const bool open = raid.open(i) && state != Raid::ExitState::Used && (place.kind != ExitKind::Hatch || m_game->loot().pack.count(kHatchKey) > 0);
-        s.exits.push_back({place.name, raid.status(i), glm::length(raid.afloat(place.at) - feet), now, open});
+        s.exits.push_back({place.name, raid.status(i), place.kind, glm::length(raid.afloat(place.at) - feet), now, open});
     }
     if (raid.lostPack()) {
         s.lostPack = true;
@@ -401,6 +405,7 @@ void RaidScene::updateHud(float dt) {
 
 void RaidScene::render(Renderer& renderer, float alpha) {
     if (menuOpen() || m_bench.visible()) m_raidHud.setVisible(false);
+    m_raidSounds.update(app().audio(), m_soundscape, *m_game, soundPlace(), camera.position, math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f));
     PackScene::render(renderer, alpha);
 }
 

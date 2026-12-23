@@ -1,5 +1,6 @@
 #include "PackScreen.h"
 #include "Fittings.h"
+#include "UiSounds.h"
 #include <algorithm>
 #include <cstdio>
 #include <utility>
@@ -111,6 +112,7 @@ struct PackScreen::Impl {
     bool wait = false; // for the key that opened the screen to come up
     bool pad = false;
     int index = -1; // of the case
+    bool asPack = false; // opened without a case, which has a sound of its own
     Held held;
     bool takingAll = false; // what turns up goes straight into the pack
     int taken = 0;          // so far in the search
@@ -130,9 +132,12 @@ struct PackScreen::Impl {
 
     // --- What can be done ---
     // Loot says in `notice` why something was refused. It stays there for the scene; here is a copy.
-    template <typename F> int act(F&& f) {
+    // `item`: what is moved, for its sound; empty: several.
+    template <typename F> int act(F&& f, const std::string& item = {}) {
         const std::string before = std::exchange(loot->notice, {});
         const int n = f();
+        if (n > 0) uiMoved(loot->data(), item);
+        else if (!loot->notice.empty()) uiCue("ui_deny");
         if (loot->notice.empty()) loot->notice = before;
         else say(loot->notice);
         return n;
@@ -151,21 +156,22 @@ struct PackScreen::Impl {
             held = {};
             return;
         }
-        const int n = act([&] { return loot->move(held.from, to, held.count, index); });
+        const int n = act([&] { return loot->move(held.from, to, held.count, index); }, held.item);
         if (n > 0) held.count -= n; // the rest stays in the hand
         if (held.count <= 0) held = {};
     }
     void press(const Loot::Slot& s) {
         if (!open) return;
-        if (held.count > 0) put(s);
-        else pick(s, false);
+        if (held.count > 0) return put(s);
+        pick(s, false);
+        if (held.count > 0) uiCue("ui_click"); // in the hand
     }
     void half(const Loot::Slot& s) {
         if (held.count > 0) held.count = (held.count + 1) / 2;
         else pick(s, true);
     }
     void drop() {
-        act([&] { return loot->drop(held.from, held.count, index); });
+        if (loot->drop(held.from, held.count, index) > 0) uiCue("item_drop");
         held = {};
     }
     bool showsKit() const { return index < 0 && loot->pack.worn; }
@@ -178,7 +184,7 @@ struct PackScreen::Impl {
         return showsKit() && loot->pack.kit.room(loot->data(), stack.item, 1) > 0 ? Where::Kit : Where::Pouch;
     }
     void send() {
-        act([&] { return loot->moveAny(held.from, opposite(held.from), held.count, index); });
+        act([&] { return loot->moveAny(held.from, opposite(held.from), held.count, index); }, held.item);
         held = {};
     }
     void takeAll() {
@@ -208,6 +214,7 @@ struct PackScreen::Impl {
         }
     }
     void shut() {
+        uiCue(asPack ? "pack_close" : "ui_back");
         held = {};
         takingAll = false;
         index = -1;
@@ -432,6 +439,7 @@ void PackScreen::open(int caseIndex) {
     m->index = m->loot->store(Where::Case, caseIndex) ? caseIndex : -1;
     for (Impl::SlotNode* s : m->caseSlots) s->hidden = false, s->age = kShowTime; // of the case before
     m->open = m->wait = true;
+    if ((m->asPack = m->index < 0)) uiCue("pack_open");
     m->refresh({m->loot->carried(), 1.0f});
     m->page->show(UiTransition::Fade, 0.10f);
     m->ui->setFocusVisible(true); // until the mouse moves

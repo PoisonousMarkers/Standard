@@ -1,8 +1,11 @@
 #include "GunBench.h"
 #include "Fittings.h"
 #include "GunArt.h"
+#include "PackCues.h"
+#include "UiSounds.h"
 #include <algorithm>
 #include <cstdio>
+#include <utility>
 
 namespace wl {
 
@@ -79,6 +82,7 @@ struct GunBench::Impl {
     bool atBench = false, open = false;
     std::string message;
     bool refused = false;        // the message says why not
+    struct { int gun = -1; GunSlot slot = GunSlot::Barrel; std::string id; } fitting; // away from the bench, for its sound
     std::string at;              // the button that has the focus after a rebuild, by its key
     UiNode* target = nullptr;    // that button
 
@@ -132,6 +136,8 @@ struct GunBench::Impl {
         refused = answer == Sim::FitAnswer::Refused;
         message = refused ? (was == mod ? std::string() : why) : answer == Sim::FitAnswer::Started ? "Stand still" : fittedName(slot, mod) + " fitted";
         if (!refused) startSwap(was, mod);
+        if (refused && was != mod) uiCue("ui_deny");
+        if (!refused && answer != Sim::FitAnswer::Started) uiCue(fitSound(slot, gun));
         rebuild();
     }
 
@@ -211,6 +217,7 @@ struct GunBench::Impl {
         }
         head.add<UiNode>().setWidth(fill());
         UiButton& done = button(head, "Done", 22.0f);
+        done.style.clickSound = nullptr; // hide() is heard
         clickable(done, "close", [this] { close(); });
 
         view = &panel->add<GunView>();
@@ -354,6 +361,7 @@ void GunBench::show(const GunLoadout& loadout, int gun, bool atBench) {
     m->rebuild();
     if (m->open) return;
     m->open = true;
+    uiCue("ui_click");
     m->page->show(UiTransition::Fade, 0.12f);
 }
 
@@ -368,6 +376,7 @@ void GunBench::refresh(const std::string& message, bool mistake) {
 void GunBench::hide() {
     if (!m || !m->open) return;
     m->open = false;
+    uiCue("ui_back");
     m->swap = {};
     m->ui->setFocus(nullptr); // so Space and Enter are the game's again
     m->page->hide(UiTransition::Fade, 0.10f);
@@ -392,6 +401,11 @@ void GunBench::update(const PartChange& change, float share, float dt) {
 
 void GunBench::progress(const PartChange& change, const GunLoadout& loadout, float share) {
     if (!m) return;
+    if (change.active()) m->fitting = {change.gun(), change.slot(), change.id()};
+    else if (const auto done = std::exchange(m->fitting, {}); done.gun >= 0) {
+        const GunMod* on = loadout.fitted(done.gun, done.slot);
+        if ((on ? on->id : std::string()) == done.id && done.slot != GunSlot::Magazine) uiCue(fitSound(done.slot, done.gun)); // a magazine is heard going in already
+    }
     const bool shown = change.active() && share < 1.0f && !m->open;
     m->bar->setVisible(shown);
     if (!shown) return;

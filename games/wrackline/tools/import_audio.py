@@ -151,7 +151,7 @@ def shape(entry, path):
         x = make_loop(x, entry.get("crossfade", 0.5))
         return level(x, entry["db"], 0.4)
     if kind == "music":
-        return level(fade(trim(x, -50.0), 0.02, entry.get("fade", 1.5)), entry["db"], 0.4)
+        return level(fade(trim(x, entry.get("head", -50.0)), 0.02, entry.get("fade", 1.5)), entry["db"], 0.4)
     if kind == "voice":
         x = fade(trim(x, -38.0, -45.0), 0.01, 0.05)
         x = {"radio": over_the_radio, "log": small_loudspeaker}.get(entry["who"], lambda v: band(v, 90, 16000, 2))(x)

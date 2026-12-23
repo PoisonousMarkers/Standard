@@ -24,9 +24,13 @@ bool Radio::say(const std::string& line, bool important) {
 }
 
 bool Radio::sayOnce(const std::string& line, bool important) {
-    if (std::find(m_said.begin(), m_said.end(), line) != m_said.end() || !say(line, important)) return false;
+    if (said(line) || !say(line, important)) return false;
     m_said.push_back(line);
     return true;
+}
+
+bool Radio::has(const std::string& line) const {
+    return m_line == line || std::any_of(m_queue.begin(), m_queue.end(), [&](const Item& i) { return i.line == line; });
 }
 
 float Radio::start(Audio& audio, SoundBank& bank, const std::string& name) {
@@ -48,7 +52,7 @@ void Radio::silence(Audio& audio) {
     m_queue.clear();
     m_line.clear();
     to(State::Quiet, 0.0f);
-    m_pause = 0.0f;
+    m_pause = m_shots = m_held = 0.0f;
 }
 
 void Radio::update(Audio& audio, SoundBank& bank, float dt) {
@@ -63,11 +67,15 @@ void Radio::update(Audio& audio, SoundBank& bank, float dt) {
     }
     if (dt <= 0.0f) return;
     m_left = std::max(m_left - dt, 0.0f);
+    m_shots = std::max(m_shots - dt, 0.0f);
     if (m_state == State::Quiet) {
         m_pause = std::max(m_pause - dt, 0.0f);
         // A line without a recording is passed over.
         while (!m_queue.empty() && bank.group(m_queue.front().line).empty()) m_queue.pop_front();
+        if (m_queue.empty()) m_held = 0.0f;
         if (m_queue.empty() || m_pause > 0.0f) return;
+        if (m_shots > 0.0f && !m_queue.front().important && (m_held += dt) < kWaitsLongest) return;
+        m_held = 0.0f;
         m_line = m_queue.front().line;
         m_important = m_queue.front().important;
         m_queue.pop_front();
