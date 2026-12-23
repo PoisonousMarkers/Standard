@@ -108,7 +108,8 @@ What the game does with a model on the way in (`src/SiteMesh.h`), so that the fi
   material does: a new material costs a call for each piece it is in.
 - Shadow maps know no materials, so they get one plain mesh of all that casts a shadow for each 24 m (land: 50 m).
 - Props are not joined with one another. Give a big one a coarse `<name>_far.glb` next to it, and it is drawn in its place
-  beyond 150 m, by its name alone. A part of a prop smaller than about 1/80 of its distance is not drawn at all.
+  beyond 150 m, by its name alone. The game makes coarser versions of its own: for props from 35 and 100 m, for the sites'
+  pieces from 70 m, for machines from 40 and 110 m. Loot furniture is hidden beyond 110 m. A part of a prop smaller than about 1/80 of its distance is not drawn at all.
 
 ### The machines' ways
 
