@@ -171,7 +171,7 @@ void RobotSigns::skin(const Robot& robot, Record& r, World& world, float dt) {
         RobotModel::Look& look = model->looks[i];
         look.scorch = std::max(worn, burnt);
         // Not one flat grey: every part has its own share of the soot.
-        look.tone = math::lerp(0.85f, 0.28f + 0.46f * hash(r.id * 131 + static_cast<int>(i) * 7), burnt);
+        look.tone = math::lerp(0.85f, 0.36f + 0.40f * hash(r.id * 131 + static_cast<int>(i) * 7), burnt);
     }
 }
 
@@ -409,7 +409,7 @@ void RobotSigns::draw(Renderer& r, const World& world, float alpha) const {
             const float near = math::saturate((kLightReach - l.away) / 10.0f);
             light.color = l.sign.colour;
             light.castShadows = false;
-            light.volumetric = 0.25f;
+            light.volumetric = 0.08f;
             light.sourceRadius = 0.05f;
             light.id = 0x40000000u + static_cast<u32>(l.id);
             if (l.sign.beam) { // down onto the ground a few metres off
@@ -422,7 +422,7 @@ void RobotSigns::draw(Renderer& r, const World& world, float alpha) const {
             } else {
                 light.position = l.at + l.way * (0.34f + 0.25f * l.size) + vec3(0, 0.24f, 0); // high enough not to shine under it
                 light.radius = 3.0f + 2.0f * l.size + 1.2f * l.sign.power;
-                light.intensity = (l.sign.colour.g < 0.5f ? 4.2f : 2.6f) * std::min(l.sign.power, 2.0f) * l.size * near;
+                light.intensity = 2.2f * std::min(l.sign.power, 2.0f) * l.size * near;
             }
             r.addPointLight(light);
         }
@@ -433,8 +433,8 @@ void RobotSigns::draw(Renderer& r, const World& world, float alpha) const {
             bright *= 0.40f + 1.5f * std::pow(met, 14.0f);
         }
         // Never smaller than this on the screen, as a share of its height.
-        const float some = std::sqrt(std::min(bright, 2.6f)), least = (l.sign.colour.g < 0.5f ? 0.050f : 0.040f) * some;
-        const float size = std::max(0.62f * std::sqrt(l.size) * some, least * 2.0f * l.away * std::tan(0.5f * cam.fovY));
+        const float some = std::sqrt(std::min(bright, 2.6f)), least = 0.036f * some;
+        const float size = std::max(0.40f * std::sqrt(l.size) * some, least * 2.0f * l.away * std::tan(0.5f * cam.fovY));
         const float a = math::saturate(1.6f * bright) * math::saturate((kHaloReach - l.away) / 40.0f);
         const vec3 at = l.at + l.way * 0.04f + toEye * std::min(0.14f * l.size + 0.004f * l.away, 0.5f * l.away);
         if (glm::dot(at - eye, ahead) < 0.05f) continue;

@@ -4,7 +4,7 @@
 namespace wl {
 
 namespace {
-const vec3 kSoot = color::hex(0x24201d);
+const vec3 kSoot = color::hex(0x332e2a);
 
 struct Chance {
     u32 seed;
@@ -50,8 +50,8 @@ void scorched(Material& m, float scorch, float seed, float tone) {
     m.metallic *= 1.0f - 0.6f * scorch;
     m.macroVariation = std::max(m.macroVariation, scorch);
     // The fired skin has burst off in patches, with soot under it. No glow along their edges: outlines read as lava or rust.
-    m.paintLoss = scorch * math::lerp(0.52f, 0.24f, math::saturate((tone - 0.30f) / 0.40f)); // the darker, the more of it
-    m.flakeSize = 0.11f;
+    m.paintLoss = scorch * math::lerp(0.36f, 0.16f, math::saturate((tone - 0.38f) / 0.40f)); // the darker, the more of it
+    m.flakeSize = 0.036f; // crumbs: large flakes with their hard edges read as camouflage
     m.paintSeed = seed;
     m.underColor = kSoot;
     m.underRoughness = 0.97f;

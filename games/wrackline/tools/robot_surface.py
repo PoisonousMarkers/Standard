@@ -37,10 +37,11 @@ NORMAL_SCALE = 1
 
 # `unit` scales the small things (seams, bolts, chips): 1 for a machine of a metre. `panel` is the longest side of a
 # plate. `silt` is how high the wet silt climbs. `seams` False: the model has its own plates, it is only weathered.
+# `bolts` below 1: fewer, smaller and paler ones, for a machine whose texels are too coarse for small dark dots.
 # `marks`: mesh, the way the face looks, place on the face (-1..1 to the right and up), height, text; a text of only
 # '/' is stripes, one of only '|' is bars.
 ROBOTS = {
-    "locker": dict(unit=1.0, panel=0.36, silt=0.52, seams=True, wheel=0.6, louvred=[("part_pod_L", "left"), ("part_pod_R", "right")], marks=[
+    "locker": dict(unit=1.0, panel=0.36, silt=0.36, seams=True, wheel=0.6, louvred=[("part_pod_L", "left"), ("part_pod_R", "right")], marks=[
         ("part_pod_L", "left", (-0.56, 0.56), 0.085, "L-07"), ("part_pod_L", "left", (-0.56, 0.33), 0.02, "9 x 70  NET 41"),
         ("part_pod_R", "right", (0.56, 0.56), 0.085, "L-07"), ("part_pod_R", "right", (0.56, 0.33), 0.02, "9 x 70  NET 41"),
         ("part_pod_L", "top", (0.0, -0.62), 0.045, "//////"), ("part_pod_R", "top", (0.0, -0.62), 0.045, "//////"),
@@ -51,7 +52,7 @@ ROBOTS = {
         ("part_emitter_L", "top", (0.0, 0.62), 0.02, "////"), ("part_emitter_R", "top", (0.0, 0.62), 0.02, "////"), ("body_mount_hull", "front", (-0.5, 0.0), 0.02, "||||")]),
     "lark": dict(unit=0.75, panel=0.26, silt=-1.0, seams=True, wheel=1.0, marks=[
         ("body_gun", "top", (0.0, 0.1), 0.02, "A-31"), ("body_gun", "top", (0.0, -0.55), 0.014, "////")]),
-    "gantry": dict(unit=5.0, panel=1.9, silt=2.6, seams=True, wheel=0.7, dense={"leg": 1.5, "steer": 1.7, "strut": 1.1, "bridge": 0.85, "turret": 0.85}, marks=[
+    "gantry": dict(unit=5.0, panel=1.9, silt=2.6, bolts=0.35, seams=True, wheel=0.7, dense={"leg": 1.5, "steer": 1.7, "strut": 1.1, "bridge": 0.85, "turret": 0.85}, marks=[
         ("body_mount_bridge", "top", (0.0, 0.0), 0.42, "////"), ("body_mount_turret", "round", (0.0, 0.1), 0.42, "G-01"), ("part_leg_FL", "front", (0.0, 0.3), 0.16, "||||"),
         ("body_mount_bridge", "back", (0.0, 0.1), 0.42, "////")]),
     "drover": dict(unit=1.0, panel=0.36, silt=0.75, seams=False, wheel=0.7, marks=[
@@ -601,7 +602,7 @@ class Work:
         self.seam = np.full(n, 1.0, np.float32)  # metres to the nearest seam
 
 
-def bolts(w, i, x, y, places, r, texel, up=None, raised=False):
+def bolts(w, i, x, y, places, r, texel, up=None, raised=False, dark=1.0):
     for bx, by in places:
         near = np.abs(x - bx) < 5 * r
         if up is not None:
@@ -619,11 +620,11 @@ def bolts(w, i, x, y, places, r, texel, up=None, raised=False):
         hexagon = d * np.cos((angle + bx * 40) % (math.pi / 3) - math.pi / 6)
         if raised:
             w.height[to] += 0.35 * r * (1 - smooth(0.80 * r - soft, 0.80 * r + soft, hexagon))
-            w.gap[to] = np.maximum(w.gap[to], 0.55 * np.exp(-((d - 1.05 * r) / (0.25 * r + 0.5 * texel)) ** 2))
+            w.gap[to] = np.maximum(w.gap[to], dark * 0.55 * np.exp(-((d - 1.05 * r) / (0.25 * r + 0.5 * texel)) ** 2))
         else:
             ring = np.exp(-((d - 1.12 * r) / (0.20 * r + 0.4 * texel)) ** 2)
             w.height[to] -= 0.22 * r * ring + 0.30 * r * (1 - smooth(0.42 * r - soft, 0.42 * r + soft, hexagon))
-            w.gap[to] = np.maximum(w.gap[to], np.maximum(0.8 * ring, 0.9 * (1 - smooth(0.42 * r - soft, 0.42 * r + soft, hexagon))))
+            w.gap[to] = np.maximum(w.gap[to], dark * np.maximum(0.8 * ring, 0.9 * (1 - smooth(0.42 * r - soft, 0.42 * r + soft, hexagon))))
         w.bolt[to] = np.maximum(w.bolt[to], head)
         if up is not None:
             below = np.clip(-dy, 0, None)
@@ -713,13 +714,13 @@ def plates(t, w, faces, how, seed):
                 m = 17 * mm if ceramic else 13 * mm
                 xs, ys = [x0 + m, x1 - m], [y0 + m, y1 - m]
                 places = [(a, b) for a in xs for b in ys] if least > 105 * mm else [(xs[0], ys[0]), (xs[1], ys[1])]
-                between = 170 * mm if ceramic else 95 * mm
+                between = (170 if ceramic else 95) * mm * (1 if how.get("bolts", 1) == 1 else 2.2)
                 for side, low, high in ((0, x0, x1), (1, y0, y1)):
                     n = int((high - low - 2 * m) / between)
                     for s in range(1, n + 1):
                         v = low + m + (high - low - 2 * m) * s / (n + 1)
                         places += [(v, ys[0]), (v, ys[1])] if side == 0 else [(xs[0], v), (xs[1], v)]
-                bolts(w, to, px, py, places, max((6.2 if ceramic else 4.6) * mm, 1.8 * texel), texel, f.up if steep else None, raised=not ceramic)
+                bolts(w, to, px, py, places, max((6.2 if ceramic else 4.6) * mm * (1 if how.get("bolts", 1) == 1 else 0.6), 1.3 * texel), texel, f.up if steep else None, raised=not ceramic, dark=how.get("bolts", 1))
             if not ceramic or least < 90 * mm or hidden:
                 continue
             luck = rng.random()
@@ -834,7 +835,7 @@ def paint(t, w, edge, sky, close, how, rays):
     black = np.array([0.018, 0.018, 0.019], np.float32)
     colour = mix(colour, black, 0.92 * np.maximum(w.gap, w.hole))
     rough = mix(rough, 0.85, w.gap)
-    colour = mix(colour, np.array([0.085, 0.088, 0.092], np.float32), w.bolt * (1 - w.gap))
+    colour = mix(colour, np.array([0.085, 0.088, 0.092], np.float32), how.get("bolts", 1) * w.bolt * (1 - w.gap))
     metal, rough = mix(metal, 0.6, w.bolt * (1 - w.gap)), mix(rough, 0.42, w.bolt * (1 - w.gap))
     colour = mix(colour, np.array([0.075, 0.066, 0.055], np.float32), 0.88 * w.crack)
 
