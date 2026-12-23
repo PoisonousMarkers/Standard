@@ -224,8 +224,8 @@ void Renderer::fullscreen(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pi
 }
 
 namespace {
-constexpr float kSpeck = 1.5f;      // texels: what is smaller than this leaves no mark in a shadow map,
-constexpr float kProbeSpeck = 3.0f; // and than this in the probe, which is blurred
+constexpr float kSpeck = 2.0f;      // texels: what is smaller than this leaves no mark in a shadow map,
+constexpr float kProbeSpeck = 6.0f; // and than this in the probe, which is blurred
 
 // How many texels a box is across, on the face of a cube map with `res` of them, seen from `from`.
 float texelsAcross(const AABB& b, const vec3& from, float res) {
@@ -264,11 +264,23 @@ void Renderer::passShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& 
         for (const Batch& b : casters) {
             if (!boxTouchesSphere(b.worldBounds, slot.position, slot.range)) continue;
             if (texelsAcross(b.worldBounds, slot.position, static_cast<float>(m_shadowRes)) < kSpeck) continue;
+            const u64 mesh = b.mesh->id();
+            bool here = b.count == 1; // a batch can have its copies far apart
+            if (here) mix(from, &instances[b.firstInstance].model, sizeof(mat4));
+            else
+                for (u32 i = 0; i < b.count; ++i) {
+                    const mat4& at = instances[b.firstInstance + i].model;
+                    const AABB& box = b.mesh->bounds();
+                    const mat3 turn(at);
+                    const vec3 middle(at * vec4(box.center(), 1.0f)), half = glm::abs(turn[0]) * box.halfExtents().x + glm::abs(turn[1]) * box.halfExtents().y + glm::abs(turn[2]) * box.halfExtents().z;
+                    if (!boxTouchesSphere({middle - half, middle + half}, slot.position, slot.range)) continue;
+                    mix(from, &at, sizeof at);
+                    here = true;
+                }
+            if (!here) continue;
+            mix(from, &mesh, sizeof mesh);
             near.push_back(&b);
             still &= b.firstJoint == kNotSkinned;
-            const u64 mesh = b.mesh->id();
-            mix(from, &mesh, sizeof mesh);
-            for (u32 i = 0; i < b.count; ++i) mix(from, &instances[b.firstInstance + i].model, sizeof(mat4));
         }
         if (still && m_shadowDrawn[s] == from) continue;
         m_shadowDrawn[s] = still ? from : 0;

@@ -1229,10 +1229,13 @@ size_t keepImportantLights(std::vector<PointLight>& lights, const vec3& cameraPo
 
 // Passes cull whole batches, so one mesh repeated across a landscape would be drawn everywhere
 // for as long as any copy is in view. Heavy runs are put in order of place, and buildBatches
-// starts a new batch where the place changes (splitsHere).
+// starts a new batch where the place changes (splitsHere): a really heavy one within a room, a lighter one only
+// across a landscape.
 namespace {
 constexpr float kBatchCell = 12.0f;       // metres
 constexpr u32 kBatchTriangles = 24'000;   // lighter batches aren't worth another draw call
+constexpr int kWideCells = 8;             // the same across a landscape: 96 m
+constexpr u32 kWideTriangles = 3'000;
 
 glm::ivec3 batchCell(const AABB& b) { return glm::ivec3(glm::floor(b.center() / kBatchCell)); }
 } // namespace
@@ -1242,10 +1245,13 @@ void Renderer::groupByPlace(std::vector<DrawItem>& items) const {
         const DrawItem& a = items[first];
         size_t last = first + 1;
         while (last < items.size() && items[last].mesh == a.mesh && items[last].textures == a.textures && items[last].castShadows == a.castShadows && items[last].shadowMaps == a.shadowMaps) ++last;
-        if (a.firstJoint == kNotSkinned && a.mesh->indexCount() / 3 * (last - first) > kBatchTriangles)
+        if (a.firstJoint == kNotSkinned && a.mesh->indexCount() / 3 * (last - first) > kWideTriangles)
             std::stable_sort(items.begin() + static_cast<std::ptrdiff_t>(first), items.begin() + static_cast<std::ptrdiff_t>(last),
                              [this](const DrawItem& x, const DrawItem& y) {
                                  const glm::ivec3 p = batchCell(m_instanceBounds[x.instance]), q = batchCell(m_instanceBounds[y.instance]);
+                                 const glm::ivec3 wide = glm::ivec3(glm::floor(vec3(p) / float(kWideCells))), other = glm::ivec3(glm::floor(vec3(q) / float(kWideCells)));
+                                 if (wide.x != other.x) return wide.x < other.x;
+                                 if (wide.z != other.z) return wide.z < other.z;
                                  return p.x != q.x ? p.x < q.x : p.z != q.z ? p.z < q.z : p.y < q.y;
                              });
         first = last;
@@ -1253,9 +1259,10 @@ void Renderer::groupByPlace(std::vector<DrawItem>& items) const {
 }
 
 bool Renderer::splitsHere(const Batch& batch, const AABB& next) const {
-    if (batch.mesh->indexCount() / 3 * batch.count < kBatchTriangles) return false;
+    const u32 triangles = batch.mesh->indexCount() / 3 * batch.count;
+    if (triangles < kWideTriangles) return false;
     const AABB grown{glm::min(batch.worldBounds.min, next.min), glm::max(batch.worldBounds.max, next.max)};
-    return glm::length(grown.max - grown.min) > kBatchCell * 1.5f;
+    return glm::length(grown.max - grown.min) > kBatchCell * 1.5f * (triangles < kBatchTriangles ? float(kWideCells) : 1.0f);
 }
 
 void Renderer::buildBatches(std::vector<DrawItem>& items, bool sortByDistance, std::vector<InstanceData>& out,
@@ -1794,6 +1801,7 @@ void Renderer::writeCapture(SDL_GPUTransferBuffer* download, u32 width, u32 heig
     std::vector<u8> small;
     for (const CaptureRequest& request : m_capturePaths) {
         const std::string& path = request.path;
+        if (path.empty()) continue; // asked for only so that a hidden window draws the frame
         const u8* image = pixels;
         u32 w = width, h = height;
         if (request.maxWidth > 0 && request.maxWidth < width) {
