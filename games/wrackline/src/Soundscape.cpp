@@ -1,4 +1,5 @@
 #include "Soundscape.h"
+#include "Gantry.h"
 #include "Locker.h"
 #include <algorithm>
 #include <cmath>
@@ -21,13 +22,14 @@ struct Drive {
     float full, still; // `still`: volume when it stands
 };
 const Drive* driveFor(RobotKind k) {
-    static const Drive drover{"drover_drive", 6.0f, 0.40f}, lark{"lark_fly", 9.0f, 0.85f}, picker{"picker_run", 6.0f, 0.15f}, bulwark{"bulwark_drive", 7.0f, 0.45f}, locker{"locker_drive", 2.5f, 0.45f};
+    static const Drive drover{"drover_drive", 6.0f, 0.40f}, lark{"lark_fly", 9.0f, 0.85f}, picker{"picker_run", 6.0f, 0.15f}, bulwark{"bulwark_drive", 7.0f, 0.45f}, locker{"locker_drive", 2.5f, 0.45f}, gantry{"gantry_idle", 2.0f, 0.75f};
     switch (k) {
     case RobotKind::Drover: return &drover;
     case RobotKind::Lark: return &lark;
     case RobotKind::Picker: return &picker;
     case RobotKind::Bulwark: return &bulwark;
     case RobotKind::Locker: return &locker;
+    case RobotKind::Gantry: return &gantry;
     default: return nullptr; // targets
     }
 }
@@ -38,6 +40,7 @@ const char* warningFor(RobotKind k) {
     case RobotKind::Drover: return "radio_drover";
     case RobotKind::Lark: return "radio_lark";
     case RobotKind::Bulwark: return "radio_bulwark";
+    case RobotKind::Gantry: return "radio_gantry";
     default: return nullptr;
     }
 }
@@ -49,7 +52,7 @@ bool Soundscape::load(const std::string& folder, std::string* error) {
     // The yard's own sounds now; the rest waits in the catalogue for the mechanics that want it.
     m_bank.prepare({"drover_drive", "lark_fly", "picker_run", "bulwark_drive", "locker_drive", "locker_reload", "drover_louvre_open", "drover_louvre_shut", "bulwark_vent", "shell_fall", "breath_tired",
                     "heart_low", "amb_flats_slack", "amb_wind_gust", "flats_creak", "flats_bird", "radio_open", "radio_close", "radio_lost", "radio_out_1", "radio_out_2",
-                    "radio_out_3", "radio_drover", "radio_lark", "radio_bulwark", "radio_hurt", "music_walk_out"});
+                    "radio_out_3", "radio_drover", "radio_lark", "radio_bulwark", "radio_gantry", "gantry_idle", "gantry_beam", "radio_hurt", "music_walk_out"});
     return true;
 }
 
@@ -116,6 +119,7 @@ void Soundscape::machinesSound(Audio& audio, const Sim& sim, float dt) {
         }
         if (reloading && !m.reloading) once(audio, "locker_reload", at);
         m.reloading = reloading;
+        if (r->gantry()) beamSounds(audio, *r, m);
         m.open = open;
         m.hostile = r->mood() == Mood::Hostile;
     }
@@ -124,9 +128,33 @@ void Soundscape::machinesSound(Audio& audio, const Sim& sim, float dt) {
             ++it;
         } else {
             audio.stop(it->second.loop, kFade);
+            audio.stop(it->second.beam, kFade);
             it = m_machines.erase(it);
         }
     }
+}
+
+void Soundscape::beamSounds(Audio& audio, const Robot& r, Machine& m) {
+    const SoundSpec* s = m_bank.find("gantry_beam");
+    if (!r.gantry()->burns() || !s) {
+        if (m.beam != kNoVoice) audio.stop(m.beam, 0.15f);
+        m.beam = kNoVoice;
+        return;
+    }
+    const vec3 at = r.gantry()->beamEnd();
+    if (!audio.playing(m.beam))
+        if (const SoundRef sound = m_bank.first("gantry_beam")) {
+            PlayParams p;
+            p.loop = true;
+            p.priority = 235;
+            p.minDistance = s->nearest;
+            p.maxDistance = s->farthest;
+            p.dopplerFactor = 0.0f;
+            p.fadeIn = 0.05f;
+            p.volume = s->volume * m_volume;
+            m.beam = audio.play3D(sound, at, p);
+        }
+    audio.setVoicePosition(m.beam, at);
 }
 
 void Soundscape::shellsFall(Audio& audio, const Sim& sim) {
@@ -201,7 +229,7 @@ void Soundscape::chatter(const Sim& sim) {
 }
 
 void Soundscape::quiet(Audio& audio) {
-    for (auto& [id, m] : m_machines) audio.stop(m.loop, kFade);
+    for (auto& [id, m] : m_machines) audio.stop(m.loop, kFade), audio.stop(m.beam, kFade);
     m_machines.clear();
     for (Own* o : {&m_breath, &m_heart}) {
         audio.stop(o->loop, kFade);

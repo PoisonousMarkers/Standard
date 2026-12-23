@@ -15,7 +15,7 @@ struct Art {
     TextureRef puff; // one ragged puff of fog; only made for the gadgets
     MeshRef cube, sphere, cylinder, cone, wheel; // wheel: the cylinder on its side, along X
     ModelRef drover, lark, picker, bulwark; // boxes stand in without them
-    ModelRef locker, gantry;                // only to look at, in the show area
+    ModelRef locker, gantry;
     std::array<ModelRef, kWeaponCount> guns; // by WeaponId; none: it borrows the model of gunLike()
     std::shared_ptr<struct GunArt> gunArt;  // the same taken apart, with the parts that can go on
     ModelRef player;

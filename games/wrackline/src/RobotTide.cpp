@@ -1,6 +1,7 @@
 // What robots know of the coast: the slope they stand on, and the sea. When water reaches the hull
 // of one that drives, it leaves for high ground, whatever it was doing, waits there until its post
 // is dry again, and goes back to its round. TideRetreat.h decides that; this is how a robot does it.
+#include "Gantry.h"
 #include "Locker.h"
 #include <algorithm>
 
@@ -109,6 +110,7 @@ void Robot::nextStop(RobotContext& c) {
 }
 
 void Robot::startWithTide(RobotContext& c) {
+    if (m_gantry) m_gantry->startWithTide(*this, c); // it does the opposite
     Navigation* nav = m_kind == RobotKind::Bulwark && c.wideNav ? c.wideNav : c.nav;
     if (!c.tide || !nav || m_dead || !retreats()) return;
     std::vector<vec3> others;

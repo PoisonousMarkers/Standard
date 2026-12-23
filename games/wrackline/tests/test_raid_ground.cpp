@@ -270,6 +270,25 @@ TEST_CASE("raid ground: machines stand on their own mesh and can drive their who
             CHECK(g.free(p.at.position, vec3(1.5f)));
             continue;
         }
+        if (p.kind == RobotKind::Gantry) {
+            // It has no mesh: straight on from stop to stop, 11.7 m wide, over what is no higher than cover to climb.
+            REQUIRE(p.route.size() >= 4);
+            for (size_t i = 0; i < p.route.size(); ++i) {
+                const vec3 &a = p.route[i], &b = p.route[(i + 1) % p.route.size()];
+                CHECK(p.home.contains(a));
+                CHECK(a.y >= p.route[0].y); // that is where it waits for the sea
+                for (float u = 0.0f; u < 1.0f; u += 1.0f / flat(a, b)) {
+                    const vec3 at = math::lerp(a, b, u), low = std::max(RaidGround::height(at.x, at.z - 8.0f), RaidGround::height(at.x, at.z + 8.0f)) * math::kUp;
+                    CAPTURE(at.x);
+                    CAPTURE(at.z);
+                    CHECK(g.free({at.x, low.y + 1.2f, at.z}, {5.7f, 0.8f, 5.4f}, std::atan2(b.x - a.x, b.z - a.z)));
+                    // None of the ways out are in reach of its circle.
+                    for (const ExitPlace& e : g.map.exits) CHECK(flat(e.at, at) > 20.0f);
+                }
+            }
+            CHECK(flat(p.at.position, g.field.start.position) > 60.0f);
+            continue;
+        }
         const Navigation& n = g.meshFor(p.kind);
         const float room = p.kind == RobotKind::Bulwark ? 1.3f : 0.8f;
         REQUIRE(p.route.size() >= 4);
@@ -289,7 +308,7 @@ TEST_CASE("raid ground: machines stand on their own mesh and can drive their who
         // The start has nobody in sight.
         CHECK(flat(p.at.position, g.field.start.position) > 60.0f);
     }
-    CHECK(at.size() == 9);
+    CHECK(at.size() == 10);
 }
 
 // The real ones, with nobody about.
@@ -368,7 +387,11 @@ TEST_CASE("raid ground: crates and cables stand free, near a machine's way and n
         float nearest = 1.0e9f;
         for (const Post& p : g.field.posts)
             for (size_t i = 0; i < p.route.size(); ++i) {
-                const std::vector<vec3> path = g.meshFor(p.kind).findPath(p.route[i], p.route[(i + 1) % p.route.size()]);
+                const vec3 &a = p.route[i], &b = p.route[(i + 1) % p.route.size()];
+                const std::vector<vec3> path = p.kind == RobotKind::Gantry ? std::vector<vec3>{a, b} : g.meshFor(p.kind).findPath(a, b);
+                if (p.kind == RobotKind::Gantry) { // a foot must not come down on it
+                    for (float u = 0.0f; u < 1.0f; u += 0.02f) CHECK(flat(s.at, math::lerp(a, b, u)) > 7.5f);
+                }
                 for (size_t k = 1; k < path.size(); ++k) {
                     const vec3 way = path[k] - path[k - 1];
                     const float t = math::saturate(glm::dot(s.at - path[k - 1], way) / std::max(glm::dot(way, way), 1.0e-4f));
@@ -498,7 +521,7 @@ TEST_CASE("raid ground: at every hour each machine has high ground to go to") {
             const float water = tide.height(t);
             floodGround(water, g.nav, g.wide);
             for (const Post& p : g.field.posts) {
-                if (p.kind == RobotKind::Lark) continue;
+                if (p.kind == RobotKind::Lark || p.kind == RobotKind::Gantry) continue; // that one goes to the deep
                 const Navigation& n = g.meshFor(p.kind);
                 for (const vec3& at : p.route) {
                     if (water - at.y > 1.0f) continue; // left long ago
@@ -531,7 +554,7 @@ TEST_CASE("raid ground: machines that leave when the water reaches their hull ge
         };
         std::vector<Machine> all;
         for (const Post& p : g.field.posts) {
-            if (p.kind == RobotKind::Lark) continue;
+            if (p.kind == RobotKind::Lark || p.kind == RobotKind::Gantry) continue;
             const StandInKind& k = kinds[p.kind == RobotKind::Bulwark ? 2 : p.kind == RobotKind::Drover ? 0 : 1];
             RetreatNumbers numbers;
             numbers.hull = k.hull;

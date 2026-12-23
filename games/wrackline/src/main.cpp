@@ -11,6 +11,7 @@
 //   --reel <folder> [--old] [--side] [--reloads] [--every N] [--part N]  the same short run every time, every picture of it saved there (ReelScene.h, tools/reel.sh)
 //   --tide [--tide-creeks] [--measure]  the tide on a grey 900 m test ground, by itself (TideScene.h; also takes --shot and --selftest)
 //   --locker N [--steps N]      a picture of the Locker's fight, played by the real rules and then held (1 to 9, LockerScene.h)
+//   --gantry N [--steps N]      the same of the Gantry fight, on the ground of the raid (1 to 10, GantryScene.h)
 //   --mods ID,ID                start with these gun mods fitted (the ids in gun_mods.json; with --fit also a gun, "longshore"); --bench opens the gun bench at once,
 //                               and --swap ID then puts that one on
 //   --raid                      a raid on the grey ground instead of the yard (RaidScene.h); with --selftest, its own self-test
@@ -28,6 +29,7 @@
 //   --selftest                  presses real keys on the real scene; exits 0 / 1
 // Plus the engine's own options (--frames, --capture, --hidden, --novsync ...).
 #include "FitScene.h"
+#include "GantryScene.h"
 #include "HomeScene.h"
 #include "LockerScene.h"
 #include "LoopTest.h"
@@ -87,7 +89,7 @@ int main(int argc, char** argv) {
     bool tide = false, raid = false, storage = false, game = false;
     std::string guns;
     wl::TideOptions tideOptions;
-    int fit = 0, locker = 0, steps = 0, raidShot = 0;
+    int fit = 0, locker = 0, gantry = 0, steps = 0, raidShot = 0;
     bool outlines = false;
     wl::FitScene::View view;
     std::string reel;
@@ -124,6 +126,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--home-shot") && more) home.on = true, home.shot = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--fit") && more) fit = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--locker") && more) locker = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--gantry") && more) gantry = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--steps") && more) steps = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--outlines")) outlines = true;
         else if (!std::strcmp(a, "--no-shadows")) view.shadows = false;
@@ -161,12 +164,12 @@ int main(int argc, char** argv) {
     if (loop) cfg.appName = "Wrackline-game-selftest";
 #if WL_TUNING_PANEL
     // Screenshots and the self-test show the shipped values, not the ones being tried out.
-    opt.panel = (openPanel || (!opt.selftest && !loop && opt.shot < 0 && fit == 0 && locker == 0 && reel.empty() && !tide && raidShot == 0)); // the panel only knows the yard
+    opt.panel = (openPanel || (!opt.selftest && !loop && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && !tide && raidShot == 0)); // the panel only knows the yard
     cfg.srgbSwapchain = false; // the panel draws straight to it
 #endif
     // session.log says when and why the game closed. Not for scripted runs.
     std::string logPath;
-    if (!opt.selftest && !loop && opt.shot < 0 && fit == 0 && locker == 0 && reel.empty() && raidShot == 0)
+    if (!opt.selftest && !loop && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && raidShot == 0)
         if (char* pref = SDL_GetPrefPath(cfg.orgName.c_str(), cfg.appName.c_str())) {
             logPath = std::string(pref) + "session.log";
             SDL_free(pref);
@@ -182,6 +185,7 @@ int main(int argc, char** argv) {
         else if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, steps, opt.pass02, view, opt.mods, opt.swap));
         else if (!reel.empty()) reelHow.mods = opt.mods, app.setScene(std::make_unique<wl::ReelScene>(reel, reelHow));
         else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
+        else if (gantry > 0) app.setScene(std::make_unique<wl::GantryScene>(gantry, steps));
         else if (raid) app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .guns = guns}));
         else if (home.on) app.setScene(std::make_unique<wl::HomeScene>(opt, home));
         else if (storage) app.setScene(std::make_unique<wl::StorageScene>(opt, loot));

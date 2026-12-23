@@ -2,6 +2,7 @@
 // The playable test: reads the devices, runs the simulation and shows it.
 #include "Effects.h"
 #include "GadgetView.h"
+#include "GantryView.h"
 #include "GunBench.h"
 #include "GunParts.h"
 #include "Hud.h"
@@ -94,6 +95,7 @@ protected: // for scenes that add to this one
     GadgetView m_gadgetView;
     float m_useHold = 0.0f; // how long X has been down on a gamepad
     RocketView m_rocketView;
+    GantryView m_gantryView;
     Sounds m_sounds;
     Soundscape m_soundscape;
     Hud m_hud;

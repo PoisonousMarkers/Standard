@@ -149,6 +149,7 @@ void YardScene::onEnter() {
     m_effects.build(world(), m_art);
     if (m_options.gadgets) m_gadgetView.build(world(), physics(), m_art);
     m_rocketView.build(world(), m_art);
+    m_gantryView.build(world(), m_art);
     m_sounds.build();
     if (std::string error; m_soundscape.load(assets::path("audio"), &error)) m_sounds.use(m_soundscape.bank());
     else SD_WARN("no recorded sounds: {}", error);
@@ -314,6 +315,7 @@ void YardScene::clearShow() {
     m_effects.clear();
     m_gadgetView.clear();
     m_rocketView.clear();
+    m_gantryView.clear();
     m_shown.clear();
     m_marks.clear();
     m_soundscape.arrive(app().audio());
@@ -589,7 +591,8 @@ void YardScene::draw(float alpha, float dt) {
     m_effects.drawBullets(m_sim->bullets(), alpha, muzzle);
     m_effects.drawThreats(m_sim->railLines(), m_sim->shells());
     if (m_options.gadgets) m_gadgetView.update(*m_sim, alpha, dt);
-    m_rocketView.draw(m_sim->rockets(), alpha, m_tuning.locker.radius);
+    m_rocketView.draw(m_sim->rockets(), alpha);
+    m_gantryView.draw(*m_sim, dt);
 
     // Heavy things falling nearby: up to 0.6 degrees for 0.3 s, and only if you want it.
     m_shake = std::max(m_shake - dt / 0.3f, 0.0f);

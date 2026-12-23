@@ -35,7 +35,7 @@ const char* areaHint(Area a) {
     case Area::Pen: return "One Drover on patrol. Its radiator is in its back, behind louvres that open when it runs hot.";
     case Area::Arena: return "A Drover, a Lark, two Pickers. The Lark leaves you alone under a roof; ledges and jumps beat the Pickers' pulses.";
     case Area::Heavy: return "Get out of the red line before it freezes. Its radiators, back and roof, open after every shot.";
-    case Area::Show: return "Every new model side by side. The Locker and the Gantry are only here, and only to look at.";
+    case Area::Show: return "Every new model side by side. Only to look at: the Locker fights on its own ground, the Gantry in a raid.";
     case Area::Locker: return "Its rockets land on the marks. Get behind solid cover, and go round it while it reloads.";
     default: return "";
     }

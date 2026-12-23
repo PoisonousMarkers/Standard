@@ -245,7 +245,7 @@ void LockerScene::render(Renderer& renderer, float alpha) {
     m_fx.clear();
     m_effects.drawBullets(m_sim->bullets(), alpha, m_player.muzzle());
     m_effects.drawThreats(m_sim->railLines(), m_sim->shells());
-    m_rocketView.draw(m_sim->rockets(), alpha, m_tuning.locker.radius);
+    m_rocketView.draw(m_sim->rockets(), alpha);
     Scene::render(renderer, alpha);
     drawRobotModels(world(), renderer, alpha);
 }

@@ -1,6 +1,7 @@
 // Robots in a saved raid: everything about one in the middle of whatever it is doing, and back. What
 // a class has to keep is listed once, in its visit(). A new member that lasts longer than a step has
 // to be added there; tests/test_robot_save.cpp finds most that are forgotten.
+#include "Gantry.h"
 #include "Locker.h"
 #include "Rockets.h"
 #include "SaveFields.h"
@@ -134,6 +135,70 @@ bool Locker::load(Robot& r, RobotContext& c, const Json& j) {
     return true;
 }
 
+// --- Gantry ---------------------------------------------------------------------------------
+
+template <class Self, class Visitor> void Gantry::visit(Self& s, Visitor& v) {
+    v.pick("stage", s.m_stage, static_cast<int>(Stage::Kneels) + 1);
+    v.pick("day", s.m_day, static_cast<int>(Day::Gone) + 1);
+    v("time", s.m_time);
+    v("rest", s.m_rest);
+    v("farRest", s.m_farRest);
+    v("ring", s.m_ring);
+    v("beamEnd", s.m_beamEnd);
+    v("tick", s.m_tick);
+    v("salvo", s.m_salvo, 0);
+    v("count", s.m_count, 0, kMissiles);
+    v("left", s.m_left, 0, kMissiles);
+    v("since", s.m_since);
+    v("speed", s.m_speed);
+    v("turning", s.m_turning, 100.0);
+    v("pair", s.m_pair, 0, 1);
+    v("swing", s.m_swing);
+    v("height", s.m_height);
+    v("drop", s.m_drop);
+    v("sink", s.m_sink);
+    v("leanFront", s.m_lean.x, 1.5);
+    v("leanRight", s.m_lean.y, 1.5);
+    v("lost", s.m_lost, 0, kLegs);
+    v("fell", s.m_fell);
+    v("coreOff", s.m_coreOff);
+    for (size_t i = 0; i < kMissiles; ++i) v(("mark" + std::to_string(i)).c_str(), s.m_marks[i]);
+    for (size_t i = 0; i < kLegs; ++i) {
+        const std::string foot = "foot" + std::to_string(i);
+        auto& f = s.m_feet[i];
+        v((foot + "At").c_str(), f.at);
+        v((foot + "Yaw").c_str(), f.yaw, 1.0e3);
+        v((foot + "Pitch").c_str(), f.pitch, 3.2);
+        v((foot + "From").c_str(), f.from);
+        v((foot + "To").c_str(), f.to);
+        v((foot + "FromYaw").c_str(), f.fromYaw, 1.0e3);
+        v((foot + "ToYaw").c_str(), f.toYaw, 1.0e3);
+        v((foot + "FromPitch").c_str(), f.fromPitch, 3.2);
+        v((foot + "ToPitch").c_str(), f.toPitch, 3.2);
+        v((foot + "Shorter").c_str(), f.shorter);
+        v((foot + "Swings").c_str(), f.swings);
+        v((foot + "Gives").c_str(), s.m_gives[i]);
+        v((foot + "WheelsOff").c_str(), s.m_wheelsOff[i]);
+        v((foot + "ShinOff").c_str(), s.m_shinOff[i]);
+    }
+}
+
+Json Gantry::save() const {
+    Json j = Json::object();
+    FieldWriter w{j};
+    visit(*this, w);
+    return j;
+}
+
+bool Gantry::load(const Json& j) {
+    Gantry n = *this;
+    FieldReader read{j, true};
+    visit(n, read);
+    if (!read.ok || n.m_left > n.m_count) return false;
+    *this = std::move(n);
+    return true;
+}
+
 // --- Robot ----------------------------------------------------------------------------------
 
 template <class Self, class Visitor> void Robot::visit(Self& s, Visitor& v) {
@@ -248,6 +313,7 @@ Json Robot::save() const {
         j["chassis"] = after.save();
     }
     if (m_locker) j["locker"] = m_locker->save();
+    if (m_gantry) j["gantry"] = m_gantry->save();
     if (retreats()) j["tide"] = m_tide.save();
     return j;
 }
@@ -329,6 +395,13 @@ bool Robot::load(RobotContext& c, const Json& j) {
         if (!ok) return false;
     }
 
+    Gantry gantry;
+    if (m_gantry) {
+        gantry = *m_gantry;
+        const Json* n = part(j, "gantry");
+        if (!n || !gantry.load(*n)) return false;
+    }
+
     // --- And now all at once ---
     FieldReader take{j, true};
     visit(*this, take);
@@ -337,6 +410,7 @@ bool Robot::load(RobotContext& c, const Json& j) {
     m_givesWay = std::move(givesWay);
     if (m_chassis) *m_chassis = chassis;
     if (m_locker) *m_locker = locker;
+    if (m_gantry) *m_gantry = gantry;
     m_tide = tide;
 
     World& w = *c.world;
@@ -378,6 +452,7 @@ bool Robot::load(RobotContext& c, const Json& j) {
     poseNow(c);
     if (m_dead) goesDark(c);
     if (m_locker) m_locker->load(*this, c, j["locker"]); // again, now that it stands there: with its marks
+    if (m_gantry) m_gantry->loaded(*this, c);
     c.physics->sync();
     return true;
 }
@@ -392,6 +467,8 @@ void Robot::poseNow(RobotContext& c) {
         if (m_kind == RobotKind::Picker) pickerPose(c, 0.0f);
         else tankPose(c, 0.0f);
         m_chassis->settle = settles;
+    } else if (m_gantry) {
+        m_gantry->poseNow(*this, c);
     } else if (m_kind == RobotKind::Lark) {
         larkPose(c, 0.0f);
     } else {

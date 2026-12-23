@@ -305,7 +305,7 @@ TEST_CASE("raid difficulty: it scales what hurts you and how soon you are notice
             for (const sd::Field& f : was[s].info->fields) {
                 if (f.type != FieldType::Float) continue;
                 // By name, so an attack that somebody adds and forgets here fails this test.
-                const bool hurt = ((was[s].name == "Robots" || was[s].name == "Locker") && isIn(f.name, "Damage")) || f.name == "Fall Damage";
+                const bool hurt = ((was[s].name == "Robots" || was[s].name == "Locker" || was[s].name == "Gantry") && isIn(f.name, "Damage")) || f.name == "Fall Damage";
                 const bool notice = isIn(f.name, "Notice Time");
                 hurts += hurt;
                 notices += notice;
@@ -313,7 +313,7 @@ TEST_CASE("raid difficulty: it scales what hurts you and how soon you are notice
                 CAPTURE(f.name);
                 CHECK(f.as<float>(is[s].data) == doctest::Approx(share * f.as<float>(was[s].data)));
             }
-        CHECK(hurts == 11);
+        CHECK(hurts == 13);
         CHECK(notices == 4);
         CHECK(writeTuning(before, "weapons") == writeTuning(after, "weapons"));
     }

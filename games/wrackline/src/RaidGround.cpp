@@ -107,7 +107,10 @@ Field RaidGround::field() const {
     lark("cable halls lark", Halls, 0.0f);
     post("keelyard locker", RobotKind::Locker, Keelyard, toShore, {on(-2, -349.5f), on(-12, -347.5f), on(-6, -352.5f), on(8, -347.5f)});
     post("keelyard picker", RobotKind::Picker, Keelyard, left, {on(-12, -305), on(-31, -305), on(-31, -342), on(-14, -344)});
-    post("outfall bulwark", RobotKind::Bulwark, Outfall, toShore, {on(-3, -398), on(-21, -388), on(-20, -372), on(0, -368.5f), on(15, -376), on(14, -398)});
+    post("outfall bulwark", RobotKind::Bulwark, Outfall, toShore, {on(-3, -398), on(-21, -389), on(-9, -386.5f), on(0, -389), on(15, -391), on(14, -398)});
+    // Nothing higher than 1.2 m stands within 9 m of its round, and the Bulwark keeps to the south of it. The first stop
+    // is where it goes at 20:00: no ground is deeper.
+    post("outfall gantry", RobotKind::Gantry, Outfall, -left, {on(0, -375), on(13, -374), on(17, -363), on(0, -361), on(-28, -363), on(-16, -374)});
 
     // Near where a machine passes, and out of its way. A crate falls along its yaw.
     using B = BreakKind;
