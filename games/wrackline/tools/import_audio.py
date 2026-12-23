@@ -245,6 +245,9 @@ def shape(entry, path, near=None):
         x = trim(x, -40.0, -46.0)
         return level(fade(x[:int(near.get("longest", 9.0) * RATE * 1.4)], 0.001, min(0.3 * len(x) / RATE, 0.2)), entry["db"], 0.1)
     x = decode(path, 2 if entry.get("stereo") else 1)
+    if "cut" in entry:  # a sentence that is no longer true, from pause to pause
+        a, b = (int(t * RATE) for t in entry["cut"])
+        x = np.concatenate([fade(x[:a], 0.001, 0.01), fade(x[b:], 0.01, 0.001)])
     if "drive" in entry:
         x = pressed(x, entry["drive"])
     if kind == "loop":

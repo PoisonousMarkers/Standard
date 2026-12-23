@@ -11,7 +11,7 @@ constexpr float kSame = 0.5f;     // m: an item falls or rolls this far in a ste
 } // namespace
 
 void PackCues::prepare(SoundBank& bank) {
-    bank.prepare({"pickup", "item_metal", "item_soft", "item_drop", "case_open", "case_lid", "case_light", "ui_deny"});
+    bank.prepare({"pickup", "item_metal", "item_soft", "item_drop", "case_open", "case_lid", "case_light", "ui_deny", "wreck_open", "item_found", "core_found"});
 }
 
 void PackCues::before(const Loot& loot) {
@@ -57,7 +57,7 @@ void PackCues::tell(Audio& audio, SoundBank& bank, const Loot& loot, float volum
             break;
         case LootEvent::Type::CaseStarted:
             audio.stop(m_opening, kCaseFade);
-            m_opening = play(audio, bank, "case_open", e.at, volume);
+            m_opening = play(audio, bank, loot.cases()[static_cast<size_t>(e.index)].machine.empty() ? "case_open" : "wreck_open", e.at, volume);
             break;
         case LootEvent::Type::CaseStopped:
             audio.stop(m_opening, kCaseFade);
@@ -70,7 +70,7 @@ void PackCues::tell(Audio& audio, SoundBank& bank, const Loot& loot, float volum
             break;
         case LootEvent::Type::ItemFound: {
             const ItemDef* d = loot.data().find(e.item);
-            play(audio, bank, d ? moveSound(d->kind) : "pickup", e.at, kHands * volume);
+            play(audio, bank, d && d->kind == ItemKind::Core ? "core_found" : "item_found", e.at, volume);
             break;
         }
         case LootEvent::Type::CaseLooked: break; // it stands open

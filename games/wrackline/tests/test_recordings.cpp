@@ -166,7 +166,7 @@ TEST_CASE("recordings: what comes many times over is short, and what you hold a 
     for (const SoundRef& s : bank.group("limpet_tick").variants) CHECK(s->durationSeconds() <= 0.10f); // the last ones are a tenth of a second apart
     for (const SoundRef& s : bank.group("bell_stroke").variants) CHECK(s->durationSeconds() > 0.5f);   // one rings into the next
     for (const SoundRef& s : bank.group("locker_rocket").variants) CHECK(rings(s) <= 0.75f);           // nine in a second
-    for (const SoundRef& s : bank.group("case_open").variants) CHECK(s->durationSeconds() == doctest::Approx(3.0f).epsilon(0.02)); // loot.json: openTime
+    for (const SoundRef& s : bank.group("case_open").variants) CHECK(s->durationSeconds() == doctest::Approx(1.0f).epsilon(0.02)); // loot.json: openTime
     // Each beat of a reload is heard at the moment it is seen, so its loudest part comes at once.
     for (const char* name : {"halyard_mag_seat", "scupper_mag_seat", "bodkin_mag_seat", "halyard_bolt_home", "scupper_bolt_home", "bodkin_bolt_home"})
         for (const SoundRef& s : bank.group(name).variants) {
@@ -214,6 +214,31 @@ TEST_CASE("recordings: everything the soundscape and the radio ask for by name e
     for (const char* n : {"radio_out_1", "radio_out_2", "radio_out_3", "radio_drover", "radio_lark", "radio_bulwark", "radio_hurt"}) {
         REQUIRE_MESSAGE(bank.find(n), n);
         CHECK_FALSE(bank.find(n)->text.empty());
+    }
+}
+
+TEST_CASE("recordings: each of the twelve guns has its own shot, which hits at once and only once") {
+    SoundBank& bank = shipped();
+    std::set<std::string> own;
+    for (const char* name : {"halyard_shot", "scupper_shot", "bodkin_shot", "gaff_shot", "sprat_shot", "fid_shot", "longshore_shot", "windlass_shot", "donkey_shot", "keelson_shot", "bollard_shot",
+                             "kedge_shot"}) {
+        CAPTURE(name);
+        CHECK(bank.forEvent("MuzzleFlash", static_cast<int>(own.size())) == name);
+        own.insert(name);
+        const SoundGroup& g = bank.group(name);
+        CHECK(g.variants.size() >= 6); // a burst never plays one take twice in a row
+        for (const SoundRef& s : g.variants) {
+            const auto& v = s->samples();
+            const size_t ms = static_cast<size_t>(s->sampleRate()) / 1000;
+            auto loudest = [&](size_t from, size_t to) {
+                float top = 0.0f;
+                for (size_t i = from; i < std::min(to, v.size()); ++i) top = std::max(top, std::abs(v[i]));
+                return top;
+            };
+            const float top = loudest(0, v.size());
+            CHECK(loudest(0, 5 * ms) > 0.4f * top);          // you press, it is there
+            CHECK(loudest(250 * ms, v.size()) < 0.45f * top); // no second bang inside one shot
+        }
     }
 }
 
