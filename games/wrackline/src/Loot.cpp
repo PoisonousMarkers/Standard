@@ -1,4 +1,6 @@
 #include "Loot.h"
+#include "Props.h"
+#include "Yard.h"
 #include <algorithm>
 #include <cmath>
 #include <nlohmann/json.hpp>
@@ -66,14 +68,13 @@ Loot::Loot(World& world, PhysicsWorld& physics, const Art& art, const LootData& 
 }
 
 void Loot::clearWorld() {
-    for (const Item& i : m_ground)
-        if (m_world.valid(i.entity)) m_world.destroyImmediate(i.entity);
     // At once, so that no old case is in the way of the new ones for a frame.
     const auto remove = [this](auto& self, Entity e) -> void {
         if (!m_world.valid(e)) return;
         for (const Entity child : m_world.children(e)) self(self, child);
         m_world.destroyImmediate(e);
     };
+    for (const Item& i : m_ground) remove(remove, i.entity);
     for (const Case& c : m_cases) {
         remove(remove, c.root);
         if (c.obstacle && m_nav) m_nav->removeObstacle(c.obstacle);
@@ -286,6 +287,7 @@ void Loot::build(Case& c) {
         if (m_nav && m_nav->hasNavMesh()) c.obstacle = m_nav->addBoxObstacle(c.spot.position + vec3(0, half.y, 0), half, c.spot.yaw);
     }
     if (!m_art.cube) return;
+    if (const Prop* model = c.bag || !m_art.props ? nullptr : m_art.props->find("loot_case"); model && fromModel(c, *model)) return dress(c);
     const auto box = [&](Entity parent, const vec3& at, const vec3& size, const vec3& colour, float roughness, float metallic) {
         const Entity e = m_world.create(Transform{at, quat(1, 0, 0, 0), size});
         Material m;
@@ -326,6 +328,29 @@ void Loot::build(Case& c) {
     // The lamp stays on the tub, so it is still in view under a raised lid.
     box(c.root, {0, 0.40f, -0.405f}, {0.30f, 0.10f, 0.02f}, seal, 0.6f, 0.0f);
     c.lamp = box(c.root, {0, 0.40f, -0.42f}, {0.20f, 0.045f, 0.02f}, color::hex(0x8d9092), 0.3f, 0.0f);
+    shine(c);
+    dress(c);
+}
+
+// The lid and its latches turn together about the hinge; the lamp stays on the tub, so it is still in view under a raised lid.
+bool Loot::fromModel(Case& c, const Prop& model) {
+    const auto hinge = std::find_if(model.parts.begin(), model.parts.end(), [](const PropPart& p) { return p.name == "lid"; });
+    if (hinge == model.parts.end()) return false;
+    const vec3 at(hinge->rest[3]);
+    c.lid = m_world.create(Transform{at});
+    m_world.setParent(c.lid, c.root, false);
+    for (const PropPart& p : model.parts) {
+        const bool turns = p.name == "lid" || p.name.starts_with("latch");
+        const Entity e = m_world.create(Transform::fromMatrix(turns ? glm::translate(mat4(1.0f), -at) * p.rest : p.rest));
+        m_world.add<MeshRenderer>(e, p.mesh, p.material);
+        m_world.setParent(e, turns ? c.lid : c.root, false);
+        if (p.name == "lamp") c.lamp = e;
+    }
+    shine(c);
+    return true;
+}
+
+void Loot::shine(Case& c) {
     PointLightComponent light;
     light.color = vec3(1.0f);
     light.intensity = 0.9f;
@@ -335,7 +360,6 @@ void Loot::build(Case& c) {
     const Entity glow = c.glow = m_world.create(Transform{{0, 0.45f, -0.62f}, quat(1, 0, 0, 0), vec3(1.0f)});
     m_world.setParent(glow, c.root, false);
     m_world.add<PointLightComponent>(glow, light);
-    dress(c);
 }
 
 void Loot::dress(Case& c) {
@@ -356,9 +380,18 @@ void Loot::spawn(Item& i, const Transform& where, const vec3& velocity) {
     const Look look = lookOf(d ? d->kind : ItemKind::Scrap);
     const float kg = std::max(kgOf(m_data, i.stack), 0.05f);
     Transform t = where;
-    t.scale = glm::max(look.size * std::cbrt(kg), vec3(0.05f));
+    const std::optional<Prop> model = propOf(m_art, i.stack.item, i.stack.mods);
+    vec3 half(0.5f);
+    if (model) half = glm::max(model->bounds.halfExtents(), vec3(0.025f));
+    else t.scale = glm::max(look.size * std::cbrt(kg), vec3(0.05f));
     i.entity = m_world.create(t, d ? d->name : i.stack.item);
-    if (m_art.cube) {
+    if (model) { // about its middle, as the box it falls as
+        for (const PropPart& p : model->parts) {
+            const Entity e = m_world.create(Transform::fromMatrix(glm::translate(mat4(1.0f), -model->bounds.center()) * p.rest));
+            m_world.add<MeshRenderer>(e, p.mesh, p.material);
+            m_world.setParent(e, i.entity, false);
+        }
+    } else if (m_art.cube) {
         Material m;
         m.color = vec4(look.colour, 1.0f);
         m.metallic = look.metallic;
@@ -373,7 +406,7 @@ void Loot::spawn(Item& i, const Transform& where, const vec3& velocity) {
     rb.angularDamping = 0.6f;
     rb.continuous = true; // small ones don't slip through a floor
     m_world.add<RigidBody>(i.entity, rb);
-    m_world.add<CollisionShape>(i.entity, CollisionShape::box(vec3(0.5f)));
+    m_world.add<CollisionShape>(i.entity, CollisionShape::box(half));
     m_physics.sync();
     if (velocity != vec3(0.0f)) m_physics.setLinearVelocity(i.entity, velocity);
 }
@@ -419,7 +452,7 @@ void Loot::pickUp(int index) {
     events.push_back({LootEvent::Type::PickedUp, at});
     notice = n < before ? "Took " + std::to_string(n) + " of " + std::to_string(before) + ": " + name : name + (n > 1 ? " x" + std::to_string(n) : "");
     if (!i.stack.empty()) return;
-    m_world.destroy(i.entity);
+    m_world.destroyWithChildren(i.entity);
     m_ground.erase(m_ground.begin() + index);
 }
 

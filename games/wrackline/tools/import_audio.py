@@ -15,9 +15,12 @@ What is done to a take (Python 3, numpy, ffmpeg and oggenc):
     where the game has a fixed time (a warning of 0.6 s) it is cut to `exact` seconds;
   * a loop has its end crossfaded into its start;
   * the radio goes through a narrow band and a little overload, the machines' log through a small loudspeaker;
+  * a `middle` version is the near one with the air and the ground of so many `metres` between (`of`);
   * levelled to `db`: the loudest tenth of a second (0.4 s for speech), K-weighted as in ITU-R BS.1770.
     For the sounds that replaced a synthesised one it is that sound's level, so the game's mix still holds.
-    Peaks are rounded off under -1 dBFS;
+    The takes of one sound are then evened out, by that tenth and the loudest 0.4 s together, because a take
+    that rings on is louder than one that doesn't. Peaks are rounded off under -1 dBFS, and lower where Ogg
+    Vorbis would lift them over it;
   * written as Ogg Vorbis, <name>_<n>.ogg.
 
 --choose can't listen. It drops takes that are broken for certain (silent, clipped, starting late, much too
@@ -132,31 +135,74 @@ def small_loudspeaker(x):
     return out
 
 
-def level(x, db, window):
-    """Up to `db`; what goes over the ceiling is rounded off, not clipped."""
-    for _ in range(4):
-        x = x * 10 ** ((db - loudness(x, window)) / 20)
-        knee = 0.6 * PEAK
-        over = np.abs(x) > knee
-        if not over.any():
-            break
-        x[over] = np.sign(x[over]) * (knee + (PEAK - knee) * np.tanh((np.abs(x[over]) - knee) / (PEAK - knee)))
+def far_off(x, metres):
+    """What open ground does to a sound on its way: the air takes the top, the mud gives one dull echo
+    back a moment later, and the hard front is worn down."""
+    x = np.concatenate([x, np.zeros((int(0.35 * RATE), x.shape[1]))])
+    high = 20000 / (1 + metres / 9)
+    x = spectrum_filter(x, lambda f: 1 / np.sqrt(1 + (f / high) ** 4))
+    rng = np.random.default_rng(int(metres))
+    n = int(0.3 * RATE)
+    smear = rng.normal(size=(n, 1)) * np.exp(-np.arange(n) / (0.055 * RATE))[:, None]
+    smear = band(smear, 60, 0.5 * high, 2)[:, 0]
+    smear *= 0.35 * min(metres / 60, 1.5) / np.sqrt((smear ** 2).sum())
+    smear[0] += 1.0
+    size = 1 << math.ceil(math.log2(len(x) + n))
+    return np.fft.irfft(np.fft.rfft(x, size, axis=0) * np.fft.rfft(smear, size)[:, None], size, axis=0)[:len(x)]
+
+
+def under(x, ceiling):
+    """What goes over the ceiling is rounded off, not clipped."""
+    knee = 0.6 * ceiling
+    over = np.abs(x) > knee
+    x = x.copy()
+    x[over] = np.sign(x[over]) * (knee + (ceiling - knee) * np.tanh((np.abs(x[over]) - knee) / (ceiling - knee)))
     return x
 
 
-def shape(entry, path):
+def level(x, db, window):
+    for _ in range(4):
+        x = x * 10 ** ((db - loudness(x, window)) / 20)
+        if np.abs(x).max() <= 0.6 * PEAK:
+            break
+        x = under(x, PEAK)
+    return x
+
+
+def even(takes, db):
+    """The takes of one sound as loud as each other, and `db` between them."""
+    if len(takes) < 2:
+        return takes
+    heard = lambda x: 0.5 * (loudness(x, 0.1) + loudness(x, 0.4))
+    for _ in range(3):
+        middle = np.mean([heard(x) for x in takes])
+        takes = [under(x * 10 ** ((middle - heard(x)) / 20), PEAK) for x in takes]
+        up = 10 ** ((db - np.mean([loudness(x, 0.1) for x in takes])) / 20)
+        takes = [under(x * up, PEAK) for x in takes]
+    return takes
+
+
+def shape(entry, path, near=None):
     kind = entry["kind"]
+    if near:  # the middle version of another sound
+        x = far_off(shape(near, path), entry["metres"])
+        x = trim(x, -40.0, -46.0)
+        return level(fade(x[:int(near.get("longest", 9.0) * RATE * 1.4)], 0.001, min(0.3 * len(x) / RATE, 0.2)), entry["db"], 0.1)
     x = decode(path, 2 if entry.get("stereo") else 1)
     if kind == "loop":
+        if "top" in entry:
+            x = band(x, 25, entry["top"], 1)
         x = make_loop(x, entry.get("crossfade", 0.5))
         return level(x, entry["db"], 0.4)
     if kind == "music":
-        return level(fade(trim(x, -50.0), 0.02, entry.get("fade", 1.5)), entry["db"], 0.4)
+        return level(fade(trim(x, entry.get("head", -50.0)), 0.02, entry.get("fade", 1.5)), entry["db"], 0.4)
     if kind == "voice":
         x = fade(trim(x, -38.0, -45.0), 0.01, 0.05)
         x = {"radio": over_the_radio, "log": small_loudspeaker}.get(entry["who"], lambda v: band(v, 90, 16000, 2))(x)
         return level(fade(x, 0.005, 0.03), entry["db"], 0.4)
     x = trim(x, entry.get("head", -32.0))
+    if "top" in entry:  # far away: nothing much above so many Hz
+        x = band(x, 25, entry["top"], 1)
     longest = entry.get("exact") or entry.get("longest")
     if longest:
         x = x[:int(longest * RATE)]
@@ -166,6 +212,18 @@ def shape(entry, path):
 
 
 def write(x, path):
+    """Ogg Vorbis can lift a peak a little: then once more, from a lower ceiling."""
+    ceiling = PEAK
+    while True:
+        encode(x, path)
+        over = np.abs(decode(path, x.shape[1])).max()
+        if over <= 0.95 or ceiling < 0.5:
+            return
+        ceiling *= 0.93 / over
+        x = under(x, ceiling)
+
+
+def encode(x, path):
     raw = (np.clip(x, -1, 1) * 32767).round().astype("<i2").tobytes()
     subprocess.run(["oggenc", "-Q", "-r", "-B", "16", "-C", str(x.shape[1]), "-R", str(RATE), "-q", "5", "-s", "1", "-o", path, "-"],
                    input=raw, check=True)
@@ -232,15 +290,19 @@ def choose(items, masters):
 
 # --- The catalogue the game reads -------------------------------------------------------------
 
+def taken(items, e):
+    return items[e["of"]].get("takes", []) if "of" in e else e.get("takes", [])
+
+
 def catalogue(data):
     sounds = {}
     for name, e in data["sounds"].items():
-        files = [f"{name}_{i + 1}.ogg" for i in range(len(e.get("takes", [])))]
+        files = [f"{name}_{i + 1}.ogg" for i in range(len(taken(data["sounds"], e)))]
         files = [f for f in files if os.path.exists(os.path.join(OUT, f))]
         if not files:
             continue
         s = {"files": files}
-        for key in ("volume", "nearest", "farthest"):
+        for key in ("volume", "nearest", "farthest", "middle", "far", "reach"):
             if key in e:
                 s[key] = e[key]
         if e["kind"] in ("loop",):
@@ -305,18 +367,25 @@ def main():
     os.makedirs(OUT, exist_ok=True)
 
     def one(job):
-        name, e, i, take = job
-        source = os.path.join(a.masters, name, take + ".mp3")
-        if not os.path.exists(source):
-            return f"{name}: {take}.mp3 is missing"
-        write(shape(e, source), os.path.join(OUT, f"{name}_{i + 1}.ogg"))
-    jobs = [(n, e, i, t) for n, e in items.items() for i, t in enumerate(e.get("takes", []))]
+        name, e = job
+        near = data["sounds"][e["of"]] if "of" in e else None
+        paths = [os.path.join(a.masters, e.get("of", name), t + ".mp3") for t in taken(data["sounds"], e)]
+        missing = [p for p in paths if not os.path.exists(p)]
+        if missing:
+            return 0, missing
+        takes = [shape(e, p, near) for p in paths]
+        if e["kind"] == "shot" and not e.get("uneven"):
+            takes = even(takes, e["db"])
+        for i, x in enumerate(takes):
+            write(x, os.path.join(OUT, f"{name}_{i + 1}.ogg"))
+        return len(takes), []
     with ThreadPoolExecutor(max_workers=4) as pool:
-        missing = [m for m in pool.map(one, jobs) if m]
+        done = list(pool.map(one, items.items()))
+    missing = [m for _, ms in done for m in ms]
     for m in missing:
-        print(m)
+        print(m, "is missing")
     dump(catalogue(data), os.path.join(OUT, "sounds.json"))
-    print(f"{len(jobs) - len(missing)} files")
+    print(f"{sum(n for n, _ in done)} files")
 
 
 if __name__ == "__main__":

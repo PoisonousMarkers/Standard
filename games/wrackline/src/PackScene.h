@@ -1,6 +1,7 @@
 #pragma once
 // The yard's scene with a pack: its page on its key, the use key for what lies about, and what you can't do with
 // your hands full. For the yard with loot (LootScene.h) and for a raid (RaidScene.h), which step the loot.
+#include "PackCues.h"
 #include "PackScreen.h"
 #include "YardScene.h"
 
@@ -14,6 +15,7 @@ public:
 protected:
     void buildPack(Loot& loot); // it must outlive the scene's last frame
     bool keysTaken() const override { return m_screen.visible(); } // G drops a stack there
+    bool handsFull() const override { return m_screen.visible(); }
     void read();      // once a frame: what the pack changes about the devices
     void busyHands(); // before each step: what you can't do with the pack open or a hand on a case
     void openPack(int caseIndex);
@@ -25,6 +27,7 @@ protected:
     Loot* m_loot = nullptr;
     PackScreen m_screen;
     LootHud m_lootHud;
+    PackCues m_cues;
 
     u64 m_readFrame = ~u64(0);
     bool m_use = false, m_useHeld = false, m_useWas = false; // the use key, or X held on the pad

@@ -1,4 +1,5 @@
 #include "Sim.h"
+#include "Props.h"
 #include "GunParts.h"
 #include <algorithm>
 
@@ -259,7 +260,13 @@ void Sim::buildPickups(const Art& art) {
             m_world.add<MeshRenderer>(e, art.cube, m);
             p.pieces.push_back(e);
         };
-        if (art.cube) {
+        if (const Prop* tin = art.props ? art.props->find("pickup_bandage") : nullptr) {
+            for (const PropPart& part : tin->parts) {
+                const Entity e = m_world.create(Transform::fromMatrix(Transform{at, glm::angleAxis(0.5f, math::kUp)}.matrix() * part.rest));
+                m_world.add<MeshRenderer>(e, part.mesh, part.material);
+                p.pieces.push_back(e);
+            }
+        } else if (art.cube) {
             box({0, 0.13f, 0}, {0.42f, 0.26f, 0.28f}, cloth, 0.12f);
             box({0, 0.13f, 0}, {0.12f, 0.27f, 0.29f}, ochre, 0.9f);
             box({0, 0.28f, 0}, {0.16f, 0.03f, 0.05f}, color::hex(0x2b2f33), 0.0f);

@@ -1,12 +1,17 @@
 #include "Soundscape.h"
+#include "Locker.h"
 #include <algorithm>
+#include <cmath>
+#include <utility>
 
 namespace wl {
 
 namespace {
 
 constexpr float kFade = 0.25f;
-constexpr float kPausedAmbience = 0.35f; // share of the ambience left under the pause menu
+constexpr float kPausedAmbience = 0.35f; // share of the ambience left under a page
+constexpr float kRoofEvery = 0.2f;       // seconds between two looks up; two that agree count
+constexpr float kRoofHeight = 10.0f;     // metres over your head: more is a sky
 constexpr float kLowHealth = 0.30f;      // share of full health where the heart starts
 constexpr float kLowBreath = 0.20f;      // share of full stamina where breathing is heard
 
@@ -16,12 +21,13 @@ struct Drive {
     float full, still; // `still`: volume when it stands
 };
 const Drive* driveFor(RobotKind k) {
-    static const Drive drover{"drover_drive", 6.0f, 0.40f}, lark{"lark_fly", 9.0f, 0.85f}, picker{"picker_run", 6.0f, 0.15f}, bulwark{"bulwark_drive", 7.0f, 0.45f};
+    static const Drive drover{"drover_drive", 6.0f, 0.40f}, lark{"lark_fly", 9.0f, 0.85f}, picker{"picker_run", 6.0f, 0.15f}, bulwark{"bulwark_drive", 7.0f, 0.45f}, locker{"locker_drive", 2.5f, 0.45f};
     switch (k) {
     case RobotKind::Drover: return &drover;
     case RobotKind::Lark: return &lark;
     case RobotKind::Picker: return &picker;
     case RobotKind::Bulwark: return &bulwark;
+    case RobotKind::Locker: return &locker;
     default: return nullptr; // targets
     }
 }
@@ -41,7 +47,7 @@ const char* warningFor(RobotKind k) {
 bool Soundscape::load(const std::string& folder, std::string* error) {
     if (!m_bank.load(folder, error)) return false;
     // The yard's own sounds now; the rest waits in the catalogue for the mechanics that want it.
-    m_bank.prepare({"drover_drive", "lark_fly", "picker_run", "bulwark_drive", "drover_louvre_open", "drover_louvre_shut", "bulwark_vent", "shell_fall", "breath_tired",
+    m_bank.prepare({"drover_drive", "lark_fly", "picker_run", "bulwark_drive", "locker_drive", "locker_reload", "drover_louvre_open", "drover_louvre_shut", "bulwark_vent", "shell_fall", "breath_tired",
                     "heart_low", "amb_flats_slack", "amb_wind_gust", "flats_creak", "flats_bird", "radio_open", "radio_close", "radio_lost", "radio_out_1", "radio_out_2",
                     "radio_out_3", "radio_drover", "radio_lark", "radio_bulwark", "radio_hurt", "music_walk_out"});
     return true;
@@ -76,30 +82,38 @@ void Soundscape::machinesSound(Audio& audio, const Sim& sim, float dt) {
         m.seen = true;
         const vec3 at = r->position();
         const bool open = r->louvre() > 0.15f;
-        if (fresh) m.last = at, m.open = open;
+        const bool reloading = r->locker() && r->locker()->stage() == Locker::Stage::Reload; // its pods are empty: go
+        if (fresh) m.last = at, m.open = open, m.reloading = reloading;
         const float now = dt > 0.0f ? std::min(glm::length(at - m.last) / dt, 15.0f) : m.speed;
         m.last = at;
         m.speed += (now - m.speed) * math::saturate(dt / 0.15f); // the simulation steps, the picture does not
         const float share = math::saturate(m.speed / drive->full);
 
-        const SoundSpec* s = m_bank.find(drive->loop);
-        if (s && !audio.playing(m.loop))
-            if (const SoundRef sound = m_bank.first(drive->loop)) {
-                PlayParams p;
-                p.loop = true;
-                p.priority = 140;
-                p.minDistance = s->nearest;
-                p.maxDistance = s->farthest;
-                p.occlusion = true;
-                p.dopplerFactor = 0.5f;
-                p.fadeIn = kFade;
-                p.volume = s->volume * m_volume * drive->still;
-                m.loop = audio.play3D(sound, at, p);
-            }
-        if (s) {
-            audio.setVoicePosition(m.loop, at);
-            audio.setVoiceVolume(m.loop, s->volume * m_volume * math::lerp(drive->still, 1.0f, share));
-            audio.setVoicePitch(m.loop, math::lerp(0.88f, 1.14f, share));
+        auto drives = [&](VoiceId& voice, const SoundSpec& s, float part, float air) {
+            const float volume = s.volume * m_volume * part * math::lerp(drive->still, 1.0f, share);
+            if (!audio.playing(voice))
+                if (const SoundRef sound = m_bank.first(s.name)) {
+                    PlayParams p;
+                    p.loop = true;
+                    p.priority = 140;
+                    p.minDistance = s.nearest;
+                    p.maxDistance = s.farthest;
+                    p.airAbsorption = air;
+                    p.occlusion = true;
+                    p.dopplerFactor = 0.5f;
+                    p.fadeIn = kFade;
+                    p.volume = volume;
+                    voice = audio.play3D(sound, at, p);
+                }
+            audio.setVoicePosition(voice, at);
+            audio.setVoiceVolume(voice, volume);
+            audio.setVoicePitch(voice, math::lerp(0.88f, 1.14f, share));
+        };
+        if (const SoundSpec* s = m_bank.find(drive->loop)) {
+            const SoundSpec* far = m_bank.find(s->far);
+            const Versions v = far ? s->versions(glm::length(at - audio.listenerPosition())) : Versions{};
+            drives(m.loop, *s, v.near, 1.0f);
+            if (far) drives(m.far, *far, v.far, 0.15f);
         }
 
         // The radiator behind the louvre is the weak point: hearing it open is a cue to shoot.
@@ -107,6 +121,8 @@ void Soundscape::machinesSound(Audio& audio, const Sim& sim, float dt) {
             if (r->kind() == RobotKind::Drover) once(audio, open ? "drover_louvre_open" : "drover_louvre_shut", at);
             if (r->kind() == RobotKind::Bulwark && open) once(audio, "bulwark_vent", at);
         }
+        if (reloading && !m.reloading) once(audio, "locker_reload", at);
+        m.reloading = reloading;
         m.open = open;
         m.hostile = r->mood() == Mood::Hostile;
     }
@@ -115,6 +131,7 @@ void Soundscape::machinesSound(Audio& audio, const Sim& sim, float dt) {
             ++it;
         } else {
             audio.stop(it->second.loop, kFade);
+            audio.stop(it->second.far, kFade);
             it = m_machines.erase(it);
         }
     }
@@ -163,6 +180,7 @@ void Soundscape::body(Audio& audio, const Sim& sim, float dt) {
 void Soundscape::flats(Audio& audio, const Sim& sim, float dt) {
     m_nextGust -= dt;
     m_nextDetail -= dt;
+    if (m_indoors) return; // they wait until you are out again
     if (m_nextGust > 0.0f && m_nextDetail > 0.0f) return;
     // Somewhere around you, far enough off that you don't look for it.
     const float a = random(0.0f, math::kTau), d = random(18.0f, 35.0f);
@@ -178,10 +196,9 @@ void Soundscape::flats(Audio& audio, const Sim& sim, float dt) {
 }
 
 void Soundscape::chatter(const Sim& sim) {
-    if (m_started) {
+    if (std::exchange(m_started, false) && m_greets) {
         static const char* const hellos[] = {"radio_out_1", "radio_out_2", "radio_out_3"};
         m_radio.sayOnce(hellos[static_cast<size_t>(random(0.0f, 2.999f))]);
-        m_started = false;
     }
     for (const auto& r : sim.robots()) {
         const char* line = warningFor(r->kind());
@@ -192,7 +209,7 @@ void Soundscape::chatter(const Sim& sim) {
 }
 
 void Soundscape::quiet(Audio& audio) {
-    for (auto& [id, m] : m_machines) audio.stop(m.loop, kFade);
+    for (auto& [id, m] : m_machines) audio.stop(m.loop, kFade), audio.stop(m.far, kFade);
     m_machines.clear();
     for (Own* o : {&m_breath, &m_heart}) {
         audio.stop(o->loop, kFade);
@@ -201,43 +218,130 @@ void Soundscape::quiet(Audio& audio) {
     m_falling.clear();
 }
 
+void Soundscape::quietLoops(Audio& audio) {
+    for (auto& [key, l] : m_loopsNow) audio.stop(l.loop, kFade);
+    m_loopsNow.clear();
+}
+
 void Soundscape::arrive(Audio& audio) {
     quiet(audio);
+    quietLoops(audio);
     m_radio.silence(audio);
     m_started = true;
 }
 
 void Soundscape::stop(Audio& audio) {
     quiet(audio);
+    quietLoops(audio);
     m_radio.silence(audio);
     audio.stopMusic(kFade);
-    audio.stopAmbience(kFade);
+    m_playing.clear();
+    for (auto& [name, bed] : m_beds) audio.stop(bed.loop, kFade);
+    m_beds.clear();
+}
+
+float Soundscape::air(const std::string& name) const {
+    const auto it = m_beds.find(name);
+    return it == m_beds.end() ? 0.0f : it->second.level;
+}
+
+VoiceId Soundscape::loop(const std::string& key) const {
+    const auto it = m_loopsNow.find(key);
+    return it == m_loopsNow.end() ? kNoVoice : it->second.loop;
+}
+
+void Soundscape::airSound(Audio& audio, Place place, float dt) {
+    const float share = place == Place::Paused || place == Place::Over ? kPausedAmbience : 1.0f;
+    m_airShare += math::clamp(share - m_airShare, -2.5f * dt, 2.5f * dt);
+    for (const Air& a : m_air)
+        if (a.level > 0.0f && m_bank.find(a.name)) m_beds.try_emplace(a.name);
+    const float step = dt / std::max(m_airTime, 0.05f);
+    for (auto it = m_beds.begin(); it != m_beds.end();) {
+        const std::string& name = it->first;
+        Own& bed = it->second;
+        const auto wanted = std::find_if(m_air.begin(), m_air.end(), [&](const Air& a) { return name == a.name; });
+        const float target = wanted == m_air.end() ? 0.0f : math::saturate(wanted->level);
+        bed.level += math::clamp(target - bed.level, -step, step);
+        if (bed.level <= 0.0f && target <= 0.0f) {
+            audio.stop(bed.loop, 0.1f);
+            it = m_beds.erase(it);
+            continue;
+        }
+        // Along a sine, so that one going and one coming are together as loud as either.
+        const float volume = m_bank.find(name)->volume * m_volume * m_airShare * std::sin(bed.level * 0.5f * math::kPi);
+        if (!audio.playing(bed.loop))
+            if (const SoundRef sound = m_bank.first(name)) {
+                PlayParams p;
+                p.volume = volume;
+                p.bus = Bus::Ambience;
+                p.loop = true;
+                p.spatial = false;
+                p.priority = 250;
+                p.reverbSend = 0.0f; // the room is in the recording
+                bed.loop = audio.play(sound, p);
+            }
+        audio.setVoiceVolume(bed.loop, volume);
+        ++it;
+    }
+}
+
+void Soundscape::loopsSound(Audio& audio, float dt) {
+    for (const Loop& l : m_loops) {
+        const SoundSpec* s = m_bank.find(l.name);
+        if (!s || l.level <= 0.0f) continue;
+        Own& o = m_loopsNow[l.key];
+        o.level += math::clamp(l.level - o.level, -2.0f * dt, 2.0f * dt);
+        if (!audio.playing(o.loop))
+            if (const SoundRef sound = m_bank.first(l.name)) {
+                PlayParams p;
+                p.volume = s->volume * m_volume * o.level;
+                p.loop = true;
+                p.priority = 150;
+                p.minDistance = s->nearest;
+                p.maxDistance = s->farthest;
+                p.occlusion = true;
+                p.dopplerFactor = 0.0f;
+                o.loop = audio.play3D(sound, l.at, p);
+            }
+        audio.setVoicePosition(o.loop, l.at);
+        audio.setVoiceVolume(o.loop, s->volume * m_volume * o.level);
+    }
+    std::erase_if(m_loopsNow, [&](const auto& now) {
+        if (std::any_of(m_loops.begin(), m_loops.end(), [&](const Loop& l) { return l.key == now.first && l.level > 0.0f; })) return false;
+        audio.stop(now.second.loop, kFade);
+        return true;
+    });
+}
+
+void Soundscape::musicSound(Audio& audio, Place place) {
+    const std::string wanted = m_track ? *m_track : place == Place::Menu && m_menuMusic ? "music_walk_out" : "";
+    const SoundSpec* s = m_bank.find(wanted);
+    const float volume = s ? s->volume * m_volume : 0.0f;
+    if (wanted != m_playing) {
+        const SoundRef next = s ? m_bank.first(wanted) : nullptr;
+        if (next) audio.crossfadeMusic(next, volume, m_musicOut, 3.0f);
+        else audio.stopMusic(m_musicOut);
+        m_playing = wanted;
+    } else if (s && volume != m_theme) {
+        audio.fadeMusicTo(volume, 0.3f);
+    }
+    m_theme = volume;
+}
+
+void Soundscape::roof(const Sim& sim, float dt) {
+    m_roofIn -= dt;
+    if (m_roofIn > 0.0f) return;
+    m_roofIn = kRoofEvery;
+    const bool now = static_cast<bool>(sim.physics().raycast(Ray{sim.motor().feet() + vec3(0.0f, 1.5f, 0.0f), math::kUp}, kRoofHeight, kLayerWorld));
+    if (now == m_roofWas) m_indoors = now; // a beam or the edge of a door is not a room
+    m_roofWas = now;
 }
 
 void Soundscape::update(Audio& audio, const Sim& sim, Place place, float dt) {
-    // The bed under everything, and the theme: on the menu only, because a raid has no music.
-    const SoundSpec* air = m_bank.find("amb_flats_slack");
-    const float bed = air ? air->volume * m_volume * (place == Place::Paused ? kPausedAmbience : 1.0f) : 0.0f;
-    if (air && !audio.ambiencePlaying()) {
-        if (const SoundRef s = m_bank.first("amb_flats_slack")) audio.playAmbience(s, bed, 2.0f);
-    } else if (air && bed != m_bed) {
-        audio.fadeAmbienceTo(bed, 0.3f);
-    }
-    m_bed = bed;
-    const SoundSpec* theme = m_bank.find("music_walk_out");
-    if (theme && place == Place::Menu && m_menuMusic) {
-        const float wanted = theme->volume * m_volume;
-        if (!audio.musicPlaying()) {
-            if (const SoundRef s = m_bank.first("music_walk_out")) audio.playMusic(s, wanted, 3.0f);
-        } else if (wanted != m_theme) {
-            audio.fadeMusicTo(wanted, 0.3f);
-        }
-        m_theme = wanted;
-    } else if (m_place == Place::Menu && place != Place::Menu) {
-        audio.stopMusic(1.5f);
-    }
-
+    airSound(audio, place, dt);
+    musicSound(audio, place);
     if (place == Place::Playing) {
+        roof(sim, dt);
         machinesSound(audio, sim, dt);
         shellsFall(audio, sim);
         body(audio, sim, dt);
@@ -245,9 +349,11 @@ void Soundscape::update(Audio& audio, const Sim& sim, Place place, float dt) {
         chatter(sim);
     } else if (m_place == Place::Playing) {
         quiet(audio); // the machines come back with the game
-        if (place == Place::Menu) m_radio.silence(audio);
     }
-    m_radio.update(audio, m_bank, place == Place::Playing ? dt : 0.0f);
+    if (place == Place::Playing || place == Place::Over) loopsSound(audio, dt);
+    else quietLoops(audio);
+    if (place == Place::Menu && m_place != Place::Menu) m_radio.silence(audio);
+    m_radio.update(audio, m_bank, place == Place::Playing || place == Place::Over ? dt : 0.0f);
     m_place = place;
 }
 

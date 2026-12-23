@@ -68,6 +68,10 @@ public:
     Raid(const RaidRules& rules, Difficulty difficulty, const RaidTide& tide, const RaidMap& map, Carried& carried, int number,
          std::optional<LostPack> pack = {});
 
+    // The town sent a boat ahead (Boathouse 3): it lies at this exit as soon as there is water for it, without a
+    // ring, until the last boat leaves. Before the first step; load() brings it back. False: no boat comes there.
+    bool sendBoat(const std::string& exit);
+
     // One fixed step. Nothing moves while paused or once it has ended.
     void step(const RaidPlayer& player, float dt);
     void setPaused(bool paused) { m_paused = paused; }
@@ -114,6 +118,7 @@ public:
     bool load(const Json& j); // into a raid made with the same rules and map; false, and unchanged, if it does not fit
 
 private:
+    bool sent(size_t exit) const { return m_sent == static_cast<int>(exit); }
     int usable(const vec3& feet) const; // index of the exit within reach, -1: none, -2: the lost pack
     void use(const vec3& feet);
     void refuse(const vec3& at, std::string why) { events.push_back({RaidFx::Refused, at, 0.0f, std::move(why)}); }
@@ -131,6 +136,7 @@ private:
     int m_number;
     std::optional<LostPack> m_pack;
     std::vector<Exit> m_exits;
+    int m_sent = -1; // the exit where a boat waits for you
     double m_seconds = 0.0;
     bool m_paused = false;
     bool m_packTried = false; // some of the lost pack did not fit: what else is in reach goes first

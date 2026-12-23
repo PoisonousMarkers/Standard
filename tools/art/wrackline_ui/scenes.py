@@ -3,6 +3,7 @@
     python scenes.py --out ../../../games/wrackline/assets/ui/scenes [--only flats,ferry] [--quick]
 
     flats   the start page: a Bulwark on the Flats at low tide     ferry   High Staithe, the beached car ferry, behind the town's pages
+    sunk    a pack on the seabed with the sea over it: the page after a raid that went wrong
     figure  the player, cut out, for the storage
     trader_<id>, workshop_<id>: ids of market.json and workshop.json
 
@@ -16,6 +17,7 @@ from items import ITEMS, MODELS, slots
 from kit import *
 
 ENV = pathlib.Path("/mnt/project-files/art/wrackline/environment-kit/v02/assets")
+PLAYER = pathlib.Path("/mnt/project-files/art/wrackline/codex-player/files")
 SCENES = {}
 WOOD, DARKWOOD, RUST, HAZE = 0x8A6B4A, 0x5A4634, 0x7A4B34, (0.70, 0.70, 0.67)
 
@@ -192,6 +194,33 @@ def ferry():
     look((-6, .0, 1.8), (-1, 70, 12.5), 27)
     haze(30, 420, .85)
 
+@scene("sunk", 2560, 1440, 160)
+def sunk():
+    world((.10, .22, .23), (.03, .08, .09), .55)
+    silt(900, .99)
+    # Light that comes down through the water in shafts, on the pack.
+    area((-3.4, 9.0, 9.0), (-1.75, 5.2, 0), 1.3, 1050, (.72, .96, .94)); area((3.0, 12, 11), (1.2, 9, 0), 1.0, 700, (.62, .90, .90))
+    pack = load(PLAYER / "loot_lost_pack.glb")
+    move(pack, (-1.75, 5.2, .02), 28, 2.1, (8, -10))
+    r = random.Random(11)
+    for i in range(170):  # weed and stones
+        x, y = r.uniform(-9, 9), r.uniform(3.6, 16); s = r.uniform(.03, .13)
+        if abs(x + 1.75) < .75 and abs(y - 5.2) < .7: continue
+        box((s * 2, s * 1.5, s), (x, y, s * .25), r.choice((0x35382A, 0x3E3B2C, 0x55534A)), (r.uniform(-20, 20), r.uniform(-20, 20), r.uniform(0, 180)), s * .3)
+    for i in range(34):  # weed in tufts, bent by the stream
+        x, y, tall = r.uniform(-7, 8), r.uniform(6.6, 15), r.uniform(.07, .19)
+        for k in range(r.randint(3, 6)):
+            at, lean, turn, c = Vector((x + r.uniform(-.16, .16), y + r.uniform(-.16, .16), 0)), r.uniform(2, 14), r.uniform(-25, 25), r.choice((0x39432E, 0x2E3A2C, 0x4A4A30))
+            for j in range(8):
+                step = Vector((math.sin(math.radians(lean)), 0, math.cos(math.radians(lean)))) * tall
+                box((.055 - j * .005, .008, tall * 1.12), at + step / 2, c, (0, lean, turn if j == 0 else turn * .5), 0)
+                at += step; lean += r.uniform(4, 11)
+    place("shell_plate", (-.35, 6.1, .02), 60, 1.6, (12, -10)); place("wheel_motor", (-3.3, 6.4, -.05), 10, 1.4, (24, 6))
+    for i, x in enumerate((3.4, 5.4)): cyl(.12, 7, (x, 11 + i * 2, 3), DARKWOOD, turn=(3, 4 - 7 * i, 0))
+    robot("drover", (3.6, 24, 0), 205)
+    look((0, 0, .95), (-.35, 8, .85), 29, (5.6, 4))
+    haze(3.0, 34, .97)
+
 # --- Still lifes: a bench or a shelf seen from close by, in soft daylight from the left ---
 def room(back=DARKWOOD, lamp=1.0, wall=True):
     world((.10, .12, .13), (.22, .23, .23), .7)
@@ -340,7 +369,7 @@ def render(name, out, quick):
         z = raw.with_name(raw.stem + "_z.png"); s.render.filepath = str(z); bpy.ops.render.render(write_still=True)
         far = pixels(z)[:, :, :1]
         k = np.where(far > 0, (1 - np.exp(-3.0 * far)) * most, 0)
-        a = a * (1 - k) + np.array(HAZE if name == "flats" else (.50, .53, .535)) * k
+        a = a * (1 - k) + np.array({"flats": HAZE, "sunk": (.075, .165, .172)}.get(name, (.50, .53, .535))) * k
     from PIL import Image
     im = Image.fromarray((np.clip(a[::-1], 0, 1) * 255 + .5).astype(np.uint8))
     im.save(out / f"{name}.jpg", quality=90, subsampling=0)

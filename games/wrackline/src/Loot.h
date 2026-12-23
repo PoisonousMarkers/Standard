@@ -130,6 +130,8 @@ private:
     void putMod(Case& c, const std::array<float, 4>& shares, Dice& dice) const;
     std::vector<const ItemDef*> labelled(const std::string& label) const;
     void build(Case& c);  // body, look and light
+    bool fromModel(Case& c, const struct Prop& model);
+    void shine(Case& c);  // the light that falls out of its lamp
     void dress(Case& c);  // lamp and lid as they should be now
     void spawn(Item& i, const Transform& where, const vec3& velocity);
     void pickUp(int index);
