@@ -26,7 +26,7 @@ float within(float v, float most) { return most * std::tanh(v / most); }
 } // namespace
 
 float Weight::to(float target, float quick, float damping, float dt) {
-    const int steps = std::max(1, static_cast<int>(std::ceil(dt * 120.0f)));
+    const int steps = std::max(1, static_cast<int>(std::ceil(dt * std::max(120.0f, 2.5f * quick)))); // a stiff one swings up by itself in long steps
     const float h = dt / static_cast<float>(steps);
     for (int i = 0; i < steps; ++i) {
         speed += (quick * quick * (target - at) - 2.0f * damping * quick * speed) * h;
