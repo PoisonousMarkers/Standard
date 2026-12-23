@@ -3,6 +3,7 @@
 #include "SessionLog.h"
 #include <SDL3/SDL_events.h>
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <random>
@@ -443,7 +444,7 @@ void RaidScene::draw(float alpha, float dt) {
             const vec3 ahead = yawForward(s.yaw);
             camera.position = s.position - ahead * 18.0f + vec3(std::sin(m_menuTime * 0.05f) * 12.0f, 17.0f, 0.0f);
             camera.lookAt(s.position + ahead * 90.0f);
-            m_sites->update(camera.position);
+            m_sites->update(camera.position, camera.fovY);
         }
         return;
     }
@@ -461,7 +462,10 @@ void RaidScene::draw(float alpha, float dt) {
         camera.fovY = math::radians(m_siteShot->fov);
         camera.lookAt(m_siteShot->look);
     }
-    if (m_sites) m_sites->update(camera.position);
+    if (m_sites) {
+        m_sites->update(camera.position, camera.fovY);
+        m_loot->show(camera.position, std::tan(0.5f * camera.fovY) / std::tan(math::radians(30.0f)));
+    }
 }
 
 void RaidScene::updateHud(float dt) {
@@ -709,22 +713,25 @@ void RaidScene::showPicture() {
     m_shown.clear();
 }
 
-// Some frames for each, until the picture has stopped changing. In the first of them the eye and the reflections start
-// anew, and light bounces that often: the same picture whatever was shown before it.
+// Some frames for each, until everything stands where it belongs, and the last of them are drawn, also with a hidden
+// window. In the first of those the eye and the reflections start anew.
 void RaidScene::takePictures() {
     namespace fs = std::filesystem;
-    constexpr int kSettle = 14, kBounces = 3;
+    constexpr int kSettle = 14, kDrawn = 2;
     if (m_pictureFrame == kSettle) { // it was taken with the last frame
         const RenderStats& r = app().renderer().stats();
-        SD_INFO("{}: {} draw calls, {} of them for lamp shadows and {} for reflections; {} lights, {}k triangles", m_pictures[m_picture].name, r.drawCalls, r.shadowDraws, r.probeDraws, r.lights, r.triangles / 1000);
+        SD_INFO("{}: {} draw calls, {} of them for the sun's shadows, {} for those of lamps and {} for reflections; {} lights, {}k triangles", m_pictures[m_picture].name, r.drawCalls, r.sunShadowDraws, r.shadowDraws - r.sunShadowDraws, r.probeDraws, r.lights, r.triangles / 1000);
         if (++m_picture == m_pictures.size()) {
             app().quit();
             return;
         }
         showPicture();
     }
-    if (m_pictureFrame < kBounces) app().renderer().resetHistory();
-    if (++m_pictureFrame < kSettle) return;
+    if (m_pictureFrame <= kSettle - kDrawn) app().renderer().resetHistory();
+    if (++m_pictureFrame < kSettle) {
+        if (m_pictureFrame > kSettle - kDrawn) app().renderer().requestCapture({});
+        return;
+    }
     fs::path file = m_how.picturesTo;
     if (m_pictures.size() > 1 || !file.has_filename() || fs::is_directory(file)) {
         std::string name = m_pictures[m_picture].name;

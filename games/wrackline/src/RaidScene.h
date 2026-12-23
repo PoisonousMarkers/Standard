@@ -35,12 +35,16 @@ public:
     Tuning* tuning() override { return nullptr; } // the difficulty is on it, so it is not for changing and saving
 
 public:
-    // For the self-test of the whole game (LoopTest.h).
+    // For the self-tests from outside (LoopTest.h, FlatsTest.h).
     RaidGame& game() { return *m_game; }
     Campaign* campaign() { return m_campaign.get(); }
     bool playing() const { return m_page == Page::Play; }
     bool paused() const { return m_page == Page::Pause; }
     bool reporting() const { return m_page == Page::End; }
+    const std::optional<RaidResult>& result() const { return m_result; }
+    bool starting() const { return m_page == Page::Start; }
+    bool searching() const { return m_screen.visible(); } // the pack is open, or a case
+    bool rideThere(size_t exit) const { return m_props.rideThere(exit); } // a car or boat to be seen
 
 private:
     enum class Page { Start, Play, Pause, Ending, End }; // Ending: a moment to see it before the last page

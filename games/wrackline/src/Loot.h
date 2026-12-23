@@ -57,6 +57,8 @@ public:
     void start(u64 seed, const std::vector<Site>& sites);
 
     void step(const LootInput& in, float dt);
+    // For a large map, once a frame: what is too far to be seen is not drawn. `zoom`: 1 without a sight.
+    void show(const vec3& eye, float zoom);
 
     // --- The world ---
     struct Case {
@@ -70,12 +72,14 @@ public:
         // drawing
         Entity root = kNullEntity, lid = kNullEntity, lamp = kNullEntity, glow = kNullEntity;
         float lift = 0.0f; // 0 shut .. 1 up
+        bool shown = true; // near enough, see show()
         u32 obstacle = 0;
     };
     struct Item {
         Stack stack;
         Entity entity = kNullEntity;
         vec3 from{0.0f}; // where it was let go
+        bool shown = true;
     };
     const std::vector<Case>& cases() const { return m_cases; }
     const std::vector<Item>& ground() const { return m_ground; }

@@ -12,9 +12,14 @@ namespace wl {
 
 class FlatsLand : public RaidLand, public std::enable_shared_from_this<FlatsLand> {
 public:
-    // From the assets; what is missing is left out, with a warning. `keep`: a folder where the machines' ways are kept
-    // from one start to the next, because baking them takes seconds; "": baked every time.
+    // From the assets; what is missing is left out, with a warning. Baking the machines' ways takes seconds, so they
+    // come with the assets, in sites/ways (bakeWays). `keep`: a folder where they are kept from one start to the next
+    // when those are of other files than these; "": baked every time.
     static std::shared_ptr<const FlatsLand> load(const std::string& keep = "");
+    // Bakes the ways of the assets as they are now into `folder`, in place of the old ones, if they are not there
+    // already. False: it did not work. Needs no screen: wrackline --bake-ways.
+    static bool bakeWays(const std::string& folder);
+    bool waysShipped() const; // the ones in the assets are of these files
     // `heights` and `layers`: flats.height and flats.layers.png as they are, or empty.
     FlatsLand(std::vector<SiteFile> sites, const std::vector<u8>& heights, const std::vector<u8>& layers);
 
@@ -45,6 +50,9 @@ public:
 
 private:
     void build(World& world, const Art& art) const;
+    // The files of the ways, one for each of them, in that folder; false if they are not all there and whole.
+    bool readWays(const std::string& folder, const std::vector<std::pair<Navigation*, NavMeshSettings>>& ways) const;
+    std::string wayFile(const NavMeshSettings& s) const;
     bool navigate(World& world, PhysicsWorld& physics, const std::vector<std::pair<Navigation*, NavMeshSettings>>& ways) const;
     void lower();
     u64 fingerprint(const NavMeshSettings& s) const; // of all that the ways depend on

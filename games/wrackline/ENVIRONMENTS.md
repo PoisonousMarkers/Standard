@@ -101,6 +101,36 @@ The real pictures come from the game, many in one run. That is much faster than 
 Parts are named `c<x>_<z>_<material>` by 24 m chunk; those that begin with `n` are small things, hidden beyond 60 m. A site
 stays under about 150 000 triangles, near ones included.
 
+What the game does with a model on the way in (`src/SiteMesh.h`), so that the files can stay as they are:
+
+- Every part would be a draw call in every pass. Parts of the same material and look are joined into pieces of 60 m, 48 m
+  for the small things (`n`) and 100 m for the land between the sites. So a part's place in the name does not matter, its
+  material does: a new material costs a call for each piece it is in.
+- Shadow maps know no materials, so they get one plain mesh of all that casts a shadow for each 24 m (land: 50 m).
+- Props are not joined with one another. Give a big one a coarse `<name>_far.glb` next to it, and it is drawn in its place
+  beyond 150 m, by its name alone. A part of a prop smaller than about 1/80 of its distance is not drawn at all.
+
+### The machines' ways
+
+Finding where machines can walk on the whole map takes about 10 s. The result comes with the game, in
+`assets/sites/ways` (three files, 12 MB): one for each size of machine, called by a sum over all that they depend on
+(`flats.height`, and the `solids`, `ramps`, `turned` and `loot` of every site). After a change of those they are of no use,
+the game says so in its log and bakes its own at the first start, into the player's folder. So before a release, and
+whenever the map has settled, build the game and then
+
+    build/render/bin/wrackline --bake-ways games/wrackline/assets/sites/ways
+
+which needs no screen and takes the old ones away. The tests warn when that has been forgotten.
+
+### Playing it through
+
+    SD_GPU_DRIVER=vulkan xvfb-run -a build/render/bin/wrackline --flats --selftest --hidden --size 480 270 [--screenshot out/]
+
+walks from the causeway to Cable Halls, opens a case, is seen by a machine, saves and goes on, walks to the nearest skip and
+leaves with it; then it uses every other way out in `exits` once, from some steps away. It says where it got stuck. The
+tests (`wrackline_tests -tc="flats:*"`) put somebody down every 2.5 m on every floor of every site, and walk to every site
+and way out.
+
 ## The land between the sites
 
 `tools/env/flats.py` writes `assets/sites/flats.json` like a site (its middle is the map's middle, ground 0) and also:
