@@ -97,30 +97,10 @@ void yardLook(Scene& scene) {
     scene.camera.nearPlane = 0.1f; // keeps close faces apart further off; the camera stays 0.2 m from walls
     scene.camera.farPlane = 400.0f;
     Environment& e = scene.environment;
-    e.sky = e.sun = e.sunShadows = true;
-    e.sunDirection = glm::normalize(vec3(-0.45f, -0.72f, -0.38f));
-    e.sunColor = vec3(1.0f, 0.93f, 0.82f);
-    e.sunIntensity = 2.6f;
-    e.ambient = vec3(0.52f, 0.58f, 0.66f);
-    e.skyHaze = 2.2f;
-    e.fog = true;
-    e.fogColor = vec3(0.62f, 0.66f, 0.70f);
-    e.fogStart = 40.0f;
-    e.fogEnd = 420.0f;
-    e.fogNoise = 0.0f;
-    e.sunVolumetric = 0.2f;
-    e.shadowDistance = 70.0f;
+    applySky(skyLook({}), e);
     // One capture of the yard is enough: following the camera would redraw it as you run.
     e.probeFollowsCamera = false;
     e.probePosition = vec3(-14.0f, 6.0f, 9.0f);
-    PostProcess& p = e.post;
-    p.tonemapper = Tonemapper::AgX;
-    p.exposure = 1.05f;
-    p.bloomIntensity = 0.08f;
-    // Nothing that softens the picture or hides a target.
-    p.vignette = 0.0f;
-    p.filmGrain = 0.0f;
-    p.chromaticAberration = 0.0f;
 }
 
 void yardArt(Renderer& r, Art& art, bool pass02) {
@@ -154,6 +134,7 @@ void YardScene::onEnter() {
     m_effects.build(world(), m_art);
     m_effects.marks().build(world(), r);
     m_weather.build(*this, m_art);
+    m_weather.hold(m_options.weather, m_options.skyAt);
     m_screenFx.build(*this);
     useGraphics();
     if (m_options.gadgets) m_gadgetView.build(world(), physics(), m_art);
@@ -688,6 +669,7 @@ void YardScene::render(Renderer& renderer, float alpha) {
     Scene::render(renderer, alpha);
     drawRobotModels(world(), renderer, alpha);
     m_effects.marks().draw(renderer);
+    m_weather.draw(renderer);
     if (m_options.gadgets) m_gadgetView.drawFog(renderer);
 }
 

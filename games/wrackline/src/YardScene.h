@@ -28,6 +28,8 @@ struct Options {
     std::string mods;   // ids of gun mods to start with, with commas between
     std::string swap;   // with bench: the part to put on at once
     bool panel = false; // F1 opens the slider panel (only said in the menu here)
+    int weather = -1;   // for pictures: a WeatherKind instead of the raid's own,
+    float skyAt = -1.0f; // and the sky as it is at this share of a raid
 };
 extern int g_exitCode; // set by --selftest
 TextureRef gridTexture(Renderer& r); // the yard's floors and walls: a line every metre

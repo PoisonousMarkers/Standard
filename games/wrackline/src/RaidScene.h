@@ -13,6 +13,8 @@ struct RaidOptions {
     bool selftest = false;
     int shot = 0; // a staged moment for screenshots, see stage(); nothing is read or saved
     bool panel = false; // of the yard, for the way back there
+    int weather = -1;   // as in the yard's Options
+    float skyAt = -1.0f;
 };
 
 class RaidScene : public PackScene {

@@ -41,7 +41,7 @@ std::string where(float z) {
 
 // --- Setting up -------------------------------------------------------------------------------
 
-RaidScene::RaidScene(RaidOptions o) : PackScene({.selftest = o.selftest, .shot = o.shot > 0 ? o.shot : -1, .gadgets = true, .panel = o.panel}), m_raidShot(o.shot) {}
+RaidScene::RaidScene(RaidOptions o) : PackScene({.selftest = o.selftest, .shot = o.shot > 0 ? o.shot : -1, .gadgets = true, .panel = o.panel, .weather = o.weather, .skyAt = o.skyAt}), m_raidShot(o.shot) {}
 
 void RaidScene::onEnter() {
     std::string error;
@@ -557,6 +557,14 @@ void RaidScene::stage() {
         stand(on(40, -120), 0.0f, -0.12f);
         break;
     }
+    case 25: // in the first cable hall, looking out of it, with the light of a hall (Weather::setRooms)
+    case 26: // and from outside, looking in
+        setOut(RaidGame::Kit::Own);
+        m_weather.setRooms({{{{-14.0f, -4.3f, -265.0f}, {14.0f, 0.6f, -247.0f}}, 0.85f, 0.4f}});
+        m_game->skipAhead(500.0f);
+        if (m_raidShot == 25) stand(on(-4.0f, -262.5f), math::kPi + 0.15f, 0.02f);
+        else stand(on(-10.0f, -236.0f), -0.2f, -0.03f);
+        break;
     default: // 12: as much on the screen as there can be
         m_profile.pack = old;
         setOut(RaidGame::Kit::Own);
