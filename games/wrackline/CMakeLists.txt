@@ -42,7 +42,7 @@ if(SD_BUILD_TESTS)
   doctest_discover_tests(wrackline_tests TEST_PREFIX "wrackline: " PROPERTIES LABELS unit ADD_LABELS 1)
 
   # Plays many raids in a row and reports how the prices of High Staithe hold up. Run by hand, not a test.
-  add_executable(wrackline_market_sim tools/market_sim.cpp)
+  add_executable(wrackline_market_sim tools/market_sim.cpp tools/market_looks.cpp)
   target_link_libraries(wrackline_market_sim PRIVATE wrackline_game)
   target_compile_definitions(wrackline_market_sim PRIVATE WL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/data")
 endif()

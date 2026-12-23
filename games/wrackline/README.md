@@ -403,9 +403,19 @@ Robot cores come only out of the wreck of their robot: no case holds one, and a 
 mistake. The breaker buys them, two contracts ask for one, and the third level of every workshop and the tier 4 gun
 parts need them. They are violet on every page, and nothing else is.
 
-`wrackline_market_sim` plays many raids with a simple player and prints how often something new comes, how the money
-goes and what is missing. Try numbers with it before you play them: `--seeds N`, `--raids N`,
-`--raider slow|usual|good`, `--data DIR`. It is built with the tests.
+`wrackline_market_sim` plays many raiders through many raids and prints how often something new comes, how the money
+goes, what is missing, and what a raid brings and costs: by phase of the story, by site, by machine. Try numbers with it
+before you play them: `--seeds N`, `--raids N`, `--raider slow|usual|good`, `--nature cautious|greedy`, `--data DIR`.
+Its raids are walked on the real map with the real loot, tide and ways out (`WalkedRaid`). How well somebody walks and
+fights is a guess: duels come from a table, or from `--fights FILE` as `wrackline_fight_sim --bandages 0 --csv FILE` writes
+it, and one number, `Walker::caught`, is set so that 7 raids in 10 of the usual raider end at home. Other questions:
+
+- `--one-raid SEED`, with `--kit free|first|halyard,vest_50,pack`: one raid, line by line.
+- `--map`: what each site holds, its machines, when it floods and how far the ways out are.
+- `--first`: a new player's first raid. `--loops`: what can be bought or built and sold on at a profit.
+- `--ways`: how much longer the ways are than straight lines. `--raids-by pretend`: the old raids that know no map.
+
+It is built with the tests.
 
 ## How it is built
 
@@ -436,7 +446,8 @@ goes and what is missing. Try numbers with it before you play them: `--seeds N`,
   An item without `assets/ui/items/icon_<id>.png` fails a test. Text is Barlow, titles are Jost.
 - `TownData`, `Town`: money, traders, contracts, morale, workshops, drawings and building, without a screen. `Town`
   reaches the storage through `Holdings`. `HomeScreen` shows it and takes other screens as pages, `PretendRaid` is the
-  raid nobody plays, and `HomeScene` runs all of it for `--home`.
+  raid nobody plays, and `HomeScene` runs all of it for `--home`. `WalkedRaid` is such a raid on the real map: a plan with
+  a clock, for the market simulation.
 - `Campaign`, `Forecast`: the whole game without a screen, see [The game](#the-game). `SaveVersion`: each file keeps a version of its own.
 - `YardScene`: devices in, picture and sound out, with `PlayerModel`, `Effects`, `Sounds`, `Soundscape`, `Hud` and `Menu`.
 - `Props`: the small models of `assets/models/props`: loot (`item_<id>`), the supply case, gadgets, bandages. Without one a box
