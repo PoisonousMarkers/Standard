@@ -1,10 +1,10 @@
 #include "RaidGame.h"
 #include <algorithm>
+#include <sstream>
 
 namespace wl {
 
 namespace {
-constexpr const char* kGunItems[kWeaponCount] = {"halyard", "scupper", "bodkin"};
 constexpr const char* kGadgetItems[kGadgetCount] = {"decoy_bell", "fog_pot", "limpet_charge"};
 constexpr const char* kBandage = "bandage";
 constexpr const char* kStim = "stim";
@@ -59,6 +59,26 @@ Json RaidGame::firstHome(const LootData& data) {
                                 {"halyard_magazine_long", 1}, {"halyard_sight_magnified", 1}})
         give(id, n);
     return toJson(t);
+}
+
+Json RaidGame::withGuns(const LootData& data, const Json& home, const std::string& guns) {
+    Things t;
+    std::stringstream list(guns);
+    for (std::string one; std::getline(list, one, ',');) {
+        const size_t colon = one.find(':');
+        const int level = colon == std::string::npos ? 1 : std::clamp(std::atoi(one.c_str() + colon + 1), 1, kMostLevel);
+        const ItemDef* gun = data.find(one.substr(0, colon));
+        if (!gun || gun->kind != ItemKind::Gun) {
+            SD_WARN("--guns: there is no gun '{}'", one);
+            continue;
+        }
+        t.push_back({{Where::Storage, 0}, {.item = gun->id, .count = 1, .level = level}});
+        if (const ItemDef* r = data.ammoFor(gun->id))
+            for (int i = 0; i < 2; ++i) t.push_back({{Where::Storage, 0}, {.item = r->id, .count = r->stack}});
+    }
+    Json all = toJson(t);
+    for (const Json& j : home) all.push_back(j);
+    return all;
 }
 
 Pack RaidGame::freeKit(const LootData& data) {
@@ -145,8 +165,8 @@ void RaidGame::begin(RaidProfile& p, Pack pack, u32 seed) {
     m_raid = std::make_unique<Raid>(m_rules, p.difficulty, *m_tide, m_map, m_carried, p.raids, std::move(lost));
     if (!help.boat.empty() && !m_raid->sendBoat(help.boat)) SD_WARN("no boat can wait at '{}'", help.boat);
     supply();
-    for (int g = kWeaponCount - 1; g >= 0; --g)
-        if (m_sim.guns().has(g)) m_sim.takeGun(g);
+    for (const int key : {1, 0}) // the gun of the first place that has one
+        if (const int g = m_sim.guns().onKey(key); g >= 0) m_sim.takeGun(g);
 }
 
 // --- Stopping and going on --------------------------------------------------------------------
@@ -197,7 +217,7 @@ void RaidGame::undo(RaidProfile& p) {
 
 Stack* RaidGame::gunInKit(int gun) {
     for (int i = Pack::kGuns; i < Pack::kTool; ++i)
-        if (Stack& s = m_loot.pack.kit.slots[static_cast<size_t>(i)]; !s.empty() && s.item == kGunItems[gun]) return &s;
+        if (Stack& s = m_loot.pack.kit.slots[static_cast<size_t>(i)]; !s.empty() && weaponOf(s.item) == gun) return &s;
     return nullptr;
 }
 
@@ -221,9 +241,16 @@ void RaidGame::supply() {
         const Stack* gun = gunInKit(g);
         s.guns.guns[static_cast<size_t>(g)] = gun != nullptr; // one in the bag has to be put in your hands first
         m_sim.setMods(g, gun ? gun->mods : std::vector<std::string>{});
-        const ItemDef* rounds = m_data.ammoFor(kGunItems[g]);
-        s.guns.rounds[static_cast<size_t>(g)] = rounds ? pack.count(rounds->id) : 0;
+        m_sim.setLevel(g, gun ? gun->level : 1);
+        // Guns that fire the same rounds have one supply, at the number of the first of them.
+        const ItemDef* rounds = m_data.ammoFor(weaponItem(g));
+        const int first = rounds ? std::max(weaponOf(rounds->gun), 0) : g;
+        s.guns.shares[static_cast<size_t>(g)] = first;
+        s.guns.rounds[static_cast<size_t>(first)] = rounds ? pack.count(rounds->id) : 0;
     }
+    for (int i = 0; i < 2; ++i) // key 1 is the first place, key 2 the second. Two guns of a kind: the first one's
+        if (const Stack& at = pack.kit.slots[static_cast<size_t>(Pack::kGuns + i)]; !at.empty())
+            if (const int g = weaponOf(at.item); g >= 0 && s.guns.keys[0] != g) s.guns.keys[static_cast<size_t>(i)] = g;
     s.bandages = pack.count(kBandage);
     s.stims = pack.count(kStim);
     if (const Stack* vest = vestOn(&s.vestMost)) s.vest = std::max(s.vestMost - vest->worn, 0.0f);
@@ -236,7 +263,7 @@ void RaidGame::useUp() {
     const Sim::Supplies left = m_sim.supplies();
     Pack& pack = m_loot.pack;
     for (int g = 0; g < kWeaponCount; ++g)
-        if (const int n = m_given.guns.rounds[static_cast<size_t>(g)] - left.guns.rounds[static_cast<size_t>(g)]; n > 0) pack.useUp(m_data.ammoFor(kGunItems[g])->id, n);
+        if (const int n = m_given.guns.rounds[static_cast<size_t>(g)] - left.guns.rounds[static_cast<size_t>(g)]; n > 0) pack.useUp(m_data.ammoFor(weaponItem(g))->id, n);
     if (m_given.bandages > left.bandages) pack.useUp(kBandage, m_given.bandages - left.bandages);
     if (m_given.stims > left.stims) pack.useUp(kStim, m_given.stims - left.stims);
     // The wear is the vest's own: taken off, dropped or saved, it keeps it.

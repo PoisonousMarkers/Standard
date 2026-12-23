@@ -970,7 +970,7 @@ void play(Place& h, u64 seed, int steps, const std::function<void()>& between = 
 
 TEST_CASE("saving: comes back exactly, through text") {
     Place h(shippedTown(), 120, ~u64{0} - 5); // a seed that needs all its bits
-    play(h, 3, 3000);
+    play(h, 3, 6000);
     h.town.raidOver();
     const Json saved = h.town.save();
     CHECK(h.town.raids() > 100);
@@ -1000,11 +1000,11 @@ TEST_CASE("saving: a damaged or missing field is refused and changes nothing") {
         CHECK_FALSE(error.empty());
         CHECK(h.town.save() == before);
     };
-    CHECK(good.size() == 13);
+    CHECK(good.size() == 14);
     for (const auto& [key, value] : good.items()) {
         Json j = good;
         j.erase(key);
-        bad(j, key + " is missing");
+        if (key != "upgrade table") bad(j, key + " is missing"); // older saves have none, see test_upgrades.cpp
         for (const Json& wrong : {Json(), Json("x"), Json::object({{"a", "b"}}), Json::array({1, 2})}) {
             j = good;
             j[key] = wrong;

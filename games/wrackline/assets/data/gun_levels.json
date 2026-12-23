@@ -1,0 +1,47 @@
+// The levels of a gun, I to IV, raised at the upgrade table in High Staithe. They have nothing to do with its parts.
+// The numbers are worked out in this order: weapons.json, every level up to the gun's own, its parts, the limits in gun_mods.json.
+// A PROPOSAL of 23 December 2026: nobody has played or confirmed the tiers, what a level brings or what it costs.
+{
+  "tiers": {"HALYARD": 2, "SCUPPER": 1, "BODKIN": 1, "GAFF": 1, "SPRAT": 2, "FID": 2, "LONGSHORE": 3, "WINDLASS": 3, "DONKEY": 3, "KEELSON": 4, "BOLLARD": 4, "KEDGE": 4},
+  "levels": {
+    "II": {"mul": {"Reload": 0.9, "Reload From Empty": 0.9, "Time To Aim": 0.9, "Swap Time": 0.9}},
+    "III": {"gun bench": 2, "mul": {"Recoil Up": 0.8, "Recoil Sideways": 0.8, "Spread Per Shot": 0.8}},
+    "IV": {"gun bench": 2, "set, by gun": {
+      "HALYARD": {"Full Damage To": 48, "Least Damage From": 92},
+      "SCUPPER": {"Full Damage To": 12, "Least Damage From": 27},
+      "BODKIN": {"Full Damage To": 32, "Least Damage From": 60},
+      "GAFF": {"Full Damage To": 60, "Least Damage From": 115},
+      "SPRAT": {"Hip Spread": 2.0},
+      "FID": {"Damage To Plates": 1.15},
+      "LONGSHORE": {"Time To Aim": 0.28},
+      "WINDLASS": {"Full Damage To": 10, "Least Damage From": 24},
+      "DONKEY": {"Reload": 3.8, "Reload From Empty": 3.8},
+      "KEELSON": {"Full Damage To": 72, "Least Damage From": 140},
+      "BOLLARD": {"Full Damage To": 22, "Least Damage From": 42},
+      "KEDGE": {"Damage To Plates": 0.85}
+    }}
+  },
+  "table": {"parts": {"tools": 2, "shell_plate": 4}, "chits": 40},
+  "cost": {
+    "1": {
+      "II": {"parts": {"bolts": 4, "shell_plate": 2}, "chits": 10},
+      "III": {"parts": {"gun_coil": 1, "shell_plate": 2}, "chits": 10},
+      "IV": {"parts": {"gun_barrels": 1, "gun_coil": 1}, "chits": 20}
+    },
+    "2": {
+      "II": {"parts": {"gun_coil": 1, "shell_plate": 2}, "chits": 25},
+      "III": {"parts": {"gun_coil": 1, "wheel_motor": 1}, "chits": 45},
+      "IV": {"parts": {"gun_barrels": 1, "gun_coil": 2}, "chits": 70}
+    },
+    "3": {
+      "II": {"parts": {"gun_coil": 2}, "chits": 65},
+      "III": {"parts": {"gun_barrels": 1, "gun_coil": 2}, "chits": 95},
+      "IV": {"parts": {"gun_barrels": 2, "gun_coil": 2, "power_cell": 1}, "chits": 140}
+    },
+    "4": {
+      "II": {"parts": {"gun_coil": 2, "ceramic_plate": 1}, "chits": 100},
+      "III": {"parts": {"gun_barrels": 1, "gun_coil": 2, "ceramic_plate": 2}, "chits": 135},
+      "IV": {"parts": {"gun_barrels": 2, "gun_coil": 3, "capacitor_bank": 1}, "chits": 230}
+    }
+  }
+}

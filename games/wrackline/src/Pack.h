@@ -14,10 +14,12 @@ struct Stack {
     std::vector<std::string> mods;
     int rounds = 0;
     float worn = 0.0f; // a vest: how much of its points is used up, for the rest of this raid
+    int level = 1; // and its own level, 1 to 4
 
     bool empty() const { return count <= 0; }
     int found() const { return count - own - free; }
-    bool plain() const { return mods.empty() && rounds == 0 && worn == 0.0f; } // no: it is one of a kind and joins no other
+    bool plain() const { return mods.empty() && rounds == 0 && worn == 0.0f && level <= 1; } // no: it is one of a kind and joins no other
+    bool worked() const { return !mods.empty() || level > 1; } // a gun with parts or raised: never sold or used up as if it were any gun
     Stack split(int n);         // takes n off: the free ones first, then found, then your own
     void join(const Stack& s);
     friend bool operator==(const Stack&, const Stack&) = default;
@@ -78,7 +80,7 @@ std::string whyNot(const LootData& data, const Store& from, int slot, const Stor
 // Only what belongs together; where and how long it takes is up to whoever asks (the bench, or 4 s in the field).
 // The part in `from` goes on the gun in `guns`; the one it had in that place takes its slot.
 bool fitPart(const LootData& data, Store& from, int slot, Store& guns, int gun, std::string* why = nullptr);
-// All parts and the rounds come off, as stacks.
+// All parts and the rounds come off, as stacks. Its level stays.
 std::vector<Stack> stripGun(const LootData& data, Stack& gun);
 
 // --- Sorting ----------------------------------------------------------------------------------

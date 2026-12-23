@@ -8,6 +8,7 @@
 #include "RaidHud.h"
 #include "StorageScreen.h"
 #include "TownSounds.h"
+#include "UpgradeScreen.h"
 #include "YardScene.h"
 
 namespace wl {
@@ -69,6 +70,7 @@ private:
     bool m_unsaved = false;     // the last try failed
     RaidPages m_out;
     StorageScreen m_storage;
+    UpgradeScreen m_upgrades;
     HomeScreen m_screen;
     TownSounds m_rooms;
     UiNode *m_report = nullptr, *m_reportThings = nullptr;

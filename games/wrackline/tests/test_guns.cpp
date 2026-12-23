@@ -89,7 +89,7 @@ TEST_CASE("kill times match the design table") {
     for (const Row& row : rows) {
         CAPTURE(row.name);
         const Kill want[] = {row.halyard, row.scupper, row.bodkin};
-        for (int w = 0; w < kWeaponCount; ++w) {
+        for (int w = 0; w < kYardGuns; ++w) { // the design has no such table for the others
             CAPTURE(weaponName(w));
             const Kill got = kill(t, w, row.body, row.part);
             INFO("took ", got.shots, " shots, ", got.seconds, " s");

@@ -56,6 +56,7 @@ void Town::start(u64 seed) {
     m_levels.clear();
     m_learned.clear();
     m_built.clear();
+    m_table = false;
     news.clear();
     for (const Workshop& w : m_data.workshops) m_levels[w.id] = w.start;
     restock();
@@ -308,6 +309,46 @@ float Town::number(const std::string& name, float otherwise) const {
     return v;
 }
 
+// --- The upgrade table -------------------------------------------------------------------------
+
+Can Town::canBuyTable() const {
+    const GunLevels& l = m_data.gunLevels;
+    if (!l.ready()) return {"There is no upgrade table"};
+    if (m_table) return {"You have the upgrade table"};
+    return affords(l.table.parts, l.table.money, 1);
+}
+
+Can Town::buyTable() {
+    if (const Can can = canBuyTable(); !can) return can;
+    spend(m_data.gunLevels.table.parts, m_data.gunLevels.table.money, 1);
+    m_table = true;
+    news.push_back({TownNews::Type::Upgrade, "The upgrade table is yours: a gun can be raised to level II"});
+    return {};
+}
+
+Can Town::canRaise(const Stack& gun) const {
+    const GunLevels& l = m_data.gunLevels;
+    const int id = weaponOf(gun.item);
+    if (gun.empty() || id < 0 || !l.ready()) return {"This can't be raised"};
+    if (gun.free > 0) return {"The free kit's gun can't be raised"};
+    if (gun.level >= kMostLevel) return {"This is the highest level"};
+    if (!m_table) return {"Needs the upgrade table"};
+    if (const int bench = l.step(gun.level + 1).bench; bench > 0)
+        if (const Can can = met({{{kGunBench, bench}}, 0, 0}); !can) return can;
+    const GunLevels::Cost& c = l.cost(id, gun.level + 1);
+    return affords(c.parts, c.money, 1);
+}
+
+Can Town::raise(Stack& gun) {
+    if (const Can can = canRaise(gun); !can) return can;
+    const GunLevels::Cost& c = m_data.gunLevels.cost(weaponOf(gun.item), gun.level + 1);
+    const ItemDef* d = m_items.find(gun.item);
+    ++gun.level; // before paying: that moves things about in the storage
+    news.push_back({TownNews::Type::Upgrade, (d ? d->name : gun.item) + " is now level " + levelName(gun.level)});
+    spend(c.parts, c.money, 1);
+    return {};
+}
+
 // --- Drawings and building ---------------------------------------------------------------------
 
 std::vector<const Recipe*> Town::teaches(const std::string& drawing) const {
@@ -371,7 +412,7 @@ Can Town::build(const std::string& recipe, int times) {
 Json Town::save() const {
     return {{"version", 1}, {"seed", m_seed}, {"raids", m_raids}, {"money", m_money}, {"morale", m_morale},
             {"contracts done", m_contractsDone}, {"stock", m_stock}, {"sold", m_sold}, {"contracts", m_contracts},
-            {"done", m_done}, {"levels", m_levels}, {"learned", m_learned}, {"built", m_built}};
+            {"done", m_done}, {"levels", m_levels}, {"learned", m_learned}, {"built", m_built}, {"upgrade table", m_table}};
 }
 
 bool Town::load(const Json& j, std::string* error) {
@@ -405,6 +446,7 @@ bool Town::load(const Json& j, std::string* error) {
         j.at("levels").get_to(t.m_levels);
         j.at("learned").get_to(t.m_learned);
         j.at("built").get_to(t.m_built);
+        t.m_table = j.value("upgrade table", false); // saves from before it have none
         t.fit();
         m_seed = t.m_seed;
         m_raids = t.m_raids;
@@ -418,6 +460,7 @@ bool Town::load(const Json& j, std::string* error) {
         m_levels = std::move(t.m_levels);
         m_learned = std::move(t.m_learned);
         m_built = std::move(t.m_built);
+        m_table = t.m_table;
         news.clear();
         return true;
     } catch (const std::exception& e) {

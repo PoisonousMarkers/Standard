@@ -1,7 +1,6 @@
 #include "Hud.h"
 #include "Fittings.h"
 #include <algorithm>
-#include <cctype>
 
 namespace wl {
 
@@ -331,9 +330,8 @@ struct Hud::Impl::Canvas : UiNode {
         const vec2 at(size.x - kMargin - block.x, y + 10.0f - block.y);
         const bool low = s.ammo * 4 <= s.magazine;
         pane(at, block);
-        std::string name = weaponName(s.weapon), item = name;
-        for (char& ch : item) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-        image(pictureOf(item), at + vec2(10.0f, 4.0f), {116.0f, 84.0f});
+        const std::string name = weaponName(s.weapon) + (s.level > 1 ? std::string(" ") + levelName(s.level) : std::string());
+        image(pictureOf(weaponItem(s.weapon)), at + vec2(10.0f, 4.0f), {116.0f, 84.0f});
         const std::string all = " / " + std::to_string(s.reserve >= 0 ? s.reserve : s.magazine);
         const float w = measure(all, 24.0f).x;
         text(all, {right, y - 51.0f}, 24.0f, kSoft, Right);

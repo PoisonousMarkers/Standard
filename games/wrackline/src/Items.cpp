@@ -55,6 +55,13 @@ const ItemDef* LootData::find(const std::string& id) const {
     return nullptr;
 }
 
+const ItemDef* LootData::saved(const std::string& id) const {
+    if (const ItemDef* d = find(id)) return d;
+    for (const ItemDef& d : items)
+        if (std::find(d.was.begin(), d.was.end(), id) != d.was.end()) return &d;
+    return nullptr;
+}
+
 float LootData::kg(const std::string& id) const {
     const ItemDef* d = find(id);
     return d ? d->kg : 0.0f;
@@ -62,7 +69,7 @@ float LootData::kg(const std::string& id) const {
 
 const ItemDef* LootData::ammoFor(const std::string& gun) const {
     for (const ItemDef& d : items)
-        if (d.kind == ItemKind::Ammo && d.gun == gun) return &d;
+        if (d.kind == ItemKind::Ammo && std::find(d.guns.begin(), d.guns.end(), gun) != d.guns.end()) return &d;
     return nullptr;
 }
 
@@ -83,6 +90,11 @@ bool LootData::parseItems(const std::string& text, std::string* error) {
             d.inCases = i.value("cases", false);
             d.bulky = i.value("bulky", false);
             d.gun = i.value("gun", std::string());
+            if (d.kind == ItemKind::Ammo) { // "gun" for one, "guns" for several
+                d.guns = i.value("guns", d.gun.empty() ? std::vector<std::string>() : std::vector<std::string>{d.gun});
+                d.gun = d.guns.empty() ? std::string() : d.guns.front();
+            }
+            d.was = i.value("was", std::vector<std::string>());
             d.part = i.value("part", std::string());
             d.tier = i.value("tier", 0);
             d.family = i.value("family", std::string());
@@ -107,8 +119,18 @@ bool LootData::parseItems(const std::string& text, std::string* error) {
             read.push_back(std::move(d));
         }
         if (read.empty()) wrong("there are no items");
-        for (const ItemDef& d : read)
-            if (!d.gun.empty() && std::none_of(read.begin(), read.end(), [&](const ItemDef& g) { return g.id == d.gun && g.kind == ItemKind::Gun; })) wrong(d.id + " is for \"" + d.gun + "\", which is not a gun");
+        std::vector<std::string> fed, old;
+        for (const ItemDef& d : read) {
+            for (const std::string& gun : d.kind == ItemKind::Ammo ? d.guns : std::vector<std::string>{d.gun})
+                if ((!gun.empty() || d.kind == ItemKind::Ammo) && std::none_of(read.begin(), read.end(), [&](const ItemDef& g) { return g.id == gun && g.kind == ItemKind::Gun; }))
+                    wrong(d.id + " is for \"" + gun + "\", which is not a gun");
+            for (const std::string& gun : d.guns) // a gun fires one kind only, or its rounds could not be counted
+                if (std::find(fed.begin(), fed.end(), gun) != fed.end()) wrong("the " + gun + " has two kinds of rounds");
+                else fed.push_back(gun);
+            for (const std::string& id : d.was)
+                if (std::find(old.begin(), old.end(), id) != old.end() || std::any_of(read.begin(), read.end(), [&](const ItemDef& o) { return o.id == id; })) wrong(d.id + " was \"" + id + "\", which is something else");
+                else old.push_back(id);
+        }
         checkMachines(read, machines);
         items = std::move(read);
     });

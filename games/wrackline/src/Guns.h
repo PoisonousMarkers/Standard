@@ -33,18 +33,31 @@ public:
     // With a loadout the numbers are those of the guns with their mods, else the standard ones.
     explicit GunRack(const Tuning& t, const GunLoadout* fitted = nullptr) : m_t(&t), m_fitted(fitted) { refill(); }
     void refill();
-    // From now on you have only these guns, and only so many rounds for each, those in it included. A shot takes one.
-    // Without this every gun is there and there is always another magazine.
+    // From now on you have only these guns, and only so many rounds, those in the guns included. A shot takes one.
+    // Without this the guns of the test yard are there and there is always another magazine.
     struct Carried {
         std::array<bool, kWeaponCount> guns{};
+        // Guns that fire the same rounds have one supply between them: it is at the number of the gun `shares` names.
         std::array<int, kWeaponCount> rounds{};
+        std::array<int, kWeaponCount> shares = itself();
+        // The gun on key 1 and on key 2; -1: none. When both are -1 the guns are on the keys in their own order.
+        std::array<int, 2> keys{-1, -1};
+
+        int& supply(int gun) { return rounds[static_cast<size_t>(shares[static_cast<size_t>(gun)])]; }
+        int supply(int gun) const { return rounds[static_cast<size_t>(shares[static_cast<size_t>(gun)])]; }
+        static constexpr std::array<int, kWeaponCount> itself() {
+            std::array<int, kWeaponCount> s{};
+            for (int g = 0; g < kWeaponCount; ++g) s[static_cast<size_t>(g)] = g;
+            return s;
+        }
         friend bool operator==(const Carried&, const Carried&) = default;
     };
     void carry(const Carried& c);
     const Carried* carried() const { return m_carried ? &*m_carried : nullptr; }
-    bool has(int w) const { return !m_carried || m_carried->guns[static_cast<size_t>(w)]; }
+    bool has(int w) const { return w >= 0 && w < kWeaponCount && (m_carried ? m_carried->guns[static_cast<size_t>(w)] : w < kYardGuns); }
+    int onKey(int key) const; // the gun that key 1 (0), 2 (1) and so on takes out; -1: none
     bool bare() const { return !has(m_current); } // no gun in the hands
-    int reserve(int w) const { return m_carried ? std::max(m_carried->rounds[static_cast<size_t>(w)] - ammo(w), 0) : -1; } // -1: endless
+    int reserve(int w) const { return m_carried ? std::max(free(w) - ammo(w), 0) : -1; } // rounds in no gun; -1: endless
     void take(int w); // in the hands at once
     void setAmmo(int w, int rounds) { m_guns[static_cast<size_t>(w)] = {std::clamp(rounds, 0, most(w))}; } // for a saved raid
 
@@ -77,7 +90,9 @@ private:
         bool dry = false; // shot empty: nothing in the chamber either
         float reloadDone = 0.0f; // seconds of the reload already done, kept when it is interrupted
     };
-    int most(int w) const { return m_carried ? std::min(weapon(w).magazine, m_carried->rounds[static_cast<size_t>(w)]) : weapon(w).magazine; } // rounds it could have in it
+    int free(int w) const; // rounds that are not in another gun you have
+    int most(int w) const { return m_carried ? std::min(weapon(w).magazine, free(w)) : weapon(w).magazine; } // rounds it could have in it
+    std::array<int, kWeaponCount> order() const; // the guns you have, as their keys go, then -1
     Gun& gun() { return m_guns[static_cast<size_t>(m_current)]; }
     float reloadTime() const;
     float beat(float ahead = 0.0f) const; // how far the reload is on its beats, 0..1

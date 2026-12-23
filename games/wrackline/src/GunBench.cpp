@@ -205,7 +205,7 @@ struct GunBench::Impl {
         UiNode& head = panel->add<UiNode>();
         head.row().setGap(12.0f).setAlign(UiAlign::Center);
         for (int g = 0; g < kWeaponCount; ++g) {
-            if (actions.has && !actions.has(g, "")) continue;
+            if (actions.has ? !actions.has(g, "") : g >= kYardGuns) continue;
             UiButton& tab = button(head, weaponName(g), 24.0f);
             tab.setPadding(UiEdges(26.0f, 10.0f));
             if (g == gun) ceramicLook(tab.style);
@@ -225,6 +225,7 @@ struct GunBench::Impl {
         if (!swap.on || swap.gun != gun) view->gun = pictures.gun(*loadout, gun);
 
         if (c.mods.empty()) label(*panel, "There are no gun parts: gun_mods.json is missing or has a mistake.", 20.0f, kSoft);
+        else if (slots().empty()) label(*panel, "There are no parts for this gun yet.", 20.0f, kSoft);
         UiNode& tabs = panel->add<UiNode>();
         tabs.row().setGap(12.0f).setJustify(UiJustify::Center);
         for (const GunSlot s : slots()) {
@@ -263,7 +264,7 @@ struct GunBench::Impl {
         std::string text = message;
         char field[64];
         std::snprintf(field, sizeof(field), "Takes %g seconds. Stand still.", static_cast<double>(c.fieldTime));
-        if (text.empty()) text = !allowed(slot) ? "This part needs a gun bench" : parts.empty() && actions.has ? std::string("No other ") + slotName(slot) + " in your pack" : slot == GunSlot::Magazine ? "The rounds in the gun go back to your pack" : !atBench ? field : " ";
+        if (text.empty()) text = slots().empty() ? " " : !allowed(slot) ? "This part needs a gun bench" : parts.empty() && actions.has ? std::string("No other ") + slotName(slot) + " in your pack" : slot == GunSlot::Magazine ? "The rounds in the gun go back to your pack" : !atBench ? field : " ";
         line = &label(foot, text, 20.0f, message.empty() ? kSoft : refused ? kCost : kCream, !message.empty());
         share = &foot.add<Bar>();
         share->setWidth(px(420.0f)).setHeight(px(12.0f));
@@ -280,7 +281,7 @@ struct GunBench::Impl {
         const PartSwap s = partSwap(swap.live ? swap.t : 0.10f + 0.80f * swap.t);
         view->gun = swap.body;
         view->part = s.fresh ? swap.after : swap.before;
-        view->over = swap.slot == GunSlot::Stock || swap.slot == GunSlot::Sight || (swap.slot == GunSlot::Magazine && swap.gun == kScupper);
+        view->over = swap.slot == GunSlot::Stock || swap.slot == GunSlot::Sight || (swap.slot == GunSlot::Magazine && gunLike(swap.gun) == kScupper);
         view->moved = pictures.moved(swap.gun, swap.slot, s.out + 0.5f * s.away);
         view->seen = 1.0f - s.away;
     }

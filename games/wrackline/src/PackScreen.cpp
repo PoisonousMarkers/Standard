@@ -259,7 +259,7 @@ struct PackScreen::Impl {
         Stack s = held.count > 0 ? loot->at(held.from, index) : at ? loot->at(at->slot, index) : Stack{};
         if (held.count > 0) s = s.split(held.count);
         const ItemDef* d = s.empty() ? nullptr : data.find(s.item);
-        if (d) plate.show(s.item, d->name, aboutItem(data, s), whatItDoes(data, s));
+        if (d) plate.show(s.item, fullName(data, s), aboutItem(data, s), whatItDoes(data, s));
         plate.box->opacity = d ? 1.0f : 0.0f; // it keeps its place, so nothing jumps
         setText(*messageLine, messageLeft > 0.0f ? message : "");
 

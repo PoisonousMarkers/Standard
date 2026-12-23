@@ -46,9 +46,11 @@ void FitScene::onEnter() {
         m_loadout.setCatalog(std::move(catalog));
         for (size_t at = 0; at < m_mods.size();) {
             const size_t end = std::min(m_mods.find(',', at), m_mods.size());
-            const GunMod* mod = m_loadout.catalog().find(m_mods.substr(at, end - at));
+            const std::string id = m_mods.substr(at, end - at);
+            const GunMod* mod = m_loadout.catalog().find(id);
             if (mod) m_loadout.fit(mod->gun, mod->slot, mod->id);
-            else SD_WARN("--mods: there is no gun mod '{}'", m_mods.substr(at, end - at));
+            else if (weaponOf(id) >= 0) m_gun = weaponOf(id); // this gun in the hands, whatever the pose has
+            else SD_WARN("--mods: there is no gun mod '{}'", id);
             at = end + 1;
         }
         m_player.build(world(), m_art);
@@ -136,12 +138,13 @@ void FitScene::pose() {
 }
 
 void FitScene::player(float dt) {
-    const int gun = (m_pose - 26) % kWeaponCount;
+    const int gun = m_gun >= 0 ? m_gun : (m_pose - 26) % kYardGuns;
     PlayerPose p;
+    p.has[static_cast<size_t>(gun)] = true;
     p.weapon = p.nextWeapon = gun;
     p.gun = gunLine(p.feet, 0.0f, 0.0f, 0.0f, 1.0f, gun);
     if (m_pose >= 41) {
-        p.weapon = p.nextWeapon = 0;
+        p.weapon = p.nextWeapon = std::max(m_gun, 0);
         const float t = static_cast<float>(m_steps) / 60.0f, once = t - std::floor(t);
         const vec3 ahead = math::kForward;
         const auto go = [&](MoveState state, float speed) { p.state = state, p.velocity = ahead * speed; };
@@ -165,7 +168,7 @@ void FitScene::player(float dt) {
             if (const GunMod* mod = m_loadout.catalog().find(m_swap)) p.weapon = p.nextWeapon = mod->gun, p.changing = mod->slot, p.change = std::min(t / 4.0f, 1.0f);
             break;
         default: // over to the left shoulder in half a second, from 20 on
-            p.weapon = p.nextWeapon = (m_pose - 56) % kWeaponCount;
+            p.weapon = p.nextWeapon = m_gun >= 0 ? m_gun : (m_pose - 56) % kYardGuns;
             p.side = std::cos(math::kPi * math::saturate((t - 20.0f / 60.0f) / 0.5f)), p.aim = 1.0f, p.sinceShot = 0.0f;
             break;
         }

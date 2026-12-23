@@ -28,12 +28,12 @@ TEST_CASE("kill times: the table method gives the design's table") {
     const auto targets = killTargets(t.robots);
     REQUIRE(targets.size() == kKillTargetCount);
     struct Kill { int shots; float seconds; };
-    const Kill want[kKillTargetCount][kWeaponCount] = { // the same as in test_guns.cpp
+    const Kill want[kKillTargetCount][kYardGuns] = { // the same as in test_guns.cpp
         {{23, 2.6f}, {4, 2.7f}, {21, 5.3f}}, {{6, 0.6f}, {2, 0.9f}, {5, 0.8f}}, {{3, 0.2f}, {1, 0.0f}, {3, 0.4f}},
         {{4, 0.4f}, {1, 0.0f}, {3, 0.4f}}, {{58, 11.88f}, {11, 10.53f}, {55, 16.13f}}, {{16, 1.8f}, {4, 2.7f}, {14, 3.9f}},
     };
     for (size_t i = 0; i < targets.size(); ++i)
-        for (int g = 0; g < kWeaponCount; ++g) {
+        for (int g = 0; g < kYardGuns; ++g) {
             CAPTURE(targets[i].name);
             CAPTURE(weaponName(g));
             const KillTime k = tableKill(t, g, standard(t, g), targets[i]);
@@ -104,7 +104,7 @@ TEST_CASE("kill times: every way to fit the guns") {
         CHECK(builds[0].numbers.weapon == t.weapons[static_cast<size_t>(g)]);
         all += builds.size();
     }
-    CHECK(all == 10 * 5 * 7 + 7 * 5 * 7 + 7 * 5);
+    CHECK(all == 10 * 5 * 7 + 7 * 5 * 7 + 7 * 5 + (kWeaponCount - kYardGuns)); // the others have no parts: one way each
 }
 
 TEST_CASE("kill times: which gun is plainly better") {

@@ -18,6 +18,7 @@ public:
     std::function<void()> changed; // something moved: a good time to save
     std::function<bool()> left;    // whether the window has just lost the focus, as for PackScreen
 
+    void useLevels(const GunLevels& levels); // after build: for the numbers of raised guns; must outlive the screen
     UiNode& corner(); // free space under the pouch, for the buttons of whoever shows this screen
 
     void open();

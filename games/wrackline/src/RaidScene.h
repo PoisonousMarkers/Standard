@@ -15,6 +15,7 @@ struct RaidOptions {
     bool selftest = false;
     int shot = 0; // a staged moment for screenshots, see stage(); nothing is read or saved
     bool panel = false; // of the yard, for the way back there
+    std::string guns = {}; // to try them: what RaidGame::withGuns puts with your things
     std::shared_ptr<Campaign> game = nullptr; // the real game: straight into the raid it is in or goes out to, and home after it
 };
 
@@ -72,6 +73,7 @@ private:
     void selftestStep() override;       // --selftest
 
     int m_raidShot;
+    std::string m_guns;
     LootData m_data;
     RaidRules m_rules;
     std::unique_ptr<RaidGame> m_game;

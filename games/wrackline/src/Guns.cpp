@@ -8,7 +8,9 @@ constexpr float kRemembersReload = 0.8f; // seconds: a roll or a change of guns,
 }
 
 void GunRack::refill() {
-    for (int i = 0; i < kWeaponCount; ++i) m_guns[static_cast<size_t>(i)] = {most(i)};
+    m_guns = {};
+    for (const int g : order()) // with rounds for only one of two, the first gets them
+        if (g >= 0) m_guns[static_cast<size_t>(g)] = {most(g)};
     m_reloading = false;
     m_wantsReload = 0.0f;
     m_bloom = 0.0f;
@@ -18,6 +20,42 @@ void GunRack::refill() {
 void GunRack::carry(const Carried& c) {
     m_carried = c;
     for (int& n : m_carried->rounds) n = std::max(n, 0);
+    // Rounds that are gone from the pack can't be in a gun either. The one in the hands keeps its own the longest.
+    const auto fit = [&](int g) {
+        if (Gun& gun = m_guns[static_cast<size_t>(g)]; has(g)) gun.ammo = std::min(gun.ammo, std::max(free(g), 0));
+    };
+    for (int g = 0; g < kWeaponCount; ++g)
+        if (g != m_current) fit(g);
+    fit(m_current);
+}
+
+int GunRack::free(int w) const {
+    int n = m_carried->supply(w);
+    for (int g = 0; g < kWeaponCount; ++g)
+        if (g != w && has(g) && m_carried->shares[static_cast<size_t>(g)] == m_carried->shares[static_cast<size_t>(w)]) n -= ammo(g);
+    return std::max(n, 0);
+}
+
+std::array<int, kWeaponCount> GunRack::order() const {
+    std::array<int, kWeaponCount> out;
+    out.fill(-1);
+    size_t n = 0;
+    const auto add = [&](int g) {
+        if (has(g) && std::find(out.begin(), out.end(), g) == out.end()) out[n++] = g;
+    };
+    if (m_carried)
+        for (const int g : m_carried->keys) add(g);
+    for (int g = 0; g < kWeaponCount; ++g) add(g);
+    return out;
+}
+
+int GunRack::onKey(int key) const {
+    if (key < 0 || key >= kWeaponCount) return -1;
+    if (m_carried && (m_carried->keys[0] >= 0 || m_carried->keys[1] >= 0)) {
+        const int g = static_cast<size_t>(key) < m_carried->keys.size() ? m_carried->keys[static_cast<size_t>(key)] : -1;
+        return has(g) ? g : -1;
+    }
+    return order()[static_cast<size_t>(key)];
 }
 
 void GunRack::take(int w) {
@@ -110,14 +148,15 @@ GunEvents GunRack::step(const PlayerInput& in, const Stance& stance, float dt) {
 
     // --- Swapping ---
     int wanted = in.selectWeapon;
-    if (wanted < 0 && in.cycleWeapon != 0)
-        for (int i = 0; i < kWeaponCount && (wanted < 0 || !has(wanted)); ++i)
-            wanted = ((wanted >= 0 ? wanted : m_swap > 0.0f ? m_next : m_current) + (in.cycleWeapon > 0 ? 1 : kWeaponCount - 1)) % kWeaponCount;
-    if (wanted >= 0 && wanted < kWeaponCount && !has(wanted)) wanted = -1;
-    if (wanted < 0 && !has(m_swap > 0.0f ? m_next : m_current)) // put away or left behind: another one
-        for (int i = kWeaponCount - 1; i >= 0; --i)
-            if (has(i)) wanted = i;
-    if (wanted >= 0 && wanted < kWeaponCount && wanted != (m_swap > 0.0f ? m_next : m_current)) {
+    if (wanted < 0 && in.cycleWeapon != 0) {
+        const auto guns = order();
+        const int n = static_cast<int>(std::find(guns.begin(), guns.end(), -1) - guns.begin());
+        const auto at = std::find(guns.begin(), guns.begin() + n, m_swap > 0.0f ? m_next : m_current) - guns.begin();
+        if (n > 0) wanted = guns[static_cast<size_t>((static_cast<int>(at) + (in.cycleWeapon > 0 ? 1 : n - 1)) % n)];
+    }
+    if (!has(wanted)) wanted = -1;
+    if (wanted < 0 && !has(m_swap > 0.0f ? m_next : m_current)) wanted = order()[0]; // put away or left behind: another one
+    if (wanted >= 0 && wanted != (m_swap > 0.0f ? m_next : m_current)) {
         stopReload();
         m_next = wanted;
         m_swap = std::max(weapon(wanted).swapTime, 0.01f);
@@ -158,7 +197,7 @@ GunEvents GunRack::step(const PlayerInput& in, const Stance& stance, float dt) {
         if (g.ammo > 0 && !g.magazineOut && (!m_reloading || w.shellByShell)) {
             stopReload();
             --g.ammo;
-            if (m_carried) --m_carried->rounds[static_cast<size_t>(m_current)];
+            if (m_carried) --m_carried->supply(m_current);
             g.dry = g.ammo == 0;
             m_cooldown = std::max(w.stepsBetweenShots, 1);
             m_fireBuffer = 0.0f;

@@ -2,7 +2,7 @@
 // A reload as it is seen and heard: when each thing happens, and what the gun, the hand and the magazine
 // do about it. GunRack takes its sounds from the same beats PlayerModel takes its picture from, so the
 // two can't drift apart. How long a reload takes and when it counts is not in here: that is GunRack's.
-#include "Tuning.h"
+#include "GunKinds.h"
 
 namespace wl {
 
@@ -25,7 +25,7 @@ struct ReloadBeats {
 // `dry`: the gun was shot empty, so there is nothing in the chamber either.
 const ReloadBeats& reloadBeats(int weapon, bool dry);
 // Its bolt or slide stays back after the last shot.
-inline bool staysOpen(int weapon) { return weapon != kHalyard; }
+inline bool staysOpen(int weapon) { return gunLike(weapon) != kHalyard; }
 
 // What the reload is doing right now, for drawing it.
 struct ReloadView {

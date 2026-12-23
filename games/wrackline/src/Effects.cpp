@@ -1,4 +1,5 @@
 #include "Effects.h"
+#include "GunKinds.h"
 #include <algorithm>
 
 namespace wl {
@@ -282,9 +283,10 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
     const vec3 at = e.position;
     switch (e.type) {
     case Fx::MuzzleFlash: { // normal: the way the gun points
-        const float size = e.value == kScupper ? 0.19f : e.value == kBodkin ? 0.085f : 0.12f;
-        b.flash(muzzle, n, size, e.value == kScupper ? 22.0f : e.value == kBodkin ? 7.0f : 12.0f, kFlash, 0.045f);
-        b.puff(kGunSmoke, muzzle + n * 0.05f, n, e.value == kScupper ? 14 : 4);
+        const int gun = gunLike(e.value);
+        const float size = gun == kScupper ? 0.19f : gun == kBodkin ? 0.085f : 0.12f;
+        b.flash(muzzle, n, size, gun == kScupper ? 22.0f : gun == kBodkin ? 7.0f : 12.0f, kFlash, 0.045f);
+        b.puff(kGunSmoke, muzzle + n * 0.05f, n, gun == kScupper ? 14 : 4);
         break;
     }
     case Fx::RobotMuzzle:
@@ -432,7 +434,7 @@ void Effects::drawBullets(const std::vector<Bullet>& bullets, float alpha, const
         Transform& t = b.world->get<Transform>(e);
         t.position = (a + z) * 0.5f;
         t.rotation = forwardTo(d / length);
-        const float wide = bullet.robot ? 0.045f : bullet.weapon == kScupper ? 0.014f : 0.020f;
+        const float wide = bullet.robot ? 0.045f : gunLike(bullet.weapon) == kScupper ? 0.014f : 0.020f;
         t.scale = bullet.pulse ? vec3(0.36f, 0.05f, length) : vec3(wide, wide, length);
         if (auto* mr = b.world->tryGet<MeshRenderer>(e)) {
             mr->visible = true;

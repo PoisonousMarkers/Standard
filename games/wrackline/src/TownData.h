@@ -1,16 +1,11 @@
 #pragma once
 // High Staithe's side of the loot: what things are worth, who trades in them, what the town asks for,
-// what the workshops cost and what can be built. All of it is in assets/data/market.json and workshop.json.
+// what the workshops cost and what can be built. All of it is in assets/data/market.json,
+// workshop.json and gun_levels.json.
+#include "GunLevels.h"
 #include "Items.h"
 
 namespace wl {
-
-struct Amount {
-    std::string item;
-    int count = 1;
-    friend bool operator==(const Amount&, const Amount&) = default;
-};
-using Bill = std::vector<Amount>; // no item twice
 
 // What has to be true before something is offered.
 struct Needs {
@@ -86,6 +81,8 @@ struct Recipe {
     bool something = false; // building the first one counts as something new, as a gun does
 };
 
+inline constexpr const char* kGunBench = "gun_bench"; // the workshop the levels of guns ask for
+
 struct TownData {
     MarketRules rules;
     std::map<std::string, int> worth; // of one; what is not in here is not traded
@@ -94,6 +91,7 @@ struct TownData {
     std::vector<MoraleStep> morale; // rising, the first at 0
     std::vector<Workshop> workshops;
     std::vector<Recipe> recipes;
+    GunLevels gunLevels; // what the upgrade table does; not ready(): there is none
 
     int worthOf(const std::string& item) const;
     const Trader* trader(const std::string& id) const;
@@ -105,6 +103,8 @@ struct TownData {
     // Both files at once, because they name each other's things, and `items` has to know every item in
     // them. On a mistake everything stays as it was and `error` says what is wrong.
     bool parse(const std::string& market, const std::string& workshop, const LootData& items, std::string* error = nullptr);
+    // gun_levels.json, after the other two: it names items and levels of the Gun bench.
+    bool parseLevels(const std::string& text, const LootData& items, std::string* error = nullptr);
     bool load(const LootData& items, std::string* error = nullptr); // from the assets
 };
 

@@ -120,7 +120,7 @@ TEST_CASE("gun mods: fourteen parts in three tiers and three of a kind, in the s
                 CHECK(n >= 1);
                 CHECK(n <= 3); // cards on the page
             }
-    for (int g = 0; g < kWeaponCount; ++g) CHECK(std::count_if(c.mods.begin(), c.mods.end(), [&](const GunMod& m) { return m.gun == g && m.tier == kSpecialTier; }) == 1);
+    for (int g = 0; g < kYardGuns; ++g) CHECK(std::count_if(c.mods.begin(), c.mods.end(), [&](const GunMod& m) { return m.gun == g && m.tier == kSpecialTier; }) == 1);
 }
 
 TEST_CASE("gun mods: tier 1 costs nothing, tier 2 does all of it, tier 3 for less, and no tier hits harder") {

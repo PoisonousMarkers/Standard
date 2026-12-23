@@ -43,7 +43,7 @@ void Home::fit() {
 int Home::count(const std::string& item) const {
     int n = 0;
     for (const Stack& s : storage.slots)
-        if (s.item == item && s.mods.empty()) n += s.count;
+        if (s.item == item && !s.worked()) n += s.count;
     return n;
 }
 
@@ -85,7 +85,7 @@ bool Home::take(const std::string& item, int n) {
     while (n > 0) {
         Stack* least = nullptr;
         for (Stack& s : storage.slots)
-            if (s.item == item && s.mods.empty() && (!least || s.count < least->count)) least = &s;
+            if (s.item == item && !s.worked() && (!least || s.count < least->count)) least = &s;
         Stack out = least->split(n);
         n -= out.count;
         for (Stack& r : stripGun(m_data, out)) rounds.push_back(std::move(r)); // its rounds stay yours
@@ -233,10 +233,11 @@ int Home::sameAgain() {
         const ItemDef* d = m_data.find(t.stack.item);
         if (!d) continue;
         if (d->kind == ItemKind::Gun && mine > 0) {
-            // The very same one if it is there, else one like it.
+            // The very same one if it is there, else one like it: its level first, it cost the most.
             Stack* best = nullptr;
+            const auto like = [&](const Stack& s) { return (s.level == t.stack.level ? 2 : 0) + (s.mods == t.stack.mods ? 1 : 0); };
             for (Stack& s : storage.slots)
-                if (s.item == t.stack.item && (!best || (s.mods == t.stack.mods && best->mods != t.stack.mods))) best = &s;
+                if (s.item == t.stack.item && (!best || like(s) > like(*best))) best = &s;
             if (best) got = best->split(1);
         } else {
             for (Stack& s : storage.slots)

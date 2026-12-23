@@ -1,6 +1,7 @@
 #include "Yard.h"
 #include "GunArt.h"
 #include "Props.h"
+#include <filesystem>
 
 namespace wl {
 
@@ -60,7 +61,9 @@ void Art::loadModels(Renderer& r, bool pass02) {
     locker = r.loadModel(at + "locker.glb");
     gantry = r.loadModel(at + "gantry.glb");
     player = r.loadModel(at + "wracker.glb");
-    guns = {r.loadModel(at + "halyard.glb"), r.loadModel(at + "scupper.glb"), r.loadModel(at + "bodkin.glb")};
+    // The first three have to be there. Any other gun gets its own model as soon as there is a file of its name.
+    for (int g = 0; g < kWeaponCount; ++g)
+        if (const std::string file = at + weaponItem(g) + ".glb"; g < kYardGuns || std::filesystem::exists(assets::path(file))) guns[static_cast<size_t>(g)] = r.loadModel(file);
     gunArt = loadGunArt(r, guns);
     props = std::make_shared<Props>();
     props->load(r);

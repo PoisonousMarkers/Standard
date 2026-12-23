@@ -1,4 +1,5 @@
 #include "ItemUi.h"
+#include "GunLevels.h"
 #include "Fittings.h"
 #include <Standard.h>
 #include <algorithm>
@@ -249,7 +250,13 @@ vec4 kindColour(ItemKind k) {
 std::string nameOf(const LootData& data, const Stack& s, int count) {
     const ItemDef* d = data.find(s.item);
     const int n = count > 0 ? count : s.count;
+    if (n <= 1) return fullName(data, s);
     return (d ? d->name : s.item) + (n > 1 ? " x" + std::to_string(n) : "");
+}
+
+std::string fullName(const LootData& data, const Stack& s) {
+    const ItemDef* d = data.find(s.item);
+    return (d ? d->name : s.item) + (s.level > 1 ? std::string(" ") + levelName(s.level) : "");
 }
 
 std::string aboutItem(const LootData& data, const Stack& s) {
@@ -270,13 +277,17 @@ std::string whatItDoes(const LootData& data, const Stack& s) {
     if (s.worn > 0.0f) t += ", " + number("%.0f", std::ceil(d->points - s.worn)) + " left";
     if (d->kind == ItemKind::Pack) t = std::to_string(d->slots) + " slots, up to " + number("%.0f kg", d->most);
     if (d->kind == ItemKind::Ammo)
-        if (const ItemDef* gun = data.find(d->gun)) t = "For the " + gun->name;
+        for (size_t i = 0; i < d->guns.size(); ++i) { // "For Bodkin, Sprat and Fid"
+            const std::string name = data.find(d->guns[i]) ? data.find(d->guns[i])->name : d->guns[i];
+            t += (i == 0 ? "For " : i + 1 == d->guns.size() ? " and " : ", ") + name.substr(0, name.find(' '));
+        }
     if (d->kind == ItemKind::Gun) {
         for (const std::string& m : s.mods) {
             const ItemDef* part = data.find(m);
             t += (t.empty() ? "With " : ", ") + (part ? part->name.substr(0, part->name.find(',')) : m);
         }
         if (t.empty()) t = "Standard parts";
+        if (s.level > 1) t = std::string("Level ") + levelName(s.level) + ". " + t;
         if (s.rounds > 0) t += ", " + std::to_string(s.rounds) + " rounds in it";
     }
     if (!t.empty()) t += ".";
@@ -405,7 +416,8 @@ void SlotBox::show(const LootData& data, const Stack& s, int out, const std::str
     Stack shown = s;
     if (left > 0) shown.count = left;
     std::string count = some && (left > 1 || (out > 0 && left > 0)) ? "x" + std::to_string(left) : "";
-    if (some && !s.mods.empty()) count = "+" + std::to_string(s.mods.size()); // parts; their names are in the text beside
+    if (some && s.level > 1) count = levelName(s.level);
+    if (some && !s.mods.empty()) count = (s.level > 1 ? count + " +" : "+") + std::to_string(s.mods.size()); // parts; their names are in the text beside
     const bool free = some && s.free == s.count;
     if (free && count.empty()) count = "Free";
     // The picture says which gun a part is for; the plate beside has the whole name.

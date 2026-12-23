@@ -20,6 +20,8 @@ inline TownFiles shippedTown() {
     REQUIRE_MESSAGE(loot, error);
     const bool town = f.data.parse(dataText("market.json"), dataText("workshop.json"), f.items, &error);
     REQUIRE_MESSAGE(town, error);
+    const bool levels = f.data.parseLevels(dataText("gun_levels.json"), f.items, &error);
+    REQUIRE_MESSAGE(levels, error);
     return f;
 }
 

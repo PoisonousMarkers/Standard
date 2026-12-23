@@ -116,7 +116,7 @@ TEST_CASE("the new reload follows the same clock and counts the same rounds as t
                     in.fireHeld = i > 60 && i % 700 < 260;
                     in.firePressed = in.fireHeld && rng() % 9 == 0;
                     in.reloadPressed = i % 700 == 300;
-                    if (breakOff > 0 && i % 700 == 300 + breakOff) in.selectWeapon = (gun + 1) % kWeaponCount;
+                    if (breakOff > 0 && i % 700 == 300 + breakOff) in.selectWeapon = (gun + 1) % kYardGuns;
                     if (breakOff > 0 && i % 700 == 390 + breakOff) in.selectWeapon = gun;
                     const GunEvents ea = a.step(in, kStill, kStep), eb = b.step(in, kStill, kStep);
                     REQUIRE(a.ammo() == b.ammo());

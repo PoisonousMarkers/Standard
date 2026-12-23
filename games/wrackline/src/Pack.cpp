@@ -1,4 +1,5 @@
 #include "Pack.h"
+#include "GunLevels.h"
 #include "SaveFields.h"
 #include <algorithm>
 #include <cmath>
@@ -57,6 +58,7 @@ Json toJson(const Stack& s) {
     if (!s.mods.empty()) j["mods"] = s.mods;
     if (s.rounds > 0) j["rounds"] = s.rounds;
     if (s.worn > 0.0f) j["worn"] = s.worn;
+    if (s.level > 1) j["level"] = s.level;
     return j;
 }
 
@@ -78,14 +80,16 @@ Stack stackFrom(const Json& j, const LootData& data, int& lost) {
     s.rounds = wholeNumber(j.value("rounds", Json(0)), 0, 9999, "a gun has an odd number of rounds");
     const Json worn = j.value("worn", Json(0));
     if (!readNumber(worn, s.worn) || s.worn < 0.0f) throw std::runtime_error("a vest is worn by an odd amount");
-    if (!s.plain() && s.count != 1) throw std::runtime_error("a gun with parts and a worn vest are one of a kind");
-    const ItemDef* d = data.find(s.item);
+    s.level = wholeNumber(j.value("level", Json(1)), 1, kMostLevel, "a gun has a level there is not");
+    if (!s.plain() && s.count != 1) throw std::runtime_error("a gun with parts or a level and a worn vest are one of a kind");
+    const ItemDef* d = data.saved(s.item);
     if (!d) {
         ++lost;
         return {};
     }
+    s.item = d->id; // its name today
     s.worn = std::min(s.worn, d->points); // the file may have changed since
-    if ((!s.mods.empty() || s.rounds > 0) && d->kind != ItemKind::Gun) throw std::runtime_error(s.item + " is no gun, but has parts or rounds");
+    if ((!s.mods.empty() || s.rounds > 0 || s.level > 1) && d->kind != ItemKind::Gun) throw std::runtime_error(s.item + " is no gun, but has parts, rounds or a level");
     std::vector<std::string> places;
     std::erase_if(s.mods, [&](const std::string& m) {
         const ItemDef* part = data.find(m);
@@ -358,7 +362,8 @@ void tidy(const LootData& data, Store& s, Order order) {
     // Onto the first of the same that has room, as `add` does. Weight stays the same, so only a slot's own limits count.
     for (size_t i = 0; i < s.slots.size(); ++i)
         for (size_t k = 0; k < i && !s.slots[i].empty(); ++k)
-            if (!s.slots[k].empty() && s.slots[k].item == s.slots[i].item) move(data, s, static_cast<int>(i), s, static_cast<int>(k), s.slots[i].count);
+            // Only what can lie in one stack: a gun with parts or a level would change places instead.
+            if (s.slots[k].item == s.slots[i].item && s.slots[k].plain() && s.slots[i].plain()) move(data, s, static_cast<int>(i), s, static_cast<int>(k), s.slots[i].count);
     std::vector<Stack> sorted;
     for (const int i : listed(data, s, Shelf::All, order)) sorted.push_back(std::exchange(s.slots[static_cast<size_t>(i)], {}));
     for (Stack& left : s.slots) // of items that no longer exist: kept, at the end

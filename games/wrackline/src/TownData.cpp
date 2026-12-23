@@ -260,7 +260,29 @@ bool TownData::parse(const std::string& market, const std::string& workshop, con
         if (error) *error = std::string("data/") + file + ": " + e.what();
         return false;
     }
+    read.gunLevels = std::move(gunLevels); // from a file of its own
     *this = std::move(read);
+    return true;
+}
+
+bool TownData::parseLevels(const std::string& text, const LootData& items, std::string* error) {
+    GunLevels read;
+    if (!parseGunLevels(read, text, error)) return false;
+    const auto no = [&](const std::string& what) {
+        if (error) *error = "data/gun_levels.json: " + what;
+        return false;
+    };
+    std::vector<const GunLevels::Cost*> costs{&read.table};
+    for (const auto& tier : read.costs)
+        for (const GunLevels::Cost& c : tier) costs.push_back(&c);
+    for (const GunLevels::Cost* c : costs)
+        for (const Amount& a : c->parts)
+            if (const ItemDef* d = items.find(a.item); !d) return no("it names \"" + a.item + "\", which is not an item");
+            else if (d->kind == ItemKind::Gun) return no("it asks for a gun: \"" + a.item + "\""); // it could be the one to be raised
+    const Workshop* bench = this->workshop(kGunBench);
+    for (const GunLevels::Step& s : read.steps)
+        if (s.bench > 0 && (!bench || s.bench > static_cast<int>(bench->levels.size()))) return no("it needs a level of the Gun bench that does not exist");
+    gunLevels = std::move(read);
     return true;
 }
 
@@ -270,7 +292,12 @@ bool TownData::load(const LootData& items, std::string* error) {
         if (error) *error = "data/market.json or data/workshop.json is missing";
         return false;
     }
-    return parse(*m, *w, items, error);
+    const auto l = assets::readText("data/gun_levels.json");
+    if (!l) {
+        if (error) *error = "data/gun_levels.json is missing";
+        return false;
+    }
+    return parse(*m, *w, items, error) && parseLevels(*l, items, error);
 }
 
 } // namespace wl

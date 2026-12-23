@@ -121,7 +121,30 @@ after the slots are taken as they are, without those boxes. The models there now
 `tools/gun_parts.py` (needs Blender's `bpy`), which also checks the pieces; `--pictures <folder>` takes pictures.
 
 Every `set` comes first, then every `mul`, then every `add`, then the limits. `wrackline_mod_table <data folder>`
-prints kill times for every mod and combination. Weight and the eye position are worked out, but nothing uses them yet.
+prints kill times for every gun, level, mod and combination. Weight and the eye position are worked out, but nothing uses them yet.
+
+## Twelve guns, and their levels
+
+**A proposal of 23 December 2026 that nobody has confirmed or played**: the line-up, every number, and what the levels
+bring and cost. The test yard keeps its three guns. In a raid you have the two you carry: key 1 is the first gun place,
+key 2 the second. `wrackline --raid --guns gaff,donkey:3` puts a Gaff and a level III Donkey with your things.
+
+| Tier | Guns | Built at |
+|---|---|---|
+| 1 | Bodkin, Scupper, Gaff | Gun bench 1 |
+| 2 | Halyard, Sprat, Fid | Gun bench 2 |
+| 3 | Longshore, Windlass, Donkey | Gun bench 3 |
+| 4 | Keelson, Bollard, Kedge | Gun bench 3 |
+
+- **Rounds** are shared: an ammunition item in `items.json` names all its `guns`. Two guns with the same rounds take them
+  from one supply. `was` names items that are gone; older saves get the new ones for them.
+- **Levels** I to IV belong to one single gun and are in `gun_levels.json`. Order: the gun's numbers in `weapons.json`,
+  every level up to its own, its parts, the limits in `gun_mods.json`. They are raised at the upgrade table, the last
+  page of `--home`, which is bought first. A raised gun can't be sold or used up, and the free kit's can't be raised.
+- **Models**: only the first three guns have one. The others borrow the nearest, made longer (`GunKinds.h`), with its
+  sounds and reload. Put `assets/models/stage-03/<item id>.glb` there and it is used; it needs the bones `grip`, `support`,
+  `muzzle`, `magazine` and `slide` or `bolt`, as the first three have. For a sound of its own add `MuzzleFlash:<number>`
+  to `sounds.json`; the number is the gun's place in `WeaponId`. The nine have no gun parts.
 
 ## Changing the numbers while you play
 
@@ -211,7 +234,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--storage` | what you own at home and what you take along, see below |
 | `--storage-shot N` | a staged moment of that for screenshots, 1 to 3 |
 | `--home` | High Staithe between raids, the test town, see below |
-| `--home-shot N` | a staged moment of that for screenshots, 1 to 13; 12 and 13 are the go-out page of the game |
+| `--home-shot N` | a staged moment of that for screenshots, 1 to 15; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot`, `--storage` or `--home`: that part's own run) |
 
 ## Loot, the pack and supply cases (`--loot`)
@@ -323,7 +346,8 @@ and two in three come home. Then the traders restock and new contracts come up.
 | Only in the test town: start over; some of everything and 500 chits | F8; F9 | |
 
 It is saved after every change; the test town in `home-test.save` in the player's folder. Prices, stock and contracts are in
-`assets/data/market.json`, workshops and recipes in `assets/data/workshop.json`; both apply while the game runs, and
+`assets/data/market.json`, workshops and recipes in `assets/data/workshop.json`, the levels of guns in
+`assets/data/gun_levels.json`; all apply while the game runs, and
 a mistake in one leaves the old numbers in place and says where it is.
 
 `wrackline_market_sim` plays many raids with a simple player and prints how often something new comes, how the money
@@ -336,6 +360,8 @@ goes and what is missing. Try numbers with it before you play them: `--seeds N`,
 - `PlayerMotor`: the body, on the engine's `CharacterController`. `Guns`: ammunition, rhythm, spread, recoil,
   and what a hit does to plates, weak points and parts. `Camera`: the shoulder camera and the gun's line.
 - `Footwork`: where the drawn feet stand and step. `PlayerModel` poses the rest of the body over them.
+- `GunLevels`: the levels of guns. `GunKinds.h`: whose model, sounds and reload a gun without its own takes. `UpgradeScreen`
+  is the page of the upgrade table; its rules are in `Town`.
 - `GunMods`: the parts, what they change and which are fitted. `SimMods`: fitting them. `GunBench` is the screen,
   `GunParts` the plain shapes, `KillTimes` the balance table.
 - `Reload`: when each thing in a reload happens and what the gun, the hand and the magazine do then. `Guns` takes its

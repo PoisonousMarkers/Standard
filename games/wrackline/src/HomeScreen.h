@@ -24,8 +24,9 @@ public:
         std::function<void(UiNode& parent)> build;
         std::function<void(bool shown)> show;
         std::function<void(Input&, float)> update;
+        bool last = false; // after the pages of this screen
     };
-    void addPage(Page page); // before build; these come first among the tabs
+    void addPage(Page page); // before build; these come first among the tabs, unless they are to be last
 
     // `town` must outlive the screen.
     void build(Scene& scene, Town& town, Actions actions);

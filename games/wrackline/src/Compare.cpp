@@ -1,4 +1,5 @@
 #include "Compare.h"
+#include "GunMods.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -6,9 +7,6 @@
 namespace wl {
 
 namespace {
-int weaponOf(const std::string& gun) {
-    return gun == "halyard" ? kHalyard : gun == "scupper" ? kScupper : gun == "bodkin" ? kBodkin : -1;
-}
 std::string say(const char* format, double v) {
     char b[48];
     std::snprintf(b, sizeof(b), format, v);
@@ -16,14 +14,20 @@ std::string say(const char* format, double v) {
 }
 } // namespace
 
-std::vector<Fact> facts(const LootData& data, const Tuning& tuning, const Stack& s) {
+std::vector<Fact> facts(const LootData& data, const Tuning& tuning, const Stack& s, const GunLevels* levels) {
     std::vector<Fact> out;
     const ItemDef* d = data.find(s.item);
     if (!d || s.empty()) return out;
     const auto add = [&](const char* name, const char* format, float v, int better) { out.push_back({name, say(format, v), v, better}); };
     if (d->kind == ItemKind::Gun) {
         if (const int id = weaponOf(d->id); id >= 0) {
-            const WeaponTuning& w = tuning.weapons[static_cast<size_t>(id)];
+            WeaponTuning w = tuning.weapons[static_cast<size_t>(id)];
+            if (levels && levels->ready() && s.level > 1) {
+                GunLoadout raised(tuning);
+                raised.setLevels(*levels);
+                raised.setLevel(id, s.level);
+                w = raised.weapon(id);
+            }
             const float shot = w.damage * static_cast<float>(w.pellets), rate = 60.0f / static_cast<float>(std::max(w.stepsBetweenShots, 1));
             out.push_back({"Damage", w.pellets > 1 ? say("%.0f x ", w.pellets) + say("%.0f", w.damage) : say("%.0f", shot), shot, 1});
             add("Shots a second", "%.1f", rate, 1);

@@ -1,7 +1,7 @@
 #pragma once
 // Swappable gun parts: what each one changes (assets/data/gun_mods.json), which ones are on the
 // guns, the numbers that come out, and the rules for fitting them. No screen and no world.
-#include "Tuning.h"
+#include "GunLevels.h"
 #include <optional>
 #include <span>
 
@@ -20,6 +20,9 @@ struct GunNumbers {
     float weight = 0.0f;     // kg
     friend bool operator==(const GunNumbers&, const GunNumbers&) = default;
 };
+
+// The lowest and highest a number of GunNumbers may be; none: there is no such number.
+std::optional<vec2> numberRange(const std::string& stat);
 
 struct GunMod {
     enum class Op { Set, Multiply, Add };
@@ -79,24 +82,29 @@ struct SheetChange {
 };
 std::vector<SheetChange> compare(const GunNumbers& from, const GunNumbers& to);
 
-// Which parts are on the three guns. An empty slot has the standard part.
+// Which parts are on the guns, and their levels. An empty slot has the standard part.
 class GunLoadout {
 public:
     explicit GunLoadout(const Tuning& t) : m_t(&t) {}
     // Fitted parts are looked up again by their id; one that is gone comes off.
     void setCatalog(GunModCatalog catalog);
     const GunModCatalog& catalog() const { return m_catalog; }
+    void setLevels(GunLevels levels);
+    const GunLevels& levels() const { return m_levels; }
+
+    int level(int gun) const { return m_level[static_cast<size_t>(gun)]; }
+    void setLevel(int gun, int level); // 1 to kMostLevel
 
     const GunMod* fitted(int gun, GunSlot slot) const; // null: the standard part
     bool fits(int gun, GunSlot slot, std::string_view id) const; // "" is the standard part
     bool fit(int gun, GunSlot slot, std::string_view id);        // no questions of where and how long; false: doesn't fit
     std::vector<std::string> ids() const;                        // of all fitted parts, to save them
 
-    // The gun as it is. Follows weapons.json while the game runs; without mods it is that very entry.
+    // The gun as it is. Follows weapons.json while the game runs; at level I without mods it is that very entry.
     const WeaponTuning& weapon(int gun) const;
     GunNumbers numbers(int gun) const;
     GunNumbers with(int gun, GunSlot slot, const GunMod* mod) const; // the same gun with another part in one slot
-    GunNumbers standard(int gun) const;
+    GunNumbers standard(int gun) const; // at level I with its own parts
     float muzzleAhead(int gun) const; // metres past the standard muzzle
     vec3 eye(int gun) const;          // in the gun's space
 
@@ -107,6 +115,12 @@ private:
 
     const Tuning* m_t;
     GunModCatalog m_catalog;
+    GunLevels m_levels;
+    std::array<int, kWeaponCount> m_level = [] {
+        std::array<int, kWeaponCount> all{};
+        all.fill(1);
+        return all;
+    }();
     std::array<Slots, kWeaponCount> m_fitted;
     struct Cache { GunNumbers from, to; bool valid = false; };
     mutable std::array<Cache, kWeaponCount> m_cache;

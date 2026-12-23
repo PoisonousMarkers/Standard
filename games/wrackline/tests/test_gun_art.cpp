@@ -1,6 +1,9 @@
 // The guns taken apart: every slot gets its piece, every mod has a model that fits there, and the
 // way a part comes off and the next one goes on.
 #include "GunArt.h"
+#include "GunKinds.h"
+#include "GunParts.h"
+#include "Skeletons.h"
 #include <algorithm>
 #include <doctest/doctest.h>
 #include <fstream>
@@ -60,7 +63,7 @@ Cut cut(int gun, const GunPlaces& p) {
 TEST_CASE("gun art: every slot of the three guns gets a standard part, and no triangle is lost") {
     const GunPlaces p = places();
     const GunModCatalog c = mods();
-    for (int g = 0; g < kWeaponCount; ++g) {
+    for (int g = 0; g < kYardGuns; ++g) {
         CAPTURE(g);
         const Cut gun = cut(g, p);
         CHECK(gun.of.size() == gun.mesh.indices.size() / 3);
@@ -82,8 +85,8 @@ TEST_CASE("gun art: every slot of the three guns gets a standard part, and no tr
 TEST_CASE("gun art: every mod has a model, and it fits where the numbers say") {
     const GunPlaces p = places();
     const GunModCatalog c = mods();
-    std::array<Cut, kWeaponCount> guns;
-    for (int g = 0; g < kWeaponCount; ++g) guns[static_cast<size_t>(g)] = cut(g, p);
+    std::array<Cut, kYardGuns> guns; // the ones with a model; the others borrow theirs
+    for (int g = 0; g < kYardGuns; ++g) guns[static_cast<size_t>(g)] = cut(g, p);
     for (const GunMod& mod : c.mods) {
         CAPTURE(mod.id);
         const auto model = gltf::parseFile(kAssets + "models/gun-parts/" + mod.id + ".glb");
@@ -139,6 +142,59 @@ TEST_CASE("gun art: a part comes off, is changed out of sight, and the next one 
         was = s;
     }
     CHECK(gone);
+}
+
+TEST_CASE("gun art: a gun is drawn in the hands and nowhere else, one that borrows a model too") {
+    // Every gun its own colour, one piece each. No meshes: only what is put where counts.
+    const auto colour = [](int gun) { return 0.05f * static_cast<float>(gun + 1); };
+    Art art;
+    art.player = bonesOf(modelFile("wracker"), "wracker");
+    art.guns = {bonesOf(modelFile("halyard"), "halyard"), bonesOf(modelFile("scupper"), "scupper"), bonesOf(modelFile("bodkin"), "bodkin")};
+    art.gunArt = std::make_shared<GunArt>();
+    for (int g = 0; g < kWeaponCount; ++g) {
+        Material m;
+        m.color = vec4(colour(g), 0.0f, 0.0f, 1.0f);
+        art.gunArt->guns[static_cast<size_t>(g)][kGunBody] = {{nullptr, m}};
+    }
+    const Tuning tuning;
+    const GunLoadout loadout(tuning);
+    for (int g = 0; g < kWeaponCount; ++g) {
+        CAPTURE(std::string(weaponName(g)));
+        World world;
+        const Entity floor = world.create(Transform{}); // the first thing in a world is somebody else's
+        world.add<MeshRenderer>(floor, MeshRef{}, Material{});
+        PlayerModel player;
+        player.build(world, art);
+        GunParts parts;
+        parts.build(world, art, player);
+        PlayerPose p;
+        p.has.fill(false);
+        p.has[static_cast<size_t>(g)] = true;
+        p.weapon = p.nextWeapon = g;
+        p.aim = 1.0f;
+        p.gun = gunLine(p.feet, 0.0f, 0.0f, 0.0f, 1.0f, g);
+        for (int i = 0; i < 30; ++i) {
+            player.pose(p, 1.0f / 60.0f);
+            parts.pose(player, loadout);
+        }
+        int drawn = 0;
+        for (const Entity e : world.view<Transform, MeshRenderer>()) {
+            const MeshRenderer& r = world.get<MeshRenderer>(e);
+            if (e == floor || !r.visible) continue;
+            for (int other = 0; other < kWeaponCount; ++other) {
+                if (std::abs(r.material.color.r - colour(other)) > 1e-4f || r.material.color.g != 0.0f) continue;
+                CHECK(other == g);
+                ++drawn;
+                const Transform& t = world.get<Transform>(e);
+                CHECK(t.position.y > 1.0f); // up at the shoulder, not on a hip or on the back
+                CHECK(glm::length(t.position - player.muzzle()) < 1.5f);
+                CHECK(t.scale.z == doctest::Approx(g < kYardGuns ? 1.0f : kGunKinds[static_cast<size_t>(g)].length).epsilon(0.001));
+            }
+        }
+        CHECK(drawn == 1);
+        CHECK(world.get<Transform>(floor).position == vec3(0.0f));
+        CHECK(world.get<MeshRenderer>(floor).visible);
+    }
 }
 
 } // namespace wl

@@ -79,7 +79,7 @@ bool Sim::load(const Json& j) {
         if (!std::isfinite(f)) return false;
     if (!(health > 0.0f) || gun < 0 || gun >= kWeaponCount || gadget < 0 || gadget >= kGadgetCount) return false;
     const auto list = [&](const char* key, size_t size) { return j.contains(key) && j[key].is_array() && (size == ~size_t(0) || j[key].size() == size); };
-    if (!list("ammo", kWeaponCount) || !list("broken", m_distractions.broken().size()) || !list("robots", m_robots.size()) || !list("attacks", ~size_t(0)) || !j.contains("hearing")) return false;
+    if (!list("ammo", ~size_t(0)) || j["ammo"].size() < kYardGuns || j["ammo"].size() > kWeaponCount || !list("broken", m_distractions.broken().size()) || !list("robots", m_robots.size()) || !list("attacks", ~size_t(0)) || !j.contains("hearing")) return false;
     std::vector<bool> broken;
     for (const Json& b : j["broken"]) {
         if (!b.is_boolean()) return false;
@@ -101,7 +101,8 @@ bool Sim::load(const Json& j) {
     m_health = std::min(health, m_t.health.health);
     m_crouchAgain = crouched;
     m_guns->take(gun);
-    for (int g = 0; g < kWeaponCount; ++g) m_guns->setAmmo(g, j["ammo"][static_cast<size_t>(g)].get<int>());
+    for (int g = 0; g < kWeaponCount; ++g) m_guns->setAmmo(g, 0); // so none of them counts on rounds another one has yet
+    for (size_t g = 0; g < j["ammo"].size(); ++g) m_guns->setAmmo(static_cast<int>(g), j["ammo"][g].get<int>()); // fewer guns: a save from before there were more
     m_gadgets.choose(static_cast<Gadget>(gadget));
     if (left != m_camera.leftShoulder()) m_camera.swapShoulder();
     m_camera.snap();

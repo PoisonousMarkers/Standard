@@ -8,7 +8,7 @@
 namespace wl {
 
 // What you own at home, as far as the town needs to know. Leaves out what you wear, what is packed for
-// the next raid and guns with mods on them, so none of those can be sold or used up by mistake.
+// the next raid, raised guns and guns with mods on them, so none of those can be sold or used up by mistake.
 class Holdings {
 public:
     virtual ~Holdings() = default;
@@ -52,7 +52,7 @@ struct Can {
 
 // Something that happened, for the screen and for counting.
 struct TownNews {
-    enum class Type { Level, Learned, FirstBuilt, Contract, Morale };
+    enum class Type { Level, Learned, FirstBuilt, Contract, Morale, Upgrade };
     Type type;
     std::string text;
     // The design wants something new every two raids: a gun, a plan or a workshop level.
@@ -102,6 +102,15 @@ public:
     // What the levels you have change elsewhere, such as "Boat Wait". The highest level that names it counts.
     float number(const std::string& name, float otherwise) const;
 
+    // --- The upgrade table (gun_levels.json) ---
+    bool hasTable() const { return m_table; }
+    Can canBuyTable() const;
+    Can buyTable();
+    // The gun can lie anywhere at home. Its level belongs to that one gun, and its parts stay on it.
+    Can canRaise(const Stack& gun) const;
+    // Pays from the storage, so afterwards `gun` may be at another place: look it up again.
+    Can raise(Stack& gun);
+
     // --- Drawings and building ---
     bool knows(const Recipe& r) const { return r.drawing.empty() || m_learned.count(r.with.empty() ? r.id : r.with) > 0; }
     std::vector<const Recipe*> teaches(const std::string& drawing) const; // what is still to be learned from it
@@ -144,6 +153,7 @@ private:
     std::set<std::string> m_done; // contracts that come only once
     std::map<std::string, int> m_levels;
     std::set<std::string> m_learned, m_built;
+    bool m_table = false; // the upgrade table
 };
 
 // The town's part of the file for everything at home. `seed` is asked for when a new game begins.

@@ -76,6 +76,7 @@ std::string number(const char* format, double v);
 std::string kilos(float kg); // "2.5 kg", and "0.02 kg" for something that light
 vec4 kindColour(ItemKind k);
 std::string nameOf(const LootData& data, const Stack& s, int count = 0); // "Bolts x4"; count 0: all of them
+std::string fullName(const LootData& data, const Stack& s); // of one, with the level of a raised gun: "Halyard rifle II"
 // Two short lines: what it is and weighs, and what it does.
 std::string aboutItem(const LootData& data, const Stack& s);
 std::string whatItDoes(const LootData& data, const Stack& s);

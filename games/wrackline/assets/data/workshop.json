@@ -9,10 +9,10 @@
     {
       "id": "gun_bench", "name": "Gun bench", "about": "Rounds, guns and the parts that go on them.", "start": 1,
       "levels": [
-        {"gives": "Make rounds, build the Scupper and tier 1 gun parts"},
-        {"gives": "Build the Halyard. Tier 2 gun parts from drawings",
+        {"gives": "Make rounds, build the Scupper, the Gaff and tier 1 gun parts"},
+        {"gives": "Build the Halyard, Sprat and Fid. Tier 2 gun parts from drawings",
          "cost": {"bolts": 10, "wheel_motor": 2, "gun_coil": 1}, "money": 200},
-        {"gives": "Build the Longshore, Sprat and Donkey. Tier 3 gun parts",
+        {"gives": "Build the six heaviest guns, such as the Longshore. Tier 3 gun parts",
          "cost": {"gun_barrels": 2, "gun_coil": 4, "power_cell": 2, "workshop_drawing": 1}, "money": 380}
       ]
     },
@@ -55,16 +55,21 @@
   "recipes": [
     {"makes": "bodkin_round", "count": 24, "workshop": "gun_bench", "cost": {"bolts": 4, "wiring": 1}},
     {"makes": "scupper_round", "count": 12, "workshop": "gun_bench", "cost": {"bolts": 5, "wiring": 1}},
-    {"makes": "halyard_round", "count": 28, "workshop": "gun_bench", "level": 2, "cost": {"bolts": 8, "copper_cable": 2}},
+    {"makes": "halyard_round", "count": 28, "workshop": "gun_bench", "cost": {"bolts": 8, "copper_cable": 2}},
     {"makes": "bodkin", "workshop": "gun_bench", "cost": {"bolts": 6, "gun_coil": 1}, "money": 10},
     {"makes": "scupper", "workshop": "gun_bench", "cost": {"bolts": 8, "shell_plate": 2, "wheel_motor": 1, "gun_coil": 1}, "money": 40, "something new": true},
     {"makes": "halyard", "workshop": "gun_bench", "level": 2, "cost": {"gun_coil": 3, "camera_glass": 1, "gun_barrels": 1, "power_cell": 1}, "money": 130, "something new": true},
-    {"makes": "sprat", "workshop": "gun_bench", "level": 3, "cost": {"gun_barrels": 1, "gun_coil": 2, "camera_glass": 1}, "money": 220, "something new": true},
+    {"makes": "sprat", "workshop": "gun_bench", "level": 2, "cost": {"gun_barrels": 1, "gun_coil": 2, "camera_glass": 1}, "money": 220, "something new": true},
     {"makes": "longshore", "workshop": "gun_bench", "level": 3, "cost": {"gun_barrels": 2, "gun_coil": 4, "camera_glass": 3, "power_cell": 1}, "money": 300, "something new": true},
     {"makes": "donkey", "workshop": "gun_bench", "level": 3, "cost": {"gun_barrels": 4, "gun_coil": 6, "capacitor_bank": 1}, "money": 420, "something new": true},
-    {"makes": "sprat_round", "count": 32, "workshop": "gun_bench", "level": 3, "cost": {"bolts": 6, "copper_cable": 1}},
+    // The line-up of 23 December 2026 is a proposal, and so are the levels these are built at. Costs: PLACEHOLDERS.
+    {"makes": "gaff", "workshop": "gun_bench", "cost": {"bolts": 8, "shell_plate": 2, "camera_glass": 1, "gun_coil": 1}, "money": 50, "something new": true},
+    {"makes": "fid", "workshop": "gun_bench", "level": 2, "cost": {"gun_barrels": 1, "gun_coil": 2}, "money": 110, "something new": true},
+    {"makes": "windlass", "workshop": "gun_bench", "level": 3, "cost": {"gun_barrels": 2, "gun_coil": 3, "wheel_motor": 2}, "money": 280, "something new": true},
+    {"makes": "keelson", "workshop": "gun_bench", "level": 3, "cost": {"gun_barrels": 3, "gun_coil": 5, "camera_glass": 3, "capacitor_bank": 1}, "money": 480, "something new": true},
+    {"makes": "bollard", "workshop": "gun_bench", "level": 3, "cost": {"gun_barrels": 4, "gun_coil": 4, "wheel_motor": 3, "capacitor_bank": 1}, "money": 460, "something new": true},
+    {"makes": "kedge", "workshop": "gun_bench", "level": 3, "cost": {"gun_barrels": 2, "gun_coil": 5, "fan_motor": 2, "capacitor_bank": 1}, "money": 400, "something new": true},
     {"makes": "longshore_round", "count": 12, "workshop": "gun_bench", "level": 3, "cost": {"bolts": 6, "copper_cable": 3}},
-    {"makes": "donkey_round", "count": 80, "workshop": "gun_bench", "level": 3, "cost": {"bolts": 20, "copper_cable": 5}},
     {"makes": "limpet_charge", "workshop": "gun_bench", "level": 2, "cost": {"rocket_motor": 1, "battery": 1}, "money": 5},
 
     {"makes": "bandage", "workshop": "net_loft", "count": 2, "cost": {"medicine": 1}},

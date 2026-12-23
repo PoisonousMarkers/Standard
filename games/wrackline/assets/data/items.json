@@ -130,21 +130,26 @@
     // Board 07 puts these in offices and with Mr Ames, so not in cases.
     {"id": "ledger_page",     "name": "Ledger page",     "kind": "page",  "kg": 0.1, "stack": 10, "found": [1, 1]},
 
-    // Guns, board 06. The first three can be fired today. Loot does not turn them up yet: that is a question for the design.
+    // Guns, board 06 and the proposal of 23 December 2026, which nobody has confirmed. Loot does not turn them up yet: that is a question for the design.
     {"id": "halyard",         "name": "Halyard rifle",         "kind": "gun", "kg": 4.0,  "stack": 1, "bulky": true},
     {"id": "scupper",         "name": "Scupper shotgun",       "kind": "gun", "kg": 4.0,  "stack": 1, "bulky": true},
     {"id": "bodkin",          "name": "Bodkin pistol",         "kind": "gun", "kg": 1.0,  "stack": 1, "bulky": true},
     {"id": "sprat",           "name": "Sprat machine pistol",  "kind": "gun", "kg": 2.5,  "stack": 1, "bulky": true},
     {"id": "longshore",       "name": "Longshore rifle",       "kind": "gun", "kg": 5.5,  "stack": 1, "bulky": true},
     {"id": "donkey",          "name": "Donkey belt gun",       "kind": "gun", "kg": 14.0, "stack": 1, "bulky": true},
+    {"id": "gaff",            "name": "Gaff rifle",            "kind": "gun", "kg": 3.2,  "stack": 1, "bulky": true},
+    {"id": "fid",             "name": "Fid heavy pistol",      "kind": "gun", "kg": 1.6,  "stack": 1, "bulky": true},
+    {"id": "windlass",        "name": "Windlass shotgun",      "kind": "gun", "kg": 5.5,  "stack": 1, "bulky": true},
+    {"id": "keelson",         "name": "Keelson rifle",         "kind": "gun", "kg": 6.5,  "stack": 1, "bulky": true},
+    {"id": "bollard",         "name": "Bollard shotgun",       "kind": "gun", "kg": 5.5,  "stack": 1, "bulky": true},
+    {"id": "kedge",           "name": "Kedge quiet pistol",    "kind": "gun", "kg": 1.8,  "stack": 1, "bulky": true},
 
-    // Ammunition for each gun. The design gives no weights: PLACEHOLDERS.
-    {"id": "halyard_round",   "name": "Halyard rounds",   "kind": "ammo", "gun": "halyard",   "kg": 0.02, "stack": 60},
-    {"id": "scupper_round",   "name": "Scupper shells",   "kind": "ammo", "gun": "scupper",   "kg": 0.05, "stack": 24},
-    {"id": "bodkin_round",    "name": "Bodkin rounds",    "kind": "ammo", "gun": "bodkin",    "kg": 0.01, "stack": 60},
-    {"id": "sprat_round",     "name": "Sprat rounds",     "kind": "ammo", "gun": "sprat",     "kg": 0.01, "stack": 96},
-    {"id": "longshore_round", "name": "Longshore rounds", "kind": "ammo", "gun": "longshore", "kg": 0.04, "stack": 30},
-    {"id": "donkey_round",    "name": "Donkey belt",      "kind": "ammo", "gun": "donkey",    "kg": 0.02, "stack": 160},
+    // Ammunition: one kind for several guns, as the proposal has it. The design gives no weights: PLACEHOLDERS.
+    // The ids are from when each gun had its own; "was" are those that are gone, which older saves still name.
+    {"id": "bodkin_round",    "name": "Pistol rounds",    "kind": "ammo", "guns": ["bodkin", "sprat", "fid", "kedge"],  "kg": 0.01, "stack": 60, "was": ["sprat_round"]},
+    {"id": "halyard_round",   "name": "Rifle rounds",     "kind": "ammo", "guns": ["halyard", "gaff", "donkey"],       "kg": 0.02, "stack": 60, "was": ["donkey_round"]},
+    {"id": "scupper_round",   "name": "Shells",           "kind": "ammo", "guns": ["scupper", "windlass", "bollard"],  "kg": 0.05, "stack": 24},
+    {"id": "longshore_round", "name": "Long rounds",      "kind": "ammo", "guns": ["longshore", "keelson"],            "kg": 0.04, "stack": 30},
 
     // Quick slots, board 06. Weights are PLACEHOLDERS; 3 of each gadget is the gadget work's own placeholder.
     {"id": "bandage",         "name": "Bandage",          "kind": "aid",    "kg": 0.1, "stack": 5, "gain": "40 health in 3 s"},

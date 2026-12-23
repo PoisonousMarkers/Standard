@@ -25,6 +25,11 @@ struct Shooter {
     PlayerInput in;
 
     Shooter(const Tuning& t, int gun, const GunNumbers& n) : tuning(with(t, gun, n)), rack(tuning) {
+        GunRack::Carried only;
+        only.guns[static_cast<size_t>(gun)] = true;
+        only.supply(gun) = 1'000'000; // as good as endless
+        rack.carry(only);
+        rack.refill();
         in.selectWeapon = gun;
         rack.step(in, Stance{}, kStep);
         in.selectWeapon = -1;
