@@ -22,7 +22,7 @@ for l in data["loot"]:
     bpy.ops.mesh.primitive_cube_add(size=1, location=B((l["at"][0], l["at"][1] + h / 2, l["at"][2])), rotation=(0, 0, math.radians(l["yaw"]))); bpy.context.object.scale = (w, d, h)
 w = bpy.data.worlds.new("w"); sc.world = w; w.use_nodes = True; b = w.node_tree.nodes["Background"]; b.inputs[0].default_value = (.55, .62, .68, 1); b.inputs[1].default_value = .8
 s = bpy.data.lights.new("sun", "SUN"); s.energy = 2.2; s.angle = .05; o = bpy.data.objects.new("sun", s); o.rotation_euler = (math.radians(52), 0, math.radians(-40)); sc.collection.objects.link(o)
-bpy.ops.mesh.primitive_plane_add(size=2000, location=(0, 0, -.03 if not data["own_ground"] else -3))
+bpy.ops.mesh.primitive_plane_add(size=2000, location=(0, 0, -.03 if not data["own_ground"] else -6))
 sc.render.engine = "CYCLES"; c = sc.cycles; c.samples = 16; sc.render.threads_mode = "FIXED"; sc.render.threads = 2; c.use_denoising = True; c.max_bounces = 4; sc.render.use_persistent_data = True; sc.view_settings.view_transform = "AgX"; sc.view_settings.exposure = .5; sc.render.resolution_x, sc.render.resolution_y = 800, 450
 shots = [q for q in data["shots"] if not want or q["name"] in want]
 for v in want:
