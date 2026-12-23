@@ -13,6 +13,11 @@
     "Gun Kick": 0.04,
     "Gun Kick Time": 0.12
   },
+  "Reloading": {
+    "New Reload": true,
+    "Seated Magazine Counts": false,
+    "Broken Off Keeps Its Time": false
+  },
   "HALYARD": {
     "Damage": 18,
     "Pellets": 1,
@@ -43,10 +48,10 @@
     "Pellets": 9,
     "Steps Between Shots": 54,
     "Automatic": false,
-    "Magazine": 5,
-    "Reload": 0.55,
-    "Reload From Empty": 0.55,
-    "Shell By Shell": true,
+    "Magazine": 6,
+    "Reload": 2.4,
+    "Reload From Empty": 2.4,
+    "Shell By Shell": false,
     "Bullet Speed": 300,
     "Bullet Drop": 1,
     "Full Damage To": 10,

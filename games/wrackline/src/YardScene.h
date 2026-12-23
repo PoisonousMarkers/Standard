@@ -11,6 +11,7 @@
 #include "ScreenFx.h"
 #include "Show.h"
 #include "Sounds.h"
+#include "Soundscape.h"
 #include "Weather.h"
 #include <memory>
 
@@ -95,6 +96,7 @@ protected: // for scenes that add to this one
     float m_useHold = 0.0f; // how long X has been down on a gamepad
     RocketView m_rocketView;
     Sounds m_sounds;
+    Soundscape m_soundscape;
     Hud m_hud;
     Menu m_mainMenu, m_pauseMenu;
     GunBench m_bench;
