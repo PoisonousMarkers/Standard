@@ -112,7 +112,7 @@ bool FlatsTest::walk(const vec3& to, float near) {
     std::vector<vec3> path = way(&raid()->navigation());
     if (path.empty()) path = way(g.sim().context().smallNav);
     const auto next = std::find_if(path.begin(), path.end(), [&](const vec3& p) { return across(p, feet) > 0.7f; });
-    const vec3 aim = next == path.end() ? to : *next;
+    const vec3 aim = next == path.end() || across(feet, to) < 2.0f ? to : *next; // the last steps straight there, also down from a case
     m_speed = across(aim, feet) > kNear ? kFast : across(aim, feet) > 2.0f ? 4.0f : 2.0f;
     g.sim().setLook(std::atan2(feet.x - aim.x, feet.z - aim.z), -0.1f);
     if (!m_walking) press(SDL_SCANCODE_W, true);
