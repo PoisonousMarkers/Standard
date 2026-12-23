@@ -1,5 +1,6 @@
 #include "StorageScreen.h"
 #include "Fittings.h"
+#include "UiSounds.h"
 #include <algorithm>
 #include <array>
 #include <utility>
@@ -160,12 +161,21 @@ struct StorageScreen::Impl {
         message = text;
         messageLeft = kMessageTime;
     }
-    // Home says in `notice` what there is to say; update() shows it.
-    template <typename F> void act(F&& f) {
+    void refuse(const std::string& why) {
+        uiCue("ui_deny");
+        say(why);
+    }
+    // Home says in `notice` what there is to say; update() shows it. `item`: what is moved, for its sound; empty: several.
+    template <typename F> void act(F&& f, const std::string& item = {}) {
         const std::vector<Stack> before = home->storage.slots;
         const Things with = home->pack.all();
+        const auto loose = [&] { return home->storage.count(item) + home->pack.count(item); }; // a part that is fitted is not
+        const int had = loose();
         f();
-        if (screen->changed && (before != home->storage.slots || with != home->pack.all())) {
+        const bool moved = before != home->storage.slots || with != home->pack.all();
+        if (moved) uiMoved(home->data(), item, loose() < had);
+        else if (!home->notice.empty()) uiCue("ui_deny");
+        if (screen->changed && moved) {
             const auto changed = screen->changed;
             changed();
         }
@@ -181,7 +191,7 @@ struct StorageScreen::Impl {
             return;
         }
         int n = 0;
-        act([&] { n = home->move(held.from, to, held.count); });
+        act([&] { n = home->move(held.from, to, held.count); }, held.item);
         // All of the storage is one place. Only a part put on a gun does something there.
         if (n == 0 && to.where == Where::Storage && held.from.where == Where::Storage) held = {};
         if (n > 0 && to.where == Where::Storage) hidden(held.item);
@@ -192,8 +202,8 @@ struct StorageScreen::Impl {
     void letGo(UiNode* at) {
         if (const auto* to = dynamic_cast<SlotNode*>(at)) put(to->slot);
         else if (under(at, leftPanel)) put({Where::Storage, kNew});
-        else if (under(at, middlePanel) && held.from.where != Where::Kit) act([&] { home->moveAny(held.from, Where::Kit, held.count); });
-        else if (under(at, rightPanel) && held.from.where != Where::Pack) act([&] { home->moveAny(held.from, Where::Pack, held.count); });
+        else if (under(at, middlePanel) && held.from.where != Where::Kit) act([&] { home->moveAny(held.from, Where::Kit, held.count); }, held.item);
+        else if (under(at, rightPanel) && held.from.where != Where::Pack) act([&] { home->moveAny(held.from, Where::Pack, held.count); }, held.item);
     }
     // It went where the list does not show it.
     void hidden(const std::string& item) {
@@ -202,8 +212,9 @@ struct StorageScreen::Impl {
     }
     void press(const Slot& s) {
         if (!open) return;
-        if (held.count > 0) put(s);
-        else pick(s, false);
+        if (held.count > 0) return put(s);
+        pick(s, false);
+        if (held.count > 0) uiCue("ui_click"); // in the hand
     }
     void half(const Slot& s) {
         if (held.count > 0) held.count = (held.count + 1) / 2;
@@ -212,19 +223,20 @@ struct StorageScreen::Impl {
     void send() {
         const Held h = std::exchange(held, {});
         int n = 0;
-        act([&] { n = home->send(h.from, h.count); });
+        act([&] { n = home->send(h.from, h.count); }, h.item);
         if (n > 0 && h.from.where != Where::Storage) hidden(h.item);
     }
     void strip(const Slot& s) {
         const Stack gun = home->at(s);
         const auto* d = home->data().find(gun.item);
-        if (!d || d->kind != ItemKind::Gun) return say("Only guns have parts to take off");
-        if (gun.plain()) return say("It has only its standard parts");
+        if (!d || d->kind != ItemKind::Gun) return refuse("Only guns have parts to take off");
+        if (gun.plain()) return refuse("It has only its standard parts");
         held = {};
         act([&] { home->strip(s); });
     }
     void choose(Shelf s) {
         if (std::exchange(shelf, s) == s) return;
+        uiCue("ui_click");
         stale = true;
         list->setScroll(0.0f);
         const bool inList = under(ui->focused(), list);

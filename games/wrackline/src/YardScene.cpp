@@ -541,9 +541,11 @@ void YardScene::draw(float alpha, float dt) {
 
     const vec3 muzzle = GunParts::muzzle(m_player, m_sim->loadout(), m_sim->guns().current());
     m_effects.update(dt); // before the new ones, so a flash is drawn at full strength at least once
+    m_sounds.setIndoors(m_soundscape.indoors());
     for (const FxEvent& e : m_shown) {
         m_effects.play(e, muzzle);
         m_sounds.play(app().audio(), e, camera.position);
+        if (e.type == Fx::MuzzleFlash || e.type == Fx::RobotMuzzle) m_soundscape.radio().shots();
         if (e.type == Fx::PlayerHit) {
             const vec3 d = e.position - motor.feet();
             m_hud.hurt(std::atan2(glm::dot(d, yawRight(m_sim->yaw())), glm::dot(d, yawForward(m_sim->yaw()))), e.strength);
@@ -658,7 +660,7 @@ void YardScene::updateHud(float dt) {
 void YardScene::render(Renderer& renderer, float alpha) {
     const float dt = menuOpen() ? 0.0f : math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f);
     draw(alpha, dt);
-    m_soundscape.update(app().audio(), *m_sim, m_mainMenu.visible() ? Soundscape::Place::Menu : menuOpen() ? Soundscape::Place::Paused : Soundscape::Place::Playing, dt);
+    m_soundscape.update(app().audio(), *m_sim, soundPlace(), math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f));
     if (!menuOpen() && !m_bench.visible()) updateHud(dt);
     Scene::render(renderer, alpha);
     drawRobotModels(world(), renderer, alpha);

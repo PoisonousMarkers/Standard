@@ -6,6 +6,7 @@
 #include "RaidGame.h"
 #include "RaidHud.h"
 #include "RaidProps.h"
+#include "RaidSounds.h"
 
 namespace wl {
 
@@ -33,6 +34,7 @@ private:
     void opened() override;
     bool restarts() const override { return false; } // what happens in a raid has happened
     bool menuOpen() const override { return (m_page != Page::Play && m_page != Page::Ending) || benchPauses(); }
+    Soundscape::Place soundPlace() const override { return m_page == Page::Start ? Soundscape::Place::Menu : m_page == Page::End ? Soundscape::Place::Over : YardScene::soundPlace(); }
     void openMenu(bool mainMenu) override;
     void closeMenus() override;
     bool useTaken() const override { return !m_game->prompt().empty() || m_game->loot().target().type != Loot::Target::Type::None; }
@@ -62,6 +64,7 @@ private:
     std::unique_ptr<RaidStore> m_store; // none for screenshots
     RaidProfile m_profile;
     RaidProps m_props;
+    RaidSounds m_raidSounds;
     RaidHud m_raidHud;
     RaidPages m_pages;
 

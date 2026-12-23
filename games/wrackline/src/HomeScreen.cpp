@@ -1,5 +1,6 @@
 #include "HomeScreen.h"
 #include "Fittings.h"
+#include "TownSounds.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -50,6 +51,7 @@ struct Button : SignButton {
     enum class Kind { Plain, Strong, Dark }; // Strong: the one thing to do here. Dark: on a plate.
     Kind kind = Kind::Plain;
     bool off = false, chosen = false;
+    bool denies = true; // `off` means that pressing it does nothing, and it sounds like that
     float size = 21.0f;
     std::function<bool(int dx, int dy)> steps; // arrows while it has the focus; true: used
 
@@ -78,6 +80,7 @@ protected:
         if (chosen || (kind == Kind::Strong && !off)) ceramicLook(style);
         else if (kind == Kind::Dark) darkLook(style);
         else buttonLook(style);
+        style.clickSound = uiSound(off && denies ? "ui_deny" : "ui_click");
         style.fontSize = size;
         style.bold = true;
         if (off)
@@ -310,7 +313,9 @@ struct HowMany {
     // For the arrows on that button: one to the sides, ten up and down.
     std::function<bool(int, int)> keys() {
         return [this](int dx, int dy) {
+            const int was = value;
             step(dx - dy * 10);
+            if (pushed || value != was) uiCue(pushed ? "ui_deny" : "ui_move");
             return true;
         };
     }
@@ -418,6 +423,7 @@ struct HomeScreen::Impl {
         std::string text;
         for (TownNews& n : town->news) {
             text += (text.empty() ? "" : ". ") + n.text;
+            townCue(n);
             news.push_back(std::move(n));
         }
         town->news.clear();
@@ -455,6 +461,7 @@ struct HomeScreen::Impl {
             tabs[k].button->set(false, k == i);
         }
         if (!same) {
+            uiCue("ui_click");
             want = nullptr;
             ui->setFocus(nullptr); // settle() finds a place for it
             if (tabs[i].page.show) tabs[i].page.show(true);
@@ -596,6 +603,7 @@ struct HomeScreen::Impl {
     void chooseTrader(size_t i) {
         const auto& all = town->data().traders;
         if (i >= all.size() || &all[i] == trader()) return;
+        uiCue("ui_click");
         trade.trader = all[i].id;
         trade.index = 0;
         trade.item.clear();
@@ -620,6 +628,7 @@ struct HomeScreen::Impl {
         const int n = trade.amount.value;
         const Deal d = trade.selling ? town->sell(trader()->id, trade.item, n) : town->buy(trader()->id, trade.item, n);
         if (!d) return say(d.why);
+        uiCue("coins");
         say((trade.selling ? "Sold " : "Bought ") + times(itemName(trade.item), d.count) + " for " + town->coins(d.money));
         trade.amount.reset();
         acted();
@@ -1070,7 +1079,7 @@ struct HomeScreen::Impl {
         const int n = making.amount.value;
         const auto run = [this, n, id = r->id, text = "Built " + times(itemName(r->makes.item), static_cast<i64>(r->makes.count) * n)] {
             const Can can = town->build(id, n);
-            if (can) making.amount.reset();
+            if (can) making.amount.reset(), uiCue("craft_done");
             result(can, text);
         };
         if (town->canBuild(r->id, n)) askIfDrawing(r->cost, n, "Build " + itemName(r->makes.item) + "?", "Build", run);
@@ -1217,6 +1226,7 @@ struct HomeScreen::Impl {
                 if (const Recipe* t = r ? tierOf(*r, static_cast<int>(i) + 1) : nullptr) making.tierOf[familyOf(*t)] = t->id, chooseThing(t->id);
             }, 20.0f);
             b.tier[i]->setWidth(px(56.0f));
+            b.tier[i]->denies = false; // one that is locked can still be looked at
             b.tier[i]->setId("home_tier_" + std::to_string(i + 1));
         }
         b.makes = &label(*b.recipe, "", 19.0f, kCream);
@@ -1271,6 +1281,7 @@ struct HomeScreen::Impl {
             return [this, &amount, ready, &act](Input& in) {
                 if (!took(in, SDL_SCANCODE_F, SDL_GAMEPAD_BUTTON_NORTH) || !(this->*ready)()) return;
                 amount.toMost();
+                uiCue("ui_move");
                 ui->setFocus(act);
             };
         };
@@ -1499,6 +1510,8 @@ const std::string& HomeScreen::page() const {
     return m && m->tab() ? m->tab()->page.name : kNone;
 }
 
+bool HomeScreen::goingOut() const { return visible() && m->ui->focused() == m->out && m->ui->focusVisible() && !m->outByItself; }
+
 void HomeScreen::say(const std::string& text) {
     if (m) m->say(text);
 }
@@ -1520,7 +1533,7 @@ void HomeScreen::update(Input& in, float dt) {
     if (i.took(in, SDL_SCANCODE_W, i.pulled(in.rightTrigger(), i.rightWas))) i.showPage((i.current + 1) % n);
     if (const auto f = i.tab()->page.update) f(in, dt);
     if (!i.open) return;
-    if (i.took(in, SDL_SCANCODE_G, SDL_GAMEPAD_BUTTON_BACK)) i.want = i.out, i.askedOut = true;
+    if (i.took(in, SDL_SCANCODE_G, SDL_GAMEPAD_BUTTON_BACK)) i.want = i.out, i.askedOut = true, uiCue("ui_move");
     i.collect();
     if (i.tab()->refresh) i.tab()->refresh();
     i.settle();

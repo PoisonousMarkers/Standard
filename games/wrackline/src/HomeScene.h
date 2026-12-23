@@ -5,6 +5,7 @@
 #include "HomeScreen.h"
 #include "ItemUi.h"
 #include "StorageScreen.h"
+#include "TownSounds.h"
 #include "YardScene.h"
 
 namespace wl {
@@ -44,6 +45,7 @@ private:
     std::unique_ptr<HomeFile> m_file;
     StorageScreen m_storage;
     HomeScreen m_screen;
+    TownSounds m_rooms;
     UiNode *m_report = nullptr, *m_reportThings = nullptr;
     Title* m_reportTitle = nullptr;
     UiLabel* m_reportText = nullptr;

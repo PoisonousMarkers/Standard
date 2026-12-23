@@ -4,6 +4,7 @@
 // that is new, or a file that is missing, is still heard.
 #include "Robots.h"
 #include "SoundBank.h"
+#include <functional>
 
 namespace wl {
 
@@ -14,9 +15,20 @@ public:
     void play(Audio& audio, const FxEvent& e, const vec3& listener);
     void mark(Audio& audio, int mark); // the small click of a hit marker (wl::Mark as int)
     void setVolume(float v) { m_volume = v; }
+    void setIndoors(bool indoors) { m_indoors = indoors; } // a shot rings in the room, not over the flats
+
+    // What the ground and the walls are made of. The simulation only knows water and silt under the feet, so
+    // everything else sounds as concrete until whoever knows more says so here, for a step or a hit.
+    enum Surface { Concrete = 0, Water = 1, Silt = 2, Metal = 3 };
+    void setSurface(std::function<Surface(const FxEvent&)> at) { m_surface = std::move(at); }
+    int heardAs(const FxEvent& e) const; // the value whose sound is played: mostly the event's own
+
+    // A rail shot that goes by and does not end at you: where its line is nearest, when that is close.
+    static constexpr float kPastWithin = 6.0f, kPastFrom = 8.0f; // m from the line, m from its two ends. Placeholders.
+    static bool railPasses(const FxEvent& rail, const vec3& listener, vec3* at = nullptr);
     size_t count() const; // sounds made, variants included
 
-    // What play() and mark() choose from. `value` is the weapon, the robot's kind or the ground.
+    // What play() and mark() choose from. `value` is the weapon, the gadget, the robot's kind or the ground.
     const SoundGroup& sounds(Fx type, int value = 0) const;
     const SoundGroup& markSounds(int mark) const;
     bool recorded(Fx type, int value = 0) const;
@@ -25,6 +37,8 @@ private:
     struct Impl;
     std::shared_ptr<Impl> m;
     float m_volume = 0.8f;
+    bool m_indoors = false;
+    std::function<Surface(const FxEvent&)> m_surface;
 };
 
 } // namespace wl
