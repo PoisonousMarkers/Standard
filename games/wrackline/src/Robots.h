@@ -19,6 +19,7 @@
 
 namespace wl {
 
+class Gantry;
 class Locker;
 class Rockets;
 
@@ -34,6 +35,7 @@ enum class Fx {
     MuzzleFlash, RobotMuzzle, WallHit, PlateHit, PlateBreak, CoreHit, WeakHit, PartBreak, Tear, RobotDown, RobotFall,
     RobotWarning, BarrelsSpin, PulseCharge, RobotPulse, RailCharge, RailLocked, Rail, Lob, Shell, RobotNotice, RobotHostile, LarkWarning, PlayerHit, Splash, Melee, BoardDown, BoardUp,
     PodUp, Rocket, RocketBurst, // the Locker's
+    GantryStep, GantryRing, GantryMissiles, GantryKneel,
     // The player's own body and gun; `value` is the weapon where that makes sense.
     Footstep, Jump, Land, Slide, Climb, Roll, Stroke, DryClick, ReloadStart, MagazineOut, ShellIn, ReloadDone,
     ReloadHands, MagazineFree, MagazineIn, BoltBack, BoltHome, // the new reload (Reload.h); `value` is the gun
@@ -57,7 +59,7 @@ struct PlayerView {
     vec3 chest() const { return feet + vec3(0.0f, height * 0.65f, 0.0f); }
 };
 
-enum class RobotKind { Drover, Lark, Picker, Board, RackPlate, Dummy, Bulwark, Locker };
+enum class RobotKind { Drover, Lark, Picker, Board, RackPlate, Dummy, Bulwark, Locker, Gantry };
 const char* robotName(RobotKind k);
 enum class Mood { Working, Curious, Hostile, Searching };
 const char* moodName(Mood m);
@@ -163,6 +165,8 @@ public:
     TideRetreat::State tideState() const; // Working in the yard
     const TideRetreat& tide() const { return m_tide; }
     const Locker* locker() const { return m_locker.get(); }
+    const Gantry* gantry() const { return m_gantry.get(); }
+    vec3 remains() const; // where what is left of it can be reached
     const Chassis* chassis() const { return m_chassis.get(); }
     vec3 muzzle(const World& world) const { return vec3(world.worldMatrix(m_muzzle)[3]); }
     vec3 gunWay(const World& world) const { return -glm::normalize(vec3(world.worldMatrix(m_muzzle)[2])); }
@@ -172,6 +176,7 @@ public:
 
 private:
     friend class Locker; // Locker.cpp: a Locker's own weapon, body and end
+    friend class Gantry; // Gantry.cpp: all of a Gantry
     struct Piece {
         Entity entity = kNullEntity;
         int part = -1;       // -1: decoration
@@ -306,6 +311,7 @@ private:
     std::vector<size_t> m_wheelsGoing;
     std::unique_ptr<Chassis> m_chassis;
     std::shared_ptr<Locker> m_locker; // only a Locker has one
+    std::shared_ptr<Gantry> m_gantry; // and only a Gantry this
     TideRetreat m_tide;
     float m_wet = -1.0e9f; // ground below this is under water, or soon will be
 

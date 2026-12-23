@@ -4,6 +4,7 @@
 // the game runs) and draws the sliders of the live panel. The defaults here are the values on
 // the "Build first" boards of the design document.
 #include "GadgetTuning.h"
+#include "GantryTuning.h"
 #include "LockerTuning.h"
 #include <Standard.h>
 #include <array>
@@ -174,6 +175,7 @@ struct Tuning {
     HealthTuning health;
     RobotTuning robots;
     LockerTuning locker;
+    GantryTuning gantry;
     HearingTuning hearing; // GadgetTuning.h
     GadgetTuning gadgets;
     Tuning();

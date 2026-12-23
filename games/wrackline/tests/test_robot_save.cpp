@@ -1,6 +1,7 @@
 // Robots saved in the middle of what they do, and put back: what they are, and that they go on just
 // as the ones that were never saved.
 #include "Fight.h"
+#include "Gantry.h"
 #include "Hearing.h"
 #include "Locker.h"
 #include "Rockets.h"
@@ -24,12 +25,13 @@ struct Pit : Fight {
         ctx.rockets = &rockets;
         if (models) {
             art.drover = bones("drover"), art.lark = bones("lark"), art.picker = bones("picker");
-            art.bulwark = bones("bulwark"), art.locker = bones("locker");
+            art.bulwark = bones("bulwark"), art.locker = bones("locker"), art.gantry = bones("gantry");
         }
         switch (kind) {
         case RobotKind::Drover: home = yard.pen, route = yard.penRoute; break;
         case RobotKind::Bulwark: widen(), home = yard.heavy, route = yard.heavyRoute; break;
         case RobotKind::Locker: home = yard.locker, route = yard.lockerRoute; break;
+        case RobotKind::Gantry: home = yard.heavy, route = {{18, 0, -66}, {32, 0, -66}, {32, 0, -60}}; break;
         case RobotKind::Picker: home = yard.arena, route = yard.pickerSpots; break;
         case RobotKind::Lark: home = yard.arena; break;
         default: home = yard.range; break;
@@ -176,7 +178,7 @@ void goesOnAlike(Pit& one, Pit& two, float seconds, float every, bool walks) {
         looksAlike(one, two, 1.0e-5f);
     }
 }
-constexpr RobotKind kAll[] = {RobotKind::Drover, RobotKind::Lark, RobotKind::Picker, RobotKind::Bulwark, RobotKind::Locker};
+constexpr RobotKind kAll[] = {RobotKind::Drover, RobotKind::Lark, RobotKind::Picker, RobotKind::Bulwark, RobotKind::Locker, RobotKind::Gantry};
 constexpr RobotKind kOthers[] = {RobotKind::Board, RobotKind::RackPlate, RobotKind::Dummy};
 vec3 room(const Pit& p) { return vec3(p.home.centre().x, 0.0f, p.home.centre().z) + vec3(8, 0, 8); }
 } // namespace
@@ -308,6 +310,52 @@ TEST_CASE("robots: a Locker's marks come back with it, and its salvo ends") {
     CHECK(two.until([&] { return two.it().locker()->stage() == Stage::Reload; }, 20.0f));
     CHECK(two.until([&] { return two.it().locker()->stage() == Stage::Ready; }, 30.0f));
     CHECK(marked(two).empty());
+}
+
+TEST_CASE("robots: a Gantry goes on from the middle of its ring, its beam, its knees and its fall") {
+    using Stage = Gantry::Stage;
+    const auto marked = [](const Pit& p) { return std::count_if(p.rockets.all().begin(), p.rockets.all().end(), [](const Rocket& r) { return r.state == Rocket::State::Marked; }); };
+    for (int stage = 0; stage < 4; ++stage) {
+        CAPTURE(stage);
+        Pit one(RobotKind::Gantry), two(RobotKind::Gantry);
+        const Gantry &a = *one.it().gantry();
+        one.me.feet = one.it().position() + vec3(3.0f, 0, 1.0f);
+        const auto comes = [&](Stage s, float time) { return one.until([&] { return a.stage() == s && a.stageTime() > time; }, 40.0f); };
+        if (stage == 0) REQUIRE(comes(Stage::Ring, 0.1f)); // all of them still in their tubes
+        if (stage == 1) REQUIRE(comes(Stage::Beam, 1.0f));
+        if (stage == 2) {
+            one.hit(one.it(), "part_leg_RL", 1000.0f);
+            REQUIRE(comes(Stage::Kneels, 3.0f));
+        }
+        if (stage == 3) {
+            one.hit(one.it(), "body", 2000.0f);
+            one.run(0.7f);
+            REQUIRE(one.it().dead());
+            REQUIRE_FALSE(one.it().finished());
+        }
+        REQUIRE(two.loadFrom(one));
+        two.me = one.me;
+        two.past = one.past;
+        const Gantry& b = *two.it().gantry();
+        CHECK(b.stage() == a.stage());
+        CHECK(b.stageTime() == doctest::Approx(a.stageTime()));
+        CHECK(marked(one) == (stage == 0 ? 18 : 0));
+        CHECK(marked(two) == marked(one));
+        one.hurt = two.hurt = 0.0f;
+        const float from = one.it().position().y;
+        for (int i = 0; i < 40; ++i) {
+            one.run(0.1f), two.run(0.1f);
+            CHECK(b.stage() == a.stage());
+            CHECK(b.lowered() == doctest::Approx(a.lowered()).epsilon(0.001));
+            CHECK(glm::length(b.ring() - a.ring()) < 0.02f);
+            CHECK(glm::length(two.it().position() - one.it().position()) < 0.02f);
+            CHECK(two.hurt == doctest::Approx(one.hurt));
+        }
+        CHECK(one.it().position().y == from);
+        if (stage < 2) CHECK(one.hurt >= 100.0f); // it went on burning
+        CHECK(one.it().finished() == (stage == 3));
+        CHECK(two.it().finished() == (stage == 3));
+    }
 }
 
 // --- Damaged saves --------------------------------------------------------------------------
