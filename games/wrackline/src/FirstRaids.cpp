@@ -9,7 +9,7 @@ namespace wl {
 
 namespace {
 
-constexpr float kFarthest = 80.0f; // metres: nobody asks whether a machine further off can be seen
+constexpr float kFarthest = 120.0f; // metres: nobody asks whether a machine further off can be seen
 
 // What a condition of the file can say. A number, a name, or nothing after it.
 enum class After { Nothing, Number, Name };

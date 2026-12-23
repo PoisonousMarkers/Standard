@@ -512,6 +512,40 @@ TEST_CASE("first raids: the first has one Drover far off, no gun, only the gate,
         CHECK(g.raid.sim().robots().front()->mood() != Mood::Hostile);
     }
     CHECK(g.raid.sim().health() > 99.0f);
+    // But it is there to be seen, from where you come down to the lightship.
+    float seen = 1.0e9f;
+    g.stand({15.0f, RaidGround::height(15.0f, -46.0f), -46.0f});
+    for (int i = 0; i < 60; ++i) {
+        g.run(1.0f);
+        seen = std::min(seen, FirstRaids::look(g.raid).seen);
+    }
+    CHECK(seen < 120.0f);
+    CHECK(g.told.contains("drover"));
+}
+
+TEST_CASE("first raids: every machine of the file gets to every stop of its round") {
+    for (int n = 1; n <= 3; ++n) {
+        CAPTURE(n);
+        Folder d("rounds");
+        Start a(d);
+        a.to(n);
+        Ground g(a.game); // it sees nobody
+        g.out();
+        const std::vector<FirstRaid::Machine>& all = raidOf(n).machines;
+        REQUIRE(all.size() == g.raid.sim().robots().size());
+        std::vector<std::vector<float>> nearest;
+        for (const FirstRaid::Machine& m : all) nearest.emplace_back(m.round.size(), 1.0e9f);
+        for (int t = 0; t < 180; ++t) {
+            g.run(1.0f);
+            for (size_t m = 0; m < all.size(); ++m)
+                for (size_t i = 0; i < all[m].round.size(); ++i) nearest[m][i] = std::min(nearest[m][i], glm::length(g.raid.sim().robots()[m]->position() - all[m].round[i].position()));
+        }
+        for (size_t m = 0; m < all.size(); ++m)
+            for (size_t i = 0; i < nearest[m].size(); ++i) {
+                CAPTURE(i);
+                CHECK(nearest[m][i] < 2.5f);
+            }
+    }
 }
 
 TEST_CASE("first raids: the Drover of the second walks to Pumphouse Nine and back, and can be followed") {

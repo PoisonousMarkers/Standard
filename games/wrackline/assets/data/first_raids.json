@@ -20,9 +20,8 @@
       "kit": {"small_pack": 1, "bandage": 1},
       "machines": [
         {"id": "far drover", "kind": "Drover", "round": [
-          {"site": "Pumphouse Nine", "at": [11, -17.5]},
-          {"site": "Pumphouse Nine", "at": [-9, -17.5]},
-          {"site": "Pumphouse Nine", "at": [-14.5, -10]}
+          {"site": "Pumphouse Nine", "at": [27, 7]},
+          {"site": "Pumphouse Nine", "at": [6, 7]}
         ]}
       ],
       "case sites": ["raid_causeway"],
@@ -41,8 +40,8 @@
         {"id": "climb", "text": "{climb} at a ledge to climb it.", "when": "at Marigold lightship, walked 80", "gone": "climbed", "stays": 8},
         {"id": "home", "text": "The clock counts down to the last water. Be out before that.", "when": "goal 2", "stays": 8},
         {"id": "ways", "text": "{ways} to see the ways out.", "when": "goal 2, seconds 40", "gone": "ways"},
-        {"id": "drover", "text": "That big one is a Drover. It hasn't noticed you, so let it walk.", "when": "sees 75", "stays": 7},
-        {"id": "gate", "text": "{open} at the gate to go home.", "when": "goal 2, gate 8"}
+        {"id": "drover", "text": "That big one is a Drover. It hasn't noticed you, so let it walk.", "when": "sees 120", "stays": 7},
+        {"id": "gate", "text": "Walk into the gate, and you are home.", "when": "goal 2, gate 12"}
       ]
     },
     {
@@ -77,7 +76,7 @@
         {"id": "aim", "text": "{aim} to aim, and shoot with {fire}.", "when": "gun", "gone": "fired"},
         {"id": "weak", "text": "Its weak point is the amber radiator at the back. The louvres open when it stops.", "when": "gun, sees 45", "gone": "broke", "stays": 10},
         {"id": "reload", "text": "{reload} to load again.", "when": "rounds 4, gun", "gone": "reloaded"},
-        {"id": "skip", "text": "{open} at the call box. The skip takes a while, and the machines hear it.", "when": "goal 3, skip 12", "gone": "called"},
+        {"id": "skip", "text": "{open} at the call post. The skip takes a while, and the machines hear it.", "when": "goal 3, skip 12", "gone": "called"},
         {"id": "board", "text": "It is on its way. Wait where it stops, and keep your head down.", "when": "coming, goal 3", "stays": 10}
       ]
     },
@@ -116,7 +115,7 @@
       "about": "All of the flats, all of the machines and the whole tide. Come home on a boat when the sea is back.",
       "goals": [
         {"line": "Look for what is worth taking until the sea turns", "until": "flood, boat 9999"},
-        {"line": "Light a buoy and leave by boat", "mark": "exit", "leave": ["Boat, Pumphouse Nine", "Boat, Cable Halls", "Boat, Keelyard"]}
+        {"line": "Ring at a bell buoy and leave by boat", "mark": "exit", "leave": ["Boat, Pumphouse Nine", "Boat, Cable Halls", "Boat, Keelyard"]}
       ],
       "money": 150, "gives": {"bandage": 2, "decoy_bell": 1},
       "done": "Your first boat. From now on the tide is yours: choose your raids as you like.",
@@ -125,8 +124,8 @@
         {"id": "stake", "text": "What you carry is at stake now. If you go down, your pack waits on the wrack line for one raid.", "when": "seconds 3", "stays": 9},
         {"id": "heavy", "text": "That one is heavier than a Drover. You don't have to fight it.", "when": "heavy 60", "stays": 7},
         {"id": "flood", "text": "The sea turns. The low ground goes under first, so work your way up.", "when": "flood", "stays": 9},
-        {"id": "boats", "text": "There is water enough for a boat now. Light a green buoy, and wait beside it.", "when": "goal 2, boat 9999", "gone": "called", "stays": 14},
-        {"id": "boat", "text": "{open} at the buoy to light it. Every machine near sees it.", "when": "goal 2, boat 12", "gone": "called"}
+        {"id": "boats", "text": "There is water enough for a boat now. Ring at a bell buoy, and wait beside it.", "when": "goal 2, boat 9999", "gone": "called", "stays": 14},
+        {"id": "boat", "text": "{open} at the buoy to ring for the boat. Every machine near hears it.", "when": "goal 2, boat 12", "gone": "called"}
       ]
     }
   ]
