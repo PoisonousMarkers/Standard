@@ -327,7 +327,7 @@ struct StorageScreen::Impl {
         shownFrom = from;
         shownItem = s.item;
         plate.box->setVisible(d != nullptr);
-        plate.show(s.empty() ? "" : s.item, d ? d->name : "", d ? kindName(d->kind) : "");
+        plate.show(d, d ? d->name : "", d ? kindName(d->kind) : "");
         setText(*itemLine, d ? aboutItem(data, s) : "Go to a thing to see what it does and how it compares with what you take along.");
         std::string what = whatItDoes(data, s);
         if (d && d->kind == ItemKind::Mod)

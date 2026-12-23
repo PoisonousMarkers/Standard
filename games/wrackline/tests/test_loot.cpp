@@ -623,60 +623,300 @@ TEST_CASE("ground: thrown hard at the floor nothing slips through, and what leav
 
 // --- Broken machines ---------------------------------------------------------------------------
 
-TEST_CASE("machines: each pays out once, and the same for the same seed") {
+namespace {
+BrokenMachine broken(const std::string& kind, int i, const vec3& at = kField, float yaw = 0.0f) { return {kind, kind + std::to_string(i), at, yaw}; }
+
+// Before the wreck's side, `out` metres from it: `way` is 0 along x or 2 along z, as the wreck lies.
+void standBy(Raid& r, int index, int way, float out) {
+    const Loot::Case& c = r.loot->cases()[static_cast<size_t>(index)];
+    const vec3 half = r.data.machines.at(c.machine).half;
+    vec3 local(0.0f);
+    local[way] = half[way] + out;
+    r.stand(c.spot.position + glm::angleAxis(c.spot.yaw, math::kUp) * local, c.spot.position + vec3(0, half.y, 0));
+}
+void search(Raid& r, int index) {
+    standBy(r, index, 2, 0.6f);
+    r.in.use = r.in.useHeld = true;
+    r.step(static_cast<int>(r.data.machines.at(r.loot->cases()[static_cast<size_t>(index)].machine).searchTime / kDt) + 5);
+    r.in.useHeld = false;
+    r.step();
+    REQUIRE_FALSE(r.loot->cases()[static_cast<size_t>(index)].sealed);
+}
+std::vector<Stack> inside(const Loot::Case& c) {
+    std::vector<Stack> all;
+    for (const Stack& s : c.holds.slots)
+        if (!s.empty()) all.push_back(s);
+    return all;
+}
+} // namespace
+
+TEST_CASE("wrecks: each machine leaves one, once, and the same for the same seed") {
     Raid a, b;
     a.loot->start(77, {});
     b.loot->start(77, {});
-    const auto broken = [](const std::string& kind, int i) { return BrokenMachine{kind, kind + std::to_string(i), kField + vec3(static_cast<float>(i), 0, 0)}; };
+    const auto at = [](int i) { return kField + vec3(static_cast<float>(i), 0, 0); };
     std::map<std::string, int> found;
     int stacks = 0;
-    for (int i = 0; i < 20; ++i) stacks += a.loot->machineBroke(broken("drover", i));
-    CHECK(static_cast<int>(a.loot->ground().size()) == stacks);
-    for (int i = 0; i < 20; ++i) CHECK(a.loot->machineBroke(broken("drover", i)) == 0);
-    CHECK(static_cast<int>(a.loot->ground().size()) == stacks);
-    for (const Loot::Item& i : a.loot->ground()) {
-        ++found[i.stack.item];
-        const ItemDef* d = a.data.find(i.stack.item);
-        CHECK(i.stack.count >= d->foundMin);
-        CHECK(i.stack.count <= d->foundMax);
+    for (int i = 0; i < 20; ++i) {
+        const int n = a.loot->machineBroke(broken("drover", i, at(i), 0.1f * static_cast<float>(i)));
+        CHECK(n == static_cast<int>(inside(a.loot->cases().back()).size()));
+        stacks += n;
     }
+    CHECK(a.loot->cases().size() == 20);
+    for (int i = 0; i < 20; ++i) CHECK(a.loot->machineBroke(broken("drover", i, at(i))) == 0);
+    CHECK(a.loot->cases().size() == 20);
+    CHECK(a.loot->ground().empty()); // nothing falls out of them
+    int held = 0;
+    for (size_t i = 0; i < a.loot->cases().size(); ++i) {
+        const Loot::Case& c = a.loot->cases()[i];
+        CHECK(c.machine == "drover");
+        CHECK(c.name == "Drover wreck");
+        CHECK(c.sealed);
+        CHECK_FALSE(c.bag);
+        CHECK_FALSE(c.body);
+        CHECK(glm::distance(c.spot.position, at(static_cast<int>(i))) < 0.01f);
+        CHECK(c.spot.yaw == 0.1f * static_cast<float>(i));
+        for (const Stack& s : inside(c)) {
+            ++held;
+            ++found[s.item];
+            const ItemDef* d = a.data.find(s.item);
+            CHECK(s.count >= d->foundMin);
+            CHECK(s.count <= d->foundMax);
+        }
+    }
+    CHECK(held == stacks);
     CHECK(found["shell_plate"] == 20); // always
     CHECK(found["wheel_motor"] > 8);
     CHECK(found["wheel_motor"] < 20);
     CHECK(found["gun_barrels"] > 3);
     CHECK(found["gun_barrels"] < 17);
-    CHECK(found.size() == 3);
+    CHECK(found["drover_core"] > 2);
+    CHECK(found["drover_core"] < 16);
+    CHECK(found.size() == 4);
 
     // In whatever order they break.
-    for (int i = 19; i >= 0; --i) b.loot->machineBroke(broken("drover", i));
-    std::multiset<std::string> x, y;
-    for (const Loot::Item& i : a.loot->ground()) x.insert(i.stack.item + std::to_string(i.stack.count) + " " + std::to_string(i.from.x));
-    for (const Loot::Item& i : b.loot->ground()) y.insert(i.stack.item + std::to_string(i.stack.count) + " " + std::to_string(i.from.x));
-    CHECK(x == y);
+    for (int i = 19; i >= 0; --i) b.loot->machineBroke(broken("drover", i, at(i)));
+    REQUIRE(b.loot->cases().size() == 20);
+    for (size_t i = 0; i < 20; ++i) CHECK(a.loot->cases()[i].holds.slots == b.loot->cases()[19 - i].holds.slots);
 
     CHECK(a.loot->machineBroke({"toaster", "toaster1", kField}) == 0);
-    for (const char* kind : {"lark", "picker", "locker", "bulwark", "gantry"}) {
-        int most = 0;
-        for (int i = 0; i < 8; ++i) most = std::max(most, a.loot->machineBroke(broken(kind, i)));
-        INFO(kind);
-        CHECK(most > 0);
-    }
+    CHECK(a.loot->cases().size() == 20);
     a.loot->start(78, {}); // a new raid: they are whole again
+    CHECK(a.loot->cases().empty());
     CHECK(a.loot->machineBroke(broken("drover", 0)) > 0);
 }
 
-TEST_CASE("machines: what falls out by a wall stays on this side of it, within reach") {
+TEST_CASE("wrecks: the chances hold, the core lies first and is its own, and none is empty") {
     Raid r;
-    for (int i = 0; i < 30; ++i) r.loot->machineBroke({"drover", std::to_string(i), vec3(-51.0f, 0, -21.0f + 0.65f * static_cast<float>(i))});
-    r.step(240);
-    REQUIRE(r.loot->ground().size() > 40);
-    for (const Loot::Item& i : r.loot->ground()) {
-        const vec3 p = r.loot->position(i);
-        INFO(i.stack.item, " at ", p.x, ", ", p.y, ", ", p.z);
-        CHECK(p.x > -52.0f);
-        CHECK(p.y > 0.0f);
-        CHECK(p.y < 1.7f);
+    constexpr int kMany = 1500;
+    for (const auto& [kind, m] : r.data.machines) {
+        INFO(kind);
+        r.loot->start(9, {});
+        std::map<std::string, int> found;
+        for (int i = 0; i < kMany; ++i) {
+            REQUIRE(r.loot->machineBroke(broken(kind, i)) > 0);
+            const Loot::Case& c = r.loot->cases().back();
+            const std::vector<Stack> all = inside(c);
+            REQUIRE_FALSE(all.empty());
+            for (size_t k = 0; k < all.size(); ++k) {
+                ++found[all[k].item];
+                if (r.data.find(all[k].item)->kind == ItemKind::Core) {
+                    REQUIRE(all[k].item == m.core);
+                    REQUIRE(c.holds.slots[0] == all[k]);
+                }
+            }
+            REQUIRE(r.loot->holdsCore(c) == (c.holds.slots[0].item == m.core));
+        }
+        const auto about = [&](const std::string& item, float want, float more = 0.0f) {
+            const float share = static_cast<float>(found[item]) / static_cast<float>(kMany), spread = std::sqrt(want * (1.0f - want) / static_cast<float>(kMany));
+            INFO(item, ": ", share, ", wanted ", want);
+            CHECK(share >= want - 3.5f * spread - 1.0e-4f);
+            CHECK(share <= want + 3.5f * spread + more + 1.0e-4f);
+        };
+        about(m.core, m.coreChance);
+        // The first part also stands in where all the others failed.
+        float none = 1.0f - m.coreChance;
+        for (const Salvage& s : m.parts) none *= 1.0f - s.chance;
+        for (size_t i = 0; i < m.parts.size(); ++i) about(m.parts[i].item, m.parts[i].chance, i == 0 ? none : 0.0f);
+        CHECK(found.size() == m.parts.size() + 1);
     }
+}
+
+TEST_CASE("wrecks: a machine none of whose chances come up still leaves its first part") {
+    Raid r;
+    Machine& m = r.data.machines.at("lark");
+    m.coreChance = 0.0f;
+    for (Salvage& s : m.parts) s.chance = 0.0f;
+    for (int i = 0; i < 20; ++i) {
+        CHECK(r.loot->machineBroke(broken("lark", i)) == 1);
+        CHECK(r.loot->cases().back().holds.slots[0].item == m.parts.front().item);
+        CHECK_FALSE(r.loot->holdsCore(r.loot->cases().back()));
+    }
+}
+
+TEST_CASE("wrecks: searching takes each machine's own time, and is heard all the while") {
+    std::map<std::string, float> took;
+    for (const char* kind : {"lark", "bulwark"}) {
+        INFO(kind);
+        Raid r;
+        r.loot->start(8, {});
+        r.loot->machineBroke(broken(kind, 1));
+        standBy(r, 0, 2, 0.6f);
+        r.step();
+        CHECK(r.loot->target().type == Loot::Target::Type::Case);
+        CHECK(r.noises.empty());
+        CHECK(r.loot->store(Loot::Where::Case, 0) == nullptr); // not searched yet
+        r.in.use = r.in.useHeld = true;
+        int steps = 0;
+        const int half = static_cast<int>(std::lround(0.5f * r.data.machines.at(kind).searchTime / kDt));
+        while (r.loot->cases()[0].sealed && steps < 1000) {
+            r.step();
+            if (++steps == half) CHECK(r.loot->openProgress() == doctest::Approx(0.5f).epsilon(0.03));
+        }
+        took[kind] = static_cast<float>(steps) * kDt;
+        CHECK(took[kind] == doctest::Approx(r.data.machines.at(kind).searchTime).epsilon(0.012));
+        CHECK(r.count(Ev::CaseStarted) == 1);
+        CHECK(r.count(Ev::CaseOpened) == 1);
+        REQUIRE(r.noises.size() == static_cast<size_t>(steps));
+        for (const Noise& n : r.noises) {
+            CHECK(n.radius == r.data.rules.searchNoise);
+            CHECK_FALSE(n.gunfire);
+            CHECK(flat(n.position, kField) < 0.01f);
+        }
+        r.step(60);
+        CHECK(r.noises.size() == static_cast<size_t>(steps)); // quiet again
+        REQUIRE(r.loot->store(Loot::Where::Case, 0) != nullptr);
+        r.in.useHeld = false;
+        r.use(); // the next press looks inside
+        CHECK(r.count(Ev::CaseLooked) == 1);
+    }
+    CHECK(took["lark"] == doctest::Approx(1.5f).epsilon(0.012));
+    CHECK(took["bulwark"] == doctest::Approx(3.0f).epsilon(0.012));
+    CHECK(shippedLoot().rules.searchNoise == 20.0f);
+}
+
+TEST_CASE("wrecks: letting go, walking off or losing your hands starts the search over") {
+    Raid r;
+    r.loot->start(8, {});
+    r.loot->machineBroke(broken("bulwark", 1));
+    standBy(r, 0, 2, 0.6f);
+    r.in.use = r.in.useHeld = true;
+    r.step(170);
+    REQUIRE(r.loot->opening() == 0);
+    SUBCASE("letting go") { r.in.useHeld = false; }
+    SUBCASE("walking off") { standBy(r, 0, 2, 2.2f); }
+    SUBCASE("going down") { r.in.able = false; }
+    SUBCASE("the water lifts you") { r.in.afloat = true; }
+    r.step();
+    CHECK(r.loot->opening() == -1);
+    CHECK(r.loot->openProgress() == 0.0f);
+    CHECK(r.count(Ev::CaseStopped) == 1);
+    r.in.able = true;
+    r.in.afloat = false;
+    standBy(r, 0, 2, 0.6f);
+    r.in.use = r.in.useHeld = true;
+    r.step(170);
+    CHECK(r.loot->cases()[0].sealed);
+    r.step(15);
+    CHECK_FALSE(r.loot->cases()[0].sealed);
+}
+
+TEST_CASE("wrecks: reach is measured from the side, however big it is and however it lies") {
+    for (const char* kind : {"lark", "bulwark", "gantry"})
+        for (const float yaw : {0.0f, 0.5f * math::kPi, 0.7f, -2.4f})
+            for (const int way : {0, 2}) {
+                Raid r;
+                r.loot->start(8, {});
+                r.loot->machineBroke(broken(kind, 1, kField, yaw));
+                INFO(kind, " turned ", yaw, ", along ", way);
+                standBy(r, 0, way, r.data.rules.reach - 0.05f);
+                r.step();
+                CHECK(r.loot->nearCase(0));
+                CHECK(r.loot->target().type == Loot::Target::Type::Case);
+                standBy(r, 0, way, r.data.rules.reach + 0.05f);
+                r.step();
+                CHECK_FALSE(r.loot->nearCase(0));
+                CHECK(r.loot->target().type == Loot::Target::Type::None);
+            }
+    // A Bulwark is longer than it is wide: the same step away from its middle is near one way and far the other.
+    Raid r;
+    r.loot->machineBroke(broken("bulwark", 1, kField, 0.5f * math::kPi));
+    r.stand(kField + vec3(3.4f, 0, 0), kField);
+    r.step();
+    CHECK(r.loot->nearCase(0));
+    r.stand(kField + vec3(0, 0, 3.4f), kField);
+    r.step();
+    CHECK_FALSE(r.loot->nearCase(0));
+}
+
+TEST_CASE("wrecks: not while afloat, and not through a wall") {
+    Raid r;
+    r.loot->machineBroke(broken("drover", 1));
+    standBy(r, 0, 2, 0.6f);
+    r.in.afloat = true;
+    r.use();
+    CHECK(r.loot->target().type == Loot::Target::Type::None);
+    CHECK(r.loot->opening() == -1);
+    r.in.afloat = false;
+    r.use();
+    CHECK(r.count(Ev::CaseStarted) == 1);
+    // The pen's west wall runs from x -52.4 to -52. From its own side a wreck beside it can be searched, from the other not.
+    const vec3 by(-51.0f, 0, -10);
+    r.loot->machineBroke(broken("drover", 2, by));
+    r.stand(by + vec3(1.2f, 0, 0), by + vec3(0, 0.6f, 0));
+    r.step();
+    CHECK(r.loot->target().type == Loot::Target::Type::Case);
+    r.stand(by + vec3(-1.8f, 0, 0), by + vec3(0, 0.6f, 0));
+    r.step();
+    CHECK(r.loot->nearCase(1));
+    CHECK(r.loot->target().type == Loot::Target::Type::None);
+}
+
+TEST_CASE("wrecks: one that came apart in the air lies on the floor below") {
+    Raid r;
+    r.loot->machineBroke(broken("lark", 1, kField + vec3(0, 6, 0)));
+    r.loot->machineBroke(broken("lark", 2, kField + vec3(5, 0.1f, 0)));
+    r.loot->machineBroke(broken("lark", 3, vec3(200, 4, 0))); // no floor there: it stays where it was
+    CHECK(r.loot->cases()[0].spot.position.y == doctest::Approx(0.0f).epsilon(0.01));
+    CHECK(r.loot->cases()[1].spot.position.y == doctest::Approx(0.0f).epsilon(0.01));
+    CHECK(r.loot->cases()[2].spot.position.y == 4.0f);
+    search(r, 0);
+}
+
+TEST_CASE("wrecks: the core is gone from it once you take it, and back when you put it back") {
+    Raid r;
+    r.loot->start(8, {});
+    r.loot->machineBroke(broken("bulwark", 1)); // always has one
+    r.loot->leaveBag("Your pack", {kField + vec3(8, 0, 0), 0.0f}, {{"lark_core", 1}});
+    CHECK(r.loot->holdsCore(r.loot->cases()[0]));
+    CHECK_FALSE(r.loot->holdsCore(r.loot->cases()[1])); // a bag with one in it is no wreck
+    search(r, 0);
+    CHECK(r.loot->holdsCore(r.loot->cases()[0])); // looking does not take it
+    using W = Loot::Where;
+    CHECK(r.loot->moveAny({W::Case, 1}, W::Pack, 99, 0) > 0);
+    CHECK(r.loot->holdsCore(r.loot->cases()[0]));
+    REQUIRE(r.loot->moveAny({W::Case, 0}, W::Pack, 99, 0) == 1);
+    CHECK_FALSE(r.loot->holdsCore(r.loot->cases()[0]));
+    CHECK(r.loot->pack.count("bulwark_core") == 1);
+    REQUIRE(r.loot->moveAny({W::Pack, 1}, W::Case, 1, 0) == 1);
+    CHECK(r.loot->holdsCore(r.loot->cases()[0]));
+}
+
+TEST_CASE("cases: no case ever holds a core, at any site") {
+    Raid r;
+    std::vector<Loot::Site> all;
+    for (const auto& [id, site] : r.data.sites) all.push_back({id, vec3(0.0f)});
+    size_t cases = 0;
+    for (u64 seed = 0; seed < 300; ++seed) {
+        r.loot->start(seed, all);
+        for (const Loot::Case& c : r.loot->cases()) {
+            ++cases;
+            REQUIRE(c.machine.empty());
+            REQUIRE_FALSE(r.loot->holdsCore(c));
+            for (const Stack& s : inside(c)) REQUIRE(r.data.find(s.item)->kind != ItemKind::Core);
+        }
+    }
+    CHECK(cases > 3000);
 }
 
 // --- The lost pack and saving ------------------------------------------------------------------
@@ -712,7 +952,8 @@ void play(Raid& r) {
     r.loot->pack.pouch.add(r.data, "medicine", 4);
     r.loot->pack.bag.slots[17] = {"bolts", 9};
     r.loot->drop({Loot::Where::Pack, 17}, 4, -1);
-    r.loot->machineBroke({"drover", "drover/3", kField});
+    r.loot->machineBroke({"drover", "drover/3", kField, 0.4f});
+    r.loot->machineBroke({"lark", "lark/1", kField + vec3(-6, 0, 0), 0.0f, true});
     r.loot->leaveBag("Your pack", {kField + vec3(6, 0, 0), 1.0f}, {{"tools", 2}, {"books", 1}});
     r.step(40); // some of it still in the air
 }
@@ -734,7 +975,13 @@ TEST_CASE("saving: written out, read back in another world, and nothing is diffe
     CHECK(b.loot->carried() == a.loot->carried());
     CHECK(b.loot->cases().size() == a.loot->cases().size());
     CHECK(b.loot->ground().size() == a.loot->ground().size());
-    CHECK(b.loot->machineBroke({"drover", "drover/3", kField}) == 0); // already emptied
+    CHECK(b.loot->machineBroke({"drover", "drover/3", kField}) == 0); // already left its wreck
+    for (size_t i = 0; i < a.loot->cases().size(); ++i) {
+        const Loot::Case &x = a.loot->cases()[i], &y = b.loot->cases()[i];
+        CHECK(x.machine == y.machine);
+        CHECK(x.body == y.body);
+        CHECK(a.loot->holdsCore(x) == b.loot->holdsCore(y));
+    }
     // And it goes on: settle, reach into the open case, open another.
     b.step(200);
     for (const Loot::Item& i : b.loot->ground()) CHECK(b.loot->position(i).y > 0.0f);
@@ -743,9 +990,56 @@ TEST_CASE("saving: written out, read back in another world, and nothing is diffe
     CHECK(b.loot->store(Loot::Where::Case, 1) != nullptr);
     b.open(0);
     // The next machine gives the same in both.
-    const size_t na = a.loot->ground().size(), nb = b.loot->ground().size();
     CHECK(a.loot->machineBroke({"bulwark", "bulwark/1", kField}) == b.loot->machineBroke({"bulwark", "bulwark/1", kField}));
-    for (size_t i = 0; na + i < a.loot->ground().size(); ++i) CHECK(a.loot->ground()[na + i].stack == b.loot->ground()[nb + i].stack);
+    CHECK(a.loot->cases().back().holds.slots == b.loot->cases().back().holds.slots);
+    // And the wreck from before can be searched, with the same in it.
+    const auto wreck = std::find_if(b.loot->cases().begin(), b.loot->cases().end(), [](const Loot::Case& c) { return c.machine == "drover"; });
+    REQUIRE(wreck != b.loot->cases().end());
+    const auto index = static_cast<size_t>(wreck - b.loot->cases().begin());
+    search(b, static_cast<int>(index));
+    CHECK(b.loot->cases()[index].holds.slots == a.loot->cases()[index].holds.slots);
+}
+
+TEST_CASE("saving: a searched wreck stays searched, and what you took stays out of it") {
+    Raid a, b;
+    a.loot->start(8, {});
+    a.loot->machineBroke(broken("bulwark", 1));
+    a.loot->machineBroke(broken("lark", 1, kField + vec3(8, 0, 0)));
+    search(a, 0);
+    REQUIRE(a.loot->moveAny({Loot::Where::Case, 0}, Loot::Where::Pack, 1, 0) == 1); // the core
+    REQUIRE(b.loot->load(a.loot->save()));
+    REQUIRE(b.loot->cases().size() == 2);
+    CHECK_FALSE(b.loot->cases()[0].sealed);
+    CHECK_FALSE(b.loot->holdsCore(b.loot->cases()[0]));
+    CHECK(b.loot->cases()[1].sealed);
+    CHECK(b.loot->machineBroke(broken("bulwark", 1)) == 0);
+    CHECK(b.loot->machineBroke(broken("lark", 1)) == 0);
+    CHECK(b.loot->cases().size() == 2);
+}
+
+TEST_CASE("saving: one from before there were wrecks still loads") {
+    Raid a, b;
+    a.loot->start(8, {{"yard", vec3(0.0f)}});
+    a.loot->pack.bag.add(a.data, "bolts", 3);
+    a.loot->place({"wheel_motor", 1}, kField + vec3(0, 1, 0)); // as machines used to leave them
+    Json j = a.loot->save();
+    j["version"] = 2;
+    j["machines"] = {"drover/3"};
+    for (Json& c : j["cases"]) {
+        c.erase("machine");
+        c.erase("body");
+    }
+    std::string error;
+    const bool ok = b.loot->load(j, &error);
+    REQUIRE_MESSAGE(ok, error);
+    CHECK(contents(*b.loot) == contents(*a.loot));
+    for (const Loot::Case& c : b.loot->cases()) CHECK(c.machine.empty());
+    CHECK(b.loot->pack.bag.slots[0] == Stack{"bolts", 3});
+    CHECK(b.loot->ground().size() == 1);
+    CHECK(b.loot->machineBroke({"drover", "drover/3", kField}) == 0); // it left its parts then
+    CHECK(b.loot->machineBroke({"drover", "drover/4", kField}) > 0);
+    CHECK(b.loot->save()["version"] == 3);
+    b.open(0);
 }
 
 TEST_CASE("saving: a half-opened case starts over") {
@@ -775,7 +1069,7 @@ TEST_CASE("saving: a broken save says why and changes nothing") {
     const std::pair<const char*, Break> breaks[] = {
         {"nothing", [](Json& j) { j = Json(); }},
         {"a list", [](Json& j) { j = Json::array(); }},
-        {"later version", [](Json& j) { j["version"] = 3; }},
+        {"later version", [](Json& j) { j["version"] = 4; }},
         {"no such version", [](Json& j) { j["version"] = 0; }},
         {"no kit", [](Json& j) { j.erase("kit"); }},
         {"worn", [](Json& j) { j["worn"] = "yes"; }},
@@ -797,6 +1091,11 @@ TEST_CASE("saving: a broken save says why and changes nothing") {
         {"case turned beyond numbers", [](Json& j) { j["cases"][0]["yaw"] = 1e39; }},
         {"case size", [](Json& j) { j["cases"][0]["size"] = -1; }},
         {"case sealed", [](Json& j) { j["cases"][0]["sealed"] = "yes"; }},
+        {"no such machine", [](Json& j) { j["cases"].back()["machine"] = "toaster"; }},
+        {"machine", [](Json& j) { j["cases"][0]["machine"] = 3; }},
+        {"no machine", [](Json& j) { j["cases"][0].erase("machine"); }},
+        {"body", [](Json& j) { j["cases"][0]["body"] = "yes"; }},
+        {"no body", [](Json& j) { j["cases"][0].erase("body"); }},
         {"last case", [](Json& j) { j["cases"].back().erase("holds"); }},
     };
     for (const auto& [what, spoil] : breaks) {

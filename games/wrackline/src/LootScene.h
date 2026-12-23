@@ -38,7 +38,7 @@ private:
     void newRaid(u64 seed);
     void endTrip(bool gotOut);
     void tripSelftest();
-    void fakeWreck(); // a stand-in for a robot coming apart
+    void fakeWreck(const vec3& at, float yaw); // a stand-in for a robot coming apart, another kind each time
     void stageLoot();
     void standAt(const Loot::Case& c, float away = 1.3f);
 

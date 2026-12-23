@@ -202,6 +202,9 @@ bool LootData::parseLoot(const std::string& text, std::string* error) {
             if (m.searchTime < 0.0f) wrong(id + ": \"search\" is too small");
             if (m.half.x <= 0.0f || m.half.y <= 0.0f || m.half.z <= 0.0f) wrong(id + " has no size");
             for (const Json& p : b.at("parts")) m.parts.push_back({p.at("item").get<std::string>(), p.value("chance", 1.0f)});
+            if (m.parts.empty()) wrong(id + " has no parts, so its wreck could be empty");
+            for (const Salvage& s : m.parts)
+                if (s.chance < 0.0f || s.chance > 1.0f) wrong(id + ": the \"chance\" of " + s.item + " lies between 0 and 1");
             broken[id] = std::move(m);
         }
         checkMachines(items, broken);

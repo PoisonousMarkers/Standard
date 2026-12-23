@@ -318,6 +318,8 @@ TEST_CASE("town files: a mistake is refused, names the place, and changes nothin
         {true, R"("Traders Pay": 0.5, "Traders Ask": 1.5)", R"("Traders Pay": 0.9, "Traders Ask": 0.8)", "traders", "pay more than they ask"},
         {true, R"("price": 9)", R"("price": 1)", "smith", "plank"},
         {true, R"("stock": [3, 3], "price": 9)", R"("stock": [3, 3]}, {"item": "relic", "stock": [1, 1])", "smith, relic", "worth"},
+        // A core only comes from a wreck
+        {true, R"({"item": "plank", "stock": [3, 3], "price": 9})", R"({"item": "heart", "stock": [1, 1], "price": 9})", "smith, heart", "no trader sells"},
         // Twice, or without a name
         {true, R"("id": "cook")", R"("id": "smith")", "smith", "twice"},
         {true, R"("id": "cook")", R"("id": "")", "trader", "no id"},

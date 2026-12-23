@@ -19,7 +19,7 @@
 //   --loot [--seed N]           the yard with supply cases, things to pick up and the pack (LootScene.h)
 //   --loot-shot N               a staged moment of that for screenshots, 1..7
 //   --storage                   what you own at home, what you take along, and the way out to the yard and back (StorageScene.h)
-//   --storage-shot N            a staged moment of that for screenshots, 1..3
+//   --storage-shot N            a staged moment of that for screenshots, 1..4
 //   --home [--seed N]           High Staithe between raids: storage, traders, contracts, workshops, building (HomeScene.h)
 //   --home-shot N               a staged moment of that for screenshots, 1..11
 //   --selftest                  presses real keys on the real scene; exits 0 / 1

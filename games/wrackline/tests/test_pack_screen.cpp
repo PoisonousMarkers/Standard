@@ -421,6 +421,26 @@ TEST_CASE("pack screen: a case beside the pack") {
     }
 }
 
+TEST_CASE("pack screen: the wreck of a robot, with its core in the first slot") {
+    Bench b;
+    REQUIRE(b.loot->machineBroke({.kind = "bulwark", .id = "one", .at = vec3(0, 0, -3.0f)}) > 0); // it always has one
+    b.body.forward = glm::normalize(vec3(0, -0.3f, -1));
+    b.body.use = b.body.useHeld = true;
+    b.frame();
+    b.body.use = false;
+    for (int i = 0; i < 240; ++i) b.frame(); // searched
+    b.body.useHeld = false;
+    b.screen.open(static_cast<int>(b.loot->cases().size()) - 1);
+    b.frame();
+    CHECK(b.reads("Bulwark wreck"));
+    CHECK(b.reads("to or from the wreck"));
+    CHECK(b.has(kThere) == Stack{"bulwark_core", 1});
+    b.focus(kThere);
+    b.frame();
+    CHECK(b.reads("Robot core, 4.0 kg"));
+    CHECK(b.reads("Only from the wreck of a Bulwark."));
+}
+
 TEST_CASE("pack screen: gamepad") {
     Bench b;
     b.openBag({{"bolts", 5}, {"medicine", 1}});

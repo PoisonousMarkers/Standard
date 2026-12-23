@@ -133,6 +133,23 @@ TEST_CASE("loot.json: the limits of the design, and sites that make sense") {
         }
 }
 
+TEST_CASE("loot.json: every core belongs to exactly one machine, and to no case") {
+    const LootData d = shippedLoot();
+    int cores = 0;
+    for (const ItemDef& i : d.items) {
+        if (i.kind != ItemKind::Core) continue;
+        ++cores;
+        INFO(i.id);
+        CHECK(std::count_if(d.machines.begin(), d.machines.end(), [&](const auto& m) { return m.second.core == i.id; }) == 1);
+        CHECK_FALSE(i.inCases);
+    }
+    CHECK(cores == static_cast<int>(d.machines.size()));
+    for (const auto& [id, site] : d.sites) {
+        INFO(id);
+        CHECK(site.kinds.count(ItemKind::Core) == 0);
+    }
+}
+
 TEST_CASE("items: a mistake in a file is refused, explained, and changes nothing") {
     LootData d = shippedLoot();
     const size_t items = d.items.size(), sites = d.sites.size();
@@ -152,6 +169,9 @@ TEST_CASE("items: a mistake in a file is refused, explained, and changes nothing
         swapped(goodItems, R"("id": "copper_cable")", R"("id": "shell_plate")"), // twice
         swapped(goodItems, R"("id": "copper_cable")", R"("id": "")"),
         swapped(goodItems, R"("id": "wheel_motor")", R"("id": "wheel_engine")"), // a machine still drops the old one
+        swapped(goodItems, R"("id": "lark_core")", R"("id": "lark_heart")"),     // and this one still holds the old one
+        swapped(goodItems, R"("name": "Lark core",       "kind": "core")", R"("name": "Lark core",       "kind": "part")"),
+        swapped(goodItems, R"("name": "Lark core",)", R"("name": "Lark core", "cases": true,)"),
     };
     for (const std::string& text : badItems) {
         std::string error;
@@ -172,6 +192,19 @@ TEST_CASE("items: a mistake in a file is refused, explained, and changes nothing
         swapped(goodLoot, R"("scrap": 3)", R"("scraps": 3)"),
         swapped(goodLoot, "[-50, 0, 11.5, 180]", "[-50, 0, 11.5]"),
         swapped(goodLoot, R"("item": "fan_motor")", R"("item": "fan_engine")"),
+        swapped(goodLoot, R"("core": "lark_core")", R"("core": "no_such_core")"),
+        swapped(goodLoot, R"("core": "lark_core")", R"("core": "bolts")"),
+        swapped(goodLoot, R"("core": "lark_core")", R"("core": "drover_core")"), // two machines, one core
+        swapped(goodLoot, R"("item": "fan_motor")", R"("item": "lark_core")"),
+        swapped(goodLoot, R"("core chance": 0.6)", R"("core chance": 1.2)"),
+        swapped(goodLoot, R"("core chance": 0.6)", R"("core chance": -0.1)"),
+        swapped(goodLoot, R"("item": "fan_motor", "chance": 0.6)", R"("item": "fan_motor", "chance": 1.6)"),
+        swapped(goodLoot, R"("item": "fan_motor", "chance": 0.6)", R"("item": "fan_motor", "chance": -0.6)"),
+        swapped(goodLoot, R"([{"item": "beam_emitter", "chance": 1.0}])", "[]"),
+        swapped(goodLoot, "[0.6, 0.4, 0.8]", "[0.6, 0, 0.8]"),
+        swapped(goodLoot, "[0.6, 0.4, 0.8]", "[0.6, 0.4]"),
+        swapped(goodLoot, R"("name": "Lark",)", R"("name": "",)"),
+        swapped(goodLoot, R"("search": 4.0)", R"("search": -4.0)"),
     };
     for (const std::string& text : badLoot) {
         std::string error;

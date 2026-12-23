@@ -225,11 +225,16 @@ void Loot::buildWreck(Case& c) {
         m_world.setParent(e, c.root, false);
         return e;
     };
-    if (c.body) { // STAND-IN: a hull on its side and a torn plate
-        box({0.0f, half.y * 0.55f, 0.0f}, {half.x * 1.1f, half.y * 1.0f, half.z * 1.3f}, glm::angleAxis(0.35f, math::kForward), 0x30363a);
-        box({half.x * 0.7f, half.y * 0.25f, half.z * 0.3f}, {half.x * 0.9f, 0.04f, half.z * 0.9f}, glm::angleAxis(0.25f, math::kRight), 0xcfcdc4);
+    if (c.body) { // STAND-IN: a hull on its side, what is left of its shell, a torn plate and a bent strut
+        const quat tilt = glm::angleAxis(0.35f, math::kForward);
+        const vec3 middle(0.0f, half.y * 0.55f, 0.0f);
+        box(middle, {half.x * 1.1f, half.y * 1.0f, half.z * 1.3f}, tilt, 0x30363a);
+        box(middle + tilt * vec3(0, half.y * 0.08f, half.z * 0.45f), {half.x * 1.2f, half.y * 1.0f, half.z * 0.5f}, tilt, 0xcfcdc4);
+        box(middle + tilt * vec3(0, -half.y * 0.1f, -half.z * 0.5f), {half.x * 1.2f, half.y * 0.7f, half.z * 0.2f}, tilt, 0xcfcdc4);
+        box({half.x * 0.7f, half.y * 0.2f, -half.z * 0.2f}, {half.x * 0.7f, 0.04f, half.z * 0.7f}, glm::angleAxis(0.25f, math::kRight), 0xcfcdc4);
+        box({-half.x * 0.6f, half.y * 0.45f, -half.z * 0.45f}, {half.x * 0.9f, half.y * 0.16f, half.y * 0.16f}, glm::angleAxis(0.5f, math::kForward), 0x4a5358);
     }
-    c.lamp = box({0.0f, half.y * 1.15f, 0.0f}, vec3(0.13f), glm::angleAxis(0.6f, glm::normalize(vec3(1, 1, 0))), 0x2a2438); // STAND-IN for the core showing through
+    c.lamp = box({0.0f, half.y * 1.15f, 0.0f}, vec3(0.1f + 0.25f * half.y), glm::angleAxis(0.6f, glm::normalize(vec3(1, 1, 0))), 0x2a2438); // STAND-IN for the core showing through
     PointLightComponent light;
     light.color = color::hex(kCoreGlow);
     light.intensity = 2.5f;
@@ -297,7 +302,7 @@ void Loot::dress(Case& c) {
     const bool wreck = !c.machine.empty(), on = wreck ? holdsCore(c) : c.sealed;
     MeshRenderer& lamp = m_world.get<MeshRenderer>(c.lamp);
     lamp.material.emissive = wreck ? color::hex(kCoreGlow) : vec3(1.0f);
-    lamp.material.emissiveIntensity = on ? 6.0f : 0.0f; // steady: a white light that pulses is a calm machine
+    lamp.material.emissiveIntensity = !on ? 0.0f : wreck ? 1.9f : 6.0f; // steady: a white light that pulses is a calm machine. A core any brighter turns white
     if (wreck) lamp.visible = on;
     for (const Entity e : m_world.children(c.root))
         if (auto* light = m_world.tryGet<PointLightComponent>(e)) light->enabled = on;
@@ -363,6 +368,8 @@ int Loot::machineBroke(const BrokenMachine& b) {
     c.machine = b.kind;
     c.body = b.gone;
     c.spot = {b.at, b.yaw};
+    // A Lark can come apart against a wall or on the water: its wreck lies on the floor below.
+    if (const RayHit floor = m_physics.raycast(Ray{b.at + vec3(0, 0.3f, 0), vec3(0, -1, 0)}, 60.0f, kLayerWorld); floor && floor.distance > 0.3f) c.spot.position.y -= floor.distance - 0.3f;
     c.holds.slots.assign(std::max(found->second.parts.size() + 1, static_cast<size_t>(kCaseSlots)), {});
     const auto put = [&](const std::string& item, float chance) {
         const float roll = dice.share();
