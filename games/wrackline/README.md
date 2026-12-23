@@ -29,7 +29,7 @@ space. It gives no protection, and the gun is ready 0.2 s after it.
 These are under "Test areas" on the main menu, with a test raid and a test town that have files of their own. The game
 itself is [the first two buttons](#the-game).
 
-Not in it yet: the first raids that teach you, the line gun, final art.
+Not in it yet: the line gun, final art.
 
 ## Build and run
 
@@ -175,7 +175,7 @@ become the longer one of an empty gun). The Scupper changes its whole drum, 6 sh
 
 Toggles for sprint, aim and crouch, inverted look and camera shake are under `Controls` in `movement.json`.
 Those that are a matter of taste are on the settings page of the menus: look, aim and stick speed, inverted look, press
-once or hold for sprint, aim and crouch, camera shake, field of view (50 to 70 degrees) and volume. They are kept in
+once or hold for sprint, aim and crouch, camera shake, the hints of the first raids, field of view (50 to 70 degrees) and volume. They are kept in
 `settings.json` in the SDL pref path (`%APPDATA%\Standard\Wrackline\` on Windows) and win over `movement.json`.
 
 `session.log` in the same folder says when the game started, when it closed and why. A start with no end
@@ -191,6 +191,22 @@ workshops know: the Radio room forecasts the water, the ways out and when each s
 machines (2); the Boathouse sends boats in 30 s (2) and lets one wait where you choose (3). With nothing packed you go
 with the free kit. Then the raid (see [below](#a-raid-on-the-grey-ground)), its report, and home with what you carried.
 Pausing a raid saves it.
+
+### The first raids
+
+The first four raids of a new game teach it, on the same ground as all others: **The Causeway** (moving, cases, the clock,
+the way out; no gun), **Follow the Drover** (being quiet, the first gun, the skip), **The way back** (plates, weak points,
+the bandage, a decoy bell) and **The whole tide** (all 25 minutes, and your first boat). The go-out page says what each is
+about in place of difficulty and forecast, and has "Skip the first raids". In the raid the goal stands under the place at
+the top left, with a mark over it in the world, and hints come one at a time, each once in a game, with the keys of the
+device in use. In the first three the town lends you what you need: your own things stay at home, and going down costs only
+what you had just found. What you find is yours when you get out. The next one comes when the goal is met; till then it is
+the same again. A game file from before there were any is past them.
+
+All of it is in `assets/data/first_raids.json`: clock, machines and their rounds, what is lent and what lies where, ways
+out, goals, hints and reward. Places are metres from the middle of a site, so they move with it. A mistake there is said
+when the game starts, with where it is. `FirstRaids` has the rules, without a screen: `RaidGame::plan()` is all it changes
+in a raid, `Campaign` asks it before and after one, and `RaidScene` shows it.
 
 `Campaign` is all of that without a screen: `Home`, `Town`, `RaidProfile` and one `HomeFile` with a section for each. You
 are out exactly as long as the file has a raid to go on with, so a crash never doubles or loses a thing. A raid that can't
@@ -215,7 +231,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 
 | | |
 |---|---|
-| `--game --selftest` | plays the game with real keys: menu, new game, town, three raids, stop and go on (`LoopTest`) |
+| `--game --selftest` | plays the game with real keys: menu, new game, the first of the first raids and the way past the others, town, three raids, stop and go on (`LoopTest`) |
 | `--seed N` | of a new game: its stock, contracts and raids |
 | `--raid` | a raid on the grey ground instead of the yard; with `--selftest`, its own self-test |
 | `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena, 5 Bulwark, 6 models, 7 Locker |
@@ -235,7 +251,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--storage` | what you own at home and what you take along, see below |
 | `--storage-shot N` | a staged moment of that for screenshots, 1 to 4 (4: the robot cores) |
 | `--home` | High Staithe between raids, the test town, see below |
-| `--home-shot N` | a staged moment of that for screenshots, 1 to 15; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table |
+| `--home-shot N` | a staged moment of that for screenshots, 1 to 16; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table, 16 the page of the very first raid |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot`, `--storage` or `--home`: that part's own run) |
 
 ## Loot, the pack and supply cases (`--loot`)
@@ -319,7 +335,8 @@ climb.
   tests of the rules.
 - `RaidSave`: the profile and the checkpoint, in one file.
 - `RaidScene`, `RaidHud`, `RaidProps`: devices, pages, and the sea and ways out as you see them. `--raid-shot N`
-  (1 to 29) shows a staged moment, 13 to 19 the seven sites from above, 26 to 29 wrecks.
+  (1 to 32) shows a staged moment, 13 to 19 the seven sites from above, 26 to 29 wrecks, 30 to 32 the first raids of a
+  game: a hint, the ledge of the third, and the report.
 - `RaidGround`: the boxes, both navmeshes, the machines' posts, the places for cases (`raid_...` in `loot.json`) and
   what lies about. `RaidSea`: `RealTide`, the tide of `Tide.h` stretched over a raid's own phases.
 
@@ -407,7 +424,7 @@ goes and what is missing. Try numbers with it before you play them: `--seeds N`,
 - `TownData`, `Town`: money, traders, contracts, morale, workshops, drawings and building, without a screen. `Town`
   reaches the storage through `Holdings`. `HomeScreen` shows it and takes other screens as pages, `PretendRaid` is the
   raid nobody plays, and `HomeScene` runs all of it for `--home`.
-- `Campaign`, `Forecast`: the whole game without a screen, see [The game](#the-game). `SaveVersion`: each file keeps a version of its own.
+- `Campaign`, `Forecast`, `FirstRaids`: the whole game without a screen, see [The game](#the-game). `SaveVersion`: each file keeps a version of its own.
 - `YardScene`: devices in, picture and sound out, with `PlayerModel`, `Effects`, `Sounds`, `Soundscape`, `Hud` and `Menu`.
 - `Props`: the small models of `assets/models/props`: loot (`item_<id>`), the supply case, gadgets, bandages. Without one a box
   stands in. Meshes called `col_...` in a file are never drawn; what is solid is in the code. `loot_cabinet`, `loot_crate`
