@@ -27,6 +27,7 @@ private:
     std::shared_ptr<GunArt> m_art;
     MeshRef m_any; // a renderer wants a mesh from the start
     std::array<std::array<std::array<Entity, kMost>, kGunCuts>, kWeaponCount> m_drawn{};
+    std::array<bool, kWeaponCount> m_made{}; // an Entity of zero is not the null one
 };
 
 } // namespace wl

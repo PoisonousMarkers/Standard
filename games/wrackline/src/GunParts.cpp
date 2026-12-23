@@ -32,11 +32,13 @@ void GunParts::build(World& world, const Art& art, PlayerModel& player) {
     m_art = art.gunArt;
     if (!m_art) return;
     player.leaveGuns();
+    m_made = {};
     m_any = art.cube;
     for (size_t g = 0; g < static_cast<size_t>(kYardGuns); ++g) make(g);
 }
 
 void GunParts::make(size_t gun) {
+    m_made[gun] = true;
     for (auto& cut : m_drawn[gun])
         for (Entity& e : cut) {
             e = m_world->create(Transform{});
@@ -47,10 +49,10 @@ void GunParts::make(size_t gun) {
 
 void GunParts::setVisible(bool visible) {
     if (visible) return;
-    for (const auto& gun : m_drawn)
-        for (const auto& cut : gun)
+    for (size_t gun = 0; gun < m_drawn.size(); ++gun)
+        for (const auto& cut : m_drawn[gun])
             for (const Entity e : cut)
-                if (e != kNullEntity) m_world->get<MeshRenderer>(e).visible = false;
+                if (m_made[gun]) m_world->get<MeshRenderer>(e).visible = false;
 }
 
 vec3 GunParts::muzzle(const PlayerModel& player, const GunLoadout& loadout, int gun) {
@@ -71,11 +73,11 @@ void GunParts::draw(size_t gun, size_t cut, const GunPieces& pieces, const mat4&
 }
 
 void GunParts::pose(const PlayerModel& player, const GunLoadout& loadout, const std::string& coming) {
-    if (!m_art || m_drawn[0][0][0] == kNullEntity) return;
+    if (!m_art || !m_made[0]) return;
     for (int g = 0; g < kWeaponCount; ++g) {
         const size_t gun = static_cast<size_t>(g);
         const GunFrame& f = player.gunFrame(g);
-        if (m_drawn[gun][0][0] == kNullEntity) {
+        if (!m_made[gun]) {
             if (f.opacity <= 0.0f) continue;
             make(gun);
         }
