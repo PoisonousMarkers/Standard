@@ -1,4 +1,6 @@
 #include "Loot.h"
+#include "Containers.h"
+#include "SearchView.h"
 #include "Props.h"
 #include "Yard.h"
 #include <algorithm>
@@ -29,7 +31,11 @@ constexpr PieceKind kPieces[] = {{"loot_case", "Supply case", {0.6f, 0.4f, 0.4f}
                                  {"loot_drawer", "Drawer", {0.3f, 0.1f, 0.3f}, 1, 1}};
 const PieceKind& pieceKind(const std::string& piece) {
     const auto k = std::find_if(std::begin(kPieces), std::end(kPieces), [&](const PieceKind& p) { return p.piece == piece; });
-    return k == std::end(kPieces) ? kPieces[0] : *k;
+    if (k != std::end(kPieces)) return *k;
+    const ContainerKind* c = containerKind(piece); // STAND-IN for the containers to come
+    if (!c) return kPieces[0];
+    static std::map<std::string, PieceKind> more;
+    return more.try_emplace(piece, PieceKind{c->piece.c_str(), c->name.c_str(), 0.5f * c->size, 1, 3}).first->second;
 }
 
 Json write(const vec3& v) { return {v.x, v.y, v.z}; }
@@ -287,7 +293,8 @@ void Loot::build(Case& c) {
     if (!c.bag) { // solid: cover, and something to climb
         m_world.add<RigidBody>(c.root, RigidBody::fixed(kLayerWorld));
         CollisionShape shape = CollisionShape::box(half);
-        shape.offset = vec3(0.0f, half.y, 0.0f);
+        const ContainerKind* own = containerKind(c.piece); // STAND-IN: what hangs on a wall
+        shape.offset = vec3(0.0f, half.y + (own ? own->mount : 0.0f), 0.0f);
         m_world.add<CollisionShape>(c.root, shape);
         if (m_nav && m_nav->hasNavMesh()) c.obstacle = m_nav->addBoxObstacle(c.spot.position + vec3(0, half.y, 0), half, c.spot.yaw);
     }
@@ -466,11 +473,13 @@ void Loot::show(const vec3& eye, float zoom) {
 }
 
 void Loot::dress(Case& c) {
-    // The lid: once there are hands on it the seal lets go with a jolt, it sticks a moment, and then it swings up.
-    const float give = math::saturate((c.lift - 0.38f) / 0.08f), swing = math::saturate((c.lift - 0.49f) / 0.51f);
-    if (c.lid != kNullEntity) m_world.get<Transform>(c.lid).rotation = glm::angleAxis(math::radians(4.0f * give + 74.0f * swing * swing * (3.0f - 2.0f * swing)), math::kRight);
-    for (size_t i = 0; i < c.doors.size(); ++i)
-        if (c.doors[i] != kNullEntity) m_world.get<Transform>(c.doors[i]).rotation = glm::angleAxis((i == 0 ? 1.0f : -1.0f) * math::radians(3.0f * give + 97.0f * swing * swing * (3.0f - 2.0f * swing)), math::kUp);
+    if (const ContainerKind* k = containerKind(c.piece); k && c.machine.empty() && !c.bag) { // STAND-IN: the parts of the four old pieces
+        const auto turn = [&](Entity e, size_t part) {
+            if (e != kNullEntity && part < k->how.parts.size()) m_world.get<Transform>(e).rotation = glm::angleAxis(k->how.parts[part].angle * k->how.amount(static_cast<int>(part), c.lift), k->how.parts[part].axis);
+        };
+        turn(c.lid, 0);
+        for (size_t i = 0; i < c.doors.size(); ++i) turn(c.doors[i], i);
+    }
     if (!c.machine.empty()) { // the core shows in it until it is taken out
         const bool core = holdsCore(c);
         if (core && c.lamp == kNullEntity) showCore(c);
@@ -654,7 +663,9 @@ void Loot::step(const LootInput& in, float dt) {
         const bool now = m_opening >= 0 && &c == &m_cases[static_cast<size_t>(m_opening)];
         const bool falls = c.sealed && !now && c.lift > 0.0f;
         if (falls) c.lift = std::max(c.lift - dt / 0.25f, 0.0f); // it falls shut
-        if (falls || !c.machine.empty()) dress(c); // the light of a wreck goes out with its core
+        const bool rises = !c.sealed && c.lift < 1.0f;
+        if (rises) c.lift = std::min(c.lift + dt / 0.5f, 1.0f);
+        if (falls || rises || !c.machine.empty()) dress(c); // the light of a wreck goes out with its core
         // The engine draws 32 lights at a time, and the Flats have more cases than that.
         if (c.glow != kNullEntity) m_world.get<PointLightComponent>(c.glow).enabled = (c.sealed || !c.machine.empty()) && glm::distance(c.spot.position, in.eye) < kGlows;
     }
@@ -684,12 +695,12 @@ void Loot::step(const LootInput& in, float dt) {
     Case& c = m_cases[static_cast<size_t>(m_opening)];
     c.progress += dt;
     noises.push_back({c.spot.position + vec3(0, 0.5f, 0), c.machine.empty() ? m_data.rules.openNoise : m_data.rules.searchNoise, false, Sound::SupplyCase});
-    c.lift = std::max(c.lift, std::min(c.lift + dt / 0.2f, openProgress()));
+    const vec3 off = glm::max(glm::abs(glm::inverse(glm::angleAxis(c.spot.yaw, math::kUp)) * (in.feet - c.spot.position)) - halfOf(c), vec3(0.0f));
+    c.lift = partsOpen(c.lift, openProgress(), glm::length(vec2(off.x, off.z)), dt);
     dress(c);
     if (c.progress < timeFor(c) - 0.5f * dt) return;
     c.progress = 0.0f;
-    c.lift = 1.0f;
-    c.sealed = false;
+    c.sealed = false; // who has walked off sees it go up the rest of the way
     skipEmpty(c);
     dress(c);
     events.push_back({LootEvent::Type::CaseOpened, c.spot.position, m_opening});

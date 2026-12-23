@@ -1,0 +1,104 @@
+// The things that can be opened and searched. Sizes are [x, y, z] in metres; a model of the same name in
+// assets/models/props has a mesh for "body", for each part below, and for "seal": the pale tag that is on every
+// container nobody has opened yet. Model space: front -Z, up +Y, so someone in front of it has +X on their left.
+//   mount:   m from the floor to its foot, for what hangs on a wall
+//   stacks:  fewest and most, for a place that isn't a supply place (loot.json has the numbers of those)
+//   sound:   what it is heard to be made of
+//   opening: see Opening.h. "when" is the part of the opening time, 0..1; "on" is the part it is fixed to.
+{
+  "sealed_case": {
+    "name": "Sealed case", "size": [1.20, 0.62, 0.72], "stacks": [2, 4], "sound": "case", "lamp": true,
+    "opening": {
+      "parts": [{"node": "lid", "hinge": [0, 0.42, 0.34], "axis": [1, 0, 0], "degrees": 76, "when": [0.30, 1]},
+                {"node": "latch_L", "hinge": [0.36, 0.40, -0.36], "axis": [1, 0, 0], "degrees": 120, "when": [0.0, 0.22]},
+                {"node": "latch_R", "hinge": [-0.36, 0.40, -0.36], "axis": [1, 0, 0], "degrees": 120, "when": [0.06, 0.28]}],
+      "grips": [{"at": [0.36, 0.44, -0.39], "along": [1, 0, 0], "off": [0, 0, -1], "on": 0, "hand": 0},
+                {"at": [-0.36, 0.44, -0.39], "along": [1, 0, 0], "off": [0, 0, -1], "on": 0, "hand": 1}],
+      "inside": [0, 0.26, 0], "inside half": [0.50, 0.16, 0.28], "rim": [0.30, 0.42, -0.34], "low": 1}
+  },
+  "wood_crate": {
+    "name": "Wooden crate", "size": [1.10, 0.72, 0.72], "stacks": [1, 3], "sound": "wood",
+    "opening": {
+      "parts": [{"node": "lid", "hinge": [0, 0.68, 0.35], "axis": [1, 0, 0], "degrees": 80, "when": [0.15, 1]}],
+      "grips": [{"at": [0.30, 0.69, -0.38], "along": [1, 0, 0], "off": [0, 0, -1], "on": 0, "hand": 0},
+                {"at": [-0.30, 0.69, -0.38], "along": [1, 0, 0], "off": [0, 0, -1], "on": 0, "hand": 1}],
+      "inside": [0, 0.38, 0], "inside half": [0.46, 0.24, 0.28], "rim": [0.30, 0.66, -0.35], "low": 1}
+  },
+  "stores_box": {
+    "name": "Stores box", "size": [1.30, 0.74, 0.66], "stacks": [2, 3], "sound": "steel",
+    "opening": {
+      "parts": [{"node": "lid", "hinge": [0, 0.62, 0.32], "axis": [1, 0, 0], "degrees": 78, "when": [0.15, 1]}],
+      "grips": [{"at": [0.0, 0.60, -0.38], "along": [1, 0, 0], "off": [0, 0, -1], "on": 0}],
+      "inside": [0, 0.34, 0], "inside half": [0.56, 0.24, 0.26], "rim": [0.35, 0.62, -0.32], "low": 1}
+  },
+  "cargo_box": {
+    "name": "Cargo box", "size": [2.00, 1.20, 1.20], "stacks": [2, 3], "sound": "steel",
+    "opening": {
+      "parts": [{"node": "door", "hinge": [0.44, 0.60, -0.58], "axis": [0, -1, 0], "degrees": 105, "when": [0.35, 1]},
+                {"node": "lever", "on": 0, "hinge": [-0.30, 0.62, -0.62], "axis": [0, 0, 1], "degrees": 90, "when": [0.0, 0.35]}],
+      "grips": [{"at": [-0.12, 0.62, -0.66], "along": [1, 0, 0], "off": [0, 0, -1], "on": 1}],
+      "inside": [0, 0.55, -0.10], "inside half": [0.38, 0.40, 0.40], "rim": [-0.44, 0.90, -0.60], "stand": 1.0, "low": 1}
+  },
+  "crew_locker": {
+    "name": "Crew locker", "size": [0.80, 1.80, 0.50], "stacks": [1, 2], "sound": "sheet",
+    "opening": {
+      "parts": [{"node": "door", "hinge": [0.38, 0.95, -0.24], "axis": [0, -1, 0], "degrees": 105, "when": [0.12, 1]}],
+      "grips": [{"at": [0.07, 1.05, -0.285], "along": [0, 1, 0], "off": [0, 0, -1], "on": 0}],
+      "inside": [0.20, 1.10, 0], "inside half": [0.16, 0.35, 0.18], "rim": [0.02, 1.25, -0.24], "low": 0}
+  },
+  "switch_cabinet": {
+    "name": "Switch cabinet", "size": [0.80, 1.80, 0.50], "stacks": [1, 2], "sound": "sheet",
+    "opening": {
+      "parts": [{"node": "door", "hinge": [0.36, 0.95, -0.24], "axis": [0, -1, 0], "degrees": 100, "when": [0.30, 1]},
+                {"node": "lever", "on": 0, "hinge": [-0.29, 1.06, -0.26], "axis": [0, 0, 1], "degrees": 90, "when": [0.0, 0.28]}],
+      "grips": [{"at": [-0.29, 1.00, -0.30], "along": [0, 1, 0], "off": [0, 0, -1], "on": 1}],
+      "inside": [0, 1.05, 0], "inside half": [0.28, 0.40, 0.16], "rim": [-0.37, 1.20, -0.24], "stand": 0.95, "low": 0}
+  },
+  "tool_drawers": {
+    "name": "Tool drawers", "size": [0.70, 1.05, 0.50], "stacks": [1, 2], "sound": "drawer",
+    "opening": {
+      "parts": [{"node": "drawer", "slide": [0, 0, -0.38], "when": [0.10, 1]}],
+      "grips": [{"at": [0, 0.90, -0.285], "along": [1, 0, 0], "off": [0, 0, -1], "on": 0}],
+      "inside": [0, 0.88, -0.42], "inside half": [0.28, 0.07, 0.17], "rim": [0.33, 1.05, -0.22], "stand": 0.85, "low": 0}
+  },
+  "chart_drawers": {
+    "name": "Chart drawers", "size": [1.10, 0.95, 0.75], "stacks": [1, 2], "sound": "drawer",
+    "opening": {
+      "parts": [{"node": "drawer", "slide": [0, 0, -0.45], "when": [0.10, 1]}],
+      "grips": [{"at": [0.28, 0.80, -0.41], "along": [1, 0, 0], "off": [0, 0, -1], "on": 0, "hand": 0},
+                {"at": [-0.28, 0.80, -0.41], "along": [1, 0, 0], "off": [0, 0, -1], "on": 0, "hand": 1}],
+      "inside": [0, 0.80, -0.58], "inside half": [0.46, 0.05, 0.20], "rim": [0.45, 0.95, -0.30], "stand": 0.90, "low": 0}
+  },
+  "steel_drum": {
+    "name": "Steel drum", "size": [0.60, 0.90, 0.60], "stacks": [1, 2], "sound": "drum",
+    "opening": {
+      "parts": [{"node": "lid", "hinge": [0.30, 0.89, 0], "axis": [0, 0, -1], "degrees": 22, "slide": [0.33, 0.02, 0.05], "when": [0.35, 1]},
+                {"node": "lever", "hinge": [0.10, 0.87, -0.31], "axis": [0, -1, 0], "degrees": 130, "when": [0.0, 0.32]}],
+      "grips": [{"at": [-0.08, 0.87, -0.34], "along": [1, 0, 0], "off": [0, 0, -1], "on": 1, "hand": 1, "when": [0, 0.32]},
+                {"at": [-0.24, 0.90, -0.14], "along": [0.5, 0, -0.87], "off": [-0.87, 0, -0.5], "on": 0, "when": [0.36, 1]}],
+      "inside": [0, 0.55, 0], "inside half": [0.22, 0.25, 0.22], "rim": [0, 0.90, -0.29], "stand": 0.55, "low": 0}
+  },
+  "wall_box": {
+    "name": "Wall box", "size": [0.60, 0.80, 0.26], "mount": 0.95, "stacks": [1, 1], "sound": "sheet",
+    "opening": {
+      "parts": [{"node": "door", "hinge": [0.28, 1.35, -0.12], "axis": [0, -1, 0], "degrees": 115, "when": [0.30, 1]},
+                {"node": "lever", "on": 0, "hinge": [-0.22, 1.35, -0.14], "axis": [0, 0, 1], "degrees": 90, "when": [0.0, 0.28]}],
+      "grips": [{"at": [-0.22, 1.29, -0.17], "along": [0, 1, 0], "off": [0, 0, -1], "on": 1}],
+      "inside": [0, 1.35, 0], "inside half": [0.22, 0.30, 0.08], "rim": [-0.28, 1.20, -0.13], "stand": 0.70, "low": 0}
+  },
+  "medicine_box": {
+    "name": "Medicine cabinet", "size": [0.55, 0.65, 0.22], "mount": 1.10, "stacks": [1, 2], "sound": "sheet",
+    "opening": {
+      "parts": [{"node": "door", "hinge": [0.26, 1.42, -0.10], "axis": [0, -1, 0], "degrees": 115, "when": [0.12, 1]}],
+      "grips": [{"at": [-0.22, 1.40, -0.14], "along": [0, 1, 0], "off": [0, 0, -1], "on": 0}],
+      "inside": [0, 1.42, 0], "inside half": [0.20, 0.24, 0.06], "rim": [-0.26, 1.25, -0.11], "stand": 0.70, "low": 0}
+  },
+  "safe": {
+    "name": "Ship's safe", "size": [0.62, 0.80, 0.60], "stacks": [2, 3], "sound": "heavy",
+    "opening": {
+      "parts": [{"node": "door", "hinge": [0.27, 0.42, -0.30], "axis": [0, -1, 0], "degrees": 110, "when": [0.38, 1]},
+                {"node": "lever", "on": 0, "hinge": [-0.12, 0.44, -0.33], "axis": [0, 0, 1], "degrees": 100, "when": [0.0, 0.36]}],
+      "grips": [{"at": [-0.12, 0.54, -0.37], "along": [0, 1, 0], "off": [0, 0, -1], "on": 1}],
+      "inside": [0, 0.42, 0], "inside half": [0.20, 0.26, 0.18], "rim": [-0.28, 0.75, -0.30], "low": 1}
+  }
+}

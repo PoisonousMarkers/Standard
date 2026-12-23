@@ -356,6 +356,7 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
     l.afloat = motor.state() == MoveState::Swim;
     l.able = use.able && m_sim.alive() && (motor.state() == MoveState::Ground || l.afloat) && !m_sim.tending();
     m_loot.step(l, dt);
+    m_sim.stepUp.at(m_loot, l.looking, l.feet, m_sim.physics(), dt);
     for (const Noise& n : m_loot.noises) m_sim.makeNoise(n);
     m_loot.noises.clear();
 

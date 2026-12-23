@@ -1,98 +1,103 @@
 #pragma once
-// What the drawn figure does at a supply case, a wreck or a bag: the gun goes on the back, it steps up to it,
-// bends down, both hands lift the lid and then look through what is in it. Only for the drawn figure in the
-// fluid way to move; when a case opens and what turns up is Loot's business and nobody else's.
+// What the drawn figure does at a container, a wreck or a bag: one hand carries the gun to the back while the
+// other one reaches ahead, the hands take hold where Opening says and go with the parts, the body does the work,
+// and then one hand after the other goes in and brings something up. Only for the drawn figure in the fluid way to
+// move; when a thing opens and what turns up is Loot's business, and where the body stands is StepUp's.
 #include "Arms.h"
-#include "PlayerMotor.h"
+#include "SearchView.h"
 #include "Trunk.h"
 
 namespace wl {
 
-class Loot;
+struct Art;
 struct PlayerPose;
-
-// The thing the hands are at, as it is drawn this frame.
-struct SearchView {
-    enum class Kind { Case, Wreck, Bag } kind = Kind::Case;
-    int id = -1;              // -1: nothing
-    vec3 at{0.0f};            // its middle on the floor
-    float yaw = 0.0f;
-    vec3 half{0.5f};          // of its size; its front looks to its own -Z
-    bool opening = false;     // else it is open
-    float open = 0.0f, openTime = 1.0f; // 0..1, seconds
-    bool searching = false;   // things turn up in it
-    float find = 0.0f;        // 0..1 of the next one
-    int found = 0;            // goes up with each
-    bool hasLid = false;
-    mat4 lid{1.0f};           // from the lid's space, its hinge along X, to the world
-};
-// `looking`: the case whose page is open, or -1.
-SearchView searchView(const World& world, const Loot& loot, int looking, float alpha);
 
 class Searching {
 public:
+    void build(World& world, const Art& art);
     // Before anything else: the pose as the rest of the figure should take it. Without a thing at hand it is `p` itself.
     PlayerPose begin(const PlayerPose& p, float dt);
     // On top of what the trunk does by itself.
     void trunk(TrunkPose& body) const;
-    float swingsOut() const { return 1.0f - math::saturate(1.6f * m_bend.at); } // guns on the back: with the back bent they are clear of the ground as they are
-    // How much a hand is at it, 0..1. Then where it lies: `shoulder` is where that arm starts, `length` how long it is.
-    float hand(int s) const { return s < 2 ? m_hands[static_cast<size_t>(s)].on.at : 0.0f; }
-    Grasp grasp(int s, const vec3& shoulder, float length);
-    const HandShape& shape(int s) const { return m_hands[static_cast<size_t>(s)].shape; }
+    // The hand that shoots brings the gun away and gets it again. `out`: how far the gun is on that way, 0..1.
+    bool brings(float out) { return m_gunOut = out, m_active || m_leaving > 0.0f; }
+    // `hand` and `shape` are what the rest of the figure wants of this hand; it makes of them what it does here.
+    void work(int s, Grasp& hand, HandShape& shape, const vec3& shoulder, float length);
+    // Where that hand got to, for what is in it.
+    void drawn(int s, const vec3& palm, const quat& turn, float opacity);
 
-    bool onLid(int s) const { return m_hands[static_cast<size_t>(s)].onLid; } // for tests: it holds the edge
-    vec3 lidPoint(int s) const { return m_hands[static_cast<size_t>(s)].edge; } // there, in the world
+    bool holding(int s) const { return m_hands[static_cast<size_t>(s)].on && m_hands[static_cast<size_t>(s)].u >= 1.0f && m_hands[static_cast<size_t>(s)].lack < 0.02f; } // for tests: it is there
+    vec3 grip(int s) const { return m_hands[static_cast<size_t>(s)].aim; } // where it should be, in the world
 
 private:
-    struct Hand {
-        Weight on;
-        std::array<Weight, 3> off;   // what is left of the way to where it goes
-        vec3 last{0.0f}, speed{0.0f};
-        vec3 fingers{0.0f, -1.0f, 0.0f}, palm{0.0f, 0.0f, -1.0f};
-        HandShape shape;
-        int task = -1;               // what it is busy with; another one: another way to go
-        bool onLid = false, fresh = true;
-        float along = 0.0f, free = 0.0f; // where on the lid's edge; as in Grasp
-        vec3 from{0.0f};             // the shoulder
-        vec3 edge{0.0f};
+    // How a hand takes something.
+    enum class Way { Hook, Lift, Edge, Flat };
+    // One hand on one place for a part of the opening. All of it in the thing's own space, with everything shut.
+    struct Hold {
+        int hand = 0, part = -1;
+        vec3 at{0.0f}, along{1, 0, 0}, off{0, 0, -1}, way{0, 0, -1}; // way: where it goes first
+        float from = 0.0f, to = 1.0f;
+        Way how = Way::Hook;
     };
-    struct Aim {                     // of one hand
+    struct Aim { // of one hand
         Grasp at;
         HandShape shape;
-        int task = 0;
-        float quick = 16.0f;
+        int task = 0;            // another one: the hand goes over to it
+        float time = 0.2f;       // seconds that takes
+        vec3 round{0.0f};        // metres its way bows out
+        bool grabs = false;      // open until it is there
     };
-    void approach(const PlayerPose& p); // where it stands and which way it faces
-    vec3 edgePoint(float along, vec3* inward) const; // of the shut lid, in the lid's space; along: metres from the middle of the front, round the corners
-    float nearestEdge(const vec3& world) const;
-    float lidUp() const;             // radians
-    Aim lidAim(int s) const;
-    Aim insideAim(int s) const;
+    struct Hand {
+        int task = 0;
+        float u = 1.0f, time = 0.2f; // of the way to what it is busy with
+        vec3 off{0.0f}, push{0.0f}, round{0.0f};
+        quat turnOff{1, 0, 0, 0};
+        float freeFrom = 0.0f;
+        vec3 last{0.0f}, speed{0.0f}, aim{0.0f};
+        quat turn{1, 0, 0, 0};
+        HandShape shape;
+        float free = 0.0f, lack = 0.0f; // lack: metres it was too far for the arm
+        bool on = false, known = false; // on a grip that moves; `last` is true
+        std::string item;
+        float item0 = 0.0f;          // 0..1 how much of it is there
+        Entity shown = kNullEntity;
+        std::string shows;
+    };
+    void plan(const PlayerPose& p);  // which hand takes what, and when
+    float when(int part, float amount) const; // the part has come so far
+    Grasp graspOf(const Hold& h) const;
+    Aim openAim(int s);
+    Aim insideAim(int s);
     Aim plateAim(int s) const;
+    Aim bagAim(int s);
+    Aim rimAim(int s) const;
+    vec3 place(int n, int s) const;  // in it, for the nth thing
     vec3 spot(float right, float up, float ahead) const; // from the place on the rim before the figure
+    void bodyFor(const PlayerPose& p, float dt);
 
+    World* m_scene = nullptr;
+    const Art* m_art = nullptr;
     SearchView m_v;
-    PhysicsWorld* m_world = nullptr;
-    bool m_active = false;
-    vec3 m_feet{0.0f};               // of the body
-    vec3 m_stand{0.0f}, m_rim{0.0f}; // where the figure stands; the edge of it, before the figure
-    float m_facing = 0.0f, m_side = 1.0f;
-    float m_work = 0.6f;             // metres over the floor, where the hands are
-    float m_brace = 0.6f;            // the same, where one holds on to a wreck
-    bool m_behind = false;           // at the back of a case
-    float m_short = 0.0f;            // metres it couldn't get closer
-    float m_clock = 0.0f, m_since = 0.0f, m_still = 1.0f; // seconds: all along; of this thing; standing still
+    Stand m_stand;
+    std::vector<Hold> m_holds;
+    int m_main = -1;                 // the part that shuts it
+    enum class Door { None, Lid, Swings, Drawer, Shoved } m_door = Door::None;
+    bool m_active = false, m_fromTop = true, m_arrives = false;
+    int m_first = 1;                 // the hand that goes in first
+    vec3 m_feet{0.0f}, m_velocity{0.0f}; // of the body
+    float m_facing = 0.0f, m_side = 1.0f, m_near = 1.0f; // near: 0 on the way to it .. 1 there
+    float m_clock = 0.0f, m_since = 0.0f, m_still = 1.0f, m_there = 0.0f; // seconds: all along; of this thing; standing still; standing before it
     float m_done = 0.0f;             // seconds since the last thing turned up with nothing more to come
     int m_n = 0, m_foundWas = 0;     // things that turned up
-    float m_sinceFound = 9.0f;
-    bool m_letGo = false, m_loose = false; // of the lid; the seal has broken
-    float m_yawWas = 0.0f, m_stride = 0.0f;
+    float m_sinceFound = 9.0f, m_leaving = 0.0f, m_gunOut = 1.0f, m_openWas = 0.0f;
+    float m_yawWas = 0.0f, m_dt = 0.0f;
     bool m_fresh = true;
-    float m_dt = 0.0f, m_reach = 0.0f; // of this frame; metres a hand lacked in the last one
-    std::array<Weight, 2> m_stepTo, m_step; // metres the figure stands from the body: x and z
-    Weight m_on, m_turn, m_lowTo, m_bendTo, m_low, m_bend, m_ahead, m_across, m_twist, m_roll, m_nod, m_glance, m_heave;
+    std::array<vec3, 2> m_shoulder{};
     std::array<Hand, 2> m_hands;
+    // What the body is asked for, and how it gets there.
+    float m_lowNow = 0.0f, m_bendNow = 0.0f, m_aheadNow = 0.0f, m_acrossNow = 0.0f, m_twistNow = 0.0f, m_rollNow = 0.0f, m_quick = 11.0f;
+    vec3 m_look{0.0f};
+    Weight m_on, m_turn, m_lowTo, m_bendTo, m_low, m_bend, m_ahead, m_across, m_twist, m_roll, m_nod, m_glance, m_heave, m_shake;
 };
 
 } // namespace wl

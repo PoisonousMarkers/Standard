@@ -33,6 +33,7 @@ struct PlayerPose {
     GunLine gun;                     // where the gun must be when it is ready to fire
     MotionTuning motion;             // how it carries its weight
     SearchView search;               // a case, a wreck or a bag it opens or looks through
+    bool stepsUp = false;            // on the few steps up to it
     PhysicsWorld* world = nullptr; // for the floor under the feet; without one it is flat
 };
 

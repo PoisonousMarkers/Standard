@@ -257,6 +257,7 @@ PlayerPose playerPose(const Sim& sim, float alpha) {
     p.side = sim.cameraRig().side(alpha);
     p.slideDirection = motor.slideDirection();
     p.gun = sim.gun(alpha);
+    p.stepsUp = sim.stepUp.active();
     return p;
 }
 
@@ -520,6 +521,7 @@ void PlayerModel::build(World& world, const Art& art) {
     m = std::make_shared<Impl>();
     Impl& b = *m;
     b.world = &world;
+    b.search.build(world, art);
     const MeshRef &box = art.cube, &ball = art.sphere, &tube = art.cylinder;
     const quat along = rx(-0.5f * math::kPi); // a tube's length down -Z
     b.cube = box;
@@ -1390,6 +1392,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         const Frame by{passing.at + chest.turn * vec3(0.0f, 0.0f, round[i]), passing.turn};
         at = Frame::mix(Frame::mix(ahead, by, t), Frame::mix(by, carried[i], t), t);
     }
+    const Frame byHip = isPistol(held) ? carried[hand0] : Frame{passing.at + chest.turn * vec3(0.0f, 0.0f, 0.6f * round[hand0]), passing.turn}; // where the hand leaves it, and finds it again
     const Frame gun = j[static_cast<size_t>(kGun0 + held)];
     const GunShape& shape = b.shapes[static_cast<size_t>(held)];
     m_muzzle = gun.point({0.0f, 0.0f, -shape.muzzle});
@@ -1614,8 +1617,12 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                             {0.35f + 0.3f * at, 0.35f + 0.3f * at, 0.35f + 0.35f * at}, w);
                 }
             }
-            if (const float at = math::saturate(b.search.hand(static_cast<int>(s))); at > 0.0f) // at a case
-                instead(b.search.grasp(static_cast<int>(s), chest.point(shoulderAt({out * kShoulderWidth, -0.025f, 0.0f}, b.shoulderUp[s].at, b.shoulderForward[s].at, out)), kUpperArm + kForearm + 0.07f), b.search.shape(static_cast<int>(s)), at);
+            // At a container: the hand that shoots takes the gun round to its place, then both are at work.
+            if (b.search.brings(b.out[hand0]) && trigger > 0.0f) {
+                const Grasp round = placed(mirrored(gunGrasps(held).grip, out), byHip.point(b.models[hand0].origin), byHip.turn);
+                instead(Grasp::mix(grip, round, smooth((b.outEased[hand0].at - 0.45f) / 0.25f)), trigHand, trigger);
+            }
+            b.search.work(static_cast<int>(s), hand, shape1, chest.point(shoulderAt({out * kShoulderWidth, -0.025f, 0.0f}, b.shoulderUp[s].at, b.shoulderForward[s].at, out)), kUpperArm + kForearm + 0.07f);
 
             // --- The shoulder ---
             // Up and forward into the butt of a gun that is up, down when nothing is asked of it; it goes along
@@ -1660,6 +1667,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             j[s ? kArmR : kArmL] = {(shoulder + arm1.elbow) * 0.5f, arm1.upper};
             j[s ? kForeR : kForeL] = {(arm1.elbow + arm1.wrist) * 0.5f, arm1.fore};
             j[s ? kHandR : kHandL] = {arm1.wrist, arm1.hand};
+            b.search.drawn(static_cast<int>(s), arm1.wrist + arm1.hand * palmOf(out), arm1.hand, b.visible ? 1.0f : 0.0f);
         }
     }
     for (const int s : {0, 1}) {

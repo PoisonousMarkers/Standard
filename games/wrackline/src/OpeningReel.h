@@ -20,11 +20,20 @@ public:
 
 private:
     void begin(size_t part);
+    void build(const struct ContainerKind* kind, const Spot& where); // out of plain boxes; null: takes it away
+    struct Board {
+        Entity entity = kNullEntity;
+        int part = -1;
+        mat4 rest{1.0f};
+    };
+    std::vector<Board> m_boards;
+    const struct ContainerKind* m_kind = nullptr;
+    mat4 m_root{1.0f};
 
     std::string m_folder;
     ReelScene::Options m_how;
     Tuning m_tuning;
-    Art m_art;
+    Art m_art, m_bare; // bare: for a loot that draws nothing
     LootData m_data;
     std::unique_ptr<Sim> m_sim;
     std::unique_ptr<Loot> m_loot;
