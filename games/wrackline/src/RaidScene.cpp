@@ -509,7 +509,7 @@ void RaidScene::draw(float alpha, float dt) {
             const vec3 ahead = yawForward(s.yaw);
             camera.position = s.position - ahead * 18.0f + vec3(std::sin(m_menuTime * 0.05f) * 12.0f, 17.0f, 0.0f);
             camera.lookAt(s.position + ahead * 90.0f);
-            m_sites->update(camera.position, camera.fovY);
+            m_sites->update(camera.position, camera.fovY, dt);
         }
         return;
     }
@@ -528,7 +528,7 @@ void RaidScene::draw(float alpha, float dt) {
         camera.lookAt(m_siteShot->look);
     }
     if (m_sites) {
-        m_sites->update(camera.position, camera.fovY);
+        m_sites->update(camera.position, camera.fovY, dt);
         m_loot->show(camera.position, std::tan(0.5f * camera.fovY) / std::tan(math::radians(30.0f)));
     }
 }
