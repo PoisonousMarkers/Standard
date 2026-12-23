@@ -342,7 +342,7 @@ mat4 yielded(const mat4& frame, const vec3& about, const Yield& y) {
     return frame * glm::translate(mat4(1.0f), about + y.move) * glm::mat4_cast(turn) * glm::translate(mat4(1.0f), -about);
 }
 
-float yield(Solid& thing, const std::vector<uint8_t>& counts, const mat4& frame, const vec3& about, const std::vector<Obstacle>& obstacles, const Willing& willing, Yield& kept, int rounds) {
+float yield(Solid& thing, const std::vector<uint8_t>& counts, const mat4& frame, const vec3& about, const std::vector<Obstacle>& obstacles, const Willing& willing, Yield& kept, int rounds, const std::vector<Reach>& arms) {
     if (!thing.shape()) return 0.0f;
     const Shape& shape = *thing.shape();
     const mat4 toFrame = glm::inverse(frame);
@@ -402,7 +402,20 @@ float yield(Solid& thing, const std::vector<uint8_t>& counts, const mat4& frame,
                 }
             }
         }
-        if (worst <= 0.0005f || round == rounds) break;
+        float stretched = 0.0f;
+        for (const Reach& arm : arms) {
+            const vec3 at = vec3(now * vec4(arm.at, 1.0f)), to = arm.shoulder - at;
+            const float far = std::max(glm::length(to), 1e-4f), off = far > arm.most ? far - arm.most : std::max(arm.least - far, 0.0f);
+            if (off <= 0.0f) continue;
+            constexpr float kSays = 10.0f; // as much as so many places that touch
+            const vec3 n = back * to / (far > arm.most ? far : -far), spin = glm::cross(arm.at - about, n) / kLever;
+            const float row[7] = {n.x, n.y, n.z, spin.x, spin.y, spin.z, off};
+            for (int a = 0; a < 6; ++a)
+                for (int b = 0; b < 7; ++b) m[a][b] += kSays * off * row[a] * row[b];
+            all += kSays * off;
+            stretched = std::max(stretched, off);
+        }
+        if ((worst <= 0.0005f && stretched <= 0.001f) || round == rounds) break;
         float x[6]{};
         for (int a = 0; a < 6; ++a) {
             const float free = std::max((a < 3 ? willing.move[a] : willing.turn[a - 3]), 1e-4f);

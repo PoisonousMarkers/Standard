@@ -117,9 +117,15 @@ struct Willing {
     vec3 move{1.0f}, turn{1.0f}; // along and about its own axes: 1 easily .. 0 not at all
     float mostMove = 0.35f, mostTurn = 1.0f;
 };
+// An arm that holds it: a place on it that stays so near to a shoulder, and not nearer than an arm folds.
+struct Reach {
+    vec3 shoulder{0.0f}; // in the world
+    vec3 at{0.0f};       // in the space of its frame
+    float most = 1.0f, least = 0.0f; // metres
+};
 // Pushes `thing` (its bones are put as if nothing were in its way) out of what is in its way, and puts them where
 // they end up. `about`: what it turns about, in its file's space at `frame`. Returns how deep it still is.
-float yield(Solid& thing, const std::vector<uint8_t>& counts, const mat4& frame, const vec3& about, const std::vector<Obstacle>& obstacles, const Willing& willing, Yield& kept, int rounds = 5);
+float yield(Solid& thing, const std::vector<uint8_t>& counts, const mat4& frame, const vec3& about, const std::vector<Obstacle>& obstacles, const Willing& willing, Yield& kept, int rounds = 5, const std::vector<Reach>& arms = {});
 mat4 yielded(const mat4& frame, const vec3& about, const Yield& y); // where `frame` ends up
 
 } // namespace wl

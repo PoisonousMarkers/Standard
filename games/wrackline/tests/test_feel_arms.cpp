@@ -73,7 +73,8 @@ TEST_CASE("arms are bent, elbows are hinges and wrists turn no further than wris
             f.run(kOpen, kEast, 60.0f, 2.2f, [&](float t) {
                 if (once(t, 0)) {
                     Sim::Supplies all = f.sim->supplies();
-                    all.guns.guns.fill(true);
+                    all.guns.guns.fill(false); // what a player can have: this one, another long one and a pistol
+                    for (const int g : {gun, gun == kHalyard ? static_cast<int>(kScupper) : static_cast<int>(kHalyard), static_cast<int>(kBodkin)}) all.guns.guns[static_cast<size_t>(g)] = true;
                     f.sim->supply(all);
                     f.in.selectWeapon = gun;
                 }

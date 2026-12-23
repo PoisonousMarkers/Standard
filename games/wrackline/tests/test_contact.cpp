@@ -109,3 +109,20 @@ TEST_CASE("contact spots" * doctest::skip()) {
         std::printf("gun origin in the figure at rest: %.3f %.3f %.3f\n", static_cast<double>(o.x), static_cast<double>(o.y), static_cast<double>(o.z));
     }
 }
+
+TEST_CASE("gun profile" * doctest::skip()) {
+    Touching f;
+    for (int g = 0; g < kWeaponCount; ++g) {
+        if (isPistol(g)) continue;
+        const Shape& s = *f.art.shapes->guns[static_cast<size_t>(g)];
+        const Grasp& front = gunGrasps(g).front; const Grasp& grip = gunGrasps(g).grip;
+        std::printf("%s grip %.2f front %.3f %.3f %.3f palm %.2f %.2f %.2f long %.3f\n", weaponItem(g), double(grip.at.z), double(front.at.x), double(front.at.y), double(front.at.z), double(front.palm.x), double(front.palm.y), double(front.palm.z), double(longReach(g)));
+        for (float z = front.at.z - 0.06f; z < front.at.z + 0.20f; z += 0.02f) {
+            float low = 9, wide = 0;
+            for (const Shape::Point& p : s.skin) if (std::abs(p.at.z - z) < 0.012f && std::abs(p.at.x) < 0.02f) low = std::min(low, p.at.y);
+            for (const Shape::Point& p : s.skin) if (std::abs(p.at.z - z) < 0.012f && p.at.y < low + 0.05f) wide = std::max(wide, std::abs(p.at.x));
+            std::printf(" %.2f:%.0f/%.0f", double(z - front.at.z), double(1000 * low), double(1000 * wide));
+        }
+        std::printf("\n");
+    }
+}
