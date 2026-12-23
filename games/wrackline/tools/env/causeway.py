@@ -7,6 +7,8 @@ import numpy as np
 from place import Site
 from kit import unit
 import dress as D
+import fittings as F
+import hulks as K
 from props import put
 
 W, E, N, S = 90, -90, 0, 180                                # the way a piece looks
@@ -438,6 +440,8 @@ def layout():
     s.box("toll_roof", "roof", -7.4, 21, -3, 9, 4.5, 5.2)
     for z in (-1.2, 7.2): s.at("hall_pier", "concrete", -6, z, 1.4, 1.4, 4.5)
     s.at("toll_desk", "concrete", 11.3, -.6, 3, .8, 1.2)
+    s.at("boom_post", "thin", -8.5, -4.7, .6, .6, 1.25, draw=False)                       # the boom that closed the road
+    s.at("stove", "thin", 8.72, 4.5, .55, .55, .75, draw=False); s.at("lockers", "thin", 14.88, 4.8, .46, 1.7, 1.85, draw=False)
 
     # --- The refuge: a room on legs, 3.6 m up ---
     for x in (-32.6, -27.4):
@@ -445,6 +449,7 @@ def layout():
     s.box("refuge_deck", "roof", -33.6, -26.4, 4.6, 12.4, 3.1, 3.6)
     s.wall("refuge_wall", -33.2, -26.8, 5.2, 5.2, 2.8, [(-29, 1.2, 2.2)], t=.4, y=3.6, foot=-6); s.wall("refuge_wall", -33.2, -26.8, 11.8, 11.8, 2.8, [(-31, 1.2, 2.2)], t=.4, y=3.6, foot=-6)
     s.wall("refuge_wall", -33, -33, 5.4, 11.6, 2.8, t=.4, y=3.6, foot=-6); s.wall("refuge_wall", -27, -27, 5.4, 11.6, 2.8, t=.4, y=3.6, foot=-6)
+    s.at("bunk", "thin", -32.42, 10.05, .76, 2.0, 1.95, 3.6, draw=False); s.at("stove", "thin", -27.5, 7.9, .55, .55, .75, 3.6, draw=False)
     s.box("refuge_roof", "roof", -33.8, -26.2, 4.4, 12.6, 6.4, 6.9)
     s.at("step", "concrete", -29, 3.6, 2, 2, 2.4); s.at("step", "concrete", -26.9, 3.6, 2.2, 2, 1.2); s.at("step", "concrete", -31, 13.4, 2, 2, 2.4); s.at("step", "concrete", -33.1, 13.4, 2.2, 2, 1.2)
     s.at("tide_staff", "concrete", -11.6, 11.6, 1.8, 1.8, 11)
@@ -498,7 +503,7 @@ def layout():
                 ("low", "Low water only", [(-59, -8.5, -.2), (-30, -8.5, -1.6), (-9, -8.2, -1.6), (0, -8.5, -1.6), (9, -8.2, -1.6), (24, -8.5, -1.6), (24, -3, -2), (24, -8.5, -1.6), (12, -8, -1.6), (8, -14), (0, -19)])]
     s.zones = [("Forecourt", -36, 36, -17, -10.5), ("Road", -14, 24, -6, 29), ("West flats", -59, -14, -6, 29), ("East flats", 24, 59, 0, 29), ("Toll house", 8.4, 19.6, -1.6, 7.6)]
     s.upper = [("Refuge", -32.7, -27.3, 5.5, 11.5, 5.1)]
-    s.shot("home", (-3.4, 1.8, 27), (.4, 4.6, -20), 60, 18); s.shot("gate", (-6.5, 1.8, -5.4), (1.4, 5.6, -21), 72, 9); s.shot("wall", (-35.4, 1.8, -11.4), (-8, 3.8, -21), 66, 9); s.shot("refuge", (-18, 1.8, 3), (-34, 3.4, 11), 65, 9)
+    s.shot("start", (3.0, 2.05, -17.4), (.6, 1.7, 0), 62, 5); s.shot("inside the refuge", (-28.0, 5.3, 10.4), (-32.6, 4.7, 7.2), 78, 9); s.shot("strong room", (19.2, 1.7, 7.0), (14.8, 1.4, 1.0), 78, 9); s.shot("home", (-3.4, 1.8, 27), (.4, 4.6, -20), 60, 18); s.shot("gate", (-6.5, 1.8, -5.4), (1.4, 5.6, -21), 72, 9); s.shot("wall", (-35.4, 1.8, -11.4), (-8, 3.8, -21), 66, 9); s.shot("refuge", (-18, 1.8, 3), (-34, 3.4, 11), 65, 9)
     s.shot("drain", (30, -.2, -8.6), (18, -.8, -6.6), 70, 9); s.shot("toll", (12.2, 1.7, 7), (6, 1.6, -1.6), 75, 9); s.shot("east", (57, 1.8, 24), (26, 2.6, -8), 62, 9); s.shot("over", (-46, 26, 44), (0, 1, -6), 55, 9)
     return s
 
@@ -544,7 +549,7 @@ def gate_tower(m, lo, hi, q):
     cast_tower(m, lo, hi, .7, 3.7, base=0, head=(.45, 2.6, .5), foot=lo[1] > .1); inner = 1 if hi[0] < 0 else -1; xi = hi[0] if inner > 0 else lo[0]; c = (lo[0] + hi[0]) / 2
     for z, sd in ((hi[2], 1), (lo[2], -1)):                    # fins up to the head, dark slots between
         for u in (-1.9, 1.9): m.box((c + u - .38, max(lo[1], .0), min(z, z + sd * .14)), (c + u + .38, hi[1] - 2.7, max(z, z + sd * .14)), .1, base=0, style="wall", skip="b" + ("n" if sd > 0 else "s"))
-        for y in (5.4, 6.3, 7.2): m.box((c - .75, y, z - .02), (c + .75, y + .42, z + .02), .004, "seal"); m.box((c - .85, y + .42, min(z, z + sd * .1)), (c + .85, y + .54, max(z, z + sd * .1)), .03, style="clean")
+        for y in (5.0, 5.7): m.box((c - .75, y, z - .02), (c + .75, y + .42, z + .02), .004, "seal"); m.box((c - .85, y + .42, min(z, z + sd * .1)), (c + .85, y + .54, max(z, z + sd * .1)), .03, style="clean")
     for z in (-21.75, -20.45): m.box((min(xi, xi + inner * .16), 5.1, z - .11), (max(xi, xi + inner * .16), 11.3, z + .11), .02, "steel", skip="")
     m.box((c - 1.5, hi[1] - .02, lo[2] + 1.6), (c + 1.5, hi[1] + 1.2, hi[2] - 1.6), .35, style="clean")
 
@@ -660,8 +665,84 @@ def tug(m, lo, hi, q):
     m.pop(); D.fringe(m, lo, hi, .4, 2.5); m.heap(c[0], c[2], (hi[0] - lo[0]) * .72, (hi[2] - lo[2]) * .66, .2, 0, "silt")
 
 
+def gatehouse(m):
+    """What works the gate and who watched it: a guard room high in the west tower, a hoist on the bridge, weights that hang where the
+    gate was let up, ladders, lamps over the road, the pipes that feed them."""
+    top = 14.0
+    for sg in (-1, 1):
+        lo, hi = np.array([-9.3, 0, -25.0]) if sg < 0 else np.array([2.9, 0, -25.0]), np.array([-2.9, 14, -17.0]) if sg < 0 else np.array([9.3, 14, -17.0]); c = (lo[0] + hi[0]) / 2
+        F.rail(m, [(x, top, z) for x, z in octagon(lo, hi, .7, .1)], closed=True, gap=1.5)
+        for z, yaw in ((-17, S), (-25, N)):                        # the band of windows under the head, and pipes up beside the fins
+            d = 1 if yaw == S else -1; F.window(m, c, 8.35, z + d * .02, yaw, 2.7, .95, .0 if sg > 0 else .32, sg < 0, 0); F.streaks(m, c, 4.98, z + d * .006, yaw, 1.4, 2.2, 9)
+            F.ties(m, "z", z, d, lo[0] + .8, hi[0] - .8, .3, 11.2)
+        F.ladder(m, sg * 9.3, 5.2, -21.9, top, W if sg < 0 else E)      # from the crest of the sea wall to the head: out of reach from the road
+        xi = sg * 2.9; w = lambda u: xi + sg * u
+        F.bundle(m, [[(w(.86 + k * .13), .1, -16.93), (w(.86 + k * .13), 10.0 - k * .13, -16.93), (w(.62 + k * .02), 10.35, -16.93), (w(-.1), 10.9 + k * .13, -18.68), (w(-1.6), 10.9 + k * .13, -18.68)] for k in range(3)], .042, [((w(.99), y, -16.94), (.25, .03, .05)) for y in np.arange(1.1, 10, 1.25)], "steel")
+        F.pipe(m, [(w(5.1), 11.5, -16.79), (w(5.1), .35, -16.79), (w(5.1), .15, -16.72)], .06, 3.0); m.box((w(5.1) - .16, 11.2, -17.02), (w(5.1) + .16, 11.65, -16.66), .04, "steel", skip="")
+        F.arm_lamp(m, w(.42), 5.05, -16.99, S, 1.15, .27); D.junction(m, w(1.75), 1.5, -17.0, S, .55, .8)
+        F.pipe(m, [(w(1.75), 1.9, -16.95), (w(1.75), 3.3, -16.95), (w(1.12), 3.6, -16.95)], .03, 9)
+        # the weight that holds the gate up: a cast block in its guides, low now, on two ropes from the wheel
+        x = sg * 2.28; y = 5.6; m.box((x - .38, y, -18.72), (x + .38, y + 2.1, -18.12), .06, base=y - 4, skip=""); m.box((x - .42, y + .5, -18.76), (x + .42, y + .62, -18.08), .02, "steel", skip=""); m.box((x - .42, y + 1.5, -18.76), (x + .42, y + 1.62, -18.08), .02, "steel", skip="")
+        for u in (-.16, .16): m.tube([(x + u, y + 2.05, -18.42), (x + u, 13.55, -18.42)], .018, 5, "cable")
+        for z in (-18.80, -18.04): m.box((sg * 2.9 - (.1 if sg > 0 else -.0), 5.2, z - .05), (sg * 2.9 + (.0 if sg > 0 else .1), 13.0, z + .05), .01, "steel")
+        m.lathe((x, 13.62, -18.42), "x", [(-.24, 0), (-.24, .42), (-.18, .42), (-.12, .34), (.12, .34), (.18, .42), (.24, .42), (.24, 0)], 18, "steel"); [m.box((x + e - .03, 12.98, -18.6), (x + e + .03, 13.7, -18.24), .02, "steel") for e in (-.31, .31)]
+    F.hoist(m, 0, 13.0, -19.7, S, 1.3); m.box((-2.2, 13.0, -22.5), (2.2, 13.06, -22.3), .01, "steel")
+    F.rail(m, [(-2.75, 13.0, -18.86), (-1.75, 13.0, -18.86)]); F.rail(m, [(1.75, 13.0, -18.86), (2.75, 13.0, -18.86)]); F.rail(m, [(-1.75, 13.0, -18.86), (1.75, 13.0, -18.86)], gap=1.75); F.rail(m, [(-2.8, 13.0, -23.32), (2.8, 13.0, -23.32)])
+    F.tide_signal(m, -6.1, 15.2, -21, 6.2, 0, (.45, .85))
+    z = -18.78; [m.lathe((x, 12.1, z), "z", [(0, .0), (0, .26), (.12, .26), (.14, .2), (.09, .19), (.08, 0)], 16, "steel") or m.lathe((x, 12.1, z), "z", [(.085, 0), (.085, .185)], 14, "lamp") for x in (-.55, .55)]
+    # inside the open tower: what a watchman had at hand
+    F.shelf(m, 3.7, 1.55, -22.6, E, 1.5, .14, 2, seed=4); F.hooks(m, 8.5, 1.7, -22.6, W, 1.1, 6); F.dial(m, 8.5, 2.35, -19.4, W, .24, 4.0); F.pipe(m, [(3.78, .1, -18.1), (3.78, 3.1, -18.1), (3.78, 3.1, -23.8)], .05, 2.2); F.leak(m, 3.71, 3.0, -19.6, E, 1.6)
+
+
+def toll_house(m):
+    """The side that a raid sets out past: a counter window with its shutter half down, a lamp over it, pipes under the eaves, the signal
+    mast and a rail on the roof, a boom that stands open over the road. In the rooms what a toll keeper leaves."""
+    F.window(m, 12.0, 1.15, -2.3, N, 2.2, 1.15, .36, True, 0); m.box((10.8, 1.0, -2.44), (13.2, 1.06, -2.28), .01, "steel", skip=""); F.arm_lamp(m, 10.4, 3.4, -2.3, N, .8, .24)
+    F.window(m, 19.98 + .32, 2.4, 2.3, E, 1.3, .55, 0, False, 5); F.window(m, 15.9, 2.55, -2.3, N, 1.0, .5, 0, False, 4); F.window(m, 17.2, 2.4, 8.3, S, 1.6, .55, .3, False, 5)
+    F.ties(m, "z", -2.3, -1, 8.2, 19.8, 0, 4.4); F.ties(m, "x", 7.7, -1, 3.8, 7.8, 0, 4.4); F.ties(m, "x", 20.3, 1, -1.8, 7.8, 0, 4.4)
+    # knees that carry the beams, and light strips on them where the road goes under
+    for z in (-1.2, 7.2):
+        for x, d in ((-5.3, 1), (7.68, -1)): m.prism([(x, 3.95), (x + d * 1.5, 3.95), (x + d * 1.1, 3.55), (x, 2.55)], "z", z - .4, z + .4, style="clean")
+    z = -1.68; m.box((-3.2, 3.98, z), (-1.4, 4.08, z + .1), .02, "steel", skip=""); m.box((-3.1, 3.95, z + .01), (-1.5, 3.985, z + .07), 0, "lamp", skip="t"); m.box((4.0, 3.98, z), (5.8, 4.08, z + .1), .02, "steel", skip=""); m.box((4.1, 3.95, z + .01), (5.7, 3.985, z + .07), 0, "lamp", skip="t")
+    F.bundle(m, [[(19.6, 4.2 - k * .12, -2.36), (8.0, 4.2 - k * .12, -2.36), (7.55, 4.2 - k * .12, -1.68), (-5.1 + k * .1, 4.2 - k * .12, -1.68), (-5.2 + k * .1, 4.1 - k * .12, -1.96), (-5.6 + k * .1, 1.4, -1.96)] for k in range(3)], .035, [((x, 4.08, -2.35), (.03, .2, .05)) for x in np.arange(8.6, 19.6, 1.8)] + [((x, 4.08, -1.67), (.03, .2, .05)) for x in np.arange(-4.6, 7.4, 1.7)], "steel")
+    D.junction(m, -5.5, 1.35, -1.9, N, .6, .75)
+    for x, z in ((14.1, -2.38), (8.06, 8.38), (19.7, -2.38)): F.pipe(m, [(x, 4.75, z), (x, .3, z), (x, .16, z + math.copysign(.13, z))], .06, 2.2); m.box((x - .13, 4.5, z - .1), (x + .13, 4.8, z + .1), .03, "steel", skip="")
+    F.rail(m, [(-7.1, 5.2, 8.7), (-7.1, 5.2, -2.7), (6.4, 5.2, -2.7)]); F.rail(m, [(8.9, 5.2, -2.7), (20.7, 5.2, -2.7), (20.7, 5.2, 8.7), (13, 5.2, 8.7)]); F.rail(m, [(9.6, 5.2, 8.7), (-3.4, 5.2, 8.7)])
+    F.tide_signal(m, 9.0, 5.2, .6, 6.4, 0, (.86, .42)); F.boom(m, -8.5, 0, -4.7, 0, 7.4, 61)
+    # the toll room: behind the desk
+    m.box((12.2, 1.23, -.85), (12.62, 1.55, -.45), .03, "steel"); m.box((12.24, 1.55, -.8), (12.58, 1.6, -.5), .02, "steel"); m.tube([(12.62, 1.4, -.65), (12.74, 1.4, -.65), (12.74, 1.5, -.65)], .012, 4, "steel", True)
+    for i, (x, z, a) in enumerate(((11.6, -.55, 12), (11.68, -.52, 24), (11.62, -.56, -8))): m.push(x, 1.23 + i * .035, z, a); m.box((-.17, 0, -.12), (.17, .034, .12), .004, ("hull", "cast", "rubber")[i], base=-3, skip=""); m.pop()
+    m.push(10.95, 1.232, -.62, 6); [m.box((min(0, sg * .2), 0, -.14), (max(0, sg * .2), .018, .14), .004, "cast", skip="") for sg in (-1, 1)]; m.pop()
+    F.arm_lamp(m, 12.95, 2.2, -1.69, S, .7, .16); F.shelf(m, 11.0, 1.62, -1.7, S, 2.6, .14, 3, .36, 7); F.dial(m, 13.45, 2.5, -1.7, S, .27, 2.4); F.hooks(m, 9.1, 1.75, -1.7, S, .9, 5, 9); F.stove(m, 8.72, 0, 4.5, E, 2.9, .5)
+    F.pipe(m, [(14.08, .1, 7.5), (14.08, 3.5, 7.5), (14.08, 3.5, -1.55), (8.4, 3.5, -1.62)], .055, 2.2); F.pipe(m, [(14.09, 3.32, 7.3), (14.09, 3.32, -1.5)], .03, 2.6); F.leak(m, 14.13, 3.3, 3.0, W, 2.3, .3); F.leak(m, 8.32, 4.1, .2, E, 2.6, .3)
+    # the strong room
+    F.locker(m, 14.67, 0, 4.8, E, 4, .42, ajar=(2,)); F.shelf(m, 17.0, 1.5, 7.69, N, 1.8, .14, 2, .36, 12); F.pipe(m, [(19.62, .1, -1.4), (19.62, 3.6, -1.4), (19.62, 3.6, 7.6)], .055, 2.4); F.leak(m, 19.68, 3.5, 2.2, W, 2.2, .3); F.leak(m, 17.4, 4.3, -1.68, S, 2, .5); F.window(m, 16.2, 2.0, -1.7, S, 1.0, .5, 0, False, 4, False)
+
+
+def refuge(m):
+    """The room on legs, as those who are caught by the tide find it: a light on the roof, a ring by the door, a bunk, a stove, a shelf."""
+    y = 3.6; F.window(m, -26.8, 4.75, 8.4, E, 1.7, .75, .45, True); F.window(m, -33.2, 4.75, 7.6, W, 1.5, .75, 0, False); F.window(m, -31.3, 4.85, 5.0, N, 1.2, .6, .5, True); F.window(m, -28.7, 4.85, 12.0, S, 1.2, .6, 0, False)
+    F.rail(m, [(-26.55, y, 12.2), (-26.55, y, 5.0)]); F.rail(m, [(-33.45, y, 5.0), (-33.45, y, 12.2)]); F.rail(m, [(-33.4, y, 4.75), (-30.2, y, 4.75)]); F.rail(m, [(-29.8, y, 12.25), (-26.6, y, 12.25)]); F.rail(m, [(-33.5, 6.9, 4.7), (-26.5, 6.9, 4.7), (-26.5, 6.9, 12.3), (-33.5, 6.9, 12.3)], closed=True)
+    F.tide_signal(m, -32.2, 6.9, 6.2, 4.6, 90, (.9, .9)); F.arm_lamp(m, -30.05, 6.0, 5.0, N, .55, .2); F.arm_lamp(m, -30.0, 6.0, 12.0, S, .55, .2)
+    m.tube([(-28.05 + .3 * math.cos(t), 5.3 + .3 * math.sin(t), 4.94) for t in np.linspace(0, math.tau, 15)[:-1]], .055, 7, "rubber", closed=True); [m.tube([(-28.05 + .3 * math.cos(t) - .07 * math.sin(t), 5.3 + .3 * math.sin(t) + .07 * math.cos(t), 4.87), (-28.05 + .3 * math.cos(t) + .07 * math.sin(t), 5.3 + .3 * math.sin(t) - .07 * math.cos(t), 4.87)], .02, 4, "cable", True) for t in (.8, 2.4, 3.9, 5.5)]
+    F.pipe(m, [(-26.72, 6.6, 11.2), (-26.72, 3.7, 11.2)], .06, 2); F.pipe(m, [(-26.72, 6.4, 5.6), (-26.72, 3.7, 5.6)], .05, 2)
+    for x in (-32.6, -27.4):                                     # knees between the legs and the deck
+        for z, d in ((6.15, 1), (10.85, -1)): m.prism([(z, 3.1), (z + d * .9, 3.1), (z, 2.2)] if d > 0 else [(z, 3.1), (z, 2.2), (z + d * .9, 3.1)], "x", x - .2, x + .2, style="clean")
+    F.bunk(m, -32.8, y, 10.05, E, 1.95, .72, 2, (1, 0)); F.stove(m, -27.5, y, 7.9, W, 2.3, .5); F.shelf(m, -31.4, 5.0, 5.4, S, 1.7, .14, 2, .34, 21); F.hooks(m, -27.2, 5.3, 9.9, W, 1.3, 7, 5); F.dial(m, -29.9, 5.75, 11.6, N, .2, 5.2); F.leak(m, -32.79, 6.3, 8.3, E, 1.8, .3); F.leak(m, -29.6, 6.3, 11.59, N, 1.5, .3)
+    F.shelf(m, -32.8, 5.75, 7.6, E, 1.5, .14, 1, .34, 33)
+
+
+def along_the_wall(m):
+    """The sea wall's crest and the drain: a broken rail, lamps, a run of cables in the drain on brackets."""
+    for x0, x1 in ((-58, -49), (-46, -30.5), (-27, -11)): F.rail(m, [(x0, 5.2, -21.9), (x1, 5.2, -21.9)], gap=2.2)
+    for x0, x1 in ((11, 22), (26, 36), (50, 59)): F.rail(m, [(x0, 5.2, -21.9), (x1, 5.2, -21.9)], gap=2.2)
+    for x in (-24.5, -51, 17, 54.5): F.arm_lamp(m, x, 3.2, -19.95, S, .9, .24, x in (-24.5, 17))
+    for x0, x1 in ((-20.6, -7.2), (7.2, 20.8)): F.bundle(m, [[(x0, -.5 - k * .15, -7.08), (x1, -.5 - k * .15, -7.08)] for k in range(3)], .06, [((x, -.65, -7.05), (.04, .32, .09)) for x in np.arange(x0 + 1.2, x1, 2.6)])
+    for x0, x1 in ((-52.8, -7.2), (7.2, 52.8)): F.bundle(m, [[(x0, -.42 - k * .13, -9.92), (x1, -.42 - k * .13, -9.92)] for k in range(4)], .055, [((x, -.62, -9.95), (.04, .32, .09)) for x in np.arange(x0 + 1.2, x1, 3.0)])
+
+
 def extras(s, m):
-    settle(m, s); shelters(m, s); pipe_piles(m, s)
+    settle(m, s); shelters(m, s); pipe_piles(m, s); gatehouse(m); toll_house(m); refuge(m); along_the_wall(m)
     track(m, [(-22, 29.6), (-17, 24), (-11.5, 18)], 1.7, .26); track(m, [(-20.4, 29.5), (-20.6, 23.8)], 2.6, .3); track(m, [(49.6, 29.4), (49.2, 19.4)], 2.6, .3, .05, "sand"); track(m, [(59, 9.8), (52, 7.4), (44.2, 7.6)], 2.4, .5); track(m, [(42, 18), (34, 15.4), (28.8, 17.6), (22, 29)], .7, .12, .02); track(m, [(-42, 15.4), (-34, 17.4), (-26, 22), (-24.4, 29.4)], 2.6, .3, .04)
     for w in s.walls:
         if w["name"] == "toll_wall" and w["at"] != 14.4: D.pilasters(m, w, 6.0, .12, .8, (1,) if w["at"] in (20, 8) and w["axis"] == ("z" if w["at"] == 20 else "x") else (-1,), 2.4)
@@ -672,8 +753,7 @@ def extras(s, m):
     D.junction(m, -5.29, 1.5, -1.2, E, .4, .6)
     for x, y, z, yaw in ((20.3, 1.5, 2.6, E), (9.6, 1.5, -2.3, N), (13.4, 1.5, 8.3, S), (-5.0, 1.5, -17, S), (8.3, 1.5, -17, S), (14.1, 1.5, 4, W)): D.junction(m, x, y, z, yaw)
     for k, y in enumerate((3.3, 3.45)): D.conduit(m, [(-59, y, -19.94), (-48.6, y, -19.94)], .04); D.conduit(m, [(-36.4, y, -19.94), (-9.4, y, -19.94)], .04); D.conduit(m, [(9.4, y, -19.94), (26.4, y, -19.94)], .04)
-    for x, z in ((8.4, 7.6), (14.8, -1.6), (19.6, 7.6)): D.conduit(m, [(x, 4.45, z), (x, .2, z)], .05, 2)
-    D.conduit(m, [(-9.36, 11, -18.4), (-9.36, .2, -18.4)], .07, 3); D.conduit(m, [(9.36, 11, -23.4), (9.36, .2, -23.4)], .07, 3)
+    for x, z in ((14.8, -1.6), (19.6, 7.6)): D.conduit(m, [(x, 4.45, z), (x, .2, z)], .05, 2)
     # gratings where the drain takes the road's water, flaps in the wall
     for x in (-50, -26, -17.4, 16.8, 54):
         m.lathe((x, 2.2, -19.98), "z", [(-.02, 0), (-.02, .52), (.06, .52), (.06, .4), (.1, .36), (.1, 0)], 18)
