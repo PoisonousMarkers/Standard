@@ -52,7 +52,7 @@ bool Soundscape::load(const std::string& folder, std::string* error) {
     // The yard's own sounds now; the rest waits in the catalogue for the mechanics that want it.
     m_bank.prepare({"drover_drive", "lark_fly", "picker_run", "bulwark_drive", "locker_drive", "locker_reload", "drover_louvre_open", "drover_louvre_shut", "bulwark_vent", "shell_fall", "breath_tired",
                     "heart_low", "amb_flats_slack", "amb_wind_gust", "flats_creak", "flats_bird", "radio_open", "radio_close", "radio_lost", "radio_out_1", "radio_out_2",
-                    "radio_out_3", "radio_drover", "radio_lark", "radio_bulwark", "radio_gantry", "gantry_idle", "gantry_beam", "radio_hurt", "music_walk_out"});
+                    "radio_out_3", "radio_drover", "radio_lark", "radio_bulwark", "radio_gantry", "gantry_idle", "gantry_beam", "radio_hurt", "line_winch", "zip_ride", "music_walk_out"});
     return true;
 }
 
@@ -203,6 +203,18 @@ void Soundscape::body(Audio& audio, const Sim& sim, float dt) {
     const float heart = !sim.alive() ? 0.0f : math::saturate(1.0f - health / kLowHealth) * 0.6f + (health < kLowHealth ? 0.4f : 0.0f);
     own(audio, m_breath, "breath_tired", breath, breath > m_breath.level ? 2.0f : 0.5f, dt); // comes quickly, goes slowly
     own(audio, m_heart, "heart_low", heart, 1.5f, dt);
+    line(audio, sim, dt);
+}
+
+// The winch while it pulls, which can stop at any moment, and the trolley as fast as it runs.
+void Soundscape::line(Audio& audio, const Sim& sim, float dt) {
+    const LineGun& gun = sim.line();
+    if (gun.pulling() && !m_winches) m_winch = once(audio, "line_winch", sim.hands().grip);
+    else if (!gun.pulling() && m_winches) audio.stop(m_winch, 0.08f), m_winch = kNoVoice;
+    m_winches = gun.pulling();
+    if (m_winches && audio.playing(m_winch)) audio.setVoicePosition(m_winch, sim.hands().grip);
+    const LineGun::Ride* ride = gun.riding();
+    own(audio, m_trolley, "zip_ride", ride ? math::saturate(ride->speed / std::max(sim.tuning().lineGun.slideSpeed, 0.1f)) : 0.0f, ride ? 2.0f : 6.0f, dt);
 }
 
 void Soundscape::flats(Audio& audio, const Sim& sim, float dt) {
@@ -239,7 +251,9 @@ void Soundscape::chatter(const Sim& sim) {
 void Soundscape::quiet(Audio& audio) {
     for (auto& [id, m] : m_machines) audio.stop(m.loop, kFade), audio.stop(m.far, kFade), audio.stop(m.beam, kFade);
     m_machines.clear();
-    for (Own* o : {&m_breath, &m_heart}) {
+    if (m_winches) audio.stop(m_winch, kFade);
+    m_winches = false;
+    for (Own* o : {&m_breath, &m_heart, &m_trolley}) {
         audio.stop(o->loop, kFade);
         *o = {};
     }

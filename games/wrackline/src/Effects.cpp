@@ -405,6 +405,13 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
         }
         b.puff(kChips, at + vec3(0, 1.6f, 0), math::kUp, 20); // off its lid
         break;
+    case Fx::LineFire: b.puff(kGunSmoke, at + n * 0.3f, n, 5); break;
+    case Fx::LineHit: b.puff(kGreySparks, at + n * 0.03f, n, 12); break;
+    case Fx::LineTear:
+        b.puff(kAmberSparks, at + n * 0.05f, n, 24);
+        b.puff(kGreySparks, at + n * 0.05f, n, 18);
+        break;
+    case Fx::LineLoose: b.puff(kGreySparks, at + n * 0.03f, n, 3); break;
     default: break; // sounds and screen marks only
     }
 }

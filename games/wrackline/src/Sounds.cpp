@@ -29,6 +29,7 @@ constexpr std::pair<Fx, const char*> kFxNames[] = {
     {Fx::PickUp, "PickUp"}, {Fx::PodUp, "PodUp"}, {Fx::Rocket, "Rocket"}, {Fx::RocketBurst, "RocketBurst"}, {Fx::GadgetThrow, "GadgetThrow"},
     {Fx::GadgetLand, "GadgetLand"}, {Fx::BellStroke, "BellStroke"}, {Fx::FogBurst, "FogBurst"}, {Fx::LimpetPlace, "LimpetPlace"},
     {Fx::LimpetTick, "LimpetTick"}, {Fx::LimpetBlast, "LimpetBlast"}, {Fx::CableCut, "CableCut"}, {Fx::CrateTip, "CrateTip"},
+    {Fx::LineFire, "LineFire"}, {Fx::LineHit, "LineHit"}, {Fx::LineTear, "LineTear"}, {Fx::LineLoose, "LineLoose"},
     {Fx::GantryStep, "GantryStep"}, {Fx::GantryRing, "GantryRing"}, {Fx::GantryMissiles, "GantryMissiles"}, {Fx::GantryKneel, "GantryKneel"},
     {Fx::PlayerDown, "PlayerDown"}};
 constexpr std::pair<Mark, const char*> kMarkNames[] = {{Mark::Hit, "Hit"}, {Mark::Plate, "Plate"}, {Mark::PlateBreak, "PlateBreak"},
@@ -191,6 +192,10 @@ Mix mixFor(Fx fx) {
     case Fx::LimpetBlast: return {1.0f, 12.0f, 200.0f, 0.04f, 230};
     case Fx::CableCut: return {0.9f, 7.0f, 90.0f, 0.04f, 190};
     case Fx::CrateTip: return {0.95f, 7.0f, 90.0f, 0.05f, 190};
+    case Fx::LineFire: return {0.7f, 4.0f, 40.0f, 0.04f, 190};
+    case Fx::LineHit: return {0.8f, 5.0f, 50.0f, 0.05f, 190};
+    case Fx::LineTear: return {0.95f, 7.0f, 80.0f, 0.04f, 200};
+    case Fx::LineLoose: return {0.45f, 4.0f, 30.0f, 0.08f, 170};
     case Fx::PlayerDown: return {0.9f, 6.0f, 60.0f, 0.0f, 240};
     }
     return {};
@@ -545,6 +550,18 @@ void Sounds::build() {
             c.tone(at, 0.001f, c.random(0.012f, 0.028f), g, f, f * 0.8f, 0.03f, 0.6f).noise(at, 0.0006f, 0.012f, g, c.random(1800.0f, 3800.0f), 250);
         }
         return c.drive(1.3f).make(0.9f);
+    });
+    set(Fx::LineFire, 2, [](u32 s) { // air, and the line running off its drum
+        return Clip(0.7f, s).tone(0.0f, 0.001f, 0.05f, 1.0f, 190, 60, 0.06f, 0.3f).noise(0.0f, 0.001f, 0.05f, 0.8f, 5000, 250).noise(0.02f, 0.03f, 0.18f, 0.35f, 7000, 1500, 3000).make(0.75f);
+    });
+    set(Fx::LineHit, 2, [](u32 s) { // steel in steel, and the line sings
+        return Clip(0.6f, s).noise(0.0f, 0.0004f, 0.010f, 0.9f, 7000, 500).ring(0.0f, 480, 0.09f, 0.6f, {1.0f, 1.49f, 2.31f}).tone(0.01f, 0.003f, 0.16f, 0.3f, 210, 170, 0.2f, 0.4f).make(0.8f);
+    });
+    set(Fx::LineTear, 2, [](u32 s) { // it bends, then it comes off all at once
+        return Clip(1.0f, s).noise(0.0f, 0.01f, 0.10f, 0.7f, 2600, 200, 900).ring(0.05f, 330, 0.16f, 0.6f, {1.0f, 1.37f, 2.2f, 3.1f}).noise(0.12f, 0.0005f, 0.03f, 1.0f, 9000, 600).drive(1.4f).make(0.9f);
+    });
+    set(Fx::LineLoose, 2, [](u32 s) { // a light knock and the slack line
+        return Clip(0.4f, s).noise(0.0f, 0.0005f, 0.008f, 0.6f, 6000, 700).ring(0.0f, 760, 0.04f, 0.4f, {1.0f, 1.6f}).noise(0.03f, 0.02f, 0.09f, 0.25f, 5000, 1200, 2500).make(0.6f);
     });
 
     // --- Hit marks: short, clean, told apart by pitch ---

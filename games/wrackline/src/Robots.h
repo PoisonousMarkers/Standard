@@ -6,7 +6,8 @@
 //
 // The ground may slope and need not be at 0, and with a tide in the context (RobotContext::tide)
 // what drives leaves for high ground before the water reaches its hull (RobotTide.cpp). Every robot
-// can be saved in the middle of anything and put back (RobotSave.cpp).
+// can be saved in the middle of anything and put back (RobotSave.cpp). The line gun strips its plates
+// and trips it (RobotLine.cpp).
 #include "Breakup.h"
 #include "Chassis.h"
 #include "Guns.h"
@@ -42,6 +43,7 @@ enum class Fx {
     Swap, BandageStart, BandageDone, PickUp,
     // Gadgets.h and Distractions.h
     GadgetThrow, GadgetLand, BellStroke, FogBurst, LimpetPlace, LimpetTick, LimpetBlast, CableCut, CrateTip,
+    LineFire, LineHit, LineTear, LineLoose, // LineGun.h: the shot, the hook takes hold, the plate comes off, the hook lets go
     PlayerDown
 };
 struct FxEvent {
@@ -123,6 +125,16 @@ public:
     // One that fights goes only once it has not seen you for `unseen` seconds. False: it does not go.
     bool attend(RobotContext& ctx, const vec3& where, float unseen = 1.0e9f);
     bool hears() const; // it moves, and has what it hears with
+    // RobotLine.cpp, for the line gun. What the hook finds there:
+    enum class Hold { Nothing, Plate, Wheel, HeavyWheel }; // HeavyWheel: that one does not fall over it
+    Hold holds(int part) const;
+    float stripDamage(int part) const; // what hit() needs for the plate there to come off, on a Bulwark one of its tiles
+    void feels(RobotContext& ctx);     // something hit it or pulls at it: it turns on you
+    bool heavy() const { return m_kind == RobotKind::Bulwark; }
+    // Falls and lies there with its louvres open, for so many seconds; then it can't be tripped for `rest`.
+    bool trip(RobotContext& ctx, float seconds, float rest); // false: it doesn't
+    bool lies() const { return !m_dead && m_lies > 0.0f; }
+    bool tripsAgain() const { return m_lies <= 0.0f && m_tripRest <= 0.0f; }
     void remove(RobotContext& ctx);
     // For a raid that begins with the sea in: puts a new robot where it would have gone, if its post
     // is under water now. Call it once for each, when all have been built.
@@ -271,6 +283,8 @@ private:
     bool waits() const { return m_tide.state() == TideRetreat::State::Waiting; }
     bool stranded() const { return tideState() == TideRetreat::State::Stranded; }
     void nextStop(RobotContext& c); // the next one of its round that is dry
+    void stepLies(RobotContext& c, float dt); // RobotLine.cpp
+    void buckles(size_t leg, float amount);
     // RobotSave.cpp
     template <class Self, class Visitor> static void visit(Self& s, Visitor& v);
     std::vector<std::string> meshesOf(int part) const; // of the model, that go with it
@@ -365,6 +379,8 @@ private:
     std::vector<Entity> m_arms; // the model's legs are one piece each, from hip to hub
     float m_rushTime = 0.0f, m_turnTime = 0.0f, m_side = 1.0f;
     bool m_blocked = false; // can't get any closer
+    // Tripped by a line
+    float m_lies = 0.0f, m_tripRest = 0.0f; // s left of each; the rest begins when it is up
     // End
     bool m_dead = false, m_finished = false;
     float m_deadTime = 0.0f, m_finishedTime = 0.0f;

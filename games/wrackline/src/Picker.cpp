@@ -324,7 +324,7 @@ void Robot::pickerShutsDown(RobotContext& c, float dt) {
     float last = 0.0f;
     for (size_t i = 0; i < m_givesWay.size(); ++i) {
         const float u = math::saturate((t - m_givesWay[i]) / kFall);
-        m_chassis->buckle(i, u * u * (i % 3 == 0 ? 1.0f : 0.8f));
+        buckles(i, u * u * (i % 3 == 0 ? 1.0f : 0.8f)); // it never lies quite level
         last = std::max(last, m_givesWay[i] + kFall);
     }
     if (m_burst && passes(0.10f)) {

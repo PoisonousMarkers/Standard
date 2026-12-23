@@ -37,7 +37,8 @@ Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tun
 Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tuning, const Art& art, const wl::Field& field, u32 seed) : Sim(world, physics, nav, tuning, art, &field, seed) {}
 
 Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tuning, const Art& art, const wl::Field* field, u32 seed)
-    : m_world(world), m_physics(physics), m_nav(nav), m_t(tuning), m_loadout(tuning), m_wideNav(world, physics), m_hearing(tuning.hearing), m_gadgets(world, physics, tuning.gadgets), m_rng(seed) {
+    : m_world(world), m_physics(physics), m_nav(nav), m_t(tuning), m_loadout(tuning), m_wideNav(world, physics), m_hearing(tuning.hearing), m_gadgets(world, physics, tuning.gadgets), m_line(world, physics, tuning.lineGun), m_rng(seed) {
+    m_line.setHas(!field);
     if (field) {
         m_field = *field;
         m_field->build(world, art);
@@ -189,6 +190,7 @@ void Sim::start(Area area) {
     m_shells.clear();
     m_hearing.clear();
     m_gadgets.reset();
+    m_line.reset();
     m_smoke.clear();
     m_distractions.reset();
     m_rockets.clear();
@@ -374,7 +376,7 @@ Stance Sim::stance() const {
     s.jogSpeed = m_t.move.jogSpeed;
     s.airborne = m_motor->airborne();
     s.crouched = m_motor->crouched();
-    s.gunLowered = m_motor->gunLowered() || m_motor->state() == MoveState::Roll || tending() || m_gadgets.busy() || m_change.active() || m_guns->bare() || !alive();
+    s.gunLowered = m_motor->gunLowered() || m_motor->state() == MoveState::Roll || tending() || m_gadgets.busy() || m_line.busy() || m_change.active() || m_guns->bare() || !alive();
     s.sinceSprint = std::min({m_motor->sinceSprint(), m_sinceTending, m_sinceChange});
     return s;
 }
@@ -530,6 +532,7 @@ void Sim::stepBullets(float dt) {
 
 void Sim::hurt(float damage, const vec3& from, bool pastVest) {
     if (!alive() || damage <= 0.0f) return;
+    m_line.jolt(damage);
     const float taken = pastVest ? 0.0f : std::min(m_vest, damage); // by the vest
     m_vest -= taken;
     if (taken > 0.0f && m_vest <= 0.0f) notice = "Your vest is used up";
@@ -579,7 +582,8 @@ void Sim::stepGadgets(float dt) {
     m_smoke.step(dt);
     const GadgetInput in = std::exchange(gadgetInput, GadgetInput{.held = gadgetInput.held});
     if (!m_gadgetsOn) return;
-    const Hands h = hands();
+    Hands h = hands();
+    h.free = h.free && !m_line.busy();
     for (const GadgetEvent& e : m_gadgets.step(in, h, [this](const vec3& p) { return waterAt(p); }, dt)) {
         const GadgetThing& t = e.thing;
         const int kind = static_cast<int>(t.kind);
@@ -601,8 +605,11 @@ void Sim::stepGadgets(float dt) {
         case GadgetEvent::OutOfReach: notice = "Nothing in reach to stick it to"; break;
         }
     }
-    if (in.usePressed && h.free)
-        if (const auto thing = m_distractions.use(m_motor->feet(), yawForward(m_yaw))) broke(*thing);
+    if (in.usePressed) { // what you look at goes first: a line's end is in reach whichever way you turn
+        const bool faces = h.free && !m_line.busy() && m_distractions.inReach(m_motor->feet(), yawForward(m_yaw));
+        if (faces || !useLine())
+            if (const auto thing = h.free ? m_distractions.use(m_motor->feet(), yawForward(m_yaw)) : std::nullopt) broke(*thing);
+    }
 }
 
 void Sim::blast(const GadgetThing& t) {
@@ -610,17 +617,18 @@ void Sim::blast(const GadgetThing& t) {
     m_hearing.make(Sound::Blast, t.position, m_hearing.distance(Sound::Blast), t.robot);
     if (m_world.valid(t.on))
         if (const auto thing = m_distractions.shot(t.on, -t.normal)) broke(*thing);
-    Robot* r = find(t.robot);
-    if (!r || r->dead()) return;
-    if (r->firstHitAt < 0.0f) {
-        r->firstHitAt = m_time;
+    if (Robot* r = find(t.robot); r && !r->dead()) struck(*r, t.on, t.part, m_t.gadgets.limpetDamage, t.position, -t.normal);
+}
+
+void Sim::struck(Robot& r, Entity shape, int part, float damage, const vec3& at, const vec3& way) {
+    if (r.firstHitAt < 0.0f) {
+        r.firstHitAt = m_time;
         m_board.damage = 0.0f;
     }
-    m_board.part = r->body().parts[static_cast<size_t>(t.part)].name;
-    // All of it on the one plate or part under it.
-    const HitResult h = r->hit(m_context, t.on, t.part, m_t.gadgets.limpetDamage, 1.0f, t.position, -t.normal);
+    m_board.part = r.body().parts[static_cast<size_t>(part)].name;
+    const HitResult h = r.hit(m_context, shape, part, damage, 1.0f, at, way);
     m_board.damage += h.damage + h.partDamage;
-    if (h.killed) m_board.timeToKill = m_time - r->firstHitAt;
+    if (h.killed) m_board.timeToKill = m_time - r.firstHitAt;
     marks.push_back(markOf(h));
 }
 
@@ -720,6 +728,7 @@ void Sim::step(PlayerInput in, float dt) {
         gadgetInput.cancel |= away;
         in.fireHeld = in.firePressed = in.reloadPressed = in.aim = false; // a change of gun goes on
     }
+    stepLineHands(in, dt);
     stepPartChange(in, dt);
 
     if (kGunKinds[static_cast<size_t>(m_guns->next())].walkOnly && m_guns->has(m_guns->next())) in.walkOnly = true;
@@ -769,6 +778,7 @@ void Sim::step(PlayerInput in, float dt) {
     stepBullets(dt);
     stepShells(dt);
     stepGadgets(dt);
+    stepLine(dt);
 
     // --- Robots: only the area you are in is awake, unless something there is after you ---
     refreshContext();

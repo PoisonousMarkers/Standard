@@ -775,7 +775,7 @@ void Robot::droverShutsDown(RobotContext& c, float dt) {
     float last = 0.0f;
     for (size_t i = 0; i < m_givesWay.size(); ++i) {
         const float u = math::saturate((t - m_givesWay[i]) / kFall);
-        m_chassis->buckle(i, u * u * (i % 3 == 0 ? 1.0f : 0.93f)); // it never lies quite level
+        buckles(i, u * u * (i % 3 == 0 ? 1.0f : 0.93f)); // it never lies quite level
         last = std::max(last, m_givesWay[i] + kFall);
         if (passes(m_givesWay[i])) emit(c, Fx::Tear, vec3(c.world->worldMatrix(m_chassis->legs()[i].shin)[3]));
     }

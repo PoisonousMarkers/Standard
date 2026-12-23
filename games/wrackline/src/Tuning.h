@@ -185,6 +185,7 @@ struct Tuning {
     GantryTuning gantry;
     HearingTuning hearing; // GadgetTuning.h
     GadgetTuning gadgets;
+    LineGunTuning lineGun;
     Tuning();
 };
 

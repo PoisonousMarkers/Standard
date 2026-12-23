@@ -81,6 +81,7 @@ private:
     void beamSounds(Audio& audio, const Robot& r, Machine& m);
     void shellsFall(Audio& audio, const Sim& sim);
     void body(Audio& audio, const Sim& sim, float dt);
+    void line(Audio& audio, const Sim& sim, float dt); // of the line gun
     void own(Audio& audio, Own& o, const char* name, float target, float rate, float dt);
     void flats(Audio& audio, const Sim& sim, float dt);
     void chatter(const Sim& sim);
@@ -106,7 +107,9 @@ private:
     float m_roofIn = 0.0f;
     std::unordered_map<int, Machine> m_machines; // by robot id
     std::vector<vec3> m_falling;                 // where the shells in the air will land
-    Own m_breath, m_heart;
+    Own m_breath, m_heart, m_trolley;
+    VoiceId m_winch = kNoVoice;
+    bool m_winches = false;
     float m_nextGust = 6.0f, m_nextDetail = 9.0f;
     std::mt19937 m_rng{7}; // only for when a gust comes, never for the game
 };

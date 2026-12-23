@@ -1,5 +1,5 @@
 #pragma once
-// Numbers for what machines hear and for the three gadgets (assets/data/gadgets.json). Those marked
+// Numbers for what machines hear, for the three gadgets and for the line gun (assets/data/gadgets.json). Those marked
 // "Placeholder" are not in the design: they are there to be changed.
 #include <Standard.h>
 
@@ -39,7 +39,29 @@ struct GadgetTuning {
     int most = 3;                // placeholder: of each
 };
 
+// What you have before the winch room is built; in a raid the town's numbers take the place of the first three.
+struct LineGunTuning {
+    float length = 25.0f, winchTime = 2.5f; // m; s until a plate comes off
+    int lines = 1;               // that hang at the same time
+    float tripTime = 3.0f;       // s a machine lies
+    float tripRest = 8.0f;       // placeholder: s after that until the same one trips again
+    float lostSight = 0.5f;      // placeholder: s without a clear line to the plate after which the hook lets go
+    float hardHit = 15.0f;       // placeholder: damage of one hit, before your vest, that makes you let go
+    float reelIn = 1.2f;         // placeholder: s until it is ready again
+    float handTime = 0.35f;      // placeholder: s of those until the gun is up again
+    float noise = 20.0f;         // placeholder: m the shot is heard from; the quietest gun: 40
+    float hookSpeed = 60.0f;     // placeholder: m/s
+    float drags = 0.8f;          // placeholder: m/s a heavy machine pulls you towards it
+    float shortest = 4.0f;       // placeholder: m of way a fixed line has to give
+    float reach = 1.8f;          // placeholder: m from which you take hold of its end
+    float handOverHand = 1.6f;   // placeholder: m/s
+    float slidesFrom = 8.0f;     // placeholder: degrees down from which you slide instead
+    float slideSpeed = 8.0f;     // placeholder: m/s at most
+    float slideNoise = 15.0f;    // placeholder: m a slide is heard from at that speed; hand over hand makes no noise
+};
+
 const ComponentInfo& hearingInfo();
 const ComponentInfo& gadgetsInfo();
+const ComponentInfo& lineGunInfo();
 
 } // namespace wl

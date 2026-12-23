@@ -39,6 +39,7 @@ const char* moveStateName(MoveState s) {
     case MoveState::Climb: return "Climbing";
     case MoveState::Roll: return "Rolling";
     case MoveState::Swim: return "Swimming";
+    case MoveState::Hang: return "On a line";
     }
     return "";
 }
@@ -58,9 +59,37 @@ void PlayerMotor::teleport(const vec3& feet) {
     m_exhausted = m_sprinting = m_wantCrouch = false;
     m_jumpBuffer = m_crouchBuffer = m_rollBuffer = 0.0f;
     m_airTime = m_sinceGround = 0.0f;
-    m_accel = vec3(0.0f);
+    m_accel = m_drag = vec3(0.0f);
     m_turn = 0.0f;
     stand();
+}
+
+void PlayerMotor::hangAt(const vec3& feet, bool tucked) {
+    if (m_state != MoveState::Hang) {
+        m_state = MoveState::Hang;
+        m_sprinting = m_wantCrouch = false;
+        m_jumpBuffer = m_crouchBuffer = m_rollBuffer = 0.0f;
+    }
+    m_hang = feet;
+    if (tucked) crouch();
+    else if (m_crouched) stand();
+}
+
+void PlayerMotor::letGo() {
+    if (m_state != MoveState::Hang) return;
+    m_state = MoveState::Air;
+    m_peakY = m_supportY = m_body.feet().y;
+    m_airTime = 0.0f;
+    m_sinceGround = 1.0f; // no jump from the line
+    m_body.setVelocity(m_velocity);
+}
+
+bool PlayerMotor::climbOff(const vec3& top, bool crouched) {
+    const float height = top.y - m_body.feet().y;
+    if (m_state != MoveState::Hang || height > m_t->mantleMax) return false;
+    MotorEvents ev;
+    startClimb({true, top, std::max(height, 0.0f), crouched}, ev);
+    return true;
 }
 
 float PlayerMotor::loadFactor() const {
@@ -341,6 +370,11 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
     const bool climbing = m_state == MoveState::Climb; // its last step is a whole step too
     if (climbing) {
         stepClimb(dt, ev);
+    } else if (m_state == MoveState::Hang) {
+        m_jumpBuffer = m_crouchBuffer = m_rollBuffer = 0.0f; // nothing of it waits until you are off the line
+        m_velocity = (m_hang - m_body.feet()) / dt;
+        m_body.moveFeet(m_hang);
+        m_peakY = m_supportY = m_hang.y;
     } else if (m_state == MoveState::Swim) {
         if (m_waterDepth < kSwimDepth - 0.05f && m_body.onGround()) {
             m_state = MoveState::Ground;
@@ -480,7 +514,7 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
                     else target = wishDir * std::max(speed * wishLength, glm::dot(now, wishDir));
                 }
                 if (m_state == MoveState::Ground) {
-                    target = steer(target, dt);
+                    target = steer(target + flat(m_drag), dt);
                     m_body.setVelocity(vec3(target.x, m_body.velocity().y, target.z));
                 }
                 m_body.fixedUpdate(target, false, dt);
@@ -509,6 +543,8 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
             m_sinceGround += dt;
         }
     }
+
+    m_drag = vec3(0.0f);
 
     // Pushing against a wall is not walking: no steps, no noise, no sprint.
     if (m_state == MoveState::Ground) {

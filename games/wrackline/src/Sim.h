@@ -6,6 +6,7 @@
 #include "Field.h"
 #include "Gadgets.h"
 #include "Hearing.h"
+#include "LineGun.h"
 #include "Robots.h"
 #include "Rockets.h"
 #include "Smoke.h"
@@ -72,6 +73,7 @@ public:
         GunRack::Carried guns;
         int bandages = 0, stims = 0;
         std::array<int, kGadgetCount> gadgets{};
+        bool lineGun = false; // in the Tool slot
         float vest = 0.0f, vestMost = 0.0f; // points left of the vest you wear, and of a whole one; 0: none
         friend bool operator==(const Supplies&, const Supplies&) = default;
     };
@@ -178,6 +180,11 @@ public:
     Hearing& hearing() { return m_hearing; } // for winches, supply cases and whatever else makes noise
     const Hearing& hearing() const { return m_hearing; }
     Hands hands() const;
+    // The line gun (SimLine.cpp): with the gadgets, in the yard always, on a field when supply() says so.
+    LineInput lineInput;       // for the next step, which clears the press
+    const LineGun& line() const { return m_line; }
+    LineAim lineAim() const;   // what a shot would do now
+    LineHands lineHands() const;
     float waterAt(const vec3& p) const { return m_field ? m_water : m_yard.tank.contains(p) ? Yard::kWater : -1.0e9f; }
 
     void makeNoise(const Noise& n) { m_hearing.make(n.kind, n.position, n.radius, n.robot); } // heard by the robots in the next step
@@ -256,6 +263,13 @@ private:
     Distractions m_distractions;
     void stepGadgets(float dt);
     void blast(const GadgetThing& limpet);
+    void struck(Robot& r, Entity shape, int part, float damage, const vec3& at, const vec3& way); // all of it on that one plate or part
+    LineGun m_line;
+    bool m_lineAsked = false; // the key was down in the last step
+    LineOn lineOn(const HitShape& shape) const;
+    void stepLineHands(PlayerInput& in, float dt); // takes away what busy hands can't do, and moves you along a line
+    void stepLine(float dt);
+    bool useLine(); // the use key; false: no line has anything for it
     void broke(const Distractions::Broken& what);
     std::vector<PlayerView> m_past; // one a step, newest last, about a second of them
     std::mt19937 m_rng;
