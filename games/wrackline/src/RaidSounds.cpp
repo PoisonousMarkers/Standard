@@ -8,8 +8,9 @@ namespace {
 enum { Causeway, Lightship, Pumphouse, Ponds, Halls, Keelyard, Outfall };
 const RaidSite& site(size_t i) { return RaidGround::sites()[i]; }
 
-// PLACEHOLDERS, all in this block: the design has the horns, the radio's reach and the band, and no numbers for them.
 constexpr size_t kGoodReturnStacks = 4;   // stacks you did not set out with: this many and the band plays
+
+// PLACEHOLDERS, the rest of this block: the design has the horns and the radio's reach, and no numbers for them.
 constexpr float kHeavyPack = 0.7f;        // share of what the pack is made for, when the boatman says something
 constexpr float kThemeLongest = 90.0f;    // seconds the walk-out theme goes on when you stay on the Causeway
 constexpr float kMachineSeen = 60.0f;     // metres a machine in sight ends it from
