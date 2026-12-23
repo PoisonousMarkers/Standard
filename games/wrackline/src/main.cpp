@@ -8,6 +8,7 @@
 //   --grey-player               boxes instead of the player's model
 //   --fit N [--outlines] [--steps N]  a robot, or the player with a gun, held in a pose (1 to 55), with what bullets hit drawn over it (FitScene.h)
 //   --reel <folder> [--old] [--side] [--reloads] [--every N] [--part N]  the same short run every time, every picture of it saved there (ReelScene.h, tools/reel.sh)
+//   --fx <folder> [--part N]    every effect by itself, with pictures of it at set times saved there (FxScene.h, tools/fx_sheet.py)
 //   --tide [--tide-creeks] [--measure]  the tide on a grey 900 m test ground, by itself (TideScene.h; also takes --shot and --selftest)
 //   --locker N [--steps N]      a picture of the Locker's fight, played by the real rules and then held (1 to 9, LockerScene.h)
 //   --mods ID,ID                start with these gun mods fitted (the ids in gun_mods.json); --bench opens the gun bench at once,
@@ -25,6 +26,7 @@
 //   --selftest                  presses real keys on the real scene; exits 0 / 1
 // Plus the engine's own options (--frames, --capture, --hidden, --novsync ...).
 #include "FitScene.h"
+#include "FxScene.h"
 #include "HomeScene.h"
 #include "LockerScene.h"
 #include "LootScene.h"
@@ -85,7 +87,7 @@ int main(int argc, char** argv) {
     int fit = 0, locker = 0, steps = 0, raidShot = 0;
     bool outlines = false;
     wl::FitScene::View view;
-    std::string reel;
+    std::string reel, effects;
     wl::ReelScene::Options reelHow;
     bool scripted = false; // nobody there to close a message box
     sd::AppConfig cfg;
@@ -126,6 +128,7 @@ int main(int argc, char** argv) {
             if (view.fov <= 0.0f) view.fov = 30.0f;
         } else if (!std::strcmp(a, "--fov") && more) view.fov = static_cast<float>(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--reel") && more) reel = argv[++i];
+        else if (!std::strcmp(a, "--fx") && more) effects = argv[++i];
         else if (!std::strcmp(a, "--old")) reelHow.old = true;
         else if (!std::strcmp(a, "--side")) reelHow.side = true;
         else if (!std::strcmp(a, "--reloads")) reelHow.reloads = true;
@@ -140,7 +143,7 @@ int main(int argc, char** argv) {
         }
     }
     // Counted frames last a sixtieth of a second each, however slow they are drawn. The reel and the self-test end by themselves.
-    if (!reel.empty() || ((loot.on || storage || raid) && opt.selftest)) cfg.maxFrames = 1 << 30;
+    if (!reel.empty() || !effects.empty() || ((loot.on || storage || raid) && opt.selftest)) cfg.maxFrames = 1 << 30;
     // The demo has the gadgets everywhere; --pass-02 stays as it was.
     if (!opt.selftest && opt.shot < 0 && !opt.pass02 && !loot.on && !storage) opt.gadgets = true;
     if (loot.on && opt.area < 0) opt.area = 0;   // straight into the yard
@@ -153,12 +156,12 @@ int main(int argc, char** argv) {
     }
 #if WL_TUNING_PANEL
     // Screenshots and the self-test show the shipped values, not the ones being tried out.
-    opt.panel = (openPanel || (!opt.selftest && opt.shot < 0 && fit == 0 && locker == 0 && reel.empty() && !tide && raidShot == 0)); // the panel only knows the yard
+    opt.panel = (openPanel || (!opt.selftest && opt.shot < 0 && fit == 0 && locker == 0 && reel.empty() && effects.empty() && !tide && raidShot == 0)); // the panel only knows the yard
     cfg.srgbSwapchain = false; // the panel draws straight to it
 #endif
     // session.log says when and why the game closed. Not for scripted runs.
     std::string logPath;
-    if (!opt.selftest && opt.shot < 0 && fit == 0 && locker == 0 && reel.empty() && raidShot == 0)
+    if (!opt.selftest && opt.shot < 0 && fit == 0 && locker == 0 && reel.empty() && effects.empty() && raidShot == 0)
         if (char* pref = SDL_GetPrefPath(cfg.orgName.c_str(), cfg.appName.c_str())) {
             logPath = std::string(pref) + "session.log";
             SDL_free(pref);
@@ -171,6 +174,7 @@ int main(int argc, char** argv) {
         if (tide) app.setScene(std::make_unique<wl::TideScene>(tideOptions));
         else if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, steps, opt.pass02, view, opt.mods, opt.swap));
         else if (!reel.empty()) app.setScene(std::make_unique<wl::ReelScene>(reel, reelHow));
+        else if (!effects.empty()) app.setScene(std::make_unique<wl::FxScene>(effects, reelHow.only));
         else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
         else if (raid) app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{opt.selftest, raidShot, opt.panel}));
         else if (home.on) app.setScene(std::make_unique<wl::HomeScene>(opt, home));
