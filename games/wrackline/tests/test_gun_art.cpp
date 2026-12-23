@@ -78,7 +78,7 @@ TEST_CASE("gun art: every slot of the three guns gets a standard part, and no tr
             CHECK((count[s] > 0) == (std::find(slots.begin(), slots.end(), static_cast<GunSlot>(s)) != slots.end()));
         }
         CHECK(count[kGunAction] > 0);
-        CHECK(count[kGunBody] > static_cast<int>(gun.of.size()) / 4); // most of it stays a gun
+        CHECK(count[kGunBody] > static_cast<int>(gun.of.size()) / 5); // much of it stays a gun: of the Bodkin the slide is the bigger part
     }
 }
 

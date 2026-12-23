@@ -212,7 +212,7 @@ const TrunkPose& Trunk::step(const TrunkInput& in, const MotionTuning& t, float 
     m_lastShot = in.sinceShot;
     m_shot.to(0.0f, 24.0f, 0.55f, dt);
     m_headShot.to(m_shot.at, 26.0f, 0.45f, dt);
-    o.chest.x -= 1.1f * m_shot.at;
+    o.chest.x -= 1.3f * m_shot.at;
     o.chest.y -= 1.5f * in.side * m_shot.at;
     o.give.z += 0.42f * m_shot.at;
     o.head.x -= 0.65f * m_headShot.at;

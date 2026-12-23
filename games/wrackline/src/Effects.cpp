@@ -449,7 +449,7 @@ struct Effects::Impl {
         if (lasting) { // the heavy ones: fire that rolls up for a tenth of a second, and what the ground was made of
             for (int i = 0; i < 4; ++i) {
                 const vec3 off(random(-0.7f, 0.7f), random(0.1f, 1.3f), random(-0.7f, 0.7f));
-                flash(middle + off * size, i % 2 ? kBurst : kRagged, random(2.0f, 3.2f) * size, tint(0xffd2a6), random(3.0f, 5.5f));
+                flash(middle + off * size, i % 2 ? kBurst : kRagged, random(2.0f, 3.2f) * size, tint(0xffecd2), random(3.0f, 5.5f));
             }
             ParticleSpray clods = from(at + n * 0.1f, n, vec4(0.32f * vec3(of), 1.0f), 2.2f + 2.0f * size);
             clods.speed = 1.2f + 1.5f * size;

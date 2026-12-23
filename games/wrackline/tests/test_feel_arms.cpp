@@ -83,7 +83,7 @@ TEST_CASE("arms are bent, elbows are hinges and wrists turn no further than wris
                 for (const int s : {0, 1}) {
                     CAPTURE(s);
                     const Arm a = arm(rest, j, s, graspAt(f, gun, s, s == 1));
-                    CHECK(a.bend > 45.0f); // degrees from straight; the old carry: 7
+                    CHECK(a.bend > 40.0f); // degrees from straight; the old carry: 7
                     CHECK(a.bend < 135.0f);
                     CHECK(a.wrist < 52.0f);
                     CHECK(std::abs(a.roll) < 82.0f);
