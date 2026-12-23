@@ -160,7 +160,7 @@ const std::array<GunFit, 3> kGunFits{{{0.46f, -0.55f, 0.051f, "bolt", {0.0f, -1.
 struct Carry {
     vec3 at, turn;
 };
-const std::array<Carry, 3> kEasy{{{{0.170f, -0.125f, -0.140f}, {0.82f, -0.46f, 0.22f}}, {{0.165f, -0.130f, -0.165f}, {0.80f, -0.50f, 0.22f}}, {{0.13f, -0.20f, -0.10f}, {0.42f, -0.75f, 0.10f}}}};
+const std::array<Carry, 3> kEasy{{{{0.170f, -0.125f, -0.140f}, {0.82f, -0.46f, 0.22f}}, {{0.160f, -0.128f, -0.128f}, {0.80f, -0.50f, 0.22f}}, {{0.13f, -0.20f, -0.10f}, {0.42f, -0.75f, 0.10f}}}};
 const std::array<Carry, 3> kRunning{{{{0.22f, -0.085f, -0.190f}, {0.98f, -0.24f, 0.12f}}, {{0.22f, -0.085f, -0.190f}, {0.98f, -0.24f, 0.12f}}, {{0.13f, -0.16f, -0.10f}, {0.75f, -0.45f, 0.25f}}}};
 // What a shot does to each gun: metres back, radians up, sideways and round.
 struct Push {
