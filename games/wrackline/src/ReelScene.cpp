@@ -96,6 +96,7 @@ void ReelScene::onEnter() {
     m_show.build(world(), m_art);
     m_player.build(world(), m_art);
     m_effects.build(world(), m_art);
+    m_effects.marks().build(world(), app().renderer());
     begin(static_cast<size_t>(std::max(m_only, 0)));
 }
 
@@ -228,6 +229,7 @@ void ReelScene::render(Renderer& renderer, float alpha) {
     if (m_every > 1 && m_settle > 8) return;
     Scene::render(renderer, alpha);
     drawRobotModels(world(), renderer, alpha);
+    m_effects.marks().draw(renderer, alpha);
     if (m_done || m_settle > 0) return;
     char name[32];
     std::snprintf(name, sizeof(name), "/%05d.png", m_pictures++);

@@ -54,6 +54,8 @@ private:
     void takeEvents();
     float angleTo(const vec3& p) const; // radians clockwise from straight ahead
     void stage();                       // --raid-shot
+    void stageTracks();                 // 40 and up: footprints and tyre tracks (MarkShots.cpp)
+    void viewMarks() override;
     void selftestStep() override;       // --selftest
 
     int m_raidShot;

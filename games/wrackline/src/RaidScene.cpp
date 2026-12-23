@@ -452,6 +452,7 @@ void RaidScene::stage() {
     const Things lost = {{{Where::Kit, Pack::kGuns}, {"scupper", 1, 1}}, {{Where::Pack, 0}, {"scupper_round", 24, 24}}, {{Where::Pack, 1}, {"copper_cable", 3}}};
     const LostPack old{map.wrack({4.0f, 0.0f, -70.0f}, m_rules.times.wrackLine), toJson(lost), 2};
 
+    if (m_raidShot >= 40) return stageTracks();
     switch (m_raidShot) {
     case 1:
         openStart();

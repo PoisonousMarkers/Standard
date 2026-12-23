@@ -48,6 +48,7 @@ public:
     void pose(const PlayerPose& p, float dt); // every drawn frame
     void setVisible(bool visible);
     vec3 muzzle() const { return m_muzzle; }
+    const class Footwork* steps() const; // where its feet are; null in the old way to move
     void leaveGuns() { m_leaveGuns = true; } // something else draws them, by gunFrame()
     const GunFrame& gunFrame(int weapon) const { return m_gunFrames[static_cast<size_t>(weapon)]; }
 

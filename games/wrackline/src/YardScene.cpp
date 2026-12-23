@@ -551,6 +551,7 @@ void YardScene::draw(float alpha, float dt) {
     p.fadeDistance = m_tuning.camera.fadeDistance;
     m_player.pose(p, dt);
     m_parts.pose(m_player, m_sim->loadout(), m_sim->partChange().id());
+    m_effects.marks().feet(*m_sim, m_player.steps(), skyClock().water);
 
     const vec3 muzzle = GunParts::muzzle(m_player, m_sim->loadout(), m_sim->guns().current());
     m_effects.update(dt); // before the new ones, so a flash is drawn at full strength at least once
@@ -673,6 +674,7 @@ void YardScene::updateHud(float dt) {
 void YardScene::render(Renderer& renderer, float alpha) {
     const float dt = menuOpen() ? 0.0f : math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f);
     draw(alpha, dt);
+    if (m_options.shot >= 40) viewMarks();
     m_weather.update(*this, skyClock(), dt);
     if (!m_mainMenu.visible()) {
         ScreenState s;
@@ -687,7 +689,7 @@ void YardScene::render(Renderer& renderer, float alpha) {
     if (!menuOpen() && !m_bench.visible()) updateHud(dt);
     Scene::render(renderer, alpha);
     drawRobotModels(world(), renderer, alpha);
-    m_effects.marks().draw(renderer);
+    m_effects.marks().draw(renderer, alpha);
     if (m_options.gadgets) m_gadgetView.drawFog(renderer);
 }
 
@@ -721,6 +723,7 @@ void YardScene::stage() {
         {{20.0f, 0, -19.2f}, west + 0.1f, 0.0f, 0, false, false, {0, 0}, false}, // 22 a cable to cut
         {{-30, 0, -66}, west, 0.0f, 0, false, true, {0, 0}, false},             // 23 the Locker down its lane, woken by a shot
     };
+    if (m_options.shot >= 40) return stageMarks();
     const Stage& s = stages[std::clamp(m_options.shot, 1, static_cast<int>(std::size(stages))) - 1];
     play(m_sim->yard().areaAt(s.at));
     m_sim->motor().teleport(s.at);
