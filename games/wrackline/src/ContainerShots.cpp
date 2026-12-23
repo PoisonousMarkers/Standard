@@ -2,6 +2,7 @@
 //   20 one of each kind side by side, shut; 21 half open; 22 open and searched
 //   30 + k: kind k of containers.json by itself, 1.9 m from the eye of someone who stands before it. It opens after
 //   half a second and is searched, so that --capture-from has all of it.
+//   50 + k: the same from its right front corner and nearer, 70 + k from its left, 90 + k its handle from 0.6 m
 #include "LootScene.h"
 #include <algorithm>
 
@@ -11,6 +12,7 @@ namespace {
 constexpr float kDt = 1.0f / 60.0f, kEye = 1.65f, kAway = 1.9f;
 constexpr vec3 kPlace(0.0f, 0.0f, 300.0f); // far beside the yard
 constexpr float kGap = 0.45f;
+constexpr int kViews = 20; // shots from one way of looking at them to the next
 
 LootInput standing(const vec3& eye, const vec3& to) {
     LootInput in;
@@ -47,7 +49,7 @@ void LootScene::stageContainers() {
 
     std::vector<Container> row = m_data.containers;
     const bool one = m_lootOptions.shot >= kContainerAlone;
-    if (one) row = {row[static_cast<size_t>(std::clamp(m_lootOptions.shot - kContainerAlone, 0, static_cast<int>(row.size()) - 1))]};
+    if (one) row = {row[static_cast<size_t>(std::clamp((m_lootOptions.shot - kContainerAlone) % kViews, 0, static_cast<int>(row.size()) - 1))]};
     float wide = -kGap;
     for (const Container& c : row) wide += c.size.x + kGap;
     Loot::Site site{"yard", vec3(0.0f), {}};
@@ -63,6 +65,17 @@ void LootScene::stageContainers() {
         m_shotEye = {front.x, kEye, front.z - kAway};
         m_shotLook = front - vec3(0.0f, 0.12f * (front.y - 0.5f), 0.0f);
         m_shotFov = 62.0f;
+        const int view = (m_lootOptions.shot - kContainerAlone) / kViews;
+        if (view == 1 || view == 2) {
+            m_shotEye = front + vec3((view == 1 ? -1.0f : 1.0f) * (0.75f + 0.5f * row[0].half().x), 1.45f - front.y, -1.15f - 0.35f * row[0].half().x);
+            m_shotLook = site.places[0].spot.position + vec3(0.0f, row[0].middle().y, 0.0f);
+            m_shotFov = 50.0f;
+        } else if (view >= 3 && !row[0].opening.grips.empty()) {
+            const vec3 hand = site.places[0].spot.position + row[0].opening.grips.back().at;
+            m_shotEye = hand + vec3(-0.18f, 0.25f, -0.55f);
+            m_shotLook = hand;
+            m_shotFov = 50.0f;
+        }
     } else {
         m_shotEye = kPlace + vec3(0.0f, 2.3f, -15.4f);
         m_shotLook = kPlace + vec3(0.0f, 0.95f, 0.0f);
