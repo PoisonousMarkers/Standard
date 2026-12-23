@@ -605,7 +605,7 @@ void YardScene::updateHud(float dt) {
     HudState s;
     s.screen = {static_cast<float>(window.width()), static_cast<float>(window.height())};
     const Sim::Aim aim = m_sim->aim();
-    s.showAim = !m_sim->stance().gunLowered;
+    s.showAim = !m_sim->stance().gunLowered && !handsFull();
     s.spreadPixels = std::tan(math::radians(m_sim->spread())) / std::tan(0.5f * camera.fovY) * 0.5f * s.screen.y;
     s.aimBlend = guns.aimBlend();
     s.onRobot = aim.onRobot;
@@ -632,6 +632,20 @@ void YardScene::updateHud(float dt) {
         const vec3 d = r->position() - motor.feet();
         s.watchers.push_back({std::atan2(glm::dot(d, yawRight(m_sim->yaw())), glm::dot(d, yawForward(m_sim->yaw()))), r->notice(), r->mood(), r->warning()});
     }
+    // Where the figure is on the screen, so that nothing is drawn across it.
+    const vec3 side = camera.rotation * vec3(0.55f, 0.0f, 0.0f); // the gun on the back sticks out
+    const mat4 toClip = camera.projection(s.screen.x / std::max(s.screen.y, 1.0f)) * camera.view();
+    bool any = false;
+    for (const float up : {0.0f, motor.crouched() ? 1.35f : 1.95f}) {
+        for (const float to : {-1.0f, 1.0f}) {
+            const vec4 c = toClip * vec4(motor.feet() + vec3(0.0f, up, 0.0f) + side * to, 1.0f);
+            if (c.w <= 0.05f) continue;
+            const vec2 at{(c.x / c.w * 0.5f + 0.5f) * s.screen.x, (0.5f - c.y / c.w * 0.5f) * s.screen.y};
+            s.figureFrom = any ? glm::min(s.figureFrom, at) : at;
+            s.figureTo = any ? glm::max(s.figureTo, at) : at;
+            any = true;
+        }
+    }
     s.area = m_sim->area();
     if (s.area == Area::Show) {
         // Names over the models ahead of you, and a line more for the one you look at.
@@ -655,7 +669,7 @@ void YardScene::updateHud(float dt) {
         }
         if (looked >= 0) s.labels[static_cast<size_t>(looked)].looked = true;
     }
-    if (m_options.gadgets) {
+    if (m_options.gadgets && !handsFull()) {
         const Gadgets& g = m_sim->gadgets();
         s.gadgets = true;
         for (int i = 0; i < kGadgetCount; ++i) s.gadgetCounts[static_cast<size_t>(i)] = g.count(static_cast<Gadget>(i));

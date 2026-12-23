@@ -246,8 +246,14 @@ parts and gadgets are the yard's. Rounds, bandages and gadgets come out of the p
 |---|---|---|
 | Use: call, ring, open, take | E | X |
 | The pack | Tab | View |
+| All ways out, the water in numbers and the clock | hold V | hold LB |
 | Gun parts: only what you carry | G | D-pad left |
 | Only in the test raid: one minute ahead, lose 50 health | T, K | |
+
+The display names the two nearest ways out that can be used, or the next one to open, and says one line at a time
+(`nearestExits`, `RaidSays` in `RaidHud.h`). Marks round the aim say who has noticed you: three dashes, it searches; a
+bar that fills, it notices you; red, it hunts you, and with two points it is about to fire. They keep off your figure
+(`besideFigure` in `Hud.h`). The page after a raid adds up what you found, or lost, at what the traders pay.
 
 What you find is yours once you are out. Go down and what you carried is lost, but for the dry pouch; the pack lies on
 the wrack line in the next raid. The raid saves itself, and quitting goes on where you were. Neither that nor F5 undoes

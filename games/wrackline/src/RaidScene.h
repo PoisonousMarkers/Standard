@@ -55,6 +55,8 @@ private:
     // Pages and what their buttons do
     void openStart(bool keepFocus = false);
     void openEnd();
+    enum class Which { Found, Own, All }; // All: but not the free kit
+    std::vector<RaidEndInfo::Thing> summed(const Json& things, Which which); // one for each item, with what it is worth in town
     void goPlay();
     void begin();   // the real game's raid
     void setOut(RaidGame::Kit kit);
@@ -72,6 +74,7 @@ private:
     void selftestStep() override;       // --selftest
 
     int m_raidShot;
+    bool m_showAll = false; // screenshots: as if the key for all ways out were held
     LootData m_data;
     RaidRules m_rules;
     std::unique_ptr<RaidGame> m_game;
@@ -89,6 +92,7 @@ private:
     float m_sinceSave = 0.0f, m_ending = 0.0f;
     std::optional<RaidResult> m_result;
     RaidReport m_report; // the real game's
+    std::unique_ptr<TownData> m_prices; // for the page after a raid of the test pages
     bool m_freeKit = false, m_oldPackGone = false;
     int m_oldPackRaid = 0;
 
