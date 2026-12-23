@@ -84,6 +84,20 @@ def round_foot(a):
     return a
 
 
+def soften(a):
+    """Dust near the ground is thin and has no skin: without this a puff of it looks like cotton wool."""
+    s = a.shape[0]
+    thin = 1 - (1 - np.clip(a[..., 3], 0, 1)) ** 0.45
+    for wide, share in ((s * 0.035, 0.65), (s * 0.09, 0.35)):
+        k = np.exp(-0.5 * (np.arange(-3 * int(wide), 3 * int(wide) + 1) / wide) ** 2)
+        k /= k.sum()
+        b = np.apply_along_axis(np.convolve, 0, thin, k, "same")
+        b = np.apply_along_axis(np.convolve, 1, b, k, "same")
+        a[..., 3] = share * b + (a[..., 3] if wide > s * 0.05 else 0)
+    a[..., 3] *= 0.55 + 0.45 * thin / max(thin.max(), 1e-4)
+    return a
+
+
 def cell(folder, scene, i, count, n):
     a = read(folder, scene, i)
     if scene == "flame":  # goes round: the last pictures lead back into the first
@@ -97,6 +111,8 @@ def cell(folder, scene, i, count, n):
         a = round_foot(a)
     if scene == "blast":
         a[..., 2] = cool(a[..., 2], a[..., 3], BLAST_SECONDS * ((i + 1) / count) ** 2)
+    if scene == "dust":
+        a = soften(a)
     a = shrink(a, n)
     # Nothing touches the edge of its cell.
     u = (np.arange(n) + 0.5) / n * 2 - 1

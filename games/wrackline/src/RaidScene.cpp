@@ -86,7 +86,10 @@ Sim& RaidScene::makeSim(u32) {
         m_siteShot = m_pictures.front().shot;
     }
     m_game = std::make_unique<RaidGame>(world(), physics(), navigation(), m_tuning, m_rules, m_data, m_art, m_land);
-    if (land) m_sites = std::make_unique<SiteView>(world(), app().renderer(), *land);
+    if (land) {
+        m_sites = std::make_unique<SiteView>(world(), app().renderer(), *land);
+        m_effects.standing(land->files());
+    }
     return m_game->sim();
 }
 

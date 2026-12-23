@@ -402,6 +402,7 @@ void Marks::setDetail(float share) {
 void Marks::bullet(const vec3& at, const vec3& normal, Ground ground, float size) {
     if (!m) return;
     Impl& b = *m;
+    if (ground == Ground::Wood) ground = Ground::Concrete;
     const float half = 0.5f * size * kAroundHole * (0.85f + 0.35f * b.random());
     b.flat(b.surfaces, at, normal, b.random() * math::kTau, half, b.version(ground), kBullet[static_cast<size_t>(ground)]);
 }

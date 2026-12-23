@@ -40,11 +40,11 @@ ParticleEmitter smokeTrail() {
     e.radius = 0.02f;
     e.angle = 7.0f;
     e.size = {0.30f, 0.42f};
-    e.sizeOverLife = FloatCurve{{0.0f, 0.55f}, {0.25f, 1.3f}, {1.0f, 3.4f}};
+    e.sizeOverLife = FloatCurve{{0.0f, 0.55f}, {0.25f, 1.1f}, {1.0f, 2.5f}};
     e.rotation = {0.0f, 0.0f};
     e.softness = 0.25f;
     e.lit = 1.0f;
-    e.colorOverLife = ColorGradient{{0.0f, vec4(0.80f, 0.79f, 0.78f, 0.9f)}, {0.1f, vec4(0.76f, 0.76f, 0.75f, 0.85f)}, {0.5f, vec4(0.72f, 0.72f, 0.72f, 0.42f)}, {1.0f, vec4(0.70f, 0.70f, 0.70f, 0.0f)}};
+    e.colorOverLife = ColorGradient{{0.0f, vec4(0.80f, 0.79f, 0.78f, 0.75f)}, {0.12f, vec4(0.76f, 0.76f, 0.75f, 0.62f)}, {0.5f, vec4(0.74f, 0.74f, 0.74f, 0.28f)}, {1.0f, vec4(0.72f, 0.72f, 0.72f, 0.0f)}};
     return e;
 }
 
