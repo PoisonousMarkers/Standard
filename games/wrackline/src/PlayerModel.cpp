@@ -1,4 +1,5 @@
 #include "PlayerModel.h"
+#include "LineGunView.h"
 #include "Props.h"
 #include "Footwork.h"
 #include <algorithm>
@@ -166,7 +167,8 @@ PlayerPose playerPose(const Sim& sim, float alpha) {
     p.pitch = sim.pitch();
     p.state = motor.state();
     p.sprinting = motor.sprinting();
-    p.gunLowered = motor.gunLowered() || sim.bandaging();
+    p.tool = sim.line().busy();
+    p.gunLowered = motor.gunLowered() || sim.bandaging() || p.tool;
     p.alive = sim.alive();
     p.crouch = motor.crouchBlend(alpha);
     p.aim = sim.aimBlend(alpha);
@@ -192,6 +194,16 @@ PlayerPose playerPose(const Sim& sim, float alpha) {
     p.side = sim.cameraRig().side(alpha);
     p.slideDirection = motor.slideDirection();
     p.gun = sim.gun(alpha);
+    if (p.tool) {
+        const LineGunHold held = lineGunHeld(p.gun, p.side);
+        p.toolGrip = held.at, p.toolFront = held.point(kLineGunFront);
+    }
+    if (const LineGun::Ride* ride = sim.line().riding()) {
+        const FixedLine& l = sim.line().lines()[static_cast<size_t>(ride->line)];
+        p.hangs = ride->hang;
+        p.pulls = ride->slides ? -1.0f : ride->at;
+        p.lineWay = glm::normalize(l.to - l.from) * (ride->out ? 1.0f : -1.0f);
+    }
     return p;
 }
 
@@ -246,7 +258,7 @@ struct PlayerModel::Impl {
     std::array<vec3, 2> elbows{vec3(-0.5f, -1.0f, 0.3f), vec3(0.5f, -1.0f, 0.3f)}; // which way they point, seen from the chest
     float support = 1.0f;               // the front hand is on the gun
     int inHand = 0;
-    float sprint = 0.0f, air = 0.0f, slide = 0.0f, climb = 0.0f, roll = 0.0f, bandage = 0.0f, swim = 0.0f, stowed = 0.0f, down = 0.0f, still = 1.0f;
+    float sprint = 0.0f, air = 0.0f, slide = 0.0f, climb = 0.0f, roll = 0.0f, bandage = 0.0f, swim = 0.0f, tool = 0.0f, hang = 0.0f, stowed = 0.0f, down = 0.0f, still = 1.0f;
     float clock = 0.0f, rise = 0.0f, climbed = 0.0f;
     Footwork steps;                     // the fluid way to move only
     std::array<float, 2> tiptoe{};      // radians a heel is up further than its step asks, to reach
@@ -524,7 +536,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     ease(b.forwardSpeed, ahead, 10.0f);
     ease(b.sideSpeed, across, 10.0f);
     ease(b.sprint, p.sprinting && st == MoveState::Ground ? 1.0f : 0.0f, 12.0f);
-    ease(b.air, st == MoveState::Air ? 1.0f : 0.0f, fluid && st != MoveState::Air ? 22.0f : 14.0f); // the feet find the floor at once, the knees give after them
+    ease(b.air, st == MoveState::Air || st == MoveState::Hang ? 1.0f : 0.0f, fluid && st != MoveState::Air ? 22.0f : 14.0f); // the feet find the floor at once, the knees give after them
     ease(b.slide, st == MoveState::Slide ? 1.0f : 0.0f, fluid ? 10.0f : 16.0f);
     ease(b.climb, st == MoveState::Climb ? 1.0f : 0.0f, 20.0f);
     ease(b.roll, st == MoveState::Roll ? 1.0f : 0.0f, 22.0f);
@@ -534,6 +546,8 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     ease(b.down, p.alive ? 0.0f : 1.0f, 7.0f);
     ease(b.still, speed < 0.35f && st == MoveState::Ground ? 1.0f : 0.0f, 10.0f);
     ease(b.rise, p.velocity.y, 12.0f);
+    ease(b.tool, p.tool && p.alive ? 1.0f : 0.0f, 16.0f);
+    ease(b.hang, st == MoveState::Hang ? 1.0f : 0.0f, 12.0f);
     b.clock += dt;
     if (st == MoveState::Climb) b.climbed = p.climb; // the end of it holds while the pose lets go
     // A roll: into a ball, once round, out of it again.
@@ -653,6 +667,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     height = math::lerp(height, fluid ? 0.30f + 0.07f * (1.0f - math::saturate((b.speed - 3.0f) / 4.5f)) : 0.30f, b.slide);
     height = math::lerp(height, 0.92f, b.climb);
     height = math::lerp(height, fluid ? 1.22f : 1.02f, b.swim);
+    height = math::lerp(height, p.hangs - 0.97f, b.hang); // the arms reach the line
     height = math::lerp(height, b.body != kNullEntity ? 0.27f : 0.16f, b.down);
     height = math::lerp(height, 0.30f, tuck);
     const float leanForward = walk * (0.028f * b.forwardSpeed) + 0.16f * b.sprint + 0.16f * p.crouch * ground + b.push.at + run * 0.03f * std::cos(2.0f * cycle - 1.1f) - (fluid ? 1.6f : 0.9f) * p.dip * ground + (fluid ? 0.60f * b.steps.slope() * walk * forwards + b.air * math::clamp(0.022f * b.rise, -0.10f, 0.10f) : 0.0f); // radians
@@ -799,6 +814,11 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         foot = math::lerp(foot, pelvis.at + hipsF * 0.20f + hipsR * (out * 0.10f) + vec3(0, -0.17f, 0), tuck);
         knee = math::lerp(knee, hipsF + vec3(0, 0.9f, 0) + hipsR * (out * 0.25f), tuck);
         toe = math::lerp(toe, 0.5f, tuck);
+        // Hanging on a line: the legs swing a little, or are drawn up under you.
+        const float drawn = math::saturate((1.95f - p.hangs) / 0.85f);
+        const vec3 hangFoot = pelvis.at + lookR * (out * 0.10f) + lookF * (0.30f * drawn - 0.06f + 0.06f * std::sin(b.clock * 2.3f + (s ? 1.4f : 0.0f))) - vec3(0, math::lerp(0.86f, 0.40f, drawn), 0);
+        foot = math::lerp(foot, hangFoot, b.hang);
+        toe = math::lerp(toe, 0.8f, b.hang);
         // Swimming: a slow kick behind.
         const float kick = std::sin(b.clock * (3.0f + 2.0f * b.speed) + (s ? math::kPi : 0.0f));
         foot = math::lerp(foot, pelvis.point({out * 0.12f, -0.78f, 0.05f + 0.20f * kick}), b.swim);
@@ -1031,6 +1051,16 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         // Breaststroke.
         const float stroke = b.clock * (1.6f + 1.4f * b.speed), open = 0.5f - 0.5f * std::cos(stroke);
         hand = math::lerp(hand, chest.point({out * (0.10f + 0.42f * open), 0.42f - 0.36f * open, -0.16f}), b.swim);
+        // The line gun: the hand of the shoulder's side at its grip, the other in front.
+        hand = math::lerp(hand, math::lerp(p.toolFront, p.toolGrip, smooth(trigger)), smooth(b.tool));
+        // On a line: one hand after the other, or both at the trolley's bar.
+        if (b.hang > 0.0f) {
+            const vec3 top = p.feet + vec3(0, p.hangs, 0);
+            const float turn = 5.0f * p.pulls + (s ? math::kPi : 0.0f);
+            const vec3 bar = top - math::kUp * 0.06f + safeNormal(glm::cross(p.lineWay, math::kUp), lookR) * (0.15f * (glm::dot(glm::cross(p.lineWay, math::kUp), lookR) < 0.0f ? -out : out));
+            const vec3 grips = top + p.lineWay * (0.17f * std::cos(turn)) - math::kUp * (0.10f * std::max(-std::sin(turn), 0.0f));
+            hand = math::lerp(hand, p.pulls < 0.0f ? bar : grips, smooth(b.hang));
+        }
         hand = math::lerp(hand, chest.point({out * 0.48f, -0.30f, 0.02f}), b.down);
         // Bandaging: the left arm held out in front, the right hand going round it.
         if (b.bandage > 0.0f) {

@@ -160,7 +160,9 @@ struct Hud::Impl::Canvas : UiNode {
         if (h->s.alive) {
             if (h->s.showAim) aim(middle);
             else if (h->s.gadgetDot) dot(middle, kWhite);
+            else if (!h->s.atDot.empty()) lineDot(middle);
             if (h->s.bandage < 1.0f) tending(middle, h->s.bandage, "Bandaging", kCloth);
+            else if (h->s.linePulls > 0.0f) pulls(middle);
             else if (h->s.stim < 1.0f) tending(middle, h->s.stim, "Using a stim", kBreath);
             hurtArcs(middle);
             watchers(middle);
@@ -170,6 +172,7 @@ struct Hud::Impl::Canvas : UiNode {
         body();
         gun();
         if (h->s.gadgets) gadgets();
+        if (h->s.lineGun) lineGun();
         place();
         if (h->s.showBoard) board();
         corner();
@@ -182,6 +185,21 @@ struct Hud::Impl::Canvas : UiNode {
         arc(middle, 46.0f, 0.0f, math::kTau, fade(kWhite, 0.16f), 4.0f);
         if (done > 0.01f) arc(middle, 46.0f, 0.0f, math::kTau * done, colour, 4.0f);
         text(what, middle + vec2(0.0f, 58.0f), 21.0f, colour, Middle);
+    }
+
+    // How far the winch is: a small ring, on whatever is behind it, that leaves the machine to be seen.
+    void pulls(vec2 middle) {
+        arc(middle, 26.0f, 0.0f, math::kTau, fade(kShadow, 0.55f), 8.0f);
+        if (h->s.linePulls > 0.01f) arc(middle, 26.0f, 0.0f, math::kTau * h->s.linePulls, kAmber, 4.5f);
+    }
+
+    // Where the line gun's hook would go, and what it would do there.
+    void lineDot(vec2 middle) {
+        const vec4 colour = h->s.dotWorks ? kAmber : kSoft;
+        dot(middle, colour);
+        const vec2 e = measure(h->s.atDot, 21.0f);
+        pane(middle + vec2(20.0f, -e.y * 0.5f - 6.0f), e + vec2(24.0f, 12.0f));
+        text(h->s.atDot, middle + vec2(32.0f, -e.y * 0.5f), 21.0f, h->s.dotWorks ? kWhite : kSoft, Left);
     }
 
     void dot(vec2 middle, vec4 colour) {
@@ -421,6 +439,21 @@ struct Hud::Impl::Canvas : UiNode {
             text(std::to_string(4 + i), at + vec2(9.0f, 5.0f), 17.0f, chosen ? kCeramicWhite : kSoft, Left, true);
             if (chosen) drawEdge(*l, {at * k, extent * k}, k, fade(s.gadgetAimed ? kCeramicWhite : fade(kWhite, 0.7f), alpha));
         }
+        alpha = before;
+    }
+
+    // The line gun beside the gadgets: its key, how far it is wound in, and how many lines hang.
+    void lineGun() {
+        const HudState& s = h->s;
+        const float wide = 84.0f, before = alpha;
+        const vec2 extent(78.0f, 64.0f), at(size.x - kMargin - wide * static_cast<float>(kGadgetCount) - extent.x, size.y - kMargin - 200.0f);
+        alpha = before * (s.lineReady < 1.0f ? 0.55f : 0.85f);
+        drawSlice(*l, "slot.png", 28.0f, 0.42f * k, {at * k, extent * k}, vec4(vec3(s.lineAimed ? 1.0f : 0.8f), 0.92f * alpha), {0.035f, 0.045f, 0.05f, 0.62f * alpha});
+        image(pictureOf("line_gun"), at + vec2(12.0f, 3.0f), {60.0f, 48.0f});
+        text("F", at + vec2(9.0f, 5.0f), 17.0f, s.lineAimed ? kCeramicWhite : kSoft, Left, true);
+        if (s.linesUp > 0) text(std::to_string(s.linesUp), at + extent - vec2(8.0f, 27.0f), 21.0f, kWhite, Right, true);
+        if (s.lineReady < 1.0f) bar(at + vec2(8.0f, extent.y - 10.0f), {extent.x - 16.0f, 4.0f}, s.lineReady, kCeramicWhite, 1);
+        if (s.lineAimed) drawEdge(*l, {at * k, extent * k}, k, fade(kCeramicWhite, alpha));
         alpha = before;
     }
 

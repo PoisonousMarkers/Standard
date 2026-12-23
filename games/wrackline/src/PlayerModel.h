@@ -24,6 +24,10 @@ struct PlayerPose {
     float side = 1.0f;               // shoulder, -1..1
     vec3 slideDirection{0.0f, 0.0f, -1.0f}, rollDirection{0.0f, 0.0f, -1.0f};
     float roll = 0.0f, bandage = 1.0f; // progress; not using a bandage = 1
+    bool tool = false;               // the line gun in both hands, at toolGrip and toolFront
+    vec3 toolGrip{0.0f}, toolFront{0.0f};
+    float hangs = 1.95f, pulls = 0.0f; // on a line: metres from it to the feet, and along it for the hands, below 0 when they hold a trolley
+    vec3 lineWay{0.0f, 0.0f, -1.0f};
     float cameraDistance = 2.6f, fadeDistance = 0.6f;
     GunLine gun;                     // where the gun must be when it is ready to fire
     MotionTuning motion;             // how it carries its weight

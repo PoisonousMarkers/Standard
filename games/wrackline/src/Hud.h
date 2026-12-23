@@ -32,6 +32,12 @@ struct HudState {
     std::array<int, kGadgetCount> gadgetCounts{};
     int gadget = 0;                      // the chosen one
     bool gadgetAimed = false, gadgetDot = false; // one is in the hand; and it goes where a dot shows
+    // The line gun
+    bool lineGun = false, lineAimed = false; // you have one; it is in the hand
+    float lineReady = 1.0f, linePulls = 0.0f; // wound in again; the winch at work, 0 = not
+    int linesUp = 0;                     // that hang
+    std::string atDot;                   // what it would do there; empty: not aiming it
+    bool dotWorks = false;
     std::string doing;                   // what your hands could do, or are about to
     // Robots that are noticing or fighting you
     struct Watcher {

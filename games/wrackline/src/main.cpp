@@ -3,9 +3,9 @@
 //   wrackline                   the main menu: the game (Campaign.h), and the test areas
 //   --game --selftest           plays the whole game with real keys: menu, town, raids, report, stop and go on (LoopTest.h)
 //   --area N                    straight into an area: 0 course, 1 water, 2 firing lane, 3 Drover pen, 4 arena, 5 Bulwark ground, 6 the models side by side, 7 the Locker's lane
-//   --shot N                    a staged moment for screenshots, 1..26 (with --frames / --capture), 0 = the menu
+//   --shot N                    a staged moment for screenshots, 1..30 (with --frames / --capture), 0 = the menu
 //   --pass-02                   the robot models before Stage 03 (assets/models instead of assets/models/stage-03)
-//   --gadgets                   decoy bell, fog pot, limpet charge, things to break, and the rules for what machines hear
+//   --gadgets                   decoy bell, fog pot, limpet charge, the line gun, things to break, and the rules for what machines hear
 //   --grey-player               boxes instead of the player's model
 //   --fit N [--outlines] [--steps N]  a robot, or the player with a gun, held in a pose (1 to 55), with what bullets hit drawn over it (FitScene.h)
 //   --reel <folder> [--old] [--side] [--reloads] [--every N] [--part N]  the same short run every time, every picture of it saved there (ReelScene.h, tools/reel.sh)

@@ -29,7 +29,7 @@ space. It gives no protection, and the gun is ready 0.2 s after it.
 These are under "Test areas" on the main menu, with a test raid and a test town that have files of their own. The game
 itself is [the first two buttons](#the-game).
 
-Not in it yet: the first raids that teach you, the line gun, final art.
+Not in it yet: the first raids that teach you, final art.
 
 ## Build and run
 
@@ -57,11 +57,32 @@ cmake --preset ninja-render && cmake --build --preset ninja-render --target wrac
 | Change gun | 1 2 3 or wheel | Y |
 | Swap shoulder | Q | D-pad up |
 | Change gun parts | G | D-pad left |
+| Line gun: aim it, let go to fire (R puts it away) | hold F | hold R3 |
 | Restart the area | F5 | |
 | Pause, jump to an area | Esc | Start |
 | Old or new movement | F4 | |
 | Old or new reload | F6 | |
 | Speed and frame rate line, engine stats | F2, F3 | |
+
+## The line gun
+
+With `--gadgets` you have it in the yard; in the game only while it is in your Tool slot. Hold F and the dot says what
+it would do there, let go and it does it. It makes less noise than any gun, needs no rounds, and is ready again once the line is
+wound in.
+
+- **A plate of a machine**: the winch pulls for 2.5 s (1.8 s from the Winch room's level 2) and the plate comes off, as if it
+  was shot off. You can walk meanwhile. It lets go when you get further away than the line is long, lose sight of the
+  plate for half a second, roll, or are hit hard. The machine notices, and a heavy one drags you. A plate row of the Bulwark gives one plate a
+  pull; nothing on the Gantry holds a hook.
+- **A wheel of a Drover or a Picker**: it trips and lies for 3 s with its weak points open, then can't be tripped for a while.
+  A Bulwark and a Locker are too heavy.
+- **A wall or an edge**: the line stays, up to 25 m of it (35 m from level 2), one at a time (two from level 3; the oldest comes down).
+  E at either end takes you along, hand over hand, or in a slide where it goes down. On the way E turns you round and
+  Space lets go. Hooks don't hold in what can move, and there must be room for you under the line.
+
+How it is built: `LineGun` is the hand, the hook, the lines and the way along them; `RobotLine.cpp` what a machine makes
+of it; `SimLine.cpp` joins the two; `LineGunView` draws stand-ins until `line_gun`, `line_hook`, `line_anchor` and `line_trolley`
+are in Props. The numbers are in `gadgets.json` under `Line Gun`; the Winch room's go over them in a raid.
 
 ## The tide, on its own test ground
 
@@ -207,8 +228,8 @@ of its own. An event with no recording gets a sound made from noise and sine wav
 
 Everything was made with ElevenLabs. `tools/audio_list.json` holds the prompt, the takes that were kept and the level of
 each one; `tools/import_audio.py` turns the takes into the files, and writes `sounds.json` too, so change the list and not
-the catalogue. The recordings that wait are for the Gantry, the line gun, three guns that do not exist yet, and floors of silt or metal
-(`Sounds::setSurface`). The theme plays on the start page and on the walk out, the band after a good return, and nothing
+the catalogue. The recordings that wait are for the Gantry, three guns that do not exist yet, and floors of silt or metal
+(`Sounds::setSurface`). The winch and the slide along a line run from `Soundscape`, because they stop when the pull or the ride does. The theme plays on the start page and on the walk out, the band after a good return, and nothing
 in between. The numbers nobody has decided yet stand together at the top of `RaidSounds.cpp`.
 
 ## Command line
@@ -219,8 +240,8 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--seed N` | of a new game: its stock, contracts and raids |
 | `--raid` | a raid on the grey ground instead of the yard; with `--selftest`, its own self-test |
 | `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena, 5 Bulwark, 6 models, 7 Locker |
-| `--gadgets` | the decoy bell, fog pot and limpet charge, cables and crates to break, and the rules for what machines hear |
-| `--shot N` | a staged moment for screenshots, 1 to 26 (25 a hit on the vest, 26 the settings), or 0 for the menu (with `--frames`, `--capture`) |
+| `--gadgets` | the decoy bell, fog pot, limpet charge and line gun, cables and crates to break, and the rules for what machines hear |
+| `--shot N` | a staged moment for screenshots, 1 to 29 (25 a hit on the vest, 26 the settings, 27 to 30 the line gun), or 0 for the menu (with `--frames`, `--capture`) |
 | `--locker N` | a picture of the Locker's fight, 1 to 9, played by the real rules and then held (with `--steps`, `--frames`, `--capture`) |
 | `--gantry N` | the same of the Gantry's fight, 1 to 10: its round, the ring, the beam, the missiles, kneeling (5), the wreck (6, 7), its far missiles, under it, the ring from inside |
 | `--size W H` | window size |
@@ -323,8 +344,8 @@ climb.
 - `RaidGround`: the boxes, both navmeshes, the machines' posts, the places for cases (`raid_...` in `loot.json`) and
   what lies about. `RaidSea`: `RealTide`, the tide of `Tide.h` stretched over a raid's own phases.
 
-A saved raid leaves out what lasts for moments: bullets and rockets in the air, gadgets at work, smoke, and loose pieces
-of wrecks.
+A saved raid leaves out what lasts for moments: bullets and rockets in the air, gadgets at work, smoke, loose pieces
+of wrecks, and a line gun's hook that flies, pulls or is wound in. Lines that hang are in it, and so are you if you hang from one.
 
 ## What you own, and what you take along (`--storage`)
 

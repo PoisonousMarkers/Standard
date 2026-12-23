@@ -2,6 +2,7 @@
 // The playable test: reads the devices, runs the simulation and shows it.
 #include "Effects.h"
 #include "GadgetView.h"
+#include "LineGunView.h"
 #include "GantryView.h"
 #include "GunBench.h"
 #include "GunParts.h"
@@ -84,6 +85,7 @@ protected: // for scenes that add to this one
     void clearShow();   // nothing of before flies about
     void stage();       // --shot
     void stageStep();   // the ones with gadgets go on
+    bool aimLineAtPlate(); // false: none can be hit from here
     virtual void selftestStep(); // --selftest
 
     Options m_options;
@@ -95,6 +97,7 @@ protected: // for scenes that add to this one
     PlayerModel m_player;
     Effects m_effects;
     GadgetView m_gadgetView;
+    LineGunView m_lineView;
     float m_useHold = 0.0f; // how long X has been down on a gamepad
     float m_healHold = 0.0f; // and D-pad down
     RocketView m_rocketView;
