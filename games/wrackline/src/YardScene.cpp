@@ -155,8 +155,11 @@ void YardScene::onEnter() {
     if (m_options.gadgets) m_gadgetView.build(world(), physics(), m_art);
     m_rocketView.build(world(), m_art);
     m_sounds.build();
+    if (std::string error; m_soundscape.load(assets::path("audio"), &error)) m_sounds.use(m_soundscape.bank());
+    else SD_WARN("no recorded sounds: {}", error);
     m_sounds.setVolume(m_tuning.controls.volume);
     useArt(*this);
+    m_soundscape.setVolume(m_tuning.controls.volume);
     applyUiLook(ui(), "fonts");
     m_hud.build(*this);
     buildMenus();
@@ -184,6 +187,7 @@ void YardScene::opened() {
 }
 
 void YardScene::onExit() {
+    m_soundscape.stop(app().audio());
     for (const WatchId id : m_watches) app().assetWatcher().unwatch(id);
     app().setTimeScale(1.0f);
     app().window().setRelativeMouse(false);
@@ -208,6 +212,7 @@ void YardScene::buildMenus() {
     a.volume = [this](float v) {
         m_tuning.controls.volume = v;
         m_sounds.setVolume(v);
+        m_soundscape.setVolume(v);
     };
     a.changed = [this] { saveSettings(); };
     a.panel = m_options.panel;
@@ -293,6 +298,7 @@ void YardScene::clearShow() {
     m_rocketView.clear();
     m_shown.clear();
     m_marks.clear();
+    m_soundscape.arrive(app().audio());
 }
 
 void YardScene::play(Area a) {
@@ -474,6 +480,10 @@ void YardScene::update(float dt) {
         m_tuning.motion.fluid = !m_tuning.motion.fluid;
         m_notice = m_tuning.motion.fluid ? "New movement (F4 switches)" : "Movement as in version 3 (F4 switches)";
     }
+    if (in.pressed(SDL_SCANCODE_F6)) {
+        m_tuning.reload.fresh = !m_tuning.reload.fresh;
+        m_notice = m_tuning.reload.fresh ? "New reload (F6 switches)" : "Reload as in version 4 (F6 switches)";
+    }
     if (m_options.selftest && m_bench.visible() && !m_benched) { // no steps run while it is open
         if (UiNode* slot = ui().root().find("bench/slot/magazine"); slot && !m_benchClosing) slot->click();
         if (UiNode* card = ui().root().find("bench/tier/halyard_magazine_long"); card && !m_benchClosing) card->click();
@@ -648,6 +658,7 @@ void YardScene::updateHud(float dt) {
 void YardScene::render(Renderer& renderer, float alpha) {
     const float dt = menuOpen() ? 0.0f : math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f);
     draw(alpha, dt);
+    m_soundscape.update(app().audio(), *m_sim, m_mainMenu.visible() ? Soundscape::Place::Menu : menuOpen() ? Soundscape::Place::Paused : Soundscape::Place::Playing, dt);
     if (!menuOpen() && !m_bench.visible()) updateHud(dt);
     Scene::render(renderer, alpha);
     drawRobotModels(world(), renderer, alpha);
@@ -786,9 +797,21 @@ void YardScene::selftestStep() {
         }
         if (t == 62) press(SDL_SCANCODE_R, false);
         if (t == 64) check(m_sim->guns().reloading(), "R reloads");
-        if (t == 66) {
-            play(Area::Course);
-            next();
+        if (t >= 66) { // F6 in the middle of it, there and back; counted in frames, a slow machine takes several steps in one
+            const u64 frame = app().timing().frameIndex;
+            if (t > 66 && frame < m_pressFrame + 3) break;
+            m_pressFrame = frame;
+            switch (m_seen++) {
+            case 0: case 2: press(SDL_SCANCODE_F6, true); break;
+            case 1: check(!m_tuning.reload.fresh, "F6 goes to the old reload"); press(SDL_SCANCODE_F6, false); break;
+            default:
+                check(m_tuning.reload.fresh, "and back to the new one");
+                check(m_sim->guns().reloading(), "in the middle of a reload");
+                press(SDL_SCANCODE_F6, false);
+                m_seen = 0;
+                play(Area::Course);
+                next();
+            }
         }
         break;
     case 1: // the course: sprint, climb, slide

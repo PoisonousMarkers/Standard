@@ -7,7 +7,7 @@
 //   --gadgets                   decoy bell, fog pot, limpet charge, things to break, and the rules for what machines hear
 //   --grey-player               boxes instead of the player's model
 //   --fit N [--outlines] [--steps N]  a robot, or the player with a gun, held in a pose (1 to 55), with what bullets hit drawn over it (FitScene.h)
-//   --reel <folder> [--old] [--side]  the same short run every time, every picture of it saved there (ReelScene.h, tools/reel.sh)
+//   --reel <folder> [--old] [--side] [--reloads] [--every N] [--part N]  the same short run every time, every picture of it saved there (ReelScene.h, tools/reel.sh)
 //   --tide [--tide-creeks] [--measure]  the tide on a grey 900 m test ground, by itself (TideScene.h; also takes --shot and --selftest)
 //   --locker N [--steps N]      a picture of the Locker's fight, played by the real rules and then held (1 to 9, LockerScene.h)
 //   --mods ID,ID                start with these gun mods fitted (the ids in gun_mods.json); --bench opens the gun bench at once,
@@ -86,7 +86,7 @@ int main(int argc, char** argv) {
     bool outlines = false;
     wl::FitScene::View view;
     std::string reel;
-    bool reelOld = false, reelSide = false;
+    wl::ReelScene::Options reelHow;
     bool scripted = false; // nobody there to close a message box
     sd::AppConfig cfg;
     cfg.window.title = "WRACKLINE movement and shooting test";
@@ -126,8 +126,11 @@ int main(int argc, char** argv) {
             if (view.fov <= 0.0f) view.fov = 30.0f;
         } else if (!std::strcmp(a, "--fov") && more) view.fov = static_cast<float>(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--reel") && more) reel = argv[++i];
-        else if (!std::strcmp(a, "--old")) reelOld = true;
-        else if (!std::strcmp(a, "--side")) reelSide = true;
+        else if (!std::strcmp(a, "--old")) reelHow.old = true;
+        else if (!std::strcmp(a, "--side")) reelHow.side = true;
+        else if (!std::strcmp(a, "--reloads")) reelHow.reloads = true;
+        else if (!std::strcmp(a, "--part") && more) reelHow.only = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--every") && more) reelHow.every = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--bench")) opt.bench = true;
         else if (!std::strcmp(a, "--mods") && more) opt.mods = argv[++i];
         else if (!std::strcmp(a, "--swap") && more) opt.swap = argv[++i];
@@ -167,7 +170,7 @@ int main(int argc, char** argv) {
         tideOptions.shot = opt.shot;
         if (tide) app.setScene(std::make_unique<wl::TideScene>(tideOptions));
         else if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, steps, opt.pass02, view, opt.mods, opt.swap));
-        else if (!reel.empty()) app.setScene(std::make_unique<wl::ReelScene>(reel, reelOld, reelSide));
+        else if (!reel.empty()) app.setScene(std::make_unique<wl::ReelScene>(reel, reelHow));
         else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
         else if (raid) app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{opt.selftest, raidShot, opt.panel}));
         else if (home.on) app.setScene(std::make_unique<wl::HomeScene>(opt, home));

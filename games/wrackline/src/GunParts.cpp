@@ -84,7 +84,12 @@ void GunParts::pose(const PlayerModel& player, const GunLoadout& loadout, const 
                 at = glm::translate(mat4(1.0f), f.carried) * at;
                 if (swap.away > 0.93f) opacity = 0.0f; // in the pouch
             }
-            draw(gun, s, m_art->part(g, slot, mod), at * m_art->at(g, slot, mod), opacity);
+            mat4 own = m_art->at(g, slot, mod);
+            if (slot == GunSlot::Magazine && f.magazineSize < 0.999f) {
+                if (f.magazineSize < 0.01f) opacity = 0.0f;
+                own = own * glm::scale(mat4(1.0f), vec3(std::max(f.magazineSize, 0.01f)));
+            }
+            draw(gun, s, m_art->part(g, slot, mod), at * own, opacity);
         }
     }
 }

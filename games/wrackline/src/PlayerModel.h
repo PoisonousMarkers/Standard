@@ -19,6 +19,7 @@ struct PlayerPose {
     std::array<bool, kWeaponCount> has{true, true, true}; // guns it doesn't have are not drawn
     float change = 1.0f;             // progress of swapping a part of the gun in the hands; 1 = not doing it
     GunSlot changing = GunSlot::Sight;
+    ReloadView load;                 // the reload, for the new way to draw it; `reload` is for the old one
     float side = 1.0f;               // shoulder, -1..1
     vec3 slideDirection{0.0f, 0.0f, -1.0f}, rollDirection{0.0f, 0.0f, -1.0f};
     float roll = 0.0f, bandage = 1.0f; // progress; not using a bandage = 1
@@ -35,6 +36,7 @@ PlayerPose playerPose(const Sim& sim, float alpha);
 struct GunFrame {
     mat4 body{1.0f}, action{1.0f}, magazine{1.0f};
     float opacity = 0.0f; // 0 is not drawn
+    float magazineSize = 1.0f; // it shrinks into the pouch in the new reload; 0 is not there
     float change = 1.0f;  // as in PlayerPose; 1 for a gun that is not in the hands
     GunSlot changing = GunSlot::Sight;
     vec3 carried{0.0f};   // how far from its slot the hand has the part that is swapped, in the world

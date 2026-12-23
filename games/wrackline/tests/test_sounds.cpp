@@ -34,7 +34,7 @@ TEST_CASE("Every event has a sound that is finite, not clipped and of a sensible
     size_t clips = 0;
     for (int f = 0; f <= static_cast<int>(Fx::PlayerDown); ++f) {
         const auto fx = static_cast<Fx>(f);
-        for (int weapon = 0; weapon < (fx == Fx::MuzzleFlash ? static_cast<int>(kWeaponCount) : 1); ++weapon) {
+        for (int weapon = 0; weapon < (fx == Fx::MuzzleFlash || (fx >= Fx::ReloadHands && fx <= Fx::BoltHome) ? static_cast<int>(kWeaponCount) : 1); ++weapon) {
             CAPTURE(f);
             CAPTURE(weapon);
             const SoundGroup& g = sounds.sounds(fx, weapon);

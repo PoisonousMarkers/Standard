@@ -9,6 +9,15 @@
 
 namespace wl {
 
+// The gun in the hands, as drawn.
+struct FeelGun {
+    vec3 at{0.0f};                       // its shoulder end, seen from the feet and the look
+    quat turn{1.0f, 0.0f, 0.0f, 0.0f};   // against the line of the shot
+    vec3 magazine{0.0f}, held{0.0f};     // how far the magazine is from its place in the gun, seen from the gun; where it is, seen from the feet
+    float magazineSize = 1.0f;           // 0: not drawn
+    float action = 0.0f;                 // metres the bolt or the slide is back
+};
+
 struct FeelFrame {
     float time = 0.0f;
     vec3 feet{0.0f}, eye{0.0f};              // of the body, and the camera
@@ -20,6 +29,9 @@ struct FeelFrame {
     std::array<float, 2> heading{};          // which way each foot points, radians
     std::map<std::string, vec3> joints;      // seen from the feet and the look
     vec3 lean{0.0f};                         // the chest's up, seen the same way
+    int weapon = 0, ammo = 0;
+    float reload = 1.0f;                     // 0..1; 1: not reloading
+    FeelGun gun;
 };
 
 class Feel {
@@ -34,6 +46,7 @@ public:
     PlayerInput in;
     float turnRate = 0.0f; // degrees a second, clockwise
     std::vector<FeelFrame> frames;
+    std::vector<std::pair<float, FxEvent>> heard; // everything the player could hear, and when
 
     Feel() {
         art.player = bonesFile("wracker");
@@ -58,10 +71,17 @@ public:
         turnRate = 0.0f;
         m_left = 0.0f;
         frames.clear();
+        heard.clear();
+        m_now = -1.0f;
+        m_guns.fill(kNullEntity);
+        for (auto [e, m] : world.registry().view<RobotModel>().each())
+            for (size_t g = 0; g < m_guns.size(); ++g)
+                if (m.model == art.guns[g] && std::find(m_others.begin(), m_others.end(), e) == m_others.end()) m_guns[g] = e;
+        for (const Entity e : m_guns) m_others.push_back(e);
         for (int i = 0; i < static_cast<int>(1.5f * hz); ++i) frame(1.0f / hz, false); // settle
         const int count = static_cast<int>(std::lround(seconds * hz));
         for (int i = 0; i < count; ++i) {
-            each(static_cast<float>(i) / hz);
+            each(m_now = static_cast<float>(i) / hz);
             frame(1.0f / hz, true);
             frames.back().time = static_cast<float>(i) / hz;
         }
@@ -79,6 +99,8 @@ private:
             nav.step(kStep);
             physics.step(kStep);
             world.flushDestroyed();
+            if (m_now >= 0.0f)
+                for (const FxEvent& e : sim->fx) heard.push_back({m_now, e});
             sim->fx.clear();
             sim->marks.clear();
             in.jumpPressed = in.crouchPressed = in.rollPressed = in.firePressed = in.reloadPressed = in.healPressed = false;
@@ -115,12 +137,27 @@ private:
             const vec3 way = t.rotation * vec3(0, 0, -1);
             f.heading[i] = std::atan2(-way.x, -way.z);
         }
+        f.weapon = p.weapon, f.ammo = sim->guns().ammo(), f.reload = p.reload;
+        const RobotModel& gun = world.get<RobotModel>(m_guns[static_cast<size_t>(p.weapon)]);
+        const mat4 root = world.get<Transform>(m_guns[static_cast<size_t>(p.weapon)]).matrix(), toGun = glm::inverse(root);
+        const auto moved = [&](const char* bone) { // from its place in the gun
+            const size_t j = static_cast<size_t>(gun.model->skeleton.find(bone));
+            return vec3((toGun * world.get<Transform>(gun.joints[j]).matrix())[3]) - vec3(gun.model->restJointMatrices[j][3]);
+        };
+        const Transform& magazine = world.get<Transform>(gun.joints[static_cast<size_t>(gun.model->skeleton.find("magazine"))]);
+        f.gun.at = back * (vec3(root[3]) - p.feet);
+        f.gun.turn = glm::inverse(math::lookRotation(p.gun.direction, math::kUp)) * glm::quat_cast(mat3(root));
+        f.gun.magazine = moved("magazine");
+        f.gun.held = back * (magazine.position - p.feet);
+        f.gun.magazineSize = magazine.scale.y;
+        f.gun.action = moved(p.weapon == kBodkin ? "slide" : "bolt").z;
         frames.push_back(std::move(f));
     }
 
     Entity m_body = kNullEntity;
     std::vector<Entity> m_others;
-    float m_left = 0.0f;
+    std::array<Entity, kWeaponCount> m_guns{};
+    float m_left = 0.0f, m_now = -1.0f;
 };
 
 // --- What to read off the frames -------------------------------------------------------------
