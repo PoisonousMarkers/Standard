@@ -144,7 +144,7 @@ rgbf = lambda *a: np.array(a, "f4")
 CONCRETE = rgbf(.385, .374, .345)
 STONE = rgbf(.33, .325, .31)
 SILT = rgbf(.240, .227, .206)
-WRACK_DARK, WRACK = rgbf(.054, .050, .032), rgbf(.188, .170, .084)       # bladderwrack, from the shade to the tips
+WRACK_DARK, WRACK = rgbf(.045, .042, .026), rgbf(.165, .152, .070)       # bladderwrack, from the shade to the tips
 SLIME = rgbf(.150, .158, .082)
 SHELL = rgbf(.415, .395, .355)
 RUST_DARK, RUST = rgbf(.125, .095, .078), rgbf(.255, .178, .128)
@@ -263,7 +263,7 @@ def drowned(c, rgb, h, r, top, full):
     body = mix(np.broadcast_to(WRACK_DARK, rgb.shape), WRACK * (.65 + .7 * who)[..., None], sat(.10 + .62 * far ** 1.4 + .25 * (lie - .6)) * (.45 + .55 * who))
     body = body * (.72 + .34 * lie + .10 * c.noise(.7))[..., None] * (.62 + .38 * smooth(c.z, .0, 1.2))[..., None]
     rgb = mix(rgb, body, there * sat(.80 + .3 * grow))
-    h = h + there * (.003 + lie * .0024 + who * .0022)
+    h = h + there * (.002 + lie * .0015 + who * .0012)
     r = np.where(there, .54 - lie * .10 + who * .08, r)
     # barnacles: dull crusts, thick at the foot and thinner upward
     where = sat(c.noise(.8) * .55 + .35) * smooth(c.z, .02, .25) * sat((top * .92 - c.z) / (top * .92)) ** 1.6
