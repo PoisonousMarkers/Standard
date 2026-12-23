@@ -178,8 +178,10 @@ void Sim::start(Area area) {
     m_pitch = 0.0f;
     m_health = m_t.health.health;
     m_bandages = m_t.health.bandagesAtStart;
-    m_bandageTime = -1.0f;
-    m_sinceBandage = 10.0f;
+    m_bandageTime = m_stimTime = -1.0f;
+    m_sinceTending = 10.0f;
+    m_stims = 0; // these and the vest come with supply()
+    wearVest(0.0f, 0.0f);
     for (Pickup& p : m_pickups) p.away = 0.0f;
     m_downTime = 0.0f;
     m_bullets.clear();
@@ -282,13 +284,13 @@ void Sim::stepPickups(float dt) {
 }
 
 void Sim::stepBandage(PlayerInput& in, float dt) {
-    m_sinceBandage += dt;
+    m_sinceTending += dt;
     const HealthTuning& h = m_t.health;
     const MoveState body = m_motor->state();
     const bool onFeet = body == MoveState::Ground || body == MoveState::Air;
     if (bandaging()) {
         // Anything that needs the hands or the whole body ends it; what it has healed stays.
-        const bool other = in.healPressed || in.firePressed || in.reloadPressed || in.jumpPressed || in.rollPressed || in.selectWeapon >= 0 || in.cycleWeapon != 0;
+        const bool other = in.healPressed || in.stimPressed || in.firePressed || in.reloadPressed || in.jumpPressed || in.rollPressed || in.selectWeapon >= 0 || in.cycleWeapon != 0;
         if (other || !onFeet || !alive()) m_bandageTime = -1.0f;
     } else if (in.healPressed && alive()) {
         if (m_bandages <= 0) notice = "No bandages left";
@@ -300,13 +302,40 @@ void Sim::stepBandage(PlayerInput& in, float dt) {
         }
     }
     if (!bandaging()) return;
-    m_sinceBandage = 0.0f;
+    m_sinceTending = 0.0f;
     const float time = std::max(h.bandageTime, 0.1f);
     m_health = std::min(m_health + h.bandageHeals * std::min(dt, time - m_bandageTime) / time, h.health);
     m_bandageTime += dt;
     if (m_bandageTime >= time - 1.0e-4f || m_health >= h.health) {
         m_bandageTime = -1.0f;
         emit(Fx::BandageDone, m_motor->feet() + vec3(0, 1, 0));
+    }
+    in.aim = in.fireHeld = in.sprint = false;
+    in.walkOnly = true;
+}
+
+void Sim::stepStim(PlayerInput& in, float dt) {
+    const MoveState body = m_motor->state();
+    const bool onFeet = body == MoveState::Ground || body == MoveState::Air;
+    if (stimming()) {
+        const bool other = in.stimPressed || in.healPressed || in.firePressed || in.reloadPressed || in.jumpPressed || in.rollPressed || in.selectWeapon >= 0 || in.cycleWeapon != 0;
+        if (other || !onFeet || !alive()) m_stimTime = -1.0f; // it is used up all the same
+    } else if (in.stimPressed && alive()) {
+        if (m_stims <= 0) notice = "No stims left";
+        else if (m_motor->stamina() >= m_t.move.staminaMax) notice = "You are not out of breath";
+        else if (onFeet) {
+            --m_stims;
+            m_stimTime = 0.0f;
+            emit(Fx::BandageStart, m_motor->feet() + vec3(0, 1, 0), {0, 1, 0}, 1);
+        }
+    }
+    if (!stimming()) return;
+    m_sinceTending = 0.0f;
+    m_stimTime += dt;
+    if (m_stimTime >= std::max(m_t.health.stimTime, 0.1f) - 1.0e-4f) {
+        m_stimTime = -1.0f;
+        m_motor->setStamina(m_t.move.staminaMax);
+        emit(Fx::BandageDone, m_motor->feet() + vec3(0, 1, 0), {0, 1, 0}, 1);
     }
     in.aim = in.fireHeld = in.sprint = false;
     in.walkOnly = true;
@@ -338,8 +367,8 @@ Stance Sim::stance() const {
     s.jogSpeed = m_t.move.jogSpeed;
     s.airborne = m_motor->airborne();
     s.crouched = m_motor->crouched();
-    s.gunLowered = m_motor->gunLowered() || m_motor->state() == MoveState::Roll || bandaging() || m_gadgets.busy() || m_change.active() || m_guns->bare() || !alive();
-    s.sinceSprint = std::min({m_motor->sinceSprint(), m_sinceBandage, m_sinceChange});
+    s.gunLowered = m_motor->gunLowered() || m_motor->state() == MoveState::Roll || tending() || m_gadgets.busy() || m_change.active() || m_guns->bare() || !alive();
+    s.sinceSprint = std::min({m_motor->sinceSprint(), m_sinceTending, m_sinceChange});
     return s;
 }
 
@@ -492,10 +521,13 @@ void Sim::stepBullets(float dt) {
         if (landed[w] > 0 && m_area == Area::Range) m_board.hits = std::min(m_board.hits + std::max(landed[w] / std::max(m_guns->weapon(w).pellets, 1), 1), m_board.shots);
 }
 
-void Sim::hurt(float damage, const vec3& from) {
+void Sim::hurt(float damage, const vec3& from, bool pastVest) {
     if (!alive() || damage <= 0.0f) return;
-    m_health = std::max(m_health - damage, 0.0f);
-    emit(Fx::PlayerHit, from, {0, 1, 0}, 0, damage);
+    const float taken = pastVest ? 0.0f : std::min(m_vest, damage); // by the vest
+    m_vest -= taken;
+    if (taken > 0.0f && m_vest <= 0.0f) notice = "Your vest is used up";
+    m_health = std::max(m_health - (damage - taken), 0.0f);
+    emit(Fx::PlayerHit, from, {0, 1, 0}, taken <= 0.0f ? kVestNone : taken >= damage ? kVestAll : kVestSome, damage);
     if (!alive()) {
         m_downTime = 0.0f;
         emit(Fx::PlayerDown, m_motor->feet());
@@ -532,7 +564,7 @@ Hands Sim::hands() const {
     h.eye = c.eye + h.forward * std::max(glm::dot(h.grip - c.eye, h.forward), 0.0f);
     h.chest = m_motor->feet() + vec3(0.0f, 0.65f * (m_motor->crouched() ? m_t.move.crouchHeight : m_t.move.standHeight), 0.0f);
     h.velocity = m_motor->velocity();
-    h.free = alive() && !bandaging() && !m_motor->gunLowered() && body != MoveState::Climb && body != MoveState::Roll;
+    h.free = alive() && !tending() && !m_motor->gunLowered() && body != MoveState::Climb && body != MoveState::Roll;
     return h;
 }
 
@@ -675,6 +707,7 @@ void Sim::step(PlayerInput in, float dt) {
     if (std::exchange(m_crouchAgain, false)) in.crouchPressed = true;
 
     stepBandage(in, dt);
+    stepStim(in, dt);
     if (m_gadgets.busy()) { // a gadget in the hand: the gun is down
         const bool away = m_gadgets.aiming() && (in.reloadPressed || in.selectWeapon >= 0 || in.cycleWeapon != 0);
         gadgetInput.cancel |= away;
@@ -707,7 +740,7 @@ void Sim::step(PlayerInput in, float dt) {
     if (ev.rolled) emit(Fx::Roll, feet);
     if (ev.stroke) emit(Fx::Stroke, {feet.x, surface, feet.z});
     if (ev.noise > 0.0f) m_hearing.make(Sound::Body, feet, ev.noise);
-    if (ev.fallDamage > 0.0f) hurt(ev.fallDamage, feet);
+    if (ev.fallDamage > 0.0f) hurt(ev.fallDamage, feet, true);
     if (!m_field && (!m_yard.range.contains(feet) || m_area != Area::Range)) m_area = m_yard.areaAt(feet);
 
     // --- Gun: aimed and fired from where the body is now ---

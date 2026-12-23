@@ -61,7 +61,7 @@ void LootScene::fixedUpdate(float dt) {
     in.use = std::exchange(m_use, false);
     in.useHeld = m_useHeld;
     in.afloat = motor.state() == MoveState::Swim;
-    in.able = m_sim->alive() && (motor.state() == MoveState::Ground || in.afloat) && !m_sim->bandaging() && !m_screen.visible();
+    in.able = m_sim->alive() && (motor.state() == MoveState::Ground || in.afloat) && !m_sim->tending() && !m_screen.visible();
     m_loot->step(in, dt);
     for (const Noise& n : m_loot->noises) m_sim->makeNoise(n);
     m_loot->noises.clear();

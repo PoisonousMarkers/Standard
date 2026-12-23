@@ -13,10 +13,11 @@ struct Stack {
     // A gun: the parts fitted to it, and the rounds in it.
     std::vector<std::string> mods;
     int rounds = 0;
+    float worn = 0.0f; // a vest: how much of its points is used up, for the rest of this raid
 
     bool empty() const { return count <= 0; }
     int found() const { return count - own - free; }
-    bool plain() const { return mods.empty() && rounds == 0; } // no: it is one of a kind and joins no other
+    bool plain() const { return mods.empty() && rounds == 0 && worn == 0.0f; } // no: it is one of a kind and joins no other
     Stack split(int n);         // takes n off: the free ones first, then found, then your own
     void join(const Stack& s);
     friend bool operator==(const Stack&, const Stack&) = default;
@@ -144,7 +145,7 @@ struct Pack {
     void mark(); // everything that isn't the free kit's is your own
 
     // The end of a raid. Takes out what comes home. The free kit goes back to the town, so it is in neither
-    // this nor rest().
+    // this nor rest(). A vest in either is whole again: placeholder, nobody has chosen how vests are mended.
     Things takeHome(Keep keep);
     Things rest(); // takes out all that is left: lost
     // Going down: hands over the bag and the kit. The pouch stays yours.

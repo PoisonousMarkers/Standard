@@ -77,6 +77,7 @@ Sim::FitAnswer Sim::fitPart(int gun, GunSlot slot, const std::string& id, std::s
     }
     if (!m_loadout.catalog().inTheField(slot)) return refuse("Barrels and stocks need the gun bench");
     if (bandaging()) return refuse("Finish the bandage first");
+    if (stimming()) return refuse("Finish the stim first");
     if (m_motor->state() != MoveState::Ground || m_motor->horizontalSpeed() > kStill) return refuse("Stand still to change a part");
     if (!m_guns->has(gun)) return refuse("Take that gun out of your pack first");
     m_change.start(gun, slot, id);
@@ -91,9 +92,9 @@ void Sim::stepPartChange(PlayerInput& in, float dt) {
     m_sinceChange += dt;
     if (!m_change.active()) return;
     m_sinceChange = 0.0f; // the gun is ready a moment after the hands are free
-    const bool other = in.healPressed || in.firePressed || in.reloadPressed || in.jumpPressed || in.rollPressed || in.selectWeapon >= 0 || in.cycleWeapon != 0;
+    const bool other = in.healPressed || in.stimPressed || in.firePressed || in.reloadPressed || in.jumpPressed || in.rollPressed || in.selectWeapon >= 0 || in.cycleWeapon != 0;
     const bool still = glm::length(in.move) < 0.1f && m_motor->state() == MoveState::Ground && m_motor->horizontalSpeed() <= kStill;
-    if (other || !still || bandaging() || !alive()) {
+    if (other || !still || tending() || !alive()) {
         m_change.stop(); // nothing has come off yet, so the gun is as it was
         if (alive()) notice = "Stopped: the old part is still on";
         return;

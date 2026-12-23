@@ -229,7 +229,7 @@ void PlayerMotor::land(MotorEvents& ev) {
         ev.fallDamage = (fell - m_t->fallSafe) * m_t->fallDamage;
         if (m_waterDepth >= 1.5f) ev.fallDamage *= 0.5f;
     }
-    if (ev.landed) ev.noise = std::max(ev.noise, m_t->noiseJump * math::clamp(ev.landSpeed / 5.0f, 0.4f, 2.0f));
+    if (ev.landed) ev.noise = std::max(ev.noise, soles() * m_t->noiseJump * math::clamp(ev.landSpeed / 5.0f, 0.4f, 2.0f));
 }
 
 void PlayerMotor::stepSlide(const PlayerInput& in, const vec3& wish, float dt, MotorEvents& ev) {
@@ -258,7 +258,7 @@ void PlayerMotor::stepSlide(const PlayerInput& in, const vec3& wish, float dt, M
     m_velocity = moved;
     if (glm::length(flat(moved)) < before * 0.5f) m_slideSpeed = 0.0f; // ran into something
     m_unsupported = m_body.onGround() ? 0.0f : m_unsupported + dt;
-    ev.noise = std::max(ev.noise, m_t->noiseSlide);
+    ev.noise = std::max(ev.noise, soles() * m_t->noiseSlide);
     if (m_unsupported > 0.1f) {
         m_state = MoveState::Air;
         m_peakY = m_body.feet().y;
@@ -300,10 +300,13 @@ void PlayerMotor::stepSwim(const vec3& wish, const Footing& footing, float dt, M
     m_peakY = m_supportY = std::max(m_body.feet().y, footing.waterSurface - 0.6f); // climb out measured from the surface
 }
 
+float PlayerMotor::soles() const { return m_quiet && m_waterDepth <= 0.3f ? m_t->quietBoots : 1.0f; } // no boot makes water quieter
+
 float PlayerMotor::walkNoise(float aimBlend) const {
     if (m_silt) return m_t->noiseSilt;
     if (m_waterDepth > 0.3f) return m_t->noiseWade;
     float n = m_sprinting ? m_t->noiseSprint : m_crouched ? m_t->noiseCrouch : aimBlend > 0.5f ? m_t->noiseAim : m_t->noiseJog;
+    n *= soles();
     if (m_waterDepth > 0.02f) n += m_t->noiseSplash;
     return n;
 }

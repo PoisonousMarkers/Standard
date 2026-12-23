@@ -24,7 +24,7 @@ struct PlayerInput {
     vec2 move{0.0f};     // x right, y forward, length up to 1
     float yaw = 0.0f, pitch = 0.0f; // radians
     bool sprint = false, jumpHeld = false, aim = false, fireHeld = false;
-    bool jumpPressed = false, crouchPressed = false, rollPressed = false, healPressed = false;
+    bool jumpPressed = false, crouchPressed = false, rollPressed = false, healPressed = false, stimPressed = false;
     bool holdToCrouch = false, crouchHeld = false; // with holdToCrouch, letting go stands up
     bool firePressed = false, reloadPressed = false;
     int selectWeapon = -1, cycleWeapon = 0;
@@ -79,6 +79,7 @@ public:
     // Weight on top of MovementTuning::carried, kg. Nothing unless someone sets it.
     void setLoad(float kg) { m_load = kg; }
     float load() const { return m_load; }
+    void setQuiet(bool on) { m_quiet = on; } // quiet boots on the feet
     float carried() const { return m_t->carried + m_load; }
     float loadFactor() const;                                 // share of the speed left by the weight carried
     // Radians, for the walk cycle; it can be a little below 0 between steps.
@@ -113,6 +114,7 @@ private:
     void spend(float cost);
     void applyTuning(float gravityScale = 1.0f);
     float walkNoise(float aimBlend) const;
+    float soles() const; // times the distance feet on dry ground are heard from
 
     PhysicsWorld* m_physics;
     const MovementTuning* m_t;
@@ -131,7 +133,7 @@ private:
     float m_peakHold = 0.0f; // how much longer the peak stays put while going over an edge
     float m_waterDepth = 0.0f;
     float m_load = 0.0f;
-    bool m_silt = false;
+    bool m_silt = false, m_quiet = false;
     float m_stride = 0.0f, m_strideStep = 0.0f, m_strideDistance = 0.0f; // m_strideStep: turned by the last step
     // slide
     vec3 m_slideDir{0.0f, 0.0f, -1.0f};

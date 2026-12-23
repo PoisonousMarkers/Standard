@@ -151,6 +151,9 @@ TEST_CASE("items: a mistake in a file is refused, explained, and changes nothing
         swapped(goodItems, R"("found": [1, 2])", R"("found": [1])"),
         swapped(goodItems, R"("id": "copper_cable")", R"("id": "shell_plate")"), // twice
         swapped(goodItems, R"("id": "copper_cable")", R"("id": "")"),
+        swapped(goodItems, R"("points": 50, )", ""), // a vest that takes nothing
+        swapped(goodItems, R"("points": 50)", R"("points": -50)"),
+        swapped(goodItems, R"("part": "boots", )", R"("part": "boots", "points": 5, )"),
         swapped(goodItems, R"("id": "wheel_motor")", R"("id": "wheel_engine")"), // a machine still drops the old one
     };
     for (const std::string& text : badItems) {

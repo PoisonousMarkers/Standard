@@ -46,6 +46,7 @@ struct MovementTuning {
     float noiseJog = 18, noiseSprint = 30, noiseAim = 8, noiseCrouch = 4, noiseSlide = 22, noiseJump = 18;
     float noiseMantleLow = 10, noiseMantleHigh = 14, noiseRoll = 20;
     float noiseSplash = 6, noiseWade = 28, noiseSwim = 12, noiseSilt = 8;
+    float quietBoots = 0.6f;       // placeholder: share of the distance steps, landings and slides are heard from in quiet boots
 };
 
 struct CameraTuning {
@@ -158,6 +159,7 @@ struct HealthTuning {
     float bandageHeals = 40.0f, bandageTime = 3.0f;
     int bandagesAtStart = 2, bandagesMost = 4;
     float bandageReturns = 20.0f;  // seconds until a picked up one is back (test yard only)
+    float stimTime = 1.5f;         // placeholder: seconds to use one
 };
 
 enum WeaponId { kHalyard = 0, kScupper = 1, kBodkin = 2, kWeaponCount = 3 };

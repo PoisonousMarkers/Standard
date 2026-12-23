@@ -45,7 +45,7 @@ enum class Fx {
 struct FxEvent {
     Fx type;
     vec3 position{0.0f}, normal{0.0f, 1.0f, 0.0f};
-    int value = 0;         // weapon id, or robot kind
+    int value = 0;         // weapon id, or robot kind; PlayerHit: what your vest took of it (VestTook); BandageStart and BandageDone: 1 for a stim
     // Rail: `normal` is its way and `strength` its length
     float strength = 1.0f; // 0..1 for footsteps and landings; damage for PlayerHit
 };

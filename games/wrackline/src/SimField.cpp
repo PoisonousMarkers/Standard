@@ -22,6 +22,8 @@ void Sim::setTide(const TideClock& tide, bool jump) {
 void Sim::supply(const Supplies& s) {
     m_guns->carry(s.guns);
     m_bandages = s.bandages;
+    m_stims = s.stims;
+    wearVest(s.vest, s.vestMost);
     for (int g = 0; g < kGadgetCount; ++g) m_gadgets.setCount(static_cast<Gadget>(g), s.gadgets[static_cast<size_t>(g)]);
 }
 
@@ -29,6 +31,9 @@ Sim::Supplies Sim::supplies() const {
     Supplies s;
     if (const GunRack::Carried* c = m_guns->carried()) s.guns = *c;
     s.bandages = m_bandages;
+    s.stims = m_stims;
+    s.vest = m_vest;
+    s.vestMost = m_vestMost;
     for (int g = 0; g < kGadgetCount; ++g) s.gadgets[static_cast<size_t>(g)] = m_gadgets.count(static_cast<Gadget>(g));
     return s;
 }

@@ -7,6 +7,8 @@ namespace {
 constexpr const char* kGunItems[kWeaponCount] = {"halyard", "scupper", "bodkin"};
 constexpr const char* kGadgetItems[kGadgetCount] = {"decoy_bell", "fog_pot", "limpet_charge"};
 constexpr const char* kBandage = "bandage";
+constexpr const char* kStim = "stim";
+constexpr const char* kQuietBoots = "quiet_boots";
 
 const char* salvageOf(RobotKind k) { // as in loot.json
     switch (k) {
@@ -53,7 +55,7 @@ Json RaidGame::firstHome(const LootData& data) {
         const ItemDef* d = data.find(id);
         for (; d && n > 0; n -= d->stack) t.push_back({{Where::Storage, 0}, {id, std::min(n, d->stack), std::min(n, d->stack)}});
     };
-    for (const auto& [id, n] : {std::pair<const char*, int>{"pack", 1}, {"halyard", 1}, {"scupper", 1}, {kBandage, 5}, {"decoy_bell", 3}, {"fog_pot", 3}, {"limpet_charge", 3}, {"halyard_round", 180}, {"scupper_round", 48},
+    for (const auto& [id, n] : {std::pair<const char*, int>{"pack", 1}, {"halyard", 1}, {"scupper", 1}, {kBandage, 5}, {kStim, 2}, {"decoy_bell", 3}, {"fog_pot", 3}, {"limpet_charge", 3}, {"halyard_round", 180}, {"scupper_round", 48},
                                 {"halyard_magazine_long", 1}, {"halyard_sight_magnified", 1}})
         give(id, n);
     return toJson(t);
@@ -105,6 +107,7 @@ void RaidGame::prepare(Difficulty d) {
     Tuning t = tuningFor(m_base, m_rules.rules(d));
     t.controls = m_tuning.controls; // the menu's
     t.motion = m_tuning.motion;
+    t.camera.fov = m_tuning.camera.fov;
     m_tuning = t;
     m_tide = std::make_unique<RealTide>(m_rules, d);
     m_sim.start(Area::Raid);
@@ -188,6 +191,19 @@ Stack* RaidGame::gunInKit(int gun) {
     return nullptr;
 }
 
+Stack* RaidGame::vestOn(float* points) {
+    Stack& s = m_loot.pack.kit.slots[Pack::kVest];
+    const ItemDef* d = m_data.find(s.item);
+    if (points) *points = d ? d->points : 0.0f;
+    return d ? &s : nullptr;
+}
+
+void RaidGame::hurt(float damage, const vec3& from) {
+    supply(); // the pack may have been changed on its page since
+    m_sim.context().hurtPlayer(damage, from);
+    useUp();
+}
+
 void RaidGame::supply() {
     const Pack& pack = m_loot.pack;
     Sim::Supplies s;
@@ -199,6 +215,8 @@ void RaidGame::supply() {
         s.guns.rounds[static_cast<size_t>(g)] = rounds ? pack.count(rounds->id) : 0;
     }
     s.bandages = pack.count(kBandage);
+    s.stims = pack.count(kStim);
+    if (const Stack* vest = vestOn(&s.vestMost)) s.vest = std::max(s.vestMost - vest->worn, 0.0f);
     for (int g = 0; g < kGadgetCount; ++g) s.gadgets[static_cast<size_t>(g)] = pack.count(kGadgetItems[g]);
     m_sim.supply(s);
     m_given = s;
@@ -210,6 +228,9 @@ void RaidGame::useUp() {
     for (int g = 0; g < kWeaponCount; ++g)
         if (const int n = m_given.guns.rounds[static_cast<size_t>(g)] - left.guns.rounds[static_cast<size_t>(g)]; n > 0) pack.useUp(m_data.ammoFor(kGunItems[g])->id, n);
     if (m_given.bandages > left.bandages) pack.useUp(kBandage, m_given.bandages - left.bandages);
+    if (m_given.stims > left.stims) pack.useUp(kStim, m_given.stims - left.stims);
+    // The wear is the vest's own: taken off, dropped or saved, it keeps it.
+    if (Stack* vest = vestOn(); vest && left.vest < m_given.vest) vest->worn = left.vestMost - left.vest;
     for (int g = 0; g < kGadgetCount; ++g)
         if (const int n = m_given.gadgets[static_cast<size_t>(g)] - left.gadgets[static_cast<size_t>(g)]; n > 0) pack.useUp(kGadgetItems[g], n);
 }
@@ -256,6 +277,7 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
     if (!running() || m_raid->paused()) return;
     supply(); // the pack may have been changed on its page since
     m_sim.motor().setLoad(m_loot.pack.load(m_data) - m_tuning.move.carried);
+    m_sim.motor().setQuiet(m_loot.pack.kit.slots[Pack::kBoots].item == kQuietBoots);
 
     // One key for everything: first the raid's own, then what lies here, then a crate or a cable.
     PlayerMotor& motor = m_sim.motor();
@@ -274,7 +296,7 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
     l.use = use.pressed && !raids;
     l.useHeld = use.held && !raids;
     l.afloat = motor.state() == MoveState::Swim;
-    l.able = use.able && m_sim.alive() && (motor.state() == MoveState::Ground || l.afloat) && !m_sim.bandaging();
+    l.able = use.able && m_sim.alive() && (motor.state() == MoveState::Ground || l.afloat) && !m_sim.tending();
     m_loot.step(l, dt);
     for (const Noise& n : m_loot.noises) m_sim.makeNoise(n);
     m_loot.noises.clear();

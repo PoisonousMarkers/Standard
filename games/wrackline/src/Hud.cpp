@@ -11,6 +11,7 @@ const vec4 kWhite = color::hex(0xf2f4f5, 1.0f), kAmber = color::hex(0xffa326, 1.
 const vec4 kCeramicWhite = color::hex(0xdedad1, 1.0f);
 const vec4 kRed = color::hex(0xff5a4a, 1.0f);
 const vec4 kCloth = color::hex(0xf0e6c8, 1.0f);
+const vec4 kBreath = color::hex(0x9fd3c7, 1.0f); // stamina, and what brings it back
 const vec4 kShadow = vec4(0.0f, 0.0f, 0.0f, 0.45f);
 constexpr float kMargin = 36.0f; // units from the edge of the screen
 
@@ -42,13 +43,14 @@ struct Hud::Impl {
     };
     struct Hurt {
         float angle, damage, age = 0.0f;
+        VestTook vest = kVestNone;
     };
     HudState s;
     Canvas* canvas = nullptr;
     std::vector<Flash> marks;
     std::vector<Hurt> hurts;
-    float time = 0.0f, areaTime = 0.0f, noticeTime = 100.0f, downTime = 0.0f, hurtFlash = 0.0f;
-    float healthShown = 100.0f, staminaShown = 0.0f, noiseShown = 0.0f; // staminaShown: opacity
+    float time = 0.0f, areaTime = 0.0f, noticeTime = 100.0f, downTime = 0.0f, hurtFlash = 0.0f, vestFlash = 0.0f;
+    float healthShown = 100.0f, vestShown = 0.0f, staminaShown = 0.0f, noiseShown = 0.0f; // staminaShown: opacity
     bool started = false;
     std::string notice, lastNotice;
 };
@@ -141,11 +143,8 @@ struct Hud::Impl::Canvas : UiNode {
         if (h->s.alive) {
             if (h->s.showAim) aim(middle);
             else if (h->s.gadgetDot) dot(middle, kWhite);
-            if (h->s.bandage < 1.0f) {
-                arc(middle, 46.0f, 0.0f, math::kTau, fade(kWhite, 0.16f), 4.0f);
-                if (h->s.bandage > 0.01f) arc(middle, 46.0f, 0.0f, math::kTau * h->s.bandage, kCloth, 4.0f);
-                text("Bandaging", middle + vec2(0.0f, 58.0f), 21.0f, kCloth, Middle);
-            }
+            if (h->s.bandage < 1.0f) tending(middle, h->s.bandage, "Bandaging", kCloth);
+            else if (h->s.stim < 1.0f) tending(middle, h->s.stim, "Using a stim", kBreath);
             hurtArcs(middle);
             watchers(middle);
             labels();
@@ -159,6 +158,13 @@ struct Hud::Impl::Canvas : UiNode {
         corner();
         noticeLine();
         if (!h->s.alive) down(middle);
+    }
+
+    // How far a bandage or a stim is.
+    void tending(vec2 middle, float done, const char* what, vec4 colour) {
+        arc(middle, 46.0f, 0.0f, math::kTau, fade(kWhite, 0.16f), 4.0f);
+        if (done > 0.01f) arc(middle, 46.0f, 0.0f, math::kTau * done, colour, 4.0f);
+        text(what, middle + vec2(0.0f, 58.0f), 21.0f, colour, Middle);
     }
 
     void dot(vec2 middle, vec4 colour) {
@@ -214,7 +220,9 @@ struct Hud::Impl::Canvas : UiNode {
     void hurtArcs(vec2 middle) {
         for (const Impl::Hurt& e : h->hurts) {
             const float a = math::saturate((1.4f - e.age) / 0.9f), wide = math::lerp(0.20f, 0.42f, math::saturate(e.damage / 30.0f));
-            arc(middle, 232.0f, e.angle - wide, e.angle + wide, fade(kRed, 0.9f * a), 9.0f);
+            // Red is your health. What the vest took is as pale as the plates of it; of both, the pale one lies outside.
+            if (e.vest != kVestAll) arc(middle, 232.0f, e.angle - wide, e.angle + wide, fade(kRed, 0.9f * a), 9.0f);
+            if (e.vest != kVestNone) arc(middle, e.vest == kVestAll ? 232.0f : 243.0f, e.angle - wide, e.angle + wide, fade(kCeramicWhite, 0.9f * a), 6.0f);
         }
         if (h->hurtFlash > 0.0f) { // edges of the screen
             const vec4 colour = fade(kRed, 0.30f * h->hurtFlash);
@@ -269,12 +277,16 @@ struct Hud::Impl::Canvas : UiNode {
         const float y = size.y - kMargin;
         const float share = h->healthShown / std::max(s.maxHealth, 1.0f);
         const vec4 colour = share < 0.35f ? kRed : kWhite;
-        const vec2 bars(330.0f, 12.0f), at(kMargin + 16.0f, y - 18.0f);
-        pane({kMargin, y - 76.0f}, {bars.x + 32.0f, 86.0f});
+        const bool breath = s.stims >= 0;
+        const vec2 bars(breath ? 410.0f : 330.0f, 12.0f), at(kMargin + 16.0f, y - 18.0f);
+        const float up = s.maxVest > 0.0f ? 30.0f : 0.0f; // a line more, for the vest
+        pane({kMargin, y - 76.0f - up}, {bars.x + 32.0f, 86.0f + up});
+        if (up > 0.0f) vest({at.x, y - 98.0f}, bars.x);
         image(sign("health"), {at.x, y - 65.0f}, vec2(28.0f), colour);
         bar(at, bars, share, colour);
         text(number("%.0f", std::ceil(std::max(s.health, 0.0f))), {at.x + 38.0f, y - 69.0f}, 30.0f, colour, Left, true);
-        bandages({at.x + 108.0f, y - 65.0f});
+        aid({at.x + 108.0f, y - 65.0f}, "bandage", s.bandages, kCloth, s.bandages > 0 && !tended() && s.health < 0.65f * s.maxHealth ? "H" : "");
+        if (breath) aid({at.x + 188.0f, y - 65.0f}, "stim", s.stims, kBreath, s.stims > 0 && !tended() && (s.exhausted || s.stamina < 0.35f * s.maxStamina) ? "J" : "");
         if (h->noiseShown > 0.5f) { // how far away you can be heard
             const std::string metres = number("Heard from %.0f m", h->noiseShown);
             text(metres, {at.x + bars.x, y - 62.0f}, 19.0f, h->noiseShown >= 28.0f ? kCeramicWhite : kSoft, Right);
@@ -282,22 +294,34 @@ struct Hud::Impl::Canvas : UiNode {
         if (h->staminaShown > 0.01f) {
             const float before = alpha;
             alpha *= h->staminaShown;
-            const vec4 tint = s.exhausted ? fade(kRed, 0.75f + 0.25f * std::sin(h->time * 9.0f)) : color::hex(0x9fd3c7, 1.0f);
+            const vec4 tint = s.exhausted ? fade(kRed, 0.75f + 0.25f * std::sin(h->time * 9.0f)) : kBreath;
             bar({at.x, y + 0.5f}, {bars.x, 3.0f}, s.stamina / std::max(s.maxStamina, 1.0f), tint, 1);
             alpha = before;
         }
     }
 
+    bool tended() const { return h->s.bandage < 1.0f || h->s.stim < 1.0f; }
+
     // One of them, how many are left, and the key once you could do with one.
-    void bandages(vec2 at) {
-        const HudState& s = h->s;
+    void aid(vec2 at, const char* item, int left, vec4 colour, const char* key) {
         const float before = alpha;
-        if (s.bandages == 0) alpha *= 0.45f;
-        if (const TextureRef roll = pictureOf("bandage")) image(roll, at - vec2(4.0f, 6.0f), vec2(40.0f));
-        else box(at + vec2(0.0f, 5.0f), {30.0f, 20.0f}, kCloth, 3.0f);
-        text(std::to_string(s.bandages), at + vec2(38.0f, 1.0f), 24.0f, kWhite, Left, true);
-        if (s.alive && s.bandages > 0 && s.bandage >= 1.0f && s.health < 0.65f * s.maxHealth) text("H", at + vec2(60.0f, 4.0f), 19.0f, kCeramicWhite, Left, true);
+        if (left == 0) alpha *= 0.45f;
+        if (const TextureRef one = pictureOf(item)) image(one, at - vec2(4.0f, 6.0f), vec2(40.0f));
+        else box(at + vec2(0.0f, 5.0f), {30.0f, 20.0f}, colour, 3.0f);
+        text(std::to_string(left), at + vec2(38.0f, 1.0f), 24.0f, kWhite, Left, true);
+        if (h->s.alive && *key) text(key, at + vec2(60.0f, 4.0f), 19.0f, kCeramicWhite, Left, true);
         alpha = before;
+    }
+
+    // The points your vest has left, over the health they stand before. It lights up when it takes a hit.
+    void vest(vec2 at, float wide) {
+        const HudState& s = h->s;
+        const bool gone = s.vest <= 0.0f;
+        const vec4 colour = gone ? fade(kRed, 0.55f + 0.45f * h->vestFlash) : glm::mix(kCeramicWhite, kWhite, h->vestFlash);
+        image(sign("gear"), at - vec2(0.0f, 1.0f), vec2(26.0f), colour);
+        const float high = 8.0f + 5.0f * h->vestFlash;
+        bar(at + vec2(38.0f, 12.0f - 0.5f * high), {wide - 38.0f - 46.0f, high}, h->vestShown / s.maxVest, colour, 10);
+        text(number("%.0f", std::ceil(s.vest)), at + vec2(wide, -1.0f), 22.0f, colour, Right, true);
     }
 
     void gun() {
@@ -441,17 +465,19 @@ void Hud::mark(Mark k) {
     m->marks.push_back({k});
 }
 
-void Hud::hurt(float angle, float damage) {
+void Hud::hurt(float angle, float damage, VestTook vest) {
     if (!m) return;
-    m->hurts.push_back({angle, damage});
+    m->hurts.push_back({.angle = angle, .damage = damage, .vest = vest});
     if (m->hurts.size() > 8) m->hurts.erase(m->hurts.begin());
-    m->hurtFlash = std::min(m->hurtFlash + 0.25f + damage / 40.0f, 1.0f);
+    if (vest != kVestNone) m->vestFlash = 1.0f;
+    if (vest != kVestAll) m->hurtFlash = std::min(m->hurtFlash + 0.25f + damage / 40.0f, 1.0f); // the edges of the screen are for health
 }
 
 void Hud::update(const HudState& s, float dt) {
     if (!m) return;
     if (!m->started || s.area != m->s.area) m->areaTime = 0.0f;
     if (!m->started) m->healthShown = s.health;
+    if (!m->started || s.maxVest != m->s.maxVest) m->vestShown = s.vest; // another one
     m->areaTime += dt;
     m->time += dt;
     m->noticeTime += dt;
@@ -462,14 +488,16 @@ void Hud::update(const HudState& s, float dt) {
     m->lastNotice = s.notice;
     if (s.alive && m->started && !m->s.alive) { // back on your feet
         m->hurts.clear();
-        m->hurtFlash = 0.0f;
+        m->hurtFlash = m->vestFlash = 0.0f;
         m->areaTime = 0.0f;
     }
     m->downTime = s.alive ? 0.0f : m->downTime + dt;
     m->healthShown = math::damp(m->healthShown, s.health, 14.0f, dt);
+    m->vestShown = math::damp(m->vestShown, s.vest, 14.0f, dt);
     m->noiseShown = s.noise > m->noiseShown ? s.noise : math::damp(m->noiseShown, s.noise, 6.0f, dt);
     m->staminaShown = math::saturate(m->staminaShown + (s.stamina < s.maxStamina - 0.5f ? 8.0f : -2.5f) * dt);
     m->hurtFlash = std::max(m->hurtFlash - 2.2f * dt, 0.0f);
+    m->vestFlash = std::max(m->vestFlash - 2.2f * dt, 0.0f);
     for (auto& f : m->marks) f.age += dt;
     for (auto& e : m->hurts) e.age += dt;
     std::erase_if(m->marks, [](const Impl::Flash& f) { return f.age >= lookOf(f.mark).life; });

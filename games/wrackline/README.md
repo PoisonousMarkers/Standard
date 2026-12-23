@@ -55,6 +55,7 @@ cmake --preset ninja-render && cmake --build --preset ninja-render --target wrac
 | Aim, fire | right, left mouse | LT, RT |
 | Reload | R | X |
 | Use a bandage | H | D-pad down |
+| Use a stim, in a raid (placeholder keys) | J | LB |
 | Change gun | 1 2 3 or wheel | Y |
 | Swap shoulder | Q | D-pad up |
 | Change gun parts | G | D-pad left |
@@ -151,8 +152,9 @@ become the longer one of an empty gun). The Scupper changes its whole drum, 6 sh
 `Magazine` 5 and both reload times 0.55 is how it was.
 
 Toggles for sprint, aim and crouch, inverted look and camera shake are under `Controls` in `movement.json`.
-Mouse speed and volume are in the menu, and are kept in `settings.json` in the SDL pref path
-(`%APPDATA%\Standard\Wrackline\` on Windows).
+Those that are a matter of taste are on the settings page of the menus: look, aim and stick speed, inverted look, press
+once or hold for sprint, aim and crouch, camera shake, field of view (50 to 70 degrees) and volume. They are kept in
+`settings.json` in the SDL pref path (`%APPDATA%\Standard\Wrackline\` on Windows) and win over `movement.json`.
 
 `session.log` in the same folder says when the game started, when it closed and why. A start with no end
 under it means it crashed or was stopped from outside.
@@ -175,7 +177,7 @@ The theme on the main menu stands in for the walk out: `Soundscape::setMenuMusic
 | `--raid` | a raid on the grey ground instead of the yard; with `--selftest`, its own self-test |
 | `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena, 5 Bulwark, 6 models, 7 Locker |
 | `--gadgets` | the decoy bell, fog pot and limpet charge, cables and crates to break, and the rules for what machines hear |
-| `--shot N` | a staged moment for screenshots, 1 to 23, or 0 for the menu (with `--frames`, `--capture`) |
+| `--shot N` | a staged moment for screenshots, 1 to 25 (24 a hit on the vest, 25 the settings), or 0 for the menu (with `--frames`, `--capture`) |
 | `--locker N` | a picture of the Locker's fight, 1 to 9, played by the real rules and then held (with `--steps`, `--frames`, `--capture`) |
 | `--size W H` | window size |
 | `--mods ID,ID` | start with these gun mods fitted (ids in `gun_mods.json`) |
@@ -227,11 +229,22 @@ parts and gadgets are the yard's. Rounds, bandages and gadgets come out of the p
 | Use: call, ring, open, take | E | X |
 | The pack | Tab | View |
 | Gun parts: only what you carry | G | D-pad left |
-| Only for trying things out: one minute ahead, lose 50 health | T, K | |
+| Use a stim | J | LB |
+| Only for trying things out: one minute ahead, take 50 damage | T, K | |
 
 What you find is yours once you are out. Go down and what you carried is lost, but for the dry pouch; the pack lies on
 the wrack line in the next raid. The raid saves itself, and quitting goes on where you were. Neither that nor F5 undoes
 going down.
+
+What you wear counts:
+
+- A **vest** takes damage before your health does, 50 or 75 points (`points` in `items.json`). A fall goes past it.
+  It does not mend itself in a raid, and its wear stays with it: taken off, dropped or saved. Placeholder: it is whole
+  again once the raid is over.
+- A **stim** fills up your stamina after 1.5 s (`Stim Time`, placeholder) of walking. Whatever stops a bandage stops
+  it too: then it is used up and gives nothing.
+- **Quiet boots**: jogging, sprinting, aimed walking, crouching, landing and sliding are heard from 60% of the distance
+  (`Heard: In Quiet Boots`, placeholder). Wading, silt, swimming, rolling, jumps and guns are as loud as ever.
 
 Every number is in `assets/data/raid.json`, with the defaults in `src/RaidRules.h`; the ones marked
 "Placeholder" there are not in the design. It is read when the game starts. What is at home the first time is in
@@ -326,6 +339,9 @@ goes and what is missing. Try numbers with it before you play them: `--seeds N`,
   reaches the storage through `Holdings`. `HomeScreen` shows it and takes other screens as pages, `PretendRaid` is the
   raid nobody plays, and `HomeScene` runs all of it for `--home`.
 - `YardScene`: devices in, picture and sound out, with `PlayerModel`, `Effects`, `Sounds`, `Soundscape`, `Hud` and `Menu`.
+- `SettingsPage`: the settings and `settings.json`. Any scene opens it over its own page with
+  `m_settings.open(*this, m_tuning)` (the yard and a raid: `openSettings()`); `add(sign, name, fill)` before that gives it
+  one more part.
 - `Sounds`: one sound for every event of `Sim`. `Soundscape`: what goes on sounding (machines, shells coming down, breath
   and heart, the flats, the radio, music). `SoundBank`: the recordings and which event gets which. `Radio`: one voice at a time.
 

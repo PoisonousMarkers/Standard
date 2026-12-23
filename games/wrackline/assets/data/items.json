@@ -161,8 +161,8 @@
     {"id": "big_pack",        "name": "Bigger pack",      "kind": "pack", "kg": 1.5, "stack": 1, "bulky": true, "slots": 25, "most": 55},
 
     // From the Net loft, board 08. Nothing reads their effect yet. Weights are PLACEHOLDERS.
-    {"id": "vest_50",         "name": "Vest, 50 points",  "kind": "wear", "part": "vest",  "kg": 3.0, "stack": 1, "bulky": true, "gain": "Takes 50 damage"},
-    {"id": "vest_75",         "name": "Vest, 75 points",  "kind": "wear", "part": "vest",  "kg": 4.0, "stack": 1, "bulky": true, "gain": "Takes 75 damage"},
+    {"id": "vest_50",         "name": "Vest, 50 points",  "kind": "wear", "part": "vest",  "kg": 3.0, "stack": 1, "bulky": true, "points": 50, "gain": "Takes 50 damage"},
+    {"id": "vest_75",         "name": "Vest, 75 points",  "kind": "wear", "part": "vest",  "kg": 4.0, "stack": 1, "bulky": true, "points": 75, "gain": "Takes 75 damage"},
     {"id": "quiet_boots",     "name": "Quiet boots",      "kind": "wear", "part": "boots", "kg": 1.0, "stack": 1, "bulky": true, "gain": "Quieter steps"}
   ]
 }
