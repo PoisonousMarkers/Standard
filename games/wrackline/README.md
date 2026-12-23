@@ -117,7 +117,8 @@ whole, and the message says where it is.
 
 `assets/models/gun-parts/<id>.glb` is the model of a part. Its origin is where it meets the gun and the barrel runs along
 -Z; without one the standard part is shown. `assets/data/gun_pieces.json` says where each slot is on a gun and which
-loose pieces of the gun's model are its standard part. The models there now are stand-ins made by
+loose pieces of the gun's model are its standard part. The Halyard's file comes in pieces: meshes called `body`, `bolt` and
+after the slots are taken as they are, without those boxes. The models there now are stand-ins made by
 `tools/gun_parts.py` (needs Blender's `bpy`), which also checks the pieces; `--pictures <folder>` takes pictures.
 
 Every `set` comes first, then every `mul`, then every `add`, then the limits. `wrackline_mod_table <data folder>`

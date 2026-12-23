@@ -97,6 +97,18 @@ MeshData atRest(const ModelData& model, size_t part) {
     return m;
 }
 
+std::vector<size_t> cutMesh(const ModelData& gun, size_t part, const std::array<GunPlace, kSlotCount>& places, MeshData& whole) {
+    whole = atRest(gun, part);
+    const std::string& name = gun.parts[part].name;
+    const auto all = [&](size_t cut) { return std::vector<size_t>(whole.indices.size() / 3, cut); };
+    for (size_t s = 0; s < kSlotCount; ++s)
+        if (name == slotName(static_cast<GunSlot>(s))) return all(s);
+    if (name == "bolt" || name == "slide") return all(kGunAction);
+    if (name == "body") return all(kGunBody);
+    whole.skin = gun.parts[part].mesh.skin;
+    return cutGun(whole, places, std::max(gun.skeleton.find("bolt"), gun.skeleton.find("slide")));
+}
+
 // --- The way of a part ------------------------------------------------------------------------
 
 PartSwap partSwap(float t) {
@@ -143,11 +155,9 @@ std::shared_ptr<GunArt> loadGunArt(Renderer& r, const std::array<ModelRef, kWeap
         const size_t gun = static_cast<size_t>(g);
         const auto data = guns[gun] ? gltf::parseFile(assets::path(guns[gun]->name)) : std::nullopt;
         if (!data) return nullptr;
-        const int action = std::max(data->skeleton.find("bolt"), data->skeleton.find("slide"));
         for (size_t p = 0; p < data->parts.size(); ++p) {
-            MeshData whole = atRest(*data, p);
-            whole.skin = data->parts[p].mesh.skin;
-            const std::vector<size_t> cuts = cutGun(whole, art->places[gun], action);
+            MeshData whole;
+            const std::vector<size_t> cuts = cutMesh(*data, p, art->places[gun], whole);
             for (size_t c = 0; c < kGunCuts; ++c) {
                 MeshData mesh;
                 std::vector<u32> moved(whole.vertices.size(), ~0u);
