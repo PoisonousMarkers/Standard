@@ -1,8 +1,14 @@
 #include "GunParts.h"
+#include "Props.h"
 
 namespace wl {
 
 void buildGunBench(World& world, const Art& art, const vec3& at) {
+    const Prop* const model = art.props ? art.props->find("home_gun_bench") : nullptr;
+    if (model) { // its worker stands on its -Z side, ours on +Z
+        const mat4 place = glm::translate(mat4(1.0f), at) * glm::mat4_cast(glm::angleAxis(glm::pi<float>(), vec3(0, 1, 0)));
+        for (const PropPart& part : model->parts) world.add<MeshRenderer>(world.create(Transform::fromMatrix(place * part.rest)), part.mesh, part.material);
+    }
     const auto box = [&](const vec3& lo, const vec3& hi, const vec3& colour, bool solid) {
         const vec3 size = hi - lo;
         const Entity e = world.create(Transform{at + (lo + hi) * 0.5f, quat(1, 0, 0, 0), size});
@@ -10,7 +16,7 @@ void buildGunBench(World& world, const Art& art, const vec3& at) {
             world.add<RigidBody>(e, RigidBody::fixed(kLayerWorld));
             world.add<CollisionShape>(e, CollisionShape::box(vec3(0.5f)));
         }
-        if (!art.cube) return;
+        if (!art.cube || model) return;
         Material m;
         m.color = vec4(colour, 1.0f);
         m.roughness = 0.7f;

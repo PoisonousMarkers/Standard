@@ -1,5 +1,6 @@
 #include "StorageScreen.h"
 #include "Fittings.h"
+#include "UiSounds.h"
 #include <algorithm>
 #include <array>
 #include <utility>
@@ -160,12 +161,21 @@ struct StorageScreen::Impl {
         message = text;
         messageLeft = kMessageTime;
     }
-    // Home says in `notice` what there is to say; update() shows it.
-    template <typename F> void act(F&& f) {
+    void refuse(const std::string& why) {
+        uiCue("ui_deny");
+        say(why);
+    }
+    // Home says in `notice` what there is to say; update() shows it. `item`: what is moved, for its sound; empty: several.
+    template <typename F> void act(F&& f, const std::string& item = {}) {
         const std::vector<Stack> before = home->storage.slots;
         const Things with = home->pack.all();
+        const auto loose = [&] { return home->storage.count(item) + home->pack.count(item); }; // a part that is fitted is not
+        const int had = loose();
         f();
-        if (screen->changed && (before != home->storage.slots || with != home->pack.all())) {
+        const bool moved = before != home->storage.slots || with != home->pack.all();
+        if (moved) uiMoved(home->data(), item, loose() < had);
+        else if (!home->notice.empty()) uiCue("ui_deny");
+        if (screen->changed && moved) {
             const auto changed = screen->changed;
             changed();
         }
@@ -181,7 +191,7 @@ struct StorageScreen::Impl {
             return;
         }
         int n = 0;
-        act([&] { n = home->move(held.from, to, held.count); });
+        act([&] { n = home->move(held.from, to, held.count); }, held.item);
         // All of the storage is one place. Only a part put on a gun does something there.
         if (n == 0 && to.where == Where::Storage && held.from.where == Where::Storage) held = {};
         if (n > 0 && to.where == Where::Storage) hidden(held.item);
@@ -192,8 +202,8 @@ struct StorageScreen::Impl {
     void letGo(UiNode* at) {
         if (const auto* to = dynamic_cast<SlotNode*>(at)) put(to->slot);
         else if (under(at, leftPanel)) put({Where::Storage, kNew});
-        else if (under(at, middlePanel) && held.from.where != Where::Kit) act([&] { home->moveAny(held.from, Where::Kit, held.count); });
-        else if (under(at, rightPanel) && held.from.where != Where::Pack) act([&] { home->moveAny(held.from, Where::Pack, held.count); });
+        else if (under(at, middlePanel) && held.from.where != Where::Kit) act([&] { home->moveAny(held.from, Where::Kit, held.count); }, held.item);
+        else if (under(at, rightPanel) && held.from.where != Where::Pack) act([&] { home->moveAny(held.from, Where::Pack, held.count); }, held.item);
     }
     // It went where the list does not show it.
     void hidden(const std::string& item) {
@@ -202,8 +212,9 @@ struct StorageScreen::Impl {
     }
     void press(const Slot& s) {
         if (!open) return;
-        if (held.count > 0) put(s);
-        else pick(s, false);
+        if (held.count > 0) return put(s);
+        pick(s, false);
+        if (held.count > 0) uiCue("ui_click"); // in the hand
     }
     void half(const Slot& s) {
         if (held.count > 0) held.count = (held.count + 1) / 2;
@@ -212,19 +223,20 @@ struct StorageScreen::Impl {
     void send() {
         const Held h = std::exchange(held, {});
         int n = 0;
-        act([&] { n = home->send(h.from, h.count); });
+        act([&] { n = home->send(h.from, h.count); }, h.item);
         if (n > 0 && h.from.where != Where::Storage) hidden(h.item);
     }
     void strip(const Slot& s) {
         const Stack gun = home->at(s);
         const auto* d = home->data().find(gun.item);
-        if (!d || d->kind != ItemKind::Gun) return say("Only guns have parts to take off");
-        if (gun.plain()) return say("It has only its standard parts");
+        if (!d || d->kind != ItemKind::Gun) return refuse("Only guns have parts to take off");
+        if (gun.plain()) return refuse("It has only its standard parts");
         held = {};
         act([&] { home->strip(s); });
     }
     void choose(Shelf s) {
         if (std::exchange(shelf, s) == s) return;
+        uiCue("ui_click");
         stale = true;
         list->setScroll(0.0f);
         const bool inList = under(ui->focused(), list);
@@ -327,7 +339,7 @@ struct StorageScreen::Impl {
         shownFrom = from;
         shownItem = s.item;
         plate.box->setVisible(d != nullptr);
-        plate.show(s.empty() ? "" : s.item, d ? d->name : "", d ? kindName(d->kind) : "");
+        plate.show(d, d ? d->name : "", d ? kindName(d->kind) : "");
         setText(*itemLine, d ? aboutItem(data, s) : "Go to a thing to see what it does and how it compares with what you take along.");
         std::string what = whatItDoes(data, s);
         if (d && d->kind == ItemKind::Mod)
@@ -385,8 +397,8 @@ struct StorageScreen::Impl {
         details->setWidth(px(kit)).setHeight(beside ? percent(100) : fill());
         middlePanel->setWidth(px((beside ? 2.0f * kit + kInset : kit) + 2.0f * kInset));
         // The numbers below the plate have to be seen without scrolling.
-        plate.setPicture(low ? 52.0f : 92.0f);
-        plate.box->setPadding(low ? UiEdges(10.0f, 5.0f) : UiEdges(12.0f, 12.0f));
+        plate.setPicture(low ? 52.0f : 78.0f);
+        plate.box->setPadding(low ? UiEdges(10.0f, 5.0f) : UiEdges(12.0f, 9.0f));
         for (SlotNode* n : kitSlots) n->setHigh(low && !beside ? kLowSlot : kPlace.y);
         // The pack scrolls when the pouch and what is under it need the room.
         float most = high(kPackRows);
@@ -538,24 +550,24 @@ struct StorageScreen::Impl {
         press(ready, "Put all away", "storage_put_away", [this] { all([this] { home->putAway(); }); });
         details = &middleRow->add<UiScrollView>();
         flat(*details, vec4(0.0f), 0.0f);
-        details->setPadding(UiEdges(3.0f, 0.0f, 12.0f, 0.0f)).setGap(8.0f); // so that the edge cuts no letter
-        plate.build(*details, 92.0f, 21.0f, 16.0f);
+        details->setPadding(UiEdges(3.0f, 0.0f, 12.0f, 0.0f)).setGap(6.0f); // so that the edge cuts no letter
+        plate.build(*details, 78.0f, 22.0f, 18.0f);
         plate.box->setGap(12.0f).setPadding(UiEdges(12.0f, 12.0f));
         UiNode& item = details->add<UiNode>();
-        item.setGap(3.0f);
-        itemLine = &label(item, "", 16.0f, kSoft);
-        whatLine = &label(item, "", 16.0f, kCream);
-        haveLine = &label(item, "", 16.0f, kSoft);
-        nowLine = &label(item, "", 16.0f, kSoft);
+        item.setGap(2.0f);
+        itemLine = &label(item, "", 17.0f, kSoft);
+        whatLine = &label(item, "", 17.0f, kCream);
+        haveLine = &label(item, "", 17.0f, kSoft);
+        nowLine = &label(item, "", 17.0f, kSoft);
         table = &details->add<UiNode>();
         table->setGap(0.0f);
         for (size_t i = 0; i <= kFacts; ++i) {
             Row r{&table->add<UiNode>(), {}};
             r.line->row().setGap(6.0f);
             for (size_t c = 0; c < std::size(r.cells); ++c) {
-                r.cells[c] = &label(*r.line, "", i == 0 ? 13.0f : 16.0f, c == 1 ? kCream : kSoft, i > 0 && c == 1);
+                r.cells[c] = &label(*r.line, "", i == 0 ? 14.0f : 17.0f, c == 1 ? kCream : kSoft, i > 0 && c == 1);
                 r.cells[c]->wrap = false;
-                r.cells[c]->setWidth(px(c == 0 ? 118.0f : 72.0f));
+                r.cells[c]->setWidth(px(c == 0 ? 134.0f : 76.0f));
             }
             rows.push_back(r);
         }
@@ -575,8 +587,8 @@ struct StorageScreen::Impl {
         UiNode& about = pouch.add<UiNode>();
         about.setWidth(fill()).setGap(3.0f);
         label(about, "Dry pouch", 23.0f, kCream, true);
-        pouchLine = &label(about, "", 17.0f, kSoft);
-        loadLine = &label(*rightPanel, "", 19.0f, kCream);
+        pouchLine = &label(about, "", 18.5f, kSoft);
+        loadLine = &label(*rightPanel, "", 20.0f, kCream);
         corner = &rightPanel->add<UiNode>();
         corner->setGap(10.0f).setMargin(UiEdges(0.0f, 14.0f, 0.0f, 0.0f));
         figure = &rightPanel->add<UiNode>();

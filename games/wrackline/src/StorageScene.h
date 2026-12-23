@@ -4,6 +4,7 @@
 // the yard stands in for a raid.
 #include "LootScene.h"
 #include "StorageScreen.h"
+#include "TownSounds.h"
 
 namespace wl {
 
@@ -30,6 +31,7 @@ private:
     std::unique_ptr<Home> m_home;
     std::unique_ptr<HomeFile> m_file;
     StorageScreen m_screen;
+    TownSounds m_rooms;
     UiButton* m_go = nullptr;
     std::vector<WatchId> m_watches;
     bool m_hadFocus = false;

@@ -1,5 +1,6 @@
 // The pack on the screen, driven the way the application does it: real input state goes through the
 // scene's UI first, then through the screen. Nothing is drawn on a device.
+#include "ItemUi.h"
 #include "PackScreen.h"
 #include <doctest/doctest.h>
 #include <fstream>
@@ -421,6 +422,30 @@ TEST_CASE("pack screen: a case beside the pack") {
     }
 }
 
+TEST_CASE("pack screen: the wreck of a robot, with its core in the first slot") {
+    Bench b;
+    REQUIRE(b.loot->machineBroke({.kind = "bulwark", .id = "one", .at = vec3(0, 0, -3.0f)}) > 0); // it always has one
+    b.body.forward = glm::normalize(vec3(0, -0.3f, -1));
+    b.body.use = true;
+    b.frame();
+    b.body.use = false;
+    for (int i = 0; i < 100; ++i) b.frame(); // into it
+    b.screen.open(static_cast<int>(b.loot->cases().size()) - 1);
+    b.frame();
+    CHECK(b.reads("Bulwark wreck"));
+    CHECK(b.reads("Searching"));
+    CHECK(b.has(kThere).empty()); // not found yet
+    b.body.looking = b.screen.openCase();
+    for (int i = 0; i < 400; ++i) b.frame();
+    CHECK_FALSE(b.reads("Searching"));
+    CHECK(b.reads("to or from the wreck"));
+    CHECK(b.has(kThere) == Stack{"bulwark_core", 1});
+    b.focus(kThere);
+    b.frame();
+    CHECK(b.reads("Robot core, 4.0 kg"));
+    CHECK(b.reads("Only from the wreck of a Bulwark."));
+}
+
 TEST_CASE("pack screen: gamepad") {
     Bench b;
     b.openBag({{"bolts", 5}, {"medicine", 1}});
@@ -474,18 +499,15 @@ TEST_CASE("pack screen: everything stays on the screen and inside its box") {
                 CHECK(seen.pos.y >= 0.0f);
                 CHECK(seen.max().x <= size.x + 0.01f);
                 CHECK(seen.max().y <= size.y + 0.01f);
-                // The name's own height, beside what is left above the numbers.
-                const auto* name = dynamic_cast<UiLabel*>(s->children()[0].get());
+                // The name is one line under the picture, whatever it is called.
+                const auto* name = dynamic_cast<OneLine*>(s->children()[0].get());
                 REQUIRE(name);
                 if (name->text().empty()) continue;
-                TextFormat f;
-                f.font = b.ui().font();
-                f.size = name->fontSize;
-                f.rich = false;
-                const TextLayout laid = layoutText(name->text(), f, name->rect().size.x + 0.5f);
+                const vec2 room = name->rect().size;
+                const TextLayout laid = name->fitted(b.ui(), room.x);
                 CAPTURE(name->text());
-                CHECK(laid.size.y <= name->rect().size.y + 0.5f);
-                CHECK(laid.size.x <= name->rect().size.x + 1.0f);
+                CHECK(laid.size.y <= room.y + 0.5f);
+                CHECK(laid.size.x <= room.x + 0.01f);
                 for (const auto& n : s->children()[1]->children()) CHECK(n->rect().max().x <= box.max().x);
                 const UiNode& foot = *s->children()[1];
                 if (!foot.children()[0]->text().empty()) CHECK(foot.children()[0]->rect().max().x <= foot.children()[1]->rect().pos.x);
@@ -565,4 +587,48 @@ TEST_CASE("loot hud: the prompt, the case's progress and the weight") {
     s.visible = false;
     b.hud.update(s);
     CHECK_FALSE(b.reads("25 of 45 kg"));
+}
+
+TEST_CASE("pack screen: Take all during a search takes what turns up, also after something that does not fit") {
+    Bench b;
+    REQUIRE(b.loot->machineBroke({.kind = "bulwark", .id = "one", .at = vec3(0, 0, -3.0f)}) > 0);
+    const int wreck = static_cast<int>(b.loot->cases().size()) - 1;
+    b.body.forward = glm::normalize(vec3(0, -0.3f, -1));
+    b.body.use = true;
+    b.frame();
+    b.body.use = false;
+    for (int i = 0; i < 100; ++i) b.frame();
+    const Loot::Case& c = b.loot->cases()[static_cast<size_t>(wreck)];
+    REQUIRE(b.loot->searching(c));
+    const float core = b.loot->data().kg("bulwark_core");
+    float rest = 0.0f, least = 100.0f;
+    for (size_t i = 1; i < c.holds.slots.size(); ++i)
+        if (const Stack& s = c.holds.slots[i]; !s.empty()) rest += b.loot->data().kg(s.item) * static_cast<float>(s.count), least = std::min(least, b.loot->data().kg(s.item));
+    bool room = true;
+    SUBCASE("there is room") {}
+    SUBCASE("the core is too heavy") { room = false; }
+    if (!room) { // for the lightest thing, not for the core
+        b.data.rules.weightIsLimit = true;
+        b.data.rules.packKg = core - 0.1f;
+        REQUIRE(least < core - 0.1f);
+        b.frame();
+    }
+    b.screen.open(wreck);
+    b.frame();
+
+    // A hidden thing does nothing, whatever you press on it.
+    b.focus(kThere);
+    for (const Key k : {SDL_SCANCODE_RETURN, SDL_SCANCODE_E, SDL_SCANCODE_F, SDL_SCANCODE_G}) b.key(k);
+    CHECK(b.loot->pack.bag.empty());
+    CHECK(b.loot->ground().empty());
+    CHECK(b.reads("Searching"));
+
+    b.body.looking = wreck;
+    b.click(b.ui().find("pack_take_all")->screenRect().center());
+    for (int i = 0; i < 400; ++i) b.frame();
+    CHECK_FALSE(b.loot->searching(c));
+    CHECK(b.loot->pack.count("bulwark_core") == (room ? 1 : 0));
+    CHECK(c.holds.empty() == room);
+    if (room) CHECK(b.loot->carried() == doctest::Approx(core + rest));
+    else CHECK(b.loot->carried() >= least);
 }

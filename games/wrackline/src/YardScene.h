@@ -17,6 +17,8 @@
 
 namespace wl {
 
+class Campaign;
+
 struct Options {
     bool selftest = false;
     int area = -1; // skip the menu and start here (0..7)
@@ -33,6 +35,7 @@ struct Options {
     std::optional<GraphicsSettings> graphics; // --quality: instead of the player's own, which stay in the file
     std::string screen;        // --screen: a screen effect held for a picture (ScreenFx::hold)
     bool graphicsPage = false; // for a picture: the graphics' page is open in the menu
+    u64 seed = 0;       // of the next new game; 0: another one each time
 };
 extern int g_exitCode; // set by --selftest
 TextureRef gridTexture(Renderer& r); // the yard's floors and walls: a line every metre
@@ -54,12 +57,14 @@ public:
     virtual Tuning* tuning() { return m_sim ? &m_tuning : nullptr; }
     virtual bool wantsMouse() const { return m_sim && !menuOpen() && !m_bench.visible(); }
     void setGraphics(const GraphicsSettings& g); // at once; what is in the file stays (GraphicsBench.h)
+    bool atMainMenu() const { return m_mainMenu.visible(); }
 
 protected: // for scenes that add to this one
     virtual Sim& makeSim(u32 seed);  // builds the ground too
     virtual void opened();           // everything is built: what comes first
     virtual bool restarts() const { return true; } // F5 starts the area over
     void buildMenus();
+    void enterGame(const std::string& notice);
     void watchTuning();
     void loadGunMods(const std::string& text); // gun_mods.json
     void openBench();
@@ -76,12 +81,14 @@ protected: // for scenes that add to this one
     virtual void openMenu(bool mainMenu);
     virtual void closeMenus();
     void takeMouse(); // the game has the devices again, without what was pressed on a page
+    virtual Soundscape::Place soundPlace() const { return m_mainMenu.visible() ? Soundscape::Place::Menu : menuOpen() ? Soundscape::Place::Paused : Soundscape::Place::Playing; }
     virtual bool menuOpen() const { return m_mainMenu.visible() || m_pauseMenu.visible() || benchPauses(); }
     bool benchPauses() const { return m_bench.visible() && m_bench.atBench(); } // away from the bench the game goes on
     void stepped();     // after a step: what happened is shown, what was pressed is used up
     virtual void draw(float alpha, float dt); // figure, tracers, camera
     virtual void updateHud(float dt);
     virtual bool useTaken() const { return false; }  // the use key has something else to do than cut or tip
+    virtual bool handsFull() const { return false; } // a page of what you carry is open: no aim and no gadgets under it
     virtual bool keysTaken() const { return false; } // something else is open and has the letters: no gun bench over it
     vec2 toScreen(const vec3& p) const;
     void clearShow();   // nothing of before flies about
@@ -109,6 +116,8 @@ protected: // for scenes that add to this one
     Soundscape m_soundscape;
     Hud m_hud;
     Menu m_mainMenu, m_pauseMenu;
+    std::shared_ptr<Campaign> m_campaign; // the game that the main menu offers
+    std::string m_gameNote;               // what there was to say when it was read
     GunBench m_bench;
     GunParts m_parts;
     float m_benchHealth = 0.0f; // when the page of the parts was opened

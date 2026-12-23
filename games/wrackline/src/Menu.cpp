@@ -1,5 +1,6 @@
 #include "Hud.h"
 #include "Fittings.h"
+#include "UiSounds.h"
 
 namespace wl {
 
@@ -54,12 +55,17 @@ struct Menu::Impl {
     UiNode* side = nullptr; // on the main menu: the controls and settings, when asked for
     UiNode *controls = nullptr, *graphics = nullptr; // one of them shows
     SignButton* toGraphics = nullptr;
+    // The main menu's own: one of the three is there at a time.
+    UiNode *front = nullptr, *tests = nullptr, *ask = nullptr;
+    UiButton *goOn = nullptr, *fresh = nullptr, *toTests = nullptr, *firstTest = nullptr, *keep = nullptr;
+    UiLabel *where = nullptr, *error = nullptr;
+    MenuGame game;
     const ControlSettings* settings = nullptr;
     MenuActions actions;
     bool open = false;
 
     // The graphics in place of the controls, or back.
-    void turn(bool toThem) {
+    void turnSide(bool toThem) {
         if (toThem) {
             UiNode& begin = graphicsPage(*graphics, actions.graphics);
             controls->setVisible(false);
@@ -72,10 +78,27 @@ struct Menu::Impl {
             if (was) ui->setFocus(toGraphics);
         }
     }
+    // One of the main menu's own three in place of the others.
+    void turn(UiNode* to) {
+        UiNode* from = tests->visible() ? tests : ask->visible() ? ask : front;
+        for (UiNode* n : {front, tests, ask}) n->setVisible(n == to);
+        first = to == tests ? firstTest : to == ask ? keep : from == tests ? toTests : from == ask || !goOn->visible() ? fresh : goOn;
+        ui->setFocus(first);
+        if (to == front) first = goOn->visible() ? goOn : fresh;
+    }
+    void ready() { // the main menu opens
+        game = actions.game ? actions.game() : MenuGame{};
+        goOn->setVisible(game.there && game.error.empty());
+        where->setText(game.where);
+        error->setText(game.error);
+        error->setVisible(!game.error.empty());
+        turn(front);
+    }
 };
 
 void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const ControlSettings& settings) {
     UiContext& ui = scene.ui();
+    useUiSounds(scene, settings.volume); // for every page of the yard and the raid
     m = std::make_shared<Impl>();
     m->ui = &ui;
     m->settings = &settings;
@@ -97,10 +120,14 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
         backdrop(page, "scenes/flats.jpg", {0.62f, 0.5f});
         page.add<Mist>().high = 0.62f;
         page.onBack([self] {
-            const bool was = self->side->visible();
-            self->side->setVisible(false);
-            if (was) self->ui->setFocus(self->first);
-            return was;
+            if (self->side->visible()) {
+                self->side->setVisible(false);
+                self->ui->setFocus(self->first);
+                return true;
+            }
+            if (self->front->visible()) return false;
+            self->turn(self->front);
+            return true;
         });
         // The plate of the cover, with everything on it.
         constexpr float kFoot = 92.0f;
@@ -129,7 +156,7 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
     } else {
         page.setAlign(UiAlign::Center).setJustify(UiJustify::Center);
         page.onBack([self, run] {
-            if (self->graphics->visible()) self->turn(false);
+            if (self->graphics->visible()) self->turnSide(false);
             else run(self->actions.resume);
             return true;
         });
@@ -170,24 +197,67 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
         restart.onClick([self, run] { run(self->actions.restart); });
         heading(left, "out", "Go to", 6.0f);
     } else {
-        UiButton& raid = place(left, "Raid", "raid", "Out onto the Flats while the tide is low: find things, and get out before the water is back.", "scenes/flats.jpg", {0.66f, 0.52f});
-        raid.onClick([self, run] { run(self->actions.raid); });
-        m->first = &raid;
-        if (m->actions.home) {
-            UiButton& home = place(left, "High Staithe", "staithe", "The town between raids: storage, traders, contracts, workshops. What you own there is not yet what you have in a raid.", "scenes/ferry.jpg", {0.62f, 0.52f});
-            home.onClick([self, run] { run(self->actions.home); });
-        }
-        UiNode& more = left.add<UiNode>();
-        more.row().setAlign(UiAlign::Center).setGap(12.0f).setMargin(UiEdges(0.0f, 10.0f, 0.0f, 0.0f));
-        title(more, "Or try one thing at a time", 24.0f, kInk);
-        more.add<Rule>().colour = kInkSoft;
+        const auto part = [&left](float gap) -> UiNode* {
+            UiNode& n = left.add<UiNode>();
+            n.setGap(gap);
+            return &n;
+        };
+        m->front = part(12.0f);
+        m->tests = part(10.0f);
+        m->ask = part(12.0f);
+        m->tests->setVisible(false);
+        m->ask->setVisible(false);
+
+        UiNode& front = *m->front;
+        m->error = &label(front, "", 20.0f, kInk, true);
+        m->error->setWidth(fill());
+        SceneButton& goOn = place(front, "Continue", "play", "", "scenes/ferry.jpg", {0.62f, 0.52f});
+        goOn.setId("menu_continue");
+        goOn.onClick([self, run] { run(self->actions.goOn); });
+        m->where = &label(goOn, "", 20.0f, kCream);
+        m->where->setWidth(px(440.0f));
+        m->goOn = &goOn;
+        SceneButton& fresh = place(front, "New game", "raid", "From the first day in High Staithe, with the free kit and a little money.", "scenes/flats.jpg", {0.66f, 0.52f});
+        fresh.setId("menu_new");
+        fresh.onClick([self, run] { self->game.there ? self->turn(self->ask) : run(self->actions.newGame); });
+        m->fresh = &fresh;
+
+        title(*m->ask, "Start a new game?", 36.0f, kInk);
+        label(*m->ask, "There is only one game at a time. The one you have, with all you own in it, is given up.", 21.0f, kInkSoft).setWidth(fill());
+        UiButton& keep = button(*m->ask, "Keep the game I have", "staithe", true);
+        keep.setId("menu_keep");
+        keep.onClick([self] { self->turn(self->front); });
+        m->keep = &keep;
+        UiButton& sure = button(*m->ask, "Give it up and start a new one", "raid");
+        sure.setId("menu_sure");
+        sure.onClick([self, run] { run(self->actions.newGame); });
+
+        UiNode& head = m->tests->add<UiNode>();
+        head.row().setAlign(UiAlign::Center).setGap(12.0f);
+        title(head, "Test areas", 30.0f, kInk);
+        head.add<Rule>().colour = kInkSoft;
+        label(*m->tests, "One thing at a time. Nothing here touches your game.", 20.0f, kInkSoft).setWidth(fill());
+        UiNode& two = m->tests->add<UiNode>();
+        two.row().setGap(10.0f);
+        const auto page = [&](const char* text, const char* icon, const std::function<void()>& action) {
+            if (!action) return;
+            UiButton& b = button(two, text, icon, false, "", 23.0f);
+            b.setWidth(fill());
+            b.onClick([run, action] { run(action); });
+            if (!m->firstTest) {
+                m->firstTest = &b;
+                b.setId("menu_test");
+            }
+        };
+        page("Test raid", "raid", m->actions.raid);
+        page("Test town", "staithe", m->actions.home);
     }
     UiNode* pair = nullptr;
     for (int i = 0; i < static_cast<int>(Area::Count); ++i) {
         const auto area = static_cast<Area>(i);
         // Under the raid there is room for their names, two in a row.
         if (mainMenu && i % 2 == 0) {
-            pair = &left.add<UiNode>();
+            pair = &m->tests->add<UiNode>();
             pair->row().setGap(10.0f);
         }
         UiButton& b = button(mainMenu ? *pair : left, areaName(area), areaSign(area), false, mainMenu ? "" : areaHint(area), 23.0f);
@@ -196,15 +266,25 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
             if (self->actions.go) self->actions.go(area);
         });
         if (!m->first) m->first = &b;
+        if (mainMenu && !m->firstTest) m->firstTest = &b;
     }
     if (mainMenu) {
-        UiNode& row = left.add<UiNode>();
-        row.row().setGap(10.0f).setMargin(UiEdges(0.0f, 20.0f, 0.0f, 0.0f));
+        UiButton& back = button(*m->tests, "Back", "menu", false, "", 22.0f);
+        back.setId("menu_back");
+        back.setMargin(UiEdges(0.0f, 10.0f, 0.0f, 0.0f));
+        back.onClick([self] { self->turn(self->front); });
+        UiButton& tests = button(*m->front, "Test areas", "course", false, "", 22.0f);
+        tests.setId("menu_tests");
+        tests.setMargin(UiEdges(0.0f, 14.0f, 0.0f, 0.0f));
+        tests.onClick([self] { self->turn(self->tests); });
+        m->toTests = &tests;
+        UiNode& row = m->front->add<UiNode>();
+        row.row().setGap(10.0f);
         // Each opens its page at the side; pressed again it closes it.
         const auto side = [self](bool graphics) {
             const bool close = self->side->visible() && self->graphics->visible() == graphics;
             self->side->setVisible(!close);
-            if (!close) self->turn(graphics);
+            if (!close) self->turnSide(graphics);
         };
         UiButton& more = button(row, "Controls", "controls", false, "", 22.0f);
         more.setWidth(fill(1.15f));
@@ -288,7 +368,7 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
         foot.row().setGap(10.0f).setMargin(UiEdges(0.0f, 14.0f, 0.0f, 0.0f));
         SignButton& graphics = button(foot, "Graphics", "settings", false, "", 20.0f);
         graphics.setWidth(fill(1.1f));
-        graphics.onClick([self] { self->turn(!self->graphics->visible()); });
+        graphics.onClick([self] { self->turnSide(!self->graphics->visible()); });
         m->toGraphics = &graphics;
         UiButton& back = button(foot, "Main menu", "menu", false, "", 20.0f);
         back.setWidth(fill(1.2f));
@@ -308,9 +388,10 @@ void Menu::show(bool visible) {
         m->sensitivity->setValue(m->settings->sensitivity);
         m->volume->setValue(m->settings->volume);
         if (m->side) m->side->setVisible(false);
-        m->turn(false);
+        m->turnSide(false);
         m->page->show(UiTransition::Fade, 0.12f);
-        m->ui->setFocus(m->first);
+        if (m->front) m->ready();
+        else m->ui->setFocus(m->first);
     } else {
         m->ui->setFocus(nullptr); // so Space and Enter are the game's again
         m->page->hide(UiTransition::Fade, 0.10f);
@@ -320,7 +401,14 @@ void Menu::show(bool visible) {
 void Menu::showGraphics(bool visible) {
     if (!m || !m->open) return;
     if (m->side) m->side->setVisible(visible);
-    m->turn(visible);
+    m->turnSide(visible);
+}
+
+void Menu::showError(const std::string& text) {
+    if (!m || !m->error) return;
+    m->error->setText(text);
+    m->error->setVisible(!text.empty());
+    m->turn(m->front);
 }
 
 bool Menu::visible() const { return m && m->open; }

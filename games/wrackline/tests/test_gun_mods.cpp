@@ -325,15 +325,15 @@ TEST_CASE("gun mods: the numbers follow weapons.json while the game runs") {
     CHECK(g.weapon(kBodkin).magazine == 26);
 }
 
-TEST_CASE("gun mods: the game's Scupper loads one by one, with its own numbers") {
+TEST_CASE("gun mods: the game's Scupper swaps its whole cassette, with its own numbers") {
     const Tuning t;
     GunLoadout g(t);
     g.setCatalog(shipped());
     REQUIRE(g.fit(kScupper, GunSlot::Magazine, "scupper_magazine_large"));
-    CHECK(g.weapon(kScupper).magazine == 8);
-    CHECK(g.weapon(kScupper).reload == 0.55f); // each round as before: the longer reload is the three rounds more
+    CHECK(g.weapon(kScupper).magazine == 9);
+    CHECK(g.weapon(kScupper).reload == doctest::Approx(3.4f)); // 2.4 s and one more for the large one
     REQUIRE(g.fit(kScupper, GunSlot::Magazine, "scupper_magazine_slug"));
-    CHECK(g.weapon(kScupper).magazine == 3);
+    CHECK(g.weapon(kScupper).magazine == 4);
 }
 
 // --- In the yard ---------------------------------------------------------------------------
@@ -534,7 +534,7 @@ TEST_CASE("gun mods: the fitted numbers are the ones in play") {
         g.take(kScupper);
         g.fit(kScupper, GunSlot::Magazine, "scupper_magazine_slug");
         g.step(200);
-        CHECK(g.sim.guns().ammo() == 3);
+        CHECK(g.sim.guns().ammo() == 4);
         g.in.aim = true;
         g.step(40);
         CHECK(g.sim.spread() == doctest::Approx(0.4f));

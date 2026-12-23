@@ -15,8 +15,8 @@ the player are the Stage 03 models (`--pass-02` brings the three robots and the 
    at and ledges of 0.6 m that lift you over the Pickers' pulses. They come back when cleared.
 6. **Bulwark ground**: 63 by 47 m of open ground with the Bulwark on patrol, concrete blocks of 1.2 and 2.5 m,
    two sheets of metal its rail gun shoots through, and a platform of 3 m to drop onto its roof from.
-7. **Model show**: all six robots, the player and the three guns standing still, with their names. The Locker and the Gantry
-   are only here: they have no fight and no animation yet.
+7. **Model show**: all six robots, the player and the three guns standing still, with their names. The Gantry
+   is only here: it has no fight and no animation yet.
 8. **Locker ground**: a lane 12 m wide and 34 m long with the Locker at its far end, solid cover of 1.2 and 2.5 m
    along it, and a way round on both sides to the core on its back.
 
@@ -26,12 +26,10 @@ and the drop tower are more. Firing, jumping, rolling, reloading or H again stop
 The roll covers 4 m in 0.6 s the way you are moving (backwards when standing still) and fits under the crawl
 space. It gives no protection, and the gun is ready 0.2 s after it.
 
-"Raid" on the main menu joins all of it with the tide, supply cases, the pack and the ways out: see
-[A raid on the grey ground](#a-raid-on-the-grey-ground). "High Staithe" under it opens the town, and Close there leads back.
-What you own in the town is not yet what you take into that raid.
+These are under "Test areas" on the main menu, with a test raid and a test town that have files of their own. The game
+itself is [the first two buttons](#the-game).
 
-Not in this test: choosing what you take along before a raid, the market, rival scavengers, the line gun, the Gantry's
-fight, final art.
+Not in it yet: the first raids that teach you, the line gun, the Gantry's fight, final art.
 
 ## Build and run
 
@@ -117,7 +115,8 @@ whole, and the message says where it is.
 
 `assets/models/gun-parts/<id>.glb` is the model of a part. Its origin is where it meets the gun and the barrel runs along
 -Z; without one the standard part is shown. `assets/data/gun_pieces.json` says where each slot is on a gun and which
-loose pieces of the gun's model are its standard part. The models there now are stand-ins made by
+loose pieces of the gun's model are its standard part. The Halyard's file comes in pieces: meshes called `body`, `bolt` and
+after the slots are taken as they are, without those boxes. The models there now are stand-ins made by
 `tools/gun_parts.py` (needs Blender's `bpy`), which also checks the pieces; `--pictures <folder>` takes pictures.
 
 Every `set` comes first, then every `mul`, then every `add`, then the limits. `wrackline_mod_table <data folder>`
@@ -157,6 +156,24 @@ Mouse speed and volume are in the menu, and are kept in `settings.json` in the S
 `session.log` in the same folder says when the game started, when it closed and why. A start with no end
 under it means it crashed or was stopped from outside.
 
+## The game
+
+"New game" starts in High Staithe with an empty storage and the town's first money; "Continue" says where you are and goes
+on there, in a raid too. There is one game, in `wrackline-game.save` in the player's folder, and a new one asks first.
+
+From the town, **Go out** (G) leads to a page with the difficulty, what you take, a pack you lost last time, and what the
+workshops know: the Radio room forecasts the water, the ways out and when each site floods (1) and names the heavy
+machines (2); the Boathouse sends boats in 30 s (2) and lets one wait where you choose (3). With nothing packed you go
+with the free kit. Then the raid (see [below](#a-raid-on-the-grey-ground)), its report, and home with what you carried.
+Pausing a raid saves it.
+
+`Campaign` is all of that without a screen: `Home`, `Town`, `RaidProfile` and one `HomeFile` with a section for each. You
+are out exactly as long as the file has a raid to go on with, so a crash never doubles or loses a thing. A raid that can't
+be read is called off, and you have what you set out with. A file that is damaged gives way to the one before it; one that
+can't be read at all, or is from a newer version, is refused and stays, and a new game puts it aside as `.save.kept`.
+`Forecast` works out the go-out page's times with the raid's own rules. `TownHelp` (in `RaidGame.h`) carries what else the
+workshops change into a raid; `hearGantry` and `heavyPatrols` wait there for the machines.
+
 ## Sound
 
 The recordings are in `assets/audio/`, and `sounds.json` there says which event of the game plays which of them,
@@ -165,17 +182,20 @@ of its own. An event with no recording gets a sound made from noise and sine wav
 
 Everything was made with ElevenLabs. `tools/audio_list.json` holds the prompt, the takes that were kept and the level of
 each one; `tools/import_audio.py` turns the takes into the files, and writes `sounds.json` too, so change the list and not
-the catalogue. Many of the recordings wait for mechanics that are not in this test yet (the tide, the horns, the Locker).
-The theme on the main menu stands in for the walk out: `Soundscape::setMenuMusic(false)` takes it away.
+the catalogue. The recordings that wait are for the Gantry, the line gun, three guns that do not exist yet, and floors of silt or metal
+(`Sounds::setSurface`). The theme plays on the start page and on the walk out, the band after a good return, and nothing
+in between. The numbers nobody has decided yet stand together at the top of `RaidSounds.cpp`.
 
 ## Command line
 
 | | |
 |---|---|
+| `--game --selftest` | plays the game with real keys: menu, new game, town, three raids, stop and go on (`LoopTest`) |
+| `--seed N` | of a new game: its stock, contracts and raids |
 | `--raid` | a raid on the grey ground instead of the yard; with `--selftest`, its own self-test |
 | `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena, 5 Bulwark, 6 models, 7 Locker |
 | `--gadgets` | the decoy bell, fog pot and limpet charge, cables and crates to break, and the rules for what machines hear |
-| `--shot N` | a staged moment for screenshots, 1 to 23, or 0 for the menu (with `--frames`, `--capture`) |
+| `--shot N` | a staged moment for screenshots, 1 to 25, or 0 for the menu (with `--frames`, `--capture`) |
 | `--locker N` | a picture of the Locker's fight, 1 to 9, played by the real rules and then held (with `--steps`, `--frames`, `--capture`) |
 | `--size W H` | window size |
 | `--mods ID,ID` | start with these gun mods fitted (ids in `gun_mods.json`) |
@@ -183,23 +203,26 @@ The theme on the main menu stands in for the walk out: `Soundscape::setMenuMusic
 | `--fit 59 --swap ID [--steps N]` | the player changing that part in the hands, held after N sixtieths of a second (of 240) |
 | `--panel` | start with the slider panel open |
 | `--reel <folder> [--old] [--side]` | plays the same 21 second run every time and saves every picture of it, sixty for each second of the game; `tools/reel.sh <folder>` makes videos of it with version 3's movement and the new one side by side |
-| `--reel <folder> --reloads [--old] [--side] [--every N] [--part N]` | the same for the reloads, seven short parts; `tools/reload-reel.sh <folder>` makes videos of the old and the new ones side by side |
+| `--reel <folder> --reloads [--old] [--side] [--every N] [--part N] [--mods ID,ID]` | the same for the reloads, seven short parts, with these gun parts on; `tools/reload-reel.sh <folder>` makes videos of the old and the new ones side by side |
 | `--loot` | the yard with loot in it, see below. `--seed N` decides the cases (1 if left out) |
-| `--loot-shot N` | a staged moment of that for screenshots, 1 to 7 |
+| `--loot-shot N` | a staged moment of that for screenshots, 1 to 7 (5: a Drover's wreck with its core, 6: a Bulwark's, searched; give 6 some 240 `--frames`) |
 | `--storage` | what you own at home and what you take along, see below |
-| `--storage-shot N` | a staged moment of that for screenshots, 1 to 3 |
-| `--home` | High Staithe between raids, see below. `--seed N` decides a new game's stock, contracts and raids |
-| `--home-shot N` | a staged moment of that for screenshots, 1 to 11 |
+| `--storage-shot N` | a staged moment of that for screenshots, 1 to 4 (4: the robot cores) |
+| `--home` | High Staithe between raids, the test town, see below |
+| `--home-shot N` | a staged moment of that for screenshots, 1 to 13; 12 and 13 are the go-out page of the game |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot`, `--storage` or `--home`: that part's own run) |
 
 ## Loot, the pack and supply cases (`--loot`)
 
-Three to five white cases stand in the yard. Hold E for three seconds to open one; machines hear it from 15 m.
+Three to five white cases stand in the yard. Press E once to open one: the lid takes a second, and
+then its things turn up one after another while the page is open, half a second each. Machines hear both from 15 m.
+Walking off stops it.
 The movement and shooting test without `--loot` has none of this, and no weight on the legs.
 
 | | Keyboard and mouse | Gamepad |
 |---|---|---|
-| Pick up, open a case (hold) | E | hold X |
+| Open a case, search a wreck | E | X |
+| Pick up | E | hold X |
 | Open or close the pack | Tab | View |
 | In the pack: take and place a stack | click, drag, or arrows and Enter | stick or D-pad, A |
 | half of it | right click or F | X |
@@ -208,15 +231,19 @@ The movement and shooting test without `--loot` has none of this, and no weight 
 | put back, close | Esc | B |
 | Save the loot, load it | F6, F7 | |
 | New cases from the next seed | F8 | |
-| Parts of a broken machine (a stand-in, another kind each time) | F9 | |
+| The wreck of a broken machine ahead of you (a stand-in, another kind each time) | F9 | |
 
 The game goes on behind the pack, and you can walk with W A S D. Items are in `assets/data/items.json`, the
 limits, the cases' places and what is in them in `assets/data/loot.json`; both apply while the game runs.
 
+A broken machine is searched where it lies. The bigger it is the longer that takes, and machines hear it from 20 m.
+There is always something in it, and sometimes its core, which nothing else has: then the wreck glows violet until you
+take the core out. The machines of the yard leave none, so F9 stands in for them here; in a raid they do.
+
 
 ## A raid on the grey ground
 
-"Raid" on the main menu, or `wrackline --raid`: the design's seven sites in grey boxes, 90 m wide and 45 to
+Where the game's raids are. On its own: "Test raid" among the test areas, or `wrackline --raid`. The design's seven sites in grey boxes, 90 m wide and 45 to
 55 m deep each, going down from the shore, with the tide of board 02 over them and all four ways out. A higher road
 runs along the right-hand wall, with a ramp from each site, so that machines get out of the water. It is a test
 ground, not the map. Nine robots are on it: two Drovers, three Pickers, two Larks, a Bulwark and the Locker. Movement, guns,
@@ -226,8 +253,14 @@ parts and gadgets are the yard's. Rounds, bandages and gadgets come out of the p
 |---|---|---|
 | Use: call, ring, open, take | E | X |
 | The pack | Tab | View |
+| All ways out, the water in numbers and the clock | hold V | hold LB |
 | Gun parts: only what you carry | G | D-pad left |
-| Only for trying things out: one minute ahead, lose 50 health | T, K | |
+| Only in the test raid: one minute ahead, lose 50 health | T, K | |
+
+The display names the two nearest ways out that can be used, or the next one to open, and says one line at a time
+(`nearestExits`, `RaidSays` in `RaidHud.h`). Marks round the aim say who has noticed you: three dashes, it searches; a
+bar that fills, it notices you; red, it hunts you, and with two points it is about to fire. They keep off your figure
+(`besideFigure` in `Hud.h`). The page after a raid adds up what you found, or lost, at what the traders pay.
 
 What you find is yours once you are out. Go down and what you carried is lost, but for the dry pouch; the pack lies on
 the wrack line in the next raid. The raid saves itself, and quitting goes on where you were. Neither that nor F5 undoes
@@ -244,7 +277,8 @@ Every number is in `assets/data/raid.json`, with the defaults in `src/RaidRules.
   tests of the rules.
 - `RaidSave`: the profile and the checkpoint, in one file.
 - `RaidScene`, `RaidHud`, `RaidProps`: devices, pages, and the sea and ways out as you see them. `--raid-shot N`
-  (1 to 24) shows a staged moment, 13 to 19 the seven sites from above.
+  (1 to 31) shows a staged moment, 13 to 19 the seven sites from above, 26 to 29 wrecks, 30 and 31 a hall without sky;
+  40 to 42 marks and tracks.
 - `RaidGround`: the boxes, both navmeshes, the machines' posts, the places for cases (`raid_...` in `loot.json`) and
   what lies about. `RaidSea`: `RealTide`, the tide of `Tide.h` stretched over a raid's own phases.
 
@@ -272,10 +306,10 @@ brings you home with everything, and going down leaves you only what is in the p
 It is saved after every change, in `storage-test.save` in the player's folder. The guns you fire in the yard are
 still the test's own, whatever you packed.
 
-## High Staithe between raids (`--home`)
+## High Staithe between raids
 
 The storage, three traders, the town's contracts, five workshops, and building with what you learned from drawings.
-**Go out** is a raid nobody plays: the game opens real cases, breaks machines and fills the pack within its limits,
+In the test town (`--home`, or "Test town" among the test areas) **Go out** is a raid nobody plays: the game opens real cases, breaks machines and fills the pack within its limits,
 and two in three come home. Then the traders restock and new contracts come up.
 
 | | Keyboard and mouse | Gamepad |
@@ -286,12 +320,16 @@ and two in three come home. Then the traders restock and new contracts come up.
 | The most | F | Y |
 | Next trader | X | X |
 | To "Go out" | G | View |
-| Back, close | Esc | B |
-| Start over; some of everything and 500 chits | F8; F9 | |
+| Back, close (in the game: to the main menu) | Esc | B |
+| Only in the test town: start over; some of everything and 500 chits | F8; F9 | |
 
-It is saved after every change, in `home-test.save` in the player's folder. Prices, stock and contracts are in
+It is saved after every change; the test town in `home-test.save` in the player's folder. Prices, stock and contracts are in
 `assets/data/market.json`, workshops and recipes in `assets/data/workshop.json`; both apply while the game runs, and
 a mistake in one leaves the old numbers in place and says where it is.
+
+Robot cores come only out of the wreck of their robot: no case holds one, and a trader that sells one is refused as a
+mistake. The breaker buys them, two contracts ask for one, and the third level of every workshop and the tier 4 gun
+parts need them. They are violet on every page, and nothing else is.
 
 `wrackline_market_sim` plays many raids with a simple player and prints how often something new comes, how the money
 goes and what is missing. Try numbers with it before you play them: `--seeds N`, `--raids N`,
@@ -325,9 +363,15 @@ goes and what is missing. Try numbers with it before you play them: `--seeds N`,
 - `TownData`, `Town`: money, traders, contracts, morale, workshops, drawings and building, without a screen. `Town`
   reaches the storage through `Holdings`. `HomeScreen` shows it and takes other screens as pages, `PretendRaid` is the
   raid nobody plays, and `HomeScene` runs all of it for `--home`.
+- `Campaign`, `Forecast`: the whole game without a screen, see [The game](#the-game). `SaveVersion`: each file keeps a version of its own.
 - `YardScene`: devices in, picture and sound out, with `PlayerModel`, `Effects`, `Sounds`, `Soundscape`, `Hud` and `Menu`.
+- `Props`: the small models of `assets/models/props`: loot (`item_<id>`), the supply case, gadgets, bandages. Without one a box
+  stands in. Meshes called `col_...` in a file are never drawn; what is solid is in the code. `loot_cabinet`, `loot_crate`
+  and `loot_drawer` wait there for the real sites, and `shot_shell` and `shot_rocket` for `Effects` and `RocketView`.
 - `Sounds`: one sound for every event of `Sim`. `Soundscape`: what goes on sounding (machines, shells coming down, breath
   and heart, the flats, the radio, music). `SoundBank`: the recordings and which event gets which. `Radio`: one voice at a time.
+- `RaidSounds`: the raid on top of that: the air of each site, the horns, the ways out, what High Staithe says and the
+  company's loudspeakers. `TownSounds`: the rooms of High Staithe. `UiSounds`: every button. `PackCues`: loot in the hands.
 
 The dot is honest: a shot looks along the camera first, then flies from the muzzle to that point as a real
 bullet with speed and drop. If something close is in the gun's way, an amber cross shows what it will hit.

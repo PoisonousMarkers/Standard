@@ -93,8 +93,16 @@ void ReelScene::onEnter() {
     }
     yardArt(r, m_art, false);
     m_sim = std::make_unique<Sim>(world(), physics(), navigation(), m_tuning, m_art, 1u);
+    GunModCatalog catalog;
+    if (parseGunMods(catalog, assets::readText("data/gun_mods.json").value_or(std::string()))) m_sim->setGunMods(std::move(catalog));
+    for (size_t at = 0; at < m_mods.size();) {
+        const size_t end = std::min(m_mods.find(',', at), m_mods.size());
+        if (const std::string id = m_mods.substr(at, end - at); !m_sim->startWith(id)) SD_WARN("--mods: there is no gun mod '{}'", id);
+        at = end + 1;
+    }
     m_show.build(world(), m_art);
     m_player.build(world(), m_art);
+    m_parts.build(world(), m_art, m_player);
     m_effects.build(world(), m_art);
     m_effects.marks().build(world(), app().renderer());
     begin(static_cast<size_t>(std::max(m_only, 0)));
@@ -222,6 +230,7 @@ void ReelScene::render(Renderer& renderer, float alpha) {
         camera.fovY = math::radians(38.0f);
     } else watch(p.feet, dt);
     m_player.pose(p, dt);
+    m_parts.pose(m_player, m_sim->loadout());
     m_effects.update(dt);
     for (const FxEvent& e : m_shown) m_effects.play(e, m_player.muzzle());
     m_shown.clear();

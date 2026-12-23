@@ -46,10 +46,13 @@ Cut cut(int gun, const GunPlaces& p) {
     const char* files[] = {"halyard", "scupper", "bodkin"};
     const auto model = gltf::parseFile(kAssets + "models/stage-03/" + files[gun] + ".glb");
     REQUIRE(model.has_value());
-    REQUIRE(model->parts.size() == 1);
-    Cut c{atRest(*model, 0), {}};
-    c.mesh.skin = model->parts[0].mesh.skin;
-    c.of = cutGun(c.mesh, p[static_cast<size_t>(gun)], std::max(model->skeleton.find("bolt"), model->skeleton.find("slide")));
+    Cut c;
+    for (size_t i = 0; i < model->parts.size(); ++i) {
+        MeshData piece;
+        const std::vector<size_t> of = cutMesh(*model, i, p[static_cast<size_t>(gun)], piece);
+        c.mesh.append(piece, mat4(1.0f));
+        c.of.insert(c.of.end(), of.begin(), of.end());
+    }
     return c;
 }
 } // namespace

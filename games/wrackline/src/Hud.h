@@ -38,6 +38,7 @@ struct HudState {
         bool warning = false;            // about to fire
     };
     std::vector<Watcher> watchers;
+    vec2 figureFrom{0.0f}, figureTo{0.0f}; // pixels: the box your figure is in; the marks around the aim keep off it
     // Names over the models in the show area
     struct Label {
         vec2 at{0.0f}; // pixels
@@ -54,6 +55,12 @@ struct HudState {
     std::string line;                    // state of the body for tuning, e.g. "Slide 7.4 m/s"
     std::string notice;                  // one-off message such as "movement.json reloaded": set it for one frame
 };
+
+// The marks for those who watch you, and for where you were hurt from, lie on a ring that is wider than high.
+// Where on it one belongs, in units from its middle. It grows with the height of the screen (in units), as your figure does.
+vec2 onRing(float angle, float high = 1080.0f);
+// The angle nearest to this one at which a mark is clear of the box; the same angle if all of the ring is covered.
+float besideFigure(float angle, vec2 boxFrom, vec2 boxTo, float high = 1080.0f);
 
 // Barlow and the cream accent. `fonts` is a folder inside the assets ("fonts"). Once, before
 // anything is built: setting a theme restyles every widget that is already there.
@@ -75,10 +82,17 @@ private:
 // The first screen and the pause screen: the areas, two sliders and the list of controls, or the graphics in its place.
 // Mouse, arrow keys with Enter, and a gamepad all work; Esc or B on the pause screen resumes.
 // `settings` is read again on every show(), so it must outlive the menu.
+struct MenuGame { // what the main menu says about the game you are in
+    bool there = false; // no: there is only a new one
+    std::string where;  // "High Staithe, after 4 raids"
+    std::string error;  // it can't be gone on with, and why
+};
 struct MenuActions {
     std::function<void()> resume, restart, quit, toMenu;
     std::function<void(Area)> go;
-    std::function<void()> raid, home; // on the main menu; without `home` there is no button for High Staithe
+    std::function<MenuGame()> game;           // asked each time the main menu opens
+    std::function<void()> goOn, newGame;      // the real game
+    std::function<void()> raid, home;         // the test pages of the two, among the test areas
     std::function<void(float)> sensitivity, volume;
     std::function<void()> changed; // a setting was moved
     GraphicsActions graphics;
@@ -92,6 +106,7 @@ public:
     void showGraphics(bool visible); // its page, in place of the list of controls
     bool visible() const;
     void update(float dt); // keyboard and pad focus
+    void showError(const std::string& text); // on the main menu, until it opens again
 
 private:
     struct Impl;

@@ -70,6 +70,13 @@ Pack RaidGame::freeKit(const LootData& data) {
     return p;
 }
 
+bool RaidGame::withFreeKit(const LootData& data, const RaidProfile& p) {
+    Pack pack;
+    if (!PackCarried(pack, data).load(p.setOut)) return false;
+    const Things all = pack.all();
+    return std::any_of(all.begin(), all.end(), [](const Thing& t) { return t.stack.free > 0; });
+}
+
 Pack RaidGame::ownKit(const LootData& data, const Json& home, Json* stays) {
     Pack p;
     p.worn = true;
@@ -117,20 +124,23 @@ void RaidGame::follow(bool jump) {
 }
 
 void RaidGame::begin(RaidProfile& p, Kit kit, u32 seed) {
+    if (kit == Kit::Free) return begin(p, freeKit(m_data), seed);
+    Json stays;
+    Pack own = ownKit(m_data, p.home, &stays);
+    p.home = std::move(stays); // the rest goes with you
+    begin(p, std::move(own), seed);
+}
+
+void RaidGame::begin(RaidProfile& p, Pack pack, u32 seed) {
     prepare(p.difficulty);
     m_sim.reseed(seed);
     follow(true);
     m_loot.start(seed, m_ground.lootSites());
     for (const RaidThing& t : m_ground.things()) m_loot.place({t.item, t.count}, t.at + vec3(0, 0.3f, 0));
-    if (kit == Kit::Own) {
-        Json stays;
-        m_loot.pack = ownKit(m_data, p.home, &stays);
-        p.home = std::move(stays); // the rest goes with you
-    } else {
-        m_loot.pack = freeKit(m_data);
-    }
+    m_loot.pack = std::move(pack);
     std::optional<LostPack> lost = p.begin(m_carried);
     m_raid = std::make_unique<Raid>(m_rules, p.difficulty, *m_tide, m_map, m_carried, p.raids, std::move(lost));
+    if (!help.boat.empty() && !m_raid->sendBoat(help.boat)) SD_WARN("no boat can wait at '{}'", help.boat);
     supply();
     for (int g = kWeaponCount - 1; g >= 0; --g)
         if (m_sim.guns().has(g)) m_sim.takeGun(g);
@@ -242,6 +252,15 @@ bool RaidGame::takePart(int gun, GunSlot slot, const std::string& id, std::strin
 
 // --- Playing ----------------------------------------------------------------------------------
 
+int RaidGame::machinesBroken() const {
+    const auto& all = m_sim.robots();
+    return static_cast<int>(std::count_if(all.begin(), all.end(), [](const auto& r) { return r->dead(); }));
+}
+int RaidGame::casesOpened() const {
+    const auto& all = m_loot.cases();
+    return static_cast<int>(std::count_if(all.begin(), all.end(), [](const Loot::Case& c) { return !c.bag && c.machine.empty() && !c.sealed; }));
+}
+
 std::string RaidGame::prompt() const { return running() && m_sim.alive() ? m_raid->prompt({m_sim.motor().feet(), true, false}) : std::string(); }
 
 void RaidGame::takeEvents() {
@@ -272,19 +291,19 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
     l.eye = c.eye;
     l.forward = c.forward();
     l.use = use.pressed && !raids;
-    l.useHeld = use.held && !raids;
+    l.looking = use.looking;
     l.afloat = motor.state() == MoveState::Swim;
     l.able = use.able && m_sim.alive() && (motor.state() == MoveState::Ground || l.afloat) && !m_sim.bandaging();
     m_loot.step(l, dt);
     for (const Noise& n : m_loot.noises) m_sim.makeNoise(n);
     m_loot.noises.clear();
 
-    // What a machine had in it, once it has come apart.
+    // A machine that has come apart can be searched.
     const std::vector<Post>& posts = m_sim.field()->posts;
     for (const auto& r : m_sim.robots())
         if (r->finished()) {
             const vec3 at = r->position();
-            m_loot.machineBroke({salvageOf(r->kind()), posts[static_cast<size_t>(r->id() - 1)].id, {at.x, std::max(at.y, m_sim.field()->ground(at)), at.z}});
+            m_loot.machineBroke({salvageOf(r->kind()), posts[static_cast<size_t>(r->id() - 1)].id, {at.x, std::max(at.y, m_sim.field()->ground(at)), at.z}, r->yaw(), r->kind() == RobotKind::Lark});
         }
 
     m_raid->step({motor.feet(), m_sim.alive(), use.pressed && use.able && raids}, dt);

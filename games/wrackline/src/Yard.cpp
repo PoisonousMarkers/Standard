@@ -1,5 +1,6 @@
 #include "Yard.h"
 #include "GunArt.h"
+#include "Props.h"
 
 namespace wl {
 
@@ -61,6 +62,8 @@ void Art::loadModels(Renderer& r, bool pass02) {
     player = r.loadModel(at + "wracker.glb");
     guns = {r.loadModel(at + "halyard.glb"), r.loadModel(at + "scupper.glb"), r.loadModel(at + "bodkin.glb")};
     gunArt = loadGunArt(r, guns);
+    props = std::make_shared<Props>();
+    props->load(r);
 }
 
 MeshData Art::tyre(int sides) {

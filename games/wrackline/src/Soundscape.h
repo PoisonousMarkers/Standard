@@ -2,8 +2,14 @@
 // What goes on sounding, as opposed to the one-shots in Sounds: machines driving and flying, louvres,
 // shells on their way down, your own breath and heart, the flats around you, the radio and the music.
 // It only looks at the simulation and never changes it. Without the recordings it is silent.
+//
+// Everything that loops has its one owner here: the air of a place, the machines, loops at places and the music.
+// Whoever knows more about the place (RaidSounds.h) says what it wants with setAir(), setLoops() and setMusic(),
+// and this fades to it, quiets it behind a pause page and stops it when the scene ends.
 #include "Radio.h"
 #include "Sim.h"
+#include <map>
+#include <optional>
 #include <random>
 #include <unordered_map>
 
@@ -11,31 +17,64 @@ namespace wl {
 
 class Soundscape {
 public:
-    enum class Place { Menu, Playing, Paused };
+    enum class Place { Menu, Playing, Paused, Over }; // Over: the last page of a raid, where the radio goes on
+
+    struct Air {
+        const char* name;
+        float level; // 0 to 1; 1 is the catalogue's volume
+    };
+    struct Loop {
+        std::string key; // which one it is, from frame to frame
+        const char* name;
+        vec3 at{0.0f};
+        float level = 1.0f;
+    };
 
     // `folder` holds sounds.json and the recordings. Reads what the test yard needs, so nothing stalls later.
     bool load(const std::string& folder, std::string* error = nullptr);
     SoundBank& bank() { return m_bank; }
     Radio& radio() { return m_radio; }
     void setVolume(float v);
-    // A placeholder choice, see report: the walk-out theme has no walk out yet, so the menu plays it.
+    float volume() const { return m_volume; }
+    // The walk-out theme on the main menu.
     void setMenuMusic(bool on) { m_menuMusic = on; }
 
-    // Once a frame, also in the menus. dt is real time.
+    // What the air here is made of. It comes and goes over `seconds`, and what is no longer named goes. Until the
+    // first call it is the flats at slack water.
+    void setAir(std::vector<Air> air, float seconds = 2.0f) { m_air = std::move(air), m_airTime = seconds; }
+    void setLoops(std::vector<Loop> loops) { m_loops = std::move(loops); } // in the world, while the game runs
+    // The track there should be, "" for none; a new one waits until the old one has gone. Until the first call: the
+    // theme on the menu and nothing else.
+    void setMusic(std::string track, float fadeOut = 1.5f) { m_track = std::move(track), m_musicOut = fadeOut; }
+    void setGreets(bool on) { m_greets = on; } // High Staithe says hello by itself when an area begins
+
+    // Under a roof, asked a few times a second. For the echo of a shot, for one.
+    bool indoors() const { return m_indoors; }
+
+    // Once a frame, also in the menus. dt is real time, there too: the air fades on a page as well.
     void update(Audio& audio, const Sim& sim, Place place, float dt);
     void arrive(Audio& audio);    // an area was (re)started: old machines fall silent
     void stop(Audio& audio);      // leaving the scene
 
-    size_t machines() const { return m_machines.size(); } // with a loop running, for tests
+    // For tests
+    size_t machines() const { return m_machines.size(); } // with a loop running
+    float air(const std::string& name) const;             // its level now
+    VoiceId loop(const std::string& key) const;
+    const std::string& music() const { return m_playing; }
 
 private:
     struct Machine {
-        VoiceId loop = kNoVoice;
+        VoiceId loop = kNoVoice, far = kNoVoice; // up close, and what carries over the flats
         vec3 last{0.0f};
         float speed = 0.0f; // smoothed
-        bool open = false, seen = false, hostile = false;
+        bool open = false, seen = false, hostile = false, reloading = false;
     };
     struct Own { VoiceId loop = kNoVoice; float level = 0.0f; };
+
+    void airSound(Audio& audio, Place place, float dt);
+    void loopsSound(Audio& audio, float dt);
+    void musicSound(Audio& audio, Place place);
+    void roof(const Sim& sim, float dt);
 
     void machinesSound(Audio& audio, const Sim& sim, float dt);
     void shellsFall(Audio& audio, const Sim& sim);
@@ -43,16 +82,26 @@ private:
     void own(Audio& audio, Own& o, const char* name, float target, float rate, float dt);
     void flats(Audio& audio, const Sim& sim, float dt);
     void chatter(const Sim& sim);
-    void quiet(Audio& audio); // every loop but music and ambience
+    void quiet(Audio& audio); // the machines and your body
+    void quietLoops(Audio& audio);
     VoiceId once(Audio& audio, const std::string& name, const vec3& at);
     float random(float lo, float hi) { return std::uniform_real_distribution<float>(lo, hi)(m_rng); }
 
     SoundBank m_bank;
     Radio m_radio;
     float m_volume = 0.8f;
-    bool m_menuMusic = true, m_started = false;
+    bool m_menuMusic = true, m_greets = true, m_started = false;
     Place m_place = Place::Playing;
-    float m_bed = -1.0f, m_theme = -1.0f; // volumes last asked for, so a fade is not started over every frame
+    std::vector<Air> m_air{{"amb_flats_slack", 1.0f}};
+    float m_airTime = 2.0f, m_airShare = 1.0f; // seconds for a whole fade; what a page leaves of it
+    std::map<std::string, Own> m_beds;         // the air that sounds now
+    std::vector<Loop> m_loops;
+    std::map<std::string, Own> m_loopsNow;     // by key
+    std::optional<std::string> m_track;
+    std::string m_playing;                     // the track last asked for
+    float m_musicOut = 1.5f, m_theme = -1.0f;  // its volume last asked for, so a fade is not started over every frame
+    bool m_indoors = false, m_roofWas = false;
+    float m_roofIn = 0.0f;
     std::unordered_map<int, Machine> m_machines; // by robot id
     std::vector<vec3> m_falling;                 // where the shells in the air will land
     Own m_breath, m_heart;

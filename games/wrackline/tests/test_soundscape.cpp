@@ -56,7 +56,7 @@ void fill(const Folder& f) {
         if (!sounds.empty()) sounds += ",\n";
         sounds += "\"" + name + "\": {\"files\": [\"" + name + ".wav\"], \"farthest\": 80, \"loop\": " + (loop ? "true" : "false") + "}";
     };
-    for (const char* n : {"drover_drive", "lark_fly", "picker_run", "bulwark_drive", "breath_tired", "heart_low", "amb_flats_slack", "music_walk_out"}) add(n, 0.5f, true);
+    for (const char* n : {"drover_drive", "lark_fly", "picker_run", "bulwark_drive", "locker_drive", "breath_tired", "heart_low", "amb_flats_slack", "music_walk_out"}) add(n, 0.5f, true);
     for (const char* n : {"drover_louvre_open", "drover_louvre_shut", "bulwark_vent", "shell_fall", "amb_wind_gust", "flats_creak", "flats_bird", "tail_open", "shot"}) add(n, 0.5f, false);
     for (const char* n : {"radio_open", "radio_close", "radio_lost"}) add(n, 0.2f, false);
     for (const char* n : {"radio_out_1", "radio_out_2", "radio_out_3", "radio_drover", "radio_lark", "radio_bulwark", "radio_hurt", "radio_horn_1300"}) add(n, 1.0f, false);
@@ -175,6 +175,61 @@ TEST_CASE("sounds: a recording takes the place of the made-up sound, for its own
     CHECK(audio.activeVoices() == 6);
 }
 
+TEST_CASE("sounds: a sound has other recordings for further off, and they fade over without a dip or a jump") {
+    SoundSpec s;
+    CHECK(s.versions(500.0f).near == 1.0f); // nothing else to hear
+    s.from = 20.0f, s.to = 80.0f;
+    for (const bool middle : {false, true})
+        for (const bool far : {false, true}) {
+            s.middle = middle ? "m" : "", s.far = far ? "f" : "";
+            Versions last = s.versions(0.0f);
+            CHECK(last.near == 1.0f);
+            for (float d = 0.0f; d < 120.0f; d += 0.5f) {
+                const Versions v = s.versions(d);
+                CHECK(v.near * v.near + v.middle * v.middle + v.far * v.far == doctest::Approx(1.0f));
+                CHECK(std::abs(v.near - last.near) + std::abs(v.middle - last.middle) + std::abs(v.far - last.far) < 0.08f);
+                last = v;
+            }
+            CHECK(last.near == doctest::Approx(middle || far ? 0.0f : 1.0f));
+            CHECK(last.far == doctest::Approx(far ? 1.0f : 0.0f));
+        }
+    CHECK(s.versions(50.0f).middle == doctest::Approx(1.0f)); // halfway
+
+    Folder f("versions");
+    for (const char* n : {"a.wav", "b.wav", "c.wav"}) f.wav(n, 0.5f);
+    f.text("sounds.json", R"({"sounds": {
+        "near": {"files": ["a.wav"], "middle": "mid", "far": "far", "reach": [20, 80]}, "mid": {"files": ["b.wav"]}, "far": {"files": ["c.wav"]},
+        "broken": {"files": ["a.wav"], "far": "nowhere", "reach": [20, 80]}},
+        "events": {"RobotMuzzle:0": "near", "Shell": "broken"}})");
+    SoundBank bank;
+    REQUIRE(bank.load(f.path()));
+    Sounds sounds;
+    sounds.use(bank);
+    auto only = [&](float metres, const char* name) {
+        const auto h = sounds.heard(Fx::RobotMuzzle, 0, metres);
+        return h.size() == 1 && h[0].group->variants[0] == bank.first(name);
+    };
+    CHECK(only(5.0f, "near"));
+    CHECK(only(50.0f, "mid"));
+    CHECK(only(120.0f, "far"));
+    CHECK(sounds.heard(Fx::RobotMuzzle, 0, 35.0f).size() == 2);
+    auto carried = [&](float metres) { // what is left of it, before the last fade to silence
+        float power = 0.0f;
+        for (const auto& h : sounds.heard(Fx::RobotMuzzle, 0, metres)) power += std::pow(h.volume * std::min(6.0f * h.carries / metres, 1.0f), 2.0f);
+        return power;
+    };
+    for (float d = 10.0f; d < 190.0f; d += 1.0f) CHECK(carried(d + 1.0f) < carried(d) * 1.03f); // further is never louder
+    const auto broken = sounds.heard(Fx::Shell, 0, 120.0f); // its far recording is missing: the near one stays
+    REQUIRE(broken.size() == 1);
+    CHECK(broken[0].volume == 1.0f);
+
+    Audio audio(AudioConfig{.device = false});
+    FxEvent e{Fx::RobotMuzzle};
+    e.position = vec3(35.0f, 0.0f, 0.0f);
+    sounds.play(audio, e, vec3(0.0f));
+    CHECK(audio.activeVoices() == 2);
+}
+
 TEST_CASE("soundscape: machines are heard while they live, pause with the game and go with the area") {
     Folder f("scape");
     fill(f);
@@ -189,11 +244,11 @@ TEST_CASE("soundscape: machines are heard while they live, pause with the game a
               return !r->dead() && r->kind() != RobotKind::Board && r->kind() != RobotKind::RackPlate && r->kind() != RobotKind::Dummy;
           })));
     CHECK(living > 0);
-    CHECK(g.audio.ambiencePlaying());
+    CHECK(g.scape.air("amb_flats_slack") > 0.0f);
     CHECK_FALSE(g.audio.musicPlaying()); // never in the field
     g.run(0.5f, Soundscape::Place::Paused);
     CHECK(g.scape.machines() == 0);
-    CHECK(g.audio.ambiencePlaying());
+    CHECK(g.scape.air("amb_flats_slack") > 0.0f);
     CHECK_FALSE(g.audio.musicPlaying());
     g.run(0.2f);
     CHECK(g.scape.machines() == living);
@@ -210,6 +265,48 @@ TEST_CASE("soundscape: machines are heard while they live, pause with the game a
     g.scape.stop(g.audio);
     for (int i = 0; i < 60; ++i) mix(g.audio);
     CHECK(g.audio.activeVoices() == 0);
+}
+
+TEST_CASE("soundscape: one air fades into the other, a loop stays with its place, and one track follows another") {
+    Folder f("air");
+    fill(f);
+    Game g;
+    REQUIRE(g.scape.load(f.path()));
+    g.sim.start(Area::Course);
+    g.run(2.5f);
+    CHECK(g.scape.air("amb_flats_slack") == doctest::Approx(1.0f));
+    CHECK_FALSE(g.audio.ambiencePlaying()); // the engine's one channel is free for others
+    g.scape.setAir({{"heart_low", 1.0f}, {"no_such_air", 1.0f}});
+    g.run(1.0f);
+    CHECK(g.scape.air("amb_flats_slack") == doctest::Approx(0.5f).epsilon(0.03));
+    CHECK(g.scape.air("heart_low") == doctest::Approx(0.5f).epsilon(0.03));
+    g.run(1.2f);
+    CHECK(g.scape.air("amb_flats_slack") == 0.0f);
+    CHECK(g.scape.air("no_such_air") == 0.0f);
+
+    const vec3 at = g.sim.motor().feet() + vec3(5, 0, 0);
+    g.scape.setLoops({{"winch", "drover_drive", at}});
+    g.run(0.2f);
+    const VoiceId v = g.scape.loop("winch");
+    CHECK(g.audio.playing(v));
+    g.scape.setLoops({{"winch", "drover_drive", at + vec3(3, 0, 0)}});
+    g.run(0.1f);
+    CHECK(g.scape.loop("winch") == v);
+    CHECK(g.audio.voiceInfo(v).position.x == doctest::Approx(at.x + 3.0f));
+    g.run(0.5f, Soundscape::Place::Paused);
+    CHECK_FALSE(g.audio.playing(v));
+    g.run(0.1f);
+    CHECK(g.audio.playing(g.scape.loop("winch")));
+    g.scape.setLoops({});
+    g.run(0.5f);
+    CHECK(g.scape.loop("winch") == kNoVoice);
+
+    g.scape.setMusic("music_walk_out");
+    g.run(0.1f);
+    CHECK(g.audio.musicPlaying());
+    g.scape.setMusic("");
+    g.run(2.0f);
+    CHECK_FALSE(g.audio.musicPlaying());
 }
 
 TEST_CASE("soundscape: every shell is heard falling once") {
@@ -289,6 +386,25 @@ TEST_CASE("radio: a horn cuts chatter short") {
     CHECK(t.radio.line() == "radio_horn_1300");
     t.run(5.0f);
     CHECK(t.said == std::vector<std::string>{"radio_out_1", "radio_horn_1300"});
+}
+
+TEST_CASE("radio: a line waits for the shooting to stop, but a horn does not and nothing waits for ever") {
+    Talk t;
+    const auto under = [&](float seconds) {
+        for (float s = 0.0f; s < seconds; s += 0.1f) t.radio.shots(), t.run(0.1f);
+    };
+    t.radio.say("radio_out_1");
+    under(3.0f);
+    CHECK_FALSE(t.radio.talking());
+    t.run(Radio::kAfterShots + 0.5f);
+    CHECK(t.radio.line() == "radio_out_1");
+    t.run(5.0f);
+    t.radio.say("radio_out_2");
+    under(Radio::kWaitsLongest + 1.0f);
+    CHECK(t.radio.talking());
+    t.radio.say("radio_horn_1300", true);
+    under(1.0f);
+    CHECK(t.radio.line() == "radio_horn_1300");
 }
 
 TEST_CASE("radio: past Pumphouse Nine the voice breaks up and nothing new is said") {

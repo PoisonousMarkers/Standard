@@ -10,6 +10,14 @@ namespace wl {
 
 namespace {
 constexpr const char* kFile = "storage-test"; // not the file of the real home
+
+void press(SDL_Scancode key, bool down) {
+    SDL_Event e{};
+    e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+    e.key.scancode = key;
+    e.key.down = down;
+    SDL_PushEvent(&e);
+}
 } // namespace
 
 void StorageScene::onEnter() {
@@ -19,6 +27,8 @@ void StorageScene::onEnter() {
     loadTuning(m_tuning);
     useArt(*this);
     applyUiLook(ui(), "fonts");
+    useUiSounds(*this, m_tuning.controls.volume);
+    m_rooms.load();
     UiNode& back = ui().root().add<UiNode>();
     back.layout.absolute = true;
     back.setSize(percent(100), percent(100));
@@ -78,6 +88,7 @@ void StorageScene::onEnter() {
 }
 
 void StorageScene::onExit() {
+    m_rooms.stop(app().audio());
     for (const WatchId id : m_watches) app().assetWatcher().unwatch(id);
 }
 
@@ -124,7 +135,13 @@ void StorageScene::update(float dt) {
         sampleThings();
         save();
     }
+    if (m_loot.storageShot == 4 && m_frame <= 13) { // salvage, where the cores are first
+        if (m_frame == 10) press(SDL_SCANCODE_4, true);
+        if (m_frame == 13) press(SDL_SCANCODE_4, false);
+        ++m_frame;
+    }
     m_screen.update(in, dt);
+    m_rooms.update(app().audio(), "Storage", false, m_tuning.controls.volume, dt);
     m_hadFocus = (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) != 0;
 }
 
@@ -136,7 +153,7 @@ void StorageScene::stage() {
         const auto at = std::find_if(s.begin(), s.end(), [&](const Stack& x) { return x.item == item && !x.empty(); });
         return Slot{Where::Storage, at == s.end() ? -1 : static_cast<int>(at - s.begin())};
     };
-    if (m_loot.storageShot == 1) {
+    if (m_loot.storageShot == 1 || m_loot.storageShot == 4) {
         m_home->freeKit();
         return;
     }
@@ -153,13 +170,6 @@ void StorageScene::stage() {
 
 // Real keys, through the storage, the yard and back, twice: getting out, then going down.
 void StorageScene::selftestStep() {
-    const auto press = [](SDL_Scancode key, bool down) {
-        SDL_Event e{};
-        e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
-        e.key.scancode = key;
-        e.key.down = down;
-        SDL_PushEvent(&e);
-    };
     const int t = m_frame++;
     if (t == 0) // what the scene before this one had no time to let go of
         for (const SDL_Scancode key : {SDL_SCANCODE_RETURN, SDL_SCANCODE_F10}) press(key, false);

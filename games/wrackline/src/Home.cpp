@@ -1,6 +1,8 @@
 #include "Home.h"
-#include "save/SaveSystem.h"
+#include "SaveVersion.h"
 #include <algorithm>
+#include <fstream>
+#include <iterator>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <utility>
@@ -10,6 +12,14 @@ namespace wl {
 namespace {
 constexpr int kHomeVersion = 1, kMostRaids = 1000000000;
 void unmark(Stack& s) { s.own = s.free = 0; }
+
+// Whether nothing can be made of the file. One from a newer version of the game is whole, and not to be replaced.
+bool damaged(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return true;
+    const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    return !Json::parse(text, nullptr, false).is_object();
+}
 } // namespace
 
 Home::Home(const LootData& data) : m_data(data) {
@@ -347,9 +357,9 @@ bool HomeFile::save(std::string* error) {
     Json all = m_unknown;
     for (const Section& s : m_sections) all[s.name] = s.save();
     d.game["sections"] = std::move(all);
-    d.meta.summary = "High Staithe";
+    d.meta.summary = summary;
     d.meta.dataOnly = true;
-    d.meta.gameVersion = m_saves.gameVersion(); // write() leaves that to us
+    d.meta.gameVersion = m_versions ? m_versions->write : m_saves.gameVersion(); // write() leaves that to us
     const SaveResult r = m_saves.write(m_slot, std::move(d));
     if (!r && error) *error = r.error;
     return r.ok();
@@ -387,10 +397,12 @@ bool HomeFile::startNew(std::string* error) {
 
 bool HomeFile::load(std::string* error) {
     if (!m_saves.exists(m_slot) && !m_saves.hasBackup(m_slot)) return startNew(error);
+    std::optional<SaveVersion> ours;
+    if (m_versions) ours.emplace(m_saves, m_versions->newest, m_versions->oldest);
     SaveData d;
     std::string note;
     SaveResult r = m_saves.read(m_slot, d);
-    if (!r && m_saves.hasBackup(m_slot)) {
+    if (!r && m_saves.hasBackup(m_slot) && damaged(m_saves.pathOf(m_slot))) {
         note = r.error;
         if (r = m_saves.restoreBackup(m_slot); r) r = m_saves.read(m_slot, d);
         if (r) note = "The file was damaged, so this is the one saved before it (" + note + ")";

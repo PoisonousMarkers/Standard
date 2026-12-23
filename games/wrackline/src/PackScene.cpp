@@ -5,7 +5,6 @@
 namespace wl {
 
 namespace {
-constexpr float kPadHold = 0.25f; // s: longer than a tap for reloading
 } // namespace
 
 void PackScene::buildPack(Loot& loot) {
@@ -13,6 +12,7 @@ void PackScene::buildPack(Loot& loot) {
     m_screen.build(*this, loot, [this] { closePack(); });
     m_screen.setLeft([this] { return m_hadFocus && (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) == 0; });
     m_lootHud.build(*this);
+    PackCues::prepare(m_soundscape.bank());
 }
 
 // --- Devices --------------------------------------------------------------------------------
@@ -32,19 +32,19 @@ void PackScene::read() {
     }
     if (open) m_sim->setLook(yaw, pitch); // the mouse and the right stick belong to the pack
 
-    // E, or X held on the pad: a tap of X still reloads.
+    // E, or X held on the pad: a tap of X still reloads, except at a case.
     const bool x = in.held(SDL_GAMEPAD_BUTTON_WEST);
     if (m_padWait && !x) {
         if (!in.pressed(SDL_SCANCODE_R)) m_input.reloadPressed = false;
         m_padWait = false;
     }
-    m_padHold = x && !open && !m_padWait ? m_padHold + static_cast<float>(app().timing().frameSeconds) : 0.0f;
-    if (x && m_padHold >= kPadHold && m_loot->target().type != Loot::Target::Type::None) m_padUsed = true;
+    const bool ahead = m_loot->target().type != Loot::Target::Type::None || m_options.gadgets; // or a way out, a crate, a cable
+    if (m_padUse.step(x && !open && !m_padWait, tapOpens(), ahead, static_cast<float>(app().timing().frameSeconds))) m_padUsed = true;
     if (m_padUsed && !x) {
         if (in.released(SDL_GAMEPAD_BUTTON_WEST) && !in.pressed(SDL_SCANCODE_R)) m_input.reloadPressed = false;
         m_padUsed = false;
     }
-    m_useHeld = in.held(SDL_SCANCODE_E) || m_padUsed || m_stagedUse;
+    m_useHeld = in.held(SDL_SCANCODE_E) || m_padUsed || std::exchange(m_stagedUse, false);
     m_use |= (m_useHeld && !m_useWas) || in.pressedSinceLastStep(SDL_SCANCODE_E);
     m_useWas = m_useHeld;
     if (open) m_use = false;
@@ -58,7 +58,15 @@ void PackScene::read() {
     m_packWas = pack;
 }
 
+bool PackScene::tapOpens() const {
+    const Loot::Target t = m_loot->target();
+    if (t.type != Loot::Target::Type::Case) return false;
+    const Loot::Case& c = m_loot->cases()[static_cast<size_t>(t.index)];
+    return c.sealed || m_loot->searching(c);
+}
+
 void PackScene::busyHands() {
+    m_cues.before(*m_loot);
     const bool open = m_screen.visible();
     if (!open && m_loot->opening() < 0) return;
     m_input.aim = m_input.fireHeld = m_input.firePressed = m_input.reloadPressed = m_input.healPressed = false;
@@ -91,29 +99,21 @@ void PackScene::closePack() {
     m_crouchWas = in.held(SDL_SCANCODE_LCTRL) || in.held(SDL_SCANCODE_C) || in.held(SDL_GAMEPAD_BUTTON_EAST);
     m_useWas = true; // let go of it first
     m_padWait = in.held(SDL_GAMEPAD_BUTTON_WEST);
-    m_padHold = 0.0f;
+    m_padUse = {};
     m_sprintOn = m_aimOn = false;
     m_input = {};
     m_fireReady = false;
 }
 
 void PackScene::lootEvents() {
-    // Sounds the game already has, until these have their own.
-    for (const LootEvent& e : m_loot->events) {
-        switch (e.type) {
-        case LootEvent::Type::PickedUp: m_shown.push_back({Fx::PickUp, e.at}); break;
-        case LootEvent::Type::Dropped: m_shown.push_back({.type = Fx::Land, .position = e.at, .strength = 0.2f}); break;
-        case LootEvent::Type::CaseStarted: m_shown.push_back({Fx::ReloadStart, e.at}); break;
-        case LootEvent::Type::CaseOpened: m_shown.push_back({Fx::ReloadDone, e.at}); [[fallthrough]];
-        case LootEvent::Type::CaseLooked: openPack(e.index); break;
-        case LootEvent::Type::CaseStopped:
-        case LootEvent::Type::NoRoom: break;
-        }
-    }
+    m_cues.tell(app().audio(), m_soundscape.bank(), *m_loot, m_soundscape.volume(), m_screen.visible());
+    for (const LootEvent& e : m_loot->events)
+        if (e.type == LootEvent::Type::CaseOpened || e.type == LootEvent::Type::CaseLooked) openPack(e.index);
     m_loot->events.clear();
 }
 
 void PackScene::updatePack(float dt) {
+    m_cues.update(app().audio(), m_soundscape.bank(), *m_loot, camera.position, m_soundscape.volume(), !menuOpen());
     if (m_screen.visible()) m_screen.update(app().input(), {m_sim->motor().carried(), m_sim->motor().loadFactor()}, dt);
     // The pack shows a refusal itself; otherwise it goes where the game's own notices go.
     if (!m_loot->notice.empty() && !m_screen.visible()) m_notice = m_loot->notice;
@@ -136,9 +136,9 @@ void PackScene::lootHud(bool other) {
         s.prompt = std::string(pad ? "Hold X   " : "E   ") + (d ? d->name : stack.item) + (stack.count > 1 ? " x" + std::to_string(stack.count) : "") + kg;
     } else if (t.type == Loot::Target::Type::Case) {
         const Loot::Case& c = m_loot->cases()[static_cast<size_t>(t.index)];
-        if (m_loot->opening() >= 0) s.prompt = "Opening the supply case";
-        else if (c.sealed) s.prompt = std::string(pad ? "Hold X" : "Hold E") + "   Open the supply case";
-        else s.prompt = std::string(pad ? "Hold X   " : "E   ") + c.name;
+        const bool wreck = !c.machine.empty();
+        if (m_loot->opening() >= 0) s.prompt = wreck ? "Getting into the wreck" : "Opening the supply case";
+        else s.prompt = std::string(!pad ? "E" : tapOpens() ? "X" : "Hold X") + "   " + (!c.sealed ? c.name + (c.holds.empty() ? ", empty" : "") : wreck ? "Search the " + c.name : "Open the supply case");
     }
     m_lootHud.update(s);
 }

@@ -66,6 +66,28 @@ void drawPicture(UiDrawList& list, const TextureRef& image, UiRect box, vec4 tin
     list.image(image.get(), box.pos + (box.size - size) * 0.5f, size, {vec3(tint), tint.a * opacity});
 }
 
+bool isCore(const ItemDef* d) { return d && d->kind == ItemKind::Core; }
+
+void drawCore(UiDrawList& list, const TextureRef& image, UiRect box, float opacity) {
+    const float size = std::min(box.size.x, box.size.y);
+    if (size <= 0.0f) return;
+    if (const TextureRef glow = art("glow.png")) {
+        const vec2 light = box.size * 1.25f;
+        list.image(glow.get(), box.center() - light * 0.5f, light, {vec3(kCore), 0.85f * opacity});
+    }
+    if (image) return drawPicture(list, image, box, vec4(1.0f), opacity);
+    // STAND-IN until there is a picture: a lit ball in a ring, held by four pins.
+    const vec4 violet(vec3(kCore), opacity);
+    const auto disc = [&](float across, vec4 fill, float border) {
+        const float d = size * across;
+        list.rect(box.center() - vec2(0.5f * d), vec2(d), fill, 0.5f * d, border, violet);
+    };
+    const float line = std::max(1.0f, size * 0.045f);
+    for (const vec2 way : {vec2(0.7f, 0.7f), vec2(-0.7f, 0.7f), vec2(0.7f, -0.7f), vec2(-0.7f, -0.7f)}) list.line(box.center() + way * size * 0.32f, box.center() + way * size * 0.43f, violet, 2.0f * line);
+    disc(0.66f, {vec3(kInk), 0.8f * opacity}, line);
+    disc(0.30f, violet, 0.0f);
+}
+
 void drawCover(UiDrawList& list, const TextureRef& image, UiRect box, vec2 middle, vec4 tint, float opacity, float radius) {
     if (!image || image->height() == 0 || box.size.x <= 0.0f || box.size.y <= 0.0f) return;
     const float aspect = static_cast<float>(image->width()) / static_cast<float>(image->height()), wide = box.size.x / box.size.y;
@@ -76,7 +98,8 @@ void drawCover(UiDrawList& list, const TextureRef& image, UiRect box, vec2 middl
 
 void Picture::draw(UiContext&, UiDrawList& list, const UiPaint& p) {
     const UiRect rect = behind && parent() ? parent()->screenRect() : p.rect;
-    if (fit == Fit::Whole) drawPicture(list, image, rect, tint, p.opacity);
+    if (core) drawCore(list, image, rect, p.opacity);
+    else if (fit == Fit::Whole) drawPicture(list, image, rect, tint, p.opacity);
     else if (fit == Fit::Cover) drawCover(list, image, rect, middle, tint, p.opacity, radius * p.scale);
     else if (image) list.image(image.get(), rect.pos, rect.size, {vec3(tint), tint.a * p.opacity}, vec2(0.0f), vec2(1.0f), radius * p.scale);
 }
@@ -208,9 +231,10 @@ void ItemPlate::build(UiNode& parent, float pictureSize, float nameSize, float l
     more = &label(words, "", lineSize, kInk);
 }
 void ItemPlate::setPicture(float size) { m_picture->setSize(px(size), px(size)); }
-void ItemPlate::show(const std::string& item, const std::string& nameText, const std::string& lineText, const std::string& moreText) {
-    m_picture->image = pictureOf(item);
-    m_picture->parent()->setVisible(!item.empty());
+void ItemPlate::show(const ItemDef* item, const std::string& nameText, const std::string& lineText, const std::string& moreText) {
+    m_picture->image = item ? pictureOf(item->id) : nullptr;
+    m_picture->core = isCore(item);
+    m_picture->parent()->setVisible(item != nullptr);
     setText(*name, nameText);
     setText(*line, lineText);
     setText(*more, moreText);
@@ -230,6 +254,7 @@ vec4 kindColour(ItemKind k) {
     switch (k) {
     case ItemKind::Scrap: return color::hex(0x9b958b, 1.0f);
     case ItemKind::Part: return color::hex(0x6f8791, 1.0f);
+    case ItemKind::Core: return kCore;
     case ItemKind::Mod: return color::hex(0xdfe4e6, 1.0f);
     case ItemKind::Power: return color::hex(0x6fa9c9, 1.0f);
     case ItemKind::Goods: return color::hex(0xc07a6c, 1.0f);
@@ -266,6 +291,9 @@ std::string whatItDoes(const LootData& data, const Stack& s) {
     if (!d) return {};
     std::string t = d->gain;
     if (!d->cost.empty()) t += ". " + d->cost;
+    if (d->kind == ItemKind::Core)
+        for (const auto& [id, m] : data.machines)
+            if (m.core == d->id) t += (t.empty() ? "" : ". ") + std::string("Only from the wreck of a ") + m.name;
     if (d->kind == ItemKind::Pack) t = std::to_string(d->slots) + " slots, up to " + number("%.0f kg", d->most);
     if (d->kind == ItemKind::Ammo)
         if (const ItemDef* gun = data.find(d->gun)) t = "For the " + gun->name;
@@ -354,19 +382,55 @@ const char* signFor(const std::string& use) { // of takesName()
 }
 } // namespace
 
-constexpr float kSlotFoot = 25.0f; // the lowest line of a slot, its name; the picture ends above it
+constexpr float kSlotFoot = 27.0f; // the lowest line of a slot, its name; the picture ends above it
+
+void OneLine::say(const std::string& all, const std::string& shorter) {
+    if (all != text()) setText(all);
+    m_shown = shorter;
+}
+vec2 OneLine::measureContent(UiContext& ctx, float) {
+    TextFormat f;
+    f.font = ctx.font();
+    f.size = fontSize;
+    f.rich = false;
+    return {0.0f, layoutText("Ag", f, 0.0f).size.y}; // as wide as it may be
+}
+TextLayout OneLine::fitted(UiContext& ctx, float room) const {
+    TextFormat f;
+    f.font = bold ? ctx.boldFont() : ctx.font();
+    f.color = color;
+    f.size = fontSize;
+    f.rich = false;
+    TextLayout laid = layoutText(m_shown, f, 0.0f);
+    if (laid.size.x <= room) return laid;
+    f.size = std::max(least, std::floor(2.0f * fontSize * room / laid.size.x) * 0.5f);
+    laid = layoutText(m_shown, f, 0.0f);
+    for (size_t n = m_shown.size(); laid.size.x > room && n > 1;) {
+        --n;
+        while (n > 1 && (m_shown[n - 1] == ' ' || (static_cast<unsigned char>(m_shown[n]) & 0xC0) == 0x80)) --n; // whole letters
+        laid = layoutText(m_shown.substr(0, n) + "...", f, 0.0f);
+    }
+    return laid;
+}
+void OneLine::draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) {
+    if (m_shown.empty()) return;
+    const vec2 room = p.rect.size / std::max(p.scale, 1e-3f);
+    const TextLayout laid = fitted(ctx, room.x);
+    const float left = align == TextAlign::Center ? 0.5f * (room.x - laid.size.x) : align == TextAlign::Right ? room.x - laid.size.x : 0.0f;
+    list.text(laid, glm::round(p.rect.pos + vec2(left, 0.5f * (room.y - laid.size.y)) * p.scale), p.opacity, static_cast<size_t>(-1), p.scale);
+}
 
 SlotBox::SlotBox(vec2 size) {
     focusRing = false; // its border shows it, in cream
     setSize(px(size.x), px(size.y)).setPadding(UiEdges(6.0f, 4.0f, 4.0f, 8.0f)).setJustify(UiJustify::End);
-    m_name = &label(*this, "", 15.5f, kCream);
-    m_name->setAlign(TextAlign::Center);
+    m_name = &add<OneLine>();
+    m_name->setAlign(TextAlign::Center).setFontSize(17.5f).setColor(kCream).setWidth(percent(100));
     // In the upper corners, over the picture.
     UiNode& corner = add<UiNode>();
     corner.anchorTo(anchor::TopLeft);
     corner.row().setJustify(UiJustify::SpaceBetween).setWidth(percent(100));
-    m_count = &label(corner, "", 17.0f, kCream, true);
-    m_kg = &label(corner, "", 14.0f, kSoft);
+    m_count = &label(corner, "", 19.0f, kCream, true);
+    m_kg = &label(corner, "", 16.0f, kCream);
     for (UiLabel* l : {m_count, m_kg}) l->wrap = false;
 }
 void SlotBox::setHigh(float units) { setHeight(px(units)); }
@@ -380,20 +444,31 @@ void SlotBox::draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) {
     UiButton::draw(ctx, list, p);
     const vec2 inset(6.0f * p.scale, 5.0f * p.scale);
     const UiRect room{p.rect.pos + inset, p.rect.size - vec2(2.0f * inset.x, inset.y + (kSlotFoot + 2.0f) * p.scale)};
-    if (m_picture) {
+    if (m_picture || m_core) {
         // It lies in a light of the colour of its kind.
         const vec2 light(room.size.x * 1.05f, room.size.y * 1.25f);
         if (m_glow) list.image(m_glow.get(), room.center() - light * 0.5f + vec2(0.0f, 0.10f * light.y), light, {vec3(m_colour), 0.42f * m_seen * p.opacity});
-        drawPicture(list, m_picture, room, vec4(1.0f), p.opacity * m_seen);
-        // A longer name goes over the picture's foot: darker there.
-        const float high = 46.0f * p.scale, edge = 3.0f * p.scale;
+        if (m_core) drawCore(list, m_picture, room, p.opacity * m_seen);
+        else drawPicture(list, m_picture, room, vec4(1.0f), p.opacity * m_seen);
+        // The name has a strip of its own, and the numbers above lie on something dark.
+        const float high = (kSlotFoot + 9.0f) * p.scale, edge = 3.0f * p.scale;
         if (m_shade) list.image(m_shade.get(), p.rect.pos + vec2(edge, p.rect.size.y - high - edge), {p.rect.size.x - 2.0f * edge, high}, {vec3(kInk), 0.85f * p.opacity});
+        list.rect(p.rect.pos + vec2(edge), {p.rect.size.x - 2.0f * edge, 23.0f * p.scale}, {vec3(kInk), 0.42f * p.opacity});
+        if (m_tier > 0) {
+            // How good a part is: one to three marks on a small plate.
+            const vec2 pip(5.0f * p.scale, 10.0f * p.scale);
+            const float gap = 3.0f * p.scale, wide = static_cast<float>(m_tier) * (pip.x + gap) + 7.0f * p.scale, tall = 18.0f * p.scale;
+            const vec2 at = glm::round(vec2(p.rect.max().x - wide - 7.0f * p.scale, p.rect.max().y - (kSlotFoot + 3.0f) * p.scale - tall));
+            list.rect(at, {wide, tall}, {vec3(kCeramic), 0.95f * m_seen * p.opacity}, 3.0f * p.scale);
+            for (int i = 0; i < m_tier; ++i) list.rect(at + vec2(5.0f * p.scale + static_cast<float>(i) * (pip.x + gap), 4.0f * p.scale), pip, {vec3(kInk), m_seen * p.opacity}, 1.0f);
+        }
         const float bar = std::max(1.0f, std::round(3.0f * p.scale));
         list.rect({p.rect.pos.x + 8.0f * p.scale, p.rect.max().y - bar - edge}, {p.rect.size.x - 16.0f * p.scale, bar}, {vec3(m_colour), 0.9f * m_seen * p.opacity});
     } else if (m_use) {
         const vec2 less = room.size * 0.16f;
         drawPicture(list, m_use, {room.pos + less, room.size - 2.0f * less}, vec4(vec3(kSoft), 0.22f), p.opacity); // what belongs here
     }
+    if (m_core) drawEdge(list, p.rect, p.scale, {vec3(kCore), 0.95f * m_seen * p.opacity});
     if (style.image) outline(list, p);
 }
 void SlotBox::show(const LootData& data, const Stack& s, int out, const std::string& use) {
@@ -408,8 +483,15 @@ void SlotBox::show(const LootData& data, const Stack& s, int out, const std::str
     if (free && count.empty()) count = "Free";
     // The picture says which gun a part is for; the plate beside has the whole name.
     std::string name = some ? d->name : use;
-    if (some && d->kind == ItemKind::Mod) name = name.substr(0, name.find(','));
-    wl::setText(*m_name, name);
+    std::string shorter = name;
+    m_tier = 0;
+    if (some && d->kind == ItemKind::Mod) {
+        shorter = name = name.substr(0, name.find(','));
+        if (d->tier >= 1 && d->tier <= 3 && name.ends_with(" " + std::to_string(d->tier))) m_tier = d->tier, shorter.resize(name.size() - 2);
+    } else if (some && d->kind == ItemKind::Gun) {
+        shorter = name.substr(0, name.find(' ')); // guns go by their own names
+    }
+    m_name->say(name, shorter);
     wl::setText(*m_count, count);
     wl::setText(*m_kg, !some ? "" : free && s.count > 1 ? "Free" : kilos(kgOf(data, shown)));
     if (const std::string item = some ? s.item : ""; item != m_item) {
@@ -419,6 +501,7 @@ void SlotBox::show(const LootData& data, const Stack& s, int out, const std::str
         m_glow = art("glow.png");
     }
     m_seen = left > 0 ? 1.0f : 0.35f;
+    m_core = some && isCore(d);
     if (some) m_colour = kindColour(d->kind);
     if (!some && use != m_useName) m_useName = use, m_use = sign(signFor(use));
     for (const auto& c : children()) c->opacity = some ? (left > 0 ? 1.0f : 0.35f) : 0.5f;

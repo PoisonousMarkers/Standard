@@ -1,5 +1,6 @@
 #include "GadgetView.h"
 #include "Effects.h" // ringMesh
+#include "Props.h"
 #include <algorithm>
 
 namespace wl {
@@ -117,7 +118,14 @@ struct GadgetView::Impl {
             m.rest.push_back(Transform{at, quat(1, 0, 0, 0), size});
         };
         // Up is away from what it lies on, and it touches that at 0.
-        switch (kind) {
+        constexpr const char* kModels[kGadgetCount] = {"gadget_decoy_bell", "gadget_fog_pot", "gadget_limpet_charge"};
+        const Prop* model = art.props ? art.props->find(kModels[static_cast<size_t>(kind)]) : nullptr;
+        if (model)
+            for (const PropPart& p : model->parts) {
+                if (p.name == "lamp") lamp(p.mesh, vec3(p.rest[3]), vec3(1.0f));
+                else m.parts.push_back(thing(p.mesh, p.material)), m.rest.push_back(Transform{vec3(p.rest[3])});
+            }
+        else switch (kind) {
         case Gadget::DecoyBell:
             part(art.cylinder, {0, 0.025f, 0}, {0.26f, 0.05f, 0.26f}, kDark, 0.3f, 0.6f);
             lamp(art.cylinder, {0, 0.06f, 0}, {0.235f, 0.024f, 0.235f}); // a band all round: seen from everywhere

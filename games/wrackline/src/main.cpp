@@ -1,8 +1,9 @@
-// WRACKLINE (working title): the movement and shooting test, on the Standard engine.
+// WRACKLINE (working title), on the Standard engine: High Staithe, raids, and the test areas.
 //
-//   wrackline                   the menu, then the yard
+//   wrackline                   the main menu: the game (Campaign.h), and the test areas
+//   --game --selftest           plays the whole game with real keys: menu, town, raids, report, stop and go on (LoopTest.h)
 //   --area N                    straight into an area: 0 course, 1 water, 2 firing lane, 3 Drover pen, 4 arena, 5 Bulwark ground, 6 the models side by side, 7 the Locker's lane
-//   --shot N                    a staged moment for screenshots, 1..24 (with --frames / --capture), 0 = the menu
+//   --shot N                    a staged moment for screenshots, 1..25 (with --frames / --capture), 0 = the menu
 //   --pass-02                   the robot models before Stage 03 (assets/models instead of assets/models/stage-03)
 //   --gadgets                   decoy bell, fog pot, limpet charge, things to break, and the rules for what machines hear
 //   --grey-player               boxes instead of the player's model
@@ -14,16 +15,17 @@
 //   --mods ID,ID                start with these gun mods fitted (the ids in gun_mods.json); --bench opens the gun bench at once,
 //                               and --swap ID then puts that one on
 //   --raid                      a raid on the grey ground instead of the yard (RaidScene.h); with --selftest, its own self-test
-//   --raid-shot N               a staged moment of a raid, 1..26; 13..19 are the seven sites from above, 25 and 26 a hall without sky
+//   --raid-shot N               a staged moment of a raid, 1..31; 13..19 are the seven sites from above, 26..29 wrecks, 30 and 31 a hall without sky
 //   --weather N [--sky-at S]    this weather for a picture: 0 overcast, 1 clear haze, 2 drizzle, 3 squall, 4 sea mist, S from 0 to 1: as at that share of a raid
 //   --size W H                  window size
 //   --panel                     start with the slider panel open (F1 opens it too)
+//   --seed N                    of a new game: its stock, contracts and raids
 //   --loot [--seed N]           the yard with supply cases, things to pick up and the pack (LootScene.h)
 //   --loot-shot N               a staged moment of that for screenshots, 1..7
 //   --storage                   what you own at home, what you take along, and the way out to the yard and back (StorageScene.h)
-//   --storage-shot N            a staged moment of that for screenshots, 1..3
+//   --storage-shot N            a staged moment of that for screenshots, 1..4
 //   --home [--seed N]           High Staithe between raids: storage, traders, contracts, workshops, building (HomeScene.h)
-//   --home-shot N               a staged moment of that for screenshots, 1..11
+//   --home-shot N               a staged moment of that for screenshots, 1..13; from 12 on of the real game
 //   --quality Q                 low, medium, high or ultra for this start, whatever is in the settings; for screenshots too
 //   --scale N                   with it: the picture's size, 0.5 to 1
 //   --focus-blur                with it: the focus blur down the sight, which is off otherwise
@@ -38,6 +40,7 @@
 #include "GraphicsBench.h"
 #include "HomeScene.h"
 #include "LockerScene.h"
+#include "LoopTest.h"
 #include "LootScene.h"
 #include "RaidScene.h"
 #include "ReelScene.h"
@@ -92,7 +95,7 @@ int main(int argc, char** argv) {
     wl::LootOptions loot;
     wl::HomeOptions home;
     [[maybe_unused]] bool openPanel = false;
-    bool tide = false, raid = false, storage = false;
+    bool tide = false, raid = false, storage = false, game = false;
     wl::TideOptions tideOptions;
     int fit = 0, locker = 0, steps = 0, raidShot = 0;
     bool outlines = false;
@@ -106,7 +109,7 @@ int main(int argc, char** argv) {
     bool focusBlur = false;
     bool scripted = false; // nobody there to close a message box
     sd::AppConfig cfg;
-    cfg.window.title = "WRACKLINE movement and shooting test";
+    cfg.window.title = "WRACKLINE";
     cfg.window.width = 1600;
     cfg.window.height = 900;
     for (int i = 1; i < argc; ++i) {
@@ -123,10 +126,11 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--hidden") || !std::strcmp(a, "--frames")) scripted = true;
         else if (!std::strcmp(a, "--area") && more) opt.area = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--shot") && more) opt.shot = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--game")) game = true;
         else if (!std::strcmp(a, "--raid")) raid = true;
         else if (!std::strcmp(a, "--raid-shot") && more) raid = true, raidShot = std::max(std::atoi(argv[++i]), 1);
         else if (!std::strcmp(a, "--loot")) loot.on = true;
-        else if (!std::strcmp(a, "--seed") && more) loot.seed = home.seed = std::strtoull(argv[++i], nullptr, 10);
+        else if (!std::strcmp(a, "--seed") && more) loot.seed = home.seed = opt.seed = std::strtoull(argv[++i], nullptr, 10);
         else if (!std::strcmp(a, "--loot-shot") && more) loot.on = true, loot.shot = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--storage")) storage = true;
         else if (!std::strcmp(a, "--storage-shot") && more) storage = true, loot.storageShot = std::atoi(argv[++i]);
@@ -191,6 +195,8 @@ int main(int argc, char** argv) {
         if (!sized) cfg.window.width = 1920, cfg.window.height = 1080;
         scripted = true;
     }
+    const bool loop = game && opt.selftest; // the scenes play as always, and LoopTest is at the keys
+    if (loop) opt.selftest = false, opt.gadgets = true, opt.seed = 1, cfg.maxFrames = 1 << 30;
     // Counted frames last a sixtieth of a second each, however slow they are drawn. The reel and the self-test end by themselves.
     if (!reel.empty() || !effects.empty() || ((loot.on || storage || raid) && opt.selftest)) cfg.maxFrames = 1 << 30;
     // The demo has the gadgets everywhere; --pass-02 stays as it was.
@@ -200,17 +206,16 @@ int main(int argc, char** argv) {
     cfg.assetsFolder = "wrackline_assets"; // bin/ is shared by every app
     cfg.orgName = "Standard";
     cfg.appName = opt.selftest ? "Wrackline-selftest" : "Wrackline";
-    if (raid) {
-        if (opt.selftest) cfg.appName = "Wrackline-raid-selftest";
-    }
+    if (raid && opt.selftest) cfg.appName = "Wrackline-raid-selftest";
+    if (loop) cfg.appName = "Wrackline-game-selftest";
 #if WL_TUNING_PANEL
     // Screenshots and the self-test show the shipped values, not the ones being tried out.
-    opt.panel = (openPanel || (!opt.selftest && opt.shot < 0 && fit == 0 && locker == 0 && reel.empty() && effects.empty() && !tide && raidShot == 0 && !bench)); // the panel only knows the yard
+    opt.panel = (openPanel || (!opt.selftest && !loop && opt.shot < 0 && fit == 0 && locker == 0 && reel.empty() && effects.empty() && !tide && raidShot == 0 && !bench)); // the panel only knows the yard
     cfg.srgbSwapchain = false; // the panel draws straight to it
 #endif
     // session.log says when and why the game closed. Not for scripted runs.
     std::string logPath;
-    if (!opt.selftest && opt.shot < 0 && fit == 0 && locker == 0 && reel.empty() && effects.empty() && raidShot == 0 && !bench)
+    if (!opt.selftest && !loop && opt.shot < 0 && fit == 0 && locker == 0 && reel.empty() && effects.empty() && raidShot == 0 && !bench)
         if (char* pref = SDL_GetPrefPath(cfg.orgName.c_str(), cfg.appName.c_str())) {
             logPath = std::string(pref) + "session.log";
             SDL_free(pref);
@@ -218,6 +223,8 @@ int main(int argc, char** argv) {
     wl::SessionLog log(logPath);
     try {
         sd::Application app(cfg, argc, argv);
+        wl::LoopTest* test = nullptr; // before the first scene, which looks for a saved game
+        if (loop) test = static_cast<wl::LoopTest*>(app.attachLayer(std::make_unique<wl::LoopTest>()));
         tideOptions.selftest = opt.selftest;
         tideOptions.shot = opt.shot;
         if (bench) {
@@ -225,10 +232,10 @@ int main(int argc, char** argv) {
             app.setScene(wl::firstBenchScene(*bench));
         } else if (tide) app.setScene(std::make_unique<wl::TideScene>(tideOptions));
         else if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, steps, opt.pass02, view, opt.mods, opt.swap));
-        else if (!reel.empty()) app.setScene(std::make_unique<wl::ReelScene>(reel, reelHow));
+        else if (!reel.empty()) reelHow.mods = opt.mods, app.setScene(std::make_unique<wl::ReelScene>(reel, reelHow));
         else if (!effects.empty()) app.setScene(std::make_unique<wl::FxScene>(effects, reelHow.only));
         else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
-        else if (raid) app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{opt.selftest, raidShot, opt.panel, opt.weather, opt.skyAt, opt.graphics, opt.screen, opt.graphicsPage}));
+        else if (raid) app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{opt.selftest, raidShot, opt.panel, opt.weather, opt.skyAt, opt.graphics, opt.screen, opt.graphicsPage, nullptr}));
         else if (home.on) app.setScene(std::make_unique<wl::HomeScene>(opt, home));
         else if (storage) app.setScene(std::make_unique<wl::StorageScene>(opt, loot));
         else if (loot.on) app.setScene(std::make_unique<wl::LootScene>(opt, loot));
@@ -237,6 +244,7 @@ int main(int argc, char** argv) {
         if (opt.panel) app.attachLayer(makePanel(app, cfg, openPanel));
 #endif
         const int code = app.run();
+        if (test) return test->finish();
         return code != 0 ? code : wl::g_exitCode;
     } catch (const std::exception& e) {
         SD_ERROR("WRACKLINE stopped: {}", e.what());

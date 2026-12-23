@@ -87,3 +87,35 @@ TEST_CASE("Playing works without a sound device, and distance decides what is wo
     sounds.play(audio, e, vec3(0.0f));
     CHECK(audio.activeVoices() == 3);
 }
+
+TEST_CASE("A splash goes by its size, a hit on a wall not by the gun, and a step by the ground") {
+    Sounds sounds;
+    FxEvent e{.type = Fx::Splash, .value = 1, .strength = 0.3f}; // a fog pot falls into the water
+    CHECK(sounds.heardAs(e) == 0);
+    e.strength = 0.8f;
+    CHECK(sounds.heardAs(e) == 1);
+    e = {.type = Fx::WallHit, .value = kBodkin};
+    CHECK(sounds.heardAs(e) == Sounds::Concrete);
+    e = {.type = Fx::Footstep, .value = Sounds::Silt};
+    CHECK(sounds.heardAs(e) == Sounds::Silt);
+    CHECK(sounds.heardAs({.type = Fx::MuzzleFlash, .value = kScupper}) == kScupper);
+
+    sounds.setSurface([](const FxEvent& at) { return at.position.x > 0.0f ? Sounds::Metal : Sounds::Concrete; });
+    e = {.type = Fx::WallHit, .position = {1, 0, 0}, .value = kBodkin};
+    CHECK(sounds.heardAs(e) == Sounds::Metal);
+    e = {.type = Fx::Footstep, .position = {1, 0, 0}};
+    CHECK(sounds.heardAs(e) == Sounds::Metal);
+    e.value = Sounds::Water; // what the game knows itself comes first
+    CHECK(sounds.heardAs(e) == Sounds::Water);
+}
+
+TEST_CASE("A rail shot is heard going by, but not by whoever it hits or by those far from its line") {
+    const FxEvent rail{.type = Fx::Rail, .position = {0, 1, 0}, .normal = {0, 0, -1}, .strength = 100.0f};
+    vec3 at(0.0f);
+    CHECK(Sounds::railPasses(rail, {3, 1, -50}, &at));
+    CHECK(glm::length(at - vec3(0, 1, -50)) < 0.01f);
+    CHECK_FALSE(Sounds::railPasses(rail, {Sounds::kPastWithin + 1.0f, 1, -50}));
+    CHECK_FALSE(Sounds::railPasses(rail, {0, 1, 2}));     // behind the gun
+    CHECK_FALSE(Sounds::railPasses(rail, {0, 1, -100}));  // at its end
+    CHECK_FALSE(Sounds::railPasses(rail, {1, 1, -3}));    // beside the gun you hear only the gun
+}
