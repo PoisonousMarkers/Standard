@@ -31,7 +31,7 @@ endif()
 sd_add_shaders(standard_shaders
   mesh mesh_skinned prepass shadow overlay fullscreen
   ssao ssao_blur fog fog_blur probe probe_filter sun_shadow sky taa camerafx dof_coc dof_prefilter dof_gather
-  skymap bloom_down bloom_up lum lum_down exposure composite particle decal lines ui
+  skymap skylight bloom_down bloom_up lum lum_down exposure composite particle decal lines ui
   terrain terrain_prepass terrain_probe foliage foliage_prepass
   paintmask paint_tensor paint_guide paint_flat paint_dabs painterly)
 # Liquids (render/FluidRenderer.cpp): water volumes and particle liquids.

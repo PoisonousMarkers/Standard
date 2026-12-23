@@ -1,4 +1,5 @@
 #include "Weather.h"
+#include "RoomDaylight.h"
 #include "Tide.h"
 #include <algorithm>
 #include <cmath>
@@ -14,6 +15,7 @@ constexpr float kSunFirst = 25.0f, kSunLast = 12.0f; // it sinks through a raid
 constexpr float kSunStep = 0.05f;                   // it moves in steps this small, or its shadows would crawl all the time
 constexpr float kDryRate = 0.010f;                  // m/s the wet line sinks where the sea has gone (in a raid of 25 minutes)
 constexpr float kWetLineSoft = 0.45f;               // m
+constexpr int kDaylightRays = 1500;                  // a frame, while a room that has come near is not worked out yet (RoomDaylight.h)
 constexpr float kRoomEdge = 2.5f;                   // m into a room until its mood is all there
 
 constexpr int kMostDrops = 1100, kMostSplashes = 140; // at full detail in the heaviest rain
@@ -34,37 +36,41 @@ Kind kindOf(WeatherKind k) {
     SkyLook& a = w.calm;
     SkyLook& b = w.rough;
     switch (k) {
-    case WeatherKind::ClearHaze: // thin torn cloud, the most sun
-        a.sun = 3.3f, a.sunSize = 1.6f, a.cover = 0.42f, a.heavy = 0.35f, a.cloudShadow = 0.45f, a.haze = 2.8f;
-        a.cloud = {0.70f, 0.71f, 0.715f}, a.fog = {0.63f, 0.64f, 0.645f}, a.fogDensity = 0.0045f, a.shafts = 0.40f;
-        a.wet = 0.32f, a.puddles = 0.24f, a.exposure = 0.20f;
+    case WeatherKind::Overcast: // dark cloud with weight in it, a cream band under its far edge; it closes with the sea
         b = a;
-        b.sun = 2.7f, b.cover = 0.70f, b.heavy = 0.6f, b.cloud = {0.60f, 0.615f, 0.63f}, b.fog = {0.555f, 0.57f, 0.585f}, b.wet = 0.4f, b.wind = {10.0f, 4.0f};
-        b.exposure = -0.10f;
+        b.sun = 0.9f, b.sunSize = 5.0f, b.cover = 0.97f, b.heavy = 1.0f, b.cloud = {0.44f, 0.475f, 0.54f}, b.fog = {0.41f, 0.455f, 0.52f}, b.fogSun = {0.74f, 0.69f, 0.60f};
+        b.opens = 5.5f, b.open = 0.8f, b.fogDensity = 0.0015f, b.fogNarrow = 4.0f, b.cloudShadow = 0.8f;
+        b.wet = 0.6f, b.puddles = 0.45f, b.wind = {11.0f, 4.0f}, b.exposure = -0.15f, b.contrast = 1.16f;
         break;
-    case WeatherKind::Overcast:
+    case WeatherKind::ClearHaze: // thin torn cloud, the most sun, blue between; gold when the sea is back
+        a.sun = 3.3f, a.sunSize = 1.4f, a.sunColor = {1.0f, 0.93f, 0.82f}, a.cover = 0.47f, a.heavy = 0.35f, a.cloudShadow = 0.6f, a.haze = 1.8f;
+        a.cloud = {0.74f, 0.765f, 0.80f}, a.fog = {0.63f, 0.70f, 0.77f}, a.fogSun = {0.93f, 0.87f, 0.75f}, a.fogDensity = 0.0008f, a.shafts = 0.35f;
+        a.opens = 16.0f, a.open = 0.45f, a.horizon = 11.0f, a.wet = 0.32f, a.puddles = 0.24f, a.exposure = 0.05f;
         b = a;
-        b.sun = 1.9f, b.sunSize = 5.0f, b.cover = 0.95f, b.heavy = 0.85f, b.cloud = {0.555f, 0.57f, 0.585f}, b.fog = {0.50f, 0.515f, 0.53f}, b.fogDensity = 0.0055f;
-        b.ambient = {0.33f, 0.37f, 0.42f}, b.wet = 0.6f, b.puddles = 0.45f, b.wind = {11.0f, 4.0f}, b.exposure = -0.15f, b.contrast = 1.16f;
+        b.sun = 2.6f, b.sunColor = {1.0f, 0.84f, 0.64f}, b.cover = 0.62f, b.heavy = 0.6f, b.cloud = {0.62f, 0.625f, 0.66f}, b.fog = {0.55f, 0.59f, 0.65f}, b.fogSun = {0.95f, 0.78f, 0.55f};
+        b.fogDensity = 0.0010f, b.wet = 0.4f, b.wind = {10.0f, 4.0f}, b.exposure = -0.10f;
         break;
-    case WeatherKind::Drizzle:
-        a.sun = 1.8f, a.sunSize = 5.0f, a.cover = 0.92f, a.heavy = 0.7f, a.cloud = {0.60f, 0.62f, 0.635f}, a.fog = {0.555f, 0.57f, 0.58f}, a.fogDensity = 0.0060f, a.fogTop = 0.02f;
-        a.rain = 0.22f, a.wet = 0.62f, a.puddles = 0.45f, a.exposure = 0.15f;
+    case WeatherKind::Drizzle: // low, soft and green-grey, hardly a horizon
+        a.sun = 0.8f, a.sunSize = 6.0f, a.sunColor = {1.0f, 0.98f, 0.94f}, a.cover = 0.94f, a.heavy = 0.6f, a.cloud = {0.555f, 0.585f, 0.605f}, a.fog = {0.52f, 0.555f, 0.575f}, a.fogSun = {0.635f, 0.65f, 0.635f};
+        a.opens = 4.0f, a.open = 0.35f, a.horizon = 7.0f, a.fogDensity = 0.0030f, a.fogTop = 0.012f, a.rain = 0.22f, a.wet = 0.62f, a.puddles = 0.45f, a.exposure = 0.0f, a.saturation = 0.92f;
         b = a;
-        b.sun = 1.2f, b.sunSize = 7.0f, b.cover = 1.0f, b.heavy = 0.9f, b.cloud = {0.49f, 0.505f, 0.515f}, b.fog = {0.455f, 0.47f, 0.48f}, b.fogDensity = 0.0085f;
-        b.rain = 0.65f, b.wet = 0.74f, b.puddles = 0.55f, b.ambient = {0.33f, 0.37f, 0.42f}, b.wind = {12.0f, 4.0f}, b.exposure = -0.25f, b.contrast = 1.18f;
+        b.sun = 0.5f, b.cover = 1.0f, b.heavy = 0.85f, b.cloud = {0.43f, 0.46f, 0.485f}, b.fog = {0.40f, 0.43f, 0.455f}, b.fogSun = {0.49f, 0.505f, 0.50f}, b.fogDensity = 0.0048f;
+        b.rain = 0.65f, b.wet = 0.74f, b.puddles = 0.55f, b.wind = {12.0f, 4.0f}, b.exposure = -0.25f, b.contrast = 1.16f;
         break;
-    case WeatherKind::Squall: // fair until the sea turns, then the worst there is
-        a.sun = 2.9f, a.sunSize = 2.2f, a.cover = 0.62f, a.heavy = 0.6f, a.cloudShadow = 0.5f, a.wet = 0.42f, a.puddles = 0.30f, a.wind = {9.0f, 5.0f};
+    case WeatherKind::Squall: // fair until the sea turns, then the worst there is: near black, with a last cold line of light under it
+        a.sun = 2.6f, a.sunSize = 2.2f, a.cover = 0.60f, a.heavy = 0.9f, a.cloudShadow = 0.7f, a.cloud = {0.61f, 0.64f, 0.70f}, a.opens = 11.0f, a.wet = 0.42f, a.puddles = 0.30f, a.wind = {9.0f, 5.0f};
         b = a;
-        b.sun = 1.0f, b.sunSize = 7.0f, b.cover = 1.0f, b.heavy = 1.0f, b.cloud = {0.425f, 0.44f, 0.455f}, b.fog = {0.40f, 0.415f, 0.425f}, b.fogDensity = 0.0100f, b.fogTop = 0.02f, b.fogWisps = 0.3f;
-        b.rain = 1.0f, b.wet = kMostWet, b.puddles = 0.6f, b.ambient = {0.31f, 0.35f, 0.40f}, b.wind = {18.0f, 9.0f}, b.shafts = 0.1f, b.exposure = -0.50f, b.contrast = 1.20f;
+        b.sun = 0.45f, b.sunSize = 7.0f, b.cover = 1.0f, b.heavy = 1.0f, b.cloud = {0.30f, 0.335f, 0.385f}, b.fog = {0.27f, 0.305f, 0.35f}, b.fogSun = {0.52f, 0.535f, 0.52f}, b.fogNarrow = 5.0f;
+        b.opens = 4.0f, b.open = 0.9f, b.fogDensity = 0.0048f, b.fogTop = 0.01f, b.fogWisps = 0.3f;
+        b.rain = 1.0f, b.wet = kMostWet, b.puddles = 0.6f, b.wind = {18.0f, 9.0f}, b.shafts = 0.1f, b.exposure = -0.50f, b.contrast = 1.20f;
         break;
-    case WeatherKind::SeaMist:
-        a.sun = 2.3f, a.sunSize = 6.0f, a.cover = 0.75f, a.heavy = 0.35f, a.cloudShadow = 0.2f, a.cloud = {0.67f, 0.68f, 0.685f}, a.fog = {0.62f, 0.63f, 0.635f};
-        a.fogDensity = 0.0100f, a.fogFrom = 26.0f, a.fogTop = 0.06f, a.fogWisps = 0.4f, a.shafts = 0.5f, a.wet = 0.5f, a.puddles = 0.32f, a.wind = {3.0f, 1.0f}, a.exposure = 0.15f;
+    case WeatherKind::SeaMist: // the sun a pale coin, things come out of white one by one
+        a.sun = 1.7f, a.sunSize = 6.0f, a.cover = 0.62f, a.heavy = 0.35f, a.cloudShadow = 0.2f, a.cloud = {0.68f, 0.70f, 0.72f}, a.fog = {0.62f, 0.655f, 0.685f}, a.fogSun = {0.83f, 0.81f, 0.76f};
+        a.opens = 10.0f, a.open = 0.5f, a.horizon = 3.2f, a.fogDensity = 0.0115f, a.fogFrom = 24.0f, a.fogTop = 0.045f, a.fogWisps = 0.4f, a.shafts = 0.5f;
+        a.wet = 0.5f, a.puddles = 0.32f, a.wind = {3.0f, 1.0f}, a.exposure = 0.05f, a.saturation = 0.92f;
         b = a;
-        b.sun = 1.6f, b.cloud = {0.57f, 0.585f, 0.60f}, b.fog = {0.53f, 0.545f, 0.56f}, b.fogDensity = 0.0135f, b.fogTop = 0.04f, b.wet = 0.6f, b.puddles = 0.4f, b.exposure = -0.15f, b.contrast = 1.16f;
+        b.sun = 1.1f, b.cloud = {0.55f, 0.575f, 0.60f}, b.fog = {0.50f, 0.535f, 0.565f}, b.fogSun = {0.68f, 0.665f, 0.62f}, b.fogDensity = 0.0155f, b.fogTop = 0.03f;
+        b.wet = 0.6f, b.puddles = 0.4f, b.exposure = -0.15f, b.contrast = 1.14f;
         break;
     }
     return w;
@@ -77,9 +83,9 @@ SkyLook mix(const SkyLook& a, const SkyLook& b, float t) {
     const auto of = [&](auto SkyLook::* f) { r.*f = glm::mix(a.*f, b.*f, t); };
     for (const auto f : {&SkyLook::sunHeight, &SkyLook::sunSide, &SkyLook::sun, &SkyLook::sunSize, &SkyLook::cover, &SkyLook::heavy, &SkyLook::cloudShadow, &SkyLook::bounce,
                          &SkyLook::haze, &SkyLook::fogDensity, &SkyLook::fogFrom, &SkyLook::fogTop, &SkyLook::fogWisps, &SkyLook::shafts, &SkyLook::rain, &SkyLook::wet,
-                         &SkyLook::puddles, &SkyLook::wetLine, &SkyLook::wetLineStrength, &SkyLook::exposure, &SkyLook::contrast, &SkyLook::saturation})
+                         &SkyLook::puddles, &SkyLook::wetLine, &SkyLook::wetLineStrength, &SkyLook::exposure, &SkyLook::contrast, &SkyLook::saturation, &SkyLook::fogNarrow, &SkyLook::opens, &SkyLook::open, &SkyLook::horizon})
         of(f);
-    for (const auto f : {&SkyLook::sunColor, &SkyLook::cloud, &SkyLook::ambient, &SkyLook::fog}) of(f);
+    for (const auto f : {&SkyLook::sunColor, &SkyLook::cloud, &SkyLook::fog, &SkyLook::fogSun}) of(f);
     of(&SkyLook::wind);
     return r;
 }
@@ -176,25 +182,31 @@ void applySky(const SkyLook& s, Environment& e) {
     e.sunColor = s.sunColor;
     e.sunIntensity = s.sun;
     e.sunAngle = s.sunSize;
-    e.ambient = s.ambient;
+    e.ambient = s.cloud * 0.72f; // for what does not see the sky map: particles, the picture of a page
     e.ambientIntensity = 1.0f;
     e.bounceLight = s.bounce;
     e.reflectionIntensity = 1.0f;
     e.skyHaze = s.haze;
     e.skyIntensity = 1.0f;
-    e.groundColor = vec3(0.30f, 0.28f, 0.25f);
+    e.groundColor = vec3(0.34f, 0.31f, 0.28f);
     e.cloudCover = s.cover;
     e.cloudDensity = s.heavy;
     e.cloudColor = s.cloud;
-    e.cloudScale = 620.0f;
-    e.cloudHorizon = 11.0f;
+    e.cloudScale = 1300.0f;
+    e.cloudHorizon = s.horizon;
+    e.cloudBreak = s.opens;
+    e.cloudBreakOpen = s.open;
+    e.skyLight = 1.0f;
+    e.fogOfSky = true;
+    e.fogSunColor = s.fogSun;
+    e.fogSunNarrow = s.fogNarrow;
     e.cloudShadows = s.cloudShadow;
     e.cloudWind = s.wind;
     e.cloudOffset = vec2(0.0f);
     e.fog = true;
     e.fogColor = s.fog;
     e.fogStart = s.fogFrom;
-    e.fogEnd = 420.0f;
+    e.fogEnd = 1800.0f;
     e.fogDensity = s.fogDensity;
     e.fogHeight = 3.0f;
     e.fogHeightFalloff = s.fogTop;
@@ -217,8 +229,8 @@ void applySky(const SkyLook& s, Environment& e) {
     p.tonemapper = Tonemapper::AgX;
     p.exposure = s.exposure;
     p.autoExposure = true;
-    p.minExposure = -1.6f; // the eye adjusts a little: a dark hall stays dark
-    p.maxExposure = 1.4f;
+    p.minExposure = -1.6f; // the eye adjusts a little: rooms.hlsli keeps a dark hall readable, this keeps it dark
+    p.maxExposure = 2.2f;
     p.exposureTarget = 0.14f;
     p.bloomIntensity = 0.07f;
     p.contrast = s.contrast;
@@ -235,10 +247,7 @@ void applySky(const SkyLook& s, Environment& e) {
 float clearness(const Environment& e, float metres) {
     if (!e.fog) return 1.0f;
     const float density = e.fogDensity > 0.0f ? e.fogDensity : 3.912f / std::max(e.fogEnd - e.fogStart, 0.01f);
-    // The shader lets the fog begin softly between half of fogStart and fogStart.
-    float thick = 0.0f;
-    const float step = metres / 64.0f;
-    for (int i = 0; i < 64; ++i) thick += glm::smoothstep(e.fogStart * 0.5f, e.fogStart + 0.5f, (static_cast<float>(i) + 0.5f) * step) * step;
+    const float thick = std::max(metres - e.fogStart * 0.75f, 0.0f);  // as hazeMetres() in shaders/haze.hlsli has it, looking level
     const float wisps = 1.0f + 0.4f * std::max(e.fogNoise, 0.0f); // the thickest of them
     return std::exp(-density * wisps * thick);
 }
@@ -247,6 +256,8 @@ float clearness(const Environment& e, float metres) {
 
 struct Weather::Impl {
     std::vector<SkyRoom> rooms;
+    std::vector<RoomDaylight> daylight; // one for each room
+    vec3 wasAt{1.0e9f};
     float detail = 1.0f;
     bool wetWeather = true;
     int kind = -1;
@@ -372,7 +383,10 @@ void Weather::setDetail(float share, bool rain) {
 }
 
 void Weather::setRooms(std::vector<SkyRoom> rooms) {
-    if (m) m->rooms = std::move(rooms);
+    if (!m) return;
+    m->rooms = std::move(rooms);
+    m->daylight.clear();
+    for (const SkyRoom& r : m->rooms) m->daylight.emplace_back(r.box);
 }
 
 void Weather::hold(int kind, float share) {
@@ -404,11 +418,7 @@ void Weather::update(Scene& scene, const SkyClock& now, float dt) {
         dark = std::max(dark, deep * r.dark);
         thick = std::max(thick, deep * r.fog);
     }
-    s.fog *= 1.0f - 0.45f * dark;
-    s.fogDensity *= 1.0f + 0.8f * thick;
     s.shafts *= 1.0f + 1.5f * thick; // where the light does come in it shows
-    s.fogFrom = glm::mix(s.fogFrom, std::min(s.fogFrom, 14.0f), thick);
-    s.exposure -= 0.35f * dark;
 
     Environment& e = scene.environment;
     applySky(s, e);
@@ -418,21 +428,32 @@ void Weather::update(Scene& scene, const SkyClock& now, float dt) {
         e.cloudWind = vec2(0.0f);
     }
 
-    // The nearest rooms, each surface in them by itself (weather.hlsli): a hall is dark from outside too.
-    e.darkRoomCount = 0;
-    std::array<float, Environment::kMaxDarkRooms> far{};
-    for (const SkyRoom& r : m->rooms) {
-        const float d = glm::length(r.box.closestPoint(eye) - eye);
-        int at = e.darkRoomCount;
-        while (at > 0 && far[static_cast<size_t>(at - 1)] > d) --at;
+    // The nearest rooms, each surface in them by itself (weather.hlsli, rooms.hlsli): a hall is dark from outside too.
+    std::array<std::pair<float, int>, Environment::kMaxDarkRooms> near;
+    int count = 0;
+    for (int n = 0; n < static_cast<int>(m->rooms.size()); ++n) {
+        const float d = glm::length(m->rooms[static_cast<size_t>(n)].box.closestPoint(eye) - eye);
+        int at = count;
+        while (at > 0 && near[static_cast<size_t>(at - 1)].first > d) --at;
         if (at >= Environment::kMaxDarkRooms) continue;
-        e.darkRoomCount = std::min(e.darkRoomCount + 1, Environment::kMaxDarkRooms);
-        for (int i = e.darkRoomCount - 1; i > at; --i) {
-            e.darkRooms[static_cast<size_t>(i)] = e.darkRooms[static_cast<size_t>(i - 1)];
-            far[static_cast<size_t>(i)] = far[static_cast<size_t>(i - 1)];
+        count = std::min(count + 1, Environment::kMaxDarkRooms);
+        for (int i = count - 1; i > at; --i) near[static_cast<size_t>(i)] = near[static_cast<size_t>(i - 1)];
+        near[static_cast<size_t>(at)] = {d, n};
+    }
+    // After a cut everything that can be seen is worked out at once, else a little each frame, the nearest first.
+    const bool cut = glm::length(eye - m->wasAt) > 12.0f;
+    m->wasAt = eye;
+    bool worked = false;
+    e.darkRoomCount = count;
+    for (int i = 0; i < count; ++i) {
+        const auto [d, n] = near[static_cast<size_t>(i)];
+        const SkyRoom& r = m->rooms[static_cast<size_t>(n)];
+        RoomDaylight& day = m->daylight[static_cast<size_t>(n)];
+        if (!day.light && ((cut && d < 60.0f) || !worked)) {
+            day.work(scene.physics(), cut && d < 60.0f ? 0 : kDaylightRays);
+            worked = true;
         }
-        e.darkRooms[static_cast<size_t>(at)] = {r.box, r.dark};
-        far[static_cast<size_t>(at)] = d;
+        e.darkRooms[static_cast<size_t>(i)] = {r.box, day.light, r.dark};
     }
 
     m->time += static_cast<double>(dt);

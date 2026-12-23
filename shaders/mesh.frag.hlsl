@@ -30,7 +30,12 @@ SD_TEXTURE2D(EmissiveMap, 4);
 SD_TEXTURECUBEARRAY(ShadowMaps, 5);
 SD_TEXTURECUBE(EnvProbe, 6);
 SD_TEXTURE2DARRAY(SunShadow, 7);
+SD_TEXTURE2D(SkyMap, 8);
+SD_TEXTURE3D(RoomLight, 9);
+#include "rooms.hlsli"
 #include "sun.hlsli"
+#include "skymap.hlsli"
+#include "haze.hlsli"
 #elif !defined(PREPASS)
 SD_TEXTURE2D(SsaoTex, 5);
 SD_TEXTURECUBEARRAY(ShadowMaps, 6);
@@ -41,7 +46,12 @@ SD_TEXTURE2DARRAY(SunShadow, 10);
 // Baked lighting (render/BakedLighting.h): local reflection probes and light probe volumes.
 SD_TEXTURECUBEARRAY(BakedProbes, 11);
 SD_TEXTURE3D(LightVolume, 12);
+SD_TEXTURE2D(SkyMap, 13);  // the live sky in all directions (skymap.hlsli)
+SD_TEXTURE3D(RoomLight, 14);
+#include "rooms.hlsli"
 #include "sun.hlsli"
+#include "skymap.hlsli"
+#include "haze.hlsli"
 #define MAX_LOCAL_PROBES 8
 #define MAX_LIGHT_VOLUMES 8
 // Probe boxes and volumes are oriented boxes: a centre, half extents along the box's own axes
@@ -241,7 +251,9 @@ Surface readSurface(PSInput input) {
 #else
         float flatness = input.wet.z < 0.0 ? 0.0 : 1.0;  // below 0: the mesh moves, puddles would swim over it
 #endif
-        applyWeather(s.albedo, s.roughness, s.normal, s.occlusion, s.metallic, input.worldPos, geomN, flatness);
+        // Lower parts of a surface are darker: gaps, cracks.
+        float relief = saturate(luminance(texel.rgb) * 1.6);
+        applyWeather(s.albedo, s.roughness, s.normal, s.occlusion, s.metallic, input.worldPos, geomN, flatness, relief);
     }
 #endif
 
@@ -489,55 +501,60 @@ float3 probeColor(int i) {
 #endif
 
 #ifndef PROBE
-// --- Screen-space reflections: march the depth buffer, read last frame's image ---
+// --- Screen-space reflections: walk along the reflected ray over the picture, from pixel to pixel in growing
+// steps, and read last frame's image where the ray goes behind something. What is not found is for the caller
+// to fill with the sky, which is also what most rays outdoors end in: so every end here fades into it. ---
 float3 traceReflection(float3 P, float3 N, float3 V, float roughness, float noise, out float confidence) {
     confidence = 0.0;
     float3 R = reflect(-V, N);
-    float steps = Options.w;
-    float maxDist = 14.0;
-    float3 prevRay = P;
-    float prevDiff = -1.0;
-    float2 hitUv = 0.0;
-    bool hit = false;
+    static const float kReach = 140.0;  // m
+    float4 from = mul(ViewProj, float4(P, 1.0)), way = mul(ViewProj, float4(R, 0.0));
+    float reach = way.w < 0.0 ? min(kReach, (from.w - Jitter.z * 2.0) / -way.w) : kReach;  // as far as the eye, when it comes back
+    if (reach <= 0.05) return 0.0;
+    float4 to = from + way * reach;
+    float2 uv0 = float2(from.x, -from.y) / from.w * 0.5 + 0.5, uv1 = float2(to.x, -to.y) / to.w * 0.5 + 0.5;
+    float k0 = 1.0 / from.w, k1 = 1.0 / to.w;  // 1 / depth is linear over the picture
+    float2 delta = uv1 - uv0;
+    float2 safe = abs(delta) > 1e-7 ? delta : float2(1e-7, 1e-7);
+    float2 leave = ((delta > 0.0 ? float2(1.0, 1.0) : float2(0.0, 0.0)) - uv0) / safe;
+    float last = saturate(min(leave.x, leave.y));
+    float pixels = length(delta * RenderSize.xy) * last;
+    if (pixels < 2.0) return 0.0;
+
     // Seen at a low angle one pixel covers metres of ground: without this it would mirror itself.
-    float bias = 0.0008 * length(CameraPos.xyz - P) / max(dot(N, V), 0.01);
-
+    float bias = 0.02 + 0.0010 * from.w / max(dot(N, V), 0.01);
+    float steps = Options.w;
+    float before = 0.0, zBefore = from.w, hit = -1.0;
     [loop] for (float i = 0.0; i < steps; i += 1.0) {
-        float t = (i + noise) / steps;
-        float dist = maxDist * t * t + 0.02;
-        float3 ray = P + R * dist;
-        float3 proj = projectToUv(ray, ViewProj);
-        if (any(proj.xy < 0.0) || any(proj.xy > 1.0) || proj.z <= 0.0 || proj.z >= 1.0) break;
-        float sceneZ = linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, proj.xy, 0).r);
-        float rayZ = linearDepth(proj.z);
-        float diff = rayZ - sceneZ;
-        float thickness = 0.15 + dist * 0.08;
-        if (diff > bias && diff < thickness + bias) {
-            // Refine between the last two samples.
-            float3 a = prevRay, b = ray;
-            [unroll] for (int k = 0; k < 5; ++k) {
-                float3 m = (a + b) * 0.5;
-                float3 mp = projectToUv(m, ViewProj);
-                float mz = linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, mp.xy, 0).r);
-                if (linearDepth(mp.z) > mz) b = m; else a = m;
+        float x = (i + 0.35 + 0.65 * noise) / steps;
+        float s = last * min(max(x * x * 0.9 + x * 0.1, (i + 1.0) / pixels), 1.0);
+        float z = 1.0 / lerp(k0, k1, s);
+        float sceneZ = linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, uv0 + delta * s, 0).r);
+        float thickness = 0.35 + 0.02 * z;
+        if (max(z, zBefore) > sceneZ + bias && min(z, zBefore) < sceneZ + thickness) {
+            float a = before, b = s;
+            [unroll] for (int k = 0; k < 6; ++k) {
+                float m = (a + b) * 0.5;
+                if (1.0 / lerp(k0, k1, m) > linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, uv0 + delta * m, 0).r) + bias * 0.5) b = m; else a = m;
             }
-            hitUv = projectToUv(b, ViewProj).xy;
-            hit = true;
-            break;
+            // A ray that only passed behind an edge does not end there.
+            float off = 1.0 / lerp(k0, k1, b) - linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, uv0 + delta * b, 0).r);
+            if (off < thickness) { hit = b; break; }
         }
-        prevRay = ray;
-        prevDiff = diff;
+        before = s;
+        zBefore = z;
+        if (s >= last) break;
     }
-    if (!hit) return 0.0;
+    if (hit < 0.0) return 0.0;
 
+    float2 hitUv = uv0 + delta * hit;
     float3 hitWorld = worldFromDepth(hitUv, SceneDepth.SampleLevel(SceneDepthSampler, hitUv, 0).r, InvViewProj);
     float2 prevUv = projectToUv(hitWorld, PrevViewProj).xy;
-    if (any(prevUv < 0.0) || any(prevUv > 1.0)) return 0.0;
-
-    float2 edge = saturate(min(hitUv, 1.0 - hitUv) * 8.0);
+    float2 edge = smoothstep(0.0, 0.12, min(hitUv, 1.0 - hitUv)) * smoothstep(0.0, 0.02, min(prevUv, 1.0 - prevUv));
     confidence = edge.x * edge.y;
-    confidence *= saturate(1.0 - (roughness - 0.25) / 0.35);  // fade out on rough surfaces
-    confidence *= saturate(dot(R, -normalize(CameraPos.xyz - hitWorld)) * 4.0 + 1.0);
+    confidence *= saturate(1.0 - (roughness - 0.25) / 0.35);                   // fade out on rough surfaces
+    confidence *= saturate(1.0 + way.w * 3.0);                                 // what faces away from the eye is not in the picture
+    confidence *= saturate((1.0 - length(hitWorld - P) / kReach) * 4.0);
     float3 c = PrevColor.SampleLevel(PrevColorSampler, prevUv, 0).rgb;
     return min(c, 64.0);  // tame fireflies
 }
@@ -653,6 +670,7 @@ float4 main(PSInput input) : SV_Target0 {
             direct += (diff + spec) * radiance * NoL;
         }
 
+        RoomDay day = roomDay(input.worldPos + normalize(input.normal) * 0.5);
         // Sun: a directional light with a small angular size.
         if (SunDirection.w > 0.5) {
             float3 l = SunDirection.xyz;
@@ -661,6 +679,11 @@ float4 main(PSInput input) : SV_Target0 {
                 float shadow = sampleSunShadow(input.worldPos, normalize(input.normal), noise, 16);
                 if (shadow > 0.0) shadow *= contactShadow(input.worldPos, normalize(input.normal), l, noise);
                 if (shadow > 0.0) shadow *= cloudShadow(input.worldPos);
+                // Its shadows end some way off, and a far wall in a hall would stand in full sun.
+                if (day.inside > 0.0) {
+                    float beyond = saturate(length(CameraPos.xyz - input.worldPos) / max(CascadeSplits[max((int)SunParams.x - 1, 0)], 1.0) * 4.0 - 2.6);
+                    shadow *= 1.0 - day.inside * beyond * (1.0 - saturate(day.amount * 2.0 - 0.5));
+                }
                 debugShadow = min(debugShadow, shadow);
                 if (shadow > 0.0) {
                     float3 h = normalize(l + v);
@@ -691,6 +714,11 @@ float4 main(PSInput input) : SV_Target0 {
             // replaces the constant term (which would wash every reflection out evenly).
             reflection = sampleProbe(input.worldPos, r, s.roughness * Probe.w) * ProbeParams.x;
         }
+        if (SkyLight.x > 0.0) {  // outdoors: the sky as it is now, cool from above, the ground's own colour from below
+            ambient = lerp(ambient, SkyMap.SampleLevel(SkyMapSampler, skyMapUv(n), SkyMapParams.y).rgb, SkyLight.x);
+            bounce *= 1.0 - SkyLight.x;
+            reflection = lerp(reflection, SKY_MAP(r, skyMapLod(a)).rgb * ProbeParams.x, SkyLight.x);
+        }
 #if !defined(PROBE)
         // Baked reflection probe of this mesh: box projected, fading into the camera probe.
         if (localProbe >= 0 && localProbe < (int)LocalInfo.x) {
@@ -712,11 +740,17 @@ float4 main(PSInput input) : SV_Target0 {
             }
         }
 #endif
-        if (RoomParams.x > 0.0) {  // rooms the sky does not reach
+        if (RoomParams.x > 0.0 && SkyLight.x <= 0.0) {  // rooms the sky does not reach
             float dim = 1.0 - roomAt(input.worldPos, normalize(input.normal)).y;
             ambient *= dim;
             bounce *= dim;
             reflection *= dim;
+        } else if (RoomParams.x > 0.0) {
+            if (day.inside > 0.0) {
+                float3 sky = SkyMap.SampleLevel(SkyMapSampler, float2(0.5, 0.5), SkyMapParams.y).rgb;
+                ambient = lerp(ambient, sky * roomOnto(day, n), day.inside);
+                reflection = lerp(reflection, sky * roomSeen(day, r) * ProbeParams.x, day.inside);
+            }
         }
         float3 ambientDiffuse = (ambient + bounce) * diffuseColor * ao;
 
@@ -736,8 +770,14 @@ float4 main(PSInput input) : SV_Target0 {
 
     if (FogParams.z > 0.5 && FogParams.z < 1.5) {
         float dist = length(CameraPos.xyz - input.worldPos);
-        float t = exp(-FogColor.w * max(dist - FogParams.x, 0.0));
-        result = result * t + FogColor.rgb * (1.0 - t);
+        if (SkyLight.y > 0.5) {
+            float3 dir = (input.worldPos - CameraPos.xyz) / max(dist, 1e-4);
+            float left = hazeLeft(CameraPos.xyz, dir, dist);
+            result = result * left + SKY_HAZE(dir) * (1.0 - left);
+        } else {
+            float t = exp(-FogColor.w * max(dist - FogParams.x, 0.0));
+            result = result * t + FogColor.rgb * (1.0 - t);
+        }
     }
 
     if (dbg == 1) result = s.albedo;

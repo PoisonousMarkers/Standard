@@ -117,7 +117,7 @@ SkyClock RaidScene::skyClock() const {
 void RaidScene::opened() {
     m_showInfo = false; // F2 brings the frames a second
     m_benched = true;   // the yard's self-test is not run here
-    camera.farPlane = m_sites ? 1400.0f : 600.0f; // the grey ground is 442 m long, the Flats 900
+    camera.farPlane = m_sites ? 1800.0f : 600.0f; // the grey ground is 442 m long, the Flats 900
     environment.probePosition = vec3(0.0f, 9.0f, -30.0f);
     buildPack(m_game->loot());
     m_props.build(world(), m_art, m_game->map(), m_rules, *m_land);

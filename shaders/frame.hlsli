@@ -47,6 +47,11 @@ cbuffer FrameFS : register(b0, space3) {
     float4 RoomParams;        // x rooms without sky
     float4 RoomMin[MAX_DARK_ROOMS]; // xyz, w how dark
     float4 RoomMax[MAX_DARK_ROOMS];
+    float4 SkyMapParams;      // x side of the sky map in texels (0: no map), y its last mip, zw metres the eye has moved under the clouds since it was drawn
+    float4 SkyLight;          // x share of the ambient light that the sky map gives, y 1 = fog has the colour of the sky behind it,
+                              // z how high over the horizon the cloud ends (tangent), w how open it is there
+    float4 FogSun;            // rgb linear colour of the haze towards the sun, w how narrow (0 = off)
+    float4 RoomGrid[MAX_DARK_ROOMS]; // points of its daylight along x, y, z (rooms.hlsli), w 1 = it has some
     Light Lights[MAX_POINT_LIGHTS];
 };
 

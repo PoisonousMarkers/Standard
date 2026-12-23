@@ -1,8 +1,12 @@
 // Sky: single-scattering atmosphere (Rayleigh + Mie, Nishita-style ray march) lit by the
 // sun, plus clouds and the sun disk. Drawn behind the scene (and into the reflection probe faces).
+// Under clouds it comes out of the sky map, which has done the work already.
 #include "frame.hlsli"
 #include "post.hlsli"
 #include "atmosphere.hlsli"
+#include "haze.hlsli"
+SD_TEXTURE2D(SkyMap, 0);
+#include "skymap.hlsli"
 
 float4 main(PSInput input) : SV_Target0 {
     float3 world = worldFromDepth(input.uv, 1.0, InvViewProj);
@@ -11,7 +15,24 @@ float4 main(PSInput input) : SV_Target0 {
     // The sun's colour already holds its intensity (and pi); the sky is in the same units.
     float3 sunLight = SunColor.rgb * INV_PI;
     float3 viewT;
-    float3 sky = skyWithoutSun(dir, sunDir, sunLight, viewT);
+    float3 sky;
+    if (CloudParams.x > 0.0 && SkyMapParams.x > 1.0) {
+        // The ground goes on to the horizon, wet and flat, and fades into the haze there.
+        float4 seen = SKY_MAP(float3(dir.x, max(dir.y, 0.004), dir.z), 0.0);
+        sky = seen.rgb;
+        viewT = seen.a;
+        if (dir.y < 0.0) {
+            float metres = (max(CameraPos.y, 0.0) + 8.0) / max(-dir.y, 1e-4);
+            float3 mirrored = SKY_MAP(float3(dir.x, -dir.y, dir.z), 3.0).rgb;
+            float3 mud = GroundColor.rgb * CloudColor.rgb * 0.8 + mirrored * (0.04 + 0.6 * pow5(1.0 - saturate(-dir.y)));
+            float left = SkyLight.y > 0.5 ? exp(-FogColor.w * metres) : 0.0;
+            sky = lerp(sky, mud, left * smoothstep(0.0, 0.004, -dir.y));
+            viewT = 0.0;
+        }
+        sky /= max(SkyParams.y, 1e-4);
+    } else {
+        sky = skyWithoutSun(dir, sunDir, sunLight, viewT);
+    }
 
     // The reflection probe under drifting clouds does without the disk: surfaces get the sun as a light, and the
     // whole ground would flicker with every gap that passes in front of it.
