@@ -95,7 +95,8 @@ def land():
     # sand ribs: long crests across the way the water runs, only where the ground is high and free
     sandy = smooth(.5 + .9 * noise(21, 70) + smooth(creek / 50) * .5 - .15)
     phase = (Z + 7 * noise(22, 34) + 2 * noise(23, 13)) * math.tau / 5.2
-    ribs = (np.sin(phase) + .3 * np.sin(2 * phase + 1)) * .075 * (.4 + .6 * smooth(noise(24, 40) + .6)) * sandy * quiet * (1 - c)
+    wave = np.sin(phase) + .3 * np.sin(2 * phase + 1)
+    ribs = wave * .075 * (.4 + .6 * smooth(noise(24, 40) + .6)) * sandy * quiet * (1 - c)
     bars = .28 * smooth(noise(25, 28) * 1.6 - .25) * sandy * quiet * (1 - c)      # low sandbanks
 
     h = h + ribs + bars + .6 * onroad * smooth((away + 6) / 10)
@@ -117,10 +118,12 @@ def land():
     # what the ebb left standing where the sand is nearly level: round pools, long ones between the ribs, and small ones, 5 to 15 cm deep
     lie = np.hypot(*np.gradient(gaussian_filter(h, 4), STEP)); level = smooth(1.2 - lie / .11) * smooth((away - 5) / 6) * (1 - onroad) * (1 - smooth(c * 4))
     wetland = .45 * noise(30, 90) + .25 * smooth(1.4 - creek / 70)      # more of them in some parts of the flats, and near the creeks
-    pool = smooth((noise(28, 13) + wetland - .62) / .30) * level
-    between = smooth(-ribs / .075 * 1.5 - .1) * smooth((noise(31, 26) + wetland - .10) / .45) * level * smooth(sandy * 2)
-    puddle = smooth((noise(32, 5) + .6 * wetland - .78) / .25) * level
-    h = h - .14 * pool - .05 * between - .06 * puddle; pool = np.maximum(pool, np.maximum(.9 * between, .85 * puddle))
+    pool = smooth((noise(28, 13) + wetland - .66) / .30) * level
+    there = smooth((noise(31, 30) + wetland - .15) / .45) * level * smooth(sandy * 2)
+    between = smooth((-.15 - wave) / .45) * there                   # the troughs fill to one level: water lies flat
+    h = h + (np.maximum(ribs, ribs * 0 - .012) - ribs) * there
+    puddle = smooth((noise(32, 6) + .6 * wetland - .95) / .25) * level
+    h = h + (gaussian_filter(h, 5) - .10 - h) * pool - .05 * puddle; pool = np.maximum(pool, np.maximum(between, .85 * puddle))
     for _ in range(8):                                              # soft banks: nothing steeper than about 1 in 2.4
         s = np.hypot(*np.gradient(h, STEP)); w = gaussian_filter(np.maximum(smooth((s - .30) / .14), 0), 1.2); h = h + (gaussian_filter(h, 1.6) - h) * np.clip(w * 1.6, 0, 1) * (away > 0)
     for i, (x, z) in enumerate(SKIPS):                              # level ground to board from
@@ -128,6 +131,7 @@ def land():
     slope = np.hypot(*np.gradient(h, STEP))
 
     deep = np.maximum(smooth((c - .45) / .3), smooth(pool * 1.9 - .35)); deep = np.maximum(deep, .75 * smooth(g1 * 1.6 - .4) + .5 * smooth(g2 * 1.6 - .5))
+    deep = deep * smooth(1.6 - slope / .075)                        # water does not lie on a slope
     silt = np.clip(smooth((c - .05) / .3) + .8 * g1 + .6 * g2 + .7 * scour + smooth(1 - sandy * 1.6) + .5 * smooth(pool * 3), 0, 1)
     tides = (h + .10 * noise(33, 9)) / .62                          # each tide left a band of mud along its line
     silt = np.maximum(silt, .8 * smooth(np.sin(tides * math.tau) * 1.6 - .5) * smooth(noise(34, 60) + .7))
@@ -552,15 +556,38 @@ def bars(m, x, y, z, n, along, out, length=.6, r=.014):
     for i in range(n): p = np.array([x, y, z]) + ax * along[1] * (i + m.rng.uniform(.2, .8)) / n; l = length * m.rng.uniform(.5, 1.2); d = unit(o + m.rng.uniform(-.25, .25, 3)); m.tube([p - d * .05, p + d * l * .55, p + d * l * .9 - (0, l * m.rng.uniform(.05, .4), 0)], r, 3, "steel", True)
 
 
+def cut(faces, n, c):
+    """A convex solid, a list of (points, broken), without what lies beyond the plane n.p = c. The new face counts as broken."""
+    out, rim = [], []
+    for P, b in faces:
+        d = [p @ n - c for p in P]; Q = []
+        for k in range(len(P)):
+            p, q, a, e = P[k], P[(k + 1) % len(P)], d[k], d[(k + 1) % len(P)]
+            if a <= 0: Q.append(p)
+            if (a < 0 < e) or (e < 0 < a): x = p + (q - p) * a / (a - e); Q.append(x); rim.append(x)
+        if len(Q) > 2: out.append((Q, b))
+    if len(rim) > 2:
+        mid = sum(rim) / len(rim); u = unit(np.cross(n, (.31, .9, .2))); v = np.cross(n, u); rim.sort(key=lambda p: math.atan2((p - mid) @ v, (p - mid) @ u)); out.append(([p for k, p in enumerate(rim) if np.linalg.norm(p - rim[k - 1]) > 1e-4], True))
+    return out
+
+
 def lump(m, r, h, seed, flat=.55, sides=8, stretch=1.0, near=False):
-    """A lump of broken concrete or rock round the origin: faces, not a ball. Its top is level enough to stand on."""
-    g = np.random.default_rng(seed); small = r < .95; sides = 6 if small else sides; prof = [(-.25, 1.0), (h * .6, .92), (h, flat)] if small else [(-.35, 1.02), (h * .45, .97), (h * .82, .80), (h, flat)]; ph = g.uniform(0, 6.28, 2); R = []; tip = (.26 if small else .06) * h
-    turn = np.sort(np.arange(sides) + g.uniform(-.28, .28, sides)) * math.tau / sides; k = 1 + .13 * np.sin(2 * turn + ph[0]) + g.uniform(-.13, .05, sides)
-    for y, s in prof: R.append([(r * stretch * s * k[i] * (1 + g.uniform(-.05, .05)) * math.cos(a), y + (g.uniform(-.22, .22) * h * .5 if 0 < y < h else 0) + (tip * math.cos(a - ph[0]) + g.uniform(-.05, .05) * h if y == h else 0), r * s * k[i] * (1 + g.uniform(-.05, .05)) * math.sin(a)) for i, a in enumerate(turn)])
-    for A, B in zip(R, R[1:]):
-        for i in range(sides):
-            j = (i + 1) % sides; o = (A[i][0] + A[j][0], .1, A[i][2] + A[j][2]); m.face([A[i], A[j], B[j]], o, style="block", near=near); m.face([A[i], B[j], B[i]], o, style="block", near=near)
-    for i in range(sides): m.face([(0, h + (.03 if not small else -.02), 0), R[-1][i], R[-1][(i + 1) % sides]], (0, 1, 0), near=near)
+    """A piece of a cast wall or block: two or three level faces it was made with, and where it broke, rough planes with bars."""
+    g = np.random.default_rng(seed); a, b = r * stretch * .97, r * .97; small = r < .95; low = -.4
+    C = [np.array(p, float) for p in ((-a, low, -b), (a, low, -b), (a, h, -b), (-a, h, -b), (-a, low, b), (a, low, b), (a, h, b), (-a, h, b))]; F = [([C[k] for k in f], False) for f in ((0, 1, 2, 3), (4, 5, 6, 7), (0, 3, 7, 4), (1, 2, 6, 5), (3, 2, 6, 7))]
+    t = g.uniform(0, 6.28); corners = g.permutation(4)
+    for k in range(4):                                               # every corner is gone more or less; one of them far in
+        s = math.pi / 4 + corners[k] * math.pi / 2 + g.uniform(-.35, .35); n = unit((math.cos(s) * b, g.uniform(.25, .7) if k < 2 else g.uniform(-.25, .5), math.sin(s) * a)); far = max(p @ n for p in C); F = cut(F, n, far - (abs(a * n[0]) + abs(b * n[2])) * (g.uniform(.34, .48) if k == 0 else g.uniform(.10, .30)))
+    for _ in range(1 if small else 3):                               # and the edge of the top is chipped
+        s = g.uniform(0, 6.28); n = unit((math.cos(s), g.uniform(.9, 1.8), math.sin(s))); far = max(p @ n for P, _ in F for p in P); F = cut(F, n, far - g.uniform(.06, .16) * r)
+    area = lambda P: sum(np.linalg.norm(np.cross(P[k] - P[0], P[k + 1] - P[0])) for k in range(1, len(P) - 1)); biggest = max([area(P) for P, b_ in F if b_ and abs(np.cross(P[1] - P[0], P[2] - P[0])[1]) < .75 * np.linalg.norm(np.cross(P[1] - P[0], P[2] - P[0]))], default=0)
+    for P, broken in F:
+        size = area(P); n = np.cross(P[1] - P[0], P[2] - P[0]); mid = sum(P) / len(P); n = unit(n if n @ (mid - (0, h * .4, 0)) > 0 else -n)
+        if len(P) > 3 and broken and not small:                      # a break is not flat
+            c = mid + n * g.uniform(-.14, .05) * r
+            for k in range(len(P)): p, q = P[k], P[(k + 1) % len(P)]; e = np.cross(p - c, q - c); m.face([c, p, q], e if e @ n > 0 else -e, base=0, style="wall", near=near)
+        else: m.face(P, n, base=0, style="block", near=near)
+        if broken and size == biggest and not small and h > 1.6: bars(m, mid[0], mid[1], mid[2], int(g.integers(2, 4)), (0, r * .7), n + (0, .2, 0), .45, .016)
 
 
 @D.look("lump")
