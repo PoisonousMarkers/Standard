@@ -33,7 +33,8 @@ def _hash(*k):
 
 
 class Mesh:
-    def __init__(s, seed=1):
+    def __init__(s, seed=1, chunk=CHUNK):
+        s.chunk = chunk
         s.parts = defaultdict(lambda: ([], [], [], []))      # (chunk x, chunk z, material, near): positions, normals, uvs, indices
         s.counts = defaultdict(int)
         s.rng = np.random.default_rng(seed)
@@ -55,7 +56,7 @@ class Mesh:
         pos = np.asarray(pos, float) @ R.T + t
         nrm = np.asarray(nrm, float) @ R.T
         c = pos.mean(0)
-        key = (math.floor(c[0] / CHUNK), math.floor(c[2] / CHUNK), mat, near)
+        key = (math.floor(c[0] / s.chunk), math.floor(c[2] / s.chunk), mat, near)
         P, N, U, I = s.parts[key]
         uv = np.array(uv, float)
         uv[:, 1] = 1 - uv[:, 1]

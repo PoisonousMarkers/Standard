@@ -4,6 +4,7 @@ import math
 import numpy as np
 from place import Site
 import dress as D
+from pieces import drifts, links, shelter, stand, wall
 from causeway import W, E, N, S, bend, cast_tower, cowl, flange, hollow, litter, loft, octagon, rail, road, stairs, big_roof
 
 PUMPS = (-7.6, 0.0, 7.6)                                    # z of the three pumps and their pipes
@@ -58,7 +59,11 @@ def layout():
     s.box("roof", "roof", 6.2, 16.7, 4.5, 12.7, 6.6, 7.0)
     s.wall("control_wall", 6.4, 16.7, 4.9, 4.9, 3.1, [(9.6, 1.2, 2.2)], t=.4); s.wall("control_wall", 6.6, 6.6, 5.1, 12.7, 3.1, [(11, 1.2, 2.2)], t=.4)       # the valve room under it
     s.box("valve_bank", "thin", 11, 14.6, 7.9, 8.9, 0, 2.4); s.box("console", "concrete", 9.2, 13.6, 8.4, 9.4, 3.6, 4.8)
-    s.low(-13.8, 3.8, "x"); s.low(.6, -7.4, "x"); s.high(14.2, -3.4, "z") ; s.low(2, 6.4, "x")
+    # what the last crew left: the fourth pump's wheel still hangs on its chain over the hatch, its housing waits by the wall
+    I = dict(drift=0, sink=0); stand(s, "site_pump_impeller", 2.0, 6.0, 12, **I); stand(s, "site_pump_housing", 14.4, -3.2, 90, **I); stand(s, "hall_winch", .8, -7.6, 4, **I); stand(s, "hall_duct_covers", -13.8, 3.8, 8, **I)
+    for q in (("hall_valve_block", 9.4, -11.4, 0), ("hall_oilskins", 9.8, -9.3, 180), ("trace_tool_cart", -1.6, 7.4, 200), ("trace_workbench", 8.4, 3.9, 0), ("prop_barrel_a", 16.0, -5.6, 0)): stand(s, *q, **I)
+    for q in (("trace_ladder", -13.6, 6.9, 78), ("trace_lamp_stand", -4.2, 5.2, 150), ("trace_plate_water", 12.7, -.2, 180), ("trace_meal", 14.6, .5, 70)): stand(s, *q, solid=q[0].endswith("stand"), **I)
+    stand(s, "hall_test_desk", 13.75, 12.2, 0, 3.6, **I); stand(s, "hall_tide_board", 11.4, 12.3, 0, 3.6, **I); stand(s, "trace_waders", -3.4, 2.4, 40, -3.6, solid=False, **I); stand(s, "prop_net_heap", -10.4, -3.4, 0, -3.6, solid=False, **I); stand(s, "prop_barrel_b", 3.2, 4.8, 80, -3.6, drift=0)
 
     # --- The surge tower: a shaft open to the sky ---
     for a in ((17.3, 25.3, -13, -13), (17.3, 25.3, -5, -5)): s.wall("tower_wall", *a, 14.6, [(21.3, 1.2, 2.2)] if a[2] == -13 else (), t=.8)
@@ -76,9 +81,17 @@ def layout():
     tank(s, -38.5, 3.8, 3.4, 7); tank(s, -36, -18, 4.2, 8.5); tank(s, 37.4, -21, 4.2, 8.5); tank(s, 37.6, -10.4, 3.4, 7); tank(s, 37.4, 22, 4.0, 5.5)
     s.box("bund", "concrete", 31.6, 32.2, -26, -5.4, 0, 1.2); s.box("bund", "concrete", 32.2, 38, -5.9, -5.3, 0, 1.2)
     s.box("parapet", "concrete", -9.6, 3.4, 24.3, 24.9, 0, 1.2); s.box("parapet", "concrete", -10, -9.4, 16, 24.9, 0, 1.2); s.box("parapet", "concrete", 9.4, 10, 21.4, 28.6, 0, 1.2)
-    s.canopy(-17, -24, 6, 5); s.canopy(27, 11, 5, 5, "z"); s.canopy(-14, 32, 6, 5); s.canopy(35, 33, 5, 5); s.canopy(9, -31, 5, 5); s.canopy(-1.6, 34.6, 5, 5)
-    s.high(4, -20, "x", 4); s.low(-6, -21.6, "x"); s.high(16, -27, "z", 4); s.low(2.6, -36, "x"); s.high(-6, -33, "x", 4); s.low(-26, -33, "x"); s.high(-41, -30, "z", 4); s.low(26, -31, "x"); s.low(28.5, -18, "z"); s.high(24, -1.4, "x", 4)
-    s.low(21, 4, "z"); s.high(30.4, 1.6, "z", 4); s.low(18, 16.6, "x"); s.high(19, 24, "z", 4); s.low(30, 21, "x"); s.high(16, 34, "x", 4); s.low(25, 33, "z"); s.high(-22, 14.6, "x", 4); s.low(-16, 18, "z"); s.high(-19, 24, "z", 4); s.high(-30, 35, "x", 4); s.low(-39, 28, "z"); s.high(-39, 15, "x", 4); s.low(-41, -5, "z"); s.high(-26.6, -15.4, "z"); s.low(41, 5, "x"); s.high(41, 12, "z", 4)
+    shelter(s, "torn", -17, -24, 6, 5); shelter(s, "vault", 27, 11, 5, 5, "z"); shelter(s, "ribbed", -14, 32, 6, 5); shelter(s, "vault", 35, 33, 5, 5); s.canopy(9, -31, 5, 5); shelter(s, "torn", -1.6, 34.6, 5, 5)
+    # north yard: parts of the pumps, laid out to be mended
+    stand(s, "site_pump_housing", 3.2, -20.2, 8, sink=.1); stand(s, "hall_drain_pump", 5.8, -19.6, 160); stand(s, "site_pump_impeller", -6.6, -21.8, 0, sink=.22); stand(s, "prop_pipe_bend", 2.4, -36, 20); stand(s, "prop_pump", -26, -33, -12); wall(s, "course", -6, -33); wall(s, "broken", 16, -27, "z"); wall(s, "sunk", -41, -30, "z"); wall(s, "broken", -26.6, -15.4, "z", 2)
+    # the road in the east
+    stand(s, "site_causeway_barrier", 25.6, -31.2, -8); stand(s, "prop_junction_box", 29.6, -17.6, 90); wall(s, "rib", 24, -1.4); stand(s, "hall_valve_block", 21, 4.2, 90); wall(s, "sunk", 30.4, 1.6, "z"); stand(s, "prop_slab", 30.6, 21, 6); s.high(19, 24, "z", 4); wall(s, "broken", 16, 34); stand(s, "site_causeway_lorry", 31.6, 27.6, 100, sink=.12); stand(s, "prop_barrel_b", 29.4, 31.6, 30)
+    stand(s, "prop_pipe_straight", 40.4, 5, 4, sink=.12); wall(s, "course", 41, 12, "z")
+    # south and west: pipes that were never laid, and what the water left at the outlet
+    stand(s, "prop_pipe_broken", 18.4, 17.2, 172); stand(s, "prop_pipe_broken", 24.6, 33, 84, sink=.16); wall(s, "rib", -22, 14.6); stand(s, "prop_valve", -16, 18, 30); wall(s, "course", -19, 24, "z"); wall(s, "sunk", -30, 35); stand(s, "prop_sinker_a", -39, 28, 70); wall(s, "broken", -39, 15); stand(s, "prop_pipe_bend", -41, -5, 100); stand(s, "prop_pipe_straight", -28.6, 28.6, -14, sink=.1); stand(s, "prop_pipe_straight", -29.6, 30.6, -9, sink=.42)
+    stand(s, "prop_grille", 11.6, 24.2, 82); stand(s, "prop_skiff", 12.6, 30.4, 100, sink=.12); stand(s, "prop_sluice_plate", -12, 21.6, 96); stand(s, "prop_anchor", 40.6, 27.8, 140); stand(s, "prop_cable_end", -36, -6.4, 160)
+    # who was here since
+    for q in (("trace_tool_cart", -23.4, -14.6, 20), ("trace_lamp_stand", -29.4, -2.4, 40), ("trace_meal", -15.2, 31.4, 15), ("trace_waders", -16.0, 32.8, 200), ("trace_plate_arrow", -20.6, -32.6, 262), ("trace_plate_water", 10.8, 26.8, 90), ("trace_plate_tally", -13.6, -22.0, 180), ("trace_stakes", -24.8, 25.4, 60), ("prop_chain_pile", 6.4, -22.0, 0), ("prop_net_heap", 14.4, 28.4, 30), ("old_shells", 22.2, 9.8, 0), ("trace_cairn", 33.2, -32.6, 0)): stand(s, *q, solid=q[0] in ("trace_tool_cart", "trace_lamp_stand", "trace_cairn"), drift=0)
     open_ = [(43.5, -40), (28.5, -25), (28.5, 14), (24, 24), (27, 40)]
     road(s, open_, seed=8, across=1, w=4.4, keep=.85, clear=[(24, 31, 7, 14)])
 
@@ -247,7 +260,11 @@ def console(m, lo, hi, q):
 
 
 def extras(s, m):
-    H = 10
+    H = 10; drifts(s, m)
+    # the crane beam over the hatch, a trolley on it, the chain down to the wheel of the fourth pump
+    m.box((1.75, 9.0, -4.2), (2.25, 9.5, 9.4), .04, "steel", skip=""); m.box((1.5, 8.55, 5.4), (2.5, 9.15, 6.6), .08, "steel", skip=""); links(m, [(2.0, 8.6, 6.0), (2.02, 5, 6.02), (2.0, 2.3, 6.0)], .34, .035)
+    for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1)): m.tube([(2, 2.35, 6), (2 + sx * .55, 1.18, 6 + sz * .55)], .022, 5, "steel")
+    m.tube(bend([(1.4, .8, -7.6), (2.0, 4, -5), (2.0, 8.9, -3.6)], .5, 4), .03, 6, "cable")
     for x in (-13.6, -1.6, 5.8, 13.4): D.portal(m, "z", x, .9, -12.7, 12.7, H, 1.0, 1.8)
     for z in (-4.4, 4.4): D.portal(m, "x", z, .7, -1.15, 5.35, H, .8, .5)
     for w in s.walls:

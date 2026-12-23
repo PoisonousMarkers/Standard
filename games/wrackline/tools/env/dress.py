@@ -5,7 +5,7 @@ its kind. Everything drawn here stays inside its solid, or sticks out no more th
 """
 import math
 import numpy as np
-from kit import Mesh, unit
+from kit import CHUNK, Mesh, unit
 
 LOOKS = {}
 def look(*names):
@@ -337,7 +337,7 @@ def plain(m, lo, hi, q):
 
 def dress(s, seed=1):
     """The whole of a Site, from its data."""
-    m = Mesh(seed)
+    m = Mesh(seed, getattr(s, "chunk", CHUNK))
     if s.own_ground: ground(m, s)
     for q in s.solids:
         if q["kind"] == "loot" or q.get("draw") is False: continue
