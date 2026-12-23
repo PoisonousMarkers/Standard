@@ -25,6 +25,7 @@ sd_add_selftest(wrackline TARGET wrackline ARGS --selftest --hidden TIMEOUT 600)
 sd_add_selftest(wrackline_raid TARGET wrackline ARGS --raid --selftest --hidden TIMEOUT 600)
 sd_add_selftest(wrackline_loot TARGET wrackline ARGS --loot --selftest --hidden TIMEOUT 600)
 sd_add_selftest(wrackline_storage TARGET wrackline ARGS --storage --selftest --hidden TIMEOUT 600)
+sd_add_selftest(wrackline_game TARGET wrackline ARGS --game --selftest --hidden TIMEOUT 900)
 sd_add_selftest(wrackline_home TARGET wrackline ARGS --home --selftest --hidden TIMEOUT 600)
 
 # Prints kill times for every gun mod and combination: wrackline_mod_table <data folder> [--design-scupper] [--csv]

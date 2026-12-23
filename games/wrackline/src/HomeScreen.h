@@ -14,6 +14,7 @@ public:
         std::function<void()> goOut;   // to the next raid; the screen stays open until close()
         std::function<void()> closed;  // the player left it, and it is shut already
         std::function<void()> changed; // after anything that alters the town, so the scene can save
+        std::string leave = "Close";    // the button for the mouse that does the same as Esc
     };
     // A page that somebody else fills, such as the storage. `parent` is a column as large as the page.
     // Q, W, LT and RT change the page and are not for `update`; it is asked before G and View (the way to

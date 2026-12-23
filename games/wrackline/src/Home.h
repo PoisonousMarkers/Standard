@@ -3,6 +3,7 @@
 // No screen. Traders and workshops reach the storage through count, room, add, take and giveBack.
 #include "Pack.h"
 #include <functional>
+#include <optional>
 
 namespace sd {
 class SaveSystem;
@@ -90,21 +91,29 @@ public:
         // done with `save` and `load`, which leaves out items the data no longer has.
         std::function<std::function<void()>()> hold = {};
     };
-    explicit HomeFile(SaveSystem& saves, std::string slot = "home") : m_saves(saves), m_slot(std::move(slot)) {}
+    // Which versions of the file can be read, and which one is written.
+    struct Versions {
+        int write = 0, oldest = 0, newest = 0;
+    };
+    explicit HomeFile(SaveSystem& saves, std::string slot = "home") : m_saves(saves), m_slot(std::move(slot)) {} // the SaveSystem's
+    HomeFile(SaveSystem& saves, std::string slot, Versions versions) : m_saves(saves), m_slot(std::move(slot)), m_versions(versions) {}
     void add(Section s) { m_sections.push_back(std::move(s)); }
     void add(Home& home); // section "home"
 
     bool exists() const;
     bool save(std::string* error = nullptr);
     // False: it could not be read and everything is as before. When the file is damaged it takes the one saved
-    // before it, and says so in `error` but returns true.
+    // before it, and says so in `error` but returns true. A whole file that is only not for this version of the
+    // game stays where it is.
     bool load(std::string* error = nullptr);
     bool startNew(std::string* error = nullptr); // empties every section; the file stays until you save
+    std::string summary = "High Staithe"; // of the file, for a list of saves
 
 private:
     bool give(const Json& all, std::string* error);
     SaveSystem& m_saves;
     std::string m_slot;
+    std::optional<Versions> m_versions;
     std::vector<Section> m_sections;
     Json m_unknown = Json::object();
     bool m_locked = false; // after a failed load: saving would write over what might still be rescued

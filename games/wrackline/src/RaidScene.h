@@ -2,6 +2,7 @@
 // A raid on the screen: everything of the yard's scene and the pack (PackScene.h) on the raid's ground, with
 // RaidGame running it, its own pages, and the file that a raid is saved in. The rules are in Raid.h, the numbers
 // in RaidRules.h.
+#include "Campaign.h"
 #include "PackScene.h"
 #include "RaidGame.h"
 #include "RaidHud.h"
@@ -13,6 +14,7 @@ struct RaidOptions {
     bool selftest = false;
     int shot = 0; // a staged moment for screenshots, see stage(); nothing is read or saved
     bool panel = false; // of the yard, for the way back there
+    std::shared_ptr<Campaign> game = nullptr; // the real game: straight into the raid it is in or goes out to, and home after it
 };
 
 class RaidScene : public PackScene {
@@ -24,6 +26,14 @@ public:
     void update(float dt) override;
     void render(Renderer& renderer, float alpha) override;
     Tuning* tuning() override { return nullptr; } // the difficulty is on it, so it is not for changing and saving
+
+public:
+    // For the self-test of the whole game (LoopTest.h).
+    RaidGame& game() { return *m_game; }
+    Campaign* campaign() { return m_campaign.get(); }
+    bool playing() const { return m_page == Page::Play; }
+    bool paused() const { return m_page == Page::Pause; }
+    bool reporting() const { return m_page == Page::End; }
 
 private:
     enum class Page { Start, Play, Pause, Ending, End }; // Ending: a moment to see it before the last page
@@ -44,10 +54,14 @@ private:
     void openStart(bool keepFocus = false);
     void openEnd();
     void goPlay();
+    void begin();   // the real game's raid
     void setOut(RaidGame::Kit kit);
+    void started(); // after either
     void goOn();
     void halt(Page page); // nothing moves behind a page
 
+    bool real() const { return m_campaign != nullptr; }
+    void leaveTo(const std::string& notice = {}); // High Staithe
     void save();
     void finish(); // the raid has just ended
     void takeEvents();
@@ -59,6 +73,7 @@ private:
     LootData m_data;
     RaidRules m_rules;
     std::unique_ptr<RaidGame> m_game;
+    std::shared_ptr<Campaign> m_campaign; // only in the real game: it has the file, in place of the two below
     std::unique_ptr<RaidStore> m_store; // none for screenshots
     RaidProfile m_profile;
     RaidProps m_props;
@@ -70,6 +85,7 @@ private:
     std::string m_saveError, m_error; // m_error: said once, on the start page
     float m_sinceSave = 0.0f, m_ending = 0.0f;
     std::optional<RaidResult> m_result;
+    RaidReport m_report; // the real game's
     bool m_freeKit = false, m_oldPackGone = false;
     int m_oldPackRaid = 0;
 

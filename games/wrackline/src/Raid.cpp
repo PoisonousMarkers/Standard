@@ -35,6 +35,12 @@ Raid::Raid(const RaidRules& rules, Difficulty difficulty, const RaidTide& tide, 
     : m_rules(rules), m_t(rules.timesFor(difficulty)), m_difficulty(difficulty), m_tide(tide), m_map(map), m_carried(carried), m_number(number),
       m_pack(std::move(pack)), m_exits(map.exits.size()) {}
 
+bool Raid::sendBoat(const std::string& exit) {
+    for (size_t i = 0; i < m_map.exits.size(); ++i)
+        if (m_map.exits[i].name == exit && m_map.exits[i].kind == ExitKind::Boat) return m_sent = static_cast<int>(i), true;
+    return false;
+}
+
 Phase Raid::phaseAt(double s) const {
     return s < static_cast<double>(m_t.slackFrom)       ? Phase::Ebb
            : s < static_cast<double>(m_t.floodFrom)     ? Phase::Slack
@@ -84,7 +90,7 @@ std::string Raid::status(size_t i) const {
     if (e.state == ExitState::Used) return "Used";
     const Window w = window(i);
     if (w.from >= kNever) return "Closed";
-    if (m_seconds < w.from) return "Opens at " + clockText(std::round(w.from));
+    if (m_seconds < w.from) return (sent(i) ? "Your boat is here at " : "Opens at ") + clockText(std::round(w.from));
     if (m_map.exits[i].kind == ExitKind::Hatch) return m_carried.count(kHatchKey) > 0 ? "Open with your key" : "Needs a hatch key";
     return "Open until " + clockText(std::round(w.to)); // the tide does not keep to whole seconds
 }
@@ -166,6 +172,12 @@ void Raid::stepExit(size_t i, const vec3& feet) {
         return;
     }
     const bool skip = p.kind == ExitKind::Skip;
+    if (sent(i) && e.state == ExitState::Idle && open(i)) {
+        e.state = ExitState::Here;
+        e.comes = m_seconds;
+        e.goes = static_cast<double>(m_t.boatTo);
+        events.push_back({RaidFx::BoatHere, afloat(p.board), 0.0f, "Your boat waits for you: " + p.name});
+    }
     if (e.state == ExitState::Coming) {
         while (skip && e.winch < std::min(m_seconds, e.comes)) {
             events.push_back({RaidFx::Winch, afloat(p.at), m_t.skipNoise, {}});
@@ -239,6 +251,7 @@ Json Raid::save() const {
             {"number", m_number},
             {"length", static_cast<double>(m_t.length)},
             {"exits", std::move(exits)},
+            {"boat", m_sent >= 0 ? m_map.exits[static_cast<size_t>(m_sent)].name : std::string()},
             {"pack", m_pack ? toSave(*m_pack) : Json()}};
 }
 
@@ -266,6 +279,10 @@ bool Raid::load(const Json& j) {
     std::optional<LostPack> lost;
     if (!pack->is_null() && !fromSave(*pack, lost.emplace())) return false;
     if (seconds * k >= static_cast<double>(m_t.length)) return false;
+    std::string boat; // not in the files of before
+    if (j.contains("boat") && !fromSave(j, "boat", boat)) return false;
+    m_sent = -1;
+    if (!boat.empty() && !sendBoat(boat)) return false;
     m_seconds = seconds * k;
     m_number = number;
     m_exits = std::move(next);

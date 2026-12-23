@@ -74,10 +74,17 @@ private:
 // The first screen and the pause screen: the areas, two sliders and the list of controls.
 // Mouse, arrow keys with Enter, and a gamepad all work; Esc or B on the pause screen resumes.
 // `settings` is read again on every show(), so it must outlive the menu.
+struct MenuGame { // what the main menu says about the game you are in
+    bool there = false; // no: there is only a new one
+    std::string where;  // "High Staithe, after 4 raids"
+    std::string error;  // it can't be gone on with, and why
+};
 struct MenuActions {
     std::function<void()> resume, restart, quit, toMenu;
     std::function<void(Area)> go;
-    std::function<void()> raid, home; // on the main menu; without `home` there is no button for High Staithe
+    std::function<MenuGame()> game;           // asked each time the main menu opens
+    std::function<void()> goOn, newGame;      // the real game
+    std::function<void()> raid, home;         // the test pages of the two, among the test areas
     std::function<void(float)> sensitivity, volume;
     std::function<void()> changed; // a setting was moved
     bool panel = false;            // list the key of the slider panel
@@ -89,6 +96,7 @@ public:
     void show(bool visible);
     bool visible() const;
     void update(float dt); // keyboard and pad focus
+    void showError(const std::string& text); // on the main menu, until it opens again
 
 private:
     struct Impl;
