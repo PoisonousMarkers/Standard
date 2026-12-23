@@ -13,8 +13,9 @@
 namespace wl {
 
 struct RaidUse {
-    bool pressed = false, held = false; // the use key
-    bool able = true;                   // no: the pack is open
+    bool pressed = false; // the use key
+    bool able = true;     // no: the pack is open
+    int looking = -1;     // beside this case, which is being searched
 };
 
 // What the workshops of High Staithe change in a raid, besides its rules (Campaign::raidRules). The last two are

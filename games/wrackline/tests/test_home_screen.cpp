@@ -555,6 +555,21 @@ TEST_CASE("home screen: says what an item is still wanted for") {
     CHECK_FALSE(b.reads("Contract \"")); // the carpenter's isn't up
 }
 
+TEST_CASE("home screen: a core says where it comes from and which levels want it, also later ones") {
+    HomeBench b;
+    b.contracts({"stern_ramp"});
+    b.give("drover_core", 1);
+    b.open();
+    b.focus(b.rowOf(1, "Drover core"));
+    CHECK(b.reads("Robot core, 1.8 kg each"));
+    CHECK(b.reads("Only from the wreck of a Drover."));
+    CHECK(b.reads("Contract \"Drive the stern ramp\" needs 1"));
+    CHECK(b.reads("Winch room level 3 needs 1")); // it is not even built yet
+    b.levels(3);
+    b.frame();
+    CHECK_FALSE(b.reads("Winch room level"));
+}
+
 TEST_CASE("home screen: contracts") {
     HomeBench b;
     b.contracts({"infirmary", "school", "carpenter"});

@@ -133,8 +133,10 @@ TEST_CASE("town files: every level, recipe, offer and contract can be reached") 
     std::map<std::string, int> level;
     int morale = 0;
 
-    for (const auto& [machine, parts] : f.items.machines)
-        for (const Salvage& s : parts) have.insert(s.item);
+    for (const auto& [id, machine] : f.items.machines) {
+        have.insert(machine.core);
+        for (const Salvage& s : machine.parts) have.insert(s.item);
+    }
     for (const ItemDef& i : f.items.items)
         for (const auto& [id, site] : f.items.sites) {
             const auto share = site.kinds.find(i.kind);
@@ -195,7 +197,7 @@ TEST_CASE("town files: a drawing always has something to teach, and names what i
     for (const Recipe& r : f.data.recipes) {
         INFO(r.id);
         if (!r.drawing.empty() && f.items.find(r.drawing)->kind != ItemKind::Plan) { // then it is what one kind of machine leaves
-            CHECK(std::count_if(f.items.machines.begin(), f.items.machines.end(), [&](const auto& m) { return std::any_of(m.second.begin(), m.second.end(), [&](const Salvage& s) { return s.item == r.drawing; }); }) == 1);
+            CHECK(std::count_if(f.items.machines.begin(), f.items.machines.end(), [&](const auto& m) { return std::any_of(m.second.parts.begin(), m.second.parts.end(), [&](const Salvage& s) { return s.item == r.drawing; }); }) == 1);
             CHECK_FALSE(f.items.find(r.drawing)->inCases);
         }
         CHECK(std::none_of(r.cost.begin(), r.cost.end(), [&](const Amount& a) { return a.item == r.makes.item; }));
@@ -316,6 +318,8 @@ TEST_CASE("town files: a mistake is refused, names the place, and changes nothin
         {true, R"("Traders Pay": 0.5, "Traders Ask": 1.5)", R"("Traders Pay": 0.9, "Traders Ask": 0.8)", "traders", "pay more than they ask"},
         {true, R"("price": 9)", R"("price": 1)", "smith", "plank"},
         {true, R"("stock": [3, 3], "price": 9)", R"("stock": [3, 3]}, {"item": "relic", "stock": [1, 1])", "smith, relic", "worth"},
+        // A core only comes from a wreck
+        {true, R"({"item": "plank", "stock": [3, 3], "price": 9})", R"({"item": "heart", "stock": [1, 1], "price": 9})", "smith, heart", "no trader sells"},
         // Twice, or without a name
         {true, R"("id": "cook")", R"("id": "smith")", "smith", "twice"},
         {true, R"("id": "cook")", R"("id": "")", "trader", "no id"},

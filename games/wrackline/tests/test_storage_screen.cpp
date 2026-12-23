@@ -240,6 +240,19 @@ TEST_CASE("storage screen: shelves and orders") {
     CHECK(b.changed == 1);
 }
 
+TEST_CASE("storage screen: cores are on the salvage shelf, before power, and say which robot has them") {
+    Bench b;
+    for (const char* item : {"bolts", "power_cell", "gun_coil", "drover_core"}) b.home.add(item, 1);
+    b.open();
+    b.key(SDL_SCANCODE_4);
+    CHECK(b.shown() == 5);
+    CHECK(b.says(kFirst) == "Drover core");
+    CHECK(b.says({Where::Storage, 1}) == "Power cell");
+    b.focus(kFirst);
+    b.frame();
+    CHECK(b.reads("Only from the wreck of a Drover."));
+}
+
 TEST_CASE("storage screen: keyboard, pick and put, and E both ways") {
     Bench b;
     b.home.add("halyard", 1);

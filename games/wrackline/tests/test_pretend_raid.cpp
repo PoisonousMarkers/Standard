@@ -1,6 +1,7 @@
 #include "Home.h"
 #include "PretendRaid.h"
 #include "TownFiles.h"
+#include <cmath>
 
 using namespace wl;
 
@@ -47,4 +48,34 @@ TEST_CASE("pretend raid: rounds are fired, and what is worth nothing stays there
     REQUIRE(home.comeBack(home.raid(), h.things));
     CHECK(home.count("bodkin_round") == 20);
     CHECK(home.pack.kit.count("bodkin") == 1);
+}
+
+TEST_CASE("pretend raid: cores come home about as often as the chances say, and never out of a case") {
+    const TownFiles f = shippedTown();
+    const auto cores = [&](const std::string& item) { return f.items.find(item)->kind == ItemKind::Core ? 1.0 : 0.0; };
+    Home home(f.items);
+    Raider raider;
+    raider.comesHome = 1.0;
+    const auto found = [&](int raids) {
+        std::map<std::string, int> n;
+        for (u64 seed = 1; seed <= static_cast<u64>(raids); ++seed) {
+            home.freeKit();
+            const PretendHaul h = pretendRaid(f.items, home.setOut(), seed, raider, cores);
+            for (const Stack& s : h.found) n[s.item] += s.count;
+            home.comeBack(home.raid(), h.things);
+        }
+        return n;
+    };
+    raider.machines.clear();
+    CHECK(found(60).empty());
+    constexpr int kRaids = 200;
+    for (const auto& [id, machine] : f.items.machines) {
+        INFO(id);
+        raider.machines = {{id, 1.0f}}; // one in each raid, on average
+        const std::map<std::string, int> n = found(kRaids);
+        REQUIRE(n.size() == 1); // its own and no other
+        CHECK(n.begin()->first == machine.core);
+        const double want = kRaids * static_cast<double>(machine.coreChance);
+        CHECK(std::abs(n.begin()->second - want) < 3.0 * std::sqrt(want));
+    }
 }

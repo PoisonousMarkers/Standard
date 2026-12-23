@@ -8,7 +8,9 @@
 
 namespace wl {
 
-enum class ItemKind { Scrap, Part, Mod, Power, Goods, Plan, Page, Gun, Ammo, Aid, Gadget, Tool, Key, Pack, Wear, Count };
+// Core: only out of the wreck of a robot. Neither a case nor a trader ever has one.
+enum class ItemKind { Scrap, Part, Core, Mod, Power, Goods, Plan, Page, Gun, Ammo, Aid, Gadget, Tool, Key, Pack, Wear, Count };
+inline constexpr u32 kCoreGlow = 0xa582ff; // violet, which nothing else in the game is: a core, in a wreck and on every page
 const char* kindName(ItemKind k); // for the screen
 const char* kindKey(ItemKind k);  // as in items.json: "scrap"
 bool kindFrom(const std::string& key, ItemKind& out); // false: there is no such kind
@@ -36,8 +38,10 @@ struct LootRules {
     int packSlots = 20, pouchSlots = 2;
     float packKg = 45.0f, pouchSlotKg = 1.0f;
     bool weightIsLimit = true;     // false: the pack takes more than packKg
-    float openTime = 3.0f, openNoise = 15.0f; // s, m
-    bool keepProgress = false;     // letting go of a case does not start it over
+    float openTime = 1.0f, openNoise = 15.0f; // s, m
+    float itemTime = 0.5f;         // s until the next thing in it turns up
+    bool keepProgress = false;     // leaving a case half open does not start it over
+    float searchNoise = 20.0f;     // m: a wreck being searched
     int casesMin = 3, casesMax = 5; // at each site
     int stacksMin = 2, stacksMax = 4; // in a case, without the mod
     float modChance = 0.33f;
@@ -63,11 +67,21 @@ struct Salvage {
     float chance = 1.0f;
 };
 
+// A robot, as something to search once it is a wreck.
+struct Machine {
+    std::string name;              // "Drover"
+    std::string core;              // the item only this one has
+    float coreChance = 1.0f;       // of finding it whole
+    float openTime = 1.0f;         // s, until you are in it
+    vec3 half{0.5f};               // m: how far the wreck reaches from its middle, and up
+    std::vector<Salvage> parts;    // the ordinary ones
+};
+
 struct LootData {
     std::vector<ItemDef> items;
     LootRules rules;
     std::map<std::string, LootSite> sites;
-    std::map<std::string, std::vector<Salvage>> machines;
+    std::map<std::string, Machine> machines;
 
     const ItemDef* find(const std::string& id) const;
     float kg(const std::string& id) const; // 0 for something unknown
