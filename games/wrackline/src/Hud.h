@@ -15,6 +15,7 @@ struct HudState {
     vec2 blockedAt{0.0f};                // pixels
     // Gun
     int weapon = 0, ammo = 0, magazine = 0;
+    bool bare = false; // you hold none
     int level = 1; // of the gun, shown from II on
     int reserve = -1; // rounds you carry besides; below 0: endless
     float reload = 1.0f, swap = 1.0f;

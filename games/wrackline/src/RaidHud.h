@@ -4,6 +4,7 @@
 #include "PackCarried.h"
 #include "Raid.h"
 #include "Yard.h"
+#include <algorithm>
 
 namespace wl {
 
@@ -32,6 +33,12 @@ struct RaidHudState {
     bool lostPack = false;
     float packDistance = 0.0f, packAngle = 0.0f; // radians clockwise from straight ahead
     bool packOpen = false; // its page covers the ways out
+    // One of the first raids: what to do now, and where
+    std::string goalOf, goal; // its name, and the line; empty: none
+    bool mark = false;
+    vec2 markAt{0.0f};       // of the screen, 0 to 1 from the top left; may lie outside it
+    bool markAhead = true;   // no: it is behind you, and markAt says only on which side
+    float markDistance = 0.0f;
     std::string prompt;
     bool canUse = false; // the use key does what the prompt says
     std::string error;   // shown as long as it is there
@@ -48,6 +55,10 @@ class RaidSays {
 public:
     // A line takes the place of an older one on the same subject. `now`: before those that wait.
     void say(const std::string& line, const std::string& subject = {}, bool now = false);
+    // A line that stays until it is dropped. All others go before it, and then it is back. Can be called every frame.
+    void keep(const std::string& line, const std::string& subject);
+    void drop(const std::string& subject);
+    bool shows(const std::string& subject) const { return !m_lines.empty() && m_lines.front().subject == subject; }
     void update(float dt);
     void clear() { m_lines.clear(); }
     const std::string& line() const; // "" when there is none
@@ -57,7 +68,9 @@ private:
     struct Line {
         std::string text, subject;
         float age = 0.0f;
+        bool kept = false;
     };
+    std::vector<Line>::iterator firstKept() { return std::find_if(m_lines.begin(), m_lines.end(), [](const Line& l) { return l.kept; }); }
     float stays() const;
     std::vector<Line> m_lines; // the first one shows
 };
@@ -66,6 +79,8 @@ class RaidHud {
 public:
     void build(Scene& scene, bool tests = true); // tests: says which keys there are for trying things out
     void say(const std::string& line, const std::string& subject = {}, bool now = false); // for a few seconds, under the clock
+    void keep(const std::string& line, const std::string& subject); // until it is dropped, or the line is ""
+    bool shows(const std::string& subject) const;                   // it is the line on the screen now
     void clear();                         // a new raid: no lines of the old one
     void update(const RaidHudState& s, float dt);
     void setVisible(bool visible);
@@ -103,6 +118,11 @@ struct RaidOutInfo {
     std::vector<std::string> boats;      // where one can wait for you; empty: the Boathouse can't do that yet
     std::string boat;                    // the one chosen
     std::string error;
+    // One of the first raids, which has no difficulty to choose, and whose water nobody has to know.
+    std::string first, about;
+    std::vector<std::string> goals;
+    int number = 0;    // of the four
+    bool lent = false; // you take what the town gives you, and nothing of yours
 };
 struct RaidEndInfo {
     struct Thing { // all of one item
@@ -119,6 +139,8 @@ struct RaidEndInfo {
     std::string pack;                   // where your pack waits for you; empty: it does not
     std::vector<std::string> contracts; // that can be delivered now
     std::vector<std::string> notes;
+    std::string first, reward; // one of the first raids: what came of it, and what you get for that
+    bool goal = false;         // it is met
     std::string error;
 };
 enum class RaidOutFocus { Go, Difficulty, Boat }; // where the page starts
@@ -130,7 +152,7 @@ struct RaidPageActions {
     // The real game: a town to come back to, the main menu in place of the start page, and no keys for trying
     // things out.
     bool real = false;
-    std::function<void()> goOut, toTown;
+    std::function<void()> goOut, toTown, skipFirst;
     std::function<void(const std::string&)> boat;
 };
 

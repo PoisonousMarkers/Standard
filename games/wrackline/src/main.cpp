@@ -16,7 +16,7 @@
 //                               and --swap ID then puts that one on
 //   --raid                      a raid on the grey ground instead of the yard (RaidScene.h); with --selftest, its own self-test
 //   --guns ID,ID:3              for --raid: with these guns at home, the second one at level III (ids in items.json)
-//   --raid-shot N               a staged moment of a raid, 1..29; 13..19 are the seven sites from above, 26..29 wrecks
+//   --raid-shot N               a staged moment of a raid, 1..32; 13..19 are the seven sites from above, 26..29 wrecks, from 30 on the first raids of a game
 //   --size W H                  window size
 //   --panel                     start with the slider panel open (F1 opens it too)
 //   --seed N                    of a new game: its stock, contracts and raids
@@ -25,7 +25,7 @@
 //   --storage                   what you own at home, what you take along, and the way out to the yard and back (StorageScene.h)
 //   --storage-shot N            a staged moment of that for screenshots, 1..4
 //   --home [--seed N]           High Staithe between raids: storage, traders, contracts, workshops, building (HomeScene.h)
-//   --home-shot N               a staged moment of that for screenshots, 1..15; from 12 on of the real game
+//   --home-shot N               a staged moment of that for screenshots, 1..16; from 12 on of the real game
 //   --selftest                  presses real keys on the real scene; exits 0 / 1
 // Plus the engine's own options (--frames, --capture, --hidden, --novsync ...).
 #include "FitScene.h"

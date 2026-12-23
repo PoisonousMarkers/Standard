@@ -17,6 +17,7 @@ constexpr const char* kFile = "home-test"; // not the file of the real game, see
 // A build that had opened a raid before wrote 2 here, else it is 0.
 constexpr HomeFile::Versions kVersions{.write = 0, .oldest = 0, .newest = 2};
 constexpr int kGameShots = 12;             // staged moments from here on are of the real game
+constexpr int kFirstShot = 16;             // the one with the first raids ahead
 constexpr int kKeyEvery = 8;               // frames from one scripted key to the next
 
 void press(Key key, bool down) {
@@ -69,6 +70,7 @@ void HomeScene::onEnter() {
         m_homeOptions.game = std::make_shared<Campaign>(app().saves(), std::move(data));
         m_homeOptions.game->seed = 1;
         m_homeOptions.game->startEmpty();
+        if (m_homeOptions.shot != kFirstShot) m_homeOptions.game->first.skip();
     }
     if (real()) {
         Campaign& g = *m_homeOptions.game;
@@ -129,6 +131,11 @@ void HomeScene::onEnter() {
             m_homeOptions.game->boat = at;
             save();
             openOut(RaidOutFocus::Boat);
+        };
+        a.skipFirst = [this] {
+            m_homeOptions.game->first.skip();
+            save();
+            openOut();
         };
         a.toTown = [this] {
             m_out.close();
@@ -199,6 +206,13 @@ void HomeScene::openOut(RaidOutFocus from) {
     o.chosen = g.profile.difficulty;
     o.take = carried.lines(toJson(pack.all()));
     o.freeKit = m_home->pack.empty();
+    if (const FirstRaid* f = g.first.due()) {
+        o.first = f->name;
+        o.about = f->about;
+        for (const FirstRaid::Goal& goal : f->goals) o.goals.push_back(goal.line);
+        o.lent = f->safe;
+        o.number = g.first.number();
+    }
     o.load = kilos(pack.weight(*m_items)) + " of " + kilos(pack.carries) + " in the pack.";
     if (std::none_of(pack.kit.slots.begin() + Pack::kGuns, pack.kit.slots.begin() + Pack::kTool, [](const Stack& s) { return !s.empty(); })) o.load += " You take no gun.";
     if (g.profile.pack) {
@@ -338,6 +352,7 @@ void HomeScene::stage() {
         openOut();
         break;
     }
+    case kFirstShot: openOut(); break; // before the very first: what it is about, in place of difficulty and forecast
     case 14: m_screen.open("Upgrades"); break; // before the table is there
     case 15: // and with it, three guns raised already
         for (const Amount& a : m_market->gunLevels.table.parts) m_home->add(a.item, a.count);

@@ -70,6 +70,9 @@ private:
     void leaveTo(const std::string& notice = {}); // High Staithe
     void save();
     void finish(); // the raid has just ended
+    const FirstRaid* first() const; // null: a usual raid
+    void hearTown();
+    void stepFirst(float dt);
     void takeEvents();
     float angleTo(const vec3& p) const; // radians clockwise from straight ahead
     void stage();                       // --raid-shot

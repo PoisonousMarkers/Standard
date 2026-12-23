@@ -13,6 +13,7 @@ namespace wl {
 namespace {
 
 constexpr float kSeeTheEnd = 2.0f; // seconds
+constexpr int kFirstShots = 30;    // staged moments from here on are of the first raids of the real game
 
 std::string metres(float v) {
     char b[24];
@@ -34,6 +35,14 @@ RaidScene::RaidScene(RaidOptions o)
 void RaidScene::onEnter() {
     std::string error;
     if (!m_data.load(&error)) throw std::runtime_error("the loot files: " + error);
+    if (m_raidShot >= kFirstShots) { // never saved
+        Campaign::Data data;
+        if (!data.load(&error)) throw std::runtime_error("the game's files: " + error);
+        m_campaign = std::make_shared<Campaign>(app().saves(), std::move(data));
+        m_campaign->seed = 1;
+        m_campaign->startEmpty();
+        if (m_raidShot == kFirstShots + 1) m_campaign->first.load({{"next", "way_back"}, {"told", Json::array()}, {"did", Json::array()}, {"walked", 0.0f}, {"hint", ""}, {"hintTime", 0.0f}});
+    }
     if (real()) m_rules = m_campaign->rules(); // with what the workshops change
     else loadRaidRules(m_rules);
     PackScene::onEnter();
@@ -41,6 +50,7 @@ void RaidScene::onEnter() {
 
 Sim& RaidScene::makeSim(u32) {
     m_game = std::make_unique<RaidGame>(world(), physics(), navigation(), m_tuning, m_rules, m_data, m_art);
+    if (real()) m_campaign->prepare(*m_game); // before anything of the raid is built: one of the first has fewer ways out
     return m_game->sim();
 }
 
@@ -110,6 +120,23 @@ void RaidScene::begin() {
     started();
 }
 
+// Is it one of the first, and what is there to see of it?
+const FirstRaid* RaidScene::first() const { return real() ? m_campaign->first.due() : nullptr; }
+
+// High Staithe is not heard before its radio works, and then at once.
+void RaidScene::hearTown() {
+    if (const FirstRaid* f = first()) m_raidSounds.radio = f->radio;
+}
+
+void RaidScene::stepFirst(float dt) {
+    if (!first()) return;
+    FirstRaids& f = m_campaign->first;
+    const Input& in = app().input();
+    f.step(FirstRaids::look(*m_game, m_showAll || in.held(SDL_SCANCODE_V) || in.held(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)), dt, m_tuning.controls.hints, m_raidHud.shows("hint"));
+    const FirstRaid::Hint* h = f.hint();
+    m_raidHud.keep(h ? keyText(h->text, in.lastDevice() == InputDevice::Gamepad, m_tuning.controls) : std::string(), "hint");
+}
+
 void RaidScene::leaveTo(const std::string& notice) {
     app().setScene(std::make_unique<HomeScene>(Options{.gadgets = true, .panel = m_options.panel}, HomeOptions{.on = true, .game = m_campaign, .notice = notice}));
 }
@@ -137,6 +164,7 @@ void RaidScene::onQuit() {
 
 void RaidScene::save() {
     m_sinceSave = 0.0f;
+    if (m_raidShot > 0) return;
     if (real()) {
         if (m_campaign->out()) m_campaign->keep(*m_game);
         m_saveError.clear();
@@ -218,6 +246,7 @@ void RaidScene::started() {
     m_result.reset();
     m_raidHud.clear();
     clearShow();
+    hearTown();
     m_raidSounds.arrive(app().audio(), m_soundscape, *m_game);
     goPlay();
     save();
@@ -244,6 +273,7 @@ void RaidScene::goOn() {
     if (m_options.selftest) m_resumed = m_game->checkpoint();
     m_result.reset();
     clearShow();
+    hearTown();
     m_raidSounds.arrive(app().audio(), m_soundscape, *m_game);
     goPlay();
     m_sinceSave = 0.0f;
@@ -260,6 +290,7 @@ void RaidScene::finish() {
     if (real()) {
         m_report = m_campaign->finish(*m_game);
         m_freeKit = m_report.freeKit;
+        m_raidSounds.radio = m_raidSounds.radio || !m_report.first || m_report.first->met;
     } else {
         m_freeKit = RaidGame::withFreeKit(m_data, m_profile);
         m_profile.finish(*m_result);
@@ -301,7 +332,9 @@ void RaidScene::openEnd() {
     e.title = r.how == RaidEnd::Left ? "You got out" : r.how == RaidEnd::Down ? "You went down" : "The sea took you";
     e.facts.push_back(r.how == RaidEnd::Left ? std::pair<std::string, std::string>{"Way out", r.exit} : std::pair<std::string, std::string>{"Where", at});
     e.facts.push_back({"Time", clockText(r.seconds) + " of " + clockText(r.lasts)});
-    e.facts.push_back({"Difficulty", m_rules.rules(r.difficulty).name});
+    const std::optional<FirstRaids::Outcome>& first = m_report.first;
+    if (first) e.facts.push_back({"Raid", first->name});
+    else e.facts.push_back({"Difficulty", m_rules.rules(r.difficulty).name});
     if (real()) {
         e.facts.push_back({"Machines", std::to_string(m_report.machines) + " broken"});
         e.facts.push_back({"Cases", std::to_string(m_report.cases) + " opened"});
@@ -320,7 +353,16 @@ void RaidScene::openEnd() {
     }
     if (m_oldPackGone) e.notes.push_back("The pack you lost in raid " + std::to_string(m_oldPackRaid) + " was not fetched. It is gone.");
     for (const std::string& c : m_report.contracts) e.contracts.push_back("You have what a contract asks for: " + c);
-    if (m_freeKit) e.notes.push_back("The free kit goes back. You can have it again for every raid.");
+    if (first) {
+        e.first = first->says;
+        e.goal = first->met;
+        const auto also = [&](const std::string& what) { e.reward += (e.reward.empty() ? "The town gives you " : ", ") + what; };
+        if (first->money > 0) also(std::to_string(first->money) + " " + e.coins);
+        for (const KitItem& k : first->gives)
+            if (const ItemDef* d = m_data.find(k.id)) also(k.count > 1 ? d->name + " x" + std::to_string(k.count) : d->name);
+        if (!e.reward.empty()) e.reward += ".";
+    }
+    if (m_freeKit) e.notes.push_back(first && first->safe ? "What the town lent you goes back." : "The free kit goes back. You can have it again for every raid.");
     e.error = m_saveError;
     m_pages.end(e);
 }
@@ -364,6 +406,7 @@ void RaidScene::fixedUpdate(float dt) {
     lootEvents();
     takeEvents();
     m_props.place(m_game->raid(), skip);
+    stepFirst(dt);
     if (m_game->raid()->ended()) {
         finish();
         return;
@@ -464,6 +507,17 @@ void RaidScene::updateHud(float dt) {
         s.lostPack = true;
         s.packDistance = glm::length(raid.lostPack()->at - feet);
         s.packAngle = angleTo(raid.lostPack()->at);
+    }
+    if (const FirstRaid* f = first()) {
+        s.goalOf = f->name;
+        s.goal = m_campaign->first.goal()->line;
+        if (const std::optional<vec3> at = m_campaign->first.mark(*m_game)) {
+            const float side = angleTo(*at);
+            s.mark = true;
+            s.markAhead = std::abs(side) < math::radians(80.0f);
+            s.markAt = s.markAhead ? toScreen(*at) / vec2(static_cast<float>(app().window().width()), static_cast<float>(app().window().height())) : vec2(side < 0.0f ? 0.0f : 1.0f, 0.5f);
+            s.markDistance = glm::length(*at - feet);
+        }
     }
     s.packOpen = m_screen.visible();
     if (!s.packOpen) s.prompt = m_game->prompt();
@@ -647,6 +701,26 @@ void RaidScene::stage() {
         stand(s.position - yawForward(yaw) * (std::max(half.x, half.z) + 1.4f) - yawRight(yaw) * 0.6f + vec3(0, 0.3f, 0), yaw, -0.3f);
         break;
     }
+    case kFirstShots: { // the first raid, at the case that the goal is about, and a hint
+        begin();
+        const vec3 at = *m_campaign->first.mark(*m_game);
+        stand(on(at.x + 1.6f, at.z + 4.2f), 0.36f, -0.12f);
+        for (int i = 0; i < 1200 && !(m_campaign->first.hint() && m_campaign->first.hint()->id == "case"); ++i) stepFirst(dt);
+        break;
+    }
+    case kFirstShots + 1: // the third, seen from the ledge
+        begin();
+        stand({-42.5f, 6.1f, -39.0f}, up - 0.5f, -0.1f);
+        for (int i = 0; i < 1200 && !(m_campaign->first.hint() && m_campaign->first.hint()->id == "ledge"); ++i) stepFirst(dt);
+        break;
+    case kFirstShots + 2: // home from the first
+        begin();
+        m_game->skipAhead(200.0f);
+        give({{"radio_valve", 1}, {"bolts", 4}});
+        stand(map.exits[0].at, west, 0.0f);
+        run(1.0f);
+        finish();
+        return;
     default: // 12: as much on the screen as there can be
         m_profile.pack = old;
         setOut(RaidGame::Kit::Own);
