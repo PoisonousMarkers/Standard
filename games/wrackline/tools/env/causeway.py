@@ -196,7 +196,7 @@ def layout():
 
     # --- Loot, machines, the way out ---
     s.loot("loot_case", 4.4, -21, yaw=E, label="tools"); s.loot("loot_case", -42.5, -17.6, yaw=S, label="any"); s.loot("loot_case", 32.4, -17.6, yaw=S, label="any"); s.loot("loot_crate", 36, -16.8, yaw=W, label="copper cable")
-    s.loot("loot_cabinet", 9.0, 6.6, yaw=E, label="ammunition"); s.loot("loot_case", 13.2, 6.9, yaw=N, label="any"); s.loot("loot_cabinet", 16, 7.2, yaw=N, tier=2, label="tools"); s.loot("loot_case", 19, -.9, yaw=W, tier=2, label="ledger, tools")
+    s.loot("loot_cabinet", 8.6, 6.4, yaw=E, label="ammunition"); s.loot("loot_case", 13.2, 6.9, yaw=N, label="any"); s.loot("loot_cabinet", 16, 7.2, yaw=N, tier=2, label="tools"); s.loot("loot_case", 19, -.9, yaw=W, tier=2, label="ledger, tools")
     s.loot("loot_case", -32.2, 7.4, 3.6, yaw=E, tier=2, label="medicine"); s.loot("loot_cabinet", -28, 11.3, 3.6, yaw=N, label="medicine")
     s.loot("loot_case", 26.6, -1.8, -2.0, yaw=N, tier=3, label="sump"); s.loot("loot_case", 24.4, -1.8, -2.0, yaw=N, tier=2, label="sump"); s.loot("loot_case", -38.8, -7.6, -1.6, yaw=N, tier=2, label="washed in")
     s.loot("loot_case", -20.4, 17.4, 1.2, yaw=N, label="cargo"); s.loot("loot_case", 31, 9.6, 1.2, yaw=W, label="cargo")
@@ -218,7 +218,7 @@ def layout():
     s.zones = [("Forecourt", -36, 36, -17, -10.5), ("Road", -14, 24, -6, 29), ("West flats", -59, -14, -6, 29), ("East flats", 24, 59, 0, 29), ("Toll house", 8.4, 19.6, -1.6, 7.6)]
     s.upper = [("Refuge", -32.7, -27.3, 5.5, 11.5, 5.1)]
     s.shot("home", (-3.4, 1.8, 27), (.4, 4.6, -20), 60, 18); s.shot("gate", (-6.5, 1.8, -5.4), (1.4, 5.6, -21), 72, 9); s.shot("wall", (-35.4, 1.8, -11.4), (-8, 3.8, -21), 66, 9); s.shot("refuge", (-18, 1.8, 3), (-34, 3.4, 11), 65, 9)
-    s.shot("drain", (31, -.2, -8.6), (18, -.8, -6.6), 70, 9); s.shot("toll", (12.2, 1.7, 7), (6, 1.6, -1.6), 75, 9); s.shot("east", (57, 1.8, 24), (26, 2.6, -8), 62, 9); s.shot("over", (-46, 26, 44), (0, 1, -6), 55, 9)
+    s.shot("drain", (30, -.2, -8.6), (18, -.8, -6.6), 70, 9); s.shot("toll", (12.2, 1.7, 7), (6, 1.6, -1.6), 75, 9); s.shot("east", (57, 1.8, 24), (26, 2.6, -8), 62, 9); s.shot("over", (-46, 26, 44), (0, 1, -6), 55, 9)
     return s
 
 

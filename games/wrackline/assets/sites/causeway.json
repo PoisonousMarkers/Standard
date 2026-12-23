@@ -264,7 +264,7 @@
     {"piece": "loot_case", "at": [-42.5, 0.0, -17.6], "yaw": 180, "tier": 1, "label": "any"},
     {"piece": "loot_case", "at": [32.4, 0.0, -17.6], "yaw": 180, "tier": 1, "label": "any"},
     {"piece": "loot_crate", "at": [36.0, 0.0, -16.8], "yaw": 90, "tier": 1, "label": "copper cable"},
-    {"piece": "loot_cabinet", "at": [9.0, 0.0, 6.6], "yaw": -90, "tier": 1, "label": "ammunition"},
+    {"piece": "loot_cabinet", "at": [8.6, 0.0, 6.4], "yaw": -90, "tier": 1, "label": "ammunition"},
     {"piece": "loot_case", "at": [13.2, 0.0, 6.9], "yaw": 0, "tier": 1, "label": "any"},
     {"piece": "loot_cabinet", "at": [16.0, 0.0, 7.2], "yaw": 0, "tier": 2, "label": "tools"},
     {"piece": "loot_case", "at": [19.0, 0.0, -0.9], "yaw": 90, "tier": 2, "label": "ledger, tools"},
@@ -291,7 +291,7 @@
     {"name": "gate", "eye": [-6.5, 1.8, -5.4], "look": [1.4, 5.6, -21.0], "fov": 72, "minute": 9},
     {"name": "wall", "eye": [-35.4, 1.8, -11.4], "look": [-8.0, 3.8, -21.0], "fov": 66, "minute": 9},
     {"name": "refuge", "eye": [-18.0, 1.8, 3.0], "look": [-34.0, 3.4, 11.0], "fov": 65, "minute": 9},
-    {"name": "drain", "eye": [31.0, -0.2, -8.6], "look": [18.0, -0.8, -6.6], "fov": 70, "minute": 9},
+    {"name": "drain", "eye": [30.0, -0.2, -8.6], "look": [18.0, -0.8, -6.6], "fov": 70, "minute": 9},
     {"name": "toll", "eye": [12.2, 1.7, 7.0], "look": [6.0, 1.6, -1.6], "fov": 75, "minute": 9},
     {"name": "east", "eye": [57.0, 1.8, 24.0], "look": [26.0, 2.6, -8.0], "fov": 62, "minute": 9},
     {"name": "over", "eye": [-46.0, 26.0, 44.0], "look": [0.0, 1.0, -6.0], "fov": 55, "minute": 9}
