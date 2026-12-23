@@ -11,8 +11,9 @@ import dress as D
 from kit import unit
 from pieces import ragged, spin
 
-kit.PLAIN.setdefault("shell", dict(color=(.30, .285, .245), rough=.85))
+kit.PLAIN.setdefault("shell", dict(color=(.17, .16, .135), rough=.95))
 kit.PLAIN.setdefault("iron", dict(color=(.060, .043, .034), rough=.82))        # bars and small iron that has rusted through
+kit.MATERIALS.setdefault("frond", (.5, .8)); kit.METAL.add("frond")      # hanging weed: the glossy picture of `weed` turned white against the sky
 kit.MATERIALS.setdefault("timber", (2, 2))
 YAW = dict(E=-90, W=90, N=0, S=180)
 
@@ -133,19 +134,23 @@ def ring_plate(m, u, y, r=.16):
 
 # --- What the tide left ---------------------------------------------------------------------------------------------------
 def hanging(m, a, b, out, y, long=.45, density=9, near=True):
-    """Wrack that hangs over an edge or down a riser from a to b (x, z), its ends ragged. `out`: away from the wall (x, z)."""
-    a, b, o = np.asarray(a, float), np.asarray(b, float), unit((*out, 0))[:2]; L = np.linalg.norm(b - a); t = (b - a) / max(L, 1e-6); n = int(L * density); r = m.rng
+    """Bladderwrack that hangs over an edge or down a riser from a to b (x, z): tufts of narrow fronds, in patches, their ends
+    ragged. `out`: away from the wall (x, z). density: fronds in a metre, about a third of what a full patch has."""
+    a, b, o = np.asarray(a, float), np.asarray(b, float), unit((*out, 0))[:2]; L = np.linalg.norm(b - a); t = (b - a) / max(L, 1e-6); r = m.rng; n = int(L * density / 3.4)
     if n < 1: return
     ph = r.uniform(0, 6, 3); pos, nrm, uv, idx = [], [], [], []; flip = (t[0] * o[1] - t[1] * o[0]) > 0
     for i in range(n):
-        s = (i + r.uniform(0, 1)) * L / n; thick = .55 + .3 * math.sin(s * 1.7 + ph[0]) + .25 * math.sin(s * 4.1 + ph[1]) + .15 * math.sin(s * .6 + ph[2])
-        if r.uniform() > thick + .25: continue
-        l = long * max(.15, thick) * r.uniform(.5, 1.25); w = r.uniform(.025, .075); p = a + t * s; e = r.uniform(.006, .05); lean = r.normal(0, .10); c = len(pos); u = r.uniform(0, 1); y0 = y + r.uniform(-.12, .015) - (r.uniform(0, .5) * long if r.uniform() < .35 else 0)
-        for f, ww, d in ((0, .7, .3), (.35, 1, 1), (.75, .8, .8), (1, .12, .5)):
-            q = p + t * (lean * l * f + .012 * math.sin(f * 7 + i)) + o * (e * d + .004)
-            for sg in (-1, 1): k = q + t * sg * w * ww / 2; pos.append((k[0], y0 - l * f, k[1])); nrm.append(unit((o[0] + t[0] * sg * .5, .35, o[1] + t[1] * sg * .5))); uv.append((u + sg * w * ww / 2, f * l))
-        for j in range(3): k = c + 2 * j; idx += [k, k + 2, k + 3, k, k + 3, k + 1] if flip else [k, k + 3, k + 2, k, k + 1, k + 3]
-    if pos: m.raw(pos, nrm, uv, idx, "weed", near)
+        s = (i + r.uniform(0, 1)) * L / n; thick = .5 + .35 * math.sin(s * 1.7 + ph[0]) + .25 * math.sin(s * 4.1 + ph[1]) + .2 * math.sin(s * .6 + ph[2])
+        if r.uniform() > thick + .2: continue
+        root = a + t * s; y0 = y + r.uniform(-.10, .015) - (r.uniform(0, .5) * long if r.uniform() < .35 else 0); size = long * max(.25, thick) * r.uniform(.55, 1.15); hue = r.uniform(0, 1)
+        for j in range(r.integers(7, 13)):
+            l = size * r.uniform(.45, 1.1); w = r.uniform(.009, .021); lean = r.normal(0, .11); p = root + t * r.normal(0, .035); e = r.uniform(.006, .035); c = len(pos); bow = r.uniform(-.03, .03)
+            for f, ww, d in ((0, .6, .2), (.5, 1, 1)):
+                q = p + t * (lean * l * f * (1 - .4 * f) + bow * f) + o * (e * d + .004)
+                for sg in (-1, 1): k = q + t * sg * w * ww / 2; pos.append((k[0], y0 - l * f, k[1])); nrm.append(unit((o[0] + t[0] * sg * .6, .1, o[1] + t[1] * sg * .6))); uv.append((hue + sg * w, hue + f * l))
+            q = p + t * (lean * l * .6) + o * (e * .6 + .004); pos.append((q[0], y0 - l, q[1])); nrm.append((o[0], .1, o[1])); uv.append((hue, hue + l))
+            for A, B, C in ((0, 2, 3), (0, 3, 1), (2, 4, 3)): idx += [c + A, c + B, c + C] if flip else [c + A, c + C, c + B]
+    if pos: m.raw(pos, nrm, uv, idx, "frond", near)
 
 
 def barnacles(m, a, b, out, n, size=(.012, .035), clump=.16, near=True):

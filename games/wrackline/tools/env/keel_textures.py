@@ -4,7 +4,7 @@
 places in RUNS (metres along), from RUN_TOP down: keelyard.py puts its scuppers and fairleads over them.
 """
 import numpy as np
-from textures import RUST, RUST_DARK, SHELL, Canvas, mix, rgbf, rusted, sat, save, smooth, spread
+from textures import RUST, RUST_DARK, SHELL, Canvas, concrete, drowned, mix, rgbf, rusted, sat, save, smooth, spread
 
 RUNS, RUN_TOP = (1.1, 4.0, 9.9, 12.0), 6.15
 
@@ -83,4 +83,20 @@ def timber():
     save("timber", rgb, c.normal(long * .0016 - split * .004 - joint * .008), sat(.62 - .1 * green + .08 * f(.2, 1.4) * .3), 0.0)
 
 
-if __name__ == "__main__": barge(), timber()
+def riser():
+    """A step of the dock, 1 m high and 8 m long: wrack on its lower half, shells at its foot. Rough, or the sky whitens it."""
+    c = Canvas(91, 4096, 512, 8, 1); rgb, h, r = concrete(c, starts=(1,), damp=.25, spalls=1.5); rgb, h, r = drowned(c, rgb, h, r, 1.02, .60)
+    dark = smooth(.20 - rgb.mean(-1), -.02, .05)            # wrack: counted as metal, which only means that it mirrors less of the white sky
+    save("riser", rgb * (1 - .25 * dark[..., None]), c.normal(h, False), .62 + .32 * sat(r), dark * .9)
+
+
+def frond():
+    """Single fronds of wrack: across u from the rim to the middle rib, 1 x 1 m."""
+    c = Canvas(93, 256, 256, 1, 1); s = c.noise(.04, .2, 1.0); rgb = mix(np.broadcast_to(rgbf(.075, .078, .040), (256, 256, 3)), rgbf(.125, .122, .058), sat(.3 + s * .3 + c.noise(.4) * .3))
+    save("frond", rgb, c.normal(s * .0012), .72 + s * .05, np.full_like(s, .85))
+
+
+if __name__ == "__main__":
+    import sys
+    for f in (barge, timber, riser, frond):
+        if len(sys.argv) < 2 or f.__name__ in sys.argv[1:]: f()
