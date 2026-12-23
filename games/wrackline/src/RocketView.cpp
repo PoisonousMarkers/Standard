@@ -5,7 +5,7 @@ namespace wl {
 
 namespace {
 
-constexpr size_t kMarks = 36, kRockets = 18; // four salvos and two
+constexpr size_t kMarks = 58, kRockets = 40; // a Locker's four salvos and two, and all of a Gantry's
 constexpr float kLong = 0.45f, kThick = 0.09f, kTail = 0.55f, kStoppedRadius = 0.35f;
 const vec3 kThreat = color::hex(0xff2413), kHot = color::hex(0xffc27a);
 
@@ -128,11 +128,10 @@ void RocketView::build(World& world, const Art& art) {
     }
 }
 
-void RocketView::draw(const Rockets& rockets, float alpha, float radius) {
+void RocketView::draw(const Rockets& rockets, float alpha) {
     if (!m) return;
     Impl& b = *m;
     World& world = *b.world;
-    const quat level(1, 0, 0, 0);
 
     // --- Smoke of the ones that burst since the last frame ---
     for (Impl::Flyer& f : b.flyers) {
@@ -147,11 +146,12 @@ void RocketView::draw(const Rockets& rockets, float alpha, float radius) {
         // --- Its mark, until it bursts ---
         if (used < b.marks.size()) {
             const Impl::Mark& k = b.marks[used++];
-            const float left = r.left(), size = r.stopped ? std::min(kStoppedRadius, radius) : radius;
+            const float left = r.left(), radius = r.kind.radius, size = r.stopped ? std::min(kStoppedRadius, radius) : radius;
             // Each one a little higher than the one before, so they don't flicker where they cross.
             const vec3 ground = r.mark() + vec3(0, 0.022f + 0.003f * static_cast<float>(r.number) + 0.0015f * static_cast<float>(r.salvo % 2), 0);
+            const quat lies = glm::rotation(math::kUp, r.up);
             const auto flat = [&](Entity e, float height, float across, float power) {
-                world.get<Transform>(e) = Transform{ground + vec3(0, height, 0), level, vec3(across, 1.0f, across)};
+                world.get<Transform>(e) = Transform{ground + vec3(0, height, 0), lies, vec3(across, 1.0f, across)};
                 b.glow(e, power);
                 b.show(e, true);
             };

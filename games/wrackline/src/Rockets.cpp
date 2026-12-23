@@ -12,9 +12,10 @@ constexpr float kTouches = 0.32f;  // m from your middle: it bursts on you
 float flatDistance(const vec3& a, const vec3& b) { return glm::length(vec2(a.x - b.x, a.z - b.z)); }
 } // namespace
 
-vec3 Rockets::along(const Rocket& r, float s, float cruise) {
-    const float length = std::max(flatDistance(r.from, r.to), 0.01f), u = math::saturate(s / length);
+vec3 Rockets::along(const Rocket& r, float s) {
+    const float length = std::max(flatDistance(r.from, r.to), 0.01f), u = math::saturate(s / length), cruise = r.kind.height;
     vec3 p = math::lerp(r.from, r.to, u);
+    if (r.kind.arc >= 0.0f) return p + vec3(0.0f, 4.0f * r.kind.arc * u * (1.0f - u), 0.0f);
     // Level over the ground, rising to that out of the tube, and down onto the mark at 45 degrees.
     p.y = math::lerp(r.floor, r.to.y, u) + cruise;
     const float under = r.floor + cruise - r.from.y, rise = std::max(2.0f * std::abs(under) / kLeaves, 0.5f);
@@ -25,7 +26,6 @@ vec3 Rockets::along(const Rocket& r, float s, float cruise) {
 
 // Flies the whole way at once.
 void Rockets::foresee(RobotContext& c, Rocket& r) const {
-    const LockerTuning& t = c.tuning->locker;
     const float length = flatDistance(r.from, r.to);
     r.lands = r.ground = r.to;
     r.stopped = false;
@@ -33,7 +33,7 @@ void Rockets::foresee(RobotContext& c, Rocket& r) const {
     vec3 from = r.from;
     while (s < length - 1.0e-3f) {
         const float next = std::min(s + kPiece, length);
-        const vec3 to = along(r, next, t.rocketHeight), d = to - from;
+        const vec3 to = along(r, next), d = to - from;
         if (const RayHit hit = c.physics->raycast(Ray{from, glm::normalize(d)}, glm::length(d), kLayerWorld)) {
             r.lands = hit.point;
             s += (next - s) * math::saturate(hit.distance / glm::length(d));
@@ -43,8 +43,13 @@ void Rockets::foresee(RobotContext& c, Rocket& r) const {
         from = to;
         s = next;
     }
-    r.due = r.age + s / std::max(t.rocketSpeed, 1.0f);
-    if (!r.stopped) return;
+    r.due = r.age + s / std::max(r.kind.speed, 0.01f);
+    if (!r.stopped) {
+        const RayHit slope = c.physics->raycast(Ray{r.to + vec3(0, 0.3f, 0), vec3(0, -1, 0)}, 0.6f, kLayerWorld);
+        r.up = slope && slope.normal.y > 0.7f ? slope.normal : math::kUp;
+        return;
+    }
+    r.up = math::kUp;
     // Its mark is at the foot of what stops it.
     const vec3 back = glm::normalize(vec3(r.from.x - r.lands.x, 0.0f, r.from.z - r.lands.z) + vec3(0, 0, 1.0e-5f));
     const RayHit foot = c.physics->raycast(Ray{r.lands + back * 0.06f, vec3(0, -1, 0)}, 6.0f, kLayerWorld);
@@ -52,12 +57,33 @@ void Rockets::foresee(RobotContext& c, Rocket& r) const {
 }
 
 void Rockets::mark(RobotContext& c, int salvo, int number, const vec3& from, const vec3& to, float floor, float due) {
+    const LockerTuning& t = c.tuning->locker;
     Rocket r;
     r.salvo = salvo;
     r.number = number;
-    r.from = r.position = r.previous = from;
+    r.kind = {t.damage, t.radius, t.mostHits, std::max(t.rocketSpeed, 1.0f), t.rocketHeight, -1.0f};
+    r.from = from;
     r.to = to;
     r.floor = floor;
+    add(c, r, due);
+}
+
+void Rockets::markArc(RobotContext& c, int salvo, int number, const RocketKind& kind, const vec3& from, const vec3& to, float due, float flight) {
+    Rocket r;
+    r.salvo = salvo;
+    r.number = number;
+    r.kind = kind;
+    r.kind.arc = std::max(kind.arc, 0.0f);
+    r.kind.speed = flatDistance(from, to) / std::max(flight, 0.05f);
+    r.from = from;
+    r.to = to;
+    r.floor = to.y;
+    r.ends = due + flight;
+    add(c, r, due);
+}
+
+void Rockets::add(RobotContext& c, Rocket& r, float due) {
+    r.position = r.previous = r.from;
     foresee(c, r);
     r.due += due;
     m_all.push_back(r);
@@ -68,7 +94,9 @@ void Rockets::launch(RobotContext& c, int salvo, int number, const vec3& from) {
         if (r.salvo != salvo || r.number != number || r.state != Rocket::State::Marked) continue;
         r.state = Rocket::State::Flying;
         r.from = r.position = r.previous = from;
-        r.way = glm::normalize(along(r, 0.1f, c.tuning->locker.rocketHeight) - from);
+        // Its tube has moved since: it still lands when its mark says.
+        if (r.kind.arc >= 0.0f) r.kind.speed = flatDistance(from, r.to) / std::max(r.ends - r.age, 0.05f);
+        r.way = glm::normalize(along(r, 0.1f) - from);
         foresee(c, r); // the tube is not quite where it was expected
         if (c.fx) c.fx->push_back({Fx::Rocket, from, r.way, number});
         return;
@@ -85,7 +113,7 @@ void Rockets::clear() {
 }
 
 void Rockets::burst(RobotContext& c, Rocket& r, const vec3& at, const vec3& normal, bool onYou) {
-    const LockerTuning& t = c.tuning->locker;
+    const RocketKind& t = r.kind;
     if (c.fx) c.fx->push_back({Fx::RocketBurst, at, normal, onYou ? 1 : 0, t.radius});
     if (!c.player.alive) return;
     // From the nearest point of you, if nothing solid is between.
@@ -101,19 +129,18 @@ void Rockets::burst(RobotContext& c, Rocket& r, const vec3& at, const vec3& norm
     }
     auto tally = std::find_if(m_hits.begin(), m_hits.end(), [&](const Tally& h) { return h.salvo == r.salvo; });
     if (tally == m_hits.end()) tally = m_hits.insert(m_hits.end(), Tally{r.salvo, 0});
-    if (++tally->hits <= t.mostHits) c.hurtPlayer(t.damage, at);
+    if (++tally->hits <= t.mostHits || t.mostHits <= 0) c.hurtPlayer(t.damage, at);
 }
 
 void Rockets::step(RobotContext& c, float dt) {
-    const LockerTuning& t = c.tuning->locker;
     std::erase_if(m_all, [&](Rocket& r) {
         r.age += dt;
         if (r.state != Rocket::State::Flying) return false;
         r.previous = r.position;
-        const float length = flatDistance(r.from, r.to), end = std::min(r.flown + t.rocketSpeed * dt, length);
+        const float length = flatDistance(r.from, r.to), end = std::min(r.flown + r.kind.speed * dt, length);
         while (r.flown < end - 1.0e-4f) {
             const float next = std::min(r.flown + kPiece, end);
-            const vec3 to = along(r, next, t.rocketHeight), d = to - r.position;
+            const vec3 to = along(r, next), d = to - r.position;
             const float far = std::max(glm::length(d), 1.0e-4f);
             r.way = d / far;
             const RayHit hit = c.physics->raycast(Ray{r.position, r.way}, far, kLayerWorld);
