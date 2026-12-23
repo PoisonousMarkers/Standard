@@ -10,6 +10,7 @@ from kit import unit
 import dress as D
 from marigold import bar, patch, rivets
 from pieces import bars, drifts, links, ragged, shelter, stand, wall
+import works as K
 
 MOUTHS = (-28, -14, 0, 14, 28); WIDE, CROWN, CUT = 5.5, 8.0, 2.2     # half width, height, and the cut corners of a tunnel
 FACE, END, REAR, TOP = 8.0, 36.0, 44.5, 12.5                 # the headwall's face, the tunnels' end, the back of the block, its top
@@ -71,16 +72,16 @@ def layout():
     shelter(s, "vault", -13, -38.5, 6, 5); stand(s, "site_outfall_head", -24.4, -30.6, 20); shelter(s, "torn", -33, -37, 6, 5); stand(s, "prop_slab", -3, -41, 6); wall(s, "course", 9, -39, "z"); stand(s, "prop_pipe_straight", 14.4, -32.8, 8, sink=.1); shelter(s, "ribbed", 20, -39, 5, 6, "z"); wall(s, "broken", -44, -33, "z"); stand(s, "prop_valve", -20, -42.4, 70)
     s.box("runner", "hull", 31.0, 33.4, -37.2, -34.8, 0, 2.5); wall(s, "sunk", 42, -36); stand(s, "prop_sinker_a", 37, -30.4, 80)
     # --- West: pads and roofs on the way to the valve house ---
-    shelter(s, "vault", -60, -33, 5, 6, "z"); wall(s, "rib", -70, -26); s.pad(-52, -24); stand(s, "prop_pipe_bend", -62.4, -20.4, 30); shelter(s, "torn", -55, -9, 6, 5); wall(s, "broken", -68, -10, "z"); stand(s, "prop_junction_box", -48.6, 1, 90); wall(s, "course", -60, 3); stand(s, "prop_pump", -72, 4, 10); s.pad(-73, 20); wall(s, "sunk", -70, 34, "z"); stand(s, "prop_slab", -56, 37.4, 8); s.high(-44, 37, "x", 4)
+    shelter(s, "vault", -60, -33, 5, 6, "z"); wall(s, "rib", -70, -26); s.at("valve_pit", "concrete", -52, -24, 4, 3.2, 1.2, heads=3); stand(s, "prop_pipe_bend", -62.4, -20.4, 30); shelter(s, "torn", -55, -9, 6, 5); wall(s, "broken", -68, -10, "z"); stand(s, "prop_junction_box", -48.6, 1, 90); wall(s, "course", -60, 3); stand(s, "prop_pump", -72, 4, 10); s.at("valve_pit", "concrete", -73, 20, 4, 3.2, 1.2, heads=3); wall(s, "sunk", -70, 34, "z"); stand(s, "prop_slab", -56, 37.4, 8); K.stoplogs(s, -45, 37, "x", 4)
     # the store of the outer yard: a crane over the pipes that were never laid, flap valves leaning in a row, one that fell
     crane(s, -49, -37, 13, 7); stand(s, "site_outfall_flap", -76.2, -19.4, 84); stand(s, "site_outfall_flap", -76.4, -15.6, 90); stand(s, "site_outfall_flap", -75.6, -11.6, 74, sink=.35); stand(s, "prop_sluice_plate", -75.4, -30.6, 8); stand(s, "prop_sluice_plate", -75.0, -28.4, 2, sink=.2); stand(s, "prop_grille", -64.4, -41.6, 172); stand(s, "site_outfall_head", -52.4, -16.4, 0); stand(s, "prop_pipe_broken", -74.6, 11.4, 80); stand(s, "prop_boiler", -76, 41, 70, sink=.2); stand(s, "prop_wave_breaker", -63.6, 41.6, 30, sink=.2)
     s.wall("valve_wall", -62, -46, 10, 10, 4.5, [(-57.5, 2.0, 2.4)], t=.6); s.wall("valve_wall", -62, -46, 31, 31, 4.5, [(-50, 2.0, 2.4)], t=.6); s.wall("valve_wall", -62, -62, 10, 31, 4.5, [(26, 1.2, 2.2)], t=.6)
-    s.wall("valve_wall", -46, -46, 10, 31, 4.5, [(14, 2.0, 2.4), (25.75, 2.4, 3.0)], t=.6); s.wall("valve_inner", -61.7, -46.3, 20, 20, 4.5, [(-59, 2.0, 2.4), (-49, 2.0, 2.4)], t=.5); s.box("roof", "roof", -62.4, -45.6, 9.6, 31.4, 4.5, 5.0)
+    s.wall("valve_wall", -46, -46, 10, 31, 4.5, [(14, 2.0, 2.4), (25.75, 2.4, 3.0)], t=.6); s.wall("valve_inner", -61.7, -46.3, 20, 20, 4.5, [(-59, 2.0, 2.4), (-49, 2.0, 2.4)], t=.5); [s.box("roof", "roof", *a, 4.5, 5.0) for a in ((-62.4, -45.6, 9.6, 22.4), (-62.4, -45.6, 24.8, 31.4), (-62.4, -54.4, 22.4, 24.8), (-52.0, -45.6, 22.4, 24.8))]
     for z in (24, 27.5): s.box("passage_wall", "concrete", -45.7, -36.5, z - .25, z + .25, 0, 3.2, draw=False); s.walls.append(dict(name="passage_wall", kind="concrete", axis="x", at=z, t=.5, a0=-45.7, a1=-36.5, y0=0, y1=3.2, holes=[], base=0))
     s.box("roof", "roof", -45.7, -36.5, 23.6, 27.9, 3.2, 3.6)
     for x, z in ((-55.5, 15), (-51, 16.8), (-56, 24.8)): s.box("valve", "hull", x - 1.2, x + 1.2, z - .8, z + .8, 0, 2.0)
     s.at("switch_row", "thin", -52.6, 28.6, 3.0, .8, 2.1)
-    J = dict(drift=0, sink=0); stand(s, "hall_test_desk", -53.4, 19.2, 0, **J); stand(s, "hall_oilskins", -60.4, 30.2, 0, **J); stand(s, "hall_tide_board", -49.0, 10.8, 180, **J); stand(s, "trace_meal", -52.4, 25.6, 30, solid=False, **J); stand(s, "prop_barrel_a", -46.9, 30.2, 0, **J)
+    J = dict(drift=0, sink=0); stand(s, "hall_test_desk", -53.4, 19.2, 0, **J); stand(s, "hall_oilskins", -60.4, 30.2, 0, **J); K.gauges(s, -54.7, 10.62); K.wheel_row(s, -50.9, 10.95, "x", 4, face=1); K.wheel_row(s, -54.4, 20.62, "x", 5, face=1); stand(s, "trace_meal", -52.4, 25.6, 30, solid=False, **J); stand(s, "prop_barrel_a", -46.9, 30.2, 0, **J)
     s.box("spare_leaf", "hull", -76.5, -65.5, -39.5, -34.5, 0, .36); s.box("pipe_ring", "concrete", -51.2, -49.0, -38.5, -36.0, 0, 2.5); s.box("pipe_ring", "concrete", -48.6, -46.4, -38.3, -35.8, 0, 2.5); s.box("pipe_ring", "concrete", -72.4, -70.2, 11.0, 13.5, 0, 2.5)
     s.box("pipe_ring", "concrete", 56.0, 58.2, -40.2, -37.7, 0, 2.5); s.box("pipe_ring", "concrete", 73.0, 75.2, 14.6, 17.1, 0, 2.5);
     # --- East: the drain and its covered part, 1.4 m clear inside ---
@@ -91,7 +92,7 @@ def layout():
     for z0, z1 in ((-8, 7), (11, 30)): s.box("drain_lid", "roof", 48, 52, z0, z1, .5, 1.0)
     s.box("drain_kerb", "concrete", 36.5, 47, 25, 26, 0, 1.0); s.box("drain_kerb", "concrete", 36.5, 52, 30, 31, 0, 1.0); s.box("drain_lid", "roof", 36.5, 48, 26, 30, .5, 1.0)
     s.box("step", "concrete", 48, 49.2, 7.6, 10.4, LOW, -.1); s.box("step", "concrete", 50.8, 52, -22, -19.6, LOW, -.1); s.box("slab", "concrete", 48, 52, -29, -24.8, -.3, 0)
-    shelter(s, "ribbed", 62, -32, 5, 6, "z"); wall(s, "broken", 70, -20); stand(s, "prop_sinker_c", 58, -22, 80); s.pad(66, -8); wall(s, "rib", 57, -4, "z"); shelter(s, "vault", 70, 6, 6, 5); stand(s, "hall_valve_block", 58, 8, 6); wall(s, "course", 62, 18); stand(s, "site_outfall_head", 71.4, 21, 40); shelter(s, "torn", 63, 34, 5, 6, "z"); wall(s, "sunk", 47, 38); stand(s, "hall_drain_pump", 41.4, 15, 0); s.high(39.4, 20.4, "z"); stand(s, "prop_pipe_broken", 74, 38, 30); stand(s, "prop_boiler", 74.6, -38, 12, sink=.16)
+    shelter(s, "ribbed", 62, -32, 5, 6, "z"); wall(s, "broken", 70, -20); stand(s, "prop_sinker_c", 58, -22, 80); s.at("valve_pit", "concrete", 66, -8, 4, 3.2, 1.2, heads=3); wall(s, "rib", 57, -4, "z"); shelter(s, "vault", 70, 6, 6, 5); stand(s, "hall_valve_block", 58, 8, 6); wall(s, "course", 62, 18); stand(s, "site_outfall_head", 71.4, 21, 40); shelter(s, "torn", 63, 34, 5, 6, "z"); wall(s, "sunk", 47, 38); stand(s, "hall_drain_pump", 41.4, 15, 0); K.stoplogs(s, 39.6, 20.0, "z", 3.0); stand(s, "prop_pipe_broken", 74, 38, 30); stand(s, "prop_boiler", 74.6, -38, 12, sink=.16)
     # the screens that kept weed and wood out of the tunnels: taken down and stood along the eastern yard. They are what you see of it from afar
     for z, n, h in ((-27, 5.6, 5.8), (-11, 6.4, 6.6), (30, 5.6, 5.8)): s.at("screen_foot", "concrete", 76.2, z, 1.4, n, 1.2); s.at("screen", "thin", 76.2, z, .5, n, h - 1.2, 1.2)
     stand(s, "prop_grille", 72.4, -14.6, 60); stand(s, "prop_grille", 73.6, -30.8, 100, sink=.15); stand(s, "prop_wave_breaker", 60.6, 41.8, 50); stand(s, "prop_wave_breaker", 71.6, 42.2, 170, sink=.3); stand(s, "prop_pipe_straight", 66.4, -41.4, -6, sink=.2); stand(s, "old_gantry_wheel", 72.6, -2.4, 30)
@@ -102,18 +103,22 @@ def layout():
     I = dict(drift=0)
     for q in (("trace_meal", -32.2, -36.2, 20), ("trace_waders", -34.4, -38.0, 200), ("trace_plate_arrow", -63.4, -40.2, 262), ("trace_plate_tally", -56.8, -10.9, 180), ("trace_plate_water", 46.6, -38.6, 90), ("trace_stakes", 53.4, -33.4, 88), ("prop_net_heap", 4.6, -23.0, 0), ("prop_chain_pile", -46.0, -33.0, 0), ("trace_ladder", -41.6, 22.6, 88), ("trace_plate_arrow", 61.2, 13.4, 200), ("old_shells", 54.6, -17.8, 30), ("trace_meal", 63.6, 33.2, 80)): stand(s, *q, solid=False, **I)
     for q in (("trace_tool_cart", -53.8, -31.6, 30), ("trace_lamp_stand", -44.4, -39.6, 200), ("trace_cairn", 57.6, -42.4, 0), ("trace_tool_cart", 65.6, 38.9, 100)): stand(s, *q, **I)
+    # the shafts at both ends of the block, piers against its sides, frames with stop logs over the drain
+    K.stair_tower(s, -39.1, 38.6, 4.6, 5, 17.5); K.stair_tower(s, 39.1, 38.6, 4.6, 5, 17.5)
+    K.rakes(s, "z", -36.5, -1, (11.4, 19.9, 30.2, 34.2), 9.6); K.rakes(s, "z", 36.5, 1, (12.2, 17.2, 22.4, 34.0), 9.6)
+    K.trestle(s, 50, -12.6, 3.6, "z", 2.75, .6); K.trestle(s, 50, -32.2, 3.6, "z", 2.75, .6); K.standpipes(s, 45.9, 2.2, "x", 2)
     # --- In the tunnels ---
-    K = dict(drift=.16, sink=.02); wall(s, "broken", -30.5, 14, "x", 2); stand(s, "prop_pump", -25.6, 21, 4, **K); s.high(-30.6, 31.6, "x", 2); stand(s, "hall_duct_covers", -15.5, 13, 6, **K); wall(s, "course", -11.2, 26.6, "x", 2); stand(s, "prop_valve", -17.6, 22.6, 90, **K); wall(s, "rib", 16.2, 14.5, "x", 2); stand(s, "prop_junction_box", 11, 22, 184, **K); s.high(17.4, 25, "z"); stand(s, "hall_valve_block", 12.6, 32.6, 90, **K)
-    wall(s, "sunk", -2.6, 19.6, "x", 2, True, LOW); stand(s, "prop_pipe_bend", 2.8, 26, 20, LOW, **K); wall(s, "broken", 30.2, 20.2, "z", 2, True, LOW); stand(s, "prop_slab", 25.0, 27.6, 4, LOW, **K); s.drum(-25, 26.4, "x")
+    Q = dict(drift=.16, sink=.02); wall(s, "broken", -30.5, 14, "x", 2); stand(s, "prop_pump", -25.6, 21, 4, **Q); K.stoplogs(s, -30.6, 31.6, "x", 2.4); stand(s, "hall_duct_covers", -15.5, 13, 6, **Q); wall(s, "course", -11.2, 26.6, "x", 2); stand(s, "prop_valve", -17.6, 22.6, 90, **Q); wall(s, "rib", 16.2, 14.5, "x", 2); stand(s, "prop_junction_box", 11, 22, 184, **Q); K.standpipes(s, 17.4, 25, "z", 2); stand(s, "hall_valve_block", 12.6, 32.6, 90, **Q)
+    K.stoplogs(s, -2.6, 19.6, "x", 2.4, LOW); stand(s, "prop_pipe_bend", 2.8, 26, 20, LOW, **Q); wall(s, "broken", 30.2, 20.2, "z", 2, True, LOW); stand(s, "prop_slab", 25.0, 27.6, 4, LOW, **Q); s.drum(-25, 26.4, "x")
     J = dict(drift=0, sink=0)
-    for q in (("trace_lamp_stand", -9.4, 28.6, 40), ("trace_workbench", 17.6, 17.8, 88), ("trace_tool_cart", -17.8, 19.0, 80)): stand(s, *q, **J)
+    for q in (("trace_lamp_stand", -9.2, 25.0, 40), ("trace_workbench", 17.6, 17.8, 88), ("trace_tool_cart", -17.8, 19.0, 80)): stand(s, *q, **J)
     for q in (("trace_waders", 24.0, 31.4, 0, LOW), ("trace_ladder", -31.6, 19.4, 84, 0), ("trace_plate_tally", -9.4, 38.2, 0, LOW + .1), ("trace_meal", 15.4, 42.6, 10, 0)): stand(s, *q, solid=False, **J)
     for x in (-6.2, 6.2): s.box("pump", "hull", x - 1.5, x + 1.5, 39.4, 41.8, LOW, LOW + 2.5)
     s.box("fallen_slab", "concrete", -3.9, .4, 31.4, 33.8, LOW, LOW + 1.2)
 
     # --- Loot, machines ---
     s.loot("loot_case", -1.2, 42.9, y=LOW, yaw=N, tier=3, label="turbine control"); s.loot("loot_cabinet", 1.6, 43.2, y=LOW, yaw=N, tier=3, label="turbine control"); s.loot("loot_case", 3.6, 34.2, y=LOW, yaw=W, tier=3, label="gate motor"); s.loot("loot_case", 31.6, 33.6, y=LOW, yaw=W, tier=3, label="sump")
-    s.loot("loot_case", 51.3, 28.4, y=LOW, yaw=W, tier=3, label="washed into the drain"); s.loot("loot_case", -31.0, 34.2, yaw=N, tier=2, label="turbine spares"); s.loot("loot_crate", -11.6, 35.2, yaw=N, tier=2, label="turbine spares"); s.loot("loot_case", 11.0, 35.2, yaw=N, tier=2, label="turbine spares"); s.loot("loot_cabinet", 9.0, 28.0 - 1.2, yaw=E, tier=2, label="gate motor")
+    s.loot("loot_case", 51.3, 28.4, y=LOW, yaw=W, tier=3, label="washed into the drain"); s.loot("loot_case", -31.0, 34.2, yaw=N, tier=2, label="turbine spares"); s.loot("loot_crate", -18.7, 26.5, yaw=E, tier=2, label="turbine spares"); s.loot("loot_case", 11.0, 35.2, yaw=N, tier=2, label="turbine spares"); s.loot("loot_cabinet", 9.0, 28.0 - 1.2, yaw=E, tier=2, label="gate motor")
     s.loot("loot_cabinet", -61.3, 17.6, yaw=E, tier=2, label="valve controls"); s.loot("loot_cabinet", -61.3, 22.4, yaw=E, tier=2, label="valve controls"); s.loot("loot_case", -47.2, 21.4, yaw=W, tier=2, label="valve controls")
     s.loot("loot_case", 70, 6, yaw=N, tier=2, label="any"); s.loot("loot_case", -60, -33, yaw=E, tier=1, label="any"); s.loot("loot_case", 14, -16.6, y=LOW, yaw=S, tier=2, label="any"); s.loot("loot_case", 42.0, 10.6, yaw=W, tier=1, label="any")
     s.thing("pulse_emitter", 12.6, 42.4, -.31); s.thing("workshop_drawing", -53, 11.2); s.thing("capacitor_bank", 26, 34, LOW); s.thing("bodkin_round", -14, -15, LOW, 24); s.thing("stim", -48, 29); s.thing("limpet_charge", 50, 9.4, LOW, 2); s.thing("bandage", -33, -37, count=2); s.thing("longshore_round", 17.8, 34.6, count=8); s.thing("gun_coil", -12, 12)
@@ -346,6 +351,7 @@ def tunnels(m):
         for z0, z1 in D.segments(FACE, END, 4):              # corners and crown in 4 m casts
             g = .02
             for x, d in ((a, 1), (b, -1)): m.face([(x, k, z0 + g), (x, k, z1 - g), (x + d * CUT, CROWN, z1 - g), (x + d * CUT, CROWN, z0 + g)], (d, -1, 0), "cast")
+            K.ceiling_plug(m, a + CUT - .1, b - CUT + .1, z0 - g, z1 + g, CROWN + .05); [m.face([(x - d * .04, k + .03, z0 - g), (x - d * .04, k + .03, z1 + g), (x + d * (CUT + .02), CROWN + .05, z1 + g), (x + d * (CUT + .02), CROWN + .05, z0 - g)], (d, -1, 0), "seal") for x, d in ((a, 1), (b, -1))]
             m.face([(a + CUT, CROWN, z0 + g), (b - CUT, CROWN, z0 + g), (b - CUT, CROWN, z1 - g), (a + CUT, CROWN, z1 - g)], (0, -1, 0), "cast"); m.box((a, CROWN - .01, z0 - g), (b, CROWN + .1, z0 + g), 0, "seal", skip="t")
         for z0 in np.arange(FACE + 3.2, END - 1, 5.6): D.portal(m, "x", z0, .8, a, b, CROWN, .5, CUT + .55, base=0)
         for x, d in ((a, 1), (b, -1)):                       # pipes along the walls, above reach
@@ -372,11 +378,19 @@ def chamber(m):
     m.face([(-9, LOW + .02, 37.2), (9, LOW + .02, 37.2), (9, LOW + .02, 43.6), (-9, LOW + .02, 43.6)], (0, 1, 0), "floor"); m.face([(-3, LOW + .02, END), (3, LOW + .02, END), (3, LOW + .02, 37.2), (-3, LOW + .02, 37.2)], (0, 1, 0), "floor")
     m.wall("x", 43.75, .3, -19, 19, -1, 5, base=-.6, ends=False, top=False)
     for sg in (-1, 1): m.wall("z", sg * 19.15, .3, 37.2, 43.6, -1, 5, base=-.6, ends=False, top=False)
+    K.ceiling_plug(m, -19.4, 19.4, 36.4, 44.0, 5.06)
     for x0, x1 in D.segments(-19, 19, 3.8): m.face([(x0 + .02, 5, 37.2), (x1 - .02, 5, 37.2), (x1 - .02, 5, 43.6), (x0 + .02, 5, 43.6)], (0, -1, 0), "cast")
     for x in (-15.2, -9.6, -3.2, 3.2, 9.6, 15.2): D.portal(m, "z", x, .6, 37.2, 43.6, 5, .5, .9, base=-.6)
     for x in np.arange(-18, 18.1, 6) + .5: m.box((x - .1, 0 if abs(x) > 14 else LOW, 43.45), (x + .1, 4.2, 43.62), .03, "steel", skip="s")
-    for i, y in enumerate((3.3, 3.75)): m.tube([(-18.9, y, 43.25 - .1 * i), (18.9, y, 43.25 - .1 * i)], .2 - .05 * i, 12, "steel")
-    for x in (-13, -4, 4.6, 13): m.lathe((x, 3.3, 43.25), "x", [(-.08, .2), (-.08, .3), (.08, .3), (.08, .2)], 14, "steel")
+    # the bypass main: as thick as a barrel, a butterfly valve on each side with its gear, a clamp over an old crack
+    m.tube([(-18.95, 3.45, 42.95), (18.95, 3.45, 42.95)], .46, 20, "steel"); m.tube([(-18.9, 4.3, 43.35), (18.9, 4.3, 43.35)], .13, 10, "steel")
+    for x in (-16.8, -13, -9.9, -3.6, .2, 3.6, 9.9, 13, 16.8): K.flange(m, (x, 3.45, 42.95), "x", .46, bolts=abs(x) < 12); K.bar(m, [(x + .7, 2.95, 43.6), (x + .7, 2.95, 42.5)], .12, .1); K.bar(m, [(x + .7, 2.3, 43.6), (x + .7, 2.92, 42.6)], .1, .06)
+    for x in (-11.4, 11.4):
+        m.lathe((x, 3.45, 42.95), "x", [(-.5, .46), (-.5, .66), (-.38, .66), (-.3, .56), (.3, .56), (.38, .66), (.5, .66), (.5, .46)], 24, "hull", base=1); m.lathe((x, 0, 42.95), "y", [(2.62, 0), (2.62, .16), (2.95, .16)], 12); m.box((x - .22, 3.2, 41.95), (x + .22, 3.7, 42.42), .05, "steel", skip=""); m.tube([(x, 3.45, 41.95), (x, 3.45, 41.72)], .04, 6, "steel"); K.wheel(m, (x, 3.45, 41.72), "z", .42, .03, False, 20)
+    m.lathe((-1.4, 3.45, 42.95), "x", [(-.3, .47), (-.3, .52), (.3, .52), (.3, .47)], 20, "hull", base=1); K.leak(m, -1.4, 3.0, 42.8, LOW + .02, .3, 1.1); K.leak(m, 7.6, 4.98, 38.4, LOW + .02, .6, 1.3)
+    for x in (-6.2, 6.2):                                     # a gate valve on each riser, and the beam that lifted the motors
+        m.lathe((x + .62, 0, 40.6), "y", [(2.95, .36), (2.95, .52), (3.08, .52), (3.1, .42), (3.5, .42), (3.52, .52), (3.65, .52), (3.65, .36)], 18); K.wheel(m, (x + .62, 3.3, 39.78), "z", .3, .026, False); m.tube([(x + .62, 3.3, 40.4), (x + .62, 3.3, 39.78)], .045, 6, "steel")
+    m.box((-14, 4.36, 40.5), (14, 4.6, 40.7), .02, "steel", skip=""); m.box((-2.6, 4.0, 40.35), (-1.9, 4.38, 40.85), .04, "steel", skip=""); links(m, [(-2.25, 4.02, 40.6), (-2.25, 2.6, 40.6), (-2.24, 1.75, 40.6)], .2, .02)
     m.heap(-1, 40.2, 5, 1.6, .035, LOW + .02, "deep", 6, sides=24); m.heap(-8.6, 43, 2.2, .9, .24, LOW, "silt"); m.heap(8.6, 37.7, 2.4, .8, .22, LOW, "silt")
     # the broken cover of the middle tunnel: a ring you walk through, half its spokes gone
     y = 1.75; R = 2.95
@@ -428,8 +442,63 @@ def screen(m, lo, hi, q):
     for _ in range(9): z = g.uniform(lo[2] + .3, hi[2] - 1.2); w, l = g.uniform(.4, 1.1), g.uniform(.4, 1.1); y = g.uniform(lo[1] + 1.2, hi[1] - .4); m.raw([(c - .17, y, z), (c - .17, y, z + w), (c - .2, y - l * .8, z + w * .8), (c - .2, y - l, z + w * .4)], [(-1, 0, 0)] * 4, [(0, 0), (w, 0), (w * .8, l * .8), (w * .4, l)], [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2], "weed")
 
 
+def works(s, m):
+    """What makes it a dam's outlet and not a row of boxes: penstocks, flaps, pipes, ladders, vents, the gear on the crest."""
+    W, E, N, S = 90, -90, 0, 180; K.finish(s, m)
+    # the crest: a swan-necked vent over every tunnel, a rail, the shaft that turns the hoists together
+    for x in MOUTHS: K.goose(m, x + 1.6, TOP, 22, 4.2, .8, 0, 1.0); K.goose(m, x - 2.6, TOP, 26.5, 2.9, .45, 0, .7)
+    for x in (-14, 14): m.box((x - 3.2, TOP - .02, 31), (x + 3.2, TOP + 3.2, 36), .3, style="clean"); [K.louvre(m, x + u, TOP + 1.7, 31, N, 2.4, 1.5) for u in (-1.6, 1.6)]
+    for x0, x1 in ((-36.2, -8.2), (8.2, 36.2)):
+        for y in (TOP + 1.0, TOP + 1.5): m.tube([(x0, y, FACE + .1), (x1, y, FACE + .1)], .03, 5, "steel")
+        for x in np.arange(x0, x1 + .1, 2.0): m.tube([(x, TOP + .45, FACE + .1), (x, TOP + 1.5, FACE + .1)], .03, 5, "steel")
+    for a, b in ((-35, -21), (-21, -7), (7, 21), (21, 35)):
+        m.tube([(a + 1.4, 20.35, 6), (b - 1.4, 20.35, 6)], .09, 8, "steel"); c = (a + b) / 2; K.louvre(m, c, 20.2, 4.9, N, 2.6, .9)
+        for sx in (-1, 1): x = c + sg_(c, sx); m.box((x - .5, 16.3, 5.2), (x + .5, 17.62, 6.6), .06, "steel", skip="t"); m.lathe((x, 16.6, 5.85), "x", [(-.32, 0), (-.32, .5), (-.24, .5), (-.22, .4), (.22, .4), (.24, .5), (.32, .5), (.32, 0)], 16)
+    for x in (-35, -21, 21, 35): K.ladder(m, x, TOP + 1.3, 4.6, N, 4.6); K.ladder(m, x - .55, 3.1, 4.0, N, 5.4, False)
+    for x in (-7, 7): K.downpipe(m, x - .7, 4.0, N, 8.4, .3, .08, broken=x > 0)
+    K.pipe_run(m, [(-36.2, 11.2, FACE - .34), (36.2, 11.2, FACE - .34)], .24, (0, -1), 3.5); K.pipe_run(m, [(-36.2, 10.55, FACE - .2), (36.2, 10.55, FACE - .2)], .1, (0, -1), 3.5, 8, False)
+    # the training walls: penstocks and flaps that drained the yards behind them
+    for sg, yaw_in, yaw_out in ((-1, E, W), (1, W, E)):
+        i, o = sg * 43.0, sg * 44.4
+        for z in (-12.4, -7.4): K.penstock(m, o, .25, z, yaw_out, 1.5, 1.3, 3.9 if z < -10 else 6.3, .0 if z < -10 else .3, True)
+        for z in (-15 if sg < 0 else -20, -1.4): K.flap(m, i, .75, z, yaw_in, .5, 9, .05)
+        K.pipe_run(m, [(o + sg * .24, 2.95, -20.6), (o + sg * .24, 2.95, -.2), (o + sg * .24, 7.2, -.2), (o + sg * .24, 7.2, 1.8)], .17, (sg, 0), 2.6); K.ladder(m, o, 3.1, .9, yaw_out, 5.6, True)
+        for z in (-4.6, 5.4) if sg < 0 else (-4.6,): K.downpipe(m, o, z, yaw_out, 6.4 if z < 0 else 9.6, broken=z > 0)
+        for z in (-18.6, -10.0): m.box((min(i, i - sg * .1), .9, z - .5), (max(i, i - sg * .1), 1.0, z + .5), .02, "steel", skip="")
+    # the wings: louvres of the cable rooms, a big outlet over each door
+    for sg in (-1, 1): K.louvre(m, sg * 40.6, 7.6, 8.0, N, 3.2, 1.8); K.pipe_run(m, [(sg * 44.2, 4.4, 7.7), (sg * 36.8, 4.4, 7.7)], .18, (0, -1), 2.4); K.ladder(m, sg * 41.45, 3.2, 36.1, N, 11); K.louvre(m, sg * 39.1, 14.6, 36.1, N, 1.8, 1.6)
+    side = [dict(axis="z", at=sg * 36.35, t=.3, a0=FACE, a1=REAR, y0=0, y1=TOP, holes=[], base=0) for sg in (-1, 1)]
+    for q, sg in zip(side, (-1, 1)): K.panels(m, q, (15.6, 26, 32.2), sg, 6.6, 11.2, 3.2, ("louvre", "blind", "louvre")); K.downpipe(m, sg * 36.5, 23.2 if sg < 0 else 24.6, W if sg < 0 else E, 11.6, 3.0 if sg < 0 else 1.2)
+    # over the drain: two frames that let down a screen; the screens are up. Outlets of the yard in the drain's walls
+    for z in (-12.6, -32.2):
+        for sx in (-1.7, 1.7): m.box((50 + sx - .06, 2.75, z - .12), (50 + sx + .06, 3.62, z + .12), .01, "steel", skip="")
+        for y in (2.62, 3.4): m.box((48.2, y - .05, z - .06), (51.8, y + .05, z + .06), .01, "steel", skip="")
+        for x in np.linspace(48.35, 51.65, 17): m.tube([(x, 2.6, z), (x, 3.55, z)], .022, 4, "steel")
+        for x in (48.9, 51.1): K.headstock(m, x, 3.98, z, 1.4, .5, 0, .28, .9)
+        for _ in range(9): K.hang(m, m.rng.uniform(48.3, 51.6), 2.66, z - .07, (0, -1), m.rng.uniform(.1, .3), m.rng.uniform(.2, .7), False)
+    for x, z, yaw in ((48, -24.0, E), (52, -16.4, W), (48, -9.4, E), (52, -37.0, W)): K.flap(m, x, -.42, z, yaw, .27, 14, .04)
+    # the valve house: what stands on its roof and hangs on its walls, a piece of the roof on the floor under the hole
+    K.goose(m, -60.4, 5.0, 13, 2.4, .32, W, .55); K.goose(m, -60.4, 5.0, 14.6, 2.4, .32, W, .55); K.stack(m, -47.4, 29.4, 5.0, .38, 5.4, True); [K.headstock(m, x, 5.0, 15.0 + .8 * (i % 2), 1.5, .7, 0, .34) for i, x in enumerate((-55.5, -53.7, -51.9, -50.1))]
+    m.box((-56.6, 4.98, 14.4), (-49.0, 5.16, 16.6), .05, style="clean"); m.lathe((-56.2, 6.0, 28.2), "x", [(-1.9, 0), (-1.9, .6), (-1.6, .95), (1.6, .95), (1.9, .6), (1.9, 0)], 20, "hull", base=2); [m.box((-56.2 + u - .15, 4.98, 27.4), (-56.2 + u + .15, 5.5, 29.0), .04, style="clean") for u in (-1.1, 1.1)]
+    for x, z, yaw, w in ((-51.4, 9.7, N, 2.4), (-62.3, 17.2, W, 2.2), (-54.6, 31.3, S, 3.0)): K.louvre(m, x, 3.3, z, yaw, w, 1.0)
+    for x, z, yaw, b in ((-61.6, 9.7, N, 0), (-62.3, 21.6, W, 1), (-46.6, 31.3, S, 0)): K.downpipe(m, x, z, yaw, 4.0, broken=bool(b))
+    K.ladder(m, -59.6, 3.1, 31.3, S, 1.9, False); K.pipe_run(m, [(-61.4, 3.1, 30.35), (-51.6, 3.1, 30.35)], .16, (0, -1), 2.4); K.pipe_run(m, [(-61.35, 2.85, 10.6), (-61.35, 2.85, 19.6)], .2, (1, 0), 2.6)
+    for a in ((-54.4, -52.0, 22.4, 1), (-54.4, -52.0, 24.8, -1)): D.broken_edge(m, a[0], a[1], 4.5, 5.0, a[2], a[3], .5)
+    for a in ((22.4, 24.8, -54.4, 1), (22.4, 24.8, -52.0, -1)): D.broken_edge(m, a[0], a[1], 4.5, 5.0, a[2], a[3], .4, axis="z")
+    m.heap(-53.2, 23.6, 1.7, 1.3, .16, 0, "silt"); m.rubble(-53.2, 23.6, 1.5, 30, 0, (.1, .4)); K.hang(m, -53.5, 4.5, 22.7, (0, 1), .4, 1.3); K.hang(m, -52.5, 4.5, 24.5, (0, -1), .3, .9)
+    # the tunnels: a fat drain pipe on the right wall of each, high up, and the places where it leaks
+    for c in MOUTHS:
+        if c in (-14, 14): m.tube([(c + WIDE - .42, 5.35, FACE + 1), (c + WIDE - .42, 5.35, END)], .3, 16, "steel"); [(K.flange(m, (c + WIDE - .42, 5.35, z), "z", .3, bolts=False), K.bar(m, [(c + WIDE, 5.0, z + .5), (c + WIDE - .8, 5.0, z + .5)], .1, .08)) for z in np.arange(11, END, 4.6)]
+        for sd in (-1, 1):
+            for z in (15.5, 26.5): pass
+    K.leak(m, -16.8, 7.9, 24.5, 0, .6, 2.2); K.leak(m, 2.6, 7.9, 14.4, LOW * .6, .7, 2.6); K.leak(m, 27, 7.9, 20, LOW, .6, 2.0)
+
+
+def sg_(c, sx): return sx * (5.7 - 2.6)                      # where a gate's ropes go up
+
+
 def extras(s, m):
-    tunnels(m); chamber(m); drifts(s, m)
+    tunnels(m); chamber(m); works(s, m); drifts(s, m)
     links(m, [(-35.2, LOW + .05, -17.4), (-33.4, LOW + .06, -16.2), (-31.6, LOW + .07, -14.6), (-30.8, LOW + .3, -14.5)], .4, .045); links(m, [(32.2, .1, -33.6), (30, .06, -31.6), (26, .06, -31.0), (23.4, .05, -33.2)], .4, .045)
     walls = []
     for w in s.plain:                                        # one with a gap all the way up is two walls

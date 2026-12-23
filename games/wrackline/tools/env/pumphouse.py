@@ -5,6 +5,7 @@ import numpy as np
 from place import Site
 import dress as D
 from pieces import drifts, links, shelter, stand, wall
+import works as K
 from causeway import W, E, N, S, bend, cast_tower, cowl, flange, hollow, litter, loft, octagon, rail, road, stairs, big_roof
 
 PUMPS = (-7.6, 0.0, 7.6)                                    # z of the three pumps and their pipes
@@ -47,7 +48,7 @@ def layout():
     s.box("hall_roof", "roof", -.8, 5.2, -13.3, -4, H, H + .6); s.box("hall_roof", "roof", -.8, 5.2, 4, 13.3, H, H + .6)       # open over the shaft: the hatch the pumps came in by
     s.at("hatch_plate", "concrete", -28, 24.6, 6, 8, 1.0)
     for z in PUMPS:
-        s.at("pump", "concrete", PX, z, 3.6, 3.6, 4.6)
+        s.at("pump", "concrete", PX, z, 3.6, 3.6, 4.6, open=z > 5)
         s.box("riser", "hull", -11.6, -9.2, z - 1.2, z + 1.2, 0, HIGH - 1.2); s.box("pipe_over", "hull", -17.6, -9.2, z - 1.1, z + 1.1, HIGH - 1.1, HIGH + 1.1, draw=False)
     # galleries: north and east, the control room in the corner, and a way down on the south side
     s.box("walkway", "walk", -2, 16.7, -12.7, -10, 3.4, 3.6); s.box("walkway", "walk", 13.8, 16.7, -10, 4.6, 3.4, 3.6); s.box("walkway", "walk", -3.6, 6.4, 9.6, 12.7, 3.4, 3.6)
@@ -63,13 +64,13 @@ def layout():
     I = dict(drift=0, sink=0); stand(s, "site_pump_impeller", 2.0, 6.0, 12, **I); stand(s, "site_pump_housing", 14.4, -3.2, 90, **I); stand(s, "hall_winch", .8, -7.6, 4, **I); stand(s, "hall_duct_covers", -13.8, 3.8, 8, **I)
     for q in (("hall_valve_block", 9.4, -11.4, 0), ("hall_oilskins", 9.8, -9.3, 180), ("trace_tool_cart", -1.6, 7.4, 200), ("trace_workbench", 8.4, 3.9, 0), ("prop_barrel_a", 16.0, -5.6, 0)): stand(s, *q, **I)
     for q in (("trace_ladder", -13.6, 6.9, 78), ("trace_lamp_stand", -4.2, 5.2, 150), ("trace_plate_water", 12.7, -.2, 180), ("trace_meal", 14.6, .5, 70)): stand(s, *q, solid=q[0].endswith("stand"), **I)
-    stand(s, "hall_test_desk", 13.75, 12.2, 0, 3.6, **I); stand(s, "hall_tide_board", 11.4, 12.3, 0, 3.6, **I); stand(s, "trace_waders", -3.4, 2.4, 40, -3.6, solid=False, **I); stand(s, "prop_net_heap", -10.4, -3.4, 0, -3.6, solid=False, **I); stand(s, "prop_barrel_b", 3.2, 4.8, 80, -3.6, drift=0)
+    stand(s, "hall_test_desk", 13.75, 12.2, 0, 3.6, **I); K.gauges(s, 11.2, 12.4, "x", 3.6); stand(s, "trace_waders", -3.4, 2.4, 40, -3.6, solid=False, **I); stand(s, "prop_net_heap", -10.4, -3.4, 0, -3.6, solid=False, **I); stand(s, "prop_barrel_b", 3.2, 4.8, 80, -3.6, drift=0)
 
     # --- The surge tower: a shaft open to the sky ---
-    for a in ((17.3, 25.3, -13, -13), (17.3, 25.3, -5, -5)): s.wall("tower_wall", *a, 14.6, [(21.3, 1.2, 2.2)] if a[2] == -13 else (), t=.8)
-    s.wall("tower_wall", 24.9, 24.9, -12.6, -5.4, 14.6, [(-9, 1.2, 2.2)], t=.8); s.wall("tower_wall", 17.65, 17.65, -12.6, -5.4, 14.6, [(-9, 1.2, 2.2)], t=.7)
-    s.box("tower_head", "concrete", 16.5, 26.1, -13.8, -12.2, 14.6, 18); s.box("tower_head", "concrete", 16.5, 26.1, -5.8, -4.2, 14.6, 18, draw=False); s.box("tower_head", "concrete", 16.5, 18.1, -12.2, -5.8, 14.6, 18, draw=False); s.box("tower_head", "concrete", 24.5, 26.1, -12.2, -5.8, 14.6, 18, draw=False)
-    s.box("surge_pipe", "hull", 21.8, 24.2, -7.8, -5.4, 0, 9)
+    for a in ((17.3, 25.3, -13, -13), (17.3, 25.3, -5, -5)): s.wall("tower_wall", *a, 20, [(21.3, 1.2, 2.2)] if a[2] == -13 else (), t=.8)
+    s.wall("tower_wall", 24.9, 24.9, -12.6, -5.4, 20, [(-9, 1.2, 2.2)], t=.8); s.wall("tower_wall", 17.65, 17.65, -12.6, -5.4, 20, [(-9, 1.2, 2.2)], t=.7)
+    s.box("tower_head", "concrete", 16.5, 26.1, -13.8, -12.2, 20, 23.6); s.box("tower_head", "concrete", 16.5, 26.1, -5.8, -4.2, 20, 23.6, draw=False); s.box("tower_head", "concrete", 16.5, 18.1, -12.2, -5.8, 20, 23.6, draw=False); s.box("tower_head", "concrete", 24.5, 26.1, -12.2, -5.8, 20, 23.6, draw=False)
+    s.box("surge_pipe", "hull", 21.8, 24.2, -7.8, -5.4, 0, 13)
 
     # --- Outside: the three pipes, the middle one broken, and the tanks ---
     for z, runs in zip(PUMPS, (((-31, -18.2),), ((-23.8, -18.2), (-36, -29.6)), ((-36, -18.2),))):
@@ -84,11 +85,14 @@ def layout():
     shelter(s, "torn", -17, -24, 6, 5); shelter(s, "vault", 27, 11, 5, 5, "z"); shelter(s, "ribbed", -14, 32, 6, 5); shelter(s, "vault", 35, 33, 5, 5); s.canopy(9, -31, 5, 5); shelter(s, "torn", -1.6, 34.6, 5, 5)
     # north yard: parts of the pumps, laid out to be mended
     stand(s, "site_pump_housing", 3.2, -20.2, 8, sink=.1); stand(s, "hall_drain_pump", 5.8, -19.6, 160); stand(s, "site_pump_impeller", -6.6, -21.8, 0, sink=.22); stand(s, "prop_pipe_bend", 2.4, -36, 20); stand(s, "prop_pump", -26, -33, -12); wall(s, "course", -6, -33); wall(s, "broken", 16, -27, "z"); wall(s, "sunk", -41, -30, "z"); wall(s, "broken", -26.6, -15.4, "z", 2)
+    # against the hall: raking piers, the transformer that fed the pumps, the pipe bridge from the tower to the tanks
+    K.rakes(s, "x", -13.3, -1, (-15.8, -12.2, -4, .9), 8.4); K.rakes(s, "x", 13.3, 1, (-15.6, -11.2, 11.2, 15.6), 8.4); K.rakes(s, "z", -17.3, -1, (3.8, 11.6), 8.4); K.rakes(s, "z", 17.3, 1, (4.4, 11.6), 8.4)
+    K.transformer(s, 11.4, -16.6); K.trestle(s, 30.7, -10.4, 5.2, "x", 1.05, .6); K.valve_pit(s, 14.6, -20.6, "x", 2.8)
     # the road in the east
-    stand(s, "site_causeway_barrier", 25.6, -31.2, -8); stand(s, "prop_junction_box", 29.6, -17.6, 90); wall(s, "rib", 24, -1.4); stand(s, "hall_valve_block", 21, 4.2, 90); wall(s, "sunk", 30.4, 1.6, "z"); stand(s, "prop_slab", 30.6, 21, 6); s.high(19, 24, "z", 4); wall(s, "broken", 16, 34); stand(s, "site_causeway_lorry", 31.6, 27.6, 100, sink=.12); stand(s, "prop_barrel_b", 29.4, 31.6, 30)
+    stand(s, "site_causeway_barrier", 25.6, -31.2, -8); stand(s, "prop_junction_box", 29.6, -17.6, 90); K.stoplogs(s, 24.2, -1.2, "x", 3.4); stand(s, "hall_valve_block", 21, 4.2, 90); wall(s, "sunk", 30.4, 1.6, "z"); stand(s, "prop_slab", 30.6, 21, 6); K.standpipes(s, 19, 24, "z", 3); wall(s, "broken", 16, 34); stand(s, "site_causeway_lorry", 31.6, 27.6, 100, sink=.12); stand(s, "prop_barrel_b", 29.4, 31.6, 30)
     stand(s, "prop_pipe_straight", 40.4, 5, 4, sink=.12); wall(s, "course", 41, 12, "z")
     # south and west: pipes that were never laid, and what the water left at the outlet
-    stand(s, "prop_pipe_broken", 18.4, 17.2, 172); stand(s, "prop_pipe_broken", 24.6, 33, 84, sink=.16); wall(s, "rib", -22, 14.6); stand(s, "prop_valve", -16, 18, 30); wall(s, "course", -19, 24, "z"); wall(s, "sunk", -30, 35); stand(s, "prop_sinker_a", -39, 28, 70); wall(s, "broken", -39, 15); stand(s, "prop_pipe_bend", -41, -5, 100); stand(s, "prop_pipe_straight", -28.6, 28.6, -14, sink=.1); stand(s, "prop_pipe_straight", -29.6, 30.6, -9, sink=.42)
+    stand(s, "prop_pipe_broken", 18.4, 17.2, 172); stand(s, "prop_pipe_broken", 24.6, 33, 84, sink=.16); K.standpipes(s, -22, 14.6, "x", 3); stand(s, "prop_valve", -16, 18, 30); wall(s, "course", -19, 24, "z"); wall(s, "sunk", -30, 35); stand(s, "prop_sinker_a", -39, 28, 70); wall(s, "broken", -39, 15); stand(s, "prop_pipe_bend", -41, -5, 100); stand(s, "prop_pipe_straight", -28.6, 28.6, -14, sink=.1); stand(s, "prop_pipe_straight", -29.6, 30.6, -9, sink=.42)
     stand(s, "prop_grille", 11.6, 24.2, 82); stand(s, "prop_skiff", 12.6, 30.4, 100, sink=.12); stand(s, "prop_sluice_plate", -12, 21.6, 96); stand(s, "prop_anchor", 40.6, 27.8, 140); stand(s, "prop_cable_end", -36, -6.4, 160)
     # who was here since
     for q in (("trace_tool_cart", -23.4, -14.6, 20), ("trace_lamp_stand", -29.4, -2.4, 40), ("trace_meal", -15.2, 31.4, 15), ("trace_waders", -16.0, 32.8, 200), ("trace_plate_arrow", -20.6, -32.6, 262), ("trace_plate_water", 10.8, 26.8, 90), ("trace_plate_tally", -13.6, -22.0, 180), ("trace_stakes", -24.8, 25.4, 60), ("prop_chain_pile", 6.4, -22.0, 0), ("prop_net_heap", 14.4, 28.4, 30), ("old_shells", 22.2, 9.8, 0), ("trace_cairn", 33.2, -32.6, 0)): stand(s, *q, solid=q[0] in ("trace_tool_cart", "trace_lamp_stand", "trace_cairn"), drift=0)
@@ -109,7 +113,7 @@ def layout():
     s.post("pumphouse lark", "Lark", -4, 27, 11, yaw=N)
 
     # --- Rooms, lamps ---
-    s.room("Pump hall", -16.7, 16.7, -12.7, 12.7, 0, 10); s.room("Control room", 6.8, 16.7, 5.1, 12.7, 3.6, 6.6); s.room("Valve room", 6.8, 16.7, 5.1, 12.7, 0, 3.1); s.room("Cellar", -12, 12, -9, 9, -3.6, -.3); s.room("Outlet west", -8.4, -4.4, 9, 16, -3.6, -.3); s.room("Outlet east", 4, 8, 9, 16, -3.6, -.3); s.room("Surge tower", 18, 24.5, -12.6, -5.4, 0, 14, "dim")
+    s.room("Pump hall", -16.7, 16.7, -12.7, 12.7, 0, 10); s.room("Control room", 6.8, 16.7, 5.1, 12.7, 3.6, 6.6); s.room("Valve room", 6.8, 16.7, 5.1, 12.7, 0, 3.1); s.room("Cellar", -12, 12, -9, 9, -3.6, -.3); s.room("Outlet west", -8.4, -4.4, 9, 16, -3.6, -.3); s.room("Outlet east", 4, 8, 9, 16, -3.6, -.3); s.room("Surge tower", 18, 24.5, -12.6, -5.4, 0, 19, "dim")
     for x, z in ((-13.4, -4), (-13.4, 9.6), (8.6, -6.4), (9.4, 2)): s.lamp(x, 8.4, z, 17, 19)
     s.lamp(-2.6, 8.4, 0, 17, 17); s.lamp(-2.4, 8.4, -8.4, 17, 17); s.lamp(-2, 8.4, 8, 15, 17); s.lamp(11.6, 2.95, 7, 6, 9); s.lamp(11.6, 6.45, 7.4, 7, 10); s.lamp(-10.8, -.42, 4.6, 10, 10); s.lamp(-6.6, -.42, -3.4, 10, 11); s.lamp(4, -.42, -6.2, 10, 11); s.lamp(9, -.42, 7, 8, 9); s.lamp(6, -.42, 11, 5, 8)
     s.lamp(-17, 2.8, -24, 3, 7); s.lamp(35, 2.8, 33, 3, 7)
@@ -167,11 +171,23 @@ def pump(m, lo, hi, q):
     m.lathe((x, 0, z), "y", [(.6, 1.35), (.62, 1.62), (.95, 1.78), (1.75, 1.78), (2.08, 1.62), (2.1, 1.0)], 24, "steel")
     m.lathe((x, 0, z), "y", [(1.28, 1.76), (1.28, 1.86), (1.42, 1.86), (1.42, 1.76)], 24)
     for y, r, h in ((2.1, 1.15, .14), (2.24, .72, .5), (2.74, 1.15, .14)): m.lathe((x, y, z), "y", [(0, 0), (0, r), (h, r), (h, 0)], 20)
+    if q.get("open"):                                          # its motor hangs in the crane: shaft, coupling and the studs that held it
+        m.lathe((x, 0, z), "y", [(2.88, .34), (3.3, .34), (3.3, .16), (3.95, .16), (3.95, .3), (4.1, .3), (4.1, 0)], 14)
+        for k in range(12): a = k * math.tau / 12; m.tube([(x + 1.05 * math.cos(a), 2.86, z + 1.05 * math.sin(a)), (x + 1.05 * math.cos(a), 3.1, z + 1.05 * math.sin(a))], .035, 5, "steel", True)
+        motor(m, x + .1, z - .12, 3.75, -4); m.box((x - 1.5, 2.26, z - 1.6), (x + 1.5, 2.3, z - 1.35), .01, "steel", skip=""); return
     m.lathe((x, 0, z), "y", [(2.88, 1.0), (4.0, 1.0), (4.4, .72), (4.6, .72), (4.6, 0)], 20, "hull")
     for k in range(12):
         t = k * math.tau / 12; m.push(x, 0, z, math.degrees(t)); m.box((.94, 2.98, -.03), (1.1, 3.95, .03), .01, "hull", skip="", base=-1); m.box((1.55, 2.0, -.05), (1.72, 2.2, .05), .02, "steel", near=True); m.box((.62, 2.24, -.04), (1.02, 2.74, .04), .01, "steel"); m.pop()
     m.push(x, 0, z, 0); m.box((.9, 3.1, -.35), (1.24, 3.7, .35), .05, "steel", skip="")
     m.tube(bend([(1.2, 3.2, 0), (1.62, 3.2, 0), (1.62, .1, 0)], .2, 3), .06, 6, "cable"); m.pop()
+
+
+def motor(m, x, z, y, yaw):
+    """The bell of a motor, off its pump: windings showing below, four eyes, slings."""
+    m.push(x, y, z, yaw); m.lathe((0, 0, 0), "y", [(0, .55), (0, 1.1), (.12, 1.1), (.12, 1.0), (1.2, 1.0), (1.55, .72), (1.72, .72), (1.72, 0)], 24, "hull", base=-2); m.lathe((0, 0, 0), "y", [(.02, .3), (-.22, .34), (-.22, .56), (.02, .6)], 20, "cable")
+    for k in range(12): m.push(0, 0, 0, k * 30); m.box((.94, .2, -.03), (1.1, 1.15, .03), .01, "hull", skip="", base=-3); m.pop()
+    for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1)): m.tube([(a * .62, 1.42, b * .62), (0, 2.35, 0)], .02, 4, "cable")
+    m.pop()
 
 
 @D.look("cellar_pump")
@@ -259,6 +275,60 @@ def console(m, lo, hi, q):
     for i in range(n): m.box((lo[0] + i * w + .06, lo[1] + .12, lo[2] - .02), (lo[0] + (i + 1) * w - .06, hi[1] - .45, lo[2] + .02), .012, "steel", skip="", near=True); m.box((lo[0] + i * w + .06, lo[1] + .12, hi[2] - .02), (lo[0] + (i + 1) * w - .06, hi[1] - .12, hi[2] + .02), .012, "steel", skip="", near=True)
 
 
+def works(s, m):
+    """Pipes, stacks and the tower outside; the crane, the headers and the opened pump inside."""
+    H = 10; K.finish(s, m)
+    for z, h in zip(PUMPS, (9.4, 7.4, 5.6)): K.stack(m, PX, z, H + .6, 1.05, h, h > 9, 0)
+    K.monitor_draw(m, (8.2, H + .6, -11), (12.4, H + 2.4, -1.4)); m.box((9.4, H + .55, 9.6), (13.6, H + 1.0, 12.2), .1, style="clean"); [K.goose(m, x, H + .9, 11, 1.9, .4, 180, .6) for x in (10.4, 12.4)]
+    # the tower: ladder, a wet band, the overflow that runs down its corner, louvres under the head, the bridge to the tanks
+    K.ladder(m, 19.0, 3.2, -13.4, N, 16.2); K.ladder(m, 25.3, 10.5, -11.4, E, 9)
+    for x, z, yaw in ((21.3, -13.4, N), (25.3, -9, E), (21.3, -4.6, S)): K.louvre(m, x, 17.6, z, yaw, 3.2, 2.2)
+    m.tube(bend([(23.9, 21.0, -14.0), (23.9, 21.0, -14.55), (23.9, 4.2, -14.55), (23.9, 3.3, -13.4)], .6, 5), .34, 14, "steel"); [K.flange(m, (23.9, y, -14.55), "y", .34, bolts=False) for y in (6, 9.5, 13, 16.5)]; [K.bar(m, [(23.9, y, -13.4), (23.9, y, -14.6)], .12, .1, side=(1, 0, 0)) for y in (5, 8.5, 12, 15.5)]
+    o = octagon((17.3, 0, -13.4), (25.3, 0, -4.6), .5, .85); o2 = octagon((17.3, 0, -13.4), (25.3, 0, -4.6), .5, .4)
+    for y in (24.2, 24.7): m.tube([(x, y, z) for x, z in o2], .035, 5, "steel", closed=True)
+    for (x, z), (u, v) in zip(o2, o2[1:] + o2[:1]):
+        n = max(1, round(math.hypot(u - x, v - z) / 1.8)); [m.tube([(x + (u - x) * i / n, 23.55, z + (v - z) * i / n), (x + (u - x) * i / n, 24.7, z + (v - z) * i / n)], .03, 5, "steel") for i in range(n)]
+    m.tube([(22.6, 23.4, -12.2), (22.6, 29.4, -12.2)], .06, 7, "steel"); [m.tube([(22.6, 28.2 - k * .7, -12.2), (22.6 + .9 - k * .2, 28.2 - k * .7, -12.2), (22.6 - .9 + k * .2, 28.2 - k * .7, -12.2)], .025, 4, "steel") for k in range(3)]
+    K.gauntry(m, [(25.3, -10.4), (34.4, -10.4)], 5.95, .4); K.flange(m, (25.5, 5.95, -10.4), "x", .5); K.goose(m, 37.6, 8.0, -10.4, 1.8, .3, 90, .5)
+    # the hall outside
+    n, s_, w, e = [next(q for q in s.walls if q["name"] == "hall_wall" and q["axis"] == a and q["at"] == v) for a, v in (("x", -13), ("x", 13), ("z", -17), ("z", 17))]
+    K.panels(m, n, (-14, -1.6, 6, 12.4), -1, 4.8, 8.6, 2.6, ("louvre", "blind", "louvre", "louvre")); K.panels(m, s_, (-13.4, -5.4, 4.6, 13.4), 1, 4.6, 8.4, 3.0, ("louvre", "blind", "blind", "louvre")); K.panels(m, w, (-11.4,), -1, 3.6, 8.2, 2.0, "louvre"); K.panels(m, e, (-1.6, 1.4), 1, 5.6, 8.6, 2.2, "louvre")
+    K.pipe_run(m, [(-8.6, 3.35, 13.62), (-2.4, 3.35, 13.62)], .2, (0, 1), 2.6); K.pipe_run(m, [(2.2, 3.35, 13.62), (9.8, 3.35, 13.62), (9.8, 9.0, 13.62)], .2, (0, 1), 2.6); K.pipe_run(m, [(2.4, 3.2, -13.6), (9.0, 3.2, -13.6), (9.0, 8.8, -13.6)], .16, (0, -1), 2.4)
+    for x, z, yaw, b in ((-16.9, -13.3, N, 0), (4, -13.3, N, 1), (16.7, -13.3, N, 0), (-8.8, 13.3, S, 0), (8.6, 13.3, S, 1), (-17.3, 2.4, W, 0), (17.3, -3.6, E, 1), (17.3, 6.6, E, 0)): K.downpipe(m, x, z, yaw, 9.0, broken=bool(b))
+    K.ladder(m, -6.6, 3.2, 13.3, S, 7.2); K.pipe_run(m, [(-17.6, 8.8, -12), (-17.6, 8.8, 12)], .14, (-1, 0), 2.8, 9)
+    # the transformer's three leads
+    for i in range(3): x = 10.6 + .75 * i; m.lathe((x, 6.4, -13.3), "z", [(-.5, 0), (-.5, .05), (-.4, .11), (-.32, .06), (-.24, .11), (-.16, .06), (-.08, .12), (0, .12)], 9, "cast"); m.tube([(x, 3.1, -16.85), (x + .02, 4.4, -15.6), (x, 6.35, -13.8)], .02, 4, "cable")
+    # the great pipes: a sluice on each with its wheel, manholes, a stile of steel over the middle one
+    for z, x in zip(PUMPS, (-26.4, -22.4, -30.6)):
+        m.lathe((x, LOW, z), "x", [(-.36, R), (-.36, R + .2), (-.22, R + .2), (-.2, R + .1), (.2, R + .1), (.22, R + .2), (.36, R + .2), (.36, R)], 24); m.box((x - .3, LOW + R, z - .8), (x + .3, LOW + R + .5, z + .8), .08, "steel"); K.headstock(m, x, LOW + R + .46, z, 1.5, .6, 180, .45, 1.2)
+    for z, x in ((-7.6, -22.6), (7.6, -23.4), (0, -33.4)): m.lathe((x, LOW + R * .72, z + R * .69), "y", [(0, .34), (.28, .34), (.28, .42), (.36, .42), (.36, 0)], 14); [m.tube([(x + a, LOW + R * .72 + .34, z + R * .69 + b), (x + a, LOW + R * .72 + .42, z + R * .69 + b)], .025, 4, "steel", True) for a, b in K.ring(.38, 8)]
+    # tanks: ladders, an outlet with its valve, a rail and a vent on the lid
+    for x, z, r, h, yaw in ((-38.5, 3.8, 3.4, 7, E), (-36, -18, 4.2, 8.5, E), (37.4, -21, 4.2, 8.5, W), (37.6, -10.4, 3.4, 7, S), (37.4, 22, 4.0, 5.5, W)):
+        a = math.radians(yaw); K.ladder(m, x - math.sin(a) * r + math.cos(a) * .7, 3.1, z - math.cos(a) * r - math.sin(a) * .7, yaw, h - 3.6, h > 6); K.downpipe(m, x - math.sin(a) * r - math.cos(a) * .9, z - math.cos(a) * r + math.sin(a) * .9, yaw, h - 1.3, r=.06, hopper=False)
+        P = [(x + (r * .72) * math.cos(t), h + 1.35, z + (r * .72) * math.sin(t)) for t in np.arange(0, math.tau, math.tau / 14)]; m.tube(P, .03, 5, "steel", closed=True); [m.tube([(q[0], h + .3, q[2]), q], .025, 4, "steel") for q in P]
+        K.goose(m, x + r * .35, h + .72, z, 1.3, .2, 90, .4)
+    # --- inside ---
+    for sg in (-1, 1):                                         # the crane's track on its corbels
+        z = sg * 12.25; m.box((-16.7, 6.62, z - .16), (16.7, 7.05, z + .16), .03, "steel", skip="we"); m.box((-16.7, 7.05, z - .04), (16.7, 7.13, z + .04), 0, "steel", skip="bwe"); [m.prism([(sg * 12.7, 5.7), (sg * 11.95, 6.35), (sg * 11.95, 6.62), (sg * 12.7, 6.62)], "x", x - .25, x + .25, style="clean") for x in np.arange(-15.4, 16, 3.4) if not (sg > 0 and x > 6)]
+    K.crane_bridge(m, "z", PX + .1, -12.2, 12.2, 7.3, 1.5, 7.5, 5.95)
+    for a, b in (((-4.4, -7.6), (-.6, -7.6)), ((-4.4, 7.6), (6.2, 7.6)), ((5.0, -6.6), (5.0, 4.4))): K.grating(m, a, b, .7)
+    K.pipe_run(m, [(-1.8, 2.75, -12.4), (6.0, 2.75, -12.4)], .18, (0, 1), 2.6); K.pipe_run(m, [(16.4, 5.0, -8), (16.4, 5.0, 3.4)], .22, (-1, 0), 3); K.pipe_run(m, [(-15.6, 8.6, 12.4), (5.4, 8.6, 12.4)], .26, (0, -1), 3.6)
+    q = dict(n, holes=[]); K.panels(m, q, (-13.4, -1.2, 9.6), 1, 4.7, 6.5, 2.2, "louvre")
+    K.leak(m, 9.2, 9.95, -8.4, 0, .8, 1.8)
+    for x in (12.6, 14.4): m.tube([(x, 2.4, 8.4), (x, 3.1, 8.4)], .13, 10, "steel")
+    m.tube(bend([(8.0, 2.75, 5.3), (8.0, 2.75, 11.8), (16.2, 2.75, 11.8), (16.2, 2.75, 5.4)], .4, 4), .14, 10, "steel"); K.leak(m, 9.6, 3.08, 6.6, 0, .4, .9); [D.conduit(m, [(9.6 + .12 * i, 6.5, 12.6), (9.6 + .12 * i, 3.7, 12.6)], .025) for i in range(3)]
+    m.box((7.0, 6.2, 8.2), (16.5, 6.26, 8.7), .01, "steel", skip=""); [m.tube([(6.9, 6.3, 8.28 + .09 * i), (16.6, 6.3, 8.28 + .09 * i)], .035, 5, "cable") for i in range(4)]
+    # the cellar: the suction header along the west wall, risers under every pump, the sump's gates, a tray of cables
+    for z in PUMPS: m.tube(bend([(PX, -.3, z), (PX, -.8, z), (-11.3, -.8, z)], .42, 4), .4, 16, "steel"); K.flange(m, (PX - 1.2, -.8, z), "x", .4, bolts=False); m.lathe((-8.6, -.8, z), "x", [(-.24, .4), (-.24, .54), (-.12, .54), (-.1, .48), (.1, .48), (.12, .54), (.24, .54), (.24, .4)], 18)
+    m.tube([(-11.4, -.82, -8.9), (-11.4, -.82, 8.9)], .46, 18, "steel"); [K.flange(m, (-11.4, -.82, z), "z", .46, bolts=False) for z in (-5.6, -2, 3.6)]
+    for x in (0.0, 1.9): K.penstock(m, x, -3.3, 9, N, 1.3, 1.4, -1.0, .0 if x else .25, False); K.wheel(m, (x, -1.05, 8.72), "z", .3)
+    for x in (-10.6, -1.4, 11): K.flap(m, x, -2.6, -9, S, .42, 10, .04)
+    m.box((-11.9, -.72, 4.2), (11.9, -.69, 4.75), .0, "steel", skip=""); [m.tube([(-11.9, -.64 - .01 * (i % 2), 4.26 + .085 * i), (0, -.65, 4.26 + .085 * i), (11.9, -.64, 4.26 + .085 * i)], .036, 5, "cable") for i in range(6)]; [K.bar(m, [(x, -.3, z), (x, -.73, z)], .04, .02) for x in np.arange(-11, 12, 2.4) for z in (4.2, 4.75)]
+    m.tube(bend([(9, -1.4, 3.6), (9, -.75, 3.6), (9, -.75, 8.9)], .3, 4), .3, 14, "steel"); K.flange(m, (9, -1.25, 3.6), "y", .3, bolts=False); K.leak(m, -3.0, -.33, -5.6, -3.58, .5, .9); K.leak(m, 7.4, -.33, -2.4, -3.58, .4, .7)
+    for x in (-9.4, -3.4, 6.6):
+        for z in (-5.2, 5.2): m.box((x - .63, -1.6, z - .63), (x + .63, -1.44, z + .63), .02, "steel", skip="tb", base=-6); [m.box((x + a * .6 - .06, -3.5, z + b * .6 - .06), (x + a * .6 + .06, -2.3, z + b * .6 + .06), .01, "steel", skip="b", base=-6) for a in (-1, 1) for b in (-1, 1)]
+
+
 def extras(s, m):
     H = 10; drifts(s, m)
     # the crane beam over the hatch, a trolley on it, the chain down to the wheel of the fourth pump
@@ -269,11 +339,11 @@ def extras(s, m):
     for z in (-4.4, 4.4): D.portal(m, "x", z, .7, -1.15, 5.35, H, .8, .5)
     for w in s.walls:
         if w["name"] == "hall_wall":
-            out = 1 if w["at"] > 0 else -1; D.pilasters(m, w, 4.0, .14, 1.0, (out,), 2.0 if w["axis"] == "x" else 1.4); D.coping(m, w, .22, .9)
+            out = 1 if w["at"] > 0 else -1; K.crest(m, w, .22, .9, {("x", -13): ((-1.8, .6),), ("x", 13): ((6.4, 9.6),), ("z", -17): ((8.8, 11.0),)}.get((w["axis"], w["at"]), ()))
         if w["name"] == "tower_wall": D.pilasters(m, w, 3.6, .13, .9, (1 if w["at"] in (-5, 24.9) else -1,), 2.2)
     # the roof: a kerb round the open hatch, three cowls
     for a in ((-1.2, -4.4, 5.6, -4.0), (-1.2, 4.0, 5.6, 4.4), (-1.2, -4.0, -.8, 4.0), (5.2, -4.0, 5.6, 4.0)): m.box((a[0], H + .55, a[1]), (a[2], H + 1.0, a[3]), .08, style="clean", skip="b")
-    for z in PUMPS: cowl(m, PX, z, H + .6, 2.1, 3.6)
+    works(s, m)
     cowl(m, 11.6, 6, H + .6, 1.0, 1.8)
     m.rebar(5, H + .3, 0, 6, ("z", 5), (-1, -.2, 0), .5)
     # beams under the hall floor, and stains of the pumps' suction pipes through the cellar
