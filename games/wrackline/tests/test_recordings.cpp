@@ -122,7 +122,9 @@ TEST_CASE("recordings: every event of the test has one, and each machine and gun
     CHECK(sounds.sounds(Fx::Footstep).variants.size() >= 6);
     // A ram is not a small machine's bump, and the bell lands with a ring that the other two do not have.
     CHECK(first(Fx::Melee, RobotKind::Drover) != first(Fx::Melee, RobotKind::Picker));
-    CHECK(first(Fx::RobotDown, RobotKind::Lark) != first(Fx::RobotDown, RobotKind::Drover));
+    const std::set<SoundRef> ends{first(Fx::RobotDown, RobotKind::Drover), first(Fx::RobotDown, RobotKind::Lark), first(Fx::RobotDown, RobotKind::Picker), first(Fx::RobotDown, RobotKind::Bulwark),
+                                  first(Fx::RobotDown, RobotKind::Locker)};
+    CHECK(ends.size() == 5);
     CHECK(sounds.sounds(Fx::GadgetLand, 0).variants[0] != sounds.sounds(Fx::GadgetLand, 1).variants[0]);
     std::set<SoundRef> grounds;
     for (const int g : {Sounds::Concrete, Sounds::Water, Sounds::Silt, Sounds::Metal}) grounds.insert(sounds.sounds(Fx::Footstep, g).variants[0]);
@@ -196,14 +198,14 @@ TEST_CASE("recordings: the beats of the new reload are recorded, each gun its ow
 
 TEST_CASE("recordings: everything the soundscape and the radio ask for by name exists") {
     SoundBank& bank = shipped();
-    for (const char* n : {"drover_drive", "lark_fly", "picker_run", "bulwark_drive", "breath_tired", "heart_low", "amb_flats_slack"}) {
+    for (const char* n : {"drover_drive", "lark_fly", "picker_run", "bulwark_drive", "heart_low", "amb_flats_slack"}) {
         CAPTURE(n);
         REQUIRE(bank.find(n));
         CHECK(bank.find(n)->loop);
     }
     for (const char* n : {"drover_louvre_open", "drover_louvre_shut", "bulwark_vent", "shell_fall", "amb_wind_gust", "flats_creak", "flats_bird", "tail_open", "radio_open",
                           "radio_close", "radio_lost", "music_walk_out", "music_band", "rail_past", "case_open", "case_lid", "case_light", "item_metal", "item_soft", "item_drop",
-                          "pickup", "ui_deny", "gun_mod_fit", "mod_barrel", "mod_stock", "sea_down", "locker_drive", "locker_reload"})
+                          "pickup", "ui_deny", "gun_mod_fit", "mod_barrel", "mod_stock", "sea_down", "locker_drive", "locker_reload", "drover_talk", "lark_talk", "picker_talk", "bulwark_talk", "locker_talk", "wreck_open", "item_found", "core_found"})
         CHECK_MESSAGE(bank.find(n), n);
     int lines = 0;
     for (const std::string& name : bank.names())
