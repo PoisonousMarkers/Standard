@@ -10,7 +10,7 @@ const vec3 kAmberGlow = color::hex(0xffa326), kPale = color::hex(0xf2f4f5), kBra
 constexpr float kFogFades = 1.5f; // s after the cloud is gone
 // Codex's puff is thin (its alpha ends at 0.37) and a little greyer than the one drawn in code, which the cloud was
 // tuned with: this much more makes one puff hide as much, and as pale, as before.
-constexpr float kPuffAlpha = 3.3f, kPuffPale = 1.12f;
+constexpr float kPuffAlpha = 3.3f, kPuffPale = 1.06f;
 constexpr int kDots = 40;
 constexpr float kTicks[] = {0.0f, 0.3f, 0.55f, 0.75f, 0.875f, 0.95f}; // of the fuse: when Gadgets.cpp has the charge beep
 
@@ -347,8 +347,9 @@ void GadgetView::drawFog(Renderer& renderer) {
             if (a * p.color.a < 0.01f) continue;
             p.color.a *= a * (m->painted ? kPuffAlpha : 1.0f);
             // They have no shape of their own: lighter where the sun comes from, darker below.
-            const float light = 0.5f + 0.5f * glm::dot(out / std::max(r, off), sunward);
-            p.color = vec4(vec3(p.color) * (math::lerp(0.50f, 1.05f, light) * (m->painted ? kPuffPale : 1.0f)), p.color.a);
+            // Every puff has a tone of its own as well, or they would melt into one smooth dome.
+            const float light = 0.5f + 0.5f * glm::dot(out / std::max(r, off), sunward), tone = m->painted ? 1.0f + 0.30f * std::sin(9.0f * p.velocityRotation.w) : 1.0f;
+            p.color = vec4(vec3(p.color) * (tone * math::lerp(0.50f, 1.05f, light) * (m->painted ? kPuffPale : 1.0f)), p.color.a);
             all.push_back(p);
         }
         if (all.size() == before) continue;
@@ -366,6 +367,7 @@ void GadgetView::drawFog(Renderer& renderer) {
     params.softness = look.softness;
     params.lit = look.lit;
     params.texture = m->puff;
+    params.roundness = m->painted ? 1.0f : 0.0f;
     params.bounds = bounds;
     renderer.drawParticles(all, params);
 }
