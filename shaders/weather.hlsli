@@ -78,7 +78,7 @@ WeatherWet weatherWet(float3 P, float3 geomN, float flatness, float relief) {
         float m = valueNoise(float3(q * 0.31, 8.1)) * 0.36 + valueNoise(float3(q, 1.7)) * 0.38 + valueNoise(float3(q.y * 3.1, q.x * 2.3, 4.2)) * 0.26;
         float level = lerp(0.80, 0.40, pools);
         float deep = m - level + (0.5 - relief) * 0.17;
-        float hold = smoothstep(0.93, 0.995, geomN.y) * flatness;  // water runs off a slope
+        float hold = smoothstep(0.90, 0.992, geomN.y) * flatness;  // water runs off a slope
         w.puddle = smoothstep(-blur, 0.018 + blur, deep) * hold;
         w.damp = smoothstep(-0.20 - blur, 0.0, deep) * hold;
         float close = saturate(1.8 - length(P - CameraPos.xyz) * 0.1);  // to 18 m; the rings are too small beyond
@@ -109,7 +109,7 @@ void applyWeather(inout float3 albedo, inout float roughness, inout float3 norma
     float soaked = max(max(w.damp, w.puddle), w.wet * (2.0 - w.wet));
     // Floors that nobody has swept since the sea was here: dull all over, or their dry parts look like snow in lamplight.
     soaked = lerp(soaked, 0.55 + 0.45 * soaked, w.roofed * flatness);
-    albedo *= lerp(1.0, lerp(1.0, 0.64, porous * lerp(0.5, 1.0, flatness)), soaked);
+    albedo *= lerp(1.0, lerp(1.0, 0.70, porous * lerp(0.5, 1.0, flatness)), soaked);
     roughness = lerp(roughness, min(roughness, lerp(0.22, 0.42, porous)), smoothstep(0.3, 0.9, max(w.wet, w.damp * 0.8)));
     // Wet ground far off and seen flat: only the wet crests show, level with one another, and mirror the sky.
     float3 toEye = CameraPos.xyz - P;
