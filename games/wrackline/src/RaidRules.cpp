@@ -153,7 +153,7 @@ Tuning tuningFor(const Tuning& t, const DifficultyRules& d) {
     RobotTuning& r = out.robots;
     // Everything a robot can do to you. A new attack has to be added here.
     for (float* damage : {&r.burstDamage, &r.ramDamage, &r.bulwarkRamDamage, &r.railDamage, &r.shellDamage, &r.larkDamage, &r.pickerRam, &r.pulseDamage,
-                          &out.locker.damage, &out.locker.ramDamage, &out.move.fallDamage})
+                          &out.locker.damage, &out.locker.ramDamage, &out.gantry.beamDamage, &out.gantry.missileDamage, &out.move.fallDamage})
         *damage *= d.damageTaken;
     for (float* time : {&r.noticeNear, &r.noticeFar, &r.larkNotice, &r.pickerNotice}) *time *= d.noticeTime;
     return out;

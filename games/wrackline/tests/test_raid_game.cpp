@@ -321,7 +321,7 @@ TEST_CASE("raid: a machine that comes apart leaves its parts, once") {
     RaidProfile p = fresh();
     a.game.begin(p, RaidGame::Kit::Own, 7);
     const auto& robots = a.game.sim().robots();
-    REQUIRE(robots.size() == 9);
+    REQUIRE(robots.size() == 10);
     // The Keelyard's Locker, seen from the embankment.
     size_t locker = 0;
     for (size_t i = 0; i < robots.size(); ++i)
@@ -336,6 +336,41 @@ TEST_CASE("raid: a machine that comes apart leaves its parts, once") {
     MESSAGE((after - before) << " stacks fell out");
     a.run(3.0f);
     CHECK(a.game.loot().ground().size() == after);
+}
+
+TEST_CASE("raid: the Gantry can be asked for its place, and what it was made of lies where you can get at it") {
+    Play a(true);
+    RaidProfile p = fresh();
+    a.game.begin(p, RaidGame::Kit::Own, 7);
+    const auto& robots = a.game.sim().robots();
+    size_t it = 0;
+    for (size_t i = 0; i < robots.size(); ++i)
+        if (robots[i]->kind() == RobotKind::Gantry) it = i;
+    REQUIRE(robots[it]->kind() == RobotKind::Gantry);
+    REQUIRE(a.game.gantryAt());
+    CHECK(*a.game.gantryAt() == robots[it]->position());
+    CHECK(std::string(RaidGround::siteAt(a.game.gantryAt()->z)) == "Outfall");
+    a.clock(500); // its round has begun
+    a.run(20.0f);
+    CHECK(*a.game.gantryAt() == robots[it]->position());
+    a.place(on(40, -347));
+    const vec3 stood = robots[it]->position();
+    const auto before = a.game.loot().ground();
+    a.breakUp(it);
+    CHECK_FALSE(a.game.gantryAt());
+    REQUIRE(a.until([&] { return robots[it]->finished(); }, 20.0f));
+    a.run(1.0f);
+    const auto& after = a.game.loot().ground();
+    MESSAGE((after.size() - before.size()) << " stacks fell out");
+    REQUIRE(after.size() > before.size());
+    for (const auto& g : after) {
+        if (std::any_of(before.begin(), before.end(), [&](const auto& b) { return b.entity == g.entity; })) continue;
+        const vec3 at = a.game.loot().position(g);
+        const float far = glm::length(vec2(at.x - stood.x, at.z - stood.z));
+        CAPTURE(g.stack.item);
+        CHECK(far > 1.8f); // not in the turret, which is 3.5 m wide
+        CHECK(far < 7.0f);
+    }
 }
 
 TEST_CASE("raid: a gun part out of the pack goes on in the field, and the old one goes into the pack") {
@@ -483,15 +518,15 @@ TEST_CASE("raid: a machine that was broken stays broken, and its parts lie where
     };
     a.breakUp(2);
     a.run(12.0f);
-    CHECK(alive(a) == 8);
+    CHECK(alive(a) == 9);
     const size_t lies = a.game.loot().ground().size();
     const RaidProfile kept = quit(p, a.game);
     Play b;
     std::string error;
     REQUIRE_MESSAGE(b.game.resume(kept, &error), error);
-    CHECK(alive(b) == 8);
+    CHECK(alive(b) == 9);
     b.run(2.0f);
-    CHECK(alive(b) == 8);
+    CHECK(alive(b) == 9);
     CHECK(b.game.loot().ground().size() == lies);
 }
 

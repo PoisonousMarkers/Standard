@@ -9,6 +9,7 @@
 #include "RaidSave.h"
 #include "RaidSea.h"
 #include "Sim.h"
+#include <optional>
 
 namespace wl {
 
@@ -46,6 +47,8 @@ public:
     const RaidMap& map() const { return m_map; }
     const PackCarried& carried() const { return m_carried; } // describes things
     float water() const { return m_sim.water(); }
+    // Where the Gantry is now, for whoever may hear it (the town's radio room 3). Nothing once it is broken or gone to the deep.
+    std::optional<vec3> gantryAt() const;
     // What the use key does here, when it is the raid's: an exit or your lost pack. It goes before everything else.
     std::string prompt() const;
     // Is one of these parts in the pack? For the page that changes parts.

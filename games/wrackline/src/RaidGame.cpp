@@ -1,4 +1,5 @@
 #include "RaidGame.h"
+#include "Gantry.h"
 #include <algorithm>
 
 namespace wl {
@@ -15,6 +16,7 @@ const char* salvageOf(RobotKind k) { // as in loot.json
     case RobotKind::Drover: return "drover";
     case RobotKind::Locker: return "locker";
     case RobotKind::Bulwark: return "bulwark";
+    case RobotKind::Gantry: return "gantry";
     default: return "";
     }
 }
@@ -283,13 +285,19 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
     const std::vector<Post>& posts = m_sim.field()->posts;
     for (const auto& r : m_sim.robots())
         if (r->finished()) {
-            const vec3 at = r->position();
+            const vec3 at = r->remains();
             m_loot.machineBroke({salvageOf(r->kind()), posts[static_cast<size_t>(r->id() - 1)].id, {at.x, std::max(at.y, m_sim.field()->ground(at)), at.z}});
         }
 
     m_raid->step({motor.feet(), m_sim.alive(), use.pressed && use.able && raids}, dt);
     follow();
     takeEvents();
+}
+
+std::optional<vec3> RaidGame::gantryAt() const {
+    for (const auto& r : m_sim.robots())
+        if (r->gantry() && !r->dead() && r->gantry()->day() != Gantry::Day::Gone) return r->position();
+    return std::nullopt;
 }
 
 void RaidGame::skipAhead(float seconds) {
