@@ -385,7 +385,7 @@ void RaidScene::updateHud(float dt) {
         const ExitPlace& place = raid.place(i);
         const bool now = state == Raid::ExitState::Coming || state == Raid::ExitState::Here;
         const bool open = raid.open(i) && state != Raid::ExitState::Used && (place.kind != ExitKind::Hatch || m_game->loot().pack.count(kHatchKey) > 0);
-        s.exits.push_back({place.name, raid.status(i), glm::length(raid.afloat(place.at) - feet), now, open});
+        s.exits.push_back({place.name, raid.status(i), place.kind, glm::length(raid.afloat(place.at) - feet), now, open});
     }
     if (raid.lostPack()) {
         s.lostPack = true;

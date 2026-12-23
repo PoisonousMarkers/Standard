@@ -163,9 +163,9 @@ struct RaidHud::Impl::Canvas : UiNode {
         text("Ways out", {x + 52.0f, kMargin + 12.0f}, 23.0f, kPlayer, Left, true);
         float y = kMargin + 46.0f;
         for (const RaidHudState::Exit& e : s.exits) {
-            const vec4 light = e.now ? kPlayer : e.open ? kGreen : kSoft; // a lamp for each
-            box({x + 20.0f, y + 8.0f}, vec2(11.0f), vec4(0.0f, 0.0f, 0.0f, 0.6f), 5.5f);
-            box({x + 22.0f, y + 10.0f}, vec2(7.0f), fade(light, e.now || e.open ? 1.0f : 0.35f), 3.5f);
+            const vec4 light = e.now ? kPlayer : e.open ? kGreen : kSoft; // its sign, lit when it can be used
+            constexpr const char* kSigns[] = {"exit_gate", "exit_skip", "exit_boat", "exit_hatch"}; // as ExitKind
+            image(sign(kSigns[static_cast<size_t>(e.kind)]), {x + 14.0f, y + 1.0f}, vec2(24.0f), fade(light, e.now || e.open ? 1.0f : 0.5f));
             text(e.name, {x + in, y}, kSmall, e.open || e.now ? kWhite : kSoft);
             text(e.status, {x + in + 24.0f + name, y}, kSmall, e.now ? kPlayer : e.open ? kGreen : kSoft);
             text(metres(e.distance), {x + w - 20.0f, y}, kSmall, e.open || e.now ? kWhite : kSoft, Right);
