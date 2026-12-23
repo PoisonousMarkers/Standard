@@ -163,6 +163,9 @@ private:
     bool m_focusVisible = false;
     bool m_mouseOverUi = false;
     vec2 m_lastMouse{-1.0f};
+    u32 m_pressedNode = 0; // the last thing clicked, where and when: a double click ends there
+    vec2 m_pressedAt{0.0f};
+    float m_pressedTime = -1.0f;
     UiNode* m_lastHoverSound = nullptr;
 
     // Navigation repeat.

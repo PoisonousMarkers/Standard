@@ -68,7 +68,8 @@ private:
     Home* m_home = nullptr;
     Town* m_town = nullptr;
     HomeFile* m_file = nullptr; // null in the real game: Campaign::save
-    bool m_unsaved = false;     // the last try failed
+    bool unsaved() const { return real() && m_homeOptions.game->unsaved(); } // perhaps since the raid before
+    bool m_leaveAnyway = false; // it was said that leaving loses what is not saved
     RaidPages m_out;
     LandRef m_land; // where the next raid goes; read when it is first asked about
     StorageScreen m_storage;

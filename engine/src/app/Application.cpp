@@ -242,9 +242,11 @@ bool Application::loadProjectSettings(const std::string& projectDir) {
 
 void Application::applyPendingScene() {
     if (!m_pendingScene) return;
+    const bool keysOnly = m_scene && m_scene->ui().focusVisible(); // came here without the mouse: shows where the focus is
     if (m_scene) m_scene->onExit();
     m_scene = std::move(m_pendingScene);
     m_scene->m_app = this;
+    m_scene->ui().setFocusVisible(keysOnly);
     applyScenePhysics(*m_scene);
     m_scene->onEnter();
 }

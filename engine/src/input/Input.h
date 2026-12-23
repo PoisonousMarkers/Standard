@@ -132,6 +132,7 @@ private:
     std::array<bool, kKeyCount> m_keys{};
     std::array<bool, kKeyCount> m_prevKeys{};
     std::array<bool, kKeyCount> m_latchedPressed{};
+    std::vector<Key> m_keysUpNext; // released in the frame they were pressed: go up next frame
     std::array<bool, 5> m_mouse{};
     std::array<bool, 5> m_prevMouse{};
     std::array<bool, 5> m_latchedMouse{};
@@ -149,6 +150,7 @@ private:
         std::array<bool, kPadButtons> buttons{};
         std::array<bool, kPadButtons> prev{};
         std::array<bool, kPadButtons> latched{};
+        std::array<bool, kPadButtons> releaseNext{}; // as for the mouse
         std::array<bool, kPadButtons> eaten{}; // consumePress this frame
         std::array<float, kPadAxes> axes{};
     };

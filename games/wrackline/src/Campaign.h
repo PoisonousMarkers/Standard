@@ -52,6 +52,7 @@ public:
     bool startNew(std::string* error = nullptr); // and saves it. A file that was refused is kept beside it
     bool startEmpty(std::string* error = nullptr) { return m_file.startNew(error); } // without a file yet
     bool save(std::string* error = nullptr);
+    bool unsaved() const { return m_unsaved; } // the last save failed: what has changed since is nowhere but here
     std::string where() const; // "In raid 3, Fair Tide, 14:20 left"
 
     // --- Out and back ---
@@ -74,6 +75,7 @@ private:
     std::string m_slot;
     HomeFile m_file;
     File m_state = File::None;
+    bool m_unsaved = false;
 };
 
 } // namespace wl

@@ -9,6 +9,8 @@ void Input::beginFrame() {
     m_prevMouse = m_mouse;
     for (size_t i = 0; i < m_mouse.size(); ++i)
         if (m_releaseNext[i]) m_mouse[i] = m_releaseNext[i] = false;
+    for (const Key k : m_keysUpNext) m_keys[k] = false;
+    m_keysUpNext.clear();
     m_mouseDelta = vec2(0.0f);
     m_wheel = 0.0f;
     m_mouseBlocked = false;
@@ -18,6 +20,8 @@ void Input::beginFrame() {
     m_padsRemoved = 0;
     for (Pad& p : m_pads) {
         p.prev = p.buttons;
+        for (size_t i = 0; i < p.buttons.size(); ++i)
+            if (p.releaseNext[i]) p.buttons[i] = p.releaseNext[i] = false;
         p.eaten.fill(false);
     }
 }
@@ -25,7 +29,10 @@ void Input::beginFrame() {
 void Input::onKey(Key key, bool down) {
     if (!valid(key)) return;
     if (down && !m_keys[key]) m_latchedPressed[key] = true;
-    m_keys[key] = down;
+    // Down and up within one frame stays down until the next, like a click (onMouseButton).
+    std::erase(m_keysUpNext, key);
+    if (!down && m_keys[key] && !m_prevKeys[key]) m_keysUpNext.push_back(key);
+    else m_keys[key] = down;
     m_lastDevice = InputDevice::KeyboardMouse;
 }
 
@@ -50,10 +57,17 @@ void Input::onMouseMove(vec2 position, vec2 delta) {
 void Input::onMouseWheel(float dy) { m_wheel += dy; }
 
 void Input::onFocusLost() {
+    // The player let go of no key or button, so none reads as released (a mouse drag does end).
     m_keys.fill(false);
+    m_prevKeys.fill(false);
+    m_keysUpNext.clear();
     m_mouse.fill(false);
     m_releaseNext.fill(false);
-    for (Pad& p : m_pads) p.buttons.fill(false);
+    for (Pad& p : m_pads) {
+        p.buttons.fill(false);
+        p.prev.fill(false);
+        p.releaseNext.fill(false);
+    }
 }
 
 void Input::onTextInput(std::string_view utf8) { m_text += utf8; }
@@ -88,7 +102,8 @@ void Input::onGamepadButton(u32 id, GamepadButton button, bool down) {
     }
     const auto b = static_cast<size_t>(button);
     if (down && !p->buttons[b]) p->latched[b] = true;
-    p->buttons[b] = down;
+    p->releaseNext[b] = !down && p->buttons[b] && !p->prev[b];
+    if (!p->releaseNext[b]) p->buttons[b] = down;
     m_lastDevice = InputDevice::Gamepad;
 }
 

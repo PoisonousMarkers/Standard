@@ -61,6 +61,12 @@ public:
     virtual bool wantsMouse() const { return m_sim && !menuOpen() && !m_bench.visible(); }
     void setGraphics(const GraphicsSettings& g); // at once; what is in the file stays (GraphicsBench.h)
     bool atMainMenu() const { return m_mainMenu.visible(); }
+    // For the self-tests from outside (HuntTest.h).
+    bool waiting() const { return menuOpen(); } // behind a page
+    bool partsOpen() const { return m_bench.visible(); }
+    const PlayerInput& devices() const { return m_input; }
+    Campaign* menuGame() { return m_campaign.get(); } // the one that the main menu offers
+    Sim* sim() { return m_sim; }
 
 protected: // for scenes that add to this one
     virtual Sim& makeSim(u32 seed);  // builds the ground too

@@ -41,7 +41,7 @@ public:
     Tuning* tuning() override { return nullptr; } // the difficulty is on it, so it is not for changing and saving
 
 public:
-    // For the self-tests from outside (LoopTest.h, FlatsTest.h).
+    // For the self-tests from outside (LoopTest.h, FlatsTest.h, HuntTest.h).
     RaidGame& game() { return *m_game; }
     Campaign* campaign() { return m_campaign.get(); }
     bool playing() const { return m_page == Page::Play; }
@@ -49,6 +49,8 @@ public:
     bool reporting() const { return m_page == Page::End; }
     const std::optional<RaidResult>& result() const { return m_result; }
     bool starting() const { return m_page == Page::Start; }
+    bool arriving() const { return m_page == Page::Arrive; }
+    bool ending() const { return m_page == Page::Ending; }
     bool searching() const { return m_screen.visible(); } // the pack is open, or a case
     bool rideThere(size_t exit) const { return m_props.rideThere(exit); } // a car or boat to be seen
 

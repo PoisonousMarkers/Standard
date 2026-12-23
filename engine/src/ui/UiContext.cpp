@@ -651,6 +651,7 @@ void UiContext::handleMouse(Input& input) {
     const bool moved = p != m_lastMouse;
     m_lastMouse = p;
     if (moved && input.mouseDelta() != vec2(0.0f)) m_focusVisible = false;
+    else if (input.lastDevice() == InputDevice::Gamepad) m_focusVisible = true; // on a page that just came up too
 
     UiNode* hit = hitTest(p);
     UiNode* hover = hit && hit->enabled() ? hit : nullptr;
@@ -673,6 +674,12 @@ void UiContext::handleMouse(Input& input) {
             hover = hit && hit->enabled() ? hit : nullptr;
             m_hovered = hover;
         }
+        // The second click of a double click is not meant for what the first one brought up under the mouse.
+        constexpr float kDoubleClick = 0.3f, kSamePlace = 6.0f;
+        if (hover && m_pressedNode && hover->handle() != m_pressedNode && m_time - m_pressedTime < kDoubleClick &&
+            glm::length(p - m_pressedAt) < kSamePlace)
+            hover = nullptr;
+        else m_pressedNode = hover ? hover->handle() : 0, m_pressedTime = m_time, m_pressedAt = p;
         if (hover) {
             m_captured = hover;
             if (hover->m_focusable) setFocus(hover);

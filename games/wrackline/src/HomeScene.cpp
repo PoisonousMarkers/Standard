@@ -139,6 +139,7 @@ void HomeScene::onEnter() {
     }
 
     m_screen.open();
+    if (notice.empty() && unsaved()) notice = "What happened in the raid is not saved yet. It is tried again when you change something here, or leave.";
     if (!notice.empty()) m_screen.say(notice);
     app().window().setRelativeMouse(false);
 
@@ -165,14 +166,16 @@ void HomeScene::onExit() {
 
 // Closing the window: another try, if the last one could not save.
 void HomeScene::onQuit() {
-    if (m_unsaved) save();
+    if (unsaved()) save();
 }
 
 void HomeScene::leave() {
-    if (m_unsaved) save();
-    if (m_unsaved) { // what is not saved is nowhere but here
+    const bool anyway = m_leaveAnyway;
+    if (unsaved()) save();
+    if (unsaved() && !anyway) { // what is not saved is nowhere but here
+        m_leaveAnyway = true;
         m_screen.open();
-        return m_screen.say("This could not be saved. It is tried again when you leave, or close the window.");
+        return m_screen.say("This could not be saved. Leave once more to go all the same, and lose what has changed.");
     }
     if (real()) return app().setScene(std::make_unique<YardScene>(Options{.gadgets = true, .panel = m_options.panel, .graphics = m_options.graphics})); // the main menu
     if (m_homeOptions.back) app().setScene(m_homeOptions.back());
@@ -183,7 +186,7 @@ void HomeScene::save() {
     if (m_homeOptions.shot > 0) return;
     std::string error;
     const bool ok = real() ? m_homeOptions.game->save(&error) : m_file->save(&error);
-    m_unsaved = !ok && real();
+    m_leaveAnyway = false;
     if (!ok) m_screen.say(real() ? error : "Not saved: " + error);
 }
 

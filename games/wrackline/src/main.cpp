@@ -2,6 +2,8 @@
 //
 //   wrackline                   the main menu: the game (Campaign.h), and the test areas
 //   --game --selftest           plays the whole game with real keys: menu, town, raids, report, stop and go on (LoopTest.h)
+//   --game --hunt WHAT [--hunt-seconds N]  tries to break the game with real events: pad, keys, mouse, stops, settings, or a number,
+//                               which is the seed of a monkey (HuntTest.h)
 //   --area N                    straight into an area: 0 course, 1 water, 2 firing lane, 3 Drover pen, 4 arena, 5 Bulwark ground, 6 the models side by side, 7 the Locker's lane
 //   --shot N                    a staged moment for screenshots, 1..27 (with --frames / --capture), 0 = the menu
 //   --pass-02                   the robot models before Stage 03 (assets/models instead of assets/models/stage-03)
@@ -52,6 +54,7 @@
 #include "FxScene.h"
 #include "GraphicsBench.h"
 #include "HomeScene.h"
+#include "HuntTest.h"
 #include "LockerScene.h"
 #include "LoopTest.h"
 #include "LootScene.h"
@@ -110,6 +113,7 @@ int main(int argc, char** argv) {
     [[maybe_unused]] bool openPanel = false;
     bool tide = false, raid = false, storage = false, game = false;
     std::string guns;
+    wl::HuntOptions hunt;
     wl::TideOptions tideOptions;
     bool flats = false, setOut = false;
     std::string siteShot, bakeWays;
@@ -143,6 +147,8 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--area") && more) opt.area = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--shot") && more) opt.shot = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--game")) game = true;
+        else if (!std::strcmp(a, "--hunt") && more) game = true, hunt.what = argv[++i];
+        else if (!std::strcmp(a, "--hunt-seconds") && more) hunt.seconds = std::atof(argv[++i]);
         else if (!std::strcmp(a, "--raid")) raid = true;
         else if (!std::strcmp(a, "--guns") && more) guns = argv[++i];
         else if (!std::strcmp(a, "--raid-shot") && more) raid = true, raidShot = std::max(std::atoi(argv[++i]), 1);
@@ -225,8 +231,8 @@ int main(int argc, char** argv) {
         std::printf("%s %s\n", ok ? "the ways are in" : "the ways could not be written to", bakeWays.c_str());
         return ok ? 0 : 1;
     }
-    const bool loop = game && opt.selftest, walk = flats && opt.selftest; // the scenes play as always, and LoopTest or FlatsTest is at the keys
-    if (loop || walk) opt.selftest = false, opt.gadgets = true, opt.seed = 1, cfg.maxFrames = 1 << 30;
+    const bool hunting = !hunt.what.empty(), loop = game && opt.selftest && !hunting, walk = flats && opt.selftest; // the scenes play as always, and LoopTest or FlatsTest is at the keys
+    if (loop || walk || hunting) opt.selftest = false, opt.gadgets = true, opt.seed = 1, cfg.maxFrames = 1 << 30;
     // Counted frames last a sixtieth of a second each, however slow they are drawn. The reel and the self-test end by themselves.
     if (!reel.empty() || !effects.empty() || ((loot.on || storage || raid) && opt.selftest)) cfg.maxFrames = 1 << 30;
     // The demo has the gadgets everywhere; --pass-02 stays as it was.
@@ -238,15 +244,16 @@ int main(int argc, char** argv) {
     cfg.appName = opt.selftest ? "Wrackline-selftest" : "Wrackline";
     if (raid && opt.selftest) cfg.appName = "Wrackline-raid-selftest";
     if (loop) cfg.appName = "Wrackline-game-selftest";
+    if (hunting) cfg.appName = "Wrackline-hunt";
     if (walk) cfg.appName = "Wrackline-flats-selftest";
 #if WL_TUNING_PANEL
     // Screenshots and the self-test show the shipped values, not the ones being tried out.
-    opt.panel = (openPanel || (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && !tide && raidShot == 0 && !bench)); // the panel only knows the yard
+    opt.panel = (openPanel || (!opt.selftest && !loop && !walk && !hunting && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && !tide && raidShot == 0 && !bench)); // the panel only knows the yard
     cfg.srgbSwapchain = false; // the panel draws straight to it
 #endif
     // session.log says when and why the game closed. Not for scripted runs.
     std::string logPath;
-    if (!opt.selftest && !loop && !walk && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && raidShot == 0 && !bench)
+    if (!opt.selftest && !loop && !walk && !hunting && opt.shot < 0 && fit == 0 && locker == 0 && gantry == 0 && reel.empty() && effects.empty() && raidShot == 0 && !bench)
         if (char* pref = SDL_GetPrefPath(cfg.orgName.c_str(), cfg.appName.c_str())) {
             logPath = std::string(pref) + "session.log";
             SDL_free(pref);
@@ -259,6 +266,8 @@ int main(int argc, char** argv) {
         sd::Application app(cfg, argc, argv);
         wl::LoopTest* test = nullptr; // before the first scene, which looks for a saved game
         if (loop) test = static_cast<wl::LoopTest*>(app.attachLayer(std::make_unique<wl::LoopTest>()));
+        wl::HuntTest* hunter = nullptr;
+        if (hunting) hunter = static_cast<wl::HuntTest*>(app.attachLayer(std::make_unique<wl::HuntTest>(hunt)));
         wl::FlatsTest* walker = nullptr;
         if (walk) walker = static_cast<wl::FlatsTest*>(app.attachLayer(std::make_unique<wl::FlatsTest>(picturesTo)));
         tideOptions.selftest = opt.selftest;
@@ -281,7 +290,9 @@ int main(int argc, char** argv) {
 #if WL_TUNING_PANEL
         if (opt.panel) app.attachLayer(makePanel(app, cfg, openPanel));
 #endif
-        const int code = app.run();
+        int code = app.run();
+        while (hunter && hunter->again()) code = app.run();
+        if (hunter) return hunter->finish();
         if (test) return test->finish();
         if (walker) return walker->finish();
         return code != 0 ? code : wl::g_exitCode;

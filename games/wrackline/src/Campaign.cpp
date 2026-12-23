@@ -76,8 +76,10 @@ bool Campaign::save(std::string* error) {
     m_file.summary = where();
     if (std::string why; !m_file.save(&why)) {
         if (error) *error = "Not saved: " + why;
+        m_unsaved = true;
         return false;
     }
+    m_unsaved = false;
     return true;
 }
 
