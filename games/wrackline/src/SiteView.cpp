@@ -43,6 +43,7 @@ SiteView::SiteView(World& world, Renderer& renderer, const FlatsLand& land) : m_
         for (const SiteFile::Lamp& l : s.lamps) m_lamps.push_back({l, s.roomAt(l.at) != nullptr});
     }
     std::erase_if(m_loading, [](const Loading& l) { return !l.model; });
+    m_all = m_loading.size();
     for (int i = 0; i < kLamps; ++i) {
         PointLightComponent light;
         light.enabled = false;
@@ -89,14 +90,19 @@ void SiteView::place(const Loading& l) {
 
 void SiteView::finish(Renderer& renderer) {
     renderer.asyncLoader().finishAll();
+    settle();
 }
 
-void SiteView::update(const vec3& eye, float fovY) {
+void SiteView::settle() {
     std::erase_if(m_loading, [&](const Loading& l) {
         if (l.model->loading) return false;
         place(l);
         return true;
     });
+}
+
+void SiteView::update(const vec3& eye, float fovY) {
+    settle();
     const float zoom = std::tan(0.5f * fovY) / std::tan(math::radians(30.0f));
     for (const Part& p : m_parts) {
         const vec3 off = (eye - glm::clamp(eye, p.lo, p.hi)) * zoom;

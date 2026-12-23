@@ -397,6 +397,7 @@ struct RaidPages::Impl {
     UiPanel* page = nullptr;
     UiButton* first = nullptr;
     RaidPageActions actions;
+    UiNode* bar = nullptr; // of arrive()
     bool open = false;
     std::function<void()> back; // Esc or B; none: they do nothing
 
@@ -404,6 +405,7 @@ struct RaidPages::Impl {
     UiPanel& begin(const std::string& title, const std::string& line, const std::string& error, float width, Behind behind = Behind::Game) {
         page->clearChildren();
         first = nullptr;
+        bar = nullptr;
         back = {};
         const bool sunk = behind == Behind::Sunk;
         if (behind != Behind::Game) {
@@ -415,7 +417,7 @@ struct RaidPages::Impl {
         }
         // Beside the picture's own subject, where there is room for both.
         const bool beside = (behind == Behind::Ferry || sunk) && ui->size().x > width + 520.0f;
-        page->setAlign(beside ? UiAlign::End : UiAlign::Center).setPadding(beside ? UiEdges(0.0f, 0.0f, 60.0f, 0.0f) : UiEdges(0.0f));
+        page->setAlign(beside ? UiAlign::End : UiAlign::Center).setJustify(UiJustify::Center).setPadding(beside ? UiEdges(0.0f, 0.0f, 60.0f, 0.0f) : UiEdges(0.0f));
         UiPanel& panel = page->add<UiPanel>();
         panel.setWidth(px(width)).setPadding(UiEdges(30.0f)).setGap(20.0f);
         panelLook(panel);
@@ -524,6 +526,35 @@ void RaidPages::start(const RaidStartInfo& info, bool keepFocus) {
     quit.setWidth(fill());
     quit.onClick([self] { self->actions.quit(); });
     m->show(*focus);
+}
+
+void RaidPages::arrive(const std::string& tide) {
+    UiPanel& page = *m->page;
+    page.clearChildren();
+    m->first = nullptr;
+    m->back = {};
+    backdrop(page, "scenes/flats.jpg", {0.62f, 0.5f});
+    page.add<Mist>().high = 0.62f;
+    shade(page, 0.75f);
+    page.setAlign(UiAlign::Start).setJustify(UiJustify::End).setPadding(UiEdges(90.0f, 0.0f, 0.0f, 84.0f)); // down where it is dark
+    UiNode& words = page.add<UiNode>();
+    words.setGap(12.0f).setWidth(px(760.0f));
+    std::string name = m->about;
+    if (!name.empty()) name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+    wl::title(words, name, 72.0f, kCream);
+    label(words, tide + ". The water is off the ground. Get out before the sea is back.", 24.0f, kCream).setWidth(fill());
+    UiNode& groove = words.add<UiNode>();
+    groove.setWidth(px(460.0f)).setHeight(px(5.0f));
+    groove.style.normal.background = {vec3(kSoft), 0.25f};
+    m->bar = &groove.add<UiNode>();
+    m->bar->setWidth(percent(0)).setHeight(px(5.0f));
+    m->bar->style.normal.background = kPlayer;
+    m->ui->setFocus(nullptr);
+    if (!m->open) page.show(UiTransition::Fade, 0.12f);
+    m->open = true;
+}
+void RaidPages::arriving(float share) {
+    if (m->bar) m->bar->setWidth(percent(100.0f * math::saturate(share)));
 }
 
 void RaidPages::pause(const std::string& error, bool graphics) {

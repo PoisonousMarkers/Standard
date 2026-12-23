@@ -53,7 +53,7 @@ public:
     bool rideThere(size_t exit) const { return m_props.rideThere(exit); } // a car or boat to be seen
 
 private:
-    enum class Page { Start, Play, Pause, Ending, End }; // Ending: a moment to see it before the last page
+    enum class Page { Start, Arrive, Play, Pause, Ending, End }; // Arrive: the ground is still coming in. Ending: a moment to see it before the last page
 
     // What the yard's scene asks
     Sim& makeSim(u32 seed) override;
@@ -76,6 +76,7 @@ private:
     enum class Which { Found, Own, All }; // All: but not the free kit
     std::vector<RaidEndInfo::Thing> summed(const Json& things, Which which); // one for each item, with what it is worth in town
     void goPlay();
+    void arrive(); // the same, once the ground is there
     void begin();   // the real game's raid
     void setOut(RaidGame::Kit kit);
     void started(); // after either
@@ -123,6 +124,7 @@ private:
     Page m_page = Page::Start;
     bool m_skip = false, m_hurt = false;
     std::string m_saveError, m_error; // m_error: said once, on the start page
+    float m_arriving = 0.0f; // s
     float m_sinceSave = 0.0f, m_ending = 0.0f;
     std::optional<RaidResult> m_result;
     RaidReport m_report; // the real game's

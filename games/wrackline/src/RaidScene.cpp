@@ -256,6 +256,7 @@ void RaidScene::closeMenus() {
 }
 
 void RaidScene::goPlay() {
+    if (m_sites && !m_sites->ready()) return arrive();
     m_pages.close();
     m_page = Page::Play;
     m_error.clear();
@@ -454,7 +455,23 @@ float RaidScene::angleTo(const vec3& p) const {
     return std::atan2(glm::dot(d, yawRight(m_sim->yaw())), glm::dot(d, yawForward(m_sim->yaw())));
 }
 
+// Nobody should stand among bare white walls: a page until the ground is there, which takes a few seconds the first time.
+void RaidScene::arrive() {
+    halt(Page::Arrive);
+    m_arriving = 0.0f;
+    m_pages.arrive(m_rules.rules(m_game->raid() ? m_game->raid()->difficulty() : m_profile.difficulty).name);
+    app().renderer().asyncLoader().setBudget(0, 24.0); // nothing has to run smoothly meanwhile
+}
+
 void RaidScene::draw(float alpha, float dt) {
+    if (m_page == Page::Arrive) {
+        m_arriving += static_cast<float>(app().timing().frameSeconds);
+        m_pages.arriving(m_sites->share());
+        if (m_sites->ready() && (m_arriving > 0.8f || m_options.selftest)) { // not just a flicker of a page
+            app().renderer().asyncLoader().setBudget(24u << 20, 4.0); // as it was
+            goPlay();
+        }
+    }
     if (m_page == Page::Start) {
         // A slow look down the ground behind the page.
         m_menuTime += math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f);
@@ -596,12 +613,12 @@ void RaidScene::stage() {
     const Things lost = {{{Where::Kit, Pack::kGuns}, {"scupper", 1, 1}}, {{Where::Pack, 0}, {"scupper_round", 24, 24}}, {{Where::Pack, 1}, {"copper_cable", 3}}};
     const LostPack old{map.wrack({4.0f, 0.0f, -70.0f}, m_rules.times.wrackLine), toJson(lost), 2};
 
+    if (m_sites) m_sites->finish(app().renderer()); // a picture doesn't wait
     if (m_raidShot >= 40 && m_raidShot != kSiteShot) return stageTracks();
     switch (m_raidShot) {
     case kSiteShot: // the file's minutes are those of a raid on Fair Tide
         m_profile.difficulty = Difficulty::Fair;
         setOut(RaidGame::Kit::Free);
-        m_sites->finish(app().renderer());
         showPicture();
         break;
     case 1:

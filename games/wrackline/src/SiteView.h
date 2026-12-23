@@ -17,6 +17,7 @@ public:
     void update(const vec3& eye, float fovY); // radians: a sight brings everything nearer
     void finish(Renderer& renderer); // everything there now, for a picture
     bool ready() const { return m_loading.empty(); }
+    float share() const { return m_all == 0 ? 1.0f : 1.0f - static_cast<float>(m_loading.size()) / static_cast<float>(m_all); } // of it that is there
 
     static constexpr float kNear = 60.0f; // m, how far the parts named n... are drawn
     static constexpr float kSome = 35.0f, kLittle = 100.0f, kSiteLittle = 70.0f; // m, PLACEHOLDER: from here on a prop has some of its corners, then few; so does a site
@@ -40,10 +41,12 @@ private:
         int lamp = -1; // of m_lamps
     };
     void place(const Loading& l);
+    void settle(); // what has come in since
     void light(const vec3& eye);
 
     World& m_world;
     std::vector<Loading> m_loading;
+    size_t m_all = 0;
     std::vector<Part> m_parts;
     struct Lamp : SiteFile::Lamp {
         bool roofed = false;

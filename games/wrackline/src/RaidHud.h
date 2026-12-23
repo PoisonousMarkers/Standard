@@ -142,6 +142,8 @@ public:
     void build(Scene& scene, RaidPageActions actions, const std::string& about); // about: the ground
     void start(const RaidStartInfo& info, bool keepFocus = false); // keepFocus: on the difficulty chosen
     void out(const RaidOutInfo& info, RaidOutFocus focus = RaidOutFocus::Go); // needs choose, goOut, toTown and boat
+    void arrive(const std::string& tide); // while the ground comes in; arriving(): how much of it is there, 0 to 1
+    void arriving(float share);
     void pause(const std::string& error, bool graphics = false); // graphics: their page in place of the controls
     void end(const RaidEndInfo& info);
     void close();
