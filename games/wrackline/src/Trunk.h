@@ -26,6 +26,7 @@ struct TrunkInput {
     float ground = 1.0f, still = 1.0f;         // 0..1: on the feet; going nowhere
     float rise = 0.0f, dip = 0.0f, reach = 0.0f, slope = 0.0f; // m/s; how hard a landing goes into the back; 0..1: the legs go out for the ground; radians
     float side = 1.0f;        // shoulder, -1..1
+    float stands = 1.0f;      // the foot that is further back: 1 right, -1 left
     vec2 feet{0.0f};          // metres the middle between the feet is right of and ahead of the body
     float sinceShot = 10.0f;
     int weapon = 0;
@@ -58,7 +59,7 @@ private:
     bool m_looking = false, m_walking = false;
     Weight m_hipLean, m_chestLean, m_hipPush, m_chestPush, m_carry, m_headCarry; // forward
     Weight m_overAcross, m_overAhead; // the hips over the feet
-    Weight m_brace;           // over the foot that brakes
+    Weight m_brace, m_chestBrace; // against the foot that brakes
     Weight m_hipSide, m_chestSide, m_headSide, m_sit;
     Weight m_rest, m_over, m_chestOver, m_glance, m_nod, m_chestGlance, m_settle, m_settleNod;
     Weight m_land, m_headLand, m_chestLand, m_leapHips, m_leapChest, m_shot, m_headShot, m_headYaw, m_fold, m_headFold;

@@ -48,6 +48,7 @@ public:
     float share() const { return m_share; }     // of those two steps that one foot stands: under a half both leave the floor
     float moving() const { return m_moving; }   // 0 standing .. 1 on the way
     int foremost() const { return glm::dot(m_feet[0].now.at - m_feet[1].now.at, m_go.way) > 0.0f ? 0 : 1; } // the foot that is ahead
+    int front() const { return m_front; }       // the foot that stands ahead when nobody goes anywhere
     int back() const { return m_back; }         // the foot that pushed off when the body last left the floor
 
 private:
@@ -92,7 +93,7 @@ private:
     bool m_fresh = true, m_going = false, m_wasOnFeet = true;
     float m_hips = 0.0f, m_drop = 0.0f, m_dropSpeed = 0.0f, m_slope = 0.0f, m_phase = 0.0f, m_sway = 0.0f, m_offset = 0.0f, m_late = 0.0f, m_share = 0.6f, m_moving = 0.0f;
     Stride m_go;
-    int m_back = 0, m_steps = 0;
+    int m_back = 0, m_steps = 0, m_front = 0;
     int m_brakeFoot = 0;     // stands out ahead at the end of a run
     float m_brake = 0.0f, m_brakeAt = 0.0f, m_sinceStop = 9.0f, m_sinceGo = 9.0f, m_was = 0.0f; // how hard that was; seconds; the speed of the last moments
     vec3 m_brakeWay{0.0f};

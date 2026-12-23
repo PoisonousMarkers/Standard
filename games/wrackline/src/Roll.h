@@ -20,6 +20,7 @@ struct RollPose {
     float hips = 1.0f;       // metres over the ground, where nothing lies on it
     float ahead = 0.0f;      // metres they are ahead of the body
     float legs = 0.0f;       // 0..1: how much of the legs it has, against the steps
+    float through = 0.0f;    // the same for the one that makes the first step out of it: it stays folded until it is past the other
     std::array<vec3, 2> leg{}; // left, right: radians the thigh is up in front of the hips, the knee is bent, the toes are pointed
     bool steps = true;       // a boot is on the ground
     float shorter = 1.0f;    // times the length of the steps: the first ones out of it are quick

@@ -360,6 +360,8 @@ struct PlayerModel::Impl {
     float slid = 0.0f, flying = 9.0f;   // seconds since a slide, a jump began
     Spring gather;                      // metres the hips stay behind as a jump leaves the floor
     std::array<vec3, 2> pushedAt{};     // where the feet that push it off stand
+    vec2 pushedHeel{0.0f};              // and how far their heels are up
+    float leftFrom = 0.0f;              // how high the floor was
     std::array<bool, 2> pushes{};       // which ones do
     Spring reachDown;                   // 0..1: the legs go out for the ground
     float over = 0.0f;                  // metres the ground is under it in a jump
@@ -741,7 +743,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
     const quat slideFloor = glm::slerp(quat(1, 0, 0, 0), b.floor, b.slide); // the whole figure lies along the ground it slides on
     const RollPose over = fluid && b.rolled < kRollOver ? rollPose(b.rolled, b.rolledBack) : RollPose{};
     b.rollSteps += math::kPi * speed * dt / stepLength(speed, speed > 0.1f ? ahead / speed : 1.0f) * (1.0f / over.shorter - (rolling ? 0.0f : 1.0f));
-    const float tuck = fluid ? over.weight : rolling ? bump(p.roll, 0.0f, 0.20f, 0.72f, 1.0f) : 0.0f, close = fluid ? over.gun : tuck, rolledLegs = fluid ? over.legs : tuck;
+    const float tuck = fluid ? over.weight : rolling ? bump(p.roll, 0.0f, 0.20f, 0.72f, 1.0f) : 0.0f, close = fluid ? over.gun : tuck;
     const bool backwards = rolling && (fluid ? b.rolledBack : glm::dot(p.rollDirection, lookF) < -0.35f);
 
     // Speeding up leans you into it, slowing down sits you back.
@@ -800,9 +802,9 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         if (rolling && steps) g.travel = std::atan2(-p.rollDirection.x, -p.rollDirection.z) + (b.rolledBack ? math::kPi : 0.0f);
         g.rise = p.velocity.y;
         if (st == MoveState::Air && b.lastState != MoveState::Air) { // it may be a jump: the speed shows a picture later
-            b.leaves = !b.fresh;
+            b.leaves = !b.fresh, b.leftFrom = p.feet.y;
             for (const int s : {0, 1})
-                if (const Foothold& f = b.steps.foot(s); true) b.pushedAt[static_cast<size_t>(s)] = f.standing ? f.at : vec3(f.at.x, p.feet.y, f.at.z) + flat * dt; // one that is not down yet gets there at once
+                b.pushedAt[static_cast<size_t>(s)] = b.steps.foot(s).at, b.pushedHeel[static_cast<size_t>(s)] = b.steps.foot(s).heel;
         }
         const bool jumped = b.leaves && st == MoveState::Air && p.rising > 2.5f && b.flying < 0.06f;
         const bool free = b.air < 0.35f && b.slide < 0.35f && b.climb < 0.35f; // or they would change places in the middle of it
@@ -902,6 +904,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         in.leap = math::saturate(0.5f - 0.1f * b.rise), in.knee = (b.first ? 1.0f : -1.0f) * (1.0f - b.sprung) * math::saturate(b.speed / 3.0f);
         const vec3 middle2 = 0.5f * (b.steps.foot(0).at + b.steps.foot(1).at) - p.feet;
         in.feet = {glm::dot(middle2, yawRight(hipsYaw)), glm::dot(middle2, yawForward(hipsYaw))};
+        in.stands = b.steps.front() ? -1.0f : 1.0f;
         in.side = p.side, in.sinceShot = p.sinceShot, in.weapon = p.weapon;
         body = b.trunk.step(in, p.motion, dt);
         b.search.trunk(body);
@@ -1089,6 +1092,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         }
 
         const bool first = fluid ? s == b.first : s == 1;
+        const float rolledLegs = !fluid ? tuck : first ? over.legs : over.through;
         const float ahead1 = first ? 1.0f : 0.0f; // the leg that goes first
         // In the air: leading knee up, the other trailing; both reach down when falling.
         const float falling = smooth((-b.rise - 0.5f) / 5.0f);
@@ -1137,11 +1141,15 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             }
             // The one that pushes stays on the floor until the leg is long, then its toe leaves last.
             if (b.pushes[static_cast<size_t>(s)] && b.flying < 0.20f) {
-                const float stays = 1.0f - smooth((b.flying - 0.065f) / 0.11f), heel = math::lerp(0.30f, 1.15f, smooth(b.flying / 0.085f));
-                foot = math::lerp(foot, on(b.pushedAt[static_cast<size_t>(s)], heel), stays);
+                const float stays = 1.0f - smooth((b.flying - 0.065f) / 0.11f), heel = math::lerp(b.pushedHeel[s], 1.15f, smooth(b.flying / 0.085f));
+                vec3 stood = b.pushedAt[static_cast<size_t>(s)];
+                stood.y = math::lerp(stood.y, std::min(stood.y, b.leftFrom), smooth(b.flying / 0.05f)); // one that is not down yet gets there first
+                foot = math::lerp(foot, on(stood, heel), stays);
                 toe = math::lerp(toe, heel, stays);
             }
         }
+        if (fluid && b.air > 0.0f && b.flying > 0.06f) // the ground is not to be stepped into, however low the hips come
+            foot.y = std::max(foot.y, (st == MoveState::Air ? p.feet.y - std::max(b.over, 0.0f) : std::min(p.feet.y, hold.at.y)) + kAnkle + 0.11f * std::max(std::sin(toe), 0.0f));
         // Sliding: one leg out ahead, the other folded under.
         const vec3 slideF = p.slideDirection, slideR = yawRight(hipsYaw);
         vec3 slideFoot = ahead1 > 0.0f ? p.feet + slideF * 0.82f + slideR * 0.10f + vec3(0, 0.12f, 0) : p.feet + slideF * 0.18f - slideR * 0.24f + vec3(0, 0.10f, 0);
@@ -1197,10 +1205,25 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             vec3 point = glm::inverse(hipsY) * knee;
             point = safeNormal(point - legTo * glm::dot(point, legTo), vec3(0, 0, -1));
             vec3& kept = b.knees[static_cast<size_t>(s)];
-            kept = safeNormal(math::damp(kept, point, math::lerp(28.0f, 300.0f, rolledLegs), dt), point);
+            const vec3 from = safeNormal(kept - legTo * glm::dot(kept, legTo), point);
+            const float yet = std::atan2(glm::dot(glm::cross(from, point), legTo), glm::dot(from, point)), most = math::lerp(18.0f, 45.0f, rolledLegs) * dt;
+            kept = glm::angleAxis(math::clamp(yet * (1.0f - std::exp(-math::lerp(28.0f, 300.0f, rolledLegs) * dt)), -most, most), legTo) * from;
             knee = hipsY * kept;
         }
-        const Bend leg = reach(hip, foot, knee, kThigh, b.shin);
+        Bend leg = reach(hip, foot, knee, kThigh, b.shin);
+        const float lowDown = fluid ? std::max(tuck, b.slide) * (1.0f - b.air) : 0.0f;
+        const auto overFloor = [&](const vec3& at) { return glm::dot(at - p.feet, b.floor * math::kUp); };
+        if (lowDown > 0.0f) { // a knee near the ground swings up round the leg's own line until it is clear
+            const vec3 line = safeNormal(foot - hip, vec3(0, -1, 0)), bends = safeNormal(knee - line * glm::dot(knee, line), hipsF), high = safeNormal(math::kUp - line * line.y, bends);
+            const float round = math::clamp(std::atan2(glm::dot(glm::cross(bends, high), line), glm::dot(bends, high)), -0.55f, 0.55f);
+            const auto swung = [&](float by) { return reach(hip, foot, glm::angleAxis(round * by, line) * bends, kThigh, b.shin); };
+            if (overFloor(leg.middle) < 0.060f) {
+                float less = 0.0f, more = 1.0f;
+                for (int i = 0; i < 9; ++i) (overFloor(swung(0.5f * (less + more)).middle) < 0.060f ? less : more) = 0.5f * (less + more);
+                knee = glm::angleAxis(round * more * lowDown, line) * bends;
+                leg = reach(hip, foot, knee, kThigh, b.shin);
+            }
+        }
         const vec3 shinFront = safeNormal(leg.middle - (hip + leg.end) * 0.5f, hipsF) + hipsF * 0.4f;
         j[s ? kThighR : kThighL] = limb(hip, leg.middle, shinFront);
         j[s ? kShinR : kShinL] = limb(leg.middle, leg.end, shinFront);
@@ -1215,6 +1238,17 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
         }
         if (!fluid) f.at.y += 0.10f * std::max(toe, 0.0f) * (1.0f - std::max({b.air, b.swim, b.slide, b.climb, tuck})); // on the toes: heel and ankle rise
         if (b.swim > 0.0f) f.turn = glm::slerp(f.turn, pelvis.turn * rx(-0.9f), b.swim);
+        if (lowDown > 0.0f) { // no part of the sole goes into the ground
+            float lowest = 1.0f;
+            for (const vec3& at : {vec3(0, -kAnkle, kHeelBehind), vec3(0, -kAnkle, -kBallAhead), vec3(0, 0.02f - kAnkle, -kTipAhead)}) lowest = std::min(lowest, overFloor(f.point(at)));
+            if (lowest < 0.0f) {
+                leg = reach(hip, leg.end - math::kUp * (lowest * lowDown), knee, kThigh, b.shin);
+                const vec3 front = safeNormal(leg.middle - (hip + leg.end) * 0.5f, hipsF) + hipsF * 0.4f;
+                j[s ? kThighR : kThighL] = limb(hip, leg.middle, front);
+                j[s ? kShinR : kShinL] = limb(leg.middle, leg.end, front);
+                f.at = leg.end;
+            }
+        }
         // The front of the boot stays flat on the floor while the heel comes up; off the floor it hangs straight.
         const float onFloor = fluid ? (1.0f - std::max({b.air, b.swim, b.down, rolledLegs})) * (hold.standing ? 1.0f : 0.25f) : 0.0f;
         float& bent = b.life.toe[static_cast<size_t>(s)];
@@ -1670,6 +1704,10 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             if (over.reach > 0.0f) {
                 const vec3 on = p.feet + b.floor * (yawForward(hipsYaw) * (b.rolledBack ? 0.05f + 2.0f * b.rolled : 1.22f - 3.7f * b.rolled) + yawRight(hipsYaw) * (out * 0.20f) + vec3(0, 0.05f, 0));
                 instead({on, b.floor * yawForward(hipsYaw), vec3(0, -1, 0), 0.4f}, {0.10f, 0.06f, 0.1f}, over.reach * tuck * freeHand);
+                // On its way back it goes round in front of the face, not through its own shoulder.
+                const vec3 joint(out * kShoulderWidth, -0.025f, 0.0f), from = glm::inverse(chest.turn) * (hand.at - chest.at) - joint;
+                const float front = -std::sqrt(std::max(0.44f * 0.44f - from.x * from.x - from.y * from.y, 0.0f)), over1 = from.z - front;
+                hand.at -= chest.turn * vec3(0, 0, tuck * freeHand * 0.5f * (over1 + std::sqrt(over1 * over1 + 0.0036f)) * math::saturate(-8.0f * front));
             }
             // Breaststroke.
             const float stroke = b.clock * (1.6f + 1.4f * b.speed), open = 0.5f - 0.5f * std::cos(stroke);
@@ -1744,6 +1782,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             ask.elbow = math::lerp(ask.elbow, vec3(out * 0.08f, -1.0f, 0.12f), shoulderedNow * trigger * level), ask.hang += 7.0f * shoulderedNow * trigger * level; // under the gun
             if (!isPistol(held)) ask.elbow = math::lerp(ask.elbow, vec3(out, -1.0f - 0.12f * swing * out, 0.30f), smooth(b.sprint) * trigger * onGun);
             ask.elbow += vec3(0.5f * out, 0.0f, 0.0f) * std::max(b.air, 0.0f);
+            ask.elbow = math::lerp(ask.elbow, vec3(out, -0.25f, 0.25f), tuck * freeHand), ask.hang += 14.0f * tuck * freeHand; // round over the ground it is out at the side all the way
             if ((held == kHalyard || held == kKeelson) && trigger > 0.5f && offGun < 0.5f) { // it stands right behind the grip
                 const vec3 at = b.models[hand0].origin + vec3(0.0f, 0.0f, 0.265f);
                 ask.clear[0] = gun.point(at + vec3(0, -0.06f, 0)), ask.clear[1] = gun.point(at + vec3(0, -0.18f, 0)), ask.room = 0.08f;
