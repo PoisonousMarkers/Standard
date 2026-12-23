@@ -1,5 +1,6 @@
 // The pack on the screen, driven the way the application does it: real input state goes through the
 // scene's UI first, then through the screen. Nothing is drawn on a device.
+#include "ItemUi.h"
 #include "PackScreen.h"
 #include <doctest/doctest.h>
 #include <fstream>
@@ -498,18 +499,15 @@ TEST_CASE("pack screen: everything stays on the screen and inside its box") {
                 CHECK(seen.pos.y >= 0.0f);
                 CHECK(seen.max().x <= size.x + 0.01f);
                 CHECK(seen.max().y <= size.y + 0.01f);
-                // The name's own height, beside what is left above the numbers.
-                const auto* name = dynamic_cast<UiLabel*>(s->children()[0].get());
+                // The name is one line under the picture, whatever it is called.
+                const auto* name = dynamic_cast<OneLine*>(s->children()[0].get());
                 REQUIRE(name);
                 if (name->text().empty()) continue;
-                TextFormat f;
-                f.font = b.ui().font();
-                f.size = name->fontSize;
-                f.rich = false;
-                const TextLayout laid = layoutText(name->text(), f, name->rect().size.x + 0.5f);
+                const vec2 room = name->rect().size;
+                const TextLayout laid = name->fitted(b.ui(), room.x);
                 CAPTURE(name->text());
-                CHECK(laid.size.y <= name->rect().size.y + 0.5f);
-                CHECK(laid.size.x <= name->rect().size.x + 1.0f);
+                CHECK(laid.size.y <= room.y + 0.5f);
+                CHECK(laid.size.x <= room.x + 0.01f);
                 for (const auto& n : s->children()[1]->children()) CHECK(n->rect().max().x <= box.max().x);
                 const UiNode& foot = *s->children()[1];
                 if (!foot.children()[0]->text().empty()) CHECK(foot.children()[0]->rect().max().x <= foot.children()[1]->rect().pos.x);

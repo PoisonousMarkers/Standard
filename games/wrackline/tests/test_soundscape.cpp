@@ -175,6 +175,61 @@ TEST_CASE("sounds: a recording takes the place of the made-up sound, for its own
     CHECK(audio.activeVoices() == 6);
 }
 
+TEST_CASE("sounds: a sound has other recordings for further off, and they fade over without a dip or a jump") {
+    SoundSpec s;
+    CHECK(s.versions(500.0f).near == 1.0f); // nothing else to hear
+    s.from = 20.0f, s.to = 80.0f;
+    for (const bool middle : {false, true})
+        for (const bool far : {false, true}) {
+            s.middle = middle ? "m" : "", s.far = far ? "f" : "";
+            Versions last = s.versions(0.0f);
+            CHECK(last.near == 1.0f);
+            for (float d = 0.0f; d < 120.0f; d += 0.5f) {
+                const Versions v = s.versions(d);
+                CHECK(v.near * v.near + v.middle * v.middle + v.far * v.far == doctest::Approx(1.0f));
+                CHECK(std::abs(v.near - last.near) + std::abs(v.middle - last.middle) + std::abs(v.far - last.far) < 0.08f);
+                last = v;
+            }
+            CHECK(last.near == doctest::Approx(middle || far ? 0.0f : 1.0f));
+            CHECK(last.far == doctest::Approx(far ? 1.0f : 0.0f));
+        }
+    CHECK(s.versions(50.0f).middle == doctest::Approx(1.0f)); // halfway
+
+    Folder f("versions");
+    for (const char* n : {"a.wav", "b.wav", "c.wav"}) f.wav(n, 0.5f);
+    f.text("sounds.json", R"({"sounds": {
+        "near": {"files": ["a.wav"], "middle": "mid", "far": "far", "reach": [20, 80]}, "mid": {"files": ["b.wav"]}, "far": {"files": ["c.wav"]},
+        "broken": {"files": ["a.wav"], "far": "nowhere", "reach": [20, 80]}},
+        "events": {"RobotMuzzle:0": "near", "Shell": "broken"}})");
+    SoundBank bank;
+    REQUIRE(bank.load(f.path()));
+    Sounds sounds;
+    sounds.use(bank);
+    auto only = [&](float metres, const char* name) {
+        const auto h = sounds.heard(Fx::RobotMuzzle, 0, metres);
+        return h.size() == 1 && h[0].group->variants[0] == bank.first(name);
+    };
+    CHECK(only(5.0f, "near"));
+    CHECK(only(50.0f, "mid"));
+    CHECK(only(120.0f, "far"));
+    CHECK(sounds.heard(Fx::RobotMuzzle, 0, 35.0f).size() == 2);
+    auto carried = [&](float metres) { // what is left of it, before the last fade to silence
+        float power = 0.0f;
+        for (const auto& h : sounds.heard(Fx::RobotMuzzle, 0, metres)) power += std::pow(h.volume * std::min(6.0f * h.carries / metres, 1.0f), 2.0f);
+        return power;
+    };
+    for (float d = 10.0f; d < 190.0f; d += 1.0f) CHECK(carried(d + 1.0f) < carried(d) * 1.03f); // further is never louder
+    const auto broken = sounds.heard(Fx::Shell, 0, 120.0f); // its far recording is missing: the near one stays
+    REQUIRE(broken.size() == 1);
+    CHECK(broken[0].volume == 1.0f);
+
+    Audio audio(AudioConfig{.device = false});
+    FxEvent e{Fx::RobotMuzzle};
+    e.position = vec3(35.0f, 0.0f, 0.0f);
+    sounds.play(audio, e, vec3(0.0f));
+    CHECK(audio.activeVoices() == 2);
+}
+
 TEST_CASE("soundscape: machines are heard while they live, pause with the game and go with the area") {
     Folder f("scape");
     fill(f);

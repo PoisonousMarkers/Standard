@@ -75,6 +75,7 @@ protected: // for scenes that add to this one
     virtual void draw(float alpha, float dt); // figure, tracers, camera
     virtual void updateHud(float dt);
     virtual bool useTaken() const { return false; }  // the use key has something else to do than cut or tip
+    virtual bool handsFull() const { return false; } // a page of what you carry is open: no aim and no gadgets under it
     virtual bool keysTaken() const { return false; } // something else is open and has the letters: no gun bench over it
     vec2 toScreen(const vec3& p) const;
     void clearShow();   // nothing of before flies about

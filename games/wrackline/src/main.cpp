@@ -14,7 +14,7 @@
 //   --mods ID,ID                start with these gun mods fitted (the ids in gun_mods.json); --bench opens the gun bench at once,
 //                               and --swap ID then puts that one on
 //   --raid                      a raid on the grey ground instead of the yard (RaidScene.h); with --selftest, its own self-test
-//   --raid-shot N               a staged moment of a raid, 1..28; 13..19 are the seven sites from above, 25..28 wrecks
+//   --raid-shot N               a staged moment of a raid, 1..29; 13..19 are the seven sites from above, 26..29 wrecks
 //   --size W H                  window size
 //   --panel                     start with the slider panel open (F1 opens it too)
 //   --seed N                    of a new game: its stock, contracts and raids

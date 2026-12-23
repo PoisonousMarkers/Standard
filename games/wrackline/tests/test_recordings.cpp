@@ -38,7 +38,7 @@ TEST_CASE("recordings: every file in the catalogue is there, clean and used once
             float peak = 0.0f;
             for (const float v : s->samples()) peak = std::max(peak, std::abs(v));
             CHECK(peak > 0.02f);
-            CHECK(peak <= 1.0f);
+            CHECK(peak < 0.97f); // room for the encoder
             if (!spec->loop) CHECK(std::abs(s->samples().back()) < 0.01f); // no click at the end
         }
     }
@@ -46,6 +46,63 @@ TEST_CASE("recordings: every file in the catalogue is there, clean and used once
     // Nothing lies in the folder that nobody plays.
     for (const auto& e : std::filesystem::directory_iterator(kFolder))
         if (e.path().extension() == ".ogg") CHECK_MESSAGE(listed.count(e.path().filename().string()) == 1, e.path().filename().string());
+}
+
+TEST_CASE("recordings: the machines' weapons, the blasts and the big engines have a version for far away") {
+    SoundBank& bank = shipped();
+    auto bright = [](const SoundGroup& g) { // how fast it moves for how loud it is: higher sounds move faster
+        double moves = 0.0, loud = 0.0;
+        for (const SoundRef& s : g.variants) {
+            const auto& x = s->samples();
+            const size_t step = s->channels();
+            for (size_t i = step; i < x.size(); i += step) moves += (x[i] - x[i - step]) * (x[i] - x[i - step]), loud += x[i] * x[i];
+        }
+        return moves / loud;
+    };
+    for (const char* name : {"drover_shot", "lark_shot", "bulwark_lob", "bulwark_rail", "shell_burst", "locker_rocket", "locker_blast", "limpet_blast", "bulwark_drive", "locker_drive"}) {
+        CAPTURE(name);
+        const SoundSpec* s = bank.find(name);
+        REQUIRE(s);
+        CHECK(s->from < s->to);
+        REQUIRE_FALSE(bank.group(s->far).empty());
+        if (!s->loop) REQUIRE(bank.group(s->middle).variants.size() == s->files.size());
+        if (!s->loop) CHECK(bright(bank.group(s->middle)) < bright(bank.group(name))); // the air takes the top off
+        CHECK(bright(bank.group(s->far)) < bright(bank.group(name)) * (s->loop ? 4.0 : 1.0));
+    }
+}
+
+TEST_CASE("recordings: the takes of one sound are as loud as each other") {
+    SoundBank& bank = shipped();
+    for (const std::string& name : bank.names()) {
+        const SoundGroup& g = bank.group(name);
+        if (g.variants.size() < 2 || bank.find(name)->loop) continue;
+        CAPTURE(name);
+        float least = 1e9f, most = -1e9f;
+        for (const SoundRef& s : g.variants) { // the loudest tenth of a second, as an ear weighs it (ITU-R BS.1770, at 48 kHz)
+            const auto& x = s->samples();
+            const size_t channels = s->channels(), frames = x.size() / channels, n = static_cast<size_t>(s->sampleRate() / 10);
+            std::vector<double> power(std::max(frames, n), 0.0);
+            for (size_t c = 0; c < channels; ++c) {
+                double x1 = 0, x2 = 0, y1 = 0, y2 = 0, z1 = 0, z2 = 0;
+                for (size_t i = 0; i < frames; ++i) {
+                    const double in = x[i * channels + c];
+                    const double y = 1.53512485958697 * in - 2.69169618940638 * x1 + 1.19839281085285 * x2 + 1.69065929318241 * y1 - 0.73248077421585 * y2;
+                    const double z = y - 2.0 * y1 + y2 + 1.99004745483398 * z1 - 0.99007225036621 * z2;
+                    x2 = x1, x1 = in, y2 = y1, y1 = y, z2 = z1, z1 = z;
+                    power[i] += z * z;
+                }
+            }
+            double sum = 0.0, top = 0.0;
+            for (size_t i = 0; i < power.size(); ++i) {
+                sum += power[i];
+                if (i >= n) sum -= power[i - n];
+                top = std::max(top, sum);
+            }
+            const float heard = static_cast<float>(10.0 * std::log10(top / static_cast<double>(n)));
+            least = std::min(least, heard), most = std::max(most, heard);
+        }
+        CHECK(most - least < 2.5f);
+    }
 }
 
 TEST_CASE("recordings: every event of the test has one, and each machine and gun its own") {

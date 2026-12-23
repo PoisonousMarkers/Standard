@@ -267,6 +267,11 @@ struct Sounds::Impl {
     std::array<std::array<SoundGroup, kWeaponCount>, 5> reloads; // from Fx::ReloadHands to Fx::BoltHome
     std::array<SoundGroup, kMarkCount> marks;
     std::map<std::pair<Fx, int>, SoundGroup> recorded;
+    struct Distant {
+        SoundSpec spec;
+        SoundGroup middle, far;
+    };
+    std::map<std::pair<Fx, int>, Distant> distant; // the same recordings from further off
     SoundGroup tail, tailIndoor; // what the open flats give back of a shot, and what a room does
     SoundGroup past; // a rail shot going by
 };
@@ -543,9 +548,20 @@ void Sounds::build() {
 void Sounds::use(SoundBank& bank) {
     if (!m) build();
     m->recorded.clear();
+    m->distant.clear();
     for (const auto& [fx, name] : kFxNames)
-        for (int value = 0; value < kMostValues; ++value)
-            if (const SoundGroup& g = bank.group(bank.forEvent(name, value)); !g.empty()) m->recorded[{fx, value}] = g;
+        for (int value = 0; value < kMostValues; ++value) {
+            const std::string sound = bank.forEvent(name, value);
+            const SoundGroup& g = bank.group(sound);
+            if (g.empty()) continue;
+            m->recorded[{fx, value}] = g;
+            if (SoundSpec s = *bank.find(sound); !s.middle.empty() || !s.far.empty()) {
+                const SoundGroup middle = bank.group(s.middle), far = bank.group(s.far);
+                if (middle.empty()) s.middle.clear(); // a version that can't be read is not faded to
+                if (far.empty()) s.far.clear();
+                m->distant[{fx, value}] = {s, middle, far};
+            }
+        }
     for (const auto& [mark, name] : kMarkNames)
         if (const SoundGroup& g = bank.group(bank.forMark(name)); !g.empty()) m->marks[static_cast<size_t>(mark)] = g;
     m->tail = bank.group("tail_open");
@@ -553,7 +569,7 @@ void Sounds::use(SoundBank& bank) {
     m->past = bank.group("rail_past");
 }
 
-bool Sounds::recorded(Fx type, int value) const { return m && m->recorded.count({type, math::clamp(value, 0, kMostValues - 1)}) > 0; }
+bool Sounds::recorded(Fx type, int value) const { return m && m->recorded.count({type, std::clamp(value, 0, kMostValues - 1)}) > 0; }
 
 size_t Sounds::count() const {
     if (!m) return 0;
@@ -570,11 +586,25 @@ size_t Sounds::count() const {
 const SoundGroup& Sounds::sounds(Fx type, int value) const {
     static const SoundGroup none;
     if (!m) return none;
-    if (const auto it = m->recorded.find({type, math::clamp(value, 0, kMostValues - 1)}); it != m->recorded.end()) return it->second;
+    if (const auto it = m->recorded.find({type, std::clamp(value, 0, kMostValues - 1)}); it != m->recorded.end()) return it->second;
     const size_t gun = static_cast<size_t>(math::clamp(value, 0, static_cast<int>(kWeaponCount) - 1));
     if (type == Fx::MuzzleFlash) return m->shots[gun];
     if (type >= Fx::ReloadHands && type <= Fx::BoltHome) return m->reloads[static_cast<size_t>(type) - static_cast<size_t>(Fx::ReloadHands)][gun];
     return m->fx[static_cast<size_t>(type)];
+}
+
+std::vector<Sounds::Heard> Sounds::heard(Fx type, int value, float metres) const {
+    const SoundGroup& near = sounds(type, value);
+    if (near.empty()) return {};
+    const auto it = m->distant.find({type, std::clamp(value, 0, kMostValues - 1)});
+    if (it == m->distant.end()) return {{&near}};
+    std::vector<Heard> out;
+    constexpr float kLeast = 0.08f; // softer than this under the other one is not worth a voice
+    const Versions v = it->second.spec.versions(metres);
+    if (v.near > kLeast) out.push_back({&near, v.near, 1.0f});
+    if (v.middle > kLeast) out.push_back({&it->second.middle, v.middle, 0.35f, 1.8f});
+    if (v.far > kLeast) out.push_back({&it->second.far, v.far, 0.15f, 2.8f});
+    return out;
 }
 
 const SoundGroup& Sounds::markSounds(int mark) const {
@@ -609,9 +639,11 @@ void Sounds::play(Audio& audio, const FxEvent& e, const vec3& listener) {
         p.dopplerFactor = 0.0f;
         audio.play3D(m->past, at, p);
     }
-    const SoundGroup& group = sounds(e.type, heardAs(e));
     const Mix mix = mixFor(e.type);
-    if (group.empty() || m_volume <= 0.0f || glm::length(e.position - listener) > mix.farthest) return;
+    const float metres = glm::length(e.position - listener);
+    if (m_volume <= 0.0f || metres > mix.farthest) return;
+    const std::vector<Heard> versions = heard(e.type, heardAs(e), metres);
+    if (versions.empty()) return;
     PlayParams p;
     p.volume = mix.volume * m_volume;
     if (e.type == Fx::Footstep || e.type == Fx::Land || e.type == Fx::Splash) p.volume *= math::lerp(0.35f, 1.0f, math::saturate(e.strength));
@@ -624,7 +656,17 @@ void Sounds::play(Audio& audio, const FxEvent& e, const vec3& listener) {
     p.dopplerFactor = 0.0f; // one-shots do not follow anything
     // Nine pellets on one wall are one sound, not nine.
     if (e.type == Fx::WallHit || e.type == Fx::PlateHit || e.type == Fx::CoreHit || e.type == Fx::WeakHit) p.cooldown = 0.03f;
-    audio.play3D(group, e.position, p);
+    const float volume = p.volume;
+    for (const Heard& h : versions) {
+        p.volume = volume * h.volume;
+        p.airAbsorption = h.air;
+        p.minDistance = mix.nearest * h.carries;
+        p.priority = h.volume < 0.7f ? mix.priority - 30 : mix.priority; // the softer of two goes first
+        audio.play3D(*h.group, e.position, p);
+    }
+    p.volume = volume;
+    p.airAbsorption = 1.0f;
+    p.minDistance = mix.nearest;
     if (const SoundGroup& tail = m_indoors && !m->tailIndoor.empty() ? m->tailIndoor : m->tail; e.type == Fx::MuzzleFlash && !tail.empty()) {
         // Shots in a row share their echo: a new one every so often, never a pile of them.
         p.volume *= 0.5f;
