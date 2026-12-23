@@ -27,7 +27,7 @@ constexpr float kDownFollows = 2.4f, kDownColour = 0.95f, kDownContrast = 0.10f,
 // --- Under water ---
 // The engine's water_under pass tints, veils and sways what is in the water already. This is only what the eye does.
 constexpr float kUnderFollows = 9.0f, kUnderColour = 0.75f, kUnderGreen = 0.35f, kUnderWarm = 0.12f, kUnderDark = 0.8f, kUnderBloom = 0.22f, kUnderShade = 0.35f, kUnderSways = 0.35f;
-constexpr float kWetTime = 1.9f;                    // that the drops need to run off after coming up
+constexpr float kWetTime = 1.5f;                    // that the water needs to run off the glass after coming up
 
 // --- A blast ---
 constexpr float kBlastTime = 0.42f, kBlastReach = 16.0f, kBlastAgain = 0.25f; // s, m, and s before the next one shows

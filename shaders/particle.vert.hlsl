@@ -2,7 +2,17 @@
 // buffers). Billboards face the camera and turn by the particle's rotation; stretched
 // particles lie along their velocity as seen from the camera (sparks, rain); upright ones
 // stand on end and only turn sideways to it (splashes), level ones lie flat (rings on water).
-#include "common.hlsli"
+//
+// The light is gathered here, once per corner: smoke is soft, and a corner costs nothing next to
+// the many pixels under it. The fragment shader only shares it out over the picture.
+#define SD_TEXTURE_SPACE space0
+#define SD_FRAME_REGISTER register(b1, space1)
+#include "frame.hlsli"
+
+SD_TEXTURECUBEARRAY(ShadowMaps, 0);
+SD_TEXTURE2DARRAY(SunShadow, 1);
+#include "sun.hlsli"
+#include "weather.hlsli"
 
 struct Particle {
     float4 positionSize;     // world centre, size (m)
@@ -11,25 +21,24 @@ struct Particle {
     float4 frame;            // x flipbook frame, y the next one, z how far towards it, w 1 = flipped left to right
 };
 
-StructuredBuffer<Particle> Particles : register(t0, space0);
+StructuredBuffer<Particle> Particles : register(t2, space0);
 
 cbuffer ParticleVS : register(b0, space1) {
-    float4x4 ViewProj;
     float4 CameraRight;    // xyz, w = mode (0 billboard, 1 stretched, 2 upright, 3 level)
     float4 CameraUp;       // xyz, w = stretch (seconds of motion)
-    float4 CameraPosition; // xyz, w = first instance of this draw
+    float4 First;          // x first instance of this draw, y 1 = lit
     float4 Flipbook;       // x columns, y rows, zw the point of the quad that sits on the particle (-1..1)
 };
 
 struct VSOutput {
     float4 position : SV_Position;
-    float2 uv : TEXCOORD0;       // into the texture (flipbook frame)
-    float2 local : TEXCOORD1;    // -1..1 across the quad
-    float4 color : TEXCOORD2;
-    float3 worldPos : TEXCOORD3;
-    float4 frames : TEXCOORD4;   // column and row of the frame, and of the one it fades into
-    float3 inFrame : TEXCOORD5;  // place in the frame 0..1, and how far it has faded into the next
-    float2 seen : TEXCOORD6;     // -1..1 to the right and up as the camera sees it, however the quad is turned
+    float4 color : TEXCOORD0;
+    float4 frames : TEXCOORD1;   // column and row of the frame, and of the one it fades into
+    float4 inFrame : TEXCOORD2;  // place in the frame 0..1, how far it has faded into the next, metres from the camera
+    float4 sky : TEXCOORD3;      // light from the sky and the lamps; w how much of it the fog lets through
+    float3 sun : TEXCOORD4;      // light from the sun, shadows and clouds taken off
+    nointerpolation float3 sunWay : TEXCOORD5; // towards the sun: x right and y up in the picture, z out of it
+    nointerpolation float3 upWay : TEXCOORD6;  // the same for straight up
 };
 
 float2 frameCell(float frame, float cols, float rows) {
@@ -37,8 +46,47 @@ float2 frameCell(float frame, float cols, float rows) {
     return float2(fmod(frame, cols), floor(frame / cols));
 }
 
+// Share of the sun that reaches the cloud of smoke round a point: a few samples through its depth, so that
+// it goes into a shadow softly instead of all at once.
+float sunThrough(float3 p, float size) {
+    float lit = 0.0;
+    [unroll] for (int i = 0; i < 6; ++i) {
+        float3 off = float3(kPoisson16[i], kPoisson16[i + 6].x);
+        lit += sampleSunShadow(p + off * (0.45 * size), 0.0, 0.0, 1);
+    }
+    return lit / 6.0 * cloudShadow(p);
+}
+
+float3 lamps(float3 p) {
+    float3 light = 0.0;
+    int count = (int)FogParams.w;
+    [loop] for (int i = 0; i < MAX_POINT_LIGHTS; ++i) {
+        if (i >= count) break;
+        Light l = Lights[i];
+        float3 toLight = l.positionRadius.xyz - p;
+        float dist = length(toLight);
+        if (dist >= l.positionRadius.w) continue;
+        float atten = lightFalloff(max(dist, 0.6), l.positionRadius.w, Ambient.w) * spotFactor(l, toLight / max(dist, 1e-4));
+        light += l.colorIntensity.rgb * l.colorIntensity.a * atten;
+    }
+    return light * 0.5;
+}
+
+// How much light the fog lets through between the camera and a point; thinner higher up, as fog.frag has it.
+float fogLeft(float3 p) {
+    if (FogParams.z < 0.5) return 1.0;
+    float away = max(length(CameraPos.xyz - p) - FogParams.x * (FogParams.z > 1.5 ? 0.75 : 1.0), 0.0);
+    float thin = 1.0;
+    if (FogParams.z > 1.5 && FogParams2.y > 0.0) {
+        [unroll] for (int i = 0; i < 3; ++i)
+            thin += exp(-max(lerp(CameraPos.y, p.y, (i + 0.5) / 3.0) - FogParams2.z, 0.0) * FogParams2.y);
+        thin = (thin - 1.0) / 3.0;
+    }
+    return exp(-FogColor.w * thin * away);
+}
+
 VSOutput main(uint vertexId : SV_VertexID, uint instanceId : SV_InstanceID) {
-    Particle p = Particles[(uint)CameraPosition.w + instanceId];
+    Particle p = Particles[(uint)First.x + instanceId];
 
     // Two triangles: (0,1,2) (2,1,3) of the corners (-1,-1) (1,-1) (-1,1) (1,1).
     uint corner = vertexId < 3u ? vertexId : (vertexId == 3u ? 2u : (vertexId == 4u ? 1u : 3u));
@@ -54,12 +102,12 @@ VSOutput main(uint vertexId : SV_VertexID, uint instanceId : SV_InstanceID) {
         axisY = float3(-s, 0.0, co);
     } else if (CameraRight.w > 1.5) {
         axisY = float3(0.0, 1.0, 0.0);
-        float3 across = cross(axisY, CameraPosition.xyz - center);
+        float3 across = cross(axisY, CameraPos.xyz - center);
         float len = length(across);
         axisX = len > 1e-4 ? across / len : CameraRight.xyz;
     } else if (CameraRight.w > 0.5) {
         // Stretched: the long axis is the velocity projected onto the view plane.
-        float3 toCamera = normalize(CameraPosition.xyz - center);
+        float3 toCamera = normalize(CameraPos.xyz - center);
         float3 v = p.velocityRotation.xyz;
         float3 along = v - toCamera * dot(v, toCamera);
         float len = length(along);
@@ -80,18 +128,24 @@ VSOutput main(uint vertexId : SV_VertexID, uint instanceId : SV_InstanceID) {
 
     // Flipbook: frames left to right, top to bottom.
     float cols = max(Flipbook.x, 1.0), rows = max(Flipbook.y, 1.0);
-    float2 cell = frameCell(p.frame.x, cols, rows);
-    float2 uv01 = float2((p.frame.w > 0.5 ? -c.x : c.x) * 0.5 + 0.5, 0.5 - c.y * 0.5);
+    float flip = p.frame.w > 0.5 ? -1.0 : 1.0;
 
     VSOutput o;
     o.position = mul(ViewProj, float4(world, 1.0));
-    o.uv = (uv01 + cell) / float2(cols, rows);
-    o.local = c;
     o.color = p.color;
-    o.worldPos = world;
-    o.frames = float4(cell, frameCell(p.frame.y, cols, rows));
-    o.inFrame = float3(uv01, p.frame.z);
-    float3 away = axisX * c.x + axisY * c.y;
-    o.seen = float2(dot(away, CameraRight.xyz), dot(away, CameraUp.xyz));
+    o.frames = float4(frameCell(p.frame.x, cols, rows), frameCell(p.frame.y, cols, rows));
+    o.inFrame = float4(flip * c.x * 0.5 + 0.5, 0.5 - c.y * 0.5, p.frame.z, length(CameraPos.xyz - world));
+    o.sky = float4(1.0, 1.0, 1.0, fogLeft(world));
+    o.sun = 0.0;
+    float3 axisZ = cross(axisX, axisY);
+    if (dot(axisZ, CameraPos.xyz - center) < 0.0) axisZ = -axisZ;
+    o.sunWay = float3(flip * dot(axisX, SunDirection.xyz), dot(axisY, SunDirection.xyz), dot(axisZ, SunDirection.xyz));
+    o.upWay = float3(flip * axisX.y, axisY.y, axisZ.y);
+    if (First.y > 0.5) {
+        float3 inside = lerp(center, world, 0.7);
+        float open = RoomParams.x > 0.0 ? 1.0 - roomAt(inside, 0.0).y : 1.0;
+        o.sky.rgb = Ambient.rgb * open + lamps(inside);
+        if (SunDirection.w > 0.5) o.sun = SunColor.rgb * (INV_PI * sunThrough(inside, p.positionSize.w));
+    }
     return o;
 }

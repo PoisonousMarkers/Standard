@@ -806,6 +806,7 @@ void RaidScene::showPicture() {
 // window. In the first of those the eye and the reflections start anew.
 void RaidScene::takePictures() {
     namespace fs = std::filesystem;
+    if (!m_how.fxAt.empty()) return playMoments();
     const int kDrawn = std::max(m_how.drawn, 1), kSettle = 12 + kDrawn;
     if (m_pictureFrame == kSettle) { // it was taken with the last frame
         const RenderStats& r = app().renderer().stats();
@@ -831,6 +832,64 @@ void RaidScene::takePictures() {
         file /= name + ".png";
     }
     app().renderer().requestCapture(file.string());
+}
+
+// --fx-at: every moment in every view, played where the middle of the picture meets the ground or the water.
+void RaidScene::playMoments() {
+    constexpr std::array<int, 12> kAt{1, 3, 6, 9, 14, 22, 34, 50, 80, 120, 180, 260};
+    constexpr int kSettle = 14;
+    if (m_moments.empty()) {
+        std::stringstream list(m_how.fxAt);
+        for (std::string one; std::getline(list, one, ',');) {
+            std::erase(one, ' ');
+            m_moments.push_back(one);
+        }
+    }
+    const std::string& what = m_moments[m_moment];
+    const int step = m_pictureFrame++ - kSettle;
+    if (step < -1) app().renderer().resetHistory();
+    if (step == -kSettle) m_effects.clear();
+    vec3 at = m_siteShot->look, normal = math::kUp;
+    const vec3 way = glm::normalize(m_siteShot->look - m_siteShot->eye);
+    if (const RayHit hit = physics().raycast(Ray{m_siteShot->eye, way}, 300.0f, kLayerWorld)) at = hit.point, normal = hit.normal;
+    vec3 on = at;
+    if (const float sea = m_sim->waterAt(at); sea > at.y && way.y < -1.0e-3f) on = m_siteShot->eye + way * ((sea - m_siteShot->eye.y) / way.y);
+    const vec3 side = glm::normalize(glm::cross(way, math::kUp));
+    const auto play = [&](FxEvent e) { m_shown.push_back(e); };
+    if (step == 0) {
+        if (what == "shell") play({.type = Fx::Shell, .position = at, .strength = 3.0f});
+        else if (what == "rocket") play({.type = Fx::RocketBurst, .position = at, .normal = normal, .strength = 1.2f});
+        else if (what == "splash" || what == "fall") play({.type = Fx::Splash, .position = on, .strength = what == "fall" ? 1.0f : 0.25f});
+        else if (what == "land") play({.type = Fx::Land, .position = at, .strength = 1.0f});
+        else if (what == "fog") m_sim->smoke().add(at, m_sim->tuning().gadgets.fogWidth, 0.6f, 20.0f), play({.type = Fx::FogBurst, .position = at});
+    }
+    if (what == "shots" && step >= 0 && step < 50 && step % 6 == 0) { // a burst that wanders
+        const vec3 to = m_siteShot->look + side * (0.05f * static_cast<float>(step) - 1.2f) + vec3(0, 0.25f * std::sin(static_cast<float>(step)), 0);
+        if (const RayHit hit = physics().raycast(Ray{m_siteShot->eye, glm::normalize(to - m_siteShot->eye)}, 300.0f, kLayerWorld)) {
+            if (const float sea = m_sim->waterAt(hit.point); sea > hit.point.y) play({.type = Fx::Splash, .position = vec3(hit.point.x, sea, hit.point.z), .strength = 0.25f});
+            else play({.type = Fx::WallHit, .position = hit.point, .normal = hit.normal});
+        }
+    }
+    if (what == "steps" && step >= 0 && step < 200 && step % 20 == 0) // somebody wades past
+        play({.type = Fx::Footstep, .position = on + side * (0.055f * static_cast<float>(step) - 3.0f), .value = m_sim->waterAt(at) > at.y ? 1 : 0, .strength = 0.7f});
+    if (std::find(kAt.begin(), kAt.end(), step + 1) != kAt.end() || step < 0) app().renderer().requestCapture({}); // what the renderer remembers
+    if (std::find(kAt.begin(), kAt.end(), step) != kAt.end()) {
+        std::error_code ec;
+        std::filesystem::create_directories(m_how.picturesTo, ec);
+        std::string name = m_pictures[m_picture].name;
+        std::replace(name.begin(), name.end(), ':', '_');
+        char file[128];
+        std::snprintf(file, sizeof(file), "/%s_%s_%03d.png", name.c_str(), what.c_str(), step);
+        app().renderer().requestCapture(m_how.picturesTo + file);
+    }
+    if (step <= kAt.back()) return;
+    if (++m_moment == m_moments.size()) m_moment = 0, ++m_picture;
+    if (m_picture == m_pictures.size()) {
+        m_picture = 0;
+        app().quit();
+        return;
+    }
+    showPicture();
 }
 
 // --- Self-test --------------------------------------------------------------------------------
