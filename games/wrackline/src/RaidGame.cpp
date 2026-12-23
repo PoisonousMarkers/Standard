@@ -10,6 +10,7 @@ constexpr const char* kGadgetItems[kGadgetCount] = {"decoy_bell", "fog_pot", "li
 constexpr const char* kBandage = "bandage";
 constexpr const char* kStim = "stim";
 constexpr const char* kQuietBoots = "quiet_boots";
+constexpr const char* kLineGun = "line_gun";
 
 const char* salvageOf(RobotKind k) { // as in loot.json
     switch (k) {
@@ -137,6 +138,9 @@ void RaidGame::prepare(Difficulty d) {
     t.controls = m_tuning.controls; // the menu's
     t.motion = m_tuning.motion;
     t.camera.fov = m_tuning.camera.fov;
+    if (help.lineLength > 0.0f) t.lineGun.length = help.lineLength;
+    if (help.winchTime > 0.0f) t.lineGun.winchTime = help.winchTime;
+    if (help.lines > 0) t.lineGun.lines = help.lines;
     m_tuning = t;
     m_tide = std::make_unique<RealTide>(m_rules, d);
     m_sim.start(Area::Raid);
@@ -257,6 +261,7 @@ void RaidGame::supply() {
     s.stims = pack.count(kStim);
     if (const Stack* vest = vestOn(&s.vestMost)) s.vest = std::max(s.vestMost - vest->worn, 0.0f);
     for (int g = 0; g < kGadgetCount; ++g) s.gadgets[static_cast<size_t>(g)] = pack.count(kGadgetItems[g]);
+    s.lineGun = pack.kit.slots[Pack::kTool].item == kLineGun;
     m_sim.supply(s);
     m_given = s;
 }
@@ -311,7 +316,7 @@ int RaidGame::casesOpened() const {
     return static_cast<int>(std::count_if(all.begin(), all.end(), [](const Loot::Case& c) { return !c.bag && c.machine.empty() && !c.sealed; }));
 }
 
-std::string RaidGame::prompt() const { return running() && m_sim.alive() ? m_raid->prompt({m_sim.motor().feet(), true, false}) : std::string(); }
+std::string RaidGame::prompt() const { return running() && m_sim.alive() && !m_sim.line().riding() ? m_raid->prompt({m_sim.motor().feet(), true, false}) : std::string(); }
 
 void RaidGame::takeEvents() {
     for (RaidEvent& e : m_raid->events) {
@@ -331,7 +336,8 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
     PlayerMotor& motor = m_sim.motor();
     const bool raids = !prompt().empty();
     const bool lies = m_loot.target().type != Loot::Target::Type::None;
-    m_sim.gadgetInput.usePressed = use.pressed && use.able && !raids && !lies;
+    const bool rides = m_sim.line().riding() != nullptr; // then it is the line's
+    m_sim.gadgetInput.usePressed = use.pressed && use.able && !raids && (!lies || rides);
 
     m_sim.step(in, dt);
     useUp();
@@ -341,7 +347,7 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
     l.feet = motor.feet();
     l.eye = c.eye;
     l.forward = c.forward();
-    l.use = use.pressed && !raids;
+    l.use = use.pressed && !raids && !rides;
     l.looking = use.looking;
     l.afloat = motor.state() == MoveState::Swim;
     l.able = use.able && m_sim.alive() && (motor.state() == MoveState::Ground || l.afloat) && !m_sim.tending();

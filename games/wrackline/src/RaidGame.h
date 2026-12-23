@@ -19,12 +19,14 @@ struct RaidUse {
     int looking = -1;     // beside this case, which is being searched
 };
 
-// What the workshops of High Staithe change in a raid, besides its rules (Campaign::raidRules). The last two are
-// for the machines: nobody asks for them yet.
+// What the workshops of High Staithe change in a raid, besides its rules (Campaign::raidRules). The two about
+// machines wait for them: nobody asks yet.
 struct TownHelp {
     std::string boat;          // the exit where a boat waits for you (Boathouse 3); empty: none
     bool heavyPatrols = false; // you know where heavy machines go (Radio room 2)
     bool hearGantry = false;   // you hear where the Gantry is (Radio room 3)
+    float lineLength = 0.0f, winchTime = 0.0f; // of your line gun (Winch room); 0: as gadgets.json has it
+    int lines = 0;
 };
 
 class RaidGame {
