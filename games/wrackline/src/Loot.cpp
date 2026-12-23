@@ -11,7 +11,22 @@ namespace {
 
 constexpr int kCaseSlots = 8, kSaveVersion = 2; // 1 had no kit, and no marks for what is your own
 constexpr float kLost = -30.0f; // m: fell out of the world
-const vec3 kCaseHalf(0.6f, 0.4f, 0.4f); // the loot_case of the environment brief, 1.2 x 0.8 x 0.8 m
+constexpr float kGlows = 60.0f;  // m, how far the light of a sealed case is drawn
+
+// Things to search, with the sizes of the environment brief. Only the supply case is sealed.
+struct PieceKind {
+    const char *piece, *name;
+    vec3 half;
+    int stacksMin, stacksMax; // PLACEHOLDERS; the supply case's are in loot.json
+};
+constexpr PieceKind kPieces[] = {{"loot_case", "Supply case", {0.6f, 0.4f, 0.4f}, 0, 0},
+                                 {"loot_cabinet", "Cabinet", {0.4f, 0.9f, 0.25f}, 1, 2},
+                                 {"loot_crate", "Crate", {1.0f, 0.6f, 0.6f}, 2, 3},
+                                 {"loot_drawer", "Drawer", {0.3f, 0.1f, 0.3f}, 1, 1}};
+const PieceKind& pieceKind(const std::string& piece) {
+    const auto k = std::find_if(std::begin(kPieces), std::end(kPieces), [&](const PieceKind& p) { return p.piece == piece; });
+    return k == std::end(kPieces) ? kPieces[0] : *k;
+}
 
 Json write(const vec3& v) { return {v.x, v.y, v.z}; }
 Json write(const quat& q) { return {q.w, q.x, q.y, q.z}; }
@@ -83,6 +98,10 @@ void Loot::start(u64 seed, const std::vector<Site>& sites) {
             continue;
         }
         const LootSite& site = found->second;
+        if (!s.places.empty()) {
+            furnish(s, site);
+            continue;
+        }
         // Each site and each place has its own stream, so changing one leaves the others alone.
         Dice dice(seed, s.id);
         std::vector<int> order(site.places.size());
@@ -104,49 +123,140 @@ void Loot::start(u64 seed, const std::vector<Site>& sites) {
     m_physics.sync();
 }
 
+void Loot::put(Case& c, const std::vector<const ItemDef*>& pool, Dice& dice) const {
+    if (pool.empty()) return;
+    const ItemDef& d = *pool[static_cast<size_t>(dice.between(0, static_cast<int>(pool.size()) - 1))];
+    // Rounds have no "found": they never turn up one at a time.
+    const bool rounds = d.kind == ItemKind::Ammo && d.foundMax <= 1;
+    c.holds.add(m_data, d.id, rounds ? dice.between(d.stack / 4, d.stack / 2) : dice.between(d.foundMin, d.foundMax));
+}
+
+// First the tier, then any part of it.
+void Loot::putMod(Case& c, const std::array<float, 4>& shares, Dice& dice) const {
+    std::array<std::vector<const ItemDef*>, 4> tiers;
+    for (const ItemDef& d : m_data.items)
+        if (d.inCases && d.kind == ItemKind::Mod) tiers[static_cast<size_t>(d.tier - 1)].push_back(&d);
+    float all = 0.0f;
+    for (size_t i = 0; i < tiers.size(); ++i) all += tiers[i].empty() ? 0.0f : shares[i];
+    float at = dice.share() * all;
+    const std::vector<const ItemDef*>* pool = nullptr;
+    for (size_t i = 0; i < tiers.size(); ++i) {
+        if (tiers[i].empty() || shares[i] <= 0.0f) continue;
+        pool = &tiers[i]; // the last one too, should the shares not quite add up
+        if (at < shares[i]) break;
+        at -= shares[i];
+    }
+    if (pool) c.holds.add(m_data, (*pool)[static_cast<size_t>(dice.between(0, static_cast<int>(pool->size()) - 1))]->id, 1);
+}
+
+namespace {
+ItemKind draw(const std::map<ItemKind, float>& kinds, float all, Dice& dice) {
+    float at = dice.share() * all;
+    for (const auto& [kind, share] : kinds) {
+        if (at < share) return kind;
+        at -= share;
+    }
+    return kinds.rbegin()->first;
+}
+float sum(const std::map<ItemKind, float>& kinds) {
+    float all = 0.0f;
+    for (const auto& [kind, share] : kinds) all += share;
+    return all;
+}
+std::vector<const ItemDef*> ofKind(const LootData& data, ItemKind kind) {
+    std::vector<const ItemDef*> pool;
+    for (const ItemDef& d : data.items)
+        if (d.inCases && d.kind == kind) pool.push_back(&d);
+    return pool;
+}
+} // namespace
+
 void Loot::fill(Case& c, const LootSite& site, Dice dice) const {
     const LootRules& r = m_data.rules;
     c.holds.slots.assign(kCaseSlots, {});
-    const auto put = [&](ItemKind kind) {
-        std::vector<const ItemDef*> pool;
-        for (const ItemDef& d : m_data.items)
-            if (d.inCases && d.kind == kind) pool.push_back(&d);
-        if (pool.empty()) return;
-        const ItemDef& d = *pool[static_cast<size_t>(dice.between(0, static_cast<int>(pool.size()) - 1))];
-        c.holds.add(m_data, d.id, dice.between(d.foundMin, d.foundMax));
-    };
-    if (dice.share() < r.modChance) {
-        // First the tier, then any part of it.
-        std::array<std::vector<const ItemDef*>, 4> tiers;
-        for (const ItemDef& d : m_data.items)
-            if (d.inCases && d.kind == ItemKind::Mod) tiers[static_cast<size_t>(d.tier - 1)].push_back(&d);
-        float all = 0.0f;
-        for (size_t i = 0; i < tiers.size(); ++i) all += tiers[i].empty() ? 0.0f : r.modTiers[i];
-        float at = dice.share() * all;
-        const std::vector<const ItemDef*>* pool = nullptr;
-        for (size_t i = 0; i < tiers.size(); ++i) {
-            if (tiers[i].empty() || r.modTiers[i] <= 0.0f) continue;
-            pool = &tiers[i]; // the last one too, should the shares not quite add up
-            if (at < r.modTiers[i]) break;
-            at -= r.modTiers[i];
-        }
-        if (pool) c.holds.add(m_data, (*pool)[static_cast<size_t>(dice.between(0, static_cast<int>(pool->size()) - 1))]->id, 1);
-    }
-    float all = 0.0f;
-    for (const auto& [kind, share] : site.kinds) all += share;
+    if (dice.share() < r.modChance) putMod(c, r.modTiers, dice);
+    const float all = sum(site.kinds);
     if (all <= 0.0f) return;
-    for (int n = dice.between(r.stacksMin, r.stacksMax); n > 0; --n) {
+    for (int n = dice.between(r.stacksMin, r.stacksMax); n > 0; --n) put(c, ofKind(m_data, draw(site.kinds, all, dice)), dice);
+}
+
+// --- Real layouts -----------------------------------------------------------------------------
+
+vec3 Loot::pieceSize(const std::string& piece) { return 2.0f * pieceKind(piece).half; }
+
+void Loot::furnish(const Site& s, const LootSite& site) {
+    const LootRules& r = m_data.rules;
+    Dice dice(m_seed, s.id);
+    std::vector<size_t> there, maybe;
+    for (size_t i = 0; i < s.places.size(); ++i) (s.places[i].piece == "loot_case" ? maybe : there).push_back(i);
+    for (int want = dice.between(r.casesMin, r.casesMax); want > 0 && !maybe.empty(); --want) {
+        float all = 0.0f;
+        for (const size_t i : maybe) all += static_cast<float>(s.places[i].tier);
         float at = dice.share() * all;
-        ItemKind pick = site.kinds.rbegin()->first;
-        for (const auto& [kind, share] : site.kinds) {
-            if (at < share) {
-                pick = kind;
-                break;
-            }
-            at -= share;
-        }
-        put(pick);
+        size_t pick = 0;
+        while (pick + 1 < maybe.size() && at >= static_cast<float>(s.places[maybe[pick]].tier)) at -= static_cast<float>(s.places[maybe[pick++]].tier);
+        there.push_back(maybe[pick]);
+        maybe.erase(maybe.begin() + static_cast<ptrdiff_t>(pick));
     }
+    std::sort(there.begin(), there.end());
+    for (const size_t i : there) {
+        const Site::Place& p = s.places[i];
+        Case c;
+        c.site = s.id;
+        c.piece = pieceKind(p.piece).piece;
+        c.name = pieceKind(p.piece).name;
+        c.spot = p.spot;
+        c.sealed = c.piece == "loot_case";
+        fillPlace(c, p, site, Dice(m_seed, s.id + "/" + std::to_string(i)));
+        build(c);
+        m_cases.push_back(std::move(c));
+    }
+}
+
+// Two of three stacks are what the label says, the others what the site has. The tier: more in it, and better mods.
+void Loot::fillPlace(Case& c, const Site::Place& p, const LootSite& site, Dice dice) const {
+    const LootRules& r = m_data.rules;
+    const PieceKind& k = pieceKind(p.piece);
+    const bool sealed = c.piece == "loot_case";
+    const int over = std::clamp(p.tier, 1, 4) - 1;
+    c.holds.slots.assign(kCaseSlots, {});
+    if (sealed && dice.share() < r.modChance * (0.7f + 0.4f * static_cast<float>(over))) {
+        std::array<float, 4> shares = r.modTiers;
+        for (int i = 0; i < 4; ++i) shares[static_cast<size_t>(i)] *= i < over ? 0.4f : 1.0f;
+        putMod(c, shares, dice);
+    }
+    const std::vector<const ItemDef*> own = labelled(p.label);
+    const float all = sum(site.kinds);
+    const int least = sealed ? r.stacksMin : k.stacksMin, most = sealed ? r.stacksMax : k.stacksMax;
+    for (int n = dice.between(least, most) + over / 2; n > 0; --n) {
+        const bool label = dice.share() < 0.67f;
+        if (!own.empty() && (label || all <= 0.0f)) put(c, own, dice);
+        else if (all > 0.0f) put(c, ofKind(m_data, draw(site.kinds, all, dice)), dice);
+    }
+}
+
+std::vector<const ItemDef*> Loot::labelled(const std::string& label) const {
+    std::vector<const ItemDef*> pool;
+    for (size_t at = 0; at < label.size();) {
+        const size_t end = std::min(label.find(',', at), label.size());
+        size_t a = at, b = end;
+        while (a < b && label[a] == ' ') ++a;
+        while (b > a && label[b - 1] == ' ') --b;
+        at = end + 1;
+        const std::string word = label.substr(a, b - a);
+        const auto found = m_data.labels.find(word);
+        if (found == m_data.labels.end()) continue; // "any", or a word nobody has explained: what the site has
+        for (const std::string& id : found->second) {
+            if (!id.starts_with("mods")) {
+                pool.push_back(m_data.find(id)); // parseLoot has seen that it is there
+                continue;
+            }
+            const std::string part = id.size() > 5 ? id.substr(5) : "";
+            for (const ItemDef& d : m_data.items)
+                if (d.inCases && d.kind == ItemKind::Mod && d.tier == 1 && (part.empty() || d.part == part)) pool.push_back(&d);
+        }
+    }
+    return pool;
 }
 
 int Loot::leaveBag(const std::string& name, const Spot& where, const std::vector<Stack>& things) {
@@ -167,12 +277,13 @@ void Loot::build(Case& c) {
     const quat turn = glm::angleAxis(c.spot.yaw, math::kUp);
     c.root = m_world.create(Transform{c.spot.position, turn, vec3(1.0f)}, c.name);
     c.lift = c.sealed ? 0.0f : 1.0f;
+    const vec3 half = pieceKind(c.piece).half;
     if (!c.bag) { // solid: cover, and something to climb
         m_world.add<RigidBody>(c.root, RigidBody::fixed(kLayerWorld));
-        CollisionShape shape = CollisionShape::box(kCaseHalf);
-        shape.offset = vec3(0.0f, kCaseHalf.y, 0.0f);
+        CollisionShape shape = CollisionShape::box(half);
+        shape.offset = vec3(0.0f, half.y, 0.0f);
         m_world.add<CollisionShape>(c.root, shape);
-        if (m_nav && m_nav->hasNavMesh()) c.obstacle = m_nav->addBoxObstacle(c.spot.position + vec3(0, kCaseHalf.y, 0), kCaseHalf, c.spot.yaw);
+        if (m_nav && m_nav->hasNavMesh()) c.obstacle = m_nav->addBoxObstacle(c.spot.position + vec3(0, half.y, 0), half, c.spot.yaw);
     }
     if (!m_art.cube) return;
     const auto box = [&](Entity parent, const vec3& at, const vec3& size, const vec3& colour, float roughness, float metallic) {
@@ -189,6 +300,19 @@ void Loot::build(Case& c) {
     if (c.bag) {
         box(c.root, {0, 0.17f, 0}, {0.55f, 0.34f, 0.38f}, cloth, 0.95f, 0.0f);
         box(c.root, {0, 0.35f, 0}, {0.42f, 0.04f, 0.26f}, seal, 0.9f, 0.0f);
+        return;
+    }
+    if (c.piece != "loot_case") {
+        // Plain stand-ins, front -Z: a body, its doors or lid by a dark gap, and handles.
+        const vec3 size = 2.0f * half;
+        box(c.root, {0, half.y, 0.01f}, size - vec3(0.0f, 0.0f, 0.02f), color::hex(0xa9a8a0), 0.6f, 0.0f);
+        if (c.piece == "loot_cabinet") {
+            box(c.root, {0, half.y, -half.z}, {0.02f, size.y - 0.12f, 0.02f}, seal, 0.8f, 0.0f);
+            for (const float x : {-0.07f, 0.07f}) box(c.root, {x, half.y + 0.1f, -half.z - 0.015f}, {0.03f, 0.22f, 0.03f}, seal, 0.5f, 0.4f);
+        } else {
+            box(c.root, {0, size.y * 0.72f, 0}, {size.x + 0.01f, 0.03f, size.z + 0.01f}, seal, 0.8f, 0.0f);
+            box(c.root, {0, size.y * 0.45f, -half.z - 0.015f}, {0.16f, 0.035f, 0.03f}, seal, 0.5f, 0.4f);
+        }
         return;
     }
     // Front is -Z. A tub with a dark seal round its rim, runners under it, and the lid hinged at the back.
@@ -208,7 +332,7 @@ void Loot::build(Case& c) {
     light.radius = 4.0f;
     light.offset = vec3(0.0f);
     light.castShadows = false;
-    const Entity glow = m_world.create(Transform{{0, 0.45f, -0.62f}, quat(1, 0, 0, 0), vec3(1.0f)});
+    const Entity glow = c.glow = m_world.create(Transform{{0, 0.45f, -0.62f}, quat(1, 0, 0, 0), vec3(1.0f)});
     m_world.setParent(glow, c.root, false);
     m_world.add<PointLightComponent>(glow, light);
     dress(c);
@@ -220,8 +344,7 @@ void Loot::dress(Case& c) {
     Material& m = m_world.get<MeshRenderer>(c.lamp).material;
     m.emissive = vec3(1.0f);
     m.emissiveIntensity = c.sealed ? 6.0f : 0.0f; // steady: a white light that pulses is a calm machine
-    for (const Entity e : m_world.children(c.root))
-        if (auto* light = m_world.tryGet<PointLightComponent>(e)) light->enabled = c.sealed;
+    m_world.get<PointLightComponent>(c.glow).enabled = c.sealed;
 }
 
 // --- Things on the ground ---------------------------------------------------------------------
@@ -315,7 +438,7 @@ bool Loot::nearCase(int index) const {
     const Case& c = m_cases[static_cast<size_t>(index)];
     // From its nearest side, not its middle.
     const vec3 local = glm::inverse(glm::angleAxis(c.spot.yaw, math::kUp)) * (m_in.feet - c.spot.position);
-    const vec3 out = glm::max(glm::abs(local) - kCaseHalf, vec3(0.0f));
+    const vec3 out = glm::max(glm::abs(local) - pieceKind(c.piece).half, vec3(0.0f));
     return glm::length(vec2(out.x, out.z)) <= m_data.rules.reach && std::abs(local.y) < 1.5f;
 }
 
@@ -338,7 +461,7 @@ Loot::Target Loot::find(const LootInput& in) const {
     }
     for (size_t i = 0; i < m_cases.size() && !in.afloat; ++i)
         if (nearCase(static_cast<int>(i)))
-            weigh(m_cases[i].spot.position + vec3(0, m_cases[i].bag ? 0.3f : kCaseHalf.y, 0), Target::Type::Case, static_cast<int>(i), m_cases[i].root,
+            weigh(m_cases[i].spot.position + vec3(0, m_cases[i].bag ? 0.3f : pieceKind(m_cases[i].piece).half.y, 0), Target::Type::Case, static_cast<int>(i), m_cases[i].root,
                   m_cases[i].sealed ? 0.0f : 0.25f); // once open it stands back for what lies at its foot
     return best;
 }
@@ -367,6 +490,8 @@ void Loot::step(const LootInput& in, float dt) {
             m_physics.setLinearVelocity(i.entity, vec3(0.0f));
         }
     for (Case& c : m_cases) {
+        // The engine draws 32 lights at a time, and the Flats have more cases than that.
+        if (c.glow != kNullEntity) m_world.get<PointLightComponent>(c.glow).enabled = c.sealed && glm::distance(c.spot.position, in.eye) < kGlows;
         if (c.sealed || c.lift >= 1.0f) continue;
         c.lift = std::min(c.lift + dt / 0.45f, 1.0f);
         dress(c);
@@ -475,9 +600,11 @@ Json Loot::save() const {
         ground.push_back(std::move(g));
     }
     Json& cases = j["cases"] = Json::array();
-    for (const Case& c : m_cases)
+    for (const Case& c : m_cases) {
         cases.push_back({{"site", c.site}, {"name", c.name}, {"at", write(c.spot.position)}, {"yaw", c.spot.yaw}, {"sealed", c.sealed},
                          {"bag", c.bag}, {"size", c.holds.slots.size()}, {"holds", c.holds.save()}});
+        if (c.piece != "loot_case") cases.back()["piece"] = c.piece;
+    }
     return j;
 }
 
@@ -521,6 +648,7 @@ bool Loot::load(const Json& j, std::string* error) {
             c.spot = {readVec(s.at("at")), readNumber(s.at("yaw"))};
             c.sealed = s.at("sealed").get<bool>();
             c.bag = s.at("bag").get<bool>();
+            c.piece = pieceKind(s.value("piece", c.piece)).piece;
             const int size = s.at("size").get<int>();
             if (size < 0 || size > 999) throw std::runtime_error("a case has an odd size");
             c.holds.slots.assign(static_cast<size_t>(size), {});

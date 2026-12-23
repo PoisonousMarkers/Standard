@@ -185,6 +185,15 @@ bool LootData::parseLoot(const std::string& text, std::string* error) {
         for (const auto& [machine, parts] : j.at("machines").items())
             for (const Json& p : parts) broken[machine].push_back({p.at("item").get<std::string>(), p.value("chance", 1.0f)});
         checkMachines(items, broken);
+        std::map<std::string, std::vector<std::string>> words;
+        if (j.contains("labels"))
+            for (const auto& [word, ids] : j["labels"].items())
+                for (const Json& i : ids) {
+                    const std::string id = i.get<std::string>();
+                    if (!id.starts_with("mods") && std::none_of(items.begin(), items.end(), [&](const ItemDef& d) { return d.id == id; })) wrong("the label \"" + word + "\" has \"" + id + "\", which is not an item");
+                    words[word].push_back(id);
+                }
+        labels = std::move(words);
         rules = r;
         sites = std::move(where);
         machines = std::move(broken);

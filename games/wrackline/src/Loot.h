@@ -41,7 +41,17 @@ public:
     struct Site {
         std::string id; // as in loot.json
         vec3 origin{0.0f}; // where that site's own ground is in this world
+        // On a real layout: furniture to search, in the world's coordinates, instead of the places in loot.json.
+        // Some of the supply cases are there, the higher tiers more often, and all of the rest.
+        struct Place {
+            Spot spot;
+            std::string piece; // "loot_case", "loot_cabinet", "loot_crate", "loot_drawer"
+            std::string label; // what is in it mostly: names from "labels" in loot.json, with commas
+            int tier = 1;
+        };
+        std::vector<Place> places = {};
     };
+    static vec3 pieceSize(const std::string& piece); // m, x y z; a supply case for one it doesn't know
     // A new raid: takes away what lies about and puts out the cases. The same seed and sites give the
     // same cases in the same places with the same things in them. The pack stays as it is.
     void start(u64 seed, const std::vector<Site>& sites);
@@ -54,10 +64,11 @@ public:
         Spot spot;
         bool sealed = true;   // white light on
         bool bag = false;     // left behind by someone, not a company case
+        std::string piece = "loot_case"; // the others are not sealed: you only look into them
         Store holds;
         float progress = 0.0f; // seconds of opening
         // drawing
-        Entity root = kNullEntity, lid = kNullEntity, lamp = kNullEntity;
+        Entity root = kNullEntity, lid = kNullEntity, lamp = kNullEntity, glow = kNullEntity;
         float lift = 0.0f; // 0 shut .. 1 up
         u32 obstacle = 0;
     };
@@ -113,6 +124,11 @@ public:
 private:
     void clearWorld();
     void fill(Case& c, const LootSite& site, Dice dice) const;
+    void furnish(const Site& s, const LootSite& site); // a site with places of its own
+    void fillPlace(Case& c, const Site::Place& p, const LootSite& site, Dice dice) const;
+    void put(Case& c, const std::vector<const ItemDef*>& pool, Dice& dice) const;
+    void putMod(Case& c, const std::array<float, 4>& shares, Dice& dice) const;
+    std::vector<const ItemDef*> labelled(const std::string& label) const;
     void build(Case& c);  // body, look and light
     void dress(Case& c);  // lamp and lid as they should be now
     void spawn(Item& i, const Transform& where, const vec3& velocity);
