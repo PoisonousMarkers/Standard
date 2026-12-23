@@ -330,6 +330,138 @@ TEST_CASE("flats: concrete, steel and roads are hard, silt and sand are not") {
     CHECK_FALSE(land->hard(1.0e4f, -1.0e4f)); // nothing there
 }
 
+TEST_CASE("flats: on foot from site to site and to every way out, along the ways") {
+    Whole& b = flats();
+    std::vector<std::pair<std::string, vec3>> stops;
+    for (const SiteFile& s : b.flats->sites())
+        for (const SiteFile::Machine& m : s.machines)
+            if (!s.land() && !m.route.empty() && m.kind != RobotKind::Lark) {
+                stops.push_back({s.name, m.route[0]});
+                break;
+            }
+    for (const ExitPlace& e : b.map.exits) stops.push_back({e.name, e.board}), stops.push_back({"the causeway", b.field.start.position});
+    const Entity body = b.world.create("Walker");
+    PlayerMotor motor(b.physics, b.field.start.position, body, b.tuning.move);
+    float seconds = 0.0f, far = 0.0f;
+    // Along one way; false where it goes no further.
+    const auto follow = [&](const std::vector<vec3>& path, bool low) {
+        for (const vec3& p : path) {
+            const float near = &p == &path.back() ? 3.6f : 0.5f; // a machine stands at the end of some
+            const float limit = seconds + flat(motor.feet(), p) / (low ? 1.0f : 2.0f) + 5.0f;
+            far += flat(motor.feet(), p);
+            while (flat(motor.feet(), p) > near && seconds < limit) {
+                PlayerInput in;
+                in.move = {0, 1};
+                in.holdToCrouch = true, in.crouchHeld = low;
+                in.yaw = std::atan2(motor.feet().x - p.x, motor.feet().z - p.z);
+                motor.step(in, Footing{}, 0.0f, false, kDt);
+                seconds += kDt;
+            }
+            if (seconds >= limit) return false;
+        }
+        return true;
+    };
+    for (const auto& [name, to] : stops) {
+        CAPTURE(name);
+        bool there = false, any = false;
+        // A machine may stand in the way: then a few steps aside, as anybody would, and on from there.
+        for (int turn = 0; turn < 5 && !there; ++turn) {
+            for (int i = 0; turn > 0 && i < 40 * turn; ++i) {
+                PlayerInput in;
+                in.move = {turn % 2 ? 1.0f : -1.0f, 0.0f};
+                in.yaw = std::atan2(motor.feet().x - to.x, motor.feet().z - to.z);
+                motor.step(in, Footing{}, 0.0f, false, kDt);
+            }
+            // Where no machine but the Picker fits through, you may have to crouch.
+            bool low = false;
+            std::vector<vec3> path;
+            for (const Navigation* n : std::initializer_list<const Navigation*>{&b.nav, &b.small}) {
+                const auto from = b.on(*n, motor.feet(), 2.0f), end = b.on(*n, to, 2.0f);
+                if (path.empty() && from && end) path = n->findPath(*from, *end), low = n == &b.small;
+            }
+            any |= !path.empty();
+            if (low && !path.empty() && turn == 0) std::printf("flats: to %s only by a narrow way\n", name.c_str());
+            there = !path.empty() && follow(path, low);
+        }
+        CHECK_MESSAGE(any, "no way from ", motor.feet().x, " ", motor.feet().y, " ", motor.feet().z);
+        if (any && !there) FAIL_CHECK("stuck at ", motor.feet().x, " ", motor.feet().y, " ", motor.feet().z, " (", b.land->siteAt(motor.feet()), ")");
+        if (!there) motor.teleport(to + vec3(3.0f, 0.1f, 0.0f));
+    }
+    std::printf("flats: %.0f m on foot past every site and way out in %.0f s\n", static_cast<double>(far), static_cast<double>(seconds));
+    b.world.destroyImmediate(body);
+}
+
+// Somebody is put down on every floor there is at the corners of a grid, tries to leave in eight directions with a
+// jump, and goes on for a while: nobody is held, and nobody falls through.
+TEST_CASE("flats: put down anywhere, you get away and stay above the ground") {
+    Whole& b = flats();
+    constexpr float kGrid = 2.5f, kLand = 9.0f; // m: in the sites, and between them
+    const Entity body = b.world.create("Walker");
+    PlayerMotor motor(b.physics, b.field.start.position, body, b.tuning.move);
+    std::map<std::string, std::vector<vec3>> held, fallen;
+    int put = 0;
+    const auto leave = [&](const vec3& from, const std::string& where) {
+        ++put;
+        float best = 0.0f;
+        for (int k = 0; k < 8 && best < 1.2f; ++k) {
+            motor.teleport(from + vec3(0.0f, 0.05f, 0.0f));
+            PlayerInput in;
+            in.move = {0, 1};
+            in.yaw = static_cast<float>(k) * math::kTau / 8.0f;
+            for (int i = 0; i < 90; ++i) {
+                in.jumpPressed = i == 20 || i == 60;
+                in.jumpHeld = i >= 20;
+                motor.step(in, Footing{}, 0.0f, false, kDt);
+                best = std::max(best, flat(motor.feet(), from));
+                if (k == 0 && i > 60 && best < 0.3f) break;
+            }
+            if (!b.physics.raycast(Ray{motor.feet() + vec3(0.0f, 0.3f, 0.0f), {0.0f, -1.0f, 0.0f}}, 60.0f, kLayerWorld)) { // no floor left under you
+                fallen[where].push_back(from);
+                break;
+            }
+        }
+        if (best < 1.2f) held[where].push_back(from);
+    };
+    const auto drop = [&](float x, float z, const std::string& where) {
+        float from = 40.0f;
+        for (int level = 0; level < 6; ++level) {
+            const RayHit hit = b.physics.raycast(Ray{{x, from, z}, {0, -1, 0}}, from + 16.0f, kLayerWorld);
+            if (!hit) break;
+            from = hit.point.y - 0.3f; // out of the bottom of what is thinner; the inside of the rest is no room
+            const RayHit over = b.physics.raycast(Ray{hit.point + vec3(0, 0.1f, 0), {0, 1, 0}}, 2.0f, kLayerWorld);
+            bool room = hit.normal.y > 0.7f && !over && hit.point.y < 14.0f;
+            for (int k = 0; k < 4 && room; ++k) { // as wide as you are
+                const float a = static_cast<float>(k) * 0.25f * math::kTau;
+                for (const float up : {0.4f, 1.0f, 1.7f}) room &= !b.physics.raycast(Ray{hit.point + vec3(0, up, 0), {std::sin(a), 0, std::cos(a)}}, 0.45f, kLayerWorld);
+            }
+            if (room) leave(hit.point, where);
+        }
+    };
+    for (const SiteFile& s : b.flats->sites())
+        if (!s.land())
+            for (float x = s.bounds.min.x + 0.7f; x < s.bounds.max.x; x += kGrid)
+                for (float z = s.bounds.min.y + 0.7f; z < s.bounds.max.y; z += kGrid) drop(x, z, s.name);
+    for (float x = -440.0f; x < 440.0f; x += kLand)
+        for (float z = -440.0f; z < 440.0f; z += kLand)
+            if (const std::string at = b.land->siteAt({x, 0.0f, z}); at.empty()) drop(x, z, "between the sites");
+    const auto say = [](const char* what, const auto& all) {
+        for (const auto& [where, list] : all) {
+            std::printf("flats: %s in %zu places, %s:", what, list.size(), where.c_str());
+            for (size_t i = 0; i < std::min<size_t>(list.size(), 12); ++i) std::printf(" (%.1f %.1f %.1f)", static_cast<double>(list[i].x), static_cast<double>(list[i].y), static_cast<double>(list[i].z));
+            std::printf("\n");
+        }
+    };
+    std::printf("flats: put down in %d places\n", put);
+    say("you fall through", fallen);
+    say("you are held", held);
+    CHECK(put > 5000);
+    CHECK(fallen.empty());
+    size_t stuck = 0;
+    for (const auto& [where, list] : held) stuck += list.size();
+    CHECK(stuck <= 5); // right next to a machine or a case, which are in the way here too
+    b.world.destroyImmediate(body);
+}
+
 TEST_CASE("flats: loot of a real site: some supply cases, all the furniture, and the same after a save") {
     const LootData data = shippedLoot();
     World world;
@@ -497,4 +629,5 @@ TEST_CASE("flats: the machines' ways are kept from one start to the next, as lon
     CHECK(small.polygonCount() == b.small.polygonCount());
     CHECK(nav.findPath(b.field.start.position, b.field.posts[0].route[0]).size() == b.nav.findPath(b.field.start.position, b.field.posts[0].route[0]).size());
     std::filesystem::remove_all(kept());
+    WARN_MESSAGE(b.flats->waysShipped(), "the ways in assets/sites/ways are of other files: wrackline --bake-ways games/wrackline/assets/sites/ways");
 }

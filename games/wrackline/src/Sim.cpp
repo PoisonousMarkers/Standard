@@ -365,7 +365,11 @@ void Sim::look(vec2 degrees, bool triggerHeld, float dt) {
 }
 
 CameraPose Sim::camera(float alpha) const {
-    return m_camera.pose(m_physics, *m_motor, aimBlend(alpha), m_yaw, m_pitch, cameraTuning(alpha), alpha);
+    CameraPose p = m_camera.pose(m_physics, *m_motor, aimBlend(alpha), m_yaw, m_pitch, cameraTuning(alpha), alpha);
+    // Behind a swimmer who looks up it would sink under the water, from where all you see is black.
+    constexpr float kOverWater = 0.3f; // m, PLACEHOLDER: over the waves too
+    if (m_motor->waterDepth() > 0.0f) p.eye.y = std::max(p.eye.y, waterAt(m_motor->feet(alpha)) + kOverWater);
+    return p;
 }
 
 GunLine Sim::gun(float alpha) const {

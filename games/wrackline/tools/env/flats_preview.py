@@ -40,6 +40,14 @@ def blend(suffix, data_):
     return tot
 L.new(blend("", False), bs.inputs["Base Color"]); nm = T.nodes.new("ShaderNodeNormalMap"); nm.uv_map = "tile"; L.new(blend("_n", True), nm.inputs["Color"]); L.new(nm.outputs[0], bs.inputs["Normal"])
 r = T.nodes.new("ShaderNodeSeparateColor"); L.new(blend("_mr", True), r.inputs[0]); k = T.nodes.new("ShaderNodeMath"); k.operation = "MULTIPLY"; k.inputs[1].default_value = .62; L.new(r.outputs[1], k.inputs[0]); L.new(k.outputs[0], bs.inputs["Roughness"]); me.materials.append(mt)
+stock = {}
+for q in data["props"]:                                              # each file once, then copies of its meshes
+    if q["model"] not in stock:
+        have = set(bpy.data.objects); bpy.ops.import_scene.gltf(filepath=str(GAME / "assets" / q["model"])); new = set(bpy.data.objects) - have
+        stock[q["model"]] = [(x.data, x.matrix_world.copy()) for x in new if x.type == "MESH" and not x.name.startswith("col_")]
+        for x in new: bpy.data.objects.remove(x)
+    from mathutils import Matrix
+    for d, w in stock[q["model"]]: x = bpy.data.objects.new("prop", d); sc.collection.objects.link(x); x.matrix_world = Matrix.Translation(B(q["at"])) @ Matrix.Rotation(math.radians(q["yaw"]), 4, "Z") @ w
 for l in data["loot"]:
     W, H, D = dict(loot_case=(1.2, .8, .8), loot_cabinet=(.8, 1.8, .5), loot_crate=(2, 1.2, 1.2), loot_drawer=(.6, .2, .6))[l["piece"]]
     bpy.ops.mesh.primitive_cube_add(size=1, location=B((l["at"][0], l["at"][1] + H / 2, l["at"][2])), rotation=(0, 0, math.radians(l["yaw"]))); bpy.context.object.scale = (W, D, H)

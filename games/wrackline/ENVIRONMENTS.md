@@ -8,6 +8,9 @@ edit the numbers, run the build again, and the shapes, the collision and the loo
                               assets/models/env/site_<site>.glb what you see, in chunks of about 24 m
     tools/env/textures.py --> assets/textures/env/*              shared by everything
 
+The open ground has two pictures per layer: `<layer>_t.png` is colour with height in the alpha, `<layer>_tn.png` the normal
+with roughness in the alpha. Where layers meet, the height decides, so water fills the hollows of the ripples first.
+
 ## Axes and heights
 
 Metres. +X east, +Y up, +Z toward the Barrage. In a site's file x = z = 0 is its middle and y = 0 its own ground. The map's
@@ -57,6 +60,7 @@ All places are in the site's own coordinates. Everything but `name`, `ground`, `
 - `ramps`: the top runs from height `from` at the low end of `axis` to `to` at its high end. `lo[1]` is the underside.
 - `yaw` is in degrees, counterclockwise from above, 0 facing -Z. A post without a route stands still. A Lark's `at` is in the air.
 - A model's parts are placed as they are at the site's origin. Its material names say what they are: see `kit.py`.
+- `start` (`{"at", "yaw"}`, the Causeway has it) is where a raid begins. A skip exit also has `winch`, where its winch stands.
 - `lamps` are steady, dim, neutral white. The engine lights 32 at once, so the nearest ones count. `down` makes it a spot.
 - `rooms` have a roof. They are for darkness, sound and tests.
 
@@ -81,13 +85,59 @@ Run with a Python that has NumPy, Pillow and SciPy; `preview.py` also needs `bpy
     python tools/env/check.py cable-halls        route times, where each machine fits, sight lines, traps, reachable loot
     python tools/env/preview.py cable-halls      quick pictures of the file's `shots`, in build/env-preview
 
+The real pictures come from the game, many in one run. That is much faster than one run each, and one run needs up to
+3 GB, so don't start several at once:
+
+    SD_GPU_DRIVER=vulkan xvfb-run -a -s "-screen 0 1600x1000x24" build/render/bin/wrackline --hidden \
+        --site-shot "cable-halls:drum,flats:road to the dam" --screenshot out/
+
+- Names are separated by commas and may have spaces. `cable-halls` is all of that site's pictures, `all` every one there
+  is. A wrong name lists them. They are taken in the order of their `minute`.
+- With several, or a folder with `/` at its end, they are called `cable-halls_drum.png`, `flats_road-to-the-dam.png`. One
+  alone can also go to a file: `--screenshot drum.png`. `--size 1280 720` makes them smaller.
+- The log has the draw calls and triangles of each.
+
 - `place.py`: `Site`, the layout as data. A site is a module with `layout()`, and `extras(site, mesh)` for what it alone has.
 - `kit.py`: `Mesh`, the shapes (chamfered box, prism, tube, lathe, panelled wall, weed, drift, rubble) and the GLB.
 - `dress.py`: `LOOKS`, how each named piece is drawn. A site adds its own with `@look("name")` in its own module.
+- `props.py`: `put(site, "prop_valve", x, z, yaw)` stands a ready-made model and turns its `col_` boxes into solids. `SOLID`
+  lists the models that stop the rail gun.
+- `pieces.py`: cover with a history (broken, sunk, stacked), shelters, chains, and `stand`, a ready-made model in a drift.
 - `cable_halls.py` is the example to follow.
 
 Parts are named `c<x>_<z>_<material>` by 24 m chunk; those that begin with `n` are small things, hidden beyond 60 m. A site
 stays under about 150 000 triangles, near ones included.
+
+What the game does with a model on the way in (`src/SiteMesh.h`), so that the files can stay as they are:
+
+- Every part would be a draw call in every pass. Parts of the same material and look are joined into pieces of 60 m, 48 m
+  for the small things (`n`) and 100 m for the land between the sites. So a part's place in the name does not matter, its
+  material does: a new material costs a call for each piece it is in.
+- Shadow maps know no materials, so they get one plain mesh of all that casts a shadow for each 24 m (land: 50 m).
+- Props are not joined with one another. Give a big one a coarse `<name>_far.glb` next to it, and it is drawn in its place
+  beyond 150 m, by its name alone. The game makes coarser versions of its own: for props from 35 and 100 m, for the sites'
+  pieces from 70 m, for machines from 40 and 110 m. Loot furniture is hidden beyond 110 m. A part of a prop smaller than about 1/80 of its distance is not drawn at all.
+
+### The machines' ways
+
+Finding where machines can walk on the whole map takes about 10 s. The result comes with the game, in
+`assets/sites/ways` (three files, 12 MB): one for each size of machine, called by a sum over all that they depend on
+(`flats.height`, and the `solids`, `ramps`, `turned` and `loot` of every site). After a change of those they are of no use,
+the game says so in its log and bakes its own at the first start, into the player's folder. So before a release, and
+whenever the map has settled, build the game and then
+
+    build/render/bin/wrackline --bake-ways games/wrackline/assets/sites/ways
+
+which needs no screen and takes the old ones away. The tests warn when that has been forgotten.
+
+### Playing it through
+
+    SD_GPU_DRIVER=vulkan xvfb-run -a build/render/bin/wrackline --flats --selftest --hidden --size 480 270 [--screenshot out/]
+
+walks from the causeway to Cable Halls, opens a case, is seen by a machine, saves and goes on, walks to the nearest skip and
+leaves with it; then it uses every other way out in `exits` once, from some steps away. It says where it got stuck. The
+tests (`wrackline_tests -tc="flats:*"`) put somebody down every 2.5 m on every floor of every site, and walk to every site
+and way out.
 
 ## The land between the sites
 

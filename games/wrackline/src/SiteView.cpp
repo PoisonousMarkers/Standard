@@ -1,5 +1,8 @@
 #include "SiteView.h"
+#include "SiteMesh.h"
 #include <algorithm>
+#include <cmath>
+#include <filesystem>
 #include <numeric>
 
 namespace wl {
@@ -8,14 +11,9 @@ namespace {
 // The files say how strong a lamp is among the others. PLACEHOLDER: a hall you can find your way in, no more.
 constexpr float kLampPower = 0.35f;
 
-constexpr float kSpeck = 0.008f; // a part is not drawn when it is smaller than this share of its distance: 8 pixels of 1080
-constexpr const char* kNoShadow[] = {"silt", "sand", "deep", "road", "lamp", "seal", "blue"};
-
-// "c-3_1_cast_low" -> "cast_low"
-std::string materialOf(const std::string& part) {
-    const size_t x = part.find('_'), z = x == std::string::npos ? x : part.find('_', x + 1);
-    return z == std::string::npos ? part : part.substr(z + 1);
-}
+// A part is not drawn when it is smaller than this share of its distance: 8 pixels of 1080. A prop, which goes as a
+// whole and not a corner of a wall, a little sooner.
+constexpr float kSpeck = 0.008f, kPropSpeck = 0.012f;
 
 // The sea was here a few hours ago: the lower and the flatter, the wetter.
 void soak(Material& m, const std::string& name) {
@@ -28,8 +26,20 @@ void soak(Material& m, const std::string& name) {
 
 SiteView::SiteView(World& world, Renderer& renderer, const FlatsLand& land) : m_world(world) {
     for (const SiteFile& s : land.files()) {
-        for (const std::string& file : s.models) m_loading.push_back({renderer.loadModelAsync(file), Transform{s.at}});
-        for (const SiteFile::Prop& p : s.props) m_loading.push_back({renderer.loadModelAsync(p.model), Transform{p.at.position, glm::angleAxis(p.at.yaw, math::kUp)}});
+        for (const std::string& file : s.models) {
+            m_loading.push_back({renderer.loadModelAsync(file, SiteMesh::site(s.land())), Transform{s.at}, true, 0.0f, kSiteLittle});
+            m_loading.push_back({renderer.loadModelAsync(file, SiteMesh::site(s.land(), 0.12f)), Transform{s.at}, true, kSiteLittle});
+        }
+        for (const SiteFile::Prop& p : s.props) {
+            const Transform at{p.at.position, glm::angleAxis(p.at.yaw, math::kUp)};
+            std::string far = p.model;
+            if (far.ends_with(".glb")) far.insert(far.size() - 4, "_far");
+            const bool two = far != p.model && std::filesystem::exists(assets::path(far));
+            m_loading.push_back({renderer.loadModelAsync(p.model, SiteMesh::prop()), at, false, 0.0f, kSome});
+            m_loading.push_back({renderer.loadModelAsync(p.model, SiteMesh::prop(0.04f)), at, false, kSome, kLittle});
+            m_loading.push_back({renderer.loadModelAsync(p.model, SiteMesh::prop(0.12f)), at, false, kLittle, two ? kFar : 1.0e9f});
+            if (two) m_loading.push_back({renderer.loadModelAsync(far, SiteMesh::prop()), at, false, kFar, 1.0e9f});
+        }
         for (const SiteFile::Lamp& l : s.lamps) m_lamps.push_back({l, s.roomAt(l.at) != nullptr});
     }
     std::erase_if(m_loading, [](const Loading& l) { return !l.model; });
@@ -51,24 +61,28 @@ SiteView::~SiteView() {
 }
 
 void SiteView::place(const Loading& l) {
+    const bool proxy = std::any_of(l.model->parts.begin(), l.model->parts.end(), [](const ModelPart& p) { return SiteMesh::materialOf(p.name) == "shadow"; });
     for (const ModelPart& part : l.model->parts) {
-        if (part.name.starts_with("col_")) continue;
         const mat4 at = l.at.matrix() * part.transform;
         const Entity e = m_world.create(Transform::fromMatrix(at), part.name);
         MeshRenderer& r = m_world.add<MeshRenderer>(e, part.mesh, part.material);
-        const std::string material = materialOf(part.name);
-        soak(r.material, material);
-        // Flat on the ground, or too small: a shadow nobody would miss, but each is drawn into every map.
-        r.material.castShadows = std::none_of(std::begin(kNoShadow), std::end(kNoShadow), [&](const char* m) { return material == m; });
+        const std::string material = SiteMesh::materialOf(part.name);
+        if (l.site) {
+            soak(r.material, material);
+            r.material.castShadows = SiteMesh::casts(material);
+        }
+        if (l.site || proxy) r.material.shadowMaps = material == "shadow" ? ShadowMaps::Proxy : ShadowMaps::Proxied;
         r.visible = false; // until update() has seen where you are
         m_world.add<NoInterpolation>(e);
         const AABB& b = part.mesh->bounds();
-        Part p{e, vec3(1.0e9f), vec3(-1.0e9f), kNear};
+        Part p{e, vec3(1.0e9f), vec3(-1.0e9f), l.from, kNear};
         for (int i = 0; i < 8; ++i) {
             const vec3 corner(at * vec4(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z, 1.0f));
             p.lo = glm::min(p.lo, corner), p.hi = glm::max(p.hi, corner);
         }
-        if (!part.name.starts_with("n")) p.seen = std::max(glm::length(p.hi - p.lo) / kSpeck, kNear);
+        const float size = glm::length(p.hi - p.lo);
+        if (material == "shadow" && l.site) p.seen = std::max(size / kSpeck, kNear);
+        else if (!l.site || !part.name.starts_with("n")) p.seen = std::min(l.to, std::max(size / (l.site ? kSpeck : kPropSpeck), kNear));
         m_parts.push_back(p);
     }
 }
@@ -77,15 +91,17 @@ void SiteView::finish(Renderer& renderer) {
     renderer.asyncLoader().finishAll();
 }
 
-void SiteView::update(const vec3& eye) {
+void SiteView::update(const vec3& eye, float fovY) {
     std::erase_if(m_loading, [&](const Loading& l) {
         if (l.model->loading) return false;
         place(l);
         return true;
     });
+    const float zoom = std::tan(0.5f * fovY) / std::tan(math::radians(30.0f));
     for (const Part& p : m_parts) {
-        const vec3 off = eye - glm::clamp(eye, p.lo, p.hi);
-        m_world.get<MeshRenderer>(p.entity).visible = glm::dot(off, off) < p.seen * p.seen;
+        const vec3 off = (eye - glm::clamp(eye, p.lo, p.hi)) * zoom;
+        const float far = glm::dot(off, off);
+        m_world.get<MeshRenderer>(p.entity).visible = far >= p.from * p.from && far < p.seen * p.seen;
     }
     light(eye);
 }

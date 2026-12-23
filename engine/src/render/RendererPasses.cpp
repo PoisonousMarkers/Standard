@@ -248,21 +248,71 @@ void Renderer::fullscreen(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pi
     m_stats.drawCalls++;
 }
 
-// 1. Shadow cube maps for the selected lights.
-void Renderer::passShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque) {
+namespace {
+constexpr float kSpeck = 2.0f;      // texels: what is smaller than this leaves no mark in a shadow map,
+constexpr float kProbeSpeck = 6.0f; // and than this in the probe, which is blurred
+
+// How many texels a box is across, on the face of a cube map with `res` of them, seen from `from`.
+float texelsAcross(const AABB& b, const vec3& from, float res) {
+    const float distance = glm::length(from - glm::clamp(from, b.min, b.max));
+    return distance > 0.0f ? glm::length(b.max - b.min) / distance * 0.5f * res : res;
+}
+
+void mix(u64& hash, const void* data, size_t bytes) { // FNV-1a, eight bytes at a time
+    const u8* p = static_cast<const u8*>(data);
+    for (; bytes >= 8; p += 8, bytes -= 8) {
+        u64 v;
+        std::memcpy(&v, p, 8);
+        hash = (hash ^ v) * 1099511628211ull;
+        hash ^= hash >> 32;
+    }
+    for (; bytes > 0; ++p, --bytes) hash = (hash ^ *p) * 1099511628211ull;
+}
+} // namespace
+
+// 1. Shadow cube maps for the selected lights. A light that has not moved, among things that have not either, keeps
+// the maps it has.
+void Renderer::passShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& casters, const std::vector<InstanceData>& instances) {
     SD_PROFILE_SCOPE("Point shadows");
-    if (m_shadowSlots.empty()) return;
-    const mat4 proj = math::perspective(math::radians(90.0f), 1.0f, 0.02f, 1.0f);
+    AABB ground;
+    const bool terrain = !m_terrain->empty() && m_terrain->casterBounds(ground); // its shape there depends on the camera
     for (size_t s = 0; s < m_shadowSlots.size(); ++s) {
         const ShadowSlot& slot = m_shadowSlots[s];
         const mat4 faceProj = math::perspective(math::radians(90.0f), 1.0f, 0.02f, std::max(slot.range, 0.05f));
-        (void)proj;
-        std::vector<const Batch*> casters;
-        for (const Batch& b : opaque)
-            if (b.castShadows && boxTouchesSphere(b.worldBounds, slot.position, slot.range)) casters.push_back(&b);
+        std::vector<const Batch*> near;
+        u64 from = 14695981039346656037ull;
+        mix(from, &slot.position, sizeof slot.position);
+        mix(from, &slot.range, sizeof slot.range);
+        mix(from, &slot.direction, sizeof slot.direction);
+        mix(from, &slot.angle, sizeof slot.angle);
+        bool still = !terrain;
+        for (const Batch& b : casters) {
+            if (!boxTouchesSphere(b.worldBounds, slot.position, slot.range)) continue;
+            if (texelsAcross(b.worldBounds, slot.position, static_cast<float>(m_shadowRes)) < kSpeck) continue;
+            const u64 mesh = b.mesh->id();
+            bool here = b.count == 1; // a batch can have its copies far apart
+            if (here) mix(from, &instances[b.firstInstance].model, sizeof(mat4));
+            else
+                for (u32 i = 0; i < b.count; ++i) {
+                    const mat4& at = instances[b.firstInstance + i].model;
+                    const AABB& box = b.mesh->bounds();
+                    const mat3 turn(at);
+                    const vec3 middle(at * vec4(box.center(), 1.0f)), half = glm::abs(turn[0]) * box.halfExtents().x + glm::abs(turn[1]) * box.halfExtents().y + glm::abs(turn[2]) * box.halfExtents().z;
+                    if (!boxTouchesSphere({middle - half, middle + half}, slot.position, slot.range)) continue;
+                    mix(from, &at, sizeof at);
+                    here = true;
+                }
+            if (!here) continue;
+            mix(from, &mesh, sizeof mesh);
+            near.push_back(&b);
+            still &= b.firstJoint == kNotSkinned;
+        }
+        if (still && m_shadowDrawn[s] == from) continue;
+        m_shadowDrawn[s] = still ? from : 0;
 
         for (int face = 0; face < 6; ++face) {
-            const mat4 vp = faceProj * cubeFaceView(face, slot.position);
+            const mat4 view = cubeFaceView(face, slot.position);
+            const mat4 vp = faceProj * view;
             const auto planes = frustumPlanes(vp);
             SDL_GPUDepthStencilTargetInfo d{};
             d.texture = m_shadowMaps.texture;
@@ -273,12 +323,19 @@ void Renderer::passShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& 
             d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
             d.layer = static_cast<Uint8>(s * 6 + face);
             SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, nullptr, 0, &d);
+            // The corner of a face is 54.7 degrees from its middle: a cone that does not come that near has no light there.
+            const vec3 ahead(-view[0][2], -view[1][2], -view[2][2]);
+            const float off = glm::degrees(std::acos(std::clamp(glm::dot(ahead, slot.direction), -1.0f, 1.0f)));
+            if (slot.angle > 0.0f && off > 0.5f * slot.angle + 56.0f) {
+                SDL_EndGPURenderPass(pass);
+                continue;
+            }
             SDL_BindGPUGraphicsPipeline(pass, m_shadowPipeline);
             SDL_BindGPUVertexStorageBuffers(pass, 0, &m_instanceBuffer, 1);
             vec4 lightPos(slot.position, slot.range);
             SDL_PushGPUFragmentUniformData(cmd, 0, &lightPos, sizeof(lightPos));
             std::vector<Batch> visible;
-            for (const Batch* b : casters)
+            for (const Batch* b : near)
                 if (boxInFrustum(planes, b->worldBounds)) visible.push_back(*b);
             if (!visible.empty()) drawBatches(pass, cmd, visible, vp, false, 0, {m_shadowPipeline, m_skinnedShadowPipeline});
             if (!m_terrain->empty()) {
@@ -298,7 +355,7 @@ void Renderer::passShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& 
 // sphere, and fit a light-space ortho box around it. The box is snapped to whole shadow
 // texels and its size depends only on the sphere, so shadows don't shimmer as the camera
 // turns or moves. The box reaches back to the farthest shadow caster up-sun.
-void Renderer::setupCascades(const std::vector<Batch>& opaque) {
+void Renderer::setupCascades(const std::vector<Batch>& casters) {
     m_activeCascades = 0;
     m_cascadeSplits = vec4(0.0f);
     if (!m_env.sun || !m_env.sunShadows || !m_settings.sunShadows || !m_settings.shadows || m_env.sunIntensity <= 0.0f ||
@@ -311,8 +368,7 @@ void Renderer::setupCascades(const std::vector<Batch>& opaque) {
     // Extent of the casters along the light, to pull each box's near plane back far enough.
     float casterMin = 0.0f;
     bool anyCaster = false;
-    for (const Batch& b : opaque) {
-        if (!b.castShadows) continue;
+    for (const Batch& b : casters) {
         const vec3 c = (b.worldBounds.min + b.worldBounds.max) * 0.5f;
         const vec3 e = (b.worldBounds.max - b.worldBounds.min) * 0.5f;
         const float d = glm::dot(c, dir);
@@ -384,14 +440,16 @@ void Renderer::setupCascades(const std::vector<Batch>& opaque) {
 }
 
 // 1a. Sun cascades: depth only.
-void Renderer::passSunShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque) {
+void Renderer::passSunShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& casters) {
     SD_PROFILE_SCOPE("Sun shadows");
+    const u32 before = m_stats.shadowDraws;
     for (u32 i = 0; i < m_activeCascades; ++i) {
         const mat4& vp = m_cascadeMatrices[i];
         const auto planes = frustumPlanes(vp);
         std::vector<Batch> visible;
-        for (const Batch& b : opaque)
-            if (b.castShadows && boxInFrustum(planes, b.worldBounds)) visible.push_back(b);
+        const float speck = kSpeck * m_cascadeTexel[static_cast<int>(i)];
+        for (const Batch& b : casters)
+            if (glm::length(b.worldBounds.max - b.worldBounds.min) >= speck && boxInFrustum(planes, b.worldBounds)) visible.push_back(b);
         SDL_GPUDepthStencilTargetInfo d{};
         d.texture = m_cascades.texture;
         d.clear_depth = 1.0f;
@@ -415,6 +473,7 @@ void Renderer::passSunShadows(SDL_GPUCommandBuffer* cmd, const std::vector<Batch
         }
         SDL_EndGPURenderPass(pass);
     }
+    m_stats.sunShadowDraws = m_stats.shadowDraws - before;
 }
 
 // 1b. Reflection probe: render the scene around the probe into a cube, one face per frame
@@ -510,7 +569,7 @@ void Renderer::renderProbeFace(SDL_GPUCommandBuffer* cmd, const std::vector<Batc
         const auto planes = frustumPlanes(vp);
         std::vector<Batch> visible;
         for (const Batch& b : opaque)
-            if (boxInFrustum(planes, b.worldBounds)) visible.push_back(b);
+            if (texelsAcross(b.worldBounds, position, res) >= kProbeSpeck && boxInFrustum(planes, b.worldBounds)) visible.push_back(b);
         SDL_BindGPUGraphicsPipeline(pass, m_probePipeline);
         SDL_BindGPUVertexStorageBuffers(pass, 0, &m_instanceBuffer, 1);
         SDL_PushGPUFragmentUniformData(cmd, 0, &fc, sizeof(fc));

@@ -89,6 +89,37 @@ TEST_CASE("physics: a dropped sphere falls and comes to rest on a static floor")
     CHECK(w.get<Transform>(floor).position.y == doctest::Approx(-0.5f));
 }
 
+TEST_CASE("physics: what is fixed in place gets its body once, and is looked at again without the tag") {
+    World w;
+    PhysicsWorld p(w);
+    const Entity floor = addFloor(w);
+    w.add<FixedInPlace>(floor);
+    const Entity ball = addBall(w, {0.0f, 2.0f, 0.0f});
+    run(p, 180);
+    CHECK(p.bodyCount() == 2);
+    CHECK(w.get<Transform>(ball).position.y == doctest::Approx(0.5f).epsilon(0.02));
+
+    // One that comes later is there too, also for a ray before the next step.
+    const Entity shelf = w.create(Transform{{5.0f, 1.0f, 0.0f}});
+    w.add<FixedInPlace>(shelf);
+    w.add<RigidBody>(shelf, RigidBody::fixed());
+    w.add<CollisionShape>(shelf, CollisionShape::box(vec3(0.5f)));
+    CHECK(p.raycast(Ray{{5.0f, 5.0f, 0.0f}, {0.0f, -1.0f, 0.0f}}, 10.0f).entity == shelf);
+
+    // Without the tag it can be moved.
+    w.remove<FixedInPlace>(shelf);
+    w.get<Transform>(shelf).position.x = 8.0f;
+    run(p, 1);
+    CHECK(p.raycast(Ray{{5.0f, 5.0f, 0.0f}, {0.0f, -1.0f, 0.0f}}, 10.0f).entity == floor);
+    CHECK(p.raycast(Ray{{8.0f, 5.0f, 0.0f}, {0.0f, -1.0f, 0.0f}}, 10.0f).entity == shelf);
+
+    w.destroyImmediate(floor);
+    p.wake(ball);
+    run(p, 60);
+    CHECK(p.bodyCount() == 2);
+    CHECK(w.get<Transform>(ball).position.y < 0.0f);
+}
+
 TEST_CASE("physics: gravity can be changed and scaled per body") {
     World w;
     PhysicsWorld p(w);

@@ -14,22 +14,26 @@ public:
     SiteView(const SiteView&) = delete;
     SiteView& operator=(const SiteView&) = delete;
 
-    void update(const vec3& eye);
+    void update(const vec3& eye, float fovY); // radians: a sight brings everything nearer
     void finish(Renderer& renderer); // everything there now, for a picture
     bool ready() const { return m_loading.empty(); }
 
     static constexpr float kNear = 60.0f; // m, how far the parts named n... are drawn
+    static constexpr float kSome = 35.0f, kLittle = 100.0f, kSiteLittle = 70.0f; // m, PLACEHOLDER: from here on a prop has some of its corners, then few; so does a site
+    static constexpr float kFar = 150.0f; // m: beyond, a prop's model <name>_far.glb takes its place, if there is one
     static constexpr int kLamps = 14;     // of the 32 lights that the engine takes; the rest is for shots and machines
 
 private:
     struct Loading {
         ModelRef model;
         Transform at;
+        bool site = false;                 // its own model, not a prop
+        float from = 0.0f, to = 1.0e9f;    // m, seen between these
     };
     struct Part {
         Entity entity;
         vec3 lo, hi;
-        float seen; // m, how far
+        float from, seen; // m, from where and how far
     };
     struct Light {
         Entity entity;

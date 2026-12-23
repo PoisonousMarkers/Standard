@@ -10,6 +10,7 @@
 #include "math/Geometry.h"
 #include "render/Mesh.h"
 #include "render/Renderer.h"
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -68,6 +69,13 @@ struct ModelData {
     std::vector<std::string> imageFiles;
     Skeleton skeleton;              // joints of every skin in the file; empty without skins
     std::vector<AnimationClip> animations; // only loaded when there is a skeleton
+};
+
+// What to change in a model between reading and uploading it (Renderer::loadModel). `apply` runs on a worker thread
+// when the load is asynchronous, and again on every hot reload; `name` tells the edits of one file apart.
+struct ModelEdit {
+    std::string name;
+    std::function<void(ModelData&)> apply;
 };
 
 namespace gltf {

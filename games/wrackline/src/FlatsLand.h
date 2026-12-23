@@ -12,9 +12,14 @@ namespace wl {
 
 class FlatsLand : public RaidLand, public std::enable_shared_from_this<FlatsLand> {
 public:
-    // From the assets; what is missing is left out, with a warning. `keep`: a folder where the machines' ways are kept
-    // from one start to the next, because baking them takes seconds; "": baked every time.
+    // From the assets; what is missing is left out, with a warning. Baking the machines' ways takes seconds, so they
+    // come with the assets, in sites/ways (bakeWays). `keep`: a folder where they are kept from one start to the next
+    // when those are of other files than these; "": baked every time.
     static std::shared_ptr<const FlatsLand> load(const std::string& keep = "");
+    // Bakes the ways of the assets as they are now into `folder`, in place of the old ones, if they are not there
+    // already. False: it did not work. Needs no screen: wrackline --bake-ways.
+    static bool bakeWays(const std::string& folder);
+    bool waysShipped() const; // the ones in the assets are of these files
     // `heights`, `layers` and `hard`: flats.height, flats.layers.png and flats.hard.png as they are, or empty.
     FlatsLand(std::vector<SiteFile> sites, const std::vector<u8>& heights, const std::vector<u8>& layers, const std::vector<u8>& hard = {});
 
@@ -36,12 +41,20 @@ public:
     static constexpr int kSamples = 1025, kHardSamples = 3600;
     const std::vector<SiteFile>& files() const { return m_sites; }
     const SiteFile* site(const std::string& key) const;
-    // "cable-halls:yard"; null, and `why` lists what there is, when there is no such picture.
-    const SiteFile::Shot* shot(const std::string& name, std::string* why = nullptr) const;
+    struct Picture {
+        std::string name; // "cable-halls:from the bank"
+        const SiteFile::Shot* shot;
+    };
+    // "cable-halls:yard, flats:giant"; "cable-halls" is every picture of that site, "all" every one there is. Empty,
+    // and `why` lists what there is, when one of them is not there.
+    std::vector<Picture> pictures(const std::string& list, std::string* why = nullptr) const;
     const TerrainData& ground() const { return *m_data; }
 
 private:
     void build(World& world, const Art& art) const;
+    // The files of the ways, one for each of them, in that folder; false if they are not all there and whole.
+    bool readWays(const std::string& folder, const std::vector<std::pair<Navigation*, NavMeshSettings>>& ways) const;
+    std::string wayFile(const NavMeshSettings& s) const;
     bool navigate(World& world, PhysicsWorld& physics, const std::vector<std::pair<Navigation*, NavMeshSettings>>& ways) const;
     void lower();
     u64 fingerprint(const NavMeshSettings& s) const; // of all that the ways depend on

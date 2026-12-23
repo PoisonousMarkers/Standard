@@ -8,6 +8,8 @@ import numpy as np
 from place import Site
 from kit import MATERIALS, unit
 import dress as D
+from props import put
+from causeway import DRIFT, chains, cover, foot, lean, lengthwise, pipe_piles, settle, shelter, shelters, track
 
 BEAM, SHOULDER, BREAK = 4.65, -11.0, 9.0                    # half breadth, where the bow begins to narrow, where the stern broke off
 FLOOR, DECK, RAIL, FORE, FORE_RAIL = .3, 3.9, 5.1, 5.1, 6.3  # heights: hold floor, deck, bulwark; the same two of the forecastle
@@ -39,6 +41,7 @@ def patch(m, P, mat, uv=None, out=(0, 1, 0), near=False):
     P = np.asarray(P, float); a, b = P.shape[:2]; du, dv = np.gradient(P, axis=0), np.gradient(P, axis=1); N = np.cross(du, dv)
     N /= np.maximum(np.linalg.norm(N, axis=2, keepdims=True), 1e-9); O = np.broadcast_to(np.asarray(out, float), P.shape); turn = (N * O).sum() < 0
     if turn: N = -N
+    N = np.where(np.linalg.norm(N, axis=2, keepdims=True) > .5, N, O)      # where points fall together, as in the middle of a bowl
     w, h = MATERIALS.get(mat, (1, 1)); uv = np.stack([P[..., 0] / w, -P[..., 2] / h], -1) if uv is None else np.asarray(uv, float)
     idx = []
     for i in range(a - 1):
@@ -147,7 +150,7 @@ def mast(y): return -8 + LEAN[0] * (y - DECK), LEAN[1] * (y - DECK)
 
 
 def layout():
-    s = Site("marigold", "Marigold lightship", 3, -45, 45, -40, 40, floor=-2.6); s.steel = []
+    s = Site("marigold", "Marigold lightship", 3, -45, 45, -40, 40, floor=-2.6); s.steel = []; DRIFT[0] = "sand"
     s.surface(-45, 45, -40, 40, "sand"); s.surface(13, 25, 17.5, 26, "silt")
     s.cut(*PIT, -1.75); strips(s, [PIT[0] + i for i in range(27)], lambda x: PIT[2:], pool, -2.6, skip=None)
     strips(s, [-24 + i for i in range(13)] + [-11.5 + .5 * i for i in range(10)], lambda x: (half(x, 1) if x < SHOULDER else BEAM, 18.0), drift, -.4)
@@ -156,23 +159,35 @@ def layout():
     box = lambda x, z, along="x", y=0: s.at("sealed_box", "hull", x, z, 6.1 if along == "x" else 2.5, 2.5 if along == "x" else 6.1, 2.5, y, along=along)
     # aboard from the bank side: a chest, a box, the gap in the bulwark
     s.box("sealed_box", "hull", -13.9, -7.8, -7.35, -4.85, 0, 2.5, along="x"); s.box("chest", "hull", -15.4, -14.0, -7.3, -5.5, 0, 1.2)
-    # the salvage yard on the bank side
+    # the salvage yard on the bank side: a roof over two boxes, and sheerlegs that lift what is cut out of her
     box(-9, -25.4); box(-9, -19.6); s.box("shelter_roof", "roof", -12.4, -5.6, -26.3, -18.7, 3.1, 3.3)
     for x in (-11.8, -6.2):
         for z in (-25.4, -19.6): s.at("shelter_post", "hull", x, z, .3, .3, .6, 2.5)
-    box(-25.5, -13, "z"); box(4, -27, "z"); box(17, -24); box(26.5, -13.5, "z"); s.box("chest", "hull", 24.0, 25.2, -15.6, -14.0, 0, 1.2)
-    s.at("plate_stack", "hull", -18, -14, 3, 1.6, 1.2); s.canopy(14, -34, 5, 6, "z"); s.at("plate_stack", "hull", 0, -33, 3, 1.6, 1.2)
-    s.low(-1, -14.5, "x"); s.low(-28, -25, "z"); s.low(-34, -18, "x"); s.low(21, -18, "x"); s.high(-18, -33, "x", 4); s.high(34, -24, "z", 4); s.low(24, -33, "x"); s.canopy(33, -13, 6, 5, "z"); s.low(-38, -30, "z")
+    s.at("plate_stack", "hull", 3, -26.6, 3.4, 1.8, 1.2); s.legs = (3.0, -26.8)
+    for x in (.3, 5.7): s.at("leg_foot", "hull", x, -30, .7, .7, .35)
+    put(s, "prop_boiler", -2.6, -33.4, 14); put(s, "prop_sinker_c", 3.2, -36.4, 4); put(s, "prop_ship_engine", 21.4, -18.2, -24); put(s, "prop_sinker_a", -1.2, -14.8, 22)
+    put(s, "prop_container_open", -25.6, -12.6, 78, 1.0); box(17, -24.4); box(26.5, -13.5, "z"); s.box("chest", "hull", 24.0, 25.2, -15.6, -14.0, 0, 1.2)
+    s.at("plate_stack", "hull", -18, -14, 3, 1.6, 1.2); shelter(s, "fallen", 14, -34, 5.4, 6, "z"); s.at("plate_rack", "hull", -18, -33.2, 4, 1.1, 2.5); s.at("plate_rack", "hull", 34, -24, 1.1, 4, 2.5)
+    s.box("ship_crate", "hull", 23.0, 25.0, -33.6, -32.3, 0, 1.2); put(s, "prop_barrel_b", 26.2, -32.0, 20); shelter(s, "sheets", 33, -13, 6, 5, "z"); cover(s, "low_torn", -40.6, -26, "z", 3)
+    put(s, "trace_workbench", -7.0, -22.2, 90); put(s, "trace_tool_cart", -3.6, -25.2, 118); put(s, "trace_lamp_stand", -5.0, -18.2, 150); put(s, "trace_meal", -11.4, -22.0, 70, solid=False); put(s, "prop_barrel_a", -12.9, -23.9, 40); put(s, "trace_ladder", -13.3, -20.2, 80, solid=False); put(s, "prop_barrel_a", 1.6, -24.4, 0); put(s, "trace_waders", 31.6, -15.0, 60, solid=False); put(s, "trace_meal", 34.4, -11.6, 100, solid=False)
+    put(s, "trace_stakes", -25.6, -35.4, 118, solid=False); put(s, "trace_plate_arrow", -24.2, -31.0, 200); put(s, "trace_cairn", -19.4, -37.6, 0)
+    # what she was held by: the mushroom anchor and its chain; the lantern of the mast she had before
+    put(s, "site_marigold_anchor", -29.4, -25.4, 0); chains(s, -28.6, -24.6, -52, 4); put(s, "site_marigold_lantern", -31.6, -18.4, 148)
     # the bow: her anchor
     s.box("anchor", "hull", -34.0, -33.1, -8.0, -6.0, 0, 1.9); s.box("anchor_shank", "hull", -33.1, -32.0, -7.2, -6.8, 0, .9, draw=False)
-    s.high(-37, 0, "z", 4); s.low(-30, 4, "x"); s.canopy(-33, 12, 6, 5, "z"); s.low(-27, 20, "z"); s.high(-38, 24, "x", 4)
+    s.at("plate_rack", "hull", -37.4, 0, 1.1, 4, 2.5); put(s, "prop_sinker_b", -30, 3.8, 0); chains(s, -29.4, 3.6, 24, 2); shelter(s, "boat", -33, 12, 6, 5, "z"); put(s, "prop_wreck_keel", -23.4, 17.2, 24); put(s, "prop_net_heap", -27.0, 20.6, 50, solid=False); cover(s, "low_heap", -31.4, 21, "z", 2.6, 1.2); cover(s, "high_torn", -38, 24.4, "x", 4)
     # behind her
-    s.box("keel_boat", "hull", -1.2, 5.2, 13, 15.2, 0, 1.2); box(-14, 24); s.high(0, 26, "x", 4); s.low(-6, 19, "z"); s.at("plate_stack", "hull", 7, 21, 1.6, 3, 1.2); s.canopy(-24, 32, 6, 5); s.canopy(-6, 32.5, 6, 5); s.low(6, 33, "x")
-    box(33, 6, "z"); s.high(28, 1, "x"); s.low(25, 10, "x"); s.high(33, 20, "z", 4); s.low(36, 29, "x"); s.high(20, 34, "x", 4); s.low(14, 13, "z"); s.low(38, -3, "z")
+    s.box("keel_boat", "hull", -1.2, 5.2, 13, 15.2, 0, 1.2); box(-14, 24); s.at("plate_rack", "hull", 0, 26, 4, 1.1, 2.5); put(s, "prop_sinker_a", -6.2, 19, 80); s.at("plate_stack", "hull", 7, 21, 1.6, 3, 1.2); s.canopy(-24, 32, 6, 5); shelter(s, "culvert", -6, 32.5, 6, 5); cover(s, "low_stack", 6, 33.4, "x", 3, .9)
+    put(s, "prop_container_open", 33.2, 6, 84, 1.0); cover(s, "high_basket", 29.8, 1.4, "x", 2, 1.1); put(s, "prop_propeller", 25.4, -.4, -48); s.box("ship_crate", "hull", 24.0, 25.6, 9.4, 10.7, 0, 1.2); put(s, "prop_barrel_b", 27.4, 10.8, -30); cover(s, "high_posts", 33, 20, "z", 4, 1.1); cover(s, "low_heap", 36, 29, "x", 2.6, 1.2); cover(s, "high_torn", 20, 34, "x", 4); cover(s, "low_basket", 14, 13, "z", 2, .9); put(s, "prop_pots", 38.2, -3.4, 70); cover(s, "low_sunk", 38.4, -6, "z", 2)
+    put(s, "prop_post_b", 10.4, 29.4, 0); put(s, "prop_rudder", -17.6, 34.6, 30); put(s, "trace_plate_tally", 26.2, 27.6, 20); put(s, "prop_chain_pile", 4.4, 23.2, 0, solid=False); put(s, "trace_cairn", 6.6, 37.4, 0)
     # the salvage shed
     s.wall("shed_wall", 13, 25, 17.5, 17.5, 3.2, [(22, 2.0, 2.4)], t=.4); s.wall("shed_wall", 13, 25, 26, 26, 3.2, [(16.5, 1.2, 2.2)], t=.4)
     s.wall("shed_wall", 13, 13, 17.5, 26, 3.2, [(20.5, 2.0, 2.4)], t=.4); s.wall("shed_wall", 25, 25, 17.5, 26, 3.2, [], t=.4); s.box("roof", "roof", 12.6, 25.4, 17.1, 26.4, 3.2, 3.6)
     s.at("hall_pier", "concrete", 19, 21.8, .6, .6, 3.2); s.rack(19, 24.6, "x", 4); s.at("bench", "hull", 24.1, 20.6, 1.2, 3.0, 1.2)
+
+    put(s, "hall_sheave", 14.0, 23.6, 90); put(s, "trace_workbench", 15.6, 18.5, 180); put(s, "prop_net_heap", 21.2, 24.2, 15, solid=False); put(s, "trace_lamp_stand", 20.4, 18.4, 130)
+    # aboard: somebody slept in the house and worked in the hold
+    put(s, "trace_meal", -3.85, -1.5, 84, DECK + .95, solid=False); put(s, "trace_waders", 4.2, -2.1, 200, DECK, solid=False); put(s, "trace_lamp_stand", -7.6, 3.7, 160, FLOOR); put(s, "trace_ladder", -9.0, .4, 74, FLOOR, solid=False)
 
     W, E, N, S = 90, -90, 0, 180
     s.loot("loot_case", 9.6, -3.4, y=-1.62, yaw=W, tier=3, label="lightship's strongbox"); s.loot("loot_case", 3.6, -8.0, y=-1.5, yaw=E, tier=2, label="washed out")
@@ -243,7 +258,7 @@ def sealed_box(m, lo, hi, q):
         for y0, y1 in ((.02, .26), (H - .24, H)): m.box((min(x * a, x * (a - .2)), y0, -b + .28), (max(x * a, x * (a - .2)), y1, b - .28), .05, "steel", skip="ns")
         for z in (-1, 1): m.box((x * (a - .06) - .03, .34, min(z * .03, z * (b - .34))), (x * (a - .06) + .03, H - .32, max(z * .03, z * (b - .34))), .04, "steel", skip="")
         for z in (-.35, .35): m.tube([(x * (a - .01), .3, z), (x * (a - .01), H - .3, z)], .022, 5, "steel", True)
-    m.pop(); D.fringe(m, lo, hi, .4, 2.5)
+    m.pop(); foot(m, lo, hi, .3)
 
 
 @D.look("chest", "deck_locker", "ship_crate", "bench")
@@ -255,7 +270,7 @@ def chest(m, lo, hi, q):
         for z in (lo[2] + .02, hi[2] - .12): m.box((x, lo[1] + .1, z), (x + .1, hi[1] - .1, z + .1), .02, "steel", skip="bt")
     for x0, x1, z, sg in ((lo[0], hi[0], lo[2] + .05, -1), (lo[0], hi[0], hi[2] - .05, 1)): rivets(m, [(x, y, z) for y in (lo[1] + .22, hi[1] - .26) for x in np.arange(x0 + .2, x1 - .15, .22)], (0, 0, sg), .02)
     for sg in (-1, 1): m.tube([(c[0] + sg * (hi[0] - lo[0]) / 2 - sg * .02, lo[1] + H * .6, c[2] + d) for d in (-.18, .18)], .02, 5, "steel", True)
-    if lo[1] < .1: D.fringe(m, lo, hi, .35, 2.5)
+    if lo[1] < .1: foot(m, lo, hi)
 
 
 @D.look("locker_row")
@@ -309,7 +324,46 @@ def plate_stack(m, lo, hi, q):
     while y < hi[1] - .02:
         t = min(m.rng.uniform(.07, .13), hi[1] - y); j = m.rng.uniform(0, .13, 4); last = y + t > hi[1] - .02; j = j * 0 if last else j
         m.box((lo[0] + j[0], y, lo[2] + j[1]), (hi[0] - j[2], y + t - .012, hi[2] - j[3]), .012, "steel", skip=""); y += t
-    m.box((lo[0] + .2, lo[1], lo[2] + .2), (hi[0] - .2, hi[1] - .1, hi[2] - .2), .0, "seal"); D.fringe(m, lo, hi, .35, 2.5)
+    m.box((lo[0] + .2, lo[1], lo[2] + .2), (hi[0] - .2, hi[1] - .1, hi[2] - .2), .0, "seal"); foot(m, lo, hi, .2)
+
+
+@D.look("plate_rack")
+def plate_rack(m, lo, hi, q):
+    """Pieces of her side stood on edge against a frame, thick enough to stop anything: each one cut to its own shape."""
+    L, H, W = lengthwise(m, lo, hi); z = -W / 2
+    for i, u in enumerate((-L * .38, 0, L * .38)): bar(m, [(u, 0, W / 2 - .06), (u, H + .1, .0)], .12, .1); bar(m, [(u, 0, -W / 2 + .1), (u, H * .9, .02)], .12, .1); bar(m, [(u, .1, W / 2 - .05), (u, .1, -W / 2)], .1, .1)
+    for i in range(4):
+        a, b = -L / 2 + m.rng.uniform(0, .5) * (i % 2), L / 2 - m.rng.uniform(0, .6) * (1 - i % 2); h = H + (.05 if i < 1 else m.rng.uniform(-.5, .12)); f = z + .07 + i * .1; n = 7; us = np.linspace(a, b, n); t = h - np.abs(m.rng.uniform(-.0, .22, n)); lean(m, 0, -.05, f, m.rng.uniform(-1, 1), 9 + i * .7, m.rng.uniform(-1, 1))
+        for j in range(n - 1):
+            for d, k in ((-1, 0), (1, .05)): m.face([(us[j], 0, k), (us[j + 1], 0, k), (us[j + 1], t[j + 1], k), (us[j], t[j], k)], (0, 0, d), "hull", 0)
+            m.face([(us[j], t[j], 0), (us[j + 1], t[j + 1], 0), (us[j + 1], t[j + 1], .05), (us[j], t[j], .05)], (0, 1, 0), "steel")
+        if i == 0:
+            for y in (.7, 1.5): m.box((a + .1, y, -.05), (b - .1, y + .1, .01), .01, "steel", skip="")
+            rivets(m, [(u, y, -.05) for y in (.75, 1.55) for u in np.arange(a + .2, b - .2, .24)], (0, 0, -1), .02)
+        m.pop()
+    m.box((-L / 2 + .2, 0, -W / 2 + .35), (L / 2 - .2, H * .8, .1), 0, "seal"); m.pop(); foot(m, lo, hi, .2)
+
+
+@D.look("leg_foot")
+def leg_foot(m, lo, hi, q): m.box(lo - (0, .1, 0), hi, .06, "steel", base=0)
+
+
+def sheerlegs(m, x, z):
+    """Two poles, a stay and a chain hoist, with a plate of her side hanging in it."""
+    top = np.array([x, 7.6, z + .4])
+    for sg in (-1, 1):
+        a = np.array([x + sg * 2.7, .3, z - 3.2]); m.tube([a, a + (top - a) * .5, top + (sg * -.12, .5, .1)], .13, 10, "steel")
+        for f in (.25, .5, .75): p = a + (top - a) * f; m.lathe(p, "y", [(-.09, .13), (-.09, .165), (.09, .165), (.09, .13)], 10, "steel")
+    for f in (.3, .62): a, b = [np.array([x + sg * 2.7, .3, z - 3.2]) * (1 - f) + top * f for sg in (-1, 1)]; m.tube([a, b], .06, 7, "steel")
+    m.tube([top, (x + .1, 3.4, z - 6), (x + .2, 1.25, z - 9.6)], .025, 5, "steel"); m.box(top - (.22, .55, .2), top + (.22, .05, .2), .07, "steel", skip="")
+    for e in (-.09, .09): m.tube([top + (e, -.4, 0), (x + e, 5.0, z + .4)], .02, 4, "steel")
+    m.box((x - .16, 4.6, z + .27), (x + .16, 5.05, z + .53), .06, "steel", skip=""); m.tube([(x, 4.6, z + .4), (x, 4.42, z + .4), (x + .1, 4.3, z + .4), (x, 4.2, z + .4), (x - .1, 4.28, z + .4)], .03, 6, "steel"); m.tube([top + (.2, -.4, .1), (x + .7, 4, z + .8), (x + .8, 1.4, z + 1.0)], .012, 4, "steel", True)
+    for sg in (-1, 1): m.tube([(x, 4.25, z + .4), (x + sg * 1.2, 3.72, z + .4)], .02, 4, "steel")
+    lean(m, x, 2.6, z + .4, 14, 3, 5); n = 8; us = np.linspace(-1.6, 1.6, n); lo_, hi_ = m.rng.uniform(0, .35, n), 1.1 + m.rng.uniform(-.12, .1, n)
+    for j in range(n - 1):
+        for d, k in ((-1, 0), (1, .04)): m.face([(us[j], lo_[j], k), (us[j + 1], lo_[j + 1], k), (us[j + 1], hi_[j + 1], k), (us[j], hi_[j], k)], (0, 0, d), "hull", -1)
+    for u in (-1.0, .1, 1.1): m.box((u - .05, .3, .04), (u + .05, 1.05, .13), .01, "steel", skip="")
+    m.pop()
 
 
 @D.look("shelter_roof")
@@ -632,6 +686,8 @@ def lantern_mast(m):
 
 
 def extras(s, m):
+    settle(m, s, "sand"); shelters(m, s); sheerlegs(m, *s.legs)
+    track(m, [(-4.6, -8), (-6.6, -13), (-3.4, -19), (.6, -23.6)], 0, .8, .06, "sand"); track(m, [(-5.0, -22.6), (-13.6, -29.4), (-20.6, -36), (-22, -39.6)], .75, .13, .025, "sand"); track(m, [(29, 39), (28.6, 30), (29.2, 14), (24, -6), (12, -20), (4.6, -23.4)], 1.7, .26, .03, "sand"); track(m, [(-13, 39), (-11.6, 28), (-14, 18.6), (-22, 11), (-29.6, 9)], .75, .13, .025, "sand")
     bowl(m, pool, *POOL, pool_rim, PIT, [(.42, "deep"), (.76, "silt"), (1.0, "sand")])
     xs = np.r_[np.linspace(-24, -12, 16), np.linspace(-11.3, -6.7, 9)]; g = [[(x, max(drift(x, z), 0) - .012 * (t == 1), z) for t in np.linspace(0, 1, 15) for a in [half(x, 1.5) - .12 if x > -20.3 else -2.6] for z in [a + (18.2 - a) * t]] for x in xs]; patch(m, g, "sand")
     shell(m); bow_decks(m); wreck(m); lantern_mast(m)
