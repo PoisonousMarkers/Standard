@@ -302,6 +302,18 @@ struct ParticleDrawParams {
     AABB bounds{};           // world bounds, for sorting between emitters
 };
 
+// A mark on a surface (bullet hole, footprint, tyre track): a flat box that holds the surface; what
+// lies in it takes the picture (render/RendererDecals.cpp, shaders/decal.*.hlsl). The box may
+// stand off the surface or hang over an edge: nothing shows there.
+struct DecalInstance {
+    vec4 centerStrength;  // world middle; strength at the start (v0): 0 nothing, 1 as in the atlas
+    vec4 acrossHalfWidth; // unit axis along u; half width in metres
+    vec4 alongHalfLength; // unit axis along v, square to the other; the surface's normal is cross(across, along)
+    vec4 uv{0.0f, 0.0f, 1.0f, 1.0f}; // in the atlas: u0, v0 (at the start), u1, v1. v may run on past 1: it repeats
+    vec4 shape{0.05f, 0.0f, 0.0f, 1.0f}; // half depth in metres; metres that the start and the end run along per metre across; strength at the end
+};
+static_assert(sizeof(DecalInstance) == 80);
+
 struct RenderStats {
     u32 drawCalls = 0;
     u32 instances = 0;
@@ -315,6 +327,7 @@ struct RenderStats {
     u32 probeDraws = 0;
     u32 particles = 0;        // particle instances drawn
     u32 particleDraws = 0;    // one per emitter
+    u32 decals = 0;           // decal boxes drawn
     u32 localProbes = 0;      // baked reflection probes in use this frame
     u32 probeInstances = 0;   // meshes lit by one of them
     bool lightVolume = false; // a baked light probe volume is in use
@@ -484,6 +497,11 @@ public:
     // Draw one emitter's particles (one instanced draw, after the transparent meshes,
     // blended, depth-tested without depth writes). The data is copied.
     void drawParticles(std::span<const ParticleInstance> particles, const ParticleDrawParams& params);
+    // Marks on the opaque surfaces, one instanced draw per call, under liquids, glass and particles.
+    // They multiply the lit picture, so they need no lighting. `atlas` is not a colour texture: red
+    // is the factor (0.5 changes nothing, 0 is black, 1 twice as bright), green and blue the slope of the dent
+    // across and along (0.5 flat); `relief` is how much its walls catch of the sun. The data is copied.
+    void drawDecals(std::span<const DecalInstance> decals, const TextureRef& atlas, float relief = 0.0f);
     // The camera of the frame being recorded (beginFrame).
     const Camera& camera() const { return m_camera; }
     // Whether world-space bounds touch the view frustum of the frame being recorded.
@@ -670,6 +688,12 @@ private:
     // timing splits it in two.
     void passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque, const std::vector<Batch>& transparent, int part = 0);
     void drawParticleBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd);
+    // Marks on surfaces (RendererDecals.cpp).
+    void createDecalPipeline();
+    void releaseDecals();
+    void uploadDecals(SDL_GPUCommandBuffer* cmd);
+    void drawDecalBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd);
+    void passDecals(SDL_GPUCommandBuffer* cmd); // on the traced scene
     void passProbe(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
     // Baked lighting (RendererBake.cpp).
     void renderProbeFace(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque, SDL_GPUTexture* cube,
@@ -738,6 +762,7 @@ private:
     SDL_GPUGraphicsPipeline* m_uiPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_particleAddPipeline = nullptr;  // additive
     SDL_GPUGraphicsPipeline* m_particleOverPipeline = nullptr; // alpha / premultiplied
+    SDL_GPUGraphicsPipeline* m_decalPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_ssaoPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_ssaoBlurPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_fogPipeline = nullptr;
@@ -880,6 +905,16 @@ private:
     std::vector<PointLight> m_lights;
     std::vector<u32> m_keptLightIds; // keepImportantLights: the ids kept last frame (sorted)
     std::vector<ShadowSlot> m_shadowSlots;
+    struct DecalBatch {
+        TextureRef atlas;
+        float relief = 0.0f;
+        u32 first = 0, count = 0;
+    };
+    std::vector<DecalInstance> m_decals;
+    std::vector<DecalBatch> m_decalBatches;
+    SDL_GPUBuffer* m_decalBuffer = nullptr;
+    SDL_GPUTransferBuffer* m_decalUpload = nullptr;
+    u32 m_decalCapacity = 0, m_decalUploadCapacity = 0;
     struct ParticleBatch {
         ParticleDrawParams params;
         u32 first = 0;

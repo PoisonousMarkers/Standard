@@ -87,6 +87,8 @@ protected: // for scenes that add to this one
     void clearShow();   // nothing of before flies about
     void stage();       // --shot
     void stageStep();   // the ones with gadgets go on
+    void stageMarks();  // 40 and up: marks on walls and machines (MarkShots.cpp)
+    virtual void viewMarks(); // from where
     virtual void selftestStep(); // --selftest
 
     Options m_options;

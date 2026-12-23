@@ -665,7 +665,7 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
         ti.wireframe = wireframe;
         m_terrain->draw(pass, cmd, ti);
     }
-    if ((drawOpaque && !opaque.empty()) || (drawTransparent && !transparent.empty())) {
+    if ((drawOpaque && (!opaque.empty() || !m_decalBatches.empty())) || (drawTransparent && !transparent.empty())) {
         SDL_PushGPUFragmentUniformData(cmd, 0, m_frameData, m_frameDataSize);
         SDL_PushGPUFragmentUniformData(cmd, 1, m_localData, sizeof(m_localData)); // baked probes and light volume
         const auto planes = frustumPlanes(m_viewProj);
@@ -692,6 +692,10 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
             drawBatches(pass, cmd, visible, m_viewProj, true, 0,
                         wireframe ? MeshPipelines{m_wireframePipeline, m_skinnedWireframePipeline}
                                   : MeshPipelines{m_opaquePipeline, m_skinnedOpaquePipeline});
+        }
+        if (drawOpaque && !m_decalBatches.empty()) {
+            drawDecalBatches(pass, cmd);
+            SDL_PushGPUFragmentUniformData(cmd, 1, m_localData, sizeof(m_localData)); // it had its own there
         }
         if (drawTransparent && !transparent.empty()) {
             SDL_BindGPUGraphicsPipeline(pass, wireframe ? m_wireframePipeline : m_transparentPipeline);

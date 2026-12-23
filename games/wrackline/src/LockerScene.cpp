@@ -89,6 +89,7 @@ void LockerScene::onEnter() {
     m_sim = std::make_unique<Sim>(world(), physics(), navigation(), m_tuning, m_art, 1u);
     m_player.build(world(), m_art);
     m_effects.build(world(), m_art);
+    m_effects.marks().build(world(), app().renderer());
     m_rocketView.build(world(), m_art);
 
     m_sim->start(Area::Locker);
@@ -248,6 +249,7 @@ void LockerScene::render(Renderer& renderer, float alpha) {
     m_rocketView.draw(m_sim->rockets(), alpha, m_tuning.locker.radius);
     Scene::render(renderer, alpha);
     drawRobotModels(world(), renderer, alpha);
+    m_effects.marks().draw(renderer, alpha);
 }
 
 } // namespace wl
