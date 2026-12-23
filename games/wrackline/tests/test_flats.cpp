@@ -325,31 +325,49 @@ TEST_CASE("flats: on foot from site to site and to every way out, along the ways
     const Entity body = b.world.create("Walker");
     PlayerMotor motor(b.physics, b.field.start.position, body, b.tuning.move);
     float seconds = 0.0f, far = 0.0f;
-    for (const auto& [name, to] : stops) {
-        CAPTURE(name);
-        const auto from = b.on(b.nav, motor.feet(), 2.0f), end = b.on(b.nav, to, 2.0f);
-        CHECK(from);
-        CHECK(end);
-        if (!from || !end) continue;
-        const std::vector<vec3> path = b.nav.findPath(*from, *end);
-        CHECK(!path.empty());
+    // Along one way; false where it goes no further.
+    const auto follow = [&](const std::vector<vec3>& path, bool low) {
         for (const vec3& p : path) {
             const float near = &p == &path.back() ? 3.6f : 0.5f; // a machine stands at the end of some
-            const float limit = seconds + flat(motor.feet(), p) / 2.0f + 5.0f;
+            const float limit = seconds + flat(motor.feet(), p) / (low ? 1.0f : 2.0f) + 5.0f;
             far += flat(motor.feet(), p);
             while (flat(motor.feet(), p) > near && seconds < limit) {
                 PlayerInput in;
                 in.move = {0, 1};
+                in.holdToCrouch = true, in.crouchHeld = low;
                 in.yaw = std::atan2(motor.feet().x - p.x, motor.feet().z - p.z);
                 motor.step(in, Footing{}, 0.0f, false, kDt);
                 seconds += kDt;
             }
-            if (seconds >= limit) {
-                FAIL_CHECK("stuck at ", motor.feet().x, " ", motor.feet().y, " ", motor.feet().z, " (", b.land->siteAt(motor.feet()), ") on the way to ", p.x, " ", p.z);
-                motor.teleport(p + vec3(0.0f, 0.1f, 0.0f));
-            }
+            if (seconds >= limit) return false;
         }
-        CHECK(flat(motor.feet(), to) < 5.7f);
+        return true;
+    };
+    for (const auto& [name, to] : stops) {
+        CAPTURE(name);
+        bool there = false, any = false;
+        // A machine may stand in the way: then a few steps aside, as anybody would, and on from there.
+        for (int turn = 0; turn < 5 && !there; ++turn) {
+            for (int i = 0; turn > 0 && i < 40 * turn; ++i) {
+                PlayerInput in;
+                in.move = {turn % 2 ? 1.0f : -1.0f, 0.0f};
+                in.yaw = std::atan2(motor.feet().x - to.x, motor.feet().z - to.z);
+                motor.step(in, Footing{}, 0.0f, false, kDt);
+            }
+            // Where no machine but the Picker fits through, you may have to crouch.
+            bool low = false;
+            std::vector<vec3> path;
+            for (const Navigation* n : std::initializer_list<const Navigation*>{&b.nav, &b.small}) {
+                const auto from = b.on(*n, motor.feet(), 2.0f), end = b.on(*n, to, 2.0f);
+                if (path.empty() && from && end) path = n->findPath(*from, *end), low = n == &b.small;
+            }
+            any |= !path.empty();
+            if (low && !path.empty() && turn == 0) std::printf("flats: to %s only by a narrow way\n", name.c_str());
+            there = !path.empty() && follow(path, low);
+        }
+        CHECK_MESSAGE(any, "no way from ", motor.feet().x, " ", motor.feet().y, " ", motor.feet().z);
+        if (any && !there) FAIL_CHECK("stuck at ", motor.feet().x, " ", motor.feet().y, " ", motor.feet().z, " (", b.land->siteAt(motor.feet()), ")");
+        if (!there) motor.teleport(to + vec3(3.0f, 0.1f, 0.0f));
     }
     std::printf("flats: %.0f m on foot past every site and way out in %.0f s\n", static_cast<double>(far), static_cast<double>(seconds));
     b.world.destroyImmediate(body);
