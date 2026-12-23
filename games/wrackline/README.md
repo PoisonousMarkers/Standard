@@ -143,9 +143,10 @@ key 2 the second. `wrackline --raid --guns gaff,donkey:3` puts a Gaff and a leve
 - **Levels** I to IV belong to one single gun and are in `gun_levels.json`. Order: the gun's numbers in `weapons.json`,
   every level up to its own, its parts, the limits in `gun_mods.json`. They are raised at the upgrade table, the last
   page of `--home`, which is bought first. A raised gun can't be sold or used up, and the free kit's can't be raised.
-- **Models**: only the first three guns have one. The others borrow the nearest, made longer (`GunKinds.h`), with its
-  sounds and reload. Put `assets/models/stage-03/<item id>.glb` there and it is used; it needs the bones `grip`, `support`,
-  `muzzle`, `magazine` and `slide` or `bolt`, as the first three have. For a sound of its own add `MuzzleFlash:<number>`
+- **Models**: all twelve are drawn by `tools/guns/guns_c.py`, the source of the approved weapon sheet, and made into
+  `assets/models/stage-03/<item id>.glb` by `tools/guns/export_guns.py` (it needs `pip install bpy`). A gun without a file
+  borrows the nearest one's model (`GunKinds.h`). A file needs the bones `grip`, `support`, `muzzle`, `magazine`, `slide` or
+  `bolt`, and `handle` where the free hand cocks it. What the hands do on each is in `Arms.cpp`. For a sound of its own add `MuzzleFlash:<number>`
   to `sounds.json`; the number is the gun's place in `WeaponId`. The nine have no gun parts.
 
 ## Changing the numbers while you play
@@ -232,6 +233,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--size W H` | window size |
 | `--mods ID,ID` | start with these gun mods fitted (ids in `gun_mods.json`) |
 | `--bench [--swap ID]` | start at the gun bench with its screen open, and put that part on |
+| `--fit 26 --mods <gun> [--wears BPV]` | the player with any gun, held in a pose; the list of poses, and what `--wears` puts on, are in `FitScene.h` |
 | `--fit 59 --swap ID [--steps N]` | the player changing that part in the hands, held after N sixtieths of a second (of 240) |
 | `--panel` | start with the slider panel open |
 | `--reel <folder> [--old] [--side]` | plays the same 21 second run every time and saves every picture of it, sixty for each second of the game; `tools/reel.sh <folder>` makes videos of it with version 3's movement and the new one side by side |
@@ -430,8 +432,9 @@ goes and what is missing. Try numbers with it before you play them: `--seeds N`,
 - `Campaign`, `Forecast`: the whole game without a screen, see [The game](#the-game). `SaveVersion`: each file keeps a version of its own.
 - `YardScene`: devices in, picture and sound out, with `PlayerModel`, `Effects`, `Sounds`, `Soundscape`, `Hud` and `Menu`.
 - `Props`: the small models of `assets/models/props`: loot (`item_<id>`), the supply case, gadgets, bandages. Without one a box
-  stands in. Meshes called `col_...` in a file are never drawn; what is solid is in the code. `loot_cabinet`, `loot_crate`
-  and `loot_drawer` wait there for the real sites, and `shot_shell` and `shot_rocket` for `Effects` and `RocketView`.
+  stands in. Meshes called `col_...` in a file are never drawn; what is solid is in the code. `shot_rocket` and
+  `shot_missile` fly in `RocketView`, `gear_holster` (`tools/guns/export_holster.py`) sits on the hip.
+- `ThreatFx`: the paint of rings, beams and what else warns you; `tools/warn_ring.py` and `tools/beam_mouth.py` make its pictures.
 - `SettingsPage`: the settings and `settings.json`. Any scene opens it over its own page with
   `m_settings.open(*this, m_tuning)` (the yard and a raid: `openSettings()`); `add(sign, name, fill)` before that gives it
   one more part.

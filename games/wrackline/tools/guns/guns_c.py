@@ -1,4 +1,4 @@
-"""Style C mockups of the ten WRACKLINE guns that had no picture yet, built with the kit behind the Halyard and Scupper.
+"""The twelve WRACKLINE guns of the weapon sheet, style C.
 
 Drawn in the game's own metres: Blender y is the game file's Z (front is negative), Blender z is its Y. So every number can
 be compared with model-needs/*.json. Pieces the game swaps or moves are parts of their own (body, bolt or slide, barrel,
@@ -601,6 +601,53 @@ def donkey():
     reflex(.045, .133, 1.35)
 
 
+def halyard():
+    """1.08 m assault rifle, the Halyard of style_c.rifle() in the game's metres, with its swapped pieces apart."""
+    part("body")
+    up = [(.5000, .010), (.5000, .0690), (.4620, .0920), (.2150, .1040), (.1700, .1243), (-.0820, .1243), (-.1340, .0960), (-.3900, .0870), (-.4080, .0710), (-.4080, .0240), (-.1400, .0110)]
+    cs = [gap(.3040), gap(-.1360), _slot(-.190, .057, -.352, .053, .0165, m="shell")] + groove(.075, -.036, .098, .013, .032)
+    side("shell", up, .064, cs, ch=.012, deep=.013, bevel=.0045)
+    prism([(.49, .018), (.49, .066), (.455, .084), (.21, .096), (.165, .116), (-.078, .116), (-.13, .088), (-.386, .079), (-.398, .067), (-.398, .030), (-.14, .019)], .043, "graphite", bevel=.001)
+    lo = [(.5000, .009), (-.1400, .010), (-.4080, .0230), (-.4020, -.0020), (-.2100, -.0180), (-.0100, -.0220)] + MID + [(.1950, -.0360), (.2060, -.0540), (.3240, -.0580), (.3380, -.0380), (.3900, -.0380), (.4600, -.0880), (.5000, -.0920)]
+    cl = [guard(), gap(.3050, m="graphite"), _slot(.386, -.014, .456, -.038, .026)] + [_slot(-.215 - i * .046, .001, -.235 - i * .046, .0035, .0095) for i in range(3)]
+    side("graphite", lo, .060, cl, ch=.008, deep=.010, bevel=.0038)
+    hand()
+    selector(.135, .000, .0305, 1.2)
+    port(.360, .056, .0322, 1.2)
+    handle(-.020, .098, .030, 1.15)
+    railtop(.146, -.072)
+    pins([(.480, .062), (.480, .022), (.424, .080), (.322, .084), (.290, .082), (.290, .026), (-.150, .080), (-.392, .040), (-.118, .030)], .0318, .0046)
+    pins([(.480, -.070), (.350, -.024), (-.180, -.002)], .0298, .0044)
+    name("HALYARD 6.5 CT", .020, .056, .0322, .0115)
+    for s in (-1, 1):
+        led((s * .0322, .428, .058), (s, 0, 0), "led_green", .0017)
+        disc((s * .0298, .474, -.026), (s, 0, 0), .0088, .0055, "steel", seg=24)
+    pod((0, .455, .098), (0, .262, .108), [(0, .021, .008, .6), (.5, .023, .011, .6), (1, .019, .007, .6)], "rubber", bevel=.003)
+    pad(.5245, -.094, .073, .054)
+    ring(.482, -.104)
+    side("graphite", [(-.300, -.010), (-.340, -.004), (-.330, -.042), (-.312, -.046)], .032, ch=.004, deep=.007, bevel=.003)
+    part("barrel", (0, -.414, BORE), "body")
+    seat(-.408)
+    rod((0, -.39, BORE), (0, -.470, BORE), .0150, "gunmetal", seg=40)
+    tube(-.448, -.554, .0222, "graphite", bore=.0085, seg=56, lip=.0022,
+         cuts=[bit((.08, .0085, .0150), (0, -.482 - i * .021, BORE), "graphite") for i in range(3)] + [bit((.0085, .0085, .04), (0, -.482 - i * .021, BORE + .02), "graphite") for i in range(3)])
+    rod((0, -.45, BORE), (0, -.540, BORE), .0105, "steel", seg=28)
+    part("magazine", (0, .266, -.045), "body")
+    boxmag([(.2200, -.046), (.3080, -.050), (.3180, -.1680), (.3090, -.1800), (.2380, -.1740), (.2300, -.1620)], .046, ((.2680, -.080), (.2725, -.126)), 5, .0046,
+           ribs=[(.2775, -.142 - i * .010, .050) for i in range(3)], foot=[(.2310, -.1700), (.3130, -.1780), (.3150, -.1900), (.2320, -.1820)])
+    part("sight", (0, .050, .133), "body")
+    pod((0, .1450, .1610), (0, -.1050, .1610), [(0, .0205, .0165, .5), (.08, .0245, .0215, .5), (.92, .0260, .0235, .5), (1, .0240, .0215, .5)], "graphite", gaps=(.32,), gap=.0024, bevel=.004)
+    box((.034, .004, .030), (0, -.1062, .1620), "lensblue", bevel=.001)
+    disc((0, .1480, .1620), (0, 1, 0), .0142, .0055, "glass", seg=36)
+    torus((0, .1485, .1620), (0, 1, 0), .0155, .0030, "rubber", seg=36)
+    for y in (.098, -.030):
+        box((.040, .024, .012), (0, y, .1370), "anodized", bevel=.002)
+    pins([(.112, .161), (-.076, .161)], .0252, .0043)
+    for s in (-1, 1):
+        disc((s * .0262, .010, .161), (s, 0, 0), .0120, .008, "anodized", seg=32)
+        led((s * .0256, .084, .165), (s, 0, 0), "led_green", .0016)
+
+
 # ------------------------------------------------------------------------------------------------ shotguns, barrel slot y -.150
 def windlass():
     """0.95 m automatic shotgun: big flat drum under the middle, short fat barrel."""
@@ -707,8 +754,61 @@ def bollard():
     ring(.396, -.106)
 
 
+def scupper():
+    """0.94 m shotgun, the Scupper of style_c.shotgun() in the game's metres, with its swapped pieces apart."""
+    part("body")
+    up = [(.2620, .010), (.2620, .1000), (.2300, .1160), (.1800, .1243), (-.1050, .1243), (-.1500, .1060), (-.1620, .0940), (-.1620, .0080), (-.0600, .0080)]
+    cs = [gap(.0980), gap(-.0880)] + groove(.075, -.045, .098, .014, .037)
+    side("shell", up, .076, cs, ch=.012, deep=.014, bevel=.005)
+    prism([(.255, .018), (.255, .096), (.226, .108), (.175, .116), (-.101, .116), (-.144, .099), (-.154, .090), (-.154, .016)], .054, "graphite", bevel=.001)
+    lo = [(.2620, .009), (-.0600, .007), (-.0660, -.0120), (-.0140, -.0280)] + MID + [(.2050, -.0400), (.2620, -.0340)]
+    side("graphite", lo, .062, [guard()], ch=.008, deep=.011, bevel=.004)
+    hand()
+    selector(.186, -.014, .0315, 1.2)
+    port(.165, .056, .0382, 1.3)
+    handle(-.028, .098, .037, 1.3)
+    railtop(.140, -.110)
+    pins([(.246, .024), (.246, .090), (.114, .092), (.114, .024), (.082, .026), (-.072, .026), (-.104, .092), (-.150, .024)], .0378, .0048)
+    name("SCUPPER 23 MM", -.012, .054, .0382, .0115)
+    reflex(-.020, .133, 1.35)
+    for s in (-1, 1):
+        led((s * .0382, .2350, .056), (s, 0, 0), "led_green", .0017)
+    # yokes that carry the cassette, and the plate for the front hand under the barrel
+    for y in (-.0700, -.2220):
+        prism([(-.032, .012), (.032, .012), (.042, -.016), (.018, -.066), (-.018, -.066), (-.042, -.016)], .010, "graphite", axis="y", at=y, bevel=.003)
+    side("graphite", [(-.2150, .006), (-.3660, .000), (-.3740, -.0080), (-.3680, -.0240), (-.2900, -.0400), (-.2260, -.0420), (-.2150, -.0340)], .050,
+         [_slot(-.276 - i * .040, -.014, -.292 - i * .040, -.0135, .0100) for i in range(2)], ch=.008, deep=.011, bevel=.004)
+    box((.030, .050, .048), (0, .284, .050), "gunmetal", bevel=.003)              # what a stock slides on
+    part("magazine", (0, -.145, 0), "body")
+    cassette((0, -.1460, -.0510), .0600, .134, 6)
+    part("barrel", (0, -.150, BORE), "body")
+    lathe([(.0330, 0), (.0350, .003), (.0350, .014), (.0310, .019)], (0, -.1580, BORE), (0, -1, 0), "gunmetal", seg=56)
+    rod((0, -.16, BORE), (0, -.450, BORE), .0190, "gunmetal", seg=40)
+    sh = kit.lathe([(.0270, 0), (.0320, 0), (.0320, .238), (.0270, .238), (.0270, 0)], (0, -.1760, BORE), (0, -1, 0), "graphite", seg=56)
+    vs = []
+    for i in range(6):
+        for t in range(6):
+            a = t * math.pi / 3 + math.pi / 6 * 0
+            q = V(math.cos(a) * .030, -.206 - i * .035, BORE + math.sin(a) * .030)
+            vs.append(kit.beam(q + V(0, .0100, 0), q - V(0, .0100, 0), (.0130, .020), (.0130, .020), "graphite", up=(math.cos(a), 0, math.sin(a)), bevel=0))
+    cut(sh, *vs, bevel=.0010)
+    m = kit.lathe([(.0310, 0), (.0335, .004), (.0335, .070), (.0310, .076)], (0, -.4110, BORE), (0, -1, 0), "gunmetal", seg=56)
+    cut(m, kit.rod((0, -.425, BORE), (0, -.55, BORE), .0160, "gunmetal", seg=40), *[bit((.0050, .044, .12), (x, -.484, BORE), "gunmetal") for x in (-.021, .021)], bevel=.0015)
+    part("stock", (0, .441, 0), "body")
+    st = [(.2650, .010), (.2650, .0960), (.3000, .0900), (.4280, .0860), (.4280, .0020), (.3400, .0060)]
+    side("shell", st, .064, [gap(.392), kit.box((.031, .10, .049), (0, .270, .050), "shell", bevel=0)], ch=.012, deep=.014, bevel=.005)
+    # an open frame below: one strut from the grip to the foot of the pad
+    side("graphite", [(.2650, .008), (.2650, -.0340), (.2900, -.0360), (.3960, -.0920), (.4280, -.0940), (.4280, .0000), (.3400, .0040)], .048,
+         [kit.prism([(.3080, -.0060), (.4080, -.0100), (.4080, -.0700), (.3960, -.0700), (.3060, -.0240)], .2, "graphite", bevel=0)], ch=.007, deep=.010, bevel=.004)
+    pins([(.280, .080), (.280, .024), (.412, .072), (.412, .014)], .0318, .0048)
+    pins([(.276, -.022), (.418, -.082)], .0238, .0044)
+    pad(.4525, -.098, .088, .058)
+    ring(.396, -.102)
+
+
 # file name: builder, printed kind, tier, length in the weapon plan, wear size
 GUNS = {
+    "halyard": (halyard, "assault rifle", 2, 1.08, .30), "scupper": (scupper, "shotgun", 1, .94, .28),
     "bodkin": (bodkin, "pistol", 1, .27, .13), "gaff": (gaff, "carbine", 1, .90, .27),
     "sprat": (sprat, "machine pistol", 2, .45, .16), "fid": (fid, "heavy pistol", 2, .32, .14),
     "longshore": (longshore, "long rifle", 3, 1.30, .30), "windlass": (windlass, "automatic shotgun", 3, .95, .28), "donkey": (donkey, "belt gun", 3, 1.20, .30),

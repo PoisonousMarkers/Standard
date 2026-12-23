@@ -668,9 +668,7 @@ void Gantry::step(Robot& r, RobotContext& c, float dt) {
 void Gantry::glows(Robot& r, RobotContext& c, float power) const {
     if (auto* model = c.world->tryGet<RobotModel>(r.m_root)) {
         model->glow("weak_core", kAmber, power);
-        // The mouth of its beam: barely alight, then it fills up while the ring closes. That is the thing to look at.
-        const float fills = m_stage == Stage::Ring ? math::saturate(m_time / std::max(c.tuning->gantry.ringWarning, 0.01f)) : 0.0f;
-        model->glow("body_mount_turret", kMouth, r.dead() ? 0.0f : burns() ? 7.0f : 0.25f + 3.5f * fills * fills);
+        model->glow("body_mount_turret", kMouth, 0.0f); // the plate behind the mouth of its beam, which GantryView draws
     }
     for (const Robot::Piece& p : r.m_pieces)
         if (p.lamp && p.part >= 0)

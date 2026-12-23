@@ -112,8 +112,8 @@ const GunGrasps& gunGrasps(int weapon) {
     const auto round = [](const vec3& at, float thick) { return mirrored(rightHand(at, thick, 0.45f, -0.10f), -1.0f); };
     const auto over = [](float thick) { return mirrored(rightHand({0.0f, -0.074f, 0.004f}, thick, 0.50f, 0.42f), -1.0f); };
     static const std::array<GunGrasps, kWeaponCount> grasps{{
-        {beside, under({-0.026f, -0.052f, -0.112f})},
-        {clear, round({0.0f, -0.092f, 0.018f}, 0.022f), true}, // the guard behind the drum
+        {beside, under({-0.024f, -0.033f, -0.172f})},
+        {clear, under({-0.026f, -0.052f, -0.262f})},           // Scupper: the plate ahead of its drum
         {pistol, over(0.050f), true},
         {clear, under({-0.024f, -0.030f, -0.165f})},           // Gaff: in front of the magazine
         {pistol, round({0.0f, -0.030f, -0.178f}, 0.018f), true}, // Sprat: the short stop under its front

@@ -6,6 +6,7 @@ namespace wl {
 
 namespace {
 const vec3 kSear = color::hex(0xff5a2a); // between the red and the white of it
+constexpr float kMouthRadius = 1.70f; // m, over the plate of the model
 constexpr int kRuns = 8;        // pictures of the beam that follow each other
 constexpr float kRunRate = 48.0f; // of them a second
 
@@ -45,7 +46,7 @@ struct GantryView::Impl {
     World* world = nullptr;
     // Ring: its edge. Closing: shrinks from the edge to the middle while it only warns. Floor: what burns.
     // Core, sheath and haze: the beam from the inside out.
-    Entity ring = kNullEntity, closing = kNullEntity, floor = kNullEntity, core = kNullEntity, sheath = kNullEntity, haze = kNullEntity, light = kNullEntity, smoke = kNullEntity,
+    Entity mouth = kNullEntity, ring = kNullEntity, closing = kNullEntity, floor = kNullEntity, core = kNullEntity, sheath = kNullEntity, haze = kNullEntity, light = kNullEntity, smoke = kNullEntity,
            sparks = kNullEntity;
     std::array<MeshRef, kRuns> runs;
     float clock = 0.0f;
@@ -82,6 +83,13 @@ void GantryView::build(World& world, const Art& art) {
     const auto mesh = [&](const MeshData& d) { return art.make ? art.make(d) : nullptr; };
     const MeshRef flat = mesh(threatDecal());
     for (int i = 0; i < kRuns; ++i) b.runs[static_cast<size_t>(i)] = mesh(threatSheets(1.3f, -static_cast<float>(i) / kRuns));
+    Material blades;
+    blades.albedo = art.beamMouth;
+    blades.emissiveMap = art.beamMouthGlow;
+    blades.metallic = 0.5f;
+    blades.roughness = 0.45f;
+    blades.castShadows = false;
+    b.mouth = b.thing(mesh(threatMouth(64)), blades);
     b.ring = b.thing(flat, threatPaint(art.warnRing, kThreat, 2.6f));
     b.closing = b.thing(flat, threatPaint(art.warnClose, kThreat, 3.0f));
     b.floor = b.thing(flat, threatPaint(art.beamGround, kThreat, 1.0f));
@@ -108,6 +116,7 @@ void GantryView::build(World& world, const Art& art) {
 void GantryView::clear() {
     if (!m) return;
     m->hide();
+    m->show(m->mouth, false);
     for (const Entity e : {m->smoke, m->sparks}) m->world->get<ParticleEmitter>(e).stop(true);
 }
 
@@ -115,15 +124,26 @@ void GantryView::draw(Sim& sim, float dt) {
     if (!m) return;
     Impl& b = *m;
     World& world = *b.world;
+    const GantryTuning& t = sim.tuning().gantry;
     const Gantry* g = nullptr; // there is one in a raid
     for (const auto& r : sim.robots())
-        if (r->gantry() && !r->dead() && r->gantry()->ringLit()) g = r->gantry();
-    if (!g) {
+        if (r->gantry() && !r->dead()) g = r->gantry();
+    b.show(b.mouth, g != nullptr);
+    if (g) {
+        // The mouth of its beam: barely alight, then it fills up while the ring closes. That is the thing to look at.
+        const float fills = g->stage() == Gantry::Stage::Ring ? math::saturate(g->stageTime() / std::max(t.ringWarning, 0.01f)) : 0.0f;
+        if (auto* mr = world.tryGet<MeshRenderer>(b.mouth)) {
+            mr->material.emissive = glm::mix(kThreat, kSear, g->burns() ? 1.0f : fills * fills);
+            mr->material.emissiveIntensity = g->burns() ? 16.0f : 0.9f + 9.0f * fills * fills;
+        }
+        const mat4 mount = g->mouth(world);
+        world.get<Transform>(b.mouth) = Transform{vec3(mount[3]) - vec3(mount[1]) * 0.03f, glm::normalize(glm::quat_cast(mat3(mount)) * glm::angleAxis(1.3f * fills, math::kUp)), vec3(kMouthRadius, 1.0f, kMouthRadius)};
+    }
+    if (!g || !g->ringLit()) {
         b.hide();
         return;
     }
     b.clock += dt;
-    const GantryTuning& t = sim.tuning().gantry;
     const float radius = 0.5f * t.ring, left = g->burns() ? 0.0f : 1.0f - math::saturate(g->stageTime() / std::max(t.ringWarning, 0.01f));
     // It lies on the slope, not in it.
     RobotContext& c = sim.context();

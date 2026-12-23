@@ -23,6 +23,7 @@ struct Art {
     std::shared_ptr<class Props> props;     // small things: loot, the supply case, gadgets
     // What burns or is about to, painted white with the shape in the alpha (ThreatFx.h).
     TextureRef warnRing, warnClose, beam, beamGround;
+    TextureRef beamMouth, beamMouthGlow; // what the Gantry's beam comes out of, and where that is alight
     void loadModels(Renderer& r, bool pass02); // Stage 03, or the set before it: Drover, Lark and Bulwark only
     static MeshData gridBox(const vec3& size);     // UVs in metres
     static MeshData tube(float topRadius, int sides); // 1 m tall, 1 m across at the bottom

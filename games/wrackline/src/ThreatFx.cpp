@@ -19,6 +19,18 @@ MeshData threatDecal() {
     return m;
 }
 
+MeshData threatMouth(int sides) {
+    MeshData m;
+    m.vertices.push_back({vec3(0.0f), -math::kUp, {0.5f, 0.5f}});
+    for (int i = 0; i <= sides; ++i) {
+        const float a = math::kTau * static_cast<float>(i) / static_cast<float>(sides);
+        m.vertices.push_back({{std::cos(a), 0.0f, std::sin(a)}, -math::kUp, {0.5f + 0.5f * std::cos(a), 0.5f + 0.5f * std::sin(a)}});
+    }
+    for (u32 i = 1; i <= static_cast<u32>(sides); ++i)
+        for (const u32 k : {0u, i, i + 1}) m.indices.push_back(k);
+    return m;
+}
+
 MeshData threatSheets(float up, float from) {
     MeshData m;
     for (int i = 0; i < 3; ++i) {

@@ -56,6 +56,8 @@ void Art::loadModels(Renderer& r, bool pass02) {
     warnClose = r.loadTexture("fx/fx_warn_close.png");
     beam = r.loadTexture("fx/fx_beam.png");
     beamGround = r.loadTexture("fx/fx_beam_ground.png");
+    beamMouth = r.loadTexture("fx/fx_beam_mouth.png");
+    beamMouthGlow = r.loadTexture("fx/fx_beam_mouth_glow.png");
     const std::string at = pass02 ? "models/" : "models/stage-03/";
     drover = r.loadModel(at + "drover.glb");
     lark = r.loadModel(at + "lark.glb");

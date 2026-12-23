@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import export_guns as X  # noqa: E402
 import real as R  # noqa: E402
 
-R.paint("leather", "#4A3A2B", under="#7B6448", rough=.72, wear=.75, dust=.45, streak=.2, grain=.0016, bump=.35, rv=.10)
+R.paint("leather", "#2B2520", under="#5E4C38", rough=.72, wear=.75, dust=.45, streak=.2, grain=.0016, bump=.35, rv=.10)
 R.paint("webbing", "#3B3A33", under="#5A584E", rough=.92, wear=.4, dust=.5, streak=.1, grain=.0009, bump=.5, rv=.05)
 
 
@@ -36,9 +36,9 @@ def draw():
         for s in (-1, 1):
             R.disc((s * (half + .005), y, -.006), (s, 0, 0), .0021, .002, "brass", seg=12, bevel=.0004)
     # The strap over the hammer, with its press stud, and the two bands round it.
-    R.beam((half + .006, .030, .040), (half + .006, .088, .056), .020, .003, "leather", up=(0, 0, 1), bevel=.001)
-    R.beam((-half - .006, .030, .040), (-half - .006, .088, .056), .020, .003, "leather", up=(0, 0, 1), bevel=.001)
-    R.beam((-half - .006, .088, .056), (half + .006, .088, .056), .020, .003, "leather", up=(0, 0, 1), bevel=.001)
+    R.beam((half + .006, .030, .040), (half + .006, .088, .056), (.003, .020), (.003, .020), "leather", up=(0, 0, 1), bevel=.001)
+    R.beam((-half - .006, .030, .040), (-half - .006, .088, .056), (.003, .020), (.003, .020), "leather", up=(0, 0, 1), bevel=.001)
+    R.beam((-half - .006, .088, .056), (half + .006, .088, .056), (.020, .003), (.020, .003), "leather", up=(0, 0, 1), bevel=.001)
     for s in (-1, 1):
         R.disc((s * (half + .009), .040, .043), (s, 0, 0), .0062, .003, "steel", seg=20, bevel=.001)
     for y, low, high in ((-.136, -.022, .071), (-.052, -.020, .075)):

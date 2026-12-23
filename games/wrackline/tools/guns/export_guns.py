@@ -35,15 +35,15 @@ arg = lambda n, d: sys.argv[sys.argv.index(n) + 1] if n in sys.argv else d  # no
 C, D = bpy.context, bpy.data
 
 # Where the front hand's palm goes, (y, z). The trigger hand is the same on every gun of a kind.
-SUPPORT = {"gaff": (-.170, -.010), "longshore": (-.205, -.014), "keelson": (-.232, -.024), "donkey": (-.218, -.070),
+SUPPORT = {"halyard": (-.204, -.023), "scupper": (-.290, -.044), "gaff": (-.170, -.010), "longshore": (-.205, -.014), "keelson": (-.232, -.024), "donkey": (-.218, -.070),
            "windlass": (-.290, -.070), "bollard": (-.262, -.048), "sprat": (-.180, -.040)}
 GRIP, PISTOL_GRIP = (.151, -.087), (.013, -.061)
-EYE = {"gaff": (.128, .156), "longshore": (.206, .188), "keelson": (.153, .164), "donkey": (.100, .171), "windlass": (.035, .171), "bollard": (.034, .147)}
+EYE = {"halyard": (.206, .162), "scupper": (.035, .171), "gaff": (.128, .156), "longshore": (.206, .188), "keelson": (.153, .164), "donkey": (.100, .171), "windlass": (.035, .171), "bollard": (.034, .147)}
 # What the free hand takes in a reload, (y, z): PlayerModel reckons the palm from here.
-MAGAZINE = {"gaff": (-.106, -.008), "longshore": (-.112, -.017), "keelson": (.234, -.098), "donkey": (-.127, -.063), "windlass": (-.136, -.140), "bollard": (-.158, -.078),
+MAGAZINE = {"halyard": (.226, -.060), "scupper": (-.155, -.060), "gaff": (-.106, -.008), "longshore": (-.112, -.017), "keelson": (.234, -.098), "donkey": (-.127, -.063), "windlass": (-.136, -.140), "bollard": (-.158, -.078),
             "sprat": (.052, -.216), "fid": (.016, -.093), "kedge": (.016, -.091), "bodkin": (.016, -.091)}
 # The end of the charging handle, (x, y, z), for the rifles that are cocked by hand.
-HANDLE = {"gaff": (.040, -.014, .096), "longshore": (.078, .114, .087), "keelson": (.054, -.020, .106), "donkey": (.062, .040, .100), "windlass": (.058, -.028, .098), "bollard": (.055, .092, .096)}
+HANDLE = {"halyard": (.046, -.020, .098), "scupper": (.053, -.028, .098), "gaff": (.040, -.014, .096), "longshore": (.078, .114, .087), "keelson": (.054, -.020, .106), "donkey": (.062, .040, .100), "windlass": (.058, -.028, .098), "bollard": (.055, .092, .096)}
 # The game's light is softer than the sheet's: its shells are a little brighter and warmer, so they match the first guns.
 SHELL = {"shell": "#CBC8BC", "shell2": "#BAB7AA"}
 LAMPS = {"led_green", "led_amber", "led_red", "led_white"}

@@ -50,6 +50,7 @@ public:
     vec3 foot(int leg) const { return m_feet[static_cast<size_t>(leg)].at; } // the ground under it
     bool stands(int leg) const { return !m_feet[static_cast<size_t>(leg)].swings; }
     vec3 muzzle(const World& world) const { return vec3(world.worldMatrix(m_muzzle)[3]); }
+    mat4 mouth(const World& world) const { return world.worldMatrix(m_muzzle); } // the same with the way it is turned
     vec3 eye() const { return m_eye; }
     vec3 core(const World& world) const { return vec3(world.worldMatrix(m_cell)[3]); }
 

@@ -8,6 +8,8 @@ inline const vec3 kThreat = color::hex(0xff1a0c), kThreatHot = color::hex(0xffd2
 
 // Flat on the ground and seen from both sides, one metre from the middle to where the painted edge is.
 MeshData threatDecal();
+// A disc one metre in radius that looks down, with the whole of a picture on it.
+MeshData threatMouth(int sides);
 // One metre tall and wide, upright: three crossed sheets, so there is something to see from every side.
 // up: how much of the picture's height goes on it; from: where in the picture it begins, so that a row of these runs.
 MeshData threatSheets(float up, float from);

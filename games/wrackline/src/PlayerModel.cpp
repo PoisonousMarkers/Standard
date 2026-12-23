@@ -1451,10 +1451,10 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
                 const float t = p.stim, out1 = smooth(t / 0.18f), up = smooth((t - 0.14f) / 0.20f), hit = smooth((t - 0.50f) / 0.10f), done = smooth((t - 0.86f) / 0.14f);
                 const float w = smooth(b.stim) * (1.0f - 0.8f * done);
                 const Frame& thigh = j[kThighR];
-                const vec3 in = safeNormal(thigh.turn * vec3(-0.62f, -0.70f, 0.34f), vec3(-0.7f, -0.7f, 0.0f)), knuckles = safeNormal(thigh.turn * vec3(0.0f, 0.0f, -1.0f), lookF);
+                const vec3 in = safeNormal(thigh.turn * vec3(-0.45f, -0.55f, 0.70f), vec3(-0.5f, -0.6f, 0.6f)), knuckles = safeNormal(thigh.turn * vec3(-0.75f, -0.10f, -0.65f), lookF);
                 const Grasp pouch{pelvis.point({0.21f, 0.03f, -0.08f}), pelvis.turn * vec3(-0.1f, -1.0f, -0.1f), pelvis.turn * vec3(-1.0f, 0.0f, 0.0f), 0.6f};
                 const Grasp shows{chest.point({0.085f, -0.20f + 0.10f * bump(t, 0.40f, 0.49f, 0.50f, 0.56f), -0.37f}), inChest({-0.35f, 0.15f, -0.92f}), inChest({-0.92f, 0.0f, 0.35f}), 0.7f};
-                const Grasp thrust{thigh.point({0.088f, 0.06f, -0.045f}) - in * (0.108f - 0.012f * bump(t, 0.60f, 0.66f, 0.80f, 0.86f)), knuckles, glm::cross(knuckles, in), 0.3f};
+                const Grasp thrust{thigh.point({0.040f, 0.07f, -0.088f}) - in * (0.108f - 0.012f * bump(t, 0.60f, 0.66f, 0.80f, 0.86f)), knuckles, glm::cross(knuckles, in), 0.3f};
                 if (s == 1) instead(Grasp::mix(Grasp::mix(pouch, shows, up), thrust, hit), {math::lerp(0.25f, 0.80f, out1), math::lerp(0.2f, 0.78f, out1), math::lerp(0.2f, 0.85f, out1)}, w);
                 else {
                     // The other one takes the cap off below it and lets it go, then stays low.
