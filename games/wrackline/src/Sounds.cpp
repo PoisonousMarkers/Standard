@@ -163,6 +163,11 @@ Mix mixFor(Fx fx) {
     case Fx::MagazineOut: return {0.40f, 3.0f, 15.0f, 0.03f, 150};
     case Fx::ShellIn: return {0.45f, 3.0f, 15.0f, 0.05f, 150};
     case Fx::ReloadDone: return {0.50f, 3.0f, 15.0f, 0.02f, 160};
+    case Fx::ReloadHands: return {0.30f, 3.0f, 15.0f, 0.05f, 145};
+    case Fx::MagazineFree: return {0.45f, 3.0f, 15.0f, 0.03f, 155};
+    case Fx::MagazineIn: return {0.55f, 3.0f, 15.0f, 0.03f, 160};
+    case Fx::BoltBack: return {0.45f, 3.0f, 15.0f, 0.03f, 155};
+    case Fx::BoltHome: return {0.55f, 3.0f, 15.0f, 0.02f, 160};
     case Fx::Swap: return {0.35f, 3.0f, 15.0f, 0.03f, 140};
     case Fx::BandageStart: return {0.45f, 3.0f, 15.0f, 0.04f, 170};
     case Fx::BandageDone: return {0.45f, 3.0f, 15.0f, 0.02f, 170};
@@ -225,9 +230,37 @@ SoundRef twoClicks(u32 s, float first, float second, float gap) {
 
 } // namespace
 
+// The new reload: each gun with a weight of its own. The rifle is solid, the shotgun's drum big and hollow, the pistol small and quick.
+struct Heft {
+    float pitch, body, tail; // times the pitch; Hz of the thump under it; times how long it rings
+};
+constexpr std::array<Heft, kWeaponCount> kHefts{{{1.0f, 150.0f, 1.0f}, {0.72f, 105.0f, 1.5f}, {1.45f, 230.0f, 0.7f}}};
+
+SoundRef hands(u32 s, const Heft& h) { // a glove shifts on the gun
+    Clip c(0.22f, s);
+    return c.noise(0.0f, 0.03f, 0.03f, 0.6f, 2400 * h.pitch, 350, 1200).noise(0.07f, 0.003f, 0.012f, 0.5f, 1500, 150).tone(0.07f, 0.002f, 0.015f, 0.35f, h.body, 0.7f * h.body, 0.03f).make(0.55f);
+}
+SoundRef magazineFree(u32 s, const Heft& h) { // the slide of it out of the well, up to the moment it is clear
+    return Clip(0.26f, s).ring(0.0f, 1250 * h.pitch, 0.008f * h.tail, 0.55f, {1.0f, 1.9f, 3.1f}).noise(0.0f, 0.0005f, 0.006f, 0.7f, 6000, 700)
+        .noise(0.012f, 0.03f, 0.03f * h.tail, 0.40f, 3600 * h.pitch, 800, 1800).make(0.7f);
+}
+SoundRef magazineIn(u32 s, const Heft& h) { // a palm behind it, then the catch
+    return Clip(0.30f, s).tone(0.0f, 0.001f, 0.022f * h.tail, 0.9f, h.body, 0.55f * h.body, 0.05f).noise(0.0f, 0.0006f, 0.012f, 0.9f, 3200 * h.pitch, 200)
+        .ring(0.018f, 980 * h.pitch, 0.014f * h.tail, 0.6f, {1.0f, 1.63f, 2.7f}).noise(0.018f, 0.0005f, 0.006f, 0.5f, 7000, 900).make(0.8f);
+}
+SoundRef boltBack(u32 s, const Heft& h) { // drawn over the spring, and caught
+    return Clip(0.24f, s).noise(0.0f, 0.02f, 0.02f, 0.45f, 4200 * h.pitch, 900, 2200).ring(0.028f, 860 * h.pitch, 0.012f * h.tail, 0.6f, {1.0f, 1.74f, 2.9f})
+        .noise(0.028f, 0.0005f, 0.008f, 0.7f, 5200, 400).make(0.75f);
+}
+SoundRef boltHome(u32 s, const Heft& h) { // steel on steel: the gun is loaded
+    return Clip(0.34f, s).noise(0.0f, 0.0004f, 0.010f, 1.0f, 7500, 500).ring(0.0f, 720 * h.pitch, 0.022f * h.tail, 0.7f, {1.0f, 1.51f, 2.36f, 3.4f})
+        .tone(0.0f, 0.001f, 0.020f, 0.6f, 1.2f * h.body, 0.7f * h.body, 0.04f).drive(1.3f).make(0.85f);
+}
+
 struct Sounds::Impl {
     std::array<SoundGroup, kFxCount> fx;
     std::array<SoundGroup, kWeaponCount> shots;
+    std::array<std::array<SoundGroup, kWeaponCount>, 5> reloads; // from Fx::ReloadHands to Fx::BoltHome
     std::array<SoundGroup, kMarkCount> marks;
     std::map<std::pair<Fx, int>, SoundGroup> recorded;
     SoundGroup tail; // what the open flats give back of a shot
@@ -493,6 +526,13 @@ void Sounds::build() {
     mark(Mark::Weak, tick(2350, 0.020f));
     mark(Mark::PartBreak, [](u32 s) { return Clip(0.2f, s).tone(0.0f, 0.001f, 0.022f, 0.7f, 1180, 1150, 0.05f, 0.2f).tone(0.055f, 0.001f, 0.026f, 0.7f, 780, 760, 0.05f, 0.2f).make(0.65f); });
     mark(Mark::Kill, [](u32 s) { return Clip(0.3f, s).tone(0.0f, 0.001f, 0.028f, 0.8f, 520, 510, 0.05f, 0.2f).tone(0.085f, 0.001f, 0.045f, 0.8f, 390, 380, 0.08f, 0.2f).make(0.7f); });
+
+    // --- The new reload ---
+    for (size_t g = 0; g < kWeaponCount; ++g) {
+        size_t row = 0;
+        for (const auto make : {hands, magazineFree, magazineIn, boltBack, boltHome})
+            m->reloads[row++][g] = takes(2, [&](u32 s) { return make(s, kHefts[g]); });
+    }
 }
 
 void Sounds::use(SoundBank& bank) {
@@ -514,6 +554,8 @@ size_t Sounds::count() const {
     for (size_t i = 0; i < m->fx.size(); ++i)
         if (i != static_cast<size_t>(Fx::MuzzleFlash)) n += m->fx[i].variants.size();
     for (const SoundGroup& g : m->shots) n += g.variants.size();
+    for (const auto& row : m->reloads)
+        for (const SoundGroup& g : row) n += g.variants.size();
     for (const SoundGroup& g : m->marks) n += g.variants.size();
     return n;
 }
@@ -522,7 +564,9 @@ const SoundGroup& Sounds::sounds(Fx type, int value) const {
     static const SoundGroup none;
     if (!m) return none;
     if (const auto it = m->recorded.find({type, math::clamp(value, 0, kMostValues - 1)}); it != m->recorded.end()) return it->second;
-    if (type == Fx::MuzzleFlash) return m->shots[static_cast<size_t>(math::clamp(value, 0, static_cast<int>(kWeaponCount) - 1))];
+    const size_t gun = static_cast<size_t>(math::clamp(value, 0, static_cast<int>(kWeaponCount) - 1));
+    if (type == Fx::MuzzleFlash) return m->shots[gun];
+    if (type >= Fx::ReloadHands && type <= Fx::BoltHome) return m->reloads[static_cast<size_t>(type) - static_cast<size_t>(Fx::ReloadHands)][gun];
     return m->fx[static_cast<size_t>(type)];
 }
 

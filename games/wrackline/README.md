@@ -61,6 +61,7 @@ cmake --preset ninja-render && cmake --build --preset ninja-render --target wrac
 | Restart the area | F5 | |
 | Pause, jump to an area | Esc | Start |
 | Old or new movement | F4 | |
+| Old or new reload | F6 | |
 | Speed and frame rate line, engine stats | F2, F3 | |
 
 ## The tide, on its own test ground
@@ -141,6 +142,14 @@ plant and step, a body that leans, a camera without edges. Speeds, jumps and whe
 The `Motion` section has the numbers of the new one (how far you turn before the feet follow, step time, bounce, lean,
 how much the view drops back and tips); `Fluid` off is the old way.
 
+**F6** does the same for the reload: version 4's, or the new one, in which the hand goes where the magazine goes and
+every sound comes when its part is seen to move. How long a reload takes and when it counts is the same in both. The
+new one also keeps an R pressed a moment too early (in a roll, between two shots) for 0.8 s. The `Reloading` section
+has it as `New Reload`, and two rules that are proposals and off: `Seated Magazine Counts` (broken off after the new
+magazine clicked home, the gun is loaded) and `Broken Off Keeps Its Time` (a normal reload taken up again does not
+become the longer one of an empty gun). The Scupper changes its whole drum, 6 shots in 2.4 s; `Shell By Shell` with
+`Magazine` 5 and both reload times 0.55 is how it was.
+
 Toggles for sprint, aim and crouch, inverted look and camera shake are under `Controls` in `movement.json`.
 Mouse speed and volume are in the menu, and are kept in `settings.json` in the SDL pref path
 (`%APPDATA%\Standard\Wrackline\` on Windows).
@@ -174,6 +183,7 @@ The theme on the main menu stands in for the walk out: `Soundscape::setMenuMusic
 | `--fit 59 --swap ID [--steps N]` | the player changing that part in the hands, held after N sixtieths of a second (of 240) |
 | `--panel` | start with the slider panel open |
 | `--reel <folder> [--old] [--side]` | plays the same 21 second run every time and saves every picture of it, sixty for each second of the game; `tools/reel.sh <folder>` makes videos of it with version 3's movement and the new one side by side |
+| `--reel <folder> --reloads [--old] [--side] [--every N] [--part N]` | the same for the reloads, seven short parts; `tools/reload-reel.sh <folder>` makes videos of the old and the new ones side by side |
 | `--loot` | the yard with loot in it, see below. `--seed N` decides the cases (1 if left out) |
 | `--loot-shot N` | a staged moment of that for screenshots, 1 to 7 |
 | `--storage` | what you own at home and what you take along, see below |
@@ -295,6 +305,8 @@ goes and what is missing. Try numbers with it before you play them: `--seeds N`,
 - `Footwork`: where the drawn feet stand and step. `PlayerModel` poses the rest of the body over them.
 - `GunMods`: the parts, what they change and which are fitted. `SimMods`: fitting them. `GunBench` is the screen,
   `GunParts` the plain shapes, `KillTimes` the balance table.
+- `Reload`: when each thing in a reload happens and what the gun, the hand and the magazine do then. `Guns` takes its
+  sounds from it and `PlayerModel` its picture.
 - `Robots`: what all robots and targets share. `Drover`, `Lark`, `Picker` and `Bulwark`: how each one fights and dies.
   `Chassis`: bodies on wheels. `Breakup`: pieces that tear off. `Yard`: the level, in code.
 - `RobotTide`: what drives leaves for high ground before the sea, by the rule in `TideRetreat`. `RobotSave`: robots in a saved
@@ -322,6 +334,7 @@ bullet with speed and drop. If something close is in the gun's way, an amber cro
 
 `tests/Feel.h` plays moves at any frame rate and measures the drawn figure: how far feet glide, what jumps, how deep
 soles sink. `wrackline_tests -tc="feel table" --no-skip` prints it for every move.
+`-tc="reload table" --no-skip` does that for the reloads (`WL_OLD=1` for the old ones).
 
 `ctest -R wrackline` runs the unit tests; `gameplay: wrackline`, `gameplay: wrackline_raid`, `gameplay: wrackline_loot`,
 `gameplay: wrackline_storage` and `gameplay: wrackline_home` are the self-tests (need `SD_RENDER_TESTS`).

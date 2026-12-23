@@ -106,6 +106,15 @@ struct ShootingTuning {
     float kick = 0.04f, kickTime = 0.12f;
 };
 
+// `fresh` draws and sounds reloads the new way and keeps a press of the key that comes a moment too early;
+// off is version 4. No reload takes longer or shorter for it. The other two are proposals and change the
+// rules for a reload that is broken off: off until somebody chooses them.
+struct ReloadTuning {
+    bool fresh = true;
+    bool seatedCounts = false; // once the new magazine clicks home the rounds are in, whatever comes after
+    bool keepsTime = false;    // taken up again it needs the time that was left, not the longer one of an empty gun
+};
+
 struct RobotTuning {
     // Drover
     float droverPatrol = 2.0f, droverFight = 4.5f, droverDash = 5.5f, droverFiring = 2.0f, droverNear = 12.0f, droverFar = 25.0f;
@@ -160,6 +169,7 @@ struct Tuning {
     MotionTuning motion;
     ControlSettings controls;
     ShootingTuning shooting;
+    ReloadTuning reload;
     std::array<WeaponTuning, kWeaponCount> weapons;
     HealthTuning health;
     RobotTuning robots;

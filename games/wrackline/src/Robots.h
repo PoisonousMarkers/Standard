@@ -36,6 +36,7 @@ enum class Fx {
     PodUp, Rocket, RocketBurst, // the Locker's
     // The player's own body and gun; `value` is the weapon where that makes sense.
     Footstep, Jump, Land, Slide, Climb, Roll, Stroke, DryClick, ReloadStart, MagazineOut, ShellIn, ReloadDone,
+    ReloadHands, MagazineFree, MagazineIn, BoltBack, BoltHome, // the new reload (Reload.h); `value` is the gun
     Swap, BandageStart, BandageDone, PickUp,
     // Gadgets.h and Distractions.h
     GadgetThrow, GadgetLand, BellStroke, FogBurst, LimpetPlace, LimpetTick, LimpetBlast, CableCut, CrateTip,
