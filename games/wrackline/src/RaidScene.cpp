@@ -41,7 +41,7 @@ std::string where(float z) {
 
 // --- Setting up -------------------------------------------------------------------------------
 
-RaidScene::RaidScene(RaidOptions o) : PackScene({.selftest = o.selftest, .shot = o.shot > 0 ? o.shot : -1, .gadgets = true, .panel = o.panel, .weather = o.weather, .skyAt = o.skyAt}), m_raidShot(o.shot) {}
+RaidScene::RaidScene(RaidOptions o) : PackScene({.selftest = o.selftest, .shot = o.shot > 0 ? o.shot : -1, .gadgets = true, .panel = o.panel, .weather = o.weather, .skyAt = o.skyAt, .graphics = o.graphics, .screen = o.screen, .graphicsPage = o.graphicsPage}), m_raidShot(o.shot) {}
 
 void RaidScene::onEnter() {
     std::string error;
@@ -87,7 +87,7 @@ void RaidScene::opened() {
         if (!m_saveError.empty()) save(); // else opening the pause page did it
         openStart();
     };
-    a.toYard = [this] { app().setScene(std::make_unique<YardScene>(Options{.gadgets = true, .panel = m_options.panel})); };
+    a.toYard = [this] { app().setScene(std::make_unique<YardScene>(Options{.gadgets = true, .panel = m_options.panel, .graphics = m_options.graphics})); };
     a.saveAndQuit = [this] { // onQuit() tries again if the pause page could not save
         SessionLog::reason("Save and quit in the menu");
         app().quit();
@@ -96,6 +96,7 @@ void RaidScene::opened() {
         SessionLog::reason("Quit in the menu");
         app().quit();
     };
+    a.graphics = graphicsActions();
     m_pages.build(*this, std::move(a));
 
     if (m_raidShot > 0) {
@@ -184,7 +185,7 @@ void RaidScene::openMenu(bool) {
     if (m_page != Page::Play) return;
     save();
     halt(Page::Pause);
-    m_pages.pause(m_saveError);
+    m_pages.pause(m_saveError, m_options.graphicsPage);
 }
 
 // Also what closes the page of the gun's parts.

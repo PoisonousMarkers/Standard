@@ -15,6 +15,9 @@ struct RaidOptions {
     bool panel = false; // of the yard, for the way back there
     int weather = -1;   // as in the yard's Options
     float skyAt = -1.0f;
+    std::optional<GraphicsSettings> graphics; // as in the yard's Options
+    std::string screen;
+    bool graphicsPage = false;
 };
 
 class RaidScene : public PackScene {

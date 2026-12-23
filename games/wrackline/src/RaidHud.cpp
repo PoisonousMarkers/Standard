@@ -422,7 +422,7 @@ void RaidPages::start(const RaidStartInfo& info, bool keepFocus) {
     m->show(*focus);
 }
 
-void RaidPages::pause(const std::string& error) {
+void RaidPages::pause(const std::string& error, bool graphics) {
     Impl* self = m.get();
     m->pausing = true;
     UiPanel& panel = m->begin("Paused", error.empty() ? "The clock and the sea stand still. The raid is saved." : "The clock and the sea stand still.", error, 1220.0f);
@@ -430,9 +430,20 @@ void RaidPages::pause(const std::string& error) {
     UiButton& on = button(*left, "Go on", "", "play", true);
     on.onClick([self] { self->actions.resume(); });
     button(*left, "Save and go to the start page", "", "menu").onClick([self] { self->actions.toStart(); });
+    UiNode *keys = &right->add<UiNode>(), *settings = &right->add<UiNode>();
+    keys->setGap(10.0f);
+    controls(*keys);
+    settings->setGap(8.0f).setVisible(false);
+    UiButton& turn = button(*left, "Graphics", "", "settings");
+    turn.onClick([self, keys, settings] {
+        const bool there = !settings->visible();
+        if (there) self->ui->setFocus(&graphicsPage(*settings, self->actions.graphics));
+        settings->setVisible(there);
+        keys->setVisible(!there);
+    });
     button(*left, "Save and quit", "", "quit").onClick([self] { self->actions.saveAndQuit(); });
-    controls(*right);
     m->show(on);
+    if (graphics) turn.click();
 }
 
 void RaidPages::end(const RaidEndInfo& info) {

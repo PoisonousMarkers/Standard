@@ -773,6 +773,7 @@ private:
     SDL_GPUSampler* m_pointClamp = nullptr;   // depth, exact texel reads
     SDL_GPUSampler* m_trilinearClamp = nullptr; // blends mips (reflection probe roughness)
     TextureRef m_white;
+    TextureRef m_lensDirt; // made when a scene first asks for it
     TextureRef m_flatNormal;
     std::unordered_map<std::string, std::weak_ptr<Texture>> m_textureCache;
     std::unordered_map<std::string, std::weak_ptr<Model>> m_modelCache;
