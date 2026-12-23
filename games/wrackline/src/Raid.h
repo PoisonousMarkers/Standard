@@ -16,6 +16,8 @@ struct ExitPlace {
     vec3 at{0.0f};    // on the ground: the gate, the call post, the bell buoy, the hatch
     vec3 board{0.0f}; // Skip and Boat: where the car or boat stops for you
     vec2 half{0.0f};  // Gate: you are through it within this of `at`, in x and z
+    float yaw = 0.0f; // how it is turned
+    std::optional<vec3> winch; // Skip: where it is, if it stands apart
 };
 
 // What you lost last time, and where the sea left it.

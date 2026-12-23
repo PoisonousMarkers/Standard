@@ -15,7 +15,22 @@ constexpr int kCaseSlots = 8, kSaveVersion = 3; // 1 had no kit, and no marks fo
 constexpr float kCoreShine = 9.0f; // of the light in a core that lies in its wreck
 constexpr const char* kStillSearching = "Nothing goes in until you have looked through it";
 constexpr float kLost = -30.0f; // m: fell out of the world
-const vec3 kCaseHalf(0.6f, 0.4f, 0.4f); // the loot_case of the environment brief, 1.2 x 0.8 x 0.8 m
+constexpr float kGlows = 60.0f;  // m, how far the light of a sealed case is drawn
+
+// Things to open and search, with the sizes of the environment brief. Only the supply case has a white lamp.
+struct PieceKind {
+    const char *piece, *name;
+    vec3 half;
+    int stacksMin, stacksMax; // PLACEHOLDERS; the supply case's are in loot.json
+};
+constexpr PieceKind kPieces[] = {{"loot_case", "Supply case", {0.6f, 0.4f, 0.4f}, 0, 0},
+                                 {"loot_cabinet", "Cabinet", {0.4f, 0.9f, 0.25f}, 1, 2},
+                                 {"loot_crate", "Crate", {1.0f, 0.6f, 0.6f}, 2, 3},
+                                 {"loot_drawer", "Drawer", {0.3f, 0.1f, 0.3f}, 1, 1}};
+const PieceKind& pieceKind(const std::string& piece) {
+    const auto k = std::find_if(std::begin(kPieces), std::end(kPieces), [&](const PieceKind& p) { return p.piece == piece; });
+    return k == std::end(kPieces) ? kPieces[0] : *k;
+}
 
 Json write(const vec3& v) { return {v.x, v.y, v.z}; }
 Json write(const quat& q) { return {q.w, q.x, q.y, q.z}; }
@@ -88,6 +103,10 @@ void Loot::start(u64 seed, const std::vector<Site>& sites) {
             continue;
         }
         const LootSite& site = found->second;
+        if (!s.places.empty()) {
+            furnish(s, site);
+            continue;
+        }
         // Each site and each place has its own stream, so changing one leaves the others alone.
         Dice dice(seed, s.id);
         std::vector<int> order(site.places.size());
@@ -109,49 +128,139 @@ void Loot::start(u64 seed, const std::vector<Site>& sites) {
     m_physics.sync();
 }
 
+void Loot::put(Case& c, const std::vector<const ItemDef*>& pool, Dice& dice) const {
+    if (pool.empty()) return;
+    const ItemDef& d = *pool[static_cast<size_t>(dice.between(0, static_cast<int>(pool.size()) - 1))];
+    // Rounds have no "found": they never turn up one at a time.
+    const bool rounds = d.kind == ItemKind::Ammo && d.foundMax <= 1;
+    c.holds.add(m_data, d.id, rounds ? dice.between(d.stack / 4, d.stack / 2) : dice.between(d.foundMin, d.foundMax));
+}
+
+// First the tier, then any part of it.
+void Loot::putMod(Case& c, const std::array<float, 4>& shares, Dice& dice) const {
+    std::array<std::vector<const ItemDef*>, 4> tiers;
+    for (const ItemDef& d : m_data.items)
+        if (d.inCases && d.kind == ItemKind::Mod) tiers[static_cast<size_t>(d.tier - 1)].push_back(&d);
+    float all = 0.0f;
+    for (size_t i = 0; i < tiers.size(); ++i) all += tiers[i].empty() ? 0.0f : shares[i];
+    float at = dice.share() * all;
+    const std::vector<const ItemDef*>* pool = nullptr;
+    for (size_t i = 0; i < tiers.size(); ++i) {
+        if (tiers[i].empty() || shares[i] <= 0.0f) continue;
+        pool = &tiers[i]; // the last one too, should the shares not quite add up
+        if (at < shares[i]) break;
+        at -= shares[i];
+    }
+    if (pool) c.holds.add(m_data, (*pool)[static_cast<size_t>(dice.between(0, static_cast<int>(pool->size()) - 1))]->id, 1);
+}
+
+namespace {
+ItemKind draw(const std::map<ItemKind, float>& kinds, float all, Dice& dice) {
+    float at = dice.share() * all;
+    for (const auto& [kind, share] : kinds) {
+        if (at < share) return kind;
+        at -= share;
+    }
+    return kinds.rbegin()->first;
+}
+float sum(const std::map<ItemKind, float>& kinds) {
+    float all = 0.0f;
+    for (const auto& [kind, share] : kinds) all += share;
+    return all;
+}
+std::vector<const ItemDef*> ofKind(const LootData& data, ItemKind kind) {
+    std::vector<const ItemDef*> pool;
+    for (const ItemDef& d : data.items)
+        if (d.inCases && d.kind == kind) pool.push_back(&d);
+    return pool;
+}
+} // namespace
+
 void Loot::fill(Case& c, const LootSite& site, Dice dice) const {
     const LootRules& r = m_data.rules;
     c.holds.slots.assign(kCaseSlots, {});
-    const auto put = [&](ItemKind kind) {
-        std::vector<const ItemDef*> pool;
-        for (const ItemDef& d : m_data.items)
-            if (d.inCases && d.kind == kind) pool.push_back(&d);
-        if (pool.empty()) return;
-        const ItemDef& d = *pool[static_cast<size_t>(dice.between(0, static_cast<int>(pool.size()) - 1))];
-        c.holds.add(m_data, d.id, dice.between(d.foundMin, d.foundMax));
-    };
-    if (dice.share() < r.modChance) {
-        // First the tier, then any part of it.
-        std::array<std::vector<const ItemDef*>, 4> tiers;
-        for (const ItemDef& d : m_data.items)
-            if (d.inCases && d.kind == ItemKind::Mod) tiers[static_cast<size_t>(d.tier - 1)].push_back(&d);
-        float all = 0.0f;
-        for (size_t i = 0; i < tiers.size(); ++i) all += tiers[i].empty() ? 0.0f : r.modTiers[i];
-        float at = dice.share() * all;
-        const std::vector<const ItemDef*>* pool = nullptr;
-        for (size_t i = 0; i < tiers.size(); ++i) {
-            if (tiers[i].empty() || r.modTiers[i] <= 0.0f) continue;
-            pool = &tiers[i]; // the last one too, should the shares not quite add up
-            if (at < r.modTiers[i]) break;
-            at -= r.modTiers[i];
-        }
-        if (pool) c.holds.add(m_data, (*pool)[static_cast<size_t>(dice.between(0, static_cast<int>(pool->size()) - 1))]->id, 1);
-    }
-    float all = 0.0f;
-    for (const auto& [kind, share] : site.kinds) all += share;
+    if (dice.share() < r.modChance) putMod(c, r.modTiers, dice);
+    const float all = sum(site.kinds);
     if (all <= 0.0f) return;
-    for (int n = dice.between(r.stacksMin, r.stacksMax); n > 0; --n) {
+    for (int n = dice.between(r.stacksMin, r.stacksMax); n > 0; --n) put(c, ofKind(m_data, draw(site.kinds, all, dice)), dice);
+}
+
+// --- Real layouts -----------------------------------------------------------------------------
+
+vec3 Loot::pieceSize(const std::string& piece) { return 2.0f * pieceKind(piece).half; }
+
+void Loot::furnish(const Site& s, const LootSite& site) {
+    const LootRules& r = m_data.rules;
+    Dice dice(m_seed, s.id);
+    std::vector<size_t> there, maybe;
+    for (size_t i = 0; i < s.places.size(); ++i) (s.places[i].piece == "loot_case" ? maybe : there).push_back(i);
+    for (int want = dice.between(r.casesMin, r.casesMax); want > 0 && !maybe.empty(); --want) {
+        float all = 0.0f;
+        for (const size_t i : maybe) all += static_cast<float>(s.places[i].tier);
         float at = dice.share() * all;
-        ItemKind pick = site.kinds.rbegin()->first;
-        for (const auto& [kind, share] : site.kinds) {
-            if (at < share) {
-                pick = kind;
-                break;
-            }
-            at -= share;
-        }
-        put(pick);
+        size_t pick = 0;
+        while (pick + 1 < maybe.size() && at >= static_cast<float>(s.places[maybe[pick]].tier)) at -= static_cast<float>(s.places[maybe[pick++]].tier);
+        there.push_back(maybe[pick]);
+        maybe.erase(maybe.begin() + static_cast<ptrdiff_t>(pick));
     }
+    std::sort(there.begin(), there.end());
+    for (const size_t i : there) {
+        const Site::Place& p = s.places[i];
+        Case c;
+        c.site = s.id;
+        c.piece = pieceKind(p.piece).piece;
+        c.name = pieceKind(p.piece).name;
+        c.spot = p.spot;
+        fillPlace(c, p, site, Dice(m_seed, s.id + "/" + std::to_string(i)));
+        build(c);
+        m_cases.push_back(std::move(c));
+    }
+}
+
+// Two of three stacks are what the label says, the others what the site has. The tier: more in it, and better mods.
+void Loot::fillPlace(Case& c, const Site::Place& p, const LootSite& site, Dice dice) const {
+    const LootRules& r = m_data.rules;
+    const PieceKind& k = pieceKind(p.piece);
+    const bool sealed = c.piece == "loot_case";
+    const int over = std::clamp(p.tier, 1, 4) - 1;
+    c.holds.slots.assign(kCaseSlots, {});
+    if (sealed && dice.share() < r.modChance * (0.7f + 0.4f * static_cast<float>(over))) {
+        std::array<float, 4> shares = r.modTiers;
+        for (int i = 0; i < 4; ++i) shares[static_cast<size_t>(i)] *= i < over ? 0.4f : 1.0f;
+        putMod(c, shares, dice);
+    }
+    const std::vector<const ItemDef*> own = labelled(p.label);
+    const float all = sum(site.kinds);
+    const int least = sealed ? r.stacksMin : k.stacksMin, most = sealed ? r.stacksMax : k.stacksMax;
+    for (int n = dice.between(least, most) + over / 2; n > 0; --n) {
+        const bool label = dice.share() < 0.67f;
+        if (!own.empty() && (label || all <= 0.0f)) put(c, own, dice);
+        else if (all > 0.0f) put(c, ofKind(m_data, draw(site.kinds, all, dice)), dice);
+    }
+}
+
+std::vector<const ItemDef*> Loot::labelled(const std::string& label) const {
+    std::vector<const ItemDef*> pool;
+    for (size_t at = 0; at < label.size();) {
+        const size_t end = std::min(label.find(',', at), label.size());
+        size_t a = at, b = end;
+        while (a < b && label[a] == ' ') ++a;
+        while (b > a && label[b - 1] == ' ') --b;
+        at = end + 1;
+        const std::string word = label.substr(a, b - a);
+        const auto found = m_data.labels.find(word);
+        if (found == m_data.labels.end()) continue; // "any", or a word nobody has explained: what the site has
+        for (const std::string& id : found->second) {
+            if (!id.starts_with("mods")) {
+                pool.push_back(m_data.find(id)); // parseLoot has seen that it is there
+                continue;
+            }
+            const std::string part = id.size() > 5 ? id.substr(5) : "";
+            for (const ItemDef& d : m_data.items)
+                if (d.inCases && d.kind == ItemKind::Mod && d.tier == 1 && (part.empty() || d.part == part)) pool.push_back(&d);
+        }
+    }
+    return pool;
 }
 
 int Loot::leaveBag(const std::string& name, const Spot& where, const std::vector<Stack>& things) {
@@ -169,14 +278,15 @@ int Loot::leaveBag(const std::string& name, const Spot& where, const std::vector
     return static_cast<int>(m_cases.size()) - 1;
 }
 
-int Loot::putCase(const std::string& site, const Spot& where, const std::vector<Stack>& things) {
-    auto at = std::find_if(m_cases.begin(), m_cases.end(), [&](const Case& c) { return !c.bag && c.sealed && glm::length(c.spot.position - where.position) < 0.5f; });
+int Loot::putCase(const std::string& site, const Site::Place& where, const std::vector<Stack>& things) {
+    auto at = std::find_if(m_cases.begin(), m_cases.end(), [&](const Case& c) { return !c.bag && c.sealed && glm::length(c.spot.position - where.spot.position) < 0.5f; });
     const bool there = at != m_cases.end();
     if (!there) {
         Case c;
         c.site = site;
-        c.name = "Supply case";
-        c.spot = where;
+        c.piece = pieceKind(where.piece).piece;
+        c.name = pieceKind(where.piece).name;
+        c.spot = where.spot;
         build(c);
         m_cases.push_back(std::move(c));
         at = m_cases.end() - 1;
@@ -192,15 +302,16 @@ void Loot::build(Case& c) {
     c.root = m_world.create(Transform{c.spot.position, turn, vec3(1.0f)}, c.name);
     c.lift = c.sealed ? 0.0f : 1.0f;
     if (!c.machine.empty()) return buildWreck(c);
+    const vec3 half = pieceKind(c.piece).half;
     if (!c.bag) { // solid: cover, and something to climb
         m_world.add<RigidBody>(c.root, RigidBody::fixed(kLayerWorld));
-        CollisionShape shape = CollisionShape::box(kCaseHalf);
-        shape.offset = vec3(0.0f, kCaseHalf.y, 0.0f);
+        CollisionShape shape = CollisionShape::box(half);
+        shape.offset = vec3(0.0f, half.y, 0.0f);
         m_world.add<CollisionShape>(c.root, shape);
-        if (m_nav && m_nav->hasNavMesh()) c.obstacle = m_nav->addBoxObstacle(c.spot.position + vec3(0, kCaseHalf.y, 0), kCaseHalf, c.spot.yaw);
+        if (m_nav && m_nav->hasNavMesh()) c.obstacle = m_nav->addBoxObstacle(c.spot.position + vec3(0, half.y, 0), half, c.spot.yaw);
     }
     if (!m_art.cube) return;
-    if (const Prop* model = c.bag || !m_art.props ? nullptr : m_art.props->find("loot_case"); model && fromModel(c, *model)) return dress(c);
+    if (const Prop* model = c.bag || !m_art.props ? nullptr : m_art.props->find(c.piece); model && fromModel(c, *model)) return dress(c);
     const auto box = [&](Entity parent, const vec3& at, const vec3& size, const vec3& colour, float roughness, float metallic) {
         const Entity e = m_world.create(Transform{at, quat(1, 0, 0, 0), size});
         Material m;
@@ -215,6 +326,19 @@ void Loot::build(Case& c) {
     if (c.bag) {
         box(c.root, {0, 0.17f, 0}, {0.55f, 0.34f, 0.38f}, cloth, 0.95f, 0.0f);
         box(c.root, {0, 0.35f, 0}, {0.42f, 0.04f, 0.26f}, seal, 0.9f, 0.0f);
+        return;
+    }
+    if (c.piece != "loot_case") {
+        // Plain stand-ins, front -Z: a body, its doors or lid by a dark gap, and handles.
+        const vec3 size = 2.0f * half;
+        box(c.root, {0, half.y, 0.01f}, size - vec3(0.0f, 0.0f, 0.02f), color::hex(0xa9a8a0), 0.6f, 0.0f);
+        if (c.piece == "loot_cabinet") {
+            box(c.root, {0, half.y, -half.z}, {0.02f, size.y - 0.12f, 0.02f}, seal, 0.8f, 0.0f);
+            for (const float x : {-0.07f, 0.07f}) box(c.root, {x, half.y + 0.1f, -half.z - 0.015f}, {0.03f, 0.22f, 0.03f}, seal, 0.5f, 0.4f);
+        } else {
+            box(c.root, {0, size.y * 0.72f, 0}, {size.x + 0.01f, 0.03f, size.z + 0.01f}, seal, 0.8f, 0.0f);
+            box(c.root, {0, size.y * 0.45f, -half.z - 0.015f}, {0.16f, 0.035f, 0.03f}, seal, 0.5f, 0.4f);
+        }
         return;
     }
     // Front is -Z. A tub with a dark seal round its rim, runners under it, and the lid hinged at the back.
@@ -297,7 +421,7 @@ const Machine* Loot::machineOf(const Case& c) const {
 }
 vec3 Loot::halfOf(const Case& c) const {
     const Machine* m = machineOf(c);
-    return m ? m->half : kCaseHalf;
+    return m ? m->half : pieceKind(c.piece).half;
 }
 float Loot::timeFor(const Case& c) const {
     const Machine* m = machineOf(c);
@@ -310,21 +434,28 @@ bool Loot::holdsCore(const Case& c) const {
     });
 }
 
-// The lid and its latches turn together about the hinge; the lamp stays on the tub, so it is still in view under a raised lid.
+// The lid and its latches turn together about the hinge, each door about its own; the lamp stays on the tub, so it is
+// still in view under a raised lid.
 bool Loot::fromModel(Case& c, const Prop& model) {
-    const auto hinge = std::find_if(model.parts.begin(), model.parts.end(), [](const PropPart& p) { return p.name == "lid"; });
-    if (hinge == model.parts.end()) return false;
-    const vec3 at(hinge->rest[3]);
-    c.lid = m_world.create(Transform{at});
-    m_world.setParent(c.lid, c.root, false);
+    if (model.parts.empty()) return false;
+    const auto hinge = [&](const char* name) -> Entity {
+        const auto p = std::find_if(model.parts.begin(), model.parts.end(), [&](const PropPart& part) { return part.name == name; });
+        if (p == model.parts.end()) return kNullEntity;
+        const Entity e = m_world.create(Transform{vec3(p->rest[3])});
+        m_world.setParent(e, c.root, false);
+        return e;
+    };
+    c.lid = hinge("lid");
+    c.doors = {hinge("door_L"), hinge("door_R")};
     for (const PropPart& p : model.parts) {
-        const bool turns = p.name == "lid" || p.name.starts_with("latch");
-        const Entity e = m_world.create(Transform::fromMatrix(turns ? glm::translate(mat4(1.0f), -at) * p.rest : p.rest));
+        const Entity on = p.name == "door_L" ? c.doors[0] : p.name == "door_R" ? c.doors[1] : p.name == "lid" || p.name.starts_with("latch") ? c.lid : kNullEntity;
+        const bool turns = on != kNullEntity;
+        const Entity e = m_world.create(Transform::fromMatrix(turns ? glm::translate(mat4(1.0f), -m_world.get<Transform>(on).position) * p.rest : p.rest));
         m_world.add<MeshRenderer>(e, p.mesh, p.material);
-        m_world.setParent(e, turns ? c.lid : c.root, false);
+        m_world.setParent(e, turns ? on : c.root, false);
         if (p.name == "lamp") c.lamp = e;
     }
-    shine(c);
+    if (c.lamp != kNullEntity) shine(c);
     return true;
 }
 
@@ -335,15 +466,30 @@ void Loot::shine(Case& c) {
     light.radius = 4.0f;
     light.offset = vec3(0.0f);
     light.castShadows = false;
-    const Entity glow = m_world.create(Transform{{0, 0.45f, -0.62f}, quat(1, 0, 0, 0), vec3(1.0f)});
+    const Entity glow = c.glow = m_world.create(Transform{{0, 0.45f, -0.62f}, quat(1, 0, 0, 0), vec3(1.0f)});
     m_world.setParent(glow, c.root, false);
     m_world.add<PointLightComponent>(glow, light);
+}
+
+void Loot::show(const vec3& eye, float zoom) {
+    constexpr float kFurniture = 110.0f, kItem = 60.0f; // m, PLACEHOLDER
+    const auto see = [&](auto&& self, Entity e, bool visible) -> void {
+        if (auto* r = m_world.tryGet<MeshRenderer>(e)) r->visible = visible;
+        for (const Entity child : m_world.children(e)) self(self, child, visible);
+    };
+    const auto near = [&](const vec3& at, float far) { return glm::length(at - eye) * zoom < far; };
+    for (Case& c : m_cases)
+        if (c.root != kNullEntity && c.shown != near(c.spot.position, kFurniture)) see(see, c.root, c.shown = !c.shown);
+    for (Item& i : m_ground)
+        if (i.entity != kNullEntity && i.shown != near(position(i), kItem)) see(see, i.entity, i.shown = !i.shown);
 }
 
 void Loot::dress(Case& c) {
     // The lid: the seal lets go with a jolt, it sticks a moment, and then it swings up.
     const float give = math::saturate(c.lift / 0.12f), swing = math::saturate((c.lift - 0.28f) / 0.72f);
     if (c.lid != kNullEntity) m_world.get<Transform>(c.lid).rotation = glm::angleAxis(math::radians(4.0f * give + 74.0f * swing * swing * (3.0f - 2.0f * swing)), math::kRight);
+    for (size_t i = 0; i < c.doors.size(); ++i)
+        if (c.doors[i] != kNullEntity) m_world.get<Transform>(c.doors[i]).rotation = glm::angleAxis((i == 0 ? 1.0f : -1.0f) * math::radians(3.0f * give + 97.0f * swing * swing * (3.0f - 2.0f * swing)), math::kUp);
     if (!c.machine.empty()) { // the core shows in it until it is taken out
         const bool core = holdsCore(c);
         if (core && c.lamp == kNullEntity) showCore(c);
@@ -356,8 +502,7 @@ void Loot::dress(Case& c) {
     Material& m = m_world.get<MeshRenderer>(c.lamp).material;
     m.emissive = vec3(1.0f);
     m.emissiveIntensity = c.sealed ? 6.0f : 0.0f; // steady: a white light that pulses is a calm machine
-    for (const Entity e : m_world.children(c.root))
-        if (auto* light = m_world.tryGet<PointLightComponent>(e)) light->enabled = c.sealed;
+    m_world.get<PointLightComponent>(c.glow).enabled = c.sealed;
 }
 
 // --- Things on the ground ---------------------------------------------------------------------
@@ -526,9 +671,11 @@ void Loot::step(const LootInput& in, float dt) {
         }
     for (Case& c : m_cases) {
         const bool now = m_opening >= 0 && &c == &m_cases[static_cast<size_t>(m_opening)];
-        if (c.sealed && !now && c.lift > 0.0f) c.lift = std::max(c.lift - dt / 0.25f, 0.0f); // it falls shut
-        else if (c.machine.empty()) continue;
-        dress(c); // the light of a wreck goes out with its core
+        const bool falls = c.sealed && !now && c.lift > 0.0f;
+        if (falls) c.lift = std::max(c.lift - dt / 0.25f, 0.0f); // it falls shut
+        if (falls || !c.machine.empty()) dress(c); // the light of a wreck goes out with its core
+        // The engine draws 32 lights at a time, and the Flats have more cases than that.
+        if (c.glow != kNullEntity) m_world.get<PointLightComponent>(c.glow).enabled = (c.sealed || !c.machine.empty()) && glm::distance(c.spot.position, in.eye) < kGlows;
     }
 
     if (m_opening >= 0) {
@@ -668,9 +815,11 @@ Json Loot::save() const {
         ground.push_back(std::move(g));
     }
     Json& cases = j["cases"] = Json::array();
-    for (const Case& c : m_cases)
+    for (const Case& c : m_cases) {
         cases.push_back({{"site", c.site}, {"name", c.name}, {"at", write(c.spot.position)}, {"yaw", c.spot.yaw}, {"sealed", c.sealed},
                          {"bag", c.bag}, {"machine", c.machine}, {"body", c.body}, {"searched", c.searched}, {"size", c.holds.slots.size()}, {"holds", c.holds.save()}});
+        if (c.piece != "loot_case") cases.back()["piece"] = c.piece;
+    }
     return j;
 }
 
@@ -719,6 +868,7 @@ bool Loot::load(const Json& j, std::string* error) {
                 c.body = s.at("body").get<bool>();
                 if (!c.machine.empty() && !machineOf(c)) throw std::runtime_error("there is no machine \"" + c.machine + "\"");
             }
+            c.piece = pieceKind(s.value("piece", c.piece)).piece;
             const int size = s.at("size").get<int>();
             if (size < 0 || size > 999) throw std::runtime_error("a case has an odd size");
             c.searched = version > 2 ? s.at("searched").get<int>() : c.sealed ? 0 : size;

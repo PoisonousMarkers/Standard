@@ -1,4 +1,9 @@
 #include "RobotModel.h"
+#include "RobotWounds.h"
+#include "SiteMesh.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
 
 namespace wl {
 
@@ -53,13 +58,33 @@ std::vector<mat4> RobotModel::pose(const World& world, Entity root, float alpha)
     return skin;
 }
 
+namespace {
+// PLACEHOLDER: m, for the eye without a sight. A machine with 40 parts is 40 draw calls, and there are 60 machines.
+constexpr float kFar = 40.0f, kFarther = 110.0f, kGone = 420.0f;
+
+// Which of the three: the model itself, as soon as something has come off.
+const Model* shownAs(const RobotModel& robot, Renderer& renderer, float distance) {
+    if (distance < kFar || std::any_of(robot.looks.begin(), robot.looks.end(), [](const RobotModel::Look& l) { return l.hidden; })) return robot.model.get();
+    ModelRef& m = distance < kFarther ? robot.far : robot.farther;
+    if (!m) m = renderer.loadModelAsync(robot.model->name, distance < kFarther ? SiteMesh::machine(0.04f, false) : SiteMesh::machine(0.10f, true));
+    return m && !m->loading && !m->parts.empty() ? m.get() : robot.model.get();
+}
+} // namespace
+
 void drawRobotModels(const World& world, Renderer& renderer, float alpha) {
+    const Camera& eye = renderer.camera();
+    const float zoom = std::tan(0.5f * eye.fovY) / std::tan(math::radians(30.0f));
     for (auto [e, robot] : world.registry().view<RobotModel>().each()) {
         if (!robot.model || robot.model->loading || robot.opacity <= 0.0f || world.pendingDestroy(e)) continue;
         if (robot.joints.size() != robot.model->skeleton.joints.size() || robot.looks.size() != robot.model->parts.size()) continue;
         const mat4 at = world.interpolatedWorldMatrix(e, alpha);
+        const float distance = glm::length(vec3(at[3]) - eye.position) * zoom;
+        if (distance > kGone) continue;
         const std::vector<mat4> skin = robot.pose(world, e, alpha);
-        for (size_t i = 0; i < robot.looks.size(); ++i) {
+        const Model* shown = shownAs(robot, renderer, distance);
+        for (size_t k = 0; k < shown->parts.size(); ++k) {
+            const size_t i = shown == robot.model.get() ? k : static_cast<size_t>(std::atoi(shown->parts[k].name.c_str()));
+            if (i >= robot.looks.size()) continue;
             const RobotModel::Look& look = robot.looks[i];
             if (look.hidden) continue;
             const ModelPart& part = robot.model->parts[i];
@@ -69,8 +94,9 @@ void drawRobotModels(const World& world, Renderer& renderer, float alpha) {
                 m.emissiveIntensity = look.glow;
                 m.color = vec4(look.colour * math::saturate(0.12f + look.glow * 0.2f), m.color.a);
             }
+            if (look.glow < 0.0f) scorched(m, look.scorch, robot.seed, look.tone);
             m.color.a *= robot.opacity;
-            renderer.drawSkinnedMesh(*part.mesh, at, m, skin);
+            renderer.drawSkinnedMesh(*shown->parts[k].mesh, at, m, skin);
         }
     }
     for (auto [e, piece] : world.registry().view<ModelPiece>().each()) {
@@ -82,6 +108,7 @@ void drawRobotModels(const World& world, Renderer& renderer, float alpha) {
             Material m = part.material;
             if (glm::length(m.emissive) > 1.0e-3f) m.color = vec4(vec3(m.color) * 0.12f, m.color.a); // its light is out
             m.emissiveIntensity = 0.0f;
+            scorched(m, piece.scorch, piece.seed, piece.tone);
             renderer.drawSkinnedMesh(*part.mesh, at, m, piece.skin);
         }
     }

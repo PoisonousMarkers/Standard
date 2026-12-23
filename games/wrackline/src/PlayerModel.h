@@ -23,7 +23,11 @@ struct PlayerPose {
     ReloadView load;                 // the reload, for the new way to draw it; `reload` is for the old one
     float side = 1.0f;               // shoulder, -1..1
     vec3 slideDirection{0.0f, 0.0f, -1.0f}, rollDirection{0.0f, 0.0f, -1.0f};
-    float roll = 0.0f, bandage = 1.0f; // progress; not using a bandage = 1
+    float roll = 0.0f, bandage = 1.0f, stim = 1.0f; // progress; not using one = 1
+    enum class Pack { None, Small, Standard, Big };
+    Pack pack = Pack::Standard;
+    float vest = 0.0f, vestMost = 0.0f; // points left, and of a whole one; most 0: none worn
+    bool quietBoots = false;
     float cameraDistance = 2.6f, fadeDistance = 0.6f;
     GunLine gun;                     // where the gun must be when it is ready to fire
     MotionTuning motion;             // how it carries its weight
@@ -49,6 +53,7 @@ public:
     void pose(const PlayerPose& p, float dt); // every drawn frame
     void setVisible(bool visible);
     vec3 muzzle() const { return m_muzzle; }
+    const class Footwork* steps() const; // where its feet are; null in the old way to move
     void leaveGuns() { m_leaveGuns = true; } // something else draws them, by gunFrame()
     const GunFrame& gunFrame(int weapon) const { return m_gunFrames[static_cast<size_t>(weapon)]; }
 

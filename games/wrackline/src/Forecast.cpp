@@ -4,9 +4,9 @@
 
 namespace wl {
 
-Forecast forecast(const RaidRules& rules, Difficulty d) {
+Forecast forecast(const RaidLand& land, const RaidRules& rules, Difficulty d) {
     const RealTide tide(rules, d);
-    const RaidMap map = RaidGround().map();
+    const RaidMap map = land.map();
     // A raid that nobody goes on knows its exits' times.
     const LootData none;
     Pack empty;
@@ -21,15 +21,15 @@ Forecast forecast(const RaidRules& rules, Difficulty d) {
         const Raid::Window w = raid.window(i);
         f.exits.push_back({raid.place(i).name, raid.place(i).kind, w.from, w.to});
     }
-    for (const RaidSite& s : RaidGround::sites()) f.sites.push_back({s.name, tide.reaches(s.height, f.lowTo)});
+    for (const RaidLand::Low& s : land.sites()) f.sites.push_back({s.name, tide.reaches(s.height, f.lowTo)});
     return f;
 }
 
-std::vector<HeavyPatrol> heavyPatrols() {
+std::vector<HeavyPatrol> heavyPatrols(const RaidLand& land) {
     // PLACEHOLDER: which machines count as heavy. The two that stand in your way, and the Gantry.
     std::vector<HeavyPatrol> out;
-    for (const Post& p : RaidGround().field().posts)
-        if (p.kind == RobotKind::Bulwark || p.kind == RobotKind::Locker || p.kind == RobotKind::Gantry) out.push_back({robotName(p.kind), RaidGround::siteAt(p.route.empty() ? p.at.position.z : p.route.front().z)});
+    for (const Post& p : land.field().posts)
+        if (p.kind == RobotKind::Bulwark || p.kind == RobotKind::Locker || p.kind == RobotKind::Gantry) out.push_back({robotName(p.kind), land.siteAt(p.route.empty() ? p.at.position : p.route.front())});
     return out;
 }
 

@@ -463,7 +463,7 @@ void RaidSounds::radioLines(Audio& audio, Soundscape& scape, const RaidGame& gam
     const bool quiet = !radio.talking() && radio.waiting() == 0 && !audio.playing(m_log) && calm(game);
     if (quiet && !radio.said("radio_case"))
         for (const Loot::Case& c : game.loot().cases())
-            if (c.sealed && !c.bag && glm::distance(c.spot.position, feet) < kCaseNear) {
+            if (c.sealed && !c.bag && c.machine.empty() && c.piece == "loot_case" && glm::distance(c.spot.position, feet) < kCaseNear) {
                 radio.sayOnce("radio_case");
                 return;
             }

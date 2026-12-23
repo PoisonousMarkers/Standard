@@ -12,6 +12,7 @@ void FitScene::onEnter() {
     m_art.cylinder = r.createMesh(Art::tube(0.5f, 20));
     m_art.wheel = r.createMesh(Art::tyre(20));
     m_art.loadModels(r, m_pass02);
+    m_signs.build(r);
     loadTuning(m_tuning);
 
     const auto slab = [&](const vec3& at, const vec3& size, u32 colour) {
@@ -143,6 +144,8 @@ void FitScene::player(float dt) {
     p.has[static_cast<size_t>(gun)] = true;
     p.weapon = p.nextWeapon = gun;
     p.gun = gunLine(p.feet, 0.0f, 0.0f, 0.0f, 1.0f, gun);
+    p.pack = static_cast<PlayerPose::Pack>(m_view.wears / 10 % 10), p.quietBoots = m_view.wears >= 100; // --wears BPV: boots, pack 0..3, vest 0 1 2 3 (3: the first, spent)
+    p.vestMost = m_view.wears % 10 == 0 ? 0.0f : m_view.wears % 10 == 2 ? 75.0f : 50.0f, p.vest = m_view.wears % 10 == 3 ? 0.0f : p.vestMost;
     if (m_pose >= 41) {
         p.weapon = p.nextWeapon = std::max(m_gun, 0);
         const float t = static_cast<float>(m_steps) / 60.0f, once = t - std::floor(t);
@@ -164,6 +167,7 @@ void FitScene::player(float dt) {
         case 53: p.swap = std::min(t / 0.45f, 1.0f), p.nextWeapon = 1; break;
         case 54: p.alive = false; break;
         case 55: p.side = -1.0f, p.aim = 1.0f, p.sinceShot = 0.0f; break;
+        case 60: p.stim = std::min(t / 1.5f, 0.999f), p.gunLowered = true; break; // from its start, then it stays in the thigh
         case 59:
             if (const GunMod* mod = m_loadout.catalog().find(m_swap)) p.weapon = p.nextWeapon = mod->gun, p.changing = mod->slot, p.change = std::min(t / 4.0f, 1.0f);
             break;
@@ -175,7 +179,14 @@ void FitScene::player(float dt) {
         p.gun = gunLine(p.feet, p.crouch, 0.0f, p.pitch, p.side, p.weapon);
         p.motion.fluid = p.velocity == vec3(0.0f); // walks on the spot here: feet that stand still on the floor would be left behind
     } else if (m_pose < 29 || (m_pose >= 35 && m_pose < 38)) p.aim = 1.0f, p.sinceShot = 0.0f;
-    else if (m_pose < 32 || m_pose >= 38) p.reload = static_cast<float>(m_steps % 120) / 120.0f;
+    else if (m_pose < 32 || m_pose >= 38) { // from empty, over and over
+        p.load.fresh = p.load.active = p.load.dry = true;
+        p.load.length = 2.4f;
+        p.load.at = p.reload = static_cast<float>(m_steps % 144) / 144.0f;
+        p.load.out[static_cast<size_t>(gun)] = p.load.at >= kMagazineOut && p.load.at < reloadBeats(gun, true).in;
+        p.load.open[static_cast<size_t>(gun)] = staysOpen(gun);
+        p.aim = 0.0f, p.sinceShot = 0.5f;
+    }
     m_player.pose(p, dt);
     m_parts.pose(m_player, m_loadout, m_swap);
 }
@@ -219,7 +230,10 @@ void FitScene::shoot(const char* part, const vec3& at, const vec3& direction) {
 void FitScene::fixedUpdate(float dt) {
     if (m_until > 0 && m_steps >= m_until) return;
     ++m_steps;
-    if (m_pose >= 26) return player(dt);
+    if (m_pose >= 26) { // to the moment asked for in one go
+        for (player(dt); m_steps < m_until; ++m_steps) player(dt);
+        return;
+    }
     if (m_model != kNullEntity) {
         if (m_pose == 9 || m_pose == 11) pose();
         else if (m_steps == 20) takeApart();
@@ -250,7 +264,10 @@ void FitScene::fixedUpdate(float dt) {
 
 void FitScene::render(Renderer& renderer, float alpha) {
     Scene::render(renderer, alpha);
+    const Robot* robot = m_robot.get();
+    m_signs.update(std::span(&robot, robot ? 1u : 0u), world(), camera, {}, alpha, m_until > 0 && m_steps >= m_until ? 0.0f : static_cast<float>(app().timing().frameSeconds));
     drawRobotModels(world(), renderer, alpha);
+    m_signs.draw(renderer, world(), alpha);
     if (!m_outlines || !m_robot) return;
     std::vector<DebugLine> lines;
     for (auto [e, shape, collision] : world().registry().view<HitShape, CollisionShape>().each()) {

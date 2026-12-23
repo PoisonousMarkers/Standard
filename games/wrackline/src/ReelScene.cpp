@@ -104,6 +104,7 @@ void ReelScene::onEnter() {
     m_player.build(world(), m_art);
     m_parts.build(world(), m_art, m_player);
     m_effects.build(world(), m_art);
+    m_effects.marks().build(world(), app().renderer());
     begin(static_cast<size_t>(std::max(m_only, 0)));
 }
 
@@ -126,6 +127,7 @@ void ReelScene::beginReload(size_t part) {
         in.selectWeapon = -1;
         if (i > 60 && guns.ammo() <= p.left) break;
     }
+    m_sim->setLook(-0.5f * math::kPi, 0.0f); // the kick of all those shots
     m_sim->fx.clear();
     m_sim->marks.clear();
     m_effects.clear();
@@ -230,13 +232,15 @@ void ReelScene::render(Renderer& renderer, float alpha) {
     } else watch(p.feet, dt);
     m_player.pose(p, dt);
     m_parts.pose(m_player, m_sim->loadout());
+    const vec3 muzzle = m_player.muzzle();
     m_effects.update(dt);
-    for (const FxEvent& e : m_shown) m_effects.play(e, m_player.muzzle());
+    for (const FxEvent& e : m_shown) m_effects.play(e, muzzle);
     m_shown.clear();
     if (m_settle == 0 && !m_done && m_frames++ % m_every) return; // left out
     if (m_every > 1 && m_settle > 8) return;
     Scene::render(renderer, alpha);
     drawRobotModels(world(), renderer, alpha);
+    m_effects.marks().draw(renderer, alpha);
     if (m_done || m_settle > 0) return;
     char name[32];
     std::snprintf(name, sizeof(name), "/%05d.png", m_pictures++);

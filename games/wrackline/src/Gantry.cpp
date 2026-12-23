@@ -5,7 +5,7 @@
 namespace wl {
 
 namespace {
-const vec3 kAmber = color::hex(0xff8a14), kLamp = color::hex(0xeaf1ff), kRed = color::hex(0xff2413);
+const vec3 kMouth = color::hex(0xff2a10), kAmber = color::hex(0xff8a14), kLamp = color::hex(0xeaf1ff), kRed = color::hex(0xff2413);
 const vec3 kShell = color::hex(0xd9d5c8), kDark = color::hex(0x2c2f31);
 
 // Front is -Z, +X is its right. Metres above the ground, all measured from the model. The legs are
@@ -666,7 +666,10 @@ void Gantry::step(Robot& r, RobotContext& c, float dt) {
 }
 
 void Gantry::glows(Robot& r, RobotContext& c, float power) const {
-    if (auto* model = c.world->tryGet<RobotModel>(r.m_root)) model->glow("weak_core", kAmber, power);
+    if (auto* model = c.world->tryGet<RobotModel>(r.m_root)) {
+        model->glow("weak_core", kAmber, power);
+        model->glow("body_mount_turret", kMouth, 0.0f); // the plate behind the mouth of its beam, which GantryView draws
+    }
     for (const Robot::Piece& p : r.m_pieces)
         if (p.lamp && p.part >= 0)
             if (auto* mr = c.world->tryGet<MeshRenderer>(p.entity)) mr->material.emissiveIntensity = power;

@@ -1,12 +1,15 @@
-// The four raids that teach the game: what the file says of them, that each can be done, failed and tried again, that
-// you can stop in the middle, that none of the first three costs you anything, and that no hint comes twice.
+// The four raids that teach the game, on the real Flats: what the file says of them, that each can be done, failed and
+// tried again, that you can stop in the middle, that none of the first three costs you anything, and when hints come.
 #include "Campaign.h"
+#include "FlatsLand.h"
 #include "GunMods.h"
 #include "TownFiles.h"
+#include "assets/Assets.h"
 #include "save/SaveSystem.h"
 #include <cmath>
 #include <doctest/doctest.h>
 #include <filesystem>
+#include <functional>
 
 using namespace wl;
 namespace fs = std::filesystem;
@@ -26,6 +29,21 @@ const Campaign::Data& shipped() {
     return d;
 }
 const FirstRaid& raidOf(int n) { return shipped().firsts.raids.at(static_cast<size_t>(n - 1)); }
+
+// The shipped map, read once.
+std::shared_ptr<const FlatsLand> land() {
+    static const std::shared_ptr<const FlatsLand> l = [] {
+        assets::setRoot(std::string(WL_DATA_DIR) + "/../");
+        return FlatsLand::load((fs::temp_directory_path() / "wrackline-test-first-ways").string());
+    }();
+    return l;
+}
+vec3 place(const char* site, float x, float z) {
+    const auto p = SitePlace{site, {x, z}}.position(*land());
+    REQUIRE(p);
+    return *p;
+}
+float across(const vec3& a, const vec3& b) { return glm::length(vec2(a.x - b.x, a.z - b.z)); }
 
 struct Folder {
     fs::path dir;
@@ -66,7 +84,7 @@ struct Ground {
     std::string shows;
     bool hints = true;
 
-    explicit Ground(Campaign& c, bool blind = true) : g(c), tuning(blind ? sleepy() : Tuning{}), rules(c.rules()), raid(world, physics, nav, tuning, rules, c.data.items, art) {
+    explicit Ground(Campaign& c, bool blind = true) : g(c), tuning(blind ? sleepy() : Tuning{}), rules(c.rules()), raid(world, physics, nav, tuning, rules, c.data.items, art, land()) {
         GunModCatalog mods = raid.sim().loadout().catalog();
         std::string error;
         REQUIRE_MESSAGE(parseGunMods(mods, dataText("gun_mods.json"), &error), error);
@@ -86,7 +104,7 @@ struct Ground {
         raid.step(in, {use, true, -1}, kDt);
         physics.step(kDt);
         if (!raid.running()) return;
-        g.first.step(FirstRaids::look(raid), kDt, hints);
+        g.first.step(g.first.look(raid), kDt, hints);
         const FirstRaid::Hint* h = g.first.hint();
         if (h && h->id != shows) ++told[h->id];
         shows = h ? h->id : "";
@@ -99,6 +117,39 @@ struct Ground {
         run(0.5f);
     }
     vec3 feet() const { return raid.sim().motor().feet(); }
+    // On foot, by the ways of machines, or straight ahead: machines have none in a ditch. True: there, or out.
+    bool go(const vec3& to, float near, bool low, float seconds, const std::function<void()>& each = {}, bool straight = false) {
+        std::vector<vec3> path;
+        vec3 last = feet();
+        float still = 0.0f;
+        int n = 0;
+        for (float t = 0.0f; t < seconds && raid.running(); t += kDt, ++n) {
+            const vec3 at = feet();
+            if (across(at, to) < near && std::abs(at.y - to.y) < 2.5f) return true;
+            if (n % 15 == 0) {
+                path.clear();
+                for (const Navigation* by : {static_cast<const Navigation*>(&nav), static_cast<const Navigation*>(raid.sim().context().smallNav)}) {
+                    if (!path.empty() || !by || straight) continue;
+                    const auto from = by->nearestPoint(at, vec3(3.0f, 2.0f, 3.0f)), end = by->nearestPoint(to, vec3(3.0f, 2.5f, 3.0f));
+                    if (from && end) path = by->findPath(*from, *end);
+                }
+                still = across(at, last) < 0.3f ? still + 0.25f : 0.0f;
+                last = at;
+            }
+            const auto next = std::find_if(path.begin(), path.end(), [&](const vec3& p) { return across(p, at) > 0.7f; });
+            const vec3 way = (next == path.end() || across(at, to) < 2.0f ? to : *next) - at;
+            PlayerInput in;
+            raid.sim().setLook(std::atan2(-way.x, -way.z), 0.0f);
+            in.yaw = std::atan2(-way.x, -way.z);
+            in.move = {0.0f, 1.0f};
+            in.jumpHeld = still > 0.4f; // it is climbed
+            in.jumpPressed = in.jumpHeld && n % 30 == 0;
+            in.crouchPressed = low != raid.sim().motor().crouched() && n % 30 == 0;
+            step(false, in);
+            if (each) each();
+        }
+        return !raid.running();
+    }
     const std::string& line() const { return g.first.goal()->line; }
 
     size_t exit(const std::string& name) const {
@@ -131,7 +182,7 @@ struct Ground {
         int at = -1;
         const FirstRaid::Case& c = g.first.due()->cases.front();
         for (size_t i = 0; i < l.cases().size(); ++i)
-            if (l.cases()[i].site == c.site && l.cases()[i].sealed) at = static_cast<int>(i);
+            if (l.cases()[i].site == c.site && l.cases()[i].sealed && l.cases()[i].holds.count(c.holds.front().id) > 0) at = static_cast<int>(i);
         REQUIRE(at >= 0);
         const Spot s = l.cases()[static_cast<size_t>(at)].spot;
         while (raid.water() > s.position.y && raid.raid()->phase() == Phase::Ebb) raid.skipAhead(5.0f); // it lies in the sea still
@@ -173,13 +224,13 @@ void play(Ground& a) {
         a.openCase();
         a.gate();
     } else if (id == "drover") {
-        a.stand({28.0f, RaidGround::height(28.0f, -140.0f), -140.0f});
+        a.stand(place("Pumphouse Nine", 0.0f, -30.0f));
         a.openCase();
-        a.ride("Skip, Pumphouse Nine");
+        a.ride("Skip A");
     } else if (id == "way_back") {
         a.gate();
     } else {
-        a.ride("Boat, Cable Halls");
+        a.ride("Bell buoy B");
     }
 }
 bool out(const Campaign& g) { return g.out(); }
@@ -199,7 +250,12 @@ TEST_CASE("first raids: the file has the four, each with all that the page and t
         CHECK_FALSE(r.hints.empty());
         for (const std::string& text : {r.about, r.done, r.failed}) CHECK(text.find("\xe2\x80\x94") == std::string::npos); // no em-dashes
         for (const FirstRaid::Hint& h : r.hints)
-            for (const bool pad : {false, true}) CHECK(keyText(h.text, pad, {}).find('{') == std::string::npos);
+            for (const bool pad : {false, true}) {
+                const std::string says = keyText(h.text, pad, {});
+                CHECK(says.find('{') == std::string::npos);
+                CHECK(std::count(says.begin(), says.end(), '[') == std::count(says.begin(), says.end(), ']'));
+                CHECK_MESSAGE(std::count(says.begin(), says.end(), ' ') < 16, says); // nobody reads more than that on the run
+            }
     }
     // The first three can cost nothing; the last is a raid like any other, 25 minutes with everything in it.
     CHECK((d.raids[0].safe && d.raids[1].safe && d.raids[2].safe));
@@ -214,6 +270,13 @@ TEST_CASE("first raids: the file has the four, each with all that the page and t
     CHECK(code.untilNext == file.untilNext);
     CHECK(code.atLeast == file.atLeast);
     CHECK(code.stays == file.stays);
+    CHECK(code.again == file.again);
+    CHECK(code.most == file.most);
+
+    std::string error; // and the Flats have all that it names
+    CHECK_MESSAGE(d.fits(*land(), shipped().items, &error), error);
+    CHECK_FALSE(d.fits(*greyLand(), shipped().items, &error));
+    CHECK_MESSAGE(error.find("The Long Flats") != std::string::npos, error);
 }
 
 TEST_CASE("first raids: a mistake in the file is said, and changes nothing") {
@@ -226,12 +289,14 @@ TEST_CASE("first raids: a mistake in the file is said, and changes nothing") {
     };
     for (const auto& [text, says] : {std::pair<std::string, std::string>{with("\"have radio_valve\"", "\"has radio_valve\""), "has radio_valve"},
                                      {with("\"kind\": \"Drover\"", "\"kind\": \"Rover\""), "Rover"},
-                                     {with("\"exits\": [\"Causeway gate\"]", "\"exits\": [\"Front door\"]"), "Front door"},
+                                     {with("\"leave\": [\"Bell buoy A\"", "\"exits\": [\"Bell buoy A\""), "exits"},
                                      {with("\"radio_valve\": 1, \"bolts\"", "\"radio_tube\": 1, \"bolts\""), "radio_tube"},
-                                     {with("\"site\": \"Marigold lightship\"", "\"site\": \"Marigold\""), "Marigold"},
                                      {with("{sprint}", "{fly}"), "sprint"},
+                                     {with("there 5 or gate 30", "there 5 or"), "number"},
+                                     {with("\"mark\": \"place\"", "\"mark\": \"plaice\""), "plaice"},
+                                     {with("\"until\": \"have radio_valve\"", "\"until\": \"there 5\""), "there"},
                                      {with("\"notice\": 1.5", "\"notise\": 1.5"), "notise"},
-                                     {with("\"slack\": 0.5", "\"slack\": 6"), "order"},
+                                     {with("\"slack\": 3", "\"slack\": 6"), "order"},
                                      {std::string("{"), "JSON"}}) {
         CAPTURE(says);
         FirstRaidData d = shipped().firsts;
@@ -245,12 +310,14 @@ TEST_CASE("first raids: a mistake in the file is said, and changes nothing") {
 TEST_CASE("first raids: a hint names the key of the device in use, and what the settings make of it") {
     ControlSettings c;
     c.crouchHold = true;
-    CHECK(keyText("{crouch} to crouch", false, c) == "Hold Ctrl to crouch");
-    CHECK(keyText("{crouch} to crouch", true, c) == "Hold B to crouch");
+    CHECK(keyText("{crouch} to crouch", false, c) == "Hold [Ctrl] to crouch");
+    CHECK(keyText("{crouch} to crouch", true, c) == "Hold [B] to crouch");
     c.crouchHold = false;
-    CHECK(keyText("{crouch} to crouch", false, c) == "Press Ctrl to crouch");
-    CHECK(keyText("Go. {crouch}, then {open}.", false, c) == "Go. Press Ctrl, then press E.");
-    CHECK(keyText("{aim} and shoot with {fire}", true, c) == "Hold LT and shoot with RT");
+    CHECK(keyText("{crouch} to crouch", false, c) == "Press [Ctrl] to crouch");
+    CHECK(keyText("Go. {crouch}, then {open}.", false, c) == "Go. Press [Ctrl], then press [E].");
+    CHECK(keyText("{aim} to aim, {fire} to shoot", true, c) == "Hold [LT] to aim, [RT] to shoot");
+    c.aimToggle = true;
+    CHECK(plainText(keyText("{aim} to aim", false, c)) == "Press Right mouse to aim");
 }
 
 TEST_CASE("first raids: a new game plays the four in turn, and then the usual raids") {
@@ -281,7 +348,7 @@ TEST_CASE("first raids: a new game plays the four in turn, and then the usual ra
     }
     CHECK_FALSE(a.game.first.due());
     CHECK(told.size() >= 6);
-    for (const auto& [id, times] : told) CHECK_MESSAGE(times == 1, id);
+    for (const auto& [id, times] : told) CHECK_MESSAGE(times <= shipped().firsts.times.most, id);
 
     CHECK(a.game.home.count("radio_valve") == 0); // the town has it
     CHECK(a.game.home.count("bodkin") == 1);      // and you the gun that you found, not the one that was lent
@@ -291,8 +358,8 @@ TEST_CASE("first raids: a new game plays the four in turn, and then the usual ra
     CHECK(a.game.rules().rules(Difficulty::Fair).name == shipped().rules.rules(Difficulty::Fair).name);
     Ground g(a.game);
     a.game.goOut(g.raid);
-    CHECK(g.raid.map().exits.size() == RaidGround().map().exits.size());
-    CHECK(g.raid.sim().robots().size() == RaidGround().field().posts.size());
+    CHECK(g.raid.map().exits.size() == land()->map().exits.size());
+    CHECK(g.raid.sim().robots().size() == land()->field().posts.size());
     g.fall();
     CHECK_FALSE(a.game.finish(g.raid).first.has_value());
 }
@@ -309,7 +376,7 @@ TEST_CASE("first raids: going down in one of the first three costs nothing of yo
         REQUIRE(a.game.save());
         const Json storage = a.game.home.storage.slots.empty() ? Json() : a.game.home.save()["storage"], pack = a.game.home.save()["pack"];
         const i64 money = a.game.town.money();
-        for (int again = 0; again < 2; ++again) {
+        for (int again = 0; again < (n == 1 ? 2 : 1); ++again) {
             Ground g(a.game);
             g.out();
             CHECK(g.raid.loot().pack.count("halyard") == 0);
@@ -357,7 +424,7 @@ TEST_CASE("first raids: the last is about what is yours, and only a boat ends it
     {
         Ground g(a.game);
         g.out();
-        g.stand({-20.0f, RaidGround::height(-20.0f, -24.0f), -24.0f});
+        g.stand(place("Causeway", -20.0f, 0.0f));
         g.fall();
         CHECK_FALSE(g.report().first->met);
         CHECK(a.game.home.count("halyard") == 0);
@@ -383,7 +450,7 @@ TEST_CASE("first raids: leaving without what the raid is about is no end to it")
     a.to(2);
     Ground g(a.game);
     g.out();
-    g.ride("Skip, lightship");
+    g.ride("Skip A");
     CHECK_FALSE(g.report().first->met);
     CHECK(a.game.first.number() == 2);
 }
@@ -401,7 +468,7 @@ TEST_CASE("first raids: stopped in the middle, each goes on where it was") {
             g.out();
             g.run(6.0f);
             if (n <= 2) {
-                if (n == 2) g.stand({28.0f, RaidGround::height(28.0f, -140.0f), -140.0f});
+                if (n == 2) g.stand(place("Pumphouse Nine", 0.0f, -30.0f));
                 g.openCase();
                 CHECK(g.line() == raidOf(n).goals.back().line);
             }
@@ -416,13 +483,13 @@ TEST_CASE("first raids: stopped in the middle, each goes on where it was") {
         Ground g(b.game);
         std::string error;
         REQUIRE_MESSAGE(b.game.resume(g.raid, &error), error);
-        CHECK(g.raid.map().exits.size() == (raidOf(n).exits.empty() ? RaidGround().map().exits.size() : raidOf(n).exits.size()));
+        CHECK(g.raid.map().exits.size() == (raidOf(n).exits.empty() ? land()->map().exits.size() : raidOf(n).exits.size()));
         if (const FirstRaid::Hint* h = b.game.first.hint()) g.shows = h->id; // the one that was on the screen
         g.run(1.0f);
         CHECK(g.line() == line);
         g.run(15.0f);
-        for (const std::string& id : before) CHECK_MESSAGE(!g.told.contains(id), id);
-        if (n <= 2) n == 1 ? g.gate() : g.ride("Skip, Pumphouse Nine");
+        for (const std::string& id : before) CHECK_MESSAGE(!g.told.contains(id), id); // not again so soon
+        if (n <= 2) n == 1 ? g.gate() : g.ride("Skip A");
         else play(g);
         CHECK(g.report().first->met);
         CHECK(b.game.first.number() == n + 1);
@@ -462,33 +529,64 @@ TEST_CASE("first raids: hints can be off, and one you don't need is not said") {
     FirstRaids f(shipped().firsts);
     f.begin();
     FirstRaids::Facts now;
-    std::set<std::string> said;
-    const auto walk = [&](int steps, bool sprint, bool seen = true) {
-        for (int i = 0; i < steps; ++i) {
+    std::map<std::string, int> said;
+    std::string was;
+    const auto step = [&](float seconds, const char* does = nullptr, float pace = 0.0f) {
+        for (float t = 0.0f; t < seconds; t += 0.1f) {
             now.seconds += 0.1;
-            now.feet.z -= 0.4f;
+            now.feet.z -= 0.1f * pace;
             now.does.clear();
-            if (sprint) now.does.insert("sprinted");
-            f.step(now, 0.1f, true, seen);
-            if (f.hint()) said.insert(f.hint()->id);
+            if (does) now.does.insert(does);
+            f.step(now, 0.1f);
+            const std::string id = f.hint() ? f.hint()->id : "";
+            if (!id.empty() && id != was) ++said[id];
+            was = id;
         }
     };
-    walk(20, true);
-    walk(400, false);
-    CHECK(said.contains("walk"));
-    CHECK_FALSE(said.contains("sprint"));
+    step(2.0f, "sprinted", 4.0f);
+    step(40.0f, nullptr, 4.0f);
+    CHECK(said["walk"] == 1);
+    CHECK(said["sprint"] == 0);
 
-    // One that stands behind other lines waits for its turn.
-    now.exits[ExitKind::Gate] = 5.0f;
+    // What you don't do is said again after a while, and not for ever. What only tells you something is said once.
+    now.sealed = 2.0f;
+    step(300.0f);
+    CHECK(said["case"] == shipped().firsts.times.most);
+    now.sealed = 1.0e9f;
     now.has["radio_valve"] = 1;
-    now.feet = {-38.0f, 5.0f, -14.0f};
-    for (int i = 0; i < 1000 && !(f.hint() && f.hint()->id == "home"); ++i) f.step(now, 0.1f);
-    REQUIRE(f.hint());
-    for (int i = 0; i < 600; ++i) f.step(now, 0.1f, true, false);
-    REQUIRE(f.hint());
-    CHECK(f.hint()->id == "home");
-    for (int i = 0; i < 200; ++i) f.step(now, 0.1f);
-    CHECK((!f.hint() || f.hint()->id != "home"));
+    step(300.0f);
+    CHECK(said["home"] == 1);
+
+    // Done in time it never comes back, not in the next try either; the others do.
+    f.begin();
+    said.clear(), was.clear();
+    now = {};
+    now.sealed = 2.0f;
+    step(3.0f);
+    step(1.0f, "opened");
+    CHECK(said["case"] == 1);
+    f.begin();
+    now.has["radio_valve"] = 1;
+    step(120.0f);
+    CHECK(said["case"] == 1);
+    CHECK(said["home"] == 1);
+}
+
+TEST_CASE("first raids: what can't wait takes the place of the hint that shows") {
+    FirstRaids f(shipped().firsts);
+    REQUIRE(f.load({{"next", "drover"}, {"known", Json::array()}, {"said", Json::object()}, {"did", Json::array()}, {"walked", 0.0f}, {"hint", ""}, {"hintTime", 0.0f}}));
+    FirstRaids::Facts now;
+    now.machine = 30.0f;
+    const auto until = [&](const char* id, float seconds) {
+        for (float t = 0.0f; t < seconds; t += 0.1f) {
+            f.step(now, 0.1f);
+            if (f.hint() && f.hint()->id == id) return t;
+        }
+        return seconds;
+    };
+    CHECK(until("crouch", 5.0f) < 4.0f);
+    now.notice = 0.5f;
+    CHECK(until("notice", 5.0f) < shipped().firsts.times.atLeast + 0.2f);
 }
 
 TEST_CASE("first raids: the first has one Drover far off, no gun, only the gate, and the valve in the lightship") {
@@ -498,29 +596,30 @@ TEST_CASE("first raids: the first has one Drover far off, no gun, only the gate,
     g.out();
     CHECK(g.raid.map().exits.size() == 1);
     REQUIRE(g.raid.sim().robots().size() == 1);
-    CHECK(g.raid.sim().robots().front()->kind() == RobotKind::Drover);
+    const Robot& r = *g.raid.sim().robots().front();
+    CHECK(r.kind() == RobotKind::Drover);
     CHECK(g.raid.sim().guns().bare());
     CHECK(g.raid.raid()->times().length < 0.5f * shipped().rules.times.length);
-    // From the start to the lightship and back it is never near, and never notices you, whatever its round.
     const std::optional<vec3> valve = a.game.first.mark(g.raid);
     REQUIRE(valve);
-    CHECK(RaidGround::siteAt(valve->z) == "Marigold lightship");
-    g.stand({valve->x, RaidGround::height(valve->x, valve->z), valve->z - 1.5f});
-    for (int i = 0; i < 90 && g.raid.running(); ++i) {
-        g.run(1.0f);
-        CHECK(glm::length(g.raid.sim().robots().front()->position() - g.feet()) > 30.0f);
-        CHECK(g.raid.sim().robots().front()->mood() != Mood::Hostile);
-    }
+    CHECK(land()->siteAt(*valve) == "Marigold lightship");
+    // To the lightship and back on foot it is never near, and never notices you. But it is there to be seen.
+    float nearest = 1.0e9f;
+    const float before = static_cast<float>(g.raid.raid()->seconds());
+    CHECK(g.go(*valve, 2.5f, false, 200.0f, [&] { nearest = std::min(nearest, glm::length(r.position() - g.feet())); }));
+    const float there = static_cast<float>(g.raid.raid()->seconds()) - before;
+    MESSAGE("to the valve in ", there, " s, the Drover ", nearest, " m away at least");
+    CHECK(there < 110.0f);
+    g.openCase();
+    CHECK(g.line() == raidOf(1).goals.back().line);
+    CHECK(g.go(g.raid.map().exits.front().at, 0.2f, false, 200.0f, [&] { nearest = std::min(nearest, glm::length(r.position() - g.feet())); }));
+    CHECK(nearest > 50.0f);
+    CHECK(r.mood() != Mood::Hostile);
     CHECK(g.raid.sim().health() > 99.0f);
-    // But it is there to be seen, from where you come down to the lightship.
-    float seen = 1.0e9f;
-    g.stand({15.0f, RaidGround::height(15.0f, -46.0f), -46.0f});
-    for (int i = 0; i < 60; ++i) {
-        g.run(1.0f);
-        seen = std::min(seen, FirstRaids::look(g.raid).seen);
-    }
-    CHECK(seen < 120.0f);
     CHECK(g.told.contains("drover"));
+    CHECK(g.told.contains("home"));
+    CHECK(g.told.contains("gate"));
+    CHECK(g.report().first->met);
 }
 
 TEST_CASE("first raids: every machine of the file gets to every stop of its round") {
@@ -535,10 +634,10 @@ TEST_CASE("first raids: every machine of the file gets to every stop of its roun
         REQUIRE(all.size() == g.raid.sim().robots().size());
         std::vector<std::vector<float>> nearest;
         for (const FirstRaid::Machine& m : all) nearest.emplace_back(m.round.size(), 1.0e9f);
-        for (int t = 0; t < 180; ++t) {
+        for (int t = 0; t < 260; ++t) {
             g.run(1.0f);
             for (size_t m = 0; m < all.size(); ++m)
-                for (size_t i = 0; i < all[m].round.size(); ++i) nearest[m][i] = std::min(nearest[m][i], glm::length(g.raid.sim().robots()[m]->position() - all[m].round[i].position()));
+                for (size_t i = 0; i < all[m].round.size(); ++i) nearest[m][i] = std::min(nearest[m][i], glm::length(g.raid.sim().robots()[m]->position() - *all[m].round[i].position(*land())));
         }
         for (size_t m = 0; m < all.size(); ++m)
             for (size_t i = 0; i < nearest[m].size(); ++i) {
@@ -548,7 +647,7 @@ TEST_CASE("first raids: every machine of the file gets to every stop of its roun
     }
 }
 
-TEST_CASE("first raids: the Drover of the second walks to Pumphouse Nine and back, and can be followed") {
+TEST_CASE("first raids: the Drover of the second leads you to Pumphouse Nine, and you can stay behind it") {
     Folder d("two");
     Start a(d);
     a.to(2);
@@ -556,73 +655,85 @@ TEST_CASE("first raids: the Drover of the second walks to Pumphouse Nine and bac
     g.out();
     REQUIRE(g.raid.sim().robots().size() == 1);
     const Robot& r = *g.raid.sim().robots().front();
-    std::set<std::string> been;
-    float deepest = 1.0e9f;
-    for (int i = 0; i < 240; ++i) {
-        g.run(1.0f);
-        been.insert(RaidGround::siteAt(r.position().z));
-        deepest = std::min(deepest, r.position().y - g.raid.water());
-        if (been.contains("Pumphouse Nine") && been.contains("Marigold lightship") && i > 200) break;
+    MESSAGE("it stands ", across(r.position(), g.feet()), " m from where you start");
+    CHECK(across(r.position(), g.feet()) > 50.0f); // not in its sight at once
+    float worst = 0.0f, last = 0.0f;
+    // As a player would: after it, 28 m behind, and low when near.
+    for (int i = 0; i < 260 && land()->siteAt(g.feet()) != "Pumphouse Nine"; ++i) {
+        const float far = across(r.position(), g.feet());
+        if (far > 28.0f) g.go(r.position(), 27.0f, false, 1.0f);
+        else g.run(1.0f);
+        worst = std::max(worst, r.notice());
+        last = static_cast<float>(i);
     }
-    CHECK(been.contains("Marigold lightship"));
-    CHECK(been.contains("Pumphouse Nine"));
-    CHECK(r.mood() != Mood::Hostile); // you stand on the Causeway, and it does not mind
-    CHECK(deepest > -1.0f);
-    CHECK_FALSE(r.dead());
+    MESSAGE("there after ", last, " s; it noticed you by ", worst);
+    CHECK(land()->siteAt(g.feet()) == "Pumphouse Nine");
+    CHECK(land()->siteAt(r.position()) == "Pumphouse Nine");
+    CHECK(last < 200.0f);
+    CHECK(r.mood() != Mood::Hostile);
+    CHECK(g.line() == raidOf(2).goals[1].line);
+    // Into the hall, and with the gun to the skip.
+    const std::optional<vec3> gun = a.game.first.mark(g.raid);
+    REQUIRE(gun);
+    CHECK(g.go(*gun, 2.5f, false, 90.0f));
+    g.openCase();
+    CHECK(g.line() == raidOf(2).goals[2].line);
+    const std::optional<vec3> skip = a.game.first.mark(g.raid);
+    REQUIRE(skip);
+    CHECK(across(*skip, g.raid.map().exits[g.exit("Skip A")].at) < 1.0f);
+    CHECK(g.go(*skip, 2.0f, false, 120.0f));
 }
 
-TEST_CASE("first raids: the Drover of the third stays at the gate, and shows its back") {
+TEST_CASE("first raids: the Drover of the third stays before the gate, and shows its back") {
     Folder d("three");
     Start a(d);
     a.to(3);
     Ground g(a.game, false);
     g.out();
-    CHECK(RaidGround::siteAt(g.feet().z) == "Marigold lightship");
     REQUIRE(g.raid.sim().robots().size() == 1);
     const Robot& r = *g.raid.sim().robots().front();
     const vec3 gate = g.raid.map().exits.front().at;
+    CHECK(across(g.feet(), gate) > 90.0f);
     float shut = 0.0f, open = 0.0f, farthest = 0.0f;
     for (int i = 0; i < 120 * 4; ++i) {
         g.run(0.25f);
         farthest = std::max(farthest, glm::length(r.position() - gate));
         r.louvre() > 0.9f ? open += 0.25f : shut += 0.25f;
     }
-    CHECK(farthest < 45.0f);
+    CHECK(farthest < 70.0f);
     CHECK(open > 8.0f); // its weak point is bare at each stop
     CHECK(shut > 8.0f);
     CHECK(r.mood() != Mood::Hostile);
 }
 
-TEST_CASE("first raids: in the third you can climb the ledge, and get past the Drover to the gate with your head down") {
+TEST_CASE("first raids: in the third the ditch leads past the Drover to the gate") {
     Folder d("past");
     Start a(d);
     a.to(3);
     Ground g(a.game, false);
     g.out();
     const Robot& r = *g.raid.sim().robots().front();
-    const auto go = [&](const vec3& to, bool climb, bool low, float seconds) { // straight there
-        for (float t = 0.0f; t < seconds && g.raid.running(); t += kDt) {
-            const vec3 way = to - g.feet();
-            if (glm::length(vec2(way.x, way.z)) < 0.4f) return;
-            PlayerInput in;
-            in.yaw = std::atan2(-way.x, -way.z);
-            in.move = {0.0f, 1.0f};
-            in.jumpHeld = climb;
-            in.jumpPressed = climb && std::fmod(t, 0.5f) < kDt;
-            in.crouchPressed = low && !g.raid.sim().motor().crouched() && std::fmod(t, 0.5f) < kDt;
-            g.step(false, in);
-        }
-    };
-    g.stand({-42.5f, RaidGround::height(-42.5f, -41.5f), -41.5f});
-    const float ground = g.feet().y;
-    go({-42.5f, 0.0f, -41.0f}, false, true, 0.05f); // down behind the blocks
-    // When it has turned its back and walks away from the gate.
-    for (float t = 0.0f; t < 90.0f && !(r.position().x > -29.0f && r.position().x < -26.0f && std::sin(r.yaw()) < -0.7f); t += kDt) g.step();
-    CHECK(r.mood() != Mood::Hostile);
-    go({-42.5f, 0.0f, -36.0f}, true, false, 8.0f);
-    CHECK(g.feet().y > ground + 0.9f);
-    go({-43.0f, 0.0f, -14.0f}, false, true, 30.0f);
+    float worst = 0.0f;
+    const auto watch = [&] { worst = std::max(worst, r.notice()); };
+    const std::optional<vec3> ditch = a.game.first.mark(g.raid);
+    REQUIRE(ditch);
+    CHECK(g.go(*ditch, 2.0f, false, 90.0f, watch));
+    CHECK(g.line() == raidOf(3).goals.back().line);
+    const float bank = g.raid.map().exits.front().at.y;
+    for (const vec2 leg : {vec2(49.0f, -9.2f), vec2(38.0f, -9.0f), vec2(14.0f, -8.0f), vec2(9.0f, -8.4f)}) {
+        CAPTURE(leg.x);
+        CHECK(g.go(place("Causeway", leg.x, leg.y), 0.6f, true, 40.0f, watch, true));
+    }
+    MESSAGE("in the ditch, ", bank - g.feet().y, " m below the road, noticed by ", worst);
+    CHECK(g.feet().y < bank - 1.2f);
+    // Out when it walks away from the wall.
+    for (float t = 0.0f; t < 90.0f && !(r.position().z > place("Causeway", 0.0f, 14.0f).z && std::cos(r.yaw()) < -0.7f); t += kDt) g.step(), watch();
+    CHECK(g.go(place("Causeway", 9.0f, -12.0f), 0.7f, false, 10.0f, watch, true)); // up
+    CHECK(g.feet().y > bank - 0.3f);
+    CHECK(g.go(g.raid.map().exits.front().at, 0.2f, false, 30.0f, watch));
     REQUIRE(g.raid.raid()->ended());
+    MESSAGE("out at the gate, noticed by ", worst);
     CHECK(g.raid.raid()->result().how == RaidEnd::Left);
+    CHECK(r.mood() != Mood::Hostile);
     CHECK(g.raid.sim().health() > 99.0f);
 }

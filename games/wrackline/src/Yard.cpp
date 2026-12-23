@@ -52,6 +52,12 @@ MeshData Art::gridBox(const vec3& size) {
 }
 
 void Art::loadModels(Renderer& r, bool pass02) {
+    warnRing = r.loadTexture("fx/fx_warn_ring.png");
+    warnClose = r.loadTexture("fx/fx_warn_close.png");
+    beam = r.loadTexture("fx/fx_beam.png");
+    beamGround = r.loadTexture("fx/fx_beam_ground.png");
+    beamMouth = r.loadTexture("fx/fx_beam_mouth.png");
+    beamMouthGlow = r.loadTexture("fx/fx_beam_mouth_glow.png");
     const std::string at = pass02 ? "models/" : "models/stage-03/";
     drover = r.loadModel(at + "drover.glb");
     lark = r.loadModel(at + "lark.glb");
@@ -61,7 +67,13 @@ void Art::loadModels(Renderer& r, bool pass02) {
     locker = r.loadModel(at + "locker.glb");
     gantry = r.loadModel(at + "gantry.glb");
     player = r.loadModel(at + "wracker.glb");
-    // The first three have to be there. Any other gun gets its own model as soon as there is a file of its name.
+    pack = r.loadModel(at + "pack.glb");
+    smallPack = r.loadModel(at + "small_pack.glb");
+    bigPack = r.loadModel(at + "big_pack.glb");
+    vest50 = r.loadModel(at + "vest_50.glb");
+    vest75 = r.loadModel(at + "vest_75.glb");
+    quietBoots = r.loadModel(at + "quiet_boots.glb");
+    // The first three guns have to be there. Any other gets its own model as soon as there is a file of its name.
     for (int g = 0; g < kWeaponCount; ++g)
         if (const std::string file = at + weaponItem(g) + ".glb"; g < kYardGuns || std::filesystem::exists(assets::path(file))) guns[static_cast<size_t>(g)] = r.loadModel(file);
     gunArt = loadGunArt(r, guns);

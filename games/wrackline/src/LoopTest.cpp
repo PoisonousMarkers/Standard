@@ -53,8 +53,9 @@ const Loot::Case& LoopTest::lightshipCase() const {
 // The last steps to the gate, on foot.
 void LoopTest::walkOut() {
     RaidGame& g = raid()->game();
-    g.sim().motor().teleport(g.map().exits.front().at + vec3(4.0f, 0.05f, 0.0f));
-    g.sim().setLook(0.5f * math::kPi, 0.0f);
+    const ExitPlace& gate = g.map().exits.front();
+    g.sim().motor().teleport(gate.at - yawForward(gate.yaw) * 4.0f + vec3(0.0f, 0.05f, 0.0f)); // on the land's side of it
+    g.sim().setLook(gate.yaw, 0.0f);
     press(SDL_SCANCODE_W, true);
 }
 

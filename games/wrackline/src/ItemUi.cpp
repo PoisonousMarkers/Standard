@@ -222,6 +222,7 @@ void ItemPlate::build(UiNode& parent, float pictureSize, float nameSize, float l
     tray.setPadding(4.0f);
     wellLook(tray);
     m_picture = &picture(tray, nullptr, vec2(pictureSize));
+    m_size = pictureSize;
     if (tall) {
         tray.setWidth(percent(100)).setAlign(UiAlign::Center);
         frame(tray);
@@ -232,10 +233,16 @@ void ItemPlate::build(UiNode& parent, float pictureSize, float nameSize, float l
     line = &label(words, "", lineSize, kInkSoft);
     more = &label(words, "", lineSize, kInk);
 }
-void ItemPlate::setPicture(float size) { m_picture->setSize(px(size), px(size)); }
+void ItemPlate::setPicture(float size) {
+    m_size = size;
+    const TextureRef& of = m_picture->image; // guns lie down: wider than high
+    const float aspect = of && of->height() > 0 ? static_cast<float>(of->width()) / static_cast<float>(of->height()) : 1.0f;
+    m_picture->setSize(px(size * math::clamp(aspect, 1.0f, 1.5f)), px(size));
+}
 void ItemPlate::show(const ItemDef* item, const std::string& nameText, const std::string& lineText, const std::string& moreText) {
     m_picture->image = item ? pictureOf(item->id) : nullptr;
     m_picture->core = isCore(item);
+    setPicture(m_size);
     m_picture->parent()->setVisible(item != nullptr);
     setText(*name, nameText);
     setText(*line, lineText);

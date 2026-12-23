@@ -17,13 +17,6 @@ const std::pair<const char*, std::vector<std::string>> kKept[] = {
     {"Camera", {"Field Of View"}},
 };
 
-std::string settingsPath(Application& app) {
-    char* pref = SDL_GetPrefPath(app.config().orgName.c_str(), app.config().appName.c_str());
-    std::string path = pref ? std::string(pref) + "settings.json" : std::string();
-    SDL_free(pref);
-    return path;
-}
-
 std::string readFile(const std::string& path) { // through SDL, whose paths are UTF-8 on every system
     size_t size = 0;
     char* data = path.empty() ? nullptr : static_cast<char*>(SDL_LoadFile(path.c_str(), &size));
@@ -33,6 +26,13 @@ std::string readFile(const std::string& path) { // through SDL, whose paths are 
 }
 
 } // namespace
+
+std::string settingsPath(Application& app) {
+    char* pref = SDL_GetPrefPath(app.config().orgName.c_str(), app.config().appName.c_str());
+    std::string path = pref ? std::string(pref) + "settings.json" : std::string();
+    SDL_free(pref);
+    return path;
+}
 
 const std::vector<std::string>& settingNames() {
     static const std::vector<std::string> all = [] {

@@ -115,14 +115,23 @@ ReloadPose reloadPose(const ReloadView& v, int weapon) {
     if (!v.resumed) {
         // It leans against the pull, and jumps when it lets go.
         const float pull = smooth(span(t, b.grip, b.pull)) * (1.0f - smooth(span(t, b.pull, kMagazineOut)));
-        p.shift.y -= 0.014f * w * pull;
-        p.turn.x -= 0.035f * w * pull;
-        p.turn.x += 0.020f * w * knock(since(kMagazineOut));
+        p.shift.y -= 0.024f * w * pull;
+        p.turn.x -= 0.100f * w * pull;
+        p.turn.z += 0.120f * w * pull;
+        p.turn.x += 0.060f * w * knock(since(kMagazineOut));
+        p.turn.z -= 0.050f * w * knock(since(kMagazineOut));
         p.shift.z += 0.016f * w * knock(since(b.back));
     }
-    p.shift.y += 0.020f * w * knock(since(b.in));
-    p.turn.x += 0.040f * w * knock(since(b.in));
-    p.turn.z -= 0.050f * w * knock(since(b.in));
+    // While the hand is at the pouch the gun sinks a little and rolls open for the next one, then comes up to meet it.
+    const float waits = smooth(span(t, kMagazineOut, b.stow)) * (1.0f - smooth(span(t, b.draw + 0.03f, b.up)));
+    p.shift.y -= 0.018f * w * waits;
+    p.turn.x += 0.070f * w * waits;
+    p.turn.z += 0.110f * w * waits;
+    const float meets = smooth(span(t, b.up - 0.03f, b.in)) * (1.0f - smooth(span(t, b.in, b.in + 0.05f)));
+    p.turn.x -= 0.050f * w * meets;
+    p.shift.y += 0.026f * w * knock(since(b.in));
+    p.turn.x += 0.070f * w * knock(since(b.in));
+    p.turn.z -= 0.090f * w * knock(since(b.in));
     p.shift.z -= 0.012f * w * knock(since(b.home));
     p.turn.x -= 0.030f * w * knock(since(b.home));
 

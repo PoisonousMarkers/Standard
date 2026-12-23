@@ -149,6 +149,9 @@ Surface readSurface(PSInput input) {
         float m = valueNoise(q) * 0.6 + valueNoise(q * 3.1 + 11.3) * 0.4;
         s.albedo *= lerp(1.0, 0.7 + 0.6 * m, TerrainOptions.z);
     }
+#ifdef WEATHER
+    applyWeather(s.albedo, s.roughness, s.normal, s.occlusion, s.metallic, input.worldPos, geomN, 1.0);
+#endif
 
     float3 dndu = ddx(s.normal), dndv = ddy(s.normal);
     float variance = 0.25 * (dot(dndu, dndu) + dot(dndv, dndv));

@@ -25,6 +25,7 @@ constexpr Word kWords[] = {
     {"sees", After::Number},    // and nothing is in between
     {"heavy", After::Number},   // a Locker, a Bulwark or the Gantry, in sight
     {"noticed", After::Number}, // per cent of the one that has noticed you most
+    {"hunted", After::Nothing}, // one is after you
     {"case", After::Number},    // a sealed one is this near
     {"wreck", After::Number},   // one to search
     {"gate", After::Number},    // a way out that can be used now
@@ -34,6 +35,7 @@ constexpr Word kWords[] = {
     {"rounds", After::Number},  // in the gun, or fewer
     {"have", After::Name},      // an item, on you
     {"at", After::Name},        // you have been at this site
+    {"there", After::Number},   // you have been this near to the place of the goal
     {"gun", After::Nothing},    // in its place
     {"packed", After::Nothing}, // the only one is in the bag
     {"coming", After::Nothing}, // a skip or a boat
@@ -48,10 +50,19 @@ const Word* wordOf(const std::string& word) {
     return nullptr;
 }
 
-const RaidSite* siteOf(const std::string& name) {
-    for (const RaidSite& s : RaidGround::sites())
-        if (name == s.name) return &s;
-    return nullptr;
+// What stands at one of loot.json's sites on this land.
+std::optional<Loot::Site::Place> placeOf(const RaidLand& land, const LootData& loot, const std::string& site, int place) {
+    const auto i = static_cast<size_t>(place);
+    for (const Loot::Site& s : land.lootSites()) {
+        if (s.id != site) continue;
+        if (!s.places.empty()) return place >= 0 && i < s.places.size() ? std::optional(s.places[i]) : std::nullopt;
+        const auto at = loot.sites.find(site);
+        if (at == loot.sites.end() || place < 0 || i >= at->second.places.size()) return std::nullopt;
+        Loot::Site::Place p{at->second.places[i], "loot_case", "", 1};
+        p.spot.position += s.origin;
+        return p;
+    }
+    return std::nullopt;
 }
 
 // --- Reading. Every mistake is thrown with where it is ---
@@ -88,7 +99,6 @@ std::vector<std::string> names(const Json& j, const char* key, const std::string
 SitePlace place(const Json& j, const std::string& in) {
     SitePlace p;
     take(j, "site", p.site, in, true);
-    if (!p.known()) wrong(in + ": there is no site \"" + p.site + "\"");
     const Json& at = list(j, "at", in);
     if (!at.empty()) {
         if (at.size() != 2 || !at[0].is_number() || !at[1].is_number()) wrong(in + ": \"at\" has to be two numbers");
@@ -109,15 +119,15 @@ std::vector<KitItem> things(const Json& j, const char* key, const LootData& loot
     }
     return out;
 }
-Conditions conditions(const Json& j, const char* key, const std::string& in) { // "sees 40, have decoy_bell"
+Conditions conditions(const Json& j, const char* key, const std::string& in) { // "sees 40, have decoy_bell or at Causeway"
     std::string text;
     take(j, key, text, in);
     Conditions out;
-    for (size_t at = 0; at < text.size();) {
-        const size_t end = std::min(text.find(',', at), text.size());
-        std::string one = text.substr(at, end - at);
-        at = end + 1;
+    if (text.empty()) return out;
+    out.emplace_back();
+    const auto add = [&](std::string one) {
         one.erase(0, one.find_first_not_of(' '));
+        one.erase(one.find_last_not_of(' ') + 1);
         Condition c;
         c.word = one.substr(0, one.find(' '));
         c.what = c.word.size() < one.size() ? one.substr(c.word.size() + 1) : std::string();
@@ -130,8 +140,14 @@ Conditions conditions(const Json& j, const char* key, const std::string& in) { /
         } else if (c.what.empty() != (w->takes == After::Nothing)) {
             wrong(in + ": \"" + one + "\"" + (c.what.empty() ? " needs a name" : " takes nothing after it"));
         }
-        if (c.word == "at" && !siteOf(c.what)) wrong(in + ": there is no site \"" + c.what + "\"");
-        out.push_back(std::move(c));
+        out.back().push_back(std::move(c));
+    };
+    constexpr const char* kOr = " or ";
+    for (size_t at = 0; at <= text.size();) {
+        const size_t comma = std::min(text.find(',', at), text.size()), other = std::min(text.find(kOr, at), text.size()), end = std::min(comma, other);
+        add(text.substr(at, end - at));
+        if (other < comma) out.emplace_back();
+        at = other < comma ? end + 4 : end + 1;
     }
     return out;
 }
@@ -167,29 +183,25 @@ FirstRaid raidFrom(const Json& j, const LootData& loot, const FirstRaidData::Hin
     take(j, "radio", r.radio, in);
     if (j.contains("start")) r.start = place(j["start"], in + " start");
     r.exits = names(j, "exits", in);
-    const std::vector<ExitPlace> all = RaidGround().map().exits;
     const auto isExit = [&](const std::string& name) {
-        if (std::none_of(all.begin(), all.end(), [&](const ExitPlace& e) { return e.name == name; })) wrong(in + ": there is no way out \"" + name + "\"");
         if (!r.exits.empty() && std::find(r.exits.begin(), r.exits.end(), name) == r.exits.end()) wrong(in + ": \"" + name + "\" is not among its ways out");
     };
-    for (const std::string& e : r.exits) isExit(e);
     r.kit = things(j, "kit", loot, in);
     if (r.safe == r.kit.empty()) wrong(in + (r.safe ? ": a safe raid needs a kit" : ": only a safe raid has a kit"));
 
     r.allMachines = !j.contains("machines");
-    const std::vector<Post> posts = RaidGround().field().posts;
     for (const Json& m : list(j, "machines", in)) {
         FirstRaid::Machine one;
         if (m.is_string()) {
             one.id = m.get<std::string>();
-            if (std::none_of(posts.begin(), posts.end(), [&](const Post& p) { return p.id == one.id; })) wrong(in + ": there is no machine \"" + one.id + "\"");
         } else {
-            only(m, in + " machine", {"id", "kind", "round"});
+            only(m, in + " machine", {"id", "kind", "from", "round"});
             take(m, "id", one.id, in + " machine", true);
             std::string kind;
             take(m, "kind", kind, one.id, true);
             one.own = true;
             one.kind = kindOf(kind, one.id);
+            if (m.contains("from")) one.from = place(m["from"], one.id + " from");
             for (const Json& p : list(m, "round", one.id)) one.round.push_back(place(p, one.id + " round"));
             if (one.round.empty()) wrong(one.id + " has no round");
         }
@@ -205,8 +217,6 @@ FirstRaid raidFrom(const Json& j, const LootData& loot, const FirstRaidData::Hin
         only(c, in + " case", {"site", "place", "holds"});
         take(c, "site", one.site, in + " case", true);
         take(c, "place", one.place, in + " case", true);
-        const auto s = loot.sites.find(one.site);
-        if (s == loot.sites.end() || one.place < 0 || one.place >= static_cast<int>(s->second.places.size())) wrong(in + ": loot.json has no place " + std::to_string(one.place) + " at \"" + one.site + "\"");
         one.holds = things(c, "holds", loot, in + " case");
         r.cases.push_back(std::move(one));
     }
@@ -223,7 +233,7 @@ FirstRaid raidFrom(const Json& j, const LootData& loot, const FirstRaidData::Hin
     const Json& goals = list(j, "goals", in);
     for (size_t i = 0; i < goals.size(); ++i) {
         const std::string at = in + " goal " + std::to_string(i + 1);
-        only(goals[i], at, {"line", "until", "mark", "leave"});
+        only(goals[i], at, {"line", "until", "mark", "to", "leave"});
         FirstRaid::Goal g;
         take(goals[i], "line", g.line, at, true);
         g.until = conditions(goals[i], "until", at);
@@ -232,9 +242,15 @@ FirstRaid raidFrom(const Json& j, const LootData& loot, const FirstRaidData::Hin
         std::string mark;
         take(goals[i], "mark", mark, at);
         using Mark = FirstRaid::Goal::Mark;
-        const auto found = std::map<std::string, Mark>{{"", Mark::None}, {"case", Mark::Case}, {"exit", Mark::Exit}, {"machine", Mark::Machine}}.find(mark);
-        if (mark.size() && found->second == Mark::None) wrong(at + ": nothing can be marked with \"" + mark + "\"");
+        const std::map<std::string, Mark> marks{{"", Mark::None}, {"case", Mark::Case}, {"exit", Mark::Exit}, {"machine", Mark::Machine}, {"place", Mark::Place}};
+        const auto found = marks.find(mark);
+        if (found == marks.end()) wrong(at + ": nothing can be marked with \"" + mark + "\"");
         g.mark = found->second;
+        if (goals[i].contains("to")) g.to = place(goals[i]["to"], at + " to");
+        if (g.mark == Mark::Place && !g.to) wrong(at + " marks a place, and there is no \"to\"");
+        for (const All& all : g.until)
+            for (const Condition& c : all)
+                if (c.word == "there" && !g.to) wrong(at + ": \"there\" needs a \"to\"");
         if (g.mark == Mark::Case && r.cases.empty()) wrong(at + " marks a case, and there is none");
         if (g.until.empty() != (i + 1 == goals.size())) wrong(at + (g.until.empty() ? " needs an \"until\"" : ": the last one is to leave, so it has no \"until\""));
         r.goals.push_back(std::move(g));
@@ -252,11 +268,12 @@ FirstRaid raidFrom(const Json& j, const LootData& loot, const FirstRaidData::Hin
         one.stays = times.stays;
         take(h, "id", one.id, in + " hint", true);
         const std::string at = in + " hint \"" + one.id + "\"";
-        only(h, at, {"id", "text", "when", "gone", "stays"});
+        only(h, at, {"id", "text", "when", "gone", "stays", "now"});
         take(h, "text", one.text, at, true);
         one.when = conditions(h, "when", at);
         one.gone = conditions(h, "gone", at);
         take(h, "stays", one.stays, at);
+        take(h, "now", one.now, at);
         if (one.when.empty()) wrong(at + " needs a \"when\"");
         if (keyText(one.text, false, {}).find('{') != std::string::npos) wrong(at + " asks for a key there isn't");
         r.hints.push_back(std::move(one));
@@ -268,12 +285,11 @@ FirstRaid raidFrom(const Json& j, const LootData& loot, const FirstRaidData::Hin
 
 // --- Places -----------------------------------------------------------------------------------
 
-bool SitePlace::known() const { return siteOf(site) != nullptr; }
-
-vec3 SitePlace::position() const {
-    const RaidSite* s = siteOf(site);
-    const float x = at.x, z = (s ? s->middle() : 0.0f) + at.y;
-    return {x, RaidGround::height(x, z) + up, z};
+std::optional<vec3> SitePlace::position(const RaidLand& land) const {
+    const std::optional<vec3> middle = land.middle(site);
+    if (!middle) return std::nullopt;
+    const float x = middle->x + at.x, z = middle->z + at.y;
+    return vec3(x, land.height(x, z) + up, z);
 }
 
 // --- The file ---------------------------------------------------------------------------------
@@ -286,10 +302,12 @@ bool FirstRaidData::parse(const std::string& text, const LootData& loot, std::st
         HintTimes t;
         if (j.contains("hint times")) {
             const Json& in = j["hint times"];
-            only(in, "hint times", {"until next", "at least", "stays"});
+            only(in, "hint times", {"until next", "at least", "stays", "again", "most"});
             take(in, "until next", t.untilNext, "hint times");
             take(in, "at least", t.atLeast, "hint times");
             take(in, "stays", t.stays, "hint times");
+            take(in, "again", t.again, "hint times");
+            take(in, "most", t.most, "hint times");
         }
         std::vector<FirstRaid> next;
         std::set<std::string> ids;
@@ -308,26 +326,67 @@ bool FirstRaidData::parse(const std::string& text, const LootData& loot, std::st
     }
 }
 
+bool FirstRaidData::fits(const RaidLand& land, const LootData& loot, std::string* error) const {
+    const std::vector<ExitPlace> exits = land.map().exits;
+    const std::vector<Post> posts = land.field().posts;
+    const std::vector<RaidLand::Low> sites = land.sites();
+    std::string bad;
+    for (const FirstRaid& r : raids) {
+        const auto no = [&](const std::string& what) {
+            if (bad.empty()) bad = "\"" + r.id + "\": " + land.about() + " has no " + what;
+        };
+        const auto at = [&](const std::optional<SitePlace>& p) {
+            if (p && !p->position(land)) no("site \"" + p->site + "\"");
+        };
+        const auto name = [&](const Conditions& any) {
+            for (const All& all : any)
+                for (const Condition& c : all)
+                    if (c.word == "at" && std::none_of(sites.begin(), sites.end(), [&](const RaidLand::Low& s) { return s.name == c.what; })) no("site \"" + c.what + "\"");
+        };
+        const auto way = [&](const std::string& e) {
+            if (std::none_of(exits.begin(), exits.end(), [&](const ExitPlace& p) { return p.name == e; })) no("way out \"" + e + "\"");
+        };
+        at(r.start);
+        for (const std::string& e : r.exits) way(e);
+        for (const FirstRaid::Machine& m : r.machines) {
+            if (!m.own && std::none_of(posts.begin(), posts.end(), [&](const Post& p) { return p.id == m.id; })) no("machine \"" + m.id + "\"");
+            at(m.from);
+            for (const SitePlace& p : m.round) at(p);
+        }
+        for (const FirstRaid::Case& c : r.cases)
+            if (!placeOf(land, loot, c.site, c.place)) no("place " + std::to_string(c.place) + " at \"" + c.site + "\"");
+        for (const FirstRaid::Thing& t : r.things) at(t.at);
+        for (const FirstRaid::Goal& g : r.goals) {
+            at(g.to);
+            name(g.until);
+            for (const std::string& e : g.leave) way(e);
+        }
+        for (const FirstRaid::Hint& h : r.hints) name(h.when), name(h.gone);
+    }
+    if (error) *error = bad;
+    return bad.empty();
+}
+
 // --- Keys -------------------------------------------------------------------------------------
 
 std::string keyText(const std::string& text, bool pad, const ControlSettings& c) {
     // As in the controls of the pause page (RaidHud.cpp).
+    const std::string crouch = c.crouchHold ? "Hold " : "Press ", aim = c.aimToggle ? "Press " : "Hold ";
     const std::pair<const char*, std::string> keys[] = {
-        {"walk", pad ? "Walk with the left stick" : "Walk with W A S D"},
-        {"look", pad ? "the right stick" : "the mouse"},
-        {"sprint", pad ? "Click the left stick" : c.sprintToggle ? "Press Left Shift" : "Hold Left Shift"},
-        {"crouch", std::string(c.crouchHold ? "Hold " : "Press ") + (pad ? "B" : "Ctrl")},
-        {"climb", pad ? "Hold A" : "Hold Space"},
-        {"open", pad ? "Press X" : "Press E"},
-        {"use", pad ? "Hold X" : "Press E"},
-        {"pack", pad ? "Press View" : "Press Tab"},
-        {"place", pad ? "RB" : "E"},
-        {"ways", pad ? "Hold LB" : "Hold V"},
-        {"aim", std::string(c.aimToggle ? "Press " : "Hold ") + (pad ? "LT" : "the right mouse button")},
-        {"fire", pad ? "RT" : "the left"},
-        {"reload", pad ? "Press X" : "Press R"},
-        {"bandage", pad ? "Press D-pad down" : "Press H"},
-        {"bell", pad ? "Hold D-pad right and let go" : "Hold 4 and let go"},
+        {"walk", pad ? "[Left stick]" : "[W] [A] [S] [D]"},
+        {"look", pad ? "[Right stick]" : "[Mouse]"},
+        {"sprint", pad ? "Click [Left stick]" : c.sprintToggle ? "Press [Shift]" : "Hold [Shift]"},
+        {"crouch", crouch + (pad ? "[B]" : "[Ctrl]")},
+        {"climb", pad ? "Hold [A]" : "Hold [Space]"},
+        {"open", pad ? "Press [X]" : "Press [E]"},
+        {"pack", pad ? "Press [View]" : "Press [Tab]"},
+        {"place", pad ? "[RB]" : "[E]"},
+        {"ways", pad ? "Hold [LB]" : "Hold [V]"},
+        {"aim", aim + (pad ? "[LT]" : "[Right mouse]")},
+        {"fire", pad ? "[RT]" : "[Left mouse]"},
+        {"reload", pad ? "Press [X]" : "Press [R]"},
+        {"bandage", pad ? "Press [D-pad down]" : "Press [H]"},
+        {"bell", pad ? "Hold [D-pad right]" : "Hold [4]"},
     };
     std::string out = text;
     for (const auto& [name, says] : keys) {
@@ -335,11 +394,16 @@ std::string keyText(const std::string& text, bool pad, const ControlSettings& c)
         for (size_t at; (at = out.find(token)) != std::string::npos;) {
             std::string put = says;
             const bool begins = at == 0 || (at >= 2 && out[at - 2] == '.');
-            if (!begins && put.find(' ') != std::string::npos) put[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(put[0])));
+            if (!begins && put[0] != '[') put[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(put[0])));
             out.replace(at, token.size(), put);
         }
     }
     return out;
+}
+
+std::string plainText(std::string keys) {
+    std::erase_if(keys, [](char c) { return c == '[' || c == ']'; });
+    return keys;
 }
 
 // --- Which one --------------------------------------------------------------------------------
@@ -348,7 +412,7 @@ const FirstRaid* FirstRaids::due() const { return m_next < static_cast<int>(m_da
 
 void FirstRaids::startOver() {
     m_next = 0;
-    m_told.clear();
+    m_known.clear();
     begin();
 }
 
@@ -363,6 +427,7 @@ void FirstRaids::begin() {
     m_quiet = m_data.times.untilNext;
     m_goal = 0;
     m_hint.clear();
+    m_said.clear();
     m_feetWas.reset();
     m_ammoWas = m_gadgetsWas = -1;
 }
@@ -395,48 +460,54 @@ Pack FirstRaids::kit(const LootData& loot) const {
 
 void FirstRaids::set(RaidGame& game, const LootData& loot) const {
     RaidPlan p;
+    const RaidLand& land = game.ground();
     if (const FirstRaid* f = due()) {
+        // What this land has not is left out: FirstRaidData::fits() says so, and a test asks it of the shipped files.
         p.exits = f->exits;
-        if (f->start) p.start = Spot{f->start->position(), math::radians(f->start->yaw)};
+        if (f->start)
+            if (const auto at = f->start->position(land)) p.start = Spot{*at, math::radians(f->start->yaw)};
         if (!f->allMachines) {
-            const std::vector<Post> usual = game.ground().field().posts;
+            const std::vector<Post> usual = land.field().posts;
             p.posts.emplace();
             for (const FirstRaid::Machine& m : f->machines) {
                 if (!m.own) {
-                    p.posts->push_back(*std::find_if(usual.begin(), usual.end(), [&](const Post& u) { return u.id == m.id; }));
+                    if (const auto u = std::find_if(usual.begin(), usual.end(), [&](const Post& u) { return u.id == m.id; }); u != usual.end()) p.posts->push_back(*u);
                     continue;
                 }
                 Post post;
                 post.id = m.id;
                 post.kind = m.kind;
-                // It fights at the sites of its round, from wall to wall.
-                float from = -1.0e9f, to = 1.0e9f;
-                for (const SitePlace& at : m.round) {
-                    post.route.push_back(at.position());
-                    from = std::max(from, siteOf(at.site)->from), to = std::min(to, siteOf(at.site)->to);
-                }
-                post.home = {{-RaidGround::kHalfWidth, to - 4.0f}, {RaidGround::kHalfWidth, from + 4.0f}};
-                post.at = {post.route.front(), math::radians(m.round.front().yaw)};
+                for (const SitePlace& at : m.round)
+                    if (const auto on = at.position(land)) post.route.push_back(*on);
+                if (post.route.empty()) continue;
+                const SitePlace& first = m.from ? *m.from : m.round.front();
+                post.at = {first.position(land).value_or(post.route.front()), math::radians(first.yaw)};
+                // It fights around its round, and on its way there.
+                constexpr float kAround = 18.0f; // m, as the machines of the Flats (FlatsLand.cpp)
+                const vec2 at(post.at.position.x, post.at.position.z);
+                post.home = {at, at};
+                for (const vec3& on : post.route) post.home = {glm::min(post.home.min, vec2(on.x, on.z)), glm::max(post.home.max, vec2(on.x, on.z))};
+                post.home = {post.home.min - vec2(kAround), post.home.max + vec2(kAround)};
                 p.posts->push_back(std::move(post));
             }
         }
         if (!f->allLoot) p.cases = f->sites;
-        const std::vector<Loot::Site> sites = game.ground().lootSites();
         for (const FirstRaid::Case& c : f->cases) {
-            RaidPlan::Case one{c.site, loot.sites.at(c.site).places[static_cast<size_t>(c.place)], {}};
-            for (const Loot::Site& s : sites)
-                if (s.id == c.site) one.at.position += s.origin;
+            const auto at = placeOf(land, loot, c.site, c.place);
+            if (!at) continue;
+            RaidPlan::Case one{c.site, *at, {}};
             for (const KitItem& k : c.holds) one.holds.push_back({k.id, k.count});
             p.more.push_back(std::move(one));
         }
-        for (const FirstRaid::Thing& t : f->things) p.things.push_back({t.item.id, t.item.count, t.at.position()});
+        for (const FirstRaid::Thing& t : f->things)
+            if (const auto at = t.at.position(land)) p.things.push_back({t.item.id, t.item.count, *at});
     }
     game.plan(std::move(p));
 }
 
 // --- What is going on -------------------------------------------------------------------------
 
-FirstRaids::Facts FirstRaids::look(const RaidGame& game, bool ways) {
+FirstRaids::Facts FirstRaids::look(const RaidGame& game, bool ways) const {
     Facts f;
     if (!game.raid()) return f;
     const Raid& raid = *game.raid();
@@ -447,14 +518,18 @@ FirstRaids::Facts FirstRaids::look(const RaidGame& game, bool ways) {
     f.seconds = raid.seconds();
     f.phase = raid.phase();
     f.feet = motor.feet();
-    f.site = RaidGround::siteAt(f.feet.z);
+    f.site = game.ground().siteAt(f.feet);
+    if (const FirstRaid* r = due())
+        for (const FirstRaid::Goal& g : r->goals) {
+            const std::optional<vec3> to = g.to ? g.to->position(game.ground()) : std::nullopt;
+            f.to.push_back(to ? glm::length(vec2(to->x - f.feet.x, to->z - f.feet.z)) : 1.0e9f);
+        }
     f.health = sim.health();
     if (motor.crouched() && motor.state() == MoveState::Ground) f.does.insert("crouched");
     if (motor.sprinting()) f.does.insert("sprinted");
     if (motor.state() == MoveState::Climb) f.does.insert("climbed");
     if (sim.bandaging()) f.does.insert("bandaged");
     if (ways) f.does.insert("ways");
-    if (game.casesOpened() > 0) f.does.insert("opened");
     if (game.machinesBroken() > 0) f.does.insert("broke");
 
     const Pack& pack = game.loot().pack;
@@ -467,7 +542,7 @@ FirstRaids::Facts FirstRaids::look(const RaidGame& game, bool ways) {
         if (sim.guns().reloadProgress() < 1.0f) f.does.insert("reloaded");
     }
 
-    const vec3 eye = sim.camera(1.0f).eye;
+    const vec3 eye = sim.camera(1.0f).eye, ahead = yawForward(sim.yaw());
     for (const auto& r : sim.robots()) {
         if (r->dead()) continue;
         const float d = far(r->position());
@@ -476,14 +551,14 @@ FirstRaids::Facts FirstRaids::look(const RaidGame& game, bool ways) {
         if (d > kFarthest) continue;
         const vec3 to = r->eye() - eye;
         const float length = glm::length(to);
-        if (length < 0.1f || sim.physics().raycast(Ray{eye, to / length}, length, kLayerWorld)) continue;
+        if (length < 0.1f || glm::dot(to, ahead) < 0.7f * length || sim.physics().raycast(Ray{eye, to / length}, length, kLayerWorld)) continue;
         nearer(f.seen, d);
         if (r->kind() == RobotKind::Bulwark || r->kind() == RobotKind::Locker || r->kind() == RobotKind::Gantry) nearer(f.heavy, d);
     }
     for (const Loot::Case& c : game.loot().cases()) {
         if (c.bag) continue;
         if (c.sealed) nearer(c.machine.empty() ? f.sealed : f.wreck, far(c.spot.position));
-        else if (!c.machine.empty()) f.does.insert("searched");
+        else f.does.insert(c.machine.empty() ? "opened" : "searched");
     }
     for (size_t i = 0; i < raid.exits(); ++i) {
         const Raid::ExitState state = raid.exit(i).state;
@@ -497,12 +572,13 @@ FirstRaids::Facts FirstRaids::look(const RaidGame& game, bool ways) {
     return f;
 }
 
-bool FirstRaids::holds(const Condition& c, const Facts& f) const {
+bool FirstRaids::holds(const Condition& c, const Facts& f, size_t goal) const {
     const std::string& w = c.word;
     const auto way = [&](ExitKind k) { return f.exits.contains(k) && f.exits.at(k) <= c.number; };
     if (w == "seconds") return f.seconds >= static_cast<double>(c.number);
     if (w == "walked") return m_walked >= c.number;
     if (w == "goal") return static_cast<float>(m_goal + 1) == c.number;
+    if (w == "there") return m_did.contains("there " + std::to_string(goal));
     if (w == "machine") return f.machine <= c.number;
     if (w == "sees") return f.seen <= c.number;
     if (w == "heavy") return f.heavy <= c.number;
@@ -514,6 +590,7 @@ bool FirstRaids::holds(const Condition& c, const Facts& f) const {
     if (w == "boat") return way(ExitKind::Boat);
     if (w == "health") return f.health <= c.number;
     if (w == "rounds") return f.ammo >= 0 && static_cast<float>(f.ammo) <= c.number;
+    if (w == "hunted") return f.notice >= 1.0f;
     if (w == "have") return f.has.contains(c.what);
     if (w == "at") return m_did.contains("at " + c.what);
     if (w == "gun") return f.gunHeld;
@@ -522,11 +599,11 @@ bool FirstRaids::holds(const Condition& c, const Facts& f) const {
     if (w == "flood") return f.phase >= Phase::Flood;
     return m_did.contains(w);
 }
-bool FirstRaids::holds(const Conditions& all, const Facts& f) const {
-    return std::all_of(all.begin(), all.end(), [&](const Condition& c) { return holds(c, f); });
+bool FirstRaids::holds(const Conditions& any, const Facts& f, size_t goal) const {
+    return std::any_of(any.begin(), any.end(), [&](const All& all) { return std::all_of(all.begin(), all.end(), [&](const Condition& c) { return holds(c, f, goal); }); });
 }
 
-void FirstRaids::step(const Facts& f, float dt, bool hints, bool seen) {
+void FirstRaids::step(const Facts& f, float dt, bool hints) {
     const FirstRaid* r = due();
     if (!r) return;
     m_did.insert(f.does.begin(), f.does.end());
@@ -544,32 +621,42 @@ void FirstRaids::step(const Facts& f, float dt, bool hints, bool seen) {
         if (const auto at = f.has.find(g); at != f.has.end()) gadgets += at->second;
     if (gadgets < m_gadgetsWas) m_did.insert("threw"); // or dropped one: then you know where it is, too
     m_gadgetsWas = gadgets;
+    for (size_t i = 0; i < r->goals.size() && i < f.to.size(); ++i)
+        for (const All& all : r->goals[i].until)
+            for (const Condition& c : all)
+                if (c.word == "there" && f.to[i] <= c.number) m_did.insert("there " + std::to_string(i));
 
     // What you have can be lost again, so it is looked at anew each time.
     m_goal = 0;
-    while (m_goal + 1 < r->goals.size() && holds(r->goals[m_goal].until, f)) ++m_goal;
-    if (hints) stepHints(*r, f, dt, seen);
+    while (m_goal + 1 < r->goals.size() && holds(r->goals[m_goal].until, f, m_goal)) ++m_goal;
+    if (hints) stepHints(*r, f, dt);
     else m_hint.clear();
 }
 
-void FirstRaids::stepHints(const FirstRaid& r, const Facts& f, float dt, bool seen) {
-    if (const FirstRaid::Hint* h = hint()) {
-        if (seen) m_hintTime += dt;
-        const bool done = !h->gone.empty() && holds(h->gone, f);
-        if (m_hintTime < (done ? m_data.times.atLeast : h->stays)) return;
-        m_hint.clear();
-        m_quiet = 0.0f;
-        return;
+// One at a time, and a while without any between two. What you do unasked is never said; what you were told and did
+// not do is said again later, a few times.
+void FirstRaids::stepHints(const FirstRaid& r, const Facts& f, float dt) {
+    const FirstRaidData::HintTimes& t = m_data.times;
+    for (auto& [id, said] : m_said) said.rests = std::max(said.rests - dt, 0.0f);
+    const FirstRaid::Hint* shows = hint();
+    for (const FirstRaid::Hint& h : r.hints)
+        if (&h != shows && holds(h.gone, f, m_goal)) m_known.insert(h.id); // you know that already
+    if (shows) {
+        m_hintTime += dt;
+        const bool done = holds(shows->gone, f, m_goal);
+        if (done) m_known.insert(shows->id);
+        if (m_hintTime >= (done ? t.atLeast : shows->stays)) m_hint.clear(), m_quiet = 0.0f;
+    } else {
+        m_quiet += dt;
     }
-    m_quiet += dt;
     for (const FirstRaid::Hint& h : r.hints) {
-        if (m_told.contains(h.id)) continue;
-        if (!h.gone.empty() && holds(h.gone, f)) { // you know that already
-            m_told.insert(h.id);
-            continue;
-        }
-        if (m_quiet < m_data.times.untilNext || !holds(h.when, f)) continue;
-        m_told.insert(h.id);
+        if (h.id == m_hint || m_known.contains(h.id)) continue;
+        if (!m_hint.empty() && (!h.now || shows->now || m_hintTime < t.atLeast)) continue;
+        if (m_hint.empty() && !h.now && m_quiet < t.untilNext) continue;
+        Said& said = m_said[h.id];
+        if (said.rests > 0.0f || said.times >= (h.gone.empty() ? 1 : t.most) || !holds(h.when, f, m_goal)) continue;
+        ++said.times;
+        said.rests = h.stays + t.again;
         m_hint = h.id;
         m_hintTime = 0.0f;
         return;
@@ -600,14 +687,12 @@ std::optional<vec3> FirstRaids::mark(const RaidGame& game) const {
         if (const float d = glm::length(at - feet) + more; d < least) least = d, best = at;
     };
     switch (g->mark) {
-    case FirstRaid::Goal::Mark::Case: {
-        const FirstRaid::Case& c = r->cases.front();
-        vec3 at = game.loot().data().sites.at(c.site).places[static_cast<size_t>(c.place)].position;
-        for (const Loot::Site& s : game.ground().lootSites())
-            if (s.id == c.site) at += s.origin;
-        offer(at + vec3(0, 1.0f, 0));
+    case FirstRaid::Goal::Mark::Case:
+        if (const auto at = placeOf(game.ground(), game.loot().data(), r->cases.front().site, r->cases.front().place)) offer(at->spot.position + vec3(0, 1.0f, 0));
         break;
-    }
+    case FirstRaid::Goal::Mark::Place:
+        if (const auto at = g->to->position(game.ground())) offer(*at + vec3(0, 1.0f, 0));
+        break;
     case FirstRaid::Goal::Mark::Exit:
         for (size_t i = 0; i < raid.exits(); ++i) {
             const ExitPlace& p = raid.place(i);
@@ -643,8 +728,9 @@ FirstRaids::Outcome FirstRaids::finish(const RaidResult& result, Things& home) {
     Facts f;
     for (const Thing& t : home) f.has[t.stack.item] += t.stack.count;
     for (const FirstRaid::Goal& g : r->goals)
-        for (const Condition& c : g.until)
-            if (c.word == "have") o.met = o.met && holds(c, f);
+        for (const All& all : g.until)
+            for (const Condition& c : all)
+                if (c.word == "have") o.met = o.met && holds(c, f, 0);
     o.says = o.met ? r->done : r->failed;
     if (o.met) {
         int n = r->handsIn.count;
@@ -664,7 +750,10 @@ FirstRaids::Outcome FirstRaids::finish(const RaidResult& result, Things& home) {
 
 Json FirstRaids::save() const {
     const FirstRaid* r = due();
-    return {{"next", r ? r->id : ""}, {"told", m_told}, {"did", m_did}, {"walked", m_walked}, {"hint", m_hint}, {"hintTime", m_hintTime}};
+    Json said = Json::object();
+    for (const auto& [id, s] : m_said)
+        if (s.times > 0) said[id] = {s.times, s.rests};
+    return {{"next", r ? r->id : ""}, {"known", m_known}, {"said", said}, {"did", m_did}, {"walked", m_walked}, {"hint", m_hint}, {"hintTime", m_hintTime}};
 }
 
 bool FirstRaids::load(const Json& j) {
@@ -675,18 +764,25 @@ bool FirstRaids::load(const Json& j) {
     std::string next, hint;
     float walked = 0.0f, time = 0.0f;
     if (!j.is_object() || !fromSave(j, "next", next) || !fromSave(j, "walked", walked) || !fromSave(j, "hint", hint) || !fromSave(j, "hintTime", time)) return false;
-    std::set<std::string> told, did;
-    for (const auto& [key, to] : {std::pair<const char*, std::set<std::string>*>{"told", &told}, {"did", &did}}) {
+    std::set<std::string> known, did;
+    for (const auto& [key, to] : {std::pair<const char*, std::set<std::string>*>{"known", &known}, {"did", &did}}) {
         if (!j.contains(key) || !j[key].is_array()) return false;
         for (const Json& s : j[key]) {
             if (!s.is_string()) return false;
             to->insert(s.get<std::string>());
         }
     }
+    std::map<std::string, Said> said;
+    if (!j.contains("said") || !j["said"].is_object()) return false;
+    for (const auto& [id, s] : j["said"].items()) {
+        if (!s.is_array() || s.size() != 2 || !s[0].is_number_integer() || !s[1].is_number()) return false;
+        said[id] = {s[0].get<int>(), s[1].get<float>()};
+    }
     const auto at = std::find_if(m_data.raids.begin(), m_data.raids.end(), [&](const FirstRaid& r) { return r.id == next; });
     begin();
     m_next = static_cast<int>(at - m_data.raids.begin()); // one the game no longer has: past them
-    m_told = std::move(told);
+    m_known = std::move(known);
+    m_said = std::move(said);
     m_did = std::move(did);
     m_walked = std::isfinite(walked) ? walked : 0.0f;
     m_hint = std::move(hint);

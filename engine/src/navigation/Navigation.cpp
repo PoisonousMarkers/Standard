@@ -31,6 +31,8 @@ namespace {
 
 constexpr unsigned short kWalkFlag = 1;
 constexpr int kMaxPathPolys = 512;
+constexpr int kNodes = 4096;       // one search looks at no more polygons than this
+constexpr int kFarPathPolys = 4096, kFarNodes = 32768; // and the ways right across a landscape
 constexpr u32 kFileMagic = 0x4d4e4453; // "SDNM"
 constexpr u32 kFileVersion = 3; // 2: NavMeshSettings::includeAllMeshes (in what was padding), 3: bandHeight at its end
 constexpr int kMaxBands = 62;   // Recast areas 1..62 (0 is no ground, 63 its plain walkable)
@@ -106,11 +108,13 @@ struct Navigation::Impl {
     ~Impl() {
         dtFreeCrowd(crowd);
         dtFreeNavMeshQuery(query);
+        dtFreeNavMeshQuery(farQuery);
         dtFreeNavMesh(mesh);
     }
 
     dtNavMesh* mesh = nullptr;
     dtNavMeshQuery* query = nullptr;
+    dtNavMeshQuery* farQuery = nullptr; // made when the first way is too long for the other
     dtCrowd* crowd = nullptr;
     dtQueryFilter filter;
 
@@ -504,9 +508,11 @@ void Navigation::finishBuild() {
 void Navigation::recreateCrowd() {
     Impl& im = *m_impl;
     dtFreeNavMeshQuery(im.query);
+    dtFreeNavMeshQuery(im.farQuery);
     dtFreeCrowd(im.crowd);
+    im.farQuery = nullptr;
     im.query = dtAllocNavMeshQuery();
-    im.query->init(im.mesh, 4096);
+    im.query->init(im.mesh, kNodes);
     im.filter.setIncludeFlags(kWalkFlag);
     im.filter.setExcludeFlags(0);
     float maxRadius = m_settings.agentRadius * 2.0f;
@@ -803,27 +809,36 @@ bool Navigation::load(const std::string& path) {
 std::vector<vec3> Navigation::findPath(const vec3& start, const vec3& end, bool allowPartial) const {
     std::vector<vec3> out;
     if (!hasNavMesh()) return out;
-    const Impl& im = *m_impl;
+    Impl& im = *m_impl;
     const vec3 extents(2.0f, 4.0f, 2.0f);
     vec3 sp, ep;
     const dtPolyRef startRef = im.nearest(start, extents, &sp);
     const dtPolyRef endRef = im.nearest(end, extents, &ep);
     if (!startRef || !endRef) return out;
-    dtPolyRef polys[kMaxPathPolys];
+    std::vector<dtPolyRef> polys(kMaxPathPolys);
     int n = 0;
-    im.query->findPath(startRef, endRef, &sp.x, &ep.x, &im.filter, polys, &n, kMaxPathPolys);
+    const dtStatus st = im.query->findPath(startRef, endRef, &sp.x, &ep.x, &im.filter, polys.data(), &n, kMaxPathPolys);
+    // Given up, not looked at everywhere: "no way" would be wrong. Who takes a part of the way finds the rest later.
+    if (!allowPartial && (dtStatusDetail(st, DT_OUT_OF_NODES) || dtStatusDetail(st, DT_BUFFER_TOO_SMALL))) {
+        if (!im.farQuery) {
+            im.farQuery = dtAllocNavMeshQuery();
+            im.farQuery->init(im.mesh, kFarNodes);
+        }
+        polys.resize(kFarPathPolys);
+        im.farQuery->findPath(startRef, endRef, &sp.x, &ep.x, &im.filter, polys.data(), &n, kFarPathPolys);
+    }
     if (n <= 0) return out;
-    if (polys[n - 1] != endRef) {
+    if (polys[static_cast<size_t>(n - 1)] != endRef) {
         if (!allowPartial) return out;
         float closest[3];
-        im.query->closestPointOnPoly(polys[n - 1], &ep.x, closest, nullptr);
+        im.query->closestPointOnPoly(polys[static_cast<size_t>(n - 1)], &ep.x, closest, nullptr);
         ep = vec3(closest[0], closest[1], closest[2]);
     }
-    float straight[kMaxPathPolys * 3];
+    std::vector<float> straight(polys.size() * 3);
     int count = 0;
-    im.query->findStraightPath(&sp.x, &ep.x, polys, n, straight, nullptr, nullptr, &count, kMaxPathPolys);
+    im.query->findStraightPath(&sp.x, &ep.x, polys.data(), n, straight.data(), nullptr, nullptr, &count, static_cast<int>(polys.size()));
     out.reserve(static_cast<size_t>(count));
-    for (int i = 0; i < count; ++i) out.emplace_back(straight[i * 3], straight[i * 3 + 1], straight[i * 3 + 2]);
+    for (size_t i = 0; i < static_cast<size_t>(count); ++i) out.emplace_back(straight[i * 3], straight[i * 3 + 1], straight[i * 3 + 2]);
     return out;
 }
 

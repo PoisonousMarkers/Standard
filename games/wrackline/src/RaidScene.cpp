@@ -3,6 +3,7 @@
 #include "SessionLog.h"
 #include <SDL3/SDL_events.h>
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <random>
@@ -13,54 +14,102 @@ namespace wl {
 namespace {
 
 constexpr float kSeeTheEnd = 2.0f; // seconds
-constexpr int kFirstShots = 30;    // staged moments from here on are of the first raids of the real game
+constexpr float kDarkRoom = 0.76f, kDimRoom = 0.5f; // how much of the light of the sky is missing in the rooms of the sites
+constexpr int kFirstShots = 50, kLastFirstShot = 59; // staged moments of the first raids of the real game
 
 std::string metres(float v) {
     char b[24];
     std::snprintf(b, sizeof(b), "%.1f m", static_cast<double>(v));
     return b;
 }
-std::string where(float z) {
-    const std::string site = RaidGround::siteAt(z);
-    return site.empty() ? "Between two sites" : site;
-}
+constexpr int kSiteShot = 99; // as a --raid-shot
 
 } // namespace
 
 // --- Setting up -------------------------------------------------------------------------------
 
 RaidScene::RaidScene(RaidOptions o)
-    : PackScene({.selftest = o.selftest, .shot = o.shot > 0 ? o.shot : -1, .gadgets = true, .panel = o.panel}), m_raidShot(o.shot), m_guns(std::move(o.guns)), m_campaign(std::move(o.game)) {}
+    : PackScene({.selftest = o.selftest, .shot = !o.siteShot.empty() ? kSiteShot : o.shot > 0 ? o.shot : -1, .gadgets = true, .panel = o.panel, .weather = o.weather, .skyAt = o.skyAt, .graphics = o.graphics, .screen = o.screen, .graphicsPage = o.graphicsPage}), m_how(o), m_raidShot(o.siteShot.empty() ? o.shot : kSiteShot), m_campaign(std::move(o.game)) {}
 
 void RaidScene::onEnter() {
     std::string error;
     if (!m_data.load(&error)) throw std::runtime_error("the loot files: " + error);
-    if (m_raidShot >= kFirstShots) { // never saved
+    if (m_raidShot >= kFirstShots && m_raidShot <= kLastFirstShot) { // never saved
         Campaign::Data data;
         if (!data.load(&error)) throw std::runtime_error("the game's files: " + error);
         m_campaign = std::make_shared<Campaign>(app().saves(), std::move(data));
         m_campaign->seed = 1;
         m_campaign->startEmpty();
-        if (m_raidShot == kFirstShots + 1) m_campaign->first.load({{"next", "way_back"}, {"told", Json::array()}, {"did", Json::array()}, {"walked", 0.0f}, {"hint", ""}, {"hintTime", 0.0f}});
+        constexpr const char* kOf[] = {"causeway", "causeway", "causeway", "drover", "drover", "drover", "way_back", "way_back", "way_back", "whole_tide"};
+        m_campaign->first.load({{"next", kOf[m_raidShot - kFirstShots]}, {"known", Json::array()}, {"said", Json::object()}, {"did", Json::array()}, {"walked", 0.0f}, {"hint", ""}, {"hintTime", 0.0f}});
     }
     if (real()) m_rules = m_campaign->rules(); // with what the workshops change
     else loadRaidRules(m_rules);
     PackScene::onEnter();
+    if (const auto* land = dynamic_cast<const FlatsLand*>(m_land.get())) { // the halls and holds that no sky gets into
+        std::vector<SkyRoom> rooms;
+        for (const SiteFile& site : land->files())
+            for (const SiteFile::Room& r : site.rooms) rooms.push_back({{r.lo, r.hi}, r.mood == "dark" ? kDarkRoom : kDimRoom, r.mood == "dark" ? 0.4f : 0.25f});
+        m_weather.setRooms(std::move(rooms));
+    }
+    m_sounds.setSurface([this](const FxEvent& e) { return groundAt(*m_sim, e.position) == Ground::Silt ? Sounds::Silt : Sounds::Concrete; });
 }
 
 Sim& RaidScene::makeSim(u32) {
-    m_game = std::make_unique<RaidGame>(world(), physics(), navigation(), m_tuning, m_rules, m_data, m_art);
+    bool flats = m_how.flats || !m_how.siteShot.empty();
+    if (real()) flats = m_campaign->out() ? m_campaign->profile.ground == kFlatsLand : !m_options.selftest;
+    else if (m_raidShot <= 0 && !m_options.selftest && !m_how.setOut) {
+        RaidProfile p; // what can't be read is told on the start page
+        if (RaidStore(app().saves()).read(p) && p.inRaid()) flats = p.ground == kFlatsLand;
+    }
+    std::shared_ptr<const FlatsLand> land;
+    if (flats) m_land = land = FlatsLand::load((std::filesystem::path(app().saves().pathOf(RaidStore::kSlot)).parent_path() / "flats").string());
+    else m_land = greyLand();
+    if (!m_how.siteShot.empty()) {
+        std::string why;
+        m_pictures = land->pictures(m_how.siteShot, &why);
+        if (m_pictures.empty()) throw std::runtime_error(why);
+        // A raid's clock only goes forward.
+        std::stable_sort(m_pictures.begin(), m_pictures.end(), [](const auto& a, const auto& b) { return a.shot->minute < b.shot->minute; });
+        m_siteShot = m_pictures.front().shot;
+    }
+    m_game = std::make_unique<RaidGame>(world(), physics(), navigation(), m_tuning, m_rules, m_data, m_art, m_land);
     if (real()) m_campaign->prepare(*m_game); // before anything of the raid is built: one of the first has fewer ways out
+    if (land) m_sites = std::make_unique<SiteView>(world(), app().renderer(), *land);
     return m_game->sim();
+}
+
+bool RaidScene::elsewhere() const { return m_raidShot <= 0 && !m_options.selftest && (m_land->key() == std::string(kFlatsLand)) != m_how.flats; }
+
+void RaidScene::change(std::optional<RaidGame::Kit> setOut) {
+    RaidOptions o = m_how;
+    o.setOut = setOut;
+    app().setScene(std::make_unique<RaidScene>(o));
+}
+
+std::string RaidScene::where(const vec3& p) const {
+    const std::string site = m_land->siteAt(p);
+    return site.empty() ? "Between two sites" : site;
+}
+
+SkyClock RaidScene::skyClock() const {
+    SkyClock c;
+    c.seed = static_cast<u32>(m_profile.raids) + 1u;
+    if (const Raid* raid = m_game ? m_game->raid() : nullptr) {
+        c.seconds = raid->seconds();
+        c.length = raid->times().length;
+        c.water = raid->water();
+    }
+    return c;
 }
 
 void RaidScene::opened() {
     m_showInfo = false; // F2 brings the frames a second
     m_benched = true;   // the yard's self-test is not run here
-    camera.farPlane = 600.0f; // the ground is 442 m long
+    camera.farPlane = m_sites ? 1400.0f : 600.0f; // the grey ground is 442 m long, the Flats 900
     environment.probePosition = vec3(0.0f, 9.0f, -30.0f);
     buildPack(m_game->loot());
-    m_props.build(world(), m_art, m_game->map(), m_rules);
+    m_props.build(world(), m_art, m_game->map(), m_rules, *m_land);
     m_props.place(nullptr, true);
     m_raidHud.build(*this, !real());
     RaidSounds::prepare(m_soundscape.bank());
@@ -73,9 +122,10 @@ void RaidScene::opened() {
     a.setOut = [this](bool own) { setOut(own ? RaidGame::Kit::Own : RaidGame::Kit::Free); };
     a.resume = [this] { goPlay(); };
     a.settings = [this] { openSettings(); };
-    const auto yard = [this] { app().setScene(std::make_unique<YardScene>(Options{.gadgets = true, .panel = m_options.panel})); };
+    const auto yard = [this] { app().setScene(std::make_unique<YardScene>(Options{.gadgets = true, .panel = m_options.panel, .graphics = m_options.graphics})); };
     a.toStart = [this, yard] {
         if (!m_saveError.empty()) save(); // else opening the pause page did it
+        if (!real() && elsewhere() && !m_profile.inRaid()) return change({});
         if (!real()) return openStart();
         if (m_saveError.empty()) yard(); // to the main menu
         else m_pages.pause(m_saveError); // this raid is nowhere but here
@@ -94,7 +144,8 @@ void RaidScene::opened() {
         SessionLog::reason("Quit in the menu");
         app().quit();
     };
-    m_pages.build(*this, std::move(a));
+    a.graphics = graphicsActions();
+    m_pages.build(*this, std::move(a), m_land->about());
 
     if (m_raidShot > 0) {
         stage();
@@ -109,8 +160,12 @@ void RaidScene::opened() {
         m_profile.home = RaidGame::firstHome(m_data);
         save();
     }
-    if (!m_guns.empty()) m_profile.home = RaidGame::withGuns(m_data, m_profile.home, m_guns); // --guns
-    openStart();
+    if (!m_how.guns.empty()) m_profile.home = RaidGame::withGuns(m_data, m_profile.home, m_how.guns); // --guns
+    const bool now = std::exchange(m_how.now, false);
+    if (m_how.setOut) setOut(*std::exchange(m_how.setOut, {}));
+    else if (now && m_profile.inRaid()) goOn();
+    else if (now) setOut(RaidGame::Kit::Free);
+    else openStart();
 }
 
 // The raid of the real game: the one it is in, or a new one.
@@ -132,13 +187,11 @@ void RaidScene::stepFirst(float dt) {
     if (!first()) return;
     FirstRaids& f = m_campaign->first;
     const Input& in = app().input();
-    f.step(FirstRaids::look(*m_game, m_showAll || in.held(SDL_SCANCODE_V) || in.held(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)), dt, m_tuning.controls.hints, m_raidHud.shows("hint"));
-    const FirstRaid::Hint* h = f.hint();
-    m_raidHud.keep(h ? keyText(h->text, in.lastDevice() == InputDevice::Gamepad, m_tuning.controls) : std::string(), "hint");
+    f.step(f.look(*m_game, m_showAll || in.held(SDL_SCANCODE_V) || in.held(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)), dt, m_tuning.controls.hints);
 }
 
 void RaidScene::leaveTo(const std::string& notice) {
-    app().setScene(std::make_unique<HomeScene>(Options{.gadgets = true, .panel = m_options.panel}, HomeOptions{.on = true, .game = m_campaign, .notice = notice}));
+    app().setScene(std::make_unique<HomeScene>(Options{.gadgets = true, .panel = m_options.panel, .graphics = m_options.graphics}, HomeOptions{.on = true, .game = m_campaign, .notice = notice}));
 }
 
 void RaidScene::onQuit() {
@@ -219,7 +272,7 @@ void RaidScene::openMenu(bool) {
     if (m_page != Page::Play) return;
     save();
     halt(Page::Pause);
-    m_pages.pause(m_saveError);
+    m_pages.pause(m_saveError, m_options.graphicsPage);
 }
 
 // Also what closes the page of the gun's parts.
@@ -230,6 +283,7 @@ void RaidScene::closeMenus() {
 }
 
 void RaidScene::goPlay() {
+    if (m_sites && !m_sites->ready()) return arrive();
     m_pages.close();
     m_page = Page::Play;
     m_error.clear();
@@ -238,6 +292,10 @@ void RaidScene::goPlay() {
 }
 
 void RaidScene::setOut(RaidGame::Kit kit) {
+    if (elsewhere()) {
+        change(kit);
+        return;
+    }
     m_game->begin(m_profile, kit, m_options.selftest || m_raidShot > 0 ? 1u : std::random_device{}());
     started();
 }
@@ -328,7 +386,7 @@ void RaidScene::openEnd() {
     const RaidResult& r = *m_result;
     RaidEndInfo e;
     e.out = r.how == RaidEnd::Left;
-    const std::string at = where(m_sim->motor().feet().z);
+    const std::string at = where(m_sim->motor().feet());
     e.title = r.how == RaidEnd::Left ? "You got out" : r.how == RaidEnd::Down ? "You went down" : "The sea took you";
     e.facts.push_back(r.how == RaidEnd::Left ? std::pair<std::string, std::string>{"Way out", r.exit} : std::pair<std::string, std::string>{"Where", at});
     e.facts.push_back({"Time", clockText(r.seconds) + " of " + clockText(r.lasts)});
@@ -345,7 +403,7 @@ void RaidScene::openEnd() {
     e.coins = real() ? m_campaign->data.market.rules.coins : m_prices->rules.coins;
     if (r.pack) {
         const vec3 start = m_game->ground().start().position;
-        const std::string site = RaidGround::siteAt(r.pack->at.z);
+        const std::string site = m_land->siteAt(r.pack->at);
         e.pack = "Your pack lies on the wrack line, " + std::string(site == "Shore" ? "on the shore, " : site.empty() ? "" : "at " + site + ", ") +
                           std::to_string(static_cast<int>(std::lround(glm::length(r.pack->at - start)))) + " m from where a raid starts. It lies there in the next raid only.";
     } else if (!e.lost.empty()) {
@@ -417,6 +475,7 @@ void RaidScene::fixedUpdate(float dt) {
 
 void RaidScene::update(float dt) {
     if (m_options.selftest) selftestStep();
+    if (m_siteShot && !m_how.picturesTo.empty()) takePictures();
     read();
     const Input& in = app().input();
     if (m_page == Page::Play && !menuOpen() && !m_bench.visible() && m_raidShot <= 0 && !real()) { // for trying things out
@@ -426,7 +485,8 @@ void RaidScene::update(float dt) {
     PackScene::update(dt);
     if (m_screen.visible() && (menuOpen() || !m_sim->alive())) closePack();
     updatePack(dt);
-    lootHud(!m_game->prompt().empty());
+    if (m_siteShot) m_lootHud.update({.visible = false});
+    else lootHud(!m_game->prompt().empty());
     if (!m_settings.visible()) m_pages.update();
 }
 
@@ -437,13 +497,36 @@ float RaidScene::angleTo(const vec3& p) const {
     return std::atan2(glm::dot(d, yawRight(m_sim->yaw())), glm::dot(d, yawForward(m_sim->yaw())));
 }
 
+// Nobody should stand among bare white walls: a page until the ground is there, which takes a few seconds the first time.
+void RaidScene::arrive() {
+    halt(Page::Arrive);
+    m_arriving = 0.0f;
+    m_pages.arrive(m_rules.rules(m_game->raid() ? m_game->raid()->difficulty() : m_profile.difficulty).name);
+    app().renderer().asyncLoader().setBudget(0, 24.0); // nothing has to run smoothly meanwhile
+}
+
 void RaidScene::draw(float alpha, float dt) {
+    if (m_page == Page::Arrive) {
+        m_arriving += static_cast<float>(app().timing().frameSeconds);
+        m_pages.arriving(m_sites->share());
+        if (m_sites->ready() && (m_arriving > 0.8f || m_options.selftest)) { // not just a flicker of a page
+            app().renderer().asyncLoader().setBudget(24u << 20, 4.0); // as it was
+            goPlay();
+        }
+    }
     if (m_page == Page::Start) {
         // A slow look down the ground behind the page.
         m_menuTime += math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f);
         camera.position = vec3(std::sin(m_menuTime * 0.05f) * 12.0f, 19.0f, 12.0f);
         camera.fovY = math::radians(50.0f);
         camera.lookAt(vec3(0.0f, -2.0f, -62.0f));
+        if (m_sites) { // the same from behind where you start
+            const Spot s = m_land->start();
+            const vec3 ahead = yawForward(s.yaw);
+            camera.position = s.position - ahead * 18.0f + vec3(std::sin(m_menuTime * 0.05f) * 12.0f, 17.0f, 0.0f);
+            camera.lookAt(s.position + ahead * 90.0f);
+            m_sites->update(camera.position, camera.fovY);
+        }
         return;
     }
     PackScene::draw(m_game->running() ? alpha : 1.0f, dt); // once it is over the body stands still
@@ -453,10 +536,21 @@ void RaidScene::draw(float alpha, float dt) {
         camera.fovY = math::radians(70.0f);
         camera.lookAt({0.0f, s.height, s.middle() + 4.0f});
     }
+    if (m_siteShot) {
+        m_player.setVisible(false);
+        m_parts.setVisible(false);
+        camera.position = m_siteShot->eye;
+        camera.fovY = math::radians(m_siteShot->fov);
+        camera.lookAt(m_siteShot->look);
+    }
+    if (m_sites) {
+        m_sites->update(camera.position, camera.fovY);
+        m_loot->show(camera.position, std::tan(0.5f * camera.fovY) / std::tan(math::radians(30.0f)));
+    }
 }
 
 void RaidScene::updateHud(float dt) {
-    const bool bare = m_raidShot >= 13 && m_raidShot <= 19;
+    const bool bare = m_siteShot || (m_raidShot >= 13 && m_raidShot <= 19);
     m_hud.setVisible(m_page == Page::Play && !bare);
     m_raidHud.setVisible(!bare);
     m_raidHud.say(std::exchange(m_notice, {}), "notice", true); // all that is said comes in one place
@@ -477,8 +571,8 @@ void RaidScene::updateHud(float dt) {
     s.hurry = raid.phase() == Phase::LastWater;
     s.leftShare = static_cast<float>(raid.left() / std::max<double>(raid.times().length, 1.0));
 
-    const float ground = RaidGround::height(feet.x, feet.z), water = raid.water();
-    s.place = where(feet.z);
+    const float ground = m_land->height(feet.x, feet.z), water = raid.water();
+    s.place = where(feet);
     s.water = "Water " + metres(water) + (raid.phase() == Phase::Ebb ? ", falling" : raid.phase() == Phase::Slack ? ", at its lowest" : ", rising") + "; ground " + metres(ground);
     const double floods = raid.untilFlooded(ground);
     s.floods = floods <= 0.0 ? "Under water here, " + metres(water - ground) + " deep" : floods >= kNever ? "Stays dry here to the end" : "Floods here in " + clockText(floods);
@@ -511,6 +605,7 @@ void RaidScene::updateHud(float dt) {
     if (const FirstRaid* f = first()) {
         s.goalOf = f->name;
         s.goal = m_campaign->first.goal()->line;
+        if (const FirstRaid::Hint* h = m_campaign->first.hint()) s.hint = keyText(h->text, in.lastDevice() == InputDevice::Gamepad, m_tuning.controls);
         if (const std::optional<vec3> at = m_campaign->first.mark(*m_game)) {
             const float side = angleTo(*at);
             s.mark = true;
@@ -535,6 +630,92 @@ void RaidScene::render(Renderer& renderer, float alpha) {
 }
 
 // --- Screenshots ------------------------------------------------------------------------------
+
+// The first raids of a game, on the real Flats: what you see of each at its places, with the hint that belongs there.
+void RaidScene::stageFirst(const std::function<void(float, bool)>& run, const std::function<void(const vec3&, float, float)>& stand) {
+    constexpr float dt = 1.0f / 60.0f;
+    FirstRaids& f = m_campaign->first;
+    const auto place = [&](const char* site, float x, float z, float up = 0.05f) { return SitePlace{site, {x, z}, up}.position(*m_land).value_or(m_land->start().position); };
+    const auto look = [&](const vec3& from, const vec3& to, float pitch) { stand(from, std::atan2(from.x - to.x, from.z - to.z), pitch); };
+    const auto hint = [&](const char* id) { // the time goes by until it comes
+        for (int i = 0; i < 6000 && !(f.hint() && f.hint()->id == id); ++i) stepFirst(dt);
+        if (!f.hint() || f.hint()->id != id) SD_WARN("this hint does not come here: {}", id);
+    };
+    const auto give = [&](const char* item, int n) { m_loot->pack.bag.add(m_data, item, n); };
+    begin();
+    const vec3 gate = m_game->map().exits.front().at;
+    switch (m_raidShot - kFirstShots) {
+    case 0: hint("walk"); break;
+    case 1: { // at the box that the goal is about
+        const vec3 at = *f.mark(*m_game);
+        look(at + vec3(1.6f, -0.9f, 2.4f), at, -0.12f);
+        hint("case");
+        break;
+    }
+    case 2: // home with it
+        m_game->skipAhead(300.0f);
+        give("radio_valve", 1);
+        give("bolts", 4);
+        stand(gate + vec3(0.0f, 0.0f, 3.0f), 0.0f, 0.0f);
+        m_sim->motor().teleport(gate);
+        run(1.0f, false);
+        finish();
+        return;
+    case 3: // behind the Drover
+        run(20.0f, false);
+        look(m_sim->robots().front()->position() + vec3(20.0f, 1.0f, -22.0f), m_sim->robots().front()->position(), 0.0f);
+        hint("crouch");
+        break;
+    case 4: // the gun is in the bag, and the pack open
+        give("bodkin_round", 36);
+        give("bodkin", 1);
+        look(place("Pumphouse Nine", -12.0f, 8.0f), place("Pumphouse Nine", 0.0f, 0.0f), 0.0f);
+        hint("packed");
+        openPack(-1);
+        break;
+    case 5: { // at the skip's post
+        give("bodkin", 1);
+        m_sim->motor().teleport(place("Pumphouse Nine", 0.0f, -30.0f));
+        run(0.2f, false);
+        stepFirst(dt);
+        const ExitPlace& skip = m_game->map().exits.back().kind == ExitKind::Skip ? m_game->map().exits.back() : m_game->map().exits.front();
+        m_game->skipAhead(200.0f);
+        look(skip.at + vec3(-1.8f, 0.05f, -1.8f), skip.board, 0.0f);
+        hint("skip");
+        break;
+    }
+    case 6: { // out on the flats, with the way back before you
+        const Spot s = m_game->start();
+        stand(s.position, s.yaw, 0.0f);
+        hint("ditch"); // it never does: what is there without one
+        break;
+    }
+    case 7: // down in the ditch
+        look(place("Causeway", 40.0f, -8.5f), place("Causeway", 0.0f, -8.5f), 0.0f);
+        m_sim->motor().teleport(m_sim->motor().feet());
+        look(place("Causeway", 52.0f, -8.5f), place("Causeway", 0.0f, -8.5f), 0.0f);
+        hint("ditch");
+        break;
+    case 8: // at its end, below the road
+        look(place("Causeway", 54.0f, -8.5f), gate, 0.0f);
+        stepFirst(dt);
+        look(place("Causeway", 11.0f, -8.5f), gate, 0.05f);
+        hint("out");
+        break;
+    default: { // a buoy, with the sea back
+        m_game->skipAhead(1210.0f);
+        for (const ExitPlace& e : m_game->map().exits)
+            if (e.kind == ExitKind::Boat && m_game->raid()->water() > e.at.y + 2.0f) {
+                look(m_game->raid()->afloat(e.at) + vec3(4.0f, -1.0f, 5.0f), e.at, 0.0f);
+                break;
+            }
+        stepFirst(dt);
+        hint("boat");
+        break;
+    }
+    }
+    m_props.place(m_game->raid(), true);
+}
 
 void RaidScene::stage() {
     constexpr float dt = 1.0f / 60.0f;
@@ -567,12 +748,19 @@ void RaidScene::stage() {
     };
     const float west = 0.5f * math::kPi, up = math::kPi; // up: to the shore
     m_profile.home = RaidGame::firstHome(m_data);
-    if (!m_guns.empty()) m_profile.home = RaidGame::withGuns(m_data, m_profile.home, m_guns);
+    if (!m_how.guns.empty()) m_profile.home = RaidGame::withGuns(m_data, m_profile.home, m_how.guns);
     m_profile.raids = 2;
     const Things lost = {{{Where::Kit, Pack::kGuns}, {"scupper", 1, 1}}, {{Where::Pack, 0}, {"scupper_round", 24, 24}}, {{Where::Pack, 1}, {"copper_cable", 3}}};
     const LostPack old{map.wrack({4.0f, 0.0f, -70.0f}, m_rules.times.wrackLine), toJson(lost), 2};
 
+    if (m_sites) m_sites->finish(app().renderer()); // a picture doesn't wait
+    if (m_raidShot >= 40 && m_raidShot < kFirstShots) return stageTracks();
     switch (m_raidShot) {
+    case kSiteShot: // the file's minutes are those of a raid on Fair Tide
+        m_profile.difficulty = Difficulty::Fair;
+        setOut(RaidGame::Kit::Free);
+        showPicture();
+        break;
     case 1:
         openStart();
         return;
@@ -701,26 +889,17 @@ void RaidScene::stage() {
         stand(s.position - yawForward(yaw) * (std::max(half.x, half.z) + 1.4f) - yawRight(yaw) * 0.6f + vec3(0, 0.3f, 0), yaw, -0.3f);
         break;
     }
-    case kFirstShots: { // the first raid, at the case that the goal is about, and a hint
-        begin();
-        const vec3 at = *m_campaign->first.mark(*m_game);
-        stand(on(at.x + 1.6f, at.z + 4.2f), 0.36f, -0.12f);
-        for (int i = 0; i < 1200 && !(m_campaign->first.hint() && m_campaign->first.hint()->id == "case"); ++i) stepFirst(dt);
+    case 30: // in the first cable hall, looking out of it, with the light of a hall (Weather::setRooms)
+    case 31: // and from outside, looking in
+        setOut(RaidGame::Kit::Own);
+        m_weather.setRooms({{{{-14.0f, -4.3f, -265.0f}, {14.0f, 0.6f, -247.0f}}, 0.85f, 0.4f}});
+        m_game->skipAhead(500.0f);
+        if (m_raidShot == 30) stand(on(-4.0f, -262.5f), math::kPi + 0.15f, 0.02f);
+        else stand(on(-10.0f, -236.0f), -0.2f, -0.03f);
         break;
-    }
-    case kFirstShots + 1: // the third, seen from the ledge
-        begin();
-        stand({-42.5f, 6.1f, -39.0f}, up - 0.5f, -0.1f);
-        for (int i = 0; i < 1200 && !(m_campaign->first.hint() && m_campaign->first.hint()->id == "ledge"); ++i) stepFirst(dt);
-        break;
-    case kFirstShots + 2: // home from the first
-        begin();
-        m_game->skipAhead(200.0f);
-        give({{"radio_valve", 1}, {"bolts", 4}});
-        stand(map.exits[0].at, west, 0.0f);
-        run(1.0f);
-        finish();
-        return;
+    case kFirstShots: case kFirstShots + 1: case kFirstShots + 2: case kFirstShots + 3: case kFirstShots + 4:
+    case kFirstShots + 5: case kFirstShots + 6: case kFirstShots + 7: case kFirstShots + 8: case kFirstShots + 9:
+        return stageFirst(run, stand);
     default: // 12: as much on the screen as there can be
         m_profile.pack = old;
         setOut(RaidGame::Kit::Own);
@@ -733,6 +912,46 @@ void RaidScene::stage() {
     }
     m_props.place(m_game->raid(), true);
     m_shown.clear(); // what happened before the picture was taken
+}
+
+void RaidScene::showPicture() {
+    m_siteShot = m_pictures[m_picture].shot;
+    m_pictureFrame = 0;
+    m_sim->setHealth(100.0f);
+    m_game->skipAhead(m_siteShot->minute * 60.0f - static_cast<float>(m_game->raid()->seconds()));
+    m_props.place(m_game->raid(), true);
+    m_shown.clear();
+}
+
+// Some frames for each, until everything stands where it belongs, and the last of them are drawn, also with a hidden
+// window. In the first of those the eye and the reflections start anew.
+void RaidScene::takePictures() {
+    namespace fs = std::filesystem;
+    constexpr int kSettle = 14, kDrawn = 2;
+    if (m_pictureFrame == kSettle) { // it was taken with the last frame
+        const RenderStats& r = app().renderer().stats();
+        SD_INFO("{}: {} draw calls, {} of them for the sun's shadows, {} for those of lamps and {} for reflections; {} lights, {}k triangles", m_pictures[m_picture].name, r.drawCalls, r.sunShadowDraws, r.shadowDraws - r.sunShadowDraws, r.probeDraws, r.lights, r.triangles / 1000);
+        if (++m_picture == m_pictures.size()) {
+            app().quit();
+            return;
+        }
+        showPicture();
+    }
+    if (m_pictureFrame <= kSettle - kDrawn) app().renderer().resetHistory();
+    if (++m_pictureFrame < kSettle) {
+        if (m_pictureFrame > kSettle - kDrawn) app().renderer().requestCapture({});
+        return;
+    }
+    fs::path file = m_how.picturesTo;
+    if (m_pictures.size() > 1 || !file.has_filename() || fs::is_directory(file)) {
+        std::string name = m_pictures[m_picture].name;
+        std::replace(name.begin(), name.end(), ':', '_');
+        std::replace(name.begin(), name.end(), ' ', '-');
+        std::error_code ec;
+        fs::create_directories(file, ec);
+        file /= name + ".png";
+    }
+    app().renderer().requestCapture(file.string());
 }
 
 // --- Self-test --------------------------------------------------------------------------------

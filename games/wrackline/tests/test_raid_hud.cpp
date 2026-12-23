@@ -67,38 +67,6 @@ TEST_CASE("one line at a time, and none that is out of date") {
     CHECK(says.line().empty());
 }
 
-TEST_CASE("a line that is held gives way to others, comes back, and goes when it is dropped") {
-    RaidSays says;
-    says.keep("Hold Ctrl to crouch", "hint");
-    CHECK(says.shows("hint"));
-    says.update(60.0f);
-    CHECK(says.line() == "Hold Ctrl to crouch");
-    CHECK(says.shown() == 1.0f);
-
-    says.say("The Barrage horn sounds");
-    says.keep("Hold B to crouch", "hint"); // another device: the same line, no second one
-    CHECK_FALSE(says.shows("hint"));
-    CHECK(says.line() == "The Barrage horn sounds");
-    says.update(6.0f);
-    CHECK(says.line() == "Hold B to crouch");
-
-    for (int i = 0; i < 20; ++i) says.say("Line " + std::to_string(i)); // however many come
-    for (int i = 0; i < 300 && !says.shows("hint"); ++i) says.update(0.1f);
-    CHECK(says.line() == "Hold B to crouch");
-
-    says.drop("tide"); // another
-    CHECK(says.shows("hint"));
-    says.drop("hint"); // it fades, and is gone
-    says.update(1.0f);
-    CHECK(says.line().empty());
-
-    says.keep("Hold Ctrl to crouch", "hint"); // dropped behind another line it never comes back
-    says.say("The Barrage horn sounds");
-    says.drop("hint");
-    says.update(6.0f);
-    CHECK(says.line().empty());
-}
-
 TEST_CASE("many lines at once do not pile up for long") {
     RaidSays says;
     for (int i = 0; i < 20; ++i) says.say("Line " + std::to_string(i));

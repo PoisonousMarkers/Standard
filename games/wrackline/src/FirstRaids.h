@@ -4,7 +4,7 @@
 //
 //   first.due()                         // the raid that comes next, or that you are in; null: past them all
 //   first.set(game, loot)               // what it changes, before RaidGame::begin() or resume()
-//   first.step(FirstRaids::look(game, ways), dt, seen); // every step of it
+//   first.step(first.look(game, ways), dt);  // every step of it
 //   first.goal(); first.hint();         // for the display
 //   first.finish(result, things);       // it has ended: is the goal met?
 #include "RaidGame.h"
@@ -12,14 +12,13 @@
 
 namespace wl {
 
-// A place by its site, so that it stays right when a site moves: metres from the site's middle, right and to the shore.
+// A place by its site, so that it stays right when a site moves: metres from the site's middle, x and z as in its file.
 struct SitePlace {
-    std::string site; // as RaidGround calls it
+    std::string site; // by its name: "Pumphouse Nine"
     vec2 at{0.0f};
     float up = 0.0f;  // over the ground
-    float yaw = 0.0f; // degrees; 0 looks to the sea
-    vec3 position() const;
-    bool known() const;
+    float yaw = 0.0f; // degrees; 0 looks to -Z, as everywhere
+    std::optional<vec3> position(const RaidLand& land) const; // none: that land has no such site
 };
 
 // Something that is so or not, in the words of the file: "have radio_valve", "sees 40". See kWords in FirstRaids.cpp.
@@ -27,7 +26,8 @@ struct Condition {
     std::string word, what; // what: of the ones that name something
     float number = 0.0f;
 };
-using Conditions = std::vector<Condition>; // all of them
+using All = std::vector<Condition>;    // all of them
+using Conditions = std::vector<All>;   // any of these; none: never
 
 struct FirstRaid {
     std::string id, name, about;
@@ -44,13 +44,14 @@ struct FirstRaid {
         std::string id;               // of a post of the ground's own, or a new one:
         bool own = false;             // yes: with this kind and round
         RobotKind kind = RobotKind::Drover;
+        std::optional<SitePlace> from; // where it stands at first, on its way to the round; none: at its first stop
         std::vector<SitePlace> round;
     };
     std::vector<Machine> machines;
     bool allLoot = true;            // no: only cases on `sites`, and nothing else lies about
-    std::vector<std::string> sites; // as in loot.json: "raid_causeway"
+    std::vector<std::string> sites; // as in loot.json: "lightship"
     struct Case {
-        std::string site;           // as in loot.json, and which of its places
+        std::string site;           // as in loot.json, and which of its places: the land's, or without those loot.json's
         int place = 0;
         std::vector<KitItem> holds;
     };
@@ -64,7 +65,8 @@ struct FirstRaid {
     struct Goal {
         std::string line;
         Conditions until;               // the next one comes; none: the last, which is to leave
-        enum class Mark { None, Case, Exit, Machine } mark = Mark::None;
+        enum class Mark { None, Case, Exit, Machine, Place } mark = Mark::None;
+        std::optional<SitePlace> to;    // the place that is marked, and that "there 6" is about
         std::vector<std::string> leave; // the last one: by one of these, none: any
     };
     std::vector<Goal> goals;
@@ -77,6 +79,7 @@ struct FirstRaid {
         std::string id, text; // with {crouch} and such for a key, see keyText()
         Conditions when, gone;
         float stays = 0.0f;   // seconds at most
+        bool now = false;     // it can't wait: in place of one that shows
     };
     std::vector<Hint> hints;
 };
@@ -87,13 +90,18 @@ struct FirstRaidData {
         float untilNext = 2.5f; // without a hint after one
         float atLeast = 2.0f;   // one shows, also when you do at once what it says
         float stays = 12.0f;    // and at most, when it says nothing else
+        float again = 40.0f;    // one that you did not do comes back after that
+        int most = 3;           // times in one raid
     } times;
-    // Leaves it as it was and says why when the text has a mistake, also when it names something there isn't.
+    // Leaves it as it was and says why when the text has a mistake, also when it names an item there isn't.
     bool parse(const std::string& text, const LootData& loot, std::string* error = nullptr);
+    // Does that land have every place, way out, machine and case that they name? The first that it hasn't is said.
+    bool fits(const RaidLand& land, const LootData& loot, std::string* error = nullptr) const;
 };
 
-// What the use of a key is called in a hint, for the device in use: "Hold Ctrl to crouch".
+// A hint with the keys of the device in use, each in [ ] to be drawn as one: "Hold [Ctrl] to crouch".
 std::string keyText(const std::string& text, bool gamepad, const ControlSettings& c);
+std::string plainText(std::string keys); // the same without the [ ]
 
 class FirstRaids {
 public:
@@ -122,14 +130,14 @@ public:
         float health = 100.0f;
         float machine = 1.0e9f, seen = 1.0e9f, heavy = 1.0e9f; // metres to the nearest; seen: with nothing in between, heavy: one of those
         float notice = 0.0f;           // of the one that has noticed you most, 0 to 1
+        std::vector<float> to;         // metres to the place of each goal, across; far for one without
         float sealed = 1.0e9f, wreck = 1.0e9f; // metres to the nearest supply case, and to a wreck
         std::map<ExitKind, float> exits;       // metres to the nearest one that can be used
         bool coming = false;           // a car or a boat is on its way or here
         Phase phase = Phase::Ebb;
     };
-    static Facts look(const RaidGame& game, bool ways = false); // ways: the key for all ways out is held
-    // `hints`: they are on. `seen`: the last hint is on the screen, not behind another line.
-    void step(const Facts& f, float dt, bool hints = true, bool seen = true);
+    Facts look(const RaidGame& game, bool ways = false) const; // ways: the key for all ways out is held
+    void step(const Facts& f, float dt, bool hints = true); // `hints`: they are on
 
     const FirstRaid::Goal* goal() const; // what to do now
     std::optional<vec3> mark(const RaidGame& game) const; // where
@@ -150,9 +158,13 @@ public:
     bool load(const Json& j); // null: past them, a game from before there were any. False, and unchanged: it can't be read
 
 private:
-    bool holds(const Conditions& all, const Facts& f) const;
-    bool holds(const Condition& c, const Facts& f) const;
-    void stepHints(const FirstRaid& r, const Facts& f, float dt, bool seen);
+    bool holds(const Conditions& any, const Facts& f, size_t goal) const; // goal: that the words are about
+    bool holds(const Condition& c, const Facts& f, size_t goal) const;
+    void stepHints(const FirstRaid& r, const Facts& f, float dt);
+    struct Said {
+        int times = 0;
+        float rests = 0.0f; // seconds until it may come again
+    };
 
     const FirstRaidData& m_data;
     int m_next = 0;
@@ -162,8 +174,9 @@ private:
     size_t m_goal = 0;
     std::string m_hint;           // the one that shows
     float m_hintTime = 0.0f, m_quiet = 0.0f;
+    std::map<std::string, Said> m_said;
     // For good:
-    std::set<std::string> m_told; // hints that have been given, or were not needed
+    std::set<std::string> m_known; // hints that you have done, or did before they came
     // Of the step before
     std::optional<vec3> m_feetWas;
     int m_ammoWas = -1, m_gadgetsWas = -1;

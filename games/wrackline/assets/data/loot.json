@@ -58,6 +58,9 @@
     "ponds":     {"name": "Settling Ponds", "kinds": {"scrap": 2, "part": 2, "goods": 5}, "places": []},
     "outfall":   {"name": "Outfall", "kinds": {"scrap": 2, "part": 5, "plan": 2}, "places": []},
 
+    // What lies between the sites on the real Flats.
+    "flats":     {"name": "The Long Flats", "kinds": {"scrap": 4, "part": 2, "goods": 2}, "places": []},
+
     // The same seven sites on the grey raid ground (RaidGround.cpp), which is far smaller than the layouts above,
     // so it has places and numbers of cases of its own ("cases": fewest and most, instead of the 3 to 5 in "rules").
     // "kinds" are those of the site above. x and z from the site's middle. PLACEHOLDERS, all of them.
@@ -96,6 +99,50 @@
       "kinds": {"scrap": 2, "part": 5, "plan": 2},
       "places": [[-28, 0, -24, 180], [-9, 0, -24, 180], [4, 0, -24, 180], [14, 0, -24, 180], [-43.6, 0, -9, -90], [25, 0, 0, 90]]
     }
+  },
+
+  // The words on the loot of the real sites (assets/sites): the items they stand for. "mods sight" is any tier 1 sight,
+  // "mods" any tier 1 gun part. Two of three stacks come from here, the others from the site's "kinds",
+  // and so does everything under "any" or a word that is not here. PLACEHOLDERS.
+  "labels": {
+    "tools": ["tools", "bolts"],
+    "copper": ["copper_cable", "wiring"],
+    "copper cable": ["copper_cable"],
+    "scrap": ["shell_plate", "bolts", "ceramic_plate"],
+    "motors": ["wheel_motor", "fan_motor"],
+    "gate motor": ["wheel_motor"],
+    "turbine spares": ["fan_motor", "gun_coil", "copper_cable"],
+    "turbine control": ["gun_coil", "power_cell", "workshop_drawing"],
+    "valves": ["pump_valve"],
+    "valve controls": ["pump_valve", "wiring"],
+    "pump parts": ["pump_valve", "wheel_motor"],
+    "filter parts": ["pump_valve", "bolts"],
+    "engine spares": ["fan_motor", "bolts"],
+    "instruments": ["camera_glass", "wiring"],
+    "salvage": ["shell_plate", "copper_cable", "bolts"],
+    "salvage tools": ["tools", "bolts", "copper_cable"],
+    "chain locker": ["shell_plate", "bolts"],
+    "hopper": ["bolts", "shell_plate", "pump_valve"],
+    "backwash gallery": ["pump_valve", "mods"],
+    "ammunition": ["halyard_round", "scupper_round", "bodkin_round", "longshore_round"],
+    "gun coils": ["gun_coil"],
+    "gun parts": ["mods", "gun_barrels", "gun_coil"],
+    "optics": ["camera_glass", "mods sight"],
+    "splice optics": ["camera_glass", "pulse_emitter", "mods sight"],
+    "power cells": ["power_cell", "battery", "capacitor_bank"],
+    "medicine": ["medicine", "bandage", "stim"],
+    "weapon plans": ["weapon_drawing"],
+    "ledger pages": ["ledger_page"],
+    "ledger": ["ledger_page"],
+    "sump": ["pump_valve", "power_cell", "tools"],
+    "washed in": ["tinned_food", "books", "shell_plate"],
+    "washed out": ["tinned_food", "books", "shell_plate"],
+    "washed into the drain": ["tinned_food", "copper_cable", "mods"],
+    "stores": ["tinned_food", "medicine"],
+    "crew's things": ["books", "tinned_food", "medicine"],
+    "lightship's strongbox": ["ledger_page", "camera_glass", "mods"],
+    "sealed store": ["mods", "power_cell", "medicine"],
+    "cargo": ["tinned_food", "medicine", "tools", "books"]
   },
 
   // What the wreck of each robot holds: you go to it and press the use key once, as with a case.
