@@ -83,6 +83,9 @@ TEST_CASE("the Stage 03 models fit the robots: bones, muzzles and hit boxes") {
                 if (hit.part == static_cast<int>(part) || name == "body") boxes.push_back(f.onRobot(e));
             REQUIRE_FALSE(boxes.empty());
             // Of the body, all you see has to be hit, whichever part it counts as.
+            // A Gantry's drive counts for all of the leg below the knee.
+            std::vector<std::string> also;
+            if (name.starts_with("part_leg_")) also = {"body_steer_" + name.substr(9), "part_wheel_" + name.substr(9)};
             const bool group = name == "body" || name == "part_gun" || name.starts_with("plate_front") || (name.starts_with("plate_side") || name.starts_with("plate_turret"));
             float area = 0.0f, covered = 0.0f, farthest = 0.0f;
             f.eachTriangle(mesh, group, [&](const vec3& at, float size) {
@@ -99,7 +102,7 @@ TEST_CASE("the Stage 03 models fit the robots: bones, muzzles and hit boxes") {
             if (name == "body") continue;
             vec3 lo(1.0e9f), hi(-1.0e9f);
             for (const ModelData::Part& p : f.file.parts)
-                if (group ? p.name.starts_with(mesh) : p.name == mesh)
+                if (group ? p.name.starts_with(mesh) : p.name == mesh || std::any_of(also.begin(), also.end(), [&](const std::string& a) { return p.name.starts_with(a); }))
                     for (const auto& v : p.mesh.vertices) lo = glm::min(lo, v.position), hi = glm::max(hi, v.position);
             for (const mat4& b : boxes)
                 for (int i = 0; i < 8; ++i) {
