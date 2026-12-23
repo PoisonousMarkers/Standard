@@ -60,6 +60,7 @@ void Art::loadModels(Renderer& r, bool pass02) {
     locker = r.loadModel(at + "locker.glb");
     gantry = r.loadModel(at + "gantry.glb");
     player = r.loadModel(at + "wracker.glb");
+    pack = r.loadModel(at + "pack.glb");
     guns = {r.loadModel(at + "halyard.glb"), r.loadModel(at + "scupper.glb"), r.loadModel(at + "bodkin.glb")};
     gunArt = loadGunArt(r, guns);
     props = std::make_shared<Props>();

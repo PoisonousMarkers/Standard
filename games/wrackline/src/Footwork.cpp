@@ -17,10 +17,13 @@ vec3 ahead(float yaw) { return {-std::sin(yaw), 0.0f, -std::cos(yaw)}; }
 vec3 aside(float yaw) { return {std::cos(yaw), 0.0f, -std::sin(yaw)}; }
 vec3 flat(const vec3& v) { return {v.x, 0.0f, v.z}; }
 
-float stepLength(float speed) { return 0.55f + 0.18f * speed; } // as in PlayerMotor
-// How far the body goes while one foot stands: what a leg can reach, not what the step is long.
-float contact(float speed, float crouch) { return 0.66f + 0.040f * speed + 0.10f * crouch; }
-constexpr float kFront = 0.37f; // share of it that is ahead of the hips
+// Between -1 and 1, another one for every step and every `what`.
+float chance(int step, int what) {
+    uint32_t x = static_cast<uint32_t>(step) * 2654435761u + static_cast<uint32_t>(what) * 40503u;
+    x = (x ^ (x >> 15)) * 2246822519u;
+    x ^= x >> 13;
+    return static_cast<float>(x % 2001u) / 1000.0f - 1.0f;
+}
 } // namespace
 
 Footwork::Floor Footwork::floorAt(const Gait& g, const vec3& p) const {
@@ -62,7 +65,32 @@ static void swing(float& at, float& speed, float to, float left, float dt) {
     speed = (go + 2.0f * a * u + 3.0f * b * u2) / left;
 }
 
+Footwork::Stride Footwork::strideOf(const Gait& g) const {
+    Stride r;
+    const vec3 v = flat(g.velocity);
+    const float speed = glm::length(v);
+    r.way = v / std::max(speed, 1.0f);
+    const vec3 dir = speed > 0.05f ? v / speed : ahead(g.travel);
+    const float along = glm::dot(dir, ahead(g.travel)), across = glm::dot(dir, aside(g.travel));
+    r.back = smooth((0.35f - along) / 0.7f);
+    r.aside = smooth((std::abs(across) - 0.25f) / 0.55f);
+    r.step = stepLength(speed, glm::dot(dir, ahead(g.look)));
+    // What a leg can reach, not what the step is long. Backwards and sideways that is less.
+    r.reach = std::min((0.86f + 0.018f * speed + 0.07f * (1.0f - math::saturate((speed - 2.4f) / 1.5f))) * (1.0f - 0.20f * std::max(r.back, 0.8f * r.aside)), 1.2f * r.step);
+    r.front = math::lerp(0.37f - 0.045f * math::saturate((speed - 2.0f) / 2.4f), 0.42f, std::max(r.back, r.aside));
+    r.heading = g.travel - 0.5f * along * across;
+    // Side by side over the way; going sideways the leading foot stays ahead of the other one, and
+    // they pass one before the other.
+    const float width = math::lerp(0.085f, 0.055f, g.sprint) + 0.03f * g.crouch;
+    const vec3 beside(-dir.z, 0.0f, dir.x);
+    const float clear = math::lerp(width, 0.135f, r.aside);
+    r.off = beside * (clear * math::clamp(3.0f * along, -1.0f, 1.0f)) + dir * (0.13f * across * r.aside);
+    return r;
+}
+
 void Footwork::lift(Foot& f, float left) {
+    ++m_steps;
+    f.longer = chance(m_steps, 0), f.wider = chance(m_steps, 1), f.higher = chance(m_steps, 2);
     f.swinging = true;
     f.now.standing = false;
     f.speed = vec3(0.0f);
@@ -72,12 +100,13 @@ void Footwork::lift(Foot& f, float left) {
     f.left = left;
     f.high = 0.0f;
     f.u = 0.0f;
+    f.aimed = false;
+    f.stay = 0.0f;
 }
 
 void Footwork::settle(const Gait& g, float dt) {
-    const vec3 v = flat(g.velocity);
-    const float speed = glm::length(v), reach = contact(speed, g.crouch), cycle = 2.0f * stepLength(speed);
-    const vec3 way = v / std::max(speed, 1.0f);
+    const vec3 way = m_go.way;
+    const float reach = m_go.reach, cycle = 2.0f * m_go.step;
     for (int s = 0; s < 2; ++s) {
         Foot& f = m_feet[static_cast<size_t>(s)];
         const vec3 before = f.now.at, going = f.swinging ? f.speed + vec3(0, f.rise, 0) : vec3(0.0f);
@@ -85,7 +114,7 @@ void Footwork::settle(const Gait& g, float dt) {
         f.at = place;
         vec3 at = restAt(g, s, m_hips);
         const bool behind = m_going && place >= m_share; // about to be lifted
-        if (m_going) at = flat(g.feet) + aside(m_hips) * ((s ? 1.0f : -1.0f) * 0.08f) + way * (behind ? reach * (kFront - 1.0f) : kFront * reach - cycle * place);
+        if (m_going) at = flat(g.feet) + m_go.off * (s ? 1.0f : -1.0f) + way * (behind ? reach * (m_go.front - 1.0f) : m_go.front * reach - cycle * place);
         if (!g.onFeet && g.spread != vec2(0.0f)) at = flat(g.feet) + g.way * g.spread[s] + aside(m_hips) * (s ? 0.10f : -0.10f);
         const Floor floor = g.onFeet ? floorUnder(g, at, m_hips) : Floor{g.feet.y, math::kUp};
         at.y = floor.y;
@@ -131,27 +160,33 @@ void Footwork::step(const Gait& g, const MotionTuning& t, float dt) {
     // --- Going somewhere, or not ---
     const bool wasGoing = m_going;
     m_going = g.onFeet && speed > (m_going ? 0.45f : 0.6f);
-    m_share = math::clamp(contact(speed, g.crouch) / (2.0f * stepLength(speed)), 0.24f, 0.60f);
+    {
+        const float back = m_go.back, aside = m_go.aside; // turning round in a run takes a moment
+        m_go = strideOf(g);
+        if (wasGoing) m_go.back = math::damp(back, m_go.back, 16.0f, dt), m_go.aside = math::damp(aside, m_go.aside, 16.0f, dt);
+    }
+    m_share = math::clamp(m_go.reach / (2.0f * m_go.step), 0.24f, 0.60f);
     float motor = g.stride / math::kTau;
     // The steps start with the foot that is ready for it, and find back to the body's own count slowly.
-    m_offset -= math::clamp(m_offset, -0.30f * dt, 0.30f * dt) * (m_going ? 1.0f : 0.0f);
+    // Which of the two is on count doesn't matter.
+    if (m_going && m_sinceGo > 0.4f) m_offset += math::clamp(0.5f * std::round(2.0f * m_offset) - m_offset, -0.2f * dt, 0.2f * dt);
     if (m_going && !wasGoing) {
         int first = 0;
-        float place = m_share;
+        float place = std::max(m_share, 0.55f); // a short first step
         if (m_feet[0].swinging || m_feet[1].swinging) {
             first = m_feet[0].swinging ? 0 : 1; // one is on its way: it goes on
             const Foot& on = m_feet[static_cast<size_t>(first)];
-            place = 1.0f - math::clamp(on.left * speed / (2.0f * stepLength(speed)), 0.05f, 1.0f - m_share);
+            place = 1.0f - math::clamp(on.left * speed / (2.0f * m_go.step), 0.05f, 1.0f - m_share);
         } else {
-            // The one further back along the way.
-            first = glm::dot(m_feet[0].now.at - m_feet[1].now.at, v) < 0.0f ? 0 : 1;
+            // The one further ahead: the other one stands and pushes.
+            first = glm::dot(m_feet[0].now.at - m_feet[1].now.at, v) > 0.0f ? 0 : 1;
         }
         m_offset = place - 0.5f * static_cast<float>(first) - motor;
         m_offset -= std::round(m_offset);
     }
     const bool landed = g.onFeet && !m_wasOnFeet && g.fell;
-    if (landed || (g.onFeet && m_spread)) { // down from a jump, up from a slide or a roll: the leading leg, the right one, takes it
-        m_offset = 0.5f - motor;
+    if (landed || (g.onFeet && m_spread)) { // down from a jump, up from a slide or a roll: the leading leg takes it
+        m_offset = (g.first ? 0.5f : 0.0f) - motor;
         m_offset -= std::round(m_offset);
     }
     m_spread = !g.onFeet && g.spread != vec2(0.0f);
@@ -164,9 +199,56 @@ void Footwork::step(const Gait& g, const MotionTuning& t, float dt) {
     m_sway -= std::floor(m_sway);
     m_moving = math::damp(m_moving, m_going ? 1.0f : 0.0f, m_going ? 14.0f : 9.0f, dt);
 
+    // The one that is furthest behind and still stands pushes the body off.
+    if (!m_fresh && m_wasOnFeet && !g.onFeet) {
+        const auto behind = [&](int s) { return -glm::dot(m_feet[static_cast<size_t>(s)].now.at - g.feet, m_go.way) - (m_feet[static_cast<size_t>(s)].swinging ? 0.5f : 0.0f); };
+        m_back = behind(0) > behind(1) ? 0 : 1;
+        if (speed < 0.5f) m_back = g.lead > 0.0f ? 1 : 0;
+    }
+    // The knees take a landing: the body goes on down as fast as it came, softly to a stop, and up again.
+    if (!g.onFeet) m_fall = std::max(-g.rise, 0.0f);
+    if (landed && !m_fresh) m_sinkSpeed = -math::clamp(m_fall, 0.0f, 9.0f);
+    if (m_fresh || !g.onFeet) m_sinkSpeed = 0.0f;
+    m_was = m_fresh ? 0.0f : std::max(speed, math::damp(m_was, speed, 5.0f, dt));
+    m_sinceStop = !m_going && wasGoing && g.onFeet ? 0.0f : std::min(m_sinceStop + dt, 9.0f);
+    m_sinceGo = m_going && !wasGoing && !landed ? 0.0f : std::min(m_sinceGo + dt, 9.0f);
+    if (m_fresh || !g.onFeet) m_brake = 0.0f, m_sinceGo = 9.0f;
+    if (m_sinceStop == 0.0f) {
+        m_brake = math::clamp((m_was - 1.6f) / 2.8f, 0.0f, 1.6f);
+        // The one that is ahead takes it: it stands there already, or comes down there.
+        const auto lead = [&](int s) { return glm::dot(flat(m_feet[static_cast<size_t>(s)].now.at) - restAt(g, s, m_hips), m_brakeWay); };
+        const bool inAir = m_feet[0].swinging || m_feet[1].swinging;
+        m_brakeFoot = lead(0) > lead(1) ? 0 : 1;
+        if (inAir && lead(m_brakeFoot) < 0.12f) m_brakeFoot = m_feet[0].swinging ? 0 : 1;
+        const bool lands = m_feet[static_cast<size_t>(m_brakeFoot)].swinging;
+        m_brakeAt = math::clamp(lead(m_brakeFoot), lands ? 0.28f * m_brake : 0.0f, 0.45f);
+    } else if (m_going && speed > 0.5f) m_brakeWay = v / speed;
+    // Sinks into the first step and onto the last one.
+    {
+        const auto once = [](float t, float in, float out) { return t < in ? smooth(t / in) : 1.0f - smooth((t - in) / out); };
+        const float give = -0.045f * m_moving * m_go.back * (1.0f - g.crouch) - (1.0f - 0.7f * g.crouch) * (0.055f * once(m_sinceGo, 0.07f, 0.22f) * (m_going ? 1.0f : 0.0f) + 0.085f * m_brake * once(m_sinceStop, 0.12f, 0.38f));
+        const int parts = std::max(1, static_cast<int>(std::ceil(dt * 120.0f)));
+        const float h = dt / static_cast<float>(parts);
+        for (int i = 0; i < parts; ++i) {
+            m_giveSpeed += (22.0f * 22.0f * (give - m_give) - 2.0f * 22.0f * m_giveSpeed) * h;
+            m_give += m_giveSpeed * h;
+            const float quick = m_sinkSpeed < 0.0f ? 22.0f : 9.0f;
+            m_sinkSpeed += (-quick * quick * m_sink - 2.0f * quick * m_sinkSpeed) * h;
+            m_sink += m_sinkSpeed * h;
+        }
+        if (m_fresh) m_give = m_giveSpeed = m_sink = m_sinkSpeed = 0.0f;
+    }
+
     if (m_fresh || !g.onFeet || landed) {
         if (!m_fresh) m_hips = m_stand = g.travel;
         settle(g, dt);
+        if (landed && m_going) { // one foot takes it, the other is on its way through already
+            Foot& f = m_feet[static_cast<size_t>(1 - g.first)];
+            lift(f, m_go.step / std::max(speed, 0.3f));
+            f.now.at = flat(g.feet) - m_go.way * 0.12f + m_go.off * (g.first ? -1.0f : 1.0f) + vec3(0, f.floor, 0);
+            f.speed = v;
+            f.u = 0.42f;
+        }
         m_wasOnFeet = g.onFeet;
         m_still = 0.0f;
         m_fresh = false;
@@ -189,8 +271,11 @@ void Footwork::step(const Gait& g, const MotionTuning& t, float dt) {
         else if (wasGoing) m_stand = wrap(m_stand + math::clamp(off, -allowed, allowed) * 0.5f);
     }
 
-    const float cycleTime = 2.0f * stepLength(speed) / std::max(speed, 0.3f);
-    const vec3 way = v / std::max(speed, 1.0f);
+    const float cycleTime = 2.0f * m_go.step / std::max(speed, 0.3f);
+    const vec3 way = m_go.way;
+    // The end of a run: a foot out ahead for a moment, then it comes in.
+    const float out0 = m_going || m_brake <= 0.0f || m_sinceStop > 0.30f ? 0.0f : m_brakeAt;
+    const auto rest = [&](int s) { return restAt(g, s, m_stand) + (s == m_brakeFoot ? m_brakeWay * out0 : vec3(0.0f)); };
     const float hurry = 1.0f + 0.8f * math::saturate((std::abs(off) - 0.8f) / 1.2f);
     for (int s = 0; s < 2; ++s) {
         Foot &f = m_feet[static_cast<size_t>(s)], &other = m_feet[static_cast<size_t>(1 - s)];
@@ -203,14 +288,14 @@ void Footwork::step(const Gait& g, const MotionTuning& t, float dt) {
             if (m_going) {
                 // Its time is up, or the body has got away from it.
                 const bool behind = glm::dot(flat(f.now.at) - flat(g.feet), v) < 0.0f;
-                if ((place >= m_share && place < 0.90f) || (far > 0.60f && behind) || far > 0.75f) lift(f, (1.0f - (place < 0.85f ? place : 0.5f)) * cycleTime);
+                if ((place >= m_share && place < 0.90f) || (far > 0.60f && behind) || far > 0.69f) lift(f, (1.0f - (place < 0.85f ? place : 0.5f)) * cycleTime);
             } else {
                 // One foot at a time, the worse one first; hurried when the view runs away from them.
-                const vec3 miss = restAt(g, s, m_stand) - flat(f.now.at), missOther = restAt(g, 1 - s, m_stand) - flat(other.now.at);
+                const vec3 miss = rest(s) - flat(f.now.at), missOther = rest(1 - s) - flat(other.now.at);
                 const float turn = std::abs(wrap(m_stand - f.now.heading)), need = glm::length(miss) + 0.3f * turn;
                 const float needOther = glm::length(missOther) + 0.3f * std::abs(wrap(m_stand - other.now.heading)) + (out * off < 0.0f || (off == 0.0f && s == 0) ? 0.0f : 0.01f);
                 const bool free = !other.swinging || (other.u > 0.6f && std::abs(off) > 1.0f);
-                if (free && need > 0.10f && (other.swinging || need >= needOther)) lift(f, t.stepTime / hurry);
+                if (free && need > (m_brake > 0.0f && m_sinceStop > 0.3f && m_sinceStop < 1.2f ? 0.055f : 0.10f) && (other.swinging || need >= needOther)) lift(f, t.stepTime / hurry);
             }
             if (!f.swinging) f.now.at.y = math::damp(f.now.at.y, f.ground, 25.0f, dt);
         } else if (m_going != wasGoing) {
@@ -222,27 +307,44 @@ void Footwork::step(const Gait& g, const MotionTuning& t, float dt) {
             const float left = f.left;
             float after = std::max(left - dt, 0.0f);
             // Where the body will be then, and the foot from there.
-            const float width = math::lerp(0.085f, 0.055f, g.sprint) + 0.03f * g.crouch;
-            const vec3 there = m_going ? flat(g.feet) + v * after + way * (kFront * contact(speed, g.crouch)) + aside(g.travel) * (out * width)
-                                       : restAt(g, s, m_stand) + v * std::min(after, 0.1f);
+            vec3 there = m_going ? flat(g.feet) + v * after + way * (m_go.front * m_go.reach + 0.025f * f.longer * m_go.step) + m_go.off * (out * (1.0f + 0.12f * f.wider))
+                                       : rest(s) + v * std::min(after, 0.1f);
+            // The last moment it goes for a place on the floor, whatever the body does.
+            if (m_going && left < 0.05f) {
+                if (!f.aimed) f.goal = there, f.aimed = true;
+                there = f.goal;
+            } else f.aimed = false;
             // A leg is only so quick: better a little late than thrown.
-            const float quickest = 1.3f * glm::length(there - flat(f.now.at)) / (9.0f + speed);
-            const float rest = std::max(left, quickest > 1.5f * dt ? quickest : 0.0f);
-            after = std::max(rest - dt, 0.0f);
+            const float yetTo = glm::length(there - flat(f.now.at)), quickest = math::lerp(1.9f, 1.3f, math::saturate(speed)) * yetTo / (9.0f + speed);
+            const float due = std::max({left, quickest > 0.6f * dt ? quickest : 0.0f, f.aimed && left < 0.05f ? 0.0045f * glm::length(f.speed) : 0.0f});
+            after = std::max(due - dt, 0.0f);
             const Floor to = floorUnder(g, there, f.now.heading);
             // Coming to a stand it is there before it is down, so that it doesn't skim over the floor.
-            const float across = m_going ? rest : std::max({f.u < 0.8f ? rest * (0.8f - f.u) / (1.0f - f.u) : 0.0f, std::min(quickest, rest), 0.05f});
-            swing(f.now.at.x, f.speed.x, there.x, across, dt);
-            swing(f.now.at.z, f.speed.z, there.z, across, dt);
-            swing(f.floor, f.rise, to.y, to.y > f.floor ? std::max(0.6f * rest, dt) : rest, dt); // up early, down late
-            f.u = rest <= dt ? 1.0f : f.u + (1.0f - f.u) * dt / rest;
+            const float slow = std::max(m_go.back, 1.0f - math::saturate((speed - 2.0f) / 2.4f)); // a low foot comes up and down more steeply, it doesn't skim
+            const float by = m_going ? 1.0f - 0.12f * slow : 0.8f; // of the swing
+            const float across = std::max({f.u < by ? due * (by - f.u) / (1.0f - f.u) : 0.0f, std::min(quickest, due), std::min(0.05f, m_going ? due : 0.05f)});
+            if (due <= dt && m_going) f.now.at += flat(there - f.now.at) * std::min(1.0f, 1.5f * dt / std::max(yetTo, 1e-4f)); // down where it is, not pulled to where it should be
+            else {
+                swing(f.now.at.x, f.speed.x, there.x, across, dt);
+                swing(f.now.at.z, f.speed.z, there.z, across, dt);
+            }
+            // The body may turn round and run away from it: it is never further off than a leg goes.
+            const vec3 from = flat(f.now.at) - flat(g.feet);
+            if (const float off = glm::length(from); off > 0.62f) f.now.at += from * ((0.62f + 0.06f * std::tanh((off - 0.62f) / 0.06f)) / off - 1.0f);
+            swing(f.floor, f.rise, to.y, to.y > f.floor ? std::max(0.6f * due, dt) : due, dt); // up early, down late
+            f.u = due <= dt ? 1.0f : f.u + (1.0f - f.u) * dt / due;
             f.left = after;
-            const float high = m_going ? (0.07f + 0.042f * speed + 0.06f * g.sprint) * (1.0f - 0.35f * g.crouch) * (1.0f - 0.45f * math::saturate(m_slope / 0.26f)) : 0.04f + 0.10f * math::saturate(glm::length(there - flat(f.now.at)));
+            // Going forward it is high while it is still behind, and low as it comes ahead. Backwards and sideways it stays low.
+            const float lifted = math::lerp(0.045f + 0.125f * smooth((speed - 1.8f) / 2.8f) + 0.08f * g.sprint, 0.07f + 0.012f * speed, std::max(m_go.back, 0.6f * m_go.aside));
+            const float high = m_going ? lifted * (1.0f + 0.05f * f.higher) * (1.0f + 0.35f * g.crouch * (1.0f - m_go.back)) * (1.0f - 0.35f * math::saturate(m_slope / 0.26f)) : 0.04f + 0.10f * math::saturate(glm::length(there - flat(f.now.at)));
             f.high = f.high <= 0.0f ? high : m_going ? math::damp(f.high, high, 12.0f, dt) : std::max(f.high, 0.0f);
-            const float bow = std::sin(math::kPi * std::pow(f.u, m_going ? 0.80f : 1.0f));
-            f.now.at.y = f.floor + f.high * bow * bow;
+            const float bow = std::sin(math::kPi * std::pow(f.u, m_going ? math::lerp(0.60f, 0.76f, slow) : 1.0f));
+            // With a good way to go yet it stays up: the body may have turned round under it.
+            f.stay = math::damp(f.stay, 0.07f * smooth(f.u / 0.3f) * smooth(yetTo / 0.6f - 0.15f), 25.0f, dt);
+            const float yet = f.stay * (f.u >= 1.0f ? 0.0f : 1.0f);
+            f.now.at.y = f.floor + std::max(f.high * std::pow(bow, m_going ? math::lerp(2.0f, 1.25f, slow) : 2.0f), yet);
             f.now.up = to.up;
-            swing(f.now.heading, f.turn, f.now.heading + wrap((m_going ? g.travel : m_stand) - f.now.heading), left, dt);
+            swing(f.now.heading, f.turn, f.now.heading + wrap((m_going ? m_go.heading : m_stand) - f.now.heading), left, dt);
             if (f.u >= 1.0f) {
                 f.swinging = false;
                 f.now.standing = true;
@@ -250,14 +352,21 @@ void Footwork::step(const Gait& g, const MotionTuning& t, float dt) {
                 f.now.at.y = f.ground = to.y;
             }
         }
-        // The heel comes up at the end of a stand and stays up as the leg folds behind; the toes a little before it lands.
-        const float run = math::saturate((speed - 1.0f) / 3.4f) * m_moving;
+        // Forward: down on the heel, or nearly flat when fast; over the ball at the end of a stand, and the boot
+        // hangs behind until the leg comes through. Backwards: down on the toes, off with the whole sole.
+        const float run = math::saturate((speed - 1.0f) / 3.4f) * m_moving, low = 1.0f - 0.35f * m_go.aside;
+        const float strike = math::lerp(0.26f, 0.12f, run) * (1.0f - 0.8f * g.sprint), part = place / m_share;
         float heel = 0.0f;
-        if (m_going && !f.swinging) heel = place > 0.9f ? 0.0f : (0.35f + 0.35f * run) * smooth((place / m_share - 0.45f) / 0.55f); // above that it is just down, a little early
-        else if (f.swinging && m_going) heel = (0.35f + 0.75f * run) * (1.0f - smooth((f.u - 0.15f) / 0.6f)) - (0.22f - 0.12f * run) * smooth((f.u - 0.7f) / 0.25f);
-        else if (f.swinging) heel = 0.30f * std::sin(math::kPi * f.u);
+        if (m_going && !f.swinging) {
+            const float forward = place > 0.9f ? 0.0f : low * math::lerp(0.75f, 0.95f, run) * smooth((part - 0.45f) / 0.55f) - strike * (1.0f - smooth(part / 0.22f));
+            const float backward = place > 0.9f ? 0.35f : 0.35f * (1.0f - smooth(part / 0.45f)) - 0.10f * smooth((part - 0.75f) / 0.25f);
+            heel = math::lerp(forward, backward, m_go.back);
+        } else if (f.swinging && m_going) {
+            const float forward = low * math::lerp(0.75f, 1.25f + 0.06f * g.sprint, run) * (1.0f - smooth((f.u - 0.14f) / 0.52f)) - strike * smooth((f.u - 0.72f) / 0.25f);
+            heel = math::lerp(forward, 0.10f + 0.28f * smooth((f.u - 0.35f) / 0.55f), m_go.back);
+        } else if (f.swinging) heel = s == m_brakeFoot && out0 > 0.05f ? -0.22f * smooth(2.0f * f.u) : 0.30f * std::sin(math::kPi * f.u);
         else if (s == (g.lead > 0.0f ? 1 : 0)) heel = 0.8f * g.crouch * (1.0f - m_moving);
-        f.now.heel = math::damp(f.now.heel, heel, 30.0f, dt);
+        f.now.heel = math::damp(f.now.heel, heel, 34.0f, dt);
     }
 
     // --- Hips ---

@@ -27,6 +27,7 @@ struct FeelFrame {
     std::array<vec3, 2> ball{}, ankle{};     // under the front of each foot; its ankle
     std::array<float, 2> ground{}, sole{};   // height of the floor there; of the lowest point of the boot over it
     std::array<float, 2> heading{};          // which way each foot points, radians
+    std::array<float, 2> heel{}, toe{};      // radians the heel is up; the front of the boot is bent up against it
     std::map<std::string, vec3> joints;      // seen from the feet and the look
     vec3 lean{0.0f};                         // the chest's up, seen the same way
     int weapon = 0, ammo = 0;
@@ -136,6 +137,10 @@ private:
             f.sole[i] = std::min(ball.y - f.ground[i], heel.y - floor(heel));
             const vec3 way = t.rotation * vec3(0, 0, -1);
             f.heading[i] = std::atan2(-way.x, -way.z);
+            f.heel[i] = std::asin(math::clamp(-way.y, -1.0f, 1.0f));
+            const Transform& front = world.get<Transform>(drawn.joints[static_cast<size_t>(drawn.model->skeleton.find(s ? "toe_R" : "toe_L"))]);
+            const quat bent = glm::inverse(t.rotation) * front.rotation;
+            f.toe[i] = 2.0f * std::atan2(bent.x, bent.w);
         }
         f.weapon = p.weapon, f.ammo = sim->guns().ammo(), f.reload = p.reload;
         const RobotModel& gun = world.get<RobotModel>(m_guns[static_cast<size_t>(p.weapon)]);
