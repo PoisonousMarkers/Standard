@@ -81,6 +81,18 @@ Run with a Python that has NumPy, Pillow and SciPy; `preview.py` also needs `bpy
     python tools/env/check.py cable-halls        route times, where each machine fits, sight lines, traps, reachable loot
     python tools/env/preview.py cable-halls      quick pictures of the file's `shots`, in build/env-preview
 
+The real pictures come from the game, many in one run. That is much faster than one run each, and one run needs up to
+3 GB, so don't start several at once:
+
+    SD_GPU_DRIVER=vulkan xvfb-run -a -s "-screen 0 1600x1000x24" build/render/bin/wrackline --hidden \
+        --site-shot "cable-halls:drum,flats:road to the dam" --screenshot out/
+
+- Names are separated by commas and may have spaces. `cable-halls` is all of that site's pictures, `all` every one there
+  is. A wrong name lists them. They are taken in the order of their `minute`.
+- With several, or a folder with `/` at its end, they are called `cable-halls_drum.png`, `flats_road-to-the-dam.png`. One
+  alone can also go to a file: `--screenshot drum.png`. `--size 1280 720` makes them smaller.
+- The log has the draw calls and triangles of each.
+
 - `place.py`: `Site`, the layout as data. A site is a module with `layout()`, and `extras(site, mesh)` for what it alone has.
 - `kit.py`: `Mesh`, the shapes (chamfered box, prism, tube, lathe, panelled wall, weed, drift, rubble) and the GLB.
 - `dress.py`: `LOOKS`, how each named piece is drawn. A site adds its own with `@look("name")` in its own module.

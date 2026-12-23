@@ -16,7 +16,9 @@
 //   --raid                      a raid on the grey ground instead of the yard (RaidScene.h); with --selftest, its own self-test
 //   --flats                     a raid on the real Long Flats (assets/sites, ENVIRONMENTS.md)
 //   --set-out                   with --raid or --flats: past the start page, on with the raid you are in or a new one with the free kit
-//   --site-shot SITE:NAME       a picture that a site's file asks for, "cable-halls:yard"; a wrong name lists them all
+//   --site-shot SITE:NAME       a picture that a site's file asks for, "cable-halls:yard"; a wrong name lists them all.
+//                               Several in one run: "cable-halls:yard,flats:giant", "cable-halls" (all of that site's) or
+//                               "all", with --screenshot FOLDER/, where they are called cable-halls_yard.png and so on
 //   --screenshot FILE           saves what it looks like after some frames and ends: --frames 40 --capture FILE
 //   --raid-shot N               a staged moment of a raid, 1..25; 13..19 are the seven sites from above
 //   --size W H                  window size
@@ -178,6 +180,8 @@ int main(int argc, char** argv) {
             logPath = std::string(pref) + "session.log";
             SDL_free(pref);
         }
+    std::string picturesTo;
+    if (!siteShot.empty() && !cfg.capturePath.empty()) picturesTo = std::exchange(cfg.capturePath, {}), cfg.maxFrames = 1 << 30; // the scene takes them
     wl::SessionLog log(logPath);
     try {
         sd::Application app(cfg, argc, argv);
@@ -189,7 +193,7 @@ int main(int argc, char** argv) {
         else if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, steps, opt.pass02, view, opt.mods, opt.swap));
         else if (!reel.empty()) reelHow.mods = opt.mods, app.setScene(std::make_unique<wl::ReelScene>(reel, reelHow));
         else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
-        else if (raid) app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{opt.selftest, raidShot, opt.panel, flats && !opt.selftest, siteShot, {}, setOut}));
+        else if (raid) app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{opt.selftest, raidShot, opt.panel, flats && !opt.selftest, siteShot, picturesTo, {}, setOut}));
         else if (home.on) app.setScene(std::make_unique<wl::HomeScene>(opt, home));
         else if (storage) app.setScene(std::make_unique<wl::StorageScene>(opt, loot));
         else if (loot.on) app.setScene(std::make_unique<wl::LootScene>(opt, loot));

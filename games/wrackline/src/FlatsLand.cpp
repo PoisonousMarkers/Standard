@@ -112,16 +112,27 @@ const SiteFile* FlatsLand::site(const std::string& key) const {
     return s == m_sites.end() ? nullptr : &*s;
 }
 
-const SiteFile::Shot* FlatsLand::shot(const std::string& name, std::string* why) const {
-    std::string all;
+std::vector<FlatsLand::Picture> FlatsLand::pictures(const std::string& list, std::string* why) const {
+    std::vector<Picture> all, out;
     for (const SiteFile& s : m_sites)
-        for (const SiteFile::Shot& p : s.shots) {
-            const std::string full = s.key + ":" + p.name;
-            if (full == name) return &p;
-            all += (all.empty() ? "" : ", ") + full;
+        for (const SiteFile::Shot& p : s.shots) all.push_back({s.key + ":" + p.name, &p});
+    for (size_t at = 0; at <= list.size();) {
+        const size_t end = std::min(list.find(',', at), list.size());
+        std::string name = list.substr(at, end - at);
+        name.erase(0, name.find_first_not_of(' '));
+        name.erase(name.find_last_not_of(' ') + 1);
+        at = end + 1;
+        const size_t before = out.size();
+        for (const Picture& p : all)
+            if (name == "all" || p.name == name || p.name.starts_with(name + ":")) out.push_back(p);
+        if (out.size() > before) continue;
+        if (why) {
+            *why = "there is no picture \"" + name + "\", only: ";
+            for (const Picture& p : all) *why += (&p == &all.front() ? "" : ", ") + p.name;
         }
-    if (why) *why = "there is no \"" + name + "\", only: " + all;
-    return nullptr;
+        return {};
+    }
+    return out;
 }
 
 float FlatsLand::height(float x, float z) const {
@@ -269,18 +280,19 @@ void FlatsLand::build(World& world, const Art& art) const {
         t.castShadows = false;
         t.visible = static_cast<bool>(art.make);
         t.antiTiling = 0.6f;
-        t.macroVariation = 0.35f;
+        t.macroVariation = 0.7f;
         t.textureSize = 1024;
-        const auto layer = [](const char* name, float roughness) {
+        const auto layer = [](const char* name) {
             TerrainLayer l;
             l.name = name;
-            l.albedo = "textures/env/" + std::string(name) + ".jpg";
-            l.normal = "textures/env/" + std::string(name) + "_n.jpg";
+            l.albedo = "textures/env/" + std::string(name) + "_t.png"; // alpha: height
+            l.normal = "textures/env/" + std::string(name) + "_tn.png"; // alpha: roughness
             l.tiling = 8.0f;
-            l.roughness = roughness;
+            l.roughness = 1.0f;
+            l.heightBlend = 0.8f; // water stands between the ripples where a pool begins
             return l;
         };
-        t.layers = {layer("sand", 0.85f), layer("silt", 0.55f), layer("deep", 0.35f), layer("road", 0.8f)}; // the lower, the wetter
+        t.layers = {layer("sand"), layer("silt"), layer("deep"), layer("road")}; // the lower, the wetter
         t.data = m_data;
         world.add<Terrain>(e, std::move(t));
         world.add<RigidBody>(e, RigidBody::fixed(kLayerWorld));

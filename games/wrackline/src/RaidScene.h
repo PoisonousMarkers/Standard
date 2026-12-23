@@ -17,7 +17,8 @@ struct RaidOptions {
     int shot = 0; // a staged moment for screenshots, see stage(); nothing is read or saved
     bool panel = false; // of the yard, for the way back there
     bool flats = false; // the next raid is on the real Flats; one you are in goes on where it is
-    std::string siteShot = {}; // "cable-halls:yard", a picture that a site's file asks for: only what the place looks like
+    std::string siteShot = {}; // "cable-halls:yard, flats:giant" or "all", pictures that a site's file asks for: only what the place looks like
+    std::string picturesTo = {}; // where they go, one after the other: a folder, or the file for one; "": the first stays on the screen
     std::optional<RaidGame::Kit> setOut = {}; // at once, with this
     bool now = false; // no start page: on with the raid you are in, or a new one with the free kit
     std::shared_ptr<Campaign> game = nullptr; // the real game: straight into the raid it is in or goes out to, and home after it
@@ -76,6 +77,8 @@ private:
     void takeEvents();
     float angleTo(const vec3& p) const; // radians clockwise from straight ahead
     void stage();                       // --raid-shot
+    void showPicture();                 // --site-shot: the next of them
+    void takePictures();
     void selftestStep() override;       // --selftest
 
     // The ground (RaidLand.h)
@@ -86,7 +89,10 @@ private:
     RaidOptions m_how;
     LandRef m_land;
     std::unique_ptr<SiteView> m_sites; // none on the grey ground
-    const SiteFile::Shot* m_siteShot = nullptr;
+    std::vector<FlatsLand::Picture> m_pictures; // --site-shot
+    size_t m_picture = 0;
+    int m_pictureFrame = 0;
+    const SiteFile::Shot* m_siteShot = nullptr; // the one of them you see
     int m_raidShot;
     bool m_showAll = false; // screenshots: as if the key for all ways out were held
     LootData m_data;

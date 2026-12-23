@@ -34,8 +34,13 @@ public:
     static constexpr int kSamples = 1025;
     const std::vector<SiteFile>& sites() const { return m_sites; }
     const SiteFile* site(const std::string& key) const;
-    // "cable-halls:yard"; null, and `why` lists what there is, when there is no such picture.
-    const SiteFile::Shot* shot(const std::string& name, std::string* why = nullptr) const;
+    struct Picture {
+        std::string name; // "cable-halls:from the bank"
+        const SiteFile::Shot* shot;
+    };
+    // "cable-halls:yard, flats:giant"; "cable-halls" is every picture of that site, "all" every one there is. Empty,
+    // and `why` lists what there is, when one of them is not there.
+    std::vector<Picture> pictures(const std::string& list, std::string* why = nullptr) const;
     const TerrainData& ground() const { return *m_data; }
 
 private:
