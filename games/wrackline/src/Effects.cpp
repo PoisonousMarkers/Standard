@@ -145,22 +145,16 @@ struct Effects::Impl {
         std::array<Entity, 2> petals{kNullEntity, kNullEntity};
         float left = 0.0f, length = 0.05f, power = 0.0f;
     };
-    struct Mark {
-        Entity entity = kNullEntity;
-        float age = -1.0f; // below 0: not in use
-        vec3 size{0.0f};
-    };
     World* world = nullptr;
     std::array<ParticleEmitter, kPuffCount> looks;
     std::array<std::vector<Emitter>, kPuffCount> pools;
     std::array<Flash, 5> flashes;
-    std::array<Mark, 72> marks;
     std::vector<Entity> tracers, lines;
     struct Landing { Entity ring = kNullEntity, closing = kNullEntity, shell = kNullEntity; };
     std::vector<Landing> landings;
     Entity beam = kNullEntity;
     float beamLeft = 0.0f;
-    size_t nextFlash = 0, nextMark = 0;
+    size_t nextFlash = 0;
     float clock = 0.0f;
     u32 seed = 7;
 
@@ -214,18 +208,6 @@ struct Effects::Impl {
             show(f.petals[i], true);
         }
     }
-
-    void mark(const vec3& at, const vec3& normal, float size) {
-        Mark& k = marks[nextMark];
-        nextMark = (nextMark + 1) % marks.size();
-        k.age = 0.0f;
-        k.size = vec3(size, 0.004f, size * (0.8f + 0.4f * random()));
-        Transform& t = world->get<Transform>(k.entity);
-        t.position = at + normal * 0.002f;
-        t.rotation = upTo(normal) * glm::angleAxis(random() * math::kTau, math::kUp);
-        t.scale = k.size;
-        show(k.entity, true);
-    }
 };
 
 void Effects::build(World& world, const Art& art) {
@@ -263,7 +245,6 @@ void Effects::build(World& world, const Art& art) {
     hole.color = vec4(0.055f, 0.055f, 0.06f, 1.0f);
     hole.roughness = 0.95f;
     hole.castShadows = false;
-    for (Impl::Mark& k : b.marks) k.entity = b.thing(art.cylinder, hole);
     glow.emissiveIntensity = 7.0f;
     for (int i = 0; i < 64; ++i) b.tracers.push_back(b.thing(art.cube, glow));
     glow.emissive = kThreat;
@@ -278,6 +259,8 @@ void Effects::build(World& world, const Art& art) {
 void Effects::play(const FxEvent& e, const vec3& muzzle) {
     if (!m) return;
     Impl& b = *m;
+    if (e.type == Fx::PlateHit || e.type == Fx::CoreHit || e.type == Fx::WeakHit) // it finds the part itself
+        m_marks.machine(e.position, e.normal, e.type == Fx::PlateHit, 0.05f);
     const vec3 n = glm::length(e.normal) > 1e-4f ? glm::normalize(e.normal) : math::kUp;
     const vec3 at = e.position;
     switch (e.type) {
@@ -309,7 +292,7 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
         b.puff(kDust, at + vec3(0, 0.1f, 0), math::kUp, 30);
         b.puff(kChips, at + vec3(0, 0.1f, 0), math::kUp, 30);
         b.puff(kAmberSparks, at + vec3(0, 0.2f, 0), math::kUp, 24);
-        b.mark(at, math::kUp, 1.2f);
+        m_marks.scorch(at, math::kUp, 1.2f);
         break;
     case Fx::PodUp: // the dust of the yard off its hinge
         b.puff(kDust, at, math::kUp, 5);
@@ -324,13 +307,13 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
         b.puff(kChips, at + n * 0.06f, n, 9);
         b.puff(kAmberSparks, at + n * 0.10f, n, 9);
         // 1: it burst on you. On a wall lower and smaller: rockets come in just under the edge of low cover.
-        if (e.value != 1) n.y > 0.7f ? b.mark(at, n, 0.45f) : b.mark(at - math::kUp * 0.2f, n, 0.30f);
+        if (e.value != 1) n.y > 0.7f ? m_marks.scorch(at, n, 0.45f) : m_marks.scorch(at - math::kUp * 0.2f, n, 0.30f);
         break;
     case Fx::RobotPulse: b.flash(at, n, 0.20f, 16.0f, kColdGlow, 0.07f); break;
     case Fx::WallHit:
         b.puff(kDust, at + n * 0.03f, n, 7);
         b.puff(kChips, at + n * 0.02f, n, 8);
-        b.mark(at, n, 0.075f);
+        m_marks.bullet(at, n, Ground::Concrete, 0.075f);
         break;
     case Fx::PlateHit: b.puff(kGreySparks, at + n * 0.02f, n, 14); break;
     case Fx::PlateBreak:
@@ -498,17 +481,6 @@ void Effects::update(float dt) {
         t.scale.x = t.scale.y = 0.16f * math::saturate(b.beamLeft / 0.18f);
         b.show(b.beam, b.beamLeft > 0.0f);
     }
-    constexpr float kMarkLife = 25.0f;
-    for (Impl::Mark& k : b.marks) {
-        if (k.age < 0.0f) continue;
-        k.age += dt;
-        const float left = math::saturate((kMarkLife - k.age) / 2.0f);
-        world.get<Transform>(k.entity).scale = vec3(k.size.x * left, k.size.y, k.size.z * left) + vec3(1e-4f);
-        if (left <= 0.0f) {
-            k.age = -1.0f;
-            b.show(k.entity, false);
-        }
-    }
     // Loose parts lie there for a while, then shrink away. By then they are at rest, so the
     // body goes first: a changing scale would rebuild its collision shape every frame.
     for (auto [e, debris, t] : world.view<Debris, Transform>().each()) {
@@ -536,10 +508,6 @@ void Effects::clear() {
         f.left = 0.0f;
         b.world->get<PointLightComponent>(f.light).enabled = false;
         for (const Entity e : f.petals) b.show(e, false);
-    }
-    for (Impl::Mark& k : b.marks) {
-        k.age = -1.0f;
-        b.show(k.entity, false);
     }
     for (const Entity e : b.tracers) b.show(e, false);
     for (const Entity e : b.lines) b.show(e, false);
