@@ -1,6 +1,7 @@
 #pragma once
 // How the robots show what they are: the lamp that tells their mood (its light, its halo and its rhythm), what
-// damage does to their skin, the smoke and sparks of a wreck, and the traces they leave on the ground.
+// damage does to their skin, and the smoke and sparks of a wreck. Their tracks and scorches are in Marks.h, what
+// their wheels throw up and the smoke of a damaged one in Effects.h.
 // It only looks at the robots. Nothing here has a body, moves a node or draws from the game's random
 // numbers, so a fight runs the same with and without it.
 //
@@ -8,7 +9,6 @@
 //   drawRobotModels(world(), renderer, alpha);
 //   m_signs.draw(renderer, world(), alpha);
 #include "RobotMotes.h"
-#include "RobotTraces.h"
 #include "RobotWounds.h"
 #include "Robots.h"
 #include <span>
@@ -30,8 +30,7 @@ LampSign lampSign(Mood mood, float inMood, float inAttack, float clock);
 
 // The ground they are on. Left empty it is dry and level where they stand.
 struct SignsGround {
-    std::function<float(const vec3&)> height, water;
-    float wet = -1.0e9f; // ground below this has been under the sea: no dust there
+    std::function<float(const vec3&)> water;
 };
 
 class RobotSigns {
@@ -49,7 +48,6 @@ public:
     size_t lamps() const { return m_lamps.size(); }
     size_t lights() const { return m_lights; }
     const RobotMotes& motes() const { return m_motes; }
-    const RobotTraces& traces() const { return m_traces; }
     static float smokesFor(int robot); // s
 
 private:
@@ -63,8 +61,7 @@ private:
         int hidden = -1;
         std::vector<Torn> torn;
         std::vector<float> tornFor; // s
-        float nextSpark = 0.0f, smoke = 0.0f, ember = 0.0f, dust = 0.0f;
-        float yaw = 0.0f, speed = 0.0f, effort = 0.0f;
+        float nextSpark = 0.0f, smoke = 0.0f, ember = 0.0f;
     };
     struct Lamp {
         vec3 at{0.0f}, way{0, 0, -1};
@@ -76,14 +73,12 @@ private:
     void lamp(const Robot& robot, Record& r, World& world, const vec3& eye, float alpha, float dt);
     void skin(const Robot& robot, Record& r, World& world, float dt);
     void wreck(const Robot& robot, Record& r, World& world, const SignsGround& ground, float alpha, float dt);
-    void wheels(const Robot& robot, Record& r, World& world, const SignsGround& ground, float away, float dt);
     void sparks(const vec3& at, const vec3& way, int count, const vec3& colour);
 
     std::vector<Record> m_records;
     std::vector<Lamp> m_lamps; // the nearest first
     size_t m_lights = 0;       // of those, how many light up what is round them
     RobotMotes m_motes;
-    RobotTraces m_traces;
     TextureRef m_halo, m_soot;
     std::array<MeshRef, 3> m_tornMesh;
     MeshRef m_sootMesh;

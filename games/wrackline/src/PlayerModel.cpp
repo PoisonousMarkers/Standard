@@ -513,6 +513,8 @@ void PlayerModel::build(World& world, const Art& art) {
     add(kMagazine, box, {0, 0, 0}, {0.022f, 0.10f, 0.038f}, kSteel * 0.7f, rx(-0.2f), 0.6f, 0.0f, kBodkin);
 }
 
+const Footwork* PlayerModel::steps() const { return m && m->fluid ? &m->steps : nullptr; }
+
 void PlayerModel::setVisible(bool visible) {
     if (!m) return;
     m->visible = visible;

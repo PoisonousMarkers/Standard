@@ -1,5 +1,5 @@
 // Sky: single-scattering atmosphere (Rayleigh + Mie, Nishita-style ray march) lit by the
-// sun, plus the sun disk. Drawn behind the scene (and into the reflection probe faces).
+// sun, plus clouds and the sun disk. Drawn behind the scene (and into the reflection probe faces).
 #include "frame.hlsli"
 #include "post.hlsli"
 #include "atmosphere.hlsli"
@@ -12,6 +12,10 @@ float4 main(PSInput input) : SV_Target0 {
     float3 sunLight = SunColor.rgb * INV_PI;
     float3 viewT;
     float3 sky = skyWithoutSun(dir, sunDir, sunLight, viewT);
+
+    // The reflection probe under drifting clouds does without the disk: surfaces get the sun as a light, and the
+    // whole ground would flicker with every gap that passes in front of it.
+    if (CloudParams.z > 0.5) return float4(sky * SkyParams.y, 1.0);
 
     // Sun disk with limb darkening, kept within a range bloom can handle.
     float cosR = cos(max(SunParams.z, 0.002));

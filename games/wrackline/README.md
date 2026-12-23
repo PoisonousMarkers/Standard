@@ -201,7 +201,14 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--screenshot FILE` | ends after 40 frames and saves the last one |
 | `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena, 5 Bulwark, 6 models, 7 Locker |
 | `--gadgets` | the decoy bell, fog pot and limpet charge, cables and crates to break, and the rules for what machines hear |
-| `--shot N` | a staged moment for screenshots, 1 to 24, or 0 for the menu (with `--frames`, `--capture`) |
+| `--shot N` | a staged moment for screenshots, 1 to 25, or 0 for the menu (with `--frames`, `--capture`) |
+| `--raid-shot N` | a staged moment of a raid, 1 to 31, or 40 to 42 for marks and tracks; `--shot 40` to `46` are those of the yard |
+| `--weather N [--sky-at S]` | this weather for a picture: 0 overcast, 1 clear haze, 2 drizzle, 3 squall, 4 sea mist; S from 0 to 1 is how far the raid has got |
+| `--quality Q [--scale N] [--focus-blur]` | low, medium, high or ultra for this start, whatever is in the settings, with the picture's size from 0.5 to 1 |
+| `--screen NAME` | a screen effect held for a picture: hit, low, down, under, wet or blast |
+| `--graphics-page` | opens the graphics page, with `--shot 0`, another `--shot`, or `--raid-shot 9` |
+| `--fx <folder> [--part N]` | the effects, one by one, as pictures |
+| `--bench-graphics [file]` | what a frame costs here; `--bench-frames N`, `--bench-short` |
 | `--locker N` | a picture of the Locker's fight, 1 to 9, played by the real rules and then held (with `--steps`, `--frames`, `--capture`) |
 | `--size W H` | window size |
 | `--mods ID,ID` | start with these gun mods fitted (ids in `gun_mods.json`) |
@@ -283,7 +290,8 @@ Every number is in `assets/data/raid.json`, with the defaults in `src/RaidRules.
   tests of the rules.
 - `RaidSave`: the profile and the checkpoint, in one file.
 - `RaidScene`, `RaidHud`, `RaidProps`: devices, pages, and the sea and ways out as you see them. `--raid-shot N`
-  (1 to 29) shows a staged moment, 13 to 19 the seven sites from above, 26 to 29 wrecks.
+  (1 to 31) shows a staged moment, 13 to 19 the seven sites from above, 26 to 29 wrecks, 30 and 31 a hall without sky;
+  40 to 42 marks and tracks.
 - `RaidGround`: the boxes, both navmeshes, the machines' posts, the places for cases (`raid_...` in `loot.json`) and
   what lies about. `RaidSea`: `RealTide`, the tide of `Tide.h` stretched over a raid's own phases.
 

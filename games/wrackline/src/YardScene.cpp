@@ -97,30 +97,10 @@ void yardLook(Scene& scene) {
     scene.camera.nearPlane = 0.1f; // keeps close faces apart further off; the camera stays 0.2 m from walls
     scene.camera.farPlane = 400.0f;
     Environment& e = scene.environment;
-    e.sky = e.sun = e.sunShadows = true;
-    e.sunDirection = glm::normalize(vec3(-0.45f, -0.72f, -0.38f));
-    e.sunColor = vec3(1.0f, 0.93f, 0.82f);
-    e.sunIntensity = 2.6f;
-    e.ambient = vec3(0.52f, 0.58f, 0.66f);
-    e.skyHaze = 2.2f;
-    e.fog = true;
-    e.fogColor = vec3(0.62f, 0.66f, 0.70f);
-    e.fogStart = 40.0f;
-    e.fogEnd = 420.0f;
-    e.fogNoise = 0.0f;
-    e.sunVolumetric = 0.2f;
-    e.shadowDistance = 70.0f;
+    applySky(skyLook({}), e);
     // One capture of the yard is enough: following the camera would redraw it as you run.
     e.probeFollowsCamera = false;
     e.probePosition = vec3(-14.0f, 6.0f, 9.0f);
-    PostProcess& p = e.post;
-    p.tonemapper = Tonemapper::AgX;
-    p.exposure = 1.05f;
-    p.bloomIntensity = 0.08f;
-    // Nothing that softens the picture or hides a target.
-    p.vignette = 0.0f;
-    p.filmGrain = 0.0f;
-    p.chromaticAberration = 0.0f;
 }
 
 void yardArt(Renderer& r, Art& art, bool pass02) {
@@ -141,6 +121,7 @@ void YardScene::onEnter() {
     yardLook(*this);
     loadTuning(m_tuning);
     if (!m_options.selftest) loadSettings();
+    loadGraphics();
     yardArt(r, m_art, m_options.pass02);
     if (m_options.gadgets) m_art.puff = puffTexture(r);
 
@@ -152,6 +133,12 @@ void YardScene::onEnter() {
     m_player.build(world(), m_art);
     m_parts.build(world(), m_art, m_player);
     m_effects.build(world(), m_art);
+    m_effects.marks().build(world(), r);
+    m_weather.build(*this, m_art);
+    m_weather.hold(m_options.weather, m_options.skyAt);
+    m_screenFx.build(*this);
+    if (!m_options.screen.empty() && !m_screenFx.hold(m_options.screen)) SD_WARN("--screen: there is no '{}'", m_options.screen);
+    useGraphics();
     if (m_options.gadgets) m_gadgetView.build(world(), physics(), m_art);
     m_rocketView.build(world(), m_art);
     m_signs.build(r);
@@ -178,6 +165,10 @@ void YardScene::opened() {
     else if (m_options.selftest) play(Area::Range);
     else if (m_options.area >= 0) play(static_cast<Area>(std::min(m_options.area, static_cast<int>(Area::Count) - 1)));
     else openMenu(true);
+    if (m_options.graphicsPage) {
+        openMenu(m_options.shot <= 0);
+        (m_options.shot <= 0 ? m_mainMenu : m_pauseMenu).showGraphics(true);
+    }
     if (m_options.bench) {
         play(Area::Range);
         m_sim->motor().teleport(Sim::kBench + vec3(0, 0, 1.0f));
@@ -188,6 +179,7 @@ void YardScene::opened() {
 }
 
 void YardScene::onExit() {
+    if (m_showGpu) app().renderer().setGpuTiming(false);
     m_soundscape.stop(app().audio());
     for (const WatchId id : m_watches) app().assetWatcher().unwatch(id);
     app().setTimeScale(1.0f);
@@ -225,10 +217,10 @@ void YardScene::buildMenus() {
         if (std::string error; !m_campaign->startNew(&error)) return m_mainMenu.showError(error);
         enterGame("A new game. Pack what you own, or go out with the free kit: it is always there.");
     };
-    a.raid = [this] { app().setScene(std::make_unique<RaidScene>(RaidOptions{})); };
+    a.raid = [this] { app().setScene(std::make_unique<RaidScene>(RaidOptions{.graphics = m_options.graphics})); };
     a.home = [this] {
-        const Options back{.gadgets = m_options.gadgets, .panel = m_options.panel};
-        app().setScene(std::make_unique<HomeScene>(Options{}, HomeOptions{.on = true, .back = [back] { return std::make_unique<YardScene>(back); }}));
+        const Options back{.gadgets = m_options.gadgets, .panel = m_options.panel, .graphics = m_options.graphics};
+        app().setScene(std::make_unique<HomeScene>(Options{.graphics = m_options.graphics}, HomeOptions{.on = true, .back = [back] { return std::make_unique<YardScene>(back); }}));
     };
     a.sensitivity = [this](float v) { m_tuning.controls.sensitivity = v; };
     a.volume = [this](float v) {
@@ -237,6 +229,7 @@ void YardScene::buildMenus() {
         m_soundscape.setVolume(v);
     };
     a.changed = [this] { saveSettings(); };
+    a.graphics = graphicsActions();
     a.panel = m_options.panel;
     a.gadgets = m_options.gadgets;
     m_mainMenu.build(*this, true, a, m_tuning.controls);
@@ -248,8 +241,8 @@ void YardScene::buildMenus() {
 
 // Where the game is: in a raid, or in High Staithe.
 void YardScene::enterGame(const std::string& notice) {
-    if (m_campaign->out()) app().setScene(std::make_unique<RaidScene>(RaidOptions{.panel = m_options.panel, .game = m_campaign}));
-    else app().setScene(std::make_unique<HomeScene>(Options{.gadgets = true, .panel = m_options.panel}, HomeOptions{.on = true, .game = m_campaign, .notice = notice}));
+    if (m_campaign->out()) app().setScene(std::make_unique<RaidScene>(RaidOptions{.panel = m_options.panel, .graphics = m_options.graphics, .game = m_campaign}));
+    else app().setScene(std::make_unique<HomeScene>(Options{.gadgets = true, .panel = m_options.panel, .graphics = m_options.graphics}, HomeOptions{.on = true, .game = m_campaign, .notice = notice}));
 }
 
 // --- Gun mods -------------------------------------------------------------------------------
@@ -306,6 +299,43 @@ void YardScene::loadSettings() {
     if (!text.empty() && !parseTuning(m_tuning, "movement", text, &error)) SD_WARN("settings.json ignored: {}", error);
 }
 
+// Pictures, self-tests and anything with counted frames show the defaults, never the player's own.
+void YardScene::loadGraphics() {
+    m_graphics = m_ownGraphics = {};
+    if (!m_options.selftest && m_options.shot < 0 && app().config().maxFrames <= 0) {
+        std::string problem;
+        const std::string path = settingsPath(app());
+        m_graphics = m_ownGraphics = readGraphics(path.empty() ? std::string() : readFile(path), &problem);
+        if (!problem.empty()) SD_WARN("settings.json, graphics: {}. The defaults are used for that.", problem);
+    }
+    if (m_options.graphics) m_graphics = *m_options.graphics;
+}
+
+void YardScene::useGraphics() {
+    applyGraphics(m_graphics, app().renderer());
+    m_effects.setDetail(m_graphics.effects);
+    m_weather.setDetail(m_graphics.effects, m_graphics.weather);
+    m_screenFx.setGraphics(m_graphics);
+}
+
+void YardScene::setGraphics(const GraphicsSettings& g) {
+    m_graphics = g;
+    useGraphics();
+}
+
+GraphicsActions YardScene::graphicsActions() {
+    GraphicsActions a;
+    a.now = [this] { return m_graphics; };
+    a.set = [this](const GraphicsSettings& g) {
+        setGraphics(g);
+        m_options.graphics.reset(); // chosen here: from now on it is the player's own
+        m_ownGraphics = g;
+        saveSettings();
+    };
+    a.support = [this] { return GraphicsSupport{app().renderer().dlssSupported(), app().renderer().rayTracingSupported()}; };
+    return a;
+}
+
 void YardScene::saveSettings() {
     if (m_options.selftest || m_options.shot >= 0) return;
     const std::string path = settingsPath(app());
@@ -314,6 +344,7 @@ void YardScene::saveSettings() {
     // Only what the menu can change: everything else in "Controls" stays with movement.json.
     const Json all = Json::parse(writeTuning(m_tuning, "movement"))["Controls"];
     for (const char* key : {"Mouse Sensitivity", "Volume"}) out["Controls"][key] = all[key];
+    out["Graphics"] = writeGraphics(m_ownGraphics);
     const std::string text = out.dump(2) + "\n";
     if (!SDL_SaveFile(path.c_str(), text.data(), text.size())) SD_WARN("settings not saved: {}", SDL_GetError());
 }
@@ -322,6 +353,8 @@ void YardScene::saveSettings() {
 
 void YardScene::clearShow() {
     m_effects.clear();
+    m_weather.clear();
+    m_screenFx.clear();
     m_gadgetView.clear();
     m_rocketView.clear();
     m_signs.clear();
@@ -504,7 +537,11 @@ void YardScene::update(float dt) {
         else if (!menuOpen()) openBench();
     }
     if (restarts() && in.pressed(SDL_SCANCODE_F5) && !m_mainMenu.visible()) play(m_sim->area());
-    if (in.pressed(SDL_SCANCODE_F2)) m_showInfo = !m_showInfo;
+    if (in.pressed(SDL_SCANCODE_F2)) { // nothing, frames a second, and the graphics card's time too (measuring it costs a little)
+        m_showGpu = m_showInfo && !m_showGpu;
+        m_showInfo = m_showGpu || !m_showInfo;
+        app().renderer().setGpuTiming(m_showGpu);
+    }
     if (in.pressed(SDL_SCANCODE_F4)) {
         m_tuning.motion.fluid = !m_tuning.motion.fluid;
         m_notice = m_tuning.motion.fluid ? "New movement (F4 switches)" : "Movement as in version 3 (F4 switches)";
@@ -567,12 +604,14 @@ void YardScene::draw(float alpha, float dt) {
     p.fadeDistance = m_tuning.camera.fadeDistance;
     m_player.pose(p, dt);
     m_parts.pose(m_player, m_sim->loadout(), m_sim->partChange().id());
+    m_effects.marks().feet(*m_sim, m_player.steps(), skyClock().water);
 
     const vec3 muzzle = GunParts::muzzle(m_player, m_sim->loadout(), m_sim->guns().current());
     m_effects.update(dt); // before the new ones, so a flash is drawn at full strength at least once
     m_sounds.setIndoors(m_soundscape.indoors());
     for (const FxEvent& e : m_shown) {
         m_effects.play(e, muzzle);
+        m_screenFx.play(e, camera.position);
         m_sounds.play(app().audio(), e, camera.position);
         if (e.type == Fx::MuzzleFlash || e.type == Fx::RobotMuzzle) m_soundscape.radio().shots();
         if (e.type == Fx::PlayerHit) {
@@ -587,6 +626,7 @@ void YardScene::draw(float alpha, float dt) {
         m_sounds.mark(app().audio(), static_cast<int>(mark));
     }
     m_marks.clear();
+    m_effects.follow(*m_sim, skyClock().water, dt);
     m_effects.drawBullets(m_sim->bullets(), alpha, muzzle);
     m_effects.drawThreats(m_sim->railLines(), m_sim->shells());
     if (m_options.gadgets) m_gadgetView.update(*m_sim, alpha, dt);
@@ -695,6 +735,11 @@ void YardScene::updateHud(float dt) {
         std::snprintf(line, sizeof(line), "%s  %.1f m/s", motor.sprinting() ? "Sprinting" : motor.state() == MoveState::Ground && motor.crouched() ? "Crouched" : moveStateName(motor.state()),
                       static_cast<double>(motor.horizontalSpeed()));
         s.line = line;
+        if (const GpuFrameTiming& gpu = app().renderer().gpuFrameTiming(); m_showGpu && gpu.frame != 0) {
+            m_gpuMs = m_gpuMs > 0.0f ? math::damp(m_gpuMs, gpu.gpuMs, 4.0f, dt) : gpu.gpuMs;
+            std::snprintf(line, sizeof(line), "Graphics card %.1f ms  ", static_cast<double>(m_gpuMs));
+            s.line = line + s.line;
+        }
     }
     s.notice = std::exchange(m_notice, std::string());
     m_hud.update(s, dt);
@@ -703,12 +748,26 @@ void YardScene::updateHud(float dt) {
 void YardScene::render(Renderer& renderer, float alpha) {
     const float dt = menuOpen() ? 0.0f : math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f);
     draw(alpha, dt);
+    if (m_options.shot >= 40) viewMarks();
+    m_weather.update(*this, skyClock(), dt);
+    {
+        ScreenState s;
+        s.playing = !menuOpen();
+        s.health = math::saturate(m_sim->health() / std::max(m_tuning.health.health, 1.0f));
+        s.alive = m_sim->alive();
+        s.underWater = std::max(m_sim->waterAt(camera.position) - camera.position.y, 0.0f);
+        s.aim = m_sim->guns().aimBlend();
+        s.aimDistance = glm::length(m_sim->aim().point - camera.position);
+        m_screenFx.update(*this, s, dt);
+    }
     m_soundscape.update(app().audio(), *m_sim, soundPlace(), math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f));
     if (!menuOpen() && !m_bench.visible()) updateHud(dt);
     Scene::render(renderer, alpha);
     m_signs.update(*m_sim, world(), camera, alpha, dt);
     drawRobotModels(world(), renderer, alpha);
     m_signs.draw(renderer, world(), alpha);
+    m_effects.marks().draw(renderer, alpha);
+    m_weather.draw(renderer);
     if (m_options.gadgets) m_gadgetView.drawFog(renderer);
 }
 
@@ -742,7 +801,9 @@ void YardScene::stage() {
         {{20.0f, 0, -19.2f}, west + 0.1f, 0.0f, 0, false, false, {0, 0}, false}, // 22 a cable to cut
         {{-30, 0, -66}, west, 0.0f, 0, false, true, {0, 0}, false},             // 23 the Locker down its lane, woken by a shot
         {{-56.4f, 0, -37.6f}, 0.25f, -0.1f, 0, false, false, {0, 0}, false},     // 24 the gun bench
+        {{47.0f, 0, 19}, east, 0.55f, 0, false, false, {0, 0}, false},          // 25 in the tank, looking up from under the water
     };
+    if (m_options.shot >= 40) return stageMarks();
     const Stage& s = stages[std::clamp(m_options.shot, 1, static_cast<int>(std::size(stages))) - 1];
     play(m_sim->yard().areaAt(s.at));
     m_sim->motor().teleport(s.at);

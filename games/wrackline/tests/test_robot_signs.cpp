@@ -22,12 +22,12 @@ struct Shown {
     bool bounded() const {
         for (size_t k = 0; k < kMoteKinds; ++k)
             if (signs.motes().count(static_cast<MoteKind>(k)) > RobotMotes::kMost[k]) return false;
-        return signs.lights() <= RobotSigns::kMostLights && signs.traces().strips() <= RobotTraces::kMostStrips && signs.traces().scorches() <= RobotTraces::kMostScorches;
+        return signs.lights() <= RobotSigns::kMostLights;
     }
     bool empty() const {
         for (size_t k = 0; k < kMoteKinds; ++k)
             if (signs.motes().count(static_cast<MoteKind>(k)) > 0) return false;
-        return signs.lamps() == 0 && signs.lights() == 0 && signs.traces().strips() == 0 && signs.traces().scorches() == 0;
+        return signs.lamps() == 0 && signs.lights() == 0;
     }
 };
 
@@ -132,53 +132,7 @@ TEST_CASE("one light for a living robot near the camera, none far off, none on a
     CHECK(s.signs.lamps() == 0);
 }
 
-TEST_CASE("a Drover on its round leaves tracks and dust, and they go again") {
-    Fight f;
-    Shown s;
-    const Robot& d = f.add(RobotKind::Drover, f.yard.penRoute[0], 0.0f, f.yard.pen, f.yard.penRoute);
-    float driven = 0.0f;
-    size_t dust = 0;
-    vec3 before = d.position();
-    for (float t = 0; t < 14.0f; t += kDt) {
-        f.step();
-        s.frame(f);
-        driven += flat(d.position(), before);
-        before = d.position();
-        dust = std::max(dust, s.signs.motes().count(MoteKind::Dust));
-        CHECK_UNARY(s.bounded());
-    }
-    MESSAGE("drove " << driven << " m, tracks of " << s.signs.traces().trackLength() << " m, up to " << dust << " puffs");
-    REQUIRE(driven > 5.0f);
-    CHECK(s.signs.traces().trackLength() > 0.7f * driven);
-    CHECK(s.signs.traces().trackLength() < 1.6f * driven);
-    CHECK(dust > 2);
-    CHECK(s.signs.motes().count(MoteKind::Spray) == 0);
-
-    // On wet silt it is spray; in the water there are no tracks.
-    s.signs.clear();
-    s.ground.wet = 100.0f;
-    size_t spray = 0;
-    for (float t = 0; t < 14.0f; t += kDt) {
-        f.step();
-        s.frame(f);
-        spray = std::max(spray, s.signs.motes().count(MoteKind::Spray));
-    }
-    CHECK(spray > 2);
-    s.signs.clear();
-    s.ground.water = [](const vec3&) { return 0.3f; };
-    for (float t = 0; t < 14.0f; t += kDt) f.step(), s.frame(f);
-    CHECK(s.signs.traces().strips() == 0);
-
-    // With nobody there any more, everything fades in its time.
-    RobotTraces traces;
-    for (int i = 0; i < 40; ++i) traces.rolls(1, {vec3(-0.6f, 0, -0.1f * static_cast<float>(i)), vec3(0.6f, 0, -0.1f * static_cast<float>(i))});
-    CHECK(traces.strips() > 0);
-    traces.lifts(1);
-    for (float t = 0; t < RobotTraces::kTrackStays + RobotTraces::kTrackFades + 1.0f; t += 0.1f) traces.update(0.1f);
-    CHECK(traces.strips() == 0);
-}
-
-TEST_CASE("a wreck smokes for half a minute, sparks, scorches the ground, and is done") {
+TEST_CASE("a wreck smokes for half a minute, sparks, and is done") {
     Fight f;
     Shown s;
     Robot& d = f.add(RobotKind::Drover, {-42, 0, -37}, kEast, kOpen);
@@ -199,7 +153,6 @@ TEST_CASE("a wreck smokes for half a minute, sparks, scorches the ground, and is
     CHECK(embers > 3);
     CHECK(sparks > 3);
     CHECK(smoked > 11.0f);
-    CHECK(s.signs.traces().scorches() == 1);
     for (int id = 0; id < 200; ++id) {
         CHECK(RobotSigns::smokesFor(id) >= 20.0f);
         CHECK(RobotSigns::smokesFor(id) <= 40.0f);
@@ -210,22 +163,11 @@ TEST_CASE("a wreck smokes for half a minute, sparks, scorches the ground, and is
     CHECK(heatAt(20.0f) == 0.0f);
 
     f.robots.clear();
-    for (float t = 0; t < RobotTraces::kScorchStays + RobotTraces::kScorchFades + 1.0f; t += 0.05f) s.frame(f, 0.05f);
+    for (float t = 0; t < 10.0f; t += 0.05f) s.frame(f, 0.05f);
     CHECK_UNARY(s.empty());
 }
 
-TEST_CASE("marks and motes stay within their number, whatever happens") {
-    RobotTraces traces;
-    for (int step = 0; step < 4000; ++step) {
-        for (int robot = 0; robot < 12; ++robot) {
-            const float z = 0.09f * static_cast<float>(step), x = 4.0f * static_cast<float>(robot);
-            traces.rolls(robot, {vec3(x - 0.5f, 0, z), vec3(x + 0.5f, 0, z)});
-        }
-        traces.scorch(step, vec3(0.0f), 1.0f, 0.0f, nullptr);
-        traces.update(0.001f);
-        REQUIRE(traces.strips() <= RobotTraces::kMostStrips);
-        REQUIRE(traces.scorches() <= RobotTraces::kMostScorches);
-    }
+TEST_CASE("motes stay within their number, whatever happens") {
     RobotMotes motes;
     for (size_t k = 0; k < kMoteKinds; ++k) {
         for (int i = 0; i < 1000; ++i) motes.add(static_cast<MoteKind>(k), Mote{});
@@ -238,7 +180,6 @@ TEST_CASE("marks and motes stay within their number, whatever happens") {
 TEST_CASE("nothing of the robots' signs is left in the next area") {
     Shown s;
     fought(&s, 3);
-    CHECK(s.signs.traces().strips() > 0);
     CHECK(s.signs.motes().count(MoteKind::Smoke) > 0);
     s.signs.clear();
     CHECK_UNARY(s.empty());
@@ -247,7 +188,6 @@ TEST_CASE("nothing of the robots' signs is left in the next area") {
     next.step();
     s.frame(next);
     CHECK(s.signs.lamps() == 1);
-    CHECK(s.signs.traces().strips() + s.signs.traces().scorches() == 0);
 }
 
 TEST_CASE("the same seed gives the same robots, with their signs and without") {

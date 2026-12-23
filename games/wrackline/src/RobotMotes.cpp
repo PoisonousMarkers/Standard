@@ -14,8 +14,6 @@ struct Habit {
     bool puffs;
 };
 constexpr std::array<Habit, kMoteKinds> kHabits{{
-    {0.15f, 2.2f, 0.12f, 0.35f, ParticleBlend::Alpha, ParticleRenderMode::Billboard, 0.25f, 0.9f, true},
-    {9.81f, 0.4f, 0.05f, 0.60f, ParticleBlend::Alpha, ParticleRenderMode::Billboard, 0.05f, 0.9f, false},
     {-0.10f, 0.35f, 0.10f, 0.30f, ParticleBlend::Alpha, ParticleRenderMode::Billboard, 0.40f, 0.85f, true},
     {-0.90f, 0.9f, 0.05f, 0.50f, ParticleBlend::Additive, ParticleRenderMode::Billboard, 0.0f, 0.0f, false},
     {9.81f, 0.8f, 0.0f, 0.55f, ParticleBlend::Additive, ParticleRenderMode::Stretched, 0.0f, 0.0f, false},

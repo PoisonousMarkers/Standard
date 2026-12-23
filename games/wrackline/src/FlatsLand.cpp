@@ -228,6 +228,7 @@ Field FlatsLand::field() const {
     f.drowsy = 150.0f;
     f.start = m_start;
     f.ground = [self](const vec3& p) { return self->height(p.x, p.z); };
+    f.hard = [self](const vec3& p) { return self->m_data->layerWeight(3, p.x + kHalf, p.z + kHalf) > 0.5f; }; // the road, see build()
     f.place = [self](const vec3& p) {
         for (const SiteFile& s : self->m_sites)
             if (!s.land() && s.bounds.contains(p)) return s.name.c_str();

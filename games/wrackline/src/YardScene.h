@@ -3,14 +3,17 @@
 #include "Effects.h"
 #include "GadgetView.h"
 #include "GunBench.h"
+#include "Graphics.h"
 #include "GunParts.h"
 #include "Hud.h"
 #include "PlayerModel.h"
 #include "RobotSigns.h"
 #include "RocketView.h"
+#include "ScreenFx.h"
 #include "Show.h"
 #include "Sounds.h"
 #include "Soundscape.h"
+#include "Weather.h"
 #include <memory>
 
 namespace wl {
@@ -28,6 +31,11 @@ struct Options {
     std::string mods;   // ids of gun mods to start with, with commas between
     std::string swap;   // with bench: the part to put on at once
     bool panel = false; // F1 opens the slider panel (only said in the menu here)
+    int weather = -1;   // for pictures: a WeatherKind instead of the raid's own,
+    float skyAt = -1.0f; // and the sky as it is at this share of a raid
+    std::optional<GraphicsSettings> graphics; // --quality: instead of the player's own, which stay in the file
+    std::string screen;        // --screen: a screen effect held for a picture (ScreenFx::hold)
+    bool graphicsPage = false; // for a picture: the graphics' page is open in the menu
     u64 seed = 0;       // of the next new game; 0: another one each time
 };
 extern int g_exitCode; // set by --selftest
@@ -49,6 +57,7 @@ public:
     // For the slider panel: the live values once they are loaded, and who has the mouse.
     virtual Tuning* tuning() { return m_sim ? &m_tuning : nullptr; }
     virtual bool wantsMouse() const { return m_sim && !menuOpen() && !m_bench.visible(); }
+    void setGraphics(const GraphicsSettings& g); // at once; what is in the file stays (GraphicsBench.h)
     bool atMainMenu() const { return m_mainMenu.visible(); }
 
 protected: // for scenes that add to this one
@@ -63,6 +72,10 @@ protected: // for scenes that add to this one
     virtual std::function<bool(int gun, const std::string& part)> benchHas() { return {}; } // which guns and parts there are; none: all
     bool padBench() const;
     void loadSettings();
+    void loadGraphics();
+    void useGraphics(); // m_graphics changed: the renderer and all effects follow
+    virtual SkyClock skyClock() const { return {}; }
+    GraphicsActions graphicsActions(); // for the pages that change them
     void saveSettings();
     void gather();      // devices to m_input, once a frame, before the first step that needs it
     void play(Area a);
@@ -82,6 +95,8 @@ protected: // for scenes that add to this one
     void clearShow();   // nothing of before flies about
     void stage();       // --shot
     void stageStep();   // the ones with gadgets go on
+    void stageMarks();  // 40 and up: marks on walls and machines (MarkShots.cpp)
+    virtual void viewMarks(); // from where
     virtual void selftestStep(); // --selftest
 
     Options m_options;
@@ -91,6 +106,9 @@ protected: // for scenes that add to this one
     std::unique_ptr<Sim> m_yardSim;
     Sim* m_sim = nullptr; // that one, or the one of a scene that has its own
     PlayerModel m_player;
+    GraphicsSettings m_graphics, m_ownGraphics; // in use; and the player's, for the file
+    Weather m_weather;
+    ScreenFx m_screenFx;
     Effects m_effects;
     GadgetView m_gadgetView;
     float m_useHold = 0.0f; // how long X has been down on a gamepad
@@ -109,12 +127,12 @@ protected: // for scenes that add to this one
     PlayerInput m_input;
     u64 m_gathered = ~u64(0); // frame the devices were last read on
     bool m_fireWas = false, m_fireReady = true, m_sprintOn = false, m_aimOn = false, m_aimWas = false, m_crouchWas = false;
-    bool m_showInfo = true, m_hadFocus = false;
+    bool m_showInfo = true, m_showGpu = false, m_hadFocus = false;
     float m_reloadHold = 0.0f;
     std::string m_notice;
     std::vector<FxEvent> m_shown;
     std::vector<Mark> m_marks;
-    float m_shake = 0.0f, m_menuTime = 0.0f;
+    float m_shake = 0.0f, m_menuTime = 0.0f, m_gpuMs = 0.0f;
     std::vector<WatchId> m_watches;
 
     // self-test

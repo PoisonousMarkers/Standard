@@ -151,6 +151,7 @@ Renderer::~Renderer() {
     m_meshes.clear();
     for (const Retired& r : m_retired) SDL_ReleaseGPUTexture(dev, r.texture);
     m_white.reset();
+    m_lensDirt.reset();
     m_flatNormal.reset();
     if (m_sampler) SDL_ReleaseGPUSampler(dev, m_sampler);
     if (m_linearClamp) SDL_ReleaseGPUSampler(dev, m_linearClamp);
@@ -179,6 +180,7 @@ Renderer::~Renderer() {
     for (SDL_GPUTransferBuffer* b : m_focusDownload)
         if (b) SDL_ReleaseGPUTransferBuffer(dev, b);
     releaseLines();
+    releaseDecals();
 }
 
 void Renderer::createPipelines() {
@@ -453,6 +455,8 @@ void Renderer::createPipelines() {
         if (fs) SDL_ReleaseGPUShader(dev, fs);
     }
 
+    createDecalPipeline();
+
     // Fullscreen passes.
     const auto hdr = m_hdrFormat;
     m_ssaoPipeline = makeFullscreenPipeline("ssao", 2, SDL_GPU_TEXTUREFORMAT_R8_UNORM);
@@ -498,7 +502,7 @@ void Renderer::createPipelines() {
     m_lumPipeline = makeFullscreenPipeline("lum", 1, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT);
     m_lumDownPipeline = makeFullscreenPipeline("lum_down", 1, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT);
     m_exposurePipeline = makeFullscreenPipeline("exposure", 2, SDL_GPU_TEXTUREFORMAT_R32_FLOAT);
-    m_compositePipeline = makeFullscreenPipeline("composite", 3, m_ldrFormat);
+    m_compositePipeline = makeFullscreenPipeline("composite", 5, m_ldrFormat);
     createLinePipeline();
 
     SDL_GPUGraphicsPipeline* all[] = {m_opaquePipeline,   m_transparentPipeline, m_prepassPipeline, m_shadowPipeline,
@@ -556,7 +560,7 @@ void Renderer::releasePipelines() {
                                        &m_gbufferPipeline, &m_skinnedGbufferPipeline,
                                        &m_skinnedShadowPipeline, &m_skinnedSunShadowPipeline, &m_skinnedProbePipeline,
                                        &m_particleAddPipeline, &m_particleOverPipeline,
-                                       &m_linePipeline, &m_uiPipeline};
+                                       &m_linePipeline, &m_uiPipeline, &m_decalPipeline};
     for (auto** p : all) {
         if (*p) SDL_ReleaseGPUGraphicsPipeline(dev, *p);
         *p = nullptr;
@@ -1018,6 +1022,8 @@ void Renderer::beginFrame(const Camera& camera, const Environment& env) {
     m_lights.clear();
     m_particles.clear();
     m_particleBatches.clear();
+    m_decals.clear();
+    m_decalBatches.clear();
     m_overlay.clear();
     m_ui.clear();
     m_lineVertices.clear();
@@ -1059,7 +1065,7 @@ Renderer::InstanceData Renderer::makeInstance(const mat4& model, const Material&
     inst.variation = vec4(std::clamp(material.antiTiling, 0.0f, 1.0f), std::clamp(material.macroVariation, 0.0f, 1.0f),
                           std::max(material.detailScale, 0.0f), std::clamp(material.detailStrength, 0.0f, 2.0f));
     inst.wet = vec4(std::clamp(material.wetness, 0.0f, 1.0f), std::clamp(material.puddles, 0.0f, 1.0f),
-                    std::max(material.puddleScale, 0.01f), material.paintMoves ? 1.0f : 0.0f);
+                    std::max(material.puddleScale, 0.01f) * (material.paintMoves ? -1.0f : 1.0f), material.paintMoves ? 1.0f : 0.0f);
     if (material.paintLoss > 0.0f) {
         // Flakes are laid out in the mesh's own space, scaled to metres (shaders/mesh.vert.hlsl):
         // they stay put on moving and skinned meshes.
@@ -1127,7 +1133,9 @@ void Renderer::drawSkinnedMesh(const Mesh& mesh, const mat4& model, const Materi
     const bool transparent = material.color.a < 0.999f || material.glass;
     DrawItem& item = transparent ? m_transparent.back() : m_opaque.back();
     item.firstJoint = m_lastJointOffset;
-    m_instances[item.instance].wet.w = 1.0f; // poses move it, wherever it stands
+    vec4& wet = m_instances[item.instance].wet;
+    wet.w = 1.0f; // poses move it, wherever it stands
+    wet.z = -std::abs(wet.z);
     AABB& bounds = m_instanceBounds[item.instance];
     bounds = skinnedBounds(mesh.jointBounds(), skinMatrices, model, bounds);
     if (transparent) {
@@ -1591,6 +1599,7 @@ void Renderer::renderFrame() {
     }
 
     uploadMotion(pc);
+    uploadDecals(pc);
     m_terrain->prepare(cmd); // height / weight uploads and chunk selection
     m_fluid->prepare(pc);    // particles and ripple heights
 
@@ -1631,6 +1640,7 @@ void Renderer::renderFrame() {
         passDone("Ray tracing");
         m_rayTracer->resolve(pc, rt);
         passDone(m_rrOn ? "RT composite" : "Denoise");
+        if (!m_decalBatches.empty()) passDecals(pc);
         if (liquids) { // rasterised onto the traced scene
             m_fluid->draw(pc);
             passDone("Liquids");
