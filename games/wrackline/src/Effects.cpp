@@ -20,6 +20,19 @@ enum Puff { kGreySparks, kAmberSparks, kChips, kDust, kSmoke, kSplash, kDrops, k
 // Nine rockets a second leave and nine burst: enough emitters that none is taken back while its puff still shows.
 constexpr std::array<int, kPuffCount> kPoolSize{4, 9, 9, 11, 3, 2, 2, 9};
 
+// Codex's pictures (assets/fx, put there by tools/fx_pack.py). Smoke, dust, splash and drops are 16 frames that grow and
+// fade by themselves; sparks and chips are four versions of one picture.
+void sheet(ParticleEmitter& e, const char* file) {
+    e.texture = file;
+    e.flipbookColumns = e.flipbookRows = 4;
+    e.blendFrames = true;
+}
+void versions(ParticleEmitter& e, const char* file) {
+    e.texture = file;
+    e.flipbookColumns = e.flipbookRows = 2;
+    e.randomFrame = true;
+}
+
 ParticleEmitter makePuff(Puff kind) {
     ParticleEmitter e = ParticleEmitter::preset(kind == kGreySparks || kind == kAmberSparks ? "sparks" : "smoke");
     e.autoPlay = false; // emit() only
@@ -28,12 +41,18 @@ ParticleEmitter makePuff(Puff kind) {
     e.rate = 0.0f;
     e.burstCount = 0;
     e.maxParticles = 48;
+    if (kind == kGreySparks || kind == kAmberSparks) versions(e, "fx/fx_sparks.png");
+    else if (kind == kChips) versions(e, "fx/fx_chips.png"), e.intensity = 2.0f; // the pictures are grey, the colours below are what it should look like
+    else if (kind == kDust) sheet(e, "fx/fx_dust_sheet.png"), e.intensity = 1.7f;
+    else if (kind == kSmoke || kind == kGunSmoke) sheet(e, "fx/fx_smoke_sheet.png");
+    else if (kind == kDrops) sheet(e, "fx/fx_drops.png");
+    else sheet(e, "fx/fx_splash_sheet.png");
     switch (kind) {
     case kGreySparks:
         e.lifetime = {0.15f, 0.40f};
         e.speed = {3.0f, 8.0f};
         e.angle = 65.0f;
-        e.size = {0.012f, 0.026f};
+        e.size = {0.018f, 0.038f};
         e.intensity = 3.5f;
         e.colorOverLife = ColorGradient{{0.0f, vec4(0.95f, 0.96f, 1.0f, 1.0f)}, {0.5f, vec4(0.70f, 0.72f, 0.76f, 1.0f)}, {1.0f, vec4(0.4f, 0.4f, 0.42f, 0.0f)}};
         break;
@@ -41,7 +60,7 @@ ParticleEmitter makePuff(Puff kind) {
         e.lifetime = {0.25f, 0.75f};
         e.speed = {3.0f, 9.0f};
         e.angle = 75.0f;
-        e.size = {0.02f, 0.045f};
+        e.size = {0.03f, 0.065f};
         e.intensity = 5.0f;
         e.colorOverLife = ColorGradient{{0.0f, vec4(1.0f, 0.74f, 0.28f, 1.0f)}, {0.4f, vec4(1.0f, 0.52f, 0.06f, 1.0f)}, {1.0f, vec4(0.85f, 0.22f, 0.02f, 0.0f)}};
         break;
@@ -52,7 +71,8 @@ ParticleEmitter makePuff(Puff kind) {
         e.angle = 50.0f;
         e.gravity = 1.0f;
         e.drag = 0.4f;
-        e.size = {0.012f, 0.035f};
+        e.size = {0.02f, 0.06f};
+        e.angularVelocity = {-600.0f, 600.0f};
         e.sizeOverLife = FloatCurve{{0.0f, 1.0f}, {1.0f, 0.7f}};
         e.softness = 0.0f;
         e.lit = 1.0f;
@@ -65,9 +85,11 @@ ParticleEmitter makePuff(Puff kind) {
         e.angle = 35.0f;
         e.gravity = 0.02f;
         e.drag = 2.5f;
-        e.size = {0.10f, 0.20f};
+        e.size = {0.30f, 0.60f};
+        e.sizeOverLife = FloatCurve{{0.0f, 0.8f}, {1.0f, 1.3f}};
         e.softness = 0.15f;
-        e.colorOverLife = ColorGradient{{0.0f, vec4(0.72f, 0.70f, 0.65f, 0.0f)}, {0.1f, vec4(0.70f, 0.68f, 0.63f, 0.42f)}, {1.0f, vec4(0.66f, 0.64f, 0.60f, 0.0f)}};
+        e.lit = 1.0f;
+        e.colorOverLife = ColorGradient{{0.0f, vec4(0.72f, 0.70f, 0.65f, 0.0f)}, {0.1f, vec4(0.70f, 0.68f, 0.63f, 0.55f)}, {1.0f, vec4(0.66f, 0.64f, 0.60f, 0.3f)}};
         break;
     case kSmoke:
         e.lifetime = {0.9f, 2.4f};
@@ -75,31 +97,39 @@ ParticleEmitter makePuff(Puff kind) {
         e.radius = 0.35f;
         e.angle = 60.0f;
         e.drag = 1.2f;
-        e.size = {0.30f, 0.60f};
-        e.colorOverLife = ColorGradient{{0.0f, vec4(0.34f, 0.34f, 0.35f, 0.0f)}, {0.1f, vec4(0.32f, 0.32f, 0.33f, 0.55f)}, {1.0f, vec4(0.40f, 0.40f, 0.41f, 0.0f)}};
+        e.size = {0.9f, 1.8f};
+        e.sizeOverLife = FloatCurve{{0.0f, 0.7f}, {1.0f, 1.5f}};
+        e.lit = 1.0f;
+        e.roundness = 1.0f;
+        e.colorOverLife = ColorGradient{{0.0f, vec4(0.34f, 0.34f, 0.35f, 0.0f)}, {0.1f, vec4(0.32f, 0.32f, 0.33f, 0.85f)}, {1.0f, vec4(0.40f, 0.40f, 0.41f, 0.5f)}};
         break;
-    case kSplash: // the white puff
-        e.lifetime = {0.3f, 0.7f};
-        e.speed = {0.6f, 2.0f};
-        e.radius = 0.18f;
-        e.angle = 45.0f;
-        e.gravity = 0.4f;
-        e.drag = 1.5f;
-        e.size = {0.10f, 0.24f};
-        e.softness = 0.1f;
-        e.colorOverLife = ColorGradient{{0.0f, vec4(0.86f, 0.92f, 0.94f, 0.0f)}, {0.1f, vec4(0.86f, 0.92f, 0.94f, 0.55f)}, {1.0f, vec4(0.80f, 0.88f, 0.90f, 0.0f)}};
-        break;
-    case kDrops:
-        e.lifetime = {0.4f, 0.8f};
-        e.speed = {1.8f, 4.0f};
-        e.radius = 0.12f;
-        e.angle = 35.0f;
-        e.gravity = 1.0f;
-        e.drag = 0.2f;
-        e.size = {0.02f, 0.05f};
+    case kSplash: // one picture is a whole splash, seen from the side: it stands on the water and does not move
+        e.lifetime = {0.55f, 0.75f};
+        e.speed = {0.0f, 0.0f};
+        e.radius = 0.0f;
+        e.gravity = 0.0f;
+        e.renderMode = ParticleRenderMode::Upright;
+        e.pivot = {0.0f, -1.0f + 2.0f * 24.0f / 256.0f}; // the water line is 24 pixels above the bottom of a frame
+        e.mirror = true;
+        e.size = {0.85f, 1.15f};
         e.sizeOverLife = FloatCurve{};
         e.softness = 0.0f;
-        e.colorOverLife = ColorGradient{{0.0f, vec4(0.88f, 0.95f, 0.98f, 0.9f)}, {0.8f, vec4(0.80f, 0.90f, 0.94f, 0.8f)}, {1.0f, vec4(0.8f, 0.9f, 0.94f, 0.0f)}};
+        e.lit = 1.0f;
+        e.colorOverLife = ColorGradient{{0.0f, vec4(0.80f, 0.84f, 0.85f, 0.9f)}, {1.0f, vec4(0.76f, 0.81f, 0.82f, 0.8f)}};
+        break;
+    case kDrops:
+        // One picture is a burst of some fifty drops.
+        e.lifetime = {0.45f, 0.75f};
+        e.speed = {0.8f, 2.4f};
+        e.radius = 0.12f;
+        e.angle = 35.0f;
+        e.gravity = 0.6f;
+        e.drag = 0.2f;
+        e.size = {0.6f, 1.0f};
+        e.sizeOverLife = FloatCurve{};
+        e.softness = 0.0f;
+        e.lit = 1.0f;
+        e.colorOverLife = ColorGradient{{0.0f, vec4(0.80f, 0.84f, 0.85f, 0.9f)}, {1.0f, vec4(0.76f, 0.81f, 0.82f, 0.8f)}};
         break;
     case kGunSmoke:
         e.lifetime = {0.25f, 0.6f};
@@ -107,9 +137,11 @@ ParticleEmitter makePuff(Puff kind) {
         e.radius = 0.01f;
         e.angle = 14.0f;
         e.drag = 3.0f;
-        e.size = {0.05f, 0.10f};
+        e.size = {0.16f, 0.34f};
+        e.sizeOverLife = FloatCurve{{0.0f, 0.7f}, {1.0f, 1.5f}};
         e.softness = 0.1f;
-        e.colorOverLife = ColorGradient{{0.0f, vec4(0.75f, 0.75f, 0.76f, 0.0f)}, {0.1f, vec4(0.72f, 0.72f, 0.73f, 0.22f)}, {1.0f, vec4(0.7f, 0.7f, 0.7f, 0.0f)}};
+        e.lit = 1.0f;
+        e.colorOverLife = ColorGradient{{0.0f, vec4(0.62f, 0.62f, 0.63f, 0.0f)}, {0.1f, vec4(0.60f, 0.60f, 0.61f, 0.40f)}, {1.0f, vec4(0.58f, 0.58f, 0.58f, 0.25f)}};
         break;
     default: break;
     }
@@ -180,7 +212,7 @@ struct Effects::Impl {
     }
 
     // One puff: the emitter of this kind that has been quiet longest.
-    void puff(Puff kind, const vec3& at, const vec3& direction, int count) {
+    void puff(Puff kind, const vec3& at, const vec3& direction, int count, float size = 1.0f) {
         auto& pool = pools[kind];
         Emitter* best = &pool.front();
         for (Emitter& e : pool)
@@ -191,6 +223,7 @@ struct Effects::Impl {
         ParticleEmitter& e = world->get<ParticleEmitter>(best->entity);
         e = looks[kind];
         e.seed = static_cast<int>(1.0f + random() * 100000.0f);
+        e.size *= size;
         e.emit(count);
     }
 
@@ -362,11 +395,11 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
     case Fx::Melee: b.puff(kDust, vec3(at.x, at.y - 0.4f, at.z), n, 4); break;
     case Fx::Splash: {
         const float s = math::saturate(e.strength);
-        b.puff(kSplash, at, math::kUp, 5 + static_cast<int>(14.0f * s));
-        b.puff(kDrops, at, math::kUp, 6 + static_cast<int>(26.0f * s));
+        b.puff(kSplash, at, math::kUp, 1, 0.45f + 1.3f * s);
+        b.puff(kDrops, at, math::kUp, 1 + static_cast<int>(3.0f * s), 0.5f + 0.7f * s);
         break;
     }
-    case Fx::Stroke: b.puff(kSplash, at, math::kUp, 5); break;
+    case Fx::Stroke: b.puff(kSplash, at, math::kUp, 1, 0.6f); break;
     case Fx::Land:
         if (e.strength > 0.25f) b.puff(kDust, at + vec3(0, 0.05f, 0), math::kUp, 3 + static_cast<int>(9.0f * math::saturate(e.strength)));
         break;
@@ -376,8 +409,7 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
     case Fx::GadgetLand: b.puff(kDust, at + n * 0.03f, n, 5); break;
     case Fx::BellStroke: b.flash(at + vec3(0, 0.3f, 0), math::kUp, 0.02f, 1.5f, kAmberGlow, 0.08f); break;
     case Fx::FogBurst: // the cloud itself is GadgetView's
-        b.puff(kSplash, at + vec3(0, 0.15f, 0), math::kUp, 24);
-        b.puff(kGunSmoke, at + vec3(0, 0.2f, 0), math::kUp, 20);
+        b.puff(kGunSmoke, at + vec3(0, 0.15f, 0), math::kUp, 40, 1.6f);
         break;
     case Fx::LimpetPlace: b.puff(kGreySparks, at + n * 0.03f, n, 6); break;
     case Fx::LimpetTick: b.flash(at + n * 0.06f, n, 0.03f, 2.0f, kAmberGlow, 0.05f); break;

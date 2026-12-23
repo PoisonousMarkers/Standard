@@ -246,6 +246,8 @@ enum class ParticleBlend : u8 {
 enum class ParticleRenderMode : u8 {
     Billboard, // square facing the camera, rotated by the particle's rotation
     Stretched, // long along the particle's velocity (sparks, rain)
+    Upright,   // standing on end and turning to the camera only sideways (splashes)
+    Level,     // lying flat, turned by the particle's rotation (rings on water)
 };
 
 // One particle as the GPU draws it (shaders/particle.vert.hlsl).
@@ -253,7 +255,7 @@ struct ParticleInstance {
     vec4 positionSize;     // world-space centre, size in metres
     vec4 color;            // linear rgb (HDR), alpha
     vec4 velocityRotation; // world velocity (m/s), rotation (radians)
-    vec4 frame;            // x = flipbook frame, yzw unused
+    vec4 frame;            // x = flipbook frame, y = the one it fades into, z = how far (0..1), w = 1: flipped left to right
 };
 static_assert(sizeof(ParticleInstance) == 64);
 
@@ -267,6 +269,9 @@ struct ParticleDrawParams {
     int flipbookRows = 1;
     float softness = 0.25f;  // depth fade distance in metres (soft particles); 0 = hard
     float lit = 0.0f;        // 0 unlit .. 1 lit by ambient, sun and point lights
+    vec2 pivot{0.0f};        // the point of the quad that sits on the particle, -1..1 from its middle
+    bool blendFrames = false; // use the instances' second frame, and never sample a neighbouring frame
+    float roundness = 0.0f;  // lit: 0 flat, 1 shaded like a ball by the sun and the sky
     AABB bounds{};           // world bounds, for sorting between emitters
 };
 

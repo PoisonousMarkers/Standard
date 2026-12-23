@@ -70,6 +70,19 @@ struct ParticleBurst {
     int count = 0;
 };
 
+// A burst somewhere else than where the entity is: one emitter can then serve a whole scene, and everything of
+// one kind is one draw. World space only. The factors multiply what the emitter says.
+struct ParticleSpray {
+    vec3 from{0.0f}, to{0.0f};    // spread along this line, evenly
+    vec3 up{0.0f, 1.0f, 0.0f};    // where the emitter's own +Y points there
+    int count = 1;
+    float size = 1.0f, speed = 1.0f, life = 1.0f, radius = 1.0f;
+    vec3 velocity{0.0f};          // m/s, added to every one
+    vec4 tint{1.0f};              // linear rgb and alpha, times the colour over life
+    float ground = 0.0f;          // the height of the ground there, for ParticleCollision::Ground
+    int firstFrame = 0, frames = 0; // with randomFrame: only these of the grid; 0 frames: all of them
+};
+
 struct ParticleEmitter {
     // --- Playback ---
     bool autoPlay = true;    // starts emitting on its first update
@@ -84,6 +97,7 @@ struct ParticleEmitter {
     int burstCount = 0;
     std::array<ParticleBurst, kMaxBursts> bursts{};
     int maxParticles = 1000; // hard cap; extra particles are not emitted
+    bool recycle = false;    // when full, the ones nearest their end make room instead
     vec2 lifetime{1.0f, 2.0f}; // seconds, random in [x, y]
 
     // --- Shape: where particles start and which way they go ---
@@ -115,14 +129,23 @@ struct ParticleEmitter {
     int flipbookColumns = 1; // texture is a grid of animation frames, left to right, top to bottom
     int flipbookRows = 1;
     float flipbookFps = 0.0f; // 0 = play the frames once over each particle's life
+    bool blendFrames = false; // fade each frame into the next instead of jumping to it
+    bool randomFrame = false; // the grid holds versions of one picture: every particle picks one and keeps it
+    bool mirror = false;      // every other particle, by chance, is flipped left to right
     ParticleBlend blend = ParticleBlend::Additive;
     ParticleRenderMode renderMode = ParticleRenderMode::Billboard;
     float stretch = 0.05f;   // Stretched: seconds of motion the quad covers
+    vec2 pivot{0.0f, 0.0f};  // the point of the quad that sits on the particle, -1..1 from its middle: (0, -1) stands on its bottom edge
     float softness = 0.25f;  // metres over which particles fade into geometry behind them (0 = hard)
     float lit = 0.0f;        // 0 = unlit (emissive) .. 1 = tinted by ambient, sun and lights
+    // Particles further apart in depth than this are drawn separately (at most kMaxSplits draws), so that an emitter that
+    // serves a whole scene still sorts with what is between them. 0 = always one draw.
+    float splitDepth = 0.0f;
+    static constexpr int kMaxSplits = 4;
+    float roundness = 0.0f;  // lit only: 0 = flat .. 1 = shaded like a ball by the sun and the sky (thick smoke)
 
     // --- Collision (off by default; world space only) ---
-    ParticleCollision collision = ParticleCollision::None; // Ground: the plane y = 0; Physics: raycasts
+    ParticleCollision collision = ParticleCollision::None; // Ground: the plane y = 0 (or ParticleSpray::ground); Physics: raycasts
     float bounce = 0.3f;     // share of the normal speed kept on impact
     float friction = 0.2f;   // share of the tangential speed lost on impact
 
@@ -130,11 +153,13 @@ struct ParticleEmitter {
     void play();                   // (re)start the cycle and emit
     void stop(bool clearParticles = false); // stop emitting; true also removes living particles
     void emit(int count);          // add `count` particles at the next update
+    void emit(const ParticleSpray& spray); // a burst at another place, at the next update
+    bool pending() const { return m_pendingEmit > 0 || !m_sprays.empty(); }
     void clear();                  // remove every particle (keeps playing)
     void restart() { clear(); play(); }
     bool playing() const { return m_playing; }
     // Playing, or particles still alive.
-    bool alive() const { return m_playing || m_count > 0 || m_pendingEmit > 0; }
+    bool alive() const { return m_playing || m_count > 0 || pending(); }
     size_t particleCount() const { return m_count; }
     float cycleTime() const { return m_time; } // seconds into the current cycle
     // Save games: jump within the current cycle (clamped to [0, duration]).
@@ -163,6 +188,9 @@ struct ParticleEmitter {
         std::vector<float> size;
         std::vector<float> rotation;     // radians
         std::vector<float> spin;         // radians per second
+        std::vector<u32> picture;        // random bits: which version, flipped or not (randomFrame, mirror)
+        std::vector<vec4> tint;
+        std::vector<float> ground;       // ParticleCollision::Ground
     };
     const Particles& particles() const { return m_particles; }
     // Bounds of the living particles in simulation space (sizes included); empty when none.
@@ -174,7 +202,8 @@ struct ParticleEmitter {
 
 private:
     void start(u32 entitySeed, const mat4& emitterWorld);
-    void spawn(int n, const mat4& from, const mat4& to, const vec3& emitterVelocity, float dt);
+    void spawn(int n, const mat4& from, const mat4& to, const vec3& emitterVelocity, float dt, const ParticleSpray* spray = nullptr);
+    void makeRoom(size_t n);
     void simulate(float dt, const mat4& emitterWorld, const World* world, PhysicsWorld* physics);
     void kill(size_t i);
     u32 nextRandom();
@@ -190,6 +219,7 @@ private:
     bool m_playRequested = false; // play() before the first update
     bool m_stopRequested = false;
     int m_pendingEmit = 0;
+    std::vector<ParticleSpray> m_sprays; // for the next update
     float m_time = 0.0f;         // in the current cycle
     float m_resumeTime = -1.0f;  // setCycleTime before the first update (save games)
     double m_emitAccumulator = 0.0;
@@ -202,9 +232,15 @@ private:
 void updateParticles(World& world, float dt, float alpha = 1.0f, PhysicsWorld* physics = nullptr);
 
 // Fill `out` with the GPU instances of one emitter, in world space, sorted back to front
-// along cameraForward for the Alpha and Premultiplied blend modes. World::render uses it.
+// along cameraForward for the Alpha and Premultiplied blend modes, and for all with splitDepth.
+// World::render uses it.
 void buildParticleInstances(const ParticleEmitter& emitter, const mat4& emitterWorld, const vec3& cameraPosition,
                             const vec3& cameraForward, std::vector<ParticleInstance>& out);
+
+// Cuts instances that are sorted back to front wherever there is more than `gap` metres of depth between two, at the
+// widest gaps first and into at most `most` pieces. Returns where each piece ends.
+std::vector<size_t> splitParticleInstances(std::span<const ParticleInstance> sorted, const vec3& cameraPosition,
+                                           const vec3& cameraForward, float gap, int most);
 
 // Draw every ParticleEmitter of the world (World::render calls this).
 void drawParticles(World& world, Renderer& renderer, float alpha);

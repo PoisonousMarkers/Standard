@@ -36,10 +36,16 @@ ParticleEmitter smokeTrail() {
     e.radius = 0.03f;
     e.angle = 80.0f;
     e.drag = 1.5f;
-    e.size = {0.10f, 0.17f};
-    e.sizeOverLife = FloatCurve{{0.0f, 0.7f}, {1.0f, 3.0f}};
+    // Codex's smoke: 16 frames that grow and fade by themselves.
+    e.texture = "fx/fx_smoke_sheet.png";
+    e.flipbookColumns = e.flipbookRows = 4;
+    e.blendFrames = true;
+    e.size = {0.42f, 0.66f};
+    e.sizeOverLife = FloatCurve{{0.0f, 0.8f}, {1.0f, 1.3f}};
     e.softness = 0.1f;
-    e.colorOverLife = ColorGradient{{0.0f, vec4(0.90f, 0.86f, 0.80f, 0.0f)}, {0.06f, vec4(0.80f, 0.79f, 0.77f, 0.50f)}, {0.5f, vec4(0.70f, 0.70f, 0.70f, 0.22f)}, {1.0f, vec4(0.66f, 0.66f, 0.66f, 0.0f)}};
+    e.lit = 1.0f;
+    e.roundness = 1.0f;
+    e.colorOverLife = ColorGradient{{0.0f, vec4(0.72f, 0.71f, 0.69f, 0.0f)}, {0.06f, vec4(0.68f, 0.67f, 0.66f, 0.85f)}, {0.5f, vec4(0.62f, 0.62f, 0.62f, 0.6f)}, {1.0f, vec4(0.60f, 0.60f, 0.60f, 0.4f)}};
     return e;
 }
 

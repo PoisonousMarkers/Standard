@@ -690,13 +690,14 @@ void Renderer::drawParticleBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer
 
     struct ParticleVS {
         mat4 viewProj;
-        vec4 cameraRight;    // w = mode (0 billboard, 1 stretched)
+        vec4 cameraRight;    // w = mode (0 billboard, 1 stretched, 2 upright, 3 level)
         vec4 cameraUp;       // w = stretch seconds
         vec4 cameraPosition; // w = first instance
-        vec4 flipbook;       // columns, rows
+        vec4 flipbook;       // columns, rows, pivot
     };
     struct ParticleFS {
         vec4 params;  // blend (0 add, 1 alpha, 2 premultiplied), softness, lit, has texture
+        vec4 params2; // flipbook columns, rows, blend frames, roundness
     };
     const vec3 right = m_camera.right();
     const vec3 up = m_camera.up();
@@ -712,14 +713,15 @@ void Renderer::drawParticleBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer
         }
         ParticleVS vs;
         vs.viewProj = m_viewProj;
-        vs.cameraRight = vec4(right, p.mode == ParticleRenderMode::Stretched ? 1.0f : 0.0f);
+        vs.cameraRight = vec4(right, p.mode == ParticleRenderMode::Stretched ? 1.0f : p.mode == ParticleRenderMode::Upright ? 2.0f : p.mode == ParticleRenderMode::Level ? 3.0f : 0.0f);
         vs.cameraUp = vec4(up, std::max(p.stretch, 0.0f));
         vs.cameraPosition = vec4(m_camera.position, static_cast<float>(b.first));
-        vs.flipbook = vec4(static_cast<float>(std::max(p.flipbookColumns, 1)), static_cast<float>(std::max(p.flipbookRows, 1)), 0.0f, 0.0f);
+        vs.flipbook = vec4(static_cast<float>(std::max(p.flipbookColumns, 1)), static_cast<float>(std::max(p.flipbookRows, 1)), p.pivot.x, p.pivot.y);
         SDL_PushGPUVertexUniformData(cmd, 0, &vs, sizeof(vs));
         ParticleFS fs;
         fs.params = vec4(static_cast<float>(p.blend), std::max(p.softness, 0.0f), std::clamp(p.lit, 0.0f, 1.0f),
                          p.texture ? 1.0f : 0.0f);
+        fs.params2 = vec4(vs.flipbook.x, vs.flipbook.y, p.blendFrames ? 1.0f : 0.0f, std::clamp(p.roundness, 0.0f, 1.0f));
         SDL_PushGPUFragmentUniformData(cmd, 1, &fs, sizeof(fs));
         SDL_GPUTextureSamplerBinding tex[2] = {
             {p.texture ? p.texture->handle() : m_white->handle(), m_trilinearClamp},
