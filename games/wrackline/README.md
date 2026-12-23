@@ -17,6 +17,8 @@ the player are the Stage 03 models (`--pass-02` brings the three robots and the 
    two sheets of metal its rail gun shoots through, and a platform of 3 m to drop onto its roof from.
 7. **Model show**: all six robots, the player and the three guns standing still, with their names. The Gantry
    is only here: it has no fight and no animation yet.
+   The robots' surfaces (seams, bolts, marks, wear, silt) are baked onto the plain models by `tools/robot_surface.py`:
+   `robot_surface.py plain/locker.glb assets/models/stage-03/locker.glb`, then again with `--check`; its header says the rest.
 8. **Locker ground**: a lane 12 m wide and 34 m long with the Locker at its far end, solid cover of 1.2 and 2.5 m
    along it, and a way round on both sides to the core on its back.
 
