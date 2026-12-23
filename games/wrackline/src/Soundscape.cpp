@@ -92,24 +92,31 @@ void Soundscape::machinesSound(Audio& audio, const Sim& sim, float dt) {
         m.speed += (now - m.speed) * math::saturate(dt / 0.15f); // the simulation steps, the picture does not
         const float share = math::saturate(m.speed / drive->full);
 
-        const SoundSpec* s = m_bank.find(drive->loop);
-        if (s && !audio.playing(m.loop))
-            if (const SoundRef sound = m_bank.first(drive->loop)) {
-                PlayParams p;
-                p.loop = true;
-                p.priority = 140;
-                p.minDistance = s->nearest;
-                p.maxDistance = s->farthest;
-                p.occlusion = true;
-                p.dopplerFactor = 0.5f;
-                p.fadeIn = kFade;
-                p.volume = s->volume * m_volume * drive->still;
-                m.loop = audio.play3D(sound, at, p);
-            }
-        if (s) {
-            audio.setVoicePosition(m.loop, at);
-            audio.setVoiceVolume(m.loop, s->volume * m_volume * math::lerp(drive->still, 1.0f, share));
-            audio.setVoicePitch(m.loop, math::lerp(0.88f, 1.14f, share));
+        auto drives = [&](VoiceId& voice, const SoundSpec& s, float part, float air) {
+            const float volume = s.volume * m_volume * part * math::lerp(drive->still, 1.0f, share);
+            if (!audio.playing(voice))
+                if (const SoundRef sound = m_bank.first(s.name)) {
+                    PlayParams p;
+                    p.loop = true;
+                    p.priority = 140;
+                    p.minDistance = s.nearest;
+                    p.maxDistance = s.farthest;
+                    p.airAbsorption = air;
+                    p.occlusion = true;
+                    p.dopplerFactor = 0.5f;
+                    p.fadeIn = kFade;
+                    p.volume = volume;
+                    voice = audio.play3D(sound, at, p);
+                }
+            audio.setVoicePosition(voice, at);
+            audio.setVoiceVolume(voice, volume);
+            audio.setVoicePitch(voice, math::lerp(0.88f, 1.14f, share));
+        };
+        if (const SoundSpec* s = m_bank.find(drive->loop)) {
+            const SoundSpec* far = m_bank.find(s->far);
+            const Versions v = far ? s->versions(glm::length(at - audio.listenerPosition())) : Versions{};
+            drives(m.loop, *s, v.near, 1.0f);
+            if (far) drives(m.far, *far, v.far, 0.15f);
         }
 
         // The radiator behind the louvre is the weak point: hearing it open is a cue to shoot.
@@ -129,6 +136,7 @@ void Soundscape::machinesSound(Audio& audio, const Sim& sim, float dt) {
         } else {
             audio.stop(it->second.loop, kFade);
             audio.stop(it->second.beam, kFade);
+            audio.stop(it->second.far, kFade);
             it = m_machines.erase(it);
         }
     }
@@ -229,7 +237,7 @@ void Soundscape::chatter(const Sim& sim) {
 }
 
 void Soundscape::quiet(Audio& audio) {
-    for (auto& [id, m] : m_machines) audio.stop(m.loop, kFade), audio.stop(m.beam, kFade);
+    for (auto& [id, m] : m_machines) audio.stop(m.loop, kFade), audio.stop(m.far, kFade), audio.stop(m.beam, kFade);
     m_machines.clear();
     for (Own* o : {&m_breath, &m_heart}) {
         audio.stop(o->loop, kFade);

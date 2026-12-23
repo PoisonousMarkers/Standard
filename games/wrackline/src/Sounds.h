@@ -26,6 +26,14 @@ public:
     // A rail shot that goes by and does not end at you: where its line is nearest, when that is close.
     static constexpr float kPastWithin = 6.0f, kPastFrom = 8.0f; // m from the line, m from its two ends. Placeholders.
     static bool railPasses(const FxEvent& rail, const vec3& listener, vec3* at = nullptr);
+    // The recordings an event is played from at a distance, with how loud each is: one, or two that fade over.
+    struct Heard {
+        const SoundGroup* group = nullptr;
+        float volume = 1.0f;
+        float air = 1.0f; // how much the air still dulls it: a recording from far off has that in it
+        float carries = 1.0f; // times as far as up close: a report over open mud is not lost in the wind
+    };
+    std::vector<Heard> heard(Fx type, int value, float metres) const;
     size_t count() const; // sounds made, variants included
 
     // What play() and mark() choose from. `value` is the weapon, the gadget, the robot's kind or the ground.

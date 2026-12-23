@@ -414,8 +414,12 @@ void YardScene::gather() {
     m_input.fireHeld = fire;
     m_input.firePressed |= (fire && !m_fireWas) || (m_fireReady && tapped(MouseButton::Left));
     m_fireWas = fire;
-    m_input.healPressed |= tapped(SDL_SCANCODE_H) || tapped(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
-    m_input.stimPressed |= tapped(SDL_SCANCODE_J) || tapped(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER); // placeholder: the first keys that were free
+    // D-pad down: tapped it is a bandage, held a stim. Without a stim it is a bandage at once.
+    const float heldDown = m_healHold;
+    m_healHold = in.held(SDL_GAMEPAD_BUTTON_DPAD_DOWN) ? m_healHold + dt : 0.0f;
+    const bool stims = m_sim->stims() > 0;
+    m_input.healPressed |= tapped(SDL_SCANCODE_H) || (stims ? in.released(SDL_GAMEPAD_BUTTON_DPAD_DOWN) && heldDown < kUseHold : tapped(SDL_GAMEPAD_BUTTON_DPAD_DOWN));
+    m_input.stimPressed |= tapped(SDL_SCANCODE_J) || (stims && heldDown < kUseHold && m_healHold >= kUseHold);
     // X: tapped it reloads, held it uses what is in front of you.
     const float held = m_useHold;
     m_useHold = in.held(SDL_GAMEPAD_BUTTON_WEST) ? m_useHold + dt : 0.0f;
@@ -497,12 +501,12 @@ void YardScene::update(float dt) {
         else if (!menuOpen()) openBench();
     }
     if (restarts() && in.pressed(SDL_SCANCODE_F5) && !m_mainMenu.visible()) play(m_sim->area());
-    if (in.pressed(SDL_SCANCODE_F2)) m_showInfo = !m_showInfo;
-    if (in.pressed(SDL_SCANCODE_F4)) {
+    if (testKeys() && in.pressed(SDL_SCANCODE_F2)) m_showInfo = !m_showInfo;
+    if (testKeys() && in.pressed(SDL_SCANCODE_F4)) {
         m_tuning.motion.fluid = !m_tuning.motion.fluid;
         m_notice = m_tuning.motion.fluid ? "New movement (F4 switches)" : "Movement as in version 3 (F4 switches)";
     }
-    if (in.pressed(SDL_SCANCODE_F6)) {
+    if (testKeys() && in.pressed(SDL_SCANCODE_F6)) {
         m_tuning.reload.fresh = !m_tuning.reload.fresh;
         m_notice = m_tuning.reload.fresh ? "New reload (F6 switches)" : "Reload as in version 4 (F6 switches)";
     }
@@ -609,7 +613,7 @@ void YardScene::updateHud(float dt) {
     HudState s;
     s.screen = {static_cast<float>(window.width()), static_cast<float>(window.height())};
     const Sim::Aim aim = m_sim->aim();
-    s.showAim = !m_sim->stance().gunLowered;
+    s.showAim = !m_sim->stance().gunLowered && !handsFull();
     s.spreadPixels = std::tan(math::radians(m_sim->spread())) / std::tan(0.5f * camera.fovY) * 0.5f * s.screen.y;
     s.aimBlend = guns.aimBlend();
     s.onRobot = aim.onRobot;
@@ -641,6 +645,20 @@ void YardScene::updateHud(float dt) {
         const vec3 d = r->position() - motor.feet();
         s.watchers.push_back({std::atan2(glm::dot(d, yawRight(m_sim->yaw())), glm::dot(d, yawForward(m_sim->yaw()))), r->notice(), r->mood(), r->warning()});
     }
+    // Where the figure is on the screen, so that nothing is drawn across it.
+    const vec3 side = camera.rotation * vec3(0.55f, 0.0f, 0.0f); // the gun on the back sticks out
+    const mat4 toClip = camera.projection(s.screen.x / std::max(s.screen.y, 1.0f)) * camera.view();
+    bool any = false;
+    for (const float up : {0.0f, motor.crouched() ? 1.35f : 1.95f}) {
+        for (const float to : {-1.0f, 1.0f}) {
+            const vec4 c = toClip * vec4(motor.feet() + vec3(0.0f, up, 0.0f) + side * to, 1.0f);
+            if (c.w <= 0.05f) continue;
+            const vec2 at{(c.x / c.w * 0.5f + 0.5f) * s.screen.x, (0.5f - c.y / c.w * 0.5f) * s.screen.y};
+            s.figureFrom = any ? glm::min(s.figureFrom, at) : at;
+            s.figureTo = any ? glm::max(s.figureTo, at) : at;
+            any = true;
+        }
+    }
     s.area = m_sim->area();
     if (s.area == Area::Show) {
         // Names over the models ahead of you, and a line more for the one you look at.
@@ -664,7 +682,7 @@ void YardScene::updateHud(float dt) {
         }
         if (looked >= 0) s.labels[static_cast<size_t>(looked)].looked = true;
     }
-    if (m_options.gadgets) {
+    if (m_options.gadgets && !handsFull()) {
         const Gadgets& g = m_sim->gadgets();
         s.gadgets = true;
         for (int i = 0; i < kGadgetCount; ++i) s.gadgetCounts[static_cast<size_t>(i)] = g.count(static_cast<Gadget>(i));
@@ -787,20 +805,24 @@ void YardScene::stageStep() {
 // is the same on a slow machine.
 void YardScene::selftestStep() {
     // Through SDL's own queue, so they arrive like any other key: on the next frame.
-    auto press = [](SDL_Scancode key, bool down) {
+    auto press = [this](SDL_Scancode key, bool down) {
+        m_heldUntil = app().timing().frameIndex + 2;
         SDL_Event e{};
         e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
         e.key.scancode = key;
         e.key.down = down;
         SDL_PushEvent(&e);
     };
-    auto click = [](Uint8 button, bool down) {
+    auto click = [this](Uint8 button, bool down) {
+        m_heldUntil = app().timing().frameIndex + 2;
         SDL_Event e{};
         e.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
         e.button.button = button;
         e.button.down = down;
         SDL_PushEvent(&e);
     };
+    // A slow machine takes several steps in one frame: what was pressed has to reach the game before the next step counts.
+    if (app().timing().frameIndex < m_heldUntil) return;
     const int t = m_step - m_phaseStart;
     ++m_step;
     auto check = [&](bool ok, const char* what) {

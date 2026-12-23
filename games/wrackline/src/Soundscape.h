@@ -64,7 +64,8 @@ public:
 
 private:
     struct Machine {
-        VoiceId loop = kNoVoice, beam = kNoVoice; // beam: the Gantry's
+        VoiceId loop = kNoVoice, far = kNoVoice; // up close, and what carries over the flats
+        VoiceId beam = kNoVoice; // of the Gantry
         vec3 last{0.0f};
         float speed = 0.0f; // smoothed
         bool open = false, seen = false, hostile = false, reloading = false;

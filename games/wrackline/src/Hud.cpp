@@ -34,6 +34,24 @@ MarkLook lookOf(Mark m) {
 
 } // namespace
 
+vec2 onRing(float angle, float high) {
+    const float up = std::min(245.0f * high / 1080.0f, 0.5f * high - 260.0f); // on a low screen it stays under the clock and what is said there
+    return {std::sin(angle) * 470.0f * high / 1080.0f, -std::cos(angle) * up};
+}
+
+float besideFigure(float angle, vec2 boxFrom, vec2 boxTo, float high) {
+    const vec2 room(58.0f, 34.0f); // half of a mark, with its point
+    const auto clear = [&](float a) {
+        const vec2 p = onRing(a, high);
+        return p.x + room.x < boxFrom.x || p.x - room.x > boxTo.x || p.y + room.y < boxFrom.y || p.y - room.y > boxTo.y;
+    };
+    constexpr float kStep = math::kTau / 240.0f;
+    for (int i = 0; i <= 120; ++i)
+        for (const float to : {1.0f, -1.0f})
+            if (const float a = angle + to * kStep * static_cast<float>(i); clear(a)) return a;
+    return angle;
+}
+
 struct Hud::Impl {
     struct Canvas;
     struct Flash {
@@ -216,12 +234,32 @@ struct Hud::Impl::Canvas : UiNode {
         }
     }
 
+    // Where a mark for this direction goes, clear of your figure.
+    float ringAngle(vec2 middle, float angle) const { return besideFigure(angle, h->s.figureFrom / k - middle, h->s.figureTo / k - middle, size.y); }
+    // A piece of the ring around `angle`, `half` units to each side, `out` units outside of it.
+    void ring(vec2 middle, float angle, float from, float to, float out, vec4 colour, float thick) {
+        const vec2 along = onRing(angle + 0.01f, size.y) - onRing(angle - 0.01f, size.y);
+        const float turn = 0.02f / std::max(glm::length(along), 0.01f); // radians for each unit
+        const auto at = [&](float units) {
+            const vec2 p = onRing(angle + units * turn, size.y);
+            return middle + p + glm::normalize(p) * out;
+        };
+        const int n = std::max(2, static_cast<int>(std::ceil((to - from) * k / 9.0f)));
+        for (int i = 0; i < n; ++i) {
+            const vec2 p = at(math::lerp(from, to, static_cast<float>(i) / static_cast<float>(n))), q = at(math::lerp(from, to, static_cast<float>(i + 1) / static_cast<float>(n)));
+            stroke(p, q, colour, thick); // no overlap: it would show where the colour is faint
+        }
+    }
+
     void hurtArcs(vec2 middle) {
         for (const Impl::Hurt& e : h->hurts) {
-            const float a = math::saturate((1.4f - e.age) / 0.9f), wide = math::lerp(0.20f, 0.42f, math::saturate(e.damage / 30.0f));
+            const float a = math::saturate((1.4f - e.age) / 0.9f), wide = math::lerp(56.0f, 110.0f, math::saturate(e.damage / 30.0f));
+            const float at = ringAngle(middle, e.angle);
             // Red is your health. What the vest took is as pale as the plates of it; of both, the pale one lies outside.
-            if (e.vest != kVestAll) arc(middle, 232.0f, e.angle - wide, e.angle + wide, fade(kRed, 0.9f * a), 9.0f);
-            if (e.vest != kVestNone) arc(middle, e.vest == kVestAll ? 232.0f : 243.0f, e.angle - wide, e.angle + wide, fade(kCeramicWhite, 0.9f * a), 6.0f);
+            const bool red = e.vest != kVestAll, pale = e.vest != kVestNone;
+            ring(middle, at, -wide - 2.0f, wide + 2.0f, red && pale ? 66.0f : 60.0f, vec4(0, 0, 0, 0.35f * a), red && pale ? 28.0f : 17.0f);
+            if (red) ring(middle, at, -wide, wide, 60.0f, fade(kRed, 0.95f * a), 12.0f);
+            if (pale) ring(middle, at, -wide, wide, red ? 72.0f : 60.0f, fade(kCeramicWhite, 0.9f * a), 8.0f);
         }
         if (h->hurtFlash > 0.0f) { // edges of the screen
             const vec4 colour = fade(kRed, 0.30f * h->hurtFlash);
@@ -236,29 +274,49 @@ struct Hud::Impl::Canvas : UiNode {
         }
     }
 
+    // One mark for each state: three dashes: it searches; a groove that fills: it notices you; a red bar: it hunts
+    // you, and with two points it is about to fire. The point says which way.
     void watchers(vec2 middle) {
-        for (const HudState::Watcher& w : h->s.watchers) {
-            if (w.mood == Mood::Working && w.notice <= 0.02f) continue;
-            const bool hostile = w.mood == Mood::Hostile;
-            const float pulse = w.warning ? 0.5f + 0.5f * std::sin(h->time * 26.0f) : 0.0f;
-            const float half = 0.17f, r = 184.0f + 8.0f * pulse, thick = hostile ? 6.0f + 4.0f * pulse : 6.0f;
-            const float strength = hostile ? (w.warning ? 1.0f : 0.62f) : 0.95f;
-            arc(middle, r, w.angle - half, w.angle + half, vec4(0, 0, 0, 0.5f), thick + 4.0f);
-            if (hostile || w.mood == Mood::Searching) {
-                arc(middle, r, w.angle - half, w.angle + half, fade(kWhite, hostile ? strength : 0.38f), thick);
+        const auto danger = [](const HudState::Watcher& w) { return w.mood == Mood::Hostile ? (w.warning ? 3 : 2) : w.mood == Mood::Searching ? 0 : 1; };
+        std::vector<const HudState::Watcher*> order;
+        for (const HudState::Watcher& w : h->s.watchers)
+            if (w.mood != Mood::Working || w.notice > 0.02f) order.push_back(&w);
+        std::stable_sort(order.begin(), order.end(), [&](const auto* a, const auto* b) { return danger(*a) > danger(*b); });
+        constexpr float kHalf = 46.0f;
+        std::vector<vec2> taken;
+        for (const HudState::Watcher* o : order) {
+            const HudState::Watcher& w = *o;
+            const float at = ringAngle(middle, w.angle);
+            const vec2 place = onRing(at, size.y);
+            // Of several in one direction the worst says it all.
+            if (std::any_of(taken.begin(), taken.end(), [&](vec2 t) { return glm::length(t - place) < 2.0f * kHalf + 8.0f; })) continue;
+            taken.push_back(place);
+            const bool hostile = w.mood == Mood::Hostile, searches = w.mood == Mood::Searching;
+            const float pulse = w.warning ? 0.5f + 0.5f * std::sin(h->time * 26.0f) : 0.0f, out = 8.0f * pulse;
+            const vec4 colour = hostile ? kRed : kWhite;
+            if (searches) {
+                for (const float from : {-kHalf, -kHalf + 34.0f, -kHalf + 68.0f}) {
+                    ring(middle, at, from - 1.5f, from + 25.5f, out, vec4(0, 0, 0, 0.45f), 10.0f);
+                    ring(middle, at, from, from + 24.0f, out, fade(colour, 0.75f), 6.0f);
+                }
             } else {
-                arc(middle, r, w.angle - half, w.angle + half, fade(kAmber, 0.28f), thick);
+                ring(middle, at, -kHalf - 2.0f, kHalf + 2.0f, out, vec4(0, 0, 0, 0.55f), 12.0f + 4.0f * pulse);
+                if (hostile) {
+                    ring(middle, at, -kHalf, kHalf, out, colour, 8.0f + 4.0f * pulse);
+                } else {
+                    const float full = kHalf * math::saturate(w.notice);
+                    ring(middle, at, -kHalf, kHalf, out, fade(colour, 0.28f), 7.0f);
+                    ring(middle, at, -full, full, out, colour, 7.0f);
+                }
             }
-            if (!hostile && w.notice > 0.02f) {
-                const float full = half * math::saturate(w.notice);
-                arc(middle, r, w.angle - full, w.angle + full, kAmber, thick);
+            const vec2 d(std::sin(w.angle), -std::cos(w.angle)), side(-d.y, d.x), base = middle + place + glm::normalize(place) * (18.0f + out);
+            for (int i = 0; i < (w.warning ? 2 : 1); ++i) {
+                // Slim and filled, so that it reads as an arrow whichever way it is turned.
+                const vec2 point = base + d * (9.0f + 14.0f * static_cast<float>(i)), tail = point - d * 15.0f;
+                const vec4 fill = fade(colour, searches ? 0.75f : 1.0f);
+                for (const vec2 from : {tail + side * 7.0f, tail - side * 7.0f}) stroke(from, point + d * 1.5f, vec4(0, 0, 0, 0.5f * fill.a), 6.5f);
+                for (const float to : {7.0f, 3.5f, 0.0f, -3.5f, -7.0f}) stroke(tail + side * to, point, fill, 3.4f);
             }
-            // A small point on the outside: which way it is.
-            const vec2 d(std::sin(w.angle), -std::cos(w.angle)), side(-d.y, d.x);
-            const vec4 tip = hostile ? fade(kWhite, strength) : w.mood == Mood::Searching ? fade(kWhite, 0.55f) : kAmber;
-            const vec2 point = middle + d * (r + 24.0f + 5.0f * pulse);
-            outlined(point - d * 11.0f + side * 8.0f, point, tip, 3.5f);
-            outlined(point - d * 11.0f - side * 8.0f, point, tip, 3.5f);
         }
     }
 

@@ -350,11 +350,11 @@ void PackScreen::build(Scene& scene, Loot& loot, std::function<void()> closed) {
     UiNode& about = pouch.add<UiNode>();
     about.setWidth(px(3.0f * (kSlot.x + kGap) - 18.0f)).setGap(3.0f); // no wider than the slots above
     label(about, "Dry pouch", 23.0f, kCream, true);
-    label(about, "Small things, up to " + number("%.0f kg", loot.data().rules.pouchSlotKg) + " in a slot. It stays yours if you go down.", 18.0f, kSoft);
+    label(about, "Small things, up to " + number("%.0f kg", loot.data().rules.pouchSlotKg) + " in a slot. It stays yours if you go down.", 18.5f, kSoft);
     // These keep their height, so nothing jumps when a line comes or goes.
-    m->loadLine = &label(right, "", 19.0f, kCream);
+    m->loadLine = &label(right, "", 20.0f, kCream);
     m->loadLine->setHeight(px(24.0f));
-    m->plate.build(right, 76.0f, 21.0f, 17.0f);
+    m->plate.build(right, 76.0f, 22.0f, 18.5f);
     m->plate.box->setGap(14.0f).setPadding(UiEdges(14.0f, 9.0f)).setHeight(px(102.0f));
     m->messageLine = &label(right, "", 19.0f, kCream, true);
     m->messageLine->setHeight(px(24.0f));

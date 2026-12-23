@@ -44,6 +44,7 @@ private:
     Sim& makeSim(u32 seed) override;
     void opened() override;
     bool restarts() const override { return false; } // what happens in a raid has happened
+    bool testKeys() const override { return !real(); }
     bool menuOpen() const override { return (m_page != Page::Play && m_page != Page::Ending) || benchPauses(); }
     Soundscape::Place soundPlace() const override { return m_page == Page::Start ? Soundscape::Place::Menu : m_page == Page::End ? Soundscape::Place::Over : YardScene::soundPlace(); }
     void openMenu(bool mainMenu) override;
@@ -56,6 +57,8 @@ private:
     // Pages and what their buttons do
     void openStart(bool keepFocus = false);
     void openEnd();
+    enum class Which { Found, Own, All }; // All: but not the free kit
+    std::vector<RaidEndInfo::Thing> summed(const Json& things, Which which); // one for each item, with what it is worth in town
     void goPlay();
     void begin();   // the real game's raid
     void setOut(RaidGame::Kit kit);
@@ -74,6 +77,7 @@ private:
 
     int m_raidShot;
     std::string m_guns;
+    bool m_showAll = false; // screenshots: as if the key for all ways out were held
     LootData m_data;
     RaidRules m_rules;
     std::unique_ptr<RaidGame> m_game;
@@ -91,6 +95,7 @@ private:
     float m_sinceSave = 0.0f, m_ending = 0.0f;
     std::optional<RaidResult> m_result;
     RaidReport m_report; // the real game's
+    std::unique_ptr<TownData> m_prices; // for the page after a raid of the test pages
     bool m_freeKit = false, m_oldPackGone = false;
     int m_oldPackRaid = 0;
 

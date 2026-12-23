@@ -53,7 +53,7 @@ cmake --preset ninja-render && cmake --build --preset ninja-render --target wrac
 | Aim, fire | right, left mouse | LT, RT |
 | Reload | R | X |
 | Use a bandage | H | D-pad down |
-| Use a stim, in a raid (placeholder keys) | J | LB |
+| Use a stim, in a raid (placeholder keys) | J | hold D-pad down |
 | Change gun | 1 2 3 or wheel | Y |
 | Swap shoulder | Q | D-pad up |
 | Change gun parts | G | D-pad left |
@@ -272,9 +272,15 @@ parts and gadgets are the yard's. Rounds, bandages and gadgets come out of the p
 |---|---|---|
 | Use: call, ring, open, take | E | X |
 | The pack | Tab | View |
+| All ways out, the water in numbers and the clock | hold V | hold LB |
 | Gun parts: only what you carry | G | D-pad left |
-| Use a stim | J | LB |
+| Use a stim | J | hold D-pad down |
 | Only in the test raid: one minute ahead, take 50 damage | T, K | |
+
+The display names the two nearest ways out that can be used, or the next one to open, and says one line at a time
+(`nearestExits`, `RaidSays` in `RaidHud.h`). Marks round the aim say who has noticed you: three dashes, it searches; a
+bar that fills, it notices you; red, it hunts you, and with two points it is about to fire. They keep off your figure
+(`besideFigure` in `Hud.h`). The page after a raid adds up what you found, or lost, at what the traders pay.
 
 What you find is yours once you are out. Go down and what you carried is lost, but for the dry pouch; the pack lies on
 the wrack line in the next raid. The raid saves itself, and quitting goes on where you were. Neither that nor F5 undoes

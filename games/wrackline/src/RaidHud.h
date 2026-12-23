@@ -9,7 +9,8 @@ namespace wl {
 
 struct RaidHudState {
     // The clock
-    std::string left, phase; // "21:00 left", "Slack water, clock 4:00 of 25:00"
+    std::string left, phase; // "21:00 left", "Slack water"
+    std::string clock;       // "4:00 of 25:00"
     bool hurry = false;      // the last water
     float leftShare = 1.0f;  // of the time there was
     // Where you stand
@@ -22,8 +23,11 @@ struct RaidHudState {
         float distance = 0.0f;
         bool now = false; // on its way or here
         bool open = false;
+        double opens = 0.0; // seconds from now; kNever: it will not
     };
     std::vector<Exit> exits;
+    bool all = false;     // while its key is held: every way out, the water's numbers and the clock
+    std::string allKey = "V";
     // The lost pack
     bool lostPack = false;
     float packDistance = 0.0f, packAngle = 0.0f; // radians clockwise from straight ahead
@@ -34,13 +38,38 @@ struct RaidHudState {
     std::string ending;  // "You went down"; everything else is hidden then
 };
 
+// Those worth showing when only two are, by their places in the list: first what is on its way or here, then what is
+// open, the nearest first. With nothing open: what opens next. `before` is what the last call said; one of those
+// stays until another is clearly nearer.
+std::vector<size_t> nearestExits(const std::vector<RaidHudState::Exit>& exits, const std::vector<size_t>& before = {});
+
+// One line at a time; the others wait for their turn.
+class RaidSays {
+public:
+    // A line takes the place of an older one on the same subject. `now`: before those that wait.
+    void say(const std::string& line, const std::string& subject = {}, bool now = false);
+    void update(float dt);
+    void clear() { m_lines.clear(); }
+    const std::string& line() const; // "" when there is none
+    float shown() const;             // its opacity
+
+private:
+    struct Line {
+        std::string text, subject;
+        float age = 0.0f;
+    };
+    float stays() const;
+    std::vector<Line> m_lines; // the first one shows
+};
+
 class RaidHud {
 public:
     void build(Scene& scene, bool tests = true); // tests: says which keys there are for trying things out
-    void say(const std::string& line);    // for a few seconds, under the clock
+    void say(const std::string& line, const std::string& subject = {}, bool now = false); // for a few seconds, under the clock
     void clear();                         // a new raid: no lines of the old one
     void update(const RaidHudState& s, float dt);
     void setVisible(bool visible);
+    size_t waysShown() const; // how many ways out are listed now
 
 private:
     struct Impl;
@@ -76,9 +105,19 @@ struct RaidOutInfo {
     std::string error;
 };
 struct RaidEndInfo {
+    struct Thing { // all of one item
+        std::string name, item;
+        int count = 1;
+        i64 worth = 0; // of all of them, to the traders; 0: nobody knows
+    };
+    bool out = true; // you got out; else the page has another mood
     std::string title;
     std::vector<std::pair<std::string, std::string>> facts;
-    std::vector<PackCarried::Line> home, lost;
+    std::vector<Thing> found, own; // came home: what you found there, and what you had brought
+    std::vector<Thing> lost;
+    std::string coins = "chits";
+    std::string pack;                   // where your pack waits for you; empty: it does not
+    std::vector<std::string> contracts; // that can be delivered now
     std::vector<std::string> notes;
     std::string error;
 };

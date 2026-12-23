@@ -11,7 +11,7 @@ class Scene;
 namespace wl {
 
 // The cream of the HUD page. No amber anywhere here: that means a weak point.
-inline const vec4 kCream = color::hex(0xece9e2, 1.0f), kSoft = color::hex(0xb4b6b2, 1.0f), kInk = color::hex(0x14181a, 1.0f);
+inline const vec4 kCream = color::hex(0xece9e2, 1.0f), kSoft = color::hex(0xc3c6c1, 1.0f), kInk = color::hex(0x14181a, 1.0f);
 inline const vec4 kPanel = vec4(0.035f, 0.045f, 0.05f, 0.90f), kTrack = vec4(1.0f, 1.0f, 1.0f, 0.16f);
 inline const vec4 kInkSoft = color::hex(0x51585a, 1.0f), kCeramic = color::hex(0xdedad1, 1.0f); // small text on a plate, and the plate
 inline const vec4 kPlayer = color::hex(0x4da3ff, 1.0f); // you, and your ways out
@@ -114,6 +114,21 @@ private:
     Picture* m_picture = nullptr;
 };
 
+// One line that always fits its node: smaller when it has to be, then cut short with dots. It can show less than its
+// text says: "Long magazine" for "Long magazine 2".
+struct OneLine : UiLabel {
+    float least = 15.0f; // the smallest size
+    void say(const std::string& all, const std::string& shorter);
+    TextLayout fitted(UiContext& ctx, float room) const; // what it shows when it has that many units
+
+protected:
+    vec2 measureContent(UiContext& ctx, float maxWidth) override;
+    void draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) override;
+
+private:
+    std::string m_shown;
+};
+
 // A slot. What a press does is up to whoever derives from it.
 struct SlotBox : UiButton {
     explicit SlotBox(vec2 size = kSlot);
@@ -126,9 +141,11 @@ struct SlotBox : UiButton {
 private:
     TextureRef m_picture, m_shade, m_glow, m_use;
     std::string m_item, m_useName;
+    int m_tier = 0; // of a gun's part, 1 to 3
     vec4 m_colour{1.0f}; // of its kind
     float m_seen = 1.0f; // of the picture: less while all of it is in the hand
-    UiLabel *m_name, *m_count, *m_kg;
+    OneLine* m_name;
+    UiLabel *m_count, *m_kg;
 };
 
 } // namespace wl

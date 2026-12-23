@@ -56,6 +56,7 @@ protected: // for scenes that add to this one
     virtual Sim& makeSim(u32 seed);  // builds the ground too
     virtual void opened();           // everything is built: what comes first
     virtual bool restarts() const { return true; } // F5 starts the area over
+    virtual bool testKeys() const { return true; } // F2 frames a second, F4 and F6 the old movement and reload
     void buildMenus();
     void enterGame(const std::string& notice);
     void watchTuning();
@@ -77,6 +78,7 @@ protected: // for scenes that add to this one
     virtual void draw(float alpha, float dt); // figure, tracers, camera
     virtual void updateHud(float dt);
     virtual bool useTaken() const { return false; }  // the use key has something else to do than cut or tip
+    virtual bool handsFull() const { return false; } // a page of what you carry is open: no aim and no gadgets under it
     virtual bool keysTaken() const { return false; } // something else is open and has the letters: no gun bench over it
     vec2 toScreen(const vec3& p) const;
     void clearShow();   // nothing of before flies about
@@ -94,6 +96,7 @@ protected: // for scenes that add to this one
     Effects m_effects;
     GadgetView m_gadgetView;
     float m_useHold = 0.0f; // how long X has been down on a gamepad
+    float m_healHold = 0.0f; // and D-pad down
     RocketView m_rocketView;
     GantryView m_gantryView;
     Sounds m_sounds;
@@ -120,7 +123,7 @@ protected: // for scenes that add to this one
 
     // self-test
     int m_step = 0, m_phase = 0, m_phaseStart = 0, m_failures = 0;
-    u64 m_pressFrame = 0;
+    u64 m_pressFrame = 0, m_heldUntil = 0; // frames
     int m_waited = 0;
     bool m_fired = false, m_paused = false, m_benched = false, m_benchClosing = false;
     int m_stageStep = 0; // steps since a staged moment began

@@ -10,6 +10,11 @@ namespace wl {
 
 using namespace sd;
 
+// How much of each version of a sound is heard: up close, further off, and from far away.
+struct Versions {
+    float near = 1.0f, middle = 0.0f, far = 0.0f;
+};
+
 struct SoundSpec {
     std::string name;
     std::vector<std::string> files; // in assets/audio/, one per take
@@ -17,6 +22,11 @@ struct SoundSpec {
     float volume = 1.0f;
     float nearest = 3.0f, farthest = 40.0f; // metres at full volume, and to silence
     std::string text;                       // what is said, for a voice line
+    // How it sounds from further off: other recordings, "" when there is none. Only the near one is heard up to
+    // `from` metres and only the far one past `to`. Between them they fade over, the middle one halfway.
+    std::string middle, far;
+    float from = 0.0f, to = 0.0f;
+    Versions versions(float metres) const; // as loud together everywhere
 };
 
 class SoundBank {
