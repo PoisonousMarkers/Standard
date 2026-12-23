@@ -32,6 +32,7 @@ struct ArmAsk {
     vec3 middle{0.0f};   // between the shoulders
     Grasp hand;
     vec3 elbow{0.0f, -1.0f, 0.0f}; // where it points by itself, seen from the chest
+    float hang = 2.6f;   // how much it wants to
     float out = 1.0f;    // 1 the right arm, -1 the left
     float upper = 0.3f, lower = 0.3f;
     vec3 clear[2]{};     // the forearm keeps away from what lies between these two

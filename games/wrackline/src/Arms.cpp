@@ -138,7 +138,7 @@ ArmPose solveArm(const ArmAsk& a, ArmKept& kept, float dt) {
         const vec3 pole = hang * std::cos(angle) + across * std::sin(angle);
         const Bones b = bones(a, wrist, pole);
         const Wrist w = wristOf(glm::inverse(b.fore) * wanted(a, b));
-        float cost = 2.6f * (1.0f - std::cos(angle));
+        float cost = a.hang * (1.0f - std::cos(angle));
         cost += 0.55f * (w.aside * w.aside / (kAside * kAside) + w.bend * w.bend / (kBend * kBend)) + 0.30f * w.roll * w.roll / (kRoll * kRoll);
         // Not into the trunk.
         const vec3 e = toChest * (b.elbow - a.middle);

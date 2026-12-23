@@ -160,8 +160,12 @@ const std::array<GunFit, kWeaponCount> kGunFits{{{0.46f, -0.55f, 0.051f, "bolt",
 struct Carry {
     vec3 at, turn;
 };
-const std::array<Carry, kWeaponCount> kEasy{{{{0.180f, -0.125f, -0.130f}, {0.82f, -0.46f, 0.22f}}, {{0.180f, -0.125f, -0.130f}, {0.80f, -0.50f, 0.22f}}, {{0.13f, -0.20f, -0.10f}, {0.42f, -0.75f, 0.10f}}}};
-const std::array<Carry, kWeaponCount> kRunning{{{{0.22f, -0.085f, -0.190f}, {0.98f, -0.24f, 0.12f}}, {{0.22f, -0.085f, -0.190f}, {0.98f, -0.24f, 0.12f}}, {{0.13f, -0.16f, -0.10f}, {0.75f, -0.45f, 0.25f}}}};
+const std::array<Carry, kWeaponCount> kEasy{{{{0.183f, -0.125f, -0.103f}, {0.82f, -0.46f, 0.22f}}, {{0.180f, -0.125f, -0.130f}, {0.80f, -0.50f, 0.22f}}, {{0.13f, -0.20f, -0.10f}, {0.42f, -0.75f, 0.10f}}}};
+// In a sprint the long ones go up across the chest, far enough out for the butt to pass under the forearm; the
+// pistol is in one hand, and both arms swing.
+const std::array<Carry, kWeaponCount> kRunning{{{{0.425f, -0.295f, -0.255f}, {1.22f, 0.53f, 0.10f}}, {{0.41f, -0.29f, -0.240f}, {1.20f, 0.50f, 0.10f}}, {{0.25f, -0.27f, -0.02f}, {0.20f, 0.10f, -0.10f}}}};
+// Of the long guns on the back, how far the thicker side stands off the pack.
+constexpr std::array<float, kWeaponCount> kOnPack{0.325f, 0.330f, 0.0f};
 // What a shot does to each gun: metres back, radians up, sideways and round.
 struct Push {
     float back, up, yaw, roll;
@@ -266,6 +270,7 @@ struct PlayerModel::Impl {
     int inHand = 0;
     float sprint = 0.0f, air = 0.0f, slide = 0.0f, climb = 0.0f, roll = 0.0f, bandage = 0.0f, swim = 0.0f, stowed = 0.0f, down = 0.0f, still = 1.0f;
     float clock = 0.0f, rise = 0.0f, climbed = 0.0f;
+    float bandaged = 0.0f, wound = 0.0f; // the last progress of a bandage; radians the hand went round
     Footwork steps;                     // the fluid way to move only
     int first = 1;                      // the leg ahead in a jump or a slide: 0 left, 1 right
     bool tookOff = false;
@@ -291,7 +296,7 @@ struct PlayerModel::Impl {
     float reloadAt = 1.0f, handling = 0.0f;
     int magazineOf = 0;                  // the gun whose magazine is on the move
     bool magazineInHand = false, stowed0 = false; // stowed0: out since an earlier try
-    Carried gunShift, gunTurn, effort, freeHand, loose;
+    Carried gunShift, gunTurn, effort, glance, freeHand, loose;
     // Arms and guns, the fluid way.
     std::array<ArmKept, 2> arms{};
     std::array<Spring, 2> shoulderUp{}, shoulderForward{};
@@ -302,7 +307,9 @@ struct PlayerModel::Impl {
     uint32_t shots = 0;
     Frame carrier;                                 // the chest a moment ago, from the feet: what the gun hangs on
     std::array<Spring, kWeaponCount> outEased{};
-    std::array<int, kWeaponCount> slot{-1, 1, 1};  // side of the pack each long gun is strapped to
+    std::array<int, kWeaponCount> slot{0, 1, 0};   // where each long gun is strapped to: 0 across the pack, 1 at its left side
+    Spring wrap;                                   // as `bandage`, for the hands in the fluid way
+    Spring both;                                   // 1: two of them are
     std::array<float, kWeaponCount> outBefore{};
     Spring sling, slingAside;                      // they swing a little against it
     quat looseTurn{1.0f, 0.0f, 0.0f, 0.0f};       // of a magazine the hand keeps when a reload is broken off, against the gun
@@ -549,9 +556,10 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     const bool cut = fresh && !b.fresh && (p.load.active != b.reloading || (p.load.active && !p.load.shells && (p.load.at < b.reloadAt - 0.02f || p.load.at > b.reloadAt + 0.05f + 3.0f * dt / std::max(p.load.length, 0.1f))));
     if (fresh && p.load.active && !b.reloading) b.magazineOf = p.weapon, b.stowed0 = p.load.resumed;
     const float letGo = p.sinceShot < 0.1f ? 45.0f : 17.0f;
-    const ReloadPose script = fresh ? reloadPose(p.load, p.weapon) : ReloadPose{};
+    const ReloadPose script = fresh ? reloadPose(p.load, p.weapon, fluid) : ReloadPose{};
     const vec3 gunShift = b.gunShift.to(script.shift, cut, letGo, dt), gunTurn = b.gunTurn.to(script.turn, cut, letGo, dt);
     const vec3 effort3 = b.effort.to({script.work, script.look, script.dig}, cut, letGo, dt);
+    const float glance = math::saturate(b.glance.to(vec3(script.glance, 0.0f, 0.0f), cut, letGo, dt).x);
     const float handling = math::saturate(effort3.x), lookDown = math::saturate(effort3.y), dig = math::saturate(effort3.z);
     b.reloading = p.load.active, b.reloadAt = p.load.active ? p.load.at : 1.0f;
     b.freshReload = fresh;
@@ -576,6 +584,9 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     ease(b.still, speed < 0.35f && st == MoveState::Ground ? 1.0f : 0.0f, 10.0f);
     ease(b.rise, p.velocity.y, 12.0f);
     b.clock += dt;
+    if (p.bandage < 1.0f) b.bandaged = p.bandage;
+    b.wrap.to(p.bandage < 1.0f && p.alive ? 1.0f : 0.0f, 11.0f, 1.0f, dt);
+    b.wound = b.wrap.at > 0.01f ? b.wound + 8.5f * dt : 0.0f;
     if (st == MoveState::Climb) b.climbed = p.climb; // the end of it holds while the pose lets go
     // A roll: into a ball, once round, out of it again.
     const bool rolling = st == MoveState::Roll;
@@ -594,7 +605,8 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     b.below = fluid && std::abs(up) < 0.7f && onFeet > 0.0f && b.lastState != MoveState::Air ? math::damp(b.below, 0.0f, 11.0f, dt) + math::clamp(up, -slope, slope) - up : 0.0f;
     b.below = math::clamp(b.below, -0.45f, 0.30f);
     b.sit.to(st == MoveState::Slide ? 1.0f : 0.0f, 9.0f, 0.4f, dt);
-    b.lift.to(st == MoveState::Air ? math::clamp(-0.011f * p.velocity.y, -0.06f, 0.07f) : 0.0f, 11.0f, 0.55f, dt);
+    if (fluid) b.lift.to(st == MoveState::Air ? math::clamp(0.02f - 0.022f * p.velocity.y, -0.07f, 0.13f) : -0.5f * p.dip, st == MoveState::Air ? 9.0f : 12.0f, 0.45f, dt);
+    else b.lift.to(st == MoveState::Air ? math::clamp(-0.011f * p.velocity.y, -0.06f, 0.07f) : 0.0f, 11.0f, 0.55f, dt);
     if (fluid) { // the same at every frame rate, further over, and with a little more weight in it
         b.push.to(0.017f * p.motion.lean * onFeet * glm::dot(gain, lookF), 9.5f, 0.65f, dt);
         b.lean.to(0.020f * p.motion.lean * onFeet * glm::dot(gain, lookR), 9.5f, 0.70f, dt);
@@ -750,9 +762,11 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     const float nod = -leanForward + 0.012f * breath - 0.07f * b.reachBack.at - 0.05f * dig;
     quat chestTurn = ry(hipsYaw + twist * 0.55f + 0.4f * sway) * rx(0.7f * nod + 0.4f * pitchShare) * rz(roll * 0.6f);
     // Seen from the hips a little against the look, more with a gun on its way; the steps go on top.
-    const float events = sway - 0.23f * swing * forwards;
+    // Working on the gun the free shoulder comes forward; at the pouch it goes back and down.
+    const float events = fluid ? p.side * (0.42f * dig - 0.36f * handling - 0.34f * b.reachBack.at) + 0.45f * smooth(b.bandage) : sway - 0.23f * swing * forwards;
+    const float bow = 0.09f * dig + 0.05f * handling, tip = p.side * (0.08f * dig - 0.04f * handling); // radians forward; to the pouch's side
     if (fluid) { // the back bends evenly from the hips up to the chest
-        const vec3 upper(body.chest.x - (0.012f * breath - 0.07f * b.reachBack.at - 0.05f * dig) - pitchShare, body.chest.y + events, body.chest.z - 0.09f * p.side * b.reachBack.at + 0.05f * p.side * dig);
+        const vec3 upper(body.chest.x - (0.012f * breath - 0.07f * b.reachBack.at - bow) - pitchShare, body.chest.y + events, body.chest.z - 0.09f * p.side * b.reachBack.at + tip);
         chestTurn = ry(hipsYaw + twist * 0.55f + 0.5f * (body.pelvis.y + upper.y)) * rx(-math::lerp(body.pelvis.x, upper.x, 0.62f)) * rz(math::lerp(body.pelvis.z, upper.z, 0.6f));
     }
     chestTurn = glm::slerp(chestTurn, ry(hipsYaw) * rx(0.14f - 0.22f * slowing - 0.5f * rattle) * rz(-1.5f * slideLean), b.slide);
@@ -772,20 +786,20 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     quat upperFree = ry(b.chest.at - p.side * (0.18f + 0.14f * loose + 0.30f * shouldered) + sway) * rx(nod + pitchShare) * rz(roll);
     if (fluid) // aiming squares the chest up behind the gun
         upperFree = ry(b.chest.at - p.side * (0.16f + 0.14f * loose + (0.30f - 0.12f * p.aim) * shouldered) + body.chest.y + events) *
-                    rx(-body.chest.x + 0.012f * breath - 0.07f * b.reachBack.at - 0.05f * dig + pitchShare) *
-                    rz(body.chest.z - 0.09f * p.side * b.reachBack.at + 0.05f * p.side * dig);
+                    rx(-body.chest.x + 0.012f * breath - 0.07f * b.reachBack.at - bow + pitchShare) *
+                    rz(body.chest.z - 0.09f * p.side * b.reachBack.at + tip);
     chest.turn = glm::slerp(upperFree, chestTurn, std::max({b.slide * 0.55f, b.swim, b.climb, b.down, tuck}));
 
     Frame& head = j[kHeadJ];
     head.at = chest.point({0, 0.095f, -0.015f});
     const float cheek = p.aim * (1.0f - b.stowed) * (1.0f - handling);
     quat headTurn = ry(p.yaw) * rx(math::clamp(p.pitch, -0.9f, 0.9f) * 0.85f - 0.25f * b.push.at) * rz(-0.16f * cheek * p.side + 0.35f * roll);
-    if (fluid) headTurn = ry(p.yaw + body.head.y) * rx(math::clamp(p.pitch, -0.9f, 0.9f) * 0.85f - body.head.x) * rz(-0.20f * cheek * p.side + body.head.z);
-    headTurn = headTurn * ry(-0.38f * p.side * lookDown) * rx(-0.30f * lookDown); // at what the hands do
+    if (fluid) headTurn = ry(p.yaw + body.head.y) * rx(math::clamp(p.pitch, -0.9f, 0.9f) * 0.85f - body.head.x) * rz(-0.30f * cheek * p.side + body.head.z);
+    headTurn = headTurn * ry(-0.38f * p.side * lookDown + 0.50f * p.side * glance) * rx(-0.30f * lookDown - 0.42f * glance); // at what the hands do
     headTurn = glm::slerp(headTurn, chest.turn * rx(0.9f), b.swim);
     headTurn = glm::slerp(headTurn, chest.turn, b.down);
     headTurn = glm::slerp(headTurn, fluid ? chest.turn * rx(-0.70f) * ry(0.35f * tuck) * rz(0.30f * tuck) : chest.turn * rx(-0.75f), tuck); // chin in, and away from the shoulder that takes the ground
-    headTurn = glm::slerp(headTurn, ry(p.yaw) * rx(-0.45f), 0.8f * b.bandage); // looking at the arm
+    headTurn = glm::slerp(headTurn, fluid ? ry(p.yaw + 0.70f) * rx(-0.35f) : ry(p.yaw) * rx(-0.45f), 0.8f * b.bandage); // looking at the arm
     head.turn = headTurn;
     head.at += head.turn * vec3(0.045f * p.side, -0.03f, -0.03f) * cheek;
 
@@ -1049,6 +1063,8 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         inHands.at -= p.gun.direction * (0.05f * p.kick);
         inHands.turn = inHands.turn * rx(0.035f * p.kick);
     }
+    // Standing about, every now and then: up a little, and the front hand takes it anew.
+    const float idle = fluid ? std::fmod(b.clock, 6.7f) : 0.0f, grips = b.still * loose * bump(idle, 4.2f, 4.55f, 4.65f, 5.2f), regrip = b.still * loose * bump(idle, 4.3f, 4.5f, 4.6f, 4.9f);
     const auto holdOf = [&](int g) { // the fluid way: where this gun is when the hands have it
         const size_t i = static_cast<size_t>(g);
         const vec3 mirror(p.side, 1.0f, 1.0f);
@@ -1059,19 +1075,31 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         aimed.turn = aimed.turn * ry(0.30f * b.ride[0].at) * rx(0.45f * b.ride[1].at + 0.0022f * breath);
         if (g != kBodkin) aimed.at += longOnly;
         else aimed.at += p.gun.direction * 0.12f; // at the end of the arms, not before the chest
-        const Carry &rest = kEasy[i], &quick = kRunning[i];
-        const Frame low{carrier.point(rest.at * mirror + vec3(0.010f * shift, b.lift.at + 0.012f * effort * std::cos(2.0f * cycle - 2.0f), 0.015f * swing)),
-                        carrier.turn * turned(rest.turn + vec3(0.035f * swing * p.side, -0.03f * effort * std::cos(2.0f * cycle - 2.0f) - 0.06f * b.settle.at + 0.012f * breath, 0.05f * shift * p.side))};
-        Frame f = Frame::mix(aimed, low, loose * math::saturate(1.0f - std::max({b.slide, b.climb, b.swim, b.down})) * (1.0f - b.sprint));
+        const Carry &rest = kEasy[i], &quick = b.body == kNullEntity ? kEasy[i] : kRunning[i]; // the arms of the boxes don't reach across
+        // The shoulders carry it: it swings with them, a little after them, and drops into every step.
+        const float late = effort * std::cos(cycle - 0.9f), fall = effort * std::cos(2.0f * cycle - 2.3f);
+        const Frame low{carrier.point(rest.at * mirror + vec3(0.024f * late, b.lift.at + 0.020f * fall + 0.005f * breath + 0.016f * grips, 0.018f * late * p.side - 0.012f * grips)),
+                        carrier.turn * turned(rest.turn + vec3(0.085f * late * p.side, 0.055f * fall + 1.1f * b.lift.at - 0.06f * b.settle.at + 0.020f * breath + 0.05f * grips, 0.075f * late * p.side + 0.06f * grips))};
+        Frame f = Frame::mix(aimed, low, loose * math::saturate(1.0f - std::max({b.climb, b.swim, b.down})) * (1.0f - b.sprint));
+        // Sliding: low against the front, along the leg that is ahead.
+        if (b.slide > 0.0f) f = Frame::mix(f, {chest.point(vec3(0.19f, -0.25f, -0.10f) * mirror), lookTurn * turned({0.10f, -0.10f + 0.5f * rattle, -0.25f})}, loose * b.slide);
         if (fresh) {
             const vec3 s = gunShift, r = gunTurn;
+            // Brought in to the chest to be worked on. It is never quite still there.
+            const Workplace& place = workplace(g);
+            const float drift = std::sin(1.9f * b.clock) + 0.6f * std::sin(3.1f * b.clock + 1.0f), other = std::sin(2.3f * b.clock + 2.0f) + 0.5f * std::sin(4.3f * b.clock);
+            f = Frame::mix(f, {carrier.point(place.at * mirror + vec3(0.003f * other, 0.004f * drift + 0.012f * fall, 0.012f * late * p.side)),
+                               carrier.turn * turned(place.turn + vec3(0.010f * drift + 0.05f * late * p.side, 0.012f * other + 0.03f * fall, 0.014f * drift))}, handling);
             f = {f.at + f.turn * vec3(s.x * p.side, s.y, s.z), glm::normalize(f.turn * rx(r.x) * ry(r.y * p.side) * rz(-r.z * p.side))};
             if (changing) f = Frame::mix(f, {f.at - math::kUp * 0.035f + yawForward(p.yaw) * 0.02f, f.turn * rx(0.22f) * rz(-0.55f * p.side)}, reloadTilt);
         } else f = Frame::mix(f, {f.at - math::kUp * 0.035f + yawForward(p.yaw) * 0.02f, f.turn * rx(0.22f) * rz(-0.55f * p.side)}, reloadTilt);
         // Sprinting it swings across the chest with the arms, a moment after the shoulders.
         const float arms = std::sin(cycle - 0.5f), beat = std::cos(2.0f * cycle - 2.3f);
-        const Frame run{carrier.point(quick.at * mirror + vec3(0.045f * arms, 0.022f * beat, 0.020f * std::cos(cycle - 0.5f))),
-                        carrier.turn * turned(quick.turn + vec3(0.10f * arms * p.side, 0.07f * beat, 0.10f * arms * p.side))};
+        const float pumped = std::cos(cycle - 0.5f); // 1: the left foot and the right arm are ahead
+        const Frame run = g == kBodkin ? Frame{carrier.point(quick.at * mirror + vec3(-0.05f * pumped, 0.05f * pumped * p.side + 0.02f * beat, -0.13f * pumped * p.side)),
+                                               carrier.turn * turned(quick.turn + vec3(0.10f * pumped, 0.35f * pumped * p.side, 0.0f))}
+                                       : Frame{carrier.point(quick.at * mirror + vec3(0.050f * pumped, 0.026f * beat + 0.020f * arms, 0.030f * pumped * p.side)),
+                                               carrier.turn * turned(quick.turn + vec3(0.13f * pumped * p.side, 0.09f * beat + 0.08f * arms * p.side, 0.10f * arms * p.side))};
         f = Frame::mix(f, run, smooth(b.sprint) * (1.0f - reloadTilt));
         f = Frame::mix(f, Frame::mix(run, tucked, tuck), tuck);
         // The shot pushes it back into the shoulder; it turns about the hand that holds it there.
@@ -1092,31 +1120,53 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     if (b.body != kNullEntity) carried[kBodkin].at = pelvis.point({0.20f, 0.17f, 0.11f}); // behind the pouch on the thigh
     std::array<float, kWeaponCount> round{}; // metres further back the way of a gun goes, round behind the pack to the other side
     if (fluid && b.body != kNullEntity) {
-        // Strapped to the sides of the pack, edge on to whoever looks from behind, muzzles down. The first one goes
-        // on the left, away from the camera at the right shoulder; it doesn't move over when the other comes.
+        // Strapped flat across the pack, muzzle down to the right. A second one goes to the left side of the pack, away
+        // from the camera at the right shoulder, and the first stands up straight to make room; neither changes its place.
         const auto taken = [&](int other) { return other != held && p.has[static_cast<size_t>(other)]; };
-        if (starting) b.slot[kHalyard] = -1, b.slot[kScupper] = taken(kHalyard) ? 1 : -1;
+        if (starting) b.slot[kHalyard] = 0, b.slot[kScupper] = taken(kHalyard) ? 1 : 0;
         for (const int g : {kHalyard, kScupper}) {
             const size_t i = static_cast<size_t>(g);
             const int other = g == kHalyard ? kScupper : kHalyard;
-            if (b.outBefore[i] <= 0.0f && b.out[i] > 0.0f && !starting) b.slot[i] = taken(other) ? -b.slot[static_cast<size_t>(other)] : -1;
+            if (b.outBefore[i] <= 0.0f && b.out[i] > 0.0f && !starting) b.slot[i] = taken(other) ? 1 - b.slot[static_cast<size_t>(other)] : 0;
             b.outBefore[i] = b.out[i];
         }
+        const float two = p.has[kHalyard] && p.has[kScupper] && b.slot[kHalyard] != b.slot[kScupper] ? std::min(b.out[kHalyard], b.out[kScupper]) * (1.0f - smooth(b.bandage)) : 0.0f;
+        if (starting) b.both.put(two);
+        const float both = math::saturate(b.both.to(two, 12.0f, 1.0f, dt));
         const vec3 lag = glm::inverse(chest.turn) * (carrier.at - chest.at);
         b.sling.to(math::clamp(2.2f * lag.y, -0.10f, 0.10f), 13.0f, 0.35f, dt);
         b.slingAside.to(math::clamp(2.2f * lag.x, -0.08f, 0.08f), 13.0f, 0.35f, dt);
-        // Low down the muzzles would be in the ground: they swing out behind.
-        const float back = 0.07f + 0.50f * p.crouch * ground + 0.75f * b.slide + b.sling.at;
+        // Low down there is no room for the muzzle: it swings across, in its sling.
+        const float low = b.slide * (1.0f - tuck), slant = math::lerp(0.52f + 0.15f * p.crouch * ground, 1.25f, low) * (1.0f - both) + 0.06f * both + b.slingAside.at;
+        const float back = 0.05f + (0.30f * p.crouch * ground + 0.60f * b.slide) + b.sling.at; // the one at the side, and both when there are two
+        const Frame pack{chest.point({0.0f, 0.0f, 0.12f}), chest.turn * b.life.pack}; // they go with it
         for (const int g : {kHalyard, kScupper}) {
             const size_t i = static_cast<size_t>(g);
-            const float on = static_cast<float>(b.slot[i]);
-            // One that comes while the other is just leaving the same side waits further out.
+            // One that comes while the other is just leaving the same place waits further out.
             const size_t other = static_cast<size_t>(g == kHalyard ? kScupper : kHalyard);
-            const float aside = b.slot[i] == b.slot[other] && g != held && p.has[other] ? 0.16f * smooth(b.outEased[other].at) : 0.0f;
-            carried[i] = {chest.point({(0.226f + aside) * on, 0.015f, 0.185f}), chest.turn * rz(on * (on > 0.0f ? 0.15f : 0.06f) + b.slingAside.at) * rx(-0.5f * math::kPi - back)};
-            // Rolling: drawn up along the bent back, or the figure would stand on their ends.
-            carried[i] = Frame::mix(carried[i], {chest.point({0.20f * on, 0.17f, 0.17f}), chest.turn * rx(-0.5f * math::kPi + 0.52f)}, tuck);
-            round[i] = 0.10f + 0.55f * math::saturate(0.5f - 0.5f * on * p.side);
+            const float aside = b.slot[i] == b.slot[other] && g != held && p.has[other] ? 0.17f * smooth(b.outEased[other].at) : 0.0f;
+            if (b.slot[i] == 0) {
+                const vec3 barrel(std::sin(slant), -std::cos(slant), 0.0f), middle(0.045f * (1.0f - low) + 0.045f * both, -0.29f - 0.10f * p.aim * (1.0f - b.slide) + 0.14f * low + 0.16f * both * b.slide, kOnPack[i] - 0.12f + aside + 0.10f * std::max(b.sling.at, 0.0f));
+                const float tilt = 0.7f * both * (back - 0.05f); // about its upper end, or that goes into the pack
+                const quat turn = rx(-tilt) * facing(barrel, {std::cos(slant), std::sin(slant), 0.0f});
+                carried[i] = {pack.point(middle + vec3(0.0f, 0.0f, 0.44f * std::max(tilt, 0.0f)) + turn * vec3(0.0f, 0.03f, 0.46f)), pack.turn * turn};
+                // Rolling: round to the side that stays off the ground, along the bent back, or the figure would stand on its ends.
+                carried[i] = Frame::mix(carried[i], {chest.point({both > 0.5f ? 0.20f : -0.20f, 0.17f, 0.17f}), chest.turn * rx(-0.5f * math::kPi + 0.52f)}, tuck);
+                carried[i].at += chest.turn * vec3(both > 0.5f ? 0.10f : -0.10f, 0.0f, 0.05f) * std::sin(math::kPi * tuck);
+                round[i] = 0.42f;
+            } else {
+                carried[i] = {pack.point({-0.232f - aside, 0.03f, 0.055f}), pack.turn * rz(0.03f + b.slingAside.at) * rx(-0.5f * math::kPi - back)};
+                // Rolling: drawn up along the bent back, or the figure would stand on its ends.
+                carried[i] = Frame::mix(carried[i], {chest.point({-0.20f, 0.17f, 0.17f}), chest.turn * rx(-0.5f * math::kPi + 0.52f)}, tuck);
+                round[i] = 0.10f + 0.55f * math::saturate(0.5f + 0.5f * p.side);
+            }
+        }
+        // While a bandage is put on it only hangs down the right side in its sling: the left arm must be seen.
+        if (held != kBodkin) {
+            const size_t i = hand0;
+            const Frame hung{chest.point({0.325f, -0.06f, 0.08f}), chest.turn * rz(0.05f + b.slingAside.at) * rx(-0.5f * math::kPi - 0.10f - b.sling.at)};
+            carried[i] = Frame::mix(carried[i], hung, smooth(b.bandage));
+            round[i] = math::lerp(round[i], 0.12f, smooth(b.bandage));
         }
         // The holster goes with the thigh a little, and with all of it in a slide, or it would scrape along the ground.
         carried[kBodkin].turn = glm::slerp(pelvis.turn, j[kThighR].turn, 0.20f + 0.45f * b.slide) * rx(-0.5f * math::kPi + 0.15f);
@@ -1198,7 +1248,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         lastSeen = below(loose.x, loose.y);
         const Frame under = lost ? below(script.pulled, script.rock) : lastSeen;
         // In the pouch it stands on its head; the hand comes from above.
-        const Frame inPouch{pelvis.point({-0.215f * p.side, -0.01f - 0.05f * script.inPouch, -0.075f}), pelvis.turn * rx(-2.5f)};
+        const Frame inPouch{pelvis.point(vec3(-0.215f * p.side, -0.01f - 0.05f * script.inPouch, -0.075f) + (fluid ? vec3(-0.02f * p.side, -0.055f, 0.045f) : vec3(0.0f))), pelvis.turn * rx(-2.5f)};
         // It always turns over forwards. That is close to half a turn, so the shorter way would now be one side, now the other.
         quat over = glm::inverse(under.turn) * inPouch.turn;
         if (glm::dot(over, rx(-2.5f)) < 0.0f) over = -over;
@@ -1288,7 +1338,8 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
                 const float open = script.from != script.to ? bump(script.way, 0.05f, 0.40f, 0.70f, 1.0f) : p.load.shells ? 0.0f : bump(script.inPouch, 0.2f, 0.7f, 1.0f, 1.1f);
                 shaped({0.12f, 0.08f, 0.12f}, 0.9f * open);
             }
-            front.at = support;
+            front.at = support + (grasping ? gun.turn * vec3(0.0f, -0.018f * regrip, -0.035f * regrip) : vec3(0.0f));
+            shaped({0.16f, 0.12f, 0.2f}, 0.8f * regrip * (1.0f - reloadTilt));
             if (changing) { // a part of the gun
                 const vec3 on = p.changing == GunSlot::Sight ? vec3(-out * 0.4f, -0.9f, 0.0f) : vec3(-out * 0.5f, 0.85f, 0.0f);
                 front.palm = safeNormal(math::lerp(front.palm, math::lerp(gun.turn * on, pelvis.turn * vec3(-out, 0.0f, 0.3f), swap.away), swap.hand), front.palm);
@@ -1311,25 +1362,30 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
             const float running = math::saturate(walk * b.speed / 4.4f), arm = swing * out;
             instead({chest.point(math::lerp(vec3(out * 0.275f, -0.60f, -0.055f), vec3(out * 0.23f, -0.34f, -0.17f), running) + vec3(-0.05f * out * arm * running, 0.10f * arm * running, -(0.09f + 0.12f * running) * arm)),
                      inChest({0.0f, -1.0f, -0.3f}), inChest({-out, 0.0f, 0.15f}), 1.0f},
-                    {0.30f + 0.25f * running, 0.22f + 0.25f * running, 0.35f}, offGun);
+                    {0.30f + 0.25f * running, 0.22f + 0.25f * running, 0.35f}, std::max(offGun, held == kBodkin ? smooth(b.sprint) * freeHand * (1.0f - reloadTilt) : 0.0f));
             // One hand on the ledge for a low climb, both for a high one.
             const float c = b.climbed;
             const vec3 ledge = p.feet + lookF * 0.42f + lookR * (out * 0.24f) + vec3(0, math::lerp(1.75f, 0.35f, smooth(c)), 0);
             instead({ledge, lookF, vec3(0, -1, 0), 0.2f}, flat, b.climb * (1.0f - smooth((c - 0.75f) / 0.25f)) * (p.gunLowered ? 1.0f : 1.0f - trigger));
-            // The free hand balances a slide.
-            instead({chest.point({out * 0.46f, -0.32f, 0.16f}), inChest({out, 0, 0}), vec3(0, -1, 0), 0.8f}, {0.12f, 0.08f, 0.1f}, b.slide * freeHand * (1.0f - reloadTilt) * (1.0f - p.aim) * 0.9f);
+            // The free hand balances a slide, low behind.
+            const vec3 down = chest.point({out * 0.42f, -0.34f, 0.20f});
+            instead({vec3(down.x, std::max(down.y, p.feet.y + 0.09f), down.z), inChest({out, 0, 0.6f}), vec3(0, -1, 0), 0.8f}, {0.12f, 0.08f, 0.1f}, b.slide * freeHand * (1.0f - reloadTilt) * (1.0f - p.aim) * loose);
             // Breaststroke.
             const float stroke = b.clock * (1.6f + 1.4f * b.speed), open = 0.5f - 0.5f * std::cos(stroke);
             instead({chest.point({out * (0.10f + 0.42f * open), 0.42f - 0.36f * open, -0.16f}), inChest({0, 1, 0}), inChest({out * 0.7f * open, -0.4f * open, -0.8f}), 0.6f}, flat, b.swim);
             instead({chest.point({out * 0.48f, -0.30f, 0.02f}), inChest({out, -0.5f, 0}), vec3(0, -1, 0), 1.0f}, easyHand, b.down);
             // Bandaging: the left arm held out in front, the right hand going round it.
-            if (b.bandage > 0.0f) {
-                const float turn = b.clock * 9.0f;
-                const vec3 at(0.02f, -0.24f, -0.36f);
-                if (s == 0) instead({chest.point(at), inChest({0.5f, 0.2f, -0.8f}), inChest({0.0f, 1.0f, 0.2f}), 1.0f}, {0.62f, 0.60f, 0.5f}, smooth(b.bandage));
+            if (b.wrap.at > 0.001f) {
+                // Out at the side, where the player sees it past the back. First the roll from the pouch, then round and
+                // round from the wrist to the elbow, and a pull to end with.
+                const float q = b.bandaged, fetch = 1.0f - smooth((q - 0.05f) / 0.10f), pull = bump(q, 0.86f, 0.91f, 0.94f, 1.0f), turn = b.wound, bob = std::sin(turn);
+                if (s == 0) instead({chest.point(vec3(-0.40f, -0.05f, -0.27f) + vec3(0.012f * bob, 0.010f * std::cos(turn) - 0.03f * fetch, 0.0f) + vec3(-0.03f, 0.02f, 0.0f) * pull), inChest({-0.15f, 0.9f, -0.35f}), inChest({0.5f, 0.2f, 0.8f}), 1.0f}, {0.72f, 0.70f, 0.6f}, b.wrap.at);
                 else {
-                    const vec3 way(0.02f, 0.11f * std::sin(turn), 0.11f * std::cos(turn));
-                    instead({j[kForeL].at + chest.turn * (vec3(0.05f, 0.0f, 0.0f) + way), inChest({-0.6f, 0, -0.8f}), inChest(vec3(-0.6f, 0.0f, 0.0f) - 4.0f * way), 1.0f}, {0.55f, 0.50f, 0.6f}, smooth(b.bandage));
+                    const Frame& arm = j[kForeL];
+                    const vec3 way = arm.turn * vec3(std::cos(turn), 0.0f, std::sin(turn)), along = arm.turn * vec3(0.0f, 1.0f, 0.0f);
+                    const vec3 round = arm.at + along * math::lerp(-0.09f, 0.06f, math::saturate((q - 0.12f) / 0.75f)) + way * 0.095f;
+                    const vec3 tight = arm.at + chest.turn * vec3(0.24f, 0.08f, -0.02f);
+                    instead({math::lerp(math::lerp(round, tight, pull), pelvis.point({0.22f, 0.05f, -0.09f}), fetch), inChest({-0.7f, 0.1f, -0.7f}), safeNormal(-way + inChest({-0.5f, 0.0f, 0.0f}), inChest({-1, 0, 0})), 1.0f}, {0.55f, 0.50f, 0.6f}, b.wrap.at);
                 }
             }
 
@@ -1337,15 +1393,17 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
             // Up and forward into the butt of a gun that is up, down when nothing is asked of it; it goes along
             // with a hand that reaches far, gives under a shot and has its part in every step.
             const vec3 rest(out * kShoulderWidth, -0.025f, 0.0f);
+            const float digging = dig * freeHand;
             const vec3 toHand = glm::inverse(chest.turn) * (hand.at - chest.at) - rest;
             const float far = math::clamp((glm::length(toHand) - 0.80f * (kUpperArm + kForearm + 0.07f)) / 0.14f, 0.0f, 1.0f);
             const vec3 way = safeNormal(toHand, vec3(0, -1, 0));
             const float onGun = 1.0f - offGun;
             float lift = -0.09f + 0.17f * shoulderedNow * (0.35f + 0.65f * trigger) + 0.45f * far * std::max(way.y + 0.25f, 0.0f) + 0.05f * b.sprint * onGun;
-            float ahead = 0.04f + onGun * (0.05f + 0.13f * shoulderedNow * (1.0f - 0.35f * trigger)) + 0.42f * far * std::max(-way.z, 0.0f) - 0.15f * far * std::max(way.z, 0.0f);
+            float ahead = 0.04f + onGun * (0.05f + 0.12f * shoulderedNow * (1.0f - 0.35f * trigger)) + 0.42f * far * std::max(-way.z, 0.0f) - 0.15f * far * std::max(way.z, 0.0f);
             lift += 0.045f * effort * std::cos(2.0f * cycle - 2.0f) + 0.9f * (carrier.at.y - chest.at.y) + 0.010f * breath;
             ahead -= 0.10f * swing * out * run * (1.0f - 0.6f * p.aim);
             ahead -= 4.5f * b.kickBack.at * trigger, lift += 1.6f * b.kickBack.at * trigger;
+            lift += 0.9f * b.lift.at * onGun + 0.04f * digging, ahead -= 0.12f * digging;
             lift = math::clamp(lift, -0.17f, 0.43f), ahead = math::clamp(ahead, -0.26f, 0.43f);
             if (starting) b.shoulderUp[s].put(lift), b.shoulderForward[s].put(ahead);
             const vec3 shoulder = chest.point(shoulderAt(rest, b.shoulderUp[s].to(lift, 24.0f, 0.8f, dt), b.shoulderForward[s].to(ahead, 24.0f, 0.8f, dt), out));
@@ -1358,11 +1416,16 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
             const vec3 armTo = glm::inverse(chest.turn) * safeNormal(hand.at - shoulder, vec3(0, -1, 0));
             const float upright = armTo.y * armTo.y;
             ask.elbow = vec3(out * (0.42f - 0.16f * shoulderedNow * trigger + 0.6f * upright), -1.0f + 0.8f * upright, 0.35f + 0.5f * upright);
+            const float level = 1.0f - smooth((upright - 0.35f) / 0.35f); // straight down means nothing to an arm that hangs
             ask.elbow += vec3(0.0f, -0.10f * effort * std::cos(2.0f * cycle - 2.6f), 0.12f * swing * out) * run;
-            if (handling > 0.0f && held != kBodkin) ask.elbow += vec3(0.8f * out, 0.35f, 0.0f) * (handling * trigger); // out of the magazine's way
+            ask.elbow = math::lerp(ask.elbow, vec3(out * 0.02f, -1.0f, 0.25f), handling * trigger * level), ask.hang += 6.0f * handling * trigger * level; // close in, or it hides the work from the player
+            ask.elbow = math::lerp(ask.elbow, vec3(out * 0.22f, -0.55f, 1.0f), digging); // down at the pouch it goes back, not up to the side
+            ask.elbow = math::lerp(ask.elbow, vec3(out * 0.08f, -1.0f, 0.12f), shoulderedNow * trigger * level), ask.hang += 7.0f * shoulderedNow * trigger * level; // under the gun
+            if (held != kBodkin) ask.elbow = math::lerp(ask.elbow, vec3(out, -1.0f - 0.12f * swing * out, 0.30f), smooth(b.sprint) * trigger * onGun);
+            ask.elbow += vec3(0.5f * out, 0.0f, 0.0f) * std::max(b.air, 0.0f);
             if (held == kHalyard && trigger > 0.5f && offGun < 0.5f) { // it stands right behind the grip
                 const vec3 at = b.models[hand0].origin + vec3(0.0f, 0.0f, 0.265f);
-                ask.clear[0] = gun.point(at + vec3(0, -0.06f, 0)), ask.clear[1] = gun.point(at + vec3(0, -0.18f, 0)), ask.room = 0.105f;
+                ask.clear[0] = gun.point(at + vec3(0, -0.06f, 0)), ask.clear[1] = gun.point(at + vec3(0, -0.18f, 0)), ask.room = 0.08f;
             }
             if (starting) b.arms[s].fresh = true;
             const ArmPose arm1 = solveArm(ask, b.arms[s], dt);

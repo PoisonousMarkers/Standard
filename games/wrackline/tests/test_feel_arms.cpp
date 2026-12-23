@@ -83,6 +83,10 @@ TEST_CASE("arms are bent, elbows are hinges and wrists turn no further than wris
                     CHECK(a.wrist < 52.0f);
                     CHECK(std::abs(a.roll) < 82.0f);
                     CHECK(a.wring < 3.0f); // the old way: 70 to 111
+                    if (gun == kBodkin && r.name == "sprint" && s == 0) { // one hand carries it, the other swings
+                        CHECK(a.elbow.y < 0.03f);
+                        continue;
+                    }
                     CHECK(a.off < 0.01f);  // the palm is on the gun
                     CHECK(a.elbow.y < -0.02f);
                 }
@@ -129,31 +133,42 @@ TEST_CASE("every shot pushes the gun a little differently, and it settles, at an
     }
 }
 
-TEST_CASE("guns on the back lie at the sides of the pack: not through it, not through each other") {
+TEST_CASE("guns on the back lie close to the pack: not through it, not through each other") {
     Drawn f;
-    const auto stands = [&](int g, const vec3& at) { return vec3(f.gun(g) * vec4(at, 1.0f)); };
-    f.run(kOpen, kEast, 60.0f, 3.0f, [&](float t) {
-        if (once(t, 0)) f.in.selectWeapon = kBodkin; // both long ones on the back
-        f.in.move = {0, 1};
-        if (t < 1.2f) return;
-        const auto j = f.at();
-        const Transform& pack = j.at("pack");
-        float side[2];
-        for (const int g : {kHalyard, kScupper}) {
-            side[g] = 0.0f;
-            for (const float z : {0.45f, 0.30f, 0.15f}) { // the butt end, along the pack
-                const vec3 p = glm::inverse(pack.rotation) * (stands(g, {0.0f, 0.05f, z}) - pack.position); // the joint is at the front of the pack, high up
-                CHECK(std::abs(p.x) > 0.17f);
-                CHECK(std::abs(p.x) < 0.32f);
-                CHECK(p.z > -0.06f);
-                CHECK(p.z < 0.20f); // close to it; they stood 0.2 m behind it
-                side[g] = p.x;
-            }
-            CHECK(stands(g, {0.0f, 0.05f, -0.5f}).y > f.sim->motor().feet().y);
+    // Along the middle of a gun, seen from the pack; its joint is at the front of it, high up.
+    const auto seen = [&](const Transform& pack, int g, float z) { return glm::inverse(pack.rotation) * (vec3(f.gun(g) * vec4(0.0f, 0.03f, z, 1.0f)) - pack.position); };
+    for (const bool pistol : {false, true})
+        for (const int way : {0, 1, 2, 3}) { // standing, jogging, sprinting, sliding
+            CAPTURE(pistol);
+            CAPTURE(way);
+            f.run(kOpen, kEast, 60.0f, 3.0f, [&](float t) {
+                if (once(t, 0)) f.in.selectWeapon = pistol ? kBodkin : kHalyard;
+                f.in.move = {0, way ? 1.0f : 0.0f}, f.in.sprint = way > 1;
+                f.in.crouchPressed |= way == 3 && once(t, 2.0f);
+                if (t < 1.2f) return;
+                const Transform pack = f.at().at("pack");
+                const float floor = f.sim->motor().feet().y;
+                for (const float z : {0.45f, 0.25f, 0.0f, -0.25f}) {
+                    const vec3 on = seen(pack, pistol ? kHalyard : kScupper, z); // with two, the last put away is at the side
+                    CAPTURE(on.x);
+                    CAPTURE(on.y);
+                    CAPTURE(on.z);
+                    if (!pistol) { // alone: flat across the back of it
+                        CHECK(on.z > 0.17f);
+                        CHECK(on.z < 0.30f); // it stood 0.2 m behind it
+                    } else if (z > 0.0f) { // at the left side; the other across the back
+                        CHECK(on.x < -0.19f);
+                        CHECK(on.x > -0.34f);
+                        CHECK(seen(pack, kScupper, z).z > 0.17f);
+                    }
+                    CHECK((pack.position + pack.rotation * on).y > floor + 0.05f);
+                }
+                if (pistol)
+                    for (const float z : {0.4f, 0.1f, -0.2f})
+                        for (const float w : {0.4f, 0.1f, -0.2f}) CHECK(glm::length(seen(pack, kScupper, z) - seen(pack, kHalyard, w)) > 0.14f);
+            });
+            f.in = {};
         }
-        CHECK(side[0] * side[1] < 0.0f);
-    });
-    f.in = {};
 }
 
 // wrackline_tests -tc="arms table" --no-skip
