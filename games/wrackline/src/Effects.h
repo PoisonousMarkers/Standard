@@ -1,7 +1,7 @@
 #pragma once
 // Tracers, flashes, sparks, dust, bullet marks and falling-debris clean-up. Everything here is
 // for the eye only: removing it changes nothing in the simulation.
-#include "Sim.h"
+#include "Marks.h"
 
 namespace wl {
 
@@ -15,10 +15,15 @@ public:
     void drawBullets(const std::vector<Bullet>& bullets, float alpha, const vec3& muzzle);
     // The red line of a charging rail gun, and shells with the circles they will land in.
     void drawThreats(const std::vector<RailLine>& lines, const std::vector<Shell>& shells);
+    // What goes on as long as something does: smoke from damaged machines, wheels in silt, wakes. `water`: height of the sea.
+    void follow(const Sim& sim, float water, float dt);
+    void setDetail(float share); // GraphicsSettings::effects
+    Marks& marks() { return m_marks; }
     void update(float dt);
     void clear();
 
 private:
+    Marks m_marks;
     struct Impl;
     std::shared_ptr<Impl> m;
 };

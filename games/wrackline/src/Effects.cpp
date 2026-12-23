@@ -470,7 +470,11 @@ void Effects::drawThreats(const std::vector<RailLine>& lines, const std::vector<
     }
 }
 
+void Effects::follow(const Sim& sim, float water, float dt) { m_marks.follow(sim, water, dt); }
+void Effects::setDetail(float share) { m_marks.setDetail(share); }
+
 void Effects::update(float dt) {
+    m_marks.update(dt);
     if (!m) return;
     Impl& b = *m;
     World& world = *b.world;
@@ -520,6 +524,7 @@ void Effects::update(float dt) {
 }
 
 void Effects::clear() {
+    m_marks.clear();
     if (!m) return;
     Impl& b = *m;
     for (auto& pool : b.pools)

@@ -152,6 +152,10 @@ void YardScene::onEnter() {
     m_player.build(world(), m_art);
     m_parts.build(world(), m_art, m_player);
     m_effects.build(world(), m_art);
+    m_effects.marks().build(world(), r);
+    m_weather.build(*this, m_art);
+    m_screenFx.build(*this);
+    useGraphics();
     if (m_options.gadgets) m_gadgetView.build(world(), physics(), m_art);
     m_rocketView.build(world(), m_art);
     m_sounds.build();
@@ -273,6 +277,13 @@ void YardScene::loadSettings() {
     if (!text.empty() && !parseTuning(m_tuning, "movement", text, &error)) SD_WARN("settings.json ignored: {}", error);
 }
 
+void YardScene::useGraphics() {
+    applyGraphics(m_graphics, app().renderer());
+    m_effects.setDetail(m_graphics.effects);
+    m_weather.setDetail(m_graphics.effects, m_graphics.weather);
+    m_screenFx.setOn(m_graphics.screenEffects);
+}
+
 void YardScene::saveSettings() {
     if (m_options.selftest || m_options.shot >= 0) return;
     const std::string path = settingsPath(app());
@@ -289,6 +300,8 @@ void YardScene::saveSettings() {
 
 void YardScene::clearShow() {
     m_effects.clear();
+    m_weather.clear();
+    m_screenFx.clear();
     m_gadgetView.clear();
     m_rocketView.clear();
     m_shown.clear();
@@ -533,6 +546,7 @@ void YardScene::draw(float alpha, float dt) {
     m_effects.update(dt); // before the new ones, so a flash is drawn at full strength at least once
     for (const FxEvent& e : m_shown) {
         m_effects.play(e, muzzle);
+        m_screenFx.play(e, camera.position);
         m_sounds.play(app().audio(), e, camera.position);
         if (e.type == Fx::PlayerHit) {
             const vec3 d = e.position - motor.feet();
@@ -546,6 +560,7 @@ void YardScene::draw(float alpha, float dt) {
         m_sounds.mark(app().audio(), static_cast<int>(mark));
     }
     m_marks.clear();
+    m_effects.follow(*m_sim, skyClock().water, dt);
     m_effects.drawBullets(m_sim->bullets(), alpha, muzzle);
     m_effects.drawThreats(m_sim->railLines(), m_sim->shells());
     if (m_options.gadgets) m_gadgetView.update(*m_sim, alpha, dt);
@@ -648,9 +663,20 @@ void YardScene::updateHud(float dt) {
 void YardScene::render(Renderer& renderer, float alpha) {
     const float dt = menuOpen() ? 0.0f : math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f);
     draw(alpha, dt);
+    m_weather.update(*this, skyClock(), dt);
+    if (!m_mainMenu.visible()) {
+        ScreenState s;
+        s.health = math::saturate(m_sim->health() / std::max(m_tuning.health.health, 1.0f));
+        s.alive = m_sim->alive();
+        s.underWater = std::max(m_sim->waterAt(camera.position) - camera.position.y, 0.0f);
+        s.aim = m_sim->guns().aimBlend();
+        s.aimDistance = glm::length(m_sim->aim().point - camera.position);
+        m_screenFx.update(*this, s, dt);
+    }
     if (!menuOpen() && !m_bench.visible()) updateHud(dt);
     Scene::render(renderer, alpha);
     drawRobotModels(world(), renderer, alpha);
+    m_effects.marks().draw(renderer);
     if (m_options.gadgets) m_gadgetView.drawFog(renderer);
 }
 

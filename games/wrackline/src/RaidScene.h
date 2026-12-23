@@ -30,6 +30,7 @@ private:
 
     // What the yard's scene asks
     Sim& makeSim(u32 seed) override;
+    SkyClock skyClock() const override;
     void opened() override;
     bool restarts() const override { return false; } // what happens in a raid has happened
     bool menuOpen() const override { return (m_page != Page::Play && m_page != Page::Ending) || benchPauses(); }

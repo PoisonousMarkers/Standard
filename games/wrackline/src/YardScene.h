@@ -3,12 +3,15 @@
 #include "Effects.h"
 #include "GadgetView.h"
 #include "GunBench.h"
+#include "Graphics.h"
 #include "GunParts.h"
 #include "Hud.h"
 #include "PlayerModel.h"
 #include "RocketView.h"
+#include "ScreenFx.h"
 #include "Show.h"
 #include "Sounds.h"
+#include "Weather.h"
 #include <memory>
 
 namespace wl {
@@ -56,6 +59,8 @@ protected: // for scenes that add to this one
     virtual std::function<bool(int gun, const std::string& part)> benchHas() { return {}; } // which guns and parts there are; none: all
     bool padBench() const;
     void loadSettings();
+    void useGraphics(); // m_graphics changed: the renderer and all effects follow
+    virtual SkyClock skyClock() const { return {}; }
     void saveSettings();
     void gather();      // devices to m_input, once a frame, before the first step that needs it
     void play(Area a);
@@ -82,6 +87,9 @@ protected: // for scenes that add to this one
     std::unique_ptr<Sim> m_yardSim;
     Sim* m_sim = nullptr; // that one, or the one of a scene that has its own
     PlayerModel m_player;
+    GraphicsSettings m_graphics;
+    Weather m_weather;
+    ScreenFx m_screenFx;
     Effects m_effects;
     GadgetView m_gadgetView;
     float m_useHold = 0.0f; // how long X has been down on a gamepad

@@ -55,6 +55,17 @@ Sim& RaidScene::makeSim(u32) {
     return m_game->sim();
 }
 
+SkyClock RaidScene::skyClock() const {
+    SkyClock c;
+    c.seed = static_cast<u32>(m_profile.raids) + 1u;
+    if (const Raid* raid = m_game ? m_game->raid() : nullptr) {
+        c.seconds = raid->seconds();
+        c.length = raid->times().length;
+        c.water = raid->water();
+    }
+    return c;
+}
+
 void RaidScene::opened() {
     m_showInfo = false; // F2 brings the frames a second
     m_benched = true;   // the yard's self-test is not run here
