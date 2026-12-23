@@ -5,6 +5,7 @@
 #include "HomeScreen.h"
 #include "ItemUi.h"
 #include "StorageScreen.h"
+#include "UpgradeScreen.h"
 #include "YardScene.h"
 
 namespace wl {
@@ -12,7 +13,7 @@ namespace wl {
 struct HomeOptions {
     bool on = false;
     u64 seed = 0; // of a new game. 0: another one each time
-    int shot = 0; // a staged moment for screenshots, 1..10
+    int shot = 0; // a staged moment for screenshots, 1..13
     int part = 0, failures = 0; // the self-test goes through two scenes
     std::function<std::unique_ptr<Scene>()> back; // where "Close" leads. Nothing: out of the game
 };
@@ -43,6 +44,7 @@ private:
     std::unique_ptr<Town> m_town;
     std::unique_ptr<HomeFile> m_file;
     StorageScreen m_storage;
+    UpgradeScreen m_upgrades;
     HomeScreen m_screen;
     UiNode *m_report = nullptr, *m_reportThings = nullptr;
     Title* m_reportTitle = nullptr;

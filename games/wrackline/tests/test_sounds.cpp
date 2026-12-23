@@ -2,6 +2,7 @@
 #include "Sounds.h"
 #include <doctest/doctest.h>
 #include <algorithm>
+#include <set>
 
 using namespace wl;
 
@@ -31,7 +32,7 @@ TEST_CASE("Every event has a sound that is finite, not clipped and of a sensible
     Sounds sounds;
     CHECK(sounds.count() == 0);
     sounds.build();
-    size_t clips = 0;
+    std::set<const void*> clips; // guns without a shot of their own share one
     for (int f = 0; f <= static_cast<int>(Fx::PlayerDown); ++f) {
         const auto fx = static_cast<Fx>(f);
         for (int weapon = 0; weapon < (fx == Fx::MuzzleFlash || (fx >= Fx::ReloadHands && fx <= Fx::BoltHome) ? static_cast<int>(kWeaponCount) : 1); ++weapon) {
@@ -40,7 +41,7 @@ TEST_CASE("Every event has a sound that is finite, not clipped and of a sensible
             const SoundGroup& g = sounds.sounds(fx, weapon);
             CHECK_FALSE(g.empty());
             for (const SoundRef& s : g.variants) checkClip(s);
-            clips += g.variants.size();
+            for (const SoundRef& s : g.variants) clips.insert(s.get());
         }
     }
     for (int k = static_cast<int>(Mark::Hit); k <= static_cast<int>(Mark::Kill); ++k) {
@@ -48,10 +49,10 @@ TEST_CASE("Every event has a sound that is finite, not clipped and of a sensible
         const SoundGroup& g = sounds.markSounds(k);
         CHECK_FALSE(g.empty());
         for (const SoundRef& s : g.variants) checkClip(s);
-        clips += g.variants.size();
+        for (const SoundRef& s : g.variants) clips.insert(s.get());
     }
     CHECK(sounds.markSounds(static_cast<int>(Mark::None)).empty());
-    CHECK(sounds.count() == clips);
+    CHECK(sounds.count() == clips.size());
     CHECK(sounds.sounds(Fx::Footstep).variants.size() >= 4);
 }
 

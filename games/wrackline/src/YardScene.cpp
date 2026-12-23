@@ -146,6 +146,7 @@ void YardScene::onEnter() {
 
     m_sim = &makeSim(m_options.selftest || m_options.shot >= 0 ? 1u : std::random_device{}());
     if (m_options.gadgets && !m_sim->gadgetsOn()) m_sim->tryGadgets();
+    loadGunLevels(assets::readText("data/gun_levels.json").value_or(std::string()));
     loadGunMods(assets::readText("data/gun_mods.json").value_or(std::string()));
     if (!m_sim->field()) m_show.build(world(), m_art); // after the ways are baked: no robot comes here
     if (m_options.greyPlayer) m_art.player = nullptr;
@@ -243,6 +244,18 @@ void YardScene::loadGunMods(const std::string& text) {
     m_bench.refresh(m_notice, !ok);
 }
 
+void YardScene::loadGunLevels(const std::string& text) {
+    GunLevels levels;
+    std::string error;
+    if (!parseGunLevels(levels, text, &error)) {
+        m_notice = error;
+        SD_WARN("{}", error);
+        return;
+    }
+    m_sim->setGunLevels(std::move(levels));
+    if (!m_watches.empty()) m_notice = "gun_levels.json loaded";
+}
+
 void YardScene::openBench() {
     if (!m_sim->alive()) return;
     m_bench.show(m_sim->loadout(), m_sim->guns().current(), m_sim->atBench());
@@ -267,6 +280,7 @@ void YardScene::watchTuning() {
             m_bench.refresh(m_notice, !ok);
         }));
     }
+    m_watches.push_back(w.watch("data/gun_levels.json", [this] { loadGunLevels(readFile(assets::path("data/gun_levels.json"))); }));
     m_watches.push_back(w.watch("data/gun_mods.json", [this] { loadGunMods(readFile(assets::path("data/gun_mods.json"))); }));
 }
 
@@ -412,8 +426,8 @@ void YardScene::gather() {
         g.cycle |= !padBench() && tapped(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
         g.usePressed |= tapped(SDL_SCANCODE_E) || (held < kUseHold && m_useHold >= kUseHold);
     }
-    for (int i = 0; i < kWeaponCount; ++i)
-        if (tapped(static_cast<Key>(SDL_SCANCODE_1 + i))) m_input.selectWeapon = i;
+    for (int i = 0; i < kYardGuns; ++i) // in a raid the two guns you carry, wherever they are in the line-up
+        if (tapped(static_cast<Key>(SDL_SCANCODE_1 + i))) m_input.selectWeapon = m_sim->guns().onKey(i);
     if (in.wheelDelta() != 0.0f) m_input.cycleWeapon = in.wheelDelta() < 0.0f ? 1 : -1;
     if (in.pressed(SDL_GAMEPAD_BUTTON_NORTH)) m_input.cycleWeapon = 1;
     if (in.pressed(SDL_SCANCODE_Q) || in.pressed(SDL_GAMEPAD_BUTTON_DPAD_UP)) m_sim->swapShoulder();
@@ -583,6 +597,7 @@ void YardScene::updateHud(float dt) {
     s.blocked = aim.blocked && s.showAim;
     if (s.blocked) s.blockedAt = toScreen(aim.blockedAt);
     s.weapon = guns.current();
+    s.level = m_sim->loadout().level(guns.current());
     s.ammo = guns.ammo();
     s.magazine = guns.weapon().magazine;
     s.reserve = guns.reserve(guns.current());

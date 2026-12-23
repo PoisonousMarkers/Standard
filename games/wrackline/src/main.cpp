@@ -10,9 +10,10 @@
 //   --reel <folder> [--old] [--side] [--reloads] [--every N] [--part N]  the same short run every time, every picture of it saved there (ReelScene.h, tools/reel.sh)
 //   --tide [--tide-creeks] [--measure]  the tide on a grey 900 m test ground, by itself (TideScene.h; also takes --shot and --selftest)
 //   --locker N [--steps N]      a picture of the Locker's fight, played by the real rules and then held (1 to 9, LockerScene.h)
-//   --mods ID,ID                start with these gun mods fitted (the ids in gun_mods.json); --bench opens the gun bench at once,
+//   --mods ID,ID                start with these gun mods fitted (the ids in gun_mods.json; with --fit also a gun, "longshore"); --bench opens the gun bench at once,
 //                               and --swap ID then puts that one on
 //   --raid                      a raid on the grey ground instead of the yard (RaidScene.h); with --selftest, its own self-test
+//   --guns ID,ID:3              for --raid: with these guns at home, the second one at level III (ids in items.json)
 //   --raid-shot N               a staged moment of a raid, 1..24; 13..19 are the seven sites from above
 //   --size W H                  window size
 //   --panel                     start with the slider panel open (F1 opens it too)
@@ -21,7 +22,7 @@
 //   --storage                   what you own at home, what you take along, and the way out to the yard and back (StorageScene.h)
 //   --storage-shot N            a staged moment of that for screenshots, 1..3
 //   --home [--seed N]           High Staithe between raids: storage, traders, contracts, workshops, building (HomeScene.h)
-//   --home-shot N               a staged moment of that for screenshots, 1..11
+//   --home-shot N               a staged moment of that for screenshots, 1..13
 //   --selftest                  presses real keys on the real scene; exits 0 / 1
 // Plus the engine's own options (--frames, --capture, --hidden, --novsync ...).
 #include "FitScene.h"
@@ -81,6 +82,7 @@ int main(int argc, char** argv) {
     wl::HomeOptions home;
     [[maybe_unused]] bool openPanel = false;
     bool tide = false, raid = false, storage = false;
+    std::string guns;
     wl::TideOptions tideOptions;
     int fit = 0, locker = 0, steps = 0, raidShot = 0;
     bool outlines = false;
@@ -107,6 +109,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--area") && more) opt.area = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--shot") && more) opt.shot = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--raid")) raid = true;
+        else if (!std::strcmp(a, "--guns") && more) guns = argv[++i];
         else if (!std::strcmp(a, "--raid-shot") && more) raid = true, raidShot = std::max(std::atoi(argv[++i]), 1);
         else if (!std::strcmp(a, "--loot")) loot.on = true;
         else if (!std::strcmp(a, "--seed") && more) loot.seed = home.seed = std::strtoull(argv[++i], nullptr, 10);
@@ -172,7 +175,7 @@ int main(int argc, char** argv) {
         else if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, steps, opt.pass02, view, opt.mods, opt.swap));
         else if (!reel.empty()) app.setScene(std::make_unique<wl::ReelScene>(reel, reelHow));
         else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
-        else if (raid) app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{opt.selftest, raidShot, opt.panel}));
+        else if (raid) app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{opt.selftest, raidShot, opt.panel, guns}));
         else if (home.on) app.setScene(std::make_unique<wl::HomeScene>(opt, home));
         else if (storage) app.setScene(std::make_unique<wl::StorageScene>(opt, loot));
         else if (loot.on) app.setScene(std::make_unique<wl::LootScene>(opt, loot));

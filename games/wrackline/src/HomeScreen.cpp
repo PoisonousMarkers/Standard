@@ -328,6 +328,7 @@ struct HomeScreen::Impl {
         std::function<std::string(bool pad)> hints;
         UiNode* body = nullptr;
         Button* button = nullptr;
+        bool outside = false;
     };
     // All of the screen. It keeps clicks from what is behind it.
     struct Root : UiNode {
@@ -1452,16 +1453,20 @@ void HomeScreen::addPage(Page page) {
     if (!m) m = std::make_shared<Impl>();
     Impl::Tab t;
     t.page = std::move(page);
+    t.outside = true;
     m->tabs.insert(m->tabs.begin() + static_cast<std::ptrdiff_t>(m->added++), std::move(t));
 }
 
 void HomeScreen::build(Scene& scene, Town& town, Actions actions) {
     const auto old = std::exchange(m, std::make_shared<Impl>()); // built again, it starts afresh, with the same pages
-    for (size_t i = 0; old && i < old->added; ++i) addPage(std::move(old->tabs[i].page));
+    if (old)
+        for (Impl::Tab& t : old->tabs)
+            if (t.outside) addPage(std::move(t.page));
     m->ui = &scene.ui(); // the nodes live in the scene's tree, as in Menu
     m->town = &town;
     m->actions = std::move(actions);
     m->addOwn();
+    std::stable_partition(m->tabs.begin(), m->tabs.end(), [](const Impl::Tab& t) { return !t.page.last; });
     m->buildAll();
     m->root->setVisible(false);
 }

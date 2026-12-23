@@ -1,4 +1,4 @@
-// Prints kill times for every gun mod and every combination, from the data files:
+// Prints kill times for every gun, every level, every gun mod and every combination, from the data files:
 //   wrackline_mod_table <data folder> [--design-scupper] [--csv]
 // --design-scupper: the Scupper with 6 rounds and one reload of 2.4 s, as in the design, not 5 loaded one by one.
 #include "KillTimes.h"
@@ -148,6 +148,32 @@ void showing(const std::vector<Row>& rows, const GunModCatalog& c, int gun) {
     }
 }
 
+// The gun with its own parts at each of its levels.
+void levels(const Tuning& t, const GunLevels& all, const GunModCatalog& c, int gun, const std::vector<KillTarget>& targets) {
+    GunLoadout loadout(t);
+    loadout.setCatalog(c);
+    loadout.setLevels(all);
+    std::vector<std::string> head{"Level"}, rule{"---"};
+    for (const KillTarget& k : targets) head.push_back(k.name), rule.push_back("---");
+    head.push_back("What it changes"), rule.push_back("---");
+    std::printf("\nIts levels, aimed, at 10 / 25 / 50 / 80 m.\n\n%s%s", line(head).c_str(), line(rule).c_str());
+    for (int l = 1; l <= kMostLevel; ++l) {
+        const GunNumbers before = loadout.numbers(gun);
+        loadout.setLevel(gun, l);
+        const GunNumbers now = loadout.numbers(gun);
+        std::vector<std::string> cells{levelName(l)};
+        for (const KillTarget& k : targets) {
+            std::string times;
+            for (size_t d = 0; d < kKillDistances.size(); ++d) times += (d ? " / " : "") + time(aimedKill(t, gun, now, k, kKillDistances[d]));
+            cells.push_back(times);
+        }
+        std::string what;
+        for (const SheetChange& change : compare(before, now)) what += (what.empty() ? "" : ", ") + change.text();
+        cells.push_back(what);
+        std::printf("%s", line(cells).c_str());
+    }
+}
+
 void csv(const std::vector<Row>& rows, const std::vector<KillTarget>& targets, int gun, bool head) {
     if (head) {
         std::printf("gun,parts");
@@ -193,6 +219,8 @@ int main(int argc, char** argv) {
     for (const char* file : {"movement", "weapons", "robots"})
         if (!parseTuning(t, file, read(file), &error)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
     if (!parseGunMods(c, read("gun_mods"), &error)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
+    GunLevels l;
+    if (!parseGunLevels(l, read("gun_levels"), &error)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
     if (designScupper) {
         WeaponTuning& s = t.weapons[kScupper];
         s.magazine = 6;
@@ -217,8 +245,11 @@ int main(int argc, char** argv) {
         }
         std::printf("## %s%s\n\n", weaponName(g), designScupper ? ", 6 rounds and one 2.4 s reload" : g == kScupper ? weaponRounds(t).c_str() : "");
         singles(rows, targets);
-        combinations(rows);
-        showing(rows, c, g);
+        levels(t, l, c, g, targets);
+        if (rows.size() > 1) { // a gun without parts has nothing to combine
+            combinations(rows);
+            showing(rows, c, g);
+        }
         std::printf("\n");
     }
     return 0;

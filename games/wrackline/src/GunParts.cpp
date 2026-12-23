@@ -32,13 +32,17 @@ void GunParts::build(World& world, const Art& art, PlayerModel& player) {
     m_art = art.gunArt;
     if (!m_art) return;
     player.leaveGuns();
-    for (auto& gun : m_drawn)
-        for (auto& cut : gun)
-            for (Entity& e : cut) {
-                e = world.create(Transform{});
-                world.add<NoInterpolation>(e);
-                world.add<MeshRenderer>(e, art.cube, Material{}).visible = false;
-            }
+    m_any = art.cube;
+    for (size_t g = 0; g < static_cast<size_t>(kYardGuns); ++g) make(g);
+}
+
+void GunParts::make(size_t gun) {
+    for (auto& cut : m_drawn[gun])
+        for (Entity& e : cut) {
+            e = m_world->create(Transform{});
+            m_world->add<NoInterpolation>(e);
+            m_world->add<MeshRenderer>(e, m_any, Material{}).visible = false;
+        }
 }
 
 void GunParts::setVisible(bool visible) {
@@ -71,6 +75,10 @@ void GunParts::pose(const PlayerModel& player, const GunLoadout& loadout, const 
     for (int g = 0; g < kWeaponCount; ++g) {
         const size_t gun = static_cast<size_t>(g);
         const GunFrame& f = player.gunFrame(g);
+        if (m_drawn[gun][0][0] == kNullEntity) {
+            if (f.opacity <= 0.0f) continue;
+            make(gun);
+        }
         draw(gun, kGunBody, m_art->guns[gun][kGunBody], f.body, f.opacity);
         draw(gun, kGunAction, m_art->guns[gun][kGunAction], f.action, f.opacity);
         for (size_t s = 0; s < kSlotCount; ++s) {

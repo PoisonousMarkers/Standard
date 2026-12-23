@@ -1,4 +1,5 @@
 #include "Camera.h"
+#include "GunKinds.h"
 #include <algorithm>
 
 namespace wl {
@@ -256,11 +257,8 @@ CameraPose CameraRig::pose(PhysicsWorld& physics, const PlayerMotor& motor, floa
 }
 
 float gunLength(int weapon) {
-    switch (weapon) {
-    case kHalyard: return 0.85f;
-    case kScupper: return 0.75f;
-    default: return 0.45f;
-    }
+    static constexpr float kLengths[] = {0.85f, 0.75f, 0.45f}; // of what it is like
+    return kLengths[gunLike(weapon)] * kGunKinds[static_cast<size_t>(weapon)].length;
 }
 
 GunLine gunLine(const vec3& feet, float crouch, float yaw, float pitch, float side, int weapon) {

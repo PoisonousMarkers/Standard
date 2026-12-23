@@ -574,7 +574,7 @@ TEST_CASE("comparing: the numbers are the ones the game shoots with, and each ha
         CHECK_FALSE(k.other.empty());
     }
     for (const Compared& k : compare(facts(d, t, stack("halyard", 1)), facts(d, t, stack("halyard", 1)))) CHECK(k.verdict == 0);
-    const std::vector<Compared> odd = compare(facts(d, t, stack("sprat", 1)), facts(d, t, stack("halyard", 1))); // no numbers for it yet
+    const std::vector<Compared> odd = compare(facts(d, t, stack("bolts", 1)), facts(d, t, stack("halyard", 1))); // it has none of these numbers
     CHECK(odd.back().text.empty());
     CHECK_FALSE(odd.back().other.empty());
     CHECK(compare(std::vector<Fact>{}, std::vector<Fact>{}).empty());

@@ -505,13 +505,13 @@ TEST_CASE("home screen: nobody buys rounds, and a low price never falls to nothi
     b.give("bolts", 50);
     b.give("bodkin_round", 20);
     b.open();
-    CHECK(b.rowOf(1, "Bodkin rounds") == nullptr);
+    CHECK(b.rowOf(1, "Pistol rounds") == nullptr);
     b.click(b.rowOf(1, "Bolts"));
     for (int i = 0; i < 49; ++i) b.key(SDL_SCANCODE_RETURN);
     CHECK(b.have("bolts") == 1);
     CHECK(b.column(b.rowOf(1, "Bolts"), 2) == "1");
     b.click("Gunsmith");
-    CHECK(b.rowOf(1, "Bodkin rounds") == nullptr);
+    CHECK(b.rowOf(1, "Pistol rounds") == nullptr);
 }
 
 TEST_CASE("home screen: choosing the trader") {
@@ -794,7 +794,7 @@ TEST_CASE("home screen: building") {
     CHECK(b.reads("Gun bench, level 1"));
     CHECK(b.reads("Net loft, not built yet"));
     UiNode* rounds = b.list(0).front();
-    CHECK(HomeBench::nameOf(rounds) == "Bodkin rounds");
+    CHECK(HomeBench::nameOf(rounds) == "Pistol rounds");
     CHECK(b.column(rounds, 1) == "Can build 3");
     CHECK(b.reads("Makes 24 at a time in the Gun bench"));
     CHECK(b.node("14 / 4"));
@@ -826,7 +826,7 @@ TEST_CASE("home screen: building") {
     CHECK(b.have("bolts") == 6);
     CHECK(b.have("wiring") == 7);
     CHECK(b.changed == 1);
-    CHECK(b.reads("Built Bodkin rounds x48"));
+    CHECK(b.reads("Built Pistol rounds x48"));
 
     b.key(SDL_SCANCODE_ESCAPE);
     if (b.screen.visible()) CHECK(b.ui().focused() == rounds); // a step back; with the mouse there is none
@@ -930,7 +930,7 @@ TEST_CASE("home screen: studying a drawing") {
     b.key(SDL_SCANCODE_RETURN);
     CHECK(b.have("weapon_drawing") == 0);
     CHECK_FALSE(b.reads("Drawings you own"));
-    CHECK(b.focusName() == "Bodkin rounds");
+    CHECK(b.focusName() == "Pistol rounds");
     b.focusIsSeen();
 }
 
@@ -957,7 +957,7 @@ TEST_CASE("home screen: a drawing that teaches by chance") {
     CHECK(b.town->teaches("weapon_drawing").size() == could - 1);
     CHECK(b.have("weapon_drawing") == 0);
     CHECK(b.reads("Learned to build: "));
-    CHECK(b.focusName() == "Bodkin rounds");
+    CHECK(b.focusName() == "Pistol rounds");
 }
 
 TEST_CASE("home screen: long lists keep the focus in view") {

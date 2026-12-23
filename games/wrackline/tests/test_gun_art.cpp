@@ -57,7 +57,7 @@ Cut cut(int gun, const GunPlaces& p) {
 TEST_CASE("gun art: every slot of the three guns gets a standard part, and no triangle is lost") {
     const GunPlaces p = places();
     const GunModCatalog c = mods();
-    for (int g = 0; g < kWeaponCount; ++g) {
+    for (int g = 0; g < kYardGuns; ++g) {
         CAPTURE(g);
         const Cut gun = cut(g, p);
         CHECK(gun.of.size() == gun.mesh.indices.size() / 3);
@@ -79,8 +79,8 @@ TEST_CASE("gun art: every slot of the three guns gets a standard part, and no tr
 TEST_CASE("gun art: every mod has a model, and it fits where the numbers say") {
     const GunPlaces p = places();
     const GunModCatalog c = mods();
-    std::array<Cut, kWeaponCount> guns;
-    for (int g = 0; g < kWeaponCount; ++g) guns[static_cast<size_t>(g)] = cut(g, p);
+    std::array<Cut, kYardGuns> guns; // the ones with a model; the others borrow theirs
+    for (int g = 0; g < kYardGuns; ++g) guns[static_cast<size_t>(g)] = cut(g, p);
     for (const GunMod& mod : c.mods) {
         CAPTURE(mod.id);
         const auto model = gltf::parseFile(kAssets + "models/gun-parts/" + mod.id + ".glb");

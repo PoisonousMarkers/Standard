@@ -53,6 +53,7 @@ private:
     Entity m_model = kNullEntity;
     PlayerModel m_player;
     std::string m_mods, m_swap; // ids of gun mods: on the guns, and going on
+    int m_gun = -1;             // the gun to show, when --mods names one; -1: the one of the pose
     GunLoadout m_loadout{m_tuning};
     GunParts m_parts;
     std::vector<Entity> m_hanging;

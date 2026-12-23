@@ -1,4 +1,5 @@
 #include "Sounds.h"
+#include "GunKinds.h"
 #include "Hud.h" // Mark
 #include <algorithm>
 #include <cstring>
@@ -234,7 +235,7 @@ SoundRef twoClicks(u32 s, float first, float second, float gap) {
 struct Heft {
     float pitch, body, tail; // times the pitch; Hz of the thump under it; times how long it rings
 };
-constexpr std::array<Heft, kWeaponCount> kHefts{{{1.0f, 150.0f, 1.0f}, {0.72f, 105.0f, 1.5f}, {1.45f, 230.0f, 0.7f}}};
+constexpr std::array<Heft, 3> kHefts{{{1.0f, 150.0f, 1.0f}, {0.72f, 105.0f, 1.5f}, {1.45f, 230.0f, 0.7f}}};
 
 SoundRef hands(u32 s, const Heft& h) { // a glove shifts on the gun
     Clip c(0.22f, s);
@@ -259,8 +260,8 @@ SoundRef boltHome(u32 s, const Heft& h) { // steel on steel: the gun is loaded
 
 struct Sounds::Impl {
     std::array<SoundGroup, kFxCount> fx;
-    std::array<SoundGroup, kWeaponCount> shots;
-    std::array<std::array<SoundGroup, kWeaponCount>, 5> reloads; // from Fx::ReloadHands to Fx::BoltHome
+    std::array<SoundGroup, 3> shots; // by gunLike(), and so the reloads
+    std::array<std::array<SoundGroup, 3>, 5> reloads; // from Fx::ReloadHands to Fx::BoltHome
     std::array<SoundGroup, kMarkCount> marks;
     std::map<std::pair<Fx, int>, SoundGroup> recorded;
     SoundGroup tail; // what the open flats give back of a shot
@@ -528,19 +529,22 @@ void Sounds::build() {
     mark(Mark::Kill, [](u32 s) { return Clip(0.3f, s).tone(0.0f, 0.001f, 0.028f, 0.8f, 520, 510, 0.05f, 0.2f).tone(0.085f, 0.001f, 0.045f, 0.8f, 390, 380, 0.08f, 0.2f).make(0.7f); });
 
     // --- The new reload ---
-    for (size_t g = 0; g < kWeaponCount; ++g) {
+    for (size_t g = 0; g < kHefts.size(); ++g) {
         size_t row = 0;
         for (const auto make : {hands, magazineFree, magazineIn, boltBack, boltHome})
             m->reloads[row++][g] = takes(2, [&](u32 s) { return make(s, kHefts[g]); });
     }
 }
 
+// Its value is a gun. One without a sound of its own takes that of the gun it is like.
+static bool ofGun(Fx fx) { return fx == Fx::MuzzleFlash || (fx >= Fx::DryClick && fx <= Fx::Swap); }
+
 void Sounds::use(SoundBank& bank) {
     if (!m) build();
     m->recorded.clear();
     for (const auto& [fx, name] : kFxNames)
         for (int value = 0; value < kMostValues; ++value)
-            if (const SoundGroup& g = bank.group(bank.forEvent(name, value)); !g.empty()) m->recorded[{fx, value}] = g;
+            if (const SoundGroup& g = bank.group(bank.forEvent(name, ofGun(fx) && !bank.own(name, value) ? gunLike(value) : value)); !g.empty()) m->recorded[{fx, value}] = g;
     for (const auto& [mark, name] : kMarkNames)
         if (const SoundGroup& g = bank.group(bank.forMark(name)); !g.empty()) m->marks[static_cast<size_t>(mark)] = g;
     m->tail = bank.group("tail_open");
@@ -564,7 +568,7 @@ const SoundGroup& Sounds::sounds(Fx type, int value) const {
     static const SoundGroup none;
     if (!m) return none;
     if (const auto it = m->recorded.find({type, math::clamp(value, 0, kMostValues - 1)}); it != m->recorded.end()) return it->second;
-    const size_t gun = static_cast<size_t>(math::clamp(value, 0, static_cast<int>(kWeaponCount) - 1));
+    const size_t gun = static_cast<size_t>(gunLike(math::clamp(value, 0, static_cast<int>(kWeaponCount) - 1)));
     if (type == Fx::MuzzleFlash) return m->shots[gun];
     if (type >= Fx::ReloadHands && type <= Fx::BoltHome) return m->reloads[static_cast<size_t>(type) - static_cast<size_t>(Fx::ReloadHands)][gun];
     return m->fx[static_cast<size_t>(type)];

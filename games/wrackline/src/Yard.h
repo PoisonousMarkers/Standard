@@ -16,7 +16,7 @@ struct Art {
     MeshRef cube, sphere, cylinder, cone, wheel; // wheel: the cylinder on its side, along X
     ModelRef drover, lark, picker, bulwark; // boxes stand in without them
     ModelRef locker, gantry;                // only to look at, in the show area
-    std::array<ModelRef, 3> guns;           // Halyard, Scupper, Bodkin
+    std::array<ModelRef, kWeaponCount> guns; // by WeaponId; none: it borrows the model of gunLike()
     std::shared_ptr<struct GunArt> gunArt;  // the same taken apart, with the parts that can go on
     ModelRef player;
     void loadModels(Renderer& r, bool pass02); // Stage 03, or the set before it: Drover, Lark and Bulwark only

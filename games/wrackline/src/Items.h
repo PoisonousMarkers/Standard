@@ -22,7 +22,9 @@ struct ItemDef {
     bool inCases = false;
     bool bulky = false;            // never fits the dry pouch
 
-    std::string gun;               // Mod and Ammo: the gun it is for
+    std::string gun;               // Mod: the gun it is for. Ammo: the first of `guns`
+    std::vector<std::string> guns; // Ammo: every gun that fires it
+    std::vector<std::string> was;  // ids it has in older saves
     int tier = 0;                  // Mod: as in gun_mods.json
     std::string family;            // Mod: the same for all tiers of one part
     std::string part;              // Mod: its place on the gun, "barrel"; Wear: on the body, "vest"
@@ -70,6 +72,7 @@ struct LootData {
     std::map<std::string, std::vector<Salvage>> machines;
 
     const ItemDef* find(const std::string& id) const;
+    const ItemDef* saved(const std::string& id) const; // as `find`, and by an id from an older save
     float kg(const std::string& id) const; // 0 for something unknown
     const ItemDef* ammoFor(const std::string& gun) const; // the first there is
 

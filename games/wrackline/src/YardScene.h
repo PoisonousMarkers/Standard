@@ -53,6 +53,7 @@ protected: // for scenes that add to this one
     void buildMenus();
     void watchTuning();
     void loadGunMods(const std::string& text); // gun_mods.json
+    void loadGunLevels(const std::string& text);
     void openBench();
     virtual std::function<bool(int gun, const std::string& part)> benchHas() { return {}; } // which guns and parts there are; none: all
     bool padBench() const;

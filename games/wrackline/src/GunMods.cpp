@@ -30,6 +30,14 @@ const Field* weaponField(const std::string& stat) {
     return nullptr;
 }
 
+std::optional<vec2> rangeOf(const std::string& stat) {
+    if (stat == kAimedView) return vec2(kViewMin, kViewMax);
+    if (stat == kWeight) return vec2(0.0f, 100.0f);
+    const Field* f = weaponField(stat);
+    if (!f) return std::nullopt;
+    return f->hasRange() ? vec2(f->min, f->max) : vec2(-INFINITY, INFINITY);
+}
+
 bool isStat(const std::string& s) { return s == kAimedView || s == kWeight || weaponField(s); }
 bool isReload(const std::string& s) { return s == "Reload" || s == "Reload From Empty"; }
 
@@ -49,6 +57,12 @@ void write(GunNumbers& n, const std::string& stat, float v) {
     if (f->hasRange()) v = math::clamp(v, f->min, f->max); // the slider's range, as for weapons.json
     if (f->type == FieldType::Int) f->as<int>(&n.weapon) = static_cast<int>(std::lround(v));
     else f->as<float>(&n.weapon) = v;
+}
+
+float limited(const GunModCatalog& catalog, bool shellByShell, const std::string& stat, float v) {
+    for (const auto& l : catalog.limits) // those for reloads are for whole ones, not for a single round
+        if (l.stat == stat && !(isReload(stat) && shellByShell)) v = math::clamp(v, l.min, l.max);
+    return v;
 }
 
 // --- Reading the file: every helper throws what is wrong, in words ---
@@ -95,7 +109,7 @@ vec3 metres(const Json& j, const std::string& where, float min, float max) {
 int gunNamed(const std::string& name, const std::string& where) {
     for (int g = 0; g < kWeaponCount; ++g)
         if (name == weaponName(g)) return g;
-    throw Mistake(where + " names a gun " + inQuotes(name) + "; the guns are HALYARD, SCUPPER and BODKIN");
+    throw Mistake(where + " names a gun " + inQuotes(name) + ", which there is not");
 }
 
 GunSlot slotNamed(const std::string& name, const std::string& where) {
@@ -104,7 +118,7 @@ GunSlot slotNamed(const std::string& name, const std::string& where) {
     throw Mistake(where + " names a slot " + inQuotes(name) + "; the slots are barrel, magazine, sight and stock");
 }
 
-// One entry for each of the three guns.
+// One entry for each gun.
 template <typename Fn> void eachGun(const Json& j, const std::string& where, Fn fn) {
     if (!j.is_object()) throw Mistake(where + " must have an entry for each gun");
     for (const auto& [key, value] : j.items()) gunNamed(key, where);
@@ -132,10 +146,7 @@ GunMod::Change readChange(const Json& j, const std::string& where, const GunModC
         out.wholeReload = true;
     }
     if (out.op == GunMod::Op::Set) {
-        float lo = -INFINITY, hi = INFINITY;
-        if (const Field* f = weaponField(out.stat); f && f->hasRange()) lo = f->min, hi = f->max;
-        if (out.stat == kAimedView) lo = kViewMin, hi = kViewMax;
-        if (out.stat == kWeight) lo = 0.0f, hi = 100.0f;
+        float lo = rangeOf(out.stat)->x, hi = rangeOf(out.stat)->y;
         for (const auto& l : c.limits)
             if (l.stat == out.stat) lo = std::max(lo, l.min), hi = std::min(hi, l.max);
         if (out.value < lo || out.value > hi) {
@@ -234,6 +245,8 @@ GunModCatalog readCatalog(const Json& j) {
 
 } // namespace
 
+std::optional<vec2> numberRange(const std::string& stat) { return rangeOf(stat); }
+
 const char* slotName(GunSlot s) { return s < GunSlot::Count ? kSlotNames[static_cast<size_t>(s)] : ""; }
 
 const GunMod* GunModCatalog::find(std::string_view id) const {
@@ -292,9 +305,7 @@ GunNumbers applyMods(const GunModCatalog& catalog, const GunNumbers& standard, s
                     else if (op == GunMod::Op::Multiply) v *= c.value;
                     else v += c.value;
                 }
-        for (const auto& l : catalog.limits) // those for reloads are for whole ones, not for a single round
-            if (l.stat == stat && !(isReload(stat) && standard.weapon.shellByShell)) v = math::clamp(v, l.min, l.max);
-        write(out, stat, v);
+        write(out, stat, limited(catalog, standard.weapon.shellByShell, stat, v));
     }
     return out;
 }
@@ -390,7 +401,20 @@ std::vector<std::string> GunLoadout::ids() const {
     return out;
 }
 
+void GunLoadout::setLevels(GunLevels levels) {
+    m_levels = std::move(levels);
+    for (Cache& c : m_cache) c.valid = false;
+}
+
+void GunLoadout::setLevel(int gun, int level) {
+    int& now = m_level[static_cast<size_t>(gun)];
+    if (now == level) return;
+    now = math::clamp(level, 1, kMostLevel);
+    m_cache[static_cast<size_t>(gun)].valid = false;
+}
+
 bool GunLoadout::bare(int gun) const {
+    if (level(gun) > 1) return false;
     const Slots& s = m_fitted[static_cast<size_t>(gun)];
     return std::all_of(s.begin(), s.end(), [](const std::string& id) { return id.empty(); });
 }
@@ -404,7 +428,18 @@ GunNumbers GunLoadout::work(int gun, const Slots& slots) const {
     std::vector<const GunMod*> mods; // in the order of the slots, so the order of fitting can't matter
     for (const std::string& id : slots)
         if (const GunMod* m = id.empty() ? nullptr : m_catalog.find(id)) mods.push_back(m);
-    return applyMods(m_catalog, standard(gun), mods);
+    // Its own numbers, then every level up to its own, then the parts, then the limits.
+    GunNumbers n = standard(gun);
+    std::vector<std::string> raised;
+    for (int l = 2; l <= level(gun); ++l)
+        for (const auto* changes : {&m_levels.step(l).all, &m_levels.step(l).gun[static_cast<size_t>(gun)]})
+            for (const GunLevels::Change& c : *changes) {
+                write(n, c.stat, c.set ? c.value : read(n, c.stat) * c.value);
+                raised.push_back(c.stat);
+            }
+    n = applyMods(m_catalog, n, mods);
+    for (const std::string& stat : raised) write(n, stat, limited(m_catalog, n.weapon.shellByShell, stat, read(n, stat)));
+    return n;
 }
 
 GunNumbers GunLoadout::numbers(int gun) const {

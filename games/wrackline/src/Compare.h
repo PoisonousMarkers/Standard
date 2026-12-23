@@ -1,6 +1,7 @@
 #pragma once
 // What a thing can do, in numbers, and how two of a kind differ. The guns' numbers are the ones the game shoots
 // with. No screen.
+#include "GunLevels.h"
 #include "Pack.h"
 
 namespace wl {
@@ -11,7 +12,8 @@ struct Fact {
     float value = 0.0f;
     int better = 0;     // 1: more is better, -1: less is, 0: neither, or no number
 };
-std::vector<Fact> facts(const LootData& data, const Tuning& tuning, const Stack& s);
+// `levels` for the numbers of a raised gun; without it they are those of level I.
+std::vector<Fact> facts(const LootData& data, const Tuning& tuning, const Stack& s, const GunLevels* levels = nullptr);
 
 struct Compared {
     std::string name, text;  // of the first

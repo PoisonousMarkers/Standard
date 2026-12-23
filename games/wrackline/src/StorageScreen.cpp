@@ -35,7 +35,8 @@ std::string shortName(const LootData& data, const Stack& s) {
     if (!d) return s.item;
     const std::string name = d->name.substr(0, d->name.find(','));
     if (d->kind != ItemKind::Gun && name.size() <= 11) return name;
-    return name.substr(0, name.find(' ')) + (d->family.empty() ? "" : " " + std::to_string(d->tier)); // "Long 2"
+    return name.substr(0, name.find(' ')) + (d->family.empty() ? "" : " " + std::to_string(d->tier)) // "Long 2"
+           + (s.level > 1 ? std::string(" ") + levelName(s.level) : "");
 }
 } // namespace
 
@@ -102,6 +103,7 @@ struct StorageScreen::Impl {
     UiContext* ui = nullptr;
     Home* home = nullptr;
     const Tuning* tuning = nullptr;
+    const GunLevels* levels = nullptr;
     bool open = false;
     bool wait = false; // for the key that opened the screen to come up
     bool tabWas = false;
@@ -219,7 +221,7 @@ struct StorageScreen::Impl {
         const Stack gun = home->at(s);
         const auto* d = home->data().find(gun.item);
         if (!d || d->kind != ItemKind::Gun) return say("Only guns have parts to take off");
-        if (gun.plain()) return say("It has only its standard parts");
+        if (gun.mods.empty() && gun.rounds == 0) return say("It has only its standard parts");
         held = {};
         act([&] { home->strip(s); });
     }
@@ -327,7 +329,7 @@ struct StorageScreen::Impl {
         shownFrom = from;
         shownItem = s.item;
         plate.box->setVisible(d != nullptr);
-        plate.show(s.empty() ? "" : s.item, d ? d->name : "", d ? kindName(d->kind) : "");
+        plate.show(s.empty() ? "" : s.item, d ? fullName(data, s) : "", d ? kindName(d->kind) : "");
         setText(*itemLine, d ? aboutItem(data, s) : "Go to a thing to see what it does and how it compares with what you take along.");
         std::string what = whatItDoes(data, s);
         if (d && d->kind == ItemKind::Mod)
@@ -353,9 +355,9 @@ struct StorageScreen::Impl {
         const bool numbers = d && (d->kind == ItemKind::Gun || d->kind == ItemKind::Pack || !others.empty());
         table->setVisible(numbers);
         if (!numbers) return;
-        const std::vector<Fact> mine = facts(data, *tuning, s);
+        const std::vector<Fact> mine = facts(data, *tuning, s, levels);
         std::vector<std::vector<Compared>> against;
-        for (const Stack& o : others) against.push_back(compare(mine, facts(data, *tuning, o)));
+        for (const Stack& o : others) against.push_back(compare(mine, facts(data, *tuning, o, levels)));
         setText(*rows[0].cells[0], others.empty() ? "" : "+ better  \u2212 worse");
         setText(*rows[0].cells[1], shortName(data, s));
         for (size_t c = 0; c < kRivals; ++c) setText(*rows[0].cells[2 + c], c < others.size() ? shortName(data, others[c]) : "");
@@ -634,6 +636,7 @@ bool StorageScreen::visible() const { return m && m->open; }
 void StorageScreen::dataChanged() {
     if (m) m->stale = true;
 }
+void StorageScreen::useLevels(const GunLevels& levels) { m->levels = &levels; }
 UiNode& StorageScreen::corner() { return *m->corner; }
 
 void StorageScreen::update(Input& in, float dt) {

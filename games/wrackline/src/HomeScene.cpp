@@ -48,7 +48,12 @@ void HomeScene::onEnter() {
 
     m_screen.addPage({"Storage", [this](UiNode& parent) { m_storage.build(*this, *m_home, m_tuning, &parent); },
                       [this](bool shown) { shown ? m_storage.open() : m_storage.close(); }, [this](Input& in, float dt) { m_storage.update(in, dt); }});
+    m_screen.addPage({"Upgrades", [this](UiNode& parent) { m_upgrades.build(*this, *m_home, *m_town, m_tuning, parent); },
+                      [this](bool shown) { m_upgrades.show(shown); }, [this](Input&, float) { m_upgrades.update(); }, true});
+    m_upgrades.changed = [this] { save(); };
+    m_upgrades.say = [this](const std::string& text) { m_screen.say(text); };
     m_screen.build(*this, *m_town, {[this] { goOut(); }, [this] { leave(); }, [this] { save(); }});
+    m_storage.useLevels(m_townData.gunLevels);
     m_storage.changed = [this] { save(); };
     m_storage.left = [this] { return m_hadFocus && (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) == 0; };
     label(m_storage.corner(), "\"Go out\" is a raid nobody plays: the game makes up what you find. F8 starts over. F9 gives you some of everything and 500 chits, to try things.", 16.0f, kSoft);
@@ -82,7 +87,7 @@ void HomeScene::onEnter() {
     if (!notice.empty()) m_screen.say(notice);
     app().window().setRelativeMouse(false);
 
-    for (const char* file : {"data/items.json", "data/loot.json", "data/market.json", "data/workshop.json"})
+    for (const char* file : {"data/items.json", "data/loot.json", "data/market.json", "data/workshop.json", "data/gun_levels.json"})
         m_watches.push_back(app().assetWatcher().watch(file, [this, file] {
             LootData items;
             TownData town;
@@ -197,6 +202,15 @@ void HomeScene::stage() {
     case 9: m_screen.open("Build"); keys({SDL_SCANCODE_RETURN, SDL_SCANCODE_RETURN}); break; // and the question
     case 10: goOut(); break;
     case 11: m_screen.open("Build"), m_keys.assign(18, SDL_SCANCODE_DOWN); break; // a gun part and its tiers
+    case 12: m_screen.open("Upgrades"); break; // before the table is there
+    case 13: // and with it, three guns raised already
+        for (const Amount& a : m_townData.gunLevels.table.parts) m_home->add(a.item, a.count);
+        m_town->buyTable();
+        for (Stack& s : m_home->storage.slots) s.level = s.item == "scupper" ? 2 : s.item == "gaff" ? 3 : s.item == "kedge" ? 4 : 1;
+        m_town->news.clear();
+        m_screen.open("Upgrades");
+        keys({SDL_SCANCODE_RIGHT});
+        break;
     default: break;
     }
 }

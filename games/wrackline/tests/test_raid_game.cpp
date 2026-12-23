@@ -594,3 +594,135 @@ TEST_CASE("raid: the free kit is there every time and never piles up at home") {
         CHECK(p.home.empty());
     }
 }
+
+// --- The guns of the longer line-up ------------------------------------------------------------
+
+namespace {
+GunLevels levels() {
+    std::ifstream in(std::string(WL_DATA_DIR) + "/gun_levels.json");
+    std::stringstream s;
+    s << in.rdbuf();
+    GunLevels l;
+    std::string error;
+    REQUIRE_MESSAGE(parseGunLevels(l, s.str(), &error), error);
+    return l;
+}
+RaidProfile owning(const std::vector<Stack>& stacks) {
+    RaidProfile p;
+    Things t;
+    for (const Stack& s : stacks) t.push_back({{Where::Storage, 0}, s});
+    p.home = toJson(t);
+    return p;
+}
+} // namespace
+
+TEST_CASE("raid: two of the new guns with the same rounds, raised, saved and gone on with") {
+    Play a(true), b(true);
+    a.game.sim().setGunLevels(levels());
+    b.game.sim().setGunLevels(levels());
+    RaidProfile p = owning({{.item = "pack", .count = 1}, {.item = "donkey", .count = 1}, {.item = "gaff", .count = 1, .level = 4}, {.item = "halyard_round", .count = 60}, {.item = "halyard_round", .count = 25}});
+    a.game.begin(p, RaidGame::Kit::Own, 5);
+    REQUIRE(a.game.running());
+    const auto& guns = a.game.sim().guns();
+    CHECK(guns.has(kDonkey));
+    CHECK(guns.has(kGaff));
+    CHECK_FALSE(guns.has(kHalyard));
+    CHECK(guns.onKey(0) == kDonkey);
+    CHECK(guns.onKey(1) == kGaff);
+    CHECK(guns.onKey(2) == -1);
+    CHECK(guns.current() == kDonkey);
+    CHECK(guns.weapon(kGaff).falloffStart == 60.0f); // level IV
+    CHECK(guns.weapon(kDonkey) == a.tuning.weapons[kDonkey]);
+    CHECK(guns.ammo(kDonkey) + guns.ammo(kGaff) + guns.reserve(kGaff) == 85);
+
+    // You only walk while the Donkey is out.
+    const auto speed = [&] {
+        a.place(on(-20.0f, -20.0f));
+        const vec3 from = a.feet();
+        a.in.move = {0, 1};
+        a.in.sprint = true;
+        a.run(2.0f);
+        a.in.move = {0, 0};
+        a.in.sprint = false;
+        a.run(0.5f);
+        return glm::length(vec2(a.feet().x - from.x, a.feet().z - from.z)) / 2.0f;
+    };
+    const float slow = speed();
+
+    int left = 85;
+    const auto fire = [&](float seconds) {
+        const int before = a.pack().count("halyard_round");
+        a.in.fireHeld = a.in.firePressed = true;
+        a.run(seconds);
+        a.in.fireHeld = a.in.firePressed = false;
+        a.step();
+        left = a.pack().count("halyard_round");
+        CHECK(left < before);
+        CHECK(guns.ammo(kDonkey) + guns.ammo(kGaff) + guns.reserve(kGaff) == left); // both out of one supply
+    };
+    fire(1.0f);
+    a.in.selectWeapon = guns.onKey(1);
+    a.run(2.0f);
+    REQUIRE(guns.current() == kGaff);
+    const float quick = speed();
+    MESSAGE("with the Donkey " << slow << " m/s, with the Gaff " << quick << " m/s");
+    CHECK(quick > 1.5f * slow);
+    fire(0.5f);
+    a.in.reloadPressed = true;
+    a.run(3.0f);
+    CHECK(a.pack().count("halyard_round") == left); // a reload takes none
+
+    p.raid = a.game.checkpoint();
+    std::string error;
+    REQUIRE_MESSAGE(b.game.resume(p, &error), error);
+    CHECK(a.game.checkpoint() == b.game.checkpoint());
+    const auto& again = b.game.sim().guns();
+    CHECK(again.current() == kGaff);
+    CHECK(again.onKey(0) == kDonkey);
+    CHECK(again.ammo(kGaff) == guns.ammo(kGaff));
+    CHECK(again.ammo(kDonkey) == guns.ammo(kDonkey));
+    CHECK(again.weapon(kGaff) == guns.weapon(kGaff));
+    CHECK(b.pack().count("halyard_round") == left);
+
+    // Home with it, and it is still level IV.
+    leaveByGate(b);
+    p.finish(b.result());
+    int lost = 0, raised = 0;
+    for (const Thing& t : thingsFrom(p.home, items(), lost)) raised += t.stack.item == "gaff" && t.stack.level == 4;
+    CHECK(raised == 1);
+    CHECK(atHome(p, "halyard_round") == left);
+}
+
+TEST_CASE("raid: a gun that is raised is lost with its level when you go down") {
+    Play a(true);
+    RaidProfile p = owning({{.item = "gaff", .count = 1, .level = 3}});
+    p.difficulty = Difficulty::Spring;
+    a.game.begin(p, RaidGame::Kit::Own, 6);
+    die(a);
+    p.finish(a.result());
+    CHECK(atHome(p, "gaff") == 0);
+}
+
+TEST_CASE("raid: one saved when there were three guns can still be gone on with") {
+    Play a(true), b(true);
+    RaidProfile p = fresh();
+    a.game.begin(p, RaidGame::Kit::Own, 7);
+    a.in.fireHeld = true;
+    a.run(0.5f);
+    a.in.fireHeld = false;
+    a.run(0.5f);
+    Json raid = a.game.checkpoint();
+    int cut = 0;
+    const std::function<void(Json&)> shorten = [&](Json& j) {
+        if (j.is_object() && j.contains("ammo") && j["ammo"].is_array() && j["ammo"].size() == kWeaponCount) j["ammo"].erase(j["ammo"].begin() + 3, j["ammo"].end()), ++cut;
+        if (j.is_structured())
+            for (Json& x : j) shorten(x);
+    };
+    shorten(raid);
+    REQUIRE(cut == 1);
+    p.raid = raid;
+    std::string error;
+    REQUIRE_MESSAGE(b.game.resume(p, &error), error);
+    CHECK(b.game.sim().guns().ammo(kHalyard) == a.game.sim().guns().ammo(kHalyard));
+    CHECK(b.game.sim().guns().ammo(kScupper) == a.game.sim().guns().ammo(kScupper));
+}

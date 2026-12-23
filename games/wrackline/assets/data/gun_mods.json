@@ -1,10 +1,12 @@
 {
- "note": "The gun mods. Tier 1 is half the effect without a cost, tier 2 all of it with its cost, tier 3 all of it for half the cost, tier 4 changes what one gun does. Nobody has played the numbers. The standard numbers are not here: they are weapons.json and Aiming Field Of View in movement.json. README, Gun mods, says what every key means.",
- "slots": {"HALYARD": ["barrel", "magazine", "sight"], "SCUPPER": ["barrel", "magazine", "stock"], "BODKIN": ["barrel", "magazine"]},
+ "note": "The gun mods. Tier 1 is half the effect without a cost, tier 2 all of it with its cost, tier 3 all of it for half the cost, tier 4 changes what one gun does. Nobody has played the numbers. The standard numbers are not here: they are weapons.json and Aiming Field Of View in movement.json. The guns after BODKIN are a proposal of 23 December 2026: no slots yet, and their \"eye\" is a PLACEHOLDER, that of the gun whose model they borrow. README, Gun mods, says what every key means.",
+ "slots": {"HALYARD": ["barrel", "magazine", "sight"], "SCUPPER": ["barrel", "magazine", "stock"], "BODKIN": ["barrel", "magazine"],
+  "GAFF": [], "SPRAT": [], "FID": [], "LONGSHORE": [], "WINDLASS": [], "DONKEY": [], "KEELSON": [], "BOLLARD": [], "KEDGE": []},
  "in the field": ["magazine", "sight"],
  "seconds in the field": 4,
- "weight": {"HALYARD": 4, "SCUPPER": 4, "BODKIN": 1},
- "eye": {"HALYARD": [0, 0.086, -0.4], "SCUPPER": [0, 0.086, -0.37], "BODKIN": [0, 0.026, -0.2]},
+ "weight": {"HALYARD": 4, "SCUPPER": 4, "BODKIN": 1, "GAFF": 3.2, "SPRAT": 2.5, "FID": 1.6, "LONGSHORE": 5.5, "WINDLASS": 5.5, "DONKEY": 14, "KEELSON": 6.5, "BOLLARD": 5.5, "KEDGE": 1.8},
+ "eye": {"HALYARD": [0, 0.086, -0.4], "SCUPPER": [0, 0.086, -0.37], "BODKIN": [0, 0.026, -0.2],
+  "GAFF": [0, 0.086, -0.4], "SPRAT": [0, 0.026, -0.2], "FID": [0, 0.026, -0.2], "LONGSHORE": [0, 0.086, -0.4], "WINDLASS": [0, 0.086, -0.37], "DONKEY": [0, 0.086, -0.4], "KEELSON": [0, 0.086, -0.4], "BOLLARD": [0, 0.086, -0.37], "KEDGE": [0, 0.026, -0.2]},
  "limits": {
   "Time To Aim": [0.1, 0.45],
   "Swap Time": [0.2, 0.8],

@@ -58,7 +58,8 @@ struct Life {
     std::map<std::string, int> contracts;
     std::map<std::string, i64> sold;   // money, by kind of item
     Counts lacks;                      // what the nearest goal lacked after a raid without anything new
-    i64 fromContracts = 0, onParts = 0, onUpkeep = 0, onGoals = 0;
+    i64 fromContracts = 0, onParts = 0, onUpkeep = 0, onGoals = 0, onLevels = 0;
+    int table = kNever, raised = 0, best = 1; // raid of the upgrade table, levels paid for, the highest a gun had
     int home = 0, ownGun = 0, learned = 0;
     int bought = kNever, finished = kNever; // all levels and builds; and all drawings too
 };
@@ -99,7 +100,12 @@ public:
     }
 
 private:
-    int have(const std::string& item) const { return m_home.count(item); }
+    int have(const std::string& item) const {
+        if (weaponOf(item) < 0) return m_home.count(item);
+        int n = 0; // raised ones too, which the town leaves alone
+        for (const Stack& s : m_home.storage.slots) n += s.item == item ? s.count : 0;
+        return n;
+    }
     int toLearn() const {
         return static_cast<int>(std::count_if(m_data.recipes.begin(), m_data.recipes.end(), [&](const Recipe& r) { return r.with.empty() && !m_town.knows(r); }));
     }
@@ -192,6 +198,7 @@ private:
         }
         m_nearest = goals();
         rebuild();
+        while (raise()) {}
     }
 
     bool study() {
@@ -259,7 +266,7 @@ private:
         for (const auto& [item, worth] : m_data.worth) {
             const auto k = keep.find(item);
             const int stay = k == keep.end() ? 0 : k->second;
-            while (have(item) > stay && m_town.money() < enough) {
+            while (have(item) > stay && m_home.count(item) > 0 && m_town.money() < enough) {
                 const Trader* best = nullptr;
                 for (const Trader& t : m_data.traders)
                     if (m_town.payPrice(t.id, item) > (best ? m_town.payPrice(best->id, item) : 0)) best = &t;
@@ -311,14 +318,47 @@ private:
         return false;
     }
 
+    // The upgrade table, then one level more for the best gun: a little at a time, beside the goals.
+    bool raise() {
+        const GunLevels& levels = m_data.gunLevels;
+        if (!levels.ready()) return false;
+        if (!m_town.hasTable()) {
+            if (!paid(levels.table.parts, levels.table.money, 1.0 / 3.0) || !m_town.buyTable()) return false;
+            m_life.onLevels += levels.table.money;
+            m_life.table = m_town.raids();
+            return true;
+        }
+        int best = -1;
+        for (int i = 0; i < static_cast<int>(m_home.storage.slots.size()); ++i)
+            if (const Stack& s = m_home.storage.slots[static_cast<size_t>(i)]; weaponOf(s.item) >= 0) {
+                const Stack* b = best < 0 ? nullptr : &m_home.storage.slots[static_cast<size_t>(best)];
+                if (!b || std::pair(m_data.worthOf(s.item), s.level) > std::pair(m_data.worthOf(b->item), b->level)) best = i;
+            }
+        if (best < 0) return false;
+        const Stack gun = m_home.storage.slots[static_cast<size_t>(best)];
+        if (gun.level >= kMostLevel || m_town.level(kGunBench) < levels.step(gun.level + 1).bench) return false;
+        const GunLevels::Cost& c = levels.cost(weaponOf(gun.item), gun.level + 1);
+        if (!paid(c.parts, c.money, 1.0 / 3.0) || !m_town.raise(m_home.storage.slots[static_cast<size_t>(best)])) return false;
+        m_life.onLevels += c.money;
+        ++m_life.raised;
+        m_life.best = std::max(m_life.best, gun.level + 1);
+        return true;
+    }
+
     // --- Getting ready ---
-    // Makes what a raid used up or lost. The nearest goal keeps its parts, and its money too unless this costs at most
-    // `share` of the purse, with the parts bought for it.
+    // Makes what a raid used up or lost.
     bool replace(const Recipe& r, double share = 0.0) {
+        if (!paid(r.cost, r.money, share) || !m_town.build(r.id)) return false;
+        m_life.onUpkeep += r.money;
+        return true;
+    }
+    // Everything for it is there, with parts bought where they are missing. The nearest goal keeps its parts, and its
+    // money too unless this costs at most `share` of the purse.
+    bool paid(const Bill& cost, i64 money, double share) {
         const Counts keep = needs(m_nearest, 1);
         std::vector<std::pair<std::string, Amount>> missing;
-        i64 price = r.money;
-        for (const Amount& a : r.cost) {
+        i64 price = money;
+        for (const Amount& a : cost) {
             const auto k = keep.find(a.item);
             const int n = a.count - std::max(have(a.item) - (k == keep.end() ? 0 : k->second), 0);
             if (n <= 0) continue;
@@ -330,8 +370,6 @@ private:
         const i64 saved = m_nearest.empty() ? 0 : m_nearest.front().money;
         if (price > m_town.money() || (m_town.money() - price < saved && static_cast<double>(price) > share * static_cast<double>(m_town.money()))) return false;
         for (const auto& [trader, a] : missing) buy(trader, a.item, a.count, m_life.onUpkeep);
-        if (!m_town.build(r.id)) return false;
-        m_life.onUpkeep += r.money;
         return true;
     }
     void rebuild() {
@@ -364,10 +402,10 @@ private:
         const ItemDef *gun = nullptr, *rounds = nullptr;
         for (const ItemDef& d : m_items.items) {
             if (d.kind != ItemKind::Gun || have(d.id) == 0 || (gun && m_data.worthOf(gun->id) >= m_data.worthOf(d.id))) continue;
-            const auto r = std::find_if(m_items.items.begin(), m_items.items.end(), [&](const ItemDef& a) { return a.kind == ItemKind::Ammo && a.gun == d.id; });
-            if (r == m_items.items.end()) continue;
+            const ItemDef* r = m_items.ammoFor(d.id);
+            if (!r) continue;
             stockUp(r->id, r->stack);
-            if (have(r->id) * 2 >= r->stack) gun = &d, rounds = &*r;
+            if (have(r->id) * 2 >= r->stack) gun = &d, rounds = r;
         }
         stockUp("bandage", 2);
         // Without a pack of one's own the free one is the only one there is.
@@ -529,6 +567,9 @@ void report(const Kind& kind, const std::vector<Life>& lives, const TownData& da
                 sum([](const Life& l) { return l.onGoals; }) / n / raids, sum([](const Life& l) { return l.onParts; }) / n / raids, sum([](const Life& l) { return l.onUpkeep; }) / n / raids);
     std::printf("  came home %.0f%%, took an own gun %.0f%%, drawings learned %.1f\n", 100.0 * sum([](const Life& l) { return l.home; }) / n / raids,
                 100.0 * sum([](const Life& l) { return l.ownGun; }) / n / raids, sum([](const Life& l) { return l.learned; }) / n);
+    if (data.gunLevels.ready())
+        std::printf("  upgrade table (median)        raid %s; %.1f levels paid for, %.0f money per raid; highest of a gun (median) %s\n", raidText(at(spread([](const Life& l) { return l.table; }), 0.5), raids).c_str(),
+                    sum([](const Life& l) { return l.raised; }) / n, sum([](const Life& l) { return l.onLevels; }) / n / raids, levelName(at(spread([](const Life& l) { return l.best; }), 0.5)));
 }
 
 std::string text(const std::string& path) {
@@ -562,6 +603,8 @@ int run(int argc, char** argv) {
     if (!items.parseItems(text(dir + "/items.json"), &error) || !items.parseLoot(text(dir + "/loot.json"), &error) ||
         !data.parse(text(dir + "/market.json"), text(dir + "/workshop.json"), items, &error))
         throw std::runtime_error(error);
+    // Older data has none: then nobody raises a gun.
+    if (std::ifstream(dir + "/gun_levels.json").good() && !data.parseLevels(text(dir + "/gun_levels.json"), items, &error)) throw std::runtime_error(error);
 
     std::vector<Kind> kinds = raiders();
     if (!only.empty()) std::erase_if(kinds, [&](const Kind& k) { return k.name != only; });
@@ -575,7 +618,8 @@ int run(int argc, char** argv) {
     std::printf("There are %d new things: %d workshop levels, %d drawings to learn, %d first builds. Over the story's %d raids that is %.2f\n", all, levels, drawings, builds, kStory, 2.0 * all / kStory);
     std::printf("for every two raids; the design asks for 1. Ledger pages are something new as well, but they are not placed in the\n"
                 "world yet, so they are not counted. Raids are pretend raids: how much a raider gets done is a guess.\n"
-                "The raider goes for the nearest new thing first, replaces a lost pack and gun, and sells all gun mods.\n");
+                "The raider goes for the nearest new thing first, replaces a lost pack and gun, and sells all gun mods.\n"
+                "With what is left it buys the upgrade table and raises its best gun.\n");
 
     // The physics starts with the first body in any world and stops with the last. One that stays keeps that from
     // happening in every raid, which is slow, and in several threads at once, which crashes.

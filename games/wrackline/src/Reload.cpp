@@ -28,7 +28,8 @@ struct Hold {
     float out, rock; // how far the magazine has to come out before it can go anywhere, and how much it tips on the way
     float weight;    // how hard knocks move it
 };
-constexpr std::array<Hold, kWeaponCount> kHolds{{
+// By gunLike(): as a rifle, as a shotgun, as a pistol.
+constexpr std::array<Hold, 3> kHolds{{
     {{0.05f, -0.03f, 0.03f}, {0.42f, -0.28f, 0.60f}, 0.17f, 0.10f, 1.0f},
     {{0.04f, -0.06f, 0.08f}, {0.36f, -0.22f, 0.45f}, 0.18f, 0.35f, 1.1f},
     {{0.07f, 0.01f, 0.04f}, {0.40f, -0.12f, 0.40f}, 0.12f, 0.00f, 0.8f},
@@ -37,8 +38,8 @@ constexpr std::array<Hold, kWeaponCount> kHolds{{
 } // namespace
 
 const ReloadBeats& reloadBeats(int weapon, bool dry) {
-    static const std::array<std::array<ReloadBeats, 2>, kWeaponCount> beats = [] {
-        std::array<std::array<ReloadBeats, 2>, kWeaponCount> b{};
+    static const std::array<std::array<ReloadBeats, 2>, 3> beats = [] {
+        std::array<std::array<ReloadBeats, 2>, 3> b{};
         // From empty the Halyard's bolt is locked back first and knocked shut at the end.
         b[kHalyard][1] = {.grip = 0.31f, .pull = 0.335f, .stow = 0.53f, .draw = 0.565f, .up = 0.685f, .in = 0.735f, .front = 0.96f,
                           .reach = 0.125f, .back = 0.19f, .slap = 0.835f, .home = 0.86f};
@@ -48,7 +49,7 @@ const ReloadBeats& reloadBeats(int weapon, bool dry) {
         b[kBodkin][1] = b[kBodkin][0], b[kBodkin][1].home = 0.88f;
         return b;
     }();
-    return beats[static_cast<size_t>(weapon)][dry ? 1 : 0];
+    return beats[static_cast<size_t>(gunLike(weapon))][dry ? 1 : 0];
 }
 
 ReloadPose reloadPose(const ReloadView& v, int weapon) {
@@ -56,7 +57,7 @@ ReloadPose reloadPose(const ReloadView& v, int weapon) {
     ReloadPose p;
     p.action = v.open[static_cast<size_t>(weapon)] ? 1.0f : 0.0f;
     if (!v.active) return p;
-    const Hold& hold = kHolds[static_cast<size_t>(weapon)];
+    const Hold& hold = kHolds[static_cast<size_t>(gunLike(weapon))];
     const float t = v.at;
     if (v.shells) {
         // The first one brings the gun over and fetches a handful; the others are in the hand already.

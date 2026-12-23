@@ -53,6 +53,8 @@ public:
 
     // What a new game has at home, to try things with.
     static Json firstHome(const LootData& data);
+    // The same with these guns and rounds for them before everything else, so they are what you take: "gaff,donkey:3" (level III).
+    static Json withGuns(const LootData& data, const Json& home, const std::string& guns);
     // The gear you would set out with, and what stays.
     static Pack ownKit(const LootData& data, const Json& home, Json* stays = nullptr);
     static Pack freeKit(const LootData& data);

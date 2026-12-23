@@ -1,4 +1,5 @@
 #include "PackCarried.h"
+#include "GunLevels.h"
 #include <algorithm>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
@@ -60,6 +61,7 @@ std::vector<PackCarried::Line> PackCarried::lines(const Json& things) const {
     for (const Thing& t : all) {
         const auto* d = m_data.find(t.stack.item);
         std::string name = d ? d->name : t.stack.item;
+        if (t.stack.level > 1) name += std::string(" ") + levelName(t.stack.level);
         if (const size_t n = t.stack.mods.size()) name += ", " + std::to_string(n) + (n == 1 ? " part" : " parts");
         const auto same = std::find_if(out.begin(), out.end(), [&](const Line& l) { return l.text == name; });
         if (same == out.end()) {

@@ -35,6 +35,7 @@ public:
     // Which recording an event of the simulation gets: "MuzzleFlash:0" for the first gun, "Jump" for any
     // value. "" when there is none.
     std::string forEvent(const std::string& event, int value) const;
+    bool own(const std::string& event, int value) const { return m_events.count(event + ":" + std::to_string(value)) > 0; } // one for just this value
     std::string forMark(const std::string& mark) const;
 
 private:

@@ -320,8 +320,21 @@ const ComponentInfo& healthInfo() {
 } // namespace
 
 const char* weaponName(int id) {
-    static const char* names[] = {"HALYARD", "SCUPPER", "BODKIN"};
+    static constexpr const char* names[] = {"HALYARD", "SCUPPER", "BODKIN", "GAFF", "SPRAT", "FID", "LONGSHORE", "WINDLASS", "DONKEY", "KEELSON", "BOLLARD", "KEDGE"};
+    static_assert(std::size(names) == kWeaponCount);
     return id >= 0 && id < kWeaponCount ? names[id] : "";
+}
+
+const char* weaponItem(int id) {
+    static constexpr const char* items[] = {"halyard", "scupper", "bodkin", "gaff", "sprat", "fid", "longshore", "windlass", "donkey", "keelson", "bollard", "kedge"};
+    static_assert(std::size(items) == kWeaponCount);
+    return id >= 0 && id < kWeaponCount ? items[id] : "";
+}
+
+int weaponOf(std::string_view item) {
+    for (int i = 0; i < kWeaponCount; ++i)
+        if (item == weaponItem(i)) return i;
+    return -1;
 }
 
 Tuning::Tuning() {
@@ -365,6 +378,43 @@ Tuning::Tuning() {
     p.recoilSide = 0.3f;
     p.noise = 110.0f;
     p.swapTime = 0.30f;
+    // A proposal of 23 December 2026: nobody has played or confirmed the line-up or a number of it.
+    weapons[kGaff] = {.damage = 32.0f, .pellets = 1, .stepsBetweenShots = 22, .automatic = false, .magazine = 8, .reload = 2.0f,
+                      .reloadEmpty = 2.4f, .bulletSpeed = 480.0f, .falloffStart = 50.0f, .falloffEnd = 100.0f, .falloffDamage = 0.7f, .plateDamage = 0.6f,
+                      .aimTime = 0.22f, .hipSpread = 3.0f, .aimSpread = 0.1f, .spreadPerShot = 0.5f, .aimSpreadMax = 1.2f,
+                      .recoilUp = 1.5f, .recoilSide = 0.3f, .noise = 170.0f, .swapTime = 0.4f};
+    weapons[kSprat] = {.damage = 12.0f, .pellets = 1, .stepsBetweenShots = 4, .automatic = true, .magazine = 32, .reload = 1.7f,
+                      .reloadEmpty = 2.0f, .bulletSpeed = 340.0f, .falloffStart = 15.0f, .falloffEnd = 35.0f, .falloffDamage = 0.5f, .plateDamage = 0.35f,
+                      .aimTime = 0.16f, .hipSpread = 2.6f, .aimSpread = 0.5f, .spreadPerShot = 0.2f, .aimSpreadMax = 2.4f,
+                      .recoilUp = 0.4f, .recoilSide = 0.35f, .noise = 130.0f, .swapTime = 0.3f};
+    weapons[kFid] = {.damage = 44.0f, .pellets = 1, .stepsBetweenShots = 24, .automatic = false, .magazine = 6, .reload = 1.9f,
+                      .reloadEmpty = 1.9f, .bulletSpeed = 360.0f, .falloffStart = 25.0f, .falloffEnd = 50.0f, .falloffDamage = 0.6f, .plateDamage = 1.0f,
+                      .aimTime = 0.2f, .hipSpread = 2.4f, .aimSpread = 0.3f, .spreadPerShot = 0.9f, .aimSpreadMax = 2.4f,
+                      .recoilUp = 2.6f, .recoilSide = 0.5f, .noise = 160.0f, .swapTime = 0.35f};
+    weapons[kLongshore] = {.damage = 64.0f, .pellets = 1, .stepsBetweenShots = 45, .automatic = false, .magazine = 6, .reload = 3.0f,
+                      .reloadEmpty = 3.4f, .bulletSpeed = 800.0f, .falloffStart = 120.0f, .falloffEnd = 200.0f, .falloffDamage = 0.8f, .plateDamage = 0.9f,
+                      .aimTime = 0.38f, .hipSpread = 5.0f, .aimSpread = 0.03f, .spreadPerShot = 0.6f, .aimSpreadMax = 1.5f,
+                      .recoilUp = 3.6f, .recoilSide = 0.5f, .noise = 240.0f, .swapTime = 0.6f};
+    weapons[kWindlass] = {.damage = 8.0f, .pellets = 6, .stepsBetweenShots = 18, .automatic = true, .magazine = 12, .reload = 3.2f,
+                      .reloadEmpty = 3.6f, .bulletSpeed = 300.0f, .falloffStart = 8.0f, .falloffEnd = 20.0f, .falloffDamage = 0.3f, .plateDamage = 1.1f,
+                      .aimTime = 0.28f, .hipSpread = 3.2f, .aimSpread = 2.4f, .spreadPerShot = 0.0f, .aimSpreadMax = 2.4f,
+                      .recoilUp = 2.0f, .recoilSide = 0.6f, .noise = 170.0f, .swapTime = 0.6f};
+    weapons[kDonkey] = {.damage = 26.0f, .pellets = 1, .stepsBetweenShots = 6, .automatic = true, .magazine = 80, .reload = 5.0f,
+                      .reloadEmpty = 5.0f, .bulletSpeed = 420.0f, .falloffStart = 50.0f, .falloffEnd = 100.0f, .falloffDamage = 0.7f, .plateDamage = 1.1f,
+                      .aimTime = 0.45f, .hipSpread = 2.4f, .aimSpread = 0.5f, .spreadPerShot = 0.1f, .aimSpreadMax = 1.8f,
+                      .recoilUp = 0.5f, .recoilSide = 0.4f, .noise = 250.0f, .swapTime = 0.8f};
+    weapons[kKeelson] = {.damage = 30.0f, .pellets = 1, .stepsBetweenShots = 12, .automatic = true, .magazine = 20, .reload = 2.8f,
+                      .reloadEmpty = 3.3f, .bulletSpeed = 520.0f, .falloffStart = 60.0f, .falloffEnd = 120.0f, .falloffDamage = 0.7f, .plateDamage = 1.0f,
+                      .aimTime = 0.32f, .hipSpread = 3.4f, .aimSpread = 0.12f, .spreadPerShot = 0.3f, .aimSpreadMax = 1.6f,
+                      .recoilUp = 1.0f, .recoilSide = 0.4f, .noise = 220.0f, .swapTime = 0.6f};
+    weapons[kBollard] = {.damage = 9.0f, .pellets = 10, .stepsBetweenShots = 66, .automatic = false, .magazine = 5, .reload = 2.8f,
+                      .reloadEmpty = 2.8f, .bulletSpeed = 340.0f, .falloffStart = 18.0f, .falloffEnd = 35.0f, .falloffDamage = 0.4f, .plateDamage = 1.4f,
+                      .aimTime = 0.32f, .hipSpread = 2.6f, .aimSpread = 0.9f, .spreadPerShot = 0.0f, .aimSpreadMax = 0.9f,
+                      .recoilUp = 4.2f, .recoilSide = 0.7f, .noise = 190.0f, .swapTime = 0.55f};
+    weapons[kKedge] = {.damage = 34.0f, .pellets = 1, .stepsBetweenShots = 18, .automatic = false, .magazine = 8, .reload = 1.7f,
+                      .reloadEmpty = 1.7f, .bulletSpeed = 300.0f, .falloffStart = 25.0f, .falloffEnd = 50.0f, .falloffDamage = 0.6f, .plateDamage = 0.7f,
+                      .aimTime = 0.18f, .hipSpread = 2.0f, .aimSpread = 0.2f, .spreadPerShot = 0.6f, .aimSpreadMax = 2.0f,
+                      .recoilUp = 1.6f, .recoilSide = 0.4f, .noise = 40.0f, .swapTime = 0.32f};
 }
 
 std::vector<TuningSection> tuningSections(Tuning& t) {

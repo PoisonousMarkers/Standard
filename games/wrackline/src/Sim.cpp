@@ -682,6 +682,8 @@ void Sim::step(PlayerInput in, float dt) {
     }
     stepPartChange(in, dt);
 
+    if (kGunKinds[static_cast<size_t>(m_guns->next())].walkOnly && m_guns->has(m_guns->next())) in.walkOnly = true;
+
     // --- Body ---
     m_aimBefore = m_guns->aimBlend();
     const GunEvents g = m_guns->step(in, stance(), dt);

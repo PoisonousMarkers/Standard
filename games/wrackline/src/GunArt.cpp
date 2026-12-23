@@ -1,4 +1,5 @@
 #include "GunArt.h"
+#include "GunKinds.h"
 #include <algorithm>
 #include <cmath>
 #include <nlohmann/json.hpp>
@@ -37,7 +38,7 @@ bool parseGunPlaces(GunPlaces& out, const std::string& text, std::string* error)
     return true;
 }
 
-std::vector<size_t> cutGun(const MeshData& gun, const std::array<GunPlace, kSlotCount>& places, int action) {
+std::vector<size_t> cutGun(const MeshData& gun, const std::array<GunPlace, kSlotCount>& places, int action, int magazine) {
     // Corners in one spot are one corner, so the file's seams don't cut a piece in two.
     std::vector<u32> parent(gun.vertices.size());
     std::iota(parent.begin(), parent.end(), 0u);
@@ -54,21 +55,25 @@ std::vector<size_t> cutGun(const MeshData& gun, const std::array<GunPlace, kSlot
     for (size_t i = 0; i + 2 < gun.indices.size(); i += 3)
         for (const size_t k : {i + 1, i + 2}) parent[root(gun.indices[k])] = root(gun.indices[i]);
 
-    struct Piece { vec3 min{1.0e9f}, max{-1.0e9f}; bool action = false; };
+    struct Piece { vec3 min{1.0e9f}, max{-1.0e9f}; bool action = false, magazine = false; };
     std::map<u32, Piece> pieces;
     for (const u32 v : gun.indices) {
         Piece& p = pieces[root(v)];
         p.min = glm::min(p.min, gun.vertices[v].position);
         p.max = glm::max(p.max, gun.vertices[v].position);
         if (gun.skinned())
-            for (int k = 0; k < 4; ++k) p.action |= gun.skin[v].weights[k] > 0.5f && gun.skin[v].joints[k] == action;
+            for (int k = 0; k < 4; ++k) {
+                if (gun.skin[v].weights[k] <= 0.5f) continue;
+                p.action |= gun.skin[v].joints[k] == action;
+                p.magazine |= gun.skin[v].joints[k] == magazine;
+            }
     }
     const auto cutOf = [&](const Piece& p) {
         const vec3 middle = 0.5f * (p.min + p.max);
         for (size_t s = 0; s < kSlotCount; ++s)
             for (const AABB& box : places[s].standard)
                 if (box.contains(middle)) return s;
-        return p.action ? kGunAction : kGunBody;
+        return p.magazine ? static_cast<size_t>(GunSlot::Magazine) : p.action ? kGunAction : kGunBody;
     };
     std::vector<size_t> cuts;
     cuts.reserve(gun.indices.size() / 3);
@@ -140,14 +145,22 @@ std::shared_ptr<GunArt> loadGunArt(Renderer& r, const std::array<ModelRef, kWeap
     }
     const auto material = [](const Model& m, size_t part) { return part < m.parts.size() ? m.parts[part].material : Material{}; };
     for (int g = 0; g < kWeaponCount; ++g) {
-        const size_t gun = static_cast<size_t>(g);
+        const size_t gun = static_cast<size_t>(g), like = static_cast<size_t>(gunLike(g));
+        if (!guns[gun] && like != gun) { // `like` is one of the first three, so it is done
+            art->guns[gun] = art->guns[like];
+            art->places[gun] = art->places[like];
+            continue;
+        }
         const auto data = guns[gun] ? gltf::parseFile(assets::path(guns[gun]->name)) : std::nullopt;
         if (!data) return nullptr;
         const int action = std::max(data->skeleton.find("bolt"), data->skeleton.find("slide"));
+        // A new gun may come without a word in gun_pieces.json: then its bones say what the magazine is.
+        const bool placed = std::any_of(art->places[gun].begin(), art->places[gun].end(), [](const GunPlace& p) { return !p.standard.empty(); });
+        const int magazine = placed ? -1 : data->skeleton.find("magazine");
         for (size_t p = 0; p < data->parts.size(); ++p) {
             MeshData whole = atRest(*data, p);
             whole.skin = data->parts[p].mesh.skin;
-            const std::vector<size_t> cuts = cutGun(whole, art->places[gun], action);
+            const std::vector<size_t> cuts = cutGun(whole, art->places[gun], action, magazine);
             for (size_t c = 0; c < kGunCuts; ++c) {
                 MeshData mesh;
                 std::vector<u32> moved(whole.vertices.size(), ~0u);
@@ -200,8 +213,9 @@ Camera looking(const vec3& at, float across) {
 
 Camera GunPictures::camera(int gun) const {
     // Room for the longest barrel and for a part on its way out, the same whatever is fitted.
-    static const std::array<std::pair<vec3, float>, kWeaponCount> kViews{{{{0, 0.02f, -0.11f}, 1.38f}, {{0, 0.02f, -0.02f}, 1.38f}, {{0, -0.03f, -0.10f}, 0.66f}}};
-    return looking(kViews[static_cast<size_t>(gun)].first, kViews[static_cast<size_t>(gun)].second);
+    static const std::array<std::pair<vec3, float>, 3> kViews{{{{0, 0.02f, -0.11f}, 1.38f}, {{0, 0.02f, -0.02f}, 1.38f}, {{0, -0.03f, -0.10f}, 0.66f}}};
+    const auto& [at, across] = kViews[static_cast<size_t>(gunLike(gun))];
+    return looking(at, across);
 }
 
 TextureRef GunPictures::take(const std::vector<Shot>& shots, const Camera& camera, u32 size) {

@@ -1,7 +1,8 @@
 #pragma once
-// The player and the three guns, posed in code from what the body and the gun are doing. Drawn
+// The player and the guns, posed in code from what the body and the gun are doing. Drawn
 // from their model files where there are any, else from boxes.
 #include "GunArt.h"
+#include "GunKinds.h"
 #include "RobotModel.h"
 #include "Sim.h"
 
@@ -16,7 +17,7 @@ struct PlayerPose {
     float reload = 1.0f, swap = 1.0f, kick = 0.0f;                // progress; 1 = not doing it
     float swapTime = 0.45f, sinceShot = 10.0f, dip = 0.0f;        // seconds, seconds, metres a landing pushes the view down
     int weapon = 0, nextWeapon = 0;
-    std::array<bool, kWeaponCount> has{true, true, true}; // guns it doesn't have are not drawn
+    std::array<bool, kWeaponCount> has{true, true, true}; // the yard's three; // guns it doesn't have are not drawn
     float change = 1.0f;             // progress of swapping a part of the gun in the hands; 1 = not doing it
     GunSlot changing = GunSlot::Sight;
     ReloadView load;                 // the reload, for the new way to draw it; `reload` is for the old one

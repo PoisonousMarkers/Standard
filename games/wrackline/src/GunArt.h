@@ -21,7 +21,8 @@ bool parseGunPlaces(GunPlaces& out, const std::string& text, std::string* error 
 inline constexpr size_t kGunBody = kSlotCount, kGunAction = kSlotCount + 1, kGunCuts = kSlotCount + 2; // after the slots
 using GunCuts = std::array<MeshData, kGunCuts>;
 // Which of kGunCuts each triangle of a gun belongs to. action: the bone of the bolt or slide.
-std::vector<size_t> cutGun(const MeshData& gun, const std::array<GunPlace, kSlotCount>& places, int action);
+// magazine: its bone, for a gun without places; -1: only the places count.
+std::vector<size_t> cutGun(const MeshData& gun, const std::array<GunPlace, kSlotCount>& places, int action, int magazine = -1);
 // A model part as it stands in its file, without bones.
 MeshData atRest(const ModelData& model, size_t part);
 
@@ -53,6 +54,7 @@ struct GunArt {
     const GunPieces& part(int gun, GunSlot slot, const GunMod* mod) const;
     mat4 at(int gun, GunSlot slot, const GunMod* mod) const;
 };
+// A gun without a model has the pieces of the one it is like.
 std::shared_ptr<GunArt> loadGunArt(Renderer& r, const std::array<ModelRef, kWeaponCount>& guns);
 
 // A gun or a part from the front and a little above, muzzle to the left, on nothing.

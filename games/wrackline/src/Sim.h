@@ -79,6 +79,7 @@ public:
     std::function<bool(int gun, GunSlot slot, const std::string& id, std::string* why)> takePart;
     void takeGun(int gun) { m_guns->take(gun), m_guns->refill(); } // in the hands, and every gun loaded
     void setMods(int gun, const std::vector<std::string>& ids); // what is on it, without a word
+    void setLevel(int gun, int level) { m_loadout.setLevel(gun, level); } // 1 to kMostLevel
     // Everything that has to be as it was when a raid goes on: you, the machines, the noise, chance. Not what is in
     // the air or lies there working. The tide, the supplies and the mods come first.
     Json save() const;
@@ -102,6 +103,7 @@ public:
     // --- Gun mods (SimMods.cpp) ---
     const GunLoadout& loadout() const { return m_loadout; }
     void setGunMods(GunModCatalog catalog); // also while playing: a magazine that is gone gives its rounds back
+    void setGunLevels(GunLevels levels) { m_loadout.setLevels(std::move(levels)); }
     static constexpr vec3 kBench{-57.5f, 0.0f, -39.55f}; // the gun bench, against the wall of the firing lane
     bool atBench() const;
     bool startWith(const std::string& id); // fits a mod and fills the guns again, wherever you are; false: no such mod

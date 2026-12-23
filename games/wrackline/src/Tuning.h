@@ -8,6 +8,7 @@
 #include <Standard.h>
 #include <array>
 #include <string>
+#include <string_view>
 
 namespace wl {
 
@@ -160,8 +161,12 @@ struct HealthTuning {
     float bandageReturns = 20.0f;  // seconds until a picked up one is back (test yard only)
 };
 
-enum WeaponId { kHalyard = 0, kScupper = 1, kBodkin = 2, kWeaponCount = 3 };
-const char* weaponName(int id);
+// Saves hold these numbers, so a new gun goes at the end.
+enum WeaponId { kHalyard = 0, kScupper = 1, kBodkin = 2, kGaff, kSprat, kFid, kLongshore, kWindlass, kDonkey, kKeelson, kBollard, kKedge, kWeaponCount };
+inline constexpr int kYardGuns = 3; // the test yard has the first three, on keys 1 to 3
+const char* weaponName(int id);     // "HALYARD", as in weapons.json
+const char* weaponItem(int id);     // "halyard", as in items.json
+int weaponOf(std::string_view item); // -1: no gun
 
 struct Tuning {
     MovementTuning move;

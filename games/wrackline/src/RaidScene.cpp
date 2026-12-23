@@ -41,7 +41,7 @@ std::string where(float z) {
 
 // --- Setting up -------------------------------------------------------------------------------
 
-RaidScene::RaidScene(RaidOptions o) : PackScene({.selftest = o.selftest, .shot = o.shot > 0 ? o.shot : -1, .gadgets = true, .panel = o.panel}), m_raidShot(o.shot) {}
+RaidScene::RaidScene(RaidOptions o) : PackScene({.selftest = o.selftest, .shot = o.shot > 0 ? o.shot : -1, .gadgets = true, .panel = o.panel}), m_raidShot(o.shot), m_guns(std::move(o.guns)) {}
 
 void RaidScene::onEnter() {
     std::string error;
@@ -99,6 +99,7 @@ void RaidScene::opened() {
         m_profile.home = RaidGame::firstHome(m_data);
         save();
     }
+    if (!m_guns.empty()) m_profile.home = RaidGame::withGuns(m_data, m_profile.home, m_guns); // --guns
     openStart();
 }
 
@@ -437,6 +438,7 @@ void RaidScene::stage() {
     };
     const float west = 0.5f * math::kPi, up = math::kPi; // up: to the shore
     m_profile.home = RaidGame::firstHome(m_data);
+    if (!m_guns.empty()) m_profile.home = RaidGame::withGuns(m_data, m_profile.home, m_guns);
     m_profile.raids = 2;
     const Things lost = {{{Where::Kit, Pack::kGuns}, {"scupper", 1, 1}}, {{Where::Pack, 0}, {"scupper_round", 24, 24}}, {{Where::Pack, 1}, {"copper_cable", 3}}};
     const LostPack old{map.wrack({4.0f, 0.0f, -70.0f}, m_rules.times.wrackLine), toJson(lost), 2};
