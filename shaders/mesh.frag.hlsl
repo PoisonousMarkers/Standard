@@ -6,6 +6,11 @@
 // writes albedo, emission and motion: what ray tracing and DLSS work from.
 #include "frame.hlsli"
 #include "paint.hlsli"
+#include "weather.hlsli"
+// The depth/normal prepass has no frame constants (and SSAO no use for wet normals).
+#if !defined(PREPASS) || defined(GBUFFER)
+#define WEATHER 1
+#endif
 
 #ifdef TERRAIN
 SD_TEXTURE2D(SplatMap0, 0);          // weights of layers 0-3
@@ -208,7 +213,7 @@ Surface readSurface(PSInput input) {
         float upward = saturate((geomN.y - 0.75) * 4.0);
         float puddle = 0.0;
         if (input.wet.y > 0.0 && upward > 0.0) {
-            float2 q = input.worldPos.xz * input.wet.z;
+            float2 q = input.worldPos.xz * abs(input.wet.z);
             float m = valueNoise(float3(q, 1.7)) * 0.7 + valueNoise(float3(q * 3.1, 4.2)) * 0.3;
             // Lower parts of the surface (darker albedo: gaps, cracks) fill first.
             float cavity = 1.0 - saturate(luminance(s.albedo / max(input.color.rgb, 1e-3)) * 1.5);
@@ -223,6 +228,23 @@ Surface readSurface(PSInput input) {
         s.normal = normalize(lerp(s.normal, geomN, puddle));
         s.occlusion = lerp(s.occlusion, 1.0, puddle);
     }
+
+#ifdef WEATHER
+    {
+        float3 geomN = normalize(input.normal);
+#if defined(PROBE)
+        if (input.frontFace) geomN = -geomN;
+#elif !defined(FOLIAGE)
+        if (!input.frontFace) geomN = -geomN;
+#endif
+#if defined(FOLIAGE)
+        const float flatness = 0.0;
+#else
+        float flatness = input.wet.z < 0.0 ? 0.0 : 1.0;  // below 0: the mesh moves, puddles would swim over it
+#endif
+        applyWeather(s.albedo, s.roughness, s.normal, s.occlusion, s.metallic, input.worldPos, geomN, flatness);
+    }
+#endif
 
     // Painted storybook: where the paint has flaked off, the surface underneath is flat,
     // smooth and evenly coloured, with a perfectly regular grid: made, not grown.
@@ -637,6 +659,7 @@ float4 main(PSInput input) : SV_Target0 {
             if (NoL > 0.0) {
                 float shadow = sampleSunShadow(input.worldPos, normalize(input.normal), noise, 16);
                 if (shadow > 0.0) shadow *= contactShadow(input.worldPos, normalize(input.normal), l, noise);
+                if (shadow > 0.0) shadow *= cloudShadow(input.worldPos);
                 debugShadow = min(debugShadow, shadow);
                 if (shadow > 0.0) {
                     float3 h = normalize(l + v);
@@ -688,6 +711,12 @@ float4 main(PSInput input) : SV_Target0 {
             }
         }
 #endif
+        if (RoomParams.x > 0.0) {  // rooms the sky does not reach
+            float dim = 1.0 - roomAt(input.worldPos, normalize(input.normal)).y;
+            ambient *= dim;
+            bounce *= dim;
+            reflection *= dim;
+        }
         float3 ambientDiffuse = (ambient + bounce) * diffuseColor * ao;
 
 #ifndef PROBE

@@ -214,6 +214,38 @@ struct Environment {
     float skyHaze = 1.0f;                    // aerosols: 0 crisp blue .. 4 hazy, bright horizon
     vec3 groundColor{0.25f, 0.22f, 0.2f};    // sRGB albedo below the horizon
 
+    // Clouds: one drifting layer on the sky, also in reflections (needs `sky`). cloudCover 0: none,
+    // the sky is exactly the atmosphere above. Towards the horizon the layer ends in the fog's colour.
+    float cloudCover = 0.0f;                 // 0 none .. 0.5 broken .. 1 closed
+    float cloudDensity = 0.6f;               // 0 a thin bright veil .. 1 heavy, dark underneath
+    float cloudScale = 700.0f;               // metres across the big clumps
+    vec3 cloudColor{0.62f, 0.65f, 0.68f};    // sRGB; the underside where it is thin
+    vec2 cloudWind{5.0f, 2.0f};              // m/s over the ground, along x and z
+    vec2 cloudOffset{0.0f};                  // metres it has drifted besides: for games that move it by their own clock
+    float cloudHorizon = 14.0f;              // how low the haze at the horizon stays: 4 half the sky .. 30 a thin band
+    float cloudShadows = 0.0f;               // share of the sunlight that thick cloud keeps from the ground
+
+    // Wet weather, on every mesh and terrain, on top of what each Material has itself. Rough things
+    // (concrete, sand, cloth) get darker, smooth ones only glossier. Meshes that move hold no puddles.
+    float wetness = 0.0f;                    // 0 dry .. 1 soaked
+    float puddles = 0.0f;                    // 0 none .. 1: how much of the level ground stands in water
+    float puddleScale = 0.3f;                // puddles per metre
+    float rain = 0.0f;                       // 0 .. 1: rings on puddles and on water volumes (the drops are the game's)
+    // What a falling sea has left wet: everything below a world height.
+    float wetLine = 0.0f;                    // m
+    float wetLineSoft = 0.4f;                // m to either side, ragged
+    float wetLineStrength = 0.0f;            // wetness below it; 0 = off
+    float wetLinePuddles = 0.0f;             // puddles below it
+
+    // Rooms the sky does not reach: ambient light, probe reflections and rain stay out of them.
+    struct DarkRoom {
+        AABB box;
+        float dark = 1.0f;                   // 0 as outside .. 1 no light but the lamps
+    };
+    static constexpr int kMaxDarkRooms = 6;
+    std::array<DarkRoom, kMaxDarkRooms> darkRooms{};
+    int darkRoomCount = 0;
+
     // Reflection probe (also needs RenderSettings::reflectionProbe). The scene is captured
     // around probePosition, or around the camera when probeFollowsCamera is set. For a room,
     // set the box to its walls: reflections then line up with the room (parallax correction).
@@ -542,7 +574,7 @@ private:
         vec4 surface;   // metallic, roughness, normalScale, occlusionStrength
         vec4 flags;     // x = has normal map, y = has metal/rough map, z = has AO map, w = has emissive map
         vec4 variation; // anti-tiling, macro variation, detail scale, detail strength
-        vec4 wet;       // wetness, puddles, puddle scale, 1 = the mesh moves (Material::paintMoves)
+        vec4 wet;       // wetness, puddles, puddle scale (below 0: the mesh moves), 1 = the mesh moves (until RendererBake.cpp fills it)
         vec4 paint;     // paint loss, flakes per metre, seed, grid on the bare surface
         vec4 under;     // linear colour under the paint, its roughness
         vec4 seam;      // linear glow along the flake edges * intensity, unused

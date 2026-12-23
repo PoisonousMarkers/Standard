@@ -57,6 +57,14 @@ struct FrameConstants {
     vec4 skyParams;
     vec4 groundColor;
     vec4 contactParams;
+    vec4 cloudParams;
+    vec4 cloudDrift;
+    vec4 cloudColor;
+    vec4 wetParams;
+    vec4 wetLine;
+    vec4 roomParams;
+    vec4 roomMin[Environment::kMaxDarkRooms];
+    vec4 roomMax[Environment::kMaxDarkRooms];
     LightGPU lights[Renderer::kMaxPointLights];
 };
 static_assert(sizeof(FrameConstants) <= 4096); // copied into Renderer::m_frameData
@@ -171,6 +179,23 @@ void Renderer::updateFrameConstants() {
     fc.groundColor = vec4(color::toLinear(m_env.groundColor), 0.0f);
     fc.contactParams = vec4(m_settings.contactShadows && !debugView ? 1.0f : 0.0f, 0.35f,
                             static_cast<float>(std::clamp(m_settings.contactShadowSteps, 2u, 32u)), 0.12f);
+
+    const auto share = [](float v) { return std::clamp(v, 0.0f, 1.0f); };
+    if (m_env.cloudCover > 0.0f && m_env.sky) {
+        const vec2 moved = m_env.cloudOffset + m_env.cloudWind * static_cast<float>(std::fmod(m_time, 10000.0));
+        fc.cloudParams = vec4(share(m_env.cloudCover), share(m_env.cloudDensity), 0.0f, share(m_env.cloudShadows));
+        fc.cloudDrift = vec4(-moved, 1.0f / std::max(m_env.cloudScale, 1.0f), std::max(m_env.cloudHorizon, 0.1f)); // the noise goes back, so the clouds go forth
+        fc.cloudColor = vec4(color::toLinear(m_env.cloudColor), 0.0f);
+    }
+    fc.wetParams = vec4(share(m_env.wetness), share(m_env.puddles), share(m_env.rain), std::max(m_env.puddleScale, 0.01f));
+    fc.wetLine = vec4(m_env.wetLine, std::max(m_env.wetLineSoft, 0.01f), share(m_env.wetLineStrength), share(m_env.wetLinePuddles));
+    const int rooms = std::clamp(m_env.darkRoomCount, 0, Environment::kMaxDarkRooms);
+    fc.roomParams.x = static_cast<float>(rooms);
+    for (int i = 0; i < rooms; ++i) {
+        const Environment::DarkRoom& room = m_env.darkRooms[static_cast<size_t>(i)];
+        fc.roomMin[i] = vec4(room.box.min, share(room.dark));
+        fc.roomMax[i] = vec4(room.box.max, 0.0f);
+    }
 
     for (size_t i = 0; i < m_lights.size(); ++i) {
         const PointLight& l = m_lights[i];
@@ -450,6 +475,7 @@ void Renderer::renderProbeFace(SDL_GPUCommandBuffer* cmd, const std::vector<Batc
     fc.options2.z = 0.0f; // no debug view
     fc.fogParams.z = base.fogParams.z > 0.5f ? 1.0f : 0.0f; // volumetric fog -> analytic
     fc.jitter = vec4(0.0f, 0.0f, nearPlane, farPlane);
+    fc.cloudParams.z = fc.cloudParams.x > 0.0f ? 1.0f : 0.0f; // no sun's disk between the clouds (sky.frag.hlsl)
 
     SDL_GPUColorTargetInfo ci{};
     ci.texture = cube;

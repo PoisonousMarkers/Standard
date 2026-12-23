@@ -1046,7 +1046,7 @@ Renderer::InstanceData Renderer::makeInstance(const mat4& model, const Material&
     inst.variation = vec4(std::clamp(material.antiTiling, 0.0f, 1.0f), std::clamp(material.macroVariation, 0.0f, 1.0f),
                           std::max(material.detailScale, 0.0f), std::clamp(material.detailStrength, 0.0f, 2.0f));
     inst.wet = vec4(std::clamp(material.wetness, 0.0f, 1.0f), std::clamp(material.puddles, 0.0f, 1.0f),
-                    std::max(material.puddleScale, 0.01f), material.paintMoves ? 1.0f : 0.0f);
+                    std::max(material.puddleScale, 0.01f) * (material.paintMoves ? -1.0f : 1.0f), material.paintMoves ? 1.0f : 0.0f);
     if (material.paintLoss > 0.0f) {
         // Flakes are laid out in the mesh's own space, scaled to metres (shaders/mesh.vert.hlsl):
         // they stay put on moving and skinned meshes.
@@ -1114,7 +1114,9 @@ void Renderer::drawSkinnedMesh(const Mesh& mesh, const mat4& model, const Materi
     const bool transparent = material.color.a < 0.999f || material.glass;
     DrawItem& item = transparent ? m_transparent.back() : m_opaque.back();
     item.firstJoint = m_lastJointOffset;
-    m_instances[item.instance].wet.w = 1.0f; // poses move it, wherever it stands
+    vec4& wet = m_instances[item.instance].wet;
+    wet.w = 1.0f; // poses move it, wherever it stands
+    wet.z = -std::abs(wet.z);
     AABB& bounds = m_instanceBounds[item.instance];
     bounds = skinnedBounds(mesh.jointBounds(), skinMatrices, model, bounds);
     if (transparent) {

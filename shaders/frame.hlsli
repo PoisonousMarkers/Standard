@@ -4,6 +4,8 @@
 #define SD_FRAME_HLSLI
 #include "common.hlsli"
 
+#define MAX_DARK_ROOMS 6 // Environment::kMaxDarkRooms
+
 cbuffer FrameFS : register(b0, space3) {
     float4x4 ViewProj;        // jittered (what was rasterised)
     float4x4 InvViewProj;     // inverse of the jittered matrix
@@ -37,6 +39,14 @@ cbuffer FrameFS : register(b0, space3) {
     float4 SkyParams;         // x 1 = sky on, y intensity, z haze, w 1 = the sun casts shadows (ray tracing)
     float4 GroundColor;       // rgb linear albedo below the horizon
     float4 ContactParams;     // x 1 = contact shadows on, y ray length (m), z steps, w thickness (m)
+    float4 CloudParams;       // x cover (0 = no clouds), y density, z 1 = drawn for the reflection probe, w strength of their shadows
+    float4 CloudDrift;        // xy metres drifted, z 1 / size of the clumps, w how low the haze at the horizon stays
+    float4 CloudColor;        // rgb linear, light under a thin cloud
+    float4 WetParams;         // x wetness, y puddles, z rain (rings on water), w puddles per metre
+    float4 WetLine;           // x height the sea has left wet, y soft edge (m), z wetness below it, w puddles below it
+    float4 RoomParams;        // x rooms without sky
+    float4 RoomMin[MAX_DARK_ROOMS]; // xyz, w how dark
+    float4 RoomMax[MAX_DARK_ROOMS];
     Light Lights[MAX_POINT_LIGHTS];
 };
 
