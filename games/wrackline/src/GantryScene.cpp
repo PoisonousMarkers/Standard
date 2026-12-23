@@ -75,6 +75,7 @@ void GantryScene::onEnter() {
     m_sim = std::make_unique<Sim>(world(), physics(), navigation(), m_tuning, m_art, field, 1u);
     m_player.build(world(), m_art);
     m_effects.build(world(), m_art);
+    m_effects.marks().build(world(), r);
     m_rocketView.build(world(), m_art);
     m_gantryView.build(world(), m_art);
 
@@ -222,13 +223,14 @@ void GantryScene::render(Renderer& renderer, float alpha) {
     m_player.pose(playerPose(*m_sim, alpha), dt);
     const vec3 muzzle = m_player.muzzle();
     m_effects.update(dt);
-    m_effects.on(*m_sim);
+    m_effects.follow(*m_sim, m_tide.water(), dt);
     for (const FxEvent& e : m_fx) m_effects.play(e, muzzle);
     m_fx.clear();
     m_rocketView.draw(m_sim->rockets(), alpha);
     m_gantryView.draw(*m_sim, dt);
     Scene::render(renderer, alpha);
     drawRobotModels(world(), renderer, alpha);
+    m_effects.marks().draw(renderer, alpha);
 }
 
 } // namespace wl

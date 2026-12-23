@@ -167,18 +167,18 @@ struct Push {
     float back, up, yaw, roll;
 };
 constexpr std::array<Push, kWeaponCount> kPush{{
-    {0.022f, 0.020f, 0.007f, 0.025f}, // Halyard
-    {0.060f, 0.095f, 0.016f, 0.060f}, // Scupper
-    {0.020f, 0.085f, 0.014f, 0.050f}, // Bodkin
-    {0.021f, 0.026f, 0.009f, 0.028f}, // Gaff: light, so it moves more
-    {0.012f, 0.032f, 0.012f, 0.030f}, // Sprat: little and often
-    {0.034f, 0.150f, 0.022f, 0.075f}, // Fid
-    {0.052f, 0.062f, 0.010f, 0.035f}, // Longshore
-    {0.045f, 0.058f, 0.014f, 0.050f}, // Windlass
-    {0.018f, 0.012f, 0.009f, 0.018f}, // Donkey: its weight holds it down
-    {0.038f, 0.036f, 0.009f, 0.030f}, // Keelson
-    {0.085f, 0.125f, 0.020f, 0.075f}, // Bollard
-    {0.014f, 0.055f, 0.010f, 0.035f}, // Kedge: the long tube is heavy in front
+    {0.032f, 0.027f, 0.008f, 0.031f}, // Halyard
+    {0.087f, 0.109f, 0.019f, 0.075f}, // Scupper
+    {0.029f, 0.115f, 0.017f, 0.062f}, // Bodkin
+    {0.030f, 0.035f, 0.011f, 0.035f}, // Gaff: light, so it moves more
+    {0.017f, 0.043f, 0.014f, 0.037f}, // Sprat: little and often
+    {0.049f, 0.172f, 0.026f, 0.094f}, // Fid
+    {0.075f, 0.084f, 0.012f, 0.044f}, // Longshore
+    {0.065f, 0.078f, 0.017f, 0.062f}, // Windlass
+    {0.026f, 0.016f, 0.011f, 0.022f}, // Donkey: its weight holds it down
+    {0.055f, 0.049f, 0.011f, 0.037f}, // Keelson
+    {0.123f, 0.144f, 0.024f, 0.094f}, // Bollard
+    {0.020f, 0.074f, 0.012f, 0.044f}, // Kedge: the long tube is heavy in front
 }};
 constexpr vec3 kBoltHandle{0.085f, 0.068f, 0.150f}; // of the first two long guns, in the model's space; the others have a joint there
 const GunFit& fitOf(size_t gun) { return kGunFits[static_cast<size_t>(gunLike(static_cast<int>(gun)))]; }
@@ -873,7 +873,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     const float cheek = p.aim * (1.0f - b.stowed) * (1.0f - handling);
     quat headTurn = ry(p.yaw) * rx(math::clamp(p.pitch, -0.9f, 0.9f) * 0.85f - 0.25f * b.push.at) * rz(-0.16f * cheek * p.side + 0.35f * roll);
     if (fluid) headTurn = ry(p.yaw + body.head.y) * rx(math::clamp(p.pitch, -0.9f, 0.9f) * 0.85f - body.head.x) * rz(-0.20f * cheek * p.side + body.head.z);
-    headTurn = headTurn * ry(-0.38f * p.side * lookDown) * rx(-0.30f * lookDown); // at what the hands do
+    headTurn = headTurn * ry(-0.38f * p.side * lookDown) * rx(-0.42f * lookDown); // at what the hands do
     headTurn = glm::slerp(headTurn, chest.turn * rx(0.9f), b.swim);
     headTurn = glm::slerp(headTurn, chest.turn, b.down);
     headTurn = glm::slerp(headTurn, fluid ? chest.turn * rx(-0.70f) * ry(0.35f * tuck) * rz(0.30f * tuck) : chest.turn * rx(-0.75f), tuck); // chin in, and away from the shoulder that takes the ground
@@ -1500,7 +1500,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
             const float upright = armTo.y * armTo.y;
             ask.elbow = vec3(out * (0.42f - 0.50f * shoulderedNow * trigger + 0.6f * upright), -1.0f + 0.8f * upright, 0.35f + 0.5f * upright - 0.25f * shoulderedNow * trigger);
             ask.elbow += vec3(0.0f, -0.10f * effort * std::cos(2.0f * cycle - 2.6f), 0.12f * swing * out) * run;
-            if (handling > 0.0f && !isPistol(held)) ask.elbow += vec3(0.8f * out, 0.35f, 0.0f) * (handling * trigger); // out of the magazine's way
+            if (handling > 0.0f && !isPistol(held)) ask.elbow += vec3(0.55f * out, 0.10f, 0.0f) * (handling * trigger); // out of the magazine's way
             if ((held == kHalyard || held == kKeelson) && trigger > 0.5f && offGun < 0.5f) { // it stands right behind the grip
                 const vec3 at = b.models[hand0].origin + vec3(0.0f, 0.0f, 0.265f);
                 ask.clear[0] = gun.point(at + vec3(0, -0.06f, 0)), ask.clear[1] = gun.point(at + vec3(0, -0.18f, 0)), ask.room = 0.105f;

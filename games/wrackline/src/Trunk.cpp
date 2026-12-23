@@ -205,8 +205,9 @@ const TrunkPose& Trunk::step(const TrunkInput& in, const MotionTuning& t, float 
     // --- A shot ---
     // Into the shoulder, through the chest, and the head last.
     if (in.sinceShot < m_lastShot - 1e-4f && in.sinceShot < 0.05f + dt) { // not when another gun with an older shot comes up
-        static constexpr float kStrength[] = {0.75f, 2.1f, 0.6f};
-        const float hit = kStrength[std::clamp(in.weapon, 0, 2)] * (1.0f + 0.25f * random(8)) * (1.0f - 0.25f * in.aim);
+        // In the order of WeaponId.
+        static constexpr float kStrength[] = {0.90f, 2.3f, 0.6f, 0.95f, 0.45f, 1.0f, 2.0f, 1.8f, 0.80f, 1.6f, 2.7f, 0.5f};
+        const float hit = kStrength[std::clamp(in.weapon, 0, 11)] * (1.0f + 0.25f * random(8)) * (1.0f - 0.25f * in.aim);
         m_shot.speed += hit;
     }
     m_lastShot = in.sinceShot;

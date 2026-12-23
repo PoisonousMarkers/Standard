@@ -1,4 +1,5 @@
 #include "Effects.h"
+#include "Gantry.h"
 #include "ThreatFx.h"
 #include <algorithm>
 
@@ -11,6 +12,7 @@ namespace {
 const vec3 kAmberGlow = color::hex(0xffa326), kColdGlow = color::hex(0xcfe2ff), kFlash = color::hex(0xffd9a0); // of tracers
 vec4 tint(unsigned rgb, float alpha = 1.0f) { return vec4(color::toLinear(color::hex(rgb)), alpha); }
 const vec4 kWhiteHot = tint(0xfff4e4), kWhite = tint(0xffffff), kCold = tint(0xcfe2ff), kAmber = tint(0xffa01c);
+const vec4 kSearing = tint(0xff9a78); // of a Gantry's beam: hot, on the red side
 const vec3 kMuzzleLight = color::hex(0xffe8cc), kWhiteLight = color::hex(0xfff3e2);
 // What is thrown up is as pale or dark as what it comes off; the scene lights it.
 const vec4 kConcrete = tint(0xb9b8b3), kDampConcrete = tint(0x6f6d68), kConcreteChip = tint(0xc2bfb6), kSilt = tint(0x5d5344), kMud = tint(0x4a4136), kShellChip = tint(0xe4e1d6);
@@ -48,6 +50,8 @@ ColorGradient fades(float alpha, float in, float last) { // white: the spray say
     return ColorGradient{{0.0f, vec4(1.0f, 1.0f, 1.0f, in > 0.0f ? 0.0f : alpha)}, {in, vec4(1.0f, 1.0f, 1.0f, alpha)}, {1.0f, vec4(1.0f, 1.0f, 1.0f, last)}};
 }
 
+// Full for the first frame, a third for the second.
+const ColorGradient kPops{{0.0f, vec4(1.0f)}, {0.35f, vec4(1.0f)}, {0.55f, vec4(1.0f, 1.0f, 1.0f, 0.28f)}, {1.0f, vec4(1.0f, 1.0f, 1.0f, 0.0f)}};
 ParticleEmitter makeKind(Kind kind) {
     ParticleEmitter e;
     e.autoPlay = e.looping = false; // emit() only
@@ -178,16 +182,16 @@ ParticleEmitter makeKind(Kind kind) {
         e.sizeOverLife = FloatCurve{{0.0f, 0.15f}, {0.3f, 0.65f}, {1.0f, 1.3f}};
         e.colorOverLife = fades(0.45f, 0.1f, 0.0f);
         break;
-    case kFlashes: // faces you, for two frames of sixty
+    case kFlashes: // faces you: one full picture of sixty, then an ember of it
         versions(e, "fx/fx_flashes.png", 4);
         e.blend = ParticleBlend::Additive;
         e.shape = EmitterShape::Point;
         e.speed = {0.0f, 0.0f};
         e.lifetime = {0.030f, 0.030f};
-        e.size = {0.85f, 1.15f};
+        e.size = {0.74f, 1.26f};
         e.lit = 0.0f;
-        e.intensity = 9.0f;
-        e.colorOverLife = fades(1.0f, 0.0f, 0.35f);
+        e.intensity = 5.5f;
+        e.colorOverLife = kPops;
         break;
     case kTongues: // the flash along the barrel. It hardly moves: its speed is what makes it long
         versions(e, "fx/fx_tongues.png", 2);
@@ -197,14 +201,14 @@ ParticleEmitter makeKind(Kind kind) {
         e.pivot = {0.0f, -0.94f};
         e.shape = EmitterShape::Point;
         e.angle = 0.0f;
-        e.speed = {0.75f, 1.05f};
+        e.speed = {0.60f, 1.15f};
         e.lifetime = {0.030f, 0.030f};
-        e.size = {0.9f, 1.1f};
+        e.size = {0.75f, 1.15f};
         e.rotation = {0.0f, 0.0f};
         e.mirror = true;
         e.lit = 0.0f;
-        e.intensity = 8.0f;
-        e.colorOverLife = fades(1.0f, 0.0f, 0.35f);
+        e.intensity = 5.0f;
+        e.colorOverLife = kPops;
         break;
     case kCases:
         e.texture = "fx/fx_case.png";
@@ -306,6 +310,8 @@ struct Effects::Impl {
     // Going on.
     vec3 muzzle{0.0f};
     float heat = 0.0f, sinceShot = 10.0f; // of the gun: 1 after a dozen shots
+    Marks* marks = nullptr;
+    float seared = 0.0f; // s the beam has been burning
     float walked = 0.0f, wet = 0.0f;      // m waded since the last ring; s it goes on dripping
 
     float random() { // 0..1
@@ -386,11 +392,12 @@ struct Effects::Impl {
     void shot(const vec3& at, const vec3& way, int gun) {
         const GunFlash& g = flashOf(gun);
         const float size = math::lerp(1.0f, kAimedFlash, aim);
-        flash(at + way * (0.10f * g.across), g.picture, g.across * size, kWhiteHot);
+        const Flash picture = g.picture == kStar && random() < 0.55f ? kRagged : g.picture; // never the same star twice running
+        flash(at + way * 0.02f, picture, 0.8f * g.across * size, kWhiteHot);
         ParticleSpray t = from(at - way * 0.01f, way, kWhiteHot, g.wide * size);
         t.speed = g.along; // see kTongues
         emit(kTongues, t);
-        light(at + way * 0.1f, g.light, kMuzzleLight, 0.045f);
+        light(at + way * 0.35f, 0.38f * g.light, kMuzzleLight, 0.05f); // ahead of the gun, so it doesn't whiten whoever holds it
 
         ParticleSpray puff = from(at + way * 0.05f, way, vec4(vec3(kPaleSmoke), 0.26f), g.smoke / 0.8f);
         puff.velocity = way * 1.6f;
@@ -445,11 +452,11 @@ struct Effects::Impl {
     // `size` 1: a shell, which hurts within 3 m. Pale and grey; it lights up for a moment and is not a ball of fire.
     void blast(const vec3& at, const vec3& n, float size, bool lasting, const vec4& of) {
         const vec3 middle = at + n * (0.6f * size);
-        flash(middle, kBurst, 4.2f * size, kWhiteHot, 2.2f);
+        flash(middle, kBurst, 3.6f * size, kWhiteHot, 1.6f);
         if (lasting) { // the heavy ones: fire that rolls up for a tenth of a second, and what the ground was made of
             for (int i = 0; i < 4; ++i) {
                 const vec3 off(random(-0.7f, 0.7f), random(0.1f, 1.3f), random(-0.7f, 0.7f));
-                flash(middle + off * size, i % 2 ? kBurst : kRagged, random(2.0f, 3.2f) * size, tint(0xffecd2), random(3.0f, 5.5f));
+                flash(middle + off * size, i % 2 ? kBurst : kRagged, random(1.5f, 2.6f) * size, tint(0xffecd2), random(1.8f, 3.4f));
             }
             ParticleSpray clods = from(at + n * 0.1f, n, vec4(0.32f * vec3(of), 1.0f), 2.2f + 2.0f * size);
             clods.speed = 1.2f + 1.5f * size;
@@ -462,7 +469,7 @@ struct Effects::Impl {
             plume.firstFrame = kGrown;
             spray(kJets, 6 + static_cast<int>(6.0f * size), plume);
         }
-        light(at + n * (0.4f + 0.5f * size), 10.0f + 30.0f * size, kWhiteLight, 0.08f + 0.08f * size);
+        light(at + n * (0.4f + 0.5f * size), 6.0f + 14.0f * size, kWhiteLight, 0.07f + 0.05f * size);
         sparks(at + n * (0.15f * size), n, 8 + static_cast<int>(30.0f * size), kWhiteHot, 1.2f + 0.5f * size, 1.1f + 0.9f * size);
 
         // Along the ground, or the wall, on every side.
@@ -472,7 +479,7 @@ struct Effects::Impl {
         for (int i = 0; i < ways; ++i) {
             const float w = turn + math::kTau * (static_cast<float>(i) + random(-0.3f, 0.3f)) / static_cast<float>(ways);
             const vec3 out = a * std::cos(w) + b * std::sin(w);
-            ParticleSpray d = from(at + n * (0.12f * size + 0.05f) + out * (0.4f * size), n, vec4(0.68f * vec3(of), 0.9f), 0.9f + 1.6f * size);
+            ParticleSpray d = from(at + n * (0.12f * size + 0.05f) + out * (0.4f * size), n, vec4((lasting ? 0.42f : 0.60f) * vec3(of), 0.9f), 0.9f + 1.6f * size);
             d.velocity = out * (random(3.0f, 7.0f) * (0.35f + 0.65f * size));
             d.life = 1.0f + 0.6f * size;
             d.firstFrame = kGrown;
@@ -615,6 +622,33 @@ struct Effects::Impl {
                 emit(kChips, c);
             }
         }
+    }
+
+    // Where the beam of a Gantry meets the ground: a restless glare, what boils off, and a burn that stays.
+    void searing(const Sim& sim, float dt) {
+        const Gantry* g = nullptr;
+        for (const auto& r : sim.robots())
+            if (r->gantry() && !r->dead() && r->gantry()->burns()) g = r->gantry();
+        if (!g) {
+            seared = 0.0f;
+            return;
+        }
+        const vec3 at = g->beamEnd() + vec3(0, 0.06f, 0);
+        const bool first = seared <= 0.0f;
+        if (first || (seared < 0.35f && seared + dt >= 0.35f)) marks->scorch(at, math::kUp, first ? 3.4f : 5.6f);
+        seared += dt;
+        if (due(26.0f, dt) > 0) flash(at + vec3(random(-0.35f, 0.35f), random(0.1f, 0.5f), random(-0.35f, 0.35f)), random() < 0.5f ? kRagged : kBurst, random(1.1f, 2.6f), kSearing, random(1.0f, 2.2f));
+        ParticleSpray s = from(at, math::kUp, kSearing, 1.5f);
+        s.speed = 1.3f;
+        s.ground = at.y;
+        s.count = due(90.0f, dt);
+        if (s.count > 0) emit(kSparks, s);
+        ParticleSpray d = from(at, math::kUp, floorDust(at, 0.8f), 1.5f);
+        d.radius = 14.0f;
+        d.firstFrame = kGrown;
+        d.velocity = vec3(0, 0.8f, 0);
+        d.count = due(14.0f, dt);
+        if (d.count > 0) emit(kDust, d);
     }
 
     void machines(const Sim& sim, float dt) {
@@ -931,6 +965,8 @@ void Effects::follow(const Sim& sim, float water, float dt) {
     b.gun(dt);
     b.body(sim, dt);
     b.machines(sim, dt);
+    b.marks = &m_marks;
+    b.searing(sim, dt);
 }
 
 void Effects::setDetail(float share) {
@@ -983,7 +1019,7 @@ void Effects::clear() {
         f.left = 0.0f;
         b.world->get<PointLightComponent>(f.entity).enabled = false;
     }
-    b.heat = b.wet = b.walked = 0.0f;
+    b.heat = b.wet = b.walked = b.seared = 0.0f;
     b.physics = nullptr;
     b.sim = nullptr;
     for (const Entity e : b.tracers) b.show(e, false);
