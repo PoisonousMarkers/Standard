@@ -30,11 +30,14 @@ private:
         float angle = 0.0f, place = 0.0f;  // where it is, and where on the ring its mark lies: clear of your figure
         float shown = 0.0f, notice = 0.0f; // opacity; the fill
         float state = 10.0f;               // seconds since its mood or its warning changed
-        float quiet = 0.0f;                // 1: you see it yourself
+        float seen = 0.0f, quiet = 0.0f;   // 1: you see it yourself, so its mark goes to it; and only its lights stay
+        vec2 at{0.0f};                     // units: where it is seen
+        float lift = 0.0f;                 // over the mark of one that is seen next to it
         int more = 1;                      // how many this mark stands for
         bool there = true;
     };
     void watch(float dt);
+    static vec2 over(const Watched& o, vec2 size); // where the mark of one that you see stands
     void aim(HudInk& ink, vec2 middle) const;
     void beside(HudInk& ink, vec2 middle, float out) const; // the magazine, the range
     void busy(HudInk& ink, vec2 middle, float out) const;   // reloading or changing guns

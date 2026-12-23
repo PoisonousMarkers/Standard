@@ -4,6 +4,7 @@
 #include "HudGear.h"
 #include "HudPrompt.h"
 #include <algorithm>
+#include <cmath>
 
 namespace wl {
 
@@ -124,6 +125,14 @@ struct Hud::Impl::Canvas : UiNode {
     }
 };
 
+HudKeys HudKeys::of(bool pad, int gadget) {
+    HudKeys k;
+    if (!pad) return k;
+    k = {.pad = true, .reload = "X", .bandage = "Down", .stim = "Hold Down", .use = "Hold X", .gadgets = {}};
+    if (gadget >= 0 && gadget < kGadgetCount) k.gadgets[static_cast<size_t>(gadget)] = "Right";
+    return k;
+}
+
 void applyUiLook(UiContext& ui, const std::filesystem::path& fonts) {
     ui.setReferenceResolution({1920.0f, 1080.0f}, 0.5f);
     UiTheme theme = ui.theme();
@@ -172,6 +181,7 @@ void Hud::update(const HudState& s, float dt) {
     m->downTime = s.alive ? 0.0f : m->downTime + dt;
     m->body.update(s, dt);
     m->gear.update(s, dt);
+    if (!again) m->aim.turned(std::remainder(s.heading - m->s.heading, kTurn));
     m->aim.update(s, dt);
     m->prompt.update(s.prompt, dt);
     m->s = s;

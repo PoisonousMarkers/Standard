@@ -128,7 +128,7 @@ bool Renderer::renderUi(const UiDrawList& list, UiRenderTarget& target, ivec2 si
         SDL_PushGPUFragmentUniformData(cmd, 0, &out, sizeof(out));
         SDL_GPUBufferBinding vb{target.m_vertices, 0};
         SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
-        drawUiCommands(pass, list, size, m_white->handle(), m_linearClamp);
+        drawUiCommands(pass, list, size, m_white->handle(), m_trilinearClamp); // pictures are often drawn smaller than they are
     }
     SDL_EndGPURenderPass(pass);
     const bool ok = SDL_SubmitGPUCommandBuffer(cmd);

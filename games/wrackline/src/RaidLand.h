@@ -5,6 +5,8 @@
 
 namespace wl {
 
+class HudHazard;
+
 class RaidLand {
 public:
     virtual ~RaidLand() = default;
@@ -21,6 +23,7 @@ public:
     virtual std::vector<Low> sites() const = 0;            // and how high each stands, for when the sea is back
     struct Sea { vec2 middle{0.0f}, size{0.0f}; };         // x, z
     virtual Sea sea() const = 0;
+    virtual std::shared_ptr<HudHazard> hazard() const { return nullptr; } // a new one, for the display of one raid; none: the map has nothing of its own
     virtual bool ownObstacles() const { return false; }    // what loot stands on is in the navmesh already
 };
 using LandRef = std::shared_ptr<const RaidLand>;

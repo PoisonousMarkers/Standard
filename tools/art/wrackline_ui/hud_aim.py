@@ -9,7 +9,8 @@ the models in assets/models/stage-03 and leave out all that is lost at 40 pixels
 import math
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
-from hud import make
+from fittings import Part, cut_box, inside, ramp
+from hud import make, panel
 
 S = 8
 
@@ -63,14 +64,17 @@ def bulwark():  # long and low on six wheels
     c.box(42, 6, 45, 20).box(38, 9, 49, 15)
     for x in (24, 62, 100): c.wheel(x, 77, 14.5)
     return c.done()
-def lark():     # two wide ducts, two fins, a camera under them
+def lark():     # two wide ducts with walls, seen from a little under them, two fins and a camera
     c = Cut()
+    c.poly((55, 32), (40, 14), (49, 11), (63, 28)).poly((73, 32), (88, 14), (79, 11), (65, 28))
     for x in (31, 97):
-        c.oval(x, 40, 30, 12.5).oval(x, 37.5, 22.5, 6.6, 0).box(x - 23, 36, x + 23, 38.4).oval(x, 37.2, 5, 3.4)
-    c.poly((56, 30), (72, 30), (78, 44), (72, 54), (56, 54), (50, 44))
-    c.poly((52, 34), (38, 13), (45, 11), (60, 30)).poly((76, 34), (90, 13), (83, 11), (68, 30))
-    c.disc(64, 61, 11.5, 0).disc(64, 61, 9).disc(64, 61, 3.4, 0)
-    c.bar(51, 50, 42, 76, 4).bar(77, 50, 86, 76, 4).box(35, 74, 48, 78, 2).box(80, 74, 93, 78, 2)
+        c.oval(x, 43, 30.5, 12).box(x - 30.5, 34, x + 30.5, 43).oval(x, 34, 30.5, 10.5)
+        c.oval(x, 34, 24, 6.4, 0).box(x - 24, 32.8, x + 24, 35.2).oval(x, 34, 5.5, 3.6)
+        c.oval(x, 45.5, 33, 11.5, 0).oval(x, 43, 30.5, 11.6).box(x - 30.5, 34, x + 30.5, 43).oval(x, 34, 30.5, 10.5).oval(x, 34, 24, 6.4, 0).box(x - 24, 32.8, x + 24, 35.2).oval(x, 34, 5.5, 3.6)
+    c.poly((52, 27), (76, 27), (81, 43), (74, 56), (54, 56), (47, 43), on=0)
+    c.poly((55, 28), (73, 28), (78, 43), (72, 54), (56, 54), (50, 43))
+    c.disc(64, 63, 12, 0).disc(64, 63, 9.5).disc(64, 63, 3.6, 0)
+    c.bar(51, 50, 42, 78, 4.4).bar(77, 50, 86, 78, 4.4).box(34, 76, 48, 80.5, 2).box(80, 76, 94, 80.5, 2)
     return c.done()
 def picker():   # small, all launcher
     c = Cut()
@@ -113,7 +117,8 @@ def hurt(half, what):
     inner = 250 - 10 - .35 * half * np.clip(1 - (a / half) ** 2, 0, 1)
     band = (r < 250) & (r > inner) & (a < half)
     tip = (np.abs(x) < 15 * (y - 210) / 17) & (y < 227)  # apart from it: which way it came
-    shape = band | tip
+    cut = np.abs(np.abs(x) - .42 * 250 * math.sin(math.radians(half)) - .5 * (y - 236)) < (1.5 if half > 12 else 0)  # its armour is in three pieces
+    shape = (band & ~cut) | tip
     if what == "fill": m = shape.astype(np.float32)
     else:
         im = Image.fromarray(np.pad(shape, 40 * s).astype(np.uint8) * 255)
@@ -128,6 +133,35 @@ def hurt(half, what):
         else: m = np.clip(np.asarray(im.filter(ImageFilter.GaussianBlur(3.4 * s)), np.float32)[40 * s:-40 * s, 40 * s:-40 * s] / 255 * 2.1, 0, 1)
     m = m.reshape(h, s, w, s).mean(axis=(1, 3))
     return Image.fromarray(np.dstack([np.full((h, w, 3), 255, np.uint8), (m * 255).round().astype(np.uint8)]), "RGBA")
+
+
+# --- What a machine that knows of you is named with: a small armour plate, cut at two corners, border 40 ---
+def tag_shape(p, i=0.0): return panel(p, i, i, 128 - i, 128 - i, (26 - i * .586, 8 - i * .586, 26 - i * .586, 8 - i * .586))
+def tag():
+    p = Part(128, 128)
+    p.paint(inside(tag_shape(p)), (8, 10, 11), .97)
+    p.paint(inside(tag_shape(p, 2.6)), (52, 58, 62), .97)
+    p.z += 2.2 * ramp(tag_shape(p, 2.6), 3.0)
+    p.paint(inside(tag_shape(p, 7.4)), (6, 8, 9), .97)
+    p.paint(inside(tag_shape(p, 9.0)), (21, 25, 28), .95)
+    return p.lit(.8, .04)
+def dial():     # under what your hands are busy with: eight sides, 96 units wide in the game
+    p = Part(192, 192)
+    side = lambda i: cut_box(p.x, p.y, i, i, 192 - i, 192 - i, (192 - 2 * i) * .2929)
+    p.paint(inside(side(1)), (8, 10, 11), .96)
+    p.paint(inside(side(3.6)), (52, 58, 62), .96)
+    p.z += 2.2 * ramp(side(3.6), 3.0)
+    p.paint(inside(side(8)), (6, 8, 9), .96)
+    p.paint(inside(side(9.6)), (17, 21, 23), .94)
+    p.paint(inside(abs(side(30)) - .7), (52, 58, 62), .94)
+    return p.lit(.8, .04)
+def white(m): return Image.fromarray(np.dstack([np.full((*m.shape, 3), 255, np.uint8), (np.clip(m, 0, 1) * 255).round().astype(np.uint8)]), "RGBA")
+def masked(draw):  # a mask made on a Part, for a tint
+    p = Part(128, 128)
+    p.paint(draw(p), (255, 255, 255), 1.0)
+    return white(np.asarray(p.lit(0.0, 0.0))[..., 3].astype(np.float32) / 255)
+def tag_line(): return masked(lambda p: inside(tag_shape(p, 2.4)) * (1 - inside(tag_shape(p, 6.4))))
+def tag_full(): return masked(lambda p: inside(tag_shape(p, 2.4)))
 
 
 def dart():     # a mark for a weak point: it points at the middle
@@ -153,7 +187,7 @@ def edge():     # over the whole picture: clear in the middle, full in the corne
 PARTS = {f"signs/robot_{f.__name__}": f for f in (drover, bulwark, lark, picker, locker, gantry)}
 for name, half in dict(small=9, medium=15, large=23).items():
     for what in ("fill", "rim", "dark"): PARTS[f"hud/aim_hurt_{name}_{what}"] = lambda h=half, k=what: hurt(h, k)
-PARTS |= {"hud/aim_dart": dart, "hud/aim_edge": edge}
+PARTS |= {"hud/aim_dart": dart, "hud/aim_edge": edge, "hud/aim_tag": tag, "hud/aim_dial": dial, "hud/aim_tag_line": tag_line, "hud/aim_tag_full": tag_full}
 
 if __name__ == "__main__":
     make(PARTS, __doc__)

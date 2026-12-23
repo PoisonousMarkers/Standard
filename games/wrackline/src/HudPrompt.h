@@ -17,6 +17,7 @@ private:
     vec2 m_at{0.0f};                       // pixels: follows the thing calmly
 
     mutable bool m_left = false, m_placed = false; // which side of it the card is on: it stays there as long as it can
+    mutable float m_x = 0.0f, m_sided = 10.0f;     // where it stood last, units; seconds since it jumped to another place
 };
 
 } // namespace wl

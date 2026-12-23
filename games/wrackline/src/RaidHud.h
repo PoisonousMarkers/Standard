@@ -1,5 +1,5 @@
 #pragma once
-// What a raid adds to the screen: the time left, the water, the ways out and where your lost pack
+// What a raid adds to the screen: the time left, the map's own hazard, the ways out and where your lost pack
 // lies. Also the pages before, during and after one.
 #include "GraphicsPage.h"
 #include <optional>
@@ -9,10 +9,12 @@
 
 namespace wl {
 
+class HudHazard;
+struct HudState;
+
 struct RaidHudState {
-    // The tide's whole curve and where you are on it
-    double seconds = 0.0, length = 0.0;  // of this raid
-    std::vector<float> tide;             // the water's height at even steps from its start to its end, 0 lowest to 1 highest
+    double seconds = 0.0, length = 0.0;  // of this raid: how much is over, and all of it
+    std::shared_ptr<const HudHazard> hazard; // the map's own, with its words and its instrument; none: only the time runs
     float heading = 0.0f;                // where you look, radians clockwise from north
     struct Danger {                      // machines, for the compass
         float angle = 0.0f;              // radians clockwise from straight ahead, as everywhere here
@@ -31,15 +33,7 @@ struct RaidHudState {
         bool done = false;               // it shows so for a moment
     };
     std::optional<Task> task;
-    // The clock
-    std::string left, phase; // "21:00 left", "Slack water"
-    std::string clock;       // "4:00 of 25:00"
-    bool hurry = false;      // the last water
-    float leftShare = 1.0f;  // of the time there was
-    // Where you stand
-    std::string place, water, floods;
-    bool floodsSoon = false;
-    float waterAt = 0.0f, groundAt = 0.0f; // m, over the chart's zero
+    std::string place; // where you stand
     struct Exit {
         std::string name, status;
         ExitKind kind = ExitKind::Gate;
@@ -51,16 +45,23 @@ struct RaidHudState {
         Spot spot;
     };
     std::vector<Exit> exits;
-    bool all = false;     // while its key is held: every way out, the water's numbers and the clock
+    bool all = false;     // while its key is held: every way out, and the hazard's numbers
     std::string allKey = "V";
     // The lost pack
     bool lostPack = false;
     float packDistance = 0.0f, packAngle = 0.0f; // radians clockwise from straight ahead
     Spot packSpot;
     bool packOpen = false; // its page covers the ways out
+    // What the marks in the world stay out of
+    float aim = 0.0f; // 0 to 1: you look along the gun
+    struct Busy { vec2 from{0.0f}, to{0.0f}; }; // pixels
+    std::vector<Busy> busy;
     std::string error;   // shown as long as it is there
     std::string ending;  // "You went down"; everything else is hidden then
 };
+
+// Where the rest of the display has something in the middle of the picture: the use key's card, those who watch you.
+std::vector<RaidHudState::Busy> busyWith(const HudState& s);
 
 // Those worth showing when only two are, by their places in the list: first what is on its way or here, then what is
 // open, the nearest first. With nothing open: what opens next. `before` is what the last call said; one of those

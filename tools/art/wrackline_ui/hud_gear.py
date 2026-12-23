@@ -10,7 +10,8 @@ import sys
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFilter
-from hud import make
+from fittings import CERAMIC, Part
+from hud import fastener, make, panel, slab, slot, vents
 
 GUNS = Path(__file__).resolve().parents[3] / "games/wrackline/tools/guns"
 WIDE, HIGH = 480, 184  # the box a gun has to fit in; its picture is cut to the gun
@@ -66,7 +67,7 @@ def guns(names, out):
         path = out / f"gear_gun_{name}.png"
         s.render.filepath = str(path)
         bpy.ops.render.render(write_still=True)
-        save(finish(Image.open(path)), path)
+        finish(Image.open(path)).save(path)
         print(name, flush=True)
 
 
@@ -82,14 +83,6 @@ def finish(im):  # the dark parts lifted off a dark plate, hardly any colour, cu
     im = Image.fromarray((np.dstack([np.clip(rgb, 0, 1), a[..., 3]]) * 255).round().astype(np.uint8), "RGBA")
     im = im.convert("RGBa").resize((WIDE, HIGH), Image.LANCZOS).convert("RGBA")
     return im.crop(im.getchannel("A").point(lambda v: 255 * (v > 6)).getbbox())
-
-
-def save(im, path):  # in three sizes: the display draws a gun from 48 to 360 pixels wide, and without mips
-    im.save(path)
-    for tail, k in ("_m", 2), ("_s", 4):
-        small = im.convert("RGBa").resize((round(im.width / k), round(im.height / k)), Image.LANCZOS).convert("RGBA")
-        rgb = small.convert("RGB").filter(ImageFilter.UnsharpMask(.6, 45 if k == 4 else 25, 0))
-        Image.merge("RGBA", (*rgb.split(), small.getchannel("A"))).save(path.with_name(path.stem + tail + ".png"))
 
 
 # --- Rounds: white, for a tint. Drawn eight times as large; two pixels for each unit of the display ---
@@ -133,18 +126,20 @@ def rounds(kind, spent):
     return Image.fromarray(np.dstack([g, g, g, (a * 255).round().astype(np.uint8)]), "RGBA")
 
 
-# --- The load line: a ring with a bar through it, as on the side of a ship ---
-def plimsoll():
-    s, n = 8, 48
-    y, x = np.mgrid[0:n * s, 0:n * s].astype(np.float32)
-    x, y = (x + .5) / s - n / 2, (y + .5) / s - n / 2
-    d = np.minimum(np.abs(np.hypot(x, y) - 14.5) - 2.0, np.maximum(np.abs(x) - 23, np.abs(y) - 2.0))
-    a = np.clip(.5 - d * s / 2, 0, 1).reshape(n, s, n, s).mean(axis=(1, 3))
-    return Image.fromarray(np.dstack([np.full((n, n, 3), 255, np.uint8), (a * 255).round().astype(np.uint8)]), "RGBA")
+# --- The gun card's head: two plates of the guns' shell with a gap between, 352 by 32 units ---
+def head():
+    p = Part(704, 64)
+    slab(p, panel(p, 0, 0, 527, 64, (15, 4, 4, 4)), CERAMIC, facet=3.2, high=2.0)
+    slab(p, panel(p, 530, 0, 704, 64, (4, 15, 4, 4)), CERAMIC, facet=3.2, high=2.0)
+    slot(p, 24, 10, 70, 54, 5)       # the key
+    slot(p, 550, 15, 652, 49, 5)     # the level
+    fastener(p, 678, 32, 7.5)
+    vents(p, 478, 17, 512, 47, 4, 4.4, 7)
+    return p.lit(.62, .03)
 
 
 PARTS = {f"gear_{k}{'_spent' if off else ''}": (lambda k=k, off=off: rounds(k, off)) for k in ("long", "shell", "short") for off in (False, True)}
-PARTS["gear_plimsoll"] = plimsoll
+PARTS["gear_head"] = head
 
 if __name__ == "__main__":
     if "--guns" in sys.argv:

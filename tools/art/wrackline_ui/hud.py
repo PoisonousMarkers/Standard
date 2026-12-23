@@ -9,9 +9,10 @@ import argparse
 from pathlib import Path
 import numpy as np
 from PIL import Image
-from fittings import Part, cut_box, disc, inside, ramp, round_box, CERAMIC, GRAPHITE, BLACK
+from fittings import Part, S, cut_box, disc, hexagon, inside, ramp, round_box, CERAMIC, GRAPHITE, BLACK
 
-INKS = (15, 19, 21)
+INKS = (15, 19, 21)      # the face under figures
+DEEP = (9, 11, 12)       # what lies in a gap
 
 
 def grain(w, h, seed, most):  # cast metal, not noise: soft spots of two sizes
@@ -23,34 +24,69 @@ def grain(w, h, seed, most):  # cast metal, not noise: soft spots of two sizes
     return out * most
 
 
-def plate():                                       # border 30
+# --- Armour, as on the guns: flat plates with straight chamfers, a dark gap from one to the next, black screws in wells ---
+# All of these draw on a Part `p`; `d` is a distance to an edge (fittings.py: cut_box, round_box, ...), negative inside.
+def panel(p, x0, y0, x1, y1, corners):             # a box with its own chamfer at each corner: upper left, upper right, lower right, lower left
+    d = cut_box(p.x, p.y, x0, y0, x1, y1, 0)
+    for c, x, y in zip(corners, (p.x - x0, x1 - p.x, x1 - p.x, p.x - x0), (p.y - y0, p.y - y0, y1 - p.y, y1 - p.y)):
+        d = np.maximum(d, (c - x - y) * .7071)
+    return d
+def slab(p, d, colour, alpha=1.0, facet=3.2, high=2.4):  # a flat plate; its edge is one straight facet, and a thin dark line holds it apart
+    p.paint(inside(d), DEEP, alpha)
+    e = d + 1.1
+    p.paint(inside(e), colour, alpha)
+    p.z += high * ramp(e, facet)
+def gap(p, d, wide=1.5):                           # between two plates: black, and the edges to both sides catch the light
+    e = abs(d) - wide / 2
+    p.z -= 1.5 * np.clip(1 - np.maximum(e, 0) / 1.3, 0, 1)
+    p.paint(inside(e) * (p.a > .5), DEEP, 1.0)
+def recess(p, d, colour=(33, 38, 41), deep=2.4):   # a pocket with a flat floor; its upper wall throws a shadow on it
+    p.z -= deep * ramp(d - 1.2, 2.2)               # the wall begins just outside, so its lower edge shines
+    p.paint(inside(d), colour)
+    up = np.roll(d, round(3.4 * S), axis=0)
+    p.shade *= 1 - .5 * (d < 0) * np.clip((up + 1.5) / 3, 0, 1)
+def slot(p, x0, y0, x1, y1, c=2.5, colour=(17, 20, 22)): recess(p, cut_box(p.x, p.y, x0, y0, x1, y1, c), colour)
+def vents(p, x0, y0, x1, y1, n, wide=4.0, lean=0.0):  # a row of n upright slots; lean: how far the top is to the right of the foot
+    pitch = (x1 - x0 - wide - abs(lean)) / max(n - 1, 1)
+    x = p.x - lean * ((y1 - p.y) / (y1 - y0)) - min(lean, 0) * -1
+    d = np.minimum.reduce([round_box(x, p.y, x0 + i * pitch, y0, x0 + i * pitch + wide, y1, wide * .3) for i in range(n)])
+    recess(p, d, (17, 20, 22), 1.8)
+def fastener(p, cx, cy, r=5.0):                    # a black screw with a hexagon in it, sunk in its well
+    well = disc(p.x, p.y, cx, cy, r)
+    p.z -= 1.6 * ramp(well, 1.0)
+    p.paint(inside(well), (11, 13, 14))
+    head = disc(p.x, p.y, cx, cy + .25, r * .76)
+    p.paint(inside(head), (50, 55, 58))
+    p.z += 1.8 * ramp(head, r * .34)
+    hole = hexagon(p.x, p.y, cx, cy + .25, r * .34, .2)
+    p.paint(inside(hole), (9, 11, 12))
+    p.z -= 1.2 * ramp(hole, .8)
+
+
+def plate():                                       # border 30: a graphite frame, a gap, the dark face
     p = Part(128, 128)
-    d = cut_box(p.x, p.y, 0, 0, 128, 128, 15)
-    p.paint(inside(d), (52, 59, 62), .97)
-    p.raise_(d, 1.6, 2.0)
-    g = cut_box(p.x, p.y, 3.0, 3.0, 125, 125, 13.6)
-    p.z -= 1.5 * ramp(g, 1.6)
-    p.paint(inside(g), INKS, .945)
-    p.shade *= 1 - .30 * np.clip(1 + g / 9, 0, 1) * (g < 0)
-    line = abs(cut_box(p.x, p.y, 8, 8, 120, 120, 11.5)) - .55
-    p.paint(inside(line) * .20, (195, 198, 193), .95)
-    return p.lit(.7, .05)
-def ceramic():                                     # border 30
+    box = lambda i: cut_box(p.x, p.y, i, i, 128 - i, 128 - i, 15 - i * .586)
+    p.paint(inside(box(0)), (13, 16, 18), .97)
+    p.paint(inside(box(1.2)), (66, 73, 77), .97)
+    p.z += 2.2 * ramp(box(1.2), 2.4)
+    p.paint(inside(box(4.4)), (6, 8, 9), .97)
+    p.paint(inside(box(6.2)), INKS, .945)
+    return p.lit(.8, .04)
+def ceramic():                                     # border 30: a shell plate of the guns
     p = Part(128, 128)
-    d = cut_box(p.x, p.y, 0, 0, 128, 128, 15)
-    p.paint(inside(d), CERAMIC)
-    p.raise_(d, 2.0, 2.8)
-    p.shade *= 1 - .10 * np.clip(1 + d / 16, 0, 1) * (d < 0)
-    return p.lit(.55, .04)
+    slab(p, cut_box(p.x, p.y, 0, 0, 128, 128, 15), CERAMIC, facet=3.4, high=2.1)
+    return p.lit(.62, .03)
 def key():                                         # border 24: a cap with a skirt, seen from above
     p = Part(96, 96)
-    d = round_box(p.x, p.y, 0, 0, 96, 96, 15)
-    p.paint(inside(d), (142, 139, 131))
-    p.raise_(d, 2.0, 3.0)
-    t = round_box(p.x, p.y, 6, 3.5, 90, 84, 12)
-    p.paint(inside(t), (228, 224, 215))
-    p.raise_(t, 1.6, 3.0)
-    return p.lit(.6, .05)
+    d = cut_box(p.x, p.y, 0, 0, 96, 96, 13)
+    p.paint(inside(d), (20, 23, 25))
+    d = cut_box(p.x, p.y, 1.2, 1.2, 94.8, 94.8, 12.3)
+    p.paint(inside(d), (140, 137, 130))
+    p.raise_(d, 2.4, 2.6)
+    t = cut_box(p.x, p.y, 7, 4, 89, 83, 9)
+    p.paint(inside(t), (230, 226, 217))
+    p.raise_(t, 1.8, 2.4)
+    return p.lit(.65, .04)
 def bed():                                         # stretched: full in the middle half, gone at the ends
     x = (np.arange(256) + .5) / 256
     a = np.clip(np.minimum(x, 1 - x) / .22, 0, 1)

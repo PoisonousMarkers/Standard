@@ -1,4 +1,5 @@
 #include "FlatsLand.h"
+#include "HudTide.h"
 #include "TideGround.h"
 #include "terrain/Terrain.h"
 #include <algorithm>
@@ -179,6 +180,8 @@ bool FlatsLand::free(const vec3& p) const {
     }
     return true;
 }
+
+std::shared_ptr<HudHazard> FlatsLand::hazard() const { return std::make_shared<HudTide>(); }
 
 RaidMap FlatsLand::map() const {
     RaidMap m;

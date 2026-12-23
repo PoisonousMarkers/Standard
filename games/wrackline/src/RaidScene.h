@@ -128,7 +128,7 @@ private:
     RaidPages m_pages;
     std::optional<RaidHudState::Task> m_task;
     std::optional<vec3> m_taskAt;
-    std::vector<float> m_tide;                       // of this raid, for the display
+    std::shared_ptr<HudHazard> m_hazard;             // the map's own, on the display of this raid
     std::vector<RaidHudState::Danger> m_dangers;     // by fillHud()
 
     Page m_page = Page::Start;

@@ -1,5 +1,6 @@
 // The whole display, drawn into a list without a device: every part of it, empty, full and beyond what can happen. The
 // pictures are not there, and nothing may depend on them.
+#include "HudTide.h"
 #include "Hud.h"
 #include "RaidHud.h"
 #include "Robots.h"
@@ -47,11 +48,20 @@ struct Screen {
     }
 };
 
+std::shared_ptr<const HudHazard> tide(const HudTide::State& s) {
+    const auto t = std::make_shared<HudTide>();
+    t->set(s, 0.0f);
+    return t;
+}
+
 RaidHudState calm() {
     RaidHudState r;
     r.seconds = 400.0, r.length = 1500.0;
-    for (int i = 0; i <= 60; ++i) r.tide.push_back(0.5f + 0.5f * std::cos(0.1f * static_cast<float>(i)));
-    r.left = "18:20 left", r.phase = "Slack water", r.clock = "6:40 of 25:00", r.place = "Causeway", r.water = "Water -9.0 m", r.floods = "Floods here in 15:39";
+    HudTide::State h;
+    for (int i = 0; i <= 60; ++i) h.curve.push_back(0.5f + 0.5f * std::cos(0.1f * static_cast<float>(i)));
+    h.phase = "Slack water", h.water = -9.0f, h.ground = 5.0f, h.floods = 939.0;
+    r.hazard = tide(h);
+    r.place = "Causeway";
     for (int i = 0; i < 4; ++i) {
         RaidHudState::Exit e{"Way out " + std::to_string(i), "Closes in 13:18", static_cast<ExitKind>(i), 40.0f + 30.0f * static_cast<float>(i)};
         e.open = i < 2, e.opens = i < 2 ? kNever : 300.0, e.closes = 800.0;
@@ -118,6 +128,32 @@ TEST_CASE("display: every state of the body, the guns and the hands") {
     }) > 0);
 }
 
+TEST_CASE("display: the names of the keys follow what is in your hand") {
+    const HudKeys keys = HudKeys::of(false), pad = HudKeys::of(true, 1);
+    CHECK((!keys.pad && keys.reload == "R" && keys.bandage == "H" && keys.stim == "J" && keys.use == "E"));
+    for (const std::string& k : keys.gadgets) CHECK(!k.empty());
+    CHECK((pad.pad && pad.reload == "X" && pad.bandage == "Down" && pad.stim == "Hold Down" && pad.use == "Hold X"));
+    CHECK((pad.gadgets[0].empty() && pad.gadgets[1] == "Right" && pad.gadgets[2].empty())); // only the chosen one is under it
+    for (const int wrong : {-1, kGadgetCount, 99})
+        for (const std::string& k : HudKeys::of(true, wrong).gadgets) CHECK(k.empty());
+}
+
+TEST_CASE("display: turning, with machines about and hurt from all sides, over many turns") {
+    Screen screen;
+    HudState s;
+    s.area = wl::Area::Raid;
+    s.keys = HudKeys::of(true, 0);
+    s.ammo = 0, s.magazine = 28, s.reserve = 40;
+    for (int i = 0; i < 40; ++i) {
+        s.heading += i % 7 == 0 ? 50.0f : 0.4f; // the scene never wraps it
+        s.watchers.clear();
+        for (int w = 0; w < 5; ++w) s.watchers.push_back({std::remainder(1.2f * static_cast<float>(w) - s.heading, math::kTau), 1.0f, Mood::Hostile, w == i % 5, RobotKind::Drover, 1200.0f * static_cast<float>(w % 2) + 20.0f, w == i % 3});
+        if (i % 2) s.watchers[static_cast<size_t>(i % 3)].at = vec2(960.0f + 3.0f * static_cast<float>(i), 500.0f), s.watchers.back().inView = true, s.watchers.back().at = vec2(-9000.0f, 1.0e6f);
+        screen.hud.hurt(0.7f * static_cast<float>(i), 5.0f + static_cast<float>(i), static_cast<VestTook>(i % 3));
+        CHECK(screen.draw(s, nullptr, 3) > 0);
+    }
+}
+
 TEST_CASE("display: the use key's card, in reach, out of reach, held, and gone again") {
     Screen screen;
     HudState s;
@@ -165,10 +201,13 @@ TEST_CASE("display: a raid's top, calm, late and beyond what can happen") {
         return screen.draw(body, &r, frames);
     };
     CHECK(draw([](RaidHudState&) {}) > 0);
-    CHECK(draw([](RaidHudState& r) { r.seconds = 1500.0, r.leftShare = 0.0f, r.hurry = r.floodsSoon = true, r.left = "0:00 left"; }) > 0);
+    CHECK(draw([](RaidHudState& r) { r.seconds = 1500.0, r.hazard = tide({{1.0f, 0.0f, 1.0f}, "Last water", true, 5.0f, 4.0f, 0.0, 1}); }) > 0);
     CHECK(draw([](RaidHudState& r) { r.seconds = 9000.0; }) > 0);
-    CHECK(draw([](RaidHudState& r) { r.tide.clear(); }) > 0);
-    CHECK(draw([](RaidHudState& r) { r.tide = {0.0f}; }) > 0);
+    CHECK(draw([](RaidHudState& r) { r.hazard = tide({}); }) > 0);
+    CHECK(draw([](RaidHudState& r) { r.hazard = tide({{0.0f}, "Slack water"}); }) > 0);
+    // A map without a hazard of its own, up to the end and past it.
+    for (const double seconds : {0.0, 400.0, 1400.0, 1499.0, 9000.0}) CHECK(draw([&](RaidHudState& r) { r.hazard.reset(), r.seconds = seconds; }) > 0);
+    CHECK(draw([](RaidHudState& r) { r.hazard.reset(), r.all = true; }) > 0);
     for (int i = 0; i < 16; ++i) CHECK(draw([&](RaidHudState& r) { r.heading = math::kTau * static_cast<float>(i) / 16.0f; }, 2) > 0);
     CHECK(draw([](RaidHudState& r) { r.exits.clear(); }) > 0);
     CHECK(draw([](RaidHudState& r) {

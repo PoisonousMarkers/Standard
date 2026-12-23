@@ -12,7 +12,7 @@ vec2 onRing(float angle, float high) {
 }
 
 float besideFigure(float angle, vec2 boxFrom, vec2 boxTo, float high) {
-    const vec2 room(58.0f, 34.0f); // half of a mark, with its point
+    const vec2 room(76.0f, 40.0f); // half of a mark, with its arrow
     const auto clear = [&](float a) {
         const vec2 p = onRing(a, high);
         return p.x + room.x < boxFrom.x || p.x - room.x > boxTo.x || p.y + room.y < boxFrom.y || p.y - room.y > boxTo.y;
@@ -63,7 +63,7 @@ struct MarkLook {
 };
 MarkLook lookOf(Mark m) {
     switch (m) {
-    case Mark::Plate: return {1, 0.18f};
+    case Mark::Plate: return {1, 0.22f};
     case Mark::Hit: return {2, 0.20f};
     case Mark::Weak: return {3, 0.28f};
     case Mark::PlateBreak: return {4, 0.36f};
@@ -75,6 +75,9 @@ MarkLook lookOf(Mark m) {
 
 constexpr float kHurtLife = 1.6f, kHalfTurn = 0.5f * kTurn;
 constexpr vec4 kDark(0.02f, 0.025f, 0.03f, 0.74f);
+// The plate that names a machine: how high it is, and the machine's picture and the row of lights on it.
+constexpr float kTagHigh = 52.0f, kLightsWide = 66.0f;
+constexpr vec2 kTagPicture(48.0f, 36.0f);
 
 const char* signOf(RobotKind k) {
     switch (k) {
@@ -93,10 +96,17 @@ int danger(const HudState::Watcher& w) {
     return w.mood != Mood::Working || w.notice > 0.02f ? 2 : 0;
 }
 float apart(float a, float b) { return std::remainder(b - a, kTurn); }
-// Of the ring where it lies: which way is out.
-float outward(float angle, float high) {
-    const vec2 t = onRing(angle + 0.01f, high) - onRing(angle - 0.01f, high);
-    return std::atan2(t.y, t.x);
+// "38 m", its unit smaller; all figures equally wide, so that it stands still while it counts.
+float farWidth(HudInk& ink, float m, float points) {
+    const std::string t = metres(m);
+    const size_t gap = t.find(' ');
+    return ink.figuresWidth(t.substr(0, gap), points, HudInk::Bold) + 0.18f * points + ink.measure(t.substr(gap + 1), 0.82f * points).x;
+}
+void farAway(HudInk& ink, float m, vec2 at, float points, vec4 colour) {
+    const std::string t = metres(m);
+    const size_t gap = t.find(' ');
+    const float n = ink.figures(t.substr(0, gap), at, points, colour, HudInk::Left, HudInk::Bold);
+    ink.line(t.substr(gap + 1), at + vec2(n + 0.18f * points, 0.06f * points), 0.82f * points, fade(colour, 0.8f));
 }
 float gone(float age, float life, float last) { return math::saturate((life - age) / std::max(last, 1e-3f)); }
 
@@ -134,6 +144,9 @@ void HudAim::hurt(float angle, float damage, VestTook vest) {
             h.damage += damage, h.angle = angle, h.age = std::min(h.age, 0.10f);
             damage = 0.0f;
         }
+    if (damage > 0.0f)
+        for (Hurt& h : m_hurts) // an earlier one from there makes room
+            if (std::abs(apart(h.angle, angle)) < 0.35f) h.age = std::max(h.age, 0.9f * kHurtLife);
     if (damage > 0.0f) m_hurts.push_back({angle, damage, 0.0f, vest});
     if (m_hurts.size() > 6) m_hurts.erase(m_hurts.begin());
     if (vest != kVestAll) m_flash = std::min(m_flash + 0.45f + damage / 40.0f, 1.0f);
@@ -141,6 +154,10 @@ void HudAim::hurt(float angle, float damage, VestTook vest) {
 
 void HudAim::turned(float by) {
     for (Hurt& h : m_hurts) h.angle -= by;
+    for (Watched& o : m_watched) { // or their marks would come after you at every turn of the view
+        if (std::abs(apart(o.place, o.angle)) < 0.02f) o.place -= by;
+        o.angle -= by;
+    }
 }
 
 void HudAim::update(const HudState& s, float dt) {
@@ -189,7 +206,7 @@ void HudAim::watch(float dt) {
             if (!o.there && o.w.kind == w.kind && std::abs(apart(o.angle, w.angle)) < 0.6f && (!found || std::abs(apart(o.angle, w.angle)) < std::abs(apart(found->angle, w.angle)))) found = &o;
         const float place = besideFigure(w.angle, m.figureFrom / k - middle, m.figureTo / k - middle, size.y);
         if (!found) {
-            m_watched.push_back({.w = w, .angle = w.angle, .place = place, .notice = w.notice, .quiet = w.inView ? 1.0f : 0.0f});
+            m_watched.push_back({.w = w, .angle = w.angle, .place = place, .notice = w.notice, .seen = w.inView && w.at ? 1.0f : 0.0f, .quiet = w.inView && !w.warning ? 1.0f : 0.0f});
             found = &m_watched.back();
             found->state = w.mood == Mood::Hostile ? 0.0f : 10.0f;
         }
@@ -199,6 +216,8 @@ void HudAim::watch(float dt) {
         found->angle += apart(found->angle, w.angle) * (1.0f - std::exp(-24.0f * dt));
         found->place += apart(found->place, place) * (1.0f - std::exp(-15.0f * dt));
         found->notice = math::damp(found->notice, w.notice, 14.0f, dt);
+        found->seen = math::damp(found->seen, w.inView && w.at ? 1.0f : 0.0f, 9.0f, dt);
+        if (w.at) found->at = *w.at / k;
         found->quiet = math::damp(found->quiet, w.inView && !w.warning ? 1.0f : 0.0f, 7.0f, dt);
     }
     // Of several in one direction the worst speaks for all, and at most four speak.
@@ -210,18 +229,45 @@ void HudAim::watch(float dt) {
         bool shows = o.there;
         if (shows) {
             o.more = 1;
-            for (Watched* t : speak)
-                if (glm::length(onRing(t->place, size.y) - onRing(o.place, size.y)) < (o.shown > 0.5f && t->shown > 0.5f ? 104.0f : 124.0f)) {
+            const bool own = o.w.inView && o.w.at; // its mark is at the machine, not on the ring
+            for (Watched* t : own ? std::vector<Watched*>() : speak)
+                if (const vec2 d = glm::abs(onRing(t->place, size.y) - onRing(o.place, size.y)), room = o.shown > 0.5f && t->shown > 0.5f ? vec2(134.0f, 66.0f) : vec2(152.0f, 80.0f); d.x < room.x && d.y < room.y) {
                     if (danger(o.w) >= 3 && danger(t->w) >= 3) ++t->more;
                     shows = false;
                     break;
                 }
-            if (shows && speak.size() >= 4) shows = false;
-            if (shows) speak.push_back(&o);
+            if (shows && !own && speak.size() >= 4) shows = false;
+            if (shows && !own) speak.push_back(&o);
         }
         o.shown = math::saturate(o.shown + (shows ? dt / 0.12f : -dt / 0.25f));
     }
     std::erase_if(m_watched, [](const Watched& o) { return !o.there && o.shown <= 0.0f; });
+    // Those you see side by side stand in rows, not over one another.
+    struct Row {
+        vec2 at, half;
+    };
+    std::vector<Row> rows;
+    for (Watched& o : m_watched) {
+        if (o.seen < 0.05f) continue;
+        Row r{over(o, size), glm::mix(vec2(70.0f, 36.0f), vec2(46.0f, 15.0f), o.quiet)};
+        const float from = r.at.y;
+        for (size_t i = 0; i < rows.size();) {
+            const vec2 room = rows[i].half + r.half, d = glm::abs(rows[i].at - r.at);
+            if (d.x >= room.x || d.y >= room.y) ++i;
+            else r.at.y = rows[i].at.y - room.y - 4.0f, i = 0;
+        }
+        rows.push_back(r);
+        const float up = from - r.at.y;
+        o.lift = math::damp(o.lift, up, 14.0f, dt);
+    }
+}
+
+vec2 HudAim::over(const Watched& o, vec2 size) {
+    const vec2 middle = 0.5f * size, edge(kSideMargin + 70.0f, kTopMargin + 190.0f);
+    vec2 at = o.at - vec2(0.0f, math::lerp(54.0f, 34.0f, o.quiet));
+    const float aside = math::saturate((std::abs(at.x - middle.x) - 60.0f) / 200.0f); // clear of the aim
+    at.y = std::min(at.y, middle.y - 92.0f + 900.0f * aside * aside);
+    return glm::clamp(at, edge, glm::max(size - edge, edge));
 }
 
 void HudAim::draw(HudInk& ink) const {
@@ -265,7 +311,10 @@ void HudAim::aim(HudInk& ink, vec2 at) const {
         for (const float s : {1.0f, -1.0f}) {
             const vec2 c = at + vec2(s * r, 0.0f);
             tick(ink, c - vec2(0.0f, h), c + vec2(0.0f, h), light);
-            for (const float v : {1.0f, -1.0f}) ink.stroke(c + vec2(0.0f, v * h), c + vec2(-s * in, v * h), light, 2.0f);
+            for (const float v : {1.0f, -1.0f}) {
+                ink.stroke(c + vec2(-s * 1.0f, v * h), c + vec2(-s * (in + 1.4f), v * h), fade(kDark, light.a), 4.8f);
+                ink.stroke(c + vec2(s * 1.0f, v * h), c + vec2(-s * in, v * h), light, 2.0f);
+            }
         }
         ray({0, 1}, out, 0.7f * n, quiet);
         break;
@@ -287,15 +336,18 @@ void HudAim::aim(HudInk& ink, vec2 at) const {
     case Look::Pistol:
         for (const float s : {1.0f, -1.0f}) {
             const vec2 c = at + vec2(s * (out + 2.0f), 0.0f);
+            ink.stroke(c + vec2(s * 0.5f, 0.0f), c + vec2(s * -3.1f, 7.2f), fade(kDark, light.a), 4.8f);
             tick(ink, c, c + vec2(s * n, 0.0f), light);
             ink.stroke(c + vec2(s * 0.5f, 0.0f), c + vec2(s * -2.5f, 6.0f), light, 2.0f);
         }
         ray({0, 1}, out + 5.0f, 0.55f * n, quiet);
         break;
-    case Look::Quick:
-        for (int i = 0; i < 4; ++i) ringPiece(ink, at, std::max(out, 10.0f), kTurn * (static_cast<float>(i) + 0.5f) / 4.0f, 0.36f, light, 2.0f);
-        for (const vec2 d : {vec2(1, 0), vec2(-1, 0)}) ray(d, std::max(out, 10.0f) + 2.0f, 5.0f, quiet, 1.6f);
+    case Look::Quick: {
+        const float r = std::max(out, math::lerp(10.0f, 14.0f, m_on)); // clear of the ring on a machine
+        for (int i = 0; i < 4; ++i) ringPiece(ink, at, r, kTurn * (static_cast<float>(i) + 0.5f) / 4.0f, 0.36f, light, 2.0f);
+        for (const vec2 d : {vec2(1, 0), vec2(-1, 0)}) ray(d, r + 2.0f, 5.0f, quiet, 1.6f);
         break;
+    }
     case Look::Far: {
         for (const vec2 d : {vec2(1, 0), vec2(-1, 0)}) {
             ray(d, out, 14.0f, light);
@@ -342,10 +394,10 @@ void HudAim::aim(HudInk& ink, vec2 at) const {
 }
 
 // What is in the magazine as a piece of a ring to the right, and how far it is to what you aim at. Both only while you
-// aim; a magazine that is low shows always.
+// aim; from the hip a magazine that is low is one number.
 void HudAim::beside(HudInk& ink, vec2 at, float out) const {
     const bool low = m.ammo * 4 <= m.magazine;
-    const float show = std::max(m_aimed, low ? 1.0f : gone(m_done, 1.4f, 0.4f));
+    const float show = std::max(m_aimed, gone(m_done, 1.4f, 0.4f));
     const float r = std::max(out + 34.0f, 62.0f);
     if (show > 0.02f && m.magazine > 0) {
         const int parts = m.magazine <= 40 ? m.magazine : 20, full = m.magazine <= 40 ? m.ammo : (m.ammo * parts + m.magazine - 1) / m.magazine;
@@ -361,7 +413,7 @@ void HudAim::beside(HudInk& ink, vec2 at, float out) const {
     if (low && m.magazine > 0) { // the number at the aim, turned over: dark on pale
         const std::string n = std::to_string(m.ammo);
         const float w = std::max(ink.figuresWidth(n, 21.0f), 14.0f) + 14.0f, pulse = m.ammo == 0 ? HudInk::pulses(m_empty) : 1.0f, in = ease(m_low / 0.15f);
-        const vec2 c = at + vec2(r + 14.0f + 6.0f * (1.0f - in), -13.0f);
+        const vec2 c = at + vec2(math::lerp(std::max(out + 24.0f, 44.0f), r + 14.0f, ease(m_aimed)) + 6.0f * (1.0f - in), -13.0f);
         const float before = std::exchange(ink.alpha, ink.alpha * in);
         ink.ceramic(c, {w, 26.0f}, vec4(1.0f, 1.0f, 1.0f, 0.45f + 0.55f * pulse));
         ink.figures(n, c + vec2(0.5f * w, 13.0f), 21.0f, kInk, HudInk::Middle);
@@ -376,15 +428,18 @@ void HudAim::beside(HudInk& ink, vec2 at, float out) const {
             } else {
                 const float word = ink.measure("Reload", 21.0f, HudInk::Bold).x, all = 28.0f + 10.0f + word;
                 ink.plate(under - vec2(0.5f * all + 10.0f, 4.0f), {all + 24.0f, 38.0f});
-                ink.key("R", under + vec2(-0.5f * all, 1.0f), 28.0f);
+                ink.key(m.keys.reload, under + vec2(-0.5f * all, 1.0f), 28.0f);
                 ink.line("Reload", under + vec2(-0.5f * all + 38.0f, 15.0f), 21.0f, kWhite, HudInk::Left, HudInk::Bold);
             }
         }
         ink.alpha = before;
     }
     if (m_aimed > 0.05f && m_metres >= 0.0f) {
-        const vec2 c = at + r * toward(0.25f * kTurn + 0.86f) + vec2(8.0f, 4.0f);
-        ink.text(metres(m_metres), c - vec2(0.0f, 12.0f), kSmall, fade(kWhite, m_aimed), HudInk::Left, HudInk::Bold, 0.0f, true);
+        // On a tab at the foot of it.
+        const vec2 c = at + r * toward(0.25f * kTurn + 0.62f) + vec2(-1.0f, 7.0f);
+        const float w = farWidth(ink, m_metres, 18.0f);
+        ink.box(c, {w + 11.0f, 21.0f}, fade(kDark, 0.85f * m_aimed), 2.0f);
+        farAway(ink, m_metres, c + vec2(5.5f, 10.5f), 18.0f, fade(kWhite, m_aimed));
     }
 }
 
@@ -421,10 +476,10 @@ void HudAim::did(HudInk& ink, vec2 at) const {
     const TextureRef dart = art("hud/aim_dart.png");
     switch (m_did.mark) {
     case Mark::Hit: cross(math::lerp(8.0f, 11.0f, in), 10.0f, fade(kWhite, a), 2.4f); break;
-    case Mark::Plate: // it glances off: grey angles that open outwards, nothing solid
+    case Mark::Plate: // it glances off: the corners of a plate, and nothing in the middle
         for (const float q : kFour) {
-            const vec2 p = at + toward(q * kTurn) * math::lerp(12.0f, 19.0f, ease(t));
-            ink.chevron(p, q * kTurn, 7.5f, fade(kWhite, 0.85f * a), 2.2f, true);
+            const vec2 p = at + toward(q * kTurn) * math::lerp(20.0f, 26.0f, ease(t));
+            ink.chevron(p, q * kTurn, 6.5f, fade(kWhite, a), 2.8f, true);
         }
         break;
     case Mark::Weak:
@@ -491,77 +546,68 @@ void HudAim::edges(HudInk& ink) const {
 
 // --- Who watches --------------------------------------------------------------------------------
 
+// One small armour plate for each machine that has something to do with you: which it is, how far, and under them a row of
+// lights that says how much it knows. The arrow outside goes round the plate and points at the machine.
+//   it looks for you: one light runs to and fro    it notices you: they fill    it hunts you: all are red
+//   it is about to fire: the whole plate is red, and there are two arrows
+// For one that you see yourself it goes to the machine, and only the lights and the arrow stay until it is about to fire.
 void HudAim::watchers(HudInk& ink, vec2 middle) const {
-    constexpr float kReach = 330.0f, kHalf = 0.145f; // of each mark: a piece of a ring of its own, always bent the same
     const float all = ink.alpha;
-    for (const Watched& o : m_watched) {
+    for (size_t i = m_watched.size(); i-- > 0;) { // the worst comes last, over the others
+        const Watched& o = m_watched[i];
         if (o.shown <= 0.0f) continue;
         const int d = danger(o.w);
         const bool hunts = d >= 3, fires = d == 4;
-        const float snap = hunts ? 1.0f - ease(o.state / 0.22f) : 0.0f, dim = math::lerp(1.0f, 0.42f, o.quiet);
-        ink.alpha = all * o.shown * dim;
-        const float out = outward(o.place, ink.size.y), beat = fires ? 0.5f + 0.5f * std::sin(ink.time * 15.0f) : 0.0f;
-        const vec2 n = toward(out), at = middle + onRing(o.place, ink.size.y) - n * (18.0f * snap) + n * (5.0f * beat);
-        const vec2 centre = at - n * kReach;
-        const vec4 colour = hunts ? kRed : kWhite;
-        const auto piece = [&](float from, float to, vec4 c, float thick) { ink.arc(centre, kReach, out + from, out + to, c, thick); };
-        const float wide = kHalf * (1.0f + 0.5f * snap);
-        const float rim = 1.6f / kReach;
-        // The point says which way it really is; the mark itself may stand aside of your figure.
-        const vec2 to = toward(o.angle);
-        const auto pointers = [&] {
-            for (int i = fires ? 1 : 0; i >= 0; --i) {
-                const vec2 tip = at + n * (5.0f + 1.5f * beat) + to * (14.0f + 15.5f * static_cast<float>(i));
-                ink.wedge(tip + to * 3.2f, o.angle, 20.0f, 13.6f, vec4(vec3(kDark), 1.0f));
-                ink.wedge(tip, o.angle, 14.0f, 9.5f, colour);
-            }
-        };
-        if (d <= 2) pointers();
-        if (d == 1) { // three dashes: it lost you and looks
-            const float step = 2.0f * kHalf / 3.0f, sweep = std::fmod(ink.time * 0.9f, 1.0f) * 3.0f;
-            for (int i = 0; i < 3; ++i) {
-                const float from = -kHalf + step * static_cast<float>(i), to = from + step - 0.022f;
-                const float lit = 0.55f + 0.45f * math::saturate(1.0f - std::abs(sweep - static_cast<float>(i) - 0.5f));
-                piece(from - rim, to + rim, kDark, 9.0f);
-                piece(from, to, fade(kWhite, lit), 5.0f);
-            }
-        } else if (d == 2) { // a groove that fills from its middle: it is about to notice you
-            piece(-kHalf - 2.0f * rim, kHalf + 2.0f * rim, vec4(vec3(kGraphite), 0.80f), 13.0f);
-            ink.arc(centre, kReach, out - kHalf - 2.0f * rim, out + kHalf + 2.0f * rim, vec4(0.0f), 13.0f, 1.3f, fade(kWhite, 0.55f));
-            const float full = kHalf * math::saturate(o.notice);
-            if (full > 0.002f) piece(-full, full, kWhite, 6.0f);
-        } else {
-            const float thick = 8.0f + 8.0f * snap + 3.0f * beat;
-            const auto hooks = [&](vec4 c, float t, float more) { // its ends turn in
-                for (const float s : {1.0f, -1.0f}) {
-                    const vec2 e = toward(out + s * (wide - 1.8f / kReach)), p = centre + e * kReach;
-                    ink.stroke(p + e * (0.5f * thick + more), p - e * (0.5f * thick + 6.0f + more), c, t);
-                }
-            };
-            piece(-wide - rim, wide + rim, vec4(vec3(kDark), 1.0f), thick + 4.0f);
-            hooks(vec4(vec3(kDark), 1.0f), 7.2f, 1.8f);
-            pointers();
-            piece(-wide, wide, kRed, thick);
-            hooks(kRed, 3.6f, 0.0f);
-            if (snap > 0.0f) piece(-wide, wide, fade(kWhite, 0.85f * snap), thick);
+        const float snap = hunts ? 1.0f - ease(o.state / 0.26f) : 0.0f, in = ease(o.shown), full = 1.0f - o.quiet;
+        const float beat = fires ? 0.5f + 0.5f * std::cos(o.state * 15.0f) : 0.0f;
+        const vec4 colour = hunts ? kRed : kWhite, print = fires ? kInk : hunts ? kWhite : kSoft;
+
+        const std::string many = hunts && o.more > 1 ? "x" + std::to_string(o.more) : "";
+        const float farWide = std::max(farWidth(ink, o.w.metres, 21.0f), 42.0f), manyWide = many.empty() ? 0.0f : ink.measure(many, 19.0f, HudInk::Bold).x + 8.0f;
+        const vec2 e(8.0f + kTagPicture.x + 7.0f + farWide + manyWide + 11.0f, kTagHigh);
+        vec2 at = middle + onRing(o.place, ink.size.y) * (0.94f + 0.06f * in);
+        if (o.seen > 0.0f) at = glm::mix(at, over(o, ink.size) - vec2(0.0f, o.lift), ease(o.seen));
+        const vec2 c = at - 0.5f * e;
+        const vec2 half = glm::mix(0.5f * vec2(kLightsWide + 12.0f, 16.0f), 0.5f * e, full); // of what is seen of it now
+
+        // The arrows, on a path round the plate.
+        const float way = o.angle + apart(o.angle, kHalfTurn) * ease(o.seen); // down to it, then
+        const vec2 to = toward(way), q = glm::abs(to) / (half + vec2(20.0f + 1.0f * o.quiet));
+        const float path = 1.0f / std::pow(std::pow(q.x, 4.0f) + std::pow(q.y, 4.0f), 0.25f);
+        ink.alpha = all * in * math::lerp(1.0f, 0.80f, o.quiet);
+        for (int n = fires ? 1 : 0; n >= 0; --n) {
+            const vec2 tip = at + to * (path + 13.0f * static_cast<float>(n) + 3.0f * beat);
+            ink.wedge(tip + to * 3.4f, way, 21.5f, 14.0f, vec4(vec3(kDark), 0.9f));
+            ink.wedge(tip, way, 15.0f, 10.0f, colour);
         }
-        // Which machine, and how far. One that is in the picture needs no tag.
-        const float named = 1.0f - o.quiet;
-        if (named < 0.03f) continue;
-        ink.alpha *= named;
-        const vec2 pic = o.w.kind == RobotKind::Gantry ? vec2(56.0f, 42.0f) : vec2(48.0f, 36.0f);
-        const std::string far = hunts ? metres(o.w.metres) : "", many = hunts && o.more > 1 ? "x" + std::to_string(o.more) : "";
-        const float text = (far.empty() ? 0.0f : ink.measure(far, 20.0f, HudInk::Bold).x + 7.0f) + (many.empty() ? 0.0f : ink.measure(many, kSmall, HudInk::Bold).x + 9.0f);
-        const vec2 tag(pic.x + text + 12.0f, 40.0f);
-        const float away = 26.0f + (fires ? 15.0f : 0.0f) + 0.5f * (std::abs(n.x) * tag.x + std::abs(n.y) * tag.y);
-        // Straight ahead there is no room above it: the lines that are said stand there, so the tag stands beside it.
-        const float beside = math::saturate((310.0f - at.y) / 5.0f) * math::saturate((280.0f - std::abs(at.x - middle.x)) / 12.0f);
-        const vec2 c = glm::clamp(glm::mix(at + n * away, at + vec2(66.0f + 0.5f * tag.x, -6.0f), beside) - 0.5f * tag, vec2(kSideMargin, kTopMargin), ink.size - vec2(kSideMargin, kTopMargin) - tag);
-        ink.box(c, tag, vec4(vec3(kGraphite), 0.86f), 5.0f, 1.2f, hunts ? fade(kRed, 0.65f) : vec4(vec3(kSoft), 0.35f));
-        ink.picture(sign(signOf(o.w.kind)), c + vec2(5.0f, 0.5f * (tag.y - pic.y)), pic, colour);
-        float x = c.x + 5.0f + pic.x + 5.0f;
-        if (!far.empty()) x += ink.line(far, {x, c.y + 0.5f * tag.y}, 20.0f, kWhite, HudInk::Left, HudInk::Bold).x + 9.0f;
-        if (!many.empty()) ink.line(many, {x, c.y + 0.5f * tag.y}, kSmall, kSoft, HudInk::Left, HudInk::Bold);
+
+        const float whole = ink.alpha;
+        if (full > 0.02f) {
+            ink.alpha = whole * full;
+            ink.glow(c + vec2(0.0f, 2.0f), e, vec4(0.0f, 0.0f, 0.0f, 0.34f), 6.0f, 10.0f);
+            const auto lay = [&](const char* part, vec4 tint, float more = 0.0f) { ink.sliced(part, 40.0f, 0.5f, c - vec2(more), e + vec2(2.0f * more), tint, fade(kGraphite, tint.a)); };
+            if (!fires) lay("hud/aim_tag.png", vec4(1.0f));
+            else lay("hud/aim_tag.png", vec4(1.0f)), lay("hud/aim_tag_full.png", fade(kRed, 0.80f + 0.20f * beat));
+            if (hunts && !fires) lay("hud/aim_tag_line.png", kRed);
+            if (snap > 0.0f) lay("hud/aim_tag_line.png", fade(kRed, 1.0f - snap), 16.0f * snap), lay("hud/aim_tag_full.png", fade(kWhite, 0.75f * snap * snap));
+            ink.picture(sign(signOf(o.w.kind)), c + vec2(8.0f, 4.0f), kTagPicture, fires ? kInk : d == 1 ? fade(kWhite, 0.75f) : colour);
+            const float x = c.x + 8.0f + kTagPicture.x + 7.0f, y = c.y + 4.0f + 0.5f * kTagPicture.y;
+            farAway(ink, o.w.metres, {x, y}, 21.0f, print);
+            if (!many.empty()) ink.line(many, {x + farWide + 8.0f, y}, 19.0f, fires ? kInk : kSoft, HudInk::Left, HudInk::Bold);
+        }
+
+        // The lights: in the foot of the plate, or by themselves.
+        const float wide = math::lerp(kLightsWide, e.x - 26.0f, full), y = math::lerp(at.y, c.y + e.y - 8.5f, full);
+        constexpr int kLights = 9;
+        ink.alpha = whole;
+        if (o.quiet > 0.02f) ink.box({at.x - 0.5f * wide - 6.0f, y - 8.0f}, {wide + 12.0f, 16.0f}, vec4(vec3(kGraphite), 0.86f * o.quiet), 2.5f, 1.2f, fade(hunts ? kRed : kSoft, 0.45f * o.quiet));
+        const float step = wide / kLights, run = 0.5f - 0.5f * std::cos(ink.time * 3.6f);
+        for (int n = 0; n < kLights; ++n) {
+            const float x = at.x - 0.5f * wide + step * (static_cast<float>(n) + 0.5f);
+            const float lit = hunts ? 1.0f : d == 1 ? math::saturate(1.35f - std::abs(run * (kLights - 1) - static_cast<float>(n))) : math::saturate(o.notice * kLights - static_cast<float>(n));
+            const vec4 on = fires ? kInk : colour;
+            ink.stroke({x - 0.5f * step + 1.9f, y + 1.0f}, {x + 0.5f * step - 0.4f, y - 1.0f}, fade(on, 0.20f + 0.80f * lit), 4.0f);
+        }
     }
     ink.alpha = all;
 }
@@ -573,17 +619,20 @@ void HudAim::tending(HudInk& ink, vec2 at) const {
     const float share = math::saturate(cloth ? m.bandage : m.stim), before = std::exchange(ink.alpha, ink.alpha * m_tended);
     const float r = 37.0f;
     ink.glow(at - vec2(r), vec2(2.0f * r), vec4(0.0f, 0.0f, 0.0f, 0.35f), r, 12.0f);
-    ink.box(at - vec2(r + 5.0f), vec2(2.0f * r + 10.0f), fade(kGraphite, 0.88f), r + 5.0f, 1.5f, fade(kSoft, 0.30f));
+    if (const TextureRef bed = art("hud/aim_dial.png")) ink.picture(bed, at - vec2(48.0f), vec2(96.0f));
+    else ink.box(at - vec2(48.0f), vec2(96.0f), fade(kGraphite, 0.88f), 14.0f);
+    // Three parts along each of its eight sides, clockwise from the upper left corner.
+    const auto side = [&](float a) { return at + toward(a) * (r / std::cos(std::remainder(a, 0.125f * kTurn))); };
     ink.picture(pictureOf(cloth ? "bandage" : "stim"), at - vec2(27.0f), vec2(54.0f));
     constexpr int kParts = 24;
     for (int i = 0; i < kParts; ++i) {
-        const float from = kTurn * static_cast<float>(i) / kParts, lit = math::saturate(share * kParts - static_cast<float>(i));
-        ink.arc(at, r, from + 0.025f, from + kTurn / kParts - 0.025f, fade(kWhite, 0.18f + 0.82f * lit), 4.5f);
+        const float from = kTurn * (static_cast<float>(i) - 1.5f) / kParts, lit = math::saturate(share * kParts - static_cast<float>(i));
+        ink.stroke(side(from + 0.028f), side(from + kTurn / kParts - 0.028f), fade(kWhite, 0.16f + 0.84f * lit), 4.5f);
     }
     const char* what = cloth ? "Bandaging" : "Using a stim";
     const vec2 e = ink.measure(what, kText);
-    ink.plate({at.x - 0.5f * e.x - 14.0f, at.y + r + 13.0f}, {e.x + 28.0f, 34.0f});
-    ink.line(what, at + vec2(0.0f, r + 30.0f), kText, kWhite, HudInk::Middle);
+    ink.plate({at.x - 0.5f * e.x - 14.0f, at.y + r + 17.0f}, {e.x + 28.0f, 34.0f});
+    ink.line(what, at + vec2(0.0f, r + 34.0f), kText, kWhite, HudInk::Middle);
     ink.alpha = before;
 }
 

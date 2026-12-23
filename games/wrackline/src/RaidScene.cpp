@@ -1,5 +1,6 @@
 #include "RaidScene.h"
 #include "HomeScene.h"
+#include "HudHazard.h"
 #include "SessionLog.h"
 #include <SDL3/SDL_events.h>
 #include <algorithm>
@@ -16,11 +17,6 @@ namespace {
 constexpr float kSeeTheEnd = 2.0f; // seconds
 constexpr float kDarkRoom = 0.76f, kDimRoom = 0.5f; // how much of the light of the sky is missing in the rooms of the sites
 
-std::string metres(float v) {
-    char b[24];
-    std::snprintf(b, sizeof(b), "%.1f m", static_cast<double>(v));
-    return b;
-}
 constexpr int kSiteShot = 99; // as a --raid-shot
 
 } // namespace
@@ -276,7 +272,7 @@ void RaidScene::setOut(RaidGame::Kit kit) {
 void RaidScene::started() {
     m_result.reset();
     m_raidHud.clear();
-    m_tide.clear();
+    m_hazard.reset();
     clearShow();
     m_raidSounds.arrive(app().audio(), m_soundscape, *m_game);
     goPlay();
@@ -287,7 +283,7 @@ void RaidScene::started() {
 void RaidScene::goOn() {
     std::string error;
     m_raidHud.clear();
-    m_tide.clear();
+    m_hazard.reset();
     if (real()) {
         if (!m_campaign->resume(*m_game, &error)) {
             SD_WARN("{}", error);
@@ -532,8 +528,10 @@ void RaidScene::updateHud(float dt) {
     const vec3 feet = m_view.feet;
     s.seconds = raid.seconds();
     s.length = static_cast<double>(raid.times().length);
-    if (m_tide.empty()) m_tide = tideCurve(raid); // the same all raid long
-    s.tide = m_tide;
+    if (!m_hazard) m_hazard = m_land->hazard();
+    if (m_hazard) m_hazard->read(raid, *m_land, feet, dt);
+    s.hazard = m_hazard;
+    s.place = where(feet);
     // +X is east on the map (ENVIRONMENTS.md, and so are the names in it), so north is -Z, out to the bank, and the
     // Barrage with the sea behind it lies south. A yaw grows to the left.
     s.heading = std::fmod(math::kTau - std::fmod(m_view.yaw, math::kTau), math::kTau);
@@ -542,21 +540,6 @@ void RaidScene::updateHud(float dt) {
         s.task = m_task;
         if (m_taskAt) s.task->where = spot(*m_taskAt);
     }
-    s.left = clockText(raid.left()) + " left";
-    s.phase = phaseName(raid.phase());
-    s.clock = clockText(raid.seconds()) + " of " + clockText(static_cast<double>(raid.times().length));
-    s.hurry = raid.phase() == Phase::LastWater;
-    s.leftShare = static_cast<float>(raid.left() / std::max<double>(raid.times().length, 1.0));
-
-    const float ground = m_land->height(feet.x, feet.z), water = raid.water();
-    s.place = where(feet);
-    s.water = "Water " + metres(water) + (raid.phase() == Phase::Ebb ? ", falling" : raid.phase() == Phase::Slack ? ", at its lowest" : ", rising") + "; ground " + metres(ground);
-    const double floods = raid.untilFlooded(ground);
-    s.floods = floods <= 0.0 ? "Under water here, " + metres(water - ground) + " deep" : floods >= kNever ? "Stays dry here to the end" : "Floods here in " + clockText(floods);
-    s.floodsSoon = floods < 60.0;
-    s.waterAt = water;
-    s.groundAt = ground;
-
     for (size_t i = 0; i < raid.exits(); ++i) {
         const Raid::ExitState state = raid.exit(i).state;
         const ExitPlace& place = raid.place(i);
@@ -591,6 +574,8 @@ void RaidScene::updateHud(float dt) {
         s.packAngle = s.packSpot.angle;
     }
     s.packOpen = m_screen.visible();
+    s.aim = m_hud.state().aimBlend;
+    s.busy = busyWith(m_hud.state());
     m_raidHud.update(s, dt);
 }
 
@@ -1164,7 +1149,7 @@ void RaidScene::selftestStep() {
             const RaidHudState& r = m_raidHud.state();
             check(s.prompt.key == "E" && s.prompt.verb == "Open" && s.prompt.at, "the display says that E opens the case");
             check(s.load > 0.0f && s.loadMost >= s.load && s.others.size() + 1 <= 3 && s.gunKey == 1, "it has the weight of your pack and the guns you carry");
-            check(r.tide.size() > 50 && r.length > r.seconds, "and the tide of the whole raid");
+            check(r.hazard && !r.hazard->phase().empty() && r.hazard->level(0.0f) > r.hazard->level(0.4f) && r.length > r.seconds, "and the tide of the whole raid");
             const auto gate = std::find_if(r.exits.begin(), r.exits.end(), [](const auto& e) { return e.kind == ExitKind::Gate; });
             const vec3 d = gate == r.exits.end() ? vec3(0.0f) : raid->place(static_cast<size_t>(gate - r.exits.begin())).at - m_view.eye;
             // Clockwise from north, which is -Z, and east is +X.

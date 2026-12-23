@@ -1,127 +1,220 @@
-"""The air gauge in the lower left of the display, and the plates of the vest beside it.
+"""The suit's vitals in the lower left of the display, and the plates of the vest beside them.
 
-    python3 hud_body.py --out ../../../games/wrackline/assets/ui/hud [--only body_gauge]
+    python3 hud_body.py --out ../../../games/wrackline/assets/ui/hud [--only body_shell]
 
-A pressure gauge as divers read it: a ceramic bezel, a graphite dial under glass, 270 degrees of scale, and the maker's
-print in the sector the scale never uses. What moves (the scale's marks, the arc, the number) is drawn by HudBody.cpp.
-Twice as large as the game draws it at 1080 lines, so that its smallest lines are averaged and not skipped.
+An eight-sided shell of ceramic armour, cut at 45 degrees like the guns are: a plate on each side, a graphite coupling
+between them at the top and a chin plate below. Inside runs the track for your health, twenty cells of 5 points. The cells
+are so many to a side (1, 4, 3, 4, 3, 4, 1) that a quarter ends exactly at a corner, half at the top. What moves is drawn
+by HudBody.cpp. Twice as large as the game draws it at 1080 lines.
 """
 import math
+from functools import partial
 from pathlib import Path
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
-from fittings import S, Part, cut_box, disc, inside, ramp, CERAMIC
+from PIL import Image, ImageDraw
+from fittings import Part, cut_box, disc, hexagon, inside, ramp, round_box
 from hud import grain, make
 
-FONT = Path(__file__).resolve().parents[3] / "games/wrackline/assets/fonts/RoutedGothic.ttf"
 K = 2                     # pixels for a unit
-R = 76                    # the gauge's radius, units: as kRadius in HudBody.cpp
-CLAY = (208, 203, 192)
+R = 76                    # half the shell's size, units: as kReach in HudBody.cpp
+CLAY = (222, 218, 209)
+LANE, THICK = 55.0, 8.0   # the middle of the track, its width: as kLane, kLaneWide
+CELL = LANE / (2 + 3 / math.sqrt(2))
+OFF = 2 * LANE - 3 * CELL / math.sqrt(2) - LANE * math.sqrt(2)  # |x| + |y| on a slanted side, less what a regular one has
 
 
-def on_rim(p, text, radius, middle, points, spread=1.0):  # letters that stand on a circle, read from inside; degrees from the top
-    n = p.x.shape[0]
-    im = Image.new("L", (n, n), 0)
-    f = ImageFont.truetype(str(FONT), round(points * K * S))
-    c = n / 2
-    step = [f.getlength(ch) * spread / (radius * K * S) for ch in text]
-    a = math.radians(middle) + sum(step) / 2       # along the lower edge they run against the clock
-    for ch, w in zip(text, step):
-        b = a - w / 2
-        t = Image.new("L", (round(points * K * S * 2),) * 2, 0)
-        ImageDraw.Draw(t).text((t.width / 2, t.height / 2), ch, font=f, fill=255, anchor="mm")
-        t = t.rotate(-math.degrees(b) + 180, Image.BICUBIC)
-        x, y = c + math.sin(b) * radius * K * S, c - math.cos(b) * radius * K * S
-        im.paste(255, (round(x - t.width / 2), round(y - t.height / 2)), t)
-        a -= w
-    return np.asarray(im, np.float32) / 255
+def level(x, y):          # the eight-sided figure a point lies on, by the distance of its straight sides from the middle
+    ax, ay = abs(x), abs(y)
+    return np.maximum(np.maximum(ax, ay), (ax + ay - OFF) * .7071)
+def segment(x, y, a, b, wide, cap=0.0):            # distance to a bar from a to b
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    n = math.hypot(dx, dy)
+    u, v = ((x - a[0]) * dx + (y - a[1]) * dy) / n, abs((x - a[0]) * dy - (y - a[1]) * dx) / n
+    return np.maximum(np.maximum(-u, u - n), v - wide / 2)
+def fastener(p, cx, cy, r, turn=.2):               # black, a hexagon in it; all in pixels
+    d = disc(p.x, p.y, cx, cy, r)
+    p.shade *= 1 - .35 * np.clip(1 - np.maximum(disc(p.x, p.y, cx, cy + r * .25, r), 0) / (r * .6), 0, 1) ** 2 * (d > 0)
+    p.paint(inside(d), (44, 48, 50))
+    p.z += r * .30 * ramp(d, r * .35) * (d < 0)
+    s = hexagon(p.x, p.y, cx, cy, r * .46, turn)
+    p.paint(inside(s), (8, 9, 10))
+    p.z -= r * .3 * ramp(s, r * .2)
+def recess(p, d, deep=2.6, colour=(16, 19, 21)):   # a slot cut through the shell; its lower edge catches light
+    p.shade *= 1 - .20 * np.clip(1 - np.maximum(d, 0) / 1.6, 0, 1) * (d > 0)
+    p.paint(inside(d), colour)
+    p.z -= deep * ramp(d, 1.6)
 
 
-def body_gauge():
+FOOT = CELL * math.sqrt(2) / 2                     # the first and the last cell lie on a slanted side
+def corners():            # of the track, from its start in the lower left to its end in the lower right
+    h = 2 * CELL
+    return [(FOOT - LANE, h + FOOT), (-LANE, h), (-LANE, -h), (-h, -LANE), (h, -LANE), (LANE, -h), (LANE, h), (LANE - FOOT, h + FOOT)]
+def cell(i):              # its two ends, and on which side of the track it lies
+    left = i
+    for s, many in enumerate((1, 4, 3, 4, 3, 4, 1)):
+        if left < many:
+            a, b = corners()[s:s + 2]
+            f = lambda t: (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+            return f(left / many), f((left + 1) / many), s, left == 0 and s > 0, left == many - 1 and s < 6
+        left -= many
+def cell_shape(x, y, i, gap=1.7, wide=THICK):      # units; at a corner it is cut along the line both sides share
+    a, b, s, turns_in, turns_out = cell(i)
+    dx, dy = (b[0] - a[0]) / CELL, (b[1] - a[1]) / CELL
+    u, v = (x - a[0]) * dx + (y - a[1]) * dy, (x - a[0]) * dy - (y - a[1]) * dx   # along, and outwards
+    t = math.tan(math.pi / 8)
+    begin = -u - (v * t if turns_in else 0) + gap / 2
+    end = u - CELL - (v * t if turns_out else 0) + gap / 2
+    return np.maximum(np.maximum(begin, end), abs(v) - wide / 2)
+
+
+def body_shell():
     n = 2 * R * K
     p = Part(n, n)
-    x, y = p.x - n / 2, p.y - n / 2
-    r = np.hypot(x, y)
-    a = np.arctan2(x, -y)
-    out = r - (R * K - .6)
-    # The bezel: a turned ring of ceramic, higher in its middle, with a step inside.
-    p.paint(inside(out), CLAY)
-    t = np.clip((r - 64.5 * K) / (11.0 * K), 0, 1)
-    p.z += 9.0 * np.sqrt(np.clip(1 - (2 * t - 1) ** 2, 0, 1)) * (r > 64.5 * K)
-    for i in range(24):                            # a grip for a gloved hand: shallow notches all round
-        b = i / 24 * 2 * math.pi + math.pi / 24
-        if i % 6 == 0: continue
-        q = disc(x, y, math.sin(b) * 76.6 * K, -math.cos(b) * 76.6 * K, 2.6 * K)
-        p.z -= 3.6 * ramp(q, 2.4)
-        p.shade *= 1 - .34 * ramp(q, 2.4)
-    p.groove(r - 71.2 * K, 1.0, .8)
-    well = r - 66.0 * K                            # down to the dial
-    p.paint(inside(well), (30, 35, 37))
-    p.z[well < 0] = 0
-    p.z += 4.0 * np.clip((r - 64.4 * K) / (1.6 * K), 0, 1) * (well < 0)
-    dial = r - 64.6 * K
-    p.paint(inside(dial), (17, 21, 23), .97)
-    p.shade *= 1 - .55 * np.clip(1 + dial / (4.5 * K), 0, 1) ** 2 * (dial < 0) * np.clip(.62 - .5 * (x * .45 + y * .85) / (64 * K), 0, 1)  # the rim's shadow, from above left
-    # The groove the arc runs in, and the ring for the breath.
-    use = np.abs(a) < math.radians(135) + .02
-    lane = np.maximum(abs(r - 58.8 * K) - 4.8 * K, (np.abs(a) - math.radians(136.5)) * r)
-    p.paint(inside(lane), (6, 8, 9), .98)
-    p.z -= 1.4 * ramp(lane, 1.8)
-    # The print in the sector without a scale.
-    ink = on_rim(p, "HIGH STAITHE", 58.4, 180, 8.4, 1.12)
-    p.paint(ink * .80, (195, 198, 193), .97)
-    for side in (-1, 1):                           # two small screws hold the dial
-        b = math.radians(180 + side * 39.0)
-        p.bolt(n / 2 + math.sin(b) * 58.8 * K, n / 2 - math.cos(b) * 58.8 * K, 2.3 * K, (120, 121, 116), .5 * side)
-    im = p.lit(.62, .10)
+    x, y = (p.x - n / 2) / K, (p.y - n / 2) / K
+    q = level(x, y)
+    # Under it all: a graphite frame that shows in the gaps, and the dark face.
+    p.paint(inside((q - R + 1.0) * K), (27, 31, 33))
+    p.z += 2.2 * ramp((q - R + 1.0) * K, 2)
+    p.z -= 1.4 * ramp((q - 64.2) * K, 2.4)
+    face = (q - 61.6) * K
+    p.paint(inside(face), (17, 21, 23), .97)
+    p.shade *= 1 - .5 * np.clip(1 + face / (5 * K), 0, 1) ** 2 * (face < 0) * np.clip(.7 - (x * .5 + y * .8) / 60, 0, 1)
+    cut = 2 * CELL + 2 * FOOT - LANE                # y - |x| where the track ends and the chin begins
+    use = y < abs(x) + cut + 1.0
+    lane = np.where(use, abs(q - LANE) - THICK / 2 - 1.5, 9) * K
+    p.paint(inside(lane), (7, 9, 10), .98)
+    p.z -= 1.6 * ramp(lane, 1.8)
+    for i in range(20): p.paint(inside(cell_shape(x, y, i) * K) * .9, (43, 49, 52), .98)
+
+    # The armour: two sides, a coupling at the top, a chin.
+    body = np.maximum(q - R + .3, 66.2 - q)
+    left = np.maximum.reduce([body, x + 1, (y + x - cut) * .7071 + .9, (x + 13.5 - (y + R) * .55) * .876])
+    right = np.maximum.reduce([body, -x + 1, (y - x - cut) * .7071 + .9, (-x + 13.5 - (y + R) * .55) * .876])
+    chin = np.maximum.reduce([q - R + .3, 48.0 - q, (abs(x) - y + cut) * .7071 + .9])
+    for part, high in ((left, 5.0), (right, 5.0), (chin, 6.0)):
+        d = part * K
+        p.dark(d, 3.0, .55)
+        p.shade = np.where(d < 0, 1, p.shade)
+        p.paint(inside(d), CLAY)
+        p.z = np.where(d < 0, high * ramp(d, 4.2), p.z)
+    key = np.maximum.reduce([q - R + 1.6, 61.8 - q, (abs(x) - 11.2 + (y + R) * .55) * .876]) * K
+    p.paint(inside(key), (50, 56, 59))
+    p.z = np.where(key < 0, 2.6 * ramp(key, 2.4), p.z)
+    # A step along the inside of the side plates, as if they were two layers thick.
+    side = np.minimum(left, right) * K
+    step = np.maximum(side, (q - 68.6) * K)
+    p.shade *= 1 - .10 * inside(step)
+    p.z -= 1.2 * ramp(step, 1.2) * (step < 0)
+    # What is cut into them.
+    recess(p, round_box(x, y, -74.0, -14, -70.4, 14, .8) * K)
+    for i in range(4):                             # vents, as on the slides of the pistols
+        cx = 17 + i * 4.6
+        recess(p, segment(x, y, (cx - 1.8, 66.6), (cx + 1.8, 58.2), 1.9) * K, 2.0)
+    for cx, cy in ((-72.0, -24.5), (-37.0, 59.5), (51.6, -51.6), (72.0, 24.0)): fastener(p, n / 2 + cx * K, n / 2 + cy * K, 2.3 * K, cx * .1)
+    cross = np.minimum(round_box(x, y, -6, 60.0, 6, 64.4, .6), round_box(x, y, -2.2, 56.2, 2.2, 68.2, .6)) * K
+    recess(p, cross, 1.6, (30, 35, 37))
+    im = p.lit(.60, .08)
     rgb = np.asarray(im).astype(np.float32)
-    rgb[..., :3] = np.clip(rgb[..., :3] * (1 + grain(n, n, 5, .10)[..., None]), 0, 255)
+    rgb[..., :3] = np.clip(rgb[..., :3] * (1 + grain(n, n, 5, .07)[..., None]), 0, 255)
     return Image.fromarray(rgb.astype(np.uint8), "RGBA")
 
 
-def body_glass():                                  # over the dial: a window, seen once and forgotten
-    n = 132 * K // 2 * 2
-    y, x = np.mgrid[0:n, 0:n].astype(np.float32) - (n - 1) / 2
-    r = np.hypot(x, y) / (n / 2)
-    a = np.zeros((n, n), np.float32)
-    big = np.hypot(x + n * .10, y + n * .62) / (n / 2)   # the edge of what is mirrored: a wide curve
-    a += .085 * np.clip((1.32 - big) * n / 6, 0, 1) * np.clip(1.15 - (y / (n / 2) + 1) * .9, 0, 1)
-    a += .16 * np.clip(1 - abs(r - .955) / .035, 0, 1) * np.clip(-(x * .55 + y * .84) / (n / 2) - .35, 0, 1)
-    a *= np.clip((1 - r) * n / 3, 0, 1)
-    return Image.fromarray(np.dstack([np.full((n, n, 3), (232, 240, 244), np.uint8), (np.clip(a, 0, 1) * 255).round().astype(np.uint8)]).astype(np.uint8), "RGBA")
+TILE = 24                 # units: each cell alone in the middle of its place, five to a row
+def body_cells():
+    w, h = 5 * TILE * K, 4 * TILE * K
+    p = Part(w, h)
+    d = np.full_like(p.x, 99)
+    for i in range(20):
+        a, b, *_ = cell(i)
+        ox, oy = (i % 5 + .5) * TILE, (i // 5 + .5) * TILE
+        x, y = p.x / K - ox, p.y / K - oy
+        here = np.maximum(abs(x), abs(y)) < TILE / 2
+        d = np.where(here, cell_shape(x + (a[0] + b[0]) / 2, y + (a[1] + b[1]) / 2, i) * K, d)
+    p.paint(inside(d), (246, 247, 247))
+    p.raise_(d, 1.0, 1.8)
+    return p.lit(.35, 0)
 
 
 def body_low():                                    # the plate that comes up behind a number that is low
-    n = 70 * K
+    n = 76 * K
     p = Part(n, n)
-    d = disc(p.x, p.y, n / 2, n / 2, n / 2 - 1)
-    p.paint(inside(d), CERAMIC)
-    p.raise_(d, 2.6, 4.0)
-    p.groove(d + 3.0 * K, .8, .7)
+    x, y = (p.x - n / 2) / K, (p.y - n / 2) / K
+    d = (level(x, y) - 37.6) * K
+    p.paint(inside(d), CLAY)
+    p.raise_(d, 3.0, 4.0)
+    p.groove(d + 3.2 * K, .8, .6)
     return p.lit(.55, .04)
 
 
-def tile(w=58, h=26, c=6):
-    p = Part(w * K, h * K)
-    return p, cut_box(p.x, p.y, .5, .5, w * K - .5, h * K - .5, c * K)
-def body_vest():                                   # one plate of the vest: 25 points
-    p, d = tile()
-    p.paint(inside(d), CERAMIC)
-    p.raise_(d, 3.4, 4.6)
-    p.groove(cut_box(p.x, p.y, 3.2 * K, 3.2 * K, p.w - 3.2 * K, p.h - 3.2 * K, 4.6 * K), .9, .7)
-    for x in (7.2 * K, p.w - 7.2 * K): p.bolt(x, p.h / 2, 2.0 * K, turn=x * .1)
-    return p.lit(.7, .05)
-def body_vest_bed():                               # where one sits, seen when it is gone
-    p, d = tile()
-    p.paint(inside(d), (74, 81, 84), .95)
-    g = cut_box(p.x, p.y, 1.1 * K, 1.1 * K, p.w - 1.1 * K, p.h - 1.1 * K, 5.4 * K)
+# --- The vest: plates that lean and lie one behind the other ---
+VH, LEAN = 27, 9          # units; LEAN: how far the top is to the right of the foot, as kLean
+WIDTHS = dict(vest=64, vest_short=38)              # the short ones are for a vest of five plates and more
+def slab(VW, inset=.4, c=5.5):
+    p = Part(VW * K, VH * K)
+    x, y = p.x / K, p.y / K
+    lean = x - (VH - y) / VH * LEAN                # 0 at its left flank
+    n = math.hypot(1, LEAN / VH)
+    d = np.maximum.reduce([(inset - lean) / n, (lean - (VW - LEAN) + inset) / n, inset - y, y - VH + inset])
+    d = np.maximum(d, ((x - y) - (VW - c) + inset) * .7071)    # its two sharp corners are cut
+    d = np.maximum(d, ((y - x) - (VH - c) + inset) * .7071)
+    return p, x, y, d * K
+def body_vest(VW):                                   # one plate: 25 points
+    p, x, y, d = slab(VW)
+    p.paint(inside(d), CLAY)
+    p.z += 3.0 * ramp(d, 3.4)
+    lean = x - (VH - y) / VH * LEAN
+    lower = np.maximum(d + 2.6 * K, np.maximum(10.6 - y, (x + y * .55 - (VW - 10.5)) * .876) * K)   # a second layer, set in, its end cut
+    p.z -= .20 * np.maximum(y - 3, 0) * K * (d < 0) * .5
+    p.shade *= 1 - .16 * inside(lower)
+    p.z -= 2.0 * ramp(lower, 1.6)
+    fastener(p, 12.6 * K, 17.6 * K, 2.2 * K)
+    return p.lit(.62, .10)
+def body_vest_bed(VW):                               # where one sits
+    p, x, y, d = slab(VW)
+    p.paint(inside(d), (70, 77, 80), .95)
+    g = d + 1.0 * K
     p.paint(inside(g), (8, 10, 11), .96)
     p.z -= 2.4 * ramp(g, 2.5)
-    for x in (7.2 * K, p.w - 7.2 * K):             # the holes of its screws
-        q = disc(p.x, p.y, x, p.h / 2, 1.5 * K)
-        p.paint(inside(q), (70, 76, 78), .96)
-        p.paint(inside(q + 1.6), (3, 4, 4), .98)
     return p.lit(.8, .05)
+def body_vest_rim(VW):                               # white, for a tint: round the one that takes the next hit
+    p, x, y, d = slab(VW)
+    p.paint(inside(abs(d + .7 * K) - .7 * K), (255, 255, 255))
+    p.a *= p.a > 0
+    return p.lit(0, 0)
+
+
+def body_vest_gone(VW):                              # what is left of one: a splinter at either end, held by the frame
+    p, x, y, d = slab(VW)
+    def splinter(points):                          # right of a broken line, from the top down
+        e = np.full_like(x, -99)
+        for (ax, ay), (bx, by) in zip(points, points[1:]):
+            here = (y >= ay) & (y <= by)
+            e = np.where(here, x - (ax + (bx - ax) * (y - ay) / (by - ay)), e)
+        return e
+    left = splinter([(9.5, 0), (13.5, 7), (10.5, 11), (17.5, 19), (16, 22.5), (min(22, VW * .5), 27)])
+    right = -splinter([(VW - 15, 0), (VW - 9, 6), (VW - 10.5, 10), (VW - 5, 16), (VW - 6, 27)])
+    part = np.maximum(np.minimum(left, right) * .85, d / K + .8) * K
+    p.paint(inside(part), (92, 95, 94))
+    p.z += 2.2 * ramp(part, 2.0)
+    fastener(p, 7.6 * K, 21.0 * K, 1.8 * K)
+    return p.lit(.8, .03)
+
+
+def body_vest_shards(VW):                          # what flies off when it breaks: three pieces, one under the other
+    im = Image.new("RGBA", (VW * K, 3 * VH * K))
+    whole = Image.alpha_composite(body_vest(VW), body_vest_crack(VW))
+    a, b = VW * .36, VW * .66
+    lines = [[(a + 5, -1), (a + 1, 6), (a + 6, 11), (a - 3, 19), (a - 1, 28)], [(b - 1, -1), (b + 5, 8), (b, 15), (b + 1, 20), (b - 6, 28)]]
+    for i in range(3):
+        m = Image.new("L", (VW * K * 4, VH * K * 4), 0)
+        left = lines[i - 1] if i else [(-1, -1), (-1, 28)]
+        right = lines[i] if i < 2 else [(VW + 1, -1), (VW + 1, 28)]
+        ImageDraw.Draw(m).polygon([(x * K * 4, y * K * 4) for x, y in left + right[::-1]], fill=255)
+        m = np.asarray(m.resize((VW * K, VH * K), Image.LANCZOS), np.float32) / 255
+        c = np.asarray(whole, np.float32).copy()
+        c[..., 3] *= m
+        im.paste(Image.fromarray(c.round().astype(np.uint8), "RGBA"), (0, i * VH * K))
+    return im
 
 
 def cracks(seed, w, h, at, arms):                  # lines that run out from where it was hit
@@ -136,33 +229,23 @@ def cracks(seed, w, h, at, arms):                  # lines that run out from whe
             d.line([(x * s, y * s), (u * s, v * s)], fill=255, width=max(1, round(wide * s)))
             if r.random() < .30 and wide > 1.0: run(u, v, a + r.choice((-1, 1)) * r.uniform(.5, 1.0), left * .5, wide * .62)
             x, y, a, left, wide = u, v, a + r.normal(0, .34), left - step, max(wide * .90, .8)
-    for a in arms: run(*at, a + r.normal(0, .1), r.uniform(40, 80), 1.9)
+    for a in arms: run(*at, a + r.normal(0, .1), r.uniform(40, 80), 2.1)
     return np.asarray(im, np.float32).reshape(h, s, w, s).mean(axis=(1, 3)) / 255
-def body_vest_crack():                             # over a plate that has taken a good part of what it can
-    w, h = 58 * K, 26 * K
-    a = cracks(11, w, h, (w * .30, h * .42), (.2, 1.3, 2.8, 4.3, 5.7))
-    p, d = tile()
-    y, x = np.mgrid[0:h, 0:w]
-    dark = a
+def body_vest_crack(VW):                             # over a plate that has taken a good part of what it can
+    w, h = VW * K, VH * K
+    a = cracks(11, w, h, (w * .46, h * .40), (.2, 1.3, 2.8, 4.3, 5.7))
+    p, x, y, d = slab(VW)
+    s = p.x.shape[0] // h
+    edge = np.clip(-d, 0, 1).reshape(h, s, w, s).mean(axis=(1, 3))
     lit = np.clip(np.roll(np.roll(a, 1, 0), 1, 1) - a, 0, 1)
-    edge = np.clip(-cut_box(x + .5, y + .5, .5, .5, w - .5, h - .5, 6 * K), 0, 1)
-    al = np.clip(dark * .95 + lit * .7, 0, 1) * edge
-    rgb = np.where((dark >= lit)[..., None], np.array((28, 30, 30)), np.array((255, 253, 246)))
+    al = np.clip(a * .95 + lit * .7, 0, 1) * edge
+    rgb = np.where((a >= lit)[..., None], np.array((28, 30, 30)), np.array((255, 253, 246)))
     return Image.fromarray(np.dstack([rgb, al * 255]).round().astype(np.uint8), "RGBA")
 
 
-def small(part):                                   # one pixel for a unit, for small screens: the engine makes no mips
-    def made():
-        a = np.asarray(part(), np.float32)
-        a = a[:a.shape[0] // K * K, :a.shape[1] // K * K]
-        al = a[..., 3:] / 255
-        pre = np.dstack([a[..., :3] * al, al]).reshape(a.shape[0] // K, K, a.shape[1] // K, K, 4).mean(axis=(1, 3))
-        return Image.fromarray(np.dstack([pre[..., :3] / np.maximum(pre[..., 3:], 1e-4), pre[..., 3:] * 255]).clip(0, 255).round().astype(np.uint8), "RGBA")
-    return made
-
-
-PARTS = {f.__name__: f for f in (body_gauge, body_glass, body_low, body_vest, body_vest_bed, body_vest_crack)}
-PARTS |= {n + "_s": small(f) for n, f in list(PARTS.items())}
+PARTS = {f.__name__: f for f in (body_shell, body_cells, body_low)}
+for size, wide in WIDTHS.items():
+    for f in (body_vest, body_vest_bed, body_vest_rim, body_vest_gone, body_vest_crack, body_vest_shards): PARTS[f.__name__.replace("vest", size)] = partial(f, wide)
 
 if __name__ == "__main__":
     make(PARTS, __doc__)

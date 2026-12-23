@@ -41,7 +41,7 @@ void rim(HudInk& ink, vec2 at, vec2 extent, float radius, float share, vec4 colo
 } // namespace
 
 void HudPromptCard::update(const HudPrompt& p, float dt) {
-    m_done += dt, m_fresh += dt;
+    m_done += dt, m_fresh += dt, m_sided += dt;
     if (p.empty()) {
         m_shown = std::max(m_shown - dt / 0.12f, 0.0f);
         if (m_shown <= 0.0f) m = {}, m_held = 0.0f, m_placed = false;
@@ -91,22 +91,27 @@ void HudPromptCard::draw(HudInk& ink) const {
         // To its right, unless the picture ends there or the card would lie over the aim. It doesn't change sides for a little.
         const float over = thing.x + kAway + extent.x - (ink.size.x - edge.x), slack = m_placed ? 50.0f : 0.0f;
         const bool level = std::abs(thing.y - 26.0f - middle.y) < kClear + 0.5f * extent.y, across = level && thing.x < middle.x - 30.0f + (m_left ? slack : -slack) && thing.x + kAway + extent.x > middle.x - kClear;
+        const bool was = m_placed;
         m_left = over > (m_left ? -slack : slack) || across, m_placed = true;
         at = glm::clamp(thing + vec2(m_left ? -kAway - extent.x : kAway, -0.5f * extent.y - 26.0f), edge, glm::max(ink.size - edge - extent, edge));
         const vec2 d0 = glm::clamp(middle, at, at + extent) - middle;
         if (std::abs(d0.x) < kClear && std::abs(d0.y) < kClear) at.x = m_left ? middle.x - kClear - extent.x : middle.x + kClear;
+        if (was && std::abs(at.x - m_x) > 70.0f) m_sided = 0.0f; // it has to stand somewhere else: it comes in anew there
+        m_x = at.x;
         // The dot on the thing and the line to the card.
+        const float here = ease(m_sided / 0.14f);
         const vec2 to(std::clamp(thing.x, at.x, at.x + extent.x), std::clamp(thing.y, at.y + 14.0f, at.y + extent.y - 14.0f)), d = to - thing;
         const float far = glm::length(d), ring = 7.0f + 5.0f * (1.0f - in);
-        ink.box(thing - vec2(ring + 2.0f), vec2(2.0f * ring + 4.0f), vec4(0.0f, 0.0f, 0.0f, 0.35f), ring + 2.0f);
+        ink.box(thing - vec2(ring + 2.0f), vec2(2.0f * ring + 4.0f), vec4(0.0f, 0.0f, 0.0f, 0.55f), ring + 2.0f);
         ink.arc(thing, ring, 0.0f, kTurn, kWhite, 1.8f);
         ink.box(thing - vec2(2.4f), vec2(4.8f), kWhite, 2.4f);
         if (far > ring + 6.0f) {
-            const vec2 e = d / far, a = thing + e * (ring + 1.5f), b = thing + e * (ring + 1.5f + (far - ring - 1.5f) * ease(m_shown * 1.3f));
-            ink.stroke(a, b, vec4(0.0f, 0.0f, 0.0f, 0.45f), 4.0f);
+            const vec2 e = d / far, a = thing + e * (ring + 1.5f), b = thing + e * (ring + 1.5f + (far - ring - 1.5f) * std::min(ease(m_shown * 1.3f), here));
+            ink.stroke(a, b, vec4(0.0f, 0.0f, 0.0f, 0.60f), 4.4f);
             ink.stroke(a, b, fade(kWhite, 0.85f), 1.6f);
         }
-        at.x += (m_left ? 8.0f : -8.0f) * (1.0f - in);
+        at.x += (m_left ? 8.0f : -8.0f) * (1.0f - in * here);
+        ink.alpha *= here;
     } else at.y += 8.0f * (1.0f - in);
 
     // The card.
@@ -124,6 +129,7 @@ void HudPromptCard::draw(HudInk& ink) const {
         if (m_done < 0.25f) ink.box(k - vec2(4.5f + 24.0f * m_done), e + vec2(9.0f + 48.0f * m_done), vec4(0.0f), 9.0f, 2.0f, fade(kWhite, 1.0f - m_done / 0.25f));
         x += capWide;
     }
+    ink.alpha *= 0.3f + 0.7f * ease(m_fresh / 0.12f); // another thing: its name comes in
     if (pictured) {
         const vec2 p(x, mid - 0.5f * kPicture);
         ink.box(p, vec2(kPicture), vec4(1.0f, 1.0f, 1.0f, 0.07f), 5.0f, 1.0f, vec4(1.0f, 1.0f, 1.0f, 0.10f));

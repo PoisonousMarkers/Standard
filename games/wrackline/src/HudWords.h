@@ -21,6 +21,6 @@ int rareOf(const ItemDef& item, int worth);
 
 float markOver(ExitKind kind); // m: how high over its place a mark clears a way out
 const char* exitSign(ExitKind kind);
-std::vector<float> tideCurve(const Raid& raid, int steps = 120); // RaidHudState::tide
+std::vector<float> tideCurve(const Raid& raid, int steps = 120); // from 0, its lowest, to 1
 
 } // namespace wl

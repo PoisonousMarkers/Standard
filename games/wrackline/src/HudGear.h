@@ -32,7 +32,6 @@ private:
     void strip(HudInk& ink, vec2 at, const HudState::Carried& gun) const;
     void tiles(HudInk& ink, vec2 at) const;
     void load(HudInk& ink, vec2 at) const;
-    float doing(HudInk& ink, vec2 foot) const; // the height it took
     void list(HudInk& ink, vec2 foot) const;
 
     HudState m;
@@ -40,8 +39,8 @@ private:
     std::vector<Find> m_finds;               // the oldest first
     std::array<float, kGadgetCount> m_used{}; // seconds since one left the hand
     float m_swapped = 100.0f, m_filled = 100.0f, m_lowFor = 100.0f, m_emptyFor = 100.0f, m_chosen = 100.0f; // seconds since
-    float m_load = 0.0f, m_loadFor = 100.0f, m_loadShown = 0.0f, m_doing = 0.0f; // as it is drawn; seconds since it changed; opacity
-    std::string m_doingLine;
+    float m_load = 0.0f, m_loadWas = 0.0f;   // kg: as it is drawn; before the last changes
+    float m_loadFor = 100.0f, m_loadShown = 0.0f, m_open = 0.0f; // seconds since it changed; opacity; the pack's page is open
 };
 
 } // namespace wl

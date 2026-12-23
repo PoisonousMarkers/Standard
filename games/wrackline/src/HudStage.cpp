@@ -1,6 +1,7 @@
 #include "HudStage.h"
 #include "GunKinds.h"
 #include "HudInk.h"
+#include "HudTide.h"
 #include <algorithm>
 #include <cstdio>
 
@@ -9,7 +10,7 @@ namespace wl {
 namespace {
 
 constexpr float kStep = 1.0f / 60.0f;
-constexpr int kLast = 28;
+constexpr int kLast = 49;
 // 1 calm: slack water, a machine far off works       2 aiming, one hunts you, hits of every kind one after another
 // 3 low health, broken vest, the last water          4 all ways out while V is held
 // 5 a thing to pick up, things just picked up        6 the magazine empties and is changed
@@ -20,6 +21,13 @@ constexpr int kLast = 28;
 // 20 every mark of a shot, 0.7 s each, held fire at the end     21 the aim of each gun, from the hip   22 the same, aiming on a machine
 // 23 the muzzle is blocked        24 one machine: notices, hunts, is about to fire, searches, goes     25 all six machines
 // 26 prompts: near an edge, held, one that can't, without a place, a sign     27 no rounds left      28 a stim
+// 40 you see two of three yourself      41 three from one side      42 a key held half way      43 one that can't
+// 44 hurt while you turn      45 hits, glances and weak points, ten a second      46 the same with a pad in the hand, empty
+// 47 a prompt that wanders over the picture, changes and goes
+// Another map's hazard, and none:
+// 30 none     31 a storm, which no map has: only to try the place out     32 the storm is near, out in the open     33 none, the last minutes
+// 34 none, V held     35 the storm, V held     36 a task that gets done     37 the tide's last minute     38 a way out close by and one on its way
+// 39 a long name, everything out of sight
 
 HudState::Watcher watcher(float degrees, float notice, Mood mood, bool warning, RobotKind kind, float metres) {
     HudState::Watcher w{math::radians(degrees), notice, mood, warning};
@@ -94,31 +102,76 @@ HudState body(int n, float t, vec2 screen) {
     }
     if (n == 27) s.ammo = 0, s.reserve = t > 1.0f ? 0 : 40;
     if (n == 28) s.stim = std::fmod(t / 1.5f, 1.0f), s.health = 30.0f;
+    if (n == 40) s.watchers = {watcher(-14, 0.3f + 0.4f * std::fmod(0.4f * t, 1.0f), Mood::Curious, false, RobotKind::Picker, 41), watcher(18, 1, Mood::Hostile, t > 2.0f, RobotKind::Drover, 26), watcher(95, 1, Mood::Hostile, false, RobotKind::Lark, 33)}, s.watchers[0].inView = s.watchers[1].inView = t > 0.4f, s.watchers[0].at = vec2(760.0f + 60.0f * t, 480) * px, s.watchers[1].at = vec2(std::max(1180.0f - 80.0f * t, 900.0f), 505) * px;
+    if (n == 41) s.watchers = {watcher(60, 1, Mood::Hostile, false, RobotKind::Drover, 34), watcher(66, 1, Mood::Hostile, false, RobotKind::Drover, 47), watcher(72, 1, Mood::Hostile, t > 1.5f, RobotKind::Bulwark, 58), watcher(-120, 0.6f, Mood::Curious, false, RobotKind::Gantry, 112)};
+    if (n == 42) s.prompt = {.key = "Hold E", .verb = "Open", .thing = "Breaker's locker", .more = "4 s", .sign = "lock", .held = 0.5f, .at = vec2(1240, 610) * px};
+    if (n == 43) s.prompt = {.verb = "Take", .thing = "Pump casing", .more = "Too heavy, 18.0 kg", .item = "pump_casing", .at = vec2(1240, 610) * px};
+    if (n == 44) s.heading = math::radians(70.0f) * std::max(t - 0.5f, 0.0f), s.health = 74, s.watchers = {watcher(math::degrees(std::remainder(1.2f - s.heading, hud::kTurn)), 1, Mood::Hostile, false, RobotKind::Drover, 31)};
+    if (n == 45) s.aimBlend = 1.0f, s.spreadPixels = 13.0f * px.y, s.onRobot = true, s.onWeak = std::fmod(t, 1.6f) > 0.8f, s.ammo = 28 - static_cast<int>(10.0f * t) % 28, s.aimMetres = 57.0f;
+    if (n == 46) s.keys = HudKeys::of(true, 1), s.gadget = 1, s.ammo = 0, s.prompt = {.key = "Hold X", .verb = "Take", .thing = "Bolts", .more = "4.0 kg", .item = "bolts", .count = 4, .at = vec2(1240, 610) * px};
+    if (n == 47 && t < 4.2f) {
+        const vec2 at = vec2(1500.0f - 260.0f * t, 640.0f + 40.0f * std::sin(5.0f * t));
+        s.prompt = t < 2.4f ? HudPrompt{.key = "E", .verb = "Take", .thing = "Copper cable", .more = "6.0 kg", .item = "copper_cable", .count = 3, .at = at * px} : HudPrompt{.key = "E", .verb = "Take", .thing = "Bolts", .more = "4.0 kg", .item = "bolts", .count = 4, .at = (at + vec2(60, 30)) * px};
+    }
     return s;
 }
+
+// Not in the game: what another map's hazard could look like, to see that the place for it holds. A front comes nearer by
+// steps; the instrument has a bar for each step of the wind.
+class Storm : public HudHazard {
+public:
+    Storm(float now, double here, bool near) : m_now(now), m_here(here), m_near(near) {}
+    std::string phase() const override { return m_near ? "Storm front" : "Wind rising"; }
+    bool urgent() const override { return m_near; }
+    Here here() const override { return {"Reaches you in", hud::clock(m_here), m_here < 60.0}; }
+    std::string more() const override { return "Wind " + number("%.0f", 34.0f * level(m_now)) + " m/s; shelter 60 m off"; }
+    float level(float share) const override { return 0.06f + 0.94f * std::round(7.0f * std::pow(math::saturate(1.12f * share), 1.6f)) / 7.0f * (share < 0.89f ? 1.0f : 0.9f); }
+    void course(HudInk& ink, const Window& w) const override {
+        constexpr int kSteps = 24;
+        for (int i = 0; i < kSteps; ++i) {
+            const float from = static_cast<float>(i) / kSteps, high = w.high * level(from + 0.5f / kSteps);
+            if (from > w.grown) break;
+            ink.crisp({w.at(from) + 1.0f, w.base - high}, {w.wide / kSteps - 2.0f, high}, from < w.now ? hud::fade(hud::kPast, 0.7f) : hud::fade(kSoft, 0.30f));
+        }
+    }
+    void instrument(HudInk& ink, vec2 at, vec2 extent) const override {
+        ink.box(at, extent, hud::kGraphite);
+        const float wind = level(m_now);
+        for (int i = 0; i < 9; ++i) {
+            const float share = static_cast<float>(i) / 8.0f;
+            ink.box(at + vec2(6.0f, extent.y - 12.0f - 12.4f * static_cast<float>(i)), {12.0f + 16.0f * share, 8.0f}, share <= wind ? hud::kWhite : hud::kFaint, 1.0f);
+        }
+    }
+
+private:
+    float m_now;
+    double m_here;
+    bool m_near;
+};
 
 RaidHudState raid(int n, float t, vec2 screen) {
     RaidHudState s;
     const vec2 px = screen / vec2(1920.0f, 1080.0f);
     s.length = 1500.0;
-    s.seconds = (n == 3 ? 1500.0 - 74.0 : 402.0) + t;
-    for (int i = 0; i <= 100; ++i) {
-        const float x = static_cast<float>(i) / 100.0f; // it falls, stands, and comes back
-        s.tide.push_back(x < 0.30f ? 0.75f * (0.5f + 0.5f * std::cos(x / 0.30f * math::kPi)) : x < 0.52f ? 0.0f : 0.5f - 0.5f * std::cos((x - 0.52f) / 0.48f * math::kPi));
-    }
+    s.seconds = (n == 3 ? 1500.0 - 74.0 : n == 37 ? 1500.0 - 62.0 : n == 33 ? 1500.0 - 122.0 : n == 32 ? 1210.0 : 402.0) + t;
     const double left = s.length - s.seconds;
-    s.left = hud::clock(left) + " left";
-    s.phase = n == 3 ? "Last water" : "Slack water";
-    s.hurry = n == 3;
-    s.leftShare = static_cast<float>(left / s.length);
-    s.clock = hud::clock(s.seconds) + " of 25:00";
-    s.place = n == 3 ? "Settling Ponds" : "Causeway";
-    s.floods = n == 3 ? "Floods here in 0:31" : "Floods here in " + hud::clock(939.0 - t);
-    s.floodsSoon = n == 3;
-    s.waterAt = n == 3 ? 3.1f : -9.0f, s.groundAt = n == 3 ? 3.6f : 5.0f;
-    s.water = "Water " + number("%.1f", s.waterAt) + " m; ground " + number("%.1f", s.groundAt) + " m";
+    s.place = n == 3 || n == 37 ? "Settling Ponds" : n == 39 ? "Between Pumphouse Nine and the Keelyard" : "Causeway";
+    if (n == 31 || n == 32 || n == 35) s.hazard = std::make_shared<Storm>(static_cast<float>(s.seconds / s.length), n == 32 ? 41.0 - t : 512.0 - t, n == 32);
+    else if (n != 30 && n != 33 && n != 34) {
+        HudTide::State h;
+        for (int i = 0; i <= 100; ++i) {
+            const float x = static_cast<float>(i) / 100.0f; // it falls, stands, and comes back
+            h.curve.push_back(x < 0.30f ? 0.75f * (0.5f + 0.5f * std::cos(x / 0.30f * math::kPi)) : x < 0.52f ? 0.0f : 0.5f - 0.5f * std::cos((x - 0.52f) / 0.48f * math::kPi));
+        }
+        const bool last = n == 3 || n == 37;
+        h.phase = last ? "Last water" : "Slack water", h.last = last, h.way = last ? 1 : 0;
+        h.water = last ? 3.1f : -9.0f, h.ground = last ? 3.6f : 5.0f, h.floods = last ? 31.0 - t : 939.0 - t;
+        const auto tide = std::make_shared<HudTide>();
+        tide->set(h, 0.0f);
+        s.hazard = tide;
+    }
     s.heading = math::radians(n == 14 ? 40.0f * t : 128.0f + 6.0f * std::sin(0.7f * t));
-    s.all = n == 4;
+    s.all = n == 4 || n == 34 || n == 35;
     const auto spot = [&](float bearing, float metres, float rise, float up) { // where it is for one who looks along the heading
         RaidHudState::Spot p{std::remainder(math::radians(bearing) - s.heading, hud::kTurn), metres, rise, {}};
         if (std::abs(p.angle) < 0.75f) p.at = vec2(960.0f + 1030.0f * std::tan(p.angle), 540.0f - up) * px;
@@ -135,18 +188,21 @@ RaidHudState raid(int n, float t, vec2 screen) {
                                     {"Boat, Keelyard", ExitKind::Boat, 25, 283, 646, 1050}, {"Service hatch", ExitKind::Hatch, 175, 159, kNever, kNever}};
     for (const Way& w : kWays) {
         RaidHudState::Exit e{w.name, "", w.kind, w.metres};
-        const bool last = n == 3;
+        const bool last = n == 3 || n == 37 || n == 33;
         e.open = last ? w.kind == ExitKind::Boat : w.opens == 0.0;
         e.opens = w.opens > 0.0 && w.opens < kNever ? w.opens - t : kNever;
         e.closes = last ? left - 12.0 : w.closes < kNever ? w.closes - t : kNever;
         e.status = w.opens >= kNever ? "Needs a hatch key" : e.open ? "Closes in " + hud::clock(e.closes) : last ? "Closed" : "Opens in " + hud::clock(e.opens);
-        if (n == 11 && w.kind == ExitKind::Skip && w.metres < 50.0f) e.now = true, e.status = "Comes in " + hud::clock(24.0 - t);
-        e.spot = spot(w.bearing, w.metres, w.kind == ExitKind::Skip ? 6.0f : 0.0f, w.kind == ExitKind::Skip ? 120.0f : 40.0f);
+        if ((n == 11 || n == 38 || n == 7) && w.kind == ExitKind::Skip && w.metres < 50.0f) e.now = true, e.status = "Comes in " + hud::clock(24.0 - t);
+        if (n == 38 && w.kind == ExitKind::Gate) e.distance = 24.0f;
+        e.spot = spot(w.bearing, e.distance, w.kind == ExitKind::Skip ? 6.0f : 0.0f, w.kind == ExitKind::Skip ? 120.0f : 40.0f);
         s.exits.push_back(e);
     }
     if (n == 2 || n == 7) s.dangers = {{math::radians(4.0f), true}, {math::radians(-40.0f), false}};
-    if (n == 11 || n == 4) s.lostPack = true, s.packSpot = spot(141, 38, -1.0f, 10), s.packDistance = 38, s.packAngle = s.packSpot.angle;
+    if (n == 11 || n == 4 || n == 39 || n == 5) s.lostPack = true, s.packSpot = spot(141, 38, -1.0f, 10), s.packDistance = 38, s.packAngle = s.packSpot.angle;
     if (n == 10) s.task = RaidHudState::Task{"The way out", "Ring the bell at the buoy", "E", t > 2.5f ? 1 : 0, 3, spot(133, 27, 0, 0), false};
+    if (n == 36) s.task = RaidHudState::Task{"First raid", "Take three things home", "", std::min(static_cast<int>(t), 3), 3, spot(133, 27, 0, 0), t > 3.2f};
+    if (n == 39) s.task = RaidHudState::Task{"The way out", "Go to the gate at the far end of the causeway and wait for the bell", "", 0, 0, spot(310, 212, 0, 0), false};
     return s;
 }
 
@@ -187,6 +243,15 @@ void HudStage::render(Renderer& renderer, float alpha) {
         for (int i = 0; i < 12; ++i)
             if (at(4.5f + 0.1f * static_cast<float>(i))) m_hud.mark(i == 7 ? Mark::Weak : Mark::Hit);
     }
+    if (n == 44) {
+        if (at(0.4f)) m_hud.hurt(1.2f, 22, kVestNone);
+        if (at(1.3f)) m_hud.hurt(std::remainder(1.2f - math::radians(70.0f) * 0.8f, hud::kTurn), 30, kVestSome);
+    }
+    if (n == 45) {
+        constexpr Mark kMarks[] = {Mark::Hit, Mark::Hit, Mark::Plate, Mark::Hit, Mark::Plate, Mark::Plate, Mark::Hit, Mark::Hit, Mark::Weak, Mark::Weak, Mark::Weak, Mark::Hit, Mark::Weak, Mark::Weak, Mark::Weak, Mark::Weak};
+        for (int i = 0; i < 48; ++i)
+            if (at(0.3f + 0.1f * static_cast<float>(i))) m_hud.mark(kMarks[i % 16]);
+    }
     if (n == 12) {
         const std::tuple<float, float, float, VestTook> hits[] = {{0.5f, 20, 6, kVestNone}, {1.4f, 100, 25, kVestAll}, {2.3f, 190, 14, kVestSome}, {3.2f, -60, 40, kVestNone}};
         for (const auto& [when, from, damage, vest] : hits)
@@ -198,11 +263,14 @@ void HudStage::render(Renderer& renderer, float alpha) {
         if (at(0.6f)) m_hud.took({"camera_glass", "Camera glass", 1, 0.4f, 2});
     }
     if (n == 1 && at(0.1f)) m_raidHud.say("Slack water: the sea is at its lowest", "tide");
+    if (n == 7 && at(0.1f)) m_raidHud.say("The skip is on its way: 24 seconds", "way");
     if (n == 3 && at(0.1f)) m_raidHud.say("Last water: time to get out", "tide");
     HudState s = body(n, m_time, screen);
     if (n == 12) s.health = 100.0f - 6.0f * (m_time > 0.5f) - 9.0f * (m_time > 2.3f) - 40.0f * (m_time > 3.2f), s.vest = 75.0f - 25.0f * (m_time > 1.4f) - 5.0f * (m_time > 2.3f);
     m_hud.update(s, kStep);
-    m_raidHud.update(raid(n, m_time, screen), kStep);
+    RaidHudState top = raid(n, m_time, screen);
+    top.aim = s.aimBlend, top.busy = busyWith(s);
+    m_raidHud.update(top, kStep);
     m_time += kStep;
     ++m_frame;
     Scene::render(renderer, alpha);

@@ -26,8 +26,18 @@ struct HudFind {
     int rare = 0;               // 0 to 3 pips
 };
 
+// What to press, as the player has it in the hand now. On a pad "Down" and "Right" are the cross's.
+struct HudKeys {
+    bool pad = false;
+    std::string reload = "R", bandage = "H", stim = "J", use = "E"; // stim and use can be "Hold Down", "Hold X"
+    std::array<std::string, kGadgetCount> gadgets{"4", "5", "6"};   // on a pad only the chosen one has one, the others are ""
+    static HudKeys of(bool pad, int gadget = 0);                    // gadget: the chosen one
+};
+
 struct HudState {
     vec2 screen{1920.0f, 1080.0f};       // pixels
+    float heading = 0.0f;                // radians clockwise from anywhere: only how it changes counts
+    HudKeys keys;
     // Aim
     bool showAim = true;
     float spreadPixels = 20.0f;          // radius of the spread on the screen
@@ -50,6 +60,7 @@ struct HudState {
     float health = 100.0f, maxHealth = 100.0f, stamina = 100.0f, maxStamina = 100.0f;
     bool exhausted = false, alive = true;
     int bandages = 0;
+    float bandageGives = 40.0f;          // points of health
     float bandage = 1.0f;                // progress; 1 = not using one
     int stims = -1;                      // the same; below 0: there are none here at all
     float stim = 1.0f;
@@ -74,6 +85,7 @@ struct HudState {
         RobotKind kind = RobotKind::Drover;
         float metres = 0.0f;
         bool inView = false;             // it is in the picture, with nothing before it
+        std::optional<vec2> at;          // pixels: a little over it, then
     };
     std::vector<Watcher> watchers;
     vec2 figureFrom{0.0f}, figureTo{0.0f}; // pixels: the box your figure is in; the marks around the aim keep off it

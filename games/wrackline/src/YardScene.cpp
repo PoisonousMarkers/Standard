@@ -699,6 +699,9 @@ void YardScene::updateHud(float dt) {
     auto& window = app().window();
     HudState s;
     s.screen = {static_cast<float>(window.width()), static_cast<float>(window.height())};
+    s.heading = -m_view.yaw;
+    s.keys = HudKeys::of(app().input().lastDevice() == InputDevice::Gamepad, static_cast<int>(m_sim->gadgets().chosen()));
+    s.keys.use = useKey();
     const Sim::Aim aim = m_sim->aim(m_view.alpha);
     s.showAim = !m_sim->stance().gunLowered && !handsFull();
     s.spreadPixels = std::tan(math::radians(m_sim->spread())) / std::tan(0.5f * camera.fovY) * 0.5f * s.screen.y;
@@ -728,6 +731,7 @@ void YardScene::updateHud(float dt) {
     s.maxHealth = m_tuning.health.health;
     s.bandages = m_sim->bandages();
     s.bandage = m_sim->bandageProgress();
+    s.bandageGives = m_tuning.health.bandageHeals;
     s.stims = m_sim->field() || m_sim->stims() > 0 ? m_sim->stims() : -1; // the yard has none
     s.stim = m_sim->stimProgress();
     s.vest = m_sim->vest();
@@ -744,6 +748,8 @@ void YardScene::updateHud(float dt) {
         if (r->notice() < 0.05f && r->mood() == Mood::Working) continue;
         const vec3 eye = r->eye();
         s.watchers.push_back({bearing(eye), r->notice(), r->mood(), r->warning(), r->kind(), metresTo(r->position()), inSight(r->id(), eye)});
+        if (HudState::Watcher& w = s.watchers.back(); w.inView) // where it is drawn, between two steps of the game
+            w.at = inFront(vec3(0.0f, 0.7f, 0.0f) + (r->lamp() != kNullEntity && world().valid(r->lamp()) ? vec3(world().interpolatedWorldMatrix(r->lamp(), m_view.alpha)[3]) : eye));
         if (r->id() >= m_lookFrom) last = false;
     }
     if (last || m_looks < 3) m_lookFrom = 0; // round again
@@ -794,7 +800,7 @@ void YardScene::updateHud(float dt) {
         if (g.aiming()) {
             s.gadgetDot = g.chosen() == Gadget::LimpetCharge;
             const bool there = !s.gadgetDot || g.spot(m_sim->hands()).found;
-            s.doing = std::string(gadgetName(g.chosen())) + (!there ? ": nothing in reach to stick it to" : s.gadgetDot ? ": let go to stick it on, R to put it away" : ": let go to throw, R to put it away");
+            s.doing = std::string(gadgetName(g.chosen())) + (!there ? ": nothing in reach to stick it to" : s.gadgetDot ? ": let go to stick it on, " : ": let go to throw, ") + (there ? s.keys.reload + " to put it away" : "");
         } else if (m_sim->hands().free && !useTaken()) {
             if (const auto thing = m_sim->distractions().ahead(motor.feet(), yawForward(m_sim->yaw()))) {
                 const bool cable = thing->kind == BreakKind::Cable;
