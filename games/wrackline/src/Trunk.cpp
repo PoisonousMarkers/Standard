@@ -83,7 +83,7 @@ const TrunkPose& Trunk::step(const TrunkInput& in, const MotionTuning& t, float 
     const float bounce = in.effort / (1.0f + 0.35f * in.sprint) * (1.0f + 0.07f * vary(4)) * t.bounce;
     o.height += in.walk * (-0.035f - 0.030f * std::min(std::hypot(in.ahead, in.across) / 4.4f, 1.5f)) * (1.0f - 0.5f * in.crouch);
     o.height += bounce * math::lerp(0.015f * std::cos(walks), 0.037f * fall, runs);
-    o.give.y += bounce * math::lerp(0.004f, 0.011f, runs) * std::cos(drops - 0.95f);        // the spine gives, a little later
+    o.give.y -= bounce * math::lerp(0.002f, 0.010f, runs) * std::cos(drops - 0.60f); // the spine takes part of it up, so the head stays quieter than the hips
     o.ahead += in.forwards * in.effort * runs * 0.010f * std::cos(drops - 2.2f);
     const float nods = std::cos(drops - pi - 0.75f); // folds a little after the foot takes the weight
     o.chest.x += jog * math::lerp(0.012f, 0.034f, runs) * nods;

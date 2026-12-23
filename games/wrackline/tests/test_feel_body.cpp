@@ -122,7 +122,7 @@ TEST_CASE("running, the back leans, hips and shoulders turn one after the other"
             const auto hips = read(v, a, b, [](const Look& l) { return l.yaw("pelvis"); }), chest = read(v, a, b, [](const Look& l) { return l.yaw("chest"); });
             CAPTURE(hz);
             CAPTURE(sprint);
-            CHECK(lean > (sprint ? 15.0f : 7.0f)); // the old one: 10 and 4 degrees
+            CHECK(lean > (sprint ? 15.0f : 7.0f)); // the old one: 11 and 3 degrees
             CHECK(lean < (sprint ? 22.0f : 12.0f));
             const float after = later(hips, chest, hz, stride); // the old one: 180, a mirror
             CHECK(after > 45.0f);
