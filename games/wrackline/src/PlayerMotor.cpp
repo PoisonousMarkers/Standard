@@ -8,6 +8,7 @@ constexpr float kRadius = 0.3f;
 constexpr float kGravity = 9.81f;
 constexpr float kSwimDepth = 1.2f;  // deeper than this you swim
 constexpr float kFloatDepth = 1.3f; // how far the feet hang under the surface
+constexpr float kDuckAfter = 0.4f;  // s of swimming against something before you look for a way under it
 
 vec3 flat(const vec3& v) { return {v.x, 0.0f, v.z}; }
 float smooth(float t) { return t * t * (3.0f - 2.0f * t); }
@@ -270,7 +271,24 @@ void PlayerMotor::stepSlide(const PlayerInput& in, const vec3& wish, float dt, M
     }
 }
 
-void PlayerMotor::stepSwim(const vec3& wish, const Footing& footing, float dt, MotorEvents& ev) {
+// How much deeper than `depth` there is a way on, where there is none up here: a door that the sea has risen over.
+// Without this a room that fills keeps whoever is in it. 0: no need to, or no such way.
+float PlayerMotor::wayUnder(const vec3& dir, float depth, float surface) const {
+    const vec3 feet = m_body.feet();
+    const float tall = m_body.settings().height;
+    const auto open = [&](float y) {
+        return !m_physics->capsuleCast(vec3(feet.x, y + 0.5f * tall, feet.z), 0.9f * kRadius, 0.5f * tall - kRadius, quat(1, 0, 0, 0), dir, 0.7f, kLayerWorld);
+    };
+    const float top = surface - depth;
+    if (open(top)) return 0.0f;
+    const RayHit floor = m_physics->raycast(Ray{feet + vec3(0.0f, 0.5f, 0.0f), vec3(0, -1, 0)}, 30.0f, kLayerWorld);
+    if (!floor) return 0.0f;
+    for (float down = 0.2f; top - down > floor.point.y; down += 0.2f)
+        if (open(top - down)) return down + 0.1f;
+    return 0.0f;
+}
+
+void PlayerMotor::stepSwim(const PlayerInput& in, const vec3& wish, const Footing& footing, float dt, MotorEvents& ev) {
     applyTuning(0.0f);
     const float over = std::max(carried() - 15.0f, 0.0f);
     const float speed = std::max(m_t->swimSpeed - 0.2f * over / 10.0f, 0.4f);
@@ -278,12 +296,22 @@ void PlayerMotor::stepSwim(const vec3& wish, const Footing& footing, float dt, M
     // Hang at the surface, higher where the floor comes up so the feet find it.
     const vec3 feet = m_body.feet();
     float depth = kFloatDepth;
-    const vec3 ahead = glm::length(wish) > 0.1f ? glm::normalize(wish) * 0.45f : vec3(0.0f);
-    for (const vec3& p : {feet, feet + ahead}) {
+    const bool goes = glm::length(wish) > 0.1f, up = in.jumpHeld || in.jumpPressed;
+    const vec3 way = goes ? glm::normalize(wish) : vec3(0.0f);
+    bool wall = false;
+    for (const vec3& p : {feet, feet + way * 0.45f}) {
         const vec3 from(p.x, footing.waterSurface + 0.1f, p.z);
-        if (const RayHit floor = m_physics->raycast(Ray{from, vec3(0, -1, 0)}, 2.0f, kLayerWorld))
-            depth = std::min(depth, std::max(floor.distance - 0.1f - 0.03f, 0.2f));
+        if (const RayHit floor = m_physics->raycast(Ray{from, vec3(0, -1, 0)}, 2.0f, kLayerWorld)) {
+            if (floor.distance > 0.0f) depth = std::min(depth, std::max(floor.distance - 0.1f - 0.03f, 0.2f));
+            else wall = true; // it stands out of the water there
+        }
     }
+    if (wall && up) depth = 0.2f; // heaves himself up against it, to reach a ledge
+    const float under = goes && !up ? wayUnder(way, depth, footing.waterSurface) : 0.0f;
+    m_against = under > 0.0f ? m_against + dt : 0.0f;
+    if (m_against > kDuckAfter && !findLedge(way).found) m_ducks = true;
+    if (under <= 0.0f) m_ducks = false;
+    if (m_ducks) depth += under;
     const float rise = math::clamp((footing.waterSurface - depth - feet.y) * 5.0f, -2.0f, 2.0f);
     vec3 v = m_body.velocity();
     v.y = math::damp(v.y, rise, 8.0f, dt);
@@ -347,7 +375,7 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
         } else {
             if ((in.jumpHeld || in.jumpPressed) && wishLength > 0.3f)
                 if (const Ledge ledge = findLedge(wishDir); ledge.found) startClimb(ledge, ev);
-            if (m_state == MoveState::Swim) stepSwim(wish, footing, dt, ev);
+            if (m_state == MoveState::Swim) stepSwim(in, wish, footing, dt, ev);
         }
     }
 
@@ -360,7 +388,7 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
         m_wantCrouch = false;
         stand();
         ev.landed = ev.landed || feetBefore.y < m_supportY - 0.3f;
-        stepSwim(wish, footing, dt, ev);
+        stepSwim(in, wish, footing, dt, ev);
     } else if (walking) {
         // --- Sprint ---
         const float facing = wishLength > 0.1f ? glm::degrees(std::acos(math::clamp(move.y / std::max(glm::length(move), 1e-4f), -1.0f, 1.0f))) : 180.0f;

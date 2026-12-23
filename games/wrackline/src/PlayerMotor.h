@@ -109,7 +109,8 @@ private:
     void startClimb(const Ledge& ledge, MotorEvents& ev);
     void stepClimb(float dt, MotorEvents& ev);
     void stepSlide(const PlayerInput& in, const vec3& wish, float dt, MotorEvents& ev);
-    void stepSwim(const vec3& wish, const Footing& footing, float dt, MotorEvents& ev);
+    void stepSwim(const PlayerInput& in, const vec3& wish, const Footing& footing, float dt, MotorEvents& ev);
+    float wayUnder(const vec3& dir, float depth, float surface) const;
     vec3 steer(const vec3& target, float dt); // the next velocity on foot
     void jump(MotorEvents& ev);
     void land(MotorEvents& ev);
@@ -145,6 +146,9 @@ private:
     // roll
     vec3 m_rollDir{0.0f}, m_rollAcross{0.0f}; // m_rollAcross: speed it still had to the side
     float m_rollTime = 0.0f, m_rollIn = 0.0f, m_rollOut = 0.0f; // m/s going in and coming out
+    // swimming
+    float m_against = 0.0f; // s against something that has a way under it
+    bool m_ducks = false;   // and on the way down to that
     // on foot
     vec3 m_accel{0.0f};
     float m_turn = 0.0f; // radians a second

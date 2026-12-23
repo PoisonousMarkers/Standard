@@ -45,4 +45,9 @@ if(SD_BUILD_TESTS)
   add_executable(wrackline_market_sim tools/market_sim.cpp)
   target_link_libraries(wrackline_market_sim PRIVATE wrackline_game)
   target_compile_definitions(wrackline_market_sim PRIVATE WL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/data")
+
+  # Sends made-up players over the whole ground, to find where one falls through or gets stuck. By hand, not a test.
+  add_executable(wrackline_ground_hunt tools/ground_hunt.cpp)
+  target_link_libraries(wrackline_ground_hunt PRIVATE wrackline_game)
+  target_compile_definitions(wrackline_ground_hunt PRIVATE WL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/data")
 endif()
