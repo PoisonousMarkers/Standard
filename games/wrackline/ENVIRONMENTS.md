@@ -71,4 +71,42 @@ to look thick and thin cover thin.
 Heights: up to 0.4 m is walked over; not 0.4 to 0.6; low cover 1.2; 1.2 to 2.2 is a slow climb; not 2.2 to 2.4; high cover 2.5.
 Decoration that has no collision must not look climbable and must not stick out more than 0.15 m below 2.5 m.
 
-Still stand-ins, on hold: the ways out, hanging cables, tip-over crates and exit signs.
+Still on hold: hanging cables, tip-over crates and exit signs.
+
+## The tools
+
+Run with a Python that has NumPy, Pillow and SciPy; `preview.py` also needs `bpy`.
+
+    python tools/env/build.py cable-halls        writes the site's file and its model
+    python tools/env/check.py cable-halls        route times, where each machine fits, sight lines, traps, reachable loot
+    python tools/env/preview.py cable-halls      quick pictures of the file's `shots`, in build/env-preview
+
+- `place.py`: `Site`, the layout as data. A site is a module with `layout()`, and `extras(site, mesh)` for what it alone has.
+- `kit.py`: `Mesh`, the shapes (chamfered box, prism, tube, lathe, panelled wall, weed, drift, rubble) and the GLB.
+- `dress.py`: `LOOKS`, how each named piece is drawn. A site adds its own with `@look("name")` in its own module.
+- `cable_halls.py` is the example to follow.
+
+Parts are named `c<x>_<z>_<material>` by 24 m chunk; those that begin with `n` are small things, hidden beyond 60 m. A site
+stays under about 150 000 triangles, near ones included.
+
+## The land between the sites
+
+`tools/env/flats.py` writes `assets/sites/flats.json` like a site (its middle is the map's middle, ground 0) and also:
+
+- `assets/sites/flats.height`: 1025 x 1025 little-endian uint16, z rows from the bank to the Barrage, x from left to right,
+  over the full 900 m. Height in metres = -16 + value / 65535 * 32. Under a site with `own_ground` it is NOT lowered: the
+  game does that, from 2 m inside `bounds`.
+- `assets/sites/flats.layers.png`: 1025 x 1025 RGBA, how much there is of sand, silt, deep and road (the textures' names).
+
+## The ways out
+
+The real models are being made elsewhere and come as separate files; until then the game shows plain stand-ins of the same
+size. A site only says where they are, in `exits`; keep these spaces clear.
+
+| Kind | Size, x by z by y | |
+|---|---|---|
+| Gate | 5.4 x 1.0 x 5.0 | opening 4.0 x 4.2, the arch only |
+| Skip | floor 2.2 x 2.2, roof 2.3 x 2.3 with its top at 2.46 | hangs on a cable 15 m over the ground you board from. The cable runs along the car's z. Call post 0.35 x 0.35 x 1.5, winch 1.6 x 1.0 x 1.2. The pylon (18 m, one blue band), its foot, the cable and the clip are ours |
+| Bell buoy | 1.2 across, 2.55 above and 0.2 below the water | |
+| Boat | 2.32 x 5.12, sides 0.6, mast 3.2 | |
+| Hatch | plate 2.4 x 2.4 x 0.12, lid 1.5, post 3 m high at x +1.6 | on level concrete |
