@@ -7,9 +7,10 @@ Everything in `games/wrackline/assets/ui` comes from here. No picture is drawn b
 | `signs.py --out ../../../games/wrackline/assets/ui` | the white signs and the fades | Pillow |
 | `fittings.py --out ../../../games/wrackline/assets/ui` | plates, panels, frames, slots, bolts, hoses, lamps, and what lies on them: wear, cracks, salt, mist, a sea chart | numpy, Pillow |
 | `items.py --out <ui>/items --astra <folder> --parts <folder>` | `icon_<item id>.png`, 256 px, one for each item of `items.json` | `pip install bpy` (5.1) |
-| `scenes.py --out <ui>/scenes --astra <folder>` | the Flats, High Staithe, traders and workshops, and `figure.png`, the player cut out | the same |
+| `scenes.py --out <ui>/scenes --astra <folder>` | the Flats, High Staithe, the pack under water (`sunk`), traders and workshops, and `figure.png`, the player cut out | the same |
 
 `--astra` is the unpacked `First-Set-v01` (ten finished icons are copied from it, and its models stand in the scenes).
+`sunk` also needs `loot_lost_pack.glb`, from the folder `PLAYER` in `scenes.py`.
 `--parts` is a folder with a model for each gun part, `<id>.glb`. `--only a,b` makes just those, `scenes.py --quick` a rough
 version. All scenes take about twenty minutes on four processor cores.
 

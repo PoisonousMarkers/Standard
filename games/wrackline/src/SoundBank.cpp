@@ -1,6 +1,27 @@
 #include "SoundBank.h"
+#include <cmath>
 
 namespace wl {
+
+Versions SoundSpec::versions(float metres) const {
+    if ((middle.empty() && far.empty()) || to <= from) return {};
+    const float t = math::saturate((metres - from) / (to - from));
+    auto fade = [](float x) { return std::pair(std::cos(0.5f * math::kPi * x), std::sin(0.5f * math::kPi * x)); };
+    if (middle.empty()) {
+        const auto [out, in] = fade(t);
+        return {out, 0.0f, in};
+    }
+    if (far.empty()) {
+        const auto [out, in] = fade(t);
+        return {out, in, 0.0f};
+    }
+    if (t < 0.5f) {
+        const auto [out, in] = fade(t * 2.0f);
+        return {out, in, 0.0f};
+    }
+    const auto [out, in] = fade(t * 2.0f - 1.0f);
+    return {0.0f, out, in};
+}
 
 bool SoundBank::load(const std::string& folder, std::string* error) {
     m_folder = folder;
@@ -38,6 +59,12 @@ bool SoundBank::parse(const std::string& text, std::string* error) {
         s.nearest = std::max(number(v, "nearest", s.nearest), 0.1f);
         s.farthest = std::max(number(v, "farthest", s.farthest), s.nearest + 0.1f);
         if (v.contains("text") && v["text"].is_string()) s.text = v["text"].get<std::string>();
+        if (v.contains("middle") && v["middle"].is_string()) s.middle = v["middle"].get<std::string>();
+        if (v.contains("far") && v["far"].is_string()) s.far = v["far"].get<std::string>();
+        if (v.contains("reach") && v["reach"].is_array() && v["reach"].size() == 2 && v["reach"][0].is_number() && v["reach"][1].is_number()) {
+            s.from = std::max(v["reach"][0].get<float>(), 0.0f);
+            s.to = v["reach"][1].get<float>();
+        }
         m_entries[name].spec = std::move(s);
     }
     auto table = [&](const char* key, std::map<std::string, std::string>& out) {

@@ -203,6 +203,27 @@ void YardScene::buildMenus() {
     };
     a.toMenu = [this] { openMenu(true); };
     a.go = [this](Area area) { play(area); };
+    a.game = [this]() -> MenuGame {
+        if (m_options.shot >= 0) return {}; // a picture is the same on every machine
+        std::string note;
+        if (!m_campaign) {
+            Campaign::Data data;
+            if (!data.load(&note)) throw std::runtime_error("the game's files: " + note);
+            m_campaign = std::make_shared<Campaign>(app().saves(), std::move(data));
+            m_campaign->seed = m_options.seed;
+        }
+        m_gameNote.clear();
+        switch (m_campaign->open(&note)) {
+        case Campaign::File::None: return {};
+        case Campaign::File::Refused: return {.there = true, .error = "Your game can't be read, and is left as it is: " + note + ". A new game puts it aside."};
+        default: m_gameNote = note; return {.there = true, .where = m_campaign->where()};
+        }
+    };
+    a.goOn = [this] { enterGame(m_gameNote); };
+    a.newGame = [this] {
+        if (std::string error; !m_campaign->startNew(&error)) return m_mainMenu.showError(error);
+        enterGame("A new game. Pack what you own, or go out with the free kit: it is always there.");
+    };
     a.raid = [this] { app().setScene(std::make_unique<RaidScene>(RaidOptions{})); };
     a.home = [this] {
         const Options back{.gadgets = m_options.gadgets, .panel = m_options.panel};
@@ -222,6 +243,12 @@ void YardScene::buildMenus() {
     m_mainMenu.show(false);
     m_pauseMenu.show(false);
     m_bench.build(*this, {[this](int gun, GunSlot slot, const std::string& id, std::string* why) { return m_sim->fitPart(gun, slot, id, why); }, [this] { closeMenus(); }, benchHas()}, m_art.gunArt);
+}
+
+// Where the game is: in a raid, or in High Staithe.
+void YardScene::enterGame(const std::string& notice) {
+    if (m_campaign->out()) app().setScene(std::make_unique<RaidScene>(RaidOptions{.panel = m_options.panel, .game = m_campaign}));
+    else app().setScene(std::make_unique<HomeScene>(Options{.gadgets = true, .panel = m_options.panel}, HomeOptions{.on = true, .game = m_campaign, .notice = notice}));
 }
 
 // --- Gun mods -------------------------------------------------------------------------------
@@ -578,7 +605,7 @@ void YardScene::updateHud(float dt) {
     HudState s;
     s.screen = {static_cast<float>(window.width()), static_cast<float>(window.height())};
     const Sim::Aim aim = m_sim->aim();
-    s.showAim = !m_sim->stance().gunLowered;
+    s.showAim = !m_sim->stance().gunLowered && !handsFull();
     s.spreadPixels = std::tan(math::radians(m_sim->spread())) / std::tan(0.5f * camera.fovY) * 0.5f * s.screen.y;
     s.aimBlend = guns.aimBlend();
     s.onRobot = aim.onRobot;
@@ -605,6 +632,20 @@ void YardScene::updateHud(float dt) {
         const vec3 d = r->position() - motor.feet();
         s.watchers.push_back({std::atan2(glm::dot(d, yawRight(m_sim->yaw())), glm::dot(d, yawForward(m_sim->yaw()))), r->notice(), r->mood(), r->warning()});
     }
+    // Where the figure is on the screen, so that nothing is drawn across it.
+    const vec3 side = camera.rotation * vec3(0.55f, 0.0f, 0.0f); // the gun on the back sticks out
+    const mat4 toClip = camera.projection(s.screen.x / std::max(s.screen.y, 1.0f)) * camera.view();
+    bool any = false;
+    for (const float up : {0.0f, motor.crouched() ? 1.35f : 1.95f}) {
+        for (const float to : {-1.0f, 1.0f}) {
+            const vec4 c = toClip * vec4(motor.feet() + vec3(0.0f, up, 0.0f) + side * to, 1.0f);
+            if (c.w <= 0.05f) continue;
+            const vec2 at{(c.x / c.w * 0.5f + 0.5f) * s.screen.x, (0.5f - c.y / c.w * 0.5f) * s.screen.y};
+            s.figureFrom = any ? glm::min(s.figureFrom, at) : at;
+            s.figureTo = any ? glm::max(s.figureTo, at) : at;
+            any = true;
+        }
+    }
     s.area = m_sim->area();
     if (s.area == Area::Show) {
         // Names over the models ahead of you, and a line more for the one you look at.
@@ -628,7 +669,7 @@ void YardScene::updateHud(float dt) {
         }
         if (looked >= 0) s.labels[static_cast<size_t>(looked)].looked = true;
     }
-    if (m_options.gadgets) {
+    if (m_options.gadgets && !handsFull()) {
         const Gadgets& g = m_sim->gadgets();
         s.gadgets = true;
         for (int i = 0; i < kGadgetCount; ++i) s.gadgetCounts[static_cast<size_t>(i)] = g.count(static_cast<Gadget>(i));

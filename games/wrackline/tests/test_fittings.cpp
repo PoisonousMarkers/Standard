@@ -77,3 +77,16 @@ TEST_CASE("fittings: key hints take the room of their lines") {
     hints.setText("");
     p.frames({1920.0f, 1080.0f});
 }
+
+TEST_CASE("fittings: a name of one line gets smaller, and then shorter, to fit") {
+    UiContext ui;
+    OneLine& name = ui.root().add<OneLine>();
+    name.setFontSize(20.0f);
+    name.say("Long magazine 2", "Long magazine");
+    CHECK(name.text() == "Long magazine 2");
+    const TextLayout whole = name.fitted(ui, 1000.0f);
+    CHECK(whole.size.x < 1000.0f);
+    if (whole.size.x <= 0.0f) return; // no font here
+    CHECK(name.fitted(ui, whole.size.x * 0.9f).size.x <= whole.size.x * 0.9f);
+    CHECK(name.fitted(ui, whole.size.x * 0.4f).size.x <= whole.size.x * 0.4f);
+}

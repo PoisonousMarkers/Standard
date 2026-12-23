@@ -1,0 +1,79 @@
+#pragma once
+// The game from the first raid to the last, without a screen: High Staithe, what you own there, and the raid you
+// are in, all in one file. So a thing is at home or out with you, never both and never neither, whenever the game
+// stops: you are out exactly as long as the file has a raid to go on with.
+#include "Forecast.h"
+#include "RaidGame.h"
+#include "Town.h"
+
+namespace wl {
+
+// What came of a raid, for the page after it.
+struct RaidReport {
+    RaidResult result;
+    int machines = 0, cases = 0;        // broken, opened
+    i64 worth = 0;                      // about what the traders give for what you found
+    std::vector<std::string> contracts; // that can be delivered now, with something you found
+    bool freeKit = false;               // you had it with you
+};
+
+class Campaign {
+public:
+    // A file of its own: a raid of the test pages, or of an older build, is never gone on with here.
+    static constexpr const char* kSlot = "wrackline-game";
+    static constexpr int kVersion = 1; // of what is in it
+
+    struct Data {
+        LootData items;
+        TownData market;
+        RaidRules rules;
+        bool load(std::string* error = nullptr); // from the assets
+    };
+    Campaign(SaveSystem& saves, Data all, std::string slot = kSlot);
+    Campaign(const Campaign&) = delete;
+    Campaign& operator=(const Campaign&) = delete;
+
+    Data data;
+    Home home;
+    HomeHoldings holdings;
+    Town town;
+    RaidProfile profile; // its list of things at home stays empty: those are in `home`
+    std::string boat;    // the buoy where one waits, once the Boathouse can do that
+    u64 seed = 0;        // of the next new game; 0: another one each time
+
+    // --- The file ---
+    enum class File {
+        None,   // there is no game yet
+        Read,
+        Refused // it can't be read, or is from a newer version. It stays as it is, and nothing is saved over it
+    };
+    File open(std::string* note = nullptr); // note: why not, or that it had to take the file before
+    File file() const { return m_state; }
+    bool startNew(std::string* error = nullptr); // and saves it. A file that was refused is kept beside it
+    bool startEmpty(std::string* error = nullptr) { return m_file.startNew(error); } // without a file yet
+    bool save(std::string* error = nullptr);
+    std::string where() const; // "In raid 3, Fair Tide, 14:20 left"
+
+    // --- Out and back ---
+    bool out() const { return home.out(); }
+    Pack ready() const;                // what you would go out with: the free kit when nothing is packed
+    RaidRules rules() const;           // with what the workshops change
+    TownHelp help() const;
+    u32 raidSeed() const;              // the same raid however often you try it by loading
+    void goOut(RaidGame& game);        // begins it; save() after that
+    // Goes on where the file was made. False: it can't, and you are at home with all you set out with.
+    bool resume(RaidGame& game, std::string* error = nullptr);
+    void keep(const RaidGame& game) { profile.raid = game.checkpoint(); } // before a save in the middle of one
+    RaidReport finish(const RaidGame& game); // it has ended; save() at once
+    void callOff();                    // it never was
+
+private:
+    void settle(); // after reading: home and raid agree
+
+    SaveSystem& m_saves;
+    std::string m_slot;
+    HomeFile m_file;
+    File m_state = File::None;
+};
+
+} // namespace wl

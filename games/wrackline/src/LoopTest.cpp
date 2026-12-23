@@ -1,0 +1,217 @@
+#include "LoopTest.h"
+#include "HomeScene.h"
+#include "RaidScene.h"
+#include <SDL3/SDL_events.h>
+
+namespace wl {
+
+namespace {
+constexpr int kPause = 10; // frames between a step and the next, so that every key is up again
+constexpr double kTooLong = 90.0; // seconds: what it waits for won't come
+}
+
+void LoopTest::onAttach(Application& app) {
+    m_app = &app;
+    script();
+}
+
+void LoopTest::check(bool ok, const std::string& what) {
+    if (ok) SD_INFO("selftest: ok      {}", what);
+    else SD_ERROR("selftest: FAILED  {}", what), ++m_failures;
+}
+
+// Through SDL's own queue, so it arrives like any other key.
+void LoopTest::press(int key, bool down) {
+    SDL_Event e{};
+    e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+    e.key.scancode = static_cast<SDL_Scancode>(key);
+    e.key.down = down;
+    SDL_PushEvent(&e);
+}
+void LoopTest::tap(int key) {
+    press(key, true);
+    m_releases.push_back({key, m_frame + 3});
+}
+
+HomeScene* LoopTest::home() const { return dynamic_cast<HomeScene*>(m_app->scene()); }
+RaidScene* LoopTest::raid() const {
+    auto* r = dynamic_cast<RaidScene*>(m_app->scene());
+    return r && r->playing() ? r : nullptr;
+}
+YardScene* LoopTest::menu() const {
+    auto* y = dynamic_cast<YardScene*>(m_app->scene());
+    return y && y->atMainMenu() ? y : nullptr;
+}
+bool LoopTest::page(const char* name) const { return home() && home()->screen().visible() && home()->screen().page() == name; }
+
+std::unique_ptr<Campaign> LoopTest::disk() const {
+    Campaign::Data data;
+    std::string error;
+    if (!data.load(&error)) throw std::runtime_error(error);
+    auto c = std::make_unique<Campaign>(m_app->saves(), std::move(data));
+    if (c->open(&error) != Campaign::File::Read) SD_WARN("the file can't be read: {}", error);
+    return c;
+}
+
+void LoopTest::onFrame(float) {
+    ++m_frame;
+    std::erase_if(m_releases, [&](const auto& r) {
+        if (m_frame < r.second) return false;
+        press(r.first, false);
+        return true;
+    });
+    if (m_through || m_frame < m_next) return;
+    const double now = m_app->timing().timeSeconds;
+    if (m_steps.empty() || m_failures > 0) {
+        m_through = true;
+        m_app->quit();
+        return;
+    }
+    Step& s = m_steps.front();
+    if (!m_acted) {
+        m_acted = true;
+        m_since = now;
+        if (s.act) s.act();
+        return;
+    }
+    if (!s.done()) {
+        if (now - m_since > kTooLong) check(false, s.what);
+        return;
+    }
+    const Step now_ = std::move(s);
+    m_steps.pop_front();
+    check(true, now_.what + " (frame " + std::to_string(m_app->timing().frameIndex) + ")"); // for a picture of it: --frames N --capture FILE
+    if (now_.look) now_.look();
+    m_acted = false;
+    m_next = m_frame + kPause;
+}
+
+// --- What it plays ----------------------------------------------------------------------------
+
+void LoopTest::script() {
+    const auto then = [this](std::string what, std::function<void()> act, std::function<bool()> done, std::function<void()> look = {}) {
+        m_steps.push_back({std::move(what), std::move(act), std::move(done), std::move(look)});
+    };
+    const auto key = [this](SDL_Scancode k) { return [this, k] { tap(k); }; };
+    const auto focused = [this](const char* id) { return m_app->scene()->ui().focused() && m_app->scene()->ui().focused() == m_app->scene()->ui().root().find(id); };
+    const auto playing = [this] { return raid() != nullptr; };
+    const auto reporting = [this] {
+        auto* r = dynamic_cast<RaidScene*>(m_app->scene());
+        return r && r->reporting();
+    };
+    const auto storage = [this] { return page("Storage"); };
+    const auto wait = [this, then](double seconds, const char* what, std::function<void()> look) {
+        then(what, [this] { m_seconds = m_app->timing().timeSeconds; }, [this, seconds] { return m_app->timing().timeSeconds - m_seconds > seconds; }, std::move(look));
+    };
+
+    m_app->saves().remove(Campaign::kSlot);
+
+    // A new game
+    then("the game opens on the main menu, which offers a new game", {}, [this, focused] { return menu() && focused("menu_new"); },
+         [this] { check(!m_app->saves().exists(Campaign::kSlot), "and nothing is saved before there is one"); });
+    then("Enter starts it, in High Staithe", key(SDL_SCANCODE_RETURN), storage, [this] {
+        const Campaign& g = *home()->campaign();
+        check(g.home.storage.empty() && g.home.pack.empty() && g.town.money() == g.data.market.rules.startMoney, "with an empty storage and the town's first money");
+        check(disk()->home.save() == g.home.save() && disk()->town.save() == g.town.save(), "and it is in the file");
+    });
+
+    // Out with the free kit, and home by the gate
+    then("G goes to \"Go out\"", key(SDL_SCANCODE_G), [focused] { return focused("home_out"); });
+    then("Enter opens the page about the raid", key(SDL_SCANCODE_RETURN), [this, focused] { return home() && home()->goingOut() && focused("out_go"); },
+         [this] { check(!home()->campaign()->out(), "which is not the raid yet"); });
+    then("Enter goes out", key(SDL_SCANCODE_RETURN), playing, [this] {
+        const Pack& p = raid()->game().loot().pack;
+        check(p.count("bodkin") == 1 && p.count("bodkin_round") == 24 && p.count("halyard") == 0, "with the free kit");
+        check(disk()->out() && disk()->where().starts_with("In raid 1"), "and the file has the raid at once");
+        tap(SDL_SCANCODE_T);
+        tap(SDL_SCANCODE_K);
+    });
+    wait(0.5, "half a second later", [this] { check(raid() && raid()->game().raid()->seconds() < 30.0 && raid()->game().sim().health() > 99.0f, "T and K, for trying things out, do nothing here"); });
+    then("out by the causeway gate, and the report", [this] {
+        RaidGame& g = raid()->game();
+        g.loot().pack.bag.add(g.loot().data(), "copper_cable", 3); // as if found on the way
+        g.loot().pack.bag.add(g.loot().data(), "scupper", 1);
+        g.sim().motor().teleport(g.map().exits.front().at + vec3(4.0f, 0.05f, 0.0f));
+        g.sim().setLook(0.5f * math::kPi, 0.0f);
+        press(SDL_SCANCODE_W, true);
+    }, reporting, [this] {
+        press(SDL_SCANCODE_W, false);
+        const auto d = disk();
+        check(!d->out() && !d->profile.inRaid() && d->home.count("copper_cable") == 3 && d->home.count("scupper") == 1 && d->town.raids() == 1, "what you carried is at home as soon as you are out");
+        check(d->home.count("bodkin") == 0 && d->home.count("bandage") == 0, "and the free kit went back");
+    });
+    then("Enter leads back to High Staithe", key(SDL_SCANCODE_RETURN), storage);
+
+    // Sell something, and pack the gun
+    then("W turns to the traders", key(SDL_SCANCODE_W), [this] { return page("Trade"); }, [this] { m_money = home()->campaign()->town.money(); });
+    then("Right goes to what they buy", key(SDL_SCANCODE_RIGHT), [] { return true; });
+    then("Enter asks how many", key(SDL_SCANCODE_RETURN), [] { return true; });
+    then("Enter sells one", key(SDL_SCANCODE_RETURN), [this] { return home()->campaign()->town.money() > m_money; },
+         [this] { check(disk()->town.money() == home()->campaign()->town.money() && disk()->home.count("copper_cable") == 2, "which is saved: a copper cable less, some chits more"); });
+    then("Q turns back to the storage", key(SDL_SCANCODE_Q), storage);
+    then("2 shows the guns", key(SDL_SCANCODE_2), [] { return true; });
+    then("E packs the Scupper", key(SDL_SCANCODE_E), [this] { return home()->campaign()->home.pack.count("scupper") == 1; });
+
+    // Out again, stop in the middle, go on, and go down
+    then("G and Enter open the page again", key(SDL_SCANCODE_G), [focused] { return focused("home_out"); });
+    then("for the second raid", key(SDL_SCANCODE_RETURN), [this] { return home() && home()->goingOut(); });
+    then("Esc leads back", key(SDL_SCANCODE_ESCAPE), storage);
+    then("and G", key(SDL_SCANCODE_G), [focused] { return focused("home_out"); });
+    then("and Enter in again", key(SDL_SCANCODE_RETURN), [this] { return home() && home()->goingOut(); });
+    then("out with your own gun", key(SDL_SCANCODE_RETURN), playing, [this] {
+        const Pack& p = raid()->game().loot().pack;
+        check(p.count("scupper") == 1 && p.count("bodkin") == 0 && disk()->home.count("scupper") == 0, "which is not at home any more");
+    });
+    then("Esc pauses", key(SDL_SCANCODE_ESCAPE), [this] {
+        auto* r = dynamic_cast<RaidScene*>(m_app->scene());
+        return r && r->paused();
+    }, [this] { m_was = dynamic_cast<RaidScene*>(m_app->scene())->game().checkpoint(); });
+    then("Down goes to \"Save and go to the main menu\"", key(SDL_SCANCODE_DOWN), [] { return true; });
+    then("Enter goes there", key(SDL_SCANCODE_RETURN), [this, focused] { return menu() && focused("menu_continue"); },
+         [this] { check(disk()->profile.raid == m_was, "the raid is in the file as it was"); });
+    then("Enter goes on with it", key(SDL_SCANCODE_RETURN), playing, [this] {
+        const Raid& r = *raid()->game().raid();
+        check(r.number() == 2 && r.seconds() >= m_was["raid"]["seconds"].get<double>() && r.seconds() < m_was["raid"]["seconds"].get<double>() + 5.0 && raid()->game().loot().pack.count("scupper") == 1, "where it was left");
+    });
+    then("you go down, and the report", [this] { raid()->game().hurt(200.0f, {0.0f, 3.0f, -60.0f}); }, reporting, [this] {
+        const auto d = disk();
+        check(!d->out() && d->home.count("scupper") == 0 && d->home.pack.empty() && d->town.raids() == 2, "the gun is lost");
+        check(d->profile.pack && d->profile.pack->things.dump().find("scupper") != std::string::npos, "and waits on the wrack line");
+    });
+    then("Enter leads back to High Staithe", key(SDL_SCANCODE_RETURN), storage, [this] { m_was = {home()->campaign()->home.save(), home()->campaign()->town.save(), home()->campaign()->profile.toJson()}; });
+
+    // A new start of the game reads the same file as going to the main menu does
+    then("Esc leads to the main menu", key(SDL_SCANCODE_ESCAPE), [this, focused] { return menu() && focused("menu_continue"); });
+    then("Down goes to a new game", key(SDL_SCANCODE_DOWN), [focused] { return focused("menu_new"); });
+    then("which asks first", key(SDL_SCANCODE_RETURN), [focused] { return focused("menu_keep"); });
+    then("Enter keeps the game", key(SDL_SCANCODE_RETURN), [focused] { return focused("menu_new"); });
+    then("Down goes to the test areas", key(SDL_SCANCODE_DOWN), [focused] { return focused("menu_tests"); });
+    then("Enter shows them", key(SDL_SCANCODE_RETURN), [focused] { return focused("menu_test"); });
+    then("Esc leads back from them", key(SDL_SCANCODE_ESCAPE), [focused] { return focused("menu_tests"); });
+    then("Up goes to the new game", key(SDL_SCANCODE_UP), [focused] { return focused("menu_new"); });
+    then("Up goes to \"Continue\"", key(SDL_SCANCODE_UP), [focused] { return focused("menu_continue"); });
+    then("and Enter on with it", key(SDL_SCANCODE_RETURN), storage, [this] {
+        const Campaign& g = *home()->campaign();
+        check(m_was == Json{g.home.save(), g.town.save(), g.profile.toJson()}, "everything is as it was");
+    });
+    then("G once more", key(SDL_SCANCODE_G), [focused] { return focused("home_out"); });
+    then("to the page", key(SDL_SCANCODE_RETURN), [this] { return home() && home()->goingOut(); });
+    then("and out a third time", key(SDL_SCANCODE_RETURN), playing, [this] { check(raid()->game().raid()->lostPack().has_value(), "the lost pack lies there"); });
+    wait(1.0, "a second later the window is closed", {});
+}
+
+int LoopTest::finish() {
+    if (!m_steps.empty()) check(false, "it closed before its end");
+    if (m_failures == 0) {
+        const auto d = disk();
+        double seconds = 0.0;
+        check(d->out() && d->where().starts_with("In raid 3") && fromSave(d->profile.raid["raid"], "seconds", seconds) && seconds > 0.8, "closing the window in a raid saves it");
+        check(d->home.pack.empty() && d->home.count("scupper") == 0, "and nothing of it is at home");
+        d->callOff();
+        check(d->profile.pack.has_value() && !d->out() && d->profile.raids == 2, "should it ever not be readable, the lost pack is still there");
+    }
+    SD_INFO("selftest: {}", m_failures ? "FAILED" : "all passed");
+    return m_failures ? 1 : 0;
+}
+
+} // namespace wl

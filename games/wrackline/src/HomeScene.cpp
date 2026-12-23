@@ -1,8 +1,11 @@
 #include "HomeScene.h"
 #include "PretendRaid.h"
+#include "RaidScene.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_video.h>
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <random>
 #include <stdexcept>
 #include <utility>
@@ -10,7 +13,10 @@
 namespace wl {
 
 namespace {
-constexpr const char* kFile = "home-test"; // not the file of the finished game
+constexpr const char* kFile = "home-test"; // not the file of the real game, see Campaign.h
+// A build that had opened a raid before wrote 2 here, else it is 0.
+constexpr HomeFile::Versions kVersions{.write = 0, .oldest = 0, .newest = 2};
+constexpr int kGameShots = 12;             // staged moments from here on are of the real game
 constexpr int kKeyEvery = 8;               // frames from one scripted key to the next
 
 void press(Key key, bool down) {
@@ -22,21 +28,19 @@ void press(Key key, bool down) {
 }
 } // namespace
 
-void HomeScene::onEnter() {
-    app().setDebugOverlayVisible(false); // F3 brings the engine stats back
+std::string HomeScene::testGame() {
     std::string error;
-    if (!m_items.load(&error)) throw std::runtime_error("the loot files: " + error);
-    if (!m_townData.load(m_items, &error)) throw std::runtime_error("the town's files: " + error);
-    loadTuning(m_tuning);
-    useArt(*this);
-    applyUiLook(ui(), "fonts");
-    useUiSounds(*this, m_tuning.controls.volume);
-    m_rooms.load();
-
-    m_home = std::make_unique<Home>(m_items);
-    m_holdings = std::make_unique<HomeHoldings>(*m_home);
-    m_town = std::make_unique<Town>(m_townData, m_items, *m_holdings);
-    m_file = std::make_unique<HomeFile>(app().saves(), kFile);
+    if (!m_own.items.load(&error)) throw std::runtime_error("the loot files: " + error);
+    if (!m_own.market.load(m_own.items, &error)) throw std::runtime_error("the town's files: " + error);
+    m_own.home = std::make_unique<Home>(m_own.items);
+    m_own.holdings = std::make_unique<HomeHoldings>(*m_own.home);
+    m_own.town = std::make_unique<Town>(m_own.market, m_own.items, *m_own.holdings);
+    m_own.file = std::make_unique<HomeFile>(app().saves(), kFile, kVersions);
+    m_items = &m_own.items;
+    m_market = &m_own.market;
+    m_home = m_own.home.get();
+    m_town = m_own.town.get();
+    m_file = m_own.file.get();
     m_file->add(*m_home);
     m_file->add(townSection(*m_town, [this] { return m_homeOptions.seed ? m_homeOptions.seed : static_cast<u64>(std::random_device{}()); }));
     if (m_homeOptions.shot > 0 || m_options.selftest) m_homeOptions.seed = 1; // the same every time
@@ -47,13 +51,40 @@ void HomeScene::onEnter() {
     if (!fresh && !m_file->load(&error)) notice = "What you own could not be read, and is left as it is: " + error;
     else notice = error;
     if (m_home->callOff()) notice = "That raid was cut short. You have what you set out with.";
+    return notice;
+}
+
+void HomeScene::onEnter() {
+    app().setDebugOverlayVisible(false); // F3 brings the engine stats back
+    loadTuning(m_tuning);
+    useArt(*this);
+    applyUiLook(ui(), "fonts");
+    useUiSounds(*this, m_tuning.controls.volume);
+    m_rooms.load();
+    std::string notice = m_homeOptions.notice;
+    if (m_homeOptions.shot >= kGameShots && !real()) { // pictures of the real game: never saved
+        Campaign::Data data;
+        if (std::string error; !data.load(&error)) throw std::runtime_error("the game's files: " + error);
+        m_homeOptions.game = std::make_shared<Campaign>(app().saves(), std::move(data));
+        m_homeOptions.game->seed = 1;
+        m_homeOptions.game->startEmpty();
+    }
+    if (real()) {
+        Campaign& g = *m_homeOptions.game;
+        m_items = &g.data.items;
+        m_market = &g.data.market;
+        m_home = &g.home;
+        m_town = &g.town;
+    } else {
+        notice = testGame();
+    }
 
     m_screen.addPage({"Storage", [this](UiNode& parent) { m_storage.build(*this, *m_home, m_tuning, &parent); },
                       [this](bool shown) { shown ? m_storage.open() : m_storage.close(); }, [this](Input& in, float dt) { m_storage.update(in, dt); }});
-    m_screen.build(*this, *m_town, {[this] { goOut(); }, [this] { leave(); }, [this] { save(); }});
+    m_screen.build(*this, *m_town, {[this] { real() ? openOut() : goOut(); }, [this] { leave(); }, [this] { save(); }, real() ? "Main menu" : "Close"});
     m_storage.changed = [this] { save(); };
     m_storage.left = [this] { return m_hadFocus && (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) == 0; };
-    label(m_storage.corner(), "\"Go out\" is a raid nobody plays: the game makes up what you find. F8 starts over. F9 gives you some of everything and 500 chits, to try things.", 16.0f, kSoft);
+    if (!real()) label(m_storage.corner(), "\"Go out\" is a raid nobody plays: the game makes up what you find. F8 starts over. F9 gives you some of everything and 500 chits, to try things.", 16.0f, kSoft);
 
     m_report = &ui().root().add<UiNode>();
     m_report->layout.absolute = true;
@@ -80,6 +111,27 @@ void HomeScene::onEnter() {
     });
     m_report->setVisible(false);
 
+    if (real()) {
+        RaidPageActions a;
+        a.real = true;
+        a.choose = [this](Difficulty d) {
+            m_homeOptions.game->profile.difficulty = d;
+            save();
+            openOut(RaidOutFocus::Difficulty);
+        };
+        a.boat = [this](const std::string& at) {
+            m_homeOptions.game->boat = at;
+            save();
+            openOut(RaidOutFocus::Boat);
+        };
+        a.toTown = [this] {
+            m_out.close();
+            m_screen.open("Storage");
+        };
+        a.goOut = [this] { app().setScene(std::make_unique<RaidScene>(RaidOptions{.panel = m_options.panel, .game = m_homeOptions.game})); };
+        m_out.build(*this, std::move(a));
+    }
+
     m_screen.open();
     if (!notice.empty()) m_screen.say(notice);
     app().window().setRelativeMouse(false);
@@ -90,8 +142,8 @@ void HomeScene::onEnter() {
             TownData town;
             std::string why;
             if (!items.load(&why) || !town.load(items, &why)) return m_screen.say(std::string(file) + " has a mistake: " + why);
-            m_items = std::move(items);
-            m_townData = std::move(town);
+            *m_items = std::move(items);
+            *m_market = std::move(town);
             m_home->fit();
             m_town->fit();
             m_storage.dataChanged();
@@ -105,29 +157,87 @@ void HomeScene::onExit() {
     for (const WatchId id : m_watches) app().assetWatcher().unwatch(id);
 }
 
+// Closing the window: another try, if the last one could not save.
+void HomeScene::onQuit() {
+    if (m_unsaved) save();
+}
+
 void HomeScene::leave() {
+    if (m_unsaved) save();
+    if (m_unsaved) { // what is not saved is nowhere but here
+        m_screen.open();
+        return m_screen.say("This could not be saved. It is tried again when you leave, or close the window.");
+    }
+    if (real()) return app().setScene(std::make_unique<YardScene>(Options{.gadgets = true, .panel = m_options.panel})); // the main menu
     if (m_homeOptions.back) app().setScene(m_homeOptions.back());
     else app().quit();
 }
 
 void HomeScene::save() {
     if (m_homeOptions.shot > 0) return;
-    if (std::string error; !m_file->save(&error)) m_screen.say("Not saved: " + error);
+    std::string error;
+    const bool ok = real() ? m_homeOptions.game->save(&error) : m_file->save(&error);
+    m_unsaved = !ok && real();
+    if (!ok) m_screen.say(real() ? error : "Not saved: " + error);
+}
+
+void HomeScene::openOut(RaidOutFocus from) {
+    const Campaign& g = *m_homeOptions.game;
+    const RaidRules rules = g.rules();
+    const TownHelp help = g.help();
+    Pack pack = g.ready();
+    const PackCarried carried(pack, *m_items);
+    RaidOutInfo o;
+    o.raid = g.profile.raids + 1;
+    for (size_t i = 0; i < kDifficulties; ++i) o.difficulties[i] = {rules.difficulties[i].name, difficultyText(rules.difficulties[i])};
+    o.chosen = g.profile.difficulty;
+    o.take = carried.lines(toJson(pack.all()));
+    o.freeKit = m_home->pack.empty();
+    o.load = kilos(pack.weight(*m_items)) + " of " + kilos(pack.carries) + " in the pack.";
+    if (std::none_of(pack.kit.slots.begin() + Pack::kGuns, pack.kit.slots.begin() + Pack::kTool, [](const Stack& s) { return !s.empty(); })) o.load += " You take no gun.";
+    if (g.profile.pack) {
+        o.pack = carried.lines(g.profile.pack->things);
+        o.packNote = std::string("At ") + [&] {
+            const std::string site = RaidGround::siteAt(g.profile.pack->at.z);
+            return site.empty() ? std::string("the wall, between two sites") : site;
+        }() + ". It is there in this raid only.";
+    }
+    if (g.town.number("Forecast", 0.0f) > 0.0f) {
+        const Forecast f = forecast(rules, g.profile.difficulty);
+        char low[64];
+        std::snprintf(low, sizeof(low), " to %s, %.1f m", clockText(f.lowTo).c_str(), static_cast<double>(f.lowest));
+        o.forecast.push_back({"The raid lasts", clockText(f.length)});
+        o.forecast.push_back({"Low water", clockText(f.lowFrom) + low});
+        o.forecast.push_back({"Ways out", ""});
+        for (const Forecast::Exit& e : f.exits)
+            o.forecast.push_back({e.name, e.from >= kNever ? "closed" : e.kind == ExitKind::Hatch ? "always, with a hatch key" : clockText(std::round(e.from)) + " to " + clockText(std::round(e.to))});
+        o.forecast.push_back({"The sea is back", ""});
+        for (const Forecast::Site& s : f.sites) o.forecast.push_back({s.name, s.floods >= kNever || s.floods >= f.length ? "not in this raid" : clockText(std::round(s.floods))});
+    }
+    if (help.heavyPatrols)
+        for (const HeavyPatrol& p : heavyPatrols()) o.patrols += (o.patrols.empty() ? "" : "\n") + p.site + ": " + p.machine;
+    if (g.town.number("Waiting Boat", 0.0f) > 0.0f)
+        for (const ExitPlace& e : RaidGround().map().exits)
+            if (e.kind == ExitKind::Boat) o.boats.push_back(e.name);
+    if (!o.boats.empty() && std::find(o.boats.begin(), o.boats.end(), g.boat) == o.boats.end()) m_homeOptions.game->boat = o.boats.front();
+    o.boat = g.boat;
+    m_screen.close();
+    m_out.out(o, from);
 }
 
 void HomeScene::goOut() {
     if (m_home->pack.empty()) m_home->freeKit(); // nobody goes out with nothing
     const Pack out = m_home->setOut();
-    const auto worth = [this](const std::string& item) { return static_cast<double>(m_townData.worthOf(item)); };
+    const auto worth = [this](const std::string& item) { return static_cast<double>(m_market->worthOf(item)); };
     // One seed for each raid of each game, so a raid can't be tried again by loading.
     const u64 seed = Dice(m_town->save()["seed"].get<u64>(), "raid " + std::to_string(m_home->raid())).next();
-    const PretendHaul haul = pretendRaid(m_items, out, seed, {}, worth);
+    const PretendHaul haul = pretendRaid(*m_items, out, seed, {}, worth);
     m_home->comeBack(m_home->raid(), haul.things);
     m_town->raidOver();
     save();
 
     std::string where;
-    for (const std::string& s : haul.sites) where += (where.empty() ? "" : " and ") + m_items.sites.at(s).name;
+    for (const std::string& s : haul.sites) where += (where.empty() ? "" : " and ") + m_items->sites.at(s).name;
     std::string text = where + ". " + std::to_string(haul.cases) + (haul.cases == 1 ? " case" : " cases") + " opened, " + std::to_string(haul.machines) + (haul.machines == 1 ? " machine" : " machines") + " broken.\n";
     std::map<std::string, int> found;
     for (const Stack& s : haul.found) found[s.item] += s.count;
@@ -144,7 +254,7 @@ void HomeScene::showReport(const std::string& title, const std::string& text, co
     m_reportThings->clearChildren();
     for (const Stack& s : things) {
         SlotBox& slot = m_reportThings->add<SlotBox>();
-        slot.show(m_items, s);
+        slot.show(*m_items, s);
         slot.setFocusable(false);
     }
     m_reportThings->setVisible(!things.empty());
@@ -153,7 +263,7 @@ void HomeScene::showReport(const std::string& title, const std::string& text, co
 }
 
 void HomeScene::sampleThings(int money) {
-    for (const ItemDef& d : m_items.items)
+    for (const ItemDef& d : m_items->items)
         if (d.id != "small_pack") m_home->add(d.id, d.stack > 1 ? d.stack : 1);
     m_town->earn(money);
 }
@@ -167,19 +277,20 @@ void HomeScene::update(float dt) {
         if (i < m_keys.size() && t % kKeyEvery == 0) press(m_keys[i], true);
         if (i < m_keys.size() && t % kKeyEvery == 3) press(m_keys[i], false);
     }
-    if (m_screen.visible() && in.pressed(SDL_SCANCODE_F8)) {
+    if (!real() && m_screen.visible() && in.pressed(SDL_SCANCODE_F8)) {
         m_file->startNew();
         save();
         m_screen.open("Storage");
         m_screen.say("A new game");
     }
-    if (m_screen.visible() && in.pressed(SDL_SCANCODE_F9)) {
+    if (!real() && m_screen.visible() && in.pressed(SDL_SCANCODE_F9)) {
         sampleThings(500);
         save();
         m_screen.say("Some of everything, and 500 chits");
     }
     m_screen.update(in, dt);
-    m_rooms.update(app().audio(), m_screen.visible() ? m_screen.page() : "", m_screen.goingOut(), m_tuning.controls.volume, dt);
+    m_rooms.update(app().audio(), m_screen.visible() ? m_screen.page() : "", m_screen.goingOut() || m_out.visible(), m_tuning.controls.volume, dt);
+    if (real()) m_out.update();
     m_hadFocus = (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) != 0;
 }
 
@@ -201,6 +312,26 @@ void HomeScene::stage() {
     case 9: m_screen.open("Build"); keys({SDL_SCANCODE_RETURN, SDL_SCANCODE_RETURN}); break; // and the question
     case 10: goOut(); break;
     case 11: m_screen.open("Build"), m_keys.assign(18, SDL_SCANCODE_DOWN); break; // a gun part and its tiers
+    case 12: openOut(); break; // before the first raid: the free kit, and no forecast
+    case 13: { // before a later one: everything there is to say
+        Campaign& g = *m_homeOptions.game;
+        for (const Workshop& w : m_market->workshops)
+            while (const WorkshopLevel* next = m_town->next(w.id)) {
+                for (const Amount& a : next->cost) m_home->add(a.item, a.count);
+                m_town->earn(next->money);
+                if (!m_town->upgrade(w.id)) break;
+            }
+        for (const char* item : {"halyard", "scupper", "pack", "vest_50", "bandage", "decoy_bell", "fog_pot", "halyard_round"})
+            for (int i = 0; i < static_cast<int>(m_home->storage.slots.size()); ++i)
+                if (m_home->storage.slots[static_cast<size_t>(i)].item == item) {
+                    m_home->send({Where::Storage, i}, 60);
+                    break;
+                }
+        g.profile.raids = 11;
+        g.profile.pack = LostPack{{20.0f, 5.0f, -140.0f}, toJson(Things{{{Where::Kit, Pack::kGuns}, {"scupper", 1, 1}}, {{Where::Pack, 0}, {"scupper_round", 24, 24}}, {{Where::Pack, 1}, {"copper_cable", 3}}}), 11};
+        openOut();
+        break;
+    }
     default: break;
     }
 }
@@ -226,10 +357,10 @@ void HomeScene::selftestStep() {
     };
     // What the file on the disk says is what is shown.
     const auto saved = [&] {
-        Home h(m_items);
+        Home h(*m_items);
         HomeHoldings holdings(h);
-        Town town(m_townData, m_items, holdings);
-        HomeFile f(app().saves(), kFile);
+        Town town(*m_market, *m_items, holdings);
+        HomeFile f(app().saves(), kFile, kVersions);
         f.add(h);
         f.add(townSection(town, [] { return u64(0); }));
         return f.load() && h.save() == m_home->save() && town.save() == m_town->save();
@@ -259,7 +390,7 @@ void HomeScene::selftestStep() {
     if (t == 38) check(page("Trade") && !m_storage.visible(), "W turns the page, and the storage is shut");
     tap(41, SDL_SCANCODE_RETURN);
     tap(50, SDL_SCANCODE_RETURN);
-    if (t == 60) check(m_town->money() < m_townData.rules.startMoney && saved(), "Enter twice buys one, and it is saved");
+    if (t == 60) check(m_town->money() < m_market->rules.startMoney && saved(), "Enter twice buys one, and it is saved");
     if (t == 60) m_town->earn(100);
 
     tap(62, SDL_SCANCODE_W);

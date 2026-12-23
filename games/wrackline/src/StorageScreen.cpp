@@ -397,8 +397,8 @@ struct StorageScreen::Impl {
         details->setWidth(px(kit)).setHeight(beside ? percent(100) : fill());
         middlePanel->setWidth(px((beside ? 2.0f * kit + kInset : kit) + 2.0f * kInset));
         // The numbers below the plate have to be seen without scrolling.
-        plate.setPicture(low ? 52.0f : 92.0f);
-        plate.box->setPadding(low ? UiEdges(10.0f, 5.0f) : UiEdges(12.0f, 12.0f));
+        plate.setPicture(low ? 52.0f : 78.0f);
+        plate.box->setPadding(low ? UiEdges(10.0f, 5.0f) : UiEdges(12.0f, 9.0f));
         for (SlotNode* n : kitSlots) n->setHigh(low && !beside ? kLowSlot : kPlace.y);
         // The pack scrolls when the pouch and what is under it need the room.
         float most = high(kPackRows);
@@ -550,24 +550,24 @@ struct StorageScreen::Impl {
         press(ready, "Put all away", "storage_put_away", [this] { all([this] { home->putAway(); }); });
         details = &middleRow->add<UiScrollView>();
         flat(*details, vec4(0.0f), 0.0f);
-        details->setPadding(UiEdges(3.0f, 0.0f, 12.0f, 0.0f)).setGap(8.0f); // so that the edge cuts no letter
-        plate.build(*details, 92.0f, 21.0f, 16.0f);
+        details->setPadding(UiEdges(3.0f, 0.0f, 12.0f, 0.0f)).setGap(6.0f); // so that the edge cuts no letter
+        plate.build(*details, 78.0f, 22.0f, 18.0f);
         plate.box->setGap(12.0f).setPadding(UiEdges(12.0f, 12.0f));
         UiNode& item = details->add<UiNode>();
-        item.setGap(3.0f);
-        itemLine = &label(item, "", 16.0f, kSoft);
-        whatLine = &label(item, "", 16.0f, kCream);
-        haveLine = &label(item, "", 16.0f, kSoft);
-        nowLine = &label(item, "", 16.0f, kSoft);
+        item.setGap(2.0f);
+        itemLine = &label(item, "", 17.0f, kSoft);
+        whatLine = &label(item, "", 17.0f, kCream);
+        haveLine = &label(item, "", 17.0f, kSoft);
+        nowLine = &label(item, "", 17.0f, kSoft);
         table = &details->add<UiNode>();
         table->setGap(0.0f);
         for (size_t i = 0; i <= kFacts; ++i) {
             Row r{&table->add<UiNode>(), {}};
             r.line->row().setGap(6.0f);
             for (size_t c = 0; c < std::size(r.cells); ++c) {
-                r.cells[c] = &label(*r.line, "", i == 0 ? 13.0f : 16.0f, c == 1 ? kCream : kSoft, i > 0 && c == 1);
+                r.cells[c] = &label(*r.line, "", i == 0 ? 14.0f : 17.0f, c == 1 ? kCream : kSoft, i > 0 && c == 1);
                 r.cells[c]->wrap = false;
-                r.cells[c]->setWidth(px(c == 0 ? 118.0f : 72.0f));
+                r.cells[c]->setWidth(px(c == 0 ? 134.0f : 76.0f));
             }
             rows.push_back(r);
         }
@@ -587,8 +587,8 @@ struct StorageScreen::Impl {
         UiNode& about = pouch.add<UiNode>();
         about.setWidth(fill()).setGap(3.0f);
         label(about, "Dry pouch", 23.0f, kCream, true);
-        pouchLine = &label(about, "", 17.0f, kSoft);
-        loadLine = &label(*rightPanel, "", 19.0f, kCream);
+        pouchLine = &label(about, "", 18.5f, kSoft);
+        loadLine = &label(*rightPanel, "", 20.0f, kCream);
         corner = &rightPanel->add<UiNode>();
         corner->setGap(10.0f).setMargin(UiEdges(0.0f, 14.0f, 0.0f, 0.0f));
         figure = &rightPanel->add<UiNode>();

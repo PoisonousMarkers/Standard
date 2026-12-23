@@ -1,4 +1,5 @@
 #include "RaidScene.h"
+#include "HomeScene.h"
 #include "SessionLog.h"
 #include <SDL3/SDL_events.h>
 #include <algorithm>
@@ -18,20 +19,6 @@ std::string metres(float v) {
     std::snprintf(b, sizeof(b), "%.1f m", static_cast<double>(v));
     return b;
 }
-std::string percent(float share) { return std::to_string(static_cast<int>(std::lround(share * 100.0f))) + "%"; }
-
-// What a setting changes, from its numbers.
-std::string changes(const DifficultyRules& d) {
-    char line[128];
-    const char* notice = d.noticeTime == 1.0f ? "Machines notice you as usual." : d.noticeTime > 1.0f ? "Machines notice you later." : "Machines notice you sooner.";
-    std::snprintf(line, sizeof(line), "%g minutes. %s damage. %s\n", static_cast<double>(d.minutes), d.damageTaken == 1.0f ? "Normal" : percent(d.damageTaken).c_str(), notice);
-    switch (d.whenDown) {
-    case WhenDown::KeepAllButLoot: return std::string(line) + "Go down and you lose only what you found.";
-    case WhenDown::OneRaidToFetch: return std::string(line) + "Go down and your pack waits on the wrack line for one raid.";
-    default: return std::string(line) + "Go down and your pack is gone for good.";
-    }
-}
-
 std::string where(float z) {
     const std::string site = RaidGround::siteAt(z);
     return site.empty() ? "Between two sites" : site;
@@ -41,12 +28,13 @@ std::string where(float z) {
 
 // --- Setting up -------------------------------------------------------------------------------
 
-RaidScene::RaidScene(RaidOptions o) : PackScene({.selftest = o.selftest, .shot = o.shot > 0 ? o.shot : -1, .gadgets = true, .panel = o.panel}), m_raidShot(o.shot) {}
+RaidScene::RaidScene(RaidOptions o) : PackScene({.selftest = o.selftest, .shot = o.shot > 0 ? o.shot : -1, .gadgets = true, .panel = o.panel}), m_raidShot(o.shot), m_campaign(std::move(o.game)) {}
 
 void RaidScene::onEnter() {
     std::string error;
     if (!m_data.load(&error)) throw std::runtime_error("the loot files: " + error);
-    loadRaidRules(m_rules);
+    if (real()) m_rules = m_campaign->rules(); // with what the workshops change
+    else loadRaidRules(m_rules);
     PackScene::onEnter();
 }
 
@@ -63,7 +51,7 @@ void RaidScene::opened() {
     buildPack(m_game->loot());
     m_props.build(world(), m_art, m_game->map(), m_rules);
     m_props.place(nullptr, true);
-    m_raidHud.build(*this);
+    m_raidHud.build(*this, !real());
     RaidSounds::prepare(m_soundscape.bank());
     RaidPageActions a;
     a.goOn = [this] { goOn(); };
@@ -73,11 +61,19 @@ void RaidScene::opened() {
     };
     a.setOut = [this](bool own) { setOut(own ? RaidGame::Kit::Own : RaidGame::Kit::Free); };
     a.resume = [this] { goPlay(); };
-    a.toStart = [this] {
+    const auto yard = [this] { app().setScene(std::make_unique<YardScene>(Options{.gadgets = true, .panel = m_options.panel})); };
+    a.toStart = [this, yard] {
         if (!m_saveError.empty()) save(); // else opening the pause page did it
-        openStart();
+        if (!real()) return openStart();
+        if (m_saveError.empty()) yard(); // to the main menu
+        else m_pages.pause(m_saveError); // this raid is nowhere but here
     };
-    a.toYard = [this] { app().setScene(std::make_unique<YardScene>(Options{.gadgets = true, .panel = m_options.panel})); };
+    a.toYard = yard;
+    a.real = real();
+    a.toTown = [this] {
+        if (!m_saveError.empty()) save();
+        leaveTo();
+    };
     a.saveAndQuit = [this] { // onQuit() tries again if the pause page could not save
         SessionLog::reason("Save and quit in the menu");
         app().quit();
@@ -92,6 +88,7 @@ void RaidScene::opened() {
         stage();
         return;
     }
+    if (real()) return begin();
     m_store = std::make_unique<RaidStore>(app().saves());
     if (m_options.selftest) app().saves().remove(RaidStore::kSlot);
     const bool first = !app().saves().exists(RaidStore::kSlot);
@@ -101,6 +98,17 @@ void RaidScene::opened() {
         save();
     }
     openStart();
+}
+
+// The raid of the real game: the one it is in, or a new one.
+void RaidScene::begin() {
+    if (m_campaign->out()) return goOn();
+    m_campaign->goOut(*m_game);
+    started();
+}
+
+void RaidScene::leaveTo(const std::string& notice) {
+    app().setScene(std::make_unique<HomeScene>(Options{.gadgets = true, .panel = m_options.panel}, HomeOptions{.on = true, .game = m_campaign, .notice = notice}));
 }
 
 void RaidScene::onQuit() {
@@ -126,6 +134,12 @@ void RaidScene::onQuit() {
 
 void RaidScene::save() {
     m_sinceSave = 0.0f;
+    if (real()) {
+        if (m_campaign->out()) m_campaign->keep(*m_game);
+        m_saveError.clear();
+        m_campaign->save(&m_saveError);
+        return;
+    }
     if (!m_store) return;
     if (m_game->running() && m_page != Page::Start) m_profile.raid = m_game->checkpoint();
     m_saveError.clear();
@@ -156,7 +170,7 @@ void RaidScene::openStart(bool keepFocus) {
         if (raid.is_object() && fromSave(raid, "difficulty", d) && d >= 0 && d < static_cast<int>(kDifficulties) && fromSave(raid, "seconds", seconds) && fromSave(raid, "length", length))
             s.where = m_rules.rules(static_cast<Difficulty>(d)).name + ", " + clockText(length - seconds) + " left";
     }
-    for (size_t i = 0; i < kDifficulties; ++i) s.difficulties[i] = {m_rules.difficulties[i].name, changes(m_rules.difficulties[i])};
+    for (size_t i = 0; i < kDifficulties; ++i) s.difficulties[i] = {m_rules.difficulties[i].name, difficultyText(m_rules.difficulties[i])};
     s.chosen = m_profile.difficulty;
     const PackCarried& pack = m_game->carried();
     Json stays;
@@ -194,6 +208,10 @@ void RaidScene::goPlay() {
 
 void RaidScene::setOut(RaidGame::Kit kit) {
     m_game->begin(m_profile, kit, m_options.selftest || m_raidShot > 0 ? 1u : std::random_device{}());
+    started();
+}
+
+void RaidScene::started() {
     m_result.reset();
     m_raidHud.clear();
     clearShow();
@@ -206,7 +224,13 @@ void RaidScene::setOut(RaidGame::Kit kit) {
 void RaidScene::goOn() {
     std::string error;
     m_raidHud.clear();
-    if (!m_game->resume(m_profile, &error)) {
+    if (real()) {
+        if (!m_campaign->resume(*m_game, &error)) {
+            SD_WARN("{}", error);
+            save();
+            return leaveTo(error + ". You have everything back that you set out with.");
+        }
+    } else if (!m_game->resume(m_profile, &error)) {
         m_game->undo(m_profile);
         m_error = error + ". You have everything back that you set out with.";
         SD_WARN("{}", error);
@@ -230,9 +254,13 @@ void RaidScene::finish() {
     m_result = raid.result();
     m_oldPackGone = raid.lostPack().has_value();
     m_oldPackRaid = m_oldPackGone ? raid.lostPack()->raid : 0;
-    const std::optional<Things> with = m_game->carried().read(m_profile.setOut);
-    m_freeKit = with && std::any_of(with->begin(), with->end(), [](const Thing& t) { return t.stack.free > 0; });
-    m_profile.finish(*m_result);
+    if (real()) {
+        m_report = m_campaign->finish(*m_game);
+        m_freeKit = m_report.freeKit;
+    } else {
+        m_freeKit = RaidGame::withFreeKit(m_data, m_profile);
+        m_profile.finish(*m_result);
+    }
     save();
     if (m_result->how == RaidEnd::Left) {
         openEnd();
@@ -242,27 +270,53 @@ void RaidScene::finish() {
     m_ending = 0.0f;
 }
 
+std::vector<RaidEndInfo::Thing> RaidScene::summed(const Json& things, Which which) {
+    std::vector<RaidEndInfo::Thing> out;
+    for (const Thing& t : m_game->carried().read(things).value_or(Things{})) {
+        const int n = which == Which::Found ? t.stack.found() : which == Which::Own ? t.stack.own : t.stack.found() + t.stack.own;
+        const ItemDef* d = m_data.find(t.stack.item);
+        if (n <= 0 || !d) continue;
+        auto at = std::find_if(out.begin(), out.end(), [&](const auto& o) { return o.item == t.stack.item; });
+        if (at == out.end()) at = out.insert(out.end(), {.name = d->kind == ItemKind::Mod ? d->name.substr(0, d->name.find(',')) : d->name, .item = t.stack.item, .count = 0});
+        at->count += n;
+    }
+    if (!real() && !m_prices) { // the test pages have no town, only its prices
+        m_prices = std::make_unique<TownData>();
+        if (std::string error; !m_prices->load(m_data, &error)) SD_WARN("the town's files: {}", error);
+    }
+    const TownData& prices = real() ? m_campaign->data.market : *m_prices;
+    for (auto& o : out) o.worth = std::llround(static_cast<double>(o.count * prices.worthOf(o.item)) * prices.rules.pay);
+    return out;
+}
+
 void RaidScene::openEnd() {
     halt(Page::End);
     const RaidResult& r = *m_result;
-    const PackCarried& pack = m_game->carried();
     RaidEndInfo e;
+    e.out = r.how == RaidEnd::Left;
     const std::string at = where(m_sim->motor().feet().z);
     e.title = r.how == RaidEnd::Left ? "You got out" : r.how == RaidEnd::Down ? "You went down" : "The sea took you";
     e.facts.push_back(r.how == RaidEnd::Left ? std::pair<std::string, std::string>{"Way out", r.exit} : std::pair<std::string, std::string>{"Where", at});
     e.facts.push_back({"Time", clockText(r.seconds) + " of " + clockText(r.lasts)});
     e.facts.push_back({"Difficulty", m_rules.rules(r.difficulty).name});
-    e.home = pack.lines(r.home);
-    e.lost = pack.lines(r.lost);
+    if (real()) {
+        e.facts.push_back({"Machines", std::to_string(m_report.machines) + " broken"});
+        e.facts.push_back({"Cases", std::to_string(m_report.cases) + " opened"});
+    }
+    e.found = summed(r.home, Which::Found);
+    e.own = summed(r.home, Which::Own);
+    e.lost = summed(r.lost, Which::All);
+    e.coins = real() ? m_campaign->data.market.rules.coins : m_prices->rules.coins;
     if (r.pack) {
         const vec3 start = m_game->ground().start().position;
         const std::string site = RaidGround::siteAt(r.pack->at.z);
-        e.notes.push_back("Your pack lies on the wrack line, " + std::string(site == "Shore" ? "on the shore, " : site.empty() ? "" : "at " + site + ", ") +
-                          std::to_string(static_cast<int>(std::lround(glm::length(r.pack->at - start)))) + " m from where a raid starts. It lies there in the next raid only.");
+        e.pack = "Your pack lies on the wrack line, " + std::string(site == "Shore" ? "on the shore, " : site.empty() ? "" : "at " + site + ", ") +
+                          std::to_string(static_cast<int>(std::lround(glm::length(r.pack->at - start)))) + " m from where a raid starts. It lies there in the next raid only.";
     } else if (!e.lost.empty()) {
         e.notes.push_back("What you lost is gone for good.");
     }
     if (m_oldPackGone) e.notes.push_back("The pack you lost in raid " + std::to_string(m_oldPackRaid) + " was not fetched. It is gone.");
+    for (const std::string& c : m_report.contracts) e.contracts.push_back("You have what a contract asks for: " + c);
     if (m_freeKit) e.notes.push_back("The free kit goes back. You can have it again for every raid.");
     e.error = m_saveError;
     m_pages.end(e);
@@ -284,7 +338,7 @@ void RaidScene::takeEvents() {
             const auto is = [&](Phase p) { return e.text == phaseName(p); };
             line += is(Phase::Slack) ? ": the sea is at its lowest" : is(Phase::Flood) ? ": the water is rising" : is(Phase::LastWater) ? ": time to get out" : "";
         }
-        m_raidHud.say(line);
+        m_raidHud.say(line, e.type == RaidFx::PhaseBegins ? "tide" : "");
     }
     m_game->events.clear();
 }
@@ -319,7 +373,7 @@ void RaidScene::update(float dt) {
     if (m_options.selftest) selftestStep();
     read();
     const Input& in = app().input();
-    if (m_page == Page::Play && !menuOpen() && !m_bench.visible() && m_raidShot <= 0) {
+    if (m_page == Page::Play && !menuOpen() && !m_bench.visible() && m_raidShot <= 0 && !real()) { // for trying things out
         m_skip |= in.pressed(SDL_SCANCODE_T);
         m_hurt |= in.pressed(SDL_SCANCODE_K);
     }
@@ -359,6 +413,7 @@ void RaidScene::updateHud(float dt) {
     const bool bare = m_raidShot >= 13 && m_raidShot <= 19;
     m_hud.setVisible(m_page == Page::Play && !bare);
     m_raidHud.setVisible(!bare);
+    m_raidHud.say(std::exchange(m_notice, {}), "notice", true); // all that is said comes in one place
     PackScene::updateHud(dt);
     RaidHudState s;
     s.error = m_saveError;
@@ -371,7 +426,8 @@ void RaidScene::updateHud(float dt) {
     const PlayerMotor& motor = m_sim->motor();
     const vec3 feet = motor.feet();
     s.left = clockText(raid.left()) + " left";
-    s.phase = std::string(phaseName(raid.phase())) + ", clock " + clockText(raid.seconds()) + " of " + clockText(static_cast<double>(raid.times().length));
+    s.phase = phaseName(raid.phase());
+    s.clock = clockText(raid.seconds()) + " of " + clockText(static_cast<double>(raid.times().length));
     s.hurry = raid.phase() == Phase::LastWater;
     s.leftShare = static_cast<float>(raid.left() / std::max<double>(raid.times().length, 1.0));
 
@@ -389,8 +445,18 @@ void RaidScene::updateHud(float dt) {
         const ExitPlace& place = raid.place(i);
         const bool now = state == Raid::ExitState::Coming || state == Raid::ExitState::Here;
         const bool open = raid.open(i) && state != Raid::ExitState::Used && (place.kind != ExitKind::Hatch || m_game->loot().pack.count(kHatchKey) > 0);
-        s.exits.push_back({place.name, raid.status(i), place.kind, glm::length(raid.afloat(place.at) - feet), now, open});
+        // How long there is, as the clock above counts: down.
+        const Raid::Window w = raid.window(i);
+        const double opens = w.from - raid.seconds(), closes = w.to - raid.seconds();
+        std::string status = raid.status(i);
+        const bool waits = state == Raid::ExitState::Idle && w.from < kNever && opens > 0.0;
+        if (waits) status = "Opens in " + clockText(opens);
+        else if (open && !now && place.kind != ExitKind::Hatch && w.to < kNever) status = "Closes in " + clockText(closes);
+        s.exits.push_back({place.name, status, place.kind, glm::length(raid.afloat(place.at) - feet), now, open, waits ? opens : kNever});
     }
+    const Input& in = app().input();
+    s.all = in.held(SDL_SCANCODE_V) || in.held(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) || m_showAll;
+    if (in.lastDevice() == InputDevice::Gamepad) s.allKey = "LB";
     if (raid.lostPack()) {
         s.lostPack = true;
         s.packDistance = glm::length(raid.lostPack()->at - feet);
@@ -399,7 +465,9 @@ void RaidScene::updateHud(float dt) {
     s.packOpen = m_screen.visible();
     if (!s.packOpen) s.prompt = m_game->prompt();
     // "Skip, lightship: Opens at 4:00" only says why not.
-    s.canUse = std::none_of(s.exits.begin(), s.exits.end(), [&](const auto& e) { return s.prompt.starts_with(e.name + ":"); });
+    s.canUse = true;
+    for (const RaidHudState::Exit& e : s.exits)
+        if (s.prompt.starts_with(e.name + ":")) s.canUse = false, s.prompt = e.name + ": " + e.status;
     m_raidHud.update(s, dt);
 }
 
@@ -455,6 +523,12 @@ void RaidScene::stage() {
         stand({-36.5f, 5.0f, -16.5f}, west - 0.12f, -0.02f);
         break;
     case 3: // down the ground at slack water
+        setOut(RaidGame::Kit::Own);
+        m_game->skipAhead(400.0f);
+        stand({-2.0f, 5.0f, -46.0f}, 0.0f, -0.08f);
+        break;
+    case 25: // the same with the key for all ways out held
+        m_showAll = true;
         setOut(RaidGame::Kit::Own);
         m_game->skipAhead(400.0f);
         stand({-2.0f, 5.0f, -46.0f}, 0.0f, -0.08f);
@@ -783,6 +857,14 @@ void RaidScene::selftestStep() {
         }
         break;
     case 17: // a supply case, the pack, a few shots and the page of the parts
+        if (m_sub == 0 && t == 1) {
+            check(m_raidHud.waysShown() >= 1 && m_raidHud.waysShown() <= 2, "the display names the nearest ways out");
+            press(SDL_SCANCODE_V, true);
+        }
+        if (m_sub == 0 && t == 6) {
+            check(m_raidHud.waysShown() == raid->exits(), "holding V, all of them");
+            press(SDL_SCANCODE_V, false);
+        }
         if (m_sub == 0 && t == 10) press(SDL_SCANCODE_E, true);
         if (m_sub == 0 && t > 10 && until(m_screen.visible(), "holding E opens the supply case, and what is in it")) {
             press(SDL_SCANCODE_E, false);
