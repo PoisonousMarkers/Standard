@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <random>
+#include <sstream>
 #include <stdexcept>
 
 namespace wl {
@@ -28,7 +29,7 @@ constexpr int kSiteShot = 99; // as a --raid-shot
 // --- Setting up -------------------------------------------------------------------------------
 
 RaidScene::RaidScene(RaidOptions o)
-    : PackScene({.selftest = o.selftest, .shot = !o.siteShot.empty() ? kSiteShot : o.shot > 0 ? o.shot : -1, .gadgets = true, .panel = o.panel, .weather = o.weather, .skyAt = o.skyAt, .graphics = o.graphics, .screen = o.screen, .graphicsPage = o.graphicsPage}), m_how(o), m_raidShot(o.siteShot.empty() ? o.shot : kSiteShot), m_campaign(std::move(o.game)) {}
+    : PackScene({.selftest = o.selftest, .shot = !o.siteShot.empty() || !o.view.empty() ? kSiteShot : o.shot > 0 ? o.shot : -1, .gadgets = true, .panel = o.panel, .weather = o.weather, .skyAt = o.skyAt, .graphics = o.graphics, .screen = o.screen, .graphicsPage = o.graphicsPage}), m_how(o), m_raidShot(o.siteShot.empty() && o.view.empty() ? o.shot : kSiteShot), m_campaign(std::move(o.game)) {}
 
 void RaidScene::onEnter() {
     std::string error;
@@ -45,8 +46,27 @@ void RaidScene::onEnter() {
     m_sounds.setSurface([this](const FxEvent& e) { return groundAt(*m_sim, e.position) == Ground::Silt ? Sounds::Silt : Sounds::Concrete; });
 }
 
+namespace {
+// --view: eight numbers for each picture, with commas between the pictures.
+std::vector<SiteFile::Shot> viewsOf(const std::string& list, std::string& why) {
+    std::vector<SiteFile::Shot> out;
+    std::istringstream all(list);
+    for (std::string one; std::getline(all, one, ',');) {
+        SiteFile::Shot v;
+        std::istringstream in(one);
+        if (!(in >> v.eye.x >> v.eye.y >> v.eye.z >> v.look.x >> v.look.y >> v.look.z >> v.fov >> v.minute)) {
+            why = "--view: eight numbers for a picture, eye x y z, look x y z, fov, minute, not \"" + one + "\"";
+            return {};
+        }
+        v.name = std::to_string(out.size() + 1);
+        out.push_back(v);
+    }
+    return out;
+}
+} // namespace
+
 Sim& RaidScene::makeSim(u32) {
-    bool flats = m_how.flats || !m_how.siteShot.empty();
+    bool flats = m_how.flats || !m_how.siteShot.empty() || !m_how.view.empty();
     if (real()) flats = m_campaign->out() ? m_campaign->profile.ground == kFlatsLand : !m_options.selftest && m_raidShot <= 0;
     else if (m_raidShot <= 0 && !m_options.selftest && !m_how.setOut) {
         RaidProfile p; // what can't be read is told on the start page
@@ -55,9 +75,11 @@ Sim& RaidScene::makeSim(u32) {
     std::shared_ptr<const FlatsLand> land;
     if (flats) m_land = land = FlatsLand::load((std::filesystem::path(app().saves().pathOf(RaidStore::kSlot)).parent_path() / "flats").string());
     else m_land = greyLand();
-    if (!m_how.siteShot.empty()) {
+    if (!m_how.siteShot.empty() || !m_how.view.empty()) {
         std::string why;
-        m_pictures = land->pictures(m_how.siteShot, &why);
+        if (!m_how.siteShot.empty()) m_pictures = land->pictures(m_how.siteShot, &why);
+        else m_views = viewsOf(m_how.view, why);
+        for (const SiteFile::Shot& v : m_views) m_pictures.push_back({"view_" + v.name, &v});
         if (m_pictures.empty()) throw std::runtime_error(why);
         // A raid's clock only goes forward.
         std::stable_sort(m_pictures.begin(), m_pictures.end(), [](const auto& a, const auto& b) { return a.shot->minute < b.shot->minute; });
@@ -784,7 +806,7 @@ void RaidScene::showPicture() {
 // window. In the first of those the eye and the reflections start anew.
 void RaidScene::takePictures() {
     namespace fs = std::filesystem;
-    constexpr int kSettle = 14, kDrawn = 2;
+    const int kDrawn = std::max(m_how.drawn, 1), kSettle = 12 + kDrawn;
     if (m_pictureFrame == kSettle) { // it was taken with the last frame
         const RenderStats& r = app().renderer().stats();
         SD_INFO("{}: {} draw calls, {} of them for the sun's shadows, {} for those of lamps and {} for reflections; {} lights, {}k triangles", m_pictures[m_picture].name, r.drawCalls, r.sunShadowDraws, r.shadowDraws - r.sunShadowDraws, r.probeDraws, r.lights, r.triangles / 1000);
