@@ -263,6 +263,8 @@ void ParticleEmitter::spawn(int n, const mat4& from, const mat4& to, const vec3&
         if (factor.frames > 0) {
             u32& bits = m_particles.picture[i];
             bits = (bits & 0xffff0000u) | (static_cast<u32>(factor.firstFrame) + (bits & 0xffffu) % static_cast<u32>(factor.frames));
+        } else if (!randomFrame) {
+            m_particles.picture[i] = (m_particles.picture[i] & 0xffff0000u) | (static_cast<u32>(factor.firstFrame) & 0xffffu);
         }
         m_particles.tint[i] = factor.tint;
         m_particles.ground[i] = factor.ground;
@@ -472,7 +474,8 @@ void buildParticleInstances(const ParticleEmitter& emitter, const mat4& emitterW
             frame = next = static_cast<float>((P.picture[i] & 0xffffu) % static_cast<u32>(frames));
         } else if (frames > 1 && emitter.blendFrames) {
             // Once over the life: the last frame is reached as it ends.
-            const float at = emitter.flipbookFps > 0.0f ? P.age[i] * emitter.flipbookFps : std::clamp(life, 0.0f, 1.0f) * static_cast<float>(frames - 1);
+            const float end = static_cast<float>(frames - 1), begin = std::min(static_cast<float>(P.picture[i] & 0xffffu), end);
+            const float at = begin + (emitter.flipbookFps > 0.0f ? P.age[i] * emitter.flipbookFps : std::clamp(life, 0.0f, 1.0f) * (end - begin));
             frame = std::floor(at);
             next = emitter.flipbookFps > 0.0f ? frame + 1.0f : std::min(frame + 1.0f, static_cast<float>(frames - 1));
             fade = at - frame;

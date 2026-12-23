@@ -591,6 +591,26 @@ TEST_CASE("particles: a spray picks from some of the versions, and lands on its 
     for (const int n : of) CHECK(n > 4);
 }
 
+TEST_CASE("particles: the pictures of a spray can begin further on") {
+    ParticleEmitter e = counting(0.0f);
+    e.flipbookColumns = e.flipbookRows = 4;
+    e.blendFrames = e.mirror = true;
+    e.lifetime = {1.0f, 1.0f};
+    ParticleSpray s;
+    s.count = 8;
+    s.firstFrame = 5;
+    e.emit(s);
+    e.update(kIdentity, 0.0f);
+    std::vector<ParticleInstance> out;
+    buildParticleInstances(e, kIdentity, vec3(0), vec3(0, 0, -1), out);
+    REQUIRE(out.size() == 8);
+    for (const ParticleInstance& p : out) CHECK(p.frame.x == 5.0f);
+    e.update(kIdentity, 0.5f);
+    buildParticleInstances(e, kIdentity, vec3(0), vec3(0, 0, -1), out);
+    REQUIRE(out.size() == 8);
+    for (const ParticleInstance& p : out) CHECK(p.frame.x + p.frame.z == doctest::Approx(10.0f)); // half way to 15
+}
+
 TEST_CASE("particles: a draw is cut at the widest gaps in depth") {
     std::vector<ParticleInstance> far(9);
     const float depths[] = {60, 59, 40, 39.5f, 39, 12, 11, 2, 1.5f};

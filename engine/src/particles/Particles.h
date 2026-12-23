@@ -80,7 +80,8 @@ struct ParticleSpray {
     vec3 velocity{0.0f};          // m/s, added to every one
     vec4 tint{1.0f};              // linear rgb and alpha, times the colour over life
     float ground = 0.0f;          // the height of the ground there, for ParticleCollision::Ground
-    int firstFrame = 0, frames = 0; // with randomFrame: only these of the grid; 0 frames: all of them
+    int firstFrame = 0, frames = 0; // with randomFrame: only these of the grid; 0 frames: all of them.
+                                    // With blendFrames the pictures begin at firstFrame
 };
 
 struct ParticleEmitter {

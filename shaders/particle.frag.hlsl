@@ -83,6 +83,7 @@ float4 main(PSInput input) : SV_Target0 {
     }
 
     float alpha = input.color.a * tex.a * fade;
+    if (Params.x > 0.5) alpha = saturate(alpha); // a colour's alpha over 1 makes a thin picture thicker, not brighter
     float3 premul;
     if (Params.x > 1.5) premul = input.color.rgb * tex.rgb * (input.color.a * fade); // texture rgb carries its alpha
     else premul = input.color.rgb * tex.rgb * alpha;
