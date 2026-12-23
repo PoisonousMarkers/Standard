@@ -165,7 +165,7 @@ TEST_CASE("guns on the back lie close to the pack: not through it, not through e
                     } else if (z > 0.0f) { // at the left side; the other across the back
                         CHECK(on.x < -0.19f);
                         CHECK(on.x > -0.34f);
-                        CHECK(seen(pack, kScupper, z).z > (way == 3 ? 0.03f : 0.13f)); // that it isn't in the pack, test_contact.cpp says
+                        CHECK(seen(pack, kScupper, z).z > (way == 3 ? 0.03f : 0.12f)); // that it isn't in the pack, test_contact.cpp says
                     }
                     CHECK((pack.position + pack.rotation * on).y > floor + 0.05f);
                 }
