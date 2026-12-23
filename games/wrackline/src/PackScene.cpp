@@ -32,19 +32,23 @@ void PackScene::read() {
     }
     if (open) m_sim->setLook(yaw, pitch); // the mouse and the right stick belong to the pack
 
-    // E, or X held on the pad: a tap of X still reloads.
+    // E, or X held on the pad: a tap of X still reloads, except at a case.
     const bool x = in.held(SDL_GAMEPAD_BUTTON_WEST);
     if (m_padWait && !x) {
         if (!in.pressed(SDL_SCANCODE_R)) m_input.reloadPressed = false;
         m_padWait = false;
     }
     m_padHold = x && !open && !m_padWait ? m_padHold + static_cast<float>(app().timing().frameSeconds) : 0.0f;
-    if (x && m_padHold >= kPadHold && m_loot->target().type != Loot::Target::Type::None) m_padUsed = true;
+    // A case takes only a tap, as long as there is something in it to look for.
+    const Loot::Target& ahead = m_loot->target();
+    const Loot::Case* box = ahead.type == Loot::Target::Type::Case ? &m_loot->cases()[static_cast<size_t>(ahead.index)] : nullptr;
+    const bool tap = box && (box->sealed || !box->holds.empty());
+    if (m_padHold > 0.0f && (tap || (m_padHold >= kPadHold && ahead.type != Loot::Target::Type::None))) m_padUsed = true;
     if (m_padUsed && !x) {
         if (in.released(SDL_GAMEPAD_BUTTON_WEST) && !in.pressed(SDL_SCANCODE_R)) m_input.reloadPressed = false;
         m_padUsed = false;
     }
-    m_useHeld = in.held(SDL_SCANCODE_E) || m_padUsed || m_stagedUse;
+    m_useHeld = in.held(SDL_SCANCODE_E) || m_padUsed || std::exchange(m_stagedUse, false);
     m_use |= (m_useHeld && !m_useWas) || in.pressedSinceLastStep(SDL_SCANCODE_E);
     m_useWas = m_useHeld;
     if (open) m_use = false;
@@ -106,6 +110,7 @@ void PackScene::lootEvents() {
         case LootEvent::Type::CaseStarted: m_shown.push_back({Fx::ReloadStart, e.at}); break;
         case LootEvent::Type::CaseOpened: m_shown.push_back({Fx::ReloadDone, e.at}); [[fallthrough]];
         case LootEvent::Type::CaseLooked: openPack(e.index); break;
+        case LootEvent::Type::ItemFound: m_shown.push_back({Fx::ShellIn, e.at}); break;
         case LootEvent::Type::CaseStopped:
         case LootEvent::Type::NoRoom: break;
         }
@@ -137,9 +142,9 @@ void PackScene::lootHud(bool other) {
     } else if (t.type == Loot::Target::Type::Case) {
         const Loot::Case& c = m_loot->cases()[static_cast<size_t>(t.index)];
         const bool wreck = !c.machine.empty();
-        if (m_loot->opening() >= 0) s.prompt = wreck ? "Searching the wreck" : "Opening the supply case";
-        else if (c.sealed) s.prompt = std::string(pad ? "Hold X" : "Hold E") + "   " + (wreck ? "Search the " + c.name : "Open the supply case");
-        else s.prompt = std::string(pad ? "Hold X   " : "E   ") + c.name;
+        if (m_loot->opening() >= 0) s.prompt = wreck ? "Getting into the wreck" : "Opening the supply case";
+        else if (c.sealed) s.prompt = std::string(pad ? "X" : "E") + "   " + (wreck ? "Search the " + c.name : "Open the supply case");
+        else s.prompt = std::string(!pad ? "E   " : c.holds.empty() ? "Hold X   " : "X   ") + c.name + (c.holds.empty() ? ", empty" : "");
     }
     m_lootHud.update(s);
 }

@@ -11,16 +11,17 @@ namespace wl {
 struct LootInput {
     vec3 feet{0.0f}, eye{0.0f}, forward{0, 0, -1}; // of the player; eye and forward of the camera
     bool use = false;     // pressed in this step
-    bool useHeld = false;
     bool able = true;     // alive, with your hands free
+    int looking = -1;     // the case whose page is open: it is searched as long as that lasts
     bool afloat = false;  // one hand to swim: things can be picked up, cases need both
 };
 
 struct LootEvent {
-    enum class Type { PickedUp, Dropped, CaseStarted, CaseStopped, CaseOpened, CaseLooked, NoRoom };
+    enum class Type { PickedUp, Dropped, CaseStarted, CaseStopped, CaseOpened, CaseLooked, ItemFound, NoRoom };
     Type type;
     vec3 at{0.0f};
     int index = -1; // of the case, for the case events
+    std::string item; // ItemFound: what turned up
 };
 
 // A machine that has come apart. `id` has to be its own for the whole raid, also after loading.
@@ -50,6 +51,9 @@ public:
 
     void step(const LootInput& in, float dt);
 
+    using Where = wl::Where; // Storage is at home, never here
+    using Slot = wl::Slot;
+
     // --- The world ---
     struct Case {
         std::string site, name;
@@ -59,9 +63,11 @@ public:
         std::string machine;  // the wreck of one, as in loot.json; empty for the rest
         bool body = false;    // of a wreck: drawn here, because nothing else shows it
         Store holds;
-        float progress = 0.0f; // seconds of opening
+        float progress = 0.0f; // s of opening, then of looking for the next thing
+        int searched = 0;      // that many of its slots have been looked through
         // drawing
-        Entity root = kNullEntity, lid = kNullEntity, lamp = kNullEntity;
+        Entity root = kNullEntity, lid = kNullEntity, lamp = kNullEntity; // lamp: of a wreck, its core
+        Entity glow = kNullEntity;
         float lift = 0.0f; // 0 shut .. 1 up
         u32 obstacle = 0;
     };
@@ -79,6 +85,10 @@ public:
         int index = -1;
     };
     const Target& target() const { return m_target; } // what the use key would work on
+    // Once open a case is searched: its things turn up one after another, and only those can be taken.
+    bool searching(const Case& c) const { return !c.sealed && c.searched < static_cast<int>(c.holds.slots.size()); }
+    bool hidden(const Slot& s, int openCase) const; // there is something, and nobody has seen it yet
+    float searchProgress(const Case& c) const;      // 0..1 of the next thing
     bool holdsCore(const Case& c) const;             // a wreck with one glows until it is taken out
     int opening() const { return m_opening; }         // which case is being opened, or -1
     float openProgress() const;                       // 0..1
@@ -92,8 +102,6 @@ public:
 
     // --- The hands ---
     Pack pack;
-    using Where = wl::Where; // Storage is at home, never here
-    using Slot = wl::Slot;
     Store* store(Where w, int openCase); // null when that case can't be reached into
     Stack at(const Slot& s, int openCase);
     int move(const Slot& from, const Slot& to, int count, int openCase);
@@ -129,6 +137,8 @@ private:
     void spawn(Item& i, const Transform& where, const vec3& velocity);
     void pickUp(int index);
     void stopOpening();
+    void search(float dt);
+    void skipEmpty(Case& c) const; // nobody looks for nothing
     Target find(const LootInput& in) const;
     bool clear(const vec3& from, const vec3& to, Entity except) const;
 

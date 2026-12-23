@@ -135,6 +135,7 @@ bool LootData::parseLoot(const std::string& text, std::string* error) {
         number("Pouch Slot Weight", r.pouchSlotKg, 0.0f);
         r.weightIsLimit = n.value("Weight Is A Limit", r.weightIsLimit);
         number("Case Open Time", r.openTime, 0.0f);
+        number("Item Search Time", r.itemTime, 0.0f);
         number("Case Heard From", r.openNoise, 0.0f);
         r.keepProgress = n.value("Case Keeps Progress", r.keepProgress);
         number("Wreck Heard From", r.searchNoise, 0.0f);
@@ -194,12 +195,12 @@ bool LootData::parseLoot(const std::string& text, std::string* error) {
             m.name = b.at("name").get<std::string>();
             m.core = b.at("core").get<std::string>();
             m.coreChance = b.value("core chance", m.coreChance);
-            m.searchTime = b.value("search", m.searchTime);
+            m.openTime = b.value("open", m.openTime);
             const Json& size = b.at("size"); // whole, like a case's: across, up and along
             m.half = vec3(size.at(0).get<float>(), size.at(1).get<float>(), size.at(2).get<float>()) * 0.5f;
             if (m.name.empty()) wrong(id + " has no name");
             if (m.coreChance < 0.0f || m.coreChance > 1.0f) wrong(id + ": \"core chance\" lies between 0 and 1");
-            if (m.searchTime < 0.0f) wrong(id + ": \"search\" is too small");
+            if (m.openTime < 0.0f) wrong(id + ": \"open\" is too small");
             if (m.half.x <= 0.0f || m.half.y <= 0.0f || m.half.z <= 0.0f) wrong(id + " has no size");
             for (const Json& p : b.at("parts")) m.parts.push_back({p.at("item").get<std::string>(), p.value("chance", 1.0f)});
             if (m.parts.empty()) wrong(id + " has no parts, so its wreck could be empty");

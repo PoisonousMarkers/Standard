@@ -38,8 +38,9 @@ struct LootRules {
     int packSlots = 20, pouchSlots = 2;
     float packKg = 45.0f, pouchSlotKg = 1.0f;
     bool weightIsLimit = true;     // false: the pack takes more than packKg
-    float openTime = 3.0f, openNoise = 15.0f; // s, m
-    bool keepProgress = false;     // letting go of a case does not start it over
+    float openTime = 1.0f, openNoise = 15.0f; // s, m
+    float itemTime = 0.5f;         // s until the next thing in it turns up
+    bool keepProgress = false;     // leaving a case half open does not start it over
     float searchNoise = 20.0f;     // m: a wreck being searched
     int casesMin = 3, casesMax = 5; // at each site
     int stacksMin = 2, stacksMax = 4; // in a case, without the mod
@@ -71,7 +72,7 @@ struct Machine {
     std::string name;              // "Drover"
     std::string core;              // the item only this one has
     float coreChance = 1.0f;       // of finding it whole
-    float searchTime = 2.0f;       // s
+    float openTime = 1.0f;         // s, until you are in it
     vec3 half{0.5f};               // m: how far the wreck reaches from its middle, and up
     std::vector<Salvage> parts;    // the ordinary ones
 };

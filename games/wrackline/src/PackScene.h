@@ -27,7 +27,7 @@ protected:
     LootHud m_lootHud;
 
     u64 m_readFrame = ~u64(0);
-    bool m_use = false, m_useHeld = false, m_useWas = false; // the use key, or X held on the pad
+    bool m_use = false, m_useHeld = false, m_useWas = false; // the use key, or X on the pad
     bool m_packWas = false;                                  // Tab or View was down
     bool m_padUsed = false;                                  // this hold of X was a use, not a reload
     bool m_padWait = false;                                  // X was down when the pack closed: it has to come up first

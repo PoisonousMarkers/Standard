@@ -18,7 +18,7 @@ struct LootOptions {
     u64 seed = 1;  // decides the cases
     int shot = 0;  // a staged moment for screenshots, 1..7
     std::shared_ptr<Trip> trip; // null: just the yard, with an empty pack
-    int storageShot = 0; // the same for the storage, 1..3
+    int storageShot = 0; // the same for the storage, 1..4
     // The storage's self-test goes through several scenes: how far it is, a number to compare, and what went wrong.
     int part = 0, count = 0, failures = 0;
 };

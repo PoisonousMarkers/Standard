@@ -194,12 +194,15 @@ The theme on the main menu stands in for the walk out: `Soundscape::setMenuMusic
 
 ## Loot, the pack and supply cases (`--loot`)
 
-Three to five white cases stand in the yard. Hold E for three seconds to open one; machines hear it from 15 m.
+Three to five white cases stand in the yard. Press E once to open one: the lid takes a second, and
+then its things turn up one after another while the page is open, half a second each. Machines hear both from 15 m.
+Walking off stops it.
 The movement and shooting test without `--loot` has none of this, and no weight on the legs.
 
 | | Keyboard and mouse | Gamepad |
 |---|---|---|
-| Pick up, open a case or search a wreck (hold) | E | hold X |
+| Open a case, search a wreck | E | X |
+| Pick up | E | hold X |
 | Open or close the pack | Tab | View |
 | In the pack: take and place a stack | click, drag, or arrows and Enter | stick or D-pad, A |
 | half of it | right click or F | X |
@@ -248,7 +251,7 @@ Every number is in `assets/data/raid.json`, with the defaults in `src/RaidRules.
   tests of the rules.
 - `RaidSave`: the profile and the checkpoint, in one file.
 - `RaidScene`, `RaidHud`, `RaidProps`: devices, pages, and the sea and ways out as you see them. `--raid-shot N`
-  (1 to 24) shows a staged moment, 13 to 19 the seven sites from above.
+  (1 to 28) shows a staged moment, 13 to 19 the seven sites from above, 25 to 28 wrecks.
 - `RaidGround`: the boxes, both navmeshes, the machines' posts, the places for cases (`raid_...` in `loot.json`) and
   what lies about. `RaidSea`: `RealTide`, the tide of `Tide.h` stretched over a raid's own phases.
 

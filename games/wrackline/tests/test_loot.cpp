@@ -48,17 +48,22 @@ struct Raid : YardWorld {
         }
     }
     void use() {
-        in.use = in.useHeld = true;
+        in.use = true;
         step();
-        in.useHeld = false;
     }
     void open(int index) {
         standAt(index);
-        in.use = in.useHeld = true;
-        step(190);
-        in.useHeld = false;
-        step();
+        in.use = true;
+        step(65);
         REQUIRE_FALSE(loot->cases()[static_cast<size_t>(index)].sealed);
+        look(index);
+    }
+    void look(int index) { // through all of it
+        in.looking = index;
+        for (int i = 0; i < 1000 && loot->searching(loot->cases()[static_cast<size_t>(index)]); ++i) step();
+        in.looking = -1;
+        step();
+        REQUIRE_FALSE(loot->searching(loot->cases()[static_cast<size_t>(index)]));
     }
     int count(Ev e) const {
         return static_cast<int>(std::count_if(events.begin(), events.end(), [&](const LootEvent& x) { return x.type == e; }));
@@ -209,11 +214,12 @@ TEST_CASE("cases: every place in the yard is free, on the ground, and can be ope
         const auto near = r.nav.nearestPoint(p.position + yawForward(p.yaw) * 1.6f, {2.5f, 1.0f, 2.5f});
         REQUIRE(near);
         CHECK(r.nav.isReachable(start, *near));
-        r.in.use = r.in.useHeld = true;
+        r.in.use = true;
         r.step();
         CHECK(r.loot->opening() == i);
-        r.in.useHeld = false;
+        r.in.able = false;
         r.step();
+        r.in.able = true;
         CHECK(r.loot->opening() == -1);
     }
     // They close no way.
@@ -245,7 +251,7 @@ TEST_CASE("cases: solid while they are there, and gone without a trace") {
     CHECK(flat(*free, at) < 0.05f);
 }
 
-TEST_CASE("cases: three seconds with the key held, heard from 15 m all the while") {
+TEST_CASE("cases: one press, one second, heard from 15 m all the while") {
     Raid r;
     r.loot->start(8, {{"yard", vec3(0.0f)}});
     r.standAt(0);
@@ -254,14 +260,14 @@ TEST_CASE("cases: three seconds with the key held, heard from 15 m all the while
     CHECK(r.loot->target().index == 0);
     CHECK(r.noises.empty()); // standing by is quiet
     CHECK(r.loot->store(Loot::Where::Case, 0) == nullptr); // sealed
-    r.in.use = r.in.useHeld = true;
+    r.in.use = true;
     int steps = 0;
     while (r.loot->cases()[0].sealed && steps < 1000) {
         r.step();
         ++steps;
-        if (steps == 90) CHECK(r.loot->openProgress() == doctest::Approx(0.5f).epsilon(0.02));
+        if (steps == 30) CHECK(r.loot->openProgress() == doctest::Approx(0.5f).epsilon(0.02));
     }
-    CHECK(static_cast<float>(steps) * kDt == doctest::Approx(3.0f).epsilon(0.006));
+    CHECK(static_cast<float>(steps) * kDt == doctest::Approx(1.0f).epsilon(0.02));
     CHECK(r.count(Ev::CaseStarted) == 1);
     CHECK(r.count(Ev::CaseOpened) == 1);
     CHECK(r.count(Ev::CaseStopped) == 0);
@@ -278,20 +284,74 @@ TEST_CASE("cases: three seconds with the key held, heard from 15 m all the while
     CHECK(r.loot->store(Loot::Where::Case, 1) == nullptr);
     CHECK(r.loot->store(Loot::Where::Case, -1) == nullptr);
     CHECK(r.loot->store(Loot::Where::Case, 99) == nullptr);
-    r.in.useHeld = false;
     r.use(); // the next press looks inside
     CHECK(r.count(Ev::CaseLooked) == 1);
     CHECK(r.count(Ev::CaseStarted) == 1);
 }
 
-TEST_CASE("cases: letting go, walking off or losing your hands starts it over") {
+TEST_CASE("cases: its things turn up one after another while you look, and only those can be taken") {
     Raid r;
     r.loot->start(8, {{"yard", vec3(0.0f)}});
     r.standAt(0);
-    r.in.use = r.in.useHeld = true;
-    r.step(170);
+    r.use();
+    r.step(65);
+    REQUIRE_FALSE(r.loot->cases()[0].sealed);
+    const Loot::Case& c = r.loot->cases()[0];
+    std::vector<int> filled;
+    for (size_t i = 0; i < c.holds.slots.size(); ++i)
+        if (!c.holds.slots[i].empty()) filled.push_back(static_cast<int>(i));
+    REQUIRE(filled.size() >= 2);
+    const auto seen = [&](int slot) { return !r.loot->at({Loot::Where::Case, slot}, 0).empty(); };
+    const auto open = r.noises.size();
+    r.step(120); // nobody looks: nothing turns up
+    CHECK(r.noises.size() == open);
+    CHECK_FALSE(seen(filled[0]));
+    CHECK(r.loot->hidden({Loot::Where::Case, filled[0]}, 0));
+    CHECK(r.loot->moveAny({Loot::Where::Case, filled[0]}, Loot::Where::Pack, 99, 0) == 0);
+    CHECK(r.loot->move({Loot::Where::Case, filled[0]}, {Loot::Where::Pack, 0}, 99, 0) == 0);
+
+    r.loot->pack.bag.slots[5] = {"bolts", 3};
+    CHECK(r.loot->moveAny({Loot::Where::Pack, 5}, Loot::Where::Case, 3, 0) == 0); // not before you are through it
+    CHECK(r.loot->move({Loot::Where::Pack, 5}, {Loot::Where::Case, filled.back()}, 3, 0) == 0);
+    CHECK(r.loot->pack.bag.slots[5].count == 3);
+
+    r.in.looking = 0;
+    const int each = static_cast<int>(std::lround(r.data.rules.itemTime / kDt));
+    for (size_t n = 0; n < filled.size(); ++n) {
+        r.step(each - 2);
+        CHECK_FALSE(seen(filled[n]));
+        CHECK(r.loot->searchProgress(c) > 0.9f);
+        r.step(2);
+        CHECK(seen(filled[n]));
+        CHECK(r.count(Ev::ItemFound) == static_cast<int>(n) + 1);
+        if (n == 0) { // away for a moment, and what is seen stays seen
+            r.standAt(0, 4.0f);
+            r.step(100);
+            CHECK(r.count(Ev::ItemFound) == 1);
+            CHECK_FALSE(r.loot->hidden({Loot::Where::Case, filled[0]}, 0));
+            const Json saved = r.loot->save();
+            Raid other;
+            other.loot->load(saved);
+            CHECK(other.loot->cases()[0].searched == c.searched);
+            CHECK(other.loot->hidden({Loot::Where::Case, filled[1]}, 0));
+            r.standAt(0);
+        }
+    }
+    CHECK_FALSE(r.loot->searching(c));
+    CHECK(r.noises.size() > open);
+    const size_t heard = r.noises.size();
+    r.step(60);
+    CHECK(r.noises.size() == heard); // done, and quiet
+    CHECK(r.loot->moveAny({Loot::Where::Pack, 5}, Loot::Where::Case, 3, 0) == 3);
+}
+
+TEST_CASE("cases: walking off or losing your hands starts it over") {
+    Raid r;
+    r.loot->start(8, {{"yard", vec3(0.0f)}});
+    r.standAt(0);
+    r.in.use = true;
+    r.step(50);
     REQUIRE(r.loot->opening() == 0);
-    SUBCASE("letting go") { r.in.useHeld = false; }
     SUBCASE("walking off") { r.standAt(0, 2.2f); }
     SUBCASE("going down") { r.in.able = false; }
     SUBCASE("swimming") { r.in.afloat = true; }
@@ -303,12 +363,11 @@ TEST_CASE("cases: letting go, walking off or losing your hands starts it over") 
     r.in.able = true;
     r.in.afloat = false;
     r.standAt(0);
-    r.in.useHeld = true;
-    r.step(60); // holding on is not enough: it takes a new press
+    r.step(60); // it takes a new press
     CHECK(r.loot->opening() == -1);
     CHECK(r.noises.size() == heard);
     r.in.use = true;
-    r.step(170);
+    r.step(50);
     CHECK(r.loot->cases()[0].sealed);
     r.step(15);
     CHECK_FALSE(r.loot->cases()[0].sealed);
@@ -319,13 +378,14 @@ TEST_CASE("cases: with \"Case Keeps Progress\" it goes on where you left it") {
     r.data.rules.keepProgress = true;
     r.loot->start(8, {{"yard", vec3(0.0f)}});
     r.standAt(0);
-    r.in.use = r.in.useHeld = true;
-    r.step(120);
-    r.in.useHeld = false;
+    r.in.use = true;
+    r.step(40);
+    r.standAt(0, 2.5f);
     r.step(200);
     CHECK(r.loot->cases()[0].sealed);
-    r.in.use = r.in.useHeld = true;
-    r.step(55);
+    r.standAt(0);
+    r.in.use = true;
+    r.step(15);
     CHECK(r.loot->cases()[0].sealed);
     r.step(10);
     CHECK_FALSE(r.loot->cases()[0].sealed);
@@ -373,7 +433,7 @@ TEST_CASE("cases: a Drover hears one being opened at 14 m and not at 16") {
         in.feet = {-10, 0, -36}; // the Drover's own idea of the player stays far away
         in.eye = in.feet + vec3(0, 1.65f, 0);
         in.forward = glm::normalize(vec3(-10, 0.4f, -35) - in.eye);
-        in.use = in.useHeld = true;
+        in.use = true;
         bool heard = false;
         for (int i = 0; i < 200; ++i) {
             loot.step(in, kDt);
@@ -636,11 +696,10 @@ void standBy(Raid& r, int index, int way, float out) {
 }
 void search(Raid& r, int index) {
     standBy(r, index, 2, 0.6f);
-    r.in.use = r.in.useHeld = true;
-    r.step(static_cast<int>(r.data.machines.at(r.loot->cases()[static_cast<size_t>(index)].machine).searchTime / kDt) + 5);
-    r.in.useHeld = false;
-    r.step();
+    r.in.use = true;
+    r.step(static_cast<int>(r.data.machines.at(r.loot->cases()[static_cast<size_t>(index)].machine).openTime / kDt) + 5);
     REQUIRE_FALSE(r.loot->cases()[static_cast<size_t>(index)].sealed);
+    r.look(index);
 }
 std::vector<Stack> inside(const Loot::Case& c) {
     std::vector<Stack> all;
@@ -766,15 +825,15 @@ TEST_CASE("wrecks: searching takes each machine's own time, and is heard all the
         CHECK(r.loot->target().type == Loot::Target::Type::Case);
         CHECK(r.noises.empty());
         CHECK(r.loot->store(Loot::Where::Case, 0) == nullptr); // not searched yet
-        r.in.use = r.in.useHeld = true;
+        r.in.use = true;
         int steps = 0;
-        const int half = static_cast<int>(std::lround(0.5f * r.data.machines.at(kind).searchTime / kDt));
+        const int half = static_cast<int>(std::lround(0.5f * r.data.machines.at(kind).openTime / kDt));
         while (r.loot->cases()[0].sealed && steps < 1000) {
             r.step();
             if (++steps == half) CHECK(r.loot->openProgress() == doctest::Approx(0.5f).epsilon(0.03));
         }
         took[kind] = static_cast<float>(steps) * kDt;
-        CHECK(took[kind] == doctest::Approx(r.data.machines.at(kind).searchTime).epsilon(0.012));
+        CHECK(took[kind] == doctest::Approx(r.data.machines.at(kind).openTime).epsilon(0.02));
         CHECK(r.count(Ev::CaseStarted) == 1);
         CHECK(r.count(Ev::CaseOpened) == 1);
         REQUIRE(r.noises.size() == static_cast<size_t>(steps));
@@ -786,24 +845,22 @@ TEST_CASE("wrecks: searching takes each machine's own time, and is heard all the
         r.step(60);
         CHECK(r.noises.size() == static_cast<size_t>(steps)); // quiet again
         REQUIRE(r.loot->store(Loot::Where::Case, 0) != nullptr);
-        r.in.useHeld = false;
         r.use(); // the next press looks inside
         CHECK(r.count(Ev::CaseLooked) == 1);
     }
-    CHECK(took["lark"] == doctest::Approx(1.5f).epsilon(0.012));
-    CHECK(took["bulwark"] == doctest::Approx(3.0f).epsilon(0.012));
+    CHECK(took["lark"] == doctest::Approx(1.0f).epsilon(0.02));
+    CHECK(took["bulwark"] == doctest::Approx(1.4f).epsilon(0.02));
     CHECK(shippedLoot().rules.searchNoise == 20.0f);
 }
 
-TEST_CASE("wrecks: letting go, walking off or losing your hands starts the search over") {
+TEST_CASE("wrecks: walking off or losing your hands starts it over") {
     Raid r;
     r.loot->start(8, {});
-    r.loot->machineBroke(broken("bulwark", 1));
+    r.loot->machineBroke(broken("gantry", 1));
     standBy(r, 0, 2, 0.6f);
-    r.in.use = r.in.useHeld = true;
-    r.step(170);
+    r.in.use = true;
+    r.step(110);
     REQUIRE(r.loot->opening() == 0);
-    SUBCASE("letting go") { r.in.useHeld = false; }
     SUBCASE("walking off") { standBy(r, 0, 2, 2.2f); }
     SUBCASE("going down") { r.in.able = false; }
     SUBCASE("the water lifts you") { r.in.afloat = true; }
@@ -814,8 +871,8 @@ TEST_CASE("wrecks: letting go, walking off or losing your hands starts the searc
     r.in.able = true;
     r.in.afloat = false;
     standBy(r, 0, 2, 0.6f);
-    r.in.use = r.in.useHeld = true;
-    r.step(170);
+    r.in.use = true;
+    r.step(110);
     CHECK(r.loot->cases()[0].sealed);
     r.step(15);
     CHECK_FALSE(r.loot->cases()[0].sealed);
@@ -1028,6 +1085,7 @@ TEST_CASE("saving: one from before there were wrecks still loads") {
     for (Json& c : j["cases"]) {
         c.erase("machine");
         c.erase("body");
+        c.erase("searched");
     }
     std::string error;
     const bool ok = b.loot->load(j, &error);
@@ -1046,8 +1104,8 @@ TEST_CASE("saving: a half-opened case starts over") {
     Raid a, b;
     a.loot->start(8, {{"yard", vec3(0.0f)}});
     a.standAt(0);
-    a.in.use = a.in.useHeld = true;
-    a.step(100);
+    a.in.use = true;
+    a.step(40);
     REQUIRE(b.loot->load(a.loot->save()));
     CHECK(b.loot->opening() == -1);
     CHECK(b.loot->cases()[0].sealed);
@@ -1095,6 +1153,9 @@ TEST_CASE("saving: a broken save says why and changes nothing") {
         {"machine", [](Json& j) { j["cases"][0]["machine"] = 3; }},
         {"no machine", [](Json& j) { j["cases"][0].erase("machine"); }},
         {"body", [](Json& j) { j["cases"][0]["body"] = "yes"; }},
+        {"searched too far", [](Json& j) { j["cases"][0]["searched"] = 1000; }},
+        {"searched below nothing", [](Json& j) { j["cases"][0]["searched"] = -1; }},
+        {"not said how far", [](Json& j) { j["cases"][0].erase("searched"); }},
         {"no body", [](Json& j) { j["cases"][0].erase("body"); }},
         {"last case", [](Json& j) { j["cases"].back().erase("holds"); }},
     };

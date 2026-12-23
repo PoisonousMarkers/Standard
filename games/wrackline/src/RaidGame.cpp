@@ -272,7 +272,7 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
     l.eye = c.eye;
     l.forward = c.forward();
     l.use = use.pressed && !raids;
-    l.useHeld = use.held && !raids;
+    l.looking = use.looking;
     l.afloat = motor.state() == MoveState::Swim;
     l.able = use.able && m_sim.alive() && (motor.state() == MoveState::Ground || l.afloat) && !m_sim.bandaging();
     m_loot.step(l, dt);

@@ -59,7 +59,7 @@ void LootScene::fixedUpdate(float dt) {
     in.eye = c.eye;
     in.forward = c.forward();
     in.use = std::exchange(m_use, false);
-    in.useHeld = m_useHeld;
+    in.looking = m_screen.openCase();
     in.afloat = motor.state() == MoveState::Swim;
     in.able = m_sim->alive() && (motor.state() == MoveState::Ground || in.afloat) && !m_sim->bandaging() && !m_screen.visible();
     m_loot->step(in, dt);
@@ -177,7 +177,7 @@ void LootScene::stageLoot() {
     if (n >= 3) give({{"shell_plate", 2}, {"copper_cable", 4}, {"bolts", 7}, {"halyard_sight_open", 1}, {"medicine", 3}, {"tinned_food", 4}});
     if (n >= 3) m_loot->moveAny({Loot::Where::Pack, 4}, Loot::Where::Pouch, 3, -1);
     if (n == 4) give({{"wheel_motor", 2}, {"weapon_drawing", 1}, {"books", 2}, {"camera_glass", 3}, {"pump_valve", 3}});
-    if (n == 2 || n == 3) m_stagedUse = true; // 2: caught in the middle, 3: until it is open
+    if (n == 2 || n == 3) m_stagedUse = true; // 2: caught in the middle, 3: until it is searched
     if (n == 4) openPack(-1);
     if (n == 5 || n == 6) {
         if (n == 5) m_sim->motor().teleport({-34, 0, -35}); // the empty lane
@@ -256,28 +256,33 @@ void LootScene::selftestStep() {
     const auto filled = [](const Store& s) { return static_cast<int>(std::count_if(s.slots.begin(), s.slots.end(), [](const Stack& x) { return !x.empty(); })); };
     const Loot::Case& c = m_loot->cases().front();
     switch (m_phase) {
-    case 0: // a case: let go too soon, then the whole three seconds
+    case 0: // a case: walk off too soon, then stay the whole second
         if (t == 0) {
             check(m_loot->cases().size() >= 3 && m_loot->cases().size() <= 5, "three to five cases stand in the yard");
             check(m_loot->carried() == 0.0f, "the pack starts empty");
             standAt(c);
         }
         if (t == 20) check(m_loot->target().type == Loot::Target::Type::Case, "the case ahead can be used");
-        if (t == 20) press(SDL_SCANCODE_E, true);
-        if (t == 100) {
-            check(m_loot->opening() == 0 && m_loot->openProgress() > 0.3f, "holding E opens it");
+        tap(20, SDL_SCANCODE_E);
+        if (t == 60) {
+            check(m_loot->opening() == 0 && m_loot->openProgress() > 0.3f && c.lift > 0.3f, "one press of E opens it, and the lid moves");
             check(m_sim->lastNoise() > 13.0f, "which can be heard");
-            press(SDL_SCANCODE_E, false);
+            standAt(c, 4.0f);
         }
-        if (t == 110) check(m_loot->opening() < 0 && c.sealed, "letting go stops it");
-        if (t == 120) press(SDL_SCANCODE_E, true);
-        if (t == 290) check(c.sealed, "not open just before three seconds");
-        if (t == 310) {
-            check(!c.sealed && m_screen.visible() && m_screen.openCase() == 0, "open after three seconds, with the pack beside it");
-            press(SDL_SCANCODE_E, false);
+        if (t == 90) check(m_loot->opening() < 0 && c.sealed && c.lift == 0.0f, "walking off stops it, and the lid falls shut");
+        if (t == 90) standAt(c);
+        tap(120, SDL_SCANCODE_E);
+        if (t == 170) check(c.sealed, "not open just before a second");
+        if (t == 190) {
+            check(!c.sealed && m_screen.visible() && m_screen.openCase() == 0, "open after a second, with the pack beside it");
+            check(m_loot->searching(c) && m_loot->hidden({Loot::Where::Case, 0}, 0), "and it has to be searched first");
+        }
+        if (t > 190 && t < 600 && !m_loot->searching(c)) {
+            check(!m_loot->at({Loot::Where::Case, 0}, 0).empty(), "its things turn up one after another");
             m_count = filled(c.holds);
             next();
         }
+        if (t == 600) check(false, "the search comes to an end"), next();
         break;
     case 1: // move something over, close with Tab
         tap(10, SDL_SCANCODE_E);

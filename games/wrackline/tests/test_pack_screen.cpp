@@ -425,14 +425,18 @@ TEST_CASE("pack screen: the wreck of a robot, with its core in the first slot") 
     Bench b;
     REQUIRE(b.loot->machineBroke({.kind = "bulwark", .id = "one", .at = vec3(0, 0, -3.0f)}) > 0); // it always has one
     b.body.forward = glm::normalize(vec3(0, -0.3f, -1));
-    b.body.use = b.body.useHeld = true;
+    b.body.use = true;
     b.frame();
     b.body.use = false;
-    for (int i = 0; i < 240; ++i) b.frame(); // searched
-    b.body.useHeld = false;
+    for (int i = 0; i < 100; ++i) b.frame(); // into it
     b.screen.open(static_cast<int>(b.loot->cases().size()) - 1);
     b.frame();
     CHECK(b.reads("Bulwark wreck"));
+    CHECK(b.reads("Searching"));
+    CHECK(b.has(kThere).empty()); // not found yet
+    b.body.looking = b.screen.openCase();
+    for (int i = 0; i < 400; ++i) b.frame();
+    CHECK_FALSE(b.reads("Searching"));
     CHECK(b.reads("to or from the wreck"));
     CHECK(b.has(kThere) == Stack{"bulwark_core", 1});
     b.focus(kThere);

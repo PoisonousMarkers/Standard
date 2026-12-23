@@ -231,11 +231,12 @@ TEST_CASE("raid: a supply case is heard, and what was in it goes home through th
     a.game.sim().setLook(std::atan2(-(c.spot.position - a.feet()).x, -(c.spot.position - a.feet()).z), -0.5f);
     a.run(0.5f);
     REQUIRE(a.game.loot().target().type == Loot::Target::Type::Case);
-    a.use.held = true;
     a.press();
     CHECK(a.game.loot().opening() == 0);
     REQUIRE(a.until([&] { return !a.game.loot().cases().front().sealed; }, 12.0f));
-    a.use.held = false;
+    a.use.looking = 0;
+    REQUIRE(a.until([&] { return !a.game.loot().searching(a.game.loot().cases().front()); }, 12.0f));
+    a.use.looking = -1;
     Loot& l = a.game.loot();
     std::string found;
     int count = 0;
@@ -376,16 +377,17 @@ TEST_CASE("raid: a machine that comes apart leaves one wreck where it lies, to b
     standBy(a, w);
     REQUIRE(a.game.loot().target().type == Loot::Target::Type::Case);
     REQUIRE(a.game.loot().target().index == w);
-    a.use.held = true;
     a.press();
     CHECK(a.game.loot().opening() == w);
-    a.run(1.0f);
+    a.run(0.5f);
     const Json heard = a.game.sim().hearing().save()["next"]; // what the machines hear in the next step
     CHECK(std::any_of(heard.begin(), heard.end(), [](const Json& n) { return n["radius"] == items().rules.searchNoise; }));
-    a.run(items().machines.at("locker").searchTime - 1.0f + 0.1f);
-    a.use.held = false;
-    a.step();
+    a.run(items().machines.at("locker").openTime - 0.5f + 0.1f);
     CHECK_FALSE(caseOf(a, w).sealed);
+    CHECK(a.game.loot().searching(caseOf(a, w)));
+    a.use.looking = w;
+    REQUIRE(a.until([&] { return !a.game.loot().searching(caseOf(a, w)); }, 12.0f));
+    a.use.looking = -1;
     // The first thing goes into the pack and stays out of the wreck, also when you go on another day.
     const Stack first = c.holds.slots[0];
     a.pack().bag.slots.assign(a.pack().bag.slots.size(), {});

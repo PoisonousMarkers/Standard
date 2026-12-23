@@ -12,6 +12,8 @@ namespace wl {
 namespace {
 
 constexpr int kCaseSlots = 8, kSaveVersion = 3; // 1 had no kit, and no marks for what is your own; 2 had no wrecks
+constexpr float kCoreShine = 9.0f; // of the light in a core that lies in its wreck
+constexpr const char* kStillSearching = "Nothing goes in until you have looked through it";
 constexpr float kLost = -30.0f; // m: fell out of the world
 const vec3 kCaseHalf(0.6f, 0.4f, 0.4f); // the loot_case of the environment brief, 1.2 x 0.8 x 0.8 m
 
@@ -159,6 +161,7 @@ int Loot::leaveBag(const std::string& name, const Spot& where, const std::vector
     c.bag = true;
     c.sealed = false;
     c.holds.slots.assign(std::max<size_t>(things.size(), kCaseSlots), {});
+    c.searched = static_cast<int>(c.holds.slots.size()); // you know what is in it
     std::copy(things.begin(), things.end(), c.holds.slots.begin());
     build(c);
     m_cases.push_back(std::move(c));
@@ -225,16 +228,31 @@ void Loot::buildWreck(Case& c) {
         m_world.setParent(e, c.root, false);
         return e;
     };
-    if (c.body) { // STAND-IN: a hull on its side, what is left of its shell, a torn plate and a bent strut
-        const quat tilt = glm::angleAxis(0.35f, math::kForward);
-        const vec3 middle(0.0f, half.y * 0.55f, 0.0f);
-        box(middle, {half.x * 1.1f, half.y * 1.0f, half.z * 1.3f}, tilt, 0x30363a);
-        box(middle + tilt * vec3(0, half.y * 0.08f, half.z * 0.45f), {half.x * 1.2f, half.y * 1.0f, half.z * 0.5f}, tilt, 0xcfcdc4);
-        box(middle + tilt * vec3(0, -half.y * 0.1f, -half.z * 0.5f), {half.x * 1.2f, half.y * 0.7f, half.z * 0.2f}, tilt, 0xcfcdc4);
+    const auto model = [&](const std::string& name, const Transform& where) {
+        const Prop* prop = m_art.props ? m_art.props->find(name) : nullptr;
+        if (!prop) return kNullEntity;
+        const Entity root = m_world.create(where);
+        for (const PropPart& p : prop->parts) {
+            const Entity e = m_world.create(Transform::fromMatrix(p.rest));
+            Material m = p.material;
+            if (p.name.starts_with("glow")) m.emissiveIntensity = kCoreShine;
+            m_world.add<MeshRenderer>(e, p.mesh, m);
+            m_world.setParent(e, root, false);
+        }
+        m_world.setParent(root, c.root, false);
+        return root;
+    };
+    // On its side, with a skid and the torn duct on the ground.
+    if (c.body && model("wreck_" + c.machine, Transform{{0.0f, 0.07f, 0.0f}, glm::angleAxis(0.4f, vec3(0, 0, 1)) * glm::angleAxis(-0.07f, math::kRight)}) == kNullEntity) {
+        const quat tilt = glm::angleAxis(0.35f, math::kForward); // STAND-IN: a hull and a torn plate
+        box({0.0f, half.y * 0.55f, 0.0f}, {half.x * 1.1f, half.y * 1.0f, half.z * 1.3f}, tilt, 0x30363a);
         box({half.x * 0.7f, half.y * 0.2f, -half.z * 0.2f}, {half.x * 0.7f, 0.04f, half.z * 0.7f}, glm::angleAxis(0.25f, math::kRight), 0xcfcdc4);
-        box({-half.x * 0.6f, half.y * 0.45f, -half.z * 0.45f}, {half.x * 0.9f, half.y * 0.16f, half.y * 0.16f}, glm::angleAxis(0.5f, math::kForward), 0x4a5358);
     }
-    c.lamp = box({0.0f, half.y * 1.15f, 0.0f}, vec3(0.1f + 0.25f * half.y), glm::angleAxis(0.6f, glm::normalize(vec3(1, 1, 0))), 0x2a2438); // STAND-IN for the core showing through
+    if (!holdsCore(c)) return;
+    // The core shows on top of it, larger than it is.
+    const Transform on{{0.0f, half.y * 1.1f, 0.0f}, glm::angleAxis(0.35f, glm::normalize(vec3(1, 0, 1))), vec3(1.5f)};
+    c.lamp = model("item_" + machineOf(c)->core, on);
+    if (c.lamp == kNullEntity) c.lamp = box(on.position, vec3(0.1f + 0.25f * half.y), on.rotation, 0x2a2438);
     PointLightComponent light;
     light.color = color::hex(kCoreGlow);
     light.intensity = 2.5f;
@@ -244,7 +262,7 @@ void Loot::buildWreck(Case& c) {
     const Entity glow = m_world.create(Transform{{0.0f, half.y * 2.0f + 0.4f, 0.0f}, quat(1, 0, 0, 0), vec3(1.0f)});
     m_world.setParent(glow, c.root, false);
     m_world.add<PointLightComponent>(glow, light);
-    dress(c);
+    c.glow = glow;
 }
 
 const Machine* Loot::machineOf(const Case& c) const {
@@ -257,7 +275,7 @@ vec3 Loot::halfOf(const Case& c) const {
 }
 float Loot::timeFor(const Case& c) const {
     const Machine* m = machineOf(c);
-    return m ? m->searchTime : m_data.rules.openTime;
+    return m ? m->openTime : m_data.rules.openTime;
 }
 bool Loot::holdsCore(const Case& c) const {
     return !c.machine.empty() && std::any_of(c.holds.slots.begin(), c.holds.slots.end(), [&](const Stack& s) {
@@ -297,15 +315,23 @@ void Loot::shine(Case& c) {
 }
 
 void Loot::dress(Case& c) {
-    if (c.lid != kNullEntity) m_world.get<Transform>(c.lid).rotation = glm::angleAxis(math::radians(78.0f) * c.lift * c.lift * (3.0f - 2.0f * c.lift), math::kRight);
+    // The lid: the seal lets go with a jolt, it sticks a moment, and then it swings up.
+    const float give = math::saturate(c.lift / 0.12f), swing = math::saturate((c.lift - 0.28f) / 0.72f);
+    if (c.lid != kNullEntity) m_world.get<Transform>(c.lid).rotation = glm::angleAxis(math::radians(4.0f * give + 74.0f * swing * swing * (3.0f - 2.0f * swing)), math::kRight);
     if (c.lamp == kNullEntity) return;
-    const bool wreck = !c.machine.empty(), on = wreck ? holdsCore(c) : c.sealed;
-    MeshRenderer& lamp = m_world.get<MeshRenderer>(c.lamp);
-    lamp.material.emissive = wreck ? color::hex(kCoreGlow) : vec3(1.0f);
-    lamp.material.emissiveIntensity = !on ? 0.0f : wreck ? 1.9f : 6.0f; // steady: a white light that pulses is a calm machine. A core any brighter turns white
-    if (wreck) lamp.visible = on;
+    if (!c.machine.empty()) {
+        if (holdsCore(c)) { // its light swells as you get into it
+            if (c.glow != kNullEntity) m_world.get<PointLightComponent>(c.glow).intensity = 2.5f + 3.0f * c.lift;
+            return;
+        }
+        for (Entity* e : {&c.lamp, &c.glow}) m_world.destroyWithChildren(std::exchange(*e, kNullEntity));
+        return;
+    }
+    Material& m = m_world.get<MeshRenderer>(c.lamp).material;
+    m.emissive = vec3(1.0f);
+    m.emissiveIntensity = c.sealed ? 6.0f : 0.0f; // steady: a white light that pulses is a calm machine
     for (const Entity e : m_world.children(c.root))
-        if (auto* light = m_world.tryGet<PointLightComponent>(e)) light->enabled = on;
+        if (auto* light = m_world.tryGet<PointLightComponent>(e)) light->enabled = c.sealed;
 }
 
 // --- Things on the ground ---------------------------------------------------------------------
@@ -473,15 +499,16 @@ void Loot::step(const LootInput& in, float dt) {
             m_physics.setLinearVelocity(i.entity, vec3(0.0f));
         }
     for (Case& c : m_cases) {
-        if (!c.machine.empty()) dress(c); // its light goes out with the core
-        if (c.sealed || c.lift >= 1.0f) continue;
-        c.lift = std::min(c.lift + dt / 0.45f, 1.0f);
-        dress(c);
+        const bool now = m_opening >= 0 && &c == &m_cases[static_cast<size_t>(m_opening)];
+        if (c.sealed && !now && c.lift > 0.0f) c.lift = std::max(c.lift - dt / 0.25f, 0.0f); // it falls shut
+        else if (c.machine.empty()) continue;
+        dress(c); // the light of a wreck goes out with its core
     }
 
     if (m_opening >= 0) {
-        if (!in.useHeld || !in.able || in.afloat || !nearCase(m_opening)) stopOpening();
+        if (!in.able || in.afloat || !nearCase(m_opening)) stopOpening();
     }
+    search(dt);
     m_target = in.able ? find(in) : Target{};
     if (m_opening >= 0) m_target = {Target::Type::Case, m_opening};
 
@@ -503,12 +530,43 @@ void Loot::step(const LootInput& in, float dt) {
     Case& c = m_cases[static_cast<size_t>(m_opening)];
     c.progress += dt;
     noises.push_back({c.spot.position + vec3(0, 0.5f, 0), c.machine.empty() ? m_data.rules.openNoise : m_data.rules.searchNoise, false, Sound::SupplyCase});
+    c.lift = std::max(c.lift, openProgress());
+    dress(c);
     if (c.progress < timeFor(c) - 0.5f * dt) return;
     c.progress = 0.0f;
+    c.lift = 1.0f;
     c.sealed = false;
+    skipEmpty(c);
     dress(c);
     events.push_back({LootEvent::Type::CaseOpened, c.spot.position, m_opening});
     m_opening = -1;
+}
+
+// --- Searching --------------------------------------------------------------------------------
+
+bool Loot::hidden(const Slot& s, int openCase) const {
+    if (s.where != Where::Case || openCase < 0 || openCase >= static_cast<int>(m_cases.size())) return false;
+    const Case& c = m_cases[static_cast<size_t>(openCase)];
+    return s.index >= c.searched && c.holds.valid(s.index) && !c.holds.slots[static_cast<size_t>(s.index)].empty();
+}
+
+float Loot::searchProgress(const Case& c) const { return searching(c) ? math::saturate(c.progress / std::max(m_data.rules.itemTime, 0.01f)) : 0.0f; }
+
+void Loot::skipEmpty(Case& c) const {
+    while (searching(c) && c.holds.slots[static_cast<size_t>(c.searched)].empty()) ++c.searched;
+}
+
+void Loot::search(float dt) {
+    if (m_in.looking < 0 || !nearCase(m_in.looking)) return;
+    Case& c = m_cases[static_cast<size_t>(m_in.looking)];
+    if (!searching(c)) return;
+    c.progress += dt;
+    noises.push_back({c.spot.position + vec3(0, 0.5f, 0), c.machine.empty() ? m_data.rules.openNoise : m_data.rules.searchNoise, false, Sound::SupplyCase});
+    if (c.progress < m_data.rules.itemTime - 0.5f * dt) return;
+    c.progress = 0.0f;
+    events.push_back({LootEvent::Type::ItemFound, c.spot.position, m_in.looking, c.holds.slots[static_cast<size_t>(c.searched)].item});
+    ++c.searched;
+    skipEmpty(c);
 }
 
 // --- Sorting ----------------------------------------------------------------------------------
@@ -521,12 +579,13 @@ Store* Loot::store(Where w, int openCase) {
 
 Stack Loot::at(const Slot& s, int openCase) {
     const Store* from = store(s.where, openCase);
-    return from && from->valid(s.index) ? from->slots[static_cast<size_t>(s.index)] : Stack{};
+    return from && from->valid(s.index) && !hidden(s, openCase) ? from->slots[static_cast<size_t>(s.index)] : Stack{};
 }
 
 int Loot::move(const Slot& from, const Slot& to, int count, int openCase) {
     Store *a = store(from.where, openCase), *b = store(to.where, openCase);
-    if (!a || !b) return 0;
+    if (!a || !b || hidden(from, openCase)) return 0;
+    if (to.where == Where::Case && searching(m_cases[static_cast<size_t>(openCase)])) return notice = kStillSearching, 0;
     const Stack s = at(from, openCase);
     const int n = wl::move(m_data, *a, from.index, *b, to.index, count);
     if (n > 0 || s.empty()) return n;
@@ -536,7 +595,8 @@ int Loot::move(const Slot& from, const Slot& to, int count, int openCase) {
 
 int Loot::moveAny(const Slot& from, Where to, int count, int openCase) {
     Store *a = store(from.where, openCase), *b = store(to, openCase);
-    if (!a || !b) return 0;
+    if (!a || !b || hidden(from, openCase)) return 0;
+    if (to == Where::Case && searching(m_cases[static_cast<size_t>(openCase)])) return notice = kStillSearching, 0;
     const Stack s = at(from, openCase);
     const int n = wl::moveAny(m_data, *a, from.index, *b, count);
     if (n == 0 && !s.empty()) {
@@ -548,7 +608,7 @@ int Loot::moveAny(const Slot& from, Where to, int count, int openCase) {
 
 int Loot::drop(const Slot& from, int count, int openCase) {
     Store* a = store(from.where, openCase);
-    if (!a) return 0;
+    if (!a || hidden(from, openCase)) return 0;
     const Stack s = a->take(from.index, count);
     if (s.empty()) return 0;
     vec3 way(m_in.forward.x, 0.0f, m_in.forward.z);
@@ -584,7 +644,7 @@ Json Loot::save() const {
     Json& cases = j["cases"] = Json::array();
     for (const Case& c : m_cases)
         cases.push_back({{"site", c.site}, {"name", c.name}, {"at", write(c.spot.position)}, {"yaw", c.spot.yaw}, {"sealed", c.sealed},
-                         {"bag", c.bag}, {"machine", c.machine}, {"body", c.body}, {"size", c.holds.slots.size()}, {"holds", c.holds.save()}});
+                         {"bag", c.bag}, {"machine", c.machine}, {"body", c.body}, {"searched", c.searched}, {"size", c.holds.slots.size()}, {"holds", c.holds.save()}});
     return j;
 }
 
@@ -635,6 +695,8 @@ bool Loot::load(const Json& j, std::string* error) {
             }
             const int size = s.at("size").get<int>();
             if (size < 0 || size > 999) throw std::runtime_error("a case has an odd size");
+            c.searched = version > 2 ? s.at("searched").get<int>() : c.sealed ? 0 : size;
+            if (c.searched < 0 || c.searched > size) throw std::runtime_error("more of a case has been searched than there is");
             c.holds.slots.assign(static_cast<size_t>(size), {});
             c.holds.load(s.at("holds"), m_data, lost);
             cases.push_back(std::move(c));
