@@ -99,7 +99,20 @@ TEST_CASE("pack cues: a case is heard while it opens, then its lid, then each th
     for (const Stack& s : h.loot.cases()[static_cast<size_t>(index)].holds.slots) things += !s.empty();
     for (int i = 0; i < 400; ++i) h.step(true);
     CHECK(static_cast<int>(h.cues.played.size()) == things);
-    CHECK(h.heard("item_metal") + h.heard("item_soft") == things);
+    CHECK(h.heard("item_found") == things); // no core lies in a case
+}
+
+TEST_CASE("pack cues: a wreck is pried open, and a core in it does not sound like the rest") {
+    Hands h;
+    const int wreck = h.loot.machineBroke({"drover", "drover1", vec3(0.0f)});
+    REQUIRE(wreck > 0);
+    int index = -1;
+    for (size_t i = 0; i < h.loot.cases().size(); ++i)
+        if (!h.loot.cases()[i].machine.empty()) index = static_cast<int>(i);
+    REQUIRE(index >= 0);
+    h.loot.events = {{LootEvent::Type::CaseStarted, vec3(0.0f), index}, {LootEvent::Type::ItemFound, vec3(0.0f), index, "drover_core"}, {LootEvent::Type::ItemFound, vec3(0.0f), index, "bolts"}};
+    h.cues.tell(h.audio, shipped(), h.loot, 1.0f, false);
+    CHECK(h.cues.played == std::vector<std::string>{"wreck_open", "core_found", "item_found"});
 }
 
 TEST_CASE("pack cues: a shut case nearby blips once for each time you come to it") {

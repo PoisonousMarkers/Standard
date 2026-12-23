@@ -131,8 +131,10 @@ void LoopTest::script() {
         RaidGame& g = raid()->game();
         g.loot().pack.bag.add(g.loot().data(), "copper_cable", 3); // as if found on the way
         g.loot().pack.bag.add(g.loot().data(), "scupper", 1);
-        g.sim().motor().teleport(g.map().exits.front().at + vec3(4.0f, 0.05f, 0.0f));
-        g.sim().setLook(0.5f * math::kPi, 0.0f);
+        // Straight from the start, where the road leads through it.
+        const vec3 gate = g.map().exits.front().at, off = gate - g.sim().motor().feet(), way = glm::normalize(vec3(off.x, 0.0f, off.z));
+        g.sim().motor().teleport(gate - way * 3.0f + vec3(0.0f, 0.05f, 0.0f));
+        g.sim().setLook(std::atan2(-way.x, -way.z), 0.0f);
         press(SDL_SCANCODE_W, true);
     }, reporting, [this] {
         press(SDL_SCANCODE_W, false);

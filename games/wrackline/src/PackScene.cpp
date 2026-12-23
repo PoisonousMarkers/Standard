@@ -1,5 +1,6 @@
 #include "PackScene.h"
 #include <SDL3/SDL_video.h>
+#include <cctype>
 #include <cstdio>
 
 namespace wl {
@@ -137,8 +138,10 @@ void PackScene::lootHud(bool other) {
     } else if (t.type == Loot::Target::Type::Case) {
         const Loot::Case& c = m_loot->cases()[static_cast<size_t>(t.index)];
         const bool wreck = !c.machine.empty();
-        if (m_loot->opening() >= 0) s.prompt = wreck ? "Getting into the wreck" : "Opening the supply case";
-        else s.prompt = std::string(!pad ? "E" : tapOpens() ? "X" : "Hold X") + "   " + (!c.sealed ? c.name + (c.holds.empty() ? ", empty" : "") : wreck ? "Search the " + c.name : "Open the supply case");
+        std::string thing = c.name; // "Supply case", within a sentence
+        if (!thing.empty()) thing[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(thing[0])));
+        if (m_loot->opening() >= 0) s.prompt = wreck ? std::string("Getting into the wreck") : "Opening the " + thing;
+        else s.prompt = std::string(!pad ? "E" : tapOpens() ? "X" : "Hold X") + "   " + (!c.sealed ? c.name + (c.holds.empty() ? ", empty" : "") : wreck ? "Search the " + c.name : "Open the " + thing);
     }
     m_lootHud.update(s);
 }

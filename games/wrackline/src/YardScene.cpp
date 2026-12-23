@@ -150,6 +150,7 @@ void YardScene::onEnter() {
     if (m_options.gadgets) m_gadgetView.build(world(), physics(), m_art);
     m_rocketView.build(world(), m_art);
     m_gantryView.build(world(), m_art);
+    m_signs.build(r);
     m_sounds.build();
     if (std::string error; m_soundscape.load(assets::path("audio"), &error)) m_sounds.use(m_soundscape.bank());
     else SD_WARN("no recorded sounds: {}", error);
@@ -316,6 +317,7 @@ void YardScene::clearShow() {
     m_gadgetView.clear();
     m_rocketView.clear();
     m_gantryView.clear();
+    m_signs.clear();
     m_shown.clear();
     m_marks.clear();
     m_soundscape.arrive(app().audio());
@@ -717,7 +719,9 @@ void YardScene::render(Renderer& renderer, float alpha) {
     m_soundscape.update(app().audio(), *m_sim, soundPlace(), math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f));
     if (!menuOpen() && !m_bench.visible()) updateHud(dt);
     Scene::render(renderer, alpha);
+    m_signs.update(*m_sim, world(), camera, alpha, dt);
     drawRobotModels(world(), renderer, alpha);
+    m_signs.draw(renderer, world(), alpha);
     if (m_options.gadgets) m_gadgetView.drawFog(renderer);
 }
 

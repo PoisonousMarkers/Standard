@@ -8,6 +8,7 @@
 #include "RaidHud.h"
 #include "RaidProps.h"
 #include "RaidSounds.h"
+#include "SiteView.h"
 
 namespace wl {
 
@@ -16,6 +17,10 @@ struct RaidOptions {
     int shot = 0; // a staged moment for screenshots, see stage(); nothing is read or saved
     bool panel = false; // of the yard, for the way back there
     std::string guns = {}; // to try them: what RaidGame::withGuns puts with your things
+    bool flats = false; // the next raid is on the real Flats; one you are in goes on where it is
+    std::string siteShot = {}; // "cable-halls:yard", a picture that a site's file asks for: only what the place looks like
+    std::optional<RaidGame::Kit> setOut = {}; // at once, with this
+    bool now = false; // no start page: on with the raid you are in, or a new one with the free kit
     std::shared_ptr<Campaign> game = nullptr; // the real game: straight into the raid it is in or goes out to, and home after it
 };
 
@@ -75,8 +80,16 @@ private:
     void stage();                       // --raid-shot
     void selftestStep() override;       // --selftest
 
+    // The ground (RaidLand.h)
+    bool elsewhere() const; // the next raid is on other ground than this
+    void change(std::optional<RaidGame::Kit> setOut); // to that ground
+    std::string where(const vec3& p) const;
+
+    RaidOptions m_how;
+    LandRef m_land;
+    std::unique_ptr<SiteView> m_sites; // none on the grey ground
+    const SiteFile::Shot* m_siteShot = nullptr;
     int m_raidShot;
-    std::string m_guns;
     bool m_showAll = false; // screenshots: as if the key for all ways out were held
     LootData m_data;
     RaidRules m_rules;

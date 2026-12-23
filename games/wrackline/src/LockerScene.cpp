@@ -90,6 +90,7 @@ void LockerScene::onEnter() {
     m_player.build(world(), m_art);
     m_effects.build(world(), m_art);
     m_rocketView.build(world(), m_art);
+    m_signs.build(r);
 
     m_sim->start(Area::Locker);
     m_sim->motor().teleport(picture(m_picture).you);
@@ -247,7 +248,9 @@ void LockerScene::render(Renderer& renderer, float alpha) {
     m_effects.drawThreats(m_sim->railLines(), m_sim->shells());
     m_rocketView.draw(m_sim->rockets(), alpha);
     Scene::render(renderer, alpha);
+    m_signs.update(*m_sim, world(), camera, alpha, dt);
     drawRobotModels(world(), renderer, alpha);
+    m_signs.draw(renderer, world(), alpha);
 }
 
 } // namespace wl

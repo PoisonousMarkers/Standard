@@ -535,7 +535,7 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
     m_strideStep = 0.0f;
     if (m_state == MoveState::Ground && horizontalSpeed() > 0.4f) {
         const float speed = horizontalSpeed();
-        const float strideLength = 0.55f + 0.18f * speed; // metres a step: longer when faster
+        const float strideLength = stepLength(speed, glm::dot(flat(m_velocity), yawForward(in.yaw)) / speed);
         m_strideDistance += speed * dt;
         m_strideStep = math::kPi * speed * dt / strideLength;
         m_stride += m_strideStep;

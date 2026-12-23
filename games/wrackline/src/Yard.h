@@ -18,7 +18,7 @@ struct Art {
     ModelRef locker, gantry;
     std::array<ModelRef, kWeaponCount> guns; // by WeaponId; none: it borrows the model of gunLike()
     std::shared_ptr<struct GunArt> gunArt;  // the same taken apart, with the parts that can go on
-    ModelRef player;
+    ModelRef player, pack;                  // the figure, and what it wears on its back
     std::shared_ptr<class Props> props;     // small things: loot, the supply case, gadgets
     void loadModels(Renderer& r, bool pass02); // Stage 03, or the set before it: Drover, Lark and Bulwark only
     static MeshData gridBox(const vec3& size);     // UVs in metres

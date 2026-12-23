@@ -7,6 +7,7 @@
 #include "GunParts.h"
 #include "Hud.h"
 #include "PlayerModel.h"
+#include "RobotSigns.h"
 #include "RocketView.h"
 #include "SettingsPage.h"
 #include "Show.h"
@@ -99,6 +100,7 @@ protected: // for scenes that add to this one
     float m_healHold = 0.0f; // and D-pad down
     RocketView m_rocketView;
     GantryView m_gantryView;
+    RobotSigns m_signs;
     Sounds m_sounds;
     Soundscape m_soundscape;
     Hud m_hud;

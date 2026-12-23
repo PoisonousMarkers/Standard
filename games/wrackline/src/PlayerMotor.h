@@ -49,6 +49,10 @@ struct MotorEvents {
     float noise = 0.0f;      // metres: the loudest thing this step (0 = silent)
 };
 
+// Metres from one step to the next: for the drawn legs, the sound of the steps and the noise they make.
+// `ahead`: 1 going where you look, 0 sideways, -1 backwards; those two take shorter steps.
+inline float stepLength(float speed, float ahead) { return (0.445f + 0.225f * speed) * math::lerp(0.88f, 1.0f, math::saturate(1.6f * ahead)); }
+
 class PlayerMotor {
 public:
     PlayerMotor(PhysicsWorld& physics, const vec3& feet, Entity entity, const MovementTuning& tuning);

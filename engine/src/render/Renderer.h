@@ -373,7 +373,8 @@ public:
     const TextureRef& whiteTexture() const { return m_white; }
     // Load a glTF 2.0 model (.glb / .gltf, e.g. exported from Blender) from the assets folder.
     // PBR materials (base colour, metallic-roughness, normal, occlusion, emissive) come along.
-    // Cached by path; nullptr on failure.
+    // Cached by path; nullptr on failure. Pictures in files of their own go through loadTexture(),
+    // so models that share them share the texture.
     Ref<Model> loadModel(const std::string& assetPath);
     // Asynchronous loads: return at once, read and decode on a JobSystem worker and
     // upload to the GPU on the main thread within the asyncLoader() budget. Until then
@@ -533,7 +534,7 @@ private:
     friend class TerrainRenderer;    // render/TerrainRenderer.cpp
     friend class FluidRenderer;      // render/FluidRenderer.cpp
     // GPU part of loadModel: meshes and textures of `data` into `model` (which has no parts yet).
-    void buildModel(const std::string& assetPath, ModelData& data, Model& model);
+    void buildModel(const std::string& assetPath, ModelData& data, Model& model, bool async);
     struct InstanceData {
         mat4 model;
         mat4 normalMatrix;

@@ -17,6 +17,8 @@ the player are the Stage 03 models (`--pass-02` brings the three robots and the 
    two sheets of metal its rail gun shoots through, and a platform of 3 m to drop onto its roof from.
 7. **Model show**: all six robots, the player and the three guns standing still, with their names. The Locker has its
    fight in 8; the Gantry has its in a raid, and `--gantry N` shows it.
+   The robots' surfaces (seams, bolts, marks, wear, silt) are baked onto the plain models by `tools/robot_surface.py`:
+    `robot_surface.py plain/locker.glb assets/models/stage-03/locker.glb`, then again with `--check`; its header says the rest.
 8. **Locker ground**: a lane 12 m wide and 34 m long with the Locker at its far end, solid cover of 1.2 and 2.5 m
    along it, and a way round on both sides to the core on its back.
 
@@ -206,8 +208,8 @@ how loud and how far. `"RobotNotice:2"` is a notice by robot kind 2 only; `"Robo
 of its own. An event with no recording gets a sound made from noise and sine waves, so nothing new is ever silent.
 
 Everything was made with ElevenLabs. `tools/audio_list.json` holds the prompt, the takes that were kept and the level of
-each one; `tools/import_audio.py` turns the takes into the files, and writes `sounds.json` too, so change the list and not
-the catalogue. The recordings that wait are for the Gantry, the line gun, three guns that do not exist yet, and floors of silt or metal
+each one, or the layers it is built from; `tools/import_audio.py` turns the takes into the files, and writes `sounds.json` too, so change the list and not
+the catalogue. The recordings that wait are for the Gantry, the line gun, nine guns that do not exist yet (`MuzzleFlash:3` to `:11`), and floors of silt or metal
 (`Sounds::setSurface`). The theme plays on the start page and on the walk out, the band after a good return, and nothing
 in between. The numbers nobody has decided yet stand together at the top of `RaidSounds.cpp`.
 
@@ -218,6 +220,10 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--game --selftest` | plays the game with real keys: menu, new game, town, three raids, stop and go on (`LoopTest`) |
 | `--seed N` | of a new game: its stock, contracts and raids |
 | `--raid` | a raid on the grey ground instead of the yard; with `--selftest`, its own self-test |
+| `--flats` | a raid on the real Long Flats, see below |
+| `--set-out` | with `--raid` or `--flats`: past the start page, on with the raid you are in or a new one with the free kit |
+| `--site-shot SITE:NAME` | a picture that a site's file asks for, such as `cable-halls:yard`; a wrong name lists them all |
+| `--screenshot FILE` | ends after 40 frames and saves the last one |
 | `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena, 5 Bulwark, 6 models, 7 Locker |
 | `--gadgets` | the decoy bell, fog pot and limpet charge, cables and crates to break, and the rules for what machines hear |
 | `--shot N` | a staged moment for screenshots, 1 to 26 (25 a hit on the vest, 26 the settings), or 0 for the menu (with `--frames`, `--capture`) |
@@ -326,6 +332,20 @@ climb.
 A saved raid leaves out what lasts for moments: bullets and rockets in the air, gadgets at work, smoke, and loose pieces
 of wrecks.
 
+## A raid on the real Flats
+
+`wrackline --flats` is the same raid on 900 x 900 m, dressed from `assets/sites/*.json` and `assets/models/env`
+([ENVIRONMENTS.md](ENVIRONMENTS.md) says what is in them). A site that is missing is left out, and what is wrong in a file is
+in the log. The first start builds the navmeshes, which takes some seconds; they are then kept in `flats/` beside the
+saves until a file changes. A saved raid goes on where it is, whichever ground you ask for.
+
+- `RaidLand`: what the game asks of either ground. `greyLand()` is the strip.
+- `SiteFile`: reads and checks a file. `FlatsLand`: the ground, what is solid, the ways, the machines, the loot, the exits.
+- `SiteView`: the models, a part at a time, and the nearest 14 lamps.
+- The words on a site's loot ("filters", "optics") are looked up under `labels` in `loot.json`; one that is not there
+  counts as anything.
+- `--site-shot "cable-halls:hall a" --screenshot out.png` takes a picture without devices, at the shot's minute.
+
 ## What you own, and what you take along (`--storage`)
 
 Your storage on the left, what you wear and hold in the middle, the pack and the dry pouch on the right. It starts
@@ -415,8 +435,8 @@ goes and what is missing. Try numbers with it before you play them: `--seeds N`,
 - `SettingsPage`: the settings and `settings.json`. Any scene opens it over its own page with
   `m_settings.open(*this, m_tuning)` (the yard and a raid: `openSettings()`); `add(sign, name, fill)` before that gives it
   one more part.
-- `Sounds`: one sound for every event of `Sim`. `Soundscape`: what goes on sounding (machines, shells coming down, breath
-  and heart, the flats, the radio, music). `SoundBank`: the recordings and which event gets which. `Radio`: one voice at a time.
+- `Sounds`: one sound for every event of `Sim`. `Soundscape`: what goes on sounding (machines, the machines talking, shells coming down, the
+  heart, the flats, the radio, music). `SoundBank`: the recordings and which event gets which. `Radio`: one voice at a time.
 - `RaidSounds`: the raid on top of that: the air of each site, the horns, the ways out, what High Staithe says and the
   company's loudspeakers. `TownSounds`: the rooms of High Staithe. `UiSounds`: every button. `PackCues`: loot in the hands.
 

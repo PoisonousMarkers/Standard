@@ -352,8 +352,8 @@ void loadAnimations(const fastgltf::Asset& gltf, const SkinTables& tables, Model
 
 class Loader {
 public:
-    Loader(const fastgltf::Asset& asset, std::filesystem::path directory)
-        : m_asset(asset), m_directory(std::move(directory)) {}
+    Loader(const fastgltf::Asset& asset, std::filesystem::path directory, Images images)
+        : m_asset(asset), m_directory(std::move(directory)), m_images(images) {}
 
     // Skeleton and animations, when the file has skins. Call before addNode.
     void loadSkins() {
@@ -510,6 +510,15 @@ private:
         return true;
     }
 
+    // The file of an image that is left to the caller, or "".
+    std::string sharedFile(const fastgltf::Image& image) const {
+        const auto* uri = std::get_if<fastgltf::sources::URI>(&image.data);
+        if (m_images != Images::Shared || !uri || !uri->uri->isLocalPath() || uri->fileByteOffset != 0) return {};
+        std::error_code ec;
+        const std::filesystem::path file = m_directory / uri->uri->fspath();
+        return std::filesystem::exists(file, ec) ? file.lexically_normal().string() : std::string();
+    }
+
     // Decodes each glTF image at most once; returns the ModelData::images index or -1.
     int imageForTexture(size_t textureIndex) {
         if (textureIndex >= m_asset.textures.size()) return -1;
@@ -522,7 +531,12 @@ private:
         if (auto it = m_imageMap.find(imageIndex); it != m_imageMap.end()) return it->second;
 
         int result = -1;
-        if (auto image = decodeImage(m_asset, m_asset.images[imageIndex], m_directory)) {
+        if (std::string file = sharedFile(m_asset.images[imageIndex]); !file.empty()) {
+            result = static_cast<int>(m_out.images.size());
+            m_out.images.emplace_back();
+            m_out.imageFiles.resize(m_out.images.size());
+            m_out.imageFiles.back() = std::move(file);
+        } else if (auto image = decodeImage(m_asset, m_asset.images[imageIndex], m_directory)) {
             result = static_cast<int>(m_out.images.size());
             m_out.images.push_back(std::move(*image));
         } else {
@@ -535,6 +549,7 @@ private:
 
     const fastgltf::Asset& m_asset;
     std::filesystem::path m_directory;
+    Images m_images;
     ModelData m_out;
     SkinTables m_skins;
     std::unordered_map<size_t, int> m_imageMap; // glTF image -> ModelData::images index
@@ -542,7 +557,7 @@ private:
 
 } // namespace
 
-std::optional<ModelData> parse(const std::vector<u8>& bytes, const std::string& directory) {
+std::optional<ModelData> parse(const std::vector<u8>& bytes, const std::string& directory, Images images) {
     SD_PROFILE_SCOPE("glTF parse");
     if (bytes.empty()) { // fastgltf asserts on a null data pointer
         SD_WARN("glTF: no data");
@@ -571,7 +586,7 @@ std::optional<ModelData> parse(const std::vector<u8>& bytes, const std::string& 
     }
     const fastgltf::Asset& gltf = asset.get();
 
-    Loader loader(gltf, dir);
+    Loader loader(gltf, dir, images);
     loader.loadSkins();
     // Recursive walk computing node world transforms.
     auto visit = [&](size_t nodeIndex, const mat4& parent, auto& self) -> void {
@@ -598,13 +613,13 @@ std::optional<ModelData> parse(const std::vector<u8>& bytes, const std::string& 
     return loader.take();
 }
 
-std::optional<ModelData> parseFile(const std::string& fullPath) {
+std::optional<ModelData> parseFile(const std::string& fullPath, Images images) {
     auto bytes = readFile(fullPath);
     if (!bytes) {
         SD_WARN("glTF: cannot open '{}'", fullPath);
         return std::nullopt;
     }
-    return parse(*bytes, std::filesystem::path(fullPath).parent_path().string());
+    return parse(*bytes, std::filesystem::path(fullPath).parent_path().string(), images);
 }
 
 } // namespace sd::gltf

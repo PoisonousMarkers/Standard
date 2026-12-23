@@ -609,6 +609,7 @@ void Robot::throwPart(RobotContext& c, int part, const vec3& push, float wait) {
         if (p.part != part || !w.valid(p.entity) || off.node != kNullEntity) continue;
         off.node = w.parent(p.entity);
         off.at = w.get<Transform>(p.entity).position;
+        if (m_locker && wheel == m_wheelParts.end()) off.turn = w.get<Transform>(p.entity).rotation; // its pods point up
         off.size = w.get<Transform>(p.entity).scale;
         off.look = w.tryGet<MeshRenderer>(p.entity);
     }
