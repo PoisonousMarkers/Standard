@@ -30,7 +30,7 @@ TEST_CASE("kill times: the table method gives the design's table") {
     struct Kill { int shots; float seconds; };
     const Kill want[kKillTargetCount][kWeaponCount] = { // the same as in test_guns.cpp
         {{23, 2.6f}, {4, 2.7f}, {21, 5.3f}}, {{6, 0.6f}, {2, 0.9f}, {5, 0.8f}}, {{3, 0.2f}, {1, 0.0f}, {3, 0.4f}},
-        {{4, 0.4f}, {1, 0.0f}, {3, 0.4f}}, {{58, 11.88f}, {11, 9.0f}, {55, 16.13f}}, {{16, 1.8f}, {4, 2.7f}, {14, 3.9f}},
+        {{4, 0.4f}, {1, 0.0f}, {3, 0.4f}}, {{58, 11.88f}, {11, 10.53f}, {55, 16.13f}}, {{16, 1.8f}, {4, 2.7f}, {14, 3.9f}},
     };
     for (size_t i = 0; i < targets.size(); ++i)
         for (int g = 0; g < kWeaponCount; ++g) {

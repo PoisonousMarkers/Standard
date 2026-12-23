@@ -1,4 +1,5 @@
 #include "PlayerModel.h"
+#include "Props.h"
 #include "Footwork.h"
 #include <algorithm>
 #include <array>
@@ -393,6 +394,15 @@ void PlayerModel::build(World& world, const Art& art) {
 
     const auto cloth = [&] {
         // Using a bandage: the roll in one hand, the turns of cloth on the other arm.
+        if (const Prop* model = art.player && art.props ? art.props->find("bandage_roll") : nullptr) {
+            for (const PropPart& p : model->parts) {
+                const bool roll = p.name == "roll";
+                add(roll ? kHandR : kForeL, p.mesh, roll ? vec3(0, -0.10f, -0.02f) : vec3(0, -0.05f, 0), vec3(1.0f), vec3(1.0f));
+                b.pieces.back().bandage = true;
+                if (auto* mr = world.tryGet<MeshRenderer>(b.pieces.back().entity)) mr->material = p.material;
+            }
+            return;
+        }
         const vec3 white = color::hex(0xe9e4d4);
         add(kHandR, tube, {0, -0.10f, -0.02f}, {0.075f, 0.07f, 0.075f}, white, rz(0.5f * math::kPi));
         b.pieces.back().bandage = true;

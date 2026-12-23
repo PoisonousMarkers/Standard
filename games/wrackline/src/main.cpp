@@ -170,7 +170,7 @@ int main(int argc, char** argv) {
         tideOptions.shot = opt.shot;
         if (tide) app.setScene(std::make_unique<wl::TideScene>(tideOptions));
         else if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, steps, opt.pass02, view, opt.mods, opt.swap));
-        else if (!reel.empty()) app.setScene(std::make_unique<wl::ReelScene>(reel, reelHow));
+        else if (!reel.empty()) reelHow.mods = opt.mods, app.setScene(std::make_unique<wl::ReelScene>(reel, reelHow));
         else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
         else if (raid) app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{opt.selftest, raidShot, opt.panel}));
         else if (home.on) app.setScene(std::make_unique<wl::HomeScene>(opt, home));

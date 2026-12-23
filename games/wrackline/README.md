@@ -183,7 +183,7 @@ The theme on the main menu stands in for the walk out: `Soundscape::setMenuMusic
 | `--fit 59 --swap ID [--steps N]` | the player changing that part in the hands, held after N sixtieths of a second (of 240) |
 | `--panel` | start with the slider panel open |
 | `--reel <folder> [--old] [--side]` | plays the same 21 second run every time and saves every picture of it, sixty for each second of the game; `tools/reel.sh <folder>` makes videos of it with version 3's movement and the new one side by side |
-| `--reel <folder> --reloads [--old] [--side] [--every N] [--part N]` | the same for the reloads, seven short parts; `tools/reload-reel.sh <folder>` makes videos of the old and the new ones side by side |
+| `--reel <folder> --reloads [--old] [--side] [--every N] [--part N] [--mods ID,ID]` | the same for the reloads, seven short parts, with these gun parts on; `tools/reload-reel.sh <folder>` makes videos of the old and the new ones side by side |
 | `--loot` | the yard with loot in it, see below. `--seed N` decides the cases (1 if left out) |
 | `--loot-shot N` | a staged moment of that for screenshots, 1 to 7 |
 | `--storage` | what you own at home and what you take along, see below |
@@ -326,6 +326,9 @@ goes and what is missing. Try numbers with it before you play them: `--seeds N`,
   reaches the storage through `Holdings`. `HomeScreen` shows it and takes other screens as pages, `PretendRaid` is the
   raid nobody plays, and `HomeScene` runs all of it for `--home`.
 - `YardScene`: devices in, picture and sound out, with `PlayerModel`, `Effects`, `Sounds`, `Soundscape`, `Hud` and `Menu`.
+- `Props`: the small models of `assets/models/props`: loot (`item_<id>`), the supply case, gadgets, bandages. Without one a box
+  stands in. Meshes called `col_...` in a file are never drawn; what is solid is in the code. `loot_cabinet`, `loot_crate`
+  and `loot_drawer` wait there for the real sites, and `shot_shell` and `shot_rocket` for `Effects` and `RocketView`.
 - `Sounds`: one sound for every event of `Sim`. `Soundscape`: what goes on sounding (machines, shells coming down, breath
   and heart, the flats, the radio, music). `SoundBank`: the recordings and which event gets which. `Radio`: one voice at a time.
 

@@ -114,6 +114,8 @@ private:
     void clearWorld();
     void fill(Case& c, const LootSite& site, Dice dice) const;
     void build(Case& c);  // body, look and light
+    bool fromModel(Case& c, const struct Prop& model);
+    void shine(Case& c);  // the light that falls out of its lamp
     void dress(Case& c);  // lamp and lid as they should be now
     void spawn(Item& i, const Transform& where, const vec3& velocity);
     void pickUp(int index);
