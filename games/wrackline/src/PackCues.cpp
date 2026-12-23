@@ -93,7 +93,7 @@ void PackCues::update(Audio& audio, SoundBank& bank, const Loot& loot, const vec
         const Loot::Case& c = loot.cases()[i];
         const float far = glm::length(c.spot.position - eye);
         if (m_lit[i] && far > kLightAgain) m_lit[i] = false;
-        if (m_lit[i] || c.bag || !c.machine.empty() || !c.sealed || far > kLightHeard) continue;
+        if (m_lit[i] || c.bag || c.piece != "loot_case" || !c.machine.empty() || !c.sealed || far > kLightHeard) continue;
         m_lit[i] = true;
         if (static_cast<int>(i) != loot.opening()) play(audio, bank, "case_light", c.spot.position, volume);
     }

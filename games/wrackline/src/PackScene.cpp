@@ -1,5 +1,6 @@
 #include "PackScene.h"
 #include <SDL3/SDL_video.h>
+#include <cctype>
 #include <cstdio>
 
 namespace wl {
