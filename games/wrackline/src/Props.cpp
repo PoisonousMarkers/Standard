@@ -1,5 +1,6 @@
 #include "Props.h"
 #include "GunArt.h"
+#include "GunKinds.h"
 #include "Yard.h"
 #include <algorithm>
 #include <filesystem>
@@ -8,7 +9,6 @@ namespace wl {
 
 namespace {
 constexpr const char* kFolder = "models/props";
-constexpr const char* kGunItems[kWeaponCount] = {"halyard", "scupper", "bodkin"};
 
 void include(AABB& all, const AABB& mesh, const mat4& at, bool first) {
     for (int i = 0; i < 8; ++i) {
@@ -73,9 +73,10 @@ std::optional<Prop> propOf(const Art& art, const std::string& item, const std::v
     if (const auto part = art.gunArt->parts.find(item); part != art.gunArt->parts.end()) {
         add(part->second, mat4(1.0f));
     } else {
-        const auto gun = std::find(std::begin(kGunItems), std::end(kGunItems), item);
-        if (gun == std::end(kGunItems)) return {};
-        const int g = static_cast<int>(gun - std::begin(kGunItems));
+        int g = 0;
+        while (g < kWeaponCount && item != weaponItem(g)) ++g;
+        if (g == kWeaponCount) return {};
+        if (!art.guns[static_cast<size_t>(g)]) g = gunLike(g); // no model of its own yet: what it borrows in the hand
         static const GunModCatalog catalog = [] {
             GunModCatalog c;
             parseGunMods(c, assets::readText("data/gun_mods.json").value_or(std::string()));
