@@ -23,6 +23,8 @@ struct RaidProfile {
     void finish(const RaidResult& r);
     // The raid can't be resumed: as if you had never set out.
     void undo(Carried& carried);
+    // The same without the things, for a game where somebody else knows what you set out with (Campaign.h).
+    void callOff();
 
     Json toJson() const;
     static bool fromJson(const Json& j, RaidProfile& out);
@@ -40,7 +42,7 @@ class RaidStore {
 public:
     static constexpr const char* kSlot = "wrackline-raid";
     static constexpr int kVersion = 2; // of what is in it
-    explicit RaidStore(SaveSystem& saves) : m_saves(saves) { m_saves.setGameVersion(kVersion, kVersion); }
+    explicit RaidStore(SaveSystem& saves) : m_saves(saves) {}
     bool write(const RaidProfile& p, std::string* error = nullptr);
     // No file yet: true, and `p` as it was. A file that can't be read: false, `p` as it was, and
     // the next write puts the bad one beside the new one.
