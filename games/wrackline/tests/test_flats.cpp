@@ -334,7 +334,7 @@ TEST_CASE("flats: on foot from site to site and to every way out, along the ways
         const std::vector<vec3> path = b.nav.findPath(*from, *end);
         CHECK(!path.empty());
         for (const vec3& p : path) {
-            const float near = &p == &path.back() ? 2.5f : 0.5f; // a machine stands at the end of some
+            const float near = &p == &path.back() ? 3.6f : 0.5f; // a machine stands at the end of some
             const float limit = seconds + flat(motor.feet(), p) / 2.0f + 5.0f;
             far += flat(motor.feet(), p);
             while (flat(motor.feet(), p) > near && seconds < limit) {
@@ -349,7 +349,7 @@ TEST_CASE("flats: on foot from site to site and to every way out, along the ways
                 motor.teleport(p + vec3(0.0f, 0.1f, 0.0f));
             }
         }
-        CHECK(flat(motor.feet(), to) < 4.6f);
+        CHECK(flat(motor.feet(), to) < 5.7f);
     }
     std::printf("flats: %.0f m on foot past every site and way out in %.0f s\n", static_cast<double>(far), static_cast<double>(seconds));
     b.world.destroyImmediate(body);

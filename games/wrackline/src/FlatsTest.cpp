@@ -173,20 +173,24 @@ void FlatsTest::script() {
     then("Enter sets out", key(SDL_SCANCODE_RETURN), [this] { return playing() != nullptr; }, [this] {
         const RaidGame& g = raid()->game();
         check(across(g.sim().motor().feet(), g.ground().start().position) < 1.0f && g.ground().siteAt(g.sim().motor().feet()) == "Causeway", "at the end of the causeway");
-        // The nearest case of Cable Halls that there is a way to.
+        picture("1 the start");
+    });
+    // Its ground is under water when a raid begins; then the nearest case there that there is a way to.
+    then("Cable Halls falls dry, with a case that there is a way to", {}, [this] {
+        RaidGame& g = raid()->game();
         const vec3 from = g.sim().motor().feet();
+        const auto begin = raid()->navigation().nearestPoint(from);
         float best = 1.0e9f;
         for (size_t i = 0; i < g.loot().cases().size(); ++i) {
             const Loot::Case& c = g.loot().cases()[i];
             const vec3 front = c.spot.position + yawForward(c.spot.yaw) * 1.3f;
             if (g.ground().siteAt(c.spot.position) != "Cable Halls" || across(front, from) >= best) continue;
-            const auto end = raid()->navigation().nearestPoint(front, vec3(0.5f, 1.0f, 0.5f));
-            const auto begin = raid()->navigation().nearestPoint(from);
+            const auto end = raid()->navigation().nearestPoint(front, vec3(1.5f, 1.0f, 1.5f)); // the ways are those of wide machines
             if (end && begin && raid()->navigation().isReachable(*begin, *end)) best = across(front, from), m_case = static_cast<int>(i);
         }
-        check(m_case >= 0, "and there is a case at Cable Halls to walk to");
-        picture("1 the start");
-    });
+        if (m_case < 0 && m_frame % 5 == 0) g.skipAhead(5.0f);
+        return m_case >= 0;
+    }, [this] { SD_INFO("selftest: {:.0f} s into the raid, with the water at {:.1f} m", raid()->game().raid()->seconds(), raid()->game().raid()->water()); });
     const auto spot = [this]() -> const Spot& { return raid()->game().loot().cases()[static_cast<size_t>(m_case)].spot; };
     then("on foot to Cable Halls, to the front of a case", {}, [this, spot] { return walk(spot().position + yawForward(spot().yaw) * 1.3f, 0.6f); }, [this] {
         const RaidGame& g = raid()->game();
@@ -264,7 +268,13 @@ void FlatsTest::wayOut(const std::string& name, bool first) {
             check(at != nullptr, "there is a key on the Flats");
             if (!at) return;
             check(across(at->at, place().at) < 150.0f, "in the same site as the hatch, " + std::to_string(static_cast<int>(across(at->at, place().at))) + " m away");
-            const auto by = raid()->navigation().nearestPoint(at->at, vec3(2.5f, 1.5f, 2.5f));
+            // Not under water, and where you can go: the ways open as the water leaves them.
+            std::optional<vec3> by;
+            for (int k = 0; k < 120 && !by; ++k) {
+                if (g.raid()->water() < at->at.y - 0.5f) by = raid()->navigation().nearestPoint(at->at, vec3(3.0f, 1.5f, 3.0f));
+                if (!by && g.sim().context().smallNav && g.raid()->water() < at->at.y - 0.5f) by = g.sim().context().smallNav->nearestPoint(at->at, vec3(2.0f, 1.5f, 2.0f));
+                if (!by) g.skipAhead(5.0f);
+            }
             check(by.has_value(), "where you can go");
             if (by) g.sim().motor().teleport(*by + vec3(0.0f, 0.1f, 0.0f));
         }, [this, kind] {
