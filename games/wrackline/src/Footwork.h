@@ -96,6 +96,7 @@ private:
     vec3 m_brakeWay{0.0f};
     float m_sink = 0.0f, m_sinkSpeed = 0.0f; // the knees taking a landing
     float m_give = 0.0f, m_giveSpeed = 0.0f;
+    vec3 m_velocity{0.0f}, m_pushed{0.0f}; // of the body; m/s^2 it is pushed to the side, eased
     float m_fall = 0.0f;     // m/s down, the last moment in the air
     float m_stand = 0.0f, m_still = 0.0f, m_look = 0.0f; // the way the feet are meant to stand; seconds without going anywhere
 };
