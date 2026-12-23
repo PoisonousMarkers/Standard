@@ -9,6 +9,7 @@
 #include "Effects.h"
 #include "Locker.h"
 #include "PlayerModel.h"
+#include "RobotSigns.h"
 #include "RocketView.h"
 
 namespace wl {
@@ -44,6 +45,7 @@ private:
     PlayerModel m_player;
     Effects m_effects;
     RocketView m_rocketView;
+    RobotSigns m_signs;
     std::vector<FxEvent> m_fx;
 };
 

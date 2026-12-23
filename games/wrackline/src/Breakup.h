@@ -26,6 +26,7 @@ enum class Tear {
 // On a piece that has broken but still hangs on the robot.
 struct Hanging {
     vec3 at{0.0f};    // its middle on the node it hangs on
+    quat stood{1, 0, 0, 0}; // and how its box is turned there
     vec3 hinge{0.0f}; // from its middle to the point that holds
     vec3 axis{1, 0, 0};
     float angle = 1.0f, shake = 0.06f;    // radians, by the time it lets go
@@ -43,6 +44,7 @@ struct TearOff {
     std::vector<std::string> meshes;               // the first ones give its size
     size_t sizedBy = 1;                            // how many of them
     vec3 at{0.0f}, size{1.0f};                     // the box, on the node, without a model
+    quat turn{1, 0, 0, 0};                         // where the box lies askew it is this one, with a model too
     const MeshRenderer* look = nullptr;
     Tear how = Tear::Plate;
     std::vector<vec3> ends; // world points that stick out of that box and should not sink into the floor
