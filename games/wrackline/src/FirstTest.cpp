@@ -122,11 +122,7 @@ void FirstTest::script() {
     // The first: at first you stand there and do nothing that you are told.
     goOut(1, "The Causeway");
     then("the first hint comes", {}, [this] { return hint() == "walk"; });
-    then("you do nothing, and it goes", [this] { m_speed = 4.0f; }, [this] { return hint().empty(); });
-    then("and comes back", {}, [this] { return hint() == "walk"; }, [this, seconds] {
-        m_speed = 1.0f;
-        SD_INFO("selftest: after {:.0f} s", seconds());
-    });
+    then("you do nothing, and it goes", [this] { m_speed = 8.0f; }, [this] { return hint().empty(); }); // that it comes back is in the unit tests
     openCase("radio_valve");
     then("the goal is to go home", {}, [this] { return raid()->campaign()->first.goal() == &raid()->campaign()->first.due()->goals.back(); });
     then("Tab closes the pack", key(SDL_SCANCODE_TAB), [this] { return !raid()->searching(); });
@@ -142,7 +138,7 @@ void FirstTest::script() {
         else {
             letGo();
             face(drover().position());
-            m_speed = 4.0f;
+            m_speed = 8.0f;
         }
     };
     then("after the Drover for a minute", {}, [this, follow, seconds] { return follow(), seconds() > 60.0; }, [this] { letGo(), picture("2 behind it"); });
@@ -159,7 +155,9 @@ void FirstTest::script() {
         check(drover().mood() != Mood::Hostile, "and it does not mind you");
     });
     openCase("bodkin");
+    then("Tab closes the case", key(SDL_SCANCODE_TAB), [this] { return !raid()->searching(); });
     then("a hint says how to hold it", {}, [this] { return hint() == "packed"; });
+    then("Tab opens the pack", [this] { tap(SDL_SCANCODE_TAB); }, [this] { return raid()->searching(); });
     then("E does what it says", {}, [this] {
         if (!raid()->game().sim().guns().bare()) return true;
         if (m_frame % 12 == 0) tap(SDL_SCANCODE_E);
@@ -172,7 +170,7 @@ void FirstTest::script() {
         for (size_t i = 0; i < g.raid()->exits(); ++i)
             if (g.raid()->exit(i).state == Raid::ExitState::Coming) return true;
         if (m_frame % 60 == 0) tap(SDL_SCANCODE_E); // it was too early
-        m_speed = 4.0f;
+        m_speed = 8.0f;
         return false;
     });
     then("and out with it", {}, [this, mark] { return !playing() || (to(mark(), 0.3f), false); });
@@ -197,7 +195,7 @@ void FirstTest::script() {
         then("along it with your head down", {}, [this, place, leg] { return to(place("Causeway", leg.x, leg.y), 0.6f, true, true); });
     then("to the road", {}, [this, place] { return to(place("Causeway", 9.0f, -8.4f), 0.6f, true, true); }, [this] { letGo(), picture("3 the end of the ditch"); });
     then("until it walks away", {}, [this, drover, place] {
-        m_speed = 2.0f;
+        m_speed = 8.0f;
         return drover().position().z > place("Causeway", 0.0f, 8.0f).z && std::cos(drover().yaw()) < -0.7f;
     }, [this] { picture("3 its back"); });
     then("up, and out of the gate", {}, [this, place] {

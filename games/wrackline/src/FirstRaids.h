@@ -37,6 +37,8 @@ struct FirstRaid {
     bool safe = false;  // you take what you are given, and nothing of yours can be lost
     bool radio = true;  // High Staithe can be heard
     std::optional<SitePlace> start;
+    std::string danger;             // which machines are out, for the page
+    std::vector<std::string> keys;  // the controls it is about, as RaidHud.cpp names them
     std::vector<std::string> exits; // that there are; none: all
     std::vector<KitItem> kit;       // given for this raid, and handed back. Only of a safe one
     bool allMachines = true;
@@ -80,6 +82,7 @@ struct FirstRaid {
         Conditions when, gone;
         float stays = 0.0f;   // seconds at most
         bool now = false;     // it can't wait: in place of one that shows
+        bool pack = false;    // it is about the pack, so it shows over it too. The others wait until that is closed
     };
     std::vector<Hint> hints;
 };
@@ -126,6 +129,7 @@ public:
         std::set<std::string> does; // what goes on in this step: "crouched", "fired" ... kept until the raid is over
         std::map<std::string, int> has;
         bool gunHeld = false, gunPacked = false; // one in its place, or only in the bag
+        bool pack = false, searching = false;    // the pack is open, or a case and the pack
         int ammo = -1;                 // in the gun in your hands
         float health = 100.0f;
         float machine = 1.0e9f, seen = 1.0e9f, heavy = 1.0e9f; // metres to the nearest; seen: with nothing in between, heavy: one of those
@@ -136,7 +140,11 @@ public:
         bool coming = false;           // a car or a boat is on its way or here
         Phase phase = Phase::Ebb;
     };
-    Facts look(const RaidGame& game, bool ways = false) const; // ways: the key for all ways out is held
+    struct Screen {
+        bool ways = false, pack = false, searching = false; // the key for all ways out is held; the pack is open; and a case
+    };
+    Facts look(const RaidGame& game, const Screen& screen) const;
+    Facts look(const RaidGame& game) const { return look(game, Screen()); }
     void step(const Facts& f, float dt, bool hints = true); // `hints`: they are on
 
     const FirstRaid::Goal* goal() const; // what to do now
@@ -148,6 +156,7 @@ public:
         int number = 0;
         std::string name, says;
         i64 money = 0;
+        std::string took; // an item that the town keeps
         std::vector<KitItem> gives;
         bool last = false; // the usual raids begin
     };

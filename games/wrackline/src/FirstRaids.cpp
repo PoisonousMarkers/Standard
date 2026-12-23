@@ -37,7 +37,8 @@ constexpr Word kWords[] = {
     {"at", After::Name},        // you have been at this site
     {"there", After::Number},   // you have been this near to the place of the goal
     {"gun", After::Nothing},    // in its place
-    {"packed", After::Nothing}, // the only one is in the bag
+    {"packed", After::Nothing}, // the only one is in the bag, and no case is open: there the same key does something else
+    {"searching", After::Nothing}, // a case is open
     {"coming", After::Nothing}, // a skip or a boat
     {"flood", After::Nothing},  // the sea is coming back
     // Has been done in this raid
@@ -162,9 +163,11 @@ FirstRaid raidFrom(const Json& j, const LootData& loot, const FirstRaidData::Hin
     FirstRaid r;
     take(j, "id", r.id, "a raid", true);
     const std::string in = "\"" + r.id + "\"";
-    only(j, in, {"id", "name", "about", "clock", "damage", "notice", "safe", "radio", "start", "exits", "kit", "machines", "case sites", "cases", "things", "goals", "hands in", "money", "gives", "done", "failed", "hints"});
+    only(j, in, {"id", "name", "about", "danger", "keys", "clock", "damage", "notice", "safe", "radio", "start", "exits", "kit", "machines", "case sites", "cases", "things", "goals", "hands in", "money", "gives", "done", "failed", "hints"});
     take(j, "name", r.name, in, true);
     take(j, "about", r.about, in, true);
+    take(j, "danger", r.danger, in, true);
+    r.keys = names(j, "keys", in);
     if (j.contains("clock")) {
         const Json& c = j["clock"];
         only(c, in + " clock", {"length", "slack", "flood", "last water", "last horn", "skips from", "skips to", "boats to"});
@@ -268,13 +271,17 @@ FirstRaid raidFrom(const Json& j, const LootData& loot, const FirstRaidData::Hin
         one.stays = times.stays;
         take(h, "id", one.id, in + " hint", true);
         const std::string at = in + " hint \"" + one.id + "\"";
-        only(h, at, {"id", "text", "when", "gone", "stays", "now"});
+        only(h, at, {"id", "text", "when", "gone", "stays", "now", "pack"});
         take(h, "text", one.text, at, true);
         one.when = conditions(h, "when", at);
         one.gone = conditions(h, "gone", at);
         take(h, "stays", one.stays, at);
         take(h, "now", one.now, at);
+        take(h, "pack", one.pack, at);
         if (one.when.empty()) wrong(at + " needs a \"when\"");
+        for (const Conditions* c : {&one.when, &one.gone})
+            for (const std::vector<Condition>& all : *c)
+                if (std::any_of(all.begin(), all.end(), [](const Condition& w) { return w.word == "there"; })) wrong(at + ": \"there\" is for goals only");
         if (keyText(one.text, false, {}).find('{') != std::string::npos) wrong(at + " asks for a key there isn't");
         r.hints.push_back(std::move(one));
     }
@@ -507,8 +514,10 @@ void FirstRaids::set(RaidGame& game, const LootData& loot) const {
 
 // --- What is going on -------------------------------------------------------------------------
 
-FirstRaids::Facts FirstRaids::look(const RaidGame& game, bool ways) const {
+FirstRaids::Facts FirstRaids::look(const RaidGame& game, const Screen& screen) const {
     Facts f;
+    f.pack = screen.pack;
+    f.searching = screen.searching;
     if (!game.raid()) return f;
     const Raid& raid = *game.raid();
     const Sim& sim = game.sim();
@@ -529,7 +538,7 @@ FirstRaids::Facts FirstRaids::look(const RaidGame& game, bool ways) const {
     if (motor.sprinting()) f.does.insert("sprinted");
     if (motor.state() == MoveState::Climb) f.does.insert("climbed");
     if (sim.bandaging()) f.does.insert("bandaged");
-    if (ways) f.does.insert("ways");
+    if (screen.ways) f.does.insert("ways");
     if (game.machinesBroken() > 0) f.does.insert("broke");
 
     const Pack& pack = game.loot().pack;
@@ -594,7 +603,8 @@ bool FirstRaids::holds(const Condition& c, const Facts& f, size_t goal) const {
     if (w == "have") return f.has.contains(c.what);
     if (w == "at") return m_did.contains("at " + c.what);
     if (w == "gun") return f.gunHeld;
-    if (w == "packed") return f.gunPacked;
+    if (w == "packed") return f.gunPacked && !f.searching;
+    if (w == "searching") return f.searching;
     if (w == "coming") return f.coming;
     if (w == "flood") return f.phase >= Phase::Flood;
     return m_did.contains(w);
@@ -639,6 +649,15 @@ void FirstRaids::stepHints(const FirstRaid& r, const Facts& f, float dt) {
     const FirstRaidData::HintTimes& t = m_data.times;
     for (auto& [id, said] : m_said) said.rests = std::max(said.rests - dt, 0.0f);
     const FirstRaid::Hint* shows = hint();
+    const auto waits = [&](const FirstRaid::Hint& h) { return f.pack && !h.pack && !h.now; };
+    if (shows && waits(*shows)) { // as if it had not been said
+        Said& said = m_said[shows->id];
+        --said.times;
+        said.rests = 0.0f;
+        m_hint.clear();
+        m_quiet = t.untilNext;
+        shows = nullptr;
+    }
     for (const FirstRaid::Hint& h : r.hints)
         if (&h != shows && holds(h.gone, f, m_goal)) m_known.insert(h.id); // you know that already
     if (shows) {
@@ -650,8 +669,8 @@ void FirstRaids::stepHints(const FirstRaid& r, const Facts& f, float dt) {
         m_quiet += dt;
     }
     for (const FirstRaid::Hint& h : r.hints) {
-        if (h.id == m_hint || m_known.contains(h.id)) continue;
-        if (!m_hint.empty() && (!h.now || shows->now || m_hintTime < t.atLeast)) continue;
+        if (h.id == m_hint || m_known.contains(h.id) || waits(h)) continue;
+        if (!m_hint.empty() && (!h.now || (shows->now && &h > shows) || m_hintTime < t.atLeast)) continue;
         if (m_hint.empty() && !h.now && m_quiet < t.untilNext) continue;
         Said& said = m_said[h.id];
         if (said.rests > 0.0f || said.times >= (h.gone.empty() ? 1 : t.most) || !holds(h.when, f, m_goal)) continue;
@@ -737,6 +756,7 @@ FirstRaids::Outcome FirstRaids::finish(const RaidResult& result, Things& home) {
         for (Thing& t : home)
             if (n > 0 && t.stack.item == r->handsIn.id) n -= t.stack.split(n).count;
         std::erase_if(home, [](const Thing& t) { return t.stack.empty(); });
+        o.took = r->handsIn.id;
         o.money = r->money;
         o.gives = r->gives;
         ++m_next;

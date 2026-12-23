@@ -12,14 +12,18 @@
   //   until       the next goal comes when all of this is so; "or" begins another list that will do as well. The last
   //               goal is to leave: "leave" by one of these
   //   hints       come when "when" is so, one at a time, the first of the list before the others, and go when "gone" is
-  //               so or after "stays" seconds. "now": in place of one that shows. One you don't act on comes back after
-  //               "again" seconds, "most" times in a raid; one without a "gone" comes once in a raid
+  //               so or after "stays" seconds. "now": in place of one that shows, if that is no "now" from higher up the list. One you don't act on comes back after
+  //               "again" seconds, "most" times in a raid; one without a "gone" comes once in a raid.
+  //               "pack": shows over the pack too; the others wait until it is closed
+  //   danger      which machines are out, and "keys": the controls it is about; both for the page before it
   // The words of "until", "when" and "gone" are in src/FirstRaids.cpp, the {keys} too. Keep a hint to ten words or so.
   "hint times": {"until next": 2.5, "at least": 2, "stays": 12, "again": 40, "most": 3}, // seconds
   "raids": [
     {
       "id": "causeway", "name": "The Causeway",
       "about": "The town's radio is dead. Fetch a valve from the Marigold lightship, and be back before the sea is.",
+      "danger": "One Drover, far from your way", "keys": ["Move, look", "Sprint", "Open, search", "Your pack", "All ways out", "Pause"],
+      "start": {"site": "Causeway", "at": [2.4, -14.2], "yaw": 236},
       "clock": {"length": 10, "slack": 3, "flood": 5.5, "last water": 8, "last horn": 9.5, "skips from": 3, "skips to": 8, "boats to": 9.8},
       "damage": 0.6, "notice": 1.5, "safe": true, "radio": false,
       "exits": ["Causeway gate"],
@@ -42,7 +46,7 @@
       "hints": [
         {"id": "walk", "text": "{walk} to walk, {look} to look around.", "when": "seconds 1", "gone": "walked 6"},
         {"id": "sprint", "text": "{sprint} to run. It is faster, and louder.", "when": "walked 25", "gone": "sprinted"},
-        {"id": "case", "text": "{open} to open it. {open} again takes a thing.", "when": "case 5", "gone": "opened"},
+        {"id": "case", "text": "{open} to take a thing. {pack} to close.", "when": "searching", "gone": "have radio_valve", "pack": true},
         {"id": "drover", "text": "A Drover. It hasn't noticed you, so let it walk.", "when": "sees 120", "stays": 7},
         {"id": "home", "text": "Now home. The clock says when the sea is back.", "when": "goal 2", "stays": 8},
         {"id": "ways", "text": "{ways} to see all ways out.", "when": "goal 2, seconds 40", "gone": "ways"},
@@ -52,6 +56,7 @@
     {
       "id": "drover", "name": "Follow the Drover",
       "about": "A Bodkin lies in the hall of Pumphouse Nine. A Drover is on its way there too. Stay behind it, and stay quiet.",
+      "danger": "One Drover, and you follow it", "keys": ["Crouch, slide", "Open, search", "Your pack", "Aim, fire", "Reload"],
       "clock": {"length": 14, "slack": 3, "flood": 8.5, "last water": 12, "last horn": 13.5, "skips from": 1, "skips to": 12, "boats to": 13.8},
       "damage": 0.6, "notice": 1.5, "safe": true,
       "exits": ["Skip A", "Causeway gate"],
@@ -69,7 +74,7 @@
       "goals": [
         {"line": "Follow the Drover to Pumphouse Nine", "until": "at Pumphouse Nine", "mark": "machine"},
         {"line": "Find the Bodkin in the hall", "until": "have bodkin", "mark": "case"},
-        {"line": "Call the skip, and leave with it", "mark": "exit"}
+        {"line": "Call the skip, and ride it home", "mark": "exit"}
       ],
       "money": 80,
       "done": "The Bodkin is yours now. It waits at home.",
@@ -77,18 +82,19 @@
       "hints": [
         {"id": "hunted", "text": "It is after you. Get behind something solid, and stay low.", "when": "hunted", "stays": 8, "now": true},
         {"id": "notice", "text": "It has heard you. Stay still, out of its sight.", "when": "noticed 25", "stays": 7, "now": true},
-        {"id": "crouch", "text": "{crouch} to crouch. It notices you later.", "when": "machine 45", "gone": "crouched"},
-        {"id": "packed", "text": "{pack}, then {place} puts the Bodkin in your hands.", "when": "packed", "gone": "gun", "stays": 20, "now": true},
-        {"id": "reload", "text": "{reload} to load again.", "when": "rounds 4, gun", "gone": "reloaded", "now": true},
-        {"id": "aim", "text": "{aim} to aim, {fire} to shoot.", "when": "gun", "gone": "fired"},
+        {"id": "crouch", "text": "{crouch} to crouch. Low, you are harder to notice.", "when": "machine 45", "gone": "crouched"},
+        {"id": "packed", "text": "{pack}, point at the Bodkin, and {place} puts it in your hands.", "when": "packed", "gone": "gun", "stays": 20, "now": true, "pack": true},
+        {"id": "reload", "text": "{reload} to reload.", "when": "rounds 4, gun, have bodkin_round", "gone": "reloaded", "now": true},
+        {"id": "aim", "text": "{aim} to aim, {fire} to shoot.", "when": "gun, have bodkin_round", "gone": "fired"},
         {"id": "weak", "text": "The amber radiator at its back is weak. It opens when the Drover stops.", "when": "gun, sees 45", "gone": "broke", "stays": 10},
-        {"id": "skip", "text": "{open} at the post calls the skip. Machines hear it.", "when": "goal 3, skip 12", "gone": "called"},
+        {"id": "skip", "text": "{open} at the post to call the skip. Machines hear it.", "when": "goal 3, skip 12", "gone": "called"},
         {"id": "board", "text": "It is on its way. Wait where it stops.", "when": "coming, goal 3", "stays": 10}
       ]
     },
     {
       "id": "way_back", "name": "The way back",
       "about": "A Drover stands between you and the gate. A ditch runs along the wall, right up to the road.",
+      "danger": "One Drover, before the gate", "keys": ["Crouch, slide", "Jump, climb", "Aim, fire", "Bandage", "Throw or place"],
       "clock": {"length": 14, "slack": 3, "flood": 8.5, "last water": 12, "last horn": 13.5, "skips from": 3, "skips to": 12, "boats to": 13.8},
       "damage": 0.6, "notice": 1.5, "safe": true,
       "start": {"site": "The Long Flats", "at": [126, -338], "yaw": 80},
@@ -96,8 +102,8 @@
       "kit": {"small_pack": 1, "bodkin": 1, "bodkin_round": 48, "bandage": 3, "decoy_bell": 1},
       "machines": [
         {"id": "gate drover", "kind": "Drover", "round": [
-          {"site": "Causeway", "at": [-1.8, 1]},
-          {"site": "Causeway", "at": [0, 42]}
+          {"site": "Causeway", "at": [0, 42]},
+          {"site": "Causeway", "at": [-1.8, 1]}
         ]}
       ],
       "case sites": ["causeway", "flats"],
@@ -111,15 +117,16 @@
       "hints": [
         {"id": "bandage", "text": "{bandage} for a bandage. Get out of its sight first.", "when": "health 60, have bandage", "gone": "bandaged", "now": true},
         {"id": "plates", "text": "Its plates stop your shots. Go for the back, or go round.", "when": "sees 45", "stays": 9},
-        {"id": "ditch", "text": "{crouch}, and it can't see you down here.", "when": "goal 2, there 5", "gone": "crouched"},
-        {"id": "bell", "text": "{bell}, aim and let go: it turns to the bell.", "when": "have decoy_bell, goal 2, machine 26", "gone": "threw"},
+        {"id": "ditch", "text": "{crouch} to crouch. Below the edge it can't see you.", "when": "goal 2, gate 70", "gone": "crouched"},
+        {"id": "bell", "text": "{bell}, aim, let go. The Drover turns to the bell.", "when": "have decoy_bell, goal 2, machine 26", "gone": "threw"},
         {"id": "out", "text": "{climb} to climb out, once its back is turned.", "when": "goal 2, gate 22", "gone": "climbed"},
-        {"id": "wreck", "text": "{open} at the wreck. The town needs its parts.", "when": "wreck 8", "gone": "searched"}
+        {"id": "wreck", "text": "{open} to search the wreck. The town needs its parts.", "when": "wreck 8", "gone": "searched"}
       ]
     },
     {
       "id": "whole_tide", "name": "The whole tide",
       "about": "All of the Flats, all of the machines, and the whole tide. Come home by boat when the sea is back.",
+      "danger": "All of them", "keys": ["Roll", "Stim", "Change gun", "Gun parts", "Swap shoulder", "All ways out"],
       "goals": [
         {"line": "Take what is worth taking until the sea turns", "until": "flood, boat 9999"},
         {"line": "Ring at a bell buoy, and leave by boat", "mark": "exit", "leave": ["Bell buoy A", "Bell buoy B", "Bell buoy C"]}
@@ -131,7 +138,7 @@
         {"id": "stake", "text": "What you carry now is yours, and can be lost.", "when": "seconds 3", "stays": 8},
         {"id": "heavy", "text": "Heavier than a Drover. You don't have to fight it.", "when": "heavy 60", "stays": 7},
         {"id": "flood", "text": "The sea turns. The low ground goes under first.", "when": "flood", "stays": 8},
-        {"id": "boat", "text": "{open} at the buoy rings for the boat. Machines hear it.", "when": "goal 2, boat 14", "gone": "called"},
+        {"id": "boat", "text": "{open} at the buoy to ring for the boat. Machines hear it.", "when": "goal 2, boat 14", "gone": "called"},
         {"id": "boats", "text": "It is deep enough for a boat. Go to a bell buoy.", "when": "goal 2", "stays": 9}
       ]
     }

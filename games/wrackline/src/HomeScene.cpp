@@ -17,7 +17,7 @@ constexpr const char* kFile = "home-test"; // not the file of the real game, see
 // A build that had opened a raid before wrote 2 here, else it is 0.
 constexpr HomeFile::Versions kVersions{.write = 0, .oldest = 0, .newest = 2};
 constexpr int kGameShots = 12;             // staged moments from here on are of the real game
-constexpr int kFirstShot = 16;             // the one with the first raids ahead
+constexpr int kFirstShot = 16, kLastFirstShot = 19; // the pages before the four first raids
 constexpr int kKeyEvery = 8;               // frames from one scripted key to the next
 
 void press(Key key, bool down) {
@@ -70,7 +70,14 @@ void HomeScene::onEnter() {
         m_homeOptions.game = std::make_shared<Campaign>(app().saves(), std::move(data));
         m_homeOptions.game->seed = 1;
         m_homeOptions.game->startEmpty();
-        if (m_homeOptions.shot != kFirstShot) m_homeOptions.game->first.skip();
+        FirstRaids& first = m_homeOptions.game->first;
+        if (m_homeOptions.shot < kFirstShot || m_homeOptions.shot > kLastFirstShot) {
+            first.skip();
+        } else {
+            Json j = first.save();
+            j["next"] = m_homeOptions.game->data.firsts.raids.at(static_cast<size_t>(m_homeOptions.shot - kFirstShot)).id;
+            first.load(j);
+        }
     }
     if (real()) {
         Campaign& g = *m_homeOptions.game;
@@ -214,6 +221,14 @@ void HomeScene::openOut(RaidOutFocus from) {
         for (const FirstRaid::Goal& goal : f->goals) o.goals.push_back(goal.line);
         o.lent = f->safe;
         o.number = g.first.number();
+        o.keys = f->keys;
+        const auto all = [](const std::vector<std::string>& names) {
+            std::string s;
+            for (const std::string& n : names) s += (s.empty() ? "" : ", ") + n;
+            return s;
+        };
+        const std::vector<std::string>& ways = f->goals.back().leave.empty() ? f->exits : f->goals.back().leave;
+        o.expect = {{"Machines", f->danger}, {ways.size() > 1 ? "Ways home" : "Way home", all(ways)}, {"The sea is back", "In " + std::to_string(std::lround(rules.rules(g.profile.difficulty).minutes)) + " minutes"}};
     }
     o.load = kilos(pack.weight(*m_items)) + " of " + kilos(pack.carries) + " in the pack.";
     if (std::none_of(pack.kit.slots.begin() + Pack::kGuns, pack.kit.slots.begin() + Pack::kTool, [](const Stack& s) { return !s.empty(); })) o.load += " You take no gun.";
@@ -321,7 +336,7 @@ void HomeScene::update(float dt) {
 void HomeScene::stage() {
     const auto keys = [this](std::initializer_list<Key> k) { m_keys = k; };
     const int n = m_homeOptions.shot;
-    if (n >= 2) sampleThings(300);
+    if (n >= 2 && n <= kFirstShot) sampleThings(300);
     switch (n) {
     case 1: break; // a new game
     case 2: m_screen.open("Storage"); break;
@@ -354,7 +369,9 @@ void HomeScene::stage() {
         openOut();
         break;
     }
-    case kFirstShot: openOut(); break; // before the very first: what it is about, in place of difficulty and forecast
+    case kFirstShot: case kFirstShot + 1: case kFirstShot + 2: case kLastFirstShot: // what it is about, in place of difficulty and forecast
+        openOut();
+        break;
     case 14: m_screen.open("Upgrades"); break; // before the table is there
     case 15: // and with it, three guns raised already
         for (const Amount& a : m_market->gunLevels.table.parts) m_home->add(a.item, a.count);

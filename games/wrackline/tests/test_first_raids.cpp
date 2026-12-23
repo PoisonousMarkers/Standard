@@ -549,26 +549,23 @@ TEST_CASE("first raids: hints can be off, and one you don't need is not said") {
     CHECK(said["sprint"] == 0);
 
     // What you don't do is said again after a while, and not for ever. What only tells you something is said once.
-    now.sealed = 2.0f;
+    now.searching = true;
     step(300.0f);
     CHECK(said["case"] == shipped().firsts.times.most);
-    now.sealed = 1.0e9f;
+    now.searching = false;
     now.has["radio_valve"] = 1;
     step(300.0f);
     CHECK(said["home"] == 1);
 
-    // Done in time it never comes back, not in the next try either; the others do.
+    // Done once it never comes back, not in the next try either; what only tells you something does.
     f.begin();
     said.clear(), was.clear();
     now = {};
-    now.sealed = 2.0f;
-    step(3.0f);
-    step(1.0f, "opened");
-    CHECK(said["case"] == 1);
-    f.begin();
+    now.searching = true;
+    step(20.0f);
     now.has["radio_valve"] = 1;
     step(120.0f);
-    CHECK(said["case"] == 1);
+    CHECK(said["case"] == 0);
     CHECK(said["home"] == 1);
 }
 
@@ -585,6 +582,17 @@ TEST_CASE("first raids: what can't wait takes the place of the hint that shows")
         return seconds;
     };
     CHECK(until("crouch", 5.0f) < 4.0f);
+    now.pack = true; // but none hides behind the pack: it is said again when that is closed
+    f.step(now, 0.1f);
+    CHECK_FALSE(f.hint());
+    CHECK(until("crouch", 30.0f) >= 30.0f);
+    now.pack = false;
+    CHECK(until("crouch", 5.0f) < 1.0f);
+    now.gunPacked = now.searching = true; // the key that would put it in your hands puts it back into the case
+    CHECK(until("packed", 5.0f) >= 5.0f);
+    now.searching = false;
+    CHECK(until("packed", 5.0f) < shipped().firsts.times.atLeast + 0.2f);
+    now.gunPacked = false;
     now.notice = 0.5f;
     CHECK(until("notice", 5.0f) < shipped().firsts.times.atLeast + 0.2f);
 }

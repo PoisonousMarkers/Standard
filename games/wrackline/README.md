@@ -266,7 +266,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--storage` | what you own at home and what you take along, see below |
 | `--storage-shot N` | a staged moment of that for screenshots, 1 to 4 (4: the robot cores) |
 | `--home` | High Staithe between raids, the test town, see below |
-| `--home-shot N` | a staged moment of that for screenshots, 1 to 16; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table, 16 the page of the very first raid |
+| `--home-shot N` | a staged moment of that for screenshots, 1 to 19; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table, 16 to 19 the pages of the first four raids |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot`, `--storage` or `--home`: that part's own run) |
 
 ## Loot, the pack and supply cases (`--loot`)

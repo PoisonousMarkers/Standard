@@ -187,7 +187,7 @@ void RaidScene::stepFirst(float dt) {
     if (!first()) return;
     FirstRaids& f = m_campaign->first;
     const Input& in = app().input();
-    f.step(f.look(*m_game, m_showAll || in.held(SDL_SCANCODE_V) || in.held(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)), dt, m_tuning.controls.hints);
+    f.step(f.look(*m_game, {m_showAll || in.held(SDL_SCANCODE_V) || in.held(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER), m_screen.visible(), m_screen.visible() && m_screen.openCase() >= 0}), dt, m_tuning.controls.hints);
 }
 
 void RaidScene::leaveTo(const std::string& notice) {
@@ -395,7 +395,7 @@ void RaidScene::openEnd() {
     else e.facts.push_back({"Difficulty", m_rules.rules(r.difficulty).name});
     if (real()) {
         e.facts.push_back({"Machines", std::to_string(m_report.machines) + " broken"});
-        e.facts.push_back({"Cases", std::to_string(m_report.cases) + " opened"});
+        if (!first || m_report.cases > 0) e.facts.push_back({"Cases", std::to_string(m_report.cases) + " opened"});
     }
     e.found = summed(r.home, Which::Found);
     e.own = summed(r.home, Which::Own);
@@ -419,6 +419,8 @@ void RaidScene::openEnd() {
         for (const KitItem& k : first->gives)
             if (const ItemDef* d = m_data.find(k.id)) also(k.count > 1 ? d->name + " x" + std::to_string(k.count) : d->name);
         if (!e.reward.empty()) e.reward += ".";
+        if (const ItemDef* d = first->took.empty() ? nullptr : m_data.find(first->took)) e.notes.push_back("The town keeps the " + d->name + ".");
+        if (const FirstRaid* next = m_campaign->first.due(); next && first->met) e.next = "Next: " + next->name + ".";
     }
     if (m_freeKit) e.notes.push_back(first && first->safe ? "What the town lent you goes back." : "The free kit goes back. You can have it again for every raid.");
     e.error = m_saveError;
@@ -501,7 +503,7 @@ float RaidScene::angleTo(const vec3& p) const {
 void RaidScene::arrive() {
     halt(Page::Arrive);
     m_arriving = 0.0f;
-    m_pages.arrive(m_rules.rules(m_game->raid() ? m_game->raid()->difficulty() : m_profile.difficulty).name);
+    m_pages.arrive(m_rules.rules(m_game->raid() ? m_game->raid()->difficulty() : m_profile.difficulty).name, first() ? m_campaign->first.goal()->line : std::string());
     app().renderer().asyncLoader().setBudget(0, 24.0); // nothing has to run smoothly meanwhile
 }
 
@@ -638,7 +640,10 @@ void RaidScene::stageFirst(const std::function<void(float, bool)>& run, const st
     const auto place = [&](const char* site, float x, float z, float up = 0.05f) { return SitePlace{site, {x, z}, up}.position(*m_land).value_or(m_land->start().position); };
     const auto look = [&](const vec3& from, const vec3& to, float pitch) { stand(from, std::atan2(from.x - to.x, from.z - to.z), pitch); };
     const auto hint = [&](const char* id) { // the time goes by until it comes
-        for (int i = 0; i < 6000 && !(f.hint() && f.hint()->id == id); ++i) stepFirst(dt);
+        for (int i = 0; i < 6000 && !(f.hint() && f.hint()->id == id); ++i) {
+            if (i < 120) run(dt, false); // and that of the raid for a moment
+            stepFirst(dt);
+        }
         if (!f.hint() || f.hint()->id != id) SD_WARN("this hint does not come here: {}", id);
     };
     const auto give = [&](const char* item, int n) { m_loot->pack.bag.add(m_data, item, n); };
@@ -649,7 +654,7 @@ void RaidScene::stageFirst(const std::function<void(float, bool)>& run, const st
     case 1: { // at the box that the goal is about
         const vec3 at = *f.mark(*m_game);
         look(at + vec3(1.6f, -0.9f, 2.4f), at, -0.12f);
-        hint("case");
+        m_sim->motor().teleport(at + vec3(1.0f, -0.9f, 1.2f));
         break;
     }
     case 2: // home with it
@@ -715,6 +720,7 @@ void RaidScene::stageFirst(const std::function<void(float, bool)>& run, const st
     }
     }
     m_props.place(m_game->raid(), true);
+    m_shown.clear();
 }
 
 void RaidScene::stage() {
