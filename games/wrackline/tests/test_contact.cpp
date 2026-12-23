@@ -34,17 +34,21 @@ TEST_CASE("contact table" * doctest::skip()) {
             std::array<Touching::Row, 2> worst;
             const int other = g == kHalyard ? kScupper : kHalyard;
             int n = 0;
+            double score = 0.0;
             f.run(kOpen, kEast, 60.0f, d.to, [&](float t) {
                 if (t < 0.001f) isPistol(g) ? f.give({g, kHalyard, kScupper}, g) : f.give({g, other, kBodkin}, g);
                 if (t > d.from && n++ % 3 == 0) {
                     const auto now = f.now(t);
                     for (size_t w = 0; w < 2; ++w)
-                        for (size_t o = 0; o < Touching::kOf; ++o)
+                        for (size_t o = 0; o < Touching::kOf; ++o) {
+                            score += 1000.0 * static_cast<double>(std::max(now[w][o].depth - 0.012f, 0.0f));
                             if (now[w][o].depth > worst[w][o].depth) worst[w][o] = now[w][o];
+                        }
                 }
                 d.play(f, t);
             });
             f.in = {};
+            std::printf("score %s %d %.1f\n", d.name, g, score / std::max((n + 2) / 3, 1));
             for (size_t w = 0; w < 2; ++w) {
                 std::printf("%-10s %-18s %s", weaponItem(g), d.name, w ? "back " : "hands");
                 for (size_t o = 0; o < Touching::kOf; ++o) {

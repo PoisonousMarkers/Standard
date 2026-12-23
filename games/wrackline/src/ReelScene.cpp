@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <functional>
 #include <iterator>
 
 namespace wl {
@@ -76,6 +78,50 @@ const ReloadPart kReloads[] = {
     {"Scupper, left shoulder", kScupper, 1, false, 3.2f, {}, false, true},
 };
 
+struct Lab { // PRIVATE
+    const char* name; int gun; float seconds; vec3 at; float yaw; std::function<void(PlayerInput&, Sim&, int)> play;
+};
+const float kE = -0.5f * math::kPi;
+bool at(int n, float t) { return n == static_cast<int>(t * 60.0f); }
+const Lab kLabs[] = {
+    {"idle", kHalyard, 8.0f, {-50, 0, 9}, kE, [](PlayerInput&, Sim&, int) {}},                                                                    // 0
+    {"jog", kHalyard, 2.0f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int) { in.move = {0, 1}; }},                                              // 1
+    {"sprint", kHalyard, 2.2f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int) { in.move = {0, 1}, in.sprint = true; }},                         // 2
+    {"sprint scupper", kScupper, 2.2f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int) { in.move = {0, 1}, in.sprint = true; }},                 // 3
+    {"sprint bodkin", kBodkin, 2.2f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int) { in.move = {0, 1}, in.sprint = true; }},                   // 4
+    {"jog aim", kHalyard, 2.0f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int) { in.move = {0, 1}, in.aim = true; }},                           // 5
+    {"aim scupper", kScupper, 2.0f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int) { in.move = {0, 1}, in.aim = true; }},                       // 6
+    {"aim bodkin", kBodkin, 2.0f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int) { in.move = {0, 1}, in.aim = true; }},                         // 7
+    {"slide", kHalyard, 3.0f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int n) { in.move = {0, 1}, in.sprint = true, in.crouchPressed = at(n, 1.0f); }}, // 8
+    {"slide aimed", kHalyard, 3.0f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int n) { in.move = {0, 1}, in.sprint = n < 60, in.crouchPressed = at(n, 1.0f), in.aim = n > 66; }}, // 9
+    {"jump", kHalyard, 2.6f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int n) { in.move = {0, 1}, in.jumpPressed = in.jumpHeld = at(n, 0.8f); }}, // 10
+    {"crouch", kHalyard, 3.0f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int n) { in.crouchPressed = at(n, 0.1f), in.move = {0, n > 70 ? 1.0f : 0.0f}; }}, // 11
+    {"bandage", kHalyard, 5.0f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim& s, int n) { if (at(n, 0.1f)) s.setHealth(40.0f); in.healPressed = at(n, 0.2f); }}, // 12
+    {"climb", kHalyard, 3.0f, {-45, 0, 17}, kE, [](PlayerInput& in, Sim& s, int) { const float x = s.motor().feet().x; in.move = {0, 1}, in.jumpHeld = true, in.jumpPressed = x > -42.2f && x < -41.6f && s.motor().state() == MoveState::Ground; }}, // 13
+    {"swim", kHalyard, 5.0f, {42, 0.5f, 19.5f}, kE, [](PlayerInput& in, Sim&, int) { in.move = {0, 1}; }},                                       // 14
+    {"swaps", kHalyard, 5.5f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int n) { if (at(n, 0.3f)) in.selectWeapon = kScupper; if (at(n, 2.0f)) in.selectWeapon = kBodkin; if (at(n, 3.6f)) in.selectWeapon = kHalyard; }}, // 15
+    {"pistol, two on the back", kBodkin, 3.0f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int n) { in.move = {0, n > 40 ? 1.0f : 0.0f}, in.sprint = n > 110; }}, // 16
+    {"jog, left shoulder", kHalyard, 3.0f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim& s, int n) { if (n == 0) s.swapShoulder(); in.move = {0, n > 40 ? 1.0f : 0.0f}, in.sprint = n > 110; }}, // 17
+    {"roll", kHalyard, 2.4f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int n) { in.move = {0, 1}, in.rollPressed = at(n, 0.8f); }}, // 18
+    {"sprint, two on the back", kBodkin, 3.0f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int n) { in.move = {0, 1}, in.sprint = true, in.crouchPressed = at(n, 1.2f); }}, // 19
+    // 20: every gun: stands 0.5, jogs to 1.2, sprints to 2.0, aims and walks to 2.8 with shots from 2.4, stands and aims with shots to 3.4, down to 3.9
+    {"tour", kHalyard, 3.9f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim& s, int n) { const float t = n / 60.0f; if (t >= 0.5f && t < 2.8f) in.move = {0, 1}; in.sprint = t >= 1.2f && t < 2.0f; in.aim = t >= 2.0f && t < 3.4f; const bool f = t >= 2.4f && t < 3.2f; in.fireHeld = f; in.firePressed = f && (n % 24 == 0 || (s.guns().weapon().automatic && at(n, 2.4f))); }},
+    // 21: reload with rounds left, standing. 22: from empty. 23: jogging
+    {"reload", kHalyard, 5.0f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int n) { in.fireHeld = n < 20; in.firePressed = at(n, 0.05f); in.reloadPressed = at(n, 0.5f); }},
+    {"reload empty", kHalyard, 5.0f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim& s, int n) { if (n == 0) for (int i = 0; i < 2400 && s.guns().ammo() > 1; ++i) { PlayerInput q; q.fireHeld = true; q.firePressed = !s.guns().weapon().automatic || i == 0; s.step(q, 1.0f / 60.0f); s.setLook(kE, 0.0f); s.fx.clear(); } in.fireHeld = n > 30; in.firePressed = n > 30 && s.guns().ammo() > 0; }},
+    {"reload jog", kHalyard, 5.0f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int n) { in.move = {0, 1}; in.fireHeld = n < 20; in.firePressed = at(n, 0.05f); in.reloadPressed = at(n, 0.5f); }},
+    // 24: shoulders changed standing, jogging, aimed
+    {"shoulders", kHalyard, 4.0f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim& s, int n) { if (at(n, 0.3f) || at(n, 1.0f) || at(n, 1.7f) || at(n, 2.4f) || at(n, 3.0f) || at(n, 3.5f)) s.swapShoulder(); in.move = {0, n > 90 ? 1.0f : 0.0f}; in.aim = n > 130; }},
+    // 25: on the back: it holds the other one; stands, jogs, sprints, slides
+    {"other out", kBodkin, 3.6f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int n) { in.move = {0, n > 30 ? 1.0f : 0.0f}, in.sprint = n > 70, in.crouchPressed = at(n, 2.2f); }},
+    // 26: fires right out of a sprint, again after a slide; 27: reload broken off by a roll, taken up, gun changed in the middle, all on the way
+    {"sprint and fire", kHalyard, 3.6f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int n) { const float t = n / 60.0f; in.move = {0, 1}; const bool f = (t > 0.9f && t < 1.3f) || (t > 2.9f && t < 3.2f); in.sprint = !f; in.crouchPressed = at(n, 2.1f); in.fireHeld = f; in.firePressed = f && n % 12 == 0; }},
+    {"broken off", kHalyard, 5.5f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim&, int n) { in.move = {0, 1}; in.fireHeld = n < 20; in.firePressed = at(n, 0.05f); in.reloadPressed = at(n, 0.4f) || at(n, 2.2f); in.rollPressed = at(n, 1.1f); if (at(n, 2.9f)) in.selectWeapon = kScupper; if (at(n, 3.05f)) in.selectWeapon = kBodkin; if (at(n, 3.9f)) in.selectWeapon = kHalyard; in.sprint = n > 270; }},
+    {"stand, stay", kHalyard, 0.4f, {-50, 0, 9}, kE, [](PlayerInput&, Sim&, int) {}}, // 28
+    {"bursts", kHalyard, 2.6f, {-50, 0, 9}, kE, [](PlayerInput& in, Sim& s, int n) { const float t = n / 60.0f; in.aim = t < 1.6f; in.fireHeld = (t > 0.5f && t < 1.0f) || (t > 1.8f && t < 2.2f); in.firePressed = in.fireHeld && (n % 20 == 0 || (s.guns().weapon().automatic && (at(n, 0.52f) || at(n, 1.82f)))); }}, // 29
+};
+int labGun(int own) { static const int n = std::getenv("REEL_GUN") ? std::atoi(std::getenv("REEL_GUN")) : -1; return n < 0 ? own : n; }
+int lab() { static const int n = std::getenv("REEL_LAB") ? std::atoi(std::getenv("REEL_LAB")) : -1; return n; }
 int steps(const Part& p) { return static_cast<int>(std::lround(p.seconds * 60.0f)); }
 
 } // namespace
@@ -170,6 +216,21 @@ void ReelScene::begin(size_t part) {
     m_watched = {at.y, at.z};
     m_effects.clear();
     m_settle = kSettle;
+    if (lab() >= 0) {
+        const Lab& l = kLabs[lab()];
+        m_sim->motor().teleport(l.at), m_sim->setLook(l.yaw, 0.0f), m_watched = {l.at.y, l.at.z};
+        Sim::Supplies all = m_sim->supplies();
+        all.guns.guns.fill(false); all.guns.rounds.fill(999);
+        const int gun = labGun(l.gun);
+        all.guns.guns[static_cast<size_t>(gun)] = true;
+        for (const int g : {kHalyard, kScupper, kBodkin}) if (std::getenv("REEL_THREE") || lab() == 15 || lab() == 27) all.guns.guns[static_cast<size_t>(g)] = true;
+        if (const char* o = std::getenv("REEL_WITH")) all.guns.guns[static_cast<size_t>(std::atoi(o))] = true;
+        m_sim->supply(all);
+        if (std::getenv("REEL_LEFT")) m_sim->swapShoulder();
+        PlayerInput in; in.selectWeapon = std::getenv("REEL_HOLD") ? std::atoi(std::getenv("REEL_HOLD")) : gun;
+        for (int i = 0; i < 70; ++i) m_sim->step(in, 1.0f / 60.0f), in.selectWeapon = -1;
+        m_sim->motor().teleport(l.at);
+    }
 }
 
 void ReelScene::fixedUpdate(float dt) {
@@ -177,10 +238,11 @@ void ReelScene::fixedUpdate(float dt) {
     m_input = {};
     if (m_settle > 0) --m_settle;
     else {
-        if (m_step >= (m_reloads ? static_cast<int>(kReloads[m_part].seconds * 60.0f) : steps(kParts[m_part]))) begin(m_only < 0 ? m_part + 1 : std::size(kParts));
+        if (m_step >= (lab() >= 0 ? static_cast<int>(kLabs[lab()].seconds * 60.0f) : m_reloads ? static_cast<int>(kReloads[m_part].seconds * 60.0f) : steps(kParts[m_part]))) begin(m_only < 0 ? m_part + 1 : std::size(kParts));
         if (m_done) return;
     }
-    if (m_settle == 0 && m_reloads) playReload(dt);
+    if (m_settle == 0 && lab() >= 0) kLabs[lab()].play(m_input, *m_sim, m_step), m_sim->look({0.0f, 0.0f}, false, dt), ++m_step;
+    else if (m_settle == 0 && m_reloads) playReload(dt);
     else if (m_settle == 0) {
         const Part& p = kParts[m_part];
         const bool first = m_step == 0;
@@ -223,6 +285,13 @@ void ReelScene::render(Renderer& renderer, float alpha) {
         camera.fovY = math::radians(c.fov);
         p.cameraDistance = glm::length(c.eye - c.pivot);
         p.fadeDistance = m_tuning.camera.fadeDistance;
+    } else if (const char* cam = std::getenv("REEL_CAM")) {
+        float v[7]{};
+        std::sscanf(cam, "%f,%f,%f,%f,%f,%f,%f", v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6);
+        const vec3 f = yawForward(m_sim->yaw()), r = yawRight(m_sim->yaw());
+        camera.position = p.feet + r * v[0] + vec3(0, v[1], 0) + f * v[2];
+        camera.lookAt(p.feet + r * v[3] + vec3(0, v[4], 0) + f * v[5]);
+        camera.fovY = math::radians(v[6]);
     } else if (m_reloads) { // where both hands show, from chest height
         const float side = kReloads[m_part].leftShoulder ? 1.0f : -1.0f;
         const vec3 ahead = yawForward(m_sim->yaw()), right = yawRight(m_sim->yaw());

@@ -1,3 +1,4 @@
+#include "Tune_private.h"
 #include "PlayerModel.h"
 #include "Props.h"
 #include "Footwork.h"
@@ -1457,6 +1458,8 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
     }
     // Down past the hip and round to the back, or from there up: a curve, never through the body.
     const Frame passing{chest.point({0.36f * p.side, -0.20f, -0.10f}), chest.turn * ry(0.25f * p.side) * rx(-1.25f) * rz(0.4f * p.side)};
+    float leftTakes = 0.0f; // the left hand carries this one between the hands and the left side
+    int leftHas = held;
     for (int g = 0; g < kWeaponCount; ++g) {
         const size_t i = static_cast<size_t>(g);
         Frame& at = j[static_cast<size_t>(kGun0 + g)];
@@ -1471,7 +1474,17 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             const float same = 0.5f + 0.5f * ofHip[i] * p.side;
             by = Frame::mix({pelvis.point({-0.06f * p.side, 0.16f, -0.34f}), pelvis.turn * ry(0.9f * p.side) * rx(-0.9f)}, {pelvis.point({0.36f * p.side, 0.24f, -0.06f}), pelvis.turn * rx(-0.95f)}, same);
         }
-        at = Frame::mix(Frame::mix(ahead, by, t), Frame::mix(by, carried[i], t), t);
+        if (solid && !isPistol(g)) { // out past the arm, then round behind the pack; one that is worn on the left goes there on the left, in the left hand
+            const float way = b.slot[i] == 0 ? p.side : -1.0f;
+            const quat down = chest.turn * ry(tune(12, 0.25f) * way) * rx(tune(13, -1.25f)) * rz(tune(14, 0.4f) * way);
+            const bool r = b.slot[i] == 0;
+            const Frame beside{chest.point(r ? vec3(tune(0, 0.42f) * way, tune(1, 0.02f), tune(2, -0.10f)) : vec3(tune(6, 0.42f) * way, tune(7, 0.02f), tune(8, -0.10f))), down};
+            const Frame behind{chest.point(r ? vec3(tune(3, 0.22f) * p.side, tune(4, 0.02f), tune(5, 0.50f)) : vec3(tune(9, -0.40f), tune(10, 0.05f), tune(11, 0.16f))), glm::slerp(down, glm::dot(down, carried[i].turn) < 0.0f ? -carried[i].turn : carried[i].turn, 0.6f)};
+            const Frame a = Frame::mix(ahead, beside, t), m = Frame::mix(beside, behind, t), c = Frame::mix(behind, carried[i], t);
+            at = Frame::mix(Frame::mix(a, m, t), Frame::mix(m, c, t), t);
+            if (b.slot[i] == 1 && p.side > 0.0f)
+                if (const float has = bump(t, 0.02f, 0.18f, 0.72f, 0.95f) * p.side; has > leftTakes) leftTakes = has, leftHas = g;
+        } else at = Frame::mix(Frame::mix(ahead, by, t), Frame::mix(by, carried[i], t), t);
     }
     // Close to the ground the long guns on the back swing out behind, they don't go into it.
     if (fluid && !rolling && b.swim < 0.5f)
@@ -1572,7 +1585,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                     for (const Obstacle& o : gunsNow) in.push_back(o);
                 }
                 const bool magazineOff = fresh && (p.load.out[i] || (inHandsNow && p.load.active));
-                if (const float o = b.outEased[i].at; o > 0.04f && o < 0.96f) willing.mostMove = 0.60f, willing.mostTurn = 1.4f, willing.turn = glm::max(willing.turn, vec3(0.30f)); // between the hands and the back
+                if (const float o = b.outEased[i].at; o > 0.04f && o < 0.96f) willing.mostMove = tune(15, 0.60f), willing.mostTurn = tune(16, 1.4f), willing.turn = glm::max(willing.turn, vec3(tune(17, 0.30f))); // between the hands and the back
                 const std::vector<uint8_t> parts = magazineOff ? withoutMagazine(g) : std::vector<uint8_t>{};
                 gives.move = glm::inverse(fromChest) * gives.move, gives.turn = glm::inverse(fromChest) * gives.turn;
                 // On its way it is followed step by step from where it was meant to be a moment ago, so that it goes round
@@ -1771,6 +1784,14 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
                 // It opens on its way to something, and once more in the pouch for the new one.
                 const float open = script.from != script.to ? bump(script.way, 0.05f, 0.40f, 0.70f, 1.0f) : p.load.shells ? 0.0f : bump(script.inPouch, 0.2f, 0.7f, 1.0f, 1.1f);
                 shaped({0.12f, 0.08f, 0.12f}, 0.9f * open);
+            }
+            if (s == 0 && leftTakes > 0.0f) {
+                const size_t i = static_cast<size_t>(leftHas);
+                const Frame& f = j[static_cast<size_t>(kGun0) + i];
+                const Grasp on = placed(gunGrasps(leftHas).front, f.point(b.models[i].origin), f.turn);
+                support = math::lerp(support, on.at, leftTakes);
+                front.palm = safeNormal(math::lerp(front.palm, on.palm, leftTakes), on.palm), front.fingers = safeNormal(math::lerp(front.fingers, on.fingers, leftTakes), on.fingers), front.free = math::lerp(front.free, on.free, leftTakes);
+                shaped({0.68f, 0.64f, 0.5f}, leftTakes);
             }
             front.at = support + (grasping ? gun.turn * vec3(0.0f, -0.018f * regrip, -0.035f * regrip) : vec3(0.0f));
             shaped({0.16f, 0.12f, 0.2f}, 0.8f * regrip * (1.0f - reloadTilt));
