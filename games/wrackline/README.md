@@ -87,7 +87,17 @@ the new one goes on. The game goes on behind the page there: a hit, or W, A, S o
 empties the gun. All parts are there to try: finding, carrying and losing them is not in this test.
 
 The page shows the gun, its slots and, for the slot you look at, a picture of each part with one thing it is good for
-and one it costs. All pictures are taken from the models.
+and one it costs. All pictures are taken from the models. Below a part are its tiers; a card shows the best one you have.
+
+| Tier | Does | Costs you | Built at | In 100 found parts |
+|---|---|---|---|---|
+| 1 | about half | nothing | Gun bench 1 | 50 |
+| 2 | all of it | something | Gun bench 2, with a Weapon drawing | 30 |
+| 3 | as much as tier 2 | half as much as tier 2 | Gun bench 3, with that same drawing | 14 |
+| 4, special | changes what the gun is for, one for each gun | something | Gun bench 3, learned from a Beam emitter | 6 |
+
+No tier does more damage for being a higher tier. A part's own model shows its tier by the number of blue marks. The ids
+of tier 2 have no number at the end (`halyard_barrel_long`), because saves from before the tiers have those.
 
 `assets/data/gun_mods.json` holds them all and is read again while you play. A file with any mistake is refused as a
 whole, and the message says where it is.
@@ -99,9 +109,10 @@ whole, and the message says where it is.
 | `limits` | the lowest and highest a changed number can get |
 | `mods` / `changes` | `stat` as in `weapons.json`, or `Aimed View` or `Weight`, with one of `set`, `mul` or `add` |
 | `only: whole reload` | leave this change out on a gun that loads one round at a time |
+| `tier`, `family` | 1 to 3 and the id all three share; 4 for a special, which has no `family` |
 | `muzzle` | barrels: metres the muzzle moves ahead |
 | `eye` | sights: where you look through |
-| `gain`, `cost` | the few words on the page: what the part is good for, and what it costs |
+| `gain`, `cost` | the few words on the page: what the part is good for, and what it costs (not at tier 1) |
 
 `assets/models/gun-parts/<id>.glb` is the model of a part. Its origin is where it meets the gun and the barrel runs along
 -Z; without one the standard part is shown. `assets/data/gun_pieces.json` says where each slot is on a gun and which
@@ -157,7 +168,7 @@ under it means it crashed or was stopped from outside.
 | `--storage` | what you own at home and what you take along, see below |
 | `--storage-shot N` | a staged moment of that for screenshots, 1 to 3 |
 | `--home` | High Staithe between raids, see below. `--seed N` decides a new game's stock, contracts and raids |
-| `--home-shot N` | a staged moment of that for screenshots, 1 to 10 |
+| `--home-shot N` | a staged moment of that for screenshots, 1 to 11 |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot`, `--storage` or `--home`: that part's own run) |
 
 ## Loot, the pack and supply cases (`--loot`)

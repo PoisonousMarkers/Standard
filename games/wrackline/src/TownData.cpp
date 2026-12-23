@@ -187,7 +187,7 @@ struct Reader {
             Recipe d;
             d.makes = {item(r.at("makes").get<std::string>(), "a recipe"), whole(r, "count", "a recipe", 1, 1)};
             at = d.id = r.value("id", d.makes.item);
-            only(r, d.id, {"id", "makes", "count", "cost", "money", "workshop", "level", "drawing", "something new"});
+            only(r, d.id, {"id", "makes", "count", "cost", "money", "workshop", "level", "drawing", "known with", "something new"});
             if (byId(out.recipes, d.id)) wrong(d.id + " is there twice");
             d.cost = bill(r, "cost", d.id);
             d.money = whole(r, "money", d.id, 0);
@@ -195,6 +195,13 @@ struct Reader {
             d.workshop = r.at("workshop").get<std::string>();
             d.level = whole(r, "level", d.id, 1, 1);
             if (r.contains("drawing")) d.drawing = item(r["drawing"].get<std::string>(), d.id);
+            if (r.contains("known with")) {
+                d.with = r["known with"].get<std::string>();
+                const Recipe* other = byId(out.recipes, d.with);
+                if (!other || other->drawing.empty() || !other->with.empty()) wrong(d.id + " is known with \"" + d.with + "\", which has to be a recipe before it with a drawing");
+                if (!d.drawing.empty()) wrong(d.id + " has a drawing of its own and is known with another");
+                d.drawing = other->drawing;
+            }
             d.something = r.value("something new", false);
             check(d.workshop, d.level, d.id);
             out.recipes.push_back(std::move(d));

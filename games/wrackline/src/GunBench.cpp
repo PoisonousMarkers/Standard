@@ -9,7 +9,7 @@ namespace wl {
 namespace {
 
 const vec4 kGain = color::hex(0x9fd3a0, 1.0f), kCost = color::hex(0xe0a597, 1.0f);
-constexpr float kPageWidth = 1180.0f, kSwapTime = 1.3f; // units; seconds at the bench, where it takes no time in the game
+constexpr float kPageWidth = 1180.0f, kPagePad = 28.0f, kSwapTime = 1.3f; // units; seconds at the bench, where it takes no time in the game
 
 std::string heading(GunSlot slot) {
     std::string s = slotName(slot);
@@ -17,6 +17,7 @@ std::string heading(GunSlot slot) {
     return s;
 }
 std::string partName(GunSlot slot, const GunMod* mod) { return mod ? mod->name : std::string("Standard ") + slotName(slot); }
+std::string fittedName(GunSlot slot, const GunMod* mod) { return mod ? mod->title() : partName(slot, nullptr); }
 
 // The gun, and on top of it or behind it the one part that is on its way.
 struct GunView : UiNode {
@@ -105,17 +106,24 @@ struct GunBench::Impl {
         std::string why;
         const Sim::FitAnswer answer = actions.fit ? actions.fit(gun, slot, id, &why) : Sim::FitAnswer::Refused;
         refused = answer == Sim::FitAnswer::Refused;
-        message = refused ? (was == mod ? std::string() : why) : answer == Sim::FitAnswer::Started ? "Stand still" : partName(slot, mod) + " fitted";
+        message = refused ? (was == mod ? std::string() : why) : answer == Sim::FitAnswer::Started ? "Stand still" : fittedName(slot, mod) + " fitted";
         if (!refused) startSwap(was, mod);
         rebuild();
     }
 
-    void card(UiNode& row, const GunMod* mod) {
-        const bool on = loadout->fitted(gun, slot) == mod, can = allowed(slot);
-        UiButton& b = row.add<UiButton>("");
+    // One card for each part, whatever its tier: the one that is on, or else the best there is.
+    // Below it the tiers to choose from.
+    void card(UiNode& row, const std::vector<const GunMod*>& tiers, float width) {
+        const GunMod* fitted = loadout->fitted(gun, slot);
+        const GunMod* mod = tiers.empty() ? nullptr : tiers.back();
+        if (std::find(tiers.begin(), tiers.end(), fitted) != tiers.end()) mod = fitted;
+        const bool on = fitted == mod, can = allowed(slot);
+        UiNode& column = row.add<UiNode>();
+        column.setWidth(px(width)).setGap(6.0f);
+        UiButton& b = column.add<UiButton>("");
         buttonLook(b.style);
         b.focusRing = false;
-        b.setWidth(px(330.0f)).setPadding(UiEdges(16.0f, 10.0f)).setGap(2.0f).setAlign(UiAlign::Center);
+        b.setWidth(fill()).setPadding(UiEdges(12.0f, 10.0f)).setGap(2.0f).setAlign(UiAlign::Center);
         if (on) {
             b.style.normal.background = vec4(vec3(kCream), 0.16f);
             b.style.normal.border = vec4(vec3(kCream), 0.75f);
@@ -130,12 +138,32 @@ struct GunBench::Impl {
         label(b, partName(slot, mod), 22.0f, kCream, true);
         if (mod) {
             label(b, "+ " + mod->gain, 18.0f, kGain);
-            label(b, "- " + mod->cost, 18.0f, kCost);
+            if (mod->cost.empty()) label(b, "No downside", 18.0f, kSoft);
+            else label(b, "- " + mod->cost, 18.0f, kCost);
         } else {
             label(b, "Nothing special", 18.0f, kSoft);
             label(b, " ", 18.0f, kSoft);
         }
         clickable(b, std::string(slotName(slot)) + "/" + (mod ? mod->id : std::string()), [this, id = mod ? mod->id : std::string()] { choose(loadout->catalog().find(id)); });
+
+        UiNode& line = column.add<UiNode>();
+        line.row().setGap(6.0f).setHeight(px(38.0f)).setAlign(UiAlign::Center).setJustify(UiJustify::Center);
+        if (!mod) return;
+        if (mod->tier == kSpecialTier) {
+            label(line, "Special", 18.0f, kCream, true);
+            return;
+        }
+        label(line, "Tier", 18.0f, kSoft);
+        for (const GunMod* t : tiers) {
+            UiButton& n = line.add<UiButton>("");
+            buttonLook(n.style);
+            n.focusRing = false;
+            n.setWidth(px(52.0f)).setHeight(px(36.0f)).setPadding(UiEdges(0.0f)).setAlign(UiAlign::Center).setJustify(UiJustify::Center);
+            if (t == mod) ceramicLook(n.style);
+            n.setEnabled(can);
+            label(n, std::to_string(t->tier), 20.0f, t == mod ? kInk : kCream, true);
+            clickable(n, "tier/" + t->id, [this, id = t->id] { choose(loadout->catalog().find(id)); });
+        }
     }
 
     void rebuild() {
@@ -184,20 +212,23 @@ struct GunBench::Impl {
 
         UiNode& cards = panel->add<UiNode>();
         cards.row().setGap(12.0f).setJustify(UiJustify::Center);
-        if (!slots().empty()) card(cards, nullptr);
-        int more = 0;
+        std::vector<std::vector<const GunMod*>> parts; // the tiers there are of each
         for (const GunMod& mod : c.mods) {
             if (mod.gun != gun || mod.slot != slot || (loadout->fitted(gun, slot) != &mod && !has(mod.id))) continue;
-            card(cards, &mod);
-            ++more;
+            auto same = std::find_if(parts.begin(), parts.end(), [&](const auto& p) { return p.front()->family == mod.family; });
+            if (same == parts.end()) same = parts.emplace(same);
+            same->insert(std::upper_bound(same->begin(), same->end(), &mod, [](const GunMod* a, const GunMod* b) { return a->tier < b->tier; }), &mod);
         }
+        const float width = std::min(330.0f, (kPageWidth - 2.0f * kPagePad - 12.0f * static_cast<float>(parts.size())) / static_cast<float>(parts.size() + 1));
+        if (!slots().empty()) card(cards, {}, width);
+        for (const auto& tiers : parts) card(cards, tiers, width);
 
         UiNode& foot = panel->add<UiNode>();
         foot.setAlign(UiAlign::Center).setGap(6.0f);
         std::string text = message;
         char field[64];
         std::snprintf(field, sizeof(field), "Takes %g seconds. Stand still.", static_cast<double>(c.fieldTime));
-        if (text.empty()) text = !allowed(slot) ? "This part needs a gun bench" : more == 0 && actions.has ? std::string("No other ") + slotName(slot) + " in your pack" : slot == GunSlot::Magazine ? "The rounds in the gun go back to your pack" : !atBench ? field : " ";
+        if (text.empty()) text = !allowed(slot) ? "This part needs a gun bench" : parts.empty() && actions.has ? std::string("No other ") + slotName(slot) + " in your pack" : slot == GunSlot::Magazine ? "The rounds in the gun go back to your pack" : !atBench ? field : " ";
         line = &label(foot, text, 20.0f, message.empty() ? kSoft : refused ? kCost : kCream, !message.empty());
         share = &foot.add<Bar>();
         share->setWidth(px(420.0f)).setHeight(px(8.0f));
@@ -228,7 +259,7 @@ struct GunBench::Impl {
                 const GunMod* on = loadout->fitted(swap.gun, swap.slot);
                 const bool fitted = (on ? on->id : std::string()) == swap.to;
                 refused = !fitted;
-                message = fitted ? partName(swap.slot, on) + " fitted" : "Stopped: the old part is still on";
+                message = fitted ? fittedName(swap.slot, on) + " fitted" : "Stopped: the old part is still on";
                 swap.on = false;
             }
         } else {
@@ -267,7 +298,7 @@ void GunBench::build(Scene& scene, GunBenchActions actions, std::shared_ptr<cons
 
     UiPanel& panel = page.add<UiPanel>();
     m->panel = &panel;
-    panel.setWidth(percent(96)).setPadding(UiEdges(28.0f, 22.0f)).setGap(12.0f);
+    panel.setWidth(percent(96)).setPadding(UiEdges(kPagePad, 22.0f)).setGap(12.0f);
     panel.layout.maxSize.x = kPageWidth;
     panelLook(panel);
     page.setVisible(false);

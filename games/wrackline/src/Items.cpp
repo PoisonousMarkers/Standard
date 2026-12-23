@@ -84,6 +84,8 @@ bool LootData::parseItems(const std::string& text, std::string* error) {
             d.bulky = i.value("bulky", false);
             d.gun = i.value("gun", std::string());
             d.part = i.value("part", std::string());
+            d.tier = i.value("tier", 0);
+            d.family = i.value("family", std::string());
             d.fittedKg = i.value("fitted", 0.0f);
             d.slots = i.value("slots", 0);
             d.most = i.value("most", 0.0f);
@@ -92,6 +94,7 @@ bool LootData::parseItems(const std::string& text, std::string* error) {
             if (d.id.empty()) wrong("an item has no id");
             if ((d.kind == ItemKind::Mod || d.kind == ItemKind::Ammo) && d.gun.empty()) wrong(d.id + " is for no gun");
             if ((d.kind == ItemKind::Mod || d.kind == ItemKind::Wear) && d.part.empty()) wrong(d.id + " does not say where it goes: \"part\"");
+            if (d.kind == ItemKind::Mod && (d.tier < 1 || d.tier > 4)) wrong(d.id + " needs a \"tier\" from 1 to 4");
             if (d.kind == ItemKind::Pack && (d.slots < 1 || d.slots > 25 || d.most <= 0.0f)) wrong(d.id + " needs 1 to 25 \"slots\" and a \"most\" in kg");
             if (d.kind == ItemKind::Gun && d.stack != 1) wrong(d.id + " is a gun, so its stack is 1");
             if (d.kg <= 0.0f) wrong(d.id + " weighs nothing");
@@ -133,6 +136,17 @@ bool LootData::parseLoot(const std::string& text, std::string* error) {
         whole("Fewest In A Case", r.stacksMin, 0);
         whole("Most In A Case", r.stacksMax, r.stacksMin);
         number("Mod In A Case", r.modChance, 0.0f);
+        if (n.contains("Mod Tiers")) {
+            const Json& shares = n["Mod Tiers"];
+            if (!shares.is_array() || shares.size() != r.modTiers.size()) wrong("Mod Tiers needs four shares, for tier 1 to 4");
+            float all = 0.0f;
+            for (size_t i = 0; i < r.modTiers.size(); ++i) {
+                r.modTiers[i] = shares[i].get<float>();
+                if (r.modTiers[i] < 0.0f) wrong("Mod Tiers has a share below zero");
+                all += r.modTiers[i];
+            }
+            if (all <= 0.0f) wrong("Mod Tiers are all zero");
+        }
         number("Reach", r.reach, 0.5f);
         whole("Storage Slots", r.storageSlots, 0);
         whole("Pocket Slots", r.pocketSlots, 0);

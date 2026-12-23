@@ -1,6 +1,7 @@
 #pragma once
 // What can be carried and where it comes from: assets/data/items.json and loot.json.
 #include "Yard.h"
+#include <array>
 #include <map>
 #include <string>
 #include <vector>
@@ -22,6 +23,8 @@ struct ItemDef {
     bool bulky = false;            // never fits the dry pouch
 
     std::string gun;               // Mod and Ammo: the gun it is for
+    int tier = 0;                  // Mod: as in gun_mods.json
+    std::string family;            // Mod: the same for all tiers of one part
     std::string part;              // Mod: its place on the gun, "barrel"; Wear: on the body, "vest"
     float fittedKg = 0.0f;         // Mod: what the gun gains by having it instead of its own part
     int slots = 0;                 // Pack: how much it takes
@@ -38,6 +41,7 @@ struct LootRules {
     int casesMin = 3, casesMax = 5; // at each site
     int stacksMin = 2, stacksMax = 4; // in a case, without the mod
     float modChance = 0.33f;
+    std::array<float, 4> modTiers{1.0f, 1.0f, 1.0f, 1.0f}; // shares of tier 1 to 4 among those
     float reach = 1.9f;            // m
     int storageSlots = 0;          // at home; 0: as many as it takes
     int pocketSlots = 4;           // when you wear no pack

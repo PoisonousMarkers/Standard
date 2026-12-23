@@ -73,13 +73,15 @@ TEST_CASE("items: the ones board 07 and board 03 name are there") {
     CHECK(d.kg("no_such_thing") == 0.0f);
 }
 
-TEST_CASE("items: the sixteen mods carry the ids of gun-mods.json") {
+TEST_CASE("items: the mods carry the ids of gun_mods.json, in three tiers and three of a kind") {
     const LootData d = shippedLoot();
-    const std::set<std::string> want = {
-        "halyard_barrel_long", "halyard_barrel_muffled", "halyard_magazine_long", "halyard_magazine_heavy", "halyard_sight_magnified", "halyard_sight_open",
-        "scupper_barrel_choke", "scupper_barrel_short", "scupper_magazine_slug", "scupper_magazine_large", "scupper_stock_heavy", "scupper_stock_folding",
-        "bodkin_barrel_long", "bodkin_barrel_muffled", "bodkin_magazine_long", "bodkin_magazine_breaker"};
-    std::set<std::string> have;
+    const std::set<std::string> special = {"halyard_magazine_heavy", "scupper_magazine_slug", "bodkin_magazine_breaker"};
+    const std::set<std::string> parts = {
+        "halyard_barrel_long", "halyard_barrel_muffled", "halyard_barrel_brake", "halyard_magazine_long", "halyard_sight_magnified", "halyard_sight_open",
+        "scupper_barrel_choke", "scupper_barrel_short", "scupper_magazine_large", "scupper_stock_heavy", "scupper_stock_folding",
+        "bodkin_barrel_long", "bodkin_barrel_muffled", "bodkin_magazine_long"};
+    std::set<std::string> want = special, have;
+    for (const std::string& id : parts) want.insert({id, id + "_1", id + "_3"});
     for (const ItemDef& i : d.items) {
         if (i.kind != ItemKind::Mod) continue;
         have.insert(i.id);
@@ -87,6 +89,9 @@ TEST_CASE("items: the sixteen mods carry the ids of gun-mods.json") {
         CHECK(i.inCases);
         // Board 13: a loose sight or magazine can ride in the pouch.
         INFO(i.id);
+        CHECK(i.tier == (special.count(i.id) ? 4 : i.id.ends_with("_1") ? 1 : i.id.ends_with("_3") ? 3 : 2));
+        CHECK(i.family == (i.tier == 4 ? "" : i.tier == 2 ? i.id : i.id.substr(0, i.id.size() - 2)));
+        CHECK(i.cost.empty() == (i.tier == 1));
         CHECK(i.bulky == (i.id.find("_barrel_") != std::string::npos || i.id.find("_stock_") != std::string::npos));
     }
     CHECK(have == want);

@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <set>
 #include <utility>
 
 namespace wl {
@@ -384,8 +385,14 @@ struct HomeScreen::Impl {
         for (const Workshop& w : town->data().workshops)
             if (const WorkshopLevel* l = town->next(w.id))
                 if (const int n = in(l->cost, item)) add(w.name + " level " + std::to_string(town->level(w.id) + 1) + " needs " + std::to_string(n));
-        for (const Recipe& r : town->data().recipes)
-            if (const int n = town->knows(r) ? in(r.cost, item) : 0) builds += (builds.empty() ? "" : "; ") + itemName(r.makes.item) + " " + std::to_string(n);
+        int fewest = 0, most = 0; // for a gun part: there are too many to name them all
+        for (const Recipe& r : town->data().recipes) {
+            const int n = town->knows(r) ? in(r.cost, item) : 0;
+            if (n == 0) continue;
+            if (familyOf(r).empty()) builds += (builds.empty() ? "" : "; ") + itemName(r.makes.item) + " " + std::to_string(n);
+            else fewest = fewest == 0 ? n : std::min(fewest, n), most = std::max(most, n);
+        }
+        if (most > 0) builds += (builds.empty() ? "Gun parts " : "; gun parts ") + std::to_string(fewest) + (most > fewest ? " to " + std::to_string(most) : "");
         if (!builds.empty()) add("To build: " + builds);
         return out;
     }
@@ -976,8 +983,10 @@ struct HomeScreen::Impl {
         std::string key; // "recipe id", or "?item" for a drawing
         int index = 0;
         List things, lessons;
+        std::map<std::string, std::string> tierOf; // family of gun parts to the recipe looked at last
         HowMany amount;
-        UiNode *some = nullptr, *recipe = nullptr, *drawing = nullptr;
+        UiNode *some = nullptr, *recipe = nullptr, *drawing = nullptr, *tiers = nullptr;
+        std::array<Button*, 3> tier{};
         ItemPlate plate;
         UiLabel *makes = nullptr, *lock = nullptr, *why = nullptr;
         UiLabel *teaches = nullptr, *wanted = nullptr;
@@ -1004,6 +1013,27 @@ struct HomeScreen::Impl {
             (town->canBuild(r.id, middle) ? yes : no) = middle;
         }
         return yes;
+    }
+    const std::string& familyOf(const Recipe& r) const {
+        static const std::string none;
+        const ItemDef* d = town->items().find(r.makes.item);
+        return d ? d->family : none;
+    }
+    // All tiers of one gun part are one line: the tier chosen last, or else the best you can make.
+    const Recipe& lineOf(const std::string& family, const Recipe& first) const {
+        if (const Recipe* now = recipe(); now && familyOf(*now) == family) return *now;
+        if (const auto it = making.tierOf.find(family); it != making.tierOf.end())
+            if (const Recipe* r = town->data().recipe(it->second)) return *r;
+        const Recipe* best = &first;
+        for (const Recipe& r : town->data().recipes)
+            if (familyOf(r) == family && town->knows(r) && !levelMissing(r)) best = &r;
+        return *best;
+    }
+    const Recipe* tierOf(const Recipe& r, int tier) const { // of the same part; null: there is none
+        const std::string& family = familyOf(r);
+        for (const Recipe& o : town->data().recipes)
+            if (!family.empty() && familyOf(o) == family && town->items().find(o.makes.item)->tier == tier) return &o;
+        return nullptr;
     }
     UiNode* makingStart() { return making.things.at(making.things.find(making.key)); }
     void chooseThing(const std::string& key) {
@@ -1052,9 +1082,12 @@ struct HomeScreen::Impl {
         }
         for (const Workshop& w : data.workshops) {
             bool first = true;
+            std::set<std::string> listed;
             for (const Recipe& r : data.recipes) {
                 if (r.workshop != w.id) continue;
-                keys.push_back(r.id);
+                const std::string& family = familyOf(r);
+                if (!family.empty() && !listed.insert(family).second) continue;
+                keys.push_back(family.empty() ? r.id : lineOf(family, r).id);
                 heads.push_back(first ? w.name + (town->level(w.id) > 0 ? ", level " + std::to_string(town->level(w.id)) : ", not built yet") : "");
                 first = false;
             }
@@ -1094,6 +1127,9 @@ struct HomeScreen::Impl {
         b.drawing->setVisible(!r && !item.empty());
         b.plate.show(item, itemName(item), kindLine(item), whatItDoes(town->items(), Stack{.item = item, .count = 1}));
         if (r) {
+            b.tiers->setVisible(tierOf(*r, 1) != nullptr);
+            for (size_t i = 0; i < b.tier.size(); ++i)
+                if (const Recipe* t = tierOf(*r, static_cast<int>(i) + 1)) b.tier[i]->set(!town->knows(*t) || levelMissing(*t), t == r);
             b.amount.limit(mostTimes(*r));
             const int n = b.amount.value;
             const i64 count = static_cast<i64>(r->makes.count) * n;
@@ -1156,6 +1192,17 @@ struct HomeScreen::Impl {
         b.plate.build(*b.some, 150.0f);
         b.recipe = &b.some->add<UiNode>();
         b.recipe->setGap(10.0f).setHeight(fill());
+        b.tiers = &b.recipe->add<UiNode>();
+        b.tiers->row().setGap(8.0f).setAlign(UiAlign::Center);
+        label(*b.tiers, "Tier", 19.0f, kSoft);
+        for (size_t i = 0; i < b.tier.size(); ++i) {
+            b.tier[i] = &button(*b.tiers, std::to_string(i + 1), [this, i] {
+                const Recipe* r = recipe();
+                if (const Recipe* t = r ? tierOf(*r, static_cast<int>(i) + 1) : nullptr) making.tierOf[familyOf(*t)] = t->id, chooseThing(t->id);
+            }, 20.0f);
+            b.tier[i]->setWidth(px(56.0f));
+            b.tier[i]->setId("home_tier_" + std::to_string(i + 1));
+        }
         b.makes = &label(*b.recipe, "", 19.0f, kCream);
         b.bill.build(*b.recipe);
         b.lock = &label(*b.recipe, "", 19.0f, kCream, true);

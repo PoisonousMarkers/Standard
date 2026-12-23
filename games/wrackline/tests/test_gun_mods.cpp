@@ -34,7 +34,7 @@ std::string refusal(const std::string& from, const std::string& to) {
     GunModCatalog c = shipped();
     std::string error;
     CHECK_FALSE(parseGunMods(c, text, &error));
-    CHECK(c.mods.size() == 16); // what was loaded stays
+    CHECK(c.mods.size() == 45); // what was loaded stays
     CHECK(error.find("data/gun_mods.json was not applied") == 0);
     return error;
 }
@@ -95,9 +95,9 @@ struct Game {
 
 // --- The file ------------------------------------------------------------------------------
 
-TEST_CASE("gun mods: sixteen, in the slots of the design") {
+TEST_CASE("gun mods: fourteen parts in three tiers and three of a kind, in the slots of the design") {
     const GunModCatalog c = shipped();
-    CHECK(c.mods.size() == 16);
+    CHECK(c.mods.size() == 45);
     CHECK(c.slots[kHalyard] == std::vector{GunSlot::Barrel, GunSlot::Magazine, GunSlot::Sight});
     CHECK(c.slots[kScupper] == std::vector{GunSlot::Barrel, GunSlot::Magazine, GunSlot::Stock});
     CHECK(c.slots[kBodkin] == std::vector{GunSlot::Barrel, GunSlot::Magazine});
@@ -109,13 +109,72 @@ TEST_CASE("gun mods: sixteen, in the slots of the design") {
     for (const GunMod& m : c.mods) { // what the page says about them: a few words
         CAPTURE(m.id);
         CHECK_FALSE(m.gain.empty());
-        CHECK_FALSE(m.cost.empty());
-        CHECK(m.gain.size() <= 26);
-        CHECK(m.cost.size() <= 26);
+        CHECK(m.cost.empty() == (m.tier == 1));
+        CHECK(m.gain.size() <= 24);
+        CHECK(m.cost.size() <= 24);
     }
     for (int g = 0; g < kWeaponCount; ++g)
         for (const GunSlot s : c.slots[static_cast<size_t>(g)])
-            CHECK(std::count_if(c.mods.begin(), c.mods.end(), [&](const GunMod& m) { return m.gun == g && m.slot == s; }) == 2);
+            for (int tier = 1; tier <= 3; ++tier) {
+                const auto n = std::count_if(c.mods.begin(), c.mods.end(), [&](const GunMod& m) { return m.gun == g && m.slot == s && m.tier == tier; });
+                CHECK(n >= 1);
+                CHECK(n <= 3); // cards on the page
+            }
+    for (int g = 0; g < kWeaponCount; ++g) CHECK(std::count_if(c.mods.begin(), c.mods.end(), [&](const GunMod& m) { return m.gun == g && m.tier == kSpecialTier; }) == 1);
+}
+
+TEST_CASE("gun mods: tier 1 costs nothing, tier 2 does all of it, tier 3 for less, and no tier hits harder") {
+    Tuning t;
+    GunLoadout guns(t);
+    guns.setCatalog(shipped());
+    const auto changes = [&](const GunMod& m) {
+        std::map<std::string, SheetChange> out;
+        for (const SheetChange& c : compare(guns.standard(m.gun), guns.with(m.gun, m.slot, &m))) out[c.from.name] = c;
+        return out;
+    };
+    for (const GunMod& full : guns.catalog().mods) {
+        if (full.tier != 2) continue;
+        CAPTURE(full.id);
+        CHECK(full.id == full.family);
+        const GunMod *less = guns.catalog().find(full.id + "_1"), *best = guns.catalog().find(full.id + "_3");
+        REQUIRE(less);
+        REQUIRE(best);
+        CHECK((less->tier == 1 && less->family == full.family && less->name == full.name));
+        CHECK((best->tier == 3 && best->family == full.family && best->name == full.name));
+        const auto one = changes(*less), two = changes(full), three = changes(*best);
+        int gains = 0, costs = 0;
+        for (const auto& [name, c] : two) {
+            CAPTURE(name);
+            CHECK(name != "Damage a shot");
+            if (name == "Reload from empty" && t.weapons[static_cast<size_t>(full.gun)].shellByShell) continue; // as long as there are rounds to put in
+            const float by = c.to - c.from.value;
+            const auto a = one.find(name), z = three.find(name);
+            if (a != one.end()) { // the same way, not as far
+                CHECK(a->second.verdict >= 0);
+                CHECK((a->second.to - a->second.from.value) / by > 0.0f);
+                CHECK((a->second.to - a->second.from.value) / by < 0.75f);
+            }
+            if (c.verdict < 0) {
+                ++costs;
+                if (z == three.end()) continue;
+                CHECK((z->second.to - z->second.from.value) / by > 0.0f);
+                CHECK((z->second.to - z->second.from.value) / by < 0.75f);
+            } else {
+                gains += c.verdict;
+                REQUIRE(z != three.end());
+                CHECK(z->second.to == doctest::Approx(c.to));
+            }
+        }
+        CHECK(gains + (full.slot == GunSlot::Sight) > 0); // what a sight shows is a matter of taste
+        CHECK(costs > 0);
+        CHECK_FALSE(one.empty());
+        CHECK(std::any_of(three.begin(), three.end(), [](const auto& c) { return c.second.verdict < 0; }));
+        for (const auto* some : {&one, &three})
+            for (const auto& [name, c] : *some) {
+                CAPTURE(name);
+                CHECK(two.count(name) == 1); // nothing that the part doesn't do
+            }
+    }
 }
 
 TEST_CASE("gun mods: a file with a mistake is refused and says where") {
@@ -139,10 +198,15 @@ TEST_CASE("gun mods: a file with a mistake is refused and says where") {
     contains(refusal("\"only\": \"whole reload\"", "\"only\": \"sometimes\""), "\"only\"");
     contains(refusal("\"mul\": 0.6", "\"mul\": 0.6, \"mul\": 6"), "\"mul\" is written twice");
     contains(refusal("\"note\"", "\"mods\": [], \"note\""), "\"mods\" is written twice");
-    contains(refusal("\"gain\": \"Reaches further\"", "\"gains\": \"Reaches further\""), "\"gains\"");
+    contains(refusal("\"gain\": \"Reaches much further\"", "\"gains\": \"Reaches much further\""), "\"gains\"");
     contains(refusal("\"cost\": \"Slower to aim\"", "\"cost\": 3"), "\"cost\"");
     contains(refusal("\"eye\": [0, 0.128", "\"eye\": [0, 128"), "more than 1 m away");
     contains(refusal("{\"stat\": \"Weight\", \"add\": 0.6}", "{\"stat\": \"Weight\", \"set\": -5}"), "outside its limits, 0 to 100");
+    contains(refusal("\"tier\": 2", "\"tier\": 5"), "\"tier\" is 1, 2, 3 or 4");
+    contains(refusal("\"tier\": 2", "\"tier\": 1"), "tier 1, which has no \"cost\"");
+    contains(refusal("\"tier\": 2", "\"tier\": 3"), "the same tier of one family");
+    contains(refusal("\"tier\": 4", "\"tier\": 4, \"family\": \"halyard_magazine_long\""), "has no \"family\"");
+    contains(refusal("\"family\": \"halyard_barrel_muffled\"", "\"family\": \"bodkin_barrel_muffled\""), "are one family, so they go in the same place");
     // Two parts that go on together and both set the same number.
     contains(refusal("\"stat\": \"Aimed Spread\", \"mul\": 0.65", "\"stat\": \"Aimed Spread\", \"set\": 1.5"), "both set \"Aimed Spread\"");
 }
@@ -164,6 +228,7 @@ TEST_CASE("gun mods: every number of the design's table comes out") {
         {"halyard_barrel_long", "Time to aim", 0.22f, 0.3f}, {"halyard_barrel_long", "Swap time", 0.45f, 0.55f}, {"halyard_barrel_long", "Weight", 4, 4.6f},
         {"halyard_barrel_muffled", "Heard from", 180, 108}, {"halyard_barrel_muffled", "Damage to plates", 60, 45}, {"halyard_barrel_muffled", "Full damage within", 40, 25},
         {"halyard_barrel_muffled", "Least damage beyond", 80, 60}, {"halyard_barrel_muffled", "Weight", 4, 4.4f},
+        {"halyard_barrel_brake", "Recoil up", 0.55f, 0.33f}, {"halyard_barrel_brake", "Recoil sideways", 0.25f, 0.15f}, {"halyard_barrel_brake", "Heard from", 180, 225}, {"halyard_barrel_brake", "Weight", 4, 4.2f},
         {"halyard_magazine_long", "Magazine", 28, 40}, {"halyard_magazine_long", "Reload", 2.2f, 2.9f}, {"halyard_magazine_long", "Reload from empty", 2.7f, 3.4f}, {"halyard_magazine_long", "Weight", 4, 4.7f},
         {"halyard_magazine_heavy", "Damage a shot", 18, 26}, {"halyard_magazine_heavy", "Shots a minute", 3600.0f / 7, 300}, {"halyard_magazine_heavy", "Magazine", 28, 20},
         {"halyard_magazine_heavy", "Recoil up", 0.55f, 0.88f}, {"halyard_magazine_heavy", "Recoil sideways", 0.25f, 0.4f}, {"halyard_magazine_heavy", "Weight", 4, 4.3f},
@@ -188,6 +253,7 @@ TEST_CASE("gun mods: every number of the design's table comes out") {
     };
     size_t changes = 0;
     for (const GunMod& m : guns.catalog().mods) {
+        if (m.tier == 1 || m.tier == 3) continue; // the next test has those
         CAPTURE(m.id);
         const auto got = compare(guns.standard(m.gun), guns.with(m.gun, m.slot, &m));
         changes += got.size();

@@ -476,7 +476,7 @@ void YardScene::update(float dt) {
     }
     if (m_options.selftest && m_bench.visible() && !m_benched) { // no steps run while it is open
         if (UiNode* slot = ui().root().find("bench/slot/magazine"); slot && !m_benchClosing) slot->click();
-        if (UiNode* card = ui().root().find("bench/magazine/halyard_magazine_long"); card && !m_benchClosing) card->click();
+        if (UiNode* card = ui().root().find("bench/tier/halyard_magazine_long"); card && !m_benchClosing) card->click();
         if (m_benchClosing) { // the G that opened it is up again, so this one closes it
             SDL_Event e{};
             e.type = in.held(SDL_SCANCODE_G) ? SDL_EVENT_KEY_UP : SDL_EVENT_KEY_DOWN;

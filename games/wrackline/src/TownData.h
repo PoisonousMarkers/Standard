@@ -82,6 +82,7 @@ struct Recipe {
     std::string workshop;
     int level = 1;
     std::string drawing;   // the item that teaches it; empty: known from the start
+    std::string with;      // known as soon as this other recipe is, whose drawing is the same
     bool something = false; // building the first one counts as something new, as a gun does
 };
 

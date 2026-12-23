@@ -313,10 +313,10 @@ TEST_CASE("storage screen: a whole visit with the pad") {
     b.open();
     b.button(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER); // the rifle
     CHECK(b.kit(0).item == "halyard");
-    CHECK(b.says(kFirst) == "Open sight");
+    CHECK(b.says(kFirst) == "Open sight 2");
     b.button(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER); // onto it
     CHECK(b.kit(0).mods == std::vector<std::string>{"halyard_sight_open"});
-    CHECK(b.reads("Fitted: Open sight, Halyard"));
+    CHECK(b.reads("Fitted: Open sight 2, Halyard"));
     b.focus({Where::Storage, static_cast<int>(b.shown()) - 2});
     b.button(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
     CHECK(b.kit(Pack::kPack).item == "small_pack");
@@ -464,7 +464,7 @@ TEST_CASE("storage screen: holds things against what you take along") {
         if (b.says({Where::Storage, i}).starts_with("Magnified")) b.focus({Where::Storage, i});
     b.frame();
     CHECK(b.reads("For the Halyard rifle."));
-    CHECK(b.reads("On your gun now: Open sight. Quicker to aim"));
+    CHECK(b.reads("On your gun now: Open sight 2. Quicker to aim"));
 }
 
 TEST_CASE("storage screen: a stack that goes while it is in the hand") {

@@ -101,7 +101,7 @@ public:
 private:
     int have(const std::string& item) const { return m_home.count(item); }
     int toLearn() const {
-        return static_cast<int>(std::count_if(m_data.recipes.begin(), m_data.recipes.end(), [&](const Recipe& r) { return !m_town.knows(r); }));
+        return static_cast<int>(std::count_if(m_data.recipes.begin(), m_data.recipes.end(), [&](const Recipe& r) { return r.with.empty() && !m_town.knows(r); }));
     }
 
     // --- What to work for ---
@@ -569,7 +569,7 @@ int run(int argc, char** argv) {
 
     int levels = 0, drawings = 0, builds = 0;
     for (const Workshop& w : data.workshops) levels += static_cast<int>(w.levels.size()) - w.start;
-    for (const Recipe& r : data.recipes) drawings += r.drawing.empty() ? 0 : 1, builds += r.something ? 1 : 0;
+    for (const Recipe& r : data.recipes) drawings += r.drawing.empty() || !r.with.empty() ? 0 : 1, builds += r.something ? 1 : 0;
     const int all = levels + drawings + builds;
     std::printf("MARKET SIMULATION: %d raiders of each kind, %d raids each\n", seeds, raids);
     std::printf("There are %d new things: %d workshop levels, %d drawings to learn, %d first builds. Over the story's %d raids that is %.2f\n", all, levels, drawings, builds, kStory, 2.0 * all / kStory);

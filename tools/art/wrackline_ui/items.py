@@ -468,6 +468,10 @@ def scupper_barrel_choke():
 @item(**LONG)
 def scupper_barrel_short():
     cyl(.030, .13, (0, .0, 0), STEEL, "y"); thread(.075, .025); cyl(.035, .05, (0, .035, 0), GRAPHITE, "y"); cyl(.036, .035, (0, -.062, 0), CERAMIC, "y"); cyl(.022, .004, (0, -.080, 0), DARK, "y", bevel=0)
+@item(**LONG)
+def halyard_barrel_brake():
+    thread(.075, .015); cyl(.021, .05, (0, .045, 0), CERAMIC, "y"); box((.062, .115, .056), (0, -.035, 0), GRAPHITE, bevel=.007)
+    for y in (-.004, -.036, -.068): box((.064, .016, .028), (0, y, 0), DARK, bevel=0)
 STOCK = dict(elevation=16, azimuth=74, fill=0.88)
 @item(**STOCK)
 def scupper_stock_heavy():
@@ -502,10 +506,14 @@ def main():
         for f in sorted((ASTRA / "icons").glob("icon_*.png")): shutil.copy(f, a.out / f.name)
     for name, (make, view) in ITEMS.items():
         if (only and name not in only) or (getattr(make, "astra", False) and not ASTRA): continue
-        reset()
-        if a.parts and (a.parts / f"{name}.glb").exists(): load(a.parts / f"{name}.glb")
-        else: make()
-        picture((a.out / f"icon_{name}.png").resolve(), a.size, **{"azimuth": 30, **view})
+        # A gun part comes in tiers, each with a model: the others are pictured like the one named here.
+        for tier in ("", "_1", "_3"):
+            model = a.parts / f"{name}{tier}.glb" if a.parts else None
+            if tier and not (model and model.exists()): continue
+            reset()
+            if model and model.exists(): load(model)
+            else: make()
+            picture((a.out / f"icon_{name}{tier}.png").resolve(), a.size, **{"azimuth": 30, **view})
 
 if __name__ == "__main__":
     main()

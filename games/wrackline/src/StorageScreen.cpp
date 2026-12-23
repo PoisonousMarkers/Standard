@@ -26,11 +26,16 @@ bool under(const UiNode* n, const UiNode* parent) {
     return false;
 }
 // "Halyard" for the Halyard rifle, "Open sight" for the Open sight, Halyard.
+std::string nameOnly(const LootData& data, const Stack& s) { // of a part: without its gun
+    const auto* d = data.find(s.item);
+    return d ? d->name.substr(0, d->name.find(',')) : s.item;
+}
 std::string shortName(const LootData& data, const Stack& s) {
     const auto* d = data.find(s.item);
     if (!d) return s.item;
     const std::string name = d->name.substr(0, d->name.find(','));
-    return d->kind == ItemKind::Gun || name.size() > 11 ? name.substr(0, name.find(' ')) : name;
+    if (d->kind != ItemKind::Gun && name.size() <= 11) return name;
+    return name.substr(0, name.find(' ')) + (d->family.empty() ? "" : " " + std::to_string(d->tier)); // "Long 2"
 }
 } // namespace
 
@@ -336,7 +341,7 @@ struct StorageScreen::Impl {
         others.resize(std::min(others.size(), kRivals));
         const bool part = d && d->kind == ItemKind::Mod;
         nowLine->setVisible(part && !others.empty());
-        if (part && !others.empty()) setText(*nowLine, "On your gun now: " + shortName(data, others[0]) + ". " + whatItDoes(data, others[0]));
+        if (part && !others.empty()) setText(*nowLine, "On your gun now: " + nameOnly(data, others[0]) + ". " + whatItDoes(data, others[0]));
 
         // The parts' own numbers belong to the gun bench, which is not here yet.
         if (d && d->kind == ItemKind::Gun && (!s.mods.empty() || std::any_of(others.begin(), others.end(), [](const Stack& o) { return !o.mods.empty(); }))) {

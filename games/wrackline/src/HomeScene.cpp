@@ -192,10 +192,11 @@ void HomeScene::stage() {
     case 4: m_screen.open("Trade"); keys({SDL_SCANCODE_X, SDL_SCANCODE_RIGHT, SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN}); break;
     case 5: m_screen.open("Contracts"); break;
     case 6: m_screen.open("Workshops"); keys({SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN}); break;
-    case 7: m_screen.open("Build"); keys({SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN, SDL_SCANCODE_F}); break;
+    case 7: m_screen.open("Build"); keys({SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN, SDL_SCANCODE_F}); break;
     case 8: m_screen.open("Build"); break; // a drawing
     case 9: m_screen.open("Build"); keys({SDL_SCANCODE_RETURN, SDL_SCANCODE_RETURN}); break; // and the question
     case 10: goOut(); break;
+    case 11: m_screen.open("Build"), m_keys.assign(18, SDL_SCANCODE_DOWN); break; // a gun part and its tiers
     default: break;
     }
 }

@@ -103,7 +103,7 @@ public:
     float number(const std::string& name, float otherwise) const;
 
     // --- Drawings and building ---
-    bool knows(const Recipe& r) const { return r.drawing.empty() || m_learned.count(r.id) > 0; }
+    bool knows(const Recipe& r) const { return r.drawing.empty() || m_learned.count(r.with.empty() ? r.id : r.with) > 0; }
     std::vector<const Recipe*> teaches(const std::string& drawing) const; // what is still to be learned from it
     // Uses one up. `recipe` is only asked for when the rules let you choose. Gives what was learned.
     const Recipe* study(const std::string& drawing, const std::string& recipe, std::string* why = nullptr);

@@ -3,6 +3,8 @@
 #include "Loot.h"
 #include "LootFiles.h"
 #include "Sim.h"
+#include <array>
+#include <cmath>
 #include <map>
 #include <nlohmann/json.hpp>
 #include <set>
@@ -93,6 +95,7 @@ TEST_CASE("cases: the same seed gives the same raid, another seed another") {
     std::set<size_t> sizes;
     std::set<float> places;
     int cases = 0, mods = 0;
+    std::array<int, 4> tiers{};
     for (u64 seed = 0; seed < 300; ++seed) {
         a.loot->start(seed, yard);
         raids.insert(contents(*a.loot));
@@ -112,6 +115,7 @@ TEST_CASE("cases: the same seed gives the same raid, another seed another") {
                 CHECK(d->inCases);
                 CHECK(s.count <= d->stack);
                 (d->kind == ItemKind::Mod ? mod : stacks) += 1;
+                if (d->kind == ItemKind::Mod) ++tiers[static_cast<size_t>(d->tier - 1)];
             }
             REQUIRE(stacks >= 1); // two or more finds; two of the same can share a slot
             REQUIRE(stacks <= 4);
@@ -126,6 +130,30 @@ TEST_CASE("cases: the same seed gives the same raid, another seed another") {
     const float share = static_cast<float>(mods) / static_cast<float>(cases);
     MESSAGE(cases, " cases, ", share * 100.0f, "% with a gun mod");
     CHECK(share == doctest::Approx(0.33f).epsilon(0.12));
+    MESSAGE("tier 1 to 4: ", tiers[0], ", ", tiers[1], ", ", tiers[2], ", ", tiers[3]);
+    for (size_t i = 0; i < tiers.size(); ++i) {
+        const float want = a.data.rules.modTiers[i] / 100.0f, spread = std::sqrt(want * (1.0f - want) / static_cast<float>(mods));
+        CHECK(std::abs(static_cast<float>(tiers[i]) / static_cast<float>(mods) - want) < 3.5f * spread);
+    }
+}
+
+TEST_CASE("cases: a tier with no share never turns up, nor one with nothing in it") {
+    Raid r;
+    r.data.rules.modChance = 1.0f;
+    r.data.rules.modTiers = {0.0f, 1.0f, 1.0f, 0.0f};
+    std::erase_if(r.data.items, [](const ItemDef& d) { return d.kind == ItemKind::Mod && d.tier == 3; });
+    for (u64 seed = 0; seed < 40; ++seed) {
+        r.loot->start(seed, {{"yard", vec3(0.0f)}});
+        for (const Loot::Case& c : r.loot->cases()) {
+            int mods = 0;
+            for (const Stack& s : c.holds.slots)
+                if (const ItemDef* d = s.empty() ? nullptr : r.data.find(s.item); d && d->kind == ItemKind::Mod) {
+                    ++mods;
+                    CHECK(d->tier == 2);
+                }
+            CHECK(mods == 1);
+        }
+    }
 }
 
 TEST_CASE("cases: each site stands on its own ground and has its own chance") {

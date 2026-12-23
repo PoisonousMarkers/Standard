@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes the stand-in models of the sixteen gun parts, and pictures of them on the guns.
+"""Makes the stand-in models of the gun parts, every tier of them, and pictures of them on the guns.
 
     pip install bpy pillow
     python3 tools/gun_parts.py                 # assets/models/gun-parts/<id>.glb
@@ -7,8 +7,11 @@
 
 A finished model with the same file name simply takes the place of a stand-in. Lengths are metres in the
 game's axes (x right, y up, the barrel along -z), measured from the slot in assets/data/gun_pieces.json.
+
+The tier shows without a word: tier 1 is smaller and bare metal, tier 2 has the guns' white shell, tier 3 has white
+trim on top, and each has as many blue marks as its number. Tier 4 parts are one of a kind.
 """
-import argparse, json, math, os, sys
+import argparse, functools, json, math, os, sys
 import bpy, bmesh
 from mathutils import Matrix, Vector
 
@@ -24,6 +27,7 @@ PAINT = {
     "glass": ((9, 22, 23), (15, 38, 39), (24, 58, 59)),
     "blue": ((30, 52, 78), (46, 78, 111), (62, 112, 156)),       # the strap's
     "light": ((60, 128, 148), (78, 167, 192), (102, 217, 249)),  # the charge lamps'
+    "plain": ((46, 48, 50), (88, 91, 93), (128, 132, 134)),      # bare metal: tier 1
 }
 NAMES = list(PAINT)
 
@@ -46,14 +50,15 @@ def paint_picture():
 class Part:
     """Closed pieces put together into one mesh."""
 
-    def __init__(self):
+    def __init__(self, tier=4):
         self.bm = bmesh.new()
+        self.shell = "plain" if tier == 1 else "shell"
 
     def _add(self, points, faces, mats, bevel=0.0, turn=None, about=(0, 0, 0)):
         piece = bmesh.new()
         verts = [piece.verts.new(p) for p in points]
         for f, m in zip(faces, mats):
-            piece.faces.new([verts[i] for i in f]).material_index = NAMES.index(m)
+            piece.faces.new([verts[i] for i in f]).material_index = NAMES.index(self.shell if m == "shell" else m)
         bmesh.ops.recalc_face_normals(piece, faces=piece.faces)
         if bevel > 0.0:
             edges = [e for e in piece.edges if e.calc_face_angle(0.0) > 0.5]
@@ -128,6 +133,24 @@ class Part:
         faces += [tuple(range(8)), tuple(range(8 * len(stations) - 8, 8 * len(stations)))]
         self._add(points, faces, colours + [mats[0], mats[-1]])
 
+    def shorten(self, axis, a, b, by):
+        """What lies between a and b gets shorter by `by` metres, and all past b moves up with it. Below zero: longer."""
+        for v in self.bm.verts:
+            t = min(max((v.co[axis] - a) / (b - a), 0.0), 1.0)
+            v.co[axis] += t * by * (1 if a > b else -1)
+
+    def rings(self, tier, z, r, step=0.012, sides=28):
+        """The tier in blue: that many rings round a barrel, from z ahead."""
+        for k in range(tier):
+            a, b = z - step * k, z - step * k - 0.0045
+            self.turned([(a, r - 0.003, "blue"), (a, r, "blue"), (b, r, "blue"), (b, r - 0.003, "blue"), (a, r - 0.003, "blue")], sides=sides)
+
+    def bars(self, tier, x, y, z, step, size=(0.004, 0.014)):
+        """The tier in blue: that many bars on both sides. step: (y, z) from one to the next, size: half of (y, z)."""
+        for k in range(tier):
+            v, w = y + step[0] * k, z + step[1] * k
+            self.both((x - 0.002, v - size[0], w - size[1]), (x + 0.0014, v + size[0], w + size[1]), "blue", 0.0004)
+
     def object(self, name, material):
         mesh = bpy.data.meshes.new(name)
         self.bm.transform(Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1))))  # Blender's axes
@@ -154,44 +177,73 @@ def bore(z, outer, inner, mat="frame", deep=0.045):  # the front end of a barrel
 
 # --- Halyard ----------------------------------------------------------------------------------
 
-def halyard_barrel_long():  # half as thin again as the standard one, and much longer
-    p = Part()
+def halyard_barrel_long(tier):  # half as thin again as the standard one, and much longer
+    p = Part(tier)
+    trim = "shell" if tier == 3 else "frame"
     p.turned([(0.05, 0, "dark"), (0.05, 0.021, "frame"), (-0.004, 0.021, "frame"), (-0.004, 0.028, "shell"), (-0.006, 0.030, "shell"), (-0.040, 0.030, "shell"),
               (-0.043, 0.027, "shell"), (-0.043, 0.0225, "dark"), (-0.047, 0.0225, "dark"), (-0.047, 0.0245, "frame"), (-0.072, 0.0165, "frame"), (-0.236, 0.0165, "frame"),
-              (-0.240, 0.0235, "frame")] + bore(-0.318, 0.0235, 0.011))
-    for z in (-0.105, -0.142, -0.179, -0.216):
+              (-0.240, 0.0235, trim)] + bore(-0.318, 0.0235, 0.011, trim))
+    for z in (-0.105, -0.142, -0.179, -0.216)[:2 if tier == 1 else 4]:
         p.turned([(z + 0.004, 0.015, "frame"), (z + 0.004, 0.0198, "frame"), (z - 0.004, 0.0198, "frame"), (z - 0.004, 0.015, "frame"), (z + 0.004, 0.015, "frame")])
     for z in (-0.258, -0.276, -0.294):  # the brake's slots
         p.box((-0.0245, -0.007, z - 0.0045), (0.0245, 0.007, z + 0.0045), "dark", 0)
-    p.box((-0.006, 0.028, -0.036), (0.006, 0.0315, -0.010), "blue", 0.0006)
+    p.rings(tier, -0.0095, 0.0308, 0.0095)
+    if tier == 1:
+        p.shorten(2, -0.080, -0.236, 0.09)
     return p
 
 
-def halyard_barrel_muffled():  # one fat white tube
-    p = Part()
+def halyard_barrel_muffled(tier):  # one fat white tube
+    p = Part(tier)
+    trim = "shell" if tier == 3 else "frame"
     p.turned([(0.05, 0, "dark"), (0.05, 0.021, "frame"), (-0.004, 0.021, "frame"), (-0.004, 0.027, "frame"), (-0.020, 0.027, "frame"), (-0.032, 0.038, "frame"), (-0.044, 0.038, "frame"),
               (-0.044, 0.036, "dark"), (-0.048, 0.036, "dark"), (-0.048, 0.0405, "shell"), (-0.050, 0.0425, "shell"), (-0.128, 0.0425, "shell"), (-0.128, 0.039, "dark"), (-0.132, 0.039, "dark"),
-              (-0.132, 0.0425, "shell"), (-0.300, 0.0425, "shell"), (-0.302, 0.0405, "shell"), (-0.302, 0.036, "dark"), (-0.306, 0.036, "dark"), (-0.306, 0.039, "frame"), (-0.326, 0.037, "frame"),
-              (-0.338, 0.028, "frame"), (-0.338, 0.010, "frame"), (-0.290, 0.010, "dark"), (-0.290, 0, "dark")], sides=32)
+              (-0.132, 0.0425, "shell"), (-0.300, 0.0425, "shell"), (-0.302, 0.0405, "shell"), (-0.302, 0.036, "dark"), (-0.306, 0.036, "dark"), (-0.306, 0.039, trim), (-0.326, 0.037, trim),
+              (-0.338, 0.028, trim), (-0.338, 0.010, trim), (-0.290, 0.010, "dark"), (-0.290, 0, "dark")], sides=32)
     for k in range(6):  # long dark grooves round the front half
         a = math.radians(30 + 60 * k)
         x, y = 0.0405 * math.cos(a), 0.0405 * math.sin(a)
         p.box((x - 0.0027, y - 0.0035, -0.285), (x + 0.0027, y + 0.0035, -0.150), "dark", 0, ("Z", math.degrees(a)))
-    p.turned([(-0.058, 0.040, "blue"), (-0.058, 0.0431, "blue"), (-0.064, 0.0431, "blue"), (-0.064, 0.040, "blue"), (-0.058, 0.040, "blue")], sides=32)
+    p.rings(tier, -0.062, 0.0433, sides=32)
+    if tier == 1:
+        p.shorten(2, -0.135, -0.290, 0.10)
     return p
 
 
-def halyard_magazine_long():  # slim, nearly twice as deep, swept back
-    p = Part()
+def halyard_barrel_brake(tier):  # a square block with ports that blow up and sideways
+    p = Part(tier)
+    p.turned([(0.05, 0, "dark"), (0.05, 0.021, "frame"), (-0.070, 0.021, "frame")] + bore(-0.198, 0.017, 0.011))
+    p.turned([(-0.002, 0.020, "shell"), (-0.002, 0.0285, "shell"), (-0.004, 0.0300, "shell"), (-0.052, 0.0300, "shell"), (-0.054, 0.0285, "shell"), (-0.054, 0.020, "shell"), (-0.002, 0.020, "shell")])
+    p.box((-0.031, -0.026, -0.190), (0.031, 0.030, -0.064), "frame", 0.006)
+    if tier > 1:
+        p.both((0.029, -0.022, -0.184), (0.0345, 0.024, -0.070), "shell", 0.003)
+    if tier == 3:
+        p.box((-0.024, 0.027, -0.184), (0.024, 0.0345, -0.070), "shell", 0.003)
+    out, up = (0.0352, 0.0352) if tier == 3 else (0.0352, 0.0307) if tier == 2 else (0.0317, 0.0307)
+    for z in (-0.092, -0.127, -0.162):
+        p.both((out - 0.006, -0.013, z - 0.008), (out, 0.015, z + 0.008), "dark", 0)
+        p.box((-0.017, up - 0.006, z - 0.008), (0.017, up, z + 0.008), "dark", 0)
+    p.rings(tier, -0.012, 0.0308)
+    if tier == 1:
+        p.shorten(2, -0.060, -0.190, 0.03)
+    return p
+
+
+def halyard_magazine_long(tier):  # slim, nearly twice as deep, swept back
+    p = Part(tier)
+    trim = "shell" if tier == 3 else "frame"
     way = [(0.030, 0.000), (-0.060, 0.000), (-0.120, 0.004), (-0.170, 0.012), (-0.215, 0.023)]
     p.loft([(y, z, 0.026, 0.0425) for y, z in way], ["shell"] * 4)
-    p.loft([(-0.211, 0.022, 0.030, 0.048), (-0.215, 0.023, 0.031, 0.049), (-0.231, 0.028, 0.031, 0.049), (-0.236, 0.029, 0.027, 0.045)], ["frame"] * 3)
-    for y, z in ((-0.030, 0.0), (-0.055, 0.0), (-0.080, 0.001), (-0.105, 0.003), (-0.130, 0.0055), (-0.155, 0.009)):  # a lamp for every few rounds
+    p.loft([(-0.211, 0.022, 0.030, 0.048), (-0.215, 0.023, 0.031, 0.049), (-0.231, 0.028, 0.031, 0.049), (-0.236, 0.029, 0.027, 0.045)], [trim] * 3)
+    for y, z in ((-0.030, 0.0), (-0.055, 0.0), (-0.080, 0.001), (-0.105, 0.003), (-0.130, 0.0055), (-0.155, 0.009))[:4 if tier == 1 else 6]:  # a lamp for every few rounds
         p.disc(0.026, y, z + 0.016, 0.0068, 0.0009, "dark")
         p.disc(0.026, y, z + 0.016, 0.0048, 0.0016, "light", 10)
     for y, z in ((-0.172, 0.0125), (-0.183, 0.015), (-0.194, 0.0178)):
         p.both((0.024, y - 0.002, z - 0.030), (0.0272, y + 0.002, z + 0.026), "frame", 0)
     p.both((0.024, -0.150, -0.034), (0.0268, -0.020, -0.028), "frame", 0)
+    p.bars(tier, 0.0262, -0.030, -0.014, (-0.014, 0.0), (0.004, 0.009))
+    if tier == 1:
+        p.shorten(1, -0.112, -0.205, 0.055)
     return p
 
 
@@ -208,11 +260,12 @@ def halyard_magazine_heavy():  # short and wide, with three big rounds showing
     return p
 
 
-def halyard_sight_magnified():  # a long scope with a big front glass
-    p = Part()
+def halyard_sight_magnified(tier):  # a long scope with a big front glass
+    p = Part(tier)
+    trim = "shell" if tier == 3 else "frame"
     y = 0.043
     p.turned([(0.132, 0, "glass"), (0.132, 0.022, "glass"), (0.138, 0.024, "frame"), (0.138, 0.029, "frame"), (0.134, 0.031, "frame"), (0.092, 0.031, "frame"), (0.084, 0.023, "frame"),
-              (-0.060, 0.023, "frame"), (-0.092, 0.035, "frame"), (-0.146, 0.035, "frame"), (-0.149, 0.033, "frame"), (-0.149, 0.030, "frame"), (-0.139, 0.029, "dark"), (-0.136, 0.018, "glass"), (-0.135, 0, "glass")], (0, y))
+              (-0.060, 0.023, "frame"), (-0.092, 0.035, trim), (-0.146, 0.035, trim), (-0.149, 0.033, trim), (-0.149, 0.030, trim), (-0.139, 0.029, "dark"), (-0.136, 0.018, "glass"), (-0.135, 0, "glass")], (0, y))
     p.box((-0.016, -0.004, -0.060), (0.016, 0.010, 0.080), "frame", 0.002)
     for z in (-0.040, 0.060):  # rings that hold it
         p.turned([(z - 0.010, 0.021, "frame"), (z - 0.010, 0.0265, "frame"), (z + 0.010, 0.0265, "frame"), (z + 0.010, 0.021, "frame"), (z - 0.010, 0.021, "frame")], (0, y), 20)
@@ -220,22 +273,27 @@ def halyard_sight_magnified():  # a long scope with a big front glass
     p.box((-0.0285, y - 0.017, -0.022), (0.0285, y + 0.0265, 0.042), "shell", 0.006)
     p.turned([(y + 0.022, 0, "frame"), (y + 0.022, 0.012, "frame"), (y + 0.037, 0.012, "frame"), (y + 0.039, 0.010, "frame"), (y + 0.039, 0, "frame")], (0, 0.010), 18, "y")
     p.disc(0.028, y + 0.002, 0.010, 0.011, 0.009, "frame", 18)
-    p.both((0.027, y + 0.010, -0.014), (0.0294, y + 0.014, 0.034), "blue", 0.0005)
+    p.bars(tier, 0.0285, y - 0.008, 0.032, (0.0, -0.013), (0.0085, 0.0028))
+    if tier == 1:
+        p.shorten(2, -0.055, -0.098, 0.030)
+        p.shorten(2, 0.086, 0.130, 0.025)
     return p
 
 
-def halyard_sight_open():  # a low rail with two posts: nothing to look through but air
-    p = Part()
+def halyard_sight_open(tier):  # a low rail with two posts: nothing to look through but air
+    p = Part(tier)
+    trim = "shell" if tier == 3 else "frame"
     p.box((-0.013, -0.004, -0.092), (0.013, 0.007, 0.096), "frame", 0.002)
-    for z in (-0.050, -0.030, -0.010, 0.010, 0.030):
+    for z in (-0.050, 0.030) if tier == 1 else (-0.050, -0.030, -0.010, 0.010, 0.030):
         p.box((-0.015, 0.004, z - 0.004), (0.015, 0.010, z + 0.004), "frame", 0.001)
     p.box((-0.0165, 0.004, -0.088), (0.0165, 0.012, -0.066), "shell", 0.002)       # front: two ears and a thin post
     for s in (1, -1):
-        p.box((s * 0.0145 - 0.0022, 0.008, -0.087), (s * 0.0145 + 0.0022, 0.046, -0.067), "frame", 0.001, ("Z", -8 * s))
+        p.box((s * 0.0145 - 0.0022, 0.008, -0.087), (s * 0.0145 + 0.0022, 0.046, -0.067), trim, 0.001, ("Z", -8 * s))
     p.box((-0.0014, 0.008, -0.079), (0.0014, 0.0340, -0.075), "light", 0)
     p.box((-0.0165, 0.004, 0.062), (0.0165, 0.012, 0.092), "shell", 0.002)         # rear: a ring
     p.box((-0.004, 0.008, 0.074), (0.004, 0.021, 0.081), "frame", 0.001)
-    ring = [(0.0725, 0.0105, "frame"), (0.0725, 0.0155, "frame"), (0.0825, 0.0155, "frame"), (0.0825, 0.0105, "frame"), (0.0725, 0.0105, "frame")]
+    ring = [(0.0725, 0.0105, trim), (0.0725, 0.0155, trim), (0.0825, 0.0155, trim), (0.0825, 0.0105, trim), (0.0725, 0.0105, trim)]
+    p.bars(tier, 0.0130, 0.0018, 0.050, (0.0, -0.016), (0.0035, 0.0045))
     p.turned(ring, (0, 0.034), 22)
     return p
 
@@ -251,27 +309,33 @@ def scupper_front(p, front):  # what the standard barrel has too: tube, vented s
     p.box((-0.034, -0.079, -0.183), (0.034, -0.036, -0.064), "frame", 0.006)
 
 
-def scupper_barrel_choke():  # the front narrows like a bottle
-    p = Part()
+def scupper_barrel_choke(tier):  # the front narrows like a bottle
+    p = Part(tier)
+    trim = "shell" if tier == 3 else "frame"
     scupper_front(p, [(-0.240, 0.0365, "dark"), (-0.246, 0.0365, "dark"), (-0.246, 0.0485, "shell"), (-0.249, 0.0515, "shell"), (-0.292, 0.0515, "shell"), (-0.295, 0.0485, "shell"), (-0.295, 0.044, "dark"),
-                      (-0.299, 0.044, "dark"), (-0.299, 0.049, "frame"), (-0.314, 0.049, "frame"), (-0.366, 0.031, "frame"), (-0.370, 0.034, "frame")] + bore(-0.394, 0.034, 0.021))
+                      (-0.299, 0.044, "dark"), (-0.299, 0.049, trim), (-0.314, 0.049, trim), (-0.366, 0.031, trim), (-0.370, 0.034, "frame")] + bore(-0.394, 0.034, 0.021))
     for k in range(10):  # ribs to turn it by
         a = math.tau * (k + 0.5) / 10
         x, y = 0.0508 * math.cos(a), 0.0508 * math.sin(a)
         p.box((x - 0.0016, y - 0.005, -0.287), (x + 0.0016, y + 0.005, -0.255), "frame", 0, ("Z", math.degrees(a)))
-    p.turned([(-0.304, 0.047, "blue"), (-0.304, 0.0496, "blue"), (-0.309, 0.0496, "blue"), (-0.309, 0.047, "blue"), (-0.304, 0.047, "blue")])
+    p.bars(tier, 0.0545, 0.031, -0.050, (0.0, -0.030), (0.004, 0.010))
+    if tier == 1:
+        p.shorten(2, -0.314, -0.366, 0.030)
     return p
 
 
-def scupper_barrel_short():  # a stub, open wide
-    p = Part()
+def scupper_barrel_short(tier):  # a stub, open wide
+    p = Part(tier)
+    trim = "shell" if tier == 3 else "frame"
     p.turned([(0.030, 0, "dark"), (0.030, 0.0405, "frame"), (-0.012, 0.0405, "frame"), (-0.012, 0.050, "shell"), (-0.016, 0.054, "shell"), (-0.074, 0.054, "shell"), (-0.078, 0.050, "shell"), (-0.078, 0.042, "dark"),
-              (-0.084, 0.042, "dark"), (-0.084, 0.0455, "frame"), (-0.120, 0.0455, "frame"), (-0.124, 0.050, "frame")] + bore(-0.134, 0.050, 0.034, deep=0.040))
+              (-0.084, 0.042, "dark"), (-0.084, 0.0455, "frame"), (-0.120, 0.0455, "frame"), (-0.124, 0.050, trim)] + bore(-0.134, 0.050, 0.034, trim, 0.040))
     for k in range(8):
         a = math.tau * k / 8
         x, y = 0.0525 * math.cos(a), 0.0525 * math.sin(a)
         p.box((x - 0.0024, y - 0.0065, -0.064), (x + 0.0024, y + 0.0065, -0.028), "dark", 0, ("Z", math.degrees(a)))
-    p.turned([(-0.092, 0.044, "blue"), (-0.092, 0.0463, "blue"), (-0.098, 0.0463, "blue"), (-0.098, 0.044, "blue"), (-0.092, 0.044, "blue")])
+    p.rings(tier, -0.088, 0.0465, 0.0105)
+    if tier == 1:
+        p.shorten(2, -0.026, -0.070, -0.10)
     return p
 
 
@@ -290,9 +354,10 @@ def scupper_magazine_slug():  # a flat box, not a drum: four long slugs side by 
     return p
 
 
-def scupper_magazine_large():  # two drums in one case
-    p = Part()
-    back, ahead = (-0.068, 0.000, 0.077), (-0.103, -0.128, 0.066)  # y, z, radius
+def scupper_magazine_large(tier):  # two drums in one case
+    p = Part(tier)
+    trim = "shell" if tier == 3 else "frame"
+    back, ahead = (-0.068, 0.000, 0.077), (-0.103, -0.128, 0.066) if tier > 1 else (-0.092, -0.098, 0.050)  # y, z, radius
     away = math.atan2(ahead[0] - back[0], ahead[1] - back[1])
     lean = math.acos((back[2] - ahead[2]) / math.hypot(ahead[0] - back[0], ahead[1] - back[1]))
     outline = []
@@ -300,91 +365,106 @@ def scupper_magazine_large():  # two drums in one case
         outline += [(y + r * math.sin(a + (b - a) * k / 9), z + r * math.cos(a + (b - a) * k / 9)) for k in range(10)]
     p.plate(outline, -0.064, 0.064, "shell", 0.004)
     p.box((-0.032, -0.030, -0.052), (0.032, 0.012, 0.050), "frame", 0.004)
-    for (y, z, r), shots in ((back, 5), (ahead, 4)):
-        p.disc(0.064, y, z, r - 0.012, 0.004, "frame", 24)
-        p.disc(0.064, y, z, r - 0.022, 0.0055, "shell", 20)
+    for (y, z, r), shots in ((back, 5), (ahead, 4 if tier > 1 else 3)):
+        p.disc(0.064, y, z, r - 0.012, 0.004, trim, 24)
+        p.disc(0.064, y, z, r - 0.022, 0.0055, "frame" if tier == 3 else "shell", 20)
         p.disc(0.064, y, z, 0.011, 0.010, "frame", 6)
         for k in range(shots):
             a = math.tau * k / shots + 0.4
             q = r - 0.036
             p.disc(0.0675, y + q * math.sin(a), z + q * math.cos(a), 0.0078, 0.0032, "dark", 8)
             p.disc(0.0675, y + q * math.sin(a), z + q * math.cos(a), 0.0045, 0.0042, "light", 6)
+    p.bars(tier, 0.0640, -0.052, -0.070, (0.012, 0.0), (0.0038, 0.0065))
     return p
 
 
-def scupper_stock_heavy():  # a solid block down to a thick pad
-    p = Part()
+def scupper_stock_heavy(tier):  # a solid block down to a thick pad
+    p = Part(tier)
+    trim = "shell" if tier == 3 else "frame"
     p.plate([(-0.040, -0.150), (-0.040, -0.002), (-0.122, -0.002), (-0.122, -0.040), (-0.074, -0.150)], -0.027, 0.027, "shell", 0.005)
     p.both((0.025, -0.092, -0.088), (0.0285, -0.058, -0.016), "frame", 0.001)
-    p.both((0.0268, -0.054, -0.128), (0.0282, -0.049, -0.014), "blue", 0.0004)
-    p.box((-0.056, -0.128, -0.009), (0.056, 0.106, 0.008), "frame", 0.004)
+    p.bars(tier, 0.0270, -0.051, -0.028, (0.0, -0.032), (0.0035, 0.011))
+    p.box((-0.056, -0.128, -0.009), (0.056, 0.106, 0.008), trim, 0.004)
     p.box((-0.050, -0.122, 0.006), (0.050, 0.100, 0.030), "frame", 0.007)
     for k in range(7):
         y = -0.098 + 0.029 * k
         p.box((-0.0505, y - 0.003, 0.012), (0.0505, y + 0.003, 0.0312), "dark", 0)
-    p.both((0.044, -0.012, -0.075), (0.056, 0.092, -0.004), "shell", 0.004)
-    p.both((0.054, 0.016, -0.052), (0.0572, 0.064, -0.028), "frame", 0.001)
+    if tier > 1:  # plates beside the gun
+        p.both((0.044, -0.012, -0.075), (0.056, 0.092, -0.004), "shell", 0.004)
+        p.both((0.054, 0.016, -0.052), (0.0572, 0.064, -0.028), "frame", 0.001)
+    else:
+        p.shorten(2, 0.008, 0.0305, 0.012)
     return p
 
 
-def scupper_stock_folding():  # only thin bars
-    p = Part()
+def scupper_stock_folding(tier):  # only thin bars
+    p = Part(tier)
+    trim = "shell" if tier == 3 else "frame"
     p.box((-0.022, -0.056, -0.176), (0.022, -0.042, -0.120), "shell", 0.003)
     p.turned([(-0.026, 0, "frame"), (-0.026, 0.009, "frame"), (0.026, 0.009, "frame"), (0.026, 0, "frame")], (-0.052, -0.128), 14, "x")
     slope = math.degrees(math.atan2(0.034, 0.140))
     for s in (1, -1):
-        p.box((s * 0.015 - 0.0045, -0.071, -0.136), (s * 0.015 + 0.0045, -0.062, 0.012), "frame", 0.002, ("X", slope))
+        p.box((s * 0.015 - 0.0045, -0.071, -0.136), (s * 0.015 + 0.0045, -0.062, 0.012), trim, 0.002, ("X", slope))
     p.box((-0.0185, -0.076, -0.060), (0.0185, -0.066, -0.050), "frame", 0.001)
     for s in (1, -1):  # an open frame against the shoulder
-        p.box((s * 0.020 - 0.0045, -0.094, 0.002), (s * 0.020 + 0.0045, 0.078, 0.014), "frame", 0.002)
+        p.box((s * 0.020 - 0.0045, -0.094, 0.002), (s * 0.020 + 0.0045, 0.078, 0.014), trim, 0.002)
     for y, colour in ((-0.092, "frame"), (-0.040, "frame"), (0.074, "frame")):
         p.box((-0.0245, y - 0.005, 0.0015), (0.0245, y + 0.005, 0.0145), colour, 0.002)
     p.box((-0.014, 0.020, -0.006), (0.014, 0.044, 0.008), "shell", 0.003)
     p.box((-0.0245, 0.028, 0.002), (0.0245, 0.036, 0.013), "frame", 0.002)
-    p.box((-0.010, -0.0425, -0.166), (0.010, -0.0405, -0.130), "blue", 0)
+    p.bars(tier, 0.0220, -0.049, -0.164, (0.0, 0.014), (0.0045, 0.0035))
     return p
 
 
 # --- Bodkin -----------------------------------------------------------------------------------
 
-def bodkin_barrel_long():
-    p = Part()
+def bodkin_barrel_long(tier):
+    p = Part(tier)
+    trim = "shell" if tier == 3 else "frame"
     p.turned([(0.026, 0, "dark"), (0.026, 0.0125, "frame"), (-0.098, 0.0125, "frame"), (-0.098, 0.0105, "dark"), (-0.101, 0.0105, "dark"), (-0.101, 0.0165, "shell"), (-0.103, 0.0180, "shell"),
-              (-0.136, 0.0180, "shell"), (-0.138, 0.0165, "shell")] + bore(-0.146, 0.0145, 0.0075, deep=0.03), sides=24)
-    p.box((-0.0055, -0.0225, -0.096), (0.0055, -0.009, 0.001), "frame", 0.002)
+              (-0.136, 0.0180, "shell"), (-0.138, 0.0165, "shell")] + bore(-0.146, 0.0145, 0.0075, trim, 0.03), sides=24)
+    p.box((-0.0055, -0.0225, -0.096), (0.0055, -0.009, 0.001), trim, 0.002)
     for z in (-0.111, -0.121, -0.131):
         p.box((-0.0186, -0.005, z - 0.0026), (0.0186, 0.005, z + 0.0026), "dark", 0)
-    p.box((-0.003, 0.011, -0.070), (0.003, 0.0138, -0.012), "blue", 0.0004)
+    p.rings(tier, -0.068, 0.0134, 0.0095, 24)
+    if tier == 1:
+        p.shorten(2, -0.004, -0.066, 0.045)
     return p
 
 
-def bodkin_barrel_muffled():
-    p = Part()
+def bodkin_barrel_muffled(tier):
+    p = Part(tier)
+    trim = "shell" if tier == 3 else "frame"
     p.turned([(0.026, 0, "dark"), (0.026, 0.0125, "frame"), (-0.010, 0.0125, "frame"), (-0.018, 0.023, "frame"), (-0.028, 0.023, "frame"), (-0.028, 0.0215, "dark"), (-0.031, 0.0215, "dark"), (-0.031, 0.0245, "shell"),
               (-0.0325, 0.026, "shell"), (-0.080, 0.026, "shell"), (-0.080, 0.0235, "dark"), (-0.083, 0.0235, "dark"), (-0.083, 0.026, "shell"), (-0.170, 0.026, "shell"), (-0.172, 0.0245, "shell"), (-0.172, 0.0215, "dark"),
-              (-0.175, 0.0215, "dark"), (-0.175, 0.0235, "frame"), (-0.188, 0.0225, "frame"), (-0.196, 0.016, "frame"), (-0.196, 0.007, "frame"), (-0.166, 0.007, "dark"), (-0.166, 0, "dark")], sides=28)
+              (-0.175, 0.0215, "dark"), (-0.175, 0.0235, trim), (-0.188, 0.0225, trim), (-0.196, 0.016, trim), (-0.196, 0.007, trim), (-0.166, 0.007, "dark"), (-0.166, 0, "dark")], sides=28)
     for k in range(6):
         a = math.radians(30 + 60 * k)
         x, y = 0.0247 * math.cos(a), 0.0247 * math.sin(a)
         p.box((x - 0.0018, y - 0.0022, -0.160), (x + 0.0018, y + 0.0022, -0.094), "dark", 0, ("Z", math.degrees(a)))
-    p.turned([(-0.038, 0.024, "blue"), (-0.038, 0.0265, "blue"), (-0.042, 0.0265, "blue"), (-0.042, 0.024, "blue"), (-0.038, 0.024, "blue")])
+    p.rings(tier, -0.038, 0.0266, 0.0105)
+    if tier == 1:
+        p.shorten(2, -0.084, -0.168, 0.070)
     return p
 
 
 LEAN = -0.26  # the grip leans: metres back for each metre up
 
 
-def bodkin_magazine_long():
-    p = Part()
+def bodkin_magazine_long(tier):
+    p = Part(tier)
+    trim = "shell" if tier == 3 else "frame"
     at = lambda y: LEAN * y
     p.loft([(0.080, at(0.080) - 0.002, 0.013, 0.021), (0.002, at(0.002), 0.013, 0.021)], ["frame"], 0.004)
     p.loft([(y, at(y), w, d) for y, w, d in ((0.004, 0.017, 0.026), (0.000, 0.020, 0.029), (-0.008, 0.020, 0.029), (-0.012, 0.0175, 0.0265))], ["frame"] * 3, 0.004)
     p.loft([(y, at(y), 0.0175, 0.0255) for y in (-0.010, -0.070)], ["shell"], 0.005)
-    p.loft([(y, at(y), w, d) for y, w, d in ((-0.067, 0.019, 0.028), (-0.070, 0.022, 0.031), (-0.082, 0.022, 0.031), (-0.086, 0.019, 0.028))], ["frame"] * 3, 0.005)
-    for y in (-0.022, -0.034, -0.046, -0.058):
+    p.loft([(y, at(y), w, d) for y, w, d in ((-0.067, 0.019, 0.028), (-0.070, 0.022, 0.031), (-0.082, 0.022, 0.031), (-0.086, 0.019, 0.028))], [trim] * 3, 0.005)
+    for y in (-0.022, -0.034, -0.046, -0.058)[:2 if tier == 1 else 4]:
         p.disc(0.0175, y, at(y) + 0.008, 0.0042, 0.0008, "dark", 12)
         p.disc(0.0175, y, at(y) + 0.008, 0.0028, 0.0014, "light", 8)
-    p.both((0.0165, -0.060, -0.004), (0.0181, -0.018, -0.001), "blue", 0, ("X", 14.6))
+    p.bars(tier, 0.0176, -0.022, -0.006, (-0.012, 0.003), (0.003, 0.005))
+    if tier == 1:
+        p.shorten(1, -0.038, -0.066, 0.022)
     return p
 
 
@@ -401,16 +481,18 @@ def bodkin_magazine_breaker():  # a fat block under the grip
     return p
 
 
-PARTS = [halyard_barrel_long, halyard_barrel_muffled, halyard_magazine_long, halyard_magazine_heavy, halyard_sight_magnified, halyard_sight_open,
-         scupper_barrel_choke, scupper_barrel_short, scupper_magazine_slug, scupper_magazine_large, scupper_stock_heavy, scupper_stock_folding,
-         bodkin_barrel_long, bodkin_barrel_muffled, bodkin_magazine_long, bodkin_magazine_breaker]
+TIERED = [halyard_barrel_long, halyard_barrel_muffled, halyard_barrel_brake, halyard_magazine_long, halyard_sight_magnified, halyard_sight_open,
+          scupper_barrel_choke, scupper_barrel_short, scupper_magazine_large, scupper_stock_heavy, scupper_stock_folding,
+          bodkin_barrel_long, bodkin_barrel_muffled, bodkin_magazine_long]
+SPECIAL = [halyard_magazine_heavy, scupper_magazine_slug, bodkin_magazine_breaker]
+PARTS = {make.__name__ + {1: "_1", 2: "", 3: "_3"}[tier]: functools.partial(make, tier) for make in TIERED for tier in (1, 2, 3)} | {make.__name__: make for make in SPECIAL}
 
 
 def empty():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
-def build(make):
+def build(name, make):
     empty()
     material = bpy.data.materials.new("Gun part")
     if not material.node_tree:
@@ -422,8 +504,8 @@ def build(make):
     nodes.links.new(picture.outputs["Color"], shader.inputs["Base Color"])
     shader.inputs["Roughness"].default_value = 0.87  # as the guns
     shader.inputs["Metallic"].default_value = 0.0
-    thing = make().object(make.__name__, material)
-    path = os.path.join(GAME, "assets/models/gun-parts", make.__name__ + ".glb")
+    thing = make().object(name, material)
+    path = os.path.join(GAME, "assets/models/gun-parts", name + ".glb")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", export_yup=True, export_apply=True, export_animations=False)
     points = [v.co for v in thing.data.vertices]
@@ -431,7 +513,7 @@ def build(make):
     hi = [max(p[i] for p in points) for i in range(3)]
     thing.data.calc_loop_triangles()
     size = (hi[0] - lo[0], hi[2] - lo[2], hi[1] - lo[1])
-    print("PART %-26s %5d triangles  %.3f x %.3f x %.3f m (width, height, length)  front z %.3f, back z %.3f, y %.3f to %.3f" % (make.__name__, len(thing.data.loop_triangles), *size, -hi[1], -lo[1], lo[2], hi[2]))
+    print("PART %-26s %5d triangles  %.3f x %.3f x %.3f m (width, height, length)  front z %.3f, back z %.3f, y %.3f to %.3f" % (name, len(thing.data.loop_triangles), *size, -hi[1], -lo[1], lo[2], hi[2]))
 
 
 def on_gun(gun, pieces, fitted, apart, picture, view, middle=None):
@@ -539,8 +621,8 @@ if __name__ == "__main__":
     parser.add_argument("--pictures")
     parser.add_argument("--only", help="part of an id")
     options = parser.parse_args()
-    for make in PARTS:
-        if not options.only or options.only in make.__name__:
-            build(make)
+    for name, make in PARTS.items():
+        if not options.only or options.only in name:
+            build(name, make)
     if options.pictures:
         pictures(options.pictures)

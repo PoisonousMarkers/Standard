@@ -104,7 +104,7 @@ TEST_CASE("kill times: every way to fit the guns") {
         CHECK(builds[0].numbers.weapon == t.weapons[static_cast<size_t>(g)]);
         all += builds.size();
     }
-    CHECK(all == 63);
+    CHECK(all == 10 * 5 * 7 + 7 * 5 * 7 + 7 * 5);
 }
 
 TEST_CASE("kill times: which gun is plainly better") {

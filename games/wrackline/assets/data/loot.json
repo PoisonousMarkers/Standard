@@ -11,6 +11,7 @@
     "Fewest Cases": 3,
     "Most Cases": 5,
     "Mod In A Case": 0.33,
+    "Mod Tiers": [50, 30, 14, 6],    // shares of tier 1 to 4 among those; PLACEHOLDERS, like all below
     // PLACEHOLDERS
     "Weight Is A Limit": true,       // the pack takes nothing past 45 kg. false: it does, and you can only walk
     "Case Keeps Progress": false,    // letting go starts the 3 seconds over

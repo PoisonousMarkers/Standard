@@ -154,10 +154,16 @@ GunMod readMod(const Json& j, size_t index, const GunModCatalog& c) {
     m.id = words(need(j, where, "id"), where + " \"id\"");
     where = "mod " + inQuotes(m.id);
     if (c.find(m.id)) throw Mistake(where + " is there twice");
-    onlyKeys(j, where, {"id", "gun", "slot", "name", "gain", "cost", "muzzle", "eye", "changes"});
+    onlyKeys(j, where, {"id", "gun", "slot", "name", "tier", "family", "gain", "cost", "muzzle", "eye", "changes"});
     m.name = words(need(j, where, "name"), where + " \"name\"");
     m.gain = words(need(j, where, "gain"), where + " \"gain\"");
-    m.cost = words(need(j, where, "cost"), where + " \"cost\"");
+    const float tier = number(need(j, where, "tier"), where + " \"tier\"");
+    m.tier = static_cast<int>(tier);
+    if (static_cast<float>(m.tier) != tier || m.tier < 1 || m.tier > kSpecialTier) throw Mistake(where + " \"tier\" is 1, 2, 3 or 4");
+    m.family = m.tier == kSpecialTier ? m.id : words(need(j, where, "family"), where + " \"family\"");
+    if (m.tier == kSpecialTier && j.contains("family")) throw Mistake(where + " is tier 4, the only one of its kind, so it has no \"family\"");
+    if (m.tier == 1 && j.contains("cost")) throw Mistake(where + " is tier 1, which has no \"cost\"");
+    if (m.tier > 1) m.cost = words(need(j, where, "cost"), where + " \"cost\"");
     m.gun = gunNamed(words(need(j, where, "gun"), where + " \"gun\""), where);
     m.slot = slotNamed(words(need(j, where, "slot"), where + " \"slot\""), where);
     if (!c.has(m.gun, m.slot)) throw Mistake(where + " is a " + slotName(m.slot) + ", but the " + weaponName(m.gun) + " has no slot for one");
@@ -208,6 +214,12 @@ GunModCatalog readCatalog(const Json& j) {
     }
     const Json& mods = list(need(j, file, "mods"), "\"mods\"");
     for (size_t i = 0; i < mods.size(); ++i) c.mods.push_back(readMod(mods[i], i, c));
+    for (const GunMod& a : c.mods)
+        for (const GunMod& b : c.mods) {
+            if (&a >= &b || a.family != b.family) continue;
+            if (a.gun != b.gun || a.slot != b.slot) throw Mistake("mods " + inQuotes(a.id) + " and " + inQuotes(b.id) + " are one family, so they go in the same place");
+            if (a.tier == b.tier) throw Mistake("mods " + inQuotes(a.id) + " and " + inQuotes(b.id) + " are the same tier of one family");
+        }
     // Two that can be on the gun together must not both `set` a number: there would be no telling which wins.
     for (const GunMod& a : c.mods)
         for (const GunMod& b : c.mods) {

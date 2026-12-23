@@ -7,6 +7,8 @@
 
 namespace wl {
 
+inline constexpr int kSpecialTier = 4;
+
 enum class GunSlot { Barrel, Magazine, Sight, Stock, Count };
 inline constexpr size_t kSlotCount = static_cast<size_t>(GunSlot::Count);
 const char* slotName(GunSlot s); // "barrel", as in the file
@@ -30,10 +32,14 @@ struct GunMod {
     std::string id, name;
     int gun = kHalyard;
     GunSlot slot = GunSlot::Barrel;
+    int tier = 2;            // 1 to 3 of the same part, or kSpecialTier: the only one of its kind
+    std::string family;      // the same for all tiers of one part
     std::vector<Change> changes;
     float muzzle = 0.0f;     // barrels: metres the muzzle moves ahead
     std::optional<vec3> eye; // sights: where the player looks through, in the gun's space (GunLine: grip at 0, barrel along -Z)
-    std::string gain, cost;  // what it is good and bad for, in a few words
+    std::string gain, cost;  // what it is good and bad for, in a few words; tier 1 has no cost
+
+    std::string title() const { return tier < kSpecialTier ? name + " " + std::to_string(tier) : name; } // "Long barrel 2"
 };
 
 struct GunModCatalog {

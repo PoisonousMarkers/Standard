@@ -115,7 +115,23 @@ void Loot::fill(Case& c, const LootSite& site, Dice dice) const {
         const ItemDef& d = *pool[static_cast<size_t>(dice.between(0, static_cast<int>(pool.size()) - 1))];
         c.holds.add(m_data, d.id, dice.between(d.foundMin, d.foundMax));
     };
-    if (dice.share() < r.modChance) put(ItemKind::Mod);
+    if (dice.share() < r.modChance) {
+        // First the tier, then any part of it.
+        std::array<std::vector<const ItemDef*>, 4> tiers;
+        for (const ItemDef& d : m_data.items)
+            if (d.inCases && d.kind == ItemKind::Mod) tiers[static_cast<size_t>(d.tier - 1)].push_back(&d);
+        float all = 0.0f;
+        for (size_t i = 0; i < tiers.size(); ++i) all += tiers[i].empty() ? 0.0f : r.modTiers[i];
+        float at = dice.share() * all;
+        const std::vector<const ItemDef*>* pool = nullptr;
+        for (size_t i = 0; i < tiers.size(); ++i) {
+            if (tiers[i].empty() || r.modTiers[i] <= 0.0f) continue;
+            pool = &tiers[i]; // the last one too, should the shares not quite add up
+            if (at < r.modTiers[i]) break;
+            at -= r.modTiers[i];
+        }
+        if (pool) c.holds.add(m_data, (*pool)[static_cast<size_t>(dice.between(0, static_cast<int>(pool->size()) - 1))]->id, 1);
+    }
     float all = 0.0f;
     for (const auto& [kind, share] : site.kinds) all += share;
     if (all <= 0.0f) return;

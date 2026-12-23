@@ -839,9 +839,23 @@ TEST_CASE("home screen: building") {
     b.key(SDL_SCANCODE_RETURN);
     b.key(SDL_SCANCODE_RETURN);
     CHECK(b.changed == 1);
-    b.focus(b.rowOf(0, "Long barrel, Halyard"));
-    CHECK(b.column(b.ui().focused(), 1) == "Needs level 3 and a drawing");
+    // A gun part is one line, whatever its tier.
+    CHECK(b.rowOf(0, "Long barrel 2, Halyard") == nullptr);
+    b.focus(b.rowOf(0, "Long barrel 1, Halyard"));
+    CHECK(b.column(b.ui().focused(), 1) == "Not enough yet");
+    b.ui().find("home_tier_2")->click();
+    b.frame();
+    CHECK(b.rowOf(0, "Long barrel 1, Halyard") == nullptr);
+    CHECK(b.column(b.rowOf(0, "Long barrel 2, Halyard"), 1) == "Needs level 2 and a drawing");
+    b.ui().find("home_tier_3")->click();
+    b.frame();
+    CHECK(b.column(b.rowOf(0, "Long barrel 3, Halyard"), 1) == "Needs level 3 and a drawing");
     CHECK(b.reads("Needs a Weapon drawing to learn it from\nNeeds Gun bench level 3"));
+    b.focus(b.rowOf(0, "Muffled barrel 1, Halyard"));
+    b.focus(b.rowOf(0, "Long barrel 3, Halyard")); // it stays as you left it
+    b.focus(b.rowOf(0, "Heavy rounds, Halyard"));
+    CHECK_FALSE(b.ui().find("home_tier_1")->parent()->visible());
+    CHECK(b.reads("Needs a Beam emitter to learn it from"));
 }
 
 TEST_CASE("home screen: a full storage refuses what was built") {

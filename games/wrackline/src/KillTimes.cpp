@@ -117,7 +117,7 @@ KillTime aimedKill(const Tuning& t, int gun, const GunNumbers& n, const KillTarg
 
 std::string GunBuild::name() const {
     std::string out;
-    for (const GunMod* m : mods) out += (out.empty() ? "" : " + ") + m->name;
+    for (const GunMod* m : mods) out += (out.empty() ? "" : " + ") + m->title();
     return out.empty() ? "Standard" : out;
 }
 

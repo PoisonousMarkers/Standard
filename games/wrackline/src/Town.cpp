@@ -313,7 +313,7 @@ float Town::number(const std::string& name, float otherwise) const {
 std::vector<const Recipe*> Town::teaches(const std::string& drawing) const {
     std::vector<const Recipe*> out;
     for (const Recipe& r : m_data.recipes)
-        if (!drawing.empty() && r.drawing == drawing && !knows(r)) out.push_back(&r);
+        if (!drawing.empty() && r.drawing == drawing && r.with.empty() && !knows(r)) out.push_back(&r);
     return out;
 }
 

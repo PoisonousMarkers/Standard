@@ -194,7 +194,10 @@ TEST_CASE("town files: a drawing always has something to teach, and names what i
     const TownFiles f = shippedTown();
     for (const Recipe& r : f.data.recipes) {
         INFO(r.id);
-        if (!r.drawing.empty()) CHECK(f.items.find(r.drawing)->kind == ItemKind::Plan);
+        if (!r.drawing.empty() && f.items.find(r.drawing)->kind != ItemKind::Plan) { // then it is what one kind of machine leaves
+            CHECK(std::count_if(f.items.machines.begin(), f.items.machines.end(), [&](const auto& m) { return std::any_of(m.second.begin(), m.second.end(), [&](const Salvage& s) { return s.item == r.drawing; }); }) == 1);
+            CHECK_FALSE(f.items.find(r.drawing)->inCases);
+        }
         CHECK(std::none_of(r.cost.begin(), r.cost.end(), [&](const Amount& a) { return a.item == r.makes.item; }));
     }
 }
@@ -738,6 +741,24 @@ TEST_CASE("drawings: you choose, it is used up, and stays learned") {
     CHECK(h.town.knows(*h.data.recipe("radio")));
 }
 
+TEST_CASE("drawings: one drawing teaches a gun part, and its third tier with it") {
+    Place h(shippedTown(), 40);
+    const Recipe &two = *h.data.recipe("halyard_barrel_long"), &three = *h.data.recipe("halyard_barrel_long_3"), &one = *h.data.recipe("halyard_barrel_long_1");
+    CHECK(h.town.knows(one));
+    CHECK_FALSE(h.town.knows(two));
+    CHECK_FALSE(h.town.knows(three));
+    CHECK((one.level == 1 && two.level == 2 && three.level == 3));
+    CHECK(three.drawing == "weapon_drawing");
+    for (const Recipe* r : h.town.teaches("weapon_drawing")) CHECK(r->with.empty()); // never a drawing for the third alone
+    h.give({{"weapon_drawing", 1}});
+    REQUIRE(h.town.study("weapon_drawing", "halyard_barrel_long") == &two);
+    CHECK(h.town.knows(two));
+    CHECK(h.town.knows(three));
+    CHECK_FALSE(h.town.knows(*h.data.recipe("halyard_barrel_muffled_3")));
+    // The specials come from what only the Gantry leaves.
+    CHECK(h.town.teaches("beam_emitter").size() == 3);
+}
+
 TEST_CASE("drawings: by chance, each one once, until nothing is left") {
     std::set<std::string> first;
     for (u64 seed = 1; seed <= 20; ++seed) {
@@ -950,7 +971,7 @@ void play(Place& h, u64 seed, int steps, const std::function<void()>& between = 
 
 TEST_CASE("saving: comes back exactly, through text") {
     Place h(shippedTown(), 120, ~u64{0} - 5); // a seed that needs all its bits
-    play(h, 3, 2000);
+    play(h, 3, 3000);
     h.town.raidOver();
     const Json saved = h.town.save();
     CHECK(h.town.raids() > 100);
