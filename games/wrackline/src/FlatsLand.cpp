@@ -287,7 +287,8 @@ void FlatsLand::build(World& world, const Art& art) const {
             l.name = name;
             l.albedo = "textures/env/" + std::string(name) + "_t.png"; // alpha: height
             l.normal = "textures/env/" + std::string(name) + "_tn.png"; // alpha: roughness
-            l.tiling = 8.0f;
+            l.tiling = 6.0f;
+            l.normalStrength = 1.4f;
             l.roughness = 1.0f;
             l.heightBlend = 0.8f; // water stands between the ripples where a pool begins
             return l;

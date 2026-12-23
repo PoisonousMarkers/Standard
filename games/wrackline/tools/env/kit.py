@@ -252,22 +252,25 @@ class Mesh:
 
     # --- Small things ---
     def weed(s, a, b, out, base=0.0, high=.45, density=3.0, near=True):
-        """Blades along the foot of something from a to b (x, z), leaning toward `out` (x, z)."""
-        a, b, out = np.asarray(a, float), np.asarray(b, float), unit((*out, 0))[:2]; L = np.linalg.norm(b - a); n = int(L * density)
+        """Tufts of narrow wet strands along the foot of something from a to b (x, z), fallen over toward `out` (x, z)."""
+        a, b, out = np.asarray(a, float), np.asarray(b, float), unit((*out, 0))[:2]; L = np.linalg.norm(b - a); n = int(L * density * .32 + s.rng.uniform(0, 1))
         if n < 1: return
         pos, nrm, uv, idx = [], [], [], []
         t = unit((*(b - a), 0))[:2]
         for i in range(n):
-            f = (i + s.rng.uniform(0, 1)) / n; h = high * s.rng.uniform(.35, 1.0); w = s.rng.uniform(.10, .24); lean = s.rng.uniform(.25, .7) * h
-            p = a + (b - a) * f + out * s.rng.uniform(-.02, .05); tw = unit((*(t + out * s.rng.uniform(-.5, .5)), 0))[:2] * w / 2
-            q = p + out * lean * .35 + t * s.rng.uniform(-.1, .1) * h; r = p + out * lean + t * s.rng.uniform(-.25, .25) * h
-            N = unit((out[0], .55, out[1])); u = s.rng.uniform(0, 1); o = len(pos)
-            pos += [(p[0] - tw[0], base - .02, p[1] - tw[1]), (p[0] + tw[0], base - .02, p[1] + tw[1]), (q[0] + tw[0] * .8, base + h * .6, q[1] + tw[1] * .8), (q[0] - tw[0] * .8, base + h * .6, q[1] - tw[1] * .8), (r[0], base + h, r[1])]
-            nrm += [N] * 5; uv += [(u, 0), (u + w, 0), (u + w, h * .6), (u, h * .6), (u + w / 2, h)]
-            for tri in ((0, 1, 2), (0, 2, 3), (3, 2, 4)):
-                e = np.cross(np.subtract(pos[o + tri[1]], pos[o + tri[0]]), np.subtract(pos[o + tri[2]], pos[o + tri[0]]))
-                idx += [o + k for k in (tri if e @ N > 0 else tri[::-1])]
-        s.raw(pos, nrm, uv, idx, "weed", near)
+            f = (i + s.rng.uniform(.1, .9)) / n; root = a + (b - a) * f; size = high * s.rng.uniform(.45, 1.0)
+            for k in range(s.rng.integers(3, 7)):
+                l = size * s.rng.uniform(.55, 1.1); w = s.rng.uniform(.016, .036); side = s.rng.normal(0, .55)
+                way = unit((*(out + t * side), 0))[:2]; across = np.array([-way[1], way[0]]) * w / 2; up = l * s.rng.uniform(.12, .42)
+                p = root + t * s.rng.normal(0, .05) + out * s.rng.uniform(-.02, .02); q = p + way * l * .38 + t * s.rng.normal(0, .03); r = p + way * l * .85 + t * s.rng.normal(0, .10) * l
+                foot = s.rng.uniform(0, .45) * size; u = s.rng.uniform(0, 1); o = len(pos)
+                pos += [(p[0] - across[0], base + foot, p[1] - across[1]), (p[0] + across[0], base + foot, p[1] + across[1]), (q[0] + across[0], base + max(up, foot * .8), q[1] + across[1]),
+                        (q[0] - across[0], base + max(up, foot * .8) - .004, q[1] - across[1]), (r[0], base + .008, r[1])]
+                nrm += [unit((out[0], .7, out[1]))] * 2 + [unit((way[0] * .4, 1, way[1] * .4))] * 3; uv += [(u, 0), (u + w, 0), (u + w, l * .5), (u, l * .5), (u + w / 2, l)]
+                for tri in ((0, 1, 2), (0, 2, 3), (3, 2, 4)):
+                    e = np.cross(np.subtract(pos[o + tri[1]], pos[o + tri[0]]), np.subtract(pos[o + tri[2]], pos[o + tri[0]]))
+                    idx += [o + j for j in (tri if e @ (out[0], 1.0, out[1]) > 0 else tri[::-1])]
+        if pos: s.raw(pos, nrm, uv, idx, "weed", near)
 
     def heap(s, x, z, rx, rz, h, y=0.0, mat="silt", yaw=0.0, sides=16, rings=4, near=False):
         """A low drift with an uneven edge. Its rim lies a little under the ground."""
@@ -276,9 +279,9 @@ class Mesh:
         for i in range(rings + 1):
             f = i / rings
             for j in range(sides):
-                a = j * math.tau / sides; e = 1 + .16 * math.sin(2 * a + ph[0]) + .10 * math.sin(3 * a + ph[1]) + .06 * math.sin(5 * a + ph[2])
+                a = j * math.tau / sides; e = 1 + .16 * math.sin(2 * a + ph[0]) + .11 * math.sin(3 * a + ph[1]) + .09 * f * math.sin(5 * a + ph[2])
                 px, pz = rx * f * e * math.cos(a), rz * f * e * math.sin(a); X, Z = x + px * ca - pz * sa, z + px * sa + pz * ca
-                pos.append((X, y + h * (1 - f * f) ** 1.4 * (1 + .12 * math.sin(3 * a + ph[1])) - .015 * (i == rings), Z)); uv.append((X / w, -Z / k))
+                pos.append((X, y + h * (1 - f * f) ** 1.7 * (1 + .30 * f * math.sin(3 * a + ph[1]) + .22 * f * math.sin(7 * f + 2 * a + ph[2])) - .015 * (i == rings), Z)); uv.append((X / w, -Z / k))
         P = np.array(pos); N = np.zeros_like(P)
         for i in range(rings):
             for j in range(sides):

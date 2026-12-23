@@ -143,7 +143,7 @@ def save_layer(name, c, rgb, h, rough):
 rgbf = lambda *a: np.array(a, "f4")
 CONCRETE = rgbf(.385, .374, .345)
 STONE = rgbf(.33, .325, .31)
-SILT = rgbf(.265, .240, .205)
+SILT = rgbf(.240, .227, .206)
 WRACK_DARK, WRACK = rgbf(.054, .050, .032), rgbf(.188, .170, .084)       # bladderwrack, from the shade to the tips
 SLIME = rgbf(.150, .158, .082)
 SHELL = rgbf(.415, .395, .355)
@@ -204,11 +204,11 @@ def concrete(c, boards=True, starts=(1, 3, 5, 7), damp=0.0, spalls=1.75):
     h = h - spall * .014 + spall * smooth(stones, 0, .6) * .008
     # damp: large soft areas, and what ran down
     low = c.noise(4.2, .75, 2.0) * .8 + c.noise(1.0, .6) * .22 + damp
-    wet = smooth(low, .0, 1.3)
+    wet = smooth(low, -.3, 1.0)
     run = c.runs(starts, 1.0, .09, .55)
     dirt = c.runs(starts, 1.7, .30, .75)
-    dark = sat(wet * .75 + run * .8 + dirt * .35)
-    rgb = rgb * (1 - dark[..., None] * rgbf(.40, .385, .36))
+    dark = sat(wet * .72 + run * .95 + dirt * .5)
+    rgb = rgb * (1 - dark[..., None] * rgbf(.47, .455, .43))
     lime = c.runs(starts, .7, .06, .02) * .5
     rgb = mix(rgb, rgbf(.47, .465, .435), lime)
     rust = c.runs(starts, .8, .07, -.25)
@@ -263,8 +263,8 @@ def drowned(c, rgb, h, r, top, full):
     body = mix(np.broadcast_to(WRACK_DARK, rgb.shape), WRACK * (.65 + .7 * who)[..., None], sat(.10 + .62 * far ** 1.4 + .25 * (lie - .6)) * (.45 + .55 * who))
     body = body * (.72 + .34 * lie + .10 * c.noise(.7))[..., None] * (.62 + .38 * smooth(c.z, .0, 1.2))[..., None]
     rgb = mix(rgb, body, there * sat(.80 + .3 * grow))
-    h = h + there * (.006 + lie * .0045 + who * .005)
-    r = np.where(there, .46 - lie * .12 + who * .06, r)
+    h = h + there * (.003 + lie * .0024 + who * .0022)
+    r = np.where(there, .54 - lie * .10 + who * .08, r)
     # barnacles: dull crusts, thick at the foot and thinner upward
     where = sat(c.noise(.8) * .55 + .35) * smooth(c.z, .02, .25) * sat((top * .92 - c.z) / (top * .92)) ** 1.6
     d, own = barnacles(c, np.broadcast_to(where, h.shape), 16, 50)
@@ -274,7 +274,7 @@ def drowned(c, rgb, h, r, top, full):
     # silt at the foot, thrown up and left in the folds
     ragged = c.noise(1.6) * .05 + c.noise(.3) * .035
     silt = smooth(.17 + ragged - c.z, -.03, .13)
-    dust = sat(smooth(.9 - c.z + ragged * 4, 0, .9) * .30 * (1 - lie * .5))
+    dust = sat(smooth(.7 - c.z + ragged * 4, 0, .7) * .22 * (1 - lie * .5))
     rgb = mix(rgb, SILT * (.86 + .09 * c.noise(.4) + .05 * c.noise(.04, slope=.7))[..., None], sat(silt * .94 + dust))
     return rgb, h * (1 - silt * .8), r + (.45 - r) * silt
 
@@ -296,12 +296,12 @@ def floor():
     c = Canvas(31, 2048, 2048, 8, 8)
     rgb, h, r = concrete(c, boards=False, starts=(), spalls=2.0)
     slab = c.rng.standard_normal((2, 2)).astype("f4")[(c.z // 4).astype(int) % 2, (c.x // 4).astype(int) % 2]
-    rgb = rgb * (.90 + slab * .045)[..., None]
+    rgb = rgb * (.80 + slab * .05)[..., None]
     near = np.minimum(np.abs((c.x + 2) % 4 - 2), np.abs((c.z + 2) % 4 - 2))
     joint = np.exp(-(near / .013) ** 2)
     low = c.noise(3.4, slope=2.3) * .70 + c.noise(1.1, slope=2) * .20 + c.noise(.12) * .05 - sat(1 - near / .5) * -.25
     film = smooth(low, -.35, 1.45)                                     # silt, thin at its edge
-    water = smooth(low + c.noise(.35) * .06, .55, .85)                # and still wet in the middle
+    water = smooth(low + c.noise(.35) * .06, .30, .62)                # and still wet in the middle
     wear = c.noise(.5, slope=1.2)
     h = h - joint * .007
     rgb = rgb - (joint * .15 * (1 - film * .5))[..., None]
@@ -432,17 +432,17 @@ def worm_casts(c, per_m2, r0=.010, r1=.024):
 
 
 def sand():
-    """Ripples left by the ebb, 0.17 m apart, with water in the hollows."""
+    """Ripples left by the ebb, 0.15 to 0.2 m apart, with water in the hollows."""
     c = Canvas(71, 2048, 2048, 8, 8)
-    phase = c.z * 6 + c.noise(2.6, slope=2.3) * .62 + c.noise(.7, slope=2) * .07       # crests join and part
+    phase = c.z * 5 + c.noise(2.6, slope=2.3) * .62 + c.noise(.7, slope=2) * .07       # crests join and part
     p = (phase % 1)
     w = np.where(p < .66, smooth(p, 0, .66), 1 - smooth(p, .66, 1))                    # a long back and a steep front
     strong = .30 + .70 * smooth(c.noise(2.4), -1.1, .4)
-    h = w * .021 * strong + c.noise(1.8, slope=2) * .0045 + c.noise(.045) * .0007
+    h = w * .026 * strong + c.noise(1.8, slope=2) * .0045 + c.noise(.045) * .0007
     casts, _ = worm_casts(c, 5)
-    rgb = rgbf(.365, .330, .284) * (tones(c) * (.80 + .27 * w * strong + .10 * casts))[..., None]
+    rgb = rgbf(.296, .278, .254) * (tones(c) * (.80 + .27 * w * strong + .10 * casts))[..., None]
     h = h + casts * .008
-    level = .0042 + c.noise(2.8, slope=2) * .0050
+    level = .0055 + c.noise(2.8, slope=2) * .0050
     seabed("sand", c, rgb, h, .80 - .10 * (1 - w) + .03 * c.noise(.3), level, 7, 2, .10)
 
 
@@ -454,7 +454,7 @@ def silt():
     casts, _ = worm_casts(c, 16)
     faint = np.sin((c.z * 7 + c.noise(2.2, slope=2.2) * .7) * 2 * np.pi) * smooth(c.noise(1.7), .1, 1.2)
     h = c.noise(1.5, slope=2) * .0060 + c.noise(.22, slope=1.6) * .0011 - rill * .010 + casts * .010 + faint * .0032 + c.noise(.04) * .0004
-    rgb = rgbf(.300, .280, .246) * (tones(c, .06, .045) * (1 - .10 * rill + .16 * casts + .05 * faint))[..., None]
+    rgb = rgbf(.256, .246, .228) * (tones(c, .06, .045) * (1 - .10 * rill + .16 * casts + .05 * faint))[..., None]
     seabed("silt", c, rgb, h, .46 + .05 * c.noise(.6) + casts * .2, -.0050 + c.noise(2.6, slope=2) * .0025, 5, 3, .13)
 
 
@@ -479,7 +479,7 @@ def road():
         band = smooth(c.noise(2.4), .4, 1.1)
         prints = np.maximum(prints, band * (np.sin((c.x * k[0] + c.z * k[1]) * 2 * np.pi) > 0))
     pack = c.noise(1.3, slope=1.8)
-    rgb = rgbf(.310, .292, .260) * (tones(c, .05, .06) * (1 + .02 * prints))[..., None]
+    rgb = rgbf(.272, .262, .243) * (tones(c, .05, .06) * (1 + .02 * prints))[..., None]
     rgb = mix(rgb, STONE * (.45 + .60 * own)[..., None], smooth(gravel, .06, .25) * .92)
     h = pack * .0065 + smooth(gravel, 0, .7) * .009 + prints * .0016 + c.noise(.05) * .0008
 
