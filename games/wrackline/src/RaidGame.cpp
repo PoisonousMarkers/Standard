@@ -228,8 +228,7 @@ void RaidGame::undo(RaidProfile& p) {
 // --- What goes from one to the other ----------------------------------------------------------
 
 Stack* RaidGame::gunInKit(int gun) {
-    for (int i = Pack::kGuns; i < Pack::kTool; ++i)
-        if (Stack& s = m_loot.pack.kit.slots[static_cast<size_t>(i)]; !s.empty() && weaponOf(s.item) == gun) return &s;
+    if (const int place = m_sim.guns().keyOf(gun); place >= 0) return &m_loot.pack.kit.slots[static_cast<size_t>(Pack::kGuns + place)];
     return nullptr;
 }
 
@@ -249,26 +248,34 @@ void RaidGame::hurt(float damage, const vec3& from) {
 void RaidGame::supply() {
     const Pack& pack = m_loot.pack;
     Sim::Supplies s;
+    // Key 1 is the first place, key 2 the second. A gun in the bag has to be put in your hands first.
+    std::array<Stack, 2> places;
+    for (size_t i = 0; i < places.size(); ++i) {
+        places[i] = pack.kit.slots[Pack::kGuns + i];
+        const int g = places[i].empty() ? -1 : weaponOf(places[i].item);
+        s.guns.keys[i] = g;
+        if (g >= 0) s.guns.guns[static_cast<size_t>(g)] = true;
+    }
+    if (s.guns.twin() >= 0 && m_sim.guns().twin() == s.guns.twin() && places[0] != places[1] && places[0] == m_places[1] && places[1] == m_places[0]) m_sim.tradePlaces();
+    m_places = places;
     for (int g = 0; g < kWeaponCount; ++g) {
-        const Stack* gun = gunInKit(g);
-        s.guns.guns[static_cast<size_t>(g)] = gun != nullptr; // one in the bag has to be put in your hands first
-        m_sim.setMods(g, gun ? gun->mods : std::vector<std::string>{});
-        m_sim.setLevel(g, gun ? gun->level : 1);
         // Guns that fire the same rounds have one supply, at the number of the first of them.
         const ItemDef* rounds = m_data.ammoFor(weaponItem(g));
         const int first = rounds ? std::max(weaponOf(rounds->gun), 0) : g;
         s.guns.shares[static_cast<size_t>(g)] = first;
         s.guns.rounds[static_cast<size_t>(first)] = rounds ? pack.count(rounds->id) : 0;
     }
-    for (int i = 0; i < 2; ++i) // key 1 is the first place, key 2 the second. Two guns of a kind: the first one's
-        if (const Stack& at = pack.kit.slots[static_cast<size_t>(Pack::kGuns + i)]; !at.empty())
-            if (const int g = weaponOf(at.item); g >= 0 && s.guns.keys[0] != g) s.guns.keys[static_cast<size_t>(i)] = g;
     s.bandages = pack.count(kBandage);
     s.stims = pack.count(kStim);
     if (const Stack* vest = vestOn(&s.vestMost)) s.vest = std::max(s.vestMost - vest->worn, 0.0f);
     for (int g = 0; g < kGadgetCount; ++g) s.gadgets[static_cast<size_t>(g)] = pack.count(kGadgetItems[g]);
     m_sim.supply(s);
     m_given = s;
+    for (int g = 0; g <= kOtherGun; ++g) { // now that it is known which of two is which
+        const Stack* gun = gunInKit(g);
+        m_sim.setMods(g, gun ? gun->mods : std::vector<std::string>{});
+        m_sim.setLevel(g, gun ? gun->level : 1);
+    }
 }
 
 void RaidGame::useUp() {

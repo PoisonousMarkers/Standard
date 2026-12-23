@@ -86,7 +86,7 @@ private:
     void supply();                  // pack to simulation
     void useUp();                   // and what was used, out of the pack
     bool takePart(int gun, GunSlot slot, const std::string& id, std::string* why);
-    Stack* gunInKit(int gun);
+    Stack* gunInKit(int gun); // kOtherGun: the second of two of a kind
     Stack* vestOn(float* points = nullptr); // null: you wear none
     void takeEvents();
     std::vector<RaidPart> parts() const;
@@ -103,6 +103,7 @@ private:
     std::unique_ptr<RealTide> m_tide;
     std::unique_ptr<Raid> m_raid;
     Sim::Supplies m_given;
+    std::array<Stack, 2> m_places; // the guns as they were at the last look, to see two of a kind change places
 };
 
 } // namespace wl

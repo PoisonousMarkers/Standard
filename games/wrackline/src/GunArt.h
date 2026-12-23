@@ -66,7 +66,7 @@ public:
     void build(Renderer& r, std::shared_ptr<const GunArt> art) { m_r = &r, m_art = std::move(art); }
     bool ready() const { return m_r && m_art; }
     // The whole gun; `without` leaves a slot empty. All pictures of one gun lie on top of each other.
-    TextureRef gun(const GunLoadout& loadout, int gun, std::optional<GunSlot> without = {});
+    TextureRef gun(const GunLoadout& loadout, int which, std::optional<GunSlot> without = {});
     TextureRef onGun(int gun, GunSlot slot, const GunMod* mod); // that part alone, where it sits in gun()
     vec2 moved(int gun, GunSlot slot, float out) const;         // what `out` of PartSwap is in gun(), in shares of the picture
     TextureRef part(int gun, GunSlot slot, const GunMod* mod);  // filling the picture; kept

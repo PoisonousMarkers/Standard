@@ -77,7 +77,8 @@ struct GunBench::Impl {
     GunBenchActions actions;
     GunPictures pictures;
     const GunLoadout* loadout = nullptr;
-    int gun = kHalyard;
+    int gun = kHalyard; // or kOtherGun, the one on your back of two of a kind
+    int turned = 0;     // GunLoadout::turned(), when the page was made
     GunSlot slot = GunSlot::Barrel; // the one looked at
     bool atBench = false, open = false;
     std::string message;
@@ -106,8 +107,15 @@ struct GunBench::Impl {
         });
     }
 
+    int kind() const { return std::max(loadout->kind(gun), 0); }
+    // Of two of a kind, which one: they have the same name.
+    std::string nameOf(int g) const {
+        const int k = loadout->kind(g);
+        const bool two = actions.has && loadout->kind(kOtherGun) == k;
+        return std::string(weaponName(k)) + (!two ? "" : g == kOtherGun ? ", ON YOUR BACK" : ", IN HAND");
+    }
     bool has(const std::string& part) const { return !actions.has || actions.has(gun, part); }
-    const std::vector<GunSlot>& slots() const { return loadout->catalog().slots[static_cast<size_t>(gun)]; }
+    const std::vector<GunSlot>& slots() const { return loadout->catalog().slots[static_cast<size_t>(kind())]; }
     bool allowed(GunSlot s) const { return atBench || loadout->catalog().inTheField(s); }
 
     void close() {
@@ -124,7 +132,7 @@ struct GunBench::Impl {
 
     // `mod` is what goes on. At the bench it is on the gun already.
     void startSwap(const GunMod* was, const GunMod* mod) {
-        swap = {true, !atBench, gun, slot, mod ? mod->id : std::string(), 0.0f, pictures.gun(*loadout, gun, slot), pictures.onGun(gun, slot, was), pictures.onGun(gun, slot, mod)};
+        swap = {true, !atBench, gun, slot, mod ? mod->id : std::string(), 0.0f, pictures.gun(*loadout, gun, slot), pictures.onGun(kind(), slot, was), pictures.onGun(kind(), slot, mod)};
     }
 
     void choose(const GunMod* mod) {
@@ -137,7 +145,7 @@ struct GunBench::Impl {
         message = refused ? (was == mod ? std::string() : why) : answer == Sim::FitAnswer::Started ? "Stand still" : fittedName(slot, mod) + " fitted";
         if (!refused) startSwap(was, mod);
         if (refused && was != mod) uiCue("ui_deny");
-        if (!refused && answer != Sim::FitAnswer::Started) uiCue(fitSound(slot, gun));
+        if (!refused && answer != Sim::FitAnswer::Started) uiCue(fitSound(slot, kind()));
         rebuild();
     }
 
@@ -159,7 +167,7 @@ struct GunBench::Impl {
         UiNode& tray = b.add<UiNode>();
         wellLook(tray);
         tray.setWidth(percent(100)).setAlign(UiAlign::Center).setMargin(UiEdges(0.0f, 0.0f, 0.0f, 6.0f)).setBlocksInput(false);
-        UiImage& picture = tray.add<UiImage>(pictures.part(gun, slot, mod));
+        UiImage& picture = tray.add<UiImage>(pictures.part(kind(), slot, mod));
         picture.setWidth(px(200.0f)).setHeight(px(125.0f));
         picture.uv0 = {0.0f, 0.1875f};
         picture.uv1 = {1.0f, 0.8125f};
@@ -204,9 +212,10 @@ struct GunBench::Impl {
 
         UiNode& head = panel->add<UiNode>();
         head.row().setGap(12.0f).setAlign(UiAlign::Center);
-        for (int g = 0; g < kWeaponCount; ++g) {
+        turned = loadout->turned();
+        for (int g = 0; g <= kOtherGun; ++g) {
             if (actions.has ? !actions.has(g, "") : g >= kYardGuns) continue;
-            UiButton& tab = button(head, weaponName(g), 24.0f);
+            UiButton& tab = button(head, nameOf(g), 24.0f);
             tab.setPadding(UiEdges(26.0f, 10.0f));
             if (g == gun) ceramicLook(tab.style);
             clickable(tab, "gun/" + std::to_string(g), [this, g] {
@@ -250,7 +259,7 @@ struct GunBench::Impl {
         cards.row().setGap(12.0f).setJustify(UiJustify::Center);
         std::vector<std::vector<const GunMod*>> parts; // the tiers there are of each
         for (const GunMod& mod : c.mods) {
-            if (mod.gun != gun || mod.slot != slot || (loadout->fitted(gun, slot) != &mod && !has(mod.id))) continue;
+            if (mod.gun != kind() || mod.slot != slot || (loadout->fitted(gun, slot) != &mod && !has(mod.id))) continue;
             auto same = std::find_if(parts.begin(), parts.end(), [&](const auto& p) { return p.front()->family == mod.family; });
             if (same == parts.end()) same = parts.emplace(same);
             same->insert(std::upper_bound(same->begin(), same->end(), &mod, [](const GunMod* a, const GunMod* b) { return a->tier < b->tier; }), &mod);
@@ -281,12 +290,19 @@ struct GunBench::Impl {
         const PartSwap s = partSwap(swap.live ? swap.t : 0.10f + 0.80f * swap.t);
         view->gun = swap.body;
         view->part = s.fresh ? swap.after : swap.before;
-        view->over = swap.slot == GunSlot::Stock || swap.slot == GunSlot::Sight || (swap.slot == GunSlot::Magazine && gunLike(swap.gun) == kScupper);
-        view->moved = pictures.moved(swap.gun, swap.slot, s.out + 0.5f * s.away);
+        view->over = swap.slot == GunSlot::Stock || swap.slot == GunSlot::Sight || (swap.slot == GunSlot::Magazine && gunLike(kind()) == kScupper);
+        view->moved = pictures.moved(kind(), swap.slot, s.out + 0.5f * s.away);
         view->seen = 1.0f - s.away;
     }
 
     void update(const PartChange& change, float part, float dt) {
+        if (turned != loadout->turned()) { // the two of a kind changed numbers: go on looking at the same one
+            const auto follow = [&](int& g) { g = g == kOtherGun ? loadout->kind(g) : g == loadout->kind(kOtherGun) ? kOtherGun : g; };
+            follow(gun);
+            if (swap.on) follow(swap.gun);
+            if (gun < 0) gun = 0;
+            rebuild();
+        }
         if (!swap.on) return;
         if (swap.live) {
             const bool going = change.active() && change.gun() == swap.gun && change.slot() == swap.slot && change.id() == swap.to;
@@ -405,7 +421,7 @@ void GunBench::progress(const PartChange& change, const GunLoadout& loadout, flo
     if (change.active()) m->fitting = {change.gun(), change.slot(), change.id()};
     else if (const auto done = std::exchange(m->fitting, {}); done.gun >= 0) {
         const GunMod* on = loadout.fitted(done.gun, done.slot);
-        if ((on ? on->id : std::string()) == done.id && done.slot != GunSlot::Magazine) uiCue(fitSound(done.slot, done.gun)); // a magazine is heard going in already
+        if ((on ? on->id : std::string()) == done.id && done.slot != GunSlot::Magazine) uiCue(fitSound(done.slot, loadout.kind(done.gun))); // a magazine is heard going in already
     }
     const bool shown = change.active() && share < 1.0f && !m->open;
     m->bar->setVisible(shown);

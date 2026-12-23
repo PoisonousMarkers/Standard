@@ -18,11 +18,11 @@ bool Sim::atBench() const {
 }
 
 void Sim::setGunMods(GunModCatalog catalog) {
-    std::array<bool, kWeaponCount> had{};
-    for (int g = 0; g < kWeaponCount; ++g) had[static_cast<size_t>(g)] = m_loadout.fitted(g, GunSlot::Magazine) != nullptr;
+    std::array<bool, kGunNumbers> had{};
+    for (int g = 0; g <= kOtherGun; ++g) had[static_cast<size_t>(g)] = m_loadout.fitted(g, GunSlot::Magazine) != nullptr;
     m_loadout.setCatalog(std::move(catalog));
-    for (int g = 0; g < kWeaponCount; ++g)
-        if (had[static_cast<size_t>(g)] && !m_loadout.fitted(g, GunSlot::Magazine)) m_returned[static_cast<size_t>(g)] += m_guns->unload(g);
+    for (int g = 0; g <= kOtherGun; ++g)
+        if (had[static_cast<size_t>(g)] && !m_loadout.fitted(g, GunSlot::Magazine)) m_returned[static_cast<size_t>(m_loadout.kind(g))] += m_guns->unload(g);
     if (m_change.active() && !m_loadout.fits(m_change.gun(), m_change.slot(), m_change.id())) m_change.stop();
 }
 
@@ -45,10 +45,10 @@ void Sim::putOn(int gun, GunSlot slot, const std::string& id) {
 void Sim::setMods(int gun, const std::vector<std::string>& ids) {
     for (size_t i = 0; i < kSlotCount; ++i) {
         const auto slot = static_cast<GunSlot>(i);
-        if (!m_loadout.catalog().has(gun, slot)) continue;
+        if (!m_loadout.catalog().has(m_loadout.kind(gun), slot)) continue;
         std::string id;
         for (const std::string& m : ids)
-            if (const GunMod* mod = m_loadout.catalog().find(m); mod && mod->gun == gun && mod->slot == slot) id = m;
+            if (const GunMod* mod = m_loadout.catalog().find(m); mod && mod->gun == m_loadout.kind(gun) && mod->slot == slot) id = m;
         const GunMod* now = m_loadout.fitted(gun, slot);
         if ((now ? now->id : std::string()) != id) m_loadout.fit(gun, slot, id);
     }

@@ -1,5 +1,6 @@
 #include "Guns.h"
 #include <algorithm>
+#include <utility>
 
 namespace wl {
 
@@ -17,34 +18,78 @@ void GunRack::refill() {
     m_cooldown = 0;
 }
 
-void GunRack::carry(const Carried& c) {
+bool GunRack::carry(const Carried& c) {
+    const Carried before = m_carried.value_or(Carried{});
+    const int was = before.twin(), is = c.twin();
+    bool other = false;
+    if (is != was) {
+        // Which of the two you had already, or had and still have: that one goes on with its rounds.
+        if (was >= 0 && c.keys[static_cast<size_t>(m_front)] != was && c.keys[static_cast<size_t>(1 - m_front)] == was) {
+            other = m_current == was;
+            turn();
+        }
+        if (is >= 0) m_front = before.keys[1] == is ? 1 : 0;
+        if (is >= 0 && is != std::exchange(m_twins, is)) m_guns[static_cast<size_t>(kOtherGun)] = {};
+    }
     m_carried = c;
+    if (m_fitted) m_fitted->setTwin(is);
+    if (is < 0 && m_next == kOtherGun) m_next = m_current;
+    if (other) { // it comes up from the back, as in the second half of a change
+        m_next = m_current;
+        m_swap = 0.5f * std::max(weapon().swapTime, 0.01f);
+        m_aim = 0.0f;
+        m_burst = 0;
+    }
     for (int& n : m_carried->rounds) n = std::max(n, 0);
     // Rounds that are gone from the pack can't be in a gun either. The one in the hands keeps its own the longest.
     const auto fit = [&](int g) {
         if (Gun& gun = m_guns[static_cast<size_t>(g)]; has(g)) gun.ammo = std::min(gun.ammo, std::max(free(g), 0));
     };
-    for (int g = 0; g < kWeaponCount; ++g)
+    for (int g = 0; g < static_cast<int>(kGunNumbers); ++g)
         if (g != m_current) fit(g);
     fit(m_current);
+    return other;
+}
+
+void GunRack::turn() {
+    const int k = twin();
+    if (k < 0) return;
+    if (m_current == k) stopReload();
+    std::swap(m_guns[static_cast<size_t>(k)], m_guns[static_cast<size_t>(kOtherGun)]);
+    if (m_fitted) m_fitted->turn();
+    m_front = 1 - m_front;
+    if (m_next == kOtherGun) m_next = k;
+    if (m_current != k) return;
+    m_bloom = 0.0f;
+    m_cooldown = 0;
+}
+
+int GunRack::keyOf(int w) const {
+    if (!m_carried || !has(w)) return -1;
+    if (twin() >= 0 && kind(w) == twin()) return w == kOtherGun ? 1 - m_front : m_front;
+    for (int k = 0; k < 2; ++k)
+        if (m_carried->keys[static_cast<size_t>(k)] == w) return k;
+    return -1;
 }
 
 int GunRack::free(int w) const {
-    int n = m_carried->supply(w);
-    for (int g = 0; g < kWeaponCount; ++g)
-        if (g != w && has(g) && m_carried->shares[static_cast<size_t>(g)] == m_carried->shares[static_cast<size_t>(w)]) n -= ammo(g);
+    if (kind(w) < 0) return 0;
+    int n = m_carried->supply(kind(w));
+    for (int g = 0; g < static_cast<int>(kGunNumbers); ++g)
+        if (g != w && has(g) && share(g) == share(w)) n -= ammo(g);
     return std::max(n, 0);
 }
 
-std::array<int, kWeaponCount> GunRack::order() const {
-    std::array<int, kWeaponCount> out;
+std::array<int, kGunNumbers> GunRack::order() const {
+    std::array<int, kGunNumbers> out;
     out.fill(-1);
     size_t n = 0;
     const auto add = [&](int g) {
         if (has(g) && std::find(out.begin(), out.end(), g) == out.end()) out[n++] = g;
     };
     if (m_carried)
-        for (const int g : m_carried->keys) add(g);
+        for (const int key : {0, 1})
+            if (m_carried->keys[static_cast<size_t>(key)] >= 0) add(onKey(key));
     for (int g = 0; g < kWeaponCount; ++g) add(g);
     return out;
 }
@@ -53,13 +98,14 @@ int GunRack::onKey(int key) const {
     if (key < 0 || key >= kWeaponCount) return -1;
     if (m_carried && (m_carried->keys[0] >= 0 || m_carried->keys[1] >= 0)) {
         const int g = static_cast<size_t>(key) < m_carried->keys.size() ? m_carried->keys[static_cast<size_t>(key)] : -1;
-        return has(g) ? g : -1;
+        return !has(g) ? -1 : g == twin() && key != m_front ? kOtherGun : g;
     }
     return order()[static_cast<size_t>(key)];
 }
 
 void GunRack::take(int w) {
     m_reloading = false;
+    if (w == kOtherGun && twin() >= 0) m_current = twin(), turn(), w = m_current;
     m_current = m_next = w;
     m_swap = m_aim = m_bloom = 0.0f;
     m_cooldown = 0;
@@ -97,7 +143,7 @@ ReloadView GunRack::reloadView(float ahead) const {
     v.fresh = m_t->reload.fresh;
     for (size_t g = 0; g < m_guns.size(); ++g) {
         v.out[g] = m_guns[g].magazineOut;
-        v.open[g] = m_guns[g].dry && staysOpen(static_cast<int>(g));
+        v.open[g] = m_guns[g].dry && staysOpen(kind(static_cast<int>(g)));
     }
     v.active = m_reloading;
     if (!m_reloading) return v;
@@ -167,6 +213,7 @@ GunEvents GunRack::step(const PlayerInput& in, const Stance& stance, float dt) {
         m_swap -= dt;
         // The new gun is in the hands from halfway.
         if (m_current != m_next && m_swap <= 0.5f * weapon(m_next).swapTime) {
+            if (m_next == kOtherGun) m_current = twin(), turn();
             m_current = m_next;
             m_bloom = 0.0f;
             m_cooldown = 0;

@@ -249,6 +249,8 @@ PlayerPose playerPose(const Sim& sim, float alpha) {
     p.kick = guns.kick(alpha / 60.0f);
     p.weapon = guns.current();
     p.nextWeapon = guns.next();
+    p.twin = guns.twin();
+    p.toTwin = guns.toOther();
     for (int g = 0; g < kWeaponCount; ++g) p.has[static_cast<size_t>(g)] = guns.has(g);
     p.side = sim.cameraRig().side(alpha);
     p.slideDirection = motor.slideDirection();
@@ -1081,7 +1083,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
     const size_t hand0 = static_cast<size_t>(held);
     // The old one starts down at once, the new one up a little later, so the two overlap. Changing
     // your mind halfway turns them round where they are.
-    const bool hidden = p.gunLowered || !p.alive;
+    const bool hidden = p.gunLowered || !p.alive || p.toTwin;
     const float swapTime = std::max(p.swapTime, 0.05f);
     float othersOut = 1.0f;
     for (int g = 0; g < kWeaponCount; ++g)
@@ -1241,6 +1243,14 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         carried[i] = places[place];
         if (place >= 2 && p.has[i]) holsters[place - 2] = true, j[place == 2 ? kHolsterR : kHolsterL] = {places[place].point(b.models[i].origin), places[place].turn};
     }
+    // The other of two of a kind: beside the first one's place. Never in the hands, so it has no way of its own.
+    Frame twin;
+    float twinSide = 1.0f;
+    if (p.twin >= 0) {
+        const size_t place = static_cast<size_t>(gunLike(p.twin)) ^ 1u;
+        twin = places[place];
+        if (place >= 2) holsters[place - 2] = true, j[place == 2 ? kHolsterR : kHolsterL] = {places[place].point(b.models[static_cast<size_t>(p.twin)].origin), places[place].turn};
+    }
     std::array<float, kWeaponCount> round{}; // metres further back the way of a gun goes, round behind the pack to the other side
     if (straps) {
         // Strapped to the sides of the pack, edge on to whoever looks from behind, muzzles down. The first one goes
@@ -1264,6 +1274,11 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         b.slingAside.to(math::clamp(2.2f * lag.x, -0.08f, 0.08f), 13.0f, 0.35f, dt);
         // Low down the muzzles would be in the ground: they swing out behind.
         const float back = 0.07f + 0.50f * p.crouch * ground + 0.75f * b.slide + b.sling.at;
+        const auto strapAt = [&](float on, float aside) {
+            const Frame hangs{chest.point({(0.222f + aside) * on, 0.135f, 0.170f}), chest.turn * rz(on * (on > 0.0f ? 0.17f : 0.12f) + b.slingAside.at) * rx(-0.5f * math::kPi - back)};
+            // Rolling: drawn up along the bent back, or the figure would stand on their ends.
+            return Frame::mix(hangs, {chest.point({0.20f * on, 0.17f, 0.17f}), chest.turn * rx(-0.5f * math::kPi + 0.52f)}, tuck);
+        };
         for (int g = 0; g < kWeaponCount; ++g) {
             if (isPistol(g)) continue;
             const size_t i = static_cast<size_t>(g);
@@ -1271,12 +1286,13 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
             // One that comes while the other is just leaving the same side waits further out.
             const int o = otherOf(g);
             const float aside = o >= 0 && b.slot[i] == b.slot[static_cast<size_t>(o)] && g != held ? 0.16f * smooth(b.outEased[static_cast<size_t>(o)].at) : 0.0f;
-            carried[i] = {chest.point({(0.222f + aside) * on, 0.135f, 0.170f}), chest.turn * rz(on * (on > 0.0f ? 0.17f : 0.12f) + b.slingAside.at) * rx(-0.5f * math::kPi - back)};
-            // Rolling: drawn up along the bent back, or the figure would stand on their ends.
-            carried[i] = Frame::mix(carried[i], {chest.point({0.20f * on, 0.17f, 0.17f}), chest.turn * rx(-0.5f * math::kPi + 0.52f)}, tuck);
+            carried[i] = strapAt(on, aside);
             round[i] = 0.10f + 0.55f * math::saturate(0.5f - 0.5f * on * p.side);
         }
+        if (p.twin >= 0 && !isPistol(p.twin)) twinSide = -static_cast<float>(b.slot[static_cast<size_t>(p.twin)]), twin = strapAt(twinSide, 0.0f);
     }
+    const Frame& carries = isPistol(p.twin) ? pelvis : chest;
+    const Frame twinOn{glm::inverse(carries.turn) * (twin.at - carries.at), glm::inverse(carries.turn) * twin.turn}; // as seen from what it hangs on
     // Down past the hip and round to the back, or from there up: a curve, never through the body.
     const Frame passing{chest.point({0.36f * p.side, -0.20f, -0.10f}), chest.turn * ry(0.25f * p.side) * rx(-1.25f) * rz(0.4f * p.side)};
     for (int g = 0; g < kWeaponCount; ++g) {
@@ -1672,6 +1688,11 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         for (size_t i = 0; i < j.size(); ++i) j[i] = Frame::mix(j[i], {b.before[i].at + p.feet, b.before[i].turn}, smooth(b.switching));
     for (size_t i = 0; i < j.size(); ++i) b.drawn[i] = {j[i].at - p.feet, j[i].turn};
 
+    if (p.twin >= 0) { // with whatever happened to the body since
+        const Frame& now = j[isPistol(p.twin) ? kPelvisJ : kChestJ];
+        twin = {now.point(twinOn.at), glm::normalize(now.turn * twinOn.turn)};
+    }
+
     // --- Place the pieces ---
     // Close to the camera the figure turns glassy, then goes.
     const float fade = p.fadeDistance > 0.0f ? math::saturate((p.cameraDistance - 0.45f * p.fadeDistance) / (0.55f * p.fadeDistance)) : 1.0f;
@@ -1694,6 +1715,13 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
             const int gun = ofHeld ? held : piece.magazineOf >= 0 ? piece.magazineOf : static_cast<int>(piece.joint) - static_cast<int>(kGun0);
             if (piece.strap && gun >= 0) { // shut round it once it is there
                 const auto n = static_cast<size_t>(gun);
+                if (gun == p.twin) { // its own is in the hands: these are round the other one
+                    mr->visible = shown && b.models[n].root != kNullEntity;
+                    mr->material.color.a = fade;
+                    t.position = twin.point(piece.at * vec3(piece.strap == 2 ? -twinSide : 1.0f, 1.0f, 1.0f));
+                    t.rotation = glm::normalize(twin.turn * piece.turn);
+                    continue;
+                }
                 mr->visible = shown && p.has[n] && gun != held && b.outEased[n].at > 0.96f && b.models[n].root != kNullEntity;
                 mr->material.color.a = fade;
                 if (piece.strap == 2) t.position = f.point(piece.at * vec3(-static_cast<float>(b.slot[n]), 1.0f, 1.0f));
@@ -1775,7 +1803,13 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         place(drawn.action, out.action * drawn.actionRest);
         place(drawn.magazine, out.magazine * drawn.magazineRest);
         if (out.magazineSize < 0.999f) world.get<Transform>(drawn.magazine).scale = vec3(std::max(out.magazineSize, 1e-3f)); // one of nothing can't be turned
+        if (static_cast<int>(g) != p.twin) continue;
+        constexpr size_t other = static_cast<size_t>(kOtherGun);
+        const float open2 = fresh && p.load.open[other] ? fitOf(g).slide : 0.0f;
+        m_gunFrames[other] = {matrix(twin, vec3(0.0f)), matrix(twin, vec3(0.0f, 0.0f, open2)), matrix(twin, vec3(0.0f)), opacity};
+        if (fresh && p.load.out[other]) m_gunFrames[other].magazineSize = 0.0f;
     }
+    if (p.twin < 0) m_gunFrames[static_cast<size_t>(kOtherGun)].opacity = 0.0f;
 }
 
 } // namespace wl

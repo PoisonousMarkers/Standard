@@ -764,7 +764,9 @@ void Sim::step(PlayerInput in, float dt) {
 
     // --- Body ---
     m_aimBefore = m_guns->aimBlend();
+    const int turned = m_loadout.turned();
     const GunEvents g = m_guns->step(in, stance(), dt);
+    if (m_change.gun() == kOtherGun && m_loadout.turned() != turned) m_change.nowInHand(m_guns->current());
     stepAimedView(dt);
     const Footing footing = m_field ? Footing{m_water, false} : m_yard.footing(m_motor->feet());
     const MotorEvents ev = m_motor->step(in, footing, m_guns->aimBlend(), g.fired || in.fireHeld, dt);

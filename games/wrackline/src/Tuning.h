@@ -167,6 +167,10 @@ struct HealthTuning {
 // Saves hold these numbers, so a new gun goes at the end.
 enum WeaponId { kHalyard = 0, kScupper = 1, kBodkin = 2, kGaff, kSprat, kFid, kLongshore, kWindlass, kDonkey, kKeelson, kBollard, kKedge, kWeaponCount };
 inline constexpr int kYardGuns = 3; // the test yard has the first three, on keys 1 to 3
+// Two guns of one kind (the two places you have): the kind's own number is always the one in your hands, or that was
+// last; this is the other. When you change to it the two change numbers, so whoever draws `current()` needs to know nothing.
+inline constexpr int kOtherGun = kWeaponCount;
+inline constexpr size_t kGunNumbers = kWeaponCount + 1;
 const char* weaponName(int id);     // "HALYARD", as in weapons.json
 const char* weaponItem(int id);     // "halyard", as in items.json
 int weaponOf(std::string_view item); // -1: no gun

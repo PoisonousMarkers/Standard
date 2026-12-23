@@ -79,6 +79,7 @@ public:
     Supplies supplies() const;
     // Asked when a part goes on a gun; "" for the standard one. False with a reason: it does not. Empty: every part there is.
     std::function<bool(int gun, GunSlot slot, const std::string& id, std::string* why)> takePart;
+    void tradePlaces() { m_guns->tradePlaces(); } // the two guns of a kind did
     void takeGun(int gun) { m_guns->take(gun), m_guns->refill(); } // in the hands, and every gun loaded
     void setMods(int gun, const std::vector<std::string>& ids); // what is on it, without a word
     void setLevel(int gun, int level) { m_loadout.setLevel(gun, level); } // 1 to kMostLevel

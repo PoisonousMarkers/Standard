@@ -92,6 +92,12 @@ public:
     void setLevels(GunLevels levels);
     const GunLevels& levels() const { return m_levels; }
 
+    // You have two of this kind (-1: of none): the other one's parts, level and numbers are under kOtherGun.
+    void setTwin(int gun);
+    void turn();      // those two change numbers
+    int kind(int gun) const { return gun == kOtherGun ? m_twin : gun; }
+    int turned() const { return m_turned; } // how often they have
+
     int level(int gun) const { return m_level[static_cast<size_t>(gun)]; }
     void setLevel(int gun, int level); // 1 to kMostLevel
 
@@ -116,14 +122,15 @@ private:
     const Tuning* m_t;
     GunModCatalog m_catalog;
     GunLevels m_levels;
-    std::array<int, kWeaponCount> m_level = [] {
-        std::array<int, kWeaponCount> all{};
+    std::array<int, kGunNumbers> m_level = [] {
+        std::array<int, kGunNumbers> all{};
         all.fill(1);
         return all;
     }();
-    std::array<Slots, kWeaponCount> m_fitted;
+    std::array<Slots, kGunNumbers> m_fitted;
     struct Cache { GunNumbers from, to; bool valid = false; };
-    mutable std::array<Cache, kWeaponCount> m_cache;
+    mutable std::array<Cache, kGunNumbers> m_cache;
+    int m_twin = -1, m_turned = 0;
 };
 
 // A part being changed away from the bench.
@@ -131,6 +138,7 @@ class PartChange {
 public:
     void start(int gun, GunSlot slot, std::string id) { m_gun = gun, m_slot = slot, m_id = std::move(id), m_time = 0.0f; }
     void stop() { m_gun = -1; }
+    void nowInHand(int gun) { m_gun = gun; } // the other of two has come up: it has the kind's own number now
     bool active() const { return m_gun >= 0; }
     bool step(float dt, float seconds) { return active() && (m_time += dt) >= seconds - 1.0e-4f; } // true: finished, the caller fits it
     float time() const { return m_time; }

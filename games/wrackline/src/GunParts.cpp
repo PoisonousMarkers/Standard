@@ -80,15 +80,16 @@ void GunParts::draw(size_t gun, size_t cut, const GunPieces& pieces, const mat4&
 
 void GunParts::pose(const PlayerModel& player, const GunLoadout& loadout, const std::string& coming) {
     if (!m_art || !m_made[0]) return;
-    for (int g = 0; g < kWeaponCount; ++g) {
+    for (int g = 0; g <= kOtherGun; ++g) {
         const size_t gun = static_cast<size_t>(g);
         const GunFrame& f = player.gunFrame(g);
+        const int kind = std::max(loadout.kind(g), 0); // the look of it; the parts are its own
         if (!m_made[gun]) {
             if (f.opacity <= 0.0f) continue;
             make(gun);
         }
-        draw(gun, kGunBody, m_art->guns[gun][kGunBody], f.body, f.opacity);
-        draw(gun, kGunAction, m_art->guns[gun][kGunAction], f.action, f.opacity);
+        draw(gun, kGunBody, m_art->guns[static_cast<size_t>(kind)][kGunBody], f.body, f.opacity);
+        draw(gun, kGunAction, m_art->guns[static_cast<size_t>(kind)][kGunAction], f.action, f.opacity);
         for (size_t s = 0; s < kSlotCount; ++s) {
             const GunSlot slot = static_cast<GunSlot>(s);
             const GunMod* mod = loadout.fitted(g, slot);
@@ -100,12 +101,12 @@ void GunParts::pose(const PlayerModel& player, const GunLoadout& loadout, const 
                 at = glm::translate(mat4(1.0f), f.carried) * at;
                 if (swap.away > 0.93f) opacity = 0.0f; // in the pouch
             }
-            mat4 own = m_art->at(g, slot, mod);
+            mat4 own = m_art->at(kind, slot, mod);
             if (slot == GunSlot::Magazine && f.magazineSize < 0.999f) {
                 if (f.magazineSize < 0.01f) opacity = 0.0f;
                 own = own * glm::scale(mat4(1.0f), vec3(std::max(f.magazineSize, 0.01f)));
             }
-            draw(gun, s, m_art->part(g, slot, mod), at * own, opacity);
+            draw(gun, s, m_art->part(kind, slot, mod), at * own, opacity);
         }
     }
 }

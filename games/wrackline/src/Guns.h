@@ -31,7 +31,7 @@ struct GunEvents {
 class GunRack {
 public:
     // With a loadout the numbers are those of the guns with their mods, else the standard ones.
-    explicit GunRack(const Tuning& t, const GunLoadout* fitted = nullptr) : m_t(&t), m_fitted(fitted) { refill(); }
+    explicit GunRack(const Tuning& t, GunLoadout* fitted = nullptr) : m_t(&t), m_fitted(fitted) { refill(); }
     void refill();
     // From now on you have only these guns, and only so many rounds, those in the guns included. A shot takes one.
     // Without this the guns of the test yard are there and there is always another magazine.
@@ -40,11 +40,13 @@ public:
         // Guns that fire the same rounds have one supply between them: it is at the number of the gun `shares` names.
         std::array<int, kWeaponCount> rounds{};
         std::array<int, kWeaponCount> shares = itself();
-        // The gun on key 1 and on key 2; -1: none. When both are -1 the guns are on the keys in their own order.
+        // The kind on key 1 and on key 2; -1: none. When both are -1 the guns are on the keys in their own order.
+        // The same on both: you have two of them, each with its own rounds, reload, parts and level (kOtherGun).
         std::array<int, 2> keys{-1, -1};
 
         int& supply(int gun) { return rounds[static_cast<size_t>(shares[static_cast<size_t>(gun)])]; }
         int supply(int gun) const { return rounds[static_cast<size_t>(shares[static_cast<size_t>(gun)])]; }
+        int twin() const { return keys[0] == keys[1] ? keys[0] : -1; } // the kind you have two of; -1: none
         static constexpr std::array<int, kWeaponCount> itself() {
             std::array<int, kWeaponCount> s{};
             for (int g = 0; g < kWeaponCount; ++g) s[static_cast<size_t>(g)] = g;
@@ -52,9 +54,14 @@ public:
         }
         friend bool operator==(const Carried&, const Carried&) = default;
     };
-    void carry(const Carried& c);
+    // Gives whether the gun in your hands was taken away and the other of its kind is up instead.
+    bool carry(const Carried& c);
     const Carried* carried() const { return m_carried ? &*m_carried : nullptr; }
-    bool has(int w) const { return w >= 0 && w < kWeaponCount && (m_carried ? m_carried->guns[static_cast<size_t>(w)] : w < kYardGuns); }
+    bool has(int w) const { return w == kOtherGun ? twin() >= 0 : w >= 0 && w < kWeaponCount && (m_carried ? m_carried->guns[static_cast<size_t>(w)] : w < kYardGuns); }
+    int twin() const { return m_carried ? m_carried->twin() : -1; } // the kind you have two of; -1: none
+    int kind(int w) const { return w == kOtherGun ? twin() : w; }
+    int keyOf(int w) const; // 0 or 1, the place of a gun you carry; -1: it has none
+    void tradePlaces() { m_front = 1 - m_front; } // the two guns of a kind did: each stays itself
     int onKey(int key) const; // the gun that key 1 (0), 2 (1) and so on takes out; -1: none
     bool bare() const { return !has(m_current); } // no gun in the hands
     int reserve(int w) const { return m_carried ? std::max(free(w) - ammo(w), 0) : -1; } // rounds in no gun; -1: endless
@@ -66,9 +73,10 @@ public:
     GunEvents step(const PlayerInput& in, const Stance& stance, float dt);
 
     int current() const { return m_current; }
-    int next() const { return m_next; }
+    int next() const { return kind(m_next); }
+    bool toOther() const { return m_next == kOtherGun; } // on the way to the other of the same kind
     const WeaponTuning& weapon() const { return weapon(m_current); }
-    const WeaponTuning& weapon(int w) const { return m_fitted ? m_fitted->weapon(w) : m_t->weapons[static_cast<size_t>(w)]; }
+    const WeaponTuning& weapon(int w) const { return m_fitted ? m_fitted->weapon(w) : m_t->weapons[static_cast<size_t>(std::max(kind(w), 0))]; }
     int ammo(int w) const { return m_guns[static_cast<size_t>(w)].ammo; }
     int ammo() const { return ammo(m_current); }
     float aimBlend() const { return m_aim; }
@@ -92,16 +100,20 @@ private:
     };
     int free(int w) const; // rounds that are not in another gun you have
     int most(int w) const { return m_carried ? std::min(weapon(w).magazine, free(w)) : weapon(w).magazine; } // rounds it could have in it
-    std::array<int, kWeaponCount> order() const; // the guns you have, as their keys go, then -1
+    int share(int w) const { return m_carried->shares[static_cast<size_t>(kind(w))]; } // whose rounds it fires
+    void turn(); // the other of the two is the one from now on
+    std::array<int, kGunNumbers> order() const; // the guns you have, as their keys go, then -1
     Gun& gun() { return m_guns[static_cast<size_t>(m_current)]; }
     float reloadTime() const;
     float beat(float ahead = 0.0f) const; // how far the reload is on its beats, 0..1
     void stopReload();
 
     const Tuning* m_t;
-    const GunLoadout* m_fitted;
+    GunLoadout* m_fitted;
     std::optional<Carried> m_carried;
-    std::array<Gun, kWeaponCount> m_guns{};
+    std::array<Gun, kGunNumbers> m_guns{};
+    int m_twins = -1; // the kind of the last two
+    int m_front = 0; // of two of a kind: the key of the one with the kind's own number
     int m_current = kHalyard, m_next = kHalyard;
     float m_aim = 0.0f, m_bloom = 0.0f, m_swap = 0.0f, m_sinceShot = 10.0f, m_fireBuffer = 0.0f;
     int m_cooldown = 0, m_burst = 0;

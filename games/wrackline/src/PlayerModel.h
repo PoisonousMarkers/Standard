@@ -18,6 +18,8 @@ struct PlayerPose {
     float swapTime = 0.45f, sinceShot = 10.0f, dip = 0.0f;        // seconds, seconds, metres a landing pushes the view down
     int weapon = 0, nextWeapon = 0;
     std::array<bool, kWeaponCount> has{true, true, true}; // the yard's three; // guns it doesn't have are not drawn
+    int twin = -1;                   // it has two of this kind, and the other is on the back; -1: none
+    bool toTwin = false;             // changing to that one: this one goes to the back first
     float change = 1.0f;             // progress of swapping a part of the gun in the hands; 1 = not doing it
     GunSlot changing = GunSlot::Sight;
     ReloadView load;                 // the reload, for the new way to draw it; `reload` is for the old one
@@ -55,13 +57,13 @@ public:
     vec3 muzzle() const { return m_muzzle; }
     const class Footwork* steps() const; // where its feet are; null in the old way to move
     void leaveGuns() { m_leaveGuns = true; } // something else draws them, by gunFrame()
-    const GunFrame& gunFrame(int weapon) const { return m_gunFrames[static_cast<size_t>(weapon)]; }
+    const GunFrame& gunFrame(int weapon) const { return m_gunFrames[static_cast<size_t>(weapon)]; } // kOtherGun too
 
 private:
     struct Impl;
     std::shared_ptr<Impl> m;
     vec3 m_muzzle{0.0f};
-    std::array<GunFrame, kWeaponCount> m_gunFrames{};
+    std::array<GunFrame, kGunNumbers> m_gunFrames{};
     bool m_leaveGuns = false;
 };
 

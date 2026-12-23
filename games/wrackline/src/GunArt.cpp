@@ -242,14 +242,15 @@ TextureRef GunPictures::take(const std::vector<Shot>& shots, const Camera& camer
     return image.width > 0 ? m_r->createTexture(image, true, size < 512) : nullptr;
 }
 
-TextureRef GunPictures::gun(const GunLoadout& loadout, int gun, std::optional<GunSlot> without) {
+TextureRef GunPictures::gun(const GunLoadout& loadout, int which, std::optional<GunSlot> without) {
     if (!ready()) return nullptr;
+    const int gun = std::max(loadout.kind(which), 0);
     const auto& cuts = m_art->guns[static_cast<size_t>(gun)];
     std::vector<Shot> shots{{&cuts[kGunBody], mat4(1.0f)}, {&cuts[kGunAction], mat4(1.0f)}};
     for (size_t s = 0; s < kSlotCount; ++s) {
         const GunSlot slot = static_cast<GunSlot>(s);
         if (without == slot) continue;
-        const GunMod* mod = loadout.fitted(gun, slot);
+        const GunMod* mod = loadout.fitted(which, slot);
         shots.push_back({&m_art->part(gun, slot, mod), m_art->at(gun, slot, mod)});
     }
     return take(shots, camera(gun), 1024);

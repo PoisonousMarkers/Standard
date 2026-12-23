@@ -364,7 +364,7 @@ std::vector<SheetChange> compare(const GunNumbers& from, const GunNumbers& to) {
 
 void GunLoadout::setCatalog(GunModCatalog catalog) {
     m_catalog = std::move(catalog);
-    for (int g = 0; g < kWeaponCount; ++g) {
+    for (int g = 0; g < static_cast<int>(kGunNumbers); ++g) {
         for (size_t s = 0; s < kSlotCount; ++s) {
             std::string& id = m_fitted[static_cast<size_t>(g)][s];
             if (!fits(g, static_cast<GunSlot>(s), id)) id.clear();
@@ -373,17 +373,35 @@ void GunLoadout::setCatalog(GunModCatalog catalog) {
     }
 }
 
+void GunLoadout::setTwin(int gun) {
+    if (gun == m_twin) return;
+    m_twin = gun;
+    constexpr size_t other = static_cast<size_t>(kOtherGun);
+    m_fitted[other] = {};
+    m_level[other] = 1;
+    m_cache[other].valid = false;
+}
+
+void GunLoadout::turn() {
+    if (m_twin < 0) return;
+    const size_t a = static_cast<size_t>(m_twin), b = static_cast<size_t>(kOtherGun);
+    std::swap(m_fitted[a], m_fitted[b]);
+    std::swap(m_level[a], m_level[b]);
+    std::swap(m_cache[a], m_cache[b]);
+    ++m_turned;
+}
+
 const GunMod* GunLoadout::fitted(int gun, GunSlot slot) const {
-    if (gun < 0 || gun >= kWeaponCount || slot >= GunSlot::Count) return nullptr;
+    if (gun < 0 || gun > kOtherGun || slot >= GunSlot::Count) return nullptr;
     const std::string& id = m_fitted[static_cast<size_t>(gun)][static_cast<size_t>(slot)];
     return id.empty() ? nullptr : m_catalog.find(id);
 }
 
 bool GunLoadout::fits(int gun, GunSlot slot, std::string_view id) const {
-    if (!m_catalog.has(gun, slot)) return false;
+    if (!m_catalog.has(kind(gun), slot)) return false;
     if (id.empty()) return true;
     const GunMod* m = m_catalog.find(id);
-    return m && m->gun == gun && m->slot == slot;
+    return m && m->gun == kind(gun) && m->slot == slot;
 }
 
 bool GunLoadout::fit(int gun, GunSlot slot, std::string_view id) {
@@ -420,7 +438,7 @@ bool GunLoadout::bare(int gun) const {
 }
 
 GunNumbers GunLoadout::standard(int gun) const {
-    const size_t g = static_cast<size_t>(gun);
+    const size_t g = static_cast<size_t>(std::max(kind(gun), 0));
     return {m_t->weapons[g], m_t->camera.aimFov, m_catalog.weight[g]};
 }
 
@@ -432,7 +450,7 @@ GunNumbers GunLoadout::work(int gun, const Slots& slots) const {
     GunNumbers n = standard(gun);
     std::vector<std::string> raised;
     for (int l = 2; l <= level(gun); ++l)
-        for (const auto* changes : {&m_levels.step(l).all, &m_levels.step(l).gun[static_cast<size_t>(gun)]})
+        for (const auto* changes : {&m_levels.step(l).all, &m_levels.step(l).gun[static_cast<size_t>(std::max(kind(gun), 0))]})
             for (const GunLevels::Change& c : *changes) {
                 write(n, c.stat, c.set ? c.value : read(n, c.stat) * c.value);
                 raised.push_back(c.stat);
@@ -451,7 +469,7 @@ GunNumbers GunLoadout::numbers(int gun) const {
 }
 
 const WeaponTuning& GunLoadout::weapon(int gun) const {
-    if (bare(gun)) return m_t->weapons[static_cast<size_t>(gun)];
+    if (bare(gun)) return m_t->weapons[static_cast<size_t>(std::max(kind(gun), 0))];
     (void)numbers(gun);
     return m_cache[static_cast<size_t>(gun)].to.weapon;
 }
@@ -469,7 +487,7 @@ float GunLoadout::muzzleAhead(int gun) const {
 
 vec3 GunLoadout::eye(int gun) const {
     const GunMod* sight = fitted(gun, GunSlot::Sight);
-    return sight && sight->eye ? *sight->eye : m_catalog.eye[static_cast<size_t>(gun)];
+    return sight && sight->eye ? *sight->eye : m_catalog.eye[static_cast<size_t>(std::max(kind(gun), 0))];
 }
 
 } // namespace wl

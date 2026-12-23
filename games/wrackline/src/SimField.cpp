@@ -21,7 +21,7 @@ void Sim::setTide(const TideClock& tide, bool jump) {
 // --- What you carry ---------------------------------------------------------------------------
 
 void Sim::supply(const Supplies& s) {
-    m_guns->carry(s.guns);
+    if (m_guns->carry(s.guns)) m_change.stop();
     m_bandages = s.bandages;
     m_stims = s.stims;
     wearVest(s.vest, s.vestMost);
@@ -45,6 +45,13 @@ Json Sim::save() const {
     Json robots = Json::array(), ammo = Json::array();
     for (const auto& r : m_robots) robots.push_back(r->save());
     for (int g = 0; g < kWeaponCount; ++g) ammo.push_back(m_guns->ammo(g));
+    // Two of a kind: the rounds in each, by its place, and which was in the hands. `ammo` has only that one's.
+    Json pair;
+    if (m_guns->twin() >= 0) {
+        std::array<int, 2> in{};
+        for (int k = 0; k < 2; ++k) in[static_cast<size_t>(k)] = m_guns->ammo(m_guns->onKey(k));
+        pair = {{"rounds", in}, {"held", m_guns->keyOf(m_guns->swapping() && m_guns->toOther() ? kOtherGun : m_guns->twin())}};
+    }
     // In the air, on a climb or in a roll: back to where you last stood. The body can only be put somewhere, not
     // into the middle of a move.
     return {{"feet", toSave(m_stood)},
@@ -56,6 +63,7 @@ Json Sim::save() const {
             {"leftShoulder", m_camera.leftShoulder()},
             {"gun", m_guns->swapping() ? m_guns->next() : m_guns->current()},
             {"ammo", std::move(ammo)},
+            {"pair", std::move(pair)},
             {"gadget", static_cast<int>(m_gadgets.chosen())},
             {"broken", m_distractions.broken()},
             {"robots", std::move(robots)},
@@ -93,6 +101,16 @@ bool Sim::load(const Json& j) {
     }
     for (const Json& a : j["ammo"])
         if (!a.is_number_integer() || a.get<int>() < 0) return false;
+    std::optional<std::array<int, 2>> pair; // saves from before two of a kind were two have none
+    int held = 0;
+    if (const auto p = j.find("pair"); p != j.end() && !p->is_null()) {
+        const auto rounds = p->is_object() ? p->find("rounds") : p->end();
+        if (rounds == p->end() || !rounds->is_array() || rounds->size() != 2 || !fromSave(*p, "held", held) || held < 0 || held > 1) return false;
+        for (size_t k = 0; k < 2; ++k) {
+            if (!(*rounds)[k].is_number_integer() || (*rounds)[k].get<int>() < 0) return false;
+            (pair ? *pair : pair.emplace())[k] = (*rounds)[k].get<int>();
+        }
+    }
 
     m_motor->teleport(feet);
     m_motor->setStamina(stamina);
@@ -102,8 +120,11 @@ bool Sim::load(const Json& j) {
     m_health = std::min(health, m_t.health.health);
     m_crouchAgain = crouched;
     m_guns->take(gun);
-    for (int g = 0; g < kWeaponCount; ++g) m_guns->setAmmo(g, 0); // so none of them counts on rounds another one has yet
+    if (pair && m_guns->twin() == gun) m_guns->take(m_guns->onKey(held));
+    for (int g = 0; g <= kOtherGun; ++g) m_guns->setAmmo(g, 0); // so none of them counts on rounds another one has yet
     for (size_t g = 0; g < j["ammo"].size(); ++g) m_guns->setAmmo(static_cast<int>(g), j["ammo"][g].get<int>()); // fewer guns: a save from before there were more
+    if (pair && m_guns->twin() >= 0)
+        for (int k = 0; k < 2; ++k) m_guns->setAmmo(m_guns->onKey(k), 0), m_guns->setAmmo(m_guns->onKey(k), (*pair)[static_cast<size_t>(k)]);
     m_gadgets.choose(static_cast<Gadget>(gadget));
     if (left != m_camera.leftShoulder()) m_camera.swapShoulder();
     m_camera.snap();

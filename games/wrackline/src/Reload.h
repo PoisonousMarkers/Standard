@@ -37,7 +37,7 @@ struct ReloadView {
     bool resumed = false;     // the old magazine was out already
     bool shells = false;      // one at a time
     int loaded = 0;           // shells put in so far
-    std::array<bool, kWeaponCount> out{}, open{}; // each gun: without its magazine; with its action back
+    std::array<bool, kGunNumbers> out{}, open{}; // each gun: without its magazine; with its action back
 };
 
 // The gun and the free hand at one moment.
