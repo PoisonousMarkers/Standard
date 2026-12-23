@@ -333,7 +333,7 @@ TEST_CASE("flats: concrete, steel and roads are hard, silt and sand are not") {
 TEST_CASE("flats: on foot from site to site and to every way out, along the ways") {
     Whole& b = flats();
     std::vector<std::pair<std::string, vec3>> stops;
-    for (const SiteFile& s : b.flats->sites())
+    for (const SiteFile& s : b.flats->files())
         for (const SiteFile::Machine& m : s.machines)
             if (!s.land() && !m.route.empty() && m.kind != RobotKind::Lark) {
                 stops.push_back({s.name, m.route[0]});
@@ -437,7 +437,7 @@ TEST_CASE("flats: put down anywhere, you get away and stay above the ground") {
             if (room) leave(hit.point, where);
         }
     };
-    for (const SiteFile& s : b.flats->sites())
+    for (const SiteFile& s : b.flats->files())
         if (!s.land())
             for (float x = s.bounds.min.x + 0.7f; x < s.bounds.max.x; x += kGrid)
                 for (float z = s.bounds.min.y + 0.7f; z < s.bounds.max.y; z += kGrid) drop(x, z, s.name);

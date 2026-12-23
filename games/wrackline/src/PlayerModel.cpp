@@ -160,7 +160,7 @@ const std::array<GunFit, 3> kGunFits{{{0.46f, -0.55f, 0.051f, "bolt", {0.0f, -1.
 struct Carry {
     vec3 at, turn;
 };
-const std::array<Carry, 3> kEasy{{{{0.180f, -0.125f, -0.130f}, {0.82f, -0.46f, 0.22f}}, {{0.180f, -0.125f, -0.130f}, {0.80f, -0.50f, 0.22f}}, {{0.13f, -0.20f, -0.10f}, {0.42f, -0.75f, 0.10f}}}};
+const std::array<Carry, 3> kEasy{{{{0.170f, -0.125f, -0.140f}, {0.82f, -0.46f, 0.22f}}, {{0.165f, -0.130f, -0.165f}, {0.80f, -0.50f, 0.22f}}, {{0.13f, -0.20f, -0.10f}, {0.42f, -0.75f, 0.10f}}}};
 const std::array<Carry, 3> kRunning{{{{0.22f, -0.085f, -0.190f}, {0.98f, -0.24f, 0.12f}}, {{0.22f, -0.085f, -0.190f}, {0.98f, -0.24f, 0.12f}}, {{0.13f, -0.16f, -0.10f}, {0.75f, -0.45f, 0.25f}}}};
 // What a shot does to each gun: metres back, radians up, sideways and round.
 struct Push {
@@ -180,6 +180,22 @@ constexpr std::array<Push, kWeaponCount> kPush{{
     {0.123f, 0.144f, 0.024f, 0.094f}, // Bollard
     {0.020f, 0.074f, 0.012f, 0.044f}, // Kedge: the long tube is heavy in front
 }};
+// What holds a long gun on the back: two bands round it, where its model is slim enough. Half its width there, how far
+// it reaches down and up, and where along it, in the model's space.
+struct Band {
+    int gun;
+    float half, low, high, z;
+};
+constexpr Band kBands[] = {
+    {kHalyard, 0.035f, -0.038f, 0.114f, 0.36f},   {kHalyard, 0.032f, -0.015f, 0.092f, -0.24f},
+    {kScupper, 0.032f, -0.073f, 0.088f, 0.36f},   {kScupper, 0.031f, -0.042f, 0.084f, -0.24f},
+    {kGaff, 0.023f, -0.031f, 0.087f, 0.36f},      {kGaff, 0.028f, -0.006f, 0.095f, -0.18f},
+    {kLongshore, 0.030f, -0.047f, 0.117f, 0.36f}, {kLongshore, 0.034f, -0.010f, 0.093f, -0.24f},
+    {kWindlass, 0.029f, -0.067f, 0.104f, 0.36f},  {kWindlass, 0.038f, -0.023f, 0.090f, -0.24f},
+    {kDonkey, 0.036f, -0.037f, 0.104f, 0.36f},    {kDonkey, 0.077f, -0.019f, 0.181f, -0.28f},
+    {kKeelson, 0.046f, -0.044f, 0.128f, 0.36f},   {kKeelson, 0.043f, -0.020f, 0.104f, -0.24f},
+    {kBollard, 0.035f, -0.079f, 0.094f, 0.36f},   {kBollard, 0.036f, -0.050f, 0.088f, -0.24f},
+};
 constexpr vec3 kBoltHandle{0.085f, 0.068f, 0.150f}; // of the first two long guns, in the model's space; the others have a joint there
 const GunFit& fitOf(size_t gun) { return kGunFits[static_cast<size_t>(gunLike(static_cast<int>(gun)))]; }
 
@@ -251,9 +267,11 @@ struct PlayerModel::Impl {
         bool stim = false;    // the same
         int holster = -1;     // 0 or 1: shown with a pistol that belongs on that hip
         bool fresh = false;   // the new reload only
+        int strap = 0;        // on a gun that is on the back: 1 round it, 2 from there to the pack
     };
     World* world = nullptr;
     std::vector<Piece> pieces;
+    MeshRef cube;
     bool visible = true, fresh = true;
     // A gun drawn from its file: all of it follows the gun, but for the action and the magazine.
     struct GunModel {
@@ -388,6 +406,23 @@ struct PlayerModel::Impl {
         // Where the file says on a gun of its own, as far as the arm goes; the first three were fitted by eye.
         const float front = own && weapon >= kYardGuns ? math::clamp((m.origin + at("support")).z, fit.front - 0.05f, fit.front + 0.15f) : fit.front;
         s.front = isPistol(weapon) ? s.grip + vec3(-0.02f, -0.01f, -0.01f) : vec3(0.0f, m.origin.y + at("support").y, front);
+        const auto strap = [&](const vec3& where, const vec3& size, int kind) {
+            const Entity e = world->create(Transform{});
+            world->add<NoInterpolation>(e);
+            Material look;
+            look.color = vec4(kStrap, 1.0f);
+            look.roughness = 0.8f;
+            if (cube) world->add<MeshRenderer>(e, cube, look).visible = false;
+            Piece piece{e, static_cast<Joint>(kGun0 + weapon), m.point(where), size};
+            piece.strap = kind;
+            pieces.push_back(piece);
+        };
+        for (const Band& k : kBands)
+            if (k.gun == weapon && own) {
+                const float middle = 0.5f * (k.low + k.high);
+                strap({0.0f, middle, k.z}, {2.0f * k.half + 0.010f, k.high - k.low + 0.010f, 0.030f}, 1);
+                strap({k.half + 0.022f, middle, k.z}, {0.050f, 0.046f, 0.052f}, 2);
+            }
     }
 
     void figure(const ModelRef& model, const std::array<ModelRef, kWears>& wear) {
@@ -473,6 +508,7 @@ void PlayerModel::build(World& world, const Art& art) {
     b.world = &world;
     const MeshRef &box = art.cube, &ball = art.sphere, &tube = art.cylinder;
     const quat along = rx(-0.5f * math::kPi); // a tube's length down -Z
+    b.cube = box;
     auto add = [&](Joint j, const MeshRef& mesh, const vec3& at, const vec3& size, const vec3& colour, const quat& turn = quat(1, 0, 0, 0),
                    float metallic = 0.0f, float glow = 0.0f, int magazineOf = -1) { b.part(art, j, mesh, at, size, colour, turn, metallic, glow, magazineOf); };
 
@@ -1235,7 +1271,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
             // One that comes while the other is just leaving the same side waits further out.
             const int o = otherOf(g);
             const float aside = o >= 0 && b.slot[i] == b.slot[static_cast<size_t>(o)] && g != held ? 0.16f * smooth(b.outEased[static_cast<size_t>(o)].at) : 0.0f;
-            carried[i] = {chest.point({(0.226f + aside) * on, 0.015f, 0.185f}), chest.turn * rz(on * (on > 0.0f ? 0.15f : 0.06f) + b.slingAside.at) * rx(-0.5f * math::kPi - back)};
+            carried[i] = {chest.point({(0.222f + aside) * on, 0.135f, 0.170f}), chest.turn * rz(on * (on > 0.0f ? 0.17f : 0.12f) + b.slingAside.at) * rx(-0.5f * math::kPi - back)};
             // Rolling: drawn up along the bent back, or the figure would stand on their ends.
             carried[i] = Frame::mix(carried[i], {chest.point({0.20f * on, 0.17f, 0.17f}), chest.turn * rx(-0.5f * math::kPi + 0.52f)}, tuck);
             round[i] = 0.10f + 0.55f * math::saturate(0.5f - 0.5f * on * p.side);
@@ -1321,7 +1357,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         lastSeen = below(loose.x, loose.y);
         const Frame under = lost ? below(script.pulled, script.rock) : lastSeen;
         // In the pouch it stands on its head; the hand comes from above.
-        const Frame inPouch{pelvis.point({-0.215f * p.side, -0.01f - 0.05f * script.inPouch, -0.075f}), pelvis.turn * rx(-2.5f)};
+        const Frame inPouch{pelvis.point({-0.215f * p.side, -0.01f - 0.05f * script.inPouch, -0.105f}), pelvis.turn * rx(-2.5f)};
         // It always turns over forwards. That is close to half a turn, so the shorter way would now be one side, now the other.
         quat over = glm::inverse(under.turn) * inPouch.turn;
         if (glm::dot(over, rx(-2.5f)) < 0.0f) over = -over;
@@ -1334,7 +1370,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
             switch (at) {
             case ReloadPose::Bolt: return gun.point(b.models[hand0].point(b.models[hand0].handle * vec3(-s, 1.0f, 1.0f) + vec3(0.0f, script.lift, fit.slide * script.action)));
             case ReloadPose::Magazine: if (!p.load.shells) return carriedMagazine.point(fit.palm); return gun.point(shape.magazine + vec3(-0.20f * s, -0.03f, 0.02f));
-            case ReloadPose::Pouch: return pelvis.point({-0.23f * p.side, 0.05f, -0.09f});
+            case ReloadPose::Pouch: return pelvis.point({-0.23f * p.side, 0.05f, -0.12f});
             case ReloadPose::Port: return gun.point(shape.magazine + vec3(-0.11f * s, 0.01f, 0.0f));
             default: return frontAt;
             }
@@ -1378,7 +1414,7 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
 
             // --- What it does ---
             Grasp front = frontOn[s];
-            const HandShape round = isPistol(held) && held != kSprat ? HandShape{0.62f, 0.58f, 0.35f} : gunGrasps(held).closed ? HandShape{0.72f, 0.66f, 0.6f} : HandShape{0.50f, 0.46f, 0.35f};
+            const HandShape round = isPistol(held) && held != kSprat ? HandShape{0.62f, 0.58f, 0.35f} : gunGrasps(held).closed ? HandShape{0.72f, 0.66f, 0.6f} : HandShape{0.66f, 0.62f, 0.50f};
             shape1 = round;
             // On its way to the next gun it is open.
             shaped({0.18f, 0.12f, 0.2f}, 1.0f - smooth(b.support));
@@ -1656,6 +1692,13 @@ void PlayerModel::pose(const PlayerPose& p, float dt) {
         if (auto* mr = world.tryGet<MeshRenderer>(piece.entity)) {
             const bool shell = piece.magazineOf == kScupper && withMagazine <= 0.0f; // shells only show in the hand
             const int gun = ofHeld ? held : piece.magazineOf >= 0 ? piece.magazineOf : static_cast<int>(piece.joint) - static_cast<int>(kGun0);
+            if (piece.strap && gun >= 0) { // shut round it once it is there
+                const auto n = static_cast<size_t>(gun);
+                mr->visible = shown && p.has[n] && gun != held && b.outEased[n].at > 0.96f && b.models[n].root != kNullEntity;
+                mr->material.color.a = fade;
+                if (piece.strap == 2) t.position = f.point(piece.at * vec3(-static_cast<float>(b.slot[n]), 1.0f, 1.0f));
+                continue;
+            }
             const bool has = gun < 0 || gun >= kWeaponCount || p.has[static_cast<size_t>(gun)];
             mr->visible = shown && has && (piece.fresh ? shellInHand : !shell) && (!piece.bandage || b.bandage > 0.5f) && (piece.holster < 0 || holsters[static_cast<size_t>(piece.holster)]) && (!piece.stim || (b.stim > 0.3f && p.stim > 0.10f && p.stim < 0.93f));
             mr->material.color.a = fade;

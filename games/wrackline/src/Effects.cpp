@@ -392,12 +392,12 @@ struct Effects::Impl {
     void shot(const vec3& at, const vec3& way, int gun) {
         const GunFlash& g = flashOf(gun);
         const float size = math::lerp(1.0f, kAimedFlash, aim);
-        const Flash picture = g.picture == kStar && random() < 0.55f ? kRagged : g.picture; // never the same star twice running
-        flash(at + way * 0.02f, picture, 0.8f * g.across * size, kWhiteHot);
+        const Flash picture = g.picture == kStar && random() < 0.7f ? kRagged : g.picture; // a star now and then
+        flash(at + way * 0.045f, picture, 0.8f * g.across * size, kWhiteHot);
         ParticleSpray t = from(at - way * 0.01f, way, kWhiteHot, g.wide * size);
         t.speed = g.along; // see kTongues
         emit(kTongues, t);
-        light(at + way * 0.35f, 0.38f * g.light, kMuzzleLight, 0.05f); // ahead of the gun, so it doesn't whiten whoever holds it
+        light(at + way * 0.30f + math::kUp * 0.32f, 0.30f * g.light, kMuzzleLight, 0.05f); // away from whoever holds it, and from its own smoke
 
         ParticleSpray puff = from(at + way * 0.05f, way, vec4(vec3(kPaleSmoke), 0.26f), g.smoke / 0.8f);
         puff.velocity = way * 1.6f;
