@@ -124,7 +124,7 @@ TEST_CASE("one move runs into the next") {
     s.body = s.view = s.figure = 0.0f;
     s.in.rollPressed = true;
     s.run(60);
-    s.report("roll from standing", 1.3f, 1.2f, 14.0f);
+    s.report("roll from standing", 1.3f, 1.2f, 20.0f); // 14 when it turned as one ball; now arms and legs have their own ways
     s.in.crouchPressed = true;
     s.run(30);
     s.in.crouchPressed = true;

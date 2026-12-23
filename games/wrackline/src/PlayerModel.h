@@ -11,6 +11,7 @@ namespace wl {
 
 struct PlayerPose {
     vec3 feet{0.0f}, velocity{0.0f}; // interpolated for the frame
+    float rising = 0.0f;             // m/s up, at the end of this step
     float yaw = 0.0f, pitch = 0.0f;  // where the player looks
     MoveState state = MoveState::Ground;
     bool sprinting = false, gunLowered = false, alive = true;

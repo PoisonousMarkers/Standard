@@ -24,8 +24,9 @@ struct TrunkInput {
     float yaw = 0.0f, turning = 0.0f;          // the look, and how fast it turns
     float sprint = 0.0f, aim = 0.0f, loose = 1.0f, crouch = 0.0f, air = 0.0f; // 0..1; loose: not about to shoot
     float ground = 1.0f, still = 1.0f;         // 0..1: on the feet; going nowhere
-    float rise = 0.0f, dip = 0.0f, slope = 0.0f; // m/s; metres a landing pushes the view down; radians
+    float rise = 0.0f, dip = 0.0f, reach = 0.0f, slope = 0.0f; // m/s; how hard a landing goes into the back; 0..1: the legs go out for the ground; radians
     float side = 1.0f;        // shoulder, -1..1
+    float stands = 1.0f;      // the foot that is further back: 1 right, -1 left
     vec2 feet{0.0f};          // metres the middle between the feet is right of and ahead of the body
     float sinceShot = 10.0f;
     int weapon = 0;
@@ -58,7 +59,7 @@ private:
     bool m_looking = false, m_walking = false;
     Weight m_hipLean, m_chestLean, m_hipPush, m_chestPush, m_carry, m_headCarry; // forward
     Weight m_overAcross, m_overAhead; // the hips over the feet
-    Weight m_brace;           // over the foot that brakes
+    Weight m_brace, m_chestBrace; // against the foot that brakes
     Weight m_hipSide, m_chestSide, m_headSide, m_sit;
     Weight m_rest, m_over, m_chestOver, m_glance, m_nod, m_chestGlance, m_settle, m_settleNod;
     Weight m_land, m_headLand, m_chestLand, m_leapHips, m_leapChest, m_shot, m_headShot, m_headYaw, m_fold, m_headFold;
@@ -82,21 +83,6 @@ private:
     std::array<Weight, 3> m_swing{};
     int m_seen = 0;
 };
-
-// A roll forward over the right shoulder, across the back to the left hip, and up on the right foot.
-// `q` is its progress. A roll backwards goes the same way round the other way.
-struct ShoulderRoll {
-    float tuck = 0.0f;      // 0..1: how far the body is drawn in
-    float over = 0.0f;      // radians the whole of it has turned
-    float tilt = 0.0f;      // radians it lies over to the left, so that the shoulder takes the ground and not the head
-    float lead = 0.0f;      // radians the right shoulder goes ahead
-    float curl = 0.0f;      // radians the chest bends over the knees
-    float hips = 0.0f, bow = 0.0f; // metres they are over the ground before the turn; radians they tip back
-    float up = 0.0f;        // 0..1: getting up on the right foot
-    float touch = 0.0f;     // 0..1: how firmly it is held to the ground
-    std::array<vec3, 2> foot{}; // left, right: right, up and ahead of the hips, in the hips' frame
-};
-ShoulderRoll shoulderRoll(float q, bool backwards);
 
 // A slide on the outside of one thigh: that leg is folded under, its shin on the ground, the other one
 // goes long ahead on its heel; the back leans away over the folded side. Seen from the middle of the
