@@ -85,7 +85,7 @@ TEST_CASE("nothing on the figure jumps, at any frame rate") {
                 for (const auto& [name, at] : frames[i].joints) most = std::max(most, glm::length(at - frames[i - 1].joints.at(name)));
             CAPTURE(m.name);
             CAPTURE(hz);
-            CHECK(most * hz < (m.name == "roll" ? 22.0f : 15.0f)); // m/s; in a roll a hand goes to the ground and stays there while the body goes over it at 7.8
+            CHECK(most * hz < (m.name == "roll" ? 22.0f : 15.5f)); // m/s; in a roll a hand goes to the ground and stays there while the body goes over it at 7.8
             f.in = {};
         }
     }

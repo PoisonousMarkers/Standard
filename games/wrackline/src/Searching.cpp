@@ -341,10 +341,10 @@ Searching::Aim Searching::insideAim(int s) {
         }
         return a;
     }
-    if (n > 0 && turn(n - 1) == s && m_sinceFound < 0.30f) { // away with it: over the shoulder into the pack, or into the pouch on the hip
+    if (n > 0 && turn(n - 1) == s && m_sinceFound < 0.30f) { // away with it: round to the side of the pack, or into the pouch on the hip
         const bool pack = (n % 3) == 1;
         const float hips = m_feet.y + math::lerp(0.98f, 0.50f, m_low.at);
-        if (pack) a.at = {m_shoulder[static_cast<size_t>(s)] + up * 0.25f + ahead * 0.03f + right * (0.03f * out), normal(-ahead * 0.8f + up * 0.1f, -ahead), normal(-up * 0.6f - right * (0.6f * out), -up), 0.8f}, a.round = ahead * 0.08f + right * (0.05f * out);
+        if (pack) a.at = {vec3(m_feet.x, hips + 0.10f, m_feet.z) + right * (0.27f * out) + ahead * (0.6f * m_ahead.at - 0.07f), normal(-ahead * 0.7f - up * 0.6f, -ahead), normal(-right * out, -right * out), 0.8f}, a.round = right * (0.10f * out);
         else a.at = {vec3(m_feet.x, hips - 0.03f, m_feet.z) + right * (0.215f * out) + ahead * (0.05f + 0.6f * m_ahead.at), normal(-up * 0.9f + ahead * 0.2f, -up), normal(-right * out, -right * out), 0.7f}, a.round = right * (0.08f * out);
         a.shape = mix(kHeld, kOpen, smooth((m_sinceFound - 0.20f) / 0.08f));
         a.task = 102 + 4 * n, a.time = 0.26f;
@@ -515,6 +515,13 @@ void Searching::bodyFor(const PlayerPose& p, float dt) {
         bend += more, ahead1 += math::clamp(lacks - 0.35f * more, 0.0f, 0.20f);
     } else ahead1 += math::clamp(0.5f * lacks, -0.06f, 0.10f);
     low += sink, bend += lean;
+    // What is still out of reach the whole body goes after, that shoulder first.
+    float lack = 0.0f, side1 = 0.0f;
+    for (size_t s = 0; s < 2; ++s)
+        if (const Hand& h = m_hands[s]; h.on && h.lack > lack) lack = h.lack, side1 = s ? 1.0f : -1.0f;
+    m_reaches = math::clamp(m_reaches + (lack > 0.005f ? 16.0f * lack : -2.5f * m_reaches) * dt, 0.0f, 0.42f);
+    if (side1 != 0.0f) m_reachSide = side1;
+    bend += 0.85f * m_reaches, ahead1 += 0.45f * m_reaches, twist += 0.9f * m_reachSide * m_reaches, low += 0.6f * m_reaches * math::saturate(3.0f * (0.75f - height));
 
     // --- Looking through it: towards the hand that is in there ---
     m_look = work;
@@ -620,6 +627,7 @@ PlayerPose Searching::begin(const PlayerPose& p, float dt) {
             m_since = m_there = m_done = 0.0f, m_n = 0, m_sinceFound = 9.0f, m_foundWas = m_v.found;
             m_near = p.stepsUp ? 0.0f : 1.0f, m_arrives = p.stepsUp, m_openWas = m_v.open;
             for (Hand& h : m_hands) h.item.clear();
+            m_reaches = 0.0f;
         }
         // From where it really stands.
         const vec3 to = m_stand.rim - yawForward(m_stand.facing) * 0.0f - p.feet;

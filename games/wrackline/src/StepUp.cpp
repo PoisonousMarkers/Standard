@@ -8,6 +8,7 @@ namespace {
 constexpr float kLongest = 0.75f; // s
 constexpr float kBody = 0.33f;    // m it keeps from the thing
 constexpr float kDrop = 0.35f;    // m: no step down further than that
+constexpr float kRise = 0.28f;    // and none up higher than a stair
 
 // Does the way from a to b cross a box about 0?
 bool crosses(const vec2& a, const vec2& b, const vec2& half) {
@@ -75,12 +76,12 @@ void StepUp::step(PlayerInput& in, const PlayerMotor& body, PhysicsWorld& world,
     const float far = glm::length(way3);
     if (far < 1e-4f) return;
     const vec3 way = way3 / far;
-    // Not off an edge, and not on against a wall.
-    const vec3 ahead = feet + way * std::min(0.35f, whole) + vec3(0, 0.4f, 0);
-    const RayHit floor = world.raycast(Ray{ahead, vec3(0, -1, 0)}, 0.4f + kDrop, kLayerWorld);
+    // Not off an edge, not up on anything, and not on against a wall.
+    const vec3 ahead = feet + way * std::min(0.35f, whole) + vec3(0, 0.9f, 0);
+    const RayHit floor = world.raycast(Ray{ahead, vec3(0, -1, 0)}, 0.9f + kDrop, kLayerWorld);
     m_stuck = m_time > 0.15f && glm::length(vec2(feet.x - m_was.x, feet.z - m_was.z)) < 0.25f * dt ? m_stuck + dt : 0.0f;
     m_was = feet;
-    if (!floor || m_stuck > 0.10f) {
+    if (!floor || floor.point.y > feet.y + kRise || m_stuck > 0.10f) {
         m_active = false;
         return;
     }

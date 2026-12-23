@@ -96,6 +96,7 @@ private:
     std::array<Hand, 2> m_hands;
     // What the body is asked for, and how it gets there.
     float m_lowNow = 0.0f, m_bendNow = 0.0f, m_aheadNow = 0.0f, m_acrossNow = 0.0f, m_twistNow = 0.0f, m_rollNow = 0.0f, m_quick = 11.0f;
+    float m_reaches = 0.0f, m_reachSide = 1.0f; // how far it goes after what is out of reach
     vec3 m_look{0.0f};
     Weight m_on, m_turn, m_lowTo, m_bendTo, m_low, m_bend, m_ahead, m_across, m_twist, m_roll, m_nod, m_glance, m_heave, m_shake;
 };

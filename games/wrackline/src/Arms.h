@@ -48,6 +48,7 @@ struct ArmAsk {
 // What an arm remembers from one picture to the next.
 struct ArmKept {
     vec3 elbow{0.0f, -1.0f, 0.0f};             // seen from the chest
+    vec3 side{0.0f, -1.0f, 0.0f};              // where it was drawn, off the line from the shoulder to the hand
     quat wrist{1.0f, 0.0f, 0.0f, 0.0f};        // of the hand against the forearm
     vec3 elbowTo{0.0f, -1.0f, 0.0f};           // both follow in two stages: they set off as softly as they arrive
     quat wristTo{1.0f, 0.0f, 0.0f, 0.0f};

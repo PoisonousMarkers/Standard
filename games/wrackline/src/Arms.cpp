@@ -201,12 +201,19 @@ ArmPose solveArm(const ArmAsk& a, ArmKept& kept, float dt) {
     const vec3 best = toChest * normal(sum, hang);
     if (kept.fresh) kept.elbow = kept.elbowTo = best;
     kept.elbowTo = normal(math::damp(kept.elbowTo, best, 30.0f, dt), best);
-    const vec3 before = kept.elbow;
     kept.elbow = normal(math::damp(kept.elbow, kept.elbowTo, 30.0f, dt), best);
-    // It swings round the shoulder no quicker than an elbow does.
-    if (const float turns = std::acos(math::clamp(glm::dot(before, kept.elbow), -1.0f, 1.0f)), most = kMostTurn * dt; a.solid && turns > most)
-        kept.elbow = normal(before * std::sin(turns - most) + kept.elbow * std::sin(most), kept.elbow);
-    const vec3 pole = a.chest * kept.elbow;
+    vec3 pole = normal(beside(a.chest * kept.elbow, to), hang);
+    // It swings round the line from the shoulder to the hand no quicker than an elbow does, also where that line comes
+    // close to the way it points.
+    if (a.solid && !kept.fresh) {
+        const vec3 before = normal(beside(a.chest * kept.side, to), pole);
+        const float turns = std::acos(math::clamp(glm::dot(before, pole), -1.0f, 1.0f)), most = kMostTurn * dt;
+        if (turns > most) {
+            const vec3 round = normal(glm::cross(before, pole), to);
+            pole = normal(before * std::cos(most) + glm::cross(round, before) * std::sin(most), pole);
+        }
+    }
+    kept.side = toChest * pole;
 
     // The wrist, as far as it goes; what it lacks, the hand turns on what it holds. The palm stays there.
     Bones b = bones(a, wrist, pole);

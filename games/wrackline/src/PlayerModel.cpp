@@ -143,6 +143,36 @@ struct Carried {
     void put(const vec3& v) { *this = {v}; }
 };
 
+// A place that is followed exactly as long as it moves no quicker than a hand can, and is run after when it does: off
+// with a strong pull, and slower again before it is there.
+struct Chased {
+    static constexpr float kMost = 9.5f, kPull = 260.0f; // m/s, m/s^2
+    vec3 at{0.0f}, speed{0.0f}, was{0.0f};
+    bool behind = false;
+    vec3 to(const vec3& now, bool jump, float dt) {
+        const vec3 goes = dt > 1e-5f ? (now - was) / dt : vec3(0.0f);
+        was = now;
+        if (jump || dt <= 1e-5f) return behind = false, speed = vec3(0.0f), at = now;
+        behind = behind || glm::length(now - at) > kMost * dt;
+        if (!behind) return speed = (now - at) / dt, at = now;
+        const int steps = std::max(1, static_cast<int>(std::ceil(dt * 240.0f)));
+        const float h = dt / static_cast<float>(steps);
+        for (int i = 0; i < steps; ++i) {
+            const vec3 left = now - goes * (dt - h * static_cast<float>(i + 1)) - at;
+            const float far = glm::length(left), gone = glm::length(goes);
+            const vec3 with = gone > 0.8f * kMost ? goes * (0.8f * kMost / gone) : goes;
+            vec3 wants = with + (far > 1e-5f ? left / far * std::min(kMost, std::min(std::sqrt(1.3f * kPull * far), far / h)) : vec3(0.0f));
+            if (const float v = glm::length(wants); v > kMost) wants *= kMost / v;
+            const vec3 more = wants - speed;
+            const float m = glm::length(more), most = kPull * h;
+            speed += m > most ? more * (most / m) : more;
+            at += speed * h;
+            if (far < 0.012f && glm::length(speed - goes) < 1.5f) { behind = false; break; }
+        }
+        return behind ? at : at = now;
+    }
+};
+
 // Where hands and magazine go on each gun, in its own space: the origin is the shoulder end,
 // the barrel runs down -Z to gunLength(). By gunLike(), as all that follows: the others borrow.
 struct GunShape {
@@ -392,7 +422,7 @@ struct PlayerModel::Impl {
     std::array<Carried, ReloadBody::kParts.size()> worked{}; // the key poses of the body in it
     // Arms and guns, the fluid way.
     std::array<ArmKept, 2> arms{};
-    std::array<vec3, 2> handWas{};                 // seen from the chest
+    std::array<Chased, 2> follows{};               // the hands, seen from the chest
     std::array<Spring, 2> shoulderUp{}, shoulderForward{};
     std::array<Spring, 3> usual{}, ride{};         // where the chest is on average, seen from the feet and the look; how a drawn gun goes with it
     Spring kickBack, kickUp, kickYaw, kickRoll;    // of the last shots
@@ -2191,12 +2221,7 @@ void PlayerModel::pose(const PlayerPose& asked, float dt) {
             }
             b.search.work(static_cast<int>(s), hand, shape1, chest.point(shoulderAt({out * kShoulderWidth, -0.025f, 0.0f}, b.shoulderUp[s].at, b.shoulderForward[s].at, out)), kUpperArm + kForearm + 0.07f);
 
-            { // No hand is quicker than this, whatever it is called away from.
-                const vec3 wants = glm::inverse(chest.turn) * (hand.at - chest.at), way1 = wants - b.handWas[s];
-                const float far1 = glm::length(way1), most = (solid ? 9.5f : 1e6f) * dt;
-                b.handWas[s] = starting || far1 <= most ? wants : b.handWas[s] + way1 * (most / far1);
-                hand.at = chest.point(b.handWas[s]);
-            }
+            hand.at = chest.point(b.follows[s].to(glm::inverse(chest.turn) * (hand.at - chest.at), starting || !solid, dt)); // no hand is quicker than a hand
 
             // --- The shoulder ---
             // Up and forward into the butt of a gun that is up, down when nothing is asked of it; it goes along
