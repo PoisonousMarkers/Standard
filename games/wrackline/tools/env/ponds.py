@@ -247,7 +247,7 @@ def filter_bed(m, lo, hi, q):
         if i == lost: m.push((x0 + x1) / 2, y - .02, z, 9); a, b = x0 - (x0 + x1) / 2 + .4, x1 - (x0 + x1) / 2 - .1; z = 0
         else: m.push(0, 0, 0); a, b = x0 + .3, x1
         yy = 0 if i == lost else y
-        for sg in (-1, 1): m.box((a, yy - .05, z + sg * .17 - .012), (b, yy + .19, z + sg * .17 + .012), 0, "steel", skip=""); [m.box((u, yy + .19, z + sg * .17 - .012), (u + .1, yy + .23, z + sg * .17 + .012), 0, "steel", near=True) for u in np.arange(a + .05, b - .1, .2)]
+        for sg in (-1, 1): m.box((a, yy - .05, z + sg * .17 - .012), (b, yy + .19, z + sg * .17 + .012), 0, "steel", skip=""); [m.box((u, yy + .19, z + sg * .17 - .012), (u + .17, yy + .23, z + sg * .17 + .012), 0, "steel", near=True) for u in np.arange(a + .05, b - .1, .34)]
         m.face([(a, yy + .05, z - .17), (b, yy + .05, z - .17), (b, yy + .05, z + .17), (a, yy + .05, z + .17)], (0, 1, 0), "seal"); m.pop()
     m.box((x0, y - .05, z0), (x0 + .3, y + .16, z1), .02, "steel"); m.face([(x0 + .04, y + .165, z0 + .05), (x0 + .26, y + .165, z0 + .05), (x0 + .26, y + .165, z1 - .05), (x0 + .04, y + .165, z1 - .05)], (0, 1, 0), "seal")
     for _ in range(3): m.heap(g.uniform(x0 + 1, x1 - .7), g.uniform(z0 + .7, z1 - .7), g.uniform(.5, .9), g.uniform(.4, .8), .1, y, "sand", g.uniform(0, 90), 12, 3)

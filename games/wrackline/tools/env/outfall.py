@@ -46,7 +46,7 @@ def layout():
     s.box("walkway", "walk", -36.2, 36.2, 2.4, 4, 9.0, 9.2); s.box("walk_rail", "thin", -36.2, 36.2, 2.4, 2.5, 9.2, 10.2)
     # hoist frames on top: a crown with its middle fallen out
     for x in PIERS: s.box("hoist_leg", "concrete", x - .9, x + .9, 4.6, 7.4, TOP + 1, 19.4 if x != 7 else 16.6)
-    for a, b in ((-35, -21), (-21, -7), (7, 21), (21, 35)): s.box("hoist_beam", "roof", a + .9, b - .9, 4.8, 7.2, 17.6, 19.4); s.box("hoist", "hull", (a + b) / 2 - 2.2, (a + b) / 2 + 2.2, 4.9, 7.1, 19.4, 21.4)
+    for a, b in ((-35, -21), (-21, -7), (7, 21), (21, 35)): s.box("hoist_beam", "roof", a + .9, b - .9, 4.8, 7.2, 17.6, 19.4); s.box("hoist", "hull", (a + b) / 2 - 3.6, (a + b) / 2 + 3.6, 4.7, 7.3, 19.4, 22.6)
     s.box("fallen_beam", "concrete", 2.6, 4.8, -15.5, -5.5, LOW, LOW + 2.5); s.box("fallen_leg", "concrete", 3.4, 7.0, -18.2, -16.6, LOW, LOW + 1.2); s.box("fallen_leg", "concrete", -1.2, 1.4, -3.2, -1.8, LOW, .7)
 
     # --- Wings: a wall on beyond the block, and the training walls down both sides of the basin ---
@@ -216,7 +216,9 @@ def hoist_beam(m, lo, hi, q): D.portal(m, "x", (lo[2] + hi[2]) / 2, hi[2] - lo[2
 def hoist(m, lo, hi, q):
     """The winding gear, in a cut-cornered steel case with the drums showing below."""
     m.prism([(lo[2], lo[1]), (hi[2], lo[1]), (hi[2], hi[1] - .7), (hi[2] - .7, hi[1]), (lo[2] + .7, hi[1]), (lo[2], hi[1] - .7)], "x", lo[0] + .5, hi[0] - .5, mat="steel")
-    for x in np.linspace(lo[0] + .9, hi[0] - .9, 4): m.prism([(lo[2] - .06, lo[1]), (hi[2] + .06, lo[1]), (hi[2] + .06, hi[1] - .72), (hi[2] - .72, hi[1] + .06), (lo[2] + .72, hi[1] + .06), (lo[2] - .06, hi[1] - .72)], "x", x - .07, x + .07, mat="steel")
+    c = (lo + hi) / 2; m.box((c[0] - .7, hi[1] - .05, c[2] - .5), (c[0] + .7, hi[1] + .5, c[2] + .5), .1, "steel"); m.lathe((c[0] + 2.1, hi[1] - .05, c[2]), "y", [(0, .3), (.7, .3), (.7, .42), (.85, .42), (.95, 0)], 12); m.tube([(c[0] - 2.6, hi[1], c[2]), (c[0] - 2.6, hi[1] + 2.6, c[2])], .04, 5, "steel")
+    for sx in (-1, 1): m.box((c[0] + sx * 1.75 - .02, lo[1] + .5, lo[2] - .05), (c[0] + sx * 1.75 + .02, hi[1] - .9, lo[2]), 0, "seal", skip="s")
+    for x in np.linspace(lo[0] + .7, hi[0] - .7, 5): m.prism([(lo[2] - .06, lo[1]), (hi[2] + .06, lo[1]), (hi[2] + .06, hi[1] - .72), (hi[2] - .72, hi[1] + .06), (lo[2] + .72, hi[1] + .06), (lo[2] - .06, hi[1] - .72)], "x", x - .07, x + .07, mat="steel")
     for sg, x in ((-1, lo[0]), (1, hi[0])): m.lathe((x + sg * .0, lo[1] + .95, (lo[2] + hi[2]) / 2), "x", [(-.5, 0), (-.5, .55), (-.4, .55), (-.35, .45), (.35, .45), (.4, .55), (.5, .55), (.5, 0)], 14, "steel")
 
 
@@ -230,8 +232,17 @@ def block_stump(m, lo, hi, q):
 
 @D.look("energy_block")
 def energy_block(m, lo, hi, q):
-    """A block that broke the water: steep face to the mouths with a steel plate, the back stepped down."""
-    m.box(lo, hi, .16, base=lo[1]); H = hi[1] - lo[1]; x0, x1 = lo[0] + .25, hi[0] - .25
+    """A block that broke the water: steep face to the mouths with a steel plate, the back stepped down, its top worn round by the stream."""
+    H = hi[1] - lo[1]; g = m.rng; z0, z1, y = lo[2], hi[2], lo[1]; w = z1 - z0; n = 5; us = np.linspace(lo[0], hi[0], n + 1); ch = lambda: g.uniform(.0, .10)
+    if H > 2: o = [(z0, y), (z1, y), (z1, y + H - .14), (z1 - .14, y + H), (z0 + w * .45, y + H), (z0 + w * .36, y + H - .1), (z0 + w * .30, y + H * .62), (z0 + w * .06, y + H * .58), (z0, y + H * .54)]
+    else: o = [(z0, y), (z1, y), (z1, y + H - .1), (z1 - .1, y + H), (z0 + w * .35, y + H), (z0 + w * .05, y + H * .66), (z0, y + H * .6)]
+    # two convex halves: the high part and the step behind it
+    if H > 2: m.prism([o[0], (o[6][0], y), o[6], o[7], o[8]], "x", lo[0] + .03, hi[0] - .03, base=y, style="block"); m.prism([(o[6][0], y), *o[1:7]], "x", lo[0], hi[0], base=y, style="block")
+    else: m.prism(o, "x", lo[0], hi[0], base=y, style="block")
+    for sx, x in ((-1, lo[0]), (1, hi[0])): m.box((min(x, x - sx * .5), y, z0 - .06), (max(x, x - sx * .5), y + .28, z1 + .06), .1)
+    for _ in range(9): u = g.uniform(lo[0] + .2, hi[0] - .2); K.hang(m, u, y + H - .12, z1 + .015, (0, 1), g.uniform(.15, .4), g.uniform(.3, .9), False)
+    if H > 2: bars(m, (lo[0] + hi[0]) / 2 + g.uniform(-.6, .6), y + H - .05, z1 - .25, 5, .5, .4)
+    H = hi[1] - lo[1]; x0, x1 = lo[0] + .25, hi[0] - .25
     m.box((x0, lo[1] + .35, hi[2] - .02), (x1, hi[1] - .3, hi[2] + .05), .03, "steel", skip="n"); rivets(m, [(x, y, hi[2] + .05) for x in (x0 + .12, x1 - .12) for y in np.arange(lo[1] + .5, hi[1] - .35, .35)], (0, 0, 1), .035)
     m.box((lo[0] + .5, hi[1] - .01, (lo[2] + hi[2]) / 2 - .05), (hi[0] - .5, hi[1] + .012, (lo[2] + hi[2]) / 2 + .05), .01, "steel", near=True)
     D.fringe(m, lo, hi, .5, 3.5); m.heap((lo[0] + hi[0]) / 2 + .3, lo[2] - .5, 1.5, .9, .2, lo[1], "silt")
@@ -452,7 +463,7 @@ def works(s, m):
         for y in (TOP + 1.0, TOP + 1.5): m.tube([(x0, y, FACE + .1), (x1, y, FACE + .1)], .03, 5, "steel")
         for x in np.arange(x0, x1 + .1, 2.0): m.tube([(x, TOP + .45, FACE + .1), (x, TOP + 1.5, FACE + .1)], .03, 5, "steel")
     for a, b in ((-35, -21), (-21, -7), (7, 21), (21, 35)):
-        m.tube([(a + 1.4, 20.35, 6), (b - 1.4, 20.35, 6)], .09, 8, "steel"); c = (a + b) / 2; K.louvre(m, c, 20.2, 4.9, N, 2.6, .9)
+        m.tube([(a + 1.4, 20.35, 6), (b - 1.4, 20.35, 6)], .09, 8, "steel"); c = (a + b) / 2; [K.louvre(m, c + u, 20.7, 4.64, N, 1.15, 1.2) for u in (-2.0, -.65, .65, 2.0)]
         for sx in (-1, 1): x = c + sg_(c, sx); m.box((x - .5, 16.3, 5.2), (x + .5, 17.62, 6.6), .06, "steel", skip="t"); m.lathe((x, 16.6, 5.85), "x", [(-.32, 0), (-.32, .5), (-.24, .5), (-.22, .4), (.22, .4), (.24, .5), (.32, .5), (.32, 0)], 16)
     for x in (-35, -21, 21, 35): K.ladder(m, x, TOP + 1.3, 4.6, N, 4.6); K.ladder(m, x - .55, 3.1, 4.0, N, 5.4, False)
     for x in (-7, 7): K.downpipe(m, x - .7, 4.0, N, 8.4, .3, .08, broken=x > 0)

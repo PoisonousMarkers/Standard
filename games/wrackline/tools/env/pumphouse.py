@@ -318,6 +318,12 @@ def works(s, m):
     for x in (12.6, 14.4): m.tube([(x, 2.4, 8.4), (x, 3.1, 8.4)], .13, 10, "steel")
     m.tube(bend([(8.0, 2.75, 5.3), (8.0, 2.75, 11.8), (16.2, 2.75, 11.8), (16.2, 2.75, 5.4)], .4, 4), .14, 10, "steel"); K.leak(m, 9.6, 3.08, 6.6, 0, .4, .9); [D.conduit(m, [(9.6 + .12 * i, 6.5, 12.6), (9.6 + .12 * i, 3.7, 12.6)], .025) for i in range(3)]
     m.box((7.0, 6.2, 8.2), (16.5, 6.26, 8.7), .01, "steel", skip=""); [m.tube([(6.9, 6.3, 8.28 + .09 * i), (16.6, 6.3, 8.28 + .09 * i)], .035, 5, "cable") for i in range(4)]
+    K.tread_stair(m, 18.02, 24.48, -12.58, -5.42, 3.3, 18.6)
+    # the pool: outlets with flaps in its walls, rungs that are gone below, weed over the rim
+    for x, z, yaw, r in ((-9, 20.2, E, .5), (9, 19.0, W, .5), (9, 22.6, W, .34), (-6.5, 24, N, .42), (0, 24, N, .42), (4, 33.8, E, .4), (9, 26.6, W, .4)): K.flap(m, x, -2.35 if z < 25 else -1.5, z, yaw, r, 9, .04)
+    K.pipe_run(m, [(9.0 - .2, -.75, 16.2), (9.0 - .2, -.75, 18.2)], .12, (-1, 0), 1.2, 9); K.pipe_run(m, [(4.2, -.7, 24.3), (4.2, -.7, 32)], .1, (1, 0), 1.9, 9)
+    for _ in range(46):
+        x, z, o = [(m.rng.uniform(-8.8, 3.8), 23.99, (0, -1)), (-8.99, m.rng.uniform(16.2, 23.8), (1, 0)), (8.99, m.rng.uniform(21.6, 31), (-1, 0)), (4.01, m.rng.uniform(24.2, 34), (1, 0))][m.rng.integers(4)]; K.hang(m, x, -.03, z, o, m.rng.uniform(.15, .5), m.rng.uniform(.3, 1.0), False)
     # the cellar: the suction header along the west wall, risers under every pump, the sump's gates, a tray of cables
     for z in PUMPS: m.tube(bend([(PX, -.3, z), (PX, -.8, z), (-11.3, -.8, z)], .42, 4), .4, 16, "steel"); K.flange(m, (PX - 1.2, -.8, z), "x", .4, bolts=False); m.lathe((-8.6, -.8, z), "x", [(-.24, .4), (-.24, .54), (-.12, .54), (-.1, .48), (.1, .48), (.12, .54), (.24, .54), (.24, .4)], 18)
     m.tube([(-11.4, -.82, -8.9), (-11.4, -.82, 8.9)], .46, 18, "steel"); [K.flange(m, (-11.4, -.82, z), "z", .46, bolts=False) for z in (-5.6, -2, 3.6)]

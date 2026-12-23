@@ -123,12 +123,17 @@ def rib(m, lo, hi, q):
     m.pop(); D.fringe(m, lo, hi)
 
 
+def serve(m, L, d, h, q):
+    from works import services                                 # (works draws on this file too)
+    services(m, L, d, h, q["side"], np.random.default_rng(q["seed"] + 5))
+
+
 @D.look("shelter_torn")
 def shelter_torn(m, lo, hi, q):
     """The wall of a shelter that took a hit: its upper corner is gone, but the slab still lies on the rest."""
     g = np.random.default_rng(q["seed"]); L, d, h = frame(m, lo, hi); n = max(5, round(L * 2.4)); k = np.linspace(0, 1, n + 1); tops = h - .9 * np.clip((k - .72) * 3.4, 0, 1) * g.uniform(.6, 1) - (k > .72) * g.uniform(0, .12, n + 1); tops[tops > h - .02] = h
     if q["side"] > 0: tops = tops[::-1]
-    ragged(m, -L, L, -d, d, 0, tops); i = int(np.argmin(tops)); x = np.clip(-L + 2 * L * i / n, -L + .4, L - .4); bars(m, x, tops[i], 0, 7, .5); m.box((-.012, .2, -d - .004), (.012, h - .1, d + .004), 0, "seal", skip="b"); m.pop(); D.fringe(m, lo, hi, .5)
+    ragged(m, -L, L, -d, d, 0, tops); i = int(np.argmin(tops)); x = np.clip(-L + 2 * L * i / n, -L + .4, L - .4); bars(m, x, tops[i], 0, 7, .5); m.box((-.012, .2, -d - .004), (.012, h - .1, d + .004), 0, "seal", skip="b"); serve(m, L, d, h, q); m.pop(); D.fringe(m, lo, hi, .5)
 
 
 @D.look("shelter_ribbed")
@@ -136,7 +141,7 @@ def shelter_ribbed(m, lo, hi, q):
     """Cast in one piece with its posts showing."""
     L, d, h = frame(m, lo, hi); m.box((-L, 0, -d + .12), (L, h, d - .12), .03, base=0, skip="bt"); n = max(2, round(L * .8))
     for i in range(n + 1): x = -L + .2 + (2 * L - .4) * i / n; m.box((x - .2, 0, -d), (x + .2, h, d), .08, base=0, skip="bt")
-    m.box((-L, .0, -d), (L, .35, d), .07); m.pop(); D.fringe(m, lo, hi, .5)
+    m.box((-L, .0, -d), (L, .35, d), .07); serve(m, L, d, h, q); m.pop(); D.fringe(m, lo, hi, .5)
 
 
 @D.look("shelter_vault")
@@ -147,7 +152,7 @@ def shelter_vault(m, lo, hi, q):
         o = [(-d, 0), (d, 0), (d, h), (-d, h)]; m.prism([(p[0], p[1]) for p in o], "x", a + .02, b - .02, base=0, style="block"); i = -sg if not turn else -sg     # the haunch looks inward
         m.prism([(i * (d - .02), h - .8), (i * (d + .7), h - .02), (i * (d - .02), h - .02)], "x", a + .02, b - .02, base=-4, style="clean")
     for a, _ in D.segments(-L, L, 2 * L / n)[1:]: m.box((a - .05, 0, -d - .05), (a + .05, h, d + .05), .02, "steel", skip="b")
-    m.pop(); D.fringe(m, lo, hi, .5)
+    serve(m, L, d, h, q); m.pop(); D.fringe(m, lo, hi, .5)
 
 
 @D.look("shelter_top")
@@ -170,6 +175,7 @@ def shelter_top(m, lo, hi, q):
             p, r = lo.copy(), hi.copy(); i = 0 if along == "x" else 2; p[i], r[i] = u + .02, v - .02; r[1] -= g.uniform(0, .05); m.box(p, r, .1, style="clean", skip="")
             c = (p + r) / 2; m.tube([(c[0] - .2, r[1] - .03, c[2]), (c[0] - .12, r[1] + .13, c[2]), (c[0] + .12, r[1] + .13, c[2]), (c[0] + .2, r[1] - .03, c[2])], .03, 4, "steel", True)
     m.heap((lo[0] + hi[0]) / 2 + g.uniform(-.6, .6), (lo[2] + hi[2]) / 2, w * .32, d * .3, .13, hi[1] - (.12 if make == "ribbed" else 0), "silt", g.uniform(0, 90), 12, 3)
+    from works import roof_gear; roof_gear(m, lo, hi, np.random.default_rng(q["seed"] + 9))
     if make != "torn":                                               # weed that hangs over one edge
         z = hi[2] + .01
         for _ in range(7): x = g.uniform(lo[0] + .3, hi[0] - .6); e, l = g.uniform(.25, .5), g.uniform(.2, .55); m.raw([(x, hi[1] - .1, z), (x + e, hi[1] - .1, z), (x + e * .8, hi[1] - .1 - l * .8, z + .03), (x + e * .4, hi[1] - .1 - l, z + .02)], [(0, 0, 1)] * 4, [(0, 0), (e, 0), (e * .8, l * .8), (e * .4, l)], [0, 2, 1, 0, 3, 2, 0, 1, 2, 0, 2, 3], "weed", True)
