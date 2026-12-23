@@ -166,8 +166,9 @@ of its own. An event with no recording gets a sound made from noise and sine wav
 
 Everything was made with ElevenLabs. `tools/audio_list.json` holds the prompt, the takes that were kept and the level of
 each one; `tools/import_audio.py` turns the takes into the files, and writes `sounds.json` too, so change the list and not
-the catalogue. Many of the recordings wait for mechanics that are not in this test yet (the tide, the horns, the Locker).
-The theme on the main menu stands in for the walk out: `Soundscape::setMenuMusic(false)` takes it away.
+the catalogue. The recordings that wait are for the Gantry, the line gun, three guns that do not exist yet, and floors of silt or metal
+(`Sounds::setSurface`). The theme plays on the start page and on the walk out, the band after a good return, and nothing
+in between. The numbers nobody has decided yet stand together at the top of `RaidSounds.cpp`.
 
 ## Command line
 
@@ -332,6 +333,8 @@ goes and what is missing. Try numbers with it before you play them: `--seeds N`,
   and `loot_drawer` wait there for the real sites, and `shot_shell` and `shot_rocket` for `Effects` and `RocketView`.
 - `Sounds`: one sound for every event of `Sim`. `Soundscape`: what goes on sounding (machines, shells coming down, breath
   and heart, the flats, the radio, music). `SoundBank`: the recordings and which event gets which. `Radio`: one voice at a time.
+- `RaidSounds`: the raid on top of that: the air of each site, the horns, the ways out, what High Staithe says and the
+  company's loudspeakers. `TownSounds`: the rooms of High Staithe. `UiSounds`: every button. `PackCues`: loot in the hands.
 
 The dot is honest: a shot looks along the camera first, then flies from the muzzle to that point as a real
 bullet with speed and drop. If something close is in the gun's way, an amber cross shows what it will hit.
