@@ -411,6 +411,8 @@ TEST_CASE("flats: a raid on the whole map, and what a step of it costs") {
         return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count() / (seconds * 60.0);
     };
     const double calm = ms(5.0f);
+    b.run(85.0f); // nobody shoots at someone who has not left the gate yet
+    CHECK(b.game.sim().health() == 100.0f);
     size_t alive = 0;
     for (const auto& r : b.game.sim().robots()) alive += !r->dead();
     std::printf("flats: %zu cases and pieces, %.2f ms a step with %zu machines\n", b.game.loot().cases().size(), calm, alive);

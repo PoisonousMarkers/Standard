@@ -235,15 +235,26 @@ Field FlatsLand::field() const {
     };
     for (const SiteFile& s : m_sites)
         for (const SiteFile::Machine& m : s.machines) {
-            // It fights around its round, and not outside its site. A Lark without one has all of it.
+            // It fights around its round, and not outside its site.
             Zone home{s.bounds.min + vec2(1.0f), s.bounds.max - vec2(1.0f)};
+            Spot at = m.at;
+            if (m.kind == RobotKind::Lark && m.route.empty()) {
+                // It circles the middle of its home, 12 m out: so that is where it was put. It sees 40 m, and is not
+                // to have you before you have taken a step.
+                constexpr float kCircle = 13.0f, kFar = 30.0f, kQuiet = 57.0f; // m, PLACEHOLDER
+                const vec2 off = vec2(at.position.x, at.position.z) - vec2(m_start.position.x, m_start.position.z);
+                if (const float d = glm::length(off); d > 0.1f && d < kQuiet) at.position += vec3(off.x, 0.0f, off.y) * (kQuiet / d - 1.0f);
+                const vec2 middle(at.position.x, at.position.z);
+                const vec2 half = glm::clamp(glm::min(middle - home.min, home.max - middle), vec2(kCircle), vec2(kFar));
+                home = {middle - half, middle + half};
+            }
             if (!m.route.empty()) {
                 constexpr float kAround = 18.0f; // m, PLACEHOLDER
                 Zone round{vec2(1.0e9f), vec2(-1.0e9f)};
                 for (const vec3& p : m.route) round = {glm::min(round.min, vec2(p.x, p.z)), glm::max(round.max, vec2(p.x, p.z))};
                 home = {glm::max(home.min, round.min - vec2(kAround)), glm::min(home.max, round.max + vec2(kAround))};
             }
-            f.posts.push_back({m.id, m.kind, m.at, home, m.kind == RobotKind::Lark ? std::vector<vec3>{} : m.route});
+            f.posts.push_back({m.id, m.kind, at, home, m.kind == RobotKind::Lark ? std::vector<vec3>{} : m.route});
         }
     return f;
 }

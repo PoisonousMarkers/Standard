@@ -267,7 +267,7 @@ saves until a file changes. A saved raid goes on where it is, whichever ground y
 - `SiteView`: the models, a part at a time, and the nearest 14 lamps.
 - The words on a site's loot ("filters", "optics") are looked up under `labels` in `loot.json`; one that is not there
   counts as anything.
-- `--site-shot "cable-halls:hall a" --screenshot out.png` takes a picture without machines or devices, at the shot's minute.
+- `--site-shot "cable-halls:hall a" --screenshot out.png` takes a picture without devices, at the shot's minute.
 
 ## What you own, and what you take along (`--storage`)
 
