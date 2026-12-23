@@ -30,7 +30,7 @@ public:
 
 private:
     struct Machine {
-        VoiceId loop = kNoVoice;
+        VoiceId loop = kNoVoice, beam = kNoVoice; // beam: the Gantry's
         vec3 last{0.0f};
         float speed = 0.0f; // smoothed
         bool open = false, seen = false, hostile = false;
@@ -38,6 +38,7 @@ private:
     struct Own { VoiceId loop = kNoVoice; float level = 0.0f; };
 
     void machinesSound(Audio& audio, const Sim& sim, float dt);
+    void beamSounds(Audio& audio, const Robot& r, Machine& m);
     void shellsFall(Audio& audio, const Sim& sim);
     void body(Audio& audio, const Sim& sim, float dt);
     void own(Audio& audio, Own& o, const char* name, float target, float rate, float dt);

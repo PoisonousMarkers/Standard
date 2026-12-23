@@ -24,7 +24,8 @@ constexpr std::pair<Fx, const char*> kFxNames[] = {
     {Fx::BoardUp, "BoardUp"}, {Fx::Footstep, "Footstep"}, {Fx::Jump, "Jump"}, {Fx::Land, "Land"}, {Fx::Slide, "Slide"}, {Fx::Climb, "Climb"},
     {Fx::Roll, "Roll"}, {Fx::Stroke, "Stroke"}, {Fx::DryClick, "DryClick"}, {Fx::ReloadStart, "ReloadStart"}, {Fx::MagazineOut, "MagazineOut"},
     {Fx::ShellIn, "ShellIn"}, {Fx::ReloadDone, "ReloadDone"}, {Fx::Swap, "Swap"}, {Fx::BandageStart, "BandageStart"}, {Fx::BandageDone, "BandageDone"},
-    {Fx::PickUp, "PickUp"}, {Fx::PlayerDown, "PlayerDown"}};
+    {Fx::PickUp, "PickUp"}, {Fx::GantryStep, "GantryStep"}, {Fx::GantryRing, "GantryRing"}, {Fx::GantryMissiles, "GantryMissiles"},
+    {Fx::GantryKneel, "GantryKneel"}, {Fx::PlayerDown, "PlayerDown"}};
 constexpr std::pair<Mark, const char*> kMarkNames[] = {{Mark::Hit, "Hit"}, {Mark::Plate, "Plate"}, {Mark::PlateBreak, "PlateBreak"},
                                                        {Mark::Weak, "Weak"}, {Mark::PartBreak, "PartBreak"}, {Mark::Kill, "Kill"}};
 
@@ -146,6 +147,10 @@ Mix mixFor(Fx fx) {
     case Fx::PodUp: return {0.95f, 16.0f, 160.0f, 0.0f, 232, true}; // the only warning you hear before nine rockets
     case Fx::Rocket: return {0.6f, 9.0f, 200.0f, 0.06f, 195, true}; // nine in a second
     case Fx::RocketBurst: return {0.75f, 8.0f, 160.0f, 0.08f, 205};
+    case Fx::GantryStep: return {1.0f, 25.0f, 300.0f, 0.05f, 200}; // felt before it is seen
+    case Fx::GantryRing: return {1.0f, 18.0f, 160.0f, 0.0f, 240, true}; // the warning for the beam and for all eighteen
+    case Fx::GantryMissiles: return {0.9f, 18.0f, 250.0f, 0.02f, 230, true};
+    case Fx::GantryKneel: return {1.0f, 20.0f, 250.0f, 0.03f, 225};
     case Fx::PlayerHit: return {0.8f, 4.0f, 30.0f, 0.06f, 235};
     case Fx::Splash: return {0.6f, 3.0f, 40.0f, 0.08f, 130};
     case Fx::Melee: return {0.8f, 4.0f, 50.0f, 0.05f, 200};
@@ -395,6 +400,22 @@ void Sounds::build() {
         const float f = c.random(0.88f, 1.12f);
         return c.noise(0.0f, 0.0004f, 0.011f, 1.0f, 11000 * f, 900).noise(0.001f, 0.001f, 0.045f, 0.8f, 2400 * f, 90, 600).tone(0.0f, 0.001f, 0.06f, 1.1f, 135 * f, 44, 0.09f, 0.3f)
             .noise(0.05f, 0.02f, 0.06f, 0.18f, 3000, 600).drive(1.6f).make(0.9f);
+    });
+    set(Fx::GantryStep, 2, [](u32 s) { // tonnes set down on wet ground
+        return Clip(0.9f, s).tone(0.0f, 0.004f, 0.11f, 1.2f, 74, 31, 0.16f, 0.2f).noise(0.0f, 0.003f, 0.06f, 0.8f, 700, 40, 200).ring(0.03f, 118, 0.16f, 0.25f, {1.0f, 1.61f, 2.4f}).drive(1.4f).make(0.9f);
+    });
+    set(Fx::GantryRing, 1, [](u32 s) { // climbs for as long as the ring only warns
+        return Clip(1.5f, s).tone(0.0f, 1.3f, 0.1f, 0.7f, 90, 540, 1.45f, 0.7f).tone(0.0f, 1.3f, 0.1f, 0.4f, 91, 552, 1.45f, 0.4f).noise(0.0f, 1.2f, 0.1f, 0.3f, 2600, 400).drive(1.3f).make(0.9f);
+    });
+    set(Fx::GantryMissiles, 1, [](u32 s) { // the hatches of both banks, one after another
+        Clip c(0.7f, s);
+        for (int i = 0; i < 9; ++i) c.noise(0.05f * static_cast<float>(i), 0.0006f, 0.02f, 0.8f, 6500, 500).ring(0.05f * static_cast<float>(i), c.random(300.0f, 420.0f), 0.05f, 0.4f, {1.0f, 1.7f});
+        return c.drive(1.3f).make(0.85f);
+    });
+    set(Fx::GantryKneel, 1, [](u32 s) { // steel gives, then all of it comes down on its knees
+        Clip c(1.8f, s);
+        c.noise(0.0f, 0.001f, 0.05f, 1.0f, 5000, 200).ring(0.0f, 190, 0.35f, 0.7f, {1.0f, 1.43f, 2.1f, 3.3f});
+        return c.tone(0.85f, 0.006f, 0.18f, 1.3f, 66, 28, 0.25f, 0.2f).noise(0.85f, 0.004f, 0.12f, 0.8f, 900, 40, 200).drive(1.5f).make(0.95f);
     });
     set(Fx::Melee, 2, [](u32 s) {
         return Clip(0.5f, s).noise(0.0f, 0.07f, 0.04f, 0.6f, 900, 200, 2600).tone(0.10f, 0.002f, 0.06f, 1.0f, 120, 42, 0.08f).noise(0.10f, 0.001f, 0.03f, 0.8f, 2200, 100).make(0.85f);
