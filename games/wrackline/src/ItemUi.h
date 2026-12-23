@@ -15,6 +15,7 @@ inline const vec4 kCream = color::hex(0xece9e2, 1.0f), kSoft = color::hex(0xb4b6
 inline const vec4 kPanel = vec4(0.035f, 0.045f, 0.05f, 0.90f), kTrack = vec4(1.0f, 1.0f, 1.0f, 0.16f);
 inline const vec4 kInkSoft = color::hex(0x51585a, 1.0f), kCeramic = color::hex(0xdedad1, 1.0f); // small text on a plate, and the plate
 inline const vec4 kPlayer = color::hex(0x4da3ff, 1.0f); // you, and your ways out
+inline const vec4 kCore = color::hex(kCoreGlow, 1.0f); // what only a robot has in it
 inline const vec2 kSlot(116.0f, 100.0f); // units
 inline constexpr float kGap = 8.0f;
 inline constexpr float kDragStart = 6.0f; // units the mouse moves before a press becomes a drag

@@ -127,8 +127,8 @@ void LootScene::newRaid(u64 seed) {
 void LootScene::fakeWreck() {
     static constexpr const char* kKinds[] = {"lark", "picker", "drover", "locker", "bulwark", "gantry"};
     const char* kind = kKinds[static_cast<size_t>(m_wrecks) % std::size(kKinds)];
-    const int n = m_loot->machineBroke({kind, "stand-in " + std::to_string(++m_wrecks), m_sim->motor().feet() + yawForward(m_sim->yaw()) * 2.5f});
-    m_notice = std::string("Stand-in for a broken ") + kind + ": " + std::to_string(n) + (n == 1 ? " thing" : " things");
+    const int n = m_loot->machineBroke({kind, "stand-in " + std::to_string(++m_wrecks), m_sim->motor().feet() + yawForward(m_sim->yaw()) * 2.5f, m_sim->yaw(), true});
+    m_notice = std::string("Stand-in for a broken ") + kind + ": " + std::to_string(n) + (n == 1 ? " thing in it" : " things in it");
 }
 
 void LootScene::onSave(SaveData& data) {

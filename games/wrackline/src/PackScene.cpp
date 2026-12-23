@@ -136,8 +136,9 @@ void PackScene::lootHud(bool other) {
         s.prompt = std::string(pad ? "Hold X   " : "E   ") + (d ? d->name : stack.item) + (stack.count > 1 ? " x" + std::to_string(stack.count) : "") + kg;
     } else if (t.type == Loot::Target::Type::Case) {
         const Loot::Case& c = m_loot->cases()[static_cast<size_t>(t.index)];
-        if (m_loot->opening() >= 0) s.prompt = "Opening the supply case";
-        else if (c.sealed) s.prompt = std::string(pad ? "Hold X" : "Hold E") + "   Open the supply case";
+        const bool wreck = !c.machine.empty();
+        if (m_loot->opening() >= 0) s.prompt = wreck ? "Searching the wreck" : "Opening the supply case";
+        else if (c.sealed) s.prompt = std::string(pad ? "Hold X" : "Hold E") + "   " + (wreck ? "Search the " + c.name : "Open the supply case");
         else s.prompt = std::string(pad ? "Hold X   " : "E   ") + c.name;
     }
     m_lootHud.update(s);

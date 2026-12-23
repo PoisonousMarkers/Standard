@@ -23,6 +23,15 @@
     {"id": "rocket_motor",    "name": "Rocket motor",    "kind": "part",  "kg": 1.5, "stack": 3,  "found": [1, 3]},
     {"id": "beam_emitter",    "name": "Beam emitter",    "kind": "part",  "kg": 3.0, "stack": 1,  "found": [1, 1]},
 
+    // The cores: one from each robot, out of its wreck and from nowhere else (loot.json, "machines"). The master cell is the
+    // design's and the Gantry's; the other five and all the weights are PLACEHOLDERS. The two light ones fit the dry pouch.
+    {"id": "lark_core",       "name": "Lark core",       "kind": "core",  "kg": 0.6, "stack": 2, "gain": "Keeps a Lark level in any wind"},
+    {"id": "picker_core",     "name": "Picker core",     "kind": "core",  "kg": 0.8, "stack": 2, "gain": "Fires a Picker's pulses in step"},
+    {"id": "drover_core",     "name": "Drover core",     "kind": "core",  "kg": 1.8, "stack": 1, "gain": "Drives a Drover and spins its gun"},
+    {"id": "locker_core",     "name": "Locker core",     "kind": "core",  "kg": 2.5, "stack": 1, "gain": "Aims eighteen rockets at once"},
+    {"id": "bulwark_core",    "name": "Bulwark core",    "kind": "core",  "kg": 4.0, "stack": 1, "gain": "Holds the charge of a rail gun"},
+    {"id": "master_cell",     "name": "Master cell",     "kind": "core",  "kg": 6.0, "stack": 1, "gain": "Runs a whole Gantry"},
+
     // The gun mods, with the ids and tiers of gun_mods.json. loot.json says how often each tier turns up in a case.
     {"id": "halyard_barrel_long_1", "name": "Long barrel 1, Halyard", "kind": "mod", "tier": 1, "kg": 0.7, "stack": 1, "cases": true, "bulky": true,
      "family": "halyard_barrel_long", "gun": "halyard", "part": "barrel", "fitted": 0, "gain": "Full damage 10 m further out"},
@@ -117,7 +126,6 @@
 
     {"id": "power_cell",      "name": "Power cell",      "kind": "power", "kg": 3.0, "stack": 2,  "found": [1, 1], "cases": true},
     {"id": "capacitor_bank",  "name": "Capacitor bank",  "kind": "power", "kg": 6.0, "stack": 1,  "found": [1, 1], "cases": true},
-    {"id": "master_cell",     "name": "Master cell",     "kind": "power", "kg": 6.0, "stack": 1,  "found": [1, 1]},
 
     {"id": "medicine",        "name": "Medicine",        "kind": "goods", "kg": 0.2, "stack": 5,  "found": [1, 3], "cases": true},
     {"id": "books",           "name": "Books",           "kind": "goods", "kg": 0.8, "stack": 4,  "found": [1, 2], "cases": true},

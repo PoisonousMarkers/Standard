@@ -15,6 +15,7 @@
     // PLACEHOLDERS
     "Weight Is A Limit": true,       // the pack takes nothing past 45 kg. false: it does, and you can only walk
     "Case Keeps Progress": false,    // letting go starts the 3 seconds over
+    "Wreck Heard From": 20,          // m, while you search one
     "Fewest In A Case": 2,           // stacks, without the mod
     "Most In A Case": 4,
     "Reach": 1.9,                    // m
@@ -96,13 +97,22 @@
     }
   },
 
-  // What board 03 says you take from each machine. The chances are PLACEHOLDERS.
+  // What the wreck of each robot holds: you go to it and hold the use key to search it.
+  // "parts" is what board 03 says you take from each machine; they are ordinary things.
+  // "core" is the one thing only that robot has: no case holds it and no trader sells it. A wreck with one in it glows violet.
+  // The cores, all chances, "search" (s) and "size" (m: across, up, along; from where you can reach it) are PLACEHOLDERS.
   "machines": {
-    "lark":    [{"item": "camera_glass", "chance": 0.8}, {"item": "fan_motor", "chance": 0.6}],
-    "picker":  [{"item": "pulse_emitter", "chance": 0.8}, {"item": "battery", "chance": 0.6}],
-    "drover":  [{"item": "wheel_motor", "chance": 0.8}, {"item": "shell_plate", "chance": 1.0}, {"item": "gun_barrels", "chance": 0.5}],
-    "locker":  [{"item": "rocket_motor", "chance": 0.9}, {"item": "wiring", "chance": 0.8}],
-    "bulwark": [{"item": "gun_coil", "chance": 1.0}, {"item": "ceramic_plate", "chance": 1.0}, {"item": "power_cell", "chance": 0.7}],
-    "gantry":  [{"item": "beam_emitter", "chance": 1.0}, {"item": "master_cell", "chance": 1.0}]
+    "lark":    {"name": "Lark",    "core": "lark_core",    "core chance": 0.25, "search": 1.5, "size": [0.6, 0.4, 0.8],
+                "parts": [{"item": "camera_glass", "chance": 0.8}, {"item": "fan_motor", "chance": 0.6}]},
+    "picker":  {"name": "Picker",  "core": "picker_core",  "core chance": 0.25, "search": 1.5, "size": [0.9, 0.8, 1.1],
+                "parts": [{"item": "pulse_emitter", "chance": 0.8}, {"item": "battery", "chance": 0.6}]},
+    "drover":  {"name": "Drover",  "core": "drover_core",  "core chance": 0.4,  "search": 2.0, "size": [1.3, 1.2, 1.8],
+                "parts": [{"item": "wheel_motor", "chance": 0.8}, {"item": "shell_plate", "chance": 1.0}, {"item": "gun_barrels", "chance": 0.5}]},
+    "locker":  {"name": "Locker",  "core": "locker_core",  "core chance": 0.6,  "search": 2.5, "size": [2.0, 1.8, 2.8],
+                "parts": [{"item": "rocket_motor", "chance": 0.9}, {"item": "wiring", "chance": 0.8}]},
+    "bulwark": {"name": "Bulwark", "core": "bulwark_core", "core chance": 1.0,  "search": 3.0, "size": [2.4, 1.8, 3.5],
+                "parts": [{"item": "gun_coil", "chance": 1.0}, {"item": "ceramic_plate", "chance": 1.0}, {"item": "power_cell", "chance": 0.7}]},
+    "gantry":  {"name": "Gantry",  "core": "master_cell",  "core chance": 1.0,  "search": 4.0, "size": [4.0, 2.5, 4.0],
+                "parts": [{"item": "beam_emitter", "chance": 1.0}]}
   }
 }

@@ -7,8 +7,8 @@ namespace wl {
 
 namespace {
 
-constexpr const char* kKeys[] = {"scrap", "part", "mod", "power", "goods", "plan", "page", "gun", "ammo", "aid", "gadget", "tool", "key", "pack", "wear"};
-constexpr const char* kNames[] = {"Scrap", "Part", "Gun mod", "Power", "Goods", "Plan", "Ledger page", "Gun", "Ammunition", "Aid", "Gadget", "Tool", "Key", "Pack", "Clothing"};
+constexpr const char* kKeys[] = {"scrap", "part", "core", "mod", "power", "goods", "plan", "page", "gun", "ammo", "aid", "gadget", "tool", "key", "pack", "wear"};
+constexpr const char* kNames[] = {"Scrap", "Part", "Robot core", "Gun mod", "Power", "Goods", "Plan", "Ledger page", "Gun", "Ammunition", "Aid", "Gadget", "Tool", "Key", "Pack", "Clothing"};
 static_assert(std::size(kKeys) == static_cast<size_t>(ItemKind::Count) && std::size(kNames) == std::size(kKeys));
 
 [[noreturn]] void wrong(const std::string& what) { throw std::runtime_error(what); }
@@ -30,10 +30,15 @@ template <typename Fn> bool guarded(const char* file, const std::string& text, s
     }
 }
 
-void checkMachines(const std::vector<ItemDef>& items, const std::map<std::string, std::vector<Salvage>>& machines) {
-    for (const auto& [machine, parts] : machines)
-        for (const Salvage& s : parts)
-            if (std::none_of(items.begin(), items.end(), [&](const ItemDef& d) { return d.id == s.item; })) wrong(machine + " drops \"" + s.item + "\", which is not an item");
+void checkMachines(const std::vector<ItemDef>& items, const std::map<std::string, Machine>& machines) {
+    const auto find = [&](const std::string& id) { return std::find_if(items.begin(), items.end(), [&](const ItemDef& d) { return d.id == id; }); };
+    for (const auto& [id, m] : machines) {
+        if (const auto core = find(m.core); core == items.end() || core->kind != ItemKind::Core) wrong(id + " holds \"" + m.core + "\", which is not a core");
+        for (const auto& [other, o] : machines)
+            if (other < id && o.core == m.core) wrong(id + " and " + other + " hold the same core");
+        for (const Salvage& s : m.parts)
+            if (const auto part = find(s.item); part == items.end() || part->kind == ItemKind::Core) wrong(id + " has \"" + s.item + "\" among its parts, which is not an ordinary item");
+    }
 }
 
 } // namespace
@@ -99,6 +104,7 @@ bool LootData::parseItems(const std::string& text, std::string* error) {
             if (d.kind == ItemKind::Gun && d.stack != 1) wrong(d.id + " is a gun, so its stack is 1");
             if (d.kg <= 0.0f) wrong(d.id + " weighs nothing");
             if (d.stack < 1) wrong(d.id + " needs a stack of at least 1");
+            if (d.kind == ItemKind::Core && d.inCases) wrong(d.id + " is a core, which no case has");
             if (d.foundMin < 1 || d.foundMax < d.foundMin || d.foundMax > d.stack) wrong(d.id + ": \"found\" has to lie between 1 and its stack");
             if (std::any_of(read.begin(), read.end(), [&](const ItemDef& o) { return o.id == d.id; })) wrong(d.id + " is there twice");
             read.push_back(std::move(d));
@@ -131,6 +137,7 @@ bool LootData::parseLoot(const std::string& text, std::string* error) {
         number("Case Open Time", r.openTime, 0.0f);
         number("Case Heard From", r.openNoise, 0.0f);
         r.keepProgress = n.value("Case Keeps Progress", r.keepProgress);
+        number("Wreck Heard From", r.searchNoise, 0.0f);
         whole("Fewest Cases", r.casesMin, 0);
         whole("Most Cases", r.casesMax, r.casesMin);
         whole("Fewest In A Case", r.stacksMin, 0);
@@ -181,9 +188,22 @@ bool LootData::parseLoot(const std::string& text, std::string* error) {
             }
             where[key] = std::move(site);
         }
-        std::map<std::string, std::vector<Salvage>> broken;
-        for (const auto& [machine, parts] : j.at("machines").items())
-            for (const Json& p : parts) broken[machine].push_back({p.at("item").get<std::string>(), p.value("chance", 1.0f)});
+        std::map<std::string, Machine> broken;
+        for (const auto& [id, b] : j.at("machines").items()) {
+            Machine m;
+            m.name = b.at("name").get<std::string>();
+            m.core = b.at("core").get<std::string>();
+            m.coreChance = b.value("core chance", m.coreChance);
+            m.searchTime = b.value("search", m.searchTime);
+            const Json& size = b.at("size"); // whole, like a case's: across, up and along
+            m.half = vec3(size.at(0).get<float>(), size.at(1).get<float>(), size.at(2).get<float>()) * 0.5f;
+            if (m.name.empty()) wrong(id + " has no name");
+            if (m.coreChance < 0.0f || m.coreChance > 1.0f) wrong(id + ": \"core chance\" lies between 0 and 1");
+            if (m.searchTime < 0.0f) wrong(id + ": \"search\" is too small");
+            if (m.half.x <= 0.0f || m.half.y <= 0.0f || m.half.z <= 0.0f) wrong(id + " has no size");
+            for (const Json& p : b.at("parts")) m.parts.push_back({p.at("item").get<std::string>(), p.value("chance", 1.0f)});
+            broken[id] = std::move(m);
+        }
         checkMachines(items, broken);
         rules = r;
         sites = std::move(where);

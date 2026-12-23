@@ -230,6 +230,7 @@ vec4 kindColour(ItemKind k) {
     switch (k) {
     case ItemKind::Scrap: return color::hex(0x9b958b, 1.0f);
     case ItemKind::Part: return color::hex(0x6f8791, 1.0f);
+    case ItemKind::Core: return kCore;
     case ItemKind::Mod: return color::hex(0xdfe4e6, 1.0f);
     case ItemKind::Power: return color::hex(0x6fa9c9, 1.0f);
     case ItemKind::Goods: return color::hex(0xc07a6c, 1.0f);

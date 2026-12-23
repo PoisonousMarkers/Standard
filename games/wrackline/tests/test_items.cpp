@@ -38,7 +38,7 @@ std::string swapped(std::string text, const std::string& from, const std::string
 TEST_CASE("items: every weight lies in the range for its kind") {
     const LootData d = shippedLoot();
     struct Range { ItemKind kind; float least, most; };
-    const Range ranges[] = {{ItemKind::Scrap, 1.0f, 4.0f}, {ItemKind::Part, 0.5f, 3.0f}, {ItemKind::Mod, 0.2f, 0.9f}, {ItemKind::Power, 1.0f, 6.0f},
+    const Range ranges[] = {{ItemKind::Scrap, 1.0f, 4.0f}, {ItemKind::Part, 0.5f, 3.0f}, {ItemKind::Core, 0.5f, 6.0f}, {ItemKind::Mod, 0.2f, 0.9f}, {ItemKind::Power, 1.0f, 6.0f},
                             {ItemKind::Goods, 0.2f, 2.0f}, {ItemKind::Plan, 0.1f, 0.1f}, {ItemKind::Page, 0.1f, 0.1f},
                             // Board 06 for the guns. The rest are placeholders, so only that they are light enough to take along.
                             {ItemKind::Gun, 1.0f, 14.0f}, {ItemKind::Ammo, 0.005f, 0.5f}, {ItemKind::Aid, 0.05f, 0.5f}, {ItemKind::Gadget, 0.3f, 2.0f},
@@ -125,8 +125,8 @@ TEST_CASE("loot.json: the limits of the design, and sites that make sense") {
     CHECK(d.sites.at("cable_halls").places.size() == 10);
     CHECK(d.sites.at("keelyard").places.size() == 9);
     for (const char* m : {"lark", "picker", "drover", "locker", "bulwark", "gantry"}) CHECK(d.machines.count(m) == 1);
-    for (const auto& [machine, parts] : d.machines)
-        for (const Salvage& s : parts) {
+    for (const auto& [machine, m] : d.machines)
+        for (const Salvage& s : m.parts) {
             INFO(machine, " ", s.item);
             CHECK(s.chance > 0.0f);
             CHECK(s.chance <= 1.0f);

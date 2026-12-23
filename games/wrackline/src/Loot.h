@@ -1,6 +1,6 @@
 #pragma once
-// Loot in the world and in the hands: things lying on the ground, sealed supply cases, what broken
-// machines leave behind, and the pack. No devices and no screen, so tests can run it alone. It knows
+// Loot in the world and in the hands: things lying on the ground, sealed supply cases, the wrecks of
+// broken machines, and the pack. No devices and no screen, so tests can run it alone. It knows
 // nothing of the raid or the robots: whoever runs it says where cases can stand, which machine broke,
 // and passes on the noise it makes and the weight it adds.
 #include "Pack.h"
@@ -28,6 +28,8 @@ struct BrokenMachine {
     std::string kind; // as in loot.json: "drover"
     std::string id;
     vec3 at{0.0f};
+    float yaw = 0.0f;
+    bool gone = false; // nothing of the robot stays to be seen, so the wreck needs a body of its own
 };
 
 class Loot {
@@ -54,6 +56,8 @@ public:
         Spot spot;
         bool sealed = true;   // white light on
         bool bag = false;     // left behind by someone, not a company case
+        std::string machine;  // the wreck of one, as in loot.json; empty for the rest
+        bool body = false;    // of a wreck: drawn here, because nothing else shows it
         Store holds;
         float progress = 0.0f; // seconds of opening
         // drawing
@@ -75,6 +79,7 @@ public:
         int index = -1;
     };
     const Target& target() const { return m_target; } // what the use key would work on
+    bool holdsCore(const Case& c) const;             // a wreck with one glows until it is taken out
     int opening() const { return m_opening; }         // which case is being opened, or -1
     float openProgress() const;                       // 0..1
 
@@ -82,7 +87,7 @@ public:
     void place(const Stack& s, const vec3& at, const vec3& velocity = vec3(0.0f));
     // An open bag with things in it, for the pack you lost. Gives its index among the cases.
     int leaveBag(const std::string& name, const Spot& where, const std::vector<Stack>& things);
-    // Parts of a machine fall out around it, once for each id. Gives how many stacks.
+    // Its wreck can be searched from now on, once for each id. Gives how many stacks are in it.
     int machineBroke(const BrokenMachine& m);
 
     // --- The hands ---
@@ -114,6 +119,10 @@ private:
     void clearWorld();
     void fill(Case& c, const LootSite& site, Dice dice) const;
     void build(Case& c);  // body, look and light
+    void buildWreck(Case& c);
+    const Machine* machineOf(const Case& c) const; // null: not a wreck
+    vec3 halfOf(const Case& c) const;
+    float timeFor(const Case& c) const; // s to open it
     bool fromModel(Case& c, const struct Prop& model);
     void shine(Case& c);  // the light that falls out of its lamp
     void dress(Case& c);  // lamp and lid as they should be now
@@ -130,7 +139,7 @@ private:
     Navigation* m_nav;
     std::vector<Case> m_cases;
     std::vector<Item> m_ground;
-    std::vector<std::string> m_broken; // machines that have been emptied
+    std::vector<std::string> m_broken; // machines that have left a wreck
     LootInput m_in; // of the last step
     Target m_target;
     int m_opening = -1;

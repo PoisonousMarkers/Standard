@@ -45,7 +45,10 @@ PretendHaul pretendRaid(const LootData& data, Pack pack, u64 seed, const Raider&
         for (int i = 0; i < n; ++i) loot.machineBroke({kind, kind + std::to_string(i), vec3(500.0f, 0.0f, 0.0f)});
         haul.machines += n;
     }
-    for (const Loot::Item& i : loot.ground()) there.push_back(i.stack);
+    for (const Loot::Case& c : loot.cases())
+        if (!c.machine.empty())
+            for (const Stack& s : c.holds.slots)
+                if (!s.empty()) there.push_back(s);
 
     for (int fired = 0; fired < raider.rounds; ++fired) {
         const auto used = [&](const Store& s) {

@@ -279,12 +279,12 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
     for (const Noise& n : m_loot.noises) m_sim.makeNoise(n);
     m_loot.noises.clear();
 
-    // What a machine had in it, once it has come apart.
+    // A machine that has come apart can be searched.
     const std::vector<Post>& posts = m_sim.field()->posts;
     for (const auto& r : m_sim.robots())
         if (r->finished()) {
             const vec3 at = r->position();
-            m_loot.machineBroke({salvageOf(r->kind()), posts[static_cast<size_t>(r->id() - 1)].id, {at.x, std::max(at.y, m_sim.field()->ground(at)), at.z}});
+            m_loot.machineBroke({salvageOf(r->kind()), posts[static_cast<size_t>(r->id() - 1)].id, {at.x, std::max(at.y, m_sim.field()->ground(at)), at.z}, r->yaw(), r->kind() == RobotKind::Lark});
         }
 
     m_raid->step({motor.feet(), m_sim.alive(), use.pressed && use.able && raids}, dt);
