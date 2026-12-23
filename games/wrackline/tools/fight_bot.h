@@ -7,7 +7,7 @@
 #include "Sim.h"
 #include <cstdarg>
 #include <cstdio>
-#include <deque>
+#include <map>
 #include <optional>
 
 namespace wl::fight {
@@ -21,7 +21,7 @@ struct Skill {
     const char* name = "";
     float reaction = 0.25f;  // s from seeing something to doing something about it
     // Aiming
-    float error = 1.10f;     // degrees he is off once he has settled on something: half of the time less than about this
+    float error = 0.80f;     // degrees he is off once he has settled on something: half of the time less than about this
     float flick = 0.10f;     // share of a quick turn he is off by when it ends
     float settles = 0.30f;   // s that takes to go away
     float lag = 0.16f;       // s he follows behind something that moves
@@ -29,7 +29,7 @@ struct Skill {
     float leads = 0.7f;      // share of the bullet's flight he aims ahead
     float hand = 11.0f;      // how quickly the view closes in on where he wants it, 1/s
     float recoil = 0.6f;     // share of the kick he pulls down at once; the rest after a moment
-    float sure = 1.35f;      // shoots when he is at most this many times the size of the thing off it
+    float sure = 1.1f;      // shoots when he is at most this many times the size of the thing off it
     float click = 0.18f;     // s between two pulls of the trigger at best
     float holds = 1.5f;      // an automatic: lets go when the spread is this many times what he shoots at
     // Knowing
@@ -47,9 +47,9 @@ inline const std::array<Skill, 3>& skills() {
     static const std::array<Skill, 3> all = [] {
         Skill slow, usual, good;
         slow.name = "slow", usual.name = "usual", good.name = "good";
-        slow.reaction = 0.35f, slow.error = 1.4f, slow.sure = 1.7f, slow.flick = 0.16f, slow.settles = 0.45f, slow.lag = 0.22f, slow.predicts = 0.5f, slow.leads = 0.3f, slow.hand = 8.0f;
-        slow.recoil = 0.35f, slow.click = 0.25f, slow.holds = 3.0f, slow.weak = false, slow.strafes = 0.4f, slow.dodges = 0.3f, slow.cover = 3.0f, slow.hurtAt = 35.0f;
-        good.reaction = 0.18f, good.error = 0.75f, good.sure = 1.1f, good.flick = 0.06f, good.settles = 0.20f, good.lag = 0.11f, good.predicts = 0.85f, good.leads = 0.95f, good.hand = 16.0f;
+        slow.reaction = 0.35f, slow.error = 1.0f, slow.sure = 1.15f, slow.flick = 0.16f, slow.settles = 0.45f, slow.lag = 0.22f, slow.predicts = 0.5f, slow.leads = 0.3f, slow.hand = 8.0f;
+        slow.recoil = 0.45f, slow.click = 0.25f, slow.holds = 2.2f, slow.weak = false, slow.strafes = 0.4f, slow.dodges = 0.3f, slow.cover = 3.0f, slow.hurtAt = 35.0f;
+        good.reaction = 0.18f, good.error = 0.55f, good.sure = 0.9f, good.flick = 0.06f, good.settles = 0.20f, good.lag = 0.11f, good.predicts = 0.85f, good.leads = 0.95f, good.hand = 16.0f;
         good.recoil = 0.85f, good.click = 0.14f, good.holds = 1.1f, good.flanks = good.strips = true, good.strafes = 0.85f, good.dodges = 0.85f, good.cover = 9.0f, good.hurtAt = 50.0f;
         return std::array<Skill, 3>{slow, usual, good};
     }();
@@ -268,6 +268,7 @@ public:
 
     bool covered() const { return m_covered; }
     const char* doing() const { return m_doing; }
+    const char* idle() const { return m_idle; } // why he does not shoot; null: he does
     float off() const { return m_off; } // degrees from what he shoots at
     const Robot* target() const { return m_target; }
 
@@ -298,6 +299,15 @@ private:
         case RobotKind::Locker: return r.position() + vec3(0, 0.55f, 0);
         case RobotKind::Gantry: return r.position() + vec3(0, 9.0f, 0);
         default: return r.position();
+        }
+    }
+    static float bulk(const Robot& r) { // m, half of what one sees of it, across and up
+        switch (r.kind()) {
+        case RobotKind::Lark: return 0.25f;
+        case RobotKind::Picker: return 0.32f;
+        case RobotKind::Bulwark: return 1.1f;
+        case RobotKind::Gantry: return 2.5f;
+        default: return 0.5f;
         }
     }
     bool clear(const vec3& a, const vec3& b) const {
@@ -490,6 +500,7 @@ private:
         m_sinceClick += kStep;
         if (m_sim.bandaging()) {
             in.aim = false;
+            m_idle = "bandages";
             return;
         }
         const bool rolls = m_sim.motor().state() == MoveState::Roll;
@@ -513,25 +524,28 @@ private:
         const float full = static_cast<float>(std::max(w.magazine, 1)), share = static_cast<float>(g.ammo()) / full;
         if (!g.reloading() && g.reserve(g.current()) > 0 && ((m_covered && share < 0.6f) || (!m_visible && m_time - m_lastSeen > 0.5f && share < 0.75f))) in.reloadPressed = true;
         // --- Trigger ---
-        if (!m_onSpot || rolls || m_away || g.reloading()) return;
-        if (g.ammo() == 0) return;
-        const float size = math::degrees(std::atan(m_spot.radius / std::max(m_metres, 0.5f)));
+        m_idle = g.reloading() ? "reloads" : rolls ? "rolls" : m_away ? "runs" : !m_visible ? "sees nothing" : !m_onSpot ? "finds nothing to hit" : nullptr;
+        if (m_idle || !m_onSpot || g.ammo() == 0) return;
+        // He shoots when he is on the machine, though he means a certain spot of it; a weak point he wants to hit.
+        const bool fine = m_target && m_spot.part >= 0 && m_target->body().parts[static_cast<size_t>(m_spot.part)].kind == PartKind::Weak;
+        const float size = math::degrees(std::atan((fine ? 1.5f * m_spot.radius : std::max(m_spot.radius, bulk(*m_target))) / std::max(m_metres, 0.5f)));
         const float cone = m_sim.spread();
         const bool shot = w.pellets > 1;
-        if (m_metres > (shot ? 1.7f * std::max(goodRange(w), 6.0f) : 90.0f)) return; // no use from here
+        if (m_metres > (shot ? 1.7f * std::max(goodRange(w), 6.0f) : 90.0f)) return m_idle = "is too far off", void(); // no use from here
         const float near = std::max(size, 0.35f * m_skill.error) + (shot ? 0.35f * w.aimSpread : 0.0f);
         const bool settled = g.aimBlend() > (m_metres < 7.0f ? 0.3f : 0.95f);
         // Lets go when the spread has grown too wide for what he shoots at, and waits until it is back.
         if (cone > std::max(m_skill.holds * size, w.aimSpread + 0.25f) && !shot) m_waits = true;
         else if (cone < std::max(0.7f * m_skill.holds * size, w.aimSpread + 0.12f) || shot) m_waits = false;
-        const bool on = m_off < near * m_skill.sure * (m_fired ? 1.6f : 1.0f);
-        if (!settled || !on || m_waits) return;
+        const bool on = m_off < near * m_skill.sure * (g.sinceShot() < 0.4f ? 1.6f : 1.0f);
+        m_idle = !settled ? "raises the gun" : m_waits ? "lets the spread settle" : !on ? "is off the target" : nullptr;
+        if (m_idle) return;
         if (m_checked + 0.1f < m_time) { // the dot is on something in front of it, or the barrel is
             m_checked = m_time;
             m_blocked = m_sim.aim(1.0f).blocked;
             m_blockedFor = m_blocked ? m_blockedFor + 0.1f : 0.0f;
         }
-        if (m_blocked) return;
+        if (m_blocked) return m_idle = "has something in the way", void();
         if (w.automatic) {
             in.fireHeld = true;
             in.firePressed = !m_fired;
@@ -876,6 +890,7 @@ private:
     float m_goalUntil = 0.0f, m_side = 1.0f, m_stuck = 0.0f, m_dodgeUntil = 0.0f, m_nextMarks = 0.0f, m_nextCovered = 0.0f, m_coveredFor = 0.0f, m_coverTried = -10.0f;
     bool m_away = false, m_dodgeRoll = false, m_jump = false, m_warned = false, m_marked = false, m_minds = false, m_covered = false, m_toCover = false;
     const char* m_doing = "stands";
+    const char* m_idle = "reacts";
 };
 
 // What all fights of a run share; nothing in it changes.
@@ -1034,6 +1049,7 @@ inline Result play(const Data& data, const Setup& s) {
     if (!s.ambush) sim.makeNoise({sim.motor().feet(), 200.0f, true, Sound::Gunfire});
     const char* doing = "";
     bool reloading = false, covered = false, bandaging = false;
+    std::map<std::string, int> idle; // steps, by why he did not shoot
     float dry = 0.0f;
     const WeaponTuning& gun = sim.guns().weapon(s.gun);
     int bandages = sim.bandages();
@@ -1132,6 +1148,7 @@ inline Result play(const Data& data, const Setup& s) {
             say("he", "%s%s", doing, covered ? ", out of sight" : "");
         }
         if (begun >= 0.0f) {
+            if (s.trace) ++idle[player.idle() ? player.idle() : "shoots"];
             r.reloading += sim.guns().reloading() ? kStep : 0.0f;
             r.covered += player.covered() ? kStep : 0.0f;
         }
@@ -1154,6 +1171,7 @@ inline Result play(const Data& data, const Setup& s) {
     r.metres = r.shots > 0 ? metres / static_cast<float>(r.shots) : 0.0f;
     r.left = sim.health();
     static constexpr const char* kEnds[] = {"won", "died", "out of rounds", "time is up"};
+    for (const auto& [why, steps] : idle) say("he", "%s for %.1f s", why.c_str(), static_cast<double>(static_cast<float>(steps) * kStep));
     say("END", "%s after %.1f s: %d shots, %d of %d bullets hit, %.0f damage taken, %d bandages", kEnds[static_cast<size_t>(r.end)], static_cast<double>(r.seconds), r.shots, r.hits, r.bullets, static_cast<double>(r.hurt), r.bandages);
     return r;
 }
