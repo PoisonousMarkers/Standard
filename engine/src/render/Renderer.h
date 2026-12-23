@@ -328,6 +328,8 @@ struct ParticleDrawParams {
     vec2 pivot{0.0f};        // the point of the quad that sits on the particle, -1..1 from its middle
     bool blendFrames = false; // use the instances' second frame, and never sample a neighbouring frame
     float roundness = 0.0f;  // lit: 0 flat, 1 shaded like a ball by the sun and the sky
+    bool gas = false;        // the texture holds light and heat, not colour (ParticleEmitter::gas)
+    float glow = 0.0f;       // gas: how bright its heat shines
     AABB bounds{};           // world bounds, for sorting between emitters
 };
 
@@ -689,7 +691,7 @@ private:
     void createPipelines();
     void releasePipelines();
     SDL_GPUGraphicsPipeline* makeFullscreenPipeline(const char* fragName, u32 samplers, SDL_GPUTextureFormat format,
-                                                    bool additive = false);
+                                                    const SDL_GPUColorTargetBlendState& blend = {});
     void ensureTargets(u32 width, u32 height);
     void releaseTargets();
     void ensureShadowMaps();
@@ -723,11 +725,11 @@ private:
     void drawSky(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const void* frameConstants, u32 size);
     void passPrepass(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
     void passSSAO(SDL_GPUCommandBuffer* cmd);
-    // part: 0 the whole pass; 1 sky and opaque meshes only; 2 transparent meshes and particles
+    // part: 0 the whole pass; 1 sky and opaque meshes only; 2 transparent meshes
     // only (loading what part 1 stored); 3 the sky only (ray tracing lights the meshes). GPU
     // timing splits it in two.
     void passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque, const std::vector<Batch>& transparent, int part = 0);
-    void drawParticleBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd);
+    void passParticles(SDL_GPUCommandBuffer* cmd);
     // Marks on surfaces (RendererDecals.cpp).
     void createDecalPipeline();
     void releaseDecals();
@@ -760,7 +762,7 @@ private:
     void gatherRtInstances();
     RtFrame makeRtFrame() const;
     void passUpscale(SDL_GPUCommandBuffer* cmd);
-    // What passTemporal does: fog composite and TAA in one, only the composite (FogToPost: into
+    // What passTemporal does: the TAA, only a copy (FogToPost: into
     // m_post), or only TAA on m_resolved (the painterly pass goes in between).
     enum class Temporal { Full, FogOnly, FogToPost, Resolve };
     void passTemporal(SDL_GPUCommandBuffer* cmd, Temporal part);
@@ -810,6 +812,7 @@ private:
     SDL_GPUGraphicsPipeline* m_ssaoBlurPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_fogPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_fogBlurPipeline = nullptr;
+    SDL_GPUGraphicsPipeline* m_fogOverPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_probePipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_sunShadowPipeline = nullptr;
     SDL_GPUGraphicsPipeline* m_skyPipeline = nullptr;

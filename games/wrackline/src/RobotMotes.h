@@ -24,7 +24,7 @@ struct Mote {
     float turn = 0.0f, spin = 0.0f;        // radians, and radians a second
     vec3 colour{1.0f}, later{1.0f};        // linear, at the start and at the end; more than 1 glows
     float alpha = 1.0f;
-    float frame = 0.0f;                    // of the picture sheet
+    float frame = 0.0f;                    // of the sheet, where its smoke begins
 };
 
 class RobotMotes {
@@ -34,6 +34,7 @@ public:
 
     void build(Renderer& r); // the pictures; without it nothing is drawn, everything else works
     void add(MoteKind kind, const Mote& m); // when there are too many, instead of the oldest
+    void flame(const vec3& foot, float size, float alpha, float seed); // a fire, for this frame only; seed: which moment of it
     void update(float dt);
     void draw(Renderer& r) const;
     void clear();
@@ -48,7 +49,9 @@ public:
 private:
     std::array<std::vector<Mote>, kMoteKinds> m_motes;
     std::array<size_t, kMoteKinds> m_next{};
-    TextureRef m_smoke;
+    TextureRef m_smoke, m_fire;
+    mutable std::vector<ParticleInstance> m_flames;
+    float m_clock = 0.0f;
     bool m_built = false;
     u32 m_seed = 11;
 };

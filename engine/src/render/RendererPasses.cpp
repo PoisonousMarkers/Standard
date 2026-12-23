@@ -866,7 +866,7 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
     SDL_GPUDepthStencilTargetInfo d{};
     d.texture = m_depth.texture;
     d.load_op = SDL_GPU_LOADOP_LOAD;
-    d.store_op = drawTransparent ? SDL_GPU_STOREOP_DONT_CARE : SDL_GPU_STOREOP_STORE;
+    d.store_op = drawTransparent && m_particleBatches.empty() ? SDL_GPU_STOREOP_DONT_CARE : SDL_GPU_STOREOP_STORE;
     d.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
     d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &ci, 1, &d);
@@ -941,28 +941,50 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
                                   : MeshPipelines{m_transparentPipeline, m_skinnedTransparentPipeline});
         }
     }
-    if (drawTransparent) drawParticleBatches(pass, cmd);
     SDL_EndGPURenderPass(pass);
 }
 
-// 4b. Particles, after everything else in the HDR pass: one instanced draw per emitter,
+// 5. Volumetric fog (half resolution), laid over the picture.
+void Renderer::passFog(SDL_GPUCommandBuffer* cmd) {
+    if (!m_env.fog || !m_settings.volumetricFog || m_settings.debugView != RenderSettings::Debug::None) return;
+    fullscreen(cmd, m_fogPipeline, m_fog, {m_sceneDepth.texture, m_shadowMaps.texture, m_cascades.texture, m_skyMap.texture, m_roomLight.texture}, m_frameData,
+               m_frameDataSize, 0, false, {m_pointClamp, m_pointClamp, m_pointClamp, m_trilinearClamp, m_linearClamp});
+    fullscreen(cmd, m_fogBlurPipeline, m_fogBlur, {m_fog.texture, m_sceneDepth.texture}, m_frameData, m_frameDataSize,
+               0, false, {m_pointClamp, m_pointClamp});
+    fullscreen(cmd, m_fogOverPipeline, m_hdr, {m_fogBlur.texture, m_sceneDepth.texture}, m_frameData, m_frameDataSize, 0, true,
+               {m_linearClamp, m_pointClamp});
+}
+
+// 5b. Particles, over the lit and fogged picture: one instanced draw per emitter,
 // emitters far to near (each emitter's particles are already sorted on the CPU).
-void Renderer::drawParticleBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd) {
+void Renderer::passParticles(SDL_GPUCommandBuffer* cmd) {
     if (m_particleBatches.empty() || !m_particleBuffer) return;
     SD_PROFILE_SCOPE("Particles (draw)");
     std::stable_sort(m_particleBatches.begin(), m_particleBatches.end(),
                      [](const ParticleBatch& a, const ParticleBatch& b) { return a.sortKey > b.sortKey; });
 
+    SDL_GPUColorTargetInfo ci{};
+    ci.texture = m_hdr.texture;
+    ci.load_op = SDL_GPU_LOADOP_LOAD;
+    ci.store_op = SDL_GPU_STOREOP_STORE;
+    SDL_GPUDepthStencilTargetInfo d{};
+    d.texture = m_depth.texture;
+    d.load_op = SDL_GPU_LOADOP_LOAD;
+    d.store_op = SDL_GPU_STOREOP_DONT_CARE;
+    d.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+    d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &ci, 1, &d);
+
     struct ParticleVS {
-        mat4 viewProj;
         vec4 cameraRight;    // w = mode (0 billboard, 1 stretched, 2 upright, 3 level)
         vec4 cameraUp;       // w = stretch seconds
-        vec4 cameraPosition; // w = first instance
+        vec4 first;          // first instance, lit
         vec4 flipbook;       // columns, rows, pivot
     };
     struct ParticleFS {
         vec4 params;  // blend (0 add, 1 alpha, 2 premultiplied), softness, lit, has texture
         vec4 params2; // flipbook columns, rows, blend frames, roundness
+        vec4 params3; // gas, glow
     };
     const vec3 right = m_camera.right();
     const vec3 up = m_camera.up();
@@ -973,49 +995,46 @@ void Renderer::drawParticleBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer
         if (pipeline != bound) {
             SDL_BindGPUGraphicsPipeline(pass, pipeline);
             SDL_BindGPUVertexStorageBuffers(pass, 0, &m_particleBuffer, 1);
+            const SDL_GPUTextureSamplerBinding light[4] = {{m_shadowMaps.texture, m_pointClamp}, {m_cascades.texture, m_pointClamp},
+                                                           {m_skyMap.texture, m_trilinearClamp}, {m_roomLight.texture, m_linearClamp}};
+            SDL_BindGPUVertexSamplers(pass, 0, light, 4);
+            SDL_PushGPUVertexUniformData(cmd, 1, m_frameData, m_frameDataSize);
             SDL_PushGPUFragmentUniformData(cmd, 0, m_frameData, m_frameDataSize);
             bound = pipeline;
         }
         ParticleVS vs;
-        vs.viewProj = m_viewProj;
         vs.cameraRight = vec4(right, p.mode == ParticleRenderMode::Stretched ? 1.0f : p.mode == ParticleRenderMode::Upright ? 2.0f : p.mode == ParticleRenderMode::Level ? 3.0f : 0.0f);
         vs.cameraUp = vec4(up, std::max(p.stretch, 0.0f));
-        vs.cameraPosition = vec4(m_camera.position, static_cast<float>(b.first));
+        vs.first = vec4(static_cast<float>(b.first), p.lit > 0.0f || p.gas ? 1.0f : 0.0f, 0.0f, 0.0f);
         vs.flipbook = vec4(static_cast<float>(std::max(p.flipbookColumns, 1)), static_cast<float>(std::max(p.flipbookRows, 1)), p.pivot.x, p.pivot.y);
         SDL_PushGPUVertexUniformData(cmd, 0, &vs, sizeof(vs));
         ParticleFS fs;
         fs.params = vec4(static_cast<float>(p.blend), std::max(p.softness, 0.0f), std::clamp(p.lit, 0.0f, 1.0f),
                          p.texture ? 1.0f : 0.0f);
         fs.params2 = vec4(vs.flipbook.x, vs.flipbook.y, p.blendFrames ? 1.0f : 0.0f, std::clamp(p.roundness, 0.0f, 1.0f));
+        fs.params3 = vec4(p.gas ? 1.0f : 0.0f, std::max(p.glow, 0.0f), 0.0f, 0.0f);
         SDL_PushGPUFragmentUniformData(cmd, 1, &fs, sizeof(fs));
-        SDL_GPUTextureSamplerBinding tex[2] = {
+        SDL_GPUTextureSamplerBinding tex[3] = {
             {p.texture ? p.texture->handle() : m_white->handle(), m_trilinearClamp},
             {m_sceneDepth.texture, m_pointClamp},
+            {m_fogBlur.texture, m_linearClamp},
         };
-        SDL_BindGPUFragmentSamplers(pass, 0, tex, 2);
+        SDL_BindGPUFragmentSamplers(pass, 0, tex, 3);
         SDL_DrawGPUPrimitives(pass, 6, b.count, 0, 0);
         m_stats.drawCalls++;
         m_stats.particleDraws++;
         m_stats.triangles += 2 * b.count;
     }
+    SDL_EndGPURenderPass(pass);
 }
 
-// 5. Volumetric fog (half resolution).
-void Renderer::passFog(SDL_GPUCommandBuffer* cmd) {
-    if (!m_env.fog || !m_settings.volumetricFog || m_settings.debugView != RenderSettings::Debug::None) return;
-    fullscreen(cmd, m_fogPipeline, m_fog, {m_sceneDepth.texture, m_shadowMaps.texture, m_cascades.texture, m_skyMap.texture, m_roomLight.texture}, m_frameData,
-               m_frameDataSize, 0, false, {m_pointClamp, m_pointClamp, m_pointClamp, m_trilinearClamp, m_linearClamp});
-    fullscreen(cmd, m_fogBlurPipeline, m_fogBlur, {m_fog.texture, m_sceneDepth.texture}, m_frameData, m_frameDataSize,
-               0, false, {m_pointClamp, m_pointClamp});
-}
-
-// 6. Fog composite + TAA resolve into the history buffer.
+// 6. TAA resolve into the history buffer.
 void Renderer::passTemporal(SDL_GPUCommandBuffer* cmd, Temporal part) {
     const Target& out = part == Temporal::FogToPost ? m_post : m_history[m_historyIndex];
     FrameConstants fc;
     std::memcpy(&fc, m_frameData, sizeof(fc));
     if (part == Temporal::FogOnly || part == Temporal::FogToPost) fc.temporal.y = 0.0f;
-    if (part == Temporal::Resolve) fc.fogParams.z = 0.0f; // it is in the picture already
+    fc.fogParams.z = 0.0f; // the fog is in the picture already (passFog)
     if (m_settings.crisp && fc.temporal.y > 0.5f) fc.temporal.y = 2.0f; // bicubic history
     fullscreen(cmd, m_taaPipeline, out,
                {part == Temporal::Resolve ? m_resolved->texture : m_hdr.texture, m_fogBlur.texture, m_sceneDepth.texture,

@@ -1,96 +1,108 @@
-// Particle shading: texture (or a soft round dot) times the particle colour, optional
-// ambient / sun / point-light tint, soft fade into the scene depth, analytic fog.
+// Particle shading: a texture (or a soft round dot) times the particle colour, or smoke that was simulated
+// and is lit here ("gas"), soft fade into the scene depth, fog at the particle's own depth.
 // Output colour is premultiplied: additive particles are blended with ONE/ONE, alpha and
-// premultiplied ones with ONE/ONE_MINUS_SRC_ALPHA. Output alpha is the coverage: the
-// target's alpha is multiplied by 1 - coverage, and the volumetric fog composite
-// (taa.frag) fogs that share of the pixel at the depth behind and leaves the rest to the
-// particle, which has fogged itself at its own depth.
+// premultiplied ones with ONE/ONE_MINUS_SRC_ALPHA. The volumetric fog lies on the picture already
+// (fog_over.frag), so nothing is fogged a second time.
 #include "frame.hlsli"
 
 SD_TEXTURE2D(ParticleTex, 0);
 SD_TEXTURE2D(SceneDepth, 1);
+SD_TEXTURE2D(Fog, 2);
 
 cbuffer ParticleFS : register(b1, space3) {
-    float4 Params; // x blend (0 additive, 1 alpha, 2 premultiplied), y soft distance (m), z lit 0..1, w has texture
+    float4 Params;  // x blend (0 additive, 1 alpha, 2 premultiplied), y soft distance (m), z lit 0..1, w has texture
     float4 Params2; // x flipbook columns, y rows, z 1 = blend frames, w roundness 0..1
+    float4 Params3; // x 1 = gas, y how bright its heat shines
 };
 
 struct PSInput {
     float4 position : SV_Position;
-    float2 uv : TEXCOORD0;
-    float2 local : TEXCOORD1;
-    float4 color : TEXCOORD2;
-    float3 worldPos : TEXCOORD3;
-    float4 frames : TEXCOORD4;
-    float3 inFrame : TEXCOORD5;
-    float2 seen : TEXCOORD6;
+    float4 color : TEXCOORD0;
+    float4 frames : TEXCOORD1;
+    float4 inFrame : TEXCOORD2;
+    float4 sky : TEXCOORD3;
+    float3 sun : TEXCOORD4;
+    nointerpolation float3 sunWay : TEXCOORD5;
+    nointerpolation float3 upWay : TEXCOORD6;
+    float3 haze : TEXCOORD7;
 };
 
-float3 lighting(float3 worldPos, float2 seen) {
-    // Particles have no normal: wrap the light half way round (a sprite seen in a volume). A round
-    // one is a ball of it: brighter towards the sun and the sky, darker on the other side.
-    float3 n = mul(float3(seen, sqrt(saturate(1.0 - dot(seen, seen)))), (float3x3)View); // view to world
-    float3 light = Ambient.rgb * lerp(1.0, 0.8 + 0.3 * n.y, Params2.w);
-    if (SunDirection.w > 0.5) light += SunColor.rgb * INV_PI * lerp(0.5, saturate(0.4 + 0.5 * dot(n, SunDirection.xyz)), Params2.w);
-    int count = (int)FogParams.w;
-    [loop] for (int i = 0; i < MAX_POINT_LIGHTS; ++i) {
-        if (i >= count) break;
-        Light l = Lights[i];
-        float3 toLight = l.positionRadius.xyz - worldPos;
-        float dist = length(toLight);
-        if (dist >= l.positionRadius.w) continue;
-        float atten = lightFalloff(dist, l.positionRadius.w, Ambient.w) * spotFactor(l, toLight / max(dist, 1e-4));
-        light += l.colorIntensity.rgb * l.colorIntensity.a * atten * 0.5;
+static const float3 kEmber = float3(1.0, 0.30, 0.115);  // heat that is nearly gone
+static const float3 kFire = float3(1.0, 0.76, 0.50);    // and at its hottest: cream, never the amber of a weak point
+
+// Light from a direction that comes out of the smoke towards the camera. x right, y up, z out of the picture.
+float throughGas(float3 way, float side, float top, float a) {
+    float mean = 1.0 - 0.45 * a;                          // thin smoke is lit through from both sides
+    float x = saturate(mean + (way.x > 0.0 ? side : -side) * 1.1);
+    float y = way.y > 0.0 ? top : 0.10 + 0.75 * (1.0 - top) * (1.0 - 0.6 * a);
+    float z = way.z > 0.0 ? 0.55 + 0.35 * top : 1.7 * (1.0 - a) * (1.0 - a) + 0.12;  // behind it: only the thin edge glows
+    float3 w = way * way;
+    return w.x * x + w.y * y + w.z * z;
+}
+
+float4 picture(float4 inFrame, float4 frames) {
+    if (Params.w < 0.5) {  // soft round dot
+        float2 l = inFrame.xy * 2.0 - 1.0;
+        float a = saturate(1.0 - dot(l, l));
+        return float4(1.0, 1.0, 1.0, a * a);
     }
-    return light;
+    float2 size = 1.0 / Params2.xy;
+    float2 dx = ddx(inFrame.xy), dy = ddy(inFrame.xy), gx = dx * size, gy = dy * size;
+    if (Params2.z < 0.5) return ParticleTex.SampleGrad(ParticleTexSampler, (inFrame.xy + round(frames.xy)) * size, gx, gy);
+    // Half a texel of the mip in use stays between the sample and the edge, so the frames next to this one never show.
+    float2 edge = min(0.5 * max(abs(dx), abs(dy)), 0.5);
+    float2 at = clamp(inFrame.xy, edge, 1.0 - edge);
+    float4 now = ParticleTex.SampleGrad(ParticleTexSampler, (at + round(frames.xy)) * size, gx, gy);
+    if (inFrame.z <= 0.0) return now;
+    return lerp(now, ParticleTex.SampleGrad(ParticleTexSampler, (at + round(frames.zw)) * size, gx, gy), inFrame.z);
 }
 
 float4 main(PSInput input) : SV_Target0 {
-    float4 tex;
-    float2 dx = ddx(input.inFrame.xy), dy = ddy(input.inFrame.xy);
-    if (Params.w > 0.5 && Params2.z > 0.5) {
-        // Half a texel of the mip in use stays between the sample and the edge, so the frames next to
-        // this one never show.
-        float2 edge = min(0.5 * max(abs(dx), abs(dy)), 0.5);
-        float2 at = clamp(input.inFrame.xy, edge, 1.0 - edge), size = 1.0 / Params2.xy;
-        float2 gx = dx * size, gy = dy * size;
-        tex = lerp(ParticleTex.SampleGrad(ParticleTexSampler, (at + round(input.frames.xy)) * size, gx, gy),
-                   ParticleTex.SampleGrad(ParticleTexSampler, (at + round(input.frames.zw)) * size, gx, gy), input.inFrame.z);
-    } else if (Params.w > 0.5) {
-        tex = ParticleTex.Sample(ParticleTexSampler, input.uv);
-    } else {
-        // Soft round dot.
-        float r2 = dot(input.local, input.local);
-        float a = saturate(1.0 - r2);
-        tex = float4(1.0, 1.0, 1.0, a * a);
-    }
-    float3 tint = Params.z > 0.0 ? lerp(float3(1.0, 1.0, 1.0), lighting(input.worldPos, input.seen), Params.z) : float3(1.0, 1.0, 1.0);
+    float4 tex = picture(input.inFrame, input.frames);
+    float2 screenUv = input.position.xy * RenderSize.zw;
 
-    // Soft particles: fade out where the particle comes close to the surface behind it.
+    // Soft particles: fade out where the particle comes close to the surface behind it, and where it comes close to the eye.
     float fade = 1.0;
     if (Params.y > 0.0) {
-        float2 screenUv = input.position.xy * RenderSize.zw;
         float sceneZ = linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, screenUv, 0).r);
         float particleZ = linearDepth(input.position.z);
         fade = saturate((sceneZ - particleZ) / Params.y);
+        fade *= fade * (3.0 - 2.0 * fade);
+        if (Params.z > 0.0) fade *= saturate((particleZ - 0.25) / (0.4 + 1.5 * Params.y));
     }
 
-    // Fog between the camera and the particle (analytic, also when the fog is volumetric).
-    float fogT = 1.0;
-    if (FogParams.z > 0.5) {
-        float dist = length(CameraPos.xyz - input.worldPos);
-        fogT = exp(-FogColor.w * max(dist - FogParams.x, 0.0));
+    float3 light = float3(1.0, 1.0, 1.0), fire = 0.0;
+    if (Params3.x > 0.5) {
+        float side = tex.r * 2.0 - 1.0, top = tex.g;
+        light = input.sky.rgb * (0.30 + 0.75 * throughGas(input.upWay, side, top, tex.a)) + input.sun * throughGas(input.sunWay, side, top, tex.a);
+        fire = lerp(kEmber, kFire, tex.b) * (tex.b * tex.b * Params3.y);
+        tex.rgb = 1.0;
+        // What fades is eaten away from its thin places, instead of paling all over.
+        float gone = 0.4 * (1.0 - saturate(input.color.a));
+        tex.a = saturate((tex.a - gone) / (1.0 - gone));
+    } else if (Params.z > 0.0) {
+        // No normal: the light is wrapped half way round (a sprite seen in a volume). A round one is a ball of it.
+        float2 l = float2(input.inFrame.x * 2.0 - 1.0, 1.0 - input.inFrame.y * 2.0);
+        float3 n = float3(l, sqrt(saturate(1.0 - dot(l, l))));
+        light = input.sky.rgb * lerp(1.0, 0.8 + 0.3 * dot(n, input.upWay), Params2.w) + input.sun * lerp(0.5, saturate(0.4 + 0.5 * dot(n, input.sunWay)), Params2.w);
+        light = lerp(float3(1.0, 1.0, 1.0), light, Params.z);
     }
 
     float alpha = input.color.a * tex.a * fade;
     if (Params.x > 0.5) alpha = saturate(alpha); // a colour's alpha over 1 makes a thin picture thicker, not brighter
     float3 premul;
     if (Params.x > 1.5) premul = input.color.rgb * tex.rgb * (input.color.a * fade); // texture rgb carries its alpha
-    else premul = input.color.rgb * tex.rgb * alpha;
-    premul *= tint;
+    else premul = (input.color.rgb * tex.rgb * light + fire) * alpha;
+    if (Params.x > 1.5) premul *= light;
 
-    // Additive: light only, faded by fog.
-    if (Params.x < 0.5) return float4(max(premul * fogT, 0.0), saturate(alpha));
-    premul = premul * fogT + FogColor.rgb * ((1.0 - fogT) * alpha);
+    // Fog between the camera and the particle.
+    float left = input.sky.w;
+    if (Params.x < 0.5) return float4(max(premul * left, 0.0), saturate(alpha)); // light only
+    float3 haze = input.haze;
+    if (FogParams.z > 1.5) { // the colour that the fog has just there, lamps and shafts of light with it
+        float4 fog = Fog.SampleLevel(FogSampler, screenUv, 0);
+        haze = lerp(haze, fog.rgb / max(1.0 - fog.a, 0.02), saturate((1.0 - fog.a) * 12.0 - 0.2));
+    }
+    premul = premul * left + haze * ((1.0 - left) * alpha);
     return float4(max(premul, 0.0), saturate(alpha));
 }

@@ -6,7 +6,12 @@
 
 #define MAX_DARK_ROOMS 6 // Environment::kMaxDarkRooms
 
-cbuffer FrameFS : register(b0, space3) {
+// A vertex shader has its uniforms in space1 and says which one this is before it includes the file.
+#ifndef SD_FRAME_REGISTER
+#define SD_FRAME_REGISTER register(b0, space3)
+#endif
+
+cbuffer FrameFS : SD_FRAME_REGISTER {
     float4x4 ViewProj;        // jittered (what was rasterised)
     float4x4 InvViewProj;     // inverse of the jittered matrix
     float4x4 PrevViewProj;    // last frame, unjittered
