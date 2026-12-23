@@ -13,6 +13,7 @@ COL = dict(a=(-42, -20), b=(-14, 8), c=(14, 36)); ROW = {1: (-42, -18), 2: (-12,
 DEEP = dict(a1=1.2, b1=1.6, c1=2.0, a2=1.6, b2=2.0, c2=1.2, a3=2.0, b3=1.6, c3=1.6)
 
 
+SILOS = ((-64.6, -27.4, 6.6), (-64.6, -22.7, 6.6), (-64.6, 27.6, 5.6))          # on the filter hall's roof: x, z, height
 def baffle(s, x, z, along, n, h, floor): s.at("baffle", "concrete", x, z, n if along == "x" else .6, .6 if along == "x" else n, h, floor)
 
 
@@ -104,9 +105,10 @@ def layout():
     for x0, x1, z0, z1 in ((-65.6, -60.6, -30, -23), (-65.6, -60.6, -20.6, -13.6), (-65.6, -60.6, -3.6, 4), (-65.6, -60.6, 19, 28.6), (-54, -49, -29.4, -23.6), (-54, -49, -16, -9), (-54, -49, -4, 1), (-54, -49, 7.4, 14), (-54, -49, 18.4, 22.6)): s.box("filter_bed", "concrete", x0, x1, z0, z1, 0, 1.2)
     K.roof_down(s, -58, 8, 5, 4, 1.0, seed=3); K.roof_down(s, -59.4, 7.4, 2, 3, 2.1, seed=5); K.roof_down(s, -66, 12.6, 3, 2, 1.2, seed=8)
     K.monitor(s, -59.6, -55.2, -31, -22, H + .5); K.monitor(s, -59.6, -55.2, -16.2, -7.4, H + .5); K.monitor(s, -59.6, -55.2, 17.6, 30.6, H + .5)
+    [s.at("hopper_body", "hull", x, z, 3.2, 3.2, 5.0, H + .5, draw=False) for x, z, _ in SILOS]
     K.rakes(s, "z", -68.3, -1, (-28, -20, -12, -4, 4, 14, 22, 29), H - 1.2); K.rakes(s, "x", -32.3, -1, (-64, -58), H - 1.2); K.rakes(s, "x", 32.3, 1, (-65, -52), H - 1.2)
     for z in (-1, 5.2, 10.8): s.box("portal_beam", "roof", -67.7, -47.3, z - .4, z + .4, H - 1, H, leg=(.7, .7), foot=2.6)
-    I = dict(drift=0, sink=0); stand(s, "hall_valve_block", -57.4, -12.4, 0, **I); s.high(-56.8, 23.4, "x"); stand(s, "hall_drain_pump", -52, 29.4, 180, **I); wall(s, "rib", -50, 14.9, "x", 2)
+    I = dict(drift=0, sink=0); stand(s, "hall_valve_block", -57.4, -12.4, 0, **I); K.spare_valve(s, -56.8, 23.4, "z"); stand(s, "hall_drain_pump", -52, 29.4, 180, **I); wall(s, "rib", -50, 14.9, "x", 2)
     stand(s, "trace_tool_cart", -48.4, 25.2, 80, **I); stand(s, "trace_ladder", -56.8, 9.8, 60, .1, solid=False, **I); stand(s, "trace_lamp_stand", -48.6, 6.6, 220, **I); stand(s, "hall_oilskins", -63.0, -31.2, 0, **I); stand(s, "prop_barrel_a", -47.9, -30.6, 0, **I)
     # --- The control hut and the hatch, the silos ---
     s.wall("hut_wall", 44, 56, -8, -8, 3.8, [(47.2, 1.2, 2.2)], t=.6); s.wall("hut_wall", 44, 56, 4, 4, 3.8, [(53, 2, 2.4)], t=.6); s.wall("hut_wall", 44, 44, -7.7, 3.7, 3.8, [(-1, 2, 2.4)], t=.6); s.wall("hut_wall", 56, 56, -7.7, 3.7, 3.8, t=.6); s.wall("hut_wall", 50.2, 50.2, -7.7, 3.7, 3.8, [(1.8, 1.2, 2.2)], t=.5)
@@ -247,7 +249,7 @@ def filter_bed(m, lo, hi, q):
         if i == lost: m.push((x0 + x1) / 2, y - .02, z, 9); a, b = x0 - (x0 + x1) / 2 + .4, x1 - (x0 + x1) / 2 - .1; z = 0
         else: m.push(0, 0, 0); a, b = x0 + .3, x1
         yy = 0 if i == lost else y
-        for sg in (-1, 1): m.box((a, yy - .05, z + sg * .17 - .012), (b, yy + .19, z + sg * .17 + .012), 0, "steel", skip=""); [m.box((u, yy + .19, z + sg * .17 - .012), (u + .17, yy + .23, z + sg * .17 + .012), 0, "steel", near=True) for u in np.arange(a + .05, b - .1, .34)]
+        for sg in (-1, 1): m.box((a, yy - .05, z + sg * .17 - .012), (b, yy + .19, z + sg * .17 + .012), 0, "steel", skip=""); [m.box((u, yy + .19, z + sg * .17 - .012), (u + .3, yy + .23, z + sg * .17 + .012), 0, "steel", near=True) for u in np.arange(a + .05, b - .1, .6)]
         m.face([(a, yy + .05, z - .17), (b, yy + .05, z - .17), (b, yy + .05, z + .17), (a, yy + .05, z + .17)], (0, 1, 0), "seal"); m.pop()
     m.box((x0, y - .05, z0), (x0 + .3, y + .16, z1), .02, "steel"); m.face([(x0 + .04, y + .165, z0 + .05), (x0 + .26, y + .165, z0 + .05), (x0 + .26, y + .165, z1 - .05), (x0 + .04, y + .165, z1 - .05)], (0, 1, 0), "seal")
     for _ in range(3): m.heap(g.uniform(x0 + 1, x1 - .7), g.uniform(z0 + .7, z1 - .7), g.uniform(.5, .9), g.uniform(.4, .8), .1, y, "sand", g.uniform(0, 90), 12, 3)
@@ -256,7 +258,7 @@ def filter_bed(m, lo, hi, q):
 
 def extras(s, m):
     from pumphouse import console                             # its look is there
-    H = 8; drifts(s, m)
+    H = 8; drifts(s, m); [K.roof_silo(s, m, x, z, H + .5, 1.75, h) for x, z, h in SILOS]
     # chains still hold the blade under the bridge; one hangs off the second bridge into the basin, with a hook on it
     links(m, [(-4.2, 3.4, -2.2), (-4.3, 1.2, -2.3), (-4.8, -1.75, -2.6), (-6.4, -1.86, -3.6), (-7.6, -1.86, -3.2)], .32, .034); links(m, [(22.6, 3.4, 28.2), (22.6, .4, 28.15), (22.7, -1.35, 28.1)], .32, .034); links(m, [(11.4, .3, -12.3), (12.6, .05, -11.6), (13.8, .06, -11.0), (14.3, -.5, -10.9), (14.5, -1.12, -10.6), (15.6, -1.12, -9.4)], .32, .034)
     for w in s.walls:
@@ -272,7 +274,7 @@ def extras(s, m):
         (x0, x1), (z0, z1) = COL[k[0]], ROW[int(k[1])]
         for a, b, e, f in ((x0 - .45, x1 + .45, z0 - .45, z0 + .06), (x0 - .45, x1 + .45, z1 - .06, z1 + .45), (x0 - .45, x0 + .06, z0 + .06, z1 - .06), (x1 - .06, x1 + .45, z0 + .06, z1 - .06)):
             along = b - a > f - e
-            for u, v in D.segments(a if along else e, b if along else f, 4): m.box((u, -.2, e) if along else (a, -.2, u), (v, .07, f) if along else (b, .07, v), .035, style="clean")
+            for u, v in D.segments(a if along else e, b if along else f, 5.6): m.box((u, -.2, e) if along else (a, -.2, u), (v, .07, f) if along else (b, .07, v), .035, style="clean")
         # what settled: dark in the middle, silt along the walls
         cx, cz = (x0 + x1) / 2, (z0 + z1) / 2; r = np.random.default_rng(ord(k[0]) * 7 + int(k[1]))
         m.heap(cx + r.uniform(-1, 1), cz + r.uniform(-1, 1), 8.0, 8.6, .05, -d, "deep", r.uniform(0, 90), 26, 5)
@@ -291,8 +293,8 @@ def extras(s, m):
     for z in (-20, -16.4, -12.8): m.box((-59.6, -.62, z - .25), (-55.4, -.29, z + .25), .06, style="clean", skip="twe"); flange(m, (-55.7, -1.1, z + 1.6), "z", .22, .1, 1.3, False)
     for x, z, rx, rz, h, a in ((-57, 9, 6, 5, .2, 0), (-48.6, -26, 1.2, 4, .18, 0), (-66.8, -11, 1, 3, .16, 0), (-44.8, -30, 1.8, 9, .2, 0), (-44.8, 22, 1.8, 8, .2, 0), (45, -14, 6, 3, .25, 0), (63, -10, 6, 8, .22, 0), (62, 12, 7, 8, .22, 0), (58, 32, 8, 5, .25, 0), (54, 46, 10, 3, .25, 0), (57, -46, 12, 3, .28, 0), (49, 20.6, 7, 1.6, .25, 0), (54.4, 15.6, 1.4, 2, .2, 0), (-60, -40, 9, 5, .3, 0), (-60, 41, 9, 6, .3, 0)): m.heap(x, z, rx, rz, h, 0, "silt", a)
     for x, z, rx, rz, a in ((63, 0, 6, 12, 0), (60, 46, 10, 4, 0), (-62, -46, 8, 4, 0), (-64, 46, 7, 4, 0), (66, -44, 5, 6, 0)): m.heap(x, z, rx, rz, .16, 0, "sand", a, 24, 5)
-    m.rubble(-58, 6, 6, 80); m.rubble(-57, 12, 5, 30); m.rubble(-30, 32, 5, 40, -2.0)
-    litter(s, m, 42, 69, -49, 49, 70); litter(s, m, -47, 41, -49, 49, 90); litter(s, m, -69, -47, -49, 49, 40)
+    m.rubble(-58, 6, 6, 44); m.rubble(-57, 12, 5, 16); m.rubble(-30, 32, 5, 24, -2.0)
+    litter(s, m, 42, 69, -49, 49, 50); litter(s, m, -47, 41, -49, 49, 56); litter(s, m, -69, -47, -49, 49, 28)
 
 
 def works(s, m):

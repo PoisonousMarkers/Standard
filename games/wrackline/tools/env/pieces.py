@@ -133,7 +133,7 @@ def shelter_torn(m, lo, hi, q):
     """The wall of a shelter that took a hit: its upper corner is gone, but the slab still lies on the rest."""
     g = np.random.default_rng(q["seed"]); L, d, h = frame(m, lo, hi); n = max(5, round(L * 2.4)); k = np.linspace(0, 1, n + 1); tops = h - .9 * np.clip((k - .72) * 3.4, 0, 1) * g.uniform(.6, 1) - (k > .72) * g.uniform(0, .12, n + 1); tops[tops > h - .02] = h
     if q["side"] > 0: tops = tops[::-1]
-    ragged(m, -L, L, -d, d, 0, tops); i = int(np.argmin(tops)); x = np.clip(-L + 2 * L * i / n, -L + .4, L - .4); bars(m, x, tops[i], 0, 7, .5); m.box((-.012, .2, -d - .004), (.012, h - .1, d + .004), 0, "seal", skip="b"); serve(m, L, d, h, q); m.pop(); D.fringe(m, lo, hi, .5)
+    ragged(m, -L, L, -d, d, 0, tops); i = int(np.argmin(tops)); x = np.clip(-L + 2 * L * i / n, -L + .4, L - .4); bars(m, x, tops[i], 0, 7, .5); m.box((-.012, .2, -d - .004), (.012, h - .1, d + .004), 0, "seal", skip="b"); serve(m, L, d, h, q); m.pop(); D.fringe(m, lo, hi, .5, 2.6)
 
 
 @D.look("shelter_ribbed")
@@ -141,7 +141,7 @@ def shelter_ribbed(m, lo, hi, q):
     """Cast in one piece with its posts showing."""
     L, d, h = frame(m, lo, hi); m.box((-L, 0, -d + .12), (L, h, d - .12), .03, base=0, skip="bt"); n = max(2, round(L * .8))
     for i in range(n + 1): x = -L + .2 + (2 * L - .4) * i / n; m.box((x - .2, 0, -d), (x + .2, h, d), .08, base=0, skip="bt")
-    m.box((-L, .0, -d), (L, .35, d), .07); serve(m, L, d, h, q); m.pop(); D.fringe(m, lo, hi, .5)
+    m.box((-L, .0, -d), (L, .35, d), .07); serve(m, L, d, h, q); m.pop(); D.fringe(m, lo, hi, .5, 2.6)
 
 
 @D.look("shelter_vault")
@@ -152,7 +152,7 @@ def shelter_vault(m, lo, hi, q):
         o = [(-d, 0), (d, 0), (d, h), (-d, h)]; m.prism([(p[0], p[1]) for p in o], "x", a + .02, b - .02, base=0, style="block"); i = -sg if not turn else -sg     # the haunch looks inward
         m.prism([(i * (d - .02), h - .8), (i * (d + .7), h - .02), (i * (d - .02), h - .02)], "x", a + .02, b - .02, base=-4, style="clean")
     for a, _ in D.segments(-L, L, 2 * L / n)[1:]: m.box((a - .05, 0, -d - .05), (a + .05, h, d + .05), .02, "steel", skip="b")
-    serve(m, L, d, h, q); m.pop(); D.fringe(m, lo, hi, .5)
+    serve(m, L, d, h, q); m.pop(); D.fringe(m, lo, hi, .5, 2.6)
 
 
 @D.look("shelter_top")

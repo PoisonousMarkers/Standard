@@ -22,10 +22,10 @@ ring = lambda r, n, a0=0.0: [(r * math.cos(a0 + k * math.tau / n), r * math.sin(
 
 
 # --- Small parts ----------------------------------------------------------------------------------------------------------
-def wheel(m, c, axis="y", r=.3, t=.022, near=True, n=16):
+def wheel(m, c, axis="y", r=.3, t=.022, near=True, n=14):
     """A hand wheel: rim, three spokes, hub."""
     e = np.eye(3); i = "xyz".index(axis); A, U, V = e[i], e[(i + 1) % 3], e[(i + 2) % 3]; c = np.asarray(c, float)
-    m.tube([c + U * a + V * b for a, b in ring(r, n)], t, 5, "steel", near, closed=True)
+    m.tube([c + U * a + V * b for a, b in ring(r, n)], t, 4, "steel", near, closed=True)
     for a, b in ring(r, 3, .5): m.tube([c, c + U * a + V * b], t * .75, 4, "steel", near)
     m.lathe(c, axis, [(-.05, 0), (-.05, t * 2.4), (.05, t * 2.4), (.05, 0)], 8, "steel", near)
 
@@ -176,7 +176,7 @@ def panels(m, w, us, side, y0, y1, wide, kind="blind"):
 
 def goose(m, x, y, z, h, r, yaw=0, turn=1.1):
     """A swan-necked vent: up, over and down again, with its mouth open and a grid in it."""
-    m.push(x, y, z, yaw); m.lathe((0, 0, 0), "y", [(0, r + .45), (.35, r + .45), (.5, r + .2), (.5, r)], 16, "cast"); P = bend([(0, .4, 0), (0, h, 0), (0, h, -turn * 2), (0, h - turn * 1.3, -turn * 2)], turn * .98, 6); n = 18 if r > .6 else 12; m.tube(P, r, n, "steel"); flange(m, (0, .75, 0), "y", r, bolts=False); flange(m, (0, h - turn, 0), "y", r, bolts=False)
+    m.push(x, y, z, yaw); m.lathe((0, 0, 0), "y", [(0, r + .45), (.35, r + .45), (.5, r + .2), (.5, r)], 16, "cast"); P = bend([(0, .4, 0), (0, h, 0), (0, h, -turn * 2), (0, h - turn * 1.3, -turn * 2)], turn * .98, 5); n = 16 if r > .6 else 10; m.tube(P, r, n, "steel"); flange(m, (0, .75, 0), "y", r, bolts=False); flange(m, (0, h - turn, 0), "y", r, bolts=False)
     c = np.array([0, h - turn * 1.3, -turn * 2]); m.lathe(c, "y", [(.22, r), (.22, r * 1.12), (-.02, r * 1.12), (-.02, r * .96), (.12, r * .96)], 14); m.face([(c[0] + a, c[1] + .1, c[2] + b) for a, b in ring(r * .96, 14)], (0, -1, 0), "seal")
     for u in (-.5, 0, .5): m.tube([(u * r * 1.6, c[1] + .02, c[2] - r * .8), (u * r * 1.6, c[1] + .02, c[2] + r * .8)], .025, 4, "steel")
     m.pop()
@@ -300,6 +300,35 @@ def hopper_look(m, lo, hi, q):
     rr = R + .02; P = [(x + rr * math.cos(t), h1 + 1.15, z + rr * math.sin(t)) for t in np.arange(0, math.tau, math.tau / 18)]; m.tube(P, .03, 5, "steel", closed=True); [m.tube([(p[0], h1 + .1, p[2]), p], .025, 4, "steel") for p in P]
 
 
+def roof_silo(s, m, x, z, y, r, h):
+    """A small hopper through a roof: a cast collar, four short legs, a cone, a body with bands, a lid with its hatch and rail."""
+    m.box((x - r - .3, y - .05, z - r - .3), (x + r + .3, y + .5, z + r + .3), .14, style="clean"); g = r * .72; c = y + h * .36
+    for sx in (-1, 1):
+        for sz in (-1, 1): m.box((x + sx * g - .11, y + .4, z + sz * g - .11), (x + sx * g + .11, c + .4, z + sz * g + .11), .02, "steel", base=y)
+    for a, b in (((-1, -1), (1, -1)), ((1, -1), (1, 1)), ((1, 1), (-1, 1)), ((-1, 1), (-1, -1))): [m.tube([(x + p[0] * g, ya, z + p[1] * g), (x + q[0] * g, yb, z + q[1] * g)], .035, 5, "steel") for p, q, ya, yb in ((a, b, y + .6, c), (b, a, y + .6, c))]
+    m.lathe((x, 0, z), "y", [(y + .3, .3), (y + .9, .3), (c, r), (c + .02, r + .08), (c + .24, r + .08), (c + .26, r), (y + h - .7, r), (y + h - .7, r + .1), (y + h - .54, r + .1), (y + h - .54, r - .05), (y + h, r * .3), (y + h, 0)], 24, "hull", base=y - 3)
+    for v in np.arange(c + 1.3, y + h - 1.0, 1.3): m.lathe((x, 0, z), "y", [(v, r), (v, r + .04), (v + .1, r + .04), (v + .1, r)], 24, "steel")
+    m.lathe((x, y + h - .05, z), "y", [(0, .3), (.5, .3), (.5, .42), (.62, .42), (.7, 0)], 12, "steel"); P = [(x + r * math.cos(t), y + h + .5, z + r * math.sin(t)) for t in np.arange(0, math.tau, math.tau / 12)]; m.tube(P, .028, 5, "steel", closed=True); [m.tube([(p[0], y + h - .55, p[2]), p], .022, 4, "steel") for p in P]
+
+
+def spare_valve(s, x, z, axis="x", y=0.0): s.at("spare_valve", "hull", x, z, 1.2 if axis == "x" else 2.4, 2.4 if axis == "x" else 1.2, 2.5, y, axis=axis)
+@D.look("spare_valve")
+def spare_valve_look(m, lo, hi, q):
+    """A butterfly valve taken out for its seat: the ring stands in a timbered cradle, its leaf turned halfway, gear and wheel at the side."""
+    c = (lo + hi) / 2; m.push(c[0], lo[1], c[2], 0 if q["axis"] == "z" else 90); Y, R = 1.36, 1.12                    # local: the pipe runs along z
+    m.lathe((0, Y, 0), "z", [(-.5, R - .16), (-.5, R), (-.36, R), (-.3, R - .07), (.3, R - .07), (.36, R), (.5, R), (.5, R - .16), (-.5, R - .16)], 30, "hull", base=0)
+    a = [k * math.tau / 20 for k in range(20)]; [rivets(m, [(math.cos(t) * (R - .07), Y + math.sin(t) * (R - .07), sg * .5) for t in a], (0, 0, sg), .032) for sg in (-1, 1)]
+    t = math.radians(28); n = 22; ct, st = math.cos(t), math.sin(t)                                       # the leaf on its upright shaft, thick in the middle
+    for sg in (-1, 1):
+        w = lambda u, v, d: (u * ct + sg * d * st, Y + v, -u * st + sg * d * ct); K_ = [(math.cos(k * math.tau / n) * (R - .19), math.sin(k * math.tau / n) * (R - .19)) for k in range(n)]
+        for k in range(n):
+            p, r = K_[k], K_[(k + 1) % n]; m.face([w(0, 0, .15), w(*p, .035), w(*r, .035)], (sg * st, 0, sg * ct), "steel")
+        for v in (-.45, 0, .45): h = math.sqrt((R - .24) ** 2 - v * v); bar(m, [w(-h, v, .07), w(0, v, .19), w(h, v, .07)], .07, .1, side=(0, 1, 0))
+    m.lathe((0, Y, 0), "y", [(-R, .11), (R - .1, .11), (R - .1, .2), (R + .04, .2), (R + .04, 0)], 12, "steel"); m.box((R - .1, Y - .28, -.24), (R + .08, Y + .28, .24), .05, "steel", skip="")
+    for sx in (-1, 1): m.prism([(sx * .25, 0), (sx * 1.18, 0), (sx * 1.18, .62), (sx * 1.0, .62), (sx * .62, .34), (sx * .25, .24)], "z", -.42, .42, base=0)
+    m.box((-1.2, 0, -.56), (1.2, .16, .56), .04, base=0); m.pop(); D.fringe(m, lo, hi, .35, 2)
+
+
 def gauntry(m, pts, y, r=.42, legs=(), h=.9, w=.55, second=.2):
     """A pipe bridge along points (x, z) at height y (the pipes' middle): two lattice girders with a main and a thin pipe between."""
     for a, b in zip(pts, pts[1:]):
@@ -344,7 +373,7 @@ def drive(s, x, z, floor, top): s.at("drive", "concrete", x, z, 2.0, 2.0, top - 
 @D.look("drive")
 def drive_look(m, lo, hi, q):
     """The pillar in the middle of a round tank: a cast stem, slots where the water came in, the turntable, a motor and its hood."""
-    c = (lo + hi) / 2; x, z = c[0], c[2]; y, t = lo[1], hi[1]; m.lathe((x, y, z), "y", [(0, 1.0), (.3, 1.0), (.42, .86), (t - y - .55, .86), (t - y - .35, 1.0), (t - y, 1.0)], 22, "cast_low" if False else "cast")
+    c = (lo + hi) / 2; x, z = c[0], c[2]; y, t = lo[1], hi[1]; m.lathe((x, y, z), "y", [(0, 1.0), (.3, 1.0), (.42, .86), (t - y - .55, .86), (t - y - .35, 1.0), (t - y, 1.0)], 22, "cast")
     for a in range(6): u = a * math.tau / 6; m.push(x, y, z, math.degrees(u)); m.box((-.17, .55, -.88), (.17, t - y - .8, -.8), .02, "seal", skip="s"); m.pop()
     m.lathe((x, t, z), "y", [(-.02, 1.12), (.16, 1.12), (.16, .95), (.24, .95), (.24, .8), (.24, 0)], 26); m.lathe((x, t, z), "y", [(.2, .62), (1.0, .62), (1.25, .45), (1.3, .2), (1.3, 0)], 16, "hull", base=t - 1); m.box((x - .95, t + .24, z - .25), (x - .5, t + .75, z + .25), .05, "steel"); m.lathe((x, t, z), "y", [(1.3, .05), (2.1, .05), (2.1, 0)], 6); m.lathe((x, t + 1.9, z), "y", [(0, 0), (0, .3), (.12, .24), (.12, 0)], 10)
     for k in range(5): m.weed((x + 1.02 * math.cos(k * 1.256), z + 1.02 * math.sin(k * 1.256)), (x + 1.02 * math.cos((k + 1) * 1.256), z + 1.02 * math.sin((k + 1) * 1.256)), (math.cos((k + .5) * 1.256), math.sin((k + .5) * 1.256)), y, .5, 5)

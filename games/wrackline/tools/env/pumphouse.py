@@ -307,6 +307,14 @@ def works(s, m):
         a = math.radians(yaw); K.ladder(m, x - math.sin(a) * r + math.cos(a) * .7, 3.1, z - math.cos(a) * r - math.sin(a) * .7, yaw, h - 3.6, h > 6); K.downpipe(m, x - math.sin(a) * r - math.cos(a) * .9, z - math.cos(a) * r + math.sin(a) * .9, yaw, h - 1.3, r=.06, hopper=False)
         P = [(x + (r * .72) * math.cos(t), h + 1.35, z + (r * .72) * math.sin(t)) for t in np.arange(0, math.tau, math.tau / 14)]; m.tube(P, .03, 5, "steel", closed=True); [m.tube([(q[0], h + .3, q[2]), q], .025, 4, "steel") for q in P]
         K.goose(m, x + r * .35, h + .72, z, 1.3, .2, 90, .4)
+        for k, yw in enumerate((N, S, W, E)):                      # on the other sides: the riser with its valve, a manhole, a sight glass, damp under the joints
+            if yw == yaw: continue
+            b = math.radians(yw); m.push(x, 0, z, yw); f = -r; j = (k + int(abs(x))) % 3
+            if j == 0: K.pipe_run(m, [(.3, .1, f - .02), (.3, 2.62, f - .02), (.3, 2.7, f - .3), (.3, h - 1.7, f - .3), (.3, h - 1.6, f + .1)], .17, (0, -1), 9, 12, False); [K.flange(m, (.3, v, f - .3), "y", .17, .1, 1.35, False) for v in np.arange(3.2, h - 1.9, 1.7)]; [m.box((.3 - .3, v, f - .34), (.3 + .3, v + .08, f), 0, "steel", skip="s") for v in np.arange(3.6, h - 1.9, 1.7)]; K.wheel(m, (.3, 2.95, f - .62), "z", .26, .024, False); m.tube([(.3, 2.95, f - .62), (.3, 2.95, f - .3)], .04, 6, "steel")
+            elif j == 1: m.lathe((0, 1.3, f), "z", [(-.02, .62), (-.12, .62), (-.12, .5), (-.09, .46), (-.13, .2), (-.13, 0)], 20, "steel"); [m.box((math.cos(t) * .55 - .03, 1.3 + math.sin(t) * .55 - .03, f - .15), (math.cos(t) * .55 + .03, 1.3 + math.sin(t) * .55 + .03, f - .1), 0, "steel", near=True, skip="s") for t in np.arange(0, math.tau, math.tau / 12)]; K.louvre(m, 0, h - 2.0, f, N, 1.5, .9)
+            else: m.box((-.34, 1.0, f - .05), (-.18, h - 1.3, f), .01, "seal", skip="s"); [m.box((-.4, v, f - .09), (-.12, v + .06, f), 0, "steel", skip="s") for v in np.arange(1.0, h - 1.2, .55)]; K.flap(m, .9, h - 1.6, f, N, .24, 6, .04)
+            for _ in range(7): K.hang(m, m.rng.uniform(-1.2, 1.2), h - .95, f - .01, (0, -1), m.rng.uniform(.08, .2), m.rng.uniform(.4, 1.6))
+            m.pop()
     # --- inside ---
     for sg in (-1, 1):                                         # the crane's track on its corbels
         z = sg * 12.25; m.box((-16.7, 6.62, z - .16), (16.7, 7.05, z + .16), .03, "steel", skip="we"); m.box((-16.7, 7.05, z - .04), (16.7, 7.13, z + .04), 0, "steel", skip="bwe"); [m.prism([(sg * 12.7, 5.7), (sg * 11.95, 6.35), (sg * 11.95, 6.62), (sg * 12.7, 6.62)], "x", x - .25, x + .25, style="clean") for x in np.arange(-15.4, 16, 3.4) if not (sg > 0 and x > 6)]
