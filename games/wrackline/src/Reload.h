@@ -55,13 +55,8 @@ struct ReloadPose {
     float inPouch = 0.0f;                // 1: out of sight
     float action = 0.0f;                 // 0 shut .. 1 back
 };
-// `carried`: the body carries the gun while it is worked on (the fluid way to move), at workplace(). Then
+// `carried`: the body carries the gun while it is worked on (the fluid way to move), at reloadBody(). Then
 // `shift` and `turn` are only what the hands do to it there, and no moment of it is quite still.
 ReloadPose reloadPose(const ReloadView& v, int weapon, bool carried = false);
-// Seen from the middle of the shoulders, for the right one: where the gun's shoulder end is, then yaw, pitch and roll.
-struct Workplace {
-    vec3 at, turn;
-};
-const Workplace& workplace(int weapon);
 
 } // namespace wl

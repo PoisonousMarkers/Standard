@@ -88,7 +88,7 @@ TEST_CASE("arms are bent, elbows are hinges and wrists turn no further than wris
                     CHECK(a.wrist < 52.0f);
                     CHECK(std::abs(a.roll) < 82.0f);
                     CHECK(a.wring < 3.0f); // the old way: 70 to 111
-                    if (gun == kBodkin && r.name == "sprint" && s == 0) { // one hand carries it, the other swings
+                    if (isPistol(gun) && r.name == "sprint" && s == 0) { // one hand carries it, the other swings
                         CHECK(a.elbow.y < 0.03f);
                         continue;
                     }
@@ -160,7 +160,7 @@ TEST_CASE("guns on the back lie close to the pack: not through it, not through e
                     CAPTURE(on.z);
                     if (!pistol) { // alone: flat across the back of it
                         CHECK(on.z > 0.17f);
-                        CHECK(on.z < 0.30f); // it stood 0.2 m behind it
+                        CHECK(on.z < (way == 3 ? 0.33f : 0.30f)); // it stood 0.2 m behind it; in a slide it swings out over the ground
                     } else if (z > 0.0f) { // at the left side; the other across the back
                         CHECK(on.x < -0.19f);
                         CHECK(on.x > -0.34f);
