@@ -342,6 +342,7 @@ bool LineGun::take(const LineHands& hands) {
     r.at = end->hook ? l.last : l.first;
     r.hang = kTucked;
     r.from = hands.feet;
+    r.slides = slope(l, r) >= m_t->slidesFrom; // the trolley is on before you hang from it
     m_ride = r;
     return true;
 }
@@ -351,6 +352,12 @@ void LineGun::turnRound() {
     m_ride->out = !m_ride->out;
     m_ride->speed = 0.0f;
     m_ride->waits = false;
+}
+
+// Degrees it goes down, the way you go.
+float LineGun::slope(const FixedLine& l, const Ride& r) {
+    const vec3 ahead = l.at(r.at + (r.out ? 0.1f : -0.1f)) - l.at(r.at);
+    return math::degrees(std::atan2(-ahead.y, glm::length(flat(ahead))));
 }
 
 LineGun::Hanging LineGun::stepRide(float dt) {
@@ -367,11 +374,10 @@ LineGun::Hanging LineGun::stepRide(float dt) {
         return h;
     }
     const float left = std::max(r.out ? l.last - r.at : r.at - l.first, 0.0f);
-    const vec3 ahead = l.at(r.at + (r.out ? 0.1f : -0.1f)) - l.at(r.at);
-    const float down = std::atan2(-ahead.y, glm::length(flat(ahead)));
-    r.slides = math::degrees(down) >= m_t->slidesFrom || (r.slides && r.speed > m_t->handOverHand && left > 0.0f);
+    const float down = slope(l, r);
+    r.slides = down >= m_t->slidesFrom || (r.slides && r.speed > m_t->handOverHand && left > 0.0f);
     if (r.slides) {
-        r.speed = math::clamp(r.speed + 9.81f * kPicksUp * std::sin(down) * dt, m_t->handOverHand, m_t->slideSpeed);
+        r.speed = math::clamp(r.speed + 9.81f * kPicksUp * std::sin(math::radians(down)) * dt, m_t->handOverHand, m_t->slideSpeed);
         r.speed = std::min(r.speed, std::max(std::sqrt(2.0f * kBrakes * left), kCreeps));
     } else {
         r.speed = math::damp(r.speed, m_t->handOverHand, 8.0f, dt);
@@ -382,7 +388,8 @@ LineGun::Hanging LineGun::stepRide(float dt) {
     // Stretched out where there is room for it, tucked where there is not and where you get off.
     const float soon = math::clamp(r.at + (r.out ? 0.4f : -0.4f) * r.speed, l.first, l.last);
     const bool climbs = !r.out || l.ledge;
-    const bool full = !(climbs && left < 1.0f + 0.35f * r.speed) && room(l, r.at, kHangs) && room(l, soon, kHangs);
+    bool full = !(climbs && left < 1.0f + 0.35f * r.speed);
+    for (float at = std::min(r.at, soon); full && at < std::max(r.at, soon) + kStep; at += kStep) full = room(l, std::min(at, l.last), kHangs); // a rail is thin
     r.hang += math::clamp((full ? kHangs : kTucked) - r.hang, -kStretches * dt, kStretches * dt);
     h.feet = l.at(r.at) - math::kUp * r.hang;
     h.tucked = r.hang < 0.5f * (kHangs + kTucked);

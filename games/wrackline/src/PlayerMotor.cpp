@@ -89,6 +89,8 @@ bool PlayerMotor::climbOff(const vec3& top, bool crouched) {
     if (m_state != MoveState::Hang || height > m_t->mantleMax) return false;
     MotorEvents ev;
     startClimb({true, top, std::max(height, 0.0f), crouched}, ev);
+    // From a line you may get off further in, and hang close to the wall already: not into it, or the view goes in too.
+    if (const RayHit wall = m_physics->sphereCast(m_climbFrom + vec3(0.0f, 0.9f, 0.0f), 0.1f, m_climbDir, m_climbNear + 0.2f, kLayerWorld)) m_climbNear = std::min(m_climbNear, std::max(wall.distance - 0.12f, 0.0f));
     return true;
 }
 
@@ -174,6 +176,8 @@ void PlayerMotor::startClimb(const Ledge& ledge, MotorEvents& ev) {
     m_climbTo = ledge.top;
     m_climbDir = glm::normalize(flat(ledge.top - m_climbFrom) + vec3(0.0f, 0.0f, 1.0e-5f));
     m_climbSpeed = std::max(glm::dot(m_velocity, m_climbDir), 0.0f);
+    const float way = glm::length(flat(m_climbTo - m_climbFrom));
+    m_climbNear = std::min(std::max(way - 0.75f * kRadius, 0.0f), 0.45f * way);
     m_climbExitSpeed = m_climbHigh ? 1.5f : horizontalSpeed() * m_t->mantleKeepSpeed; // a high one ends in a step forward
     m_climbCrouch = ledge.crouchOnly;
     m_sprinting = false;
@@ -190,7 +194,7 @@ void PlayerMotor::stepClimb(float dt, MotorEvents& ev) {
     const float t = math::saturate(m_climbTime / m_climbDuration);
     // The run carries on into the wall while the hands take over, then up, and out at speed.
     const float way = glm::length(flat(m_climbTo - m_climbFrom)), T = m_climbDuration;
-    const float near = std::min(std::max(way - 0.75f * kRadius, 0.0f), 0.45f * way), at = 0.45f, crawl = 0.5f * way / T;
+    const float near = m_climbNear, at = 0.45f, crawl = 0.5f * way / T;
     const float over = t < at ? glide(0.0f, near, std::min(m_climbSpeed * T * at, 3.0f * near), crawl * T * at, t / at)
                               : glide(near, way, crawl * T * (1.0f - at), std::min(m_climbExitSpeed * T * (1.0f - at), 3.0f * (way - near)), (t - at) / (1.0f - at));
     const float up = glide(m_climbFrom.y, m_climbTo.y, 1.2f * (m_climbTo.y - m_climbFrom.y), 0.0f, math::saturate(t / 0.72f));

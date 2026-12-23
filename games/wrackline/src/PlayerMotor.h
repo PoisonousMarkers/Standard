@@ -158,7 +158,7 @@ private:
     vec3 m_hang{0.0f}; // where the feet go in the next step of hanging
     // climb
     vec3 m_climbFrom{0.0f}, m_climbTo{0.0f}, m_climbDir{0.0f};
-    float m_climbTime = 0.0f, m_climbDuration = 1.0f, m_climbSpeed = 0.0f, m_climbExitSpeed = 0.0f;
+    float m_climbTime = 0.0f, m_climbDuration = 1.0f, m_climbSpeed = 0.0f, m_climbExitSpeed = 0.0f, m_climbNear = 0.0f; // near: m you go in towards the wall before you are over it
     bool m_climbHigh = false, m_climbCrouch = false;
 };
 

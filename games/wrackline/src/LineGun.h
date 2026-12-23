@@ -118,6 +118,7 @@ public:
     bool load(const Json& j); // false: damaged. A line that no longer fits what stands there is gone.
 
 private:
+    static float slope(const FixedLine& line, const Ride& ride);
     std::optional<FixedLine> survey(const vec3& from, const vec3& to, const vec3& normal, const vec3& stood, Entity on) const;
     std::optional<FixedLine> survey(const LineHands& hands, const LineAim& aim) const;
     LineAim meets(const LineHands& hands, const RayHit& hit, const Machine& machine) const;

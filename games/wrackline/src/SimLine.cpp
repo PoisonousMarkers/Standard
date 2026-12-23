@@ -65,7 +65,7 @@ void Sim::stepLineHands(PlayerInput& in, float dt) {
         return;
     }
     m_motor->hangAt(h.feet, h.tucked);
-    if (const auto* ride = m_line.riding(); ride->slides) m_hearing.make(Sound::Body, h.feet, m_t.lineGun.slideNoise * math::saturate(ride->speed / std::max(m_t.lineGun.slideSpeed, 0.1f)));
+    if (const auto* ride = m_line.riding(); ride->slides && ride->speed > 0.0f) m_hearing.make(Sound::Body, h.feet, m_t.lineGun.slideNoise * math::saturate(ride->speed / std::max(m_t.lineGun.slideSpeed, 0.1f)));
 }
 
 void Sim::stepLine(float dt) {

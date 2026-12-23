@@ -4,7 +4,7 @@
 //   --game --selftest           plays the whole game with real keys: menu, town, raids, report, stop and go on (LoopTest.h)
 //   --area N                    straight into an area: 0 course, 1 water, 2 firing lane, 3 Drover pen, 4 arena, 5 Bulwark ground, 6 the models side by side, 7 the Locker's lane
 //   --shot N                    a staged moment for screenshots, 1..35 (with --frames / --capture), 0 = the menu
-//   --beside DEG                with --shot: the player seen from this far round them, 0 from behind
+//   --beside DEG                with --shot or --raid-shot 32 and 33: the player seen from this far round them, 0 from behind
 //   --pass-02                   the robot models before Stage 03 (assets/models instead of assets/models/stage-03)
 //   --gadgets                   decoy bell, fog pot, limpet charge, the line gun, things to break, and the rules for what machines hear
 //   --grey-player               boxes instead of the player's model
@@ -25,7 +25,8 @@
 //                               Several in one run: "cable-halls:yard,flats:giant", "cable-halls" (all of that site's) or
 //                               "all", with --screenshot FOLDER/, where they are called cable-halls_yard.png and so on
 //   --screenshot FILE           saves what it looks like after some frames and ends: --frames 40 --capture FILE
-//   --raid-shot N               a staged moment of a raid, 1..31; 13..19 are the seven sites from above, 26..29 wrecks, 30 and 31 a hall without sky
+//   --raid-shot N               a staged moment of a raid, 1..31; 13..19 are the seven sites from above, 26..29 wrecks, 30 and 31 a hall without sky,
+//                               32 a slide down a line and 33 aiming the line gun, both with --flats
 //   --weather N [--sky-at S]    this weather for a picture: 0 overcast, 1 clear haze, 2 drizzle, 3 squall, 4 sea mist, S from 0 to 1: as at that share of a raid
 //   --size W H                  window size
 //   --panel                     start with the slider panel open (F1 opens it too)
@@ -275,7 +276,7 @@ int main(int argc, char** argv) {
         else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
         else if (gantry > 0) app.setScene(std::make_unique<wl::GantryScene>(gantry, steps));
         else if (raid)
-            app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .guns = guns, .flats = flats, .siteShot = siteShot, .picturesTo = walk ? std::string() : picturesTo, .now = setOut, .weather = opt.weather, .skyAt = opt.skyAt, .graphics = opt.graphics, .screen = opt.screen, .graphicsPage = opt.graphicsPage}));
+            app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .guns = guns, .flats = flats, .siteShot = siteShot, .picturesTo = walk ? std::string() : picturesTo, .now = setOut, .weather = opt.weather, .beside = opt.beside, .skyAt = opt.skyAt, .graphics = opt.graphics, .screen = opt.screen, .graphicsPage = opt.graphicsPage}));
         else if (home.on) app.setScene(std::make_unique<wl::HomeScene>(opt, home));
         else if (storage) app.setScene(std::make_unique<wl::StorageScene>(opt, loot));
         else if (loot.on) app.setScene(std::make_unique<wl::LootScene>(opt, loot));

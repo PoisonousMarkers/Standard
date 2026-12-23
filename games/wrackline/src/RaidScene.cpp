@@ -28,7 +28,7 @@ constexpr int kSiteShot = 99; // as a --raid-shot
 // --- Setting up -------------------------------------------------------------------------------
 
 RaidScene::RaidScene(RaidOptions o)
-    : PackScene({.selftest = o.selftest, .shot = !o.siteShot.empty() ? kSiteShot : o.shot > 0 ? o.shot : -1, .gadgets = true, .panel = o.panel, .weather = o.weather, .skyAt = o.skyAt, .graphics = o.graphics, .screen = o.screen, .graphicsPage = o.graphicsPage}), m_how(o), m_raidShot(o.siteShot.empty() ? o.shot : kSiteShot), m_campaign(std::move(o.game)) {}
+    : PackScene({.selftest = o.selftest, .shot = !o.siteShot.empty() ? kSiteShot : o.shot > 0 ? o.shot : -1, .beside = o.beside, .gadgets = true, .panel = o.panel, .weather = o.weather, .skyAt = o.skyAt, .graphics = o.graphics, .screen = o.screen, .graphicsPage = o.graphicsPage}), m_how(o), m_raidShot(o.siteShot.empty() ? o.shot : kSiteShot), m_campaign(std::move(o.game)) {}
 
 void RaidScene::onEnter() {
     std::string error;
@@ -417,6 +417,7 @@ void RaidScene::fixedUpdate(float dt) {
     if (skip) m_game->skipAhead(60.0f);
     if (std::exchange(m_hurt, false)) m_game->hurt(50.0f, m_sim->motor().feet() + yawForward(m_sim->yaw()) * 3.0f);
     busyHands();
+    if (m_raidShot == 32 || m_raidShot == 33) lineShot();
     m_game->step(m_input, {std::exchange(m_use, false), !m_screen.visible(), m_screen.openCase()}, dt);
     m_input.walkOnly = false;
     stepped();
@@ -757,6 +758,14 @@ void RaidScene::stage() {
         if (m_raidShot == 30) stand(on(-4.0f, -262.5f), math::kPi + 0.15f, 0.02f);
         else stand(on(-10.0f, -236.0f), -0.2f, -0.03f);
         break;
+    case 32: // the line gun, on the Flats
+    case 33:
+        m_profile.home = RaidGame::withGuns(m_data, m_profile.home, "scupper");
+        setOut(RaidGame::Kit::Own);
+        m_loot->pack.kit.slots[Pack::kTool] = {"line_gun", 1};
+        m_game->skipAhead(400.0f);
+        stand({-224.70f, 7.05f, -153.70f}, 0.0f, 0.0f);
+        break;
     default: // 12: as much on the screen as there can be
         m_profile.pack = old;
         setOut(RaidGame::Kit::Own);
@@ -769,6 +778,18 @@ void RaidScene::stage() {
     }
     m_props.place(m_game->raid(), true);
     m_shown.clear(); // what happened before the picture was taken
+}
+
+// Over the yard of Pumphouse Nine on a line: 32 shoots it and slides down it, 33 keeps aiming. In steps, so that it can be filmed.
+void RaidScene::lineShot() {
+    const int t = m_lineStep++;
+    m_sim->setHealth(100.0f);
+    if (t < 20 || m_raidShot == 33) {
+        const vec3 d = glm::normalize(vec3(-234.05f, 3.82f, -169.90f) - m_sim->camera(1.0f).eye);
+        m_sim->setLook(std::atan2(-d.x, -d.z), std::asin(d.y));
+    }
+    m_sim->lineInput.held = t > 10 && (t < 50 || m_raidShot == 33);
+    m_use = t == 100;
 }
 
 void RaidScene::showPicture() {

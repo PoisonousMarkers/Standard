@@ -880,7 +880,11 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
         }
         break;
     case Fx::LineFire: // air under pressure and no powder: a pale jet that is gone at once, and no flash
-        for (int i = 0; i < 2; ++i) puff(kSmoke, at + n * (0.10f + 0.16f * static_cast<float>(i)), n, 1, vec4(vec3(0.80f, 0.84f, 0.86f), 0.38f - 0.12f * static_cast<float>(i)), 0.16f + 0.10f * static_cast<float>(i));
+        for (int i = 0; i < 2; ++i) {
+            ParticleSpray jet = Impl::from(at + n * (0.10f + 0.16f * static_cast<float>(i)), n, vec4(vec3(0.80f, 0.84f, 0.86f), 0.24f - 0.09f * static_cast<float>(i)), 0.16f + 0.10f * static_cast<float>(i));
+            jet.life = 0.25f;
+            b.spray(kSmoke, 1, jet);
+        }
         break;
     case Fx::LineHit: // the points of the hook go in
         b.sparks(at + n * 0.02f, n, 9, kWhite, 0.9f);

@@ -23,6 +23,7 @@ struct RaidOptions {
     std::optional<RaidGame::Kit> setOut = {}; // at once, with this
     bool now = false; // no start page: on with the raid you are in, or a new one with the free kit
     int weather = -1;   // as in the yard's Options
+    std::optional<float> beside; // the same
     float skyAt = -1.0f;
     std::optional<GraphicsSettings> graphics; // as in the yard's Options
     std::string screen;
@@ -90,6 +91,7 @@ private:
     void takeEvents();
     float angleTo(const vec3& p) const; // radians clockwise from straight ahead
     void stage();                       // --raid-shot
+    void lineShot();                    // 32 and 33: the line gun
     void stageTracks();                 // 40 and up: footprints and tyre tracks (MarkShots.cpp)
     void viewMarks() override;
     void showPicture();                 // --site-shot: the next of them
@@ -109,6 +111,7 @@ private:
     int m_pictureFrame = 0;
     const SiteFile::Shot* m_siteShot = nullptr; // the one of them you see
     int m_raidShot;
+    int m_lineStep = 0; // of the pictures with the line gun
     bool m_showAll = false; // screenshots: as if the key for all ways out were held
     LootData m_data;
     RaidRules m_rules;

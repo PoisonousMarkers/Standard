@@ -927,7 +927,7 @@ void YardScene::stageStep() {
         m_sim->lineInput.held = t > 20 && t < 65;
     } else if (m_options.shot == 33) {
         if (t < 60) m_input.fireHeld = m_input.firePressed = false;
-        if (t >= 40 && t < 100 && m_sim->line().aiming()) m_lineOnIt = aimLineAt(LineOn::Wheel);
+        if (t >= 40 && t < 100 && t % 5 == 0 && m_sim->line().aiming()) m_lineOnIt = aimLineAt(LineOn::Wheel);
         m_sim->lineInput.held = t > 10 && !(t > 60 && m_lineOnIt) && t < 100;
     } else if (m_options.shot >= 30) { // over the gap between the blocks, and there it stays
         LineGunTuning& tune = m_tuning.lineGun;
@@ -948,12 +948,13 @@ void YardScene::stageStep() {
 // Turns to a place that is this to the hook, for the pictures and the self-test.
 bool YardScene::aimLineAt(LineOn what) {
     const float yaw = m_sim->yaw(), pitch = m_sim->pitch();
-    for (float down = 0.0f; down < 0.5f; down += 0.04f)
-        for (float side = 0.0f; side < 0.6f; side += 0.04f)
-            for (const float to : {side, -side}) {
-                m_sim->setLook(yaw + to, -down);
-                if (m_sim->lineAim().on == what) return true;
-            }
+    for (const float step : {0.04f, 0.015f}) // a wheel is small from far away
+        for (float down = 0.0f; down < 0.5f; down += step)
+            for (float side = 0.0f; side < 0.6f; side += step)
+                for (const float to : {side, -side}) {
+                    m_sim->setLook(yaw + to, -down);
+                    if (m_sim->lineAim().on == what) return true;
+                }
     m_sim->setLook(yaw, pitch);
     return false;
 }

@@ -83,8 +83,8 @@ wound in.
   Space lets go. Hooks don't hold in what can move, and there must be room for you under the line.
 
 How it is built: `LineGun` is the hand, the hook, the lines and the way along them; `RobotLine.cpp` what a machine makes
-of it; `SimLine.cpp` joins the two; `LineGunView` draws stand-ins until `line_gun`, `line_hook`, `line_anchor` and `line_trolley`
-are in Props. The numbers are in `gadgets.json` under `Line Gun`; the Winch room's go over them in a raid.
+of it; `SimLine.cpp` joins the two; `LineGunView` draws it and its line. The models `line_gun`, `line_hook`,
+`line_anchor` and `line_trolley` come out of `tools/guns/export_line_gun.py`, the picture in the pack out of `render_icons.py`. The numbers are in `gadgets.json` under `Line Gun`; the Winch room's go over them in a raid.
 
 ## The tide, on its own test ground
 

@@ -42,9 +42,13 @@ struct LineGunView::Impl {
     Model gun, trolley;
     std::vector<Hook> hooks;
     std::vector<Model> anchors;
+    std::vector<float> anchorThere; // less of one that stands between your eye and you
     std::vector<Entity> rope;
     size_t roped = 0;
     Entity mark = kNullEntity;
+    vec3 trolleyAt{0.0f};
+    quat trolleyTurn{1.0f, 0.0f, 0.0f, 0.0f};
+    float trolleyThere = 0.0f;
     float turned = 0.0f, paidOut = 0.0f, tight = 0.0f, clock = 0.0f; // the drum; m of line that is out; the pull has it straight
 
     void show(Entity e, bool on) {
@@ -149,7 +153,7 @@ void LineGunView::update(const Sim& sim, const PlayerModel& player, float alpha,
     Impl& b = *m;
     b.clock = std::fmod(b.clock + dt, 1000.0f);
     const LineGun& line = sim.line();
-    const vec3 eye = sim.camera(alpha).eye;
+    const vec3 eye = sim.camera(alpha).eye, chest = sim.motor().feet() + vec3(0.0f, 1.3f, 0.0f);
     b.roped = 0;
     size_t hooks = 0;
     const auto hook = [&](const vec3& at, const vec3& way, float open) {
@@ -210,11 +214,15 @@ void LineGunView::update(const Sim& sim, const PlayerModel& player, float alpha,
     const LineGun::Ride* ride = line.riding();
     for (size_t n = 0; n < line.lines().size(); ++n) {
         const FixedLine& l = line.lines()[n];
-        if (anchors == b.anchors.size()) b.anchors.push_back(b.make("line_anchor"));
+        if (anchors == b.anchors.size()) b.anchors.push_back(b.make("line_anchor")), b.anchorThere.push_back(1.0f);
         const vec3 way = l.to - l.from;
         const float length = l.length();
         const vec3 into = glm::normalize(way);
-        b.put(b.anchors[anchors++], l.from - math::kUp * 1.7f, glm::angleAxis(std::atan2(-way.x, -way.z), math::kUp));
+        const vec2 post = vec2(l.from.x, l.from.z) - vec2(eye.x, eye.z), you = vec2(chest.x, chest.z) - vec2(eye.x, eye.z);
+        const float far = std::max(glm::length(you), 0.01f), along = glm::dot(post, you) / far, aside = std::abs(post.x * you.y - post.y * you.x) / far;
+        float& there = b.anchorThere[anchors];
+        there = math::damp(there, along > -0.3f && along < far - 0.25f && aside < 0.55f ? 0.12f : 1.0f, 14.0f, dt);
+        b.put(b.anchors[anchors++], l.from - math::kUp * 1.7f, glm::angleAxis(std::atan2(-way.x, -way.z), math::kUp), there > 0.98f ? 1.0f : there);
         hook(l.to + into * kDeep, l.to - l.at(length - 0.3f), kBites);
         // Someone's weight draws it down where they hang, straight to both ends.
         const float hangsAt = ride && ride->line == static_cast<int>(n) ? ride->at : -1.0f;
@@ -236,10 +244,10 @@ void LineGunView::update(const Sim& sim, const PlayerModel& player, float alpha,
     if (ride && ride->slides) { // hand over hand there is only the line
         const FixedLine& l = line.lines()[static_cast<size_t>(ride->line)];
         const float at = ride->at - (ride->out ? 1.0f : -1.0f) * ride->speed * (1.0f - alpha) / 60.0f;
-        b.put(b.trolley, l.at(at), ahead((l.at(at + 0.1f) - l.at(at)) * (ride->out ? 1.0f : -1.0f)));
-    } else {
-        b.hide(b.trolley);
+        b.trolleyAt = l.at(at), b.trolleyTurn = ahead((l.at(at + 0.1f) - l.at(at)) * (ride->out ? 1.0f : -1.0f));
     }
+    b.trolleyThere = math::clamp(b.trolleyThere + (ride && ride->slides ? dt : -dt) / 0.12f, 0.0f, 1.0f);
+    b.put(b.trolley, b.trolleyAt, b.trolleyTurn, b.trolleyThere);
 
     // --- Where the dot would send it ---
     bool marked = false;

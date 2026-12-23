@@ -27,8 +27,8 @@ struct PlayerPose {
     bool hasTool = false, tool = false; // the line gun, on the pack; in both hands
     bool toolOut = false;            // its hook is on the way or holds
     float toolPulls = 0.0f;          // 1: its winch pulls at something
-    float hangs = 1.95f, pulls = 0.0f; // on a line: metres from it to the feet, and along it for the hands, below 0 when they hold a trolley
-    vec3 lineWay{0.0f, 0.0f, -1.0f};
+    // On a line: metres from it to the feet, metres along it for the hands, which way, and whether they hold a trolley.
+    struct Line { float hangs = 1.95f, along = 0.0f; vec3 way{0.0f, 0.0f, -1.0f}; bool slides = false; } line;
     enum class Pack { None, Small, Standard, Big };
     Pack pack = Pack::Standard;
     float vest = 0.0f, vestMost = 0.0f; // points left, and of a whole one; most 0: none worn
