@@ -47,23 +47,24 @@ void RendererHotReload::watchTexture(Renderer& renderer, const std::string& asse
         weak);
 }
 
-void RendererHotReload::watchModel(Renderer& renderer, const std::string& assetPath, const Ref<Model>& model) {
+void RendererHotReload::watchModel(Renderer& renderer, const std::string& assetPath, const ModelEdit& edit, const std::string& key,
+                                   const Ref<Model>& model) {
     AssetWatcher* watcher = renderer.m_assetWatcher;
     if (!watcher || !model) return;
     std::weak_ptr<Model> weak = model;
     watcher->watch(
         assets::path(assetPath),
-        [&renderer, assetPath, weak] {
+        [&renderer, assetPath, edit, key, weak] {
             Ref<Model> target = weak.lock();
             if (!target) return;
             SD_PROFILE_SCOPE("Reload model");
             // Build a fresh model through the normal loader: drop the cache entry so it
             // doesn't return `target`, and keep it from registering another watch.
             AssetWatcher* saved = std::exchange(renderer.m_assetWatcher, nullptr);
-            renderer.m_modelCache.erase(assetPath);
-            Ref<Model> fresh = renderer.loadModel(assetPath);
+            renderer.m_modelCache.erase(key);
+            Ref<Model> fresh = renderer.loadModel(assetPath, edit);
             renderer.m_assetWatcher = saved;
-            renderer.m_modelCache[assetPath] = target;
+            renderer.m_modelCache[key] = target;
             if (!fresh) {
                 SD_WARN("Hot reload: could not load model '{}', keeping the old one", assetPath);
                 return;

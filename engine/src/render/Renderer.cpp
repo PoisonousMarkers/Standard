@@ -704,40 +704,55 @@ void Renderer::buildModel(const std::string& assetPath, ModelData& data, Model& 
         SD_INFO("Loaded model '{}': {} parts, {} images", assetPath, model.parts.size(), data.images.size());
 }
 
-Ref<Model> Renderer::loadModel(const std::string& assetPath) {
-    if (auto it = m_modelCache.find(assetPath); it != m_modelCache.end()) {
+namespace {
+std::string modelKey(const std::string& assetPath, const ModelEdit& edit) { return edit.name.empty() ? assetPath : assetPath + "|" + edit.name; }
+
+std::optional<ModelData> readModel(const std::string& file, const ModelEdit& edit) {
+    auto data = gltf::parseFile(file, gltf::Images::Shared);
+    if (data && edit.apply) edit.apply(*data);
+    return data;
+}
+} // namespace
+
+Ref<Model> Renderer::loadModel(const std::string& assetPath) { return loadModel(assetPath, {}); }
+Ref<Model> Renderer::loadModelAsync(const std::string& assetPath) { return loadModelAsync(assetPath, {}); }
+
+Ref<Model> Renderer::loadModel(const std::string& assetPath, const ModelEdit& edit) {
+    const std::string key = modelKey(assetPath, edit);
+    if (auto it = m_modelCache.find(key); it != m_modelCache.end()) {
         if (auto model = it->second.lock()) {
-            if (model->loading) m_async->finish("model:" + assetPath); // finish an async load now
+            if (model->loading) m_async->finish("model:" + key); // finish an async load now
             return model;
         }
     }
     SD_PROFILE_SCOPE("Load model");
-    auto data = gltf::parseFile(assets::path(assetPath), gltf::Images::Shared);
+    auto data = readModel(assets::path(assetPath), edit);
     if (!data) return nullptr;
     auto model = std::make_shared<Model>();
     buildModel(assetPath, *data, *model, false);
-    m_modelCache[assetPath] = model;
-    RendererHotReload::watchModel(*this, assetPath, model);
+    m_modelCache[key] = model;
+    RendererHotReload::watchModel(*this, assetPath, edit, key, model);
     return model;
 }
 
-Ref<Model> Renderer::loadModelAsync(const std::string& assetPath) {
+Ref<Model> Renderer::loadModelAsync(const std::string& assetPath, const ModelEdit& edit) {
+    const std::string key = modelKey(assetPath, edit);
     return m_async->load<Model, ModelData>(
-        m_modelCache, "model:" + assetPath,
+        m_modelCache, "model:" + key,
         [&] {
             auto m = std::make_shared<Model>();
             m->name = assetPath;
             m->loading = true;
             return m;
         },
-        [file = assets::path(assetPath)] { return gltf::parseFile(file, gltf::Images::Shared); },
-        [this, assetPath](Model& model, ModelData* data) {
+        [file = assets::path(assetPath), edit] { return readModel(file, edit); },
+        [this, assetPath, edit, key](Model& model, ModelData* data) {
             model.loading = false;
             if (!data) return; // stays empty
             buildModel(assetPath, *data, model, true);
             model.revision++;
-            if (auto it = m_modelCache.find(assetPath); it != m_modelCache.end())
-                if (Ref<Model> ref = it->second.lock(); ref.get() == &model) RendererHotReload::watchModel(*this, assetPath, ref);
+            if (auto it = m_modelCache.find(key); it != m_modelCache.end())
+                if (Ref<Model> ref = it->second.lock(); ref.get() == &model) RendererHotReload::watchModel(*this, assetPath, edit, key, ref);
         },
         [](const ModelData& data) {
             u64 bytes = 0;
@@ -889,6 +904,7 @@ void Renderer::ensureShadowMaps() {
     m_shadowMaps.format = m_shadowFormat;
     m_shadowCount = count;
     m_shadowRes = res;
+    m_shadowDrawn = {};
 
     // Clear to "far" so unused slots read as unshadowed.
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(m_device.handle());
@@ -1094,6 +1110,7 @@ void Renderer::drawMesh(const Mesh& mesh, const mat4& model, const Material& mat
         }
     } else {
         m_opaque.push_back({&mesh, tex, index, 0.0f, material.castShadows && !material.unlit});
+        m_opaque.back().shadowMaps = material.shadowMaps;
     }
 }
 
@@ -1224,7 +1241,7 @@ void Renderer::groupByPlace(std::vector<DrawItem>& items) const {
     for (size_t first = 0; first < items.size();) {
         const DrawItem& a = items[first];
         size_t last = first + 1;
-        while (last < items.size() && items[last].mesh == a.mesh && items[last].textures == a.textures && items[last].castShadows == a.castShadows) ++last;
+        while (last < items.size() && items[last].mesh == a.mesh && items[last].textures == a.textures && items[last].castShadows == a.castShadows && items[last].shadowMaps == a.shadowMaps) ++last;
         if (a.firstJoint == kNotSkinned && a.mesh->indexCount() / 3 * (last - first) > kBatchTriangles)
             std::stable_sort(items.begin() + static_cast<std::ptrdiff_t>(first), items.begin() + static_cast<std::ptrdiff_t>(last),
                              [this](const DrawItem& x, const DrawItem& y) {
@@ -1249,6 +1266,7 @@ void Renderer::buildBatches(std::vector<DrawItem>& items, bool sortByDistance, s
     } else {
         std::stable_sort(items.begin(), items.end(), [](const DrawItem& a, const DrawItem& b) {
             if (a.castShadows != b.castShadows) return a.castShadows > b.castShadows;
+            if (a.shadowMaps != b.shadowMaps) return a.shadowMaps < b.shadowMaps;
             return a.mesh != b.mesh ? a.mesh < b.mesh : a.textures < b.textures;
         });
         groupByPlace(items);
@@ -1260,7 +1278,7 @@ void Renderer::buildBatches(std::vector<DrawItem>& items, bool sortByDistance, s
         const bool skinned = item.firstJoint != kNotSkinned; // one draw each: every pose is different
         if (!skinned && !batches.empty() && batches.back().firstJoint == kNotSkinned &&
             batches.back().mesh == item.mesh && batches.back().textures == item.textures &&
-            batches.back().castShadows == item.castShadows && batches.back().firstInstance + batches.back().count == slot &&
+            batches.back().castShadows == item.castShadows && batches.back().shadowMaps == item.shadowMaps && batches.back().firstInstance + batches.back().count == slot &&
             (sortByDistance || !splitsHere(batches.back(), ib))) {
             Batch& b = batches.back();
             b.count++;
@@ -1268,6 +1286,7 @@ void Renderer::buildBatches(std::vector<DrawItem>& items, bool sortByDistance, s
             b.worldBounds.max = glm::max(b.worldBounds.max, ib.max);
         } else {
             batches.push_back({item.mesh, item.textures, slot, 1, ib, item.castShadows, item.firstJoint});
+            batches.back().shadowMaps = item.shadowMaps;
         }
         if (out.back().paint.x > 0.0f) batches.back().paint = true;
         if (out.back().wet.w > 0.0f) batches.back().moves = true;
@@ -1325,7 +1344,7 @@ void Renderer::drawBatches(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, c
 }
 
 void Renderer::selectShadowLights() {
-    m_shadowSlots.clear();
+    const std::vector<ShadowSlot> before = std::exchange(m_shadowSlots, {});
     if (!m_settings.shadows) return;
     struct Candidate {
         int index;
@@ -1344,8 +1363,16 @@ void Renderer::selectShadowLights() {
     std::sort(c.begin(), c.end(), [](const Candidate& a, const Candidate& b) { return a.score > b.score; });
     for (size_t i = 0; i < c.size() && i < m_shadowCount; ++i) {
         const PointLight& l = m_lights[c[i].index];
-        m_shadowSlots.push_back({c[i].index, l.position, l.radius});
+        m_shadowSlots.push_back({c[i].index, l.position, l.radius, l.id, l.direction, l.spotAngle});
     }
+    // A light keeps its maps for as long as it is one of them, so that they need not be drawn again.
+    for (size_t i = 0; i < m_shadowSlots.size(); ++i)
+        for (size_t was = 0; was < before.size() && was < m_shadowSlots.size(); ++was)
+            if (was != i && m_shadowSlots[i].id != 0 && m_shadowSlots[i].id == before[was].id && m_shadowSlots[was].id != before[was].id) {
+                std::swap(m_shadowSlots[i], m_shadowSlots[was]);
+                --i; // what came here may have a place of its own
+                break;
+            }
 }
 
 void Renderer::setGpuTiming(bool on) {
@@ -1507,8 +1534,11 @@ void Renderer::renderFrame() {
     // --- Gather instance data into draw order ---
     std::vector<InstanceData> ordered;
     ordered.reserve(m_instances.size());
-    std::vector<Batch> opaqueBatches, transparentBatches;
+    std::vector<Batch> opaqueBatches, transparentBatches, casters;
     buildBatches(m_opaque, false, ordered, opaqueBatches);
+    for (const Batch& b : opaqueBatches)
+        if (b.castShadows && b.shadowMaps != ShadowMaps::Proxied) casters.push_back(b);
+    std::erase_if(opaqueBatches, [](const Batch& b) { return b.shadowMaps == ShadowMaps::Proxy; });
     buildBatches(m_transparent, true, ordered, transparentBatches);
     m_stats.instances = static_cast<u32>(ordered.size());
     {
@@ -1595,7 +1625,7 @@ void Renderer::renderFrame() {
     m_fluid->prepare(pc);    // particles and ripple heights
 
     // --- The frame ---
-    setupCascades(opaqueBatches);
+    setupCascades(casters);
     updateFrameConstants();
     passDone("Upload");
     // With ray tracing, shadow maps and the probe are only for what is still rasterized:
@@ -1603,9 +1633,9 @@ void Renderer::renderFrame() {
     const bool litParticles = std::ranges::any_of(m_particleBatches, [](const ParticleBatch& b) { return b.params.lit > 0.0f; });
     const bool overlays = !m_transparent.empty() || litParticles || !m_fluid->empty() || m_captureRequest.has_value();
     if (!m_rtOn || overlays || (m_env.fog && m_settings.volumetricFog && m_settings.volumetricShadows)) {
-        passShadows(pc, opaqueBatches);
+        passShadows(pc, casters, ordered);
         passDone("Shadows");
-        passSunShadows(pc, opaqueBatches);
+        passSunShadows(pc, casters);
         passDone("Sun shadows");
     }
     if (!m_rtOn || overlays) {
