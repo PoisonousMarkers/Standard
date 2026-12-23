@@ -65,11 +65,11 @@ TEST_CASE("aimed, the elbow at the grip hangs under the gun") {
         CAPTURE(down.x);
         CAPTURE(down.y);
         CHECK(down.y > 0.0f);
-        CHECK(std::abs(down.x) < 0.6f * down.y); // seen from behind
+        CHECK(std::abs(down.x) < 0.08f); // metres of the 0.31 of a forearm: not out to the side
     }
 }
 
-TEST_CASE("in a sprint a long gun is carried across the chest, muzzle up; in a jog it hangs low") {
+TEST_CASE("in a sprint a long gun is carried across the chest; in a jog it hangs low") {
     Feel f;
     for (const int gun : {kHalyard, kScupper}) {
         CAPTURE(gun);
@@ -84,8 +84,8 @@ TEST_CASE("in a sprint a long gun is carried across the chest, muzzle up; in a j
             CAPTURE(sprint);
             CAPTURE(up.first);
             CAPTURE(up.second);
-            CHECK(left.first > 0.2f);
-            CHECK((sprint ? up.first > 0.12f : up.second < -0.2f));
+            CHECK(left.first > 0.18f);
+            CHECK(up.second < (sprint ? 0.1f : -0.2f)); // the muzzle never goes up past the face
             CHECK(height.second - height.first > 0.02f); // every step is in it
         }
     }

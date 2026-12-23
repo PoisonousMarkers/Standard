@@ -153,6 +153,7 @@ ArmPose solveArm(const ArmAsk& a, ArmKept& kept, float dt) {
     const vec3 across = glm::cross(to, hang);
     vec3 sum(0.0f);
     constexpr int kWays = 20;
+    constexpr float kMostTurn = 16.0f; // radians a second
     std::array<vec3, kWays> poles;
     std::array<float, kWays> costs;
     float least = 1e9f;
@@ -200,7 +201,11 @@ ArmPose solveArm(const ArmAsk& a, ArmKept& kept, float dt) {
     const vec3 best = toChest * normal(sum, hang);
     if (kept.fresh) kept.elbow = kept.elbowTo = best;
     kept.elbowTo = normal(math::damp(kept.elbowTo, best, 30.0f, dt), best);
+    const vec3 before = kept.elbow;
     kept.elbow = normal(math::damp(kept.elbow, kept.elbowTo, 30.0f, dt), best);
+    // It swings round the shoulder no quicker than an elbow does.
+    if (const float turns = std::acos(math::clamp(glm::dot(before, kept.elbow), -1.0f, 1.0f)), most = kMostTurn * dt; a.solid && turns > most)
+        kept.elbow = normal(before * std::sin(turns - most) + kept.elbow * std::sin(most), kept.elbow);
     const vec3 pole = a.chest * kept.elbow;
 
     // The wrist, as far as it goes; what it lacks, the hand turns on what it holds. The palm stays there.

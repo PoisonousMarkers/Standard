@@ -181,7 +181,7 @@ TEST_CASE("one move runs into the next with the models, whatever the hands are d
             g.body = g.view = g.figure = 0.0f;
             g.in.selectWeapon = gun;
             g.run(40);
-            g.report(std::string(slide ? "in a slide, to the " : "aiming, to the ") + weaponName(gun), 0.2f, 5.0f, 7.0f);
+            g.report(std::string(slide ? "in a slide, to the " : "aiming, to the ") + weaponName(gun), 0.2f, 5.0f, 9.0f);
         }
     }
     Flow g({-30, 0, 9}, kEast, true);

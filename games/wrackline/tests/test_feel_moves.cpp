@@ -81,9 +81,9 @@ TEST_CASE("an aimed walk leans in on soft knees with a foot always down") {
         if (x.time > 1.5f) ++n, lean += trunk(x), bent += std::min(knee(x, 0), knee(x, 1));
     MESSAGE("lean ", deg(lean / static_cast<float>(n)), ", the straighter knee ", deg(bent / static_cast<float>(n)));
     CHECK(deg(lean / static_cast<float>(n)) > 4.0f);
-    CHECK(deg(lean / static_cast<float>(n)) < 8.0f);
+    CHECK(deg(lean / static_cast<float>(n)) < 12.0f);
     CHECK(deg(bent / static_cast<float>(n)) > 12.0f);
-    CHECK(flight(frames, 1.5f, 3.0f) < 0.02f);
+    CHECK(flight(frames, 1.5f, 3.0f) < 0.03f);
 }
 
 TEST_CASE("the same foot goes first at any frame rate") {

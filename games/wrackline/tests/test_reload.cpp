@@ -218,7 +218,7 @@ TEST_CASE("nothing jumps in a reload, however it is broken off") {
         CAPTURE(q.turnAt - began);
         CHECK(q.hand < (take.name.starts_with("bandage") ? 10.0f : 9.0f)); // m/s; the old one: 11 to 26 with the Scupper. To a bandage it comes from a gun held further out
         CHECK(q.magazine < 9.0f);
-        CHECK(q.gun < 8.0f); // a bandage has it put away at 7
+        CHECK(q.gun < (take.name.starts_with("bandage") ? 9.5f : 8.0f)); // a bandage has it put away at 7, and round the hip
         CHECK(q.turn < 900.0f);
     };
     const auto swapAt = [](float when) { return [when](Feel& x, float t) { if (t >= when && t < when + 0.02f) x.in.selectWeapon = x.sim->guns().current() == kBodkin ? kHalyard : kBodkin; }; };

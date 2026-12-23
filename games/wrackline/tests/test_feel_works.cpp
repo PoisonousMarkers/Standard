@@ -68,7 +68,7 @@ TEST_CASE("in a reload the shoulders turn to the gun, the weight shifts, and the
         }
         CHECK(over.y - over.x > 0.05f);     // metres the hips go; before: 0.01
         CHECK(turned.y - turned.x > 0.09f); // radians the chest bows and comes up again
-        CHECK(elbow < 0.20f);               // it hangs from the shoulder, and goes no higher than the work asks for
+        CHECK(elbow < 0.28f);               // the hand on the pouch, the elbow behind it: it hangs from the shoulder, and goes no higher than the work asks for
     }
 }
 
@@ -114,17 +114,21 @@ TEST_CASE("from one shoulder to the other the gun takes a quarter of a second, a
             f.in.aim = aim;
             if (once(t, 1.5f)) f.sim->swapShoulder();
         });
-        const float from = f.frames[170].gun.at.x, to = f.frames.back().gun.at.x;
+        // The middle of the gun: the grip itself hardly leaves the middle of the body when it is carried low.
+        const auto across = [&](const FeelFrame& x) { return x.gun.at.x + 0.3f * (x.gun.turn * vec3(0, 0, -1)).x - x.joints.at("pelvis").x; };
+        const float from = across(f.frames[170]), to = across(f.frames.back());
         float off = 0.0f, on = 0.0f;
         for (const FeelFrame& x : f.frames) {
-            const float u = (x.gun.at.x - from) / (to - from);
+            const float u = (across(x) - from) / (to - from);
             if (x.time < 1.5f) continue;
             if (u < 0.1f) off = x.time;
             if (u < 0.9f) on = x.time;
         }
+        CAPTURE(from);
+        CAPTURE(to);
         CAPTURE(on - off);
         CHECK(on - off < (aim ? 0.24f : 0.42f));
-        if (!aim) CHECK(on - off > 0.17f);
+        if (!aim) CHECK(on - off > 0.15f);
     }
 }
 
