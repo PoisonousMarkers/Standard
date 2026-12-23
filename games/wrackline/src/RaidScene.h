@@ -13,6 +13,9 @@ struct RaidOptions {
     bool selftest = false;
     int shot = 0; // a staged moment for screenshots, see stage(); nothing is read or saved
     bool panel = false; // of the yard, for the way back there
+    std::optional<GraphicsSettings> graphics; // as in the yard's Options
+    std::string screen;
+    bool graphicsPage = false;
 };
 
 class RaidScene : public PackScene {

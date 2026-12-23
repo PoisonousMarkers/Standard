@@ -52,9 +52,26 @@ struct Menu::Impl {
     UiSlider *sensitivity = nullptr, *volume = nullptr;
     UiButton* first = nullptr;
     UiNode* side = nullptr; // on the main menu: the controls and settings, when asked for
+    UiNode *controls = nullptr, *graphics = nullptr; // one of them shows
+    SignButton* toGraphics = nullptr;
     const ControlSettings* settings = nullptr;
     MenuActions actions;
     bool open = false;
+
+    // The graphics in place of the controls, or back.
+    void turn(bool toThem) {
+        if (toThem) {
+            UiNode& begin = graphicsPage(*graphics, actions.graphics);
+            controls->setVisible(false);
+            graphics->setVisible(true);
+            ui->setFocus(&begin);
+        } else {
+            const bool was = graphics->visible();
+            graphics->setVisible(false);
+            controls->setVisible(true);
+            if (was) ui->setFocus(toGraphics);
+        }
+    }
 };
 
 void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const ControlSettings& settings) {
@@ -82,6 +99,7 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
         page.onBack([self] {
             const bool was = self->side->visible();
             self->side->setVisible(false);
+            if (was) self->ui->setFocus(self->first);
             return was;
         });
         // The plate of the cover, with everything on it.
@@ -111,7 +129,8 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
     } else {
         page.setAlign(UiAlign::Center).setJustify(UiJustify::Center);
         page.onBack([self, run] {
-            run(self->actions.resume);
+            if (self->graphics->visible()) self->turn(false);
+            else run(self->actions.resume);
             return true;
         });
         UiPanel& panel = page.add<UiPanel>();
@@ -133,7 +152,11 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
         rightColumn = &columns.add<UiNode>();
         rightColumn->setWidth(fill(1.0f)).setGap(8.0f);
     }
-    UiNode &left = *leftColumn, &right = *rightColumn;
+    UiNode &left = *leftColumn, &right = rightColumn->add<UiNode>();
+    right.setGap(8.0f);
+    m->controls = &right;
+    m->graphics = &rightColumn->add<UiNode>();
+    m->graphics->setGap(8.0f).setVisible(false);
 
     if (!mainMenu) {
         UiNode& row = left.add<UiNode>();
@@ -177,11 +200,21 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
     if (mainMenu) {
         UiNode& row = left.add<UiNode>();
         row.row().setGap(10.0f).setMargin(UiEdges(0.0f, 20.0f, 0.0f, 0.0f));
-        UiButton& more = button(row, "Controls and settings", "settings", false, "", 22.0f);
-        more.setWidth(fill());
-        more.onClick([self] { self->side->setVisible(!self->side->visible()); });
+        // Each opens its page at the side; pressed again it closes it.
+        const auto side = [self](bool graphics) {
+            const bool close = self->side->visible() && self->graphics->visible() == graphics;
+            self->side->setVisible(!close);
+            if (!close) self->turn(graphics);
+        };
+        UiButton& more = button(row, "Controls", "controls", false, "", 22.0f);
+        more.setWidth(fill(1.15f));
+        more.onClick([side] { side(false); });
+        SignButton& graphics = button(row, "Graphics", "settings", false, "", 22.0f);
+        graphics.setWidth(fill(1.15f));
+        graphics.onClick([side] { side(true); });
+        m->toGraphics = &graphics;
         UiButton& quit = button(row, "Quit", "quit", false, "", 22.0f);
-        quit.setWidth(fill());
+        quit.setWidth(fill(0.8f));
         quit.onClick([self, run] { run(self->actions.quit); });
     }
 
@@ -251,8 +284,12 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
     m->volume = &volume;
 
     if (!mainMenu) {
-        UiNode& foot = right.add<UiNode>();
+        UiNode& foot = rightColumn->add<UiNode>();
         foot.row().setGap(10.0f).setMargin(UiEdges(0.0f, 14.0f, 0.0f, 0.0f));
+        SignButton& graphics = button(foot, "Graphics", "settings");
+        graphics.setWidth(fill());
+        graphics.onClick([self] { self->turn(!self->graphics->visible()); });
+        m->toGraphics = &graphics;
         UiButton& back = button(foot, "Main menu", "menu");
         back.setWidth(fill());
         back.onClick([self, run] { run(self->actions.toMenu); });
@@ -271,12 +308,19 @@ void Menu::show(bool visible) {
         m->sensitivity->setValue(m->settings->sensitivity);
         m->volume->setValue(m->settings->volume);
         if (m->side) m->side->setVisible(false);
+        m->turn(false);
         m->page->show(UiTransition::Fade, 0.12f);
         m->ui->setFocus(m->first);
     } else {
         m->ui->setFocus(nullptr); // so Space and Enter are the game's again
         m->page->hide(UiTransition::Fade, 0.10f);
     }
+}
+
+void Menu::showGraphics(bool visible) {
+    if (!m || !m->open) return;
+    if (m->side) m->side->setVisible(visible);
+    m->turn(visible);
 }
 
 bool Menu::visible() const { return m && m->open; }
