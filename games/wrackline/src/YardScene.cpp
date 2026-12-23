@@ -156,7 +156,7 @@ void YardScene::onEnter() {
     m_rocketView.build(world(), m_art);
     m_sounds.build();
     m_sounds.setVolume(m_tuning.controls.volume);
-    useArt(app().renderer());
+    useArt(*this);
     applyUiLook(ui(), "fonts");
     m_hud.build(*this);
     buildMenus();

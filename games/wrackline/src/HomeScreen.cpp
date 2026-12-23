@@ -1,5 +1,5 @@
 #include "HomeScreen.h"
-#include "ItemUi.h"
+#include "Fittings.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -31,9 +31,6 @@ UiLabel& numberLabel(UiNode& parent, const std::string& text, float size, vec4 c
     l.setAlign(TextAlign::Right).setWidth(px(width));
     l.wrap = false;
     return l;
-}
-void setText(UiNode& l, const std::string& t) {
-    if (l.text() != t) l.setText(t);
 }
 // A line that takes no room while it has nothing to say.
 void setLine(UiLabel& l, const std::string& t) {
@@ -107,6 +104,7 @@ struct Mark : UiNode {
     float value() const override { return on ? 1.0f : 0.0f; }
     void draw(UiContext&, UiDrawList& list, const UiPaint& p) override {
         const float r = std::min(p.rect.size.x, p.rect.size.y) * 0.5f;
+        if (on && p.rect.size.x > 2.0f * p.rect.size.y) list.shadow(p.rect.pos, p.rect.size, {vec3(kCream), 0.35f * p.opacity}, r, 6.0f * p.scale); // a level: lit
         if (on) list.rect(p.rect.pos, p.rect.size, {vec3(kCream), p.opacity}, r);
         else list.rect(p.rect.pos, p.rect.size, vec4(0.0f), r, 1.5f * p.scale, {vec3(kSoft), 0.7f * p.opacity});
     }
@@ -114,6 +112,7 @@ struct Mark : UiNode {
 
 // A row of a list: a name and up to two columns.
 struct Row : Button {
+    TextureRef well = art("well.png");
     UiNode* holder = nullptr;
     UiLabel* heading = nullptr; // above the first of a group
     UiLabel *name, *a, *b;
@@ -133,7 +132,7 @@ struct Row : Button {
         Button::draw(ctx, list, p);
         const float s = p.scale;
         const UiRect tray = {p.rect.pos + vec2(9.0f * s, 0.5f * (p.rect.size.y - kRowPicture * s)), vec2(kRowPicture * s)};
-        if (image) list.rect(tray.pos, tray.size, {0.0f, 0.0f, 0.0f, 0.28f * p.opacity}, 4.0f * s);
+        if (image && well) list.nineSlice(well.get(), glm::round(tray.pos), glm::round(tray.size), vec4(14.0f), {1.0f, 1.0f, 1.0f, p.opacity}, 0.5f * s);
         drawPicture(list, image, tray, vec4(1.0f), p.opacity * name->opacity);
     }
     void show(const std::string& item, const std::string& n, const std::string& first, const std::string& second, bool dim, bool isChosen) {
@@ -144,18 +143,19 @@ struct Row : Button {
         wl::setText(*name, n);
         wl::setText(*a, first);
         wl::setText(*b, second);
-        name->color = dim ? kSoft : kCream;
+        const bool plate = isChosen && well; // ink on ceramic
+        name->color = plate ? (dim ? kInkSoft : kInk) : dim ? kSoft : kCream;
+        a->color = b->color = plate ? kInkSoft : kSoft;
         name->opacity = a->opacity = b->opacity = dim ? 0.7f : 1.0f;
         set(false, isChosen);
     }
 
 protected:
-    // Its text is in labels, so the chosen one is only lighter; the plate beside the list shows it in full.
     void look() override {
+        if (!chosen) return buttonLook(style);
+        if (well) return ceramicLook(style);
         buttonLook(style);
-        if (!chosen) return;
-        for (UiVisual* v : {&style.normal, &style.hover, &style.focused}) v->background = vec4(vec3(kCream), 0.20f);
-        style.normal.border = style.hover.border = vec4(vec3(kCream), 0.7f);
+        markedLook(style);
     }
 };
 
@@ -353,8 +353,9 @@ struct HomeScreen::Impl {
     Root* root = nullptr;
     UiNode *tabRow = nullptr, *pages = nullptr;
     UiNode *moraleBox = nullptr;
-    UiLabel *money = nullptr, *morale = nullptr, *raids = nullptr, *messageLine = nullptr, *hints = nullptr;
-    UiLabel *turnLeft = nullptr, *turnRight = nullptr;
+    UiLabel *money = nullptr, *morale = nullptr, *raids = nullptr, *messageLine = nullptr;
+    UiNode* hints = nullptr;
+    KeyHints *turnLeft = nullptr, *turnRight = nullptr;
     Button* out = nullptr;
 
     // --- Names and lines ---
@@ -579,6 +580,7 @@ struct HomeScreen::Impl {
         UiNode *traderRow = nullptr, *some = nullptr;
         Picture* scene = nullptr;
         std::string sceneOf;
+        UiNode* emblem = nullptr;
         Title* who = nullptr;
         ItemPlate plate;
         UiLabel *about = nullptr, *wantedHead = nullptr, *wanted = nullptr, *price = nullptr, *why = nullptr, *none = nullptr;
@@ -631,6 +633,8 @@ struct HomeScreen::Impl {
             t.traders[i]->setVisible(i < data.traders.size());
             if (i >= data.traders.size()) continue;
             setText(*t.traders[i], data.traders[i].name);
+            t.traders[i]->setSign(data.traders[i].id);
+            t.traders[i]->setPadding(UiEdges(t.traders[i]->icon ? 48.0f : 16.0f, 9.0f, 16.0f, 9.0f));
             t.traders[i]->set(false, &data.traders[i] == who);
         }
         setText(*t.about, who ? who->about : "");
@@ -638,6 +642,7 @@ struct HomeScreen::Impl {
         if (who && who->id != t.sceneOf) {
             t.sceneOf = who->id;
             t.scene->image = art("scenes/trader_" + who->id + ".jpg");
+            setRoundel(*t.emblem, who->id);
         }
 
         std::vector<std::string> sells, buys;
@@ -696,15 +701,17 @@ struct HomeScreen::Impl {
     void buildTrade(UiNode& body) {
         Trading& t = trade;
         // Who you stand in front of, with the counter behind the name.
-        UiNode& all = body.add<UiNode>();
+        UiNode& all = body.add<Coupled>();
         all.row().setGap(kSpace).setHeight(fill());
         UiNode& left = all.add<UiNode>();
         left.setWidth(fill()).setGap(14.0f).setHeight(percent(100));
         UiPanel& top = left.add<UiPanel>();
         flat(top, color::hex(0x1b2226, 1.0f), 6.0f);
-        top.row().setAlign(UiAlign::End).setGap(20.0f).setPadding(UiEdges(24.0f, 14.0f)).setHeight(px(206.0f));
+        top.row().setAlign(UiAlign::End).setGap(20.0f).setPadding(UiEdges(26.0f, 18.0f)).setHeight(px(206.0f));
         t.scene = &backdrop(top, "", {0.5f, 0.5f}, 6.0f);
         shade(top, 0.92f, true, 6.0f);
+        frame(top);
+        t.emblem = &roundel(top, "", 92.0f);
         UiNode& words = top.add<UiNode>();
         words.setWidth(fill()).setGap(2.0f);
         t.who = &title(words, "", 40.0f, kCream);
@@ -712,14 +719,13 @@ struct HomeScreen::Impl {
         t.traderRow = &top.add<UiNode>();
         t.traderRow->row().setGap(10.0f).setAlign(UiAlign::End);
 
-        UiNode& row = left.add<UiNode>();
+        UiNode& row = left.add<Coupled>();
         row.row().setGap(kSpace).setHeight(fill());
-        const auto list = [&](List& l, const char* title, const char* a, const char* b, const char* nothing, bool selling) {
+        const auto list = [&](List& l, const char* icon, const char* title, const char* a, const char* b, const char* nothing, bool selling) {
             UiPanel& p = panel(row);
             p.setWidth(fill());
-            UiNode& head = p.add<UiNode>();
-            head.row().setAlign(UiAlign::End).setGap(12.0f).setPadding(UiEdges(0.0f, 0.0f, 30.0f, 0.0f));
-            label(head, title, 24.0f, kCream, true).setWidth(fill());
+            UiNode& head = section(p, icon, title);
+            head.setPadding(UiEdges(0.0f, 0.0f, 30.0f, 0.0f));
             numberLabel(head, a, 17.0f, kSoft, kNumber);
             numberLabel(head, b, 17.0f, kSoft, kNumber);
             startList(l, p, nothing);
@@ -730,8 +736,8 @@ struct HomeScreen::Impl {
                 r.onClick([this] { ui->setFocus(trade.deal); });
             };
         };
-        list(t.theySell, "They sell", "In stock", "Price", "There is nothing to buy here until after the next raid.", false);
-        list(t.theyBuy, "They buy", "You have", "They pay", "You own nothing that they buy here.", true);
+        list(t.theySell, "goods", "They sell", "In stock", "Price", "There is nothing to buy here until after the next raid.", false);
+        list(t.theyBuy, "chits", "They buy", "You have", "They pay", "You own nothing that they buy here.", true);
 
         UiPanel& p = panel(all);
         p.setWidth(percent(33.0f)).setHeight(percent(100));
@@ -772,6 +778,8 @@ struct HomeScreen::Impl {
         std::vector<Mark*> marks;
         BillView bill;
         Button* act = nullptr;
+        Lamp* ready = nullptr; // lit when it can be done
+        UiNode* emblem = nullptr;
     };
     std::vector<std::unique_ptr<Card>> contracts, workshops;
     std::vector<UiNode*> contractRows;
@@ -828,7 +836,7 @@ struct HomeScreen::Impl {
         while (contracts.size() < ids.size()) {
             const size_t i = contracts.size();
             if (i % kCardsInRow == 0) {
-                contractRows.push_back(&contractView->add<UiNode>());
+                contractRows.push_back(&contractView->add<Coupled>());
                 contractRows.back()->row().setGap(kSpace);
             }
             contracts.push_back(std::make_unique<Card>());
@@ -850,8 +858,9 @@ struct HomeScreen::Impl {
                 while (c.wanted.size() < k->wants.size()) {
                     UiNode& tray = c.tray->add<UiNode>();
                     tray.setWidth(fill()).setPadding(6.0f).setAlign(UiAlign::Center);
-                    flat(tray, vec4(1.0f, 1.0f, 1.0f, 0.06f), 5.0f);
+                    wellLook(tray);
                     c.wanted.push_back(&picture(tray, nullptr, vec2(kWanted)));
+                    frame(tray);
                 }
                 for (size_t n = 0; n < c.wanted.size(); ++n) {
                     c.wanted[n]->parent()->setVisible(n < k->wants.size());
@@ -865,6 +874,7 @@ struct HomeScreen::Impl {
             const Can can = town->canDeliver(k->id);
             setText(*c.act, "Deliver");
             c.act->set(!can, false);
+            c.ready->on = static_cast<bool>(can);
             setText(*c.why, can.why);
         }
         std::string note;
@@ -882,15 +892,18 @@ struct HomeScreen::Impl {
         c.box = &panel(parent);
         UiNode& head = c.box->add<UiNode>();
         plateLook(head, false);
-        head.setPadding(UiEdges(16.0f, 9.0f));
+        head.row().setAlign(UiAlign::Center).setGap(12.0f).setPadding(UiEdges(14.0f, 7.0f));
+        c.emblem = &picture(head, sign("contracts"), vec2(26.0f), kInk);
         c.name = &label(head, "", 25.0f, kInk, true);
+        c.name->setWidth(fill());
+        c.ready = &head.add<Lamp>();
         c.tray = &c.box->add<UiNode>();
         c.tray->row().setGap(8.0f);
         UiNode& marks = c.box->add<UiNode>();
         marks.row().setAlign(UiAlign::Center).setGap(8.0f);
         for (int i = 0; i < 3; ++i) {
             c.marks.push_back(&marks.add<Mark>());
-            c.marks.back()->setSize(px(30.0f), px(9.0f));
+            c.marks.back()->setSize(px(36.0f), px(10.0f));
         }
         c.level = &label(marks, "", 18.0f, kSoft);
         c.level->setWidth(fill()).setMargin(UiEdges(6.0f, 0.0f, 0.0f, 0.0f));
@@ -934,10 +947,11 @@ struct HomeScreen::Impl {
             c.box->setWidth(fill());
             c.tray->setVisible(false);
             c.gain->setVisible(false);
-            c.scene = &picture(*c.box, nullptr, vec2(0.0f));
-            c.scene->fit = Picture::Fit::Cover;
-            c.scene->radius = 5.0f;
-            c.scene->setWidth(percent(100)).setHeight(px(178.0f)).setIndexInParent(1);
+            UiNode& room = c.box->add<UiNode>();
+            room.setWidth(percent(100)).setHeight(px(182.0f)).setIndexInParent(c.tray->indexInParent());
+            c.scene = &backdrop(room, "", vec2(0.5f), 5.0f);
+            shade(room, 0.55f);
+            frame(room);
             c.level->parent()->setVisible(true);
             const size_t at = c.bill.box->indexInParent();
             c.head->setIndexInParent(at);
@@ -953,6 +967,8 @@ struct HomeScreen::Impl {
             const WorkshopLevel* next = town->next(w.id);
             c.id = w.id;
             setText(*c.name, w.name);
+            c.emblem->setVisible(false); // the picture says it
+            c.scene->parent()->setHeight(px(ui->size().y < 1000.0f ? 140.0f : 182.0f));
             if (c.shown != w.id) {
                 c.shown = w.id;
                 c.scene->image = art("scenes/workshop_" + w.id + ".jpg");
@@ -970,11 +986,12 @@ struct HomeScreen::Impl {
             const Can can = town->canUpgrade(w.id);
             setText(*c.act, !next ? "Highest level" : level > 0 ? "Upgrade" : "Build it");
             c.act->set(!can, false);
+            c.ready->on = static_cast<bool>(can);
             setText(*c.why, can.why);
         }
     }
     void buildWorkshops(UiNode& body) {
-        workshopRow = &body.add<UiNode>();
+        workshopRow = &body.add<Coupled>();
         workshopRow->row().setGap(kSpace);
     }
 
@@ -1168,13 +1185,12 @@ struct HomeScreen::Impl {
     }
     void buildBuild(UiNode& body) {
         Building& b = making;
-        UiNode& row = body.add<UiNode>();
+        UiNode& row = body.add<Coupled>();
         row.row().setGap(kSpace).setHeight(fill());
         UiPanel& left = panel(row);
         left.setWidth(fill());
-        UiNode& head = left.add<UiNode>();
-        head.row().setAlign(UiAlign::End).setGap(12.0f).setPadding(UiEdges(0.0f, 0.0f, 30.0f, 0.0f));
-        label(head, "What you can build", 24.0f, kCream, true).setWidth(fill());
+        UiNode& head = section(left, "build", "What you can build");
+        head.setPadding(UiEdges(0.0f, 0.0f, 30.0f, 0.0f));
         numberLabel(head, "You have", 17.0f, kSoft, kNumber);
         startList(b.things, left, "");
         b.things.made = [this](Row& r, size_t i) {
@@ -1321,17 +1337,22 @@ struct HomeScreen::Impl {
         flat(*root, kBack, 0.0f);
         // The town, darker where the pages are.
         backdrop(*root, "scenes/ferry.jpg", {0.5f, 0.45f}).tint = vec4(vec3(0.72f), 1.0f);
+        root->add<Mist>().strength = 0.35f;
         shade(*root, 0.80f);
         root->onBack([this] { return back(); });
 
-        UiNode& all = root->add<UiNode>(); // the margin is in here, so the dialog darkens the edges too
+        Coupled& all = root->add<Coupled>(); // the margin is in here, so the dialog darkens the edges too
         all.setPadding(UiEdges(kMargin, 26.0f)).setGap(14.0f).setHeight(fill());
 
         UiPanel& head = all.add<UiPanel>();
         plateLook(head);
-        head.row().setAlign(UiAlign::Center).setGap(30.0f).setPadding(UiEdges(44.0f, 6.0f, 34.0f, 6.0f)).setHeight(px(64.0f));
-        vents(head, 40.0f);
-        title(head, "High Staithe", 38.0f, kInk).setWidth(fill());
+        head.row().setAlign(UiAlign::Center).setGap(24.0f).setPadding(UiEdges(44.0f, 6.0f, 40.0f, 6.0f)).setHeight(px(72.0f));
+        vents(head, 42.0f);
+        seam(head, 60.0f);
+        title(head, "High Staithe", 40.0f, kInk);
+        Rule& scale = head.add<Rule>();
+        scale.colour = kInkSoft;
+        seam(head, 60.0f);
         const auto fact = [&](const char* icon, float size, vec4 colour, bool bold) -> UiLabel& {
             UiNode& box = head.add<UiNode>();
             box.row().setAlign(UiAlign::Center).setGap(9.0f);
@@ -1344,6 +1365,8 @@ struct HomeScreen::Impl {
         morale = &fact("morale", 20.0f, kInkSoft, false);
         raids = &fact("raids", 20.0f, kInkSoft, false);
         moraleBox = morale->parent();
+        seam(head, 60.0f);
+        head.add<Lamp>();
         out = &button(head, "Go out", [this] { goOut(); }, 24.0f);
         out->be(Button::Kind::Dark);
         out->setSign("raid");
@@ -1351,7 +1374,7 @@ struct HomeScreen::Impl {
 
         tabRow = &all.add<UiNode>();
         tabRow->row().setAlign(UiAlign::Center).setGap(8.0f);
-        turnLeft = &label(*tabRow, "", 18.0f, kSoft, true);
+        turnLeft = &tabRow->add<KeyHints>();
         for (size_t i = 0; i < tabs.size(); ++i) {
             tabs[i].button = &mouseButton(*tabRow, tabs[i].page.name, [this, i] { showPage(i); }, 22.0f);
             std::string icon = tabs[i].page.name;
@@ -1360,12 +1383,7 @@ struct HomeScreen::Impl {
             tabs[i].button->be(Button::Kind::Dark); // there is sky behind them
             tabs[i].button->setPadding(UiEdges(tabs[i].button->icon ? 56.0f : 26.0f, 9.0f, 26.0f, 9.0f));
         }
-        turnRight = &label(*tabRow, "", 18.0f, kSoft, true);
-        for (UiLabel* l : {turnLeft, turnRight}) {
-            l->wrap = false;
-            l->color = kCream;
-            l->setAlign(TextAlign::Center).setWidth(px(32.0f));
-        }
+        turnRight = &tabRow->add<KeyHints>();
 
         pages = &all.add<UiNode>();
         pages->setHeight(fill());
@@ -1376,13 +1394,14 @@ struct HomeScreen::Impl {
             t.body->setVisible(false);
         }
 
+        all.links = {{&head, pages, 0.955f, true}, {&head, pages, 0.975f, true}};
+
         UiPanel& foot = all.add<UiPanel>();
-        panelLook(foot);
+        stripLook(foot);
         foot.row().setAlign(UiAlign::Center).setGap(20.0f).setPadding(UiEdges(kInset, 5.0f, 8.0f, 5.0f));
         messageLine = &label(foot, "", 20.0f, kCream, true);
         messageLine->setWidth(fill());
-        hints = &label(foot, "", 18.0f, kSoft);
-        hints->wrap = false;
+        hints = &foot.add<KeyHints>();
         mouseButton(foot, "Close", [this] { leave(); }, 18.0f).setPadding(UiEdges(16.0f, 5.0f)).setId("home_close"); // so the mouse alone can leave
 
         buildDialog();

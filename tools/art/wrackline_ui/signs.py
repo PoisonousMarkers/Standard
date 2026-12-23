@@ -1,103 +1,14 @@
-"""The flat pictures of the menus: ceramic plate, graphite panel, slot, intake bars, fade, and the white signs.
+"""The white signs of the menus and the two fades. They get their colour in the game.
 
-    python3 plates.py --out ../../../games/wrackline/assets/ui
+    python3 signs.py --out ../../../games/wrackline/assets/ui
 
-Only Pillow is needed. Everything is drawn four times as large and made smaller. Plates and panels are nine-slices:
-the corners keep their size, see ItemUi.cpp for the borders. Signs are white and get their colour in the game.
+Only Pillow is needed. Everything is drawn four times as large and made smaller.
 """
-import argparse, math, random
+import argparse, math
 from pathlib import Path
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
 
 S = 4
-CERAMIC, SEAM, RIVET = (222, 218, 209), (186, 181, 168), (170, 165, 153)
-
-
-def chamfered(w, h, c, inset=0):
-    i, c = inset, c - inset * .41
-    return [(i + c, i), (w - i - c, i), (w - i, i + c), (w - i, h - i - c), (w - i - c, h - i), (i + c, h - i), (i, h - i - c), (i, i + c)]
-
-
-def mask(size, points):
-    m = Image.new("L", size, 0)
-    ImageDraw.Draw(m).polygon(points, fill=255)
-    return m
-
-
-def grain(size, strength, seed=4):
-    rng = random.Random(seed)
-    n = Image.frombytes("L", size, bytes(rng.randrange(128 - strength, 128 + strength) for _ in range(size[0] * size[1])))
-    return n
-
-
-def ceramic(size, chamfer, rivets, slice_):
-    """`slice_` is only where the seam runs; the middle has to stay plain, because it is stretched."""
-    w, h = size * S, size * S
-    c = chamfer * S
-    shape = mask((w, h), chamfered(w, h, c))
-    im = Image.new("RGB", (w, h), CERAMIC)
-    d = ImageDraw.Draw(im)
-    # Light from above: a pale upper edge, a dark lower one.
-    e = 3 * S
-    for i in range(e):
-        t = 1 - i / e
-        for k, colour in ((0, (250, 248, 242)), (1, (150, 145, 133))):
-            mixed = tuple(round(a + (b - a) * t * (.8 if k == 0 else .75)) for a, b in zip(CERAMIC, colour))
-            y = i if k == 0 else h - 1 - i
-            p = chamfered(w, h, c, i)
-            pts = [p[7], p[0], p[1], p[2]] if k == 0 else [p[3], p[4], p[5], p[6]]
-            d.line(pts, fill=mixed, width=2)
-            d.line([p[6], p[7]] if k == 0 else [p[2], p[3]], fill=mixed, width=2)
-    if rivets:
-        r = 5 * S
-        at = 21 * S
-        for x in (at, w - at):
-            for y in (at, h - at):
-                d.ellipse((x - r - S, y - r - S, x + r + S, y + r + S), fill=(196, 191, 179))
-                d.ellipse((x - r, y - r, x + r, y + r), fill=RIVET)
-                d.ellipse((x - r * .7, y - r * .85, x + r * .5, y + r * .2), fill=(205, 201, 190))
-    im.putalpha(shape)
-    return im.resize((size, size), Image.LANCZOS)
-
-
-def panel(size, chamfer):
-    w = size * S
-    im = Image.new("RGBA", (w, w), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    c = chamfer * S
-    d.polygon(chamfered(w, w, c), fill=(236, 233, 226, 46))              # a thin pale edge
-    d.polygon(chamfered(w, w, c, 2 * S), fill=(17, 21, 23, 232))
-    return im.resize((size, size), Image.LANCZOS)
-
-
-def slot(size):
-    # A shallow tray: darker at the top edge, a little light in the middle for the thing to stand on.
-    w = size * S
-    im = Image.new("RGBA", (w, w), (0, 0, 0, 0))
-    shape = Image.new("L", (w, w), 0)
-    ImageDraw.Draw(shape).rounded_rectangle((0, 0, w - 1, w - 1), 10 * S, fill=255)
-    face = Image.new("L", (w, w), 34)
-    glow = Image.new("L", (64, 64))
-    glow.putdata([round(30 * max(0, 1 - math.hypot((x - 31.5) / 34, (y - 27) / 32)) ** 1.2) for y in range(64) for x in range(64)])
-    face = ImageChops.add(face, glow.resize((w, w), Image.BICUBIC))
-    im = Image.merge("RGBA", (face, face.point(lambda v: min(255, v + 3)), face.point(lambda v: min(255, v + 5)), shape))
-    d = ImageDraw.Draw(im)
-    d.rounded_rectangle((0, 0, w - 1, w - 1), 10 * S, outline=(92, 98, 100, 255), width=2 * S)
-    return im.resize((size, size), Image.LANCZOS)
-
-
-def vents():
-    # The stacked black intake bars of the cover.
-    w, h = 128 * S, 88 * S
-    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    for i in range(4):
-        y = (6 + i * 21) * S
-        d.rounded_rectangle((2 * S, y, w - 2 * S, y + 12 * S), 4 * S, fill=(22, 26, 28, 255))
-        d.line((8 * S, y + 13 * S, w - 8 * S, y + 13 * S), fill=(250, 248, 242, 160), width=S)
-    return im.resize((128, 88), Image.LANCZOS)
-
-
 def fade():
     # Clear at the top or left, full at the other end.
     im = Image.new("RGBA", (4, 128))
@@ -263,17 +174,41 @@ def clock(p): p.ring(50, 50, 40, 8); p.line([(50, 26), (50, 52), (68, 62)], 7)
 @sign
 def lock(p): p.box(18, 44, 82, 90, 7); p.arc(50, 44, 21, 180, 360, 9); p.disc(50, 64, 7, 0); p.line([(50, 64), (50, 76)], 5, 0)
 
+@sign
+def boots(p):
+    p.fill([(30, 8), (62, 8), (62, 50), (90, 66), (92, 80), (28, 80)]); p.line([(26, 88), (92, 88)], 7); p.line([(34, 28), (60, 28)], 4, 0); p.line([(34, 42), (60, 42)], 4, 0)
+@sign
+def tool(p):                                     # the line gun: a hook on a line
+    p.line([(50, 10), (50, 66)], 8); p.arc(50, 60, 24, 0, 180, 8); p.fill([(16, 62), (26, 42), (36, 62)]); p.fill([(64, 62), (74, 42), (84, 62)]); p.ring(50, 12, 8, 6)
+@sign
+def breaker(p):                                  # a cutting torch
+    p.line([(14, 86), (58, 42)], 12); p.line([(56, 44), (56, 26), (66, 20)], 10); p.fill([(68, 26), (94, 6), (80, 36)]); p.line([(30, 86), (46, 70)], 6)
+@sign
+def gunsmith(p): SIGNS["guns"](p)
+@sign
+def chandler(p):                                 # an anchor
+    p.ring(50, 16, 10, 7); p.line([(50, 26), (50, 88)], 9); p.line([(30, 38), (70, 38)], 8); p.arc(50, 52, 36, 10, 170, 9); p.fill([(4, 66), (14, 44), (28, 62)]); p.fill([(96, 66), (86, 44), (72, 62)])
+@sign
+def barrel(p): p.box(8, 38, 92, 62, 3); p.box(70, 30, 94, 70, 4); p.line([(20, 50), (60, 50)], 6, 0); p.box(4, 32, 16, 68, 3)
+@sign
+def magazine(p):
+    p.fill([(28, 8), (70, 8), (70, 50), (62, 92), (20, 92), (28, 50)])
+    for y in (26, 42, 58, 74): p.line([(38 - max(0, y - 50) * .2, y), (60 - max(0, y - 50) * .2, y)], 5, 0)
+@sign
+def sight(p): p.ring(50, 50, 32, 8); p.line([(50, 6), (50, 34)], 7); p.line([(50, 66), (50, 94)], 7); p.line([(6, 50), (34, 50)], 7); p.line([(66, 50), (94, 50)], 7); p.disc(50, 50, 5)
+@sign
+def stock(p): p.fill([(6, 34), (58, 34), (94, 26), (94, 84), (72, 84), (52, 56), (6, 56)]); p.box(80, 34, 86, 76, 2, 0)
+@sign
+def health(p): p.box(38, 10, 62, 90, 5); p.box(10, 38, 90, 62, 5)
+@sign
+@sign
+
 
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("--out", required=True)
     out = Path(a.parse_args().out)
     (out / "signs").mkdir(parents=True, exist_ok=True)
-    ceramic(192, 26, True, 60).save(out / "plate.png")
-    ceramic(96, 12, False, 20).save(out / "chip.png")
-    panel(128, 26).save(out / "panel.png")
-    slot(128).save(out / "slot.png")
-    vents().save(out / "vents.png")
     fade().save(out / "fade.png")
     fade_side().save(out / "fade_side.png")
     for name, f in SIGNS.items():

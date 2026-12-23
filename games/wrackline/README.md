@@ -295,7 +295,8 @@ goes and what is missing. Try numbers with it before you play them: `--seeds N`,
   `PackScreen` shows them. `PackScene` adds them to the yard's scene, for `LootScene` (`--loot`) and `RaidScene`.
   each part of the game at home. `Compare`: two things side by side in numbers. `StorageScreen` shows it,
   `StorageScene` runs it for `--storage`, and `ItemUi` is the look of all menus: ceramic plates, dark glass, slots,
-  signs, titles, and `pictureOf(item)`. The pictures are in `assets/ui` and are made by `tools/art/wrackline_ui`.
+  signs, titles, and `pictureOf(item)`. `Fittings` is what is painted on those and screwed to them: wear, a sea chart
+  behind the glass, seams, hoses, lamps, gauges, key caps. It says nothing that the words don't. The pictures are in `assets/ui` and are made by `tools/art/wrackline_ui`.
   An item without `assets/ui/items/icon_<id>.png` fails a test. Text is Barlow, titles are Jost.
 - `TownData`, `Town`: money, traders, contracts, morale, workshops, drawings and building, without a screen. `Town`
   reaches the storage through `Holdings`. `HomeScreen` shows it and takes other screens as pages, `PretendRaid` is the

@@ -369,6 +369,7 @@ void RaidScene::updateHud(float dt) {
     s.left = clockText(raid.left()) + " left";
     s.phase = std::string(phaseName(raid.phase())) + ", clock " + clockText(raid.seconds()) + " of " + clockText(static_cast<double>(raid.times().length));
     s.hurry = raid.phase() == Phase::LastWater;
+    s.leftShare = static_cast<float>(raid.left() / std::max<double>(raid.times().length, 1.0));
 
     const float ground = RaidGround::height(feet.x, feet.z), water = raid.water();
     s.place = where(feet.z);
@@ -376,6 +377,8 @@ void RaidScene::updateHud(float dt) {
     const double floods = raid.untilFlooded(ground);
     s.floods = floods <= 0.0 ? "Under water here, " + metres(water - ground) + " deep" : floods >= kNever ? "Stays dry here to the end" : "Floods here in " + clockText(floods);
     s.floodsSoon = floods < 60.0;
+    s.waterAt = water;
+    s.groundAt = ground;
 
     for (size_t i = 0; i < raid.exits(); ++i) {
         const Raid::ExitState state = raid.exit(i).state;

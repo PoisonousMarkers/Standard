@@ -17,7 +17,7 @@ void StorageScene::onEnter() {
     std::string error;
     if (!m_data.load(&error)) throw std::runtime_error("the loot files: " + error);
     loadTuning(m_tuning);
-    useArt(app().renderer());
+    useArt(*this);
     applyUiLook(ui(), "fonts");
     UiNode& back = ui().root().add<UiNode>();
     back.layout.absolute = true;

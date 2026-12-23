@@ -108,7 +108,7 @@ struct Bench {
         return all[at];
     }
     // What a slot on the screen says it holds.
-    std::string says(const Slot& s) { return node(s)->children()[1]->text(); }
+    std::string says(const Slot& s) { return node(s)->children()[0]->text(); }
     vec2 at(const Slot& s) { return node(s)->screenRect().center(); }
     vec2 at(const char* id) {
         UiNode* n = ui().find(id);
@@ -126,7 +126,7 @@ struct Bench {
     }
     bool reads(const std::string& t) {
         bool found = false;
-        walk(ui().root(), [&](UiNode& n) { found |= dynamic_cast<UiLabel*>(&n) && n.text().find(t) != std::string::npos; });
+        walk(ui().root(), [&](UiNode& n) { found |= (dynamic_cast<UiLabel*>(&n) || std::string(n.typeName()) == "key_hints") && n.text().find(t) != std::string::npos; });
         return found;
     }
     Stack kit(int i) { return home.pack.kit.slots[static_cast<size_t>(i)]; }

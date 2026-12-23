@@ -3,6 +3,7 @@
     python scenes.py --out ../../../games/wrackline/assets/ui/scenes [--only flats,ferry] [--quick]
 
     flats   the start page: a Bulwark on the Flats at low tide     ferry   High Staithe, the beached car ferry, behind the town's pages
+    figure  the player, cut out, for the storage
     trader_<id>, workshop_<id>: ids of market.json and workshop.json
 
 Lamps are neutral white: amber, red and blue mean something else in this game.
@@ -107,7 +108,7 @@ def robot(name, at, turn=0, scale=1.0, drop=None, shift=None):
     move(o, at, turn, scale)
     return o
 
-def person(at, turn):
+def person(at, turn, stands=False):
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=str(MODELS / "wracker.glb"))
     new = [o for o in bpy.data.objects if o not in before]
@@ -120,7 +121,7 @@ def person(at, turn):
         p.matrix = Matrix.Translation(h) @ Matrix.Rotation(math.radians(deg), 4, axis) @ Matrix.Translation(-h) @ p.matrix
         bpy.context.view_layer.update()
     bend("arm_L", "Y", -34); bend("arm_R", "Y", 34); bend("fore_L", "X", 16); bend("fore_R", "X", 22)
-    bend("thigh_L", "X", 12); bend("thigh_R", "X", -14); bend("shin_R", "X", -12); bend("head", "Z", 12)
+    if not stands: bend("thigh_L", "X", 12); bend("thigh_R", "X", -14); bend("shin_R", "X", -12); bend("head", "Z", 12)
     rig.matrix_world = Matrix.Translation(at) @ Matrix.Rotation(math.radians(turn), 4, "Z") @ rig.matrix_world
 
 def haze(start, end, most=1.0):
@@ -305,14 +306,25 @@ def chandler():
     rope((-1.95, -.08, 0), .15, 6); place("decoy_bell", (-1.38, -.08, 0), 0, 1.15); place("pack", (-.72, .02, 0), 16, 1.1); place("stim", (-.12, -.22, .0), 10, 1.1); place("stim", (.10, -.12, .0), -14, 1.1); place("quiet_boots", (.62, -.05, 0), 30, .85); place("vest_50", (1.18, .08, 0), -12, 1.05); place("hatch_key", (1.62, -.18, 0), 14, 1.2); place("small_pack", (2.08, .0, 0), -16, 1.1)
     lamp(-.42, 1.12); lamp(1.45, 1.12)
 
+@scene("figure", 640, 1200)
+def figure():
+    """You, as you stand in front of your storage: alone, on nothing."""
+    world((.50, .56, .60), (.34, .35, .36), .95)
+    person((0, 0, 0), 200, stands=True)
+    area((-2.2, -2.6, 2.9), (0, 0, 1.1), 1.6, 190); area((2.6, 1.6, 2.2), (0, 0, 1.2), .9, 260, (.80, .90, 1.0)); area((-2.0, 2.2, 1.4), (0, 0, 1.0), .7, 120)
+    look((0, -6.2, 1.15), (0, 0, .915), 109)
+
 def render(name, out, quick):
     f, w, h, samples = SCENES[name]
     reset(); f()
-    s = cycles(w // (3 if quick else 1), h // (3 if quick else 1), 24 if quick else samples, False)
+    s = cycles(w // (3 if quick else 1), h // (3 if quick else 1), 24 if quick else samples, name == "figure")
     s.cycles.max_bounces, s.cycles.diffuse_bounces, s.cycles.sample_clamp_indirect = 6, 3, 4
     s.view_settings.view_transform, s.view_settings.look = "AgX", "AgX - Medium High Contrast"
     raw = pathlib.Path("/tmp") / f"wl_{name}.png"
     s.render.filepath = str(raw); bpy.ops.render.render(write_still=True)
+    if name == "figure":
+        raw.replace(out / "figure.png")
+        return
     def pixels(p):
         i = bpy.data.images.load(str(p), check_existing=False); a = np.empty(i.size[0] * i.size[1] * 4, np.float32); i.pixels.foreach_get(a)
         return a.reshape(i.size[1], i.size[0], 4)[:, :, :3]

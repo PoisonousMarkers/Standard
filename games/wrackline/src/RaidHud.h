@@ -11,9 +11,11 @@ struct RaidHudState {
     // The clock
     std::string left, phase; // "21:00 left", "Slack water, clock 4:00 of 25:00"
     bool hurry = false;      // the last water
+    float leftShare = 1.0f;  // of the time there was
     // Where you stand
     std::string place, water, floods;
     bool floodsSoon = false;
+    float waterAt = 0.0f, groundAt = 0.0f; // m, over the chart's zero
     struct Exit {
         std::string name, status;
         float distance = 0.0f;

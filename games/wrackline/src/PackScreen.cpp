@@ -1,5 +1,5 @@
 #include "PackScreen.h"
-#include "ItemUi.h"
+#include "Fittings.h"
 #include <algorithm>
 #include <cstdio>
 #include <utility>
@@ -10,7 +10,7 @@ namespace {
 const vec4 kBox = vec4(0.035f, 0.045f, 0.05f, 0.62f);
 constexpr float kMargin = 36.0f, kInset = 20.0f; // units
 constexpr int kPackColumns = 5, kCaseColumns = 2, kBagColumns = 4; // a case has 8 slots, a lost pack up to 20
-const vec2 kGun(230.0f, 126.0f); // what Hud::gun takes up in the corner
+const vec2 kGun(294.0f, 104.0f); // what Hud::gun takes up in the corner
 constexpr float kMessageTime = 4.0f, kFadeTime = 4.0f; // s
 
 using Where = Loot::Where;
@@ -90,7 +90,8 @@ struct PackScreen::Impl {
     std::vector<SlotNode*> caseSlots, kitSlots, packSlots, pouchSlots;
     UiLabel *caseName = nullptr, *caseKg = nullptr, *kitKg = nullptr, *packKg = nullptr, *loadLine = nullptr;
     ItemPlate plate;
-    UiLabel *messageLine = nullptr, *hints = nullptr;
+    UiLabel *messageLine = nullptr;
+    KeyHints* hints = nullptr;
     Bar* bar = nullptr;
     UiNode* hand = nullptr;
     UiLabel* handText = nullptr;
@@ -332,7 +333,7 @@ void PackScreen::build(Scene& scene, Loot& loot, std::function<void()> closed) {
     m->packPanel = &right;
     head(right, "Pack", "pack", packName, m->packKg);
     m->bar = &right.add<Bar>();
-    m->bar->setHeight(px(8.0f));
+    m->bar->setHeight(px(12.0f));
     m->packGrid = &right.add<UiNode>();
     m->packGrid->row().setWrap().setGap(kGap);
     UiNode& pouch = right.add<UiNode>();
@@ -350,13 +351,14 @@ void PackScreen::build(Scene& scene, Loot& loot, std::function<void()> closed) {
     m->plate.box->setGap(14.0f).setPadding(UiEdges(14.0f, 9.0f)).setHeight(px(102.0f));
     m->messageLine = &label(right, "", 19.0f, kCream, true);
     m->messageLine->setHeight(px(24.0f));
-    m->hints = &label(right, "", 17.0f, kSoft);
-    m->hints->setHeight(px(44.0f));
+    m->hints = &right.add<KeyHints>();
+    m->hints->size = 16.0f;
+    m->hints->setHeight(px(52.0f));
 
     m->hand = &m->page->add<UiNode>();
     m->hand->setPadding(UiEdges(10.0f, 5.0f));
     m->hand->anchorTo(anchor::TopLeft);
-    flat(*m->hand, vec4(vec3(kCream), 0.96f), 5.0f);
+    plateLook(*m->hand, false);
     m->handText = &label(*m->hand, "", 19.0f, color::hex(0x14181a, 1.0f), true);
     m->handText->wrap = false;
     m->hand->setVisible(false);
@@ -472,17 +474,17 @@ void LootHud::build(Scene& scene) {
     m->prompt->anchorTo(anchor::Bottom, {0.0f, -150.0f}).setAlign(UiAlign::Center).setGap(10.0f);
     m->promptBox = &m->prompt->add<UiNode>();
     m->promptBox->setPadding(UiEdges(16.0f, 8.0f));
-    flat(*m->promptBox, kBox, 6.0f);
+    stripLook(*m->promptBox);
     m->promptText = &label(*m->promptBox, "", 23.0f, kCream);
     m->promptText->wrap = false;
     m->bar = &m->prompt->add<Bar>();
-    m->bar->setSize(px(260.0f), px(8.0f));
+    m->bar->setSize(px(260.0f), px(12.0f));
     m->prompt->setVisible(false);
 
     m->weight = &all.add<Impl::Weight>();
     m->weight->anchorTo(anchor::BottomRight, {-kMargin, -(kMargin + 214.0f)}) // over the row of gadgets
         .setPadding(UiEdges(12.0f, 6.0f));
-    flat(*m->weight, kBox, 6.0f);
+    stripLook(*m->weight);
     m->kg = &label(*m->weight, "", 21.0f, kCream, true);
     m->kg->wrap = false;
 }

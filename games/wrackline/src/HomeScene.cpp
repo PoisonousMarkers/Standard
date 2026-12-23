@@ -28,7 +28,7 @@ void HomeScene::onEnter() {
     if (!m_items.load(&error)) throw std::runtime_error("the loot files: " + error);
     if (!m_townData.load(m_items, &error)) throw std::runtime_error("the town's files: " + error);
     loadTuning(m_tuning);
-    useArt(app().renderer());
+    useArt(*this);
     applyUiLook(ui(), "fonts");
 
     m_home = std::make_unique<Home>(m_items);

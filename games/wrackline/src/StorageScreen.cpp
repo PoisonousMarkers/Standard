@@ -1,5 +1,5 @@
 #include "StorageScreen.h"
-#include "ItemUi.h"
+#include "Fittings.h"
 #include <algorithm>
 #include <array>
 #include <utility>
@@ -129,7 +129,8 @@ struct StorageScreen::Impl {
     UiLabel *stored = nullptr, *kitKg = nullptr, *packKg = nullptr, *loadLine = nullptr;
     ItemPlate plate;
     UiLabel *itemLine = nullptr, *whatLine = nullptr, *haveLine = nullptr, *nowLine = nullptr;
-    UiLabel *messageLine = nullptr, *hints = nullptr;
+    UiLabel *messageLine = nullptr;
+    UiNode *hints = nullptr, *figure = nullptr; // you, in the room that is left under the pack
     struct Row {
         UiNode* line;
         UiLabel* cells[2 + kRivals];
@@ -392,10 +393,11 @@ struct StorageScreen::Impl {
         if (low) {
             float rest = 2.0f * 16.0f;
             for (const auto& c : rightPanel->children())
-                if (c.get() != packView && c->visible()) rest += c->rect().size.y + 10.0f + c->layout.margin.top + c->layout.margin.bottom;
+                if (c.get() != packView && c.get() != figure && !c->layout.absolute && c->visible()) rest += c->rect().size.y + 10.0f + c->layout.margin.top + c->layout.margin.bottom;
             most = std::max(std::min(most, room.y - rest), high(1));
         }
         packView->setHeight(px(std::min(high(std::max(packRows, 1)), most)));
+        figure->opacity = figure->rect().size.y > 170.0f ? 1.0f : 0.0f;
     }
     void refresh() {
         refreshList();
@@ -467,7 +469,7 @@ struct StorageScreen::Impl {
         page->layout.absolute = true;
         page->setSize(percent(100), percent(100)).setPadding(UiEdges(edge.x, edge.y)).setGap(kBetween).setModal(alone).setBlocksInput(true);
         page->onBack([this] { return back(); });
-        main = &page->add<UiNode>();
+        main = &page->add<Coupled>();
         main->row().setGap(kBetween).setHeight(fill());
         const auto panel = [&](UiSize width) -> UiNode& {
             UiNode& p = main->add<UiPanel>();
@@ -561,7 +563,7 @@ struct StorageScreen::Impl {
         rightPanel = &panel(px(wide(kPackColumns) + 2.0f * kInset));
         head(*rightPanel, "Pack", "pack", packKg);
         bar = &rightPanel->add<Bar>();
-        bar->setHeight(px(8.0f));
+        bar->setHeight(px(12.0f));
         packView = &rightPanel->add<UiScrollView>();
         flat(*packView, vec4(0.0f), 0.0f);
         packView->setPadding(UiEdges(0.0f));
@@ -577,20 +579,23 @@ struct StorageScreen::Impl {
         loadLine = &label(*rightPanel, "", 19.0f, kCream);
         corner = &rightPanel->add<UiNode>();
         corner->setGap(10.0f).setMargin(UiEdges(0.0f, 14.0f, 0.0f, 0.0f));
+        figure = &rightPanel->add<UiNode>();
+        figure->setHeight(fill());
+        backdrop(*figure, "scenes/figure.png", {0.5f, 0.12f});
+        shade(*figure, 0.95f);
 
         UiNode& foot = page->add<UiPanel>();
         foot.row().setPadding(UiEdges(kInset, 8.0f)).setGap(24.0f).setAlign(UiAlign::Center).setHeight(px(40.0f));
-        panelLook(foot);
+        stripLook(foot);
         messageLine = &label(foot, "", 19.0f, kCream, true);
         messageLine->setWidth(fill());
         messageLine->wrap = false;
-        hints = &label(foot, "", 18.0f, kSoft);
-        hints->wrap = false;
+        hints = &foot.add<KeyHints>();
 
         hand = &page->add<UiNode>();
         hand->setPadding(UiEdges(10.0f, 5.0f));
         hand->anchorTo(anchor::TopLeft);
-        flat(*hand, vec4(vec3(kCream), 0.96f), 5.0f);
+        plateLook(*hand, false);
         handText = &label(*hand, "", 19.0f, kInk, true);
         handText->wrap = false;
         hand->setVisible(false);

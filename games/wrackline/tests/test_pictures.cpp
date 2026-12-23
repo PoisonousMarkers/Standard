@@ -33,6 +33,13 @@ TEST_CASE("pictures: every item, trader and workshop has one") {
     for (const Workshop& w : town.workshops) CHECK_MESSAGE(there("scenes/workshop_" + w.id + ".jpg"), w.id);
 }
 
+TEST_CASE("pictures: the parts of the menus are there") {
+    for (const char* part : {"plate", "chip", "button", "panel", "strip", "slot", "frame", "well", "roundel", "bolt", "hose", "hose_down", "clamp", "edge", "glow", "seam", "wear", "crack", "salt", "mist", "chart", "vents", "lamp_on", "lamp_off", "fade", "fade_side", "scenes/figure"})
+        CHECK_MESSAGE(there(std::string(part) + ".png"), part);
+    for (const char* name : {"barrel", "magazine", "sight", "stock", "guns", "tool", "gear", "pack", "kit", "boots", "health", "out", "staithe", "raid", "raids", "controls", "settings"})
+        CHECK_MESSAGE(there(std::string("signs/") + name + ".png"), name);
+}
+
 TEST_CASE("pictures: without a device there are none") {
     CHECK_FALSE(pictureOf("bolts"));
     CHECK_FALSE(sign("trade"));

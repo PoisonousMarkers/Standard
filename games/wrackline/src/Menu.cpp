@@ -1,5 +1,5 @@
 #include "Hud.h"
-#include "ItemUi.h"
+#include "Fittings.h"
 
 namespace wl {
 
@@ -23,8 +23,6 @@ SignButton& button(UiNode& parent, const std::string& text, const std::string& i
         ceramicLook(b.style);
     } else {
         buttonLook(b.style);
-        b.style.normal.background = vec4(vec3(kPanel), 0.72f);
-        b.style.hover.background = b.style.pressed.background = b.style.focused.background = vec4(0.17f, 0.20f, 0.21f, 0.92f);
     }
     b.focusRing = false;
     b.style.bold = true;
@@ -35,11 +33,16 @@ SignButton& button(UiNode& parent, const std::string& text, const std::string& i
     if (!hint.empty()) label(b, hint, 18.0f, strong ? kInkSoft : kSoft).setWidth(fill());
     return b;
 }
-UiLabel& heading(UiNode& parent, const std::string& text, float above = 0.0f) {
-    UiLabel& l = label(parent, text, 21.0f, kCream, true);
-    l.setMargin(UiEdges(0.0f, above, 0.0f, 0.0f));
-    return l;
+// One of the two places there are, with its picture.
+SceneButton& place(UiNode& parent, const std::string& text, const std::string& icon, const std::string& hint, const char* scene, vec2 middle) {
+    SceneButton& b = parent.add<SceneButton>(scene, middle);
+    b.setSign(icon);
+    b.setPadding(UiEdges(92.0f, 16.0f, 24.0f, 16.0f)).setGap(2.0f);
+    title(b, text, 34.0f, kCream);
+    label(b, hint, 18.0f, kCream).setWidth(px(400.0f)); // where the picture is dark
+    return b;
 }
+void heading(UiNode& parent, const std::string& icon, const std::string& text, float above = 0.0f) { section(parent, icon, text, 21.0f).setMargin(UiEdges(0.0f, above, 0.0f, 0.0f)); }
 
 } // namespace
 
@@ -75,24 +78,36 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
     UiNode *leftColumn = nullptr, *rightColumn = nullptr;
     if (mainMenu) {
         backdrop(page, "scenes/flats.jpg", {0.62f, 0.5f});
-        shade(page, 0.88f, true);
+        page.add<Mist>().high = 0.62f;
         page.onBack([self] {
             const bool was = self->side->visible();
             self->side->setVisible(false);
             return was;
         });
-        leftColumn = &page.add<UiNode>();
-        leftColumn->anchorTo(anchor::Left, {84.0f, 0.0f}).setWidth(px(640.0f)).setGap(10.0f);
+        // The plate of the cover, with everything on it.
+        constexpr float kFoot = 92.0f;
+        Hull& hull = page.add<Hull>();
+        hull.anchorTo(anchor::Left).setSize(px(772.0f), percent(100)).setPadding(UiEdges(0.0f));
+        hull.foot = kFoot;
+        UiNode& upper = hull.add<UiNode>();
+        upper.setHeight(fill()).setPadding(UiEdges(62.0f, 0.0f, 0.0f, 0.0f)).setJustify(UiJustify::Center);
+        leftColumn = &upper.add<UiNode>();
+        leftColumn->setWidth(px(640.0f)).setGap(10.0f);
+        fitIn(*leftColumn);
+        UiNode& foot = hull.add<UiNode>();
+        foot.setSize(px(640.0f), px(kFoot)).setMargin(UiEdges(62.0f, 0.0f, 0.0f, 0.0f));
+        foot.row().setAlign(UiAlign::Center).setGap(22.0f);
+        vents(foot, 46.0f);
+        label(foot, "Playable demo. Working title.", 20.0f, kInkSoft).setWidth(fill());
+        foot.add<Lamp>();
         UiPanel& side = page.add<UiPanel>();
         side.anchorTo(anchor::Right, {-60.0f, 0.0f}).setWidth(px(660.0f)).setPadding(UiEdges(34.0f, 28.0f)).setGap(8.0f);
         panelLook(side);
         side.setVisible(false);
         m->side = rightColumn = &side;
 
-        UiNode& name = leftColumn->add<UiNode>();
-        name.row().setAlign(UiAlign::Center).setGap(26.0f);
-        title(name, "WRACKLINE", 96.0f, kCream);
-        label(*leftColumn, "Playable demo. Working title.", 21.0f, kSoft).setMargin(UiEdges(2.0f, 0.0f, 0.0f, 20.0f));
+        title(*leftColumn, "WRACKLINE", 109.0f, kInk);
+        label(*leftColumn, "Rob the seabed before the sea comes back.", 24.0f, kInkSoft).setMargin(UiEdges(4.0f, -14.0f, 0.0f, 14.0f));
     } else {
         page.setAlign(UiAlign::Center).setJustify(UiJustify::Center);
         page.onBack([self, run] {
@@ -102,12 +117,15 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
         UiPanel& panel = page.add<UiPanel>();
         panel.setWidth(px(1280.0f)).setPadding(UiEdges(30.0f)).setGap(20.0f);
         panelLook(panel);
+        fitIn(panel);
         UiNode& head = panel.add<UiNode>();
         plateLook(head);
         head.row().setAlign(UiAlign::Center).setGap(26.0f).setPadding(UiEdges(44.0f, 12.0f));
         vents(head, 48.0f);
         title(head, "Paused", 44.0f, kInk);
         label(head, "The game waits until you come back.", 22.0f, kInkSoft).setWidth(fill());
+        seam(head, 62.0f);
+        head.add<Lamp>();
         UiNode& columns = panel.add<UiNode>();
         columns.row().setGap(44.0f).setAlign(UiAlign::Start);
         leftColumn = &columns.add<UiNode>();
@@ -127,16 +145,19 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
         UiButton& restart = button(row, "Restart area", "restart");
         restart.setWidth(fill());
         restart.onClick([self, run] { run(self->actions.restart); });
-        heading(left, "Go to", 8.0f);
+        heading(left, "out", "Go to", 6.0f);
     } else {
-        UiButton& raid = button(left, "Raid", "raid", true, "Out onto the Flats while the tide is low: find things, and get out before the water is back.", 34.0f);
+        UiButton& raid = place(left, "Raid", "raid", "Out onto the Flats while the tide is low: find things, and get out before the water is back.", "scenes/flats.jpg", {0.66f, 0.52f});
         raid.onClick([self, run] { run(self->actions.raid); });
         m->first = &raid;
         if (m->actions.home) {
-            UiButton& home = button(left, "High Staithe", "staithe", false, "The town between raids: storage, traders, contracts, workshops. What you own there is not yet what you have in a raid.", 30.0f);
+            UiButton& home = place(left, "High Staithe", "staithe", "The town between raids: storage, traders, contracts, workshops. What you own there is not yet what you have in a raid.", "scenes/ferry.jpg", {0.62f, 0.52f});
             home.onClick([self, run] { run(self->actions.home); });
         }
-        heading(left, "Or try one thing at a time", 14.0f);
+        UiNode& more = left.add<UiNode>();
+        more.row().setAlign(UiAlign::Center).setGap(12.0f).setMargin(UiEdges(0.0f, 10.0f, 0.0f, 0.0f));
+        title(more, "Or try one thing at a time", 24.0f, kInk);
+        more.add<Rule>().colour = kInkSoft;
     }
     UiNode* pair = nullptr;
     for (int i = 0; i < static_cast<int>(Area::Count); ++i) {
@@ -165,7 +186,7 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
     }
 
     // Controls: what it does, keyboard and mouse, pad.
-    heading(right, "Controls");
+    heading(right, "controls", "Controls");
     struct Control {
         const char *what, *keys, *pad;
     };
@@ -203,7 +224,7 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions, const Control
         label(row, c.pad, 19.0f, kCream).setWidth(px(110.0f));
     }
 
-    heading(right, "Settings", 14.0f);
+    heading(right, "settings", "Settings", 12.0f);
     const auto slider = [&](const char* name, float lo, float hi, float value, float step, int decimals) -> UiSlider& {
         UiNode& row = right.add<UiNode>();
         row.row().setGap(12.0f).setAlign(UiAlign::Center);

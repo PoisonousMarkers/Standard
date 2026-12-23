@@ -128,7 +128,7 @@ struct Bench {
         bool found = false;
         const std::function<void(UiNode&)> walk = [&](UiNode& n) {
             if (!n.visible()) return;
-            if (dynamic_cast<UiLabel*>(&n) && n.text().find(t) != std::string::npos) found = true;
+            if ((dynamic_cast<UiLabel*>(&n) || std::string(n.typeName()) == "key_hints") && n.text().find(t) != std::string::npos) found = true;
             for (const auto& c : n.children()) walk(*c);
         };
         walk(ui().root());
@@ -475,7 +475,7 @@ TEST_CASE("pack screen: everything stays on the screen and inside its box") {
                 CHECK(seen.max().x <= size.x + 0.01f);
                 CHECK(seen.max().y <= size.y + 0.01f);
                 // The name's own height, beside what is left above the numbers.
-                const auto* name = dynamic_cast<UiLabel*>(s->children()[1].get());
+                const auto* name = dynamic_cast<UiLabel*>(s->children()[0].get());
                 REQUIRE(name);
                 if (name->text().empty()) continue;
                 TextFormat f;
@@ -486,14 +486,14 @@ TEST_CASE("pack screen: everything stays on the screen and inside its box") {
                 CAPTURE(name->text());
                 CHECK(laid.size.y <= name->rect().size.y + 0.5f);
                 CHECK(laid.size.x <= name->rect().size.x + 1.0f);
-                for (const auto& n : s->children()[2]->children()) CHECK(n->rect().max().x <= box.max().x);
-                const UiNode& foot = *s->children()[2];
+                for (const auto& n : s->children()[1]->children()) CHECK(n->rect().max().x <= box.max().x);
+                const UiNode& foot = *s->children()[1];
                 if (!foot.children()[0]->text().empty()) CHECK(foot.children()[0]->rect().max().x <= foot.children()[1]->rect().pos.x);
             }
             // The case's side and the pack's leave the middle open.
             const UiNode &left = *b.slots().front()->parent()->parent(), &right = *b.node(kFirst)->parent()->parent();
             CHECK(right.screenRect().pos.x - left.screenRect().max().x > 0.2f * size.x);
-            const vec2 gun = b.ui().size() - vec2(36.0f + 220.0f, 36.0f + 126.0f); // the corner of the HUD's block
+            const vec2 gun = b.ui().size() - vec2(36.0f + 286.0f, 36.0f + 102.0f); // the corner of the HUD's block
             CHECK((right.rect().max().y < gun.y || right.rect().max().x < gun.x));
             b.screen.close();
         }
