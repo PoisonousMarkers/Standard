@@ -1,7 +1,7 @@
 #pragma once
 // What the picture may cost on this machine: chosen in the menu, kept in settings.json under "Graphics".
 // The look itself (light, weather, grading) is not here, but in Weather.h and ScreenFx.h.
-#include <Standard.h>
+#include "Tuning.h"
 
 namespace wl {
 
