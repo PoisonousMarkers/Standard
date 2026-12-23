@@ -141,6 +141,11 @@ void RaidHud::update(const RaidHudState& s, float dt) {
 
 size_t RaidHud::waysShown() const { return !m ? 0 : m->s.all ? m->s.exits.size() : m->near.size(); }
 
+const RaidHudState& RaidHud::state() const {
+    static const RaidHudState kNone;
+    return m ? m->s : kNone;
+}
+
 void RaidHud::setVisible(bool visible) {
     if (m && m->canvas) m->canvas->setVisible(visible);
 }

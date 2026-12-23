@@ -400,7 +400,9 @@ Sim::Aim Sim::aim(float alpha) const {
     const RayHit hit = m_physics.raycast(Ray{from, forward}, kReach, kShootable);
     a.distance = hit ? hit.distance : kReach;
     a.point = from + forward * a.distance;
-    a.onRobot = hit && m_world.tryGet<HitShape>(hit.entity) != nullptr;
+    a.nothing = !hit;
+    const HitShape* shape = hit ? m_world.tryGet<HitShape>(hit.entity) : nullptr;
+    a.onRobot = shape != nullptr;
     // Is something in front of the gun that is not what the dot is on?
     if (const RayHit inside = m_physics.raycast(Ray{g.grip, g.direction}, glm::length(g.muzzle - g.grip), kLayerWorld)) {
         a.blocked = glm::length(inside.point - a.point) > 0.35f;
@@ -415,6 +417,21 @@ Sim::Aim Sim::aim(float alpha) const {
             a.blocked = true;
             a.blockedAt = block.point;
         }
+    }
+    if (a.nothing || a.blocked) return a;
+    // Far away a bullet lands lower than the dot, by as much as counts here from some 30 m on.
+    const WeaponTuning& w = m_guns->weapon();
+    const float flight = length / std::max(w.bulletSpeed, 1.0f), drop = 0.5f * 9.81f * w.bulletDrop * flight * flight;
+    if (drop > 0.02f) {
+        const vec3 low = a.point - vec3(0.0f, drop, 0.0f) - from;
+        const RayHit lands = m_physics.raycast(Ray{from, glm::normalize(low)}, glm::length(low) + 1.0f, kShootable);
+        shape = lands ? m_world.tryGet<HitShape>(lands.entity) : nullptr;
+    }
+    if (!shape) return a;
+    for (const auto& r : m_robots) { // the rules are Body::hit's: what is broken is bare, and a dead one has none
+        if (r->id() != shape->robot || r->dead() || shape->part < 0 || shape->part >= static_cast<int>(r->body().parts.size())) continue;
+        const BodyPart& part = r->body().parts[static_cast<size_t>(shape->part)];
+        a.weak = part.kind == PartKind::Weak && !part.broken;
     }
     return a;
 }

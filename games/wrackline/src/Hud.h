@@ -58,6 +58,7 @@ struct HudState {
     float load = -1.0f, loadMost = 0.0f; // kg you carry in the pack, and can; below 0: there is no pack here
     float loadFactor = 1.0f;             // of your speed, under all you carry
     HudPrompt prompt;
+    bool packOpen = false;               // its page lies over the right side, down to the guns
     // Gadgets, only when they are tried out
     bool gadgets = false;
     std::array<int, kGadgetCount> gadgetCounts{};
@@ -111,6 +112,8 @@ public:
     void hurt(float angle, float damage, VestTook vest = kVestNone); // from where, radians clockwise from ahead
     void update(const HudState& s, float dt);
     void setVisible(bool visible);
+    const HudState& state() const; // as it was told last; for the self-tests
+    size_t finds() const;          // how many lines of what you took show now
 
 private:
     struct Impl;

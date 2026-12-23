@@ -112,7 +112,6 @@ void LootScene::update(float dt) {
         if (m_downFor > 1.5f) endTrip(false);
     }
     updatePack(dt);
-    lootHud();
 }
 
 void LootScene::endTrip(bool gotOut) {

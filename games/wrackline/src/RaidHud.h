@@ -94,6 +94,7 @@ public:
     void update(const RaidHudState& s, float dt);
     void setVisible(bool visible);
     size_t waysShown() const; // how many ways out are listed now
+    const RaidHudState& state() const; // as it was told last; for the self-tests
 
 private:
     struct Impl;

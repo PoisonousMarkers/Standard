@@ -45,7 +45,7 @@ struct Hud::Impl::Canvas : UiNode {
             h->prompt.draw(ink);
         }
         h->body.draw(ink);
-        h->gear.draw(ink);
+        if (!h->s.packOpen) h->gear.draw(ink); // the page has the weight and all you carry
         place();
         if (h->s.showBoard) board();
         corner();
@@ -177,6 +177,13 @@ void Hud::update(const HudState& s, float dt) {
     m->s = s;
     m->started = true;
 }
+
+const HudState& Hud::state() const {
+    static const HudState kNone;
+    return m ? m->s : kNone;
+}
+
+size_t Hud::finds() const { return m ? m->gear.finds() : 0; }
 
 void Hud::setVisible(bool visible) {
     if (m && m->canvas) m->canvas->setVisible(visible);

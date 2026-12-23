@@ -48,6 +48,9 @@ public:
     bool paused() const { return m_page == Page::Pause; }
     bool reporting() const { return m_page == Page::End; }
     const std::optional<RaidResult>& result() const { return m_result; }
+    // What a teaching raid, or a contract, asks of you now, in a corner of the display until the next call; `at`: where
+    // it is, for the compass and a mark over it. Nothing sets one yet.
+    void setTask(std::optional<RaidHudState::Task> task, std::optional<vec3> at = {}) { m_task = std::move(task), m_taskAt = at; }
     bool starting() const { return m_page == Page::Start; }
     bool searching() const { return m_screen.visible(); } // the pack is open, or a case
     bool rideThere(size_t exit) const { return m_props.rideThere(exit); } // a car or boat to be seen
@@ -69,6 +72,8 @@ private:
     std::function<bool(int, const std::string&)> benchHas() override;
     void draw(float alpha, float dt) override;
     void updateHud(float dt) override;
+    void fillHud(HudState& s) override;
+    const TownData& prices() override { return real() ? m_campaign->data.market : PackScene::prices(); }
 
     // Pages and what their buttons do
     void openStart(bool keepFocus = false);
@@ -88,8 +93,9 @@ private:
     void save();
     void finish(); // the raid has just ended
     void takeEvents();
-    float angleTo(const vec3& p) const; // radians clockwise from straight ahead
+    RaidHudState::Spot spot(const vec3& p) const; // for the compass and the mark over it
     void stage();                       // --raid-shot
+    void stageFlats();                  // 50 to 64: on the real Flats, with all that is on the screen
     void stageTracks();                 // 40 and up: footprints and tyre tracks (MarkShots.cpp)
     void viewMarks() override;
     void showPicture();                 // --site-shot: the next of them
@@ -120,6 +126,10 @@ private:
     RaidSounds m_raidSounds;
     RaidHud m_raidHud;
     RaidPages m_pages;
+    std::optional<RaidHudState::Task> m_task;
+    std::optional<vec3> m_taskAt;
+    std::vector<float> m_tide;                       // of this raid, for the display
+    std::vector<RaidHudState::Danger> m_dangers;     // by fillHud()
 
     Page m_page = Page::Start;
     bool m_skip = false, m_hurt = false;
@@ -128,7 +138,6 @@ private:
     float m_sinceSave = 0.0f, m_ending = 0.0f;
     std::optional<RaidResult> m_result;
     RaidReport m_report; // the real game's
-    std::unique_ptr<TownData> m_prices; // for the page after a raid of the test pages
     bool m_freeKit = false, m_oldPackGone = false;
     int m_oldPackRaid = 0;
 

@@ -1,4 +1,5 @@
 #include "HudStage.h"
+#include "GunKinds.h"
 #include "HudInk.h"
 #include <algorithm>
 #include <cstdio>
@@ -8,13 +9,17 @@ namespace wl {
 namespace {
 
 constexpr float kStep = 1.0f / 60.0f;
-constexpr int kLast = 14;
+constexpr int kLast = 28;
 // 1 calm: slack water, a machine far off works       2 aiming, one hunts you, hits of every kind one after another
 // 3 low health, broken vest, the last water          4 all ways out while V is held
 // 5 a thing to pick up, things just picked up        6 the magazine empties and is changed
 // 7 four machines: searching, noticing, hunting, about to fire      8 gadgets: one in the hand
 // 9 bandaging, tired after a sprint                  10 a teaching task      11 your lost pack, near
 // 12 hurt from four sides, one after another         13 changing guns, each of the twelve     14 a calm walk right round
+// For the middle of the picture:
+// 20 every mark of a shot, 0.7 s each, held fire at the end     21 the aim of each gun, from the hip   22 the same, aiming on a machine
+// 23 the muzzle is blocked        24 one machine: notices, hunts, is about to fire, searches, goes     25 all six machines
+// 26 prompts: near an edge, held, one that can't, without a place, a sign     27 no rounds left      28 a stim
 
 HudState::Watcher watcher(float degrees, float notice, Mood mood, bool warning, RobotKind kind, float metres) {
     HudState::Watcher w{math::radians(degrees), notice, mood, warning};
@@ -60,6 +65,35 @@ HudState body(int n, float t, vec2 screen) {
     if (n == 9) s.health = 41, s.bandage = std::fmod(t / 3.0f, 1.0f), s.stamina = 14.0f + 30.0f * std::fmod(t / 3.0f, 1.0f), s.exhausted = s.stamina < 25.0f, s.noise = 28.0f;
     if (n == 10) s.weapon = kBodkin, s.ammo = 12, s.magazine = 12, s.reserve = 24, s.level = 1, s.others.clear(), s.maxVest = 0, s.vest = 0, s.gunKey = 1;
     if (n == 13) s.weapon = static_cast<int>(t / 0.9f) % kWeaponCount, s.swap = math::saturate(std::fmod(t, 0.9f) / 0.45f), s.magazine = s.ammo = 8 + 9 * (s.weapon % 5), s.others = {{(s.weapon + 1) % kWeaponCount, 1, 6, 6, 48, 2}};
+    if (n == 20) s.aimBlend = 1.0f, s.spreadPixels = 14.0f * px.y, s.onRobot = true, s.onWeak = t > 2.0f && t < 2.8f;
+    if (n == 21 || n == 22) {
+        static constexpr int kMagazine[] = {28, 6, 12, 8, 32, 6, 6, 12, 80, 20, 5, 8};
+        s.weapon = static_cast<int>(t / 0.5f) % kWeaponCount, s.magazine = kMagazine[s.weapon % 12], s.ammo = std::max(s.magazine * 2 / 3, 1);
+        const bool wide = gunLike(s.weapon) == kScupper;
+        if (n == 21) s.spreadPixels = (wide ? 70.0f : 44.0f) * px.y;
+        else s.aimBlend = 1.0f, s.spreadPixels = (wide ? 46.0f : 9.0f) * px.y, s.onRobot = std::fmod(t, 0.5f) > 0.1f;
+    }
+    if (n == 23) s.blocked = t > 0.2f, s.blockedAt = vec2(985.0f + 20.0f * std::sin(2.0f * t), 580.0f) * px;
+    if (n == 24) {
+        const float u = std::fmod(t, 7.0f);
+        const Mood mood = u < 2.0f ? Mood::Curious : u < 4.5f ? Mood::Hostile : Mood::Searching;
+        if (u < 6.4f) s.watchers = {watcher(52.0f + 14.0f * std::sin(1.3f * t), math::saturate(0.55f * u), mood, u > 3.2f && u < 4.5f, RobotKind::Drover, 31.0f - 3.0f * t)};
+    }
+    if (n == 25) {
+        constexpr RobotKind kKinds[] = {RobotKind::Drover, RobotKind::Lark, RobotKind::Picker, RobotKind::Bulwark, RobotKind::Locker, RobotKind::Gantry};
+        for (int i = 0; i < 6; ++i) s.watchers.push_back(watcher(-75.0f + 30.0f * static_cast<float>(i + (t > 1.0f ? 6 * (i % 2) : 0)), 0.5f, i % 2 ? Mood::Hostile : Mood::Curious, false, kKinds[i], 20.0f + 9.0f * static_cast<float>(i)));
+    }
+    if (n == 26) {
+        const vec2 shake(3.0f * std::sin(11.0f * t), 2.0f * std::sin(7.0f * t));
+        const float u = std::fmod(t, 5.0f);
+        if (u < 1.0f) s.prompt = {.key = "Hold E", .verb = "Open", .thing = "Breaker's locker", .more = "4 s", .sign = "lock", .held = math::saturate(u / 0.9f), .at = (vec2(1700, 420) + shake) * px};
+        else if (u < 2.0f) s.prompt = {.verb = "Too heavy", .thing = "Pump casing", .more = "18.0 kg", .item = "pump_casing", .at = (vec2(700, 500) + shake) * px};
+        else if (u < 3.0f) s.prompt = {.key = "E", .verb = "Take", .thing = "Bolts", .more = "4.0 kg", .item = "bolts", .count = 4, .at = (vec2(960, 545) + shake) * px};
+        else if (u < 4.0f) s.prompt = {.key = "Hold E", .verb = "Call", .thing = "The skip at the lightship", .more = "", .sign = "exit_skip", .held = math::saturate((u - 3.0f) / 0.9f)};
+        else s.prompt = {.key = "E", .verb = "Climb"};
+    }
+    if (n == 27) s.ammo = 0, s.reserve = t > 1.0f ? 0 : 40;
+    if (n == 28) s.stim = std::fmod(t / 1.5f, 1.0f), s.health = 30.0f;
     return s;
 }
 
@@ -145,6 +179,13 @@ void HudStage::render(Renderer& renderer, float alpha) {
         constexpr Mark kMarks[] = {Mark::Hit, Mark::Plate, Mark::PlateBreak, Mark::Weak, Mark::PartBreak, Mark::Kill};
         for (int i = 0; i < 60; ++i)
             if (at(0.92f + 0.75f * static_cast<float>(i))) m_hud.mark(kMarks[i % 6]);
+    }
+    if (n == 20) {
+        constexpr Mark kMarks[] = {Mark::Hit, Mark::Plate, Mark::PlateBreak, Mark::Weak, Mark::PartBreak, Mark::Kill};
+        for (int i = 0; i < 6; ++i)
+            if (at(0.2f + 0.7f * static_cast<float>(i))) m_hud.mark(kMarks[i]);
+        for (int i = 0; i < 12; ++i)
+            if (at(4.5f + 0.1f * static_cast<float>(i))) m_hud.mark(i == 7 ? Mark::Weak : Mark::Hit);
     }
     if (n == 12) {
         const std::tuple<float, float, float, VestTook> hits[] = {{0.5f, 20, 6, kVestNone}, {1.4f, 100, 25, kVestAll}, {2.3f, 190, 14, kVestSome}, {3.2f, -60, 40, kVestNone}};

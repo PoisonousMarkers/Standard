@@ -134,6 +134,8 @@ public:
         vec3 point{0.0f};
         float distance = 300.0f;
         bool onRobot = false, blocked = false;
+        bool nothing = false; // out to there: the sky
+        bool weak = false;    // a shot now would hit a weak point, with no plate before it, also with what a bullet falls on the way
         vec3 blockedAt{0.0f};
     };
     Aim aim(float alpha = 1.0f) const;

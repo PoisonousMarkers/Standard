@@ -94,6 +94,7 @@ void Loot::clearWorld() {
 
 void Loot::start(u64 seed, const std::vector<Site>& sites) {
     clearWorld();
+    came.clear();
     m_seed = seed;
     const LootRules& r = m_data.rules;
     for (const Site& s : sites) {
@@ -566,6 +567,7 @@ int Loot::machineBroke(const BrokenMachine& b) {
 void Loot::pickUp(int index) {
     Item& i = m_ground[static_cast<size_t>(index)];
     const ItemDef* d = m_data.find(i.stack.item);
+    const std::string item = i.stack.item; // an empty stack has none
     const int before = i.stack.count, n = pack.bag.add(m_data, i.stack);
     const std::string name = d ? d->name : i.stack.item;
     const vec3 at = position(i);
@@ -576,6 +578,7 @@ void Loot::pickUp(int index) {
         return;
     }
     events.push_back({LootEvent::Type::PickedUp, at});
+    came.push_back({item, n});
     notice = n < before ? "Took " + std::to_string(n) + " of " + std::to_string(before) + ": " + name : name + (n > 1 ? " x" + std::to_string(n) : "");
     if (!i.stack.empty()) return;
     m_world.destroyWithChildren(i.entity);
@@ -736,12 +739,19 @@ Stack Loot::at(const Slot& s, int openCase) {
     return from && from->valid(s.index) && !hidden(s, openCase) ? from->slots[static_cast<size_t>(s.index)] : Stack{};
 }
 
+void Loot::changedHands(const std::string& item, int count, Where from, Where to) {
+    if (count > 0 && (from == Where::Case) != (to == Where::Case)) came.push_back({item, from == Where::Case ? count : -count});
+}
+
 int Loot::move(const Slot& from, const Slot& to, int count, int openCase) {
     Store *a = store(from.where, openCase), *b = store(to.where, openCase);
     if (!a || !b || hidden(from, openCase)) return 0;
     if (to.where == Where::Case && searching(m_cases[static_cast<size_t>(openCase)])) return notice = kStillSearching, 0;
     const Stack s = at(from, openCase);
+    const Stack there = at(to, openCase); // the two may change places
     const int n = wl::move(m_data, *a, from.index, *b, to.index, count);
+    changedHands(s.item, n, from.where, to.where);
+    if (n > 0 && !there.empty() && (there.item != s.item || !there.plain() || !s.plain())) changedHands(there.item, there.count, to.where, from.where);
     if (n > 0 || s.empty()) return n;
     notice = whyNot(m_data, *a, from.index, *b, to.index, count);
     return 0;
@@ -753,6 +763,7 @@ int Loot::moveAny(const Slot& from, Where to, int count, int openCase) {
     if (to == Where::Case && searching(m_cases[static_cast<size_t>(openCase)])) return notice = kStillSearching, 0;
     const Stack s = at(from, openCase);
     const int n = wl::moveAny(m_data, *a, from.index, *b, count);
+    changedHands(s.item, n, from.where, to);
     if (n == 0 && !s.empty()) {
         const ItemDef* d = m_data.find(s.item);
         notice = std::string(to == Where::Kit ? "No free place for: " : to == Where::Pouch ? "Does not fit the dry pouch: " : to == Where::Pack ? "No room in the pack: " : "No room in there: ") + (d ? d->name : s.item);
@@ -865,6 +876,7 @@ bool Loot::load(const Json& j, std::string* error) {
     }
     if (lost > 0) SD_WARN("loot: {} saved stacks are of items that no longer exist, and were left out", lost);
     clearWorld();
+    came.clear();
     m_seed = seed;
     m_broken = std::move(broken);
     pack = std::move(read);

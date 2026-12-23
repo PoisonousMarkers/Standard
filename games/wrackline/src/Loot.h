@@ -138,6 +138,9 @@ public:
     std::vector<LootEvent> events;
     std::vector<Noise> noises;
     std::string notice; // one line for the screen
+    // What came to you out of the world, from the ground or out of a case; below 0: what you put into a case. Not
+    // what you move about in your pack. The caller empties it too.
+    std::vector<Stack> came;
 
 private:
     void clearWorld();
@@ -160,6 +163,7 @@ private:
     void dress(Case& c);  // lamp and lid as they should be now
     void spawn(Item& i, const Transform& where, const vec3& velocity);
     void pickUp(int index);
+    void changedHands(const std::string& item, int count, Where from, Where to); // for `came`
     void stopOpening();
     void search(float dt);
     void skipEmpty(Case& c) const; // nobody looks for nothing

@@ -24,7 +24,8 @@
 //                               Several in one run: "cable-halls:yard,flats:giant", "cable-halls" (all of that site's) or
 //                               "all", with --screenshot FOLDER/, where they are called cable-halls_yard.png and so on
 //   --screenshot FILE           saves what it looks like after some frames and ends: --frames 40 --capture FILE
-//   --raid-shot N               a staged moment of a raid, 1..31; 13..19 are the seven sites from above, 26..29 wrecks, 30 and 31 a hall without sky
+//   --raid-shot N               a staged moment of a raid, 1..31; 13..19 are the seven sites from above, 26..29 wrecks, 30 and 31 a hall without sky;
+//                               with --flats 50..64: you on the real ground, at each site, at a way out, a case, a machine, your lost pack
 //   --weather N [--sky-at S]    this weather for a picture: 0 overcast, 1 clear haze, 2 drizzle, 3 squall, 4 sea mist, S from 0 to 1: as at that share of a raid
 //   --size W H                  window size
 //   --panel                     start with the slider panel open (F1 opens it too)

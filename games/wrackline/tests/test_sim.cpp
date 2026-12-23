@@ -90,6 +90,8 @@ TEST_CASE("sim: the camera stays out of walls and the dot is honest") {
             // Over the bullet's drop: 7 cm at 50 m, 18 cm at 80.
             const float flight = (p.x + 56.5f) / 420.0f;
             g.aimAt(p + vec3(-0.1f, 1.25f + 0.5f * 9.81f * flight * flight, 0.0f));
+            CHECK(g.sim.aim().weak); // the display knows before the shot
+            CHECK_FALSE(g.sim.aim().nothing);
             g.marks.clear();
             g.in.firePressed = g.in.fireHeld = true;
             g.step(1);
@@ -128,6 +130,10 @@ TEST_CASE("sim: a wall in front of the gun is shown and takes the bullet") {
     g.sim.setLook(0.5f * math::kPi, 0.0f);
     const Sim::Aim a = g.sim.aim();
     CHECK(a.blocked);
+    CHECK_FALSE(a.weak);
+    g.sim.setLook(0.5f * math::kPi, 1.0f);
+    CHECK(g.sim.aim().nothing); // the sky
+    g.sim.setLook(0.5f * math::kPi, 0.0f);
     CHECK(a.distance > 5.0f);
     CHECK(a.blockedAt.x == doctest::Approx(-38.0f).epsilon(0.01));
     g.fx.clear();

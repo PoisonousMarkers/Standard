@@ -1,18 +1,14 @@
 #include "PackScene.h"
 #include <SDL3/SDL_video.h>
-#include <cctype>
+#include <algorithm>
 #include <cstdio>
 
 namespace wl {
-
-namespace {
-} // namespace
 
 void PackScene::buildPack(Loot& loot) {
     m_loot = &loot;
     m_screen.build(*this, loot, [this] { closePack(); });
     m_screen.setLeft([this] { return m_hadFocus && (SDL_GetWindowFlags(app().window().handle()) & SDL_WINDOW_INPUT_FOCUS) == 0; });
-    m_lootHud.build(*this);
     PackCues::prepare(m_soundscape.bank());
 }
 
@@ -111,6 +107,12 @@ void PackScene::lootEvents() {
     for (const LootEvent& e : m_loot->events)
         if (e.type == LootEvent::Type::CaseOpened || e.type == LootEvent::Type::CaseLooked) openPack(e.index);
     m_loot->events.clear();
+    for (const Stack& s : m_loot->came) {
+        const auto same = std::find_if(m_came.begin(), m_came.end(), [&](const Stack& c) { return c.item == s.item; });
+        if (same == m_came.end()) m_came.push_back(s);
+        else same->count += s.count; // put back again, it did not come
+    }
+    m_loot->came.clear();
 }
 
 void PackScene::updatePack(float dt) {
@@ -119,31 +121,28 @@ void PackScene::updatePack(float dt) {
     // The pack shows a refusal itself; otherwise it goes where the game's own notices go.
     if (!m_loot->notice.empty() && !m_screen.visible()) m_notice = m_loot->notice;
     m_loot->notice.clear();
+    if (m_screen.visible()) return; // its page lies over the display
+    for (const Stack& s : m_came)
+        if (const ItemDef* d = m_loot->data().find(s.item); d && s.count > 0) m_hud.took({s.item, d->name, s.count, m_loot->data().kg(s.item) * static_cast<float>(s.count), rareOf(*d, prices().worthOf(s.item))});
+    m_came.clear();
 }
 
-void PackScene::lootHud(bool other) {
-    LootHudState s;
-    s.visible = !menuOpen() && !m_bench.visible() && !m_screen.visible() && m_sim->alive();
-    s.kg = m_loot->carried();
-    s.mostKg = m_loot->pack.carries;
-    s.progress = m_loot->openProgress();
-    const bool pad = app().input().lastDevice() == InputDevice::Gamepad;
-    const Loot::Target t = other ? Loot::Target{} : m_loot->target();
-    if (t.type == Loot::Target::Type::Item) {
-        const Stack& stack = m_loot->ground()[static_cast<size_t>(t.index)].stack;
-        const ItemDef* d = m_loot->data().find(stack.item);
-        char kg[24];
-        std::snprintf(kg, sizeof(kg), "   %.1f kg", static_cast<double>(m_loot->data().kg(stack.item) * static_cast<float>(stack.count)));
-        s.prompt = std::string(pad ? "Hold X   " : "E   ") + (d ? d->name : stack.item) + (stack.count > 1 ? " x" + std::to_string(stack.count) : "") + kg;
-    } else if (t.type == Loot::Target::Type::Case) {
-        const Loot::Case& c = m_loot->cases()[static_cast<size_t>(t.index)];
-        const bool wreck = !c.machine.empty();
-        std::string thing = c.name; // "Supply case", within a sentence
-        if (!thing.empty()) thing[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(thing[0])));
-        if (m_loot->opening() >= 0) s.prompt = wreck ? std::string("Getting into the wreck") : "Opening the " + thing;
-        else s.prompt = std::string(!pad ? "E" : tapOpens() ? "X" : "Hold X") + "   " + (!c.sealed ? c.name + (c.holds.empty() ? ", empty" : "") : wreck ? "Search the " + c.name : "Open the " + thing);
+const TownData& PackScene::prices() {
+    if (!m_prices) { // the test pages have no town, only its prices
+        m_prices = std::make_unique<TownData>();
+        if (std::string error; !m_prices->load(m_loot->data(), &error)) SD_WARN("the town's files: {}", error);
     }
-    m_lootHud.update(s);
+    return *m_prices;
+}
+
+void PackScene::fillHud(HudState& s) {
+    if (!m_loot) return;
+    s.load = m_loot->carried();
+    s.loadMost = m_loot->pack.carries;
+    if (Ahead a = lootAhead(*m_loot, useKey(tapOpens())); !a.prompt.empty()) {
+        s.prompt = std::move(a.prompt);
+        s.prompt.at = inFront(a.at);
+    }
 }
 
 } // namespace wl

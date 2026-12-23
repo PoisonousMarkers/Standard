@@ -12,7 +12,7 @@ const vec4 kBox = vec4(0.035f, 0.045f, 0.05f, 0.62f);
 constexpr float kMargin = 36.0f, kInset = 20.0f; // units
 constexpr int kPackColumns = 5, kCaseColumns = 2, kBagColumns = 4; // a case has 8 slots, a lost pack up to 20
 const vec2 kGun(294.0f, 104.0f); // what Hud::gun takes up in the corner
-constexpr float kMessageTime = 4.0f, kFadeTime = 4.0f; // s
+constexpr float kMessageTime = 4.0f; // s
 constexpr float kShowTime = 0.35f; // s: a thing that was found comes up
 
 using Where = Loot::Where;
@@ -505,69 +505,6 @@ void PackScreen::update(Input& in, const Load& load, float dt) {
     m->refresh(load);
     if (!m->ui->focused()) m->setStart();
     m->showHand(in.mousePosition());
-}
-
-// --- While playing ----------------------------------------------------------------------------
-
-struct LootHud::Impl {
-    // Comes with a change and fades after a while, as the HUD page asks of everything.
-    struct Weight : UiNode {
-        std::string shown;
-        float age = 0.0f;
-        void update(UiContext& ctx, float dt) override {
-            UiNode::update(ctx, dt);
-            age += dt;
-            opacity = math::saturate((kFadeTime + 0.5f - age) / 0.5f);
-        }
-    };
-    UiNode *all = nullptr, *prompt = nullptr, *promptBox = nullptr;
-    UiLabel *promptText = nullptr, *kg = nullptr;
-    Bar* bar = nullptr;
-    Weight* weight = nullptr;
-};
-
-void LootHud::build(Scene& scene) {
-    m = std::make_shared<Impl>();
-    UiNode& all = scene.ui().root().add<UiNode>();
-    all.layout.absolute = true;
-    all.setSize(percent(100), percent(100));
-    m->all = &all;
-
-    m->prompt = &all.add<UiNode>();
-    m->prompt->anchorTo(anchor::Bottom, {0.0f, -150.0f}).setAlign(UiAlign::Center).setGap(10.0f);
-    m->promptBox = &m->prompt->add<UiNode>();
-    m->promptBox->setPadding(UiEdges(16.0f, 8.0f));
-    stripLook(*m->promptBox);
-    m->promptText = &label(*m->promptBox, "", 23.0f, kCream);
-    m->promptText->wrap = false;
-    m->bar = &m->prompt->add<Bar>();
-    m->bar->setSize(px(260.0f), px(12.0f));
-    m->prompt->setVisible(false);
-
-    m->weight = &all.add<Impl::Weight>();
-    m->weight->anchorTo(anchor::BottomRight, {-kMargin, -(kMargin + 214.0f)}) // over the row of gadgets
-        .setPadding(UiEdges(12.0f, 6.0f));
-    stripLook(*m->weight);
-    m->kg = &label(*m->weight, "", 21.0f, kCream, true);
-    m->kg->wrap = false;
-}
-
-void LootHud::update(const LootHudState& s) {
-    if (!m) return;
-    m->all->setVisible(s.visible);
-    const bool opening = s.progress > 0.0f;
-    m->prompt->setVisible(opening || !s.prompt.empty());
-    m->promptBox->setVisible(!s.prompt.empty());
-    setText(*m->promptText, s.prompt);
-    m->bar->setVisible(opening);
-    m->bar->share = s.progress;
-    const std::string kg = number("%.0f", s.kg) + number(" of %.0f kg", s.mostKg);
-    if (kg != m->weight->shown) {
-        m->weight->shown = kg;
-        m->weight->age = 0.0f;
-        m->weight->opacity = 1.0f;
-        setText(*m->kg, kg);
-    }
 }
 
 } // namespace wl
