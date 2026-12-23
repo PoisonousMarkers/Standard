@@ -182,13 +182,74 @@ def even(takes, db):
     return takes
 
 
+def struck(x):
+    """From where it really starts: the first sample half as loud as the loudest, and a millisecond before."""
+    loud = np.abs(x).max(axis=1)
+    return x[max(int(np.flatnonzero(loud > 0.5 * loud.max())[0]) - int(0.001 * RATE), 0):]
+
+
+def held(n, hold, length):
+    """1 for `hold` seconds, then down by 60 dB until `length`: nothing after a shot sounds like a second one."""
+    t = np.arange(n) / RATE
+    return np.where(t < hold, 1.0, 10 ** (-3 * np.clip((t - hold) / max(length - hold, 0.01), 0, 1.5)))[:, None]
+
+
+def glide(x, start, end, seconds):
+    """The recording with its pitch sliding from `start` to `end` times its own over `seconds`."""
+    n = int(seconds * RATE)
+    at = np.cumsum(start * (end / start) ** (np.arange(n) / n))
+    at = at[at < len(x) - 1]
+    return np.interp(at, np.arange(len(x)), x[:, 0])[:, None]
+
+
+def pressed(x, db):
+    """Driven into a soft limit: a loud thing's own dirt, and overtones a small loudspeaker can play."""
+    x = np.tanh(10 ** (db / 20) * x / max(np.abs(x).max(), 1e-6))
+    return x - x.mean(axis=0)
+
+
+def built(entry, masters, take):
+    """A sound put together from layers, each with one job: the crack, the body, the thump, the mechanism.
+    The takes differ by a little in pitch, balance and time, so that a burst sounds like one gun."""
+    rng = np.random.default_rng([take, *entry["name"].encode()])
+    n = int(entry["longest"] * RATE)
+    out = np.zeros((n, 1))
+    for layer in entry["layers"]:
+        length = layer.get("length", entry["longest"])
+        ids = layer["takes"]
+        x = decode(os.path.join(masters, layer["from"], ids[take % len(ids)] + ".mp3"))
+        x = struck(x) if layer.get("struck", True) else trim(x, -36.0)
+        first, last = layer.get("glide", [layer.get("pitch", 1.0)] * 2)
+        off = 1 + 0.018 * rng.uniform(-1, 1)
+        x = glide(x, first * off, last * off, length)
+        if "drive" in layer:
+            x = pressed(x, layer["drive"])
+        if "low" in layer or "high" in layer:
+            x = band(x, layer.get("low", 20), layer.get("high", 20000), 2)
+        x = x[:n] * held(min(len(x), n), layer.get("hold", 0.03), length)
+        if "rise" in layer:
+            x = x * np.clip(np.arange(len(x)) / RATE / layer["rise"], 0, 1)[:, None] ** 1.5
+        x = x / max(np.abs(x).max(), 1e-6) * 10 ** ((layer["db"] + 0.8 * rng.uniform(-1, 1)) / 20)
+        start = int(RATE * layer.get("at", 0.0) * (1 + 0.1 * rng.uniform(-1, 1)))
+        x = x[:n - start]
+        out[start:start + len(x)] += x
+    out = pressed(out, entry.get("drive", 6.0))
+    out = band(out, 32, 20000, 2)  # what no loudspeaker plays only takes room from the rest
+    return level(fade(out, 0.0003, 0.2 * n / RATE), entry["db"], 0.1)
+
+
 def shape(entry, path, near=None):
     kind = entry["kind"]
     if near:  # the middle version of another sound
-        x = far_off(shape(near, path), entry["metres"])
+        x = far_off(path if isinstance(path, np.ndarray) else shape(near, path), entry["metres"])
         x = trim(x, -40.0, -46.0)
         return level(fade(x[:int(near.get("longest", 9.0) * RATE * 1.4)], 0.001, min(0.3 * len(x) / RATE, 0.2)), entry["db"], 0.1)
     x = decode(path, 2 if entry.get("stereo") else 1)
+    if "cut" in entry:  # a sentence that is no longer true, from pause to pause
+        a, b = (int(t * RATE) for t in entry["cut"])
+        x = np.concatenate([fade(x[:a], 0.001, 0.01), fade(x[b:], 0.01, 0.001)])
+    if "drive" in entry:
+        x = pressed(x, entry["drive"])
     if kind == "loop":
         if "top" in entry:
             x = band(x, 25, entry["top"], 1)
@@ -201,6 +262,9 @@ def shape(entry, path, near=None):
         x = {"radio": over_the_radio, "log": small_loudspeaker}.get(entry["who"], lambda v: band(v, 90, 16000, 2))(x)
         return level(fade(x, 0.005, 0.03), entry["db"], 0.4)
     x = trim(x, entry.get("head", -32.0))
+    if "after" in entry:  # only what comes back from the land, without the shot itself
+        cut = x[int(entry["after"] * RATE):]
+        x = cut * np.clip(np.arange(len(cut)) / RATE / 0.04, 0, 1)[:, None]
     if "top" in entry:  # far away: nothing much above so many Hz
         x = band(x, 25, entry["top"], 1)
     longest = entry.get("exact") or entry.get("longest")
@@ -277,7 +341,9 @@ def faults(entry, path):
 
 def choose(items, masters):
     for name, e in items.items():
-        folder = os.path.join(masters, name)
+        if "layers" in e or "of" in e:
+            continue
+        folder = os.path.join(masters, e.get("folder", name))
         takes = sorted(f[:-4] for f in os.listdir(folder) if f.endswith(".mp3")) if os.path.isdir(folder) else []
         if not takes:
             continue
@@ -291,7 +357,8 @@ def choose(items, masters):
 # --- The catalogue the game reads -------------------------------------------------------------
 
 def taken(items, e):
-    return items[e["of"]].get("takes", []) if "of" in e else e.get("takes", [])
+    e = items[e["of"]] if "of" in e else e
+    return list(range(e["variants"])) if "layers" in e else e.get("takes", [])
 
 
 def catalogue(data):
@@ -369,11 +436,15 @@ def main():
     def one(job):
         name, e = job
         near = data["sounds"][e["of"]] if "of" in e else None
-        paths = [os.path.join(a.masters, e.get("of", name), t + ".mp3") for t in taken(data["sounds"], e)]
-        missing = [p for p in paths if not os.path.exists(p)]
+        source = near or e
+        if "layers" in source:
+            paths = [built(dict(source, name=e.get("of", name)), a.masters, t) for t in taken(data["sounds"], e)]
+        else:
+            paths = [os.path.join(a.masters, source.get("folder", e.get("of", name)), t + ".mp3") for t in taken(data["sounds"], e)]
+        missing = [p for p in paths if isinstance(p, str) and not os.path.exists(p)]
         if missing:
             return 0, missing
-        takes = [shape(e, p, near) for p in paths]
+        takes = [p if "layers" in e else shape(e, p, near) for p in paths]
         if e["kind"] == "shot" and not e.get("uneven"):
             takes = even(takes, e["db"])
         for i, x in enumerate(takes):

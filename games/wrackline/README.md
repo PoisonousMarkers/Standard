@@ -181,8 +181,8 @@ how loud and how far. `"RobotNotice:2"` is a notice by robot kind 2 only; `"Robo
 of its own. An event with no recording gets a sound made from noise and sine waves, so nothing new is ever silent.
 
 Everything was made with ElevenLabs. `tools/audio_list.json` holds the prompt, the takes that were kept and the level of
-each one; `tools/import_audio.py` turns the takes into the files, and writes `sounds.json` too, so change the list and not
-the catalogue. The recordings that wait are for the Gantry, the line gun, three guns that do not exist yet, and floors of silt or metal
+each one, or the layers it is built from; `tools/import_audio.py` turns the takes into the files, and writes `sounds.json` too, so change the list and not
+the catalogue. The recordings that wait are for the Gantry, the line gun, nine guns that do not exist yet (`MuzzleFlash:3` to `:11`), and floors of silt or metal
 (`Sounds::setSurface`). The theme plays on the start page and on the walk out, the band after a good return, and nothing
 in between. The numbers nobody has decided yet stand together at the top of `RaidSounds.cpp`.
 
@@ -385,8 +385,8 @@ goes and what is missing. Try numbers with it before you play them: `--seeds N`,
 - `Props`: the small models of `assets/models/props`: loot (`item_<id>`), the supply case, gadgets, bandages. Without one a box
   stands in. Meshes called `col_...` in a file are never drawn; what is solid is in the code. `loot_cabinet`, `loot_crate`
   and `loot_drawer` wait there for the real sites, and `shot_shell` and `shot_rocket` for `Effects` and `RocketView`.
-- `Sounds`: one sound for every event of `Sim`. `Soundscape`: what goes on sounding (machines, shells coming down, breath
-  and heart, the flats, the radio, music). `SoundBank`: the recordings and which event gets which. `Radio`: one voice at a time.
+- `Sounds`: one sound for every event of `Sim`. `Soundscape`: what goes on sounding (machines, the machines talking, shells coming down, the
+  heart, the flats, the radio, music). `SoundBank`: the recordings and which event gets which. `Radio`: one voice at a time.
 - `RaidSounds`: the raid on top of that: the air of each site, the horns, the ways out, what High Staithe says and the
   company's loudspeakers. `TownSounds`: the rooms of High Staithe. `UiSounds`: every button. `PackCues`: loot in the hands.
 

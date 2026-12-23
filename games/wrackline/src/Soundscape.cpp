@@ -13,15 +13,16 @@ constexpr float kPausedAmbience = 0.35f; // share of the ambience left under a p
 constexpr float kRoofEvery = 0.2f;       // seconds between two looks up; two that agree count
 constexpr float kRoofHeight = 10.0f;     // metres over your head: more is a sky
 constexpr float kLowHealth = 0.30f;      // share of full health where the heart starts
-constexpr float kLowBreath = 0.20f;      // share of full stamina where breathing is heard
+constexpr float kTalkApart = 2.5f;       // seconds between two machines talking, so that they take turns
 
 // What a machine sounds like while it moves about. `full` is the speed (m/s) of its highest pitch.
 struct Drive {
-    const char* loop;
-    float full, still; // `still`: volume when it stands
+    const char *loop, *talk; // `talk`: what it says to itself on its round
+    float full, still;       // `still`: volume when it stands
 };
 const Drive* driveFor(RobotKind k) {
-    static const Drive drover{"drover_drive", 6.0f, 0.40f}, lark{"lark_fly", 9.0f, 0.85f}, picker{"picker_run", 6.0f, 0.15f}, bulwark{"bulwark_drive", 7.0f, 0.45f}, locker{"locker_drive", 2.5f, 0.45f};
+    static const Drive drover{"drover_drive", "drover_talk", 6.0f, 0.40f}, lark{"lark_fly", "lark_talk", 9.0f, 0.85f}, picker{"picker_run", "picker_talk", 6.0f, 0.15f},
+        bulwark{"bulwark_drive", "bulwark_talk", 7.0f, 0.45f}, locker{"locker_drive", "locker_talk", 2.5f, 0.45f};
     switch (k) {
     case RobotKind::Drover: return &drover;
     case RobotKind::Lark: return &lark;
@@ -47,8 +48,8 @@ const char* warningFor(RobotKind k) {
 bool Soundscape::load(const std::string& folder, std::string* error) {
     if (!m_bank.load(folder, error)) return false;
     // The yard's own sounds now; the rest waits in the catalogue for the mechanics that want it.
-    m_bank.prepare({"drover_drive", "lark_fly", "picker_run", "bulwark_drive", "locker_drive", "locker_reload", "drover_louvre_open", "drover_louvre_shut", "bulwark_vent", "shell_fall", "breath_tired",
-                    "heart_low", "amb_flats_slack", "amb_wind_gust", "flats_creak", "flats_bird", "radio_open", "radio_close", "radio_lost", "radio_out_1", "radio_out_2",
+    m_bank.prepare({"drover_drive", "lark_fly", "picker_run", "bulwark_drive", "locker_drive", "locker_reload", "drover_louvre_open", "drover_louvre_shut", "bulwark_vent", "shell_fall", "drover_talk",
+                    "lark_talk", "picker_talk", "bulwark_talk", "locker_talk", "heart_low", "amb_flats_slack", "amb_wind_gust", "flats_creak", "flats_bird", "radio_open", "radio_close", "radio_lost", "radio_out_1", "radio_out_2",
                     "radio_out_3", "radio_drover", "radio_lark", "radio_bulwark", "radio_hurt", "music_walk_out"});
     return true;
 }
@@ -74,6 +75,7 @@ VoiceId Soundscape::once(Audio& audio, const std::string& name, const vec3& at) 
 
 void Soundscape::machinesSound(Audio& audio, const Sim& sim, float dt) {
     for (auto& [id, m] : m_machines) m.seen = false;
+    m_talkIn -= dt;
     for (const auto& r : sim.robots()) {
         const Drive* drive = driveFor(r->kind());
         if (!drive || r->dead()) continue;
@@ -83,7 +85,7 @@ void Soundscape::machinesSound(Audio& audio, const Sim& sim, float dt) {
         const vec3 at = r->position();
         const bool open = r->louvre() > 0.15f;
         const bool reloading = r->locker() && r->locker()->stage() == Locker::Stage::Reload; // its pods are empty: go
-        if (fresh) m.last = at, m.open = open, m.reloading = reloading;
+        if (fresh) m.last = at, m.open = open, m.reloading = reloading, m.talkIn = random(2.0f, 12.0f);
         const float now = dt > 0.0f ? std::min(glm::length(at - m.last) / dt, 15.0f) : m.speed;
         m.last = at;
         m.speed += (now - m.speed) * math::saturate(dt / 0.15f); // the simulation steps, the picture does not
@@ -125,6 +127,14 @@ void Soundscape::machinesSound(Audio& audio, const Sim& sim, float dt) {
         m.reloading = reloading;
         m.open = open;
         m.hostile = r->mood() == Mood::Hostile;
+
+        // One that has not noticed you talks to itself: you hear what is behind the wall, and that it is calm.
+        m.talkIn -= dt;
+        if (r->mood() == Mood::Working && m.talkIn <= 0.0f && m_talkIn <= 0.0f) {
+            once(audio, drive->talk, at);
+            m.talkIn = random(7.0f, 16.0f);
+            m_talkIn = kTalkApart;
+        }
     }
     for (auto it = m_machines.begin(); it != m_machines.end();) {
         if (it->second.seen) {
@@ -169,11 +179,8 @@ void Soundscape::own(Audio& audio, Own& o, const char* name, float target, float
 
 void Soundscape::body(Audio& audio, const Sim& sim, float dt) {
     const Tuning& t = sim.tuning();
-    const float stamina = sim.motor().stamina() / std::max(t.move.staminaMax, 0.01f);
     const float health = sim.health() / std::max(t.health.health, 1.0f);
-    const float breath = !sim.alive() ? 0.0f : sim.motor().exhausted() ? 1.0f : math::saturate(1.0f - stamina / kLowBreath) * 0.6f;
     const float heart = !sim.alive() ? 0.0f : math::saturate(1.0f - health / kLowHealth) * 0.6f + (health < kLowHealth ? 0.4f : 0.0f);
-    own(audio, m_breath, "breath_tired", breath, breath > m_breath.level ? 2.0f : 0.5f, dt); // comes quickly, goes slowly
     own(audio, m_heart, "heart_low", heart, 1.5f, dt);
 }
 
@@ -211,10 +218,8 @@ void Soundscape::chatter(const Sim& sim) {
 void Soundscape::quiet(Audio& audio) {
     for (auto& [id, m] : m_machines) audio.stop(m.loop, kFade), audio.stop(m.far, kFade);
     m_machines.clear();
-    for (Own* o : {&m_breath, &m_heart}) {
-        audio.stop(o->loop, kFade);
-        *o = {};
-    }
+    audio.stop(m_heart.loop, kFade);
+    m_heart = {};
     m_falling.clear();
 }
 

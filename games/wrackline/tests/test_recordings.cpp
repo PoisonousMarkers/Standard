@@ -122,7 +122,9 @@ TEST_CASE("recordings: every event of the test has one, and each machine and gun
     CHECK(sounds.sounds(Fx::Footstep).variants.size() >= 6);
     // A ram is not a small machine's bump, and the bell lands with a ring that the other two do not have.
     CHECK(first(Fx::Melee, RobotKind::Drover) != first(Fx::Melee, RobotKind::Picker));
-    CHECK(first(Fx::RobotDown, RobotKind::Lark) != first(Fx::RobotDown, RobotKind::Drover));
+    const std::set<SoundRef> ends{first(Fx::RobotDown, RobotKind::Drover), first(Fx::RobotDown, RobotKind::Lark), first(Fx::RobotDown, RobotKind::Picker), first(Fx::RobotDown, RobotKind::Bulwark),
+                                  first(Fx::RobotDown, RobotKind::Locker)};
+    CHECK(ends.size() == 5);
     CHECK(sounds.sounds(Fx::GadgetLand, 0).variants[0] != sounds.sounds(Fx::GadgetLand, 1).variants[0]);
     std::set<SoundRef> grounds;
     for (const int g : {Sounds::Concrete, Sounds::Water, Sounds::Silt, Sounds::Metal}) grounds.insert(sounds.sounds(Fx::Footstep, g).variants[0]);
@@ -164,7 +166,7 @@ TEST_CASE("recordings: what comes many times over is short, and what you hold a 
     for (const SoundRef& s : bank.group("limpet_tick").variants) CHECK(s->durationSeconds() <= 0.10f); // the last ones are a tenth of a second apart
     for (const SoundRef& s : bank.group("bell_stroke").variants) CHECK(s->durationSeconds() > 0.5f);   // one rings into the next
     for (const SoundRef& s : bank.group("locker_rocket").variants) CHECK(rings(s) <= 0.75f);           // nine in a second
-    for (const SoundRef& s : bank.group("case_open").variants) CHECK(s->durationSeconds() == doctest::Approx(3.0f).epsilon(0.02)); // loot.json: openTime
+    for (const SoundRef& s : bank.group("case_open").variants) CHECK(s->durationSeconds() == doctest::Approx(1.0f).epsilon(0.02)); // loot.json: openTime
     // Each beat of a reload is heard at the moment it is seen, so its loudest part comes at once.
     for (const char* name : {"halyard_mag_seat", "scupper_mag_seat", "bodkin_mag_seat", "halyard_bolt_home", "scupper_bolt_home", "bodkin_bolt_home"})
         for (const SoundRef& s : bank.group(name).variants) {
@@ -196,14 +198,14 @@ TEST_CASE("recordings: the beats of the new reload are recorded, each gun its ow
 
 TEST_CASE("recordings: everything the soundscape and the radio ask for by name exists") {
     SoundBank& bank = shipped();
-    for (const char* n : {"drover_drive", "lark_fly", "picker_run", "bulwark_drive", "breath_tired", "heart_low", "amb_flats_slack"}) {
+    for (const char* n : {"drover_drive", "lark_fly", "picker_run", "bulwark_drive", "heart_low", "amb_flats_slack"}) {
         CAPTURE(n);
         REQUIRE(bank.find(n));
         CHECK(bank.find(n)->loop);
     }
     for (const char* n : {"drover_louvre_open", "drover_louvre_shut", "bulwark_vent", "shell_fall", "amb_wind_gust", "flats_creak", "flats_bird", "tail_open", "radio_open",
                           "radio_close", "radio_lost", "music_walk_out", "music_band", "rail_past", "case_open", "case_lid", "case_light", "item_metal", "item_soft", "item_drop",
-                          "pickup", "ui_deny", "gun_mod_fit", "mod_barrel", "mod_stock", "sea_down", "locker_drive", "locker_reload"})
+                          "pickup", "ui_deny", "gun_mod_fit", "mod_barrel", "mod_stock", "sea_down", "locker_drive", "locker_reload", "drover_talk", "lark_talk", "picker_talk", "bulwark_talk", "locker_talk", "wreck_open", "item_found", "core_found"})
         CHECK_MESSAGE(bank.find(n), n);
     int lines = 0;
     for (const std::string& name : bank.names())
@@ -212,6 +214,31 @@ TEST_CASE("recordings: everything the soundscape and the radio ask for by name e
     for (const char* n : {"radio_out_1", "radio_out_2", "radio_out_3", "radio_drover", "radio_lark", "radio_bulwark", "radio_hurt"}) {
         REQUIRE_MESSAGE(bank.find(n), n);
         CHECK_FALSE(bank.find(n)->text.empty());
+    }
+}
+
+TEST_CASE("recordings: each of the twelve guns has its own shot, which hits at once and only once") {
+    SoundBank& bank = shipped();
+    std::set<std::string> own;
+    for (const char* name : {"halyard_shot", "scupper_shot", "bodkin_shot", "gaff_shot", "sprat_shot", "fid_shot", "longshore_shot", "windlass_shot", "donkey_shot", "keelson_shot", "bollard_shot",
+                             "kedge_shot"}) {
+        CAPTURE(name);
+        CHECK(bank.forEvent("MuzzleFlash", static_cast<int>(own.size())) == name);
+        own.insert(name);
+        const SoundGroup& g = bank.group(name);
+        CHECK(g.variants.size() >= 6); // a burst never plays one take twice in a row
+        for (const SoundRef& s : g.variants) {
+            const auto& v = s->samples();
+            const size_t ms = static_cast<size_t>(s->sampleRate()) / 1000;
+            auto loudest = [&](size_t from, size_t to) {
+                float top = 0.0f;
+                for (size_t i = from; i < std::min(to, v.size()); ++i) top = std::max(top, std::abs(v[i]));
+                return top;
+            };
+            const float top = loudest(0, v.size());
+            CHECK(loudest(0, 5 * ms) > 0.4f * top);          // you press, it is there
+            CHECK(loudest(250 * ms, v.size()) < 0.45f * top); // no second bang inside one shot
+        }
     }
 }
 
