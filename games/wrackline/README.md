@@ -403,6 +403,11 @@ Robot cores come only out of the wreck of their robot: no case holds one, and a 
 mistake. The breaker buys them, two contracts ask for one, and the third level of every workshop and the tier 4 gun
 parts need them. They are violet on every page, and nothing else is.
 
+`wrackline_fight_sim` lets a pretend player fight the real robots without a screen, many times over, and prints for every
+gun and robot how often he wins, how long it takes, how well he hits and what it costs him. `--data <folder>` tries other
+numbers without building, `--trace <seed>` tells one fight step by step, `--sides` says how much of each robot is plated;
+the top of `tools/fight_sim.cpp` lists the rest. His aim and his sense are guesses, so compare rows, not single numbers.
+
 `wrackline_market_sim` plays many raids with a simple player and prints how often something new comes, how the money
 goes and what is missing. Try numbers with it before you play them: `--seeds N`, `--raids N`,
 `--raider slow|usual|good`, `--data DIR`. It is built with the tests.

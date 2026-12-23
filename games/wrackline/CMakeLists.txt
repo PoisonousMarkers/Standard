@@ -45,4 +45,9 @@ if(SD_BUILD_TESTS)
   add_executable(wrackline_market_sim tools/market_sim.cpp)
   target_link_libraries(wrackline_market_sim PRIVATE wrackline_game)
   target_compile_definitions(wrackline_market_sim PRIVATE WL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/data")
+
+  # Lets a pretend player fight the real robots many times over, for choosing the numbers of guns and robots.
+  add_executable(wrackline_fight_sim tools/fight_sim.cpp)
+  target_link_libraries(wrackline_fight_sim PRIVATE wrackline_game)
+  target_compile_definitions(wrackline_fight_sim PRIVATE WL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/data")
 endif()
