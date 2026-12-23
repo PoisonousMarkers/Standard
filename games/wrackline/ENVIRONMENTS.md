@@ -46,7 +46,7 @@ All places are in the site's own coordinates. Everything but `name`, `ground`, `
   "lamps": [{"at": [0, 5, 0], "color": [1, 1, 1], "intensity": 6, "radius": 14, "down": true}],
   "rooms": [{"name": "Hall A", "lo": [-44, 0, -32], "hi": [-20, 10, 32]}],
   "posts": [{"id": "cable halls drover", "kind": "Drover", "at": [5, 0, -15.5], "yaw": -60, "route": [[5, 0, -15.5]]}],
-  "loot": [{"piece": "loot_case", "at": [0, 0, 0], "yaw": 0, "tier": 2, "label": "optics"}],
+  "loot": [{"piece": "sealed_case", "at": [0, 0, 0], "yaw": 0, "tier": 2, "label": "optics", "supply": true}],
   "things": [{"item": "bandage", "count": 2, "at": [0, 0, 0]}],
   "exits": [{"kind": "Hatch", "name": "Service hatch", "at": [-42, 0, -30], "board": [-42, 0, -30]}],
   "shots": [{"name": "yard", "eye": [6, 2.2, 40], "look": [0, 2, -10], "fov": 60, "minute": 8}]
@@ -59,6 +59,8 @@ All places are in the site's own coordinates. Everything but `name`, `ground`, `
   stops bodies and ordinary rounds but not the rail gun.
 - `ramps`: the top runs from height `from` at the low end of `axis` to `to` at its high end. `lo[1]` is the underside.
 - `yaw` is in degrees, counterclockwise from above, 0 facing -Z. A post without a route stands still. A Lark's `at` is in the air.
+- `loot`: `piece` is a kind of `assets/data/containers.json`, at any `yaw`. `at` is on the floor, also under one that hangs on
+  a wall. `supply`: only some of these are there in a raid; the others always are. The dice go by the order, so keep it.
 - A model's parts are placed as they are at the site's origin. Its material names say what they are: see `kit.py`.
 - `start` (`{"at", "yaw"}`, the Causeway has it) is where a raid begins. A skip exit also has `winch`, where its winch stands.
 - `lamps` are steady, dim, neutral white. The engine lights 32 at once, so the nearest ones count. `down` makes it a spot.
@@ -83,6 +85,9 @@ Run with a Python that has NumPy, Pillow and SciPy; `preview.py` also needs `bpy
 
     python tools/env/build.py cable-halls        writes the site's file and its model
     python tools/env/check.py cable-halls        route times, where each machine fits, sight lines, traps, reachable loot
+    python tools/env/containers_check.py         does every container stand right: wall behind it, room before it (all sites; exit 0)
+    python tools/env/containers_put.py ponds     writes only the containers of a layout into its file, when nothing else has changed
+    python tools/env/containers_plan.py ponds    one picture of a site's containers from above, each with what is round it
     python tools/env/preview.py cable-halls      quick pictures of the file's `shots`, in build/env-preview
 
 The real pictures come from the game, many in one run. That is much faster than one run each, and one run needs up to
