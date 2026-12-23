@@ -513,7 +513,10 @@ float contactShadow(float3 P, float3 N, float3 L, float noise) {
     if (ContactParams.x < 0.5) return 1.0;
     int steps = (int)ContactParams.z;
     float len = ContactParams.y;
-    float3 start = P + N * 0.015 + L * 0.01;
+    // Along a face that the light only brushes, the face would shade itself, pixel by pixel.
+    float brushes = smoothstep(0.03, 0.22, dot(N, L));
+    if (brushes <= 0.0) return 1.0;
+    float3 start = P + N * (0.015 + 0.0015 * linearDepth(projectToUv(P, ViewProj).z)) + L * 0.01;
     [loop] for (int i = 0; i < steps; ++i) {
         float t = (i + noise) / steps * len;
         float3 ray = start + L * t;
@@ -523,9 +526,17 @@ float contactShadow(float3 P, float3 N, float3 L, float noise) {
         float sceneZ = linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, proj.xy, 0).r);
         float diff = rayZ - sceneZ;
         if (diff > 0.004 + rayZ * 0.002 && diff < ContactParams.w) {
+            // A ceiling or floor seen nearly edge on gets metres nearer from pixel to pixel: a ray that runs along
+            // under it is not behind it when the next pixel over is already beyond the ray.
+            float2 next = 1.5 * RenderSize.zw;
+            float beyond = max(max(linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, proj.xy + float2(0.0, next.y), 0).r),
+                                   linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, proj.xy - float2(0.0, next.y), 0).r)),
+                               max(linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, proj.xy + float2(next.x, 0.0), 0).r),
+                                   linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, proj.xy - float2(next.x, 0.0), 0).r)));
+            if (beyond > rayZ - 0.03) continue;
             // Fade at the screen edges, where off-screen occluders would pop.
             float2 edge = saturate(min(proj.xy, 1.0 - proj.xy) * 10.0);
-            return 1.0 - edge.x * edge.y;
+            return 1.0 - edge.x * edge.y * brushes;
         }
     }
     return 1.0;
@@ -701,7 +712,9 @@ float4 main(PSInput input) : SV_Target0 {
 #ifndef PROBE
         if (Options.y > 0.5 && s.roughness < 0.6) {
             float conf;
-            float3 ssr = traceReflection(input.worldPos, n, v, s.roughness, noise, 1.0, conf);
+            // A grain that is not a mirror itself would send each pixel's ray somewhere else, and the picture sparkle.
+            float3 traced = normalize(lerp(n, normalize(input.normal) * (input.frontFace ? 1.0 : -1.0), 0.85 * smoothstep(0.06, 0.25, s.roughness)));
+            float3 ssr = traceReflection(input.worldPos, traced, v, s.roughness, noise, 1.0, conf);
             reflection = lerp(reflection, ssr, conf);
         }
 #endif

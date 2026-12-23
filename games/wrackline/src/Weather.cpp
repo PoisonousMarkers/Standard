@@ -230,7 +230,7 @@ void applySky(const SkyLook& s, Environment& e) {
     p.exposure = s.exposure;
     p.autoExposure = true;
     p.minExposure = -1.6f; // the eye adjusts a little: rooms.hlsli keeps a dark hall readable, this keeps it dark
-    p.maxExposure = 2.2f;
+    p.maxExposure = 3.1f;
     p.exposureTarget = 0.14f;
     p.bloomIntensity = 0.07f;
     p.contrast = s.contrast;

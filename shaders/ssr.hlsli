@@ -27,7 +27,7 @@ float3 traceReflection(float3 P, float3 N, float3 V, float roughness, float nois
     // selfBias: 1 for what is in the depth picture itself, less for water, which is drawn over it.
     float bias = 0.02 + selfBias * 0.0010 * from.w / max(dot(N, V), 0.01);
     float steps = Options.w;
-    float before = 0.0, zBefore = from.w, hit = -1.0;
+    float before = 0.0, zBefore = from.w, hit = -1.0, sure = 1.0;
     [loop] for (float i = 0.0; i < steps; i += 1.0) {
         float x = (i + 0.35 + 0.65 * noise) / steps;
         float s = last * min(max(x * x * 0.9 + x * 0.1, (i + 1.0) / pixels), 1.0);
@@ -42,7 +42,11 @@ float3 traceReflection(float3 P, float3 N, float3 V, float roughness, float nois
             }
             // A ray that only passed behind an edge does not end there.
             float off = 1.0 / lerp(k0, k1, b) - linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, uv0 + delta * b, 0).r);
-            if (off < thickness) { hit = b; break; }
+            if (off < thickness) {
+                hit = b;
+                sure = saturate(2.0 - 2.0 * off / thickness);  // one that only just touches it, half: no speckled edge between a hit and none
+                break;
+            }
         }
         before = s;
         zBefore = z;
@@ -54,7 +58,7 @@ float3 traceReflection(float3 P, float3 N, float3 V, float roughness, float nois
     float3 hitWorld = worldFromDepth(hitUv, SceneDepth.SampleLevel(SceneDepthSampler, hitUv, 0).r, InvViewProj);
     float2 prevUv = projectToUv(hitWorld, PrevViewProj).xy;
     float2 edge = smoothstep(0.0, 0.12, min(hitUv, 1.0 - hitUv)) * smoothstep(0.0, 0.02, min(prevUv, 1.0 - prevUv));
-    confidence = edge.x * edge.y;
+    confidence = edge.x * edge.y * sure;
     confidence *= saturate(1.0 - (roughness - 0.25) / 0.35);                   // fade out on rough surfaces
     confidence *= saturate(1.0 + way.w * 3.0);                                 // what faces away from the eye is not in the picture
     confidence *= saturate((1.0 - length(hitWorld - P) / kReach) * 4.0);

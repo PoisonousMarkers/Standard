@@ -43,12 +43,17 @@ float sampleShadow(Light light, float3 worldPos, float3 normal, float noise, int
     // Penumbra widens a little with distance from the light (cheap contact hardening).
     float filterRadius = (2.0 + 1.5 * saturate(dist / radius * 2.0)) * Options2.x / res;
     float lit = 0.0;
+    // Lit at a low angle a wall comes towards the lamp within the disk: every tap is held against the wall where the
+    // tap meets it, or the wall would lie in its own shadow (a comb under the ceiling lamps).
+    float face = dot(normal, v);
     [loop] for (int i = 0; i < taps; ++i) {
         float2 o = kPoisson16[i];
         o = float2(o.x * c - o.y * s, o.x * s + o.y * c) * filterRadius;
         float3 sdir = dir + (t * o.x + b * o.y);
         float stored = ShadowMaps.SampleLevel(ShadowMapsSampler, float4(sdir, slot), 0).r;
-        lit += ref <= stored ? 1.0 : 0.0;
+        float onto = dot(normal, sdir);
+        float at = face < 0.0 && onto < 0.0 ? min(ref, ref * clamp(face * length(sdir) / (d * onto), 0.5, 1.0)) : ref;
+        lit += at <= stored ? 1.0 : 0.0;
     }
     return lit / taps;
 }
