@@ -8,6 +8,9 @@ edit the numbers, run the build again, and the shapes, the collision and the loo
                               assets/models/env/site_<site>.glb what you see, in chunks of about 24 m
     tools/env/textures.py --> assets/textures/env/*              shared by everything
 
+The open ground has two pictures per layer: `<layer>_t.png` is colour with height in the alpha, `<layer>_tn.png` the normal
+with roughness in the alpha. Where layers meet, the height decides, so water fills the hollows of the ripples first.
+
 ## Axes and heights
 
 Metres. +X east, +Y up, +Z toward the Barrage. In a site's file x = z = 0 is its middle and y = 0 its own ground. The map's
@@ -57,6 +60,7 @@ All places are in the site's own coordinates. Everything but `name`, `ground`, `
 - `ramps`: the top runs from height `from` at the low end of `axis` to `to` at its high end. `lo[1]` is the underside.
 - `yaw` is in degrees, counterclockwise from above, 0 facing -Z. A post without a route stands still. A Lark's `at` is in the air.
 - A model's parts are placed as they are at the site's origin. Its material names say what they are: see `kit.py`.
+- `start` (`{"at", "yaw"}`, the Causeway has it) is where a raid begins. A skip exit also has `winch`, where its winch stands.
 - `lamps` are steady, dim, neutral white. The engine lights 32 at once, so the nearest ones count. `down` makes it a spot.
 - `rooms` have a roof. They are for darkness, sound and tests.
 
@@ -96,6 +100,9 @@ The real pictures come from the game, many in one run. That is much faster than 
 - `place.py`: `Site`, the layout as data. A site is a module with `layout()`, and `extras(site, mesh)` for what it alone has.
 - `kit.py`: `Mesh`, the shapes (chamfered box, prism, tube, lathe, panelled wall, weed, drift, rubble) and the GLB.
 - `dress.py`: `LOOKS`, how each named piece is drawn. A site adds its own with `@look("name")` in its own module.
+- `props.py`: `put(site, "prop_valve", x, z, yaw)` stands a ready-made model and turns its `col_` boxes into solids. `SOLID`
+  lists the models that stop the rail gun.
+- `pieces.py`: cover with a history (broken, sunk, stacked), shelters, chains, and `stand`, a ready-made model in a drift.
 - `cable_halls.py` is the example to follow.
 
 Parts are named `c<x>_<z>_<material>` by 24 m chunk; those that begin with `n` are small things, hidden beyond 60 m. A site
