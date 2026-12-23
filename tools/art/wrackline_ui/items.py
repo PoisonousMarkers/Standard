@@ -274,6 +274,69 @@ def donkey():
     box((.050, .022, .150), (0, .335, -.010), RUBBER)
     for s in (-1, 1): tube([(0, -.43, .015), (.06 * s, -.41, -.180)], .009, STEEL)
 
+# Six guns of a line-up nobody has confirmed yet: plain shapes, stand-ins until each has a model.
+@item(**GUN)
+def gaff():  # one shot at a time: a long wooden stock and a bolt handle
+    profile([(-.12, .0), (.14, .0), (.14, .056), (.10, .068), (-.12, .060)], .046, GRAPHITE, .006)
+    cyl(.012, .40, (0, -.31, .040), STEEL, "y"); cyl(.017, .05, (0, -.50, .040), GRAPHITE, "y")
+    profile([(-.36, .004), (-.12, -.004), (-.12, .034), (-.36, .034)], .046, CLOTH, .008)
+    profile([(.14, .050), (.40, .034), (.40, -.080), (.36, -.080), (.20, -.012), (.14, .0)], .040, CLOTH, .008)
+    box((.042, .020, .118), (0, .405, -.022), RUBBER); guard(.10, .0)
+    tube([(.020, .06, .045), (.062, .07, .040), (.075, .075, .010)], .008, STEEL)
+    profile([(-.06, .0), (.02, .0), (.02, -.050), (-.06, -.050)], .032, GREEN)
+    box((.010, .014, .040), (0, -.47, .070), GRAPHITE)
+
+@item(**GUN)
+def fid():  # a heavy pistol: a thick barrel and a big grip
+    profile([(-.10, .010), (.09, .010), (.09, .066), (-.10, .066)], .046, CERAMIC, .008)
+    cyl(.021, .10, (0, -.145, .040), STEEL, "y"); cyl(.029, .03, (0, -.180, .040), GRAPHITE, "y")
+    profile([(-.10, -.012), (.06, -.012), (.06, .012), (-.10, .012)], .040, GRAPHITE, .004)
+    grip(.045, -.005, .135); guard(.02, -.010)
+    box((.036, .058, .014), (0, .083, -.143), GREEN, bevel=.003)
+    for i in range(4): box((.050, .006, .034), (0, .040 + i * .012, .044), DARK, bevel=0)
+    box((.012, .016, .016), (0, -.085, .073), GRAPHITE)
+
+@item(**GUN)
+def windlass():  # a shotgun that goes on by itself: a drum under a short, fat barrel
+    profile([(-.15, .0), (.16, .0), (.16, .066), (.12, .082), (-.12, .082), (-.15, .060)], .064, CERAMIC, .008)
+    cyl(.026, .26, (0, -.27, .046), STEEL, "y"); cyl(.036, .06, (0, -.38, .046), GRAPHITE, "y")
+    for i in range(4): cyl(.033, .010, (0, -.19 - i * .032, .046), GRAPHITE, "y", bevel=.001)
+    cyl(.082, .062, (0, -.045, -.072), GREEN, "x"); cyl(.050, .070, (0, -.045, -.072), GRAPHITE, "x"); cyl(.014, .078, (0, -.045, -.072), COPPER, "x")
+    grip(.10, .0); guard(.08, .0)
+    profile([(.16, .056), (.36, .056), (.36, -.075), (.32, -.075), (.28, .0), (.16, .006)], .042, GRAPHITE, .008)
+    box((.046, .022, .140), (0, .365, -.008), RUBBER)
+
+@item(**GUN)
+def keelson():  # long rounds, one after another: a heavy receiver, a deep magazine, a slatted barrel
+    profile([(-.18, -.006), (.18, -.006), (.18, .072), (.13, .088), (-.15, .088), (-.18, .066)], .060, CERAMIC, .008)
+    profile([(-.40, .010), (-.18, .010), (-.18, .072), (-.40, .072)], .056, GRAPHITE, .008)
+    for i in range(5): box((.060, .020, .018), (0, -.215 - i * .036, .046), DARK, bevel=0)
+    cyl(.015, .22, (0, -.50, .044), STEEL, "y"); box((.042, .070, .042), (0, -.615, .044), GRAPHITE)
+    profile([(-.07, -.004), (.02, -.004), (.008, -.150), (-.082, -.150)], .036, GREEN, .004)
+    grip(.12, -.006, .12); guard(.10, -.006)
+    profile([(.18, .064), (.42, .064), (.42, -.085), (.38, -.085), (.32, .0), (.18, .0)], .044, CERAMIC, .008)
+    box((.048, .024, .155), (0, .428, -.010), RUBBER)
+    cyl(.022, .12, (0, .0, .124), GRAPHITE, "y"); cyl(.023, .004, (0, -.061, .124), GLASS, "y", bevel=0); box((.022, .060, .034), (0, .0, .098), STEEL)
+
+@item(**GUN)
+def bollard():  # one very thick barrel
+    profile([(-.13, -.010), (.15, -.010), (.15, .070), (.11, .086), (-.13, .086)], .076, GRAPHITE, .010)
+    cyl(.040, .36, (0, -.30, .040), STEEL, "y"); cyl(.050, .05, (0, -.465, .040), CERAMIC, "y"); cyl(.030, .004, (0, -.491, .040), DARK, "y", bevel=0)
+    profile([(-.36, -.024), (-.17, -.024), (-.17, .020), (-.36, .020)], .088, CLOTH, .010)
+    profile([(-.09, -.008), (.02, -.008), (.02, -.085), (-.09, -.085)], .062, GREEN, .006)
+    grip(.09, -.010, .12); guard(.07, -.010)
+    profile([(.15, .058), (.38, .046), (.38, -.090), (.33, -.090), (.27, -.006), (.15, .0)], .050, CLOTH, .008)
+    box((.054, .028, .145), (0, .390, -.022), RUBBER)
+
+@item(**GUN)
+def kedge():  # the quiet pistol: a long muffler
+    profile([(-.09, .008), (.09, .008), (.09, .058), (-.09, .058)], .036, GRAPHITE, .006)
+    cyl(.026, .22, (0, -.195, .036), CERAMIC, "y"); cyl(.027, .016, (0, -.275, .036), GREEN, "y"); cyl(.027, .016, (0, -.115, .036), GREEN, "y"); cyl(.010, .004, (0, -.306, .036), DARK, "y", bevel=0)
+    profile([(-.09, -.010), (.05, -.010), (.05, .010), (-.09, .010)], .034, GRAPHITE, .004)
+    grip(.045, -.004, .115); guard(.02, -.008)
+    box((.032, .050, .012), (0, .080, -.122), GREEN, bevel=.003)
+    for i in range(4): box((.040, .005, .030), (0, .040 + i * .012, .038), DARK, bevel=0)
+
 @item(**GUN)
 def line_gun():
     profile([(-.10, .0), (.13, .0), (.13, .060), (.09, .080), (-.10, .080)], .062, CERAMIC, .008)
@@ -309,11 +372,6 @@ def bodkin_round():
     for i in range(4):
         for j in range(3): cartridge(-.037 + i * .0246, -.024 + j * .024, .0106, .056, CERAMIC, COPPER)
 @item()
-def sprat_round():
-    tray(.112, .070, .026, GREEN)
-    for i in range(6):
-        for j in range(4): cartridge(-.044 + i * .0176, -.024 + j * .016, .0068, .058, STEEL, CERAMIC)
-@item()
 def longshore_round():
     tray(.120, .056, .046, GRAPHITE)
     for i in range(3): cartridge(-.037 + i * .037, 0, .0150, .165, CERAMIC, COPPER, GREEN)
@@ -322,16 +380,6 @@ def scupper_round():
     for x, y in ((-.030, .012), (.030, .018), (.004, -.034)):
         cyl(.024, .070, (x, y, .052), GREEN); cyl(.0255, .024, (x, y, .012), STEEL); cyl(.020, .004, (x, y, .088), CERAMIC); box((.030, .003, .002), (x, y, .091), GREEN, bevel=0); box((.003, .030, .002), (x, y, .091), GREEN, bevel=0)
     cyl(.024, .070, (.075, -.062, .024), GREEN, turn=(90, 0, 52)); cyl(.0255, .024, (.045, -.0855, .024), STEEL, turn=(90, 0, 52))
-@item(**dict(elevation=40, azimuth=18))
-def donkey_round():
-    for i in range(11):
-        t = i / 10
-        x, y, a = -.16 + .32 * t, .040 * math.sin(t * math.pi * 1.7), 14 * math.cos(t * math.pi * 1.7)
-        turn = (90, 0, a)
-        k = math.radians(a)
-        def at(d): return (x + d * math.sin(k), y - d * math.cos(k), .016)
-        cyl(.0125, .070, at(0), STEEL if i % 4 else GREEN, turn=turn, bevel=.001); cyl(.0098, .036, at(.052), COPPER, r2=.003, turn=turn, bevel=.001)
-        for d in (-.020, .014): box((.034, .010, .030), at(d), GRAPHITE, (0, 0, a), .003)
 
 # --- Aid, gadgets, key ---
 @item()

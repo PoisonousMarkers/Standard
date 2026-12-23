@@ -80,6 +80,9 @@ def build(p):                                    # a drawing with a part on it
     p.box(8, 16, 92, 84, 4); p.box(16, 24, 84, 76, 0, 0); p.ring(42, 50, 17, 6); p.disc(42, 50, 4)
     p.line([(68, 34), (68, 66)], 5); p.line([(62, 34), (74, 34)], 5); p.line([(62, 66), (74, 66)], 5)
 @sign
+def upgrades(p):                                 # one level more, and another
+    p.line([(16, 52), (50, 20), (84, 52)], 11); p.line([(16, 84), (50, 52), (84, 84)], 11)
+@sign
 def chits(p):                                    # stacked tokens
     for i, (x, y) in enumerate(((50, 74), (50, 56), (50, 38))):
         p.d.ellipse(p.p([(x - 36, y - 16)])[0] + p.p([(x + 36, y + 16)])[0], fill=0)
@@ -200,8 +203,6 @@ def sight(p): p.ring(50, 50, 32, 8); p.line([(50, 6), (50, 34)], 7); p.line([(50
 def stock(p): p.fill([(6, 34), (58, 34), (94, 26), (94, 84), (72, 84), (52, 56), (6, 56)]); p.box(80, 34, 86, 76, 2, 0)
 @sign
 def health(p): p.box(38, 10, 62, 90, 5); p.box(10, 38, 90, 62, 5)
-@sign
-@sign
 
 
 def main():
