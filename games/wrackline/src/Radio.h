@@ -2,6 +2,7 @@
 // High Staithe on the radio: one voice at a time, between two clicks, and only while it reaches you.
 // Past Pumphouse Nine it does not: a line that is being said breaks up, and nothing new is said.
 #include "SoundBank.h"
+#include <algorithm>
 #include <deque>
 
 namespace wl {
@@ -13,6 +14,9 @@ public:
     bool say(const std::string& line, bool important = false);
     // Said at most once until reset(), for hints that would get tiresome.
     bool sayOnce(const std::string& line, bool important = false);
+    bool said(const std::string& line) const { return std::find(m_said.begin(), m_said.end(), line) != m_said.end(); }
+    void leaveOut(const std::string& line) { m_said.push_back(line); } // as if it had been said: it is old news
+    bool has(const std::string& line) const;                          // being said, or waiting
     void setInReach(bool reach) { m_reach = reach; }
     bool inReach() const { return m_reach; }
     void setVolume(float v) { m_volume = v; }

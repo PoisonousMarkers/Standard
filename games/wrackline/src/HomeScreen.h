@@ -33,6 +33,7 @@ public:
     void close();                            // does not run `closed`
     bool visible() const;
     const std::string& page() const;
+    bool goingOut() const; // "Go out" is chosen, and by the player
 
     void update(Input& input, float dt); // each frame, after the UI had its turn
     void say(const std::string& text);   // a line that stays a few seconds

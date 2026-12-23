@@ -24,9 +24,13 @@ bool Radio::say(const std::string& line, bool important) {
 }
 
 bool Radio::sayOnce(const std::string& line, bool important) {
-    if (std::find(m_said.begin(), m_said.end(), line) != m_said.end() || !say(line, important)) return false;
+    if (said(line) || !say(line, important)) return false;
     m_said.push_back(line);
     return true;
+}
+
+bool Radio::has(const std::string& line) const {
+    return m_line == line || std::any_of(m_queue.begin(), m_queue.end(), [&](const Item& i) { return i.line == line; });
 }
 
 float Radio::start(Audio& audio, SoundBank& bank, const std::string& name) {
