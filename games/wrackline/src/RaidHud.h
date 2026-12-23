@@ -137,7 +137,7 @@ struct RaidPageActions {
 // One page at a time, made anew each time it opens. Mouse, arrow keys with Enter and a gamepad.
 class RaidPages {
 public:
-    void build(Scene& scene, RaidPageActions actions);
+    void build(Scene& scene, RaidPageActions actions, const std::string& about); // about: the ground
     void start(const RaidStartInfo& info, bool keepFocus = false); // keepFocus: on the difficulty chosen
     void out(const RaidOutInfo& info, RaidOutFocus focus = RaidOutFocus::Go); // needs choose, goOut, toTown and boat
     void pause(const std::string& error);

@@ -63,6 +63,9 @@ struct ModelData {
     };
     std::vector<Part> parts;
     std::vector<Image> images;      // decoded textures; colour space depends on use
+    // With gltf::Images::Shared, as long as images: the full path of a picture that lies in a file of its own and has
+    // not been decoded (its Image is empty), or "".
+    std::vector<std::string> imageFiles;
     Skeleton skeleton;              // joints of every skin in the file; empty without skins
     std::vector<AnimationClip> animations; // only loaded when there is a skeleton
 };
@@ -70,8 +73,11 @@ struct ModelData {
 namespace gltf {
 // Parse a .glb/.gltf file. `directory` resolves external .bin/.png files for .gltf.
 // Returns nullopt and logs a warning on failure.
-std::optional<ModelData> parse(const std::vector<u8>& bytes, const std::string& directory);
-std::optional<ModelData> parseFile(const std::string& fullPath);
+// Images: decode every picture into the result, or leave those in files of their own to the caller, who can then load
+// a file once for all the models that use it (the Renderer does).
+enum class Images { Decode, Shared };
+std::optional<ModelData> parse(const std::vector<u8>& bytes, const std::string& directory, Images images = Images::Decode);
+std::optional<ModelData> parseFile(const std::string& fullPath, Images images = Images::Decode);
 } // namespace gltf
 
 } // namespace sd

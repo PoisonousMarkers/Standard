@@ -82,6 +82,8 @@ struct LootData {
     LootRules rules;
     std::map<std::string, LootSite> sites;
     std::map<std::string, Machine> machines;
+    // What the words on a real site's loot stand for: items, "mods" for any gun part, "mods sight" for any sight.
+    std::map<std::string, std::vector<std::string>> labels;
 
     const ItemDef* find(const std::string& id) const;
     float kg(const std::string& id) const; // 0 for something unknown

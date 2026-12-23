@@ -129,7 +129,7 @@ void HomeScene::onEnter() {
             m_screen.open("Storage");
         };
         a.goOut = [this] { app().setScene(std::make_unique<RaidScene>(RaidOptions{.panel = m_options.panel, .game = m_homeOptions.game})); };
-        m_out.build(*this, std::move(a));
+        m_out.build(*this, std::move(a), "the Long Flats");
     }
 
     m_screen.open();

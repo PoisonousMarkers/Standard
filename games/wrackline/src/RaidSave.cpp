@@ -34,8 +34,10 @@ void RaidProfile::callOff() {
 }
 
 Json RaidProfile::toJson() const {
-    return {{"raids", raids}, {"difficulty", static_cast<int>(difficulty)}, {"home", home}, {"pack", pack ? toSave(*pack) : Json()}, {"raid", raid},
+    Json j = {{"raids", raids}, {"difficulty", static_cast<int>(difficulty)}, {"home", home}, {"pack", pack ? toSave(*pack) : Json()}, {"raid", raid},
             {"setOut", setOut}, {"packThen", packThen ? toSave(*packThen) : Json()}};
+    if (ground != "grey") j["ground"] = ground; // saves from before there was another have none
+    return j;
 }
 
 bool RaidProfile::fromJson(const Json& j, RaidProfile& out) {
@@ -50,6 +52,10 @@ bool RaidProfile::fromJson(const Json& j, RaidProfile& out) {
     p.home = j["home"];
     p.raid = j["raid"];
     p.setOut = j["setOut"];
+    if (j.contains("ground")) {
+        if (!j["ground"].is_string()) return false;
+        p.ground = j["ground"].get<std::string>();
+    }
     if (!j["packThen"].is_null() && !fromSave(j["packThen"], p.packThen.emplace())) return false;
     if (!j["pack"].is_null() && !fromSave(j["pack"], p.pack.emplace())) return false;
     out = std::move(p);

@@ -14,6 +14,10 @@
 //   --mods ID,ID                start with these gun mods fitted (the ids in gun_mods.json); --bench opens the gun bench at once,
 //                               and --swap ID then puts that one on
 //   --raid                      a raid on the grey ground instead of the yard (RaidScene.h); with --selftest, its own self-test
+//   --flats                     a raid on the real Long Flats (assets/sites, ENVIRONMENTS.md)
+//   --set-out                   with --raid or --flats: past the start page, on with the raid you are in or a new one with the free kit
+//   --site-shot SITE:NAME       a picture that a site's file asks for, "cable-halls:yard"; a wrong name lists them all
+//   --screenshot FILE           saves what it looks like after some frames and ends: --frames 40 --capture FILE
 //   --raid-shot N               a staged moment of a raid, 1..29; 13..19 are the seven sites from above, 26..29 wrecks
 //   --size W H                  window size
 //   --panel                     start with the slider panel open (F1 opens it too)
@@ -85,6 +89,8 @@ int main(int argc, char** argv) {
     [[maybe_unused]] bool openPanel = false;
     bool tide = false, raid = false, storage = false, game = false;
     wl::TideOptions tideOptions;
+    bool flats = false, setOut = false;
+    std::string siteShot;
     int fit = 0, locker = 0, steps = 0, raidShot = 0;
     bool outlines = false;
     wl::FitScene::View view;
@@ -112,6 +118,10 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--game")) game = true;
         else if (!std::strcmp(a, "--raid")) raid = true;
         else if (!std::strcmp(a, "--raid-shot") && more) raid = true, raidShot = std::max(std::atoi(argv[++i]), 1);
+        else if (!std::strcmp(a, "--flats")) raid = flats = true;
+        else if (!std::strcmp(a, "--set-out")) setOut = true;
+        else if (!std::strcmp(a, "--site-shot") && more) raid = true, raidShot = 1, siteShot = argv[++i];
+        else if (!std::strcmp(a, "--screenshot") && more) cfg.capturePath = argv[++i], cfg.maxFrames = 40, scripted = true;
         else if (!std::strcmp(a, "--loot")) loot.on = true;
         else if (!std::strcmp(a, "--seed") && more) loot.seed = home.seed = opt.seed = std::strtoull(argv[++i], nullptr, 10);
         else if (!std::strcmp(a, "--loot-shot") && more) loot.on = true, loot.shot = std::atoi(argv[++i]);
@@ -179,7 +189,7 @@ int main(int argc, char** argv) {
         else if (fit > 0) app.setScene(std::make_unique<wl::FitScene>(fit, outlines, steps, opt.pass02, view, opt.mods, opt.swap));
         else if (!reel.empty()) reelHow.mods = opt.mods, app.setScene(std::make_unique<wl::ReelScene>(reel, reelHow));
         else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
-        else if (raid) app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{opt.selftest, raidShot, opt.panel}));
+        else if (raid) app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{opt.selftest, raidShot, opt.panel, flats && !opt.selftest, siteShot, {}, setOut}));
         else if (home.on) app.setScene(std::make_unique<wl::HomeScene>(opt, home));
         else if (storage) app.setScene(std::make_unique<wl::StorageScene>(opt, loot));
         else if (loot.on) app.setScene(std::make_unique<wl::LootScene>(opt, loot));

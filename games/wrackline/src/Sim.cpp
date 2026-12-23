@@ -37,7 +37,7 @@ Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tun
 Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tuning, const Art& art, const wl::Field& field, u32 seed) : Sim(world, physics, nav, tuning, art, &field, seed) {}
 
 Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tuning, const Art& art, const wl::Field* field, u32 seed)
-    : m_world(world), m_physics(physics), m_nav(nav), m_t(tuning), m_loadout(tuning), m_wideNav(world, physics), m_hearing(tuning.hearing), m_gadgets(world, physics, tuning.gadgets), m_rng(seed) {
+    : m_world(world), m_physics(physics), m_nav(nav), m_t(tuning), m_loadout(tuning), m_wideNav(world, physics), m_smallNav(world, physics), m_hearing(tuning.hearing), m_gadgets(world, physics, tuning.gadgets), m_rng(seed) {
     if (field) {
         m_field = *field;
         m_field->build(world, art);
@@ -46,8 +46,13 @@ Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tun
         buildGunBench(world, art, kBench);
     }
     physics.sync();
-    if (!nav.build(m_field ? m_field->nav : Yard::navigation())) SD_ERROR("WRACKLINE: the ground has no navmesh, so the robots will stand still");
-    if (!m_wideNav.build(m_field ? m_field->wideNav : m_yard.wideNavigation())) SD_ERROR("WRACKLINE: no navmesh for the Bulwark, so it will stand still");
+    if (m_field && m_field->navigate) {
+        if (!m_field->navigate(world, physics, nav, m_wideNav, m_smallNav)) SD_ERROR("WRACKLINE: the ground has no navmesh, so the robots will stand still");
+    } else {
+        if (!nav.build(m_field ? m_field->nav : Yard::navigation())) SD_ERROR("WRACKLINE: the ground has no navmesh, so the robots will stand still");
+        if (!m_wideNav.build(m_field ? m_field->wideNav : m_yard.wideNavigation())) SD_ERROR("WRACKLINE: no navmesh for the Bulwark, so it will stand still");
+        if (m_field && m_field->smallNav && !m_smallNav.build(*m_field->smallNav)) SD_ERROR("WRACKLINE: no navmesh for the Picker, so it takes the Drover's");
+    }
     m_playerEntity = world.create("Player");
     m_guns = std::make_unique<GunRack>(tuning, &m_loadout);
     m_motor = std::make_unique<PlayerMotor>(physics, (m_field ? m_field->start : m_yard.start(Area::Course)).position, m_playerEntity, tuning.move);
@@ -56,6 +61,7 @@ Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tun
     m_context.physics = &physics;
     m_context.nav = &nav;
     m_context.wideNav = &m_wideNav;
+    if (m_smallNav.hasNavMesh()) m_context.smallNav = &m_smallNav;
     m_context.art = &art;
     m_context.tuning = &tuning;
     m_context.fx = &fx;
@@ -599,12 +605,40 @@ void Sim::broke(const Distractions::Broken& what) {
 
 // --- The step ----------------------------------------------------------------------------
 
+namespace {
+// Where a line comes out of a box that is marked as thin; `distance` is from where it went in.
+std::optional<RayHit> outOfThin(World& world, const RayHit& in, const vec3& way) {
+    if (in.entity == kNullEntity || !world.has<ThinCover>(in.entity)) return {};
+    const Transform& t = world.get<Transform>(in.entity);
+    const vec3 half = world.get<CollisionShape>(in.entity).halfExtents;
+    const vec3 from = glm::inverse(t.rotation) * (in.point - t.position), dir = glm::inverse(t.rotation) * way;
+    RayHit out = in;
+    out.distance = 1.0e9f;
+    for (int i = 0; i < 3; ++i) {
+        if (std::abs(dir[i]) < 1.0e-5f) continue;
+        const float d = (std::copysign(half[i], dir[i]) - from[i]) / dir[i];
+        if (d >= out.distance) continue;
+        out.distance = std::max(d, 0.0f);
+        vec3 n(0.0f);
+        n[i] = std::copysign(1.0f, dir[i]);
+        out.normal = t.rotation * n;
+    }
+    out.point = in.point + way * out.distance;
+    return out;
+}
+} // namespace
+
 vec3 Sim::railEnd(const vec3& from, const vec3& way, float reach, std::vector<RayHit>* through) const {
     constexpr float kThin = 0.25f; // m it goes through
     float gone = 0.0f;
     for (int i = 0; i < 8 && gone < reach; ++i) {
         const RayHit hit = m_physics.raycast(Ray{from + way * gone, way}, reach - gone, kLayerWorld);
         if (!hit) return from + way * reach;
+        if (const std::optional<RayHit> out = outOfThin(m_world, hit, way)) {
+            if (through) through->push_back(hit), through->push_back(*out);
+            gone += hit.distance + out->distance + 0.01f;
+            continue;
+        }
         // Looking back from behind it: if that is open air, the far side is in sight.
         const RayHit back = m_physics.raycast(Ray{hit.point + way * (kThin + 0.01f), -way}, kThin + 0.01f, kLayerWorld);
         if (!back || back.distance < 0.01f) return hit.point;
@@ -738,6 +772,7 @@ void Sim::step(PlayerInput in, float dt) {
     // --- Robots: only the area you are in is awake, unless something there is after you ---
     refreshContext();
     m_context.time += dt;
+    ++m_steps;
     // With the gadgets a machine that has come after you hears you wherever you are: a bell has to work on it.
     const auto listens = [this](const Robot& r) { return m_homes[r.id()] == m_area || (m_gadgetsOn && r.mood() != Mood::Working); };
     m_hearing.practice(m_area == Area::Range);
@@ -746,7 +781,12 @@ void Sim::step(PlayerInput in, float dt) {
     for (const auto& r : m_robots) {
         const bool here = m_homes[r->id()] == m_area;
         m_context.noises = listens(*r) ? m_hearing.heardBy(*r) : std::vector<Noise>{};
-        if (here || r->dead() || r->mood() != Mood::Working) r->step(m_context, dt);
+        if (!here && !r->dead() && r->mood() == Mood::Working) continue;
+        // Nobody sees or hears it, but it goes on with its work, and leaves in time for the tide.
+        constexpr u32 kEvery = 4;
+        const bool drowsy = m_field && m_field->drowsy > 0.0f && !r->dead() && r->mood() == Mood::Working && m_context.noises.empty() && glm::length(r->position() - feet) > m_field->drowsy;
+        if (!drowsy) r->step(m_context, dt);
+        else if ((m_steps + static_cast<u32>(r->id())) % kEvery == 0) r->step(m_context, static_cast<float>(kEvery) * dt);
     }
     m_rockets.step(m_context, dt);
     rules(dt);

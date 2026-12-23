@@ -1,0 +1,112 @@
+# The places of WRACKLINE
+
+The Long Flats are one 900 x 900 m map with seven sites on it. Each site is laid out in Python as boxes, checked, dressed
+by rules, and written as data that the game loads. Nothing is placed by hand in the game, so a layout can still change:
+edit the numbers, run the build again, and the shapes, the collision and the looks follow.
+
+    tools/env/<site>.py  -->  assets/sites/<site>.json          collision, robots, loot, lamps, exits
+                              assets/models/env/site_<site>.glb what you see, in chunks of about 24 m
+    tools/env/textures.py --> assets/textures/env/*              shared by everything
+
+## Axes and heights
+
+Metres. +X east, +Y up, +Z toward the Barrage. In a site's file x = z = 0 is its middle and y = 0 its own ground. The map's
+corner is (0, 0) in the plan and (-450, -450) in the world. The bank with the Causeway is at z = 0 of the plan, the Barrage
+at z = 900. World y = 0 is Pumphouse Nine's ground, the zero of the tide.
+
+| Site | File | Plan x, z | Ground |
+|---|---|---|---|
+| Causeway | causeway | 450, 75 | 5 |
+| Marigold lightship | marigold | 690, 215 | 3 |
+| Pumphouse Nine | pumphouse | 215, 290 | 0 |
+| Settling Ponds | ponds | 520, 385 | -2 |
+| Cable Halls | cable-halls | 280, 520 | -4 |
+| Keelyard | keelyard | 660, 590 | -6 |
+| Outfall | outfall | 430, 775 | -8 |
+| Things between the sites, and the Barrage | flats | 450, 450 | 0 |
+
+## A site's file
+
+All places are in the site's own coordinates. Everything but `name`, `ground`, `bounds` and `solids` may be missing.
+
+```json
+{
+  "name": "Cable Halls",
+  "ground": -4,
+  "bounds": [-60, 60, -48, 48],
+  "own_ground": true,
+  "solids": [{"kind": "concrete", "lo": [0, 0, 0], "hi": [2, 1.2, 0.6]}],
+  "ramps": [{"kind": "ramp", "lo": [-11, -2, 41], "hi": [-8, 0, 48], "axis": "z", "from": -1.6, "to": 0}],
+  "turned": [{"kind": "concrete", "at": [0, 0.6, 0], "size": [2, 1.2, 0.6], "yaw": 30}],
+  "models": ["models/env/site_cable-halls.glb"],
+  "props": [{"model": "models/env/env_drum.glb", "at": [25, 0, -10], "yaw": 90}],
+  "lamps": [{"at": [0, 5, 0], "color": [1, 1, 1], "intensity": 6, "radius": 14, "down": true}],
+  "rooms": [{"name": "Hall A", "lo": [-44, 0, -32], "hi": [-20, 10, 32]}],
+  "posts": [{"id": "cable halls drover", "kind": "Drover", "at": [5, 0, -15.5], "yaw": -60, "route": [[5, 0, -15.5]]}],
+  "loot": [{"piece": "loot_case", "at": [0, 0, 0], "yaw": 0, "tier": 2, "label": "optics"}],
+  "things": [{"item": "bandage", "count": 2, "at": [0, 0, 0]}],
+  "exits": [{"kind": "Hatch", "name": "Service hatch", "at": [-42, 0, -30], "board": [-42, 0, -30]}],
+  "shots": [{"name": "yard", "eye": [6, 2.2, 40], "look": [0, 2, -10], "fov": 60, "minute": 8}]
+}
+```
+
+- `own_ground`: the site brings its own ground as solids of kind `ground`, with holes for trenches. The terrain has to be
+  lowered under it, from 2 m inside `bounds`. Without it the terrain is the ground.
+- `kind`: `ground`, `concrete`, `roof`, `walk`, `hull`, `small` and `ramp` stop everything. `thin` (racks, rails, sheet)
+  stops bodies and ordinary rounds but not the rail gun.
+- `ramps`: the top runs from height `from` at the low end of `axis` to `to` at its high end. `lo[1]` is the underside.
+- `yaw` is in degrees, counterclockwise from above, 0 facing -Z. A post without a route stands still. A Lark's `at` is in the air.
+- A model's parts are placed as they are at the site's origin. Its material names say what they are: see `kit.py`.
+- `lamps` are steady, dim, neutral white. The engine lights 32 at once, so the nearest ones count. `down` makes it a spot.
+- `rooms` have a roof. They are for darkness, sound and tests.
+
+## The look
+
+Weathered, drowned concrete by the maker of the machines: heavy, sealed, chamfered 45 degree corners, thin panel gaps, no
+windows. From the ground up: silt to 0.3 m, dark weed to about 3 m on big walls and 1.5 m on loose pieces, barnacles, then
+stains that thin out. Walls stay darker than `#8A857B`, so that the off-white machines stand out. Never amber, red or blue
+(they mean weak point, enemy and player), no hazard stripes, no radiation signs, no people or army marks. Solid cover has
+to look thick and thin cover thin.
+
+Heights: up to 0.4 m is walked over; not 0.4 to 0.6; low cover 1.2; 1.2 to 2.2 is a slow climb; not 2.2 to 2.4; high cover 2.5.
+Decoration that has no collision must not look climbable and must not stick out more than 0.15 m below 2.5 m.
+
+Still on hold: hanging cables, tip-over crates and exit signs.
+
+## The tools
+
+Run with a Python that has NumPy, Pillow and SciPy; `preview.py` also needs `bpy`.
+
+    python tools/env/build.py cable-halls        writes the site's file and its model
+    python tools/env/check.py cable-halls        route times, where each machine fits, sight lines, traps, reachable loot
+    python tools/env/preview.py cable-halls      quick pictures of the file's `shots`, in build/env-preview
+
+- `place.py`: `Site`, the layout as data. A site is a module with `layout()`, and `extras(site, mesh)` for what it alone has.
+- `kit.py`: `Mesh`, the shapes (chamfered box, prism, tube, lathe, panelled wall, weed, drift, rubble) and the GLB.
+- `dress.py`: `LOOKS`, how each named piece is drawn. A site adds its own with `@look("name")` in its own module.
+- `cable_halls.py` is the example to follow.
+
+Parts are named `c<x>_<z>_<material>` by 24 m chunk; those that begin with `n` are small things, hidden beyond 60 m. A site
+stays under about 150 000 triangles, near ones included.
+
+## The land between the sites
+
+`tools/env/flats.py` writes `assets/sites/flats.json` like a site (its middle is the map's middle, ground 0) and also:
+
+- `assets/sites/flats.height`: 1025 x 1025 little-endian uint16, z rows from the bank to the Barrage, x from left to right,
+  over the full 900 m. Height in metres = -16 + value / 65535 * 32. Under a site with `own_ground` it is NOT lowered: the
+  game does that, from 2 m inside `bounds`.
+- `assets/sites/flats.layers.png`: 1025 x 1025 RGBA, how much there is of sand, silt, deep and road (the textures' names).
+
+## The ways out
+
+The real models are being made elsewhere and come as separate files; until then the game shows plain stand-ins of the same
+size. A site only says where they are, in `exits`; keep these spaces clear.
+
+| Kind | Size, x by z by y | |
+|---|---|---|
+| Gate | 5.4 x 1.0 x 5.0 | opening 4.0 x 4.2, the arch only |
+| Skip | floor 2.2 x 2.2, roof 2.3 x 2.3 with its top at 2.46 | hangs on a cable 15 m over the ground you board from. The cable runs along the car's z. Call post 0.35 x 0.35 x 1.5, winch 1.6 x 1.0 x 1.2. The pylon (18 m, one blue band), its foot, the cable and the clip are ours |
+| Bell buoy | 1.2 across, 2.55 above and 0.2 below the water | |
+| Boat | 2.32 x 5.12, sides 0.6, mast 3.2 | |
+| Hatch | plate 2.4 x 2.4 x 0.12, lid 1.5, post 3 m high at x +1.6 | on level concrete |

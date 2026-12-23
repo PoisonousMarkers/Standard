@@ -233,7 +233,8 @@ private:
     void stepShells(float dt);
     std::vector<Shell> m_shells;
     Rockets m_rockets;
-    Navigation m_wideNav;
+    Navigation m_wideNav, m_smallNav;
+    u32 m_steps = 0;
     std::vector<Bullet> m_bullets;
     Hearing m_hearing;
     bool m_gadgetsOn = false;

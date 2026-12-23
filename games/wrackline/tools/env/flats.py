@@ -1,0 +1,926 @@
+"""The Long Flats between the sites: the ground of the whole map, what stands on it, the Barrage and the skip pylons.
+
+`python build.py flats` writes the site's file and model like any other site, and also the land itself:
+assets/sites/flats.height and flats.layers.png (formats in ENVIRONMENTS.md). `python flats.py` writes only the land.
+
+Plan coordinates (0..900, the bank at z = 0) are used for everything that comes from the plan; `W` turns them into the
+file's own, whose zero is the middle of the map. Heights are absolute: the tide's zero is Pumphouse Nine's ground.
+"""
+import math, sys
+from functools import lru_cache
+from pathlib import Path
+import numpy as np
+from scipy.interpolate import CubicSpline
+from scipy.ndimage import gaussian_filter, map_coordinates
+from place import Site
+from kit import CHUNK, unit
+import dress as D
+
+GAME = Path(__file__).resolve().parents[2]
+SIZE, N = 900.0, 1025
+STEP = SIZE / (N - 1)
+
+# --- The plan ---------------------------------------------------------------------------------------------------------
+SITES = dict(causeway=(450, 75, 5), marigold=(690, 215, 3), pumphouse=(215, 290, 0), ponds=(520, 385, -2), cable_halls=(280, 520, -4), keelyard=(660, 590, -6), outfall=(430, 775, -8))
+BOUNDS = dict(causeway=(-60, 60, -30, 30), marigold=(-45, 45, -40, 40), pumphouse=(-45, 45, -40, 40), ponds=(-70, 70, -50, 50), cable_halls=(-60, 60, -48, 48), keelyard=(-70, 106, -50, 50), outfall=(-80, 80, -45, 45))
+SKIPS = [(350, 200), (600, 310), (420, 610)]
+BELLS = [(590, 650), (200, 560), (140, 330)]
+CREEKS = [[(330, 262), (395, 330), (430, 420), (408, 520), (470, 610), (520, 690), (470, 745)],
+          [(130, 385), (165, 480), (185, 590), (290, 640), (390, 690), (470, 745)],
+          [(800, 320), (835, 450), (800, 560), (790, 670), (640, 700), (520, 690)]]
+ROADS = [[(450, 75), (400, 150), (290, 235), (235, 262)], [(235, 312), (270, 400), (345, 468), (352, 560), (400, 690), (430, 735)],
+         [(450, 75), (520, 200), (545, 330)], [(560, 430), (600, 500), (600, 530)], [(480, 92), (620, 165), (668, 190)]]
+SHIPS = [(120, 170, 20, 70, 11), (760, 400, -35, 90, 16), (321, 744, 60, 60, 13), (560, 545, 15, 45, 9), (120, 680, -20, 75, 14)]     # x, z, turn (clockwise), length, beam
+
+
+def W(x, z): return x - SIZE / 2, z - SIZE / 2
+def smooth(x): x = np.clip(x, 0, 1); return x * x * (3 - 2 * x)
+
+
+# --- The land ---------------------------------------------------------------------------------------------------------
+def dseg(X, Z, pts):
+    """Metres to a line through points."""
+    D = np.full(X.shape, 1e9)
+    for (ax, az), (bx, bz) in zip(pts, pts[1:]):
+        t = np.clip(((X - ax) * (bx - ax) + (Z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2), 0, 1)
+        D = np.minimum(D, np.hypot(X - ax - t * (bx - ax), Z - az - t * (bz - az)))
+    return D
+
+
+def curve(pts, step=4.0):
+    """A smooth line through the points, one every `step` metres."""
+    P = np.asarray(pts, float); s = np.r_[0, np.cumsum(np.sqrt(np.hypot(*np.diff(P[:, :2], axis=0).T)))]
+    q = CubicSpline(s, P, bc_type="natural")(np.linspace(0, s[-1], 400)); d = np.r_[0, np.cumsum(np.hypot(*np.diff(q[:, :2], axis=0).T))]
+    u = np.linspace(0, d[-1], max(2, round(d[-1] / step) + 1)); return np.stack([np.interp(u, d, q[:, k]) for k in range(P.shape[1])], 1)
+
+
+def noise(seed, metres):
+    """Smooth noise, about -1..1, with lumps of this size."""
+    s = metres / STEP / 2.6
+    k = max(1, int(s / 3)); n = N // k + 8                       # big lumps on a coarse grid: quicker and the same
+    a = gaussian_filter(np.random.default_rng(seed).normal(size=(n, n)), s / k, mode="wrap"); a /= a.std() * 2
+    g = np.arange(N) / k + 3
+    return a if k == 1 and n == N else map_coordinates(a, np.meshgrid(g, g, indexing="ij"), order=3 if k > 1 else 1)
+
+
+def outside(X, Z, key, grow=0.0):
+    """Metres outside a site's bounds, negative inside."""
+    x, z, _ = SITES[key]; a, b, c, d = BOUNDS[key]
+    dx, dz = np.maximum(x + a - X, X - x - b) - grow, np.maximum(z + c - Z, Z - z - d) - grow
+    return np.where((dx > 0) & (dz > 0), np.hypot(np.maximum(dx, 0), np.maximum(dz, 0)), np.maximum(dx, dz))
+
+
+@lru_cache(None)
+def land():
+    """Everything about the ground on the 1025 x 1025 grid, [z, x]: height and the amounts of sand, silt, deep and road."""
+    g = np.linspace(0, SIZE, N); X, Z = np.meshgrid(g, g)
+    warp = noise(11, 64) * 13 + noise(12, 24) * 3.5, noise(13, 64) * 13 + noise(14, 24) * 3.5
+    h = np.interp(Z + 14 * np.sin(X / 95) + 9 * np.sin(X / 41 + 1), [0, 30, 75, 150, 215, 310, 385, 464, 520, 590, 656, 775, 880], [9, 7.6, 5, 3, 1.9, 0, -1.8, -3.4, -4.3, -5.6, -6.8, -7.8, -8.4])
+    h = h + .22 * np.sin(X / 23 + Z / 61) * np.sin(Z / 19 - X / 77) + .16 * noise(1, 34) + .05 * noise(2, 9)
+    away = np.min([outside(X, Z, k, 4) for k in SITES], 0)          # from the level ground of the nearest site
+    road = np.min([dseg(X + noise(15, 40) * 1.5, Z + noise(16, 40) * 1.5, p) for p in ROADS], 0)
+    onroad = smooth((8 - road) / 5)
+    quiet = smooth(away / 14) * (1 - onroad)                        # where the ground may be rough
+
+    # creeks: the plan's three, wandering, and the small gullies that feed them
+    creek = np.full(X.shape, 1e9); wide = 1 + .25 * noise(17, 70)
+    for p in CREEKS: creek = np.minimum(creek, dseg(X + warp[0], Z + warp[1], curve(p, 6)))
+    c = smooth(1.35 - creek / wide / 8) * smooth((away + 2) / 12)
+    c *= 1 - .55 * onroad
+    near = smooth(1.5 - creek / 60)
+    vein = np.abs(noise(18, 42) + .35 * noise(19, 15)); g1 = smooth(1 - vein / .10) * near * quiet * smooth(creek / 14)
+    vein2 = np.abs(noise(20, 26)); g2 = smooth(1 - vein2 / .10) * smooth(1.2 - creek / 26) * quiet
+
+    # sand ribs: long crests across the way the water runs, only where the ground is high and free
+    sandy = smooth(.5 + .9 * noise(21, 70) + smooth(creek / 50) * .5 - .15)
+    phase = (Z + 7 * noise(22, 34) + 2 * noise(23, 13)) * math.tau / 5.2
+    ribs = (np.sin(phase) + .3 * np.sin(2 * phase + 1)) * .075 * (.4 + .6 * smooth(noise(24, 40) + .6)) * sandy * quiet * (1 - c)
+    bars = .28 * smooth(noise(25, 28) * 1.6 - .25) * sandy * quiet * (1 - c)      # low sandbanks
+
+    h = h + ribs + bars + .6 * onroad * smooth((away + 6) / 10)
+    h = np.maximum(h - 1.7 * c - .38 * g1 - .28 * g2, -9 + .1 * (c < .1) + .04 * noise(26, 12))
+
+    # the sea digs round what stands in its way, and leaves the sand behind it
+    scour = np.zeros_like(h)
+    for x, z, a, L, b in SHIPS:
+        ca, sa = math.cos(math.radians(a)), math.sin(math.radians(a)); u, v = (X - x) * ca + (Z - z) * sa, -(X - x) * sa + (Z - z) * ca
+        d = np.hypot(np.maximum(np.abs(u) - b * .42, 0), np.maximum(np.abs(v) - L * .42, 0)); inside = d <= 0
+        scour = np.maximum(scour, np.where(inside, .1, np.exp(-((d - 2.5) / 2.6) ** 2)) * smooth(away / 10) * (1 - onroad))
+        lee = np.exp(-((u - b * 1.15) / (b * .55)) ** 2 - (v / (L * .36)) ** 2); h += .7 * lee * smooth(away / 10) * (1 - onroad) * (1 - c)
+    h -= .5 * scour * (1 - .7 * c)
+
+    for key, (x, z, y) in SITES.items():
+        w = smooth(1 - outside(X, Z, key, 4) / 28); ok = 1 - smooth(c * 1.2) * (outside(X, Z, key, 4) > 0) * .85
+        h = h * (1 - w * ok) + y * w * ok
+    for key, (x, z, y) in SITES.items(): h[outside(X, Z, key, 4) <= 0] = y
+    # tide pools, where the sand is level: a shallow dip that stays wet
+    lie = np.hypot(*np.gradient(gaussian_filter(h, 4), STEP)); pool = smooth((noise(28, 11) - .93) / .16) * smooth(1 - lie / .07) * smooth((away - 6) / 6) * (1 - onroad) * (1 - smooth(c * 4))
+    h = h - .13 * pool
+    for _ in range(8):                                              # soft banks: nothing steeper than about 1 in 2.4
+        s = np.hypot(*np.gradient(h, STEP)); w = gaussian_filter(np.maximum(smooth((s - .30) / .14), 0), 1.2); h = h + (gaussian_filter(h, 1.6) - h) * np.clip(w * 1.6, 0, 1) * (away > 0)
+    for i, (x, z) in enumerate(SKIPS):                              # level ground to board from
+        d = np.maximum(np.abs(X - x), np.abs(Z - z)); y = float(h[(np.abs(X - x) < 4) & (np.abs(Z - z) < 4)].mean()); w = smooth(1 - (d - 5.5) / 9); h = h * (1 - w) + y * w
+    slope = np.hypot(*np.gradient(h, STEP))
+
+    deep = np.maximum(smooth((c - .45) / .3), .9 * smooth(pool * 1.8 - .3)); silt = np.clip(smooth((c - .05) / .3) + .8 * g1 + .6 * g2 + .7 * scour + smooth(1 - sandy * 1.6), 0, 1)
+    silt = np.maximum(silt, .85 * smooth(1 - (away + 5 * noise(29, 16)) / 12))
+    r = smooth((5.2 - road + .8 * noise(27, 5)) / 2) * smooth((away + 1) / 5) * (1 - .8 * deep)
+    layers = np.zeros((N, N, 4)); left = np.ones_like(h)
+    for i, a in ((3, r), (2, deep), (1, silt)): layers[..., i] = left * a; left = left * (1 - a)
+    layers[..., 0] = left
+    return dict(h=h, layers=layers, creek=creek, c=c, road=road, away=away, slope=slope, sandy=sandy)
+
+
+def height(x, z):
+    """The ground at places in the file's own coordinates, as the game draws it."""
+    h = land()["h"]; f = np.clip((np.asarray(x, float) + SIZE / 2) / STEP, 0, N - 1.001), np.clip((np.asarray(z, float) + SIZE / 2) / STEP, 0, N - 1.001)
+    i, j = f[0].astype(int), f[1].astype(int); u, v = f[0] - i, f[1] - j
+    return (h[j, i] * (1 - u) + h[j, i + 1] * u) * (1 - v) + (h[j + 1, i] * (1 - u) + h[j + 1, i + 1] * u) * v
+
+
+def write_land():
+    from PIL import Image
+    L = land(); out = GAME / "assets/sites"
+    np.clip(np.round((L["h"] + 16) / 32 * 65535), 0, 65535).astype("<u2").tofile(out / "flats.height")
+    a = np.round(L["layers"] * 255).astype(np.uint8); Image.fromarray(a, "RGBA").save(out / "flats.layers.png", optimize=True)
+    return L
+
+
+G = lambda x, z: float(height(x, z))
+def field(name, x, z):
+    """A field of `land()` at a place in the file's coordinates."""
+    return float(land()[name][int(np.clip(round((z + SIZE / 2) / STEP), 0, N - 1)), int(np.clip(round((x + SIZE / 2) / STEP), 0, N - 1))])
+
+
+def foot(x, z, w=0.0, d=0.0, yaw=0.0):
+    """The lowest ground under a turned rectangle."""
+    a = math.radians(yaw); return min(G(x + u * math.cos(a) + v * math.sin(a), z - u * math.sin(a) + v * math.cos(a)) for u in (-w / 2, 0, w / 2) for v in (-d / 2, 0, d / 2))
+
+
+def spin(m, x, y, z, yaw=0.0, pitch=0.0, roll=0.0):
+    """Like m.push, but it can lean too: roll about the piece's own z, then pitch about its x, then yaw."""
+    a, b, c = (math.radians(k) for k in (yaw, pitch, roll))
+    ry = np.array([[math.cos(a), 0, math.sin(a)], [0, 1, 0], [-math.sin(a), 0, math.cos(a)]]); rx = np.array([[1, 0, 0], [0, math.cos(b), -math.sin(b)], [0, math.sin(b), math.cos(b)]]); rz = np.array([[math.cos(c), -math.sin(c), 0], [math.sin(c), math.cos(c), 0], [0, 0, 1]])
+    R, t = m.stack[-1]; m.stack.append((R @ ry @ rx @ rz, R @ np.array([x, y, z], float) + t))
+
+
+# --- Sheets: thin curved things from a grid of points, with holes. Ships are made of them -----------------------------------
+class Sheet:
+    """P[i, j] are points in the piece's own frame, `on` says which of the quads between them are there. `uv` in metres."""
+    def __init__(s, P, on, uv, mat="hull", back="steel", thick=.07, flip=False, solid=(2, 2), bare=None):
+        s.bare = bare; s.P, s.on, s.uv, s.mat, s.back, s.thick, s.flip, s.solid = np.asarray(P, float), np.asarray(on, bool), np.asarray(uv, float), mat, back, thick, flip, solid
+
+    def draw(s, m, blocks=6):
+        P, on = s.P, s.on; ni, nj = on.shape
+        du = np.gradient(P, axis=0); dv = np.gradient(P, axis=1); n = np.cross(du, dv) * (-1 if s.flip else 1); n /= np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-9)
+        rep = np.array({"hull": (16, 8), "steel": (4, 4), "concrete": (8, 8), "cast": (8, 8)}[s.mat]); back = np.array({"hull": (16, 8), "steel": (4, 4), "cast": (8, 8)}[s.back]); Q = P - n * s.thick
+        for i0 in range(0, ni, blocks):                              # pieces short enough to be culled
+            fr = [], [], [], []; fs = [], [], [], []; bk = [], [], [], []; ed = [], [], [], []
+            for i in range(i0, min(i0 + blocks, ni)):
+                for j in range(nj):
+                    if not on[i, j]: continue
+                    c = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
+                    for (pp, nn, uu, ii), pts, sg, r in ((fs, P, 1, np.array((4, 4))) if s.bare is not None and s.bare[i, j] else (fr, P, 1, rep), (bk, Q, -1, back)):
+                        o = len(pp); pp += [pts[a] for a in c]; nn += [n[a] * sg for a in c]; uu += [s.uv[a] / r for a in c]; ii += [o, o + 1, o + 2, o, o + 2, o + 3] if (sg > 0) != s.flip else [o, o + 2, o + 1, o, o + 3, o + 2]
+                    for a, b, (x, y) in ((c[0], c[1], (i, j - 1)), (c[1], c[2], (i + 1, j)), (c[2], c[3], (i, j + 1)), (c[3], c[0], (i - 1, j))):
+                        if 0 <= x < ni and 0 <= y < nj and on[x, y]: continue
+                        p, q, r, t = P[a], P[b], Q[b], Q[a]; k = unit(np.cross(q - p, r - q)); out = (p + q) / 2 - P[c[0]] * .25 - P[c[1]] * .25 - P[c[2]] * .25 - P[c[3]] * .25; o = len(ed[0])
+                        if k @ out < 0: k = -k; tri = [o, o + 2, o + 1, o, o + 3, o + 2]
+                        else: tri = [o, o + 1, o + 2, o, o + 2, o + 3]
+                        ed[0].extend([p, q, r, t]); ed[1].extend([k] * 4); ed[2].extend([(0, 0), (.3, 0), (.3, .03), (0, .03)]); ed[3].extend(tri)
+            for (pp, nn, uu, ii), mat in ((fr, s.mat), (fs, "steel"), (bk, s.back), (ed, "steel")):
+                if pp: m.raw(pp, nn, uu, ii, mat)
+
+    def solids(s, site, x, y, z, yaw, floor):
+        """Boxes along the sheet: one for every patch of `solid` quads that is at least half there and not all under the ground."""
+        a, b = s.solid; ni, nj = s.on.shape; A = math.radians(yaw); ca, sa = math.cos(A), math.sin(A)
+        for i in range(0, ni, a):
+            for j in range(0, nj, b):
+                on = s.on[i:i + a, j:j + b]
+                if on.mean() < .5: continue
+                p = s.P[i:i + a + 1, j:j + b + 1].reshape(-1, 3); w = np.c_[p[:, 0] * ca + p[:, 2] * sa + x, p[:, 1] + y, -p[:, 0] * sa + p[:, 2] * ca + z]
+                if w[:, 1].max() < min(floor(q[0], q[2]) for q in w[::max(1, len(w) - 1)]) - .1: continue
+                e = s.P[min(i + a, ni)][min(j + b, nj)] + s.P[min(i + a, ni)][j] - s.P[i][min(j + b, nj)] - s.P[i][j]; e = np.array([e[0] * ca + e[2] * sa, -e[0] * sa + e[2] * ca])
+                if np.linalg.norm(e) < .1: e = np.array([sa, ca])
+                e /= np.linalg.norm(e); t = np.array([e[1], -e[0]]); u, v = w[:, [0, 2]] @ t, w[:, [0, 2]] @ e       # across, along
+                lo, hi = np.array([u.min(), w[:, 1].min(), v.min()]), np.array([u.max(), w[:, 1].max(), v.max()])
+                for k, least in ((0, .24), (1, .16)):
+                    if hi[k] - lo[k] < least: c = (hi[k] + lo[k]) / 2; lo[k], hi[k] = c - least / 2, c + least / 2
+                c = (lo + hi) / 2; at = t * c[0] + e * c[2]
+                site.turn("wreck", "hull", at[0], at[1], hi[0] - lo[0], hi[2] - lo[2], hi[1] - lo[1], math.degrees(math.atan2(e[0], e[1])), lo[1], draw=False)
+
+
+# --- Ships ----------------------------------------------------------------------------------------------------------------
+def tilt(P, roll, pitch, at=(0, 0, 0)):
+    a, b = math.radians(roll), math.radians(pitch); P = np.asarray(P, float)
+    rz = np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1]]); rx = np.array([[1, 0, 0], [0, math.cos(b), -math.sin(b)], [0, math.sin(b), math.cos(b)]])
+    return P @ (rx @ rz).T + np.asarray(at, float)
+
+
+class Hull:
+    """Lines of a ship: t runs 0..1 from stern to bow (+z), g -1..1 from one rail under the keel to the other."""
+    def __init__(s, length, beam, depth, bow=.30, stern=.16, sheer=1.6, rake=4.0, box=.52):
+        s.L, s.B, s.H, s.bow, s.stern, s.sheer, s.rake, s.box = length, beam, depth, bow, stern, sheer, rake, box
+    def half(s, t): return s.B / 2 * (1 - max(0, (t - 1 + s.bow) / s.bow) ** 2.1 * .985) * (1 - .90 * max(0, 1 - t / s.stern) ** 2.6)
+    def top(s, t): return s.H + s.sheer * max(0, (t - .55) / .45) ** 2 + .55 * s.sheer * max(0, (.25 - t) / .25) ** 2
+    def keel(s, t): return s.H * .55 * max(0, 1 - t / s.stern) ** 1.6 + .25 * s.H * max(0, (t - .93) / .07) ** 2
+    def section(s, t, g):
+        """Points of one frame for an array of g."""
+        b, y0, y1 = s.half(t), s.keel(t), s.top(t); sharp = max(max(0, (t - 1 + s.bow) / s.bow), .75 * max(0, 1 - t / s.stern)); p = s.box + (1.15 - s.box) * sharp ** .8
+        a = np.linspace(0, math.pi / 2, 80); x, y = b * np.sin(a) ** p, 1 - np.cos(a) ** p; y = y0 + (y1 - y0) * y; d = np.r_[0, np.cumsum(np.hypot(np.diff(x), np.diff(y)))]; d /= d[-1]
+        X, Y = np.sign(g) * np.interp(np.abs(g), d, x), np.interp(np.abs(g), d, y); f = max(0, (t - .8) / .2) ** 2
+        return np.stack([X, Y, (t - .5) * s.L + s.rake * f * (Y - y0) / s.H], -1)
+
+
+class Wreck:
+    """What is left of a ship: sheets with holes, ribs, and how it lies. at: plan x, z; turn clockwise like the plan's."""
+    def __init__(w, seed, at, turn, hull, roll=0, pitch=0, sink=1.6):
+        w.rng = np.random.default_rng(seed); w.x, w.z = W(*at); w.yaw, w.hull, w.roll, w.pitch, w.sink = -turn, hull, roll, pitch, sink
+        w.y = float(np.median([G(w.x + u * math.sin(math.radians(w.yaw)), w.z + u * math.cos(math.radians(w.yaw))) for u in np.linspace(-hull.L * .4, hull.L * .4, 9)])); w.sheets, w.bars, w.rails = [], [], []; w.dry, w.flat = max(0, sink - .5), False      # where the weed begins on the hull; flat: it lies on its side or back
+    def lie(w, P, move=(0, 0, 0)): return tilt(np.asarray(P, float) - (0, w.sink, 0), w.roll, w.pitch, move)
+    def world(w, p):
+        a = math.radians(w.yaw); p = np.asarray(p, float); return np.stack([p[..., 0] * math.cos(a) + p[..., 2] * math.sin(a) + w.x, p[..., 1] + w.y, -p[..., 0] * math.sin(a) + p[..., 2] * math.cos(a) + w.z], -1)
+
+    def skin(w, t0, t1, gone=(), torn=.0, girth=16, step=1.5, lie=None):
+        """The plating from t0 to t1. gone: (t0, t1, g0, g1) open places; torn: the share of plates lost anywhere above the bilge."""
+        h = w.hull; lie = lie or w.lie; n = max(4, 2 * round((t1 - t0) * h.L / step / 2)); T = np.linspace(t0, t1, n + 1); g = np.linspace(-1, 1, girth + 1); P = np.stack([h.section(t, g) for t in T]); on = np.ones((n, girth), bool)
+        for i in range(0, n, 2):
+            for j in range(0, girth, 2):
+                tc, gc = (T[i] + T[min(i + 2, n)]) / 2, g[j + 1]
+                if any(a <= tc <= b and c <= gc <= d for a, b, c, d in gone) or (abs(gc) > .5 and w.rng.uniform() < torn): on[i:i + 2, j:j + 2] = False
+        ragged = on.copy()
+        for i in range(n):                                           # single plates go missing along the edges
+            for j in range(girth):
+                e = [on[a, b] for a, b in ((i - 1, j), (i + 1, j), (i, j - 1), (i, j + 1)) if 0 <= a < n and 0 <= b < girth]
+                if on[i, j] and not all(e) and w.rng.uniform() < .22: ragged[i, j] = False
+        for i in range(1, n):                                        # and their corners are bent
+            for j in range(1, girth):
+                around = ragged[i - 1:i + 1, j - 1:j + 1]
+                if around.any() and not around.all(): P[i, j] += (P[i + 1, j] - P[i - 1, j]) * w.rng.uniform(-.17, .17) + (P[i, j + 1] - P[i, j - 1]) * w.rng.uniform(-.17, .17)
+        for t, end in ((0, t0 == 0), (1, t1 == 1)):                   # stem and sternpost close the ends
+            if end: q = h.section(t, np.linspace(-1, 1, 21)); w.bars.append((lie(np.stack([q[10:, 0] * 0, q[10:, 1], q[10:, 2]], -1)), .13 + h.half(t), False))
+        bare = np.repeat(np.repeat(w.rng.uniform(size=(n // 2 + 1, girth // 2)) < .07, 2, 0), 2, 1)[:n, :girth]
+        uv = np.stack([P[..., 2] + 37 * w.rng.uniform(), np.clip((P[..., 1] - w.dry) * 7.9 / max(h.H + h.sheer - w.dry, 8), .05, 7.95)], -1)
+        if w.flat:                                                   # seen from below: the picture follows the plates round the bilge
+            mid = girth // 2; arc = np.concatenate([np.zeros((n + 1, 1)), np.cumsum(np.linalg.norm(np.diff(P[..., :2], axis=1), axis=2), 1)], 1); arc = np.abs(arc - arc[:, mid:mid + 1]); uv[..., 1] = 1.0 + arc * 6.9 / max(arc.max(), 6.9)
+        w.sheets.append(Sheet(lie(P), ragged, uv, flip=True, bare=bare)); return T, ragged
+
+    def ribs(w, t0, t1, every=1.5, share=(.55, 1.0), r=.13, solid=True, lie=None, inside=.16, lost=.0, both=False):
+        """Frames: tubes along the sections, from the keel up to somewhere on each side. solid: they stop you."""
+        h = w.hull; lie = lie or w.lie
+        for t in np.arange(t0, t1, every / h.L):
+            for sd in (-1, 1):
+                if w.rng.uniform() < lost: continue
+                g1 = w.rng.uniform(*share)
+                for a, b, side, top in w.rails:
+                    if side == sd and a - .01 <= t <= b + .01 and w.rng.uniform() < .6: g1 = max(g1, min(1, top + .012))
+                g = np.linspace(0, g1, 8) * sd; p = h.section(t, g); c = np.array([0, h.H * .6, 0]); d = np.zeros_like(p); d[:, 0] = -np.sign(p[:, 0]) * inside * np.clip(np.abs(p[:, 0]) / (h.B * .3), 0, 1); d[:, 1] = inside * np.clip(1 - p[:, 1] / h.H, 0, 1); p = p + d
+                if g1 < .93: p[-1] += (-sd * w.rng.uniform(0, .5), -.1, w.rng.uniform(-.4, .4))
+                w.bars.append((lie(p), r, solid))
+    def deck(w, t0, t1, drop=0.0, gone=(), step=1.5, across=6, lie=None, mat="steel", torn=0.0):
+        h = w.hull; lie = lie or w.lie; n = max(2, 2 * round((t1 - t0) * h.L / step / 2)); T = np.linspace(t0, t1, n + 1); P = np.zeros((n + 1, across + 1, 3)); on = np.ones((n, across), bool)
+        for i, t in enumerate(T):
+            y = h.top(t) - drop; e = h.section(t, np.linspace(0, 1, 60)); b = np.interp(y, e[:, 1], e[:, 0]) - .05; z = np.interp(y, e[:, 1], e[:, 2]); u = np.linspace(-1, 1, across + 1); P[i] = np.stack([u * b, y + .12 * (1 - u * u), np.full(across + 1, z)], -1)
+        for i in range(0, n, 2):
+            for j in range(0, across, 2):
+                tc, uc = (T[i] + T[min(i + 2, n)]) / 2, -1 + 2 * (j + 1) / across
+                if any(a <= tc <= b and c <= uc <= d for a, b, c, d in gone) or w.rng.uniform() < torn: on[i:i + 2, j:j + 2] = False
+        w.sheets.append(Sheet(lie(P), on, np.stack([P[..., 2], P[..., 0]], -1), mat, "steel", .10, flip=False)); return P
+    def bulkhead(w, t, door=None, top=0.0, lie=None):
+        """A wall across the ship. door: (from, to) in -1..1 across, open from below up to 2.6 m over the bilge."""
+        h = w.hull; lie = lie or w.lie; e = h.section(t, np.linspace(0, 1, 60)); ys = np.linspace(e[0, 1] + .15, h.top(t) - top, 9); u = np.linspace(-1, 1, 9); P = np.stack([np.stack([u * (np.interp(y, e[:, 1], e[:, 0]) - .06), np.full(9, y), np.full(9, np.interp(y, e[:, 1], e[:, 2]))], -1) for y in ys]); on = np.ones((8, 8), bool)
+        if door:
+            for i in range(8):
+                for j in range(8):
+                    if door[0] <= (u[j] + u[j + 1]) / 2 <= door[1] and ys[i] < w.sink + 2.7: on[i, j] = False
+        w.sheets.append(Sheet(lie(P), on, np.stack([P[..., 0], P[..., 1]], -1), "steel", "steel", .08, solid=(2, 1)))
+    def rail(w, t0, t1, side, g, r=.12, lie=None):
+        """A length of stringer that still holds the ribs together."""
+        w.rails.append((t0, t1, side, g)); n = max(2, round((t1 - t0) * w.hull.L / 3)); w.bars.append(((lie or w.lie)([w.hull.section(t, np.array([g * side]))[0] - (side * .16, 0, 0) for t in np.linspace(t0, t1, n + 1)]), r, False))
+    def bar(w, pts, r=.1, solid=False, lie=None): w.bars.append(((lie or w.lie)(pts), r, solid))
+
+    def solids(w, s):
+        for q in w.sheets: q.solids(s, w.x, w.y, w.z, w.yaw, G)
+        for p, r, solid in w.bars:
+            if not solid: continue
+            q = w.world(p)
+            for a, b in zip(q, q[1:]):
+                g = G(a[0], a[2])
+                if max(a[1], b[1]) < g + .3 or min(a[1], b[1]) > g + 3: continue
+                d = b - a; lean = math.hypot(d[0], d[2]); yaw = math.degrees(math.atan2(d[0], d[2])) if lean > .05 else 0; c = (a + b) / 2; s.turn("rib", "thin", c[0], c[2], 2 * r, lean + 2 * r, max(abs(d[1]), 2 * r), yaw, min(a[1], b[1]), draw=False)
+    def draw(w, m):
+        m.push(w.x, w.y, w.z, w.yaw)
+        for q in w.sheets: q.draw(m)
+        for p, r, _ in w.bars: m.tube(p, r, 4, "steel")
+        m.pop()
+
+
+@lru_cache(None)
+def wrecks():
+    """The five ships of the plan, no two alike. Names are only for the shots and the notes."""
+    out = {}
+    # the coaster, broken in two: you walk through the break, and into the fore hold
+    x, z, a, L, b = SHIPS[0]; w = Wreck(1, (x, z), a, Hull(L, b, 7.2), 7, 0, 1.5)
+    aft = lambda P: tilt(np.asarray(P, float) - (0, 2.6, 0), -11, 3, (-1.4, 0, -2.6)); fore = lambda P: tilt(np.asarray(P, float) - (0, 1.5, 0), 8, -2.5, (.6, .2, 1.6))
+    w.skin(0, .44, [(.36, .44, .55, 1), (.40, .44, -1, -.5)], .02, lie=aft); w.skin(.52, 1, [(.52, .56, -1, -.55), (.64, .72, .42, .86), (.52, .60, .8, 1)], .03, lie=fore)
+    w.ribs(.03, .44, 3.0, (.98, 1), .1, False, aft); w.ribs(.53, .93, 3.0, (.98, 1), .1, False, fore); w.ribs(.44, .47, 1.1, (.5, .8), .13, True, aft)
+    w.deck(0, .26, .9, lie=aft); w.deck(.76, .97, .8, lie=fore); w.bulkhead(.26, (-.3, .3), .9, aft); w.bulkhead(.76, None, .8, fore)
+    for t in (.33, .40): w.bar([(-b / 2 + .2, w.hull.top(t) - .4, (t - .5) * L), (b / 2 - .2, w.hull.top(t) - .4, (t - .5) * L)], .13, lie=aft)
+    for t in (.56, .63, .70): w.bar([(-b / 2 + .2, w.hull.top(t) - .4, (t - .5) * L), (b / 2 - .2, w.hull.top(t) - .4, (t - .5) * L)], .13, lie=fore)
+    out["coaster"] = w
+    # the big one: a high bow, and behind it nothing but ribs
+    x, z, a, L, b = SHIPS[1]; w = Wreck(2, (x, z), a, Hull(L, b, 9.0, sheer=3.4, rake=8), -9, -3.4, 1.9)
+    w.skin(.0, 1, [(.13, .60, -1, -.42), (.20, .56, .55, 1), (.0, .14, .75, 1), (.05, .10, .2, .6), (.17, .20, .7, 1), (.60, .66, -1, -.62), (.30, .36, .4, 1)], .05)
+    w.rail(.12, .40, -1, .985); w.rail(.46, .62, -1, .985); w.rail(.2, .62, 1, .985); w.rail(.12, .5, -1, .78); w.ribs(.05, .62, 1.5, (.74, 1.0), .17, True, lost=.12); w.ribs(.62, .93, 3.2, (.98, 1), .12, False)
+    w.deck(.68, .985, .9); w.bulkhead(.68, (-.45, -.05), .9); w.bulkhead(.14, None, 2.4)
+    for t in (.2, .29, .44, .52, .6): w.bar([(-b / 2 + .3, 8.2, (t - .5) * L), (0, 8.5, (t - .5) * L), (b / 2 - .3, 8.1, (t - .5) * L)], .15)
+    w.bar([(0, .3 + w.hull.keel(t), (t - .5) * L) for t in np.linspace(.12, .66, 8)], .3)
+    out["giant"] = w
+    # on its side: the deck stands like a wall and the bilge makes a roof
+    x, z, a, L, b = SHIPS[2]; w = Wreck(3, (x, z), a, Hull(L, b, 7.6, rake=3), 0, 0, 0); w.flat = True
+    side = lambda P: tilt(np.asarray(P, float) - (0, 3.8, 0), 66, 1.5, (0, 3.6, 0)); w.skin(0, 1, [(.34, .47, -.12, .37), (.62, .74, -1, -.60), (.70, .80, .0, .25), (.13, .20, -.62, -.3), (.93, 1, .2, .7)], .05, lie=side)
+    w.deck(.03, .24, .3, lie=side); w.deck(.24, .72, .3, [(.30, .44, -.7, .75), (.52, .66, -.7, .75)], lie=side); w.deck(.72, .97, .3, lie=side); w.ribs(.05, .95, 2.4, (.98, 1), .12, False, side)
+    out["sleeper"] = w
+    # upside down: a long low vault, open at the break and through a hole in its side
+    x, z, a, L, b = SHIPS[3]; w = Wreck(4, (x, z), a, Hull(L, b, 5.4, sheer=.8, rake=2, box=.45), 0, 0, 0); w.flat = True
+    over = lambda P: tilt(np.asarray(P, float) - (0, 5.4, 0), 173, 2, (0, -.75, 0)); w.skin(0, .30, [(.0, .08, .3, 1)], .0, lie=over); w.skin(.38, 1, [(.38, .46, .1, .5), (.55, .66, -1, -.52), (.72, .82, .56, 1)], .02, lie=over)
+    w.ribs(.03, .95, 2.2, (.9, 1), .1, False, over); w.bar([(0, w.hull.keel(t) - .06, (t - .5) * L) for t in np.linspace(.0, .97, 16)], .16, lie=over)
+    out["vault"] = w
+    # hardly more than a skeleton, sunk by the stern
+    x, z, a, L, b = SHIPS[4]; w = Wreck(5, (x, z), a, Hull(L, b, 8.2, sheer=2.0, bow=.36), 13, -3.2, 2.7)
+    w.skin(0, 1, [(.14, .70, .40, 1), (.16, .60, -1, -.70), (.42, .52, -1, -.3), (.66, .74, -1, -.8), (.88, .94, .8, 1), (.0, .06, -1, -.8)], .07); w.rail(.14, .46, 1, .985); w.rail(.52, .70, 1, .985); w.rail(.2, .58, -1, .985); w.rail(.14, .40, 1, .8); w.ribs(.05, .90, 1.5, (.66, 1.0), .17, True, lost=.10)
+    w.bar([(0, .3 + w.hull.keel(t), (t - .5) * L) for t in np.linspace(.06, .9, 10)], .32); w.deck(.86, .98, .7)
+    out["bones"] = w
+    return out
+
+
+# --- The rest: walls at the edges, the Barrage, pylons, cover -------------------------------------------------------------------
+def panels(m, prof, a, b, axis, pitch, base, gap=.04, style="wall", off=lambda k: 0.0, skip=()):
+    """A long wall from its section: prof is a list of (across, up). Drawn in panels `pitch` long with thin gaps.
+    axis x: across is z. The wall looks to where across gets smaller, or larger for a section given from top to bottom."""
+    n = max(1, round((b - a) / pitch)); us = np.linspace(a, b, n + 1); P = (lambda u, p: (u, p[1], p[0])) if axis == "x" else (lambda u, p: (p[0], p[1], u))
+    for p, q in zip(prof, prof[1:]):
+        d = np.array([-(q[1] - p[1]), q[0] - p[0]], float); L = np.hypot(*d)
+        if L < 1e-6: continue
+        d /= L; nrm = (0, d[1], d[0]) if axis == "x" else (d[0], d[1], 0); e = (np.array(q, float) - p) / L * min(gap, L * .2); back = d * -gap
+        for i in range(n):
+            if i in skip: continue
+            u0, u1 = us[i], us[i + 1]; c0, c1 = np.array(p) + e, np.array(q) - e
+            m.face([P(u0 + gap, c0), P(u1 - gap, c0), P(u1 - gap, c1), P(u0 + gap, c1)], nrm, base=base, style=style)
+            if L > 1.5:                                              # the gap between two panels falls back 45 degrees
+                r0, r1 = np.array(p) + back, np.array(q) + back; side = np.array(P(1, (0, 0))) - np.array(P(0, (0, 0)))
+                m.face([P(u0, r0), P(u0 + gap, c0), P(u0 + gap, c1), P(u0, r1)], np.array(nrm) - side, base=base, style=style); m.face([P(u1, r0), P(u1 - gap, c0), P(u1 - gap, c1), P(u1, r1)], np.array(nrm) + side, base=base, style=style)
+
+
+DAM = dict(face=884 - 450, low=-9.2, sill=-8.25, top=14.5, pitch=36.0, first=322 - 450, mouths=(340, 376, 412, 448, 484, 520))    # local z of its foot, heights
+def dam_solids(s):
+    f, mouth = DAM["face"], [x - 450 for x in DAM["mouths"]]; at = -450
+    for x in mouth + [450.0 + 8.5]:
+        s.box("dam", "concrete", at, x - 8.5, f, f + 17, -10, DAM["top"], draw=False); at = x + 8.5
+    for x in mouth:
+        s.box("dam", "concrete", x - 8.5, x + 8.5, f, f + 17, DAM["sill"] + 9.4, DAM["top"], draw=False); s.box("dam", "concrete", x - 8.5, x + 8.5, f + 15, f + 17, -10, DAM["sill"] + 9.4, draw=False); s.box("dam_sill", "concrete", x - 8.5, x + 8.5, f - 1.2, f + 15, -10, DAM["sill"], draw=False)
+    k = -9
+    for x in piers():
+        s.box("dam_pier", "concrete", x - 4.5, x + 4.5, f - 10, f + 2, -10, 18.6, draw=False)
+def piers(): return [x for x in DAM["first"] + DAM["pitch"] * np.arange(-9, 17) if -450 < x < 450]
+
+
+def draw_dam(m):
+    """A wall of cast panels with a thick foot and a head that leans out over it, between piers with sealed housings on top."""
+    f, top, base = DAM["face"], DAM["top"], DAM["low"]; mouth = [x - 450 for x in DAM["mouths"]]; P = piers(); ends = [-450.0, *P, 450.0]
+    foot_ = [(f, base), (f, -4.6), (f + 1.1, -3.5)]; wall_ = [(f + 1.1, -3.5), (f + 1.1, 1.6), (f + 1.1, 6.7), (f + 1.1, 10.2), (f - .9, 12.2), (f - .9, top), (f - .3, top + .6)]
+    for a, b in zip(ends, ends[1:]):
+        a, b = max(a + 4.5, -450) if a > -450 else a, b - 4.5 if b < 450 else b
+        if b - a < 1: continue
+        c = (a + b) / 2; hole = next((x for x in mouth if abs(x - c) < 2), None)
+        if hole is None:
+            panels(m, foot_, a, b, "x", 9, base); panels(m, wall_, a, b, "x", 9, base)
+            for x in (a + (b - a) / 3, a + 2 * (b - a) / 3): m.prism([(f - .15, 10.0), (f + 1.2, 8.4), (f + 1.2, 10.4), (f - .15, 11.6)], "x", x - .6, x + .6, base=base, style="clean")
+        else:                                                        # a turbine mouth: 17 x 15 x 9.4, sealed at the back
+            y0, y1, xa, xb, k = DAM["sill"], DAM["sill"] + 9.4, hole - 8.5, hole + 8.5, 2.2
+            panels(m, foot_, a, xa, "x", 9, base); panels(m, foot_, xb, b, "x", 9, base); up = [(f + 1.1, -3.5), (f + 1.1, 1.15)]; panels(m, up, a, xa, "x", 9, base); panels(m, up, xb, b, "x", 9, base); panels(m, [(f + 1.1, 1.15), *wall_[2:]], a, b, "x", 9, base)
+            F = f + 1.1
+            for sg in (-1, 1):                                       # cut corners, and the frame that stands out round it
+                x = hole + sg * 8.5; m.face([(x, y1, F), (x - sg * k, y1, F), (x, y1 - k, F)], (0, 0, -1), base=base); m.face([(x - sg * k, y1, F), (x, y1 - k, F), (x, y1 - k, f + 15), (x - sg * k, y1, f + 15)], (-sg, -1, 0), base=base, style="clean")
+                for z0, z1 in ((F, f + 5.5), (f + 5.5, f + 10), (f + 10, f + 15)): m.face([(x, y0, z0 + .03), (x, y0, z1 - .03), (x, y1 - k, z1 - .03), (x, y1 - k, z0 + .03)], (-sg, 0, 0), base=y0)
+                m.face([(x, y0, f), (x, y0, F), (x, -3.5, F), (x, -4.6, f)], (-sg, 0, 0), base=y0)
+            m.face([(xa + k, y1, F), (xb - k, y1, F), (xb - k, y1, f + 15), (xa + k, y1, f + 15)], (0, -1, 0)); m.face([(xa, y0, f - 1.2), (xb, y0, f - 1.2), (xb, y0, f + 15), (xa, y0, f + 15)], (0, 1, 0), "deep"); m.face([(xa, y0, f - 1.2), (xb, y0, f - 1.2), (xb, y0 - 1.2, f - 1.2), (xa, y0 - 1.2, f - 1.2)], (0, 0, -1), base=y0 - .5)
+            B = f + 14.9; c = np.array([hole, y0 + 4.5]); m.face([(xa, y0, B), (xb, y0, B), (xb, y1, B), (xa, y1, B)], (0, 0, -1), base=y0)
+            m.lathe((hole, c[1], B - .1), "z", [(.1, 4.35), (-.9, 4.35), (-.9, 3.9), (-.35, 3.7), (-.35, 3.45), (.0, 3.4)], 28, "steel"); m.lathe((hole, c[1], B - .1), "z", [(-.02, 3.5), (-.02, 0)], 28, "seal")
+            for i in range(9):                                       # the closed blades of the shutter
+                t = i * math.tau / 9; u, v = np.array([math.cos(t), math.sin(t)]), np.array([-math.sin(t), math.cos(t)]); q = [u * .7 - v * .1, u * 3.42 - v * .95, u * 3.42 + v * 1.15, u * .9 + v * .32]; m.face([(hole + p[0], c[1] + p[1], B - .28 - .1 * (k_ in (1, 2))) for k_, p in enumerate(q)], (0, 0, -1), "steel")
+            m.lathe((hole, c[1], B - .1), "z", [(.0, .95), (-.7, .95), (-1.0, .6), (-1.0, 0)], 16, "steel")
+    m.face([(-450, top + .6, f - .3), (450, top + .6, f - .3), (450, top + .6, f + 17), (-450, top + .6, f + 17)], (0, 1, 0)); m.face([(-450, -8, f + 17), (450, -8, f + 17), (450, top + .6, f + 17), (-450, top + .6, f + 17)], (0, 0, 1), style="clean")
+    for i, x in enumerate(P):
+        w, y, z0, z1, c = 4.5, 18.6, f - 10, f + 2, 1.2                # 9 x 12 x 27
+        out = [(x - w, z1), (x - w, z0 + c), (x - w + c, z0), (x + w - c, z0), (x + w, z0 + c), (x + w, z1)]
+        for p, q in zip(out, out[1:]):
+            n = (q[1] - p[1], 0, -(q[0] - p[0]))
+            for ya, yb in ((base, -1.0), (-1.0, 6.0), (6.0, 12.6)):
+                e = .05; m.face([(p[0], ya + e, p[1]), (q[0], ya + e, q[1]), (q[0], yb - e, q[1]), (p[0], yb - e, p[1])], n, base=base)
+        core = [(x + (p[0] - x) * .985, p[1] + .07) for p in out]
+        for p, q in zip(core, core[1:]): m.face([(p[0], base, p[1]), (q[0], base, q[1]), (q[0], 13.4, q[1]), (p[0], 13.4, p[1])], (q[1] - p[1], 0, -(q[0] - p[0])), "seal")
+        # the housing: a dark slot all round, then a head that slopes back, like the shells of the machines
+        W2, D2 = w + .12, .5; y0, y1 = 13.3, y
+        m.prism([(z0 - D2, y0 + .9), (z0 - D2 + .9, y0), (z1 + 4, y0), (z1 + 4, y1), (z0 + 3.4, y1), (z0 - D2, y1 - 2.9)], "x", x - W2, x + W2, base=base, style="clean")
+        m.box((x - w * .62, y0 + 1.0, z0 - D2 - .12), (x + w * .62, y0 + 2.0, z0 - D2 + .3), .2, base=base, style="clean"); m.box((x - w * .5, y0 + 1.4, z0 - D2 - .17), (x + w * .5, y0 + 1.62, z0 - D2), .02, "seal", skip="")
+        for sg in (-1, 1): m.box((x + sg * 2.2 - .35, base, z0 - .14), (x + sg * 2.2 + .35, 12.4, z0 + .1), .1, base=base)
+    # the hoist house: one long sealed block on three legs over the turbine mouths, so that you can tell from anywhere where the Outfall is
+    c = 430 - 450; z0, z1 = f - 7.5, f + 13
+    for x in (c - 36, c, c + 36):
+        m.box((x - 2.6, y - .2, z0 + 1.5), (x + 2.6, 30.4, z1 - 1), .7, style="clean", base=base)
+        for sg in (-1, 1): m.prism([(x + sg * 2.5, 30.2), (x + sg * 6.4, 30.2), (x + sg * 2.5, 26.3)], "z", z0 + 2.6, z1 - 2, style="clean", base=base)
+    k = 3.0; xs = [c - 46, c - 27, c - 9, c + 9, c + 27, c + 46]; sec = [(z0 + .8, 30.2), (z0, 31.0), (z0, 36.6), (z0 + k, 39.6), (z1 - k, 39.6), (z1, 36.6), (z1, 30.2)]
+    for a, b in zip(xs, xs[1:]): m.prism(sec, "x", a + .12, b - .12, style="clean", base=base)
+    m.prism([(p[0] + (.3 if p[0] < f else -.3), p[1] + (.3 if p[1] < 33 else -.3)) for p in sec], "x", xs[0] + .3, xs[-1] - .3, "seal", caps=False)
+    m.box((c - 40, 33.2, z0 - .12), (c + 40, 33.7, z0 + .2), .04, "seal", skip="s")
+
+
+def edge(rng, side):
+    """The training wall along a side: sections of 18 m as (z0, z1, foot, top, broken). side -1 west, 1 east."""
+    out = []
+    for i, z in enumerate(np.arange(-450, DAM["face"] - 1, 18.0)):
+        z1 = min(z + 18, DAM["face"]); g = [G(side * 440, q) for q in np.linspace(z, z1, 5)]; low = i > 2 and rng.uniform() < (.30 if side > 0 else .16)
+        out.append((z, z1, min(g) - .6, max(g) + (3.4 if low else 7.6 - 1.5 * (side > 0) + (z + 450) / 900 * 3), low))
+    return out
+def edges():
+    rng = np.random.default_rng(77); return {-1: edge(rng, -1), 1: edge(rng, 1)}
+
+
+def draw_edges(m):
+    for sd, secs in edges().items():
+        for z0, z1, y0, y1, low in secs:
+            x = sd * 442.0; o = lambda k: x + sd * k                  # across, from the foot outward
+            if low:                                                  # broken down to its foot, bars and lumps where it was
+                prof = [(o(-1.6), y0), (o(-1.6), y0 + 2.2), (o(-.4), y0 + 3.4), (o(-.4), y1)]; panels(m, prof if sd > 0 else [p for p in prof], z0, z1, "z", 9, y0 + .5) if sd > 0 else panels_flip(m, prof, z0, z1, 9, y0 + .5)
+                m.rebar = lambda *a, **k: None; D.broken_edge(m, z0, z1, y1 - .7, y1, o(1.2), -sd, 1.7, "z"); del m.rebar; m.face([(o(1.2), y1, z0), (o(4), y1, z0), (o(4), y1, z1), (o(1.2), y1, z1)], (0, 1, 0))
+                for z in (z0 + 5, z0 + 13): bars(m, o(1.5), y1, z, 3, ("z", 2.0), (0, 1, 0), 1.6, .02)
+            else:
+                prof = [(o(-1.6), y0), (o(-1.6), y0 + 2.2), (o(-.4), y0 + 3.4), (o(-.4), y1 - 1.6), (o(-1.3), y1 - .7), (o(-1.3), y1), (o(-.9), y1 + .4)]
+                (panels if sd > 0 else panels_flip)(m, prof, z0, z1, "z" if sd > 0 else 9, 9 if sd > 0 else y0 + .5, *([y0 + .5] if sd > 0 else []))
+                m.face([(o(-.9), y1 + .4, z0), (o(4), y1 + .4, z0), (o(4), y1 + .4, z1), (o(-.9), y1 + .4, z1)], (0, 1, 0))
+            t = y1 + (.4 if not low else 0)
+            for z, n in ((z0, -1), (z1, 1)): m.face([(o(-.4), y0, z), (o(4), y0, z), (o(4), t, z), (o(-.4), t, z)], (0, 0, n), base=y0 + .5)
+            m.box((min(o(-2.1), o(2)), y0, z0 - 1.0), (max(o(-2.1), o(2)), t - (1.3 if not low else .5), z0 + 1.0), .5, base=y0 + .5, style="wall")
+def panels_flip(m, prof, a, b, pitch, base):
+    """The same for a wall that looks the other way along x."""
+    class Mirror:
+        def face(s, pts, n, *k, **kw): m.face([(-p[0], p[1], p[2]) for p in pts], (-n[0], n[1], n[2]), *k, **kw)
+    panels(Mirror(), [(-p[0], p[1]) for p in prof], a, b, "z", pitch, base)
+
+
+def draw_bank(m):
+    """The sea wall behind the Causeway: a steep face with a lip that throws the waves back, and a rib every 18 m."""
+    top = BANK
+    for x in np.arange(-450, 450, 18.0):
+        g = min(G(q, -446) for q in np.linspace(x, x + 18, 5)); y0 = g - .6; prof = [(-446.4, y0), (-446.4, y0 + 1.6), (-447.4, y0 + 2.6), (-448.2, top - 2.4), (-446.6, top - .8), (-446.6, top)]
+        class Turn:
+            def face(s, pts, n, *k, **kw): m.face([(p[0], p[1], -p[2]) for p in pts], (n[0], n[1], -n[2]), *k, **kw)
+        panels(Turn(), [(-p[0], p[1]) for p in prof], x, x + 18, "x", 9, g)
+        m.face([(x, top, -446.6), (x + 18, top, -446.6), (x + 18, top, -456), (x, top, -456)], (0, 1, 0)); m.box((x - .9, y0, -449), (x + .9, top - 3.2, -445.6), .5, base=g, style="wall")
+BANK = 17.5
+
+
+# --- Skips ----------------------------------------------------------------------------------------------------------------------
+def lines():
+    """For each skip: its stop, the masts its cable hangs from (local x, z, height of the cable) and the anchors at both ends."""
+    out = []
+    for i, (px, pz) in enumerate(SKIPS):
+        x, z = W(px, pz); y = G(x, z) + 15; masts = [(x, z, y)]; end = (-441.0 if i < 2 else -276.0); n = max(1, round((z - end - 12) / 78)); far = np.linspace(z, end + 14, n + 1)[1:]
+        for q in far:
+            for dq in (0, 6, -6, 12, -12):                            # not in a creek or on a road
+                if field("creek", x, q + dq) > 13 and field("road", x + 3.4, q + dq) > 6: q = q + dq; break
+            masts.append((x, float(q), G(x, q) + 15.5))
+        out.append(dict(name=f"Skip {'ABC'[i]}", x=x, z=z, y=y, masts=masts, anchor=(z + 24.0, end)))
+    return out
+
+
+def mast(m, x, z, stop):
+    """An 18 m mast at x + 3.4 with an arm over the cable at x. The one you board at has the blue band."""
+    X = x + 3.4; g = foot(X, z, 2.4, 2.4); H = 18.0
+    m.box((X - 1.2, g - .4, z - 1.2), (X + 1.2, g + 1.0, z + 1.2), .18, base=g)
+    for sx in (-.85, .85):
+        for sz in (-.85, .85): m.tube([(X + sx, g + .95, z + sz), (X + sx, g + 1.12, z + sz)], .07, 6, "steel", True)
+    a, b = .78, .40; ks = [1.0, 5.2, 8.6, 9.8, 14.0, H - .8]; r = lambda y: a + (b - a) * (y - 1) / (H - 1.8)
+    ring = lambda y, k=0: [(X + (r(y) - k) * p, g + y, z + (r(y) - k) * q) for p, q in ((-1, -.45), (-.45, -1), (.45, -1), (1, -.45), (1, .45), (.45, 1), (-.45, 1), (-1, .45))]
+    for y0, y1 in zip(ks, ks[1:]):
+        blue = stop and y0 == 8.6; A, B = ring(y0 + .02), ring(y1 - .02)
+        for i in range(8):
+            j = (i + 1) % 8; mid = (np.array(A[i]) + A[j]) / 2 - (X, g + y0, z); m.face([A[i], A[j], B[j], B[i]], (mid[0], 0, mid[2]), "blue" if blue else "concrete", base=g)
+        J = ring(y1, .05)
+        for i in range(8): j = (i + 1) % 8; mid = (np.array(A[i]) + A[j]) / 2 - (X, g + y0, z); m.face([B[i], B[j], J[j], J[i]], (mid[0], 1, mid[2]), style="clean"); C = ring(min(y1 + .02, H)); m.face([J[i], J[j], C[j], C[i]], (mid[0], -1, mid[2]), style="clean")
+    y = g + H - .8; top = (G(x, z) + 15.0) if stop else (G(x, z) + 15.5)
+    m.box((X - .62, y - .5, z - .5), (X + .62, g + H, z + .5), .12, "steel", skip="")
+    for dz in (-.26, .26):                                            # the arm, two plates and a brace below
+        m.prism([(X + .4, y - .1), (X + .4, y + .5), (x - .55, y + .32), (x - .55, y + .05)], "z", z + dz - .06, z + dz + .06, "steel")
+        m.tube([(X - .3, y - 2.6, z + dz * .6), (x + 1.3, y + .06, z + dz)], .06, 6, "steel")
+    m.tube([(X + .1, y - 3.0, z), (X + .1, g + 1.4, z)], .04, 6, "steel")
+    # hanger and clip: the clip holds the cable, .4 a side
+    m.box((x - .07, top + .1, z - .16), (x + .07, y + .25, z + .16), .02, "steel", skip=""); m.box((x - .2, top - .16, z - .2), (x + .2, top + .2, z + .2), .05, "steel", skip="")
+    for dz in (-.34, .34): m.lathe((x - .04, top + .16, z + dz), "x", [(0, 0), (0, .15), (.08, .15), (.08, 0)], 12, "steel")
+    for dz in (-.13, .13): m.tube([(x - .24, top - .08, z + dz), (x + .24, top - .08, z + dz)], .025, 6, "steel", True)
+
+
+def draw_lines(m):
+    for q in lines():
+        x = q["x"]
+        for i, (_, z, y) in enumerate(q["masts"]): mast(m, x, z, i == 0)
+        pts = [(q["anchor"][0], G(x, q["anchor"][0]) + 1.1)] + [(z, (G(x, z) + (15.0 if i == 0 else 15.5))) for i, (_, z, _y) in enumerate(q["masts"])] + [(q["anchor"][1], (G(x, -441) + 5.6) if q["anchor"][1] < -440 else G(x, q["anchor"][1]) + 1.1)]
+        for (z0, y0), (z1, y1) in zip(pts, pts[1:]):
+            L = abs(z1 - z0); n = max(3, round(L / 5)); sag = L * .022
+            m_path = [(x, y0 + (y1 - y0) * f - 4 * sag * f * (1 - f), z0 + (z1 - z0) * f) for f in np.linspace(0, 1, n + 1)]
+            for i in range(0, n, 5): m.tube(m_path[i:i + 6], .04, 5, "cable")
+        for z in q["anchor"]:
+            if z < -440: m.box((x - .7, G(x, z) + 4.9, z - 6), (x + .7, G(x, z) + 6.3, z - .1), .2, "steel", skip=""); continue
+            g = foot(x, z, 3, 3); m.box((x - 1.5, g - .3, z - 1.5), (x + 1.5, g + 1.2, z + 1.5), .2, base=g); m.box((x - .22, g + 1.15, z - .5), (x + .22, g + 1.75, z + .5), .1, "steel"); D.fringe(m, (x - 1.5, g, z - 1.5), (x + 1.5, g + 1.2, z + 1.5))
+
+
+# --- Cover -----------------------------------------------------------------------------------------------------------------------
+def bars(m, x, y, z, n, along, out, length=.6, r=.014):
+    """Like m.rebar with fewer faces: there are thousands of them out here."""
+    o = np.asarray(out, float); ax = np.array([1, 0, 0]) if along[0] == "x" else np.array([0, 0, 1])
+    for i in range(n): p = np.array([x, y, z]) + ax * along[1] * (i + m.rng.uniform(.2, .8)) / n; l = length * m.rng.uniform(.5, 1.2); d = unit(o + m.rng.uniform(-.25, .25, 3)); m.tube([p - d * .05, p + d * l * .55, p + d * l * .9 - (0, l * m.rng.uniform(.05, .4), 0)], r, 3, "steel", True)
+
+
+def lump(m, r, h, seed, flat=.55, sides=8, stretch=1.0, near=False):
+    """A lump of broken concrete or rock round the origin: faces, not a ball. Its top is level enough to stand on."""
+    g = np.random.default_rng(seed); small = r < .95; sides = 6 if small else sides; prof = [(-.25, 1.0), (h * .6, .92), (h, flat)] if small else [(-.35, 1.02), (h * .45, .97), (h * .82, .80), (h, flat)]; ph = g.uniform(0, 6.28, 2); R = []; tip = (.26 if small else .06) * h
+    turn = np.sort(np.arange(sides) + g.uniform(-.28, .28, sides)) * math.tau / sides; k = 1 + .13 * np.sin(2 * turn + ph[0]) + g.uniform(-.13, .05, sides)
+    for y, s in prof: R.append([(r * stretch * s * k[i] * (1 + g.uniform(-.05, .05)) * math.cos(a), y + (g.uniform(-.22, .22) * h * .5 if 0 < y < h else 0) + (tip * math.cos(a - ph[0]) + g.uniform(-.05, .05) * h if y == h else 0), r * s * k[i] * (1 + g.uniform(-.05, .05)) * math.sin(a)) for i, a in enumerate(turn)])
+    for A, B in zip(R, R[1:]):
+        for i in range(sides):
+            j = (i + 1) % sides; o = (A[i][0] + A[j][0], .1, A[i][2] + A[j][2]); m.face([A[i], A[j], B[j]], o, style="block", near=near); m.face([A[i], B[j], B[i]], o, style="block", near=near)
+    for i in range(sides): m.face([(0, h + (.03 if not small else -.02), 0), R[-1][i], R[-1][(i + 1) % sides]], (0, 1, 0), near=near)
+
+
+@D.look("lump")
+def lump_look(m, lo, hi, q): lump(m, (hi[2] - lo[2]) / 2 / .93, hi[1], q["seed"], stretch=(hi[0] - lo[0]) / (hi[2] - lo[2]), near=hi[1] < .5)
+
+
+@D.look("cube")
+def cube(m, lo, hi, q):
+    """An armour block that the sea has thrown about: cut corners, a lifting eye."""
+    h = hi[1]; g = np.random.default_rng(q["seed"]); spin(m, 0, 0, 0, 0, g.uniform(-3, 3), g.uniform(-3, 3)); m.box((lo[0], -.4, lo[2]), (hi[0], h, hi[2]), .22, base=0)
+    if h > 1: m.tube([(-.2, h - .03, 0), (-.1, h + .14, 0), (.1, h + .14, 0), (.2, h - .03, 0)], .035, 4, "steel", True)
+    m.pop()
+
+
+@D.look("stump")
+def stump(m, lo, hi, q):
+    """What is left of a wall: a broken top with bars."""
+    g = np.random.default_rng(q["seed"]); n = 5; xs = np.linspace(lo[0], hi[0], n + 1); t = hi[1] - np.r_[0, g.uniform(0, .5, n - 1), .1]; t[int(g.integers(1, n))] = hi[1]
+    if g.uniform() < .5: t = t[::-1]
+    for z, d in ((lo[2], -1), (hi[2], 1)):
+        for i in range(n): m.face([(xs[i], -.4, z), (xs[i + 1], -.4, z), (xs[i + 1], t[i + 1], z), (xs[i], t[i], z)], (0, 0, d), style="block")
+    for i in range(n): m.face([(xs[i], t[i], lo[2]), (xs[i + 1], t[i + 1], lo[2]), (xs[i + 1], t[i + 1], hi[2]), (xs[i], t[i], hi[2])], (0, 1, 0), style="clean")
+    for x, y, d in ((lo[0], t[0], -1), (hi[0], t[-1], 1)): m.face([(x, -.4, lo[2]), (x, -.4, hi[2]), (x, y, hi[2]), (x, y, lo[2])], (d, 0, 0), style="block")
+    if hi[1] > 1: bars(m, lo[0] + .3, hi[1] - .5, 0, 2, ("x", hi[0] - lo[0] - .6), (0, 1, 0), .9, .014)
+
+
+@D.look("dolphin")
+def dolphin(m, lo, hi, q):
+    """A mooring post for ships: a fat eight sided pile with a steel collar and a bollard."""
+    r, h = (hi[0] - lo[0]) / 2, hi[1]; o = [(r * math.cos((k + .5) * math.tau / 8) / .924, r * math.sin((k + .5) * math.tau / 8) / .924) for k in range(8)]
+    for i in range(8):
+        a, b = o[i], o[(i + 1) % 8]; n = (a[0] + b[0], 0, a[1] + b[1]); m.face([(a[0], -.4, a[1]), (b[0], -.4, b[1]), (b[0], h - .2, b[1]), (a[0], h - .2, a[1])], n, style="block"); m.face([(a[0], h - .2, a[1]), (b[0], h - .2, b[1]), (b[0] * .85, h, b[1] * .85), (a[0] * .85, h, a[1] * .85)], (n[0], 1, n[2]), style="clean")
+    m.face([(p[0] * .85, h, p[1] * .85) for p in o], (0, 1, 0)); m.lathe((0, h - .75, 0), "y", [(0, r + .02), (0, r + .10), (.28, r + .10), (.28, r + .02)], 10, "steel"); m.lathe((0, h - .01, 0), "y", [(0, .3), (.3, .2), (.34, .36), (.42, .36), (.44, 0)], 8, "steel", True)
+
+
+@D.look("boiler")
+def boiler(m, lo, hi, q):
+    """A ship's boiler, thrown clear and rusted: solid steel cover."""
+    L, r = (hi[0] - lo[0]) / 2, (hi[2] - lo[2]) / 2; m.lathe((0, hi[1] - r, 0), "x", [(-L, 0), (-L, r * .72), (-L + .16, r * .93), (-L + .3, r), (L - .3, r), (L - .16, r * .93), (L, r * .72), (L, 0)], 14, "steel")
+    for a in (.5, 1.7, 2.6): m.lathe((-L - .02, hi[1] - r + math.sin(a * 2.2) * r * .4, math.cos(a * 2.2) * r * .4), "x", [(0, .24), (.05, .24)], 12, "seal"); m.lathe((-L - .05, hi[1] - r + math.sin(a * 2.2) * r * .4, math.cos(a * 2.2) * r * .4), "x", [(0, .34), (.06, .34)], 12, "steel"); 
+    m.lathe((-L - .04, hi[1] - r, 0), "x", [(.01, 0), (.01, .2)], 10, "seal")
+
+
+@D.look("tilted")
+def tilted_look(m, lo, hi, q):
+    """A slab off the causeway or the dam, standing on its edge in the sand."""
+    w, d, t, lean = q["slab"]; g = np.random.default_rng(q["seed"]); m.push(0, 0, 0, 0); spin(m, 0, q["mid"], 0, 0, lean, 0); n = 11; pts = []
+    for i in range(n):
+        a = i * math.tau / n + g.uniform(-.12, .12); c, s_ = math.cos(a), math.sin(a); k = min(w / 2 / max(abs(c), 1e-3), d / 2 / max(abs(s_), 1e-3)) * g.uniform(.88, 1.0); pts.append((c * k, s_ * k))
+    for i in range(n):
+        a, b = pts[i], pts[(i + 1) % n]; o = (a[0] + b[0], 0, a[1] + b[1]); m.face([(a[0], -t / 2, a[1]), (b[0], -t / 2, b[1]), (b[0], t / 2, b[1]), (a[0], t / 2, a[1])], o, style="clean")
+        if i % 4 == 1: bars(m, (a[0] + b[0]) / 2, 0, (a[1] + b[1]) / 2, 3, ("x" if abs(o[2]) > abs(o[0]) else "z", .6), (o[0], .1, o[2]), .5)
+    for y, up in ((t / 2, 1), (-t / 2, -1)): m.face([(p[0], y, p[1]) for p in pts], (0, up, 0), "floor" if up > 0 and g.uniform() < .5 else "cast")
+    m.pop(); m.pop()
+
+
+@D.look("marker")
+def marker(m, lo, hi, q):
+    """A marker post: a concrete foot, a steel pole, a plate on top that shows against the sky."""
+    m.box((-.28, -.3, -.28), (.28, .32, .28), .07, base=0); m.tube([(0, .3, 0), (0, hi[1] - .1, 0)], .06, 6, "steel"); m.box((-.3, hi[1] - .75, -.05), (.3, hi[1], .05), .12, "steel", skip="")
+
+
+@D.look("withy")
+def withy(m, lo, hi, q): g = np.random.default_rng(q["seed"]); m.tube([(0, -.4, 0), (g.uniform(-.1, .1), hi[1] * .55, g.uniform(-.1, .1)), (g.uniform(-.35, .35), hi[1], g.uniform(-.35, .35))], .05, 5, "steel")
+
+
+@D.look("landing")
+def landing(m, lo, hi, q):
+    m.box(lo, hi, .1, base=q["g"])
+    if q.get("bollard"):
+        for x in (lo[0] + .5, hi[0] - .5): m.lathe((x, hi[1] - .01, (lo[2] + hi[2]) / 2), "y", [(0, .2), (.3, .13), (.34, .24), (.42, .24), (.44, 0)], 10, "steel")
+
+
+@D.look("shelter_wall")
+def shelter_wall(m, lo, hi, q): D.canopy_wall(m, lo, hi, q)
+
+
+def scatter():
+    """Places for cover off the roads, so that no crossing is bare: (x, z, r) from a jittered grid that keeps clear of everything."""
+    rng = np.random.default_rng(5); out = []; step = 31.0; blocked = clear()
+    for gx in np.arange(-450 + 24, 430, step):
+        for gz in np.arange(-450 + 20, 420, step):
+            for _ in range(6):
+                x, z = gx + rng.uniform(-10, 10), gz + rng.uniform(-10, 10)
+                if field("away", x, z) < 9 or field("road", x, z) < 10.5 or field("c", x, z) > .55 or abs(x) > 432 or not -436 < z < DAM["face"] - 14: continue
+                if any(abs(x - a) < c and abs(z - b) < d for a, b, c, d in blocked): continue
+                if any(math.hypot(x - p[0], z - p[1]) < 17 for p in out): continue
+                out.append((x, z)); break
+    return out
+def clear():
+    """Rectangles that nothing may stand in: x, z, half sizes."""
+    out = []
+    for x, z in SKIPS: a, b = W(x, z); out += [(a, b, 9, 11), (a, b + 24, 5, 5)]
+    for x, z in BELLS: a, b = W(x, z); out.append((a + 4, b, 14, 12))
+    for q in lines(): out += [(q["x"] + 2, z, 6, 5) for _, z, _y in q["masts"]] + [(q["x"], q["anchor"][1], 4, 5)]
+    for x, z, a, L, b in SHIPS:
+        c, s = abs(math.cos(math.radians(a))), abs(math.sin(math.radians(a))); out.append((*W(x, z), L / 2 * s + b / 2 * c + 5, L / 2 * c + b / 2 * s + 5))
+    for a, b in GROYNES: out += [(*W(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f), 9, 9) for f in np.linspace(0, 1, 8)]
+    out += [(*W(x, z), 7, 7) for x, z, _ in SHELTERS]; out.append((-20, 412, 118, 26)); return out
+
+
+SHELTERS = [(330, 110, "z"), (590, 118, "x"), (110, 455, "x"), (445, 270, "z"), (870, 480, "z"), (520, 600, "x"), (95, 790, "x"), (700, 760, "z"), (300, 385, "x")]
+GROYNES = [((90, 60), (190, 92)), ((765, 62), (850, 150)), ((38, 335), (92, 420)), ((660, 432), (722, 500)), ((436, 205), (490, 285)), ((52, 596), (140, 622)), ((560, 850), (650, 800)), ((225, 838), (320, 800)), ((775, 765), (868, 800)), ((845, 200), (870, 290))]
+CABLES = [[(262, 574), (258, 602), (214, 655), (196, 730), (214, 800), (222, 884)], [(265, 574), (266, 606), (222, 660), (207, 735), (228, 800), (234, 884)], [(268, 574), (275, 604), (234, 668), (216, 740), (238, 806), (242, 884)],
+          [(344, 500), (372, 486), (392, 440), (420, 452), (448, 436)], [(170, 300), (128, 280), (70, 300), (4, 296)], [(766, 560), (800, 520), (850, 500), (897, 520)]]
+
+
+def layout():
+    write_land()
+    s = Site("flats", "The Long Flats", 0, -450, 450, -450, 450, own_ground=False); rng = np.random.default_rng(9)
+    dam_solids(s)
+    for sd, secs in edges().items():
+        for z0, z1, y0, y1, low in secs: s.box("edge", "concrete", sd * 440.6, sd * 450, z0, z1, y0 - 1, y1 + (0 if low else .4), draw=False)
+    s.box("bank", "concrete", -450, 450, -452, -446.5, 5, BANK, draw=False)
+    for w in wrecks().values(): w.solids(s)
+    # --- The ways out: a stop under a pylon with a cable to the shore, and a bell buoy with a landing ---
+    for q in lines():
+        x, z = q["x"], q["z"]; g = G(x, z)
+        s.exit("Skip", q["name"], x - 2.4, z - 2.0, G(x - 2.4, z - 2.0), 0, (x, g, z)); s.exits[-1]["winch"] = [round(x + 3.4, 2), round(G(x + 3.4, z + 2.6), 2), round(z + 2.6, 2)]
+        for _, mz, _y in q["masts"]:
+            X = x + 3.4; f = foot(X, mz, 2.4, 2.4); s.at("mast_foot", "concrete", X, mz, 2.4, 2.4, 1.4, f - .4, draw=False); s.at("mast", "concrete", X, mz, 1.3, 1.3, 17, f + 1, draw=False)
+        for az in q["anchor"]:
+            if az > -440: f = foot(x, az, 3, 3); s.at("anchor", "concrete", x, az, 3, 3, 1.5, f - .3, draw=False)
+    for i, (px, pz) in enumerate(BELLS):
+        x, z = W(px, pz); bx, bz = x + 4.6, z; s.exit("Boat", f"Bell buoy {'ABC'[i]}", x, z, G(x, z), 0, (bx, G(bx, bz), bz)); lx = bx + 3.4
+        for k, (dz, h) in enumerate(((0, 1.2), (2.7, .8), (3.9, .4))):          # beside the boat, with two steps up to it
+            g = foot(lx, z + dz, 3.6, 4.2 if k == 0 else 1.2); s.at("landing", "concrete", lx, z + dz, 3.6, 4.2 if k == 0 else 1.2, h + .5, g - .5, g=g, bollard=k == 0)
+    # --- Cover along the roads: a block every 20 m, low and high turn about, as in the plan ---
+    k = 0; marks = []
+    for p in ROADS:
+        left = 14
+        for (ax, az), (bx, bz) in zip(p, p[1:]):
+            L = math.hypot(bx - ax, bz - az); d = left; yaw = -(math.degrees(math.atan2(bz - az, bx - ax)) + 90)
+            while d < L:
+                k += 1; sg = 1 if k % 2 else -1; ux, uz = (bx - ax) / L, (bz - az) / L; x, z = W(ax + ux * d - sg * uz * 6.4, az + uz * d + sg * ux * 6.4)
+                if field("away", x, z) > 4:
+                    low = k % 4 < 2; n = 4 if k % 3 else 2; w = .6 if low else .8; g = foot(x, z, n, w, yaw)
+                    s.turn("block_low" if low else "block_high", "concrete", x, z, n, w, 1.2 if low else 2.5, yaw + rng.uniform(-7, 7), g, rise=1)
+                    if k % 2 == 0:
+                        x, z = W(ax + ux * (d + 9) + sg * uz * 5.6, az + uz * (d + 9) - sg * ux * 5.6)
+                        if field("away", x, z) > 4: marks.append((x, z, yaw))
+                d += 20
+            left = d - L
+    for x, z, yaw in marks: s.turn("marker", "thin", x, z, .3, .3, 3.4, yaw, G(x, z))
+    # --- Shelters: two walls and a slab, open at both ends, something to find in each ---
+    finds = [("loot_case", "tools"), ("loot_case", "ammunition"), ("loot_cabinet", "copper, tools"), ("loot_case", "any"), ("loot_case", "copper cable"), ("loot_case", "any"), ("loot_cabinet", "tools"), ("loot_case", "gun coils"), ("loot_case", "any")]
+    for (px, pz, along), (piece, label) in zip(SHELTERS, finds):
+        x, z = W(px, pz); g = float(np.mean([G(x + a, z + b) for a in (-3, 0, 3) for b in (-3, 0, 3)])); f = foot(x, z, 7, 7) - .3; a, b = (6, 5) if along == "x" else (5, 6)
+        for sg in (-1, 1):
+            if along == "x": s.box("shelter_wall", "concrete", x - 3, x + 3, z + sg * 2.1 - .4, z + sg * 2.1 + .4, f, g + 3)
+            else: s.box("shelter_wall", "concrete", x + sg * 2.1 - .4, x + sg * 2.1 + .4, z - 3, z + 3, f, g + 3)
+        s.at("canopy_slab", "roof", x, z, a + .8, b + .8, .5, g + 3); s.room(f"Shelter {px} {pz}", x - a / 2, x + a / 2, z - b / 2, z + b / 2, g, g + 3)
+        q = (x + 1, z + 1.1) if along == "x" else (x + 1.15, z + 1); s.loot(piece, *q, G(*q), 0 if along == "x" else 90, 2 if label == "gun coils" else 1, label)
+        o = (x - 6.5, z + 2) if along == "x" else (x + 2, z - 6.5); s.turn("block_low", "concrete", *o, 2, .6, 1.2, 90 if along == "x" else 0, foot(*o, 2, 2))
+    # --- Loot in the ships ---
+    ships = wrecks()
+    for name, label, u, v, w_, d_, h_ in (("giant", "Fore hold", 0, 27, 9, 11, 6), ("coaster", "After hold", 0, -25, 6, 9, 4), ("vault", "Under the hull, aft", 0, -14, 6, 10, 3.6), ("vault", "Under the hull, forward", 0, 6, 6, 18, 3.6)):
+        p = ships[name].world((u, 0, v)); g = G(p[0], p[2]); s.room(label, p[0] - w_ / 2, p[0] + w_ / 2, p[2] - d_ / 2, p[2] + d_ / 2, g, g + h_)
+    for i, x in enumerate(DAM["mouths"]): s.room(f"Turbine mouth {i + 1}", x - 458.5, x - 441.5, DAM["face"] + 1, DAM["face"] + 15, DAM["sill"], DAM["sill"] + 9.4)
+    for name, u, v, piece, tier, label in (("coaster", 1.0, 11.5, "loot_case", 2, "gun coils"), ("coaster", 0, -19, "loot_case", 1, "any"), ("giant", 1.5, 21.5, "loot_crate", 2, "copper cable"), ("giant", -1, -20, "loot_case", 1, "tools"), ("sleeper", 5.5, 6, "loot_case", 1, "any"), ("vault", .4, 9, "loot_case", 2, "optics"), ("bones", 0, 12, "loot_case", 1, "copper, tools")):
+        w = ships[name]; p = w.world((u, 0, v)); s.loot(piece, p[0], p[2], G(p[0], p[2]), 0, tier, label)
+    for x in (376, 484): s.loot("loot_case", x - 450 + 5, DAM["face"] + 12.5, DAM["sill"], 0, 2, "gun coils")
+    for item, n, px, pz in (("bandage", 2, 330, 112), ("bodkin_round", 24, 590, 119), ("bodkin_round", 24, 445, 268), ("bandage", 2, 520, 599), ("fog_pot", 1, 110, 454), ("decoy_bell", 1, 700, 758), ("stim", 1, 870, 482)): x, z = W(px, pz); s.thing(item, x, z, G(x, z), n)
+    # --- Old groynes: lines of wall older than the machines, sinking into the sand towards one end ---
+    for a, b in GROYNES:
+        L = math.dist(a, b); yaw = -math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])); d = 0.0
+        while d < L - 3:
+            w = rng.uniform(4.2, 7.5); f = (d + w / 2) / L; x, z = W(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f); h = 2.5 if f < .45 else 1.25 if f < .85 else .38
+            s.turn("stump", "concrete", x, z, w, .9, h, yaw + rng.uniform(-3, 3), foot(x, z, w, .9, yaw), rise=1, seed=int(rng.integers(1, 1 << 30))); d += w + (rng.uniform(.3, .8) if rng.uniform() < .55 else rng.uniform(3.2, 6.5))
+    # --- Cover off the roads. What it is made of changes slowly over the map: reefs of rock, thrown armour blocks, broken slabs ---
+    def lump_at(x, z, d, h, yaw, seed, stretch=1.3): s.turn("lump", "concrete", x, z, d * stretch, d, h, yaw, G(x, z), seed=seed)
+    kind_ = noise(31, 130), noise(32, 90); at_ = lambda k, x, z: float(kind_[k][int((z + 450) / STEP), int((x + 450) / STEP)])
+    for i, (x, z) in enumerate(scatter()):
+        yaw, seed, big, u = rng.uniform(0, 360), int(rng.integers(1, 1 << 30)), rng.uniform() < .5, rng.uniform(); a, b = at_(0, x, z), at_(1, x, z); g = G(x, z)
+        near_ = lambda d: (lambda t: (x + d * math.cos(t), z + d * math.sin(t)))(rng.uniform(0, 6.28))
+        if u < .09: s.turn("dolphin", "concrete", x, z, 1.7, 1.7, 2.6, yaw, g)
+        elif u < .13: s.turn("boiler", "hull", x, z, 4.6, 2.5, 2.05, yaw, foot(x, z, 4, 2, yaw))
+        elif u < .20:
+            w = rng.uniform(3.2, 5.5); s.turn("stump", "concrete", x, z, w, .7, 2.5 if big else 1.25, yaw, foot(x, z, w, .7, yaw), rise=1, seed=seed)
+        elif a > .12:                                                # a reef: one big, some small and low
+            d = rng.uniform(2.6, 4.2) if big else rng.uniform(1.8, 2.8); lump_at(x, z, d, rng.uniform(2.5, 3.3) if big else rng.choice([1.2, 1.35, 1.7]), yaw, seed, rng.uniform(1, 1.7))
+            for j in range(int(rng.integers(1, 5))): e = rng.uniform(.7, 1.8); lump_at(*near_(d * .7 + rng.uniform(.8, 3.5)), e, .33 if e < 1.2 else rng.uniform(.75, 1.15), yaw + 40 * j, seed + 1 + j)
+        elif b > .0:                                                 # armour blocks of the dam, thrown about
+            for j in range(int(rng.integers(1, 4))):
+                w = rng.uniform(1.9, 2.7); x2, z2 = (x, z) if j == 0 else near_(rng.uniform(2.9, 4)); s.turn("cube", "concrete", x2, z2, w, w, 2.5 if big and j == 0 else 1.25 if j < 2 else .38, yaw + 40 * j, foot(x2, z2, w, w), rise=1, seed=seed + j)
+        else:                                                        # a slab on its edge: boxes that follow its lean
+            w, d, t, lean = rng.uniform(3.4, 5.6), 3.9 if big else 3.3, .5, rng.uniform(38, 62) if big else rng.uniform(24, 30); e_ = math.radians(lean); up = d / 2 * math.sin(e_); mid = (2.6 if big else 1.3) - up - t / 2 * math.cos(e_); n = 4; f = foot(x, z, 1, 1); c, r = math.cos(math.radians(yaw)), math.sin(math.radians(yaw)); first = True
+            for j in range(n):                                       # pitch turns +z down: the low side is at +z
+                v = d * ((j + .5) / n - .5); yc = mid - v * math.sin(e_); e = d / n / 2 * math.sin(e_) + t / 2 * math.cos(e_); q = v * math.cos(e_)
+                if yc + e < .15: continue
+                s.turn("slab_part", "concrete", x + q * r, z + q * c, w * .94, d / n * math.cos(e_) + t * math.sin(e_) * .6, 2 * e, yaw, f + yc - e, slab=(w, d, t, lean), mid=mid, seed=seed, draw=False, tilted=first, own=(x, z, f)); first = False
+            if rng.uniform() < .5: x2, z2 = near_(3.6); lump_at(x2, z2, rng.uniform(1, 1.7), rng.choice([.35, .9]), yaw, seed + 9)
+    # --- Poles along the creeks ---
+    for ci, p in enumerate(CREEKS):
+        c = curve(p, 34); c = c[1:-1]
+        for i, (px, pz) in enumerate(c):
+            x, z = W(px, pz); t = c[min(i + 1, len(c) - 1)] - c[max(i - 1, 0)]; t = t / max(np.hypot(*t), 1e-6); best = None
+            for k in np.arange(6, 26, 1.0):                           # the first place on that side that is out of the bed
+                a, b = x - t[1] * k * (-1) ** i, z + t[0] * k * (-1) ** i
+                if field("c", a, b) < .12: best = (a, b); break
+            if best and field("away", *best) > 6 and field("road", *best) > 9: s.turn("withy", "thin", *best, .14, .14, float(rng.uniform(2.6, 4.2)), 0, G(*best), seed=i + 50 * ci)
+    # --- Machines: few. Larks over open ground, Pickers round wrecks ---
+    air = lambda px, pz, y=9: (W(px, pz)[0], W(px, pz)[1], G(*W(px, pz)) + y)
+    for i, r in enumerate((((330, 170), (395, 235), (320, 225)), ((605, 235), (640, 320), (570, 290)), ((130, 560), (165, 640), (95, 610)), ((800, 610), (845, 700), (780, 720)))):
+        p = [air(*q) for q in r]; s.post(f"flats lark {i + 1}", "Lark", p[0][0], p[0][1], p[0][2], 0, [(a, y, b) for a, b, y in p[1:]])
+    for i, r in enumerate((((150, 205), (143, 180), (160, 150)), ((330, 420), (362, 440), (380, 400)), ((745, 440), (720, 420), (735, 380)), ((560, 575), (540, 560), (535, 585)), ((345, 700), (322, 690), (310, 715)))):
+        p = [(*W(*q), G(*W(*q))) for q in r]; s.post(f"flats picker {i + 1}", "Picker", p[0][0], p[0][1], p[0][2], 0, [(a, y, b) for a, b, y in p[1:]])
+    for x in (376, 484): s.lamp(x - 450 + 8.38, DAM["sill"] + 4, DAM["face"] + 8, 7, 16, down=False, mount="wall", yaw=90)
+    for q in s.turned:                                               # stood on the lowest ground, but as high as it says over the ground at its middle
+        x, y, z = map(float, q["at"]); q["at"] = (x, y, z)
+        if q.get("rise"): w, h, d = q["size"]; q["size"] = (w, h + max(0.0, G(x, z) - y), d)
+    shots(s); return s
+
+
+def shots(s):
+    def at(name, px, pz, qx, qz, up=1.7, to=1.7, fov=60, minute=9): a, b = W(px, pz), W(qx, qz); s.shot(name, (a[0], G(*a) + up, a[1]), (b[0], G(*b) + to if abs(b[0]) < 450 and abs(b[1]) < 450 else to, b[1]), fov, minute)
+    at("road to the dam", 372, 172, 300, 300, to=2.5, minute=5); at("skip", 372, 236, 350, 198, to=6.5, fov=66, minute=8); at("giant", 811, 449, 768, 414, to=4, fov=62, minute=9); at("mouth", 505, 862, 484, 890, to=3, fov=70, minute=9); at("inside the giant", 744, 379, 777, 425, to=3.5, fov=70, minute=9)
+    at("coaster", 160, 150, 118, 172, to=3, minute=4.4); at("sleeper", 352, 770, 330, 738, to=3, minute=10); at("vault", 541, 507, 560, 545, to=1.8, minute=9); at("bones", 172, 655, 122, 682, to=3.5, minute=14); at("barrage", 560, 830, 430, 884, to=8, fov=70, minute=11); at("creek", 418, 526, 474, 640, up=2.4, to=.5, minute=12)
+    at("bell", 583, 668, 596, 648, to=1, minute=16); at("high from the bank", 450, 14, 450, 500, up=34, to=0, fov=62, minute=9); at("high from the dam", 640, 860, 380, 420, up=60, to=0, fov=62, minute=9); at("ford", 372, 662, 420, 740, to=4, minute=13); at("cable halls from the west", 120, 520, 280, 520, to=4, minute=9)
+
+
+def drape(m, pts, r, sides=8, bury=.35, mat="cable"):
+    """A cable over the ground, here and there under it. pts: local (x, z)."""
+    q = curve(pts, 3.0); ph = m.rng.uniform(0, 6.28); path = []
+    for i, (x, z) in enumerate(q): x, z = x + .5 * math.sin(i * .37 + ph), z + .5 * math.cos(i * .29 + ph); path.append((x, G(x, z) + r * (1 - 2 * bury * (.5 + .9 * math.sin(i * .21 + ph) ** 3)), z))
+    for i in range(0, len(path) - 1, 7): m.tube(path[i:i + 8], r, sides, mat)
+    return path
+
+
+def slabs(m):
+    """What is left of the causeways: slabs 4.6 wide that lie on the ground, some gone, some askew."""
+    rng = np.random.default_rng(21)
+    for p in ROADS:
+        for (ax, az), (bx, bz) in zip(p, p[1:]):
+            L = math.hypot(bx - ax, bz - az); n = int(L / 4.9); yaw = math.degrees(math.atan2(bx - ax, bz - az))
+            for i in range(n):
+                f = (i + .5) / n; x, z = W(ax + (bx - ax) * f, az + (bz - az) * f)
+                if field("away", x, z) < 2.6 or rng.uniform() < .30: continue
+                x += rng.uniform(-.25, .25); z += rng.uniform(-.25, .25); y = math.radians(yaw + rng.uniform(-3, 3)); c, s_ = math.cos(y), math.sin(y); a, b = 2.3, 2.38; pts = [(-a, -b), (a, -b), (a, b), (-a, b)]
+                if rng.uniform() < .4:                                 # a corner broken off
+                    j = int(rng.integers(4)); k = rng.uniform(.7, 1.9); P = np.array(pts); o = P[j]; u, v = P[j - 1] - o, P[(j + 1) % 4] - o; pts[j:j + 1] = [tuple(o + u / np.linalg.norm(u) * k), tuple(o + v / np.linalg.norm(v) * k * rng.uniform(.6, 1.2))]
+                w = lambda q, d, k=1.0: (x + q[0] * k * c + q[1] * k * s_, G(x + q[0] * k * c + q[1] * k * s_, z - q[0] * k * s_ + q[1] * k * c) + d, z - q[0] * k * s_ + q[1] * k * c)
+                mid = w((0, 0), .05); T = [w(q, .045, .975) for q in pts]; E = [w(q, -.06) for q in pts]
+                for j in range(len(pts)):
+                    k = (j + 1) % len(pts); m.face([mid, T[j], T[k]], (0, 1, 0), "floor"); m.face([T[j], T[k], E[k], E[j]], (T[j][0] + T[k][0] - 2 * x, .8 * 2.3, T[j][2] + T[k][2] - 2 * z), style="clean")
+
+
+def crumbs(m, x, z, r, n, size=(.1, .4)):
+    """Loose lumps that lie on the ground: four sided, cut off on top, low enough to walk over."""
+    for _ in range(n):
+        a, d = m.rng.uniform(0, 6.28), r * math.sqrt(m.rng.uniform(.2, 1)); X, Z = x + d * math.cos(a), z + d * math.sin(a); w, y = m.rng.uniform(*size), G(X, Z); h = min(.22, w * m.rng.uniform(.4, .7)); t = m.rng.uniform(0, 1.6) + np.arange(4) * math.tau / 4 + m.rng.uniform(-.3, .3, 4)
+        A = [(X + w * .6 * math.cos(k), y - .03, Z + w * .6 * math.sin(k)) for k in t]; k_ = m.rng.uniform(.5, .8); C = [(X + (p[0] - X) * k_, y + h * m.rng.uniform(.8, 1.1), Z + (p[2] - Z) * k_) for p in A]
+        for i in range(4): j = (i + 1) % 4; m.face([A[i], A[j], C[j], C[i]], (A[i][0] + A[j][0] - 2 * X, .2, A[i][2] + A[j][2] - 2 * Z), style="clean", near=True)
+        m.face(C, (0, 1, 0), near=True)
+
+
+def drift(m, x, z, rx, rz, h, yaw, mat="silt", near=True):
+    """A drift that follows the ground under it."""
+    rep = 1 if mat == "weed" else 8; sides, rings = (7, 1) if mat == "weed" else (11, 2); ph = m.rng.uniform(0, 6.28, 2); P, U, I = [], [], []; c, s_ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    for i in range(rings + 1):
+        f = i / rings
+        for j in range(sides):
+            a = j * math.tau / sides; e = 1 + .16 * math.sin(2 * a + ph[0]) + .1 * math.sin(3 * a + ph[1]); u, v = rx * f * e * math.cos(a), rz * f * e * math.sin(a); X, Z = x + u * c + v * s_, z - u * s_ + v * c; P.append((X, G(X, Z) + h * (1 - f * f) ** 1.3 - .03 * (i == rings), Z)); U.append((X / rep, -Z / rep))
+    P = np.array(P); n = np.zeros_like(P)
+    for i in range(rings):
+        for j in range(sides):
+            a, b = i * sides + j, i * sides + (j + 1) % sides
+            for t in ((a, b, b + sides), (a, b + sides, a + sides)):
+                k = np.cross(P[t[1]] - P[t[0]], P[t[2]] - P[t[0]])
+                if k[1] < 0: t, k = t[::-1], -k
+                if np.linalg.norm(k) > 1e-9: I += t; n[list(t)] += k
+    n += (0, 1e-6, 0); m.raw(P, n / np.linalg.norm(n, axis=1, keepdims=True), U, I, mat, near)
+
+
+def extras(s, m):
+    """Everything that is more than a box with a look."""
+    draw_dam(m); draw_edges(m); draw_bank(m); draw_lines(m); slabs(m)
+    for w in wrecks().values(): w.draw(m)
+    for q in s.turned:
+        if q.get("tilted"): x, z, f = q["own"]; m.push(x, f, z, q["yaw"]); tilted_look(m, None, None, q); m.pop()
+    big = wrecks()["giant"]; p = big.world(big.lie(big.hull.section(.965, np.array([.9]))))[0]; f = big.world((3.5, 0, big.hull.L * .5 + 17)); q = np.linspace(0, 1, 9)      # its anchor chain, still out
+    m.tube([(p[0] + (f[0] - p[0]) * k, max(G(p[0] + (f[0] - p[0]) * k, p[2] + (f[2] - p[2]) * k) + .05, p[1] + (G(f[0], f[2]) - p[1]) * (1 - (1 - k) ** 2.2)), p[2] + (f[2] - p[2]) * k) for k in q], .09, 6, "steel")
+    for i, c in enumerate(CABLES): drape(m, [W(*p) for p in c], .24 if i < 3 else .16)
+    rng = np.random.default_rng(31)
+    for q in s.turned:                                               # sand against the lee of things, weed and crumbs round them
+        if q["name"] not in ("lump", "cube", "stump", "dolphin", "boiler", "block_low", "block_high") and not q.get("tilted") or q["size"][1] < .5 and not q.get("tilted"): continue
+        x, z = (q["at"][0], q["at"][2]) if not q.get("tilted") else q["own"][:2]; w, _, d = q["size"]; r = max(w, d) / 2; g = G(x, z)
+        if q["name"] in ("lump", "cube", "boiler", "dolphin") or q.get("tilted"):
+            if rng.uniform() < .8 and r > .95:
+                a = np.radians(q["yaw"])
+                for _ in range(int(rng.integers(0, 3))):               # clumps, not a hedge
+                    sg = rng.choice((-1, 1)); L = rng.uniform(.6, 1.3); u = rng.uniform(-w / 2, w / 2 - L); side = lambda v: (x + v * math.cos(a) + sg * d / 2 * math.sin(a), z - v * math.sin(a) + sg * d / 2 * math.cos(a)); A, B = side(u), side(u + L); m.weed(A, B, (sg * math.sin(a), sg * math.cos(a)), min(G(*A), G(*B)), .24, 7)
+        if rng.uniform() < .36 and r > .9: drift(m, x + rng.uniform(-.4, .4), z + r * .8 + .5, r * rng.uniform(1.1, 1.8), r * rng.uniform(.8, 1.5) + .6, rng.uniform(.18, .34), rng.uniform(-25, 25), "silt" if field("sandy", x, z) < .5 else "sand")
+        if rng.uniform() < .25 and r > .9: crumbs(m, x, z, r + 2.2, 6)
+    for sd, secs in edges().items():                                  # where the side walls are down: lumps in front
+        for z0, z1, y0, y1, low in secs:
+            if low:
+                for z in np.arange(z0 + 2, z1, 3.6): x = sd * (439.2 - rng.uniform(0, .5)); m.push(x, G(x, z), z, rng.uniform(0, 360)); lump(m, rng.uniform(.7, 1.3), rng.uniform(.6, 1.1), int(rng.integers(1e9)), sides=7); m.pop()
+    for _ in range(520):                                              # weed that the tide left lying: flat tufts
+        x, z = rng.uniform(-435, 435), rng.uniform(-430, 420)
+        if field("away", x, z) < 4 or field("road", x, z) < 5: continue
+        for _ in range(int(rng.integers(1, 4))): drift(m, x + rng.uniform(-1.2, 1.2), z + rng.uniform(-1.2, 1.2), rng.uniform(.3, 1.0), rng.uniform(.15, .45), .07, rng.uniform(0, 180), "weed")
+
+
+# --- Checks: python flats.py check ------------------------------------------------------------------------------------------
+def tide(t):
+    e = lambda x: x * x * (3 - 2 * x)
+    return 2 - 11 * e(t / 4) if t < 4 else -9 if t < 13 else -9 + 16 * e((t - 13) / 12)
+
+
+def check():
+    """Walks the land with everything that stands on it, on every second point of the height grid (1.76 m)."""
+    import heapq
+    from scipy.ndimage import distance_transform_edt
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import dijkstra
+    global write_land
+    keep, write_land = write_land, lambda: None; s = layout(); write_land = keep; L = land(); h = L["h"]; ok = True
+    def say(good, *a):
+        nonlocal ok
+        ok &= bool(good); print("ok  " if good else "BAD ", *a)
+    # solids on the fine grid: what stops a walker (over .4 and under 1.6 m), and what gives cover (1.1 m and more)
+    stop, hide, g = np.zeros((N, N), bool), np.zeros((N, N), bool), np.linspace(-450, 450, N); wrong = []
+    def put(x0, x1, z0, z1, y0, y1, yaw=0, c=None, kind="", name=""):
+        r = .35 if name not in ("edge", "dam", "bank") else 0; cx, cz = (x0 + x1) / 2, (z0 + z1) / 2; hw, hd = (x1 - x0) / 2, (z1 - z0) / 2; R = math.hypot(hw, hd) + r + 1; i = slice(*np.searchsorted(g, (cz - R, cz + R))); j = slice(*np.searchsorted(g, (cx - R, cx + R)))
+        if not (g[i].size and g[j].size): return
+        X, Z = np.meshgrid(g[j] - cx, g[i] - cz); a = math.radians(yaw); u, v = X * math.cos(a) - Z * math.sin(a), X * math.sin(a) + Z * math.cos(a); m = (np.abs(u) < hw + r) & (np.abs(v) < hd + r); G_ = h[i, j]
+        stop[i, j] |= m & (y1 > G_ + .4) & (y0 < G_ + 1.6); hide[i, j] |= m & (y1 > G_ + 1.05) & (y0 < G_ + .5) & (kind != "thin")
+        if name not in ("wreck", "rib", "slab_part", "canopy_slab", "dam", "dam_sill", "landing"):
+            t = y1 - G(cx, cz)
+            if .45 < t < .6 or 2.2 < t < 2.4: wrong.append((name, round(t, 2), round(cx), round(cz)))
+    for q in s.solids: put(q["lo"][0], q["hi"][0], q["lo"][2], q["hi"][2], q["lo"][1], q["hi"][1], 0, kind=q["kind"], name=q["name"])
+    for q in s.turned: (x, y, z), (w, t, d) = q["at"], q["size"]; put(x - w / 2, x + w / 2, z - d / 2, z + d / 2, y, y + t, q["yaw"], kind=q["kind"], name=q["name"])
+    say(len(wrong) < 12, len(wrong), "pieces with a height that misleads (.45 to .6, 2.2 to 2.4)", wrong[:6])
+    # the ground itself
+    for k, (x, z, y) in SITES.items(): inside = outside(*np.meshgrid(g + 450, g + 450), k, 3.9) <= 0; say(np.abs(h[inside] - y).max() < 1e-6, k, "level at", y, "| solids inside:", int((stop & (outside(*np.meshgrid(g + 450, g + 450), k, 1) <= 0)).sum()))
+    st = np.maximum(np.abs(np.diff(h, axis=0))[:, :-1], np.abs(np.diff(h, axis=1))[:-1]); road = L["road"][:-1, :-1]; print("     steepest step in .88 m: roads", st[road < 3].max().round(2), " round sites", st[(L["away"] > -4)[:-1, :-1] & (L["away"] < 12)[:-1, :-1]].max().round(2), " anywhere", st.max().round(2)); say(st[road < 3].max() < .2, "machines can use the roads"); say(st.max() < .5, "nothing too steep to walk")
+    say(stop[(L["road"] < 2.4) & (L["away"] > 0)].mean() < .002, "roads free of solids")
+    # walking
+    k = 2; H, S = h[::k, ::k], stop[::k, ::k]; n = len(H); step = STEP * k; idx = np.arange(n * n).reshape(n, n); r, c, w = [], [], []; free = ~S
+    for di, dj in ((1, 0), (0, 1), (1, 1), (1, -1), (2, 1), (1, 2), (2, -1), (1, -2)):
+        a = idx[:n - di, max(0, -dj):n - max(0, dj)]; b = idx[di:, max(0, dj):n + min(0, dj)]; a, b = a.ravel(), b.ravel(); D_ = math.hypot(di, dj) * step; up = np.abs(H.ravel()[a] - H.ravel()[b]); q = free.ravel()[a] & free.ravel()[b] & (up / D_ < .8); t = np.hypot(D_, up)[q] / 4.4
+        r += [a[q], b[q]]; c += [b[q], a[q]]; w += [t, t]
+    M = coo_matrix((np.concatenate(w), (np.concatenate(r), np.concatenate(c))), shape=(n * n, n * n)).tocsr()
+    fi = np.argwhere(free)
+    def node(x, z): p = ((z + 450) / step, (x + 450) / step); q = fi[np.abs(fi - p).sum(1).argmin()]; return int(idx[tuple(q)])
+    keys = list(SITES); at = [node(*W(*SITES[q][:2])) for q in keys]; D_ = dijkstra(M, indices=at); names = [q[:9].ljust(9) for q in keys]; print("     seconds from site to site; to the skips; to the bells")
+    for i, q in enumerate(names): print("    ", q, [int(round(D_[i][e])) if np.isfinite(D_[i][e]) else None for e in at], [round(D_[i][node(*W(*e))]) for e in SKIPS], [round(D_[i][node(*W(*e))]) for e in BELLS])
+    plan = dict(marigold=65, pumphouse=74, ponds=73, cable_halls=111, keelyard=127, outfall=162)
+    far = D_[0]; reach = np.isfinite(far) & free.ravel(); say(all(np.isfinite(D_[0][e]) for e in at + [node(*W(*e)) for e in SKIPS + BELLS]), "every site, skip and bell can be walked to at low water"); inner = np.zeros((n, n), bool); e = int(12 / step); inner[e:-int(18 / step), e:-e] = True; say((free & inner).ravel()[~reach].sum() / (free & inner).sum() < .004, f"{(free & inner).ravel()[~reach].sum()} of {(free & inner).sum()} open places are shut in")
+    for l in s.loots + [dict(label=e["name"], at=e["at"]) for e in s.exits] + [dict(label=t["item"], at=t["at"]) for t in s.things] + [dict(label=p["id"], at=p["at"]) for p in s.posts if p["kind"] != "Lark"]:
+        q = node(l["at"][0], l["at"][2]); i, j = divmod(q, n); gap = math.hypot(i * step - 450 - l["at"][2], j * step - 450 - l["at"][0])
+        if not np.isfinite(far[q]) or gap > 2.6: say(False, "can't get at", l["label"], [round(v, 1) for v in l["at"]], round(gap, 1))
+    # the last call home: the latest minute to start from each site and still wade in no deeper than .7 m
+    ts = np.linspace(13, 25, 2401); lv = np.array([tide(t) for t in ts]); mm = lambda t: f"{int(t)}:{int(t * 60) % 60:02d}"; ip, ix, da = M.indptr, M.indices, M.data / 60; fl = np.interp(H.ravel() + .7, lv, ts, right=25)
+    for name, sp in (("light", 1.0), ("30 kg", .88)):
+        T = np.zeros(n * n); T[at[0]] = fl[at[0]]; Q = [(-T[at[0]], at[0])]
+        while Q:
+            l, a = heapq.heappop(Q); l = -l
+            if l < T[a]: continue
+            for e in range(ip[a], ip[a + 1]):
+                b = ix[e]; v = min(l - da[e] / sp, fl[b])
+                if v > T[b] + 1e-6: T[b] = v; heapq.heappush(Q, (-v, b))
+        print("     last call home,", name, {q: mm(T[e]) for q, e in zip(keys, at)})
+    # cover
+    d = distance_transform_edt(~hide) * STEP; off = (L["away"] > 4) & (np.abs(np.meshgrid(g, g)[0]) < 436) & (np.abs(np.meshgrid(g, g)[1] + 8) < 430); i = np.unravel_index(np.where(off, d, 0).argmax(), d.shape); print(f"     to the nearest cover: median {np.median(d[off]):.0f} m, 95% within {np.percentile(d[off], 95):.0f} m, farthest {d[i]:.0f} m at plan {g[i[1]] + 450:.0f}, {g[i[0]] + 450:.0f}"); say(np.percentile(d[off], 95) < 22, "no crossing is bare")
+    print("     dry at", {t: f"{(h > tide(t)).mean():.0%}" for t in (2, 3, 13, 16.4, 18.5, 21, 24)}, "| posts", len(s.posts), "loot", len(s.loots), "solids", len(s.solids) + len(s.turned))
+    print("all well" if ok else "SOMETHING IS WRONG"); return ok
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["check"]: sys.exit(not check())
+    L = write_land(); print("height", L["h"].min().round(2), L["h"].max().round(2), "steepest", L["slope"].max().round(2), "over .4:", f"{(L['slope'] > .4).mean():.2%}")

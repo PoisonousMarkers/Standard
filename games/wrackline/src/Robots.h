@@ -68,6 +68,11 @@ struct RobotContext {
     PhysicsWorld* physics = nullptr;
     Navigation* nav = nullptr;
     Navigation* wideNav = nullptr; // for the Bulwark, which needs 3 m
+    Navigation* smallNav = nullptr; // for the Picker, on ground that has one
+    Navigation* navFor(RobotKind k) const {
+        Navigation* own = k == RobotKind::Bulwark ? wideNav : k == RobotKind::Picker ? smallNav : nullptr;
+        return own ? own : nav;
+    }
     const Art* art = nullptr;
     const Tuning* tuning = nullptr;
     PlayerView player;      // now

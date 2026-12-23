@@ -382,14 +382,10 @@ void Robot::alert(RobotContext& c, const vec3& where) {
 }
 
 void Robot::step(RobotContext& c, float dt) {
-    if (m_kind == RobotKind::Bulwark && c.wideNav) {
-        // Its own ways, for its own width.
-        Navigation* usual = std::exchange(c.nav, c.wideNav);
-        stepMind(c, dt);
-        c.nav = usual;
-    } else {
-        stepMind(c, dt);
-    }
+    // Its own ways, for its own width.
+    Navigation* usual = std::exchange(c.nav, c.navFor(m_kind));
+    stepMind(c, dt);
+    c.nav = usual;
     m_attends = false;
 }
 

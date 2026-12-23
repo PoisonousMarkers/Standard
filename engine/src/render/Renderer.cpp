@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstring>
+#include <filesystem>
 #include <stdexcept>
 
 #if defined(__GNUC__)
@@ -640,14 +641,26 @@ TextureRef Renderer::loadTextureAsync(const std::string& assetPath, bool srgb) {
         [](const Image& image) { return static_cast<u64>(image.pixels.size()); });
 }
 
-void Renderer::buildModel(const std::string& assetPath, ModelData& data, Model& model) {
+void Renderer::buildModel(const std::string& assetPath, ModelData& data, Model& model, bool async) {
     // One GPU texture per (image, colour space) actually used.
     std::unordered_map<int, TextureRef> srgbTex, linearTex;
     auto texture = [&](int index, bool srgb) -> TextureRef {
         if (index < 0 || index >= static_cast<int>(data.images.size())) return nullptr;
         auto& cache = srgb ? srgbTex : linearTex;
         if (auto it = cache.find(index); it != cache.end()) return it->second;
-        TextureRef t = createTexture(data.images[index], srgb, true);
+        TextureRef t;
+        if (const size_t i = static_cast<size_t>(index); i < data.imageFiles.size() && !data.imageFiles[i].empty()) {
+            // A file of its own: the texture cache has it once, however many models use it.
+            const std::filesystem::path file = data.imageFiles[i];
+            const std::string asset = file.lexically_relative(std::filesystem::path(assets::root()).lexically_normal()).generic_string();
+            if (!asset.empty() && !asset.starts_with("..")) {
+                t = async ? loadTextureAsync(asset, srgb) : loadTexture(asset, srgb);
+            } else if (auto bytes = assets::readFileBytes(data.imageFiles[i])) {
+                if (auto image = Image::decode(bytes->data(), bytes->size())) t = createTexture(*image, srgb, true);
+            }
+        } else {
+            t = createTexture(data.images[index], srgb, true);
+        }
         cache[index] = t;
         return t;
     };
@@ -699,10 +712,10 @@ Ref<Model> Renderer::loadModel(const std::string& assetPath) {
         }
     }
     SD_PROFILE_SCOPE("Load model");
-    auto data = gltf::parseFile(assets::path(assetPath));
+    auto data = gltf::parseFile(assets::path(assetPath), gltf::Images::Shared);
     if (!data) return nullptr;
     auto model = std::make_shared<Model>();
-    buildModel(assetPath, *data, *model);
+    buildModel(assetPath, *data, *model, false);
     m_modelCache[assetPath] = model;
     RendererHotReload::watchModel(*this, assetPath, model);
     return model;
@@ -717,11 +730,11 @@ Ref<Model> Renderer::loadModelAsync(const std::string& assetPath) {
             m->loading = true;
             return m;
         },
-        [file = assets::path(assetPath)] { return gltf::parseFile(file); },
+        [file = assets::path(assetPath)] { return gltf::parseFile(file, gltf::Images::Shared); },
         [this, assetPath](Model& model, ModelData* data) {
             model.loading = false;
             if (!data) return; // stays empty
-            buildModel(assetPath, *data, model);
+            buildModel(assetPath, *data, model, true);
             model.revision++;
             if (auto it = m_modelCache.find(assetPath); it != m_modelCache.end())
                 if (Ref<Model> ref = it->second.lock(); ref.get() == &model) RendererHotReload::watchModel(*this, assetPath, ref);
