@@ -5,7 +5,7 @@ its kind. Everything drawn here stays inside its solid, or sticks out no more th
 """
 import math
 import numpy as np
-from kit import CHUNK, Mesh, unit
+from kit import CHUNK, Mesh, at_random, unit
 
 LOOKS = {}
 def look(*names):
@@ -32,10 +32,20 @@ def block(m, lo, hi, q, weed=True):
         body = p.copy(), r.copy(); body[0][1] = lo[1] + .20; body[0][cr] += .07; body[1][cr] -= .07; body[1][1] = hi[1] - .16
         cap = p.copy(), r.copy(); cap[0][1] = hi[1] - .20
         m.box(*foot, .06, base=lo[1]); m.box(*body, .03, base=lo[1], skip="bt"); m.box(*cap, .07, base=lo[1], skip="")
-        for e in (.28, .72):                                 # lifting eyes, sunk
-            c = (a + b) / 2 + (e - .5) * (b - a); d = np.array(lo, float); d[ax] = c - .07; d[1] = hi[1] - .004; d[cr] = (lo[cr] + hi[cr]) / 2 - .05; f = d.copy(); f[ax] = c + .07; f[1] = hi[1] + .012; f[cr] += .10
-            m.box(d, f, .01, "steel", near=True)
+        for e in (.28, .72): c = np.array(lo, float); c[ax] = (a + b) / 2 + (e - .5) * (b - a); c[1] = hi[1]; c[cr] = (lo[cr] + hi[cr]) / 2; eye(m, c, ax)
     if weed: fringe(m, lo, hi)
+
+
+def eye(m, c, ax=0, r=.055):
+    """A lifting eye: a bent bar that comes out of a dark pocket in the concrete, and the rust under it."""
+    t = np.eye(3)[ax]; u = np.eye(3)[2 - ax]; c = np.asarray(c, float); q = [c + t * a + u * b + (0, .003, 0) for a, b in ((-r * 1.7, -.045), (r * 1.7, -.045), (r * 1.7, .045), (-r * 1.7, .045))]; m.face(q, (0, 1, 0), "seal", near=True)
+    m.tube([c - t * r + (0, -.02, 0), c - t * r * .8 + (0, r * .8, 0), c + (0, r * 1.25, 0), c + t * r * .8 + (0, r * .8, 0), c + t * r + (0, -.02, 0)], .011, 4, "steel", True)
+
+
+def drip(m, lo, hi, y, inset=.09, w=.018):
+    """The groove under the edge of a slab that keeps the water off the wall."""
+    a, b = lo[0] + inset, hi[0] - inset; c, d = lo[2] + inset, hi[2] - inset
+    for x0, x1, z0, z1 in ((a, b, c, c + w), (a, b, d - w, d), (a, a + w, c + w, d - w), (b - w, b, c + w, d - w)): m.face([(x0, y - .002, z0), (x1, y - .002, z0), (x1, y - .002, z1), (x0, y - .002, z1)], (0, -1, 0), "seal", near=True)
 
 
 def fringe(m, lo, hi, high=.4, density=3.0):
@@ -61,7 +71,7 @@ def canopy_wall(m, lo, hi, q):
 
 @look("canopy_slab")
 def canopy_slab(m, lo, hi, q):
-    m.box(lo, hi, .14, style="clean", skip="")
+    m.box(lo, hi, .14, style="clean", skip=""); drip(m, lo + (.14, 0, .14), hi - (.14, 0, .14), lo[1])
     x, z = (lo[0] + hi[0]) / 2, (lo[2] + hi[2]) / 2
     m.box((lo[0] + .5, lo[1] - .12, z - .15), (hi[0] - .5, lo[1] + .01, z + .15), .05, style="clean", skip="t")
     m.heap(x, z, (hi[0] - lo[0]) * .3, (hi[2] - lo[2]) * .22, .06, hi[1], "silt", 20)
@@ -219,10 +229,11 @@ def pilasters(m, w, step=8.0, out=.14, wide=1.1, sides=(-1, 1), start=4.0, head=
 
 
 def coping(m, w, out=.1, high=.35):
-    """A thicker rim along the top of a wall."""
+    """A thicker rim along the top of a wall: stones of 2 m where you can see them, longer ones high up."""
+    m.coped.add(id(w)); step = 2.0 if w["y1"] < 6 else 8.0
     lo, hi = np.zeros(3), np.zeros(3); i = 0 if w["axis"] == "x" else 2
-    for a, b in segments(w["a0"] - out, w["a1"] + out, 8.0):
-        lo[i], hi[i] = a + .01, b - .01; lo[2 - i], hi[2 - i] = w["at"] - w["t"] / 2 - out, w["at"] + w["t"] / 2 + out; lo[1], hi[1] = w["y1"] - high, w["y1"] + .02
+    for a, b in segments(w["a0"] - out, w["a1"] + out, step):
+        lo[i], hi[i] = a + .005, b - .005; lo[2 - i], hi[2 - i] = w["at"] - w["t"] / 2 - out, w["at"] + w["t"] / 2 + out; lo[1], hi[1] = w["y1"] - high, w["y1"] + .02
         m.box(lo.copy(), hi.copy(), .08, style="clean", skip="")
 
 
@@ -231,24 +242,47 @@ def draw_wall(m, w, **k):
     hull = w["kind"] == "hull"
     k = dict(dict(bay=4.0 if not small else 2.0, frame="steel" if not hull else None, mat="hull" if hull else "concrete"), **k)
     m.wall(w["axis"], w["at"], w["t"], w["a0"], w["a1"], w["y0"], w["y1"], w["holes"], base=w["base"], **k)
+    foot_ = not hull and not small and w["t"] >= .4
     for sd in (-1, 1):                                       # weed along the foot, not in the doors
         c = w["at"] + sd * (w["t"] / 2 + .01); stops = [w["a0"], *[e for h in w["holes"] if h[2] < w["y0"] + .1 for e in h[:2]], w["a1"]]
         for a, b in zip(stops[::2], stops[1::2]):
             p, q = ((a, c), (b, c)) if w["axis"] == "x" else ((c, a), (c, b)); m.weed(p, q, (0, sd) if w["axis"] == "x" else (sd, 0), w["base"], .55, 3.5)
+        if foot_ and abs(w["base"] - w["y0"]) < .01:         # the kicker the formwork stood on
+            f = w["at"] + sd * w["t"] / 2; y = w["y0"]; X = (lambda u, v, c: (u, v, c)) if w["axis"] == "x" else (lambda u, v, c: (c, v, u)); n = X(0, 0, sd)
+            for a, b in zip(stops[::2], stops[1::2]):
+                if b - a < .4: continue
+                for c, d in segments(a, b, 6.0): m.face([X(c, y, f + sd * .035), X(d, y, f + sd * .035), X(d, y + .11, f + sd * .035), X(c, y + .11, f + sd * .035)], n, base=y); m.face([X(c, y + .11, f + sd * .035), X(d, y + .11, f + sd * .035), X(d, y + .30, f - sd * .002), X(c, y + .30, f - sd * .002)], np.add(n, (0, .3, 0)), base=y - .25)
+                for u, d in ((a, -1), (b, 1)): m.face([X(u, y, f - sd * .01), X(u, y, f + sd * .035), X(u, y + .11, f + sd * .035), X(u, y + .30, f - sd * .002)], X(d, 0, 0), base=y)
+        if w["kind"] == "concrete" and w["y1"] - w["y0"] >= 2.8:      # here and there the skin is gone, and the bars show
+            g = at_random(w["at"], w["a0"], w["y0"], sd); f = w["at"] + sd * w["t"] / 2
+            for _ in range(g.poisson((w["a1"] - w["a0"]) / 11)):
+                u, v, r = g.uniform(w["a0"] + .6, w["a1"] - .6), w["y0"] + g.uniform(.7, 3.3), g.uniform(.12, .38)
+                if any(h[0] - r - .4 < u < h[1] + r + .4 and v < h[3] + r + .4 for h in w["holes"]) or v + r > w["y1"] - .3: continue
+                m.spall((u, v, f) if w["axis"] == "x" else (f, v, u), (0, 0, sd) if w["axis"] == "x" else (sd, 0, 0), r, 2 if r > .2 else 1)
 
 
 @look("hall_roof", "switch_roof", "alcove_roof", "bay_roof", "cabin_roof", "roof")
 def roof(m, lo, hi, q):
-    """A slab with a sealed skin on top, joints below every 4 m."""
-    lo, hi = np.array(lo, float), np.array(hi, float); c = .1
-    m.box(lo, hi, c, style="clean", skip="bt")
+    """A slab with a kerb and rolled gravel on top, joints below every 4 m with the dark behind them."""
+    lo, hi = np.array(lo, float), np.array(hi, float); c = .1; w = hi - lo
+    if min(w[0], w[2]) > 2.4 and w[1] >= .24:
+        m.box(lo, hi, c, style="clean", skip="b"); k = .28; y = hi[1] + .006; m.face([(lo[0] + k, y, lo[2] + k), (hi[0] - k, y, lo[2] + k), (hi[0] - k, y, hi[2] - k), (lo[0] + k, y, hi[2] - k)], (0, 1, 0), "top"); outlets(m, lo + k, hi - k, y)
+    else: m.box(lo, hi, c if w[1] > .3 else .05, style="clean", skip="b")
+    b = .012; deep = min(.16, w[1] * .5); m.face([(lo[0] + b, lo[1] + deep, lo[2] + b), (hi[0] - b, lo[1] + deep, lo[2] + b), (hi[0] - b, lo[1] + deep, hi[2] - b), (lo[0] + b, lo[1] + deep, hi[2] - b)], (0, -1, 0), "seal")
     for i, (x0, x1) in enumerate(segments(lo[0], hi[0], 4)):
         for j, (z0, z1) in enumerate(segments(lo[2], hi[2], 4)):
             g = .03
-            m.face([(x0, hi[1], z0), (x1, hi[1], z0), (x1, hi[1], z1), (x0, hi[1], z1)], (0, 1, 0), "floor")
             m.face([(x0 + g, lo[1], z0 + g), (x1 - g, lo[1], z0 + g), (x1 - g, lo[1], z1 - g), (x0 + g, lo[1], z1 - g)], (0, -1, 0))
             o, n = [(x0, z0), (x1, z0), (x1, z1), (x0, z1)], [(x0 + g, z0 + g), (x1 - g, z0 + g), (x1 - g, z1 - g), (x0 + g, z1 - g)]
             for e in range(4): f = (e + 1) % 4; m.face([(o[e][0], lo[1] + g, o[e][1]), (o[f][0], lo[1] + g, o[f][1]), (n[f][0], lo[1], n[f][1]), (n[e][0], lo[1], n[e][1])], (0, -1, 0))
+
+
+def outlets(m, lo, hi, y):
+    """Where the water leaves a roof: a grate in a dark, stained hollow, one for about 90 m2."""
+    w, d = hi[0] - lo[0], hi[2] - lo[2]; g = at_random(*(m.stack[-1][1] + lo), w, d)
+    for _ in range(max(1, round(w * d / 90)) if w * d > 25 else 0):
+        x, z = lo[0] + g.uniform(.12, .88) * w, lo[2] + g.uniform(.12, .88) * d
+        m.lathe((x, y, z), "y", [(.0, .17), (.025, .15), (.025, .11), (.004, .10)], 12, "steel"); m.lathe((x, y, z), "y", [(.006, .11), (.006, 0)], 12, "seal")
 
 
 def broken_edge(m, x0, x1, y0, y1, z, out, reach=1.2, axis="x"):
@@ -292,8 +326,12 @@ def ground(m, s, step=4.0):
     """Level ground, trenches with cast walls, covered ducts."""
     xs, zs, level = s.grid()
     def refine(v): return sorted({round(x, 4) for a, b in zip(v, v[1:]) for x in np.linspace(a, b, max(1, math.ceil((b - a) / step - .01)) + 1)} | {e for f in s.floors for e in (f[:2] if v is xs else f[2:4]) if v[0] < e < v[-1]})
-    X, Z = refine(xs), refine(zs)
-    kind = lambda x, z: next((f[4] for f in reversed(s.floors) if f[0] < x < f[1] and f[2] < z < f[3]), "silt")
+    dry = [r for r in s.rooms if abs(r["lo"][1]) < .3 and r["hi"][1] > 1.9 and (r["hi"][0] - r["lo"][0]) * (r["hi"][2] - r["lo"][2]) > 14]
+    X, Z = (sorted({round(e, 4) for e in v} | {round(r[k][i], 4) for r in dry for k in ("lo", "hi") if v[0] < r[k][i] < v[-1]}) for v, i in ((refine(xs), 0), (refine(zs), 2)))
+    X, Z = ([v[0]] + [b for a, b in zip(v, v[1:]) if b - a > .004] for v in (X, Z))
+    under = lambda x, z: any(r["lo"][0] - .01 < x < r["hi"][0] + .01 and r["lo"][2] - .01 < z < r["hi"][2] + .01 for r in dry)
+    plain_ = lambda x, z: next((f[4] for f in reversed(s.floors) if f[0] < x < f[1] and f[2] < z < f[3]), "silt")
+    kind = lambda x, z: (lambda k: "floor_in" if k == "floor" and under(x, z) else k)(plain_(x, z))
     for x0, x1 in zip(X, X[1:]):
         for z0, z1 in zip(Z, Z[1:]):
             cx, cz = (x0 + x1) / 2, (z0 + z1) / 2; c = level(cx, cz); q = lambda y: [(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)]
@@ -311,6 +349,27 @@ def ground(m, s, step=4.0):
                 else:
                     if o[0] > y + .01: side(y, min(o[0], top))
                     if o[1] and not c[1]: side(-.3, 0)
+
+
+    for r in dry: wet_edges(m, s, r, plain_, level)
+
+
+def wet_edges(m, s, r, kind, level):
+    """Under a roof the floor is dry, but not where it is open to the yard: there the wet comes in, in tongues."""
+    x0, z0, x1, z1 = r["lo"][0], r["lo"][2], r["hi"][0], r["hi"][2]
+    solid = [q for q in s.solids if q["kind"] in ("concrete", "hull", "roof", "small") and q["hi"][1] > .9 and q["lo"][1] < .3]
+    shut = lambda x, z: any(q["lo"][0] - .02 < x < q["hi"][0] + .02 and q["lo"][2] - .02 < z < q["hi"][2] + .02 for q in solid) or any(o is not r and o["lo"][0] < x < o["hi"][0] and o["lo"][2] < z < o["hi"][2] and o["lo"][1] < .5 for o in s.rooms)
+    for a, b, inn in (((x0, z0), (x1, z0), (0, 1)), ((x0, z1), (x1, z1), (0, -1)), ((x0, z0), (x0, z1), (1, 0)), ((x1, z0), (x1, z1), (-1, 0))):
+        a, b, inn = np.array(a), np.array(b), np.array(inn); L = np.linalg.norm(b - a); t = (b - a) / L; n = int(L / .2); run = []
+        for i in range(n + 2):
+            u = (i + .5) * L / n; p = a + t * u; q = p - inn * .3
+            if i <= n - 1 and not shut(*q) and kind(*(p + inn * .1)) == "floor": run.append(u); continue
+            if len(run) > 3:
+                g = at_random(*(a + t * run[0]), *(a + t * run[-1])); u0, u1 = run[0] - .1, run[-1] + .1; w = u1 - u0; k = max(6, int(w / .22)); us = np.linspace(u0, u1, k); ph = g.uniform(0, 6.28, 4); e = np.minimum(us - u0, u1 - us)
+                d = (.75 + .35 * np.sin(us * 1.3 + ph[0]) + .28 * np.sin(us * 2.9 + ph[1]) + .16 * np.sin(us * 6.7 + ph[2])) * np.clip(.55 + w * .10, .6, 1.5) * np.clip(.35 + e / .5, 0, 1) + g.uniform(-.12, .12, k); d = np.maximum(d, .05); y = .005
+                P = np.array([[*(a + t * v - inn * .02), 0] for v in us] + [[*(a + t * v * 1 + inn * c + t * o), 0] for v, c, o in zip(us, d, g.uniform(-.08, .08, k))]); P = np.c_[P[:, 0], np.full(2 * k, y), P[:, 1]]
+                ok = lambda j: level(P[j, 0], P[j, 2]) is None; m.sheet(P, [q for i in range(k - 1) if ok(k + i) and ok(k + i + 1) and ok(i) and ok(i + 1) for q in ((i, i + 1, k + i + 1), (i, k + i + 1, k + i))], (0, 1, 0), "floor")
+            run = []
 
 
 @look("ramp")
@@ -335,10 +394,59 @@ def plain(m, lo, hi, q):
     m.box(lo, hi, .06); fringe(m, lo, hi)
 
 
+def hearts(m, s, deep=.30):
+    """The inside of the big masses that a site draws from faces of its own: dark, so that no sky comes through their joints. Last of
+    all, and only as big as fits behind what is really drawn there."""
+    todo = [q for q in s.solids if q.get("draw") is False and q["kind"] in ("concrete", "roof") and q["name"] != "prop" and "ramp" not in q and not any(q["name"] == w["name"] for w in s.walls)]
+    todo = [(np.array(q["lo"], float), np.array(q["hi"], float)) for q in todo]; todo = [(a, b) for a, b in todo if min(b - a) >= 1.1 and np.prod(b - a) >= 30]
+    if not todo: return
+    R, o = m.stack[-1]
+
+    def fill():
+        T = [np.vstack(P)[np.concatenate(I).reshape(-1, 3)] for (_, _, mat, near), (P, _, _, I) in m.parts.items() if not near and mat != "seal"]
+        T = (np.vstack(T) - o) @ R; w = np.array([(i, j, 6 - i - j) for i in range(7) for j in range(7 - i)]) / 6.0; m.stack.append((R, o)); lo, hi = T.min(1), T.max(1)
+        for a, b in todo:
+            on = np.all((hi > a) & (lo < b), 1); X = (w @ T[on]).reshape(-1, 3) if on.any() else np.zeros((0, 3)); a, b = a + deep, b - deep
+            for _ in range(12):                              # step back from every face that lies inside
+                X = X[np.all((X > a - .2) & (X < b + .2), 1)]
+                if not len(X) or min(b - a) < .3: break
+                d = np.c_[X - a, b - X]; k = np.bincount(d.argmin(1), minlength=6).argmax(); mine = d[d.argmin(1) == k, k].max() + .3
+                if k < 3: a = a + np.eye(3)[k] * mine
+                else: b = b - np.eye(3)[k - 3] * mine
+            if min(b - a) >= .3 and not len(X): m.box(a, b, 0, "seal", skip="")
+        m.stack.pop()
+    m.later.append(fill)
+
+
+def covered(s, w):
+    """Whether something lies on this wall."""
+    y = w["y1"]
+    for u in np.linspace(w["a0"] + .1, w["a1"] - .1, max(3, int((w["a1"] - w["a0"]) / 1.0))):
+        x, z = (u, w["at"]) if w["axis"] == "x" else (w["at"], u)
+        if any(q["lo"][0] < x < q["hi"][0] and q["lo"][2] < z < q["hi"][2] and q["lo"][1] - .3 < y < q["hi"][1] + .25 and q["hi"][1] > y + .05 for q in s.solids): return True
+    return False
+
+
+def floor_under(s):
+    """(x, z) -> (height, material) of the ground that a site brings."""
+    _, _, level = s.grid()
+    def at(x, z):
+        if not (s.x0 < x < s.x1 and s.z0 < z < s.z1): return None
+        c = level(x, z)
+        if c is not None and not c[1]: return c[0], "silt" if c[0] > -2.05 else "deep"
+        return 0.0, next((f[4] for f in reversed(s.floors) if f[0] < x < f[1] and f[2] < z < f[3]), "silt")
+    return at
+
+
 def dress(s, seed=1):
     """The whole of a Site, from its data."""
-    m = Mesh(seed, getattr(s, "chunk", CHUNK))
-    if s.own_ground: ground(m, s)
+    m = Mesh(seed, getattr(s, "chunk", CHUNK)); m.coped = set()
+    ways = [[(r[0], r[-1]) for r in [q["at"], *q["route"], q["at"]]] for q in s.posts if q["route"]] + [[(q[0], q[1]) for q in r[2]] for r in s.routes]
+    for w in s.walls:                                        # doors are trodden too
+        for h in w["holes"]:
+            if h[2] <= w["y0"] + .4: c = (h[0] + h[1]) / 2; ways.append([(c, w["at"] - 1.2), (c, w["at"] + 1.2)] if w["axis"] == "x" else [(w["at"] - 1.2, c), (w["at"] + 1.2, c)])
+    m.traffic = [(a, b) for w in ways for a, b in zip(w, w[1:])]
+    if s.own_ground: m.ground_at = floor_under(s); ground(m, s)
     for q in s.solids:
         if q["kind"] == "loot" or q.get("draw") is False: continue
         f = LOOKS.get(q["name"]) or (ramp if "ramp" in q else plain)
@@ -347,5 +455,8 @@ def dress(s, seed=1):
         if q.get("draw") is False: continue
         w, h, d = q["size"]; m.push(*q["at"], q["yaw"]); (LOOKS.get(q["name"]) or plain)(m, np.array([-w / 2, 0, -d / 2]), np.array([w / 2, h, d / 2]), q); m.pop()
     for w in s.walls: draw_wall(m, w)
+    hearts(m, s)
+    top_free = [w for w in s.walls if w["kind"] == "concrete" and .4 <= w["t"] <= 1.6 and w["y1"] - w["y0"] >= 1.0 and w["a1"] - w["a0"] > 1.2 and not covered(s, w)]
+    m.later.append(lambda: [coping(m, w, .06, .16) for w in top_free if id(w) not in m.coped])      # after the site's own extras, which may have done it their way
     for l in s.lamps: lamp(m, l)
     return m
