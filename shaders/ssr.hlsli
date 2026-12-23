@@ -1,0 +1,64 @@
+// Reflections found in the picture itself, for wet ground (mesh.frag.hlsl) and water (water.frag.hlsl). The includer
+// declares SceneDepth and PrevColor and includes frame.hlsli first.
+#ifndef SD_SSR_HLSLI
+#define SD_SSR_HLSLI
+
+// Walk along the reflected ray over the picture, from pixel to pixel in growing
+// steps, and read last frame's image where the ray goes behind something. What is not found is for the caller
+// to fill with the sky, which is also what most rays outdoors end in: so every end here fades into it.
+float3 traceReflection(float3 P, float3 N, float3 V, float roughness, float noise, out float confidence) {
+    confidence = 0.0;
+    float3 R = reflect(-V, N);
+    static const float kReach = 140.0;  // m
+    float4 from = mul(ViewProj, float4(P, 1.0)), way = mul(ViewProj, float4(R, 0.0));
+    float reach = way.w < 0.0 ? min(kReach, (from.w - Jitter.z * 2.0) / -way.w) : kReach;  // as far as the eye, when it comes back
+    if (reach <= 0.05) return 0.0;
+    float4 to = from + way * reach;
+    float2 uv0 = float2(from.x, -from.y) / from.w * 0.5 + 0.5, uv1 = float2(to.x, -to.y) / to.w * 0.5 + 0.5;
+    float k0 = 1.0 / from.w, k1 = 1.0 / to.w;  // 1 / depth is linear over the picture
+    float2 delta = uv1 - uv0;
+    float2 safe = abs(delta) > 1e-7 ? delta : float2(1e-7, 1e-7);
+    float2 leave = ((delta > 0.0 ? float2(1.0, 1.0) : float2(0.0, 0.0)) - uv0) / safe;
+    float last = saturate(min(leave.x, leave.y));
+    float pixels = length(delta * RenderSize.xy) * last;
+    if (pixels < 2.0) return 0.0;
+
+    // Seen at a low angle one pixel covers metres of ground: without this it would mirror itself.
+    float bias = 0.02 + 0.0010 * from.w / max(dot(N, V), 0.01);
+    float steps = Options.w;
+    float before = 0.0, zBefore = from.w, hit = -1.0;
+    [loop] for (float i = 0.0; i < steps; i += 1.0) {
+        float x = (i + 0.35 + 0.65 * noise) / steps;
+        float s = last * min(max(x * x * 0.9 + x * 0.1, (i + 1.0) / pixels), 1.0);
+        float z = 1.0 / lerp(k0, k1, s);
+        float sceneZ = linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, uv0 + delta * s, 0).r);
+        float thickness = 0.35 + 0.02 * z;
+        if (max(z, zBefore) > sceneZ + bias && min(z, zBefore) < sceneZ + thickness) {
+            float a = before, b = s;
+            [unroll] for (int k = 0; k < 6; ++k) {
+                float m = (a + b) * 0.5;
+                if (1.0 / lerp(k0, k1, m) > linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, uv0 + delta * m, 0).r) + bias * 0.5) b = m; else a = m;
+            }
+            // A ray that only passed behind an edge does not end there.
+            float off = 1.0 / lerp(k0, k1, b) - linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, uv0 + delta * b, 0).r);
+            if (off < thickness) { hit = b; break; }
+        }
+        before = s;
+        zBefore = z;
+        if (s >= last) break;
+    }
+    if (hit < 0.0) return 0.0;
+
+    float2 hitUv = uv0 + delta * hit;
+    float3 hitWorld = worldFromDepth(hitUv, SceneDepth.SampleLevel(SceneDepthSampler, hitUv, 0).r, InvViewProj);
+    float2 prevUv = projectToUv(hitWorld, PrevViewProj).xy;
+    float2 edge = smoothstep(0.0, 0.12, min(hitUv, 1.0 - hitUv)) * smoothstep(0.0, 0.02, min(prevUv, 1.0 - prevUv));
+    confidence = edge.x * edge.y;
+    confidence *= saturate(1.0 - (roughness - 0.25) / 0.35);                   // fade out on rough surfaces
+    confidence *= saturate(1.0 + way.w * 3.0);                                 // what faces away from the eye is not in the picture
+    confidence *= saturate((1.0 - length(hitWorld - P) / kReach) * 4.0);
+    float3 c = PrevColor.SampleLevel(PrevColorSampler, prevUv, 0).rgb;
+    return min(c, 64.0);  // tame fireflies
+}
+
+#endif

@@ -57,6 +57,7 @@ cbuffer FrameFS : SD_FRAME_REGISTER {
                               // z how high over the horizon the cloud ends (tangent), w how open it is there
     float4 FogSun;            // rgb linear colour of the haze towards the sun, w how narrow (0 = off)
     float4 RoomGrid[MAX_DARK_ROOMS]; // points of its daylight along x, y, z (rooms.hlsli), w 1 = it has some
+    float4 Sea;               // x world height of the open sea (far below everything: none)
     Light Lights[MAX_POINT_LIGHTS];
 };
 

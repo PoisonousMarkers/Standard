@@ -448,6 +448,7 @@ void RaidScene::fixedUpdate(float dt) {
     lootEvents();
     takeEvents();
     m_props.place(m_game->raid(), skip);
+    m_props.setWind(0.45f * glm::length(environment.cloudWind)); // slower down here than up at the clouds
     if (m_game->raid()->ended()) {
         finish();
         return;

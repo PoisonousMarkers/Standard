@@ -4,6 +4,7 @@
 #include "render/CloudNoise.h"
 #include "render/Color.h"
 #include "render/Renderer.h"
+#include "render/FluidRenderer.h"
 #include "render/TerrainRenderer.h"
 #include "rhi/GpuDevice.h"
 #include <SDL3/SDL.h>
@@ -70,6 +71,7 @@ struct FrameConstants {
     vec4 skyLight;
     vec4 fogSun;
     vec4 roomGrid[Environment::kMaxDarkRooms];
+    vec4 sea;
     LightGPU lights[Renderer::kMaxPointLights];
 };
 static_assert(sizeof(FrameConstants) <= 4096); // copied into Renderer::m_frameData
@@ -197,6 +199,7 @@ void Renderer::updateFrameConstants() {
     }
     fc.wetParams = vec4(share(m_env.wetness), share(m_env.puddles), share(m_env.rain), std::max(m_env.puddleScale, 0.01f));
     fc.wetLine = vec4(m_env.wetLine, std::max(m_env.wetLineSoft, 0.01f), share(m_env.wetLineStrength), share(m_env.wetLinePuddles));
+    fc.sea = vec4(m_fluid ? m_fluid->seaLevel() : -1.0e6f, 0.0f, 0.0f, 0.0f);
     const int rooms = std::clamp(m_env.darkRoomCount, 0, Environment::kMaxDarkRooms);
     fc.roomParams.x = static_cast<float>(rooms);
     for (int i = 0; i < rooms; ++i) {
@@ -947,6 +950,15 @@ void Renderer::passLighting(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>&
 // 5. Volumetric fog (half resolution), laid over the picture.
 void Renderer::passFog(SDL_GPUCommandBuffer* cmd) {
     if (!m_env.fog || !m_settings.volumetricFog || m_settings.debugView != RenderSettings::Debug::None) return;
+    if (m_fluid && m_fluid->underWater()) { // no haze of the air between things down here; the particles read it all the same
+        SDL_GPUColorTargetInfo none{};
+        none.texture = m_fogBlur.texture;
+        none.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
+        none.load_op = SDL_GPU_LOADOP_CLEAR;
+        none.store_op = SDL_GPU_STOREOP_STORE;
+        SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, &none, 1, nullptr));
+        return;
+    }
     fullscreen(cmd, m_fogPipeline, m_fog, {m_sceneDepth.texture, m_shadowMaps.texture, m_cascades.texture, m_skyMap.texture, m_roomLight.texture}, m_frameData,
                m_frameDataSize, 0, false, {m_pointClamp, m_pointClamp, m_pointClamp, m_trilinearClamp, m_linearClamp});
     fullscreen(cmd, m_fogBlurPipeline, m_fogBlur, {m_fog.texture, m_sceneDepth.texture}, m_frameData, m_frameDataSize,

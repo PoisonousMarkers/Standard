@@ -20,6 +20,10 @@ cbuffer WaterConstants : WATER_REGISTER {
     LiquidLook WaterLook;
     float4 WaterGrid;             // centre x, centre z, cells before it along x and z
     float4 WaterGridCell;         // metres at the centre (0 = an even grid), even cells to either side, growth
+    float4 SeaWind;               // xy unit vector the wind blows to, z spread of the short waves' slopes (0 = no open sea), w metres of
+                                  // height that go with it
+    float4 SeaBedAt;              // x, z of the bed picture's corner, 1 / its size
+    float4 SeaBedHeight;          // lowest ground, range (0 = no picture)
 };
 
 // World (x, z) to the volume's own axes.

@@ -89,12 +89,19 @@ WeatherWet weatherWet(float3 P, float3 geomN, float flatness, float relief) {
 // ones only get glossier (Lagarde, "Water drop"). moves: a machine's shell stays light.
 void applyWeather(inout float3 albedo, inout float roughness, inout float3 normal, inout float occlusion, float metallic,
                   float3 P, float3 geomN, float flatness, float relief) {
+    float drowned = saturate((Sea.x - P.y) * 60.0);  // under the sea: soaked, and without a film or pools that shine
+    if (drowned >= 1.0) {
+        float soaks = (1.0 - metallic) * saturate((roughness - 0.45) / 0.35);
+        albedo *= lerp(1.0, 0.64, soaks * lerp(0.5, 1.0, flatness));
+        roughness = 0.9;
+        return;
+    }
     WeatherWet w = weatherWet(P, geomN, flatness, relief);
     if (w.wet + w.puddle <= 0.0) return;
     float porous = (1.0 - metallic) * saturate((roughness - 0.45) / 0.35);
     // Darker sooner than glossier: a half-wet edge must not shine more than what is wet through.
     float soaked = max(max(w.damp, w.puddle), w.wet * (2.0 - w.wet));
-    albedo *= lerp(1.0, lerp(1.0, 0.42, porous * lerp(0.5, 1.0, flatness)), soaked);
+    albedo *= lerp(1.0, lerp(1.0, 0.64, porous * lerp(0.5, 1.0, flatness)), soaked);
     roughness = lerp(roughness, min(roughness, lerp(0.22, 0.36, porous)), smoothstep(0.3, 0.9, max(w.wet, w.damp * 0.8)));
     // Wet ground far off and seen flat: only the wet crests show, level with one another, and mirror the sky.
     float3 toEye = CameraPos.xyz - P;

@@ -1,4 +1,4 @@
-#include "Mist.h"
+#include "GroundMist.h"
 #include <algorithm>
 
 namespace wl {
@@ -19,7 +19,7 @@ float chance(int x, int z, int salt) { // 0..1, the same for the same place
 }
 } // namespace
 
-void Mist::draw(Renderer& renderer, const Sim& sim, double seconds, float thick) {
+void GroundMist::draw(Renderer& renderer, const Sim& sim, double seconds, float thick) {
     const Field* field = sim.field();
     if (!field || !field->ground || thick <= 0.01f || m_detail < 0.3f) return;
     if (!m_picture) m_picture = renderer.loadTexture("fx/fx_gas_mist.png", false);

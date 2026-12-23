@@ -1076,6 +1076,9 @@ void FluidSystem::render(Renderer& renderer, float alpha) {
             draw.rippleRevision = state.ripples.revision();
         }
         draw.id = static_cast<u64>(entt::to_integral(e));
+        draw.wind = std::max(water.wind, 0.0f);
+        draw.windAngle = water.windAngle - glm::degrees(frame.yaw);
+        draw.bed = water.bed;
         renderer.drawWater(draw);
     }
 }

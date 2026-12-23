@@ -6,10 +6,14 @@
 
 SD_TEXTURE2D(SceneColor, 0);   // the frame so far (a copy)
 SD_TEXTURE2D(SceneDepth, 1);
+SD_TEXTURE2D(SkyMap, 2);
+SD_TEXTURE3D(RoomLight, 3);
+#include "skymap.hlsli"
+#include "rooms.hlsli"
 
 cbuffer UnderwaterFS : register(b1, space3) {
     LiquidLook Look;
-    float4 Volume;   // x surface height at the camera (world Y), y depth of the volume (m)
+    float4 Volume;   // x surface height at the camera (world Y), y depth of the volume (m), z 1 = open sea: silty, lit by the live sky
 };
 
 float4 main(PSInput input) : SV_Target0 {
@@ -20,6 +24,25 @@ float4 main(PSInput input) : SV_Target0 {
     float3 world = worldFromDepth(uv, min(depth, 0.99999), InvViewProj);
     float dist = min(length(world - CameraPos.xyz), 400.0);
     float3 scene = SceneColor.SampleLevel(SceneColorSampler, uv, 0).rgb;
+
+    if (Volume.z > 0.5) {
+        // Silt in the water: an even, dull light that is stronger from above, and in it things pale and end
+        // after a few metres. The grains drift by and make it uneven.
+        float3 dir = normalize(world - CameraPos.xyz);
+        float3 sky = SkyMap.SampleLevel(SkyMapSampler, float2(0.5, 0.5), SkyMapParams.y).rgb;
+        if (SkyLight.x <= 0.0) sky = Ambient.rgb;
+        if (RoomParams.x > 0.0) {
+            RoomDay day = roomDay(CameraPos.xyz);
+            sky *= lerp(1.0, day.amount, day.inside);
+        }
+        if (SunDirection.w > 0.5) sky += SunColor.rgb * INV_PI * 0.4 * max(SunDirection.y, 0.0);
+        const float3 clears = float3(1.0, 1.12, 1.45) / max(Look.tint.a * 3.6, 0.01);  // farther than from above, or nobody finds the way
+        float deep = max(Volume.x - CameraPos.y, 0.0);
+        float clouds = valueNoise(CameraPos.xyz * 0.35 + dir * 1.6 + float3(time * 0.05, time * 0.02, 0.0));
+        float3 veil = max(Look.tint.rgb, 0.002) * sky * (0.75 + 0.5 * clouds) * (0.35 + 1.5 * pow(0.5 + 0.5 * dir.y, 3.0)) * exp(-clears * (deep * 0.8));
+        float3 left = exp(-clears * dist * (0.85 + 0.3 * clouds));
+        return float4(max(scene * left + veil * 3.4 * (1.0 - left), 0.0), 1.0);
+    }
 
     float3 tint = max(Look.tint.rgb, 0.002);
     float tintDistance = max(Look.tint.a, 0.01);

@@ -5,7 +5,7 @@
 
 namespace wl {
 
-class Mist {
+class GroundMist {
 public:
     void setDetail(float share) { m_detail = share; } // GraphicsSettings::effects
     // Between beginFrame and endFrame, after the scene. `thick`: 0 to 1, of the weather.
