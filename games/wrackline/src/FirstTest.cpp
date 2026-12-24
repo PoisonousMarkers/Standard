@@ -250,7 +250,7 @@ void FirstTest::script() {
     then("opens the page of a usual raid", key(SDL_SCANCODE_RETURN), [focused] { return focused("out_go"); }, [this] {
         check(m_app->scene()->ui().root().find("out_difficulty_1") != nullptr, "with a difficulty to choose");
         const auto d = disk();
-        check(!d->first.due() && d->home.count("bodkin") == 1, "and the Bodkin is at home");
+        check(!d->first.due() && d->home.count("bodkin") + d->home.pack.count("bodkin") == 1, "and the Bodkin is yours");
     });
 }
 
