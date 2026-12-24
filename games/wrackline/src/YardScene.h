@@ -90,6 +90,7 @@ protected: // for scenes that add to this one
     virtual void closeMenus();
     void takeMouse(); // the game has the devices again, without what was pressed on a page
     virtual Soundscape::Place soundPlace() const { return m_mainMenu.visible() ? Soundscape::Place::Menu : menuOpen() ? Soundscape::Place::Paused : Soundscape::Place::Playing; }
+    virtual Sounds::Tail shotTail() const { return m_soundscape.indoors() ? Sounds::Tail::Hall : Sounds::Tail::Open; } // what a shot rings with here
     virtual bool menuOpen() const { return m_mainMenu.visible() || m_pauseMenu.visible(); }
     void stepped();     // after a step: what happened is shown, what was pressed is used up
     virtual void draw(float alpha, float dt); // figure, tracers, camera

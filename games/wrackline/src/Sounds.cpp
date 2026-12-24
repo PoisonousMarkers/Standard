@@ -1,7 +1,9 @@
 #include "Sounds.h"
+#include "Steps.h"
 #include "GunKinds.h"
 #include "Hud.h" // Mark
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <map>
 
@@ -22,7 +24,7 @@ constexpr std::pair<Fx, const char*> kFxNames[] = {
     {Fx::PulseCharge, "PulseCharge"}, {Fx::RobotPulse, "RobotPulse"}, {Fx::RailCharge, "RailCharge"}, {Fx::RailLocked, "RailLocked"},
     {Fx::Rail, "Rail"}, {Fx::Lob, "Lob"}, {Fx::Shell, "Shell"}, {Fx::RobotNotice, "RobotNotice"}, {Fx::RobotHostile, "RobotHostile"},
     {Fx::LarkWarning, "LarkWarning"}, {Fx::PlayerHit, "PlayerHit"}, {Fx::Splash, "Splash"}, {Fx::Melee, "Melee"}, {Fx::BoardDown, "BoardDown"},
-    {Fx::BoardUp, "BoardUp"}, {Fx::Footstep, "Footstep"}, {Fx::Jump, "Jump"}, {Fx::Land, "Land"}, {Fx::Slide, "Slide"}, {Fx::Climb, "Climb"},
+    {Fx::BoardUp, "BoardUp"}, {Fx::Footstep, "Footstep"}, {Fx::FootLift, "FootLift"}, {Fx::Jump, "Jump"}, {Fx::Land, "Land"}, {Fx::Slide, "Slide"}, {Fx::Climb, "Climb"},
     {Fx::Roll, "Roll"}, {Fx::Stroke, "Stroke"}, {Fx::DryClick, "DryClick"}, {Fx::ReloadStart, "ReloadStart"}, {Fx::MagazineOut, "MagazineOut"},
     {Fx::ReloadHands, "ReloadHands"}, {Fx::MagazineFree, "MagazineFree"}, {Fx::MagazineIn, "MagazineIn"}, {Fx::BoltBack, "BoltBack"}, {Fx::BoltHome, "BoltHome"},
     {Fx::ShellIn, "ShellIn"}, {Fx::ReloadDone, "ReloadDone"}, {Fx::Swap, "Swap"}, {Fx::BandageStart, "BandageStart"}, {Fx::BandageDone, "BandageDone"},
@@ -166,6 +168,7 @@ Mix mixFor(Fx fx) {
     case Fx::BoardDown: return {0.6f, 5.0f, 90.0f, 0.04f, 130};
     case Fx::BoardUp: return {0.4f, 5.0f, 60.0f, 0.04f, 110};
     case Fx::Footstep: return {0.30f, 3.0f, 25.0f, 0.08f, 100};
+    case Fx::FootLift: return {0.30f, 3.0f, 15.0f, 0.10f, 90};
     case Fx::Jump: return {0.35f, 3.0f, 25.0f, 0.06f, 120};
     case Fx::Land: return {0.55f, 3.0f, 30.0f, 0.06f, 130};
     case Fx::Slide: return {0.50f, 3.0f, 30.0f, 0.05f, 130};
@@ -282,8 +285,9 @@ struct Sounds::Impl {
         SoundGroup middle, far;
     };
     std::map<std::pair<Fx, int>, Distant> distant; // the same recordings from further off
-    SoundGroup tail, tailIndoor; // what the open flats give back of a shot, and what a room does
+    std::array<SoundGroup, Sounds::kTails> tails; // what the place gives back of a shot, by Tail
     SoundGroup past; // a rail shot going by
+    SoundGroup gear; // straps and cloth, with some of your steps
 };
 
 void Sounds::build(JobSystem* jobs) {
@@ -469,6 +473,7 @@ void Sounds::make(Impl& all) {
         return Clip(1.6f, s).tone(0.0f, 0.01f, 0.35f, 0.9f, 165, 41, 1.1f, 0.2f).noise(0.0f, 0.004f, 0.06f, 0.5f, 900, 60).noise(0.35f, 0.003f, 0.05f, 0.5f, 700, 60).make(0.8f);
     });
     set(Fx::Footstep, 6, step);
+    set(Fx::FootLift, 2, [](u32 s) { return Clip(0.25f, s).noise(0.0f, 0.08f, 0.03f, 0.4f, 500, 120, 1400).make(0.5f); });
     set(Fx::Jump, 2, [](u32 s) {
         return Clip(0.24f, s).noise(0.0f, 0.02f, 0.035f, 0.7f, 1500, 250, 3000).tone(0.0f, 0.003f, 0.02f, 0.5f, 110, 80, 0.04f).make(0.65f);
     });
@@ -613,9 +618,10 @@ void Sounds::use(SoundBank& bank) {
         }
     for (const auto& [mark, name] : kMarkNames)
         if (const SoundGroup& g = bank.group(bank.forMark(name)); !g.empty()) m->marks[static_cast<size_t>(mark)] = g;
-    m->tail = bank.group("tail_open");
-    m->tailIndoor = bank.group("tail_indoor");
+    static constexpr std::array<const char*, kTails> kTailNames{"tail_open", "tail_small", "tail_tunnel", "tail_indoor", "tail_hull"};
+    for (size_t i = 0; i < kTails; ++i) m->tails[i] = bank.group(kTailNames[i]);
     m->past = bank.group("rail_past");
+    m->gear = bank.group("gear_move");
 }
 
 bool Sounds::recorded(Fx type, int value) const { return m && m->recorded.count({type, std::clamp(value, 0, kMostValues - 1)}) > 0; }
@@ -666,8 +672,10 @@ int Sounds::heardAs(const FxEvent& e) const {
     if (e.type == Fx::Splash) return e.strength > 0.5f ? 1 : 0;
     // The value of a hit on a wall is the gun it came from, which makes no difference to the wall.
     if (e.type == Fx::WallHit) return m_surface ? m_surface(e) : Concrete;
-    if (e.type == Fx::Footstep && e.value == Concrete && m_surface) return m_surface(e);
-    return e.value;
+    const bool foot = e.type == Fx::Footstep || e.type == Fx::FootLift, body = e.type == Fx::Land || e.type == Fx::Slide || e.type == Fx::Roll;
+    if (!foot && !body) return e.value;
+    const int on = e.value == Concrete && m_surface ? m_surface(e) : e.value;
+    return e.type == Fx::Footstep && on == Silt && e.strength >= steps::kRunning ? SiltRun : on;
 }
 
 bool Sounds::railPasses(const FxEvent& rail, const vec3& listener, vec3* at) {
@@ -678,7 +686,25 @@ bool Sounds::railPasses(const FxEvent& rail, const vec3& listener, vec3* at) {
     return glm::length(listener - near) <= kPastWithin;
 }
 
-void Sounds::play(Audio& audio, const FxEvent& e, const vec3& listener) {
+vec3 Sounds::feltAt(const FxEvent& hit, const vec3& listener) {
+    const vec3 way = hit.position - listener;
+    return glm::length(way) > 1.0f ? listener + glm::normalize(way) : hit.position;
+}
+
+void Sounds::playStep(Audio& audio, const FxEvent& e, const PlayParams& step) {
+    const bool heavy = e.type == Fx::Land || e.strength >= steps::kRunning;
+    if (!m || m->gear.empty() || (!heavy && std::uniform_real_distribution<float>()(m_rng) > 0.4f)) return;
+    PlayParams p = step; // the recordings are as much softer than a step as they should be
+    p.priority = 80;
+    p.occlusion = false;
+    audio.play3D(m->gear, e.position + vec3(0, 1.1f, 0), p);
+}
+
+void Sounds::play(Audio& audio, const FxEvent& told, const vec3& listener) {
+    FxEvent e = told;
+    if (e.type == Fx::PlayerHit) e.position = feltAt(e, listener);
+    if (e.type == Fx::Footstep) m_step = e.strength;
+    if (e.type == Fx::FootLift && (heardAs(e) != Silt || std::uniform_real_distribution<float>()(m_rng) > steps::pullChance(m_step))) return;
     if (vec3 at(0.0f); e.type == Fx::Rail && m && !m->past.empty() && m_volume > 0.0f && railPasses(e, listener, &at)) {
         PlayParams p;
         p.volume = m_volume;
@@ -695,7 +721,9 @@ void Sounds::play(Audio& audio, const FxEvent& e, const vec3& listener) {
     if (versions.empty()) return;
     PlayParams p;
     p.volume = mix.volume * m_volume;
-    if (e.type == Fx::Footstep || e.type == Fx::Land || e.type == Fx::Splash || e.type == Fx::RobotStep) p.volume *= math::lerp(0.35f, 1.0f, math::saturate(e.strength));
+    if (e.type == Fx::Footstep || e.type == Fx::Land || e.type == Fx::FootLift || e.type == Fx::Splash || e.type == Fx::RobotStep) p.volume *= math::lerp(0.35f, 1.0f, math::saturate(e.strength));
+    if (e.type == Fx::FootLift) p.volume *= math::lerp(0.4f, 1.0f, math::saturate(m_step / 0.6f)); // softly set down, softly taken up
+    if (e.type == Fx::Footstep) p.volume *= steps::worn(e.steady);
     if (e.type == Fx::RobotPulse && e.value == static_cast<int>(RobotKind::Picker)) p.volume *= 0.6f; // six in half a second
     p.pitchVariation = mix.pitch;
     p.volumeVariation = 0.06f;
@@ -714,18 +742,30 @@ void Sounds::play(Audio& audio, const FxEvent& e, const vec3& listener) {
         p.priority = h.volume < 0.7f ? mix.priority - 30 : mix.priority; // the softer of two goes first
         audio.play3D(*h.group, e.position, p);
     }
+    if (e.type == Fx::Footstep || e.type == Fx::Land) {
+        p.volume = volume;
+        playStep(audio, e, p);
+    }
     p.volume = volume;
     p.airAbsorption = 1.0f;
     p.minDistance = mix.nearest;
-    if (const SoundGroup& tail = m_indoors && !m->tailIndoor.empty() ? m->tailIndoor : m->tail; e.type == Fx::MuzzleFlash && !tail.empty()) {
+    if (e.type == Fx::MuzzleFlash && !tail().empty()) {
         // Shots in a row share their echo: a new one every so often, never a pile of them.
         p.volume *= 0.5f;
         p.priority = 120;
         p.cooldown = 0.12f;
         p.maxInstances = 3;
         p.spread = 0.7f;
-        audio.play3D(tail, e.position, p);
+        audio.play3D(tail(), e.position, p);
     }
+}
+
+const SoundGroup& Sounds::tailOf(Tail t) const {
+    static const SoundGroup none;
+    if (!m) return none;
+    const auto of = [&](Tail wanted) -> const SoundGroup& { return m->tails[static_cast<size_t>(wanted)]; };
+    if (t == Tail::Open || (of(t).empty() && of(Tail::Hall).empty())) return of(Tail::Open);
+    return of(t).empty() ? of(Tail::Hall) : of(t);
 }
 
 void Sounds::mark(Audio& audio, int mark) {

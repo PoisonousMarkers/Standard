@@ -218,6 +218,7 @@ private:
     void fire(const GunEvents& e);
     void stepBullets(float dt);
     void hurt(float damage, const vec3& from, bool pastVest = false);
+    void stepSounds(const MotorEvents& ev, int ground, float overWater, float dt); // ground: a Sounds::Surface
     void rules(float dt); // things that come back
     void buildPickups(const Art& art);
     void stepPickups(float dt);
@@ -284,6 +285,7 @@ private:
     float m_vest = 0.0f, m_vestMost = 0.0f;
     std::vector<Pickup> m_pickups;
     bool m_wasInWater = false;
+    float m_steady = 0.0f, m_lastStep = 0.0f; // s walked on without a change, and the last step's strength
     RangeBoard m_board;
 };
 

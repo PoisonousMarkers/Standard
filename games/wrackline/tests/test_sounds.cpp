@@ -97,7 +97,7 @@ TEST_CASE("A splash goes by its size, a hit on a wall not by the gun, and a step
     CHECK(sounds.heardAs(e) == 1);
     e = {.type = Fx::WallHit, .value = kBodkin};
     CHECK(sounds.heardAs(e) == Sounds::Concrete);
-    e = {.type = Fx::Footstep, .value = Sounds::Silt};
+    e = {.type = Fx::Footstep, .value = Sounds::Silt, .strength = 0.6f};
     CHECK(sounds.heardAs(e) == Sounds::Silt);
     CHECK(sounds.heardAs({.type = Fx::MuzzleFlash, .value = kScupper}) == kScupper);
 

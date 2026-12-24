@@ -642,7 +642,7 @@ void YardScene::draw(float alpha, float dt) {
         SD_PROFILE_SCOPE("Effects");
         m_effects.update(dt); // before the new ones, so a flash is drawn at full strength at least once
     }
-    m_sounds.setIndoors(m_soundscape.indoors());
+    m_sounds.setTail(shotTail());
     m_effects.on(*m_sim);
     for (const FxEvent& e : m_shown) {
         SD_PROFILE_SCOPE("Effects begin");

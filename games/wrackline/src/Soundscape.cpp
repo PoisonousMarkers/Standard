@@ -77,12 +77,12 @@ void Soundscape::setVolume(float v) {
     m_radio.setVolume(v);
 }
 
-VoiceId Soundscape::once(Audio& audio, const std::string& name, const vec3& at) {
+VoiceId Soundscape::once(Audio& audio, const std::string& name, const vec3& at, float level) {
     const SoundGroup& g = m_bank.group(name);
     if (g.empty() || m_volume <= 0.0f) return kNoVoice;
     const SoundSpec* s = m_bank.find(name);
     PlayParams p;
-    p.volume = s->volume * m_volume;
+    p.volume = s->volume * m_volume * level;
     p.pitchVariation = 0.04f;
     p.minDistance = s->nearest;
     p.maxDistance = s->farthest;
@@ -227,21 +227,33 @@ void Soundscape::body(Audio& audio, const Sim& sim, float dt) {
     own(audio, m_heart, "heart_low", heart, 1.5f, dt);
 }
 
-void Soundscape::flats(Audio& audio, const Sim& sim, float dt) {
-    m_nextGust -= dt;
-    m_nextDetail -= dt;
-    if (m_indoors) return; // they wait until you are out again
-    if (m_nextGust > 0.0f && m_nextDetail > 0.0f) return;
-    // Somewhere around you, far enough off that you don't look for it.
-    const float a = random(0.0f, math::kTau), d = random(18.0f, 35.0f);
-    const vec3 at = sim.motor().feet() + vec3(std::cos(a) * d, 4.0f, std::sin(a) * d);
-    if (m_nextGust <= 0.0f) {
-        once(audio, "amb_wind_gust", at);
-        m_nextGust = random(14.0f, 32.0f);
+vec3 Soundscape::placeOf(const Point& p, const vec3& feet) {
+    const float turn = random(0.0f, math::kTau), far = random(p.nearest, p.farthest);
+    vec2 way(std::cos(turn), std::sin(turn));
+    float metres = far;
+    if (p.toward) {
+        const vec2 there(p.toward->x - feet.x, p.toward->z - feet.z);
+        const float all = glm::length(there);
+        if (all > 0.1f) way = there / all, metres = std::min(far, all);
     }
-    if (m_nextDetail <= 0.0f) {
-        once(audio, random(0.0f, 1.0f) < 0.6f ? "flats_creak" : "flats_bird", at);
-        m_nextDetail = random(16.0f, 40.0f);
+    vec3 at = feet + vec3(way.x * metres, p.height, way.y * metres);
+    if (p.room) at = glm::clamp(at, p.room->min, p.room->max);
+    return at;
+}
+
+void Soundscape::points(Audio& audio, const vec3& feet, float dt) {
+    static const std::vector<Point> yard{{"amb_wind_gust", 14.0f, 32.0f, 18.0f, 35.0f}, {"flats_creak", 27.0f, 66.0f, 18.0f, 35.0f}, {"flats_bird", 40.0f, 100.0f, 18.0f, 35.0f}};
+    static const std::vector<Point> none;
+    for (const Point& p : m_points ? *m_points : m_indoors ? none : yard) { // what is not named waits
+        const auto [it, fresh] = m_waits.try_emplace(p.name);
+        Wait& w = it->second;
+        if (fresh) w = {random(0.3f, 1.0f), random(0.0f, 1.0f)};
+        w.left -= dt / std::max(math::lerp(p.least, p.most, w.share), 0.1f);
+        if (w.left > 0.0f) continue;
+        w = {1.0f, random(0.0f, 1.0f)};
+        const vec3 at = placeOf(p, feet);
+        pointed.emplace_back(p.name, at);
+        once(audio, p.name, at, p.level);
     }
 }
 
@@ -393,7 +405,7 @@ void Soundscape::update(Audio& audio, const Sim& sim, Place place, float dt) {
         machinesSound(audio, sim, dt);
         shellsFall(audio, sim);
         body(audio, sim, dt);
-        flats(audio, sim, dt);
+        points(audio, sim.motor().feet(), dt);
         chatter(sim);
     } else if (m_place == Place::Playing) {
         quiet(audio); // the machines come back with the game

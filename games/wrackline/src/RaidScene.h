@@ -86,6 +86,7 @@ private:
     bool testKeys() const override { return !real(); }
     bool menuOpen() const override { return (m_page != Page::Play && m_page != Page::Ending); }
     Soundscape::Place soundPlace() const override { return m_page == Page::Start ? Soundscape::Place::Menu : m_page == Page::End ? Soundscape::Place::Over : YardScene::soundPlace(); }
+    Sounds::Tail shotTail() const override { return RaidSounds::tailOf(m_raidSounds.space()); }
     void openMenu(bool mainMenu) override;
     void closeMenus() override;
     bool covered() const override { return PackScene::covered() || m_chart.visible(); }

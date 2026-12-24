@@ -1,4 +1,5 @@
 #include "PlayerMotor.h"
+#include "Steps.h"
 #include <algorithm>
 
 namespace wl {
@@ -540,8 +541,10 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
         m_strideStep = math::kPi * speed * dt / strideLength;
         m_stride += m_strideStep;
         if (m_stride > math::kTau) m_stride -= math::kTau;
+        if (!m_lifted && m_strideDistance >= steps::liftAt(speed) * strideLength) ev.footLift = m_lifted = true;
         if (m_strideDistance >= strideLength) {
             m_strideDistance = 0.0f;
+            m_lifted = false;
             ev.footstep = true;
             ev.noise = std::max(ev.noise, walkNoise(in.walkOnly || in.softly ? 1.0f : aimBlend));
         }

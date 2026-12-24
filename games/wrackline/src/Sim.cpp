@@ -1,5 +1,6 @@
 #include "Sim.h"
 #include "Machine.h"
+#include "Steps.h"
 #include "core/Profile.h"
 #include "Props.h"
 #include "GunParts.h"
@@ -597,6 +598,20 @@ void Sim::stepBullets(float dt) {
         if (landed[w] > 0 && m_area == Area::Range) m_board.hits = std::min(m_board.hits + std::max(landed[w] / std::max(m_guns->weapon(w).pellets, 1), 1), m_board.shots);
 }
 
+void Sim::stepSounds(const MotorEvents& ev, int ground, float overWater, float dt) {
+    const bool walking = m_motor->state() == MoveState::Ground && m_motor->horizontalSpeed() > 0.4f;
+    m_steady = walking ? m_steady + dt : 0.0f;
+    const vec3 feet = m_motor->feet();
+    if (ev.footstep) {
+        const float strength = math::saturate(ev.noise / std::max(m_t.move.noiseSprint, 1.0f));
+        if (std::abs(strength - m_lastStep) > 0.2f) m_steady = 0.0f; // another gait
+        m_lastStep = strength;
+        emit(Fx::Footstep, feet, {0, 1, 0}, ground, strength);
+        fx.back().steady = m_steady;
+    }
+    if (ev.footLift && ground != Sounds::Water) emit(Fx::FootLift, feet, {0, 1, 0}, ground, steps::suction(overWater));
+}
+
 void Sim::hurt(float damage, const vec3& from, bool pastVest) {
     if (!alive() || damage <= 0.0f) return;
     const float taken = pastVest ? 0.0f : std::min(m_vest, damage); // by the vest
@@ -844,7 +859,7 @@ void Sim::step(PlayerInput in, float dt) {
         emit(Fx::Splash, {feet.x, surface, feet.z}, {0, 1, 0}, 0, 0.3f);
     }
     m_wasInWater = wet;
-    if (ev.footstep) emit(Fx::Footstep, feet, {0, 1, 0}, wet ? 1 : footing.silt ? 2 : 0, math::saturate(ev.noise / std::max(m_t.move.noiseSprint, 1.0f)));
+    stepSounds(ev, wet ? Sounds::Water : footing.silt ? Sounds::Silt : Sounds::Concrete, feet.y - surface, dt);
     if (ev.jumped) emit(Fx::Jump, feet);
     if (ev.slideStarted) emit(Fx::Slide, feet);
     if (ev.climbStarted) emit(Fx::Climb, feet);
