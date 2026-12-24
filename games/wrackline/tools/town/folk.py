@@ -924,7 +924,7 @@ FOLK = dict(
     operator=dict(sex=F, height=1.66, weight=.42, muscle=.4, skin="#d6ab90", hair="#7a4c2b", hair_style="long", top="#b39c70", trousers="#3f5358", kit="headset slate", cut="split", clips=["sit_work"]),
     boatman=dict(sex=M, age="old", old=1, height=1.76, weight=.4, muscle=.55, skin="#b78364", hair="#d6d2c8", beard=.030, hair_style="full", hat="beanie", hat_colour="#b7a35e", top="#c8bb98", trousers="#4a5a5a", thick=.02, coat=.10, kit="knees", hood=1, clips=["sand"]),
     sitter=dict(sex=M, height=1.74, weight=.5, muscle=.5, skin="#c08f70", hair="#2c211b", hair_style="full", top="#46646e", trousers="#5b5240", coat=.12, kit="shoulderR", cut="split", pouches=(-80,), clips=["sit"]),
-    sitter2=dict(sex=M, height=1.77, weight=.5, muscle=.55, skin="#9a6b4e", hair="#231a16", beard=.014, hair_style="full", top="#8c4630", trousers="#3d4a4c", scarf="#d8ccb0", kit="tag knees", clips=["sit"]),
+    sitter2=dict(sex=M, height=1.77, weight=.5, muscle=.55, skin="#9a6b4e", hair="#231a16", beard=.014, hair_style="full", top="#6e4034", trousers="#3d4a4c", scarf="#d8ccb0", kit="tag knees", clips=["sit"]),
     mother=dict(sex=F, height=1.65, weight=.55, muscle=.45, skin="#d3a68a", hair="#8a5a33", hair_style="bun", top="#6f8f55", trousers="#4b4338", vest="#d2c8b0", kit="", vest_cut="pad", hood=1, clips=["sit"]),
     lad=dict(sex=M, height=1.70, weight=.3, muscle=.4, skin="#d9b096", hair="#a57a45", hair_style="full", top="#7a4034", trousers="#46545a", kit="shoulderL", cut="split", hood=1, clips=["sit"]),
     cook=dict(sex=F, height=1.64, weight=.75, muscle=.5, skin="#8c5e44", hair="#201a17", hair_style="bun", hat="scarf", hat_colour="#d8ccb0", top="#5d7f92", trousers="#4a4338", apron="#d2c8b0", sleeve=.62, out=.155, kit="tag", clips=["stand"]),
