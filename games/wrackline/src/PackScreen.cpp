@@ -12,8 +12,7 @@ namespace {
 const vec4 kBox = vec4(0.035f, 0.045f, 0.05f, 0.62f);
 constexpr float kMargin = 36.0f, kInset = 20.0f; // units
 constexpr int kPackColumns = 5, kCaseColumns = 2, kBagColumns = 4; // a case has 8 slots, a lost pack up to 20
-const vec2 kGun(294.0f, 104.0f); // what Hud::gun takes up in the corner
-constexpr float kBeside = 12.0f, kSheetLeast = 600.0f, kSheetMost = 760.0f, kSheetHigh = 800.0f, kSheetTop = 150.0f; // of the parts of a gun: under the clock of a raid
+constexpr float kBeside = 12.0f, kSheetLeast = 600.0f, kSheetMost = 760.0f, kSheetHigh = 766.0f, kSheetTop = 200.0f; // of the parts of a gun: between the clock of a raid and what stands along the lower edge
 constexpr float kMessageTime = 4.0f; // s
 constexpr float kShowTime = 0.35f; // s: a thing that was found comes up
 
@@ -370,9 +369,6 @@ struct PackScreen::Impl {
         for (const auto* slots : {&caseSlots, &kitSlots, &packSlots, &pouchSlots})
             for (SlotNode* s : *slots) show(*s);
 
-        // A very wide screen is too low for the panel above the gun's block: beside it then.
-        const bool low = ui->size().y - kMargin - kGun.y < packPanel->rect().max().y;
-        packPanel->layout.offset.x = -(kMargin + (low ? kGun.x : 0.0f));
         if (sheet.visible()) place();
 
         const LootData& data = loot->data();

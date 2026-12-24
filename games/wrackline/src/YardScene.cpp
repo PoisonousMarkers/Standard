@@ -793,7 +793,6 @@ void YardScene::updateHud(float dt) {
             any = true;
         }
     }
-    m_figureFrom = s.figureFrom, m_figureTo = s.figureTo;
     s.area = m_sim->area();
     if (s.area == Area::Show) {
         // Names over the models ahead of you, and a line more for the one you look at.

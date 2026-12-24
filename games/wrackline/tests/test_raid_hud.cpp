@@ -77,27 +77,6 @@ TEST_CASE("many lines at once do not pile up for long") {
     CHECK(time < 16.0f);
 }
 
-TEST_CASE("a mark on the ring keeps off your figure") {
-    const vec2 none(0.0f);
-    // From behind: the figure stands to the left of the middle, down to the edge of the screen.
-    const vec2 from(-330.0f, -100.0f), to(-40.0f, 540.0f);
-    for (int i = 0; i < 72; ++i) {
-        const float angle = math::kTau * static_cast<float>(i) / 72.0f;
-        const vec2 p = onRing(besideFigure(angle, from, to));
-        CAPTURE(i);
-        CHECK((p.x < from.x || p.x > to.x || p.y < from.y || p.y > to.y));
-    }
-    CHECK(besideFigure(0.0f, from, to) == 0.0f); // straight ahead there is nothing in the way
-    // Aimed, it covers the left half: the marks for the left go above it.
-    const vec2 high = onRing(besideFigure(-0.25f * math::kTau, {-900.0f, -170.0f}, {-30.0f, 600.0f}));
-    CHECK((high.y < -170.0f || high.x > -30.0f));
-    // A figure that covers all of it can't be avoided.
-    CHECK(besideFigure(1.0f, vec2(-2000.0f), vec2(2000.0f)) == 1.0f);
-    CHECK(onRing(besideFigure(1.0f, none, none)) == onRing(1.0f));
-    // Very wide screens are low in units: the marks stay under what is said below the clock.
-    for (const float high : {932.0f, 1080.0f, 1247.0f}) CHECK(0.5f * high + onRing(0.0f, high).y - 60.0f > 194.0f);
-}
-
 TEST_CASE("the tide says how long a place stays dry") {
     HudTide tide;
     HudTide::State s;
@@ -142,9 +121,6 @@ TEST_CASE("the marks in the world know what else is in the middle of the picture
     CHECK(busyWith(s)[0].to.x > 1300.0f);
     s.prompt.at = vec2(1800.0f, 600.0f); // the card goes to the other side
     CHECK(busyWith(s)[0].from.x < 1500.0f);
-    s.watchers.push_back({0.0f, 1.0f, Mood::Hostile, false});
-    REQUIRE(busyWith(s).size() == 2);
-    CHECK(busyWith(s)[1].to.y < 540.0f); // straight ahead is above the middle
 }
 
 TEST_CASE("ways out are named as one would say it") {

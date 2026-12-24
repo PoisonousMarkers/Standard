@@ -1,6 +1,7 @@
 #pragma once
 // What a raid adds to the screen: the time left, the map's own hazard, the ways out and where your lost pack
 // lies. Also the pages before, during and after one.
+#include "Ears.h"
 #include "GraphicsPage.h"
 #include <optional>
 #include "PackCarried.h"
@@ -20,9 +21,15 @@ struct RaidHudState {
     float heading = 0.0f;                // where you look, radians clockwise from north
     struct Danger {                      // machines, for the compass
         float angle = 0.0f;              // radians clockwise from straight ahead, as everywhere here
-        bool hostile = false;            // else it only looks for you
+        bool hostile = false;            // else it only looks for you, or has noticed something
+        float notice = 1.0f;             // 0..1, then: how much
     };
     std::vector<Danger> dangers;
+    struct Heard {                       // what your ears tell you, for the compass too
+        float angle = 0.0f;
+        HeardMark mark;
+    };
+    std::vector<Heard> heard;            // the nearest first
     // Where something stands: on the compass, and over the thing itself when it is in the picture.
     struct Spot {
         float angle = 0.0f, metres = 0.0f, rise = 0.0f; // rise: m it is higher than you
@@ -83,7 +90,7 @@ struct RaidHudState {
 
 // Where the rest of the display has something in the middle of the picture: the use key's card, those who watch you.
 std::vector<RaidHudState::Busy> busyWith(const HudState& s);
-void tellBody(RaidHudState& r, const HudState& s); // all that the top has to know of the rest: aim, body, busy
+void tellBody(RaidHudState& r, const HudState& s); // all that the top has to know of the rest: aim, body, busy, the machines
 
 std::string wayName(const std::string& name); // as it is shown in a raid: "Skip, lightship" is "Skip at the lightship"
 

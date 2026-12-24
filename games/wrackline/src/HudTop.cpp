@@ -11,9 +11,8 @@ using namespace hud;
 
 namespace {
 
-// What lies where, in units from the upper edge. Under the last of them the ring of those who watch you begins
-// (onRing in Hud.h), on a wide and low screen too.
-constexpr float kTop = 22.0f, kTape = kTop + 3.0f, kTapeHigh = 44.0f, kTab = 67.0f, kClock = 71.0f, kSaid = 172.0f;
+// What lies where, in units from the upper edge.
+constexpr float kTop = 22.0f, kTape = kTop + 3.0f, kTapeHigh = 44.0f, kTab = 67.0f, kClock = 90.0f, kSaid = 191.0f;
 constexpr vec2 kClockSize(320.0f, 96.0f), kTabSize(106.0f, 24.0f), kStrip(100.0f, 50.0f); // as in tools/art/wrackline_ui/hud_top.py
 constexpr vec2 kMount(58.0f, 150.0f), kPocket(9.0f, 17.0f), kInsert(40.0f, 116.0f);
 constexpr float kStripEnd = 22.0f;           // of its ends, which are not stretched
@@ -101,6 +100,7 @@ void HudTop::start(const RaidHudState& s) {
     m_taskAge = 100.0f;
     m_taskLine.clear();
     m_told.clear();
+    m_heardShown = 0.0f;
     m_fight = m_aims = m_placeAge = 0.0f;
     std::fill(std::begin(m_new), std::end(m_new), 0.0f);
     std::fill(std::begin(m_loud), std::end(m_loud), 1.0f);
@@ -133,6 +133,14 @@ void HudTop::update(const RaidHudState& s, const std::vector<size_t>& near, floa
     }
     for (Told& t : m_told) go(t.shown, t.now, 0.25f), t.on = t.news.on ? t.on + dt : 0.0f;
     std::erase_if(m_told, [](const Told& t) { return !t.now && t.shown <= 0.0f; });
+    { // Of what you hear the one you look towards is named. It holds until another is clearly nearer to that, and one goes before the next comes.
+        const RaidHudState::Heard* best = nullptr;
+        const auto off = [&](const RaidHudState::Heard& h) { return std::abs(h.angle) - (h.mark.id == m_heard.id && m_heardShown > 0.0f ? 0.14f : 0.0f); };
+        for (const RaidHudState::Heard& h : s.heard)
+            if (h.mark.kind == HeardMark::Kind::Machine && !h.mark.name.empty() && h.mark.shown > 0.5f && off(h) < 0.45f && (!best || off(h) < off(*best))) best = &h;
+        if (best && (m_heardShown <= 0.0f || best->mark.id == m_heard.id)) m_heard = best->mark;
+        go(m_heardShown, best && best->mark.id == m_heard.id, 0.18f);
+    }
     // Who is in a fight looks at the middle. A glance along the gun is none yet.
     m_aims = s.aim > 0.5f ? m_aims + dt : 0.0f;
     const bool hostile = std::any_of(s.dangers.begin(), s.dangers.end(), [](const RaidHudState::Danger& d) { return d.hostile; });
@@ -161,9 +169,10 @@ void HudTop::draw(HudInk& ink, const RaidSays& says) const {
     clock(ink);
     float left = lostPack(ink, place(ink));
     if (!m.packOpen) left = news(ink, left);
+    m_foot[0] = left, m_foot[1] = 0.0f;
     if (!m.packOpen) {
-        ways(ink);
-        task(ink, left);
+        m_foot[1] = ways(ink);
+        m_foot[0] = task(ink, left);
     }
     said(ink, says);
     ink.alpha = before;
@@ -277,10 +286,30 @@ void HudTop::compass(HudInk& ink) const {
             }
         }
     }
-    for (const RaidHudState::Danger& w : m.dangers) { // in their own row, along the upper edge
-        const float d = std::clamp(math::degrees(w.angle) * kDegree, -half + 10.0f, half - 10.0f), size = w.hostile ? 1.0f : 0.85f;
-        ink.wedge({x + d, kTape + 12.5f * size}, 0.5f * kTurn, 14.5f * size, 11.5f * size, kInk);
-        ink.wedge({x + d, kTape + 10.0f * size}, 0.5f * kTurn, 12.0f * size, 8.5f * size, w.hostile ? kRed : kWhite);
+    // Machines have their own row, along the upper edge: what you only hear, who looks for you, who hunts you, each over the last.
+    // Those out of its reach wait at its ends, on one another.
+    const float reach = half - 12.0f;
+    const auto along = [&](float angle) { return std::clamp(math::degrees(angle) * kDegree, -reach, reach); };
+    bool heardAt[2] = {false, false};
+    for (const RaidHudState::Heard& h : m.heard) {
+        const float d = along(h.angle);
+        if (std::abs(d) >= reach && std::exchange(heardAt[d > 0.0f], true)) continue; // the nearest speaks for them there
+        drawHeard(ink, h.mark, {x + d, kTape + 10.5f}, h.mark.shown * (std::abs(d) >= reach ? 0.6f : 0.9f));
+    }
+    for (const bool hostile : {false, true})
+        for (const RaidHudState::Danger& w : m.dangers) {
+            if (w.hostile != hostile) continue;
+            const float d = along(w.angle), size = hostile ? 1.0f : 0.60f + 0.25f * math::saturate(w.notice);
+            ink.wedge({x + d, kTape + 12.5f * size}, 0.5f * kTurn, 14.5f * size, 11.5f * size, kInk);
+            ink.wedge({x + d, kTape + 10.0f * size}, 0.5f * kTurn, 12.0f * size, 8.5f * size, hostile ? kRed : kWhite);
+        }
+    if (m_heardShown > 0.0f) { // in the corner between the tape and the clock, always there
+        const float points = 19.0f, wide = heardWidth(ink, m_heard, points), from = x + 0.5f * kClockSize.x + 12.0f;
+        if (from + wide + 20.0f < ink.size.x - kSideMargin - kAllWide || half + kStripEnd > 0.5f * kClockSize.x + 32.0f + wide) {
+            ink.alpha = before * ease(m_heardShown);
+            ink.plate({from, kTop + kStrip.y + 6.0f}, {wide + 20.0f, 30.0f});
+            sayHeard(ink, m_heard, {from + 10.0f, kTop + kStrip.y + 21.0f}, points);
+        }
     }
     ink.alpha = before; // the tab it is read at lies on the clock's lip, under the marks
 }
@@ -574,8 +603,8 @@ float HudTop::ways(HudInk& ink) const {
 }
 
 // What you are asked to do now.
-void HudTop::task(HudInk& ink, float y) const {
-    if (!m.task) return;
+float HudTop::task(HudInk& ink, float y) const {
+    if (!m.task) return y;
     const RaidHudState::Task& t = *m.task;
     const float in = ease(m_taskAge / 0.25f), before = std::exchange(ink.alpha, ink.alpha * in);
     ink.alpha *= math::lerp(0.6f, 1.0f, m_loud[Place]);
@@ -603,6 +632,7 @@ void HudTop::task(HudInk& ink, float y) const {
     }
     ink.text(t.line, {at.x + inner + cap, mid - 0.5f * text - 1.0f}, 22.0f, t.done ? kSoft : kWhite, HudInk::Left, HudInk::Bold, room);
     ink.alpha = before;
+    return at.y + high;
 }
 
 void HudTop::said(HudInk& ink, const RaidSays& says) const {
@@ -625,7 +655,13 @@ void HudTop::world(HudInk& ink) const {
         if (!s.at && !stays) return;
         vec2 at = s.at ? *s.at / ink.k : middle + toward(s.angle) * size;
         // Kept inside the picture and off what lies along its edges.
-        const vec2 from(110.0f, 262.0f), to = size - vec2(110.0f, 250.0f), inside = glm::clamp(at, from, to);
+        const vec2 to = size - vec2(110.0f, 250.0f);
+        vec2 from(110.0f, 262.0f);
+        // Beside the plates along the left and the right it begins under them, words and all.
+        const float left = math::saturate((kSideMargin + 520.0f - at.x) / 60.0f), right = math::saturate((at.x - size.x + kSideMargin + (m.all ? kAllWide : kRightWide) + 140.0f) / 60.0f);
+        from.y = math::lerp(from.y, std::max({from.y, left > 0.0f ? m_foot[0] + 34.0f : 0.0f, right > 0.0f ? m_foot[1] + 34.0f : 0.0f}), std::max(left, right));
+        from.y = std::min(from.y, to.y);
+        const vec2 inside = glm::clamp(at, from, to);
         const bool out = glm::length(inside - at) > 1.0f;
         if (out && !stays) return;
         const vec2 off = at - inside;

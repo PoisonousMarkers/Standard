@@ -23,18 +23,12 @@ std::string shareText(float share) { return std::to_string(static_cast<int>(std:
 std::vector<RaidHudState::Busy> busyWith(const HudState& s) {
     std::vector<RaidHudState::Busy> out;
     if (s.screen.y <= 0.0f) return out;
-    const float k = math::lerp(s.screen.x / 1920.0f, s.screen.y / 1080.0f, 0.5f); // near enough to the interface's scale
+    const float k = uiScale(s.screen);
     const auto add = [&](vec2 from, vec2 to) { out.push_back({from, to}); };
     if (s.prompt.at) { // the card lies to the right of the thing, near the right edge to its left
         const vec2 at = *s.prompt.at;
         const float side = at.x > 0.74f * s.screen.x ? -1.0f : 1.0f, a = at.x - side * 40.0f * k, b = at.x + side * 370.0f * k;
         add({std::min(a, b), at.y - 52.0f * k}, {std::max(a, b), at.y + 52.0f * k});
-    }
-    const float high = s.screen.y / k;
-    const vec2 middle = 0.5f * s.screen;
-    for (const HudState::Watcher& w : s.watchers) {
-        const vec2 at = onRing(besideFigure(w.angle, (s.figureFrom - middle) / k, (s.figureTo - middle) / k, high), high), away = glm::normalize(at) * 48.0f;
-        add(middle + (glm::min(at, at + away) - vec2(52.0f, 34.0f)) * k, middle + (glm::max(at, at + away) + vec2(52.0f, 34.0f)) * k);
     }
     return out;
 }
@@ -43,6 +37,7 @@ void tellBody(RaidHudState& r, const HudState& s) {
     r.aim = s.aimBlend;
     r.body = s.health + s.vest;
     r.busy = busyWith(s);
+    for (const HudState::Watcher& w : s.watchers) r.dangers.push_back({w.angle, w.mood == Mood::Hostile, w.mood == Mood::Searching ? 1.0f : w.notice});
     r.figure = {s.figureFrom, s.figureTo};
 }
 

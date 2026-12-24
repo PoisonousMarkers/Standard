@@ -117,7 +117,7 @@ struct HudState {
         int id = -1;                     // of the machine; below 0: not said
     };
     std::vector<Watcher> watchers;
-    vec2 figureFrom{0.0f}, figureTo{0.0f}; // pixels: the box your figure is in; the marks around the aim keep off it
+    vec2 figureFrom{0.0f}, figureTo{0.0f}; // pixels: the box your figure is in; for what is drawn near it
     // Names over the models in the show area
     struct Label {
         vec2 at{0.0f}; // pixels
@@ -135,19 +135,15 @@ struct HudState {
     std::string notice;                  // one-off message such as "movement.json reloaded": set it for one frame
 };
 
-// The marks for those who watch you, and for where you were hurt from, lie on a ring that is wider than high.
-// Where on it one belongs, in units from its middle. It grows with the height of the screen (in units), as your figure does.
 // What the red bar on the plate of the machine you aim at says, 0 to 1: its core, never its wheels and guns.
 float conditionOf(const HudState::Target& t);
-vec2 onRing(float angle, float high = 1080.0f);
-// The angle nearest to this one at which a mark is clear of the box; the same angle if all of the ring is covered.
-float besideFigure(float angle, vec2 boxFrom, vec2 boxTo, float high = 1080.0f);
-// The same for more than one box: from and to of each.
-float besideBoxes(float angle, const std::vector<std::pair<vec2, vec2>>& boxes, float high = 1080.0f);
 
 // Barlow and the cream accent. `fonts` is a folder inside the assets ("fonts"). Once, before
 // anything is built: setting a theme restyles every widget that is already there.
 void applyUiLook(UiContext& ui, const std::filesystem::path& fonts);
+// Pixels in a unit of the interface. A wide screen has the 1080 units of an ordinary one from top to bottom and more of them
+// from side to side; scaled by its width too, the pages would be higher than it.
+inline float uiScale(vec2 screen) { return UiContext::computeScale(screen, {1920.0f, 1080.0f}, 0.5f, 1.0f); }
 
 class Hud {
 public:

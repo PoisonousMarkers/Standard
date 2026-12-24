@@ -134,7 +134,7 @@ HudKeys HudKeys::of(bool pad, int gadget) {
 }
 
 void applyUiLook(UiContext& ui, const std::filesystem::path& fonts) {
-    ui.setReferenceResolution({1920.0f, 1080.0f}, 0.5f);
+    ui.setReferenceResolution({1920.0f, 1080.0f}, 0.5f, 1.0f); // see uiScale
     UiTheme theme = ui.theme();
     theme.font = Font::load((fonts / "Barlow-Medium.ttf").generic_string());
     theme.bold = Font::load((fonts / "Barlow-SemiBold.ttf").generic_string());
