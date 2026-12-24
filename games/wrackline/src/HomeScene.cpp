@@ -273,12 +273,12 @@ ChartState HomeScene::chartState() const {
     s.floodFrom = f.lowTo;
     s.tide = m_tide.get();
     s.times = g.town.number("Forecast", 0.0f) > 0.0f;
-    s.untimed = "When it is what, a Radio room would tell you.";
+    s.untimed = "A Radio room would tell you the times.";
     for (size_t i = 0; i < f.exits.size() && i < exits.size(); ++i) {
         const Forecast::Exit& e = f.exits[i];
         const bool waits = g.boat == e.name && g.town.number("Waiting Boat", 0.0f) > 0.0f;
-        const std::string when = e.from >= kNever ? "Closed" : e.kind == ExitKind::Hatch ? "With a hatch key" : e.kind == ExitKind::Gate ? "Always" : clockText(std::round(e.from)) + " to " + clockText(std::round(e.to));
-        const std::string how = e.kind == ExitKind::Hatch ? "With a hatch key" : e.kind == ExitKind::Gate ? "Always" : e.kind == ExitKind::Boat ? "At high water" : "At low water";
+        const std::string when = e.from >= kNever ? "Closed" : e.kind == ExitKind::Hatch ? "With a hatch key" : e.kind == ExitKind::Gate ? "Until " + clockText(std::round(e.to)) : clockText(std::round(e.from)) + " to " + clockText(std::round(e.to));
+        const std::string how = e.kind == ExitKind::Hatch ? "With a hatch key" : e.kind == ExitKind::Gate ? "Until high water" : e.kind == ExitKind::Boat ? "At high water" : "At low water";
         s.ways.push_back({e.name, waits ? "A boat waits" : s.times ? when : how, e.kind, {exits[i].at.x, exits[i].at.z}, e.from, e.to, e.from < kNever && e.kind != ExitKind::Hatch});
     }
     for (const RaidLand::Low& l : m_land->sites()) s.sites.push_back({l.name, l.height});
@@ -410,6 +410,27 @@ void HomeScene::stage() {
         m_screen.open("Upgrades");
         keys({SDL_SCANCODE_RIGHT});
         break;
+    case 16: // the map, before there is a Radio room
+    case 17: { // and with one, and marks from the raids before
+        Campaign& g = *m_homeOptions.game;
+        ChartNotes notes;
+        if (n == 17) {
+            for (const Workshop& w : m_market->workshops)
+                while (const WorkshopLevel* next = m_town->next(w.id)) {
+                    for (const Amount& a : next->cost) m_home->add(a.item, a.count);
+                    m_town->earn(next->money);
+                    if (!m_town->upgrade(w.id)) break;
+                }
+            g.profile.raids = 11;
+            g.profile.pack = LostPack{{88.0f, 7.0f, -404.0f}, toJson(Things{{{Where::Pack, 0}, {"scupper_round", 24, 24}}}), 11};
+            for (const auto& [sign, at] : {std::pair(Sign::Case, vec2(-170.0f, 84.0f)), {Sign::Cross, vec2(-236.0f, -168.0f)}, {Sign::Danger, vec2(190.0f, 118.0f)}, {Sign::Course, vec2(60.0f, -62.0f)}}) notes.add(sign, at);
+        }
+        g.profile.chart = Json{{kFlatsLand, notes.save()}};
+        openOut();
+        openChart(true);
+        if (n == 17) m_chart.preview(13.0 * 60.0);
+        break;
+    }
     default: break;
     }
 }

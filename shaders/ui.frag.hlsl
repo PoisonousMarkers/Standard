@@ -24,20 +24,31 @@ float roundBox(float2 p, float2 halfSize, float radius) {
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
 }
 
-// A picture of heights (UiDrawList::levels): the mean of its channels is how high it is, 0 to 1. All that lies under the level
-// is washed over, with a line along the edge and thinner ones that follow it, as on engraved charts. What lies between the
-// level and the next one is hatched. Lengths are pixels on the screen, so the lines stay fine however large the picture is.
-float levelAt(float2 uv) { return dot(SAMPLE_LOD(UiTexture, uv, 0.0), 0.25); }
+// A picture of heights (UiDrawList::levels): red is the coarse part of how high it is and green the fine one, together 0 to 1.
+// All that lies under the level is washed over, with a line along the edge and thinner ones that follow it, as on engraved
+// charts. What lies between the level and the next one is hatched. Lengths are pixels on the screen, so the lines stay fine
+// however large the picture is.
+float levelOf(int2 at, int2 most) {
+    float2 t = UiTexture.Load(int3(clamp(at, int2(0, 0), most), 0)).rg;
+    return (t.x * 65280.0 + t.y * 255.0) / 65535.0;
+}
+float levelAt(float2 uv, float2 size) { // blended by hand: the two parts can't be blended each for itself
+    float2 p = uv * size - 0.5;
+    int2 at = int2(floor(p)), last = int2(size) - 1;
+    float2 f = p - floor(p);
+    f = f * f * (3.0 - 2.0 * f) * 0.35 + f * 0.65; // a little rounder than straight
+    return lerp(lerp(levelOf(at, last), levelOf(at + int2(1, 0), last), f.x), lerp(levelOf(at + int2(0, 1), last), levelOf(at + int2(1, 1), last), f.x), f.y);
+}
 float4 levels(float2 uv, float2 local, float level, float next, float unit, float4 fill, float4 edge) {
     float2 size;
     UiTexture.GetDimensions(size.x, size.y);
     float2 perPixel = float2(length(ddx(uv) * size), length(ddy(uv) * size)); // texels
-    float2 reach = max(perPixel, 1.0) * 1.5;
+    float2 reach = max(perPixel, 1.0) * 2.5;
     float2 texel = reach / size;
-    float h = levelAt(uv);
-    float2 slope = float2(levelAt(uv + float2(texel.x, 0.0)) - levelAt(uv - float2(texel.x, 0.0)), levelAt(uv + float2(0.0, texel.y)) - levelAt(uv - float2(0.0, texel.y)));
+    float h = levelAt(uv, size);
+    float2 slope = float2(levelAt(uv + float2(texel.x, 0.0), size) - levelAt(uv - float2(texel.x, 0.0), size), levelAt(uv + float2(0.0, texel.y), size) - levelAt(uv - float2(0.0, texel.y), size));
     slope /= 2.0 * reach / perPixel; // of the height, for a pixel
-    float steep = max(length(slope), 2e-6);
+    float steep = max(length(slope), 1e-6);
     float away = (level - h) / steep / unit; // about how far the edge is, more than 0 in the water
     float inside = saturate(away * unit + 0.5);
     float aa = 0.6 / unit;
@@ -52,8 +63,9 @@ float4 levels(float2 uv, float2 local, float level, float next, float unit, floa
     float ink = edge.a * max(shore, waves * inside);
     if (next > level) {
         float soon = saturate((next - h) / steep + 0.5) * (1.0 - inside);
-        float stripe = abs(frac((local.x + local.y) / (7.0 * unit)) - 0.5) * 7.0; // units from the middle of a stripe
-        ink = max(ink, edge.a * 0.62 * soon * (1.0 - smoothstep(0.35, 0.6 + aa, stripe)));
+        float stripe = abs(frac((local.x + local.y) / (10.0 * unit)) - 0.5) * 10.0; // units from the middle of a stripe
+        c.a = max(c.a, fill.a * 0.30 * soon);
+        ink = max(ink, edge.a * 0.42 * soon * (1.0 - smoothstep(0.3, 0.55 + aa, stripe)));
         float rim = 1.0 - smoothstep(0.4, 0.6 + aa, abs((next - h) / steep / unit));
         ink = max(ink, edge.a * 0.7 * rim * (1.0 - inside));
     }

@@ -67,7 +67,7 @@ public:
                vec2 uv1 = vec2(1.0f), float radius = 0.0f);
     /// The same, turned about its middle: radians, clockwise on the screen.
     void imageTurned(const Texture* texture, vec2 centre, vec2 size, float angle, vec4 tint = vec4(1.0f));
-    /// Water on a picture of heights: the mean of its four channels, 0 to 1 (load it with srgb = false). What lies under
+    /// Water on a picture of heights: 0 to 1 in 16 bits, red the upper and green the lower half (load it with srgb = false). What lies under
     /// `level` gets the `fill`, a line of `edge` along the shore and finer ones beside it; what lies under `next` as well
     /// is hatched, when that is higher. `unit`: pixels for one unit of the lines. A map's tide, a flood, a contour.
     struct Level {

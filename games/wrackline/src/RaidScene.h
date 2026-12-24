@@ -105,6 +105,7 @@ private:
     void takeEvents();
     float angleTo(const vec3& p) const; // radians clockwise from straight ahead
     void stage();                       // --raid-shot
+    void stageChart();                  // 60 and up: the map
     void stageTracks();                 // 40 and up: footprints and tyre tracks (MarkShots.cpp)
     void viewMarks() override;
     void showPicture();                 // --site-shot: the next of them

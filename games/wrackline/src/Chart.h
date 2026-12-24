@@ -29,7 +29,7 @@ struct ChartSheet {
 
 private:
     u32 m_width = 0, m_height = 0;
-    std::vector<u16> m_heights; // the sums of the four channels
+    std::vector<u16> m_heights; // 0 to 65535
 };
 
 // --- Your own marks ---------------------------------------------------------------------------

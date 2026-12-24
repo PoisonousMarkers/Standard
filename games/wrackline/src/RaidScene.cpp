@@ -734,6 +734,7 @@ void RaidScene::stage() {
     const LostPack old{map.wrack({4.0f, 0.0f, -70.0f}, m_rules.times.wrackLine), toJson(lost), 2};
 
     if (m_sites) m_sites->finish(app().renderer()); // a picture doesn't wait
+    if (m_raidShot >= 60 && m_raidShot <= 69) return stageChart();
     if (m_raidShot >= 40 && m_raidShot != kSiteShot) return stageTracks();
     switch (m_raidShot) {
     case kSiteShot: // the file's minutes are those of a raid on Fair Tide
@@ -894,6 +895,41 @@ void RaidScene::stage() {
     }
     m_props.place(m_game->raid(), true);
     m_shown.clear(); // what happened before the picture was taken
+}
+
+// 60 and up: the map, on the real Flats (--flats).
+void RaidScene::stageChart() {
+    const int n = m_raidShot - 60;
+    m_profile.pack = LostPack{{88.0f, 7.0f, -404.0f}, toJson(Things{{{Where::Pack, 0}, {"scupper_round", 24, 24}}}), 2};
+    const std::vector<vec2> way = {{0.0f, -392.0f}, {-20.0f, -330.0f}, {-120.0f, -262.0f}, {-190.0f, -200.0f}, {-222.0f, -150.0f}, {-190.0f, -96.0f}, {-128.0f, -40.0f}, {-60.0f, 6.0f}, {-6.0f, 20.0f}};
+    m_profile.raids = 2;
+    ChartNotes notes;
+    if (n > 0) {
+        notes.add(Sign::Ring, {188.0f, 118.0f});
+        notes.add(Sign::Cross, {-236.0f, -168.0f});
+        notes.add(Sign::Danger, {-34.0f, 300.0f});
+        notes.add(Sign::Case, {-172.0f, 86.0f});
+        notes.add(Sign::Ask, {316.0f, -120.0f});
+        notes.add(Sign::Arrow, {90.0f, 92.0f});
+        notes.add(Sign::Course, {147.0f, -138.0f});
+        for (size_t i = 0; i + 1 < way.size(); ++i)
+            for (float t = 0.0f; t < 1.0f; t += 0.05f) notes.walk(3, glm::mix(way[i], way[i + 1], t) + vec2(std::sin(t * 6.0f + static_cast<float>(i)), std::cos(t * 5.0f)) * 5.0f);
+    }
+    m_profile.chart = Json{{m_land->key(), notes.save()}};
+    m_game->help.heavyPatrols = m_game->help.hearGantry = n >= 2;
+    setOut(RaidGame::Kit::Own);
+    static constexpr float kMinutes[] = {0.0f, 11.0f, 14.5f, 20.5f, 11.0f, 11.0f, 11.0f, 11.0f, 11.0f, 11.0f};
+    if (n > 0) m_game->skipAhead(kMinutes[n] * 60.0f);
+    const vec2 at = n == 0 ? vec2(m_land->start().position.x, m_land->start().position.z) : way.back();
+    m_sim->motor().teleport({at.x, m_land->height(at.x, at.y) + 0.05f, at.y});
+    m_sim->setLook(-0.9f, 0.0f);
+    m_props.place(m_game->raid(), true);
+    m_shown.clear();
+    openChart(n != 7); // 7: as it opens
+    if (n == 4) m_chart.view().look(m_chart.sheet()->toSheet({40.0f, 0.0f, 20.0f}), 2.4f);
+    if (n == 5) m_chart.view().look(m_chart.sheet()->toSheet({-180.0f, 0.0f, 100.0f}), ChartView::kClosest);
+    if (n == 6) m_chart.preview(21.0 * 60.0);
+    if (n == 8) m_notes.load({});
 }
 
 void RaidScene::showPicture() {

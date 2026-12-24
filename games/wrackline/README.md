@@ -229,7 +229,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--area N` | straight into an area: 0 course, 1 water, 2 firing lane, 3 pen, 4 arena, 5 Bulwark, 6 models, 7 Locker |
 | `--gadgets` | the decoy bell, fog pot and limpet charge, cables and crates to break, and the rules for what machines hear |
 | `--shot N` | a staged moment for screenshots, 1 to 27 (26 a hit on the vest, 27 the settings), or 0 for the menu (with `--frames`, `--capture`) |
-| `--raid-shot N` | a staged moment of a raid, 1 to 31, or 40 to 42 for marks and tracks; `--shot 40` to `46` are those of the yard |
+| `--raid-shot N` | a staged moment of a raid, 1 to 31, 40 to 42 for marks and tracks, or with `--flats` 60 to 69 for the map; `--shot 40` to `46` are those of the yard |
 | `--weather N [--sky-at S]` | this weather for a picture: 0 overcast, 1 clear haze, 2 drizzle, 3 squall, 4 sea mist; S from 0 to 1 is how far the raid has got |
 | `--quality Q [--scale N] [--focus-blur]` | low, medium, high or ultra for this start, whatever is in the settings, with the picture's size from 0.5 to 1 |
 | `--screen NAME` | a screen effect held for a picture: hit, low, down, under, wet or blast |
@@ -252,7 +252,7 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--storage` | what you own at home and what you take along, see below |
 | `--storage-shot N` | a staged moment of that for screenshots, 1 to 4 (4: the robot cores) |
 | `--home` | High Staithe between raids, the test town, see below |
-| `--home-shot N` | a staged moment of that for screenshots, 1 to 15; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table |
+| `--home-shot N` | a staged moment of that for screenshots, 1 to 17; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table, 16 and 17 its map |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot`, `--storage` or `--home`: that part's own run) |
 
 ## Loading and memory
@@ -315,6 +315,7 @@ parts and gadgets are the yard's. Rounds, bandages and gadgets come out of the p
 |---|---|---|
 | Use: call, ring, open, take | E | X |
 | The pack | Tab | View |
+| The map (see [below](#the-map)) | M | hold View |
 | All ways out, the water in numbers and the clock | hold V | hold LB |
 | Gun parts: only what you carry | G | D-pad left |
 | Use a stim | J | hold D-pad down |
@@ -376,6 +377,36 @@ saves until a file changes. A saved raid goes on where it is, whichever ground y
 - The words on a site's loot ("filters", "optics") are looked up under `labels` in `loot.json`; one that is not there
   counts as anything.
 - `--site-shot "cable-halls:hall a" --screenshot out.png` takes a picture without devices, at the shot's minute.
+
+## The map
+
+**M** in a raid, or **Study the map** (M) on the page before one, unfolds a printed chart of the ground. The paper is a
+picture; on it is drawn what is so now: the sea, with the ground that is under water within five minutes hatched, you and
+where you look, where you walked in this raid, the ways out (blue: open), your lost pack, and your own marks. The Radio room
+adds the heavy machines (2) and about where the Gantry is (3). Beside it are the tide from the start to the end, when it is
+back at each site (their numbers are on the sheet), and when each way out is open, all on one scale of time.
+
+| | Mouse and keys | Gamepad |
+|---|---|---|
+| Move the sheet, closer | drag, wheel | left stick to the edge or right stick, triggers |
+| Make a mark; which one | click; 1 to 6 | A; LB, RB |
+| Rub one out | right click on it | X |
+| Set a course | right click anywhere else | Y |
+| The sea later in the raid | drag along the tide | D-pad left, right |
+| Back to you | Space | D-pad up |
+| Put it away | M or Esc | B |
+
+The raid goes on behind it. You can walk with W A S D, but not look round, shoot or run, and a hit makes you put it away.
+In High Staithe it knows the times only with a Radio room (1); without one it still shows low and high water. Marks stay
+from raid to raid, up to 40 and one course, in the game's file (`RaidProfile::chart`, by the ground's key).
+
+- `Chart`: the sheet, the marks and the way it is held, without a screen. `ChartPage`: the page. It takes a `ChartState`, so
+  it knows neither the raid nor the town; without a tide in it there is no sea and no scale of time.
+- `RaidLand::chart()` names the sheet of a ground. For another map: three files in `assets/ui/map`, `NAME.jpg`, `NAME.json`
+  (where on it the ground is) and `NAME.levels.png` (how high it lies: 16 bits, red the upper and green the lower half).
+- `tools/map/chart.py` prints the sheet of the Flats out of `assets/sites`. **Run it after any change to the land, a site or a
+  way out**; `test_chart.cpp` fails when the heights no longer fit.
+- The water is `UiDrawList::levels` in the engine: one draw, worked out in `ui.frag.hlsl`.
 
 ## What you own, and what you take along (`--storage`)
 

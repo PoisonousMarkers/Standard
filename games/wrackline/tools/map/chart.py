@@ -280,7 +280,7 @@ def legend(sheet, x, y, w):
     def mud(a, b):
         for u, v, k in ((6, -18, 24), (40, -14, 26), (16, -6, 30), (52, -3, 20), (4, 5, 22), (36, 8, 28)): c.drawLine(a + u, b + v, a + u + k, b + v, sheet.pen(1.7, (0x4B, 0x50, 0x4C), .8))
     def creek(a, b): c.drawRect(skia.Rect.MakeXYWH(a, b - 20, 76, 28), sheet.fill((0xA3, 0xB3, 0xB3))); c.drawRect(skia.Rect.MakeXYWH(a, b - 20, 76, 28), sheet.pen(1.5, (0x4B, 0x50, 0x4C)))
-    def height(a, b): w = sheet.text("−3", a + 12, b + 6, sheet.face("italic", 40), side=0); sheet.text("4", a + 15 + w, b + 14, sheet.face("italic", 28), side=0)
+    def height(a, b): w = sheet.text("−3", a - 6, b + 6, sheet.face("italic", 40), side=0); sheet.text("4", a - 3 + w, b + 14, sheet.face("italic", 28), side=0)
     def wreck(a, b):
         p = skia.Path(); p.moveTo(a + 2, b - 14); p.lineTo(a + 46, b - 18); p.quadTo(a + 66, b - 16, a + 76, b - 6); p.quadTo(a + 66, b + 4, a + 46, b + 6); p.lineTo(a + 2, b + 2); p.close(); c.drawPath(p, sheet.fill(INK, .16)); c.drawPath(p, sheet.pen(5, dash=(17, 4)))
     for i, (d, t) in enumerate(((concrete, "Walls, and a roof"), (road, "Old road, firm"), (contour, "Every metre"), (height, "Height, 3.4 under"), (sand, "Sand"), (mud, "Mud and silt"), (creek, "Creek, last to dry"), (wreck, "Wreck"))):
@@ -356,7 +356,10 @@ def main():
     for level, pts in strong:                      # the strong lines say how high they are
         i = len(pts) // 3; a, b = pts[max(i - 12, 0)], pts[min(i + 12, len(pts) - 1)]; t = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])); t = t - 180 if t > 90 else t + 180 if t < -90 else t
         sheet.text(("−" if level < 0 else "") + str(abs(level)), pts[i][0], pts[i][1] + 9, sheet.face("roman", 27), (0x3B, 0x40, 0x3C), 1, halo=12, turn=t)
-    for k, (x, z, t) in NAMES.items(): sheet.text(t, *px(x, z), sheet.face("strong", 56), gap=5, halo=12)
+    numbers = {k: i + 1 for i, k in enumerate(sorted(NAMES, key=lambda k: PLAN[k][1]))}
+    for k, (x, z, t) in NAMES.items():             # with its number in the list
+        f = sheet.face("strong", 56); w = sheet.width(t, f, 5); a, b = px(x, z); a += 30; sheet.text(t, a, b, f, gap=5, halo=12)
+        a -= w / 2 + 42; c.drawCircle(a, b - 19, 27, sheet.fill(PAPER)); c.drawCircle(a, b - 19, 24, sheet.fill()); sheet.text(str(numbers[k]), a, b - 6, sheet.face("bold", 36), PAPER)
     sheet.text("T H E   B A R R A G E", *px(705, 893.2), sheet.face("strong", 40), PAPER)
     c.restore(); frame(sheet)
 
@@ -378,7 +381,7 @@ def main():
         b = sheet.text(t, x + w, y, f, side=1); c.drawLine(x + 60 + a + 14, y - 4, x + w - b - 14, y - 4, sheet.pen(2, INK, .6, (2, 9))); y += 56
     marks(np.random.default_rng(5))
     y += 24; head("Ways out", y); y += 32
-    for sign, t in (("gate", "The gate. Always there, and far from everything."), ("skip", "Skip. Call the car and wait for it. The winch is loud."), ("boat", "Bell buoy. Ring for the boat once there are two metres of water under it."), ("hatch", "Hatch. Needs the key that lies about its site.")):
+    for sign, t in (("gate", "The gate. Open until the sea is at it, and far from everything."), ("skip", "Skip. Call the car and wait for it. The winch is loud."), ("boat", "Bell buoy. Ring for the boat once there are two metres of water under it."), ("hatch", "Hatch. Needs the key that lies about its site.")):
         im = np.asarray(Image.open(GAME / f"assets/ui/signs/exit_{sign}.png").convert("RGBA").resize((58, 58), Image.LANCZOS)).copy(); im[..., :3] = INK; c.drawImage(skia.Image.fromarray(im, skia.kRGBA_8888_ColorType), x, y - 2)
         y = max(sheet.para(t, x + 84, y + 36, w - 84, sheet.face("roman", 34), 40) + 2, y + 72)
     room = Y0 + SIZE * S - y; rose(sheet, m, y + room / 2 + 24, min(room / 2 - 72, 300))
@@ -387,10 +390,15 @@ def main():
     c.getSurface().flushAndSubmit() if hasattr(c, "getSurface") and c.getSurface() else None
     out = wear(sheet.a[..., 2::-1], rng); OUT.mkdir(parents=True, exist_ok=True); im = Image.fromarray(out.astype(np.uint8)); im.save(OUT / "flats.jpg", quality=90, subsampling=0)
     if "--proof" in sys.argv: im.save(sys.argv[sys.argv.index("--proof") + 1])
-    # the levels: the mean of the four channels, each a quarter of a step on, so there are 1020 steps and they still blend
-    full = np.full((H // LEVELS, W // LEVELS), HIGH); full[Y0 // LEVELS:Y0 // LEVELS + land.n, X0 // LEVELS:X0 // LEVELS + land.n] = gaussian_filter(land.h, .7)
+    # the levels: 16 bits, the upper half in red and the lower in green (UiDrawList::levels)
+    # Over the open ground they are as smooth as the printed lines, so a shore runs along with those; a site keeps its corners.
+    built = np.zeros(land.h.shape, np.float32)
+    for k, f in land.files.items():
+        if k != "flats": b = f["bounds"]; built[land.cut(PLAN[k][0] + b[0], PLAN[k][0] + b[1], PLAN[k][1] + b[2], PLAN[k][1] + b[3])] = 1
+    built = gaussian_filter(built, 5 / land.step)
+    full = np.full((H // LEVELS, W // LEVELS), HIGH); full[Y0 // LEVELS:Y0 // LEVELS + land.n, X0 // LEVELS:X0 // LEVELS + land.n] = land.soft + (gaussian_filter(land.h, .7) - land.soft) * built
     full[int(sy) // LEVELS:int(sy) // LEVELS + lv.shape[0], int(sx) // LEVELS:int(sx) // LEVELS + lv.shape[1]] = lv
-    v = np.clip((full - LOW) / (HIGH - LOW), 0, 1) * 1020; q = np.floor(v[..., None] / 4 + np.array([0, .25, .5, .75]) + .125).clip(0, 255).astype(np.uint8); Image.fromarray(q, "RGBA").save(OUT / "flats.levels.png")
+    v = np.clip((full - LOW) / (HIGH - LOW), 0, 1) * 65535; v = np.round(v).astype(np.uint16); Image.fromarray(np.stack([v >> 8, v & 255, v * 0], -1).astype(np.uint8), "RGB").save(OUT / "flats.levels.png")
     (OUT / "flats.json").write_text(json.dumps({"size": [W, H], "ground": [X0, Y0, SIZE * S, SIZE * S], "world": [-SIZE / 2, -SIZE / 2, SIZE, SIZE], "levels": [LOW, HIGH], "squares": 100}, indent=2) + "\n")
 
 

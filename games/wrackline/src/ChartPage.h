@@ -50,6 +50,7 @@ public:
     // closed: called when the player puts it away. changed: a mark was made or rubbed out.
     void build(Scene& scene, ChartNotes& notes, std::function<void()> closed, std::function<void()> changed);
     void prepare(std::shared_ptr<const ChartSheet> sheet, Renderer& renderer); // its pictures come in meanwhile
+    void show(std::shared_ptr<const ChartSheet> sheet); // without them, for tests
     bool ready() const;              // there is a sheet
     void open(bool atOnce = false);  // atOnce: unfolded already
     void close();
@@ -58,6 +59,7 @@ public:
 
     // For pictures and tests.
     ChartView& view();
+    const std::shared_ptr<const ChartSheet>& sheet() const;
     void preview(std::optional<double> seconds); // the water at another time
     std::optional<double> previewed() const;
     void point(vec2 pixel);          // as if the mouse were there

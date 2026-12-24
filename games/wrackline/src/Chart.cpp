@@ -41,7 +41,7 @@ std::shared_ptr<const ChartSheet> ChartSheet::load(const std::string& key, std::
     s->m_heights.resize(static_cast<size_t>(image->width) * image->height);
     for (size_t i = 0; i < s->m_heights.size(); ++i) {
         const u8* p = image->pixels.data() + 4 * i;
-        s->m_heights[i] = static_cast<u16>(p[0] + p[1] + p[2] + p[3]);
+        s->m_heights[i] = static_cast<u16>(p[0] << 8 | p[1]);
     }
     return s;
 }
@@ -52,8 +52,8 @@ float ChartSheet::height(vec2 at) const {
     const u32 x = static_cast<u32>(p.x), y = static_cast<u32>(p.y), x1 = std::min(x + 1, m_width - 1), y1 = std::min(y + 1, m_height - 1);
     const auto v = [&](u32 i, u32 k) { return static_cast<float>(m_heights[static_cast<size_t>(k) * m_width + i]); };
     const vec2 f = p - glm::floor(p);
-    const float sum = math::lerp(math::lerp(v(x, y), v(x1, y), f.x), math::lerp(v(x, y1), v(x1, y1), f.x), f.y);
-    return low + sum / 1020.0f * (high - low);
+    const float share = math::lerp(math::lerp(v(x, y), v(x1, y), f.x), math::lerp(v(x, y1), v(x1, y1), f.x), f.y);
+    return low + share / 65535.0f * (high - low);
 }
 
 std::string ChartSheet::squareOf(vec2 at) const {
