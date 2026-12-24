@@ -88,7 +88,8 @@ void Robot::beginSearch(RobotContext& c, int places) {
     ask.lost = within(c, guess(c), 1.2f, m_lastSeen); // out of its range: from as near as it may go
     ask.way = m_wits.way;
     ask.from = eye();
-    ask.since = m_unseen + m_wits.searched;
+    ask.since = m_unseen;
+    ask.again = m_wits.began && m_wits.search.begun();
     ask.most = m_wits.after > 0.0f ? places : 1; // after a long hunt it only goes where it lost you
     ask.id = m_id;
     ask.crew = c.crew;
@@ -99,6 +100,7 @@ void Robot::beginSearch(RobotContext& c, int places) {
     };
     m_wits.search.begin(ask, *c.rng);
     m_wits.began = true;
+    m_wits.about = m_lastSeen;
     m_wits.stop = 0.0f;
     m_moving = false;
 }
@@ -135,6 +137,10 @@ bool Robot::looksForYou(RobotContext& c, float dt, float speed, int places) {
         return true;
     }
     m_moveTime += dt;
+    if (arrived() && m_chassis->caught(m_position) && flatDistance(m_position, s->at) > 3.0f && m_moveTime < 9.0f) { // on a corner: once more
+        m_chassis->go(*c.nav, m_position, s->at, m_kind == RobotKind::Picker ? speed : droverPace(c, speed), false);
+        return true;
+    }
     const float most = s == w.search.spots().data() ? 20.0f : 9.0f; // s; a shot can be far off
     if (flatDistance(m_position, s->at) < 1.6f || arrived() || m_moveTime > most) { // or as near as it comes
         w.search.done();
@@ -148,6 +154,7 @@ bool Robot::looksForYou(RobotContext& c, float dt, float speed, int places) {
 void Robot::givesUp(RobotContext& c) {
     if (m_mood == Mood::Searching) m_wits.wary = kRemembers;
     setMood(c, Mood::Working);
+    halt();
 }
 
 // --- Fighting -------------------------------------------------------------------------------
@@ -179,7 +186,9 @@ vec3 Robot::fightingSpot(RobotContext& c) {
     ask.stands = standsFor(c, 1.5f);
     const auto place = bestPlace(ask, *c.rng);
     // Nothing near you is in its range: as close as it may come.
-    return place && place->score > -6.0f ? place->at : c.nav->nearestPoint(within(c, ask.you, 1.5f)).value_or(m_position);
+    const bool inRange = flatDistance(within(c, ask.you, 1.5f), ask.you) < 2.0f;
+    if (place && (inRange || place->score > -6.0f)) return place->at;
+    return inRange ? m_position : c.nav->nearestPoint(within(c, ask.you, 1.5f)).value_or(m_position);
 }
 
 vec3 Robot::huntingSpot(RobotContext& c) {
@@ -188,7 +197,30 @@ vec3 Robot::huntingSpot(RobotContext& c) {
     const bool taken = std::any_of(c.crew.begin(), c.crew.end(), [&](const Mate& m) {
         return m.id != m_id && !m.dead && !m.flies && m.fights && flatDistance(m.goal, there) < 5.0f && flatDistance(m.at, there) < mine;
     });
+    m_wits.hunts = !taken;
     return taken ? fightingSpot(c) : within(c, there, 1.2f, m_lastSeen);
+}
+
+void Robot::seesAgain(RobotContext& c, float speed) {
+    m_wits.hunts = false;
+    m_moveTime = 0.0f;
+    m_chassis->go(*c.nav, m_position, fightingSpot(c), droverPace(c, speed), true);
+}
+
+bool Robot::laneShut(RobotContext& c, const vec3& from, const vec3& to, float dt) {
+    constexpr float kWaits = 1.5f, kGoes = 2.0f; // s, PLACEHOLDERS
+    if (!firesThrough(c.crew, m_id, from, to)) {
+        m_wits.shut = 0.0f;
+        return false;
+    }
+    m_wits.shut += dt;
+    if (m_wits.shut > kWaits) {
+        m_wits.shut = 0.0f;
+        m_nextBurst = kGoes;
+        m_moving = true;
+        seesAgain(c, numbers(c.tuning->robots).fight);
+    }
+    return true;
 }
 
 bool Robot::takesCover(RobotContext& c, float dt, bool sees) {
@@ -202,11 +234,18 @@ bool Robot::takesCover(RobotContext& c, float dt, bool sees) {
         if (sees && flatDistance(m_position, c.player.feet) < n.keepWithin) w.ducks = 0.0f; // you came to it
         return w.ducks > 0.0f;
     }
+    w.ducks = std::min(w.ducks + dt, 0.0f); // below nothing: there was nothing to go behind a moment ago
     if (reaches || c.chase <= 0.0f) return false;
     if (w.sinceHit > 0.5f) { // it does not come out for someone it can't get at
         if (!sees && !m_moving) halt();
         return !sees;
     }
+    return goesBehind(c);
+}
+
+bool Robot::goesBehind(RobotContext& c) {
+    if (m_wits.ducks < 0.0f) return false;
+    const Numbers n = numbers(c.tuning->robots);
     PlaceAsk ask = askFor(c);
     ask.at = m_position;
     ask.you = m_lastSeen;
@@ -222,8 +261,11 @@ bool Robot::takesCover(RobotContext& c, float dt, bool sees) {
         return on && (!c.tide || dry(*on)) ? on : std::nullopt;
     };
     const auto place = bestPlace(ask, *c.rng, 32);
-    if (!place || place->sees) return false; // there is nothing to go behind
-    w.ducks = kDucks;
+    if (!place || place->sees) { // there is nothing to go behind
+        m_wits.ducks = -1.0f;
+        return false;
+    }
+    m_wits.ducks = kDucks;
     m_dashing = false;
     m_moving = true;
     m_moveTime = 0.0f;

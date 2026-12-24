@@ -25,7 +25,14 @@ public:
         const float t = static_cast<float>(m_frame - kSettles) / 60.0f;
         sim.setHealth(100.0f);
         play(sim, t);
-        if (!m_o.eyes) look(*scene, sim);
+        if (!m_o.eyes) {
+            follow(sim);
+            scene->watch = [this](Camera& camera) {
+                camera.position = m_middle + vec3(0.35f, 0.7f, 0.6f) * (0.7f * m_wide + 4.0f);
+                camera.fovY = math::radians(50.0f);
+                camera.lookAt(m_middle);
+            };
+        }
         if (m_frame >= kSettles && (m_frame - kSettles) % m_o.every == 0) {
             char name[32];
             std::snprintf(name, sizeof(name), "%05d.png", m_picture++);
@@ -116,21 +123,18 @@ private:
     }
 
     // From above and beside: you and whoever is after you in one picture.
-    void look(RaidScene& scene, const Sim& sim) {
+    void follow(const Sim& sim) {
         const vec3 me = sim.motor().feet();
         vec3 low = me, high = me;
         for (const auto& r : sim.robots()) {
-            if (r->dead() || r->mood() == Mood::Working || glm::distance(r->position(), me) > 40.0f) continue;
+            if (r->dead() || r->mood() == Mood::Working || r->kind() == RobotKind::Lark || glm::distance(r->position(), me) > 24.0f) continue;
             low = glm::min(low, r->position()), high = glm::max(high, r->position());
         }
-        const vec3 middle = 0.5f * (low + high);
-        const float wide = std::max(glm::length(vec2(high.x - low.x, high.z - low.z)), 14.0f);
+        const vec3 middle = me + 0.3f * (0.5f * (low + high) - me); // you stay in the picture
+        const float wide = std::max(glm::length(vec2(high.x - low.x, high.z - low.z)), 12.0f);
         const float ease = m_frame < kSettles ? 1.0f : 0.02f; // slowly, so that what moves is the machines
         m_middle += (middle - m_middle) * ease;
         m_wide += (wide - m_wide) * ease;
-        scene.camera.position = m_middle + vec3(0.35f, 0.95f, 0.55f) * (0.75f * m_wide + 5.0f);
-        scene.camera.fovY = math::radians(50.0f);
-        scene.camera.lookAt(m_middle);
     }
 
     FightFilmOptions m_o;

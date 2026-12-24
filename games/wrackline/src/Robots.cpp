@@ -307,6 +307,8 @@ HitResult Robot::hit(RobotContext& c, Entity shape, int part, float damage, floa
         m_lastSeen = c.player.feet;
         setMood(c, Mood::Hostile);
         pickerDoes(Rush::Weave);
+    } else if (m_kind == RobotKind::Lark && !m_crippled && (m_mood == Mood::Working || m_mood == Mood::Curious)) {
+        larkStarts(c);
     } else if ((m_kind == RobotKind::Drover || m_kind == RobotKind::Bulwark || m_locker || m_gantry) && m_mood != Mood::Hostile) {
         m_lastSeen = c.player.feet;
         setMood(c, exposure(c, 360.0f, 200.0f) > 0.0f ? Mood::Hostile : Mood::Searching);
@@ -378,7 +380,8 @@ void Robot::setMood(RobotContext& c, Mood mood) {
         // Something new while it is already looking: go there, without stopping to think again.
         m_moodTime = std::min(m_moodTime, 1.0f);
         m_searchStop = 0;
-        m_wits.began = false;
+        if (m_wits.began && flatDistance(m_wits.about, m_lastSeen) < 4.0f) m_wits.search.goBack(); // the same place again: it keeps its plan
+        else m_wits.began = false;
         if (mood == Mood::Searching) m_moving = false;
         return;
     }
@@ -390,9 +393,10 @@ void Robot::setMood(RobotContext& c, Mood mood) {
     m_searchStop = 0;
     m_moving = false;
     m_wait = 0.0f;
-    m_wits.began = false;
-    m_wits.searched = m_wits.stop = m_wits.ducks = 0.0f;
+    m_wits.began = m_wits.hunts = false;
+    m_wits.searched = m_wits.stop = m_wits.ducks = m_wits.shut = 0.0f;
     if (mood == Mood::Hostile) {
+        halt(); // it was on its way to where you are
         m_unseen = 0.0f;
         m_nextBurst = 0.35f;
         m_sinceMove = 0;
@@ -414,7 +418,7 @@ void Robot::step(RobotContext& c, float dt) {
     Navigation* usual = std::exchange(c.nav, c.navFor(m_kind));
     if (m_chassis) {
         const Mate me = mate();
-        m_chassis->among(c.crew, m_id, me.radius, me.weight, threatens() || m_shotsLeft > 0 || m_kind == RobotKind::Dummy);
+        m_chassis->among(c.crew, m_id, me.radius, me.weight, threatens() || m_shotsLeft > 0 || m_kind == RobotKind::Dummy, m_ramming || (m_kind == RobotKind::Picker && m_rush == Rush::Ram));
     }
     stepMind(c, dt);
     c.nav = usual;

@@ -23,6 +23,7 @@ public:
         vec3 from{0.0f};     // its eye
         float since = 0.0f;  // s ago
         float reach = 20.0f; // m from `lost`, at most
+        bool again = false;  // has looked at the ones before: others, and not where it began
         int most = 5;        // places, with the first
         int id = 0;
         std::span<const Mate> crew;
@@ -31,6 +32,7 @@ public:
     };
     void begin(const Ask& ask, std::mt19937& rng);
     void clear() { m_spots.clear(); }
+    void goBack() { if (begun()) m_spots[0].done = false, m_going = -1; } // something is there again
     bool begun() const { return !m_spots.empty(); }
     bool over() const { return std::all_of(m_spots.begin(), m_spots.end(), [](const Spot& s) { return s.done; }); }
     // The next one from here; null when it has seen all of them. It stays with the one it is on its way to.

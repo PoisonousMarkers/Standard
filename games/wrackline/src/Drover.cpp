@@ -131,6 +131,12 @@ Robot::Numbers Robot::numbers(const RobotTuning& t) const {
     if (m_kind == RobotKind::Bulwark) return bulwarkNumbers(t);
     if (m_locker) return m_locker->numbers();
     Numbers n;
+    if (m_kind == RobotKind::Picker) { // only what it needs to go behind something
+        n.fight = n.dash = n.firing = t.pickerRun;
+        n.keepWithin = n.spots = t.pulseReach;
+        n.gunHeight = 0.5f;
+        return n;
+    }
     n.patrol = t.droverPatrol;
     n.fight = t.droverFight;
     n.dash = t.droverDash;
@@ -236,7 +242,7 @@ void Robot::droverShoot(RobotContext& c, float dt, bool sees) {
         }
         return;
     }
-    if (m_nextBurst <= 0.0f && sees && onYou && !m_dashing && m_sinceMove < 2 && !firesThrough(c.crew, m_id, from, c.player.chest()) && c.mayAttack(m_position)) {
+    if (m_nextBurst <= 0.0f && sees && onYou && !m_dashing && m_sinceMove < 2 && !laneShut(c, from, c.player.chest(), dt) && c.mayAttack(m_position)) {
         m_warn = std::max(t.burstWarning, 0.01f);
         emit(c, Fx::BarrelsSpin, from); // the name is from a gun it had once: what you hear is a gun charging up
     }
@@ -250,6 +256,7 @@ void Robot::droverFight(RobotContext& c, float dt, bool sees) {
     m_moveTime += dt;
     if (busy) m_chassis->slow(droverPace(c, t.droverFiring));
     if (takesCover(c, dt, sees)) return;
+    if (sees && m_moving && m_wits.hunts) seesAgain(c, m_dashing ? t.droverDash : t.droverFight);
     if (m_dashing || m_moving) {
         // Without the wheels for a dash it stands there and cools.
         if (m_dashing && m_chassis->lost() >= 2 ? m_louvreTime <= 0.0f : arrived() || m_moveTime > 5.0f) m_dashing = m_moving = false;
@@ -336,10 +343,10 @@ void Robot::droverRam(RobotContext& c, float dt, bool sees) {
         return;
     }
     const bool straight = sees && !c.nav->raycast(m_position, there);
-    if (straight && distance < n.ramFrom) { // a ram waits for no turn: it has nothing else left
+    if (straight && distance < n.ramFrom) {
         halt();
         m_chassis->turn(math::clamp(off * 5.0f, -math::radians(n.hullTurn), math::radians(n.hullTurn)));
-        if (std::abs(off) < 0.12f) {
+        if (std::abs(off) < 0.12f && c.mayAttack(m_position)) {
             m_ramWarn = std::max(n.ramWarning, 0.01f);
             emit(c, Fx::RobotWarning, eye());
         }

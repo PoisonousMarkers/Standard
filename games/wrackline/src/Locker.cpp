@@ -329,6 +329,12 @@ void Locker::fights(Robot& r, RobotContext& c, float dt, bool sees) {
         return;
     }
     aims(r, t, yawTo(at - r.m_position), dt);
+    if (r.takesCover(c, dt, sees)) return;
+    if (r.m_moving) { // off to where none of its own is in the way
+        r.m_moveTime += dt;
+        if (!r.arrived() && r.m_moveTime < 5.0f) return;
+        r.m_moving = false;
+    }
     const auto drive = [&](const vec3& to, bool reverse) { r.m_chassis->go(*c.nav, r.m_position, r.within(c, to, 1.0f), r.droverPace(c, t.speed), reverse); };
     if (!sees) {
         // To where it saw you, but no closer than it likes.
@@ -359,7 +365,7 @@ void Locker::fights(Robot& r, RobotContext& c, float dt, bool sees) {
         return;
     }
     const bool onYou = std::abs(wrap(yawTo(at - r.m_position) - r.m_turretYaw)) < 0.15f;
-    if (r.m_nextBurst <= 0.0f && onYou && std::abs(r.m_chassis->speed()) < 0.15f && !firesThrough(c.crew, r.m_id, r.eye(), at + vec3(0.0f, 1.0f, 0.0f)) && c.mayAttack(r.m_position)) {
+    if (r.m_nextBurst <= 0.0f && onYou && std::abs(r.m_chassis->speed()) < 0.15f && !r.laneShut(c, r.eye(), at + vec3(0.0f, 1.0f, 0.0f), dt) && c.mayAttack(r.m_position)) {
         m_first = true;
         m_sinceFirst = 1.0e3f; // until its first rocket
         warns(r, c, nextPod(r), at);

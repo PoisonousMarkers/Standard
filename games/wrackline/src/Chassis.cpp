@@ -143,7 +143,7 @@ void Chassis::drive(const Navigation& nav, vec3& position, float& yaw, float tur
         if (m_yields > 0.0f && glm::length(d) < 0.3f) d = vec3(0.0f);
         float topSpeed = m_yields > 0.0f ? std::max(m_topSpeed, 1.5f) : m_topSpeed;
         bool aside = false;
-        if (!m_crew.empty() && nav.hasNavMesh() && glm::length(d) > 0.01f) {
+        if (!m_crew.empty() && !m_straight && nav.hasNavMesh() && glm::length(d) > 0.01f) {
             const vec3 want = glm::normalize(d) * std::max(topSpeed, 0.1f), way = clearOf(nav, position, yaw, want, dt);
             m_wants = want;
             if (way != want || m_yields > 0.0f) {
@@ -152,13 +152,14 @@ void Chassis::drive(const Navigation& nav, vec3& position, float& yaw, float tur
                 if (topSpeed > 0.05f) d = vec3(way.x, 0.0f, way.z) * std::max(glm::length(d) / topSpeed, 1.0f);
             }
         }
-        const float ahead = wrap(std::atan2(-d.x, -d.z) - yaw);
+        const bool there = glm::length(d) < 1.0e-3f; // stands aside: it stays as it is
+        const float ahead = there ? 0.0f : wrap(std::atan2(-d.x, -d.z) - yaw);
         // Which end leads: decided when it matters, and kept unless the other is much better.
         if (!m_reverse && !aside) m_backwards = false;
         else if (std::abs(ahead) > (m_backwards ? 1.3f : 1.85f)) m_backwards = true;
         else m_backwards = false;
         const float off = m_backwards ? wrap(ahead + math::kPi) : ahead;
-        wantTurn = math::clamp(off * 5.0f, -turnRate, turnRate);
+        wantTurn = there ? 0.0f : math::clamp(off * 5.0f, -turnRate, turnRate);
         float left = glm::length(d);
         for (size_t i = m_corner + 1; m_yields <= 0.0f && i < m_path.size(); ++i) left += glm::length(m_path[i] - m_path[i - 1]);
         // Slows down for the end, and turns before it drives.

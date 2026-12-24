@@ -243,13 +243,15 @@ void Robot::bulwarkFight(RobotContext& c, float dt, bool sees) {
         return;
     }
     const bool onYou = droverAims(c, sees ? c.player.chest() : m_lastSeen + vec3(0, 1.1f, 0), dt);
-    if (m_nextBurst <= 0.0f && sees && onYou && !firesThrough(c.crew, m_id, m_position + vec3(0.0f, n.gunHeight, 0.0f), c.player.chest()) && c.mayAttack(m_position)) {
+    if (m_nextBurst <= 0.0f && sees && onYou && !laneShut(c, m_position + vec3(0.0f, n.gunHeight, 0.0f), c.player.chest(), dt) && c.mayAttack(m_position)) {
         m_warn = std::max(t.railCharge, 0.01f);
         m_railLocked = false;
         emit(c, Fx::RailCharge, muzzle(*c.world));
         halt();
         return;
     }
+    if (takesCover(c, dt, sees)) return;
+    if (sees && m_moving && m_wits.hunts) seesAgain(c, n.fight);
     if (m_nextBurst <= 0.3f && sees) { // stands still for the shot
         halt();
         return;

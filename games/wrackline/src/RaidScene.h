@@ -49,6 +49,7 @@ public:
     RaidGame& game() { return *m_game; }
     Campaign* campaign() { return m_campaign.get(); }
     bool playing() const { return m_page == Page::Play; }
+    std::function<void(Camera&)> watch; // for films: where it is seen from instead of from behind you, without the HUD
     bool paused() const { return m_page == Page::Pause; }
     bool reporting() const { return m_page == Page::End; }
     const std::optional<RaidResult>& result() const { return m_result; }

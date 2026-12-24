@@ -360,6 +360,87 @@ TEST_CASE("wits: behind your back they attack one at a time, and not while one i
     CHECK_FALSE(c.mayAttack({0, 0, 15}));
 }
 
+// --- What a critic saw ----------------------------------------------------------------------
+
+TEST_CASE("wits: a search that goes on looks somewhere else, and not where it began") {
+    std::mt19937 rng(4);
+    Search s;
+    Search::Ask ask;
+    ask.since = 5.0f;
+    ask.most = 3;
+    ask.stands = [](const vec3& p) { return std::optional<vec3>(p); };
+    ask.clear = [](const vec3&, const vec3&) { return true; };
+    s.begin(ask, rng);
+    const std::vector<Search::Spot> before(s.spots().begin(), s.spots().end());
+    ask.again = true;
+    s.begin(ask, rng);
+    REQUIRE(s.begun());
+    for (const Search::Spot& p : s.spots()) {
+        CHECK(flat(p.at, ask.lost) > 2.4f);
+        for (const Search::Spot& b : before) CHECK(flat(p.at, b.at) >= 4.9f);
+    }
+}
+
+TEST_CASE("wits: a Lark that is shot while it knows nothing of you turns on you") {
+    Fight f;
+    const Zone home{{-50, -50}, {30, -10}};
+    Robot& l = f.add(RobotKind::Lark, {-15, 9, -35}, 0.0f, home);
+    f.run(1.0f);
+    REQUIRE(l.mood() == Mood::Working);
+    f.me.feet = {-15, 0, 0};
+    f.hit(l, "body", 1.0f);
+    CHECK(l.mood() != Mood::Working);
+    CHECK(l.mood() != Mood::Curious);
+}
+
+TEST_CASE("wits: a Lark ends its dive although its range ends behind you, and comes back") {
+    Fight f;
+    f.ctx.chase = 20.0f;
+    const Zone home{{-50, -45}, {-33, -25}};
+    Robot& l = f.add(RobotKind::Lark, {-40, 9, -35}, kEast, home);
+    f.me.feet = {-15, 0, -35}; // 2 m from the edge
+    REQUIRE(f.until([&] { return f.count(Fx::LarkWarning) > 0; }, 20.0f) >= 0.0f);
+    f.shots.clear();
+    f.run(6.0f);
+    CHECK(f.shots.size() == static_cast<size_t>(2 * f.tuning.robots.larkPairs)); // all of its pairs
+    f.me.feet = {0, 0, 38};
+    f.run(20.0f);
+    CHECK(l.position().x < -12.9f);
+}
+
+TEST_CASE("wits: a Drover on its way to where you were doesn't drive into your face when it sees you") {
+    Fight f;
+    Robot& d = f.add(RobotKind::Drover, {-45, 0, -35}, kEast, kOpen);
+    f.me.feet = {-25, 0, -35};
+    REQUIRE(f.until([&] { return d.mood() == Mood::Hostile; }, 6.0f) >= 0.0f);
+    f.me.feet = {0, 0, 38};
+    f.run(3.5f); // it goes to look
+    REQUIRE(d.mood() == Mood::Hostile);
+    f.me.feet = d.position() + yawForward(d.yaw()) * 15.0f;
+    float nearest = 1.0e9f;
+    for (float t = 0.0f; t < 6.0f; t += kDt) {
+        f.step();
+        nearest = std::min(nearest, flat(d.position(), f.me.feet));
+    }
+    CHECK(nearest > 0.7f * f.tuning.robots.droverNear);
+}
+
+TEST_CASE("wits: what stands aside for another stays turned as it was") {
+    Crowd f;
+    Robot& small = f.add(RobotKind::Picker, {-20, 0, -35}, 0.5f * kEast, kOpen);
+    Robot& big = f.add(RobotKind::Drover, {-34, 0, -35}, kEast, kOpen, {{-6, 0, -35}, {-34, 0, -35}});
+    float still = 0.0f, turned = 0.0f, last = small.yaw();
+    vec3 at = small.position();
+    for (float t = 0.0f; t < 14.0f; t += kDt) {
+        f.step();
+        if (flat(at, small.position()) < 1.0e-4f) still += kDt, turned += std::abs(std::remainder(small.yaw() - last, math::kTau));
+        last = small.yaw(), at = small.position();
+    }
+    CHECK(still > 1.0f);
+    CHECK(turned < 2.2f); // to drive off once, no more
+    CHECK(flat(big.position(), {-34, 0, -35}) > 5.0f);
+}
+
 // --- The Gantry's ears ----------------------------------------------------------------------
 
 TEST_CASE("wits: a Gantry hears a shot, comes along its round to where that was nearest, and goes back to work") {

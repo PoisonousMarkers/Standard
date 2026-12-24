@@ -270,6 +270,8 @@ private:
     enum class Pass { Circle, Warn, Dive, Climb };
     void stepLark(RobotContext& c, float dt);
     void larkPass(Pass pass);
+    void larkTurnsOnYou(RobotContext& c);
+    void larkStarts(RobotContext& c);
     void larkFlies(RobotContext& c, float dt, bool sees);
     void larkFalls(RobotContext& c, float dt);
     void larkCrashes(RobotContext& c);
@@ -326,11 +328,14 @@ private:
     struct Wits {
         Search search;
         bool began = false;                       // its search
+        bool hunts = false;                       // it drives to where you may be: not on once it sees you
+        vec3 about{0.0f};                         // where the search is about
         vec3 way{0.0f};                           // m/s, how you went when it last saw you
         vec3 goal{0.0f};                          // the place it looks at next
         float stop = 0.0f, searched = 0.0f;       // s it stands there; s it has looked for you
         float wary = 0.0f;                        // s after that it still notices you sooner
         float ducks = 0.0f, sinceHit = 1.0e3f;    // s behind something; s since you hit it
+        float shut = 0.0f;                        // s another one stood in its line of fire
         float after = 0.0f;                       // s it still comes after you out of its area
     };
     void saw(const RobotContext& c);              // you, where and how you go
@@ -342,6 +347,9 @@ private:
     vec3 fightingSpot(RobotContext& c);
     vec3 huntingSpot(RobotContext& c);            // it can't see you: after you, or round the other way if another one is after you
     bool takesCover(RobotContext& c, float dt, bool sees); // from someone it can't get at
+    bool goesBehind(RobotContext& c);             // something near that hides it from there. False: there is nothing
+    void seesAgain(RobotContext& c, float speed); // not on to where it thought you were, but to ground of its choice
+    bool laneShut(RobotContext& c, const vec3& from, const vec3& to, float dt); // one of its own is in the line. After a while it goes elsewhere
     Zone range(const RobotContext& c) const;      // its home, and some more while it is after you
     void lampColour(RobotContext& c, const vec3& colour, float power);
     void loosen(RobotContext& c, const Piece& p, const vec3& push); // becomes a real object

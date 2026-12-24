@@ -16,9 +16,10 @@ vec3 up(const vec3& p) { return p + vec3(0.0f, kHead, 0.0f); }
 } // namespace
 
 void Search::begin(const Ask& ask, std::mt19937& rng) {
+    const std::vector<Spot> before = ask.again ? m_spots : std::vector<Spot>{};
     m_spots.clear();
     m_going = -1;
-    m_spots.push_back({ask.stands ? ask.stands(ask.lost).value_or(ask.lost) : ask.lost});
+    if (!ask.again) m_spots.push_back({ask.stands ? ask.stands(ask.lost).value_or(ask.lost) : ask.lost});
     if (!ask.stands || !ask.clear) return;
 
     const float ran = glm::length(flat(ask.way));
@@ -38,6 +39,7 @@ void Search::begin(const Ask& ask, std::mt19937& rng) {
             const vec3 to(std::cos(a), 0.0f, std::sin(a));
             const auto on = ask.stands(ask.lost + to * r);
             if (!on || flatDistance(*on, ask.lost) < 2.5f) continue;
+            if (std::any_of(before.begin(), before.end(), [&](const Spot& s) { return flatDistance(s.at, *on) < kApart; })) continue;
             float score = -0.6f * flatDistance(*on, ask.lost) / far;
             if (!ask.clear(ask.from, up(*on))) score += 2.0f;               // it would see you there
             score += 2.0f * glm::dot(glm::normalize(flat(*on - ask.lost)), way); // that is where you went

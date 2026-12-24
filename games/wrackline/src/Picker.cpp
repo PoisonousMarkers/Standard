@@ -136,6 +136,7 @@ void Robot::pickerFights(RobotContext& c, float dt, bool sees) {
     const bool ram = emittersLeft() == 0;
     // A crawling one fires as soon as its pulses reach you.
     const float stops = m_crippled ? std::max(t.pickerStops, t.pulseReach - 1.0f) : t.pickerStops;
+    if (m_rush == Rush::Weave && takesCover(c, dt, sees)) return;
     m_rushTime += dt;
     m_turnTime -= dt;
     switch (m_rush) {
@@ -281,6 +282,16 @@ void Robot::stepPicker(RobotContext& c, float dt) {
         if (m_moodTime > t.searchTime || !looksForYou(c, dt, m_crippled ? pace : kSearches, 3)) givesUp(c);
         break;
     default: // has heard something: goes to look
+        if (c.chase > 0.0f && m_wits.ducks > 0.0f) { // behind something from shots it can't get at
+            m_wits.ducks -= dt;
+            if (m_wits.ducks <= 0.0f) m_wits.stop = 0.0f;
+            break;
+        }
+        m_wits.ducks = std::min(m_wits.ducks + dt, 0.0f);
+        if (const vec3 edge = within(c, m_lastSeen, 1.0f); flatDistance(m_position, edge) < 2.0f && flatDistance(edge, m_lastSeen) > 6.0f) {
+            m_wits.stop += dt; // as near as it comes: it has a look, and doesn't stay to be shot at
+            if (c.chase > 0.0f && m_wits.stop > 2.0f && goesBehind(c)) break;
+        }
         m_chassis->go(*c.nav, m_position, within(c, m_lastSeen, 1.0f), 2.0f * pace, false);
         if (m_moodTime > t.curiousTime || (flatDistance(m_position, m_lastSeen) < 1.5f && !m_attends)) givesUp(c);
         break;
