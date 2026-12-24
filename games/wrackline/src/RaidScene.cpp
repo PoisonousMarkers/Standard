@@ -493,7 +493,7 @@ void RaidScene::openEnd() {
             const SkillReport::Line& l = m_report.skills.lines[i];
             const bool up = l.after > l.before, top = l.after >= kSkillSteps;
             const std::string got = "+" + std::to_string(static_cast<int>(l.points + 0.001f)) + " points";
-            const std::string line = up ? "Step " + std::to_string(l.after) + ": " + all.data().step(skill, l.after).name : top ? "All steps are yours" : "Step " + std::to_string(l.after + 1) + number(": %.0f / ", std::floor(std::min(all.points(skill), all.needed(skill)))) + number("%.0f", all.needed(skill));
+            const std::string line = up ? "Reached step " + std::to_string(l.after) + ": " + all.data().step(skill, l.after).name : top ? "All steps are yours" : "To step " + std::to_string(l.after + 1) + number(": %.0f / ", std::floor(std::min(all.points(skill), all.needed(skill)))) + number("%.0f", all.needed(skill));
             const float share = all.share(skill), brought = all.needed(skill) > 0.0f ? l.points / all.needed(skill) : 0.0f;
             e.skills.push_back({all.data().line(skill).name, skillKey(skill), line, top ? "" : got, share, up ? 0.0f : std::max(share - brought, 0.0f), up, up ? all.data().step(skill, l.after).does : ""});
         }

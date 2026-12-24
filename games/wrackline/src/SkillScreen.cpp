@@ -338,9 +338,9 @@ struct SkillScreen::Impl {
         }
         if (all) text += "All eight steps of " + data().line(skill).name + " are yours.";
         else {
-            text += "Going down costs none. Getting out adds " + quarter + ".\n";
+            text += "You keep your points when you go down. Getting out adds " + quarter + ".\n";
             if (!got.held) text += "One step a raid is the most. ";
-            text += "Near: within " + number("%.0f m", data().rules.near) + ".";
+            text += "Near means within " + number("%.0f m", data().rules.near) + ".";
         }
         setText(*raid, text);
     }
