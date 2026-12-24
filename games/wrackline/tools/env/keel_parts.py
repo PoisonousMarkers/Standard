@@ -144,7 +144,7 @@ def hull(m, s):
             q0, y0 = r.uniform(a + .5, b - .5), -.02 + 1.75 * r.uniform(0, 1) ** 1.5; big = r.uniform(.6, 1.25)
             for c in range(int(r.integers(4, 9))):
                 q, y = q0 + r.normal(0, .30 * big), y0 + r.normal(-.04, .17 * big); w = r.uniform(.16, .30) * big * (1.0 if c else 1.35); S.append(((lambda u, v, q=q, y=y: None if y + v < FOOT + .12 or shut(q + u, y + v) else skin_at(q + u, y + v, .002)), w, w * r.uniform(.6, .95), int(7 * (w / .25) ** 1.3 * r.uniform(.8, 1.3)) + 3))
-        for _ in range(round(n * .14)):
+        for _ in range(round(n * .08)):
             q = r.uniform(a, b); y = -.22 + 2.3 * r.uniform(0, 1) ** 1.9; w = r.uniform(.14, .40) * (1.25 - .3 * max(y, 0)); S.append(((lambda u, v, q=q, y=y: None if y + v < FOOT + .12 or shut(q + u, y + v) else skin_at(q + u, y + v, .002)), w, w * r.uniform(.45, .9), int(11 * (w / .4) ** 1.3 * r.uniform(.7, 1.4)) + 4))
     W.crust(m, S, (.017, .046), hollow=.038)
     mouths = [(q, y, 6, .17, .36, .40, 2.9) for q, y in good] + [((a + b) / 2 + f * (b - a) / 2, c, 4, .12, .30, .02, 2.2) for a, b, c, d in holes if c > 1.5 for f in (-.8, -.1, .7)] + [(q, 4.40, 3, .10, .2, .02, 2.6) for q in np.arange(1.7, L, 4.3) if not any(a - .6 < q < b + .6 for a, b, c, d in holes)]
@@ -216,7 +216,7 @@ def altar(m, STEPS):
             with W.On(m, sg * (12 - .8 * (i + 1)), f) as o:
                 for z in (-6.6, 26.4) if i % 2 else (9.4, 26.4) if i else (-6.6, 9.4, 26.4): W.rungs(m, o.u(z), STEPS[i] - 1.0, STEPS[i] - .12, .46, .13, mat="rubber")
         with W.On(m, sg * 11.94, f) as o:
-            for z in (-15, 4.6, 21): W.ring_plate(m, o.u(z), 2.55)
+            for z in (4.6, 21): W.ring_plate(m, o.u(z), 2.55)
         with W.On(m, sg * 12, f) as o:
             u = o.u(34.4); low = .55
             for e in (-.23, .23): m.tube([(u + e, 3.35, .35), (u + e, 3.42, .05), (u + e, 3.2, -.13), (u + e, low + .9, -.13), (u + e * 1.1, low + (.1 if e < 0 else -.25), -.2)], .03, 6, "iron")

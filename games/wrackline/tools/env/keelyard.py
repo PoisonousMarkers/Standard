@@ -830,7 +830,7 @@ def tide_foot(m):
 def gate_sand(m):
     """What comes in through the leaf that stands open: a fan of sand over the sill, stones, wrack, broken timber."""
     at = K.fan(m, 1.0, 36.6, -1.985, 9.5, .34, 1.9); r = m.rng; st = []; wr = []
-    for _ in range(70): a, f = -math.pi / 2 + r.normal(0, .5), r.uniform(.2, 1.05); x, y, z = at(a, min(f, .99)); st.append((x, max(y, -1.985), z, .05 + .24 * r.random() ** 3))
+    for _ in range(46): a, f = -math.pi / 2 + r.normal(0, .5), r.uniform(.2, 1.05); x, y, z = at(a, min(f, .99)); st.append((x, max(y, -1.985), z, .05 + .24 * r.random() ** 3))
     for _ in range(150): a = -math.pi / 2 + r.uniform(-1.1, 1.1); f = .80 + .05 * math.sin(5 * a) + r.normal(0, .02); x, y, z = at(a, f); wr.append(((x, y + .03, z), (r.normal(0, .4), 1, r.normal(0, .4)), r.uniform(.3, 1)))
     W.cobbles(m, st); W.tress(m, wr, (.16, .46), (.04, .09), 2)
     for x, z, yaw, l, w in ((-1.6, 33.6, 28, 3.1, .13), (3.4, 31.0, -52, 2.2, .11), (.6, 30.2, 8, 1.3, .15), (4.8, 34.6, 74, 1.7, .12)): lean(m, x, -1.93, z, yaw, 0, r.uniform(1, 4)); [m.box((-l / 2, 0, -w), (l / 2, .13, w), .02, "rubber", skip="")]; m.pop()

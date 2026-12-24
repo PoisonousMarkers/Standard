@@ -214,7 +214,7 @@ def hall_rack(m, lo, hi, q):
         x = -w + .13; full = r.choice((.95, .8, .35))
         while x < w - .14:
             q_ = float(r.choice((.05, .07, .09, .12)));
-            if r.uniform() < full and x + 2 * q_ < w - .06: e = r.uniform(-.25, .2, 2); m.tube([(x + q_, y + q_, -L / 2 - e[0]), (x + q_ + r.uniform(-.03, .03), y + q_, L / 2 + e[1])], q_, 6, "cable")
+            if r.uniform() < full and x + 2 * q_ < w - .06: e = r.uniform(-.25, .2, 2); m.tube([(x + q_, y + q_, -L / 2 - e[0]), (x + q_ + r.uniform(-.03, .03), y + q_, L / 2 + e[1])], q_, 5, "cable")
             x += 2 * q_ + .015
     m.pop(); D.fringe(m, lo, hi, .3, 1.5)
 
@@ -622,7 +622,7 @@ def dolphin(m, lo, hi, q):
         k.turned((0, top * .84 - .3, 0), (0, 1, 0), [(0, 0, "mech"), (0, .42, "edge2"), (.04, .46, "slate"), (.30, .46, "edge"), (.36, .40, "shell"), (.95, .30, "edge"), (1.0, .24, "slate"), (1.0, 0)], "slate", 14)
         k.turned((0, top * .84 + .70, 0), (0, 1, 0), [(0, .10, "slate"), (.10, .10, "lamp"), (.18, .10, "slate"), (.24, .06, "slate"), (.24, 0)], "slate", 10)
         k.turned((0, top * .30 - .3, 0), (0, 1, 0), [(-.06, .60, "mech"), (-.06, .74, "mech"), (.06, .74, "mech"), (.06, .60)], "mech", 12)
-    W.tress(m, [((p[0] + .2 * math.cos(b), p[1] + d, p[2] + .2 * math.sin(b)), (math.cos(b), 0, math.sin(b)), k) for P in A for p, k, d in ((P(.25), .8, 0), (P(.25), 1, -.35), (P(.25), .8, -.7), (P(.25), .9, -1.0)) for b in np.arange(0, 6.2, .8)], (.3, .7), (.05, .10), 1); m.pop()
+    W.tress(m, [((p[0] + .2 * math.cos(b), p[1] + d, p[2] + .2 * math.sin(b)), (math.cos(b), 0, math.sin(b)), k) for P in A for p, k, d in ((P(.25), .8, 0), (P(.25), 1, -.35), (P(.25), .8, -.7), (P(.25), .9, -1.0)) for b in np.arange(0, 6.2, 1.2)], (.3, .7), (.07, .13), 1); m.pop()
 
 
 def bend(pts, n=5):
@@ -806,7 +806,7 @@ def extras(s, m):
     m.traffic = [w for w in m.traffic if not (-12 < w[0][0] < -8 and w[0][1] > 4)]      # nobody drives in the trench: it grows there right to the way
     # the yard: a slot drain along the foot of either hall, wrack and shells thick at their walls and at the trench
     W.drain(m, -17.75, -8.8, 8.9, gone=(4,)); W.drain(m, -17.75, 11.1, 30.2, gone=(7,)); W.drain(m, 12.9, -18.6, 13.6, gone=(3, 15)); W.drain(m, 12.9, 17.4, 34.6, gone=(6,))
-    for x, sg, a, b in ((-19.7, 1, 7.7, 13.0), (-19.7, 1, 18.9, 22.0), (-19.7, 1, 23.2, 28.8), (-19.7, 1, .0, 6.4), (15.7, -1, 8.6, 15.4), (15.7, -1, 16.6, 20.9), (15.7, -1, 27.1, 30.4), (15.7, -1, 31.6, 34.4), (15.7, -1, .6, 7.4)): W.crusts_on(m, (x, 0, a), (x, 0, b), (sg, 0, 0), int(2.4 * (b - a)), .06, .85, .36, 18)
+    for x, sg, a, b in ((-19.7, 1, 7.7, 13.0), (-19.7, 1, 18.9, 22.0), (-19.7, 1, 23.2, 28.8), (-19.7, 1, .0, 6.4), (15.7, -1, 8.6, 15.4), (15.7, -1, 16.6, 20.9), (15.7, -1, 27.1, 30.4), (15.7, -1, 31.6, 34.4), (15.7, -1, .6, 7.4)): W.crusts_on(m, (x, 0, a), (x, 0, b), (sg, 0, 0), int(1.8 * (b - a)), .06, .85, .36, 18)
     for z in (.6, 7, 22.6, 29.4): W.crusts_on(m, (-18.8, 0, z - .6), (-18.8, 0, z + .6), (1, 0, 0), 5, .05, .8, .3, 20)
     for z in (0, 8, 16, 31): W.crusts_on(m, (14.8, 0, z - .6), (14.8, 0, z + .6), (-1, 0, 0), 5, .05, .8, .3, 20)
     for x, o, a, b in ((-8.5, -1, 17.4, 40), (-13.1, 1, 12.2, 29)): W.crusts_on(m, (x, -1.6, a), (x, -1.6, b), (o, 0, 0), int(1.5 * (b - a)), .05, .5, .34, 18)
@@ -814,4 +814,4 @@ def extras(s, m):
     for x, sg, a, b in ((-19.7, 1, 18.9, 22.0), (-19.7, 1, 23.2, 28.8), (-19.7, 1, 7.7, 12.8), (15.7, -1, 9.0, 15.2), (15.7, -1, 27.1, 30.4)):      # over it, hanging from the wall
         for y, l in ((1.35, .5), (.95, .55), (.55, .5)): W.hanging(m, (x, a), (x, b), (sg, 0), y, l, 13)
     yard = [("", "", [(-16.5, 31), (-16.5, 0)]), ("", "", [(12.5, 34), (12.5, 0)])]
-    W.by_the_way(m, [*s.routes, *yard], 5.0, .08, 18000)
+    W.by_the_way(m, [*s.routes, *yard], 5.0, .08, 15000)

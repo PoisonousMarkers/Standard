@@ -450,7 +450,7 @@ def prop_ram(m, p, q, r=.085, seed=1):
 
 def canister(k, x, y, z, r, h, axis=(0, 1, 0)):
     """A sealed canister, stood up or lying: pale body, graphite ends."""
-    a = np.asarray(axis, float); p = np.array([x, y, z], float); k.turned(p, a, [(0, 0, "mech"), (0, r * .8, "edge2"), (.03, r * .9, "mech"), (h * .16, r * .9, "edge"), (h * .18, r, "shell"), (h * .80, r, "edge"), (h * .82, r * .9, "mech"), (h * .94, r * .9, "edge2"), (h * .97, r * .72, "slate"), (h * .97, r * .25, "mech"), (h, r * .22, "steel"), (h, 0)], "mech", 18)
+    a = np.asarray(axis, float); p = np.array([x, y, z], float); k.turned(p, a, [(0, 0, "mech"), (0, r * .8, "edge2"), (.03, r * .9, "mech"), (h * .16, r * .9, "edge"), (h * .18, r, "shell"), (h * .80, r, "edge"), (h * .82, r * .9, "mech"), (h * .94, r * .9, "edge2"), (h * .97, r * .72, "slate"), (h * .97, r * .25, "mech"), (h, r * .22, "steel"), (h, 0)], "mech", 13)
 
 
 @D.look("canisters")
