@@ -6,7 +6,7 @@ assets/sites/flats.height and flats.layers.png (formats in ENVIRONMENTS.md). `py
 Plan coordinates (0..900, the bank at z = 0) are used for everything that comes from the plan; `W` turns them into the
 file's own, whose zero is the middle of the map. Heights are absolute: the tide's zero is Pumphouse Nine's ground.
 """
-import math, sys
+import json, math, sys
 from functools import lru_cache
 from pathlib import Path
 import numpy as np
@@ -1086,10 +1086,29 @@ SINGLE = dict(bank=("prop_concrete_a", "prop_stones_a", "prop_slab", "prop_concr
 TALL = dict(bank=("prop_concrete_d", "prop_concrete_e"), middle=("prop_concrete_f", "prop_concrete_d"), dam=("prop_concrete_f", "prop_concrete_e", "prop_concrete_d"))
 
 
+@lru_cache(None)
+def convoys():
+    """The ways that convoys take over open ground, assets/data/deal_flats.json: they run beside the roads, and their first machine is set down on them."""
+    t = "\n".join(l for l in (GAME / "assets/data/deal_flats.json").read_text().splitlines() if not l.lstrip().startswith("//")); return [np.array(r["way"], float)[:, ::2] for r in json.loads(t)["roads"]]
+
+
+def convoy_way(x, z):
+    """Metres from the nearest of them, in the file's coordinates."""
+    d = np.full(np.shape(x), 1e9)
+    for w in convoys():
+        for a, b in zip(w, w[1:]): v = b - a; t = np.clip(((x - a[0]) * v[0] + (z - a[1]) * v[1]) / (v @ v), 0, 1); d = np.minimum(d, np.hypot(x - a[0] - t * v[0], z - a[1] - t * v[1]))
+    return d
+
+
+def footprint(q):
+    """Points all over one of s.turned, from above."""
+    (x, _, z), (w, _, d), a = q["at"], q["size"], math.radians(q["yaw"]); u, v = np.meshgrid(np.linspace(-w / 2, w / 2, 9), np.linspace(-d / 2, d / 2, 5)); return x + u * math.cos(a) + v * math.sin(a), z - u * math.sin(a) + v * math.cos(a)
+
+
 def allowed(s, points):
     """Where cover off the roads may stand, for an array of places [n, 2] in the file's coordinates."""
     i = np.clip(np.round((points + 450) / STEP), 0, N - 1).astype(int); L = land(); at = lambda k: L[k][i[:, 1], i[:, 0]]; x, z = points.T
-    ok = (at("away") > 9) & (at("road") > 9) & (at("c") < .5) & (at("bed") < .15) & (at("slope") < .30) & (np.abs(x) < 431) & (z > -434) & (z < DAM["face"] - 14)
+    ok = (at("away") > 9) & (at("road") > 9) & (at("c") < .5) & (at("bed") < .15) & (at("slope") < .30) & (np.abs(x) < 431) & (z > -434) & (z < DAM["face"] - 14) & (convoy_way(x, z) > 11)
     for a, b, c, d in clear(): ok &= (np.abs(x - a) > c) | (np.abs(z - b) > d)
     return ok
 
@@ -1430,6 +1449,7 @@ def check():
     for k, (x, z, y) in SITES.items(): inside = outside(*np.meshgrid(g + 450, g + 450), k, 3.9) <= 0; say(np.abs(h[inside] - y).max() < 1e-6, k, "level at", y, "| solids inside:", int((stop & (outside(*np.meshgrid(g + 450, g + 450), k, 1) <= 0)).sum()))
     st = np.maximum(np.abs(np.diff(h, axis=0))[:, :-1], np.abs(np.diff(h, axis=1))[:-1]); road = L["road"][:-1, :-1]; print("     steepest step in .88 m: roads", st[road < 3].max().round(2), " round sites", st[(L["away"] > -4)[:-1, :-1] & (L["away"] < 12)[:-1, :-1]].max().round(2), " anywhere", st.max().round(2)); say(st[road < 3].max() < .2, "machines can use the roads"); say(st.max() < .5, "nothing too steep to walk")
     say(stop[(L["road"] < 2.4) & (L["away"] > 0)].mean() < .002, "roads free of solids")
+    hit = [w for w in ((q, float(convoy_way(*footprint(q)).min())) for q in s.turned if q["at"][1] + q["size"][1] / 2 > G(q["at"][0], q["at"][2]) - .2) if w[1] < 1.6]; say(not hit, "the convoys' ways free of solids", *[(q["name"], [round(v) for v in q["at"]], round(d, 1)) for q, d in hit[:6]])
     # walking
     k = 2; H, S = h[::k, ::k], stop[::k, ::k]; n = len(H); step = STEP * k; idx = np.arange(n * n).reshape(n, n); r, c, w = [], [], []; free = ~S
     for di, dj in ((1, 0), (0, 1), (1, 1), (1, -1), (2, 1), (1, 2), (2, -1), (1, -2)):

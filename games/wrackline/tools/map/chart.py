@@ -17,6 +17,8 @@ from PIL import Image
 from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinates, zoom
 
 GAME = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(GAME / "tools/env"))
+import flats                                     # only for where the roads run
 SITES, OUT = GAME / "assets/sites", GAME / "assets/ui/map"
 W, H, S = 4096, 3072, 3.2                        # the sheet, and dots for a metre
 SIZE = 900.0
@@ -58,6 +60,9 @@ class Land:
         s.h = map_coordinates(h, np.meshgrid(g, g, indexing="ij"), order=1)
         lay = np.asarray(Image.open(SITES / "flats.layers.png")).astype(float) / 255
         s.layers = np.stack([map_coordinates(lay[..., i], np.meshgrid(g, g, indexing="ij"), order=1) for i in range(4)], -1)
+        far = np.full((n, n), 1e9); a = (np.arange(n) + .5) * s.step; X, Z = np.meshgrid(a, a)      # shell sand that dries first shares the roads' layer: a road is only along its line
+        for line in flats.ROADS: far = np.minimum(far, flats.dseg(X, Z, line))
+        s.layers[..., 3] *= np.clip((9 - far) / 2, 0, 1)
         for key, f in s.files.items():           # the sites that bring their own ground: boxes, ramps and what is open to the deep
             if not f.get("own_ground"): continue
             x, z = PLAN[key]; b = f["bounds"]; y = f["ground"]
@@ -69,7 +74,7 @@ class Land:
                 r = s.cut(x + q["lo"][0], x + q["hi"][0], z + q["lo"][2], z + q["hi"][2]); part = s.h[r]
                 if not part.size: continue
                 k = 0 if q["axis"] == "z" else 1; t = np.linspace(q["from"], q["to"], part.shape[k]); s.h[r] = y + (t[:, None] if k == 0 else t[None, :])
-        s.soft = gaussian_filter(s.h, 3.2 / s.step)
+        s.soft = gaussian_filter(s.h, 2.0 / s.step)
 
     def cut(s, x0, x1, z0, z1):
         a = [int(np.clip(round(v / s.step), 0, s.n)) for v in (z0, z1, x0, x1)]; return slice(a[0], a[1]), slice(a[2], a[3])
