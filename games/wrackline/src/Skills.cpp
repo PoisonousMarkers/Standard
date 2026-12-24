@@ -141,7 +141,9 @@ const std::vector<SkillGain>& skillGains() {
         {"climb cost", Skill::Mobility, &E::climbCost, K::Less},
         {"climb heard", Skill::Mobility, &E::climbHeard, K::Less},
         {"swim speed", Skill::Mobility, &E::swimSpeed, K::More},
+        {"wading heard", Skill::Mobility, &E::wadeHeard, K::Less},
         {"swim heard", Skill::Mobility, &E::swimHeard, K::Less},
+        {"container heard", Skill::Tech, &E::openHeard, K::Less},
         {"open time", Skill::Tech, &E::openTime, K::Less},
         {"search time", Skill::Tech, &E::searchTime, K::Less},
         {"hears machines", Skill::Tech, &E::hearsMachines, K::Metres},
@@ -174,6 +176,7 @@ void SkillEffects::on(Tuning& t) const {
     m.freeClimb = m.freeClimb || climbCost <= 0.0f;
     m.noiseMantleLow *= climbHeard, m.noiseMantleHigh *= climbHeard;
     m.swimSpeed *= swimSpeed;
+    m.noiseWade *= wadeHeard;
     m.noiseSwim *= swimHeard;
     t.gadgets.bellTime *= bellTime;
     t.gadgets.fogTime *= fogTime;
@@ -182,6 +185,7 @@ void SkillEffects::on(Tuning& t) const {
     t.shooting.spreadSettle /= std::max(settleTime, 0.05f);
     t.shooting.recoilReturnTime *= settleTime;
     for (WeaponTuning& w : t.weapons) w.aimTime *= aimTime, w.swapTime *= swapTime;
+    t.shooting.aimPractice *= aimTime;
     t.reload.practice *= reloadTime;
     t.reload.keepsTime = t.reload.keepsTime || magazineCounts > 0.0f;
     t.reload.seatedCounts = t.reload.seatedCounts || magazineCounts > 0.0f;
@@ -215,7 +219,7 @@ std::string deedText(const SkillRules& r, Deed d) {
     case Deed::Search: return "Search a container or a wreck";
     case Deed::Reload: return "Finish a reload while a machine hunts you";
     case Deed::Bandage: return "Finish a bandage near a machine";
-    case Deed::Heard: return "Hear a machine before it notices you";
+    case Deed::Heard: return "Hear a machine unnoticed";
     case Deed::Past: return "Get past a machine unnoticed";
     case Deed::Gadget: return "Use a gadget near a machine";
     case Deed::Down: return "Bring down a machine";
@@ -309,7 +313,7 @@ bool Skills::load(const Json& j, std::string* error) {
                 if (in.is_object() && in.contains(was)) in[is] = in[was], in.erase(was);
         };
         rename(now);
-        if (now.contains("last")) rename(now["last"]);
+        now.erase("last"); // it was earned by other deeds
         return load(now, error);
     }
     for (size_t s = 0; s < kSkills; ++s) {
@@ -367,11 +371,12 @@ GainText gainText(size_t gain, const SkillEffects& before, const SkillEffects& a
     const auto yes = [](float v) { return std::string(v > 0.0f ? "yes" : "no"); };
     const MovementTuning& m = t.move;
     const std::string key = g.key;
-    if (key == "sprint cost") return text("Sprint, until you are out of breath", [&](const SkillEffects& e) { return m.staminaMax / std::max(m.sprintCost * e.sprintCost, 0.01f); }, tenths);
+    if (key == "sprint cost") return text("One sprint lasts", [&](const SkillEffects& e) { return m.staminaMax / std::max(m.sprintCost * e.sprintCost, 0.01f); }, tenths);
     if (key == "jog heard") return text("Your jog is heard from", times(m.noiseJog), metres);
     if (key == "climb time") return text("Up a high wall", times(m.mantleHighTime), hundredths);
     if (key == "climb cost") return text("A high climb costs", times(m.mantleHighCost), [](float v) { return v > 0.0f ? number("%.0f stamina", v) : std::string("nothing"); });
     if (key == "climb heard") return text("A high climb is heard from", times(m.noiseMantleHigh), heard);
+    if (key == "wading heard") return text("Wading is heard from", times(m.noiseWade), heard);
     if (key == "swim heard") return text("Swimming is heard from", times(m.noiseSwim), heard);
     if (key == "swim speed") return text("Swimming", times(m.swimSpeed), pace);
     if (key == "bell time") return text("A decoy bell rings for", times(t.gadgets.bellTime), tenths);
@@ -380,22 +385,23 @@ GainText gainText(size_t gain, const SkillEffects& before, const SkillEffects& a
     const float reload = halyard.reload;
     if (key == "aim time") return text("Aiming a Halyard", times(halyard.aimTime), hundredths);
     if (key == "swap time") return text("Changing to a Halyard", times(halyard.swapTime), hundredths);
-    if (key == "spread on the move") return text("Moving widens your aim by up to", times(t.shooting.moveSpreadAim), [](float v) { return number("%.2f°", v); });
+    if (key == "spread on the move") return text("Walking widens your aim by", times(t.shooting.moveSpreadAim * m.aimSpeed / std::max(m.jogSpeed, 0.1f)), [](float v) { return number("%.2f°", v); });
     if (key == "settle time") return text("Steady again after a burst", times((halyard.aimSpreadMax - halyard.aimSpread) / std::max(t.shooting.spreadSettle, 0.1f)), hundredths);
     if (key == "reload time") return text("Reloading a Halyard", times(reload), hundredths);
     if (key == "magazine counts")
         return text("A Halyard is loaded after", [&](const SkillEffects& e) { return reload * e.reloadTime * (e.magazineCounts > 0.0f ? reloadBeats(kHalyard, false).in : 1.0f); }, hundredths);
+    if (key == "container heard") return text("A container is heard from", times(loot.openNoise), heard);
     if (key == "open time") return text("Opening a container", times(loot.openTime), hundredths);
-    if (key == "search time") return text("Each thing in it", times(loot.itemTime), hundredths);
+    if (key == "search time") return text("Finding each item", times(loot.itemTime), hundredths);
     if (key == "gun up time") return text("Ready to fire after a sprint", times(t.shooting.sprintToFire), hundredths);
     if (key == "bandage time") return text("Putting on a bandage", times(t.health.bandageTime), hundredths);
     if (key == "bandage at a jog") return text("While you bandage", [&](const SkillEffects& e) { return e.bandageAtJog > 0.0f ? m.jogSpeed : m.aimSpeed; }, pace);
-    if (key == "hears machines") return text("Machines get a mark within, at most", times(1.0f), within);
-    if (key == "hears cases") return text("Closed supply containers within", times(1.0f), within);
-    if (key == "hears cores") return text("Wrecks that hold a core within", times(1.0f), within);
-    if (key == "tells weight") return text("The mark says light or heavy", times(1.0f), yes);
-    if (key == "tells name") return text("The mark gives name and distance", times(1.0f), yes);
-    return text("The mark says coming or going", times(1.0f), yes);
+    if (key == "hears machines") return text("Machines marked within", times(1.0f), within);
+    if (key == "hears cases") return text("Containers marked within", times(1.0f), within);
+    if (key == "hears cores") return text("Cores marked within", times(1.0f), within);
+    if (key == "tells weight") return text("Shows light or heavy", times(1.0f), yes);
+    if (key == "tells name") return text("Shows name and distance", times(1.0f), yes);
+    return text("Shows coming or going", times(1.0f), yes);
 }
 
 } // namespace wl

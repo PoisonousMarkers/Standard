@@ -503,6 +503,7 @@ void Sim::hitRobot(const Bullet& b, const RayHit& hit, const HitShape& shape, co
     const HitResult h = r->hit(m_context, hit.entity, shape.part, damageAt(w, metres), w.plateDamage, hit.point, direction);
     if (wasDead) return;
     m_board.damage += h.damage + h.partDamage;
+    r->partShot = r->partShot || h.partBroke;
     m_board.distance = metres;
     m_board.part = part;
     if (h.killed) m_board.timeToKill = m_time - r->firstHitAt;
@@ -670,6 +671,7 @@ void Sim::blast(const GadgetThing& t) {
     // All of it on the one plate or part under it.
     const HitResult h = r->hit(m_context, t.on, t.part, m_t.gadgets.limpetDamage, 1.0f, t.position, -t.normal);
     m_board.damage += h.damage + h.partDamage;
+    r->partShot = r->partShot || h.partBroke;
     if (h.killed) m_board.timeToKill = m_time - r->firstHitAt;
     marks.push_back(markOf(h));
 }

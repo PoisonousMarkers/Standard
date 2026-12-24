@@ -184,10 +184,10 @@
     {"id": "longshore_round", "name": "Long rounds",      "kind": "ammo", "guns": ["longshore", "keelson"],            "kg": 0.04, "stack": 30},
 
     // Quick slots, board 06. Weights are PLACEHOLDERS; 3 of each gadget is the gadget work's own placeholder.
-    {"id": "bandage",         "name": "Bandage",          "kind": "aid",    "kg": 0.1, "stack": 5, "gain": "40 health in 3 s"},
+    {"id": "bandage",         "name": "Bandage",          "kind": "aid",    "kg": 0.1, "stack": 5, "gain": "40 health"},
     {"id": "stim",            "name": "Stim",             "kind": "aid",    "kg": 0.1, "stack": 5, "gain": "Full stamina"},
-    {"id": "decoy_bell",      "name": "Decoy bell",       "kind": "gadget", "kg": 0.8, "stack": 3, "gain": "Rings for 12 s: machines go to it first"},
-    {"id": "fog_pot",         "name": "Fog pot",          "kind": "gadget", "kg": 0.6, "stack": 3, "gain": "6 m of smoke for 15 s"},
+    {"id": "decoy_bell",      "name": "Decoy bell",       "kind": "gadget", "kg": 0.8, "stack": 3, "gain": "It rings, and machines go to it first"},
+    {"id": "fog_pot",         "name": "Fog pot",          "kind": "gadget", "kg": 0.6, "stack": 3, "gain": "6 m of smoke"},
     {"id": "limpet_charge",   "name": "Limpet charge",    "kind": "gadget", "kg": 1.0, "stack": 3, "gain": "150 to one plate after 2 s"},
     {"id": "line_gun",        "name": "Line gun",         "kind": "tool",   "kg": 3.0, "stack": 1, "bulky": true, "gain": "Strips plates, trips machines, makes a way across"},
     {"id": "hatch_key",       "name": "Hatch key",        "kind": "key",    "kg": 0.1, "stack": 5, "gain": "Opens a service hatch once"},

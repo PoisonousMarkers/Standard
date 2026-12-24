@@ -228,7 +228,7 @@ TEST_CASE("skills: a file from Legs, Hands and Ears goes on as Mobility, Combat 
     CHECK(s.points(Skill::Mobility) == 12.5f);
     CHECK(s.step(Skill::Combat) == 5);
     CHECK(s.step(Skill::Tech) == 2);
-    CHECK(s.last().line(Skill::Mobility).after == 3);
+    CHECK_FALSE(s.last().any); // other deeds earned it
     CHECK(s.save().contains("mobility"));
     CHECK_FALSE(s.save().contains("legs"));
     Json bad = was;
@@ -285,7 +285,7 @@ TEST_CASE("skills: you open, search and reload faster, and a magazine that is in
         for (; n < 300 && cases.front().sealed; ++n) o.step();
         return static_cast<float>(n) * kDt;
     };
-    const float slow = opening(0), quick = opening(2);
+    const float slow = opening(0), quick = opening(5);
     CHECK(slow == doctest::Approx(1.0f).epsilon(0.06));
     CHECK(quick == doctest::Approx(0.7f).epsilon(0.06));
 
@@ -359,6 +359,43 @@ TEST_CASE("skills: Combat aims and changes guns faster and shoots steadier, and 
     CHECK(bells.gadgets.fogTime == doctest::Approx(1.5f * plain.gadgets.fogTime));
 }
 
+TEST_CASE("skills: a container you open and the water you wade in are heard less far") {
+    const Tuning plain;
+    Tuning t;
+    all(8).effects().on(t);
+    CHECK(t.move.noiseWade == doctest::Approx(0.5f * plain.move.noiseWade));
+    const auto heard = [](int step) { // m, while it is opened
+        Out o(all(step));
+        const Spot& s = o.game.loot().cases().front().spot;
+        const vec3 front = glm::angleAxis(s.yaw, math::kUp) * vec3(0, 0, -1);
+        o.stand(s.position + front * 1.2f);
+        o.game.sim().setLook(std::atan2(front.x, front.z), -0.5f);
+        o.run(0.1f);
+        o.use.pressed = true;
+        o.step();
+        return o.game.loot().hands.heard * loot().rules.openNoise;
+    };
+    CHECK(heard(1) == doctest::Approx(15.0f));
+    CHECK(heard(2) == doctest::Approx(6.0f));
+}
+TEST_CASE("skills: Combat never makes a gun of a high level slower to aim") {
+    for (int g = 0; g < static_cast<int>(Tuning{}.weapons.size()); ++g) {
+        CAPTURE(g);
+        const auto aim = [&](int step, int level) {
+            Tuning t;
+            Skills s(shipped());
+            s.set(Skill::Combat, step);
+            s.effects().on(t);
+            GunLoadout guns(t);
+            guns.setLevels(shippedTown().data.gunLevels);
+            guns.setLevel(g, level);
+            return guns.weapon(g).aimTime;
+        };
+        CHECK(aim(8, 4) <= aim(8, 3) + 1e-4f);
+        CHECK(aim(8, 4) < aim(0, 4));
+    }
+}
+
 // --- What counts ----------------------------------------------------------------------------------
 
 TEST_CASE("skills: what you do in a raid is counted once for each place, machine and container") {
@@ -402,6 +439,7 @@ TEST_CASE("skills: a machine counts once when a part comes off and once when it 
         return static_cast<int>(std::find_if(all.begin(), all.end(), [&](const BodyPart& p) { return p.kind == k; }) - all.begin());
     };
     lot[0]->firstHitAt = o.game.sim().time();
+    lot[0]->partShot = true; // as Sim says when a shot of yours breaks one
     hit(*lot[0], part(*lot[0], PartKind::Part), 1000.0f);
     o.step();
     CHECK(o.done(Deed::Part) == 1);
@@ -414,6 +452,17 @@ TEST_CASE("skills: a machine counts once when a part comes off and once when it 
     REQUIRE(lot[1]->dead());
     o.run(0.5f);
     CHECK(o.done(Deed::Down) == 1);
+    Out p(all(0)); // nothing but its core: what falls off the wreck is not your work
+    p.step();
+    for (const auto& r : p.game.sim().robots())
+        if (r->kind() == RobotKind::Drover) {
+            r->firstHitAt = p.game.sim().time();
+            r->hit(p.game.sim().context(), kNullEntity, part(*r, PartKind::Core), 10000.0f, 1.0f, r->position(), vec3(0, 0, 1));
+            break;
+        }
+    p.run(3.0f);
+    CHECK(p.done(Deed::Down) == 1);
+    CHECK(p.done(Deed::Part) == 0);
 }
 TEST_CASE("skills: a gadget counts when a machine is near, and not when none is") {
     const auto thrown = [](vec3 off, bool near) {
@@ -587,7 +636,7 @@ TEST_CASE("skills page: opens on the next step, and says in seconds what it brin
     p.open();
     CHECK(p.screen.skill() == Skill::Mobility);
     CHECK(p.screen.step() == 1);
-    CHECK(p.reads("Step 1 of Mobility, the next one"));
+    CHECK(p.reads("Step 1 of Mobility, 12 points to go"));
     CHECK(p.reads("10.0 s"));
     CHECK(p.reads("11.8 s"));
     CHECK(p.reads("One step a raid is the most"));
@@ -616,6 +665,6 @@ TEST_CASE("skills page: after a raid it opens on the step that came, and says wh
     p.open();
     CHECK(p.screen.skill() == Skill::Tech);
     CHECK(p.screen.step() == 2);
-    CHECK(p.reads("The last raid brought 15 points and step 2"));
-    CHECK(p.reads("10 of 12"));
+    CHECK(p.reads("Last raid: 15 points and step 2"));
+    CHECK(p.reads("10 / 12"));
 }

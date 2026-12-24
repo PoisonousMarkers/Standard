@@ -130,7 +130,7 @@ void drawHeard(UiContext& ctx, UiDrawList& list, const HeardMark& m, vec2 at, ve
         const bool core = m.kind == HeardMark::Kind::Core;
         const vec4 colour = fade(core ? kCore : kMark, alpha);
         list.rect((at - vec2(19.0f)) * k, vec2(38.0f) * k, ground, 19.0f * k);
-        drawPicture(list, sign(core ? "machine" : "case"), {(at - vec2(13.5f)) * k, vec2(27.0f) * k}, core ? kCore : kMark, alpha);
+        drawPicture(list, sign(core ? "core" : "case"), {(at - vec2(13.5f)) * k, vec2(27.0f) * k}, core ? kCore : kMark, alpha);
         for (const bool under : {true, false}) wave(list, at, d, 27.0f, 0.55f, under ? dark : colour, under ? 6.0f : 3.4f, k);
         return;
     }
@@ -153,16 +153,16 @@ void drawHeard(UiContext& ctx, UiDrawList& list, const HeardMark& m, vec2 at, ve
     f.rich = false;
     f.color = kMark;
     const TextLayout text = layoutText(m.name.empty() ? "" : m.name + " " + std::to_string(m.metres) + " m", f, 0.0f);
-    const float arrow = m.way != 0 ? (m.name.empty() ? 14.0f : 22.0f) : 0.0f, wide = text.size.x + arrow;
+    const float arrow = m.way != 0 ? (m.name.empty() ? 18.0f : 27.0f) : 0.0f, wide = text.size.x + arrow;
     const vec2 from = glm::round((at + vec2(-0.5f * wide, 25.0f)) * k);
     list.rect(from - vec2(8.0f, 1.0f) * k, vec2(wide + 16.0f, 25.0f) * k, fade(ground, m.words), 5.0f * k); // as dark as the display's other words lie on
     list.text(text, from, say, static_cast<size_t>(-1), k);
     if (m.way == 0) return;
     // Two points beside it, towards you or away from you.
-    const vec2 mid = from / k + vec2(wide - 7.0f, 11.5f), v = -d * static_cast<float>(m.way), side(-v.y, v.x);
-    for (const float along : {-3.5f, 3.5f}) {
-        const vec2 tip = mid + v * (along + 2.5f);
-        for (const float x : {-5.0f, 5.0f}) line(list, tip - v * 5.0f + side * x, tip, fade(kMark, say), 2.3f, k);
+    const vec2 mid = from / k + vec2(wide - 9.0f, 11.5f), v = -d * static_cast<float>(m.way), side(-v.y, v.x);
+    for (const float along : {-4.5f, 4.5f}) {
+        const vec2 tip = mid + v * (along + 3.0f);
+        for (const float x : {-6.5f, 6.5f}) line(list, tip - v * 6.0f + side * x, tip, fade(kMark, say), 2.8f, k);
     }
 }
 

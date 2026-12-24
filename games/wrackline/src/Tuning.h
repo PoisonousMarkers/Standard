@@ -109,6 +109,7 @@ struct ShootingTuning {
     float spreadSettle = 6.0f;     // degrees a second
     float sprintToFire = 0.20f;
     float kick = 0.04f, kickTime = 0.12f;
+    float aimPractice = 1.0f;      // times the aim times that a gun's level sets outright. Set by a skill, not by the file
 };
 
 // `fresh` draws and sounds reloads the new way and keeps a press of the key that comes a moment too early;

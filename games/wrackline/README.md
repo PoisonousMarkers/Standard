@@ -177,13 +177,13 @@ The three are decided. **What each of their eight steps is, its number and the w
 24 December 2026 that nobody has confirmed or played.** All of it is in `assets/data/skills.json` and can be changed there
 while the game runs. A mistake in the file is told and the numbers before it stay.
 
-- **Mobility**: longer sprints, a quieter jog, faster climbs and swims. **Tech**: containers opened and searched faster, bells
-  and fog that last longer, and marks for the machines, supply containers and cores you hear. **Combat**: faster reloads, aim,
+- **Mobility**: longer sprints, faster climbs and swims, and a jog, wading, climbs and swims that are heard less far.
+  **Tech**: containers opened more quietly and searched faster, bells and fog that last longer, and marks for the machines, supply containers and cores you hear. **Combat**: faster reloads, aim,
   changes of guns and bandages, and a steadier gun. No hit does more damage.
 - **Earned** in raids by what you do (`SkillWork`). Mobility: new sites, high climbs with a machine about, swims, machines
   shaken off or left behind unnoticed. Tech: containers searched, supply containers opened unnoticed, machines heard first,
-  gadgets used near one. Combat: machines brought down, a part broken off, reloads and bandages finished in danger. Each deed
-  is bound to a place, a machine or a container and only so many count in a raid, so walking in circles brings nothing.
+  gadgets used near one. Combat: machines brought down, a part broken off, reloads and bandages finished in danger. Most deeds
+  count once for a place, a machine or a container, and only so many of each count in a raid.
 - **Kept** whatever happens: going down takes neither steps nor points. Getting out brings a quarter more. One step of
   each skill a raid is the most, and points beyond it stay for the next. About 45 good raids make all eight.
 - **Used** from the next raid on. `"gives"` is what holds from that step on, in all. Most of it is put on the numbers of

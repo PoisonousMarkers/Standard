@@ -1,7 +1,7 @@
 #pragma once
 // Counts in a raid what makes you better at something (Deed, in Skills.h). It only looks: at your body, your hands,
-// the machines and what is open. Every deed is bound to a place, a machine or a container, so doing one thing over
-// and over in one spot counts once.
+// the machines and what is open. Most deeds are bound to a place, a machine or a container and count
+// once for each; gadgets, reloads and bandages need a machine about. Only so many count in a raid.
 #include "Skills.h"
 
 namespace wl {

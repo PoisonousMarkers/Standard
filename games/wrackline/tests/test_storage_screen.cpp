@@ -522,7 +522,7 @@ TEST_CASE("storage screen: holds things against what you take along") {
     b.focus(kFirst);
     b.frame();
     CHECK(b.reads("7 in the storage"));
-    CHECK(b.reads("40 health in 3 s"));
+    CHECK(b.reads("40 health"));
 
     // A part against the one it would replace.
     b.home.pack.kit.slots[0] = {"halyard", 1, 0, 0, {"halyard_sight_open"}, 0};

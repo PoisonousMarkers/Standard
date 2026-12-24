@@ -73,8 +73,7 @@ void SkillWork::step(const RaidGame& game, float dt) {
         if (it != m_known.end() || !r->dead()) {
             int& known = m_known[r->id()];
             if (r->firstHitAt >= 0.0f) known |= kHit;
-            const auto& parts = r->body().parts;
-            if ((known & kHit) && !(known & kBroke) && std::any_of(parts.begin(), parts.end(), [](const auto& p) { return p.broken && p.kind == PartKind::Part; })) known |= kBroke, ++count(Deed::Part);
+            if (r->partShot && !(known & kBroke)) known |= kBroke, ++count(Deed::Part); // not what falls off a wreck
             if (r->dead() && (known & kHit) && !(known & kDown)) known |= kDown, ++count(Deed::Down);
         }
         if (r->dead()) continue;

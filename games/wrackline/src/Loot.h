@@ -110,8 +110,8 @@ public:
     };
     const Target& target() const { return m_target; } // what the use key would work on
     // Once open a case is searched: its things turn up one after another, and only those can be taken.
-    struct Hands { float open = 1.0f, item = 1.0f; };
-    Hands hands; // times what opening and searching take: practice
+    struct Hands { float open = 1.0f, item = 1.0f, heard = 1.0f; };
+    Hands hands; // times what opening and searching take and how far they are heard: practice
     float timeFor(const Case& c) const; // s to open it
     bool searching(const Case& c) const { return !c.sealed && c.searched < static_cast<int>(c.holds.slots.size()); }
     bool hidden(const Slot& s, int openCase) const; // there is something, and nobody has seen it yet
