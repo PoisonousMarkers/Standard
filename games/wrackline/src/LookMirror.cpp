@@ -169,7 +169,16 @@ struct LookMirror::Impl {
         s.environment.sunDirection = turned * glm::normalize(vec3(-0.55f, -0.75f, 0.75f));
         s.environment.sunColor = vec3(1.0f, 0.95f, 0.88f);
         s.environment.sunIntensity = 1.9f;
-        const Image image = r->renderPreview(s, size);
+        Image image = r->renderPreview(s, size);
+        // From close by the figure goes on beyond the picture: it fades out there instead of ending at an edge.
+        const float close = math::saturate((frameOf(Near::All).across - across) / 0.6f);
+        for (u32 y = 0; y < image.height && close > 0.0f; ++y)
+            for (u32 x = 0; x < image.width; ++x) {
+                const auto of = [&](u32 pixels, float share) { return math::saturate(static_cast<float>(pixels) / (share * static_cast<float>(size))); };
+                const float in = of(image.height - 1 - y, 0.16f) * of(std::min(x, image.width - 1 - x), 0.05f);
+                u8& alpha = image.pixels[(static_cast<size_t>(y) * image.width + x) * 4 + 3];
+                alpha = static_cast<u8>(static_cast<float>(alpha) * math::lerp(1.0f, in * in * (3.0f - 2.0f * in), close));
+            }
         return image.width > 0 ? r->createTexture(image, true, false) : nullptr;
     }
 };
