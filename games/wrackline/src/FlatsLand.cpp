@@ -160,7 +160,7 @@ std::string FlatsLand::siteAt(const vec3& p) const {
 std::vector<RaidLand::Low> FlatsLand::sites() const {
     std::vector<Low> out;
     for (const SiteFile& s : m_sites)
-        if (!s.land()) out.push_back({s.name, s.at.y});
+        if (!s.land()) out.push_back({s.name, s.at.y, s.bounds});
     return out;
 }
 
@@ -258,6 +258,14 @@ Field FlatsLand::field() const {
     f.start = m_start;
     f.ground = [self](const vec3& p) { return self->height(p.x, p.z); };
     f.hard = [self](const vec3& p) { return self->hard(p.x, p.z); };
+    f.steel = [self](const vec3& p) {
+        for (const SiteFile& s : self->m_sites) {
+            if (!s.land() && !s.bounds.contains(p)) continue;
+            for (const SiteFile::Box& b : s.solids)
+                if ((b.kind == SiteFile::Solid::Hull || b.kind == SiteFile::Solid::Thin) && glm::all(glm::greaterThan(p, b.lo - 0.05f)) && glm::all(glm::lessThan(p, b.hi + 0.05f))) return true;
+        }
+        return false;
+    };
     f.place = [self](const vec3& p) {
         for (const SiteFile& s : self->m_sites)
             if (!s.land() && s.bounds.contains(p)) return s.name.c_str();

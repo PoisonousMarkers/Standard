@@ -14,6 +14,9 @@ namespace {
 
 const vec4 kBack = vec4(0.02f, 0.028f, 0.032f, 0.55f);
 constexpr float kMargin = 36.0f, kSpace = 16.0f, kInset = 20.0f; // units
+// Beside a place the pages are laid out as wide as they need to be, and then drawn a little smaller. PLACEHOLDERS.
+constexpr float kBeside = 1600.0f, kSmaller = 0.84f; // units, and times that
+constexpr float kLeast = 300.0f;                     // units of the place that are worth showing
 constexpr float kNumber = 78.0f; // a column of numbers in a list
 constexpr float kRowPicture = 42.0f, kBillPicture = 34.0f, kWanted = 118.0f; // units, of things in a list, a bill, and on a contract
 constexpr int kCardsInRow = 3;
@@ -352,6 +355,19 @@ struct HomeScreen::Impl {
         const char* typeName() const override { return "home_page"; }
     };
 
+    // From nothing on its left to the ink on its right.
+    struct Fade : UiNode {
+        explicit Fade(float most) : m_most(most), m_image(art("fade_side.png")) {}
+        const char* typeName() const override { return "fade"; }
+        void draw(UiContext&, UiDrawList& list, const UiPaint& p) override {
+            if (m_image) list.image(m_image.get(), p.rect.pos, p.rect.size, {vec3(kInk), m_most * p.opacity}, vec2(1.0f, 0.0f), vec2(0.0f, 1.0f), 0.0f);
+        }
+
+    private:
+        float m_most;
+        TextureRef m_image;
+    };
+
     UiContext* ui = nullptr;
     Town* town = nullptr;
     Actions actions;
@@ -365,6 +381,24 @@ struct HomeScreen::Impl {
     UiNode* want = nullptr; // gets the focus once the layout knows where it is
 
     Root* root = nullptr;
+    Coupled* column = nullptr;                    // all of it
+    UiNode *dim = nullptr, *dimEdge = nullptr;    // with Actions::back only
+    // Units on the left that are left to the place behind the pages.
+    float beside() const {
+        const float over = ui->size().x - kBeside * kSmaller;
+        return actions.back && over >= kLeast ? over : 0.0f;
+    }
+    void makeRoom() {
+        if (!dim) return;
+        constexpr float kSoft = 150.0f;
+        const float x = beside(), wide = ui->size().x, high = ui->size().y;
+        const float s = x > 0.0f ? kSmaller : 1.0f;
+        const vec2 size = vec2(wide - x, high) / s;
+        column->scale = s; // about its middle
+        column->anchorTo(anchor::TopLeft, vec2(x, 0.0f) - 0.5f * (1.0f - s) * size).setSize(px(size.x), px(size.y));
+        dim->anchorTo(anchor::TopLeft, vec2(x, 0.0f)).setSize(px(wide - x), percent(100));
+        dimEdge->anchorTo(anchor::TopLeft, vec2(x - kSoft, 0.0f)).setSize(px(kSoft), percent(100)).setVisible(x > 0.0f);
+    }
     UiNode *tabRow = nullptr, *pages = nullptr;
     UiNode *moraleBox = nullptr;
     UiLabel *money = nullptr, *morale = nullptr, *raids = nullptr, *messageLine = nullptr;
@@ -509,6 +543,11 @@ struct HomeScreen::Impl {
             } else if (tab() && tab()->back && tab()->back()) {
                 return true;
             }
+        }
+        if (const auto f = actions.back) {
+            shut();
+            f();
+            return true;
         }
         leave();
         return true;
@@ -785,7 +824,7 @@ struct HomeScreen::Impl {
     struct Card {
         UiPanel* box = nullptr;
         std::string id;
-        UiLabel *name = nullptr, *about = nullptr, *head = nullptr, *text = nullptr, *why = nullptr, *level = nullptr;
+        UiLabel *name = nullptr, *about = nullptr, *head = nullptr, *text = nullptr, *why = nullptr, *level = nullptr, *from = nullptr;
         Picture* scene = nullptr;         // a workshop's
         UiNode* tray = nullptr;           // a contract's: what it asks for, large
         std::vector<Picture*> wanted;
@@ -874,6 +913,7 @@ struct HomeScreen::Impl {
             if (!k) continue;
             c.box->setWidth(px(width > 200.0f ? width : 580.0f)); // the first time there is no layout yet
             setText(*c.name, k->name);
+            setLine(*c.from, actions.nameOf ? actions.nameOf(k->from) : "");
             setLine(*c.about, k->about);
             if (c.shown != k->id) {
                 c.shown = k->id;
@@ -901,7 +941,8 @@ struct HomeScreen::Impl {
         }
         std::string note;
         if (ids.empty()) note = "The town asks for nothing now.";
-        if (static_cast<int>(ids.size()) < town->data().rules.contractsOpen) note += (note.empty() ? "" : " ") + std::string("New contracts come up after a raid.");
+        const auto ordinary = std::count_if(ids.begin(), ids.end(), [&](const std::string& id) { const Contract* k = town->data().contract(id); return k && !k->story; }); // the story's come by themselves
+        if (ordinary < town->data().rules.contractsOpen) note += (note.empty() ? "" : " ") + std::string("New contracts come up after a raid.");
         setLine(*contractNote, note);
         // One that is done makes way for the next beside it.
         if (had >= 0 && (static_cast<size_t>(had) >= ids.size() || contracts[static_cast<size_t>(had)]->id != hadId)) {
@@ -930,6 +971,8 @@ struct HomeScreen::Impl {
         c.level = &label(marks, "", 18.0f, kSoft);
         c.level->setWidth(fill()).setMargin(UiEdges(6.0f, 0.0f, 0.0f, 0.0f));
         marks.setVisible(false);
+        c.from = &label(*c.box, "", 19.0f, kCream, true); // who asks for a contract
+        c.from->setVisible(false);
         c.about = &label(*c.box, "", 18.0f, kSoft);
         // What it brings stands above the bill for a workshop and below it for a contract; see buildWorkshops.
         c.bill.build(*c.box);
@@ -1036,6 +1079,14 @@ struct HomeScreen::Impl {
     static bool isDrawingKey(const std::string& key) { return !key.empty() && key[0] == '?'; }
     std::string drawing() const { return isDrawingKey(making.key) ? making.key.substr(1) : ""; }
     const Recipe* recipe() const { return isDrawingKey(making.key) ? nullptr : town->data().recipe(making.key); }
+    std::string benchSeen() const { return recipe() ? recipe()->workshop : std::string(); }
+    // The workshop whose card has the focus, or had it last.
+    std::string lastShop;
+    const std::string& shopSeen() {
+        for (const auto& c : workshops)
+            if (within(ui->focused(), c->box)) lastShop = c->id;
+        return lastShop;
+    }
     bool levelMissing(const Recipe& r) const { return town->level(r.workshop) < r.level; }
     int partsFor(const Recipe& r) const { // how often what you have is enough
         if (!town->knows(r) || levelMissing(r)) return 0;
@@ -1358,14 +1409,27 @@ struct HomeScreen::Impl {
 
     void buildAll() {
         root = &ui->root().add<Root>();
-        flat(*root, kBack, 0.0f);
-        // The town, darker where the pages are.
-        backdrop(*root, "scenes/ferry.jpg", {0.5f, 0.45f}).tint = vec4(vec3(0.72f), 1.0f);
-        root->add<Mist>().strength = 0.35f;
-        shade(*root, 0.80f);
+        if (actions.back) {
+            flat(*root, vec4(0.0f), 0.0f);
+            const auto absolute = [this]() -> UiNode& {
+                UiNode& n = root->add<UiNode>();
+                n.layout.absolute = true;
+                return n;
+            };
+            dim = &absolute(); // dark behind the pages, and soft towards the place
+            flat(*dim, vec4(vec3(kInk), 0.72f), 0.0f);
+            dimEdge = &root->add<Fade>(0.72f);
+            dimEdge->layout.absolute = true;
+        } else {
+            flat(*root, kBack, 0.0f);
+            // The town, darker where the pages are.
+            backdrop(*root, "scenes/ferry.jpg", {0.5f, 0.45f}).tint = vec4(vec3(0.72f), 1.0f);
+            root->add<Mist>().strength = 0.35f;
+            shade(*root, 0.80f);
+        }
         root->onBack([this] { return back(); });
 
-        Coupled& all = root->add<Coupled>(); // the margin is in here, so the dialog darkens the edges too
+        Coupled& all = *(column = &root->add<Coupled>()); // the margin is in here, so the dialog darkens the edges too
         all.setPadding(UiEdges(kMargin, 26.0f)).setGap(14.0f).setHeight(fill());
 
         UiPanel& head = all.add<UiPanel>();
@@ -1431,6 +1495,7 @@ struct HomeScreen::Impl {
         buildDialog();
     }
     void refresh() {
+        makeRoom();
         setText(*money, town->coins(town->money()));
         setText(*morale, town->moraleName().empty() ? "" : "Town morale: " + town->moraleName());
         moraleBox->setVisible(!town->moraleName().empty());
@@ -1445,10 +1510,11 @@ struct HomeScreen::Impl {
             line = tab() && tab()->hints ? tab()->hints(pad) : "";
             // "Esc back" stands in the page's own part already when that is what it would do.
             const bool inside = line.find(pad ? "B  back" : "Esc  back") != std::string::npos;
-            if (!inside) line += (line.empty() ? "" : "     ") + std::string(pad ? "View  to Go out     B  close" : "G  to Go out     Esc  close");
+            if (!inside) line += (line.empty() ? "" : "     ") + std::string(pad ? "View  to Go out" : "G  to Go out") + (tab() && tab()->page.ownBack && tab()->page.ownBack() ? "" : pad ? "     B  close" : "     Esc  close");
         }
         // With the mouse there is no step back, see back().
         if (const size_t at = line.rfind("back"); !dialog->visible() && !ui->focusVisible() && at != std::string::npos) line.replace(at, 4, "close");
+        if (actions.back && !dialog->visible()) line += pad ? "     Menu  " : "     M  "; // the button beside it
         setText(*hints, line);
     }
 
@@ -1522,12 +1588,39 @@ void HomeScreen::close() {
 
 bool HomeScreen::visible() const { return m && m->open; }
 
+bool HomeScreen::has(const std::string& page) const {
+    return m && std::any_of(m->tabs.begin(), m->tabs.end(), [&](const Impl::Tab& t) { return t.page.name == page; });
+}
+
 const std::string& HomeScreen::page() const {
     static const std::string kNone;
     return m && m->tab() ? m->tab()->page.name : kNone;
 }
 
 bool HomeScreen::goingOut() const { return visible() && m->ui->focused() == m->out && m->ui->focusVisible() && !m->outByItself; }
+
+float HomeScreen::free() const { return visible() ? m->beside() / std::max(m->ui->size().x, 1.0f) : 1.0f; }
+
+std::string HomeScreen::about() const {
+    if (!visible() || !m->tab()) return {};
+    const std::string& name = m->tab()->page.name;
+    if (name == "Trade") return m->trader() ? m->trader()->id : "";
+    if (name == "Workshops") return m->shopSeen();
+    if (name == "Build") return m->benchSeen();
+    return {};
+}
+
+void HomeScreen::turnTo(const std::string& id) {
+    if (!visible() || !m->tab()) return;
+    const TownData& d = m->town->data();
+    if (m->tab()->page.name == "Trade") {
+        for (size_t i = 0; i < d.traders.size(); ++i)
+            if (d.traders[i].id == id) m->chooseTrader(i);
+    } else if (m->tab()->page.name == "Workshops") {
+        for (size_t i = 0; i < d.workshops.size() && i < m->workshops.size(); ++i)
+            if (d.workshops[i].id == id) m->want = m->workshops[i]->act;
+    }
+}
 
 void HomeScreen::say(const std::string& text) {
     if (m) m->say(text);
@@ -1543,13 +1636,14 @@ void HomeScreen::update(Input& in, float dt) {
     i.messageLeft -= dt;
     if (i.wait) // the press that opened the screen is not one for it
         i.wait = in.held(SDL_SCANCODE_Q) || in.held(SDL_SCANCODE_W) || in.held(SDL_SCANCODE_F) || in.held(SDL_SCANCODE_X) || in.held(SDL_SCANCODE_G) ||
-                 in.leftTrigger() > kPulled || in.rightTrigger() > kPulled || in.held(SDL_GAMEPAD_BUTTON_NORTH) || in.held(SDL_GAMEPAD_BUTTON_WEST) || in.held(SDL_GAMEPAD_BUTTON_BACK);
+                 in.leftTrigger() > kPulled || in.rightTrigger() > kPulled || in.held(SDL_GAMEPAD_BUTTON_NORTH) || in.held(SDL_GAMEPAD_BUTTON_WEST) || in.held(SDL_GAMEPAD_BUTTON_BACK) || in.held(SDL_GAMEPAD_BUTTON_START);
     const size_t n = i.tabs.size();
     // Not the shoulders and E, as one might expect: the storage needs those.
     if (i.took(in, SDL_SCANCODE_Q, i.pulled(in.leftTrigger(), i.leftWas))) i.showPage((i.current + n - 1) % n);
     if (i.took(in, SDL_SCANCODE_W, i.pulled(in.rightTrigger(), i.rightWas))) i.showPage((i.current + 1) % n);
     if (const auto f = i.tab()->page.update) f(in, dt);
     if (!i.open) return;
+    if (i.actions.back && i.took(in, SDL_SCANCODE_M, SDL_GAMEPAD_BUTTON_START)) return i.leave(); // Esc only shuts it
     if (i.took(in, SDL_SCANCODE_G, SDL_GAMEPAD_BUTTON_BACK)) i.want = i.out, i.askedOut = true, uiCue("ui_move");
     i.collect();
     if (i.tab()->refresh) i.tab()->refresh();

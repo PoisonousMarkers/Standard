@@ -23,6 +23,10 @@ struct Opening {
         float from = 0.0f, to = 1.0f; // of the opening: a latch first, then the lid
         vec3 also{0.0f};             // m it is moved too, in a time of its own: off its rim before it tips, or down behind the box after
         float alsoFrom = 0.0f, alsoTo = 1.0f;
+        // What is let go falls the rest of the way by itself: a drum's lid, over the rim and down beside it.
+        vec3 fall{0.0f};             // m, on top of `slide`
+        float tips = 0.0f;           // radians, on top of `angle`
+        float falls = 1.0f;          // the share of its time after which it does; 1: it doesn't
         bool fastening() const { return to < 1.0f; } // a latch or a lever: something else waits for it
     };
     // A place for a hand.

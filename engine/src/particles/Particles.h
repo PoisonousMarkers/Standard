@@ -116,6 +116,7 @@ struct ParticleEmitter {
     vec2 speed{1.0f, 2.0f};  // initial speed in m/s, random in [x, y]
     float gravity = 0.0f;    // multiple of 9.81 m/s^2 downwards (negative rises)
     float drag = 0.0f;       // fraction of velocity lost per second (roughly)
+    vec3 wind{0.0f};         // m/s in the world: what drag slows them towards
     float inheritVelocity = 0.0f; // share of the entity's velocity given to new particles
     vec2 rotation{0.0f, 360.0f};  // initial rotation in degrees, random in [x, y]
     vec2 angularVelocity{0.0f, 0.0f}; // degrees per second, random in [x, y]
@@ -130,6 +131,7 @@ struct ParticleEmitter {
     int flipbookColumns = 1; // texture is a grid of animation frames, left to right, top to bottom
     int flipbookRows = 1;
     float flipbookFps = 0.0f; // 0 = play the frames once over each particle's life
+    float flipbookEase = 1.0f; // once over the life: the frame is life^ease, so under 1 the first pictures go by faster
     bool blendFrames = false; // fade each frame into the next instead of jumping to it
     bool randomFrame = false; // the grid holds versions of one picture: every particle picks one and keeps it
     bool mirror = false;      // every other particle, by chance, is flipped left to right
@@ -143,6 +145,10 @@ struct ParticleEmitter {
     // serves a whole scene still sorts with what is between them. 0 = always one draw.
     float splitDepth = 0.0f;
     static constexpr int kMaxSplits = 4;
+    // The texture is not a colour but smoke as it was simulated, to be lit here: r = light from the right minus light from
+    // the left (0.5 = as much), g = light from above, b = heat, a = how thick. colorOverLife is the colour of the smoke.
+    bool gas = false;
+    float glow = 0.0f;       // gas only: how bright the heat shines, dull orange to cream (HDR)
     float roundness = 0.0f;  // lit only: 0 = flat .. 1 = shaded like a ball by the sun and the sky (thick smoke)
 
     // --- Collision (off by default; world space only) ---
@@ -200,6 +206,7 @@ struct ParticleEmitter {
     // Runtime: the texture loaded for `texture` (World::render loads it through the renderer).
     TextureRef loadedTexture;
     std::string loadedTexturePath;
+    std::string askedTexturePath; // on its way in the background, from the first frame of the scene
 
 private:
     void start(u32 entitySeed, const mat4& emitterWorld);

@@ -88,4 +88,18 @@ PretendHaul pretendRaid(const LootData& data, Pack pack, u64 seed, const Raider&
     return haul;
 }
 
+Deeds pretendDeeds(const PretendHaul& haul) {
+    const int sites = static_cast<int>(haul.sites.size());
+    Deeds d{};
+    const auto set = [&](Deed of, int n) { d[static_cast<size_t>(of)] = n; };
+    set(Deed::Site, sites);
+    set(Deed::Climb, sites);
+    set(Deed::Search, haul.cases + haul.machines);
+    set(Deed::Reload, haul.machines);
+    set(Deed::Heard, 1 + haul.machines);
+    set(Deed::Past, sites);
+    set(Deed::Quiet, haul.cases / 2);
+    return d;
+}
+
 } // namespace wl

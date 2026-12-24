@@ -12,6 +12,7 @@ struct Needs {
     std::map<std::string, int> workshops; // at least this level
     int morale = 0;
     int raids = 0; // that many behind you
+    int act = 0, pages = 0; // of the story (Story.h): this far, and so many pages of the register found
 };
 
 struct MarketRules {
@@ -43,10 +44,14 @@ struct Trader {
 
 struct Contract {
     std::string id, name, about;
+    std::string from; // who asks: someone in townspeople.json, or empty
     Bill wants;
     int money = 0, morale = 0;
     Bill gives;
     bool once = false;
+    // One that carries the story: it comes as soon as its needs are met, beside the others, and only once.
+    bool story = false;
+    int opens = 0; // the act that begins with it
     Needs needs;
 };
 

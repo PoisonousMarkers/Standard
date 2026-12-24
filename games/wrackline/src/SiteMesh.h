@@ -10,10 +10,12 @@ namespace wl {
 struct SiteMesh {
     static constexpr float kNear = 48.0f, kSite = 60.0f, kLand = 100.0f; // m: pieces of small things, of a site, of the land between
     static constexpr float kShadow = 24.0f, kLandShadow = 50.0f;
+    static constexpr float kTown = 24.0f, kTownShadow = 8.0f; // under a roof, with a lamp every few metres that draws its own map
 
     // Parts are called "<c or n>_<piece>_<material>", those for the shadow maps "<c or n>_<piece>_shadow".
     // `cell` above 0: coarse (see below), for the distance, without small things and shadows.
     static sd::ModelEdit site(bool land, float cell = 0.0f); // land: flats.json's own model, which is all over the map
+    static sd::ModelEdit town();
     // Something with a place of its own: its parts of the same material become one, and all of it one for the shadows.
     static sd::ModelEdit prop(float cell = 0.0f);
     // A machine, seen from far. Everything of one material is one part, or with `one` everything there is; what glows
@@ -26,6 +28,7 @@ struct SiteMesh {
     static std::string materialOf(const std::string& part);
     // Flat on the ground, or too small: a shadow nobody would miss, but each is drawn into every map.
     static bool casts(const std::string& material);
+    static bool castsInTown(const std::string& material); // no ropes, handles and goods either
 };
 
 } // namespace wl

@@ -189,6 +189,12 @@ def wire(pts, r, material, res=3, seg=4):
     return ob
 
 
+def _bar(a, b, z, y, far, r, material, bend=.009):
+    """A round bar from x = a to b, its ends bent back to the sheet at y."""
+    turn = [(bend * (1 - math.sin(t)), bend * (1 - math.cos(t))) for t in (math.pi / 8 * i for i in range(5))]
+    wire([(a, y, z), *((a + u, far - v, z) for v, u in turn), *((b - u, far - v, z) for v, u in turn[::-1]), (b, y, z)], r, material, res=1, seg=8)
+
+
 def bow(pts, w, d, material, seg=10, power=3.0, level=False):
     """A flat handle through the points: w across, d thick. level: it may turn right back into the sheet, but not sideways."""
     ob = kit.loft([(p, *((d / 2 * f, w / 2 * f) if level else (w / 2 * f, d / 2 * f))) for p, f in pts], material, seg=seg, axis_up=(1, 0, 0) if level else (0, -1, 0), power=power)
@@ -317,14 +323,32 @@ def weep(at, normal, w, low=.004, high=.008, n=3):
 
 
 def swept(seed=1):
-    """Arcs that a lever has scratched in the paint, round the top right of the picture."""
+    """What the end of a lever has scratched in the paint, round the top right of the picture: two faint lines with gaps."""
     r = random.Random(seed)
-    im = Image.new("L", (256, 256), 0)
+    im = Image.new("L", (512, 512), 0)
     d = ImageDraw.Draw(im)
-    for _ in range(16):
-        q, a = r.uniform(170, 236), r.uniform(92, 160)
-        d.arc([246 - q, 10 - q, 246 + q, 10 + q], a, a + r.uniform(8, 50), fill=r.randrange(100, 240), width=r.choice((1, 1, 2, 3)))
-    return im.filter(ImageFilter.GaussianBlur(.6))
+    for q, a, end, f, w in ((452, 100, 158, 150, 3), (431, 118, 141, 95, 2)):
+        while a < end:
+            step = r.uniform(1.5, 7)
+            d.arc([492 - q, 20 - q, 492 + q, 20 + q], a, a + step, fill=int(f * r.uniform(.45, 1)), width=w)
+            a += step + r.choice((0, .8, 2.5, 6))
+    return im.filter(ImageFilter.GaussianBlur(.9))
+
+
+def glue(seed=1):
+    """Where a notice was torn off: its glue has kept the dirt, and a rag of paper is still in one corner."""
+    r = random.Random(seed)
+    im = Image.new("L", (300, 400), 0)
+    d = ImageDraw.Draw(im)
+    d.rectangle([12, 12, 288, 388], fill=70)
+    for _ in range(60):
+        x, y, L = r.uniform(0, 300), r.uniform(0, 400), r.uniform(20, 120)
+        d.line([(x, y), (x + L, y + r.uniform(-14, 14))], fill=r.choice((0, 0, 120, 160)), width=r.choice((3, 6, 10, 16)))
+    frame = Image.new("L", im.size, 0)
+    ImageDraw.Draw(frame).rectangle([12, 12, 288, 388], fill=255)
+    im = Image.composite(im, Image.new("L", im.size, 0), frame)
+    ImageDraw.Draw(im).rectangle([12, 12, 288, 388], outline=150, width=5)
+    return im.filter(ImageFilter.GaussianBlur(1.5))
 
 
 def dial():
@@ -505,7 +529,7 @@ def crew_locker():
     y = door + .0015
     wrap((-.262, -.112, 1.205, 1.395), [(.006, y + .013, .002), (.004, y + .015, .003), (0, y + .015, .006), (0, y + .010, .006)], "zinc", k=2)
     box((.137, .001, .177), (-mid, y + .0136, 1.300), "mirror", bevel=0)
-    wire([(-.290, y, 1.16), (-.290, y + .014, 1.158), (-.280, y + .017, 1.157), (-mid, y + .017, 1.156), (-.094, y + .017, 1.157), (-.084, y + .014, 1.158), (-.084, y, 1.16)], .0025, "zinc", res=2, seg=6)
+    _bar(-.290, -.084, 1.157, y, y + .017, .0025, "zinc", bend=.007)
     decal(LOCKER_IN, marks.band(), (-.205, door, .640), (0, 1, 0), (.03, 0, 1), (.21, .29), "#555B5D", .12)
     for u, v, a in ((-.098, .138, .7), (.098, .140, -.7), (-.100, -.139, -.6)):
         decal(LOCKER_IN, marks.band(), (-.205 - u, door, .640 + v), (0, 1, 0), (a, 0, 1), (.014, .040), "#4A4030", .1)
@@ -698,6 +722,7 @@ def _swing_lever(x, z, front, reach, handle, plate, material="zinc"):
 
 def switch_cabinet():
     """0.80 x 1.80 x 0.50. One wide door with a lever, a plinth, a roof that sheds the rain; behind it plates full of switchgear."""
+    S.seed += 2                                                          # another number, for the reason given at the locker
     k = KINDS["switch_cabinet"]["opening"]["parts"]
     hx, hy, _ = g(*k[0]["hinge"])
     lx, ly, lz = g(*k[1]["hinge"])
@@ -782,7 +807,7 @@ def switch_cabinet():
     _flat([(x * .00072, z * .00072 - .021) for x, z in ((9, 62), (-31, -10), (-5, -10), (-17, -66), (31, 13), (4, 13), (24, 62))], m, INK)
     for x, z in ((0, .0620), (-.0790, -.0810), (.0790, -.0810)):
         rivet(c + V(x + z * .028, -.0010, z - x * .028), (0, -1, 0), .0032)
-    decal(CAB, swept(2), (lx - .062, door, lz - .088), (0, -1, 0), (0, 0, 1), (.21, .21), "#85857F", .05)
+    decal(CAB, swept(2), (lx - .062, door, lz - .088), (0, -1, 0), (0, 0, 1), (.21, .21), "#85857F", .12)
     decal(CAB, smudge(4), (lx - .01, door, lz - .08), (0, -1, 0), (0, 0, 1), (.26, .40), "#1B1813", .35)
     decal(CAB, streaks(3), (0, door, z1 - .36), (0, -1, 0), (0, 0, 1), (.70, .72), "#211E17", .05)
     decal(CAB, streaks(6, 26), (0, door, .215), (0, -1, 0), (0, 0, 1), (.36, .17), "#2A1A0E", .15)
@@ -790,6 +815,20 @@ def switch_cabinet():
     for x in (-W, W):
         decal(CAB, streaks(12 + int(x > 0), 44), (x, .01, 1.41), (x, 0, 0), (0, 0, 1), (.46, .70), "#211E17", .05)
         decal(CAB, tide(14 + int(x > 0)), (x, .01, foot + .09), (x, 0, 0), (0, 0, 1), (.46, .18), "#3A1F0F", .6)
+    n = (0, -1, 0)                                                       # it has been out here a long time
+    decal(CAB, runs(61, 26, 1.0), (0, door, z1 - .11), n, (0, 0, 1), (.70, .22), RUN, .32)               # out of the seam under the roof
+    decal(CAB, runs(64, 18, 1.6), (0, door, vent[-1] - .010 - .045), n, (0, 0, 1), (.345, .09), RUN, .25)
+    decal(CAB, glue(3), (.115, door, 1.055), n, (.02, 0, 1), (.150, .200), "#3B3529", .12)
+    scratched(CAB, (.060, door, .885), n, (.34, .34), 71, -.12, .9)
+    scratched(CAB, (-.215, door, .640), n, (.20, .22), 74, .4, .8)
+    for z in vent[::2]:
+        weep((0, door, z - .011), n, .34, n=1)
+    for z in (.32, .95, 1.56):
+        drip((hx + .014, door, z - .034), n, .0085, "paint")
+        drip((hx + .011, door, z + .030), n, .0050, "paint")
+    for x in (-.155, .105, .175):                                        # from under what is screwed into its face
+        drip((x + .02, door, 1.585 - (.050 if x < 0 else .020)), n, .0050, "paint")
+    drip((lx, door, lz - .165 - .046), n, .0070, "paint")
     decal(CAB, scuffs(9, 22), (.05, door, .175), (0, -1, 0), (0, 0, 1), (.60, .22), "#141311", .3)
     # Its inside: bars that lock above and below, stiffeners, a pocket with the plans.
     y = door + .002
@@ -895,7 +934,7 @@ def _cabinet_inside(W, back, r):
     for i in range(6):
         box((.095, .001, .005), (.205, y - .0560, 1.565 + i * .014), "slot", bevel=0)
     floor = .1015
-    box((.62, .30, .003), (0, .04, floor + .006), "zinc", bevel=.0008)
+    box((.66, .385, .003), (0, -.004, floor + .006), "zinc", bevel=.0008)
     for x in (-.24, -.16, -.08):
         _gland((x, .13, floor + .007), (0, 0, 1), .021, [(x, .13, .24), (x - .004, .155, .40), (x - .020, .190, .55), (x - .03, .196, .66), (x - .03, .196, .70)], "w_black" if x != -.16 else "w_grey")
     for i in range(9):                                                   # the core of the transformer, then its coils
@@ -937,6 +976,7 @@ def _cabinet_inside(W, back, r):
 # ------------------------------------------------------------------------------------------------ the small box on the wall
 def wall_box():
     """0.60 x 0.80 x 0.26 at 0.95. Thick old paint, two heavy hinges outside, pipes that turn into the wall below."""
+    S.seed += 2                                                          # another number, for the reason given at the locker
     k = KINDS["wall_box"]["opening"]["parts"]
     hx, hy, _ = g(*k[0]["hinge"])
     lx, ly, lz = g(*k[1]["hinge"])
@@ -983,7 +1023,8 @@ def wall_box():
     decal(WALL, marks.bolt(), (-.005, door, 1.455), (0, -1, 0), (0, 0, 1), (.15, .15), "#0F0F0E", .42)
     n = (0, -1, 0)
     decal(WALL, streaks(5, 40), (0, door, 1.52), n, (0, 0, 1), (.52, .34), "#1D1B16", .1)
-    decal(WALL, tide(6), (0, door, z0 + .055), n, (0, 0, 1), (.54, .12), "#3A1D0C", .5)
+    decal(WALL, tide(6), (0, door, z0 + .050), n, (0, 0, 1), (.54, .11), "#3A1D0C", .5)
+    decal(WALL, marks.band(), (0, door + .002, z0 + .003), (0, -.65, -.76), (0, -.76, .65), (.52, .03), "#2E180C", .75)      # and round its lower edge
     decal(WALL, runs(3, 30, 1.0), (0, door, z1 - .085), n, (0, 0, 1), (.52, .17), RUN, .25)             # out of the seam under the roof
     for z, seed in ((1.19, 21), (1.555, 25)):                                                            # and from under the straps
         decal(WALL, runs(seed, 16, 2.6), (hx + .070, door, z - .017 - .055), n, (0, 0, 1), (.125, .11), RUN, .15)
@@ -1227,7 +1268,7 @@ def medicine_box():
         decal(ENAMEL_IN, marks.band(), c + V(-u, 0, v), (0, 1, 0), (turn, 0, 1), (.016, .044), "#3F3727", .1)
     a, b, far = -.180, .160, y + .0300
     for q in (1.215, 1.262, 1.310):
-        wire([(a, y + .005, q), (a, far - .010, q), (a + .003, far - .003, q), (a + .010, far, q), (b - .010, far, q), (b - .003, far - .003, q), (b, far - .010, q), (b, y + .005, q)], .0034, "iron", res=2, seg=8)
+        _bar(a, b, q, y + .004, far, .0034, "iron")
     for i in range(6):
         u = a + .030 + i * (b - a - .060) / 5
         wire([(u, y + .006, 1.2135), (u, far - .009, 1.2115), (u, far - .0035, 1.2140), (u, far - .0035, 1.224), (u, far - .0035, 1.311)], .0025, "iron", res=2, seg=6)

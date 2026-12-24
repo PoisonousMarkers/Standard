@@ -27,7 +27,10 @@ bool parseGunPlaces(GunPlaces& out, const std::string& text, std::string* error)
                 if (s == kSlotCount) throw std::runtime_error("there is no such slot");
                 GunPlace& p = places[static_cast<size_t>(g)][s];
                 p.at = metres(place.at("at"));
-                for (const auto& box : place.at("standard")) p.standard.push_back({metres(box.at(0)), metres(box.at(1))});
+                if (place.contains("standard"))
+                    for (const auto& box : place["standard"]) p.standard.push_back({metres(box.at(0)), metres(box.at(1))});
+                if (place.contains("models"))
+                    for (const auto& [family, own] : place["models"].items()) p.models[family] = own.get<std::string>();
             }
         }
     } catch (const std::exception& e) {
@@ -36,6 +39,13 @@ bool parseGunPlaces(GunPlaces& out, const std::string& text, std::string* error)
     }
     out = std::move(places);
     return true;
+}
+
+std::string partModel(const GunPlaces& places, int gun, const GunMod& mod) {
+    if (gun < 0) return mod.id;
+    const auto& own = places[static_cast<size_t>(gun)][static_cast<size_t>(mod.slot)].models;
+    const auto it = own.find(mod.family);
+    return it == own.end() ? mod.id : mod.id + "@" + it->second;
 }
 
 std::vector<size_t> cutGun(const MeshData& gun, const std::array<GunPlace, kSlotCount>& places, int action, int magazine) {
@@ -109,7 +119,7 @@ std::vector<size_t> cutMesh(const ModelData& gun, size_t part, const std::array<
     for (size_t s = 0; s < kSlotCount; ++s)
         if (name == slotName(static_cast<GunSlot>(s))) return all(s);
     if (name == "bolt" || name == "slide") return all(kGunAction);
-    if (name == "body") return all(kGunBody);
+    if (name == "body" || name == "foretip") return all(kGunBody);
     whole.skin = gun.parts[part].mesh.skin;
     return cutGun(whole, places, std::max(gun.skeleton.find("bolt"), gun.skeleton.find("slide")), magazine);
 }
@@ -137,68 +147,110 @@ vec3 partSlides(GunSlot slot) {
 
 // --- Meshes -----------------------------------------------------------------------------------
 
-const GunPieces& GunArt::part(int gun, GunSlot slot, const GunMod* mod) const {
+const GunPieces& GunArt::model(const std::string& name) {
+    const auto [it, fresh] = models.try_emplace(name);
+    if (!fresh || !renderer) return it->second;
+    const std::string file = "models/gun-parts/" + name + ".glb";
+    const auto data = gltf::parseFile(assets::path(file), gltf::Images::None);
+    const ModelRef model = data ? renderer->loadModel(file) : nullptr;
+    if (!model) SD_WARN("The gun part '{}' has no model, so the standard part is drawn", file);
+    m_coming.erase(file);
+    if (model)
+        for (size_t p = 0; p < data->parts.size(); ++p) it->second.push_back({renderer->createMesh(atRest(*data, p)), p < model->parts.size() ? model->parts[p].material : Material{}});
+    return it->second;
+}
+
+const GunPieces& GunArt::part(int gun, GunSlot slot, const GunMod* mod) {
     if (mod)
-        if (const auto own = parts.find(mod->id); own != parts.end()) return own->second;
+        if (const GunPieces& own = model(partModel(places, gun, *mod)); !own.empty()) return own;
     return guns[static_cast<size_t>(gun)][static_cast<size_t>(slot)];
 }
 
-mat4 GunArt::at(int gun, GunSlot slot, const GunMod* mod) const {
-    if (!mod || !parts.contains(mod->id)) return mat4(1.0f); // cut from the gun, so it is in place
+mat4 GunArt::at(int gun, GunSlot slot, const GunMod* mod) {
+    if (!mod || model(partModel(places, gun, *mod)).empty()) return mat4(1.0f); // cut from the gun, so it is in place
     return glm::translate(mat4(1.0f), places[static_cast<size_t>(gun)][static_cast<size_t>(slot)].at);
 }
 
-std::shared_ptr<GunArt> loadGunArt(Renderer& r, const std::array<ModelRef, kWeaponCount>& guns) {
-    auto art = std::make_shared<GunArt>();
-    std::string error;
-    if (!parseGunPlaces(art->places, assets::readText("data/gun_pieces.json").value_or(std::string()), &error)) {
-        SD_WARN("{}", error);
-        return nullptr;
+const GunPieces* GunArt::loose(const GunMod& mod) {
+    const GunPieces& own = model(partModel(places, -1, mod));
+    return own.empty() ? nullptr : &own;
+}
+
+bool GunArt::load(int g, const ModelRef& model) {
+    const size_t gun = static_cast<size_t>(g);
+    const auto data = model && renderer ? gltf::parseFile(assets::path(model->name), gltf::Images::None) : std::nullopt;
+    if (!data) return false;
+    // A new gun may come without a word in gun_pieces.json: then its bones say what the magazine is.
+    const bool placed = std::any_of(places[gun].begin(), places[gun].end(), [](const GunPlace& p) { return !p.standard.empty(); });
+    const int magazine = placed ? -1 : data->skeleton.find("magazine");
+    for (size_t p = 0; p < data->parts.size(); ++p) {
+        MeshData whole;
+        const std::vector<size_t> cuts = cutMesh(*data, p, places[gun], whole, magazine);
+        for (size_t c = 0; c < kGunCuts; ++c) {
+            MeshData mesh;
+            std::vector<u32> moved(whole.vertices.size(), ~0u);
+            for (size_t i = 0; i < whole.indices.size(); ++i) {
+                if (cuts[i / 3] != c) continue;
+                u32& v = moved[whole.indices[i]];
+                if (v == ~0u) {
+                    v = static_cast<u32>(mesh.vertices.size());
+                    mesh.vertices.push_back(whole.vertices[whole.indices[i]]);
+                }
+                mesh.indices.push_back(v);
+            }
+            if (!mesh.indices.empty()) guns[gun][c].push_back({renderer->createMesh(mesh), p < model->parts.size() ? model->parts[p].material : Material{}, data->parts[p].name == "foretip"});
+        }
     }
-    const auto material = [](const Model& m, size_t part) { return part < m.parts.size() ? m.parts[part].material : Material{}; };
+    return true;
+}
+
+namespace {
+std::string gunFile(int gun) { return std::string("models/stage-03/") + weaponItem(gun) + ".glb"; }
+} // namespace
+
+void GunArt::need(int gun) {
+    if (!guns[static_cast<size_t>(gun)][kGunBody].empty() || !renderer) return;
+    load(gun, renderer->loadModel(gunFile(gun)));
+    m_coming.erase(gunFile(gun));
+}
+
+bool GunArt::soon(int gun) {
+    if (!guns[static_cast<size_t>(gun)][kGunBody].empty() || !renderer) return true;
+    ModelRef& model = m_coming[gunFile(gun)];
+    if (!model) model = renderer->loadModelAsync(gunFile(gun));
+    if (model && model->loading) return false;
+    need(gun);
+    return true;
+}
+
+bool GunArt::soon(int gun, const GunMod& mod) {
+    const std::string name = partModel(places, gun, mod);
+    if (!renderer || models.contains(name)) return true;
+    ModelRef& model = m_coming["models/gun-parts/" + name + ".glb"];
+    if (!model) model = renderer->loadModelAsync("models/gun-parts/" + name + ".glb");
+    return !model || !model->loading;
+}
+
+std::shared_ptr<GunArt> emptyGunArt(Renderer& r) {
+    auto art = std::make_shared<GunArt>();
+    art->renderer = &r;
+    std::string error;
+    if (parseGunPlaces(art->places, assets::readText("data/gun_pieces.json").value_or(std::string()), &error)) return art;
+    SD_WARN("{}", error);
+    return nullptr;
+}
+
+std::shared_ptr<GunArt> loadGunArt(Renderer& r, const std::array<ModelRef, kWeaponCount>& guns) {
+    auto art = emptyGunArt(r);
+    if (!art) return nullptr;
     for (int g = 0; g < kWeaponCount; ++g) {
         const size_t gun = static_cast<size_t>(g), like = static_cast<size_t>(gunLike(g));
         if (!guns[gun] && like != gun) { // `like` is one of the first three, so it is done
             art->guns[gun] = art->guns[like];
             art->places[gun] = art->places[like];
-            continue;
+        } else if (!art->load(g, guns[gun])) {
+            return nullptr;
         }
-        const auto data = guns[gun] ? gltf::parseFile(assets::path(guns[gun]->name)) : std::nullopt;
-        if (!data) return nullptr;
-        // A new gun may come without a word in gun_pieces.json: then its bones say what the magazine is.
-        const bool placed = std::any_of(art->places[gun].begin(), art->places[gun].end(), [](const GunPlace& p) { return !p.standard.empty(); });
-        const int magazine = placed ? -1 : data->skeleton.find("magazine");
-        for (size_t p = 0; p < data->parts.size(); ++p) {
-            MeshData whole;
-            const std::vector<size_t> cuts = cutMesh(*data, p, art->places[gun], whole, magazine);
-            for (size_t c = 0; c < kGunCuts; ++c) {
-                MeshData mesh;
-                std::vector<u32> moved(whole.vertices.size(), ~0u);
-                for (size_t i = 0; i < whole.indices.size(); ++i) {
-                    if (cuts[i / 3] != c) continue;
-                    u32& v = moved[whole.indices[i]];
-                    if (v == ~0u) {
-                        v = static_cast<u32>(mesh.vertices.size());
-                        mesh.vertices.push_back(whole.vertices[whole.indices[i]]);
-                    }
-                    mesh.indices.push_back(v);
-                }
-                if (!mesh.indices.empty()) art->guns[gun][c].push_back({r.createMesh(mesh), material(*guns[gun], p)});
-            }
-        }
-    }
-    GunModCatalog catalog;
-    if (!parseGunMods(catalog, assets::readText("data/gun_mods.json").value_or(std::string()))) return art; // the game says what is wrong
-    for (const GunMod& mod : catalog.mods) {
-        const std::string file = "models/gun-parts/" + mod.id + ".glb";
-        const auto data = gltf::parseFile(assets::path(file));
-        const ModelRef model = data ? r.loadModel(file) : nullptr;
-        if (!model) {
-            SD_WARN("The gun part '{}' has no model, so the standard part is drawn: {}", mod.id, file);
-            continue;
-        }
-        GunPieces& pieces = art->parts[mod.id];
-        for (size_t p = 0; p < data->parts.size(); ++p) pieces.push_back({r.createMesh(atRest(*data, p)), material(*model, p)});
     }
     return art;
 }
@@ -223,17 +275,24 @@ Camera looking(const vec3& at, float across) {
 
 Camera GunPictures::camera(int gun) const {
     // Room for the longest barrel and for a part on its way out, the same whatever is fitted.
-    static const std::array<std::pair<vec3, float>, 3> kViews{{{{0, 0.02f, -0.11f}, 1.38f}, {{0, 0.02f, -0.02f}, 1.38f}, {{0, -0.03f, -0.10f}, 0.66f}}};
-    const auto& [at, across] = kViews[static_cast<size_t>(gunLike(gun))];
-    return looking(at, across);
+    vec3 least(1.0e9f), most(-1.0e9f);
+    for (const GunPieces& cut : m_art->guns[static_cast<size_t>(gun)])
+        for (const GunPiece& p : cut) least = glm::min(least, p.mesh->bounds().min), most = glm::max(most, p.mesh->bounds().max);
+    if (least.z > most.z) return looking(vec3(0.0f), 1.4f);
+    least.z -= std::max(m_ahead[static_cast<size_t>(gun)], 0.0f);
+    if (const float below = m_below[static_cast<size_t>(gun)]; below > 0.0f)
+        least.y = std::min(least.y, m_art->places[static_cast<size_t>(gun)][static_cast<size_t>(GunSlot::Magazine)].at.y - below);
+    if (m_art->places[static_cast<size_t>(gun)][static_cast<size_t>(GunSlot::Sight)].at != vec3(0.0f)) most.y += 0.03f; // the largest sight
+    const float across = std::max(0.96f * (most.z - least.z) + 0.10f, (most.y - least.y + 0.09f) / kBand);
+    return looking({0.0f, 0.5f * (least.y + most.y), 0.5f * (least.z + most.z)}, across);
 }
 
-TextureRef GunPictures::take(const std::vector<Shot>& shots, const Camera& camera, u32 size) {
+TextureRef GunPictures::take(const std::vector<Shot>& shots, const Camera& camera, u32 size, float light) {
     PreviewScene s;
     s.camera = camera;
     for (const Shot& shot : shots)
         for (const GunPiece& p : *shot.pieces) s.draws.push_back({p.mesh.get(), shot.at, p.material});
-    s.environment.ambient = vec3(0.62f, 0.66f, 0.70f);
+    s.environment.ambient = light * vec3(0.62f, 0.66f, 0.70f);
     s.environment.sun = true;
     s.environment.sunDirection = glm::normalize(vec3(0.55f, -0.85f, 0.25f));
     s.environment.sunColor = vec3(1.0f, 0.97f, 0.92f);
@@ -244,8 +303,11 @@ TextureRef GunPictures::take(const std::vector<Shot>& shots, const Camera& camer
 
 TextureRef GunPictures::gun(const GunLoadout& loadout, int gun, std::optional<GunSlot> without) {
     if (!ready()) return nullptr;
+    m_art->need(gun);
     const auto& cuts = m_art->guns[static_cast<size_t>(gun)];
-    std::vector<Shot> shots{{&cuts[kGunBody], mat4(1.0f)}, {&cuts[kGunAction], mat4(1.0f)}};
+    GunPieces body = cuts[kGunBody];
+    if (without != GunSlot::Barrel && !GunArt::keepsTip(gun, loadout.fitted(gun, GunSlot::Barrel))) std::erase_if(body, [](const GunPiece& p) { return p.tip; });
+    std::vector<Shot> shots{{&body, mat4(1.0f)}, {&cuts[kGunAction], mat4(1.0f)}};
     for (size_t s = 0; s < kSlotCount; ++s) {
         const GunSlot slot = static_cast<GunSlot>(s);
         if (without == slot) continue;
@@ -270,9 +332,25 @@ vec2 GunPictures::moved(int gun, GunSlot slot, float out) const {
     return screen(at + partSlides(slot) * out) - screen(at);
 }
 
+vec2 GunPictures::where(int gun, GunSlot slot, const GunMod* mod) {
+    if (!ready()) return vec2(0.0f);
+    const GunPieces& pieces = m_art->part(gun, slot, mod);
+    if (pieces.empty()) return vec2(0.0f);
+    vec3 least(1.0e9f), most(-1.0e9f);
+    for (const GunPiece& p : pieces) least = glm::min(least, p.mesh->bounds().min), most = glm::max(most, p.mesh->bounds().max);
+    const Camera c = camera(gun);
+    const vec4 v = c.projection(1.0f) * c.view() * m_art->at(gun, slot, mod) * vec4(glm::mix(least, most, vec3(0.5f, slot == GunSlot::Sight ? 0.3f : 0.5f, 0.5f)), 1.0f); // open sights are empty in the middle
+    return vec2(v.x, -v.y) / v.w * 0.5f;
+}
+
+std::string GunPictures::keyOf(int gun, GunSlot slot, const GunMod* mod) const {
+    return mod ? partModel(m_art->places, gun, *mod) : std::string(weaponName(gun)) + "/" + slotName(slot);
+}
+bool GunPictures::has(int gun, GunSlot slot, const GunMod* mod) const { return m_art && m_kept.contains(keyOf(gun, slot, mod)); }
+
 TextureRef GunPictures::part(int gun, GunSlot slot, const GunMod* mod) {
     if (!ready()) return nullptr;
-    const std::string key = mod ? mod->id : std::string(weaponName(gun)) + "/" + slotName(slot);
+    const std::string key = keyOf(gun, slot, mod);
     if (const auto kept = m_kept.find(key); kept != m_kept.end()) return kept->second;
     const GunPieces& pieces = m_art->part(gun, slot, mod);
     if (pieces.empty()) return m_kept[key] = nullptr;
@@ -286,7 +364,7 @@ TextureRef GunPictures::part(int gun, GunSlot slot, const GunMod* mod) {
         most = glm::max(most, glm::abs(vec2(glm::dot(corner, c.right()), glm::dot(corner, c.up()))));
     }
     c = looking(0.5f * (box.min + box.max), 2.1f * std::max(most.x, 1.6f * most.y)); // the cards are wider than they are high
-    return m_kept[key] = take({{&pieces, mat4(1.0f)}}, c, 256);
+    return m_kept[key] = take({{&pieces, mat4(1.0f)}}, c, 256, mod ? 1.15f : 1.45f); // the dark ones are on a dark tile
 }
 
 } // namespace wl

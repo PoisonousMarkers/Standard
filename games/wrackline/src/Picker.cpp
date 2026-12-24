@@ -11,12 +11,14 @@ const vec3 kAmber = color::hex(0xff8a14), kLamp = color::hex(0xeaf1ff), kRed = c
 const vec3 kShell = color::hex(0xd9d5c8), kDark = color::hex(0x2c2f31);
 
 // Metres above the ground, front is -Z.
-const vec3 kHull{0.0f, 0.241f, 0.0f}, kBattery{0.0f, 0.286f, 0.348f}, kStack{0.13f, 0.42f, -0.031f}, kMuzzle{0.198f, 0.451f, -0.551f};
+const vec3 kHull{0.0f, 0.241f, 0.0f}, kBattery{0.0f, 0.271f, 0.337f}, kHead{0.0f, 0.389f, -0.031f}, kStack{0.13f, 0.42f, -0.031f}, kMuzzle{0.198f, 0.451f, -0.551f};
 constexpr float kRadius = 0.125f;
 constexpr float kTurns = 360.0f;  // degrees a second
+constexpr float kSearches = 4.0f; // m/s, PLACEHOLDER
 constexpr float kGains = 20.0f;   // m/s²
 constexpr float kFan = 40.0f;     // degrees, from the first pulse to the last
 constexpr int kPulses = 3;        // from each side
+constexpr float kHeadRises = 0.03f, kHeadTurns = 320.0f; // m; degrees a second
 
 ChassisSpec spec() {
     ChassisSpec s;
@@ -51,16 +53,20 @@ void Robot::buildPicker(RobotContext& c) {
     m_chassis->build(*c.world, m_root, s);
     m_torso = m_chassis->hull();
     const auto box = [&](int part, const vec3& at, const vec3& size, const vec3& colour) { piece(c, m_torso, part, Shape::Box, at - kHull, size, colour); };
-    box(core, {0, 0.250f, 0.0f}, {0.36f, 0.23f, 0.64f}, kShell);
-    box(core, {0, 0.440f, -0.01f}, {0.21f, 0.20f, 0.62f}, kDark); // carries the emitters
-    lamp(c, m_torso, battery, Shape::Box, kBattery - kHull, {0.28f, 0.14f, 0.12f}, kAmber, 6.0f);
-    m_eye = lamp(c, m_torso, -1, Shape::Box, vec3(0, 0.474f, -0.335f) - kHull, {0.06f, 0.06f, 0.02f}, kLamp, 3.0f);
+    box(core, {0, 0.215f, -0.045f}, {0.42f, 0.18f, 0.64f}, kShell);
+    box(core, {0, 0.300f, 0.25f}, {0.40f, 0.09f, 0.14f}, kShell);
+    lamp(c, m_torso, battery, Shape::Box, kBattery - kHull, {0.274f, 0.166f, 0.10f}, kAmber, 6.0f);
+    // Its head carries the emitters and the eye.
+    m_gun = node(c, m_torso, kHead - kHull, "gun");
+    piece(c, m_gun, core, Shape::Box, vec3(0, 0.455f, -0.02f) - kHead, {0.155f, 0.145f, 0.65f}, kDark);
+    piece(c, m_gun, core, Shape::Box, vec3(0, 0.355f, -0.03f) - kHead, {0.21f, 0.10f, 0.24f}, kDark);
+    m_eye = lamp(c, m_gun, -1, Shape::Box, vec3(0, 0.474f, -0.326f) - kHead, {0.06f, 0.06f, 0.012f}, kLamp, 3.0f);
     for (size_t i = 0; i < 2; ++i) {
         const float side = i == 0 ? -1.0f : 1.0f;
         m_emitters[i] = m_body.add(i == 0 ? "part_emitter_L" : "part_emitter_R", PartKind::Part, t.pickerEmitter);
         const vec3 out{side, 1.0f, 1.0f};
-        const Entity stack = node(c, m_torso, kStack * out - kHull, i == 0 ? "emitter_L" : "emitter_R");
-        piece(c, stack, m_emitters[i], Shape::Box, (vec3(0.198f, 0.447f, -0.16f) - kStack) * out, {0.188f, 0.218f, 0.787f}, kDark);
+        const Entity stack = node(c, m_gun, kStack * out - kHead, i == 0 ? "emitter_L" : "emitter_R");
+        piece(c, stack, m_emitters[i], Shape::Box, (vec3(0.200f, 0.442f, -0.12f) - kStack) * out, {0.20f, 0.225f, 0.89f}, kDark);
         m_glows[i] = lamp(c, stack, -1, Shape::Box, (kMuzzle - kStack) * out, {0.08f, 0.16f, 0.012f}, kLamp, 1.0f);
         m_muzzles[i] = node(c, stack, (kMuzzle - kStack) * out, i == 0 ? "muzzle_L" : "muzzle_R");
     }
@@ -68,12 +74,13 @@ void Robot::buildPicker(RobotContext& c) {
         const Chassis::Leg& leg = m_chassis->legs()[i];
         m_wheelParts.push_back(m_body.add(std::string("part_wheel_") + s.wheels[i].name, PartKind::Part, t.pickerWheel));
         piece(c, leg.shin, -1, Shape::Box, 0.5f * (s.wheels[i].hub - s.wheels[i].knee), {0.03f, 0.09f, 0.04f}, kDark);
-        piece(c, leg.hub, m_wheelParts.back(), Shape::Wheel, vec3(0.0f), {0.10f, 2.0f * kRadius, 2.0f * kRadius}, kDark);
+        piece(c, leg.hub, m_wheelParts.back(), Shape::Wheel, vec3(std::copysign(0.014f, s.wheels[i].hub.x), 0, 0), {0.114f, 2.0f * kRadius, 2.0f * kRadius}, kDark);
         m_arms.push_back(node(c, m_torso, s.wheels[i].hip - kHull, "Arm"));
     }
     if (auto* model = c.world->tryGet<RobotModel>(m_root)) {
         model->bind("root", m_root);
         model->bind("hull", m_torso);
+        model->bind("gun", m_gun);
         for (size_t i = 0; i < 2; ++i) {
             const std::string end = i == 0 ? "_L" : "_R";
             model->bind("emitter" + end, c.world->parent(m_muzzles[i]));
@@ -129,6 +136,7 @@ void Robot::pickerFights(RobotContext& c, float dt, bool sees) {
     const bool ram = emittersLeft() == 0;
     // A crawling one fires as soon as its pulses reach you.
     const float stops = m_crippled ? std::max(t.pickerStops, t.pulseReach - 1.0f) : t.pickerStops;
+    if (m_rush == Rush::Weave && takesCover(c, dt, sees)) return;
     m_rushTime += dt;
     m_turnTime -= dt;
     switch (m_rush) {
@@ -137,7 +145,7 @@ void Robot::pickerFights(RobotContext& c, float dt, bool sees) {
         if (sees && (there || ((m_blocked || m_chassis->atWater()) && distance < t.pulseReach))) {
             halt();
             if (std::abs(m_chassis->speed()) < 0.5f) m_chassis->turn(math::clamp(off * 9.0f, -turns, turns));
-            if (std::abs(m_chassis->speed()) < 0.3f && std::abs(off) < 0.10f && c.mayAttack()) {
+            if (std::abs(m_chassis->speed()) < 0.3f && std::abs(off) < 0.10f && c.mayAttack(m_position)) {
                 pickerDoes(Rush::Warn);
                 m_warn = std::max(t.pickerWarning, 0.01f);
                 emit(c, Fx::PulseCharge, eye());
@@ -225,9 +233,8 @@ void Robot::stepPicker(RobotContext& c, float dt) {
     m_moodTime += dt;
     const bool sees = exposure(c, 360.0f, t.pickerSees) > 0.0f;
     if (sees) {
-        m_lastSeen = c.player.feet;
-        m_unseen = 0.0f;
-        m_notice = std::min(m_notice + dt / std::max(t.pickerNotice * (c.player.crouched ? 2.0f : 1.0f), 0.01f), 1.0f);
+        saw(c);
+        m_notice = std::min(m_notice + dt / std::max(t.pickerNotice * (c.player.crouched ? 2.0f : 1.0f) * (wary() ? 0.65f : 1.0f), 0.01f), 1.0f);
         if (m_notice >= 1.0f && m_mood != Mood::Hostile) {
             setMood(c, Mood::Hostile);
             pickerDoes(Rush::Weave);
@@ -236,25 +243,30 @@ void Robot::stepPicker(RobotContext& c, float dt) {
         m_unseen += dt;
         if (m_mood != Mood::Hostile) m_notice = std::max(m_notice - 0.5f * dt, 0.0f);
         const bool busy = m_rush == Rush::Warn || m_rush == Rush::Ram;
-        if (m_mood == Mood::Hostile && !busy && (m_unseen > t.loseSightTime || !c.player.alive)) setMood(c, Mood::Working);
+        if (m_mood == Mood::Hostile && !busy && (m_unseen > t.loseSightTime || !c.player.alive)) setMood(c, c.player.alive ? Mood::Searching : Mood::Working);
     }
     if (m_mood != Mood::Hostile)
         for (const Noise& n : c.noises)
-            if (n.gunfire && glm::length(n.position - m_position) < n.radius) {
+            if (glm::length(n.position - m_position) < n.radius && (n.gunfire || m_mood != Mood::Searching)) {
                 m_lastSeen = n.position;
-                setMood(c, Mood::Curious);
+                m_wits.way = vec3(0.0f);
+                setMood(c, m_mood == Mood::Searching ? Mood::Searching : Mood::Curious);
             }
 
     const float pace = m_crippled ? t.pickerCrawl : 2.0f;
     const auto tide = stepTide(c, dt);
     if (tide == TideRetreat::State::Leaving) { // whatever its mood; of that, only its patience runs on
         m_chassis->go(*c.nav, m_position, m_tide.goal(), m_crippled ? t.pickerCrawl : t.pickerRun, false);
-        if (m_mood == Mood::Curious && m_moodTime > t.curiousTime) setMood(c, Mood::Working);
+        if (m_mood != Mood::Hostile && m_mood != Mood::Working && m_moodTime > t.curiousTime) setMood(c, Mood::Working);
     } else switch (m_mood) {
     case Mood::Hostile: pickerFights(c, dt, sees); break;
     case Mood::Working:
         if (tide == TideRetreat::State::Waiting) { // for the ebb
             if (flatDistance(m_position, m_tide.goal()) > 2.0f) m_chassis->go(*c.nav, m_position, m_tide.goal(), pace, false);
+            break;
+        }
+        if (m_marches > 0.0f && tide != TideRetreat::State::Stranded) {
+            m_chassis->go(*c.nav, m_position, m_marchTo, m_marches, false);
             break;
         }
         if (m_route.empty() || tide == TideRetreat::State::Stranded) break;
@@ -270,15 +282,46 @@ void Robot::stepPicker(RobotContext& c, float dt) {
             m_chassis->go(*c.nav, m_position, m_route[m_leg], pace, false);
         }
         break;
+    case Mood::Searching: // in and out between the things you could sit behind
+        if (m_moodTime > t.searchTime || !looksForYou(c, dt, m_crippled ? pace : kSearches, 3)) givesUp(c);
+        break;
     default: // has heard something: goes to look
+        if (c.chase > 0.0f && m_wits.ducks > 0.0f) { // behind something from shots it can't get at
+            m_wits.ducks -= dt;
+            if (m_wits.ducks <= 0.0f) m_wits.stop = 0.0f;
+            break;
+        }
+        m_wits.ducks = std::min(m_wits.ducks + dt, 0.0f);
+        if (const vec3 edge = within(c, m_lastSeen, 1.0f); flatDistance(m_position, edge) < 2.0f && flatDistance(edge, m_lastSeen) > 6.0f) {
+            m_wits.stop += dt; // as near as it comes: it has a look, and doesn't stay to be shot at
+            if (c.chase > 0.0f && m_wits.stop > 2.0f && goesBehind(c)) break;
+        }
         m_chassis->go(*c.nav, m_position, within(c, m_lastSeen, 1.0f), 2.0f * pace, false);
-        if (m_moodTime > t.curiousTime || (flatDistance(m_position, m_lastSeen) < 1.5f && !m_attends)) setMood(c, Mood::Working);
+        if (m_moodTime > t.curiousTime || (flatDistance(m_position, m_lastSeen) < 1.5f && !m_attends)) givesUp(c);
         break;
     }
     if (stranded()) halt(); // in the water: it only turns
     if (m_mood == Mood::Hostile) status(c, kRed, m_warn > 0.0f ? 14.0f : 6.0f);
     else status(c, kLamp, m_mood == Mood::Working ? 2.6f + 1.8f * std::sin(m_clock * 1.6f) : 4.0f + 3.0f * std::sin(m_clock * 6.0f));
     pickerPose(c, dt);
+}
+
+// Its head follows you all round, whatever way it drives. The emitters stand close over the hull: it rises first,
+// then it turns. To fire and to ram it looks ahead again and comes down.
+void Robot::pickerLooks(World& w, float dt) {
+    if (!m_dead) {
+        const bool looks = (m_mood == Mood::Hostile || m_mood == Mood::Curious || m_mood == Mood::Searching) && m_rush != Rush::Warn && m_rush != Rush::Ram && emittersLeft() > 0;
+        const bool searches = m_mood == Mood::Searching && m_wits.began;
+        const float want = !looks ? 0.0f : searches && m_wits.stop > 0.0f ? 2.2f * std::sin(m_clock * 2.6f) : wrap(yawTo((searches ? m_wits.goal : m_lastSeen) - m_position) - m_yaw);
+        const bool up = looks || std::abs(m_headYaw) > 0.02f;
+        m_headUp = math::saturate(m_headUp + (up ? dt : -dt) / 0.12f);
+        const float most = math::radians(kHeadTurns) * dt, turn = wrap(want - m_headYaw) * (1.0f - std::exp(-14.0f * dt));
+        if (m_headUp >= 1.0f) m_headYaw = wrap(m_headYaw + math::clamp(turn, -most, most));
+        else if (!up) m_headYaw = math::damp(m_headYaw, 0.0f, 25.0f, dt);
+    }
+    Transform& head = w.get<Transform>(m_gun);
+    head.position = kHead - kHull + vec3(0, kHeadRises * m_headUp * m_headUp * (3.0f - 2.0f * m_headUp), 0);
+    head.rotation = turnY(m_headYaw);
 }
 
 void Robot::pickerPose(RobotContext& c, float dt) {
@@ -299,12 +342,13 @@ void Robot::pickerPose(RobotContext& c, float dt) {
         const vec3 hub = vec3(glm::inverse(w.worldMatrix(m_torso)) * w.worldMatrix(m_chassis->legs()[i].hub)[3]) + kHull - s.wheels[i].hip;
         w.get<Transform>(m_arms[i]).rotation = turnX(wrap(std::atan2(-hub.y, hub.z) - std::atan2(-rest.y, rest.z)));
     }
+    pickerLooks(w, dt);
     m_recoil = math::damp(m_recoil, 0.0f, 7.0f, dt);
     // The emitters brighten as they charge.
     const float charge = m_warn > 0.0f ? 1.0f - math::saturate(m_warn / std::max(t.pickerWarning, 0.01f)) : 0.0f;
     auto* model = w.tryGet<RobotModel>(m_root);
     for (size_t i = 0; i < 2; ++i) {
-        if (model) model->glow(i == 0 ? "part_emitter_L" : "part_emitter_R", kRed, m_dead ? 0.0f : 0.3f + 14.0f * charge * charge + 18.0f * m_recoil);
+        if (model) model->glow(i == 0 ? "part_emitter_L" : "part_emitter_R", kRed, m_dead ? 0.0f : 1.6f + 14.0f * charge * charge + 18.0f * m_recoil);
         if (!w.valid(m_glows[i])) continue;
         if (auto* mr = w.tryGet<MeshRenderer>(m_glows[i])) {
             mr->material.emissive = charge > 0.0f || m_recoil > 0.05f ? kRed : kLamp;

@@ -77,7 +77,7 @@ int moveAny(const LootData& data, Store& from, int slot, Store& to, int count);
 std::string whyNot(const LootData& data, const Store& from, int slot, const Store& to, int target, int count);
 
 // --- Parts on guns ----------------------------------------------------------------------------
-// Only what belongs together; where and how long it takes is up to whoever asks (the bench, or 4 s in the field).
+// Only what belongs together; where and how long it takes is up to whoever asks (at once at home, some seconds in a raid).
 // The part in `from` goes on the gun in `guns`; the one it had in that place takes its slot.
 bool fitPart(const LootData& data, Store& from, int slot, Store& guns, int gun, std::string* why = nullptr);
 // All parts and the rounds come off, as stacks. Its level stays.

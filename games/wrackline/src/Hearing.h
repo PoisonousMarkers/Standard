@@ -17,6 +17,8 @@ public:
     bool rules() const { return m_rules; }
     void practice(bool on) { m_practice = on; } // shots at the targets of the firing lane are no fight
     void clear();
+    // Rain and wind over everything: what is made from now on is heard only from this share of its distance.
+    void muffle(float share) { m_muffled = share; }
 
     // --- Making noise ---
     float distance(Sound kind) const; // metres, from the tuning; 0 for Body and Gunfire
@@ -77,6 +79,7 @@ private:
     std::vector<vec3> m_broken; // nobody has been sent yet
     std::vector<Errand> m_errands;
     int m_nextId = 1;
+    float m_muffled = 1.0f; // not saved: whoever muffles it says so again
     float m_fight = 0.0f, m_sinceShot = 1.0e9f;
     bool m_long = false;
     std::vector<int> m_called;  // the heavy ones that this fight brought

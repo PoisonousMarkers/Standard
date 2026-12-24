@@ -11,9 +11,10 @@ const vec3 kShell = color::hex(0xd9d5c8), kDark = color::hex(0x2c2f31);
 // Front is -Z, +X is its right. Metres above the ground, all measured from the model. The legs are
 // those of the right rear corner; the others mirror them.
 const vec3 kBridge{0.0f, 11.5f, 0.0f}, kTurret{0.0f, 11.06f, 0.0f}, kMuzzle{0.0f, 7.0f, 0.0f}, kCell{0.0f, 10.92f, 1.84f}, kEye{0.0f, 11.0f, -1.93f};
-const vec3 kHip{4.092f, 11.222f, 2.13f}, kKnee{4.775f, 6.36f, 2.95f}, kAnkle{4.78f, 1.141f, 3.49f}, kWheel{0.492f, -0.263f, 0.938f};
-constexpr float kBelly = 6.65f, kStump = 0.77f; // the turret's underside; what a foot is shorter without its wheels
+const vec3 kHip{4.092f, 11.2f, 2.13f}, kKnee{4.775f, 6.36f, 2.95f}, kAnkle{4.78f, 1.141f, 3.49f}, kWheel{0.482f, -0.305f, 0.945f};
+constexpr float kBelly = 6.57f, kStump = 0.44f; // the turret's underside; what a foot is shorter without its wheels
 constexpr float kReach = 10.2f;                 // hip to ankle, all but straight: what it stands on
+constexpr float kLooks = 12.0f, kLooksAt = 20.0f; // degrees its turret turns each way, and a second: from 15 on its core would stand in the arms of the bridge
 constexpr std::array<const char*, Gantry::kLegs> kNames{"FL", "FR", "RL", "RR"};
 
 // How it walks. For the eye: how fast it goes is in GantryTuning.
@@ -69,14 +70,14 @@ void Gantry::build(Robot& r, RobotContext& c) {
     me.m_muzzle = r.m_muzzle = r.node(c, turret, kMuzzle - kTurret, "muzzle");
     me.m_cell = r.node(c, turret, kCell - kTurret, "core_cell");
     for (const float side : {-1.0f, 1.0f}) {
-        const vec3 a{2.92f * side, 10.4f, -3.16f}, b{4.52f * side, 12.35f, 2.72f};
+        const vec3 a{2.60f * side, 10.3f, -3.20f}, b{4.50f * side, 12.40f, 2.71f};
         box(me.m_bridge, kBridge, core, glm::min(a, b), glm::max(a, b), kShell);
     }
-    box(me.m_bridge, kBridge, core, {-2.92f, 10.0f, -1.62f}, {2.92f, 11.96f, 1.25f}, kDark); // carries the turret
-    box(turret, kTurret, core, {-1.75f, kBelly, -1.7f}, {1.75f, 9.95f, 1.7f}, kShell);
-    box(turret, kTurret, core, {-1.2f, 9.95f, -1.75f}, {1.2f, 12.45f, 1.3f}, kDark);
-    box(turret, kTurret, core, {-0.85f, 12.45f, -0.8f}, {0.85f, 13.95f, 0.8f}, kDark);
-    r.lamp(c, me.m_cell, cell, Shape::Box, {0.0f, 0.0f, -0.14f}, {1.96f, 1.14f, 0.76f}, kAmber, 5.0f);
+    box(me.m_bridge, kBridge, core, {-2.60f, 10.15f, -1.80f}, {2.60f, 12.40f, 1.30f}, kDark); // carries the turret
+    struct Ring { float from, to, radius; };
+    for (const Ring& k : {Ring{kBelly, 10.0f, 1.70f}, Ring{10.0f, 12.45f, 1.79f}, Ring{12.45f, 13.2f, 1.45f}, Ring{13.2f, 13.96f, 0.70f}})
+        r.piece(c, turret, core, Shape::Disc, vec3(0.0f, 0.5f * (k.from + k.to) - kTurret.y, 0.0f), {2.0f * k.radius, k.to - k.from, 2.0f * k.radius}, kShell);
+    r.lamp(c, me.m_cell, cell, Shape::Box, {0.0f, 0.0f, -0.05f}, {2.50f, 1.68f, 0.58f}, kAmber, 5.0f);
     r.m_eye = r.lamp(c, turret, -1, Shape::Box, kEye - kTurret, {0.5f, 0.5f, 0.1f}, kLamp, 3.0f);
     for (int k = 0; k < kMissiles; ++k) {
         const float across = 3.228f + 0.4685f * static_cast<float>(k % 3), up = 11.111f + 0.469f * static_cast<float>(k % kBank / 3);
@@ -91,18 +92,18 @@ void Gantry::build(Robot& r, RobotContext& c) {
         leg.shin = r.node(c, r.m_root, knee, "leg");
         leg.steer = r.node(c, r.m_root, ankle, "steer");
         // Along the limb, from its upper joint.
-        const auto along = [&](Entity parent, int part, const vec3& way, float from, float to, float wide, float deep, const vec3& colour) {
+        const auto along = [&](Entity parent, int part, const vec3& way, float from, float to, float wide, float deep, const vec3& colour, const vec3& aside = vec3(0.0f)) {
             const quat turn = glm::rotation(vec3(0, -1, 0), way);
-            r.piece(c, parent, part, Shape::Box, way * (0.5f * (from + to)), {wide, to - from, deep}, colour, turn);
+            r.piece(c, parent, part, Shape::Box, way * (0.5f * (from + to)) + turn * aside, {wide, to - from, deep}, colour, turn);
         };
         const vec3 upper = glm::normalize(knee - hip), lower = glm::normalize(ankle - knee);
-        along(leg.strut, core, upper, -0.95f, 4.6f, 1.95f, 1.95f, kShell);
-        along(leg.shin, leg.part, lower, -0.7f, 1.0f, 1.85f, 1.5f, kDark); // the drive
-        along(leg.shin, leg.part, lower, 1.0f, 4.7f, 1.15f, 1.3f, kShell);
-        r.piece(c, leg.steer, leg.part, Shape::Box, {0.0f, 0.33f, 0.0f}, {1.32f, 1.4f, 3.47f}, kShell);
+        along(leg.strut, core, upper, -0.75f, 4.35f, 1.40f, 1.95f, kShell, {0.42f * at.x, 0.0f, 0.0f});
+        along(leg.shin, leg.part, lower, -0.75f, 1.05f, 1.75f, 1.85f, kDark, {0.02f * at.x, 0.0f, -0.12f * at.z}); // the drive
+        along(leg.shin, leg.part, lower, 1.05f, 4.6f, 1.20f, 1.35f, kShell);
+        r.piece(c, leg.steer, leg.part, Shape::Box, {0.02f * at.x, 0.17f, 0.0f}, {1.40f, 1.60f, 3.50f}, kShell);
         for (size_t k = 0; k < 2; ++k) {
             leg.wheels[k] = r.node(c, leg.steer, kWheel * vec3(at.x, 1.0f, k == 0 ? -1.0f : 1.0f), "wheel");
-            r.piece(c, leg.wheels[k], leg.part, Shape::Wheel, vec3(0.0f), {0.75f, 1.76f, 1.76f}, kDark);
+            r.piece(c, leg.wheels[k], leg.part, Shape::Wheel, vec3(0.0f), {0.63f, 1.71f, 1.71f}, kDark);
         }
     }
     // What you bump into: a foot you can walk round, and the turret once it lies on the ground.
@@ -319,6 +320,15 @@ void Gantry::rises(const Robot& r, float dt) {
     m_height = std::min(math::damp(m_height, middle, 3.0f, dt), most);
 }
 
+// The turret looks a little further round than the whole of it has turned yet. While the ring is lit it holds still.
+void Gantry::looks(const Robot& r, float dt) {
+    if (ringLit()) return;
+    const float most = math::radians(kLooks), off = wrap(yawTo(r.m_lastSeen - r.m_position) - r.m_yaw);
+    const bool at = r.m_mood != Mood::Working && m_stage == Stage::Walks && flatDistance(r.m_lastSeen, r.m_position) > 2.0f;
+    const float want = at ? math::clamp(off, -most, most) : 0.0f, step = math::radians(kLooksAt) * dt;
+    m_look += math::clamp((want - m_look) * (1.0f - std::exp(-3.0f * dt)), -step, step);
+}
+
 void Gantry::pose(Robot& r, RobotContext& c) {
     World& w = *c.world;
     Transform& root = w.get<Transform>(r.m_root);
@@ -330,7 +340,9 @@ void Gantry::pose(Robot& r, RobotContext& c) {
     Transform& bridge = w.get<Transform>(m_bridge);
     bridge.position = kBridge + vec3(0.0f, m_height - r.m_position.y - m_drop - m_sink, 0.0f);
     bridge.rotation = lean;
-    m_eye = r.m_position + root.rotation * (bridge.position + lean * (kEye - kBridge));
+    const quat look = turnY(m_look);
+    w.get<Transform>(r.m_torso).rotation = look;
+    m_eye = r.m_position + root.rotation * (bridge.position + lean * (kTurret - kBridge + look * (kEye - kTurret)));
     static const float kUpper = glm::length(kKnee - kHip), kLower = glm::length(kAnkle - kKnee);
     for (int i = 0; i < kLegs; ++i) {
         const Leg& leg = m_legs[static_cast<size_t>(i)];
@@ -492,6 +504,14 @@ float Gantry::senses(Robot& r, RobotContext& c, float dt) {
     const RobotTuning& all = c.tuning->robots;
     float seen = r.exposure(c, r.m_mood == Mood::Hostile ? 360.0f : t.cone, t.sees);
     if (seen <= 0.0f && !c.player.crouched && flatDistance(c.player.feet, r.m_position) < t.senses) seen = r.exposure(c, 360.0f, t.sees);
+    if (r.m_mood != Mood::Hostile && hears(r)) {
+        for (const Noise& n : c.noises) {
+            // It is tall and loud itself: your steps it does not hear, a shot it does.
+            if (!n.gunfire || flatDistance(n.position, r.m_position) > n.radius) continue;
+            r.m_lastSeen = n.position;
+            r.setMood(c, Mood::Searching);
+        }
+    }
     if (seen <= 0.0f) {
         r.m_unseen += dt;
         if (r.m_mood != Mood::Hostile) r.m_notice = std::max(r.m_notice - 0.5f * dt, 0.0f);
@@ -500,6 +520,7 @@ float Gantry::senses(Robot& r, RobotContext& c, float dt) {
     float time = math::lerp(all.noticeNear, all.noticeFar, math::saturate((flatDistance(c.player.feet, r.m_position) - 5.0f) / std::max(t.sees - 5.0f, 1.0f)));
     if (c.player.crouched) time *= 2.0f;
     if (seen < 1.0f) time *= 1.5f;
+    if (r.wary()) time *= 0.65f;
     r.m_notice = std::min(r.m_notice + dt / std::max(time, 0.01f), 1.0f);
     r.m_lastSeen = c.player.feet;
     r.m_unseen = 0.0f;
@@ -577,6 +598,8 @@ void Gantry::thinks(Robot& r, RobotContext& c, float dt, bool sees) {
     switch (r.m_mood) {
     case Mood::Working: round(); break;
     case Mood::Curious:
+        // Something rang or broke: along its round to where that is nearest, and a look at it.
+        if (r.m_attends && m_day == Day::Rounds && !r.m_route.empty()) walksTo(r, t, lapNearest(r, r.m_lastSeen), false);
         turnsTo(r, t, r.m_lastSeen);
         if (r.m_moodTime > all.curiousTime) r.setMood(c, Mood::Working);
         break;
@@ -589,10 +612,12 @@ void Gantry::thinks(Robot& r, RobotContext& c, float dt, bool sees) {
         if (m_day == Day::Leaves) {
             round();
         } else {
-            if (!r.m_route.empty()) walksTo(r, t, lapNearest(r, r.m_lastSeen), false);
-            turnsTo(r, t, r.m_lastSeen);
+            const bool there = r.m_route.empty() || walksTo(r, t, lapNearest(r, r.m_lastSeen), false);
+            // There it looks to both sides of the place, as far as something that size turns.
+            const vec3 to = r.m_lastSeen - r.m_position;
+            turnsTo(r, t, there ? r.m_position + glm::angleAxis(0.7f * std::sin(0.45f * r.m_moodTime), math::kUp) * to : r.m_lastSeen);
         }
-        if (r.m_moodTime > all.searchTime) r.setMood(c, Mood::Working);
+        if (r.m_moodTime > all.searchTime) r.givesUp(c);
         break;
     }
 }
@@ -659,6 +684,7 @@ void Gantry::step(Robot& r, RobotContext& c, float dt) {
     moves(r, c, dt);
     steps(r, c, dt);
     rises(r, dt);
+    looks(r, dt);
     pose(r, c);
     const bool hostile = r.m_mood == Mood::Hostile;
     r.status(c, hostile || ringLit() ? kRed : kLamp, r.m_warn > 0.0f ? 14.0f : burns() ? 10.0f : hostile ? 6.0f : 2.6f + 1.8f * std::sin(r.m_clock * 1.6f));
@@ -668,7 +694,8 @@ void Gantry::step(Robot& r, RobotContext& c, float dt) {
 void Gantry::glows(Robot& r, RobotContext& c, float power) const {
     if (auto* model = c.world->tryGet<RobotModel>(r.m_root)) {
         model->glow("weak_core", kAmber, power);
-        model->glow("body_mount_turret", kMouth, 0.0f); // the plate behind the mouth of its beam, which GantryView draws
+        // The strips on its claws and the plate behind the mouth of its beam, which GantryView draws.
+        model->glow("body_mount_turret", kMouth, r.dead() ? 0.0f : burns() ? 10.0f : r.m_warn > 0.0f ? 6.0f : r.m_mood == Mood::Hostile ? 3.0f : 1.2f);
     }
     for (const Robot::Piece& p : r.m_pieces)
         if (p.lamp && p.part >= 0)

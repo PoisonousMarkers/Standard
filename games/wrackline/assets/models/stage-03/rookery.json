@@ -1,0 +1,1051 @@
+{
+ "space": "metres, +Y up, front -Z, +X is the right side",
+ "size": [
+  3.042,
+  0.9702,
+  2.661
+ ],
+ "box_min": [
+  -1.521,
+  -0.374,
+  -1.3305
+ ],
+ "box_max": [
+  1.521,
+  0.5962,
+  1.3305
+ ],
+ "triangles": 23850,
+ "joints": [
+  {
+   "name": "root",
+   "parent": null,
+   "at": [
+    -0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "name": "body",
+   "parent": "root",
+   "at": [
+    -0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "name": "sensor",
+   "parent": "body",
+   "at": [
+    -0.115,
+    0.391,
+    0.185
+   ]
+  },
+  {
+   "name": "eye",
+   "parent": "body",
+   "at": [
+    -0.115,
+    0.208,
+    0.075
+   ]
+  },
+  {
+   "name": "lamp",
+   "parent": "body",
+   "at": [
+    -0.115,
+    0.208,
+    0.095
+   ]
+  },
+  {
+   "name": "core",
+   "parent": "body",
+   "at": [
+    -0.0,
+    -0.15,
+    0.0
+   ]
+  },
+  {
+   "name": "smoke",
+   "parent": "body",
+   "at": [
+    -0.0,
+    0.13,
+    0.0
+   ]
+  },
+  {
+   "name": "clamp_A",
+   "parent": "body",
+   "at": [
+    -0.25,
+    0.0,
+    -0.433
+   ]
+  },
+  {
+   "name": "drone_A",
+   "parent": "body",
+   "at": [
+    -0.51,
+    0.0,
+    -0.8833
+   ]
+  },
+  {
+   "name": "fan_A",
+   "parent": "drone_A",
+   "at": [
+    -0.51,
+    0.0,
+    -0.8833
+   ]
+  },
+  {
+   "name": "fuse_A",
+   "parent": "drone_A",
+   "at": [
+    -0.7555,
+    0.0,
+    -1.3086
+   ]
+  },
+  {
+   "name": "clamp_B",
+   "parent": "body",
+   "at": [
+    -0.5,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "name": "drone_B",
+   "parent": "body",
+   "at": [
+    -1.02,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "name": "fan_B",
+   "parent": "drone_B",
+   "at": [
+    -1.02,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "name": "fuse_B",
+   "parent": "drone_B",
+   "at": [
+    -1.511,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "name": "clamp_C",
+   "parent": "body",
+   "at": [
+    -0.25,
+    0.0,
+    0.433
+   ]
+  },
+  {
+   "name": "drone_C",
+   "parent": "body",
+   "at": [
+    -0.51,
+    0.0,
+    0.8833
+   ]
+  },
+  {
+   "name": "fan_C",
+   "parent": "drone_C",
+   "at": [
+    -0.51,
+    0.0,
+    0.8833
+   ]
+  },
+  {
+   "name": "fuse_C",
+   "parent": "drone_C",
+   "at": [
+    -0.7555,
+    0.0,
+    1.3086
+   ]
+  },
+  {
+   "name": "clamp_D",
+   "parent": "body",
+   "at": [
+    0.25,
+    0.0,
+    0.433
+   ]
+  },
+  {
+   "name": "drone_D",
+   "parent": "body",
+   "at": [
+    0.51,
+    0.0,
+    0.8833
+   ]
+  },
+  {
+   "name": "fan_D",
+   "parent": "drone_D",
+   "at": [
+    0.51,
+    0.0,
+    0.8833
+   ]
+  },
+  {
+   "name": "fuse_D",
+   "parent": "drone_D",
+   "at": [
+    0.7555,
+    0.0,
+    1.3086
+   ]
+  },
+  {
+   "name": "clamp_E",
+   "parent": "body",
+   "at": [
+    0.5,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "name": "drone_E",
+   "parent": "body",
+   "at": [
+    1.02,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "name": "fan_E",
+   "parent": "drone_E",
+   "at": [
+    1.02,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "name": "fuse_E",
+   "parent": "drone_E",
+   "at": [
+    1.511,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "name": "clamp_F",
+   "parent": "body",
+   "at": [
+    0.25,
+    0.0,
+    -0.433
+   ]
+  },
+  {
+   "name": "drone_F",
+   "parent": "body",
+   "at": [
+    0.51,
+    0.0,
+    -0.8833
+   ]
+  },
+  {
+   "name": "fan_F",
+   "parent": "drone_F",
+   "at": [
+    0.51,
+    0.0,
+    -0.8833
+   ]
+  },
+  {
+   "name": "fuse_F",
+   "parent": "drone_F",
+   "at": [
+    0.7555,
+    0.0,
+    -1.3086
+   ]
+  }
+ ],
+ "meshes": [
+  {
+   "name": "body_cage",
+   "joint": "core",
+   "material": "Ceramic",
+   "triangles": 1084,
+   "box_min": [
+    -0.328,
+    -0.374,
+    -0.372
+   ],
+   "box_max": [
+    0.328,
+    -0.1395,
+    0.372
+   ]
+  },
+  {
+   "name": "body_core",
+   "joint": "body",
+   "material": "Ceramic",
+   "triangles": 5758,
+   "box_min": [
+    -0.505,
+    -0.15,
+    -0.5556
+   ],
+   "box_max": [
+    0.505,
+    0.5962,
+    0.5556
+   ]
+  },
+  {
+   "name": "eye_lamp",
+   "joint": "body",
+   "material": "Status",
+   "triangles": 10,
+   "box_min": [
+    -0.1285,
+    0.1947,
+    0.0966
+   ],
+   "box_max": [
+    -0.1015,
+    0.2216,
+    0.0998
+   ]
+  },
+  {
+   "name": "eye_seeker_A",
+   "joint": "drone_A",
+   "material": "Emitter",
+   "triangles": 40,
+   "box_min": [
+    -0.7734,
+    -0.02,
+    -1.32
+   ],
+   "box_max": [
+    -0.7376,
+    0.02,
+    -1.2971
+   ]
+  },
+  {
+   "name": "eye_seeker_B",
+   "joint": "drone_B",
+   "material": "Emitter",
+   "triangles": 40,
+   "box_min": [
+    -1.513,
+    -0.02,
+    -0.0195
+   ],
+   "box_max": [
+    -1.509,
+    0.02,
+    0.0195
+   ]
+  },
+  {
+   "name": "eye_seeker_C",
+   "joint": "drone_C",
+   "material": "Emitter",
+   "triangles": 40,
+   "box_min": [
+    -0.7734,
+    -0.02,
+    1.2971
+   ],
+   "box_max": [
+    -0.7376,
+    0.02,
+    1.32
+   ]
+  },
+  {
+   "name": "eye_seeker_D",
+   "joint": "drone_D",
+   "material": "Emitter",
+   "triangles": 40,
+   "box_min": [
+    0.7376,
+    -0.02,
+    1.2971
+   ],
+   "box_max": [
+    0.7734,
+    0.02,
+    1.32
+   ]
+  },
+  {
+   "name": "eye_seeker_E",
+   "joint": "drone_E",
+   "material": "Emitter",
+   "triangles": 40,
+   "box_min": [
+    1.509,
+    -0.02,
+    -0.0195
+   ],
+   "box_max": [
+    1.513,
+    0.02,
+    0.0195
+   ]
+  },
+  {
+   "name": "eye_seeker_F",
+   "joint": "drone_F",
+   "material": "Emitter",
+   "triangles": 40,
+   "box_min": [
+    0.7376,
+    -0.02,
+    -1.32
+   ],
+   "box_max": [
+    0.7734,
+    0.02,
+    -1.2971
+   ]
+  },
+  {
+   "name": "part_clamp_A",
+   "joint": "clamp_A",
+   "material": "Ceramic",
+   "triangles": 385,
+   "box_min": [
+    -0.4749,
+    -0.0497,
+    -0.7011
+   ],
+   "box_max": [
+    -0.1463,
+    0.0799,
+    -0.3508
+   ]
+  },
+  {
+   "name": "part_clamp_B",
+   "joint": "clamp_B",
+   "material": "Ceramic",
+   "triangles": 385,
+   "box_min": [
+    -0.7487,
+    -0.0497,
+    -0.1288
+   ],
+   "box_max": [
+    -0.46,
+    0.0799,
+    0.1288
+   ]
+  },
+  {
+   "name": "part_clamp_C",
+   "joint": "clamp_C",
+   "material": "Ceramic",
+   "triangles": 385,
+   "box_min": [
+    -0.4749,
+    -0.0497,
+    0.3508
+   ],
+   "box_max": [
+    -0.1463,
+    0.0799,
+    0.7011
+   ]
+  },
+  {
+   "name": "part_clamp_D",
+   "joint": "clamp_D",
+   "material": "Ceramic",
+   "triangles": 385,
+   "box_min": [
+    0.1463,
+    -0.0497,
+    0.3508
+   ],
+   "box_max": [
+    0.4749,
+    0.0799,
+    0.7011
+   ]
+  },
+  {
+   "name": "part_clamp_E",
+   "joint": "clamp_E",
+   "material": "Ceramic",
+   "triangles": 385,
+   "box_min": [
+    0.46,
+    -0.0497,
+    -0.1288
+   ],
+   "box_max": [
+    0.7487,
+    0.0799,
+    0.1288
+   ]
+  },
+  {
+   "name": "part_clamp_F",
+   "joint": "clamp_F",
+   "material": "Ceramic",
+   "triangles": 385,
+   "box_min": [
+    0.1463,
+    -0.0497,
+    -0.7011
+   ],
+   "box_max": [
+    0.4749,
+    0.0799,
+    -0.3508
+   ]
+  },
+  {
+   "name": "part_drone_A",
+   "joint": "drone_A",
+   "material": "Ceramic",
+   "triangles": 1837,
+   "box_min": [
+    -0.9168,
+    -0.092,
+    -1.3305
+   ],
+   "box_max": [
+    -0.0744,
+    0.0888,
+    -0.5462
+   ]
+  },
+  {
+   "name": "part_drone_B",
+   "joint": "drone_B",
+   "material": "Ceramic",
+   "triangles": 1837,
+   "box_min": [
+    -1.521,
+    -0.092,
+    -0.4231
+   ],
+   "box_max": [
+    -0.673,
+    0.0888,
+    0.4231
+   ]
+  },
+  {
+   "name": "part_drone_C",
+   "joint": "drone_C",
+   "material": "Ceramic",
+   "triangles": 1837,
+   "box_min": [
+    -0.9168,
+    -0.092,
+    0.5462
+   ],
+   "box_max": [
+    -0.0744,
+    0.0888,
+    1.3305
+   ]
+  },
+  {
+   "name": "part_drone_D",
+   "joint": "drone_D",
+   "material": "Ceramic",
+   "triangles": 1837,
+   "box_min": [
+    0.0744,
+    -0.092,
+    0.5462
+   ],
+   "box_max": [
+    0.9168,
+    0.0888,
+    1.3305
+   ]
+  },
+  {
+   "name": "part_drone_E",
+   "joint": "drone_E",
+   "material": "Ceramic",
+   "triangles": 1837,
+   "box_min": [
+    0.673,
+    -0.092,
+    -0.4231
+   ],
+   "box_max": [
+    1.521,
+    0.0888,
+    0.4231
+   ]
+  },
+  {
+   "name": "part_drone_F",
+   "joint": "drone_F",
+   "material": "Ceramic",
+   "triangles": 1837,
+   "box_min": [
+    0.0744,
+    -0.092,
+    -1.3305
+   ],
+   "box_max": [
+    0.9168,
+    0.0888,
+    -0.5462
+   ]
+  },
+  {
+   "name": "part_fan_A",
+   "joint": "fan_A",
+   "material": "Ceramic",
+   "triangles": 434,
+   "box_min": [
+    -0.7756,
+    -0.006,
+    -1.1623
+   ],
+   "box_max": [
+    -0.2366,
+    0.05,
+    -0.6406
+   ]
+  },
+  {
+   "name": "part_fan_B",
+   "joint": "fan_B",
+   "material": "Ceramic",
+   "triangles": 434,
+   "box_min": [
+    -1.262,
+    -0.006,
+    -0.266
+   ],
+   "box_max": [
+    -0.741,
+    0.05,
+    0.2731
+   ]
+  },
+  {
+   "name": "part_fan_C",
+   "joint": "fan_C",
+   "material": "Ceramic",
+   "triangles": 434,
+   "box_min": [
+    -0.7658,
+    -0.006,
+    0.6281
+   ],
+   "box_max": [
+    -0.2324,
+    0.05,
+    1.161
+   ]
+  },
+  {
+   "name": "part_fan_D",
+   "joint": "fan_D",
+   "material": "Ceramic",
+   "triangles": 434,
+   "box_min": [
+    0.2324,
+    -0.006,
+    0.6281
+   ],
+   "box_max": [
+    0.7658,
+    0.05,
+    1.161
+   ]
+  },
+  {
+   "name": "part_fan_E",
+   "joint": "fan_E",
+   "material": "Ceramic",
+   "triangles": 434,
+   "box_min": [
+    0.741,
+    -0.006,
+    -0.266
+   ],
+   "box_max": [
+    1.262,
+    0.05,
+    0.2731
+   ]
+  },
+  {
+   "name": "part_fan_F",
+   "joint": "fan_F",
+   "material": "Ceramic",
+   "triangles": 434,
+   "box_min": [
+    0.2366,
+    -0.006,
+    -1.1623
+   ],
+   "box_max": [
+    0.7756,
+    0.05,
+    -0.6406
+   ]
+  },
+  {
+   "name": "part_sensor",
+   "joint": "sensor",
+   "material": "Ceramic",
+   "triangles": 150,
+   "box_min": [
+    -0.2321,
+    0.39,
+    0.159
+   ],
+   "box_max": [
+    0.0021,
+    0.449,
+    0.2215
+   ]
+  },
+  {
+   "name": "weak_core",
+   "joint": "core",
+   "material": "Radiator",
+   "triangles": 672,
+   "box_min": [
+    -0.3055,
+    -0.284,
+    -0.3055
+   ],
+   "box_max": [
+    0.3055,
+    -0.15,
+    0.3055
+   ]
+  }
+ ],
+ "hits": [
+  {
+   "part": "body",
+   "joint": "body",
+   "shape": "disc",
+   "at": [
+    0.0,
+    -0.01,
+    0.0
+   ],
+   "size": [
+    1.0,
+    0.29,
+    1.0
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "body",
+   "shape": "box",
+   "at": [
+    -0.115,
+    0.206,
+    0.165
+   ],
+   "size": [
+    0.15,
+    0.19,
+    0.15
+   ]
+  },
+  {
+   "part": "part_sensor",
+   "joint": "sensor",
+   "shape": "box",
+   "at": [
+    0.0,
+    0.035,
+    0.0
+   ],
+   "size": [
+    0.24,
+    0.08,
+    0.07
+   ]
+  },
+  {
+   "part": "weak_core",
+   "joint": "core",
+   "shape": "disc",
+   "at": [
+    0.0,
+    -0.11,
+    0.0
+   ],
+   "size": [
+    0.68,
+    0.22,
+    0.68
+   ]
+  },
+  {
+   "part": "part_drone_A",
+   "joint": "drone_A",
+   "shape": "disc",
+   "at": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.8,
+    0.15,
+    0.8
+   ]
+  },
+  {
+   "part": "part_drone_A",
+   "joint": "drone_A",
+   "shape": "box",
+   "at": [
+    -0.2075,
+    0.0,
+    -0.3594
+   ],
+   "size": [
+    0.15,
+    0.12,
+    0.17
+   ],
+   "turn": [
+    0,
+    -30.0,
+    0
+   ]
+  },
+  {
+   "part": "part_drone_B",
+   "joint": "drone_B",
+   "shape": "disc",
+   "at": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.8,
+    0.15,
+    0.8
+   ]
+  },
+  {
+   "part": "part_drone_B",
+   "joint": "drone_B",
+   "shape": "box",
+   "at": [
+    -0.415,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.15,
+    0.12,
+    0.17
+   ],
+   "turn": [
+    0,
+    -90.0,
+    0
+   ]
+  },
+  {
+   "part": "part_drone_C",
+   "joint": "drone_C",
+   "shape": "disc",
+   "at": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.8,
+    0.15,
+    0.8
+   ]
+  },
+  {
+   "part": "part_drone_C",
+   "joint": "drone_C",
+   "shape": "box",
+   "at": [
+    -0.2075,
+    0.0,
+    0.3594
+   ],
+   "size": [
+    0.15,
+    0.12,
+    0.17
+   ],
+   "turn": [
+    0,
+    -150.0,
+    0
+   ]
+  },
+  {
+   "part": "part_drone_D",
+   "joint": "drone_D",
+   "shape": "disc",
+   "at": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.8,
+    0.15,
+    0.8
+   ]
+  },
+  {
+   "part": "part_drone_D",
+   "joint": "drone_D",
+   "shape": "box",
+   "at": [
+    0.2075,
+    0.0,
+    0.3594
+   ],
+   "size": [
+    0.15,
+    0.12,
+    0.17
+   ],
+   "turn": [
+    0,
+    150.0,
+    0
+   ]
+  },
+  {
+   "part": "part_drone_E",
+   "joint": "drone_E",
+   "shape": "disc",
+   "at": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.8,
+    0.15,
+    0.8
+   ]
+  },
+  {
+   "part": "part_drone_E",
+   "joint": "drone_E",
+   "shape": "box",
+   "at": [
+    0.415,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.15,
+    0.12,
+    0.17
+   ],
+   "turn": [
+    0,
+    90.0,
+    0
+   ]
+  },
+  {
+   "part": "part_drone_F",
+   "joint": "drone_F",
+   "shape": "disc",
+   "at": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.8,
+    0.15,
+    0.8
+   ]
+  },
+  {
+   "part": "part_drone_F",
+   "joint": "drone_F",
+   "shape": "box",
+   "at": [
+    0.2075,
+    0.0,
+    -0.3594
+   ],
+   "size": [
+    0.15,
+    0.12,
+    0.17
+   ],
+   "turn": [
+    0,
+    30.0,
+    0
+   ]
+  }
+ ],
+ "damage": {
+  "file": "rookery_damage.glb",
+  "triangles": 3037,
+  "meshes": [
+   "scar_part_clamp_A",
+   "scar_part_clamp_B",
+   "scar_part_clamp_C",
+   "scar_part_clamp_D",
+   "scar_part_clamp_E",
+   "scar_part_clamp_F",
+   "scar_part_sensor"
+  ]
+ }
+}

@@ -31,7 +31,7 @@ public:
     };
 
     // `folder` holds sounds.json and the recordings. Reads what the test yard needs, so nothing stalls later.
-    bool load(const std::string& folder, std::string* error = nullptr);
+    bool load(const std::string& folder, std::string* error = nullptr, JobSystem* jobs = nullptr); // jobs: the files are read by workers, while the game goes on
     SoundBank& bank() { return m_bank; }
     Radio& radio() { return m_radio; }
     void setVolume(float v);

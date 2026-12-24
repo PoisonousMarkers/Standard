@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Makes the stand-in models of the gun parts, every tier of them, and pictures of them on the guns.
+"""Makes the models of the gun parts, every tier of them, and pictures of them on the guns.
 
     pip install bpy pillow
     python3 tools/gun_parts.py                 # assets/models/gun-parts/<id>.glb
     python3 tools/gun_parts.py --pictures DIR  # also a picture of every part on its gun, and one sheet
 
-A finished model with the same file name simply takes the place of a stand-in. Lengths are metres in the
+Another model with the same file name simply takes the place of one of these. Lengths are metres in the
 game's axes (x right, y up, the barrel along -z), measured from the slot in assets/data/gun_pieces.json.
 
 The tier shows without a word: tier 1 is smaller and bare metal, tier 2 has the guns' white shell, tier 3 has white

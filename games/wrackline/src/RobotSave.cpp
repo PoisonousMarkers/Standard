@@ -3,6 +3,7 @@
 // to be added there; tests/test_robot_save.cpp finds most that are forgotten.
 #include "Gantry.h"
 #include "Locker.h"
+#include "Machine.h"
 #include "Rockets.h"
 #include "SaveFields.h"
 #include <algorithm>
@@ -36,6 +37,13 @@ template <class Self, class Visitor> void Chassis::visit(Self& s, Visitor& v) {
     v("topSpeed", s.m_topSpeed);
     v("sincePath", s.m_sincePath);
     v("stuck", s.m_stuck);
+    v.later("held", s.m_held);
+    v.later("yields", s.m_yields, 100.0);
+    v.later("aside", s.m_aside);
+    v.later("wants", s.m_wants);
+    v.later("shoves", s.m_shoves, 100.0);
+    v.later("blocked", s.m_blocked);
+    v.later("stuckAt", s.m_stuckAt);
     v("reverse", s.m_reverse);
     v("backwards", s.m_backwards);
     v("speed", s.m_speed);
@@ -106,6 +114,7 @@ template <class Self, class Visitor> void Locker::visit(Self& s, Visitor& v) {
         v(numbered("droop", kSides, i).c_str(), s.m_droop[i]);
         v(numbered("loaded", kSides, i).c_str(), s.m_loaded[i]);
     }
+    v.later("raised", s.m_raised, 1.0);
 }
 
 Json Locker::save() const {
@@ -162,6 +171,7 @@ template <class Self, class Visitor> void Gantry::visit(Self& s, Visitor& v) {
     v("lost", s.m_lost, 0, kLegs);
     v("fell", s.m_fell);
     v("coreOff", s.m_coreOff);
+    v.later("look", s.m_look, 1.0);
     for (size_t i = 0; i < kMissiles; ++i) v(("mark" + std::to_string(i)).c_str(), s.m_marks[i]);
     for (size_t i = 0; i < kLegs; ++i) {
         const std::string foot = "foot" + std::to_string(i);
@@ -216,6 +226,19 @@ template <class Self, class Visitor> void Robot::visit(Self& s, Visitor& v) {
     v("lastSeen", s.m_lastSeen);
     v("leg", s.m_leg);
     v("wait", s.m_wait);
+    // What it remembers and looks for (RobotWits.cpp)
+    v.later("began", s.m_wits.began);
+    v.later("youWent", s.m_wits.way);
+    v.later("looksAt", s.m_wits.goal);
+    v.later("stops", s.m_wits.stop);
+    v.later("searched", s.m_wits.searched);
+    v.later("wary", s.m_wits.wary);
+    v.later("ducks", s.m_wits.ducks);
+    v.later("sinceHit", s.m_wits.sinceHit);
+    v.later("after", s.m_wits.after);
+    v.later("hunts", s.m_wits.hunts);
+    v.later("about", s.m_wits.about);
+    v.later("shut", s.m_wits.shut);
     v("firstHitAt", s.firstHitAt);
     // Drover, and what the others share with it
     v("nextBurst", s.m_nextBurst);
@@ -239,8 +262,6 @@ template <class Self, class Visitor> void Robot::visit(Self& s, Visitor& v) {
     v("ramWall", s.m_ramWall);
     v("crippled", s.m_crippled);
     v("disarmed", s.m_disarmed);
-    v("barrelSpin", s.m_barrelSpin);
-    v("barrelTurn", s.m_barrelTurn);
     v("held", s.m_held);
     v("heldOpen", s.m_heldOpen);
     v("heldTurret", s.m_heldTurret);
@@ -274,6 +295,8 @@ template <class Self, class Visitor> void Robot::visit(Self& s, Visitor& v) {
     v("turnTime", s.m_turnTime);
     v("side", s.m_side);
     v("blocked", s.m_blocked);
+    v.later("headUp", s.m_headUp, 1.0);
+    v.later("headYaw", s.m_headYaw, 1.0e3);
     // The end
     v("dead", s.m_dead);
     v("finished", s.m_finished);
@@ -305,6 +328,7 @@ Json Robot::save() const {
         j["tiles"] = Json::array();
         for (const Tile& t : m_tiles) j["tiles"].push_back(t.mesh);
     }
+    if (m_wits.search.begun()) j["search"] = m_wits.search.save();
     if (m_chassis) {
         // A wheel that still hangs on its leg is not there afterwards.
         Chassis after = *m_chassis;
@@ -314,6 +338,7 @@ Json Robot::save() const {
     }
     if (m_locker) j["locker"] = m_locker->save();
     if (m_gantry) j["gantry"] = m_gantry->save();
+    if (m_machine) j["machine"] = m_machine->save();
     if (retreats()) j["tide"] = m_tide.save();
     return j;
 }
@@ -361,6 +386,8 @@ bool Robot::load(RobotContext& c, const Json& j) {
             if (!mine || std::count(tiles.begin(), tiles.end(), tiles.back()) > 1) return false;
         }
     }
+    Search search;
+    if (const Json* places = part(j, "search"); places && !search.load(*places)) return false;
     // What can't be, though each number is one.
     const bool dead = j["dead"].get<bool>(), finished = j["finished"].get<bool>();
     if (j["leg"].get<size_t>() >= std::max<size_t>(m_route.size(), 1) || (finished && !dead)) return false;
@@ -402,15 +429,24 @@ bool Robot::load(RobotContext& c, const Json& j) {
         if (!n || !gantry.load(*n)) return false;
     }
 
+    std::shared_ptr<Automaton> machine; // a copy: this one stays as it is until all of it is known to fit
+    if (m_machine) {
+        machine = m_machine->copy();
+        const Json* n = part(j, "machine");
+        if (!n || !machine->load(*n)) return false;
+    }
+
     // --- And now all at once ---
     FieldReader take{j, true};
     visit(*this, take);
+    m_wits.search = std::move(search);
     m_body.core = core;
     m_body.parts = std::move(body);
     m_givesWay = std::move(givesWay);
     if (m_chassis) *m_chassis = chassis;
     if (m_locker) *m_locker = locker;
     if (m_gantry) *m_gantry = gantry;
+    if (m_machine) m_machine = machine;
     m_tide = tide;
 
     World& w = *c.world;
@@ -435,7 +471,7 @@ bool Robot::load(RobotContext& c, const Json& j) {
     std::erase_if(m_tiles, [&](const Tile& t) {
         if (std::find(tiles.begin(), tiles.end(), t.mesh) != tiles.end()) return false;
         hide({t.mesh});
-        takeOff(c, [&](const Piece& p) { return p.entity == t.entity; });
+        takeOff(c, [&](const Piece& p) { return t.is(p.entity); });
         return true;
     });
     if (m_turretOff) {
@@ -449,6 +485,7 @@ bool Robot::load(RobotContext& c, const Json& j) {
         }
     if (m_kind == RobotKind::Board && m_dead) boardPose(w);
     if (m_landed > 0.0f && m_chassis) wreckCollides(w);
+    if (m_machine) m_machine->loaded(*this, c);
     poseNow(c);
     if (m_dead) goesDark(c);
     if (m_locker) m_locker->load(*this, c, j["locker"]); // again, now that it stands there: with its marks
@@ -469,6 +506,8 @@ void Robot::poseNow(RobotContext& c) {
         m_chassis->settle = settles;
     } else if (m_gantry) {
         m_gantry->poseNow(*this, c);
+    } else if (m_machine) {
+        m_machine->poseNow(*this, c);
     } else if (m_kind == RobotKind::Lark) {
         larkPose(c, 0.0f);
     } else {

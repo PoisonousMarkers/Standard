@@ -1,5 +1,6 @@
 #include "Loot.h"
 #include "ItemModel.h"
+#include "SearchView.h"
 #include "Props.h"
 #include "Yard.h"
 #include <algorithm>
@@ -53,8 +54,10 @@ float readNumber(const Json& j) {
 vec3 readVec(const Json& j) { return {readNumber(j.at(0)), readNumber(j.at(1)), readNumber(j.at(2))}; }
 quat readQuat(const Json& j) {
     const quat q(readNumber(j.at(0)), readNumber(j.at(1)), readNumber(j.at(2)), readNumber(j.at(3)));
-    if (glm::length(q) < 0.1f) throw std::runtime_error("a rotation is zero");
-    return glm::normalize(q);
+    const float length = glm::length(q);
+    if (length < 0.1f) throw std::runtime_error("a rotation is zero");
+    // One that was saved is as good as one long: dividing again would change its last digit with every load.
+    return std::abs(length - 1.0f) < 1.0e-4f ? q : glm::normalize(q);
 }
 
 } // namespace
@@ -188,7 +191,7 @@ void Loot::furnish(const Site& s, const LootSite& site) {
     Dice dice(m_seed, s.id);
     std::vector<size_t> there, maybe;
     for (size_t i = 0; i < s.places.size(); ++i) (s.places[i].supply ? maybe : there).push_back(i);
-    for (int want = dice.between(r.casesMin, r.casesMax); want > 0 && !maybe.empty(); --want) {
+    for (int want = std::max(dice.between(r.casesMin, r.casesMax) + s.more, 1); want > 0 && !maybe.empty(); --want) {
         float all = 0.0f;
         for (const size_t i : maybe) all += static_cast<float>(s.places[i].tier);
         float at = dice.share() * all;
@@ -255,6 +258,22 @@ std::vector<const ItemDef*> Loot::labelled(const std::string& label) const {
         }
     }
     return pool;
+}
+
+int Loot::add(const std::string& site, const Site::Place& p, const std::string& stream) {
+    static const LootSite kNone;
+    const auto open = m_data.sites.find("flats");
+    Case c;
+    c.site = site;
+    c.piece = p.piece;
+    c.name = orBox(kindOf(c)).name;
+    c.supply = p.supply;
+    c.spot = p.spot;
+    fillPlace(c, p, open == m_data.sites.end() ? kNone : open->second, Dice(m_seed, stream));
+    build(c);
+    m_cases.push_back(std::move(c));
+    m_physics.sync();
+    return static_cast<int>(m_cases.size()) - 1;
 }
 
 int Loot::leaveBag(const std::string& name, const Spot& where, const std::vector<Stack>& things) {
@@ -386,7 +405,7 @@ vec3 Loot::middle(int index) const {
 }
 float Loot::timeFor(const Case& c) const {
     const Machine* m = machineOf(c);
-    return m ? m->openTime : m_data.rules.openTime;
+    return (m ? m->openTime : m_data.rules.openTime) * hands.open;
 }
 bool Loot::holdsCore(const Case& c) const {
     return !c.machine.empty() && std::any_of(c.holds.slots.begin(), c.holds.slots.end(), [&](const Stack& s) {
@@ -582,7 +601,9 @@ void Loot::step(const LootInput& in, float dt) {
         const bool now = m_opening >= 0 && &c == &m_cases[static_cast<size_t>(m_opening)];
         const bool falls = c.sealed && !now && c.lift > 0.0f;
         if (falls) c.lift = std::max(c.lift - dt / 0.25f, 0.0f); // it falls shut
-        if (falls || !c.machine.empty()) dress(c); // the light of a wreck goes out with its core
+        const bool rises = !c.sealed && c.lift < 1.0f;
+        if (rises) c.lift = std::min(c.lift + dt / 0.5f, 1.0f);
+        if (falls || rises || !c.machine.empty()) dress(c); // the light of a wreck goes out with its core
         // The engine draws 32 lights at a time, and the Flats have more to search than that.
         const float far = glm::distance(c.spot.position, in.eye);
         if (c.glow != kNullEntity) m_world.get<PointLightComponent>(c.glow).enabled = far < kGlows;
@@ -618,12 +639,12 @@ void Loot::step(const LootInput& in, float dt) {
     Case& c = m_cases[static_cast<size_t>(m_opening)];
     c.progress += dt;
     noises.push_back({c.spot.position + vec3(0, 0.5f, 0), c.machine.empty() ? m_data.rules.openNoise : m_data.rules.searchNoise, false, Sound::SupplyCase});
-    c.lift = std::max(c.lift, std::min(c.lift + dt / 0.2f, openProgress()));
+    const vec3 off = glm::max(glm::abs(glm::inverse(glm::angleAxis(c.spot.yaw, math::kUp)) * (in.feet - c.spot.position)) - halfOf(c), vec3(0.0f));
+    c.lift = partsOpen(c.lift, openProgress(), glm::length(vec2(off.x, off.z)), dt);
     dress(c);
     if (c.progress < timeFor(c) - 0.5f * dt) return;
     c.progress = 0.0f;
-    c.lift = 1.0f;
-    c.sealed = false;
+    c.sealed = false; // who has walked off sees it go up the rest of the way
     skipEmpty(c);
     dress(c);
     events.push_back({LootEvent::Type::CaseOpened, c.spot.position, m_opening});
@@ -638,7 +659,7 @@ bool Loot::hidden(const Slot& s, int openCase) const {
     return s.index >= c.searched && c.holds.valid(s.index) && !c.holds.slots[static_cast<size_t>(s.index)].empty();
 }
 
-float Loot::searchProgress(const Case& c) const { return searching(c) ? math::saturate(c.progress / std::max(m_data.rules.itemTime, 0.01f)) : 0.0f; }
+float Loot::searchProgress(const Case& c) const { return searching(c) ? math::saturate(c.progress / std::max(itemTime(), 0.01f)) : 0.0f; }
 
 void Loot::skipEmpty(Case& c) const {
     while (searching(c) && c.holds.slots[static_cast<size_t>(c.searched)].empty()) ++c.searched;
@@ -650,7 +671,7 @@ void Loot::search(float dt) {
     if (!searching(c)) return;
     c.progress += dt;
     noises.push_back({c.spot.position + vec3(0, 0.5f, 0), c.machine.empty() ? m_data.rules.openNoise : m_data.rules.searchNoise, false, Sound::SupplyCase});
-    if (c.progress < m_data.rules.itemTime - 0.5f * dt) return;
+    if (c.progress < itemTime() - 0.5f * dt) return;
     c.progress = 0.0f;
     events.push_back({LootEvent::Type::ItemFound, c.spot.position, m_in.looking, c.holds.slots[static_cast<size_t>(c.searched)].item});
     ++c.searched;

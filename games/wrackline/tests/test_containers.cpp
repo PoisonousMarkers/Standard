@@ -3,7 +3,10 @@
 #include "Fight.h"
 #include "Loot.h"
 #include "LootFiles.h"
+#include "render/Model.h"
+#include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <map>
 #include <set>
 
@@ -115,6 +118,38 @@ TEST_CASE("containers: twelve kinds, each with a name, a size and a way to open"
     CHECK(findContainer(kinds(), "loot_case") == nullptr);
 }
 
+TEST_CASE("containers: each model has a mesh for every part that moves, a tag, and leaves the space for the things free") {
+    for (const Container& c : kinds()) {
+        CAPTURE(c.id);
+        const auto model = gltf::parseFile(std::string(WL_DATA_DIR) + "/../models/props/" + c.id + ".glb");
+        REQUIRE(model);
+        const auto count = [&](const std::string& name) { return std::count_if(model->parts.begin(), model->parts.end(), [&](const ModelData::Part& p) { return p.name == name; }); };
+        const auto& parts = c.opening.parts;
+        for (const Opening::Part& p : parts) CHECK(count(p.node) == 1);
+        CHECK(count("body") == 1);
+        CHECK(count("lamp") == (c.lamp ? 1 : 0));
+        int tags = 0;
+        for (const ModelData::Part& p : model->parts) {
+            CAPTURE(p.name);
+            tags += p.name.starts_with("seal");
+            const auto at = std::find_if(parts.begin(), parts.end(), [&](const Opening::Part& o) { return o.node == p.name; });
+            // Within the box that is solid, but for handles and hinges.
+            const vec3 lo(p.transform * vec4(p.mesh.bounds().min, 1.0f)), hi(p.transform * vec4(p.mesh.bounds().max, 1.0f));
+            CHECK(hi.x - lo.x < c.size.x + 0.21f);
+            CHECK(lo.y > c.mount - 0.10f);
+            CHECK(hi.y < c.mount + c.size.y + 0.11f);
+            CHECK(lo.z > -c.half().z - 0.09f);
+            CHECK(hi.z < c.half().z + 0.02f);
+            // No corner of a mesh in the middle of where the things lie, as far as each part stands open.
+            const mat4 open = at == parts.end() ? mat4(1.0f) : c.opening.pose(static_cast<int>(at - parts.begin()), 1.0f);
+            int inside = 0;
+            for (const Vertex& v : p.mesh.vertices) inside += glm::all(glm::lessThan(glm::abs(vec3(open * p.transform * vec4(v.position, 1.0f)) - c.opening.inside), 0.9f * c.opening.insideHalf));
+            CHECK(inside == 0);
+        }
+        CHECK(tags == 1);
+    }
+}
+
 TEST_CASE("containers: a mistake in the file is refused, explained, and changes nothing") {
     const std::string good = dataText("containers.json");
     const std::pair<std::string, const char*> bad[] = {
@@ -208,9 +243,21 @@ TEST_CASE("containers: lids go up, doors and drawers come out, and never through
         };
         if (p.angle == 0.0f) CHECK(lip(1.0f).z < lip(0.0f).z - 0.3f);
         else if (std::abs(p.axis.y) > 0.7f) CHECK(lip(1.0f).z < front - 0.3f);
-        else if (c.round) { // loose: lifted off, and it leans on its side
-            CHECK(lip(p.alsoFrom + 0.5f * (p.alsoTo - p.alsoFrom)).y > lip(0.0f).y);
-            CHECK(lip(1.0f).x > c.half().x);
+        else if (p.falls < 1.0f) { // let go: down beside the box, on the floor and leaning on it
+            const vec3 low = vec3(o.pose(main, 1.0f) * vec4(c.half().x, top, 0.0f, 1.0f)), high = vec3(o.pose(main, 1.0f) * vec4(-c.half().x, top - 0.03f, 0.0f, 1.0f));
+            CHECK(low.y == doctest::Approx(foot).epsilon(0.04));
+            CHECK(high.x == doctest::Approx(c.half().x).epsilon(0.1));
+            CHECK(high.y > foot + 0.3f);
+            CHECK(high.y < top - 0.1f);
+            for (int n = 0; n <= 60; ++n) { // over the rim, not through it
+                const float t = math::lerp(p.from, p.to, static_cast<float>(n) / 60.0f);
+                for (float x = -c.half().x; x <= c.half().x; x += 0.02f) {
+                    const vec3 q = vec3(o.pose(main, t) * vec4(x, p.hinge.y, 0.0f, 1.0f));
+                    INFO("at ", n, " of 60: ", q.x, ", ", q.y);
+                    CHECK((std::abs(q.x) > c.half().x - 0.02f || q.y > p.hinge.y - 0.03f));
+                    CHECK(q.y > foot - 0.02f);
+                }
+            }
         } else CHECK(lip(p.from + 0.75f * (p.to - p.from)).y > lip(0.0f).y + 0.15f); // it may go down behind the box after
         CHECK(c.fromFront() == (p.angle == 0.0f || std::abs(p.axis.y) > 0.7f));
         // Everything that sweeps through the room before it: the moving front, and what hands hold on to.
@@ -354,7 +401,7 @@ TEST_CASE("containers: each kind opens with one press in a second, shows what tu
                 CHECK(box.view.things().empty());
             }
             CHECK(static_cast<float>(steps) * kDt == doctest::Approx(1.0f).epsilon(0.03));
-            CHECK(box.lift == 1.0f);
+            CHECK(box.lift > 0.97f); // the last of it follows on
             r.in.looking = 0;
             for (int i = 0; i < 1000 && r.loot.searching(box); ++i) {
                 r.step();
@@ -397,7 +444,7 @@ TEST_CASE("containers: letting go shuts it, and the tag is on again") {
     REQUIRE(r.ahead());
     r.in.use = true;
     r.step(40);
-    CHECK(r.box().lift > 0.5f);
+    CHECK(r.box().lift > 0.45f); // the hands have to get there first
     CHECK_FALSE(r.box().view.tagged());
     r.in.able = false;
     r.step(40);
@@ -482,6 +529,16 @@ TEST_CASE("containers: another file while you play, and a kind that is gone from
     REQUIRE(r.ahead());
     r.search();
     CHECK_FALSE(r.box().view.things().empty());
+}
+
+TEST_CASE("items: each has a model for when it lies about, so none of them is a plain box") {
+    // As propOf in Props.cpp looks for them.
+    const auto there = [](const std::string& file) { return std::filesystem::exists(std::string(WL_DATA_DIR) + "/../models/" + file + ".glb"); };
+    for (const ItemDef& d : shippedLoot().items) {
+        if (d.id == "line_gun") continue; // it has none yet
+        CAPTURE(d.id);
+        CHECK((there("props/item_" + d.id) || there("props/gadget_" + d.id) || there("props/" + d.id + "_roll") || there("gun-parts/" + d.id) || there("stage-03/" + d.id)));
+    }
 }
 
 } // namespace wl

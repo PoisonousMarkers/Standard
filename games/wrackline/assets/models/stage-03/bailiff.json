@@ -1,0 +1,2456 @@
+{
+ "space": "metres, +Y up, front -Z, +X is the right side",
+ "size": [
+  2.311,
+  3.2804,
+  2.6348
+ ],
+ "box_min": [
+  -1.236,
+  0.0,
+  -1.9314
+ ],
+ "box_max": [
+  1.075,
+  3.2804,
+  0.7034
+ ],
+ "triangles": 42940,
+ "joints": [
+  {
+   "name": "root",
+   "parent": null,
+   "at": [
+    -0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "name": "body",
+   "parent": "root",
+   "at": [
+    -0.0,
+    1.62,
+    0.06
+   ]
+  },
+  {
+   "name": "torso",
+   "parent": "body",
+   "at": [
+    -0.0,
+    1.86,
+    0.05
+   ]
+  },
+  {
+   "name": "head",
+   "parent": "torso",
+   "at": [
+    -0.0,
+    2.72,
+    -0.18
+   ]
+  },
+  {
+   "name": "eye",
+   "parent": "head",
+   "at": [
+    -0.036,
+    2.801,
+    -0.476
+   ]
+  },
+  {
+   "name": "lamp",
+   "parent": "head",
+   "at": [
+    -0.036,
+    2.801,
+    -0.476
+   ]
+  },
+  {
+   "name": "core",
+   "parent": "torso",
+   "at": [
+    -0.0,
+    2.36,
+    0.5
+   ]
+  },
+  {
+   "name": "smoke",
+   "parent": "torso",
+   "at": [
+    -0.0,
+    2.72,
+    0.47
+   ]
+  },
+  {
+   "name": "shoulder_L",
+   "parent": "torso",
+   "at": [
+    -0.8,
+    2.47,
+    0.04
+   ]
+  },
+  {
+   "name": "arm_L",
+   "parent": "shoulder_L",
+   "at": [
+    -0.8,
+    2.47,
+    0.04
+   ]
+  },
+  {
+   "name": "torn_L",
+   "parent": "arm_L",
+   "at": [
+    -0.9095,
+    2.1555,
+    0.106
+   ]
+  },
+  {
+   "name": "driver",
+   "parent": "arm_L",
+   "at": [
+    -0.95,
+    1.98,
+    0.16
+   ]
+  },
+  {
+   "name": "ram_elbow_L_a",
+   "parent": "arm_L",
+   "at": [
+    -0.885,
+    2.345,
+    0.275
+   ]
+  },
+  {
+   "name": "ram_elbow_L_b",
+   "parent": "driver",
+   "at": [
+    -0.93,
+    2.1622,
+    0.3555
+   ]
+  },
+  {
+   "name": "thigh_L",
+   "parent": "body",
+   "at": [
+    -0.4,
+    1.62,
+    0.06
+   ]
+  },
+  {
+   "name": "shin_L",
+   "parent": "thigh_L",
+   "at": [
+    -0.46,
+    1.12,
+    -0.3
+   ]
+  },
+  {
+   "name": "hock_L",
+   "parent": "shin_L",
+   "at": [
+    -0.46,
+    0.56,
+    0.36
+   ]
+  },
+  {
+   "name": "toes_L",
+   "parent": "hock_L",
+   "at": [
+    -0.46,
+    0.13,
+    0.02
+   ]
+  },
+  {
+   "name": "foot_L",
+   "parent": "toes_L",
+   "at": [
+    -0.46,
+    0.0,
+    -0.05
+   ]
+  },
+  {
+   "name": "ram_knee_L_a",
+   "parent": "thigh_L",
+   "at": [
+    -0.441,
+    1.4035,
+    0.2553
+   ]
+  },
+  {
+   "name": "ram_knee_L_b",
+   "parent": "shin_L",
+   "at": [
+    -0.475,
+    1.1639,
+    -0.0659
+   ]
+  },
+  {
+   "name": "ram_hock_L_a",
+   "parent": "shin_L",
+   "at": [
+    -0.46,
+    0.8534,
+    -0.3334
+   ]
+  },
+  {
+   "name": "ram_hock_L_b",
+   "parent": "hock_L",
+   "at": [
+    -0.46,
+    0.5706,
+    0.2051
+   ]
+  },
+  {
+   "name": "ram_toes_L_a",
+   "parent": "hock_L",
+   "at": [
+    -0.46,
+    0.3473,
+    0.364
+   ]
+  },
+  {
+   "name": "ram_toes_L_b",
+   "parent": "toes_L",
+   "at": [
+    -0.46,
+    0.185,
+    0.17
+   ]
+  },
+  {
+   "name": "shoulder_R",
+   "parent": "torso",
+   "at": [
+    0.8,
+    2.47,
+    0.04
+   ]
+  },
+  {
+   "name": "arm_R",
+   "parent": "shoulder_R",
+   "at": [
+    0.8,
+    2.47,
+    0.04
+   ]
+  },
+  {
+   "name": "torn_R",
+   "parent": "arm_R",
+   "at": [
+    0.8985,
+    2.183,
+    0.0895
+   ]
+  },
+  {
+   "name": "cannon",
+   "parent": "arm_R",
+   "at": [
+    0.93,
+    2.03,
+    0.13
+   ]
+  },
+  {
+   "name": "ram_elbow_R_a",
+   "parent": "arm_R",
+   "at": [
+    0.88,
+    2.375,
+    0.27
+   ]
+  },
+  {
+   "name": "ram_elbow_R_b",
+   "parent": "cannon",
+   "at": [
+    0.91,
+    2.15,
+    0.395
+   ]
+  },
+  {
+   "name": "thigh_R",
+   "parent": "body",
+   "at": [
+    0.4,
+    1.62,
+    0.06
+   ]
+  },
+  {
+   "name": "shin_R",
+   "parent": "thigh_R",
+   "at": [
+    0.46,
+    1.12,
+    -0.3
+   ]
+  },
+  {
+   "name": "hock_R",
+   "parent": "shin_R",
+   "at": [
+    0.46,
+    0.56,
+    0.36
+   ]
+  },
+  {
+   "name": "toes_R",
+   "parent": "hock_R",
+   "at": [
+    0.46,
+    0.13,
+    0.02
+   ]
+  },
+  {
+   "name": "foot_R",
+   "parent": "toes_R",
+   "at": [
+    0.46,
+    0.0,
+    -0.05
+   ]
+  },
+  {
+   "name": "ram_knee_R_a",
+   "parent": "thigh_R",
+   "at": [
+    0.441,
+    1.4035,
+    0.2553
+   ]
+  },
+  {
+   "name": "ram_knee_R_b",
+   "parent": "shin_R",
+   "at": [
+    0.475,
+    1.1639,
+    -0.0659
+   ]
+  },
+  {
+   "name": "ram_hock_R_a",
+   "parent": "shin_R",
+   "at": [
+    0.46,
+    0.8534,
+    -0.3334
+   ]
+  },
+  {
+   "name": "ram_hock_R_b",
+   "parent": "hock_R",
+   "at": [
+    0.46,
+    0.5706,
+    0.2051
+   ]
+  },
+  {
+   "name": "ram_toes_R_a",
+   "parent": "hock_R",
+   "at": [
+    0.46,
+    0.3473,
+    0.364
+   ]
+  },
+  {
+   "name": "ram_toes_R_b",
+   "parent": "toes_R",
+   "at": [
+    0.46,
+    0.185,
+    0.17
+   ]
+  },
+  {
+   "name": "recoil",
+   "parent": "cannon",
+   "at": [
+    0.93,
+    1.96,
+    -0.34
+   ]
+  },
+  {
+   "name": "muzzle",
+   "parent": "recoil",
+   "at": [
+    0.93,
+    1.972,
+    -1.92
+   ]
+  },
+  {
+   "name": "pile",
+   "parent": "driver",
+   "at": [
+    -0.96,
+    1.7889,
+    -0.3443
+   ]
+  },
+  {
+   "name": "pile_tip",
+   "parent": "pile",
+   "at": [
+    -0.96,
+    1.6088,
+    -1.47
+   ]
+  }
+ ],
+ "meshes": [
+  {
+   "name": "body_arm_L",
+   "joint": "arm_L",
+   "material": "Ceramic",
+   "triangles": 762,
+   "box_min": [
+    -1.0186,
+    2.1099,
+    -0.0766
+   ],
+   "box_max": [
+    -0.7134,
+    2.4078,
+    0.3143
+   ]
+  },
+  {
+   "name": "body_arm_R",
+   "joint": "arm_R",
+   "material": "Ceramic",
+   "triangles": 767,
+   "box_min": [
+    0.7078,
+    2.1458,
+    -0.0859
+   ],
+   "box_max": [
+    1.0122,
+    2.412,
+    0.306
+   ]
+  },
+  {
+   "name": "body_cage",
+   "joint": "core",
+   "material": "Ceramic",
+   "triangles": 1312,
+   "box_min": [
+    -0.4498,
+    1.9749,
+    0.2445
+   ],
+   "box_max": [
+    0.4498,
+    3.2804,
+    0.6279
+   ]
+  },
+  {
+   "name": "body_core",
+   "joint": "torso",
+   "material": "Ceramic",
+   "triangles": 2807,
+   "box_min": [
+    -0.6655,
+    1.895,
+    -0.8318
+   ],
+   "box_max": [
+    0.6655,
+    2.7988,
+    0.4398
+   ]
+  },
+  {
+   "name": "body_hock_L",
+   "joint": "hock_L",
+   "material": "Ceramic",
+   "triangles": 1512,
+   "box_min": [
+    -0.563,
+    0.0938,
+    -0.0273
+   ],
+   "box_max": [
+    -0.357,
+    0.659,
+    0.46
+   ]
+  },
+  {
+   "name": "body_hock_R",
+   "joint": "hock_R",
+   "material": "Ceramic",
+   "triangles": 1512,
+   "box_min": [
+    0.357,
+    0.0938,
+    -0.0273
+   ],
+   "box_max": [
+    0.563,
+    0.659,
+    0.46
+   ]
+  },
+  {
+   "name": "body_pelvis",
+   "joint": "body",
+   "material": "Ceramic",
+   "triangles": 1981,
+   "box_min": [
+    -0.3,
+    1.36,
+    -0.3
+   ],
+   "box_max": [
+    0.3,
+    1.93,
+    0.35
+   ]
+  },
+  {
+   "name": "body_ram_elbow_L_a",
+   "joint": "ram_elbow_L_a",
+   "material": "Ceramic",
+   "triangles": 371,
+   "box_min": [
+    -0.9743,
+    2.1108,
+    0.2422
+   ],
+   "box_max": [
+    -0.8556,
+    2.3787,
+    0.409
+   ]
+  },
+  {
+   "name": "body_ram_elbow_R_a",
+   "joint": "ram_elbow_R_a",
+   "material": "Ceramic",
+   "triangles": 363,
+   "box_min": [
+    0.8488,
+    2.1558,
+    0.2394
+   ],
+   "box_max": [
+    0.9414,
+    2.4056,
+    0.4147
+   ]
+  },
+  {
+   "name": "body_ram_hock_L_a",
+   "joint": "ram_hock_L_a",
+   "material": "Ceramic",
+   "triangles": 363,
+   "box_min": [
+    -0.4976,
+    0.6059,
+    -0.3662
+   ],
+   "box_max": [
+    -0.4224,
+    0.887,
+    0.0942
+   ]
+  },
+  {
+   "name": "body_ram_hock_L_b",
+   "joint": "ram_hock_L_b",
+   "material": "Ceramic",
+   "triangles": 122,
+   "box_min": [
+    -0.4838,
+    0.5382,
+    -0.1799
+   ],
+   "box_max": [
+    -0.4362,
+    0.7846,
+    0.2366
+   ]
+  },
+  {
+   "name": "body_ram_hock_R_a",
+   "joint": "ram_hock_R_a",
+   "material": "Ceramic",
+   "triangles": 363,
+   "box_min": [
+    0.4224,
+    0.6059,
+    -0.3662
+   ],
+   "box_max": [
+    0.4976,
+    0.887,
+    0.0942
+   ]
+  },
+  {
+   "name": "body_ram_hock_R_b",
+   "joint": "ram_hock_R_b",
+   "material": "Ceramic",
+   "triangles": 122,
+   "box_min": [
+    0.4362,
+    0.5382,
+    -0.1799
+   ],
+   "box_max": [
+    0.4838,
+    0.7846,
+    0.2366
+   ]
+  },
+  {
+   "name": "body_ram_knee_L_a",
+   "joint": "ram_knee_L_a",
+   "material": "Ceramic",
+   "triangles": 385,
+   "box_min": [
+    -0.5081,
+    1.1945,
+    -0.004
+   ],
+   "box_max": [
+    -0.4017,
+    1.4412,
+    0.2921
+   ]
+  },
+  {
+   "name": "body_ram_knee_L_b",
+   "joint": "ram_knee_L_b",
+   "material": "Ceramic",
+   "triangles": 123,
+   "box_min": [
+    -0.4993,
+    1.1277,
+    -0.1013
+   ],
+   "box_max": [
+    -0.4331,
+    1.3347,
+    0.1531
+   ]
+  },
+  {
+   "name": "body_ram_knee_R_a",
+   "joint": "ram_knee_R_a",
+   "material": "Ceramic",
+   "triangles": 385,
+   "box_min": [
+    0.4017,
+    1.1945,
+    -0.004
+   ],
+   "box_max": [
+    0.5081,
+    1.4412,
+    0.2921
+   ]
+  },
+  {
+   "name": "body_ram_knee_R_b",
+   "joint": "ram_knee_R_b",
+   "material": "Ceramic",
+   "triangles": 123,
+   "box_min": [
+    0.4331,
+    1.1277,
+    -0.1013
+   ],
+   "box_max": [
+    0.4993,
+    1.3347,
+    0.1531
+   ]
+  },
+  {
+   "name": "body_ram_toes_L_a",
+   "joint": "ram_toes_L_a",
+   "material": "Ceramic",
+   "triangles": 325,
+   "box_min": [
+    -0.4857,
+    0.2054,
+    0.2018
+   ],
+   "box_max": [
+    -0.4343,
+    0.3697,
+    0.3853
+   ]
+  },
+  {
+   "name": "body_ram_toes_L_b",
+   "joint": "ram_toes_L_b",
+   "material": "Ceramic",
+   "triangles": 94,
+   "box_min": [
+    -0.4751,
+    0.1634,
+    0.1495
+   ],
+   "box_max": [
+    -0.4449,
+    0.2865,
+    0.2879
+   ]
+  },
+  {
+   "name": "body_ram_toes_R_a",
+   "joint": "ram_toes_R_a",
+   "material": "Ceramic",
+   "triangles": 325,
+   "box_min": [
+    0.4343,
+    0.2054,
+    0.2018
+   ],
+   "box_max": [
+    0.4857,
+    0.3697,
+    0.3853
+   ]
+  },
+  {
+   "name": "body_ram_toes_R_b",
+   "joint": "ram_toes_R_b",
+   "material": "Ceramic",
+   "triangles": 94,
+   "box_min": [
+    0.4449,
+    0.1634,
+    0.1495
+   ],
+   "box_max": [
+    0.4751,
+    0.2865,
+    0.2879
+   ]
+  },
+  {
+   "name": "body_shin_L",
+   "joint": "shin_L",
+   "material": "Ceramic",
+   "triangles": 2141,
+   "box_min": [
+    -0.5869,
+    0.5249,
+    -0.425
+   ],
+   "box_max": [
+    -0.335,
+    1.245,
+    0.3898
+   ]
+  },
+  {
+   "name": "body_shin_R",
+   "joint": "shin_R",
+   "material": "Ceramic",
+   "triangles": 2141,
+   "box_min": [
+    0.335,
+    0.5249,
+    -0.425
+   ],
+   "box_max": [
+    0.5869,
+    1.245,
+    0.3898
+   ]
+  },
+  {
+   "name": "body_shoulder_L",
+   "joint": "shoulder_L",
+   "material": "Ceramic",
+   "triangles": 2636,
+   "box_min": [
+    -0.9485,
+    2.2761,
+    -0.155
+   ],
+   "box_max": [
+    -0.6515,
+    2.7399,
+    0.235
+   ]
+  },
+  {
+   "name": "body_shoulder_R",
+   "joint": "shoulder_R",
+   "material": "Ceramic",
+   "triangles": 2636,
+   "box_min": [
+    0.6515,
+    2.2761,
+    -0.155
+   ],
+   "box_max": [
+    0.9485,
+    2.7399,
+    0.235
+   ]
+  },
+  {
+   "name": "body_thigh_L",
+   "joint": "thigh_L",
+   "material": "Ceramic",
+   "triangles": 1934,
+   "box_min": [
+    -0.5845,
+    1.0748,
+    -0.3767
+   ],
+   "box_max": [
+    -0.2584,
+    1.794,
+    0.3001
+   ]
+  },
+  {
+   "name": "body_thigh_R",
+   "joint": "thigh_R",
+   "material": "Ceramic",
+   "triangles": 1934,
+   "box_min": [
+    0.2584,
+    1.0748,
+    -0.3767
+   ],
+   "box_max": [
+    0.5845,
+    1.794,
+    0.3001
+   ]
+  },
+  {
+   "name": "body_toes_L",
+   "joint": "toes_L",
+   "material": "Ceramic",
+   "triangles": 805,
+   "box_min": [
+    -0.6343,
+    0.0,
+    -0.4088
+   ],
+   "box_max": [
+    -0.2857,
+    0.2119,
+    0.33
+   ]
+  },
+  {
+   "name": "body_toes_R",
+   "joint": "toes_R",
+   "material": "Ceramic",
+   "triangles": 805,
+   "box_min": [
+    0.2857,
+    0.0,
+    -0.4088
+   ],
+   "box_max": [
+    0.6343,
+    0.2119,
+    0.33
+   ]
+  },
+  {
+   "name": "eye_lamp",
+   "joint": "head",
+   "material": "Status",
+   "triangles": 19,
+   "box_min": [
+    -0.0468,
+    2.791,
+    -0.4639
+   ],
+   "box_max": [
+    -0.0252,
+    2.8121,
+    -0.4631
+   ]
+  },
+  {
+   "name": "part_arm_L",
+   "joint": "arm_L",
+   "material": "Ceramic",
+   "triangles": 1712,
+   "box_min": [
+    -1.0923,
+    1.8509,
+    -0.0121
+   ],
+   "box_max": [
+    -0.8077,
+    2.2013,
+    0.29
+   ]
+  },
+  {
+   "name": "part_arm_R",
+   "joint": "arm_R",
+   "material": "Ceramic",
+   "triangles": 1505,
+   "box_min": [
+    0.8006,
+    1.912,
+    -0.0214
+   ],
+   "box_max": [
+    1.0594,
+    2.2204,
+    0.248
+   ]
+  },
+  {
+   "name": "part_cannon",
+   "joint": "cannon",
+   "material": "Ceramic",
+   "triangles": 885,
+   "box_min": [
+    0.785,
+    1.58,
+    -0.355
+   ],
+   "box_max": [
+    1.075,
+    2.187,
+    0.48
+   ]
+  },
+  {
+   "name": "part_cannon_barrel",
+   "joint": "recoil",
+   "material": "Ceramic",
+   "triangles": 1939,
+   "box_min": [
+    0.8375,
+    1.8475,
+    -1.9314
+   ],
+   "box_max": [
+    1.0225,
+    2.0547,
+    -0.32
+   ]
+  },
+  {
+   "name": "part_driver",
+   "joint": "driver",
+   "material": "Ceramic",
+   "triangles": 2803,
+   "box_min": [
+    -1.236,
+    1.4351,
+    -1.0179
+   ],
+   "box_max": [
+    -0.768,
+    2.2025,
+    0.7034
+   ]
+  },
+  {
+   "name": "part_head",
+   "joint": "head",
+   "material": "Ceramic",
+   "triangles": 593,
+   "box_min": [
+    -0.1502,
+    2.715,
+    -0.4977
+   ],
+   "box_max": [
+    0.1502,
+    2.9072,
+    0.03
+   ]
+  },
+  {
+   "name": "part_pile",
+   "joint": "pile",
+   "material": "Ceramic",
+   "triangles": 910,
+   "box_min": [
+    -1.097,
+    1.5268,
+    -1.4739
+   ],
+   "box_max": [
+    -0.823,
+    1.9208,
+    0.0039
+   ]
+  },
+  {
+   "name": "part_ram_elbow_L_b",
+   "joint": "ram_elbow_L_b",
+   "material": "Ceramic",
+   "triangles": 123,
+   "box_min": [
+    -0.9506,
+    2.1298,
+    0.2716
+   ],
+   "box_max": [
+    -0.8747,
+    2.3226,
+    0.387
+   ]
+  },
+  {
+   "name": "part_ram_elbow_R_b",
+   "joint": "ram_elbow_R_b",
+   "material": "Ceramic",
+   "triangles": 107,
+   "box_min": [
+    0.8757,
+    2.1206,
+    0.3068
+   ],
+   "box_max": [
+    0.9289,
+    2.2915,
+    0.4244
+   ]
+  },
+  {
+   "name": "plate_chest_L_1",
+   "joint": "torso",
+   "material": "Ceramic",
+   "triangles": 68,
+   "box_min": [
+    -0.5858,
+    2.3992,
+    -0.7084
+   ],
+   "box_max": [
+    -0.1257,
+    2.6511,
+    -0.3278
+   ]
+  },
+  {
+   "name": "plate_chest_L_2",
+   "joint": "torso",
+   "material": "Ceramic",
+   "triangles": 430,
+   "box_min": [
+    -0.589,
+    2.1637,
+    -0.7107
+   ],
+   "box_max": [
+    -0.1236,
+    2.4174,
+    -0.3396
+   ]
+  },
+  {
+   "name": "plate_chest_R_1",
+   "joint": "torso",
+   "material": "Ceramic",
+   "triangles": 535,
+   "box_min": [
+    0.1238,
+    2.3974,
+    -0.711
+   ],
+   "box_max": [
+    0.5887,
+    2.6514,
+    -0.3245
+   ]
+  },
+  {
+   "name": "plate_chest_R_2",
+   "joint": "torso",
+   "material": "Ceramic",
+   "triangles": 470,
+   "box_min": [
+    0.1236,
+    2.1637,
+    -0.7108
+   ],
+   "box_max": [
+    0.5891,
+    2.4175,
+    -0.3395
+   ]
+  },
+  {
+   "name": "plate_deck_L",
+   "joint": "torso",
+   "material": "Ceramic",
+   "triangles": 68,
+   "box_min": [
+    -0.4726,
+    2.6522,
+    -0.4985
+   ],
+   "box_max": [
+    -0.1643,
+    2.7668,
+    0.3436
+   ]
+  },
+  {
+   "name": "plate_deck_R",
+   "joint": "torso",
+   "material": "Ceramic",
+   "triangles": 68,
+   "box_min": [
+    0.1643,
+    2.6522,
+    -0.4985
+   ],
+   "box_max": [
+    0.4726,
+    2.7668,
+    0.3436
+   ]
+  },
+  {
+   "name": "plate_knee_L",
+   "joint": "shin_L",
+   "material": "Ceramic",
+   "triangles": 152,
+   "box_min": [
+    -0.592,
+    0.953,
+    -0.478
+   ],
+   "box_max": [
+    -0.358,
+    1.2574,
+    -0.3811
+   ]
+  },
+  {
+   "name": "plate_knee_R",
+   "joint": "shin_R",
+   "material": "Ceramic",
+   "triangles": 152,
+   "box_min": [
+    0.358,
+    0.953,
+    -0.478
+   ],
+   "box_max": [
+    0.592,
+    1.2574,
+    -0.3811
+   ]
+  },
+  {
+   "name": "plate_pauldron_L",
+   "joint": "shoulder_L",
+   "material": "Ceramic",
+   "triangles": 344,
+   "box_min": [
+    -1.074,
+    2.4155,
+    -0.298
+   ],
+   "box_max": [
+    -0.665,
+    2.8117,
+    0.3585
+   ]
+  },
+  {
+   "name": "plate_pauldron_R",
+   "joint": "shoulder_R",
+   "material": "Ceramic",
+   "triangles": 344,
+   "box_min": [
+    0.665,
+    2.4155,
+    -0.298
+   ],
+   "box_max": [
+    1.074,
+    2.8117,
+    0.3585
+   ]
+  },
+  {
+   "name": "plate_thigh_L",
+   "joint": "thigh_L",
+   "material": "Ceramic",
+   "triangles": 140,
+   "box_min": [
+    -0.6028,
+    1.324,
+    -0.189
+   ],
+   "box_max": [
+    -0.5765,
+    1.6585,
+    0.1216
+   ]
+  },
+  {
+   "name": "plate_thigh_R",
+   "joint": "thigh_R",
+   "material": "Ceramic",
+   "triangles": 140,
+   "box_min": [
+    0.5765,
+    1.324,
+    -0.189
+   ],
+   "box_max": [
+    0.6028,
+    1.6585,
+    0.1216
+   ]
+  },
+  {
+   "name": "weak_core",
+   "joint": "core",
+   "material": "Radiator",
+   "triangles": 190,
+   "box_min": [
+    -0.19,
+    2.2194,
+    0.5021
+   ],
+   "box_max": [
+    0.19,
+    2.5795,
+    0.6143
+   ]
+  }
+ ],
+ "hits": [
+  {
+   "part": "body",
+   "joint": "body",
+   "shape": "box",
+   "at": [
+    0.0,
+    -0.01,
+    -0.03
+   ],
+   "size": [
+    0.46,
+    0.3,
+    0.62
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "body",
+   "shape": "disc",
+   "at": [
+    0.0,
+    0.17,
+    -0.01
+   ],
+   "size": [
+    0.47,
+    0.08,
+    0.47
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "torso",
+   "shape": "disc",
+   "at": [
+    0.0,
+    0.14,
+    -0.02
+   ],
+   "size": [
+    0.62,
+    0.24,
+    0.54
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "torso",
+   "shape": "box",
+   "at": [
+    0.0,
+    0.51,
+    -0.005
+   ],
+   "size": [
+    0.96,
+    0.48,
+    0.66
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "torso",
+   "shape": "box",
+   "at": [
+    0.0,
+    0.53,
+    -0.41
+   ],
+   "size": [
+    0.64,
+    0.44,
+    0.2
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "torso",
+   "shape": "box",
+   "at": [
+    0.0,
+    0.5,
+    -0.61
+   ],
+   "size": [
+    0.22,
+    0.6,
+    0.4
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "torso",
+   "shape": "box",
+   "at": [
+    0.0,
+    0.55,
+    0.38
+   ],
+   "size": [
+    0.58,
+    0.54,
+    0.16
+   ]
+  },
+  {
+   "part": "weak_core",
+   "joint": "core",
+   "shape": "box",
+   "at": [
+    0.0,
+    0.04,
+    0.055
+   ],
+   "size": [
+    0.44,
+    0.43,
+    0.09
+   ],
+   "turn": [
+    -9.8,
+    0,
+    0
+   ]
+  },
+  {
+   "part": "plate_chest_L_1",
+   "joint": "torso",
+   "shape": "box",
+   "at": [
+    -0.357,
+    0.6583,
+    -0.5539
+   ],
+   "size": [
+    0.4955,
+    0.0668,
+    0.364
+   ],
+   "turn": [
+    -60.0,
+    -0.0,
+    27.9
+   ]
+  },
+  {
+   "part": "plate_chest_L_2",
+   "joint": "torso",
+   "shape": "box",
+   "at": [
+    -0.358,
+    0.438,
+    -0.5551
+   ],
+   "size": [
+    0.5042,
+    0.0775,
+    0.3388
+   ],
+   "turn": [
+    60.0,
+    -0.0,
+    -27.9
+   ]
+  },
+  {
+   "part": "plate_deck_L",
+   "joint": "torso",
+   "shape": "box",
+   "at": [
+    -0.3174,
+    0.8495,
+    -0.1192
+   ],
+   "size": [
+    0.3052,
+    0.1049,
+    0.8158
+   ],
+   "turn": [
+    -0.0,
+    -0.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "plate_pauldron_L",
+   "joint": "shoulder_L",
+   "shape": "box",
+   "at": [
+    -0.0675,
+    0.1579,
+    -0.01
+   ],
+   "size": [
+    0.4049,
+    0.3642,
+    0.6435
+   ],
+   "turn": [
+    -0.0,
+    -0.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "shoulder_L",
+   "shape": "wheel",
+   "at": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.27,
+    0.39,
+    0.39
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "arm_L",
+   "shape": "box",
+   "at": [
+    -0.0712,
+    -0.2043,
+    0.0528
+   ],
+   "size": [
+    0.2889,
+    0.3102,
+    0.2298
+   ],
+   "turn": [
+    69.0,
+    -36.9,
+    -35.0
+   ]
+  },
+  {
+   "part": "part_arm_L",
+   "joint": "arm_L",
+   "shape": "box",
+   "at": [
+    -0.1433,
+    -0.4635,
+    0.1117
+   ],
+   "size": [
+    0.2932,
+    0.2523,
+    0.319
+   ],
+   "turn": [
+    69.0,
+    -36.9,
+    -35.0
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "thigh_L",
+   "shape": "box",
+   "at": [
+    -0.0375,
+    -0.1728,
+    -0.1234
+   ],
+   "size": [
+    0.3134,
+    0.3874,
+    0.7687
+   ],
+   "turn": [
+    53.9,
+    -170.5,
+    -172.3
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "shin_L",
+   "shape": "box",
+   "at": [
+    0.0,
+    -0.2402,
+    0.2837
+   ],
+   "size": [
+    0.2425,
+    0.2649,
+    0.9877
+   ],
+   "turn": [
+    40.3,
+    -0.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "hock_L",
+   "shape": "box",
+   "at": [
+    0.0,
+    -0.1769,
+    -0.1399
+   ],
+   "size": [
+    0.2,
+    0.1978,
+    0.6453
+   ],
+   "turn": [
+    51.7,
+    -180.0,
+    -180.0
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "toes_L",
+   "shape": "box",
+   "at": [
+    -0.0008,
+    -0.0661,
+    -0.06
+   ],
+   "size": [
+    0.329,
+    0.1278,
+    0.7021
+   ],
+   "turn": [
+    -0.0,
+    -0.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "plate_thigh_L",
+   "joint": "thigh_L",
+   "shape": "box",
+   "at": [
+    -0.1891,
+    -0.1296,
+    -0.0934
+   ],
+   "size": [
+    0.0532,
+    0.2494,
+    0.2948
+   ],
+   "turn": [
+    53.9,
+    -170.5,
+    -172.3
+   ]
+  },
+  {
+   "part": "plate_knee_L",
+   "joint": "shin_L",
+   "shape": "box",
+   "at": [
+    -0.0159,
+    -0.0142,
+    -0.1292
+   ],
+   "size": [
+    0.2219,
+    0.0947,
+    0.3004
+   ],
+   "turn": [
+    -90.0,
+    -0.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "plate_chest_R_1",
+   "joint": "torso",
+   "shape": "box",
+   "at": [
+    0.3577,
+    0.6569,
+    -0.5543
+   ],
+   "size": [
+    0.497,
+    0.0668,
+    0.3659
+   ],
+   "turn": [
+    -60.0,
+    -0.0,
+    152.1
+   ]
+  },
+  {
+   "part": "plate_chest_R_2",
+   "joint": "torso",
+   "shape": "box",
+   "at": [
+    0.3576,
+    0.4386,
+    -0.556
+   ],
+   "size": [
+    0.503,
+    0.0771,
+    0.3389
+   ],
+   "turn": [
+    60.0,
+    -0.0,
+    -152.1
+   ]
+  },
+  {
+   "part": "plate_deck_R",
+   "joint": "torso",
+   "shape": "box",
+   "at": [
+    0.3173,
+    0.85,
+    -0.1195
+   ],
+   "size": [
+    0.3052,
+    0.106,
+    0.8164
+   ],
+   "turn": [
+    -0.0,
+    -0.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "plate_pauldron_R",
+   "joint": "shoulder_R",
+   "shape": "box",
+   "at": [
+    0.0673,
+    0.1586,
+    -0.0096
+   ],
+   "size": [
+    0.4046,
+    0.362,
+    0.6454
+   ],
+   "turn": [
+    -0.0,
+    -0.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "shoulder_R",
+   "shape": "wheel",
+   "at": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.27,
+    0.39,
+    0.39
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "arm_R",
+   "shape": "box",
+   "at": [
+    0.0641,
+    -0.1899,
+    0.05
+   ],
+   "size": [
+    0.2883,
+    0.3258,
+    0.1972
+   ],
+   "turn": [
+    71.5,
+    37.9,
+    36.4
+   ]
+  },
+  {
+   "part": "part_arm_R",
+   "joint": "arm_R",
+   "shape": "box",
+   "at": [
+    0.1265,
+    -0.4201,
+    0.0846
+   ],
+   "size": [
+    0.2675,
+    0.2296,
+    0.2809
+   ],
+   "turn": [
+    71.5,
+    37.9,
+    36.4
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "thigh_R",
+   "shape": "box",
+   "at": [
+    0.0375,
+    -0.1724,
+    -0.1227
+   ],
+   "size": [
+    0.3133,
+    0.3873,
+    0.77
+   ],
+   "turn": [
+    53.9,
+    170.5,
+    172.3
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "shin_R",
+   "shape": "box",
+   "at": [
+    0.0,
+    -0.2406,
+    0.2846
+   ],
+   "size": [
+    0.2425,
+    0.2651,
+    0.9859
+   ],
+   "turn": [
+    40.3,
+    -0.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "hock_R",
+   "shape": "box",
+   "at": [
+    0.0,
+    -0.1767,
+    -0.1403
+   ],
+   "size": [
+    0.2,
+    0.198,
+    0.6451
+   ],
+   "turn": [
+    51.7,
+    -180.0,
+    -180.0
+   ]
+  },
+  {
+   "part": "body",
+   "joint": "toes_R",
+   "shape": "box",
+   "at": [
+    -0.0008,
+    -0.066,
+    -0.06
+   ],
+   "size": [
+    0.329,
+    0.1279,
+    0.7021
+   ],
+   "turn": [
+    -0.0,
+    -0.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "plate_thigh_R",
+   "joint": "thigh_R",
+   "shape": "box",
+   "at": [
+    0.1891,
+    -0.1296,
+    -0.0933
+   ],
+   "size": [
+    0.0532,
+    0.2494,
+    0.2948
+   ],
+   "turn": [
+    53.9,
+    170.5,
+    172.3
+   ]
+  },
+  {
+   "part": "plate_knee_R",
+   "joint": "shin_R",
+   "shape": "box",
+   "at": [
+    0.0153,
+    -0.0144,
+    -0.1277
+   ],
+   "size": [
+    0.2236,
+    0.0925,
+    0.3
+   ],
+   "turn": [
+    -90.0,
+    -0.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "part_head",
+   "joint": "head",
+   "shape": "box",
+   "at": [
+    0.0001,
+    0.0885,
+    -0.0474
+   ],
+   "size": [
+    0.2867,
+    0.187,
+    0.5147
+   ],
+   "turn": [
+    -0.0,
+    -0.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "part_cannon",
+   "joint": "cannon",
+   "shape": "box",
+   "at": [
+    -0.001,
+    -0.0655,
+    -0.06
+   ],
+   "size": [
+    0.2858,
+    0.3186,
+    0.82
+   ],
+   "turn": [
+    -0.0,
+    -0.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "part_cannon",
+   "joint": "cannon",
+   "shape": "wheel",
+   "at": [
+    0.0,
+    -0.285,
+    0.03
+   ],
+   "size": [
+    0.24,
+    0.33,
+    0.33
+   ]
+  },
+  {
+   "part": "part_cannon",
+   "joint": "recoil",
+   "shape": "box",
+   "at": [
+    -0.0008,
+    -0.0065,
+    -0.3143
+   ],
+   "size": [
+    0.1609,
+    0.1925,
+    0.6686
+   ],
+   "turn": [
+    -0.0,
+    -0.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "part_cannon",
+   "joint": "recoil",
+   "shape": "box",
+   "at": [
+    -0.0009,
+    0.0122,
+    -1.1272
+   ],
+   "size": [
+    0.1609,
+    0.1611,
+    0.9284
+   ],
+   "turn": [
+    -0.0,
+    -0.0,
+    -0.0
+   ]
+  },
+  {
+   "part": "part_driver",
+   "joint": "driver",
+   "shape": "box",
+   "at": [
+    -0.01,
+    -0.1042,
+    0.0387
+   ],
+   "size": [
+    0.4,
+    0.4,
+    0.98
+   ],
+   "turn": [
+    9.1,
+    -180.0,
+    -180.0
+   ]
+  },
+  {
+   "part": "part_driver",
+   "joint": "driver",
+   "shape": "box",
+   "at": [
+    -0.01,
+    -0.0145,
+    -0.806
+   ],
+   "size": [
+    0.1,
+    0.076,
+    0.6
+   ],
+   "turn": [
+    9.1,
+    -180.0,
+    -180.0
+   ]
+  },
+  {
+   "part": "part_driver",
+   "joint": "driver",
+   "shape": "box",
+   "at": [
+    -0.01,
+    -0.453,
+    -0.7359
+   ],
+   "size": [
+    0.1,
+    0.076,
+    0.6
+   ],
+   "turn": [
+    9.1,
+    -180.0,
+    -180.0
+   ]
+  },
+  {
+   "part": "part_driver",
+   "joint": "driver",
+   "shape": "box",
+   "at": [
+    -0.01,
+    -0.2843,
+    -1.0869
+   ],
+   "size": [
+    0.364,
+    0.52,
+    0.13
+   ],
+   "turn": [
+    9.1,
+    -180.0,
+    -180.0
+   ]
+  },
+  {
+   "part": "part_pile",
+   "joint": "pile",
+   "shape": "box",
+   "at": [
+    0.0,
+    -0.0521,
+    -0.3259
+   ],
+   "size": [
+    0.16,
+    0.16,
+    0.5
+   ],
+   "turn": [
+    9.1,
+    -180.0,
+    -180.0
+   ]
+  },
+  {
+   "part": "part_pile",
+   "joint": "pile",
+   "shape": "box",
+   "at": [
+    0.0,
+    -0.1311,
+    -0.8196
+   ],
+   "size": [
+    0.24,
+    0.23,
+    0.24
+   ],
+   "turn": [
+    9.1,
+    -180.0,
+    -180.0
+   ]
+  },
+  {
+   "part": "part_pile",
+   "joint": "pile",
+   "shape": "box",
+   "at": [
+    0.0,
+    -0.1659,
+    -1.0368
+   ],
+   "size": [
+    0.13,
+    0.12,
+    0.2
+   ],
+   "turn": [
+    9.1,
+    -180.0,
+    -180.0
+   ]
+  }
+ ],
+ "aim": [
+  [
+   "ram_elbow_L_a",
+   "ram_elbow_L_b"
+  ],
+  [
+   "ram_knee_L_a",
+   "ram_knee_L_b"
+  ],
+  [
+   "ram_hock_L_a",
+   "ram_hock_L_b"
+  ],
+  [
+   "ram_toes_L_a",
+   "ram_toes_L_b"
+  ],
+  [
+   "ram_elbow_R_a",
+   "ram_elbow_R_b"
+  ],
+  [
+   "ram_knee_R_a",
+   "ram_knee_R_b"
+  ],
+  [
+   "ram_hock_R_a",
+   "ram_hock_R_b"
+  ],
+  [
+   "ram_toes_R_a",
+   "ram_toes_R_b"
+  ]
+ ],
+ "arms": {
+  "cannon": {
+   "pieces": [
+    "part_arm_R",
+    "part_cannon",
+    "part_cannon_barrel",
+    "part_ram_elbow_R_b"
+   ],
+   "comes_loose_as": "one",
+   "stays": [
+    "body_arm_R",
+    "body_ram_elbow_R_a"
+   ],
+   "then_hangs": "ram_elbow_R_a"
+  },
+  "driver": {
+   "pieces": [
+    "part_arm_L",
+    "part_driver",
+    "part_pile",
+    "part_ram_elbow_L_b"
+   ],
+   "comes_loose_as": "one",
+   "stays": [
+    "body_arm_L",
+    "body_ram_elbow_L_a"
+   ],
+   "then_hangs": "ram_elbow_L_a"
+  }
+ },
+ "slides": [
+  {
+   "joint": "recoil",
+   "along": [
+    0,
+    0,
+    1
+   ],
+   "shortest": 0,
+   "longest": 0.16,
+   "what": "the barrel after a shot"
+  },
+  {
+   "joint": "pile",
+   "along": [
+    -0.0,
+    -0.158,
+    -0.9874
+   ],
+   "shortest": 0,
+   "longest": 0.26,
+   "what": "the blow of the pile driver"
+  }
+ ],
+ "poses": {
+  "stand": {
+   "torso": {
+    "turn": [
+     [
+      "y",
+      -9
+     ],
+     [
+      "x",
+      -4
+     ]
+    ]
+   },
+   "arm_R": {
+    "turn": [
+     [
+      "y",
+      -34
+     ],
+     [
+      "z",
+      24
+     ],
+     [
+      "x",
+      -4
+     ]
+    ]
+   },
+   "cannon": {
+    "turn": [
+     [
+      "z",
+      -20
+     ],
+     [
+      "x",
+      12
+     ]
+    ]
+   },
+   "arm_L": {
+    "turn": [
+     [
+      "y",
+      4
+     ],
+     [
+      "z",
+      -8
+     ],
+     [
+      "x",
+      -20
+     ]
+    ]
+   },
+   "driver": {
+    "turn": [
+     [
+      "x",
+      24
+     ]
+    ]
+   },
+   "head": {
+    "turn": [
+     [
+      "y",
+      -8
+     ]
+    ]
+   }
+  },
+  "kneels_on_R": {
+   "body": {
+    "move": [
+     0,
+     -0.835,
+     0.1
+    ]
+   },
+   "torso": {
+    "turn": [
+     [
+      "y",
+      -10
+     ],
+     [
+      "z",
+      -8
+     ],
+     [
+      "x",
+      -10
+     ]
+    ]
+   },
+   "head": {
+    "turn": [
+     [
+      "y",
+      -10
+     ],
+     [
+      "x",
+      -4
+     ]
+    ]
+   },
+   "thigh_R": {
+    "turn": [
+     [
+      "x",
+      -26
+     ]
+    ]
+   },
+   "shin_R": {
+    "turn": [
+     [
+      "y",
+      -5
+     ],
+     [
+      "x",
+      -10
+     ]
+    ]
+   },
+   "hock_R": {
+    "turn": [
+     [
+      "x",
+      -92
+     ]
+    ]
+   },
+   "toes_R": {
+    "turn": [
+     [
+      "x",
+      -24
+     ]
+    ]
+   },
+   "thigh_L": {
+    "turn": [
+     [
+      "x",
+      89
+     ]
+    ]
+   },
+   "shin_L": {
+    "turn": [
+     [
+      "x",
+      -53.3
+     ]
+    ]
+   },
+   "hock_L": {
+    "turn": [
+     [
+      "x",
+      -1.8
+     ]
+    ]
+   },
+   "toes_L": {
+    "turn": [
+     [
+      "x",
+      -34
+     ]
+    ]
+   },
+   "arm_L": {
+    "turn": [
+     [
+      "y",
+      4
+     ],
+     [
+      "z",
+      -8
+     ],
+     [
+      "x",
+      -20
+     ]
+    ]
+   },
+   "driver": {
+    "turn": [
+     [
+      "x",
+      24
+     ]
+    ]
+   }
+  }
+ },
+ "poses_how": "degrees about the joint's own axes, one after the other; for the left knee swap L and R and turn y and z the other way",
+ "damage": {
+  "file": "bailiff_damage.glb",
+  "triangles": 8641,
+  "meshes": [
+   "scar_part_arm_L",
+   "scar_part_arm_R",
+   "scar_part_head",
+   "scar_plate_chest_L_1",
+   "scar_plate_chest_L_2",
+   "scar_plate_chest_R_1",
+   "scar_plate_chest_R_2",
+   "scar_plate_deck_L",
+   "scar_plate_deck_R",
+   "scar_plate_knee_L",
+   "scar_plate_knee_R",
+   "scar_plate_pauldron_L",
+   "scar_plate_pauldron_R",
+   "scar_plate_thigh_L",
+   "scar_plate_thigh_R"
+  ]
+ }
+}

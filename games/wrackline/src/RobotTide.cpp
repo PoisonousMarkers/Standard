@@ -3,6 +3,7 @@
 // is dry again, and goes back to its round. TideRetreat.h decides that; this is how a robot does it.
 #include "Gantry.h"
 #include "Locker.h"
+#include "Machine.h"
 #include <algorithm>
 
 namespace wl {
@@ -39,9 +40,10 @@ vec3 RobotContext::onSlope(const vec3& p, const vec3& from) const {
 
 // --- The tide -------------------------------------------------------------------------------
 
-bool Robot::retreats() const { return m_chassis && m_kind != RobotKind::Dummy; }
+bool Robot::retreats() const { return (m_chassis && m_kind != RobotKind::Dummy) || (m_machine && m_machine->hull() > 0.0f); }
 
 float Robot::hullHeight() const {
+    if (m_machine) return m_machine->hull();
     switch (m_kind) {
     case RobotKind::Picker: return kPickerHull;
     case RobotKind::Bulwark: return kBulwarkHull;
@@ -76,7 +78,7 @@ TideRetreat::State Robot::stepTide(RobotContext& c, float dt) {
     if (now == State::Leaving && before != now) breaksOff(c);
     m_wet = c.water();
     if (const float early = m_tide.numbers().early; early > 0.0f) m_wet = std::max(m_wet, c.tide->chart().height(c.tide->time() + early));
-    m_chassis->wade(now == State::Leaving ? -1.0e9f : m_wet - hullHeight() + kSpares);
+    if (m_chassis) m_chassis->wade(now == State::Leaving ? -1.0e9f : m_wet - hullHeight() + kSpares);
     return tideState();
 }
 
@@ -87,12 +89,13 @@ void Robot::breaksOff(RobotContext& c) {
     if (m_kind == RobotKind::Bulwark || m_kind == RobotKind::Picker) m_warn = 0.0f; // they stand still to fire
     if (m_kind == RobotKind::Picker) pickerDoes(Rush::Weave);
     if (m_locker) m_locker->breaksOff(*this, c);
+    if (m_machine) m_machine->breaksOff(*this, c);
     halt();
 }
 
 vec3 Robot::within(RobotContext& c, const vec3& p, float inside, const vec3& from) const {
     if (stranded()) return m_position;
-    vec3 q = m_home.clamp(p, inside);
+    vec3 q = range(c).clamp(p, inside);
     if (waits()) {
         const vec3& at = m_tide.goal(); // its home may be somewhere else altogether
         q = {math::clamp(p.x, at.x - kHolds, at.x + kHolds), p.y, math::clamp(p.z, at.z - kHolds, at.z + kHolds)};

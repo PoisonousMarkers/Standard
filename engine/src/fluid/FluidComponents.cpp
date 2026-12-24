@@ -169,6 +169,7 @@ void registerComponents() {
             .field("Wave Speed", &WaterVolume::waveSpeed, {.min = 0, .max = 5, .speed = 0.01f, .tooltip = "1 = as real water moves"})
             .field("Wind Angle", &WaterVolume::windAngle, {.min = -360, .max = 360, .speed = 0.5f, .tooltip = "Degrees around Y the waves travel toward"})
             .field("Detail", &WaterVolume::detail, {.min = 0, .max = 1, .speed = 0.01f, .tooltip = "Strength of the small surface ripples"})
+            .field("Wind", &WaterVolume::wind, {.min = 0, .max = 25, .speed = 0.05f, .tooltip = "Open water: m/s of wind over it; 0 = a pool"})
             .field("Ripples", &WaterVolume::ripples, {.tooltip = "Rings from bodies, splashes and pouring liquid"})
             .field("Ripple Cell", &WaterVolume::rippleCell, {.min = 0.02f, .max = 5, .speed = 0.005f, .tooltip = "Metres per ripple cell; the ripple area follows the camera on large water"})
             .field("Buoyancy", &WaterVolume::buoyancy, {.tooltip = "Dynamic bodies float or sink by their mass and size"})

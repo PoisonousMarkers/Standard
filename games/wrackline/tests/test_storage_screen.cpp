@@ -24,6 +24,7 @@ struct Bench {
     bool left = false;
 
     explicit Bench(UiNode* parent = nullptr) {
+        assets::setRoot(std::string(WL_DATA_DIR) + "/../"); // the sheet reads gun_mods.json
         UiTheme t = scene.ui().theme();
         t.font = Font::fromFile(WL_DATA_DIR "/../fonts/Barlow-Medium.ttf");
         t.bold = Font::fromFile(WL_DATA_DIR "/../fonts/Barlow-SemiBold.ttf");
@@ -329,7 +330,7 @@ TEST_CASE("storage screen: a whole visit with the pad") {
     CHECK(b.says(kFirst) == "Open sight 2");
     b.button(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER); // onto it
     CHECK(b.kit(0).mods == std::vector<std::string>{"halyard_sight_open"});
-    CHECK(b.reads("Fitted: Open sight 2, Halyard"));
+    CHECK(b.reads("Fitted: Open sight 2"));
     b.focus({Where::Storage, static_cast<int>(b.shown()) - 2});
     b.button(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
     CHECK(b.kit(Pack::kPack).item == "small_pack");
@@ -440,6 +441,59 @@ TEST_CASE("storage screen: free kit, the same again, and all away") {
     CHECK(b.reads("The same as last time"));
 }
 
+TEST_CASE("storage screen: the parts of a gun, in the place of the pack") {
+    Bench b;
+    b.home.pack.kit.slots[Pack::kGuns] = {"halyard", 1};
+    b.home.add("halyard_barrel_long", 1);
+    b.home.add("halyard_sight_open_1", 1);
+    b.home.add("longshore", 1);
+    b.home.pack.bag.add(b.data, "halyard_barrel_brake", 1);
+    b.open();
+    const auto tile = [&](const std::string& id) {
+        UiNode* n = b.ui().root().find("sheet/" + id);
+        return n && n->visible() ? n : nullptr;
+    };
+    const auto mods = [&] { return b.home.pack.kit.slots[Pack::kGuns].mods; };
+    b.screen.openParts({Where::Kit, Pack::kGuns});
+    b.frame();
+    b.frame();
+    REQUIRE(tile("place/barrel"));
+    REQUIRE(tile("part/halyard_barrel_long"));
+    REQUIRE(tile("part/halyard_barrel_brake")); // out of the pack too
+    b.changed = 0;
+    b.click(tile("part/halyard_barrel_long")->screenRect().center());
+    CHECK(mods() == std::vector<std::string>{"halyard_barrel_long"});
+    CHECK(b.home.storage.count("halyard_barrel_long") == 0);
+    CHECK(b.changed == 1);
+    // The next one goes on, and the first is back where that one was.
+    b.click(tile("part/halyard_barrel_brake")->screenRect().center());
+    CHECK(mods() == std::vector<std::string>{"halyard_barrel_brake"});
+    CHECK(b.home.storage.count("halyard_barrel_long") + b.home.pack.count("halyard_barrel_long") == 1);
+    b.click(tile("part/standard")->screenRect().center());
+    CHECK(mods().empty());
+    CHECK(b.home.storage.count("halyard_barrel_brake") == 1);
+    b.click(tile("place/sight")->screenRect().center());
+    b.click(tile("part/halyard_sight_open_1")->screenRect().center());
+    CHECK(mods() == std::vector<std::string>{"halyard_sight_open_1"});
+    b.click(tile("place/sight")->screenRect().center(), MouseButton::Right);
+    CHECK(mods().empty());
+    b.key(SDL_SCANCODE_ESCAPE);
+    CHECK_FALSE(tile("place/barrel")->parent()->parent()->visible());
+    CHECK(b.screen.visible());
+    // A gun that lies in the storage as well.
+    const auto& all = b.home.storage.slots;
+    const auto at = std::find_if(all.begin(), all.end(), [](const Stack& s) { return s.item == "longshore"; });
+    REQUIRE(at != all.end());
+    const int slot = static_cast<int>(at - all.begin());
+    b.screen.openParts({Where::Storage, slot});
+    b.frame();
+    b.frame();
+    REQUIRE(tile("part/halyard_barrel_long"));
+    b.click(tile("part/halyard_barrel_long")->screenRect().center());
+    const auto shore = std::find_if(all.begin(), all.end(), [](const Stack& s) { return s.item == "longshore"; });
+    CHECK(shore->mods == std::vector<std::string>{"halyard_barrel_long"});
+}
+
 TEST_CASE("storage screen: holds things against what you take along") {
     Bench b;
     b.home.add("halyard", 1);
@@ -476,7 +530,7 @@ TEST_CASE("storage screen: holds things against what you take along") {
     for (int i = 0; i < static_cast<int>(b.shown()); ++i)
         if (b.says({Where::Storage, i}).starts_with("Magnified")) b.focus({Where::Storage, i});
     b.frame();
-    CHECK(b.reads("For the Halyard rifle."));
+    CHECK(b.reads("For the Halyard, Gaff"));
     CHECK(b.reads("On your gun now: Open sight 2. Quicker to aim"));
 }
 

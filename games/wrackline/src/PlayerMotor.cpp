@@ -422,7 +422,7 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
         // --- Climb and jump ---
         const bool wantsUp = m_jumpBuffer > 0.0f || (m_state == MoveState::Air && in.jumpHeld);
         if (wantsUp && wishLength > 0.3f && m_state != MoveState::Roll) {
-            if (const Ledge ledge = findLedge(wishDir); ledge.found && !(m_exhausted && ledge.height > m_t->mantleLowMax)) startClimb(ledge, ev);
+            if (const Ledge ledge = findLedge(wishDir); ledge.found && !(m_exhausted && !m_t->freeClimb && ledge.height > m_t->mantleLowMax)) startClimb(ledge, ev);
         }
         if (m_state != MoveState::Climb && m_jumpBuffer > 0.0f && !tooHeavy) {
             const bool onFeet = m_state == MoveState::Ground || m_state == MoveState::Slide;
@@ -543,7 +543,7 @@ MotorEvents PlayerMotor::step(const PlayerInput& in, const Footing& footing, flo
         if (m_strideDistance >= strideLength) {
             m_strideDistance = 0.0f;
             ev.footstep = true;
-            ev.noise = std::max(ev.noise, walkNoise(in.walkOnly ? 1.0f : aimBlend));
+            ev.noise = std::max(ev.noise, walkNoise(in.walkOnly || in.softly ? 1.0f : aimBlend));
         }
     }
     return ev;

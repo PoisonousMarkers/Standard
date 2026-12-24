@@ -9,6 +9,7 @@
 #include "Robots.h"
 #include "Rockets.h"
 #include "Smoke.h"
+#include "StepUp.h"
 #include <memory>
 #include <unordered_map>
 
@@ -31,9 +32,13 @@ struct Bullet {
 struct Shell {
     vec3 from{0.0f}, to{0.0f};
     float time = 0.0f, flight = 1.2f, damage = 0.0f, radius = 3.0f;
+    float high = 8.0f; // above the straight line, halfway
     vec3 at() const {
         const float u = math::saturate(time / flight);
-        return math::lerp(from, to, u) + vec3(0.0f, 32.0f * u * (1.0f - u), 0.0f); // 8 m up at its highest
+        return math::lerp(from, to, u) + vec3(0.0f, 4.0f * high * u * (1.0f - u), 0.0f);
+    }
+    vec3 way() const { // not of length one
+        return to - from + vec3(0.0f, 4.0f * high * (1.0f - 2.0f * math::saturate(time / flight)), 0.0f);
     }
 };
 enum VestTook { kVestNone = 0, kVestAll = 1, kVestSome = 2 };
@@ -88,6 +93,13 @@ public:
     bool load(const Json& j); // false: it does not fit, and the raid should not be played on
     void reseed(u32 seed) { m_rng.seed(seed); }
 
+    // Other machines, and another place to begin, than the field's own: before start().
+    void plan(const Spot& start, std::vector<Post> posts);
+    // One that comes in the middle of a raid: it has the next number, and a saved raid needs it among the posts. Its number.
+    int arrive(const Post& p);
+    Robot* robot(int id); // null: there is none
+    const Robot* robot(int id) const { return const_cast<Sim*>(this)->robot(id); }
+
     void start(Area area);     // put the player at an area's start and reset everything in it
     void restart() { start(m_area); }
 
@@ -97,24 +109,22 @@ public:
     void step(PlayerInput in, float dt); // yaw and pitch are filled in here
 
     const PlayerMotor& motor() const { return *m_motor; }
+    StepUp stepUp;             // to a container the player opens; whoever steps the loot tells it
     PlayerMotor& motor() { return *m_motor; }
     const GunRack& guns() const { return *m_guns; }
     const Tuning& tuning() const { return m_t; }
     PhysicsWorld& physics() const { return m_physics; }
+    void setGuests(std::vector<RobotKind> kinds); // these fight in the yard from now on, in place of its own: the heavy ones on the ground of the Bulwark
 
     // --- Gun mods (SimMods.cpp) ---
     const GunLoadout& loadout() const { return m_loadout; }
     void setGunMods(GunModCatalog catalog); // also while playing: a magazine that is gone gives its rounds back
     void setGunLevels(GunLevels levels) { m_loadout.setLevels(std::move(levels)); }
-    static constexpr vec3 kBench{-57.5f, 0.0f, -39.55f}; // the gun bench, against the wall of the firing lane
-    bool atBench() const;
-    bool startWith(const std::string& id); // fits a mod and fills the guns again, wherever you are; false: no such mod
-    enum class FitAnswer { Done, Started, Refused };
-    // Puts a part on a gun, "" for the standard one: at once at the bench, else over fieldTime seconds
-    // of standing still. `why`: a line for the screen when it is refused.
+    bool startWith(const std::string& id); // fits a mod on every gun it goes on and fills the guns again, wherever you are; false: no such mod
+    // Puts a part on a gun, "" for the standard one, over GunModCatalog::seconds of standing still. `why`: a line for the screen when it is refused.
     FitAnswer fitPart(int gun, GunSlot slot, const std::string& id, std::string* why = nullptr);
     const PartChange& partChange() const { return m_change; }
-    float partProgress() const { return m_change.active() ? math::saturate(m_change.time() / std::max(m_loadout.catalog().fieldTime, 0.01f)) : 1.0f; } // 1 when not changing one
+    float partProgress() const { return m_change.active() ? math::saturate(m_change.time() / std::max(m_loadout.catalog().secondsFor(m_change.slot()), 0.01f)) : 1.0f; } // 1 when not changing one
     // Stand-in for the pack: rounds that came out of a gun with its magazine, since the area started.
     int returnedRounds(int gun) const { return m_returned[static_cast<size_t>(gun)]; }
     vec3 eyeAt(float alpha) const; // where the eye goes behind the fitted sight; nothing looks from there yet
@@ -198,6 +208,7 @@ private:
         std::vector<Entity> pieces;
     };
     void spawnArea(Area a);
+    std::vector<RobotKind> m_guests; // instead of the arena's own
     void spawnPosts();
     void clearRobots(const std::function<bool(const Robot&)>& which);
     Robot& spawn(Area area, RobotKind kind, const vec3& at, float yaw, const Zone& home, std::vector<vec3> route = {});
@@ -234,7 +245,6 @@ private:
     std::array<int, kWeaponCount> m_returned{};
     float m_sinceChange = 10.0f;
     float m_view = 0.0f, m_viewBefore = 0.0f; // degrees the sight adds to the aimed view
-    bool m_nearBench = false;
     std::unique_ptr<GunRack> m_guns;
     Recoil m_recoil;
     CameraRig m_camera;

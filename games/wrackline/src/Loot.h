@@ -58,6 +58,7 @@ public:
             bool supply = false; // only some of these are there in a raid
         };
         std::vector<Place> places = {};
+        int more = 0; // so many supply places more, or less, have something in this raid
     };
     // A new raid: takes away what lies about and puts out the containers. The same seed and sites give the
     // same ones in the same places with the same things in them. The pack stays as it is.
@@ -109,6 +110,9 @@ public:
     };
     const Target& target() const { return m_target; } // what the use key would work on
     // Once open a case is searched: its things turn up one after another, and only those can be taken.
+    struct Hands { float open = 1.0f, item = 1.0f; };
+    Hands hands; // times what opening and searching take: practice
+    float timeFor(const Case& c) const; // s to open it
     bool searching(const Case& c) const { return !c.sealed && c.searched < static_cast<int>(c.holds.slots.size()); }
     bool hidden(const Slot& s, int openCase) const; // there is something, and nobody has seen it yet
     float searchProgress(const Case& c) const;      // 0..1 of the next thing
@@ -118,6 +122,9 @@ public:
 
     // Puts a stack on the ground, thrown gently along `forward`.
     void place(const Stack& s, const vec3& at, const vec3& velocity = vec3(0.0f));
+    // One more container in the middle of a raid, filled like a supply place of the open flats: two of three stacks are what
+    // its label says, the higher its tier the more. `stream` names its luck: the same one gives the same things.
+    int add(const std::string& site, const Site::Place& place, const std::string& stream);
     // An open bag with things in it, for the pack you lost. Gives its index among the cases.
     int leaveBag(const std::string& name, const Spot& where, const std::vector<Stack>& things);
     // Its wreck can be searched from now on, once for each id. Gives how many stacks are in it.
@@ -161,7 +168,7 @@ private:
     Entity addModel(const Case& c, const std::string& name, const Transform& where);
     const Machine* machineOf(const Case& c) const; // null: not a wreck
     vec3 halfOf(const Case& c) const;
-    float timeFor(const Case& c) const; // s to open it
+    float itemTime() const { return m_data.rules.itemTime * hands.item; } // s to the next thing
     void dress(Case& c);  // parts, tag and lamp as they should be now
     void spawn(Item& i, const Transform& where, const vec3& velocity);
     void pickUp(int index);

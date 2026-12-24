@@ -71,29 +71,25 @@ float hash12(float2 p) {
     return frac((p3.x + p3.y) * p3.z);
 }
 
-// How far drops on the glass bend the picture here. Two sizes of them, slowly running down; the middle, where
-// you aim, stays all but dry.
+float wetNoise(float2 p) {  // smooth, 0..1
+    const float2 i = floor(p), f = p - i, u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    return lerp(lerp(hash12(i), hash12(i + float2(1, 0)), u.x), lerp(hash12(i + float2(0, 1)), hash12(i + float2(1, 1)), u.x), u.y);
+}
+
+// How thick the water still stands on the glass, 0..1: a film that tears from the top into runs, each of its own
+// width and speed, and is gone as Wet.x goes. y down. The middle, where you aim, is dry first.
+float waterFilm(float2 p) {
+    const float bent = wetNoise(p * float2(2.3, 3.1) + 7.0) - 0.5;
+    const float wide = wetNoise(float2(p.x * 5.0 + 1.6 * bent, p.y * 1.1 - Wet.y * 0.55));
+    const float thin = wetNoise(float2(p.x * 17.0 + 2.5 * bent, p.y * 2.3 - Wet.y * 1.30));
+    const float dry = 1.12 - Wet.x * (0.72 + 0.35 * p.y + 0.25 * smoothstep(0.1, 0.7, length(p)));
+    return smoothstep(dry, dry + 0.42, wide * 0.68 + thin * 0.42);
+}
 float2 dropsBend(float2 uv) {
-    float2 p = (uv - 0.5) * float2(Flags.z, 1.0);
-    float amount = Wet.x * smoothstep(0.10, 0.45, length(p));
-    float2 bend = 0.0;
-    [unroll] for (int layer = 0; layer < 2; ++layer) {
-        const float cells = layer == 0 ? 7.0 : 15.0;
-        float2 q = p * cells;
-        q.y -= Wet.y * (layer == 0 ? 1.1 : 0.35);                       // down the glass
-        q.x += 0.25 * sin(q.y * 0.9 + layer * 2.0);                     // not in straight lines
-        const float2 cell = floor(q);
-        const float2 r = float2(hash12(cell + 17.0 * layer), hash12(cell.yx + 41.3 + 9.0 * layer));
-        const float radius = 0.16 + 0.26 * r.x * r.x;
-        float2 d = frac(q) - 0.5 - (r - 0.5) * 0.2;
-        d.y *= d.y < 0.0 ? 0.45 : 0.9;                                   // round below, with a tail above
-        const float body = saturate(1.0 - dot(d, d) / (radius * radius)); // thick in the middle, no edge to see
-        const float there = step(1.0 - 0.55 * amount, hash12(cell * 1.7 + 5.0));
-        bend -= d * body * body * there * (layer == 0 ? 0.20 : 0.11);     // like a small lens, upside down
-    }
-    // The film of water between them.
-    bend += float2(sin(p.y * 23.0 + Wet.y * 3.0), cos(p.x * 19.0 - Wet.y * 2.3)) * 0.0035 * amount * Wet.x;
-    return bend / float2(Flags.z, 1.0);
+    const float2 p = (uv - 0.5) * float2(Flags.z, 1.0);
+    const float e = 0.004, here = waterFilm(p);
+    const float2 slope = float2(waterFilm(p + float2(e, 0.0)) - here, waterFilm(p + float2(0.0, e)) - here) / e;
+    return clamp(slope, -9.0, 9.0) * float2(-0.0042, -0.0030) / float2(Flags.z, 1.0);
 }
 
 // Where the picture at `uv` comes from.
@@ -157,8 +153,10 @@ float4 main(PSInput input) : SV_Target0 {
             float3 lo = min(min(min(up, down), min(left, right)), center), hi = max(max(max(up, down), max(left, right)), center);
             lo /= 1.0 + lo;
             hi /= 1.0 + hi;
-            sharpT = clamp(sharpT, lo - (hi - lo) * 0.12, hi + (hi - lo) * 0.12);
-            sharpT = saturate(sharpT);
+            // Where dark stands against bright it is sharp already, and more would draw a dark line round it.
+            const float room = sqrt(saturate(min(luminance(lo), 1.0 - luminance(hi)) / max(luminance(hi), 1e-4)));
+            sharpT = lerp(tc, sharpT, room);
+            sharpT = saturate(clamp(sharpT, lo * 0.94, hi * 1.04));
         }
         float3 sharp = sharpT / max(1.0 - sharpT, 1e-3);
         color += sharp - center;

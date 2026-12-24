@@ -2,6 +2,7 @@
 // What can be carried and where it comes from: assets/data/items.json, containers.json and loot.json.
 #include "Containers.h"
 #include "Yard.h"
+#include <algorithm>
 #include <array>
 #include <map>
 #include <string>
@@ -25,8 +26,9 @@ struct ItemDef {
     bool inCases = false;
     bool bulky = false;            // never fits the dry pouch
 
-    std::string gun;               // Mod: the gun it is for. Ammo: the first of `guns`
-    std::vector<std::string> guns; // Ammo: every gun that fires it
+    std::string gun;               // Mod, Ammo: the first of `guns`
+    std::vector<std::string> guns; // Mod: every gun it goes on. Ammo: every gun that fires it
+    bool isFor(const std::string& which) const { return std::find(guns.begin(), guns.end(), which) != guns.end(); }
     std::vector<std::string> was;  // ids it has in older saves
     int tier = 0;                  // Mod: as in gun_mods.json
     std::string family;            // Mod: the same for all tiers of one part

@@ -353,7 +353,8 @@ TEST_CASE("raid ground: the real machines drive their rounds, and up to the emba
             CHECK(seen[i][k]);
         }
     }
-    // Something up there that wants looking at. A Locker does not listen; it has the Drover's mesh.
+    // Something up there that wants looking at. A Locker does not listen; it has the Drover's mesh. A Gantry comes as near as its round goes.
+    const auto stays = [](RobotKind k) { return k == RobotKind::Lark || k == RobotKind::Gantry; };
     std::vector<float> nearest(robots.size(), 1.0e9f);
     const auto up = [&](size_t i) {
         const float at = g.field.posts[i].home.centre().z;
@@ -361,13 +362,13 @@ TEST_CASE("raid ground: the real machines drive their rounds, and up to the emba
     };
     run(60.0f, [&] {
         for (size_t i = 0; i < robots.size(); ++i) {
-            if (!robots[i]->hears() || g.field.posts[i].kind == RobotKind::Lark) continue;
+            if (!robots[i]->hears() || stays(g.field.posts[i].kind)) continue;
             robots[i]->attend(c, up(i));
             nearest[i] = std::min(nearest[i], glm::length(robots[i]->position() - up(i)));
         }
     });
     for (size_t i = 0; i < robots.size(); ++i) {
-        if (!robots[i]->hears() || g.field.posts[i].kind == RobotKind::Lark) continue;
+        if (!robots[i]->hears() || stays(g.field.posts[i].kind)) continue;
         CAPTURE(g.field.posts[i].id);
         CHECK(nearest[i] < 8.0f); // a Bulwark stops at 7
         CHECK(robots[i]->position().y > RaidGround::height(0, robots[i]->position().z) + 3.0f);

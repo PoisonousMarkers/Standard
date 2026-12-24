@@ -29,6 +29,13 @@ struct RaidHudState {
     std::vector<Exit> exits;
     bool all = false;     // while its key is held: every way out, the water's numbers and the clock
     std::string allKey = "V";
+    // What happens now or soon
+    struct News {
+        std::string head, line, when; // "Convoy", "Break its second machine", "in 0:45"
+        bool on = false, danger = false;
+        float distance = -1.0f, angle = 0.0f; // to where it is; less than 0: nowhere in particular
+    };
+    std::vector<News> news;
     // The lost pack
     bool lostPack = false;
     float packDistance = 0.0f, packAngle = 0.0f; // radians clockwise from straight ahead
@@ -100,6 +107,7 @@ struct RaidOutInfo {
     std::vector<PackCarried::Line> pack; // lost and waiting
     std::string packNote;                // where, and that it is not there on this difficulty, say
     std::vector<std::pair<std::string, std::string>> forecast; // what, when; empty: no Radio room yet
+    std::vector<std::string> word;       // what is different this time, a line each (RaidDeal::word)
     std::string patrols;                 // empty: you don't know
     std::vector<std::string> boats;      // where one can wait for you; empty: the Boathouse can't do that yet
     std::string boat;                    // the one chosen
@@ -120,6 +128,13 @@ struct RaidEndInfo {
     std::string pack;                   // where your pack waits for you; empty: it does not
     std::vector<std::string> contracts; // that can be delivered now
     std::vector<std::string> notes;
+    struct Skill { // of the three: how far it is now, and what this raid brought it
+        std::string name, sign, line, got; // "Legs", "legs", "Step 3: Quick over" or "34 of 48 to step 3", "+18 points"
+        float share = 0.0f, was = 0.0f; // of the way to the next step
+        bool up = false;
+        std::string does; // a step it brought: "Climb faster"
+    };
+    std::vector<Skill> skills; // empty: not told
     std::string error;
 };
 enum class RaidOutFocus { Go, Difficulty, Boat }; // where the page starts
@@ -133,6 +148,7 @@ struct RaidPageActions {
     // things out.
     bool real = false;
     std::function<void()> goOut, toTown;
+    std::function<void()> chart; // the map, on the page before a raid; none: no button
     std::function<void(const std::string&)> boat;
 };
 

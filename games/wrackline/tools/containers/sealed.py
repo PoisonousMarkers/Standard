@@ -5,8 +5,9 @@ from box import *
 
 CASE = plastic("case", "#111417", rough=.76, wear=.42, dirt=.42, fade=.20, under="#4A4D4F")
 BUMPER = plastic("bumper", "#0D0E0F", rough=.84, wear=.68, dirt=.62, fade=.16, under="#6A6D6F")
-SAFE = paint("safe_green", "#0E1412", rough=.42, wear=.10, rust=.16, dirt=.45, fade=.10, primer="#2B2A26", patches=.2)
-SAFE_DOOR = paint("safe_door", "#0E1412", rough=.40, wear=.04, rust=.12, dirt=.42, fade=.10, primer="#2B2A26", patches=.12)
+# Wear below nothing: the kit then draws no even row of specks along the edges, and chips() puts the few hard knocks where they belong.
+SAFE = paint("safe_green", "#0E1412", rough=.42, wear=-.16, rust=.16, dirt=.45, fade=.10, primer="#2B2A26", patches=.2)
+SAFE_DOOR = paint("safe_door", "#0E1412", rough=.40, wear=-.24, rust=.12, dirt=.42, fade=.10, primer="#2B2A26", patches=.12)
 SAFE_IN = paint("safe_in", "#3B3F39", rough=.55, wear=.22, rust=.10, dirt=.55, fade=0, primer="#2B2A26", patches=.2)
 LIB["case_foam"] = dict(kind="soft", col="#74787A", rough=.97, grain=.003, bump=.7, dirt=.16)
 LIB["foam"] = dict(kind="soft", col="#383C3E", rough=.97, grain=.004, bump=.5, dirt=.26)
@@ -191,7 +192,7 @@ def scored(w, d, pitch, seed=4):
                 L = r.uniform(60, 190)
                 if r.random() < .93:
                     a, b = at + r.uniform(-1, 1), at + r.uniform(-1, 1)
-                    dr.line([(a, q), (b, q + L)] if side == 0 else [(q, a), (q + L, b)], fill=r.randint(150, 255), width=2)
+                    dr.line([(a, q), (b, q + L)] if side == 0 else [(q, a), (q + L, b)], fill=r.randint(90, 200), width=2)
                 q += L
     return im
 
@@ -253,10 +254,10 @@ def sealed_case():
            (.602, .551, -.311, .311, .046), (.606, .538, -.298, .298, .04), (.606, .505, -.265, .265, .03), (.602, .500, -.260, .260, .03)], CASE)
     bumpers(.500, .620, True)
     for x in RIBS:                                                       # from the front over the top to the back
-        rib([(x, -.3368, .452)] + bent([(x, -.3350, .460), (x, -.3235, .608), (x, .3235, .608), (x, .3310, .460)], .034) + [(x, .3318, .452)], (1, 0, 0))
+        rib([(x, -.3368, .452)] + bent([(x, -.3350, .460), (x, -.3235, .608), (x, -.274, .6070)], .034) + [(x, -.258, .6050), (x, -.236, .6028), (x, .236, .6028), (x, .258, .6050)] + bent([(x, .274, .6070), (x, .3235, .608), (x, .3310, .460)], .034) + [(x, .3318, .452)], (1, 0, 0))
     for s in (-1, 1):
         for y in (-.135, .135):
-            rib([(s * .5768, y, .452)] + bent([(s * .5750, y, .460), (s * .5635, y, .608), (s * .455, y, .606)], .034), (0, 1, 0), ramps=(0, .045))
+            rib([(s * .5768, y, .452)] + bent([(s * .5750, y, .460), (s * .5635, y, .608), (s * .505, y, .6060), (s * .440, y, .5985)], .024), (0, 1, 0), ramps=(0, .040))
         _keeper(s * .36)
     _egg_foam(.556, -.316, .312, .456)
     for x in (-.36, 0, .36):
@@ -301,11 +302,11 @@ def _foam_bed():
     cut(bed, prism(line + [(.380, .026), (.380, .236)], .20, "case_foam", axis="z", at=z - .050 + .10, bevel=0), bevel=0)
     finish(bed, .0022, seg=1, angle=40)
     _torn_face(line, .3705, z)
-    decal("case_foam", scored(1.024, .576, p), (0, 0, z), (0, 0, 1), (0, 1, 0), (1.024, .576), "#2E3133", .18)
+    decal("case_foam", scored(1.024, .576, p), (0, 0, z), (0, 0, 1), (0, 1, 0), (1.024, .576), "#33373A", .30)
     k = 1000
     fresh = Image.new("L", (int(.16 * k), int(.26 * k)), 0)              # torn foam is paler than what was cut long ago
     ImageDraw.Draw(fresh).polygon([((x - .245) * k, (.262 - yy) * k) for x, yy in line], fill=200)
-    decal("case_foam", fresh.filter(ImageFilter.GaussianBlur(2)), (.325, .132, z - .020), (0, 0, 1), (0, 1, 0), (.16, .26), "#A2A5A3", .35)
+    decal("case_foam", fresh.filter(ImageFilter.GaussianBlur(2)), (.325, .132, z - .020), (0, 0, 1), (0, 1, 0), (.16, .26), "#8B8F90", .45)
     for _ in range(6):                                                   # and leaves crumbs
         x, yy, q = r.gauss(.27, .05), r.gauss(.10, .07), r.uniform(.003, .0075)
         if x > .36 or yy > .28 or abs(x - .19) < .075 and yy > .04:
@@ -528,6 +529,7 @@ def safe():
         _knuckle(z, -1, SAFE)
         prism([(-.3060, -.290), (-.3000, -.2990), (-.2800, -.3040), (-.2580, -.2990), (-.2540, -.290), (-.2540, -.278), (-.3060, -.278)], .046, SAFE, axis="z", at=z - .029, bevel=.004)
     chips(SAFE, 4, (.140, face, .781), (0, -1, 0), .34, .030, 15)
+    chips(SAFE, 21, (.283, face, .60), (0, -1, 0), .030, .16, 9)
     chips(SAFE, 7, (.299, face, .20), (0, -1, 0), .030, .30, 14, "#3A2415")
     chips(SAFE, 9, (-.10, face, .046), (0, -1, 0), .36, .030, 16, "#3A2415")
     decal(SAFE, rubbed(5, 600, 400, 12, .3, .3), (0, 0, .795), (0, 0, 1), (0, 1, 0), (.55, .50), "#4E524C", .35)

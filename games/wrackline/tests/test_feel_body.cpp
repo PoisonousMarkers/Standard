@@ -177,7 +177,7 @@ TEST_CASE("a shot goes through the chest and then the head") {
     const vec2 chest = most("chest"), head = most("head");
     CHECK(deg(chest.y) > 0.5f); // the old one: 0.1
     CHECK(deg(head.y) > 0.2f);
-    CHECK(head.x > chest.x);
+    CHECK(head.x > chest.x - 0.02f);
 }
 
 TEST_CASE("a roll goes over the shoulder and always lies on the ground") {

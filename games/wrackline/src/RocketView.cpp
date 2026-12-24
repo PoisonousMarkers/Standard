@@ -28,24 +28,23 @@ ParticleEmitter smokeTrail() {
     e.recycle = true;
     e.splitDepth = 5.0f;
     e.blend = ParticleBlend::Alpha;
-    // Codex's smoke: 16 frames that grow and fade by themselves.
-    e.texture = "fx/fx_smoke_sheet.png";
-    e.flipbookColumns = e.flipbookRows = 4;
+    // Drawn out along the way it flies: the pieces lie in one another and make one thread, which frays as it widens.
+    e.texture = "fx/fx_gas_smoke.png";
+    e.gas = true;
+    e.flipbookColumns = e.flipbookRows = 8;
     e.blendFrames = e.mirror = true;
-    e.intensity = 0.95f;
-    e.lifetime = {0.8f, 1.8f};
-    e.speed = {0.05f, 0.35f};
-    e.radius = 0.03f;
-    e.angle = 80.0f;
-    e.gravity = -0.01f;
-    e.drag = 1.5f;
-    e.size = {0.85f, 1.25f}; // the smoke fills half of its picture
-    e.sizeOverLife = FloatCurve{{0.0f, 0.8f}, {1.0f, 1.8f}};
-    e.angularVelocity = {-30.0f, 30.0f};
-    e.softness = 0.15f;
+    e.renderMode = ParticleRenderMode::Stretched;
+    e.stretch = 4.5f;
+    e.lifetime = {0.9f, 1.7f};
+    e.speed = {0.22f, 0.34f};
+    e.radius = 0.02f;
+    e.angle = 7.0f;
+    e.size = {0.30f, 0.42f};
+    e.sizeOverLife = FloatCurve{{0.0f, 0.55f}, {0.25f, 1.1f}, {1.0f, 2.5f}};
+    e.rotation = {0.0f, 0.0f};
+    e.softness = 0.25f;
     e.lit = 1.0f;
-    e.roundness = 1.0f;
-    e.colorOverLife = ColorGradient{{0.0f, vec4(0.80f, 0.79f, 0.78f, 0.6f)}, {0.06f, vec4(0.74f, 0.74f, 0.73f, 0.85f)}, {0.5f, vec4(0.70f, 0.70f, 0.70f, 0.6f)}, {1.0f, vec4(0.68f, 0.68f, 0.68f, 0.3f)}};
+    e.colorOverLife = ColorGradient{{0.0f, vec4(0.80f, 0.79f, 0.78f, 0.75f)}, {0.12f, vec4(0.76f, 0.76f, 0.75f, 0.62f)}, {0.5f, vec4(0.74f, 0.74f, 0.74f, 0.28f)}, {1.0f, vec4(0.72f, 0.72f, 0.72f, 0.0f)}};
     return e;
 }
 
@@ -112,6 +111,7 @@ struct RocketView::Impl {
         s.from = f.smoked;
         s.to = f.smoked + way * (every * static_cast<float>(n) / length);
         s.count = n;
+        s.up = way / length;
         world->get<ParticleEmitter>(smoke).emit(s);
         f.smoked = s.to;
     }
@@ -189,7 +189,7 @@ void RocketView::draw(const Rockets& rockets, float alpha) {
         f->at = at;
         f->lands = r.lands;
         const quat turn = along(way);
-        const bool big = r.kind.arc >= 0.0f; // they come down from above
+        const bool big = r.kind.arc >= 0.0f && !r.kind.light;
         const float size = big ? kBigger : 1.0f, end = 0.5f * kLong * size;
         for (const Entity e : big ? f->big : f->small) {
             world.get<Transform>(e) = b.modelled ? Transform{at, turn, vec3(1.0f)} : Transform{at, turn * glm::angleAxis(-0.5f * math::kPi, math::kRight), vec3(kThick * size, kLong * size, kThick * size)};

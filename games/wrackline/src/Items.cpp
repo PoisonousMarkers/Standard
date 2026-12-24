@@ -95,7 +95,7 @@ bool LootData::parseItems(const std::string& text, std::string* error) {
             d.inCases = i.value("cases", false);
             d.bulky = i.value("bulky", false);
             d.gun = i.value("gun", std::string());
-            if (d.kind == ItemKind::Ammo) { // "gun" for one, "guns" for several
+            if (d.kind == ItemKind::Ammo || d.kind == ItemKind::Mod) { // "gun" for one, "guns" for several
                 d.guns = i.value("guns", d.gun.empty() ? std::vector<std::string>() : std::vector<std::string>{d.gun});
                 d.gun = d.guns.empty() ? std::string() : d.guns.front();
             }
@@ -127,10 +127,10 @@ bool LootData::parseItems(const std::string& text, std::string* error) {
         if (read.empty()) wrong("there are no items");
         std::vector<std::string> fed, old;
         for (const ItemDef& d : read) {
-            for (const std::string& gun : d.kind == ItemKind::Ammo ? d.guns : std::vector<std::string>{d.gun})
+            for (const std::string& gun : d.guns.empty() ? std::vector<std::string>{d.gun} : d.guns)
                 if ((!gun.empty() || d.kind == ItemKind::Ammo) && std::none_of(read.begin(), read.end(), [&](const ItemDef& g) { return g.id == gun && g.kind == ItemKind::Gun; }))
                     wrong(d.id + " is for \"" + gun + "\", which is not a gun");
-            for (const std::string& gun : d.guns) // a gun fires one kind only, or its rounds could not be counted
+            for (const std::string& gun : d.kind == ItemKind::Ammo ? d.guns : std::vector<std::string>{}) // a gun fires one kind only, or its rounds could not be counted
                 if (std::find(fed.begin(), fed.end(), gun) != fed.end()) wrong("the " + gun + " has two kinds of rounds");
                 else fed.push_back(gun);
             for (const std::string& id : d.was)

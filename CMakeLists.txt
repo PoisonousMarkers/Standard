@@ -34,6 +34,7 @@ include(Dlss)
 include(Testing)
 
 add_subdirectory(engine)
+add_subdirectory(tools/cook) # makes a game's pictures ready for the graphics card
 
 if(SD_BUILD_SANDBOX)
   add_subdirectory(sandbox)

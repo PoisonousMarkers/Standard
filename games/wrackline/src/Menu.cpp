@@ -310,7 +310,7 @@ void Menu::build(Scene& scene, bool mainMenu, MenuActions actions) {
         {"Use a bandage", "H", "D-pad down"},
         {"Change gun", "1 2 3 or wheel", "Y"},
         {"Swap shoulder", "Q", "D-pad up"},
-        {"Gun parts", "G", "D-pad left"},
+        {"Gun parts", "G", "Pack, then X on a gun"},
         {"Restart area", "F5", ""},
         {"Old or new movement", "F4", ""},
         {"Old or new reload", "F6", ""},

@@ -6,7 +6,8 @@
 //   stacks:  fewest and most, for a place that isn't a supply place (loot.json has the numbers of those)
 //   sound:   what it is heard to be made of: the recordings open_<sound> and end_<sound>, if there are such
 //   lamp:    a small white light while it is shut, on the mesh "lamp"
-//   opening: see Opening.h. "when" is the part of the opening time, 0..1; "on" is the part it is fixed to.
+//   opening: see Opening.h. "when" is the part of the opening time, 0..1; "on" is the part it is fixed to; "falls" is
+//            how it goes on by itself once it is let go, "from" that share of its time.
 {
   "sealed_case": {
     "name": "Sealed case", "size": [1.20, 0.62, 0.72], "stacks": [2, 4], "sound": "case", "lamp": true,
@@ -75,10 +76,11 @@
   "steel_drum": {
     "name": "Steel drum", "size": [0.60, 0.90, 0.60], "round": true, "stacks": [1, 2], "sound": "drum",
     "opening": {
-      "parts": [{"node": "lid", "hinge": [-0.295, 0.875, 0], "axis": [0, 0, -1], "degrees": 80, "slide": [0.02, -0.29, 0], "when": [0.50, 1], "also": {"slide": [0.60, 0.05, 0], "when": [0.33, 0.64]}},
+      "parts": [{"node": "lid", "hinge": [0.30, 0.89, 0], "axis": [0, 0, -1], "degrees": 6, "slide": [0.31, 0.015, 0.04], "when": [0.35, 1],
+                 "falls": {"from": 0.62, "slide": [-0.09, -0.87, 0], "degrees": 69}},
                 {"node": "lever", "on": 0, "hinge": [0.10, 0.87, -0.31], "axis": [0, -1, 0], "degrees": 130, "when": [0.0, 0.32]}],
       "grips": [{"at": [-0.08, 0.87, -0.34], "along": [1, 0, 0], "off": [0, 0, -1], "on": 1, "hand": 1, "when": [0, 0.32]},
-                {"at": [-0.24, 0.90, -0.14], "along": [0.5, 0, -0.87], "off": [-0.87, 0, -0.5], "on": 0, "when": [0.36, 1]}],
+                {"at": [-0.24, 0.90, -0.14], "along": [0.5, 0, -0.87], "off": [-0.87, 0, -0.5], "on": 0, "when": [0.36, 0.75]}],
       "inside": [0, 0.71, 0], "inside half": [0.20, 0.14, 0.20], "rim": [0, 0.90, -0.29], "stand": 0.55, "low": 0}
   },
   "wall_box": {

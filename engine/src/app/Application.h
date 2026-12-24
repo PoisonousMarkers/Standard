@@ -189,6 +189,7 @@ public:
 private:
     void pumpEvents();
     void applyPendingScene();
+    void enterScene();
     void drawDebugOverlay();
     void updateBenchmark(double frame); // --benchmark
     void updateUi(float dt);

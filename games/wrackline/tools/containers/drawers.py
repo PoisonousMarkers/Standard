@@ -4,13 +4,14 @@ from PIL import Image, ImageDraw, ImageFilter
 import box as B
 from box import *
 
-GREEN = paint("bottle", "#101C16", rough=.44, wear=.20, rust=.30, dirt=.45, fade=.12, primer="#2A2A25", patches=.2)
-RAIL = paint("bottle_rail", "#101C16", rough=.40, wear=.13, rust=.12, dirt=.28, fade=.05, primer="#30312D", patches=.15)
+GREEN = paint("bottle", "#101C16", rough=.44, wear=.05, rust=.30, dirt=.36, fade=.12, primer="#2A2A25", patches=.2)
+# Less than no wear: the chips are drawn as metal of its own, see rubbed(); specks of white along every edge would drown it.
+RAIL = paint("bottle_rail", "#101C16", rough=.40, wear=-.35, rust=.12, dirt=.28, fade=.05, primer="#30312D", patches=.15)
 GREY = paint("drawer_grey", "#2E3330", rough=.5, wear=.02, rust=.0, dirt=.6, fade=0, primer="#241B13", patches=.2)
 BENCH = wood("bench", "#3B2B19", rough=.80, grey=0, stain=1.0, wear=.35, dirt=.22, bump=.6)
 NOTCH = wood("bench_notch", "#38271A", rough=.86, grey=0, stain=.2, wear=0, dirt=.12, bump=.5)
 # Varnish that stood in the damp for years: dull, greyed, less of its red.
-OAK = wood("varnish", "#1B140D", rough=.35, grey=.0, stain=.35, wear=.32, dirt=.14, bump=.18, even=True)
+OAK = wood("varnish", "#1B140D", rough=.35, grey=.0, stain=.35, wear=.12, dirt=.14, bump=.18, even=True)
 PANEL = wood("varnish_panel", "#18120C", rough=.36, grey=.0, stain=.25, wear=.25, dirt=.14, bump=.05, even=True)
 MOULD = wood("varnish_mould", "#1B140D", rough=.38, grey=.08, stain=.35, wear=0, dirt=.12, bump=.12, even=True)
 OAK_TOP = wood("varnish_top", "#1F160E", rough=.50, grey=.12, stain=.6, wear=.10, dirt=.15, bump=.16, even=True)
@@ -19,11 +20,12 @@ VENEER = wood("veneer", "#1D150D", rough=.62, grey=0, stain=0, wear=.3, dirt=.04
 GROUND = wood("under_veneer", "#6A5638", rough=.92, grey=.1, stain=.15, wear=0, dirt=.15, bump=.9)
 SIDES = wood("drawer_wood", "#54432D", rough=.72, grey=.10, stain=.3, wear=.3, dirt=.5, bump=.45)
 LIB["brass_old"] = dict(kind="bare", col="#41372A", rough=.55, rust=0, dirt=.85)
-LIB["brass_low"] = dict(kind="bare", col="#3B3222", rough=.62, rust=0, dirt=.8)
-for _k, _c, _r, _d in (("a", "#55482F", .46, .6), ("b", "#433926", .55, .85), ("c", "#322B21", .66, .95), ("d", "#483E2D", .60, 1.0)):
+LIB["brass_low"] = dict(kind="bare", col="#40372A", rough=.50, rust=0, dirt=.35)
+for _k, _c, _r, _d in (("a", "#4D4331", .50, .75), ("b", "#3F3728", .57, .85), ("c", "#322B21", .66, .95), ("d", "#483E2D", .60, 1.0)):
     LIB["cup_" + _k] = dict(kind="bare", col=_c, rough=_r, rust=0, dirt=_d)
 LIB["verdigris"] = dict(kind="soft", col="#283A2E", rough=.95, grain=.0015, bump=.5, dirt=.25)
-LIB["handled"] = dict(kind="bare", col="#4E5153", rough=.36, rust=.20, dirt=.35)      # steel that hands have rubbed bare
+LIB["handled"] = dict(kind="bare", col="#63625F", rough=.31, rust=.10, dirt=.25)      # steel that hands have rubbed bare
+LIB["tarnish"] = dict(kind="bare", col="#2B2823", rough=.52, rust=.25, dirt=.2)       # its rim, where fingers seldom come: brown and dull
 LIB["lock"] = dict(kind="bare", col="#55575A", rough=.38, rust=.05, dirt=.5)
 LIB["pipe"] = dict(kind="bare", col="#4B4C4A", rough=.45, rust=.35, dirt=.5)
 LIB["ribbed"] = dict(kind="soft", col="#1C1D1C", rough=.78, dirt=.55)
@@ -176,7 +178,7 @@ def rows():
 
 
 # Where each drawer is taken hold of, from below: the middle, half the width, how much of the paint is gone.
-HELD = ((.07, .10, .38), (-.12, .125, .80), (.05, .145, .95), (-.06, .105, .60), (.15, .10, .46), (-.17, .115, .72), (-.05, .15, 1.15))
+HELD = ((.07, .12, .62), (-.12, .130, .82), (.05, .145, .95), (-.06, .120, .72), (.15, .115, .66), (-.17, .120, .78), (-.05, .15, 1.15))
 
 
 def rubbed(i, p):
@@ -195,7 +197,8 @@ def front(i, z0, z1, y=-.247, half=.3115):
     """A drawer's front of folded sheet. Its upper edge is the grip: out, down, and hemmed back so that it doesn't cut."""
     ob = sheet([(y + .016, z0), (y, z0), (y, z1), (y - .026, z1), (y - .026, z1 - .030), (y - .019, z1 - .030), (y - .019, z1 - .022)], .0016, 2 * half, RAIL, r=.004)
     cx, w, _ = HELD[i]
-    gone(ob, "handled", lambda p: rubbed(i, p), (cx - w * 1.2, y - .028, z1 - .0315), (cx + w * 1.2, y - .003, z1 + .001), .0058, V(0, -.7, .7))
+    for m, inwards in (("tarnish", 0), ("handled", .12)):
+        gone(ob, m, lambda p: rubbed(i, p) - inwards, (cx - w * 1.2, y - .028, z1 - .0315), (cx + w * 1.2, y - .003, z1 + .001), .0080, V(0, -.7, .7))
     for s in (-1, 1):                                                    # the ends are folded back
         box((.0016, .017, z1 - z0 - .002), (s * (half - .0008), y + .0085, (z0 + z1) / 2), RAIL, bevel=0)
         box((.003, .0245, .027), (s * (half - .0015), y - .0125, z1 - .0155), "rubber", bevel=.0008)
@@ -274,8 +277,8 @@ def tool_drawers():
         panels = [plate(.35, h, .010, (s * .3375, .012, z), GREEN, "+x" if s > 0 else "-x", corner=.022, bevel=0) for z, h in ((.335, .33), (.700, .33))]
         for p in panels:                                                 # pressed out so that the sheet stays stiff
             finish(p, .0065, seg=2)
-            grid(p, .09)
-        for at, rr, dd in (((s * .335, -.06, .30), .13, .007), ((s * .335, .12, .62), .10, .004 if s > 0 else .009), ((s * .335, -.245, .20), .05, .004)):
+            grid(p, .05)
+        for at, rr, dd in (((s * .3375, -.06, .30), .15, .006), ((s * .3375, .08, .64), .13, .004 if s > 0 else .008), ((s * .335, -.245, .20), .05, .004)):
             for o in (ob, *panels):
                 dent(o, at, rr, dd, (s, 0, 0))
         for z in (.15, .52, .885):                                       # spot welds hold the inner frame
@@ -284,7 +287,7 @@ def tool_drawers():
     box((.660, .0022, top - base), (0, .2455, (top + base) / 2), GREEN, bevel=0)
     box((.664, .490, .003), (0, 0, base + .0015), GREEN, bevel=0)
     sheet([(-.215, base), (-.2485, base), (-.2485, .152), (-.215, .152)], .002, .628, GREEN, r=.004)
-    sheet([(-.222, .947), (-.2485, .947), (-.2485, top - .001)], .002, .628, GREEN, r=.003)
+    sheet([(-.222, .947), (-.2485, .947), (-.2485, top + .002)], .002, .628, GREEN, r=.003)
     box((.632, .004, .034), (0, -.2175, .9485), "slot", bevel=0)         # closes the gap over the top drawer; its back passes below
     box((.626, .002, .640), (0, -.222, .467), "slot", bevel=0)           # the dark between the lower fronts
     box((.638, .470, .002), (0, .008, .783), GREY, bevel=0)              # what one looks down on behind the top drawer
@@ -317,7 +320,7 @@ def tool_drawers():
     # The bench top. Four boards; the vice stood at the right, its jaws and many a saw have been at the front edge.
     y = -.250
     for i, w in enumerate((.130, .122, .126, .122)):
-        ob = plank((.700, w - .0008, .040), (0, y + w / 2, 1.030), BENCH, own=(.35, .85), jitter=.0006, bevel=0 if not i else .0022)
+        ob = plank((.700, w, .040), (0, y + w / 2, 1.030), BENCH, own=(.35, .85), jitter=0, bevel=0 if not i else .0010)
         if not i:
             keep = {k: ob[k] for k in ("grain", "axis", "own", "shift")}
             cut(ob, *[kit.ball((x, -.254, 1.053), q, BENCH, scale=(1.5, .7, .6), seg=10) for x, q in ((.085, .010), (-.145, .013), (-.325, .017))], bevel=.0018)

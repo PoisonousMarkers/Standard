@@ -65,7 +65,7 @@ Opening::Part readPart(const Json& j, const std::string& kind, const std::vector
     if (!j.is_object() || !j.contains("node")) wrong(kind + " has a part without a \"node\"");
     p.node = j["node"].get<std::string>();
     const std::string where = kind + ", \"" + p.node + "\"";
-    only(j, where, {"node", "on", "hinge", "axis", "degrees", "slide", "when", "also"});
+    only(j, where, {"node", "on", "hinge", "axis", "degrees", "slide", "when", "also", "falls"});
     if (p.node.empty() || p.node == "body" || p.node == "lamp" || p.node.starts_with("seal") || p.node.find('.') != std::string::npos) wrong(where + " is no name for a part");
     if (std::any_of(before.begin(), before.end(), [&](const Opening::Part& o) { return o.node == p.node; })) wrong(where + " is there twice");
     p.on = carrier(j, where, before);
@@ -81,6 +81,14 @@ Opening::Part readPart(const Json& j, const std::string& kind, const std::vector
         only(j["also"], where + ": \"also\"", {"slide", "when"});
         p.also = triple(j["also"].at("slide"), where + ": \"slide\"");
         span(j["also"], where, p.alsoFrom, p.alsoTo);
+    }
+    if (j.contains("falls")) {
+        const Json& f = j["falls"];
+        only(f, where + ": \"falls\"", {"from", "slide", "degrees"});
+        p.falls = f.value("from", 0.0f);
+        if (p.falls <= 0.0f || p.falls >= 1.0f) wrong(where + ": \"falls\" needs a \"from\" between 0 and 1");
+        if (f.contains("slide")) p.fall = triple(f["slide"], where + ": \"falls\", \"slide\"");
+        p.tips = math::radians(f.value("degrees", 0.0f));
     }
     return p;
 }
