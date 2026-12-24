@@ -1,5 +1,7 @@
 """One picture for every item of games/wrackline/assets/data/items.json, as icon_<id>.png.
 
+Twelve of them are now made by games/wrackline/tools/items/icons.py from their game models: do not write over those.
+
     python items.py --out ../../../games/wrackline/assets/ui/items [--only stim,pack] [--astra DIR]
 
 --astra: the unpacked First-Set-v01 folder. Its ten pictures are copied as they are, and its gadgets and bandage are

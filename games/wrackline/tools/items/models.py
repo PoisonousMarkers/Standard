@@ -124,7 +124,7 @@ def cut(w, h, c, x=0, y=0):
 # --- The twelve -------------------------------------------------------------------------------
 def bolts(k):
     """Four big lock bolts in a cradle."""
-    k.prism(cut(.120, .095, .016), 0, .030, 'y', GRAPHITE, .004)
+    k.prism(cut(.1165, .095, .016), 0, .030, 'y', GRAPHITE, .004)
     for s in (-1, 1):                                                   # white rails along the sides
         k.prism([(s * .120, -.078), (s * .108, -.094), (s * .100, -.094), (s * .100, .094), (s * .108, .094), (s * .120, .078)], .010, .070, 'y', SHELL, .003)
         k.box(-.101, .101, .026, .057, s * .060 - .009, s * .060 + .009, SHELL, .003)
@@ -336,7 +336,7 @@ def books(k):
 
 def tools(k):
     """A carrying case, with what you reach for first docked in the front."""
-    k.prism(cut(.132, .080, .014, 0, .080), -.082, .100, 'z', DARK, .003)
+    k.prism(cut(.132, .080, .014, 0, .080), -.082, .0965, 'z', DARK, .003)
     k.prism(cut(.137, .088, .014, 0, .004), .000, .036, 'y', GRAPHITE, .005)
     for s in (-1, 1):                                                     # white ends
         k.prism([(-.094, .020), (-.094, .128), (-.074, .150), (.080, .150), (.100, .128), (.100, .020), (.086, .008), (-.080, .008)], s * .140, s * .104, 'x', SHELL, .005)

@@ -19,6 +19,8 @@ version. All scenes take about twenty minutes on four processor cores.
 The parts of `fittings.py` are lit from the upper left, all by the same lamp. The comment at each one says how wide its border is
 when it is stretched; the same number is in `ItemUi.cpp` or `Fittings.cpp`.
 
+The twelve pieces of loot in `games/wrackline/tools/items` have their pictures from there, not from the shapes in `items.py`.
+
 What has no finished model is built from simple shapes in `items.py` and is a stand-in. When a finished picture comes, put it
 in `assets/ui/items` under the same name; when a finished model comes, load it in `items.py` as the Halyard is.
 
