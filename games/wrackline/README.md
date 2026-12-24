@@ -291,6 +291,9 @@ in between. The numbers nobody has decided yet stand together at the top of `Rai
 | `--home-shot N` | a staged moment of that for screenshots, 1 to 19; 12 and 13 are the go-out page of the game, 14 and 15 its upgrade table, 16 to 19 the pages of the first four raids |
 | `--selftest` | presses real keys on the real scene and exits 0 or 1 (with `--loot`, `--storage` or `--home`: that part's own run) |
 
+Without a graphics card (Mesa's software Vulkan) every descriptor set is a memory mapping of its own, and SDL keeps them. A long self-test with
+several raids in one run goes past Linux's usual 65,530 and dies inside the driver; `sysctl -w vm.max_map_count=262144` before it.
+
 ## Loot, the pack and supply cases (`--loot`)
 
 Three to five white cases stand in the yard. Press E once to open one: the lid takes a second, and
