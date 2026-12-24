@@ -16,7 +16,7 @@ constexpr float kDt = 1.0f / 60.0f;
 const Campaign::Data& shipped() {
     static const Campaign::Data d = [] {
         TownFiles f = shippedTown();
-        Campaign::Data all{std::move(f.items), std::move(f.data), RaidRules{}, SkillData{}};
+        Campaign::Data all{std::move(f.items), std::move(f.data), RaidRules{}, LookData{}, SkillData{}};
         std::string error;
         REQUIRE_MESSAGE(parseRaidRules(all.rules, dataText("raid.json"), &error), error);
         REQUIRE_MESSAGE(parseSkills(all.skills, dataText("skills.json"), &error), error);

@@ -565,7 +565,7 @@ void HomeScene::render(Renderer& renderer, float alpha) {
 void HomeScene::stage() {
     const auto keys = [this](std::initializer_list<Key> k) { m_keys = k; };
     const int n = m_homeOptions.shot;
-    if (n >= kTownShots && n != 22 && n != 23) return stageTown();
+    if (n == kTownShots || n == kTownShots + 1 || n >= 30) return stageTown();
     if (n >= 2) sampleThings(300);
     if (m_staithe.there()) m_staithe.finish(app().renderer()), m_screen.open();
     switch (n) {
