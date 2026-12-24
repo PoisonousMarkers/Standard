@@ -125,10 +125,10 @@ def radio_room(t):
     for x in (-1.40, -.20):
         m.sign("dial", (x, 1.40, 3.51), .34, thick=.02); m.plate((x - .19, .96, 3.505), (x + .19, 1.18, 3.525), "n", "graphite", .03)
         for i in range(4): facet(m, (x - .13 + i * .087, 1.11, 3.506), "z", [(0, .026), (-.025, .022), (-.025, 0)], "gunmetal", 8); m.box((x - .14 + i * .087, 1.00, 3.498), (x - .12 + i * .087, 1.02, 3.506), .001, "light" if i % 3 else "mark_light")
-    m.box((-1.22, .84, 3.24), (-.40, .862, 3.44), .008, "graphite")
-    for i in range(12):
-        for j in range(3): m.box((-1.19 + i * .053, .862, 3.262 + j * .055), (-1.145 + i * .053, .870, 3.308 + j * .055), .003, "shell" if (i, j) != (11, 2) else "mark", skip="b")
-    facet(m, (-.47, .862, 3.34), "y", [(0, .045), (.02, .04), (.02, 0)], "gunmetal", 10)
+    m.prism([(3.24, .84), (3.53, .84), (3.53, 1.07), (3.47, 1.07), (3.24, .89)], "x", -1.24, -.36, "graphite"); k = lambda x, s: (x, .89 + .18 * s, 3.24 + .23 * s)
+    for i in range(12):                                                # keys on a slope, and two dials above them where the hand is
+        for j in range(3): x = -1.20 + i * .067; a, b = .06 + j * .18, .06 + j * .18 + .17; skin(m, [k(x, a), k(x + .066, a), k(x + .066, b), k(x, b)], (0, 1, -.7), "mark" if (i, j) == (11, 2) else "shell", .003, .008, .008)
+    for x in (-1.12, -.96, -.80, -.64, -.48): facet(m, (x, 1.025, 3.44), "z", [(0, .034), (-.045, .028), (-.045, 0)], "gunmetal", 10)
     m.sign("chart", (-1.9, 2.05, 3.98), 1.25); m.sign("tides", (.62, 2.0, 3.98), .72); t.prop("env/town_radio", .55, .84, 3.65, 175); t.item("books", 1.1, .84, 3.7, scale=1.3); t.item("ledger_page", -1.9, .84, 3.5); t.prop("env/town_kettle", -2.25, .84, 3.65, 200)
     m.tube([(-.35, 1.66, 3.8), (-.3, 3.2, 3.85), (-.2, HIGH, 3.9)], .014, 6, "rubber"); m.tube([(.05, 1.0, 3.85), (.15, .87, 3.86), (.4, .86, 3.8)], .010, 5, "rubber")
     t.prop("env/town_stool", -.8, .035, 2.78, 0); t.lamp(-.6, 2.45, 2.9, 4.8, 5.5, 6.5, kind="room")
@@ -170,7 +170,7 @@ def hull(m, x, y, z, long=4.4, open_=((2, 1),), green=(4, 2), glass=True):
 def boathouse(t):
     room(t, 7.6, "shell", "boathouse"); m = t.m
     # The boat they are building, on its cradle; one plate is still off
-    hull(m, 0, .66, 2.55)
+    hull(m, 0, .66, 2.52)
     for x in (-1.25, .95):
         m.box((x - .09, .035, 1.92), (x + .09, .10, 3.18), .02, "graphite"); m.box((x - .05, .56, 2.25), (x + .05, .66, 2.85), .015, "graphite", skip=""); m.box((x - .06, .655, 2.40), (x + .06, .675, 2.70), .004, "rubber")
         for k in (-1, 1): m.beam((x, .08, 2.55 + k * .50), (x, .62, 2.55 + k * .22), .07, "graphite"); m.beam((x, .60, 2.55 + k * .24), (x, .82, 2.55 + k * .60), .06, "graphite"); m.box((x - .06, .035, 2.55 + k * .55 - .06), (x + .06, .13, 2.55 + k * .55 + .06), .01, "gunmetal")
