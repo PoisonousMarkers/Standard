@@ -17,7 +17,7 @@ namespace sd {
 
 namespace {
 constexpr u32 kMagic = 0x58544453; // "SDTX"
-constexpr u32 kVersion = 1;        // goes up when make() makes something else: part of the names, too
+constexpr u32 kVersion = 2;        // goes up when make() makes something else: part of the names, too
 constexpr u32 kPartitions = 16;    // of 64: a third faster, and 0.1 dB is all that is lost
 
 struct Header {
@@ -86,7 +86,10 @@ CookedImage make(const Image& image, bool srgb) {
     std::call_once(once, bc7enc_compress_block_init);
     bc7enc_compress_block_params how;
     bc7enc_compress_block_params_init(&how);
-    if (!srgb) bc7enc_compress_block_params_init_linear_weights(&how); // numbers, not colours for an eye
+    // Every channel counts the same, in colours too. Weighed for the eye, grey concrete got blocks with a breath of green
+    // and pink, which dark halls bring out. Level 1 takes the time that saves, and halves what is left of it.
+    bc7enc_compress_block_params_init_linear_weights(&how);
+    how.m_uber_level = 1;
     how.m_max_partitions = kPartitions;
 
     out.width = image.width, out.height = image.height, out.srgb = srgb;
