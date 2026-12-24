@@ -40,7 +40,7 @@
 //                               36 a part going on a gun, 40..42 marks and tracks, 50..53 what the ears hear, 54, 55 the end of a raid (with --skills),
 //                               with --flats 37 a slide down a line and 38 aiming the line gun, 60..69 the map, 70..79 what happens in a raid (NewsShots.cpp),
 //                               90..93 the ways out; 110..119 the first raids of a game: a hint of each at its place, 112 a report
-//                               150..164 you on the real ground, at each site, at a way out, a case, a machine, your lost pack
+//                               150..165 you on the real ground, at each site, at a way out, a case, a machine, your lost pack
 //   --deal N                    --flats as raid N of a game is dealt: its own machines, loot, ways out and happenings (RaidDeal.h)
 //   --weather N [--sky-at S]    this weather for a picture: 0 overcast, 1 clear haze, 2 drizzle, 3 squall, 4 sea mist, S from 0 to 1: as at that share of a raid
 //   --size W H                  window size

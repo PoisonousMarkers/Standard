@@ -1241,7 +1241,7 @@ void RaidScene::lineShot() {
     m_use = t == 100;
 }
 
-// --flats --raid-shot 150 to 164: you on the real ground, for judging the display there.
+// --flats --raid-shot 150 to 165: you on the real ground, for judging the display there.
 void RaidScene::stageFlats() {
     constexpr float dt = 1.0f / 60.0f;
     const auto* land = dynamic_cast<const FlatsLand*>(m_land.get());
@@ -1328,6 +1328,9 @@ void RaidScene::stageFlats() {
         const vec3 at = m_game->raid()->lostPack()->at;
         m_game->skipAhead(240.0f);
         stand(at + vec3(3.0f, 2.0f, 24.0f), at + vec3(0.0f, 0.5f, 0.0f));
+    } else if (n == 15) { // by the wreck and the creek, looking out to the Barrage: the place the first mockup shows
+        m_game->skipAhead(300.0f);
+        stand({-8.0f, 4.0f, 14.0f}, {-1.0f, -4.6f, 110.0f});
     }
     placeProps(true);
     m_shown.clear();

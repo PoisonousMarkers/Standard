@@ -787,7 +787,11 @@ float4 main(PSInput input) : SV_Target0 {
         if (Options.y > 0.5 && s.roughness < 0.6) {
             float conf;
             // A grain that is not a mirror itself would send each pixel's ray somewhere else, and the picture sparkle.
-            float3 traced = normalize(lerp(n, normalize(input.normal) * (input.frontFace ? 1.0 : -1.0), 0.85 * smoothstep(0.06, 0.25, s.roughness)));
+            float calm = 0.85 * smoothstep(0.06, 0.25, s.roughness);
+#ifdef WEATHER
+            calm = max(calm, 0.65 * gStream);  // nor a creek's ripples, which are smaller than a pixel towards the far bank
+#endif
+            float3 traced = normalize(lerp(n, normalize(input.normal) * (input.frontFace ? 1.0 : -1.0), calm));
             // Each frame another ray out of the lobe of a surface this rough: what is mirrored goes soft with its
             // distance and is drawn out towards the eye, and a reflection has no edge like a stencil.
             float2 dice = fourOf(pixel, frameIndex());
