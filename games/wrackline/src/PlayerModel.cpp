@@ -582,7 +582,8 @@ struct PlayerModel::Impl {
         for (const size_t s : {size_t(0), size_t(1)}) {
             shoulderBones[s].assign(shapes->body->names.size(), 0);
             for (size_t i = 0; i < shapes->body->names.size(); ++i)
-                for (const char* n : {"arm", "arm_twist"}) shoulderBones[s][i] |= shapes->body->names[i] == std::string(n) + (s ? "_R" : "_L");
+                for (const char* n : {"arm", "arm_twist"})
+                    if (shapes->body->names[i] == std::string(n) + (s ? "_R" : "_L")) shoulderBones[s][i] = 1;
             const vec3 shoulder = rig.rest(static_cast<Rig::Main>(Rig::ArmL + s)), elbow = rig.rest(static_cast<Rig::Main>(Rig::ForeL + s)), wrist = rig.rest(static_cast<Rig::Main>(Rig::HandL + s));
             const auto thick = [&](const vec3& at) { return math::clamp(-shapes->body->distance(at), 0.02f, 0.09f); };
             upperThick[s] = {thick(math::lerp(shoulder, elbow, 0.45f)), thick(math::lerp(shoulder, elbow, 0.70f)), thick(math::lerp(shoulder, elbow, 0.95f))};

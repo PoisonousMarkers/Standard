@@ -471,7 +471,7 @@ TEST_CASE("trade: a quote says what the trade then does") {
         Place h(shippedTown(), 25, seed);
         Dice dice(seed, "quotes");
         int bought = 0, sold = 0;
-        for (int i = 0; i < 1000; ++i) {
+        for (int i = 0; i < 2000; ++i) {
             if (dice.between(0, 20) == 0) h.town.raidOver(), h.town.earn(200);
             const Trader& t = h.data.traders[static_cast<size_t>(dice.between(0, 2))];
             const std::string item = dice.between(0, 1) == 0 ? t.sells[static_cast<size_t>(dice.between(0, static_cast<int>(t.sells.size()) - 1))].item
