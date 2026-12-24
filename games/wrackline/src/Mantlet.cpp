@@ -35,6 +35,7 @@ public:
     vec3 eye(const Robot& r) const override { return r.m_position + vec3(0, 1.6f, 0) + yawForward(r.m_yaw) * 0.75f; }
     vec3 facing(const Robot& r) const override { return yawForward(r.m_yaw); }
     bool busy(const Robot& r) const override { return m_gun.busy(r); }
+    bool rooted(const Robot& r) const override { return m_gun.busy(r) || m_tracks < 2; }
     void breaksOff(Robot& r, RobotContext&) override { m_gun.stops(r); }
     float hull() const override { return kHull; }
     const char* doing() const override { return m_tracks == 0 ? "stands" : m_tracks == 1 ? "turns on one track" : "comes on"; }
@@ -113,12 +114,24 @@ void Mantlet::fights(Robot& r, RobotContext& c, float dt, bool sees) {
     const float turns = math::radians(t.turns) * (m_tracks == 2 ? 1.0f : t.onOne);
     const bool fires = m_gun.busy(r);
     if (m_tracks == 0) return m_way.drive.stop();
+    // One of its own stands in its line of fire: it drives round to where it has a clear one.
+    if (r.m_wits.shut > 1.5f && m_tracks == 2 && !r.m_moving) {
+        r.m_wits.shut = 0.0f;
+        r.m_wits.goal = Driver::spot(r, c, r.m_lastSeen, std::max(away, t.keeps), 1.0f);
+        r.m_moving = true;
+        r.m_moveTime = 0.0f;
+    }
+    if (r.m_moving) {
+        r.m_moveTime += dt;
+        if (fires || m_tracks < 2 || r.m_moveTime > 5.0f || flatDistance(r.m_position, r.m_wits.goal) < 1.0f) r.m_moving = false;
+        else return m_way.go(r, c, r.m_wits.goal, t.speed);
+    }
     // Its face to you, always; it only comes on when that is so.
     if (std::abs(off) > (fires ? 0.02f : 0.30f) || away < t.keeps || m_tracks < 2) {
         m_way.drive.stop();
         m_way.drive.turn(math::clamp(off * 3.0f, -turns, turns) * (fires ? 0.55f : 1.0f));
     } else {
-        m_way.go(r, c, r.m_lastSeen, t.speed * (fires ? 0.45f : 1.0f));
+        m_way.go(r, c, sees ? r.m_lastSeen : r.guess(c), t.speed * (fires ? 0.45f : 1.0f));
     }
 }
 

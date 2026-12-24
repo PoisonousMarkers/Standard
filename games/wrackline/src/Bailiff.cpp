@@ -41,6 +41,7 @@ public:
     const char* doing() const override { return m_knee != 0 ? "on its knee" : m_does == Does::Aims ? "aims" : m_does == Does::Walks ? "walks" : "pile driver"; }
 
 protected:
+    bool rooted(const Robot& r) const override { return busy(r) || m_knee != 0; }
     Chassis* chassis() override { return &m_way.drive; }
     float health(const std::string& part, const Tuning& tuning) const override {
         const BailiffTuning& t = tuning.bailiff;
@@ -169,12 +170,12 @@ void Bailiff::fights(Robot& r, RobotContext& c, float dt, bool sees) {
     switch (m_does) {
     case Does::Walks: {
         const bool onYou = std::abs(wrap(off - m_twist)) < 0.15f;
-        if (drives && sees && m_pileRest <= 0.0f && away < t.pileReach * 0.95f && std::abs(off) < 0.6f && c.mayAttack()) {
+        if (drives && sees && m_pileRest <= 0.0f && away < t.pileReach * 0.95f && std::abs(off) < 0.6f && c.mayAttack(r.m_position)) {
             does(Does::Winds);
             r.emit(c, Fx::PulseCharge, place(*c.world, "pile_tip"));
             return m_way.drive.stop();
         }
-        if (shoots && sees && m_cannonRest <= 0.0f && away > 5.0f && away < 40.0f && onYou && c.mayAttack()) {
+        if (shoots && sees && m_cannonRest <= 0.0f && away > 5.0f && away < 40.0f && onYou && c.mayAttack(r.m_position)) {
             does(Does::Aims);
             r.m_warn = std::max(t.warning, 0.01f);
             m_target = you;
@@ -189,7 +190,7 @@ void Bailiff::fights(Robot& r, RobotContext& c, float dt, bool sees) {
             m_way.drive.stop();
             turns_(1.0f);
         } else {
-            m_way.go(r, c, you, t.speed);
+            m_way.go(r, c, sees ? you : r.guess(c), t.speed);
         }
         break;
     }

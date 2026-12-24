@@ -18,6 +18,8 @@ struct FlightAsk {
 };
 // The nearest way to `want` that has nothing in it, round it, over it or, when there is no other way, slower.
 vec3 fliesRound(PhysicsWorld& physics, const FlightAsk& ask);
+// Away from the others in the air, as they will be in `ahead` s: m/s to add to where it wants to go.
+vec3 offOthers(std::span<const Mate> crew, int id, const vec3& at, const vec3& now, float radius, float ahead);
 // Out of a wall it has got into or against: how far it has to move, nothing when it is clear.
 vec3 offWalls(PhysicsWorld& physics, const vec3& at, float radius);
 

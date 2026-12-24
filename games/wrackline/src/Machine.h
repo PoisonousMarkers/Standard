@@ -70,6 +70,9 @@ public:
     virtual bool threatens(const Robot& r) const { return (void)r, false; } // more than a gun's warning
     virtual bool busy(const Robot& r) const { return (void)r, false; }      // in the middle of an attack
     virtual void breaksOff(Robot& r, RobotContext& c) { (void)r, (void)c; } // stops what it does to you
+    virtual bool aloft(const Robot& r) const;                         // in the air now: the others on the ground go under it
+    virtual bool rooted(const Robot& r) const { return busy(r) || threatens(r); } // stays where it is, whoever wants to get by
+    virtual Chassis* chassis() { return nullptr; }                    // what it drives on, to be saved with it; null: it flies
     virtual bool hears(const Robot& r) const { return (void)r, true; }
     virtual float hull() const { return 0.0f; }                       // m, for one that leaves when the tide comes; 0: it does not mind
     virtual PartKind kindOf(const std::string& part, PartKind usual) const { return (void)part, usual; } // when its name does not say it
@@ -85,7 +88,6 @@ public:
     const Blueprint& print() const { return *m_print; }
 
 protected:
-    virtual Chassis* chassis() { return nullptr; } // what it drives on, to be saved with it
     virtual void keep(Keeper& k) = 0;
     virtual float health(const std::string& part, const Tuning& t) const = 0; // "core" and every plate_ and part_
     virtual void built(Robot& r, RobotContext& c) { (void)r, (void)c; }       // all nodes and shapes are there
@@ -152,6 +154,9 @@ protected:
     static bool falls(Robot& r, RobotContext& c, const vec3& tumble, float belly, float dt);
     static vec3 perch(Robot& r, RobotContext& c, const vec3& you, float away, float low, float high); // a place to shoot at you from
     static float over(RobotContext& c, const vec3& p); // m of the ground or the water under it
+    // Looking for you from the air: the place to go round now, `near` m from it, until it has seen that one too.
+    // It gives up when it has seen them all.
+    static vec3 looksForYou(Robot& r, RobotContext& c, float near, float dt);
 };
 
 // Each in its own file.

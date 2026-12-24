@@ -15,7 +15,8 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 MOOD = [(235, 235, 235), (255, 215, 70), (255, 70, 50), (90, 160, 255)]
-RADIUS = {"Drover": 1.1, "Bulwark": 2.0, "Locker": 0.75, "Picker": 0.55, "Lark": 0.6, "Gantry": 4.5}
+RADIUS = {"Drover": 1.1, "Bulwark": 2.0, "Locker": 0.75, "Picker": 0.55, "Lark": 0.6, "Gantry": 4.5,
+          "Skua": 1.5, "Rookery": 1.8, "Heron": 0.7, "Gannet": 2.0, "Lurcher": 0.7, "Mantlet": 1.2, "Bailiff": 0.9, "Urchin": 0.65, "Conger": 0.5}
 
 
 def read_map(path):

@@ -87,7 +87,13 @@ void MachineGun::step(Robot& r, RobotContext& c, const Numbers& n, bool sees, bo
     }
     if (!sees || !may || rest > 0.0f || glm::length(at - r.m_position) > n.far) return;
     // Only once it is all but on you.
-    if (glm::dot(r.gunWay(w), glm::normalize(at - r.muzzle(w))) < std::cos(math::radians(n.before)) || !c.mayAttack()) return;
+    if (glm::dot(r.gunWay(w), glm::normalize(at - r.muzzle(w))) < std::cos(math::radians(n.before))) return;
+    if (firesThrough(c.crew, r.m_id, r.muzzle(w), at)) { // not through one of its own
+        r.m_wits.shut += dt;
+        return;
+    }
+    r.m_wits.shut = 0.0f;
+    if (!c.mayAttack(r.m_position)) return;
     r.m_warn = std::max(n.warning, 0.01f);
     r.emit(c, Fx::BarrelsSpin, r.muzzle(w));
 }
@@ -326,6 +332,11 @@ void Driver::rounds(Robot& r, RobotContext& c, float patrol, float look, float d
     }
     // Has heard or seen something: goes to look, and looks about when it is there.
     m_wait = 0.0f;
+    if (r.m_mood == Mood::Searching) { // one place after the other, and a look round at each
+        if (!r.looksForYou(c, dt, look, 4)) r.givesUp(c);
+        else if (!r.m_moving) drive.turn(1.6f * std::sin(2.4f * r.m_moodTime));
+        return;
+    }
     if (flatDistance(r.m_position, r.m_lastSeen) > 2.2f && r.m_moodTime < 9.0f) go(r, c, r.within(c, r.m_lastSeen, 1.0f), look);
     else {
         drive.stop();
@@ -364,6 +375,7 @@ vec3 Driver::spot(Robot& r, RobotContext& c, const vec3& you, float away, float 
         const float length = std::max(glm::length(to), 0.01f);
         float cost = std::abs(flatDistance(*on, you) - away) + 0.25f * flatDistance(*on, r.m_position) + c.random(0.0f, 3.0f);
         if (c.physics->raycast(Ray{from, to / length}, length - 0.3f, kLayerWorld)) cost += 25.0f;
+        cost += crowded(c.crew, r.m_id, *on, from, you, false);
         if (cost < least) least = cost, best = *on;
     }
     return best;

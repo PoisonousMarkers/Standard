@@ -156,7 +156,13 @@ void Skua::goes(Robot& r, RobotContext& c, float dt, bool sees) {
     case Mood::Curious:
     case Mood::Searching:
         speed = 0.7f * t.speed * limps;
-        if (m_goalFor <= 0.0f) m_goal = perch(r, c, r.m_lastSeen, r.m_mood == Mood::Curious ? 13.0f : 10.0f, t.low, t.high), m_goalFor = r.m_mood == Mood::Curious ? 5.0f : 3.5f;
+        if (r.m_mood == Mood::Searching) {
+            const vec3 place = looksForYou(r, c, 8.0f, dt);
+            if (m_goalFor <= 0.0f || glm::length(flat(m_goal - place)) > 12.0f) m_goal = perch(r, c, place, 8.0f, t.low, t.high), m_goalFor = 3.5f;
+            yaw = to(place);
+            break;
+        }
+        if (m_goalFor <= 0.0f) m_goal = perch(r, c, r.m_lastSeen, 13.0f, t.low, t.high), m_goalFor = 5.0f;
         yaw = to(r.m_lastSeen);
         break;
     case Mood::Hostile: {
@@ -253,7 +259,7 @@ void Skua::shoots(Robot& r, RobotContext& c, float dt, bool sees) {
     if (!sees || m_rest > 0.0f || m_left < kMissiles || glm::length(at - r.m_position) > kFarthest) return;
     // Only once its gun is all but on you.
     const vec3 way = r.gunWay(w), to = glm::normalize(at - r.muzzle(w));
-    if (glm::dot(way, to) < std::cos(math::radians(14.0f)) || !c.mayAttack()) return;
+    if (glm::dot(way, to) < std::cos(math::radians(14.0f)) || firesThrough(c.crew, r.m_id, r.muzzle(w), at) || !c.mayAttack(r.m_position)) return;
     r.m_warn = std::max(t.warning, 0.01f);
     r.emit(c, Fx::BarrelsSpin, r.muzzle(w));
 }
@@ -273,7 +279,7 @@ void Skua::missiles(Robot& r, RobotContext& c, float dt, bool sees) {
     m_missileRest -= dt * (r.lost(m_gun) ? 1.8f : 1.0f); // it has nothing else to do then
     const float away = glm::length(flat(c.playerThen.feet - r.m_position));
     if (!sees || !c.rockets || m_missileRest > 0.0f || r.m_warn > 0.0f || r.m_shotsLeft > 0 || away < 8.0f || away > 34.0f) return;
-    if ((!hasPod(r, 0) && !hasPod(r, 1)) || !c.mayAttack()) return;
+    if ((!hasPod(r, 0) && !hasPod(r, 1)) || !c.mayAttack(r.m_position)) return;
     // A crooked line of them across the way you are going: along it is no way out, aside is.
     m_salvo = c.rockets->salvo();
     m_since = 0.0f;

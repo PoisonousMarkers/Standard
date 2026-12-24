@@ -55,6 +55,7 @@ public:
     const char* doing() const override { constexpr const char* names[] = {"rolls", "opens", "fires", "stands open", "shuts"}; return names[static_cast<int>(m_does)]; }
 
 protected:
+    bool rooted(const Robot& r) const override { return m_does != Does::Rolls || blades(r) < 3; }
     Chassis* chassis() override { return &m_way.drive; }
     float health(const std::string& part, const Tuning& tuning) const override {
         const UrchinTuning& t = tuning.urchin;
@@ -157,7 +158,7 @@ void Urchin::fights(Robot& r, RobotContext& c, float dt, bool sees) {
         const bool there = flatDistance(r.m_position, m_goal) < 1.2f || !m_way.drive.going();
         if (armed && sees && m_time > 0.5f && (away < t.stops + 1.0f || (there && away < 2.2f * t.stops))) {
             m_way.drive.stop();
-            if (std::abs(m_way.drive.speed()) < 0.6f && c.mayAttack()) {
+            if (std::abs(m_way.drive.speed()) < 0.6f && c.mayAttack(r.m_position)) {
                 does(Does::Opens);
                 r.emit(c, Fx::Unfolds, r.m_position + vec3(0, 0.6f, 0));
             }
@@ -201,7 +202,7 @@ void Urchin::fights(Robot& r, RobotContext& c, float dt, bool sees) {
         m_way.drive.stop();
         if (m_time < t.stays) break;
         if (shuts) does(Does::Shuts);
-        else if (armed && sees && c.mayAttack()) does(Does::Fires), m_next = 0.6f; // it can't shut any more: it stands there and fires
+        else if (armed && sees && c.mayAttack(r.m_position)) does(Does::Fires), m_next = 0.6f; // it can't shut any more: it stands there and fires
         break;
     case Does::Shuts:
         m_way.drive.stop();

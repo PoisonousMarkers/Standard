@@ -35,6 +35,7 @@ public:
     vec3 eye(const Robot& r) const override { return r.m_position + vec3(0, m_high + 0.12f, 0) + yawForward(r.m_yaw) * 0.35f; }
     vec3 facing(const Robot& r) const override { return yawForward(r.m_yaw + m_look.x); }
     bool busy(const Robot& r) const override { return m_gun.busy(r); }
+    bool rooted(const Robot& r) const override { return m_gun.busy(r) || m_lost >= 2; }
     void breaksOff(Robot& r, RobotContext&) override { m_gun.stops(r), does(Does::Runs); }
     float hull() const override { return kHull; }
     const char* doing() const override { return m_lost >= 2 ? "crawls" : m_does == Does::Plants ? "plants its feet" : m_lost == 1 ? "limps" : "runs"; }
@@ -155,9 +156,16 @@ void Lurcher::fights(Robot& r, RobotContext& c, float dt, bool sees) {
     // Round you, now on this side and now on that; without its gun it only gets in your way.
     const bool there = flatDistance(r.m_position, m_goal) < 1.2f;
     if (there || m_time < dt * 1.5f || (m_blind > 1.0f && m_time > 1.0f)) {
-        const vec3 round = turnY(m_side * c.random(0.5f, 1.1f)) * glm::normalize(vec3(r.m_position.x - r.m_lastSeen.x, 0.0f, r.m_position.z - r.m_lastSeen.z) + vec3(0, 0, 1.0e-4f));
-        const auto on = c.nav->nearestPoint(r.within(c, r.m_lastSeen + round * t.keeps * c.random(0.85f, 1.15f), 1.0f));
-        m_goal = on && flatDistance(*on, r.m_position) > 2.5f ? *on : Driver::spot(r, c, r.m_lastSeen, t.keeps, 2.2f);
+        const vec3 out = glm::normalize(vec3(r.m_position.x - r.m_lastSeen.x, 0.0f, r.m_position.z - r.m_lastSeen.z) + vec3(0, 0, 1.0e-4f));
+        std::optional<vec3> best;
+        float least = 1.0e9f;
+        for (int i = 0; i < 4; ++i) { // where the others are not, and on round them if need be
+            const vec3 round = turnY(m_side * c.random(0.5f, 1.1f + 0.3f * static_cast<float>(i))) * out;
+            const auto on = c.nav->nearestPoint(r.within(c, r.m_lastSeen + round * t.keeps * c.random(0.85f, 1.15f), 1.0f));
+            if (!on || flatDistance(*on, r.m_position) <= 2.5f) continue;
+            if (const float cost = crowded(c.crew, r.m_id, *on, *on + vec3(0, 1.0f, 0), r.m_lastSeen, false) + 0.5f * static_cast<float>(i); cost < least) least = cost, best = on;
+        }
+        m_goal = best ? *best : Driver::spot(r, c, r.m_lastSeen, t.keeps, 2.2f);
         m_blind = 0.0f;
     }
     m_way.go(r, c, m_goal, pace(t));

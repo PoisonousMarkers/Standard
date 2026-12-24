@@ -195,6 +195,7 @@ public:
     const Gantry* gantry() const { return m_gantry.get(); }
     const Automaton* machine() const { return m_machine.get(); }
     const Chassis* chassis() const { return m_chassis.get(); }
+    Chassis* drives() const; // what it drives on, its own or its machine's; null: it flies, or stands
     Mate mate() const; // as the others see it
     const Search& search() const { return m_wits.search; }
     bool wary() const { return m_wits.wary > 0.0f; }

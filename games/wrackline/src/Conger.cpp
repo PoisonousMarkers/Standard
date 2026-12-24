@@ -210,7 +210,7 @@ void Conger::fights(Robot& r, RobotContext& c, float dt, bool sees) {
     }
     case Does::Comes:
         m_way.go(r, c, sees ? c.player.feet : you, fast);
-        if (gap < t.reach + 1.1f && sees && c.mayAttack()) {
+        if (gap < t.reach + 1.1f && sees && c.mayAttack(r.m_position)) {
             does(Does::Rears);
             m_gun.stops(r);
             r.emit(c, Fx::PulseCharge, place(*c.world, "muzzle_arc"));
