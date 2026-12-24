@@ -483,7 +483,7 @@ brings you home with everything, and going down leaves you only what is in the p
 | to its place in the kit or the pack, or back | E | RB |
 | put a part on a gun | place it on the gun | the same |
 | take all parts off a gun | R | Y |
-| read on, when what a thing does is longer than its place | Page Down, Page Up | right stick |
+| turn the thing you look at | drag it on its card | right stick |
 | all, guns, gear, salvage, goods, papers | 1 to 6 | LB for the next |
 | put back, close | Esc | B |
 | start over with sample things | F8 | |
@@ -507,14 +507,22 @@ and two in three come home. Then the traders restock and new contracts come up.
 | Walk, look, hurry | W A S D, mouse, Shift | sticks, left stick pressed |
 | Open what is in front of you; the pages from anywhere | E; Tab or Esc | A; View |
 | Page to the left, to the right | Q, W, or click | LT, RT |
-| Choose, then how many | arrows, Enter, or click | stick or D-pad, A |
-| One more or less, ten | Left Right, Up Down | the same |
-| The most | F | Y |
+| Choose | arrows, Enter, or click | stick or D-pad, A |
+| Build: one more or less, ten; the most | Left Right, Up Down; F | the same; Y |
+| Trade: one onto the table, or off it | Enter, or click it | A |
+| Trade: all of it onto the table, or off it | F, right click, or drag it | Y |
+| Trade: one back | R | LB |
+| Trade: make the deal | E, or click | RB |
+| Trade: turn the thing on the card | drag it there | right stick |
 | Next trader | X | X |
 | To "Go out" | G | View |
 | Back, close, and walk again | Esc | B |
 | To the main menu | M, or click | Menu |
 | Only in the test town: start over; some of everything and 500 chits | F8; F9 | |
+
+Trading goes over a table: the trader's goods stand on the left, yours on the right, each with its price on a tag, and what
+you take and what you give are put between them. What you give pays for what you take, and chits make up the rest. Either
+all of it changes hands or none (`Town::exchange`).
 
 It is saved after every change; the test town in `home-test.save` in the player's folder. Prices, stock and contracts are in
 `assets/data/market.json`, workshops and recipes in `assets/data/workshop.json`, the levels of guns in
@@ -598,7 +606,9 @@ on in the yard, a raid's test and `--fit`.
 - `Sim`: all of that together, without a screen. The tests run it. `SimField`: the same on a raid's ground, and saving it.
 - `Items`, `Pack`, `Loot`: what can be carried, the slots, and the things in the world, without a screen.
   `Containers`: the kinds, and how things lie in them; `Opening`: how their parts move, for the picture and for hands alike.
-  `ContainerView` draws one, `ItemModel` a thing. `PackScreen` shows the slots. `PackScene` adds them to the yard's scene, for `LootScene` (`--loot`) and `RaidScene`.
+  `ContainerView` draws one, `ItemModel` a thing. `PackScreen` shows the slots.
+  `ItemShots` takes the pictures of things from those same models, a gun with the parts that are on it; `ItemCard` shows one thing: it
+  turns, with bars for its numbers, how many you have and what it is worth. `PackScene` adds them to the yard's scene, for `LootScene` (`--loot`) and `RaidScene`.
 - `Home`: the storage, the kit you get ready, going out and coming back; and `HomeFile`, one file with a section for
   each part of the game at home. `Compare`: two things side by side in numbers. `StorageScreen` shows it,
   `StorageScene` runs it for `--storage`, and `ItemUi` is the look of all menus: ceramic plates, dark glass, slots,
@@ -606,7 +616,7 @@ on in the yard, a raid's test and `--fit`.
   behind the glass, seams, hoses, lamps, gauges, key caps. It says nothing that the words don't. The pictures are in `assets/ui` and are made by `tools/art/wrackline_ui`.
   An item without `assets/ui/items/icon_<id>.png` fails a test. Text is Barlow, titles are Jost.
 - `TownData`, `Town`: money, traders, contracts, morale, workshops, drawings and building, without a screen. `Town`
-  reaches the storage through `Holdings`. `HomeScreen` shows it and takes other screens as pages, `PretendRaid` is the
+  reaches the storage through `Holdings`. `HomeScreen` shows it, with `TradePage` for the traders, and takes other screens as pages, `PretendRaid` is the
   raid nobody plays, and `HomeScene` runs all of it for `--home`.
 - `Staithe`: the town you walk in, without a screen: what stands where, what is solid, and which page is in front of you.
   `StaitheView` shows it, with its lamps and people. `assets/town/staithe.json` and the models in `assets/models/town` are

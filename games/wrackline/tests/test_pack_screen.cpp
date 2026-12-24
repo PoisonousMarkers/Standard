@@ -130,7 +130,7 @@ struct Bench {
         bool found = false;
         const std::function<void(UiNode&)> walk = [&](UiNode& n) {
             if (!n.visible()) return;
-            if ((dynamic_cast<UiLabel*>(&n) || std::string(n.typeName()) == "key_hints") && n.text().find(t) != std::string::npos) found = true;
+            if ((dynamic_cast<UiLabel*>(&n) || std::string(n.typeName()) == "key_hints" || std::string(n.typeName()) == "in_hand") && n.text().find(t) != std::string::npos) found = true;
             for (const auto& c : n.children()) walk(*c);
         };
         walk(ui().root());
@@ -443,7 +443,8 @@ TEST_CASE("pack screen: the wreck of a robot, with its core in the first slot") 
     CHECK(b.has(kThere) == Stack{"bulwark_core", 1});
     b.focus(kThere);
     b.frame();
-    CHECK(b.reads("Robot core, 4.0 kg"));
+    CHECK(b.reads("Robot core"));
+    CHECK(b.reads("4.0 kg"));
     CHECK(b.reads("Only from the wreck of a Bulwark."));
 }
 
@@ -531,7 +532,7 @@ TEST_CASE("pack screen: the lines under the slots") {
     b.focus(kSecond);
     b.screen.update(b.in, {20.0f, 0.96f}, 0.016f);
     CHECK(b.reads("20.0 kg with your guns. Speed 96%."));
-    CHECK(b.reads("1.0 kg each, 4.0 kg together. Up to 10 in a slot."));
+    CHECK(b.reads("1.0 kg each, 4.0 kg together"));
     b.screen.update(b.in, {31.0f, 0.88f}, 0.016f);
     CHECK(b.reads("Speed 88%, no slide, slower sprint."));
     b.screen.update(b.in, {46.0f, 0.88f}, 0.016f);
