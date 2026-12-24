@@ -5,16 +5,24 @@ Drawn round the Bodkin where it lies in guns_c.py (-y is the muzzle, z up, metre
 where it puts the gun. The mouth and the foot are open: a longer pistol looks out below. One mesh, one picture;
 the shade of its corners is in the picture, because props carry no other."""
 import json
+import math
 import os
+import random
 import struct
 import sys
 
-import bpy  # noqa: F401  first: the next ones come with it
+import bpy  # first: the next ones come with it
+import bmesh
 import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import export_guns as X  # noqa: E402
+import kit  # noqa: E402
 import real as R  # noqa: E402
+
+C, D = bpy.context, bpy.data
 
 R.paint("leather", "#2B2520", under="#5E4C38", rough=.72, wear=.75, dust=.45, streak=.2, grain=.0016, bump=.35, rv=.10)
 R.paint("webbing", "#3B3A33", under="#5A584E", rough=.92, wear=.4, dust=.5, streak=.1, grain=.0009, bump=.5, rv=.05)
@@ -50,6 +58,145 @@ def draw():
     R.prism([(-.020, -.004), (-.020, .060), (.060, .064), (.168, .056), (.172, .010), (.060, .000)], .005, "leather", at=half + .010, bevel=.0018)
     for z in (.016, .048):
         R.disc((half + .0135, .156, z), (1, 0, 0), .0048, .003, "steel", seg=18, bevel=.001)
+
+
+def unseen(objs):
+    """Faces of a piece that no line from outside reaches: inside the shell, under a screw, between two solids."""
+    verts, polys, owner = [], [], []
+    for o in objs:
+        n = len(verts)
+        verts += [v.co.copy() for v in o.data.vertices]
+        for f in o.data.polygons:
+            polys.append([n + i for i in f.vertices])
+            owner.append((o, f.index))
+    tree = BVHTree.FromPolygons(verts, polys)
+    rng = random.Random(7)
+    ways = []
+    for i in range(48):                                    # evenly round the ball
+        z, a = 1 - 2 * (i + .5) / 48, i * 2.399963
+        r = math.sqrt(1 - z * z)
+        ways.append(Vector((r * math.cos(a), r * math.sin(a), z)))
+    gone = {}
+    for poly, (o, index) in zip(polys, owner):
+        f = o.data.polygons[index]
+        c = f.center
+        spots = [c] + [c.lerp(verts[i], .8) for i in poly[:: max(1, len(poly) // 4)]]
+        seen = False
+        for p in spots:
+            q = p + f.normal * 2e-4
+            for w in rng.sample(ways, len(ways)):
+                if w.dot(f.normal) > .05 and tree.ray_cast(q, w)[0] is None:
+                    seen = True
+                    break
+            if seen:
+                break
+        if not seen:
+            gone.setdefault(o, []).append(index)
+    return gone
+
+
+def join(name):
+    """All pieces in one mesh to unwrap and bake; which piece a face is of stays with it."""
+    order = [n for n, p in R.S.parts.items() if p["objs"]]
+    bm = bmesh.new()
+    bm.faces.layers.int.new("piece")
+    mats, before = [], 0
+    for index, piece in enumerate(order):
+        objs = R.S.parts[piece]["objs"]
+        gone = unseen(objs)
+        for o in objs:
+            tmp = bmesh.new()
+            tmp.from_mesh(o.data)
+            before += sum(len(f.verts) - 2 for f in tmp.faces)
+            tmp.faces.ensure_lookup_table()
+            own = tmp.faces.layers.int.new("piece")
+            names = [m.name for m in o.data.materials]
+            for f in tmp.faces:
+                n = names[min(f.material_index, len(names) - 1)]
+                if n not in mats:
+                    mats.append(n)
+                f.material_index = mats.index(n)
+                f[own] = index
+            bmesh.ops.delete(tmp, geom=[tmp.faces[i] for i in gone.get(o, [])], context="FACES")
+            me = D.meshes.new("t")
+            tmp.to_mesh(me)
+            tmp.free()
+            if len(me.polygons):
+                bm.from_mesh(me)
+            D.meshes.remove(me)
+    me = D.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    for n in mats:
+        me.materials.append(kit.mat(n))
+    for piece in order:
+        for o in R.S.parts[piece]["objs"]:
+            D.objects.remove(o)
+    ob = D.objects.new(name, me)
+    C.scene.collection.objects.link(ob)
+    C.view_layer.objects.active = ob
+    ob.select_set(True)
+    print(f"[{name}] {before} triangles drawn, {sum(len(p.vertices) - 2 for p in me.polygons)} of them can be seen", flush=True)
+    return ob, order
+
+
+def unwrap(ob):
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.smart_project(angle_limit=math.radians(50), island_margin=.0012, scale_to_bounds=False)
+    bpy.ops.uv.select_all(action="SELECT")
+    bpy.ops.uv.average_islands_scale()
+    bpy.ops.uv.pack_islands(margin=.0012, rotate=True, shape_method="AABB")
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+
+def bake(ob, scale, size, samples):
+    """Colour, roughness, metal and occlusion of the drawn surfaces, without any light in them."""
+    img = D.images.new("bake", size, size, float_buffer=True)
+    img.colorspace_settings.name = "Non-Color"
+    nodes = {}
+    for m in ob.data.materials:
+        R._build(m, scale)
+        nt = m.node_tree
+        b = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+        out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+        e, t = nt.nodes.new("ShaderNodeEmission"), nt.nodes.new("ShaderNodeTexImage")
+        t.image = img
+        nt.nodes.active = t
+        nodes[m.name] = (nt, b, out, e)
+    kit._cycles(samples)
+    C.scene.render.bake.margin = 8
+    C.scene.cycles.max_bounces = 0
+    def into(nt, b, socket, to):
+        s = b.inputs[socket]
+        if s.links:
+            nt.links.new(s.links[0].from_socket, to)
+        elif socket == "Base Color":
+            to.default_value = tuple(s.default_value)
+        else:
+            to.default_value = s.default_value
+
+    for nt, b, out, e in nodes.values():
+        into(nt, b, "Base Color", e.inputs[0])
+        nt.links.new(e.outputs[0], out.inputs[0])
+    bpy.ops.object.bake(type="EMIT")
+    colour = pixels(img)
+    for nt, b, out, e in nodes.values():                   # the other three in one go
+        ao, all3 = nt.nodes.new("ShaderNodeAmbientOcclusion"), nt.nodes.new("ShaderNodeCombineColor")
+        ao.samples = 6
+        ao.inputs["Distance"].default_value = .03          # soft shade in the corners, for light from all round
+        nt.links.new(ao.outputs["AO"], all3.inputs[0])
+        into(nt, b, "Roughness", all3.inputs[1])
+        into(nt, b, "Metallic", all3.inputs[2])
+        nt.links.new(all3.outputs[0], e.inputs[0])
+    bpy.ops.object.bake(type="EMIT")
+    return colour, pixels(img)
+
+
+def pixels(img):
+    a = np.empty(img.size[0] * img.size[1] * 4, np.float32)
+    img.pixels.foreach_get(a)
+    return a.reshape(img.size[1], img.size[0], 4)[::-1, :, :3].copy()
 
 
 def write(path, ob, rgb):
@@ -91,9 +238,9 @@ def main():
     os.makedirs(out, exist_ok=True)
     R.begin()
     draw()
-    ob, _ = X.join("holster")
-    X.unwrap(ob)
-    colour, rest = X.bake(ob, 1.0, 1024, 8)
+    ob, _ = join("holster")
+    unwrap(ob)
+    colour, rest = bake(ob, 1.0, 1024, 8)
     write(os.path.join(out, "gear_holster.glb"), ob, X.srgb(colour * (.35 + .65 * rest[..., :1])))
 
 

@@ -8,11 +8,11 @@ import kit
 import real as R
 from real import *  # noqa: F401,F403
 
-paint("shell", "#B4B3AA", under="#3A3B3B", rough=.52, wear=.5, dust=.6, streak=.5, grain=.0012, bump=.03, rv=.12)
-paint("shell2", "#A3A298", under="#3A3B3B", rough=.58, wear=.7, dust=.65, streak=.6, grain=.0012, bump=.04, rv=.14)
-paint("graphite", "#2E3032", under="#5A5D5F", rough=.5, wear=.5, dust=.45, streak=.3, grain=.0012, bump=.04, rv=.12)
+paint("shell", "#B4B3AA", under="#3A3B3B", rough=.52, wear=.5, dust=.36, streak=.5, grain=.0012, bump=.03, rv=.12)
+paint("shell2", "#A3A298", under="#3A3B3B", rough=.58, wear=.7, dust=.4, streak=.6, grain=.0012, bump=.04, rv=.14)
+paint("graphite", "#2E3032", under="#5A5D5F", rough=.5, wear=.5, dust=.14, streak=.3, grain=.0012, bump=.04, rv=.12)
 paint("tile", "#A9A79B", under="#57534B", rough=.66, wear=.8, dust=.7, streak=.65, grain=.004, bump=.09, rv=.16)
-paint("grip", "#232426", under="#3A3B3C", rough=.72, wear=.2, dust=.3, streak=0, grain=.0011, bump=.5, rv=.08)
+paint("grip", "#232426", under="#3A3B3C", rough=.72, wear=.2, dust=.18, streak=0, grain=.0011, bump=.5, rv=.08)
 paint("mark", "#3B3D3E", under="#A3A298", rough=.6, wear=.3, dust=.3, streak=.2)
 paint("coil", "#4E3528", under="#7A5038", rough=.5, metal=.8, wear=.3, dust=.6, streak=.4)
 
