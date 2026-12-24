@@ -109,7 +109,7 @@ std::vector<size_t> cutMesh(const ModelData& gun, size_t part, const std::array<
     for (size_t s = 0; s < kSlotCount; ++s)
         if (name == slotName(static_cast<GunSlot>(s))) return all(s);
     if (name == "bolt" || name == "slide") return all(kGunAction);
-    if (name == "body") return all(kGunBody);
+    if (name == "body" || name == "foretip") return all(kGunBody);
     whole.skin = gun.parts[part].mesh.skin;
     return cutGun(whole, places, std::max(gun.skeleton.find("bolt"), gun.skeleton.find("slide")), magazine);
 }
@@ -183,7 +183,7 @@ std::shared_ptr<GunArt> loadGunArt(Renderer& r, const std::array<ModelRef, kWeap
                     }
                     mesh.indices.push_back(v);
                 }
-                if (!mesh.indices.empty()) art->guns[gun][c].push_back({r.createMesh(mesh), material(*guns[gun], p)});
+                if (!mesh.indices.empty()) art->guns[gun][c].push_back({r.createMesh(mesh), material(*guns[gun], p), data->parts[p].name == "foretip"});
             }
         }
     }
@@ -245,7 +245,9 @@ TextureRef GunPictures::take(const std::vector<Shot>& shots, const Camera& camer
 TextureRef GunPictures::gun(const GunLoadout& loadout, int gun, std::optional<GunSlot> without) {
     if (!ready()) return nullptr;
     const auto& cuts = m_art->guns[static_cast<size_t>(gun)];
-    std::vector<Shot> shots{{&cuts[kGunBody], mat4(1.0f)}, {&cuts[kGunAction], mat4(1.0f)}};
+    GunPieces body = cuts[kGunBody];
+    if (without != GunSlot::Barrel && !GunArt::keepsTip(loadout.fitted(gun, GunSlot::Barrel))) std::erase_if(body, [](const GunPiece& p) { return p.tip; });
+    std::vector<Shot> shots{{&body, mat4(1.0f)}, {&cuts[kGunAction], mat4(1.0f)}};
     for (size_t s = 0; s < kSlotCount; ++s) {
         const GunSlot slot = static_cast<GunSlot>(s);
         if (without == slot) continue;

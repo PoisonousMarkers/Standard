@@ -65,11 +65,11 @@ vec3 GunParts::muzzle(const PlayerModel& player, const GunLoadout& loadout, int 
     return player.muzzle() + mat3(player.gunFrame(gun).body) * vec3(0.0f, 0.0f, -loadout.muzzleAhead(gun));
 }
 
-void GunParts::draw(size_t gun, size_t cut, const GunPieces& pieces, const mat4& at, float opacity) {
+void GunParts::draw(size_t gun, size_t cut, const GunPieces& pieces, const mat4& at, float opacity, bool tip) {
     for (size_t i = 0; i < kMost; ++i) {
         const Entity e = m_drawn[gun][cut][i];
         MeshRenderer& r = m_world->get<MeshRenderer>(e);
-        r.visible = i < pieces.size() && opacity > 0.02f;
+        r.visible = i < pieces.size() && opacity > 0.02f && (tip || !pieces[i].tip);
         if (!r.visible) continue;
         r.mesh = pieces[i].mesh;
         r.material = pieces[i].material;
@@ -87,7 +87,9 @@ void GunParts::pose(const PlayerModel& player, const GunLoadout& loadout, const 
             if (f.opacity <= 0.0f) continue;
             make(gun);
         }
-        draw(gun, kGunBody, m_art->guns[gun][kGunBody], f.body, f.opacity);
+        const GunMod* barrel = loadout.fitted(g, GunSlot::Barrel);
+        if (f.change < 1.0f && f.changing == GunSlot::Barrel && partSwap(f.change).fresh) barrel = loadout.catalog().find(coming);
+        draw(gun, kGunBody, m_art->guns[gun][kGunBody], f.body, f.opacity, GunArt::keepsTip(barrel));
         draw(gun, kGunAction, m_art->guns[gun][kGunAction], f.action, f.opacity);
         for (size_t s = 0; s < kSlotCount; ++s) {
             const GunSlot slot = static_cast<GunSlot>(s);

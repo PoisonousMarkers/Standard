@@ -107,6 +107,35 @@ TEST_CASE("gun art: every mod has a model, and it fits where the numbers say") {
     }
 }
 
+TEST_CASE("gun art: a barrel too short for the end of the body goes on without it") {
+    const auto scupper = gltf::parseFile(kAssets + "models/stage-03/scupper.glb");
+    REQUIRE(scupper.has_value());
+    float tip = 0.0f; // how far ahead of the shortened barrel's muzzle the end of the body reaches
+    const GunPlaces p = places();
+    const Cut gun = cut(1, p);
+    bool found = false;
+    for (size_t i = 0; i < scupper->parts.size(); ++i) {
+        if (scupper->parts[i].name != "foretip") continue;
+        found = true;
+        MeshData whole;
+        for (const size_t to : cutMesh(*scupper, i, p[1], whole)) CHECK(to == kGunBody);
+        for (const Vertex& v : whole.vertices) tip = std::min(tip, v.position.z);
+    }
+    CHECK(found);
+    int shorter = 0;
+    CHECK(GunArt::keepsTip(nullptr));
+    const GunModCatalog c = mods();
+    for (const GunMod& mod : c.mods) {
+        if (mod.slot != GunSlot::Barrel) continue;
+        CAPTURE(mod.id);
+        CHECK(GunArt::keepsTip(&mod) == (mod.muzzle > -0.05f));
+        if (mod.gun != 1 || GunArt::keepsTip(&mod)) continue;
+        ++shorter;
+        CHECK(tip < gun.muzzle(static_cast<size_t>(GunSlot::Barrel)) - mod.muzzle + 0.02f); // it would stand round the muzzle, or ahead of it
+    }
+    CHECK(shorter == 3);
+}
+
 TEST_CASE("gun art: a file of places with a mistake is refused, and what was loaded stays") {
     GunPlaces p = places();
     const vec3 was = p[0][0].at;
