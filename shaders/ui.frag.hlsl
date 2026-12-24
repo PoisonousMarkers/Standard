@@ -1,5 +1,6 @@
 // Game UI quads (ui/UiDraw.h). params: x = corner radius, y = border width,
-// z = softness (shadow blur), w = mode (0 shape, 1 shadow, 2 SDF text).
+// z = softness (shadow blur), w = mode (0 shape, 1 shadow, 2 SDF text,
+// 8 levels: x = the level, y = the next one, z = pixels for one unit).
 #include "common.hlsli"
 
 SD_TEXTURE2D(UiTexture, 0);
@@ -23,10 +24,49 @@ float roundBox(float2 p, float2 halfSize, float radius) {
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
 }
 
+// A picture of heights (UiDrawList::levels): the mean of its channels is how high it is, 0 to 1. All that lies under the level
+// is washed over, with a line along the edge and thinner ones that follow it, as on engraved charts. What lies between the
+// level and the next one is hatched. Lengths are pixels on the screen, so the lines stay fine however large the picture is.
+float levelAt(float2 uv) { return dot(SAMPLE_LOD(UiTexture, uv, 0.0), 0.25); }
+float4 levels(float2 uv, float2 local, float level, float next, float unit, float4 fill, float4 edge) {
+    float2 size;
+    UiTexture.GetDimensions(size.x, size.y);
+    float2 perPixel = float2(length(ddx(uv) * size), length(ddy(uv) * size)); // texels
+    float2 reach = max(perPixel, 1.0) * 1.5;
+    float2 texel = reach / size;
+    float h = levelAt(uv);
+    float2 slope = float2(levelAt(uv + float2(texel.x, 0.0)) - levelAt(uv - float2(texel.x, 0.0)), levelAt(uv + float2(0.0, texel.y)) - levelAt(uv - float2(0.0, texel.y)));
+    slope /= 2.0 * reach / perPixel; // of the height, for a pixel
+    float steep = max(length(slope), 2e-6);
+    float away = (level - h) / steep / unit; // about how far the edge is, more than 0 in the water
+    float inside = saturate(away * unit + 0.5);
+    float aa = 0.6 / unit;
+    float waves = 0.0;
+    for (int i = 1; i <= 3; ++i) {
+        float at = 1.0 + 4.6 * i + 0.7 * i * i;
+        waves = max(waves, (0.62 - 0.15 * i) * (1.0 - smoothstep(0.35, 0.55 + aa, abs(away - at))));
+    }
+    float shore = 1.0 - smoothstep(0.9, 1.0 + aa, abs(away - 0.4));
+    float deep = saturate((level - h) * 2.2);
+    float4 c = float4(fill.rgb, fill.a * (0.78 + 0.5 * deep) * inside);
+    float ink = edge.a * max(shore, waves * inside);
+    if (next > level) {
+        float soon = saturate((next - h) / steep + 0.5) * (1.0 - inside);
+        float stripe = abs(frac((local.x + local.y) / (7.0 * unit)) - 0.5) * 7.0; // units from the middle of a stripe
+        ink = max(ink, edge.a * 0.62 * soon * (1.0 - smoothstep(0.35, 0.6 + aa, stripe)));
+        float rim = 1.0 - smoothstep(0.4, 0.6 + aa, abs((next - h) / steep / unit));
+        ink = max(ink, edge.a * 0.7 * rim * (1.0 - inside));
+    }
+    float a = ink + c.a * (1.0 - ink);
+    return float4((edge.rgb * ink + c.rgb * c.a * (1.0 - ink)) / max(a, 1e-4), a);
+}
+
 float4 main(PSInput input) : SV_Target0 {
     float mode = input.params.w;
     float4 c;
-    if (mode > 1.5) {
+    if (mode > 7.5) {
+        c = levels(input.uv, input.shape.xy, input.params.x, input.params.y, max(input.params.z, 0.1), input.color, input.borderColor);
+    } else if (mode > 1.5) {
         // SDF text: 0.5 is the glyph edge; fwidth keeps the edge one pixel wide at any size.
         float dist = SAMPLE(UiTexture, input.uv).a;
         float w = max(fwidth(dist) * 0.7, 1e-4);

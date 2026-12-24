@@ -375,7 +375,7 @@ void controls(UiNode& parent, bool tests) {
         {"Roll", "Left Alt", "RB"},                 {"Aim, fire", "Right, left mouse", "LT, RT"}, {"Reload", "R", "X"},
         {"Change gun", "1 2 3 or wheel", "Y"},      {"Gun parts", "G", "D-pad left"},   {"Bandage", "H", "D-pad down"},     {"Stim", "J", "Hold D-pad down"},
         {"Throw or place", "Hold 4 5 6, let go", "Hold D-pad right"},
-        {"Open, search", "E", "X"},         {"Pick up, use", "E", "Hold X"},      {"Your pack", "Tab", "View"},        {"All ways out", "Hold V", "Hold LB"}, {"Swap shoulder", "Q", "D-pad up"}, {"Pause", "Esc", "Start"},
+        {"Open, search", "E", "X"},         {"Pick up, use", "E", "Hold X"},      {"Your pack", "Tab", "View"},        {"Map", "M", "Hold View"},        {"All ways out", "Hold V", "Hold LB"}, {"Swap shoulder", "Q", "D-pad up"}, {"Pause", "Esc", "Start"},
     };
     UiNode& list = parent.add<UiNode>();
     list.setGap(4.0f);
@@ -736,6 +736,12 @@ void RaidPages::out(const RaidOutInfo& info, RaidOutFocus from) {
     back.setId("out_back");
     back.onClick([self] { self->actions.toTown(); });
 
+    if (m->actions.chart) {
+        UiButton& chart = button(*right, "Study the map", "The ways out, the sea and your own marks. Key M.", "course");
+        chart.setId("out_chart");
+        chart.setMargin(UiEdges(0.0f, 0.0f, 0.0f, 6.0f));
+        chart.onClick([self] { self->actions.chart(); });
+    }
     if (!info.pack.empty()) {
         heading(*right, "pack", "A lost pack waits on the wrack line");
         label(*right, joined(info.pack) + ". " + info.packNote, 20.0f, kWhite).setWidth(fill()).setMargin(UiEdges(0.0f, 0.0f, 0.0f, 10.0f));

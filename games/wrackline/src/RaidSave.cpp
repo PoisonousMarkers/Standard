@@ -37,6 +37,7 @@ Json RaidProfile::toJson() const {
     Json j = {{"raids", raids}, {"difficulty", static_cast<int>(difficulty)}, {"home", home}, {"pack", pack ? toSave(*pack) : Json()}, {"raid", raid},
             {"setOut", setOut}, {"packThen", packThen ? toSave(*packThen) : Json()}};
     if (ground != "grey") j["ground"] = ground; // saves from before there was another have none
+    if (chart.is_object() && !chart.empty()) j["chart"] = chart; // the same
     return j;
 }
 
@@ -56,6 +57,7 @@ bool RaidProfile::fromJson(const Json& j, RaidProfile& out) {
         if (!j["ground"].is_string()) return false;
         p.ground = j["ground"].get<std::string>();
     }
+    if (j.contains("chart")) p.chart = j["chart"];
     if (!j["packThen"].is_null() && !fromSave(j["packThen"], p.packThen.emplace())) return false;
     if (!j["pack"].is_null() && !fromSave(j["pack"], p.pack.emplace())) return false;
     out = std::move(p);

@@ -127,6 +127,12 @@ void RaidScene::opened() {
     m_props.build(world(), m_art, m_game->map(), m_rules, *m_land);
     m_props.place(nullptr, true);
     m_raidHud.build(*this, !real());
+    m_chart.build(*this, m_notes, [this] { handsBack(); }, {}); // it is saved with the raid
+    if (const std::string map = m_land->chart(); !map.empty()) {
+        std::string why;
+        m_chart.prepare(ChartSheet::load(map, &why), app().renderer());
+        if (!m_chart.ready()) SD_WARN("no map: {}", why);
+    }
     RaidSounds::prepare(m_soundscape.bank());
     RaidPageActions a;
     a.goOn = [this] { goOn(); };
@@ -219,6 +225,11 @@ void RaidScene::save(bool playing) {
     SD_PROFILE_SCOPE("Save the raid");
     m_sinceSave = 0.0f;
     JobSystem* const later = playing ? &app().jobs() : nullptr;
+    if (m_game->running() && m_page != Page::Start && !m_land->chart().empty()) {
+        Json& kept = profile().chart;
+        if (!kept.is_object()) kept = Json::object();
+        kept[m_land->key()] = m_notes.save();
+    }
     if (real()) {
         if (m_campaign->out()) m_campaign->keep(*m_game);
         m_saveError.clear();
@@ -235,6 +246,7 @@ void RaidScene::save(bool playing) {
 
 void RaidScene::halt(Page page) {
     if (m_screen.visible()) closePack();
+    m_chart.close();
     m_page = page;
     if (m_game->raid()) m_game->raid()->setPaused(true);
     m_hud.setVisible(false);
@@ -306,6 +318,7 @@ void RaidScene::started() {
     m_raidHud.clear();
     clearShow();
     m_raidSounds.arrive(app().audio(), m_soundscape, *m_game);
+    readChart();
     goPlay();
     save();
     m_props.place(m_game->raid(), true);
@@ -332,6 +345,7 @@ void RaidScene::goOn() {
     m_result.reset();
     clearShow();
     m_raidSounds.arrive(app().audio(), m_soundscape, *m_game);
+    readChart();
     goPlay();
     m_sinceSave = 0.0f;
     m_props.place(m_game->raid(), true);
@@ -341,6 +355,7 @@ void RaidScene::goOn() {
 void RaidScene::finish() {
     const Raid& raid = *m_game->raid();
     if (m_screen.visible()) closePack();
+    m_chart.close();
     m_result = raid.result();
     m_oldPackGone = raid.lostPack().has_value();
     m_oldPackRaid = m_oldPackGone ? raid.lostPack()->raid : 0;
@@ -445,7 +460,7 @@ void RaidScene::fixedUpdate(float dt) {
     if (skip) m_game->skipAhead(60.0f);
     if (std::exchange(m_hurt, false)) m_game->hurt(50.0f, m_sim->motor().feet() + yawForward(m_sim->yaw()) * 3.0f);
     busyHands();
-    m_game->step(m_input, {std::exchange(m_use, false), !m_screen.visible(), m_screen.openCase()}, dt);
+    m_game->step(m_input, {std::exchange(m_use, false), !covered(), m_screen.openCase()}, dt);
     m_input.walkOnly = false;
     stepped();
     lootEvents();
@@ -471,10 +486,85 @@ void RaidScene::update(float dt) {
     }
     PackScene::update(dt);
     if (m_screen.visible() && (menuOpen() || !m_sim->alive())) closePack();
+    stepChart(dt);
     updatePack(dt);
     if (m_siteShot) m_lootHud.update({.visible = false});
     else lootHud(!m_game->prompt().empty());
     if (!m_settings.visible()) m_pages.update();
+}
+
+// --- The map ----------------------------------------------------------------------------------
+
+void RaidScene::readChart() {
+    const Json& kept = profile().chart;
+    m_notes.load(kept.is_object() && kept.contains(m_land->key()) ? kept[m_land->key()] : Json());
+}
+
+void RaidScene::openChart(bool atOnce) {
+    if (!m_chart.ready()) {
+        m_notice = "There is no map of this place";
+        return;
+    }
+    if (m_screen.visible()) closePack();
+    m_chartHealth = m_sim->health();
+    m_sprintOn = m_aimOn = false;
+    m_chart.preview({});
+    m_chart.open(atOnce);
+    app().window().setRelativeMouse(false);
+}
+
+// M, or View held. The game goes on behind it: you can walk, and a hit makes you put it away.
+void RaidScene::stepChart(float dt) {
+    if (!m_game->running()) return;
+    const vec3 feet = m_sim->motor().feet();
+    if (m_page == Page::Play) m_notes.walk(profile().raids, {feet.x, feet.z});
+    const Input& in = app().input();
+    const bool view = m_viewHeld >= kViewHold, asked = in.pressed(SDL_SCANCODE_M) || (view && !m_viewWas);
+    m_viewWas = view;
+    const bool can = m_page == Page::Play && !menuOpen() && !m_bench.visible() && m_sim->alive();
+    if (m_chart.visible()) {
+        if (asked || !can || m_sim->health() < m_chartHealth - 0.01f) {
+            m_chart.close();
+            handsBack();
+            return;
+        }
+        m_chartHealth = m_sim->health();
+        m_chart.update(app().input(), chartState(), dt);
+    } else if (asked && can) {
+        openChart();
+    }
+}
+
+ChartState RaidScene::chartState() const {
+    const Raid& raid = *m_game->raid();
+    const vec3 feet = m_sim->motor().feet();
+    ChartState s;
+    s.raid = true;
+    s.head = clockText(raid.left()) + " left";
+    const Phase p = raid.phase();
+    s.line = std::string(phaseName(p)) + (p == Phase::Ebb ? ": the sea is going out" : p == Phase::Slack ? ": the sea is at its lowest" : p == Phase::Flood ? ": the water is rising" : p == Phase::LastWater ? ": time to get out" : "");
+    s.you = {feet.x, feet.z};
+    s.yaw = m_sim->yaw();
+    s.seconds = raid.seconds();
+    s.length = static_cast<double>(raid.times().length);
+    s.slackFrom = static_cast<double>(raid.times().slackFrom);
+    s.floodFrom = static_cast<double>(raid.times().floodFrom);
+    s.tide = &raid.tide();
+    for (size_t i = 0; i < raid.exits(); ++i) {
+        const ExitPlace& place = raid.place(i);
+        const Raid::Window w = raid.window(i);
+        ChartState::Way way{.name = place.name, .kind = place.kind, .at = {place.at.x, place.at.z}, .from = w.from, .to = w.to, .used = raid.exit(i).state == Raid::ExitState::Used};
+        if (i < m_exits.size()) way.status = m_exits[i].status, way.open = m_exits[i].open, way.now = m_exits[i].now;
+        s.ways.push_back(std::move(way));
+    }
+    for (const RaidLand::Low& l : m_land->sites()) s.sites.push_back({l.name, l.height});
+    if (raid.lostPack()) s.pack = vec2(raid.lostPack()->at.x, raid.lostPack()->at.z);
+    if (m_game->help.heavyPatrols)
+        for (const HeavyPatrol& h : heavyPatrols(*m_land))
+            if (!m_game->help.hearGantry || h.machine != robotName(RobotKind::Gantry)) s.machines.push_back({h.machine, {h.at.x, h.at.z}});
+    if (m_game->help.hearGantry)
+        if (const auto at = m_game->gantryAt()) s.machines.push_back({robotName(RobotKind::Gantry), glm::round(vec2(at->x, at->z) / 40.0f) * 40.0f, true}); // about there
+    return s;
 }
 
 // --- Drawing ----------------------------------------------------------------------------------
@@ -538,8 +628,8 @@ void RaidScene::draw(float alpha, float dt) {
 
 void RaidScene::updateHud(float dt) {
     const bool bare = m_siteShot || (m_raidShot >= 13 && m_raidShot <= 19);
-    m_hud.setVisible(m_page == Page::Play && !bare);
-    m_raidHud.setVisible(!bare);
+    m_hud.setVisible(m_page == Page::Play && !bare && !m_chart.visible());
+    m_raidHud.setVisible(!bare && !m_chart.visible());
     m_raidHud.say(std::exchange(m_notice, {}), "notice", true); // all that is said comes in one place
     PackScene::updateHud(dt);
     RaidHudState s;
@@ -581,6 +671,7 @@ void RaidScene::updateHud(float dt) {
         else if (open && !now && place.kind != ExitKind::Hatch && w.to < kNever) status = "Closes in " + clockText(closes);
         s.exits.push_back({place.name, status, place.kind, glm::length(raid.afloat(place.at) - feet), now, open, waits ? opens : kNever});
     }
+    m_exits = s.exits;
     const Input& in = app().input();
     s.all = in.held(SDL_SCANCODE_V) || in.held(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) || m_showAll;
     if (in.lastDevice() == InputDevice::Gamepad) s.allKey = "LB";

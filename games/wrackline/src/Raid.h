@@ -82,6 +82,7 @@ public:
     Phase phase() const { return phaseAt(m_seconds); }
     Phase phaseAt(double seconds) const;
     float water() const { return m_tide.height(m_seconds); }
+    const RaidTide& tide() const { return m_tide; }
     double untilFlooded(float ground) const; // seconds; 0 if it is under water now, kNever if it stays dry
     const RaidTimes& times() const { return m_t; }
     Difficulty difficulty() const { return m_difficulty; }

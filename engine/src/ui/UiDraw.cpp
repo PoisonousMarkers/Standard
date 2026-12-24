@@ -79,6 +79,25 @@ void UiDrawList::image(const Texture* texture, vec2 pos, vec2 size, vec4 tint, v
     quad(pos, pos + size, uv0, uv1, c, vec4(radius, 0.0f, 1.0f, Shape), c, vec2(radius > 0.0f ? 1.0f : 0.0f));
 }
 
+void UiDrawList::imageTurned(const Texture* texture, vec2 centre, vec2 size, float angle, vec4 tint) {
+    if (size.x <= 0.0f || size.y <= 0.0f || tint.a <= 0.0f) return;
+    command(texture, nullptr);
+    const vec4 c = convert(tint);
+    const size_t first = m_vertices.size();
+    quad(centre - size * 0.5f, centre + size * 0.5f, vec2(0.0f), vec2(1.0f), c, vec4(0.0f, 0.0f, 1.0f, Shape), c, vec2(1.0f));
+    const float co = std::cos(angle), si = std::sin(angle); // the shape's own place stays as it was: the shader sees it upright
+    for (size_t i = first; i < m_vertices.size(); ++i) {
+        const vec2 d = m_vertices[i].position - centre;
+        m_vertices[i].position = centre + vec2(d.x * co - d.y * si, d.x * si + d.y * co);
+    }
+}
+
+void UiDrawList::levels(const Texture* heights, vec2 pos, vec2 size, const Level& look, vec2 uv0, vec2 uv1) {
+    if (!heights || size.x <= 0.0f || size.y <= 0.0f) return;
+    command(heights, nullptr);
+    quad(pos, pos + size, uv0, uv1, convert(look.fill), vec4(look.level, look.next, look.unit, Levels), convert(look.edge), vec2(0.0f));
+}
+
 void UiDrawList::nineSlice(const Texture* texture, vec2 pos, vec2 size, vec4 slice, vec4 tint, float scale) {
     if (!texture || texture->width() == 0 || texture->height() == 0) {
         image(texture, pos, size, tint);
