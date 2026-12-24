@@ -56,7 +56,7 @@ constexpr PictureLook kLooks[] = {
          p.lensHalo = std::max(p.lensHalo, 0.9f), p.vignette += 0.25f;
      }},
     {"Bleached", "Silver left in the film: hard and pale", [](PostProcess& p) {
-         p.contrast *= 1.55f, p.saturation *= 0.36f, p.exposure += 0.18f, p.sharpen *= 1.25f, p.vignette += 0.20f;
+         p.contrast *= 1.65f, p.saturation *= 0.34f, p.temperature += 0.15f, p.exposure += 0.60f, p.sharpen *= 1.25f, p.vignette += 0.20f;
      }},
     {"Scorched", "Dust, rust and heat", [](PostProcess& p) {
          p.temperature += 0.95f, p.tint += 0.12f, p.contrast *= 1.30f, p.saturation *= 1.45f, p.tonemapper = Tonemapper::ACES, p.exposure -= 0.20f;
@@ -77,14 +77,14 @@ constexpr PictureLook kLooks[] = {
          p.bloomIntensity += 0.16f, p.lensHalo = 1.0f, p.chromaticAberration = 0.6f, p.vignette += 0.35f;
      }},
     {"Bright and clean", "Clear colours, no haze on the lens", [](PostProcess& p) {
-         p.exposure += 0.30f, p.contrast *= 1.16f, p.saturation *= 1.70f, p.temperature += 0.12f, p.lensDirt = 0.0f, p.lensHalo = 0.0f, p.vignette = 0.0f;
+         p.exposure += 0.50f, p.contrast *= 1.22f, p.saturation *= 2.10f, p.temperature += 0.05f, p.lensDirt = 0.0f, p.lensHalo = 0.0f, p.vignette = 0.0f;
          p.sharpen *= 1.2f;
      }},
     {"Noir", "Black and white, deep shadows", [](PostProcess& p) {
          p.saturation = 0.0f, p.contrast *= 1.72f, p.exposure += 0.15f, p.vignette += 0.75f, p.bloomIntensity += 0.06f;
      }},
     {"Embers", "Grey, but for what is red or amber", [](PostProcess& p) {
-         p.contrast *= 1.15f, p.vignette += 0.40f;
+         p.contrast *= 1.12f, p.saturation *= 1.40f, p.exposure += 0.20f, p.vignette += 0.30f;
          styled(p, PictureStyle::WarmOnly);
      }},
     {"Two inks", "Printed in red and cream", [](PostProcess& p) { inTwo(p, PictureStyle::TwoTone, 0x1a0b1c, 0xffe3b8), p.contrast *= 1.12f; }},
@@ -105,8 +105,8 @@ constexpr PictureLook kLooks[] = {
      }},
     {"Storybook", "Watercolour and a fine pen", [](PostProcess& p) {
          painted(p, 8.0f, 0.6f);
-         p.brushTexture = 0.4f, p.inkLines = 1.1f, p.inkWidth = 1.7f, p.pigmentEdges = 0.9f, p.paperGrain = 1.0f, p.wobble = 2.4f;
-         p.saturation *= 1.55f, p.exposure += 0.80f, p.contrast *= 0.94f, p.lift += vec3(0.05f, 0.045f, 0.03f), p.highlightTint += vec3(0.07f, 0.04f, -0.03f);
+         p.brushTexture = 0.4f, p.inkLines = 1.7f, p.inkWidth = 2.0f, p.pigmentEdges = 0.9f, p.paperGrain = 1.0f, p.wobble = 2.4f;
+         p.saturation *= 1.55f, p.exposure += 1.05f, p.contrast *= 0.90f, p.lift += vec3(0.10f, 0.09f, 0.06f), p.highlightTint += vec3(0.07f, 0.04f, -0.03f);
          p.vignette = 0.0f;
      }},
     {"Pencil", "Hatching on paper", [](PostProcess& p) { inTwo(p, PictureStyle::Pencil, 0x2b2c33, 0xf1ebdd), p.vignette = 0.0f; }},
@@ -174,12 +174,12 @@ protected:
         };
         const vec4 cream(0.93f, 0.92f, 0.89f, 1.0f), soft(0.93f, 0.92f, 0.89f, 0.72f);
         const TextLayout lines[] = {laid(number, 17.0f, false, soft), laid(l.name, 34.0f, true, cream), laid(l.what, 19.0f, false, cream),
-                                    laid("L  next      O  back      hold L  as it is", 15.0f, false, soft)};
+                                    laid("L  next      O  back      hold L  as it is", 18.0f, false, cream)};
         const float gaps[] = {0.0f, 0.0f, 3.0f, 9.0f};
         vec2 all(0.0f);
         for (size_t i = 0; i < std::size(lines); ++i) all = {std::max(all.x, lines[i].size.x), all.y + gaps[i] + lines[i].size.y};
         // Nearly solid: it has to be read over every one of them.
-        const vec2 edge(28.0f, 14.0f), at((size.x - all.x) * 0.5f, size.y * 0.57f); // clear of the clock, the aim and the notices
+        const vec2 edge(28.0f, 14.0f), at((size.x - all.x) * 0.5f, size.y * 0.59f); // clear of the clock, the aim and the notices
         list.rect((at - edge) * k, (all + edge * 2.0f) * k, vec4(0.035f, 0.04f, 0.045f, 0.86f * alpha), 5.0f * k);
         float y = at.y;
         for (size_t i = 0; i < std::size(lines); ++i) {

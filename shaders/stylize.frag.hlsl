@@ -179,12 +179,12 @@ float3 pencil(float2 uv, float px) {
     const float3 c = flattened(bent, 3.0 * px);
     const float l = saturate((luminance(c) - 0.5) * 1.35 + 0.54);
     const float tooth = noise2(p / 1.6) * 0.6 + noise2(p / 3.7 + 9.0) * 0.4;
-    float g = strokes(p, 0.72, 5.0, smoothstep(0.80, 0.50, l) * 0.60);
-    g = max(g, strokes(p, -0.62, 5.6, smoothstep(0.52, 0.28, l) * 0.72));
-    g = max(g, strokes(p, 1.45, 4.4, smoothstep(0.32, 0.10, l) * 0.88));
-    g = max(g, 0.62 * smoothstep(0.42, 0.05, l));
-    const float2 e = outlines(bent, 1.25 * px), again = outlines(bent + float2(1.8, -1.2) * px * Size.xy, 0.8 * px); // gone over twice
-    g = max(g, max(max(e.x, e.y * 0.75) * 0.92, again.x * 0.45));
+    float g = strokes(p, 0.72, 5.0, smoothstep(0.66, 0.40, l) * 0.55);
+    g = max(g, strokes(p, -0.62, 5.6, smoothstep(0.42, 0.22, l) * 0.72));
+    g = max(g, strokes(p, 1.45, 4.4, smoothstep(0.24, 0.06, l) * 0.90));
+    g = max(g, 0.62 * smoothstep(0.30, 0.02, l));
+    const float2 e = outlines(bent, lerp(1.1, 2.1, saturate(9.0 * nearness(depthAt(bent)))) * px), again = outlines(bent + float2(1.8, -1.2) * px * Size.xy, 0.8 * px); // gone over twice
+    g = max(g, max(max(e.x, e.y * 0.75) * 1.1, again.x * 0.45));
     g *= 0.62 + 0.62 * tooth;
     const float3 sheet = Paper.rgb * (0.965 + 0.06 * tooth);
     // A little colour rubbed in under the lines.
@@ -194,12 +194,12 @@ float3 pencil(float2 uv, float px) {
 
 float3 engraving(float2 uv, float px) {
     const float2 p = uv * Size.zw / px;
-    const float l = saturate((luminance(flattened(uv, 3.0 * px)) - 0.5) * 1.3 + 0.64);
+    const float l = saturate((luminance(flattened(uv, 6.0 * px)) - 0.5) * 1.4 + 0.64);
     const float at = nearness(depthAt(uv));
     // The lines lean with the surface they lie on.
     const float3 n = normalAt(uv);
     const float lean = at > 1.0 / kFar ? (n.x * 0.8 + n.z * 0.6 + n.y * 0.3) * 8.0 : 5.0 * sin(p.x / 150.0);
-    const float apart = 5.2;
+    const float apart = 6.6;
     const float a = abs(frac((turned(p, 0.30).y + lean) / apart) - 0.5) * 2.0;
     const float b = abs(frac((turned(p, -0.85).y - lean) / apart) - 0.5) * 2.0;
     const float soft = 0.24;
@@ -245,10 +245,9 @@ float3 oneBit(float2 uv, float px) {
     const float size = max(round(2.0 * px), 1.0);
     const float2 cell = floor(uv * Size.zw / size), middle = (cell + 0.5) * size * Size.xy;
     const float l = luminance(blockAt(middle, size));
-    const float2 e = outlines(middle, 1.5 * size);
-    const float line_ = max(e.x, e.y);
-    float on = step(bayer8(cell), saturate((l - 0.5) * 1.6 + 0.50));
-    if (line_ > 0.5) on = l < 0.30 ? 1.0 : 0.0; // dark on light, and light where all is dark
+    const float line_ = outlines(middle, 1.0 * size).x;
+    float on = step(bayer8(cell), saturate((l - 0.5) * 1.6 + 0.58));
+    if (line_ > 0.5) on = l < 0.20 ? 1.0 : 0.0; // dark on light, and light where all is dark
     return lerp(Ink.rgb, Paper.rgb, on);
 }
 
@@ -262,9 +261,9 @@ float3 warmOnly(float2 uv) {
     const float3 c = pictureAt(uv);
     const float most = max(c.r, max(c.g, c.b)), least = min(c.r, min(c.g, c.b));
     const float colour = (most - least) / max(most, 0.04);
-    const float warm = smoothstep(0.36, 0.60, colour) * smoothstep(0.0, 0.06, c.r - max(c.g * 0.98, c.b)) * smoothstep(0.10, 0.25, most);
+    const float warm = smoothstep(0.24, 0.42, colour) * smoothstep(0.0, 0.06, c.r - max(c.g * 0.98, c.b)) * smoothstep(0.10, 0.25, most);
     const float3 grey = contrasted(luminance(c), 1.3) * float3(0.97, 0.99, 1.03);
-    return lerp(grey, saturate(saturated(c, 1.7) * 1.1), warm);
+    return lerp(grey, saturate(saturated(c, 2.0) * 1.2), warm);
 }
 
 // --- Seen through a machine -----------------------------------------------------------------
@@ -394,18 +393,18 @@ float3 survey(float2 uv, float px) {
 
 float3 letters(float2 uv, float px) {
     static const uint kLetters[11] = {0u, 131072u, 131200u, 14336u, 145536u, 459200u, 27070835u, 11512810u, 15580014u, 22511061u, 31520686u};
-    const float2 cell = float2(7.0, 9.0) * max(round(px * 1.1), 1.0);
+    const float2 cell = float2(7.0, 9.0) * max(round(px * 1.6), 1.0);
     const float2 which = floor(uv * Size.zw / cell), middle = (which + 0.5) * cell * Size.xy;
     const float3 c = 0.5 * (blockAt(middle, cell.x) + blockAt(middle, cell.y));
     const float2 e = outlines(middle, cell.x * 0.5);
-    float l = saturate((luminance(c) - 0.5) * 1.15 + 0.54 + 0.30 * max(e.x, e.y));
+    float l = saturate((luminance(c) - 0.5) * 1.45 + 0.50 + 0.30 * max(e.x, e.y));
     const uint shape = kLetters[(uint)min(l * 11.0, 10.0)];
     const float2 in_ = floor((uv * Size.zw - which * cell) / (cell / float2(7.0, 9.0)));
     const float2 dot_ = float2(in_.x - 1.0, floor((in_.y - 1.0) * 5.0 / 7.0));
     float on = 0.0;
     if (dot_.x >= 0.0 && dot_.x < 5.0 && dot_.y >= 0.0 && dot_.y < 5.0) on = (float)((shape >> (uint)(dot_.y * 5.0 + dot_.x)) & 1u);
     const float3 tint = Paper.rgb * lerp(1.0, saturate(saturated(c, 1.8) / max(luminance(c), 0.1)), 0.45);
-    return lerp(Ink.rgb + tint * 0.14 * l, tint * (0.50 + 0.65 * l), on);
+    return lerp(Ink.rgb + tint * 0.20 * l * l, tint * (0.50 + 0.65 * l), on);
 }
 
 float3 miniature(float2 uv, float px) {
