@@ -55,7 +55,7 @@ struct MovementTuning {
 
 struct CameraTuning {
     float distance = 2.6f, aimDistance = 1.3f;
-    float shoulder = 0.55f, aimShoulder = 0.38f, shoulderTime = 0.18f; // a test: 0.45 was the first, which hid the rifle behind the back
+    float shoulder = 0.45f, aimShoulder = 0.38f, shoulderTime = 0.18f;
     float pivotHeight = 1.55f, crouchPivot = 0.95f;
     float fov = 55.0f, aimFov = 40.0f, sprintFov = 5.0f;
     float pitchMin = -70.0f, pitchMax = 75.0f;

@@ -135,7 +135,6 @@ TEST_CASE("camera: version 3 is still there, to the millimetre") {
     struct Was { int frame; vec3 eye; float fov, side, dip; };
     Film f;
     f.tuning.motion.fluid = false;
-    f.tuning.camera.shoulder = 0.45f; // as far to the side as it stood then
     const auto& s = f.run(kOpen, kEast, 60.0f, 4.5f, [&](float t) { medley(f, t); });
     for (const Was& w : std::initializer_list<Was>{
              {20, {-51.5295f, 1.5500f, 8.4500f}, 59.408f, 1.0000f, 0.0000f},
@@ -180,11 +179,10 @@ TEST_CASE("camera: the same at 60 and at 144 frames a second") {
 
 TEST_CASE("camera: over to the other shoulder without an edge") {
     Film f;
-    const float wide = f.tuning.camera.shoulder / 0.45f; // the limits are for 45 cm to each side; a longer way is as much quicker
     for (const float hz : {60.0f, 144.0f}) {
         CAPTURE(hz);
         const auto s = f.run(kOpen, kEast, hz, 1.0f, [&](float t) { if (t == 0.0f) f.sim.swapShoulder(); });
-        CHECK(edges(s).x < wide * (hz > 100.0f ? 200.0f : 100.0f)); // was 461 and 240
+        CHECK(edges(s).x < (hz > 100.0f ? 200.0f : 100.0f)); // was 461 and 240
         for (size_t i = 1; i < s.size(); ++i) {
             REQUIRE(s[i].side <= s[i - 1].side); // never back, never past it
             REQUIRE(s[i].side >= -1.0f);
@@ -200,7 +198,7 @@ TEST_CASE("camera: over to the other shoulder without an edge") {
                 if (t == 0.0f) f.sim.swapShoulder();
                 if (!done && t >= again - 0.001f) f.sim.swapShoulder(), done = true;
             });
-            CHECK(edges(r).x < wide * (hz > 100.0f ? 330.0f : 160.0f));
+            CHECK(edges(r).x < (hz > 100.0f ? 330.0f : 160.0f));
             for (const Shot& x : r) REQUIRE(std::abs(x.side) <= 1.0f);
             CHECK(r.back().side == 1.0f);
         }
