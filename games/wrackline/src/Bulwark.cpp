@@ -170,7 +170,7 @@ float Robot::railFreeze(const RobotTuning& t) const { return lost(m_sightPart) ?
 
 // While it charges: from the muzzle to where the shot will end.
 bool Robot::railLine(vec3& from, vec3& way, bool& frozen, const World& world) const {
-    if (m_kind != RobotKind::Bulwark || m_dead || m_disarmed || m_warn <= 0.0f) return false;
+    if ((m_kind != RobotKind::Bulwark && m_kind != RobotKind::Heron) || m_dead || m_disarmed || m_warn <= 0.0f) return false;
     frozen = m_railLocked;
     from = frozen ? m_railFrom : muzzle(world);
     way = frozen ? m_railWay : gunWay(world);

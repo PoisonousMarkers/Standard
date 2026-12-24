@@ -48,7 +48,7 @@ private:
     std::vector<FxEvent> m_shown;
     PlayerInput m_input;
     vec3 m_at{0.0f}, m_eye{0.0f};
-    float m_time = 0.0f, m_hurt = 0.0f;
+    float m_time = 0.0f, m_hurt = 0.0f, m_side = 1.0f;
     int m_frames = 0, m_pictures = 0;
     bool m_seen = false, m_done = false;
 };

@@ -35,8 +35,8 @@ std::vector<int> RobotModel::partsOf(std::string_view piece) const {
     return found;
 }
 
-void RobotModel::hide(std::string_view piece) {
-    for (const int i : partsOf(piece)) looks[static_cast<size_t>(i)].hidden = true;
+void RobotModel::hide(std::string_view piece, bool hidden) {
+    for (const int i : partsOf(piece)) looks[static_cast<size_t>(i)].hidden = hidden;
 }
 
 void RobotModel::glow(std::string_view piece, const vec3& colour, float power) {

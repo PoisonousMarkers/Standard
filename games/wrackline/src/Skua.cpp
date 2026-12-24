@@ -78,7 +78,7 @@ private:
     vec2 m_lies{0.0f};                   // how it comes to rest: pitch and roll
     bool m_down = false;
 };
-std::shared_ptr<Machine> makeSkua() { return std::make_shared<Skua>(); }
+std::shared_ptr<Automaton> makeSkua() { return std::make_shared<Skua>(); }
 
 void Skua::built(Robot& r, RobotContext& c) {
     for (size_t i = 0; i < 4; ++i) {

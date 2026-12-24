@@ -32,9 +32,13 @@ struct Bullet {
 struct Shell {
     vec3 from{0.0f}, to{0.0f};
     float time = 0.0f, flight = 1.2f, damage = 0.0f, radius = 3.0f;
+    float high = 8.0f; // above the straight line, halfway
     vec3 at() const {
         const float u = math::saturate(time / flight);
-        return math::lerp(from, to, u) + vec3(0.0f, 32.0f * u * (1.0f - u), 0.0f); // 8 m up at its highest
+        return math::lerp(from, to, u) + vec3(0.0f, 4.0f * high * u * (1.0f - u), 0.0f);
+    }
+    vec3 way() const { // not of length one
+        return to - from + vec3(0.0f, 4.0f * high * (1.0f - 2.0f * math::saturate(time / flight)), 0.0f);
     }
 };
 enum VestTook { kVestNone = 0, kVestAll = 1, kVestSome = 2 };
@@ -103,7 +107,7 @@ public:
     const GunRack& guns() const { return *m_guns; }
     const Tuning& tuning() const { return m_t; }
     PhysicsWorld& physics() const { return m_physics; }
-    void setGuests(std::vector<RobotKind> kinds); // these fight in the yard's arena from now on, in place of its own
+    void setGuests(std::vector<RobotKind> kinds); // these fight in the yard from now on, in place of its own: the heavy ones on the ground of the Bulwark
 
     // --- Gun mods (SimMods.cpp) ---
     const GunLoadout& loadout() const { return m_loadout; }

@@ -61,7 +61,7 @@ private:
     float m_rock = 0.0f, m_rocks = 0.0f, m_fast = 0.0f, m_slot = 0.0f, m_sag = 0.0f, m_waits = 0.0f;
     vec3 m_axis{0, 1, 0};
 };
-std::shared_ptr<Machine> makeMantlet() { return std::make_shared<Mantlet>(); }
+std::shared_ptr<Automaton> makeMantlet() { return std::make_shared<Mantlet>(); }
 
 void Mantlet::built(Robot& r, RobotContext& c) {
     World& w = *c.world;

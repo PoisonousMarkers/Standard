@@ -25,7 +25,7 @@ const ComponentInfo& skuaInfo();
 // Hangs from its own six drones, and throws them at you. Every one that is away or gone costs it lift.
 struct RookeryTuning {
     float core = 420.0f, drone = 70.0f, sensor = 80.0f, speed = 4.2f, patrol = 2.2f, low = 7.0f;
-    float high = 9.0f, keeps = 18.0f, sees = 46.0f, warning = 0.7f, every = 2.6f;
+    float high = 9.0f, keeps = 18.0f, sees = 46.0f, warning = 0.7f, every = 4.5f;
     int atOnce = 2;
     float droneSpeed = 12.5f, droneTurns = 85.0f, droneDamage = 22.0f, droneRadius = 1.7f;
     float droneTime = 9.0f;

@@ -10,12 +10,17 @@ namespace {
 const vec3 kLamp = color::hex(0xeaf1ff), kRed = color::hex(0xff2413), kAmber = color::hex(0xff8a14);
 const vec3 kShell = color::hex(0xd9d5c8), kDark = color::hex(0x2c2f31);
 
-struct Entry { RobotKind kind; const char* file; bool flies; std::shared_ptr<Machine> (*make)(); };
+struct Entry { RobotKind kind; const char* file; bool flies; std::shared_ptr<Automaton> (*make)(); };
 const Entry kAll[] = {
     {RobotKind::Skua, "skua", true, makeSkua},
     {RobotKind::Rookery, "rookery", true, makeRookery},
     {RobotKind::Lurcher, "lurcher", false, makeLurcher},
     {RobotKind::Mantlet, "mantlet", false, makeMantlet},
+    {RobotKind::Bailiff, "bailiff", false, makeBailiff},
+    {RobotKind::Heron, "heron", true, makeHeron},
+    {RobotKind::Gannet, "gannet", true, makeGannet},
+    {RobotKind::Urchin, "urchin", false, makeUrchin},
+    {RobotKind::Conger, "conger", false, makeConger},
 };
 const Entry* entryOf(RobotKind k) {
     const auto it = std::find_if(std::begin(kAll), std::end(kAll), [&](const Entry& e) { return e.kind == k; });
@@ -122,20 +127,20 @@ std::shared_ptr<const Blueprint> Blueprint::of(const std::string& name) {
 
 // --- Building --------------------------------------------------------------------------------
 
-const char* Machine::fileOf(RobotKind k) {
+const char* Automaton::fileOf(RobotKind k) {
     const Entry* e = entryOf(k);
     return e ? e->file : nullptr;
 }
-bool Machine::flies(RobotKind k) {
+bool Automaton::airborne(RobotKind k) {
     const Entry* e = entryOf(k);
     return e && e->flies;
 }
-std::shared_ptr<Machine> Machine::make(RobotKind k) { return entryOf(k)->make(); }
+std::shared_ptr<Automaton> Automaton::make(RobotKind k) { return entryOf(k)->make(); }
 
-void Machine::build(Robot& r, RobotContext& c) {
+void Automaton::build(Robot& r, RobotContext& c) {
     World& w = *c.world;
     r.m_machine = make(r.m_kind);
-    Machine& me = *r.m_machine;
+    Automaton& me = *r.m_machine;
     me.m_print = Blueprint::of(fileOf(r.m_kind));
     r.m_body.core = r.m_body.maxCore = me.health("core", *c.tuning);
     if (!me.m_print) { // nothing to see or hit, but nothing falls over either
@@ -153,7 +158,8 @@ void Machine::build(Robot& r, RobotContext& c) {
     for (const Blueprint::Hit& h : b.hits) {
         int part = r.m_body.find(h.part);
         if (part < 0) {
-            const PartKind kind = h.part.starts_with("plate_") ? PartKind::Plate : h.part.starts_with("part_") ? PartKind::Part : h.part.starts_with("weak_") ? PartKind::Weak : PartKind::Core;
+            const PartKind usual = h.part.starts_with("plate_") ? PartKind::Plate : h.part.starts_with("part_") ? PartKind::Part : h.part.starts_with("weak_") ? PartKind::Weak : PartKind::Core;
+            const PartKind kind = me.kindOf(h.part, usual);
             part = r.m_body.add(h.part, kind, kind == PartKind::Plate || kind == PartKind::Part ? me.health(h.part, *c.tuning) : 0.0f);
         }
         const Robot::Shape shape = h.shape == Blueprint::Shape::Ball ? Robot::Shape::Ball : h.shape == Blueprint::Shape::Wheel ? Robot::Shape::Wheel : h.shape == Blueprint::Shape::Disc ? Robot::Shape::Disc : Robot::Shape::Box;
@@ -167,22 +173,22 @@ void Machine::build(Robot& r, RobotContext& c) {
     me.built(r, c);
 }
 
-Entity Machine::joint(std::string_view name) const {
+Entity Automaton::joint(std::string_view name) const {
     const int i = m_print ? m_print->find(name) : -1;
     return i < 0 || i >= static_cast<int>(m_nodes.size()) ? kNullEntity : m_nodes[static_cast<size_t>(i)];
 }
 
-vec3 Machine::place(const World& w, std::string_view name) const {
+vec3 Automaton::place(const World& w, std::string_view name) const {
     const Entity e = joint(name);
     return e == kNullEntity || !w.valid(e) ? vec3(0.0f) : vec3(w.worldMatrix(e)[3]);
 }
 
-vec3 Machine::restOf(std::string_view name) const {
+vec3 Automaton::restOf(std::string_view name) const {
     const int i = m_print->find(name);
     return i < 0 ? vec3(0.0f) : m_rest[static_cast<size_t>(i)];
 }
 
-Entity Machine::block(Robot& r, RobotContext& c, const vec3& half, const vec3& at) const {
+Entity Automaton::block(Robot& r, RobotContext& c, const vec3& half, const vec3& at) const {
     const Entity e = r.node(c, r.m_root, at, "Collision");
     RigidBody rb = RigidBody::kinematic();
     rb.layer = kLayerRobotHull;
@@ -194,10 +200,10 @@ Entity Machine::block(Robot& r, RobotContext& c, const vec3& half, const vec3& a
 
 // --- Senses and moods ------------------------------------------------------------------------
 
-vec3 Machine::eye(const Robot& r) const { return r.m_position; }
-vec3 Machine::facing(const Robot& r) const { return yawForward(r.m_yaw); }
+vec3 Automaton::eye(const Robot& r) const { return r.m_position; }
+vec3 Automaton::facing(const Robot& r) const { return yawForward(r.m_yaw); }
 
-float Machine::senses(Robot& r, RobotContext& c, const Sight& s, float dt) const {
+float Automaton::senses(Robot& r, RobotContext& c, const Sight& s, float dt) const {
     const RobotTuning& t = c.tuning->robots;
     r.m_clock += dt;
     r.m_moodTime += dt;
@@ -228,7 +234,7 @@ float Machine::senses(Robot& r, RobotContext& c, const Sight& s, float dt) const
     return seen;
 }
 
-void Machine::minds(Robot& r, RobotContext& c) const {
+void Automaton::minds(Robot& r, RobotContext& c) const {
     const RobotTuning& t = c.tuning->robots;
     if (r.m_mood == Mood::Curious && r.m_moodTime > t.curiousTime) r.setMood(c, Mood::Working);
     else if (r.m_mood == Mood::Searching && r.m_moodTime > t.searchTime) r.setMood(c, Mood::Working);
@@ -236,18 +242,18 @@ void Machine::minds(Robot& r, RobotContext& c) const {
     else if (r.m_mood == Mood::Hostile && r.m_unseen > t.loseSightTime) r.setMood(c, Mood::Searching);
 }
 
-void Machine::lampFor(Robot& r, RobotContext& c) const {
+void Automaton::lampFor(Robot& r, RobotContext& c) const {
     const bool hostile = r.m_mood == Mood::Hostile;
-    r.status(c, hostile ? kRed : kLamp, r.m_warn > 0.0f || threatens(r) ? 14.0f : hostile ? 6.0f : r.m_mood == Mood::Working ? 2.6f + 1.8f * std::sin(r.m_clock * 1.6f) : 4.0f + 3.0f * std::sin(r.m_clock * 6.0f));
+    r.status(c, hostile ? kRed : kLamp, r.m_warn > 0.0f || threatens(r) ? 10.0f : hostile ? 3.6f : r.m_mood == Mood::Working ? 2.6f + 1.8f * std::sin(r.m_clock * 1.6f) : 4.0f + 3.0f * std::sin(r.m_clock * 6.0f));
 }
 
-void Machine::glows(Robot& r, RobotContext& c, std::string_view piece, const vec3& colour, float power) const {
+void Automaton::glows(Robot& r, RobotContext& c, std::string_view piece, const vec3& colour, float power) const {
     if (auto* model = c.world->tryGet<RobotModel>(r.m_root)) model->glow(piece, colour, power);
 }
 
 // --- Moving parts ----------------------------------------------------------------------------
 
-void Machine::aimRams(World& w) const {
+void Automaton::aimRams(World& w) const {
     for (const Blueprint::Ram& ram : m_print->rams) {
         const Entity a = m_nodes[static_cast<size_t>(ram.a)], b = m_nodes[static_cast<size_t>(ram.b)];
         const vec3 rest = glm::normalize(m_print->nodes[static_cast<size_t>(ram.b)].at - m_print->nodes[static_cast<size_t>(ram.a)].at);
@@ -257,7 +263,7 @@ void Machine::aimRams(World& w) const {
     }
 }
 
-void Machine::runBelt(World& w, int side, float metres) const {
+void Automaton::runBelt(World& w, int side, float metres) const {
     for (const Blueprint::Run& run : m_print->belts[static_cast<size_t>(side)]) {
         const float by = run.pitch > 0.0f ? std::fmod(metres, run.pitch) : metres;
         Transform& t = w.get<Transform>(m_nodes[static_cast<size_t>(run.joint)]);
@@ -268,11 +274,11 @@ void Machine::runBelt(World& w, int side, float metres) const {
 
 // --- Coming apart ----------------------------------------------------------------------------
 
-int Machine::part(const Robot& r, std::string_view name) const { return r.m_body.find(name); }
-bool Machine::broken(const Robot& r, std::string_view name) const { return r.lost(part(r, name)); }
-bool Machine::isOff(std::string_view mesh) const { return std::find(m_off.begin(), m_off.end(), mesh) != m_off.end(); }
+int Automaton::part(const Robot& r, std::string_view name) const { return r.m_body.find(name); }
+bool Automaton::broken(const Robot& r, std::string_view name) const { return r.lost(part(r, name)); }
+bool Automaton::isOff(std::string_view mesh) const { return std::find(m_off.begin(), m_off.end(), mesh) != m_off.end(); }
 
-void Machine::takeOff(Robot& r, RobotContext& c, const Off& off) {
+void Automaton::takeOff(Robot& r, RobotContext& c, const Off& off) {
     World& w = *c.world;
     TearOff t;
     t.root = r.m_root;
@@ -294,20 +300,30 @@ void Machine::takeOff(Robot& r, RobotContext& c, const Off& off) {
     const auto on = std::find(m_nodes.begin(), m_nodes.end(), off.on);
     const vec3 pivot = on == m_nodes.end() ? vec3(0.0f) : m_print->nodes[static_cast<size_t>(on - m_nodes.begin())].at;
     if (lo.x <= hi.x) t.at = 0.5f * (lo + hi) - pivot, t.size = glm::max(hi - lo, vec3(0.02f));
-    const auto going = [&](const Robot::Piece& p) {
-        return p.part >= 0 && w.valid(p.entity) && std::find(off.parts.begin(), off.parts.end(), r.m_body.parts[static_cast<size_t>(p.part)].name) != off.parts.end();
-    };
+    const auto going = [&](const Robot::Piece& p) { return among(r, w, p, off.parts); };
     for (const Robot::Piece& p : r.m_pieces)
         if (going(p) && !t.look) t.look = w.tryGet<MeshRenderer>(p.entity);
     if (off.now) dropNow(c, t);
     else if (const Entity e = comeLoose(c, t); e != kNullEntity) r.m_hanging.push_back(e);
     m_off.insert(m_off.end(), t.meshes.begin(), t.meshes.end());
-    for (const std::string& name : off.parts)
-        if (std::find(m_gone.begin(), m_gone.end(), name) == m_gone.end()) m_gone.push_back(name);
-    r.takeOff(c, going);
+    forget(r, c, off.parts);
 }
 
-vec3 Machine::onGround(RobotContext& c, const vec3& p, const vec3& from) {
+bool Automaton::among(const Robot& r, const World& w, const Robot::Piece& p, const std::vector<std::string>& parts) const {
+    if (p.part < 0 || !w.valid(p.entity)) return false;
+    const auto named = [&](const std::string& n) { return std::find(parts.begin(), parts.end(), n) != parts.end(); };
+    if (named(r.m_body.parts[static_cast<size_t>(p.part)].name)) return true;
+    const auto on = std::find(m_nodes.begin(), m_nodes.end(), w.parent(p.entity));
+    return on != m_nodes.end() && named("@" + m_print->nodes[static_cast<size_t>(on - m_nodes.begin())].name);
+}
+
+void Automaton::forget(Robot& r, RobotContext& c, const std::vector<std::string>& parts) {
+    for (const std::string& name : parts)
+        if (std::find(m_gone.begin(), m_gone.end(), name) == m_gone.end()) m_gone.push_back(name);
+    r.takeOff(c, [&](const Robot::Piece& p) { return among(r, *c.world, p, parts); });
+}
+
+vec3 Automaton::onGround(RobotContext& c, const vec3& p, const vec3& from) {
     const vec3 q = c.onSlope({p.x, from.y, p.z}, from);
     const RayHit hit = c.physics->raycast(Ray{{q.x, from.y + 1.2f, q.z}, vec3(0, -1, 0)}, 8.0f, kLayerWorld);
     return hit && hit.distance > 0.01f ? hit.point : q;
@@ -315,10 +331,10 @@ vec3 Machine::onGround(RobotContext& c, const vec3& p, const vec3& from) {
 
 // --- Saving ----------------------------------------------------------------------------------
 
-Json Machine::save() const {
+Json Automaton::save() const {
     Json j = Json::object();
     Writing w(j);
-    const std::shared_ptr<Machine> it = copy(); // keep() may write to what it names, so not on this one
+    const std::shared_ptr<Automaton> it = copy(); // keep() may write to what it names, so not on this one
     it->keep(w);
     if (const Chassis* on = it->chassis()) j["drive"] = on->save();
     j["off"] = m_off;
@@ -326,7 +342,7 @@ Json Machine::save() const {
     return j;
 }
 
-bool Machine::load(const Json& j) {
+bool Automaton::load(const Json& j) {
     if (!j.is_object()) return false;
     std::vector<std::string> off, gone;
     const auto names = [&](const char* key, std::vector<std::string>& to, const auto& known) {
@@ -337,8 +353,8 @@ bool Machine::load(const Json& j) {
         return true;
     };
     if (!names("off", off, [&](const std::string& n) { return std::any_of(m_print->meshes.begin(), m_print->meshes.end(), [&](const Blueprint::Mesh& m) { return m.name == n; }); })) return false;
-    if (!names("gone", gone, [&](const std::string& n) { return std::any_of(m_print->hits.begin(), m_print->hits.end(), [&](const Blueprint::Hit& h) { return h.part == n; }); })) return false;
-    const std::shared_ptr<Machine> look = copy();
+    if (!names("gone", gone, [&](const std::string& n) { return (n.starts_with("@") && m_print->find(n.substr(1)) >= 0) || std::any_of(m_print->hits.begin(), m_print->hits.end(), [&](const Blueprint::Hit& h) { return h.part == n; }); })) return false;
+    const std::shared_ptr<Automaton> look = copy();
     Reading first(j);
     look->keep(first);
     if (!first.r.ok) return false;
@@ -353,10 +369,10 @@ bool Machine::load(const Json& j) {
     return true;
 }
 
-void Machine::loaded(Robot& r, RobotContext& c) {
+void Automaton::loaded(Robot& r, RobotContext& c) {
     if (auto* model = c.world->tryGet<RobotModel>(r.m_root))
         for (const std::string& mesh : m_off) model->hide(mesh);
-    r.takeOff(c, [&](const Robot::Piece& p) { return p.part >= 0 && std::find(m_gone.begin(), m_gone.end(), r.m_body.parts[static_cast<size_t>(p.part)].name) != m_gone.end(); });
+    r.takeOff(c, [&](const Robot::Piece& p) { return among(r, *c.world, p, m_gone); });
 }
 
 // --- Flying ----------------------------------------------------------------------------------

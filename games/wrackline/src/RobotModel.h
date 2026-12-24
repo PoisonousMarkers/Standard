@@ -37,7 +37,7 @@ struct RobotModel {
 
     void set(ModelRef m);
     void bind(std::string_view bone, Entity node);
-    void hide(std::string_view piece);
+    void hide(std::string_view piece, bool hidden = true);
     // Only the materials of the piece that glow in the file.
     void glow(std::string_view piece, const vec3& colour, float power);
     std::vector<int> partsOf(std::string_view piece) const;

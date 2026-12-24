@@ -90,10 +90,12 @@ Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tun
         m_bullets.push_back(b);
     };
     m_context.rail = [this](const vec3& from, const vec3& way, float damage, float reach) { fireRail(from, way, damage, reach); };
-    m_context.lob = [this](const vec3& from, const vec3& to, float flight, float damage, float radius) {
+    const auto shell = [this](const vec3& from, const vec3& to, float flight, float damage, float radius, float high) {
         const RayHit top = m_physics.raycast(Ray{to + vec3(0, 25, 0), vec3(0, -1, 0)}, 30.0f, kLayerWorld);
-        m_shells.push_back({from, top ? top.point : to, 0.0f, std::max(flight, 0.1f), damage, radius});
+        m_shells.push_back({from, top ? top.point : to, 0.0f, std::max(flight, 0.1f), damage, radius, high});
     };
+    m_context.lob = [shell](const vec3& from, const vec3& to, float flight, float damage, float radius) { shell(from, to, flight, damage, radius, 8.0f); };
+    m_context.drop = [shell](const vec3& from, const vec3& to, float flight, float damage, float radius) { shell(from, to, flight, damage, radius, 9.81f * flight * flight / 8.0f); };
     m_context.smoked = [this](const vec3& from, const vec3& to) { return m_smoke.blocks(from, to, m_t.gadgets.seesThrough); };
     m_context.hurtPlayer = [this](float damage, const vec3& from) { hurt(damage, from); };
     if (m_field) {
@@ -142,6 +144,7 @@ void Sim::spawnPosts() {
 void Sim::setGuests(std::vector<RobotKind> kinds) {
     m_guests = std::move(kinds);
     spawnArea(Area::Arena);
+    spawnArea(Area::Heavy);
 }
 
 void Sim::spawnArea(Area area) {
@@ -160,14 +163,21 @@ void Sim::spawnArea(Area area) {
         m_board = {};
         break;
     case Area::Pen: spawn(area, RobotKind::Drover, m_yard.penRoute[3], west, m_yard.pen, m_yard.penRoute); break;
-    case Area::Heavy: spawn(area, RobotKind::Bulwark, m_yard.heavyRoute[0], west, m_yard.heavy, m_yard.heavyRoute); break;
+    case Area::Heavy: {
+        size_t n = 0;
+        for (const RobotKind k : m_guests)
+            if (Automaton::heavy(k)) spawn(area, k, m_yard.heavyRoute[(2 * n++) % m_yard.heavyRoute.size()], west, m_yard.heavy, m_yard.heavyRoute);
+        if (n == 0) spawn(area, RobotKind::Bulwark, m_yard.heavyRoute[0], west, m_yard.heavy, m_yard.heavyRoute);
+        break;
+    }
     case Area::Locker: spawn(area, RobotKind::Locker, m_yard.lockerRoute[0], -west, m_yard.locker, m_yard.lockerRoute); break;
     case Area::Arena: {
         m_arenaTimer = 0.0f;
         if (!m_guests.empty()) {
             for (size_t i = 0; i < m_guests.size(); ++i) {
+                if (Automaton::heavy(m_guests[i])) continue;
                 const vec3 at = m_yard.arenaRoute[(2 * i) % m_yard.arenaRoute.size()];
-                spawn(area, m_guests[i], Machine::flies(m_guests[i]) ? at + vec3(0, 7.5f, 0) : at, west, m_yard.arena, m_yard.arenaRoute);
+                spawn(area, m_guests[i], Automaton::airborne(m_guests[i]) ? at + vec3(0, 7.5f, 0) : at, west, m_yard.arena, m_yard.arenaRoute);
             }
             break;
         }

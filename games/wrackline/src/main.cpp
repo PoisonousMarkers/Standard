@@ -22,6 +22,7 @@
 //   --guns ID,ID:3              for --raid: with these guns at home, the second one at level III (ids in items.json)
 //   --flats                     a raid on the real Long Flats (assets/sites, ENVIRONMENTS.md); with --selftest, a whole raid
 //                               there on foot and every way out once (FlatsTest.h), with --screenshot FOLDER/ in pictures
+//   --robots skua,mantlet     with --raid or --flats: these of the second set take over the posts that suit them, four kinds at most (Roster.h)
 //   --set-out                   with --raid or --flats: past the start page, on with the raid you are in or a new one with the free kit
 //   --site-shot SITE:NAME       a picture that a site's file asks for, "cable-halls:yard"; a wrong name lists them all.
 //                               Several in one run: "cable-halls:yard,flats:giant", "cable-halls" (all of that site's) or
@@ -123,7 +124,7 @@ int main(int argc, char** argv) {
     wl::HomeOptions home;
     [[maybe_unused]] bool openPanel = false;
     bool tide = false, raid = false, storage = false, game = false;
-    std::string guns;
+    std::string guns, robots;
     wl::TideOptions tideOptions;
     bool flats = false, setOut = false;
     std::string siteShot, views, fxAt, bakeWays;
@@ -167,6 +168,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--game")) game = true;
         else if (!std::strcmp(a, "--raid")) raid = true;
         else if (!std::strcmp(a, "--guns") && more) guns = argv[++i];
+        else if (!std::strcmp(a, "--robots") && more) robots = argv[++i];
         else if (!std::strcmp(a, "--raid-shot") && more) raid = true, raidShot = std::max(std::atoi(argv[++i]), 1);
         else if (!std::strcmp(a, "--flats")) raid = flats = true;
         else if (!std::strcmp(a, "--set-out")) setOut = true;
@@ -345,7 +347,7 @@ int main(int argc, char** argv) {
         else if (locker > 0) app.setScene(std::make_unique<wl::LockerScene>(locker, steps, opt.pass02));
         else if (gantry > 0) app.setScene(std::make_unique<wl::GantryScene>(gantry, steps));
         else if (raid)
-            app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .guns = guns, .flats = flats, .siteShot = siteShot, .view = views, .fxAt = fxAt, .drawn = drawn, .picturesTo = walk ? std::string() : picturesTo, .now = setOut, .weather = opt.weather, .skyAt = opt.skyAt, .graphics = opt.graphics, .screen = opt.screen, .graphicsPage = opt.graphicsPage, .seed = flatsBench ? 1u : 0u}));
+            app.setScene(std::make_unique<wl::RaidScene>(wl::RaidOptions{.selftest = opt.selftest, .shot = raidShot, .panel = opt.panel, .robots = robots, .guns = guns, .flats = flats, .siteShot = siteShot, .view = views, .fxAt = fxAt, .drawn = drawn, .picturesTo = walk ? std::string() : picturesTo, .now = setOut, .weather = opt.weather, .skyAt = opt.skyAt, .graphics = opt.graphics, .screen = opt.screen, .graphicsPage = opt.graphicsPage, .seed = flatsBench ? 1u : 0u}));
         else if (home.on) app.setScene(std::make_unique<wl::HomeScene>(opt, home));
         else if (storage) app.setScene(std::make_unique<wl::StorageScene>(opt, loot));
         else if (loot.on) app.setScene(std::make_unique<wl::LootScene>(opt, loot));

@@ -54,11 +54,11 @@ public:
         float t = 1.0f, time = 0.2f; // 1: it stands; s its step takes
         bool lost = false;
     };
-    void build(const Machine& m, std::vector<Part> parts);
+    void build(const Automaton& m, std::vector<Part> parts);
     void stand(RobotContext& c, const vec3& at, float yaw, float spread = 1.0f); // every foot in its place, at once
     // `speed` over the ground and `turning` in radians a second, of the body. Returns how many feet came down.
     int step(RobotContext& c, const vec3& at, float yaw, const vec3& speed, float turning, const Numbers& n, float dt);
-    void bend(const Machine& m, World& w, float yaw, float curl = 0.7f) const; // once the body is where it belongs
+    void bend(const Automaton& m, World& w, float yaw, float curl = 0.7f) const; // once the body is where it belongs
     std::vector<Foot>& feet() { return m_feet; }
     const std::vector<Foot>& feet() const { return m_feet; }
     float cycle() const { return m_cycle; } // 0..1
@@ -93,6 +93,16 @@ public:
 private:
     vec3 m_moved{0.0f};
     float m_turned = 0.0f, m_wait = 0.0f, m_lost = 0.0f;
+};
+
+// A pose out of a model's notes: how far some joints are turned and moved from the way the file has them.
+struct Sheet {
+    struct One { int joint = -1; std::vector<std::pair<int, float>> turns; vec3 move{0.0f}; }; // about x, y or z (0..2); radians
+    std::vector<One> all;
+    static Sheet read(const Blueprint& b, const Json& pose, bool mirrored = false); // mirrored: left for right
+    const One* of(const Blueprint& b, std::string_view joint) const;
+    // Turns about y or z that only stand round one about x are kept whole, so that `share` opens it as a hinge.
+    static quat turn(const One& o, float share = 1.0f);
 };
 
 } // namespace wl

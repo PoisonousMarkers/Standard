@@ -71,7 +71,7 @@ private:
     vec2 m_lies{0.0f};   // how it lies, or hangs: nose up, right side up
     vec3 m_goal{0.0f};
 };
-std::shared_ptr<Machine> makeLurcher() { return std::make_shared<Lurcher>(); }
+std::shared_ptr<Automaton> makeLurcher() { return std::make_shared<Lurcher>(); }
 
 void Lurcher::built(Robot& r, RobotContext& c) {
     World& w = *c.world;
@@ -250,6 +250,7 @@ void Lurcher::pose(Robot& r, RobotContext& c, float dt) {
     }
     r.m_pitch = math::damp(r.m_pitch, pitch + m_lies.x, 16.0f, dt);
     r.m_roll = math::damp(r.m_roll, roll + m_lies.y, 16.0f, dt);
+    m_gun.pose(r, w, restOf("gun"), 0.03f, dt); // first: its kick goes through the body
     const quat ground = m_way.drive.lean();
     Transform& body = w.get<Transform>(joint("body"));
     body.position = ground * at;
@@ -259,7 +260,6 @@ void Lurcher::pose(Robot& r, RobotContext& c, float dt) {
     for (int i = 0; i < 3; ++i) w.get<Transform>(joint("scute_" + std::to_string(i))).rotation = glm::slerp(quat(1, 0, 0, 0), hips, 0.25f * static_cast<float>(i + 1));
     w.get<Transform>(joint("neck")).rotation = turnY(0.45f * m_look.x) * turnX(0.5f * m_look.y - 0.6f * r.m_pitch);
     w.get<Transform>(joint("head")).rotation = turnY(0.55f * m_look.x) * turnX(0.5f * m_look.y - 0.4f * r.m_pitch);
-    m_gun.pose(r, w, restOf("gun"), 0.03f, dt);
     m_legs.bend(*this, w, r.m_yaw, 0.9f);
     for (size_t i = 0; i < 4; ++i)
         if (r.lost(m_legParts[i])) w.get<Transform>(joint(std::string("leg_") + kEnds[i])).rotation = turnX(0.25f * std::sin(5.0f * r.m_clock + static_cast<float>(i)) * (r.m_dead ? 0.0f : 1.0f));

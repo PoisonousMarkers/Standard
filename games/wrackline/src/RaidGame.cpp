@@ -376,7 +376,7 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
     for (const auto& r : m_sim.robots())
         if (r->finished()) {
             const vec3 at = r->position();
-            m_loot.machineBroke({salvageOf(r->kind()), posts[static_cast<size_t>(r->id() - 1)].id, {at.x, std::max(at.y, m_sim.field()->ground(at)), at.z}, r->yaw(), r->kind() == RobotKind::Lark || Machine::flies(r->kind())});
+            m_loot.machineBroke({salvageOf(r->kind()), posts[static_cast<size_t>(r->id() - 1)].id, {at.x, std::max(at.y, m_sim.field()->ground(at)), at.z}, r->yaw(), r->kind() == RobotKind::Lark || Automaton::airborne(r->kind())});
         }
 
     m_raid->step({motor.feet(), m_sim.alive(), use.pressed && use.able && raids}, dt);

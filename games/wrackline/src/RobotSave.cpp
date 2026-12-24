@@ -405,7 +405,7 @@ bool Robot::load(RobotContext& c, const Json& j) {
         if (!n || !gantry.load(*n)) return false;
     }
 
-    std::shared_ptr<Machine> machine; // a copy: this one stays as it is until all of it is known to fit
+    std::shared_ptr<Automaton> machine; // a copy: this one stays as it is until all of it is known to fit
     if (m_machine) {
         machine = m_machine->copy();
         const Json* n = part(j, "machine");

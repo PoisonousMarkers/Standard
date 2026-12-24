@@ -33,7 +33,7 @@ void MachineScene::onEnter() {
     yardArt(r, m_art, false);
     const std::vector<RobotKind> kinds = kindsIn(m_o.kinds);
     for (const RobotKind k : kinds)
-        if (Machine::is(k)) m_art.loadMachine(r, Machine::fileOf(k));
+        if (Automaton::is(k)) m_art.loadMachine(r, Automaton::fileOf(k));
     m_sim = std::make_unique<Sim>(world(), physics(), navigation(), m_tuning, m_art, 1u);
     m_sim->setGuests(kinds);
     m_show.build(world(), m_art);
@@ -42,8 +42,9 @@ void MachineScene::onEnter() {
     m_effects.marks().build(world(), r);
     m_rocketView.build(world(), m_art);
     m_signs.build(r);
-    m_sim->start(Area::Arena);
-    m_sim->motor().teleport({26, 0, -10});
+    const bool heavy = !kinds.empty() && Automaton::heavy(kinds.front());
+    m_sim->start(heavy ? Area::Heavy : Area::Arena);
+    m_sim->motor().teleport(heavy ? vec3(16, 0, -66) : vec3(28, 0, -9));
     m_sim->setLook(-0.5f * math::kPi, 0.0f);
     std::istringstream in(m_o.shoot);
     for (std::string one; std::getline(in, one, ';');) {
@@ -69,17 +70,19 @@ void MachineScene::fixedUpdate(float dt) {
     if (m_o.calm) m_sim->motor().teleport({-50, 0, 9});
     const Robot* r = first();
     if (r) {
-        const vec3 d = r->position() + vec3(0, r->machine()->flies(r->kind()) ? 0.0f : 0.8f, 0) - (m_sim->motor().feet() + vec3(0, 1.5f, 0));
+        const vec3 d = r->position() + vec3(0, r->machine()->airborne(r->kind()) ? 0.0f : 0.8f, 0) - (m_sim->motor().feet() + vec3(0, 1.5f, 0));
         m_sim->setLook(std::atan2(-d.x, -d.z), std::atan2(d.y, glm::length(vec2(d.x, d.z))));
         for (const Shot& s : m_shots)
             if (m_time >= s.at && m_time - dt < s.at) {
                 const std::string name = s.part == "core" ? "body" : s.part;
                 const int part = r->body().find(name);
                 const vec3 at = r->position() + vec3(0, 0.5f, 0), way = glm::normalize(at - m_sim->motor().feet());
-                if (part >= 0) const_cast<Robot*>(r)->hit(m_sim->context(), kNullEntity, part, s.damage, 1.0f, at, way);
+                if (part >= 0) const_cast<Robot*>(r)->hit(m_sim->context(), kNullEntity, part, s.damage > 0.0f ? s.damage : r->body().parts[static_cast<size_t>(part)].health + 0.5f, 1.0f, at, way);
                 else SD_WARN("--shoot: it has no '{}'", name);
             }
     }
+    if (!m_o.calm && m_time < 0.1f)
+        for (const auto& one : m_sim->robots()) const_cast<Robot&>(*one).attend(m_sim->context(), m_sim->motor().feet()); // as if they had heard you
     m_sim->step(m_input, dt);
     if (const float lost = before - m_sim->health(); lost > 0.0f) m_hurt += lost;
     m_sim->setHealth(m_tuning.health.health); // whatever hits you
@@ -107,20 +110,30 @@ void MachineScene::view(float alpha) {
         camera.fovY = math::radians(c.fov);
         return;
     }
-    const bool flies = Machine::flies(r->kind());
-    const vec3 at = r->position() + vec3(0, flies ? 0.0f : 0.75f, 0), you = m_sim->motor().feet();
+    const bool flies = Automaton::airborne(r->kind());
+    const bool tall = r->kind() == RobotKind::Bailiff, big = tall || r->kind() == RobotKind::Mantlet;
+    const vec3 at = r->position() + vec3(0, r->kind() == RobotKind::Heron ? 1.2f : flies ? 0.0f : tall ? 1.35f : 0.75f, 0), you = m_sim->motor().feet();
     vec3 to = you - at;
     to.y = 0.0f;
     to = glm::normalize(to + vec3(0, 0, 1.0e-4f));
     const vec3 across = glm::cross(to, math::kUp);
-    const float near = m_o.near > 0.0f ? m_o.near : flies ? 6.0f : 4.5f;
-    vec3 eye = at + (m_o.cam == "side" ? across : m_o.cam == "top" ? glm::normalize(to * 0.5f + vec3(0, 1.4f, 0)) : glm::normalize(to * 0.75f + across * 0.65f + vec3(0, 0.10f, 0))) * near + vec3(0, m_o.cam == "top" ? 0.0f : flies ? -0.6f : 0.35f, 0);
+    const float near = m_o.near > 0.0f ? m_o.near : flies ? 6.0f : big ? 7.0f : 4.5f;
+    // From the side with more room; what stands in between it stays in front of.
+    const auto place = [&](float side) { return at + (m_o.cam == "side" ? across * side : m_o.cam == "top" ? glm::normalize(to * 0.5f + vec3(0, 1.4f, 0)) : glm::normalize(to * 0.75f + across * (0.65f * side) + vec3(0, 0.10f, 0))) * near + vec3(0, m_o.cam == "top" ? 0.0f : flies ? -0.6f : 0.35f, 0); };
+    const auto room = [&](const vec3& p) {
+        const vec3 d = p - at;
+        const RayHit hit = physics().raycast(Ray{at, glm::normalize(d)}, glm::length(d) + 0.4f, kLayerWorld);
+        return hit ? std::max(hit.distance - 0.4f, 1.2f) : glm::length(d);
+    };
+    if (room(place(-m_side)) > room(place(m_side)) + 1.5f) m_side = -m_side;
+    vec3 eye = place(m_side);
     if (!m_seen) m_at = at, m_eye = eye, m_seen = true;
     constexpr float dt = 1.0f / 60.0f;
     m_at = math::damp(m_at, at, 9.0f, dt); // steady enough to see it move, never so slow that it gets out of the picture
     m_eye = math::damp(m_eye, eye, 3.0f, dt);
     const float far = glm::length(m_eye - at);
     if (far > 1.7f * near) m_eye = at + (m_eye - at) * (1.7f * near / far);
+    if (const float free = room(m_eye); free < glm::length(m_eye - at)) m_eye = at + glm::normalize(m_eye - at) * free;
     camera.position = m_eye;
     camera.lookAt(m_at);
     camera.fovY = math::radians(46.0f);
@@ -134,6 +147,7 @@ void MachineScene::render(Renderer& renderer, float alpha) {
     const vec3 muzzle = m_player.muzzle();
     m_effects.update(dt);
     m_effects.follow(*m_sim, -1.0e9f, dt);
+    m_effects.drawThreats(m_sim->railLines(), m_sim->shells());
     for (const FxEvent& e : m_shown) m_effects.play(e, muzzle);
     m_shown.clear();
     m_rocketView.draw(m_sim->rockets(), alpha);

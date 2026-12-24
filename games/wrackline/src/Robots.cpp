@@ -150,7 +150,7 @@ Robot::Robot(RobotContext& c, int id, RobotKind kind, const vec3& position, floa
     case RobotKind::Gantry: Gantry::build(*this, c); break;
     case RobotKind::Board: buildBoard(c); break;
     case RobotKind::RackPlate: buildRackPlate(c); break;
-    default: Machine::build(*this, c); break;
+    default: Automaton::build(*this, c); break;
     }
     if (m_chassis) {
         // One smooth shape for the player to bump into.

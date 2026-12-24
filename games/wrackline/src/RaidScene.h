@@ -16,6 +16,7 @@ struct RaidOptions {
     bool selftest = false;
     int shot = 0; // a staged moment for screenshots, see stage(); nothing is read or saved
     bool panel = false; // of the yard, for the way back there
+    std::string robots = {}; // "skua,mantlet": these stand on the posts of the raid (Roster.h)
     std::string guns = {}; // to try them: what RaidGame::withGuns puts with your things
     bool flats = false; // the next raid is on the real Flats; one you are in goes on where it is
     std::string siteShot = {}; // "cable-halls:yard, flats:giant" or "all", pictures that a site's file asks for: only what the place looks like

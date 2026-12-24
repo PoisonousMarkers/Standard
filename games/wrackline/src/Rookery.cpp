@@ -85,7 +85,7 @@ private:
     float m_goalFor = 0.0f, m_next = 2.0f, m_spin = 0.0f, m_blind = 0.0f, m_last = 0.0f, m_swing = 0.0f;
     bool m_down = false;
 };
-std::shared_ptr<Machine> makeRookery() { return std::make_shared<Rookery>(); }
+std::shared_ptr<Automaton> makeRookery() { return std::make_shared<Rookery>(); }
 
 void Rookery::built(Robot& r, RobotContext& c) {
     for (size_t i = 0; i < kDrones; ++i) {
@@ -269,8 +269,8 @@ void Rookery::droneFlies(Robot& r, RobotContext& c, size_t i, float dt) {
         else if (d.climbs) { // up and out first: there it can be shot
             const vec3 up = flat(d.at - chest) / std::max(glm::length(flat(d.at - chest)), 0.5f) * 1.5f + vec3(0, 4.0f, 0);
             want = d.speed * 0.5f + up;
-            if (d.time > 0.65f && (d.at.y > chest.y + 3.0f || d.time > 1.3f) && glm::dot(d.speed, to) > -0.4f * glm::length(d.speed) * away) d.climbs = false;
-            else if (d.time > 0.5f) want = glm::normalize(flat(to) + vec3(0, 0, 1.0e-4f)) * 3.5f + vec3(0, d.at.y < chest.y + 4.0f ? 3.0f : 0.0f, 0);
+            if (d.time > 0.65f && (d.at.y > chest.y + 3.0f || d.time > 1.3f) && (glm::dot(d.speed, to) > 0.15f * glm::length(d.speed) * away || d.time > 1.8f)) d.climbs = false, d.time = 0.0f;
+            else if (d.time > 0.4f) want = glm::normalize(flat(to) + vec3(0, 0, 1.0e-4f)) * 5.0f + vec3(0, d.at.y < chest.y + 4.0f ? 3.0f : 0.0f, 0);
         } else {
             // Straight at you, but it can only turn so fast.
             const float speed = std::min(glm::length(d.speed) + 17.0f * dt, t.droneSpeed);
@@ -282,7 +282,7 @@ void Rookery::droneFlies(Robot& r, RobotContext& c, size_t i, float dt) {
                 way = glm::length(axis) > 1.0e-4f ? glm::angleAxis(most, glm::normalize(axis)) * now : now;
             }
             d.speed = way * speed;
-            if (glm::dot(now, at) < 0.1f && away > 1.6f) d.climbs = true, d.time = 0.0f; // past you: round again
+            if (glm::dot(now, at) < 0.1f && away > 1.6f && away < 8.0f && d.time > 0.5f) d.climbs = true, d.time = 0.0f; // past you: round again
         }
         if (away < 0.85f || (away < 1.35f && glm::dot(d.speed, to) < 0.0f)) return bursts(r, c, i, d.at, math::kUp, true);
     }
@@ -413,8 +413,12 @@ void Rookery::pose(Robot& r, RobotContext& c, float dt) {
     const float hard = static_cast<float>(kDrones) / static_cast<float>(std::max(carrying(), 1)); // fewer have to turn faster
     for (size_t i = 0; i < kDrones; ++i) {
         Drone& d = m_drones[i];
-        if (d.is == Is::Gone) continue;
         Transform& node = w.get<Transform>(m_nodesOf[i]);
+        if (d.is == Is::Gone) { // nothing of it shows, but its joint is not to lie about somewhere
+            node.position = m_arms[i], node.rotation = quat(1, 0, 0, 0);
+            w.get<Transform>(m_fansOf[i]).rotation = quat(1, 0, 0, 0);
+            continue;
+        }
         const bool held = d.is == Is::Home || d.is == Is::Warns;
         const float turns = held ? (alive ? kGrown * math::lerp(1.0f, hard, 0.35f) * (d.is == Is::Warns ? 1.0f + d.time : 1.0f) : 0.0f) : 52.0f;
         d.fan = wrap(d.fan + turns * dt * (i % 2 ? 1.0f : -1.0f));

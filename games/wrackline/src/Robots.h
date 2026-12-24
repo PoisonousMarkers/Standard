@@ -22,7 +22,7 @@ namespace wl {
 class Gantry;
 class Locker;
 class Rockets;
-class Machine; // the second set: Machine.h
+class Automaton; // the second set: Machine.h
 
 // On every entity that belongs to a robot and can be shot.
 struct HitShape {
@@ -91,6 +91,8 @@ struct RobotContext {
     std::function<void(const vec3& from, const vec3& way, float damage, float reach)> rail;
     // A shell that lands `to` after `flight` seconds and hurts within `radius`.
     std::function<void(const vec3& from, const vec3& to, float flight, float damage, float radius)> lob;
+    // The same, but it flies as a thing that is dropped or fired flat does, bent by no more than its own weight.
+    std::function<void(const vec3& from, const vec3& to, float flight, float damage, float radius)> drop;
     Rockets* rockets = nullptr; // the Locker's marks and what flies at them
     float time = 0.0f;
     // Robots take turns: only so many may start an attack within a second (RobotTuning::attacksPerSecond).
@@ -181,7 +183,7 @@ public:
     const TideRetreat& tide() const { return m_tide; }
     const Locker* locker() const { return m_locker.get(); }
     const Gantry* gantry() const { return m_gantry.get(); }
-    const Machine* machine() const { return m_machine.get(); }
+    const Automaton* machine() const { return m_machine.get(); }
     const Chassis* chassis() const { return m_chassis.get(); }
     mat4 mouth(const World& world, float alpha) const { return world.interpolatedWorldMatrix(m_muzzle, alpha); } // of its gun, with the way it points
     vec3 muzzle(const World& world) const { return vec3(world.worldMatrix(m_muzzle)[3]); }
@@ -193,7 +195,7 @@ public:
 private:
     friend class Locker; // Locker.cpp: a Locker's own weapon, body and end
     friend class Gantry; // Gantry.cpp: all of a Gantry
-    friend class Machine; // and of each of these, in its own file
+    friend class Automaton; // and of each of these, in its own file
     friend class Flyer;
     friend class Driver;
     friend struct MachineGun;
@@ -343,7 +345,7 @@ private:
     std::unique_ptr<Chassis> m_chassis;
     std::shared_ptr<Locker> m_locker; // only a Locker has one
     std::shared_ptr<Gantry> m_gantry; // and only a Gantry this
-    std::shared_ptr<Machine> m_machine; // each of the second set
+    std::shared_ptr<Automaton> m_machine; // each of the second set
     TideRetreat m_tide;
     float m_wet = -1.0e9f; // ground below this is under water, or soon will be
 

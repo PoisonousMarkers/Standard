@@ -1,5 +1,6 @@
 #include "MachineParts.h"
 #include <algorithm>
+#include <nlohmann/json.hpp>
 
 namespace wl {
 
@@ -107,7 +108,7 @@ void MachineGun::keep(Keeper& k) {
 
 // --- Legs ------------------------------------------------------------------------------------
 
-void Legs::build(const Machine& m, std::vector<Part> parts) {
+void Legs::build(const Automaton& m, std::vector<Part> parts) {
     const Blueprint& b = m.print();
     for (const Part& p : parts) {
         Rest r;
@@ -188,7 +189,7 @@ int Legs::step(RobotContext& c, const vec3& at, float yaw, const vec3& speed, fl
     return down;
 }
 
-void Legs::bend(const Machine& m, World& w, float yaw, float curl) const {
+void Legs::bend(const Automaton& m, World& w, float yaw, float curl) const {
     const Blueprint& b = m.print();
     const auto entity = [&](int joint) { return m.joint(b.nodes[static_cast<size_t>(joint)].name); };
     for (size_t i = 0; i < m_rests.size(); ++i) {
@@ -232,6 +233,46 @@ void Legs::keep(Keeper& k) {
         k((n + "Time").c_str(), f.time);
         k((n + "Lost").c_str(), f.lost);
     }
+}
+
+// --- Sheet -----------------------------------------------------------------------------------
+
+Sheet Sheet::read(const Blueprint& b, const Json& pose, bool mirrored) {
+    Sheet out;
+    for (const auto& [name, how] : pose.items()) {
+        std::string at = name;
+        if (mirrored && at.size() > 2 && at[at.size() - 2] == '_') at.back() = at.back() == 'L' ? 'R' : at.back() == 'R' ? 'L' : at.back();
+        One one;
+        one.joint = b.find(at);
+        if (one.joint < 0) continue;
+        if (how.contains("turn"))
+            for (const Json& t : how["turn"]) {
+                const std::string axis = t.at(0).get<std::string>();
+                const int k = axis == "x" ? 0 : axis == "y" ? 1 : 2;
+                one.turns.push_back({k, math::radians(t.at(1).get<float>()) * (mirrored && k > 0 ? -1.0f : 1.0f)});
+            }
+        if (how.contains("move")) one.move = {how["move"].at(0).get<float>() * (mirrored ? -1.0f : 1.0f), how["move"].at(1).get<float>(), how["move"].at(2).get<float>()};
+        out.all.push_back(std::move(one));
+    }
+    return out;
+}
+
+const Sheet::One* Sheet::of(const Blueprint& b, std::string_view joint) const {
+    const int j = b.find(joint);
+    for (const One& o : all)
+        if (o.joint == j) return &o;
+    return nullptr;
+}
+
+quat Sheet::turn(const One& o, float share) {
+    const bool hinge = o.turns.size() == 3 && o.turns[0].first == o.turns[2].first && std::abs(o.turns[0].second + o.turns[2].second) < 1.0e-3f;
+    quat q(1, 0, 0, 0);
+    for (size_t i = 0; i < o.turns.size(); ++i) {
+        vec3 axis(0.0f);
+        axis[o.turns[i].first] = 1.0f;
+        q = q * glm::angleAxis(o.turns[i].second * (hinge && i != 1 ? 1.0f : share), axis);
+    }
+    return q;
 }
 
 // --- Driver ----------------------------------------------------------------------------------

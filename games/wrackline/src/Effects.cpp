@@ -320,7 +320,7 @@ float height(RobotKind k) { // where it smokes, over where it stands
     default: return 0.0f;
     }
 }
-bool machine(RobotKind k) { return k == RobotKind::Drover || k == RobotKind::Lark || k == RobotKind::Picker || k == RobotKind::Bulwark || k == RobotKind::Locker || Machine::is(k); }
+bool machine(RobotKind k) { return k == RobotKind::Drover || k == RobotKind::Lark || k == RobotKind::Picker || k == RobotKind::Bulwark || k == RobotKind::Locker || Automaton::is(k); }
 
 // What a thing that stands about is made of, by what its model is called. The rest is concrete.
 Ground madeOf(const std::string& model) {
@@ -1051,6 +1051,18 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
         break;
     case Fx::PlayerHit: puff(kDust, at, n, 1, vec4(vec3(kConcrete), 0.4f), 0.5f); break;
     case Fx::Melee: puff(kDust, vec3(at.x, at.y - 0.4f, at.z), n, 3, vec4(vec3(kConcrete), 0.6f), 0.7f); break;
+    case Fx::RobotStep: // strength: how heavy it treads
+        if (vec3 on; b.inWater(at, on)) b.splash(on, 0.35f + 0.5f * math::saturate(e.strength));
+        else if (e.strength > 0.3f) puff(kDust, at + vec3(0, 0.05f, 0), up, e.strength > 0.7f ? 5 : 2, b.floorDust(at, 0.25f + 0.35f * math::saturate(e.strength)), 0.35f + 0.65f * e.strength);
+        break;
+    case Fx::PileDriver: // the pile into the ground: a ring of dust, and stones
+        b.thump(at, 2.2f, 16);
+        b.sparks(at + vec3(0, 0.1f, 0), up, 12, kWhite);
+        m_marks.scorch(at, up, 0.9f);
+        break;
+    case Fx::Unfolds:
+        puff(kDust, at, up, 6, b.floorDust(at, 0.5f), 0.7f);
+        break;
     case Fx::Splash: b.splash(at, math::saturate(e.strength)); break;
     case Fx::Stroke:
         b.emit(kCrown, Impl::from(at, up, kFoam, 0.7f));
@@ -1176,7 +1188,7 @@ void Effects::drawThreats(const std::vector<RailLine>& lines, const std::vector<
         const float left = 1.0f - math::saturate(s.time / s.flight);
         world.get<Transform>(l.ring) = Transform{ground, quat(1, 0, 0, 0), vec3(s.radius, 1.0f, s.radius)};
         world.get<Transform>(l.closing) = Transform{ground, quat(1, 0, 0, 0), vec3(std::max(s.radius * left, 0.02f), 1.0f, std::max(s.radius * left, 0.02f))};
-        world.get<Transform>(l.shell) = Transform{s.at(), quat(1, 0, 0, 0), vec3(0.18f)};
+        world.get<Transform>(l.shell) = Transform{s.at(), forwardTo(glm::normalize(s.way() + vec3(0, 0, 1.0e-4f))), vec3(0.13f, 0.13f, 0.27f)};
     }
 }
 

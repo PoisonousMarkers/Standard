@@ -47,12 +47,13 @@ public:
 };
 
 class Chassis;
-class Machine {
+class Automaton {
 public:
-    virtual ~Machine() = default;
+    virtual ~Automaton() = default;
     static const char* fileOf(RobotKind k); // "skua"; null for a robot of the first set
     static bool is(RobotKind k) { return fileOf(k) != nullptr; }
-    static bool flies(RobotKind k);
+    static bool airborne(RobotKind k);
+    static bool heavy(RobotKind k) { return k == RobotKind::Mantlet || k == RobotKind::Bailiff; } // they need the room a Bulwark needs
     static void build(Robot& r, RobotContext& c);
 
     // --- What a robot asks of it ---
@@ -71,12 +72,13 @@ public:
     virtual void breaksOff(Robot& r, RobotContext& c) { (void)r, (void)c; } // stops what it does to you
     virtual bool hears(const Robot& r) const { return (void)r, true; }
     virtual float hull() const { return 0.0f; }                       // m, for one that leaves when the tide comes; 0: it does not mind
+    virtual PartKind kindOf(const std::string& part, PartKind usual) const { return (void)part, usual; } // when its name does not say it
     virtual const char* doing() const { return ""; }                  // for the panel and the tests
 
     Json save() const;
     bool load(const Json& j);                 // false when that is not one of these: then it is of no more use
     void loaded(Robot& r, RobotContext& c);   // what was off comes off again
-    virtual std::shared_ptr<Machine> copy() const = 0;
+    virtual std::shared_ptr<Automaton> copy() const = 0;
 
     Entity joint(std::string_view name) const; // kNullEntity: it has none of that name
     vec3 place(const World& w, std::string_view name) const;
@@ -110,6 +112,8 @@ protected:
         size_t sizedBy = 1;
     };
     void takeOff(Robot& r, RobotContext& c, const Off& off);
+    // Their shapes go without a trace, and nothing hits them any more. "@seg_3": every shape on that joint.
+    void forget(Robot& r, RobotContext& c, const std::vector<std::string>& parts);
     bool isOff(std::string_view mesh) const;
     int part(const Robot& r, std::string_view name) const; // in its body; -1: none
     bool broken(const Robot& r, std::string_view name) const;
@@ -125,12 +129,13 @@ protected:
     std::vector<std::string> m_gone; // and parts whose shapes went with them
 
 private:
-    static std::shared_ptr<Machine> make(RobotKind k);
+    static std::shared_ptr<Automaton> make(RobotKind k);
+    bool among(const Robot& r, const World& w, const Robot::Piece& p, const std::vector<std::string>& parts) const;
 };
 
-template <class T> class MachineOf : public Machine {
+template <class T> class MachineOf : public Automaton {
 public:
-    std::shared_ptr<Machine> copy() const override { return std::make_shared<T>(static_cast<const T&>(*this)); }
+    std::shared_ptr<Automaton> copy() const override { return std::make_shared<T>(static_cast<const T&>(*this)); }
 };
 
 // One that flies. It leans the way it wants to go, as a multicopter has to, and stays clear of what is built there.
@@ -150,9 +155,14 @@ protected:
 };
 
 // Each in its own file.
-std::shared_ptr<Machine> makeSkua();
-std::shared_ptr<Machine> makeRookery();
-std::shared_ptr<Machine> makeLurcher();
-std::shared_ptr<Machine> makeMantlet();
+std::shared_ptr<Automaton> makeSkua();
+std::shared_ptr<Automaton> makeRookery();
+std::shared_ptr<Automaton> makeLurcher();
+std::shared_ptr<Automaton> makeMantlet();
+std::shared_ptr<Automaton> makeBailiff();
+std::shared_ptr<Automaton> makeHeron();
+std::shared_ptr<Automaton> makeGannet();
+std::shared_ptr<Automaton> makeUrchin();
+std::shared_ptr<Automaton> makeConger();
 
 } // namespace wl
