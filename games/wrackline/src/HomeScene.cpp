@@ -238,8 +238,20 @@ void HomeScene::openOut(RaidOutFocus from) {
         if (g.town.number("Forecast", 0.0f) > 0.0f) // who has the radio knows when, too
             for (const Happening& h : today->happenings) o.word.push_back(std::string(hapName(h.kind)) + ", about " + clockText(std::round(h.from / 60.0) * 60.0) + " into the raid");
     }
-    if (help.heavyPatrols)
-        for (const HeavyPatrol& p : heavyPatrols(land)) o.patrols += (o.patrols.empty() ? "" : "\n") + p.site + ": " + p.machine;
+    if (help.heavyPatrols) { // a line for each site: "Keelyard: Gantry, Bulwark, 3 Lockers"
+        std::vector<std::pair<std::string, std::vector<std::pair<std::string, int>>>> sites;
+        for (const HeavyPatrol& p : heavyPatrols(land)) {
+            auto s = std::find_if(sites.begin(), sites.end(), [&](const auto& x) { return x.first == p.site; });
+            if (s == sites.end()) s = sites.insert(sites.end(), {p.site, {}});
+            auto m = std::find_if(s->second.begin(), s->second.end(), [&](const auto& x) { return x.first == p.machine; });
+            if (m == s->second.end()) s->second.push_back({p.machine, 1});
+            else ++m->second;
+        }
+        for (const auto& [site, machines] : sites) {
+            o.patrols += (o.patrols.empty() ? "" : "\n") + site + ": ";
+            for (size_t i = 0; i < machines.size(); ++i) o.patrols += (i ? ", " : "") + (machines[i].second > 1 ? std::to_string(machines[i].second) + " " + machines[i].first + "s" : machines[i].first);
+        }
+    }
     if (g.town.number("Waiting Boat", 0.0f) > 0.0f)
         for (const ExitPlace& e : land.map().exits)
             if (e.kind == ExitKind::Boat) o.boats.push_back(e.name);
@@ -405,6 +417,9 @@ void HomeScene::stage() {
                     break;
                 }
         g.profile.raids = 11;
+        Json home = m_home->save(); // the same number there, for what is dealt
+        home["raid"] = 11;
+        m_home->load(home);
         g.profile.pack = LostPack{{20.0f, 5.0f, -140.0f}, toJson(Things{{{Where::Kit, Pack::kGuns}, {"scupper", 1, 1}}, {{Where::Pack, 0}, {"scupper_round", 24, 24}}, {{Where::Pack, 1}, {"copper_cable", 3}}}), 11};
         openOut();
         break;

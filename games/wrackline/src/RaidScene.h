@@ -8,6 +8,8 @@
 #include "RaidGame.h"
 #include "RaidHud.h"
 #include "RaidProps.h"
+#include "HappeningView.h"
+#include "RaidDeal.h"
 #include "RaidSounds.h"
 #include "SiteView.h"
 
@@ -31,6 +33,7 @@ struct RaidOptions {
     std::optional<GraphicsSettings> graphics; // as in the yard's Options
     std::string screen;
     bool graphicsPage = false;
+    int deal = 0; // on the Flats: as this raid of a game is dealt (RaidDeal.h), 1 and up; 0: as the ground is written down
     u32 seed = 0; // of the raid, its cases and its machines; 0: another one each time
     std::shared_ptr<Campaign> game = nullptr; // the real game: straight into the raid it is in or goes out to, and home after it
 };
@@ -65,7 +68,10 @@ private:
     // What the yard's scene asks
     Sim& makeSim(u32 seed) override;
     SkyClock skyClock() const override;
-    void buildProps(); // once the raid is there: its ways out are its own
+    bool dealtOnly() const { return !real() && (m_how.deal > 0 || (m_raidShot >= 70 && m_raidShot <= 79)); } // no ways out before a raid
+    bool m_built = false; // the ways out and the sea
+    void buildProps();
+    void placeProps(bool jump); // the raid's, where they are now // once the raid is there: its ways out are its own
     void opened() override;
     bool restarts() const override { return false; } // what happens in a raid has happened
     bool testKeys() const override { return !real(); }
@@ -107,6 +113,7 @@ private:
     float angleTo(const vec3& p) const; // radians clockwise from straight ahead
     void stage();                       // --raid-shot
     void stageChart();                  // 60 and up: the map
+    void stageNews();                   // 70 and up: what happens in a raid (NewsShots.cpp)
     void stageTracks();                 // 40 and up: footprints and tyre tracks (MarkShots.cpp)
     void viewMarks() override;
     void showPicture();                 // --site-shot: the next of them
@@ -118,6 +125,7 @@ private:
     bool elsewhere() const; // the next raid is on other ground than this
     void change(std::optional<RaidGame::Kit> setOut); // to that ground
     std::string where(const vec3& p) const;
+    std::optional<RaidDeal> dealt(const std::function<bool(RaidDeal&)>& take = {}) const; // --deal; the first one from that number on that `take` takes
 
     RaidOptions m_how;
     LandRef m_land;
@@ -138,6 +146,7 @@ private:
     std::unique_ptr<RaidStore> m_store; // none for screenshots
     RaidProfile m_profile;
     RaidProps m_props;
+    HappeningView m_happeningView;
     RaidSounds m_raidSounds;
     RaidHud m_raidHud;
     RaidPages m_pages;

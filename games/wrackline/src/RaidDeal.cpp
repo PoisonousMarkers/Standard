@@ -271,7 +271,7 @@ std::optional<DealPool> DealPool::read(const RaidLand& land, const std::string& 
             }
             pool.roads.push_back(std::move(r));
         }
-        for (const Json& e : j.at("falls")) pool.falls.push_back({e.at("near").get<std::string>().empty() ? "" : nameAt(siteOf(e["near"].get<std::string>())), onGround(triple(e.at("at"))), math::radians(e.value("yaw", 0.0f))});
+        for (const Json& e : j.at("falls")) pool.falls.push_back({e.at("near").get<std::string>().empty() ? "" : nameAt(siteOf(e["near"].get<std::string>())), onGround(triple(e.at("at"))), math::radians(e.value("yaw", 0.0f)), e.at("rope").get<float>()});
         for (const Json& e : j.at("flights")) pool.flights.push_back({nameAt(siteOf(e.at("to").get<std::string>())), wayFrom(e.at("way"))});
     } catch (const std::exception& e) {
         if (error) *error = e.what();
@@ -513,7 +513,7 @@ struct Dealer {
                 if (pool.falls.empty()) continue;
                 const DealPool::Fall& f = oneOf(pool.falls, dice);
                 h.site = f.near;
-                h.way = {f.at};
+                h.way = {f.at, vec3(f.at.x, f.rope, f.at.z)};
                 h.yaw = f.yaw;
                 lasts = 180.0;
                 break;

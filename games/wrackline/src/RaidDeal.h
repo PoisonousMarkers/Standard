@@ -59,7 +59,7 @@ struct DealPool {
         std::vector<Post> file;           // who drives there, the first in front; `at` is where it comes from
     };
     std::vector<Road> roads;
-    struct Fall { std::string near; vec3 at{0.0f}; float yaw = 0.0f; };
+    struct Fall { std::string near; vec3 at{0.0f}; float yaw = 0.0f, rope = 0.0f; }; // rope: how high it hangs, as the ground's heights
     std::vector<Fall> falls;              // under the ropeways
     struct Flight { std::string to; std::vector<vec3> way; };
     std::vector<Flight> flights;

@@ -34,12 +34,13 @@ RaidDeal deal(int number, u32 game = 11) { return dealRaid(*flats(), pool(), {.s
 
 constexpr double kLow = 300.0; // the sea has gone out
 // A deal in which only this happens, ten seconds after that.
-RaidDeal only(HapKind kind, int number = 2) {
+RaidDeal only(HapKind kind, int number = 2, const std::string& from = {}, const std::string& to = {}) {
     for (;; ++number) {
         RaidDeal d = deal(number);
         std::erase_if(d.happenings, [&](const Happening& h) { return h.kind != kind; });
         if (d.happenings.empty()) continue;
         Happening& h = d.happenings.front();
+        if (!from.empty() && (h.site != from || h.goal != to)) continue;
         const double lasts = h.to - h.from;
         h.told = kLow + 5.0, h.from = kLow + 10.0, h.to = h.from + lasts;
         return d;
@@ -269,9 +270,10 @@ TEST_CASE("deal: the busy site has more cases and the quiet ones fewer") {
     CHECK(mean(Crowd::Quiet) < mean(Crowd::Usual) - 0.5);
 }
 
-TEST_CASE("happenings: a convoy drives from one site to the other in a file and stays there") {
+namespace {
+void convoy(const std::string& from, const std::string& to) {
     Play p;
-    const RaidDeal d = only(HapKind::Convoy);
+    const RaidDeal d = only(HapKind::Convoy, 2, from, to);
     const Happening& h = d.happenings.front();
     CAPTURE(h.site);
     CAPTURE(h.goal);
@@ -290,6 +292,10 @@ TEST_CASE("happenings: a convoy drives from one site to the other in a file and 
         p.run(1.0f);
         spent += 1.0f;
         for (size_t i = 1; i < h.file.size(); ++i) closest = std::min(closest, flat(at(i - 1), at(i)));
+        const auto sled = p.game.happenings().sled(); // right behind him
+        REQUIRE(sled);
+        CHECK(flat(sled->at, sled->hitch) == doctest::Approx(2.9f));
+        CHECK(flat(sled->hitch, at(1)) < 2.5f);
     }
     std::printf("happenings: %s to %s in %.0f s (%.0f told), never closer than %.1f m to each other\n", h.site.c_str(), h.goal.c_str(), static_cast<double>(spent), h.to - h.from, static_cast<double>(closest));
     CHECK(p.said("The convoy has reached"));
@@ -299,6 +305,19 @@ TEST_CASE("happenings: a convoy drives from one site to the other in a file and 
     p.run(10.0f);
     CHECK(flat(at(0), h.way.back()) < 25.0f); // it has a round there now
 }
+} // namespace
+
+// Every road there is, both ways: they drive in a file, keep apart, and stay at the other end.
+TEST_CASE("happenings: a convoy between Marigold and Keelyard") { convoy("Marigold lightship", "Keelyard"); }
+TEST_CASE("happenings: a convoy between Keelyard and Marigold") { convoy("Keelyard", "Marigold lightship"); }
+TEST_CASE("happenings: a convoy between Pumphouse Nine and Cable Halls") { convoy("Pumphouse Nine", "Cable Halls"); }
+TEST_CASE("happenings: a convoy between Cable Halls and Pumphouse Nine") { convoy("Cable Halls", "Pumphouse Nine"); }
+TEST_CASE("happenings: a convoy between Cable Halls and Outfall") { convoy("Cable Halls", "Outfall"); }
+TEST_CASE("happenings: a convoy between Outfall and Cable Halls") { convoy("Outfall", "Cable Halls"); }
+TEST_CASE("happenings: a convoy between Keelyard and Outfall") { convoy("Keelyard", "Outfall"); }
+TEST_CASE("happenings: a convoy between Outfall and Keelyard") { convoy("Outfall", "Keelyard"); }
+TEST_CASE("happenings: a convoy between Cable Halls and Settling Ponds") { convoy("Cable Halls", "Settling Ponds"); }
+TEST_CASE("happenings: a convoy between Settling Ponds and Cable Halls") { convoy("Settling Ponds", "Cable Halls"); }
 
 TEST_CASE("happenings: quit in the middle of a convoy, it drives on; its load falls beside the wreck and stays") {
     Play p;
@@ -327,6 +346,8 @@ TEST_CASE("happenings: quit in the middle of a convoy, it drives on; its load fa
     REQUIRE(q.game.sim().robot(id)->dead());
     CHECK(q.loads() == 1);
     CHECK(q.game.happenings().hauler() == -1);
+    REQUIRE(q.game.happenings().sled());
+    CHECK(q.game.happenings().sled()->parked);
     q.profile.raid = q.game.checkpoint();
     Play r;
     r.profile = q.profile;

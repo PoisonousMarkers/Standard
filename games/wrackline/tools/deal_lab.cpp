@@ -126,7 +126,11 @@ struct Lab {
         for (const DealPool::Road& r : pool.roads) {
             for (size_t i = 0; i < r.way.size(); ++i) {
                 if (!mesh(RobotKind::Bulwark).nearestPoint(r.way[i], vec3(1.0f, 1.0f, 1.0f))) bad("a Bulwark can't stand on the road from " + r.from + " to " + r.to + " at " + text(r.way[i]));
-                if (i > 0 && nav.raycast(r.way[i - 1], r.way[i])) bad("the road from " + r.from + " to " + r.to + " is not straight before " + text(r.way[i]));
+                const auto round = [&] { // m of the way there; a ray alone stops at seams of the mesh, too
+                    const std::vector<vec3> path = nav.findPath(r.way[i - 1], r.way[i]);
+                    return path.empty() ? 1.0e9f : wayLength(path);
+                };
+                if (i > 0 && nav.raycast(r.way[i - 1], r.way[i]) && round() > 1.02f * flat(r.way[i - 1], r.way[i]) + 0.1f) bad("the road from " + r.from + " to " + r.to + " is not straight before " + text(r.way[i]));
             }
             std::printf("  road %s - %s: %.0f m, %.0f s, %zu machines\n", r.from.c_str(), r.to.c_str(), static_cast<double>(wayLength(r.way)), static_cast<double>(wayLength(r.way)) / 1.9, r.file.size());
         }

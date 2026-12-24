@@ -23,7 +23,7 @@ struct Happening {
     HapKind kind = HapKind::Squall;
     double told = 0.0, from = 0.0, to = 0.0; // announced, begins, ends
     std::string site, goal;       // near which, or from which to which; the skip's name for a test car
-    std::vector<vec3> way;        // Convoy, Flight: along here. Load: where it falls
+    std::vector<vec3> way;        // Convoy, Flight: along here. Load: where it falls, and the rope over that
     float yaw = 0.0f;
     std::vector<Post> file;       // Convoy, Flight: who comes
     Json save() const;
@@ -56,11 +56,15 @@ public:
     std::vector<News> news(const Sim& sim, double seconds) const;
 
     // The load on its way down: where it is, and how far. For whoever draws it.
-    struct Falling { vec3 at{0.0f}; float yaw = 0.0f; float share = 0.0f; };
+    struct Falling { vec3 at{0.0f}, rope{0.0f}; float yaw = 0.0f; float share = 0.0f; };
     std::optional<Falling> falling() const;
 
-    // Who of a convoy has its load on the back, for whoever draws that; -1: nobody (any more). It falls off when he breaks.
+    // Who of a convoy has its load behind him; -1: nobody (any more). It stays where it is when he breaks.
     int hauler() const;
+    // The sled that load is on, for whoever draws it: its middle, which way it points, and what pulls it. `parked`: the case
+    // stands there, and nobody pulls it any more. Nothing bumps into it.
+    struct Sled { vec3 at{0.0f}, hitch{0.0f}; float yaw = 0.0f; bool parked = false; };
+    std::optional<Sled> sled() const;
 
     // Those who came during the raid, as they have to be built again before a saved raid goes on.
     std::vector<Post> arrived() const;
@@ -70,7 +74,6 @@ public:
     std::vector<RaidEvent> events; // since the last time the caller emptied them
 
     static constexpr float kFall = 1.6f;      // s from the rope to the ground
-    static constexpr float kRope = 15.0f;     // m over the ground
     static constexpr const char* kLoadSite = "load"; // the site of its case
 
 private:
@@ -81,6 +84,7 @@ private:
         float gone = 0.0f;       // Convoy, Flight: m along the way
         float fallen = -1.0f;    // Load: s since it let go
         bool dropped = false;    // Convoy: its load
+        Sled sled;               // Convoy: it follows
         bool settled = false;
     };
     float strength(HapKind k, double seconds) const;
@@ -88,6 +92,7 @@ private:
     void go(size_t i, Sim& sim, float dt);
     void settle(size_t i, Sim& sim);
     void unload(size_t i, Sim& sim, Loot& loot);
+    void tow(size_t i, Sim& sim);
     void say(std::string text, const vec3& at = vec3(0.0f), float noise = 0.0f) { events.push_back({RaidFx::News, at, noise, std::move(text)}); }
 
     std::vector<Happening> m_all;

@@ -126,7 +126,7 @@ bool Happening::load(const Json& j, Happening& out) {
         return false;
     h.kind = static_cast<HapKind>(kind);
     const bool moves = h.kind == HapKind::Convoy || h.kind == HapKind::Flight;
-    if ((moves && (h.way.size() < 2 || h.file.empty())) || (h.kind == HapKind::Load && h.way.empty())) return false;
+    if ((moves && h.file.empty()) || ((moves || h.kind == HapKind::Load) && h.way.size() < 2)) return false;
     out = std::move(h);
     return true;
 }
@@ -173,8 +173,8 @@ std::string warning(const Happening& h, double in) {
     switch (h.kind) {
     case HapKind::Squall: return "Squall in " + when + ": the machines will see and hear less";
     case HapKind::FogBank: return "Fog bank in " + when + ": nobody will see far";
-    case HapKind::Convoy: return "Convoy in " + when + ", with cargo: " + h.site + " to " + h.goal + ", the second machine has it";
-    case HapKind::Load: return "A load is loose on the ropeway " + whereOf(h) + ": it falls in " + when;
+    case HapKind::Convoy: return "Convoy in " + when + ", with cargo: " + h.site + " to " + h.goal + ", on a sled behind the second machine";
+    case HapKind::Load: return "A load is loose on the ropeway, " + whereOf(h) + ": it falls in " + when;
     case HapKind::Flight: return "Larks search the flats in " + when + ", on to " + h.goal + ": find a roof";
     case HapKind::TestCar: return "Company test: a car stops at " + h.site + " in " + when;
     }
@@ -207,7 +207,7 @@ void Happenings::step(Sim& sim, Raid& raid, Loot& loot, float dt) {
             begin(i, sim, raid);
             if (std::string line = beginning(h); !line.empty()) say(std::move(line));
         }
-        if (h.kind == HapKind::Convoy) unload(i, sim, loot);
+        if (h.kind == HapKind::Convoy) unload(i, sim, loot), tow(i, sim);
         if (n.stage != Stage::On) continue;
         switch (h.kind) {
         case HapKind::Squall:
@@ -228,7 +228,8 @@ void Happenings::step(Sim& sim, Raid& raid, Loot& loot, float dt) {
                 n.fallen += dt;
                 if (n.fallen < kFall) break;
                 loot.add(kLoadSite, goodCase(h.way.front(), h.yaw), "load " + std::to_string(i));
-                say("The load is down " + whereOf(h), h.way.front(), kLoadHeard);
+                say("The load is down, " + whereOf(h), h.way.front(), kLoadHeard);
+                sim.fx.push_back({Fx::RobotFall, h.way.front()}); // as heavy as one of them
             }
             if (t >= h.to) n.stage = Stage::Over;
             break;
@@ -266,6 +267,7 @@ void Happenings::go(size_t i, Sim& sim, float dt) {
     const float length = wayLength(h.way), pace = flies ? kSweeps : kDrives;
     bool held = false, any = false;
     float slowest = 1.0e9f;
+    std::optional<vec3> before; // the one in front of it
     for (size_t k = 0; k < n.ids.size(); ++k) {
         Robot* r = sim.robot(n.ids[k]);
         if (!r || r->dead()) continue;
@@ -281,6 +283,9 @@ void Happenings::go(size_t i, Sim& sim, float dt) {
             const float is = nearestAlong(h.way, r->position(), place, 40.0f);
             speed = std::clamp(pace + 0.35f * (place - is), 0.0f, kHurries);
             slowest = std::min(slowest, is + back);
+            // Corners bunch them up: whoever comes close to the one in front waits.
+            if (before) speed *= math::saturate((flat(r->position(), *before) - 5.5f) / 2.5f);
+            before = r->position();
             // In steps of a few metres, so that it does not look for a new way all the time.
             to = alongWay(h.way, std::min((std::floor(is / kAhead) + 2.0f) * kAhead, length), &ahead);
         }
@@ -305,23 +310,41 @@ int Happenings::hauler() const {
     return -1;
 }
 
+std::optional<Happenings::Sled> Happenings::sled() const {
+    for (size_t i = 0; i < m_all.size(); ++i)
+        if (m_all[i].kind == HapKind::Convoy && haulerOf(m_all[i]) < m_now[i].ids.size()) return m_now[i].sled;
+    return {};
+}
+
+// As any trailer does: its nose is held, and it turns to where that goes.
+void Happenings::tow(size_t i, Sim& sim) {
+    Now& n = m_now[i];
+    const size_t k = haulerOf(m_all[i]);
+    if (n.dropped || k >= n.ids.size()) return;
+    const Robot* r = sim.robot(n.ids[k]);
+    if (!r || r->dead()) return;
+    constexpr float kLong = 2.9f; // m from the hook to the middle of the sled
+    Sled& s = n.sled;
+    s.hitch = r->position() - yawForward(r->yaw()) * (r->kind() == RobotKind::Bulwark ? 1.9f : 1.0f);
+    vec3 to = (s.hitch - s.at) * vec3(1, 0, 1);
+    if (const float far = glm::length(to); far < 0.3f || far > 2.0f * kLong) to = yawForward(r->yaw()); // it has only just come
+    to = glm::normalize(to);
+    s.at = s.hitch - to * kLong;
+    s.yaw = std::atan2(-to.x, -to.z);
+}
+
 void Happenings::unload(size_t i, Sim& sim, Loot& loot) {
     Now& n = m_now[i];
     const size_t k = haulerOf(m_all[i]);
     if (n.dropped || k >= n.ids.size()) return;
     const Robot* r = sim.robot(n.ids[k]);
     if (!r || !r->dead()) return;
-    n.dropped = true;
-    const vec3 side = glm::angleAxis(r->yaw(), math::kUp) * vec3(2.6f, 0.0f, 0.0f);
-    vec3 at = r->position() + side;
+    n.dropped = n.sled.parked = true;
     if (const Navigation* nav = sim.context().nav)
-        for (const vec3& p : {r->position() + side, r->position() - side})
-            if (const auto on = nav->nearestPoint(p, vec3(0.8f, 1.5f, 0.8f))) {
-                at = *on;
-                break;
-            }
-    loot.add(kLoadSite, goodCase(at, r->yaw() + 0.5f), "convoy " + std::to_string(i));
-    say("The convoy's load lies beside the wreck", at, 60.0f);
+        if (const auto on = nav->nearestPoint(n.sled.at, vec3(1.5f, 2.0f, 1.5f))) n.sled.at = *on;
+    // Its long side lies along the sled, and its door is to the right.
+    loot.add(kLoadSite, goodCase(n.sled.at, n.sled.yaw - 0.5f * math::kPi), "convoy " + std::to_string(i));
+    say("The convoy's load is on its sled, behind the wreck", n.sled.at, 60.0f);
 }
 
 // They are there: each gets a round of its own at the end of the way.
@@ -365,6 +388,7 @@ std::vector<Happenings::News> Happenings::news(const Sim& sim, double t) const {
         case HapKind::Flight: w.line = "On to " + h.goal + ", stay under a roof"; break;
         case HapKind::TestCar: w.line = h.site; break;
         case HapKind::Load:
+            if (n.fallen >= kFall) w.head = "Fallen load";
             w.line = h.site.empty() ? "On the flats" : "Near " + h.site;
             w.at = h.way.front();
             w.way.clear();
@@ -384,7 +408,7 @@ std::optional<Happenings::Falling> Happenings::falling() const {
     for (size_t i = 0; i < m_all.size(); ++i)
         if (m_all[i].kind == HapKind::Load && m_now[i].stage != Stage::Waiting && m_now[i].stage != Stage::Over && m_now[i].fallen < kFall) {
             const float s = std::max(m_now[i].fallen, 0.0f) / kFall;
-            return Falling{m_all[i].way.front(), m_all[i].yaw, s * s};
+            return Falling{m_all[i].way.front(), m_all[i].way.back(), m_all[i].yaw, s * s};
         }
     return {};
 }
@@ -404,7 +428,7 @@ std::vector<Post> Happenings::arrived() const {
 Json Happenings::save() const {
     Json out = Json::array();
     for (const Now& n : m_now)
-        out.push_back({{"stage", static_cast<int>(n.stage)}, {"file", postsOf(n.file)}, {"ids", n.ids}, {"gone", n.gone}, {"fallen", n.fallen}, {"dropped", n.dropped}, {"settled", n.settled}});
+        out.push_back({{"stage", static_cast<int>(n.stage)}, {"file", postsOf(n.file)}, {"ids", n.ids}, {"gone", n.gone}, {"fallen", n.fallen}, {"dropped", n.dropped}, {"sled", toSave(n.sled.at)}, {"sled yaw", n.sled.yaw}, {"settled", n.settled}});
     return out;
 }
 
@@ -416,9 +440,10 @@ bool Happenings::load(const Json& j) {
         Now& n = now[i];
         int stage = -1;
         if (!e.is_object() || !fromSave(e, "stage", stage) || stage < 0 || stage > static_cast<int>(Stage::Over) || !postsFrom(e, "file", n.file) || !fromSave(e, "gone", n.gone) || !fromSave(e, "fallen", n.fallen) ||
-            !fromSave(e, "settled", n.settled) || !fromSave(e, "dropped", n.dropped) || !e.contains("ids") || !e["ids"].is_array() || e["ids"].size() != n.file.size())
+            !fromSave(e, "settled", n.settled) || !fromSave(e, "dropped", n.dropped) || !fromSave(e, "sled yaw", n.sled.yaw) || !e.contains("sled") || !fromSave(e["sled"], n.sled.at) || !e.contains("ids") || !e["ids"].is_array() || e["ids"].size() != n.file.size())
             return false;
         n.stage = static_cast<Stage>(stage);
+        n.sled.parked = n.dropped;
         for (const Json& id : e["ids"]) {
             if (!id.is_number_integer()) return false;
             n.ids.push_back(id.get<int>());

@@ -110,6 +110,24 @@ std::string RaidScene::where(const vec3& p) const {
 void RaidScene::buildProps() {
     m_props.build(world(), m_art, m_game->map(), m_rules, m_game->ground());
     m_props.place(nullptr, true);
+    m_built = true;
+}
+
+void RaidScene::placeProps(bool jump) {
+    m_props.place(m_game->raid(), jump);
+    m_happeningView.place(*m_game, jump);
+}
+
+std::optional<RaidDeal> RaidScene::dealt(const std::function<bool(RaidDeal&)>& take) const {
+    std::string error;
+    const std::optional<DealPool> pool = DealPool::load(*m_land, &error);
+    if (!error.empty()) SD_WARN("what raids are dealt from can't be read: {}", error);
+    if (!pool) return {};
+    for (int n = std::max(m_how.deal, 1), end = n + 400; n < end; ++n) {
+        RaidDeal d = dealRaid(*m_land, *pool, {.seed = static_cast<u32>(Dice(1, "raid " + std::to_string(n)).next()), .game = 1, .number = n, .length = 60.0 * static_cast<double>(m_rules.rules(m_profile.difficulty).minutes)});
+        if (!take || take(d)) return d;
+    }
+    return {};
 }
 
 SkyClock RaidScene::skyClock() const {
@@ -131,7 +149,8 @@ void RaidScene::opened() {
     camera.farPlane = m_sites ? 1800.0f : 600.0f; // the grey ground is 442 m long, the Flats 900
     environment.probePosition = vec3(0.0f, 9.0f, -30.0f);
     buildPack(m_game->loot());
-    if (!real()) buildProps(); // there it is known only then where the ways out are
+    m_happeningView.build(world(), m_art, m_data);
+    if (!real() && !dealtOnly()) buildProps(); // there it is known only then where the ways out are
     m_raidHud.build(*this, !real());
     m_chart.build(*this, m_notes, [this] { handsBack(); }, {}); // it is saved with the raid
     if (const std::string map = m_land->chart(); !map.empty()) {
@@ -316,7 +335,10 @@ void RaidScene::setOut(RaidGame::Kit kit) {
         change(kit);
         return;
     }
-    m_game->begin(m_profile, kit, m_options.selftest || m_raidShot > 0 ? 1u : m_how.seed ? m_how.seed : std::random_device{}());
+    if (dealtOnly() && m_built) return change(kit); // the ways out are built once for a scene
+    const std::optional<RaidDeal> today = m_how.deal > 0 ? dealt() : std::nullopt;
+    m_game->begin(m_profile, kit, m_options.selftest || m_raidShot > 0 ? 1u : m_how.seed ? m_how.seed : std::random_device{}(), today ? &*today : nullptr);
+    if (!m_built) buildProps();
     started();
 }
 
@@ -328,7 +350,7 @@ void RaidScene::started() {
     readChart();
     goPlay();
     save();
-    m_props.place(m_game->raid(), true);
+    placeProps(true);
 }
 
 void RaidScene::goOn() {
@@ -356,7 +378,7 @@ void RaidScene::goOn() {
     readChart();
     goPlay();
     m_sinceSave = 0.0f;
-    m_props.place(m_game->raid(), true);
+    placeProps(true);
 }
 
 // At once, before anything is shown: a raid that is over can't be gone on with.
@@ -473,7 +495,7 @@ void RaidScene::fixedUpdate(float dt) {
     stepped();
     lootEvents();
     takeEvents();
-    m_props.place(m_game->raid(), skip);
+    placeProps(skip);
     m_props.setWind(0.45f * glm::length(environment.cloudWind)); // slower down here than up at the clouds
     if (m_game->raid()->ended()) {
         finish();
@@ -755,6 +777,7 @@ void RaidScene::stage() {
 
     if (m_sites) m_sites->finish(app().renderer()); // a picture doesn't wait
     if (m_raidShot >= 60 && m_raidShot <= 69) return stageChart();
+    if (m_raidShot >= 70 && m_raidShot <= 79) return stageNews();
     if (m_raidShot >= 40 && m_raidShot != kSiteShot) return stageTracks();
     switch (m_raidShot) {
     case kSiteShot: // the file's minutes are those of a raid on Fair Tide
@@ -822,7 +845,7 @@ void RaidScene::stage() {
         m_game->hurt(100.0f, {0.0f, 3.0f, -60.0f});
         run(dt);
         finish();
-        m_props.place(m_game->raid(), true);
+        placeProps(true);
         if (m_raidShot == 8) openEnd();
         return;
     case 9: // paused
@@ -913,7 +936,7 @@ void RaidScene::stage() {
         m_saveError = "Not saved: can't write '/home/somebody/.local/share/Standard/Wrackline/saves/wrackline-raid.save.tmp'";
         break;
     }
-    m_props.place(m_game->raid(), true);
+    placeProps(true);
     m_shown.clear(); // what happened before the picture was taken
 }
 
@@ -943,7 +966,7 @@ void RaidScene::stageChart() {
     const vec2 at = n == 0 ? vec2(m_land->start().position.x, m_land->start().position.z) : way.back();
     m_sim->motor().teleport({at.x, m_land->height(at.x, at.y) + 0.05f, at.y});
     m_sim->setLook(-0.9f, 0.0f);
-    m_props.place(m_game->raid(), true);
+    placeProps(true);
     m_shown.clear();
     openChart(n != 7); // 7: as it opens
     if (n == 4) m_chart.view().look(m_chart.sheet()->toSheet({40.0f, 0.0f, 20.0f}), 2.4f);
@@ -958,7 +981,7 @@ void RaidScene::showPicture() {
     m_pictureFrame = 0;
     m_sim->setHealth(100.0f);
     m_game->skipAhead(m_siteShot->minute * 60.0f - static_cast<float>(m_game->raid()->seconds()));
-    m_props.place(m_game->raid(), true);
+    placeProps(true);
     m_shown.clear();
 }
 
@@ -1235,7 +1258,7 @@ void RaidScene::selftestStep() {
         if (until(raid->exit(i).state == Raid::ExitState::Coming, m_round == 1 ? "E calls the skip" : "E rings for the boat")) {
             m_game->skipAhead(m_round == 1 ? 41.0f : 46.0f);
             check(raid->exit(i).state == Raid::ExitState::Here, "and it comes");
-            m_props.place(raid, true);
+            placeProps(true);
             check(m_props.rideThere(i), "and can be seen");
             stand(raid->afloat(p.board) + vec3(0.0f, m_round == 2 ? -1.0f : 0.05f, -3.0f), up);
             press(SDL_SCANCODE_W, true);
