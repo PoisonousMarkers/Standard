@@ -10,10 +10,26 @@ constexpr float kClimbsApart = 8.0f, kSwimsApart = 15.0f; // m, PLACEHOLDERS: ne
 constexpr float kHearing = 30.0f; // m: what anybody hears of a machine well enough to know it is there
 
 template <typename T> bool has(const std::vector<T>& all, const T& one) { return std::find(all.begin(), all.end(), one) != all.end(); }
+
+// The second set borrows the sounds of the first (driveFor in Soundscape.cpp), so it is heard from as far. PLACEHOLDER until it has its own.
+RobotKind soundsLike(RobotKind k) {
+    switch (k) {
+    case RobotKind::Skua:
+    case RobotKind::Rookery:
+    case RobotKind::Heron:
+    case RobotKind::Gannet: return RobotKind::Lark;
+    case RobotKind::Lurcher: return RobotKind::Picker;
+    case RobotKind::Conger: return RobotKind::Drover;
+    case RobotKind::Urchin: return RobotKind::Locker;
+    case RobotKind::Mantlet: return RobotKind::Bulwark;
+    case RobotKind::Bailiff: return RobotKind::Gantry;
+    default: return k;
+    }
+}
 } // namespace
 
 float soundCarries(const SkillRules& r, RobotKind k) {
-    switch (k) {
+    switch (soundsLike(k)) {
     case RobotKind::Lark: return r.carries[0];
     case RobotKind::Picker: return r.carries[1];
     case RobotKind::Drover: return r.carries[2];
@@ -23,7 +39,10 @@ float soundCarries(const SkillRules& r, RobotKind k) {
     default: return 0.0f; // targets
     }
 }
-bool heavyMachine(RobotKind k) { return k == RobotKind::Drover || k == RobotKind::Locker || k == RobotKind::Bulwark || k == RobotKind::Gantry; }
+bool heavyMachine(RobotKind kind) {
+    const RobotKind k = soundsLike(kind);
+    return k == RobotKind::Drover || k == RobotKind::Locker || k == RobotKind::Bulwark || k == RobotKind::Gantry;
+}
 
 void SkillWork::start(const SkillRules& rules) {
     *this = {};

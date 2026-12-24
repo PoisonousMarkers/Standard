@@ -109,6 +109,12 @@ TEST_CASE("skills: no sound is said to carry further than it does") {
     const SkillRules& r = shipped().rules;
     for (const auto& [kind, loop] : {std::pair{RobotKind::Lark, "lark_fly"}, {RobotKind::Picker, "picker_run"}, {RobotKind::Drover, "drover_drive"}, {RobotKind::Locker, "locker_drive"}, {RobotKind::Bulwark, "bulwark_drive"}, {RobotKind::Gantry, "gantry_idle"}})
         CHECK(soundCarries(r, kind) <= sounds[loop]["farthest"].get<float>());
+    for (const RobotKind k : {RobotKind::Skua, RobotKind::Rookery, RobotKind::Lurcher, RobotKind::Mantlet, RobotKind::Bailiff, RobotKind::Heron, RobotKind::Gannet, RobotKind::Urchin, RobotKind::Conger}) {
+        CAPTURE(robotName(k)); // ears know the second set too
+        CHECK(soundCarries(r, k) > 0.0f);
+    }
+    CHECK(heavyMachine(RobotKind::Mantlet));
+    CHECK_FALSE(heavyMachine(RobotKind::Lurcher));
 }
 TEST_CASE("skills: a file with a mistake is refused as a whole, and says where") {
     const std::string good = dataText("skills.json");
