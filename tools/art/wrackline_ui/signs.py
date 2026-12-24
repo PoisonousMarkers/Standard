@@ -224,10 +224,13 @@ def tech(p):                                     # a field receiver: a needle on
     p.box(10, 24, 90, 92, 8); p.box(19, 33, 81, 68, 3, 0); p.arc(50, 67, 24, 208, 332, 6.5); p.line([(50, 64), (62, 48)], 7)
     p.disc(30, 80, 6.5, 0); p.box(46, 76, 81, 84, 3, 0); p.line([(76, 26), (76, 10)], 9)
 @sign
-def combat(p):                                   # a wracker with the rifle up
-    p.disc(32, 27, 17); p.fill([(6, 92), (8, 68), (19, 54), (46, 54), (56, 67), (56, 92)]); p.box(27, 31, 100, 58, 0, 0)
-    p.fill([(32, 36), (76, 36), (76, 53), (46, 53), (32, 58)]); p.box(74, 40, 97, 49, 1); p.box(48, 27, 66, 38, 1)
-    p.line([(50, 73), (67, 75), (72, 54)], 10)
+def combat(p):                                   # three rounds, side by side
+    for x in (19, 50, 81):
+        p.fill([(x - 11, 35), (x - 10, 25), (x - 6, 14), (x, 6), (x + 6, 14), (x + 10, 25), (x + 11, 35)]); p.box(x - 11, 45, x + 11, 93, 2)
+@sign
+def core(p):                                     # the cell out of a wreck, in what is left of its ring
+    p.box(31, 20, 69, 92, 6); p.box(40, 7, 60, 24, 3); p.fill([(56, 28), (36, 59), (47, 59), (43, 84), (64, 51), (53, 51)], 0)
+    p.arc(50, 54, 42, -40, 40, 8); p.arc(50, 54, 42, 180, 220, 8)
 
 @sign
 def you(p):                                      # seen from above, facing up

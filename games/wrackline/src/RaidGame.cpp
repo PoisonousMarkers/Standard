@@ -161,7 +161,7 @@ void RaidGame::prepare(Difficulty d, std::optional<RaidDeal> deal, const std::ve
     t.camera.fov = m_tuning.camera.fov;
     help.skills.on(t);
     m_tuning = t;
-    m_loot.hands = {help.skills.openTime, help.skills.searchTime};
+    m_loot.hands = {help.skills.openTime, help.skills.searchTime, help.skills.openHeard};
     m_work.start(help.practice);
     m_tide = std::make_unique<RealTide>(m_rules, d);
     m_sim.start(Area::Raid);

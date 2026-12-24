@@ -41,41 +41,41 @@
   // metres, or 1 for something you couldn't do before.
   "skills": {
     "mobility": {
-      "name": "Mobility", "about": "Longer on your feet, over walls and through water, and quieter at it.",
+      "name": "Mobility", "about": "Run, climb and swim further, and be heard less.",
       "steps": [
         {"name": "Long breath",     "does": "Sprint for longer", "gives": {"sprint cost": 0.85}},
-        {"name": "Soft tread",      "does": "Your jog is heard less far", "gives": {"jog heard": 0.83}},
-        {"name": "Quick over",      "does": "Climb faster", "gives": {"climb time": 0.85}},
-        {"name": "Light arms",      "does": "High climbs cost nothing", "gives": {"climb cost": 0}, "new": "A high climb costs no stamina, so you can climb when you are out of breath."},
+        {"name": "Soft tread",      "does": "Jog more quietly", "gives": {"jog heard": 0.72}},
+        {"name": "Quick over",      "does": "Climb faster", "gives": {"climb time": 0.75}},
+        {"name": "Light arms",      "does": "High climbs are free", "gives": {"climb cost": 0}, "new": "A high climb costs no stamina, so you can climb when you are out of breath."},
         {"name": "Strong stroke",   "does": "Swim faster", "gives": {"swim speed": 1.3}},
-        {"name": "Second wind",     "does": "Sprint for longer still", "gives": {"sprint cost": 0.7}},
-        {"name": "Sure feet",       "does": "Jog quieter, climb faster", "gives": {"jog heard": 0.7, "climb time": 0.72}},
+        {"name": "Second wind",     "does": "Sprint longer still", "gives": {"sprint cost": 0.7}},
+        {"name": "Quiet water",     "does": "Wade more quietly", "gives": {"wading heard": 0.5}},
         {"name": "Not a sound",     "does": "Climb and swim unheard", "gives": {"climb heard": 0, "swim heard": 0}, "new": "No machine hears you climb or swim."}
       ]
     },
     "tech": {
-      "name": "Tech", "about": "Machines told by their sound, containers and gadgets.",
+      "name": "Tech", "about": "Hear what is out there, get into containers, do more with gadgets.",
       "steps": [
-        {"name": "Something there", "does": "Marks machines you hear", "gives": {"hears machines": 30}},
-        {"name": "Quick latch",     "does": "Open containers faster", "gives": {"open time": 0.7}},
-        {"name": "Light or heavy",  "does": "Tells weight, further off", "gives": {"tells weight": 1, "hears machines": 45}},
-        {"name": "Knows them",      "does": "Marks say which, how far", "gives": {"tells name": 1, "tells way": 1}, "new": "The mark names the machine, says how far off it is and whether it comes or goes."},
-        {"name": "Quick fingers",   "does": "Search faster", "gives": {"search time": 0.6}},
-        {"name": "The hum",         "does": "Marks supply containers", "gives": {"hears cases": 20, "hears machines": 60}},
-        {"name": "Wound tight",     "does": "Bells and fog last longer", "gives": {"bell time": 1.5, "fog time": 1.5}},
-        {"name": "Still warm",      "does": "Marks wrecks with a core", "gives": {"hears cores": 35}, "new": "Wrecks that still hold a core get a mark too."}
+        {"name": "Faint sounds",    "does": "Marks for machines", "gives": {"hears machines": 30}, "new": "Machines you hear get a mark: the nearest four that have not noticed you."},
+        {"name": "Soft latch",      "does": "Open more quietly", "gives": {"container heard": 0.4}},
+        {"name": "Light or heavy",  "does": "Tells which, and further", "gives": {"tells weight": 1, "hears machines": 45}},
+        {"name": "Known by ear",    "does": "Name, distance, way", "gives": {"tells name": 1, "tells way": 1}, "new": "The mark names the machine, says how far off it is and whether it comes or goes."},
+        {"name": "Quick fingers",   "does": "Open and search faster", "gives": {"open time": 0.7, "search time": 0.6}},
+        {"name": "Good ears",       "does": "Marks for containers", "gives": {"hears cases": 20, "hears machines": 60}},
+        {"name": "Long fuse",       "does": "Longer bells and fog", "gives": {"bell time": 1.5, "fog time": 1.5}},
+        {"name": "Still warm",      "does": "Marks for cores", "gives": {"hears cores": 35}, "new": "Wrecks that still hold a core get a mark too."}
       ]
     },
     "combat": {
-      "name": "Combat", "about": "Quicker and steadier at a gun, and quicker at a wound.",
+      "name": "Combat", "about": "Faster reloads, steadier aim, quicker bandages.",
       "steps": [
         {"name": "Drilled",         "does": "Reload faster", "gives": {"reload time": 0.88}},
-        {"name": "Gun up",          "does": "Fire sooner after a sprint", "gives": {"gun up time": 0.4}},
-        {"name": "Steady walk",     "does": "Steadier aim on the move", "gives": {"spread on the move": 0.5}},
-        {"name": "It counts",       "does": "Reload counts sooner", "gives": {"magazine counts": 1}, "new": "The rounds count as soon as the new magazine is in. Roll, climb or fire right then, and nothing is lost."},
+        {"name": "Gun up",          "does": "Fire soon after a sprint", "gives": {"gun up time": 0.4}},
+        {"name": "Steady walk",     "does": "Aim steadier on the move", "gives": {"spread on the move": 0.5}},
+        {"name": "First click",     "does": "Loaded sooner", "gives": {"magazine counts": 1}, "new": "The rounds count as soon as the new magazine is in. Roll, climb or fire right then, and nothing is lost."},
         {"name": "Field dressing",  "does": "Bandage faster", "gives": {"bandage time": 0.67}},
-        {"name": "Well drilled",    "does": "Reload, change guns faster", "gives": {"reload time": 0.75, "swap time": 0.7}},
-        {"name": "Eye in",          "does": "Aim faster, settle sooner", "gives": {"aim time": 0.7, "settle time": 0.6}},
+        {"name": "Fast hands",      "does": "Reload and swap faster", "gives": {"reload time": 0.75, "swap time": 0.7}},
+        {"name": "Quick sights",    "does": "Aim and settle faster", "gives": {"aim time": 0.7, "settle time": 0.6}},
         {"name": "On the move",     "does": "Jog while you bandage", "gives": {"bandage at a jog": 1}, "new": "You keep jogging while you put on a bandage."}
       ]
     }

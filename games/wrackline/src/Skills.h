@@ -18,9 +18,9 @@ const char* skillKey(Skill s); // "mobility", as in the file and in a save
 // What the steps change. As it is here nothing is changed. Every gain is a number: a switch is 0 or 1.
 struct SkillEffects {
     // Mobility, times
-    float sprintCost = 1.0f, jogHeard = 1.0f, climbTime = 1.0f, climbCost = 1.0f, climbHeard = 1.0f, swimSpeed = 1.0f, swimHeard = 1.0f;
+    float sprintCost = 1.0f, jogHeard = 1.0f, climbTime = 1.0f, climbCost = 1.0f, climbHeard = 1.0f, swimSpeed = 1.0f, wadeHeard = 1.0f, swimHeard = 1.0f;
     // Tech: times, m, and what the mark of a machine you hear says
-    float openTime = 1.0f, searchTime = 1.0f, bellTime = 1.0f, fogTime = 1.0f;
+    float openHeard = 1.0f, openTime = 1.0f, searchTime = 1.0f, bellTime = 1.0f, fogTime = 1.0f;
     float hearsMachines = 0.0f, hearsCases = 0.0f, hearsCores = 0.0f;
     float tellsWeight = 0.0f, tellsName = 0.0f, tellsWay = 0.0f;
     // Combat, times. It changes how fast you are at a gun and how steady, never what a hit does

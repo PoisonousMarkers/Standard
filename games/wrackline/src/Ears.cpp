@@ -136,7 +136,7 @@ void drawHeard(HudInk& ink, const HeardMark& m, vec2 at, vec2 d, float alpha) {
                 for (const float y : {-5.0f, 3.0f}) ink.chevron({x + 4.0f, at.y + (m.way > 0 ? y - 1.0f : y + 4.0f)}, m.way > 0 ? 0.0f : 0.5f * hud::kTurn, 5.0f, light, 2.2f);
         }
         ink.alpha = say;
-    } else ink.picture(sign(core ? "machine" : "case"), c + 0.5f * e - vec2(12.5f), vec2(25.0f), light);
+    } else ink.picture(sign(core ? "core" : "case"), c + 0.5f * e - vec2(12.5f), vec2(25.0f), light);
     ink.alpha = before;
 }
 

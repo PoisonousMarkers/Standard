@@ -647,7 +647,7 @@ void Loot::step(const LootInput& in, float dt) {
     if (m_opening < 0) return;
     Case& c = m_cases[static_cast<size_t>(m_opening)];
     c.progress += dt;
-    noises.push_back({c.spot.position + vec3(0, 0.5f, 0), c.machine.empty() ? m_data.rules.openNoise : m_data.rules.searchNoise, false, Sound::SupplyCase});
+    noises.push_back({c.spot.position + vec3(0, 0.5f, 0), hands.heard * (c.machine.empty() ? m_data.rules.openNoise : m_data.rules.searchNoise), false, Sound::SupplyCase});
     const vec3 off = glm::max(glm::abs(glm::inverse(glm::angleAxis(c.spot.yaw, math::kUp)) * (in.feet - c.spot.position)) - halfOf(c), vec3(0.0f));
     c.lift = partsOpen(c.lift, openProgress(), glm::length(vec2(off.x, off.z)), dt);
     dress(c);
@@ -679,7 +679,7 @@ void Loot::search(float dt) {
     Case& c = m_cases[static_cast<size_t>(m_in.looking)];
     if (!searching(c)) return;
     c.progress += dt;
-    noises.push_back({c.spot.position + vec3(0, 0.5f, 0), c.machine.empty() ? m_data.rules.openNoise : m_data.rules.searchNoise, false, Sound::SupplyCase});
+    noises.push_back({c.spot.position + vec3(0, 0.5f, 0), hands.heard * (c.machine.empty() ? m_data.rules.openNoise : m_data.rules.searchNoise), false, Sound::SupplyCase});
     if (c.progress < itemTime() - 0.5f * dt) return;
     c.progress = 0.0f;
     events.push_back({LootEvent::Type::ItemFound, c.spot.position, m_in.looking, c.holds.slots[static_cast<size_t>(c.searched)].item});

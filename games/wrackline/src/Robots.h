@@ -214,6 +214,7 @@ public:
     vec3 muzzle(const World& world) const { return vec3(world.worldMatrix(m_muzzle)[3]); }
     vec3 gunWay(const World& world) const { return -glm::normalize(vec3(world.worldMatrix(m_muzzle)[2])); }
     float firstHitAt = -1.0f; // simulation time, for time to kill
+    bool partShot = false;    // you broke a part off it, while it ran
     vec3 eye() const;
     vec3 facing() const;
 
