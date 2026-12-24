@@ -79,12 +79,12 @@ void UiDrawList::image(const Texture* texture, vec2 pos, vec2 size, vec4 tint, v
     quad(pos, pos + size, uv0, uv1, c, vec4(radius, 0.0f, 1.0f, Shape), c, vec2(radius > 0.0f ? 1.0f : 0.0f));
 }
 
-void UiDrawList::imageTurned(const Texture* texture, vec2 centre, vec2 size, float angle, vec4 tint) {
+void UiDrawList::imageTurned(const Texture* texture, vec2 centre, vec2 size, float angle, vec4 tint, vec2 uv0, vec2 uv1) {
     if (size.x <= 0.0f || size.y <= 0.0f || tint.a <= 0.0f) return;
     command(texture, nullptr);
     const vec4 c = convert(tint);
     const size_t first = m_vertices.size();
-    quad(centre - size * 0.5f, centre + size * 0.5f, vec2(0.0f), vec2(1.0f), c, vec4(0.0f, 0.0f, 1.0f, Shape), c, vec2(1.0f));
+    quad(centre - size * 0.5f, centre + size * 0.5f, uv0, uv1, c, vec4(0.0f, 0.0f, 1.0f, Shape), c, vec2(1.0f));
     const float co = std::cos(angle), si = std::sin(angle); // the shape's own place stays as it was: the shader sees it upright
     for (size_t i = first; i < m_vertices.size(); ++i) {
         const vec2 d = m_vertices[i].position - centre;
@@ -137,25 +137,51 @@ void UiDrawList::text(const TextLayout& layout, vec2 pos, float opacity, size_t 
     }
 }
 
-void UiDrawList::line(vec2 a, vec2 b, vec4 color, float thickness) {
+void UiDrawList::line(vec2 a, vec2 b, vec4 color, float thickness, float radius) {
     const vec2 d = b - a;
     const float len = std::sqrt(d.x * d.x + d.y * d.y);
     if (len < 1e-4f || color.a <= 0.0f) return;
     if (std::fabs(d.x) < 1e-4f || std::fabs(d.y) < 1e-4f) { // axis-aligned: a thin rect
         const vec2 lo = glm::min(a, b), hi = glm::max(a, b);
         const vec2 t(std::fabs(d.x) < 1e-4f ? thickness : 0.0f, std::fabs(d.y) < 1e-4f ? thickness : 0.0f);
-        rect(lo - t * 0.5f, hi - lo + t, color);
+        rect(lo - t * 0.5f, hi - lo + t, color, radius);
         return;
     }
-    // Diagonal: a quad along the segment (no SDF; shading treats it as a filled box).
     command(nullptr, nullptr);
-    const vec2 n = vec2(-d.y, d.x) / len * (thickness * 0.5f);
     const vec4 c = convert(color);
-    const vec4 params(0.0f, 0.0f, 1.0f, Shape);
-    const vec2 big(1e6f); // local (0,0) and a huge half size: fully covered
-    auto v = [&](vec2 p) { return UiVertex{p, vec2(0.5f), c, vec2(0.0f), big, params, c}; };
-    m_vertices.insert(m_vertices.end(), {v(a - n), v(b - n), v(b + n), v(a - n), v(b + n), v(a + n)});
+    const vec2 half(len * 0.5f, thickness * 0.5f);
+    turned((a + b) * 0.5f, half, vec2(1.0f), d / len, vec2(0.5f), vec2(0.5f), c, vec2(0.0f), half,
+           vec4(std::clamp(radius, 0.0f, std::min(half.x, half.y)), 0.0f, 1.0f, Shape), c);
+}
+
+void UiDrawList::turned(vec2 centre, vec2 half, vec2 pad, vec2 right, vec2 uv0, vec2 uv1, vec4 color, vec2 localAt,
+                        vec2 halfSize, vec4 params, vec4 borderColor) {
+    const vec2 down(-right.y, right.x), e = half + pad;
+    auto v = [&](float x, float y) {
+        const vec2 l(x * e.x, y * e.y);
+        const vec2 t = glm::mix(uv0, uv1, l / glm::max(half, vec2(1e-4f)) * 0.5f + 0.5f);
+        return UiVertex{centre + right * l.x + down * l.y, t, color, localAt + l, halfSize, params, borderColor};
+    };
+    const UiVertex a = v(-1, -1), b = v(1, -1), c = v(1, 1), d = v(-1, 1);
+    m_vertices.insert(m_vertices.end(), {a, b, c, a, c, d});
     m_commands.back().vertexCount += 6;
+}
+
+void UiDrawList::arc(vec2 centre, float radius, float thickness, float from, float to, vec4 color, float border, vec4 borderColor) {
+    if (to < from) std::swap(from, to);
+    if (radius <= 0.0f || thickness <= 0.0f || to - from < 1e-5f || (color.a <= 0.0f && (border <= 0.0f || borderColor.a <= 0.0f))) return;
+    command(nullptr, nullptr);
+    if (border <= 0.0f) borderColor = color;
+    constexpr float kPi = 3.14159265f;
+    const float half = std::min((to - from) * 0.5f, kPi), mid = (from + to) * 0.5f;
+    // Turned so that the middle of the arc is straight up; the box only covers what the arc does.
+    const float outer = radius + thickness * 0.5f, inner = std::max(radius - thickness * 0.5f, 0.0f);
+    const float wide = half >= kPi * 0.5f ? outer : outer * std::sin(half);
+    const float top = -outer, bottom = half >= kPi * 0.5f ? -outer * std::cos(half) : -inner * std::cos(half);
+    const vec2 right(std::cos(mid), std::sin(mid)), down(-right.y, right.x);
+    const vec2 at(0.0f, (top + bottom) * 0.5f);
+    turned(centre + down * at.y, vec2(wide, (bottom - top) * 0.5f), vec2(1.5f), right, vec2(0.5f), vec2(0.5f), convert(color), at,
+           vec2(radius, thickness * 0.5f), vec4(half, std::max(border, 0.0f), 0.0f, Arc), convert(borderColor));
 }
 
 void UiDrawList::pushClip(vec2 pos, vec2 size) {

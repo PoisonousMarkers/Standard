@@ -1,6 +1,8 @@
 // Game UI quads (ui/UiDraw.h). params: x = corner radius, y = border width,
-// z = softness (shadow blur), w = mode (0 shape, 1 shadow, 2 SDF text,
+// z = softness (shadow blur), w = mode (0 shape, 1 shadow, 2 SDF text, 3 arc,
 // 8 levels: x = the level, y = the next one, z = pixels for one unit).
+// An arc: shape.xy = from the centre, turned so that its middle is straight up; shape.z = radius of its middle,
+// shape.w = half its thickness; params.x = half its angle.
 #include "common.hlsli"
 
 SD_TEXTURE2D(UiTexture, 0);
@@ -22,6 +24,21 @@ struct PSInput {
 float roundBox(float2 p, float2 halfSize, float radius) {
     float2 q = abs(p) - halfSize + radius;
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+}
+
+// Signed distance to a piece of a ring whose ends point at the centre.
+float ringPiece(float2 p, float radius, float halfWide, float halfAngle) {
+    float r = length(p);
+    float d = abs(r - radius) - halfWide;
+    if (halfAngle < 3.1415) {
+        p.x = abs(p.x);
+        float s, c;
+        sincos(halfAngle, s, c);
+        float past = p.x * c + p.y * s;   // across the end, positive beyond it
+        float along = p.x * s - p.y * c;  // along the end, negative on the far side of the centre
+        d = max(d, along < 0.0 ? (past < 0.0 ? -r : r) : past);
+    }
+    return d;
 }
 
 // A picture of heights (UiDrawList::levels): red is the coarse part of how high it is and green the fine one, together 0 to 1.
@@ -79,6 +96,11 @@ float4 main(PSInput input) : SV_Target0 {
     float4 c;
     if (mode > 7.5) {
         c = levels(input.uv, input.shape.xy, input.params.x, input.params.y, max(input.params.z, 0.1), input.color, input.borderColor);
+    } else if (mode > 2.5) {
+        float d = ringPiece(input.shape.xy, input.shape.z, input.shape.w, input.params.x);
+        float4 fill = input.color;
+        if (input.params.y > 0.0) fill = lerp(input.borderColor, fill, saturate(0.5 - (d + input.params.y)));
+        c = float4(fill.rgb, fill.a * saturate(0.5 - d));
     } else if (mode > 1.5) {
         // SDF text: 0.5 is the glyph edge; fwidth keeps the edge one pixel wide at any size.
         float dist = SAMPLE(UiTexture, input.uv).a;

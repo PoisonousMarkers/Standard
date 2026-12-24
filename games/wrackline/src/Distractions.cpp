@@ -234,6 +234,13 @@ std::vector<Distractions::Spot> Distractions::spots() const {
     return all;
 }
 
+std::optional<Distractions::Broken> Distractions::ahead(const vec3& feet, const vec3& forward) const {
+    const int i = nearest(feet, forward);
+    if (i < 0) return {};
+    const Spot& s = m_things[static_cast<size_t>(i)].spot;
+    return Broken{s.kind, s.at + vec3(0.0f, s.kind == BreakKind::Crate ? kCrate.y : kHangsAt - kSag, 0.0f)}; // on the crate, or where the cable hangs lowest
+}
+
 std::optional<BreakKind> Distractions::inReach(const vec3& feet, const vec3& forward) const {
     const int i = nearest(feet, forward);
     if (i < 0) return {};

@@ -17,6 +17,7 @@
 #include "Sounds.h"
 #include "Soundscape.h"
 #include "Weather.h"
+#include <map>
 #include <memory>
 
 namespace wl {
@@ -95,10 +96,17 @@ protected: // for scenes that add to this one
     virtual void dress(PlayerPose&) const {}       // pack and boots, where there is a kit; the vest is the simulation's
     virtual void dressPose(PlayerPose&, float) {} // what else the figure is busy with
     virtual void updateHud(float dt);
+    virtual void fillHud(HudState&) {}  // what a scene has to add, last: the pack, and what the use key does
     virtual bool useTaken() const { return false; }  // the use key has something else to do than cut or tip
     virtual bool handsFull() const { return false; } // a page of what you carry is open: no aim and no gadgets under it
     virtual bool keysTaken() const { return false; } // something else is open and has the letters: G is not for the parts then
     vec2 toScreen(const vec3& p) const;
+    // For the display, all of one moment, the one that is drawn: where you are between two steps, and what you see.
+    std::optional<vec2> inFront(const vec3& p) const; // pixels, also past the edges; none: behind the camera
+    float bearing(const vec3& p) const;  // radians clockwise from straight ahead
+    float metresTo(const vec3& p) const { return glm::length(p - m_view.feet); }
+    bool inSight(int id, const vec3& p); // in the picture and nothing before it; looked up a few times a frame
+    std::string useKey(bool tap = false) const; // "E"; on a pad "Hold X", or "X" where a tap is enough
     void clearShow();   // nothing of before flies about
     void stage();       // --shot
     void stageStep();   // the ones with gadgets go on
@@ -144,6 +152,12 @@ protected: // for scenes that add to this one
     bool m_showInfo = true, m_showGpu = false, m_hadFocus = false;
     float m_reloadHold = 0.0f;
     std::string m_notice;
+    struct Seen {
+        vec3 feet{0.0f}, eye{0.0f};
+        float yaw = 0.0f, alpha = 1.0f;
+    } m_view;                              // by draw()
+    std::map<int, bool> m_sights;          // robots, by their number: whether you see them
+    int m_looks = 0, m_lookFrom = 0;       // looked up in this frame; and which of them is the first in the next
     std::vector<FxEvent> m_shown;
     std::vector<Mark> m_marks;
     float m_shake = 0.0f, m_menuTime = 0.0f, m_gpuMs = 0.0f;

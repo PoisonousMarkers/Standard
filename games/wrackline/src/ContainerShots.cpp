@@ -119,7 +119,6 @@ void LootScene::draw(float alpha, float dt) {
 void LootScene::updateHud(float dt) {
     if (!showsContainers()) return PackScene::updateHud(dt);
     m_hud.setVisible(false);
-    m_lootHud.update({.visible = false});
 }
 
 } // namespace wl

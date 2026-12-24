@@ -1,4 +1,5 @@
 // Loot in the yard: containers, things on the ground, what machines leave, saving, and the weight on your back.
+#include "HudWords.h"
 #include "Fight.h"
 #include "PadUse.h"
 #include "Loot.h"
@@ -17,14 +18,14 @@ namespace {
 using Ev = LootEvent::Type;
 
 // The yard with loot in it and someone who stands wherever a test says.
-struct Raid : YardWorld {
+struct Outing : YardWorld {
     LootData data = shippedLoot();
     std::unique_ptr<Loot> loot;
     LootInput in;
     std::vector<LootEvent> events;
     std::vector<Noise> noises;
 
-    explicit Raid(bool navmesh = false) : YardWorld(navmesh) { loot = std::make_unique<Loot>(world, physics, art, data, navmesh ? &nav : nullptr); }
+    explicit Outing(bool navmesh = false) : YardWorld(navmesh) { loot = std::make_unique<Loot>(world, physics, art, data, navmesh ? &nav : nullptr); }
 
     void stand(const vec3& feet, const vec3& lookAt) {
         in.feet = feet;
@@ -91,7 +92,7 @@ const vec3 kField(-20, 0, -35); // the empty lane
 // --- Containers ---------------------------------------------------------------------------------
 
 TEST_CASE("cases: the same seed gives the same raid, another seed another") {
-    Raid a, b;
+    Outing a, b;
     const std::vector<Loot::Site> yard = {{"yard", vec3(0.0f)}};
     a.loot->start(1234, yard);
     b.loot->start(99, yard); // what came before makes no difference
@@ -145,7 +146,7 @@ TEST_CASE("cases: the same seed gives the same raid, another seed another") {
 }
 
 TEST_CASE("cases: every seed still gives what it gave when there were only white cases") {
-    Raid r;
+    Outing r;
     const auto hash = [](const std::string& s) {
         u64 h = 14695981039346656037ull;
         for (const char c : s) h = (h ^ static_cast<unsigned char>(c)) * 1099511628211ull;
@@ -173,7 +174,7 @@ TEST_CASE("cases: every seed still gives what it gave when there were only white
 }
 
 TEST_CASE("cases: a tier with no share never turns up, nor one with nothing in it") {
-    Raid r;
+    Outing r;
     r.data.rules.modChance = 1.0f;
     r.data.rules.modTiers = {0.0f, 1.0f, 1.0f, 0.0f};
     std::erase_if(r.data.items, [](const ItemDef& d) { return d.kind == ItemKind::Mod && d.tier == 3; });
@@ -192,7 +193,7 @@ TEST_CASE("cases: a tier with no share never turns up, nor one with nothing in i
 }
 
 TEST_CASE("cases: each site stands on its own ground and has its own chance") {
-    Raid r;
+    Outing r;
     r.loot->start(5, {{"yard", vec3(0.0f)}});
     const std::string alone = contents(*r.loot);
     const size_t n = r.loot->cases().size();
@@ -208,7 +209,7 @@ TEST_CASE("cases: each site stands on its own ground and has its own chance") {
 }
 
 TEST_CASE("cases: every place in the yard is free, on the ground, and can be opened from its front") {
-    Raid r(true);
+    Outing r(true);
     const std::vector<LootPlace> places = r.data.sites.at("yard").places;
     for (size_t i = 0; i < places.size(); ++i) {
         const Spot& p = places[i].spot;
@@ -261,7 +262,7 @@ TEST_CASE("cases: every place in the yard is free, on the ground, and can be ope
 }
 
 TEST_CASE("cases: solid while they are there, and gone without a trace") {
-    Raid r(true);
+    Outing r(true);
     const int before = r.entities();
     r.loot->start(3, {{"yard", vec3(0.0f)}});
     r.loot->place({"bolts", 3}, kField + vec3(0, 1, 0));
@@ -284,7 +285,7 @@ TEST_CASE("cases: solid while they are there, and gone without a trace") {
 }
 
 TEST_CASE("cases: one press, one second, heard from 15 m all the while") {
-    Raid r;
+    Outing r;
     r.loot->start(8, {{"yard", vec3(0.0f)}});
     r.standAt(0);
     r.step();
@@ -322,7 +323,7 @@ TEST_CASE("cases: one press, one second, heard from 15 m all the while") {
 }
 
 TEST_CASE("cases: its things turn up one after another while you look, and only those can be taken") {
-    Raid r;
+    Outing r;
     r.loot->start(8, {{"yard", vec3(0.0f)}});
     r.standAt(0);
     r.use();
@@ -362,7 +363,7 @@ TEST_CASE("cases: its things turn up one after another while you look, and only 
             CHECK(r.count(Ev::ItemFound) == 1);
             CHECK_FALSE(r.loot->hidden({Loot::Where::Case, filled[0]}, 0));
             const Json saved = r.loot->save();
-            Raid other;
+            Outing other;
             other.loot->load(saved);
             CHECK(other.loot->cases()[0].searched == c.searched);
             CHECK(other.loot->hidden({Loot::Where::Case, filled[1]}, 0));
@@ -378,7 +379,7 @@ TEST_CASE("cases: its things turn up one after another while you look, and only 
 }
 
 TEST_CASE("cases: nothing turns up while you swim") {
-    Raid r;
+    Outing r;
     r.loot->start(8, {{"yard", vec3(0.0f)}});
     r.standAt(0);
     r.use();
@@ -393,7 +394,7 @@ TEST_CASE("cases: nothing turns up while you swim") {
 }
 
 TEST_CASE("saving: a half-searched case whose next thing no longer exists goes on with the one after it") {
-    Raid a, b;
+    Outing a, b;
     a.loot->start(8, {{"yard", vec3(0.0f)}});
     a.standAt(0);
     a.use();
@@ -422,7 +423,7 @@ TEST_CASE("pad: a tap opens what is ahead when X goes down, holding uses it, and
 }
 
 TEST_CASE("cases: walking off or losing your hands starts it over") {
-    Raid r;
+    Outing r;
     r.loot->start(8, {{"yard", vec3(0.0f)}});
     r.standAt(0);
     r.in.use = true;
@@ -450,7 +451,7 @@ TEST_CASE("cases: walking off or losing your hands starts it over") {
 }
 
 TEST_CASE("cases: with \"Case Keeps Progress\" it goes on where you left it") {
-    Raid r;
+    Outing r;
     r.data.rules.keepProgress = true;
     r.loot->start(8, {{"yard", vec3(0.0f)}});
     r.standAt(0);
@@ -468,7 +469,7 @@ TEST_CASE("cases: with \"Case Keeps Progress\" it goes on where you left it") {
 }
 
 TEST_CASE("cases: taking things out, only from close by") {
-    Raid r;
+    Outing r;
     r.loot->start(8, {{"yard", vec3(0.0f)}});
     r.open(0);
     Store* box = r.loot->store(Loot::Where::Case, 0);
@@ -561,7 +562,7 @@ TEST_CASE("sim: a noise from outside reaches the machines in the next step") {
 // --- On the ground -----------------------------------------------------------------------------
 
 TEST_CASE("ground: pick it up, put it down, pick it up again") {
-    Raid r;
+    Outing r;
     r.loot->place({"bolts", 6}, kField + vec3(0, 0.5f, -1));
     r.stand(kField, kField + vec3(0, 0, -1));
     r.step(60);
@@ -587,8 +588,85 @@ TEST_CASE("ground: pick it up, put it down, pick it up again") {
     CHECK(r.loot->ground().empty());
 }
 
+TEST_CASE("ground: the display hears of what comes to you, and not of what you move about") {
+    Outing r;
+    r.loot->place({"bolts", 6}, kField + vec3(0, 0.5f, -1));
+    r.stand(kField, kField + vec3(0, 0, -1));
+    r.step(60);
+    Ahead a = lootAhead(*r.loot, "E");
+    CHECK(a.prompt.verb == "Take");
+    CHECK(a.prompt.thing == "Bolts");
+    CHECK(a.prompt.item == "bolts");
+    CHECK(a.prompt.more.empty()); // light enough not to matter
+    r.loot->pack.bag.add(r.data, "bolts", 10);
+    CHECK(lootAhead(*r.loot, "E").prompt.more == "6.0 kg"); // now it would slow you
+    r.loot->pack.bag.slots[0] = {};
+    CHECK(a.prompt.count == 6);
+    CHECK(flat(a.at, kField) < 1.5f);
+    CHECK(r.loot->came.empty());
+    r.use();
+    using Came = std::vector<Stack>;
+    CHECK(r.loot->came == Came{{"bolts", 6}});
+    r.step();
+    CHECK(lootAhead(*r.loot, "E").prompt.empty());
+    r.loot->came.clear();
+    using W = Loot::Where;
+    CHECK(r.loot->move({W::Pack, 0}, {W::Pack, 3}, 2, -1) == 2); // one's own things
+    CHECK(r.loot->moveAny({W::Pack, 0}, W::Pouch, 1, -1) == 1);
+    CHECK(r.loot->came.empty());
+    const int bag = r.loot->leaveBag("Your pack", Spot{kField + vec3(0, 0, -1.0f), 0.0f}, {{"medicine", 3}, {"wiring", 2}});
+    r.step();
+    CHECK(r.loot->moveAny({W::Case, 0}, W::Pack, 3, bag) == 3);
+    CHECK(r.loot->move({W::Case, 1}, {W::Pack, 9}, 2, bag) == 2);
+    CHECK(r.loot->move({W::Pack, 9}, {W::Case, 1}, 1, bag) == 1); // one goes back
+    CHECK(r.loot->came == Came{{"medicine", 3}, {"wiring", 2}, {"wiring", -1}});
+    r.loot->start(1, {{"yard", vec3(0.0f)}});
+    CHECK(r.loot->came.empty());
+}
+
+TEST_CASE("the use key's card: a thing that can't be taken has no key, a case shows how far it is") {
+    Outing r;
+    Store& bag = r.loot->pack.bag;
+    bag.add(r.data, "capacitor_bank", 7); // 42 of 45 kg
+    r.loot->place({"capacitor_bank", 1}, kField + vec3(0, 0.3f, -1));
+    r.stand(kField, kField + vec3(0, 0, -1));
+    r.step(60);
+    CHECK(lootAhead(*r.loot, "E").prompt.key.empty());
+    CHECK(lootAhead(*r.loot, "E").prompt.more == "Too heavy, 6.0 kg");
+    for (Stack& s : bag.slots) s = {"weapon_drawing", 1};
+    CHECK(lootAhead(*r.loot, "E").prompt.more == "No free slot");
+    for (Stack& s : bag.slots) s = {};
+    CHECK(lootAhead(*r.loot, "Hold X").prompt.key == "Hold X");
+
+    r.loot->start(3, {{"yard", vec3(0.0f)}});
+    r.standAt(0);
+    r.step();
+    REQUIRE(r.loot->target().type == Loot::Target::Type::Case);
+    CHECK(lootAhead(*r.loot, "E").prompt.verb == "Open");
+    CHECK(lootAhead(*r.loot, "E").prompt.held == 0.0f);
+    r.use();
+    r.step(30);
+    const HudPrompt half = lootAhead(*r.loot, "E").prompt;
+    CHECK(half.verb == "Opening");
+    CHECK(half.held > 0.3f);
+    CHECK(half.held < 0.7f);
+    r.step(60);
+    CHECK(lootAhead(*r.loot, "E").prompt.verb == "Look into");
+    CHECK(lootAhead(*r.loot, "E").prompt.more == "Not all searched");
+}
+
+TEST_CASE("how rare a find is goes by its worth, and a core is never ordinary") {
+    const LootData data = shippedLoot();
+    CHECK(rareOf(*data.find("bolts"), 2) == 0);
+    CHECK(rareOf(*data.find("battery"), 25) == 1);
+    CHECK(rareOf(*data.find("power_cell"), 60) == 2);
+    CHECK(rareOf(*data.find("beam_emitter"), 200) == 3);
+    CHECK(rareOf(*data.find("lark_core"), 35) == 2);
+    CHECK(rareOf(*data.find("ledger_page"), 0) == 3);
+}
+
 TEST_CASE("ground: what doesn't all fit stays, and you are told why") {
-    Raid r;
+    Outing r;
     r.stand(kField, kField + vec3(0, 0, -1));
     Store& bag = r.loot->pack.bag;
     SUBCASE("some of it") {
@@ -625,7 +703,7 @@ TEST_CASE("ground: what doesn't all fit stays, and you are told why") {
 }
 
 TEST_CASE("ground: the one you look at, within reach, with your hands free") {
-    Raid r;
+    Outing r;
     r.loot->place({"bolts", 1}, kField + vec3(-0.8f, 0.3f, -1));
     r.loot->place({"medicine", 1}, kField + vec3(0.8f, 0.3f, -1));
     r.stand(kField, kField + vec3(-0.8f, 0, -1));
@@ -648,7 +726,7 @@ TEST_CASE("ground: the one you look at, within reach, with your hands free") {
 }
 
 TEST_CASE("ground: swimming leaves a hand for things, none for cases") {
-    Raid r;
+    Outing r;
     r.loot->start(8, {{"yard", vec3(0.0f)}});
     r.standAt(0);
     r.in.afloat = true;
@@ -663,7 +741,7 @@ TEST_CASE("ground: swimming leaves a hand for things, none for cases") {
 }
 
 TEST_CASE("sorting: a refusal gives the reason that holds") {
-    Raid r;
+    Outing r;
     using W = Loot::Where;
     Store &bag = r.loot->pack.bag, &pouch = r.loot->pack.pouch;
     const auto why = [&](Loot::Slot from, Loot::Slot to, int count) {
@@ -690,7 +768,7 @@ TEST_CASE("sorting: a refusal gives the reason that holds") {
 }
 
 TEST_CASE("ground: nothing is reached through a wall") {
-    Raid r;
+    Outing r;
     // The pen's west wall runs from x -52.4 to -52. Room on both sides.
     const vec3 inside(-51.55f, 0, -10), outside(-52.75f, 0, -10);
     r.loot->place({"bolts", 1}, outside + vec3(0, 0.3f, 0));
@@ -712,7 +790,7 @@ TEST_CASE("ground: nothing is reached through a wall") {
 }
 
 TEST_CASE("ground: whatever you drop, wherever you stand, lands on your side of the wall and lies still") {
-    Raid r;
+    Outing r;
     int n = 0;
     for (const ItemDef& d : r.data.items) {
         for (const float gap : {0.36f, 0.6f, 0.95f}) { // from your middle to the wall
@@ -739,7 +817,7 @@ TEST_CASE("ground: whatever you drop, wherever you stand, lands on your side of 
 }
 
 TEST_CASE("ground: thrown hard at the floor nothing slips through, and what leaves the world comes back") {
-    Raid r;
+    Outing r;
     for (int i = 0; i < 12; ++i) r.loot->place({"ledger_page", 1}, kField + vec3(static_cast<float>(i) * 0.7f, 2.0f, 0), vec3(0, -60, 0));
     r.step(120);
     for (const Loot::Item& i : r.loot->ground()) CHECK(r.loot->position(i).y > 0.0f);
@@ -763,14 +841,14 @@ namespace {
 BrokenMachine broken(const std::string& kind, int i, const vec3& at = kField, float yaw = 0.0f) { return {kind, kind + std::to_string(i), at, yaw}; }
 
 // Before the wreck's side, `out` metres from it: `way` is 0 along x or 2 along z, as the wreck lies.
-void standBy(Raid& r, int index, int way, float out) {
+void standBy(Outing& r, int index, int way, float out) {
     const Loot::Case& c = r.loot->cases()[static_cast<size_t>(index)];
     const vec3 half = r.data.machines.at(c.machine).half;
     vec3 local(0.0f);
     local[way] = half[way] + out;
     r.stand(c.spot.position + glm::angleAxis(c.spot.yaw, math::kUp) * local, c.spot.position + vec3(0, half.y, 0));
 }
-void search(Raid& r, int index) {
+void search(Outing& r, int index) {
     standBy(r, index, 2, 0.6f);
     r.in.use = true;
     r.step(static_cast<int>(r.data.machines.at(r.loot->cases()[static_cast<size_t>(index)].machine).openTime / kDt) + 5);
@@ -786,7 +864,7 @@ std::vector<Stack> inside(const Loot::Case& c) {
 } // namespace
 
 TEST_CASE("wrecks: each machine leaves one, once, and the same for the same seed") {
-    Raid a, b;
+    Outing a, b;
     a.loot->start(77, {});
     b.loot->start(77, {});
     const auto at = [](int i) { return kField + vec3(static_cast<float>(i), 0, 0); };
@@ -842,7 +920,7 @@ TEST_CASE("wrecks: each machine leaves one, once, and the same for the same seed
 }
 
 TEST_CASE("wrecks: the chances hold, the core lies first and is its own, and none is empty") {
-    Raid r;
+    Outing r;
     constexpr int kMany = 1500;
     for (const auto& [kind, m] : r.data.machines) {
         INFO(kind);
@@ -878,7 +956,7 @@ TEST_CASE("wrecks: the chances hold, the core lies first and is its own, and non
 }
 
 TEST_CASE("wrecks: a machine none of whose chances come up still leaves its first part") {
-    Raid r;
+    Outing r;
     Machine& m = r.data.machines.at("lark");
     m.coreChance = 0.0f;
     for (Salvage& s : m.parts) s.chance = 0.0f;
@@ -893,7 +971,7 @@ TEST_CASE("wrecks: searching takes each machine's own time, and is heard all the
     std::map<std::string, float> took;
     for (const char* kind : {"lark", "bulwark"}) {
         INFO(kind);
-        Raid r;
+        Outing r;
         r.loot->start(8, {});
         r.loot->machineBroke(broken(kind, 1));
         standBy(r, 0, 2, 0.6f);
@@ -930,7 +1008,7 @@ TEST_CASE("wrecks: searching takes each machine's own time, and is heard all the
 }
 
 TEST_CASE("wrecks: walking off or losing your hands starts it over") {
-    Raid r;
+    Outing r;
     r.loot->start(8, {});
     r.loot->machineBroke(broken("gantry", 1));
     standBy(r, 0, 2, 0.6f);
@@ -958,7 +1036,7 @@ TEST_CASE("wrecks: reach is measured from the side, however big it is and howeve
     for (const char* kind : {"lark", "bulwark", "gantry"})
         for (const float yaw : {0.0f, 0.5f * math::kPi, 0.7f, -2.4f})
             for (const int way : {0, 2}) {
-                Raid r;
+                Outing r;
                 r.loot->start(8, {});
                 r.loot->machineBroke(broken(kind, 1, kField, yaw));
                 INFO(kind, " turned ", yaw, ", along ", way);
@@ -972,7 +1050,7 @@ TEST_CASE("wrecks: reach is measured from the side, however big it is and howeve
                 CHECK(r.loot->target().type == Loot::Target::Type::None);
             }
     // A Bulwark is longer than it is wide: the same step away from its middle is near one way and far the other.
-    Raid r;
+    Outing r;
     r.loot->machineBroke(broken("bulwark", 1, kField, 0.5f * math::kPi));
     r.stand(kField + vec3(3.4f, 0, 0), kField);
     r.step();
@@ -983,7 +1061,7 @@ TEST_CASE("wrecks: reach is measured from the side, however big it is and howeve
 }
 
 TEST_CASE("wrecks: not while afloat, and not through a wall") {
-    Raid r;
+    Outing r;
     r.loot->machineBroke(broken("drover", 1));
     standBy(r, 0, 2, 0.6f);
     r.in.afloat = true;
@@ -1006,7 +1084,7 @@ TEST_CASE("wrecks: not while afloat, and not through a wall") {
 }
 
 TEST_CASE("wrecks: one that came apart in the air lies on the floor below") {
-    Raid r;
+    Outing r;
     r.loot->machineBroke(broken("lark", 1, kField + vec3(0, 6, 0)));
     r.loot->machineBroke(broken("lark", 2, kField + vec3(5, 0.1f, 0)));
     r.loot->machineBroke(broken("lark", 3, vec3(200, 4, 0))); // no floor there: it stays where it was
@@ -1017,7 +1095,7 @@ TEST_CASE("wrecks: one that came apart in the air lies on the floor below") {
 }
 
 TEST_CASE("wrecks: the core is gone from it once you take it, and back when you put it back") {
-    Raid r;
+    Outing r;
     r.loot->start(8, {});
     r.loot->machineBroke(broken("bulwark", 1)); // always has one
     r.loot->leaveBag("Your pack", {kField + vec3(8, 0, 0), 0.0f}, {{"lark_core", 1}});
@@ -1036,7 +1114,7 @@ TEST_CASE("wrecks: the core is gone from it once you take it, and back when you 
 }
 
 TEST_CASE("cases: no case ever holds a core, at any site") {
-    Raid r;
+    Outing r;
     std::vector<Loot::Site> all;
     for (const auto& [id, site] : r.data.sites) all.push_back({id, vec3(0.0f)});
     size_t cases = 0;
@@ -1055,7 +1133,7 @@ TEST_CASE("cases: no case ever holds a core, at any site") {
 // --- The lost pack and saving ------------------------------------------------------------------
 
 TEST_CASE("the lost pack: a bag you can take everything back out of") {
-    Raid r;
+    Outing r;
     r.loot->pack.bag.add(r.data, "bolts", 12);
     r.loot->pack.bag.add(r.data, "wheel_motor", 1);
     r.loot->pack.pouch.add(r.data, "medicine", 2);
@@ -1078,7 +1156,7 @@ TEST_CASE("the lost pack: a bag you can take everything back out of") {
 
 namespace {
 // A raid in the middle: something in every place things can be.
-void play(Raid& r) {
+void play(Outing& r) {
     r.loot->start(0xfedcba9876543210ull, {{"yard", vec3(0.0f)}});
     r.open(1);
     for (int i = 0; i < 2; ++i) r.loot->moveAny({Loot::Where::Case, i}, Loot::Where::Pack, 99, 1);
@@ -1093,10 +1171,10 @@ void play(Raid& r) {
 } // namespace
 
 TEST_CASE("saving: written out, read back in another world, and nothing is different") {
-    Raid a;
+    Outing a;
     play(a);
     const std::string text = a.loot->save().dump();
-    Raid b(true);
+    Outing b(true);
     b.loot->start(5, {{"yard", vec3(0.0f)}}); // whatever was there goes
     b.loot->place({"tools", 1}, kField);
     std::string error;
@@ -1134,7 +1212,7 @@ TEST_CASE("saving: written out, read back in another world, and nothing is diffe
 }
 
 TEST_CASE("saving: a searched wreck stays searched, and what you took stays out of it") {
-    Raid a, b;
+    Outing a, b;
     a.loot->start(8, {});
     a.loot->machineBroke(broken("bulwark", 1));
     a.loot->machineBroke(broken("lark", 1, kField + vec3(8, 0, 0)));
@@ -1151,7 +1229,7 @@ TEST_CASE("saving: a searched wreck stays searched, and what you took stays out 
 }
 
 TEST_CASE("saving: one from before there were wrecks still loads") {
-    Raid a, b;
+    Outing a, b;
     a.loot->start(8, {{"yard", vec3(0.0f)}});
     a.loot->pack.bag.add(a.data, "bolts", 3);
     a.loot->place({"wheel_motor", 1}, kField + vec3(0, 1, 0)); // as machines used to leave them
@@ -1175,7 +1253,7 @@ TEST_CASE("saving: one from before there were wrecks still loads") {
 }
 
 TEST_CASE("saving: the four boxes of older saves are containers now, with the same in them") {
-    Raid a, b;
+    Outing a, b;
     a.loot->start(8, {{"cable_halls", vec3(0.0f), {{{{0, 0, 0}, 0.0f}, "sealed_case", "tools", 1, true}, {{{4, 0, 0}, 0.0f}, "crew_locker", "tools", 1}, {{{8, 0, 0}, 0.0f}, "cargo_box", "tools", 1}, {{{12, 0, 0}, 0.0f}, "tool_drawers", "tools", 1}}}});
     a.data.rules.casesMin = 1;
     a.loot->leaveBag("Your pack", {kField, 0.0f}, {{"bolts", 2}});
@@ -1203,7 +1281,7 @@ TEST_CASE("saving: the four boxes of older saves are containers now, with the sa
 }
 
 TEST_CASE("saving: a half-opened case starts over") {
-    Raid a, b;
+    Outing a, b;
     a.loot->start(8, {{"yard", vec3(0.0f)}});
     a.standAt(0);
     a.in.use = true;
@@ -1218,7 +1296,7 @@ TEST_CASE("saving: a half-opened case starts over") {
 }
 
 TEST_CASE("saving: a broken save says why and changes nothing") {
-    Raid a, b;
+    Outing a, b;
     play(a);
     const Json good = a.loot->save();
     b.loot->start(5, {{"yard", vec3(0.0f)}});
@@ -1278,7 +1356,7 @@ TEST_CASE("saving: a broken save says why and changes nothing") {
 }
 
 TEST_CASE("saving: things that no longer exist are left out, the rest is kept") {
-    Raid a, b;
+    Outing a, b;
     a.loot->start(8, {{"yard", vec3(0.0f)}});
     a.loot->pack.bag.slots[2] = {"tools", 1};
     a.loot->pack.bag.slots[3] = {"bolts", 3};
