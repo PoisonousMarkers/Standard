@@ -7,6 +7,8 @@
 // The ground may slope and need not be at 0, and with a tide in the context (RobotContext::tide)
 // what drives leaves for high ground before the water reaches its hull (RobotTide.cpp). Every robot
 // can be saved in the middle of anything and put back (RobotSave.cpp).
+#include "Crew.h"
+#include "Search.h"
 #include "Breakup.h"
 #include "Chassis.h"
 #include "Guns.h"
@@ -22,6 +24,7 @@ namespace wl {
 class Gantry;
 class Locker;
 class Rockets;
+class Automaton; // the second set: Machine.h
 
 // On every entity that belongs to a robot and can be shot.
 struct HitShape {
@@ -36,6 +39,7 @@ enum class Fx {
     RobotWarning, BarrelsSpin, PulseCharge, RobotPulse, RailCharge, RailLocked, Rail, Lob, Shell, RobotNotice, RobotHostile, LarkWarning, PlayerHit, Splash, Melee, BoardDown, BoardUp,
     PodUp, Rocket, RocketBurst, // the Locker's
     GantryStep, GantryRing, GantryMissiles, GantryKneel,
+    RobotStep, PileDriver, Unfolds, // the second set (Machine.h); strength of a step: how heavy
     // The player's own body and gun; `value` is the weapon where that makes sense.
     Footstep, Jump, Land, Slide, Climb, Roll, Stroke, DryClick, ReloadStart, MagazineOut, ShellIn, ReloadDone,
     ReloadHands, MagazineFree, MagazineIn, BoltBack, BoltHome, // the new reload (Reload.h); `value` is the gun
@@ -48,6 +52,8 @@ struct FxEvent {
     Fx type;
     vec3 position{0.0f}, normal{0.0f, 1.0f, 0.0f};
     int value = 0;         // weapon id, or robot kind; PlayerHit: what your vest took of it (VestTook); BandageStart and BandageDone: 1 for a stim
+    // RobotFall: or kLoadFell, for a case as big as a car engine that falls from the ropeway.
+    static constexpr int kLoadFell = -1;
     // Rail: `normal` is its way and `strength` its length
     float strength = 1.0f; // 0..1 for footsteps and landings; damage for PlayerHit
 };
@@ -56,10 +62,13 @@ struct PlayerView {
     vec3 feet{0.0f}, velocity{0.0f};
     float height = 1.8f;
     bool alive = true, crouched = false;
+    float yaw = 0.0f;    // where you look
+    bool looks = false;  // it is known where
     vec3 chest() const { return feet + vec3(0.0f, height * 0.65f, 0.0f); }
 };
 
-enum class RobotKind { Drover, Lark, Picker, Board, RackPlate, Dummy, Bulwark, Locker, Gantry };
+enum class RobotKind { Drover, Lark, Picker, Board, RackPlate, Dummy, Bulwark, Locker, Gantry,
+                       Skua, Rookery, Lurcher, Mantlet, Bailiff, Heron, Gannet, Urchin, Conger };
 const char* robotName(RobotKind k);
 enum class Mood { Working, Curious, Hostile, Searching };
 const char* moodName(Mood m);
@@ -72,7 +81,7 @@ struct RobotContext {
     Navigation* wideNav = nullptr; // for the Bulwark, which needs 3 m
     Navigation* smallNav = nullptr; // for the Picker, on ground that has one
     Navigation* navFor(RobotKind k) const {
-        Navigation* own = k == RobotKind::Bulwark ? wideNav : k == RobotKind::Picker ? smallNav : nullptr;
+        Navigation* own = k == RobotKind::Bulwark || k == RobotKind::Mantlet || k == RobotKind::Bailiff ? wideNav : k == RobotKind::Picker ? smallNav : nullptr;
         return own ? own : nav;
     }
     const Art* art = nullptr;
@@ -88,13 +97,22 @@ struct RobotContext {
     std::function<void(const vec3& from, const vec3& way, float damage, float reach)> rail;
     // A shell that lands `to` after `flight` seconds and hurts within `radius`.
     std::function<void(const vec3& from, const vec3& to, float flight, float damage, float radius)> lob;
+    // The same, but it flies as a thing that is dropped or fired flat does, bent by no more than its own weight.
+    std::function<void(const vec3& from, const vec3& to, float flight, float damage, float radius)> drop;
     Rockets* rockets = nullptr; // the Locker's marks and what flies at them
     float time = 0.0f;
     // Robots take turns: only so many may start an attack within a second (RobotTuning::attacksPerSecond).
     bool mayAttack();
     std::vector<float> attacks; // when they started
+    // The same for one at `from`: from behind your back only one at a time, and not while another one attacks.
+    bool mayAttack(const vec3& from);
+    float lastBehind = -1.0e9f; // when that was
+    // All of them, as they stood when the step began (Crew.h): for ways, places and lines of fire.
+    std::vector<Mate> crew;
+    float chase = 0.0f; // m a machine leaves its home for, to get at you or to look for you
     std::function<void(float damage, const vec3& from)> hurtPlayer;
     std::mt19937* rng = nullptr;
+    float clear = 1.0f; // how far they see, of what they see in clear air: less in fog and heavy rain (Happenings.h)
     // Is there smoke in the way of this line of sight (Smoke.h)? Also for a Locker's aim.
     std::function<bool(const vec3& from, const vec3& to)> smoked;
     // --- The coast. All of it left alone, as in the yard, there is no sea ---
@@ -129,6 +147,12 @@ public:
     bool attend(RobotContext& ctx, const vec3& where, float unseen = 1.0e9f);
     bool hears() const; // it moves, and has what it hears with
     void remove(RobotContext& ctx);
+    // On the way with others: while it is at work it goes there, at this speed, instead of round its round. Call it every
+    // step for as long as that lasts. `home`: where it fights now.
+    void march(const vec3& to, float speed, const Zone& home);
+    // Something solid that is not in its navmesh stands in its way: out of it by this much, and slower. A flier stays.
+    void shove(const RobotContext& c, const vec3& by);
+    void reassign(const Zone& home, std::vector<vec3> route); // another place to work at; a save needs both
     // For a raid that begins with the sea in: puts a new robot where it would have gone, if its post
     // is under water now. Call it once for each, when all have been built.
     void startWithTide(RobotContext& ctx);
@@ -156,7 +180,7 @@ public:
     float finishedFor() const { return m_finishedTime; }
     bool warning() const { return m_warn > 0.0f; }
     // For the drawing (RobotSigns.h).
-    bool threatens() const { return !m_dead && (m_warn > 0.0f || m_ramWarn > 0.0f || m_ramming || m_rush == Rush::Ram); } // an attack is on its way
+    bool threatens() const { return !m_dead && (attacks() || m_warn > 0.0f || m_ramWarn > 0.0f || m_ramming || m_rush == Rush::Ram); } // an attack is on its way
     bool rams() const { return m_ramming || m_rush == Rush::Ram; }
     float deadFor() const { return m_deadTime; }
     Entity lamp() const { return m_eye; }
@@ -166,17 +190,27 @@ public:
     bool railLine(vec3& from, vec3& way, bool& frozen, const World& world) const;
     size_t tilesLeft() const { return m_tiles.size(); }
     bool leaving() const { return m_rush == Rush::Away; }
+    float headUp() const { return m_headUp; }   // a Picker's: 0 down on its hull, 1 clear of it
+    float headYaw() const { return m_headYaw; } // radians from where its hull points
     bool rushes() const { return m_rush == Rush::Ram; }
     bool crippled() const { return m_crippled; } // wheels gone, no fan, crawling
     bool disarmed() const { return m_disarmed; }
     int bursts() const { return m_bursts; }
-    float barrelSpin() const { return m_barrelSpin; } // turns a second
+    float gunCharge() const { return m_charge; } // a Drover before a burst: 0 to 1, then it fires
     float louvre() const { return m_louvre; } // 0 shut, 1 open: the radiator behind is bare
     TideRetreat::State tideState() const; // Working in the yard
     const TideRetreat& tide() const { return m_tide; }
     const Locker* locker() const { return m_locker.get(); }
     const Gantry* gantry() const { return m_gantry.get(); }
+    const Automaton* machine() const { return m_machine.get(); }
     const Chassis* chassis() const { return m_chassis.get(); }
+    Chassis* drives() const; // what it drives on, its own or its machine's; null: it flies, or stands
+    Mate mate() const; // as the others see it
+    const Search& search() const { return m_wits.search; }
+    bool wary() const { return m_wits.wary > 0.0f; }
+    const Zone& home() const { return m_home; }
+    bool inCover() const { return m_wits.ducks > 0.0f; }
+    mat4 mouth(const World& world, float alpha) const { return world.interpolatedWorldMatrix(m_muzzle, alpha); } // of its gun, with the way it points
     vec3 muzzle(const World& world) const { return vec3(world.worldMatrix(m_muzzle)[3]); }
     vec3 gunWay(const World& world) const { return -glm::normalize(vec3(world.worldMatrix(m_muzzle)[2])); }
     float firstHitAt = -1.0f; // simulation time, for time to kill
@@ -186,6 +220,19 @@ public:
 private:
     friend class Locker; // Locker.cpp: a Locker's own weapon, body and end
     friend class Gantry; // Gantry.cpp: all of a Gantry
+    friend class Automaton; // and of each of these, in its own file
+    friend class Flyer;
+    friend class Driver;
+    friend struct MachineGun;
+    friend class Skua;
+    friend class Rookery;
+    friend class Lurcher;
+    friend class Mantlet;
+    friend class Bailiff;
+    friend class Heron;
+    friend class Gannet;
+    friend class Urchin;
+    friend class Conger;
     struct Piece {
         Entity entity = kNullEntity;
         int part = -1;       // -1: decoration
@@ -207,6 +254,7 @@ private:
     void buildRackPlate(RobotContext& c);
 
     void stepMind(RobotContext& c, float dt);
+    bool attacks() const; // one of the second set, with something other than its gun
     // Drover.cpp
     void stepDrover(RobotContext& c, float dt);
     void stepDummy(RobotContext& c, float dt);
@@ -252,12 +300,16 @@ private:
     enum class Pass { Circle, Warn, Dive, Climb };
     void stepLark(RobotContext& c, float dt);
     void larkPass(Pass pass);
+    void larkTurnsOnYou(RobotContext& c);
+    void larkStarts(RobotContext& c);
     void larkFlies(RobotContext& c, float dt, bool sees);
     void larkFalls(RobotContext& c, float dt);
     void larkCrashes(RobotContext& c);
     void larkLosesFan(RobotContext& c, int part, const vec3& push);
     void larkPose(RobotContext& c, float dt);
     bool underRoof(RobotContext& c) const; // the player
+    bool diveIsClear(RobotContext& c) const;
+    bool larkSearches(RobotContext& c, float dt);
     // Picker.cpp
     enum class Rush { Weave, Warn, Ram, Away };
     void stepPicker(RobotContext& c, float dt);
@@ -265,6 +317,7 @@ private:
     void pickerFights(RobotContext& c, float dt, bool sees);
     void pickerFires(RobotContext& c);
     void pickerPose(RobotContext& c, float dt);
+    void pickerLooks(World& w, float dt); // its head
     void pickerShutsDown(RobotContext& c, float dt);
     int emittersLeft() const;
     // RobotTide.cpp
@@ -301,7 +354,33 @@ private:
     void turnBody(float yaw, float degreesPerSecond, float dt);
     void halt();
     bool arrived() const;
+    // RobotWits.cpp: what it does with what it knows of you and of the others
+    struct Wits {
+        Search search;
+        bool began = false;                       // its search
+        bool hunts = false;                       // it drives to where you may be: not on once it sees you
+        vec3 about{0.0f};                         // where the search is about
+        vec3 way{0.0f};                           // m/s, how you went when it last saw you
+        vec3 goal{0.0f};                          // the place it looks at next
+        float stop = 0.0f, searched = 0.0f;       // s it stands there; s it has looked for you
+        float wary = 0.0f;                        // s after that it still notices you sooner
+        float ducks = 0.0f, sinceHit = 1.0e3f;    // s behind something; s since you hit it
+        float shut = 0.0f;                        // s another one stood in its line of fire
+        float after = 0.0f;                       // s it still comes after you out of its area
+    };
+    void saw(const RobotContext& c);              // you, where and how you go
+    vec3 guess(RobotContext& c) const;            // where you may be by now
+    std::function<std::optional<vec3>(const vec3&)> standsFor(RobotContext& c, float inside) const;
+    void beginSearch(RobotContext& c, int places);
+    bool looksForYou(RobotContext& c, float dt, float speed, int places); // on the ground. False: it has looked everywhere
+    void givesUp(RobotContext& c);                // back to work, but it has not forgotten
     vec3 fightingSpot(RobotContext& c);
+    vec3 huntingSpot(RobotContext& c);            // it can't see you: after you, or round the other way if another one is after you
+    bool takesCover(RobotContext& c, float dt, bool sees); // from someone it can't get at
+    bool goesBehind(RobotContext& c);             // something near that hides it from there. False: there is nothing
+    void seesAgain(RobotContext& c, float speed); // not on to where it thought you were, but to ground of its choice
+    bool laneShut(RobotContext& c, const vec3& from, const vec3& to, float dt); // one of its own is in the line. After a while it goes elsewhere
+    Zone range(const RobotContext& c) const;      // its home, and some more while it is after you
     void lampColour(RobotContext& c, const vec3& colour, float power);
     void loosen(RobotContext& c, const Piece& p, const vec3& push); // becomes a real object
     void die(RobotContext& c);
@@ -321,6 +400,8 @@ private:
     std::unique_ptr<Chassis> m_chassis;
     std::shared_ptr<Locker> m_locker; // only a Locker has one
     std::shared_ptr<Gantry> m_gantry; // and only a Gantry this
+    std::shared_ptr<Automaton> m_machine; // each of the second set
+    Wits m_wits;
     TideRetreat m_tide;
     float m_wet = -1.0e9f; // ground below this is under water, or soon will be
 
@@ -337,15 +418,18 @@ private:
     int m_shotsLeft = 0, m_sinceMove = 0, m_bursts = 0, m_searchStop = 0;
     bool m_moving = false, m_dashing = false, m_ramming = false, m_ramHit = false, m_crippled = false, m_disarmed = false;
     bool m_held = false, m_heldOpen = false;
-    float m_heldTurret = 0.0f, m_heldPitch = 0.0f, m_barrelSpin = 0.0f, m_barrelTurn = 0.0f;
-    bool m_barrelsTurn = false; // the model has a rotary gun
+    float m_heldTurret = 0.0f, m_heldPitch = 0.0f, m_charge = 0.0f; // the charge follows from m_warn
     bool m_ramWall = false;
+    float m_marches = 0.0f; // m/s, for this step: march()
+    vec3 m_marchTo{0.0f};
     bool m_attends = false; // for this step: stays with what draws it
     // Bulwark
     struct Tile {
         Entity entity = kNullEntity;
         int part = -1;
         const char* mesh = "";
+        std::vector<Entity> more; // boxes, where one does not follow its shape
+        bool is(Entity e) const { return e == entity || std::find(more.begin(), more.end(), e) != more.end(); }
     };
     std::vector<Tile> m_tiles; // still on it
     std::vector<int> m_tilesOf; // how many each part had
@@ -374,6 +458,7 @@ private:
     std::array<Entity, 2> m_glows{kNullEntity, kNullEntity}, m_muzzles{kNullEntity, kNullEntity};
     std::vector<Entity> m_arms; // the model's legs are one piece each, from hip to hub
     float m_rushTime = 0.0f, m_turnTime = 0.0f, m_side = 1.0f;
+    float m_headUp = 0.0f, m_headYaw = 0.0f; // of the way up; radians from where its hull points
     bool m_blocked = false; // can't get any closer
     // End
     bool m_dead = false, m_finished = false;

@@ -3,7 +3,7 @@
 file(GLOB SD_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/test_*.cpp)
 
 add_executable(engine_tests ${SD_TEST_SOURCES})
-target_link_libraries(engine_tests PRIVATE Standard::Engine doctest::doctest)
+target_link_libraries(engine_tests PRIVATE Standard::Engine doctest::doctest bc7enc)
 target_compile_definitions(engine_tests PRIVATE SD_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 sd_add_shaders(engine_test_shaders test_descriptors)
 add_dependencies(engine_tests engine_test_shaders)

@@ -25,6 +25,7 @@ const LootData& items() {
         };
         LootData data;
         std::string error;
+        REQUIRE_MESSAGE(data.parseContainers(text("containers.json"), &error), error);
         REQUIRE_MESSAGE(data.parseItems(text("items.json"), &error), error);
         REQUIRE_MESSAGE(data.parseLoot(text("loot.json"), &error), error);
         return data;
@@ -611,15 +612,15 @@ TEST_CASE("raid: a gun part out of the pack goes on in the field, and the old on
     a.run(1.0f); // onto the feet
     std::string why;
     // One that is not in the pack does not go on.
-    CHECK_MESSAGE(a.game.sim().fitPart(kHalyard, GunSlot::Magazine, "halyard_magazine_heavy", &why) == Sim::FitAnswer::Started, why);
+    CHECK_MESSAGE(a.game.sim().fitPart(kHalyard, GunSlot::Magazine, "halyard_magazine_heavy", &why) == FitAnswer::Started, why);
     a.run(12.0f);
     CHECK(a.game.sim().loadout().fitted(kHalyard, GunSlot::Magazine) == nullptr);
-    REQUIRE(a.game.sim().fitPart(kHalyard, GunSlot::Magazine, "halyard_magazine_long", &why) == Sim::FitAnswer::Started);
+    REQUIRE(a.game.sim().fitPart(kHalyard, GunSlot::Magazine, "halyard_magazine_long", &why) == FitAnswer::Started);
     a.run(12.0f);
     REQUIRE(a.game.sim().loadout().fitted(kHalyard, GunSlot::Magazine));
     CHECK(a.game.sim().loadout().fitted(kHalyard, GunSlot::Magazine)->id == "halyard_magazine_long");
     CHECK(a.pack().bag.count("halyard_magazine_long") == 0);
-    REQUIRE(a.game.sim().fitPart(kHalyard, GunSlot::Magazine, "", &why) == Sim::FitAnswer::Started);
+    REQUIRE(a.game.sim().fitPart(kHalyard, GunSlot::Magazine, "", &why) == FitAnswer::Started);
     a.run(12.0f);
     CHECK(a.game.sim().loadout().fitted(kHalyard, GunSlot::Magazine) == nullptr);
     CHECK(a.pack().bag.count("halyard_magazine_long") == 1);

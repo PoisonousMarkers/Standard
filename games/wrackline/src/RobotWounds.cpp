@@ -14,7 +14,18 @@ struct Chance {
     }
 };
 
-// The bone that moves most of a part, and its box in the pose of the file.
+// A strip of sheet metal between two edges, seen from both sides.
+void sheet(MeshData& m, const vec3& a, const vec3& b, const vec3& c, const vec3& d) {
+    const vec3 n = glm::normalize(glm::cross(b - a, c - a) + vec3(1.0e-6f));
+    for (const float side : {1.0f, -1.0f}) {
+        const u32 at = static_cast<u32>(m.vertices.size());
+        for (const vec3& p : {a, b, c, d}) m.vertices.push_back({p + n * (0.012f * side), n * side, vec2(0.0f)});
+        if (side > 0.0f) for (const u32 i : {0u, 1u, 2u, 2u, 1u, 3u}) m.indices.push_back(at + i);
+        else for (const u32 i : {0u, 2u, 1u, 1u, 2u, 3u}) m.indices.push_back(at + i);
+    }
+}
+} // namespace
+
 int boneOf(const ModelPart& p, AABB& box) {
     if (!p.mesh) return -1; // a test, with nothing on a GPU
     int bone = -1;
@@ -27,18 +38,6 @@ int boneOf(const ModelPart& p, AABB& box) {
     box = p.mesh->bounds();
     return bone;
 }
-
-// A strip of sheet metal between two edges, seen from both sides.
-void sheet(MeshData& m, const vec3& a, const vec3& b, const vec3& c, const vec3& d) {
-    const vec3 n = glm::normalize(glm::cross(b - a, c - a) + vec3(1.0e-6f));
-    for (const float side : {1.0f, -1.0f}) {
-        const u32 at = static_cast<u32>(m.vertices.size());
-        for (const vec3& p : {a, b, c, d}) m.vertices.push_back({p + n * (0.012f * side), n * side, vec2(0.0f)});
-        if (side > 0.0f) for (const u32 i : {0u, 1u, 2u, 2u, 1u, 3u}) m.indices.push_back(at + i);
-        else for (const u32 i : {0u, 2u, 1u, 1u, 2u, 3u}) m.indices.push_back(at + i);
-    }
-}
-} // namespace
 
 float burntBy(float since) { return glm::smoothstep(0.05f, 1.2f, since); }
 float heatAt(float since) { return since < 0.0f ? 0.0f : math::saturate(since / 0.25f) * std::exp(-0.30f * since) * math::saturate((16.0f - since) / 4.0f); }
@@ -87,7 +86,7 @@ void findTorn(const World& world, const RobotModel& robot, std::vector<Torn>& fo
         const std::string& name = parts[i].name;
         if (!robot.looks[i].hidden || (i > 0 && parts[i - 1].name == name)) continue;
         if (!name.starts_with("plate_") && !name.starts_with("part_") && !name.starts_with("weak_") && name != "body_turret") continue;
-        if (name == "part_gun_barrels" || name == "part_sight") continue; // go with the gun; too small
+        if (name == "part_sight" || name == "weak_camera_ring") continue; // too small; goes with the camera
         AABB box;
         int bone = boneOf(parts[i], box);
         if (bone < 0) continue;
@@ -121,13 +120,17 @@ void findTorn(const World& world, const RobotModel& robot, std::vector<Torn>& fo
         const vec3 half = stays.halfExtents();
         vec3 at = glm::clamp(middle, stays.center() - 0.6f * half, stays.center() + 0.6f * half);
         at[axis] = stays.center()[axis] + out[axis] * half[axis];
+        vec3 across = glm::min(0.95f * size, 2.6f * half);
+        if (name.starts_with("part_emitter")) { // the Picker's: its mount is narrower where they sit than anywhere else
+            at = stays.center() + vec3(0, 0.1f * half.y, 0), at[axis] += out[axis] * 0.68f * half[axis];
+            across = glm::min(across, 0.85f * half);
+        }
         const mat4& back = bones[b].inverseBind;
         t.at = vec3(back * vec4(at, 1.0f));
         t.out = glm::normalize(mat3(back) * out);
         // The mesh's X and Z once it is turned to look along `out`.
         const quat turn = out.y < -0.5f ? glm::angleAxis(math::kPi, math::kRight) : glm::rotation(math::kUp, out);
         const vec3 x = glm::abs(turn * math::kRight), z = glm::abs(turn * vec3(0, 0, 1));
-        const vec3 across = glm::min(0.95f * size, 2.6f * half);
         t.size = {glm::dot(x, across), glm::dot(z, across)};
         if (name.starts_with("part_wheel")) t.size = vec2(0.42f * size.y);
         if (name == "body_turret") t.size = vec2(0.7f * std::min(size.x, size.z));

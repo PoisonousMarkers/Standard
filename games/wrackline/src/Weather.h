@@ -1,7 +1,8 @@
 #pragma once
 // The sky over the Flats and what comes out of it: light, clouds, fog, rain, wet ground. The only place that
 // writes a scene's `environment` while the game runs (ScreenFx.h then changes the picture for a moment).
-// For the eye only: machines see and hear the same in any weather.
+// For the eye only: machines see and hear the same in any weather of a raid. What comes over it, a squall or a fog bank,
+// they do feel, and Happenings.h sees to that.
 //
 //   weather.build(scene, art);                  // once the ground is there
 //   weather.setRooms({{hallBox, 0.8f, 0.3f}});  // where the sky does not reach
@@ -17,6 +18,7 @@ struct SkyClock {
     double seconds = 0.0, length = 0.0; // of the raid; length 0: no raid, the sky stands still
     float water = -1000.0f;             // height of the sea; far down: none
     u32 seed = 1;                       // which weather this raid gets
+    float squall = 0.0f, soaked = 0.0f, bank = 0.0f; // 0 to 1: one that comes over it (Happenings.h), what its rain has left, and a fog bank
 };
 
 // Each is calm while the sea is out and gets darker and rougher as it comes back.

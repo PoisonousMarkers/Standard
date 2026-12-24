@@ -18,6 +18,7 @@ struct ExitPlace {
     vec2 half{0.0f};  // Gate: you are through it within this of `at`, in x and z
     float yaw = 0.0f; // how it is turned
     std::optional<vec3> winch; // Skip: where it is, if it stands apart
+    bool shut = false; // out of order for all of this raid (RaidDeal.h)
 };
 
 // What you lost last time, and where the sea left it.
@@ -42,6 +43,7 @@ struct RaidPlayer {
 };
 
 enum class RaidFx {
+    News, // of what happens in this raid (Happenings.h)
     PhaseBegins, Horn, SkipCalled, Winch, BellRung, CarHere, BoatHere, CarGone, BoatGone, HatchOpened, PackTaken, Refused, Left, Down, SeaTook
 };
 struct RaidEvent {
@@ -72,6 +74,10 @@ public:
     // ring, until the last boat leaves. Before the first step; load() brings it back. False: no boat comes there.
     bool sendBoat(const std::string& exit);
 
+    // A car stops at this skip without a call, and goes again after `stays` seconds: the company tries it out. It can be
+    // called as ever afterwards. False: there is one on its way, or none can come.
+    bool sendCar(size_t exit, float stays);
+
     // One fixed step. Nothing moves while paused or once it has ended.
     void step(const RaidPlayer& player, float dt);
     void setPaused(bool paused) { m_paused = paused; }
@@ -82,6 +88,7 @@ public:
     Phase phase() const { return phaseAt(m_seconds); }
     Phase phaseAt(double seconds) const;
     float water() const { return m_tide.height(m_seconds); }
+    const RaidTide& tide() const { return m_tide; }
     double untilFlooded(float ground) const; // seconds; 0 if it is under water now, kNever if it stays dry
     const RaidTimes& times() const { return m_t; }
     Difficulty difficulty() const { return m_difficulty; }
@@ -91,6 +98,7 @@ public:
     struct Exit {
         ExitState state = ExitState::Idle;
         double comes = 0.0, goes = 0.0, winch = 0.0; // times on the raid's clock
+        bool test = false; // nobody called it
     };
     const ExitPlace& place(size_t exit) const { return m_map.exits[exit]; }
     const Exit& exit(size_t exit) const { return m_exits[exit]; }

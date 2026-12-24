@@ -22,6 +22,7 @@ struct Gait {
     vec3 feet{0.0f}, velocity{0.0f}; // of the body
     float look = 0.0f, travel = 0.0f; // where you look, and where the hips point when you go somewhere, radians
     float stride = 0.0f;     // PlayerMotor's, radians: two steps in a turn
+    float shorter = 1.0f;    // times the usual length of a step; `stride` goes on that much faster
     float crouch = 0.0f, aim = 0.0f, sprint = 0.0f;
     float lead = 1.0f;       // which foot stands back: 1 the right one, -1 the left one
     vec3 way{0.0f};          // in a slide or a roll: where it goes
@@ -30,6 +31,7 @@ struct Gait {
     int first = 1;           // the leg that is ahead in a slide or a jump: 0 left, 1 right
     bool fell = false;       // the last thing before it was on its feet was a jump or a fall
     bool onFeet = true;      // neither in the air nor sliding, climbing, rolling or swimming
+    bool before = false;     // it walked up to something and works on it: no foot out ahead
     PhysicsWorld* world = nullptr; // for the floor; without one it is flat
 };
 
@@ -41,11 +43,13 @@ public:
     const Foothold& foot(int side) const { return m_feet[static_cast<size_t>(side)].now; } // 0 left, 1 right
     float hips() const { return m_hips; }       // where they point
     float drop() const { return m_drop + m_give + m_sink; } // metres the hips sink: so that the lower foot reaches the floor, into a start, a stop and a landing
+    float sunk() const { return -m_sink; }      // metres of that a landing took
     float slope() const { return m_slope; }     // radians the floor rises toward where you go
     float phase() const { return m_sway; }      // 0..1, two steps, for the rest of the body; the left foot comes down at 0
     float share() const { return m_share; }     // of those two steps that one foot stands: under a half both leave the floor
     float moving() const { return m_moving; }   // 0 standing .. 1 on the way
     int foremost() const { return glm::dot(m_feet[0].now.at - m_feet[1].now.at, m_go.way) > 0.0f ? 0 : 1; } // the foot that is ahead
+    int front() const { return m_front; }       // the foot that stands ahead when nobody goes anywhere
     int back() const { return m_back; }         // the foot that pushed off when the body last left the floor
 
 private:
@@ -90,12 +94,13 @@ private:
     bool m_fresh = true, m_going = false, m_wasOnFeet = true;
     float m_hips = 0.0f, m_drop = 0.0f, m_dropSpeed = 0.0f, m_slope = 0.0f, m_phase = 0.0f, m_sway = 0.0f, m_offset = 0.0f, m_late = 0.0f, m_share = 0.6f, m_moving = 0.0f;
     Stride m_go;
-    int m_back = 0, m_steps = 0;
+    int m_back = 0, m_steps = 0, m_front = 0;
     int m_brakeFoot = 0;     // stands out ahead at the end of a run
     float m_brake = 0.0f, m_brakeAt = 0.0f, m_sinceStop = 9.0f, m_sinceGo = 9.0f, m_was = 0.0f; // how hard that was; seconds; the speed of the last moments
     vec3 m_brakeWay{0.0f};
-    float m_sink = 0.0f, m_sinkSpeed = 0.0f; // the knees taking a landing
+    float m_sink = 0.0f, m_sinkSpeed = 0.0f, m_sinkQuick = 15.0f, m_riseQuick = 9.0f; // the knees taking a landing
     float m_give = 0.0f, m_giveSpeed = 0.0f;
+    vec3 m_velocity{0.0f}, m_pushed{0.0f}; // of the body; m/s^2 it is pushed to the side, eased
     float m_fall = 0.0f;     // m/s down, the last moment in the air
     float m_stand = 0.0f, m_still = 0.0f, m_look = 0.0f; // the way the feet are meant to stand; seconds without going anywhere
 };

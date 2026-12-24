@@ -23,11 +23,11 @@ void PackScene::read() {
     if (m_readFrame == frame) return;
     m_readFrame = frame;
     Input& in = app().input();
-    const bool open = m_screen.visible();
+    const bool open = covered();
     if (open) in.consumePress(SDL_SCANCODE_Q); // the shoulder
     const float yaw = m_sim->yaw(), pitch = m_sim->pitch();
     gather();
-    if (menuOpen() || m_bench.visible()) {
+    if (menuOpen() || m_partsPage.visible()) {
         m_use = m_useHeld = false;
         return;
     }
@@ -51,10 +51,16 @@ void PackScene::read() {
     if (open) m_use = false;
 
     // The UI takes the press of Tab for its focus, so the change is found here.
-    const bool pack = in.held(SDL_SCANCODE_TAB) || in.held(SDL_GAMEPAD_BUTTON_BACK);
+    bool view = in.held(SDL_GAMEPAD_BUTTON_BACK);
+    const float held = std::exchange(m_viewHeld, view ? m_viewHeld + static_cast<float>(app().timing().frameSeconds) : 0.0f);
+    if (viewHolds()) view = !view && held > 0.0f && held < kViewHold; // as it comes up
+    const bool pack = in.held(SDL_SCANCODE_TAB) || view;
     if (pack && !m_packWas) {
-        if (open) closePack();
-        else if (m_sim->alive()) openPack(-1);
+        if (m_screen.visible()) closePack();
+        else if (m_sim->alive()) {
+            uncover();
+            openPack(-1);
+        }
     }
     m_packWas = pack;
 }
@@ -68,7 +74,7 @@ bool PackScene::tapOpens() const {
 
 void PackScene::busyHands() {
     m_cues.before(*m_loot);
-    const bool open = m_screen.visible();
+    const bool open = covered();
     if (!open && m_loot->opening() < 0) return;
     m_input.aim = m_input.fireHeld = m_input.firePressed = m_input.reloadPressed = m_input.healPressed = m_input.stimPressed = false;
     m_input.sprint = m_input.rollPressed = false;
@@ -90,8 +96,20 @@ void PackScene::openPack(int caseIndex) {
     app().window().setRelativeMouse(false);
 }
 
+void PackScene::openParts() {
+    if (!m_screen.hasParts()) return YardScene::openParts();
+    if (!m_sim->alive()) return;
+    m_screen.openParts(m_sim->guns().current());
+    m_sprintOn = m_aimOn = false;
+    app().window().setRelativeMouse(false);
+}
+
 void PackScene::closePack() {
     m_screen.close();
+    handsBack();
+}
+
+void PackScene::handsBack() {
     if (menuOpen()) return;
     app().window().setRelativeMouse(!m_options.selftest && m_options.shot < 0);
     // What was pressed in the pack stays there, as with the menus.
@@ -123,7 +141,7 @@ void PackScene::updatePack(float dt) {
 
 void PackScene::lootHud(bool other) {
     LootHudState s;
-    s.visible = !menuOpen() && !m_bench.visible() && !m_screen.visible() && m_sim->alive();
+    s.visible = !menuOpen() && !m_partsPage.visible() && !covered() && m_sim->alive();
     s.kg = m_loot->carried();
     s.mostKg = m_loot->pack.carries;
     s.progress = m_loot->openProgress();
@@ -138,7 +156,7 @@ void PackScene::lootHud(bool other) {
     } else if (t.type == Loot::Target::Type::Case) {
         const Loot::Case& c = m_loot->cases()[static_cast<size_t>(t.index)];
         const bool wreck = !c.machine.empty();
-        std::string thing = c.name; // "Supply case", within a sentence
+        std::string thing = c.name; // "Crew locker", within a sentence
         if (!thing.empty()) thing[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(thing[0])));
         if (m_loot->opening() >= 0) s.prompt = wreck ? std::string("Getting into the wreck") : "Opening the " + thing;
         else s.prompt = std::string(!pad ? "E" : tapOpens() ? "X" : "Hold X") + "   " + (!c.sealed ? c.name + (c.holds.empty() ? ", empty" : "") : wreck ? "Search the " + c.name : "Open the " + thing);

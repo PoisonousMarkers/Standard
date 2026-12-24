@@ -6,12 +6,13 @@ add_library(standard_engine STATIC ${SD_ENGINE_SOURCES})
 add_library(Standard::Engine ALIAS standard_engine)
 
 target_include_directories(standard_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(standard_engine PUBLIC SDL3::SDL3 glm::glm EnTT::EnTT spdlog::spdlog nlohmann_json::nlohmann_json PRIVATE stb fastgltf::fastgltf Jolt Luau.VM Luau.Compiler
+target_link_libraries(standard_engine PUBLIC SDL3::SDL3 glm::glm EnTT::EnTT spdlog::spdlog nlohmann_json::nlohmann_json PRIVATE stb bc7enc fastgltf::fastgltf Jolt Luau.VM Luau.Compiler
   RecastNavigation::Recast RecastNavigation::Detour RecastNavigation::DetourCrowd)
 # Jolt, Luau and Recast/Detour are PRIVATE: their headers stay out of game code
 # (see physics/PhysicsWorld.h, scripting/ScriptEngine.h, navigation/Navigation.h).
 target_compile_definitions(standard_engine PUBLIC
   GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS GLM_ENABLE_EXPERIMENTAL
+  $<$<NOT:$<CONFIG:Debug>>:GLM_FORCE_INLINE> # else a product of two matrices is 28 calls: a third of the processor's frame
   SD_HAVE_DXIL=$<BOOL:${SD_HAVE_DXIL}>)
 if(WIN32)
   target_link_libraries(standard_engine PUBLIC ws2_32) # net/LocalSocket

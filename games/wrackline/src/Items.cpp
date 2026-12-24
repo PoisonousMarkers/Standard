@@ -95,7 +95,7 @@ bool LootData::parseItems(const std::string& text, std::string* error) {
             d.inCases = i.value("cases", false);
             d.bulky = i.value("bulky", false);
             d.gun = i.value("gun", std::string());
-            if (d.kind == ItemKind::Ammo) { // "gun" for one, "guns" for several
+            if (d.kind == ItemKind::Ammo || d.kind == ItemKind::Mod) { // "gun" for one, "guns" for several
                 d.guns = i.value("guns", d.gun.empty() ? std::vector<std::string>() : std::vector<std::string>{d.gun});
                 d.gun = d.guns.empty() ? std::string() : d.guns.front();
             }
@@ -127,10 +127,10 @@ bool LootData::parseItems(const std::string& text, std::string* error) {
         if (read.empty()) wrong("there are no items");
         std::vector<std::string> fed, old;
         for (const ItemDef& d : read) {
-            for (const std::string& gun : d.kind == ItemKind::Ammo ? d.guns : std::vector<std::string>{d.gun})
+            for (const std::string& gun : d.guns.empty() ? std::vector<std::string>{d.gun} : d.guns)
                 if ((!gun.empty() || d.kind == ItemKind::Ammo) && std::none_of(read.begin(), read.end(), [&](const ItemDef& g) { return g.id == gun && g.kind == ItemKind::Gun; }))
                     wrong(d.id + " is for \"" + gun + "\", which is not a gun");
-            for (const std::string& gun : d.guns) // a gun fires one kind only, or its rounds could not be counted
+            for (const std::string& gun : d.kind == ItemKind::Ammo ? d.guns : std::vector<std::string>{}) // a gun fires one kind only, or its rounds could not be counted
                 if (std::find(fed.begin(), fed.end(), gun) != fed.end()) wrong("the " + gun + " has two kinds of rounds");
                 else fed.push_back(gun);
             for (const std::string& id : d.was)
@@ -205,8 +205,12 @@ bool LootData::parseLoot(const std::string& text, std::string* error) {
                 if (v < 0.0f) wrong(key + " has a share below zero");
                 site.kinds[kindOf(kind)] = v;
             }
-            for (const Json& p : s.at("places"))
-                site.places.push_back({{p.at(0).get<float>(), p.at(1).get<float>(), p.at(2).get<float>()}, math::radians(p.at(3).get<float>())});
+            for (const Json& p : s.at("places")) { // [x, y, z, degrees], and what stands there unless it is a sealed case
+                LootPlace place{{{p.at(0).get<float>(), p.at(1).get<float>(), p.at(2).get<float>()}, math::radians(p.at(3).get<float>())}};
+                if (p.size() > 4) place.piece = p.at(4).get<std::string>();
+                if (!container(place.piece)) wrong(key + " has a \"" + place.piece + "\", which is not in containers.json");
+                site.places.push_back(std::move(place));
+            }
             if (s.contains("cases")) { // fewest and most
                 site.casesMin = s["cases"].at(0).get<int>();
                 site.casesMax = s["cases"].at(1).get<int>();
@@ -250,6 +254,7 @@ bool LootData::parseLoot(const std::string& text, std::string* error) {
 }
 
 bool LootData::load(std::string* error) {
+    if (!loadContainers(containers, error)) return false;
     const auto itemText = assets::readText("data/items.json"), lootText = assets::readText("data/loot.json");
     if (!itemText || !lootText) {
         if (error) *error = "data/items.json or data/loot.json is missing";

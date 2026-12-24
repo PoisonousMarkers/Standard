@@ -8,10 +8,26 @@ namespace {
 constexpr float kHands = 0.6f;    // things going into the pack, against the rest of the game. A placeholder.
 constexpr float kCaseFade = 0.12f; // s: leaving a case half open
 constexpr float kSame = 0.5f;     // m: an item falls or rolls this far in a step at most
+
+// Each kind of container can have recordings of its own, by its "sound" in containers.json: open_wood and end_wood.
+// Until there are any it sounds like the case.
+std::string ownOr(SoundBank& bank, const Loot& loot, int index, const char* which, const char* other) {
+    const Container* kind = loot.kindOf(loot.cases()[static_cast<size_t>(index)]);
+    const std::string own = kind ? which + kind->sound : "";
+    return kind && bank.find(own) && !bank.group(own).empty() ? own : other;
+}
+std::string opens(SoundBank& bank, const Loot& loot, int index) {
+    return loot.cases()[static_cast<size_t>(index)].machine.empty() ? ownOr(bank, loot, index, "open_", "case_open") : "wreck_open";
+}
+std::string ends(SoundBank& bank, const Loot& loot, int index) { return ownOr(bank, loot, index, "end_", "case_lid"); }
 } // namespace
 
 void PackCues::prepare(SoundBank& bank) {
     bank.prepare({"pickup", "item_metal", "item_soft", "item_drop", "case_open", "case_lid", "case_light", "ui_deny", "wreck_open", "item_found", "core_found"});
+    std::vector<std::string> own; // the containers' own, as many as there are
+    for (const std::string& name : bank.names())
+        if (name.starts_with("open_") || name.starts_with("end_")) own.push_back(name);
+    bank.prepare(own);
 }
 
 void PackCues::before(const Loot& loot) {
@@ -57,7 +73,7 @@ void PackCues::tell(Audio& audio, SoundBank& bank, const Loot& loot, float volum
             break;
         case LootEvent::Type::CaseStarted:
             audio.stop(m_opening, kCaseFade);
-            m_opening = play(audio, bank, loot.cases()[static_cast<size_t>(e.index)].machine.empty() ? "case_open" : "wreck_open", e.at, volume);
+            m_opening = play(audio, bank, opens(bank, loot, e.index).c_str(), loot.middle(e.index), volume);
             break;
         case LootEvent::Type::CaseStopped:
             audio.stop(m_opening, kCaseFade);
@@ -66,7 +82,7 @@ void PackCues::tell(Audio& audio, SoundBank& bank, const Loot& loot, float volum
         case LootEvent::Type::CaseOpened:
             audio.stop(m_opening, kCaseFade);
             m_opening = kNoVoice;
-            if (loot.cases()[static_cast<size_t>(e.index)].machine.empty()) play(audio, bank, "case_lid", e.at, volume);
+            if (loot.cases()[static_cast<size_t>(e.index)].machine.empty()) play(audio, bank, ends(bank, loot, e.index).c_str(), loot.middle(e.index), volume);
             break;
         case LootEvent::Type::ItemFound: {
             const ItemDef* d = loot.data().find(e.item);
@@ -93,7 +109,7 @@ void PackCues::update(Audio& audio, SoundBank& bank, const Loot& loot, const vec
         const Loot::Case& c = loot.cases()[i];
         const float far = glm::length(c.spot.position - eye);
         if (m_lit[i] && far > kLightAgain) m_lit[i] = false;
-        if (m_lit[i] || c.bag || c.piece != "loot_case" || !c.machine.empty() || !c.sealed || far > kLightHeard) continue;
+        if (m_lit[i] || c.piece != kSealedCase || !c.sealed || far > kLightHeard) continue;
         m_lit[i] = true;
         if (static_cast<int>(i) != loot.opening()) play(audio, bank, "case_light", c.spot.position, volume);
     }
@@ -104,7 +120,8 @@ const char* fitSound(GunSlot slot, int weapon) {
     case GunSlot::Magazine: return weapon == kScupper ? "scupper_mag_in" : weapon == kBodkin ? "bodkin_mag_in" : "halyard_mag_in";
     case GunSlot::Barrel: return "mod_barrel";
     case GunSlot::Stock: return "mod_stock";
-    case GunSlot::Sight: break;
+    case GunSlot::Sight:
+    case GunSlot::Count: break;
     }
     return "gun_mod_fit";
 }

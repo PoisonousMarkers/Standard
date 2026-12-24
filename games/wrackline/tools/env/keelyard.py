@@ -137,12 +137,14 @@ def layout():
 
     # --- Loot, machines ---
     W, E, N, S = 90, -90, 0, 180                            # the way a piece looks
-    s.loot("loot_cabinet", -4.4, -26, y=3, yaw=E, tier=3, label="weapon plans, ledger pages"); s.loot("loot_case", 3.6, -28.1, y=3, yaw=S, tier=3, label="weapon plans")
-    s.loot("loot_case", -4.4, 22, yaw=E, tier=2, label="gun parts"); s.loot("loot_case", 0, -14.6, yaw=S, tier=2, label="gun parts")
-    s.loot("loot_crate", -6.5, 31, y=-2, yaw=S, tier=3, label="power cells"); s.loot("loot_crate", 7, 28, y=-2, yaw=S, tier=3, label="power cells"); s.loot("loot_case", -7.8, 34.5, y=-2, yaw=N, tier=3, label="any")
-    for z in (-31, -7.2, 9.5): s.loot("loot_cabinet", -63.3, z, yaw=E, label="motors, tools")
-    s.loot("loot_crate", 44, 15.05, yaw=N, label="scrap, ammunition"); s.loot("loot_case", 35, -38, yaw=W, label="any"); s.loot("loot_case", 69, 28, yaw=E, tier=2, label="any"); s.loot("loot_case", 100, -28, yaw=W, tier=2, label="any")
-    s.loot("loot_case", -31, 11, yaw=E, label="any"); s.loot("loot_case", -58, -28, y=1, yaw=E, label="any")
+    s.loot("chart_drawers", -4.415, -26, 3, yaw=E, tier=3, label="weapon plans, ledger pages"); s.loot("safe", 3.7, -28.29, 3, yaw=S, tier=3, label="weapon plans", supply=True)
+    s.loot("sealed_case", -5.05, 21.9, yaw=-86, tier=2, label="gun parts", supply=True); s.loot("tool_drawers", .5, -15.34, yaw=S, tier=2, label="gun parts", supply=True)
+    s.loot("cargo_box", -6.2, 31, -2, yaw=176, tier=3, label="power cells"); s.loot("stores_box", 8.42, 28.2, -2, yaw=92, tier=3, label="power cells")
+    s.loot("sealed_case", -7.9, 35.2, -2, yaw=-6, tier=3, label="any", supply=True); s.loot("tool_drawers", -63.44, -31, yaw=E, label="motors, tools")
+    s.loot("stores_box", -63.35, -6.4, yaw=E, label="motors, tools"); s.loot("crew_locker", -63.44, 9.5, yaw=E, label="motors, tools")
+    s.loot("wood_crate", 43.4, 15.6, yaw=6, label="scrap, ammunition"); s.loot("steel_drum", 35, -36.2, yaw=-12, label="any", supply=True)
+    s.loot("sealed_case", 69.4, 29.25, yaw=8, tier=2, label="any", supply=True); s.loot("cargo_box", 100.3, -26.6, yaw=5, tier=2, label="any", supply=True)
+    s.loot("wood_crate", -30.4, 12.7, yaw=-7, label="any", supply=True); s.loot("stores_box", -58, -28, 1, yaw=-78, label="any", supply=True)
     s.thing("ledger_page", -.4, -25.5, 4.2); s.thing("workshop_drawing", -55.8, -8, 1.2); s.thing("tools", -54, -8, 1.2); s.thing("limpet_charge", 0, 8, -2, 2); s.thing("bodkin_round", -4.4, 7, 3, 24); s.thing("bandage", 46, -11, count=2)
     s.thing("stim", -30, 32); s.thing("halyard_round", 26, 4, count=30); s.thing("donkey_round", 100, 28, count=2); s.thing("decoy_bell", -40, -36); s.thing("fog_pot", 13.9, -26, 3)
     s.post("keelyard yard drover", "Drover", -44, -26, yaw=E, route=[(-44.3, -10), (-39.5, -8), (-39.5, -26.5)])

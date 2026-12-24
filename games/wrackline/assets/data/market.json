@@ -45,6 +45,10 @@
     "bodkin_barrel_muffled_1": 30, "bodkin_barrel_muffled": 80, "bodkin_barrel_muffled_3": 160,
     "bodkin_magazine_long_1": 25, "bodkin_magazine_long": 60, "bodkin_magazine_long_3": 120,
     "bodkin_magazine_breaker": 240,
+    "windlass_magazine_large_1": 30, "windlass_magazine_large": 80, "windlass_magazine_large_3": 160,
+    "donkey_magazine_large_1": 35, "donkey_magazine_large": 90, "donkey_magazine_large_3": 180,
+    "sprat_magazine_long_1": 25, "sprat_magazine_long": 60, "sprat_magazine_long_3": 120,
+    "kedge_barrel_short_1": 30, "kedge_barrel_short": 80, "kedge_barrel_short_3": 160,
     "bodkin": 60, "scupper": 180, "halyard": 300, "sprat": 340, "longshore": 480, "donkey": 700, "line_gun": 260,
     "gaff": 180, "fid": 280, "windlass": 460, "keelson": 760, "bollard": 740, "kedge": 660,
     "pack": 70, "big_pack": 200, "vest_50": 160, "vest_75": 320, "quiet_boots": 180,
@@ -101,19 +105,27 @@
   ],
 
   // What the town asks for. One that is done makes way for another after the next raid.
+  // "from": who asks, a name from townspeople.json. Those with "story" carry the story (story.json): they are up as soon as
+  // their "needs" are so, beside the others, and come once. "pages": so many ledger pages read. "act": the act that is
+  // open. "opens": the act that begins when it is done; 4 is the last sheet, on which the story ends.
   "contracts": [
-    {"id": "infirmary", "name": "Fill the infirmary", "about": "The shelves are down to salt and gauze.", "wants": {"medicine": 5}, "money": 60, "morale": 2},
-    {"id": "winter_stores", "name": "Winter stores", "about": "Tins keep. Fish does not.", "wants": {"tinned_food": 8}, "money": 55, "morale": 2},
-    {"id": "school", "name": "Books for the school", "about": "Any subject. Dry pages, please.", "wants": {"books": 4}, "money": 45, "morale": 2},
-    {"id": "deck_repairs", "name": "Deck repairs", "about": "The car deck leaks again.", "wants": {"shell_plate": 4, "bolts": 10}, "money": 65, "morale": 1},
-    {"id": "carpenter", "name": "Tools for the carpenter", "wants": {"tools": 2}, "money": 45, "morale": 1},
-    {"id": "lamps", "name": "Lights on the ramp", "wants": {"wiring": 5, "copper_cable": 4, "battery": 1}, "money": 80, "morale": 2},
-    {"id": "pumps", "name": "Keep the bilge dry", "wants": {"pump_valve": 2, "wheel_motor": 1}, "money": 75, "morale": 1},
-    {"id": "ward_power", "name": "Power for the ward", "about": "One night without a generator is enough.", "wants": {"power_cell": 1, "medicine": 3}, "money": 120, "morale": 3, "needs": {"raids": 5}},
-    {"id": "level_lamp", "name": "A lamp that hangs level", "about": "Ours swings with every sea. A Lark never does.", "wants": {"lark_core": 1}, "money": 70, "morale": 2, "needs": {"raids": 2}},
-    {"id": "stern_ramp", "name": "Drive the stern ramp", "about": "Twelve people haul it up by hand. A Drover would not notice.", "wants": {"drover_core": 1, "wiring": 3}, "money": 100, "morale": 3, "needs": {"raids": 6}},
-    {"id": "library", "name": "A library on the bridge", "wants": {"books": 10, "tools": 1}, "money": 120, "morale": 4, "once": true, "needs": {"morale": 10}},
-    {"id": "feast", "name": "The harvest supper", "wants": {"tinned_food": 15, "medicine": 2}, "money": 60, "morale": 6, "gives": {"hatch_key": 1}, "once": true, "needs": {"morale": 20}}
+    {"id": "better_ear", "from": "operator", "name": "Something to listen with", "about": "I can hear them muttering, but not the words. Build me a bigger ear.", "wants": {"copper_cable": 6, "camera_glass": 2}, "money": 80, "morale": 2, "story": true, "opens": 2, "needs": {"pages": 8}},
+    {"id": "fetch_ames", "from": "operator", "name": "Fetch the clerk", "about": "He's behind a door that needs a key, on his last tin. Bring him in.", "wants": {"hatch_key": 1, "tinned_food": 4}, "morale": 3, "story": true, "opens": 3, "needs": {"act": 2, "pages": 16}},
+    {"id": "seal", "from": "ames", "name": "The company's seal", "about": "It's cast into the Gantry's master cell. The bank gives the set power to send the form.", "wants": {"master_cell": 1, "capacitor_bank": 1}, "morale": 5, "story": true, "opens": 4, "needs": {"act": 3, "pages": 24}},
+    {"id": "fair_copy", "from": "ames", "name": "Spare copies", "about": "The same sheets again. I'll buy them. I don't like to think of them lying about.", "wants": {"ledger_page": 3}, "money": 70, "needs": {"act": 3, "pages": 24}},
+
+    {"id": "infirmary", "from": "netmaker", "name": "Fill the infirmary", "about": "I've been cutting up good sailcloth for bandages. It's a waste of sailcloth.", "wants": {"medicine": 5}, "money": 60, "morale": 2},
+    {"id": "winter_stores", "from": "cook", "name": "Winter stores", "about": "Tins keep. Fish doesn't. Neither do I, if I have to do fish again.", "wants": {"tinned_food": 8}, "money": 55, "morale": 2},
+    {"id": "school", "from": "oldman", "name": "Books for the school", "about": "Any subject. We have done the lifeboat manual twice.", "wants": {"books": 4}, "money": 45, "morale": 2},
+    {"id": "deck_repairs", "from": "winchman", "name": "Deck repairs", "about": "Rain comes through over the bunks. I've moved the bunks. The rain moved too.", "wants": {"shell_plate": 4, "bolts": 10}, "money": 65, "morale": 1},
+    {"id": "carpenter", "from": "smith", "name": "Tools for the bench", "about": "I lent my good set to somebody. Nobody remembers being somebody.", "wants": {"tools": 2}, "money": 45, "morale": 1},
+    {"id": "lamps", "from": "chandler", "name": "Lights on the ramp", "about": "I'd like to see who I'm selling to before they're at the counter.", "wants": {"wiring": 5, "copper_cable": 4, "battery": 1}, "money": 80, "morale": 2},
+    {"id": "pumps", "from": "boatman", "name": "Keep the bilge dry", "about": "She's not meant to float. She's not meant to fill up, either.", "wants": {"pump_valve": 2, "wheel_motor": 1}, "money": 75, "morale": 1},
+    {"id": "ward_power", "from": "netmaker", "name": "Power for the ward", "about": "Bea had her baby by torchlight. The next one deserves a lamp.", "wants": {"power_cell": 1, "medicine": 3}, "money": 120, "morale": 3, "needs": {"act": 2, "raids": 5}},
+    {"id": "level_lamp", "from": "oldman", "name": "A lamp that hangs level", "about": "The ship leans, so the light leans. A Lark never does. I should like to know how.", "wants": {"lark_core": 1}, "money": 70, "morale": 2, "needs": {"raids": 2}},
+    {"id": "stern_ramp", "from": "winchman", "name": "Drive the stern ramp", "about": "It takes twelve of us to haul it up. A Drover wouldn't notice the weight.", "wants": {"drover_core": 1, "wiring": 3}, "money": 100, "morale": 3, "needs": {"raids": 6}},
+    {"id": "library", "from": "oldman", "name": "A library on the bridge", "about": "Nobody steers from up there now. It has the best light in the ship.", "wants": {"books": 10, "tools": 1}, "money": 120, "morale": 4, "once": true, "needs": {"morale": 10}},
+    {"id": "feast", "from": "cook", "name": "The harvest supper", "about": "We didn't harvest anything. We're having it anyway.", "wants": {"tinned_food": 15, "medicine": 2}, "money": 60, "morale": 6, "gives": {"hatch_key": 1}, "once": true, "needs": {"morale": 20}}
   ],
 
   // Morale never falls. What it does besides opening offers and contracts above is not decided.

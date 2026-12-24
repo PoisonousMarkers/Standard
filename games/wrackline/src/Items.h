@@ -1,6 +1,8 @@
 #pragma once
-// What can be carried and where it comes from: assets/data/items.json and loot.json.
+// What can be carried and where it comes from: assets/data/items.json, containers.json and loot.json.
+#include "Containers.h"
 #include "Yard.h"
+#include <algorithm>
 #include <array>
 #include <map>
 #include <string>
@@ -24,8 +26,9 @@ struct ItemDef {
     bool inCases = false;
     bool bulky = false;            // never fits the dry pouch
 
-    std::string gun;               // Mod: the gun it is for. Ammo: the first of `guns`
-    std::vector<std::string> guns; // Ammo: every gun that fires it
+    std::string gun;               // Mod, Ammo: the first of `guns`
+    std::vector<std::string> guns; // Mod: every gun it goes on. Ammo: every gun that fires it
+    bool isFor(const std::string& which) const { return std::find(guns.begin(), guns.end(), which) != guns.end(); }
     std::vector<std::string> was;  // ids it has in older saves
     int tier = 0;                  // Mod: as in gun_mods.json
     std::string family;            // Mod: the same for all tiers of one part
@@ -58,10 +61,16 @@ struct LootRules {
     std::vector<KitItem> freeKit;
 };
 
+// Where a supply place is, and what stands there.
+struct LootPlace {
+    Spot spot;
+    std::string piece = kSealedCase; // a kind in containers.json
+};
+
 struct LootSite {
     std::string name;
     std::map<ItemKind, float> kinds; // shares of what lies in its cases
-    std::vector<Spot> places;        // where a case can stand
+    std::vector<LootPlace> places;   // some of them are there in a raid
     int casesMin = -1, casesMax = -1; // cases here; -1: as LootRules says
 };
 
@@ -81,6 +90,7 @@ struct Machine {
 };
 
 struct LootData {
+    std::vector<Container> containers; // in the order of the file
     std::vector<ItemDef> items;
     LootRules rules;
     std::map<std::string, LootSite> sites;
@@ -89,12 +99,14 @@ struct LootData {
     std::map<std::string, std::vector<std::string>> labels;
 
     const ItemDef* find(const std::string& id) const;
+    const Container* container(const std::string& id) const { return findContainer(containers, id); }
     const ItemDef* saved(const std::string& id) const; // as `find`, and by an id from an older save
     float kg(const std::string& id) const; // 0 for something unknown
     const ItemDef* ammoFor(const std::string& gun) const; // the first there is
 
-    // Both leave everything as it was and say why when the text has a mistake.
-    // Items first: loot.json names them.
+    // All leave everything as it was and say why when the text has a mistake.
+    // Containers and items first: loot.json names them.
+    bool parseContainers(const std::string& text, std::string* error = nullptr) { return wl::parseContainers(text, containers, error); }
     bool parseItems(const std::string& text, std::string* error = nullptr);
     bool parseLoot(const std::string& text, std::string* error = nullptr);
     bool load(std::string* error = nullptr); // from the assets

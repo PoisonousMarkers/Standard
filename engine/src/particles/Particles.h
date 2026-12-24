@@ -206,6 +206,7 @@ struct ParticleEmitter {
     // Runtime: the texture loaded for `texture` (World::render loads it through the renderer).
     TextureRef loadedTexture;
     std::string loadedTexturePath;
+    std::string askedTexturePath; // on its way in the background, from the first frame of the scene
 
 private:
     void start(u32 entitySeed, const mat4& emitterWorld);

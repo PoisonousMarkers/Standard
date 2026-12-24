@@ -57,9 +57,11 @@ struct Reader {
     static Needs needs(const Json& j, const std::string& where) {
         Needs n;
         if (!j.contains("needs")) return n;
-        only(j["needs"], where + ", \"needs\"", {"workshops", "morale", "raids"});
+        only(j["needs"], where + ", \"needs\"", {"workshops", "morale", "raids", "act", "pages"});
         n.morale = whole(j["needs"], "morale", where, 0);
         n.raids = whole(j["needs"], "raids", where, 0);
+        n.act = whole(j["needs"], "act", where, 0);
+        n.pages = whole(j["needs"], "pages", where, 0);
         if (j["needs"].contains("workshops"))
             for (const auto& [id, level] : j["needs"]["workshops"].items()) n.workshops[id] = whole(level, where + ", needs " + id, 1);
         return n;
@@ -133,7 +135,7 @@ struct Reader {
         for (const Json& c : j.at("contracts")) {
             Contract d;
             at = d.id = id(c, out.contracts, "a contract");
-            only(c, d.id, {"id", "name", "about", "wants", "money", "morale", "gives", "once", "needs"});
+            only(c, d.id, {"id", "name", "about", "from", "wants", "money", "morale", "gives", "once", "story", "opens", "needs"});
             d.name = c.at("name").get<std::string>();
             d.about = c.value("about", std::string());
             d.wants = bill(c, "wants", d.id);
@@ -142,6 +144,11 @@ struct Reader {
             d.morale = whole(c, "morale", d.id, 0);
             d.gives = bill(c, "gives", d.id);
             d.once = c.value("once", false);
+            d.from = c.value("from", std::string());
+            d.story = c.value("story", false);
+            d.opens = whole(c, "opens", d.id, 0);
+            if (d.opens > 0 && !d.story) wrong(d.id + " opens an act, so it has to be one of the story");
+            if (d.story) d.once = true;
             d.needs = needs(c, d.id);
             out.contracts.push_back(std::move(d));
             at = "contracts";

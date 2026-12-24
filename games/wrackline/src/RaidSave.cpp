@@ -37,6 +37,7 @@ Json RaidProfile::toJson() const {
     Json j = {{"raids", raids}, {"difficulty", static_cast<int>(difficulty)}, {"home", home}, {"pack", pack ? toSave(*pack) : Json()}, {"raid", raid},
             {"setOut", setOut}, {"packThen", packThen ? toSave(*packThen) : Json()}};
     if (ground != "grey") j["ground"] = ground; // saves from before there was another have none
+    if (chart.is_object() && !chart.empty()) j["chart"] = chart; // the same
     return j;
 }
 
@@ -56,6 +57,7 @@ bool RaidProfile::fromJson(const Json& j, RaidProfile& out) {
         if (!j["ground"].is_string()) return false;
         p.ground = j["ground"].get<std::string>();
     }
+    if (j.contains("chart")) p.chart = j["chart"];
     if (!j["packThen"].is_null() && !fromSave(j["packThen"], p.packThen.emplace())) return false;
     if (!j["pack"].is_null() && !fromSave(j["pack"], p.pack.emplace())) return false;
     out = std::move(p);
@@ -76,22 +78,26 @@ bool loadCheckpoint(const Json& j, Raid& raid, Carried& carried, const std::vect
     if (!j.is_object() || !j.contains("raid") || !j.contains("carried") || !j.contains("parts") || !j["parts"].is_object()) return refuse("it is damaged");
     // Look before touching anything: a part that is missing is known without loading the others.
     for (const RaidPart& p : parts)
-        if (!j["parts"].contains(p.name)) return refuse("\"" + p.name + "\" is missing");
+        if (!p.later && !j["parts"].contains(p.name)) return refuse("\"" + p.name + "\" is missing");
     if (!raid.load(j["raid"])) return refuse("its clock and exits don't fit this map");
     if (!carried.load(j["carried"])) return refuse("the pack can't be read");
     if (raid.lostPack() && !carried.readable(raid.lostPack()->things)) return refuse("your lost pack can't be read");
     for (const RaidPart& p : parts)
-        if (!p.load(j["parts"][p.name])) return refuse("\"" + p.name + "\" can't be read");
+        if (j["parts"].contains(p.name) && !p.load(j["parts"][p.name])) return refuse("\"" + p.name + "\" can't be read");
     return true;
 }
 
-bool RaidStore::write(const RaidProfile& p, std::string* error) {
+bool RaidStore::write(const RaidProfile& p, std::string* error, JobSystem* later) {
     const SaveVersion ours(m_saves, kVersion, kVersion);
     SaveData d;
     d.meta.gameVersion = kVersion;
     d.meta.dataOnly = true;
     d.meta.summary = p.inRaid() ? "In raid " + std::to_string(p.raids) : "At home after raid " + std::to_string(p.raids);
     d.game = p.toJson();
+    if (later) {
+        m_saves.writeLater(kSlot, std::move(d), *later);
+        return true;
+    }
     const SaveResult r = m_saves.write(kSlot, std::move(d));
     if (!r && error) *error = "Not saved: " + r.error;
     return r.ok();

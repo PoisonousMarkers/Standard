@@ -57,6 +57,7 @@ void Town::start(u64 seed) {
     m_learned.clear();
     m_built.clear();
     m_table = false;
+    m_pages = 0;
     news.clear();
     for (const Workshop& w : m_data.workshops) m_levels[w.id] = w.start;
     restock();
@@ -80,7 +81,9 @@ void Town::fit() {
     for (auto* ids : {&m_learned, &m_built}) std::erase_if(*ids, [&](const std::string& id) { return !m_data.recipe(id); });
     std::erase_if(m_done, [&](const std::string& id) { return !m_data.contract(id); });
     // Others for those that are gone, but none before the next raid for those that are done.
-    openContracts(std::erase_if(m_contracts, [&](const std::string& id) { return !m_data.contract(id) || m_done.count(id); }));
+    const size_t before = ordinary();
+    std::erase_if(m_contracts, [&](const std::string& id) { return !m_data.contract(id) || m_done.count(id); });
+    openContracts(before - ordinary());
 }
 
 void Town::raidOver() {
@@ -108,13 +111,36 @@ void Town::restock() {
         }
 }
 
+int Town::act() const {
+    int act = 1;
+    for (const std::string& id : m_done)
+        if (const Contract* c = m_data.contract(id)) act = std::max(act, c->opens);
+    return act;
+}
+
+void Town::tell(int pages) {
+    m_pages = pages;
+    openStory();
+}
+
+// First among the contracts, so nobody has to look for it.
+void Town::openStory() {
+    for (const Contract& c : m_data.contracts)
+        if (c.story && !m_done.count(c.id) && met(c.needs) && std::find(m_contracts.begin(), m_contracts.end(), c.id) == m_contracts.end()) m_contracts.insert(m_contracts.begin(), c.id);
+}
+
+size_t Town::ordinary() const {
+    return static_cast<size_t>(std::count_if(m_contracts.begin(), m_contracts.end(), [&](const std::string& id) { const Contract* c = m_data.contract(id); return !c || !c->story; }));
+}
+
 void Town::openContracts(size_t atMost) {
-    const size_t most = std::min(static_cast<size_t>(m_data.rules.contractsOpen), m_contracts.size() + atMost);
+    openStory();
+    const size_t most = std::min(static_cast<size_t>(m_data.rules.contractsOpen), ordinary() + atMost);
     Dice dice(m_seed, "contracts " + std::to_string(m_raids));
-    while (m_contracts.size() < most) {
+    while (ordinary() < most) {
         std::vector<const Contract*> could;
         for (const Contract& c : m_data.contracts)
-            if (!m_done.count(c.id) && met(c.needs) && std::find(m_contracts.begin(), m_contracts.end(), c.id) == m_contracts.end()) could.push_back(&c);
+            if (!c.story && !m_done.count(c.id) && met(c.needs) && std::find(m_contracts.begin(), m_contracts.end(), c.id) == m_contracts.end()) could.push_back(&c);
         if (could.empty()) return;
         m_contracts.push_back(could[static_cast<size_t>(dice.between(0, static_cast<int>(could.size()) - 1))]->id);
     }
@@ -132,6 +158,7 @@ Can Town::met(const Needs& n) const {
             if (s.at == n.morale) name = "\"" + s.name + "\"";
         return {"Needs town morale " + name};
     }
+    if (act() < n.act || m_pages < n.pages) return {"Needs more pages of the register"};
     if (m_raids < n.raids) return {"Comes after " + std::to_string(n.raids) + (n.raids == 1 ? " raid" : " raids")};
     return {};
 }

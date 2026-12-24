@@ -17,8 +17,9 @@ float3 traceReflection(float3 P, float3 N, float3 V, float roughness, float nois
     float2 uv0 = float2(from.x, -from.y) / from.w * 0.5 + 0.5, uv1 = float2(to.x, -to.y) / to.w * 0.5 + 0.5;
     float k0 = 1.0 / from.w, k1 = 1.0 / to.w;  // 1 / depth is linear over the picture
     float2 delta = uv1 - uv0;
-    float2 safe = abs(delta) > 1e-7 ? delta : float2(1e-7, 1e-7);
-    float2 leave = ((delta > 0.0 ? float2(1.0, 1.0) : float2(0.0, 0.0)) - uv0) / safe;
+    // One by one: Direct3D's compiler takes no vector before a ?, and glslang knows no select().
+    float2 safe = float2(abs(delta.x) > 1e-7 ? delta.x : 1e-7, abs(delta.y) > 1e-7 ? delta.y : 1e-7);
+    float2 leave = (float2(delta.x > 0.0 ? 1.0 : 0.0, delta.y > 0.0 ? 1.0 : 0.0) - uv0) / safe;
     float last = saturate(min(leave.x, leave.y));
     float pixels = length(delta * RenderSize.xy) * last;
     if (pixels < 2.0) return 0.0;

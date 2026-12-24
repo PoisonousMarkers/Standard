@@ -13,6 +13,7 @@
 // (HDR, with screen-space reflections; then transparent meshes and particles) -> volumetric fog -> TAA -> motion blur / DoF
 // -> bloom -> auto exposure -> tonemap + grade + lens effects -> overlay -> present.
 // Quality knobs live in renderer.settings(); the look lives in environment.post.
+#include "core/Jobs.h"
 #include "core/Types.h"
 #include "math/Math.h"
 #include "render/BakedLighting.h"
@@ -435,7 +436,7 @@ public:
     static constexpr u32 kMaxPointLights = 32;
     static constexpr u32 kMaxShadowedLights = 8;
 
-    explicit Renderer(GpuDevice& device);
+    explicit Renderer(GpuDevice& device, JobSystem* jobs = nullptr); // jobs: asyncLoader()'s, and what it makes for itself
     ~Renderer();
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
@@ -693,6 +694,7 @@ private:
     SDL_GPUGraphicsPipeline* makeFullscreenPipeline(const char* fragName, u32 samplers, SDL_GPUTextureFormat format,
                                                     const SDL_GPUColorTargetBlendState& blend = {});
     void ensureTargets(u32 width, u32 height);
+    void ensureEffectTargets();
     void releaseTargets();
     void ensureShadowMaps();
     void ensureProbe();
@@ -739,6 +741,8 @@ private:
     void passProbe(SDL_GPUCommandBuffer* cmd, const std::vector<Batch>& opaque);
     void passSkyMap(SDL_GPUCommandBuffer* cmd);
     void createCloudNoise();
+    AheadJob m_cloudNoiseJob;
+    std::shared_ptr<std::vector<u8>> m_cloudNoiseTexels;
     void ensureRoomLight();
     void uploadRoomLight(SDL_GPUCommandBuffer* cmd);
     // Baked lighting (RendererBake.cpp).
@@ -846,6 +850,7 @@ private:
     SDL_GPUSampler* m_linearClamp = nullptr;  // post-processing
     SDL_GPUSampler* m_pointClamp = nullptr;   // depth, exact texel reads
     SDL_GPUSampler* m_trilinearClamp = nullptr; // blends mips (reflection probe roughness)
+    SDL_GPUSampler* m_uiSampler = nullptr;      // the same, sharper: pictures of the UI drawn smaller than they are
     TextureRef m_white;
     TextureRef m_lensDirt; // made when a scene first asks for it
     TextureRef m_flatNormal;
@@ -954,7 +959,7 @@ private:
     // Frame state
     Camera m_camera;
     Environment m_env;
-    std::vector<InstanceData> m_instances;
+    std::vector<InstanceData> m_instances, m_ordered; // as they were drawn; in the order of the batches
     std::vector<AABB> m_instanceBounds;
     std::vector<mat4> m_joints;
     size_t m_lastJointCount = 0; // where the previous drawSkinnedMesh put its matrices, to share

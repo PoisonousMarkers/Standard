@@ -1,0 +1,503 @@
+// The story of WRACKLINE: the pages of the register, the notes people leave you, and the endings. Read by src/Story.h.
+// ALL OF IT IS A PROPOSAL by Claude, 24 December 2026. The outline is in the project's documents.
+//
+// The machines guard a stock register. Three rules carry the plot, so nothing here may break them:
+//   1. What is on the register is guarded, where it is entered.
+//   2. The works line runs twelve metres outside the outermost entry.
+//   3. At the yearly count, what is inside the line and not on the register is cleared. That goes for people too. Nothing
+//      is cleared without the clerk's sheet, and Mr Ames has kept his in his coat. After six years they may write their own.
+// The nine works of the company Morrow have numbers. The Long Flats are Works 3. Any later map can be one of the others:
+// the pages name no landscape. Every works keeps a copy of every sheet, so a page can be found on any map. Nothing in
+// the plot needs the tide.
+//
+// "pages" come one for each ledger page you bring home, in this order, and only those of the acts that are open. An act
+//   opens with the contract in market.json that says "opens".
+// "notes" come by themselves when "when" is so. "when": "act 2", "pages 5" (so many in the ledger), "read boat", "raids 3",
+//   "contracts 4", "done library" (a contract), "morale 25", "gun_bench 2" (a workshop), "signed owner"; commas: all of them;
+//   "not" before one turns it round.
+// "paper": register, memo, log or hand. "by": whose hand it is, from "hands".
+// "torn": "foot" or "top", the edge that is missing. Such a sheet ends where its words end.
+// "wide": the share of the width, for a slip smaller than a sheet: it is as high as its words then. "heading" and "columns":
+//   another list than the register, which has no owners.
+// "body": a text is a paragraph. {"row": [number, item, count, where, remark]} is a line of the register, {"pen": "..."} is
+//   written on it by hand, {"stamp": "..."}, {"head": "..."}, {"rule": true}.
+// "last" of an ending is the line that then ends the register: number, item, count, where, remark and, in Rhoda's hand, the
+//   owner. The number is the one the cook was refused under.
+// {raids} is how often you have been out, {name} and other words in curly brackets are mistakes.
+{
+  "acts": [
+    {"name": "What is on the list?"},
+    {"name": "Who is writing?"},
+    {"name": "What goes on the list?"}
+  ],
+
+  "hands": {
+    "ames":  {"name": "Mr Ames",        "font": "LaBelleAurore.ttf",         "size": 31, "ink": "3d3e46", "pencil": true},
+    "rhoda": {"name": "Rhoda Pell",     "font": "Kalam-Light.ttf",           "size": 26, "ink": "1f2b3a"},
+    "cass":  {"name": "Cass Tully",     "font": "Gaegu-Regular.ttf",         "size": 33, "ink": "2f5fa8"},
+    "mags":  {"name": "Mags Okoro",     "font": "PatrickHand-Regular.ttf",   "size": 28, "ink": "26262a"},
+    "dov":   {"name": "Dov Harker",     "font": "ReenieBeanie.ttf",          "size": 37, "ink": "26262a"},
+    "win":   {"name": "Winifred Tully", "font": "NothingYouCouldDo.ttf",     "size": 25, "ink": "3a2b4d"},
+    "you":   {"name": "You",            "font": "ShadowsIntoLight.ttf",      "size": 32, "ink": "1c1f24"},
+    "ada":   {"name": "Ada Reeve",      "font": "AnnieUseYourTelescope-Regular.ttf", "size": 33, "ink": "2e4238"}
+  },
+
+  "pages": [
+    // --- Act 1: the register of Works 3, first as it should be and then not ---
+    {
+      "id": "front", "act": 1, "title": "Front sheet", "from": "Works 3", "paper": "memo", "torn": "foot",
+      "body": [
+        {"stamp": "Copy. One to each works"},
+        {"head": "Register of Plant, Stock and Fixtures"},
+        "1.  Everything Morrow owns at this works is entered here. If it is not entered, Morrow does not own it.",
+        "2.  Units guard what is entered, where it is entered.",
+        "3.  The works line runs twelve metres outside the outermost entry. Units patrol up to the line.",
+        "4.  The register is counted once a year. Anything found inside the line that is"
+      ]
+    },
+    {
+      "id": "stock", "act": 1, "title": "Pumps, valves, chairs", "from": "Works 3, sheet 14", "paper": "register",
+      "body": [
+        {"row": ["3-00417", "Pump, centrifugal, 90 kW", "2", "Pump hall", "Good"]},
+        {"row": ["3-00418", "Valve, gate, 300 mm", "14", "Valve room", "One sticks. Be firm with it"]},
+        {"row": ["3-00419", "Kettle, electric", "1", "Control room", "Needs descaling"]},
+        {"row": ["3-00420", "Chair, stacking", "12", "Control room", "11 since the leaving party"]},
+        {"row": ["3-00421", "Lightship, disused", "1", "Sandbank", "Not ours. It was here when we came"]},
+        {"row": ["3-00422", "Cat, ginger", "1", "Wherever it likes", "Struck off. Not stock, I am told"]},
+        {"rule": true},
+        "Entered by: W. Ames, stock clerk"
+      ]
+    },
+    {
+      "id": "counts", "act": 1, "title": "Six counts", "from": "Works 3, unit log", "paper": "log",
+      "body": [
+        "COUNT 1.  ENTRIES 41,206.  FOUND 41,205.  1 CHAIR SHORT.  REPLACED BY UNIT.",
+        "CLERK'S SHEET: NOT RECEIVED.  NOTHING CLEARED.  LEFT OPEN.",
+        "COUNT 2.  ENTRIES 41,206.  FOUND 41,180.  26 WORN OUT.  REPLACED BY UNIT.",
+        "CLERK'S SHEET: NOT RECEIVED.  LEFT OPEN.",
+        "COUNT 3.  ENTRIES 41,206.  FOUND 41,206.  LEFT OPEN.",
+        "COUNT 4.  ENTRIES 41,206.  FOUND 41,206.  LEFT OPEN.",
+        "COUNT 5.  ENTRIES 41,206.  FOUND 41,206.  LEFT OPEN.",
+        "COUNT 6.  SOON DUE.  A SHEET SIX YEARS LATE IS LOST.  UNIT WILL WRITE ITS OWN.",
+        "ENTRIES 41,207.",
+        {"pen": "One more than last year. Who's buying, with nobody there?", "by": "rhoda"}
+      ]
+    },
+    {
+      "id": "stove", "act": 1, "title": "One stove", "from": "Works 3, newest sheet", "paper": "register",
+      "body": [
+        {"row": ["3-41207", "Stove, cast iron, two plates", "1", "Galley", "Smokes in an east wind"]},
+        {"rule": true},
+        "Entered by:",
+        "Query by unit: No room of this name at Works 3. Which galley?",
+        "Answer:",
+        "Entry is valid. Item is now protected.",
+        {"pen": "We've got a stove that does that.", "by": "rhoda"}
+      ]
+    },
+    {
+      "id": "bicycle", "act": 1, "title": "One bicycle", "from": "Works 3, newest sheet", "paper": "register",
+      "body": [
+        {"row": ["3-41208", "Bicycle, lady's, blue", "1", "By the stairs", "Front tyre slow. Nobody rides it"]},
+        {"rule": true},
+        "Entered by:",
+        "Query by unit: Which stairs?",
+        "Answer:",
+        "Query by unit: If nobody rides it, is it required?",
+        "Answer: Yes.",
+        "Entry is valid. Item is now protected."
+      ]
+    },
+    {
+      "id": "boat", "act": 1, "title": "One boat", "from": "Works 3, newest sheet", "paper": "register",
+      "body": [
+        {"row": ["3-41209", "Boat, red. Length 40 cm", "1", "Bathroom, upper deck", "Name on stern: PERHAPS"]},
+        {"rule": true},
+        "Entered by:",
+        "Query by unit: Forty centimetres. Is this a model of a boat?",
+        "Answer: It is a boat to the person who sails it.",
+        "Entry is valid. Item belongs to a child. Item is now protected."
+      ]
+    },
+    {
+      "id": "line", "act": 1, "title": "The line has moved", "from": "Works 3, unit log", "paper": "log",
+      "body": [
+        "OUTERMOST ENTRY WAS: TOLL BARRIER.",
+        "OUTERMOST ENTRY IS: STOVE, CAST IRON, TWO PLATES.",
+        "STOVE LOCATED BY SMOKE.",
+        "WORKS LINE REDRAWN, TWELVE METRES OUTSIDE STOVE.",
+        "NOW INSIDE THE LINE:",
+        "    ROAD, 1.  FERRY, AGROUND, 1.  STOVE, 1.  BICYCLE, 1.  BOAT, 1.",
+        "NOW INSIDE THE LINE AND NOT ON THE REGISTER:",
+        "    MOVING, 162.",
+        "    OF THOSE, SMALL, 16.",
+        "ACTION: NONE BEFORE THE COUNT.  ROUNDS TO THE NEW LINE: AFTER IT."
+      ]
+    },
+    {
+      "id": "clause", "act": 1, "title": "The rest of the front sheet", "from": "Works 3, front sheet", "paper": "memo", "torn": "top",
+      "body": [
+        "not on the register is cleared. Clearing means taken up, taken away, and the ground left level.",
+        "5.  The count is closed when it is signed. Until then units carry on.",
+        {"rule": true},
+        {"pen": "Clause 4 was meant for crates. It says anything.", "by": "ames"},
+        {"pen": "I went to Works 7 to ask how they had read it. There is nobody there.", "by": "ames"}
+      ]
+    },
+
+    // --- Act 2: Works 7, and the man with the pencil ---
+    {
+      "id": "shelter", "act": 2, "title": "One bus shelter", "from": "Works 7, sheet 88", "paper": "register",
+      "body": [
+        {"row": ["7-02209", "Fence, chain link, 400 m", "1", "Round the works", "Good"]},
+        {"row": ["7-02210", "Shelter, bus, with bench", "1", "The green, in the village", "Our gift to the parish"]},
+        {"row": ["7-02211", "Plaque, brass, for the above", "1", "On the shelter", "WITH THANKS TO OUR NEIGHBOURS"]},
+        {"rule": true},
+        {"pen": "Given, but never struck off. It took a form, and the form took two signatures.", "by": "ames"},
+        {"pen": "So the line went round the green.", "by": "ames"}
+      ]
+    },
+    {
+      "id": "count7", "act": 2, "title": "Count five", "from": "Works 7, unit log", "paper": "log",
+      "body": [
+        "WORKS 7.  COUNT 5.  BEGUN 06:00.",
+        "CLERK'S SHEET: FOUND IN HIS TRAY.  FOUR YEARS LATE.  ACCEPTED.",
+        "INSIDE THE LINE AND NOT ON THE REGISTER:",
+        "    HOUSES, 31.  CHAPEL, 1.  SCHOOL, 1.  SWINGS, 2.",
+        "    PERSONS, 88.",
+        "NOTICE GIVEN: YES.  BY LOUDSPEAKER, TO ALL STAFF.",
+        "STAFF PRESENT: 0.",
+        "ENDED 09:40.",
+        "PERSONS CLEARED, 71.  PERSONS NOT FOUND, 17.",
+        "BUS SHELTER: GOOD.",
+        "GROUND LEFT LEVEL."
+      ]
+    },
+    {
+      "id": "wardrobe", "act": 2, "title": "The wardrobe", "from": "Works 7, back of a delivery slip", "paper": "hand", "wide": 0.8, "by": "ames",
+      "body": [
+        "Seventeen not found. I found where they had been.",
+        "A cellar. Somebody had bought a wardrobe at the works sale, and the works had forgotten to strike it off. It was still ours. They had pushed it against the door.",
+        "The units cleared the house above it down to the stone. They did not touch that door. A unit will not force a room that holds an entry. It might scratch it.",
+        "One wardrobe. Seventeen people.",
+        "The line stands at the toll barrier now, and that ship is well outside it. It won't stay there. It never has, anywhere.",
+        "I have a pencil and access to the register. I thought: one good thing in every room."
+      ]
+    },
+    {
+      "id": "rooms", "act": 2, "title": "One good thing in every room", "from": "Works 3, a pocket book", "paper": "hand", "wide": 0.62, "by": "ames",
+      "body": [
+        "Galley: stove. Done.",
+        "Stairs: bicycle. Done.",
+        "Bathroom: boat. Done. I hope she won't mind.",
+        "Net loft: the old lady's chair.",
+        "School: globe. Dented at Peru.",
+        "Ward: ask what they can't spare.",
+        "Radio room: nothing. She doesn't need it.",
+        "And the one who goes out. No room to put anything in. Back {raids} times so far. I keep count, I can't help it."
+      ]
+    },
+    {
+      "id": "persons", "act": 2, "title": "Persons are not stock", "from": "Works 3, newest sheet", "paper": "register",
+      "body": [
+        {"row": ["3-41210", "Okoro, M., cook", "1", "Galley", "REFUSED. Persons are not stock"]},
+        {"row": ["3-41210", "Cook", "1", "Galley", "REFUSED. Persons are not stock"]},
+        {"row": ["3-41210", "Stove attendant, upright", "1", "Galley", "REFUSED. Item is warm"]},
+        {"row": ["3-41210", "Statue of a cook", "1", "Galley", "REFUSED. Item moved while inspected"]},
+        {"rule": true},
+        "Unit: For persons, see payroll. Payroll is closed. It can be opened by a payroll officer who is on the payroll.",
+        {"pen": "That was me. I struck myself off last, to be tidy. I keep out of their way now. I typed their rounds, so I know them.", "by": "ames"}
+      ]
+    },
+    {
+      "id": "coalhole", "act": 2, "title": "What I got wrong", "from": "Works 7, back of the same slip", "paper": "hand", "wide": 0.8, "by": "ames",
+      "body": [
+        "I went back to that cellar. I should have done it before I wrote a word.",
+        "There is a unit outside the door. It has been there since the count. It is guarding the wardrobe.",
+        "It would not let anything in to them, and it would not let them out. There were three candle ends. After the third they went up the coal hole, one at a time. You can read it in the dust. The smallest knees went first.",
+        "And I moved the line. They were outside it. Nobody was going to count them for years. I wrote down a stove, and that brought the count to their door.",
+        "There are 163 of them. One is new."
+      ]
+    },
+    {
+      "id": "strike", "act": 2, "title": "Request to strike", "from": "Works 3, form 12", "paper": "memo",
+      "body": [
+        {"head": "Request to strike an entry"},
+        "Entry:  3-41207, stove. 3-41208, bicycle. 3-41209, boat.",
+        "Reason:  Entered in error. Please. Entered in error.",
+        {"rule": true},
+        "Reply:  Entries are not struck one at a time. The whole register is stated again at the count.",
+        "Reply:  Thank you for helping us to keep the register complete."
+      ]
+    },
+    {
+      "id": "letter", "act": 2, "title": "To whoever takes the pages", "from": "Under a door", "paper": "hand", "by": "ames",
+      "body": [
+        "You have been taking my sheets home. I don't mind. They were always meant to be read by somebody.",
+        "They can count without me, but they can't clear without the clerk's sheet. At Works 7 he had left it in his tray. Ours is in my coat. I have been five years late with it, and I can't be six. Then they write their own.",
+        "I am seventy-one. I am down to the tin with no label. A door shut behind me on Thursday. It opens with a key, and only from your side.",
+        "I'd like to explain myself to them. I'd like to do it sitting down.",
+        "W. Ames, stock clerk"
+      ]
+    },
+
+    // --- Act 3: the last night, and what the count needs ---
+    {
+      "id": "memo", "act": 3, "title": "Payroll at midnight", "from": "Works 1, head office", "paper": "memo",
+      "body": [
+        {"head": "To all works.  30 November, 16:10"},
+        "You will have heard that operations stop tonight. Coaches are on their way to every works.",
+        "Staff who are on the books at midnight are due December's wages. To avoid this, please close all payrolls by 23:59.",
+        "Units will hold the sites until the count is signed. They will let through anyone on the staff list, as always.",
+        "Thank you for your years with us. Leave the lights on."
+      ]
+    },
+    {
+      "id": "coaches", "act": 3, "title": "Four coaches", "from": "Works 3", "paper": "register",
+      "heading": "Transport, 30 November", "columns": ["Coach", "To", "Persons", "Time", "Remark"],
+      "body": [
+        {"row": ["1", "Railway station", "62", "Left 22:40", "Full"]},
+        {"row": ["2", "Railway station", "60", "Left 23:05", "Full"]},
+        {"row": ["3", "Railway station", "59", "Left 23:35", "Full"]},
+        {"row": ["4", "Railway station", "22", "Due out 23:50", "Waiting for the pump crew"]},
+        {"row": ["4", "Railway station", "31", "Left 00:20", "Pump crew aboard. Driver says sorry"]}
+      ]
+    },
+    {
+      "id": "payroll", "act": 3, "title": "Payroll closed", "from": "Works 3, payroll", "paper": "log",
+      "body": [
+        "30 NOVEMBER, 23:59.  ON THE PAYROLL: 214.",
+        "CLOSED BY: W. AMES.",
+        "1 DECEMBER, 00:00.  ON THE PAYROLL: 1.",
+        "QUERY BY UNIT: ONE NAME IS LEFT.  LEAVE IT?",
+        "ANSWER: SHE IS STILL ON SHIFT.  LEAVE IT.",
+        {"pen": "I closed it on time. I had never once been late with anything.", "by": "ames"}
+      ]
+    },
+    {
+      "id": "gate", "act": 3, "title": "Gate log", "from": "Works 3, unit log", "paper": "log",
+      "body": [
+        "00:24  VEHICLE AT GATE.  PERSONS, 31.",
+        "00:24  NAMES GIVEN, 31.  NAMES ON STAFF LIST, 0.",
+        "00:25  PERSONS SAY THEY ARE STAFF.  CHECKED.  NOT STAFF.",
+        "00:26  PERSONS SAY THEY WERE STAFF YESTERDAY.  CHECKED.  CORRECT.",
+        "00:26  NOT STAFF.",
+        "00:27  NAMES GIVEN AGAIN, SLOWLY.",
+        "00:29  PROCEEDED AS INSTRUCTED.",
+        "00:31  GATE CLEAR.",
+        "00:40  PROPERTY PICKED UP: 31 PERSONS' ITEMS.  SEE LOST PROPERTY."
+      ]
+    },
+    {
+      "id": "radio", "act": 3, "title": "Works radio", "from": "Works 3, radio room", "paper": "memo",
+      "body": [
+        {"head": "Transcript.  1 December"},
+        "00:24  COACH 4:  We're at the gate. It won't lift.",
+        "00:24  RADIO:  Give it your names. It knows you.",
+        "00:26  COACH 4:  It says it doesn't.",
+        "00:26  RADIO:  Say them again. Slowly. It gets muddled when people talk at once.",
+        "00:28  COACH 4:  It's not muddled.",
+        "00:31  RADIO:  Coach 4, this is works radio.",
+        "00:32  RADIO:  Coach 4, this is works radio.",
+        "The operator called again every minute until 07:10."
+      ]
+    },
+    {
+      "id": "lost", "act": 3, "title": "Lost property", "from": "Works 3", "paper": "register", "heading": "Lost property",
+      "body": [
+        {"row": ["L-007", "Coat, lady's, green", "1", "Shelf 1", "Button gone, left cuff"]},
+        {"row": ["L-008", "Lunch box, tin. DAN on lid", "1", "Shelf 1", "Washed"]},
+        {"row": ["L-009", "Spectacles", "2", "Shelf 1", "Cleaned weekly"]},
+        {"row": ["L-010", "Library book, due 14 December", "1", "Shelf 2", "Page kept with a bus ticket"]},
+        {"row": ["L-011", "Ring, in a box, never worn", "1", "Shelf 2", "Good"]},
+        {"rule": true},
+        "Held until called for. Days held, 2,190. There is no charge.",
+        {"pen": "The last column on every sheet is Owner. Nobody ever filled it in.", "by": "ames"}
+      ]
+    },
+    {
+      "id": "covers", "act": 3, "title": "Entry number one", "from": "Works 1, sheet 1", "paper": "register",
+      "body": [
+        {"row": ["1-00001", "Cover, lead and concrete", "9", "One under each works", "To stay shut"]},
+        {"rule": true},
+        "What is under it:  See head office.",
+        "Works 1:  Lifted 30 November, 15:25. Put back by unit, 2 December. Staff who saw it, 0.",
+        "Care:  Turn the pumps. Paint the seals. Every day.",
+        "If left:  Nine days, and then see Works 1.",
+        "For how long:  240 years.",
+        "To be done by:  Shift A, Shift B, Shift C.",
+        {"stamp": "Now done by: The Shift"}
+      ]
+    },
+    {
+      "id": "return", "act": 3, "title": "How to end it", "from": "Works 3, clerk's desk", "paper": "hand", "by": "ames",
+      "body": [
+        "I wrote this before you came for me, in case you didn't.",
+        "It is only a form. It is one sheet, and I have carried it for six years, because it is the only thing I was ever sent that I couldn't fill in.",
+        "The other eight sheets are in. Nothing closes until the ninth. Ours is the ninth, so it's the one with the total on it.",
+        "It needs the company's seal. The big one carries it, on its back, where it's warm.",
+        "It needs a member of staff to sign. There is one. She'll tell you herself.",
+        "And it needs somebody to say what we hold here. Whatever is written on that line is what they will believe.",
+        "Not me. I have seen what I write."
+      ]
+    }
+  ],
+
+  // --- What people leave on your table ---
+  "notes": [
+    {
+      "id": "welcome", "by": "rhoda", "title": "Your first morning",
+      "body": [
+        "Morning. This table's yours, and the bunk, and the hook by the door.",
+        "Nobody's going to ask where you walked in from. People here have mostly walked in from somewhere.",
+        "I'm the voice on the radio. If you're down there and you hear me, you're near enough to come home. That's how I'd use it.",
+        "If you turn up any of Morrow's paper, bring it back and leave it here. They wrote everything down. I'd like to know what they wrote about us.",
+        "Rhoda"
+      ]
+    },
+    {
+      "id": "galley", "by": "mags", "wide": 0.72, "title": "About the stove", "when": "read stove",
+      "body": [
+        "Smokes in an east wind. WHO SAID THAT.",
+        "It does. But you'd have to stand in my galley, in an east wind, to know it, and I know everyone who stands in my galley.",
+        "Find out who's been in. They can have soup, but they can knock.",
+        "Mags"
+      ]
+    },
+    {
+      "id": "perhaps", "by": "cass", "wide": 0.62, "title": "About the boat", "when": "read boat",
+      "body": [
+        "Rhoda read me the page about my boat.",
+        "I called it PERHAPS because Gran says perhaps when she means no, but the boat goes anyway.",
+        "If the robots are looking after it does that mean I can't have it in the bath?",
+        "from Cass Tully, age 9"
+      ]
+    },
+    {
+      "id": "listening", "by": "rhoda", "title": "After listening", "when": "act 2",
+      "body": [
+        "Your listening set works. I wish it didn't.",
+        "They're counting us. All day, one of them reads out what's inside the line, and there's a number at the end. On Tuesday Bea had her baby, and the number went up by one before we'd told anybody.",
+        "Whoever's writing us down isn't one of them. No unit ever wrote 'Nobody rides it'. That's a person, and they think they're helping. I've an idea whose hand it is. I'd like to be wrong.",
+        "I've told Mags, and nobody else. Find him.",
+        "R."
+      ]
+    },
+    {
+      "id": "seventeen", "by": "ada", "title": "About Works 7", "when": "read coalhole",
+      "body": [
+        "Rhoda asked if I wanted to see those pages. I said I'd been there. Then I read them anyway.",
+        "There were four swings, not two. My brother took two down for the winter. I don't know why that's the thing I'm cross about.",
+        "Tom was the smallest, so Tom went out first. He's never asked me what was on the other side of the door, and I've never said.",
+        "I'll tell you what I'd want, if anybody's asking. I'd want them to stop. Not go somewhere else. Stop.",
+        "Ada Reeve"
+      ]
+    },
+    {
+      "id": "pencils", "by": "win", "wide": 0.78, "title": "About a customer", "when": "read rooms",
+      "body": [
+        "Old gentleman. Grey coat, office shoes, and it's a four-mile walk in those. Comes on market days. Buys one pencil. Never asks the price. Asks everything else. Does the stove draw, whose is the bicycle, what have they got in the school. I told him. I like a talk.",
+        "He gave Cass a sharpener once. He asked what her boat was called and wrote it down.",
+        "I thought he was lonely. I have been selling him the pencils.",
+        "W. Tully"
+      ]
+    },
+    {
+      "id": "chair", "by": "ames", "title": "From a chair by the stove", "when": "act 3",
+      "body": [
+        "Thank you for the key, and for not saying anything on the way back.",
+        "I told them all of it at supper. I had a page of notes. Nobody shouted. The cook asked if I'd eaten, and gave me more, and I think that was the worst of it.",
+        "Then the man by the wall asked me what time I closed the payroll. I told him. He said thank you, and went out on deck.",
+        "There are eight sheets more. I know which ones they are. I'd be obliged if you'd find them, so that they needn't take my word.",
+        "W. Ames"
+      ]
+    },
+    {
+      "id": "button", "by": "dov", "wide": 0.58, "title": "The button", "when": "read lost",
+      "body": [
+        "Green coat. Button gone, left cuff.",
+        "I've got the button. She was going to sew it on when she got in.",
+        "The bicycle is hers too.",
+        "I don't want them stopped and I don't want them guarding us. I want them to bring it back."
+      ]
+    },
+    {
+      "id": "staff", "by": "rhoda", "title": "What I should have said", "when": "read return",
+      "body": [
+        "It's me. You'll have worked it out.",
+        "I was on nights. He left my name on because I was still talking. I've walked past Drovers with a torch in my hand and they go round me like furniture. It's why the Causeway gate lifts. It isn't open. It thinks I'm coming to work.",
+        "I've known for six years. I've sat here and wished people luck, and some of them didn't come home, and I could have walked down there myself. I told myself they needed the radio. I think I couldn't bear to find out what else would let me through.",
+        "So I'll sign. Whatever you write on that line, I'll put my name under it. But I can't be the one to write it.",
+        "Rhoda"
+      ]
+    },
+    {
+      "id": "supper", "by": "mags", "title": "The night before", "when": "act 4",
+      "body": [
+        "Everyone's got an opinion, so here's mine.",
+        "Ada wants them switched off. Dov wants everything given back. That's grief talking, both ways, and I'd never say so to their faces.",
+        "I've got 164 for breakfast, and one of them's on milk. I'd like 164 tomorrow. If there's a line that does that, I don't care how it's spelled. Write us down.",
+        "There's a plate under the cloth. Eat before you decide anything.",
+        "Mags"
+      ]
+    }
+  ],
+
+  // --- The last sheet ---
+  "form": {
+    "title": "The count", "from": "All works, form 1",
+    "head": "Return for the yearly count",
+    "ask": "Held by Morrow, at all works, on this date:",
+    "about": "One line. The machines will believe it. Nothing is posted until the morning, so you can go on raiding, or come back and write it again."
+  },
+  "endings": [
+    {
+      "id": "nil", "line": "Nothing held.", "button": "Nothing held",
+      "for": "The machines stop. Everyone can walk where they like.",
+      "against": "The covers need hands every day for two hundred years. They'll have to be yours.",
+      "picture": "scenes/end_nil.jpg",
+      "steps": [
+        "You write it in the middle of the line, and rule off what's left, the way Ames shows you. Rhoda signs. She presses so hard that it goes through to the table.",
+        "Out on the road a Drover stops. It doesn't kneel, and it doesn't switch itself off. It has nothing to do, and it goes on doing it.",
+        "In the morning Cass walks down the ramp and puts her hand on it. It's cold. A hundred and sixty-three people watch her, and nobody calls her back.",
+        {"text": "Ada takes Tom to see one. They stand in front of it for a long time. On the way back he runs.", "when": "morale 25"},
+        "The cover under Works 3 begins to hum in February. Ames has the book. Turn the pumps. Paint the seals. Every day, for the next two hundred years.",
+        "Eleven people go down. The day after, another eleven. Kofi makes the brushes. You take Thursdays.\nThere are eight covers more. In spring some of us start walking.",
+        "There's a board at the top of the ramp now, with names on it, and hours. Somebody has painted a heading, in good square letters.\nTHE SHIFT."
+      ],
+      "last": ["", "Everything", "0", "All works", "Count agreed", ""]
+    },
+    {
+      "id": "town", "line": "As before. And High Staithe, one, fixed, with contents.", "button": "High Staithe, one",
+      "for": "The town and everyone in it are guarded, for good.",
+      "against": "Nobody aboard can ever leave. Nobody outside can ever come in.",
+      "picture": "scenes/end_town.jpg",
+      "steps": [
+        "It takes four goes to get the wording right. Persons are not stock. But a ferry has fittings, and a fitting may be warm, and it may move about, so long as it stays aboard. Rhoda reads it twice, and signs.",
+        "They come up the road at first light, in step. People take the children below. Twelve metres from the ramp the Drovers stop, and turn round, and face outwards.",
+        "Nobody in High Staithe has been hurt since. In January there was a gale that should have rolled the ship. The Gantry stood on the weather side all night, leaning.\nThe pumps turn and the covers stay shut, because they're still on the list. So are the guns.",
+        {"text": "The library on the bridge has never been so full. People have started on the ones they didn't like.", "when": "done library"},
+        "In March Alby took his boat out to see how far he'd get. Eleven metres. It was very gentle. It picked up the boat with Alby in it, and put him back where he was entered.",
+        "In April somebody came along the road with a bag, and a child by the hand, waving. Everyone who could get to the rail shouted at them to go back.\nThey weren't on the list.",
+        "Rhoda still says good morning on the radio. She used to say who to."
+      ],
+      "last": ["3-41210", "High Staithe, with contents", "1", "Where it is", "Good. Not to be moved", ""]
+    },
+    {
+      "id": "owner", "line": "Return to owner.", "button": "Return to owner",
+      "for": "The machines lay down their guns and carry things home.",
+      "against": "The lamps, the pumps and your rifle go home as well. The ship goes dark.",
+      "picture": "scenes/end_owner.jpg",
+      "steps": [
+        "One line, and then nine nights, because of the column nobody ever filled in. Ames reads out the entries. The whole town calls out names. Rhoda writes them down, and at the end of the ninth night she signs.",
+        "The guns go first. They're Morrow's, and there is no Morrow. The machines lay them on the ground in rows, all pointing the same way, and leave them.",
+        "Then they come for what isn't yours. The lamps on the ramp. The pumps. Your rifle. A Picker waits politely while Kofi takes his own screws out of the bench.",
+        {"text": "They come for the power cell in the ward. Ames looks it up, and then looks it up again. It takes him an hour to find that it was made out to a hospital.", "when": "done ward_power"},
+        "By spring the ship is dark at night, and there is a queue of machines at the ramp. A piano. Forty library books. A brass plaque. They wait their turn. They have a list.",
+        "One Tuesday a Drover stops at Dov's door with a green coat folded on its back. He has the needle threaded.\nWhere there's nobody to sign for a thing, they wait. There are a good many of them along the cemetery wall, holding things.",
+        "The covers belong to nobody that anyone can find, so the machines go on minding them.\nThe last line in the book is you. Under Owner, Rhoda has written: self."
+      ],
+      "last": ["3-41210", "Wracker", "1", "Comes and goes", "Good", "self"]
+    }
+  ]
+}

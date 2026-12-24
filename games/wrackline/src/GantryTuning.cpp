@@ -44,7 +44,7 @@ const ComponentInfo& gantryInfo() {
             .field("Far Spread", &G::farSpread, range(0, 20, 0.1f, "Placeholder: m round you, all but the first one"))
             .field("Gap", &G::gap, range(0, 12, 0.1f, "Placeholder: m free at each of the two gaps in the circle"))
             .field("Stops For", &G::stop, range(0, 60, 0.5f, "Placeholder: s at each stop of its round"))
-            .field("Kneels Down", &G::lowers, range(0, 4.7f, 0.05f, "Placeholder: m. It stands 6.65 m clear of the ground"))
+            .field("Kneels Down", &G::lowers, range(0, 4.7f, 0.05f, "Placeholder: m. It stands 6.57 m clear of the ground"))
             .field("Missile Arc", &G::missileArc, range(0, 30, 0.1f, "Placeholder: m above the straight line, half way"));
         return i;
     }();

@@ -702,6 +702,14 @@ class Mesh:
     # --- Out ---
     def triangles(s, near=None): s.grow(); return sum(sum(len(i) for i in v[3]) // 3 for k, v in s.parts.items() if near is None or k[3] == near)
 
+    def look(s, m, tex):
+        """The glTF material called `m`; tex("name.jpg") adds a picture."""
+        if m in PLAIN:
+            q = PLAIN[m]; d = dict(name=m, pbrMetallicRoughness=dict(baseColorFactor=[*q["color"], 1], metallicFactor=0, roughnessFactor=q["rough"]))
+            if "glow" in q: d["emissiveFactor"] = list(q["glow"]); d["extensions"] = dict(KHR_materials_emissive_strength=dict(emissiveStrength=q["strength"]))
+            return d
+        return dict(name=m, pbrMetallicRoughness=dict(baseColorTexture=tex(m + ".jpg"), metallicRoughnessTexture=tex(m + "_mr.jpg"), metallicFactor=1 if m in METAL else 0, roughnessFactor=1), normalTexture=tex(m + "_n.jpg"))
+
     def write(s, path):
         s.grow()
         used = sorted({k[2] for k in s.parts}); bin_, views, acc, meshes, nodes, mats, images, textures = bytearray(), [], [], [], [], [], [], []
@@ -709,12 +717,7 @@ class Mesh:
             while len(bin_) % 4: bin_.append(0)
             views.append(dict(buffer=0, byteOffset=len(bin_), byteLength=a.nbytes, target=target)); bin_.extend(a.tobytes()); return len(views) - 1
         def tex(uri): images.append(dict(uri=TEXTURES + uri)); textures.append(dict(source=len(images) - 1, sampler=0)); return dict(index=len(textures) - 1)
-        for m in used:
-            if m in PLAIN:
-                q = PLAIN[m]; d = dict(name=m, pbrMetallicRoughness=dict(baseColorFactor=[*q["color"], 1], metallicFactor=0, roughnessFactor=q["rough"]))
-                if "glow" in q: d["emissiveFactor"] = list(q["glow"]); d["extensions"] = dict(KHR_materials_emissive_strength=dict(emissiveStrength=q["strength"]))
-            else: d = dict(name=m, pbrMetallicRoughness=dict(baseColorTexture=tex(m + ".jpg"), metallicRoughnessTexture=tex(m + "_mr.jpg"), metallicFactor=1 if m in METAL else 0, roughnessFactor=1), normalTexture=tex(m + "_n.jpg"))
-            mats.append(d)
+        for m in used: mats.append(s.look(m, tex))
         for (ix, iz, m, near), (P, N, U, I) in sorted(s.parts.items()):
             P, N, U, I = np.vstack(P).astype("<f4"), np.vstack(N).astype("<f4"), np.vstack(U).astype("<f4"), np.concatenate(I)
             I = I.astype("<u2" if len(P) < 65536 else "<u4")

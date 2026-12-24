@@ -1,5 +1,4 @@
 #include "Compare.h"
-#include "GunMods.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -14,7 +13,7 @@ std::string say(const char* format, double v) {
 }
 } // namespace
 
-std::vector<Fact> facts(const LootData& data, const Tuning& tuning, const Stack& s, const GunLevels* levels) {
+std::vector<Fact> facts(const LootData& data, const Tuning& tuning, const Stack& s, const GunLevels* levels, const GunModCatalog* parts) {
     std::vector<Fact> out;
     const ItemDef* d = data.find(s.item);
     if (!d || s.empty()) return out;
@@ -22,11 +21,14 @@ std::vector<Fact> facts(const LootData& data, const Tuning& tuning, const Stack&
     if (d->kind == ItemKind::Gun) {
         if (const int id = weaponOf(d->id); id >= 0) {
             WeaponTuning w = tuning.weapons[static_cast<size_t>(id)];
-            if (levels && levels->ready() && s.level > 1) {
-                GunLoadout raised(tuning);
-                raised.setLevels(*levels);
-                raised.setLevel(id, s.level);
-                w = raised.weapon(id);
+            const bool raised = levels && levels->ready() && s.level > 1, changed = parts && !s.mods.empty();
+            if (raised || changed) {
+                GunLoadout it(tuning);
+                if (raised) it.setLevels(*levels), it.setLevel(id, s.level);
+                if (changed) it.setCatalog(*parts);
+                for (const std::string& m : s.mods)
+                    if (const GunMod* mod = it.catalog().find(m)) it.fit(id, mod->slot, m);
+                w = it.weapon(id);
             }
             const float shot = w.damage * static_cast<float>(w.pellets), rate = 60.0f / static_cast<float>(std::max(w.stepsBetweenShots, 1));
             out.push_back({"Damage", w.pellets > 1 ? say("%.0f x ", w.pellets) + say("%.0f", w.damage) : say("%.0f", shot), shot, 1});
@@ -81,7 +83,7 @@ std::vector<Stack> rivals(const LootData& data, const Pack& pack, const Stack& s
         const ItemDef* e = k.empty() ? nullptr : data.find(k.item);
         if (!e) continue;
         if (d->kind == ItemKind::Mod) {
-            if (e->id != d->gun) continue;
+            if (!d->isFor(e->id)) continue;
             for (const std::string& m : k.mods)
                 if (const ItemDef* part = data.find(m); part && part->part == d->part) out.push_back({m, 1});
         } else if (d->kind == e->kind && (d->kind == ItemKind::Gun || d->kind == ItemKind::Pack || d->kind == ItemKind::Tool || (d->kind == ItemKind::Wear && d->part == e->part))) {

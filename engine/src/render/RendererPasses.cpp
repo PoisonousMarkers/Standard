@@ -7,6 +7,7 @@
 #include "render/FluidRenderer.h"
 #include "render/TerrainRenderer.h"
 #include "rhi/GpuDevice.h"
+#include "rhi/GpuMemory.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <array>
@@ -705,13 +706,14 @@ void Renderer::createCloudNoise() {
     info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
     info.width = info.height = info.layer_count_or_depth = kCloudNoiseSize;
     info.num_levels = static_cast<u32>(std::bit_width(kCloudNoiseSize));
-    m_cloudNoise.texture = SDL_CreateGPUTexture(dev, &info);
+    m_cloudNoise.texture = createGpuTexture(dev, &info, true);
     m_cloudNoise.width = m_cloudNoise.height = kCloudNoiseSize;
     if (!m_cloudNoise.texture) {
         SD_ERROR("Cloud noise texture creation failed: {}", SDL_GetError());
         return;
     }
-    const std::vector<u8> texels = cloudNoise(kCloudNoiseSize);
+    m_cloudNoiseJob.finish();
+    const std::vector<u8> texels = std::move(*m_cloudNoiseTexels);
     SDL_GPUTransferBufferCreateInfo ti{};
     ti.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
     ti.size = static_cast<u32>(texels.size());
@@ -747,7 +749,7 @@ void Renderer::ensureRoomLight() {
     info.height = static_cast<u32>(most.y);
     info.layer_count_or_depth = static_cast<u32>(most.z * Environment::kMaxDarkRooms);
     info.num_levels = 1;
-    m_roomLight.texture = SDL_CreateGPUTexture(m_device.handle(), &info);
+    m_roomLight.texture = createGpuTexture(m_device.handle(), &info, true);
 }
 
 // The daylight in the dark rooms, whenever one of them is another room than before.
@@ -967,8 +969,8 @@ void Renderer::passFog(SDL_GPUCommandBuffer* cmd) {
                m_frameDataSize, 0, false, {m_pointClamp, m_pointClamp, m_pointClamp, m_trilinearClamp, m_linearClamp});
     fullscreen(cmd, m_fogBlurPipeline, m_fogBlur, {m_fog.texture, m_sceneDepth.texture}, m_frameData, m_frameDataSize,
                0, false, {m_pointClamp, m_pointClamp});
-    fullscreen(cmd, m_fogOverPipeline, m_hdr, {m_fogBlur.texture, m_sceneDepth.texture}, m_frameData, m_frameDataSize, 0, true,
-               {m_linearClamp, m_pointClamp});
+    fullscreen(cmd, m_fogOverPipeline, m_hdr, {m_fogBlur.texture, m_sceneDepth.texture, m_skyMap.texture}, m_frameData, m_frameDataSize, 0, true,
+               {m_linearClamp, m_pointClamp, m_trilinearClamp});
 }
 
 // 5b. Particles, over the lit and fogged picture: one instanced draw per emitter,
@@ -1396,7 +1398,7 @@ void Renderer::passOverlay(SDL_GPUCommandBuffer* cmd, u32 overlayVertexCount, u3
             SDL_SetGPUScissor(pass, &scissor);
             const Texture* tex = dc.font ? dc.font->gpuTexture.get() : dc.texture;
             if (dc.font && !tex) continue; // atlas upload failed
-            SDL_GPUTextureSamplerBinding tb{tex ? tex->handle() : m_white->handle(), m_linearClamp};
+            SDL_GPUTextureSamplerBinding tb{tex ? tex->handle() : m_white->handle(), m_uiSampler};
             SDL_BindGPUFragmentSamplers(pass, 0, &tb, 1);
             SDL_DrawGPUPrimitives(pass, dc.vertexCount, 1, dc.firstVertex, 0);
             m_stats.drawCalls++;
@@ -1504,6 +1506,7 @@ Image Renderer::renderPreview(const PreviewScene& scene, u32 size) {
     dl.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
     dl.size = res * res * 8; // RGBA16F
     SDL_GPUTransferBuffer* download = SDL_CreateGPUTransferBuffer(dev, &dl);
+    m_device.flushUploads();
     SDL_GPUCommandBuffer* cmd = upload && download && m_previewInstances ? SDL_AcquireGPUCommandBuffer(dev) : nullptr;
     if (!cmd) {
         SD_ERROR("renderPreview: could not create GPU resources: {}", SDL_GetError());

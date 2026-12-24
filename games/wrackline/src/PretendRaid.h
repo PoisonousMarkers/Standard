@@ -1,7 +1,7 @@
 #pragma once
 // A raid that nobody plays, for trying out the town and for the market simulation: real cases with what they
 // hold, what broken machines leave behind, and the limits of the pack. How much a raider gets done is a guess.
-#include "Pack.h"
+#include "Skills.h"
 #include <functional>
 
 namespace wl {
@@ -25,5 +25,7 @@ struct PretendHaul {
 // `pack` is what you go out with, from Home::setOut. What is worth most for its weight goes in first; `worth`
 // is asked for one of an item, and what gives 0 is left lying. The same seed gives the same raid.
 PretendHaul pretendRaid(const LootData& data, Pack pack, u64 seed, const Raider& raider, const std::function<double(const std::string&)>& worth);
+
+Deeds pretendDeeds(const PretendHaul& haul); // what it would have counted for your skills
 
 } // namespace wl

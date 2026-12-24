@@ -10,7 +10,8 @@ namespace wl {
 
 class Sounds {
 public:
-    void build();            // makes every sound (no device needed)
+    void build(JobSystem* jobs = nullptr); // makes every sound (no device needed); on a worker, if there are any
+    void finish() { m_making.finish(); }   // after build() on a worker, before anything else but use()
     void use(SoundBank& bank); // after build(): puts the recordings over them
     void play(Audio& audio, const FxEvent& e, const vec3& listener);
     void mark(Audio& audio, int mark); // the small click of a hit marker (wl::Mark as int)
@@ -43,7 +44,9 @@ public:
 
 private:
     struct Impl;
+    static void make(Impl& all);
     std::shared_ptr<Impl> m;
+    AheadJob m_making;
     float m_volume = 0.8f;
     bool m_indoors = false;
     std::function<Surface(const FxEvent&)> m_surface;

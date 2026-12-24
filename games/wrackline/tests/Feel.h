@@ -4,6 +4,9 @@
 // two ways to move (MotionTuning in Tuning.h).
 #include "PlayerModel.h"
 #include "Skeletons.h"
+#include "Rig.h"
+#include <fstream>
+#include <iterator>
 #include <functional>
 #include <map>
 
@@ -43,6 +46,7 @@ public:
     Art art;
     Tuning tuning;
     std::unique_ptr<Sim> sim;
+    PlayerPose::Pack bag = PlayerPose::Pack::Standard; // on the back
     PlayerModel figure;
     PlayerInput in;
     float turnRate = 0.0f; // degrees a second, clockwise
@@ -51,7 +55,9 @@ public:
 
     Feel() {
         art.player = bonesFile("wracker");
+        if (std::ifstream file(std::string(WL_DATA_DIR) + "/../models/stage-03/" + "wracker.json"); file) art.playerPlates = readPlates(std::string(std::istreambuf_iterator<char>(file), {}));
         for (int g = 0; g < kWeaponCount; ++g) art.guns[static_cast<size_t>(g)] = bonesFile(weaponItem(g));
+        art.shapes = figureShapes();
         sim = std::make_unique<Sim>(world, physics, nav, tuning, art, 7);
         for (auto [e, m] : world.registry().view<RobotModel>().each()) m_others.push_back(e);
     }
@@ -118,6 +124,7 @@ private:
         const float alpha = math::saturate(m_left / kStep);
         const CameraPose c = sim->camera(alpha);
         PlayerPose p = playerPose(*sim, alpha);
+        p.pack = bag;
         p.cameraDistance = glm::length(c.eye - c.pivot);
         figure.pose(p, dt);
         if (!keep) return;

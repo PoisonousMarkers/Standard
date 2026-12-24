@@ -240,6 +240,31 @@ TEST_CASE("async loads are deduplicated through the cache and uploaded on update
     CHECK(uploads == 2);
 }
 
+TEST_CASE("an asset let go while it loads, and asked for again, still arrives") {
+    JobSystem jobs(2);
+    AsyncLoader loader(&jobs);
+    std::unordered_map<std::string, std::weak_ptr<FakeAsset>> cache;
+    int uploads = 0;
+    auto load = [&] {
+        return loader.load<FakeAsset, int>(
+            cache, "a", [] { return std::make_shared<FakeAsset>(); }, []() -> std::optional<int> { return 5; },
+            [&uploads](FakeAsset& a, int* v) { ++uploads, a.value = *v, a.ready = true; }, {});
+    };
+    load(); // a scene that was left at once
+    REQUIRE(loader.inFlight("a"));
+    Ref<FakeAsset> again = load(); // the next one wants it too
+    jobs.waitIdle();
+    CHECK(loader.update() == 1);
+    CHECK(again->ready);
+    CHECK(again->value == 5);
+    CHECK(uploads == 1);
+    // Nobody wants it any more: it goes nowhere.
+    again.reset();
+    load();
+    loader.finishAll();
+    CHECK(uploads == 1);
+}
+
 TEST_CASE("the upload budget spreads uploads over frames") {
     JobSystem jobs(2);
     AsyncLoader loader(&jobs);

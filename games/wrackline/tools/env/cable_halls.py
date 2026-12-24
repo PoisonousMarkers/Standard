@@ -146,11 +146,14 @@ def layout():
 
     # --- Loot, machines, ways out ---
     W, E, N, S = 90, -90, 0, 180                            # the way a piece looks
-    s.loot("loot_cabinet", -43.3, -26, yaw=E, label="copper, tools"); s.loot("loot_cabinet", -43.3, 14, yaw=E, label="copper, tools"); s.loot("loot_case", -22, 20, y=3.6, label="ammunition")
-    s.loot("loot_case", 41.6, 20.5, yaw=W, tier=2, label="gun coils"); s.loot("loot_case", 38.8, -18.4, yaw=W, label="tools"); s.loot("loot_crate", 0, 25.8, label="copper cable"); s.loot("loot_case", 17.0, -11.6, y=3.6, yaw=E, label="any")
-    s.loot("loot_case", 32.5, -40, label="any"); s.loot("loot_case", -41, 30.5, label="any"); s.loot("loot_case", -6, -26, label="any")
-    s.loot("loot_cabinet", 39.2, 28, yaw=W, tier=2, label="optics"); s.loot("loot_cabinet", 39.2, 33, yaw=W, tier=2, label="optics"); s.loot("loot_case", 30, 34.9, tier=2, label="optics")
-    s.loot("loot_case", 11.2, 16.4, y=-1.6, yaw=W, tier=3, label="splice optics"); s.loot("loot_case", 9.6, 19.4, y=-1.6, tier=3, label="splice optics")
+    s.loot("tool_drawers", -43.44, -26, yaw=E, label="copper, tools"); s.loot("crew_locker", -43.44, 14, yaw=E, label="copper, tools")
+    s.loot("stores_box", -20.65, 18.4, 3.6, yaw=W, label="ammunition", supply=True); s.loot("sealed_case", 41.95, 20.5, yaw=W, tier=2, label="gun coils", supply=True)
+    s.loot("tool_drawers", 39.44, -18.4, yaw=W, label="tools", supply=True); s.loot("cargo_box", -.2, 25.8, yaw=8, label="copper cable")
+    s.loot("crew_locker", 16.56, -11.6, 3.6, yaw=E, label="any", supply=True); s.loot("steel_drum", 32.5, -40, yaw=35, label="any", supply=True)
+    s.loot("wood_crate", -41.6, 31.2, yaw=4, label="any", supply=True); s.loot("steel_drum", -6.6, -24.75, yaw=14, label="any", supply=True)
+    s.loot("switch_cabinet", 39.44, 28, yaw=W, tier=2, label="optics"); s.loot("safe", 39.39, 33, yaw=W, tier=2, label="optics")
+    s.loot("sealed_case", 30.2, 35.25, yaw=-4, tier=2, label="optics", supply=True); s.loot("sealed_case", 11.5, 16.4, -1.6, yaw=95, tier=3, label="splice optics", supply=True)
+    s.loot("safe", 9.8, 19.69, -1.6, yaw=N, tier=3, label="splice optics", supply=True)
     s.thing("bodkin_round", -29, -29.5, count=24); s.thing("limpet_charge", 36, 27.6, -.35, count=2); s.thing("stim", 9, 13); s.thing("bandage", -5, 31.6, count=2); s.thing("bodkin_round", 22, 30, count=24); s.thing("fog_pot", -22.4, -20, 3.6)
     s.post("cable halls picker 1", "Picker", -37.8, 2, yaw=S, route=[(-37.8, 13), (-33.3, 20), (-33.3, 3)])
     s.post("cable halls picker 2", "Picker", -28.7, 3, yaw=N, route=[(-28.7, 9.5), (-28.9, 25)])

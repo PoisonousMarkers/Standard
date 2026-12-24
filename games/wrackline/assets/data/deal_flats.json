@@ -1,0 +1,132 @@
+// What a raid on the Long Flats is dealt from, besides what the sites' own files have (RaidDeal.h). Every place is the
+// site's own, as in assets/sites: metres from its middle, the height over its own ground. "flats" and all roads, falls
+// and flights are the map's: metres from its middle, east and south, the height is looked up.
+// `wrackline_deal_lab --check` walks every round with the machine that goes it, `--deals 2000` says how fair it is.
+{
+  // PLACEHOLDER: how much one of them adds to a site. A raid keeps to about the same sum.
+  "danger": {"Picker": 2, "Lark": 2, "Drover": 4, "Locker": 6, "Bulwark": 9, "Gantry": 20,
+             "Skua": 8, "Rookery": 6, "Heron": 6, "Gannet": 4, "Lurcher": 6, "Urchin": 5, "Conger": 9, "Mantlet": 10, "Bailiff": 13},
+  // From this raid of a game on, one machine of each line takes over a post that suits it: a Lark's, a Drover's or a Locker's,
+  // a Bulwark's. All nine have been out by the ninth raid, most of them sooner. Without this entry none of them come.
+  "visitors": {"from": 2, "one of each": [["Skua", "Rookery", "Heron", "Gannet"], ["Lurcher", "Urchin", "Conger"], ["Mantlet", "Bailiff"]]},
+  "stays": ["keelyard gantry"],
+  "never busy": ["causeway"],
+
+  "rounds": {
+    "causeway": [
+      {"id": "causeway picker 3", "kind": "Picker", "route": [[-49, 0, -3], [-36, 0, -3], [-36, 0, 0.6], [-49, 0, 0]]},
+      {"id": "causeway lark 2", "kind": "Lark", "at": [-34, 11, 17]}
+    ],
+    "marigold": [
+      {"id": "marigold shore drover", "kind": "Drover", "route": [[-36, 0, -20], [-36, 0, -35], [-23, 0, -36.5], [-22, 0, -18]]},
+      {"id": "marigold picker 4", "kind": "Picker", "route": [[37.5, 0, 0], [38, 0, 30], [30, 0, 34], [29.4, 0, 10]]},
+      {"id": "marigold picker 5", "kind": "Picker", "route": [[-24, 0, 1], [-24, 0, -5], [-34, 0, -4], [-34, 0, 5]]},
+      {"id": "marigold bow lark", "kind": "Lark", "at": [-22, 11, -10]},
+      {"id": "marigold locker", "kind": "Locker", "route": [[37, 0, -29], [31, 0, -32], [38, 0, -27]]}
+    ],
+    "pumphouse": [
+      {"id": "pumphouse west drover", "kind": "Drover", "route": [[-36, 0, 16], [-36, 0, 32], [-34, 0, 38], [-22, 0, 37], [-21, 0, 18]]},
+      {"id": "pumphouse yard picker", "kind": "Picker", "route": [[18, 0, -36], [-4, 0, -37], [-2, 0, -17], [20, 0, -17]]},
+      {"id": "pumphouse yard lark", "kind": "Lark", "at": [20, 11, -26]},
+      {"id": "pumphouse locker", "kind": "Locker", "route": [[20.6, 0, 31], [16, 0, 28.5], [20.6, 0, 37]]}
+    ],
+    "ponds": [
+      {"id": "ponds bulwark", "kind": "Bulwark", "route": [[39.6, 0, -26], [39.6, 0, -11], [39.6, 0, 6], [39.6, 0, -11]]},
+      {"id": "ponds bank drover", "kind": "Drover", "route": [[-44.8, 0, -34], [-44.6, 0, -44], [-24, 0, -44.6], [-44.6, 0, -44]]},
+      {"id": "ponds east basin picker", "kind": "Picker", "route": [[20, -1.6, -24], [20, -1.6, -33], [30, -1.6, -33], [33, -1.6, -23]]},
+      {"id": "ponds south picker", "kind": "Picker", "route": [[-28, 0, 46.5], [-16, 0, 46.5], [4, 0, 46.5], [16, 0, 46.5], [4, 0, 46.5], [-16, 0, 46.5]]},
+      {"id": "ponds lark 3", "kind": "Lark", "at": [-30, 11, -28]}
+    ],
+    "cable-halls": [
+      {"id": "cable halls north bulwark", "kind": "Bulwark", "route": [[12, 0, -29], [16, 0, -35], [34, 0, -34], [37, 0, -26]]},
+      {"id": "cable halls west drover", "kind": "Drover", "route": [[-48.6, 0, -34], [-48.6, 0, 0], [-48.6, 0, 30], [-48.6, 0, 0]]},
+      {"id": "cable halls east locker", "kind": "Locker", "route": [[47, 0, -20], [48, 0, -29], [46, 0, -13]]},
+      {"id": "cable halls picker 4", "kind": "Picker", "route": [[-32, 0, 24.5], [-26, 0, 24.5], [-32, 0, 28.5]]},
+      {"id": "cable halls lark 3", "kind": "Lark", "at": [-10, 12, -30]}
+    ],
+    "keelyard": [
+      {"id": "keelyard columns bulwark", "kind": "Bulwark", "route": [[54.5, 0, -22], [54.5, 0, -3], [54.5, 0, 14], [54.5, 0, -3]]},
+      {"id": "keelyard north drover", "kind": "Drover", "route": [[-14, 0, -34.5], [20, 0, -34.5], [20, 0, -46], [-14, 0, -46]]},
+      {"id": "keelyard south drover", "kind": "Drover", "route": [[-66, 0, 16], [-65.4, 0, 33], [-66, 0, 45.5], [-48, 0, 45.5], [-66, 0, 45.5], [-65.4, 0, 33]]},
+      {"id": "keelyard apron picker", "kind": "Picker", "route": [[21, 0, 45], [33, 0, 45], [33, 0, 32], [21, 0, 31]]},
+      {"id": "keelyard north locker", "kind": "Locker", "route": [[49, 0, -39], [53, 0, -43], [44, 0, -43]]},
+      {"id": "keelyard lark 3", "kind": "Lark", "at": [48, 12, -14]}
+    ],
+    "outfall": [
+      {"id": "outfall south bulwark", "kind": "Bulwark", "route": [[41, 0, 36], [44, 0, 42.4], [57, 0, 41.6], [44, 0, 42.4]]},
+      {"id": "outfall north drover", "kind": "Drover", "route": [[31, 0, -29], [44, 0, -28], [39, 0, -42], [28, 0, -41]]},
+      {"id": "outfall west locker", "kind": "Locker", "route": [[-67, 0, 30], [-66.4, 0, 38], [-69, 0, 25]]},
+      {"id": "outfall trough picker", "kind": "Picker", "route": [[20, -0.9, -11.5], [30, -0.9, -10.5], [34, -0.9, -5], [21, -0.9, -4.6]]},
+      {"id": "outfall bay picker", "kind": "Picker", "route": [[-31, 0, 10], [-31, 0, 29], [-23.6, 0, 31], [-22.8, 0, 12]]},
+      {"id": "outfall lark 4", "kind": "Lark", "at": [-55, 10, -14]}
+    ],
+    "flats": [
+      {"id": "flats drover 1", "kind": "Drover", "route": [[-62, 0, -140], [-34, 0, -112], [-56, 0, -88]]},
+      {"id": "flats drover 2", "kind": "Drover", "route": [[20, 0, 60], [48, 0, 88], [12, 0, 100]]},
+      {"id": "flats picker 6", "kind": "Picker", "route": [[-168, 0, 176], [-190, 0, 196], [-160, 0, 214]]},
+      {"id": "flats picker 7", "kind": "Picker", "route": [[184, 0, -60], [208, 0, -34], [172, 0, -22]]},
+      {"id": "flats picker 8", "kind": "Picker", "route": [[-24, 0, -196], [6, 0, -204], [-6, 0, -170]]},
+      {"id": "flats lark 5", "kind": "Lark", "at": [62, 5, 222]},
+      {"id": "flats lark 6", "kind": "Lark", "at": [-30, 10, -170]}
+    ]
+  },
+
+  // These change places with each other within a site; everything else lies where it always lies.
+  "shuffled": ["bandage", "stim", "bodkin_round", "halyard_round", "scupper_round", "fog_pot", "limpet_charge", "decoy_bell"],
+  "places": {
+    "causeway": [[-30, 0, 18], [-8, 0, 24], [50, 0, -4], [-46, 0, 24], [33, 0, 22.6], [-14, 0, 12]],
+    "marigold": [[-29, 0, -33], [21.6, 0, -23.6], [-8, 0, 21], [35, 0, 23], [8, 0, 34], [-31, 0, 3]],
+    "pumphouse": [[-12, 0, -6], [19.6, 0, 6], [-33, 0, 11], [0, 0, -16], [26, 0, 26], [-15.4, 0, 3], [-22, 0, -24]],
+    "ponds": [[-64, 0, 14], [-57, 0, 2], [53, 0, 14], [58, 0, -22], [-46, 0, 36], [-44, 0, -4], [36.8, 0, 44]],
+    "cable-halls": [[-40, 0, -4], [-34, 0, -10], [-40, 0, 27], [24, 0, -14], [36, 0, -6], [-16, 0, 12], [9, 0, -31]],
+    "keelyard": [[-29, 0, 38], [24, 0, -13], [36, 0, 25], [52, 0, -33], [92, 0, 21], [-20, 0, -36], [-34, 0, -27]],
+    "outfall": [[-54, 0, 16], [-28.6, 0, 16], [-12, 0, 24], [12, 0, 22], [28, -0.25, 12], [62, 0, -23], [-69, 0, 14], [43, 0, 33]],
+    "flats": [[-180, 0, -262], [44, 0, -214], [122, 0, 52], [-60, 0, 130], [318, 0, 70], [-262, 0, 30], [20, 0, 236]]
+  },
+
+  // Two of the hatches are there in a raid. The key of each lies at its site, in one of these places.
+  "hatches": 2,
+  "keys": {
+    "Ponds hatch": {"site": "ponds", "at": [[46, 1.2, -4.3], [54, 0, 2.6], [-57, 0, 20], [47, 0, 1.4]]},
+    "Service hatch": {"site": "cable-halls", "at": [[33, 0, 28], [-29, 0, -29.5], [-4.6, 0, 30.6], [24, 0, -17]]},
+    "Lightship hatch": {"site": "marigold", "at": [[4.6, 3.9, 1.9], [-13, 0.3, -1.2], [18.4, 0, 22], [-9, 0, -22.4]]},
+    "Pumphouse hatch": {"site": "pumphouse", "at": [[-4, -3.6, -7], [12.6, 3.6, 8], [20.4, 0, -9], [-14.6, 0, 10]]}
+  },
+  // Of each of these groups one buoy lies out: north-west, south-west and east.
+  "boats": [["Bell buoy C", "Bell buoy D"], ["Bell buoy B", "Bell buoy E"], ["Bell buoy A", "Bell buoy F"]],
+  "ways out": [
+    {"kind": "Hatch", "name": "Lightship hatch", "site": "marigold", "at": [-31, 0, -9]},
+    {"kind": "Hatch", "name": "Pumphouse hatch", "site": "pumphouse", "at": [-12, 0, -32]},
+    {"kind": "Boat", "name": "Bell buoy D", "site": "flats", "at": [-392, 0, -40]},
+    {"kind": "Boat", "name": "Bell buoy E", "site": "flats", "at": [-332, 0, 196]},
+    {"kind": "Boat", "name": "Bell buoy F", "site": "flats", "at": [372, 0, 96]}
+  ],
+
+  // Found with `wrackline_deal_lab --way`. The first of a file is in front, and the one in the middle has the load.
+  "roads": [
+    {"from": "marigold", "to": "keelyard", "file": ["Drover", "Bulwark", "Drover"],
+     "way": [[215, 0, -190], [190, 0, -187.5], [190, 0, -177.5], [179.5, 0, -135], [163, 0, -110], [150, 0, -90], [138.5, 0, 3], [138.5, 0, 6], [153.5, 0, 65], [170, 0, 88]]},
+    {"from": "pumphouse", "to": "cable-halls", "file": ["Drover", "Drover", "Drover"],
+     "way": [[-205, 0, -115], [-198, 0, -83.5], [-197.5, 0, -76], [-206.5, 0, -26.5], [-198.5, 0, 5], [-197.5, 0, 6], [-180, 0, 18]]},
+    {"from": "cable-halls", "to": "outfall", "file": ["Drover", "Bulwark", "Drover"],
+     "way": [[-150, 0, 125], [-146, 0, 148.5], [-137.5, 0, 157], [-134, 0, 161], [-130, 0, 163.5], [-121, 0, 190], [-105, 0, 223.5], [-102, 0, 236], [-103, 0, 240], [-102.5, 0, 241.5], [-100.7, 0, 244], [-96, 0, 252], [-95, 0, 275]]},
+    {"from": "keelyard", "to": "outfall", "file": ["Drover", "Bulwark", "Drover"],
+     "way": [[138, 0, 172], [129, 0, 190], [126.8, 0, 221.5], [117, 0, 227], [112.6, 0, 237], [80, 0, 253], [70, 0, 262], [65, 0, 271], [65, 0, 300]]},
+    {"from": "cable-halls", "to": "ponds", "file": ["Drover", "Drover", "Drover"],
+     "way": [[-110, 0, 85], [-89, 0, 82], [-80, 0, 77.5], [-54, 0, 62], [-20, 0, 60], [78, 0, -4.5], [92, 0, -8]]}
+  ],
+  // Under the three ropeways. "rope" is the cable's height over the map's zero there: the load hangs on it until it falls.
+  "falls": [
+    {"near": "", "at": [-100, 0, -300], "rope": 16.71, "yaw": 20}, {"near": "", "at": [-100, 0, -272], "rope": 16.62, "yaw": -35},
+    {"near": "marigold", "at": [150, 0, -186], "rope": 14.78, "yaw": 70}, {"near": "marigold", "at": [150, 0, -250], "rope": 16.06, "yaw": 10},
+    {"near": "", "at": [-30, 0, -140], "rope": 13.83, "yaw": 100}, {"near": "", "at": [-30, 0, -222], "rope": 15.60, "yaw": 50},
+    {"near": "ponds", "at": [-30, 0, -50], "rope": 11.08, "yaw": -20}, {"near": "", "at": [-30, 0, 36], "rope": 9.36, "yaw": 5}, {"near": "", "at": [-30, 0, 118], "rope": 8.37, "yaw": 80}
+  ],
+  "flights": [
+    {"to": "ponds", "way": [[-400, 0, -100], [-210, 0, -60], [-90, 0, -40], [70, 0, -65]]},
+    {"to": "pumphouse", "way": [[400, 0, -330], [180, 0, -290], [-20, 0, -230], [-235, 0, -160]]},
+    {"to": "marigold", "way": [[-380, 0, -300], [-150, 0, -290], [40, 0, -230], [240, 0, -235]]},
+    {"to": "cable-halls", "way": [[400, 0, 20], [150, 0, 40], [-40, 0, 100], [-170, 0, 70]]},
+    {"to": "keelyard", "way": [[-300, 0, 230], [-90, 0, 170], [60, 0, 160], [210, 0, 140]]}
+  ]
+}

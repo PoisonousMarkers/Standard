@@ -6,16 +6,9 @@
 namespace wl {
 
 namespace {
-constexpr float kReach = 1.3f;       // metres from the bench's edge
 constexpr float kStill = 0.3f;       // m/s that still counts as standing
 constexpr float kViewEases = 120.0f; // degrees a second, only when guns are swapped while aiming
 } // namespace
-
-bool Sim::atBench() const {
-    if (m_field) return false;
-    const vec3 d = glm::abs(m_motor->feet() - kBench) - vec3(1.1f, 0.0f, 0.35f);
-    return glm::length(vec2(std::max(d.x, 0.0f), std::max(d.z, 0.0f))) < kReach && d.y < 1.0f;
-}
 
 void Sim::setGunMods(GunModCatalog catalog) {
     std::array<bool, kWeaponCount> had{};
@@ -48,7 +41,7 @@ void Sim::setMods(int gun, const std::vector<std::string>& ids) {
         if (!m_loadout.catalog().has(gun, slot)) continue;
         std::string id;
         for (const std::string& m : ids)
-            if (const GunMod* mod = m_loadout.catalog().find(m); mod && mod->gun == gun && mod->slot == slot) id = m;
+            if (const GunMod* mod = m_loadout.catalog().find(m); mod && mod->isFor(gun) && mod->slot == slot) id = m;
         const GunMod* now = m_loadout.fitted(gun, slot);
         if ((now ? now->id : std::string()) != id) m_loadout.fit(gun, slot, id);
     }
@@ -56,12 +49,13 @@ void Sim::setMods(int gun, const std::vector<std::string>& ids) {
 
 bool Sim::startWith(const std::string& id) {
     const GunMod* mod = m_loadout.catalog().find(id);
-    if (!mod || !m_loadout.fit(mod->gun, mod->slot, id)) return false;
+    if (!mod) return false;
+    for (const int gun : mod->guns) m_loadout.fit(gun, mod->slot, id);
     m_guns->refill();
     return true;
 }
 
-Sim::FitAnswer Sim::fitPart(int gun, GunSlot slot, const std::string& id, std::string* why) {
+FitAnswer Sim::fitPart(int gun, GunSlot slot, const std::string& id, std::string* why) {
     const auto refuse = [&](const char* reason) {
         if (why) *why = reason;
         return FitAnswer::Refused;
@@ -70,31 +64,21 @@ Sim::FitAnswer Sim::fitPart(int gun, GunSlot slot, const std::string& id, std::s
     const GunMod* now = m_loadout.fitted(gun, slot);
     if ((now ? now->id : std::string()) == id) return refuse("That part is on the gun already");
     if (!alive()) return refuse("Not while you are down");
-    if (atBench()) {
-        m_change.stop();
-        putOn(gun, slot, id);
-        return FitAnswer::Done;
-    }
-    if (!m_loadout.catalog().inTheField(slot)) return refuse("Barrels and stocks need the gun bench");
     if (bandaging()) return refuse("Finish the bandage first");
     if (stimming()) return refuse("Finish the stim first");
     if (m_motor->state() != MoveState::Ground || m_motor->horizontalSpeed() > kStill) return refuse("Stand still to change a part");
-    if (!m_guns->has(gun)) return refuse("Take that gun out of your pack first");
+    if (!m_guns->has(gun)) return refuse("Put that gun in one of your two gun places first");
     m_change.start(gun, slot, id);
-    return FitAnswer::Started;
+    return FitAnswer::Started; // putOn() asks again at the end: the part may be gone by then
 }
 
 void Sim::stepPartChange(PlayerInput& in, float dt) {
-    if (const bool near = atBench(); near != m_nearBench) {
-        m_nearBench = near;
-        if (near && !m_loadout.catalog().mods.empty()) notice = "Gun bench: press G to change parts";
-    }
     m_sinceChange += dt;
     if (!m_change.active()) return;
     m_sinceChange = 0.0f; // the gun is ready a moment after the hands are free
     const bool other = in.healPressed || in.stimPressed || in.firePressed || in.reloadPressed || in.jumpPressed || in.rollPressed || in.selectWeapon >= 0 || in.cycleWeapon != 0;
     const bool still = glm::length(in.move) < 0.1f && m_motor->state() == MoveState::Ground && m_motor->horizontalSpeed() <= kStill;
-    if (other || !still || tending() || !alive()) {
+    if (other || !still || tending() || !alive() || !m_guns->has(m_change.gun())) {
         m_change.stop(); // nothing has come off yet, so the gun is as it was
         if (alive()) notice = "Stopped: the old part is still on";
         return;
@@ -105,7 +89,7 @@ void Sim::stepPartChange(PlayerInput& in, float dt) {
         return;
     }
     const PartSwap before = partSwap(partProgress());
-    const bool finished = m_change.step(dt, m_loadout.catalog().fieldTime);
+    const bool finished = m_change.step(dt, m_loadout.catalog().secondsFor(m_change.slot()));
     const PartSwap now = partSwap(partProgress());
     const vec3 hands = gun(1.0f).grip;
     if (before.out <= 0.0f && now.out > 0.0f) emit(Fx::MagazineOut, hands, {0, 1, 0}, m_change.gun());

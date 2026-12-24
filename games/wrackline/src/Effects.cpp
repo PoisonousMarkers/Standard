@@ -1,4 +1,5 @@
 #include "Effects.h"
+#include "Machine.h"
 #include "Gantry.h"
 #include "SiteFile.h"
 #include "SiteMesh.h"
@@ -319,7 +320,7 @@ float height(RobotKind k) { // where it smokes, over where it stands
     default: return 0.0f;
     }
 }
-bool machine(RobotKind k) { return k == RobotKind::Drover || k == RobotKind::Lark || k == RobotKind::Picker || k == RobotKind::Bulwark || k == RobotKind::Locker; }
+bool machine(RobotKind k) { return k == RobotKind::Drover || k == RobotKind::Lark || k == RobotKind::Picker || k == RobotKind::Bulwark || k == RobotKind::Locker || Automaton::is(k); }
 
 // What a thing that stands about is made of, by what its model is called. The rest is concrete.
 Ground madeOf(const std::string& model) {
@@ -744,6 +745,40 @@ struct Effects::Impl {
         }
     }
 
+    // A case onto wet sand: what lay under it goes out on all sides and up, and it is seen past the case.
+    void loadFell(const vec3& at) {
+        constexpr float kRound = 1.15f; // m from its middle to just outside it
+        const float turn = random() * math::kTau;
+        const auto ring = [&](int most, auto&& each) {
+            const int ways = std::max(static_cast<int>(std::lround(static_cast<float>(most) * detail)), 4);
+            for (int i = 0; i < ways; ++i) {
+                const float w = turn + math::kTau * (static_cast<float>(i) + random(-0.3f, 0.3f)) / static_cast<float>(ways);
+                each(at + vec3(std::sin(w), 0.0f, std::cos(w)) * kRound, vec3(std::sin(w), 0.0f, std::cos(w)));
+            }
+        };
+        ring(6, [&](const vec3& on, const vec3& out) { // sheets of wet sand, as high as the case
+            ParticleSpray mud = from(on, glm::normalize(0.35f * out + math::kUp), vec4(0.9f * vec3(kMud), 1.0f), random(3.2f, 5.0f));
+            mud.life = random(0.65f, 0.85f);
+            emit(kThrow, mud);
+        });
+        ring(7, [&](const vec3& on, const vec3&) { emit(kCrown, from(on, math::kUp, kFoam, random(2.8f, 4.4f))); });
+        ring(9, [&](const vec3& on, const vec3& out) {
+            const vec3 up = glm::normalize(0.8f * out + math::kUp);
+            ParticleSpray d = from(on + vec3(0, 0.1f, 0), up, kFoam, random(1.6f, 2.4f));
+            d.speed = random(1.5f, 2.2f);
+            spray(kDrops, 5, d);
+            ParticleSpray clods = from(on + vec3(0, 0.1f, 0), up, kMud, random(1.4f, 2.2f));
+            clods.speed = random(0.9f, 1.4f);
+            clods.ground = at.y;
+            spray(kChips, 4, clods);
+            ParticleSpray low = from(on + vec3(0, 0.2f, 0), math::kUp, vec4(vec3(kFoam), 0.30f), random(1.2f, 1.7f)); // fine spray along the ground
+            low.velocity = out * random(2.5f, 4.5f);
+            low.life = 0.9f;
+            emit(kDust, low);
+        });
+        emit(kRings, from(at + vec3(0, kWaterJump, 0), math::kUp, vec4(vec3(kFoam), 0.8f), 4.0f));
+    }
+
     // --- Going on ---
     void gun(float dt) {
         sinceShot += dt;
@@ -951,7 +986,8 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
         ParticleSpray t = Impl::from(at, n, kCold, 0.13f);
         t.speed = 0.4f;
         b.emit(kTongues, t);
-        b.light(at + n * 0.1f, 14.0f, kColdGlow, 0.05f);
+        b.light(at + n * 0.1f, 14.0f * e.strength, // less for the pale ones, whose own plates it lights up
+                kColdGlow, 0.05f);
         break;
     }
     case Fx::Rail: {
@@ -1042,7 +1078,8 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
         break;
     case Fx::RobotFall:
         b.thump(at, 1.5f, 11);
-        {
+        if (e.value == FxEvent::kLoadFell) b.loadFell(at);
+        else {
             ParticleSpray s = Impl::from(at + vec3(0, 0.4f, 0), up, vec4(vec3(kDarkSmoke), 0.6f)); // as dark as the column RobotSigns starts from it
             s.radius = 8.0f;
             b.spray(kSmoke, 6, s);
@@ -1050,6 +1087,18 @@ void Effects::play(const FxEvent& e, const vec3& muzzle) {
         break;
     case Fx::PlayerHit: puff(kDust, at, n, 1, vec4(vec3(kConcrete), 0.4f), 0.5f); break;
     case Fx::Melee: puff(kDust, vec3(at.x, at.y - 0.4f, at.z), n, 3, vec4(vec3(kConcrete), 0.6f), 0.7f); break;
+    case Fx::RobotStep: // strength: how heavy it treads
+        if (vec3 on; b.inWater(at, on)) b.splash(on, 0.35f + 0.5f * math::saturate(e.strength));
+        else if (e.strength > 0.3f) puff(kDust, at + vec3(0, 0.05f, 0), up, e.strength > 0.7f ? 5 : 2, b.floorDust(at, 0.25f + 0.35f * math::saturate(e.strength)), 0.35f + 0.65f * e.strength);
+        break;
+    case Fx::PileDriver: // the pile into the ground: a ring of dust, and stones
+        b.thump(at, 2.2f, 16);
+        b.sparks(at + vec3(0, 0.1f, 0), up, 12, kWhite);
+        m_marks.scorch(at, up, 0.9f);
+        break;
+    case Fx::Unfolds:
+        puff(kDust, at, up, 6, b.floorDust(at, 0.5f), 0.7f);
+        break;
     case Fx::Splash: b.splash(at, math::saturate(e.strength)); break;
     case Fx::Stroke:
         b.emit(kCrown, Impl::from(at, up, kFoam, 0.7f));
@@ -1175,7 +1224,7 @@ void Effects::drawThreats(const std::vector<RailLine>& lines, const std::vector<
         const float left = 1.0f - math::saturate(s.time / s.flight);
         world.get<Transform>(l.ring) = Transform{ground, quat(1, 0, 0, 0), vec3(s.radius, 1.0f, s.radius)};
         world.get<Transform>(l.closing) = Transform{ground, quat(1, 0, 0, 0), vec3(std::max(s.radius * left, 0.02f), 1.0f, std::max(s.radius * left, 0.02f))};
-        world.get<Transform>(l.shell) = Transform{s.at(), quat(1, 0, 0, 0), vec3(0.18f)};
+        world.get<Transform>(l.shell) = Transform{s.at(), forwardTo(glm::normalize(s.way() + vec3(0, 0, 1.0e-4f))), vec3(0.13f, 0.13f, 0.27f)};
     }
 }
 

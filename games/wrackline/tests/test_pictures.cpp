@@ -22,6 +22,7 @@ TEST_CASE("pictures: every item, trader and workshop has one") {
     LootData items;
     TownData town;
     std::string why;
+    REQUIRE_MESSAGE(items.parseContainers(file("containers.json"), &why), why);
     REQUIRE_MESSAGE(items.parseItems(file("items.json"), &why), why);
     REQUIRE_MESSAGE(items.parseLoot(file("loot.json"), &why), why);
     REQUIRE_MESSAGE(town.parse(file("market.json"), file("workshop.json"), items, &why), why);

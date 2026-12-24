@@ -6,8 +6,10 @@ Everything in `games/wrackline/assets/ui` comes from here. No picture is drawn b
 | --- | --- | --- |
 | `signs.py --out ../../../games/wrackline/assets/ui` | the white signs and the fades | Pillow |
 | `fittings.py --out ../../../games/wrackline/assets/ui` | plates, panels, frames, slots, bolts, hoses, lamps, and what lies on them: wear, cracks, salt, mist, a sea chart | numpy, Pillow |
+| `paper.py --out ../../../games/wrackline/assets/ui/paper` | what lies on the sheets of the Ledger page: grain, creases, a ring from a mug, a torn edge | numpy, Pillow |
 | `items.py --out <ui>/items --astra <folder> --parts <folder>` | `icon_<item id>.png`, 256 px, one for each item of `items.json` | `pip install bpy` (5.1) |
 | `scenes.py --out <ui>/scenes --astra <folder>` | the Flats, High Staithe, the pack under water (`sunk`), traders and workshops, and `figure.png`, the player cut out | the same |
+| `endings.py --out <ui>/scenes --astra <folder>` | the three endings of the story, `end_nil`, `end_town` and `end_owner`, with the models of `scenes.py` and the people of the town | the same |
 
 `--astra` is the unpacked `First-Set-v01` (ten finished icons are copied from it, and its models stand in the scenes).
 `sunk` also needs `loot_lost_pack.glb`, from the folder `PLAYER` in `scenes.py`.

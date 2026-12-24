@@ -1,12 +1,9 @@
 #pragma once
 // Draws the guns piece by piece, so a fitted part takes the place of the standard one and can be
-// seen coming off and going on. Also the gun bench itself.
+// seen coming off and going on.
 #include "PlayerModel.h"
 
 namespace wl {
-
-// A solid bench with a board of tools over it, against a wall on its -Z side.
-void buildGunBench(World& world, const Art& art, const vec3& at);
 
 class GunParts {
 public:
@@ -21,7 +18,7 @@ public:
 private:
     static constexpr size_t kMost = 3; // meshes to a piece
     void make(size_t gun); // what it is drawn with, once it is first seen
-    void draw(size_t gun, size_t cut, const GunPieces& pieces, const mat4& at, float opacity);
+    void draw(size_t gun, size_t cut, const GunPieces& pieces, const mat4& at, float opacity, bool tip = true);
 
     World* m_world = nullptr;
     std::shared_ptr<GunArt> m_art;

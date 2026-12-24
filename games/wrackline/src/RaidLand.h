@@ -17,10 +17,11 @@ public:
     virtual std::vector<RaidThing> things() const = 0;
     virtual float height(float x, float z) const = 0;      // of the bare ground
     virtual std::string siteAt(const vec3& p) const = 0;   // "" on the way between two
-    struct Low { std::string name; float height = 0.0f; };
+    struct Low { std::string name; float height = 0.0f; Zone bounds; };
     virtual std::vector<Low> sites() const = 0;            // and how high each stands, for when the sea is back
     struct Sea { vec2 middle{0.0f}, size{0.0f}; };         // x, z
     virtual Sea sea() const = 0;
+    virtual std::string chart() const { return ""; }      // the printed map of it (Chart.h); "": there is none
     virtual bool ownObstacles() const { return false; }    // what loot stands on is in the navmesh already
 };
 using LandRef = std::shared_ptr<const RaidLand>;

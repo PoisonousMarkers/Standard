@@ -6,7 +6,12 @@ import json, math
 from pathlib import Path
 
 GAME = Path(__file__).resolve().parents[2]
-LOOT = dict(loot_case=(1.2, .8, .8), loot_cabinet=(.8, .5, 1.8), loot_crate=(2, 1.2, 1.2), loot_drawer=(.6, .6, .2))
+def plain(path): return json.loads("\n".join(l for l in Path(path).read_text().splitlines() if not l.lstrip().startswith("//")))
+CONTAINERS = plain(GAME / "assets/data/containers.json")     # what can be opened and searched: sizes, names, where one stands before it
+def rows(k, v):
+    """One entry of a site's file, as text: a list of things has a line for each."""
+    line = lambda v: json.dumps(v, separators=(", ", ": "))
+    return f'  "{k}": ' + ("[\n" + ",\n".join("    " + line(e) for e in v) + "\n  ]" if isinstance(v, list) and v and isinstance(v[0], dict) else line(v))
 r3 = lambda v: [round(float(x), 3) + 0.0 for x in v]
 
 
@@ -71,11 +76,11 @@ class Site:
         s.floors.append((x0, x1, z0, z1, mat))
 
     # --- What stands in it ---
-    def loot(s, piece, x, z, y=0, yaw=0, tier=1, label=""):
-        w, d, h = LOOT[piece]
-        if yaw % 180: w, d = d, w
-        s.at(piece, "loot", x, z, w, d, h, y)                       # the game's own piece brings its body: not written as a solid
-        s.loots.append(dict(piece=piece, at=(x, y, z), yaw=yaw, tier=tier, label=label))
+    def loot(s, piece, x, z, y=0, yaw=0, tier=1, label="", supply=False):
+        """A container (containers.json); any yaw. y: the floor, also under one that hangs on a wall. supply: only some of these are there in a raid."""
+        k = CONTAINERS[piece]; w, h, d = k["size"]; c, n = abs(math.cos(math.radians(yaw))), abs(math.sin(math.radians(yaw))); w, d = w * c + d * n, w * n + d * c      # for check.py: the upright outline of a turned one
+        s.at(piece, "loot", x, z, w, d, h, y + k.get("mount", 0))   # the game's own piece brings its body: not written as a solid
+        s.loots.append(dict(piece=piece, at=(x, y, z), yaw=round(yaw, 2), tier=tier, label=label, **(dict(supply=True) if supply else {})))
     def post(s, id, kind, x, z, y=0, yaw=0, route=()):
         """route: more places (x, z) or (x, y, z) to walk to and back round from."""
         full = [(x, y, z), *[(p[0], y, p[1]) if len(p) == 2 else tuple(p) for p in route]]
@@ -133,7 +138,5 @@ class Site:
     def write(s, models):
         path = GAME / "assets/sites" / f"{s.key}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        line = lambda v: json.dumps(v, separators=(", ", ": "))
-        rows = [f'  "{k}": ' + ("[\n" + ",\n".join("    " + line(e) for e in v) + "\n  ]" if isinstance(v, list) and v and isinstance(v[0], dict) else line(v)) for k, v in s.data(models).items()]
-        path.write_text("{\n" + ",\n".join(rows) + "\n}\n")
+        path.write_text("{\n" + ",\n".join(rows(k, v) for k, v in s.data(models).items()) + "\n}\n")
         return path

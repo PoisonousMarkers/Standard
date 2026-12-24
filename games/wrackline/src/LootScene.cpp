@@ -12,6 +12,7 @@ namespace wl {
 
 namespace {
 constexpr const char* kSlot = "loot-test";
+constexpr vec3 kLane(-20.0f, 0.0f, -35.0f); // empty
 } // namespace
 
 void LootScene::onEnter() {
@@ -26,7 +27,7 @@ void LootScene::onEnter() {
         m_loot->pack.fit(m_data);
         m_notice = "F10  go home with all you have.   Go down, and only the dry pouch comes home.";
     }
-    for (const char* file : {"data/items.json", "data/loot.json"})
+    for (const char* file : {"data/items.json", "data/containers.json", "data/loot.json"})
         m_lootWatches.push_back(app().assetWatcher().watch(file, [this, file] {
             LootData next;
             std::string why;
@@ -51,6 +52,7 @@ void LootScene::fixedUpdate(float dt) {
     m_sim->motor().setLoad(m_loot->pack.worn ? m_loot->pack.load(m_data) - m_tuning.move.carried : m_loot->carried());
     YardScene::fixedUpdate(dt);
     m_input.walkOnly = false;
+    if (showsContainers()) return stepContainers(dt);
 
     const PlayerMotor& motor = m_sim->motor();
     const CameraPose c = m_sim->camera(1.0f);
@@ -63,6 +65,7 @@ void LootScene::fixedUpdate(float dt) {
     in.afloat = motor.state() == MoveState::Swim;
     in.able = m_sim->alive() && (motor.state() == MoveState::Ground || in.afloat) && !m_sim->tending() && !m_screen.visible();
     m_loot->step(in, dt);
+    m_sim->stepUp.at(*m_loot, in.looking, in.feet, m_sim->physics(), dt);
     for (const Noise& n : m_loot->noises) m_sim->makeNoise(n);
     m_loot->noises.clear();
     lootEvents();
@@ -111,6 +114,7 @@ void LootScene::update(float dt) {
         m_downFor += dt;
         if (m_downFor > 1.5f) endTrip(false);
     }
+    if (showsContainers()) return;
     updatePack(dt);
     lootHud();
 }
@@ -160,7 +164,7 @@ void LootScene::onLoad(const SaveData& data) {
 // --- Screenshots ----------------------------------------------------------------------------
 
 void LootScene::standAt(const Loot::Case& c, float away) {
-    const vec3 front = glm::angleAxis(c.spot.yaw, math::kUp) * vec3(0, 0, -1), at = c.spot.position + front * (0.4f + away);
+    const vec3 front = glm::angleAxis(c.spot.yaw, math::kUp) * vec3(0, 0, -1), at = c.spot.position + front * (m_loot->kindOf(c)->half().z + away);
     m_sim->motor().teleport(at);
     m_sim->setLook(std::atan2(front.x, front.z), -0.28f);
 }
@@ -170,6 +174,7 @@ void LootScene::stageLoot() {
         for (const Stack& s : things) m_loot->pack.bag.add(m_data, s.item, s.count);
     };
     const int n = m_lootOptions.shot;
+    if (n >= kContainerShot) return stageContainers();
     if (n == 7) { // with a kit on
         Pack& p = m_loot->pack;
         p.worn = true;
@@ -385,6 +390,32 @@ void LootScene::selftestStep() {
         for (int i = 0; i < 5; ++i) tap(200 + 10 * i, SDL_SCANCODE_F9);
         if (t == 260) {
             check(!m_screen.visible() && wrecks() == 6, "and so for each kind of machine");
+            m_count = -1;
+            next();
+        }
+        break;
+    }
+    case 5: { // one of each kind of container: one press, and it is searched to the end
+        const auto& kinds = m_data.containers;
+        if (t == 0) {
+            if (m_screen.visible()) closePack();
+            ++m_count;
+            const Container& k = kinds[static_cast<size_t>(m_count)];
+            m_loot->start(m_lootOptions.seed, {{"yard", vec3(0.0f), {{{kLane, 0.0f}, k.id, "tools", 1}}}});
+            standAt(m_loot->cases().front(), k.opening.stand);
+        }
+        const std::string name = kinds[static_cast<size_t>(m_count)].name;
+        if (t == 20) check(m_loot->target().type == Loot::Target::Type::Case && c.view.tagged(), (name + ": ahead, with its tag on").c_str());
+        tap(20, SDL_SCANCODE_E);
+        if (t < 90) break;
+        const bool done = !c.sealed && m_screen.visible() && !m_loot->searching(c);
+        if (!done && t < 400) break;
+        check(done && !c.view.tagged() && static_cast<int>(c.view.things().size()) == filled(c.holds) && filled(c.holds) > 0, (name + ": one press opens it, and what turned up lies in it").c_str());
+        if (m_count + 1 < static_cast<int>(kinds.size())) {
+            m_phaseStart = m_step; // the next one
+            break;
+        }
+        {
             g_exitCode = m_failures ? 1 : 0;
             SD_INFO("selftest: {}", m_failures ? "FAILED" : "all passed");
             app().quit(g_exitCode);

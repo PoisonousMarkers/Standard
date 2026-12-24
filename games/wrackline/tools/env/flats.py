@@ -1171,23 +1171,27 @@ def layout():
         for sg in (-1, 1): px, pz, yaw = road_at(r, d, sg, 4.6); x, z = W(px, pz); s.turn("headwall", "concrete", x, z, 5.2, .7, 1.25, yaw + (0 if sg < 0 else 180), field("h", x, z) + .55, seed=1)
     for x, z, yaw in marks: s.turn("marker", "thin", x, z, .3, .3, 3.4, yaw, G(x, z))
     # --- Shelters: two walls and a slab, open at both ends, something to find in each ---
-    finds = [("loot_case", "tools"), ("loot_case", "ammunition"), ("loot_cabinet", "copper, tools"), ("loot_case", "any"), ("loot_case", "copper cable"), ("loot_case", "any"), ("loot_cabinet", "tools"), ("loot_case", "gun coils"), ("loot_case", "any")]
-    for (px, pz, along), (piece, label) in zip(SHELTERS, finds):
+    # what stands in it against its far wall: metres from the middle along and across (1.7 is the wall), degrees off square, and if it is always there
+    finds = [("stores_box", "tools", 1, 1.34, 3, 1), ("crew_locker", "ammunition", 1.3, 1.44, 0, 1), ("stores_box", "copper, tools", 1, 1.32, -3, 0), ("wood_crate", "any", 1, 1.28, 4, 1), ("cargo_box", "copper cable", 1.4, 1.06, 1, 1),
+             ("steel_drum", "any", 1.3, 1.34, 12, 1), ("tool_drawers", "tools", 1, 1.44, 0, 0), ("sealed_case", "gun coils", 1, 1.30, 2, 1), ("medicine_box", "any", 1, 1.59, 0, 1)]
+    for (px, pz, along), (piece, label, u, v, off, supply) in zip(SHELTERS, finds):
         x, z = W(px, pz); g = float(np.mean([G(x + a, z + b) for a in (-3, 0, 3) for b in (-3, 0, 3)])); f = foot(x, z, 7, 7) - .3; a, b = (6, 5) if along == "x" else (5, 6)
         for sg in (-1, 1):
             if along == "x": s.box("shelter_wall", "concrete", x - 3, x + 3, z + sg * 2.1 - .4, z + sg * 2.1 + .4, f, g + 3)
             else: s.box("shelter_wall", "concrete", x + sg * 2.1 - .4, x + sg * 2.1 + .4, z - 3, z + 3, f, g + 3)
         s.at("canopy_slab", "roof", x, z, a + .8, b + .8, .5, g + 3); s.room(f"Shelter {px} {pz}", x - a / 2, x + a / 2, z - b / 2, z + b / 2, g, g + 3)
-        q = (x + 1, z + 1.1) if along == "x" else (x + 1.15, z + 1); s.loot(piece, *q, G(*q), 0 if along == "x" else 90, 2 if label == "gun coils" else 1, label)
+        q = (x + u, z + v) if along == "x" else (x + v, z + u); s.loot(piece, *q, G(*q), off if along == "x" else 90 + off, 2 if label == "gun coils" else 1, label, supply)
         o = (x - 6.5, z + 2) if along == "x" else (x + 2, z - 6.5); s.turn("block_low", "concrete", *o, 2, .6, 1.2, 90 if along == "x" else 0, foot(*o, 2, 2))
     # --- Loot in the ships ---
     ships = wrecks()
     for name, label, u, v, w_, d_, h_ in (("giant", "Fore hold", 0, 27, 9, 11, 9), ("coaster", "After hold", 0, -25, 6, 9, 4), ("ferry", "Under the ferry's bridge", 0, -15.5, 7, 11, 3),):
         p = ships[name].world((u, 0, v)); g = G(p[0], p[2]); s.room(label, p[0] - w_ / 2, p[0] + w_ / 2, p[2] - d_ / 2, p[2] + d_ / 2, g, g + h_)
     for i, x in enumerate(DAM["mouths"]): s.room(f"Turbine mouth {i + 1}", x - 458.5, x - 441.5, DAM["face"] + 1, DAM["face"] + 15, DAM["sill"], DAM["sill"] + 9.4)
-    for name, u, v, piece, tier, label in (("coaster", 1.0, 11.5, "loot_case", 2, "gun coils"), ("coaster", 0, -19, "loot_case", 1, "any"), ("giant", 1.5, 21.5, "loot_crate", 2, "copper cable"), ("giant", -1, -20, "loot_case", 1, "tools"), ("sleeper", 5.5, 6, "loot_case", 1, "any"), ("ferry", 2.4, -13, "loot_case", 2, "optics"), ("bones", 0, 12, "loot_case", 1, "copper, tools")):
-        w = ships[name]; p = w.world((u, 0, v)); s.loot(piece, p[0], p[2], G(p[0], p[2]), 0, tier, label)
-    for x in (376, 484): s.loot("loot_case", x - 450 + 5, DAM["face"] + 12.5, DAM["sill"], 0, 2, "gun coils")
+    for x, z, yaw, piece, tier, label, supply in ((-332.99, -268.85, 25, "sealed_case", 2, "gun coils", 1), (-322.6, -297.2, 156, "steel_drum", 1, "any", 1),                         # the coaster: her fore hold, behind a bulkhead
+                                                  (323.56, -33.25, 28, "cargo_box", 2, "copper cable", 0), (297.71, -65.81, -32, "stores_box", 1, "tools", 1),                       # the giant
+                                                  (-131.9, 301.5, -150, "steel_drum", 1, "any", 1), (108.06, 103.8, -16, "sealed_case", 2, "optics", 1), (-325.9, 241.28, 24, "wood_crate", 1, "copper, tools", 1)):   # the sleeper, the vault, the bones
+        s.loot(piece, x, z, G(x, z), yaw, tier, label, supply)
+    for x, z, yaw in ((-67.0, 448.2, -8), (39.6, 448.1, 9)): s.loot("sealed_case", x, z, max(DAM["sill"], G(x, z)), yaw, 2, "gun coils", True)      # at the back of two turbine mouths
     for item, n, px, pz in (("bandage", 2, 330, 112), ("bodkin_round", 24, 590, 119), ("bodkin_round", 24, 445, 268), ("bandage", 2, 520, 599), ("fog_pot", 1, 110, 454), ("decoy_bell", 1, 700, 758), ("stim", 1, 870, 482)): x, z = W(px, pz); s.thing(item, x, z, G(x, z), n)
     # --- Old groynes: lines of wall older than the machines, sinking into the sand towards one end ---
     for a, b in GROYNES:
