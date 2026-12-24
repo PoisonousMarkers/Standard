@@ -45,7 +45,12 @@ void HudInk::begin(UiContext& ctx, UiDrawList& list, const UiPaint& paint, float
 
 TextFormat HudInk::format(float points, Face face, Side side) {
     TextFormat f;
-    const FontRef own = art("strip.png") ? hudFace(face) : nullptr; // the tests have no files
+    FontRef own;
+    if (face == Engraved || face == Narrow) {
+        FontRef& kept = m_faces[face == Narrow];
+        if (!kept && art("strip.png")) kept = hudFace(face); // the tests have no files
+        own = kept;
+    }
     f.font = own ? own : face == Bold ? c->boldFont() : c->font();
     f.bold = c->boldFont();
     f.size = points;
@@ -54,14 +59,23 @@ TextFormat HudInk::format(float points, Face face, Side side) {
     return f;
 }
 
+size_t HudInk::Hash::operator()(const Asked& a) const {
+    size_t h = std::hash<std::string_view>{}(a.words);
+    const auto add = [&h](size_t v) { h ^= v + 0x9e3779b9u + (h << 6) + (h >> 2); };
+    add(std::hash<const Font*>{}(a.look.font));
+    add(std::hash<float>{}(a.look.size));
+    add(std::hash<float>{}(a.look.width));
+    add(static_cast<size_t>(a.look.align));
+    for (const int c : a.look.colour) add(static_cast<size_t>(c));
+    return h;
+}
+
 const TextLayout& HudInk::laid(const std::string& t, const TextFormat& f, float width) {
-    char how[96];
-    std::snprintf(how, sizeof(how), "%p %.2f %.1f %d %.2f %.2f %.2f %.3f|", static_cast<const void*>(f.font.get()), static_cast<double>(f.size), static_cast<double>(width), static_cast<int>(f.align),
-                  static_cast<double>(f.color.r), static_cast<double>(f.color.g), static_cast<double>(f.color.b), static_cast<double>(f.color.a));
-    const std::string key = how + t;
-    if (const auto it = m_laid.find(key); it != m_laid.end()) return it->second.text;
+    const auto part = [](float v, float parts) { return static_cast<int>(std::lround(v * parts)); };
+    const Look look{f.font.get(), static_cast<int>(f.align), f.size, width, {part(f.color.r, 100.0f), part(f.color.g, 100.0f), part(f.color.b, 100.0f), part(f.color.a, 1000.0f)}};
+    if (const auto it = m_laid.find(Asked{look, t}); it != m_laid.end()) return it->second.text;
     if (m_laid.size() > 600) m_laid.clear(); // running numbers and fading colours
-    return m_laid.insert_or_assign(key, Laid{f.font, layoutText(t, f, width)}).first->second.text;
+    return m_laid.insert_or_assign(Key{look, t}, Laid{f.font, layoutText(t, f, width)}).first->second.text;
 }
 
 vec2 HudInk::measure(const std::string& t, float points, Face face, float width) { return laid(t, format(points, face), width).size; }

@@ -254,6 +254,30 @@ def tag_line(): return masked(lambda p: inside(tag_shape(p, 2.4)) * (1 - inside(
 def tag_full(): return masked(lambda p: inside(tag_shape(p, 2.4)))
 
 
+# Over a machine that you see: a chip of the same armour, 24 x 25 units, that points down at it
+def chip_shape(p, i=0.0):
+    x = abs(p.x - 38.4)
+    return np.maximum.reduce([x - 37.4 + i, 1 - p.y + i, (x - p.y - 28) * .7071 + i, (x + p.y - 78.5) * .7071 + i])
+def chip():
+    p = Part(77, 80)
+    p.paint(inside(chip_shape(p)), (8, 10, 11), .97)
+    p.paint(inside(chip_shape(p, 4.0)), (74, 82, 87), .97)
+    p.z += 2.2 * ramp(chip_shape(p, 4.0), 3.0)
+    p.paint(inside(chip_shape(p, 8.5)), (14, 17, 19), .97)
+    return p.lit(.8, .04)
+def chip_full():  # for a tint; its right half a little in the shade
+    p = Part(77, 80)
+    p.paint(inside(chip_shape(p, 4.6)), (255, 255, 255), 1.0)
+    p.paint(inside(chip_shape(p, 4.6)) * (p.x > 38.4), (222, 222, 222), 1.0)
+    return p.lit(0.0, 0.0)
+def armour():     # a plate of the machine you aim at, border 14, 12 units high: ceramic, cut at two corners
+    p = Part(48, 40)
+    d = panel(p, 0, 0, 48, 40, (12, 2, 12, 2))
+    p.paint(inside(d), (226, 222, 213), 1.0)
+    p.z += 2.6 * ramp(d, 4.0)
+    return p.lit(.62, .03)
+
+
 def dart():     # a mark for a weak point: it points at the middle
     s, w, h = 8, 24, 48
     y, x = np.mgrid[0:h * s, 0:w * s].astype(np.float32)
@@ -278,7 +302,7 @@ PARTS = {f"signs/robot_{f.__name__}": f for f in (drover, bulwark, lark, picker,
 PARTS |= {"signs/keep_off": lambda: keep_off(False), "signs/keep_off_now": lambda: keep_off(True)}
 for name, (half, thick) in dict(small=(18, 13), medium=(29, 20), large=(40, 28)).items():
     for what in ("fill", "rim", "dark"): PARTS[f"hud/aim_hurt_{name}_{what}"] = lambda h=half, t=thick, k=what: hurt(h, t, k)
-PARTS |= {"hud/aim_pointer": pointer, "hud/aim_dart": dart, "hud/aim_edge": edge, "hud/aim_tag": tag, "hud/aim_dial": dial, "hud/aim_tag_line": tag_line, "hud/aim_tag_full": tag_full}
+PARTS |= {"hud/aim_pointer": pointer, "hud/aim_dart": dart, "hud/aim_chip": chip, "hud/aim_chip_full": chip_full, "hud/aim_armour": armour, "hud/aim_edge": edge, "hud/aim_tag": tag, "hud/aim_dial": dial, "hud/aim_tag_line": tag_line, "hud/aim_tag_full": tag_full}
 
 if __name__ == "__main__":
     make(PARTS, __doc__)

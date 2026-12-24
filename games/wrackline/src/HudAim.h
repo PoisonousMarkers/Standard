@@ -23,6 +23,7 @@ private:
     struct Hurt {
         float angle, damage, age = 0.0f;
         VestTook vest = kVestNone;
+        int room = 0; // so many sizes smaller: another one is next to it
     };
     // A machine that has something to do with you, from the moment it does until its mark is gone.
     struct Watched {
@@ -43,7 +44,7 @@ private:
     void beside(HudInk& ink, vec2 middle, float out) const; // few rounds left, the range
     void target(HudInk& ink, vec2 middle) const;            // the machine you aim at
     void lineGun(HudInk& ink, vec2 middle) const;
-    void busy(HudInk& ink, vec2 middle, float out) const;   // reloading or changing guns
+    void busy(HudInk& ink, vec2 middle) const;   // reloading or changing guns
     void did(HudInk& ink, vec2 middle) const;
     void hurts(HudInk& ink, vec2 middle) const;
     void watchers(HudInk& ink, vec2 middle) const;
@@ -54,6 +55,13 @@ private:
     HudState m;
     HudState::Target m_target;                 // it stays for a moment when the aim slips off
     float m_targetOn = 0.0f, m_targetOff = 10.0f, m_targetShown = 0.0f; // seconds on it, off it; opacity
+    float m_busy = 0.0f, m_busyShare = 1.0f;   // the ring of a reload or a change of guns: opacity, how far
+    struct Words {
+        std::string text;
+        float shown = 0.0f;
+    } m_line, m_doing;                         // what the line gun would do, what your hands could
+    float m_works = 0.0f;                      // the line would hold there
+    float m_weakFor = 10.0f, m_sign = 0.0f;    // seconds since a shot would have hit the weak point; its sign on the plate
     Shown m_did;
     std::vector<Hurt> m_hurts;
     std::vector<Watched> m_watched;

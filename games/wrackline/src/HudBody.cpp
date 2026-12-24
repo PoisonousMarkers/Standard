@@ -166,10 +166,11 @@ void HudBody::gauge(HudInk& ink, vec2 c) const {
         }
     };
     const float lit = share * static_cast<float>(kCells);
-    // Low: what is left is red, and where the rest was too, only faintly. It beats slowly when there is very little.
-    const float beat = 1.0f - 0.30f * m_critical * (0.5f - 0.5f * std::cos(kTurn * m_beat));
-    const vec4 alarm = glm::mix(vec4(1.0f), vec4(vec3(kRed), beat), m_low);
-    if (m_low > 0.0f) part(lit, static_cast<float>(kCells), fade(kRed, 0.26f * m_low));
+    // Low: what is left is red, and where the rest was too, only faintly. When there is very little it beats slowly, and always
+    // up, to a lighter red: it is never weaker than at rest.
+    const vec4 red = glm::mix(kRed, vec4(1.0f, 0.80f, 0.74f, 1.0f), 0.45f * m_critical * (0.5f - 0.5f * std::cos(kTurn * m_beat)));
+    const vec4 alarm = glm::mix(vec4(1.0f), red, m_low);
+    if (m_low > 0.0f) part(lit, static_cast<float>(kCells), fade(kRed, 0.15f * m_low));
     if (m_ghost > m_health + 0.2f && t >= 1.0f) part(lit, m_ghost / most * static_cast<float>(kCells), fade(kRed, m_ghostWaits > 0.0f ? 1.0f : 0.80f)); // just lost
     if (m.bandage < 1.0f && t >= 1.0f) {
         const float to = std::min((m_health + m.bandageGives) / most, 1.0f) * static_cast<float>(kCells), now = math::lerp(lit, to, math::saturate(m.bandage));
@@ -201,7 +202,7 @@ void HudBody::gauge(HudInk& ink, vec2 c) const {
     }
 
     const std::string points = std::to_string(static_cast<int>(std::ceil(std::max(m.health, 0.0f))));
-    ink.line(points, c - vec2(0.0f, 1.0f), 48.0f, m_low > 0.0f ? glm::mix(kWhite, vec4(vec3(kRed), beat), m_low) : kWhite, HudInk::Middle, HudInk::Bold);
+    ink.line(points, c - vec2(0.0f, 1.0f), 48.0f, glm::mix(kWhite, red, m_low), HudInk::Middle, HudInk::Bold);
 }
 
 // One plate for each 25 points. They lean, so what is left of one ends in a slanted line too.

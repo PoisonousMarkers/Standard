@@ -3,7 +3,9 @@
 // screen, whatever its pixels are. One look for all: dark graphite under everything that has to be read, pale ceramic
 // for what is in your hand and for a number that is low, engraved lettering for what never changes.
 #include "ItemUi.h"
-#include <map>
+#include <array>
+#include <string_view>
+#include <unordered_map>
 
 namespace wl {
 
@@ -79,7 +81,32 @@ private:
         FontRef font; // keeps what the glyphs point to
         TextLayout text;
     };
-    std::map<std::string, Laid> m_laid; // lines laid out before: most stay the same for a long time
+    struct Look { // all that the glyphs depend on besides the words
+        const Font* font = nullptr;
+        int align = 0;
+        float size = 0.0f, width = 0.0f;
+        std::array<int, 4> colour{}; // in hundredths, its opacity in thousandths
+        bool operator==(const Look&) const = default;
+    };
+    struct Asked { // looked up some hundred times a frame, so without a copy of the words
+        Look look;
+        std::string_view words;
+    };
+    struct Key {
+        Look look;
+        std::string words;
+        operator Asked() const { return {look, words}; }
+    };
+    struct Hash {
+        using is_transparent = void;
+        size_t operator()(const Asked& a) const;
+    };
+    struct Same {
+        using is_transparent = void;
+        bool operator()(const Asked& a, const Asked& b) const { return a.look == b.look && a.words == b.words; }
+    };
+    std::unordered_map<Key, Laid, Hash, Same> m_laid; // lines laid out before: most stay the same for a long time
+    std::array<FontRef, 2> m_faces;                   // Engraved, Narrow: kept, or they would be read from the file again when m_laid is emptied
     const TextLayout& laid(const std::string& t, const TextFormat& f, float width);
     TextFormat format(float points, Face face, Side side = Left);
 };

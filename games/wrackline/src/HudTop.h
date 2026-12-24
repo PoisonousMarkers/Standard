@@ -47,6 +47,7 @@ private:
     float m_new[Parts] = {}, m_loud[Parts] = {1.0f, 1.0f, 1.0f}; // seconds left; 0 to 1
     std::string m_phase, m_place;            // that were told
     float m_placeAge = 0.0f;                 // seconds you have been in another
+    float m_page = 0.0f;                     // 0 to 1: the pack's page is open
     float m_pack = 0.0f, m_taskAge = 100.0f, m_done = 0.0f;
 };
 

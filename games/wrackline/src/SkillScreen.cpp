@@ -118,13 +118,13 @@ struct Steps : UiNode {
 struct EarSample : UiNode {
     SkillEffects can;
     SkillRules rules;
+    HudInk ink; // it keeps its words laid out
 
     const char* typeName() const override { return "skill_hearing"; }
     void draw(UiContext& ctx, UiDrawList& list, const UiPaint& p) override {
         const float s = std::max(p.scale, 1e-3f);
         const vec2 at = p.rect.pos / s, size = p.rect.size / s, middle = at + size * 0.5f - vec2(0.0f, 8.0f), reach(0.5f * size.x - 92.0f, 0.5f * size.y - 48.0f);
         if (reach.y < 20.0f) return;
-        HudInk ink;
         ink.begin(ctx, list, p, 0.0f);
         ink.k = s; // this picture has a scale of its own
         // You, seen from above, facing up.

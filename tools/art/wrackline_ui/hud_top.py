@@ -1,4 +1,4 @@
-"""The instruments along the top of a raid: the clock, the compass, the shell plates at the edges, and the mount a map puts its own
+"""The instruments along the top of a raid: the clock, the compass, and the mount a map puts its own
 instrument in. The Flats' own is the harbour's tide board.
 
     python3 hud_top.py --out ../../../games/wrackline/assets/ui/hud [--only top_clock]
@@ -92,18 +92,6 @@ def tape():                                              # 100 x 50 units: ends 
     return p.lit(.64, .05)
 
 
-def spine(mirror):                                       # 16 x 80 units: ends of 36, between them it is stretched
-    w, h = 32, 160
-    p = Part(w, h)
-    if mirror: p.x = w - p.x
-    s = cuts(p, 0, 0, w, h, 15, 4, 4, 15)
-    slab(p, s, CERAMIC, 1.0, 3.2, 2.6)
-    fastener(p, 17, 24, 4.8)
-    slot(p, 13, h - 58, 20, h - 18, 2.4)
-    if mirror: p.x = w - p.x
-    return p.lit(.62, .04)
-
-
 def mount():                                             # 58 x 150 units; the pocket for the instrument: 40 x 116 at (9, 17)
     w, h = 116, 300
     p = Part(w, h)
@@ -143,7 +131,7 @@ def board():                                             # 40 x 116 units; the s
     return im
 
 
-PARTS = dict(top_clock=clock, top_tab=tab, top_tape=tape, top_spine_l=lambda: spine(False), top_spine_r=lambda: spine(True), top_mount=mount, top_board=board,
+PARTS = dict(top_clock=clock, top_tab=tab, top_tape=tape, top_mount=mount, top_board=board,
              top_badge=octagon, top_badge_rim=lambda: octagon(5.0))
 
 if __name__ == "__main__":

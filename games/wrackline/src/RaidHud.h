@@ -75,6 +75,7 @@ struct RaidHudState {
     bool healthLow = false;  // the pale plate is there: none up here beside it
     struct Busy { vec2 from{0.0f}, to{0.0f}; }; // pixels
     std::vector<Busy> busy;
+    Busy figure;             // the box your figure is in, as in HudState
     std::string hint;    // one short sentence with its keys in [ ]: "[Ctrl] to crouch. Low, you are harder to notice."
     std::string error;   // shown as long as it is there
     std::string ending;  // "You went down"; everything else is hidden then

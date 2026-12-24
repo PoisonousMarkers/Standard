@@ -118,7 +118,8 @@ void HudGear::card(HudInk& ink, vec2 at) const {
         ink.stretched(t, at, {kCardWide, kHead + kBody}, shell);
         tiled(*ink.l, art("wear.png"), {(at + vec2(40.0f, 3.0f)) * ink.k, vec2(180.0f, kHead - 6.0f) * ink.k}, 0.45f * ink.k, vec4(1.0f, 1.0f, 1.0f, 0.5f * hand * ink.alpha), {0.11f * static_cast<float>(m.weapon), 0.37f});
     } else ink.ceramic(at, {kCardWide, kHead}, shell);
-    ink.alpha = before * (0.15f + 0.85f * in);
+    const float fresh = before * (0.40f + 0.60f * in); // what is new comes in; the numbers change at once and stay plain
+    ink.alpha = fresh;
     ink.line(std::to_string(m.gunKey), at + vec2(23.5f, 0.5f * kHead), 18.0f, kWhite, HudInk::Middle, HudInk::Bold);
     const std::string name = std::string(weaponName(m.weapon)) + (m.level > 1 ? std::string(" ") + levelName(m.level) : "");
     const float named = ink.line(name, at + slide + vec2(46.0f, 0.5f * kHead), 22.0f, print, HudInk::Left, HudInk::Bold).x;
@@ -130,6 +131,7 @@ void HudGear::card(HudInk& ink, vec2 at) const {
     for (int i = 0; i < 3; ++i)
         if (const TextureRef t = art(look.full)) ink.stretched(t, at + vec2(300.0f + 13.0f * static_cast<float>(i - 1) - 0.5f * small.x, 0.5f * kHead - 7.5f), small, m.automatic || i == 1 ? kWhite : fade(kSoft, 0.16f));
 
+    ink.alpha = before;
     const float body = at.y + kHead;
     const std::string left = padded(m.ammo, m.magazine);
     const float wide = ink.figuresWidth(left, 70.0f);
@@ -144,6 +146,7 @@ void HudGear::card(HudInk& ink, vec2 at) const {
         ink.line("spare", {x + 5.0f, body + 50.0f}, kSmall, m.reserve == 0 ? fade(kSoft, 0.45f) : kSoft);
     }
 
+    ink.alpha = fresh;
     // The gun, flat from its side, muzzle to the middle of the screen.
     ink.picture(gunSide(m.weapon), at + slide + vec2(182.0f, kHead + 13.0f), {146.0f, 50.0f}, vec4(1.0f, 1.0f, 1.0f, 0.55f + 0.45f * hand));
 
@@ -277,23 +280,23 @@ void HudGear::load(HudInk& ink, vec2 at) const {
     ink.figures(kg, {x, at.y + 22.0f}, 27.0f, kWhite);
     ink.line("kg", {x + figures + 5.0f, at.y + 24.0f}, kSmall, kSoft);
     const int slower = static_cast<int>(std::lround(100.0f * (1.0f - m.loadFactor)));
-    ink.line(over ? "Too much" : slower > 0 ? std::to_string(slower) + "% slower" : "Slow over " + number("%.0f", kSlowFrom), {x + wide, at.y + 24.0f}, kSmall, over || slower > 0 ? kWhite : kSoft, HudInk::Right);
+    if (over || slower > 0) ink.line(over ? "Too much" : std::to_string(slower) + "% slower", {x + wide, at.y + 24.0f}, kSmall, kWhite, HudInk::Right);
 
     ink.crisp({x, bar}, {wide, high}, fade(kSoft, 0.16f));
     const float was = along(std::min(m_loadWas, m_load)), now = along(m_load);
     ink.crisp({x, bar}, {was, high}, fade(kSoft, 0.72f));
     ink.crisp({x + was, bar}, {std::max(now - was, 0.0f), high}, kWhite);
     if (m_loadWas > m_load) ink.crisp({x + now, bar}, {along(m_loadWas) - now, high}, fade(kSoft, 0.34f)); // what you took out
-    if (kSlowFrom < m.loadMost) ink.crisp({x + along(kSlowFrom) - 1.0f, bar - 5.0f}, {2.0f, high + 10.0f}, kWhite); // from here on you are slower
-    // A tick each 5 kg, a value at none, a third, two thirds and all of it.
-    const float step = m.loadMost > 24.0f ? 5.0f : 2.5f, big = std::max(std::round(m.loadMost / 3.0f / step), 1.0f);
-    const int ticks = static_cast<int>(m.loadMost / step + 0.01f);
-    for (int i = 0; i <= ticks; ++i) {
-        const float value = static_cast<float>(i) * step;
-        const bool named = std::fmod(static_cast<float>(i), big) < 0.5f;
-        const float tx = std::min(x + along(value), x + wide - 1.0f);
-        ink.crisp({tx, bar + high + 2.0f}, {1.0f, named ? 7.0f : 4.0f}, fade(kSoft, named ? 0.8f : 0.45f));
-        if (named) ink.line(number("%.0f", value), {i == 0 ? x : value > m.loadMost - 0.5f ? x + wide : tx, bar + high + 19.0f}, kSmall, kDim, i == 0 ? HudInk::Left : value > m.loadMost - 0.5f ? HudInk::Right : HudInk::Middle);
+    // Two places on it have a name: from where on you are slower, and the most it can carry.
+    const std::string most = number("%.0f", m.loadMost);
+    const float foot = bar + high + 17.0f, end = x + wide - ink.measure(most, kSmall).x - 10.0f;
+    ink.crisp({x + wide - 1.0f, bar + high + 2.0f}, {1.0f, 5.0f}, fade(kSoft, 0.8f));
+    ink.line(most, {x + wide, foot}, kSmall, kSoft, HudInk::Right);
+    if (kSlowFrom < m.loadMost) {
+        const float tick = x + along(kSlowFrom), slow = ink.measure("slower", kSmall).x + 6.0f;
+        ink.crisp({tick - 1.0f, bar - 4.0f}, {2.0f, high + 24.0f}, kWhite);
+        const bool right = tick + slow < end; // of the tick; or where there is no room, left of it
+        ink.line("slower", {right ? tick + 6.0f : tick - 6.0f, foot}, kSmall, kSoft, right ? HudInk::Left : HudInk::Right);
     }
     ink.alpha = before;
 }

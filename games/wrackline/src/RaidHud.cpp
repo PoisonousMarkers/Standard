@@ -44,6 +44,7 @@ void tellBody(RaidHudState& r, const HudState& s) {
     r.body = s.health + s.vest;
     r.healthLow = s.alive && s.health < 0.35f * s.maxHealth; // as in HudBody.cpp
     r.busy = busyWith(s);
+    r.figure = {s.figureFrom, s.figureTo};
 }
 
 std::string wayName(const std::string& name) {

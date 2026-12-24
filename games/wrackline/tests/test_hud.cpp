@@ -231,6 +231,11 @@ TEST_CASE("display: a raid's top, calm, late and beyond what can happen") {
     CHECK(draw([](RaidHudState&) {}, 60) == bare);
     CHECK(draw([](RaidHudState& r) { r.course = RaidHudState::Spot{0.6f, 214.0f, 0.0f, {}}; }) > bare);
     CHECK(draw([](RaidHudState& r) { r.course = RaidHudState::Spot{3.0f, 4.0f, 0.0f, {}}, r.exits.clear(); }) > 0);
+    // Your figure keeps the words of a mark off it, but not the mark: less is drawn.
+    const auto held = [](RaidHudState& r) { r.all = true, r.exits.resize(1), r.exits[0].spot.at = vec2(400.0f, 600.0f); };
+    const size_t all = draw(held, 60);
+    CHECK(draw([&](RaidHudState& r) { held(r), r.figure = {{200.0f, 400.0f}, {600.0f, 1080.0f}}; }, 60) < all);
+    CHECK(draw([&](RaidHudState& r) { held(r), r.figure = {{1200.0f, 400.0f}, {1600.0f, 1080.0f}}; }, 60) == all);
     screen.top.say("Slack water: the sea is at its lowest", "tide");
     CHECK(draw([](RaidHudState& r) { r.packOpen = true, r.error = "Not saved: no room"; }) > 0);
     CHECK(draw([](RaidHudState& r) { r.ending = "You went down"; }) > 0);

@@ -18,6 +18,7 @@ constexpr vec2 kClockSize(320.0f, 96.0f), kTabSize(84.0f, 25.0f), kStrip(100.0f,
 constexpr vec2 kMount(58.0f, 150.0f), kPocket(9.0f, 17.0f), kInsert(40.0f, 116.0f);
 constexpr float kStripEnd = 22.0f;           // of its ends, which are not stretched
 constexpr float kLeftWide = 330.0f, kRightWide = 440.0f, kAllWide = 496.0f; // of the plates: lost pack, ways out, all of them
+constexpr float kPageWide = 690.0f;          // from the right edge to the left one of the pack's page (PackScreen.cpp)
 constexpr float kEdge = HudInk::kShell;
 constexpr float kQuiet = 0.50f, kQuietWords = 0.80f; // what is left of a part in a fight: of its plate, and of what is on it
 constexpr float kFightStays = 3.0f, kNewStays = 6.0f; // s: after a fight; a part with something new
@@ -86,6 +87,7 @@ void HudTop::start(const RaidHudState& s) {
     m = s;
     m_age = m_all = m_now = m_hurry = m_soon = m_done = 0.0f;
     m_pack = s.lostPack ? 1.0f : 0.0f;
+    m_page = s.packOpen ? 1.0f : 0.0f;
     m_taskAge = 100.0f;
     m_taskLine.clear();
     m_told.clear();
@@ -105,6 +107,7 @@ void HudTop::update(const RaidHudState& s, const std::vector<size_t>& near, floa
     m_age += dt;
     go(m_all, s.all, 0.16f);
     go(m_pack, s.lostPack, 0.25f);
+    go(m_page, s.packOpen, 0.15f);
     go(m_now, std::any_of(s.exits.begin(), s.exits.end(), [](const Exit& e) { return e.now; }), 0.25f);
     m_hurry = s.length - s.seconds < kLastMinutes ? m_hurry + dt : 0.0f;
     m_soon = s.hazard && s.hazard->here().soon ? m_soon + dt : 0.0f;
@@ -159,7 +162,8 @@ void HudTop::draw(HudInk& ink, const RaidSays& says) const {
 // A card that turns behind a fixed line: the tab under it says the bearing in figures.
 void HudTop::compass(HudInk& ink) const {
     const float x = 0.5f * ink.size.x;
-    const float half = std::min(396.0f, x - kSideMargin - kAllWide - kStripEnd - 14.0f); // whatever else shows: it never changes its width
+    // Whatever else shows up here, it doesn't change its width. Only the pack's page is wider than all of that.
+    const float most = std::clamp(x - kSideMargin - kAllWide - kStripEnd - 14.0f, 60.0f, 396.0f), half = math::lerp(most, std::clamp(x - kPageWide - kStripEnd - 8.0f, 60.0f, most), ease(m_page));
     const float open = ease((m_age - 0.1f) / 0.7f);  // it opens from the middle when a raid begins
     {
         const vec2 at(x - half * open - kStripEnd, kTop), size(2.0f * (half * open + kStripEnd), kStrip.y);
@@ -490,8 +494,10 @@ float HudTop::ways(HudInk& ink) const {
         const bool on = usable(e);
         const vec4 words = on ? kWhite : fade(kSoft, 0.85f);
         if (between > 0.0f && i == opened) {
-            ink.line("NOT OPEN YET", {at.x + 18.0f, y + 15.0f}, kSmall, fade(kSoft, 0.9f), HudInk::Left, HudInk::Narrow);
-            ink.line("OPENS IN", {times, y + 15.0f}, kSmall, fade(kSoft, 0.9f), HudInk::Right, HudInk::Narrow);
+            // Those that open later come first; late in a raid most are shut for good.
+            const bool waits = e.opens < kNever, shut = std::any_of(m.exits.begin(), m.exits.end(), [](const Exit& o) { return !usable(o) && o.opens >= kNever && o.kind != ExitKind::Hatch; });
+            ink.line(shut ? "NOT OPEN" : "NOT OPEN YET", {at.x + 18.0f, y + 15.0f}, kSmall, fade(kSoft, 0.9f), HudInk::Left, HudInk::Narrow);
+            if (waits) ink.line("OPENS IN", {times, y + 15.0f}, kSmall, fade(kSoft, 0.9f), HudInk::Right, HudInk::Narrow);
             ink.crisp({at.x + 14.0f, y + between - 1.0f}, {right - at.x - 14.0f, 1.0f}, fade(kSoft, 0.22f));
             y += between;
         }
@@ -506,7 +512,7 @@ float HudTop::ways(HudInk& ink) const {
         // Far or behind doors that are shut: the arrow steps back with the row.
         compassArrow(ink, {right - 9.0f, mid}, e.spot.angle, on ? kPlayer : fade(kSoft, 0.55f));
         const float far = right - 28.0f;
-        ink.line(metres(e.distance), {far, mid}, m.all ? 20.0f : math::lerp(21.0f, 24.0f, loud), words, HudInk::Right, HudInk::Bold);
+        const float farWide = ink.line(metres(e.distance), {far, mid}, m.all ? 20.0f : math::lerp(21.0f, 24.0f, loud), words, HudInk::Right, HudInk::Bold).x;
         const bool soon = on && !e.now && e.closes < 60.0;
         if (m.all) {
             // Only the time where the line over them says what for; in words what is neither.
@@ -521,7 +527,8 @@ float HudTop::ways(HudInk& ink) const {
             const float w = ink.figures(e.status, {tx, mid + 13.0f}, kSmall, e.now ? kPlayer : soon ? kWhite : kSoft, HudInk::Left, e.now || soon ? HudInk::Bold : HudInk::Plain);
             if (std::abs(e.spot.rise) > 3.0f && ink.alpha > 0.0f) { // it is above you, or below
                 const bool up = e.spot.rise > 0.0f;
-                const std::string by = std::to_string(static_cast<int>(std::lround(std::abs(e.spot.rise)))) + (up ? " m up" : " m down");
+                std::string by = std::to_string(static_cast<int>(std::lround(std::abs(e.spot.rise)))) + " m";
+                if (const std::string all = by + (up ? " up" : " down"); tx + w + 40.0f + ink.measure(all, kSmall).x < far - farWide - 6.0f) by = all; // else the arrow says it
                 ink.crisp({tx + w + 11.0f, mid + 7.0f}, {1.0f, 13.0f}, fade(kSoft, 0.4f));
                 ink.chevron({tx + w + 28.0f, mid + 13.0f + (up ? -4.0f : 4.0f)}, up ? 0.0f : 0.5f * kTurn, 5.5f, kSoft, 2.0f);
                 ink.line(by, {tx + w + 40.0f, mid + 13.0f}, kSmall, kSoft);
@@ -605,10 +612,16 @@ void HudTop::world(HudInk& ink) const {
             const vec2 gap = glm::max(b.from / ink.k - (box.pos + box.size), box.pos - b.to / ink.k);
             ink.alpha *= math::lerp(0.15f, 1.0f, math::saturate(std::max(gap.x, gap.y) / 30.0f));
         }
-        const vec2 c(at.x, box.pos.y + r);
+        const vec2 c(at.x, box.pos.y + r), plate{at.x - 0.5f * w, c.y + r + 9.0f};
+        // Nor does it cover your own figure: there the words go, and of the sign only a shade stays.
+        const auto beside = [&](vec2 a, vec2 b) {
+            const vec2 gap = glm::max(m.figure.from / ink.k - b, a - m.figure.to / ink.k);
+            return m.figure.to.x <= m.figure.from.x ? 1.0f : math::saturate(std::max(gap.x, gap.y) / 16.0f);
+        };
+        const float words = beside(plate, plate + vec2(w, h));
+        ink.alpha *= math::lerp(0.3f, 1.0f, beside(c - vec2(r), c + vec2(r)));
         badge(ink, c, r, picture, colour, full, beats, true);
-        const vec2 plate{at.x - 0.5f * w, c.y + r + 9.0f};
-        const float whole = std::exchange(ink.alpha, ink.alpha * glm::smoothstep(0.30f, 0.55f, ink.alpha / std::max(before, 1e-3f))); // words that can't be read any more go first
+        const float whole = std::exchange(ink.alpha, ink.alpha * words * glm::smoothstep(0.30f, 0.55f, ink.alpha / std::max(before, 1e-3f))); // words that can't be read any more go first
         if (h > 0.0f && ink.alpha > 0.0f) {
             ink.plate(plate, {w, h});
             if (!far.empty()) ink.line(far, {at.x, plate.y + 12.5f}, 20.0f, full ? kWhite : kSoft, HudInk::Middle, HudInk::Bold);
