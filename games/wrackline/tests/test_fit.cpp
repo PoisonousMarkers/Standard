@@ -369,7 +369,12 @@ TEST_CASE("what is under the pieces of a robot: each damage file fits, a mount s
             model.hide("part_mast"); // its wreck has one
             CHECK(shows(true) == std::vector<std::string>{"scar_part_gun", "scar_part_mast"});
         }
-        if (row.kind == RobotKind::Bulwark) CHECK(shows(true) == std::vector<std::string>{"wreck_turret"});
+        if (row.kind == RobotKind::Bulwark) {
+            CHECK(shows(true) == std::vector<std::string>{"wreck_turret"});
+            const std::vector<int>& under = model.ruins[static_cast<size_t>(std::find(names.begin(), names.end(), "wreck_hull") - names.begin())].of;
+            const int roof = model.partsOf("weak_radiator_roof").front(); // it would glow through the wreck
+            CHECK(std::find(under.begin(), under.end(), roof) != under.end());
+        }
         model.hide(row.blows);
         const std::vector<std::string> wreck = shows(false);
         CHECK(std::count(wreck.begin(), wreck.end(), "wreck_hull") == 1);
