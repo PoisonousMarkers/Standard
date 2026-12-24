@@ -30,6 +30,17 @@ public:
         float level = 1.0f;
     };
 
+    // Single sounds of a place, each at its own random times and from somewhere new.
+    struct Point {
+        const char* name;
+        float least, most;               // seconds from one to the next
+        float nearest, farthest;         // metres from you
+        float level = 1.0f;
+        float height = 4.0f;             // over your feet
+        std::optional<vec3> toward = {}; // on the way to there, or at it when it is nearer
+        std::optional<AABB> room = {};   // it stays inside
+    };
+
     // `folder` holds sounds.json and the recordings. Reads what the test yard needs, so nothing stalls later.
     bool load(const std::string& folder, std::string* error = nullptr, JobSystem* jobs = nullptr); // jobs: the files are read by workers, while the game goes on
     SoundBank& bank() { return m_bank; }
@@ -42,6 +53,9 @@ public:
     // What the air here is made of. It comes and goes over `seconds`, and what is no longer named goes. Until the
     // first call it is the flats at slack water.
     void setAir(std::vector<Air> air, float seconds = 2.0f) { m_air = std::move(air), m_airTime = seconds; }
+    // What sounds now and then, and how often: that can change all the time, and the wait goes on. An empty list is
+    // silence. Until the first call: gusts, a far hull and a bird, as long as you are out of doors.
+    void setPoints(std::vector<Point> points) { m_points = std::move(points); }
     void setLoops(std::vector<Loop> loops) { m_loops = std::move(loops); } // in the world, while the game runs
     // The track there should be, "" for none; a new one waits until the old one has gone. Until the first call: the
     // theme on the menu and nothing else.
@@ -61,6 +75,7 @@ public:
     float air(const std::string& name) const;             // its level now
     VoiceId loop(const std::string& key) const;
     const std::string& music() const { return m_playing; }
+    std::vector<std::pair<std::string, vec3>> pointed; // every point since the last call that emptied it, silent ones too
 
 private:
     struct Machine {
@@ -83,11 +98,12 @@ private:
     void shellsFall(Audio& audio, const Sim& sim);
     void body(Audio& audio, const Sim& sim, float dt);
     void own(Audio& audio, Own& o, const char* name, float target, float rate, float dt);
-    void flats(Audio& audio, const Sim& sim, float dt);
+    void points(Audio& audio, const vec3& feet, float dt);
+    vec3 placeOf(const Point& p, const vec3& feet);
     void chatter(const Sim& sim);
     void quiet(Audio& audio); // the machines and your body
     void quietLoops(Audio& audio);
-    VoiceId once(Audio& audio, const std::string& name, const vec3& at);
+    VoiceId once(Audio& audio, const std::string& name, const vec3& at, float level = 1.0f);
     float random(float lo, float hi) { return std::uniform_real_distribution<float>(lo, hi)(m_rng); }
 
     SoundBank m_bank;
@@ -109,8 +125,10 @@ private:
     std::vector<vec3> m_falling;                 // where the shells in the air will land
     Own m_heart;
     float m_talkIn = 0.0f; // until the next machine may talk
-    float m_nextGust = 6.0f, m_nextDetail = 9.0f;
-    std::mt19937 m_rng{7}; // only for when a gust comes, never for the game
+    struct Wait { float left = 1.0f, share = 0.5f; }; // of the wait, 1 to 0; how long it is, between least and most
+    std::optional<std::vector<Point>> m_points;
+    std::map<std::string, Wait> m_waits;              // by name
+    std::mt19937 m_rng{7}; // only for what sounds when and where, never for the game
 };
 
 } // namespace wl

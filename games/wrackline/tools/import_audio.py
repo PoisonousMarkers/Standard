@@ -208,17 +208,50 @@ def pressed(x, db):
     return x - x.mean(axis=0)
 
 
+def master(masters, folder, take):
+    """Where a take is. One of another folder says so itself: "folder/id"."""
+    return os.path.join(masters, *(take.split("/") if "/" in take else (folder, take))) + ".mp3"
+
+
+def pick_of(take, count, layer):
+    """Which of its `count` recordings a layer plays in variant `take`: each in turn, and moved on by the layer's own
+    number every time round, so that later variants are other combinations and not the first ones again."""
+    return (take + take // count * layer) % count
+
+
+def toned(x, bells):
+    """The character of one gun: every bell is [Hz in its middle, dB, octaves to each side]."""
+    def response(f):
+        octave = np.log2(np.maximum(f, 1.0))
+        return 10 ** (sum(db * np.exp(-0.5 * ((octave - math.log2(hz)) / wide) ** 2) for hz, db, wide in bells) / 20)
+    return spectrum_filter(x, response)
+
+
+def alike(takes, share):
+    """Real recordings are far apart in colour. In a burst that sounds like several guns, so every take goes
+    `share` of the way to the colour they have between them, octave by octave, by 8 dB at the most."""
+    centres = [62 * 2 ** i for i in range(8)]
+
+    def colour(x):
+        power, f = np.abs(np.fft.rfft(x[:RATE // 4, 0], RATE)) ** 2, np.fft.rfftfreq(RATE, 1 / RATE)
+        c = np.array([10 * np.log10(power[(f >= hz / 1.41) & (f < hz * 1.41)].sum() + 1e-9) for hz in centres])
+        return c - 10 * np.log10((10 ** (c / 10)).sum())
+    own = [colour(x) for x in takes]
+    middle = np.mean(own, axis=0)
+    return [toned(x, [[hz, g, 0.5] for hz, g in zip(centres, np.clip(share * (middle - c), -8, 8))]) for x, c in zip(takes, own)]
+
+
 def built(entry, masters, take):
     """A sound put together from layers, each with one job: the crack, the body, the thump, the mechanism.
-    The takes differ by a little in pitch, balance and time, so that a burst sounds like one gun."""
+    The variants are other recordings together, and differ by a little in pitch, balance and time."""
     rng = np.random.default_rng([take, *entry["name"].encode()])
     n = int(entry["longest"] * RATE)
     out = np.zeros((n, 1))
-    for layer in entry["layers"]:
+    for number, layer in enumerate(entry["layers"]):
         length = layer.get("length", entry["longest"])
         ids = layer["takes"]
-        x = decode(os.path.join(masters, layer["from"], ids[take % len(ids)] + ".mp3"))
-        x = struck(x) if layer.get("struck", True) else trim(x, -36.0)
+        x = decode(master(masters, layer["from"], ids[pick_of(take, len(ids), number)]))
+        x = struck(x) if layer.get("struck", True) else trim(x, layer.get("head", -36.0))
         first, last = layer.get("glide", [layer.get("pitch", 1.0)] * 2)
         off = 1 + 0.018 * rng.uniform(-1, 1)
         x = glide(x, first * off, last * off, length)
@@ -233,6 +266,8 @@ def built(entry, masters, take):
         start = int(RATE * layer.get("at", 0.0) * (1 + 0.1 * rng.uniform(-1, 1)))
         x = x[:n - start]
         out[start:start + len(x)] += x
+    if "tone" in entry:
+        out = toned(out, entry["tone"])
     out = pressed(out, entry.get("drive", 6.0))
     out = band(out, 32, 20000, 2)  # what no loudspeaker plays only takes room from the rest
     return level(fade(out, 0.0003, 0.2 * n / RATE), entry["db"], 0.1)
@@ -272,7 +307,7 @@ def shape(entry, path, near=None):
         x = x[:int(longest * RATE)]
         if entry.get("exact") and len(x) < int(longest * RATE):
             x = np.concatenate([x, np.zeros((int(longest * RATE) - len(x), x.shape[1]))])
-    return level(fade(x, 0.001, min(0.25 * len(x) / RATE, 0.12)), entry["db"], 0.1)
+    return level(fade(x, 0.001, entry.get("fade", min(0.25 * len(x) / RATE, 0.12))), entry["db"], 0.1)
 
 
 def write(x, path):
@@ -440,11 +475,13 @@ def main():
         if "layers" in source:
             paths = [built(dict(source, name=e.get("of", name)), a.masters, t) for t in taken(data["sounds"], e)]
         else:
-            paths = [os.path.join(a.masters, source.get("folder", e.get("of", name)), t + ".mp3") for t in taken(data["sounds"], e)]
+            paths = [master(a.masters, source.get("folder", e.get("of", name)), t) for t in taken(data["sounds"], e)]
         missing = [p for p in paths if isinstance(p, str) and not os.path.exists(p)]
         if missing:
             return 0, missing
         takes = [p if "layers" in e else shape(e, p, near) for p in paths]
+        if "alike" in e:
+            takes = [level(x, e["db"], 0.1) for x in alike(takes, e["alike"])]
         if e["kind"] == "shot" and not e.get("uneven"):
             takes = even(takes, e["db"])
         for i, x in enumerate(takes):

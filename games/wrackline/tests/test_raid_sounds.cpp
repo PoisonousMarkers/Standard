@@ -1,8 +1,12 @@
 // What a raid sounds like, on the real raid without a screen: the air of its sites, the horns, the ways out, the
 // radio's reach, the loudspeakers, and going on with a saved raid.
+#include "FlatsLand.h"
 #include "LootFiles.h"
+#include "Machine.h"
+#include "RaidDeal.h"
 #include "RaidSounds.h"
 #include "Sounds.h"
+#include "assets/Assets.h"
 #include <SDL3/SDL_timer.h>
 #include <filesystem>
 #include <set>
@@ -66,7 +70,8 @@ struct Play {
     Art art;
     Tuning tuning = blinded();
     RaidRules rules;
-    RaidGame game{world, physics, nav, tuning, rules, items(), art};
+    LandRef land;
+    RaidGame game{world, physics, nav, tuning, rules, items(), art, land};
     RaidProfile profile;
     Audio audio{AudioConfig{.device = false}};
     Soundscape scape;
@@ -75,17 +80,17 @@ struct Play {
     RaidUse use;
     float worstCut = 0.0f; // the biggest change of any air in one frame
 
-    explicit Play(const std::string& folder) {
+    explicit Play(const std::string& folder, LandRef l = greyLand()) : land(std::move(l)) {
         scape.load(folder);
         profile.home = RaidGame::firstHome(items());
     }
-    void begin(RaidGame::Kit kit = RaidGame::Kit::Own) {
-        game.begin(profile, kit, 1);
+    void begin(RaidGame::Kit kit = RaidGame::Kit::Own, const RaidDeal* deal = nullptr) {
+        game.begin(profile, kit, 1, deal);
         arrive();
     }
     void arrive() {
         scape.arrive(audio);
-        sounds.arrive(audio, scape, game);
+        sounds.arrive(audio, scape, game, *land);
     }
     // One picture, with what happened in it.
     void frame(Place place = Place::Playing) {
@@ -141,6 +146,10 @@ const std::string& stand() {
     static const std::string path = f.dir.string();
     return path;
 }
+const RaidPlaces& grey() {
+    static const RaidPlaces p = RaidPlaces::of(*greyLand());
+    return p;
+}
 vec3 on(float x, float z) { return {x, RaidGround::height(x, z) + 0.02f, z}; }
 float level(const std::vector<Soundscape::Air>& air, const std::string& name) {
     for (const auto& a : air)
@@ -151,7 +160,7 @@ float level(const std::vector<Soundscape::Air>& air, const std::string& name) {
 } // namespace
 
 TEST_CASE("raid sounds: every site has its air, and it changes slowly from one to the next") {
-    const auto at = [](float z, Phase p, bool indoors = false, float water = -9.0f) { return RaidSounds::airAt(on(0, z), on(0, z) + vec3(0, 1.7f, 0), water, p, indoors); };
+    const auto at = [](float z, Phase p, bool indoors = false, float water = -9.0f) { return RaidSounds::airAt(grey(), on(0, z), on(0, z) + vec3(0, 1.7f, 0), water, p, indoors); };
     CHECK(level(at(-20, Phase::Ebb), "amb_flats_ebb") == doctest::Approx(1.0f));
     CHECK(at(-20, Phase::Slack).size() == 1);
     CHECK(level(at(-83, Phase::Slack), "amb_lightship") > 0.5f);
@@ -166,7 +175,7 @@ TEST_CASE("raid sounds: every site has its air, and it changes slowly from one t
     CHECK(level(at(-20, Phase::Flood, false, 4.8f), "amb_flood_near") == doctest::Approx(1.0f));
     CHECK(level(at(-20, Phase::Flood, false, -3.0f), "amb_flood_near") == doctest::Approx(0.0f));
     // Under water there is little else.
-    const auto under = RaidSounds::airAt(on(0, -150), on(0, -150) + vec3(0, 1.0f, 0), 3.0f, Phase::Flood, false);
+    const auto under = RaidSounds::airAt(grey(), on(0, -150), on(0, -150) + vec3(0, 1.0f, 0), 3.0f, Phase::Flood, false);
     CHECK(level(under, "amb_underwater") == doctest::Approx(1.0f));
     CHECK(level(under, "amb_pumphouse") < 0.1f);
     for (float z = 0.0f; z > -410.0f; z -= 0.5f)
@@ -178,11 +187,11 @@ TEST_CASE("raid sounds: every name it asks for is in the game's catalogue, and t
     SoundBank shipped;
     REQUIRE(shipped.load(std::string(WL_DATA_DIR) + "/../audio"));
     std::set<std::string> lines;
-    for (const RaidSounds::Speaker& s : RaidSounds::speakers()) {
+    for (const RaidPlaces::Speaker& s : grey().speakers) {
         CAPTURE(s.line);
         CHECK(shipped.find(s.line));
         CHECK(lines.insert(s.line).second);
-        const RayHit under = p.physics.raycast(Ray{s.position(), vec3(0, -1, 0)}, 5.0f, kLayerWorld);
+        const RayHit under = p.physics.raycast(Ray{s.at, vec3(0, -1, 0)}, 5.0f, kLayerWorld);
         REQUIRE(under);
         CHECK(under.distance > 2.0f); // not in a wall, and nothing right below it
     }
@@ -225,7 +234,7 @@ TEST_CASE("raid sounds: the air of every site stays far under a machine's warnin
         for (const Phase phase : {Phase::Ebb, Phase::Slack, Phase::LastWater}) {
             Audio audio{AudioConfig{.device = false}};
             const vec3 feet = on(0, s.middle());
-            p.scape.setAir(RaidSounds::airAt(feet, feet + vec3(0, 1.7f, 0), phase == Phase::LastWater ? feet.y - 0.5f : -9.0f, phase, true), 0.05f);
+            p.scape.setAir(RaidSounds::airAt(grey(), feet, feet + vec3(0, 1.7f, 0), phase == Phase::LastWater ? feet.y - 0.5f : -9.0f, phase, true), 0.05f);
             for (int i = 0; i < 10; ++i) p.scape.update(audio, p.game.sim(), Place::Menu, kDt);
             const float air = loudness(audio, 3.0f);
             INFO(std::string(s.name) << ", " << std::string(phaseName(phase)) << ": " << 20.0f * std::log10(air) << " dB; a warning: " << 20.0f * std::log10(warning) << " dB");
@@ -433,8 +442,8 @@ TEST_CASE("raid sounds: loudspeakers say their piece once, and only when it fits
     p.begin();
     p.run(6.0f);
     const auto visit = [&](const char* line) {
-        for (const RaidSounds::Speaker& s : RaidSounds::speakers())
-            if (std::string(line) == s.line) p.stand(on(s.at.x, s.at.y));
+        for (const RaidPlaces::Speaker& s : grey().speakers)
+            if (std::string(line) == s.line) p.stand(on(s.at.x, s.at.z));
         p.run(4.0f);
     };
     visit("log_notice");
@@ -558,4 +567,398 @@ TEST_CASE("raid sounds: without the recordings a raid runs in silence") {
     p.run(0.2f);
     p.run(1.0f, Place::Over);
     CHECK(p.audio.activeVoices() == 0);
+}
+
+// --- The real Flats -----------------------------------------------------------------------------
+
+namespace {
+
+std::shared_ptr<const FlatsLand> flats() {
+    static const auto land = [] {
+        assets::setRoot(std::string(WL_DATA_DIR) + "/../");
+        return FlatsLand::load();
+    }();
+    return land;
+}
+const RaidPlaces& real() {
+    static const RaidPlaces p = RaidPlaces::of(*flats());
+    return p;
+}
+vec3 middleOf(const Zone& z, float y) { return {0.5f * (z.min.x + z.max.x), y, 0.5f * (z.min.y + z.max.y)}; }
+vec3 land(float x, float z) { return {x, flats()->height(x, z) + 0.05f, z}; }
+bool within(const Zone& z, const vec3& p) { return p.x >= z.min.x && p.x <= z.max.x && p.z >= z.min.y && p.z <= z.max.y; }
+Space spaceIn(const char* site, const char* room) {
+    for (const SiteFile::Room& r : flats()->site(site)->rooms)
+        if (r.name == room) return real().spaceAt(0.5f * (r.lo + r.hi), false);
+    FAIL("no such room");
+    return Space::Open;
+}
+
+} // namespace
+
+TEST_CASE("raid sounds, the Flats: the Barrage is at the low end, away from where you start") {
+    const RaidPlaces& p = real();
+    CHECK(p.toBarrage == 1.0f);
+    CHECK(p.shore == -450.0f);
+    CHECK(p.horn.z > 430.0f);
+    CHECK(p.horn.x == doctest::Approx(-20.0f));
+    CHECK(flats()->start().position.z < -380.0f);
+    CHECK(flats()->height(0.0f, -440.0f) > flats()->height(0.0f, 420.0f) + 10.0f);
+    // The horn and the roar are where the turbine mouths are, not at the wall of the bank.
+    CHECK(p.share(-450.0f) == 0.0f);
+    CHECK(p.share(p.horn.z) == 1.0f);
+    for (size_t i = 1; i < RaidPlaces::Count; ++i) {
+        CHECK(p.sites[i].there);
+        CHECK(p.farEnd(i) > p.farEnd(i - 1));
+    }
+    CHECK(p.sites[RaidPlaces::Outfall].height == doctest::Approx(-8.0f));
+    // And on the grey strip it is the other way round.
+    CHECK(grey().toBarrage == -1.0f);
+    CHECK(grey().shore == RaidGround::kShore);
+    CHECK(grey().horn == vec3(0.0f, 25.0f, RaidGround::kBarrage));
+    CHECK(grey().rooms.empty());
+}
+
+TEST_CASE("raid sounds, the Flats: each of the seven sites plays its own air, and nobody else's") {
+    const std::pair<size_t, const char*> own[] = {{RaidPlaces::Causeway, ""}, {RaidPlaces::Lightship, "amb_lightship"}, {RaidPlaces::Pumphouse, "amb_pumphouse"}, {RaidPlaces::Ponds, ""},
+                                                  {RaidPlaces::Halls, "amb_cable_halls"}, {RaidPlaces::Keelyard, "amb_keelyard"}, {RaidPlaces::Outfall, "amb_outfall"}};
+    for (const auto& [site, bed] : own) {
+        CAPTURE(site);
+        const RaidPlaces::Site& s = real().sites[site];
+        const vec3 feet = middleOf(s.bounds, s.height);
+        const auto air = RaidSounds::airAt(real(), feet, feet + vec3(0, 1.7f, 0), -9.0f, Phase::Slack, false);
+        for (const char* n : {"amb_lightship", "amb_pumphouse", "amb_cable_halls", "amb_keelyard", "amb_outfall"}) CHECK((level(air, n) > 0.0f) == (std::string(n) == bed));
+        CHECK(level(air, "amb_flats_slack") > 0.0f);
+    }
+    // Beside a site, as far down the flats, there is only the open ground.
+    const RaidPlaces::Site& pump = real().sites[RaidPlaces::Pumphouse];
+    const vec3 beside = middleOf(pump.bounds, 0.0f) + vec3(150.0f, 0, 0);
+    CHECK(RaidSounds::airAt(real(), beside, beside + vec3(0, 1.7f, 0), -9.0f, Phase::Slack, false).size() == 1);
+    CHECK(RaidSounds::roarAt(real(), vec3(300, 0, 400), false) > RaidSounds::roarAt(real(), vec3(300, 0, -400), false));
+}
+
+TEST_CASE("raid sounds, the Flats: every loudspeaker hangs inside its site, free, and near enough to the ground to be heard") {
+    Play p(stand(), flats());
+    std::set<std::string> lines;
+    for (const RaidPlaces::Speaker& s : real().speakers) {
+        CAPTURE(s.line);
+        CHECK(lines.insert(s.line).second);
+        CHECK(within(real().sites[s.site].bounds, s.at));
+        const RayHit under = p.physics.raycast(Ray{s.at, vec3(0, -1, 0)}, 20.0f, kLayerWorld);
+        REQUIRE(under);
+        CHECK(under.distance > 1.5f);
+        CHECK(under.distance < 9.0f);
+    }
+    CHECK(lines.size() == grey().speakers.size());
+    for (const RaidPlaces::Speaker& s : grey().speakers) CHECK_MESSAGE(lines.contains(s.line), s.line);
+}
+
+TEST_CASE("raid sounds, the Flats: rooms are told apart by their size and what they are made of") {
+    CHECK(spaceIn("pumphouse", "Pump hall") == Space::Hall);
+    CHECK(spaceIn("pumphouse", "Valve room") == Space::Small); // it is inside the hall
+    CHECK(spaceIn("cable-halls", "Hall A") == Space::Hall);
+    CHECK(spaceIn("cable-halls", "Long duct") == Space::Tunnel);
+    CHECK(spaceIn("cable-halls", "Switch room") == Space::Small);
+    CHECK(spaceIn("outfall", "Tunnel 3") == Space::Tunnel);
+    CHECK(spaceIn("marigold", "Hold") == Space::Hull);
+    CHECK(spaceIn("marigold", "Engine room") == Space::Hull);
+    CHECK(spaceIn("keelyard", "Barge hold") == Space::Hull);
+    CHECK(spaceIn("causeway", "Toll room") == Space::Small);
+    CHECK(real().spaceAt(land(0.0f, -300.0f), false) == Space::Open);
+    CHECK(real().spaceAt(land(0.0f, -300.0f), true) == Space::Roof);
+    CHECK(RaidSounds::echoOf(Space::Open).wet == 0.0f);
+    CHECK(RaidSounds::tailOf(spaceIn("outfall", "Tunnel 3")) == Sounds::Tail::Tunnel);
+    CHECK(RaidSounds::tailOf(spaceIn("marigold", "Hold")) == Sounds::Tail::Hull);
+    CHECK(RaidSounds::tailOf(Space::Roof) == Sounds::Tail::Open);
+    CHECK(RaidSounds::echoOf(Space::Small).decay < RaidSounds::echoOf(Space::Hull).decay);
+    CHECK(RaidSounds::echoOf(Space::Hull).decay < RaidSounds::echoOf(Space::Hall).decay);
+}
+
+TEST_CASE("raid sounds, the Flats: the walk out, the radio's reach, the horn and the flood") {
+    Play p(stand(), flats());
+    p.begin();
+    p.run(5.0f);
+    CHECK(p.saidAny("radio_out_"));
+    CHECK(p.scape.radio().inReach());
+    CHECK(p.scape.music() == "music_walk_out"); // it does not end at once
+    CHECK_FALSE(p.sounds.indoors());
+
+    SUBCASE("the theme ends past the Causeway, and the radio past Pumphouse Nine") {
+        const RaidPlaces::Site& cause = real().sites[RaidPlaces::Causeway];
+        p.stand(land(0.0f, cause.bounds.max.y - 2.0f));
+        p.run(0.5f);
+        p.stand(land(0.0f, cause.bounds.max.y + 3.0f));
+        p.run(0.5f);
+        CHECK(p.scape.music().empty());
+        const RaidPlaces::Site& pump = real().sites[RaidPlaces::Pumphouse];
+        p.run(6.0f);
+        p.stand(land(pump.bounds.min.x - 5.0f, pump.bounds.min.y + 20.0f));
+        p.run(3.0f);
+        CHECK(p.scape.radio().inReach());
+        CHECK(p.said("radio_edge_1") == 1);
+        p.stand(land(pump.bounds.min.x - 5.0f, pump.bounds.max.y + 35.0f));
+        p.run(1.0f);
+        CHECK_FALSE(p.scape.radio().inReach());
+        p.stand(land(pump.bounds.min.x - 5.0f, pump.bounds.max.y - 10.0f));
+        p.run(3.0f);
+        CHECK(p.scape.radio().inReach());
+        CHECK(p.said("radio_back_1") == 1);
+    }
+    SUBCASE("far from Pumphouse Nine nobody says that this is it") {
+        p.stand(land(300.0f, -170.0f));
+        p.run(3.0f);
+        CHECK(p.said("radio_edge_1") == 0);
+        CHECK(p.said("radio_edge_2") == 1);
+    }
+    SUBCASE("in a hall, a tunnel and a hold") {
+        for (const auto& [site, room, space] : {std::tuple{"pumphouse", "Pump hall", Space::Hall}, {"outfall", "Tunnel 1", Space::Tunnel}, {"marigold", "Hold", Space::Hull}}) {
+            CAPTURE(room);
+            for (const SiteFile::Room& r : flats()->site(site)->rooms)
+                if (r.name == room) p.stand({0.5f * (r.lo.x + r.hi.x), r.lo.y + 0.1f, 0.5f * (r.lo.z + r.hi.z)});
+            p.frame();
+            CHECK(p.sounds.space() == space);
+            CHECK(p.sounds.indoors());
+            CHECK(p.sounds.echo().wet > 0.1f);
+        }
+    }
+    SUBCASE("the horn and the flood come from the Barrage") {
+        p.stand(land(0.0f, -300.0f));
+        p.clock(779.5);
+        p.run(2.0f);
+        CHECK(p.played("horn_1300") == 1);
+        CHECK(p.scape.air("amb_flood_roar") > 0.0f);
+        const VoiceId roar = p.scape.loop("the flood");
+        REQUIRE(p.audio.playing(roar));
+        CHECK(p.audio.voiceInfo(roar).position.z > p.game.sim().motor().feet().z + 2.0f);
+        p.run(0.4f, Place::Paused); // it fades for a quarter of a second
+        CHECK_FALSE(p.audio.playing(roar));
+    }
+}
+
+// --- Weather and small sounds --------------------------------------------------------------------
+
+namespace {
+
+using Sky = RaidSounds::Sky;
+constexpr const char* kWeatherBeds[] = {"amb_wind_light", "amb_wind_strong", "amb_wind_inside", "amb_rain_flats", "amb_rain_roof", "amb_squall", "amb_surf_far"};
+const Soundscape::Point* pointIn(const std::vector<Soundscape::Point>& all, const std::string& name) {
+    const auto it = std::find_if(all.begin(), all.end(), [&](const auto& p) { return name == p.name; });
+    return it == all.end() ? nullptr : &*it;
+}
+vec3 inRoom(const char* site, const char* room) {
+    for (const SiteFile::Room& r : flats()->site(site)->rooms)
+        if (r.name == room) return {0.5f * (r.lo.x + r.hi.x), r.lo.y + 0.1f, 0.5f * (r.lo.z + r.hi.z)};
+    FAIL("no such room");
+    return vec3(0.0f);
+}
+
+} // namespace
+
+TEST_CASE("raid sounds, weather: the wind you hear is the wind of the sky") {
+    SkyClock c{.seconds = 300.0, .length = 1500.0};
+    const float mist = RaidSounds::skyOf(skyLook(c, WeatherKind::SeaMist)).wind, plain = RaidSounds::skyOf(skyLook(c, WeatherKind::Overcast)).wind;
+    c.squall = 1.0f;
+    const Sky worst = RaidSounds::skyOf(skyLook(c, WeatherKind::Overcast));
+    CHECK(mist < 0.1f);
+    CHECK(plain > mist);
+    CHECK(plain < 0.5f);
+    CHECK(worst.wind > 0.9f);
+    CHECK(worst.rain > 0.9f);
+    const auto at = [](float wind, const char* n) { return level(RaidSounds::weatherAt(real(), land(0, -300), {wind, 0.0f}, Space::Open), n); };
+    CHECK(at(0.0f, "amb_wind_strong") == 0.0f);
+    CHECK(at(0.0f, "amb_wind_light") > 0.4f); // never a dead silence
+    CHECK(at(1.0f, "amb_wind_strong") == doctest::Approx(1.0f));
+    CHECK(at(1.0f, "amb_wind_light") < 0.5f);
+    for (float w = 0.05f; w <= 1.0f; w += 0.05f) CHECK(at(w, "amb_wind_strong") >= at(w - 0.05f, "amb_wind_strong"));
+}
+
+TEST_CASE("raid sounds, weather: rain on the open ground, on a roof, and as a downpour") {
+    const auto at = [](float rain, Space s) { return RaidSounds::weatherAt(real(), land(0, -300), {0.4f, rain}, s); };
+    for (const char* n : {"amb_rain_flats", "amb_rain_roof", "amb_squall"}) CHECK(level(at(0.0f, Space::Open), n) + level(at(0.0f, Space::Hall), n) == 0.0f);
+    CHECK(level(at(0.3f, Space::Open), "amb_rain_flats") > 0.4f);
+    CHECK(level(at(0.3f, Space::Open), "amb_squall") == 0.0f);
+    CHECK(level(at(1.0f, Space::Open), "amb_squall") == doctest::Approx(1.0f));
+    CHECK(level(at(1.0f, Space::Open), "amb_rain_flats") == 0.0f);
+    CHECK(level(at(1.0f, Space::Open), "amb_rain_roof") == 0.0f);
+    CHECK(level(at(1.0f, Space::Hall), "amb_rain_roof") == doctest::Approx(1.0f));
+    CHECK(level(at(1.0f, Space::Hall), "amb_squall") < 0.2f);
+    CHECK(level(at(1.0f, Space::Tunnel), "amb_rain_roof") < level(at(1.0f, Space::Hall), "amb_rain_roof"));
+}
+
+TEST_CASE("raid sounds, weather: indoors the wind is round the walls, and the surf grows toward the sea") {
+    const Sky windy{0.8f, 0.0f};
+    const auto out = RaidSounds::weatherAt(real(), land(0, 0), windy, Space::Open), in = RaidSounds::weatherAt(real(), land(0, 0), windy, Space::Hall);
+    CHECK(level(out, "amb_wind_inside") == 0.0f);
+    CHECK(level(in, "amb_wind_inside") > 0.6f);
+    CHECK(level(in, "amb_wind_strong") < 0.2f * level(out, "amb_wind_strong"));
+    float last = 0.0f;
+    for (float z = -440.0f; z < 430.0f; z += 30.0f) {
+        const float surf = level(RaidSounds::weatherAt(real(), vec3(0, 0, z), {}, Space::Open), "amb_surf_far");
+        CHECK(surf > last);
+        last = surf;
+    }
+    CHECK(last > 0.85f);
+    CHECK(level(RaidSounds::weatherAt(grey(), on(0, -400), {}, Space::Open), "amb_surf_far") > level(RaidSounds::weatherAt(grey(), on(0, 0), {}, Space::Open), "amb_surf_far"));
+}
+
+TEST_CASE("raid sounds, weather: single sounds fit the place and the wind") {
+    const vec3 out = land(0, -300);
+    const auto open = [&](Sky s, bool hunted = false) { return RaidSounds::pointsAt(real(), out, s, Space::Open, hunted); };
+    CHECK(pointIn(open({0.1f, 0}), "flats_mud_pop"));
+    CHECK_FALSE(pointIn(open({0.5f, 0}), "flats_mud_pop"));
+    CHECK_FALSE(pointIn(open({0.1f, 0.6f}), "flats_mud_pop"));
+    CHECK(pointIn(open({0.1f, 0}), "flats_bird"));
+    CHECK_FALSE(pointIn(open({0.9f, 0}), "flats_bird"));
+    CHECK_FALSE(pointIn(open({0.1f, 0}, true), "flats_bird"));
+    CHECK(pointIn(open({1.0f, 0}), "amb_wind_gust")->most < pointIn(open({0.0f, 0}), "amb_wind_gust")->least);
+    CHECK_FALSE(pointIn(open({}), "room_drip"));
+    CHECK_FALSE(pointIn(open({}), "wreck_rattle"));
+    const vec3 hold = inRoom("marigold", "Hold");
+    const auto ship = RaidSounds::pointsAt(real(), hold + vec3(0, 0, 15), {0.6f, 0}, Space::Open, false);
+    REQUIRE(pointIn(ship, "wreck_rattle"));
+    CHECK(glm::distance(*pointIn(ship, "wreck_rattle")->toward, hold) < 25.0f);
+    CHECK(pointIn(RaidSounds::pointsAt(grey(), on(0, -83), {0.6f, 0}, Space::Open, false), "wreck_rattle"));
+    // Indoors: drips and a settling building, and what is still switched on in the company's halls.
+    const auto hall = RaidSounds::pointsAt(real(), inRoom("pumphouse", "Pump hall"), {0.6f, 0}, Space::Hall, false);
+    for (const char* n : {"room_drip", "room_groan", "room_wakes"}) CHECK_MESSAGE(pointIn(hall, n), n);
+    for (const char* n : {"amb_wind_gust", "flats_bird", "flats_mud_pop", "flats_power"}) CHECK_FALSE_MESSAGE(pointIn(hall, n), n);
+    CHECK_FALSE(pointIn(RaidSounds::pointsAt(real(), hold, {}, Space::Hull, false), "room_wakes"));
+}
+
+TEST_CASE("raid sounds, weather: in a raid they come at random times, from new places, and stay in their room") {
+    Play p(stand(), flats());
+    p.begin();
+    p.sounds.setSky({0.1f, 0.0f});
+    p.stand(land(0.0f, -300.0f));
+    p.run(90.0f);
+    std::map<std::string, std::vector<vec3>> heard;
+    for (const auto& [name, at] : p.scape.pointed) heard[name].push_back(at);
+    CHECK(heard["flats_mud_pop"].size() >= 5);
+    CHECK(heard["amb_wind_gust"].size() >= 2);
+    CHECK(heard["flats_bird"].size() >= 1);
+    CHECK(heard["room_drip"].empty());
+    CHECK(glm::distance(heard["flats_mud_pop"][0], heard["flats_mud_pop"][1]) > 0.5f);
+    CHECK(p.scape.air("amb_wind_light") > 0.4f);
+    p.scape.pointed.clear();
+    p.sounds.setSky({1.0f, 1.0f});
+    p.stand(inRoom("pumphouse", "Pump hall"));
+    p.run(40.0f);
+    size_t drips = 0;
+    for (const auto& [name, at] : p.scape.pointed) {
+        CAPTURE(name);
+        CHECK(name.starts_with("room_"));
+        CHECK(real().roomAt(at) != nullptr);
+        drips += name == "room_drip";
+    }
+    CHECK(drips >= 5);
+    CHECK(p.scape.air("amb_rain_roof") > 0.9f);
+    CHECK(p.scape.air("amb_wind_inside") > 0.9f);
+    CHECK(p.scape.air("amb_squall") < 0.2f);
+}
+
+// The shipped recordings: beds of unrelated length whose joins can't be heard, and that leave a footstep on top.
+TEST_CASE("raid sounds, weather: the beds join without a click and leave room for a footstep") {
+    SoundBank bank;
+    REQUIRE(bank.load(std::string(WL_DATA_DIR) + "/../audio"));
+    for (const char* n : kWeatherBeds) {
+        CAPTURE(n);
+        const SoundSpec* s = bank.find(n);
+        REQUIRE(s);
+        CHECK(s->loop);
+        CHECK(bank.first(n)->durationSeconds() > 20.0f);
+    }
+    const float light = bank.first("amb_wind_light")->durationSeconds(), strong = bank.first("amb_wind_strong")->durationSeconds();
+    for (int a = 1; a <= 5; ++a)
+        for (int b = 1; b <= 5; ++b) CHECK(std::abs(static_cast<float>(a) * light - static_cast<float>(b) * strong) > 0.4f);
+
+    Play p(stand(), flats());
+    REQUIRE(p.scape.bank().load(std::string(WL_DATA_DIR) + "/../audio"));
+    Sounds steps;
+    steps.build();
+    steps.use(p.scape.bank());
+    steps.setVolume(p.scape.volume());
+    // The loudest tenth of a second of each: RMS, between 200 Hz and 4 kHz, where a step is told from the wind.
+    const auto part = [](const std::vector<float>& x) {
+        float low = 0.0f, high = 0.0f, best = 0.0f, sum = 0.0f;
+        size_t n = 0;
+        for (size_t i = 0; i + 1 < x.size(); i += 2) {
+            const float v = 0.5f * (x[i] + x[i + 1]);
+            low += 0.0259f * (v - low);
+            high += 0.408f * (v - low - high);
+            sum += high * high;
+            if (++n == 4800) best = std::max(best, sum / 4800.0f), sum = 0.0f, n = 0;
+        }
+        return std::sqrt(best);
+    };
+    const auto render = [](Audio& audio, float seconds) {
+        std::vector<float> all, out(2 * 800);
+        for (float t = 0.0f; t < seconds; t += kDt) audio.update(kDt), audio.render(out.data(), 800), all.insert(all.end(), out.begin(), out.end());
+        return all;
+    };
+    float step = 0.0f;
+    for (int i = 0; i < 8; ++i) {
+        Audio audio{AudioConfig{.device = false}};
+        FxEvent e{Fx::Footstep, vec3(0, -1.7f, 0)};
+        e.value = Sounds::Silt, e.strength = 0.6f; // a walk
+        steps.play(audio, e, vec3(0.0f));
+        step += part(render(audio, 0.6f)) / 8.0f;
+    }
+    p.scape.setMusic("");
+    const std::tuple<const char*, vec3, Sky, Space, float> mixes[] = {{"light wind", land(0, -300), {0.15f, 0}, Space::Open, 2.0f},
+                                                                    {"rain", land(0, -300), {0.45f, 0.45f}, Space::Open, 0.0f},
+                                                                    {"squall", land(0, -300), {1, 1}, Space::Open, -4.0f}, // it may hide you
+                                                                    {"hall", inRoom("cable-halls", "Hall A"), {0.2f, 0}, Space::Hall, 2.0f},
+                                                                    {"pump house", inRoom("pumphouse", "Pump hall"), {0.2f, 0}, Space::Hall, 2.0f}};
+    std::map<std::string, float> beds;
+    for (const auto& [name, feet, sky, space, over] : mixes) {
+        Audio audio{AudioConfig{.device = false}};
+        const bool in = space != Space::Open;
+        std::vector<Soundscape::Air> air = RaidSounds::airAt(real(), feet, feet + vec3(0, 1.7f, 0), -9.0f, Phase::Slack, in);
+        for (Soundscape::Air& a : air)
+            if (std::string(a.name).starts_with("amb_flats_")) a.level *= 1.0f - 0.7f * std::max(sky.wind, sky.rain);
+        for (const Soundscape::Air& a : RaidSounds::weatherAt(real(), feet, sky, space)) air.push_back(a);
+        p.scape.setAir(air, 0.05f);
+        for (int i = 0; i < 10; ++i) p.scape.update(audio, p.game.sim(), Place::Menu, kDt);
+        const float bed = part(render(audio, 60.0f));
+        const float room = 20.0f * std::log10(step / bed);
+        MESSAGE(std::string(name) << ": a walking step is " << room << " dB over the loudest moment of the beds (" << 20.0f * std::log10(bed) << " dB)");
+        CHECK(room > over);
+        beds[name] = bed;
+        p.scape.stop(audio);
+    }
+    CHECK(beds["squall"] > 1.3f * beds["light wind"]); // a storm is louder than a calm
+    CHECK(beds["rain"] < beds["squall"]);
+}
+
+TEST_CASE("raid sounds, the Flats: a boat comes in over deeper water, from the side of the Barrage") {
+    int boats = 0;
+    for (const ExitPlace& e : flats()->map().exits) {
+        if (e.kind != ExitKind::Boat) continue;
+        CAPTURE(e.name);
+        ++boats;
+        const vec3 from = RaidSounds::boatFrom(real(), e.board);
+        CHECK(from.z > e.board.z + 50.0f);
+        CHECK(from.z <= real().horn.z);
+        CHECK(flats()->height(from.x, from.z) < e.board.y + 0.5f);
+    }
+    CHECK(boats == 3);
+}
+
+// Moved posts and ways out, new machines, and whatever happens in it.
+TEST_CASE("raid sounds, the Flats: a dealt raid is heard too") {
+    std::string error;
+    const std::optional<DealPool> pool = DealPool::load(*flats(), &error);
+    REQUIRE_MESSAGE(pool, error);
+    const RaidDeal deal = dealRaid(*flats(), *pool, {.seed = 5, .game = 11, .number = 9});
+    Play p(stand(), flats());
+    p.begin(RaidGame::Kit::Own, &deal);
+    p.run(3.0f);
+    CHECK(p.scape.radio().inReach());
+    CHECK(p.scape.music() == "music_walk_out");
+    CHECK(p.sounds.places().speakers.size() == real().speakers.size());
+    REQUIRE_FALSE(deal.happenings.empty());
+    p.stand(land(0.0f, -300.0f));
+    p.clock(deal.happenings.front().told - 0.5);
+    p.run(1.5f);
+    CHECK(p.played("radio_open") == 1);
 }

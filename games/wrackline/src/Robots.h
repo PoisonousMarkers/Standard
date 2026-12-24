@@ -41,7 +41,7 @@ enum class Fx {
     GantryStep, GantryRing, GantryMissiles, GantryKneel,
     RobotStep, PileDriver, Unfolds, // the second set (Machine.h); strength of a step: how heavy
     // The player's own body and gun; `value` is the weapon where that makes sense.
-    Footstep, Jump, Land, Slide, Climb, Roll, Stroke, DryClick, ReloadStart, MagazineOut, ShellIn, ReloadDone,
+    Footstep, FootLift, Jump, Land, Slide, Climb, Roll, Stroke, DryClick, ReloadStart, MagazineOut, ShellIn, ReloadDone,
     ReloadHands, MagazineFree, MagazineIn, BoltBack, BoltHome, // the new reload (Reload.h); `value` is the gun
     Swap, BandageStart, BandageDone, PickUp,
     // Gadgets.h and Distractions.h
@@ -55,7 +55,8 @@ struct FxEvent {
     // RobotFall: or kLoadFell, for a case as big as a car engine that falls from the ropeway.
     static constexpr int kLoadFell = -1;
     // Rail: `normal` is its way and `strength` its length
-    float strength = 1.0f; // 0..1 for footsteps and landings; damage for PlayerHit
+    float strength = 1.0f; // 0..1 for footsteps and landings; damage for PlayerHit; FootLift: how much the mud holds on
+    float steady = 0.0f;   // of a step: seconds you have walked on without a change
 };
 
 struct PlayerView {

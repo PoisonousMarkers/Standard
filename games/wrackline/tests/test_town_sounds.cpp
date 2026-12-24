@@ -467,6 +467,27 @@ TEST_CASE("The rooms of the town: each page has one, and leafing through them st
     CHECK(d.audio.activeVoices() == 0);
 }
 
+TEST_CASE("The rooms of the town: now and then a door or a small machine, never in a crowd") {
+    Desk d({"ledger_page", "town_door", "room_wakes"});
+    TownSounds rooms;
+    rooms.load();
+    CHECK(std::string(TownSounds::detailFor("amb_town")) == "town_door");
+    CHECK(std::string(TownSounds::detailFor("amb_workshop")) == "room_wakes");
+    CHECK(TownSounds::detailFor("amb_radio_room") == nullptr);
+    int doors = 0;
+    size_t was = 0;
+    for (float t = 0.0f; t < 120.0f; t += kDt) {
+        rooms.update(d.audio, "Trade", false, d.volume, kDt);
+        const size_t now = d.audio.activeVoices();
+        CHECK(now <= 2);
+        doors += now > was && was > 0;
+        was = now;
+        d.level_(); // what is not rendered never ends
+    }
+    CHECK(doors >= 3);
+    CHECK(doors <= 10);
+}
+
 TEST_CASE("The rooms of the town: silent at volume 0, and they come back with it") {
     Desk d({"ledger_page"});
     TownSounds rooms;

@@ -1,6 +1,8 @@
 #include "RaidScene.h"
+#include "audio/AudioComponents.h"
 #include "core/Profile.h"
 #include "HomeScene.h"
+#include "Steps.h"
 #include "Machine.h"
 #include "Roster.h"
 #include "SessionLog.h"
@@ -27,6 +29,12 @@ std::string metres(float v) {
 }
 constexpr int kSiteShot = 99; // as a --raid-shot
 
+// The engine takes the echo from the zones of the world: one is enough, everywhere, set to the room you are in.
+void setEcho(World& world, const ReverbParams& echo) {
+    if (world.view<ReverbZone>().empty()) world.add<ReverbZone>(world.create("Echo"), ReverbZone{.shape = ReverbZone::Shape::Sphere, .radius = 1.0e5f});
+    for (auto [e, zone] : world.view<ReverbZone>().each()) zone.decay = echo.decay, zone.wet = echo.wet, zone.damping = echo.damping;
+}
+
 } // namespace
 
 // --- Setting up -------------------------------------------------------------------------------
@@ -46,7 +54,7 @@ void RaidScene::onEnter() {
             for (const SiteFile::Room& r : site.rooms) rooms.push_back({{r.lo, r.hi}, r.mood == "dark" ? kDarkRoom : kDimRoom, r.mood == "dark" ? 0.4f : 0.25f});
         m_weather.setRooms(std::move(rooms));
     }
-    m_sounds.setSurface([this](const FxEvent& e) { return groundAt(*m_sim, e.position) == Ground::Silt ? Sounds::Silt : Sounds::Concrete; });
+    m_sounds.setSurface([this](const FxEvent& e) { return surfaceAt(*m_sim, e.position); });
 }
 
 namespace {
@@ -369,7 +377,7 @@ void RaidScene::started() {
     m_result.reset();
     m_raidHud.clear();
     clearShow();
-    m_raidSounds.arrive(app().audio(), m_soundscape, *m_game);
+    m_raidSounds.arrive(app().audio(), m_soundscape, *m_game, *m_land);
     readChart();
     goPlay();
     save();
@@ -397,7 +405,7 @@ void RaidScene::goOn() {
     if (m_options.selftest) m_resumed = m_game->checkpoint();
     m_result.reset();
     clearShow();
-    m_raidSounds.arrive(app().audio(), m_soundscape, *m_game);
+    m_raidSounds.arrive(app().audio(), m_soundscape, *m_game, *m_land);
     readChart();
     goPlay();
     m_sinceSave = 0.0f;
@@ -790,7 +798,9 @@ void RaidScene::updateHud(float dt) {
 
 void RaidScene::render(Renderer& renderer, float alpha) {
     if (menuOpen() || m_partsPage.visible()) m_raidHud.setVisible(false);
+    m_raidSounds.setSky(RaidSounds::skyOf(skyLook(skyClock())));
     m_raidSounds.update(app().audio(), m_soundscape, *m_game, soundPlace(), camera.position, math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f));
+    setEcho(world(), m_raidSounds.echo());
     PackScene::render(renderer, alpha);
 }
 

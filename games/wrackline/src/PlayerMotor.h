@@ -45,6 +45,7 @@ const char* moveStateName(MoveState s);
 struct MotorEvents {
     bool jumped = false, landed = false, slideStarted = false, climbStarted = false, rolled = false;
     bool footstep = false, stroke = false;
+    bool footLift = false;   // a boot comes free of the ground
     float landSpeed = 0.0f;  // m/s downward
     float fallDamage = 0.0f; // health lost to a fall
     float noise = 0.0f;      // metres: the loudest thing this step (0 = silent)
@@ -139,6 +140,7 @@ private:
     float m_waterDepth = 0.0f;
     float m_load = 0.0f;
     bool m_silt = false, m_quiet = false;
+    bool m_lifted = true; // since the last step
     float m_stride = 0.0f, m_strideStep = 0.0f, m_strideDistance = 0.0f; // m_strideStep: turned by the last step
     // slide
     vec3 m_slideDir{0.0f, 0.0f, -1.0f};

@@ -5,6 +5,7 @@
 #include "Robots.h"
 #include "SoundBank.h"
 #include <functional>
+#include <random>
 
 namespace wl {
 
@@ -16,11 +17,19 @@ public:
     void play(Audio& audio, const FxEvent& e, const vec3& listener);
     void mark(Audio& audio, int mark); // the small click of a hit marker (wl::Mark as int)
     void setVolume(float v) { m_volume = v; }
-    void setIndoors(bool indoors) { m_indoors = indoors; } // a shot rings in the room, not over the flats
+    // What a shot gets back from the place: a room of another size or stuff answers another way.
+    enum class Tail { Open, Small, Tunnel, Hall, Hull };
+    static constexpr size_t kTails = 5;
+    void setTail(Tail t) { m_tail = t; }
+    void setIndoors(bool indoors) { setTail(indoors ? Tail::Hall : Tail::Open); }
+    const SoundGroup& tailOf(Tail t) const; // a place without its own recordings has the hall's, then the flats'
+    const SoundGroup& tail() const { return tailOf(m_tail); }
 
     // What the ground and the walls are made of. The simulation only knows water and silt under the feet, so
     // everything else sounds as concrete until whoever knows more says so here, for a step or a hit.
-    enum Surface { Concrete = 0, Water = 1, Silt = 2, Metal = 3 };
+    enum Surface { Concrete = 0, Water = 1, Silt = 2, Metal = 3, SiltRun = 4 }; // SiltRun: a runner's step in silt
+    // A hit on you comes from its shooter, but is felt here: a metre from the listener, on that side.
+    static vec3 feltAt(const FxEvent& hit, const vec3& listener);
     void setSurface(std::function<Surface(const FxEvent&)> at) { m_surface = std::move(at); }
     int heardAs(const FxEvent& e) const; // the value whose sound is played: mostly the event's own
 
@@ -48,8 +57,11 @@ private:
     std::shared_ptr<Impl> m;
     AheadJob m_making;
     float m_volume = 0.8f;
-    bool m_indoors = false;
+    Tail m_tail = Tail::Open;
+    void playStep(Audio& audio, const FxEvent& e, const PlayParams& p); // what goes with a step: straps and cloth
     std::function<Surface(const FxEvent&)> m_surface;
+    std::mt19937 m_rng{41};
+    float m_step = 1.0f; // the last step's strength
 };
 
 } // namespace wl
