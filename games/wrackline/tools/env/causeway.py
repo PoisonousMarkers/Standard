@@ -799,7 +799,7 @@ def store_walls(m):
     for x in (-47.6, -37.4, 27.4, 37.6):
         inn = 1 if x in (-47.6, 27.4) else -1
         for sg in (-1, 1):
-            for z in (-18.2, -15.9, -13.6): X.rib(m, "z", z, x + sg * .4, sg, 0, 2.95, .5, .13, 0, 0)
+            for z in (-18.2, -15.9, -13.6): X.rib(m, "z", z, x + sg * .4, sg, 0, 2.95, .5, .13, -.6, 0)
             D.conduit(m, [(x + sg * .46, 2.35, -19.9), (x + sg * .46, 2.35, -13.1)], .04); D.junction(m, x + sg * .4, 1.5, -14.75, E if sg > 0 else W, .5, .75)
         F.shelf(m, x + inn * .4, 1.55, -17.05, E if inn > 0 else W, 1.5, .14, 2, .36, int(abs(x)))
 

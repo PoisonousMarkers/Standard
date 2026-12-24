@@ -564,7 +564,7 @@ def current(m):
                 K.band(m, (at, a), (at, b), (d, 0), 3.5, .10, "drift", .3, 1.4, True, 3)
                 K.scour(m, (at, a), (at, b), (d, 0), (.35, .52, .78, 1.02, 1.7), 2, .035)
     # the covered drain: short piers under every other lid, a flap that still weeps, roots through the joints of the lids, a cable that hangs
-    for z in (13.2, 17.0, 23.4, 27.2): K.rib(m, "z", z, 48, 1, LOW, .46, .5, .13, LOW, 0); K.rib(m, "z", z, 52, -1, LOW, .46, .5, .13, LOW, 0)
+    for z in (13.2, 17.0, 23.4, 27.2): K.rib(m, "z", z, 48, 1, LOW, .85, .5, .13, LOW, 0); K.rib(m, "z", z, 52, -1, LOW, .85, .5, .13, LOW, 0)      # their heads are inside the lids
     for x, d in ((48, 1), (52, -1)): K.band(m, (x, 11.2), (x, 29.8), (d, 0), .16, .34, "weed", .1, .9, beard=.9, seed=x); K.scour(m, (x, 11.2), (x, 29.8), (d, 0), (-.72, -.62), 2, .03)
     flap(m, 48, -.28, 15.2, -90, .3, 16, .06); bed(m, 48.7, 15.4, .9, 1.3, .16, LOW, "silt", 0, 14, 3); flap(m, 52, -.28, 20.6, 90, .24, 9, .05); bed(m, 51.5, 25.0, .8, 3.2, .2, LOW, "silt", 0, 14, 3); 0
     for z in (13, 15, 17, 19, 21, 23, 25, 27, 29): m.box((48, .47, z - .05), (52, .5, z + .05), 0, "seal", skip="t"); [K.hang(m, r.uniform(48.3, 51.7), .5, z, (0, 1), .2, r.uniform(.08, .4), True) for _ in range(1)]
@@ -638,7 +638,7 @@ def passage(m):
     m.tube([(-45.8, 2.72, 24.52), (-36.4, 2.72, 24.52)], .17, 12, "steel"); [K.flange(m, (x, 2.72, 24.52), "x", .17, .1, bolts=False) for x in (-42.8, -40.0, -37.2)]
     for k in range(3): D.conduit(m, [(-45.6, 2.5 + k * .13, 27.17), (-36.4, 2.5 + k * .13, 27.17)], .04 - .006 * k, 2.8)
     K.grating(m, (-45.4, 25.75), (-37.0, 25.75), .5, .01, .08); D.junction(m, -40.0, 1.5, 27.25, 0, .5, .75)
-    K.louvre(m, -42.6, 2.1, 27.75, S, 2.2, 1.1); flap(m, -39.2, .7, 27.75, S, .42, 10, .06); [K.rib(m, "x", x, 27.75, 1, 0, 3.1, .6, .14, 0, 0) for x in (-44.6, -40.6, -37.4)]
+    K.louvre(m, -42.6, 2.1, 27.75, S, 2.2, 1.1); flap(m, -39.2, .7, 27.75, S, .42, 10, .06); [K.rib(m, "x", x, 27.75, 1, 0, 3.5, .6, .14, -.8, 0) for x in (-44.6, -40.6, -37.4)]
 
 
 @D.look("spool")
