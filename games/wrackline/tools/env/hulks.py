@@ -70,17 +70,16 @@ def plating(m, P, on, uv, mid, bare=None, rng=None, dish=.042, lap=.07, seam=Tru
             for a, s0, s1 in ((k, 1, .0), (k + 1, .0, -1)):      # from the frame down into the dish, and out of it again
                 c = [(a, j), (a + 1, j), (a + 1, j + 1), (a, j + 1)]; pts = [F[q] + M[q] * o for q in c]; w = [s0, s1, s1, s0]; nn = np.stack([unit(M[q] + A2[q] * d2[i, q[1]] * e * 1.25) for q, e in zip(c, w)]); pile.add(pts, nn, [V[q] / rep + shift(i, j) for q in c], want=nn.sum(0))
                 if o:                                                # the edge of an outer strake
-                    for q, r in ((c[0], c[1]), (c[3], c[2])): e = unit(F[q] - F[(q[0], j + 1 if q[1] == j else j)]); fine.add([F[q] - M[q] * .01, F[r] - M[r] * .01, F[r] + M[r] * o, F[q] + M[q] * o], e, [(0, 0), (.2, 0), (.2, .02), (0, .02)])
+                    for q, r in ((c[0], c[1]), (c[3], c[2])): e = unit(F[q] - F[(q[0], j + 1 if q[1] == j else j)]); fine.add([F[q] - M[q] * .01, F[r] - M[r] * .01, F[r] + M[r] * o, F[q] + M[q] * o], unit(e * .3 + M[q]), [(0, 0), (.2, 0), (.2, .02), (0, .02)], want=e)
             c = [(k, j), (k + 2, j), (k + 2, j + 1), (k, j + 1)]; in_ = .03 + deep[i, j:j + 2].max(); inner.add([F[q] - M[q] * in_ for q in c], -np.stack([M[q] for q in c]), [V[q] / np.array(REP[back]) for q in c])
             if seam and (i + 2 * (j % 2)) % 4 == 0 and i and on[i - 1, j]:      # a butt strap
                 h = .13; q0, q1 = P[i, j] * .97 + P[i, j + 1] * .03, P[i, j] * .03 + P[i, j + 1] * .97; n = unit(N[i, j] + N[i, j + 1]); t = A[i, j]; pts = [q0 - t * h, q0 + t * h, q1 + t * h, q1 - t * h]; pts = [q + n * (o + .022) for q in pts]; strap.add(pts, n, [V[2 * i, j] / REP["hull"] + (dx, dy) for dx, dy in ((0, 0), (.02, 0), (.02, .1), (0, .1))])
-                for sg in (-1, 1): e0, e1 = (pts[0], pts[3]) if sg < 0 else (pts[1], pts[2]); fine.add([e0, e1, e1 - n * .03, e0 - n * .03], t * sg, [(0, 0), (0, .2), (.02, .2), (.02, 0)])
-                if clear(q0) < 2.9:
-                    for f in np.arange(.10, .96, .21):
+                if clear(q0) < 2.05:
+                    for f in np.arange(.12, .96, .25):
                         for sg in (-.07, .07): heads.append(q0 + (q1 - q0) * f + t * sg + n * (o + .022)); hn.append(n)
-            if seam and j % 2 and clear(P[i, j]) < 2.9:                # and a row along both edges
+            if seam and j % 2 and clear(P[i, j]) < 2.05:                # and a row along both edges
                 for jj, e in ((j, .05), (j + 1, .95)):
-                    for f in (.17, .5, .83): q = P[i] * (1 - f) + P[i + 1] * f; w = 1 - abs(2 * f - 1); heads.append(q[j] * (1 - e) + q[j + 1] * e + N[i, jj] * (o - .8 * w * deep[i, jj])); hn.append(N[i, jj])
+                    for f in ((.25, .75) if i % 2 else (.5,)): q = P[i] * (1 - f) + P[i + 1] * f; w = 1 - abs(2 * f - 1); heads.append(q[j] * (1 - e) + q[j + 1] * e + N[i, jj] * (o - .8 * w * deep[i, jj])); hn.append(N[i, jj])
     for i in range(ni):                                              # torn lips round every opening: teeth, bent in or out
         for j in range(nj):
             if not on[i, j] or clear(P[i, j]) < -deep_ and clear(P[i + 1, j + 1]) < -deep_: continue
@@ -141,14 +140,14 @@ def near_split(m, pts, nrm, cell=18.0):
     for k in np.unique(z): i = np.flatnonzero(z == k); rivets(m, [pts[a] for a in i], [nrm[a] for a in i])
 
 
-def skirt(m, spots, size=(.5, 1.25), density=1.0, near=False):
+def skirt(m, spots, size=(.5, 1.25), density=.45, near=False):
     """Weed that hangs. spots: (point, outward, how thick 0..1); every one gets a clump of tapering tongues that follow the surface down."""
     r = m.rng; a = Pile()
     for p, n, k in spots:
         if r.uniform() > density: continue
         p = np.asarray(p, float); n = unit(n); down = np.array([0, -1.0, 0]); down = unit(down - n * (down @ n)) if n[1] > -.35 else down; side = unit(np.cross(n, down)); L = r.uniform(*size) * (.6 + .7 * k)
-        for z in range(2 if k > .55 else 1):
-            c = p + side * r.uniform(-.22, .22) + n * r.uniform(.03, .09); w = r.uniform(.17, .38) * (.7 + .5 * k); l = L * r.uniform(.65, 1.1); s_ = side * r.uniform(-.12, .12); q = c + down * l * .5 + n * r.uniform(.04, .13) + s_; e = c + down * l + n * r.uniform(.0, .06) + s_ * 2; u, v = r.uniform(0, 1, 2)
+        for z in range(3 if k > .55 else 2):
+            c = p + side * r.uniform(-.2, .2) + n * r.uniform(.03, .08); w = r.uniform(.06, .15) * (.7 + .5 * k); l = L * r.uniform(.6, 1.15); s_ = side * r.uniform(-.12, .12); q = c + down * l * .5 + n * r.uniform(.04, .13) + s_; e = c + down * l + n * r.uniform(.0, .06) + s_ * 2; u, v = r.uniform(0, 1, 2)
             nn = unit(n + (0, .06, 0) + side * r.uniform(-.2, .2)); a.add([c - side * w * .3, c + side * w * .3, q + side * w * .62, q - side * w * .5], nn, [(u, v), (u + w, v), (u + w, v + l * .5), (u, v + l * .5)], want=n)
             a.add([q - side * w * .5, q + side * w * .62, e + side * w * r.uniform(-.25, .3)], nn, [(u, v + l * .5), (u + w, v + l * .5), (u + w * .4, v + l)], want=n)
     split(m, a, "weed") if not near else a.put(m, "weed", True)

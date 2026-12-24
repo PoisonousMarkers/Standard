@@ -57,23 +57,24 @@ def skin(k, prof, a, b, pitch, base, gap=.035, mat="wall", skip=(), rng=None):
         d /= L; out = np.array([-d[1], d[0]]); nrm = np.array((0, out[1], out[0])); e = d * min(gap, L * .2); back = -out * gap; joints = L > 1.5
         for i in range(n):
             if i in skip: continue
-            k.shift = sh[i]; u0, u1 = us[i], us[i + 1]; g = gap if joints else .0; c0, c1 = np.array(p) + (e if joints else 0), np.array(q) - (e if joints else 0); r0, r1 = np.array(p) + back, np.array(q) + back
+            k.shift = sh[i]; u0, u1 = us[i], us[i + 1]; g = gap if joints else .0; lifts = joints and mat != "side"; c0, c1 = np.array(p) + (e if lifts else 0), np.array(q) - (e if lifts else 0); r0, r1 = np.array(p) + back, np.array(q) + back
             kw = dict(mat=mat, base=base[j] if isinstance(base, list) else base)
             k.face([P(u0 + g, c0), P(u1 - g, c0), P(u1 - g, c1), P(u0 + g, c1)], nrm, **kw)
             if joints:
                 k.face([P(u0, r0), P(u0 + g, c0), P(u0 + g, c1), P(u0, r1)], nrm - (1, 0, 0), **kw); k.face([P(u1, r0), P(u1 - g, c0), P(u1 - g, c1), P(u1, r1)], nrm + (1, 0, 0), **kw)
+            if lifts:
                 k.face([P(u0, r0), P(u1, r0), P(u1 - g, c0), P(u0 + g, c0)], nrm - np.array((0, d[1], d[0])), **kw); k.face([P(u0, r1), P(u1, r1), P(u1 - g, c1), P(u0 + g, c1)], nrm + np.array((0, d[1], d[0])), **kw)
     k.shift = 0.0
 
 
-def bx(k, x0, x1, y0, y1, z0, z1, mat="wall", base=0.0, c=0.0, near=False, skip="b", style="clean"): k.box((x0, y0, z0), (x1, y1, z1), c, mat, base, style, skip, near)
+def bx(k, x0, x1, y0, y1, z0, z1, mat="wall", base=0.0, c=0.0, near=False, skip="b", style="clean"): k.box((x0, y0, z0), (x1, y1, z1), c if min(x1 - x0, y1 - y0, z1 - z0) > .45 else 0, mat, base, style, skip + ("sb" if near else ""), near)
 
 
 def bar(k, a, b, w, mat="steel", near=False, d=None):
     """A square bar between two points."""
-    a, b = np.asarray(a, float), np.asarray(b, float); t = unit(b - a); u = np.cross(t, (0, 1, 0) if abs(t[1]) < .9 else (0, 0, 1)); u = unit(u) * w / 2; v = unit(np.cross(u, t)) * (d or w) / 2; q = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+    a, b = np.asarray(a, float), np.asarray(b, float); t = unit(b - a); u = np.cross(t, (0, 1, 0) if abs(t[1]) < .9 else (0, 0, 1)); u = unit(u) * w / 2; v = unit(np.cross(u, t)) * (d or w) / 2; q = [(-1, -.7), (1, -.7), (0, 1.1)] if near else [(-1, -1), (1, -1), (1, 1), (-1, 1)]; c = len(q)      # what is seen from near only has three sides
     A, B = [a + u * i + v * j for i, j in q], [b + u * i + v * j for i, j in q]
-    for i in range(4): j = (i + 1) % 4; k.face([A[i], A[j], B[j], B[i]], u * (q[i][0] + q[j][0]) + v * (q[i][1] + q[j][1]), mat, near=near)
+    for i in range(c): j = (i + 1) % c; k.face([A[i], A[j], B[j], B[i]], u * (q[i][0] + q[j][0]) + v * (q[i][1] + q[j][1]), mat, near=near)
 
 
 def rail(k, pts, h=1.05, post=2.0, w=.05, near=True, mat="steel", rows=2):
@@ -88,9 +89,9 @@ def rail(k, pts, h=1.05, post=2.0, w=.05, near=True, mat="steel", rows=2):
 def ladder(k, x, z, y0, y1, w=.5, out=.16, cage=True):
     """Against a face at z that looks to -z."""
     for sg in (-1, 1): bar(k, (x + sg * w / 2, y0, z - out), (x + sg * w / 2, y1 + 1.0, z - out), .06, near=True)
-    for y in np.arange(y0 + .3, y1, .3): k.face([(x - w / 2, y, z - out), (x + w / 2, y, z - out), (x + w / 2, y + .036, z - out), (x - w / 2, y + .036, z - out)], (0, 0, -1), "steel", near=True); k.face([(x - w / 2, y + .036, z - out), (x + w / 2, y + .036, z - out), (x + w / 2, y, z - out + .04), (x - w / 2, y, z - out + .04)], (0, 1, 0), "steel", near=True)
+    for y in np.arange(y0 + .3, y1, .3): k.face([(x - w / 2, y, z - out), (x + w / 2, y, z - out), (x + w / 2, y + .036, z - out), (x - w / 2, y + .036, z - out)], (0, .5, -1), "steel", near=True)
     if not cage: return
-    ys = np.arange(max(y0 + 2.5, y0), y1 + .9, 1.5); a = np.linspace(0, math.pi, 5); ring = [(x + .42 * math.cos(t), z - out - .62 * math.sin(t)) for t in a]
+    ys = np.arange(max(y0 + 2.5, y0), y1 + .9, 2.1); a = np.linspace(0, math.pi, 5); ring = [(x + .42 * math.cos(t), z - out - .62 * math.sin(t)) for t in a]
     for y in ys:
         for p, q in zip(ring, ring[1:]): bar(k, (p[0], y, p[1]), (q[0], y, q[1]), .05, near=True)
     for p in ring[1:-1]: bar(k, (p[0], ys[0], p[1]), (p[0], ys[-1], p[1]), .04, near=True)
@@ -98,7 +99,7 @@ def ladder(k, x, z, y0, y1, w=.5, out=.16, cage=True):
 
 def streak(k, x, z, y0, y1, w, rng, near=False):
     """Water that leaks at y1 and runs down a face at z that looks to -z: a few dark wet strands, no two as long."""
-    for _ in range(1 if near else 2 + int(w > .6) + int(w > 1.2)):
+    for _ in range(1 if near else 1 + int(w > .4) + int(w > 1.2)):
         h = rng.uniform(.03, .11) * (1 + w * .5) / 2; u = x + rng.normal(0, w * .22); l = (y1 - y0) * rng.uniform(.35, 1.05); p = [(u, y1, h * .5), (u + rng.normal(0, .02), y1 - l * .3, h), (u + rng.normal(0, .05), y1 - l * .75, h * .7), (u + rng.normal(0, .06), y1 - l, .004)]
         for (a, ya, ha), (b, yb, hb) in zip(p, p[1:]): k.face([(a - ha, ya, z - .012), (a + ha, ya, z - .012), (b + hb, yb, z - .012), (b - hb, yb, z - .012)], (0, 0, -1), "wet", near=near)
 
@@ -166,7 +167,7 @@ def bay_wall(k, f, a, b, base, rng, stair=0):
     x = a + w * (.5 if not stair else 1 / 6); y = -1.2                  # the drain, its flap and what comes out of it
     k.lathe((x, y, F_), "z", [(-1.0, 1.02), (-1.0, .86), (-.2, .86)], 18, "far_steel"); k.lathe((x, y, F_), "z", [(0, 1.02), (-1.0, 1.02)], 18, "far_steel"); k.lathe((x, y, F_ - .2), "z", [(0, .87), (0, 0)], 18, "seal"); k.lathe((x, y, F_), "z", [(0, 1.35), (-.14, 1.35), (-.14, 1.0)], 18, "far_steel")
     streak(k, x, f, base + .4, -4.6, 1.9, rng); streak(k, x, F_, -3.5, y - .9, 1.2, rng)
-    for y in (2.4, 2.75): bar(k, (a, y, F_ - .16), (b, y, F_ - .16), .16, "cable"); [bx(k, q - .05, q + .05, 2.2, 2.95, F_ - .28, F_, "steel", near=True) for q in np.arange(a + 1, b, 2.4)] if y < 2.5 else None
+    for y in (2.4, 2.75): bar(k, (a, y, F_ - .16), (b, y, F_ - .16), .16, "cable"); [bx(k, q - .05, q + .05, 2.2, 2.95, F_ - .28, F_, "steel", near=True) for q in np.arange(a + 1, b, 4.0)] if y < 2.5 else None
     if stair: stairs(k, a + w * .5, F_ - .02, -3.55, 14.9, rng)
 
 
@@ -178,7 +179,7 @@ def stairs(k, x, z, y0, y1, rng, run=5.2):
     for i in range(n):
         s = 1 if i % 2 == 0 else -1; za = zf + (.1 if i % 2 else 1.2); a, b = np.array([x - s * run / 2, y0 + i * h, 0]), np.array([x + s * run / 2, y0 + (i + 1) * h, 0])
         for zz in (za, za + d): bar(k, a + (0, 0, zz), b + (0, 0, zz), .08, "far_steel", d=.34)
-        for j in range(12): q = a + (b - a) * (j + .5) / 12; bx(k, q[0] - .16, q[0] + .16, q[1] + .02, q[1] + .07, za, za + d, "steel", skip="", near=True)
+        for j in range(12): q = a + (b - a) * (j + .5) / 12; k.face([(q[0] - .16, q[1] + .07, za), (q[0] + .16, q[1] + .07, za), (q[0] + .16, q[1] + .07, za + d), (q[0] - .16, q[1] + .07, za + d)], (0, 1, 0), "steel", near=True)
         k.face([a + (0, -.05, za), b + (0, -.05, za), b + (0, -.05, za + d), a + (0, -.05, za + d)], (0, -1, 0), "seal"); k.face([a + (0, -.03, za), b + (0, -.03, za), b + (0, -.03, za + d), a + (0, -.03, za + d)], (0, 1, 0), "steel")
         for zz in (za, za + d): bar(k, a + (0, 1.0, zz), b + (0, 1.0, zz), .07, "steel"); [bar(k, a + (b - a) * t + (0, 0, zz), a + (b - a) * t + (0, 1.0, zz), .05, near=True) for t in (.05, .35, .65, .95)]
         e = x + s * (run / 2 + .6); y = y0 + (i + 1) * h; bx(k, e - .7, e + .7, y - .14, y, zf + .05, z, "far_steel", skip=""); o = e + s * .65; rail(k, [(o, y, z - .1), (o, y, zf + .1), (e - s * .6, y, zf + .1)], 1.0, 1.1, .055, False)
@@ -231,7 +232,7 @@ def pier(k, f, x, base, rng, i):
     s = -1 if i % 2 else 1; cx = x + s * 1.35                         # its cable, from a box at head height up to the housing
     bar(k, (cx, base + 2.6, z0 - .07), (cx, y0 + .4, z0 - .07), .09, "cable"); bar(k, (cx + .14, base + 2.6, z0 - .07), (cx + .14, y0 + .4, z0 - .07), .06, "cable", True); bx(k, cx - .28, cx + .34, base + 1.75, base + 2.6, z0 - .15, z0, "plate", base=-9, c=.03, skip="s")
     for yy in np.arange(base + 3.4, y0, 1.6): bx(k, cx - .1, cx + .24, yy, yy + .07, z0 - .13, z0, "steel", near=True)
-    for sg in (-1, 1): k.tube([(x + sg * 3.55 + .22 * math.cos(t), base + 3.4 + .30 * math.sin(t), z0 + .45 - .12) for t in np.linspace(0, math.tau, 9)], .045, 5, "steel", True)      # rings
+    for sg in (-1, 1): k.tube([(x + sg * 3.55 + .22 * math.cos(t), base + 3.4 + .30 * math.sin(t), z0 + .45 - .12) for t in np.linspace(0, math.tau, 7, endpoint=False)], .05, 3, "steel", True, closed=True)      # rings
     if i % 2 == 0: lampbox(k, x, y0 - .75, z0)
     for _ in range(int(rng.integers(1, 4))): streak(k, x + rng.uniform(-2, 2), z0, rng.uniform(1, 6), 12.5, rng.uniform(.2, .6), rng)
     k.shift = 0.0
@@ -315,22 +316,22 @@ def caisson(k, L, g, y0, top, rng, i, ends):
     if g < 3: wrack(k, a, e, [(.36, g + 1.565), (-.015, g + 1.25), (-.03, g + .2)], rng)
     for x in (L * .25, L * .75):                                      # timbers for ships that no longer come
         if rng.uniform() < .8: t0 = g + 2.1 + (rng.uniform(1, 3) if rng.uniform() < .3 else 0); bx(k, x - .19, x + .19, t0, top - 1.7, .42, .8, "plate", base=t0 - 3, c=.04, skip="s")
-    for j in range(4):                                                # where the box was filled: round covers
-        x = 2.4 + j * 4.4; a_ = [(math.cos(t), math.sin(t)) for t in np.arange(8) * math.tau / 8 + .39]; k.lathe((x, top - 2.5, .76), "z", [(-.10, .36), (-.10, .46), (0, .46)], 8, "far_steel"); k.face([(x + .37 * c, top - 2.5 + .37 * d, .74) for c, d in a_], (0, 0, -1), "seal")
+    for j in (0, 1, 3) if i % 3 else (0, 2):                            # where the box was filled: round covers
+        x = 2.4 + j * 4.4; a_ = [(math.cos(t), math.sin(t)) for t in np.arange(7) * math.tau / 7 + .39]; k.lathe((x, top - 2.5, .76), "z", [(-.10, .37), (-.05, .48)], 7, "far_steel"); k.face([(x + .37 * c, top - 2.5 + .37 * d, .74) for c, d in a_], (0, 0, -1), "seal")
         if rng.uniform() < .55: streak(k, x + rng.uniform(-.15, .15), .75, max(g + 2, top - rng.uniform(4, 7)), top - 2.85, rng.uniform(.2, .5), rng)
     if i % 2: ladder(k, L * .5, .75, g + 2.0, top, cage=False); k.face([(L * .5 - .45, g + 2, .738), (L * .5 + .45, g + 2, .738), (L * .5 + .45, top - 1.5, .738), (L * .5 - .45, top - 1.5, .738)], (0, 0, -1), "seal")
-    for x in (1.6, L - 1.6): k.tube([(x + .15 * math.cos(t), g + 3.4 + .19 * math.sin(t), .66) for t in np.linspace(0, math.tau, 6, endpoint=False)], .03, 3, "steel", True, closed=True); bx(k, x - .12, x + .12, g + 3.5, g + 3.72, .62, .75, "far_steel", near=True)
+    for x in ((1.6,) if i % 2 else (L - 1.6,)): k.tube([(x + .15 * math.cos(t), g + 3.4 + .19 * math.sin(t), .66) for t in np.linspace(0, math.tau, 6, endpoint=False)], .03, 3, "steel", True, closed=True); bx(k, x - .12, x + .12, g + 3.5, g + 3.72, .62, .75, "far_steel", near=True)
     # the wave wall at the back of the crest, bollards and what else was left up there
     h = 1.15; w0, w1 = a, e
     if rng.uniform() < .4: (w0, w1) = (a, e - rng.uniform(4, 11)) if rng.uniform() < .5 else (a + rng.uniform(4, 11), e)
     jag(k, [(w0, top + h * (.4 if w0 > a else 1)), (w0 + .9, top + h), (w1 - 1.1, top + h), (w1, top + h * (.55 if w1 < e else 1))], top - .1, 7.2, .45, b - 9)
     for x in (4.5, 13.5):
-        if rng.uniform() < .7: k.lathe((x, top, 1.6), "y", [(0, .42), (.12, .42), (.18, .24), (.6, .24), (.66, .36), (.82, .36), (.88, .2), (.88, 0)], 10, "far_steel")
+        if rng.uniform() < .7: k.lathe((x, top, 1.6), "y", [(0, .4), (.6, .22), (.64, .38), (.86, .30), (.86, 0)], 5, "far_steel")
     if rng.uniform() < .35: x = rng.uniform(5, 13); bar(k, (x, top, 6.6), (x + rng.uniform(-.8, .8), top + rng.uniform(3, 6), 6.6 + rng.uniform(-.3, .3)), .22, "far_steel")      # what is left of a lamp post
     if rng.uniform() < .22: x = rng.uniform(3, 12); bx(k, x, x + 2.6, top, top + 2.0, 4, 6.2, "wall", base=b - 9, c=.15)
 
 
-def wrack(k, a, b, over, rng, density=2.0, high=.95):
+def wrack(k, a, b, over, rng, density=.60, high=.95):
     """Bladderwrack that grows on a ledge and hangs over its edge. over: (z, y) on the ledge, at the edge, and down the face."""
     P, N, U, I = [], [], [], []; (z0, y0), (z1, y1), (z2, y2) = over; x = a + .1; run = y1 - y2
     while x < b - .1:
@@ -371,18 +372,17 @@ def breach(k, L, g, y0, top, rng, first, last, high):
     """The sea came through: the front of the box is down to a stump, its cells are open and full of what fell."""
     import flats as F
     b = heel(g); hi = top + .25; front = broken_line(rng, .1, L - .1, g + 2.55, hi); jag(k, front, y0, .15, .6, b)
-    for x, y in front[1:-1:2]: F.bars(k, x, y - .15, .45, int(rng.integers(1, 4)), ("x", .8), (rng.uniform(-.3, .3), 1, rng.uniform(-.5, .2)), rng.uniform(.7, 1.6), .022)
+    for x, y in front[2:-1:4]: F.bars(k, x, y - .15, .45, 1, ("x", .8), (rng.uniform(-.3, .3), 1, rng.uniform(-.5, .2)), rng.uniform(.7, 1.6), .022)
     for j, x in enumerate((.2, L / 3, 2 * L / 3, L - .8)):            # the walls between the cells, higher toward the back
         n = 5; zs = np.linspace(.7, 9.2, n + 1); ys = [top - .2 + rng.uniform(-.5, .6) + 2.6 * (q / 9) ** 1.6 * rng.uniform(.3, 1.2) for q in zs]
         for (za, ya), (zb, yb) in zip(zip(zs, ys), zip(zs[1:], ys[1:])):
             for X, s in ((x, -1), (x + .5, 1)): k.face([(X, y0, za), (X, y0, zb), (X, yb, zb), (X, ya, za)], (s, 0, 0), "wall", b)
             k.face([(x, ya, za), (x, yb, zb), (x + .5, yb, zb), (x + .5, ya, za)], (0, 1, -.3), "concrete", style="clean")
-        F.bars(k, x + .25, ys[-2] - .1, zs[-2], 3, ("z", 1.2), (0, 1, -.2), 1.3, .022)
     back = broken_line(rng, .1, L - .1, top - .3, top + 2.4, 1.6); jag(k, back, y0, 9.2, .6, b)
     for j in range(3):                                                # the cells: silt, and lumps in it
         x0, x1 = .2 + j * L / 3 + .3, (j + 1) * L / 3 - .1; c = (x0 + x1) / 2; k.face([(x0 - .3, top - 1.1, .7), (x1 + .4, top - 1.1, .7), (x1 + .4, top - .5, 9.3), (x0 - .3, top - .5, 9.3)], (0, 1, -.05), "silt")
-        for _ in range(int(rng.integers(3, 6))):
-            r = rng.uniform(.5, 1.25); k.push(rng.uniform(x0 + .5, x1 - .5), top - 1.0 + rng.uniform(-.1, .5), rng.uniform(1.4, 8), rng.uniform(0, 360)); F.lump(k, r, r * rng.uniform(.7, 1.1), int(rng.integers(1e9)), sides=6); k.pop()
+        for _ in range(int(rng.integers(1, 4))):
+            r = rng.uniform(.6, 1.45); k.push(rng.uniform(x0 + .5, x1 - .5), top - 1.0 + rng.uniform(-.1, .5), rng.uniform(1.4, 8), rng.uniform(0, 360)); F.lump(k, r, r * rng.uniform(.7, 1.1), int(rng.integers(1e9)), sides=6); k.pop()
     slabs = [(rng.uniform(3, L - 3), rng.uniform(3, 6)) for _ in range(2)]
     for x, z in slabs:                                                # and pieces of its front and its deck, tipped into them
         F.spin(k, x, top - .4, z, rng.uniform(-40, 40), rng.uniform(-48, -20), rng.uniform(-14, 14)); w, h = rng.uniform(1.6, 2.6), rng.uniform(1.2, 2.2); k.box((-w, -.3, -h), (w, .22, h), .05, style="clean", skip=""); F.bars(k, 0, 0, h, 4, ("x", 1.5), (0, .1, 1), 1.0, .022); k.pop()
