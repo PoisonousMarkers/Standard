@@ -419,7 +419,8 @@ TEST_CASE("storage screen: free kit, the same again, and all away") {
     CHECK(b.changed == 0);
     b.press("storage_free_kit");
     CHECK(b.home.hasFreeKit());
-    CHECK(b.kit(0).item == "bodkin");
+    CHECK(b.kit(0).item == "gaff");
+    CHECK(b.kit(1).item == "bodkin");
     CHECK(b.reads("Free"));
     b.focus(kGun);
     b.key(SDL_SCANCODE_E);

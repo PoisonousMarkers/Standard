@@ -276,6 +276,43 @@ TEST_CASE("campaign: going down costs what the difficulty says") {
     }
 }
 
+TEST_CASE("campaign: the free kit brings no money, however the raid ends") {
+    for (const Difficulty hard : {Difficulty::Calm, Difficulty::Fair, Difficulty::Spring})
+        for (const bool down : {false, true}) {
+            CAPTURE(static_cast<int>(hard));
+            CAPTURE(down);
+            Folder d("free");
+            Start a(d);
+            REQUIRE(a.game.startNew());
+            a.game.profile.difficulty = hard;
+            a.game.home.add("halyard_barrel_long", 1); // yours: their rifle takes none of your parts
+            for (int raid = 0; raid < 3; ++raid) {
+                a.game.home.freeKit();
+                if (raid == 0) CHECK(a.game.home.move({Where::Storage, 0}, {Where::Kit, Pack::kGuns}, 1) == 0);
+                const Counts mine = owned(a.game);
+                const i64 money = a.game.town.money();
+                Ground g(a.game);
+                a.game.goOut(g.raid);
+                CHECK(g.raid.loot().pack.count("gaff") == 1);
+                if (const auto& lost = g.raid.raid()->lostPack()) { // the one from before, picked up again
+                    g.raid.sim().motor().teleport(lost->at + vec3(0, 0.1f, 0));
+                    g.raid.step({}, {true}, kDt);
+                }
+                down ? g.fall() : g.leave();
+                const RaidReport r = a.game.finish(g.raid);
+                CHECK(r.freeKit);
+                CHECK(r.worth == 0);
+                for (const LootRules::KitItem& k : shipped().items.rules.freeKit) {
+                    CAPTURE(k.item);
+                    CHECK(owned(a.game).count(k.item) == 0);
+                    for (const Trader& t : shipped().market.traders) CHECK(a.game.town.sell(t.id, k.item, 1).count == 0);
+                }
+                if (!down) CHECK(owned(a.game) == mine);
+                CHECK(a.game.town.money() == money);
+            }
+        }
+}
+
 TEST_CASE("campaign: a lost pack is there in the next raid, and given back if that raid is called off") {
     Folder d("lost");
     Start a(d);

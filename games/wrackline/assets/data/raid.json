@@ -52,16 +52,24 @@
   },
   "Free Kit": [
     {
+      "item": "gaff",
+      "count": 1
+    },
+    {
       "item": "bodkin",
       "count": 1
     },
     {
+      "item": "halyard_round",
+      "count": 72
+    },
+    {
       "item": "bodkin_round",
-      "count": 24
+      "count": 60
     },
     {
       "item": "bandage",
-      "count": 1
+      "count": 2
     },
     {
       "item": "small_pack",

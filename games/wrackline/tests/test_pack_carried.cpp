@@ -144,7 +144,7 @@ TEST_CASE("carried: the free kit is handed back, whatever happens") {
             const Json before = l.home.storage.save();
             l.home.freeKit();
             l.begin(d);
-            CHECK(l.carried.count("bodkin_round") == 24);
+            CHECK(l.carried.count("bodkin_round") == l.data.rules.inFreeKit("bodkin_round"));
             if (down) l.goDown();
             else l.walkOut();
             CHECK(l.raid->result().home.empty());
