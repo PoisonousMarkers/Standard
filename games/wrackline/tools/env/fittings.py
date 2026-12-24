@@ -204,7 +204,7 @@ def leak(m, x, y, z, yaw=0, l=1.4, w=.2):
 
 
 # --- What tells one room from the next, and what people put down ------------------------------------------------------------------
-kit.MATERIALS.setdefault("timber", (2, 2)); kit.MATERIALS.setdefault("cabin", (4, 4)); kit.PLAIN.setdefault("sailcloth", dict(color=(.066, .062, .050), rough=.95))
+kit.MATERIALS.setdefault("timber", (2, 2)); kit.MATERIALS.setdefault("cabin", (4, 4)); kit.PLAIN.setdefault("sailcloth", dict(color=(.043, .040, .033), rough=.95))
 
 
 def lining(m, x, y, z, yaw, w, h, mat="timber", cap=True, gone=(), t=.03, seam=1.2):
@@ -264,10 +264,10 @@ def suitcase(m, x, y, z, yaw=0, w=.62, h=.42, d=.2, lie=False, mat="hull", strap
 
 def sack(m, x, y, z, r=.26, h=.5, yaw=0.0, mat="sailcloth"):
     """A kit bag or a bundle, slumped, its neck tied: cloth, so nothing about it is round."""
-    g = m.rng; m.push(x, y, z, yaw); prof = [(0, .55), (.04, .92), (.16, 1.08), (.36, 1.02), (.56, .86), (.72, .56), (.80, .20), (.86, .22), (.97, .40), (1.0, .10)]; n = 13; ph = g.uniform(0, 6.28, 4); lx, lz = g.uniform(-.25, .25, 2) * r; P = np.zeros((len(prof), n + 1, 3))
+    g = m.rng; m.push(x, y, z, yaw); prof = [(0, .55), (.04, .92), (.16, 1.08), (.36, 1.02), (.56, .86), (.72, .56), (.80, .20), (.86, .22), (.97, .40), (1.0, .10)]; n = 24; ph = g.uniform(0, 6.28, 4); lx, lz = g.uniform(-.25, .25, 2) * r; P = np.zeros((len(prof), n + 1, 3))
     for i, (v, q) in enumerate(prof):
-        fold = .05 + .22 * max(0, v - .4)
-        for k in range(n + 1): t = (k % n) * math.tau / n; f = r * q * (1 + .13 * math.sin(2 * t + ph[0]) + .07 * math.sin(3 * t + ph[1] + v * 3) + fold * math.sin(6 * t + ph[2]) * (.5 + .5 * math.sin(t + ph[3]))); P[i, k] = (f * math.cos(t) * 1.12 + lx * v * v * 2, max(0, h * v + (.03 * h * math.sin(3 * t + ph[1]) if 0 < i < 7 else 0)), f * math.sin(t) * .9 + lz * v * v * 2)
+        fold = (.045 + .30 * max(0, v - .35)) * (.35 + .65 * min(1, v * 5))
+        for k in range(n + 1): t = (k % n) * math.tau / n; f = r * q * (1 + .13 * math.sin(2 * t + ph[0]) + .07 * math.sin(3 * t + ph[1] + v * 3) + fold * (abs(math.sin(3.5 * t + ph[2] + v * .9)) - .6) * 1.5 + .05 * math.sin(v * 17 + 2 * t + ph[3]) * (0 < i < 6)); P[i, k] = (f * math.cos(t) * 1.12 + lx * v * v * 2, max(0, h * v + (.03 * h * math.sin(3 * t + ph[1]) if 0 < i < 7 else 0)), f * math.sin(t) * .9 + lz * v * v * 2)
     N = K.norm(np.cross(np.gradient(P, axis=0), np.gradient(P, axis=1))); c = P.mean(1, keepdims=True); N *= np.where(((P - c) * N).sum(-1, keepdims=True) < 0, -1, 1); I = []; Q = P.reshape(-1, 3); M = N.reshape(-1, 3)
     for i in range(len(prof) - 1):
         for k in range(n):
