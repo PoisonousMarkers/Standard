@@ -29,7 +29,7 @@ c=bpy.data.cameras.new("c"); cam=bpy.data.objects.new("c",c); sc.collection.obje
 cen,span={"helmet":((0,0,1.66),.40),"arms":((.42,0,1.26),.62),"legs":((0.02,0,.55),1.02)}[name.split("_")[0]]
 ims=[]
 from PIL import Image
-for i,v in enumerate(((-.55,-1,.12),(1,-.12,.05),(.6,1,.25),(0.05,-1,0))):
+for i,v in enumerate(((-.55,-1,.12),(1,-.12,.05),(.6,1,.25),(0.05,1,.12))):
     v=Vector(v).normalized(); d=span/(2*math.tan(c.angle/2)); cam.location=Vector(cen)+v*d; cam.rotation_euler=v.to_track_quat("Z","Y").to_euler()
     sc.render.resolution_x=sc.render.resolution_y=640; sc.render.filepath=f"{TMP}/{i}.png"; bpy.ops.render.render(write_still=True); ims.append(Image.open(sc.render.filepath).convert("RGB"))
 w=Image.new("RGB",(2560,640)); [w.paste(im,(640*i,0)) for i,im in enumerate(ims)]; w.save(out)

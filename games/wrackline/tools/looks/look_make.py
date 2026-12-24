@@ -66,7 +66,7 @@ def weld(me, d):
     n = len(bm.faces); bm.to_mesh(me); bm.free(); return n
 for i, (o, p) in enumerate(main):
     m = matname(o)
-    want = 40 if m == "led_blue" else int(BUDGET * o["area"] ** .8 / area) if o in plates else 260 if o["size"] > .05 else 150
+    want = 80 if m == "led_blue" else int(BUDGET * o["area"] ** .8 / area) if o in plates else 260 if o["size"] > .05 else 150
     if HELM and m == "visor" and o in plates: want = 800
     if HELM and m == "trim" and o in plates: want = 1300
     q = bpy.data.objects.new("low", o.data.copy()); C.scene.collection.objects.link(q)
