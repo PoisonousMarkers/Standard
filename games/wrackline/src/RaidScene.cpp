@@ -1338,6 +1338,7 @@ void RaidScene::selftestStep() {
         if (m_sub == 5 && t == 4) tap(SDL_SCANCODE_G);
         if (m_sub == 5 && t > 4 && until(!m_screen.visible(), "G closes it again")) {
             check(m_page == Page::Play && m_sim->alive(), "and you are back in the raid");
+            m_sim->setHealth(100.0f); // a machine may have hit you meanwhile
             m_foundWas = m_loot->pack.count("halyard_round");
             go(8);
         }
