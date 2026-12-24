@@ -134,6 +134,7 @@ void Sim::spawnPosts() {
     m_physics.sync();
     m_context.taken.clear();
     m_context.attacks.clear();
+    m_context.lastBehind = -1.0e9f;
     m_nextId = 1; // the same numbers every time: a saved raid knows them by these
     for (const Post& p : m_field->posts) spawn(Area::Raid, p.kind, p.at.position, p.at.yaw, p.home, p.route);
 }
@@ -734,6 +735,8 @@ void Sim::refreshContext() {
     now.crouched = m_motor && m_motor->crouched();
     now.height = now.crouched ? m_t.move.crouchHeight : m_t.move.standHeight;
     now.alive = alive();
+    now.yaw = m_yaw;
+    now.looks = m_field.has_value(); // not in the yard, where the first tests were made
     m_past.push_back(now);
     if (m_past.size() > 90) m_past.erase(m_past.begin());
     m_context.player = now;
@@ -817,6 +820,10 @@ void Sim::step(PlayerInput in, float dt) {
     ++m_steps;
     // With the gadgets a machine that has come after you hears you wherever you are: a bell has to work on it.
     const auto listens = [this](const Robot& r) { return m_homes[r.id()] == m_area || (m_gadgetsOn && r.mood() != Mood::Working); };
+    m_context.crew.clear();
+    for (const auto& r : m_robots)
+        if (m_field) m_context.crew.push_back(r->mate());
+    m_context.chase = m_field ? m_t.robots.chase : 0.0f; // the areas of the yard lie side by side
     m_hearing.practice(m_area == Area::Range);
     m_hearing.step(m_context, m_robots, listens, dt);
     m_noiseShown = std::max(m_hearing.loudest(), m_noiseShown - std::max(m_noiseShown * 2.5f, 8.0f) * dt);

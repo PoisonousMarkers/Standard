@@ -1,5 +1,6 @@
 #include "Chassis.h"
 #include <algorithm>
+#include <array>
 #include <numeric>
 
 namespace wl {
@@ -66,29 +67,103 @@ void Chassis::go(const Navigation& nav, const vec3& from, const vec3& to, float 
 
 void Chassis::stop() { m_path.clear(); }
 
+// To where there is most room, within a metre and a half.
+void Chassis::backsOff(const Navigation& nav, const vec3& position, float yaw) {
+    float most = -1.0e9f;
+    for (int i = 0; i < 12; ++i) {
+        const vec3 way = yawForward(yaw + math::kTau * static_cast<float>(i) / 12.0f), to = position + way * 1.5f;
+        const NavRayHit wall = nav.raycast(position, to);
+        const vec3 at = wall ? wall.point : to;
+        const float score = glm::length(at - position) - 0.2f * glm::dot(way, yawForward(yaw)); // rather back than on
+        if (score > most) most = score, m_aside = at;
+    }
+    m_yields = 1.2f;
+}
+
+// Out of the way of that one: off the line it wants to go, and not far.
+void Chassis::makesRoom(const Navigation& nav, const vec3& position, const Mate& other) {
+    constexpr float kAside = 2.6f; // s, PLACEHOLDER
+    vec3 line = glm::length(vec2(other.wants.x, other.wants.z)) > 0.1f ? other.wants : position - other.at;
+    line = glm::normalize(vec3(line.x, 0.0f, line.z) + vec3(0, 0, 1.0e-4f));
+    float most = -1.0e9f;
+    for (int i = 0; i < 16; ++i) {
+        const float a = math::kTau * static_cast<float>(i) / 16.0f, r = i % 2 ? 2.4f : 4.5f;
+        const vec3 to = position + vec3(std::cos(a) * r, 0.0f, std::sin(a) * r);
+        const NavRayHit wall = nav.raycast(position, to);
+        const vec3 at = wall ? wall.point : to, off = at - other.at;
+        const float along = glm::dot(off, line), across = std::abs(off.x * line.z - off.z * line.x);
+        float score = 2.0f * std::min(across, m_radius + other.radius + 0.4f) + 0.15f * along - 0.2f * r;
+        for (const Mate& m : m_crew) // nor into the next one
+            if (m.id != m_id && m.id != other.id && !m.flies && glm::length(vec2(at.x - m.at.x, at.z - m.at.z)) < m_radius + m.radius) score -= 2.0f;
+        if (score > most) most = score, m_aside = at;
+    }
+    m_yields = kAside;
+    m_held = 0.0f;
+}
+
+// The way it has to go (m/s) instead of `want`. Two that keep each other from getting on: one of them makes room.
+vec3 Chassis::clearOf(const Navigation& nav, const vec3& position, float yaw, const vec3& want, float dt) {
+    constexpr float kPatience = 1.0f, kShoves = 3.0f; // s, PLACEHOLDERS
+    const vec3 now = yawForward(yaw) * m_speed;
+    const auto open = [&](const vec3& way) { return !nav.raycast(position, position + way * 0.7f); };
+    std::vector<Mate> alive; // for a moment it pushes past the wrecks that lie in its way
+    if (m_shoves > 0.0f) std::copy_if(m_crew.begin(), m_crew.end(), std::back_inserter(alive), [](const Mate& m) { return !m.dead; });
+    const std::span<const Mate> crew = m_shoves > 0.0f ? std::span<const Mate>(alive) : m_crew;
+    const vec3 way = keepsClear(crew, m_id, position, m_radius, m_weight, want, now, open);
+    const float gets = glm::length(want) > 0.05f ? glm::dot(way, want) / glm::dot(want, want) : 1.0f;
+    m_held = gets < 0.3f || (m_blocked && gets < 2.0f) ? m_held + dt : std::max(m_held - 2.0f * dt, 0.0f);
+    if (m_held < kPatience) return way;
+    const Mate* other = inTheWay(crew, m_id, position, m_radius, want, 4.0f);
+    if (!other) return way;
+    if (other->dead) m_shoves = kShoves, m_held = 0.0f;
+    else if (givesWay(m_weight, m_id, *other) && other->held > 0.0f) makesRoom(nav, position, *other);
+    return way;
+}
+
 void Chassis::drive(const Navigation& nav, vec3& position, float& yaw, float turnRate, float acceleration, float dt) {
     const vec3 from = position;
     m_sincePath += dt;
     float wantSpeed = 0.0f, wantTurn = m_turnOnly;
     m_turnOnly = 0.0f;
+    m_wants = vec3(0.0f);
+    m_shoves = std::max(m_shoves - dt, 0.0f);
+    m_yields = m_staysPut ? 0.0f : std::max(m_yields - dt, 0.0f);
+    if (!m_staysPut && m_yields <= 0.0f && !going()) // one that has to get by here has been waiting
+        for (const Mate& m : m_crew)
+            if (m.id != m_id && m.held > 0.7f && givesWay(m_weight, m_id, m) && inTheWay(std::array{asMate(position)}, m.id, m.at, m.radius, m.wants, 1.5f)) {
+                makesRoom(nav, position, m);
+                break;
+            }
     // Corners already reached.
     const auto to = [&](size_t i) { return vec3(m_path[i].x - position.x, 0.0f, m_path[i].z - position.z); };
     while (going() && glm::length(to(m_corner)) < (m_corner + 1 < m_path.size() ? 0.5f : 0.35f))
         if (++m_corner >= m_path.size()) m_path.clear();
-    if (going()) {
-        const vec3 d = to(m_corner);
+    if (going() || m_yields > 0.0f) {
+        vec3 d = m_yields > 0.0f ? vec3(m_aside.x - position.x, 0.0f, m_aside.z - position.z) : to(m_corner);
+        if (m_yields > 0.0f && glm::length(d) < 0.3f) d = vec3(0.0f);
+        float topSpeed = m_yields > 0.0f ? std::max(m_topSpeed, 1.5f) : m_topSpeed;
+        bool aside = false;
+        if (!m_crew.empty() && nav.hasNavMesh() && glm::length(d) > 0.01f) {
+            const vec3 want = glm::normalize(d) * std::max(topSpeed, 0.1f), way = clearOf(nav, position, yaw, want, dt);
+            m_wants = want;
+            if (way != want || m_yields > 0.0f) {
+                aside = true;
+                topSpeed = glm::length(vec2(way.x, way.z));
+                if (topSpeed > 0.05f) d = vec3(way.x, 0.0f, way.z) * std::max(glm::length(d) / topSpeed, 1.0f);
+            }
+        }
         const float ahead = wrap(std::atan2(-d.x, -d.z) - yaw);
         // Which end leads: decided when it matters, and kept unless the other is much better.
-        if (!m_reverse) m_backwards = false;
+        if (!m_reverse && !aside) m_backwards = false;
         else if (std::abs(ahead) > (m_backwards ? 1.3f : 1.85f)) m_backwards = true;
         else m_backwards = false;
         const float off = m_backwards ? wrap(ahead + math::kPi) : ahead;
         wantTurn = math::clamp(off * 5.0f, -turnRate, turnRate);
         float left = glm::length(d);
-        for (size_t i = m_corner + 1; i < m_path.size(); ++i) left += glm::length(m_path[i] - m_path[i - 1]);
+        for (size_t i = m_corner + 1; m_yields <= 0.0f && i < m_path.size(); ++i) left += glm::length(m_path[i] - m_path[i - 1]);
         // Slows down for the end, and turns before it drives.
         const float aligned = math::saturate((1.0f - std::abs(off)) / 0.75f);
-        wantSpeed = std::min(m_topSpeed, std::sqrt(2.0f * 0.7f * acceleration * left)) * aligned;
+        wantSpeed = std::min(topSpeed, std::sqrt(2.0f * 0.7f * acceleration * left)) * aligned;
         // A corner tighter than it can turn at this speed.
         if (std::abs(off) > 0.15f) wantSpeed = std::min(wantSpeed, std::max(0.5f * glm::length(d) * turnRate / std::sin(std::min(std::abs(off), 1.57f)), 0.3f));
         if (m_scrape != 0.0f) { // glancing off a wall: ease off and turn along it
@@ -108,7 +183,18 @@ void Chassis::drive(const Navigation& nav, vec3& position, float& yaw, float tur
         const vec3 next = position + yawForward(yaw) * (m_speed * dt);
         // Stays on the navmesh: along a wall it scrapes past, straight into one it stops.
         const auto on = nav.nearestPoint(next, vec3(1.0f, 1.5f, 1.0f));
-        if (on && position.y < m_lowest && m_lean.x * m_speed < -0.03f * std::abs(m_speed)) { // down into the water: no
+        // Never into another one, whatever it wanted.
+        const auto into = [&](const vec3& p) {
+            return std::any_of(m_crew.begin(), m_crew.end(), [&](const Mate& m) {
+                if (m.id == m_id || m.flies || m.radius <= 0.0f || (m.dead && m_shoves > 0.0f) || std::abs(m.at.y - position.y) > 2.5f) return false;
+                const float room = 0.92f * (m_radius + m.radius) * (m.dead ? 0.7f : 1.0f), then = glm::length(vec2(p.x - m.at.x, p.z - m.at.z));
+                return then < room && then < glm::length(vec2(position.x - m.at.x, position.z - m.at.z));
+            });
+        };
+        m_blocked = on && into(*on);
+        if (m_blocked) {
+            m_speed *= 0.7f;
+        } else if (on && position.y < m_lowest && m_lean.x * m_speed < -0.03f * std::abs(m_speed)) { // down into the water: no
             m_atWater = true;
             m_speed *= 0.8f;
             m_stuck += dt;
@@ -130,6 +216,9 @@ void Chassis::drive(const Navigation& nav, vec3& position, float& yaw, float tur
         if (m_stuck > 0.8f) {
             m_stuck = 0.0f;
             stop();
+            // The second time at the same corner the same way does not lead past it either: off it, and then again.
+            if (glm::length(vec2(position.x - m_stuckAt.x, position.z - m_stuckAt.z)) < 0.5f) backsOff(nav, position, yaw);
+            m_stuckAt = position;
         }
     }
     m_rolled = glm::dot(position - from, yawForward(yaw)) / dt;

@@ -34,6 +34,9 @@ ChassisSpec spec(const Model* model) {
     return s;
 }
 
+constexpr float kWary = 0.65f; // share of the time it takes to notice you, while it has not forgotten the last time
+constexpr float kGoes = 10.0f; // s it may take to get to a sound
+
 float wrap(float a) { return std::remainder(a, math::kTau); }
 float yawTo(const vec3& d) { return std::atan2(-d.x, -d.z); }
 float flatDistance(const vec3& a, const vec3& b) { return glm::length(vec2(a.x - b.x, a.z - b.z)); }
@@ -195,34 +198,6 @@ void Robot::turretPose(World& w, float turretTurn) {
     w.get<Transform>(m_gun).rotation = turnX(pitch);
 }
 
-vec3 Robot::fightingSpot(RobotContext& c) {
-    const Numbers n = numbers(c.tuning->robots);
-    vec3 best = m_position;
-    float bestScore = -1.0e9f;
-    for (int i = 0; i < 16; ++i) {
-        const float a = c.random(0.0f, math::kTau), r = c.random(n.keepFrom + 1.0f, std::max(std::min(n.keepWithin, n.spots), n.keepFrom + 2.0f));
-        vec3 p = within(c, c.player.feet + vec3(std::cos(a) * r, 0.0f, std::sin(a) * r), 1.5f, c.player.feet);
-        const auto on = c.nav->nearestPoint(p);
-        if (!on || !dry(*on)) continue;
-        p = *on;
-        const float d = flatDistance(p, c.player.feet), way = flatDistance(p, m_position);
-        const vec3 from = p + vec3(0, n.gunHeight, 0), to = c.player.chest();
-        const float length = glm::length(to - from);
-        const bool sees = !c.physics->raycast(Ray{from, (to - from) / std::max(length, 0.01f)}, length, kLayerWorld);
-        float score = sees ? 6.0f : 0.0f;
-        if (d < n.keepFrom) score -= (n.keepFrom - d) * 1.5f;
-        if (d > n.keepWithin) score -= d - n.keepWithin;
-        score -= std::abs(way - 9.0f) * 0.25f;
-        if (way < 5.0f) score -= (5.0f - way) * 1.5f;                              // a shuffle is not a new spot
-        score -= 1.6f * std::abs(std::sin(wrap(yawTo(p - m_position) - m_yaw)));  // nor does it like turning on the spot
-        if (score > bestScore) {
-            bestScore = score;
-            best = p;
-        }
-    }
-    return best;
-}
-
 void Robot::droverShoot(RobotContext& c, float dt, bool sees) {
     const RobotTuning& t = c.tuning->robots;
     const bool onYou = droverAims(c, sees ? c.playerThen.chest() : m_lastSeen + vec3(0, 1.1f, 0), dt);
@@ -261,7 +236,7 @@ void Robot::droverShoot(RobotContext& c, float dt, bool sees) {
         }
         return;
     }
-    if (m_nextBurst <= 0.0f && sees && onYou && !m_dashing && m_sinceMove < 2 && c.mayAttack()) {
+    if (m_nextBurst <= 0.0f && sees && onYou && !m_dashing && m_sinceMove < 2 && !firesThrough(c.crew, m_id, from, c.player.chest()) && c.mayAttack(m_position)) {
         m_warn = std::max(t.burstWarning, 0.01f);
         emit(c, Fx::BarrelsSpin, from); // the name is from a gun it had once: what you hear is a gun charging up
     }
@@ -274,6 +249,7 @@ void Robot::droverFight(RobotContext& c, float dt, bool sees) {
     const bool busy = m_warn > 0.0f || m_shotsLeft > 0;
     m_moveTime += dt;
     if (busy) m_chassis->slow(droverPace(c, t.droverFiring));
+    if (takesCover(c, dt, sees)) return;
     if (m_dashing || m_moving) {
         // Without the wheels for a dash it stands there and cools.
         if (m_dashing && m_chassis->lost() >= 2 ? m_louvreTime <= 0.0f : arrived() || m_moveTime > 5.0f) m_dashing = m_moving = false;
@@ -304,7 +280,7 @@ void Robot::droverFight(RobotContext& c, float dt, bool sees) {
         halt();
         return;
     }
-    const vec3 spot = !sees && m_unseen > 1.0f ? within(c, m_lastSeen, 1.2f) : fightingSpot(c);
+    const vec3 spot = !sees && m_unseen > 1.0f ? huntingSpot(c) : fightingSpot(c);
     m_chassis->go(*c.nav, m_position, spot, droverPace(c, m_dashing ? t.droverDash : t.droverFight), true);
 }
 
@@ -390,9 +366,9 @@ void Robot::stepDrover(RobotContext& c, float dt) {
         float time = math::lerp(t.noticeNear, t.noticeFar, math::saturate((d - 5.0f) / std::max(n.sight - 5.0f, 1.0f)));
         if (c.player.crouched) time *= 2.0f;
         if (seen < 1.0f) time *= 1.5f;
+        if (wary()) time *= kWary;
         m_notice = std::min(m_notice + dt / std::max(time, 0.01f), 1.0f);
-        m_lastSeen = c.player.feet;
-        m_unseen = 0.0f;
+        saw(c);
         if (m_mood == Mood::Working && m_notice > 0.35f) setMood(c, Mood::Curious);
         if (m_notice >= 1.0f && m_mood != Mood::Hostile) setMood(c, Mood::Hostile);
     } else {
@@ -404,6 +380,7 @@ void Robot::stepDrover(RobotContext& c, float dt) {
         for (const Noise& noise : c.noises) {
             if (glm::length(noise.position - m_position) > noise.radius) continue;
             m_lastSeen = noise.position;
+            m_wits.way = vec3(0.0f);
             if (noise.gunfire) setMood(c, Mood::Searching);
             else if (m_mood == Mood::Working || m_mood == Mood::Curious) setMood(c, Mood::Curious);
             else setMood(c, Mood::Searching);
@@ -454,7 +431,8 @@ void Robot::stepDrover(RobotContext& c, float dt) {
             drive(within(c, m_lastSeen, 1.2f), n.patrol);
             look(flatDistance(m_lastSeen, m_position) > 2.0f ? toLast + 0.5f * std::sin(m_clock * 1.6f) : m_yaw + 1.2f * std::sin(m_clock * 0.9f));
         }
-        if (m_moodTime > t.curiousTime) setMood(c, Mood::Working);
+        // Its patience runs from when it is there, or as near as it comes.
+        if (m_moodTime > t.curiousTime && (arrived() || flatDistance(m_position, m_lastSeen) < 3.0f || m_moodTime > t.curiousTime + kGoes)) givesUp(c);
         break;
     case Mood::Hostile:
         status(c, kRed, m_warn > 0.0f || m_ramWarn > 0.0f ? 14.0f : 6.0f);
@@ -476,28 +454,14 @@ void Robot::stepDrover(RobotContext& c, float dt) {
         if (m_kind == RobotKind::Bulwark) bulwarkLobs(c, dt, seen > 0.0f);
         if (m_moodTime < 0.6f) {
             halt();
-        } else if (m_searchStop < 3) {
-            if (m_searchStop == 0 || m_moving) {
-                if (m_searchStop == 0) {
-                    drive(within(c, m_lastSeen, 1.2f), n.fight * 0.8f);
-                    m_moving = true;
-                }
-                if (m_moodTime > 1.0f && arrived()) {
-                    m_moving = false;
-                    m_wait = 1.4f;
-                    ++m_searchStop;
-                }
-            } else {
-                m_wait -= dt;
-                if (m_wait <= 0.0f) { // then two places near it
-                    const auto p = c.nav->randomPoint(within(c, m_lastSeen, 1.2f), 9.0f);
-                    drive(p ? within(c, *p, 1.2f) : m_position, n.fight * 0.8f);
-                    m_moving = true;
-                }
-            }
+            look(toLast);
+        } else if (looksForYou(c, dt, n.fight * 0.8f, 5)) {
+            // To the next place while it drives, all round once it is there.
+            const vec3& next = m_wits.goal;
+            look(m_wits.stop <= 0.0f && flatDistance(next, m_position) > 3.0f ? yawTo(next - m_position) + 0.45f * std::sin(m_clock * 2.0f) : m_yaw + 1.5f * std::sin(m_clock * 1.5f));
+        } else {
+            givesUp(c);
         }
-        look(m_searchStop == 0 && flatDistance(m_lastSeen, m_position) > 3.0f ? toLast + 0.4f * std::sin(m_clock * 2.0f) : m_yaw + 1.3f * std::sin(m_clock * 0.9f));
-        if (m_moodTime > t.searchTime) setMood(c, Mood::Working);
         break;
     }
     if (stranded()) halt(); // in the water: it only turns

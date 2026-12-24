@@ -133,6 +133,7 @@ struct RobotTuning {
     float aimLead = 0.0f;          // 0 aims where you were; 1 also adds the way you were moving
     float robotSpread = 0.6f;      // degrees
     float curiousTime = 8.0f, loseSightTime = 6.0f, searchTime = 20.0f;
+    float chase = 20.0f; // PLACEHOLDER: m it leaves its own ground for, after you; half of that for a Bulwark
     float ramSpeed = 6.0f, ramDamage = 25.0f, ramWarning = 0.6f, ramRest = 1.2f;
     float droverCore = 240, nosePlate = 90, sidePlate = 60, louvrePlate = 60, turretPlate = 60, droverGun = 110, droverMast = 40, droverWheel = 70;
     float oneWheelGone = 0.7f, moreWheelsGone = 0.4f; // share of its speed

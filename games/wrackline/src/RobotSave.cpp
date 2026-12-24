@@ -36,6 +36,13 @@ template <class Self, class Visitor> void Chassis::visit(Self& s, Visitor& v) {
     v("topSpeed", s.m_topSpeed);
     v("sincePath", s.m_sincePath);
     v("stuck", s.m_stuck);
+    v.later("held", s.m_held);
+    v.later("yields", s.m_yields, 100.0);
+    v.later("aside", s.m_aside);
+    v.later("wants", s.m_wants);
+    v.later("shoves", s.m_shoves, 100.0);
+    v.later("blocked", s.m_blocked);
+    v.later("stuckAt", s.m_stuckAt);
     v("reverse", s.m_reverse);
     v("backwards", s.m_backwards);
     v("speed", s.m_speed);
@@ -218,6 +225,15 @@ template <class Self, class Visitor> void Robot::visit(Self& s, Visitor& v) {
     v("lastSeen", s.m_lastSeen);
     v("leg", s.m_leg);
     v("wait", s.m_wait);
+    // What it remembers and looks for (RobotWits.cpp)
+    v.later("began", s.m_wits.began);
+    v.later("youWent", s.m_wits.way);
+    v.later("looksAt", s.m_wits.goal);
+    v.later("stops", s.m_wits.stop);
+    v.later("searched", s.m_wits.searched);
+    v.later("wary", s.m_wits.wary);
+    v.later("ducks", s.m_wits.ducks);
+    v.later("sinceHit", s.m_wits.sinceHit);
     v("firstHitAt", s.firstHitAt);
     // Drover, and what the others share with it
     v("nextBurst", s.m_nextBurst);
@@ -307,6 +323,7 @@ Json Robot::save() const {
         j["tiles"] = Json::array();
         for (const Tile& t : m_tiles) j["tiles"].push_back(t.mesh);
     }
+    if (m_wits.search.begun()) j["search"] = m_wits.search.save();
     if (m_chassis) {
         // A wheel that still hangs on its leg is not there afterwards.
         Chassis after = *m_chassis;
@@ -363,6 +380,8 @@ bool Robot::load(RobotContext& c, const Json& j) {
             if (!mine || std::count(tiles.begin(), tiles.end(), tiles.back()) > 1) return false;
         }
     }
+    Search search;
+    if (const Json* places = part(j, "search"); places && !search.load(*places)) return false;
     // What can't be, though each number is one.
     const bool dead = j["dead"].get<bool>(), finished = j["finished"].get<bool>();
     if (j["leg"].get<size_t>() >= std::max<size_t>(m_route.size(), 1) || (finished && !dead)) return false;
@@ -407,6 +426,7 @@ bool Robot::load(RobotContext& c, const Json& j) {
     // --- And now all at once ---
     FieldReader take{j, true};
     visit(*this, take);
+    m_wits.search = std::move(search);
     m_body.core = core;
     m_body.parts = std::move(body);
     m_givesWay = std::move(givesWay);

@@ -59,6 +59,16 @@ bool RobotContext::mayAttack() {
     return true;
 }
 
+bool RobotContext::mayAttack(const vec3& from) {
+    constexpr float kSeen = 1.05f, kBehind = 2.5f, kSteals = 0.7f; // radians to each side of where you look; s
+    const float off = std::remainder(std::atan2(-(from.x - player.feet.x), -(from.z - player.feet.z)) - player.yaw, math::kTau);
+    const bool behind = player.looks && std::abs(off) > kSeen;
+    if (behind && (time - lastBehind < kBehind || std::any_of(attacks.begin(), attacks.end(), [&](float at) { return time - at < kSteals; }))) return false;
+    if (!mayAttack()) return false;
+    if (behind) lastBehind = time;
+    return true;
+}
+
 // --- Building -----------------------------------------------------------------------
 
 Entity Robot::node(RobotContext& c, Entity parent, const vec3& at, const char* name) {
@@ -267,6 +277,8 @@ HitResult Robot::hit(RobotContext& c, Entity shape, int part, float damage, floa
     m_lastHit = point;
     m_lastPush = direction;
     m_burst = r.kind == PartKind::Weak;
+    m_wits.sinceHit = 0.0f;
+    m_wits.way = vec3(0.0f);
     m_flinch = std::min(m_flinch + (r.damage > 0.0f ? 0.5f : 0.25f), 1.0f);
     const vec3 back = -direction;
     if (m_kind == RobotKind::Lark && r.partBroke) {
@@ -364,6 +376,7 @@ void Robot::setMood(RobotContext& c, Mood mood) {
         // Something new while it is already looking: go there, without stopping to think again.
         m_moodTime = std::min(m_moodTime, 1.0f);
         m_searchStop = 0;
+        m_wits.began = false;
         if (mood == Mood::Searching) m_moving = false;
         return;
     }
@@ -373,6 +386,8 @@ void Robot::setMood(RobotContext& c, Mood mood) {
     m_searchStop = 0;
     m_moving = false;
     m_wait = 0.0f;
+    m_wits.began = false;
+    m_wits.searched = m_wits.stop = m_wits.ducks = 0.0f;
     if (mood == Mood::Hostile) {
         m_unseen = 0.0f;
         m_nextBurst = 0.35f;
@@ -393,9 +408,15 @@ void Robot::alert(RobotContext& c, const vec3& where) {
 void Robot::step(RobotContext& c, float dt) {
     // Its own ways, for its own width.
     Navigation* usual = std::exchange(c.nav, c.navFor(m_kind));
+    if (m_chassis) {
+        const Mate me = mate();
+        m_chassis->among(c.crew, m_id, me.radius, me.weight, threatens() || m_shotsLeft > 0 || m_kind == RobotKind::Dummy);
+    }
     stepMind(c, dt);
     c.nav = usual;
     m_attends = false;
+    m_wits.sinceHit = std::min(m_wits.sinceHit + dt, 1.0e3f);
+    m_wits.wary = std::max(m_wits.wary - dt, 0.0f);
 }
 
 void Robot::stepMind(RobotContext& c, float dt) {

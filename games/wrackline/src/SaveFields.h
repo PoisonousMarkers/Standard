@@ -40,6 +40,8 @@ struct FieldWriter {
     void operator()(const char* key, const vec3& v) { to[key] = writePlace(v); }
     template <typename E> void pick(const char* key, E v, int) { to[key] = static_cast<int>(v); }
     void later(const char* key, float v, double = 0.0) { to[key] = v; }
+    void later(const char* key, bool v) { to[key] = v; }
+    void later(const char* key, const vec3& v) { to[key] = writePlace(v); }
 };
 
 struct FieldReader {
@@ -76,6 +78,12 @@ struct FieldReader {
     // Came after the first saves: one that has none keeps what is there.
     void later(const char* key, float& v, double most = kSaveMost) {
         if (find(key)) (*this)(key, v, most);
+    }
+    void later(const char* key, bool& v) {
+        if (find(key)) (*this)(key, v);
+    }
+    void later(const char* key, vec3& v) {
+        if (find(key)) (*this)(key, v);
     }
 
 private:

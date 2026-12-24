@@ -359,7 +359,7 @@ void Locker::fights(Robot& r, RobotContext& c, float dt, bool sees) {
         return;
     }
     const bool onYou = std::abs(wrap(yawTo(at - r.m_position) - r.m_turretYaw)) < 0.15f;
-    if (r.m_nextBurst <= 0.0f && onYou && std::abs(r.m_chassis->speed()) < 0.15f && c.mayAttack()) {
+    if (r.m_nextBurst <= 0.0f && onYou && std::abs(r.m_chassis->speed()) < 0.15f && !firesThrough(c.crew, r.m_id, r.eye(), at + vec3(0.0f, 1.0f, 0.0f)) && c.mayAttack(r.m_position)) {
         m_first = true;
         m_sinceFirst = 1.0e3f; // until its first rocket
         warns(r, c, nextPod(r), at);

@@ -197,7 +197,7 @@ void Robot::bulwarkLobs(RobotContext& c, float dt, bool sees) {
     const RobotTuning& t = c.tuning->robots;
     m_sinceLob += dt;
     if (sees || !c.player.alive || m_unseen < t.shellsAfter || m_sinceLob < t.shellsEvery) return;
-    if (flatDistance(m_position, m_lastSeen) > t.shellReach || m_warn > 0.0f || !c.mayAttack()) return;
+    if (flatDistance(m_position, m_lastSeen) > t.shellReach || m_warn > 0.0f || !c.mayAttack(m_position)) return;
     m_sinceLob = 0.0f;
     // One where it last saw you, one to each side of it: stay and it hurts, a few steps are enough.
     const vec3 to = glm::normalize(vec3(m_lastSeen.x - m_position.x, 0, m_lastSeen.z - m_position.z) + vec3(0, 0, 1.0e-4f)), side(-to.z, 0, to.x);
@@ -243,7 +243,7 @@ void Robot::bulwarkFight(RobotContext& c, float dt, bool sees) {
         return;
     }
     const bool onYou = droverAims(c, sees ? c.player.chest() : m_lastSeen + vec3(0, 1.1f, 0), dt);
-    if (m_nextBurst <= 0.0f && sees && onYou && c.mayAttack()) {
+    if (m_nextBurst <= 0.0f && sees && onYou && !firesThrough(c.crew, m_id, m_position + vec3(0.0f, n.gunHeight, 0.0f), c.player.chest()) && c.mayAttack(m_position)) {
         m_warn = std::max(t.railCharge, 0.01f);
         m_railLocked = false;
         emit(c, Fx::RailCharge, muzzle(*c.world));
@@ -258,7 +258,7 @@ void Robot::bulwarkFight(RobotContext& c, float dt, bool sees) {
     m_moving = true;
     m_moveTime = 0.0f;
     if (!sees && m_unseen < 1.0f) return;
-    const vec3 spot = !sees ? within(c, m_lastSeen, 2.0f) : distance < n.keepFrom || distance > n.keepWithin || c.random(0, 1) < 0.6f ? fightingSpot(c) : m_position;
+    const vec3 spot = !sees ? huntingSpot(c) : distance < n.keepFrom || distance > n.keepWithin || c.random(0, 1) < 0.6f ? fightingSpot(c) : m_position;
     m_chassis->go(*c.nav, m_position, spot, droverPace(c, n.fight), true);
 }
 

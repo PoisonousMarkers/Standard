@@ -1,6 +1,7 @@
 // The Lark: two ducted fans and two fixed guns. It circles out of easy reach, warns, flies one
 // straight pass along a line that walks its shots over the ground, and climbs away belly first.
 // Nodes and part names are those of models/stage-03/lark.glb (art/.../model-conventions-style-c.md).
+#include "Flight.h"
 #include "Robots.h"
 #include <algorithm>
 
@@ -19,6 +20,8 @@ constexpr float kPairs = 1.0f;       // metres of ground from one pair of shots 
 constexpr float kMostBank = 25.0f;   // degrees
 constexpr float kCircle = 25.0f;     // middle of 20 to 30 m
 constexpr float kShortest = kLead + 7.0f; // a run needs this much room before you
+constexpr float kSearchCircle = 6.0f; // PLACEHOLDER: m round a place it looks at
+constexpr float kWide = 0.75f;        // m, from its middle to the end of a duct, with some room
 constexpr float kOverSea = 2.5f;     // PLACEHOLDER: m over the water, however low its dive would take it
 
 float wrap(float a) { return std::remainder(a, math::kTau); }
@@ -77,6 +80,19 @@ void Robot::buildLark(RobotContext& c) {
 // --- What it does with itself ---------------------------------------------------------------
 
 // Something solid over you, and it has no line to walk along.
+// Down to where its guns start, and on over the strip that they rake.
+bool Robot::diveIsClear(RobotContext& c) const {
+    const RobotTuning& t = c.tuning->robots;
+    const vec3 at = c.playerThen.feet, way = glm::normalize(flat(at - m_position) + vec3(0, 0, 1.0e-4f));
+    const float half = 0.5f * kPairs * static_cast<float>(t.larkPairs);
+    const vec3 low = vec3(at.x, at.y + t.larkDive, at.z) - way * (half + kLead), end = low + way * (2.0f * half);
+    const auto clear = [&](const vec3& a, const vec3& b) {
+        const float length = glm::length(b - a);
+        return length < 0.05f || !c.physics->sphereCast(a, 0.4f, (b - a) / length, length, kLayerWorld);
+    };
+    return clear(m_position, low) && clear(low, end);
+}
+
 bool Robot::underRoof(RobotContext& c) const {
     return static_cast<bool>(c.physics->raycast(Ray{c.player.chest(), math::kUp}, 40.0f, kLayerWorld));
 }
@@ -96,12 +112,24 @@ void Robot::larkFlies(RobotContext& c, float dt, bool sees) {
     float quick = 3.0f, yaw = yawTo(m_velocity), pitch = 0.0f;
     switch (m_pass) {
     case Pass::Circle: {
-        vec3 centre = working ? m_home.centre() : m_lastSeen;
-        const float radius = working ? 12.0f : m_mood == Mood::Hostile ? kCircle : 10.0f;
+        // Looking for you it goes low round one place after the other.
+        const Search::Spot* place = m_mood == Mood::Searching ? m_wits.search.next(m_position) : nullptr;
+        vec3 centre = working ? m_home.centre() : place ? place->at : m_lastSeen;
+        const float radius = working ? 12.0f : m_mood == Mood::Hostile ? kCircle : place ? kSearchCircle : 10.0f;
         const float pace = working ? 3.5f : t.larkSpeed;
-        m_angle += pace / radius * dt * (m_id % 2 ? 1.0f : -1.0f);
+        // Round it only as fast as it gets round: what stands in its way must not leave it behind.
+        const vec3 place0 = centre + vec3(std::cos(m_angle), 0.0f, std::sin(m_angle)) * radius;
+        const float behind = glm::length(flat(place0 - m_position));
+        if (behind < 7.0f) m_angle += pace / radius * dt * (m_id % 2 ? m_side : -m_side) * (behind > 4.0f ? 0.4f : 1.0f);
+        m_turnTime = behind > 5.0f ? m_turnTime + dt : 0.0f;
+        if (m_turnTime > 3.0f) { // no way through on that side
+            m_turnTime = 0.0f;
+            m_side = -m_side;
+            const vec3 from = flat(m_position - centre);
+            if (glm::length(from) > 1.0f) m_angle = std::atan2(from.z, from.x);
+        }
         const float height = m_mood == Mood::Hostile ? t.larkHigh : 0.5f * (t.larkLow + t.larkHigh) + 0.5f * (t.larkHigh - t.larkLow) * std::sin(m_clock * 0.8f + static_cast<float>(m_id));
-        const vec3 target = m_home.clamp(centre + vec3(std::cos(m_angle), 0.0f, std::sin(m_angle)) * radius, 1.0f);
+        const vec3 target = range(c).clamp(centre + vec3(std::cos(m_angle), 0.0f, std::sin(m_angle)) * radius, 1.0f);
         // At work it follows the ground, and over the sea the water. Round you it keeps to your height, and clear of the hill.
         const float under = std::max(c.groundAt(target, 0.0f), c.water());
         if (working) centre.y = under;
@@ -110,7 +138,7 @@ void Robot::larkFlies(RobotContext& c, float dt, bool sees) {
         if (length > pace) want *= pace / length;
         pitch = -0.02f * glm::length(flat(m_velocity));
         const float away = glm::length(flat(m_lastSeen - m_position));
-        if (m_mood == Mood::Hostile && sees && c.player.alive && m_sinceDive >= t.larkEvery && away > kShortest && !underRoof(c) && c.mayAttack()) {
+        if (m_mood == Mood::Hostile && sees && c.player.alive && m_sinceDive >= t.larkEvery && away > kShortest && !underRoof(c) && diveIsClear(c) && c.mayAttack(m_position)) {
             larkPass(Pass::Warn);
             m_warn = std::max(t.larkWarning, 0.01f);
             emit(c, Fx::LarkWarning, m_position);
@@ -156,7 +184,8 @@ void Robot::larkFlies(RobotContext& c, float dt, bool sees) {
             emit(c, Fx::RobotMuzzle, vec3(c.world->worldMatrix(m_torso) * vec4(0, kGuns.y, kGuns.z, 1.0f)), glm::normalize(ground - m_position));
             if (++m_pairs == 1) ++m_bursts;
         }
-        if (m_pairs >= t.larkPairs || m_passTime > 6.0f) {
+        const bool wall = static_cast<bool>(c.physics->sphereCast(m_position, 0.45f, glm::normalize(m_velocity + m_lineWay * 0.1f), 0.45f * glm::length(m_velocity), kLayerWorld));
+        if (m_pairs >= t.larkPairs || m_passTime > 6.0f || (wall && m_passTime > 0.3f)) {
             larkPass(Pass::Climb);
             m_sinceDive = 0.0f;
         }
@@ -174,6 +203,7 @@ void Robot::larkFlies(RobotContext& c, float dt, bool sees) {
         }
         break;
     }
+    if (m_pass != Pass::Dive) want = fliesRound(*c.physics, {m_position, want, m_velocity, kWide, 1.3f, m_id, c.crew});
     const vec3 before = m_velocity;
     m_velocity = math::damp(m_velocity, want, quick, dt);
     vec3 next = m_position + m_velocity * dt;
@@ -181,7 +211,12 @@ void Robot::larkFlies(RobotContext& c, float dt, bool sees) {
         next.y = lowest;
         m_velocity.y = std::max(m_velocity.y, 0.0f);
     }
-    const vec3 kept = m_home.clamp(next, 1.0f);
+    if (m_pass != Pass::Dive) next += offWalls(*c.physics, next, kWide) * std::min(6.0f * dt, 1.0f);
+    // Not out of its range; one that is out there, after a chase, comes back.
+    Zone zone = range(c);
+    zone.min = glm::min(zone.min, vec2(m_position.x, m_position.z) - vec2(1.0f));
+    zone.max = glm::max(zone.max, vec2(m_position.x, m_position.z) + vec2(1.0f));
+    const vec3 kept = zone.clamp(next, 1.0f);
     m_position = vec3(kept.x, next.y, kept.z);
     if (flat(kept - next) != vec3(0.0f)) m_velocity = (m_position - (next - m_velocity * dt)) / dt;
     turnBody(yaw, m_pass == Pass::Circle ? 200.0f : 320.0f, dt);
@@ -298,6 +333,23 @@ void Robot::larkPose(RobotContext& c, float dt) {
     w.get<Transform>(m_camera).rotation = m_looks;
 }
 
+// From above: a place is done once it has looked down at it. False: that was all.
+bool Robot::larkSearches(RobotContext& c, float dt) {
+    Wits& w = m_wits;
+    w.searched += dt;
+    if (!w.began) beginSearch(c, 5);
+    const auto clear = [&c](const vec3& a, const vec3& b) {
+        const float length = glm::length(b - a);
+        return length < 0.05f || !c.physics->raycast(Ray{a, (b - a) / length}, length, kLayerWorld);
+    };
+    const Search::Spot* s = w.search.next(m_position);
+    if (s && glm::length(flat(s->at - m_position)) < kSearchCircle + 2.5f) {
+        w.stop += dt; // it goes round it for a moment
+        if (w.stop > (clear(m_position, s->at + vec3(0, 0.9f, 0)) ? 1.6f : 5.0f)) w.search.done(), w.stop = 0.0f;
+    }
+    return !w.search.over() && w.searched < c.tuning->robots.searchTime;
+}
+
 void Robot::stepLark(RobotContext& c, float dt) {
     const RobotTuning& t = c.tuning->robots;
     m_clock += dt;
@@ -312,12 +364,17 @@ void Robot::stepLark(RobotContext& c, float dt) {
         if (n.gunfire && glm::length(n.position - m_position) < n.radius && m_mood == Mood::Working) {
             m_lastSeen = n.position;
             m_unseen = 0.0f; // else it would be back at work in the same step
+            m_wits.way = vec3(0.0f);
             setMood(c, Mood::Curious);
+        } else if (n.gunfire && glm::length(n.position - m_position) < n.radius && m_mood == Mood::Searching) {
+            m_lastSeen = n.position;
+            m_unseen = 0.0f;
+            m_wits.way = vec3(0.0f);
+            setMood(c, Mood::Searching);
         }
     if (seen > 0.0f) {
-        m_lastSeen = c.player.feet;
-        m_unseen = 0.0f;
-        m_notice = std::min(m_notice + dt / std::max(t.larkNotice * (c.player.crouched ? 2.0f : 1.0f), 0.01f), 1.0f);
+        saw(c);
+        m_notice = std::min(m_notice + dt / std::max(t.larkNotice * (c.player.crouched ? 2.0f : 1.0f) * (wary() ? 0.65f : 1.0f), 0.01f), 1.0f);
         if (m_notice >= 1.0f && m_mood != Mood::Hostile) {
             setMood(c, Mood::Hostile);
             const vec3 from = flat(m_position - m_lastSeen);
@@ -327,8 +384,10 @@ void Robot::stepLark(RobotContext& c, float dt) {
     } else {
         m_unseen += dt;
         m_notice = std::max(m_notice - 0.4f * dt, 0.0f);
-        if (m_mood != Mood::Working && m_unseen > t.loseSightTime && m_pass == Pass::Circle) setMood(c, Mood::Working);
+        if (m_mood == Mood::Hostile && m_unseen > t.loseSightTime && m_pass == Pass::Circle) setMood(c, c.player.alive ? Mood::Searching : Mood::Working);
+        else if (m_mood == Mood::Curious && m_unseen > t.loseSightTime) givesUp(c);
     }
+    if (m_mood == Mood::Searching && !larkSearches(c, dt)) givesUp(c);
     larkFlies(c, dt, seen > 0.0f);
     if (m_mood == Mood::Hostile) status(c, kRed, m_warn > 0.0f ? 14.0f : 6.0f);
     else status(c, kLamp, m_mood == Mood::Working ? 2.6f + 1.8f * std::sin(m_clock * 1.6f) : 4.0f + 3.0f * std::sin(m_clock * 6.0f));

@@ -46,6 +46,7 @@ public:
     int legsLost() const { return m_lost; }
     float pace(const GantryTuning& t) const { return t.speed * (legsLost() > 0 ? t.limps : 1.0f); } // m/s
     float lowered() const { return m_drop; }  // m, of kneeling
+    bool hears(const Robot& r) const { return m_day == Day::Rounds && m_stage != Stage::Kneels && !r.dead(); }
     float look() const { return m_look; }     // radians its turret has turned to you, on the bridge
     vec3 speed() const { return m_speed; }
     vec3 foot(int leg) const { return m_feet[static_cast<size_t>(leg)].at; } // the ground under it

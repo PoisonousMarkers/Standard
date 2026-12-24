@@ -14,6 +14,7 @@ const vec3 kShell = color::hex(0xd9d5c8), kDark = color::hex(0x2c2f31);
 const vec3 kHull{0.0f, 0.241f, 0.0f}, kBattery{0.0f, 0.271f, 0.337f}, kHead{0.0f, 0.389f, -0.031f}, kStack{0.13f, 0.42f, -0.031f}, kMuzzle{0.198f, 0.451f, -0.551f};
 constexpr float kRadius = 0.125f;
 constexpr float kTurns = 360.0f;  // degrees a second
+constexpr float kSearches = 4.0f; // m/s, PLACEHOLDER
 constexpr float kGains = 20.0f;   // m/s²
 constexpr float kFan = 40.0f;     // degrees, from the first pulse to the last
 constexpr int kPulses = 3;        // from each side
@@ -143,7 +144,7 @@ void Robot::pickerFights(RobotContext& c, float dt, bool sees) {
         if (sees && (there || ((m_blocked || m_chassis->atWater()) && distance < t.pulseReach))) {
             halt();
             if (std::abs(m_chassis->speed()) < 0.5f) m_chassis->turn(math::clamp(off * 9.0f, -turns, turns));
-            if (std::abs(m_chassis->speed()) < 0.3f && std::abs(off) < 0.10f && c.mayAttack()) {
+            if (std::abs(m_chassis->speed()) < 0.3f && std::abs(off) < 0.10f && c.mayAttack(m_position)) {
                 pickerDoes(Rush::Warn);
                 m_warn = std::max(t.pickerWarning, 0.01f);
                 emit(c, Fx::PulseCharge, eye());
@@ -231,9 +232,8 @@ void Robot::stepPicker(RobotContext& c, float dt) {
     m_moodTime += dt;
     const bool sees = exposure(c, 360.0f, t.pickerSees) > 0.0f;
     if (sees) {
-        m_lastSeen = c.player.feet;
-        m_unseen = 0.0f;
-        m_notice = std::min(m_notice + dt / std::max(t.pickerNotice * (c.player.crouched ? 2.0f : 1.0f), 0.01f), 1.0f);
+        saw(c);
+        m_notice = std::min(m_notice + dt / std::max(t.pickerNotice * (c.player.crouched ? 2.0f : 1.0f) * (wary() ? 0.65f : 1.0f), 0.01f), 1.0f);
         if (m_notice >= 1.0f && m_mood != Mood::Hostile) {
             setMood(c, Mood::Hostile);
             pickerDoes(Rush::Weave);
@@ -242,20 +242,21 @@ void Robot::stepPicker(RobotContext& c, float dt) {
         m_unseen += dt;
         if (m_mood != Mood::Hostile) m_notice = std::max(m_notice - 0.5f * dt, 0.0f);
         const bool busy = m_rush == Rush::Warn || m_rush == Rush::Ram;
-        if (m_mood == Mood::Hostile && !busy && (m_unseen > t.loseSightTime || !c.player.alive)) setMood(c, Mood::Working);
+        if (m_mood == Mood::Hostile && !busy && (m_unseen > t.loseSightTime || !c.player.alive)) setMood(c, c.player.alive ? Mood::Searching : Mood::Working);
     }
     if (m_mood != Mood::Hostile)
         for (const Noise& n : c.noises)
-            if (n.gunfire && glm::length(n.position - m_position) < n.radius) {
+            if (glm::length(n.position - m_position) < n.radius && (n.gunfire || m_mood != Mood::Searching)) {
                 m_lastSeen = n.position;
-                setMood(c, Mood::Curious);
+                m_wits.way = vec3(0.0f);
+                setMood(c, m_mood == Mood::Searching ? Mood::Searching : Mood::Curious);
             }
 
     const float pace = m_crippled ? t.pickerCrawl : 2.0f;
     const auto tide = stepTide(c, dt);
     if (tide == TideRetreat::State::Leaving) { // whatever its mood; of that, only its patience runs on
         m_chassis->go(*c.nav, m_position, m_tide.goal(), m_crippled ? t.pickerCrawl : t.pickerRun, false);
-        if (m_mood == Mood::Curious && m_moodTime > t.curiousTime) setMood(c, Mood::Working);
+        if (m_mood != Mood::Hostile && m_mood != Mood::Working && m_moodTime > t.curiousTime) setMood(c, Mood::Working);
     } else switch (m_mood) {
     case Mood::Hostile: pickerFights(c, dt, sees); break;
     case Mood::Working:
@@ -276,9 +277,12 @@ void Robot::stepPicker(RobotContext& c, float dt) {
             m_chassis->go(*c.nav, m_position, m_route[m_leg], pace, false);
         }
         break;
+    case Mood::Searching: // in and out between the things you could sit behind
+        if (m_moodTime > t.searchTime || !looksForYou(c, dt, m_crippled ? pace : kSearches, 4)) givesUp(c);
+        break;
     default: // has heard something: goes to look
         m_chassis->go(*c.nav, m_position, within(c, m_lastSeen, 1.0f), 2.0f * pace, false);
-        if (m_moodTime > t.curiousTime || (flatDistance(m_position, m_lastSeen) < 1.5f && !m_attends)) setMood(c, Mood::Working);
+        if (m_moodTime > t.curiousTime || (flatDistance(m_position, m_lastSeen) < 1.5f && !m_attends)) givesUp(c);
         break;
     }
     if (stranded()) halt(); // in the water: it only turns
@@ -291,8 +295,9 @@ void Robot::stepPicker(RobotContext& c, float dt) {
 // then it turns. To fire and to ram it looks ahead again and comes down.
 void Robot::pickerLooks(World& w, float dt) {
     if (!m_dead) {
-        const bool looks = (m_mood == Mood::Hostile || m_mood == Mood::Curious) && m_rush != Rush::Warn && m_rush != Rush::Ram && emittersLeft() > 0;
-        const float want = looks ? wrap(yawTo(m_lastSeen - m_position) - m_yaw) : 0.0f;
+        const bool looks = (m_mood == Mood::Hostile || m_mood == Mood::Curious || m_mood == Mood::Searching) && m_rush != Rush::Warn && m_rush != Rush::Ram && emittersLeft() > 0;
+        const bool searches = m_mood == Mood::Searching && m_wits.began;
+        const float want = !looks ? 0.0f : searches && m_wits.stop > 0.0f ? 2.2f * std::sin(m_clock * 2.6f) : wrap(yawTo((searches ? m_wits.goal : m_lastSeen) - m_position) - m_yaw);
         const bool up = looks || std::abs(m_headYaw) > 0.02f;
         m_headUp = math::saturate(m_headUp + (up ? dt : -dt) / 0.12f);
         const float most = math::radians(kHeadTurns) * dt, turn = wrap(want - m_headYaw) * (1.0f - std::exp(-14.0f * dt));
