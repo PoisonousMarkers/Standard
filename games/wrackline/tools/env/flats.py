@@ -138,7 +138,7 @@ def land():
         for _ in range(14): x = x * .4 + .6 * (q - np.array([(at_(warp[0], e), at_(warp[1], e)) for e in x]))
         real.append(x)
     cut, bed, bank_ = LF.carve(X, Z, LF.rills(X, Z, creek, real, k, STEP), STEP)
-    where = noise(61, 120); bold = .55 + .45 * smooth(where * 1.4 + .75); n1 = LF.stretched(62, X + warp[0] * .8, Z + warp[1] * .8, 52, 21, .16, STEP) + .10 * noise(63, 8)
+    where = noise(61, 120); bold = .68 + .32 * smooth(where * 1.4 + .75); n1 = LF.stretched(62, X + warp[0] * .8, Z + warp[1] * .8, 52, 21, .16, STEP) + .10 * noise(63, 8)
     bar = smooth((n1 - .06) / .40) * (.80 + .20 * smooth((n1 - .3) / .8)); bar_h = bar * 1.45 * bold * (.85 + .3 * noise(64, 45))      # sand and shell
     n2 = noise(65, 40) + .16 * noise(66, 7); mud = smooth((noise(67, 105) + .15 - .1 * bar) / .30); ledge = (.50 * smooth((n2 - .02) / .085) + .55 * smooth((n2 - .40) / .10)) * mud      # old mud, worn back in steps
     levee = .75 * np.exp(-((creek / wide - 15.5) / 4.2) ** 2) * smooth(noise(68, 38) * 1.4 + .35)
@@ -948,10 +948,10 @@ def shelter_wall(m, lo, hi, q): D.canopy_wall(m, lo, hi, q)
 
 # --- Props: how they stand, and the stories they tell -----------------------------------------------------------------------------
 # what stands along each road, in turn. "block": two mooring blocks, one on the other
-ALONG = [("site_causeway_barrier", "prop_concrete_a", "prop_container", "prop_bollard", "block", "prop_slab", "site_causeway_lorry"),
-         ("prop_pipe_straight", "block", "hall_cable_coil", "prop_rudder", "hall_duct_covers", "prop_concrete_a", "prop_sinker_c", "prop_valve", "block", "prop_pipe_broken", "site_outfall_head", "prop_slab"),
+ALONG = [("site_causeway_barrier", "prop_concrete_a", "relic_pod", "prop_bollard", "block", "prop_slab", "relic_pod_half"),
+         ("prop_pipe_straight", "block", "hall_cable_coil", "relic_barrier", "hall_duct_covers", "prop_concrete_a", "prop_sinker_c", "prop_valve", "block", "prop_pipe_broken", "site_outfall_head", "prop_slab"),
          ("site_causeway_barrier", "prop_concrete_b", "prop_bollard", "block", "prop_slab", "prop_junction_box", "site_ponds_tank", "prop_pipe_bend"),
-         ("site_keel_shores", "prop_concrete_f", "prop_ship_engine", "site_keel_shaft"),
+         ("site_keel_shores", "prop_concrete_f", "site_keel_shaft"),
          ("site_causeway_barrier", "prop_channel_buoy", "prop_concrete_a", "prop_sinker_a", "prop_sinker_b", "block")]
 
 
@@ -1005,11 +1005,11 @@ def stories(s):
     pipes, machines and broken concrete."""
     s.ruts = []                                                      # wheel tracks: lines in the plan
     T = lambda name, x, z, yaw=0, sink=.03: stand(s, name, x, z, yaw, sink, name in ("trace_tool_cart", "trace_lamp_stand"))
-    # 1. The lost convoy: nine lorries that left the Causeway for Pumphouse Nine and met the tide. The last ones tried to turn round
-    for d, sg, off, turn, name in ((50, 1, 6.0, 5, "site_causeway_lorry"), (62, 1, 6.6, -10, "prop_container"), (77, 1, 5.8, 3, "site_causeway_lorry"), (96, -1, 6.6, 24, "prop_container_open"), (112, 1, 5.9, -4, "site_causeway_lorry"), (124, 1, 9.5, 62, "site_causeway_lorry"),
-                                   (133, -1, 6.4, 172, "site_causeway_lorry"), (176, -1, 6.2, 14, "site_causeway_lorry"), (189, -1, 8.4, 74, "prop_container"), (206, 1, 6.0, -6, "site_causeway_lorry"), (219, 1, 10.5, -52, "prop_container_open")):
+    # 1. The lost convoy: nine carriers and their pods that left the Causeway for Pumphouse Nine and met the tide. The last ones tried to turn round
+    for d, sg, off, turn, name in ((50, 1, 6.0, 5, "relic_hauler"), (62, 1, 6.6, -10, "relic_pod"), (77, 1, 5.8, 3, "relic_pod_half"), (96, -1, 6.6, 24, "relic_hauler"), (112, 1, 5.9, -4, "relic_pod_open"), (124, 1, 9.5, 62, "relic_pod_half"),
+                                   (133, -1, 6.4, 172, "relic_hauler"), (176, -1, 6.2, 14, "relic_pod"), (189, -1, 8.4, 74, "relic_hauler"), (206, 1, 6.0, -6, "relic_hauler"), (219, 1, 10.5, -52, "relic_pod")):
         x, z, yaw = road_at(0, d, sg, off); stand(s, name, x, z, yaw + turn, .06 if turn % 2 else .22)
-        if name.endswith("lorry"): a = math.radians(yaw + turn); s.ruts.append([(x - 3 * math.cos(a), z + 3 * math.sin(a)), (x - 10 * math.cos(math.radians(yaw + turn * .5)), z + 10 * math.sin(math.radians(yaw + turn * .5))), road_at(0, d - 21, sg, 2.6)[:2]])
+        if name.endswith("hauler"): a = math.radians(yaw + turn); s.ruts.append([(x - 3 * math.cos(a), z + 3 * math.sin(a)), (x - 10 * math.cos(math.radians(yaw + turn * .5)), z + 10 * math.sin(math.radians(yaw + turn * .5))), road_at(0, d - 21, sg, 2.6)[:2]])
     x, z, yaw = road_at(0, 104, 1, 11); T("trace_meal", x, z, 30); T("trace_lamp_stand", x - 1.8, z + 1.2, 200)
     # 3. The old landing east of the Causeway: what is left of it in concrete
     for q in (("prop_bollard", 684.5, 24, 90), ("prop_slab", 690.5, 99, 95), ("prop_bollard", 680, 82, 180), ("prop_channel_buoy", 703, 92, 150)): stand(s, *q)
@@ -1022,7 +1022,7 @@ def stories(s):
             f = i / n; o = 1.5 * (-1) ** i + 1.1 * math.sin(i * 2.4); stand(s, "prop_wave_breaker", ax + (bx - ax) * f - (bz - az) / L * o, az + (bz - az) * f + (bx - ax) / L * o, i * 71 % 360, .04 + .30 * (i % 4 == 1) + .5 * (i % 7 == 3))
     # 5. The dead Drover west of the first creek, and the people of High Staithe who were taking it apart when the water came
     go = group(s, 306, 326, 20)
-    for q in (("old_drover_hull", 0, 0, 0), ("old_bulwark_wheels", 3.4, 2.2, 40), ("trace_tool_cart", -4.6, -2.0, 160), ("trace_lamp_stand", 1.2, -2.7, 180), ("prop_slab", 6.5, -4.5, 30), ("prop_container_open", -9, 5, 14), ("old_picker", 5.6, -1.0, 20)): go(*q)
+    for q in (("old_drover_hull", 0, 0, 0), ("old_bulwark_wheels", 3.4, 2.2, 40), ("trace_tool_cart", -4.6, -2.0, 160), ("trace_lamp_stand", 1.2, -2.7, 180), ("prop_slab", 6.5, -4.5, 30), ("relic_pod_open", -9, 5, 14), ("old_picker", 5.6, -1.0, 20)): go(*q)
     for q in (("old_shells", 2.0, -1.0, 10), ("old_shells", -1.4, 2.8, 120), ("trace_meal", -3.6, 4.0, 10), ("trace_plate_tally", -5.4, 2.6, 160)): go(*q, .02, False)
     s.ruts.append([(347, 468), (368, 462), (384, 462), (393, 470), (394.5, 484), (395, 503), (402, 527), (414, 552), (430, 578), (446, 604)])      # along the creek, where somebody still goes
     s.ruts.append([(302, 325), (292, 322), (276, 318), (262, 312)])
