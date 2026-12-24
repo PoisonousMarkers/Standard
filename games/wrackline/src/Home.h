@@ -35,11 +35,14 @@ public:
     Store* store(Where w); // null for a case
     Stack at(const Slot& s) const;
     // Anywhere in the storage is the same place: what goes there joins its kind. The free kit's things never go in,
-    // they are handed back. A part put on a gun is fitted, at the bench and for free.
+    // they are handed back. A part put on a gun is fitted, at once and for free.
     int move(const Slot& from, const Slot& to, int count);
     int moveAny(const Slot& from, Where to, int count);
     // Where a stack goes with one press: from the storage to its place in the kit or else the pack; from you to the storage.
     int send(const Slot& from, int count);
+    // The same for a place on a gun, with a part from wherever you have one: the storage first. "": the standard part,
+    // and the one that is on goes into the storage. False: `why` says it.
+    bool fitOn(const Slot& gun, const std::string& place, const std::string& part, std::string* why = nullptr);
     void strip(const Slot& gun);   // parts and rounds off, into the storage
     void tidyStorage(Order order) { tidy(m_data, storage, order); }
     void putAway();                // everything you have ready goes back

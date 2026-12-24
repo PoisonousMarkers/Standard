@@ -142,10 +142,7 @@ void YardScene::opened() {
     }
     if (m_options.bench) {
         play(Area::Range);
-        m_sim->motor().teleport(Sim::kBench + vec3(0, 0, 1.0f));
-        m_sim->setLook(0.0f, 0.0f);
-        openBench();
-        if (const GunMod* mod = m_sim->loadout().catalog().find(m_options.swap)) m_bench.choose(*mod);
+        openParts();
     }
 }
 
@@ -202,7 +199,22 @@ void YardScene::buildMenus() {
     m_pauseMenu.build(*this, false, a);
     m_mainMenu.show(false);
     m_pauseMenu.show(false);
-    m_bench.build(*this, {[this](int gun, GunSlot slot, const std::string& id, std::string* why) { return m_sim->fitPart(gun, slot, id, why); }, [this] { closeMenus(); }, benchHas()}, m_art.gunArt);
+    m_partsPage.build(*this, m_art.gunArt,
+                      {.guns = [this] {
+                           std::vector<SheetGun> all;
+                           for (int g = 0; g < kWeaponCount; ++g) {
+                               if (!m_sim->guns().has(g) && g != m_partsGun) continue;
+                               SheetGun gun{g, g, m_sim->loadout().level(g), {}, {}};
+                               for (size_t s = 0; s < kSlotCount; ++s)
+                                   if (const GunMod* mod = m_sim->loadout().fitted(g, static_cast<GunSlot>(s))) gun.mods.push_back(mod->id);
+                               all.push_back(std::move(gun));
+                           }
+                           return all;
+                       },
+                       .fit = [this](int gun, GunSlot slot, const std::string& id, std::string* why) { return m_sim->fitPart(gun, slot, id, why); },
+                       .close = [this] { closeMenus(); },
+                       .takesTime = true});
+    m_partBar.build(ui());
 }
 
 // Where the game is: in a raid, or in High Staithe.
@@ -217,17 +229,19 @@ void YardScene::loadGunMods(const std::string& text) {
     GunModCatalog catalog = m_sim->loadout().catalog();
     std::string error;
     const bool ok = parseGunMods(catalog, text, &error);
+    if (ok && !m_watches.empty()) m_partsPage.sheet().setCatalog(catalog);
     if (ok) m_sim->setGunMods(std::move(catalog));
     else SD_WARN("{}", error);
     m_notice = !ok ? error : m_watches.empty() ? std::string() : "gun_mods.json loaded"; // not at the start
     for (size_t at = 0; ok && at < m_options.mods.size();) { // --mods, once
         const size_t end = std::min(m_options.mods.find(',', at), m_options.mods.size());
         const std::string id = m_options.mods.substr(at, end - at);
-        if (!m_sim->startWith(id)) SD_WARN("--mods: there is no gun mod '{}'", id);
+        if (const int gun = weaponOf(id); gun >= 0) m_partsGun = gun;
+        else if (!m_sim->startWith(id)) SD_WARN("--mods: there is no gun mod '{}'", id);
         at = end + 1;
     }
     if (ok) m_options.mods.clear();
-    m_bench.refresh(m_notice, !ok);
+    if (m_partsPage.visible()) m_partsPage.sheet().say(m_notice, !ok);
 }
 
 void YardScene::loadGunLevels(const std::string& text) {
@@ -242,12 +256,11 @@ void YardScene::loadGunLevels(const std::string& text) {
     if (!m_watches.empty()) m_notice = "gun_levels.json loaded";
 }
 
-void YardScene::openBench() {
+void YardScene::openParts() {
     if (!m_sim->alive()) return;
-    m_bench.show(m_sim->loadout(), m_sim->guns().current(), m_sim->atBench());
-    m_benchHealth = m_sim->health();
+    m_partsPage.show(m_partsGun >= 0 ? m_partsGun : m_sim->guns().current());
+    m_partsHealth = m_sim->health();
     m_hud.setVisible(false);
-    if (benchPauses()) app().setTimeScale(0.0f);
     app().window().setRelativeMouse(false);
 }
 
@@ -263,7 +276,7 @@ void YardScene::watchTuning() {
             if (name == "movement" && !m_options.selftest) loadSettings(app(), m_tuning); // your own mouse speed wins over the file
             m_notice = ok ? name + ".json loaded" : name + ".json has a mistake: " + error;
             if (!ok) SD_WARN("{}: {}", path, error);
-            m_bench.refresh(m_notice, !ok);
+            if (m_partsPage.visible()) m_partsPage.sheet().say(m_notice, !ok);
         }));
     }
     m_watches.push_back(w.watch("data/gun_levels.json", [this] { loadGunLevels(readFile(assets::path("data/gun_levels.json"))); }));
@@ -362,7 +375,7 @@ void YardScene::closeMenus() {
     m_settings.close();
     m_mainMenu.show(false);
     m_pauseMenu.show(false);
-    m_bench.hide();
+    m_partsPage.hide();
     m_hud.setVisible(true);
     m_player.setVisible(true);
     app().setTimeScale(1.0f);
@@ -383,16 +396,13 @@ void YardScene::takeMouse() {
 
 // --- Devices --------------------------------------------------------------------------------
 
-// D-pad left picks a gadget; at the gun bench, or without gadgets, it opens the parts.
-bool YardScene::padBench() const { return !m_sim->gadgetsOn() || m_sim->atBench(); }
-
 void YardScene::gather() {
     const u64 frame = app().timing().frameIndex;
     if (m_gathered == frame) return;
     m_gathered = frame;
     if (menuOpen() || m_options.shot > 0) return; // a staged moment keeps its own input
     Input& in = app().input();
-    if (m_bench.visible()) { // the game goes on behind the page, with the hands on the gun
+    if (m_partsPage.visible()) { // the game goes on behind the page, with the hands on the gun
         const bool low = m_input.crouchHeld;
         m_input = {};
         m_input.crouchHeld = low;
@@ -456,7 +466,7 @@ void YardScene::gather() {
             if (tapped(key)) g.select = i;
             g.held |= in.held(key) || tapped(key); // a tap within one frame still throws
         }
-        g.cycle |= !padBench() && tapped(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+        g.cycle |= tapped(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
         g.usePressed |= tapped(SDL_SCANCODE_E) || (held < kUseHold && m_useHold >= kUseHold);
     }
     for (int i = 0; i < kYardGuns; ++i) // in a raid the two guns you carry, wherever they are in the line-up
@@ -508,18 +518,18 @@ void YardScene::update(float dt) {
     const bool left = m_hadFocus && !focus && !m_options.selftest && m_options.shot < 0;
     m_hadFocus = focus;
     const bool escape = left || in.pressed(SDL_SCANCODE_ESCAPE) || in.pressed(SDL_GAMEPAD_BUTTON_START);
-    if (m_bench.visible() && !m_bench.atBench()) {
+    if (m_partsPage.visible()) {
         // Walking off, a hit or going down closes the page; the change itself goes on by its own rules.
-        bool off = escape || !m_sim->alive() || m_sim->health() < m_benchHealth - 0.01f;
+        bool off = escape || !m_sim->alive() || m_sim->health() < m_partsHealth - 0.01f;
         for (const SDL_Scancode key : {SDL_SCANCODE_W, SDL_SCANCODE_A, SDL_SCANCODE_S, SDL_SCANCODE_D}) off |= in.pressed(key);
-        m_benchHealth = m_sim->health();
+        m_partsHealth = m_sim->health();
         if (off) closeMenus();
     } else if (escape && !menuOpen()) {
         openMenu(false);
     }
-    if (!keysTaken() && (in.pressed(SDL_SCANCODE_G) || (padBench() && !menuOpen() && !m_bench.visible() && in.pressed(SDL_GAMEPAD_BUTTON_DPAD_LEFT)))) {
-        if (m_bench.visible()) closeMenus();
-        else if (!menuOpen()) openBench();
+    if (!keysTaken() && (in.pressed(SDL_SCANCODE_G) || (!m_sim->gadgetsOn() && !menuOpen() && !m_partsPage.visible() && in.pressed(SDL_GAMEPAD_BUTTON_DPAD_LEFT)))) {
+        if (m_partsPage.visible()) closeMenus();
+        else if (!menuOpen()) openParts();
     }
     if (restarts() && in.pressed(SDL_SCANCODE_F5) && !m_mainMenu.visible()) play(m_sim->area());
     if (testKeys() && in.pressed(SDL_SCANCODE_F2)) { // nothing, frames a second, and the graphics card's time too (measuring it costs a little)
@@ -535,19 +545,6 @@ void YardScene::update(float dt) {
         m_tuning.reload.fresh = !m_tuning.reload.fresh;
         m_notice = m_tuning.reload.fresh ? "New reload (F6 switches)" : "Reload as in version 4 (F6 switches)";
     }
-    if (m_options.selftest && m_bench.visible() && !m_benched) { // no steps run while it is open
-        if (UiNode* slot = ui().root().find("bench/slot/magazine"); slot && !m_benchClosing) slot->click();
-        if (UiNode* card = ui().root().find("bench/tier/halyard_magazine_long"); card && !m_benchClosing) card->click();
-        if (m_benchClosing) { // the G that opened it is up again, so this one closes it
-            SDL_Event e{};
-            e.type = in.held(SDL_SCANCODE_G) ? SDL_EVENT_KEY_UP : SDL_EVENT_KEY_DOWN;
-            e.key.scancode = SDL_SCANCODE_G;
-            e.key.down = !in.held(SDL_SCANCODE_G);
-            m_benched = e.key.down;
-            SDL_PushEvent(&e);
-        }
-        m_benchClosing = true;
-    }
     if (m_options.selftest && m_pauseMenu.visible()) {
         // The settings open over it, and closing them leads back to it.
         if (UiNode* set = ui().find("pause/settings")) set->click();
@@ -558,8 +555,13 @@ void YardScene::update(float dt) {
     }
     m_mainMenu.update(real);
     m_pauseMenu.update(real);
-    m_bench.update(m_sim->partChange(), m_sim->partProgress(), real);
-    m_bench.progress(m_sim->partChange(), m_sim->loadout(), menuOpen() ? 1.0f : m_sim->partProgress());
+    if (m_partsPage.visible() && m_sim->motor().state() == MoveState::Ground && m_sim->motor().horizontalSpeed() < 0.1f)
+        if (const GunMod* mod = m_sim->loadout().catalog().find(std::exchange(m_options.swap, {}))) { // --swap, once you stand
+            m_partsPage.sheet().look(mod->slot);
+            m_partsPage.sheet().choose(mod->id);
+        }
+    m_partsPage.update(m_sim->partChange(), m_sim->partProgress(), real);
+    m_partBar.update(m_sim->partChange(), m_sim->loadout(), m_sim->partProgress(), menuOpen() || m_partsPage.visible() || partsShown());
 }
 
 // --- Drawing --------------------------------------------------------------------------------
@@ -774,7 +776,7 @@ void YardScene::render(Renderer& renderer, float alpha) {
         SD_PROFILE_SCOPE("Soundscape");
         m_soundscape.update(app().audio(), *m_sim, soundPlace(), math::clamp(static_cast<float>(app().timing().frameSeconds), 0.0f, 0.1f));
     }
-    if (!menuOpen() && !m_bench.visible()) updateHud(dt);
+    if (!menuOpen() && !m_partsPage.visible()) updateHud(dt);
     Scene::render(renderer, alpha);
     m_signs.update(*m_sim, world(), camera, alpha, dt);
     drawRobotModels(world(), renderer, alpha);
@@ -815,7 +817,7 @@ void YardScene::stage() {
         {{-36.0f, 0, -13.0f}, west, 0.0f, 0, false, false, {0, 0}, false},       // 21 inside the fog
         {{20.0f, 0, -19.2f}, west + 0.1f, 0.0f, 0, false, false, {0, 0}, false}, // 22 a cable to cut
         {{-30, 0, -66}, west, 0.0f, 0, false, true, {0, 0}, false},             // 23 the Locker down its lane, woken by a shot
-        {{-56.4f, 0, -37.6f}, 0.25f, -0.1f, 0, false, false, {0, 0}, false},     // 24 the gun bench
+        {{-56.4f, 0, -37.6f}, 0.25f, -0.1f, 0, false, false, {0, 0}, false},     // 24 the firing lane
         {{47.0f, 0, 19}, east, 0.55f, 0, false, false, {0, 0}, false},          // 25 in the tank, looking up from under the water
         {{-20, 0, 9}, east, -0.1f, 0, false, false, {0, 0}, false},             // 26 a hit that the vest takes, and stims
         {{-54, 0, 17}, east, -0.05f, 0, false, false, {0, 0}, false},           // 27 the settings, over the main menu
@@ -1045,19 +1047,33 @@ void YardScene::selftestStep() {
             press(SDL_SCANCODE_W, false);
             check(m_sim->area() == Area::Show && m_sim->motor().feet().z > 46.0f, "walked up to the models");
             play(Area::Range);
-            m_sim->motor().teleport(Sim::kBench + vec3(0, 0, 1.0f));
             next();
         }
         break;
-    case 6: // the gun bench: G opens it, a part goes on, G closes it (the steps stand still in between)
+    case 6: { // G opens the parts, one goes on while you stand still, G closes them
+        const auto click = [&](const char* id) {
+            UiNode* n = ui().root().find(id);
+            check(n && n->visible(), id);
+            if (n) n->click();
+        };
         if (t == 10) press(SDL_SCANCODE_G, true);
         if (t == 14) {
             press(SDL_SCANCODE_G, false);
-            check(m_benched, "G opens the gun bench and closes it again");
-            check(m_sim->guns().weapon().magazine == 40, "a long magazine goes on there");
-            check(m_sim->returnedRounds(kHalyard) == 28, "and the rounds come back");
+            check(m_partsPage.visible(), "G opens the parts of the gun");
+            click("sheet/place/magazine");
         }
-        if (t == 240) {
+        if (t == 20) click("sheet/part/halyard_magazine_long");
+        if (t == 24) check(m_sim->partChange().active(), "a long magazine is on its way");
+        if (t == 300) {
+            check(m_sim->guns().weapon().magazine == 40, "and is on after some seconds");
+            check(m_sim->returnedRounds(kHalyard) == 28, "and the rounds come back");
+            press(SDL_SCANCODE_G, true);
+        }
+        if (t == 304) {
+            press(SDL_SCANCODE_G, false);
+            check(!m_partsPage.visible(), "G closes them again");
+        }
+        if (t == 540) {
             check(m_sim->guns().ammo() == 40, "then the gun loads 40");
             if (m_options.gadgets) {
                 play(Area::Pen);
@@ -1067,6 +1083,7 @@ void YardScene::selftestStep() {
             }
         }
         break;
+    }
     case 7: { // --gadgets: into the pen with a bell and a fog pot
         const Gadgets& g = m_sim->gadgets();
         const auto left = [&g](Gadget kind) { return static_cast<float>(g.count(kind)); };

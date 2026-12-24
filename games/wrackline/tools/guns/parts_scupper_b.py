@@ -84,6 +84,23 @@ def mouthpiece(w, h, z=.0500):
     rod((-.0170, FACE + .0480, z), (.0170, FACE + .0480, z), .0050, "steel", seg=28)
 
 
+def backplate(tier, z=.0500):
+    """For guns whose whole stock comes off: a plate bolted to the back of the receiver, a castle nut and the tube the stock is clamped on.
+    The plate reaches 8 mm into the receiver, so it closes on every one of them, flat or bevelled."""
+    m = {1: "bare", 2: "graphite", 3: "titan"}[tier]
+    c = [capsule((s * .0135, FACE, z + q * .0215 - .0050), (s * .0135, FACE, z + q * .0215 + .0050), (0, 1, 0), .0070, .05, .05, m) for s in (-1, 1) for q in (-1, 1)] if tier == 3 else []
+    plate([(FACE - .0080, .0215, 0), (FACE + .0070, .0215, 0), (FACE + .0085, .0200, .0015)], z - .0390, z + .0370, m, .0080, c, .0009)
+    for s in (-1, 1):
+        for q in (-.0325, .0305):
+            screw((s * .0145, FACE + .0083, z + q), (0, 1, 0), .0038, "gunmetal")
+    turned([(FACE - .0060, .0150), (FACE - .0130, .0150), (FACE - .0140, .0140)], "steel", z=z, bevel=.0005, bore=.0110, deep=.0040)      # pilot and studs that sit in the receiver
+    for s in (-1, 1):
+        for q in (-.0325, .0305):
+            rod((s * .0145, FACE - .0060, z + q), (s * .0145, FACE - .0140, z + q), .0032, "steel", seg=16)
+    turned([(FACE + .0060, .0205), (FACE + .0075, .0220), (FACE + .0150, .0220), (FACE + .0165, .0205)][::-1], "anodized", z=z, cuts=around(8, FACE + .0200, FACE + .0040, .0220, .0062, .0026, m="anodized", z=z), bevel=.0006)
+    rod((0, FACE + .0050, z), (0, FACE + .0450, z), .0170, "gunmetal", seg=48)
+
+
 # ------------------------------------------------------------------------------------------------ heavy
 def hollow(ob, y0, y1, zc, h, d):
     """Bend the back of the pad inwards by d in the middle, more towards y1: a shoulder fits in it."""
@@ -92,24 +109,31 @@ def hollow(ob, y0, y1, zc, h, d):
         v.co.y -= d * t * max(0, 1 - ((v.co.z - zc) / h) ** 2)
 
 
-def stock_heavy(tier):
-    """The gun's back end is a solid block; the wide pad behind it rides on a big spring, so that it gives when the gun kicks."""
+def stock_heavy(tier, tube=False):
+    """The gun's back end is a solid block; the wide pad behind it rides on a big spring, so that it gives when the gun kicks.
+    tube: on its own back plate and tube, not on the Scupper's block."""
+    f = FACE + .0220 if tube else FACE
     hw = METAL[tier]
     yb, yp = -.0880, -.0140                         # rear face of the block, front face of the pad plate
     back = .0192 if tier == 1 else .0312
     skin = "bare" if tier == 1 else "shell"
     # upper block round the gun's tenon, lower block behind the grip
-    up = [(FACE, .0105), (FACE, .0985), (-.1500, .0940), (yb, .0900), (yb, .0105)]
-    lo = [(FACE, .0090), (FACE, -.0340), (-.1560, -.0370), (-.1020, -.1040), (yb, -.1080), (yb, .0090)]
-    side(skin, up, .0720, [tenon(skin)], ch=.010, deep=.012, bevel=.0030)
+    up = [(f, .0105), (f, .0985), (-.1500, .0940), (yb, .0900), (yb, .0105)] if not tube else [(f, .0105), (f, .0955), (yb, .0900), (yb, .0105)]
+    lo = [(f, .0090), (f, -.0340), (-.1560 if not tube else f + .0090, -.0370), (-.1020, -.1040), (yb, -.1080), (yb, .0090)]
+    side(skin, up, .0720, [] if tube else [tenon(skin)], ch=.010, deep=.012, bevel=.0030)
     lc = [tri([(-.1470, -.0080), (-.1000, -.0080), (-.1000, -.0850)], .006)] if tier == 3 else [
         kit.box((.0100, .0300, .0034), (q * .0310, -.1100, -.0180 - i * .0100), "graphite", bevel=0) for i in range(3) for q in (-1, 1)] if tier == 2 else []
     side("graphite" if tier < 3 else "titan", lo, .0600, lc, ch=.007, deep=.010, bevel=.0026)
-    box((.0480, .0800, .0100), (0, -.1330, .0098), "graphite", bevel=0)      # key between the two
-    pins([(-.1590, .0765), (-.1590, .0285)] + ([(-.1100, .0750), (-.1100, .0285)] if tier == 1 else []), .0360, .0036)
-    mouthpiece(.0500, .0650, .0510)
-    pins([(-.1660, -.0180)] + ([(-.1010, -.0920)] if tier < 3 else []), .0298, .0038)
-    bars(tier, .0362, -.1480 if tier > 1 else -.1345, .0520)
+    box((.0480, .0800 if not tube else .0600, .0100), (0, -.1330 if not tube else -.1230, .0098), "graphite", bevel=0)      # key between the two
+    g = -.1590 if not tube else -.1455
+    pins([(g, .0765), (g, .0285)] + ([(-.1100, .0750), (-.1100, .0285)] if tier == 1 else []), .0360, .0036)
+    if tube:
+        backplate(tier)
+        turned([(f + .0040, .0250), (f - .0025, .0250), (f - .0040, .0235)], "graphite" if tier < 3 else "titan", z=.0500, bevel=.0008)      # clamp ring round the tube
+    else:
+        mouthpiece(.0500, .0650, .0510)
+    pins([(-.1660 if not tube else f + .0100, -.0180)] + ([(-.1010, -.0920)] if tier < 3 else []), .0298, .0038)
+    bars(tier, .0362, (-.1480 if not tube else -.1385) if tier > 1 else -.1345, .0520)
     # spring on its guide tube, between a notched ring that sets the tension and a cup on the pad plate
     z = .0500
     rod((0, yb + .004, z), (0, yp - .002, z), .0130, "steel", seg=40)
@@ -175,16 +199,21 @@ def turned_z(x, y, z0, z1, r, m, bevel=.0008):
     return finish(kit.rod((x, y, z0), (x, y, z1), r, m, seg=36), bevel)
 
 
-def stock_folding(tier):
+def stock_folding(tier, tube=False):
     """Collar, side hinge, thin bars, open frame. 1: two bent wires. 2: white cheek piece over flat bars. 3: two titanium truss plates."""
+    f = FACE + .0200 if tube else FACE
     hw = METAL[tier]
     skin = "bare" if tier == 1 else "shell"
     yc = -.1280                                     # rear face of the collar
     x, y = -.0200, -.1175                           # the hinge pin
-    side(skin, [(FACE, .0160), (FACE, .0785), (yc - .004, .0785), (yc, .0745), (yc, .0200), (yc - .004, .0160)], .0500, [tenon(skin)], ch=.006, deep=.008, bevel=.0018)
-    pins([(-.1650, .0640), (-.1420, .0640)], .0250, .0031)
-    mouthpiece(.0410, .0555, .0474 + .0010)      # cross bolts through the gun's block
-    bars(tier, .0252, -.1470, .0350, size=(.0034, .0120))
+    side(skin, [(f, .0160), (f, .0785), (yc - .004, .0785), (yc, .0745), (yc, .0200), (yc - .004, .0160)], .0500, [] if tube else [tenon(skin)], ch=.006, deep=.008, bevel=.0018)
+    pins([(-.1650 if not tube else -.1510, .0640), (-.1420 if not tube else -.1360, .0640)], .0250, .0031)
+    if tube:
+        backplate(tier)
+        turned([(f + .0040, .0236), (f - .0015, .0236), (f - .0030, .0222)], "graphite" if tier < 3 else "titan", z=.0500, bevel=.0008)
+    else:
+        mouthpiece(.0410, .0555, .0474 + .0010)      # cross bolts through the gun's block
+    bars(tier, .0252, -.1470 if not tube else -.1355, .0350, size=(.0034, .0120))
     # hinge head of the arm: stands against the collar, cut out round the knuckles
     hd = kit.box((.0470, .0360, .0580), (0, -.1093, .0472), "graphite", bevel=0)
     cut(hd, kit.rod((x, y, 0), (x, y, .1), .0098, "graphite", seg=40), kit.box((.0200, .0200, .1), (x - .0100, y - .0060, .05), "graphite", bevel=0), bevel=.0014)

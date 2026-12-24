@@ -44,7 +44,6 @@ Sim::Sim(World& world, PhysicsWorld& physics, Navigation& nav, const Tuning& tun
         m_field->build(world, art);
     } else {
         m_yard.build(world, art);
-        buildGunBench(world, art, kBench);
     }
     physics.sync();
     if (m_field && m_field->navigate) {
@@ -179,7 +178,6 @@ void Sim::start(Area area) {
     m_change.stop();
     m_sinceChange = 10.0f;
     m_returned = {};
-    m_nearBench = false;
     m_aimBefore = 0.0f;
     m_recoil.clear();
     m_yaw = s.yaw;

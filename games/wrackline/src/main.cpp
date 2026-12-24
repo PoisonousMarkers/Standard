@@ -15,7 +15,7 @@
 //   --locker N [--steps N]      a picture of the Locker's fight, played by the real rules and then held (1 to 9, LockerScene.h)
 //   --gantry N [--steps N]      the same of the Gantry fight, on the ground of the raid (1 to 10, GantryScene.h)
 //   --looks SLOT=ID,SLOT=ID     how the player looks (assets/data/looks.json), for --fit, the yard and --raid: "helmet=runner,plates=rust"
-//   --mods ID,ID                start with these gun mods fitted (the ids in gun_mods.json; with --fit also a gun, "longshore"); --bench opens the gun bench at once,
+//   --mods ID,ID                start with these gun mods fitted (the ids in gun_mods.json; with --fit and --bench also a gun, "longshore"); --bench opens the parts of the gun at once,
 //                               and --swap ID then puts that one on
 //   --raid                      a raid on the grey ground instead of the yard (RaidScene.h); with --selftest, its own self-test
 //   --guns ID,ID:3              for --raid: with these guns at home, the second one at level III (ids in items.json)
@@ -31,7 +31,7 @@
 //                               later, called view_1_shell_003.png: shell, rocket, shots, splash, fall, steps, fog, land
 //   --screenshot FILE           saves what it looks like after some frames and ends: --frames 40 --capture FILE
 //   --raid-shot N               a staged moment of a raid, 1..31; 13..19 are the seven sites from above, 26..29 wrecks, 30 and 31 a hall without sky, 32..35 the wrecks of 26..29 searched,
-//                               with --flats 60..69 the map; 90..93 the ways out
+//                               36 a part going on a gun, with --flats 60..69 the map; 90..93 the ways out
 //   --weather N [--sky-at S]    this weather for a picture: 0 overcast, 1 clear haze, 2 drizzle, 3 squall, 4 sea mist, S from 0 to 1: as at that share of a raid
 //   --size W H                  window size
 //   --panel                     start with the slider panel open (F1 opens it too)
@@ -42,7 +42,7 @@
 //   --storage                   what you own at home, what you take along, and the way out to the yard and back (StorageScene.h)
 //   --storage-shot N            a staged moment of that for screenshots, 1..4
 //   --home [--seed N]           High Staithe between raids: storage, traders, contracts, workshops, building (HomeScene.h)
-//   --home-shot N               a staged moment of that for screenshots, 1..19; from 12 on of the real game, 16 and 17 its map, 18 and 19 the looks
+//   --home-shot N               a staged moment of that for screenshots, 1..21; from 12 on of the real game, 16 and 17 its map, 18 and 19 the looks, 20 and 21 the parts of a gun
 //   --quality Q                 low, medium, high or ultra for this start, whatever is in the settings; for screenshots too
 //   --scale N                   with it: the picture's size, 0.5 to 1
 //   --focus-blur                with it: the focus blur down the sight, which is off otherwise

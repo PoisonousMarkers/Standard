@@ -127,18 +127,20 @@ std::optional<Prop> propOf(const Art& art, const std::string& item, const std::v
             out.parts.push_back({"", p.mesh, p.material, at});
         }
     };
-    if (const auto part = art.gunArt->parts.find(item); part != art.gunArt->parts.end()) {
-        add(part->second, mat4(1.0f));
+    static const GunModCatalog catalog = [] {
+        GunModCatalog c;
+        parseGunMods(c, assets::readText("data/gun_mods.json").value_or(std::string()));
+        return c;
+    }();
+    if (const GunMod* mod = catalog.find(item)) {
+        const GunPieces* own = art.gunArt->loose(*mod);
+        if (!own) return {};
+        add(*own, mat4(1.0f));
     } else {
         int g = 0;
         while (g < kWeaponCount && item != weaponItem(g)) ++g;
         if (g == kWeaponCount) return {};
         if (!art.guns[static_cast<size_t>(g)]) g = gunLike(g); // no model of its own yet: what it borrows in the hand
-        static const GunModCatalog catalog = [] {
-            GunModCatalog c;
-            parseGunMods(c, assets::readText("data/gun_mods.json").value_or(std::string()));
-            return c;
-        }();
         for (const size_t cut : {kGunBody, kGunAction}) add(art.gunArt->guns[static_cast<size_t>(g)][cut], mat4(1.0f));
         for (size_t s = 0; s < kSlotCount; ++s) {
             const GunSlot slot = static_cast<GunSlot>(s);

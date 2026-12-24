@@ -99,6 +99,10 @@
     {"makes": "bodkin_barrel_long_1", "workshop": "gun_bench", "cost": {"bolts": 4, "shell_plate": 3}, "money": 5},
     {"makes": "bodkin_barrel_muffled_1", "workshop": "gun_bench", "cost": {"bolts": 4, "shell_plate": 3}, "money": 5},
     {"makes": "bodkin_magazine_long_1", "workshop": "gun_bench", "cost": {"bolts": 5, "shell_plate": 2}, "money": 5},
+    {"makes": "windlass_magazine_large_1", "workshop": "gun_bench", "cost": {"bolts": 5, "shell_plate": 2}, "money": 5},
+    {"makes": "donkey_magazine_large_1", "workshop": "gun_bench", "cost": {"bolts": 6, "shell_plate": 3}, "money": 5},
+    {"makes": "sprat_magazine_long_1", "workshop": "gun_bench", "cost": {"bolts": 5, "shell_plate": 2}, "money": 5},
+    {"makes": "kedge_barrel_short_1", "workshop": "gun_bench", "cost": {"bolts": 4, "shell_plate": 3}, "money": 5},
 
     {"makes": "halyard_barrel_long", "workshop": "gun_bench", "level": 2, "drawing": "weapon_drawing", "cost": {"gun_barrels": 2, "gun_coil": 1}, "money": 30},
     {"makes": "halyard_barrel_muffled", "workshop": "gun_bench", "level": 2, "drawing": "weapon_drawing", "cost": {"gun_barrels": 1, "fan_motor": 2}, "money": 30},
@@ -114,6 +118,10 @@
     {"makes": "bodkin_barrel_long", "workshop": "gun_bench", "level": 2, "drawing": "weapon_drawing", "cost": {"gun_barrels": 1, "bolts": 2}, "money": 20},
     {"makes": "bodkin_barrel_muffled", "workshop": "gun_bench", "level": 2, "drawing": "weapon_drawing", "cost": {"gun_barrels": 1, "fan_motor": 1}, "money": 20},
     {"makes": "bodkin_magazine_long", "workshop": "gun_bench", "level": 2, "drawing": "weapon_drawing", "cost": {"shell_plate": 1, "gun_coil": 1}, "money": 15},
+    {"makes": "windlass_magazine_large", "workshop": "gun_bench", "level": 2, "drawing": "weapon_drawing", "cost": {"shell_plate": 2, "wheel_motor": 1}, "money": 20},
+    {"makes": "donkey_magazine_large", "workshop": "gun_bench", "level": 2, "drawing": "weapon_drawing", "cost": {"shell_plate": 3, "gun_coil": 1}, "money": 25},
+    {"makes": "sprat_magazine_long", "workshop": "gun_bench", "level": 2, "drawing": "weapon_drawing", "cost": {"shell_plate": 1, "gun_coil": 1}, "money": 15},
+    {"makes": "kedge_barrel_short", "workshop": "gun_bench", "level": 2, "drawing": "weapon_drawing", "cost": {"gun_barrels": 1, "fan_motor": 1}, "money": 20},
 
     {"makes": "halyard_barrel_long_3", "workshop": "gun_bench", "level": 3, "known with": "halyard_barrel_long", "cost": {"gun_barrels": 2, "gun_coil": 1, "ceramic_plate": 1, "pulse_emitter": 1}, "money": 70},
     {"makes": "halyard_barrel_muffled_3", "workshop": "gun_bench", "level": 3, "known with": "halyard_barrel_muffled", "cost": {"gun_barrels": 1, "fan_motor": 2, "ceramic_plate": 1, "pulse_emitter": 1}, "money": 70},
@@ -129,6 +137,10 @@
     {"makes": "bodkin_barrel_long_3", "workshop": "gun_bench", "level": 3, "known with": "bodkin_barrel_long", "cost": {"gun_barrels": 1, "bolts": 2, "ceramic_plate": 1, "pulse_emitter": 1}, "money": 60},
     {"makes": "bodkin_barrel_muffled_3", "workshop": "gun_bench", "level": 3, "known with": "bodkin_barrel_muffled", "cost": {"gun_barrels": 1, "fan_motor": 1, "ceramic_plate": 1, "pulse_emitter": 1}, "money": 60},
     {"makes": "bodkin_magazine_long_3", "workshop": "gun_bench", "level": 3, "known with": "bodkin_magazine_long", "cost": {"shell_plate": 1, "gun_coil": 1, "ceramic_plate": 1, "pulse_emitter": 1}, "money": 55},
+    {"makes": "windlass_magazine_large_3", "workshop": "gun_bench", "level": 3, "known with": "windlass_magazine_large", "cost": {"shell_plate": 2, "wheel_motor": 1, "ceramic_plate": 1, "pulse_emitter": 1}, "money": 60},
+    {"makes": "donkey_magazine_large_3", "workshop": "gun_bench", "level": 3, "known with": "donkey_magazine_large", "cost": {"shell_plate": 3, "gun_coil": 1, "ceramic_plate": 1, "pulse_emitter": 1}, "money": 65},
+    {"makes": "sprat_magazine_long_3", "workshop": "gun_bench", "level": 3, "known with": "sprat_magazine_long", "cost": {"shell_plate": 1, "gun_coil": 1, "ceramic_plate": 1, "pulse_emitter": 1}, "money": 55},
+    {"makes": "kedge_barrel_short_3", "workshop": "gun_bench", "level": 3, "known with": "kedge_barrel_short", "cost": {"gun_barrels": 1, "fan_motor": 1, "ceramic_plate": 1, "pulse_emitter": 1}, "money": 60},
 
     {"makes": "halyard_magazine_heavy", "workshop": "gun_bench", "level": 3, "drawing": "beam_emitter", "cost": {"bulwark_core": 1, "shell_plate": 1, "gun_coil": 2}, "money": 70},
     {"makes": "scupper_magazine_slug", "workshop": "gun_bench", "level": 3, "drawing": "beam_emitter", "cost": {"locker_core": 1, "shell_plate": 2, "gun_coil": 3}, "money": 70},

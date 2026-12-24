@@ -71,7 +71,7 @@ def flutes(n, y0, y1, r, rc, start=0.0, m="graphite"):
     return [kit.lathe(prof, (r * math.cos(start + TAU * k / n), y0, r * math.sin(start + TAU * k / n)), (0, -1, 0), m, seg=24) for k in range(n)]
 
 
-def sleeve(y0, y1, r, t, m, wins=(), bevel=.0007):
+def sleeve(y0, y1, r, t, m, wins=(), bevel=.0007, n=96):
     """Open tube of wall t with windows, cut and bevelled as a flat sheet and then rolled up: clean edges all round.
     wins: (angle, y from, y to, width, lean), y are the outer ends of a round-ended window."""
     C = TAU * r
@@ -92,7 +92,6 @@ def sleeve(y0, y1, r, t, m, wins=(), bevel=.0007):
     bm.from_mesh(ob.data)
     for x, lo, hi in ((-C / 2, True, False), (C / 2, False, True)):
         bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(x, 0, 0), plane_no=(1, 0, 0), clear_inner=lo, clear_outer=hi)
-    n = 96
     for i in range(1, n):
         bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(-C / 2 + C * i / n, 0, 0), plane_no=(1, 0, 0), dist=1e-6)
     for v in bm.verts:
@@ -104,9 +103,11 @@ def sleeve(y0, y1, r, t, m, wins=(), bevel=.0007):
     return kit._finish(bm, m, angle=40)
 
 
-def barrel_long(tier):
-    """Heavy match barrel. 1: short, bare, a plain sleeve at the root. 2: fluted, white heat shield. 3: a skeleton sleeve nearly to the muzzle."""
-    tip = -.228 if tier == 1 else -.318
+def barrel_long(tier, more=0.0):
+    """Heavy match barrel. 1: short, bare, a plain sleeve at the root. 2: fluted, white heat shield. 3: a skeleton sleeve nearly to the muzzle.
+    more: so much longer, for guns whose own barrel is already long."""
+    tip = (-.228 if tier == 1 else -.318) - more
+    e, rows = more, round(more * (.48 if tier == 2 else .96) / .041)        # the sleeve grows with it, by whole windows
     hw = METAL[tier]
     seat21(-.004)
     turned([(.002, .0250), (-.001, .0280), (-.010, .0280), (-.012, .0262)], "gunmetal")
@@ -115,36 +116,36 @@ def barrel_long(tier):
         turned([(-.025, .0262), (-.0265, .0277), (-.0500, .0277), (-.0515, .0262), (-.0515, .0240), (-.0540, .0240), (-.0540, .0255), (-.0555, .0265), (-.0820, .0265), (-.0960, .0200)],
                "bare", cuts=around(4, -.0640, -.0780, .0265, .0170, .0022, math.pi / 4, m="bare"), bevel=.0007)
         bands(1, -.038, .0277)
-        turned([(-.094, .0197), (-.206, .0172)], "gunmetal", cuts=flutes(6, -.106, -.192, .0225, .0062, math.pi / 6, "gunmetal"), bevel=.0006, seg=96)
-        turned([(-.200, .0190), (-.201, .0200), (-.204, .0200), (-.205, .0190)], "steel", bevel=.0004)
-        turned([(-.2055, .0195), (-.2070, .0210), (tip + .0020, .0210), (tip, .0190), (tip, .0140), (tip + .0035, .0088), (tip + .0035, 0)], "bare",
-               cuts=around(2, -.2100, -.2230, .0210, .0260, .0032, 0, m="bare"), bevel=.0006, bore=.0078, deep=.04)
+        turned([(-.094, .0197), (-.206 - e, .0172)], "gunmetal", cuts=flutes(6, -.106, -.192 - e, .0225, .0062, math.pi / 6, "gunmetal"), bevel=.0006, seg=96)
+        turned([(-.200 - e, .0190), (-.201 - e, .0200), (-.204 - e, .0200), (-.205 - e, .0190)], "steel", bevel=.0004)
+        turned([(-.2055 - e, .0195), (-.2070 - e, .0210), (tip + .0020, .0210), (tip, .0190), (tip, .0140), (tip + .0035, .0088), (tip + .0035, 0)], "bare",
+               cuts=around(2, -.2100 - e, -.2230 - e, .0210, .0260, .0032, 0, m="bare"), bevel=.0006, bore=.0078, deep=.04)
     else:
-        y1 = -.150 if tier == 2 else -.240
+        y1 = (-.150 if tier == 2 else -.240) - rows * .041
         turned([(-.025, .0272), (-.0265, .0290), (-.0510, .0290), (-.0525, .0275), (-.0525, .0240)], "graphite", bevel=.0008)
         bands(tier, -.0325, .0290)
         core = "bare"
-        turned([(-.050, .0205), (-.180, .0200), (-.262, .0178)], core, cuts=flutes(6, -.062 if tier == 3 else -.166, -.252, .0232, .0066, math.pi / 6, core), bevel=.0006, seg=96)
+        turned([(-.050, .0205), (-.180, .0200), (-.262 - e, .0178)], core, cuts=flutes(6, -.062 if tier == 3 else y1 - .016, -.252 - e, .0232, .0066, math.pi / 6, core), bevel=.0006, seg=96)
         if tier == 2:
-            sleeve(-.0535, y1, .0290, .0032, "shell", [(math.pi / 6 + k * TAU / 6, ya, yb, .0085, 0) for k in range(6) for ya, yb in ((-.0660, -.0960), (-.1070, -.1370))])
-            for y in (-.0595, -.1440):
+            sleeve(-.0535, y1, .0290, .0032, "shell", [(math.pi / 6 + k * TAU / 6, ya, yb, .0085, 0) for k in range(6) for ya, yb in [(-.0660 - .041 * i, -.0960 - .041 * i) for i in range(2 + rows)]], n=60 if more else 96)
+            for y in (-.0595, y1 + .0060):
                 ring_of_side(y, .0290, 6, math.pi / 6, .0022)
         else:
             wins = []
-            for i in range(4):
+            for i in range(4 + rows):
                 ya = -.0670 - i * .0410
                 wins += [(math.pi / 6 * (i % 2) + k * TAU / 6, ya, ya - .0400, .0128, math.radians(34) * (1 if i % 2 else -1)) for k in range(6)]
-            sleeve(-.0535, y1, .0290, .0032, "shell", wins)
+            sleeve(-.0535, y1, .0290, .0032, "shell", wins, n=60 if more else 96)
             ring_of_side(-.0592, .0290, 6, math.pi / 6, .0022)
         turned([(y1 + .0015, .0262), (y1 - .0005, .0275), (y1 - .0060, .0275), (y1 - .0130, .0215), (y1 - .0145, .0195)], "graphite" if tier == 2 else "titan", bevel=.0008)
         # jam nut, then the muzzle device with its ports
-        turned([(-.2580, .0195), (-.2590, .0207), (-.2650, .0207), (-.2660, .0195)], "steel" if tier == 3 else "gunmetal", cuts=around(6, -.2500, -.2750, .0207, .0140, .0016, m="gunmetal"), bevel=.0005)
+        turned([(-.2580 - e, .0195), (-.2590 - e, .0207), (-.2650 - e, .0207), (-.2660 - e, .0195)], "steel" if tier == 3 else "gunmetal", cuts=around(6, -.2500 - e, -.2750 - e, .0207, .0140, .0016, m="gunmetal"), bevel=.0005)
         cs = []
         for i in range(3):
-            y = -.2790 - i * .0120
+            y = -.2790 - e - i * .0120
             for s in (-1, 1):
                 cs.append(capsule((s * .0225, y, -.0049), (s * .0225, y, .0049), (s, .35 if tier == 3 else 0, 0), .0062, .02, .0170, hw))
-        turned([(-.2665, .0205), (-.2690, .0228), (tip + .0030, .0228), (tip, .0200), (tip, .0145), (tip + .0040, .0090), (tip + .0040, 0)], hw, cuts=cs, bevel=.0007, seg=96, bore=.0080, deep=.045)
+        turned([(-.2665 - e, .0205), (-.2690 - e, .0228), (tip + .0030, .0228), (tip, .0200), (tip, .0145), (tip + .0040, .0090), (tip + .0040, 0)], hw, cuts=cs, bevel=.0007, seg=96, bore=.0080, deep=.045)
     disc(V(0, tip + .038, 0), (0, 1, 0), .0079, .001, "bore", bevel=0)
 
 

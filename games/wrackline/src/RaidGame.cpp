@@ -117,8 +117,8 @@ Pack RaidGame::ownKit(const LootData& data, const Json& home, Json* stays) {
     }
     for (Thing& t : all) {
         const ItemDef* d = data.find(t.stack.item);
-        // A magazine or a sight comes along too: those can be changed on the way.
-        const bool goes = d && (gear(d->kind) || (d->kind == ItemKind::Mod && (d->part == "magazine" || d->part == "sight")));
+        // The parts of guns come along too: they can be changed on the way.
+        const bool goes = d && (gear(d->kind) || d->kind == ItemKind::Mod);
         if (goes && t.slot.where == Where::Storage) t.slot = {Where::Kit, -1}; // to wherever it belongs
         (goes ? take : stay).push_back(std::move(t));
     }
