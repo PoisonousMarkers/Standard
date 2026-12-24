@@ -230,7 +230,9 @@ void HomeScene::save() {
 
 void HomeScene::openOut(RaidOutFocus from) {
     const Campaign& g = *m_homeOptions.game;
-    if (!m_land) m_land = FlatsLand::load();
+    if (!m_written) m_written = FlatsLand::load();
+    const std::optional<RaidDeal> today = g.deal(*m_written);
+    m_land = today ? dealtLand(m_written, *today) : m_written;
     const RaidLand& land = *m_land;
     const RaidRules rules = g.rules();
     const TownHelp help = g.help();
@@ -258,13 +260,36 @@ void HomeScene::openOut(RaidOutFocus from) {
         o.forecast.push_back({"The raid lasts", clockText(f.length)});
         o.forecast.push_back({"Low water", clockText(f.lowFrom) + low});
         o.forecast.push_back({"Ways out", ""});
-        for (const Forecast::Exit& e : f.exits)
-            o.forecast.push_back({e.name, e.from >= kNever ? "closed" : e.kind == ExitKind::Hatch ? "always, with a hatch key" : clockText(std::round(e.from)) + " to " + clockText(std::round(e.to))});
+        const std::vector<ExitPlace> ways = land.map().exits;
+        for (size_t i = 0; i < f.exits.size(); ++i)
+            if (const Forecast::Exit& e = f.exits[i]; true) o.forecast.push_back({e.name, ways[i].shut ? "out of order" : e.from >= kNever ? "closed" : e.kind == ExitKind::Hatch ? "always, with a hatch key" : clockText(std::round(e.from)) + " to " + clockText(std::round(e.to))});
         o.forecast.push_back({"The sea is back", ""});
         for (const Forecast::Site& s : f.sites) o.forecast.push_back({s.name, s.floods >= kNever || s.floods >= f.length ? "not in this raid" : clockText(std::round(s.floods))});
     }
-    if (help.heavyPatrols)
-        for (const HeavyPatrol& p : heavyPatrols(land)) o.patrols += (o.patrols.empty() ? "" : "\n") + p.site + ": " + p.machine;
+    if (today) {
+        o.word = today->word;
+        std::ptrdiff_t first = 0; // what has its time comes first
+        if (g.town.number("Forecast", 0.0f) > 0.0f) // who has the radio knows when, too
+            for (const Happening& h : today->happenings) { // as the raid's own clock will show it
+                const double left = rules.rules(g.profile.difficulty).minutes * 60.0 - h.from;
+                const std::string more = h.kind == HapKind::TestCar ? ", one more way out" : h.kind == HapKind::Convoy ? ", " + h.site + " to " + h.goal : "";
+                o.word.insert(o.word.begin() + first++, std::string(hapName(h.kind)) + more + ", with about " + clockText(std::round(left / 60.0) * 60.0) + " left");
+            }
+    }
+    if (help.heavyPatrols) { // a line for each site: "Keelyard: Gantry, Bulwark, 3 Lockers"
+        std::vector<std::pair<std::string, std::vector<std::pair<std::string, int>>>> sites;
+        for (const HeavyPatrol& p : heavyPatrols(land)) {
+            auto s = std::find_if(sites.begin(), sites.end(), [&](const auto& x) { return x.first == p.site; });
+            if (s == sites.end()) s = sites.insert(sites.end(), {p.site, {}});
+            auto m = std::find_if(s->second.begin(), s->second.end(), [&](const auto& x) { return x.first == p.machine; });
+            if (m == s->second.end()) s->second.push_back({p.machine, 1});
+            else ++m->second;
+        }
+        for (const auto& [site, machines] : sites) {
+            o.patrols += (o.patrols.empty() ? "" : "\n") + site + ": ";
+            for (size_t i = 0; i < machines.size(); ++i) o.patrols += (i ? ", " : "") + (machines[i].second > 1 ? std::to_string(machines[i].second) + " " + machines[i].first + "s" : machines[i].first);
+        }
+    }
     if (g.town.number("Waiting Boat", 0.0f) > 0.0f)
         for (const ExitPlace& e : land.map().exits)
             if (e.kind == ExitKind::Boat) o.boats.push_back(e.name);
@@ -311,8 +336,8 @@ ChartState HomeScene::chartState() const {
     for (size_t i = 0; i < f.exits.size() && i < exits.size(); ++i) {
         const Forecast::Exit& e = f.exits[i];
         const bool waits = g.boat == e.name && g.town.number("Waiting Boat", 0.0f) > 0.0f;
-        const std::string when = e.from >= kNever ? "Closed" : e.kind == ExitKind::Hatch ? "With a hatch key" : e.kind == ExitKind::Gate ? "Until " + clockText(std::round(e.to)) : clockText(std::round(e.from)) + " to " + clockText(std::round(e.to));
-        const std::string how = e.kind == ExitKind::Hatch ? "With a hatch key" : e.kind == ExitKind::Gate ? "Until high water" : e.kind == ExitKind::Boat ? "At high water" : "At low water";
+        const std::string when = exits[i].shut ? "Out of order" : e.from >= kNever ? "Closed" : e.kind == ExitKind::Hatch ? "With a hatch key" : e.kind == ExitKind::Gate ? "Until " + clockText(std::round(e.to)) : clockText(std::round(e.from)) + " to " + clockText(std::round(e.to));
+        const std::string how = exits[i].shut ? "Out of order" : e.kind == ExitKind::Hatch ? "With a hatch key" : e.kind == ExitKind::Gate ? "Until high water" : e.kind == ExitKind::Boat ? "At high water" : "At low water";
         s.ways.push_back({e.name, waits ? s.times ? "Boat, " + when : "Your boat, at high water" : s.times ? when : how, e.kind, {exits[i].at.x, exits[i].at.z}, e.from, e.to, e.from < kNever && e.kind != ExitKind::Hatch});
     }
     for (const RaidLand::Low& l : m_land->sites()) s.sites.push_back({l.name, l.height});
@@ -559,6 +584,9 @@ void HomeScene::stage() {
                     break;
                 }
         g.profile.raids = 11;
+        Json home = m_home->save(); // the same number there, for what is dealt
+        home["raid"] = 11;
+        m_home->load(home);
         g.profile.pack = LostPack{{20.0f, 5.0f, -140.0f}, toJson(Things{{{Where::Kit, Pack::kGuns}, {"scupper", 1, 1}}, {{Where::Pack, 0}, {"scupper_round", 24, 24}}, {{Where::Pack, 1}, {"copper_cable", 3}}}), 11};
         openOut();
         break;

@@ -43,6 +43,13 @@ struct ChartState {
         bool heard = false;          // about there: you hear it
     };
     std::vector<Machine> machines;   // those you know about
+    struct News {                    // what happens now or soon
+        std::string name, line;
+        std::optional<vec2> at;      // where it is, or will be
+        std::vector<vec2> way;       // where it goes along
+        bool on = false;
+    };
+    std::vector<News> news;
 };
 
 class ChartPage {

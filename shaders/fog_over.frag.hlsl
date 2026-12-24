@@ -5,10 +5,14 @@
 
 SD_TEXTURE2D(Fog, 0);
 SD_TEXTURE2D(SceneDepth, 1);
+SD_TEXTURE2D(SkyMap, 2);
+#include "skymap.hlsli"
+#include "haze.hlsli"
 
 // Depth-aware upsample of the half-resolution fog.
 float4 main(PSInput input) : SV_Target0 {
-    float depth = linearDepth(SceneDepth.SampleLevel(SceneDepthSampler, input.uv, 0).r);
+    float device = SceneDepth.SampleLevel(SceneDepthSampler, input.uv, 0).r;
+    float depth = linearDepth(device);
     float2 halfSize = floor(RenderSize.xy * 0.5);
     float2 pos = input.uv * halfSize - 0.5;
     float2 base = floor(pos), f = pos - base;
@@ -22,5 +26,15 @@ float4 main(PSInput input) : SV_Target0 {
         sum += Fog.SampleLevel(FogSampler, uv, 0) * w;
         weight += w;
     }
-    return sum / weight;
+    float4 fog = sum / weight;
+    // A wire in front of the sky can fall between the four, or be what only one of them saw: then it has the sky's share,
+    // which is none, and would stand there black in the thickest fog. It gets the plain haze of its own distance.
+    if (SkyLight.y > 0.5 && device < 1.0) {
+        float3 ray = worldFromDepth(input.uv, device, InvViewProj) - CameraPos.xyz;
+        float metres = length(ray);
+        float3 dir = ray / max(metres, 1e-4);
+        float left = hazeLeft(CameraPos.xyz, dir, metres);
+        fog = lerp(fog, float4(SKY_HAZE(dir) * (1.0 - left), left), smoothstep(0.15, 0.35, fog.a - left));
+    }
+    return fog;
 }

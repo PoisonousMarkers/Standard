@@ -160,7 +160,7 @@ std::string FlatsLand::siteAt(const vec3& p) const {
 std::vector<RaidLand::Low> FlatsLand::sites() const {
     std::vector<Low> out;
     for (const SiteFile& s : m_sites)
-        if (!s.land()) out.push_back({s.name, s.at.y});
+        if (!s.land()) out.push_back({s.name, s.at.y, s.bounds});
     return out;
 }
 

@@ -489,7 +489,7 @@ void Renderer::createPipelines() {
     fogOver.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
     fogOver.enable_color_write_mask = true;
     fogOver.color_write_mask = SDL_GPU_COLORCOMPONENT_R | SDL_GPU_COLORCOMPONENT_G | SDL_GPU_COLORCOMPONENT_B;
-    m_fogOverPipeline = makeFullscreenPipeline("fog_over", 2, hdr, fogOver);
+    m_fogOverPipeline = makeFullscreenPipeline("fog_over", 3, hdr, fogOver);
     m_probeFilterPipeline = makeFullscreenPipeline("probe_filter", 1, hdr);
     {
         // Sky: fullscreen, drawn first inside the lit passes (which have a depth target).

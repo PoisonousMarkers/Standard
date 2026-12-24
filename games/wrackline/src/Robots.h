@@ -52,6 +52,8 @@ struct FxEvent {
     Fx type;
     vec3 position{0.0f}, normal{0.0f, 1.0f, 0.0f};
     int value = 0;         // weapon id, or robot kind; PlayerHit: what your vest took of it (VestTook); BandageStart and BandageDone: 1 for a stim
+    // RobotFall: or kLoadFell, for a case as big as a car engine that falls from the ropeway.
+    static constexpr int kLoadFell = -1;
     // Rail: `normal` is its way and `strength` its length
     float strength = 1.0f; // 0..1 for footsteps and landings; damage for PlayerHit
 };
@@ -110,6 +112,7 @@ struct RobotContext {
     float chase = 0.0f; // m a machine leaves its home for, to get at you or to look for you
     std::function<void(float damage, const vec3& from)> hurtPlayer;
     std::mt19937* rng = nullptr;
+    float clear = 1.0f; // how far they see, of what they see in clear air: less in fog and heavy rain (Happenings.h)
     // Is there smoke in the way of this line of sight (Smoke.h)? Also for a Locker's aim.
     std::function<bool(const vec3& from, const vec3& to)> smoked;
     // --- The coast. All of it left alone, as in the yard, there is no sea ---
@@ -144,6 +147,12 @@ public:
     bool attend(RobotContext& ctx, const vec3& where, float unseen = 1.0e9f);
     bool hears() const; // it moves, and has what it hears with
     void remove(RobotContext& ctx);
+    // On the way with others: while it is at work it goes there, at this speed, instead of round its round. Call it every
+    // step for as long as that lasts. `home`: where it fights now.
+    void march(const vec3& to, float speed, const Zone& home);
+    // Something solid that is not in its navmesh stands in its way: out of it by this much, and slower. A flier stays.
+    void shove(const RobotContext& c, const vec3& by);
+    void reassign(const Zone& home, std::vector<vec3> route); // another place to work at; a save needs both
     // For a raid that begins with the sea in: puts a new robot where it would have gone, if its post
     // is under water now. Call it once for each, when all have been built.
     void startWithTide(RobotContext& ctx);
@@ -410,6 +419,8 @@ private:
     bool m_held = false, m_heldOpen = false;
     float m_heldTurret = 0.0f, m_heldPitch = 0.0f, m_charge = 0.0f; // the charge follows from m_warn
     bool m_ramWall = false;
+    float m_marches = 0.0f; // m/s, for this step: march()
+    vec3 m_marchTo{0.0f};
     bool m_attends = false; // for this step: stays with what draws it
     // Bulwark
     struct Tile {

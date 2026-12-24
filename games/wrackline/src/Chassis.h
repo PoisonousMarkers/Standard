@@ -42,6 +42,7 @@ public:
     void turn(float radiansPerSecond) { m_turnOnly = radiansPerSecond; } // on the spot, for one step
     void stop();
     void slow(float speed) { m_topSpeed = std::min(m_topSpeed, speed); } // for the way it is on
+    void brush() { m_speed *= 0.86f; } // along something: as at a wall
     bool going() const { return !m_path.empty(); }
     const vec3& target() const { return m_target; }
     bool caught(const vec3& at) const { return glm::length(vec2(at.x - m_stuckAt.x, at.z - m_stuckAt.z)) < 1.0f; } // something stopped it there, not the end of its way

@@ -58,6 +58,7 @@ public:
             bool supply = false; // only some of these are there in a raid
         };
         std::vector<Place> places = {};
+        int more = 0; // so many supply places more, or less, have something in this raid
     };
     // A new raid: takes away what lies about and puts out the containers. The same seed and sites give the
     // same ones in the same places with the same things in them. The pack stays as it is.
@@ -118,6 +119,9 @@ public:
 
     // Puts a stack on the ground, thrown gently along `forward`.
     void place(const Stack& s, const vec3& at, const vec3& velocity = vec3(0.0f));
+    // One more container in the middle of a raid, filled like a supply place of the open flats: two of three stacks are what
+    // its label says, the higher its tier the more. `stream` names its luck: the same one gives the same things.
+    int add(const std::string& site, const Site::Place& place, const std::string& stream);
     // An open bag with things in it, for the pack you lost. Gives its index among the cases.
     int leaveBag(const std::string& name, const Spot& where, const std::vector<Stack>& things);
     // Its wreck can be searched from now on, once for each id. Gives how many stacks are in it.

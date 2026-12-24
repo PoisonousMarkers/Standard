@@ -265,6 +265,10 @@ void Robot::stepPicker(RobotContext& c, float dt) {
             if (flatDistance(m_position, m_tide.goal()) > 2.0f) m_chassis->go(*c.nav, m_position, m_tide.goal(), pace, false);
             break;
         }
+        if (m_marches > 0.0f && tide != TideRetreat::State::Stranded) {
+            m_chassis->go(*c.nav, m_position, m_marchTo, m_marches, false);
+            break;
+        }
         if (m_route.empty() || tide == TideRetreat::State::Stranded) break;
         if (m_wait > 0.0f) {
             m_wait -= dt;

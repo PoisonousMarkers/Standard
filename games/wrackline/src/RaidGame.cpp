@@ -50,7 +50,7 @@ bool gear(ItemKind k) { // what you set out with; the rest is to sell and build 
 } // namespace
 
 RaidGame::RaidGame(World& world, PhysicsWorld& physics, Navigation& nav, Tuning& tuning, const RaidRules& rules, const LootData& data, const Art& art, LandRef land)
-    : m_tuning(tuning), m_base(tuning), m_rules(rules), m_data(data), m_land(std::move(land)), m_map(m_land->map()), m_sim(world, physics, nav, tuning, art, m_land->field()), m_loot(world, physics, art, data, m_land->ownObstacles() ? nullptr : &nav),
+    : m_tuning(tuning), m_base(tuning), m_rules(rules), m_data(data), m_written(std::move(land)), m_land(m_written), m_map(m_land->map()), m_sim(world, physics, nav, tuning, art, m_land->field()), m_loot(world, physics, art, data, m_land->ownObstacles() ? nullptr : &nav),
       m_carried(m_loot.pack, data) {
     m_sim.takePart = [this](int gun, GunSlot slot, const std::string& id, std::string* why) { return takePart(gun, slot, id, why); };
     m_loot.pack.worn = true;
@@ -142,8 +142,17 @@ Pack RaidGame::ownKit(const LootData& data, const Json& home, Json* stays) {
 
 // --- Setting out ------------------------------------------------------------------------------
 
-void RaidGame::prepare(Difficulty d) {
+void RaidGame::prepare(Difficulty d, std::optional<RaidDeal> deal, const std::vector<Post>& more) {
     m_raid.reset(); // it refers to the tide
+    if (deal || m_deal) { // else it is as it was
+        m_deal = std::move(deal);
+        m_land = m_deal ? dealtLand(m_written, *m_deal) : m_written;
+        m_map = m_land->map();
+        std::vector<Post> posts = m_land->field().posts;
+        posts.insert(posts.end(), more.begin(), more.end());
+        m_sim.plan(m_land->start(), std::move(posts));
+    }
+    m_happenings.start(m_deal ? m_deal->happenings : std::vector<Happening>{});
     Tuning t = tuningFor(m_base, m_rules.rules(d));
     t.controls = m_tuning.controls; // the menu's
     t.motion = m_tuning.motion;
@@ -159,16 +168,16 @@ void RaidGame::follow(bool jump) {
     m_sim.setTide(m_tide->clock(now), jump);
 }
 
-void RaidGame::begin(RaidProfile& p, Kit kit, u32 seed) {
-    if (kit == Kit::Free) return begin(p, freeKit(m_data), seed);
+void RaidGame::begin(RaidProfile& p, Kit kit, u32 seed, const RaidDeal* deal) {
+    if (kit == Kit::Free) return begin(p, freeKit(m_data), seed, deal);
     Json stays;
     Pack own = ownKit(m_data, p.home, &stays);
     p.home = std::move(stays); // the rest goes with you
-    begin(p, std::move(own), seed);
+    begin(p, std::move(own), seed, deal);
 }
 
-void RaidGame::begin(RaidProfile& p, Pack pack, u32 seed) {
-    prepare(p.difficulty);
+void RaidGame::begin(RaidProfile& p, Pack pack, u32 seed, const RaidDeal* deal) {
+    prepare(p.difficulty, deal ? std::optional(*deal) : std::nullopt);
     m_sim.reseed(seed);
     follow(true);
     m_loot.start(seed, m_land->lootSites());
@@ -206,7 +215,14 @@ std::vector<RaidPart> RaidGame::parts() const {
              }}};
 }
 
-Json RaidGame::checkpoint() const { return saveCheckpoint(*m_raid, m_carried, parts()); }
+Json RaidGame::checkpoint() const {
+    Json j = saveCheckpoint(*m_raid, m_carried, parts());
+    if (m_deal) { // a raid keeps its own deal, whatever becomes of the files
+        j["deal"] = m_deal->save();
+        j["happenings"] = m_happenings.save();
+    }
+    return j;
+}
 
 bool RaidGame::resume(const RaidProfile& p, std::string* error) {
     m_raid.reset();
@@ -220,13 +236,27 @@ bool RaidGame::resume(const RaidProfile& p, std::string* error) {
         if (error) *error = "The saved raid can't be resumed: it is on other ground";
         return false;
     }
-    prepare(static_cast<Difficulty>(d));
+    std::optional<RaidDeal> deal;
+    Happenings happened;
+    if (j.contains("deal")) { // none: it was saved before there were any, or it had none
+        if (!RaidDeal::load(j["deal"], deal.emplace()) || deal->ground != m_written->key()) {
+            if (error) *error = "The saved raid can't be resumed: what is in it can't be read";
+            return false;
+        }
+        happened.start(deal->happenings);
+        if (!j.contains("happenings") || !happened.load(j["happenings"])) {
+            if (error) *error = "The saved raid can't be resumed: what happened in it can't be read";
+            return false;
+        }
+    }
+    prepare(static_cast<Difficulty>(d), std::move(deal), happened.arrived());
+    m_happenings = std::move(happened);
     follow();
     m_raid = std::make_unique<Raid>(m_rules, static_cast<Difficulty>(d), *m_tide, m_map, m_carried, p.raids);
     if (loadCheckpoint(j, *m_raid, m_carried, parts(), error)) return true;
     m_raid.reset();
     m_loot.pack.clear();
-    m_sim.start(Area::Raid);
+    prepare(static_cast<Difficulty>(d), {});
     supply();
     return false;
 }
@@ -340,6 +370,11 @@ void RaidGame::takeEvents() {
         events.push_back(std::move(e));
     }
     m_raid->events.clear();
+    for (RaidEvent& e : m_happenings.events) {
+        if (e.noise > 0.0f) m_sim.hearing().make(Sound::Breakage, e.at, e.noise);
+        events.push_back(std::move(e));
+    }
+    m_happenings.events.clear();
 }
 
 void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
@@ -380,6 +415,7 @@ void RaidGame::step(PlayerInput in, const RaidUse& use, float dt) {
         }
 
     m_raid->step({motor.feet(), m_sim.alive(), use.pressed && use.able && raids}, dt);
+    if (running()) m_happenings.step(m_sim, *m_raid, m_loot, dt);
     follow();
     takeEvents();
 }
@@ -394,6 +430,7 @@ void RaidGame::skipAhead(float seconds) {
     if (!running() || m_raid->paused()) return;
     for (float t = 0.0f; t < seconds && running(); t += 0.25f) {
         m_raid->step({m_sim.motor().feet(), m_sim.alive(), false}, 0.25f);
+        if (running()) m_happenings.step(m_sim, *m_raid, m_loot, 0.25f);
         takeEvents();
     }
     follow(true);

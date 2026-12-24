@@ -161,8 +161,14 @@ void Robot::larkFlies(RobotContext& c, float dt, bool sees) {
         const float under = std::max(c.groundAt(target, 0.0f), c.water());
         if (working) centre.y = under;
         want = (vec3(target.x, std::max(centre.y + height, under + t.larkDive), target.z) - m_position) * 1.6f;
+        float most = pace;
+        if (working && m_marches > 0.0f) { // on its way with others, over whatever is there
+            const float below = std::max(c.groundAt(m_position + glm::normalize(flat(m_marchTo - m_position) + vec3(0, 0, 1.0e-4f)) * 4.0f, 0.0f), c.water());
+            want = (vec3(m_marchTo.x, below + t.larkHigh, m_marchTo.z) - m_position) * 1.6f;
+            most = m_marches;
+        }
         const float length = glm::length(want);
-        if (length > pace) want *= pace / length;
+        if (length > most) want *= most / length;
         pitch = -0.02f * glm::length(flat(m_velocity));
         if (glm::length(flat(m_velocity)) < 0.6f) yaw = working ? m_yaw : yawTo(m_lastSeen - m_position); // hovering it looks your way
         const float away = glm::length(flat(m_lastSeen - m_position));

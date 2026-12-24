@@ -113,7 +113,7 @@ const std::vector<RaidSounds::Speaker>& RaidSounds::speakers() {
 }
 
 std::vector<std::string> RaidSounds::names() {
-    std::vector<std::string> all{"amb_flats_slack", "amb_flats_ebb", "amb_flood_near", "amb_flood_roar", "amb_underwater", "water_rise", "sea_down", "skip_call", "skip_winch", "skip_arrive",
+    std::vector<std::string> all{"amb_flats_slack", "amb_flats_ebb", "amb_squall", "amb_flood_near", "amb_flood_roar", "amb_underwater", "water_rise", "sea_down", "skip_call", "skip_winch", "skip_arrive",
                                  "buoy_bell", "boat_engine", "boat_arrive", "boat_come", "boat_wait", "boat_heavy", "boat_last", "boat_away", "hatch_open", "hatch_close", "gate_walk", "pack_open",
                                  "ui_deny", "tail_indoor", "radio_ebb_ponds", "radio_ebb_outfall", "radio_slack", "radio_case", "radio_home_good", "radio_home_plain", "radio_home_empty",
                                  "radio_home_lost", "music_walk_out", "music_band"};
@@ -277,6 +277,12 @@ void RaidSounds::events(Audio& audio, Soundscape& scape, const RaidGame& game) {
         case RaidFx::PhaseBegins:
             if (e.text == phaseName(Phase::Slack)) scape.radio().sayOnce("radio_slack");
             break;
+        case RaidFx::News: // PLACEHOLDER: only the radio's click; nobody has spoken the lines yet
+            if (e.noise > 0.0f) {
+                play(audio, scape, "crate_tip", e.at, How::Thing);
+                play(audio, scape, "debris_fall", e.at, How::Thing);
+            } else play(audio, scape, "radio_open", e.at, How::Page);
+            break;
         case RaidFx::Horn: horn = true; break;
         case RaidFx::SkipCalled: play(audio, scape, "skip_call", e.at + vec3(0.0f, 1.3f, 0.0f), How::Thing); break;
         case RaidFx::Winch: break; // for the machines; you hear it run all the time
@@ -326,7 +332,13 @@ void RaidSounds::air(Soundscape& scape, const RaidGame& game, Place place, const
     } else {
         const float water = raid->water();
         const bool under = eye.y < water - 0.05f, was = scape.air("amb_underwater") > 0.0f;
-        scape.setAir(airAt(game.sim().motor().feet(), eye, water, raid->phase(), scape.indoors()), under || was ? 0.35f : 2.5f);
+        std::vector<Soundscape::Air> all = airAt(game.sim().motor().feet(), eye, water, raid->phase(), scape.indoors());
+        if (const float rain = game.happenings().squall(raid->seconds()); rain > 0.0f) { // PLACEHOLDER: made of noise, nobody has recorded it
+            if (!under)
+                for (Soundscape::Air& a : all) a.level *= 1.0f - 0.35f * rain;
+            all.push_back({"amb_squall", rain * (under ? 0.06f : scape.indoors() ? 0.4f : 1.0f)});
+        }
+        scape.setAir(std::move(all), under || was ? 0.35f : 2.5f);
     }
 }
 

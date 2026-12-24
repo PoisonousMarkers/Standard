@@ -174,6 +174,25 @@ SkyLook skyLook(const SkyClock& clock, WeatherKind kind) {
         s.wetLine = std::max(clock.water, TideChart::kStart - kDryRate * ago) + 0.25f; // + what the waves reach
         s.wetLineStrength = kMostWet;
     }
+    // What comes over a raid takes the sky of its kind at its worst, whatever the day was like. The sun stays where it is.
+    const auto over = [&](WeatherKind k, float strength, float SkyLook::* const* keep, size_t count) {
+        if (strength <= 0.0f) return;
+        const SkyLook was = s;
+        s = mix(s, kindOf(k).rough, strength);
+        for (size_t i = 0; i < count; ++i) s.*keep[i] = was.*keep[i];
+    };
+    static constexpr float SkyLook::* kStays[] = {&SkyLook::sunHeight, &SkyLook::sunSide, &SkyLook::wetLine, &SkyLook::wetLineStrength, &SkyLook::wet, &SkyLook::puddles};
+    over(WeatherKind::SeaMist, clock.bank, kStays, std::size(kStays));
+    if (clock.bank > 0.0f) { // thicker than a day of mist, and over your head too: white all round, and nothing beyond 70 m
+        const float k = clock.bank;
+        s.fogDensity = glm::mix(s.fogDensity, 0.052f, k), s.fogTop = glm::mix(s.fogTop, 0.008f, k), s.fogFrom = glm::mix(s.fogFrom, 14.0f, k);
+        s.cover = glm::mix(s.cover, 1.0f, k), s.heavy = glm::mix(s.heavy, 0.15f, k), s.open = glm::mix(s.open, 0.0f, k), s.horizon = glm::mix(s.horizon, 1.2f, k);
+        s.sun = glm::mix(s.sun, 0.5f, k), s.shafts = glm::mix(s.shafts, 0.15f, k);
+        s.fog = glm::mix(s.fog, vec3(0.585f, 0.615f, 0.635f), k), s.fogSun = glm::mix(s.fogSun, vec3(0.68f, 0.68f, 0.655f), k), s.cloud = glm::mix(s.cloud, vec3(0.60f, 0.63f, 0.65f), k);
+    }
+    over(WeatherKind::Squall, clock.squall, kStays, std::size(kStays));
+    s.wet = std::min(std::max(s.wet, kMostWet * math::saturate(1.4f * clock.soaked)), kMostWet);
+    s.puddles = std::max(s.puddles, 0.6f * math::saturate(1.2f * clock.soaked));
     return s;
 }
 

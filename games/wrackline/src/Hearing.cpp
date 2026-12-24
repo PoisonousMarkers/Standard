@@ -77,7 +77,7 @@ float Hearing::length(Sound kind) const {
 
 void Hearing::make(Sound kind, const vec3& at, float metres, int robot) {
     if (kind == Sound::Breakage) broke(at); // that one draws only the nearest
-    else m_next.push_back({at, metres, kind == Sound::Gunfire, kind, robot});
+    else m_next.push_back({at, metres * m_muffled, kind == Sound::Gunfire, kind, robot});
 }
 
 int Hearing::start(Sound kind, const vec3& at, float seconds) {
@@ -154,7 +154,7 @@ void Hearing::step(RobotContext& c, const Robots& robots, const std::function<bo
     m_now.swap(m_next);
     m_next.clear();
     for (Source& s : m_sources) {
-        m_now.push_back({s.at, distance(s.kind), false, s.kind});
+        m_now.push_back({s.at, distance(s.kind) * m_muffled, false, s.kind});
         s.left -= dt;
     }
     std::erase_if(m_sources, [](const Source& s) { return s.left <= 1.0e-4f; });

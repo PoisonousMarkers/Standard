@@ -29,6 +29,13 @@ struct RaidHudState {
     std::vector<Exit> exits;
     bool all = false;     // while its key is held: every way out, the water's numbers and the clock
     std::string allKey = "V";
+    // What happens now or soon
+    struct News {
+        std::string head, line, when; // "Convoy", "Break its second machine", "in 0:45"
+        bool on = false, danger = false;
+        float distance = -1.0f, angle = 0.0f; // to where it is; less than 0: nowhere in particular
+    };
+    std::vector<News> news;
     // The lost pack
     bool lostPack = false;
     float packDistance = 0.0f, packAngle = 0.0f; // radians clockwise from straight ahead
@@ -100,6 +107,7 @@ struct RaidOutInfo {
     std::vector<PackCarried::Line> pack; // lost and waiting
     std::string packNote;                // where, and that it is not there on this difficulty, say
     std::vector<std::pair<std::string, std::string>> forecast; // what, when; empty: no Radio room yet
+    std::vector<std::string> word;       // what is different this time, a line each (RaidDeal::word)
     std::string patrols;                 // empty: you don't know
     std::vector<std::string> boats;      // where one can wait for you; empty: the Boathouse can't do that yet
     std::string boat;                    // the one chosen

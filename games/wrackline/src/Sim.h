@@ -93,6 +93,13 @@ public:
     bool load(const Json& j); // false: it does not fit, and the raid should not be played on
     void reseed(u32 seed) { m_rng.seed(seed); }
 
+    // Other machines, and another place to begin, than the field's own: before start().
+    void plan(const Spot& start, std::vector<Post> posts);
+    // One that comes in the middle of a raid: it has the next number, and a saved raid needs it among the posts. Its number.
+    int arrive(const Post& p);
+    Robot* robot(int id); // null: there is none
+    const Robot* robot(int id) const { return const_cast<Sim*>(this)->robot(id); }
+
     void start(Area area);     // put the player at an area's start and reset everything in it
     void restart() { start(m_area); }
 

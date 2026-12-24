@@ -969,8 +969,8 @@ void Renderer::passFog(SDL_GPUCommandBuffer* cmd) {
                m_frameDataSize, 0, false, {m_pointClamp, m_pointClamp, m_pointClamp, m_trilinearClamp, m_linearClamp});
     fullscreen(cmd, m_fogBlurPipeline, m_fogBlur, {m_fog.texture, m_sceneDepth.texture}, m_frameData, m_frameDataSize,
                0, false, {m_pointClamp, m_pointClamp});
-    fullscreen(cmd, m_fogOverPipeline, m_hdr, {m_fogBlur.texture, m_sceneDepth.texture}, m_frameData, m_frameDataSize, 0, true,
-               {m_linearClamp, m_pointClamp});
+    fullscreen(cmd, m_fogOverPipeline, m_hdr, {m_fogBlur.texture, m_sceneDepth.texture, m_skyMap.texture}, m_frameData, m_frameDataSize, 0, true,
+               {m_linearClamp, m_pointClamp, m_trilinearClamp});
 }
 
 // 5b. Particles, over the lit and fogged picture: one instanced draw per emitter,

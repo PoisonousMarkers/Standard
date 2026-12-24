@@ -230,7 +230,7 @@ float Robot::exposure(RobotContext& c, float cone, float range) const {
     const vec3 from = eye();
     const vec3 d = c.player.chest() - from;
     const float distance = glm::length(d);
-    if (distance > range || distance < 0.01f) return distance < 0.01f ? 1.0f : 0.0f;
+    if (distance > range * c.clear || distance < 0.01f) return distance < 0.01f ? 1.0f : 0.0f;
     if (cone < 359.0f) {
         const vec3 flat = glm::normalize(vec3(d.x, 0.0f, d.z) + vec3(0, 0, 1e-5f));
         if (glm::dot(flat, facing()) < std::cos(math::radians(0.5f * cone)) && distance > 1.5f) return 0.0f;
@@ -250,6 +250,30 @@ void Robot::emit(RobotContext& c, Fx fx, const vec3& at, const vec3& n) const {
 }
 
 quat Robot::upright() const { return turnY(m_yaw) * m_chassis->lean(); }
+
+void Robot::march(const vec3& to, float speed, const Zone& home) {
+    m_home = home;
+    m_marchTo = to;
+    m_marches = std::max(speed, 0.0f);
+    m_wait = 0.0f;
+}
+
+void Robot::shove(const RobotContext& c, const vec3& by) {
+    if (dead() || m_kind == RobotKind::Lark || !m_chassis) return;
+    const Navigation* nav = c.navFor(m_kind);
+    if (!nav || !nav->hasNavMesh()) return;
+    if (const auto on = nav->nearestPoint(m_position + by, vec3(1.0f, 1.5f, 1.0f))) m_position.x = on->x, m_position.z = on->z;
+    m_chassis->brush();
+}
+
+void Robot::reassign(const Zone& home, std::vector<vec3> route) {
+    m_home = home;
+    m_route = std::move(route);
+    m_leg = 0;
+    m_marches = 0.0f;
+    m_moving = false;
+    if (m_mood == Mood::Working) halt();
+}
 
 // --- Moving --------------------------------------------------------------------------
 
@@ -450,6 +474,7 @@ void Robot::step(RobotContext& c, float dt) {
     m_wits.sinceHit = std::min(m_wits.sinceHit + dt, 1.0e3f);
     if (m_mood != Mood::Working) m_wits.after = std::max(m_wits.after - dt, 0.0f);
     m_wits.wary = std::max(m_wits.wary - dt, 0.0f);
+    m_marches = 0.0f;
 }
 
 void Robot::stepMind(RobotContext& c, float dt) {

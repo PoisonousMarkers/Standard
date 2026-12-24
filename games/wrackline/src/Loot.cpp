@@ -191,7 +191,7 @@ void Loot::furnish(const Site& s, const LootSite& site) {
     Dice dice(m_seed, s.id);
     std::vector<size_t> there, maybe;
     for (size_t i = 0; i < s.places.size(); ++i) (s.places[i].supply ? maybe : there).push_back(i);
-    for (int want = dice.between(r.casesMin, r.casesMax); want > 0 && !maybe.empty(); --want) {
+    for (int want = std::max(dice.between(r.casesMin, r.casesMax) + s.more, 1); want > 0 && !maybe.empty(); --want) {
         float all = 0.0f;
         for (const size_t i : maybe) all += static_cast<float>(s.places[i].tier);
         float at = dice.share() * all;
@@ -258,6 +258,22 @@ std::vector<const ItemDef*> Loot::labelled(const std::string& label) const {
         }
     }
     return pool;
+}
+
+int Loot::add(const std::string& site, const Site::Place& p, const std::string& stream) {
+    static const LootSite kNone;
+    const auto open = m_data.sites.find("flats");
+    Case c;
+    c.site = site;
+    c.piece = p.piece;
+    c.name = orBox(kindOf(c)).name;
+    c.supply = p.supply;
+    c.spot = p.spot;
+    fillPlace(c, p, open == m_data.sites.end() ? kNone : open->second, Dice(m_seed, stream));
+    build(c);
+    m_cases.push_back(std::move(c));
+    m_physics.sync();
+    return static_cast<int>(m_cases.size()) - 1;
 }
 
 int Loot::leaveBag(const std::string& name, const Spot& where, const std::vector<Stack>& things) {
