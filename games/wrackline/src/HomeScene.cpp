@@ -24,7 +24,7 @@ constexpr int kGameShots = 12;             // staged moments from here on are of
 constexpr int kTownShots = 20;             // and from here on of the town you walk in
 constexpr int kTaleShots = 100;            // and from here on of the ledger
 constexpr float kNewsTime = 6.0f;          // s, PLACEHOLDER: a line over the town
-constexpr int kKeyEvery = 8;               // frames from one scripted key to the next
+constexpr int kKeyEvery = 4;               // frames from one scripted key to the next
 
 void press(Key key, bool down) {
     SDL_Event e{};
@@ -604,7 +604,7 @@ void HomeScene::stage() {
     switch (n) {
     case 1: break; // a new game
     case 2: m_screen.open("Storage"); break;
-    case 3: m_screen.open("Trade"); keys({SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT}); break;
+    case 3: m_screen.open("Trade"); keys({SDL_SCANCODE_RETURN, SDL_SCANCODE_RETURN, SDL_SCANCODE_RETURN, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN}); break; // both ways
     case 4: m_screen.open("Trade"); keys({SDL_SCANCODE_X, SDL_SCANCODE_RIGHT, SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN}); break;
     case 5: m_screen.open("Contracts"); break;
     case 6: m_screen.open("Workshops"); keys({SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN}); break;
