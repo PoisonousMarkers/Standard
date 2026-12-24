@@ -30,12 +30,13 @@ private:
     std::vector<std::string> m_sites; // reached, and the one you set out from
     std::vector<vec3> m_climbs, m_swims;
     std::vector<int> m_searched, m_opened; // containers and wrecks, by their place in the list; opened: those seen open
-    enum Known { kHeard = 1, kNoticed = 2, kPast = 4, kHunted = 8, kShaken = 16 };
+    enum Known { kHeard = 1, kNoticed = 2, kPast = 4, kHunted = 8, kShaken = 16, kHit = 32, kDown = 64, kBroke = 128 };
     std::map<int, int> m_known;       // of a machine, by its id
     // Since the last step only: a raid that is resumed begins with nothing in the hands.
     bool m_climbing = false, m_reloading = false, m_bandaging = false;
     int m_gun = 0, m_ammo = 0;
     float m_bandage = 0.0f;
+    int m_gadget = 0; // the last one that was thrown or placed: their numbers begin anew with a raid that is resumed
     float m_swum = 0.0f;
     vec3 m_feet{0.0f};
     bool m_moved = false; // m_feet is known

@@ -167,7 +167,7 @@ struct SkillScreen::Impl {
     const Tuning* tuning = nullptr;
     const LootData* items = nullptr;
     bool shown = false, wantFocus = false;
-    Skill skill = Skill::Legs;
+    Skill skill = Skill::Mobility;
     int step = 1;
 
     std::array<Column, kSkills> columns;
@@ -226,7 +226,8 @@ struct SkillScreen::Impl {
         const SkillEffects from = skills->effects(skill, step - 1), to = skills->effects(skill, step);
         setText(*before, step - 1 == has ? "Now" : step == 1 ? "Without" : "Step " + std::to_string(step - 1));
         setText(*with, step == has ? "Now" : "Step " + std::to_string(step));
-        const bool listens = skill == Skill::Ears;
+        const auto gives = [&](const char* key) { return std::any_of(of.gives.begin(), of.gives.end(), [&](const auto& g) { return std::string(skillGains()[g.first].key) == key; }); };
+        const bool listens = gives("hears machines") || gives("hears cases") || gives("hears cores") || gives("tells weight") || gives("tells name") || gives("tells way");
         for (size_t i = 0; i < std::max(of.gives.size(), changes.size()); ++i) {
             if (i >= changes.size()) {
                 UiNode& box = changeBox->add<UiNode>();
@@ -261,7 +262,6 @@ struct SkillScreen::Impl {
         hearing->rules = data().rules;
         changeBox->setHeight(listens ? UiSize{} : fill());
         changeBox->layout.maxSize.y = 250.0f * static_cast<float>(of.gives.size()) + 22.0f * static_cast<float>(of.gives.size() - 1);
-        const auto gives = [&](const char* key) { return std::any_of(of.gives.begin(), of.gives.end(), [&](const auto& g) { return std::string(skillGains()[g.first].key) == key; }); };
         // A machine that makes less noise has no mark from as far as your ears would reach.
         std::string quiet;
         for (const RobotKind k : {RobotKind::Picker, RobotKind::Drover, RobotKind::Lark, RobotKind::Locker, RobotKind::Bulwark, RobotKind::Gantry})
@@ -310,6 +310,7 @@ struct SkillScreen::Impl {
         }
         if (all) text += "All eight steps of " + data().line(skill).name + " are yours.";
         else if (!got.held) text += "You keep your points when you go down. Getting out adds " + quarter + ". One step a raid is the most.";
+        if (!all) text += " Near means within " + number("%.0f m", data().rules.near) + ".";
         setText(*raid, text);
     }
 
@@ -427,7 +428,7 @@ void SkillScreen::choose(Skill skill, int step) {
     m->skill = skill;
     m->step = std::clamp(step, 1, kSkillSteps);
 }
-Skill SkillScreen::skill() const { return m ? m->skill : Skill::Legs; }
+Skill SkillScreen::skill() const { return m ? m->skill : Skill::Mobility; }
 int SkillScreen::step() const { return m ? m->step : 1; }
 
 void SkillScreen::show(bool shown) {

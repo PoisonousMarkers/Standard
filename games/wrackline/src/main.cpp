@@ -20,7 +20,7 @@
 //   --mods ID,ID                start with these gun mods fitted (the ids in gun_mods.json; with --fit and --bench also a gun, "longshore"); --bench opens the parts of the gun at once,
 //                               and --swap ID then puts that one on
 //   --raid                      a raid on the grey ground instead of the yard (RaidScene.h); with --selftest, its own self-test
-//   --skills 8,5,3              for --raid and --flats: with these steps of legs, hands and ears
+//   --skills 8,5,3              for --raid and --flats: with these steps of Mobility, Tech and Combat
 //   --guns ID,ID:3              for --raid: with these guns at home, the second one at level III (ids in items.json)
 //   --flats                     a raid on the real Long Flats (assets/sites, ENVIRONMENTS.md); with --selftest, a whole raid
 //                               there on foot and every way out once (FlatsTest.h), with --screenshot FOLDER/ in pictures

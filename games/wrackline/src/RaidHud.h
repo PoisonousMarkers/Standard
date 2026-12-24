@@ -129,7 +129,7 @@ struct RaidEndInfo {
     std::vector<std::string> contracts; // that can be delivered now
     std::vector<std::string> notes;
     struct Skill { // of the three: how far it is now, and what this raid brought it
-        std::string name, sign, line, got; // "Legs", "legs", "Step 3: Quick over" or "34 of 48 to step 3", "+18 points"
+        std::string name, sign, line, got; // "Mobility", "mobility", "Step 3: Quick over" or "34 of 48 to step 3", "+18 points"
         float share = 0.0f, was = 0.0f; // of the way to the next step
         bool up = false;
         std::string does; // a step it brought: "Climb faster"
