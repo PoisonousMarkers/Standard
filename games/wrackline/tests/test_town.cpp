@@ -760,7 +760,7 @@ TEST_CASE("drawings: one drawing teaches a gun part, and its third tier with it"
     CHECK(h.town.knows(three));
     CHECK_FALSE(h.town.knows(*h.data.recipe("halyard_barrel_muffled_3")));
     // The specials come from what only the Gantry leaves.
-    CHECK(h.town.teaches("beam_emitter").size() == 3);
+    CHECK(h.town.teaches("beam_emitter").size() == kWeaponCount);
 }
 
 TEST_CASE("drawings: by chance, each one once, until nothing is left") {

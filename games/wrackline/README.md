@@ -115,7 +115,7 @@ Guns of a class share their parts:
 | 1 | about half | nothing | Gun bench 1 | 50 |
 | 2 | all of it | something | Gun bench 2, with a Weapon drawing | 30 |
 | 3 | as much as tier 2 | half as much as tier 2 | Gun bench 3, with that same drawing | 14 |
-| 4, special | changes what the gun is for, one each for Halyard, Scupper and Bodkin | something | Gun bench 3, learned from a Beam emitter | 6 |
+| 4, special | changes what the gun is for, one for each of the twelve guns | something | Gun bench 3, learned from a Beam emitter | 6 |
 
 No tier does more damage for being a higher tier. A part's own model shows its tier: plain grey metal, cream shell, light cream with champagne. The ids
 of tier 2 have no number at the end (`halyard_barrel_long`), because saves from before the tiers have those.

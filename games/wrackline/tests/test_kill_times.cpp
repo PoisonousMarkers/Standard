@@ -109,7 +109,7 @@ TEST_CASE("kill times: every way to fit the guns") {
     }
     CHECK(all == want);
     CHECK(gunBuilds(t, c, kHalyard).size() == 10 * 5 * 7);
-    CHECK(gunBuilds(t, c, kLongshore).size() == 10 * 4 * 7 * 7);
+    CHECK(gunBuilds(t, c, kLongshore).size() == 11 * 4 * 7 * 7);
 }
 
 TEST_CASE("kill times: which gun is plainly better") {
